@@ -316,7 +316,7 @@ one front-end per pair:
   out (`contract-dropped-p`);
 * `front.lisp`: the generic front of a DEFINSN guest on a host table, from
   its declarations alone ("The generic front", below); the PowerPC, the SPU,
-  AArch32 and A64 on x86-64 are its zero-file auto-pair clients (`cmake/pairplans.cmake`);
+  AArch32, the PS2 vector units and A64 on x86-64 are its zero-file auto-pair clients (`cmake/pairplans.cmake`);
 * `pair.lisp`: what a pair is when it declares nothing: a DEFINSN guest on
   a host table (`insn-pair-tilings`, `verify-insn-pair`,
   `prove-insn-pair`: each instruction with one result covered with the

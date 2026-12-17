@@ -12,8 +12,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *rec-plans*
-    '((*vu-x86-tilings* vu-x86-tilings))
+  (defparameter *rec-plans* nil
     "the pairs whose plans the recompiler takes, (VARIABLE FUNCTION) each: FUNCTION's plans are
      kept in VARIABLE. An auto pair (DEFINE-AUTO-PAIR, autopair.lisp) needs no row: it keeps its own
      (REC-AUTO-PAIRS)")
@@ -24,10 +23,16 @@
           do (setf (symbol-value var) (funcall fn)))
   (defun rec-auto-pairs ()
     "the auto pairs (*AUTO-PAIRS*'s entries) whose plans this file keeps: those the machine's recompiler
-     takes, the build model's :rec (XSPE_MACHINE_REC_PAIRS: cmake/switch.cmake); with no build model (a test
+     takes, the build model's :rec (XSPE_MACHINE_REC_PAIRS: cmake/switch.cmake), or PS2's VU1 pair
+     (vux86, whose recompiler src/rec/ps2x86.lisp loads with the machine); with no build model (a test
      that loads the pairs it needs), each the load declares"
     (let ((bm (core::find-model 'core::build nil)))
-      (remove-if-not (lambda (p) (or (null bm) (member (fourth p) (getf bm :rec) :test #'string-equal)))
+      (remove-if-not (lambda (p)
+                       (or (null bm)
+                           (member (fourth p) (getf bm :rec) :test #'string-equal)
+                           (and (eq (getf bm :machine) :ps2)
+                                (string-equal (fourth p) "vux86")
+                                (getf bm :rec))))
                      *auto-pairs*)))
 
   ;; and its auto pairs, each in its own variable (AUTO-PAIR-PLANS-FOR)
