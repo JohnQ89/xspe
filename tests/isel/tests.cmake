@@ -1103,6 +1103,12 @@ xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64tiles.lisp)
 set_tests_properties(isel_a64tiles PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64tiles OPTS --workers ${XSPE_CTIL_WORKERS})
+# the PS3's pairs onto A64, the auto pair "ppca64" and SPU -> A64: their plans searched in parts ahead of isel_ppca64
+# and rec_spua64 by the fixtures rec_spua64_*_search (tests/rec/tests.cmake, tests/rec/spua64plans.lisp), whose files
+# these are, so that a test reading them first finds the parts' plans in the search cache
+set(isel_a64_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64}
+    ${PROJECT_SOURCE_DIR}/tests/rec/spua64plans.lisp)
 # SPU -> A64 through the generic front (src/isel/front.lisp, a64vec.lisp, spua64.lisp):
 # 128-bit registers in derived NEON tiles, local store as a declared space, every covering
 # checked on samples, proved by SAT, and every emitted A64 tile round-tripped through decode
@@ -1110,11 +1116,11 @@ xspe_eval_test(isel_spua64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_ISEL_
     ${XSPE_ISEL_SPUA64} ${CMAKE_CURRENT_LIST_DIR}/spua64.lisp)
 set_tests_properties(isel_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
-# the PPU's instructions with an A64 plan (the A64 recompiler's native set)
-xspe_eval_test(isel_ppca64 ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
-    ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)
-set_tests_properties(isel_ppca64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
-xspe_ctil_opts(TESTS isel_ppca64 OPTS --workers ${XSPE_CTIL_WORKERS})
+# the PPU's instructions with an A64 plan (the A64 recompiler's native set): the auto pair's plans, searched in parts
+# by the fixture rec_spua64_ppu_search (tests/rec/tests.cmake); search-pair loads that pair's parts alone, not SPU's
+xspe_eval_test(isel_ppca64 ${isel_a64_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)
+set_tests_properties(isel_ppca64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_ppca64 OPTS --workers ${XSPE_CTIL_WORKERS} --set search-pair=ppca64)
 # the recompiler's glue as goals in the core vocabulary (src/isel/glue.lisp), covered on each host's own tiles
 # and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64, PPC64
 # and the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)

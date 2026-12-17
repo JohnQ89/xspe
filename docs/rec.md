@@ -1560,9 +1560,10 @@ The memory tiles describe 32-bit guest addresses (`[membase, Waddr, UXTW]`) and 
 
 Covered on A64:
 
-- **PPU**: **190 of 376** instructions via `ppu-a64-vec-tilings` (the 123 scalar integer core instructions from
-  `ppu-a64-search` plus 67 VMX/FP instructions including `vaddubm`, `vadduwm`, `vsubuwm`, `vand`, `vor`, `vxor`,
-  `vslw`, `vsrw`, `vsraw`, `vcmpequw`, `vcmpgtuw`, `lvx`, `stvx`, `fmr`, `fabs`, `fneg`).
+- **PPU**: the auto pair's plans via `auto-pair-plans-for` (`define-auto-pair "ppca64"`, `cmake/pairplans.cmake`:
+  every instruction searched, sampled and proved, the scalar ones with the tiles of the pair without the VRs;
+  `isel_ppca64` lists them), integer, VMX and FP alike (`vaddubm`, `vadduwm`, `vsubuwm`, `vand`, `vor`, `vxor`,
+  `vslw`, `vsrw`, `vsraw`, `vcmpequw`, `vcmpgtuw`, `lvx`, `stvx`, `fmr`, `fabs`, `fneg` among them).
 - **SPU**: **146 of 194** instructions via `spu-a64-tilings` (`src/rec/spu.lisp`'s `rec-host-tilings`), covering
   integer/vector ALU, carries/borrows, bitwise/select/gather, multiplies/MAC, shifts/rotates, quadword
   `TBL`/`EXT`/`FSMBI`, compares, 128-bit Local Store loads/stores with write-filter tracking, branches/halts, and

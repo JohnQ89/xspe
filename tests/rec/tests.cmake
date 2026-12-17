@@ -501,16 +501,17 @@ block(PROPAGATE rec_a64)
     include(${rec_core}/files.cmake)
     set(rec_a64 ${XSPE_LISP})
 endblock()
-set(rec_a64_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64}
-    ${rec_t}/spua64plans.lisp)
+# the A64 pairs' plans, as isel_ppca64 and isel_spua64 read them (tests/isel/tests.cmake)
+set(rec_a64_search_lisp ${isel_a64_search_lisp})
 set(rec_a64_lisp ${rec_a64_search_lisp} ${rec_a64})
 xspe_lower_run(rec_spua64 rec_spua64 NO_ECL
     PARTS "emit,spu-core,spu-ext,ppu"
     ${rec_a64_lisp} ${rec_t}/spua64.lisp)
 set_tests_properties(rec_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
-xspe_rec_sharded_search(rec_spua64_ppu_search 8 PAIR ppca64 TESTS rec_spua64 INPUT ${rec_a64_search_lisp})
+# the PPU's auto pair on A64 takes some 30000 s of search at a load of 20, an instruction up to 1000 s (vupklsh):
+# 32 parts of one worker each, each well under the clock on a loaded machine
+xspe_rec_sharded_search(rec_spua64_ppu_search 32 PAIR ppca64 TESTS rec_spua64 isel_ppca64 INPUT ${rec_a64_search_lisp})
 xspe_rec_sharded_search(rec_spua64_spu_search 8 PAIR spua64 TESTS rec_spua64 INPUT ${rec_a64_search_lisp})
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the

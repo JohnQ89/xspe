@@ -1464,8 +1464,9 @@
      Computes every shard's search-cache file path BEFORE reading (%setting \"search-part\") or
      (%setting \"search-pair\"), so parallel fixture shards and full downstream runs share identical
      %input-digest keys. When search-part is set (matching :key if search-pair is given), runs only
-     that shard into the search cache and returns NIL; otherwise loads/searches all shards, merges
-     them in ISA instruction-index order into :var, and returns T."
+     that shard into the search cache and returns NIL; otherwise loads/searches all shards (of the
+     search-pair's spec alone when it is given), merges them in ISA instruction-index order into :var,
+     and returns T."
     (let* ((prepared
              (loop for sp in specs
                    for parts = (getf sp :parts 1)
@@ -1480,7 +1481,9 @@
                    for files = (loop for lbl in labels collect (search-cache-file lbl))
                    collect (list* :labels labels :files files sp)))
            (only (%setting "search-part"))
-           (target (and only (%setting "search-pair"))))
+           (target (%setting "search-pair"))
+           (pick (and target (or (find target prepared :key (lambda (s) (getf s :key)) :test #'string=)
+                                 (error "isel: unknown search-pair ~S" target)))))
       (flet ((run-one (sp k)
                (let ((lbl (nth k (getf sp :labels)))
                      (file (nth k (getf sp :files)))
@@ -1490,19 +1493,16 @@
                      (funcall fn k parts file)
                      (pair-search lbl (lambda () (funcall fn k parts)) :cache-file file)))))
         (if only
-            (let ((sp (cond ((null target)
-                             (if (= (length prepared) 1)
-                                 (first prepared)
-                                 (error "isel: search-part=~A requires search-pair when multiple specs exist" only)))
-                            ((find target prepared :key (lambda (s) (getf s :key)) :test #'string=))
-                            (t (error "isel: unknown search-pair ~S" target))))
+            (let ((sp (cond (pick)
+                            ((= (length prepared) 1) (first prepared))
+                            (t (error "isel: search-part=~A requires search-pair when multiple specs exist" only))))
                   (k (parse-integer only)))
               (unless (and (>= k 0) (< k (getf sp :parts 1)))
                 (error "isel: search-part ~D out of range [0, ~D) for ~A" k (getf sp :parts 1) (getf sp :key)))
               (run-one sp k)
               nil)
             (progn
-              (dolist (sp prepared t)
+              (dolist (sp (if pick (list pick) prepared) t)
                 (let* ((parts (getf sp :parts 1))
                        (isa (getf sp :isa))
                        (all (loop for k from 0 below parts collect (run-one sp k)))
