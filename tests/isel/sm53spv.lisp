@@ -192,7 +192,7 @@
 ;;    the guest's word at the same index (proved), at the index wrapped to
 ;;    14 bits (refuted) and at the next word (refuted).
 (let* ((arrays '((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18)))
-       (host (gpuxl-array-host *host* arrays #'spvxl-array-cost))
+       (host (gpuxl-array-host *host* arrays (lambda (d) (if (getf (cdr d) :storage) 30 1000000))))
        (tilings (guest-search *isa* host :names '(isa.nvsass::ldc))))
   (format t "array tiles:~{ ~(~S~)~}~%" (mapcar (lambda (x) (getf x :op)) (gpuxl-array-tiles arrays)))
   (with-isel-host (host)

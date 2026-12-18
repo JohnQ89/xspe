@@ -1,11 +1,11 @@
 ;;;; grvxl.lisp - unified host-neutral GPU shader translator front end: gpuxl/gpuxlf -> core:grv RVSDG graphs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Replaces bespoke per-IR run-time translators (rdnaxl.lisp, dxilxl.lisp/dxilxlf.lisp, and next spvxl.lisp)
+;;;; Replaces bespoke per-IR run-time translators (rdnaxl.lisp, dxilxl.lisp/dxilxlf.lisp, spvxl.lisp/spvxlf.lisp)
 ;;;; with one host-neutral front end over gpuxl.lisp and gpuxlf.lisp:
 ;;;;   1. Build time: DEFINE-GRV-TRANSLATOR searches the guest ISA's DEFINSN semantics against core:grv's own
-;;;;      declared node kinds (:grv-gpu-int, :grv-gpu-mem, :grv-gpu-float*, built from core:grv's kinds and
-;;;;      host-gpu.lisp's scalar guest view) and compiles each instruction into gpuxl step-table rows.
+;;;;      declared node kinds (:grv-gpu-int, :grv-gpu-mem, :grv-gpu-spv, :grv-gpu-float*, built from core:grv's
+;;;;      kinds and host-gpu.lisp's scalar guest view) and compiles each instruction into gpuxl step-table rows.
 ;;;;   2. Run time (static Lisp, C99-lowerable):
 ;;;;      - Pass 1 (dry = 1): walks control flow across all shader parts (gpuxlf.lisp), discovers blocks and
 ;;;;        dynamic control stacks, validates plans/banks/textures/stage I/O, and records touched/written state.
@@ -13,29 +13,32 @@
 ;;;;        or a single theta loop with a balanced binary gamma block dispatcher carrying only the written guest
 ;;;;        state + dynamic CRS stack for arbitrary multi-block CFGs, loops, switches, and multi-part shaders).
 ;;;;      - Hands the finished core:grv graph to the selected grv back end (:rdna -> grvrdna-compile;
-;;;;        :dxil -> grvdxil-compile-iface; extensible to :spv / :sm89 / :adreno).
+;;;;        :dxil -> grvdxil-compile-iface; :spv -> grvspv-compile-spvxl).
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(grv-gpu-int-tiles grv-gpu-window-tiles grv-gpu-mem-tiles grv-gpu-float-tiles
-            grv-gpu-int-host grv-gpu-float-host
-            define-grv-translator define-rdna-translator define-dxil-translator))
+  (export '(grv-gpu-int-tiles grv-gpu-window-tiles grv-gpu-mem-tiles grv-gpu-float-tiles grv-gpu-f64-tiles
+            grv-gpu-tex-tiles grv-gpu-int-host grv-gpu-float-host
+            define-grv-translator define-rdna-translator define-dxil-translator define-spv-translator))
 
   ;; ---- build time: host-neutral core:grv GPU host views -------------------------------------------
 
   (defvar *grv-gpu-int-tiles* nil)
   (defvar *grv-gpu-window-tiles* nil)
   (defvar *grv-gpu-mem-tiles* nil)
+  (defvar *grv-gpu-tex-tiles* nil)
+  (defvar *grv-gpu-f64-tiles* nil)
   (defvar *grv-gpu-float-tiles* nil)
 
   (defun grv-gpu-int-tiles ()
-    "32-bit integer and boolean core:grv kinds (from GRV-OP-TILES) plus bounded bitfield aliases as 1-lane GPU tiles."
+    "32-bit integer and boolean core:grv kinds (from GRV-OP-TILES) plus bounded bitfield and mulhi tiles."
     (or *grv-gpu-int-tiles*
         (setq *grv-gpu-int-tiles*
               (append
                (loop for tl in (grv-op-tiles)
-                     when (and (member (getf tl :rkind) '(:u32 :bool))
+                     when (and (not (grv-kind-prop (getf tl :op) :float))
+                               (member (getf tl :rkind) '(:u32 :bool))
                                (every (lambda (k) (member k '(:u32 :bool))) (getf tl :okinds))
                                (not (member (getf tl :op) '("udiv" "urem" "sdiv" "srem") :test #'string=)))
                        collect (append tl (list :lanes 1)))
@@ -45,7 +48,24 @@
                                  (bit-field a o w)))
                 (list :op "ibfe" :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
                       :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
-                                 (wrap 32 (sext w (bit-field a o w))))))))))
+                                 (wrap 32 (sext w (bit-field a o w)))))
+                (list :op :ubfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+                      :body '(if (> (+ o w) 32) (undefined 32) (bit-field a o w)))
+                (list :op :ibfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+                      :body '(if (> (+ o w) 32) (undefined 32)
+                                 (if (= w 0) 0 (wrap 32 (sext w (bit-field a o w))))))
+                (list :op :umin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(min a b))
+                (list :op :umax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(max a b))
+                (list :op :smin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
+                      :body '(wrap 32 (min (sext 32 a) (sext 32 b))))
+                (list :op :smax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
+                      :body '(wrap 32 (max (sext 32 a) (sext 32 b))))
+                (list :op :bfi :rkind :u32 :params '(base ins off cnt) :okinds '(:u32 :u32 :u32 :u32) :lanes 1
+                      :body '(if (> (+ off cnt) 32) (undefined 32) (dpb ins (byte cnt off) base)))
+                (list :op :umulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
+                      :body '(bit-field (* a b) 32 32))
+                (list :op :smulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
+                      :body '(bit-field (* (sext 32 a) (sext 32 b)) 32 32)))))))
 
   (defun grv-gpu-window-tiles ()
     "Host-neutral 32-bit word-aligned global memory window load/store tiles."
@@ -60,6 +80,69 @@
     "32-bit integer core:grv tiles plus global window load/store tiles."
     (or *grv-gpu-mem-tiles*
         (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
+
+  (defun grv-gpu-tex-tiles ()
+    "Host-neutral texture tiles: GPU-TEX-TILES plus explicit-gradient, LOD-query, and multisampled fetch."
+    (or *grv-gpu-tex-tiles*
+        (setq *grv-gpu-tex-tiles*
+              (let ((extra nil))
+                (dotimes (dim 4)
+                  (dolist (flags '(0 4))
+                    (dotimes (k 4)
+                      (push (list :op (list :tex :grad dim 0 flags k) :rkind :u32 :lanes 1
+                                  :params '(h x y z dx0 dx1 dx2 dy0 dy1 dy2)
+                                  :okinds '(:handle :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32)
+                                  :body `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
+                            extra)
+                      (push (list :op (list :tex :lod dim 0 flags k) :rkind :u32 :lanes 1
+                                  :params '(h x y z) :okinds '(:handle :f32 :f32 :f32)
+                                  :body `(shade-tex-lod ,k h ,dim ,flags x y z))
+                            extra))))
+                (dolist (dim '(0 1 2))
+                  (dolist (flags '(8 12))
+                    (dotimes (k 4)
+                      (push (list :op (list :tex :fetch dim 0 flags k) :rkind :u32 :lanes 1
+                                  :params '(h x y z lod) :okinds '(:handle :u32 :u32 :u32 :u32)
+                                  :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
+                            extra))))
+                (append (gpu-tex-tiles) (nreverse extra))))))
+
+  (defun grv-gpu-f64-tiles (fenv)
+    "Host-neutral binary64 core:grv tiles under FENV (used by double-precision guest ops)."
+    (or (cdr (assoc fenv *grv-gpu-f64-tiles* :test #'equal))
+        (let ((flush (eq (getf fenv :denorm) :flush))
+              (fma (not (eq (getf fenv :fma :unset) nil)))
+              (out nil))
+          (flet ((add (op rk params oks body)
+                   (push (list :op op :rkind rk :params params :okinds oks :lanes 1
+                               :body (canon (apply-gpu-float-rules (float-literals body))))
+                         out)))
+            (dolist (spec '(("fadd64" (fadd :f64 :rne a b)) ("fsub64" (fsub :f64 :rne a b))
+                            ("fmul64" (fmul :f64 :rne a b)) ("fdiv64" (fdiv :f64 :rne a b))
+                            ("fmin64" (fminnum :f64 a b)) ("fmax64" (fmaxnum :f64 a b))))
+              (add (first spec) :f64 '(a b) '(:f64 :f64) (second spec)))
+            (dolist (spec '(("ffloor64" (fround-int :f64 :rdn a)) ("ftrunc64" (fround-int :f64 :rtz a))
+                            ("fround64" (fround-int :f64 :rne a)) ("fsqrt64" (fsqrt :f64 :rne a))
+                            (:fceil64 (fround-int :f64 :rup a)) (:fneg64 (fneg :f64 a)) (:fabs64 (fabs :f64 a))
+                            (:frsq64 (fdiv :f64 :rne #x3FF0000000000000 (fsqrt :f64 :rne a)))))
+              (add (first spec) :f64 '(a) '(:f64) (second spec)))
+            (when fma (add "ffma64" :f64 '(a b c) '(:f64 :f64 :f64) '(ffma :f64 :rne a b c)))
+            (dolist (spec '(("feq64" (feq :f64 a b)) ("flt64" (flt :f64 a b)) ("fle64" (fle :f64 a b))
+                            ("fne64" (if (or (= (funord :f64 a b) 1) (= (feq :f64 a b) 1)) 0 1))))
+              (add (first spec) :bool '(a b) '(:f64 :f64) (second spec)))
+            (add "f2d" :f64 '(a) '(:f32) (if flush '(fcvt :f64 :f32 :rne (fdaz :f32 a)) '(fcvt :f64 :f32 :rne a)))
+            (add "d2f" :f32 '(a) '(:f64) (if flush '(fftz :f32 (fcvt :f32 :f64 :rne a)) '(fcvt :f32 :f64 :rne a)))
+            (add "i2d" :f64 '(a) '(:u32) '(int-to-f :f64 :rne (sext 32 a)))
+            (add "u2d" :f64 '(a) '(:u32) '(int-to-f :f64 :rne a))
+            (add "d2i" :u32 '(a) '(:f64) '(wrap 32 (fcvt-to-int :f64 :rtz a -2147483648 2147483647)))
+            (add "d2u" :u32 '(a) '(:f64) '(fcvt-to-int :f64 :rtz a 0 4294967295))
+            (add "select64" :f64 '(c a b) '(:bool :f64 :f64) '(if (= c 1) a b))
+            (add "pack64" :f64 '(lo hi) '(:u32 :u32) '(logior lo (ash hi 32)))
+            (add "trunc64" :u32 '(d) '(:f64) '(wrap 32 d))
+            (add "hi64" :u32 '(d) '(:f64) '(ash d -32)))
+          (let ((res (nreverse out)))
+            (push (cons fenv res) *grv-gpu-f64-tiles*)
+            res))))
 
   (defun grv-gpu-float-body (body params okinds rkind fenv)
     "Normalize float kind BODY under FENV (:denorm :preserve or :flush) for host-neutral tile matching."
@@ -78,9 +161,10 @@
           (t (values :f32 (mapcar (constantly :f32) params)))))
 
   (defun grv-gpu-float-tiles (fenv)
-    "Host-neutral f32 core:grv kinds under FENV plus fabs, f32 select, zero-cost bitcast, and texture tiles."
+    "Host-neutral f32/f64 core:grv kinds under FENV plus fabs/fneg, f32 select, bitcast, and texture tiles."
     (or (cdr (assoc fenv *grv-gpu-float-tiles* :test #'equal))
-        (let ((tiles nil))
+        (let ((tiles nil)
+              (no-fma (eq (getf fenv :fma :unset) nil)))
           (dolist (entry (grv-kind-list))
             (let* ((op (first entry)) (p (rest entry))
                    (tp (getf p :type)) (params (getf p :params)) (okinds (getf p :okinds)))
@@ -88,11 +172,30 @@
                          (member (getf p :set) '(:base :lift))
                          (member tp '(:u32 :bool))
                          (every (lambda (k) (eq k :u32)) okinds)
+                         (not (and no-fma (string= op "ffma")))
                          (not (member op '("fpack-unorm8" "funpack-unorm8" "fpow") :test #'string=)))
                 (multiple-value-bind (rk oks) (grv-gpu-float-kind-sig op tp params)
                   (let* ((raw (getf p :body))
-                         (body (grv-gpu-float-body raw params oks rk fenv)))
-                    (push (list :op op :rkind rk :params params :okinds oks :lanes 1 :body body) tiles)
+                         (daz-any (and (eq (getf fenv :denorm) :flush)
+                                       (member op '("ftrunc" "ffloor" "fceil" "fround") :test #'string=)))
+                         (body (grv-gpu-float-body raw params (if daz-any '(:u32) oks) rk fenv)))
+                    (push (append (list :op op :rkind rk :params params :okinds oks :lanes 1 :body body)
+                                  (and daz-any (list :daz-inputs params)))
+                          tiles)
+                    ;; Exact int/half -> f32 conversions also match without outer fftz under :flush
+                    (when (and (eq (getf fenv :denorm) :flush)
+                               (member op '("i2f" "u2f" "h2f") :test #'string=))
+                      (let ((raw-norm (canon (apply-gpu-float-rules (float-literals raw)))))
+                        (unless (equal raw-norm body)
+                          (push (list :op op :rkind rk :params params :okinds oks :lanes 1 :body raw-norm) tiles))))
+                    ;; Half-to-f32 also matches un-canonicalized bit-field form from guest ISA bodies
+                    (when (string= op "h2f")
+                      (let ((bf '(fcvt :f32 :f16 :rne (bit-field a 0 16))))
+                        (push (list :op op :rkind :f32 :params '(a) :okinds '(:u32) :lanes 1 :body bf) tiles)
+                        (when (eq (getf fenv :denorm) :flush)
+                          (push (list :op op :rkind :f32 :params '(a) :okinds '(:u32) :lanes 1
+                                      :body (grv-gpu-float-body bf '(a) '(:u32) :f32 fenv))
+                                tiles))))
                     ;; Also expose explicit NaN-propagating min/max form matching core's fminnum/fmaxnum
                     (when (member op '("fmin" "fmax") :test #'string=)
                       (let* ((cmp (if (string= op "fmin") '(flt :f32 b a) '(flt :f32 a b)))
@@ -105,22 +208,164 @@
                       (list
                        (list :op :fabs :rkind :f32 :params '(a) :okinds '(:f32) :lanes 1
                              :body (grv-gpu-float-body '(fabs :f32 a) '(a) '(:f32) :f32 fenv))
+                       (list :op :fneg :rkind :f32 :params '(a) :okinds '(:f32) :lanes 1
+                             :body (grv-gpu-float-body '(fneg :f32 a) '(a) '(:f32) :f32 fenv))
                        (list :op "select" :rkind :f32 :params '(c a b) :okinds '(:bool :f32 :f32) :lanes 1
                              :body '(if (= c 1) a b))
                        (list :op :bitcast :rkind :u32 :params '(a) :okinds '(:f32) :lanes 1
-                             :body '(wrap 32 a)))
-                      (gpu-tex-tiles))))
+                             :body 'a))
+                      (grv-gpu-f64-tiles fenv)
+                      (grv-gpu-tex-tiles))))
             (push (cons fenv out) *grv-gpu-float-tiles*)
             out))))
+
+  (defun grv-gpu-leaf-p (expr kind leaves)
+    "GPU-SCALAR-LEAF-P plus 64-bit integer constants for :f64 leaves."
+    (or (gpu-scalar-leaf-p expr kind leaves)
+        (and (eq kind :f64) (integerp expr) (<= 0 expr #xFFFFFFFFFFFFFFFF))))
+
+  (defun grv-daz-flushed-p (expr)
+    "Is binary32 float EXPR provably invariant under FDAZ (zero, normal, Inf, NaN)?"
+    (cond ((integerp expr)
+           (or (= (ldb (byte 31 0) expr) 0) (>= (ldb (byte 8 23) expr) 1)))
+          ((not (consp expr)) nil)
+          ((and (member (car expr) '(fdaz fftz fround-int int-to-f)) (eq (second expr) :f32)) t)
+          ((and (member (car expr) '(fneg fabs)) (eq (second expr) :f32) (= (length expr) 3))
+           (grv-daz-flushed-p (third expr)))
+          ((and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 31))
+           (grv-daz-flushed-p (third expr)))
+          ((and (eq (car expr) 'logxor) (= (length expr) 3) (eql (third expr) #x80000000))
+           (grv-daz-flushed-p (second expr)))
+          ((and (eq (car expr) 'if) (= (length expr) 4))
+           (and (grv-daz-flushed-p (third expr)) (grv-daz-flushed-p (fourth expr))))
+          (t nil)))
+
+  (defun grv-gpu-bind-target (tile p k target)
+    "Host-neutral bind-target guards for DAZ inputs, width-checked conversions, 64-bit pack/unpack, and unsigned operands."
+    (let ((base (gpu-scalar-bind-target tile p k target)))
+      (when (eq base :reject) (return-from grv-gpu-bind-target :reject))
+      (let ((op (getf tile :op)))
+        (cond ((and (member p (getf tile :daz-inputs)) (not (grv-daz-flushed-p base)))
+               :reject)
+              ((or (equal op "u2f") (equal op "u2d") (equal op "pack64"))
+               (let ((w (gpu-scalar-width base))) (if (and w (<= w 32)) base :reject)))
+              ((or (equal op "trunc64") (equal op "hi64"))
+               (if (or (mentions-p base '(:f64))
+                       (let ((w (uwidth base)))
+                         (and w (> w 32) (not (and (consp base) (member (car base) '(+ - *)))))))
+                   base :reject))
+              ((or (eq op :umulhi)
+                   (and (member op '("shl" "shr" "asr") :test #'equal) (eq p (second (getf tile :params))))
+                   (and (eq op :bfi) (member p (cddr (getf tile :params))))
+                   (and (member op '("ubfe" "ibfe" :ubfe32 :ibfe32) :test #'equal) (member p (cddr (getf tile :params)))))
+               (multiple-value-bind (lo hi) (const-range base)
+                 (declare (ignore hi))
+                 (if (and lo (>= lo 0)) base :reject)))
+              (t base)))))
 
   (defun grv-gpu-cost (op kind)
     "Uniform tile cost for host-neutral core:grv selection (zero cost for bitcast identity)."
     (declare (ignore kind))
     (if (eq op :bitcast) 0 1))
 
+  (defun grv-gpu-f64-alternatives (expr kind)
+    "Host-neutral :f64 scalar identities: zero-low-word shift packing, abs/neg, widening fcvt, unordered/min/max."
+    (when (consp expr)
+      (let ((out nil))
+        (when (and (eq kind :f64) (mentions-p expr '(fconst)))
+          (let ((fl (float-literals expr)))
+            (unless (equal fl expr) (push fl out))))
+        (cond ((and (eq kind :f64) (eq (car expr) 'ash) (= (length expr) 3) (eql (third expr) 32))
+               (push `(logior 0 (ash ,(second expr) 32)) out))
+              ((and (eq kind :f64) (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 63))
+               (push `(fabs :f64 ,(third expr)) out))
+              ((and (eq kind :f64) (eq (car expr) 'logxor) (= (length expr) 3)
+                    (or (eql (third expr) #x8000000000000000) (eql (second expr) #x8000000000000000)))
+               (let ((x (if (eql (third expr) #x8000000000000000) (second expr) (third expr))))
+                 (push `(fneg :f64 ,x) out)))
+              ((and (eq kind :f64) (eq (car expr) 'fftz) (eq (second expr) :f64) (= (length expr) 3)
+                    (consp (third expr)) (eq (car (third expr)) 'fcvt)
+                    (eq (second (third expr)) :f64) (member (third (third expr)) '(:f16 :f32)))
+               (push (third expr) out))
+              ((and (eq kind :f64) (eq (car expr) 'fcvt) (= (length expr) 5) (eq (second expr) :f64))
+               (cond ((eq (third expr) :f16)
+                      (push `(fcvt :f64 :f32 :rne (fcvt :f32 :f16 :rne ,(fifth expr))) out))
+                     ((and (eq (third expr) :f32) (not (member (fourth expr) '(0 :rne))))
+                      (push `(fcvt :f64 :f32 :rne ,(fifth expr)) out))))
+              ((and (eq (car expr) 'funord) (eq (second expr) :f64) (= (length expr) 4))
+               (let ((a (third expr)) (b (fourth expr)))
+                 (push `(logior (logxor (feq :f64 ,a ,a) 1) (logxor (feq :f64 ,b ,b) 1)) out)))
+              ((and (eq kind :f64) (member (car expr) '(fmin fmax)) (eq (second expr) :f64) (= (length expr) 4))
+               (destructuring-bind (a b) (cddr expr)
+                 (let ((lo (if (eq (car expr) 'fmin) a b)) (hi (if (eq (car expr) 'fmin) b a)))
+                   (push `(if (fnan-p :f64 ,a) #x7FF8000000000000
+                              (if (fnan-p :f64 ,b) #x7FF8000000000000
+                                  (if (= (flt :f64 ,a ,b) 1) ,lo
+                                      (if (= (flt :f64 ,b ,a) 1) ,hi
+                                          (if (= (bit-field (ash ,a -32) 31 1) 1) ,lo ,hi)))))
+                         out)))))
+        out)))
+
+  (defun grv-gpu-i2f-alternatives (expr kind)
+    "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so i2f/i2d match."
+    (declare (ignore kind))
+    (when (and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
+               (member (second expr) '(:f32 :f64))
+               (consp (fourth expr)) (eq (car (fourth expr)) 'sext)
+               (integerp (second (fourth expr))) (< (second (fourth expr)) 32))
+      (list `(int-to-f ,(second expr) ,(third expr) (sext 32 (wrap 32 ,(fourth expr)))))))
+
+  (defun grv-gpu-flush-fapprox-alternatives (expr)
+    "Under :any-nan + :denorm :flush, rewrite fapprox over flushed f32 ops to their core:grv forms."
+    (labels ((daz-wrap (x)
+               (cond ((integerp x) x)
+                     ((and (consp x) (eq (car x) 'wrap) (eql (second x) 31) (= (length x) 3))
+                      `(fdaz :f32 (fftz :f32 (wrap 31 ,(daz-wrap (third x))))))
+                     ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (third x) #x80000000))
+                      `(fdaz :f32 (fftz :f32 (logxor ,(daz-wrap (second x)) #x80000000))))
+                     (t `(fdaz :f32 ,x))))
+             (flush-op (x)
+               (cond ((atom x) x)
+                     ((and (member (car x) '(fcos fsin fexp2 flog2)) (eq (second x) :f32) (= (length x) 3))
+                      `(,(car x) :f32 ,(daz-wrap (third x))))
+                     ((and (eq (car x) 'fsqrt) (eq (second x) :f32) (= (length x) 4))
+                      `(fsqrt :f32 ,(third x) ,(daz-wrap (fourth x))))
+                     ((and (eq (car x) 'fdiv) (eq (second x) :f32) (= (length x) 5))
+                      (let ((a (fourth x)) (b (fifth x)))
+                        (if (and (consp b) (eq (car b) 'fsqrt) (eq (second b) :f32))
+                            `(fdiv :f32 ,(third x) ,(float-literals a) ,(flush-op b))
+                            `(fdiv :f32 ,(third x) ,(daz-wrap a) ,(daz-wrap b)))))
+                     (t x)))
+             (rewrite (x)
+               (cond ((or (atom x) (eq (car x) 'quote)) x)
+                     ((and (eq (car x) 'fapprox) (= (length x) 5) (eq (second x) :f32))
+                      (let* ((op (fifth x)) (fo (flush-op op)))
+                        (if (equal fo op) x `(fftz :f32 ,fo))))
+                     (t (cons (rewrite (car x)) (mapcar #'rewrite (cdr x)))))))
+      (when (mentions-p expr '(fapprox))
+        (let ((r (float-literals (float-relax (rewrite expr)))))
+          (unless (equal r expr) (list r))))))
+
+  (defun grv-gpu-any-nan-rnd-relax (expr kind)
+    "Under :any-nan, allow directed rounding modes on float arithmetic and conversions to relax to :rne."
+    (declare (ignore kind))
+    (cond ((and (consp expr)
+                (member (car expr) '(fadd fsub fmul ffma int-to-f))
+                (member (second expr) '(:f16 :f32 :f64))
+                (member (third expr) '(2 3 4 :rtz :rup :rdn)))
+           (list `(,(car expr) ,(second expr) :rne ,@(cdddr expr))))
+          ((and (consp expr)
+                (eq (car expr) 'fcvt)
+                (member (second expr) '(:f16 :f32 :f64))
+                (member (third expr) '(:f16 :f32 :f64))
+                (member (fourth expr) '(2 3 4 :rtz :rup :rdn)))
+           (list `(fcvt ,(second expr) ,(third expr) :rne ,@(cddddr expr))))))
+
   (defun grv-gpu-alternatives (expr kind)
-    "Host-neutral core:grv scalar alternatives over GPU-DXIL-BIT-ALTERNATIVES."
-    (let ((base (gpu-dxil-bit-alternatives expr kind)))
+    "Host-neutral core:grv scalar alternatives over GPU-DXIL-BIT-ALTERNATIVES, :f64, and sub-32 i2f."
+    (let ((base (append (grv-gpu-i2f-alternatives expr kind)
+                        (grv-gpu-f64-alternatives expr kind)
+                        (gpu-dxil-bit-alternatives expr kind))))
       (when (consp expr)
         (cond
           ;; Integer/bool comparisons: flip > and >= to < and <=, bool = and /= to bxor/bnot
@@ -133,11 +378,13 @@
                      (push `(logxor (logxor ,(second c) ,(third c)) 1) base)))
                (/= (when (and (= (length c) 3) (eql (uwidth (second c)) 1) (eql (uwidth (third c)) 1))
                      (push `(logxor ,(second c) ,(third c)) base)))
-               (fnan-p (when (and (= (length c) 3) (eq (second c) :f32))
-                         (push `(logxor (feq :f32 ,(third c) ,(third c)) 1) base)))
+               (fnan-p (when (and (= (length c) 3) (member (second c) '(:f32 :f64)))
+                         (push `(logxor (feq ,(second c) ,(third c) ,(third c)) 1) base)))
                (finf-p (when (and (= (length c) 3) (eq (second c) :f32))
                          (push `(b2i (= (logand ,(third c) #x7FFFFFFF) #x7F800000)) base))))))
-          ;; clz / ctz -> core:grv clz / popcnt
+          ;; popcnt / clz / ctz -> core:grv popcnt / clz / popcnt
+          ((and (eq (car expr) 'popcnt) (eql (second expr) 32) (= (length expr) 3))
+           (push `(logcount ,(third expr)) base))
           ((and (eq (car expr) 'clz) (eql (second expr) 32) (= (length expr) 3))
            (push `(- 32 (integer-length ,(third expr))) base))
           ((and (eq (car expr) 'ctz) (eql (second expr) 32) (= (length expr) 3))
@@ -151,21 +398,25 @@
           ((and (eq (car expr) 'fnan-p) (eq (second expr) :f32) (= (length expr) 3)
                 (consp (third expr)) (eq (car (third expr)) 'fdaz) (= (length (third expr)) 3))
            (push `(fnan-p :f32 ,(third (third expr))) base))
-          ;; Guarded fcvt-to-int -> core:grv's saturating f2u / f2i
+          ;; UB-guarded fcvt-to-int -> core:grv's saturating f2u / f2i (never strip real clamp branches!)
           ((and (eq kind :u32) (eq (car expr) 'if) (= (length expr) 4)
-                (mentions-p expr '(fcvt-to-int)))
-           (let ((f (find-if (lambda (x) (and (consp x) (eq (car x) 'fcvt-to-int)))
-                             (list (third expr) (fourth expr)))))
-             (when (and f (eq (second f) :f32) (eq (third f) :rtz))
+                (or (equal (third expr) '(undefined-behavior))
+                    (equal (fourth expr) '(undefined-behavior))))
+           (let ((f (if (equal (third expr) '(undefined-behavior)) (fourth expr) (third expr))))
+             (when (and (consp f) (eq (car f) 'fcvt-to-int) (eq (second f) :f32) (eq (third f) :rtz))
                (cond ((and (eql (fifth f) 0) (eql (sixth f) 4294967295))
                       (push `(fcvt-to-int :f32 :rtz ,(fourth f) 0 4294967295) base))
                      ((and (eql (fifth f) -2147483648) (eql (sixth f) 2147483647))
                       (push `(wrap 32 (fcvt-to-int :f32 :rtz ,(fourth f) -2147483648 2147483647)) base))))))))
       base))
 
-  (defun grv-gpu-any-nan-alternatives (expr kind)
-    "GRV-GPU-ALTERNATIVES plus :any-nan FLOAT-RELAXATIONS and fsub(-0.0, a)."
-    (let ((out (append (float-relaxations expr) (grv-gpu-alternatives expr kind))))
+  (defun grv-gpu-any-nan-alternatives (expr kind &key flush relax-ffma)
+    "GRV-GPU-ALTERNATIVES plus :any-nan FLOAT-RELAXATIONS, directed-rounding relaxation, and fsub(-0.0, a)."
+    (let* ((*float-relax-ffma* relax-ffma)
+           (out (append (and flush (grv-gpu-flush-fapprox-alternatives expr))
+                        (float-relaxations expr)
+                        (grv-gpu-any-nan-rnd-relax expr kind)
+                        (grv-gpu-alternatives expr kind))))
       (when (and (eq kind :f32) (consp expr) (eq (car expr) 'logxor)
                  (= (length expr) 3) (eql (third expr) #x80000000))
         (push `(fsub :f32 :rne #x80000000 ,(second expr)) out))
@@ -173,65 +424,129 @@
 
   (defun grv-gpu-int-host ()
     "Host table of the host-neutral 32-bit integer core:grv lane view (:grv-gpu-int)."
-    (list :tiles #'grv-gpu-int-tiles :leaf-p #'gpu-scalar-leaf-p :cost #'grv-gpu-cost
-          :operand #'gpu-operand-value :write-kind #'gpu-scalar-write-kind
+    (list :tiles #'grv-gpu-int-tiles :leaf-p #'grv-gpu-leaf-p :cost #'grv-gpu-cost
+          :operand #'gpu-operand-value :bind-target #'grv-gpu-bind-target :write-kind #'gpu-scalar-write-kind
           :unify-hook #'grv-op-unify-hook :alternatives #'grv-gpu-alternatives))
 
   (define-isel-host :grv-gpu-int
-    :tiles grv-gpu-int-tiles :leaf-p gpu-scalar-leaf-p :cost grv-gpu-cost
-    :operand gpu-operand-value :write-kind gpu-scalar-write-kind
+    :tiles grv-gpu-int-tiles :leaf-p grv-gpu-leaf-p :cost grv-gpu-cost
+    :operand gpu-operand-value :bind-target grv-gpu-bind-target :write-kind gpu-scalar-write-kind
     :unify-hook grv-op-unify-hook :alternatives grv-gpu-alternatives)
 
   (define-isel-host :grv-gpu-mem
-    :tiles grv-gpu-mem-tiles :leaf-p gpu-scalar-leaf-p :cost grv-gpu-cost
-    :operand gpu-operand-value :write-kind gpu-scalar-write-kind
+    :tiles grv-gpu-mem-tiles :leaf-p grv-gpu-leaf-p :cost grv-gpu-cost
+    :operand gpu-operand-value :bind-target grv-gpu-bind-target :write-kind gpu-scalar-write-kind
+    :unify-hook grv-op-unify-hook :alternatives grv-gpu-alternatives
+    :memory (:order :le :read le-mem :write le-store :address-width 32))
+
+  (defun grv-gpu-spv-tiles ()
+    "Integer + window + texture tiles (no float tiles): fallback host when float modes are unavailable."
+    (append (grv-gpu-mem-tiles) (grv-gpu-tex-tiles)))
+
+  (define-isel-host :grv-gpu-spv
+    :tiles grv-gpu-spv-tiles :leaf-p grv-gpu-leaf-p :cost grv-gpu-cost
+    :operand gpu-operand-value :bind-target grv-gpu-bind-target :write-kind gpu-scalar-write-kind
     :unify-hook grv-op-unify-hook :alternatives grv-gpu-alternatives
     :memory (:order :le :read le-mem :write le-store :address-width 32))
 
   (defun grv-gpu-float-host (fenv &optional (policy :exact))
     "Host table of host-neutral core:grv integer + window + float + texture tiles under FENV and POLICY."
     (check-type policy (member :exact :any-nan))
-    (list :fenv fenv :policy policy
-          :tiles (lambda () (append (grv-gpu-mem-tiles) (grv-gpu-float-tiles fenv)))
-          :leaf-p #'gpu-scalar-leaf-p :cost #'grv-gpu-cost :operand #'gpu-operand-value
-          :bind-target #'gpu-scalar-bind-target :write-kind #'gpu-scalar-write-kind
-          :unify-hook #'grv-op-unify-hook
-          :memory '(:order :le :read le-mem :write le-store :address-width 32)
-          :alternatives (ecase policy
-                          (:exact #'grv-gpu-alternatives)
-                          (:any-nan #'grv-gpu-any-nan-alternatives))))
+    (let ((flush (eq (getf fenv :denorm) :flush))
+          (relax-ffma (eq (getf fenv :fma :unset) nil)))
+      (list :fenv fenv :policy policy
+            :tiles (lambda () (append (grv-gpu-mem-tiles) (grv-gpu-float-tiles fenv)))
+            :leaf-p #'grv-gpu-leaf-p :cost #'grv-gpu-cost :operand #'gpu-operand-value
+            :bind-target #'grv-gpu-bind-target :write-kind #'gpu-scalar-write-kind
+            :unify-hook #'grv-op-unify-hook
+            :memory '(:order :le :read le-mem :write le-store :address-width 32)
+            :alternatives (ecase policy
+                            (:exact #'grv-gpu-alternatives)
+                            (:any-nan (lambda (expr kind)
+                                        (grv-gpu-any-nan-alternatives expr kind :flush flush :relax-ffma relax-ffma)))))))
 
-  (dolist (spec '((:grv-gpu-float :preserve :exact)
-                  (:grv-gpu-float-flush :flush :exact)
-                  (:grv-gpu-float-any :preserve :any-nan)
-                  (:grv-gpu-float-flush-any :flush :any-nan)))
-    (let ((h (cons (first spec)
-                   (grv-gpu-float-host (list :denorm (second spec) :nan :preserve) (third spec)))))
+  (dolist (spec '((:grv-gpu-float :preserve :exact :unset)
+                  (:grv-gpu-float-flush :flush :exact :unset)
+                  (:grv-gpu-float-any :preserve :any-nan :unset)
+                  (:grv-gpu-float-flush-any :flush :any-nan :unset)
+                  (:grv-gpu-float-nofma :preserve :exact nil)
+                  (:grv-gpu-float-flush-nofma :flush :exact nil)
+                  (:grv-gpu-float-any-nofma :preserve :any-nan nil)
+                  (:grv-gpu-float-flush-any-nofma :flush :any-nan nil)
+                  (:grv-gpu-float-fma :preserve :exact t)
+                  (:grv-gpu-float-flush-fma :flush :exact t)
+                  (:grv-gpu-float-any-fma :preserve :any-nan t)
+                  (:grv-gpu-float-flush-any-fma :flush :any-nan t)))
+    (let* ((fenv (append (list :denorm (second spec) :nan :preserve)
+                         (unless (eq (fourth spec) :unset) (list :fma (fourth spec)))))
+           (h (cons (first spec) (grv-gpu-float-host fenv (third spec)))))
       (setq *isel-hosts* (cons h (remove (car h) *isel-hosts* :key #'car)))))
 
   (defun grvxl-resolve-host (h)
-    "Map legacy per-IR GPU host keywords (:dxil-gpu, :dxil-float*) to host-neutral :grv-gpu-* hosts."
+    "Map legacy per-IR GPU host keywords (:dxil-*, :spv-*) to host-neutral :grv-gpu-* hosts."
     (case h
       (:dxil-gpu :grv-gpu-mem)
       (:dxil-float :grv-gpu-float)
       (:dxil-float-flush :grv-gpu-float-flush)
       (:dxil-float-any :grv-gpu-float-any)
       (:dxil-float-flush-any :grv-gpu-float-flush-any)
+      (:spv-scalar :grv-gpu-spv)
+      (:spv-float :grv-gpu-float-nofma)
+      (:spv-float-flush :grv-gpu-float-flush-nofma)
+      (:spv-float-any :grv-gpu-float-any-nofma)
+      (:spv-float-flush-any :grv-gpu-float-flush-any-nofma)
+      (:spv-float-fma :grv-gpu-float-fma)
+      (:spv-float-flush-fma :grv-gpu-float-flush-fma)
+      (:spv-float-any-fma :grv-gpu-float-any-fma)
+      (:spv-float-flush-any-fma :grv-gpu-float-flush-any-fma)
       (otherwise h)))
 
-  (defun grvxl-entries (hosts)
-    "Resolve HOSTS into (name table fenv policy) tuples."
-    (loop for raw in hosts
-          for h = (grvxl-resolve-host raw)
-          for table = (if (keywordp h) (isel-host h) h)
-          collect (list h table (getf table :fenv) (or (getf table :policy) :exact))))
+  (defun grvxl-modes (fenv)
+    "Float modes a module under FENV declares."
+    (append (and (eq (getf fenv :nan) :preserve) '(:nan-preserve))
+            (case (getf fenv :denorm) (:preserve '(:denorm-preserve)) (:flush '(:denorm-flush)))))
 
-  (defun grvxl-array-banks (decl max-banks)
-    (let ((n (or (getf (cdr decl) :banks) max-banks)))
-      (and (integerp n) (<= 1 n 18) n)))
+  (defun grvxl-entries (hosts &optional device-modes spv-p)
+    "Resolve HOSTS into (name table fenv policy missing) tuples, filtering by DEVICE-MODES on :spv."
+    (if (not spv-p)
+        (loop for raw in hosts
+              for h = (grvxl-resolve-host raw)
+              for table = (if (keywordp h) (isel-host h) h)
+              collect (list h table (getf table :fenv) (or (getf table :policy) :exact) 0))
+        (or (loop for raw in hosts
+                  for h = (grvxl-resolve-host raw)
+                  for table = (if (keywordp h) (isel-host h) h)
+                  for fenv = (getf table :fenv)
+                  for policy = (or (getf table :policy) :exact)
+                  for missing = (set-difference (grvxl-modes fenv) device-modes)
+                  unless (or (and missing (eq policy :exact))
+                             (and (getf fenv :fma) (not (member :fma device-modes))))
+                    collect (list h table fenv policy (if missing 1 0)))
+            (list (list :grv-gpu-spv (isel-host :grv-gpu-spv) nil :exact 0)))))
 
-  (defun grvxl-array-cost (decl)
-    (if (grvxl-array-banks decl 4) 4 1000000))
+  (defun grvxl-combine-for (isa e combine)
+    "Under :any-nan, also combine RND with float modifiers so directed rounding lowers cleanly."
+    (if (and (eq (fourth e) :any-nan) (listp combine))
+        (let* ((pkg (symbol-package isa))
+               (extra (loop for names in '(("RND" "FMZ") ("RND" "NEG-B") ("RND" "SAT") ("RND" "NEG-C")
+                                           ("RND" "FTZ") ("RND" "NEG-A") ("RND" "ABS-A") ("RND" "ABS-B")
+                                           ("RND" "SIGNED") ("RND" "INT-RND")
+                                           ("RND" "FMZ" "NEG-B") ("RND" "FMZ" "SAT")
+                                           ("RND" "NEG-B" "SAT") ("RND" "NEG-B" "NEG-C")
+                                           ("RND" "FTZ" "SAT"))
+                            for syms = (mapcar (lambda (s) (find-symbol s pkg)) names)
+                            when (every #'identity syms) collect syms)))
+          (append combine extra))
+        combine))
+
+  (defun grvxl-array-banks (decl max-banks &optional spv-p)
+    (let ((n (or (getf (cdr decl) :banks) (if spv-p 64 max-banks))))
+      (and (integerp n) (<= 1 n (if spv-p 64 18)) n)))
+
+  (defun grvxl-array-cost (decl &optional spv-p)
+    (cond (spv-p (if (getf (cdr decl) :storage) 30 1000000))
+          ((grvxl-array-banks decl 4) 4)
+          (t 1000000)))
 
   ;; ---- build time: gpuxl emitter hooks onto core:grv ----------------------------------------------
 
@@ -239,57 +554,120 @@
     "True when operation KEY computes with or produces a float."
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
-      (or (eq kind :f32)
-          (eq op :fabs)
+      (or (member kind '(:f32 :f64))
+          (member op '(:fabs :fneg :fabs64 :fneg64 :fceil64 :frsq64))
+          (member op '("pack64" "trunc64" "hi64" "select64") :test #'equal)
           (and (consp op) (eq (car op) :tex) (not (eq (second op) :query)))
           (and (stringp op) (grv-kind-prop op :float) t))))
+
+  (defun grvxl-f32-exact-op-p (op)
+    "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
+    (or (member op '(:fabs :fneg))
+        (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
 
   (defun grvxl-leaf-form (name x kind arrays)
     "Form emitting an encoded core:grv node (+ id 1, 0 = none) for gpuxl leaf X of KIND."
     (flet ((s (suffix) (gpuxl-sym name suffix)))
-      (cond ((eq kind :handle) (gpuxl-common-leaf-form name x kind arrays))
+      (cond ((eq kind :handle) (gpuxl-common-leaf-form name x kind arrays :allow-array-handle t))
             ((and (eq kind :f32) (integerp x))
-             `(progn (setf (,(s "FLOATS") x) 1) (,(s "CONST-U32") x ,(ldb (byte 32 0) x))))
+             (let ((bits (ldb (byte 32 0) x)))
+               (if (and (/= (ldb (byte 31 0) bits) 0) (= (ldb (byte 8 23) bits) 0))
+                   `(progn (setf (,(s "FLOATS") x) 1)
+                           (,(s "CONST-U32") x (if (= (,(s "FLUSH-MISSING") x) 1) ,(logand bits #x80000000) ,bits)))
+                   `(progn (setf (,(s "FLOATS") x) 1) (,(s "CONST-U32") x ,bits)))))
+            ((and (eq kind :f64) (integerp x))
+             `(progn (setf (,(s "FLOATS") x) 1) (,(s "CONST-U64") x ,(ldb (byte 64 0) x))))
             ((eq kind :f32)
-             `(progn (setf (,(s "FLOATS") x) 1) ,(grvxl-leaf-form name x :u32 arrays)))
+             `(let ((u ,(grvxl-leaf-form name x :u32 arrays)))
+                (declare (type u32 u))
+                (setf (,(s "FLOATS") x) 1)
+                (if (= (,(s "FLUSH-MISSING") x) 1) (,(s "FLUSH-F32") x u) u)))
             ((integerp x)
              (if (eq kind :bool)
                  `(,(s "CONST-BOOL") x ,(if (= x 0) 0 1))
                  `(,(s "CONST-U32") x ,(ldb (byte 32 0) x))))
-            (t (or (gpuxl-common-leaf-form name x kind arrays :io-p (not (null *gpuxl-io*)))
+            (t (or (gpuxl-common-leaf-form name x kind arrays :allow-array-handle t)
                    (if (eq kind :bool)
                        `(,(s "CONST-BOOL") x (if (= ,x 0) 0 1))
                        `(,(s "CONST-U32") x (wrap 32 ,x))))))))
 
-  (defun grvxl-op-form (name key)
+  (defun grvxl-op-form (name key &optional flush-envs)
     "Form emitting one core:grv step operation KEY = (op kind nargs) -> encoded node id (+ id 1)."
     (destructuring-bind (op kind nargs) key
-      (declare (ignore kind))
       (flet ((s (suffix) (gpuxl-sym name suffix)))
-        (cond
-          ((eq op :bitcast) 'a)
-          ((eq op :fabs)
-           `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "and" (- a 1) (grv "const" :imm #x7FFFFFFF)))))
-          ((and (consp op) (eq (car op) :window))
-           (if (eq (second op) :load)
-               `(,(s "WINDOW-LOAD") x a)
-               `(,(s "WINDOW-STORE") x a b)))
-          ((and (consp op) (eq (car op) :array))
-           (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
-             (unless k (error "define-grv-translator ~S: undeclared array ~S" name (second op)))
-             `(,(s "ARRAY-AT") x ,k a)))
-          ((and (consp op) (eq (car op) :tex))
-           (destructuring-bind (what dim mode flags comp) (cdr op)
-             (let ((wcode (ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3)))
-                   (rest-args (loop for sym in (subseq '(b c d e f) 0 (max 0 (- nargs 1)))
-                                    collect `(if (= ,sym 0) 0 (- ,sym 1)))))
-               `(,(s "TEX") x ,wcode ,dim ,mode ,flags ,comp a
-                 ,@rest-args ,@(make-list (max 0 (- 5 (max 0 (- nargs 1)))) :initial-element 0)))))
-          (t
-           (let ((args (loop for sym in (subseq '(a b c d e f) 0 nargs) collect `(- ,sym 1))))
-             `(if (= (,(s "DRY") x) 1)
-                  1
-                  (+ 1 (grv ,op ,@args)))))))))
+        (let* ((fl-test (and flush-envs `(or ,@(loop for i in flush-envs collect `(= (,(s "ENV") x) ,i)))))
+               (step
+                (cond
+                  ((eq op :bitcast) 'a)
+                  ((eq op :fabs)
+                   `(if (= (,(s "DRY") x) 1)
+                        1
+                        (let ((r (grv "and" (- a 1) (grv "const" :imm #x7FFFFFFF))))
+                          (declare (type u32 r))
+                          (+ 1 ,(if fl-test `(if ,fl-test (grvxl-flush-f32 r) r) 'r)))))
+                  ((eq op :fneg)
+                   `(if (= (,(s "DRY") x) 1)
+                        1
+                        (let ((r (grv "xor" (- a 1) (grv "const" :imm #x80000000))))
+                          (declare (type u32 r))
+                          (+ 1 ,(if fl-test `(if ,fl-test (grvxl-flush-f32 r) r) 'r)))))
+                  ((eq op :fabs64)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "and64" (- a 1) (grv-const64 #x7FFFFFFFFFFFFFFF)))))
+                  ((eq op :fneg64)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "xor64" (- a 1) (grv-const64 #x8000000000000000)))))
+                  ((eq op :fceil64)
+                   `(if (= (,(s "DRY") x) 1)
+                        1
+                        (let ((s64 (grv-const64 #x8000000000000000)))
+                          (declare (type u32 s64))
+                          (+ 1 (grv "xor64" (grv "ffloor64" (grv "xor64" (- a 1) s64)) s64)))))
+                  ((eq op :frsq64)
+                   `(if (= (,(s "DRY") x) 1)
+                        1
+                        (+ 1 (grv "fdiv64" (grv-const64 #x3FF0000000000000) (grv "fsqrt64" (- a 1))))))
+                  ((eq op :ubfe32)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-ubfe32 (- a 1) (- b 1) (- c 1)))))
+                  ((eq op :ibfe32)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-ibfe32 (- a 1) (- b 1) (- c 1)))))
+                  ((eq op :umin)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "select" (grv "ult" (- a 1) (- b 1)) (- a 1) (- b 1)))))
+                  ((eq op :umax)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "select" (grv "ult" (- b 1) (- a 1)) (- a 1) (- b 1)))))
+                  ((eq op :smin)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "select" (grv "slt" (- a 1) (- b 1)) (- a 1) (- b 1)))))
+                  ((eq op :smax)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "select" (grv "slt" (- b 1) (- a 1)) (- a 1) (- b 1)))))
+                  ((eq op :bfi)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-bfi (- a 1) (- b 1) (- c 1) (- d 1)))))
+                  ((eq op :umulhi)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-umulhi (- a 1) (- b 1)))))
+                  ((eq op :smulhi)
+                   `(if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-smulhi (- a 1) (- b 1)))))
+                  ((and (consp op) (eq (car op) :window))
+                   (if (eq (second op) :load)
+                       `(,(s "WINDOW-LOAD") x a)
+                       `(,(s "WINDOW-STORE") x a b)))
+                  ((and (consp op) (eq (car op) :array))
+                   (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
+                     (unless k (error "define-grv-translator ~S: undeclared array ~S" name (second op)))
+                     `(,(s "ARRAY-AT") x ,k a)))
+                  ((and (consp op) (eq (car op) :tex))
+                   (destructuring-bind (what dim mode flags comp) (cdr op)
+                     (let ((wcode (ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3) (:grad 4) (:lod 5)))
+                           (rest-args (loop for sym in (subseq '(b c d e f a6 a7 a8 a9) 0 (max 0 (- nargs 1)))
+                                            collect `(if (= ,sym 0) 0 (- ,sym 1)))))
+                       `(,(s "TEX") x ,wcode ,dim ,mode ,flags ,comp a
+                         ,@rest-args ,@(make-list (max 0 (- 9 (max 0 (- nargs 1)))) :initial-element 0)))))
+                  (t
+                   (let ((args (loop for sym in (subseq '(a b c d e f) 0 nargs) collect `(- ,sym 1))))
+                     `(if (= (,(s "DRY") x) 1)
+                          1
+                          (+ 1 (grv ,op ,@args))))))))
+          (if (and (eq kind :f32) (not (grvxl-f32-exact-op-p op)))
+              `(let ((res ,step))
+                 (declare (type u32 res))
+                 (if (= (,(s "FLUSH-MISSING") x) 1) (,(s "FLUSH-F32") x res) res))
+              step)))))
 
   (defun grvxl-emitter ()
     "GPUXL emitter hooks for building core:grv RVSDG nodes."
@@ -424,7 +802,8 @@
 
   ;; ---- build time: backend compile form dispatch --------------------------------------------------
 
-  (defun grvxl-backend-compile-form (name backend max-dwords any-nan-envs range)
+  (defun grvxl-backend-compile-form (name backend max-dwords any-nan-envs range &key entries device-modes
+                                                                                     corner-set corner-storage cbank-set)
     (flet ((s (suffix) (gpuxl-sym name suffix)))
       (ecase backend
         (:rdna
@@ -464,9 +843,137 @@
                   (progn
                     (when (> *gd-approx* 0)
                       (setf (,(s "RELAXED") x) (max (,(s "RELAXED") x) 1)))
-                    (setf (,(s "COUNT") x) nb))))))))))
+                    (setf (,(s "COUNT") x) nb))))))
+        (:spv
+         `(let* ((env (,(s "ENV") x))
+                 (has-fl (,(s "FLOATS") x))
+                 (nan-p (if (= has-fl 0) 0
+                            (case env
+                              ,@(loop for e in entries for k from 0
+                                      collect `(,k ,(if (and (member :nan-preserve (grvxl-modes (third e)))
+                                                             (member :nan-preserve device-modes))
+                                                        1 0)))
+                              (otherwise 0))))
+                 (den (if (= has-fl 0) 0
+                          (case env
+                            ,@(loop for e in entries for k from 0
+                                    collect `(,k ,(case (getf (third e) :denorm)
+                                                    (:preserve (if (member :denorm-preserve device-modes) 1 0))
+                                                    (:flush (if (member :denorm-flush device-modes) 2 0))
+                                                    (t 0))))
+                            (otherwise 0))))
+                 (fma (if (= has-fl 0) 0
+                          (case env
+                            ,@(loop for e in entries for k from 0
+                                    collect `(,k ,(if (getf (third e) :fma) 1 0)))
+                            (otherwise 0))))
+                 (rel ,(if any-nan-envs
+                           `(if (or ,@(mapcar (lambda (e) `(= env ,e)) any-nan-envs)) 1 0)
+                           0))
+                 (st-code (if (= (,(s "HARNESS") x) 1) (gfx-code shade-stage compute) (,(s "STAGE") x)))
+                 (nw (grvspv-compile-spvxl st-code (,(s "SH") x) (,(s "WORDS") x) (,(s "HARNESS") x)
+                                           ,(or corner-set 1) ,(or corner-storage 0) 1 1
+                                           ,(or cbank-set 1) ,range nan-p den fma rel
+                                           (,(s "RECONVERGE") x) has-fl)))
+            (declare (type u8 env) (type u32 has-fl nan-p den fma rel st-code nw) (ignorable env))
+            (when (= has-fl 0)
+              (setf (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
+            (if (= nw 0)
+                (,(s "FAIL") x (cond ((= *grvspv-why* 1) ,+gpuxl-why-float+)
+                                     ((= *grvspv-why* 2) ,+gpuxl-why-texture+)
+                                     ((= *grvspv-why* 3) ,+gpuxl-why-range+)
+                                     (t ,+gpuxl-why-room+)))
+                  (progn
+                    (when (> *gs-approx* 0)
+                      (setf (,(s "RELAXED") x) (max (,(s "RELAXED") x) 1)))
+                    (setf (,(s "SBUF") x) (aref *gs-sb* 1)
+                          (,(s "COUNT") x) nw)))))))))
 
 ;;; ---- shared static-Lisp runtime helpers (C99-lowerable, shared across all grvxl translators) ---
+
+(defun grvxl-ubfe32 (a o w)
+  "Emit UB-free 32-bit unsigned bitfield extract (allowing w=0 and w=32) in core:grv -> raw grv node."
+  (declare (type u32 a o w))
+  (let ((c0 (grv "const" :imm 0)) (c32 (grv "const" :imm 32)))
+    (declare (type u32 c0 c32))
+    (grv "select" (grv "eq" w c0) c0 (grv "select" (grv "eq" w c32) a (grv "ubfe" a o w)))))
+
+(defun grvxl-ibfe32 (a o w)
+  "Emit UB-free 32-bit signed bitfield extract (allowing w=0 and w=32) in core:grv -> raw grv node."
+  (declare (type u32 a o w))
+  (let ((c0 (grv "const" :imm 0)) (c32 (grv "const" :imm 32)))
+    (declare (type u32 c0 c32))
+    (grv "select" (grv "eq" w c0) c0 (grv "select" (grv "eq" w c32) a (grv "ibfe" a o w)))))
+
+(defun grvxl-bfi (base ins off cnt)
+  "Emit UB-free 32-bit bitfield insert (dpb ins (byte cnt off) base) in core:grv -> raw grv node."
+  (declare (type u32 base ins off cnt))
+  (let* ((c0 (grv "const" :imm 0)) (c1 (grv "const" :imm 1)) (c32 (grv "const" :imm 32))
+         (full (grv "eq" cnt c32))
+         (empty (grv "eq" cnt c0))
+         (scnt (grv "and" cnt (grv "const" :imm 31)))
+         (soff (grv "and" off (grv "const" :imm 31)))
+         (m0 (grv "sub" (grv "shl" c1 scnt) c1))
+         (mask (grv "shl" m0 soff))
+         (ins-s (grv "shl" ins soff))
+         (mid (grv "or" (grv "and" base (grv "not" mask)) (grv "and" ins-s mask))))
+    (declare (type u32 c0 c1 c32 full empty scnt soff m0 mask ins-s mid))
+    (grv "select" empty base (grv "select" full ins mid))))
+
+(defun grvxl-umulhi (a b)
+  "Emit pure 32-bit unsigned high-half multiply (a*b)>>32 in core:grv -> raw grv node."
+  (declare (type u32 a b))
+  (let* ((m16 (grv "const" :imm #xFFFF)) (c16 (grv "const" :imm 16))
+         (a0 (grv "and" a m16)) (a1 (grv "shr" a c16))
+         (b0 (grv "and" b m16)) (b1 (grv "shr" b c16))
+         (p00 (grv "mul" a0 b0)) (p01 (grv "mul" a0 b1))
+         (p10 (grv "mul" a1 b0)) (p11 (grv "mul" a1 b1))
+         (mid (grv "add" (grv "add" (grv "shr" p00 c16) (grv "and" p01 m16)) (grv "and" p10 m16))))
+    (declare (type u32 m16 c16 a0 a1 b0 b1 p00 p01 p10 p11 mid))
+    (grv "add" (grv "add" p11 (grv "shr" p01 c16)) (grv "add" (grv "shr" p10 c16) (grv "shr" mid c16)))))
+
+(defun grvxl-smulhi (a b)
+  "Emit pure 32-bit signed high-half multiply (sext(a)*sext(b))>>32 in core:grv -> raw grv node."
+  (declare (type u32 a b))
+  (let* ((c0 (grv "const" :imm 0)) (c31 (grv "const" :imm 31))
+         (hi (grvxl-umulhi a b))
+         (sa (grv "ne" (grv "shr" a c31) c0))
+         (sb (grv "ne" (grv "shr" b c31) c0)))
+    (declare (type u32 c0 c31 hi sa sb))
+    (grv "sub" (grv "sub" hi (grv "select" sa b c0)) (grv "select" sb a c0))))
+
+(defun grvxl-flush-f32 (u)
+  "Flush binary32 subnormal in u32 grv node U to signed zero -> raw grv node."
+  (declare (type u32 u))
+  (let* ((ab (grv "and" u (grv "const" :imm #x7FFFFFFF)))
+         (sub (grv "ult" ab (grv "const" :imm #x00800000)))
+         (sgn (grv "and" u (grv "const" :imm #x80000000))))
+    (declare (type u32 ab sub sgn))
+    (grv "select" sub sgn u)))
+
+(defun grvxl-storage-at (idx)
+  "Load u32 dword at word index IDX from storage-table binding 1 -> raw grv node (clamped by back end)."
+  (declare (type u32 idx))
+  (grv "load" (grv "state0" :imm 1) (grv "shl" idx (grv "const" :imm 2)) :imm 1))
+
+(defun grvxl-storage-word (first size w)
+  "Load word W from a bank entry at (FIRST, SIZE) in storage-table binding 1, returning 0 past SIZE."
+  (declare (type u32 first size w))
+  (let* ((base (grvxl-storage-at first))
+         (n (grvxl-storage-at size))
+         (in (grv "ult" w n))
+         (v (grvxl-storage-at (grv "add" base w))))
+    (declare (type u32 base n in v))
+    (grv "select" in v (grv "const" :imm 0))))
+
+(defun grvxl-corner-coord (slot axis v)
+  "Scale normalized f32 coordinate V on AXIS (0 x, 1 y) by corner SLOT's share and clamp to edge."
+  (declare (type u32 slot axis v))
+  (let* ((base (+ 180 (* 8 slot)))
+         (share (grvxl-storage-at (grv "const" :imm (+ base axis))))
+         (edge (grvxl-storage-at (grv "const" :imm (+ base 2 axis)))))
+    (declare (type u32 base share edge))
+    (grv "fmin" (grv "fmul" v share) edge)))
 
 (defun grvxl-in-i32-p (f stage in-attr-types slot)
   "1 when stage input SLOT of SHADE-IFACE F carries integer (i32/u32) data rather than float."
@@ -487,17 +994,21 @@
                1)
               (t 0)))))
 
-(defun grvxl-tex-invalid-p (what dim mode flags frag int-p)
-  "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query) violates resource/stage rules."
-  (declare (type u32 what dim mode flags) (type u8 frag int-p))
-  (if (or (and (/= int-p 0) (logtest flags +shade-sample-shadow+))
-          (and (/= what 3) (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d)))
+(defun grvxl-tex-invalid-p (what dim mode flags frag int-p spv-p)
+  "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules."
+  (declare (type u32 what dim mode flags) (type u8 frag int-p spv-p))
+  (if (or (and (= spv-p 0) (/= int-p 0) (logtest flags +shade-sample-shadow+))
+          (and (= spv-p 0) (/= what 3) (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d)))
           (case what
-            (0 (or (and (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
+            (0 (or (and (= spv-p 0) (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
                    (= mode (gfx-code shade-lod gradient))
                    (and (= frag 0) (= mode (gfx-code shade-lod bias)))))
             (1 (= dim (gfx-code shade-dim dim-cube)))
             (2 (or (= dim (gfx-code shade-dim dim-1d)) (= dim (gfx-code shade-dim dim-3d))))
+            (4 (or (= spv-p 0)
+                   (logtest flags (logior +shade-sample-shadow+ +shade-sample-project+ 8))
+                   (and (= dim (gfx-code shade-dim dim-3d)) (logtest flags +shade-sample-array+))))
+            (5 (or (= spv-p 0) (= frag 0)))
             (t nil)))
       1 0))
 
@@ -520,21 +1031,24 @@
 ;;; ---- build time: DEFINE-GRV-TRANSLATOR macro ---------------------------------------------------
 
 (defmacro define-grv-translator (name &key isa (host :grv-gpu-int) hosts (backend :rdna)
+                                           (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
                                            decode guard skip arrays io track-handle names
                                            (combine 2) (code-words 4096) (max-dwords 16384)
                                            (max-banks 2) (uniform-range 8256))
     "Generate a host-neutral static-Lisp run-time translator NAME from guest ISA onto core:grv, lowered by BACKEND."
     (let* ((combine (if (and combine (symbolp combine)) (symbol-value combine) combine))
-           (entries (grvxl-entries (or hosts (list host))))
-           (host-tab (second (first entries)))
            (rdna-p (eq backend :rdna))
-           (arr-cost (if rdna-p (lambda (d) (declare (ignore d)) 4) #'grvxl-array-cost))
+           (spv-p (eq backend :spv))
+           (entries (grvxl-entries (or hosts (list host)) device-modes spv-p))
+           (host-tab (second (first entries)))
+           (arr-cost (if rdna-p (lambda (d) (declare (ignore d)) 4)
+                         (lambda (d) (grvxl-array-cost d spv-p))))
            (all-tilings (mapcar (lambda (e)
                                   (pair-search (format nil "grvxl ~(~A~) ~(~A~) ~(~A~)"
                                                        name (core::isa-key (core::find-isa isa)) (first e))
                                                (lambda ()
                                                  (guest-search isa (gpuxl-array-host (second e) arrays arr-cost)
-                                                               :names names :combine combine))))
+                                                               :names names :combine (grvxl-combine-for isa e combine)))))
                                 entries))
            (gpr (gpuxl-gpr-file isa))
            (gcount (core::rf-count gpr))
@@ -557,10 +1071,17 @@
            (disc-k (and disc (position (symbol-name disc) slots :key (lambda (s) (symbol-name (car s))) :test #'string=)))
            (dyn-size (let ((st (core::find-stack isa nil))) (if (and (not rdna-p) st) (eval (getf st :size)) 0)))
            (any-nan-envs (loop for e in entries for i from 0 when (eq (fourth e) :any-nan) collect i))
-           (tab (gpuxl-sym name "STEPS")))
+           (flush-envs (loop for e in entries for i from 0 when (eq (getf (third e) :denorm) :flush) collect i))
+           (corner-decl (and spv-p (find-if (lambda (d) (getf (cdr d) :storage)) arrays)))
+           (corner-storage (and corner-decl (getf (cdr corner-decl) :storage)))
+           (corner-set (if corner-decl (getf (cdr corner-decl) :set 1) 1))
+           (cbank-set (if arrays (getf (cdr (first arrays)) :set 1) 1))
+           (tab (gpuxl-sym name "STEPS"))
+           (xtab (gpuxl-sym name "EXTRA")))
       (let ((*gpuxl-slots* slots)
             (*gpuxl-arrays* arrays)
-            (*gpuxl-rows* nil) (*gpuxl-ops* nil) (*gpuxl-max-steps* 1) (*gpuxl-max-tests* 1)
+            (*gpuxl-max-args* 10)
+            (*gpuxl-rows* nil) (*gpuxl-extra* nil) (*gpuxl-ops* nil) (*gpuxl-max-steps* 1) (*gpuxl-max-tests* 1)
             (*gpuxl-emitter* (grvxl-emitter)))
         (multiple-value-bind (flow-forms flow)
             (grvxl-flow-forms name isa host-tab (first all-tilings) arrays skip decode bytes gzero
@@ -569,12 +1090,15 @@
               (gpuxl-multi-host-emitters name isa entries all-tilings flow end arrays width
                                          #'gpu-float-insn-p
                                          (lambda (body pkg e)
-                                           (declare (ignore e))
-                                           (gpu-relaxed-p body pkg '("FAPPROX" "CANON" "FNEG"))))
+                                           (gpu-relaxed-p body pkg
+                                                          (if (and spv-p (not (getf (third e) :fma)))
+                                                              '("FAPPROX" "CANON" "FNEG" "FFMA")
+                                                              '("FAPPROX" "CANON" "FNEG")))))
             (let* ((guard-forms (gpuxl-guard-forms name (and guard (gpuxl-guard-plan isa host-tab guard)) arrays width))
                    (rows (reverse *gpuxl-rows*))
                    (ops (reverse *gpuxl-ops*))
                    (flat (or (loop for r in rows append r) (list 0 0 0 0 0 0 0)))
+                   (extra (or (reverse *gpuxl-extra*) (list 0)))
                    (msteps (max *gpuxl-max-steps* 1))
                    (mtests (max *gpuxl-max-tests* 1))
                    (arr-words (mapcar (lambda (d) (or (getf (cdr d) :bank-words) 16384)) arrays)))
@@ -582,8 +1106,21 @@
                 `(progn
                    (defstruct (,(s "XL") (:conc-name ,(intern (format nil "~A-" (symbol-name name)) :isel)))
                      ,@(when rdna-p `(,(gpuxl-arr-slot 'out :u32 max-dwords) (vgprs 1 :type u32) (sgprs 24 :type u32)))
+                     ,@(when spv-p
+                         (let ((mk-sh (intern "MAKE-SPV-SHADER" :isa.spirv))
+                               (tp-sh (intern "SPV-SHADER" :isa.spirv))
+                               (mk-w (intern "MAKE-SPV-WORDS" :isa.spirv))
+                               (tot-w (funcall (intern "SPV-TOTAL-WORDS" :isa.spirv))))
+                           `((sh (,mk-sh) :type ,tp-sh)
+                             (words (,mk-w) :type (simple-array (unsigned-byte 32) (,tot-w)))
+                             (modes-missing 0 :type u1)
+                             (sbuf 0 :type u32) (array-base 0 :type u32)
+                             (corner-slots 0 :type u32) (tex-corner-mask 0 :type u32) (tex-corner-unfit 0 :type u32)
+                             (fixed-point-size 0 :type u8) (alpha-test 0 :type u8)
+                             (fallback 0 :type u8) (nfallback 0 :type u32) (reconverge 0 :type u1))))
                      ,@(gpuxl-core-slots code-words width msteps mtests)
-                     ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count 20)
+                     ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count (if spv-p 16 20))
+                     (flush-missing 0 :type u1)
                      (harness 0 :type u1) (dry 0 :type u1) (any-dynamic 0 :type u1) (guard-node 0 :type u32)
                      ,(gpuxl-arr-slot 'gpr-used :u8 gcount) ,(gpuxl-arr-slot 'gpr-wr :u8 gcount)
                      ,(gpuxl-arr-slot 'uf-used :u8 (max uf-count 1)) ,(gpuxl-arr-slot 'uf-wr :u8 (max uf-count 1))
@@ -591,7 +1128,7 @@
                      ,(gpuxl-arr-slot 'out-used :u8 (max out-count 1)) ,(gpuxl-arr-slot 'out-wr :u8 (max out-count 1))
                      (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64)
                      ,(gpuxl-arr-slot 'tex-dim :u8 20) ,(gpuxl-arr-slot 'tex-flags :u8 20)
-                     ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 10)
+                     ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
                      (win-used 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
                      (hbase 0 :type u32) (mem 0 :type u32) (cur-part 0 :type u8)
                      ,(gpuxl-arr-slot 'live-kind :u8 256) ,(gpuxl-arr-slot 'live-idx :u32 256)
@@ -599,6 +1136,7 @@
                      ,@(grvxl-flow-slots code-words (and (not rdna-p) (core::find-stack isa nil))))
 
                    ,@(gpuxl-table-def-forms tab flat)
+                   ,@(gpuxl-table-def-forms xtab extra)
 
                    ,@(when (eq backend :dxil)
                        `((defun ,(s "WORDS") (x)
@@ -612,11 +1150,19 @@
                      (declare (type ,(s "XL") x) (type u32 v))
                      (if (= (,(s "DRY") x) 1) 1 (+ 1 (grv "const" :imm v))))
 
+                   (defun ,(s "CONST-U64") (x v)
+                     (declare (type ,(s "XL") x) (type u64 v))
+                     (if (= (,(s "DRY") x) 1) 1 (+ 1 (grv-const64 v))))
+
                    (defun ,(s "CONST-BOOL") (x v)
                      (declare (type ,(s "XL") x) (type u32 v))
                      (if (= (,(s "DRY") x) 1)
                          1
                          (+ 1 (grv-make (grv-kind "const") +grv-bool+ (if (= v 0) 0 1) 0 0 0 0))))
+
+                   (defun ,(s "FLUSH-F32") (x u)
+                     (declare (type ,(s "XL") x) (type u32 u))
+                     (if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-flush-f32 (- u 1)))))
 
                    (macrolet ((ssa-ld (arr used idx)
                                 (list 'if (list '= (list ',(s "DRY") 'x) 1)
@@ -724,61 +1270,119 @@
                    (defun ,(s "ARRAY-LOAD") (x k index)
                      "Load static word INDEX from constant array K."
                      (declare (type ,(s "XL") x) (type u32 k index))
-                     (let ((bw (case k ,@(loop for w in arr-words for i from 0 collect `(,i ,w)) (otherwise 0))))
-                       (declare (type u32 bw))
-                       (if (= bw 0)
-                           (,(s "FAIL") x ,+gpuxl-why-range+)
-                           (let ((bank (floor index bw)) (word (mod index bw)))
-                             (declare (type u32 bank word))
-                             (if ,(if rdna-p
-                                      `(>= bank ,max-banks)
-                                      `(or (>= (* word 4) ,uniform-range) (>= bank 20)))
-                                 (,(s "FAIL") x ,+gpuxl-why-range+)
-                                 (progn
-                                   (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
-                                   (if (= (,(s "DRY") x) 1)
-                                       1
-                                       ,(if rdna-p
-                                            `(+ 1 (grv "load" (grv "state0" :imm (+ 1 bank))
-                                                       (grv "const" :imm (* 4 word)) :imm (+ 1 bank)))
-                                            `(+ 1 (grv "cbank" (grv "const" :imm word) :imm bank))))))))))
-
-                   (defun ,(s "ARRAY-AT") (x k idx-ref)
-                     "Load dynamic word IDX-REF from constant array K."
-                     (declare (type ,(s "XL") x) (type u32 k idx-ref))
-                     ,(if rdna-p
+                     ,(if spv-p
+                          `(case k
+                             ,@(loop for decl in arrays for i from 0
+                                     for bw = (or (getf (cdr decl) :bank-words) 16384)
+                                     for storage = (getf (cdr decl) :storage)
+                                     for nb = (or (grvxl-array-banks decl 64 t) 64)
+                                     collect
+                                     (if storage
+                                         `(,i (let ((bank (floor index ,bw)) (word (mod index ,bw)))
+                                                (declare (type u32 bank word))
+                                                (if (>= bank ,nb)
+                                                    (,(s "CONST-U32") x 0)
+                                                    (progn
+                                                      (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
+                                                      (if (= (,(s "DRY") x) 1)
+                                                          1
+                                                          (let ((e (+ (,(s "ARRAY-BASE") x) bank)))
+                                                            (declare (type u32 e))
+                                                            (+ 1 (grvxl-storage-word (grv "const" :imm (* 2 e))
+                                                                                     (grv "const" :imm (+ (* 2 e) 1))
+                                                                                     (grv "const" :imm word)))))))))
+                                         `(,i (let ((bank (floor index ,bw)) (word (mod index ,bw)))
+                                                (declare (type u32 bank word))
+                                                (if (or (>= (* word 4) ,uniform-range) (>= bank 20))
+                                                    (,(s "FAIL") x ,+gpuxl-why-range+)
+                                                    (progn
+                                                      (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
+                                                      (if (= (,(s "DRY") x) 1)
+                                                          1
+                                                          (+ 1 (grv "cbank" (grv "const" :imm word) :imm bank)))))))))
+                             (otherwise (,(s "FAIL") x ,+gpuxl-why-range+)))
                           `(let ((bw (case k ,@(loop for w in arr-words for i from 0 collect `(,i ,w)) (otherwise 0))))
                              (declare (type u32 bw))
                              (if (= bw 0)
                                  (,(s "FAIL") x ,+gpuxl-why-range+)
-                                 (if (= (,(s "DRY") x) 1)
-                                     1
-                                     (let* ((idx (- idx-ref 1)) (mask (- bw 1)) (sh (if (= bw 16384) 14 0))
-                                            (off (grv "shl" (grv "and" idx (grv "const" :imm mask)) (grv "const" :imm 2)))
-                                            (v0 (grv "load" (grv "state0" :imm 1) off :imm 1)))
-                                       (declare (type u32 idx mask sh off v0))
-                                       (if (and (> ,max-banks 1) (/= sh 0))
-                                           (let* ((bk (grv "shr" idx (grv "const" :imm sh)))
-                                                  (v1 (grv "load" (grv "state0" :imm 2) off :imm 2)))
-                                             (declare (type u32 bk v1))
-                                             (+ 1 (grv "select" (grv "eq" bk (grv "const" :imm 0)) v0 v1)))
-                                           (+ 1 v0))))))
-                          `(case k
-                             ,@(loop for decl in arrays for i from 0
-                                     for bw = (getf (cdr decl) :bank-words)
-                                     for nb = (grvxl-array-banks decl max-banks)
-                                     collect
-                                     (if (and nb (integerp bw) (> bw 0) (= (logcount bw) 1))
-                                         `(,i (if (= (,(s "DRY") x) 1)
-                                                  (progn (dotimes (b ,nb)
-                                                           (setf (,(s "BANK-MASK") x)
-                                                                 (logior (,(s "BANK-MASK") x) (ash 1 b))))
-                                                         1)
-                                                  (+ 1 (grvxl-array-at-cbank ,nb ,(1- (integer-length bw))
-                                                                             ,(1- bw) ,(floor uniform-range 4)
-                                                                             (- idx-ref 1)))))
-                                         `(,i (,(s "FAIL") x ,+gpuxl-why-range+))))
-                             (otherwise (,(s "FAIL") x ,+gpuxl-why-range+)))))
+                                 (let ((bank (floor index bw)) (word (mod index bw)))
+                                   (declare (type u32 bank word))
+                                   (if ,(if rdna-p
+                                            `(>= bank ,max-banks)
+                                            `(or (>= (* word 4) ,uniform-range) (>= bank 20)))
+                                       (,(s "FAIL") x ,+gpuxl-why-range+)
+                                       (progn
+                                         (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
+                                         (if (= (,(s "DRY") x) 1)
+                                             1
+                                             ,(if rdna-p
+                                                  `(+ 1 (grv "load" (grv "state0" :imm (+ 1 bank))
+                                                             (grv "const" :imm (* 4 word)) :imm (+ 1 bank)))
+                                                  `(+ 1 (grv "cbank" (grv "const" :imm word) :imm bank)))))))))))
+
+                   (defun ,(s "ARRAY-AT") (x k idx-ref)
+                     "Load dynamic word IDX-REF from constant array K."
+                     (declare (type ,(s "XL") x) (type u32 k idx-ref))
+                     ,(cond
+                        (rdna-p
+                         `(let ((bw (case k ,@(loop for w in arr-words for i from 0 collect `(,i ,w)) (otherwise 0))))
+                            (declare (type u32 bw))
+                            (if (= bw 0)
+                                (,(s "FAIL") x ,+gpuxl-why-range+)
+                                (if (= (,(s "DRY") x) 1)
+                                    1
+                                    (let* ((idx (- idx-ref 1)) (mask (- bw 1)) (sh (if (= bw 16384) 14 0))
+                                           (off (grv "shl" (grv "and" idx (grv "const" :imm mask)) (grv "const" :imm 2)))
+                                           (v0 (grv "load" (grv "state0" :imm 1) off :imm 1)))
+                                      (declare (type u32 idx mask sh off v0))
+                                      (if (and (> ,max-banks 1) (/= sh 0))
+                                          (let* ((bk (grv "shr" idx (grv "const" :imm sh)))
+                                                 (v1 (grv "load" (grv "state0" :imm 2) off :imm 2)))
+                                            (declare (type u32 bk v1))
+                                            (+ 1 (grv "select" (grv "eq" bk (grv "const" :imm 0)) v0 v1)))
+                                          (+ 1 v0)))))))
+                        (spv-p
+                         `(case k
+                            ,@(loop for decl in arrays for i from 0
+                                    for bw = (getf (cdr decl) :bank-words)
+                                    for storage = (getf (cdr decl) :storage)
+                                    for nb = (or (grvxl-array-banks decl 64 t) 64)
+                                    collect
+                                    (if (and storage (integerp bw) (> bw 0) (= (logcount bw) 1))
+                                        `(,i (progn
+                                               (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) ,(1- (ash 1 nb))))
+                                               (if (= (,(s "DRY") x) 1)
+                                                   1
+                                                   (let* ((idx (- idx-ref 1))
+                                                          (c0 (grv "const" :imm 0))
+                                                          (bank (grv "shr" idx (grv "const" :imm ,(1- (integer-length bw)))))
+                                                          (w (grv "and" idx (grv "const" :imm ,(1- bw))))
+                                                          (in (grv "ult" bank (grv "const" :imm ,nb)))
+                                                          (e (grv "add" (grv "const" :imm (,(s "ARRAY-BASE") x))
+                                                                  (grv "select" in bank c0)))
+                                                          (first (grv "shl" e (grv "const" :imm 1)))
+                                                          (size (grv "or" first (grv "const" :imm 1))))
+                                                     (declare (type u32 idx c0 bank w in e first size))
+                                                     (+ 1 (grv "select" in (grvxl-storage-word first size w) c0))))))
+                                        `(,i (,(s "FAIL") x ,+gpuxl-why-range+))))
+                            (otherwise (,(s "FAIL") x ,+gpuxl-why-range+))))
+                        (t
+                         `(case k
+                            ,@(loop for decl in arrays for i from 0
+                                    for bw = (getf (cdr decl) :bank-words)
+                                    for nb = (grvxl-array-banks decl max-banks)
+                                    collect
+                                    (if (and nb (integerp bw) (> bw 0) (= (logcount bw) 1))
+                                        `(,i (if (= (,(s "DRY") x) 1)
+                                                 (progn (dotimes (b ,nb)
+                                                          (setf (,(s "BANK-MASK") x)
+                                                                (logior (,(s "BANK-MASK") x) (ash 1 b))))
+                                                        1)
+                                                 (+ 1 (grvxl-array-at-cbank ,nb ,(1- (integer-length bw))
+                                                                            ,(1- bw) ,(floor uniform-range 4)
+                                                                            (- idx-ref 1)))))
+                                        `(,i (,(s "FAIL") x ,+gpuxl-why-range+))))
+                            (otherwise (,(s "FAIL") x ,+gpuxl-why-range+))))))
 
                    (defun ,(s "FLUSH-WIN-LDS") (x)
                      "Order any pending window loads before a subsequent store or region close."
@@ -792,38 +1396,42 @@
                      nil)
 
                    (defun ,(s "WINDOW-LOAD") (x addr-ref)
-                     (declare (type ,(s "XL") x) (type u32 addr-ref))
-                     (if (= (,(s "DRY") x) 1)
-                         (progn (setf (,(s "WIN-USED") x) 1) 1)
-                         (let* ((wb (if (= (,(s "HARNESS") x) 1) 1 0))
-                                (ld (grv "load" (,(s "MEM") x) (- addr-ref 1) :imm wb))
-                                (nl (,(s "NWIN-LD") x)))
-                           (declare (type u32 wb ld nl))
-                           (when (>= nl 64) (,(s "FLUSH-WIN-LDS") x) (setq nl 0))
-                           (setf (aref (,(s "WIN-LDS") x) nl) ld (,(s "NWIN-LD") x) (+ nl 1))
-                           (+ 1 ld))))
+                     (declare (type ,(s "XL") x) (type u32 addr-ref) (ignorable addr-ref))
+                     ,(if spv-p
+                          `(,(s "FAIL") x ,+gpuxl-why-memory+)
+                          `(if (= (,(s "DRY") x) 1)
+                               (progn (setf (,(s "WIN-USED") x) 1) 1)
+                               (let* ((wb (if (= (,(s "HARNESS") x) 1) 1 0))
+                                      (ld (grv "load" (,(s "MEM") x) (- addr-ref 1) :imm wb))
+                                      (nl (,(s "NWIN-LD") x)))
+                                 (declare (type u32 wb ld nl))
+                                 (when (>= nl 64) (,(s "FLUSH-WIN-LDS") x) (setq nl 0))
+                                 (setf (aref (,(s "WIN-LDS") x) nl) ld (,(s "NWIN-LD") x) (+ nl 1))
+                                 (+ 1 ld)))))
 
                    (defun ,(s "WINDOW-STORE") (x addr-ref val-ref)
-                     (declare (type ,(s "XL") x) (type u32 addr-ref val-ref))
-                     (if (= (,(s "DRY") x) 1)
-                         (progn (setf (,(s "WIN-USED") x) 1) 1)
-                         (progn
-                           (,(s "FLUSH-WIN-LDS") x)
-                           (let ((wb (if (= (,(s "HARNESS") x) 1) 1 0))
-                                 (m0 (,(s "MEM") x)) (gn (,(s "GUARD-NODE") x)))
-                             (declare (type u32 wb m0 gn))
-                             (if (= gn 0)
-                                 (setf (,(s "MEM") x) (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
-                                 (let ((rt (grv-region-open)))
-                                   (declare (type u32 rt))
-                                   (grv-stage 0 (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
-                                   (grv-region-close rt 1)
-                                   (let ((re (grv-region-open)))
-                                     (declare (type u32 re))
-                                     (grv-stage 0 m0)
-                                     (grv-region-close re 1)
-                                     (setf (,(s "MEM") x) (grv-out (grv-gamma (- gn 1) rt re) 0 +grv-state+))))))
-                           1)))
+                     (declare (type ,(s "XL") x) (type u32 addr-ref val-ref) (ignorable addr-ref val-ref))
+                     ,(if spv-p
+                          `(,(s "FAIL") x ,+gpuxl-why-memory+)
+                          `(if (= (,(s "DRY") x) 1)
+                               (progn (setf (,(s "WIN-USED") x) 1) 1)
+                               (progn
+                                 (,(s "FLUSH-WIN-LDS") x)
+                                 (let ((wb (if (= (,(s "HARNESS") x) 1) 1 0))
+                                       (m0 (,(s "MEM") x)) (gn (,(s "GUARD-NODE") x)))
+                                   (declare (type u32 wb m0 gn))
+                                   (if (= gn 0)
+                                       (setf (,(s "MEM") x) (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
+                                       (let ((rt (grv-region-open)))
+                                         (declare (type u32 rt))
+                                         (grv-stage 0 (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
+                                         (grv-region-close rt 1)
+                                         (let ((re (grv-region-open)))
+                                           (declare (type u32 re))
+                                           (grv-stage 0 m0)
+                                           (grv-region-close re 1)
+                                           (setf (,(s "MEM") x) (grv-out (grv-gamma (- gn 1) rt re) 0 +grv-state+))))))
+                                 1))))
 
                    ,@(gpuxl-handle-unit-forms name track-handle :tag-bit 0)
 
@@ -835,25 +1443,32 @@
                      (let* ((slot (- u 1))
                             (frag (if (= (,(s "STAGE") x) (gfx-code shade-stage fragment)) 1 0))
                             (f (,(s "IFACE") x))
-                            (int-p (if (/= (logand (ash (,(s "TEX-TYPES") x) (- (* 2 slot))) 3) 0) 1 0)))
-                       (declare (type u32 slot) (type shade-iface f) (type u8 frag int-p))
-                       (when (/= (grvxl-tex-invalid-p what dim mode flags frag int-p) 0)
+                            (int-p (if (/= (logand (ash (,(s "TEX-TYPES") x) (- (* 2 slot))) 3) 0) 1 0))
+                            (eff-fl (if (= what 1) (logand flags (lognot +shade-sample-shadow+)) flags)))
+                       (declare (type u32 slot eff-fl) (type shade-iface f) (type u8 frag int-p))
+                       (when (/= (grvxl-tex-invalid-p what dim mode flags frag int-p ,(if spv-p 1 0)) 0)
                          (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                       ,@(when spv-p
+                           `((when (or (/= what 0) (/= dim (gfx-code shade-dim dim-2d))
+                                       (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+ 8)))
+                               (setf (,(s "TEX-CORNER-UNFIT") x) (logior (,(s "TEX-CORNER-UNFIT") x) (ash 1 slot))))))
                        (unless (= what 3)
-                         (when (and (= (aref (,(s "TEX-HAS-DIM") x) slot) 1)
-                                    (or (/= (aref (,(s "TEX-DIM") x) slot) dim)
-                                        (/= (logand (aref (,(s "TEX-FLAGS") x) slot) +shade-sample-shadow+)
-                                            (logand flags +shade-sample-shadow+))))
-                           (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                         (let ((mask ,(if spv-p `(logior +shade-sample-shadow+ +shade-sample-array+ 8) `+shade-sample-shadow+)))
+                           (declare (type u32 mask))
+                           (when (and (= (aref (,(s "TEX-HAS-DIM") x) slot) 1)
+                                      (or (/= (aref (,(s "TEX-DIM") x) slot) dim)
+                                          (/= (logand (aref (,(s "TEX-FLAGS") x) slot) mask)
+                                              (logand eff-fl mask))))
+                             (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+))))
                          (setf (aref (,(s "TEX-HAS-DIM") x) slot) 1 (aref (,(s "TEX-DIM") x) slot) dim
-                               (aref (,(s "TEX-FLAGS") x) slot) flags
-                               (aref (sif-sampler-dim f) slot) dim (aref (sif-sampler-flags f) slot) flags))
+                               (aref (,(s "TEX-FLAGS") x) slot) eff-fl
+                               (aref (sif-sampler-dim f) slot) dim (aref (sif-sampler-flags f) slot) eff-fl))
                        (setf (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 slot))))
                      1)
 
-                   (defun ,(s "TEX") (x what dim mode flags comp u a b c d e)
+                   (defun ,(s "TEX") (x what dim mode flags comp u a b c d e a6 a7 a8 a9)
                      "Emit or reuse component COMP of core:grv sample node WHAT on 1-based unit U -> encoded ref."
-                     (declare (type ,(s "XL") x) (type u32 what dim mode flags comp u a b c d e))
+                     (declare (type ,(s "XL") x) (type u32 what dim mode flags comp u a b c d e a6 a7 a8 a9))
                      (when (= (,(s "DRY") x) 1)
                        (return-from ,(s "TEX") (,(s "TEX-NOTE") x what dim mode flags u)))
                      (when (or (= u 0) (> u 20))
@@ -863,31 +1478,44 @@
                        (when (or (= (,(s "TEX-ID") x) 0)
                                  (/= (aref key 0) what) (/= (aref key 1) dim) (/= (aref key 2) mode)
                                  (/= (aref key 3) flags) (/= (aref key 4) u) (/= (aref key 5) a)
-                                 (/= (aref key 6) b) (/= (aref key 7) c) (/= (aref key 8) d) (/= (aref key 9) e))
-                         (let* ((imm (logior slot (ash dim 8) (ash mode 12) (ash flags 16) (ash what 24)))
-                                (na (case what (3 1) (1 4) (2 4) (otherwise 5))))
-                           (declare (type u32 imm na))
-                           (grv-stage 0 a)
-                           (when (> na 1) (grv-stage 1 b))
+                                 (/= (aref key 6) b) (/= (aref key 7) c) (/= (aref key 8) d) (/= (aref key 9) e)
+                                 (/= (aref key 10) a6) (/= (aref key 11) a7) (/= (aref key 12) a8) (/= (aref key 13) a9))
+                         (let* ((ca a) (cb b)
+                                (imm (logior slot (ash dim 8) (ash mode 12) (ash flags 16) (ash what 24)))
+                                (na (case what (3 1) (5 3) (1 4) (2 4) (4 9) (otherwise 5))))
+                           (declare (type u32 ca cb imm na))
+                           ,@(when corner-storage
+                               `((when (and (= what 0) (= (,(s "STAGE") x) (gfx-code shade-stage fragment))
+                                            (= (,(s "HARNESS") x) 0) (= dim (gfx-code shade-dim dim-2d))
+                                            (not (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+ 8)))
+                                            (logbitp slot (,(s "CORNER-SLOTS") x)))
+                                   (setq ca (grvxl-corner-coord slot 0 a)
+                                         cb (grvxl-corner-coord slot 1 b)))))
+                           (grv-stage 0 ca)
+                           (when (> na 1) (grv-stage 1 cb))
                            (when (> na 2) (grv-stage 2 c))
                            (when (> na 3) (grv-stage 3 d))
                            (when (> na 4) (grv-stage 4 e))
+                           (when (> na 5) (grv-stage 5 a6))
+                           (when (> na 6) (grv-stage 6 a7))
+                           (when (> na 7) (grv-stage 7 a8))
+                           (when (> na 8) (grv-stage 8 a9))
                            (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags
                                  (aref key 4) u (aref key 5) a (aref key 6) b (aref key 7) c (aref key 8) d
-                                 (aref key 9) e
+                                 (aref key 9) e (aref key 10) a6 (aref key 11) a7 (aref key 12) a8 (aref key 13) a9
                                  (,(s "TEX-ID") x) (+ 1 (grv-make-n (grv-kind "sample") +grv-tuple+ imm na)))))
                        (+ 1 (grv-out (- (,(s "TEX-ID") x) 1) comp +grv-u32+))))
 
-                   (defun ,(s "STEP-OP") (x op a b c d e f)
-                     (declare (type ,(s "XL") x) (type u32 op a b c d e f) (ignorable a b c d e f))
+                   (defun ,(s "STEP-OP") (x op a b c d e f a6 a7 a8 a9)
+                     (declare (type ,(s "XL") x) (type u32 op a b c d e f a6 a7 a8 a9) (ignorable a b c d e f a6 a7 a8 a9))
                      (case op
                        ,@(loop for key in ops for i from 0
                                collect `(,i ,(if (grvxl-float-op-p key)
-                                                 `(progn (setf (,(s "FLOATS") x) 1) ,(grvxl-op-form name key))
-                                                 (grvxl-op-form name key))))
+                                                 `(progn (setf (,(s "FLOATS") x) 1) ,(grvxl-op-form name key flush-envs))
+                                                 (grvxl-op-form name key flush-envs))))
                        (otherwise 0)))
 
-                   ,@(gpuxl-run-forms name tab)
+                   ,@(gpuxl-run-forms name tab 10 xtab)
                    ,@guard-forms
                    ,@(reverse fns)
                    ,(gpuxl-dispatch-form name width cases)
@@ -1070,12 +1698,45 @@
                                (when (and (< (+ ,hregs ,huf k) 128) (= (aref (,(s "SLOT-WR") x) k) 1))
                                  (setq st (grv "store" st (grv "add" hb (grv "const" :imm (+ 512 (* 4 (+ ,hregs ,huf k)))))
                                                (aref (,(s "SLOTS") x) k) :imm 0)))))
-                           (let ((f (,(s "IFACE") x)) (c0 (grv "const" :imm 0)))
+                           (let ((f ,(if spv-p `(,(intern "SPS-IFACE" :isa.spirv) (,(s "SH") x)) `(,(s "IFACE") x)))
+                                 (c0 (grv "const" :imm 0)))
                              (declare (type shade-iface f) (type u32 c0))
                              ,@(when disc-k
                                  `((when (and (= (aref (,(s "SLOT-WR") x) ,disc-k) 1)
                                               (= (,(s "STAGE") x) (gfx-code shade-stage fragment)))
                                      (setq st (grv "kill" st (,(s "BOOL") x (+ 1 (aref (,(s "SLOTS") x) ,disc-k))))))))
+                             ,@(when corner-storage
+                                 `((when (and (/= (,(s "ALPHA-TEST") x) 0)
+                                              (= (,(s "STAGE") x) (gfx-code shade-stage fragment)))
+                                     (let ((at (,(s "ALPHA-TEST") x)) (c0-slot 32))
+                                       (declare (type u8 at c0-slot))
+                                       (dotimes (slot 32)
+                                         (when (and (= (aref (sif-out-kind f) slot) (gfx-code shade-slot color))
+                                                    (= (aref (sif-out-index f) slot) 0))
+                                           (setq c0-slot slot)))
+                                       (let* ((a (if (< c0-slot 32)
+                                                     (let ((w (aref (,(s "OUT-WORD") x) (+ (* 4 c0-slot) 3)))
+                                                           (r (aref (,(s "OUT-REG") x) (+ (* 4 c0-slot) 3))))
+                                                       (declare (type u32 w r))
+                                                       (cond ((and (/= w 0) (<= w ,(max out-count 1)) (= (aref (,(s "OUT-WR") x) (- w 1)) 1))
+                                                              (aref (,(s "OUTS") x) (- w 1)))
+                                                             ((and (/= r 0) (< (- r 1) ,gcount) (= (aref (,(s "GPR-WR") x) (- r 1)) 1))
+                                                              (aref (,(s "GPR") x) (- r 1)))
+                                                             (t c0)))
+                                                     c0))
+                                              (pass (if (= at 1)
+                                                        (grv-make (grv-kind "const") +grv-bool+ 0 0 0 0 0)
+                                                        (let ((ref (grvxl-storage-at (grv "const" :imm 309))))
+                                                          (declare (type u32 ref))
+                                                          (case at
+                                                            (2 (grv "flt" a ref))
+                                                            (3 (grv "feq" a ref))
+                                                            (4 (grv "fle" a ref))
+                                                            (5 (grv "flt" ref a))
+                                                            (6 (grv "bnot" (grv "feq" a ref)))
+                                                            (otherwise (grv "fle" ref a)))))))
+                                         (declare (type u32 a pass))
+                                         (setq st (grv "kill" st (grv "bnot" pass))))))))
                              (dotimes (slot 32)
                                (let ((kind (aref (sif-out-kind f) slot)))
                                  (declare (type u8 kind))
@@ -1094,7 +1755,25 @@
                                                 (setq val (aref (,(s "OUTS") x) (- w 1))))
                                                ((and (/= r 0) (< (- r 1) ,gcount) (= (aref (,(s "GPR-WR") x) (- r 1)) 1))
                                                 (setq val (aref (,(s "GPR") x) (- r 1)))))
-                                         (setq st (grv "output" st val :imm (+ (* 4 slot) k)))))))))))
+                                         (setq st (grv "output" st val :imm (+ (* 4 slot) k)))))))))
+                             ,@(when corner-storage
+                                 `((when (and (/= (,(s "FIXED-POINT-SIZE") x) 0)
+                                              (= (,(s "STAGE") x) (gfx-code shade-stage vertex)))
+                                     (let ((ps-slot 32))
+                                       (declare (type u8 ps-slot))
+                                       (dotimes (slot 32)
+                                         (when (= (aref (sif-out-kind f) slot) (gfx-code shade-slot point-size))
+                                           (setq ps-slot slot)))
+                                       (when (or (= ps-slot 32) (= (,(s "FIXED-POINT-SIZE") x) 2))
+                                         (when (= ps-slot 32)
+                                           (dotimes (slot 32)
+                                             (when (and (= ps-slot 32) (= (aref (sif-out-kind f) slot) (gfx-code shade-slot none)))
+                                               (setf (aref (sif-out-kind f) slot) (gfx-code shade-slot point-size)
+                                                     (aref (sif-out-index f) slot) 0)
+                                               (setq ps-slot slot))))
+                                         (when (< ps-slot 32)
+                                           (setq st (grv "output" st (grvxl-storage-at (grv "const" :imm 308))
+                                                         :imm (* 4 ps-slot)))))))))))
                        (setf (,(s "MEM") x) st)
                        (grv-root st))
                      nil)
@@ -1203,7 +1882,31 @@
                            (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
                            (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "WIN-USED") x) 0
                            (,(s "DRY") x) 1 (,(s "GUARD-NODE") x) 0 (,(s "NVARS") x) 0 (,(s "DEPTH") x) 0
+                           ,@(when spv-p
+                               `((,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0
+                                 (,(s "FALLBACK") x) 0
+                                 (,(s "MODES-MISSING") x)
+                                 (case (,(s "ENV") x)
+                                   ,@(loop for e in entries for k from 0 collect `(,k ,(fifth e)))
+                                   (otherwise 0))
+                                 (,(s "FLUSH-MISSING") x)
+                                 (case (,(s "ENV") x)
+                                   ,@(loop for e in entries for k from 0
+                                           collect `(,k ,(if (and (eq (getf (third e) :denorm) :flush)
+                                                                  (not (member :denorm-flush device-modes)))
+                                                             1 0)))
+                                   (otherwise 0))))
                            ,@(when rdna-p `((,(s "VGPRS") x) 1 (,(s "SGPRS") x) 24)))
+                     ,@(when spv-p
+                         `((let ((f (,(intern "SPS-IFACE" :isa.spirv) (,(s "SH") x)))
+                                 (g (,(s "IFACE") x)))
+                             (shade-iface-reset f (if (= harness 1) (gfx-code shade-stage vertex) (,(s "STAGE") x)))
+                             (dotimes (i 32)
+                               (setf (aref (sif-in-kind f) i) (aref (sif-in-kind g) i)
+                                     (aref (sif-in-index f) i) (aref (sif-in-index g) i)
+                                     (aref (sif-in-interp f) i) (aref (sif-in-interp g) i)
+                                     (aref (sif-out-kind f) i) (aref (sif-out-kind g) i)
+                                     (aref (sif-out-index f) i) (aref (sif-out-index g) i))))))
                      (dotimes (r ,gcount)
                        (setf (aref (,(s "GPR") x) r) 0 (aref (,(s "GPR-USED") x) r) 0 (aref (,(s "GPR-WR") x) r) 0))
                      (dotimes (u ,(max uf-count 1))
@@ -1223,9 +1926,20 @@
                          (when (= (,(s "WHY") x) 0)
                            (setf (,(s "CUR-PART") x) k)
                            (,(s "WALK-PART") x (aref (,(s "PART-END") x) k) (aref (,(s "PART-ENTRY") x) k))))
+                       ,@(when spv-p
+                           `((let ((cap (if (and (= (,(s "STAGE") x) (gfx-code shade-stage fragment)) (= harness 0))
+                                            (logand (,(s "TEX-USED") x) (lognot (,(s "TEX-CORNER-UNFIT") x)))
+                                            0)))
+                               (declare (type u32 cap))
+                               (setf (,(s "TEX-CORNER-MASK") x) cap)
+                               (when (and (= (,(s "WHY") x) 0) (/= (logand (,(s "CORNER-SLOTS") x) (lognot cap)) 0))
+                                 (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                             (when (and (= (,(s "WHY") x) 0) (= (,(s "ANY-DYNAMIC") x) 1))
+                               (setf (,(s "FALLBACK") x) ,+xlf-dynamic+
+                                     (,(s "NFALLBACK") x) (+ (,(s "NFALLBACK") x) 1)))))
                        ;; Pass 2: build core:grv RVSDG graph and lower through target back end
                        (when (= (,(s "WHY") x) 0)
-                         (setf (,(s "DRY") x) 0)
+                         (setf (,(s "DRY") x) 0 (,(s "RELAXED") x) 0)
                          (grv-reset)
                          (setq *grv-group-log2* 6)
                          (,(s "STATE-INIT") x)
@@ -1237,7 +1951,10 @@
                            (,(s "STATE-FINI") x)
                            (if (/= *grv-full* 0)
                                (,(s "FAIL") x ,+gpuxl-why-room+)
-                               ,(grvxl-backend-compile-form name backend max-dwords any-nan-envs uniform-range)))))
+                               ,(grvxl-backend-compile-form name backend max-dwords any-nan-envs uniform-range
+                                                            :entries entries :device-modes device-modes
+                                                            :corner-set corner-set :corner-storage corner-storage
+                                                            :cbank-set cbank-set)))))
                      (when (/= (,(s "WHY") x) 0) (setf (,(s "COUNT") x) 0))
                      (,(s "COUNT") x))
 
@@ -1261,5 +1978,14 @@
                                             track-handle (code-words 4096) (uniform-range 8256) (combine 1))
   "Backward-compatible wrapper lowering guest ISA through core:grv (DEFINE-GRV-TRANSLATOR) onto grvdxil."
   `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :dxil
+     :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
+     :track-handle ,track-handle :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))
+
+(defmacro define-spv-translator (name &key isa (host :spv-scalar) hosts
+                                           (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
+                                           names decode guard skip arrays io track-handle
+                                           (code-words 4096) (uniform-range 16384) (combine 1))
+  "Backward-compatible wrapper lowering guest ISA through core:grv (DEFINE-GRV-TRANSLATOR) onto grvspv."
+  `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :spv :device-modes ,device-modes
      :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
      :track-handle ,track-handle :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))

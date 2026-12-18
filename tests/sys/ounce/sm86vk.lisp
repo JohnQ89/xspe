@@ -308,17 +308,17 @@
       (oz-check= "tex-u unresolved refused"
                  (xl-run '((tex-u :rd 0 :ra 4 :rb 5 :rd2 255 :mask 15 :dim 1 :lod 0 :f16 0 :dc 0 :aoffi 0 :scr 0 :ua 0) (exit)))
                  0)
-      (oz-check= "tex-u unresolved why texture" (isel:sm86spv-why xl) isel::+spvxl-why-texture+)
+      (oz-check= "tex-u unresolved why texture" (isel:sm86spv-why xl) isel::+gpuxl-why-texture+)
       (oz-check= "tld-u unresolved refused"
                  (xl-run '((tld-u :rd 0 :ra 6 :rb 7 :rd2 255 :mask 15 :dim 1 :lod 1 :f16 0 :ms 0 :aoffi 0 :scr 0 :ua 0) (exit)))
                  0)
-      (oz-check= "tld-u unresolved why texture" (isel:sm86spv-why xl) isel::+spvxl-why-texture+)
+      (oz-check= "tld-u unresolved why texture" (isel:sm86spv-why xl) isel::+gpuxl-why-texture+)
       (oz-check= "tld4-u unresolved refused"
                  (xl-run '((tld4-u :rd 0 :ra 4 :rb 5 :rd2 255 :mask 15 :dim 1 :comp 0 :f16 0 :dc 0 :aoffi 0 :scr 0 :ua 0) (exit)))
                  0)
-      (oz-check= "tld4-u unresolved why texture" (isel:sm86spv-why xl) isel::+spvxl-why-texture+)
+      (oz-check= "tld4-u unresolved why texture" (isel:sm86spv-why xl) isel::+gpuxl-why-texture+)
       (oz-check= "ipa-u dyn ua refused" (xl-run '((ipa-u :rd 0 :ua 0 :attr #x20 :uidx 1 :roff 255 :pred-d 7) (exit))) 0)
-      (oz-check= "ipa-u dyn ua why plan" (isel:sm86spv-why xl) isel::+spvxl-why-plan+)
+      (oz-check= "ipa-u dyn ua why plan" (isel:sm86spv-why xl) isel::+gpuxl-why-plan+)
       (oz-check= "uldc-idx tex-b ok"
                  (> (xl-run '((umov-ir :rd 2 :imm #x10)
                               (uldc-idx :urd 3 :ua 2 :bank 2 :offset #x10 :type 4)
@@ -377,7 +377,7 @@
       (oz-check= "f2ip bad flags refused"
                  (xl-run '((f2ip :rd 4 :ra 1 :f32w8 2 :f64w8 3 :f72w8 0) (exit)))
                  0)
-      (oz-check= "f2ip bad flags why float" (isel:sm86spv-why xl) isel::+spvxl-why-float+)
+      (oz-check= "f2ip bad flags why float" (isel:sm86spv-why xl) isel::+gpuxl-why-float+)
       (oz-check= "shf-ir non-rz tex-b ok"
                  (> (xl-run '((mov-ir :rd 8 :imm #x12345678 :lanes 15)
                               (mov-ir :rd 9 :imm #x00000002 :lanes 15)
@@ -414,7 +414,7 @@
                     0)
                  t)
       (oz-check= "s2r non-srz refused" (xl-run '((s2r :rd 4 :sr 0) (exit))) 0)
-      (oz-check= "s2r non-srz why plan" (isel:sm86spv-why xl) isel::+spvxl-why-plan+)))
+      (oz-check= "s2r non-srz why plan" (isel:sm86spv-why xl) isel::+gpuxl-why-plan+)))
   ;; Negative and bounds hardening checks on sm86vk
   (sm86vk:sm86vk-reset-faults)
   (oz-check= "sm86vk reset faults" sm86vk:*sm86vk-unmapped* 0)

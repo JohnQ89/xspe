@@ -12,7 +12,7 @@
 * [Translation to grv (`rsxgrv.lisp`)](#translation-to-grv-rsxgrvlisp)
   * [Vertex programs (`rsxgrv-vp-graph`)](#vertex-programs-rsxgrv-vp-graph)
 * [The PS Vita's programs (`ISA.USSE`, `ussegrv.lisp` -> `grvspv.lisp`)](#the-ps-vitas-programs-isausse-ussegrvlisp---grvspvlisp)
-* [The Switch's programs (`ISA.SM53`, `spvxl.lisp`)](#the-switchs-programs-isasm53-spvxllisp)
+* [The Switch's programs (`ISA.SM53`, `grvxl.lisp`)](#the-switchs-programs-isasm53-grvxllisp)
 * [Tests](#tests)
 * [Open](#open)
 
@@ -401,7 +401,7 @@ module's failure code says which (`ussegrv-say-why` names it).
 | `lower_ussespv`, `isel_ussespv_val` | the translator lowered to C, its modules through `spirv-val` |
 | `isel_ussespv_gpu` | three programs on 64 invocations: the interpreter against the device |
 
-## The Switch's programs (`ISA.SM53`, `spvxl.lisp`)
+## The Switch's programs (`ISA.SM53`, `grvxl.lisp`)
 
 The translator is generated from SM53's description (`define-spv-translator`,
 `src/isel/spvxl.lisp`); the build's instance is `MXSPV` in

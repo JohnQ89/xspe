@@ -27,5 +27,5 @@ mip-helpers: eff-2d 5 eff-clamp 5 eff-pitch 1 bh0 1 bh1 0 bh2 0 stride-2d5 3072 
 spv cube fs: ok 1 unit0-dim 3
 spv int vs: ok 1 v4u 1 in-u 1 in-i 1 bitcasts 28
 spv int fs rt-uint: ok 1 v4u 1 out-u 1 bitcasts 9
-spv int fs tex+rt: ok 1 v4u 1 out-i 1 img-u 1 img-i 1 bitcasts 17
+spv int fs tex+rt: ok 1 v4u 1 out-i 1 img-u 1 img-i 1 bitcasts 20
 [exit 0]

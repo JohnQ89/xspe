@@ -228,9 +228,8 @@ foreach(host ${xspe_isel_hosts})
             list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}flags.lisp)
         endif()
         # the run-time translator that it makes for a guest from the guest's description and its
-        # table, when it has one (spvxl.lisp: DEFINE-SPV-TRANSLATOR; rdnaxl.lisp:
-        # DEFINE-RDNA-TRANSLATOR), after the structurizer that its control flow uses (struct.lisp,
-        # for any guest and host) and with that flow (spvxlf.lisp)
+        # table, when a host keeps one of its own (<h>xl.lisp / <h>xlf.lisp); GPU backends use
+        # the shared core:grv front end (XSPE_ISEL_GRVXL: gpuxl.lisp, gpuxlf.lisp, grvxl.lisp)
         if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${h}xl.lisp)
             list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/struct.lisp)
             # what the translators of its family's hosts share (<family>xl.lisp: gpuxl.lisp; their control
@@ -302,6 +301,11 @@ endforeach()
 # (cmake/kit.cmake inserts grvdxilpl.lisp right after grvdxil.lisp)
 if(XSPE_GPU STREQUAL "dx12" AND "dxil" IN_LIST XSPE_GPU_ISAS)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${XSPE_ISEL_GRVXL})
+endif()
+# on Vulkan (XSPE_GPU=vk) when nvgpu (SM53/SM86) is present, shader translators route through core:grv -> grvspv.lisp
+# (cmake/kit.cmake inserts grvspvpl.lisp right after grvspv.lisp)
+if(XSPE_GPU STREQUAL "vk" AND "spirv" IN_LIST XSPE_GPU_ISAS AND "dev/gpu/nvgpu" IN_LIST XSPE_MACHINE_DEV_AREAS)
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvspv.lisp ${XSPE_ISEL_GRVXL})
 endif()
 # on Vulkan (XSPE_GPU=vk) when RSX is a guest, RSX shaders route through core:grv (rsxgrv.lisp -> grvspv.lisp,
 # after XSPE_ISEL_SPV; cmake/kit.cmake inserts grvspvpl.lisp right after grvspv.lisp)

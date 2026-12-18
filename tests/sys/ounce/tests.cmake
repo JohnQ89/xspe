@@ -71,7 +71,7 @@ xspe_eval_test(ounce_nvn_push ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/n
 # reference Vulkan device.
 xspe_eval_test(ounce_sm86vk ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${XSPE_ISEL_GRVXL}
     ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/ounce/gpuvk-sm86.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudraw.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-prog.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86vk.lisp)

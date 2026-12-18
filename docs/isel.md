@@ -192,31 +192,16 @@ one front-end per pair:
   direct SSA in region 0; arbitrary multi-block CFGs, loops, conditional
   exits, and BRX switches (from `gpuxlf.lisp`) emit a single `theta` loop
   with a balanced binary `gamma` block dispatcher carrying only the
-  written guest state. SM53's in the tests (`tests/isel/sm53rx.lisp`:
-  `isel_sm53rx_exec` bit for bit against the SM53 interpreter on
-  `rdnaexec.lisp`, `lower_sm53rdna`, `isel_sm53rdna_gpu`, `rdna_kit_gpu`);
-* `spvxl.lisp`: `define-spv-translator`, the run-time translator of a
-  guest's programs onto SPIR-V that the build makes from the guest's
-  description and a SPIR-V host table, with no pair code (step 9's G3):
-  the walk (fetch, the ISA's skipped words, its decoder), the plan of its
-  guard (PT: no code; a predicate: a selection), the first variant whose
-  field tests hold, its writes' plans as one graph of steps of which only
-  the live ones on the fields' path are written, the registers and slots
-  as Private variables, a global word array as Uniform blocks, and a
-  named reason for each program it refuses (`+spvxl-why-...+`, gpuxl.lisp's numbers; a float
-  instruction with no plan in any float environment, `+spvxl-why-float+`).
-  Its `:hosts` are the float environments to try, in order (step 9's G9:
-  DenormFlushToZero, then DenormPreserve); a program takes the first in
-  which each instruction has a plan, and the module declares that
-  environment's execution modes (SPV_KHR_float_controls, [FLOATCTL]).
-  `:device-modes` are the modes the device has: an `:exact` host that
-  needs a missing mode is dropped, an `:any-nan` one kept and counted
-  (`modes-missing`). The translator counts the instructions it gave a
-  relaxed plan (`relaxed`), and says if a program has float
-  instructions (`floats`). SM53's in
-  the tests (`tests/isel/sm53xl.lisp`: `lower_sm53spv`,
-  `isel_sm53spv_val`, `isel_sm53spv_gpu`, bit for bit against the
-  interpreter, with lanes that diverge);
+  written guest state, and routes `:rdna` (`define-rdna-translator` ->
+  `grvrdna-compile`), `:dxil` (`define-dxil-translator` ->
+  `grvdxil-compile-iface`), and `:spv` (`define-spv-translator` ->
+  `grvspv-compile-spvxl`, including `:device-modes` filtering, software
+  subnormal flush, binary64 ops, texture sampling/fetch/gather/query/grad/lod,
+  storage-table constant banks, and `SPV_KHR_maximal_reconvergence`) through
+  one shared front end. SM53's in the tests (`tests/isel/sm53rx.lisp`:
+  `isel_sm53rx_exec`, `lower_sm53rdna`, `isel_sm53rdna_gpu`, `rdna_kit_gpu`;
+  `tests/isel/sm53xl.lisp`: `lower_sm53spv`, `isel_sm53spv_val`,
+  `isel_sm53spv_gpu`);
 * `gpuxlf.lisp`: the control flow's walk, which every GPU host's
   translator shares (step 9's G5 and G6). Each instruction's control
   summary (`guest-flow` in `front.lisp`: its branch, its push and pop of
@@ -225,14 +210,6 @@ one front-end per pair:
   them with the stack as a value, so that a pop is a plain edge; a BRX's
   register is followed back to the values that the fields write; the
   blocks are numbered, each with how it ends;
-* `spvxlf.lisp`: the SPIR-V translator's control flow on that walk: a
-  BRX is a switch on its register's values; the blocks go to the
-  structurizer, and its tokens become SPIR-V loop and selection
-  constructs. An irreducible graph, or a stack that two paths reach
-  differently, takes the fallback: a loop around a switch on a block
-  number, with the stack in Private variables. With
-  `VK_KHR_shader_maximal_reconvergence` the module declares
-  MaximallyReconvergesKHR;
 * `struct.lisp`: a control flow graph's structured form, for any guest and
   host: Ramsey's placement [RAMSEY22] of block and loop scopes on the
   dominator tree, with ScarletNX's change for the code that leaves a loop,

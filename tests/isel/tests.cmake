@@ -1176,25 +1176,26 @@ xspe_lower_test(struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp)
 # SM53's integer instructions on SPIR-V's scalar tiles (src/isel/spv.lisp, :spv-scalar) through the generic
 # front: no pair code (step 9); each plan checked on samples and proved, the others counted by reason
 set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
-xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
+set(grvspv_xl_lisp ${grvspv_grv_unsafe} ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_unsafe} ${XSPE_ISEL_GRVXL})
+xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/gpuxl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
 xspe_ctil_opts(TESTS isel_sm53spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
-xspe_eval_test(isel_sm53spv_f64 ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spvf64.lisp)
-xspe_eval_test(isel_spvxl_modes ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvxlmodes.lisp)
-# the generated run-time translator (src/isel/spvxl.lisp, its control flow spvxlf.lisp) on SM53 (sm53xl.lisp):
-# straight code, branches that diverge, loops, BRX, calls and the fallback; lowered to C, its modules'
+xspe_eval_test(isel_sm53spv_f64 ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spvf64.lisp)
+xspe_eval_test(isel_spvxl_modes ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvxlmodes.lisp)
+# the generated run-time translator (src/isel/grvxl.lisp -> core:grv -> src/isel/grvspv.lisp) on SM53 (sm53xl.lisp):
+# straight code, branches that diverge, loops, BRX, calls and dynamic CRS; lowered to C, its modules'
 # hashes and each reason it refuses (sm53low.lisp); its modules valid for Vulkan 1.2 (spirv-val); and on the
 # device against the interpreter, bit for bit (sm53gpu.lisp, the RSX's runner)
-xspe_lower_test(sm53spv ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53low.lisp)
+xspe_lower_test(sm53spv ${sm53spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53low.lisp)
 add_test(NAME isel_sm53spv_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} ${XSPE_CC_ARG} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm53spv_val.rsp -DVAL=${XSPE_SPIRV_VAL} -DSPV_ENV=vulkan1.2
-        "-DINPUT=${sm53spv_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53gpu.lisp"
+        "-DINPUT=${sm53spv_lisp};${grvspv_xl_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53gpu.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53val -P ${CMAKE_CURRENT_LIST_DIR}/usseval.cmake)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_sm53spv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm53spv_gpu.rsp ${XSPE_VK_PINNED_CC_ARG}
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
-            "-DINPUT=${sm53spv_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53gpu.lisp"
+            "-DINPUT=${sm53spv_lisp};${grvspv_xl_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53gpu.lisp"
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
     set_tests_properties(isel_sm53spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
@@ -1239,7 +1240,7 @@ set_tests_properties(isel_sm53dxil_xl PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS}
 # lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/grvxl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53rx.lisp)
+    ${XSPE_ISEL_GRVXL} ${CMAKE_CURRENT_LIST_DIR}/sm53rx.lisp)
 xspe_lower_test(sm53rdna ${sm53rx_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53rxlow.lisp)
 xspe_eval_test(isel_sm53rx_exec ${sm53rx_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53rxexec.lisp)
 xspe_ctil_opts(TESTS isel_sm53rx_exec OPTS --workers ${XSPE_CTIL_WORKERS})
@@ -1254,7 +1255,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
 endif()
 add_test(NAME isel_sm53rdna_gpu
     COMMAND ${CMAKE_COMMAND} ${xspe_rocm_args} ${xspe_sm53rdna_vk}
-        "-DINPUT=${sm53rx_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53rdnagpu.lisp"
+        "-DINPUT=${sm53rx_lisp};${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp;${grvspv_plans_unsafe};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53rdnagpu.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53rdnagpu -P ${CMAKE_CURRENT_LIST_DIR}/rocmgpu.cmake)
 set_tests_properties(isel_sm53rdna_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 3600)
 # what a kit with the ROCm host does, lowered whole with the hsa resolute (sm53rxkit.lisp, rocmkit.cmake): the
@@ -1271,7 +1272,7 @@ set_tests_properties(rdna_kit_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RU
 # timed run keeps agreeing with the interpreter
 set(xspe_rocm_bench_args -DCC=${CMAKE_C_COMPILER} -DROCM=${XSPE_ROCM_DIR} -DCTIL=$<TARGET_FILE:ctil> "${xspe_test_caches}"
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/hsarun.c)
-set(xspe_rocm_bench_input "${sm53rx_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53bench.lisp")
+set(xspe_rocm_bench_input "${sm53rx_lisp};${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp;${grvspv_plans_unsafe};${CMAKE_CURRENT_LIST_DIR}/sm53xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm53bench.lisp")
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     list(APPEND xspe_rocm_bench_args -DGPURUN=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DVKINC=${XSPE_VULKAN_INCLUDE}
         -DVKLIB=${XSPE_VULKAN_LIB})
@@ -1294,12 +1295,12 @@ xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spv.li
 xspe_ctil_opts(TESTS isel_sm86spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # SM86 binary64 (FP64) SPIR-V coverage and Wave 2 module emission
-xspe_eval_test(isel_sm86spv_f64 ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spvf64.lisp)
+xspe_eval_test(isel_sm86spv_f64 ${sm86spv_lisp} ${grvspv_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spvf64.lisp)
 xspe_ctil_opts(TESTS isel_sm86spv_f64 OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv_f64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 add_test(NAME isel_sm86spv_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} ${XSPE_CC_ARG} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm86spv_val.rsp -DVAL=${XSPE_SPIRV_VAL} -DSPV_ENV=vulkan1.2
-        "-DINPUT=${sm86spv_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm86gpu.lisp"
+        "-DINPUT=${sm86spv_lisp};${grvspv_xl_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm86gpu.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm86val -P ${CMAKE_CURRENT_LIST_DIR}/usseval.cmake)
 xspe_ctil_opts(TESTS isel_sm86spv_val OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv_val PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -1307,7 +1308,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_sm86spv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm86spv_gpu.rsp ${XSPE_VK_PINNED_CC_ARG}
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
-            "-DINPUT=${sm86spv_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm86gpu.lisp"
+            "-DINPUT=${sm86spv_lisp};${grvspv_xl_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm86gpu.lisp"
             -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm86gpu
             -P ${CMAKE_CURRENT_LIST_DIR}/rsxgpu.cmake)
     xspe_ctil_opts(TESTS isel_sm86spv_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
@@ -1315,7 +1316,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
 endif()
 # SM86 -> SPIR-V translator core (src/isel/guest-sm86.lisp, DEFINE-SM86-TRANSLATOR): SPH v4 vertex/dual-VS/fragment interfaces,
 # combined modifiers, bindless handle tracking, and runtime refusals, validated through spirv-val
-set(sm86spv_core_lisp ${sm86spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp)
+set(sm86spv_core_lisp ${sm86spv_lisp} ${grvspv_xl_lisp} ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp)
 add_test(NAME isel_sm86spv_core_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} ${XSPE_CC_ARG} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm86spv_core_val.rsp -DVAL=${XSPE_SPIRV_VAL} -DSPV_ENV=vulkan1.2
         "-DINPUT=${sm86spv_core_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86spvcore.lisp"
