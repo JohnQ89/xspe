@@ -26,6 +26,7 @@ set(XSPE_AUTO_PAIR_m68kx86 ":guest isa.m68k::m68000 :host :x86 :var *m68kx86-aut
 set(XSPE_AUTO_PAIR_mipsi386 ":guest isa.mips::vr4300 :host :i386 :var *mipsi386-auto*")
 set(XSPE_AUTO_PAIR_ppci386 ":guest isa.ppc::ppu :host :i386 :var *ppci386-auto* :addr-slots *ppu-addr-slots*")
 set(XSPE_AUTO_PAIR_ppcx86 ":guest isa.ppc::ppu :host :x86 :var *ppcx86-auto* :strategy :best :narrow-scalar t")
+set(XSPE_AUTO_PAIR_vux86 ":guest isa.vu::vu-upper :host :x86 :var *vux86-auto* :limit 3600")
 
 function(xspe_auto_pair_write_if_changed path content)
     set(_existing "")

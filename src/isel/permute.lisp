@@ -633,7 +633,7 @@
                  (cond ((or (numberp x) (member x '(t nil)) (keywordp x)) nil)
                        ((and (consp x) (or (eq (car x) 'quote) (keywordp (car x)))) nil)
                        ((and (not (eq x expr)) (static-p x) (free-symbols-p x)
-                             (multiple-value-bind (lo hi) (const-range x) (and lo (<= (- hi lo) 31))))
+                             (multiple-value-bind (lo hi) (const-range x) (and lo (< lo hi) (<= (- hi lo) 31))))
                         (pushnew x found :test #'equal))
                        ((consp x) (mapc #'walk (cdr x))))))
         (walk expr))

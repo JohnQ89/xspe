@@ -7,5 +7,5 @@
 (in-package :isel)
 
 (print-auto-pair "vu-upper -> x86-64" 'isa.vu::vu-upper (vux86-plans) (vux86-refusals))
-(print-vu-x86 8)
-(print-vu-x86-proofs)
+(print-auto-pair-tilings 'isa.vu::vu-upper :x86 :samples 8)
+(print-auto-pair-proofs "vu-upper -> x86-64" 'isa.vu::vu-upper :x86)

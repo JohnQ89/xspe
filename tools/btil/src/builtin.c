@@ -2210,8 +2210,14 @@ static uint64_t hash_obj_in(L x, int test, int *budget)
 			uint64_t h = 17;
 			int k = 0;
 			for (; CONSP(x) && k < 8 && *budget > 0; x = CDR(x), k++) {
+				int sub = (*budget > 1 && CDR(x) != NIL) ? (*budget + 1) / 2 : *budget;
+				int left = sub - 1;
+				h = h * 31 + hash_obj_in(CAR(x), test, &left);
+				*budget -= (sub - left);
+			}
+			if (x != NIL && !CONSP(x) && *budget > 0) {
 				--*budget;
-				h = h * 31 + hash_obj_in(CAR(x), test, budget);
+				h = h * 31 + hash_obj_in(x, test, budget);
 			}
 			return h;
 		}

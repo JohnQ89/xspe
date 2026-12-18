@@ -124,7 +124,10 @@
                                  env)))
         (t (throw 'not-lanes nil)))))
 
-  (defun x86-lane-canonicalize (e w)
+  (defvar *x86-lane-norm-memos* nil
+    "while X86-VEC-LANE-COVER runs, (w uwidth-leaf canon-memo strip-memo) reused across X86-LANE-ALTERNATIVES")
+
+  (defun x86-lane-canonicalize (e w &optional (memo (make-hash-table :test 'eq)))
     "E with full-lane bit-fields above bit 0 written as wrapped right shifts,
      matching VMAP-spelled lane bodies"
     (dag-rewrite (lambda (x walk)
@@ -132,7 +135,7 @@
                                (eql (fourth x) w) (> (third x) 0))
                           (values `(wrap ,w (ash ,(funcall walk (second x)) ,(- (third x)))) t))
                          (t (values nil nil))))
-                 e))
+                 e memo))
 
   (defun x86-lane-fits-p (x w)
     "Does X statically fit in W unsigned bits via leaf/constant/bitwise/if structure
@@ -147,7 +150,7 @@
           ((and (eq (car x) 'wrap) (eql (second x) w) (= (length x) 3)) t)
           (t nil)))
 
-  (defun x86-strip-lane-wrap (e w)
+  (defun x86-strip-lane-wrap (e w &optional (memo (make-hash-table :test 'eq)))
     "E with redundant (wrap W y) wrappers removed where Y statically fits in
      W bits without stripping (wrap W (ash ...)), preserving (sext W (wrap W ...))"
     (dag-rewrite (lambda (x walk)
@@ -157,7 +160,7 @@
                           (let ((y (funcall walk (third x))))
                             (values (if (x86-lane-fits-p y w) y `(wrap ,w ,y)) t)))
                          (t (values nil nil))))
-                 e))
+                 e memo))
 
   (defun x86-lane-body (f w &optional (forms (isa.x86:x86f-body f)))
     "-> the lane parameters (its xmm operands it reads, then its immediates)
@@ -605,8 +608,20 @@
       (when (and w (consp expr))
         (let* ((outer *uwidth-leaf*)
                (*uwidth-leaf* (if *lane-leaves* (simp-lane-leaf w *lane-leaves* outer) outer))
+               (cmemo (when (and *lane-leaves* *x86-lane-norm-memos*)
+                        (let ((s (car *x86-lane-norm-memos*)))
+                          (unless (and s (eql (first s) w) (eq (second s) *uwidth-leaf*)
+                                       (< (hash-table-count (third s)) 8192)
+                                       (< (hash-table-count (fourth s)) 8192))
+                            (setq s (list w *uwidth-leaf* (make-hash-table :test 'eq) (make-hash-table :test 'eq)))
+                            (setf (car *x86-lane-norm-memos*) s))
+                          s)))
                (core (mapcar (lambda (r)
-                               (if *lane-leaves* (x86-strip-lane-wrap (x86-lane-canonicalize r w) w) r))
+                               (if *lane-leaves*
+                                   (if cmemo
+                                       (x86-strip-lane-wrap (x86-lane-canonicalize r w (third cmemo)) w (fourth cmemo))
+                                       (x86-strip-lane-wrap (x86-lane-canonicalize r w) w))
+                                   r))
                              ;; with a sign-bit count as a leading-zero count (bytefn.lisp: VPLZCNTD, no CLS)
                              (append (lane-alternatives expr w nil) (cls-alternatives expr w))))
                (host (x86-lane-host-alternatives expr w)))
@@ -980,9 +995,11 @@
   (defun x86-vec-lane-cover (expr kind leaves memo)
     "-> cost and plan of EXPR as a :v128 value (X86-VEC-LANE-COVER-1), or as a form with affine holes over
      GF(2) (GF2-COVER, gf2.lisp) when that is cheaper; nil when neither covers it"
-    (multiple-value-bind (c p) (x86-vec-lane-cover-1 expr kind leaves memo)
-      (multiple-value-bind (gc gp) (gf2-cover (x86-tiles) expr kind leaves memo c)
-        (if gc (values gc gp) (values c p)))))
+    (let ((*x86-lane-norm-memos* (or *x86-lane-norm-memos* (list nil))))
+      (multiple-value-bind (c p exact) (x86-vec-lane-cover-1 expr kind leaves memo)
+        (if exact (values c p t)
+            (multiple-value-bind (gc gp) (gf2-cover (x86-tiles) expr kind leaves memo c)
+              (if gc (values gc gp) (values c p)))))))
 
   (defun x86-vec-lane-cover-1 (expr kind leaves memo)
     "-> cost and plan of EXPR, (vmap w (lambda params body) args...) or a
@@ -998,7 +1015,9 @@
       (multiple-value-bind (gc gplan) (perm-split-cover (x86-tiles) expr leaves memo)
         (when gc (return-from x86-vec-lane-cover-1 (values gc gplan)))))
     (multiple-value-bind (bgc bgplan) (x86-vec-bitgather-cover expr kind leaves memo)
-      (when bgc (return-from x86-vec-lane-cover-1 (values bgc bgplan))))
+      (when bgc (return-from x86-vec-lane-cover-1 (values bgc bgplan t))))
+    (when (and (eq kind :v128) (bitgather-match expr))
+      (return-from x86-vec-lane-cover-1 (values nil nil t)))
     (let ((parts (and (eq kind :v128)
                       (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
       (when (and parts (member (first parts) *lane-widths*))

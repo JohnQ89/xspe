@@ -17,6 +17,9 @@
      DOUBLE-FACTS's, GF2-SPEC-ENTRY's, top-level COVER's) keeps: the cover makes forms of its own
      all the time, so an unbounded memo would keep them all. A memo at the limit starts again empty")
 
+  (defvar *tree-cost-memo* nil)
+  (defvar *plan-bytes-memo* nil)
+
   (defun memo-keep (table key value)
     "VALUE kept in TABLE for KEY (a memo of *MEMO-LIMIT* answers at most) -> VALUE"
     (when (>= (hash-table-count table) *memo-limit*)

@@ -11,7 +11,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (run-sharded-plans
    (list (list :key "vux86" :what "vu-upper -> x86, every instruction" :isa 'isa.vu::vu-upper :parts 16 :auto t
-               :var '*vux86-auto*
+               :var '*vux86-auto* :limit 3600
                :search (lambda (part parts cache-file)
                          (auto-pair-plans "vu-upper -> x86, every instruction" 'isa.vu::vu-upper (isel-host :x86)
-                                          :part part :parts parts :cache-file cache-file))))))
+                                          :part part :parts parts :limit 3600 :cache-file cache-file))))))

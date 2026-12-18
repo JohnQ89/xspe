@@ -891,25 +891,24 @@
                               r))))))
         (walk tree))))
 
-  (defun dag-rewrite (fn form)
+  (defun dag-rewrite (fn form &optional (memo (make-hash-table :test 'eq)))
     "FORM with each subform (head . operands) rewritten: (FN x walk) gives its value and true, or nil and
      nil for x with its operands walked (WALK, the walk itself, for FN's own operands); atoms and quoted
      forms are kept. A form whose operands change nothing is FORM's own, and a form met again is not
      walked again: a DAG stays one"
-    (let ((memo (make-hash-table :test 'eq)))
-      (labels ((walk (x)
-                 (if (or (atom x) (eq (car x) 'quote))
-                     x
-                     (multiple-value-bind (hit found) (gethash x memo)
-                       (if found
-                           hit
-                           (setf (gethash x memo)
-                                 (multiple-value-bind (v done) (funcall fn x #'walk)
-                                   (if done
-                                       v
-                                       (let ((ops (mapcar #'walk (cdr x))))
-                                         (if (every #'eq ops (cdr x)) x (cons (car x) ops)))))))))))
-        (walk form))))
+    (labels ((walk (x)
+               (if (or (atom x) (eq (car x) 'quote))
+                   x
+                   (multiple-value-bind (hit found) (gethash x memo)
+                     (if found
+                         hit
+                         (setf (gethash x memo)
+                               (multiple-value-bind (v done) (funcall fn x #'walk)
+                                 (if done
+                                     v
+                                     (let ((ops (mapcar #'walk (cdr x))))
+                                       (if (every #'eq ops (cdr x)) x (cons (car x) ops)))))))))))
+      (walk form)))
 
   (defun dag-subst (new old tree &key (test #'eql))
     "SUBST's answer, sharing (DAG-WALK)"

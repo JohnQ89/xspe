@@ -405,19 +405,17 @@
           (let ((s (gethash key scratch))) (and s (first s) t)))))
 
   (defun cover-keep (memo key cost plan)
-    "keep the cover of KEY: in MEMO when it met no cycle, else in MEMO's table
-     of *COVER-SCRATCH* with the still-pending covers under way it met and
-     whether it was already revalidated (a failure met that way not at all
-     when *COVER-RETRY-CYCLES*)"
-    (cond ((not *cover-cycle*)
-           (setf (gethash key memo) (cons cost plan)))
-          (t
-           (remhash key memo)
-           (unless (and (null cost) *cover-retry-cycles*)
-             (let ((entry (assoc memo *cover-scratch* :test #'eq))
-                   (deps (and *cover-cycle-keys* (merge-cycle-keys *cover-cycle-keys* nil))))
-               (setf (gethash key (or (cdr entry) (setf (cdr entry) (make-hash-table :test 'equal))))
-                     (list cost plan deps (not *cover-revalidate*))))))))
+    "keep the cover of KEY: in MEMO when it met no still-pending ancestor cycle (and is not a
+     non-revalidating retry), else in MEMO's *COVER-SCRATCH* with the still-pending ancestors it met"
+    (let ((deps (and *cover-cycle-keys* (merge-cycle-keys *cover-cycle-keys* nil))))
+      (cond ((and (null deps) (or (not *cover-cycle*) *cover-revalidate*))
+             (setf (gethash key memo) (cons cost plan)))
+            (t
+             (remhash key memo)
+             (unless (and (null cost) *cover-retry-cycles*)
+               (let ((entry (assoc memo *cover-scratch* :test #'eq)))
+                 (setf (gethash key (or (cdr entry) (setf (cdr entry) (make-hash-table :test 'equal))))
+                       (list cost plan deps (not *cover-revalidate*)))))))))
 
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
@@ -700,41 +698,34 @@
                                                    (logior (wrap ,word-bits
                                                                  (logand ,old (wrap ,word-bits (lognot (ash ,mask ,sh)))))
                                                            (wrap ,word-bits (ash ,v0 ,sh))))))))
-                           `(mem-write ,n ,a ,v ,gorder))))
-                   (walk (y)
-                     (cond ((atom y) y)
-                           ((eq (car y) 'quote) y)
-                           ((and word-bits (eq (car y) 'mem-read) (integerp (second y)) (= (mod (second y) 8) 0))
-                            (word-read-form (second y) (walk (third y)) (fourth y)))
-                           ((and word-bits (eq (car y) 'mem-write) (integerp (second y)) (= (mod (second y) 8) 0))
-                            (word-write-form (second y) (walk (third y)) (walk (fourth y)) (fifth y)))
-                           ((and (eq (car y) 'mem-read) (integerp (second y)))
-                            (swap (second y) (fourth y) :be
-                                  `(,read ,(second y) ,(at (walk (third y))))))
-                           ((and (eq (car y) 'mem-write) (integerp (second y)))
-                            (let ((n (second y)))
-                              `(,write ,n ,(at (walk (third y)))
-                                       ,(if (= n 8) (wrap-if 8 (walk (fourth y))) (swap n (fifth y) :be (walk (fourth y)))))))
-                           ((and space-read (eq (car y) 'wmem-read) (integerp (second y)))
-                            (let ((a (walk (third y))))
-                              (swap (second y) (fourth y) :le
-                                    `(,space-read ,(second y) ,(if gspace `(wrap ,gspace ,a) `(wrap 64 ,a)) :wide))))
-                           ((and space-write (eq (car y) 'wmem-write) (integerp (second y)))
-                            (let ((n (second y)) (a (walk (third y))))
-                              `(,space-write ,n ,(if gspace `(wrap ,gspace ,a) `(wrap 64 ,a))
-                                             ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (fifth y) :le (walk (fourth y))))
-                                             :wide)))
-                           ((and space-read (eq (car y) 'smem-read) (integerp (second y)) (integerp (fourth y)))
-                            (let ((n (second y)) (bits (fourth y)))
-                              (swap n (fifth y) :le
-                                    `(,space-read ,n (wrap ,bits ,(walk (third y))) ,bits))))
-                           ((and space-write (eq (car y) 'smem-write) (integerp (second y)) (integerp (fifth y)))
-                            (let ((n (second y)) (bits (fifth y)))
-                              `(,space-write ,n (wrap ,bits ,(walk (third y)))
-                                             ,(if (= n 8) `(wrap 8 ,(walk (fourth y))) (swap n (sixth y) :le (walk (fourth y))))
-                                             ,bits)))
-                           (t (cons (car y) (mapcar #'walk (cdr y)))))))
-            (walk x))))))
+                           `(mem-write ,n ,a ,v ,gorder)))))
+            (if (mentions-p x '(mem-read mem-write wmem-read wmem-write smem-read smem-write))
+                (dag-rewrite
+                 (lambda (y w)
+                   (let ((op (car y)) (n (second y)))
+                     (cond ((not (integerp n)) (values nil nil))
+                           ((and word-bits (eq op 'mem-read) (= (mod n 8) 0))
+                            (values (word-read-form n (funcall w (third y)) (fourth y)) t))
+                           ((and word-bits (eq op 'mem-write) (= (mod n 8) 0))
+                            (values (word-write-form n (funcall w (third y)) (funcall w (fourth y)) (fifth y)) t))
+                           ((eq op 'mem-read)
+                            (values (swap n (fourth y) :be `(,read ,n ,(at (funcall w (third y))))) t))
+                           ((eq op 'mem-write)
+                            (values `(,write ,n ,(at (funcall w (third y)))
+                                             ,(if (= n 8) (wrap-if 8 (funcall w (fourth y))) (swap n (fifth y) :be (funcall w (fourth y))))) t))
+                           ((and space-read (eq op 'wmem-read))
+                            (values (swap n (fourth y) :le `(,space-read ,n (wrap ,(or gspace 64) ,(funcall w (third y))) :wide)) t))
+                           ((and space-write (eq op 'wmem-write))
+                            (values `(,space-write ,n (wrap ,(or gspace 64) ,(funcall w (third y)))
+                                                   ,(if (= n 8) `(wrap 8 ,(funcall w (fourth y))) (swap n (fifth y) :le (funcall w (fourth y)))) :wide) t))
+                           ((and space-read (eq op 'smem-read) (integerp (fourth y)))
+                            (values (swap n (fifth y) :le `(,space-read ,n (wrap ,(fourth y) ,(funcall w (third y))) ,(fourth y))) t))
+                           ((and space-write (eq op 'smem-write) (integerp (fifth y)))
+                            (values `(,space-write ,n (wrap ,(fifth y) ,(funcall w (third y)))
+                                                   ,(if (= n 8) `(wrap 8 ,(funcall w (fourth y))) (swap n (sixth y) :le (funcall w (fourth y)))) ,(fifth y)) t))
+                           (t (values nil nil)))))
+                 x)
+                x))))))
 
   (defun tile-key (b)
     "a body's shape for the index: its head, and the head of its first
@@ -1018,15 +1009,15 @@
      no more)"
     (or (null best) (< cost best)
         (and (= cost best) best-plan
-             (let ((tree (and *plan-cost*
-                              (flet ((tree (p) (writes-tree-cost (list (cons nil p))
-                                                                 (lambda (target) (declare (ignore target)) kind))))
-                                (- (tree plan) (tree best-plan))))))
-               (or (and tree (< tree 0))
-                   (and (or (null tree) (= tree 0))
-                        (or over-rewrite
-                            (and *length-ties* (not rewrite) (plan-shorter-p plan best-plan kind)
-                                 (incf *length-tie-count*)))))))))
+             (if (or (eq plan best-plan) (equal plan best-plan))
+                 over-rewrite
+                 (let ((tree (and *plan-cost*
+                                  (flet ((tree (p) (writes-tree-cost (list (cons nil p)) (lambda (x) (declare (ignore x)) kind))))
+                                    (- (tree plan) (tree best-plan))))))
+                   (or (and tree (< tree 0))
+                       (and (or (null tree) (= tree 0))
+                            (or over-rewrite
+                                (and *length-ties* (not rewrite) (plan-shorter-p plan best-plan kind) (incf *length-tie-count*))))))))))
 
   (defun fixed-insn-bytes (isa)
     "-> the bytes of each instruction of ISA, the :insn-bytes of its DEFCONTROL (src/core/flow.lisp), or nil for
@@ -1041,21 +1032,22 @@
      prices took about 70% more time in isel_spua64's search); nil when the host gives no length. A plan that
      is a leaf alone is not walked"
     (let ((f (and *isel-host* (host-entry *isel-host* :tile-bytes nil))) (unknown nil) (leaves nil))
-      (cond
-        ((null f) nil)
-        ((eq (car plan) :leaf) (values 0 nil (list (list :leaf (second plan) kind))))
-        (t
-         (values (reduce #'+ (walk-shared (list (cons nil plan)) (lambda (target) (declare (ignore target)) kind)
-                                          (lambda (p k first args)
-                                            (cond ((eq first :static) (max (or (first args) 0) (or (second args) 0)))
-                                                  ((null first) 0)
-                                                  ((eq (car p) :leaf) (push (list :leaf (second p) k) leaves) 0)
-                                                  ((eq (car p) :call) (push p unknown) 0)
-                                                  (t (let ((n (funcall f (second p))))
-                                                       (unless n (push (second p) unknown))
-                                                       (+ (or n 0) (reduce #'+ args :initial-value 0)))))))
-                         :initial-value 0)
-                 unknown leaves)))))
+      (cond ((null f) nil)
+            ((eq (car plan) :leaf) (values 0 nil (list (list :leaf (second plan) kind))))
+            ((and *plan-bytes-memo* (eq (car plan) :op) (gethash plan *plan-bytes-memo*))
+             (let ((h (gethash plan *plan-bytes-memo*))) (values (first h) (second h) (third h))))
+            (t (let ((n (reduce #'+ (walk-shared (list (cons nil plan)) (lambda (x) (declare (ignore x)) kind)
+                                                 (lambda (p k first args)
+                                                   (cond ((eq first :static) (max (or (first args) 0) (or (second args) 0)))
+                                                         ((null first) 0)
+                                                         ((eq (car p) :leaf) (push (list :leaf (second p) k) leaves) 0)
+                                                         ((eq (car p) :call) (push p unknown) 0)
+                                                         (t (let ((b (funcall f (second p))))
+                                                              (unless b (push (second p) unknown))
+                                                              (+ (or b 0) (reduce #'+ args :initial-value 0)))))))
+                                :initial-value 0)))
+                 (when (and *plan-bytes-memo* (eq (car plan) :op)) (memo-keep *plan-bytes-memo* plan (list n unknown leaves)))
+                 (values n unknown leaves))))))
 
   (defun priced-leaves (leaves)
     "the leaves (:leaf x kind) of LEAVES that the host prices (*LEAF-COST* > 0: a constant loaded into a
@@ -1136,9 +1128,9 @@
         ;; covers its own failures again even while another memo's failure is covered again: the cover that
         ;; asked for it may keep what it gives in that memo, so it must give its plan alone, isel_coverreval)
         (let ((*cover-scratch* (cons (cons memo nil) *cover-scratch*))
-              (*cover-cycle* nil)
-              (*cover-cycle-keys* nil)
-              (*cover-revalidate* t))
+              (*cover-cycle* nil) (*cover-cycle-keys* nil) (*cover-revalidate* t)
+              (*tree-cost-memo* (or *tree-cost-memo* (make-hash-table :test 'eq)))
+              (*plan-bytes-memo* (or *plan-bytes-memo* (make-hash-table :test 'eq))))
           (cover-1 expr kind leaves memo))))
 
   (defvar *held-leaves* nil
@@ -1176,9 +1168,12 @@
     (multiple-value-bind (status new-facts)
         (filter-new-range-facts (test-ranges test truth) *range-facts* #'const-range-1-cached)
       (cond ((eq status :contradiction) (values nil nil))
-            ((and new-facts (labels ((has (e k) (or (equal e k) (and (consp e) (or (has (car e) k) (has (cdr e) k)))))) (some (lambda (f) (has x (car f))) new-facts)))
-             (let ((*range-facts* (append new-facts *range-facts*)))
-               (cover x kind leaves (make-hash-table :test 'equal))))
+            ((and new-facts (some (lambda (f) (or (consp (car f)) (mentions-p x (list (car f))))) new-facts))
+             (let* ((*range-facts* (append new-facts *range-facts*))
+                    (bkey (cons :branch *range-facts*))
+                    (sub (or (gethash bkey memo) (setf (gethash bkey memo) (make-hash-table :test 'equal)))))
+               (when (>= (hash-table-count sub) *memo-limit*) (clrhash sub))
+               (cover x kind leaves sub)))
             (t (cover x kind leaves memo)))))
 
   (defun tile-match (tile expr &optional (b :ask))
@@ -1281,53 +1276,55 @@
               (when (and c (cover-better-p c plan best best-plan kind))
                 (setq best c best-plan plan))))
           ;; a lane map (or a whole-register logic form), lane by lane with the
-          ;; tiles' lane bodies
-          (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
-            (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
-              ;; priced as the tiles' plans below are, by the host's plan cost when it has one
-              (let ((c (if (and c *plan-cost*) (funcall *plan-cost* plan kind) c)))
-                (when (and c (cover-better-p c plan best best-plan kind))
-                  (setq best c best-plan plan)))))
-          (when *alternatives*
-            (dolist (r (funcall *alternatives* expr kind))
-              (multiple-value-bind (c plan) (cover r kind leaves memo)
-                (when (and c (cover-better-p c plan best best-plan kind))
-                  (setq best c best-plan plan)))))
-          ;; (each simplified before its tests are made explicit: a test the simplifier decides, a constant
-          ;; divisor's zerop, is gone rather than a select the host may have no tile for)
-          (dolist (r (rewrites-of expr))
-            (multiple-value-bind (c plan) (cover (simp (explicit-conditions (simp r))) kind leaves memo)
-              (when (and c (cover-better-p c plan best best-plan kind nil t))
-                (setq best c best-plan plan rewritten t))))
-          (unless (eql best 0)
-            (dolist (m (tile-matches expr kind))
-              (let* ((tile (car m)) (b (cdr m))
-                     ;; a match the host names a local choice (*TILE-LOCAL-CHOICE*): none while it is off
-                     (lc (and *tile-local-choice* (funcall *tile-local-choice* tile b))))
-                (let ((total (funcall *tile-cost* (getf tile :op) (getf tile :rkind))) (plans nil)
-                      (ok (not (and lc (local-choice-off-p lc)))))
-                  (loop for p in (getf tile :params) for k in (getf tile :okinds)
-                        while ok
-                        do (let* ((sub (assoc p b))
-                                  (target (and sub (if *bind-target*
-                                                       (funcall *bind-target* tile p k (cdr sub))
-                                                       (cdr sub)))))
-                             (if (or (null sub) (eq target :reject))
-                                 (setq ok nil)
-                                 (multiple-value-bind (c plan) (cover target k leaves memo)
-                                   (if c (progn (incf total c) (push plan plans)) (setq ok nil))))))
-                  (when ok
-                    (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
-                           (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
-                      (when (cover-better-p cost cand best best-plan kind rewritten)
-                        (setq best cost best-plan cand rewritten nil)
-                        (when lc (note-local-choice lc cand)))))))))
+          ;; tiles' lane bodies; a third value T skips redundant scalar decompositions
+          (let ((lane-exact nil))
+            (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
+              (multiple-value-bind (c plan exact) (funcall *lane-cover* expr kind leaves memo)
+                (when exact (setq lane-exact t))
+                ;; priced as the tiles' plans below are, by the host's plan cost when it has one
+                (let ((c (if (and c *plan-cost*) (funcall *plan-cost* plan kind) c)))
+                  (when (and c (cover-better-p c plan best best-plan kind))
+                    (setq best c best-plan plan)))))
+            (unless lane-exact
+              (when *alternatives*
+                (dolist (r (funcall *alternatives* expr kind))
+                  (multiple-value-bind (c plan) (cover r kind leaves memo)
+                    (when (and c (cover-better-p c plan best best-plan kind))
+                      (setq best c best-plan plan)))))
+              ;; (each simplified before its tests are made explicit: a test the simplifier decides, a constant
+              ;; divisor's zerop, is gone rather than a select the host may have no tile for)
+              (dolist (r (rewrites-of expr))
+                (multiple-value-bind (c plan) (cover (simp (explicit-conditions (simp r))) kind leaves memo)
+                  (when (and c (cover-better-p c plan best best-plan kind nil t))
+                    (setq best c best-plan plan rewritten t))))
+              (unless (eql best 0)
+                (dolist (m (tile-matches expr kind))
+                  (let* ((tile (car m)) (b (cdr m))
+                         ;; a match the host names a local choice (*TILE-LOCAL-CHOICE*): none while it is off
+                         (lc (and *tile-local-choice* (funcall *tile-local-choice* tile b))))
+                    (let ((total (funcall *tile-cost* (getf tile :op) (getf tile :rkind))) (plans nil)
+                          (ok (not (and lc (local-choice-off-p lc)))))
+                      (loop for p in (getf tile :params) for k in (getf tile :okinds)
+                            while ok
+                            do (let* ((sub (assoc p b))
+                                      (target (and sub (if *bind-target*
+                                                           (funcall *bind-target* tile p k (cdr sub))
+                                                           (cdr sub)))))
+                                 (if (or (null sub) (eq target :reject))
+                                     (setq ok nil)
+                                     (multiple-value-bind (c plan) (cover target k leaves memo)
+                                       (if c (progn (incf total c) (push plan plans)) (setq ok nil))))))
+                      (when ok
+                        (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
+                               (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
+                          (when (cover-better-p cost cand best best-plan kind rewritten)
+                            (setq best cost best-plan cand rewritten nil)
+                            (when lc (note-local-choice lc cand)))))))))))
           (setf (car pending) nil)
           (cover-keep memo key best best-plan)
-          (setq *cover-cycle* (or outer *cover-cycle*)
-                *cover-cycle-keys* (if *cover-cycle-keys*
-                                       (merge-cycle-keys *cover-cycle-keys* outer-keys)
-                                       outer-keys))
+          (let ((deps (and *cover-cycle-keys* (merge-cycle-keys *cover-cycle-keys* nil))))
+            (setq *cover-cycle* (or outer (and deps t))
+                  *cover-cycle-keys* (if deps (merge-cycle-keys deps outer-keys) outer-keys)))
           (values best best-plan)))))
   (defun plan-children (plan)
     "the sub-plans of PLAN: a form's operands, a static choice's branches"
@@ -1366,25 +1363,14 @@
   (defun plan-id-table (plans)
     "eq hash table mapping every subplan node in PLANS to a canonical integer ID
      so structurally EQUAL subplans share the same ID in O(DAG) time"
-    (let ((ids (make-hash-table :test 'eq))
-          (interned (make-hash-table :test 'equal))
-          (next 0))
+    (let ((ids (make-hash-table :test 'eq)) (interned (make-hash-table :test 'equal)) (next 0))
       (labels ((id-of (p)
                  (cond ((null p) 0)
                        ((gethash p ids))
-                       ;; a call is one value, as WALK-SHARED walks it: no operands to number
-                       ((member (car p) '(:leaf :call))
-                        (setf (gethash p ids)
-                              (or (gethash p interned) (setf (gethash p interned) (incf next)))))
-                       ((eq (car p) :static)
-                        (let ((key (list :static (second p) (id-of (third p)) (id-of (fourth p)))))
-                          (setf (gethash p ids)
-                                (or (gethash key interned) (setf (gethash key interned) (incf next))))))
-                       (t
-                        (let ((key (list* (second p) (third p) (fourth p)
-                                          (mapcar #'id-of (cddddr p)))))
-                          (setf (gethash p ids)
-                                (or (gethash key interned) (setf (gethash key interned) (incf next)))))))))
+                       (t (let ((key (cond ((member (car p) '(:leaf :call)) p)
+                                           ((eq (car p) :static) (list :static (second p) (id-of (third p)) (id-of (fourth p))))
+                                           (t (list* (second p) (third p) (fourth p) (mapcar #'id-of (cddddr p)))))))
+                            (setf (gethash p ids) (or (gethash key interned) (setf (gethash key interned) (incf next)))))))))
         (dolist (p plans ids) (id-of p)))))
 
   (defun walk-shared (writes kind-of fn &optional start enter)
@@ -1398,17 +1384,17 @@
      when given, is called with each write before its plan, ENTER with a
      form and its kind before its operands are walked. -> FN's result
      for each write's root"
-    (let ((seen (make-hash-table :test 'equal))
-          (ids (plan-id-table (mapcar #'cdr writes))))
+    (let ((seen (make-hash-table :test 'equal)) (ids (plan-id-table (mapcar #'cdr writes))))
       (labels ((before-p (def path) (loop for x on path thereis (eq x def)))
-               (key-of (kind p) (cons kind (gethash p ids)))
                (known (key path)
-                 (some (lambda (def) (or (null def) (before-p def path))) (gethash key seen)))
+                 (let ((defs (gethash key seen)))
+                   (and defs (or (eq defs t) (some (lambda (def) (before-p def path)) defs)))))
                (operands (p path)
-                 "FN's results for form P's operands, walked in the order they are computed, in their own order"
-                 (let ((out (make-list (length (cddddr p)))))
-                   (loop for (i c k) in (ordered-operands p) do (setf (nth i out) (walk c k path)))
-                   out))
+                 (if *walk-order*
+                     (let ((out (make-list (length (cddddr p)))))
+                       (loop for (i c k) in (ordered-operands p) do (setf (nth i out) (walk c k path)))
+                       out)
+                     (loop for c in (cddddr p) for k in (fourth p) collect (walk c k path))))
                (walk (p kind path)
                  (cond ((null p) nil)
                        ((eq (car p) :static)
@@ -1417,29 +1403,33 @@
                                    (list (walk (third p) kind (cons (list p 1) path))
                                          (walk (fourth p) kind (cons (list p 2) path))))))
                        ((not (member kind '(:i64 :v128)))
-                        (when (and enter (not (member (car p) '(:leaf :call)))) (funcall enter p kind))
-                        (funcall fn p kind t (and (not (member (car p) '(:leaf :call))) (operands p path))))
-                       ((known (key-of kind p) path) (funcall fn p kind nil nil))
-                       (t
-                        (when (and enter (not (member (car p) '(:leaf :call)))) (funcall enter p kind))
-                        (let ((args (and (not (member (car p) '(:leaf :call))) (operands p path))))
-                          (push path (gethash (key-of kind p) seen))
-                          (funcall fn p kind t args))))))
+                        (let ((form (not (member (car p) '(:leaf :call)))))
+                          (when (and enter form) (funcall enter p kind))
+                          (funcall fn p kind t (and form (operands p path)))))
+                       (t (let ((key (cons kind (gethash p ids))))
+                            (if (known key path)
+                                (funcall fn p kind nil nil)
+                                (let ((form (not (member (car p) '(:leaf :call)))))
+                                  (when (and enter form) (funcall enter p kind))
+                                  (let ((args (and form (operands p path))))
+                                    (setf (gethash key seen) (if path (let ((d (gethash key seen))) (if (eq d t) t (cons path d))) t))
+                                    (funcall fn p kind t args)))))))))
         (loop for w in (write-order writes)
-              collect (progn (when start (funcall start w))
-                             (walk (cdr w) (funcall kind-of (car w)) nil))))))
+              collect (progn (when start (funcall start w)) (walk (cdr w) (funcall kind-of (car w)) nil))))))
 
   (defun writes-tree-cost (writes kind-of)
     "the cost of WRITES' plans as trees under the host's cost model
      (*TILE-COST*, *LEAF-COST*); a static choice costs its dearer branch"
-    (labels ((cost (p kind)
-               (cond ((null p) 0)
-                     ((eq (car p) :leaf) (if *leaf-cost* (funcall *leaf-cost* (second p) kind) 0))
-                     ((eq (car p) :call) (if *tile-cost* (funcall *tile-cost* (list :call (second p)) kind) 0))
-                     ((eq (car p) :static) (max (cost (third p) kind) (cost (fourth p) kind)))
-                     (t (+ (funcall *tile-cost* (second p) (third p))
-                           (loop for c in (cddddr p) for k in (fourth p) sum (cost c k)))))))
-      (loop for w in writes sum (cost (cdr w) (funcall kind-of (car w))))))
+    (let ((memo (or *tree-cost-memo* (make-hash-table :test 'eq))))
+      (labels ((cost (p kind)
+                 (cond ((null p) 0)
+                       ((eq (car p) :leaf) (if *leaf-cost* (funcall *leaf-cost* (second p) kind) 0))
+                       ((eq (car p) :call) (if *tile-cost* (funcall *tile-cost* (list :call (second p)) kind) 0))
+                       ((eq (car p) :static) (max (cost (third p) kind) (cost (fourth p) kind)))
+                       ((gethash p memo))
+                       (t (memo-keep memo p (+ (funcall *tile-cost* (second p) (third p))
+                                               (loop for c in (cddddr p) for k in (fourth p) sum (cost c k))))))))
+        (loop for w in writes sum (cost (cdr w) (funcall kind-of (car w)))))))
 
   (defun writes-share-saving (writes kind-of)
     "what computing WRITES' repeated subplans once saves, at least 0: the
