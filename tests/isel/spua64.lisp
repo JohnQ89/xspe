@@ -1,4 +1,4 @@
-;;;; The SPU on the A64 table through the generic front (src/isel/front.lisp, a64vec.lisp, spua64.lisp):
+;;;; The SPU on the A64 table through the generic front (src/isel/front.lisp, a64vec.lisp; the auto pair, autopair.lisp):
 ;;;; its 128-bit registers in derived NEON tiles, its local store as a declared space (DEFMEM :space 18 :slot),
 ;;;; every covering checked on concrete samples against the SPU interpreter, proved by SAT, every emitted A64
 ;;;; derived tile verified through encode/decode round-trip, and mutant plans refuted.
@@ -83,9 +83,9 @@
 
 ;; 2. Every SPU instruction the derived A64 tiles cover: plan, 8 samples of the whole state against
 ;;    the SPU interpreter, then SAT proof of every write.
-(setq *spu-a64-tilings* (spu-a64-tilings))
-(print-spu-a64 8)
-(print-spu-a64-proofs)
+(defparameter *spu-a64-tilings* (auto-pair-plans-for 'isa.spu::spu :a64))
+(print-auto-pair-tilings 'isa.spu::spu :a64 :samples 8)
+(print-auto-pair-proofs "spu -> a64" 'isa.spu::spu :a64)
 (format t "spu -> a64 with no build model (the FPSCR's flags kept, as in an lle build): ~D of ~D instructions covered~%"
         (count-if (lambda (x) (first (cdr x))) *spu-a64-tilings*) (length (isa-insn-list 'isa.spu::spu)))
 
@@ -122,7 +122,7 @@
              (isa.spu::fsmbi . isa.spu::ilh) (isa.spu::mpy . isa.spu::mpyu) (isa.spu::absdb . isa.spu::avgb)
              (isa.spu::cgt . isa.spu::clgt)))
   (let ((v (second (assoc (car m) *spu-a64-tilings*))))
-    (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-spu-a64-variant (cdr m) v)))))
+    (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-guest-variant 'isa.spu::spu (isel-host :a64) (cdr m) v)))))
 
 (with-isel-host ((isel-host :a64))
   (let ((*prove-isa* 'isa.spu::spu))

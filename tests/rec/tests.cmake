@@ -527,9 +527,9 @@ xspe_lower_run(rec_spua64 rec_spua64 NO_ECL
 set_tests_properties(rec_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # the PPU's auto pair on A64 takes some 30000 s of search at a load of 20, an instruction up to 1000 s (vupklsh):
-# 32 parts of one worker each, each well under the clock on a loaded machine
+# 32 parts of one worker each, each well under the clock on a loaded machine; the SPU's the same
 xspe_rec_sharded_search(rec_spua64_ppu_search 32 PAIR ppca64 TESTS rec_spua64 isel_ppca64 INPUT ${rec_a64_search_lisp})
-xspe_rec_sharded_search(rec_spua64_spu_search 8 PAIR spua64 TESTS rec_spua64 INPUT ${rec_a64_search_lisp})
+xspe_rec_sharded_search(rec_spua64_spu_search 32 PAIR spua64 TESTS rec_spua64 isel_spua64 INPUT ${rec_a64_search_lisp})
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the
 # pinned selection: the prices are the same on any building CPU

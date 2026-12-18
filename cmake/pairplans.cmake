@@ -21,6 +21,7 @@ set(XSPE_AUTO_PAIR_a32x86 ":guest isa.a32::a32 :guests (isa.a32::a32 isa.a32::t3
 set(XSPE_AUTO_PAIR_spux86 ":guest isa.spu::spu :host :x86 :var *spux86-auto* :strategy :best :limit 3600")
 set(XSPE_AUTO_PAIR_cbcx86 ":guest isa.cbc::cbc :host :x86 :var *cbcx86-auto*")
 set(XSPE_AUTO_PAIR_ppca64 ":guest isa.ppc::ppu :host :a64 :var *ppca64-auto* :narrow-scalar t :limit 3600")
+set(XSPE_AUTO_PAIR_spua64 ":guest isa.spu::spu :host :a64 :var *spua64-auto* :limit 3600")
 set(XSPE_AUTO_PAIR_a64x86 ":guest isa.a64::a64 :host :x86 :var *a64x86-auto* :parts 8")
 set(XSPE_AUTO_PAIR_m68kx86 ":guest isa.m68k::m68000 :host :x86 :var *m68kx86-auto*")
 set(XSPE_AUTO_PAIR_mipsi386 ":guest isa.mips::vr4300 :host :i386 :var *mipsi386-auto*")

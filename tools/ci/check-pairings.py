@@ -28,9 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-LEGACY_PAIRING_FILES = frozenset({
-    'src/isel/spua64.lisp',
-})
+LEGACY_PAIRING_FILES = frozenset()
 
 # Non-host-layer files whose filename is not a <guest><host> pair, but whose code
 # directly emits one host family's instructions. May only shrink (now empty).

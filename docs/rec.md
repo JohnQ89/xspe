@@ -1564,11 +1564,12 @@ Covered on A64:
   every instruction searched, sampled and proved, the scalar ones with the tiles of the pair without the VRs;
   `isel_ppca64` lists them), integer, VMX and FP alike (`vaddubm`, `vadduwm`, `vsubuwm`, `vand`, `vor`, `vxor`,
   `vslw`, `vsrw`, `vsraw`, `vcmpequw`, `vcmpgtuw`, `lvx`, `stvx`, `fmr`, `fabs`, `fneg` among them).
-- **SPU**: **146 of 194** instructions via `spu-a64-tilings` (`src/rec/spu.lisp`'s `rec-host-tilings`), covering
-  integer/vector ALU, carries/borrows, bitwise/select/gather, multiplies/MAC, shifts/rotates, quadword
-  `TBL`/`EXT`/`FSMBI`, compares, 128-bit Local Store loads/stores with write-filter tracking, branches/halts, and
-  native channel/event calls. Uncovered instructions (primarily float/double ops with FPSCR flags kept and dynamic
-  quadword variable shifts) fall back cleanly to their decoded interpreter entries.
+- **SPU**: the auto pair's plans (`define-auto-pair "spua64"`, `cmake/pairplans.cmake`: every instruction searched,
+  sampled and proved; `isel_spua64` counts them), taken by `src/rec/spu.lisp`'s `rec-host-tilings` through
+  `auto-pair-plans-for`, covering integer/vector ALU, carries/borrows, bitwise/select/gather, multiplies/MAC,
+  shifts/rotates, quadword `TBL`/`EXT`/`FSMBI`, compares, 128-bit Local Store loads/stores with write-filter
+  tracking, branches/halts, and native channel/event calls. Uncovered instructions (primarily float/double ops with
+  FPSCR flags kept and dynamic quadword variable shifts) fall back cleanly to their decoded interpreter entries.
 - **Verification**: `rec_a64emit` checks exact scalar, NEON, scalar-FP and literal-pool A64 words against
   `llvm-mc` encodings; `rec_spua64` lowers the full PS3 A64 recompiler (`ppca64` + `spua64`) to C, verifies all
   146 SPU emitters decode cleanly, and executes multi-instruction SPU and PPU VMX/FP/scalar blocks through
