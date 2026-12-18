@@ -609,7 +609,7 @@
                  (setf (gethash op (cdr memo)) (x86-float-domain-form-p op)))))))
 
   (defun x86-float-domain-form-p (op)
-    (and (symbolp op)
+    (and (symbolp op) (not (keywordp op))
          (let* ((f (isa.x86:find-x86-form op))
                 (m (and f (isa.x86::x86-mnemonic f)))
                 (m (if (and m (> (length m) 1) (char= (char m 0) #\v)) (subseq m 1) m))
@@ -659,6 +659,8 @@
 
   (defun x86-cost-0 (op)
     (cond
+      ((eq op :when)
+       (x86-cost 'isa.x86::test.r/m32.r32 nil))
       ((and (consp op) (eq (car op) :call))
        (x86-call-cost (second op)))
       ((and (consp op) (eq (car op) :cc))
@@ -810,7 +812,7 @@
 
   (defun x86-mca-form-entry (form-name &optional (model *cost-cpu*))
     "-> (lat rtp uops port-mask) for FORM-NAME under MODEL, or nil if MCA cannot price it."
-    (let ((um (x86-model-mca model)))
+    (let ((um (and (not (keywordp form-name)) (x86-model-mca model))))
       (when um
         (let* ((memo (x86-mca-memo))
                (m (find-cost-model model))
@@ -852,7 +854,7 @@
     "the place, among the operands of a plan node of OP (its tile's parameters), of the vector register OP
      writes over after reading it (:rw); nil for any other form"
     (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
-           (name (if mem (second op) (and (symbolp op) op)))
+           (name (if mem (second op) (and (symbolp op) (not (keywordp op)) op)))
            (f (and name (isa.x86:find-x86-form name))))
       (when f
         (let* ((ops (isa.x86:x86f-operands f))
@@ -926,7 +928,7 @@
             hit
             (setf (gethash op (cdr memo))
                   (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
-                         (name (if mem (second op) (and (symbolp op) op)))
+                         (name (if mem (second op) (and (symbolp op) (not (keywordp op)) op)))
                          (f (and name (isa.x86:find-x86-form name))))
                     (if (and f (x86-vector-form-p f))
                         (let ((e (isa.x86::x86f-enc f)))
@@ -1184,6 +1186,12 @@
                       ((>= (x86-plan-cost pa k model) (x86-plan-cost pb k model))
                        (lower pa k))
                       (t (lower pb k)))))
+                 ((and (eq (car p) :op) (eq (second p) :when))
+                  (let ((cdep (lower (fifth p) :i64))
+                        (mark added))
+                    (emit-form 'isa.x86::test.r/m32.r32 (list cdep cdep))
+                    (prog1 (lower (sixth p) :effect)
+                      (loop until (eq added mark) do (remhash (pop added) seen)))))
                  (t
                   (let* ((op (second p))
                          (rkind (third p))

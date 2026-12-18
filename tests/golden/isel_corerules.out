@@ -2,6 +2,10 @@ b2i-is-one: :proved
 one-minus-is-one: :proved
 b2i-is-zero: :proved
 not-equal: :proved
+b2i-of-and-choice: :proved
+b2i-of-or-choice: :proved
+b2i-of-and: :proved
+b2i-of-or: :proved
 not-not: :proved
 not-of-and-choice: :proved
 not-of-or-choice: :proved

@@ -1089,11 +1089,13 @@
                       (ash (lognot (ash -1 (second x))) (or (third x) 0)))
                      ;; arithmetic on constants, left as it is where the value could be past
                      ;; +SIMP-FOLD-BITS+ (SIMP-FOLD-PAST)
-                     ((and (member (car x) '(+ - * ash logand logior logxor))
+                     ((and (member (car x) '(+ - * ash logand logior logxor floor integer-length))
                            (cdr x) (every #'integerp (cdr x))
                            (or (not (eq (car x) 'ash)) (= (length x) 3))
+                           (or (not (eq (car x) 'floor)) (and (= (length x) 3) (/= (third x) 0)))
+                           (or (not (eq (car x) 'integer-length)) (= (length x) 2))
                            (not (simp-fold-past x)))
-                      (apply (car x) (cdr x)))
+                      (values (apply (car x) (cdr x))))
                      ;; shifts and rotates by 0, or of 0
                      ((and (eq (car x) 'ash) (= (length x) 3) (or (eql (second x) 0) (eql (third x) 0)))
                       (if (eql (second x) 0) 0 (second x)))

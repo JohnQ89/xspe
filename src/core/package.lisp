@@ -416,4 +416,8 @@
     #:state-leaves #:division-by-state-p #:register-count-shift
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
     #:guest-insn-bytes #:guest-default-npc
-    #:guest-predicate-field #:guest-predicate-own-p #:guest-predicate-carried-field-p))
+    #:guest-predicate-field #:guest-predicate-own-p #:guest-predicate-carried-field-p
+    #:explicit-conditions #:pack-dpb-lanes #:collect-add-terms
+    #:pass-through-lane-of #:pass-through-lanes-p #:lane-slice-form #:normalize-packed-lane
+    #:guard-fixed-fields #:subst-guard-fields
+    #:lane-insert-dpb-form #:lane-extract-shift-form #:byte-concat-shift-form #:guarded-store-parts))

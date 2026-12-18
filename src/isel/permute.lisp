@@ -850,15 +850,16 @@
                  (eq (iota-p (first (fourth p)) (first p)) :le) (mentions-p (third p) (second p)))
         (let* ((w (first p)) (bw (floor w 8))
                (sources (perm-lane-sources (third p) (first (second p)) w)))
-          (when (and sources (some #'consp sources)
-                     (not (let ((r (car (find-if #'consp sources))))
-                            (loop for s in sources for k from 0 always (equal s (cons r k))))))
-            (let ((terms (loop for s in sources for v from 0
-                               when (consp s)
-                                 append (loop for j below bw
-                                              collect `(ash (wrap 8 (ash ,(car s) ,(- (* 8 (+ (* (cdr s) bw) j)))))
-                                                            ,(* 8 (+ (* v bw) j)))))))
-              (if (cdr terms) (cons 'logior terms) (first terms))))))))
+          (when (and sources (some #'consp sources))
+            (let ((r (car (find-if #'consp sources))))
+              (if (loop for s in sources for k from 0 always (equal s (cons r k)))
+                  (list 'wrap 128 r)
+                  (let ((terms (loop for s in sources for v from 0
+                                     when (consp s)
+                                       append (loop for j below bw
+                                                    collect `(ash (wrap 8 (ash ,(car s) ,(- (* 8 (+ (* (cdr s) bw) j)))))
+                                                                  ,(* 8 (+ (* v bw) j)))))))
+                    (if (cdr terms) (cons 'logior terms) (first terms))))))))))
 
   (defun perm-lane-sources-still-p (sources)
     "do SOURCES (PERM-LANE-SOURCES) move no lane: each lane lane k of one register (the identity), or every lane

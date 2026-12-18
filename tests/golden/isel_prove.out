@@ -92,6 +92,7 @@ sfx: proved
 mpyu: proved
 mpyui: proved
 mpyhhu: proved
+clz: proved
 and: proved
 or: proved
 xor: proved
@@ -111,7 +112,9 @@ cgti: proved
 clgt: proved
 clgti: proved
 fceq: proved
-spu -> spir-v: 30 coverings, 30 proved, 0 refuted, 0 unknown, 0 unsupported
+fcmeq: proved
+fcmgt: proved
+spu -> grv: 33 coverings, 33 proved, 0 refuted, 0 unknown, 0 unsupported
 addi: proved
 addi/2: proved
 addis: proved
@@ -164,6 +167,8 @@ mulhd: proved
 mulhd/2: proved
 mulhdu: proved
 mulhdu/2: proved
+divw: proved
+divw/2: proved
 divwu: proved
 divwu/2: proved
 divd: proved
@@ -386,6 +391,8 @@ fabs: proved
 fabs/2: proved
 fnabs: proved
 fnabs/2: proved
+mffs: proved
+mffs/2: proved
 mtfsfi: proved
 mtfsfi/2: proved
 mtfsb0: proved
@@ -474,6 +481,8 @@ vupkhsb: proved
 vupkhsh: proved
 vupklsb: proved
 vupklsh: proved
+vupkhpx: proved
+vupklpx: proved
 vmuleub: proved
 vmuleuh: proved
 vmulesb: proved
@@ -493,6 +502,10 @@ vaddfp: proved, a host float result may be a NaN
 vsubfp: proved, a host float result may be a NaN
 vmaddfp: proved, a host float result may be a NaN
 vrefp: proved, a host float result may be a NaN
+vrfin: proved, by the exact cases: a mode that is a value, as a choice of modes (0 of 1400 sampled differ)
+vrfiz: proved, by the exact cases: a mode that is a value, as a choice of modes (0 of 1400 sampled differ)
+vrfip: proved, by the exact cases: a mode that is a value, as a choice of modes (0 of 1400 sampled differ)
+vrfim: proved, by the exact cases: a mode that is a value, as a choice of modes (0 of 1400 sampled differ)
 vcmpeqfp: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
 vcmpgefp: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
 vcmpgtfp: proved, by the exact cases: a single's comparison by its bits (0 of 2400 sampled differ)
@@ -516,7 +529,11 @@ lvrx: proved
 lvrx/2: proved
 lvrxl: proved
 lvrxl/2: proved
-ppu -> x86-64: 404 coverings, 404 proved, 0 refuted, 0 unknown, 0 unsupported
+stvlx: proved
+stvlx/2: proved
+stvlxl: proved
+stvlxl/2: proved
+ppu -> x86-64: 418 coverings, 418 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted

@@ -580,7 +580,7 @@
       (when *guest-effects-each*
         (let ((stores (remove-if-not (lambda (p) (and (consp (car p)) (eq (car (car p)) :effect)
                                                       (member (second (car p)) '(mem-write wmem-write smem-write))
-                                                      (consp (cdr p))))
+                                                      (consp (cdr p)) (eq (car (cdr p)) (second (car p)))))
                                      w)))
           (when (and (cdr stores)
                      (every (lambda (p) (and (equal (second (cdr p)) (second (cdr (first stores))))

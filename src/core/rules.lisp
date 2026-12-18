@@ -89,6 +89,11 @@
 ;; a 0/1 value is 0 exactly when its test fails (one way: no identity makes (= (b2i x) 0))
 (defidentity b2i-is-zero (tt) (b2i (= (b2i tt) 0)) (b2i (not tt)) :cover t)
 (defidentity not-equal (a b) (b2i (not (= a b))) (b2i (/= a b)) :cover t)
+;; a conjunction or disjunction of tests (as AND / OR expand to choices, or written directly)
+(defidentity b2i-of-and-choice (a b) (b2i (if a b nil)) (logand (b2i a) (b2i b)) :cover t)
+(defidentity b2i-of-or-choice (a b) (b2i (if a t b)) (logior (b2i a) (b2i b)) :cover t)
+(defidentity b2i-of-and (a b) (b2i (and a b)) (logand (b2i a) (b2i b)) :cover t)
+(defidentity b2i-of-or (a b) (b2i (or a b)) (logior (b2i a) (b2i b)) :cover t)
 
 ;;; ---- NOT pushed down to the tests (normal forms) ----
 

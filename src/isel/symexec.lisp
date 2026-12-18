@@ -1078,17 +1078,28 @@
           (push (car p) done)
           (let* ((a (assoc (car p) wa :test #'equal)) (b (assoc (car p) wb :test #'equal))
                  ;; an effect's own occurrences in each branch, the oldest first
-                 (many (and (consp (car p)) (eq (caar p) :effect)
-                            (member (second (car p)) '(mem-write wmem-write smem-write))
-                            (flet ((own (w) (reverse (remove-if-not (lambda (q) (equal (car q) (car p)))
-                                                                    (sx-writes-after w base)))))
-                              (let ((sa (own wa)) (sb (own wb)))
-                                (and sa (= (length sa) (length sb)) (cons sa sb)))))))
-            (if many
-                (loop for x in (car many) for y in (cdr many)
-                      do (push (cons (car p) (if (equal (cdr x) (cdr y)) (cdr x) (sx-choose test (cdr x) (cdr y))))
-                               out))
-            (push (cons (car p)
+                 (store-p (and (consp (car p)) (eq (caar p) :effect)
+                               (member (second (car p)) '(mem-write wmem-write smem-write))))
+                 (own-pair (when store-p
+                             (flet ((own (w) (reverse (remove-if-not (lambda (q) (equal (car q) (car p)))
+                                                                     (sx-writes-after w base)))))
+                               (cons (own wa) (own wb)))))
+                 (many (and own-pair (car own-pair) (= (length (car own-pair)) (length (cdr own-pair))) own-pair))
+                 (guarded-stores (and own-pair (not many)
+                                      (or (and (car own-pair) (null (cdr own-pair)))
+                                          (and (null (car own-pair)) (cdr own-pair)))
+                                      (and *static-test-p* (not (funcall *static-test-p* test)))
+                                      own-pair)))
+            (cond
+              (many
+               (loop for x in (car many) for y in (cdr many)
+                     do (push (cons (car p) (if (equal (cdr x) (cdr y)) (cdr x) (sx-choose test (cdr x) (cdr y))))
+                              out)))
+              (guarded-stores
+               (let ((sa (car guarded-stores)))
+                 (dolist (s (or sa (cdr guarded-stores)))
+                   (push (cons (car p) (if sa (sx-choose test (cdr s) :none) (sx-choose test :none (cdr s)))) out))))
+              (t (push (cons (car p)
                         (cond ((and a b (equal (cdr a) (cdr b))) (cdr a))
                               ((and (consp (car p)) (eq (caar p) :effect)
                                     (member (symbol-name (second (car p))) *guarded-effects* :test #'string=))
@@ -1102,7 +1113,7 @@
                                (let ((old (second (car p))))
                                  (if a (sx-choose test (cdr a) old) (sx-choose test old (cdr b)))))
                               (t :unknown)))
-                  out)))))
+                       out))))))
       out))
 
   ;; ---- trap conditions, for every ISA (docs/norm.md, topic 3) -------------------

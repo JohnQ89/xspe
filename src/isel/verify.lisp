@@ -186,7 +186,7 @@
                                          (let ((p (static-test-pre pre test value)))
                                            (if (static-pre-unsat-p p fields rw slots isa)
                                                (list :proved)
-                                               (split (static-field-take g test value fields)
+                                               (split (static-field-take g test value fields p rw slots isa)
                                                       (store-static-take h test value) p)))))
                                   (let ((r (side t))) (if (eq (car r) :proved) (static-sides-proved r (side nil)) r)))
                                 (whole g h pre)))))

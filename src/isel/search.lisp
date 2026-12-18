@@ -295,19 +295,23 @@
               (multiple-value-bind (best-c best-p)
                   (multiple-value-bind (c p)
                       (multiple-value-bind (c p) (cover-whole expr kind nil memo)
-                        ;; no cover: the value for each value of the small fields its lanes' indexes read
-                        ;; (STATIC-SPLIT-LANES: A64's H:L:M of a multiply by an element), the guards' given;
-                        ;; all of them only when the first has a plan (a float lane map has none either way)
-                        (let ((lx (and (null c) (lane-index-fields expr)
-                                       (static-split-lanes expr (and guards (funcall guards))))))
-                          (if (and lx (cover-0 (static-split (loop with y = lx
-                                                                   while (and (consp y) (eq (car y) 'if) (= (length y) 4)
-                                                                              *static-p* (funcall *static-p* (second y)))
-                                                                   do (setq y (third y))
-                                                                   finally (return y)))
-                                               kind nil memo))
-                              (cover-whole (static-split lx) kind nil memo)
-                              (values c p))))
+                        ;; no cover: try substituting guard-fixed fields first (avoids splitting
+                        ;; remaining lane index fields when the host takes them directly), then
+                        ;; STATIC-SPLIT-LANES over any remaining small lane-index fields
+                        (let* ((gs (and (null c) guards (funcall guards)))
+                               (fx (and (null c) gs (lane-index-fields expr)
+                                        (let ((y (subst-guard-fields expr gs *field-widths* #'field-value-in)))
+                                          (and (not (equal y expr)) (static-split (simp y)))))))
+                          (multiple-value-bind (c p) (if fx (cover-whole fx kind nil memo) (values c p))
+                            (let ((lx (and (null c) (lane-index-fields expr) (static-split-lanes expr gs))))
+                              (if (and lx (cover-0 (static-split (loop with y = lx
+                                                                       while (and (consp y) (eq (car y) 'if) (= (length y) 4)
+                                                                                  *static-p* (funcall *static-p* (second y)))
+                                                                       do (setq y (third y))
+                                                                       finally (return y)))
+                                                   kind nil memo))
+                                  (cover-whole (static-split lx) kind nil memo)
+                                  (values c p))))))
                     ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
                     (let* ((m (and (null c) (mask-and-not expr)))
                            (alt (and m (not (equal m expr)) (static-split (simp m)))))

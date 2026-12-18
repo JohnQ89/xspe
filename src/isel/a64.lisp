@@ -873,7 +873,8 @@
 
   (defun a64-cost (op kind)
     "OP's price: the sum of its forms' prices (A64-TILE-FORMS), a GPR-hosted FP form's plus FMOV transfers, a call's"
-    (cond ((and (consp op) (eq (car op) :call)) (a64-call-cost (second op)))
+    (cond ((eq op :when) (a64-form-units 'isa.a64::cbz-32))
+          ((and (consp op) (eq (car op) :call)) (a64-call-cost (second op)))
           ((and (consp op) (eq (car op) :xmm))
            (let* ((tl (a64-tile-of op))
                   (fmov (a64-form-units 'isa.a64::fmov-float-gen-x2d)))

@@ -332,17 +332,6 @@
                        (unless (eq b :fail) (return-from rewrite-normal (rewrite-normal (sublis b replacement) names)))))
           x)))
 
-  (defun explicit-conditions (form)
-    "(if TEST a b) as (if (= (b2i TEST) 1) a b), recursively"
-    (cond ((atom form) form)
-          ((eq (car form) 'quote) form)
-          ((and (eq (car form) 'if) (= (length form) 4)
-                (not (and (consp (second form)) (eq (car (second form)) '=)
-                          (eql (third (second form)) 1))))
-           (list 'if (list '= (list 'b2i (explicit-conditions (second form))) 1)
-                 (explicit-conditions (third form)) (explicit-conditions (fourth form))))
-          (t (mapcar #'explicit-conditions form))))
-
   (defvar *tile-source* (lambda () nil) "a function returning the tile set (a pair binds its own)")
   (defvar *bind-target* nil
     "a function (tile var kind subtree) -> the expression to cover for an
@@ -1270,6 +1259,19 @@
                                              (merge-cycle-keys *cover-cycle-keys* outer-keys)
                                              outer-keys))
                 (return-from cover-1 (values c p)))))
+          ;; a conditional store guarded by a dynamic condition: (:op :when :effect (:i64 :effect) cond store)
+          (when (and (null best) (eq kind :effect))
+            (multiple-value-bind (c-expr s-expr) (guarded-store-parts expr)
+              (when c-expr
+                (multiple-value-bind (cc cp) (cover (simp (explicit-conditions c-expr)) :i64 leaves memo)
+                  (when cc
+                    (multiple-value-bind (sc sp) (cover s-expr :effect leaves memo)
+                      (when sc
+                        (let* ((cand (list :op :when :effect '(:i64 :effect) cp sp))
+                               (cost (if *plan-cost*
+                                         (funcall *plan-cost* cand kind)
+                                         (+ cc sc (funcall *tile-cost* :when :effect)))))
+                          (setq best cost best-plan cand)))))))))
           ;; a 0/1 flag as a lane: select 1 or 0 on the condition
           (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
             (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
@@ -1402,6 +1404,12 @@
                                  (let ((*walk-static* (1+ *walk-static*)))
                                    (list (walk (third p) kind (cons (list p 1) path))
                                          (walk (fourth p) kind (cons (list p 2) path))))))
+                       ((and (eq (car p) :op) (eq (second p) :when))
+                        (when enter (funcall enter p kind))
+                        (let* ((cr (walk (fifth p) :i64 path))
+                               (sr (let ((*walk-static* (1+ *walk-static*)))
+                                     (walk (sixth p) :effect (cons (list p 1) path)))))
+                          (funcall fn p kind t (list cr sr))))
                        ((not (member kind '(:i64 :v128)))
                         (let ((form (not (member (car p) '(:leaf :call)))))
                           (when (and enter form) (funcall enter p kind))
@@ -2938,51 +2946,6 @@
             ((and (= k 0) (let ((ux (uwidth x))) (and ux (> ux w) (<= ux 128))))
              x))))
 
-  (defun lane-slice-form (v w k)
-    "Canonical W-bit slice of lane K of vector V."
-    (if (= k 0) `(wrap ,w ,v) `(bit-field ,v ,(* w k) ,w)))
-
-  (defun normalize-packed-lane (x &optional (lane-w 32))
-    "Normalize bit-extract, rotate, and multi-arg XOR subterms into canonical form."
-    (cond ((atom x) x)
-          ((and (eq (car x) 'rotr) (= (length x) 4) (integerp (second x)) (integerp (fourth x)))
-           (let* ((w (second x)) (nx (normalize-packed-lane `(wrap ,w ,(third x)) lane-w)) (k (mod (fourth x) w)))
-             `(wrap ,w (logior (ash ,nx ,(- k)) (ash ,nx ,(- w k))))))
-          ((and (eq (car x) 'logxor) (> (length x) 3))
-           (reduce (lambda (a b) `(logxor ,a ,b))
-                   (mapcar (lambda (c) (normalize-packed-lane c lane-w)) (cdr x))))
-          ((and (eq (car x) 'wrap) (= (length x) 3) (eql (second x) lane-w))
-           (let ((inner (third x)))
-             (if (and (consp inner) (eq (car inner) 'ash) (= (length inner) 3) (integerp (third inner))
-                      (< (third inner) 0) (zerop (mod (- (third inner)) lane-w)) (< (- (third inner)) 128))
-                 `(bit-field ,(normalize-packed-lane (second inner) lane-w) ,(- (third inner)) ,lane-w)
-                 (let ((nx (normalize-packed-lane inner lane-w)))
-                   (if (and (consp nx) (member (car nx) '(wrap bit-field)))
-                       nx
-                       `(wrap ,lane-w ,nx))))))
-          ((and (eq (car x) 'ash) (= (length x) 3) (integerp (third x))
-                (< (third x) 0) (zerop (mod (- (third x)) lane-w)) (< (- (third x)) 128)
-                (let ((u (uwidth (second x)))) (and u (<= u (+ (- (third x)) lane-w)))))
-           `(bit-field ,(normalize-packed-lane (second x) lane-w) ,(- (third x)) ,lane-w))
-          ((and (eq (car x) 'lane-le) (= (length x) 4) (integerp (second x)) (integerp (fourth x)))
-           (lane-slice-form (normalize-packed-lane (third x) lane-w) (second x) (fourth x)))
-          (t (cons (car x) (mapcar (lambda (c) (normalize-packed-lane c lane-w)) (cdr x))))))
-
-  (defun pack-dpb-lanes (w lanes)
-    "Build (wrap 128 (dpb l0 (byte w 0) ... 0)) from LANES of width W."
-    (let ((acc 0))
-      (loop for l in (reverse lanes)
-            for off from (* w (1- (length lanes))) downto 0 by w
-            do (setq acc `(dpb ,l (byte ,w ,off) ,acc)))
-      `(wrap 128 ,acc)))
-
-  (defun collect-add-terms (x)
-    "Flatten nested W-bit additions in X into a list of summands."
-    (let ((u (if (and (consp x) (eq (car x) 'wrap) (= (length x) 3)) (third x) x)))
-      (if (and (consp u) (eq (car u) '+))
-          (mapcan #'collect-add-terms (cdr u))
-          (list x))))
-
   (defun find-lane-add-pair (x w k)
     "Find (values rest-terms base-a base-b) for any (+ ... a_k b_k) node in X."
     (labels ((scan (node)
@@ -3037,7 +3000,7 @@
                                                              (cdr (assoc node prev-substs :test #'equal)))
                                                             ((atom node) node)
                                                             (t (cons (car node) (mapcar #'sub (cdr node)))))))
-                                             (normalize-packed-lane (sub lane) w))
+                                             (normalize-packed-lane (sub lane) w #'uwidth))
                            do (let ((unwrapped (if (and (consp lane) (eq (car lane) 'wrap)
                                                         (eql (second lane) w) (= (length lane) 3))
                                                    (third lane) nil)))
@@ -3170,23 +3133,6 @@
                          (not (and (= views 1) (symbolp rw))))
                 (simp `(wrap 64 (vmap 64 (lambda ,params (wrap 64 ,rw)) ,@regs))))))))))
 
-  (defun pass-through-lane-of (x)
-    "the value whose lane X passes through at its own place, (ash (wrap w (ash v (- s))) s) or, at place 0,
-     (wrap w v): its V; else nil"
-    (cond ((and (consp x) (eq (car x) 'ash) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
-           (let ((y (second x)) (s (third x)))
-             (and (consp y) (eq (car y) 'wrap) (= (length y) 3) (integerp (second y))
-                  (let ((z (third y)))
-                    (cond ((and (consp z) (eq (car z) 'ash) (= (length z) 3) (eql (third z) (- s))) (second z))
-                          ((= s 0) z))))))
-          ((and (consp x) (eq (car x) 'wrap) (= (length x) 3) (integerp (second x))) (third x))))
-
-  (defun pass-through-lanes-p (args)
-    "do two or more of ARGS (an OR's operands) pass lanes of one value through at their own place
-     (PASS-THROUGH-LANE-OF)?"
-    (let ((vs (remove nil (mapcar #'pass-through-lane-of args))))
-      (loop for (v . rest) on vs thereis (member v rest :test #'equal))))
-
   (defun vocabulary-alternatives (expr kind)
     "other spellings of EXPR as a 64-bit register operand (KIND :i64) or a
      128-bit vector operand (KIND :v128), identities of the core vocabulary
@@ -3196,6 +3142,10 @@
        (let ((out nil))
          (when (and (not (member (car expr) '(wrap :reg :rf :slot))) (uwidth expr) (<= (uwidth expr) 128))
            (push `(wrap 128 ,expr) out))
+         (let ((ins (lane-insert-dpb-form expr #'uwidth #'static-p)))
+           (when ins (push ins out)))
+         (let ((ext (byte-concat-shift-form expr #'uwidth #'static-p)))
+           (when ext (push ext out)))
          (when (or (and (eq (car expr) 'lane-le) (= (length expr) 4) (not (integerp (fourth expr))))
                    (and (eq (car expr) 'vsplat) (= (length expr) 3) (consp (third expr))
                         (eq (car (third expr)) 'lane-le) (= (length (third expr)) 4) (not (integerp (fourth (third expr))))))
@@ -3517,7 +3467,10 @@
                     (member (second expr) '(8 16 32 64)) (eql (fourth expr) 0))
            (push `(wrap ,(second expr) ,(third expr)) out))
          (when (and (eq (car expr) 'lane-le) (= (length expr) 4) (not (integerp (fourth expr))))
-           (let ((sp (static-split-lanes expr))) (when sp (push sp out))))
+           (let ((ext (lane-extract-shift-form expr #'uwidth #'static-p))
+                 (sp (static-split-lanes expr)))
+             (when ext (push ext out))
+             (when sp (push sp out))))
          (when (and (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
                     (not (static-p (third expr)))
                     (not (and (consp (third expr)) (eq (car (third expr)) 'wrap)
@@ -4564,12 +4517,7 @@
      each choice with them written in; nil when they read none, or more than *LANE-SPLIT-BITS* bits of them.
      A field that one of GUARDS, (= f k) or (eql f 'k), gives a value is written so, not chosen by; with
      FIXED-ONLY, substitute only those guarded fields"
-    (let* ((fixed (loop for g in guards
-                        when (and (consp g) (member (car g) '(= eql)) (= (length g) 3) (symbolp (second g))
-                                  (assoc (second g) *field-widths*)
-                                  (let ((k (third g))) (or (integerp k) (and (consp k) (eq (car k) 'quote)
-                                                                             (integerp (second k))))))
-                          collect (cons (second g) (let ((k (third g))) (if (consp k) (second k) k)))))
+    (let* ((fixed (guard-fixed-fields guards *field-widths*))
            (lanes (lane-index-fields x))
            (fixed (remove-if-not (lambda (f) (assoc (car f) lanes)) fixed))
            (fields (remove-if (lambda (f) (assoc (car f) fixed)) lanes)))

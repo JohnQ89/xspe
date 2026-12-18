@@ -1501,7 +1501,9 @@
 
   (defun blast-store (x env)
     "-> the bytes a store expression writes, in address order ((addr . byte) ...),
-     and the memory space (:flat, :wide, or an integer bit-width)"
+     the memory space (:flat, :wide, or an integer bit-width), and the store's guard AIG literal (1: unconditional)"
+    (when (member x '(:none nil))
+      (return-from blast-store (values nil :none 0)))
     (let ((name (head-name x)))
       (cond
         ((null name) (unprovable "not a store" x))
@@ -1510,17 +1512,15 @@
         ;; stores one after another (a wide store as host words, frontwide.lisp): their bytes in order, one
         ;; space
         ((eq (car x) 'progn)
-         (let ((bytes nil) (space nil))
-           (dolist (s (cdr x) (values bytes space))
-             (multiple-value-bind (b sp) (blast-store s env)
+         (let ((bytes nil) (space nil) (guard 1))
+           (dolist (s (cdr x) (values bytes space guard))
+             (multiple-value-bind (b sp g) (blast-store s env)
                (when (and space (not (equal sp space))) (unprovable "stores to two spaces" x))
-               (setq bytes (append bytes b) space sp)))))
+               (setq bytes (append bytes b) space sp guard (aig-and guard (or g 1)))))))
         ((member (car x) '(let let*))
          (multiple-value-bind (new names) (blast-bindings (car x) (second x) env)
            (let ((*fexact-bindings* names)) (blast-store (car (last (cddr x))) new))))
-        ;; a static choice of stores (a plan's (:static test a b), PLAN-EXPR): the branch the question's
-        ;; assumption leaves (the other, often a case of no cover, 0, unreachable under the path), else
-        ;; both, byte by byte under the test: the same count of bytes in the same space
+        ;; a choice of stores (static (:static test a b), or dynamic guarded store (if cond store :none))
         ((eq (car x) 'if)
          (let ((c (blast-bool (second x) env)))
            (flet ((dead-p (lit)
@@ -1530,17 +1530,26 @@
                    ((eql c 0) (blast-store (fourth x) env))
                    ((dead-p (logxor 1 c)) (blast-store (third x) env))
                    ((dead-p c) (blast-store (fourth x) env))
-                   (t (multiple-value-bind (ba spa) (let ((*blast-path* (aig-and *blast-path* c)))
-                                                      (blast-store (third x) env))
-                        (multiple-value-bind (bb spb) (let ((*blast-path* (aig-and *blast-path* (logxor 1 c))))
-                                                        (blast-store (fourth x) env))
+                   ((member (fourth x) '(:none nil))
+                    (multiple-value-bind (ba spa ga) (let ((*blast-path* (aig-and *blast-path* c)))
+                                                       (blast-store (third x) env))
+                      (values ba spa (aig-and c (or ga 1)))))
+                   ((member (third x) '(:none nil))
+                    (multiple-value-bind (bb spb gb) (let ((*blast-path* (aig-and *blast-path* (logxor 1 c))))
+                                                       (blast-store (fourth x) env))
+                      (values bb spb (aig-and (logxor 1 c) (or gb 1)))))
+                   (t (multiple-value-bind (ba spa ga) (let ((*blast-path* (aig-and *blast-path* c)))
+                                                         (blast-store (third x) env))
+                        (multiple-value-bind (bb spb gb) (let ((*blast-path* (aig-and *blast-path* (logxor 1 c))))
+                                                           (blast-store (fourth x) env))
                           (unless (and (equal spa spb) (= (length ba) (length bb)))
                             (unprovable (format nil "a choice of stores of ~D and ~D bytes, in spaces ~S and ~S"
                                                 (length ba) (length bb) spa spb)
                                         x))
                           (values (loop for (aa . ab) in ba for (ca . cb) in bb
                                         collect (cons (bv-mux c aa ca nil) (bv-mux c ab cb nil)))
-                                  spa))))))))
+                                  spa
+                                  (aig-mux c (or ga 1) (or gb 1))))))))))
         ((or (string= name "MEM-WRITE") (string= name "LE-STORE"))
          (let* ((n (const-int (second x) nil)) (k (floor n 8))
                 (be (and (string= name "MEM-WRITE") (not (member (fifth x) '(:le :little)))))
@@ -2757,18 +2766,31 @@
     (eq (with-prover (fields reg-width slots isa) (aig-sat (blast-bool pre nil) 100000)) :unsat))
 
   (defun static-field-value-test-p (test fields)
-    "is TEST (= f k) or (eql f 'k), F one of FIELDS and K an integer: a choice by a field's value?"
-    (and (consp test) (member (car test) '(= eql)) (= (length test) 3) (symbolp (second test))
-         (assoc (second test) fields)
-         (let ((k (third test))) (or (integerp k) (and (consp k) (eq (car k) 'quote) (integerp (second k)))))))
+    "is TEST (= e k) or (eql e 'k), E one of FIELDS or a small (<= 4-bit) static expression over FIELDS
+     and K an integer: a choice by a field's or small static index's value?"
+    (and (consp test) (member (car test) '(= eql)) (= (length test) 3)
+         (let ((k (third test))) (or (integerp k) (and (consp k) (eq (car k) 'quote) (integerp (second k)))))
+         (let ((e (second test)))
+           (or (and (symbolp e) (assoc e fields))
+               (and (consp e) (fboundp 'static-p) (fboundp 'uwidth)
+                    (let ((*field-widths* fields))
+                      (and (static-p e) (let ((uw (uwidth e))) (and uw (<= uw 4))))))))))
 
-  (defun static-field-take (x test value fields)
-    "X with the field TEST, (= f k), gives a value written in: k where it holds; for a field of one bit (FIELDS'
-     width), the other bit where it does not; else X"
+  (defun static-field-take (x test value fields &optional pre (reg-width 64) slots (isa *prove-isa*))
+    "X with the field or small static index TEST, (= e k), gives a value written in: k where it holds;
+     for a field of one bit (FIELDS' width), the other bit where it does not; for a small static index
+     whose negated PRE leaves only k + 1, k + 1; else X"
     (if (static-field-value-test-p test fields)
-        (let ((f (second test)) (k (let ((k (third test))) (if (consp k) (second k) k))))
-          (cond (value (field-value-in x f k))
-                ((eql (cdr (assoc f fields)) 1) (field-value-in x f (- 1 k)))
+        (let ((e (second test)) (k (let ((k (third test))) (if (consp k) (second k) k))))
+          (cond ((not (symbolp e))
+                 (let ((v (cond (value k)
+                                ((and pre (static-pre-unsat-p `(and ,pre (/= ,e ,(1+ k))) fields reg-width slots isa))
+                                 (1+ k)))))
+                   (if v
+                       (dag-rewrite (lambda (y walk) (declare (ignore walk)) (if (equal y e) (values v t) (values nil nil))) x)
+                       x)))
+                (value (field-value-in x e k))
+                ((eql (cdr (assoc e fields)) 1) (field-value-in x e (- 1 k)))
                 (t x)))
         x))
 
@@ -2792,42 +2814,39 @@
     (with-prover (fields reg-width slots isa)
       ;; the assumption first: a static choice of stores keeps the branch it leaves (BLAST-STORE)
       (let* ((pre (if assume (blast-bool assume nil) 1)) (*prove-pre* pre) (*blast-path* pre))
-        (multiple-value-bind (sa spa) (blast-store a nil)
-          (multiple-value-bind (sb spb) (let ((*prove-host* t)) (blast-store b nil))
-            (cond ((not (equal spa spb))
-                   (list :refuted (list (cons :space (list spa spb)))))
-                  ((= (length sa) (length sb))
-                   (let ((same 1))
-                     (loop for (aa . ab) in sa for (ba . bb) in sb
-                           do (setq same (aig-and same (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
-                     (flet ((run (store host)
-                              ;; a store's bytes as ((address . byte) ...), nil when one is no constant
-                              (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab))))
-                                                   (let ((*prove-host* host)) (blast-store store nil)))))
-                                (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes))))
-                       (miter (logxor 1 same) pre
-                              :assume-test assume
-                              :sides (lambda () (list (run a nil) (run b t)))))))
-                  (t
-                   ;; Different byte counts (e.g. a byte/halfword guest store lowered to a K-byte
-                   ;; read-modify-write word store): the two stores agree iff every touched byte
-                   ;; address ends with the same final byte (unchanged bytes match initial memory)
-                   (let* ((addr-bits (cond ((eq spa :flat) 32) ((eq spa :wide) 64) ((integerp spa) spa) (t 32)))
-                          (same 1)
-                          (addrs (append (mapcar #'car sa) (mapcar #'car sb))))
-                     (flet ((final-byte (writes addr)
-                              (let ((cur (mem-value 8 addr nil :addr-bits addr-bits :space spa)))
-                                (dolist (wb writes cur)
-                                  (setq cur (bv-mux (bv-eq (car wb) addr) (cdr wb) cur 9)))))
-                            (run (store host)
-                              (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab))))
-                                                   (let ((*prove-host* host)) (blast-store store nil)))))
-                                (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes))))
-                       (dolist (p addrs)
-                         (setq same (aig-and same (bv-eq (final-byte sa p) (final-byte sb p)))))
-                       (miter (logxor 1 same) pre
-                              :assume-test assume
-                              :sides (lambda () (list (run a nil) (run b t)))))))))))))
+        (multiple-value-bind (sa spa ga) (blast-store a nil)
+          (multiple-value-bind (sb spb gb) (let ((*prove-host* t)) (blast-store b nil))
+            (let ((ga (or ga 1)) (gb (or gb 1)))
+              (flet ((run (store host)
+                       (multiple-value-bind (bs sp g) (let ((*prove-host* host)) (blast-store store nil))
+                         (declare (ignore sp))
+                         (cond ((eql (or g 1) 0) nil)
+                               (t (let ((bytes (mapcar (lambda (ab) (cons (bv-constant (car ab)) (bv-constant (cdr ab)))) bs)))
+                                    (and (every (lambda (ab) (and (car ab) (cdr ab))) bytes) bytes)))))))
+                (cond ((and (eql ga 0) (eql gb 0)) (list :proved))
+                      ((not (equal spa spb))
+                       (list :refuted (list (cons :space (list spa spb)))))
+                      ((= (length sa) (length sb))
+                       (let ((body 1))
+                         (loop for (aa . ab) in sa for (ba . bb) in sb
+                               do (setq body (aig-and body (aig-and (bv-eq aa ba) (bv-eq ab bb)))))
+                         (let ((same (aig-and (logxor 1 (aig-xor ga gb)) (aig-or (logxor 1 ga) body))))
+                           (miter (logxor 1 same) pre
+                                  :assume-test assume
+                                  :sides (lambda () (list (run a nil) (run b t)))))))
+                      (t
+                       (let* ((addr-bits (cond ((eq spa :flat) 32) ((eq spa :wide) 64) ((integerp spa) spa) (t 32)))
+                              (same (logxor 1 (aig-xor ga gb)))
+                              (addrs (append (mapcar #'car sa) (mapcar #'car sb))))
+                         (flet ((final-byte (writes g addr)
+                                  (let ((cur (mem-value 8 addr nil :addr-bits addr-bits :space spa)))
+                                    (dolist (wb writes cur)
+                                      (setq cur (bv-mux (aig-and g (bv-eq (car wb) addr)) (cdr wb) cur 9))))))
+                           (dolist (p addrs)
+                             (setq same (aig-and same (bv-eq (final-byte sa ga p) (final-byte sb gb p)))))
+                           (miter (logxor 1 same) pre
+                                  :assume-test assume
+                                  :sides (lambda () (list (run a nil) (run b t)))))))))))))))
 
   ;; ---- plans as expressions --------------------------------------------------------
 
@@ -2871,6 +2890,11 @@
                  (t
                   (setf (gethash plan memo) `(%plan-node ,(incf *plan-node-count*) ,(tile-expr plan))))))
              (tile-expr (plan)
+                  (when (eq (second plan) :when)
+                    (return-from tile-expr
+                      `(if (/= (wrap 32 ,(funcall operand :i64 (expr (fifth plan)))) 0)
+                           ,(expr (sixth plan))
+                           nil)))
                   (let ((tile (find (second plan) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
                     (unless tile (throw 'unprovable (list :unsupported (format nil "no tile ~S" (second plan)))))
                     ;; a space operand names a memory, it is no value: written into the body

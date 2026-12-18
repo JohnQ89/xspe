@@ -118,7 +118,177 @@
     "X, a lane at a constant index ((lane-le 32 R 3)), as the bit field it is; X itself otherwise"
     (if (and (consp x) (eq (car x) 'lane-le) (integerp (second x)) (integerp (fourth x)))
         `(bit-field ,(third x) ,(* (second x) (fourth x)) ,(second x))
-        x)))
+        x))
+
+  (defun explicit-conditions (form)
+    "(if TEST a b) as (if (= (b2i TEST) 1) a b), recursively"
+    (cond ((atom form) form)
+          ((eq (car form) 'quote) form)
+          ((and (eq (car form) 'if) (= (length form) 4)
+                (not (and (consp (second form)) (eq (car (second form)) '=)
+                          (eql (third (second form)) 1))))
+           (list 'if (list '= (list 'b2i (explicit-conditions (second form))) 1)
+                 (explicit-conditions (third form)) (explicit-conditions (fourth form))))
+          (t (mapcar #'explicit-conditions form))))
+
+  (defun pack-dpb-lanes (w lanes)
+    "Build (wrap 128 (dpb l0 (byte w 0) ... 0)) from LANES of width W."
+    (let ((acc 0))
+      (loop for l in (reverse lanes)
+            for off from (* w (1- (length lanes))) downto 0 by w
+            do (setq acc `(dpb ,l (byte ,w ,off) ,acc)))
+      `(wrap 128 ,acc)))
+
+  (defun collect-add-terms (x)
+    "Flatten nested W-bit additions in X into a list of summands."
+    (let ((u (if (and (consp x) (eq (car x) 'wrap) (= (length x) 3)) (third x) x)))
+      (if (and (consp u) (eq (car u) '+))
+          (mapcan #'collect-add-terms (cdr u))
+          (list x))))
+
+  (defun pass-through-lane-of (x)
+    "the value whose lane X passes through at its own place, (ash (wrap w (ash v (- s))) s) or, at place 0,
+     (wrap w v): its V; else nil"
+    (cond ((and (consp x) (eq (car x) 'ash) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
+           (let ((y (second x)) (s (third x)))
+             (and (consp y) (eq (car y) 'wrap) (= (length y) 3) (integerp (second y))
+                  (let ((z (third y)))
+                    (cond ((and (consp z) (eq (car z) 'ash) (= (length z) 3) (eql (third z) (- s))) (second z))
+                          ((= s 0) z))))))
+          ((and (consp x) (eq (car x) 'wrap) (= (length x) 3) (integerp (second x))) (third x))))
+
+  (defun pass-through-lanes-p (args)
+    "do two or more of ARGS (an OR's operands) pass lanes of one value through at their own place
+     (PASS-THROUGH-LANE-OF)?"
+    (let ((vs (remove nil (mapcar #'pass-through-lane-of args))))
+      (loop for (v . rest) on vs thereis (member v rest :test #'equal))))
+
+  (defun lane-slice-form (v w k)
+    "Canonical W-bit slice of lane K of vector V."
+    (if (= k 0) `(wrap ,w ,v) `(bit-field ,v ,(* w k) ,w)))
+
+  (defun normalize-packed-lane (x &optional (lane-w 32) uwidth-fn)
+    "Normalize bit-extract, rotate, and multi-arg XOR subterms into canonical form."
+    (cond ((atom x) x)
+          ((and (eq (car x) 'rotr) (= (length x) 4) (integerp (second x)) (integerp (fourth x)))
+           (let* ((w (second x)) (nx (normalize-packed-lane `(wrap ,w ,(third x)) lane-w uwidth-fn)) (k (mod (fourth x) w)))
+             `(wrap ,w (logior (ash ,nx ,(- k)) (ash ,nx ,(- w k))))))
+          ((and (eq (car x) 'logxor) (> (length x) 3))
+           (reduce (lambda (a b) `(logxor ,a ,b))
+                   (mapcar (lambda (c) (normalize-packed-lane c lane-w uwidth-fn)) (cdr x))))
+          ((and (eq (car x) 'wrap) (= (length x) 3) (eql (second x) lane-w))
+           (let ((inner (third x)))
+             (if (and (consp inner) (eq (car inner) 'ash) (= (length inner) 3) (integerp (third inner))
+                      (< (third inner) 0) (zerop (mod (- (third inner)) lane-w)) (< (- (third inner)) 128))
+                 `(bit-field ,(normalize-packed-lane (second inner) lane-w uwidth-fn) ,(- (third inner)) ,lane-w)
+                 (let ((nx (normalize-packed-lane inner lane-w uwidth-fn)))
+                   (if (and (consp nx) (member (car nx) '(wrap bit-field)))
+                       nx
+                       `(wrap ,lane-w ,nx))))))
+          ((and (eq (car x) 'ash) (= (length x) 3) (integerp (third x))
+                (< (third x) 0) (zerop (mod (- (third x)) lane-w)) (< (- (third x)) 128)
+                uwidth-fn (let ((u (funcall uwidth-fn (second x)))) (and u (<= u (+ (- (third x)) lane-w)))))
+           `(bit-field ,(normalize-packed-lane (second x) lane-w uwidth-fn) ,(- (third x)) ,lane-w))
+          ((and (eq (car x) 'lane-le) (= (length x) 4) (integerp (second x)) (integerp (fourth x)))
+           (lane-slice-form (normalize-packed-lane (third x) lane-w uwidth-fn) (second x) (fourth x)))
+          (t (cons (car x) (mapcar (lambda (c) (normalize-packed-lane c lane-w uwidth-fn)) (cdr x))))))
+
+  (defun guard-fixed-fields (guards field-widths)
+    "Alist ((field . int-value) ...) for every (= f k) or (eql f 'k) in GUARDS where f is in FIELD-WIDTHS."
+    (loop for g in guards
+          when (and (consp g) (member (car g) '(= eql)) (= (length g) 3) (symbolp (second g))
+                    (assoc (second g) field-widths)
+                    (let ((k (third g))) (or (integerp k) (and (consp k) (eq (car k) 'quote) (integerp (second k))))))
+            collect (cons (second g) (let ((k (third g))) (if (consp k) (second k) k)))))
+
+  (defun subst-guard-fields (expr guards field-widths field-value-fn)
+    "Substitute all guard-fixed fields from GUARDS into EXPR via FIELD-VALUE-FN."
+    (reduce (lambda (y fk) (funcall field-value-fn y (car fk) (cdr fk)))
+            (guard-fixed-fields guards field-widths)
+            :initial-value expr))
+
+  (defun lane-index-mask-form (w idx uwidth-fn static-p-fn)
+    "Index IDX wrapped to the lane-count bits of width W in a 128-bit vector when IDX is a non-constant
+     static expression whose unsigned width fits in those bits; nil otherwise."
+    (when (and (member w '(8 16 32 64)) (not (integerp idx)) (funcall static-p-fn idx))
+      (let ((k (integer-length (1- (floor 128 w))))
+            (uw (funcall uwidth-fn idx)))
+        (when (and uw (<= uw k))
+          (if (= k 1) `(bit-at ,idx 0) `(wrap ,k ,idx))))))
+
+  (defun lane-insert-dpb-form (expr uwidth-fn static-p-fn)
+    "128-bit DPB spelling of (wrap 128 (set-lane-le w vec idx val)) or (set-lane-le w vec idx val)
+     with a non-constant static lane index IDX that fits in 128/w lanes; nil otherwise."
+    (let ((inner (if (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 128))
+                     (third expr) expr)))
+      (when (and (consp inner) (eq (car inner) 'set-lane-le) (= (length inner) 5))
+        (let* ((w (second inner)) (vec (third inner)) (idx (fourth inner)) (val (fifth inner))
+               (iw (lane-index-mask-form w idx uwidth-fn static-p-fn)))
+          (when iw
+            (let ((vw (cond ((< w 64) `(wrap ,w ,val))
+                            ((and (consp val) (eq (car val) 'wrap) (= (length val) 3) (eql (second val) 64))
+                             (third val))
+                            (t val))))
+              `(wrap 128 (dpb ,vw (byte ,w (* ,w ,iw)) ,vec))))))))
+
+  (defun lane-extract-shift-form (expr uwidth-fn static-p-fn)
+    "Shift-and-mask spelling of (lane-le w vec idx) with a non-constant static lane index IDX that fits
+     in 128/w lanes; nil otherwise."
+    (when (and (consp expr) (eq (car expr) 'lane-le) (= (length expr) 4))
+      (let* ((w (second expr)) (vec (third expr)) (idx (fourth expr))
+             (iw (lane-index-mask-form w idx uwidth-fn static-p-fn)))
+        (when iw
+          `(logand (ash ,vec (- (* ,iw ,w))) ,(1- (ash 1 w)))))))
+
+  (defun byte-concat-shift-form (expr uwidth-fn static-p-fn)
+    "Shift-of-concatenation spelling of a byte VMAP (or its 64-bit low half) that extracts
+     contiguous bytes starting at a static offset S from two vectors A and B; nil otherwise."
+    (let* ((half (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 64)))
+           (m (if half (third expr) expr))
+           (want-n (if half 8 16)))
+      (when (and (consp m) (eq (car m) 'vmap) (= (length m) 4) (eql (second m) 8)
+                 (consp (third m)) (eq (car (third m)) 'lambda) (= (length (second (third m))) 1)
+                 (eql (fourth m) #x0F0E0D0C0B0A09080706050403020100))
+        (let* ((l (first (second (third m))))
+               (raw (let-inline (third (third m))))
+               (b (loop with x = raw
+                        while (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (eql (second x) 8))
+                        do (setq x (third x))
+                        finally (return x))))
+          (when (and (consp b) (eq (car b) 'if) (= (length b) 4)
+                     (consp (second b)) (eq (car (second b)) '<) (= (length (second b)) 3)
+                     (eql (third (second b)) want-n))
+            (let* ((sum (second (second b)))
+                   (s (cond ((eq sum l) 0)
+                            ((and (consp sum) (eq (car sum) '+) (= (length sum) 3) (eq (second sum) l)) (third sum))
+                            ((and (consp sum) (eq (car sum) '+) (= (length sum) 3) (eq (third sum) l)) (second sum))
+                            (t :no)))
+                   (t1 (third b)) (t2 (fourth b)))
+              (when (and (not (eq s :no))
+                         (or (integerp s)
+                             (and (funcall static-p-fn s)
+                                  (let ((uw (funcall uwidth-fn s))) (and uw (<= uw 4)))))
+                         (consp t1) (eq (car t1) 'lane-le) (= (length t1) 4) (eql (second t1) 8)
+                         (equal (fourth t1) sum)
+                         (consp t2) (eq (car t2) 'lane-le) (= (length t2) 4) (eql (second t2) 8)
+                         (equal (fourth t2) `(- ,sum ,want-n)))
+                (let ((va (third t1)) (vb (third t2)))
+                  (if half
+                      `(wrap 64 (wrap 128 (ash (logior (ash 0 128)
+                                                       (wrap 128 (dpb (wrap 64 ,vb) (byte 64 64)
+                                                                      (dpb (wrap 64 ,va) (byte 64 0) 0))))
+                                               (- (* ,s 8)))))
+                      `(wrap 128 (ash (logior (ash ,vb 128) ,va) (- (* ,s 8)))))))))))))
+
+  (defun guarded-store-parts (expr)
+    "When EXPR is a one-sided conditional store (if test store :none) or (if test :none store),
+     return (values cond-b2i store-expr); nil otherwise."
+    (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+               (or (eq (third expr) :none) (eq (fourth expr) :none))
+               (not (and (eq (third expr) :none) (eq (fourth expr) :none))))
+      (if (eq (fourth expr) :none)
+          (values `(b2i ,(second expr)) (third expr))
+          (values `(b2i (not ,(second expr))) (fourth expr))))))
 
 ;; (vext kind v w x h): widen the 128/W lanes of width V from slice H of X to width W (:z or :s)
 (defmacro vext (kind v w x h) (vext-form kind v w x h))
