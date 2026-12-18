@@ -141,7 +141,8 @@
      operands, when EXPR reads exactly N opaque operands and each byte is one of theirs or 0; else nil"
     (let* ((memo (or *perm-opaque-memo* (make-hash-table :test 'eq)))
            (found (perm-opaque-operands expr memo)))
-      (when (and (listp found) (= (length found) n))
+      (when (and (listp found) (= (length found) n)
+                 (notany (lambda (o) (and (consp o) (eq (car o) 'sext))) found))
         (let* ((pairs (loop for o in found for i from 0 collect (cons o (perm-opaque-name i))))
                (e (perm-opaque-form expr pairs memo))
                (ops (mapcar #'cdr pairs)))

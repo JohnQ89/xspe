@@ -1,6 +1,5 @@
-a64 -> x86-64, part 10 of 16: 35 of 43 instructions (835 in all) with a proved plan (77 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 8 refused
-  6 no covering: the host's tiles cover none of its cases: sqrdmulh-advsimd-elt-high-simd fmulx-advsimd-vec frecps-advsimd frsqrts-advsimd-rsqrts-simd fmulx-advsimd-elt-fp-simd sha1p-advsimd
+a64 -> x86-64, part 10 of 16: 37 of 43 instructions (835 in all) with a proved plan (83 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 6 refused
+  5 no covering: the host's tiles cover none of its cases: fmulx-advsimd-vec frecps-advsimd frsqrts-advsimd-rsqrts-simd fmulx-advsimd-elt-fp-simd sha1p-advsimd
   1 not proved: unknown: sha256h2-advsimd
-  1 no covering: a shift by a register count, which the host's tiles do not cover: uqrshl-advsimd
-with a plan: adds-addsub-ext-32 sub-addsub-ext-32 and-log-shift-64 movn-32 sdiv-32 ldr-32-unscaled ldrb-pre strb-reg ldrsb-64-pre ldpsw-off stxr-64 fcmp-float-zero frintp-float fcvtns-float-64 fcvtmu-float-32 ucvtf-float-int-64 ldr-v-bhsd-post str-v-q-unscaled ld4-sngl-h st2-sngl-s st3-sngl-s-post shsub-advsimd cmhs-advsimd-int-simd cmge-advsimd-zero cmlt-advsimd-lessthan-simd umin-advsimd mla-advsimd-vec smaxp-advsimd uaddw-advsimd sqshlu-advsimd-sat-simd fmaxnm-advsimd facge-advsimd-fp-simd fmaxp-advsimd-vec crc32-64 crc32c-32
+with a plan: adds-addsub-ext-32 sub-addsub-ext-32 and-log-shift-64 movn-32 sdiv-32 ldr-32-unscaled ldrb-pre strb-reg ldrsb-64-pre ldpsw-off stxr-64 fcmp-float-zero frintp-float fcvtns-float-64 fcvtmu-float-32 ucvtf-float-int-64 ldr-v-bhsd-post str-v-q-unscaled ld4-sngl-h st2-sngl-s st3-sngl-s-post shsub-advsimd cmhs-advsimd-int-simd cmge-advsimd-zero cmlt-advsimd-lessthan-simd umin-advsimd mla-advsimd-vec smaxp-advsimd uaddw-advsimd sqrdmulh-advsimd-elt-high-simd sqshlu-advsimd-sat-simd uqrshl-advsimd fmaxnm-advsimd facge-advsimd-fp-simd fmaxp-advsimd-vec crc32-64 crc32c-32
 [exit 0]

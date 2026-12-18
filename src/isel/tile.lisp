@@ -1763,6 +1763,27 @@
            (values 0 1))
           ((and (member (car x) '(bit-field)) (integerp (fourth x)))
            (values 0 (1- (ash 1 (fourth x)))))
+          ((and (eq (car x) 'ldb) (= (length x) 3) (consp (second x)) (eq (car (second x)) 'byte)
+                (integerp (second (second x))) (>= (second (second x)) 0))
+           (values 0 (1- (ash 1 (second (second x))))))
+          ((and (eq (car x) 'lane-le) (integerp (second x)))
+           (values 0 (1- (ash 1 (second x)))))
+          ((and (eq (car x) 'abs) (= (length x) 2))
+           (multiple-value-bind (l h) (const-range (second x))
+             (when l
+               (if (<= l 0 h) (values 0 (max (- l) h))
+                   (values (min (abs l) (abs h)) (max (abs l) (abs h)))))))
+          ((and (member (car x) '(sats satu)) (= (length x) 3) (integerp (second x)))
+           (let* ((k (second x))
+                  (lo (if (eq (car x) 'sats) (- (ash 1 (1- k))) 0))
+                  (hi (if (eq (car x) 'sats) (1- (ash 1 (1- k))) (1- (ash 1 k)))))
+             (multiple-value-bind (l h) (const-range (third x))
+               (if l (values (max lo (min hi l)) (min hi (max lo h))) (values lo hi)))))
+          ((and (member (car x) '(max min)) (= (length x) 3))
+           (multiple-value-bind (l1 h1) (const-range (second x))
+             (multiple-value-bind (l2 h2) (const-range (third x))
+               (when (and l1 l2)
+                 (if (eq (car x) 'max) (values (max l1 l2) (max h1 h2)) (values (min l1 l2) (min h1 h2)))))))
           ;; a count of leading zeros of an n-bit value: at most n, at least n less the value's width
           ((and (eq (car x) 'clz) (integerp (second x)))
            (let ((w (uwidth (third x))))
@@ -1777,8 +1798,10 @@
           ((and (eq (car x) 'ash) (not (integerp (third x))))
            (multiple-value-bind (lo hi) (const-range (second x))
              (multiple-value-bind (klo khi) (const-range (third x))
-               (and lo klo (>= lo 0) (>= klo 0) (<= khi 64)
-                    (values (ash lo klo) (ash hi khi))))))
+               (cond ((and lo klo (>= lo 0) (>= klo 0) (<= khi 64))
+                      (values (ash lo klo) (ash hi khi)))
+                     ((and lo klo (<= khi 0) (>= klo -128))
+                      (values (min (ash lo klo) (ash lo khi)) (max (ash hi klo) (ash hi khi))))))))
           ((eq (car x) '+)
            (labels ((clamp-diff-p (term a)
                       ;; a + min(w, n - a) <= n whenever 0 <= a <= n and w >= 0 (BFE/BFI bounds)
@@ -1840,12 +1863,14 @@
                     (multiple-value-bind (l h) (const-range a)
                       (unless l (return nil))
                       (decf lo h) (decf hi l))))))
-          ((and (eq (car x) '*) (= (length x) 3))
-           (multiple-value-bind (l1 h1) (const-range (second x))
-             (multiple-value-bind (l2 h2) (const-range (third x))
-               (and l1 l2
-                    (let ((c (list (* l1 l2) (* l1 h2) (* h1 l2) (* h1 h2))))
-                      (values (reduce #'min c) (reduce #'max c)))))))
+          ((and (eq (car x) '*) (cddr x))
+           (multiple-value-bind (lo hi) (const-range (second x))
+             (and lo
+                  (dolist (a (cddr x) (values lo hi))
+                    (multiple-value-bind (l h) (const-range a)
+                      (unless l (return nil))
+                      (let ((c (list (* lo l) (* lo h) (* hi l) (* hi h))))
+                        (setq lo (reduce #'min c) hi (reduce #'max c))))))))
           ((member (car x) '(logior logxor))
            (let ((his (loop for a in (cdr x)
                             for (l h) = (multiple-value-list (const-range a))
@@ -2014,60 +2039,15 @@
                      (lo (if (eq (car flag) 'satu-p) 0 (- (ash 1 (1- k)))))
                      (hi (if (eq (car flag) 'satu-p) (1- (ash 1 k)) (1- (ash 1 (1- k))))))
                 (multiple-value-bind (xl xh)
-                    ;; a lane read off a vector by its index, (lane-le k v i), is a k-bit number: a name of k bits
-                    (let* ((reads nil)
-                           (xr (labels ((walk (y)
-                                          (cond ((atom y) y)
-                                                ((and (eq (car y) 'lane-le) (integerp (second y)))
-                                                   (let ((g (or (cdr (assoc y reads :test #'equal))
-                                                                (cdar (push (cons y (gensym "L")) reads)))))
-                                                     g))
-                                                (t (cons (car y) (mapcar #'walk (cdr y)))))))
-                                 (walk x)))
-                           (*field-widths* (append (mapcar (lambda (q) (cons q w)) params)
-                                                   (mapcar (lambda (r) (cons (cdr r) (second (car r)))) reads)
-                                                   *field-widths*))
-                           (*range-facts* nil))
-                      (const-range xr))
+                    (let ((*field-widths* (append (mapcar (lambda (q) (cons q w)) params) *field-widths*))
+                          (*range-facts* nil))
+                      (const-range x))
                   (when (and xl (> xl (- lo (ash 1 w))) (< xh (+ hi (ash 1 w))))
                     `(logxor (vmap ,w (lambda ,params (wrap ,w (,(if (eq (car flag) 'satu-p) 'satu 'sats) ,k ,x))) ,@args)
                              (vmap ,w (lambda ,params (wrap ,w ,x)) ,@args)))))))))))
 
   ;; ---- fields of one value, moved and summed ---------------------------------------------
-  ;; A description that assembles a value field by field (a float's sign, exponent and fraction, each
-  ;; read off another value, moved and or'ed in) reads the same bits a cover could take in one go: two
-  ;; fields of one value, adjacent there and moved by the same count, are one field moved; a constant
-  ;; added to a field before it is moved is a constant added after; an or of values that share no bit
-  ;; is their sum. FIELD-SUM-ALTERNATIVES spells such a sum with its fields merged, and
-  ;; FIELD-MOVE-ALTERNATIVES a field moved as one mask and one shift. Both are identities on integers.
-
-  (defun field-of (x)
-    "X as a field (source position size): (bit-field v p s), (bit-at v p), (ldb (byte s p) v), (wrap s v);
-     nil when it is none"
-    (cond ((atom x) nil)
-          ((and (eq (car x) 'bit-field) (= (length x) 4) (integerp (third x)) (integerp (fourth x))
-                (>= (third x) 0) (> (fourth x) 0))
-           (list (second x) (third x) (fourth x)))
-          ((and (eq (car x) 'bit-at) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
-           (list (second x) (third x) 1))
-          ((and (eq (car x) 'ldb) (= (length x) 3) (consp (second x)) (eq (car (second x)) 'byte)
-                (integerp (second (second x))) (integerp (third (second x))) (> (second (second x)) 0)
-                (>= (third (second x)) 0))
-           (list (third x) (third (second x)) (second (second x))))
-          ((and (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (> (second x) 0))
-           (list (third x) 0 (second x)))
-          (t nil)))
-
-  (defun field-low-zeros (x)
-    "how many low bits of X are 0 whatever its operands' values (at most 4096)"
-    (cond ((integerp x) (if (zerop x) 4096 (1- (integer-length (logand x (- x))))))
-          ((atom x) 0)
-          ((and (eq (car x) 'ash) (= (length x) 3) (integerp (third x)) (>= (third x) 0))
-           (min 4096 (+ (field-low-zeros (second x)) (third x))))
-          ((and (member (car x) '(+ - logior logxor)) (cdr x)) (reduce #'min (mapcar #'field-low-zeros (cdr x))))
-          ((and (eq (car x) 'logand) (cdr x)) (reduce #'max (mapcar #'field-low-zeros (cdr x))))
-          ((and (eq (car x) 'if) (= (length x) 4)) (min (field-low-zeros (third x)) (field-low-zeros (fourth x))))
-          (t 0)))
+  ;; FIELD-OF, FIELD-LOW-ZEROS and FIELD-MERGE live in core/bits.lisp.
 
   (defun bits-below-p (q p)
     "is Q a value of no more bits than P has 0 at its bottom (so that Q or'ed with P is their sum)?"
@@ -2093,26 +2073,6 @@
                        (t (push (cons x s) terms)))))
         (walk x shift))
       (values (nreverse terms) k)))
-
-  (defun field-merge (terms)
-    "TERMS ((form . shift) ...) with each two fields of one value that lie next to each other there, and are
-     moved by the same count, one field -> the terms, and whether two were merged"
-    (let ((merged nil))
-      (loop
-        (let ((hit nil))
-          (loop for a in terms until hit
-                do (let ((fa (field-of (car a))))
-                     (when fa
-                       (loop for b in terms until hit
-                             do (let ((fb (field-of (car b))))
-                                  (when (and fb (not (eq a b)) (equal (first fa) (first fb))
-                                             (= (second fb) (+ (second fa) (third fa)))
-                                             (= (cdr b) (+ (cdr a) (third fa))))
-                                    (setq hit (list a b (cons `(bit-field ,(first fa) ,(second fa) ,(+ (third fa) (third fb)))
-                                                              (cdr a))))))))))
-          (if hit
-              (setq merged t terms (substitute (third hit) (first hit) (remove (second hit) terms :test #'eq) :test #'eq))
-              (return (values terms merged)))))))
 
   (defun field-sum-alternatives (expr)
     "EXPR, a sum or an or of moved values, with the fields of one value it moves next to each other merged
@@ -2392,15 +2352,6 @@
         ;; and in a choice's test as well
         (let ((read (fexact-single-read expr)))
           (when read (push read out)))
-        ;; a clamp to a range of k bits (SATS, SATU) is core/bits.lisp's SATURATE of that range's bounds, as the
-        ;; saturating forms write it (x86's PADDS*, for one)
-        (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
-                   (member (car (third expr)) '(sats satu)) (= (length (third expr)) 3) (integerp (second (third expr))))
-          (destructuring-bind (op k x) (third expr)
-            (push (if (eq op 'satu)
-                      `(wrap ,w (saturate 0 ,(1- (ash 1 k)) ,x))
-                      `(wrap ,w (saturate ,(- (ash 1 (1- k))) ,(1- (ash 1 (1- k))) ,x)))
-                  out)))
         (when (and (eq (car expr) 'if) (= (length expr) 4))
           (let ((test (fexact-single-read-test (second expr))))
             (when test (push `(if ,test ,(third expr) ,(fourth expr)) out))))
@@ -2414,6 +2365,10 @@
                  (neg-count (y) (cond ((and (integerp y) (< y 0)) (- y))
                                       ((and (consp y) (eq (car y) '-) (= (length y) 2) (count-p (second y)))
                                        (second y)))))
+          (let ((rf (lambda (x) (lane-range x w))))
+            (dolist (r (sat-value-alts expr w rf #'fits t)) (push r out))
+            (dolist (r (sat-flag-alts expr w rf #'fits t)) (push r out))
+            (dolist (r (mulh-double-alts expr w #'fits rf t)) (push r out)))
           ;; a choice of a lane and 0 is the lane and-ed with the test's mask (all ones where it holds):
           ;; (if p x 0) = (logand (if p ones 0) x), (if p 0 x) = (logand (logxor (if p ones 0) ones) x), x of w
           ;; bits; a test of two tests is then the and of their masks (a host's compares give masks, PAND
@@ -3014,50 +2969,14 @@
   (defun narrowing-vlanes-alternative (expr)
     "If EXPR is a 64-bit narrowing (vlanes-le w n (e) body) with w*n = 64 reading
      (lane-le 2w R e), rewrite it to a 2w-bit vmap plus low-w bit-field gathers."
-    (let ((expr (if (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 128))
-                    (third expr)
-                    expr)))
-      (when (and (consp expr) (eq (car expr) 'vlanes-le) (= (length expr) 5)
-                 (member (second expr) '(8 16 32)) (integerp (third expr))
-                 (= (* (second expr) (third expr)) 64)
-                 (consp (fourth expr)) (= (length (fourth expr)) 1)
-                 (symbolp (car (fourth expr))))
-        (let* ((w (second expr)) (n (third expr)) (e (car (fourth expr)))
-               (body (fifth expr)) (w2 (* 2 w)) (regs nil) (params nil))
-          (labels ((walk (x)
-                     (cond ((eq x e) (values nil nil))
-                           ((or (atom x) (eq (car x) 'quote)) (values x t))
-                           ((and (eq (car x) 'lane-le) (= (length x) 4) (eql (second x) w2)
-                                 (or (eq (fourth x) e) (equal (fourth x) `(+ ,e 0)))
-                                 (not (mentions-p (third x) (list e))))
-                            (let ((pos (position (third x) regs :test #'equal)))
-                              (unless pos
-                                (setq pos (length regs))
-                                (setq regs (nconc regs (list (third x)))
-                                      params (nconc params (list (intern (format nil "%NL~D" pos) :isel)))))
-                              (values (nth pos params) t)))
-                           (t (let ((args nil))
-                                (dolist (a (cdr x) (values (cons (car x) (nreverse args)) t))
-                                  (multiple-value-bind (r ok) (walk a)
-                                    (unless ok (return-from walk (values nil nil)))
-                                    (push r args))))))))
-            (multiple-value-bind (rw ok) (walk body)
-              (when (and ok regs (<= (length regs) 4))
-                (let ((src (if (symbolp rw)
-                               (first regs)
-                               (let ((inner (if (and (consp rw) (eq (car rw) 'ash) (= (length rw) 3)
-                                                     (integerp (third rw)) (<= (- w) (third rw) 0))
-                                                (let ((arg (second rw)))
-                                                  (when (and (consp arg) (eq (car arg) '+) (= (length arg) 3)
-                                                             (consp (second arg)) (member (car (second arg)) '(+ -)))
-                                                    (setq arg `(+ (wrap ,w2 ,(second arg)) ,(third arg))))
-                                                  `(wrap ,w2 (ash (wrap ,w2 ,arg) ,(third rw))))
-                                                `(wrap ,w2 ,rw))))
-                                 (simp `(vmap ,w2 (lambda ,params ,inner) ,@regs))))))
-                  (cons 'logior
-                        (loop for i below n
-                              for bf = `(bit-field ,src ,(* 2 w i) ,w)
-                              collect (if (zerop i) bf `(ash ,bf ,(* w i)))))))))))))
+    (unless (and (consp expr) (eq (car expr) 'vlanes-le) (consp (fifth expr)) (eq (car (fifth expr)) 'b2i))
+      (multiple-value-bind (raw w n) (narrowing-vlanes-vmap expr :isel)
+        (when raw
+          (let ((src (simp raw)))
+            (cons 'logior
+                  (loop for i below n
+                        for bf = `(bit-field ,src ,(* 2 w i) ,w)
+                        collect (if (zerop i) bf `(ash ,bf ,(* w i))))))))))
 
   (defun scalar64-vmap-alternative (expr)
     "If EXPR has uwidth <= 64 and reads 128-bit leaves solely through low-64 views,
@@ -3467,10 +3386,10 @@
                     (member (second expr) '(8 16 32 64)) (eql (fourth expr) 0))
            (push `(wrap ,(second expr) ,(third expr)) out))
          (when (and (eq (car expr) 'lane-le) (= (length expr) 4) (not (integerp (fourth expr))))
-           (let ((ext (lane-extract-shift-form expr #'uwidth #'static-p))
-                 (sp (static-split-lanes expr)))
-             (when ext (push ext out))
-             (when sp (push sp out))))
+           (let ((ext (lane-extract-shift-form expr #'uwidth #'static-p)))
+             (if ext
+                 (push ext out)
+                 (let ((sp (static-split-lanes expr))) (when sp (push sp out))))))
          (when (and (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
                     (not (static-p (third expr)))
                     (not (and (consp (third expr)) (eq (car (third expr)) 'wrap)
@@ -3765,38 +3684,48 @@
                     (integerp (second (third expr))) (static-p (third (third expr))))
            (let ((sz (second (third expr))) (pos (third (third expr))))
              (when (and (uwidth (fourth expr)) (<= (uwidth (fourth expr)) 64))
-               (push (simp `(logior (logand ,(fourth expr) (wrap 64 (lognot (ash ,(1- (ash 1 sz)) ,pos))))
-                                    (ash (wrap ,sz ,(second expr)) ,pos)))
-                     out)
-               ;; a bit set where a test holds, else left as it is: the value or'd with the test (VMX's
-               ;; sticky VSCR[SAT])
-               (let ((v (second expr)) (x (fourth expr)))
-                 (when (and (eql sz 1) (integerp pos) (consp v) (eq (car v) 'if) (= (length v) 4) (eql (third v) 1)
-                            (equal (fourth v) `(bit-at ,x ,pos)))
-                   (push (simp `(logior ,x ,(if (eql pos 0) `(b2i ,(second v)) `(ash (b2i ,(second v)) ,pos)))) out))))))
-         ;; a lane map of saturation flags is nonzero where the clamped lanes differ from the lanes wrapped:
-         ;; a lane's value is out of the clamp's range exactly where the two differ, as long as the value
-         ;; reaches no other number of the range modulo 2^w (a sum or difference of two lanes does not)
+               ;; distribute static choice over DPB (or fold sticky-bit DPB) before general DPB expansion
+               (let ((v (second expr)) (x (fourth expr)) (sticky nil))
+                 (when (and (eql sz 1) (integerp pos))
+                   (cond ((and (consp v) (eq (car v) 'if) (= (length v) 4)
+                               (not (eql (third v) 1)) (static-p (second v)))
+                          (setq sticky t)
+                          (push `(if ,(second v) (dpb ,(third v) ,(third expr) ,x) (dpb ,(fourth v) ,(third expr) ,x)) out))
+                         (t
+                          (let ((tests nil) (cur v))
+                            (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4) (eql (third cur) 1))
+                                  do (push (second cur) tests) (setq cur (fourth cur)))
+                            (when (and tests (equal cur `(bit-at ,x ,pos)))
+                              (let ((ce (if (cdr tests) `(or ,@(nreverse tests)) (car tests))))
+                                (setq sticky t)
+                                (push (simp `(logior ,x ,(if (eql pos 0) `(b2i ,ce) `(ash (b2i ,ce) ,pos)))) out)))))))
+                 (unless sticky
+                   (push (simp `(logior (logand ,(fourth expr) (wrap 64 (lognot (ash ,(1- (ash 1 sz)) ,pos))))
+                                        (ash (wrap ,sz ,(second expr)) ,pos)))
+                         out))))))
+         ;; a lane map of saturation flags is nonzero where the clamped lanes differ from the lanes wrapped;
+         ;; otherwise a 128-bit vector is nonzero where the or of its two quadwords is
          (when (and (eq (car expr) 'b2i) (consp (second expr)) (eq (car (second expr)) '/=)
                     (eql (third (second expr)) 0))
            (let* ((v (second (second expr)))
-                  ;; the flags of the low lanes only (A64's 64-bit arrangements): those lanes of the difference
                   (k (and (consp v) (eq (car v) 'wrap) (integerp (second v)) (second v)))
                   (d (saturation-flags-differ (if k (third v) v)))
-                  (differ (and d (if k `(wrap ,k ,d) d))))
-             ;; simplified: the lanes wrapped read as the host's (a sum of two lanes sign-extended, wrapped,
-             ;; is their sum)
-             (when differ (push (simp `(b2i (/= ,differ 0))) out))))
+                  (differ (and d (if k `(wrap ,k ,d) d)))
+                  (raw (narrowing-vlanes-vmap (if k (third v) v) :isel)))
+             (when differ (push (simp `(b2i (/= ,differ 0))) out))
+             (when raw (push (simp `(b2i (/= ,raw 0))) out))
+             (when (and (not differ) (not raw)
+                        (let ((u (uwidth v))) (and u (< 64 u) (<= u 128))))
+               (push `(b2i (/= (logior (wrap 64 ,v) (wrap 64 (ash ,v -64))) 0)) out))))
+         ;; scalar integer saturation and doubled-multiply alternatives
+         (flet ((scalar-fits (x) (let ((u (uwidth x))) (and u (<= u 64)))))
+           (dolist (r (sat-value-alts expr 64 #'const-range #'scalar-fits)) (push r out))
+           (dolist (r (sat-flag-alts expr 64 #'const-range #'scalar-fits)) (push r out))
+           (dolist (r (mulh-double-alts expr 64 #'scalar-fits #'const-range)) (push r out)))
          ;; a vector's high quadword, masked to the low 64 bits as an extract of a quadword by index writes it
          (when (and (eq (car expr) 'ash) (eql (third expr) -64)
                     (let ((u (uwidth (second expr)))) (and u (< 64 u) (<= u 128))))
            (push `(logand ,expr ,(1- (ash 1 64))) out))
-         ;; a vector is nonzero where the or of its two quadwords is
-         (when (and (eq (car expr) 'b2i) (consp (second expr)) (eq (car (second expr)) '/=)
-                    (eql (third (second expr)) 0)
-                    (let ((u (uwidth (second (second expr))))) (and u (< 64 u) (<= u 128))))
-           (let ((y (second (second expr))))
-             (push `(b2i (/= (logior (wrap 64 ,y) (wrap 64 (ash ,y -64))) 0)) out)))
          ;; a choice whose test bounds what a branch reads: that branch with the widths the test
          ;; gives (RANGE-ASSUME)
          (when (and (eq (car expr) 'if) (= (length expr) 4))
@@ -4940,13 +4869,16 @@
                                                    (funcall walk (fourth x)))))
                                     t))
                            (t (values nil nil))))))
-          (let* ((b (dag-rewrite #'rewrite body))
-                 (all (append params (mapcar #'cdr (setq own (reverse own))))))
+          (let* ((body (sat-single-top-rewrite body #'const-range))
+                 (b (dag-rewrite #'rewrite body))
+                 (used-p (loop for p in params for a in args when (mentions-p b (list p)) collect p))
+                 (used-a (loop for p in params for a in args when (mentions-p b (list p)) collect a))
+                 (all (append used-p (mapcar #'cdr (setq own (reverse own))))))
             (setq whole (reverse whole))
             (when (some (lambda (c) (and (consp (car c)) (mentions-p (car c) '(sext)))) own)
               (let* ((outer *uwidth-leaf*) (*uwidth-leaf* (simp-lane-leaf w all outer)))
                 (setq b (simp b))))
-            (values (list w all b (append args (mapcar #'car own)))
+            (values (list w all b (append used-a (mapcar #'car own)))
                     (mapcar (lambda (c) (cons (cdr c) (car c))) whole)))))))
 
   (defun lift-scalars (parts &optional (share t))

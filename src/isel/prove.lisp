@@ -426,11 +426,12 @@
                        (eq (aig-sat (aig-and pre diff) 64) :unsat)))))
           (dolist (entry *prove-mul-entries*)
             (destructuring-bind ((e-tag e-fa e-fb) . e-vec) entry
-              (when (eql e-tag tag)
+              (when (or (eql e-tag tag) (and (not exact) (eq e-tag :exact)))
                 (when (or (and (ops-eq-p fa e-fa) (ops-eq-p fb e-fb))
                           (and (ops-eq-p fa e-fb) (ops-eq-p fb e-fa)))
-                  (setf (gethash (list tag la lb) *prove-mul-memo*) e-vec)
-                  (return-from bv-mul-find-congruent e-vec)))))))))
+                  (let ((res (if (eql e-tag tag) e-vec (bv-sext e-vec n))))
+                    (setf (gethash (list tag la lb) *prove-mul-memo*) res)
+                    (return-from bv-mul-find-congruent res))))))))))
 
   (defun bv-mul (a b need)
     "A * B: modulo 2^w, two's complement products are those of the w-bit
@@ -449,7 +450,21 @@
             (incf *prove-mul-hits*)
             (return-from bv-mul (if exact (bv-sext hit n) hit)))
           (let* ((w (if exact full n))
-                 (v (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
+                 (raw (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
+                 ;; Exact product of wa-bit and wb-bit signed operands is +2^(w-2) iff both are min-neg,
+                 ;; else strictly within [-2^(w-2)+2^(min-1), +2^(w-2)-2^(min-1)].
+                 (v (if (and exact (>= (length ta) 2) (>= (length tb) 2))
+                        (let* ((wa (length ta)) (wb (length tb))
+                               (top (ash 1 (- w 2)))
+                               (m (ash 1 (1- (min wa wb))))
+                               (vlo (bv-const (+ (- top) m)))
+                               (vhi (bv-const (- top m)))
+                               (both-min (aig-and (bv-eq ta (bv-const (- (ash 1 (1- wa)))))
+                                                  (bv-eq tb (bv-const (- (ash 1 (1- wb)))))) )
+                               (clamped (bv-mux (bv-lt raw vlo) vlo
+                                                (bv-mux (bv-lt vhi raw) vhi raw w) w)))
+                          (bv-mux both-min (bv-const top) clamped w))
+                        raw))
                  (tag (if exact :exact n))
                  (la (coerce fa 'list))
                  (lb (coerce fb 'list)))
@@ -465,11 +480,15 @@
               (setq acc (bv-add acc pp 0 n))))))))
 
   (defun bv-product (args need)
-    "Order factors by the bits that affect the product, so equal low products share gates."
+    "Order factors by the bits that affect the product, so equal low products share gates.
+     In multiplier-abstraction mode, multiply non-constant factors first so (* c a b) shares (bv-mul a b)."
     (flet ((factor (v)
              (let ((n (bv-width (length v) need)))
                (bv-trim (if (< n (length v)) (bv-sext v n) v)))))
-      (let ((vs (sort (mapcar #'factor args) #'bv-before)))
+      (let* ((vs (sort (mapcar #'factor args) #'bv-before))
+             (vs (if *prove-mul-memo*
+                     (append (remove-if #'bv-const-p vs) (remove-if-not #'bv-const-p vs))
+                     vs)))
         (if vs
             (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-mul r v need))))
             (bv-const 1)))))
@@ -2705,6 +2724,10 @@
                 (and (division-form-p a) (division-form-p b)
                      (let ((dr (attempt a b fields assume :divs)))
                        (and (eq (car dr) :proved) dr)))
+                (and (mentions-p a '(*)) (mentions-p b '(*))
+                     (let* ((*prove-budget* (min *prove-budget* 2000))
+                            (mr (attempt a b fields assume :muls)))
+                       (and (eq (car mr) :proved) mr)))
                 (attempt a b fields assume nil))))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
         ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was
@@ -2773,7 +2796,8 @@
          (let ((e (second test)))
            (or (and (symbolp e) (assoc e fields))
                (and (consp e) (fboundp 'static-p) (fboundp 'uwidth)
-                    (let ((*field-widths* fields))
+                    (let ((*field-widths* fields)
+                          (*uwidth-leaf* (or *uwidth-leaf* (lambda (s) (and (symbolp s) (cdr (assoc s fields)))))))
                       (and (static-p e) (let ((uw (uwidth e))) (and uw (<= uw 4))))))))))
 
   (defun static-field-take (x test value fields &optional pre (reg-width 64) slots (isa *prove-isa*))
@@ -2787,7 +2811,15 @@
                                 ((and pre (static-pre-unsat-p `(and ,pre (/= ,e ,(1+ k))) fields reg-width slots isa))
                                  (1+ k)))))
                    (if v
-                       (dag-rewrite (lambda (y walk) (declare (ignore walk)) (if (equal y e) (values v t) (values nil nil))) x)
+                       (dag-rewrite (lambda (y walk)
+                                      (cond ((equal y e) (values v t))
+                                            ((member (car y) '(let let*))
+                                             (values (list* (car y)
+                                                            (mapcar (lambda (b) (if (consp b) (list (first b) (funcall walk (second b))) b)) (second y))
+                                                            (mapcar walk (cddr y)))
+                                                     t))
+                                            (t (values nil nil))))
+                                    x)
                        x)))
                 (value (field-value-in x e k))
                 ((eql (cdr (assoc e fields)) 1) (field-value-in x e (- 1 k)))
