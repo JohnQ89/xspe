@@ -1149,6 +1149,12 @@ foreach(k RANGE 0 15)
     set_tests_properties(isel_a64x86auto_${k} PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
     xspe_ctil_opts(TESTS isel_a64x86auto_${k} OPTS --workers ${XSPE_CTIL_WORKERS} --set part=${k})
 endforeach()
+# A64 on the A64 table, the zero-file auto pair a64a64 (cmake/pairplans.cmake): nx and ounce
+# programs recompiled on an A64 host (#2046). Proves wide-space access, sample plans, lazy NZCV, and mutants.
+xspe_eval_test(isel_a64a64 ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_A64A64}
+    ${CMAKE_CURRENT_LIST_DIR}/a64a64.lisp)
+set_tests_properties(isel_a64a64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_a64a64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # A64 non-loop crypto & CRC instructions on x86-64 pinned to znver4 (AES-NI/VAES, SHA, PCLMULQDQ, SSE4.2 CRC32)
 xspe_eval_test(isel_a64x86crypto ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp

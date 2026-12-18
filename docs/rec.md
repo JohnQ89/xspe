@@ -1676,6 +1676,12 @@ The golden files list each refused instruction with its reason. A plan
 proved against an effect that is not the instruction's fails its samples,
 which run the semantics.
 
+**On an A64 host** (nx and ounce programs on Android, #2046): the same guest is the zero-file auto
+pair `a64a64` (`XSPE_AUTO_PAIR_a64a64`, cmake/pairplans.cmake), its register map derived (`define-auto-regmap`) and
+its glue `src/rec/a64.lisp`'s, as on x86-64. The wide space is the host's base-register access
+(`a64-smem :wide`, src/isel/a64vec.lisp; `define-rec-wide-space`'s A64 hook, emita64.lisp). `isel_a64a64` proves
+a sample of its plans, wide-space accesses, lazy NZCV, and mutants (full-ISA coverage tracked in #2046).
+
 **Tests.** `rec_a64_x86`: 40 random programs of 48 instructions with
 forward branches, each run whole, again through the cells its first run
 filled, and with small budgets, as x86-64 code: every run ends in the
