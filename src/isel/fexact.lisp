@@ -450,29 +450,9 @@
      other bit set, and two patterns that are no NaN compare as their order
      keys (FKEY), or as the integers they are when neither is negative"
     (when (consp expr)
+      (let ((bits (ieee-float-bits-alt expr :f64)))
+        (when bits (return-from fbits-alternatives (list bits))))
       (case (car expr)
-        ;; the sign operations: the sign bit flipped, cleared (exact, NaNs included)
-        (fneg (and (eq (second expr) :f64) (list `(logxor ,(third expr) ,(ash 1 63)))))
-        (fabs (and (eq (second expr) :f64) (list `(logand ,(third expr) ,(1- (ash 1 63))))))
-        (fsign (and (eq (second expr) :f64) (list `(ash ,(third expr) -63))))
-        (fzero-p (and (eq (second expr) :f64) (list `(= (logand ,(third expr) ,(1- (ash 1 63))) 0))))
-        (finf-p (and (eq (second expr) :f64) (list `(= (logand ,(third expr) ,(1- (ash 1 63))) #x7FF0000000000000))))
-        ;; a denormal: the exponent 0 and a fraction
-        (fsubnormal-p (and (eq (second expr) :f64)
-                           (list `(and (= (logand ,(third expr) #x7FF0000000000000) 0)
-                                       (/= (logand ,(third expr) ,(1- (ash 1 52))) 0)))))
-        ;; a NaN: the exponent all ones and a fraction; a signaling one with the quiet bit (51) clear; a
-        ;; NaN quieted: that bit set
-        (fnan-p (and (eq (second expr) :f64) (list `(> (logand ,(third expr) ,(1- (ash 1 63))) #x7FF0000000000000))))
-        (fsnan-p (and (eq (second expr) :f64)
-                      (list `(and (> (logand ,(third expr) ,(1- (ash 1 63))) #x7FF0000000000000)
-                                  (= (logand ,(third expr) ,(ash 1 51)) 0)))))
-        (fquiet (and (eq (second expr) :f64) (list `(logior ,(third expr) ,(ash 1 51)))))
-        ;; a denormal flushed (read as zero, DAZ; written as zero, FTZ): the zero of its sign where the
-        ;; exponent is 0, else the pattern
-        ((fdaz fftz) (and (eq (second expr) :f64)
-                          (list `(if (= (logand ,(third expr) #x7FF0000000000000) 0)
-                                     (logand ,(third expr) ,(ash 1 63)) ,(third expr)))))
         ;; the quiet comparisons of operands that are no NaN: two patterns not
         ;; negative and finite are ordered as the integers they are; any others
         ;; by their order keys (FKEY)

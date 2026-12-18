@@ -854,3 +854,296 @@
         fround-parts)
        (append (butlast form) (list out)))
       (t (error "~S raises no IEEE exceptions the kit models" op)))))
+
+;;; ---- arch-neutral IEEE 754 bit-level and min/max expression spellings ------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ieee-float-bits (fmt)
+    "for :f32 or :f64 -> (values width mag-mask inf-bits frac-mask quiet-bit sign-mask default-nan)"
+    (case fmt
+      (:f32 (values 32 #x7FFFFFFF #x7F800000 #x007FFFFF #x00400000 #x80000000 #x7FC00000))
+      (:f64 (values 64 #x7FFFFFFFFFFFFFFF #x7FF0000000000000 #x000FFFFFFFFFFFFF #x0008000000000000
+                    #x8000000000000000 #x7FF8000000000000))))
+
+  (defun ieee-float-body (expr)
+    "EXPR, core's FSAT of a single or FMIN or FMAX of :f32/:f64, as the comparisons that define it, else nil"
+    (cond ((and (consp expr) (eq (car expr) 'fsat) (= (length expr) 2))
+           (let ((x (second expr)))
+             `(if (= (flt :f32 #x3F800000 ,x) 1) #x3F800000 (if (= (flt :f32 0 ,x) 1) ,x 0))))
+          ((and (consp expr) (member (car expr) '(fmin fmax)) (member (second expr) '(:f32 :f64)) (= (length expr) 4))
+           (multiple-value-bind (w mag inf frac quiet sign dnan) (ieee-float-bits (second expr))
+             (declare (ignore mag inf frac quiet sign))
+             (destructuring-bind (fmt a b) (cdr expr)
+               (let ((lo (if (eq (car expr) 'fmin) a b)) (hi (if (eq (car expr) 'fmin) b a)))
+                 `(if (fnan-p ,fmt ,a) ,dnan
+                      (if (fnan-p ,fmt ,b) ,dnan
+                          (if (= (flt ,fmt ,a ,b) 1) ,lo
+                              (if (= (flt ,fmt ,b ,a) 1) ,hi
+                                  (if (= (bit-at ,a ,(1- w)) 1) ,lo ,hi)))))))))
+          (t nil)))
+
+  (defun ieee-float-bits-alt (expr &optional only-fmt)
+    "bit-level spelling of IEEE 754 sign, class, quiet, or denormal-flush operations on :f32 or :f64 patterns"
+    (when (and (consp expr) (= (length expr) 3) (member (second expr) '(:f32 :f64))
+               (or (null only-fmt) (eq (second expr) only-fmt)))
+      (multiple-value-bind (w mag inf frac quiet sign) (ieee-float-bits (second expr))
+        (declare (ignore w))
+        (let ((x (third expr)))
+          (case (car expr)
+            (fneg `(logxor ,x ,sign))
+            (fabs `(logand ,x ,mag))
+            (fsign (if (eq (second expr) :f64) `(ash ,x -63) `(bit-at ,x 31)))
+            (fzero-p `(= (logand ,x ,mag) 0))
+            (finf-p `(= (logand ,x ,mag) ,inf))
+            (fsubnormal-p `(and (= (logand ,x ,inf) 0) (/= (logand ,x ,frac) 0)))
+            (fnan-p `(> (logand ,x ,mag) ,inf))
+            (fsnan-p `(and (> (logand ,x ,mag) ,inf) (= (logand ,x ,quiet) 0)))
+            (fquiet `(logior ,x ,quiet))
+            ((fdaz fftz) `(if (= (logand ,x ,inf) 0) (logand ,x ,sign) ,x)))))))
+
+  (defun ieee-ordered-select-p (expr)
+    "is EXPR an ordered float selection (if (= (flt FMT P Q) 1) A B) with {P,Q} = {A,B}?"
+    (and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+         (consp (second expr)) (eq (car (second expr)) '=) (= (length (second expr)) 3)
+         (eql (third (second expr)) 1)
+         (consp (second (second expr))) (eq (car (second (second expr))) 'flt)
+         (= (length (second (second expr))) 4) (member (second (second (second expr))) '(:f32 :f64))
+         (let ((p (third (second (second expr)))) (q (fourth (second (second expr))))
+               (a (third expr)) (b (fourth expr)))
+           (or (and (equal p a) (equal q b)) (and (equal p b) (equal q a))))))
+
+  (defun ieee-minmax-join (op fmt a b)
+    "for non-NaN A and B in FMT, IEEE 754-2019 minimum (fmin) or maximum (fmax) as the bitwise join of the
+     two ordered selections: -0 | +0 = -0 for fmin, -0 & +0 = +0 for fmax, and v | v = v & v = v otherwise"
+    (if (eq op 'fmin)
+        `(logior (if (= (flt ,fmt ,a ,b) 1) ,a ,b) (if (= (flt ,fmt ,b ,a) 1) ,b ,a))
+        `(logand (if (= (flt ,fmt ,b ,a) 1) ,a ,b) (if (= (flt ,fmt ,a ,b) 1) ,b ,a))))
+
+  (defun ieee-nan-disj-p (test fmt a b)
+    "is TEST a disjunction testing whether either A or B is a NaN in FMT?"
+    (let ((na `(fnan-p ,fmt ,a)) (nb `(fnan-p ,fmt ,b)))
+      (flet ((pair (p q)
+               (or (equal test `(or ,p ,q))
+                   (equal test `(if ,p ,p ,q))
+                   (equal test `(if ,p t ,q)))))
+        (or (pair na nb) (pair nb na)))))
+
+  (defun ieee-conj-terms (test)
+    "collect the conjuncts of TEST written as (and ...) or nested (if P Q nil)"
+    (cond ((and (consp test) (eq (car test) 'and))
+           (mapcan #'ieee-conj-terms (cdr test)))
+          ((and (consp test) (eq (car test) 'if) (= (length test) 4) (null (fourth test)))
+           (append (ieee-conj-terms (second test)) (ieee-conj-terms (third test))))
+          (t (list test))))
+
+  (defun ieee-qnan-only-p (test fmt a b)
+    "is TEST the conjunction (fnan-p FMT A) & (not (fsnan-p FMT A)) & (not (fnan-p FMT B))?"
+    (let ((ts (ieee-conj-terms test)))
+      (and (= (length ts) 3)
+           (member `(fnan-p ,fmt ,a) ts :test #'equal)
+           (member `(not (fsnan-p ,fmt ,a)) ts :test #'equal)
+           (member `(not (fnan-p ,fmt ,b)) ts :test #'equal)
+           t)))
+
+  (defun ieee-nan-arm-kind (nan fmt a b)
+    "classify NAN-ARM of a binary float op on A, B in FMT: :snan-first, :first-operand, or an integer constant"
+    (let* ((w (if (eq fmt :f32) 32 64))
+           (n (if (and (consp nan) (eq (car nan) 'wrap) (= (length nan) 3) (eql (second nan) w))
+                  (third nan) nan)))
+      (cond ((integerp n) n)
+            ((equal n `(fquiet ,fmt (if (fsnan-p ,fmt ,a) ,a (if (fsnan-p ,fmt ,b) ,b (if (fnan-p ,fmt ,a) ,a ,b)))))
+             :snan-first)
+            ((equal n `(fquiet ,fmt (if (fnan-p ,fmt ,a) ,a ,b)))
+             :first-operand))))
+
+  (defun ieee-contains-lane-read-p (x)
+    "does X contain an un-hoisted LANE-LE read?"
+    (and (consp x) (not (eq (car x) 'quote))
+         (or (eq (car x) 'lane-le) (some #'ieee-contains-lane-read-p (cdr x)))))
+
+  (defun ieee-minmax-match (expr &optional lane-w)
+    "when EXPR is a guarded IEEE 754 fmin/fmax or minNum/maxNum value on :f32/:f64,
+     return (values op fmt a b nan-kind num); else nil"
+    (let* ((ow (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr)) (second expr)))
+           (e (if ow (third expr) expr)))
+      (flet ((unwrap-mm (x)
+               (let* ((w (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (second x)))
+                      (c (if w (third x) x)))
+                 (when (and (consp c) (member (car c) '(fmin fmax)) (member (second c) '(:f32 :f64))
+                            (= (length c) 4)
+                            (let ((fw (if (eq (second c) :f32) 32 64)))
+                              (and (or (null w) (= w fw)) (or (null ow) (>= ow fw)) (or (null lane-w) (= lane-w fw)))))
+                   c)))
+             (strip-w (x w)
+               (if (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (eql (second x) w)) (third x) x)))
+        (when (and (consp e) (eq (car e) 'if) (= (length e) 4))
+          (let ((mm (unwrap-mm (fourth e))))
+            (when mm
+              (destructuring-bind (op fmt a b) mm
+                (let ((nk (and (ieee-nan-disj-p (second e) fmt a b) (ieee-nan-arm-kind (third e) fmt a b))))
+                  (when nk
+                    (return-from ieee-minmax-match (values op fmt a b nk nil)))))))
+          (let ((e2 (fourth e)))
+            (when (and (consp e2) (eq (car e2) 'if) (= (length e2) 4))
+              (let ((e3 (fourth e2)))
+                (when (and (consp e3) (eq (car e3) 'if) (= (length e3) 4))
+                  (let ((mm (unwrap-mm (fourth e3))))
+                    (when mm
+                      (destructuring-bind (op fmt a b) mm
+                        (let ((w (if (eq fmt :f32) 32 64)))
+                          (when (and (equal (strip-w (third e) w) (strip-w b w))
+                                     (equal (strip-w (third e2) w) (strip-w a w))
+                                     (ieee-qnan-only-p (second e) fmt a b)
+                                     (ieee-qnan-only-p (second e2) fmt b a)
+                                     (ieee-nan-disj-p (second e3) fmt a b))
+                            (let ((nk (ieee-nan-arm-kind (third e3) fmt a b)))
+                              (when nk
+                                (values op fmt a b nk t))))))))))))))))
+
+  (defun ieee-never-snan-p (fmt x)
+    "is X provably never a signaling NaN in FMT (a quiet/non-NaN constant, an FQUIET result,
+     or a guarded IEEE min/max / minNum/maxNum whose NaN arm quiets or yields a quiet constant)?"
+    (multiple-value-bind (w mag inf frac quiet sign dnan) (ieee-float-bits fmt)
+      (declare (ignore frac sign dnan))
+      (let ((y (if (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (eql (second x) w)) (third x) x)))
+        (cond ((integerp y)
+               (let ((m (logand y mag))) (not (and (> m inf) (= (logand m quiet) 0)))))
+              ((and (consp y) (eq (car y) 'fquiet) (= (length y) 3) (eq (second y) fmt)) t)
+              (t (multiple-value-bind (op f a b nk num) (ieee-minmax-match y)
+                   (declare (ignore op a b num))
+                   (and (eq f fmt)
+                        (or (member nk '(:snan-first :first-operand))
+                            (and (integerp nk) (ieee-never-snan-p fmt nk))))))))))
+
+  (defun ieee-snan-test (fmt x)
+    "single unsigned range compare testing whether X is a signaling NaN in FMT (:f32 or :f64)"
+    (multiple-value-bind (w mag inf frac quiet sign dnan) (ieee-float-bits fmt)
+      (declare (ignore frac sign dnan))
+      `(< (wrap ,w (- (logand ,x ,mag) ,(1+ inf))) ,(1- quiet))))
+
+  (defun ieee-minmax-spell (op fmt a b nan-kind num lane-w)
+    "flat, bit-spelled IEEE 754 minimum/maximum (NUM nil) or minNum/maxNum (NUM t) for A, B in FMT,
+     using ordered selections (IEEE-MINMAX-JOIN) for the non-NaN core and NAN-KIND for NaN results;
+     for vector lanes (LANE-W non-nil), emits direct mask-blends over leaf signed compares"
+    (multiple-value-bind (w mag inf frac quiet sign dnan) (ieee-float-bits fmt)
+      (declare (ignore frac sign dnan))
+      (let* ((qmin (logior inf quiet))
+             (join (ieee-minmax-join op fmt a b))
+             (qa-v `(logior ,a ,quiet))
+             (qb-v `(logior ,b ,quiet)))
+        (if lane-w
+            (let* ((ones (1- (ash 1 w)))
+                   (m-na `(if (> (sext ,w (logand ,a ,mag)) (sext ,w ,inf)) ,ones 0))
+                   (m-nb `(if (> (sext ,w (logand ,b ,mag)) (sext ,w ,inf)) ,ones 0))
+                   (m-qa `(if (> (sext ,w (logand ,a ,mag)) (sext ,w ,(1- qmin))) ,ones 0))
+                   (m-qb `(if (> (sext ,w (logand ,b ,mag)) (sext ,w ,(1- qmin))) ,ones 0))
+                   (m-sa `(logand ,m-na (wrap ,w (lognot ,m-qa))))
+                   (m-sb `(logand ,m-nb (wrap ,w (lognot ,m-qb)))))
+              (flet ((blend (m tv fv)
+                       `(logior (logand ,m ,tv) (logand (wrap ,w (lognot ,m)) ,fv))))
+                (cond (num
+                       (let ((non-snan (blend m-nb a (blend m-na b join))))
+                         (cond ((integerp nan-kind)
+                                (blend `(logior ,m-sa ,m-sb (logand ,m-na ,m-nb)) nan-kind non-snan))
+                               ((eq nan-kind :snan-first)
+                                (blend m-sa qa-v (blend m-sb qb-v non-snan))))))
+                      ((integerp nan-kind)
+                       (blend `(logior ,m-na ,m-nb) nan-kind join))
+                      ((eq nan-kind :snan-first)
+                       (let ((pick-a `(logior ,m-sa (logand ,m-na (wrap ,w (lognot ,m-sb))))))
+                         (blend pick-a qa-v (blend m-nb qb-v join))))
+                      ((eq nan-kind :first-operand)
+                       (blend m-na qa-v (blend m-nb qb-v join))))))
+            (let* ((na `(> (logand ,a ,mag) ,inf))
+                   (nb `(> (logand ,b ,mag) ,inf))
+                   (sa (ieee-snan-test fmt a))
+                   (sb (ieee-snan-test fmt b))
+                   (no-snan (and (ieee-never-snan-p fmt a) (ieee-never-snan-p fmt b))))
+              (cond (no-snan
+                     (cond (num
+                            (let ((both (if (integerp nan-kind) nan-kind a)))
+                              `(if ,na (if ,nb ,both ,b) (if ,nb ,a ,join))))
+                           ((integerp nan-kind)
+                            `(if ,na ,nan-kind (if ,nb ,nan-kind ,join)))
+                           (t `(if ,na ,a (if ,nb ,b ,join)))))
+                    (num
+                     (cond ((integerp nan-kind)
+                            `(if ,sa ,nan-kind
+                                 (if ,sb ,nan-kind
+                                     (if ,na (if ,nb ,nan-kind ,b) (if ,nb ,a ,join)))))
+                           ((eq nan-kind :snan-first)
+                            `(if ,sa ,qa-v (if ,sb ,qb-v (if ,nb ,a (if ,na ,b ,join)))))))
+                    ((integerp nan-kind)
+                     `(if ,na ,nan-kind (if ,nb ,nan-kind ,join)))
+                    ((eq nan-kind :snan-first)
+                     `(if ,sa ,qa-v (if ,sb ,qb-v (if ,na ,a (if ,nb ,b ,join)))))
+                    ((eq nan-kind :first-operand)
+                     `(if ,na ,qa-v (if ,nb ,qb-v ,join)))))))))
+
+  (defun ieee-snan-raise-1-p (then-arm tail)
+    "does THEN-ARM equal TAIL with bit 0 OR'd in (1 when TAIL is 0)?"
+    (or (and (eql tail 0) (eql then-arm 1))
+        (equal then-arm `(logior ,tail 1))
+        (equal then-arm `(logior 1 ,tail))
+        (and (consp tail) (eq (car tail) 'logior) (consp then-arm) (eq (car then-arm) 'logior)
+             (equal (cdr then-arm) (append (cdr tail) '(1))))))
+
+  (defun ieee-snan-first-pred-p (pred)
+    "when PRED is (fsnan-p FMT (if (fsnan-p FMT A) A (if (fsnan-p FMT B) B (if (fnan-p FMT A) A B)))),
+     return (values fmt a b); else nil"
+    (when (and (consp pred) (eq (car pred) 'fsnan-p) (= (length pred) 3)
+               (member (second pred) '(:f32 :f64)) (consp (third pred)))
+      (let ((fmt (second pred)) (sel (third pred)))
+        (when (and (eq (car sel) 'if) (= (length sel) 4)
+                   (consp (second sel)) (eq (car (second sel)) 'fsnan-p)
+                   (eq (second (second sel)) fmt) (= (length (second sel)) 3))
+          (let ((a (third (second sel))) (s2 (fourth sel)))
+            (when (and (equal (third sel) a) (consp s2) (eq (car s2) 'if) (= (length s2) 4)
+                       (consp (second s2)) (eq (car (second s2)) 'fsnan-p)
+                       (eq (second (second s2)) fmt) (= (length (second s2)) 3))
+              (let ((b (third (second s2))))
+                (when (and (equal (third s2) b)
+                           (equal (fourth s2) `(if (fnan-p ,fmt ,a) ,a ,b)))
+                  (values fmt a b)))))))))
+
+  (defun ieee-snan-flag-spell (fmt a b tail)
+    "TAIL with bit 0 set whenever either A or B is a signaling NaN in FMT"
+    (let* ((fa (unless (ieee-never-snan-p fmt a) `(b2i ,(ieee-snan-test fmt a))))
+           (fb (unless (ieee-never-snan-p fmt b) `(b2i ,(ieee-snan-test fmt b))))
+           (flag (cond ((and fa fb) `(logior ,fa ,fb)) (fa fa) (fb fb))))
+      (cond ((null flag) tail)
+            ((eql tail 0) flag)
+            (t `(logior ,tail ,flag)))))
+
+  (defun ieee-minmax-alternatives (expr &optional lane-w)
+    "flat bit-spelled IEEE 754 fmin/fmax, minNum/maxNum, and their signaling-NaN invalid-flag writes
+     on :f32/:f64 (IEEE-MINMAX-SPELL, IEEE-SNAN-FLAG-SPELL)"
+    (multiple-value-bind (op fmt a b nk num) (ieee-minmax-match expr lane-w)
+      (when op
+        (when (and lane-w (or (ieee-contains-lane-read-p a) (ieee-contains-lane-read-p b)))
+          (return-from ieee-minmax-alternatives nil))
+        (return-from ieee-minmax-alternatives (list (ieee-minmax-spell op fmt a b nk num lane-w)))))
+    (when (null lane-w)
+      (let* ((ow (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr)) (second expr)))
+             (e (if ow (third expr) expr)))
+        (flet ((match-snan-flag (x)
+                 (when (and (consp x) (eq (car x) 'if) (= (length x) 4)
+                            (consp (third x)) (eq (car (third x)) 'if) (= (length (third x)) 4))
+                   (let ((arm (third x)) (tail (fourth x)))
+                     (when (and (equal (fourth arm) tail) (ieee-snan-raise-1-p (third arm) tail))
+                       (multiple-value-bind (fmt a b) (ieee-snan-first-pred-p (second arm))
+                         (when (and fmt (ieee-nan-disj-p (second x) fmt a b))
+                           (values fmt a b tail))))))))
+          (when (and (consp e) (eq (car e) 'if) (= (length e) 4))
+            (multiple-value-bind (fmt a b tail) (match-snan-flag e)
+              (when fmt
+                (return-from ieee-minmax-alternatives (list (ieee-snan-flag-spell fmt a b tail)))))
+            (let ((e2 (fourth e)))
+              (when (and (consp e2) (eq (car e2) 'if) (= (length e2) 4))
+                (let ((e3 (fourth e2)))
+                  (when (and (consp e3) (eq (car e3) 'if) (= (length e3) 4))
+                    (multiple-value-bind (fmt a b tail) (match-snan-flag e3)
+                      (when (and fmt (equal (third e) tail) (equal (third e2) tail)
+                                 (ieee-qnan-only-p (second e) fmt a b)
+                                 (ieee-qnan-only-p (second e2) fmt b a))
+                        (list (ieee-snan-flag-spell fmt a b tail))))))))))))))

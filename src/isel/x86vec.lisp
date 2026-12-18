@@ -247,6 +247,12 @@
           ((and (symbolp (car x)) (string= (symbol-name (car x)) "X86-FP-ROUND"))
            (destructuring-bind (fmt control (a)) (cdr x)
              (isa.x86:x86-fp-round-reset-form fmt (x86-reset-mxcsr-form control) (x86-reset-mxcsr-form a))))
+          ;; a float min/max under reset MXCSR (no DAZ): ordered selection returning B on unordered or two zeros
+          ((and (symbolp (car x)) (member (symbol-name (car x)) '("X86-FP-MIN" "X86-FP-MAX") :test #'string=))
+           (destructuring-bind (fmt (a b)) (cdr x)
+             (let ((a (x86-reset-mxcsr-form a)) (b (x86-reset-mxcsr-form b)))
+               `(if (= (flt ,fmt ,@(if (string= (symbol-name (car x)) "X86-FP-MAX") (list b a) (list a b))) 1) ,a ,b))))
+          ;; SDM comparison bodies test (if (eq cmpK t) ...): simplify boolean comparison against T
           ((and (eq (car x) 'eq) (= (length x) 3) (eq (third x) t))
            (x86-reset-mxcsr-form (second x)))
           ((symbolp (car x)) (cons (car x) (mapcar #'x86-reset-mxcsr-form (cdr x))))
@@ -341,7 +347,7 @@
                       (let* ((forms (x86-reset-mxcsr-form (isa.x86:x86f-body f)))
                              (lanes (loop for w in '(32 64)
                                           for (params body) = (multiple-value-list (x86-lane-body f w forms))
-                                          when (and params (mentions-p body '(fadd fsub fmul ffma fdiv fsqrt funord fcvt-to-int int-to-f fround-int)))
+                                          when (and params (mentions-p body '(fadd fsub fmul ffma fdiv fsqrt funord flt fcvt-to-int int-to-f fround-int)))
                                             collect (list w params body
                                                           (mapcar (lambda (p) (if (x86-imm-operand-p (find p ops :key #'first))
                                                                                   (list :imm 8 :zext) (lane-kind w)))
@@ -352,7 +358,7 @@
                                         (x86-dag-run forms (mapcar (lambda (o) (cons (first o) (if (eq (fifth o) :w) 0 (first o))))
                                                                    ops))))
                                  (cmp-p (and (= (length lanes) 1)
-                                             (or (mentions-p (third (first lanes)) '(funord fround-int))
+                                             (or (mentions-p (third (first lanes)) '(funord flt fround-int))
                                                  (and (mentions-p (third (first lanes)) '(fcvt-to-int int-to-f))
                                                       (not (mentions-p (third (first lanes)) '(fadd fsub fmul ffma fdiv fsqrt fcvt)))))))
                                  (body (and env
@@ -376,7 +382,7 @@
 
   ;; ---- scalar float tiles (:f64/:f32 low xmm lane, :i64 for SD2/SS2 GPR conversions) ----
 
-  (defparameter *x86-scalar-float-ops* '(fadd fsub fmul ffma fdiv fsqrt fcvt int-to-f fcvt-to-int funord fround-int)
+  (defparameter *x86-scalar-float-ops* '(fadd fsub fmul ffma fdiv fsqrt fcvt int-to-f fcvt-to-int funord flt fround-int)
     "the primitives a scalar float tile's body computes")
 
   (defun x86-float-kind (w)
@@ -458,7 +464,7 @@
                                                                     (mapcar #'car gprs))
                                                      (remove-if-not (lambda (i) (mentions-p body (list i)))
                                                                     (mapcar #'car imms))))
-                                     (cmp-p (mentions-p body '(funord fround-int))))
+                                     (cmp-p (mentions-p body '(funord flt fround-int))))
                                 (list* :op (isa.x86:x86f-name f) :rkind (if to-gpr :i64 (x86-float-kind w))
                                        :params params
                                        :okinds (mapcar (lambda (p)
@@ -1019,6 +1025,8 @@
     (when (and (eq kind :v128) (bitgather-match expr))
       (return-from x86-vec-lane-cover-1 (values nil nil t)))
     (let ((parts (and (eq kind :v128)
+                      (not (and (consp expr) (eq (car expr) 'vmap)
+                                (or (perm-lane-gather-hoist expr) (perm-lane-gather-bytes expr))))
                       (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
       (when (and parts (member (first parts) *lane-widths*))
         (multiple-value-bind (bc bplan) (x86-vec-bitexpand-cover parts leaves memo)

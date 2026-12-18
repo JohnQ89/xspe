@@ -2358,6 +2358,8 @@
        bits as its sign extension. HOST: the host's own spellings of EXPR (x86vec.lisp's comparison masks), tried
      where the float rules are"
     (when (consp expr)
+      (let ((mm (ieee-minmax-alternatives expr w)))
+        (when mm (return-from lane-alternatives mm)))
       (let* ((top (ash 1 (1- w)))
              ;; the float exact cases (fexact.lisp)
              (out (append (and (= w 64) (reverse (fexact-alternatives expr)))
@@ -2742,7 +2744,8 @@
                   ((and (eq (car (second expr)) '/=) (= (length (second expr)) 3))
                    (push `(if (= ,@(cdr (second expr))) ,(fourth expr) ,(third expr)) out))))
           ;; a choice on a float zero test or comparison: on its bits (fexact.lisp)
-          (when (and (eq (car expr) 'if) (= (length expr) 4))
+          (when (and (eq (car expr) 'if) (= (length expr) 4)
+                     (not (and (ieee-ordered-select-p expr) (tile-matches expr (lane-kind w)))))
             (let ((spelled (fexact-spell-test (second expr))))
               (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
           ;; a choice on a disjunction or a conjunction: two choices
@@ -2764,6 +2767,7 @@
                   (push `(if (,op (sext ,w ,a) (sext ,w ,b)) ,(third expr) ,(fourth expr)) out)))))
           ;; a choice between two lanes: each masked by the test's all-ones lane
           (when (and (eq (car expr) 'if) (= (length expr) 4)
+                     (not (and (ieee-ordered-select-p expr) (tile-matches expr (lane-kind w))))
                      (not (and (member (third expr) (list 0 (1- (ash 1 w))))
                                (member (fourth expr) (list 0 (1- (ash 1 w)))))))
             (let ((m `(if ,(second expr) ,(1- (ash 1 w)) 0)))
@@ -3847,6 +3851,8 @@
              (unless (equal r expr) (push r out))))
          ;; a binary64 pattern in a register: the float exact cases (fexact.lisp: the sign is bit
          ;; 63, a zero has no other bit set ...), and a choice on a float test as on its bits
+         (let ((mm (ieee-minmax-alternatives expr)))
+           (when mm (return-from vocabulary-alternatives (mapcar #'simp mm))))
          (dolist (r (fexact-alternatives expr)) (push r out))
          (when (fboundp 'fp-scalar-alternatives)
            (dolist (r (fp-scalar-alternatives expr)) (push r out)))
@@ -3854,7 +3860,8 @@
          (dolist (r (saturating-cvt-alternatives expr)) (push r out))
          (dolist (r (narrow-saturating-cvt-alternatives expr)) (push r out))
          (dolist (r (narrow-division-alternatives expr)) (push r out))
-         (when (and (eq (car expr) 'if) (= (length expr) 4))
+         (when (and (eq (car expr) 'if) (= (length expr) 4)
+                    (not (and (ieee-ordered-select-p expr) (tile-matches expr kind))))
            (let ((spelled (fexact-spell-test (second expr))))
              (when spelled (push `(if ,spelled ,(third expr) ,(fourth expr)) out))))
          (dolist (r (choice-alternatives expr)) (push r out))
@@ -4133,24 +4140,8 @@
               ((eq (car c) 'not) (list `(if ,(second c) ,b ,a)))))))
 
   (defun float-body (expr)
-    "EXPR, core's FSAT of a single or FMIN or FMAX of singles, as the
-     comparisons that define it (src/core/shade.lisp), else nil: FSAT 1.0
-     above 1.0, the value above +0, else +0 (a NaN, -0); IEEE 754-2019's
-     minimum and maximum a NaN if either is (the default NaN), else the
-     comparisons, -0 below +0. The cover's alternatives and the prover
-     (prove.lisp) read the same body"
-    (cond ((and (consp expr) (eq (car expr) 'fsat) (= (length expr) 2))
-           (let ((x (second expr)))
-             `(if (= (flt :f32 #x3F800000 ,x) 1) #x3F800000 (if (= (flt :f32 0 ,x) 1) ,x 0))))
-          ((and (consp expr) (member (car expr) '(fmin fmax)) (eq (second expr) :f32) (= (length expr) 4))
-           (destructuring-bind (a b) (cddr expr)
-             (let ((lo (if (eq (car expr) 'fmin) a b)) (hi (if (eq (car expr) 'fmin) b a)))
-               `(if (fnan-p :f32 ,a) #x7FC00000
-                    (if (fnan-p :f32 ,b) #x7FC00000
-                        (if (= (flt :f32 ,a ,b) 1) ,lo
-                            (if (= (flt :f32 ,b ,a) 1) ,hi
-                                (if (= (bit-at ,a 31) 1) ,lo ,hi))))))))
-          (t nil)))
+    "EXPR, core's FSAT, FMIN or FMAX, as the comparisons that define it (src/core/float.lisp)"
+    (ieee-float-body expr))
 
   ;; The core's float identities, as a host's alternatives (spv.lisp's scalar host reads them): each an
   ;; IEEE identity of the primitives on a single, true on any host (docs/float.md)
@@ -4568,10 +4559,11 @@
                           (if (and (eq a (car y)) (eq d (cdr y))) y (cons a d)))))))
       (walk x)))
 
-  (defun static-split-lanes (x &optional guards)
+  (defun static-split-lanes (x &optional guards fixed-only)
     "X as a tree of (if (= f k) ...) over the values of the fields its lanes' indexes read (LANE-INDEX-FIELDS),
      each choice with them written in; nil when they read none, or more than *LANE-SPLIT-BITS* bits of them.
-     A field that one of GUARDS, (= f k) or (eql f 'k), gives a value is written so, not chosen by"
+     A field that one of GUARDS, (= f k) or (eql f 'k), gives a value is written so, not chosen by; with
+     FIXED-ONLY, substitute only those guarded fields"
     (let* ((fixed (loop for g in guards
                         when (and (consp g) (member (car g) '(= eql)) (= (length g) 3) (symbolp (second g))
                                   (assoc (second g) *field-widths*)
@@ -4581,17 +4573,20 @@
            (lanes (lane-index-fields x))
            (fixed (remove-if-not (lambda (f) (assoc (car f) lanes)) fixed))
            (fields (remove-if (lambda (f) (assoc (car f) fixed)) lanes)))
-      (when (and lanes (<= (reduce #'+ fields :key #'cdr) *lane-split-bits*))
-        (labels ((split (y fs)
-                   (if (null fs)
-                       (simp y)
-                       (let ((f (car (first fs))) (top (1- (ash 1 (cdr (first fs))))))
-                         (labels ((chain (k)
-                                    (if (= k top)
-                                        (split (field-value-in y f k) (rest fs))
-                                        `(if (= ,f ,k) ,(split (field-value-in y f k) (rest fs)) ,(chain (1+ k))))))
-                           (chain 0))))))
-          (split (reduce (lambda (y fk) (field-value-in y (car fk) (cdr fk))) fixed :initial-value x) fields))))))
+      (cond (fixed-only
+             (when fixed
+               (simp (reduce (lambda (y fk) (field-value-in y (car fk) (cdr fk))) fixed :initial-value x))))
+            ((and lanes (<= (reduce #'+ fields :key #'cdr) *lane-split-bits*))
+             (labels ((split (y fs)
+                        (if (null fs)
+                            (simp y)
+                            (let ((f (car (first fs))) (top (1- (ash 1 (cdr (first fs))))))
+                              (labels ((chain (k)
+                                         (if (= k top)
+                                             (split (field-value-in y f k) (rest fs))
+                                             `(if (= ,f ,k) ,(split (field-value-in y f k) (rest fs)) ,(chain (1+ k))))))
+                                (chain 0))))))
+               (split (reduce (lambda (y fk) (field-value-in y (car fk) (cdr fk))) fixed :initial-value x) fields)))))))
 
 ;;; ---- the rewrites --------------------------------------------------------------
 
