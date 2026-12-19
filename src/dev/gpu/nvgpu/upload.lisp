@@ -61,9 +61,57 @@
   (unless (equal (mx-field-find :3d 'launch-dma 'dst-memory-layout) (mx-field-find :i2m 'launch-dma 'dst-memory-layout))
     (error "the upload's launch differs between the 3D and inline-to-memory classes")))
 
+(defun mx-i2m-write8 (ch gva v)
+  "Write byte V to GVA for channel CH's upload, accumulating the pending invalidation hull instead of
+   calling mx-wrote per byte; flushed on upload completion or at any engine/read sync point."
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (let ((refused *mx-unmapped*))
+    (declare (type (unsigned-byte 64) refused))
+    (pt-write gmmu 8 gva v)
+    (when (= refused *mx-unmapped*)
+      (let ((hi (if (< gva #xFFFFFFFFFFFFFFFF) (+ gva 1) gva)))
+        (declare (type (unsigned-byte 64) hi))
+        (if (= (aref *mx-i2m-wact* ch) 0)
+            (progn
+              (setf (aref *mx-i2m-wlo* ch) gva
+                    (aref *mx-i2m-whi* ch) hi
+                    (aref *mx-i2m-wact* ch) 1)
+              (setq *mx-i2m-pending* (+ *mx-i2m-pending* 1)))
+            (progn
+              (when (< gva (aref *mx-i2m-wlo* ch))
+                (setf (aref *mx-i2m-wlo* ch) gva))
+              (when (> hi (aref *mx-i2m-whi* ch))
+                (setf (aref *mx-i2m-whi* ch) hi)))))))
+  nil)
+
+(defun mx-i2m-flush (ch)
+  "Issue one mx-wrote for channel CH's pending upload range, if any, and clear it."
+  (declare (type (unsigned-byte 32) ch))
+  (when (/= (aref *mx-i2m-wact* ch) 0)
+    (let* ((lo (aref *mx-i2m-wlo* ch))
+           (hi (aref *mx-i2m-whi* ch))
+           (span (if (> hi lo) (- hi lo) 1)))
+      (declare (type (unsigned-byte 64) lo hi span))
+      (setf (aref *mx-i2m-wact* ch) 0
+            (aref *mx-i2m-wlo* ch) 0
+            (aref *mx-i2m-whi* ch) 0)
+      (when (> *mx-i2m-pending* 0)
+        (setq *mx-i2m-pending* (- *mx-i2m-pending* 1)))
+      (mx-wrote lo span)))
+  nil)
+
+(defun mx-i2m-flush-all ()
+  "Flush pending inline-to-memory upload invalidations across all channels (O(1) no-op when none active)."
+  (when (/= *mx-i2m-pending* 0)
+    (dotimes (ch +channels+)
+      (when (/= (aref *mx-i2m-wact* ch) 0)
+        (mx-i2m-flush ch))))
+  nil)
+
 (defun mx-i2m-launch (ch e len lines hi lo pitch exec)
   "the launch of engine E's upload block on channel CH: the destination latched, the bytes owed"
   (declare (type (unsigned-byte 32) ch len lines hi lo pitch exec) (type (unsigned-byte 8) e))
+  (mx-i2m-flush ch)
   (let ((size (* len lines)))
     (declare (type (unsigned-byte 64) size))
     (setf (aref *mx-i2m-off* ch) 0 (aref *mx-i2m-size* ch) 0)
@@ -111,15 +159,18 @@
         (dotimes (k n)
           (let* ((o (+ off k)) (line (floor o len)) (col (- o (* line len))))
             (declare (type (unsigned-byte 32) o line col))
-            (mx-write8 (if (= (aref *mx-i2m-linear* ch) 1)
-                           (+ (aref *mx-i2m-addr* ch) (* line (aref *mx-i2m-pitch* ch)) col)
-                           (let ((blk (aref *mx-i2m-blk* ch)))
-                             (declare (type (unsigned-byte 32) blk))
-                             (wrap 64 (+ (aref *mx-i2m-addr* ch)
-                                         (mx-bl-offset (wrap 32 (+ (aref *mx-i2m-x* ch) col))
-                                                       (wrap 32 (+ (aref *mx-i2m-y* ch) line))
-                                                       (aref *mx-i2m-layer* ch) (aref *mx-i2m-width* ch)
-                                                       (aref *mx-i2m-height* ch) (logand blk 15) (ash blk -4))))))
-                       (ldb (byte 8 (* 8 k)) v))))
-        (setf (aref *mx-i2m-off* ch) (+ off n)))))
+            (mx-i2m-write8 ch
+                           (if (= (aref *mx-i2m-linear* ch) 1)
+                               (+ (aref *mx-i2m-addr* ch) (* line (aref *mx-i2m-pitch* ch)) col)
+                               (let ((blk (aref *mx-i2m-blk* ch)))
+                                 (declare (type (unsigned-byte 32) blk))
+                                 (wrap 64 (+ (aref *mx-i2m-addr* ch)
+                                             (mx-bl-offset (wrap 32 (+ (aref *mx-i2m-x* ch) col))
+                                                           (wrap 32 (+ (aref *mx-i2m-y* ch) line))
+                                                           (aref *mx-i2m-layer* ch) (aref *mx-i2m-width* ch)
+                                                           (aref *mx-i2m-height* ch) (logand blk 15) (ash blk -4))))))
+                           (ldb (byte 8 (* 8 k)) v))))
+        (setf (aref *mx-i2m-off* ch) (+ off n))
+        (when (= (+ off n) size)
+          (mx-i2m-flush ch)))))
   nil)

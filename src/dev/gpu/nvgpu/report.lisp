@@ -112,6 +112,7 @@
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 8) one) (type (unsigned-byte 32) op))
     (mx-value-case :3d set-report-semaphore-d operation op
       ((release)
+       (mx-i2m-flush-all)
        (mx-flush-targets)
        (setq *mx-reports* (+ *mx-reports* 1))
        (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
@@ -123,6 +124,7 @@
                 (if (mx-is :3d set-report-semaphore-d comparison ge v) 1 0) *mx-now*))
       ((report-only)
        (cond ((mx-is :3d set-report-semaphore-d report none v)
+              (mx-i2m-flush-all)
               (mx-flush-targets)
               (setq *mx-reports* (+ *mx-reports* 1))
               (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
@@ -164,7 +166,8 @@
          (wlo (if (/= red 0) (mx-sem-reduce a p-lo red-op red-signed) p-lo)))
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) hi-w wlo))
     (case op
-      (0 (mx-flush-targets)
+      (0 (mx-i2m-flush-all)
+         (mx-flush-targets)
          (setq *mx-reports* (+ *mx-reports* 1))
          (mx-sem-write a wlo hi-w sz))
       (1 (setq *mx-reports* (+ *mx-reports* 1))
@@ -172,6 +175,7 @@
            (say 0 "maxwell: a report semaphore acquire in a macro waits from the end of the macro"))
          (mx-park ch +park-semaphore+ a p-lo 0 *mx-now*))
       (2 (cond (rep-none
+                (mx-i2m-flush-all)
                 (mx-flush-targets)
                 (setq *mx-reports* (+ *mx-reports* 1))
                 (mx-sem-write a wlo hi-w sz))

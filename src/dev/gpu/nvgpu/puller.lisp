@@ -189,6 +189,16 @@
   "write every dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"
   nil)
 
+(defun mx-write32-raw (gva v)
+  "Write 32-bit word V to GPU address GVA without issuing per-word mx-wrote (bulk writers invalidate once)."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
+  (let ((sid (mx-syncpt-shim-find gva)))
+    (declare (type (unsigned-byte 32) sid))
+    (if (/= sid +no-syncpt+)
+        (when (= (logand gva #xFFF) 0) (maxwell-syncpt-incr sid))
+        (pt-write gmmu 32 gva v)))
+  nil)
+
 (defun mx-write32 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
   (let ((sid (mx-syncpt-shim-find gva)))
@@ -205,6 +215,12 @@
   (declare (type (unsigned-byte 64) gva))
   (pt-read gmmu 8 gva))
 
+(defun mx-write8-raw (gva v)
+  "Write byte V to GPU address GVA without issuing per-byte mx-wrote (bulk writers invalidate once)."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (pt-write gmmu 8 gva v)
+  nil)
+
 (defun mx-write8 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
   (let ((refused *mx-unmapped*))
@@ -217,7 +233,7 @@
 
 (declaim (notinline mx-engines-reset mx-3d-reset mx-launch-channel-reset mx-macro-channel-reset
                     mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
-                    maxwell-method))
+                    mx-i2m-flush-all maxwell-method))
 
 (defun mx-engines-reset (ch)
   (declare (type (unsigned-byte 32) ch) (ignorable ch))
@@ -240,6 +256,7 @@
 (defun mx-report-reset () nil)
 (defun mx-blit-reset () nil)
 (defun mx-launch-reset () nil)
+(defun mx-i2m-flush-all () nil)
 
 (defun maxwell-method (ch sub class method value last)
   (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)
@@ -330,6 +347,7 @@
       (4 (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
          (mx-park ch +park-semaphore+ a payload 1 now))         ; ACQ_GEQ
       (2                                                        ; RELEASE
+       (mx-i2m-flush-all)
        (mx-flush-targets)
        (mx-write32 a payload)
        (unless (logbitp 24 v)            ; 16 bytes: the payload, 0, the timestamp
@@ -355,7 +373,8 @@
          (let ((sid (syncpointb-id v)))
            (declare (type (unsigned-byte 32) sid))
            (if (syncpointb-increment-p v)
-               (progn (maxwell-syncpt-incr sid)
+               (progn (mx-i2m-flush-all)
+                      (maxwell-syncpt-incr sid)
                       (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp sid) (maxwell-syncpt-read sid)))
                (let ((wval (mx-puller ch +p-syncpoint-a+)))
                  (declare (type (unsigned-byte 32) wval))

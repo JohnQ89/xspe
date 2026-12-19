@@ -82,11 +82,11 @@
     (32 `(mx-read32 ,at))))
 
 (defmacro mx-blit-write (bits at value)
-  "VALUE written as the little-endian word of BITS at the GPU address AT"
+  "VALUE written as the little-endian word of BITS at the GPU address AT (mx-blit invalidates DST once)"
   (ecase bits
-    (8 `(mx-write8 ,at ,value))
-    (16 `(let ((a ,at) (v ,value)) (mx-write8 a (logand v #xFF)) (mx-write8 (+ a 1) (ash v -8))))
-    (32 `(mx-write32 ,at ,value))))
+    (8 `(mx-write8-raw ,at ,value))
+    (16 `(let ((a ,at) (v ,value)) (mx-write8-raw a (logand v #xFF)) (mx-write8-raw (+ a 1) (ash v -8))))
+    (32 `(mx-write32-raw ,at ,value))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mx-blit-texfmts ()
@@ -206,7 +206,7 @@
   (let ((from (mx-blit-at ch "SRC" sx sy bs sbase)) (to (mx-blit-at ch "DST" x y bd dbase)))
     (declare (type (unsigned-byte 64) from to))
     (if (= sfmt dfmt)
-        (dotimes (k bs) (mx-write8 (+ to k) (mx-read8 (+ from k))))
+        (dotimes (k bs) (mx-write8-raw (+ to k) (mx-read8 (+ from k))))
         (progn (mx-blit-load sfmt from) (mx-blit-store dfmt to))))
   nil)
 
@@ -261,6 +261,7 @@
                  (dbase (mx-blit-plane-base ch 1 bd)) (sbase (mx-blit-plane-base ch 0 bs)))
              (declare (type (signed-byte 64) x0 y0 x1 y1 ox oy) (type (unsigned-byte 64) dbase sbase))
              (when (and (< x0 x1) (< y0 y1))
+               (mx-i2m-flush-all)
                (mx-before-read sbase (mx-blit-span ch "SRC" bs))
                (mx-before-read dbase (mx-blit-span ch "DST" bd))
                (dotimes (j (- y1 y0))

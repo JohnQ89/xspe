@@ -34,7 +34,7 @@
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
-    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-dirty-p #:rtcache-mark-dirty
+    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
     #:rtcache-finish-writeback #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot
     #:rtcache-record #:rtcache-attached-p #:do-rtcache-overlapping #:rtcache-find-for-cpu
     #:with-rtcache-slot

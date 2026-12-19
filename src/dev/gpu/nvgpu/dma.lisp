@@ -265,6 +265,7 @@
 (defun mx-dma-sync (side multi width lines elem kinds-differ &optional (write-p 0))
   "flush dirty render targets before reading/overwriting operand SIDE (WRITE-P 0), or note writes to it (WRITE-P 1)"
   (declare (type (unsigned-byte 32) side multi width lines elem) (type (unsigned-byte 8) kinds-differ write-p))
+  (when (= write-p 0) (mx-i2m-flush-all))
   (let ((base (aref *mx-dma-base* side)))
     (declare (type (unsigned-byte 64) base))
     (flet ((notify (addr span)

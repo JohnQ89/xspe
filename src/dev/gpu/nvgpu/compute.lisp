@@ -250,6 +250,7 @@
            (gitems (* (* (if (> gx 0) gx 1) (if (> gy 0) gy 1)) (if (> gz 0) gz 1))))
       (declare (type u64 gx gy gz gitems))
       (mx-stream-note-compute gitems (mx-stream-res-bit *mx-launch-tex-pool*) (mxs-rt-mask *mx-stream*)))
+    (mx-i2m-flush-all)
     (mx-event ch +mx-event-launch+)
     (mx-model-case (:ga10f (mx-qmd-complete ch q))))
   nil)

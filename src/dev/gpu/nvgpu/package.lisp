@@ -47,7 +47,7 @@
     #:*mx-skipped* #:*mx-words* #:*mx-njobs* #:*mx-now* #:*mx-nsaid* #:*mx-said* #:*mx-said-class*
     #:maxwell-reset #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method
-    #:mx-read8 #:mx-write8 #:mx-read32 #:mx-write32 #:mx-unmapped #:mx-wrote #:mx-before-read #:mx-flush-targets #:mx-say-once
+    #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-before-read #:mx-flush-targets #:mx-say-once
     #:mx-engines-reset #:mx-3d-reset #:mx-launch-channel-reset #:mx-macro-channel-reset
     #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset
     ;; register files, class tables, QMD/TIC/SPH accessors, and texel formats (Slice 4)
@@ -60,6 +60,8 @@
     #:mx-macro-counts-reset #:*mx-gfx-texfmts*
     #:*mx-i2m-addr* #:*mx-i2m-blk* #:*mx-i2m-height* #:*mx-i2m-layer* #:*mx-i2m-len* #:*mx-i2m-linear*
     #:*mx-i2m-off* #:*mx-i2m-pitch* #:*mx-i2m-size* #:*mx-i2m-width* #:*mx-i2m-x* #:*mx-i2m-y*
+    #:*mx-i2m-wlo* #:*mx-i2m-whi* #:*mx-i2m-wact* #:*mx-i2m-pending*
+    #:mx-i2m-flush #:mx-i2m-flush-all
     #:*mx-mme-collecting* #:*mx-mme-index* #:*mx-mme-np* #:*mx-mme-start-ptr* #:*mx-mme-upload* #:*mx-shadow-mode*
     #:define-mx-dispatch #:define-mx-extra #:define-mx-unrun #:defmethod-mx
     #:mx-field-find #:mx-header-values #:mx-is #:mx-method-index #:mx-mme-param #:mx-refuse-once

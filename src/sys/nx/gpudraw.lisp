@@ -177,15 +177,17 @@
   nil)
 
 (defun mx-before-read (gva bytes)
-  "flush any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
+  "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-i2m-flush-all)
   (let ((p present:*present*))
     (when (and (= (present:pr-open p) 1) (> bytes 0) (/= (present:rtcache-dirty-p) 0))
       (mx-vk-sync-targets p gva bytes)))
   nil)
 
 (defun mx-flush-targets ()
-  "flush all dirty render targets back to guest memory"
+  "flush any pending upload invalidation and all dirty render targets back to guest memory"
+  (mx-i2m-flush-all)
   (let ((p present:*present*))
     (when (and (= (present:pr-open p) 1) (/= (present:rtcache-dirty-p) 0))
       (mx-vk-sync-targets p 0 0)))

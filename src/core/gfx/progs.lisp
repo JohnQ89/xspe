@@ -17,7 +17,13 @@
 ;;;;             the step 9 answer Q7 (a)) AND its bytes hash as they did.
 ;;;;             The hash is checked at each use because a CPU store is not
 ;;;;             sent to the buckets yet (as for textures): with it the cache
-;;;;             would keep a program the CPU wrote over
+;;;;             would keep a program the CPU wrote over. When a bucket was
+;;;;             bumped (e.g. a 16 MiB alias in the 4096-bucket table) and the
+;;;;             hash covers the entry's entire stored span and still matches,
+;;;;             PROGS-CHECK refreshes the entry's serial via TEXCACHE-RANGE-NOW
+;;;;             and returns 1 instead of forcing a retranslation or leaving the
+;;;;             bucket permanently stale; truncated hashes still invalidate on
+;;;;             range-invalid buckets.
 ;;;;   bound     +PROGS-ENTRIES+ entries; when all are used the next in turn
 ;;;;             is taken (round robin), its handle given back to free
 ;;;;             (*PROGS-EVICTED*)
@@ -82,14 +88,32 @@
         (setf (aref (pgc-last c) s) i)
         (return-from progs-find i)))))
 
-(defun progs-check (i hash)
-  "1 when entry I is good now: no write over its range since it was made, and its bytes' hash is HASH"
-  (declare (type u32 i) (type u64 hash))
-  (let ((c *progs*))
-    (if (and (= (texcache-range-valid (aref (pgc-start c) i) (aref (pgc-bytes c) i) (aref (pgc-serial c) i)) 1)
-             (= (aref (pgc-hash c) i) hash))
-        (progn (setf (pgc-hits c) (+ (pgc-hits c) 1)) 1)
-        (progn (setf (pgc-written c) (+ (pgc-written c) 1)) 0))))
+(defun progs-check (i hash &optional (hashed-bytes #xFFFFFFFFFFFFFFFF))
+  "1 when entry I is good now for bytes hashing to HASH.
+   When a bucket in entry I's range was bumped (e.g. a 4096-bucket page alias) and HASH covers
+   entry I's full stored span ((<= (pgc-bytes) HASHED-BYTES)) and still matches, refresh entry I's
+   serial via TEXCACHE-RANGE-NOW and return 1 instead of retranslating or leaving the bucket stale.
+   Truncated hashes ((> (pgc-bytes) HASHED-BYTES)) conservatively invalidate on range-invalid buckets."
+  (declare (type u32 i) (type u64 hash hashed-bytes))
+  (let* ((c *progs*)
+         (start (aref (pgc-start c) i))
+         (bytes (aref (pgc-bytes c) i))
+         (valid (texcache-range-valid start bytes (aref (pgc-serial c) i))))
+    (declare (type u64 start bytes) (type u32 valid))
+    (cond
+      ((/= (aref (pgc-hash c) i) hash)
+       (setf (pgc-written c) (+ (pgc-written c) 1))
+       0)
+      ((= valid 1)
+       (setf (pgc-hits c) (+ (pgc-hits c) 1))
+       1)
+      ((<= bytes hashed-bytes)
+       (setf (aref (pgc-serial c) i) (texcache-range-now start bytes)
+             (pgc-hits c) (+ (pgc-hits c) 1))
+       1)
+      (t
+       (setf (pgc-written c) (+ (pgc-written c) 1))
+       0))))
 
 (defmacro progs-resolve (b a stage key hash-fn translate-expr mask-arr entry-arr why-expr unshaded-fn)
   "Look up or translate program B (prefix A) of STAGE with KEY in *PROGS*, updating MASK-ARR/ENTRY-ARR and UNSHADED-FN."

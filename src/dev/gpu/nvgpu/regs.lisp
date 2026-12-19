@@ -58,8 +58,9 @@
          (type (simple-array (unsigned-byte 32) (128)) *mx-mme-upload* *mx-mme-start-ptr* *mx-mme-np*
                *mx-mme-index* *mx-mme-group* *mx-i2m-len* *mx-i2m-pitch* *mx-i2m-size* *mx-i2m-off*
                *mx-i2m-x* *mx-i2m-y* *mx-i2m-layer* *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk*)
-         (type (simple-array (unsigned-byte 64) (128)) *mx-i2m-addr*)
-         (type (simple-array (unsigned-byte 8) (128)) *mx-shadow-mode* *mx-mme-collecting* *mx-i2m-linear*))
+         (type (simple-array (unsigned-byte 64) (128)) *mx-i2m-addr* *mx-i2m-wlo* *mx-i2m-whi*)
+         (type (simple-array (unsigned-byte 8) (128)) *mx-shadow-mode* *mx-mme-collecting* *mx-i2m-linear* *mx-i2m-wact*)
+         (type (unsigned-byte 32) *mx-i2m-pending*))
 (defparameter *mx-r3d* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-r3d-shadow* (make-array 458752 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-rcomp* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -90,6 +91,10 @@
 (defparameter *mx-i2m-width* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-i2m-height* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-i2m-blk* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-i2m-wlo* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-i2m-whi* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-i2m-wact* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-i2m-pending* 0)
 
 ;; a register of channel CH: (mx-r3d ch m) and its kin, places for SETF
 (defmacro mx-r3d (ch m) `(aref *mx-r3d* (+ (* ,ch #x1000) ,m)))
@@ -131,9 +136,14 @@
   (dotimes (m +twod-regs+) (setf (mx-r2d ch m) 0))
   (dotimes (m +dma-regs+) (setf (mx-rdma ch m) 0))
   (dotimes (m +i2m-regs+) (setf (mx-ri2m ch m) 0))
+  (when (/= (aref *mx-i2m-wact* ch) 0)
+    (setf (aref *mx-i2m-wact* ch) 0)
+    (when (> *mx-i2m-pending* 0)
+      (setq *mx-i2m-pending* (- *mx-i2m-pending* 1))))
   (setf (aref *mx-mme-upload* ch) 0 (aref *mx-mme-start-ptr* ch) 0 (aref *mx-mme-np* ch) 0
         (aref *mx-mme-index* ch) 0 (aref *mx-mme-collecting* ch) 0 (aref *mx-shadow-mode* ch) 0
         (aref *mx-i2m-addr* ch) 0 (aref *mx-i2m-len* ch) 0 (aref *mx-i2m-pitch* ch) 0 (aref *mx-i2m-size* ch) 0
         (aref *mx-i2m-off* ch) 0 (aref *mx-i2m-linear* ch) 0 (aref *mx-i2m-x* ch) 0 (aref *mx-i2m-y* ch) 0
-        (aref *mx-i2m-layer* ch) 0 (aref *mx-i2m-width* ch) 0 (aref *mx-i2m-height* ch) 0 (aref *mx-i2m-blk* ch) 0)
+        (aref *mx-i2m-layer* ch) 0 (aref *mx-i2m-width* ch) 0 (aref *mx-i2m-height* ch) 0 (aref *mx-i2m-blk* ch) 0
+        (aref *mx-i2m-wlo* ch) 0 (aref *mx-i2m-whi* ch) 0)
   nil)

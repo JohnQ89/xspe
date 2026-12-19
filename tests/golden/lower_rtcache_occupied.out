@@ -1,0 +1,13 @@
+ok empty occupied-p
+ok empty overlaps
+ok record 0->7 occupied-p
+ok record 0->7 overlaps hit
+ok record 0->7 overlaps miss
+ok occupied=0 skips loop in C
+ok record 7->9 occupied
+ok record 9->0 occupied-p
+ok record 9->0 occupied
+ok two slots occupied
+ok two slots overlaps
+ok clear twice no underflow
+ok reset occupied

@@ -375,7 +375,7 @@
               (,bytes (min 65536 (max 16 ,sv))) (,hash (present-mix (host-mem-hash ,av ,bytes) ,sv))
               (,found (progs-find ,av 0 ,stv ,kv)))
          (declare (type vkgfx ,cv) (type present ,pv) (type u32 ,av ,sv ,bytes ,found) (type u8 ,stv) (type u64 ,kv ,hash))
-         (when (and (< ,found (+progs-entries+)) (= (progs-check ,found ,hash) 1))
+         (when (and (< ,found (+progs-entries+)) (= (progs-check ,found ,hash ,bytes) 1))
            (return-from vkgfx-pmod (if (= (progs-handle ,found) 0) 0 (+ ,found 1))))
          (let* ((,sc (if (= ,stv 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment)))
                 (,ok ,translate)

@@ -91,22 +91,30 @@
       (texcache-find #x10000 #x18116 32 32 1 1 10 2 128 4096)
       (check "tex invalidated after skipped repeat writes" *texcache-fresh* 1))
 
-    ;; 3. Program cache stores serial via texcache-range-now; subsequent write invalidates
+    ;; 3. Program cache stores serial via texcache-range-now; hash-confirmed bucket alias refreshes serial
+    ;; while hash mismatch and truncated hashes (> hashed-bytes) still invalidate
     (progs-reset)
     (let ((p (progs-store #x20000 0 1 7 #xABCD #x20000 64 55 0 0)))
       (texcache-wrote #x20000 16)
       (dotimes (k 5) (texcache-wrote #x20000 16))
-      (check "progs check invalidated" (progs-check p #xABCD) 0)
+      (check "progs check refreshes serial on full hash match" (progs-check p #xABCD) 1)
+      (check "progs range valid after refresh"
+             (texcache-range-valid (progs-start p) (progs-bytes p) (aref (pgc-serial *progs*) p))
+             1)
+      (check "progs check invalidated by hash mismatch" (progs-check p #xBEEF) 0)
       (check "progs counts"
              (list (texcache-now) (tcx-bumped c) (tcx-skipped c))
              '(3 2 1015)))
+    (let ((p2 (progs-store #x60000 0 1 8 #x1234 #x60000 131072 56 0 0)))
+      (texcache-wrote #x60000 16)
+      (check "progs check truncated hash invalidates on range write" (progs-check p2 #x1234 65536) 0))
 
     ;; 4. Partial span: 4 pages where only page #x31 is read -> 1 bumped, 3 skipped
     (texcache-range-now #x31000 64)
     (texcache-wrote #x30000 16384)
     (check "partial 4-page write: +1 bumped, +3 skipped"
            (list (texcache-now) (tcx-bumped c) (tcx-skipped c))
-           '(4 3 1018)))
+           '(5 4 1018)))
 
   ;; 5. Randomized stress over 64 readers and 20,000 steps
   (sound-case)

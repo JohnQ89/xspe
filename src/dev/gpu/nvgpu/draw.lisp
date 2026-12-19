@@ -872,6 +872,7 @@
                   (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
         (setq *mx-draws* (+ *mx-draws* 1))
         (mx-stream-note-draw count (mx-gfx-draw-read-mask gfx) (mx-gfx-rt-write-mask gfx))
+        (mx-i2m-flush-all)
         (mx-event ch +mx-event-draw+)))
   nil)
 
@@ -966,6 +967,7 @@
               (gs clear layer) layer)
         (setq *mx-clears* (+ *mx-clears* 1))
         (mx-stream-note-clear (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0) (mx-gfx-rt-write-mask gfx))
+        (mx-i2m-flush-all)
         (mx-event ch +mx-event-clear+))))
 
 (defmethod-mx :3d draw-texture-src-y0 (ch v i last)
@@ -975,6 +977,7 @@
       (progn
         (setq *mx-draws* (+ *mx-draws* 1))
         (mx-stream-note-draw 4 0 (mx-gfx-rt-write-mask *mx-gfx*))
+        (mx-i2m-flush-all)
         (mx-event ch +mx-event-draw-texture+))))
 
 (defun mx-draw-reset ()

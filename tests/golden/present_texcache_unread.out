@@ -2,8 +2,11 @@ ok unread 1000: now, bumped, skipped
 ok tex fresh before upload
 ok tex 1st write bumped, 10 repeat skipped
 ok tex invalidated after skipped repeat writes
-ok progs check invalidated
+ok progs check refreshes serial on full hash match
+ok progs range valid after refresh
+ok progs check invalidated by hash mismatch
 ok progs counts
+ok progs check truncated hash invalidates on range write
 ok partial 4-page write: +1 bumped, +3 skipped
 ok randomized: 3093 stale reads caught, none made invalid without a write, skipped > 0
 ok texcache hash & serial

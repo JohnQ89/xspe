@@ -18,6 +18,9 @@ xspe_eval_test(maxwell_report ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/report.lisp
 add_test(NAME maxwell_report_flush
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/maxwell_report_flush.rsp
         --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/report_flush.lisp)
+# batched mx-wrote in 2D blit & I2M upload, sync-point flushes on partial uploads, and maxwell-reset cleanup
+add_test(NAME maxwell_write_batch
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/write_batch.lisp)
 # the GPU's page tables (src/dev/gpu/nvgpu/mmu.lisp on src/core/pt.lisp, gen/gmmu.lisp): the fine form with no build model, its PDE
 # and PTE words against nouveau's; the sparse form in an hle build
 xspe_eval_test(maxwell_gmmu ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/gmmu.lisp)
