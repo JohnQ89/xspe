@@ -194,6 +194,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DPREFIX=${XSPE_PREFIX} -DENV=${xspe_env_prefix}_ -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_resolute
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_resolute.out -P ${cc_t}/resolute.cmake)
         set_tests_properties(xcc_resolute PROPERTIES LABELS golden TIMEOUT 300)
+        add_test(NAME xcc_runtime_dispatch
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DRT=$<TARGET_FILE:cbcaot_rt> -DLIB=$<TARGET_FILE:cbcaot_lib> -DCC=${CMAKE_C_COMPILER}
+                -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_runtime_dispatch
+                -P ${cc_t}/runtime_dispatch.cmake)
+        set_tests_properties(xcc_runtime_dispatch PROPERTIES TIMEOUT 300)
         # programs ahead of time alone, with the library (their memory is the host's, past what the
         # bitcode's own machine and its interpreter have): xcc_<name>_aot against golden/xcc_<name>.out, any
         # further arguments given to xcc

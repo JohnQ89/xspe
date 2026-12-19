@@ -121,4 +121,14 @@ struct cbc_dispatch_desc {
 		0ull                                                    \
 	}
 
+/* Optional host-runtime API (provided by tools/cbcaot/runtime.c for cbcaot_rt/cbcaot_lib/cbcaot_shared):
+ * - cbc_dispatch_set_args(&argc, argv): parses and strips --cbcaot-cpu-mask=<hex> and
+ *   --cbcaot-cpu-force=<hex> before the first CBCDISP1 resolution pass runs.
+ * - cbc_dispatch_host_features(): returns the effective (probed + overridden) host CPU feature mask. */
+#ifndef CBCAOT_DISPATCH_API
+#define CBCAOT_DISPATCH_API
+#endif
+CBCAOT_DISPATCH_API void cbc_dispatch_set_args(int *argc, char **argv);
+CBCAOT_DISPATCH_API uint64_t cbc_dispatch_host_features(void);
+
 #endif /* CBCAOT_DISPATCH_H */
