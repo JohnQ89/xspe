@@ -8,6 +8,13 @@ xspe_eval_test(ps3_cell_dispatch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX
 xspe_eval_test(ps3_cellbench_export ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
     ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_LIST_DIR}/cellbench/export_payloads.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cellbench_export.lisp)
+if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
+    # the lle's hardware on hand-made cases, no firmware (hw.lisp): syscon's packets, the NOR flash's commands
+    # and its image built from a made ROS payload, the Cell's own registers, the SPEs' proxy DMA, mailboxes,
+    # MFC_CNTL and the isolation boundary's handshake
+    xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_HW}
+        ${CMAKE_CURRENT_LIST_DIR}/hw.lisp)
+endif()
 if(XSPE_MACHINE STREQUAL "ps3")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(ps3_hidpad ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}

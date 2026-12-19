@@ -1,0 +1,201 @@
+;;;; hw.lisp - the PS3's lle hardware on hand-made cases: syscon, the NOR flash, the Cell's registers, the SPEs.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Each case drives a unit through the physical map (PHYS-READ and
+;;;; PHYS-WRITE, as the PPU does) and prints what the unit's description
+;;;; says should be there. No firmware is used: the syscon packets, the ROS
+;;;; payload and the SELF headers are made here. tests/golden/ps3_hw.out
+;;;; holds the output; each line was checked against the source the unit
+;;;; cites (src/sys/ps3/hw/*.lisp).
+
+(in-package :sys.ps3.hw)
+
+(defun out (what &rest vs)
+  "WHAT, then each of VS in hexadecimal (a list's elements one by one)"
+  (format t "~A:" what)
+  (dolist (v vs) (if (listp v) (dolist (x v) (format t " ~2,'0X" x)) (format t " ~X" v)))
+  (terpri))
+
+;;; ---- syscon: a packet as LV0's send path builds it, and the reply read back
+
+(defparameter *tc* 0)
+
+(defun sc-call (service body)
+  "BODY (a list of bytes) sent to SERVICE through the Cell's page and the doorbell -> the reply's body, or :none"
+  (let* ((d +sc-d+) (n (length body)) (end (+ 16 (* 4 (ceiling n 4)))) (sum 0))
+    (dotimes (i (+ end 4)) (phys-write (+ d i) 1 0))
+    (phys-write d 1 service) (phys-write (+ d 1) 1 1) (phys-write (+ d 2) 2 #x0042)
+    (dotimes (i 6) (setq sum (+ sum (phys-read (+ d i) 1))))
+    (phys-write (+ d 6) 2 (logior #x8000 (logand sum #xFFFF)))
+    (phys-write (+ d 12) 2 n) (phys-write (+ d 14) 2 n)
+    (loop for b in body for i from 16 do (phys-write (+ d i) 1 b))
+    (setq sum 0)
+    (dotimes (i end) (setq sum (+ sum (phys-read (+ d i) 1))))
+    (phys-write (+ d end 2) 2 (logand (- #x10000 (logand sum #xFFFF)) #xFFFF))
+    (setq *tc* (logand (+ *tc* 1) #xFFFF))
+    (let ((before (phys-read (+ +sc-c+ #xFF2) 2)))
+      (phys-write (+ d #xFF0) 4 (logior (ash *tc* 16) *tc*))
+      (phys-write +sc-ring+ 4 1)
+      (if (= before (phys-read (+ +sc-c+ #xFF2) 2))
+          :none
+          (let* ((c +sc-c+) (len (phys-read (+ c 12) 2)) (rend (+ 16 (* 4 (ceiling len 4)))) (rsum 0))
+            (dotimes (i rend) (setq rsum (+ rsum (phys-read (+ c i) 1))))
+            (unless (and (= (phys-read c 1) service) (= (phys-read (+ c 2) 2) #x0042)
+                         (= (phys-read (+ c 6) 2)
+                            (logior #x8000 (loop for i from 0 below 6 sum (phys-read (+ c i) 1))))
+                         (= (phys-read (+ c rend 2) 2) (logand (- #x10000 (logand rsum #xFFFF)) #xFFFF)))
+              (format t "reply to ~X: a bad header or sum~%" service))
+            (loop for i from 0 below len collect (phys-read (+ c 16 i) 1)))))))
+
+(defun syscon-cases ()
+  (out "SERV_VERS 12: the protocol version" (sc-call #x18 '(1 #x12)))
+  (out "SERV_VERS 14: NVS's version" (sc-call #x18 '(1 #x14)))
+  (out "SETCFG 03 10: the reference clock (400 MHz)" (sc-call #x12 '(3 #x10)))
+  (out "SETCFG 03 00: the multiplier's index" (sc-call #x12 '(3 0)))
+  (out "SETCFG 20 10: the platform ID" (sc-call #x12 '(#x20 #x10)))
+  (out "NVS block 0, offset 8, 4 bytes (erased)" (sc-call #x14 '(#x20 0 8 4)))
+  (out "NVS block FF, offset 0, 1 byte (sys.boot.gos)" (sc-call #x14 '(#x20 #xFF 0 1)))
+  (format t "NVS block 4, which is not there: ~A~%" (sc-call #x14 '(#x20 4 0 1)))
+  (out "SYSPM 12: the wake source set" (sc-call #x13 '(#x12 0 0 0 #x12 #x34 #x56 #x78)))
+  (out "SYSPM 10: the wake source read" (sc-call #x13 '(#x10)))
+  ;; a packet whose body sum is wrong is refused: no reply
+  (let ((before (phys-read (+ +sc-c+ #xFF2) 2)))
+    (phys-write (+ +sc-d+ 19) 1 #x77)
+    (setq *tc* (logand (+ *tc* 1) #xFFFF))
+    (phys-write (+ +sc-d+ #xFF0) 4 (logior (ash *tc* 16) *tc*))
+    (phys-write +sc-ring+ 4 1)
+    (out "a bad body sum: syscon's send count before and after" before (phys-read (+ +sc-c+ #xFF2) 2))))
+
+;;; ---- the NOR flash: its commands, and the image built from a made ROS payload
+
+(defun fw (word v) (phys-write (+ +flash-pa+ (* 2 word)) 2 v))
+(defun fr (word) (phys-read (+ +flash-pa+ (* 2 word)) 2))
+(defun fb (off size) (phys-read (+ +flash-pa+ off) size))
+
+(defun flash-cases ()
+  (setq *flash* (stage-alloc +flash-size+))
+  (let ((ros (stage-alloc +ros-body+)))
+    (dotimes (i 64) (mem-write 8 (+ ros i) (logand (+ i #x40) #xFF)))
+    (flash-build ros))
+  (out "the image: words 0 to 3 at 0x14 and 0x1C" (fb #x14 4) (fb #x1C 4) (fb #x2C 4))
+  (out "the flash format at 0x200" (fb #x200 4) (fb #x204 4) (fb #x208 4))
+  (out "the region table: version, count, length" (fb #x400 4) (fb #x404 4) (fb #x408 8))
+  (out "region 8 (ros0): offset from 0x400, length" (fb (+ #x410 (* 48 8)) 8) (fb (+ #x418 (* 48 8)) 8))
+  (out "ros0's header and its first payload bytes" (fb #xC0000 8) (fb #xC0008 8) (fb #xC0010 4))
+  (out "ros1's header and its first payload bytes" (fb #x7C0000 8) (fb #x7C0008 8) (fb #x7C0010 4))
+  (out "asecure_loader: version, count, length; metldr.2's offset, length, name" (fb #x800 4) (fb #x804 4)
+       (fb #x808 8) (fb #x810 8) (fb #x818 8) (fb #x820 8))
+  (out "eEID: count, length; EID0's offset and length; EID5's number" (fb #x2F000 4) (fb #x2F004 4)
+       (fb #x2F010 4) (fb #x2F014 4) (fb (+ #x2F010 (* 16 5) 8) 8))
+  (out "an erased region (cvtrm)" (fb #xEC0000 8))
+  (out "the second region's header (0xF00000)" (fb #xF00014 4) (fb #xF0001C 4) (fb #xF000C0 8))
+  ;; the CFI query (98 at 55) and its exit (F0)
+  (fw #x55 #x98)
+  (out "CFI: Q R Y, the command set, the size (2^N bytes)" (fr #x10) (fr #x11) (fr #x12) (fr #x13) (fr #x27))
+  (fw 0 #xF0)
+  (out "after F0: the array again" (fb #x14 4))
+  ;; autoselect: AA at 555, 55 at 2AA, 90 at 555
+  (fw #x555 #xAA) (fw #x2AA #x55) (fw #x555 #x90)
+  (out "autoselect: maker, device, device 2, device 3" (fr 0) (fr 1) (fr #xE) (fr #xF))
+  (fw 0 #xF0)
+  ;; a program command is not described: named, and the chip back to the array
+  (fw #x555 #xAA) (fw #x2AA #x55) (fw #x555 #xA0)
+  (out "after a program command: the array, unchanged" (fb #x14 4)))
+
+;;; ---- the Cell's own registers
+
+(defun be-cases ()
+  (let ((b +be-base+))
+    (out "spe_available, MIC_Mem_Cfg_0, MIC_Mnt_Cfg" (phys-read (+ b #x509C38) 4) (phys-read (+ b #x50A0C8) 8)
+         (phys-read (+ b #x50A210) 8))
+    (let ((n *unassigned*))
+      (phys-write (+ b #x509C38) 4 0)
+      (out "a write to spe_available: refused and named, the value kept" (- *unassigned* n)
+           (phys-read (+ b #x509C38) 4)))
+    (phys-write (+ b #x510908) 8 #x0020000012345679)
+    (out "IOC_IOPT_CacheInvd after a write with B: B reads 0" (phys-read (+ b #x510908) 8))
+    (phys-write (+ b #x50A210) 8 #xFFFFFFFFFFFFFFFF)
+    (out "MIC_Mnt_Cfg: the bits not implemented read 0" (phys-read (+ b #x50A210) 8))
+    (let ((n *unassigned*))
+      (phys-read (+ b #x509C38) 8)
+      (out "spe_available read at the wrong width: named" (- *unassigned* n)))))
+
+;;; ---- the SPEs: proxy DMA, mailboxes, MFC_CNTL, the isolation boundary
+
+(defun spe-ps (n off) (+ +be-base+ (* n #x80000) #x40000 off))
+(defun spe-p2 (n off) (+ +be-base+ (* n #x80000) #x60000 off))
+(defun spe-p1 (n off) (+ +p1-base+ (* n #x2000) off))
+
+(defun proxy (n cmd lsa ea size)
+  (phys-write (spe-ps n #x3004) 4 lsa)
+  (phys-write (spe-ps n #x3008) 8 ea)
+  (phys-write (spe-ps n #x3010) 4 (logior (ash size 16) 5))
+  (phys-write (spe-ps n #x3014) 4 cmd)
+  (phys-read (spe-ps n #x3014) 4))
+
+(defun self-at (ea auth)
+  "a SELF header at EA whose application information (at 0x70) names AUTH"
+  (phys-write ea 4 #x53434500) (phys-write (+ ea #x28) 8 #x70) (phys-write (+ ea #x70) 8 auth))
+
+(defun spe-cases ()
+  (out "SPU_Mbox_Stat at reset (four free inbound entries)" (phys-read (spe-ps 2 #x4014) 4))
+  ;; get: 16 bytes of XDR into the LS; put: back to another place
+  (dotimes (i 16) (phys-write (+ #x100000 i) 1 (+ #xA0 i)))
+  (out "get: MFC_CMDStatus, then the LS at 0x200 through its MMIO view"
+       (proxy 2 #x40 #x200 #x100000 16) (phys-read (+ +be-base+ (* 2 #x80000) #x200) 8)
+       (phys-read (+ +be-base+ (* 2 #x80000) #x208) 8))
+  (proxy 2 #x20 #x200 #x100100 16)
+  (out "put: the 16 bytes at 0x100100" (phys-read #x100100 8) (phys-read #x100108 8))
+  (phys-write (spe-ps 2 #x321C) 4 #x20)
+  (out "MFC_QStatus, the proxy tag status for mask 0x20" (phys-read (spe-ps 2 #x3104) 4) (phys-read (spe-ps 2 #x322C) 4))
+  (phys-write (spe-ps 2 #x400C) 4 #x11) (phys-write (spe-ps 2 #x400C) 4 #x22)
+  (out "two inbound writes: SPU_Mbox_Stat" (phys-read (spe-ps 2 #x4014) 4))
+  ;; MFC_CNTL: suspend, then purge, then normal
+  (phys-write (spe-p2 2 #x3000) 8 1)
+  (out "MFC_CNTL after Sc: Ss 11, Q 1" (phys-read (spe-p2 2 #x3000) 8))
+  (phys-write (spe-p2 2 #x3000) 8 #x8000)
+  (out "after Pc (Sc 0): Ps 11, Ss 00" (phys-read (spe-p2 2 #x3000) 8))
+  (phys-write (spe-p2 2 #x3000) 8 #x10)
+  (out "after Sm alone: Ss kept, Ps 00" (phys-read (spe-p2 2 #x3000) 8))
+  ;; a run of the LS's code is named, and the SPU stays stopped
+  (phys-write (spe-ps 2 #x401C) 4 1)
+  (out "a run request: SPU_Status" (phys-read (spe-ps 2 #x4024) 4))
+  ;; isolation: a load without SPU_PrivCntl[Le] is ignored
+  (let ((n 3))
+    (self-at #x200000 +auth-lv1ldr+)
+    (self-at #x300000 #x1FF0000003000001)
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (out "a load request without Le: SPU_Status, the inbound count" (phys-read (spe-ps n #x4024) 4)
+         (- 4 (ldb (byte 3 8) (phys-read (spe-ps n #x4014) 4))))
+    (phys-write (spe-p2 n #x4040) 8 4)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (out "with Le: SPU_Status (IS, R), SPU_Mbox_Stat (I, P), INT_Stat_class2" (phys-read (spe-ps n #x4024) 4)
+         (phys-read (spe-ps n #x4014) 4) (phys-read (spe-p1 n #x150) 8))
+    (out "the loader's request: SPU_Out_Mbox, SPU_Out_Intr_Mbox, then SPU_Mbox_Stat"
+         (phys-read (spe-ps n #x4004) 4) (phys-read (spe-p2 n #x4004) 4) (phys-read (spe-ps n #x4014) 4))
+    (phys-write (spe-p1 n #x150) 8 1)
+    (out "INT_Stat_class2 after a 1 written to bit 63" (phys-read (spe-p1 n #x150) 8))
+    ;; the arguments name an image that is not LV1: refused, the SPU stays running
+    (phys-write (+ +be-base+ (* n #x80000) #x3E800) 8 #x300000)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (out "an image that is not LV1: SPU_Status" (phys-read (spe-ps n #x4024) 4))
+    ;; the stop LV0 takes as success (the work of placing LV1 needs --lv1: the runs check it), then the exit
+    (isolate-stop n +stop-done+)
+    (out "stop 10: SPU_Status, INT_Stat_class2" (phys-read (spe-ps n #x4024) 4) (phys-read (spe-p1 n #x150) 8))
+    (phys-write (spe-ps n #x401C) 4 0)
+    (phys-write (spe-ps n #x401C) 4 2)
+    (out "the exit: SPU_Status (P, code 0, IS 0), the LS's open area cleared" (phys-read (spe-ps n #x4024) 4)
+         (phys-read (+ +be-base+ (* n #x80000) #x3E800) 8))
+    (phys-write (spe-ps n #x401C) 4 2)
+    (out "an exit outside isolation: SPU_Status unchanged" (phys-read (spe-ps n #x4024) 4))))
+
+(defun hw-main ()
+  (mem-reset)
+  (syscon-cases)
+  (flash-cases)
+  (be-cases)
+  (spe-cases)
+  (out "accesses no unit answered" *unassigned*))
+
+(hw-main)

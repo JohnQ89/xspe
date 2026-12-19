@@ -179,7 +179,7 @@
 
 (defun sc-nvs-read ()
   (let* ((block (aref *sc-d* 17)) (off (aref *sc-d* 18)) (n (aref *sc-d* 19)) (count (if (= n 0) 256 n))
-         (slot (if (= block +sc-nvs-own+) 4 block)))
+         (slot (cond ((= block +sc-nvs-own+) 4) ((<= block 3) block) (t 5))))
     (declare (type u32 block off n count slot))
     (if (or (> slot 4) (> (+ off count) 256))
         (progn (sc-name #x14 #x20 block) 0)

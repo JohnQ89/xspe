@@ -1,0 +1,57 @@
+SERV_VERS 12: the protocol version: 00 00 01 00
+SERV_VERS 14: NVS's version: 00 00 01 03
+SETCFG 03 10: the reference clock (400 MHz): 00 00 00 00 17 D7 84 00
+SETCFG 03 00: the multiplier's index: 00 00 00 00 03 00 00 00
+SETCFG 20 10: the platform ID: 00 00 00 00 43 6F 6B 45 31 30 00 00
+NVS block 0, offset 8, 4 bytes (erased): 00 00 00 00 FF FF FF FF
+NVS block FF, offset 0, 1 byte (sys.boot.gos): 00 00 00 00 00
+ps3: syscon: service 14 request 20 04 is not described: no reply (pc 00000000)
+NVS block 4, which is not there: NONE
+SYSPM 12: the wake source set: 00
+SYSPM 10: the wake source read: 00 00 00 00 12 34 56 78
+ps3: syscon: a packet with a bad body sum is refused
+a bad body sum: syscon's send count before and after: 9 9
+the image: words 0 to 3 at 0x14 and 0x1C: FACE0FF DEADBEEF 7800
+the flash format at 0x200: 49464900 1 2
+the region table: version, count, length: 1 B EFFC00
+region 8 (ros0): offset from 0x400, length: BFC00 700000
+ros0's header and its first payload bytes: 0 6FFFE0 40414243
+ros1's header and its first payload bytes: 0 6FFFE0 40414243
+asecure_loader: version, count, length; metldr.2's offset, length, name: 1 1 2E800 40 1000 6D65746C64722E32
+eEID: count, length; EID0's offset and length; EID5's number: 6 1DD0 70 860 5
+an erased region (cvtrm): FFFFFFFFFFFFFFFF
+the second region's header (0xF00000): FACE0FF DEADFACE 7900
+CFI: Q R Y, the command set, the size (2^N bytes): 51 52 59 2 18
+after F0: the array again: FACE0FF
+autoselect: maker, device, device 2, device 3: 1 227E 2221 2201
+ps3: flash: command A0 at word 000555 is not described (pc 00000000)
+after a program command: the array, unchanged: FACE0FF
+spe_available, MIC_Mem_Cfg_0, MIC_Mnt_Cfg: FE C0000000000000 6000000000000
+ps3: no unit at 20000509C38: write32 00000000 pc 00000000
+a write to spe_available: refused and named, the value kept: 1 FE
+IOC_IOPT_CacheInvd after a write with B: B reads 0: 20000012345678
+MIC_Mnt_Cfg: the bits not implemented read 0: FFFE000000000000
+spe_available read at the wrong width: named: 1
+SPU_Mbox_Stat at reset (four free inbound entries): 400
+get: MFC_CMDStatus, then the LS at 0x200 through its MMIO view: 0 A0A1A2A3A4A5A6A7 A8A9AAABACADAEAF
+put: the 16 bytes at 0x100100: A0A1A2A3A4A5A6A7 A8A9AAABACADAEAF
+MFC_QStatus, the proxy tag status for mask 0x20: 80000008 20
+two inbound writes: SPU_Mbox_Stat: 200
+MFC_CNTL after Sc: Ss 11, Q 1: 4300
+after Pc (Sc 0): Ps 11, Ss 00: 3004000
+after Sm alone: Ss kept, Ps 00: 4000
+ps3: spe 2: a run of the LS's code is not described (pc 00000000)
+a run request: SPU_Status: 0
+a load request without Le: SPU_Status, the inbound count: 0 2
+ps3: spe 3: isolation load of the loader at 00200000 (authority 1FF0000008000001)
+with Le: SPU_Status (IS, R), SPU_Mbox_Stat (I, P), INT_Stat_class2: 81 10401 1
+the loader's request: SPU_Out_Mbox, SPU_Out_Intr_Mbox, then SPU_Mbox_Stat: 1 1 400
+INT_Stat_class2 after a 1 written to bit 63: 0
+ps3: spe 3: lv1ldr is asked to load the image at 00300000, whose authority 1FF0000003000001 is not LV1's: refused (it stays running)
+an image that is not LV1: SPU_Status: 81
+stop 10: SPU_Status, INT_Stat_class2: A0082 2
+the exit: SPU_Status (P, code 0, IS 0), the LS's open area cleared: 2 0
+ps3: spe 3: an isolation exit outside isolation is ignored
+an exit outside isolation: SPU_Status unchanged: 2
+accesses no unit answered: 2
+[exit 0]
