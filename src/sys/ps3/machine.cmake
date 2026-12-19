@@ -16,8 +16,8 @@ set(XSPE_MACHINE_AREAS sys/ps3/lv2 sys/ps3/loader)
 # the modes (cmake/switch.cmake): hle answers the sce/cell libraries a game imports with xspe's own
 # (sys/ps3/lv2); mle runs the firmware's own libraries from /dev_flash/sys/external (liblv2.sprx first,
 # the others as the process loads them), LV2's syscalls answered by xspe, and keeps xspe's library only
-# where the console's needs the host (src/sys/ps3/lv2/prx.lisp, "The firmware's libraries"). No lle:
-# the RSX, the SPUs' MFC and the rest of the hardware are not modelled as devices. hle stays the default.
+# where the console's needs the host (src/sys/ps3/lv2/prx.lisp, "The firmware's libraries"); lle at the end of
+# this file. hle stays the default.
 set(XSPE_MACHINE_MODES hle mle)
 # the registers LV2 starts a PPU thread with where they differ from the PowerPC's reset, one Lisp file (start.lisp:
 # VSCR[NJ] set) that LV2's files load and the plans a kit searches ahead too (cmake/pairplans.cmake), so that
@@ -64,3 +64,32 @@ set(XSPE_MACHINE_GPUS vk mtl i915 amdgpu d3dkmt_nv sw adreno)
 set(XSPE_MACHINE_AUTO_GPUS vk sw)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI ppc64-elf)
+# lle (src/sys/ps3/hw/README.md; the user's choice of 2026-12-19, boot-direct at LV1): the console's own
+# hypervisor, LV1, runs on the PPU's two threads with their 64-bit operating environment (the model cellhv),
+# every access through the PPU's translation to the real map of sys/ps3/hw; nothing of LV2, the loader or the
+# HLE is in the build. The guests run in their interpreters (no recompiler plans the hypervisor state yet).
+# The SPUs, the RSX and the Southbridge are not described yet: their real addresses are named by the run.
+list(APPEND XSPE_MACHINE_MODES lle)
+set(XSPE_MACHINE_DEVICE_AREAS sys/ps3/hw)
+if(XSPE_MODE STREQUAL "lle")
+    if(NOT DEFINED CACHE{XSPE_PPC_MODEL} OR "$CACHE{XSPE_PPC_MODEL}" STREQUAL "cell")
+        set(XSPE_PPC_MODEL cellhv CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp" FORCE)
+    endif()
+    if(NOT XSPE_PPC_MODEL STREQUAL "cellhv")
+        message(FATAL_ERROR "XSPE_PPC_MODEL=${XSPE_PPC_MODEL}: the PS3's lle runs LV1 on cellhv (the PPU with its "
+            "hypervisor state): -DXSPE_PPC_MODEL=cellhv")
+    endif()
+    set(XSPE_GUESTS ppc)
+    set(XSPE_MACHINE_REC)
+    set(XSPE_MACHINE_AREAS)
+    set(XSPE_MACHINE_SERVICE_AREAS)
+    set(XSPE_MACHINE_START)
+    set(XSPE_PPC_BUS ON)
+    set(XSPE_THREADS_HOST OFF)
+    set(XSPE_BOOT_DIRECT ON)
+    set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
+    set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
+    set(XSPE_MACHINE_GPUS vk sw)
+    set(XSPE_MACHINE_AUTO_GPUS sw)
+    set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/hw/main.lisp)
+endif()

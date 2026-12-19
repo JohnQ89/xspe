@@ -1,0 +1,73 @@
+;;;; mem.lisp - the PS3's real address space: XDR, and the decode of what is not described yet.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A real address (what the PPU's translation gives: [PPCISA] Book III
+;;;; 4.4, 4.5) below +XDR-SIZE+ is XDR, big-endian bytes in the wide space
+;;;; at the same offset. Every other real address is a unit of the Cell
+;;;; (its MMIO), the Southbridge's or the RSX's, none of which is described
+;;;; yet: a read gives 0 and a write is dropped, and each one is counted
+;;;; and named once (address, size, the thread's pc) so that a run shows
+;;;; which unit LV1 needs next (CLAUDE.md: refuse, count or name).
+
+(in-package :sys.ps3.hw)
+
+(defconstant +unassigned-max+ 256)         ; the distinct addresses named; the rest are only counted
+
+(declaim (type u64 *unassigned* *pc-now*) (type u32 *unassigned-n*)
+         (type (simple-array u64 (256)) *unassigned-at*))
+(defparameter *unassigned* 0)              ; accesses to an address no unit answers
+(defparameter *unassigned-n* 0)
+(defparameter *unassigned-at* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *pc-now* 0)                  ; the running thread's pc, for the names (cpu.lisp sets it)
+
+(declaim (type u32 *reserved*))
+(defparameter *reserved* 0)
+
+(defun mem-reset ()
+  "the wide space reserved (XDR: 2^28 bytes, once) and the counts cleared"
+  (when (= *reserved* 0)
+    (host-wmem-reserve 28)
+    (setq *reserved* 1))
+  (setq *unassigned* 0 *unassigned-n* 0)
+  nil)
+
+(defun unassigned (pa size write v)
+  "an access to real address PA that no unit answers: counted, and named the first time"
+  (declare (type u64 pa v) (type u32 size write))
+  (setq *unassigned* (+ *unassigned* 1))
+  (let ((seen nil))
+    (dotimes (k *unassigned-n*)
+      (when (= (aref *unassigned-at* k) pa) (setq seen t)))
+    (unless (or seen (>= *unassigned-n* +unassigned-max+))
+      (setf (aref *unassigned-at* *unassigned-n*) pa)
+      (setq *unassigned-n* (+ *unassigned-n* 1))
+      (if (= write 1)
+          (say 1 "ps3: no unit at " (hex pa 11) ": write" (udec (* size 8)) " " (hex v (* size 2)) " pc " (hex *pc-now* 8))
+          (say 1 "ps3: no unit at " (hex pa 11) ": read" (udec (* size 8)) " pc " (hex *pc-now* 8)))))
+  nil)
+
+(defun say-unassigned ()
+  (say 1 "ps3: " (udec *unassigned*) " accesses to " (udec *unassigned-n*) " addresses no unit answers"))
+
+(defun phys-read (pa size)
+  "SIZE bytes (1, 2, 4, 8) at real address PA, big-endian"
+  (declare (type u64 pa) (type u32 size))
+  (if (and (< pa +xdr-size+) (<= (+ pa size) +xdr-size+))
+      (case size
+        (1 (host-wmem-read8 pa))
+        (2 (bswap 16 (host-wmem-read16 pa)))
+        (4 (bswap 32 (host-wmem-read32 pa)))
+        (t (bswap 64 (host-wmem-read64 pa))))
+      (progn (unassigned pa size 0 0) 0)))
+
+(defun phys-write (pa size v)
+  "SIZE bytes (1, 2, 4, 8) of V at real address PA, big-endian"
+  (declare (type u64 pa v) (type u32 size))
+  (if (and (< pa +xdr-size+) (<= (+ pa size) +xdr-size+))
+      (case size
+        (1 (host-wmem-write8 pa (ldb (byte 8 0) v)))
+        (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
+        (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
+        (t (host-wmem-write64 pa (bswap 64 v))))
+      (unassigned pa size 1 v))
+  nil)

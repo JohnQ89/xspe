@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The PS3's glue to the generic areas: its GPU's events to the presenter, by what the presenter takes
-# (src/present/files.cmake's XSPE_PRESENT_* capabilities)
+# (src/present/files.cmake's XSPE_PRESENT_* capabilities). The lle mode has none of it yet (sys/ps3/hw: the RSX
+# is not described, and the PPU runs in its interpreter only)
+if(XSPE_MODE STREQUAL "lle")
+    return()
+endif()
 if(XSPE_PRESENT_SWRASTER)
     # the software rasterizer's state, vertices and triangles (raster.lisp): on the CPU, or drawn by an AMD GPU's
     # RDNA wave32 compute (am3d.lisp) or an Adreno (a8raster.lisp)

@@ -1,0 +1,21 @@
+;;;; package.lisp - the SYS.PS3.HW package: the PS3's hardware under LV1, for the lle mode.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The Cell's PPU threads with their hypervisor state (src/isa/ppc, the
+;;;; model cellhv), the physical map (mem.lisp: XDR, then the decode of
+;;;; what is not described yet), the run loop (cpu.lisp) and the boot
+;;;; (boot.lisp: LV1 placed in XDR, as LV0 leaves it). README.md.
+
+(defpackage :sys.ps3.hw
+  (:use :cl :core :lib :isa.ppc)
+  (:export
+    ;; params.lisp
+    #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns*
+    ;; mem.lisp
+    #:phys-read #:phys-write #:mem-reset #:say-unassigned #:*unassigned*
+    ;; cpu.lisp
+    #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
+    ;; boot.lisp
+    #:load-lv1
+    ;; the options main.lisp declares
+    #:*opt-lv1*))

@@ -23,7 +23,7 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle`, `mle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`). `lle` is the hardware under LV1 (`hw/README.md`).
 
 An mle build runs the firmware's own libraries from `/dev_flash/sys/external`
 and needs a firmware dump (`--flash`); [lv2/README.md](lv2/README.md#the-firmwares-libraries-mle)

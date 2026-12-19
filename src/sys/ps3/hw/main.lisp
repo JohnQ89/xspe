@@ -1,0 +1,71 @@
+;;;; main.lisp - the PS3 in lle as a program: LV1 placed, the PPU's threads run, a frame each 1/60 s of its time.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The PS3's entry in the lle mode (README.md); the shared options, the
+;;;; run loop and save states are the run interface's (src/run/machine.lisp).
+;;;; --lv1 names LV1's ELF (boot.lisp). IMAGE, which may be left out, is the
+;;;; disc: no unit reads it yet, so it is only named. No picture is made
+;;;; yet: the RSX is not described.
+
+(defpackage :sys.ps3.hw.main
+  (:use :cl :core :lib :isa.ppc :sys.ps3.hw :run))
+
+(in-package :sys.ps3.hw.main)
+
+(declaim (type u32 *frames*) (type u64 *next-frame*))
+(defparameter sys.ps3.hw:*opt-lv1* arg-none)
+(defparameter *frames* 0)
+(defparameter *next-frame* 0)
+
+(defconstant +frame-ticks+ (floor +ppu-hz+ 60))
+
+(define-machine-options "IMAGE: the disc (an ISO), or none"
+  (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted)"
+   :needs (:lle)))
+
+(defun machine-image-optional-p () t)
+(defun machine-options-check () 0)
+
+(define-state :packages (:sys.ps3.hw) :variables (*frames* *next-frame*))
+
+(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+
+(defun machine-size () (+ 1280 (* 65536 720)))
+(defun machine-open () (present:present-video-mode 1280 720 16 9) 0)
+(define-machine-counters :frames *frames* :insns *insns* :clock (floor *ticks* (floor +ppu-hz+ 1000000))
+                         :loaded ((apply-options)))
+(defun machine-peek (address) (declare (type u32 address)) (phys-read address 4))
+
+(defun machine-boot ()
+  (apply-options)
+  (stage-reset)
+  (mem-reset)
+  (let ((r (load-lv1)))
+    (declare (type s32 r))
+    (unless (= r 0) (return-from machine-boot r)))
+  (cpu-reset)
+  (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
+  (say 1 "ps3: lle, LV1 placed; thread 0 at the system reset vector")
+  0)
+
+(defun machine-run (until)
+  "the machine to the next frame (1/60 s of its time)"
+  (declare (type u64 until) (ignorable until))
+  (let ((r (cpu-run *next-frame*)))
+    (when (= r +cpu-go+)
+      (setq *frames* (+ *frames* 1) *next-frame* (+ *next-frame* +frame-ticks+)))
+    (if (= r +cpu-go+) +run-go+ +run-fault+)))
+
+(defun machine-status ()
+  (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*))
+  (say-cpu))
+
+(defun machine-summary (real-us)
+  (declare (type u64 real-us))
+  (when (>= *fmt-verbose* 2) (say-cpu))
+  (say-unassigned)
+  (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
+  (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "
+       (udec (floor *ticks* (floor +ppu-hz+ 1000))) " ms, real " (udec (floor real-us 1000)) " ms"))
+
+(define-machine-entry)
