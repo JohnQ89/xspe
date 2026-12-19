@@ -177,3 +177,16 @@
                (cbc-store 64 fault 1)))
       (setf (cbc-pc cpu) pc0 (cbc-npc cpu) npc0 (cbc-exc cpu) exc0 (aref (cbc-r cpu) +reg-lr+) lr0)
       r)))
+
+;; Reset SLOT's TLS block back to the image's initial bytes when a recycled slot starts a new thread
+(define-entry aot-tls-reset "aot_tls_reset" (slot)
+  (declare (type u32 slot))
+  (when (and (< slot +aot-threads+) (/= (aref *aot-halt* slot) 0))
+    (let* ((tls-size (host-aot-desc 5)) (tls-init (host-aot-desc 6)) (tls-init-size (host-aot-desc 7))
+           (tls (aref *aot-top* slot)))
+      (declare (type u64 tls-size tls-init tls-init-size tls))
+      (dotimes (i tls-size)
+        (cbc-store 8 (+ tls i) 0))
+      (dotimes (i tls-init-size)
+        (cbc-store 8 (+ tls i) (cbc-load 8 (+ tls-init i))))))
+  0)

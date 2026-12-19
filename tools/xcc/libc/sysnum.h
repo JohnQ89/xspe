@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * sysnum.h: extended portable cbc sys numbers 33..56 (src/isa/cbc/sys.lisp),
+ * sysnum.h: extended portable cbc sys numbers 33..79 (src/isa/cbc/sys.lisp),
  * private to tools/xcc/libc so libc does not depend on ppdata.lisp updates.
  */
 #ifndef XCC_LIBC_SYSNUM_H
@@ -77,6 +77,75 @@
 #endif
 #ifndef XCC_SYS_PAGESIZE
 #define XCC_SYS_PAGESIZE 56
+#endif
+#ifndef XCC_SYS_THREAD_CREATE
+#define XCC_SYS_THREAD_CREATE 57
+#endif
+#ifndef XCC_SYS_THREAD_JOIN
+#define XCC_SYS_THREAD_JOIN 58
+#endif
+#ifndef XCC_SYS_THREAD_DETACH
+#define XCC_SYS_THREAD_DETACH 59
+#endif
+#ifndef XCC_SYS_THREAD_SELF
+#define XCC_SYS_THREAD_SELF 60
+#endif
+#ifndef XCC_SYS_FUTEX_WAIT
+#define XCC_SYS_FUTEX_WAIT 61
+#endif
+#ifndef XCC_SYS_FUTEX_WAKE
+#define XCC_SYS_FUTEX_WAKE 62
+#endif
+#ifndef XCC_SYS_GETAUXVAL
+#define XCC_SYS_GETAUXVAL 63
+#endif
+#ifndef XCC_SYS_SOCKET
+#define XCC_SYS_SOCKET 64
+#endif
+#ifndef XCC_SYS_BIND
+#define XCC_SYS_BIND 65
+#endif
+#ifndef XCC_SYS_LISTEN
+#define XCC_SYS_LISTEN 66
+#endif
+#ifndef XCC_SYS_ACCEPT
+#define XCC_SYS_ACCEPT 67
+#endif
+#ifndef XCC_SYS_CONNECT
+#define XCC_SYS_CONNECT 68
+#endif
+#ifndef XCC_SYS_SENDTO
+#define XCC_SYS_SENDTO 69
+#endif
+#ifndef XCC_SYS_RECVFROM
+#define XCC_SYS_RECVFROM 70
+#endif
+#ifndef XCC_SYS_SENDMSG
+#define XCC_SYS_SENDMSG 71
+#endif
+#ifndef XCC_SYS_RECVMSG
+#define XCC_SYS_RECVMSG 72
+#endif
+#ifndef XCC_SYS_SETSOCKOPT
+#define XCC_SYS_SETSOCKOPT 73
+#endif
+#ifndef XCC_SYS_GETSOCKOPT
+#define XCC_SYS_GETSOCKOPT 74
+#endif
+#ifndef XCC_SYS_SHUTDOWN
+#define XCC_SYS_SHUTDOWN 75
+#endif
+#ifndef XCC_SYS_GETSOCKNAME
+#define XCC_SYS_GETSOCKNAME 76
+#endif
+#ifndef XCC_SYS_GETPEERNAME
+#define XCC_SYS_GETPEERNAME 77
+#endif
+#ifndef XCC_SYS_SOCKETPAIR
+#define XCC_SYS_SOCKETPAIR 78
+#endif
+#ifndef XCC_SYS_GETADDRINFO
+#define XCC_SYS_GETADDRINFO 79
 #endif
 
 #endif

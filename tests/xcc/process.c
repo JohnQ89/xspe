@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,16 +61,22 @@ main(int argc, char **argv)
 	fseeko(f, (off_t)4, SEEK_SET);
 	printf("fseeko %c %lld\n", fgetc(f), (long long)ftello(f));
 	fclose(f);
-	/* B3: the pthread types and one thread */
+	/* B3: pthread mutex, cond, create and join */
 	pthread_attr_init(&at);
-	pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+	pthread_attr_setdetachstate(&at, PTHREAD_CREATE_JOINABLE);
 	n = pthread_mutex_lock(&m);
 	printf("pthread lock %d", n);
 	n = pthread_mutex_trylock(&m);
 	printf(" trylock %s", n == EBUSY ? "EBUSY" : "?");
 	n = pthread_mutex_unlock(&m);
-	printf(" unlock %d signal %d create %s\n", n, pthread_cond_signal(&c),
-	       pthread_create(&t, &at, never, NULL) == EAGAIN ? "EAGAIN" : "?");
+	{
+		void *rv = NULL;
+		int cr = pthread_create(&t, &at, never, (void *)(uintptr_t)42);
+		int jr = cr == 0 ? pthread_join(t, &rv) : -1;
+
+		printf(" unlock %d signal %d create %d join %d rv %lu\n", n, pthread_cond_signal(&c), cr, jr,
+		    (unsigned long)(uintptr_t)rv);
+	}
 	pthread_attr_destroy(&at);
 	pthread_atfork(prep, parent, NULL);
 	/* B4: sigaction, its sets, and a handler that runs */

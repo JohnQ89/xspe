@@ -71,6 +71,7 @@ extern const uint64_t cbc_aot_fns[];
 
 /* runtime.lisp's entry for a thunk */
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
+uint32_t CTIL_N(aot_tls_reset)(uint32_t slot);
 
 #define CBC_AOT_THREADS 256u /* runtime.lisp's +aot-threads+ */
 #define CBC_AOT_SIGNAL_SLOT (CBC_AOT_THREADS - 1) /* the state of a signal's handler (signal_run) */
@@ -87,9 +88,17 @@ static void call_end(uint64_t fault)
 
 static void signal_run(uint64_t pc, int sig);
 static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
-/* the unix resolute's (unix.c): the runners of a signal's handler that is a function of the image */
+static int64_t thread_create_run(uint64_t fn, uint64_t arg, int detached);
+static int64_t thread_join_run(uint64_t tid, uint64_t *retval);
+static int64_t thread_detach_run(uint64_t tid);
+static uint64_t thread_self_run(void);
+/* the unix resolute's (unix.c): runners for signal handlers and threads in the image */
 extern void (*CTIL_N(cbc_signal_hook))(uint64_t pc, int sig);
 extern void (*CTIL_N(cbc_siginfo_hook))(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
+extern int64_t (*CTIL_N(cbc_thread_create_hook))(uint64_t fn, uint64_t arg, int detached);
+extern int64_t (*CTIL_N(cbc_thread_join_hook))(uint64_t tid, uint64_t *retval);
+extern int64_t (*CTIL_N(cbc_thread_detach_hook))(uint64_t tid);
+extern uint64_t (*CTIL_N(cbc_thread_self_hook))(void);
 
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
 static int32_t load_status = -1;
@@ -402,6 +411,10 @@ static void load(void)
 	}
 	CTIL_N(cbc_signal_hook) = signal_run;
 	CTIL_N(cbc_siginfo_hook) = signal_run_info;
+	CTIL_N(cbc_thread_create_hook) = thread_create_run;
+	CTIL_N(cbc_thread_join_hook) = thread_join_run;
+	CTIL_N(cbc_thread_detach_hook) = thread_detach_run;
+	CTIL_N(cbc_thread_self_hook) = thread_self_run;
 	load_status = 0;
 }
 
@@ -578,22 +591,230 @@ uint64_t CTIL_N(host_aot_map)(uint64_t n)
 	return m == MAP_FAILED ? 0 : (uint64_t)(uintptr_t)m;
 }
 
-static uint32_t slots;
+static pthread_mutex_t cbc_thr_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t slot_used[CBC_AOT_SIGNAL_SLOT];
+static uint8_t slot_dirty[CBC_AOT_SIGNAL_SLOT];
 static __thread uint32_t slot_1; /* this thread's slot + 1, 0 before its first ask */
+static __thread uint64_t thr_self_id = 1; /* 1 for main/external host threads, >= 2 for cbc threads */
+
+struct cbc_thread_ent {
+	pthread_t host;
+	uint64_t tid;
+	uint64_t fn;
+	uint64_t arg;
+	uint64_t retval;
+	uint32_t aot_slot;
+	int detached;
+	int exited;
+	int joined;
+};
+
+static struct cbc_thread_ent cbc_thrs[CBC_AOT_SIGNAL_SLOT];
+static uint64_t cbc_thr_next_id = 2;
+
+static uint32_t slot_take_locked(int *was_dirty)
+{
+	uint32_t s;
+
+	for (s = 0; s < CBC_AOT_SIGNAL_SLOT; s++) {
+		if (!slot_used[s]) {
+			slot_used[s] = 1;
+			*was_dirty = slot_dirty[s];
+			slot_dirty[s] = 0;
+			return s;
+		}
+	}
+	return CBC_AOT_THREADS;
+}
 
 uint32_t CTIL_N(host_aot_slot)(void)
 {
 	if (slot_1 == 0) {
-		uint32_t s = __atomic_fetch_add(&slots, 1u, __ATOMIC_RELAXED);
+		uint32_t s;
+		int dirty = 0;
 
+		pthread_mutex_lock(&cbc_thr_mu);
+		s = slot_take_locked(&dirty);
+		pthread_mutex_unlock(&cbc_thr_mu);
 		if (s >= CBC_AOT_SIGNAL_SLOT) {
-			fprintf(stderr, "cbcaot: host thread %" PRIu32 " runs bitcode: the runtime has states for %u\n", s + 1,
+			fprintf(stderr, "cbcaot: host thread runs bitcode: the runtime has states for %u\n",
 				CBC_AOT_SIGNAL_SLOT);
 			return CBC_AOT_THREADS;
 		}
+		if (dirty)
+			(void)CTIL_N(aot_tls_reset)(s);
 		slot_1 = s + 1;
 	}
 	return slot_1 - 1;
+}
+
+static void *cbc_thread_start(void *vp)
+{
+	static const char letters[] = "i:i";
+	struct cbc_thread_ent *e = vp;
+	uint64_t fn, arg, tid, r, fault = 0;
+	uint64_t regs[14];
+	uint32_t s;
+	int dirty;
+
+	pthread_mutex_lock(&cbc_thr_mu);
+	fn = e->fn;
+	arg = e->arg;
+	tid = e->tid;
+	s = e->aot_slot;
+	dirty = slot_dirty[s];
+	slot_dirty[s] = 0;
+	pthread_mutex_unlock(&cbc_thr_mu);
+
+	slot_1 = s + 1;
+	thr_self_id = tid;
+	if (dirty)
+		(void)CTIL_N(aot_tls_reset)(s);
+	memset(regs, 0, sizeof regs);
+	regs[0] = arg;
+	r = CTIL_N(aot_call)(s, fn, (uint64_t)(uintptr_t)letters, (uint64_t)(uintptr_t)regs,
+			     (uint64_t)(uintptr_t)&fault);
+
+	pthread_mutex_lock(&cbc_thr_mu);
+	slot_1 = 0;
+	slot_dirty[s] = 1;
+	slot_used[s] = 0;
+	e->retval = r;
+	e->exited = 1;
+	if (e->detached)
+		e->tid = 0;
+	pthread_mutex_unlock(&cbc_thr_mu);
+
+	call_end(fault);
+	return NULL;
+}
+
+static int64_t thread_create_run(uint64_t fn, uint64_t arg, int detached)
+{
+	pthread_attr_t pattr;
+	uint32_t i, s;
+	int dirty = 0, err;
+	struct cbc_thread_ent *e = NULL;
+	uint64_t tid;
+
+	if (pthread_attr_init(&pattr) != 0)
+		return -12; /* ENOMEM */
+	if (detached)
+		(void)pthread_attr_setdetachstate(&pattr, PTHREAD_CREATE_DETACHED);
+
+	pthread_mutex_lock(&cbc_thr_mu);
+	for (i = 0; i < CBC_AOT_SIGNAL_SLOT; i++) {
+		if (cbc_thrs[i].tid == 0) {
+			e = &cbc_thrs[i];
+			break;
+		}
+	}
+	if (!e) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		pthread_attr_destroy(&pattr);
+		return -11; /* EAGAIN */
+	}
+	s = slot_take_locked(&dirty);
+	if (s >= CBC_AOT_SIGNAL_SLOT) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		pthread_attr_destroy(&pattr);
+		return -11; /* EAGAIN */
+	}
+	/* preserve dirty flag for cbc_thread_start to reset TLS on the new thread */
+	slot_dirty[s] = (uint8_t)dirty;
+	tid = cbc_thr_next_id++;
+	e->tid = tid;
+	e->fn = fn;
+	e->arg = arg;
+	e->retval = 0;
+	e->aot_slot = s;
+	e->detached = detached ? 1 : 0;
+	e->exited = 0;
+	e->joined = 0;
+	err = pthread_create(&e->host, &pattr, cbc_thread_start, e);
+	if (err != 0) {
+		e->tid = 0;
+		slot_used[s] = 0;
+		pthread_mutex_unlock(&cbc_thr_mu);
+		pthread_attr_destroy(&pattr);
+		return err == ENOMEM ? -12 : err == EINVAL ? -22 : -11;
+	}
+	pthread_mutex_unlock(&cbc_thr_mu);
+	pthread_attr_destroy(&pattr);
+	return (int64_t)tid;
+}
+
+static int64_t thread_join_run(uint64_t tid, uint64_t *retval)
+{
+	uint32_t i;
+	struct cbc_thread_ent *e = NULL;
+	pthread_t h;
+
+	if (tid == thr_self_id)
+		return -35; /* EDEADLK */
+	pthread_mutex_lock(&cbc_thr_mu);
+	for (i = 0; i < CBC_AOT_SIGNAL_SLOT; i++) {
+		if (cbc_thrs[i].tid == tid) {
+			e = &cbc_thrs[i];
+			break;
+		}
+	}
+	if (!e) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		return -3; /* ESRCH */
+	}
+	if (e->detached || e->joined) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		return -22; /* EINVAL */
+	}
+	e->joined = 1;
+	h = e->host;
+	pthread_mutex_unlock(&cbc_thr_mu);
+
+	(void)pthread_join(h, NULL);
+
+	pthread_mutex_lock(&cbc_thr_mu);
+	if (retval)
+		*retval = e->retval;
+	e->tid = 0;
+	pthread_mutex_unlock(&cbc_thr_mu);
+	return 0;
+}
+
+static int64_t thread_detach_run(uint64_t tid)
+{
+	uint32_t i;
+	struct cbc_thread_ent *e = NULL;
+	pthread_t h;
+
+	pthread_mutex_lock(&cbc_thr_mu);
+	for (i = 0; i < CBC_AOT_SIGNAL_SLOT; i++) {
+		if (cbc_thrs[i].tid == tid) {
+			e = &cbc_thrs[i];
+			break;
+		}
+	}
+	if (!e) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		return -3; /* ESRCH */
+	}
+	if (e->detached || e->joined) {
+		pthread_mutex_unlock(&cbc_thr_mu);
+		return -22; /* EINVAL */
+	}
+	e->detached = 1;
+	h = e->host;
+	if (e->exited)
+		e->tid = 0;
+	pthread_mutex_unlock(&cbc_thr_mu);
+
+	(void)pthread_detach(h);
+	return 0;
+}
+
+static uint64_t thread_self_run(void)
+{
+	return thr_self_id;
 }
 
 /* a thunk's call, or cbc_aot_enter's: DESC the function's descriptor (cbc_aot_fns); REGS rdi to r9, then

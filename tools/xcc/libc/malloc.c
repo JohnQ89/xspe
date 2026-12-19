@@ -32,8 +32,8 @@
  * of 8, as other allocators keep, doubles what it uses. A block is aligned
  * as C asks for its size: 8 bytes up to 8, 16 above.
  *
- * One thread: the programs xcc builds so far run one (ctil's workers are
- * processes).
+ * Thread-safe via a 3-state futex mutex (0 unlocked, 1 locked uncontended,
+ * 2 locked contended) with zero syscall overhead on the uncontended path.
  */
 #include <errno.h>
 #include <stddef.h>
@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <xcc/sys.h>
+#include "sysnum.h"
 
 #define SLAB 65536u		/* a slab's size and alignment */
 #define HEAD 16u		/* its header */
@@ -198,8 +199,32 @@ kept_take(uint32_t n)
 	return 0;
 }
 
-void *
-malloc(size_t n)
+static uint32_t g_malloc_lock;
+
+static void
+malloc_lock(void)
+{
+	uint32_t c = 0;
+
+	if (__atomic_compare_exchange_n(&g_malloc_lock, &c, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+		return;
+	if (c != 2u)
+		c = __atomic_exchange_n(&g_malloc_lock, 2u, __ATOMIC_ACQUIRE);
+	while (c != 0u) {
+		(void)__xcc_sys(XCC_SYS_FUTEX_WAIT, (long long)(uintptr_t)&g_malloc_lock, 2, 0, 0, 0, 0);
+		c = __atomic_exchange_n(&g_malloc_lock, 2u, __ATOMIC_ACQUIRE);
+	}
+}
+
+static void
+malloc_unlock(void)
+{
+	if (__atomic_exchange_n(&g_malloc_lock, 0u, __ATOMIC_RELEASE) == 2u)
+		(void)__xcc_sys(XCC_SYS_FUTEX_WAKE, (long long)(uintptr_t)&g_malloc_lock, 1, 0, 0, 0, 0);
+}
+
+static void *
+malloc_unlocked(size_t n)
 {
 	uint32_t c, h, i, place;
 	void *p;
@@ -237,8 +262,19 @@ malloc(size_t n)
 	return block_at(h);
 }
 
-void
-free(void *p)
+void *
+malloc(size_t n)
+{
+	void *p;
+
+	malloc_lock();
+	p = malloc_unlocked(n);
+	malloc_unlock();
+	return p;
+}
+
+static void
+free_unlocked(void *p)
 {
 	struct slab *s;
 	uint32_t i;
@@ -261,6 +297,16 @@ free(void *p)
 	g_malloc.page[i] = 0;
 	g_malloc.slabs[i] = g_malloc.unused;
 	g_malloc.unused = i;
+}
+
+void
+free(void *p)
+{
+	if (p == NULL)
+		return;
+	malloc_lock();
+	free_unlocked(p);
+	malloc_unlock();
 }
 
 void *
@@ -293,19 +339,24 @@ realloc(void *p, size_t n)
 		free(p);
 		return NULL;
 	}
+	malloc_lock();
 	s = slab_of(p);
 	if (s->cls == BIG) {
 		have = s->size;
 		if (n <= (size_t)g_malloc.slabs[s->index] * SLAB - HEAD && n > class_size[NCLASS - 1]) {
 			s->size = n;
+			malloc_unlock();
 			return p;
 		}
 	} else {
 		have = class_size[s->cls];
-		if (n <= have && n > class_size[s->cls - 1])
+		if (n <= have && n > class_size[s->cls - 1]) {
+			malloc_unlock();
 			return p;
+		}
 	}
-	q = malloc(n);
+	q = malloc_unlocked(n);
+	malloc_unlock();
 	if (q == NULL)
 		return NULL;
 	memcpy(q, p, have < n ? have : n);

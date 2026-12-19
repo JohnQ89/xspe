@@ -12,25 +12,38 @@
 #define _XOPEN_SOURCE 700 /* glibc: nftw / FTW_DEPTH / FTW_PHYS under -std=c99 */
 #define _DEFAULT_SOURCE   /* glibc: mmap flags and clock_gettime under -std=c99 */
 #define _FILE_OFFSET_BITS 64
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
 #include <inttypes.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#ifndef __xspe_cc__
+#include <sys/un.h>
+#endif
 #include <sys/wait.h>
 #if defined(__linux__)
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#ifndef __xspe_cc__
+#include <sys/auxv.h>
+#endif
 #endif
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 #include <sys/sysctl.h>
@@ -334,13 +347,24 @@ static int64_t cbc_err(int e)
 #else
 	static const struct { int host, cbc; } t[] = {
 		{EPERM, 1}, {ENOENT, 2}, {ESRCH, 3}, {EINTR, 4}, {EIO, 5}, {EBADF, 9}, {ECHILD, 10}, {EAGAIN, 11},
-		{E2BIG, 7}, {ENOMEM, 12}, {EACCES, 13}, {EBUSY, 16},
-		{EFAULT, 14}, {EEXIST, 17}, {ENOTDIR, 20}, {EISDIR, 21}, {EINVAL, 22}, {EMFILE, 24}, {ENOSPC, 28},
-		{ESPIPE, 29}, {EROFS, 30}, {EPIPE, 32}, {EDOM, 33}, {ERANGE, 34}, {ENAMETOOLONG, 36},
-		{ENOSYS, 38},
+		{E2BIG, 7}, {ENOMEM, 12}, {EACCES, 13}, {EFAULT, 14}, {EBUSY, 16}, {EEXIST, 17}, {ENOTDIR, 20},
+		{EISDIR, 21}, {EINVAL, 22}, {ENFILE, 23}, {EMFILE, 24}, {ENOSPC, 28}, {ESPIPE, 29}, {EROFS, 30},
+		{EPIPE, 32}, {EDOM, 33}, {ERANGE, 34},
+#ifdef EDEADLK
+		{EDEADLK, 35},
+#endif
+		{ENAMETOOLONG, 36}, {ENOSYS, 38}, {ENOTEMPTY, 39},
+		{EOVERFLOW, 75}, {ENOTSOCK, 88}, {EDESTADDRREQ, 89}, {EMSGSIZE, 90}, {EPROTOTYPE, 91},
+		{ENOPROTOOPT, 92}, {EPROTONOSUPPORT, 93}, {ESOCKTNOSUPPORT, 94}, {EOPNOTSUPP, 95}, {EPFNOSUPPORT, 96},
+		{EAFNOSUPPORT, 97}, {EADDRINUSE, 98}, {EADDRNOTAVAIL, 99}, {ENETDOWN, 100}, {ENETUNREACH, 101},
+		{ENETRESET, 102}, {ECONNABORTED, 103}, {ECONNRESET, 104}, {ENOBUFS, 105}, {EISCONN, 106},
+		{ENOTCONN, 107}, {ESHUTDOWN, 108}, {ETIMEDOUT, 110}, {ECONNREFUSED, 111}, {EHOSTDOWN, 112},
+		{EHOSTUNREACH, 113}, {EALREADY, 114}, {EINPROGRESS, 115},
 	};
 	size_t i;
 
+	if (e == EWOULDBLOCK)
+		return -11;
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
 		if (t[i].host == e)
 			return -(int64_t)t[i].cbc;
@@ -354,15 +378,18 @@ static int64_t cbc_err(int e)
  * are touched, as the flat memory's map gives them from 1 GiB up (unix.h) */
 #define CBC_MAP_ROOM ((uint64_t)1 << 36)
 static uint64_t cbc_map_base, cbc_map_next; /* map's reservation and its next free page */
+static pthread_mutex_t cbc_map_mu = PTHREAD_MUTEX_INITIALIZER;
 uint64_t CTIL_N(cbc_map)(uint64_t n)
 {
 	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
 	void *m;
 
+	pthread_mutex_lock(&cbc_map_mu);
 	if (cbc_map_base == 0) {
 		m = mmap(NULL, (size_t)(CBC_MAP_ROOM + 0x10000u), PROT_READ | PROT_WRITE,
 			 MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 		if (m == MAP_FAILED) {
+			pthread_mutex_unlock(&cbc_map_mu);
 			fprintf(stderr, "cbc sys map: the reservation of 0x%" PRIx64 " bytes for the pages map gives "
 			    "failed: %s\n", CBC_MAP_ROOM, strerror(errno));
 			return 0;
@@ -370,10 +397,13 @@ uint64_t CTIL_N(cbc_map)(uint64_t n)
 		cbc_map_base = ((uint64_t)(uintptr_t)m + 0xFFFFu) & ~(uint64_t)0xFFFFu;
 		cbc_map_next = cbc_map_base;
 	}
-	if (size < n || size > cbc_map_base + CBC_MAP_ROOM - cbc_map_next)
+	if (size < n || size > cbc_map_base + CBC_MAP_ROOM - cbc_map_next) {
+		pthread_mutex_unlock(&cbc_map_mu);
 		return 0;
+	}
 	at = cbc_map_next;
 	cbc_map_next += size;
+	pthread_mutex_unlock(&cbc_map_mu);
 	return at;
 }
 
@@ -421,6 +451,10 @@ static int cbc_sig_of_host(int h)
  * where none is set (the interpreter of src/sys/cbc) only SIG_DFL and SIG_IGN are taken */
 void (*CTIL_N(cbc_signal_hook))(uint64_t pc, int sig);
 void (*CTIL_N(cbc_siginfo_hook))(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
+int64_t (*CTIL_N(cbc_thread_create_hook))(uint64_t fn, uint64_t arg, int detached);
+int64_t (*CTIL_N(cbc_thread_join_hook))(uint64_t tid, uint64_t *retval);
+int64_t (*CTIL_N(cbc_thread_detach_hook))(uint64_t tid);
+uint64_t (*CTIL_N(cbc_thread_self_hook))(void);
 static uint64_t cbc_sig_fn[32];
 static uint8_t cbc_sig_is_info[32];
 
@@ -1119,6 +1153,846 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 	return cbc_err(ENOSYS);
 }
 
+#ifdef __xspe_cc__
+struct cbc_sockaddr_un {
+	sa_family_t sun_family;
+	char sun_path[108];
+};
+#define CBC_SOCKADDR_UN struct cbc_sockaddr_un
+#else
+#define CBC_SOCKADDR_UN struct sockaddr_un
+#endif
+
+#if !defined(__linux__) && CTIL_WMEM_NATIVE
+/* Portable futex fallback on non-Linux POSIX hosts (macOS, FreeBSD) via hashed condvar buckets */
+#define CBC_FUTEX_BUCKETS 64u
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+} cbc_futex_tbl[CBC_FUTEX_BUCKETS];
+static pthread_once_t cbc_futex_once = PTHREAD_ONCE_INIT;
+
+static void cbc_futex_init(void)
+{
+	uint32_t i;
+
+	for (i = 0; i < CBC_FUTEX_BUCKETS; i++) {
+		pthread_mutex_init(&cbc_futex_tbl[i].mu, NULL);
+		pthread_cond_init(&cbc_futex_tbl[i].cv, NULL);
+	}
+}
+
+static uint32_t cbc_futex_hash(uint64_t addr)
+{
+	return (uint32_t)(((addr >> 2) ^ (addr >> 10)) & (CBC_FUTEX_BUCKETS - 1u));
+}
+#endif
+
+static int cbc_sock_domain(uint64_t d)
+{
+	switch (d) {
+	case 0: return AF_UNSPEC;
+	case 1: return AF_UNIX;
+	case 2: return AF_INET;
+	case 10: return AF_INET6;
+	default: return -1;
+	}
+}
+
+static int cbc_sock_domain_from_host(int d)
+{
+	if (d == AF_UNSPEC) return 0;
+	if (d == AF_UNIX) return 1;
+	if (d == AF_INET) return 2;
+	if (d == AF_INET6) return 10;
+	return -1;
+}
+
+static int cbc_sock_type(uint64_t t, int *nonblock, int *cloexec)
+{
+	*nonblock = (t & 0x800u) != 0;
+	*cloexec = (t & 0x80000u) != 0;
+	switch (t & 0xffu) {
+	case 1: return SOCK_STREAM;
+	case 2: return SOCK_DGRAM;
+	case 3: return SOCK_RAW;
+	default: return -1;
+	}
+}
+
+static int cbc_sock_type_from_host(int t)
+{
+	if (t == SOCK_STREAM) return 1;
+	if (t == SOCK_DGRAM) return 2;
+	if (t == SOCK_RAW) return 3;
+	return 0;
+}
+
+static void cbc_sock_apply_flags(int fd, int nonblock, int cloexec)
+{
+	if (nonblock) {
+		int fl = fcntl(fd, F_GETFL, 0);
+
+		if (fl >= 0)
+			(void)fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+	}
+	if (cloexec) {
+		int fl = fcntl(fd, F_GETFD, 0);
+
+		if (fl >= 0)
+			(void)fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+	}
+#ifdef SO_NOSIGPIPE
+	{
+		int on = 1;
+
+		(void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+	}
+#endif
+}
+
+static int cbc_sock_msgflags(uint64_t f)
+{
+	int out = 0;
+
+	if (f & 0x1u) out |= MSG_OOB;
+	if (f & 0x2u) out |= MSG_PEEK;
+	if (f & 0x4u) out |= MSG_DONTROUTE;
+	if (f & 0x40u) out |= MSG_DONTWAIT;
+	if (f & 0x100u) out |= MSG_WAITALL;
+#ifdef MSG_NOSIGNAL
+	if (f & 0x4000u) out |= MSG_NOSIGNAL;
+#endif
+	return out;
+}
+
+static int cbc_sock_opt(uint64_t level, uint64_t opt, int *hlvl, int *hopt)
+{
+	if (level == 1) { /* SOL_SOCKET */
+		*hlvl = SOL_SOCKET;
+		switch (opt) {
+		case 1: *hopt = SO_DEBUG; return 1;
+		case 2: *hopt = SO_REUSEADDR; return 1;
+		case 3: *hopt = SO_TYPE; return 1;
+		case 4: *hopt = SO_ERROR; return 1;
+		case 5: *hopt = SO_DONTROUTE; return 1;
+		case 6: *hopt = SO_BROADCAST; return 1;
+		case 7: *hopt = SO_SNDBUF; return 1;
+		case 8: *hopt = SO_RCVBUF; return 1;
+		case 9: *hopt = SO_KEEPALIVE; return 1;
+		case 10: *hopt = SO_OOBINLINE; return 1;
+		case 13: *hopt = SO_LINGER; return 1;
+#ifdef SO_REUSEPORT
+		case 15: *hopt = SO_REUSEPORT; return 1;
+#endif
+		case 18: *hopt = SO_RCVLOWAT; return 1;
+		case 19: *hopt = SO_SNDLOWAT; return 1;
+		case 20: *hopt = SO_RCVTIMEO; return 1;
+		case 21: *hopt = SO_SNDTIMEO; return 1;
+		default: return 0;
+		}
+	}
+	if (level == 6) { /* IPPROTO_TCP */
+		*hlvl = IPPROTO_TCP;
+		if (opt == 1) {
+			*hopt = TCP_NODELAY;
+			return 1;
+		}
+		return 0;
+	}
+	if (level == 0) { /* IPPROTO_IP */
+		*hlvl = IPPROTO_IP;
+		switch (opt) {
+		case 1: *hopt = IP_TOS; return 1;
+		case 2: *hopt = IP_TTL; return 1;
+		case 32: *hopt = IP_MULTICAST_IF; return 1;
+		case 33: *hopt = IP_MULTICAST_TTL; return 1;
+		case 34: *hopt = IP_MULTICAST_LOOP; return 1;
+		case 35: *hopt = IP_ADD_MEMBERSHIP; return 1;
+		case 36: *hopt = IP_DROP_MEMBERSHIP; return 1;
+		default: return 0;
+		}
+	}
+	if (level == 41) { /* IPPROTO_IPV6 */
+		*hlvl = IPPROTO_IPV6;
+		switch (opt) {
+		case 16: *hopt = IPV6_UNICAST_HOPS; return 1;
+		case 18: *hopt = IPV6_MULTICAST_HOPS; return 1;
+		case 19: *hopt = IPV6_MULTICAST_LOOP; return 1;
+		case 26: *hopt = IPV6_V6ONLY; return 1;
+		default: return 0;
+		}
+	}
+	return 0;
+}
+
+static socklen_t cbc_sockaddr_in(uint64_t ea, uint64_t len, struct sockaddr_storage *ss)
+{
+	uint8_t raw[128];
+	uint16_t fam;
+
+	if (len < 2 || len > sizeof raw)
+		return 0;
+	if (!cbc_get(ea, raw, (uint32_t)len))
+		return 0;
+	memset(ss, 0, sizeof *ss);
+	memcpy(&fam, raw, 2);
+	if (fam == 2 && len >= 16) { /* AF_INET */
+		struct sockaddr_in sin;
+
+		memset(&sin, 0, sizeof sin);
+		sin.sin_family = AF_INET;
+		memcpy(&sin.sin_port, raw + 2, 2);
+		memcpy(&sin.sin_addr, raw + 4, 4);
+		memcpy(ss, &sin, sizeof sin);
+		return (socklen_t)sizeof sin;
+	}
+	if (fam == 10 && len >= 28) { /* AF_INET6 */
+		struct sockaddr_in6 sin6;
+
+		memset(&sin6, 0, sizeof sin6);
+		sin6.sin6_family = AF_INET6;
+		memcpy(&sin6.sin6_port, raw + 2, 2);
+		memcpy(&sin6.sin6_flowinfo, raw + 4, 4);
+		memcpy(&sin6.sin6_addr, raw + 8, 16);
+		memcpy(&sin6.sin6_scope_id, raw + 24, 4);
+		memcpy(ss, &sin6, sizeof sin6);
+		return (socklen_t)sizeof sin6;
+	}
+	if (fam == 1) { /* AF_UNIX */
+		CBC_SOCKADDR_UN sun;
+		size_t plen = (size_t)(len - 2);
+
+		memset(&sun, 0, sizeof sun);
+		sun.sun_family = AF_UNIX;
+		if (plen > sizeof sun.sun_path)
+			plen = sizeof sun.sun_path;
+		memcpy(sun.sun_path, raw + 2, plen);
+		memcpy(ss, &sun, sizeof sun);
+		return (socklen_t)(offsetof(CBC_SOCKADDR_UN, sun_path) + plen);
+	}
+	if (fam == 0) { /* AF_UNSPEC */
+		ss->ss_family = AF_UNSPEC;
+		return (socklen_t)sizeof(struct sockaddr);
+	}
+	return 0;
+}
+
+static uint32_t cbc_sockaddr_pack(const struct sockaddr *sa, socklen_t hlen, uint8_t out[128])
+{
+	uint16_t fam;
+
+	memset(out, 0, 128);
+	if (sa->sa_family == AF_INET) {
+		struct sockaddr_in sin;
+
+		memcpy(&sin, sa, sizeof sin);
+		fam = 2;
+		memcpy(out + 0, &fam, 2);
+		memcpy(out + 2, &sin.sin_port, 2);
+		memcpy(out + 4, &sin.sin_addr, 4);
+		return 16;
+	}
+	if (sa->sa_family == AF_INET6) {
+		struct sockaddr_in6 sin6;
+
+		memcpy(&sin6, sa, sizeof sin6);
+		fam = 10;
+		memcpy(out + 0, &fam, 2);
+		memcpy(out + 2, &sin6.sin6_port, 2);
+		memcpy(out + 4, &sin6.sin6_flowinfo, 4);
+		memcpy(out + 8, &sin6.sin6_addr, 16);
+		memcpy(out + 24, &sin6.sin6_scope_id, 4);
+		return 28;
+	}
+	if (sa->sa_family == AF_UNIX) {
+		CBC_SOCKADDR_UN sun;
+		size_t off = offsetof(CBC_SOCKADDR_UN, sun_path), plen = 0;
+
+		memset(&sun, 0, sizeof sun);
+		memcpy(&sun, sa, hlen < sizeof sun ? (size_t)hlen : sizeof sun);
+		fam = 1;
+		memcpy(out + 0, &fam, 2);
+		if ((size_t)hlen > off)
+			plen = (size_t)hlen - off;
+		if (plen > 108)
+			plen = 108;
+		memcpy(out + 2, sun.sun_path, plen);
+		return (uint32_t)(2 + plen);
+	}
+	return 0;
+}
+
+static int cbc_sockaddr_out(uint64_t ea, uint64_t len_ea, const struct sockaddr_storage *ss, socklen_t hlen)
+{
+	uint8_t out[128];
+	uint32_t need, cap, putn;
+
+	if (ea == 0 || len_ea == 0)
+		return 1;
+	if (!cbc_get(len_ea, &cap, 4))
+		return 0;
+	need = cbc_sockaddr_pack((const struct sockaddr *)ss, hlen, out);
+	putn = need < cap ? need : cap;
+	if (putn > 0 && !CTIL_N(cbc_put)(ea, out, putn))
+		return 0;
+	return CTIL_N(cbc_put)(len_ea, &need, 4);
+}
+
+static int64_t cbc_gai_err(int e)
+{
+	switch (e) {
+	case EAI_BADFLAGS: return -1;
+	case EAI_NONAME: return -2;
+	case EAI_AGAIN: return -3;
+	case EAI_FAIL: return -4;
+	case EAI_FAMILY: return -6;
+	case EAI_SOCKTYPE: return -7;
+	case EAI_SERVICE: return -8;
+	case EAI_MEMORY: return -10;
+	case EAI_SYSTEM: return -11;
+#ifdef EAI_OVERFLOW
+	case EAI_OVERFLOW: return -12;
+#endif
+	default: return -4; /* EAI_FAIL */
+	}
+}
+
+/* Extended B3 (threads, futex, auxv) and B8 (BSD sockets, addrinfo) system calls 57..79 */
+static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
+                               uint64_t a5)
+{
+	switch (k) {
+	case 57: /* thread-create (fn, arg, detached) */
+		if (!CTIL_N(cbc_thread_create_hook))
+			return cbc_err(ENOSYS);
+		return CTIL_N(cbc_thread_create_hook)(a0, a1, (int)a2);
+	case 58: { /* thread-join (tid, retval_ptr) */
+		uint64_t rv = 0;
+		int64_t r;
+
+		if (!CTIL_N(cbc_thread_join_hook))
+			return cbc_err(ENOSYS);
+		r = CTIL_N(cbc_thread_join_hook)(a0, &rv);
+		if (r == 0 && a1 != 0 && !CTIL_N(cbc_put)(a1, &rv, 8))
+			return cbc_err(EFAULT);
+		return r;
+	}
+	case 59: /* thread-detach (tid) */
+		if (!CTIL_N(cbc_thread_detach_hook))
+			return cbc_err(ENOSYS);
+		return CTIL_N(cbc_thread_detach_hook)(a0);
+	case 60: /* thread-self () */
+		return CTIL_N(cbc_thread_self_hook) ? (int64_t)CTIL_N(cbc_thread_self_hook)() : 1;
+	case 61: { /* futex-wait (addr, expected, timeout_ts, flags) */
+#if CTIL_WMEM_NATIVE
+		struct timespec ts, *tsp = NULL;
+		uint64_t tw[2];
+
+		if (a2 != 0) {
+			if (!cbc_get(a2, tw, 16))
+				return cbc_err(EFAULT);
+			if ((int64_t)tw[0] < 0 || tw[1] >= 1000000000ull)
+				return cbc_err(EINVAL);
+			ts.tv_sec = (time_t)(int64_t)tw[0];
+			ts.tv_nsec = (long)tw[1];
+			tsp = &ts;
+		}
+#if defined(__linux__) && defined(SYS_futex)
+		{
+			long sr;
+
+			if (!tsp || a3 == 0)
+				sr = syscall(SYS_futex, (void *)(uintptr_t)a0, 128, (uint32_t)a1, tsp, NULL, 0);
+			else if (a3 == 1)
+				sr = syscall(SYS_futex, (void *)(uintptr_t)a0, 9 | 128 | 256, (uint32_t)a1, tsp, NULL,
+					     0xffffffffu);
+			else if (a3 == 2)
+				sr = syscall(SYS_futex, (void *)(uintptr_t)a0, 9 | 128, (uint32_t)a1, tsp, NULL,
+					     0xffffffffu);
+			else
+				return cbc_err(EINVAL);
+			return sr < 0 ? cbc_err(errno) : 0;
+		}
+#else
+		{
+			uint32_t b = cbc_futex_hash(a0);
+			uint32_t *uaddr = (uint32_t *)(uintptr_t)a0;
+			int err = 0;
+
+			pthread_once(&cbc_futex_once, cbc_futex_init);
+			pthread_mutex_lock(&cbc_futex_tbl[b].mu);
+			if (__atomic_load_n(uaddr, __ATOMIC_SEQ_CST) != (uint32_t)a1) {
+				pthread_mutex_unlock(&cbc_futex_tbl[b].mu);
+				return cbc_err(EAGAIN);
+			}
+			if (!tsp) {
+				err = pthread_cond_wait(&cbc_futex_tbl[b].cv, &cbc_futex_tbl[b].mu);
+			} else {
+				struct timespec absts = ts;
+
+				if (a3 == 0) {
+					struct timespec now;
+
+					clock_gettime(CLOCK_REALTIME, &now);
+					absts.tv_sec = now.tv_sec + ts.tv_sec;
+					absts.tv_nsec = now.tv_nsec + ts.tv_nsec;
+				} else if (a3 == 2) {
+					struct timespec now_m, now_r;
+
+					clock_gettime(CLOCK_MONOTONIC, &now_m);
+					clock_gettime(CLOCK_REALTIME, &now_r);
+					absts.tv_sec = now_r.tv_sec + (ts.tv_sec - now_m.tv_sec);
+					absts.tv_nsec = now_r.tv_nsec + (ts.tv_nsec - now_m.tv_nsec);
+				}
+				while (absts.tv_nsec >= 1000000000L) {
+					absts.tv_sec++;
+					absts.tv_nsec -= 1000000000L;
+				}
+				while (absts.tv_nsec < 0) {
+					absts.tv_sec--;
+					absts.tv_nsec += 1000000000L;
+				}
+				err = pthread_cond_timedwait(&cbc_futex_tbl[b].cv, &cbc_futex_tbl[b].mu, &absts);
+			}
+			pthread_mutex_unlock(&cbc_futex_tbl[b].mu);
+			return err == 0 ? 0 : cbc_err(err);
+		}
+#endif
+#else
+		return cbc_err(ENOSYS);
+#endif
+	}
+	case 62: { /* futex-wake (addr, count) */
+#if CTIL_WMEM_NATIVE
+#if defined(__linux__) && defined(SYS_futex)
+		long sr = syscall(SYS_futex, (void *)(uintptr_t)a0, 1 | 128, (int)a1, NULL, NULL, 0);
+
+		return sr < 0 ? cbc_err(errno) : (int64_t)sr;
+#else
+		uint32_t b = cbc_futex_hash(a0);
+
+		pthread_once(&cbc_futex_once, cbc_futex_init);
+		pthread_mutex_lock(&cbc_futex_tbl[b].mu);
+		if (a1 <= 1)
+			pthread_cond_signal(&cbc_futex_tbl[b].cv);
+		else
+			pthread_cond_broadcast(&cbc_futex_tbl[b].cv);
+		pthread_mutex_unlock(&cbc_futex_tbl[b].mu);
+		return (int64_t)a1;
+#endif
+#else
+		return cbc_err(ENOSYS);
+#endif
+	}
+	case 63: { /* getauxval (type) */
+		if (a0 == 6) { /* AT_PAGESZ */
+			long pg = sysconf(_SC_PAGESIZE);
+
+			return pg > 0 ? (int64_t)pg : 4096;
+		}
+#if defined(__linux__) && !defined(__xspe_cc__)
+		if (a0 == 16) /* AT_HWCAP */
+			return (int64_t)getauxval(AT_HWCAP);
+		if (a0 == 26) /* AT_HWCAP2 */
+			return (int64_t)getauxval(AT_HWCAP2);
+#endif
+		return 0;
+	}
+	case 64: { /* socket (domain, type, protocol) */
+		int nb = 0, ce = 0, d = cbc_sock_domain(a0), t = cbc_sock_type(a1, &nb, &ce), fd;
+
+		if (d < 0)
+			return cbc_err(EAFNOSUPPORT);
+		if (t < 0)
+			return cbc_err(ESOCKTNOSUPPORT);
+		fd = socket(d, t, (int)a2);
+		if (fd < 0)
+			return cbc_err(errno);
+		cbc_sock_apply_flags(fd, nb, ce);
+		return fd;
+	}
+	case 65: { /* bind (fd, addr, addrlen) */
+		struct sockaddr_storage ss;
+		socklen_t hlen = cbc_sockaddr_in(a1, a2, &ss);
+
+		if (hlen == 0)
+			return cbc_err(EINVAL);
+		return bind((int)a0, (struct sockaddr *)&ss, hlen) < 0 ? cbc_err(errno) : 0;
+	}
+	case 66: /* listen (fd, backlog) */
+		return listen((int)a0, (int)a1) < 0 ? cbc_err(errno) : 0;
+	case 67: { /* accept (fd, addr, addrlen_ptr) */
+		struct sockaddr_storage ss;
+		socklen_t hlen = sizeof ss;
+		int fd = accept((int)a0, a1 ? (struct sockaddr *)&ss : NULL, a1 ? &hlen : NULL);
+
+		if (fd < 0)
+			return cbc_err(errno);
+		cbc_sock_apply_flags(fd, 0, 0);
+		if (a1 && !cbc_sockaddr_out(a1, a2, &ss, hlen)) {
+			close(fd);
+			return cbc_err(EFAULT);
+		}
+		return fd;
+	}
+	case 68: { /* connect (fd, addr, addrlen) */
+		struct sockaddr_storage ss;
+		socklen_t hlen = cbc_sockaddr_in(a1, a2, &ss);
+
+		if (hlen == 0)
+			return cbc_err(EINVAL);
+		return connect((int)a0, (struct sockaddr *)&ss, hlen) < 0 ? cbc_err(errno) : 0;
+	}
+	case 69: { /* sendto (fd, buf, len, flags, addr, addrlen) */
+		uint8_t *p;
+		uint32_t m = CTIL_N(cbc_span)(a1, a2, &p);
+		int hfl = cbc_sock_msgflags(a3);
+		ssize_t n;
+
+		if (a4 == 0) {
+			n = send((int)a0, p, m, hfl);
+		} else {
+			struct sockaddr_storage ss;
+			socklen_t hlen = cbc_sockaddr_in(a4, a5, &ss);
+
+			if (hlen == 0)
+				return cbc_err(EINVAL);
+			n = sendto((int)a0, p, m, hfl, (struct sockaddr *)&ss, hlen);
+		}
+		return n < 0 ? cbc_err(errno) : (int64_t)n;
+	}
+	case 70: { /* recvfrom (fd, buf, len, flags, addr, addrlen_ptr) */
+		uint8_t *p;
+		uint32_t m = CTIL_N(cbc_span)(a1, a2, &p);
+		int hfl = cbc_sock_msgflags(a3);
+		struct sockaddr_storage ss;
+		socklen_t hlen = sizeof ss;
+		ssize_t n;
+
+		if (a4 == 0)
+			n = recv((int)a0, p, m, hfl);
+		else
+			n = recvfrom((int)a0, p, m, hfl, (struct sockaddr *)&ss, &hlen);
+		if (n < 0)
+			return cbc_err(errno);
+		if (a4 && !cbc_sockaddr_out(a4, a5, &ss, hlen))
+			return cbc_err(EFAULT);
+		return (int64_t)n;
+	}
+	case 71: /* sendmsg (fd, msghdr, flags) */
+	case 72: { /* recvmsg (fd, msghdr, flags) */
+#if CTIL_WMEM_NATIVE
+		uint8_t raw[56];
+		uint64_t name_ea, iov_ea, iovlen, ctrl_ea, ctrllen;
+		uint32_t namelen;
+		int32_t mflags;
+		struct msghdr hm;
+		struct sockaddr_storage ss;
+		ssize_t n;
+
+		if (!cbc_get(a1, raw, sizeof raw))
+			return cbc_err(EFAULT);
+		memcpy(&name_ea, raw + 0, 8);
+		memcpy(&namelen, raw + 8, 4);
+		memcpy(&iov_ea, raw + 16, 8);
+		memcpy(&iovlen, raw + 24, 8);
+		memcpy(&ctrl_ea, raw + 32, 8);
+		memcpy(&ctrllen, raw + 40, 8);
+		memcpy(&mflags, raw + 48, 4);
+		memset(&hm, 0, sizeof hm);
+		if (name_ea) {
+			if (k == 71) {
+				socklen_t hlen = cbc_sockaddr_in(name_ea, namelen, &ss);
+
+				if (hlen == 0)
+					return cbc_err(EINVAL);
+				hm.msg_name = &ss;
+				hm.msg_namelen = hlen;
+			} else {
+				hm.msg_name = &ss;
+				hm.msg_namelen = sizeof ss;
+			}
+		}
+		hm.msg_iov = (struct iovec *)(uintptr_t)iov_ea;
+		hm.msg_iovlen = (int)iovlen;
+		hm.msg_control = (void *)(uintptr_t)ctrl_ea;
+		hm.msg_controllen = (socklen_t)ctrllen;
+		hm.msg_flags = mflags;
+		n = k == 71 ? sendmsg((int)a0, &hm, cbc_sock_msgflags(a2))
+			    : recvmsg((int)a0, &hm, cbc_sock_msgflags(a2));
+		if (n < 0)
+			return cbc_err(errno);
+		if (k == 72) {
+			uint64_t cl = (uint64_t)hm.msg_controllen;
+			int32_t mf = hm.msg_flags;
+
+			if (name_ea && hm.msg_namelen > 0) {
+				uint8_t out[128];
+				uint32_t need = cbc_sockaddr_pack((const struct sockaddr *)&ss, hm.msg_namelen, out);
+				uint32_t putn = need < namelen ? need : namelen;
+
+				if (putn > 0)
+					(void)CTIL_N(cbc_put)(name_ea, out, putn);
+				(void)CTIL_N(cbc_put)(a1 + 8, &need, 4);
+			}
+			(void)CTIL_N(cbc_put)(a1 + 40, &cl, 8);
+			(void)CTIL_N(cbc_put)(a1 + 48, &mf, 4);
+		}
+		return (int64_t)n;
+#else
+		return cbc_err(ENOSYS);
+#endif
+	}
+	case 73: { /* setsockopt (fd, level, optname, optval, optlen) */
+		int hlvl, hopt;
+		uint8_t val[128];
+
+		if (!cbc_sock_opt(a1, a2, &hlvl, &hopt))
+			return cbc_err(ENOPROTOOPT);
+		if (a4 > sizeof val)
+			return cbc_err(EINVAL);
+		if (a4 > 0 && !cbc_get(a3, val, (uint32_t)a4))
+			return cbc_err(EFAULT);
+		if (a1 == 1 && (a2 == 20 || a2 == 21) && a4 == 16) {
+			int64_t tv_in[2];
+			struct timeval tv;
+
+			memcpy(tv_in, val, 16);
+			tv.tv_sec = (time_t)tv_in[0];
+			tv.tv_usec = (suseconds_t)tv_in[1];
+			return setsockopt((int)a0, hlvl, hopt, &tv, sizeof tv) < 0 ? cbc_err(errno) : 0;
+		}
+		return setsockopt((int)a0, hlvl, hopt, a4 ? (void *)val : NULL, (socklen_t)a4) < 0 ? cbc_err(errno) : 0;
+	}
+	case 74: { /* getsockopt (fd, level, optname, optval, optlen_ptr) */
+		int hlvl, hopt;
+		uint32_t cap = 0;
+		socklen_t hlen;
+		uint8_t val[128];
+
+		if (!cbc_sock_opt(a1, a2, &hlvl, &hopt))
+			return cbc_err(ENOPROTOOPT);
+		if (!cbc_get(a4, &cap, 4))
+			return cbc_err(EFAULT);
+		if (a1 == 1 && (a2 == 20 || a2 == 21) && cap >= 16) {
+			struct timeval tv;
+			socklen_t tvl = sizeof tv;
+			int64_t tv_out[2];
+			uint32_t outlen = 16;
+
+			if (getsockopt((int)a0, hlvl, hopt, &tv, &tvl) < 0)
+				return cbc_err(errno);
+			tv_out[0] = (int64_t)tv.tv_sec;
+			tv_out[1] = (int64_t)tv.tv_usec;
+			if (!CTIL_N(cbc_put)(a3, tv_out, 16) || !CTIL_N(cbc_put)(a4, &outlen, 4))
+				return cbc_err(EFAULT);
+			return 0;
+		}
+		hlen = cap < sizeof val ? (socklen_t)cap : (socklen_t)sizeof val;
+		if (getsockopt((int)a0, hlvl, hopt, val, &hlen) < 0)
+			return cbc_err(errno);
+		if (a1 == 1 && a2 == 4 && hlen == 4) { /* SO_ERROR */
+			int32_t se;
+
+			memcpy(&se, val, 4);
+			if (se != 0)
+				se = (int32_t)-cbc_err(se);
+			memcpy(val, &se, 4);
+		}
+		{
+			uint32_t outlen = (uint32_t)hlen;
+
+			if (outlen > 0 && !CTIL_N(cbc_put)(a3, val, outlen < cap ? outlen : cap))
+				return cbc_err(EFAULT);
+			if (!CTIL_N(cbc_put)(a4, &outlen, 4))
+				return cbc_err(EFAULT);
+		}
+		return 0;
+	}
+	case 75: /* shutdown (fd, how) */
+		if (a1 > 2)
+			return cbc_err(EINVAL);
+		return shutdown((int)a0, a1 == 0 ? SHUT_RD : a1 == 1 ? SHUT_WR : SHUT_RDWR) < 0 ? cbc_err(errno) : 0;
+	case 76: /* getsockname (fd, addr, addrlen_ptr) */
+	case 77: { /* getpeername (fd, addr, addrlen_ptr) */
+		struct sockaddr_storage ss;
+		socklen_t hlen = sizeof ss;
+		int r = k == 76 ? getsockname((int)a0, (struct sockaddr *)&ss, &hlen)
+				: getpeername((int)a0, (struct sockaddr *)&ss, &hlen);
+
+		if (r < 0)
+			return cbc_err(errno);
+		if (!cbc_sockaddr_out(a1, a2, &ss, hlen))
+			return cbc_err(EFAULT);
+		return 0;
+	}
+	case 78: { /* socketpair (domain, type, protocol, sv_ptr) */
+		int nb = 0, ce = 0, d = cbc_sock_domain(a0), t = cbc_sock_type(a1, &nb, &ce);
+		int sv[2];
+		int32_t out[2];
+
+		if (d < 0)
+			return cbc_err(EAFNOSUPPORT);
+		if (t < 0)
+			return cbc_err(ESOCKTNOSUPPORT);
+		if (socketpair(d, t, (int)a2, sv) < 0)
+			return cbc_err(errno);
+		cbc_sock_apply_flags(sv[0], nb, ce);
+		cbc_sock_apply_flags(sv[1], nb, ce);
+		out[0] = (int32_t)sv[0];
+		out[1] = (int32_t)sv[1];
+		if (!CTIL_N(cbc_put)(a3, out, 8)) {
+			close(sv[0]);
+			close(sv[1]);
+			return cbc_err(EFAULT);
+		}
+		return 0;
+	}
+	case 79: { /* getaddrinfo (node, service, hints_ptr, out_buf, out_max) */
+		char node[256], serv[64];
+		const char *np = NULL, *sp = NULL;
+		struct addrinfo hints, *res = NULL, *cur;
+		int32_t hbuf[4];
+		uint32_t count = 0, maxn = (uint32_t)a4;
+		int rc;
+
+		if (a0 != 0) {
+			if (!CTIL_N(cbc_path)(a0, node, sizeof node))
+				return -2; /* EAI_NONAME */
+			np = node;
+		}
+		if (a1 != 0) {
+			if (!CTIL_N(cbc_path)(a1, serv, sizeof serv))
+				return -8; /* EAI_SERVICE */
+			sp = serv;
+		}
+		memset(&hints, 0, sizeof hints);
+		if (a2 != 0) {
+			int d, nb = 0, ce = 0;
+
+			if (!cbc_get(a2, hbuf, 16))
+				return -11; /* EAI_SYSTEM */
+			if (hbuf[0] & 0x1) hints.ai_flags |= AI_PASSIVE;
+			if (hbuf[0] & 0x2) hints.ai_flags |= AI_CANONNAME;
+			if (hbuf[0] & 0x4) hints.ai_flags |= AI_NUMERICHOST;
+			if (hbuf[0] & 0x400) hints.ai_flags |= AI_NUMERICSERV;
+			d = cbc_sock_domain((uint64_t)(uint32_t)hbuf[1]);
+			if (d < 0)
+				return -6; /* EAI_FAMILY */
+			hints.ai_family = d;
+			if (hbuf[2] != 0) {
+				int t = cbc_sock_type((uint64_t)(uint32_t)hbuf[2], &nb, &ce);
+
+				if (t < 0)
+					return -7; /* EAI_SOCKTYPE */
+				hints.ai_socktype = t;
+			}
+			hints.ai_protocol = hbuf[3];
+		}
+		/* Fast path for numeric IPv4/IPv6 + numeric/NULL service (works in static binaries without NSS) */
+		{
+			struct in_addr a4b;
+			struct in6_addr a6b;
+			unsigned long port = 0;
+			int port_ok = 1;
+
+			if (sp && *sp) {
+				char *end = NULL;
+
+				port = strtoul(sp, &end, 10);
+				if (!end || *end != '\0' || port > 65535ul)
+					port_ok = 0;
+			}
+			if (port_ok && np && (hints.ai_family == AF_UNSPEC || hints.ai_family == AF_INET) &&
+			    inet_pton(AF_INET, np, &a4b) == 1) {
+				uint8_t rec[152];
+				struct sockaddr_in sin;
+				int32_t flds[4];
+				uint32_t alen;
+
+				if (maxn > 0) {
+					memset(rec, 0, sizeof rec);
+					memset(&sin, 0, sizeof sin);
+					sin.sin_family = AF_INET;
+					sin.sin_port = htons((uint16_t)port);
+					sin.sin_addr = a4b;
+					flds[0] = 0;
+					flds[1] = 2;
+					flds[2] = hints.ai_socktype ? cbc_sock_type_from_host(hints.ai_socktype) : 1;
+					flds[3] = hints.ai_protocol ? hints.ai_protocol
+								    : (flds[2] == 2 ? IPPROTO_UDP : IPPROTO_TCP);
+					alen = cbc_sockaddr_pack((const struct sockaddr *)&sin, sizeof sin, rec + 24);
+					memcpy(rec + 0, flds, 16);
+					memcpy(rec + 16, &alen, 4);
+					if (!CTIL_N(cbc_put)(a3, rec, sizeof rec))
+						return -11;
+					count = 1;
+				}
+				return (int64_t)count;
+			}
+			if (port_ok && np && (hints.ai_family == AF_UNSPEC || hints.ai_family == AF_INET6) &&
+			    inet_pton(AF_INET6, np, &a6b) == 1) {
+				uint8_t rec[152];
+				struct sockaddr_in6 sin6;
+				int32_t flds[4];
+				uint32_t alen;
+
+				if (maxn > 0) {
+					memset(rec, 0, sizeof rec);
+					memset(&sin6, 0, sizeof sin6);
+					sin6.sin6_family = AF_INET6;
+					sin6.sin6_port = htons((uint16_t)port);
+					sin6.sin6_addr = a6b;
+					flds[0] = 0;
+					flds[1] = 10;
+					flds[2] = hints.ai_socktype ? cbc_sock_type_from_host(hints.ai_socktype) : 1;
+					flds[3] = hints.ai_protocol ? hints.ai_protocol
+								    : (flds[2] == 2 ? IPPROTO_UDP : IPPROTO_TCP);
+					alen = cbc_sockaddr_pack((const struct sockaddr *)&sin6, sizeof sin6, rec + 24);
+					memcpy(rec + 0, flds, 16);
+					memcpy(rec + 16, &alen, 4);
+					if (!CTIL_N(cbc_put)(a3, rec, sizeof rec))
+						return -11;
+					count = 1;
+				}
+				return (int64_t)count;
+			}
+		}
+		rc = getaddrinfo(np, sp, a2 ? &hints : NULL, &res);
+		if (rc != 0)
+			return cbc_gai_err(rc);
+		for (cur = res; cur && count < maxn; cur = cur->ai_next) {
+			uint8_t rec[152];
+			int lf = cbc_sock_domain_from_host(cur->ai_family);
+			uint32_t alen;
+			int32_t flds[4];
+
+			if (lf < 0 || !cur->ai_addr)
+				continue;
+			memset(rec, 0, sizeof rec);
+			alen = cbc_sockaddr_pack(cur->ai_addr, cur->ai_addrlen, rec + 24);
+			if (alen == 0)
+				continue;
+			flds[0] = 0;
+			flds[1] = lf;
+			flds[2] = cbc_sock_type_from_host(cur->ai_socktype);
+			flds[3] = cur->ai_protocol;
+			memcpy(rec + 0, flds, 16);
+			memcpy(rec + 16, &alen, 4);
+			if (!CTIL_N(cbc_put)(a3 + (uint64_t)count * sizeof rec, rec, sizeof rec)) {
+				freeaddrinfo(res);
+				return -11;
+			}
+			count++;
+		}
+		freeaddrinfo(res);
+		return (int64_t)count;
+	}
+	}
+	return cbc_err(ENOSYS);
+}
+
 int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                              uint64_t a5)
 {
@@ -1221,7 +2095,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_process(k, a0, a1, a2);
 	if (k >= 33 && k <= 56)
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 56 reach the host, 0 ends "
+	if (k >= 57 && k <= 79)
+		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 79 reach the host, 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }

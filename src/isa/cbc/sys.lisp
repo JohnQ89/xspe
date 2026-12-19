@@ -117,6 +117,31 @@
 ;;;;  54 ioctl (fd req arg)         -> result
 ;;;;  55 syscall (nr a0..a4)        -> result; portable Linux __NR_* translated to host
 ;;;;  56 pagesize ()                -> host page size in bytes
+;;;;  57 thread-create (fn arg det) -> thread handle (>= 2) or -errno; det 1 detached
+;;;;  58 thread-join (tid rv_ptr)   -> 0; stores 8-byte return value to rv_ptr if non-0
+;;;;  59 thread-detach (tid)        -> 0
+;;;;  60 thread-self ()             -> current thread handle (1 main, >= 2 spawned)
+;;;;  61 futex-wait (addr exp ts f) -> 0 (or -EAGAIN/-ETIMEDOUT/-EINTR);
+;;;;                                   ts 0 infinite, else 16-byte timespec;
+;;;;                                   f 0 relative, 1 abs CLOCK_REALTIME, 2 abs CLOCK_MONOTONIC
+;;;;  62 futex-wake (addr count)    -> woken count
+;;;;  63 getauxval (type)           -> value (AT_PAGESZ 6, AT_HWCAP 16, AT_HWCAP2 26; 0 if absent)
+;;;;  64 socket (dom type proto)    -> fd; Linux AF_*/SOCK_* (incl. NONBLOCK/CLOEXEC)
+;;;;  65 bind (fd addr len)         -> 0; guest sockaddr (Linux family)
+;;;;  66 listen (fd backlog)        -> 0
+;;;;  67 accept (fd addr len_ptr)   -> new fd
+;;;;  68 connect (fd addr len)      -> 0
+;;;;  69 sendto (fd b n f a al)     -> bytes sent; a 0 -> send; Linux MSG_*
+;;;;  70 recvfrom (fd b n f a alp)  -> bytes received; a 0 -> recv
+;;;;  71 sendmsg (fd msghdr flags)  -> bytes sent (native memory)
+;;;;  72 recvmsg (fd msghdr flags)  -> bytes received (native memory)
+;;;;  73 setsockopt (fd l o v n)    -> 0; Linux SOL_SOCKET/IPPROTO_*/SO_*/IP_*/IPV6_*/TCP_*
+;;;;  74 getsockopt (fd l o v np)   -> 0
+;;;;  75 shutdown (fd how)          -> 0; SHUT_RD 0, SHUT_WR 1, SHUT_RDWR 2
+;;;;  76 getsockname (fd a len_ptr) -> 0
+;;;;  77 getpeername (fd a len_ptr) -> 0
+;;;;  78 socketpair (d t p sv_ptr)  -> 0; writes two 32-bit fds to sv_ptr
+;;;;  79 getaddrinfo (n s h out mx) -> count (>= 0) of 152-byte records or negative EAI_*
 ;;;;
 ;;;; A path is a string ending in a zero byte.
 
@@ -179,6 +204,29 @@
 (defconstant +sys-ioctl+ 54)
 (defconstant +sys-syscall+ 55)
 (defconstant +sys-pagesize+ 56)
+(defconstant +sys-thread-create+ 57)
+(defconstant +sys-thread-join+ 58)
+(defconstant +sys-thread-detach+ 59)
+(defconstant +sys-thread-self+ 60)
+(defconstant +sys-futex-wait+ 61)
+(defconstant +sys-futex-wake+ 62)
+(defconstant +sys-getauxval+ 63)
+(defconstant +sys-socket+ 64)
+(defconstant +sys-bind+ 65)
+(defconstant +sys-listen+ 66)
+(defconstant +sys-accept+ 67)
+(defconstant +sys-connect+ 68)
+(defconstant +sys-sendto+ 69)
+(defconstant +sys-recvfrom+ 70)
+(defconstant +sys-sendmsg+ 71)
+(defconstant +sys-recvmsg+ 72)
+(defconstant +sys-setsockopt+ 73)
+(defconstant +sys-getsockopt+ 74)
+(defconstant +sys-shutdown+ 75)
+(defconstant +sys-getsockname+ 76)
+(defconstant +sys-getpeername+ 77)
+(defconstant +sys-socketpair+ 78)
+(defconstant +sys-getaddrinfo+ 79)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)

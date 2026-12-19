@@ -7,10 +7,14 @@
  * What the sys calls cannot do is refused with an errno, and said on stderr
  * one time (tools/xcc/README.md, B3 to B9).
  */
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -19,9 +23,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/auxv.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
@@ -763,3 +770,588 @@ setitimer(int w, const struct itimerval *restrict v, struct itimerval *restrict 
 
 /* POSIX's _exit: the end with no handlers and no flush, as _Exit ([POSIX]) */
 _Noreturn void _exit(int s) { _Exit(s); }
+
+/* ---- auxv (sys 63) ---- */
+
+unsigned long
+getauxval(unsigned long type)
+{
+	long long r = __xcc_sys(XCC_SYS_GETAUXVAL, (long long)type, 0, 0, 0, 0, 0);
+
+	if (r <= 0) {
+		errno = ENOENT;
+		return 0;
+	}
+	return (unsigned long)r;
+}
+
+/* ---- BSD sockets & resolver (B8, sys 64..79) ---- */
+
+uint16_t
+htons(uint16_t x)
+{
+	return (uint16_t)((x >> 8) | (x << 8));
+}
+
+uint16_t
+ntohs(uint16_t x)
+{
+	return htons(x);
+}
+
+uint32_t
+htonl(uint32_t x)
+{
+	return ((x & 0xffu) << 24) | ((x & 0xff00u) << 8) | ((x >> 8) & 0xff00u) | ((x >> 24) & 0xffu);
+}
+
+uint32_t
+ntohl(uint32_t x)
+{
+	return htonl(x);
+}
+
+int
+socket(int domain, int type, int protocol)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SOCKET, domain, type, protocol, 0, 0, 0));
+}
+
+int
+bind(int fd, const struct sockaddr *addr, socklen_t addrlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_BIND, fd, (long long)(uintptr_t)addr, (long long)addrlen, 0, 0, 0));
+}
+
+int
+listen(int fd, int backlog)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_LISTEN, fd, backlog, 0, 0, 0, 0));
+}
+
+int
+accept(int fd, struct sockaddr *restrict addr, socklen_t *restrict addrlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_ACCEPT, fd, (long long)(uintptr_t)addr, (long long)(uintptr_t)addrlen,
+	    0, 0, 0));
+}
+
+int
+connect(int fd, const struct sockaddr *addr, socklen_t addrlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_CONNECT, fd, (long long)(uintptr_t)addr, (long long)addrlen, 0, 0, 0));
+}
+
+ssize_t
+sendto(int fd, const void *buf, size_t len, int flags, const struct sockaddr *addr, socklen_t addrlen)
+{
+	return (ssize_t)proc_ret(__xcc_sys(XCC_SYS_SENDTO, fd, (long long)(uintptr_t)buf, (long long)len, flags,
+	    (long long)(uintptr_t)addr, (long long)addrlen));
+}
+
+ssize_t
+send(int fd, const void *buf, size_t len, int flags)
+{
+	return sendto(fd, buf, len, flags, NULL, 0);
+}
+
+ssize_t
+recvfrom(int fd, void *restrict buf, size_t len, int flags, struct sockaddr *restrict addr, socklen_t *restrict addrlen)
+{
+	return (ssize_t)proc_ret(__xcc_sys(XCC_SYS_RECVFROM, fd, (long long)(uintptr_t)buf, (long long)len, flags,
+	    (long long)(uintptr_t)addr, (long long)(uintptr_t)addrlen));
+}
+
+ssize_t
+recv(int fd, void *buf, size_t len, int flags)
+{
+	return recvfrom(fd, buf, len, flags, NULL, NULL);
+}
+
+ssize_t
+sendmsg(int fd, const struct msghdr *msg, int flags)
+{
+	return (ssize_t)proc_ret(__xcc_sys(XCC_SYS_SENDMSG, fd, (long long)(uintptr_t)msg, flags, 0, 0, 0));
+}
+
+ssize_t
+recvmsg(int fd, struct msghdr *msg, int flags)
+{
+	return (ssize_t)proc_ret(__xcc_sys(XCC_SYS_RECVMSG, fd, (long long)(uintptr_t)msg, flags, 0, 0, 0));
+}
+
+int
+setsockopt(int fd, int level, int optname, const void *optval, socklen_t optlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SETSOCKOPT, fd, level, optname, (long long)(uintptr_t)optval,
+	    (long long)optlen, 0));
+}
+
+int
+getsockopt(int fd, int level, int optname, void *restrict optval, socklen_t *restrict optlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_GETSOCKOPT, fd, level, optname, (long long)(uintptr_t)optval,
+	    (long long)(uintptr_t)optlen, 0));
+}
+
+int
+shutdown(int fd, int how)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SHUTDOWN, fd, how, 0, 0, 0, 0));
+}
+
+int
+getsockname(int fd, struct sockaddr *restrict addr, socklen_t *restrict addrlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_GETSOCKNAME, fd, (long long)(uintptr_t)addr,
+	    (long long)(uintptr_t)addrlen, 0, 0, 0));
+}
+
+int
+getpeername(int fd, struct sockaddr *restrict addr, socklen_t *restrict addrlen)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_GETPEERNAME, fd, (long long)(uintptr_t)addr,
+	    (long long)(uintptr_t)addrlen, 0, 0, 0));
+}
+
+int
+socketpair(int domain, int type, int protocol, int sv[2])
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SOCKETPAIR, domain, type, protocol, (long long)(uintptr_t)sv, 0, 0));
+}
+
+static int
+parse_ipv4(const char *s, uint8_t out[4])
+{
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		unsigned v = 0;
+		int nd = 0;
+
+		if (*s < '0' || *s > '9')
+			return 0;
+		if (*s == '0' && s[1] >= '0' && s[1] <= '9')
+			return 0;
+		while (*s >= '0' && *s <= '9') {
+			v = v * 10u + (unsigned)(*s++ - '0');
+			if (++nd > 3 || v > 255u)
+				return 0;
+		}
+		out[i] = (uint8_t)v;
+		if (i < 3) {
+			if (*s != '.')
+				return 0;
+			s++;
+		}
+	}
+	return *s == '\0';
+}
+
+static int
+hex_val(int c)
+{
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	return -1;
+}
+
+static int
+parse_ipv6(const char *s, uint8_t out[16])
+{
+	uint16_t words[8];
+	int n = 0, dbl = -1;
+
+	memset(words, 0, sizeof words);
+	if (s[0] == ':' && s[1] == ':') {
+		dbl = 0;
+		s += 2;
+		if (*s == '\0') {
+			memset(out, 0, 16);
+			return 1;
+		}
+	} else if (s[0] == ':') {
+		return 0;
+	}
+	while (*s != '\0') {
+		const char *p = s;
+		unsigned v = 0;
+		int nd = 0;
+
+		if (n >= 8)
+			return 0;
+		/* Check for embedded IPv4 tail (e.g. ::ffff:127.0.0.1) */
+		if (n <= 6) {
+			uint8_t v4[4];
+
+			if (parse_ipv4(s, v4)) {
+				words[n++] = (uint16_t)(((unsigned)v4[0] << 8) | v4[1]);
+				words[n++] = (uint16_t)(((unsigned)v4[2] << 8) | v4[3]);
+				s += strlen(s);
+				break;
+			}
+		}
+		while (*p) {
+			int d = hex_val((unsigned char)*p);
+
+			if (d < 0)
+				break;
+			v = (v << 4) | (unsigned)d;
+			if (++nd > 4)
+				return 0;
+			p++;
+		}
+		if (nd == 0)
+			return 0;
+		words[n++] = (uint16_t)v;
+		s = p;
+		if (*s == '\0')
+			break;
+		if (*s != ':')
+			return 0;
+		s++;
+		if (*s == ':') {
+			if (dbl >= 0)
+				return 0;
+			dbl = n;
+			s++;
+			if (*s == '\0')
+				break;
+		} else if (*s == '\0') {
+			return 0;
+		}
+	}
+	if (dbl < 0) {
+		if (n != 8)
+			return 0;
+	} else {
+		int gap = 8 - n, i;
+
+		if (gap <= 0)
+			return 0;
+		for (i = n - 1; i >= dbl; i--)
+			words[i + gap] = words[i];
+		for (i = dbl; i < dbl + gap; i++)
+			words[i] = 0;
+	}
+	{
+		int i;
+
+		for (i = 0; i < 8; i++) {
+			out[2 * i] = (uint8_t)(words[i] >> 8);
+			out[2 * i + 1] = (uint8_t)(words[i] & 0xffu);
+		}
+	}
+	return 1;
+}
+
+int
+inet_pton(int af, const char *restrict src, void *restrict dst)
+{
+	if (af == AF_INET)
+		return parse_ipv4(src, (uint8_t *)dst);
+	if (af == AF_INET6)
+		return parse_ipv6(src, (uint8_t *)dst);
+	errno = EAFNOSUPPORT;
+	return -1;
+}
+
+const char *
+inet_ntop(int af, const void *restrict src, char *restrict dst, socklen_t size)
+{
+	const uint8_t *b = src;
+	char tmp[INET6_ADDRSTRLEN];
+	size_t len;
+
+	if (af == AF_INET) {
+		snprintf(tmp, sizeof tmp, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+	} else if (af == AF_INET6) {
+		uint16_t w[8];
+		int i, best_at = -1, best_len = 0, cur_at = -1, cur_len = 0;
+		char *p = tmp;
+
+		for (i = 0; i < 8; i++)
+			w[i] = (uint16_t)(((unsigned)b[2 * i] << 8) | b[2 * i + 1]);
+		for (i = 0; i < 8; i++) {
+			if (w[i] == 0) {
+				if (cur_at < 0) {
+					cur_at = i;
+					cur_len = 1;
+				} else {
+					cur_len++;
+				}
+				if (cur_len > best_len) {
+					best_at = cur_at;
+					best_len = cur_len;
+				}
+			} else {
+				cur_at = -1;
+				cur_len = 0;
+			}
+		}
+		if (best_len < 2)
+			best_at = -1;
+		for (i = 0; i < 8; ) {
+			if (i == best_at) {
+				*p++ = ':';
+				*p++ = ':';
+				i += best_len;
+				continue;
+			}
+			if (i > 0 && !(best_at >= 0 && i == best_at + best_len))
+				*p++ = ':';
+			p += snprintf(p, (size_t)(tmp + sizeof tmp - p), "%x", (unsigned)w[i]);
+			i++;
+		}
+		*p = '\0';
+	} else {
+		errno = EAFNOSUPPORT;
+		return NULL;
+	}
+	len = strlen(tmp) + 1;
+	if ((size_t)size < len) {
+		errno = ENOSPC;
+		return NULL;
+	}
+	memcpy(dst, tmp, len);
+	return dst;
+}
+
+in_addr_t
+inet_addr(const char *cp)
+{
+	struct in_addr a;
+
+	if (inet_pton(AF_INET, cp, &a) != 1)
+		return INADDR_NONE;
+	return a.s_addr;
+}
+
+char *
+inet_ntoa(struct in_addr in)
+{
+	static char buf[INET_ADDRSTRLEN];
+
+	(void)inet_ntop(AF_INET, &in, buf, sizeof buf);
+	return buf;
+}
+
+int
+getaddrinfo(const char *restrict node, const char *restrict service, const struct addrinfo *restrict hints,
+            struct addrinfo **restrict res)
+{
+	struct {
+		int32_t flags, family, socktype, protocol;
+		uint32_t addrlen, pad;
+		uint8_t addr[128];
+	} recs[32];
+	int32_t hbuf[4];
+	long long n, i;
+	struct addrinfo *head = NULL, **tail = &head;
+
+	*res = NULL;
+	if (hints != NULL) {
+		hbuf[0] = hints->ai_flags;
+		hbuf[1] = hints->ai_family;
+		hbuf[2] = hints->ai_socktype;
+		hbuf[3] = hints->ai_protocol;
+	}
+	n = __xcc_sys(XCC_SYS_GETADDRINFO, (long long)(uintptr_t)node, (long long)(uintptr_t)service,
+	    hints ? (long long)(uintptr_t)hbuf : 0, (long long)(uintptr_t)recs, 32, 0);
+	if (n < 0)
+		return (int)n;
+	if (n == 0)
+		return EAI_NONAME;
+	for (i = 0; i < n; i++) {
+		struct addrinfo *ai = calloc(1, sizeof *ai + sizeof(struct sockaddr_storage));
+
+		if (ai == NULL) {
+			freeaddrinfo(head);
+			return EAI_MEMORY;
+		}
+		ai->ai_flags = recs[i].flags;
+		ai->ai_family = recs[i].family;
+		ai->ai_socktype = recs[i].socktype;
+		ai->ai_protocol = recs[i].protocol;
+		ai->ai_addrlen = recs[i].addrlen;
+		ai->ai_addr = (struct sockaddr *)(void *)(ai + 1);
+		memcpy(ai->ai_addr, recs[i].addr, recs[i].addrlen <= 128 ? recs[i].addrlen : 128);
+		*tail = ai;
+		tail = &ai->ai_next;
+	}
+	*res = head;
+	return 0;
+}
+
+void
+freeaddrinfo(struct addrinfo *res)
+{
+	while (res != NULL) {
+		struct addrinfo *next = res->ai_next;
+
+		free(res);
+		res = next;
+	}
+}
+
+const char *
+gai_strerror(int errcode)
+{
+	switch (errcode) {
+	case 0: return "Success";
+	case EAI_BADFLAGS: return "Bad value for ai_flags";
+	case EAI_NONAME: return "Name or service not known";
+	case EAI_AGAIN: return "Temporary failure in name resolution";
+	case EAI_FAIL: return "Non-recoverable failure in name resolution";
+	case EAI_NODATA: return "No address associated with hostname";
+	case EAI_FAMILY: return "ai_family not supported";
+	case EAI_SOCKTYPE: return "ai_socktype not supported";
+	case EAI_SERVICE: return "Servname not supported for ai_socktype";
+	case EAI_MEMORY: return "Memory allocation failure";
+	case EAI_SYSTEM: return "System error";
+	case EAI_OVERFLOW: return "Argument buffer overflow";
+	default: return "Unknown error";
+	}
+}
+
+int
+getnameinfo(const struct sockaddr *restrict addr, socklen_t addrlen, char *restrict host, socklen_t hostlen,
+            char *restrict serv, socklen_t servlen, int flags)
+{
+	uint16_t port = 0;
+
+	(void)flags;
+	if (addr == NULL)
+		return EAI_FAIL;
+	if (addr->sa_family == AF_INET) {
+		const struct sockaddr_in *sin = (const struct sockaddr_in *)(const void *)addr;
+
+		if (addrlen < sizeof *sin)
+			return EAI_FAIL;
+		port = ntohs(sin->sin_port);
+		if (host != NULL && hostlen > 0) {
+			if (inet_ntop(AF_INET, &sin->sin_addr, host, hostlen) == NULL)
+				return EAI_OVERFLOW;
+		}
+	} else if (addr->sa_family == AF_INET6) {
+		const struct sockaddr_in6 *sin6 = (const struct sockaddr_in6 *)(const void *)addr;
+
+		if (addrlen < sizeof *sin6)
+			return EAI_FAIL;
+		port = ntohs(sin6->sin6_port);
+		if (host != NULL && hostlen > 0) {
+			if (inet_ntop(AF_INET6, &sin6->sin6_addr, host, hostlen) == NULL)
+				return EAI_OVERFLOW;
+		}
+	} else {
+		return EAI_FAMILY;
+	}
+	if (serv != NULL && servlen > 0) {
+		int k = snprintf(serv, (size_t)servlen, "%u", (unsigned)port);
+
+		if (k < 0 || (socklen_t)k >= servlen)
+			return EAI_OVERFLOW;
+	}
+	return 0;
+}
+
+int
+select(int nfds, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict efds, struct timeval *restrict tv)
+{
+	struct pollfd pfd[FD_SETSIZE];
+	int n = 0, fd, timeout = -1, r, ready = 0;
+
+	if (nfds < 0 || nfds > FD_SETSIZE) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (tv != NULL) {
+		if (tv->tv_sec < 0 || tv->tv_usec < 0 || tv->tv_usec >= 1000000) {
+			errno = EINVAL;
+			return -1;
+		}
+		{
+			long long ms = (long long)tv->tv_sec * 1000 + (tv->tv_usec + 999) / 1000;
+
+			timeout = ms > 0x7fffffffLL ? 0x7fffffff : (int)ms;
+		}
+	}
+	for (fd = 0; fd < nfds; fd++) {
+		short ev = 0;
+
+		if (rfds && FD_ISSET(fd, rfds)) ev |= POLLIN;
+		if (wfds && FD_ISSET(fd, wfds)) ev |= POLLOUT;
+		if (efds && FD_ISSET(fd, efds)) ev |= POLLPRI;
+		if (ev != 0) {
+			pfd[n].fd = fd;
+			pfd[n].events = ev;
+			pfd[n].revents = 0;
+			n++;
+		}
+	}
+	r = poll(pfd, (nfds_t)n, timeout);
+	if (r < 0)
+		return -1;
+	if (rfds) FD_ZERO(rfds);
+	if (wfds) FD_ZERO(wfds);
+	if (efds) FD_ZERO(efds);
+	for (fd = 0; fd < n; fd++) {
+		short rev = pfd[fd].revents;
+
+		if (rev & POLLNVAL) {
+			errno = EBADF;
+			return -1;
+		}
+		if (rfds && (pfd[fd].events & POLLIN) && (rev & (POLLIN | POLLHUP | POLLERR))) {
+			FD_SET(pfd[fd].fd, rfds);
+			ready++;
+		}
+		if (wfds && (pfd[fd].events & POLLOUT) && (rev & (POLLOUT | POLLERR))) {
+			FD_SET(pfd[fd].fd, wfds);
+			ready++;
+		}
+		if (efds && (pfd[fd].events & POLLPRI) && (rev & POLLPRI)) {
+			FD_SET(pfd[fd].fd, efds);
+			ready++;
+		}
+	}
+	return ready;
+}
+
+#ifndef SIG_SETMASK
+#define SIG_SETMASK 2
+#endif
+
+int
+pselect(int nfds, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict efds,
+        const struct timespec *restrict ts, const sigset_t *restrict sigmask)
+{
+	struct timeval tv, *tvp = NULL;
+	sigset_t old;
+	int r;
+
+	if (ts != NULL) {
+		if (ts->tv_sec < 0 || ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) {
+			errno = EINVAL;
+			return -1;
+		}
+		tv.tv_sec = ts->tv_sec;
+		tv.tv_usec = (suseconds_t)((ts->tv_nsec + 999) / 1000);
+		if (tv.tv_usec >= 1000000) {
+			tv.tv_sec++;
+			tv.tv_usec -= 1000000;
+		}
+		tvp = &tv;
+	}
+	if (sigmask != NULL)
+		sigprocmask(SIG_SETMASK, sigmask, &old);
+	r = select(nfds, rfds, wfds, efds, tvp);
+	if (sigmask != NULL) {
+		int e = errno;
+
+		sigprocmask(SIG_SETMASK, &old, NULL);
+		errno = e;
+	}
+	return r;
+}
