@@ -57,6 +57,7 @@
              (f-msg2  (x86f-index (x86-form-named (getf strat :msg2))))
              (req (x86-sha-plan-req plan))
              (pad (max 0 (getf plan :pad 0)))
+             (lalign (max 0 (getf plan :loop-align 0)))
              (buf (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
              (pos 0)
              ;; Helper DEFINSN form indices
@@ -122,8 +123,9 @@
           (em f-punpckl 1 3)        ; state0 = (F, E, B, A)
           (em f-movdqa 2 4)
           (em f-punpckh 2 3)        ; state1 = (H, G, D, C)
-          ;; Optional loop-entry alignment padding from cost model
+          ;; Optional loop-entry alignment padding from cost model & hot-section-loop-align
           (dotimes (p pad) (declare (ignore p)) (em f-nop 0 0))
+          (setq pos (x86-align-loop-header buf pos lalign))
           ;; Main 64-byte block loop
           (let ((block-loop pos))
             (em f-movdqa 8 1)       ; save state0
@@ -245,6 +247,7 @@
              (f-msg2  (x86f-index (x86-form-named (getf strat :msg2))))
              (req (x86-sha-plan-req plan))
              (pad (max 0 (getf plan :pad 0)))
+             (lalign (max 0 (getf plan :loop-align 0)))
              (buf (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
              (pos 0)
              ;; Helper DEFINSN form indices
@@ -296,6 +299,7 @@
           (em f-pshufd 1 1 0 #x1B)
           ;; Optional loop-entry alignment padding
           (dotimes (p pad) (declare (ignore p)) (em f-nop 0 0))
+          (setq pos (x86-align-loop-header buf pos lalign))
           ;; Main 64-byte block loop
           (let ((block-loop pos))
             (em f-movdqa 7 0)       ; save abcd

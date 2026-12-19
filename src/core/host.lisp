@@ -115,6 +115,39 @@
      (dolist (n ',names) (pushnew n *ctil-storeless-hosts*))
      nil))
 
+;; Declarative section placement & alignment hints for lowered C (core:hot-section-placement):
+;;   *ctil-hot-fns*        : functions explicitly marked hot for L1i .stext placement ((sym . align) ...)
+;;   *ctil-cold-fns*       : functions explicitly marked cold/noinline (traps, error/diagnostic paths)
+;;   *ctil-aligned-globals*: static data/code-pool globals aligned to N bytes ((sym . align) ...)
+(defvar *ctil-hot-fns* nil
+  "Functions explicitly marked hot for solver-driven .stext placement: ((sym . align-bytes) ...).")
+
+(defvar *ctil-cold-fns* nil
+  "Functions explicitly marked cold/noinline (error, trap, fallback, diagnostic helpers).")
+
+(defvar *ctil-aligned-globals* nil
+  "Globals declared with explicit cache-line alignment: ((sym . align-bytes) ...).")
+
+(defmacro define-hot (name &key (align 64))
+  "Mark NAME hot for L1i .stext placement with ALIGN-byte entry alignment (checked against L1i budget)."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *ctil-hot-fns* (cons (cons ',name ,align)
+                                (remove ',name *ctil-hot-fns* :key #'car)))
+     ',name))
+
+(defmacro define-cold (&rest names)
+  "Mark NAMES cold/noinline so the C compiler outlines them out of hot L1i paths."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (n ',names) (pushnew n *ctil-cold-fns*))
+     nil))
+
+(defmacro define-aligned (name &optional (align 64))
+  "Align the lowered C storage of global NAME to ALIGN bytes (power of two, e.g. 64-byte cache line)."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *ctil-aligned-globals* (cons (cons ',name ,align)
+                                        (remove ',name *ctil-aligned-globals* :key #'car)))
+     ',name))
+
 ;; Declarative platform settings: each subsystem declares the settings its resolute reads, right beside its
 ;; defhosts, optionally gated by :when against defmodel build (host-setting-active-p in model.lisp). Each is an
 ;; option of the binary: DEFINE-MACHINE-OPTIONS collects active-host-settings at build time as cli.lisp's

@@ -23,7 +23,8 @@
             port-bottleneck-cycles expand-pipeline-lanes pipeline-schedule-order
             pipeline-simulate pipeline-stall-cycles loop-port-work-cycles
             port-regplace-eval co-solve-port-regplace select-optimal-loop-plan
-            cacheline-overread-safe-p tail-strategy-cost hot-section-placement))
+            cacheline-overread-safe-p tail-strategy-cost hot-section-placement
+            hot-section-classify-body hot-section-loop-align))
 
   (defconstant +portcost-exact-limit+ 14
     "Maximum distinct port equivalence classes for exact subset enumeration.")
@@ -1632,6 +1633,7 @@
            (cold-sec (or (getf kernel :cold-section-name) ".text"))
            (align-win (model-prop model :branch-align-window))
            (align-bytes (max 16 align-win (if (plusp icache-line) (min 32 icache-line) 16)))
+           (entry-align-bytes (max align-bytes (if (plusp icache-line) icache-line 64)))
            (place-hot (and hot-p (plusp loop-bytes) fits-icache fits-uop))
            (reason (cond
                      ((not hot-p) :not-hot)
@@ -1653,4 +1655,65 @@
             :uop-tier uop-tier
             :uop-budget uop-budget
             :fits-uop fits-uop
-            :align-bytes align-bytes))))
+            :align-bytes align-bytes
+            :uop-cache-align-bytes align-bytes
+            :entry-align-bytes entry-align-bytes)))
+
+  (defun hot-section-classify-body (model &key (loops 0) (ops 0) (host-calls 0) (text-host-calls 0)
+                                               (bytes 0) (uops 0) hot-hint cold-hint
+                                               (icache-budget-frac 0.25d0)
+                                               (uop-budget-frac 0.50d0))
+    "Classify a lowered function body into :hot (.stext + L1i cache-line entry alignment),
+     :cold (out-of-line cold/noinline), or :default (.text) using MODEL's HOT-SECTION-PLACEMENT
+     budgets. Cold text-I/O helpers (TEXT-HOST-CALLS > 0, LOOPS = 0) and explicit COLD-HINT go
+     :cold; compute loops without text-I/O (or explicit HOT-HINT) that fit the L1i and uop-cache
+     budgets go :hot; oversized bodies or mixed loop+print harnesses stay :default so they never
+     thrash the hot instruction cache section."
+    (let* ((est-bytes (if (plusp bytes) bytes (max 0 (* (max ops uops) 4))))
+           (est-uops (if (plusp uops) uops (max 0 ops)))
+           (pl (hot-section-placement model (list :bytes (max 1 est-bytes) :uops (max 1 est-uops))
+                                      :k 1
+                                      :icache-budget-frac icache-budget-frac
+                                      :uop-budget-frac uop-budget-frac
+                                      :hot-p (or hot-hint (and (plusp loops) (zerop text-host-calls))))))
+      (cond
+        (cold-hint
+         (list :tier :cold :section ".text.unlikely" :entry-align-bytes 0
+               :loop-align-bytes 0 :reason :explicit-cold :placement pl))
+        ((and (plusp text-host-calls) (zerop loops))
+         (list :tier :cold :section ".text.unlikely" :entry-align-bytes 0
+               :loop-align-bytes 0 :reason :cold-text-io :placement pl))
+        ((and (zerop loops) (zerop ops) (plusp host-calls) (not hot-hint))
+         (list :tier :cold :section ".text.unlikely" :entry-align-bytes 0
+               :loop-align-bytes 0 :reason :cold-host-stub :placement pl))
+        ((and (eq (getf pl :placement) :hot) (or hot-hint (plusp est-bytes)))
+         (list :tier :hot
+               :section (getf pl :section)
+               :entry-align-bytes (getf pl :entry-align-bytes)
+               :loop-align-bytes (getf pl :align-bytes)
+               :uop-cache-align-bytes (getf pl :uop-cache-align-bytes)
+               :reason (if hot-hint :explicit-hot :fits-hot)
+               :placement pl))
+        (t
+         (list :tier :default
+               :section ".text"
+               :entry-align-bytes 0
+               :loop-align-bytes 0
+               :reason (if (and (plusp text-host-calls) (plusp loops))
+                           :mixed-text-io
+                           (getf pl :reason))
+               :placement pl)))))
+
+  (defun hot-section-loop-align (model loop-bytes loop-uops &key (icache-budget-frac 0.25d0)
+                                                                 (uop-budget-frac 0.50d0))
+    "Return (values loop-align-bytes place-p placement) for an emitted machine-code loop of
+     LOOP-BYTES bytes and LOOP-UOPS uops on MODEL. Returns non-zero alignment (e.g. 32 bytes)
+     only when HOT-SECTION-PLACEMENT confirms the loop fits the uop-cache and L1i budgets."
+    (let* ((pl (hot-section-placement model (list :bytes (max 0 loop-bytes)
+                                                  :uops (max 0 loop-uops))
+                                      :k 1
+                                      :icache-budget-frac icache-budget-frac
+                                      :uop-budget-frac uop-budget-frac
+                                      :hot-p t))
+           (ok (eq (getf pl :placement) :hot)))
+      (values (if ok (getf pl :align-bytes) 0) ok pl))))

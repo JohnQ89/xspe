@@ -477,4 +477,52 @@
               (getf p-ind :prefetch-mode) (getf p-ind :prefetch-distance)
               (round (* 100.0d0 (getf p-ind :total-cpi)))))))
 
+;;; 10. HOT-SECTION-CLASSIFY-BODY, HOT-SECTION-LOOP-ALIGN & declarative section hints across all 7 CPUs.
+(dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+  (let ((c-tiny  (hot-section-classify-body m :loops 1 :ops 14 :bytes 96 :uops 14))
+        (c-hot   (hot-section-classify-body m :loops 2 :ops 80 :bytes 640 :uops 96))
+        (c-cold  (hot-section-classify-body m :loops 0 :ops 12 :text-host-calls 3 :bytes 160 :uops 20))
+        (c-mix   (hot-section-classify-body m :loops 2 :ops 80 :text-host-calls 2 :bytes 640 :uops 96))
+        (c-big   (hot-section-classify-body m :loops 2 :ops 4000 :bytes 20000 :uops 6000)))
+    ;; 14-uop tight loop fits every model (including core2's 18-uop loop buffer) at 64B entry / 32B uop-cache align.
+    (unless (and (eq (getf c-tiny :tier) :hot)
+                 (string= (getf c-tiny :section) ".stext")
+                 (= (getf c-tiny :entry-align-bytes) 64)
+                 (= (getf c-tiny :uop-cache-align-bytes) 32))
+      (error "~S tiny tight loop should classify :hot .stext entry=64 uop-align=32: ~S" m c-tiny))
+    ;; 96-uop loop fits uop-cache / large-icache CPUs, while core2 (18-uop) & a57 (16-uop) loop buffers reject it.
+    (if (member m '(:core2 :a57))
+        (unless (and (eq (getf c-hot :tier) :default) (eq (getf c-hot :reason) :exceeds-loop-buffer))
+          (error "~S 96-uop loop should exceed small loop buffer: ~S" m c-hot))
+        (unless (and (eq (getf c-hot :tier) :hot)
+                     (string= (getf c-hot :section) ".stext")
+                     (= (getf c-hot :entry-align-bytes) 64)
+                     (= (getf c-hot :uop-cache-align-bytes) 32))
+          (error "~S 96-uop loop should classify :hot .stext entry=64 uop-align=32: ~S" m c-hot)))
+    (unless (eq (getf c-cold :tier) :cold)
+      (error "~S pure text-IO helper should classify :cold: ~S" m c-cold))
+    (unless (eq (getf c-mix :tier) :default)
+      (error "~S mixed loop+text-IO harness should stay :default: ~S" m c-mix))
+    (unless (eq (getf c-big :tier) :default)
+      (error "~S oversized loop should stay :default: ~S" m c-big))
+    (multiple-value-bind (la-fit ok-fit) (hot-section-loop-align m 96 14)
+      (multiple-value-bind (la-big ok-big) (hot-section-loop-align m 20000 6000)
+        (unless (and ok-fit (= la-fit 32) (not ok-big) (zerop la-big))
+          (error "~S hot-section-loop-align mismatch: fit=(~S ~S) big=(~S ~S)"
+                 m la-fit ok-fit la-big ok-big))
+        (format t "STEXT-CLS ~S tiny=~A(entry=~D,uop32=~D) med=~S cold=~S mix=~S big=~S~%"
+                m (getf c-tiny :section) (getf c-tiny :entry-align-bytes) la-fit
+                (getf c-hot :tier) (getf c-cold :tier) (getf c-mix :tier) (getf c-big :tier))))))
+
+;; Declarative define-hot / define-cold / define-aligned registries in core:host.lisp
+(let ((*ctil-hot-fns* nil) (*ctil-cold-fns* nil) (*ctil-aligned-globals* nil))
+  (eval '(define-hot test-hot-loop :align 64))
+  (eval '(define-cold test-cold-err))
+  (eval '(define-aligned *test-code-pool* 64))
+  (unless (and (equal (assoc 'test-hot-loop *ctil-hot-fns*) '(test-hot-loop . 64))
+               (member 'test-cold-err *ctil-cold-fns*)
+               (equal (assoc '*test-code-pool* *ctil-aligned-globals*) '(*test-code-pool* . 64)))
+    (error "declarative hot/cold/aligned registries failed: ~S ~S ~S"
+           *ctil-hot-fns* *ctil-cold-fns* *ctil-aligned-globals*)))
+
 (format t "portcost ok~%")

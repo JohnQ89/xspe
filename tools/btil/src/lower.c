@@ -620,6 +620,8 @@ typedef struct spec {
 	int pgtab;      /* its DEFINE-PAGED cache is declared (lw_call) */
 	char *par;      /* the functions its independent loops' workers run (lw_independent), before it */
 	struct pfacts *facts; /* what its body does, counted as it was lowered (pf_..., lw_independent) */
+	int has_text_host;    /* directly calls text/diagnostic output hosts (*CTIL-TEXT-HOSTS* / format) */
+	int sec_cls;          /* solver section placement: 0 default (.text), 1 hot (.stext), -1 cold */
 	struct spec *next;
 } spec;
 
@@ -3125,6 +3127,8 @@ static cv lw_progn(fctx *c, L body, int want)
 		int last;
 		/* a run of output forms: one form (docs/ctil.md, "Text"), the same object on each pass */
 		if (text_form_p(CAR(body))) {
+			if (c->sp)
+				c->sp->has_text_host = 1;
 			L m = memo_get(body, 20), e;
 			if (m == ABSENT) {
 				for (e = body; CONSP(e) && text_form_p(CAR(e)); e = CDR(e))
@@ -3887,6 +3891,8 @@ static cv lw_host_call(fctx *c, L h, L form)
 	if (n != list_length(params))
 		ctil_error(form, "host function %s takes %d arguments", SYM_NAME(CAR(h)), list_length(params));
 	pf_add(PF_HOST, 1);
+	if (c->sp && (text_host_p(CAR(h)) || !strcmp(SYM_NAME(CAR(h)), "HOST-WRITE-BUF")))
+		c->sp->has_text_host = 1;
 	{
 		const char *hn = SYM_NAME(CAR(h));
 		if (!strncmp(hn, "HOST-", 5))
@@ -4562,6 +4568,8 @@ static cv lw_one(fctx *c, L form, int want)
 			}
 		}
 		if (text_form_p(form)) {
+			if (c->sp)
+				c->sp->has_text_host = 1;
 			L m = memo_get(form, 21);
 			if (m == ABSENT) {
 				m = text_rewrite(list1(form));
@@ -7432,7 +7440,7 @@ static void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
 	par_out = save_par;
 	if (par_out) {
 		sb_add(par_out, sb.p);
-		sb_printf(par_out, "static void %s(void *p_, uint32_t i_)\n{\n\tstruct %s *x_ = p_;\n", fname, sname);
+		sb_printf(par_out, "CTIL_HOT_SECTION static void %s(void *p_, uint32_t i_)\n{\n\tstruct %s *x_ = p_;\n", fname, sname);
 		sb_add(par_out, fb.p ? fb.p : "");
 		sb_add(par_out, "\t(void)x_;\n}\n\n");
 	}
@@ -10014,6 +10022,7 @@ static void lower_spec(spec *s)
 		indep_depth = 0;
 		/* the facts of this iteration's body: the last iteration's stay */
 		memset(s->facts, 0, sizeof *s->facts);
+		s->has_text_host = 0;
 		pf_cur = s->facts;
 		pf_depth = 0;
 		pf_mult = 1;
@@ -11041,6 +11050,173 @@ static void emit_engine(FILE *out, const char *engine, L *syms, L *cnames, spec 
 			low, up, base ? base + 1 : path, hex, n);
 }
 
+/* ---- Solver-driven hot-section (.stext) & cold-helper placement (core:hot-section-placement) ---- */
+
+static int core_list_has(const char *varname, L sym)
+{
+	L vs = sym_in("CORE", varname), l;
+	if (vs == ABSENT || !(SYM_FLAGS(vs) & SF_BOUND))
+		return 0;
+	for (l = SYM_VALUE(vs); CONSP(l); l = CDR(l))
+		if (CAR(l) == sym)
+			return 1;
+	return 0;
+}
+
+static int core_alist_u32(const char *varname, L sym, uint32_t *out)
+{
+	L vs = sym_in("CORE", varname), l;
+	if (vs == ABSENT || !(SYM_FLAGS(vs) & SF_BOUND))
+		return 0;
+	for (l = SYM_VALUE(vs); CONSP(l); l = CDR(l)) {
+		L e = CAR(l);
+		if (CONSP(e) && CAR(e) == sym) {
+			L v = CDR(e);
+			if (out) {
+				int64_t iv_v = 0;
+				if (INTP(v) && iv_fits_i64(INT_IV(v)))
+					iv_v = iv_to_i64(INT_IV(v));
+				*out = iv_v > 0 && iv_v <= 4096 ? (uint32_t)iv_v : 0u;
+			}
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static uint32_t model_l1i_bytes(void)
+{
+	L cpu = sym_in("CORE", "*COST-CPU*");
+	L mods = sym_in("CORE", "*MODELS*");
+	if (cpu == ABSENT || mods == ABSENT)
+		return 32768u;
+	if (!(SYM_FLAGS(cpu) & SF_BOUND) || !(SYM_FLAGS(mods) & SF_BOUND))
+		return 32768u;
+	L name = SYM_VALUE(cpu), l;
+	if (!SYMBOLP(name))
+		return 32768u;
+	for (l = SYM_VALUE(mods); CONSP(l); l = CDR(l)) {
+		L e = CAR(l);
+		if (CONSP(e) && SYMBOLP(CAR(e)) && !strcmp(SYM_NAME(CAR(e)), SYM_NAME(name))) {
+			L p = CDR(e);
+			while (CONSP(p) && CONSP(CDR(p))) {
+				if (SYMBOLP(CAR(p)) && !strcmp(SYM_NAME(CAR(p)), "ICACHE-BYTES")) {
+					L val = CAR(CDR(p));
+					if (INTP(val) && iv_fits_i64(INT_IV(val))) {
+						int64_t v = iv_to_i64(INT_IV(val));
+						if (v >= 4096 && v <= 1048576)
+							return (uint32_t)v;
+					}
+					break;
+				}
+				p = CDR(CDR(p));
+			}
+			break;
+		}
+	}
+	return 32768u;
+}
+
+typedef struct hot_cand {
+	spec *s;
+	uint64_t score;
+	uint32_t est_bytes;
+} hot_cand;
+
+static int hot_cand_cmp(const void *a, const void *b)
+{
+	const hot_cand *x = a, *y = b;
+	if (x->score != y->score)
+		return x->score > y->score ? -1 : 1;
+	if (x->s->id != y->s->id)
+		return x->s->id < y->s->id ? -1 : 1;
+	return 0;
+}
+
+static void assign_spec_sections(spec **esps, L *ecnames, int nent)
+{
+	uint32_t icache = model_l1i_bytes();
+	uint32_t total_budget = (icache * 3u) / 4u; /* 75% of L1i (24 KiB on 32 KiB L1i) */
+	uint32_t per_fn_budget = icache / 4u;       /* 25% of L1i (core:hot-section-placement) */
+	uint32_t uop_budget = 2048u;                /* uop-cache budget (core:hot-section-placement) */
+	size_t ncand = 0, cap = 0;
+	hot_cand *cands = NULL;
+	spec *s;
+	for (s = specs; s; s = s->next) {
+		int is_main = 0, k, d;
+		int is_cold = core_list_has("*CTIL-COLD-FNS*", s->sym);
+		int is_hot = core_alist_u32("*CTIL-HOT-FNS*", s->sym, NULL);
+		uint64_t loops = 0, total_ops = 0, loop_ops = 0;
+		size_t clen = s->code ? strlen(s->code) : 0;
+		uint32_t est_bytes = (uint32_t)(clen / 12u) + 32u;
+		uint32_t est_uops;
+		for (k = 0; k < nent; k++) {
+			if (esps[k] == s && !strcmp(STR_P(ecnames[k]), "main")) {
+				is_main = 1;
+				break;
+			}
+		}
+		if (s->facts) {
+			for (d = 0; d < PF_DEPTHS; d++)
+				loops += s->facts->n[PF_LOOP][d];
+			for (k = 0; k < PF_CLASSES; k++) {
+				if (k == PF_CALL || k == PF_HOST || k == PF_LOOP)
+					continue;
+				uint64_t d0 = s->facts->n[k][0];
+				uint64_t d1 = s->facts->n[k][1];
+				uint64_t d2 = s->facts->n[k][2];
+				total_ops += d0 + d1 + d2;
+				loop_ops += d0 + 4u * d1 + 16u * d2;
+			}
+		}
+		est_uops = (uint32_t)(total_ops + loops * 4u + 8u);
+		s->sec_cls = 0;
+		if (is_cold || (s->has_text_host && loops == 0 && !is_hot)) {
+			s->sec_cls = -1;
+			continue;
+		}
+		if ((is_hot || (!is_main && !s->has_text_host && loops > 0)) &&
+		    est_bytes <= per_fn_budget && est_uops <= uop_budget) {
+			uint64_t score = (is_hot ? (UINT64_C(1) << 48) : UINT64_C(0)) +
+					 ((loop_ops + 1u) * 256u) / (est_bytes ? est_bytes : 1u);
+			if (ncand == cap) {
+				cap = cap ? cap * 2 : 32;
+				cands = realloc(cands, cap * sizeof *cands);
+				if (!cands) {
+					fputs("ctil: out of memory\n", stderr);
+					exit(2);
+				}
+			}
+			cands[ncand].s = s;
+			cands[ncand].score = score;
+			cands[ncand].est_bytes = est_bytes;
+			ncand++;
+		}
+	}
+	if (ncand > 1)
+		qsort(cands, ncand, sizeof *cands, hot_cand_cmp);
+	{
+		uint32_t used = 0;
+		size_t i;
+		for (i = 0; i < ncand; i++) {
+			if (used + cands[i].est_bytes <= total_budget) {
+				cands[i].s->sec_cls = 1;
+				used += cands[i].est_bytes;
+			}
+		}
+	}
+	free(cands);
+}
+
+static const char *spec_sec_attr(const spec *s)
+{
+	if (s->sec_cls < 0)
+		return "CTIL_COLD_FN ";
+	if (s->sec_cls > 0)
+		return "CTIL_HOT_SECTION ";
+	return "";
+}
+
 void lower_program(FILE *out, const char *resolutes, const char *engine)
 {
 	lower_syms_init();
@@ -11109,6 +11285,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		addr_entries = NIL;
 		return;
 	}
+	assign_spec_sections(esps, ecnames, nent);
 	for (k = 0; k < nent; k++) {
 		spec *sp = esps[k];
 		L cname = ecnames[k];
@@ -11187,18 +11364,26 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	fputs(wprotos.p ? wprotos.p : "", out);
 	free(wprotos.p);
 	for (s = specs; s; s = s->next)
-		fprintf(out, "%s;\n", s->proto);
+		fprintf(out, "%s%s;\n", spec_sec_attr(s), s->proto);
 	fprintf(out, "\n");
 	for (g = gvars; g; g = g->next) {
 		sbuf b = {0, 0, 0};
+		uint32_t galign = 0;
+		char abuf[32];
+		const char *apfx = "";
+		if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
+		    galign >= 8u && (galign & (galign - 1u)) == 0u) {
+			snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
+			apfx = abuf;
+		}
 		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
 			sbuf z = {0, 0, 0};
 			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
 					 g->t, ABSENT, 0, g->sym) >= 0) {
 				if (g->t->k == LT_STRUCT)
-					fprintf(out, "static struct %s %s;\n", mangle("s_", g->t->sname), g->cname);
+					fprintf(out, "%sstatic struct %s %s;\n", apfx, mangle("s_", g->t->sname), g->cname);
 				else
-					fprintf(out, "static %s %s[%ld];\n",
+					fprintf(out, "%sstatic %s %s[%ld];\n", apfx,
 						g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 									   : lt_ctype(g->t->elem),
 						g->cname, g->t->n);
@@ -11211,9 +11396,9 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
 			/* one {0}: no compiler asks for more braces around an all-zero aggregate */
 			if (g->t->k == LT_STRUCT)
-				fprintf(out, "static struct %s %s = {0};\n", mangle("s_", g->t->sname), g->cname);
+				fprintf(out, "%sstatic struct %s %s = {0};\n", apfx, mangle("s_", g->t->sname), g->cname);
 			else
-				fprintf(out, "static %s %s[%ld] = {0};\n",
+				fprintf(out, "%sstatic %s %s[%ld] = {0};\n", apfx,
 					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 								   : lt_ctype(g->t->elem),
 					g->cname, g->t->n);
@@ -11221,14 +11406,14 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		}
 		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
 		if (g->t->k == LT_STRUCT)
-			fprintf(out, "static struct %s %s = %s;\n", mangle("s_", g->t->sname), g->cname, b.p);
+			fprintf(out, "%sstatic struct %s %s = %s;\n", apfx, mangle("s_", g->t->sname), g->cname, b.p);
 		else if (g->t->k == LT_ARRAY)
-			fprintf(out, "static %s %s[%ld] = %s;\n",
+			fprintf(out, "%sstatic %s %s[%ld] = %s;\n", apfx,
 				g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 							   : lt_ctype(g->t->elem),
 				g->cname, g->t->n, b.p);
 		else
-			fprintf(out, "static %s %s = %s;\n", lt_ctype(g->t), g->cname, b.p);
+			fprintf(out, "%sstatic %s %s = %s;\n", apfx, lt_ctype(g->t), g->cname, b.p);
 		free(b.p);
 	}
 	if (ginit.p) {
@@ -11244,7 +11429,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	for (s = specs; s; s = s->next) {
 		if (s->par)
 			fputs(s->par, out);
-		fprintf(out, "%s\n{\n%s}\n\n", s->proto, s->code);
+		fprintf(out, "%s%s\n{\n%s}\n\n", spec_sec_attr(s), s->proto, s->code);
 	}
 	fputs(wrappers.p ? wrappers.p : "", out);
 	free(wrappers.p);

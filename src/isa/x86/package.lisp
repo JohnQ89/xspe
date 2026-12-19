@@ -45,7 +45,7 @@
     ;; the x87's register stack and forms, defined in an x86 mode's package (x87stack.lisp, x87forms.lisp)
     #:define-x87-stack #:define-x87-forms
     ;; the emitter and decoder
-    #:x86-form-index #:x86-form-named #:x86-emit #:x86-emit-mem #:x86-decode #:x86-insn #:make-x86-insn
+    #:x86-form-index #:x86-form-named #:x86-emit #:x86-emit-mem #:x86-align-loop-header #:x86-decode #:x86-insn #:make-x86-insn
     #:x86i-form #:x86i-reg #:x86i-rm #:x86i-vvvv #:x86i-mem #:x86i-base #:x86i-index #:x86i-scale
     #:x86i-disp #:x86i-imm #:x86i-len
     ;; the guest role (state.lisp, guest.lisp)

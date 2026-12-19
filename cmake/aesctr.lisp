@@ -105,9 +105,9 @@
          (a64-ctr-sym (aes-ctr-sym "A64-EMIT-AES-CTR" :isa.a64))
          (a64-cbc-sym (aes-ctr-sym "A64-EMIT-AES-CBC-DEC" :isa.a64))
          (a64-xts-sym (aes-ctr-sym "A64-EMIT-AES-XTS" :isa.a64)))
-    (labels ((align8 (x) (logand (+ x 7) (lognot 7)))
+    (labels ((align64 (x) (logand (+ x 63) (lognot 63)))
              (store-kernel (mode tidx rslot bytes len)
-               (let ((off (align8 pool-used)))
+               (let ((off (align64 pool-used)))
                  (when (and bytes (> len 0) (<= len 4096) (<= (+ off len) +aes-ctr-pool-cap+))
                    (let ((slot (+ (* mode 9) (* tidx 3) rslot)))
                      (setf (aref tier-off slot) off
@@ -189,11 +189,19 @@
                              (and (aes-ctr-x86-plan-authorized-p e10)
                                   (aes-ctr-x86-plan-authorized-p e12)
                                   (aes-ctr-x86-plan-authorized-p e14)))
-                     (append-tier 1 e10 e12 e14
-                                  (and inv-ok d10) (and inv-ok d12) (and inv-ok d14)
-                                  ctr-fn cbc-fn
-                                  (and xts-fn (lambda (p) (funcall xts-fn p :decrypt nil)))
-                                  (and xts-fn (lambda (p) (funcall xts-fn p :decrypt t)))))))))))
+                     (flet ((with-lalign (p)
+                              (when p
+                                (let* ((lbytes (or (getf p :loop-bytes) 1536))
+                                       (luops (or (getf p :loop-uops) 256))
+                                       (la (hot-section-loop-align model lbytes luops)))
+                                  (if (plusp la) (list* :loop-align la p) p)))))
+                       (append-tier 1 (with-lalign e10) (with-lalign e12) (with-lalign e14)
+                                    (and inv-ok (with-lalign d10))
+                                    (and inv-ok (with-lalign d12))
+                                    (and inv-ok (with-lalign d14))
+                                    ctr-fn cbc-fn
+                                    (and xts-fn (lambda (p) (funcall xts-fn p :decrypt nil)))
+                                    (and xts-fn (lambda (p) (funcall xts-fn p :decrypt t))))))))))))
         ((and a64-ctr-sym (fboundp a64-ctr-sym))
          (let ((model (aes-ctr-select-a64-model))
                (isa-sym (aes-ctr-sym "A64" :isa.a64))
@@ -223,6 +231,7 @@
       (format t "         (type (simple-array u32 (~D)) *aes-ctr-hw-tier-off* *aes-ctr-hw-tier-len*)~%"
               +aes-ctr-slots+)
       (format t "         (type (simple-array u64 (~D)) *aes-ctr-hw-pool64*))~%" +aes-ctr-pool-words+)
+      (format t "(core:define-aligned *aes-ctr-hw-pool64* 64)~%")
       (format t "(setf (symbol-value '*aes-ctr-hw-kind*) ~D)~%" kind)
       (format t "(setf (symbol-value '*aes-ctr-hw-tiers*) ~D)~%" ntiers)
       (format t "(setf (symbol-value '*aes-ctr-hw-static*) ~D)~%" static-ok)

@@ -27,10 +27,58 @@
 
 /* a function that a hot path calls only on its sad path (the console's text): the C compiler moves the code that
    leads to a call of one out of the hot paths */
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
 #define CTIL_COLD __attribute__((cold))
+#define CTIL_LIKELY(x) __builtin_expect(!!(x), 1)
 #else
 #define CTIL_COLD
+#define CTIL_LIKELY(x) (x)
+#endif
+
+/* Solver-driven hot-section (.stext) & L1i cache-line alignment (core:hot-section-placement).
+ * Packs hot loop kernels contiguously into L1i (<32 KiB) aligned to 64-byte cache lines,
+ * separated from cold init/setup/error/diagnostic code in .text/.text.unlikely.
+ * Cross-platform: ELF .stext (Linux/Android/BSD), Mach-O __TEXT,__stext (macOS),
+ * PE .stext (MinGW/Clang Windows); no-op on MSVC, DOS/DJGPP, and xcc. */
+#ifndef CTIL_HOT_SECTION
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
+#if defined(__APPLE__)
+#define CTIL_HOT_SECTION __attribute__((section("__TEXT,__stext"), aligned(64), hot))
+#elif defined(__ELF__) || defined(_WIN32) || defined(__CYGWIN__)
+#define CTIL_HOT_SECTION __attribute__((section(".stext"), aligned(64), hot))
+#else
+#define CTIL_HOT_SECTION __attribute__((aligned(64), hot))
+#endif
+#else
+#define CTIL_HOT_SECTION
+#endif
+#endif
+#ifndef XSPE_HOT_SECTION
+#define XSPE_HOT_SECTION CTIL_HOT_SECTION
+#endif
+
+/* Cold/trap/fallback/diagnostic helper: outlined out of hot L1i paths. */
+#ifndef CTIL_COLD_FN
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
+#define CTIL_COLD_FN __attribute__((cold, noinline))
+#else
+#define CTIL_COLD_FN
+#endif
+#endif
+#ifndef XSPE_COLD
+#define XSPE_COLD CTIL_COLD_FN
+#endif
+
+/* Explicit cache-line storage alignment for emitted code pools and tables (core:define-aligned). */
+#ifndef CTIL_ALIGN
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
+#define CTIL_ALIGN(n) __attribute__((aligned(n)))
+#else
+#define CTIL_ALIGN(n)
+#endif
+#endif
+#ifndef XSPE_ALIGN
+#define XSPE_ALIGN(n) CTIL_ALIGN(n)
 #endif
 
 /* The IEEE primitives lower to C float operations (below): each must be one
@@ -108,8 +156,8 @@
 /* CTIL_ENV("FS_ROOT") is "KIT_FS_ROOT" */
 #define CTIL_ENV(name) CTIL_ENV_PREFIX name
 
-#if defined(__GNUC__)
-__attribute__((noreturn))
+#if defined(__GNUC__) || defined(__clang__)
+CTIL_COLD __attribute__((noreturn))
 #endif
 void CTIL_N(trap)(const char *what, const char *where);
 
@@ -125,7 +173,7 @@ void CTIL_N(trap)(const char *what, const char *where);
 #ifdef CTIL_UNCHECKED
 #define CTIL_CHECK(cond, what, where) ((void)0)
 #else
-#define CTIL_CHECK(cond, what, where) ((cond) ? (void)0 : CTIL_N(trap)(what, where))
+#define CTIL_CHECK(cond, what, where) (CTIL_LIKELY(cond) ? (void)0 : CTIL_N(trap)(what, where))
 #endif
 
 /* An independent loop's lanes (ctil's lw_independent, docs/ctil.md "Independent loops"): the

@@ -4996,9 +4996,10 @@ static void code_map(void)
 
 /* copy LEN bytes into the region at a 16-byte boundary (the translation lock
  * held, src/rec/hosts.lisp) */
-uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
+static uint32_t host_code_commit_aligned(const uint8_t *buf, uint32_t len, size_t align)
 {
-	size_t at = code_used;
+	size_t mask = align > 1 ? align - 1u : 0u;
+	size_t at = (code_used + mask) & ~mask;
 	if (!code_base)
 		code_map();
 	if (at + len > CODE_SIZE)
@@ -5009,6 +5010,11 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 	host_icache_flush(code_base + at, code_base + at + len);
 	code_used = (at + len + 15) & ~(size_t)15;
 	return (uint32_t)at;
+}
+
+uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
+{
+	return host_code_commit_aligned(buf, len, 16);
 }
 
 /* the host address of guest memory's offset 0, for an IA-32 host's blocks
@@ -5185,12 +5191,13 @@ uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32
 }
 
 /* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp):
- * void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *rk, uint8_t *iv) */
+ * void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+ * Aligned to 64-byte L1i cache-line boundaries (core:hot-section-placement). */
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len)
 {
 	uint32_t at;
 	pthread_mutex_lock(&rec_lock);
-	at = CTIL_N(host_code_commit)(buf, len);
+	at = host_code_commit_aligned(buf, len, 64);
 	pthread_mutex_unlock(&rec_lock);
 	return at;
 }

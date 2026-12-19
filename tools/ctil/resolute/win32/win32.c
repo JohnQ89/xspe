@@ -3814,9 +3814,10 @@ static void code_map(void)
 	code_base = (uint8_t *)p;
 }
 
-uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
+static uint32_t host_code_commit_aligned(const uint8_t *buf, uint32_t len, size_t align)
 {
-	size_t at = code_used;
+	size_t mask = align > 1 ? align - 1u : 0u;
+	size_t at = (code_used + mask) & ~mask;
 	if (!code_base)
 		code_map();
 	if (at + len > CODE_SIZE)
@@ -3825,6 +3826,11 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 	FlushInstructionCache(GetCurrentProcess(), code_base + at, len);
 	code_used = (at + len + 15u) & ~(size_t)15u;
 	return (uint32_t)at;
+}
+
+uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
+{
+	return host_code_commit_aligned(buf, len, 16);
 }
 
 static SRWLOCK rec_lock = SRWLOCK_INIT;
@@ -3961,12 +3967,13 @@ uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32
 	return fn(frame, banks, resume);
 }
 
-/* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp) */
+/* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp),
+ * aligned to 64-byte L1i cache-line boundaries (core:hot-section-placement). */
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len)
 {
 	uint32_t at;
 	AcquireSRWLockExclusive(&rec_lock);
-	at = CTIL_N(host_code_commit)(buf, len);
+	at = host_code_commit_aligned(buf, len, 64);
 	ReleaseSRWLockExclusive(&rec_lock);
 	return at;
 }

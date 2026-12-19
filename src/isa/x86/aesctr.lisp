@@ -75,7 +75,7 @@
                   (x86-aes-ctr-forms-req (x86-aes-ctr-helper-forms bpv)))
           0)))
 
-  (defun x86-emit-aes-ctr-xmm (round-f last-f req nr k pad)
+  (defun x86-emit-aes-ctr-xmm (round-f last-f req nr k pad &optional (lalign 0))
     (let* ((round-idx (x86f-index round-f))
            (last-idx (x86f-index last-f))
            (round-3op (or (= (x86e vex (x86f-enc round-f)) 1) (= (x86e evex (x86f-enc round-f)) 1)))
@@ -134,6 +134,7 @@
             (em f-cmp8 0 6 0 k)
             (setq jb-tail pos)
             (em f-jb32 0 0 0 0)
+            (setq pos (x86-align-loop-header buf pos lalign))
             (let ((main-loop pos))
               (dotimes (j k) (emit-counter-block j))
               (loop for r from 1 below nr do
@@ -184,7 +185,7 @@
         (dotimes (i pos) (setf (aref out i) (aref buf i)))
         (values out pos req k pad))))
 
-  (defun x86-emit-aes-ctr-wide (round-f last-f req nr k pad bpv lag)
+  (defun x86-emit-aes-ctr-wide (round-f last-f req nr k pad bpv lag &optional (lalign 0))
     "Emit a wide VAES counter-mode kernel for BPV=2 (256-bit YMM) or BPV=4 (512-bit ZMM).
      Uses LAG (from core:aes-counter-plan :pipeline-lag) to overlap counter generation
      (FP2/FP3) with round 1 (FP0/FP1) and final round (FP0/FP1) with fused plaintext
@@ -332,7 +333,8 @@
           (broadcast-xmm-to-wide 12)
           ;; Initialize live vector counter in vec11
           (emit-build-vctr)
-          ;; Main loop: M = k * bpv blocks per iteration
+          ;; Main loop: M = k * bpv blocks per iteration (aligned to uop-cache/L1i window when requested)
+          (setq pos (x86-align-loop-header buf pos lalign))
           (setq main-loop pos)
           ;; Single 64-bit carry guard per M-block batch (not taken for 2^64/M iterations)
           (em f-mov64-ld 10 9)
@@ -464,13 +466,14 @@
              (req (x86-aes-ctr-plan-req plan))
              (nr (getf plan :rounds 10))
              (k (min 8 (max 1 (getf plan :width 1))))
-             (pad (max 0 (getf plan :pad 0))))
+             (pad (max 0 (getf plan :pad 0)))
+             (lalign (max 0 (getf plan :loop-align 0))))
         (case bpv
-          (1 (x86-emit-aes-ctr-xmm round-f last-f req nr k pad))
-          ((2 4) (x86-emit-aes-ctr-wide round-f last-f req nr k pad bpv lag))
+          (1 (x86-emit-aes-ctr-xmm round-f last-f req nr k pad lalign))
+          ((2 4) (x86-emit-aes-ctr-wide round-f last-f req nr k pad bpv lag lalign))
           (t (values nil 0 0 0 0))))))
 
-  (defun x86-emit-aes-cbc-dec-xmm (round-f last-f req nr k pad)
+  (defun x86-emit-aes-cbc-dec-xmm (round-f last-f req nr k pad &optional (lalign 0))
     "Emit a 128-bit XMM AES-CBC decrypt kernel (reverse-order in-place shifted ciphertext XOR).
      ABI: void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *drk, uint8_t *iv)"
     (let* ((round-idx (x86f-index round-f))
@@ -510,6 +513,7 @@
             (em f-cmp8 0 6 0 k)
             (setq jb-tail pos)
             (em f-jb32 0 0 0 0)
+            (setq pos (x86-align-loop-header buf pos lalign))
             (let ((main-loop pos))
               ;; Save C[k-1] before in-place overwrite
               (em-mem f-movdqu-ld 14 7 (* 16 (- k 1)))
@@ -571,7 +575,7 @@
         (dotimes (i pos) (setf (aref out i) (aref buf i)))
         (values out pos req k pad))))
 
-  (defun x86-emit-aes-cbc-dec-wide (round-f last-f req nr k pad bpv lag)
+  (defun x86-emit-aes-cbc-dec-wide (round-f last-f req nr k pad bpv lag &optional (lalign 0))
     "Emit a wide VAES AES-CBC decrypt kernel for BPV=2 (256-bit YMM) or BPV=4 (512-bit ZMM).
      Decrypts M = k * bpv ciphertext blocks in parallel, overlaps whitening/round-1 and
      reverse-order final-round/shifted-ciphertext-XOR/store at distance LAG, writes back
@@ -648,6 +652,7 @@
           (when zmm-p
             (loop for r from 0 to nr do
               (em-mem f-vbcast (+ 16 r) 2 (* 16 r))))
+          (setq pos (x86-align-loop-header buf pos lalign))
           (setq main-loop pos)
           ;; Save C[M-1] into xmm14 before overwriting buffer in place
           (em-mem f-vmovdqu-x-ld 14 7 (- (* 16 m) 16))
@@ -756,13 +761,14 @@
              (req (x86-aes-ctr-plan-req plan))
              (nr (getf plan :rounds 10))
              (k (min 8 (max 1 (getf plan :width 1))))
-             (pad (max 0 (getf plan :pad 0))))
+             (pad (max 0 (getf plan :pad 0)))
+             (lalign (max 0 (getf plan :loop-align 0))))
         (case bpv
-          (1 (x86-emit-aes-cbc-dec-xmm round-f last-f req nr k pad))
-          ((2 4) (x86-emit-aes-cbc-dec-wide round-f last-f req nr k pad bpv lag))
+          (1 (x86-emit-aes-cbc-dec-xmm round-f last-f req nr k pad lalign))
+          ((2 4) (x86-emit-aes-cbc-dec-wide round-f last-f req nr k pad bpv lag lalign))
           (t (values nil 0 0 0 0))))))
 
-  (defun x86-emit-aes-xts-xmm (round-f last-f req nr k pad)
+  (defun x86-emit-aes-xts-xmm (round-f last-f req nr k pad &optional (lalign 0))
     "Emit a 128-bit XMM AES-XTS encrypt/decrypt kernel.
      ABI: void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *rk_or_drk, uint8_t *tweak)"
     (let* ((round-idx (x86f-index round-f))
@@ -830,6 +836,7 @@
             (setq jb-tail pos)
             (em f-jb32 0 0 0 0)
             (em-sub-imm 4 frame)
+            (setq pos (x86-align-loop-header buf pos lalign))
             (let ((main-loop pos))
               (dotimes (j k)
                 (em-mem f-mov64-st 8 4 (* 16 j))
@@ -891,7 +898,7 @@
         (dotimes (i pos) (setf (aref out i) (aref buf i)))
         (values out pos req k pad))))
 
-  (defun x86-emit-aes-xts-wide (round-f last-f req nr k pad bpv lag decrypt-p)
+  (defun x86-emit-aes-xts-wide (round-f last-f req nr k pad bpv lag decrypt-p &optional (lalign 0))
     "Emit a wide VAES AES-XTS encrypt/decrypt kernel for BPV=2 (YMM) or BPV=4 (ZMM).
      Advances all M = k * bpv tweaks in parallel by x^M using exact byte-shift GF(2^128)
      reduction (VPSHUFB + VPSLLQ + VPXOR/VPXORD, no VPCLMULQDQ dependency).
@@ -1105,6 +1112,7 @@
                                (dotimes (j 4)
                                  (em f-vpxor-w j (+ cur-base j) j)
                                  (em-mem f-vmovdqu-w-st j 7 (+ buf-disp (* 64 j)))))))
+                    (setq pos (x86-align-loop-header buf pos lalign))
                     (let ((main-loop pos))
                       (emit-half 8 4 0)
                       (emit-half 4 8 256)
@@ -1142,6 +1150,7 @@
                     (dotimes (j kw)
                       (em-mem f-vmovdqu-w-ld (+ 8 j) 4 (* stride j)))
                     (em-add-imm 4 frame))
+                  (setq pos (x86-align-loop-header buf pos lalign))
                   (let ((main-loop pos)
                         (rk0-reg (if zmm-p 16 8))
                         (rk1-reg (if zmm-p 17 9)))
@@ -1278,8 +1287,9 @@
                           (x86-aes-ctr-forms-req (x86-aes-xts-extra-forms bpv))))
              (nr (getf plan :rounds 10))
              (k (min 8 (max 1 (getf plan :width 1))))
-             (pad (max 0 (getf plan :pad 0))))
+             (pad (max 0 (getf plan :pad 0)))
+             (lalign (max 0 (getf plan :loop-align 0))))
         (case bpv
-          (1 (x86-emit-aes-xts-xmm round-f last-f req nr k pad))
-          ((2 4) (x86-emit-aes-xts-wide round-f last-f req nr k pad bpv lag decrypt))
+          (1 (x86-emit-aes-xts-xmm round-f last-f req nr k pad lalign))
+          ((2 4) (x86-emit-aes-xts-wide round-f last-f req nr k pad bpv lag decrypt lalign))
           (t (values nil 0 0 0 0)))))))

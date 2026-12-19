@@ -62,5 +62,12 @@ PF-PLAN :CORE2 unit=:HW-ONLY(128b,k=6,cpi=946) s1k=:SW-PREFETCH(d=8,cpi=1038) in
 PF-PLAN :A57 unit=:HW-ONLY(128b,k=12,cpi=659) s1k=:SW-PREFETCH(d=8,cpi=728) ind=:SW-PREFETCH(d=8,cpi=728)
 PF-PLAN :A78C unit=:HW-ONLY(128b,k=12,cpi=561) s1k=:HW-ONLY(d=16,cpi=587) ind=:SW-PREFETCH(d=16,cpi=633)
 PF-PLAN :G4 unit=:HW-ONLY(128b,k=12,cpi=393) s1k=:HW-ONLY(d=24,cpi=420) ind=:HW-ONLY(d=24,cpi=393)
+STEXT-CLS :ZNVER4 tiny=.stext(entry=64,uop32=32) med=:HOT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :ZNVER5 tiny=.stext(entry=64,uop32=32) med=:HOT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :SKL tiny=.stext(entry=64,uop32=32) med=:HOT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :CORE2 tiny=.stext(entry=64,uop32=32) med=:DEFAULT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :A57 tiny=.stext(entry=64,uop32=32) med=:DEFAULT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :A78C tiny=.stext(entry=64,uop32=32) med=:HOT cold=:COLD mix=:DEFAULT big=:DEFAULT
+STEXT-CLS :G4 tiny=.stext(entry=64,uop32=32) med=:HOT cold=:COLD mix=:DEFAULT big=:DEFAULT
 portcost ok
 [exit 0]

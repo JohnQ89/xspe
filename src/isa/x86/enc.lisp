@@ -192,6 +192,35 @@
     (setq p (x86-put buf p dispsize (wrap 32 disp)))
     (x86-emit-tail buf p e imm)))
 
+(defun x86-align-loop-header (buf pos align)
+  "Pad POS in BUF up to a power-of-two ALIGN-byte uop-cache/L1i fetch-window boundary
+   using canonical multi-byte DEFINSN NOP forms (nop, nop.r/m32, nop.r/m16) so a 32-byte
+   hot loop header alignment takes at most 1-4 instructions instead of up to 31 1-byte NOPs."
+  (when (and (integerp align) (> align 1) (zerop (logand align (1- align))))
+    (let* ((rem (mod (- align (mod pos align)) align))
+           (f-nop   (x86f-index (x86-form-named 'nop)))
+           (f-nop32 (let ((f (x86-form-named 'nop.r/m32))) (and f (x86f-index f))))
+           (f-nop16 (let ((f (x86-form-named 'nop.r/m16))) (and f (x86f-index f)))))
+      (loop while (> rem 0) do
+        (cond
+          ((and (>= rem 9) f-nop16)
+           (setq pos (x86-emit-mem buf pos f-nop16 0 0 0 1 256 0 0)) (decf rem 9))
+          ((and (>= rem 8) f-nop32)
+           (setq pos (x86-emit-mem buf pos f-nop32 0 0 0 1 256 0 0)) (decf rem 8))
+          ((and (>= rem 7) f-nop32)
+           (setq pos (x86-emit-mem buf pos f-nop32 0 0 16 1 256 0 0)) (decf rem 7))
+          ((and (>= rem 6) f-nop16)
+           (setq pos (x86-emit-mem buf pos f-nop16 0 5 0 1 0 0 0)) (decf rem 6))
+          ((and (>= rem 5) f-nop32)
+           (setq pos (x86-emit-mem buf pos f-nop32 0 5 0 1 0 0 0)) (decf rem 5))
+          ((and (>= rem 4) f-nop32)
+           (setq pos (x86-emit-mem buf pos f-nop32 0 5 16 1 0 0 0)) (decf rem 4))
+          ((and (>= rem 3) f-nop32)
+           (setq pos (x86-emit-mem buf pos f-nop32 0 0 16 1 0 0 0)) (decf rem 3))
+          (t
+           (setq pos (x86-emit buf pos f-nop 0 0 0 0)) (decf rem 1))))))
+  pos)
+
 (defun x86-read (buf pos n)
   "the N bytes at POS, little-endian"
   (declare (type u32 pos) (type u8 n))
