@@ -109,6 +109,7 @@ thread 1 clears its own TE1: suspended; CTRL: 0 800000
 thread 0 writes TE1 0: ignored for thread 1, still suspended: 0
 an external interrupt, WEXT clear: still suspended: 0
 with TSCR[WEXT]: resumed at 0x100, SRR0 the instruction after mtctrl, reason (100), CTRL: 1 100 2298 4 C00000
+mftb twice in one slice, 203 ticks apart: the time base moved by: 5
 1. MODEREG (control +024) written 0x80: read back, expect 80; patac-p of control +FF0, expect 0: 80 0
 2. no device on controller 2: its Status (bus master +03C), expect 0 (no device drives it: 00h): 0
 3. the disk on controller 2, unit 0 (ata-set-disk): expect 1: 1

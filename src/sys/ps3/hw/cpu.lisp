@@ -35,9 +35,15 @@
 
 ;;; ---- the time base -------------------------------------------------------------------------------
 
-;; the PPU's time base from the run's ticks (src/isa/ppc reads it through ppu-timebase)
+;; the PPU's time base from the run's ticks and the ticks the running thread has used of its slice
+;; (src/isa/ppc reads it through ppu-timebase). The time base advances while a thread runs ([PPCISA]
+;; Book II 4.2), so a thread that reads it in a loop sees it move within a slice: LV1 4.84 rearms a
+;; timer from the time base, and with one value for a whole slice its 10 ms sleep never ended
+(declaim (type u64 *slice-i*))
+(defparameter *slice-i* 0)                   ; the ticks the running thread has used of its slice
+
 (defun ppu-timebase ()
-  (floor (* *ticks* (floor +tb-hz+ 100000)) (floor +ppu-hz+ 100000)))
+  (floor (* (+ *ticks* *slice-i*) (floor +tb-hz+ 100000)) (floor +ppu-hz+ 100000)))
 
 ;;; ---- the bus ----------------------------------------------------------------------------------------
 
@@ -263,6 +269,7 @@
     (setq *now* k)
     (loop
       (when (>= i n) (return +cpu-go+))
+      (setq *slice-i* i)
       ;; the decrementers' interrupts before the instruction, when the description delivers them: the
       ;; hypervisor decrementer's first ([PPCISA] Book III 5.8: its priority is above the decrementer's)
       (when (= (+ (ppc-interrupt c #x980) (ppc-interrupt c #x900)) 1) (setq *intrs* (+ *intrs* 1)))
@@ -326,9 +333,10 @@
     (let ((n (min +slice+ (- until *ticks*))))
       (declare (type u64 n))
       (dotimes (k +threads+)
+        (setq *slice-i* 0)
         (when (= (aref *running* k) 0) (thread-wake k))
         (when (= (aref *running* k) 1)
           (when (= (thread-run k n) +cpu-stop+)
             (say-cpu)
             (return-from cpu-run +cpu-stop+))))
-      (setq *ticks* (+ *ticks* n)))))
+      (setq *ticks* (+ *ticks* n) *slice-i* 0))))

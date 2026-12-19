@@ -383,6 +383,18 @@
          (aref *running* 1) (ppu-pc t1) (aref (ppu-spr t1) 26) (ldb (byte 3 19) (aref (ppu-spr t1) 27))
          (aref (ppu-spr (aref *threads* 0)) 152))
     (phys-read (iic #x428) 8)
+    (cpu-reset))
+  ;; the time base moves within a slice ([PPCISA] Book II 4.2): mftb r3, li r5 200, mtctr r5, bdnz . (200
+  ;; times), mftb r4, b . at 0x3000 in real mode; the second mftb is 203 ticks on: 203 * 79.8 / 3200 = 5
+  (let ((t0 (aref *threads* 0)))
+    (declare (type ppu t0))
+    (loop for w in '(#x7C6C42E6 #x38A000C8 #x7CA903A6 #x42000000 #x7C8C42E6 #x48000000) for a from #x3000 by 4
+          do (phys-write a 4 w))
+    (setf (ppu-pc t0) #x3000 (ppu-msr t0) #x9000000000000000)
+    (setq *ticks* 0)
+    (thread-run 0 210)
+    (out "mftb twice in one slice, 203 ticks apart: the time base moved by"
+         (- (aref (ppu-gpr t0) 4) (aref (ppu-gpr t0) 3)))
     (cpu-reset)))
 
 ;;; ---- the Southbridge's ATA controllers (patac.lisp): the SCC registers, a disk, the bus master's DMA through the IOC
