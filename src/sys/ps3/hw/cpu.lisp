@@ -168,6 +168,9 @@
       ;; the decrementers' interrupts before the instruction, when the description delivers them: the
       ;; hypervisor decrementer's first ([PPCISA] Book III 5.8: its priority is above the decrementer's)
       (when (= (+ (ppc-interrupt c #x980) (ppc-interrupt c #x900)) 1) (setq *intrs* (+ *intrs* 1)))
+      ;; the IIC's external interrupt signal (iic.lisp), taken when MSR[EE] allows. [PPCISA-B3] 5.7 gives
+      ;; the external and both decrementer interrupts equal ordering; here the decrementers are checked first
+      (when (and (= (iic-signal k) 1) (= (ppc-interrupt c #x500) 1)) (setq *intrs* (+ *intrs* 1)))
       (setq *pc-now* (ppu-pc c))
       (isa.ppc::ppu-step c)
       (setq i (+ i 1) *insns* (+ *insns* 1))

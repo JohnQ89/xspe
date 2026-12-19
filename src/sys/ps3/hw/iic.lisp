@@ -1,0 +1,167 @@
+;;;; iic.lisp - the Cell's internal interrupt controller (IIC): its queues, its ports and the PPU threads' signal.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The IIC takes interrupt packets and presents them to the two PPU
+;;;; threads ([CBEREG] 6, [CBEHB] 9.6). Its registers, from BE_MMIO_Base
+;;;; ([CBEREG] Table 6-1):
+;;;;
+;;;;   x'508400' IIC_IPP0, read without a side effect; x'508408' the same,
+;;;;     read destructively. x'508410' IIC_IGP0 (write only). x'508418'
+;;;;     IIC_CPL0. x'508420' to x'508438': the same four for thread 1.
+;;;;   x'508440' IIC_IR, the routing of IIC_IS's interrupt. x'508448' IIC_IS.
+;;;;
+;;;; Bits below are LSB-0 (the manuals number them MSB-0 in 64 bits).
+;;;;
+;;;; A packet carries a priority (4 bits: [CBEHB] 9.6.2.3, the low four of
+;;;; CBEA's eight are not implemented), a class (2 bits) and its source, the
+;;;; ISRC (BIF node ID, unit ID: [CBEHB] Table 9-24). Its destination is a
+;;;; BIF node and unit: unit x'E' is thread 0 and x'F' thread 1 ([CBEHB]
+;;;; Table 9-21). The PS3 has one Cell, node 0 *(unverified: the PS3's BIF
+;;;; node ID is not in a document here)*.
+;;;;
+;;;; Each thread's queue has one entry for each of the 16 priorities, and
+;;;; one more latch for each priority for the interrupts of its IGP
+;;;; ([CBEHB] 9.6.2.3, 9.6.2.4). A second IGP write of a pending priority
+;;;; changes nothing (the interrupts merge). A packet whose priority's entry
+;;;; is full gets a retry response on the EIB, and the IIC asks for it
+;;;; again after the next destructive read: the retry is not described
+;;;; here, and such a packet is named and counted *(a gap)*.
+;;;;
+;;;; The pending port shows the valid entry of the highest priority (the
+;;;; lowest number): V (bit 31), T (bit 30: 1 for an IGP interrupt), the
+;;;; class (17:16), the ISRC (15:8) and the priority (7:4); class and ISRC
+;;;; read 0 for an IGP interrupt. When an IGP latch and a packet hold the
+;;;; same priority, the IGP's shows first *(unverified: [CBEHB] 9.6.2.4
+;;;; only advises handlers to check the IGP first)*. A destructive read
+;;;; takes the entry out and sets CPL to its priority (CPL's five bits 7:3
+;;;; take the priority's four and a 0, [CBEHB] 9.6.2.2).
+;;;;
+;;;; The thread's external interrupt signal is active while the shown
+;;;; entry's priority is numerically less than CPL's (as five bits: the
+;;;; priority with a 0 below it). The thread takes it as an external
+;;;; interrupt (0x500) when MSR[EE] allows (cpu.lisp); the interrupt is
+;;;; deferred, not lost, while it is masked ([CBEHB] 9.6.2.3).
+;;;;
+;;;; IIC_IS collects the MIC's, EIB's, TKM's, I/O translation's and the
+;;;; performance monitor's conditions: ELDI (bit 4), MATBFI (3), ATI (2),
+;;;; PMI (1), TKM (0) *(the name of bit 0 is cut from our copy of [CBEREG]
+;;;; 6.2.8)*. When it becomes nonzero the IIC sends a class 1 packet, from
+;;;; ISRC unit x'E', with IIC_IR's priority (15:12) to IIC_IR's node (7:4)
+;;;; and unit (3:0) ([CBEHB] 9.6.4.1). A write of 1 resets a bit; a write
+;;;; of 0 has no effect. None of those units raises a condition yet.
+
+(in-package :sys.ps3.hw)
+
+(defconstant +iic-lo+ #x20000508400)
+(defconstant +iic-hi+ #x20000508450)
+(defconstant +iic-node+ 0)                   ; the PS3's Cell's BIF node ID (unverified, above)
+(defconstant +isrc-iic+ #x0E)                ; the IIC's own ISRC: node 0, unit x'E'
+
+(declaim (type (simple-array u32 (2)) *iic-ext* *iic-igp* *iic-cpl*)
+         (type (simple-array u32 (32)) *iic-src*)
+         (type u64 *iic-ir* *iic-is* *iic-lost*))
+(defparameter *iic-ext* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an entry of priority p
+(defparameter *iic-igp* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an IGP latch of priority p
+(defparameter *iic-src* (make-array 32 :element-type 'u32 :initial-element 0))  ; [t*16+p]: class<<8 | ISRC
+(defparameter *iic-cpl* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *iic-ir* 0)
+(defparameter *iic-is* 0)
+(defparameter *iic-lost* 0)                  ; packets that found their entry full
+
+(defun iic-reset ()
+  (dotimes (k 2) (setf (aref *iic-ext* k) 0 (aref *iic-igp* k) 0 (aref *iic-cpl* k) 0))
+  (dotimes (i 32) (setf (aref *iic-src* i) 0))
+  (setq *iic-ir* 0 *iic-is* 0 *iic-lost* 0)
+  nil)
+
+(defun iic-send (dest prio class isrc)
+  "an interrupt packet of priority PRIO (4 bits), class CLASS and source ISRC to the destination DEST (node,
+   unit: 8 bits), as the EIB delivers it"
+  (declare (type u32 dest prio class isrc))
+  (let ((unit (logand dest #xF)) (node (ash dest -4)))
+    (declare (type u32 unit node))
+    (if (and (= node +iic-node+) (>= unit #xE))
+        (let ((k (- unit #xE)) (bit (ash 1 prio)))
+          (declare (type u32 k bit))
+          (if (= (logand (aref *iic-ext* k) bit) 0)
+              (setf (aref *iic-ext* k) (logior (aref *iic-ext* k) bit)
+                    (aref *iic-src* (+ (* k 16) prio)) (logior (ash class 8) isrc))
+              (progn
+                (setq *iic-lost* (+ *iic-lost* 1))
+                (when (= *iic-lost* 1)
+                  (say 1 "ps3: iic: a packet of priority " (udec prio) " from " (hex isrc 2) " found thread "
+                       (udec k) "'s entry full: the EIB's retry is not described (counted)")))))
+        (progn
+          (setq *iic-lost* (+ *iic-lost* 1))
+          (say 1 "ps3: iic: a packet from " (hex isrc 2) " to " (hex dest 2)
+               " goes outside the Cell's threads: not described (counted)"))))
+  nil)
+
+(defun iic-ipp (k)
+  "thread K's pending port as a read shows it, 0 when nothing is pending"
+  (declare (type u32 k))
+  (let ((igp (aref *iic-igp* k)) (ext (aref *iic-ext* k)) (v 0))
+    (declare (type u32 igp ext) (type u64 v))
+    (dotimes (p 16)
+      (when (= v 0)
+        (cond ((/= (logand igp (ash 1 p)) 0) (setq v (logior #xC0000000 (ash p 4))))
+              ((/= (logand ext (ash 1 p)) 0)
+               (setq v (logior #x80000000 (ash (aref *iic-src* (+ (* k 16) p)) 8) (ash p 4)))))))
+    v))
+
+(defun iic-take (k)
+  "a destructive read of thread K's pending port: its value, the entry taken out, CPL set to its priority"
+  (declare (type u32 k))
+  (let ((v (iic-ipp k)))
+    (declare (type u64 v))
+    (unless (= v 0)
+      (let ((p (ldb (byte 4 4) v)))
+        (declare (type u32 p))
+        (if (/= (logand v #x40000000) 0)
+            (setf (aref *iic-igp* k) (logand (aref *iic-igp* k) (lognot (ash 1 p))))
+            (setf (aref *iic-ext* k) (logand (aref *iic-ext* k) (lognot (ash 1 p)))))
+        (setf (aref *iic-cpl* k) (ash p 4))))
+    v))
+
+(defun iic-signal (k)
+  "1 while thread K's external interrupt signal is active"
+  (declare (type u32 k))
+  (let ((v (iic-ipp k)))
+    (declare (type u64 v))
+    (if (and (/= v 0) (< (logand v #xF0) (aref *iic-cpl* k))) 1 0)))
+
+(defun iic-is-set (bits)
+  "conditions BITS raised in IIC_IS: its class 1 packet when the register becomes nonzero"
+  (declare (type u64 bits))
+  (let ((was *iic-is*))
+    (setq *iic-is* (logior *iic-is* (logand bits #x1F)))
+    (when (and (= was 0) (/= *iic-is* 0))
+      (iic-send (logand *iic-ir* #xFF) (ldb (byte 4 12) *iic-ir*) 1 (logior (ash +iic-node+ 4) +isrc-iic+))))
+  nil)
+
+(defun iic-p (pa size)
+  "1 when PA is one of the IIC's registers, accessed as 64 bits"
+  (declare (type u64 pa size))
+  (if (and (>= pa +iic-lo+) (< pa +iic-hi+) (= (logand pa 7) 0) (= size 8)) 1 0))
+
+(defun iic-read (pa)
+  (declare (type u64 pa))
+  (let* ((o (- pa +iic-lo+)) (k (ash o -5)) (r (logand o #x1F)))
+    (declare (type u64 o k r))
+    (cond ((= o #x40) *iic-ir*)
+          ((= o #x48) *iic-is*)
+          ((= r 0) (iic-ipp k))
+          ((= r 8) (iic-take k))
+          ((= r #x10) 0)                     ; IGP is write only *(what a read gives is our choice)*
+          (t (aref *iic-cpl* k)))))
+
+(defun iic-write (pa v)
+  (declare (type u64 pa v))
+  (let* ((o (- pa +iic-lo+)) (k (ash o -5)) (r (logand o #x1F)))
+    (declare (type u64 o k r))
+    (cond ((= o #x40) (setq *iic-ir* (logand v #xF0FF)))
+          ((= o #x48) (setq *iic-is* (logand *iic-is* (lognot v))))
+          ((= r #x10) (setf (aref *iic-igp* k) (logior (aref *iic-igp* k) (ash 1 (ldb (byte 4 4) v)))))
+          ((= r #x18) (setf (aref *iic-cpl* k) (logand v #xF8)))
+          (t nil)))                          ; the pending ports are read only: a write has no effect
+  nil)

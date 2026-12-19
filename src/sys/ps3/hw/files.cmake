@@ -6,6 +6,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/be.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/beregs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/iic.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/isolate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sb.lisp

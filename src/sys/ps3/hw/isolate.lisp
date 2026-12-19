@@ -59,9 +59,9 @@
       0))
 
 (defun int2-raise (n bits)
+  "class 2 conditions BITS of SPE N recorded in INT_Stat_class2, and its interrupt packet sent (spe.lisp)"
   (declare (type u32 n) (type u64 bits))
-  (let ((i (+ (* n +p1-words+) (ash #x150 -3))))
-    (setf (aref *p1* i) (logior (aref *p1* i) bits)))
+  (mfc-int-raise n 2 bits)
   nil)
 
 (defun isolate-load (n)

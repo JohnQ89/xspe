@@ -267,6 +267,33 @@
         (t (unassigned (+ +be-base+ (* n #x80000) #x60000 o) size 1 v)))
   nil)
 
+;; An MFC's interrupts ([CBEHB] 9.8): a condition sets its bit in INT_Stat_classN (P1 x'140' + 8N) whether
+;; or not INT_Mask_classN (x'100' + 8N) enables it. When it sets an enabled bit, the MFC sends an interrupt
+;; packet to the destination of INT_Route (x'180'; [CBEREG] 3.2.2.5: class N's priority in MSB-0 bits 16N:16N+3,
+;; its destination, node and unit, in 16N+8:16N+15), with the class and the SPE's ISRC ([CBEHB] Table 9-24).
+;; A bit already set sends nothing more; a mask written over a bit already set sends nothing *(unverified:
+;; [CBEHB] 9.8 does not say)*.
+(defun spe-isrc (n)
+  "the ISRC of SPE N: its BIF node and unit IDs, the same nibble ([CBEHB] Table 9-24)"
+  (declare (type u32 n))
+  (let ((id (case n (0 4) (1 7) (2 3) (3 8) (4 2) (5 9) (6 1) (t 10))))
+    (declare (type u32 id))
+    (logior (ash id 4) id)))
+
+(defun mfc-int-raise (n class bits)
+  "conditions BITS of class CLASS on SPE N: recorded, and the packet sent for a newly set enabled bit"
+  (declare (type u32 n class) (type u64 bits))
+  (let* ((base (* n +p1-words+))
+         (si (+ base (ash (+ #x140 (* 8 class)) -3)))
+         (new (logand bits (lognot (aref *p1* si)) (aref *p1* (+ base (ash (+ #x100 (* 8 class)) -3)))))
+         (route (aref *p1* (+ base (ash #x180 -3))))
+         (sh (- 60 (* 16 class))))
+    (declare (type u32 base si sh) (type u64 new route))
+    (setf (aref *p1* si) (logior (aref *p1* si) bits))
+    (unless (= new 0)
+      (iic-send (ldb (byte 8 (- sh 12)) route) (ldb (byte 4 sh) route) class (spe-isrc n))))
+  nil)
+
 (defun p1-read (n o size)
   (declare (type u32 n o size))
   (if (= size 8)

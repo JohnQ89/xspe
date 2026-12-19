@@ -15,8 +15,10 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | `params.lisp` | the clocks (PPU 3.2 GHz, time base 79.8 MHz) and XDR's size |
 | `sb.lisp` | the Southbridge's address windows (window 0 is the flash) and its serial port at 0x240_00FF_F300 |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
-| `be.lisp` | the Cell's own MMIO registers LV0 reads ([CBEREG]): the memory's size, the SPEs available, the IOC's caches |
-| `spe.lisp` | the SPEs as the PPU sees them: LS, problem state (proxy DMA, mailboxes, run control), privilege areas 1 and 2 |
+| `be.lisp` | the Cell's own MMIO registers outside the SPEs and the IIC: storage, lookup, access, reserved places ([CBEREG] 1.3) |
+| `beregs.lisp` | the table of those registers from [CBEREG] 2, 4, 5, 7 to 11 (PPE privilege, IOC, MIC, TKM, EIB, BIC, pervasive), with the PS3's own values |
+| `iic.lisp` | the internal interrupt controller ([CBEREG] 6, [CBEHB] 9.6): per-priority queues, IGP, CPL, IIC_IS, the threads' external interrupt |
+| `spe.lisp` | the SPEs as the PPU sees them: LS, problem state (proxy DMA, mailboxes, run control), privilege areas 1 and 2, the MFC's interrupt packets |
 | `isolate.lisp` | the isolation boundary: lv1ldr's work as LV0 sees it, LV1 placed from `--lv1` |
 | `flash.lisp` | the 16 MiB NOR flash at 0x240_1F00_0000 ([PSDEVFL]): its CFI and autoselect, the image from `--flash` or built from `--ros` |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
@@ -25,8 +27,7 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | `main.lisp` | the entry: options, boot, run, summary |
 
 Not described yet, in the order a run asks for them: the Southbridge at 0x240_0000_0000 (LV0's first accesses,
-at 0x240_00FF_F000 and 0x240_0008_E000: syscon, flash, storage, USB, Ethernet), the Cell's units at
-BE_MMIO_Base 0x200_0000_0000 ([CBEREG] Table 1-3: the SPEs and their MFC, the IIC, the MIC, pervasive), the RSX. Each
+at 0x240_00FF_F000 and 0x240_0008_E000: syscon, flash, storage, USB, Ethernet), the RSX. Each
 real address that no unit answers is named in the log the first time it is used (`ps3: no unit at ...`).
 
 Firmware, keys and discs stay on the user's machine (CLAUDE.md, "No game or firmware content").
