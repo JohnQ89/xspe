@@ -132,4 +132,11 @@ daz normal: ok
 ftz: ok
 sig and unit exponent of 1.5 f64: ok
 sig and unit exponent of the least subnormal ext: ok
+f16 of 65520 is infinite: ok
+f16 of 2^15-1 rounded up is finite: ok
+finite: f16 of 15 bits: ok
+finite: f16 of 32 bits: ok
+finite: f32 of 32 bits: ok
+finite: an f64 conversion in an f32 operation: ok
+finite: a format with its own rules: ok
 [exit 0]

@@ -1207,3 +1207,48 @@
                                      (f `(int-to-f ,fmt ,rm (sext 64 ,src))))
                                 `(wrap ,fw (+ ,f (ash (ash ,u -63) ,fb)))))))
                  (list (if wrapped `(wrap ,w-out ,res) res)))))))))))
+
+;;; ---- reading a NaN: a conversion to an integer, and an operation of finite operands -----
+;;; A conversion to an integer gives 0 and the invalid flag alone for every NaN, whatever its sign and
+;;; payload (IEEE-TO-INT; [IEEE754] 5.8, 7.2), so it and its flags read no bit of a NaN operand. A sum,
+;;; difference or product of two finite operands is no NaN ([IEEE754] 7.2). A conversion in a mode is the
+;;; truncation of its operand rounded in that mode ([IEEE754] 5.8). Each holds on every ISA, with any
+;;; rule of an ISA for its NaNs: a selector may spell such an operation with a host's NaN rule.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun fnan-blind-reads (x finite-p)
+    "each operation in X whose NaN no reader of X tells apart, as (OP . REBUILD): REBUILD of a form equal
+     to OP where IEEE gives no NaN, and a NaN where it gives one, is X; (FINITE-P operand fmt) tells an
+     operand known finite"
+    (flet ((at (k)                    ; the operand at K, its format at K - 2
+             (let ((op (nth k x)))
+               (and (consp op) (eq (second op) (nth (- k 2) x))
+                    (list (cons op (lambda (y) (append (subseq x 0 k) (list y) (nthcdr (1+ k) x)))))))))
+      (when (consp x)
+        (case (car x)
+          (wrap (and (consp (third x)) (member (car (third x)) '(fcvt-to-int fflags))
+                     (loop for (op . f) in (fnan-blind-reads (third x) finite-p)
+                           collect (let ((f f)) (cons op (lambda (y) (list 'wrap (second x) (funcall f y))))))))
+          (fcvt-to-int (and (= (length x) 6) (at 3)))
+          (fflags (and (eq (second x) 'fcvt-to-int) (= (length x) 7) (at 4)))
+          ((fadd fsub fmul) (and (= (length x) 5) (funcall finite-p (fourth x) (second x))
+                                 (funcall finite-p (fifth x) (second x)) (list (cons x #'identity))))))))
+
+  (defun ffinite-operand-p (x fmt width range)
+    "is X, an operand of an operation in FMT, finite: FMT a binary format with no rule of its own
+     (*FLOAT-FORMAT-RULES*), and X its conversion of an integer of at most EMAX bits (WIDTH of the integer,
+     or its SEXT's: below 2^EMAX, it rounds in every mode to at most 2^EMAX, which is finite), or a pattern
+     whose (RANGE x), LO and HI, is not negative and below FMT's infinity"
+    (destructuring-bind (&optional we wm) (cdr (assoc fmt *float-formats*))
+      (and we (not (assoc fmt *float-format-rules*))
+           (or (and (consp x) (eq (car x) 'int-to-f) (= (length x) 4) (eq (second x) fmt)
+                    (let* ((i (fourth x)) (n (if (and (consp i) (eq (car i) 'sext)) (second i) (funcall width i))))
+                      (and (integerp n) (<= n (1- (ash 1 (1- we)))))))
+               (multiple-value-bind (lo hi) (funcall range x)
+                 (and (integerp lo) (integerp hi) (>= lo 0) (< hi (ash (1- (ash 1 we)) wm))))))))
+
+  (defun fcvt-as-rtz (x)
+    "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, as the truncation of A rounded in RM: a list of it"
+    (when (and (consp x) (eq (car x) 'fcvt-to-int) (= (length x) 6) (member (second x) '(:f32 :f64))
+               (member (third x) '(:rne :rdn :rup)) (integerp (fifth x)) (integerp (sixth x)))
+      (list `(fcvt-to-int ,(second x) :rtz (fround-int ,@(subseq x 1 4)) ,@(cddddr x))))))

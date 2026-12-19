@@ -707,48 +707,16 @@
                          (t x)))))
         (let ((r (read-1 test))) (and changed r)))))
 
-  ;; ---- a conversion to an integer, and an operation whose NaN no reader tells apart ----
-  ;; A conversion in a mode is the truncation of the value rounded in that mode ([IEEE754] 5.8). A
-  ;; host's exact tile of a binary32 or binary64 operation (HOST-EXACT-FMT-INST, HOST-EXACT-LANE-INST)
-  ;; is the operation where IEEE 754 gives no NaN and a NaN where it gives one ([IEEE754] 6.2, 7.2).
-  ;; So a conversion and its flags, 0 and invalid alone for every NaN (core's IEEE-TO-INT), read the
-  ;; tile as the operation (A64's FPToFixed scales so), and a sum, difference or product of finite
-  ;; operands is the tile (FixedToFP). Only the cover reads these; the prover checks each plan.
-
-  (defun fexact-cvt-round (expr)
-    "(fcvt-to-int FMT RM A LO HI), RM :rne, :rdn or :rup, as the truncation of A rounded in RM, or nil"
-    (when (and (consp expr) (eq (car expr) 'fcvt-to-int) (= (length expr) 6) (member (second expr) '(:f32 :f64))
-               (member (third expr) '(:rne :rdn :rup)) (integerp (fifth expr)) (integerp (sixth expr)))
-      (list `(fcvt-to-int ,(second expr) :rtz (fround-int ,@(subseq expr 1 4)) ,@(cddddr expr)))))
-
   (defun fexact-nan-blind (expr &optional w)
-    "EXPR (a lane of W bits when W, its conversion in a mode too) with the operation it reads as the
-     host's exact tile (above): a list of those spellings, or nil"
-    (labels ((tile (op)
-               (and (fp-mode-operands op)
-                    (if w
-                        (and (= w (if (eq (second op) :f32) 32 64))
-                             (values (host-exact-lane-inst (car op) (second op) (third op) (cdddr op))))
-                        (values (host-exact-fmt-inst op)))))
-             (finite (x)
-               (or (and (eq (second expr) :f64) (fexact-finite-p x))
-                   (and (consp x) (eq (car x) 'int-to-f)   ; an integer of 127 bits at most, below 2^127
-                        (let ((i (fourth x))) (<= (or (if (and (consp i) (eq (car i) 'sext)) (second i) (uwidth i)) 128) 127)))
-                   (multiple-value-bind (lo hi) (const-range x)
-                     (and lo (>= lo 0) (< hi (if (eq (second expr) :f32) #x7F800000 #x7FF0000000000000))))))
-             (read (k)
-               ;; the operation at K, its format at K - 2
-               (let ((x (and (consp (nth k expr)) (eq (second (nth k expr)) (nth (- k 2) expr)) (tile (nth k expr)))))
-                 (and x (list (append (subseq expr 0 k) (list x) (nthcdr (1+ k) expr)))))))
-      (when (consp expr)
-        (case (car expr)
-          (wrap (and (consp (third expr)) (member (car (third expr)) '(fcvt-to-int fflags))
-                     (mapcar (lambda (r) (list 'wrap (second expr) r)) (fexact-nan-blind (third expr) w))))
-          (fcvt-to-int (and (= (length expr) 6)
-                            (append (read 3) (and w (eql w (if (eq (second expr) :f32) 32 64)) (fexact-cvt-round expr)))))
-          (fflags (and (eq (second expr) 'fcvt-to-int) (= (length expr) 7) (read 4)))
-          ((fadd fsub fmul) (and (= (length expr) 5) (finite (fourth expr)) (finite (fifth expr))
-                                 (let ((x (tile expr))) (and x (list x)))))))))
+    "EXPR with each operation it reads with no NaN told apart (core's FNAN-BLIND-READS) as the host's exact
+     tile, of a lane of W bits when W, its conversion in a mode then also as FCVT-AS-RTZ: a list"
+    (let* ((wr (and w (consp expr) (eq (car expr) 'wrap) (eql (second expr) w))) (r (and w (car (core::fcvt-as-rtz (if wr (third expr) expr))))))
+      (append (loop for (op . rebuild) in (core::fnan-blind-reads expr (lambda (x fmt) (or (and (eq fmt :f64) (fexact-finite-p x))
+                                                                                    (core::ffinite-operand-p x fmt #'uwidth #'const-range))))
+                    for tile = (and (fp-mode-operands op) (if (null w) (host-exact-fmt-inst op)
+                                    (and (= w (if (eq (second op) :f32) 32 64)) (host-exact-lane-inst (car op) (second op) (third op) (cdddr op)))))
+                    when tile collect (funcall rebuild tile))
+              (and r (= w (if (eq (second r) :f32) 32 64)) (list (if wr (list 'wrap w r) r))))))
 
   (defun fexact-alternatives (expr)
     "other spellings of EXPR by the exact cases (the header), where their
@@ -759,7 +727,7 @@
      (fexact-int-to-f expr)
      (fexact-truncate expr)
      (fexact-rtz-quotient expr)
-     (fexact-cvt-round expr)
+     (core::fcvt-as-rtz expr)
      (when (and (consp expr) (= (length expr) 5) (eq (second expr) :f64) (keywordp (third expr))
                (not (eq (third expr) :rne)))
       (let ((rm (third expr)) (a (fourth expr)) (b (fifth expr)))
@@ -1599,7 +1567,6 @@
             ;; an underflow before rounding from round-to-nearest tiles (fpflags.lisp)
             (fp-flag-residual-alternatives expr)
             (fp-flag-nan-arm-alternatives expr)
-            ;; an operation whose NaN no reader tells apart, as the host's exact tile
             (fexact-nan-blind expr)))
 
   ;; ---- float lanes: a guest's NaN rule on the host's exact lane tiles ----------------------

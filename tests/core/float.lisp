@@ -180,3 +180,14 @@
 (chk "sig and unit exponent of 1.5 f64" (list (fsig :f64 #x3FF8000000000000) (funit-exp :f64 #x3FF8000000000000))
      (list #x18000000000000 -52))
 (chk "sig and unit exponent of the least subnormal ext" (list (fsig :ext68k 1) (funit-exp :ext68k 1)) (list 1 -16446))
+
+;; FFINITE-OPERAND-P: a converted integer is finite below 2^EMAX of the operation's own format. binary16's
+;; EMAX is 15, and 65520 rounds to its infinity; an operand converted to another format is not known finite.
+(chk "f16 of 65520 is infinite" (int-to-f :f16 :rne 65520) #x7C00)
+(chk "f16 of 2^15-1 rounded up is finite" (int-to-f :f16 :rup 32767) #x7800)
+(let ((width (lambda (i) i nil)) (range (lambda (x) x nil)))
+  (chk "finite: f16 of 15 bits" (ffinite-operand-p '(int-to-f :f16 :rne (sext 15 a)) :f16 width range) t)
+  (chk "finite: f16 of 32 bits" (ffinite-operand-p '(int-to-f :f16 :rne (sext 32 a)) :f16 width range) nil)
+  (chk "finite: f32 of 32 bits" (ffinite-operand-p '(int-to-f :f32 :rne (sext 32 a)) :f32 width range) t)
+  (chk "finite: an f64 conversion in an f32 operation" (ffinite-operand-p '(int-to-f :f64 :rne (sext 32 a)) :f32 width range) nil)
+  (chk "finite: a format with its own rules" (ffinite-operand-p '(int-to-f :ext80 :rne (sext 32 a)) :ext80 width range) nil))

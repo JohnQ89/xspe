@@ -624,7 +624,6 @@
                                    r))
                              ;; with a sign-bit count as a leading-zero count (bytefn.lisp: VPLZCNTD, no CLS)
                              (append (lane-alternatives expr w nil) (cls-alternatives expr w))))
-               ;; a lane's conversion and the operation it reads (fexact.lisp)
                (host (append (x86-lane-host-alternatives expr w) (fexact-nan-blind expr w))))
           (remove-duplicates (remove expr (append host core) :test #'equal) :test #'equal)))))
 
