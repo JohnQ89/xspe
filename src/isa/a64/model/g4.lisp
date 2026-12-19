@@ -50,6 +50,9 @@
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
+  :rob-entries 384 :int-prf 288 :vec-prf 288 :load-queue 128 :store-queue 96
+  :bypass-domain-penalty 2 :store-forward-ok-lat 4 :store-forward-fail-lat 12
+  :wide-pipe-mode :none :wide-freq-penalty 0.0
   ;; Cortex-X4 prime execution ports: 6 int ALU, 3 load, 2 store, 2 branch, 4 ASIMD (2 with crypto/permute).
   :ports ("B" "I" "M" "L" "S" "V0" "V1" "V2" "V3")
   :port-caps (("B" . 2) ("I" . 6) ("M" . 2) ("L" . 3) ("S" . 2)

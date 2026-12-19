@@ -1,0 +1,22 @@
+params core2: rob=96 int=96 vec=96 lq=32 sq=20 byp=2.0 sf=5.0/18.0 wide=split fpen=0.00
+params skl: rob=224 int=180 vec=168 lq=72 sq=56 byp=1.0 sf=5.0/15.0 wide=native fpen=0.15
+params znver4: rob=320 int=224 vec=192 lq=88 sq=64 byp=2.0 sf=5.0/14.0 wide=double-pumped fpen=0.00
+params znver5: rob=448 int=240 vec=384 lq=120 sq=72 byp=2.0 sf=5.0/12.0 wide=native fpen=0.00
+params a57: rob=128 int=128 vec=128 lq=32 sq=32 byp=3.0 sf=4.0/16.0 wide=none fpen=0.00
+params a78c: rob=160 int=160 vec=160 lq=48 sq=40 byp=2.0 sf=4.0/14.0 wide=none fpen=0.00
+params g4: rob=384 int=288 vec=288 lq=128 sq=96 byp=2.0 sf=4.0/12.0 wide=none fpen=0.00
+window-vec u6: core2=6.00(rob) skl=1.14(rob) znver4=0.25(vec-prf) znver5=0.00(none) g4=0.00(none)
+window-sq u2: core2=6.60(store-queue) a78c=2.40(store-queue) g4=0.00(none)
+window-lq u4: znver4=1.09(load-queue) znver5=0.00(none)
+bypass (3x crit): skl=3.0 znver5=6.0 a57=9.0
+store-fwd (2 ok + 3 fail): core2=64.0 skl=55.0 znver4=52.0 znver5=46.0 a57=56.0 a78c=50.0 g4=44.0
+wide-512: znver5=1.0000 skl=1.1765 znver4=2.0000 core2=4.0000 g4=4.0000
+loop-512 core2 : adj=68.00 base=40.00 win=3.00(rob) byp=2.0 sf=23.0 wide=4.0000
+loop-512 skl   : adj=32.76 base=11.76 win=0.00(none) byp=1.0 sf=20.0 wide=1.1765
+loop-512 znver4: adj=41.00 base=20.00 win=0.00(none) byp=2.0 sf=19.0 wide=2.0000
+loop-512 znver5: adj=29.00 base=10.00 win=0.00(none) byp=2.0 sf=17.0 wide=1.0000
+loop-512 a57   : adj=65.00 base=40.00 win=2.00(rob) byp=3.0 sf=20.0 wide=4.0000
+loop-512 a78c  : adj=60.80 base=40.00 win=0.80(rob) byp=2.0 sf=18.0 wide=4.0000
+loop-512 g4    : adj=58.00 base=40.00 win=0.00(none) byp=2.0 sf=16.0 wide=4.0000
+uarch ok
+[exit 0]

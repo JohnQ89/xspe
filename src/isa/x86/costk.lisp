@@ -26,6 +26,9 @@
         :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
         :load-use-latency 4 :uop-cache-size 1536 :taken-branch-penalty 1
         :branch-align-window 32 :branch-align-penalty 2
+        :rob-entries 224 :int-prf 180 :vec-prf 168 :load-queue 72 :store-queue 56
+        :bypass-domain-penalty 1 :store-forward-ok-lat 5 :store-forward-fail-lat 15
+        :wide-pipe-mode :native :wide-freq-penalty 0.15
         :pipe-width 4 :pipe-queue 24 :macro-fusion t
         :port-classes ((:alu 1 0.25 1 ("p0" "p1" "p5" "p6"))
                        (:cmp 1 0.25 1 ("p0" "p1" "p5" "p6") :fusible :branch)
@@ -41,6 +44,9 @@
           :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
           :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
           :load-use-latency 3 :loop-buffer-size 18 :mispredict 15 :taken-branch-penalty 1
+          :rob-entries 96 :int-prf 96 :vec-prf 96 :load-queue 32 :store-queue 20
+          :bypass-domain-penalty 2 :store-forward-ok-lat 5 :store-forward-fail-lat 18
+          :wide-pipe-mode :split :wide-freq-penalty 0.0
           :pipe-width 4 :pipe-queue 16 :macro-fusion t
           :port-classes ((:alu 1 0.33 1 ("p0" "p1" "p5"))
                          (:cmp 1 0.33 1 ("p0" "p1" "p5") :fusible :branch)
@@ -59,6 +65,9 @@
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
            :load-use-latency 4 :uop-cache-size 6912 :taken-branch-penalty 1
+           :rob-entries 320 :int-prf 224 :vec-prf 192 :load-queue 88 :store-queue 64
+           :bypass-domain-penalty 2 :store-forward-ok-lat 5 :store-forward-fail-lat 14
+           :wide-pipe-mode :double-pumped :wide-freq-penalty 0.0
            :pipe-width 6 :pipe-queue 32 :macro-fusion t
            :port-classes ((:alu 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3"))
                           (:cmp 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3") :fusible :branch)
@@ -78,6 +87,9 @@
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12
            :load-use-latency 4 :uop-cache-size 6144 :taken-branch-penalty 1
+           :rob-entries 448 :int-prf 240 :vec-prf 384 :load-queue 120 :store-queue 72
+           :bypass-domain-penalty 2 :store-forward-ok-lat 5 :store-forward-fail-lat 12
+           :wide-pipe-mode :native :wide-freq-penalty 0.0
            :pipe-width 8 :pipe-queue 40 :macro-fusion t
            :port-caps (("ALU0" . 2) ("ALU1" . 2) ("ALU2" . 1) ("ALU3" . 1))
            :port-classes ((:alu 1 0.19 1 ("ALU0" "ALU1" "ALU2" "ALU3"))

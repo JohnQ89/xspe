@@ -1,0 +1,282 @@
+;;;; uarch.lisp - arch-neutral microarchitectural resource pressure, bypass-domain,
+;;;; store-forwarding and wide-vector pipe cost estimators.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Complements cost.lisp (instruction/class latency, reciprocal throughput, cache
+;;;; geometry) and portcost.lisp (execution-port bottleneck and pipeline schedule)
+;;;; with declarative backend buffer and datapath parameters read from any CPU
+;;;; model's property list:
+;;;;   :rob-entries            reorder-buffer capacity (uops in flight)
+;;;;   :int-prf                integer physical register file entries
+;;;;   :vec-prf                vector physical register file entries
+;;;;   :load-queue             load-buffer / load-queue entries
+;;;;   :store-queue            store-buffer / store-queue entries
+;;;;   :bypass-domain-penalty  cycles lost crossing register/execution domains
+;;;;   :store-forward-ok-lat   store-to-load forwarding latency on aligned hit
+;;;;   :store-forward-fail-lat store-to-load forwarding latency on partial/split miss
+;;;;   :wide-pipe-mode         :native, :double-pumped, :split, or :none
+;;;;   :wide-freq-penalty      fractional clock reduction [0, 1) under wide vectors
+;;;;
+;;;; Nothing in this file names an ISA, vendor, or microarchitecture; models supply
+;;;; their own facts declaratively and unknown models fall back to safe defaults.
+
+(in-package :core)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(uarch-prop uarch-model-params
+            uarch-window-stall-cycles uarch-bypass-penalty
+            uarch-store-forward-cycles uarch-wide-pipe-factor
+            uarch-loop-penalty-cycles))
+
+  (defconstant +uarch-eps+ 1.0d-9)
+
+  ;; ---- Declarative microarchitectural parameter queries ----
+
+  (defun uarch-prop (model key &optional default)
+    "Read microarchitectural property KEY from MODEL's plist, or DEFAULT if absent."
+    (let* ((props (if (and (consp model) (keywordp (car model)))
+                      model
+                      (find-model model nil)))
+           (v (and props (getf props key :none))))
+      (if (or (null props) (eq v :none)) default v)))
+
+  (defun uarch-positive-int (val fallback)
+    "Normalize VAL to a positive integer, falling back to FALLBACK."
+    (if (and (numberp val) (> val 0)) (max 1 (round val)) fallback))
+
+  (defun uarch-nonneg-float (val fallback)
+    "Normalize VAL to a non-negative double-float, falling back to FALLBACK."
+    (if (and (numberp val) (>= val 0))
+        (float val 1.0d0)
+        (float fallback 1.0d0)))
+
+  (defun uarch-model-params (model)
+    "Return a normalized plist of microarchitectural capacities and penalties for MODEL."
+    (let* ((rob-raw (uarch-prop model :rob-entries nil))
+           (rob-alt (uarch-prop model :rob nil))
+           (rob (uarch-positive-int (or rob-raw rob-alt) 128))
+           (int-prf (uarch-positive-int (uarch-prop model :int-prf nil) rob))
+           (vec-prf (uarch-positive-int (uarch-prop model :vec-prf nil) rob))
+           (lq (uarch-positive-int (uarch-prop model :load-queue nil) 32))
+           (sq (uarch-positive-int (uarch-prop model :store-queue nil) 24))
+           (bypass (uarch-nonneg-float (uarch-prop model :bypass-domain-penalty nil) 1.0d0))
+           (sf-ok (uarch-nonneg-float (uarch-prop model :store-forward-ok-lat nil) 4.0d0))
+           (sf-fail (uarch-nonneg-float (uarch-prop model :store-forward-fail-lat nil) 14.0d0))
+           (mode-raw (uarch-prop model :wide-pipe-mode :none))
+           (mode (if (member mode-raw '(:native :double-pumped :split :none))
+                     mode-raw
+                     :none))
+           (freq-raw (uarch-nonneg-float (uarch-prop model :wide-freq-penalty nil) 0.0d0))
+           (freq (min freq-raw 0.9d0)))
+      (list :rob-entries rob
+            :int-prf int-prf
+            :vec-prf vec-prf
+            :load-queue lq
+            :store-queue sq
+            :bypass-domain-penalty bypass
+            :store-forward-ok-lat sf-ok
+            :store-forward-fail-lat sf-fail
+            :wide-pipe-mode mode
+            :wide-freq-penalty freq)))
+
+  ;; ---- 1. ROB / PRF / LQ / SQ window-occupancy stall estimator ----
+
+  (defun uarch-window-stall-cycles (model spec &key (unroll 1) (live-iters 2))
+    "Estimate backend window stall cycles for SPEC on MODEL across UNROLL x LIVE-ITERS in flight.
+     SPEC is a plist with optional counts per single iteration:
+       :uops, :int-defs, :vec-defs, :loads, :stores,
+       :int-live, :vec-live (loop-carried live registers held across iterations),
+       :drain-penalty (cycles lost per full-window overflow; defaults to load-use latency or 4).
+     Returns (values stall-cycles bottleneck-key max-ratio ratios-alist)."
+    (let* ((p (uarch-model-params model))
+           (k (max 1 (round (or unroll 1))))
+           (iters (max 1 (round (or live-iters 1))))
+           (scale (* k iters))
+           (uops (uarch-nonneg-float (getf spec :uops 0) 0.0d0))
+           (int-defs (uarch-nonneg-float (getf spec :int-defs 0) 0.0d0))
+           (vec-defs (uarch-nonneg-float (getf spec :vec-defs 0) 0.0d0))
+           (loads (uarch-nonneg-float (getf spec :loads 0) 0.0d0))
+           (stores (uarch-nonneg-float (getf spec :stores 0) 0.0d0))
+           (int-live (uarch-nonneg-float (getf spec :int-live 0) 0.0d0))
+           (vec-live (uarch-nonneg-float (getf spec :vec-live 0) 0.0d0))
+           (default-drain (max 1.0d0 (uarch-nonneg-float (uarch-prop model :load-use-latency 4) 4.0d0)))
+           (drain (uarch-nonneg-float (getf spec :drain-penalty nil) default-drain))
+           (ratios (list (cons :rob (/ (* uops scale) (float (getf p :rob-entries) 1.0d0)))
+                         (cons :int-prf (/ (+ int-live (* int-defs scale))
+                                           (float (getf p :int-prf) 1.0d0)))
+                         (cons :vec-prf (/ (+ vec-live (* vec-defs scale))
+                                           (float (getf p :vec-prf) 1.0d0)))
+                         (cons :load-queue (/ (* loads scale) (float (getf p :load-queue) 1.0d0)))
+                         (cons :store-queue (/ (* stores scale) (float (getf p :store-queue) 1.0d0)))))
+           (best-key :rob)
+           (best-ratio 0.0d0))
+      (dolist (entry ratios)
+        (when (> (cdr entry) (+ best-ratio +uarch-eps+))
+          (setq best-key (car entry)
+                best-ratio (cdr entry))))
+      (let ((overflow (max 0.0d0 (- best-ratio 1.0d0))))
+        (values (* overflow drain)
+                (if (> overflow +uarch-eps+) best-key :none)
+                best-ratio
+                ratios))))
+
+  ;; ---- 2. Bypass-domain crossing delay estimator ----
+
+  (defun uarch-count-crossings (crossings)
+    "Count domain crossings from either a number or a list of (from . to) / (from to) pairs."
+    (cond
+      ((null crossings) 0)
+      ((numberp crossings) (max 0.0d0 (float crossings 1.0d0)))
+      ((consp crossings)
+       (let ((n 0))
+         (dolist (pair crossings (float n 1.0d0))
+           (when (consp pair)
+             (let ((a (car pair))
+                   (b (if (consp (cdr pair)) (cadr pair) (cdr pair))))
+               (when (and a b (not (eq a b)))
+                 (incf n)))))))
+      (t 0.0d0)))
+
+  (defun uarch-bypass-penalty (model crossings &key (kind :critical))
+    "Estimate cycles spent crossing execution/register bypass domains on MODEL.
+     CROSSINGS is a count or list of (from-domain to-domain) pairs; identical domains cost 0.
+     KIND :critical charges full domain-crossing latency; :throughput charges half (OoO overlap).
+     Returns (values penalty-cycles crossing-count)."
+    (let* ((p (uarch-model-params model))
+           (per (getf p :bypass-domain-penalty))
+           (cnt (uarch-count-crossings crossings))
+           (weight (if (eq kind :throughput) 0.5d0 1.0d0)))
+      (values (* cnt per weight) cnt)))
+
+  ;; ---- 3. Store-to-load forwarding latency & penalty estimator ----
+
+  (defun uarch-classify-forward (store-off store-size load-off load-size line-bytes)
+    "Classify a store->load byte-range pair as :disjoint, :ok, or :fail."
+    (let* ((s0 (round store-off))
+           (ss (max 1 (round store-size)))
+           (s1 (+ s0 ss))
+           (l0 (round load-off))
+           (ls (max 1 (round load-size)))
+           (l1 (+ l0 ls))
+           (line (max 16 (round line-bytes))))
+      (cond
+        ((or (<= l1 s0) (<= s1 l0)) :disjoint)
+        ((and (= s0 l0)
+              (<= ls ss)
+              (= (floor s0 line) (floor (1- s1) line))
+              (= (floor l0 line) (floor (1- l1) line)))
+         :ok)
+        (t :fail))))
+
+  (defun uarch-store-forward-cycles (model accesses)
+    "Estimate total store-to-load forwarding cycles for ACCESSES on MODEL.
+     Each entry in ACCESSES is a plist (:store-off :store-size :load-off :load-size [:count] [:cache-line]).
+     Aligned same-offset contained loads pay :store-forward-ok-lat; wider, shifted, partial,
+     or cache-line-split overlaps pay :store-forward-fail-lat; disjoint ranges pay 0.
+     Returns (values total-cycles ok-count fail-count disjoint-count)."
+    (let* ((p (uarch-model-params model))
+           (ok-lat (getf p :store-forward-ok-lat))
+           (fail-lat (getf p :store-forward-fail-lat))
+           (default-line (uarch-positive-int (uarch-prop model :cache-line 64) 64))
+           (total 0.0d0)
+           (n-ok 0)
+           (n-fail 0)
+           (n-disj 0))
+      (dolist (acc accesses)
+        (let* ((s0 (or (getf acc :store-off) 0))
+               (ss (or (getf acc :store-size) 8))
+               (l0 (or (getf acc :load-off) 0))
+               (ls (or (getf acc :load-size) 8))
+               (cnt (max 0 (round (or (getf acc :count) 1))))
+               (line (or (getf acc :cache-line) default-line))
+               (status (uarch-classify-forward s0 ss l0 ls line)))
+          (when (> cnt 0)
+            (case status
+              (:ok
+               (incf n-ok cnt)
+               (incf total (* cnt ok-lat)))
+              (:fail
+               (incf n-fail cnt)
+               (incf total (* cnt fail-lat)))
+              (t
+               (incf n-disj cnt))))))
+      (values total n-ok n-fail n-disj)))
+
+  ;; ---- 4. Wide-vector pipe execution & frequency-license factor ----
+
+  (defun uarch-wide-pipe-factor (model width-bits &key (base-width 256) (wide-fraction 1.0d0))
+    "Estimate effective cycle multiplier for a logical vector op of WIDTH-BITS on MODEL.
+     Modes (:wide-pipe-mode):
+       :native        1.0x datapath cycles at WIDTH-BITS; applies :wide-freq-penalty when > BASE-WIDTH
+       :double-pumped (WIDTH-BITS / BASE-WIDTH) datapath cycles when > BASE-WIDTH, plus any freq penalty
+       :split         splits wider vectors into 128-bit operations (WIDTH-BITS / 128)
+       :none          no wide vector pipe beyond 128 bits (WIDTH-BITS / 128 decomposition cost)
+     Returns (values effective-factor pipe-factor freq-multiplier mode)."
+    (let* ((p (uarch-model-params model))
+           (mode (getf p :wide-pipe-mode))
+           (fpen (getf p :wide-freq-penalty))
+           (w (max 1 (round width-bits)))
+           (base (max 128 (round base-width)))
+           (frac (max 0.0d0 (min 1.0d0 (float wide-fraction 1.0d0)))))
+      (if (<= w 128)
+          (values 1.0d0 1.0d0 1.0d0 mode)
+          (let* ((wide-p (> w base))
+                 (pipe-factor
+                  (case mode
+                    (:native 1.0d0)
+                    (:double-pumped (if wide-p (float (/ w base) 1.0d0) 1.0d0))
+                    (:split (float (/ w 128) 1.0d0))
+                    (t (float (/ w 128) 1.0d0))))
+                 (freq-mult
+                  (if (and wide-p (member mode '(:native :double-pumped)) (> fpen +uarch-eps+))
+                      (/ 1.0d0 (- 1.0d0 (* frac fpen)))
+                      1.0d0)))
+            (values (* pipe-factor freq-mult) pipe-factor freq-mult mode)))))
+
+  ;; ---- 5. Combined loop microarch refinement estimator ----
+
+  (defun uarch-loop-penalty-cycles (model spec &key (unroll 1) (live-iters 2)
+                                                  (width-bits 128) (base-width 256))
+    "Combine window pressure, bypass-domain delay, store-forwarding stalls, and wide-pipe scaling
+     for loop SPEC on MODEL.
+     SPEC keys: all keys of UARCH-WINDOW-STALL-CYCLES, plus optional:
+       :base-cycles    baseline loop-body cycles before wide-pipe scaling (default 0)
+       :crossings      domain-crossing count or (from to) list
+       :crossing-kind  :critical (default) or :throughput
+       :forwarding     list of store->load forwarding plists
+       :wide-fraction  fraction of loop spent in wide vectors (default 1.0).
+     Returns (values adjusted-cycles breakdown-plist)."
+    (multiple-value-bind (win-stall bottleneck max-ratio ratios)
+        (uarch-window-stall-cycles model spec :unroll unroll :live-iters live-iters)
+      (multiple-value-bind (byp-cyc byp-cnt)
+          (uarch-bypass-penalty model (getf spec :crossings nil)
+                                :kind (or (getf spec :crossing-kind) :critical))
+        (multiple-value-bind (sf-cyc sf-ok sf-fail sf-disj)
+            (uarch-store-forward-cycles model (getf spec :forwarding nil))
+          (multiple-value-bind (wide-eff pipe-fac freq-mult mode)
+              (uarch-wide-pipe-factor model width-bits
+                                      :base-width base-width
+                                      :wide-fraction (or (getf spec :wide-fraction) 1.0d0))
+            (let* ((base (uarch-nonneg-float (getf spec :base-cycles 0) 0.0d0))
+                   (scaled-base (* base wide-eff))
+                   (penalty (+ win-stall byp-cyc sf-cyc))
+                   (total (+ scaled-base penalty)))
+              (values total
+                      (list :base-cycles base
+                            :scaled-base scaled-base
+                            :window-stall win-stall
+                            :bottleneck bottleneck
+                            :max-ratio max-ratio
+                            :ratios ratios
+                            :bypass-penalty byp-cyc
+                            :bypass-crossings byp-cnt
+                            :store-forward sf-cyc
+                            :sf-ok sf-ok
+                            :sf-fail sf-fail
+                            :sf-disjoint sf-disj
+                            :wide-factor wide-eff
+                            :pipe-factor pipe-fac
+                            :freq-multiplier freq-mult
+                            :wide-mode mode
+                            :total-penalty penalty
+                            :adjusted-cycles total)))))))))
