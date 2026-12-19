@@ -38,6 +38,9 @@
 
 (defmodel a57 :family a64 :isa a64
   :doc "Cortex-A57 AArch64 at EL0-EL3: ARMv8.0-A, EL2 and EL3, stage-1 MMU, generic timer"
+  ;; A57TRM, matching CCSIDR below. LLVM A57 scheduling estimates (cycles).
+  :cache-line 64 :l1i-size 49152 :l1i-ways 3 :l1d-size 32768 :l1d-ways 2
+  :load-use-latency 4 :loop-buffer-size 16 :mispredict 14 :taken-branch-penalty 1
   :features (:el2 :el3 :mmu)
   :midr #x411FD071
   :revidr 0

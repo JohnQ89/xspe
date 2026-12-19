@@ -120,10 +120,20 @@
         (and errorp (error "the ISA ~S has no model (DEFMODEL ... :isa ~(~A~))" isa isa))))
 
   (defun model-prop (model key)
-    "MODEL's property KEY (an error when it has none)"
-    (let ((v (getf (find-model model) key :none)))
-      (when (eq v :none) (error "the model ~(~A~) has no ~S" model key))
-      v))
+    "MODEL's property KEY. Optional cost hints default to zero (unknown or disabled).
+     Capacities and lines are bytes, ways count associativity, decoded cache and loop
+     buffer count native entries. Latencies and penalties are cycles. Alignment applies
+     when a branch crosses or ends on a window boundary (bytes)."
+    (let* ((props (find-model model))
+           (v (getf props key :none)))
+      (if (eq v :none)
+          (case key
+            ((:l1i-line :l1d-line) (getf props :cache-line 0))
+            ((:l1i-size :l1d-size :l1i-ways :l1d-ways :load-use-latency
+              :uop-cache-size :loop-buffer-size :mispredict :taken-branch-penalty
+              :branch-align-window :branch-align-penalty) 0)
+            (t (error "the model ~(~A~) has no ~S" model key)))
+          v)))
 
   (defun model-features (model) (getf (find-model model) :features))
 

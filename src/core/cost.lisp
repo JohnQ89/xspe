@@ -84,9 +84,16 @@
         (or (find (cost-key name) *cost-models* :key #'costm-name :test #'string=)
             (and errorp (error "no cost model ~A is loaded" name)))))
 
+  ;; Optional per-model properties supplied alongside the class map, before
+  ;; loading generated rows. Explicit properties in the rows take precedence.
+  (defvar *cost-kinds* nil
+    "ISA -> (:widths ((width bits feature) ...) :rows ((kind class lane-bits) ...)), DEFCOSTKINDS's")
+
   (defun register-cost-model (name isa role unit doc props rows)
     (unless (member role '(:cpu :gpu))
       (error "cost model ~A of ~S: :role must be :cpu or :gpu, not ~S" name isa role))
+    (let ((profile (assoc name (getf (cdr (assoc isa *cost-kinds*)) :profiles) :test #'same-name-p)))
+      (when profile (setq props (append props (cdr profile)))))
     (let ((m (make-cost-model :name (cost-key name) :isa isa :role role :unit unit :doc doc :props props)))
       (dolist (row rows)
         (setf (gethash (car row) (costm-classes m))
@@ -118,11 +125,8 @@
   ;; classes, so that one item of work, written once in core's kinds, has a price on a model of any ISA (a GPU slot
   ;; and the CPU's, docs/multigpu.md). An ISA without a map prices a kind as the class of its name (core's generic
   ;; CPU model, whose classes are the kinds; a Voodoo's :pixel).
-  (defvar *cost-kinds* nil
-    "ISA -> (:widths ((width bits feature) ...) :rows ((kind class lane-bits) ...)), DEFCOSTKINDS's")
-
-  (defun register-cost-kinds (isa widths rows &optional vector-files)
-    (setq *cost-kinds* (cons (list isa :widths widths :rows rows :vector-files vector-files)
+  (defun register-cost-kinds (isa widths rows &optional vector-files profiles)
+    (setq *cost-kinds* (cons (list isa :widths widths :rows rows :vector-files vector-files :profiles profiles)
                              (remove isa *cost-kinds* :key #'car)))
     isa)
 
@@ -462,14 +466,14 @@
               (setq best e best-kind c))))
         (values best best-kind)))))
 
-(defmacro defcostkinds (isa &key widths rows vector-files)
+(defmacro defcostkinds (isa &key widths rows vector-files profiles)
   "the cost classes of ISA for the kinds of core's vocabulary: ROWS ((kind class lane-bits) ...), LANE-BITS nil for
    a scalar class (its :x row, one item), else the bits of one item in a vector class; WIDTHS ((width bits feature)
    ...), the vector widths of the ISA's rows and the feature of the model's :features each needs (nil: none);
    VECTOR-FILES, the register files (DEFREGS) of its vector registers: an instruction that writes one is priced
-   at its kinds' vector classes (COST-SEM-ENTRY)"
+   at its kinds' vector classes (COST-SEM-ENTRY). PROFILES supplies (name . properties) for generated models."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (register-cost-kinds ,isa ',widths ',rows ',vector-files)))
+     (register-cost-kinds ,isa ',widths ',rows ',vector-files ',profiles)))
 
 (defmacro defcostmodel (name &key isa role unit doc props rows)
   "Define cost model NAME of host ISA (a keyword); ROLE :cpu makes it the

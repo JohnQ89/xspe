@@ -38,6 +38,10 @@
 
 (defmodel g4 :family a64 :isa a64
   :doc "Tensor G4 (Pixel 9): ARMv9.2-A, FP16, LSE, RDM, DotProd, FlagM, PAuth, BTI, SVE2 at 128-bit VL, i8mm, BF16, MTE"
+  ;; Model the prime Cortex-X4 (TRM 102484), not the other clusters.
+  ;; Scheduling estimates in cycles, including one for a predicted redirect.
+  :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
+  :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
   :features (:fp16 :lse :rdm :jscvt :rcpc :rcpc2 :dotprod :flagm :frintts :pauth :bti :dgh :bf16
                   :sve :sve2 :i8mm :mte)
   :hwcap #xefffffff

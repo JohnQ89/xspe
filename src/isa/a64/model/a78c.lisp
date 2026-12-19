@@ -44,5 +44,9 @@
 
 (defmodel a78c :family a64 :isa a64
   :doc "A64 at EL0 on the Cortex-A78C under an HLE system: LSE, RDM, DotProd, FP16, FlagM, RAS, PAuth2 with QARMA5 (keys from the system), RCpc, LOR"
+  ;; TRM 102226, 64 KiB configuration of both caches. A78 scheduling
+  ;; estimates for latency and recovery, one cycle for a predicted redirect.
+  :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
+  :uop-cache-size 1536 :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
   :features (:lor :rcpc :rcpc2 :lse :rdm :dotprod :fp16 :flagm :ras :pauth :pauth2 :qarma5)
   :va-bits 39)

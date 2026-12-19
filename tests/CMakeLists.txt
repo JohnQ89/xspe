@@ -543,6 +543,13 @@ elseif(WIN32)
             $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
     set_tests_properties(core_workkill PROPERTIES TIMEOUT 120)
 endif()
+xspe_eval_test(core_cache ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver5.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${xspe_tests}/core/cache.lisp)
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # the GPU slots of a build of more than one device (src/core/gpuslot.lisp, docs/multigpu.md): the split of a
