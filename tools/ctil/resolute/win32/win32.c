@@ -4148,11 +4148,40 @@ static DWORD WINAPI sched_main(LPVOID arg)
 	return 0;
 }
 
-/* the calling thread's CPUs (src/core/cputopo.lisp's placement): SetThreadAffinityMask on its group's first 64;
-   a CPU past 64 (another processor group) is refused, -1 */
+/* the calling thread's CPUs (src/core/cputopo.lisp's placement): SetThreadGroupAffinity for single-group
+   128-bit masks (groups 0..1 on 64-bit Windows), falling back to SetThreadAffinityMask for group 0;
+   a mask spanning both groups (or empty) returns -1 so Windows keeps cross-group scheduling */
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
-	if (hi != 0 || lo == 0 || (sizeof(DWORD_PTR) < 8 && (lo >> 32) != 0))
+	if ((lo | hi) == 0)
+		return -1;
+	if (sizeof(DWORD_PTR) < 8) {
+		if (hi != 0 || (lo >> 32) != 0)
+			return -1;
+		return SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)lo) != 0 ? 0 : -1;
+	}
+	if (lo != 0 && hi != 0)
+		return -1;
+#ifndef CTIL_WIN32_9X
+	{
+		typedef BOOL (WINAPI *stga_fn)(HANDLE, const GROUP_AFFINITY *, PGROUP_AFFINITY);
+		static stga_fn p_stga;
+		static int stga_done;
+		if (!stga_done) {
+			HMODULE k32 = GetModuleHandleA("kernel32.dll");
+			p_stga = k32 ? (stga_fn)(void *)GetProcAddress(k32, "SetThreadGroupAffinity") : NULL;
+			stga_done = 1;
+		}
+		if (p_stga) {
+			GROUP_AFFINITY ga;
+			memset(&ga, 0, sizeof ga);
+			ga.Group = hi != 0 ? 1 : 0;
+			ga.Mask = (KAFFINITY)(hi != 0 ? hi : lo);
+			return p_stga(GetCurrentThread(), &ga, NULL) != 0 ? 0 : -1;
+		}
+	}
+#endif
+	if (hi != 0)
 		return -1;
 	return SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)lo) != 0 ? 0 : -1;
 }

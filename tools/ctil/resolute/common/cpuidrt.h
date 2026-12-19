@@ -1,9 +1,19 @@
 /* cpuidrt.h - runtime host CPU feature probes (src/lib/hosts.lisp):
  *   x86 / x86-64: CPUID and XGETBV0 ([SDM] Vol. 2A), for xcc -march=native / --host-cpu.
- *   AArch64 (Linux / Android): getauxval(AT_HWCAP / AT_HWCAP2) and prctl(PR_SVE_GET_VL / PR_GET_TAGGED_ADDR_CTRL),
- *     plus the portable HWCAP -> normalized feature-bit decoder matching cmake/hostcpu.c and src/isa/a64/model/g4.lisp.
+ *   AArch64:
+ *     - Linux / Android: getauxval(AT_HWCAP / AT_HWCAP2) and prctl(PR_SVE_GET_VL / PR_GET_TAGGED_ADDR_CTRL).
+ *     - macOS / iOS: sysctlbyname("hw.optional.arm.FEAT_*").
+ *     - Windows ARM64: IsProcessorFeaturePresent(PF_ARM_V8* / PF_ARM_SVE*).
+ *   All AArch64 probes normalize into the same 17-bit feature mask matching cmake/hostcpu.c and
+ *   src/isa/a64/model/g4.lisp; the decoders are portable and unit-tested directly on Linux.
  * Included by each platform resolute once.
  * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef CTIL_CPUIDRT_H
+#define CTIL_CPUIDRT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
 #if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
 #include <cpuid.h>
 
@@ -23,6 +33,23 @@ uint64_t CTIL_N(host_xgetbv0)(void)
 
 	__asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0));
 	return ((uint64_t)hi << 32) | lo;
+}
+#elif (defined(_M_X64) || defined(_M_IX86)) && defined(_MSC_VER)
+#include <intrin.h>
+
+uint32_t CTIL_N(host_cpuid_ok)(void) { return 1; }
+
+uint32_t CTIL_N(host_cpuid)(uint32_t leaf, uint32_t sub, uint32_t reg)
+{
+	int r[4] = {0, 0, 0, 0};
+
+	__cpuidex(r, (int)leaf, (int)sub);
+	return reg < 4 ? (uint32_t)r[reg] : 0;
+}
+
+uint64_t CTIL_N(host_xgetbv0)(void)
+{
+	return (uint64_t)_xgetbv(0);
 }
 #else
 uint32_t CTIL_N(host_cpuid_ok)(void) { return 0; }
@@ -73,6 +100,66 @@ uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2)
 	return f;
 }
 
+/* Portable macOS / iOS sysctlbyname("hw.optional.arm.FEAT_*") -> normalized 17-bit A64 feature mask.
+ * HAS_FEAT(name, ctx) returns nonzero when sysctl key NAME is present and nonzero. */
+static inline uint64_t ctil_a64_features_from_apple_probe(int (*has_feat)(const char *, void *), void *ctx)
+{
+	uint64_t f = 0;
+
+	if (!has_feat) return 0;
+	if (has_feat("hw.optional.arm.FEAT_FP16", ctx) || has_feat("hw.optional.neon_fp16", ctx))
+		f |= 1ULL << 0;  /* fp16 */
+	if (has_feat("hw.optional.arm.FEAT_LSE", ctx) || has_feat("hw.optional.armv8_1_atomics", ctx))
+		f |= 1ULL << 1;  /* lse */
+	if (has_feat("hw.optional.arm.FEAT_RDM", ctx))     f |= 1ULL << 2;  /* rdm */
+	if (has_feat("hw.optional.arm.FEAT_JSCVT", ctx))   f |= 1ULL << 3;  /* jscvt */
+	if (has_feat("hw.optional.arm.FEAT_LRCPC", ctx))   f |= 1ULL << 4;  /* rcpc */
+	if (has_feat("hw.optional.arm.FEAT_DotProd", ctx)) f |= 1ULL << 5;  /* dotprod */
+	if (has_feat("hw.optional.arm.FEAT_FlagM", ctx))   f |= 1ULL << 6;  /* flagm */
+	if (has_feat("hw.optional.arm.FEAT_LRCPC2", ctx))  f |= 1ULL << 7;  /* rcpc2 */
+	if (has_feat("hw.optional.arm.FEAT_PAuth", ctx))   f |= 1ULL << 8;  /* pauth */
+	if (has_feat("hw.optional.arm.FEAT_SVE", ctx))     f |= 1ULL << 9;  /* sve */
+	if (has_feat("hw.optional.arm.FEAT_SVE2", ctx))    f |= 1ULL << 10; /* sve2 */
+	if (has_feat("hw.optional.arm.FEAT_I8MM", ctx))    f |= 1ULL << 11; /* i8mm */
+	if (has_feat("hw.optional.arm.FEAT_BF16", ctx))    f |= 1ULL << 12; /* bf16 */
+	if (has_feat("hw.optional.arm.FEAT_BTI", ctx))     f |= 1ULL << 13; /* bti */
+	if (has_feat("hw.optional.arm.FEAT_MTE", ctx))     f |= 1ULL << 14; /* mte */
+	if (has_feat("hw.optional.arm.FEAT_FRINTTS", ctx)) f |= 1ULL << 15; /* frintts */
+	if (has_feat("hw.optional.arm.FEAT_DGH", ctx))     f |= 1ULL << 16; /* dgh */
+	return f;
+}
+
+/* Official Windows winnt.h PF_ARM_* feature IDs for IsProcessorFeaturePresent(). */
+#define CTIL_PF_ARM_V81_ATOMIC   34U /* PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_V82_DP       43U /* PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_V83_JSCVT    44U /* PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_V83_LRCPC    45U /* PF_ARM_V83_LRCPC_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_SVE          46U /* PF_ARM_SVE_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_SVE2         47U /* PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_SVE_BF16     52U /* PF_ARM_SVE_BF16_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_SVE_I8MM     57U /* PF_ARM_SVE_I8MM_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_V82_I8MM     66U /* PF_ARM_V82_I8MM_INSTRUCTIONS_AVAILABLE */
+#define CTIL_PF_ARM_V82_FP16     67U /* PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE */
+
+/* Portable Windows ARM64 IsProcessorFeaturePresent(PF_ARM_*) -> normalized 17-bit A64 feature mask. */
+static inline uint64_t ctil_a64_features_from_win32_probe(int (*has_pf)(uint32_t, void *), void *ctx)
+{
+	uint64_t f = 0;
+
+	if (!has_pf) return 0;
+	if (has_pf(CTIL_PF_ARM_V82_FP16, ctx)) f |= 1ULL << 0;  /* fp16 */
+	if (has_pf(CTIL_PF_ARM_V81_ATOMIC, ctx)) f |= 1ULL << 1; /* lse */
+	if (has_pf(CTIL_PF_ARM_V83_JSCVT, ctx)) f |= 1ULL << 3;  /* jscvt */
+	if (has_pf(CTIL_PF_ARM_V83_LRCPC, ctx)) f |= 1ULL << 4;  /* rcpc */
+	if (has_pf(CTIL_PF_ARM_V82_DP, ctx)) f |= 1ULL << 5;     /* dotprod */
+	if (has_pf(CTIL_PF_ARM_SVE, ctx)) f |= 1ULL << 9;        /* sve */
+	if (has_pf(CTIL_PF_ARM_SVE2, ctx)) f |= 1ULL << 10;      /* sve2 */
+	if (has_pf(CTIL_PF_ARM_V82_I8MM, ctx) || has_pf(CTIL_PF_ARM_SVE_I8MM, ctx))
+		f |= 1ULL << 11;                                      /* i8mm */
+	if (has_pf(CTIL_PF_ARM_SVE_BF16, ctx)) f |= 1ULL << 12;  /* bf16 */
+	return f;
+}
+
 #if defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
 #include <sys/auxv.h>
 #include <sys/prctl.h>
@@ -119,8 +206,77 @@ uint64_t CTIL_N(host_a64_features)(void)
 		(uint64_t)getauxval(AT_HWCAP),
 		(uint64_t)getauxval(AT_HWCAP2));
 }
+#elif defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+#include <sys/sysctl.h>
+
+static int ctil_apple_sysctl_flag(const char *name, void *ctx)
+{
+	int val = 0;
+	size_t sz = sizeof val;
+	(void)ctx;
+	return sysctlbyname(name, &val, &sz, NULL, 0) == 0 && val != 0;
+}
+
+uint32_t CTIL_N(host_auxv_ok)(void) { return 0; }
+uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
+
+uint64_t CTIL_N(host_a64_features)(void)
+{
+	return ctil_a64_features_from_apple_probe(ctil_apple_sysctl_flag, NULL);
+}
+#elif defined(__aarch64__) && defined(__FreeBSD__)
+#include <sys/auxv.h>
+#ifndef AT_HWCAP
+#define AT_HWCAP 25
+#endif
+#ifndef AT_HWCAP2
+#define AT_HWCAP2 26
+#endif
+
+static uint64_t ctil_freebsd_auxv(int which)
+{
+	unsigned long v = 0;
+	return elf_aux_info(which, &v, sizeof v) == 0 ? (uint64_t)v : 0;
+}
+
+uint32_t CTIL_N(host_auxv_ok)(void) { return 1; }
+
+uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which)
+{
+	if (which == 0) return ctil_freebsd_auxv(AT_HWCAP);
+	if (which == 1) return ctil_freebsd_auxv(AT_HWCAP2);
+	return 0;
+}
+
+uint64_t CTIL_N(host_a64_features)(void)
+{
+	return CTIL_N(host_a64_features_from_hwcap)(
+		ctil_freebsd_auxv(AT_HWCAP),
+		ctil_freebsd_auxv(AT_HWCAP2));
+}
+#elif defined(_WIN32) && (defined(__aarch64__) || defined(_M_ARM64))
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+static int ctil_win32_pf_flag(uint32_t pf, void *ctx)
+{
+	(void)ctx;
+	return IsProcessorFeaturePresent((DWORD)pf) != 0;
+}
+
+uint32_t CTIL_N(host_auxv_ok)(void) { return 0; }
+uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
+
+uint64_t CTIL_N(host_a64_features)(void)
+{
+	return ctil_a64_features_from_win32_probe(ctil_win32_pf_flag, NULL);
+}
 #else
 uint32_t CTIL_N(host_auxv_ok)(void) { return 0; }
 uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
 uint64_t CTIL_N(host_a64_features)(void) { return 0; }
 #endif
+
+#endif /* CTIL_CPUIDRT_H */

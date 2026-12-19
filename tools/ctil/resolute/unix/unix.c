@@ -42,6 +42,7 @@
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
 #include <mach-o/dyld.h>
+#include <pthread/qos.h>
 #endif
 #include <time.h>
 #include <unistd.h>
@@ -5625,8 +5626,9 @@ int32_t CTIL_N(host_sched_start)(uint32_t slot)
 }
 
 /* the calling thread's CPUs: bit n of LO (n < 64) or of HI (n - 64), the placement's of src/core/cputopo.lisp.
-   Linux: its sched_setaffinity system call, whose pid 0 is the calling thread; FreeBSD: cpuset_setaffinity on the
-   thread. -1 where the system has no affinity of a thread (macOS's is a hint by tag) or refuses the set */
+   Linux: sched_setaffinity (pid 0 = calling thread); FreeBSD: cpuset_setaffinity;
+   macOS/iOS: pthread_set_qos_class_self_np mapped from probed perflevel cluster masks;
+   -1 where the system has no affinity or refuses the set */
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {
 #if defined(__linux__)
@@ -5645,6 +5647,19 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 		if (n < 64 ? (lo >> n) & 1 : (hi >> (n - 64)) & 1)
 			CPU_SET(n, &set);
 	return cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) == 0 ? 0 : -1;
+#elif defined(__APPLE__)
+	int tier;
+	if ((lo | hi) == 0)
+		return -1;
+	(void)CTIL_N(host_cputopo_probe)();
+	tier = ctil_apple_qos_tier_for_mask(lo, hi);
+	if (tier == 2)
+		return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0 ? 0 : -1;
+	if (tier == 1)
+		return pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) == 0 ? 0 : -1;
+	if (tier == 3)
+		return pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0) == 0 ? 0 : -1;
+	return 0;
 #else
 	(void)lo, (void)hi;
 	return -1;
