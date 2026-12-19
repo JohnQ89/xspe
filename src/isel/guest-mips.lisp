@@ -605,13 +605,16 @@
   (defun mips-rec-rows (key guest &key (auto t) (take #'mips-one-result-variants) (fits (constantly t)))
     "the rows (name variants traps) a recompiler takes: MIPS-REC-VARIANTS's, and with AUTO the auto pair's
      (AUTO-PAIR-PLANS-FOR, (funcall TAKE row) its variants, nil for none) where it has no row or the auto
-     pair's plan costs no more, the least cost of the variants that write and FITS; in GUEST's order"
-    (let ((hand (mips-rec-variants key guest)) (taken nil) (*prove-isa* guest))
+     pair's row covers every case (no refusal of it but a warning: a partial row never takes a whole one's
+     place) and costs no more, by the dearest of the variants that write and FITS; in GUEST's order"
+    (let* ((hand (mips-rec-variants key guest)) (taken nil) (*prove-isa* guest)
+           (refused (remove-if (lambda (x) (eql 0 (search "warning: " (second x))))
+                               (auto-pair-refusals guest key))))
       (flet ((price (vs) (let ((ps (loop for v in vs when (and (third v) (funcall fits v)) collect (first v))))
-                           (and ps (reduce #'min ps)))))
+                           (and ps (reduce #'max ps)))))
         (dolist (r (and auto (auto-pair-plans-for guest key)))
           (let* ((h (assoc (first r) hand)) (vs (funcall take r)) (p (and vs (price vs))) (hp (and h (price (second h)))))
-            (when (and p (or (null hp) (<= p hp)))
+            (when (and p (or (null h) (and (not (assoc (first r) refused)) (or (null hp) (<= p hp)))))
               (push (list (first r) vs nil :auto) taken))))
         (sort (append (remove-if (lambda (x) (assoc (first x) taken)) hand) taken) #'<
               :key (lambda (x) (insn-index (find-insn guest (first x))))))))

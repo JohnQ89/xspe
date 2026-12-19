@@ -444,9 +444,9 @@
                         (push p kept))))
                 (append (merge-field-writes isa (nreverse for-whole)) (nreverse kept)))))))
 
-  ;; A register of a 128-bit DEFREGS :join view (the R5900's gprq: gpr below gprhi) whose parts one
-  ;; instruction writes: one write of the view's register, a :v128 value (WRITE-KIND) as a vector file's,
-  ;; the parts it reads that register too (core's JOIN-VIEW-WRITE, JOIN-VIEW-FOLD). The prover and the
+  ;; A register of a DEFREGS :join view (the R5900's gprq: gpr below gprhi) whose parts one instruction
+  ;; writes: one write of the view's register where the cover writes it whole (WRITE-KIND: :v128, a vector
+  ;; file's), and the parts it reads that register too (core's JOIN-VIEW-WRITE, JOIN-VIEW-FOLD). The prover and the
   ;; sampler read it as its parts (PROVE-WRITE, VERIFY-PLANS); a recompiler writes them (src/rec/gen.lisp)
   (defun guest-join-writes (isa out)
     "OUT, GUEST-EFFECTS's ((target . value) ...), with such a register's parts one write (:rf VIEW n)"
@@ -460,11 +460,11 @@
                                                   (join-view-write isa file (second (car hi)) n
                                                                    (join-view-fold (cdr lo) isa)
                                                                    (join-view-fold (cdr hi) isa))
-                                                (and target (eql (state-width isa (second target)) 128)
+                                                (and target (eq (write-kind target) :v128)
                                                      (loop for w in out
                                                            unless (eq w hi)
                                                              collect (if (eq w lo)
-                                                                         (cons target `(wrap 128 ,x))
+                                                                         (cons target `(wrap ,(state-width isa (second target)) ,x))
                                                                          (cons (car w) (join-view-fold (cdr w) isa))))))))))
         out))
 

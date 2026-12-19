@@ -894,6 +894,9 @@ xspe_mips_files(isel_eebus r5900 ON)
 set(isel_r5900_search_lisp ${XSPE_CORE} ${isel_eebus} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_MIPSX86} ${PROJECT_SOURCE_DIR}/tests/rec/eeplans.lisp)
 xspe_eval_test(isel_r5900x86 ${isel_r5900_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/r5900x86.lisp)
+# the recompiler's rows (MIPS-REC-ROWS): a partial auto row never takes a whole hand row's place
+xspe_eval_test(isel_eerows ${XSPE_CORE} ${isel_eebus} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/eerows.lisp)
 # verify-plans :join views (unfolding reads, splitting outputs, hi[zero]=0 sampling) and R5900 gprq variants
 add_test(NAME isel_verify_join
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_verify_join.rsp --eval ${xspe_ctil_cache_args}

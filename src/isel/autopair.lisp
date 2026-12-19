@@ -30,9 +30,10 @@
             print-auto-pair-tilings print-auto-pair-proofs))
 
   (defvar *auto-pairs* nil
-    "((guest host plans-function name) ...): each auto pair the build declares (DEFINE-AUTO-PAIR), NAME its
-     name (\"spux86\"), for a recompiler's glue to find its plans by the guest ISA and the host key
-     (AUTO-PAIR-PLANS-FOR), and for recplans.lisp to ask those of the machine's recompiler")
+    "((guest host plans-function name refusals-function) ...): each auto pair the build declares
+     (DEFINE-AUTO-PAIR), NAME its name (\"spux86\"), for a recompiler's glue to find its plans and refusals by
+     the guest ISA and the host key (AUTO-PAIR-PLANS-FOR, AUTO-PAIR-REFUSALS), and for recplans.lisp to ask
+     those of the machine's recompiler")
 
   (defvar *auto-pair-options* nil
     "((guest host strategy limit narrow-scalar) ...): search options declared by DEFINE-AUTO-PAIR")
@@ -42,6 +43,12 @@
      build declares, nil when it declares none"
     (let ((e (find-if (lambda (x) (and (eq (first x) guest) (eq (second x) host))) *auto-pairs*)))
       (and e (funcall (third e)))))
+
+  (defun auto-pair-refusals (guest host)
+    "the refusals ((name reason) ...) of that auto pair, nil when the build declares none: an instruction with
+     plans among them has cases the plans do not cover (\"partial: \", GUEST-PLANS)"
+    (let ((e (find-if (lambda (x) (and (eq (first x) guest) (eq (second x) host))) *auto-pairs*)))
+      (and e (fifth e) (funcall (fifth e)))))
 
   (defun auto-pair-search (guest host &key names (strategy nil strategy-p) (part 0) (parts 1) drop-flags)
     "GUEST-SEARCH of GUEST on HOST (an ISEL-HOST key) using GUEST's seeds and any strategy and NARROW-SCALAR
@@ -359,14 +366,18 @@
                                                     (loop for x in (,plans)
                                                           when (eq (second x) ',g)
                                                             collect (cons (first x) (cddr x))))
-                                                  ,name)
+                                                  ,name
+                                                  (lambda ()
+                                                    (loop for x in (,refusals)
+                                                          when (eq (second x) ',g)
+                                                            collect (cons (first x) (cddr x)))))
                                             (remove-if (lambda (x) (and (eq (first x) ',g) (eq (second x) ,host)))
                                                        *auto-pairs*)))
                                 (setq *auto-pair-options*
                                       (cons (list ',g ,host ,strategy ,limit ,narrow-scalar)
                                             (remove-if (lambda (x) (and (eq (first x) ',g) (eq (second x) ,host)))
                                                        *auto-pair-options*)))))
-                 `((setq *auto-pairs* (cons (list ',guest ,host ',plans ,name)
+                 `((setq *auto-pairs* (cons (list ',guest ,host ',plans ,name ',refusals)
                                             (remove-if (lambda (x) (and (eq (first x) ',guest) (eq (second x) ,host)))
                                                        *auto-pairs*)))
                    (setq *auto-pair-options*
