@@ -12,6 +12,8 @@
 ;;;;   * Execution-mode resolution (SCHED-CONC-SELECT-EXEC: cooperative fiber, 1:1 thread, or
 ;;;;     M:N hybrid) preserving deterministic-mode invariants, plus heterogeneous cluster
 ;;;;     affinity pinning (SCHED-CONC-PIN-THREAD).
+;;;;   * The running CPU's core tiers (SCHED-CONC-TOPOLOGY, from LIB:HOST-CPUTOPO-PROBE) in place of the
+;;;;     build's clusters, which a cross build does not know (docs/hostisa.md, "The running CPU's tiers").
 
 (in-package :sched)
 
@@ -174,10 +176,78 @@
         *sched-conc-pinned* 0)
   nil)
 
+(defun sched-conc-set-cluster (idx cl-id cores speed mask-lo mask-hi)
+  "Configure cluster slot IDX in *SCHED-CONC-TABLE* with affinity mask (MASK-LO, MASK-HI)."
+  (declare (type (unsigned-byte 32) idx cl-id cores speed)
+           (type (unsigned-byte 64) mask-lo mask-hi))
+  (when (< idx +cc-max-clusters+)
+    (setf (aref (ccrt-cl-id *sched-conc-table*) idx) cl-id
+          (aref (ccrt-cl-cores *sched-conc-table*) idx) cores
+          (aref (ccrt-cl-speed *sched-conc-table*) idx) speed
+          (aref *sched-conc-cl-mask-lo* idx) mask-lo
+          (aref *sched-conc-cl-mask-hi* idx) mask-hi)
+    (when (>= (+ idx 1) (ccrt-nclusters *sched-conc-table*))
+      (setf (ccrt-nclusters *sched-conc-table*) (+ idx 1)))
+    (let ((tot 0))
+      (declare (type (unsigned-byte 32) tot))
+      (dotimes (i (ccrt-nclusters *sched-conc-table*))
+        (setq tot (+ tot (aref (ccrt-cl-cores *sched-conc-table*) i))))
+      (setf (ccrt-total-cores *sched-conc-table*) (max 1 tot))))
+  nil)
+
+(defun sched-conc-tier-add (capacity clock-mhz cores mask-lo mask-hi)
+  "Add a cluster of the running CPU to *SCHED-CONC-TABLE*, fastest tier first. A tier is the cores of one
+   CAPACITY (a core's relative speed as the kernel gives it, 1024 the fastest), and its id in the table is that
+   capacity: a cluster of a capacity the table has joins its tier, and so does one past the table's room, the
+   slowest, so that every CPU stays in a tier."
+  (declare (type (unsigned-byte 32) capacity clock-mhz cores)
+           (type (unsigned-byte 64) mask-lo mask-hi))
+  (let* ((tbl *sched-conc-table*)
+         (nc (ccrt-nclusters tbl))
+         (speed (max 1 (ash (* capacity (max 1 clock-mhz)) -10)))
+         (at nc))
+    (declare (type conc-rt-table tbl) (type (unsigned-byte 32) nc speed at))
+    (dotimes (i nc)
+      (when (or (= (aref (ccrt-cl-id tbl) i) capacity)
+                (and (>= nc +cc-max-clusters+) (= (+ i 1) nc)))
+        (sched-conc-set-cluster i (aref (ccrt-cl-id tbl) i) (+ (aref (ccrt-cl-cores tbl) i) cores)
+                                (max speed (aref (ccrt-cl-speed tbl) i))
+                                (logior (aref *sched-conc-cl-mask-lo* i) mask-lo)
+                                (logior (aref *sched-conc-cl-mask-hi* i) mask-hi))
+        (return-from sched-conc-tier-add nil)))
+    (loop
+      (when (or (= at 0) (>= (aref (ccrt-cl-speed tbl) (- at 1)) speed)) (return))
+      (let ((from (- at 1)))
+        (declare (type (unsigned-byte 32) from))
+        (sched-conc-set-cluster at (aref (ccrt-cl-id tbl) from) (aref (ccrt-cl-cores tbl) from)
+                                (aref (ccrt-cl-speed tbl) from)
+                                (aref *sched-conc-cl-mask-lo* from) (aref *sched-conc-cl-mask-hi* from))
+        (setq at from)))
+    (sched-conc-set-cluster at capacity cores speed mask-lo mask-hi))
+  nil)
+
+(defun sched-conc-topology ()
+  "The core tiers of the CPU this run is on (LIB:HOST-CPUTOPO-PROBE), in place of the build's clusters, where its
+   cores differ in capacity (big.LITTLE). Cores of one capacity, or a host that does not tell, keep the build's."
+  (let ((n (lib:host-cputopo-probe)) (tiers 0))
+    (declare (type (unsigned-byte 32) n tiers))
+    (dotimes (i n)
+      (when (/= (lib:host-cputopo-field i 6) (lib:host-cputopo-field 0 6)) (setq tiers 1)))
+    (when (= tiers 1)
+      (setf (ccrt-nclusters *sched-conc-table*) 0
+            (ccrt-affinity *sched-conc-table*) 1)
+      (dotimes (i n)
+        (sched-conc-tier-add (wrap 32 (lib:host-cputopo-field i 6)) (wrap 32 (lib:host-cputopo-field i 4))
+                             (wrap 32 (lib:host-cputopo-field i 2))
+                             (lib:host-cputopo-field i 0) (lib:host-cputopo-field i 1)))))
+  nil)
+
 (defun sched-conc-calibrate ()
-  "Host mode: lazily fold measured OS sleep lateness (HOST-WAIT-LATE) into *SCHED-CONC-TABLE* once."
+  "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), and the measured OS sleep
+   lateness (HOST-WAIT-LATE) folded into *SCHED-CONC-TABLE*."
   (when (and (sched-host-mode-p) (= *sched-conc-calibrated* 0))
     (setq *sched-conc-calibrated* 1)
+    (sched-conc-topology)
     (let ((late (host-wait-late)))
       (declare (type (unsigned-byte 64) late))
       (when (and (> late 0) (< late 50000000))
@@ -199,25 +269,6 @@
           (aref *sched-conc-kind-mux* kind) (if (/= fd-mux-p 0) 1 0)))
   nil)
 
-(defun sched-conc-set-cluster (idx cl-id cores speed mask-lo mask-hi)
-  "Configure cluster slot IDX in *SCHED-CONC-TABLE* with affinity mask (MASK-LO, MASK-HI)."
-  (declare (type (unsigned-byte 32) idx cl-id cores speed)
-           (type (unsigned-byte 64) mask-lo mask-hi))
-  (when (< idx +cc-max-clusters+)
-    (setf (aref (ccrt-cl-id *sched-conc-table*) idx) cl-id
-          (aref (ccrt-cl-cores *sched-conc-table*) idx) cores
-          (aref (ccrt-cl-speed *sched-conc-table*) idx) speed
-          (aref *sched-conc-cl-mask-lo* idx) mask-lo
-          (aref *sched-conc-cl-mask-hi* idx) mask-hi)
-    (when (>= (+ idx 1) (ccrt-nclusters *sched-conc-table*))
-      (setf (ccrt-nclusters *sched-conc-table*) (+ idx 1)))
-    (let ((tot 0))
-      (declare (type (unsigned-byte 32) tot))
-      (dotimes (i (ccrt-nclusters *sched-conc-table*))
-        (setq tot (+ tot (aref (ccrt-cl-cores *sched-conc-table*) i))))
-      (setf (ccrt-total-cores *sched-conc-table*) (max 1 tot))))
-  nil)
-
 ;;; ---- Execution-mode selection & heterogeneous cluster affinity ------------------------------------------
 
 (defun sched-conc-select-exec (ntasks work-ns switches deterministic-p)
@@ -233,25 +284,55 @@
       (setq *sched-conc-exec-packed* packed)
       packed)))
 
+(defun sched-conc-host-threads ()
+  "the host threads of the run: one for each guest thread and unit that has one, and the run loop's"
+  (let ((n 1))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i thread-max) (when (= (aref *thr-host* i) 1) (setq n (+ n 1))))
+    (dotimes (u unit-max) (when (= (aref *unit-host* u) 1) (setq n (+ n 1))))
+    n))
+
+(defun sched-conc-role-first (role)
+  "the index in *SCHED-CONC-TABLE* of the cluster the solver picks for ROLE (+CC-ROLE-*+)"
+  (declare (type (unsigned-byte 32) role))
+  (let ((cl-id (cc-rt-pick-cluster *sched-conc-table* role)))
+    (declare (type (unsigned-byte 32) cl-id))
+    (dotimes (i (ccrt-nclusters *sched-conc-table*) 0)
+      (when (= (aref (ccrt-cl-id *sched-conc-table*) i) cl-id) (return i)))))
+
+(defun sched-conc-role-end (first need)
+  "the index past the last cluster a thread may run on, from FIRST to the slower ones, until they have a core for
+   each of NEED host threads: FIRST itself (no cluster: the system places the thread) when they never do, or
+   when they are every cluster"
+  (declare (type (unsigned-byte 32) first need))
+  (let ((nc (ccrt-nclusters *sched-conc-table*)) (cores 0) (end first))
+    (declare (type (unsigned-byte 32) nc cores end))
+    (loop
+      (when (or (>= end nc) (>= cores need)) (return))
+      (setq cores (+ cores (aref (ccrt-cl-cores *sched-conc-table*) end))
+            end (+ end 1)))
+    (if (or (< cores need) (and (= first 0) (= end nc))) first end)))
+
 (defun sched-conc-pin-thread (role)
-  "Host mode: pin calling host thread to the solver-selected cluster for ROLE (+CC-ROLE-*+) when
-   the host supports affinity and has multiple clusters with non-zero CPU masks."
+  "Host mode: keep the calling host thread on the clusters for ROLE (+CC-ROLE-*+), the solver's and the next
+   slower ones until the run's host threads have a core each (SCHED-CONC-ROLE-END): N busy threads never share
+   fewer than N cores while the CPU has others free. Nothing where the host has no affinity or one cluster."
   (declare (type (unsigned-byte 32) role))
   (when (and (sched-host-mode-p)
              (/= (ccrt-affinity *sched-conc-table*) 0)
              (> (ccrt-nclusters *sched-conc-table*) 1))
-    (let ((cl-id (cc-rt-pick-cluster *sched-conc-table* role))
-          (nc (ccrt-nclusters *sched-conc-table*)))
-      (declare (type (unsigned-byte 32) cl-id nc))
-      (dotimes (i nc)
-        (when (= (aref (ccrt-cl-id *sched-conc-table*) i) cl-id)
-          (let ((lo (aref *sched-conc-cl-mask-lo* i))
-                (hi (aref *sched-conc-cl-mask-hi* i)))
-            (declare (type (unsigned-byte 64) lo hi))
-            (when (and (or (/= lo 0) (/= hi 0))
-                       (= (host-sched-affinity lo hi) 0))
-              (setq *sched-conc-pinned* (+ *sched-conc-pinned* 1))))
-          (return)))))
+    (let* ((first (sched-conc-role-first role))
+           (end (sched-conc-role-end first (sched-conc-host-threads)))
+           (i first) (lo 0) (hi 0))
+      (declare (type (unsigned-byte 32) first end i) (type (unsigned-byte 64) lo hi))
+      (loop
+        (when (>= i end) (return))
+        (setq lo (logior lo (aref *sched-conc-cl-mask-lo* i))
+              hi (logior hi (aref *sched-conc-cl-mask-hi* i))
+              i (+ i 1)))
+      (when (and (or (/= lo 0) (/= hi 0))
+                 (= (host-sched-affinity lo hi) 0))
+        (setq *sched-conc-pinned* (+ *sched-conc-pinned* 1)))))
   nil)
 
 ;;; ---- Live syncpoint observation & spin-vs-futex policy --------------------------------------------------

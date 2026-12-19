@@ -1137,7 +1137,7 @@ xspe_lower_test(concplan ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/concplan
 # live core:concplan wiring inside src/core/sched (build-time spin prices, EWMA syncpoint observation,
 # adaptive weak-CAS vs strong-futex lock switching & recovery, M:N hybrid & big.LITTLE cluster placement)
 xspe_lower_test(sched_conc ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp

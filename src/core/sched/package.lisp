@@ -49,6 +49,8 @@
     #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
     #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
-    #:sched-conc-select-exec #:sched-conc-pin-thread
+    #:sched-conc-tier-add #:sched-conc-topology
+    #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
+    #:sched-conc-pin-thread
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
     #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn))

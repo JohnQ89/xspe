@@ -196,7 +196,9 @@ device as a whole is the placement's unit.
 
 The gaps: the DRAM's bandwidth and efficiency are not measured (a vkcost-like run of the CPU's streams, one cluster
 and two, gives both); no guest machine declares its buses yet (a 2600's bus shared by the 6507 and the TIA, a PS3's
-EIB and XDR); the run's scheduler does not call `contend-together-p` yet (step 2), nor `host-sched-affinity`.
+EIB and XDR); the run's scheduler does not call `contend-together-p` yet (step 2). It calls `host-sched-affinity` for
+its own host threads, on the running CPU's tiers ([hostisa.md](hostisa.md#the-running-cpus-tiers)), not on
+`topo-place`'s placement.
 
 ## What a build of one slot keeps
 

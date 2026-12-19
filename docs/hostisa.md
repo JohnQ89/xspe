@@ -17,6 +17,7 @@
   * [The objective](#the-objective)
   * [The search](#the-search)
 * [What stays at run time](#what-stays-at-run-time)
+  * [The running CPU's tiers](#the-running-cpus-tiers)
 * [The RVSDG: grv with host node sets](#the-rvsdg-grv-with-host-node-sets)
 * [What each back end declares, and where](#what-each-back-end-declares-and-where)
 * [The prototype: x11_xcb + the software rasterizer on Xvfb](#the-prototype-x11_xcb--the-software-rasterizer-on-xvfb)
@@ -357,11 +358,30 @@ that large yet.
 | the vsync phase | when the display's blanks are, on the host's clock | the last completion's stamp: the next vblank is that plus k T |
 | the guest's frame's measured time | a game's frame costs what it costs, scene by scene | the schedule's C is the build's estimate; fed back, the last frame's when it is more, else an average falling by 1/8 a frame, replaces the guest's term. Measured on the prototype: 11 % less latency than the worst case's table for one or two late frames more in 600 (below) |
 | the server's kind of CRTC (a fact, not a measure) | Xvfb's fake CRTC latches half a period early, a real one a few hundred microseconds | a γ between two tables the build made |
+| the running CPU's core tiers (big.LITTLE) | a cross build does not know its device's CPU, and one kit runs on several | read once at the host mode's start ([below](#the-running-cpus-tiers)) |
 
 Everything else (the order, each wait's way, the threads and fibers, the
 switches' footprints, the offsets as a function of T and C) is a table the
 build emits. The run time does one add a step (the phase plus the row's
 offset) and one kernel wait a frame.
+
+### The running CPU's tiers
+
+In a run on host threads, `sched-conc-topology` ([src/core/sched/conc.lisp](../src/core/sched/conc.lisp)) asks the
+host for its CPU's clusters once, before the first guest thread starts (`host-cputopo-probe`,
+[src/lib/hosts.lisp](../src/lib/hosts.lisp): Linux's and Android's sysfs; 0 clusters elsewhere):
+
+* **A tier is the cores of one capacity** (`cpu_capacity`, Arm's relative speed of a core). Where the cores have two
+  capacities or more, the tiers, fastest first by capacity times clock, replace the build's clusters in the
+  scheduler's table. Where they have one, or the host does not tell, the build's table stays.
+* **A host thread keeps to the fast tiers while they have room** (`sched-conc-pin-thread`): from the cluster the solver
+  picks for its role (`cc-rt-pick-cluster`) to the next slower ones, until those clusters have a core for each host
+  thread of the run, the run loop's included. When they never do, or when that is every CPU, the thread gets no
+  affinity and the system places it. So the first guest thread of a 1 + 3 + 4 core phone has the 4 fast cores, not
+  the prime core alone, and from the fifth host thread on a guest thread has every CPU.
+* A thread's CPUs are chosen as it starts, and stay.
+
+The deterministic scheduler has one thread and reads none of this.
 
 ## The RVSDG: grv with host node sets
 

@@ -10,6 +10,8 @@
 ;;;;      re-probing (64-turn window), and automatic recovery back to weak-CAS when contention drops.
 ;;;;   4. Execution-mode resolution (hybrid M:N vs thread vs deterministic fiber invariant) and
 ;;;;      3-tier heterogeneous cluster affinity placement.
+;;;;   5. The running CPU's tiers (SCHED-CONC-TIER-ADD) from clusters in sysfs's order, and the clusters a
+;;;;      thread keeps to as the run's host threads grow.
 
 (in-package :sched)
 
@@ -153,6 +155,46 @@
     (sc-check (= (cc-rt-exec-mode det) +cc-exec-fiber+) 408)
     (sc-check (= (cc-rt-exec-workers det) 1) 409)
     (sc-check (= (cc-rt-exec-fpw det) 4) 410))
+
+  ;; 5. The running CPU's tiers, its clusters in the order sysfs lists them (slowest first): a 3-tier CPU
+  (setf (ccrt-nclusters *sched-conc-table*) 0)
+  (sched-conc-tier-add 191 1950 4 #x0F 0)
+  (sched-conc-tier-add 741 2600 3 #x70 0)
+  (sched-conc-tier-add 1024 3105 1 #x80 0)
+  (sc-check (= (ccrt-nclusters *sched-conc-table*) 3) 501)
+  (sc-check (= (ccrt-total-cores *sched-conc-table*) 8) 502)
+  (sc-check (and (= (aref (ccrt-cl-id *sched-conc-table*) 0) 1024) (= (aref *sched-conc-cl-mask-lo* 0) #x80)
+                 (= (aref (ccrt-cl-speed *sched-conc-table*) 0) 3105)) 503)
+  (sc-check (and (= (aref (ccrt-cl-id *sched-conc-table*) 1) 741) (= (aref *sched-conc-cl-mask-lo* 1) #x70)) 504)
+  (sc-check (and (= (aref (ccrt-cl-id *sched-conc-table*) 2) 191) (= (aref *sched-conc-cl-mask-lo* 2) #x0F)) 505)
+  ;; a latency thread starts at the prime core, a compute unit at the next tier
+  (sc-check (= (sched-conc-role-first +cc-role-latency+) 0) 511)
+  (sc-check (= (sched-conc-role-first +cc-role-compute+) 1) 512)
+  (sc-check (= (sched-conc-role-first +cc-role-io-wait+) 2) 513)
+  ;; the first guest thread and the run loop: two threads take the prime and the middle tier, never the prime alone
+  (sc-check (= (sched-conc-role-end 0 1) 1) 521)
+  (sc-check (= (sched-conc-role-end 0 2) 2) 522)
+  (sc-check (= (sched-conc-role-end 0 4) 2) 523)
+  ;; more threads than the fast tiers have cores: every CPU, so the system places them
+  (sc-check (= (sched-conc-role-end 0 5) 0) 524)
+  (sc-check (= (sched-conc-role-end 1 3) 2) 525)
+  (sc-check (= (sched-conc-role-end 1 7) 3) 526)
+  (sc-check (= (sched-conc-role-end 1 8) 1) 527)
+  (sc-check (= (sched-conc-host-threads) 1) 528)
+  (setf (aref *thr-host* 0) 1 (aref *unit-host* 0) 1)
+  (sc-check (= (sched-conc-host-threads) 3) 529)
+  (setf (aref *thr-host* 0) 0 (aref *unit-host* 0) 0)
+  ;; two clusters of one capacity are one tier; a ninth capacity joins the slowest tier
+  (setf (ccrt-nclusters *sched-conc-table*) 0)
+  (sched-conc-tier-add 1024 2000 4 #x0F 0)
+  (sched-conc-tier-add 1024 2100 4 #xF0 1)
+  (sc-check (and (= (ccrt-nclusters *sched-conc-table*) 1) (= (ccrt-total-cores *sched-conc-table*) 8)) 531)
+  (sc-check (and (= (aref *sched-conc-cl-mask-lo* 0) #xFF) (= (aref *sched-conc-cl-mask-hi* 0) 1)
+                 (= (aref (ccrt-cl-speed *sched-conc-table*) 0) 2100)) 532)
+  (setf (ccrt-nclusters *sched-conc-table*) 0)
+  (dotimes (i 9) (sched-conc-tier-add (+ 100 i) 1024 1 (ash 1 i) 0))
+  (sc-check (and (= (ccrt-nclusters *sched-conc-table*) 8) (= (ccrt-total-cores *sched-conc-table*) 9)) 533)
+  (sc-check (= (aref *sched-conc-cl-mask-lo* 7) #x101) 534)
 
   (host-write-string "lower_sched_conc: PASS")
   (host-newline)
