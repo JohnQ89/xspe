@@ -210,6 +210,7 @@
     #:+fflag-inexact+ #:*float-formats* #:*rounding-modes* #:float-format
     #:float-sign-bit #:float-desc #:fround-parts #:fsig #:funit-exp #:fcanon #:finfinity
     #:ieee-float-body #:ieee-float-bits-alt #:ieee-ordered-select-p #:ieee-minmax-alternatives
+    #:ieee-cvt-alternatives
     ;; float modes: where an ISA leaves IEEE 754, as data (fmode.lisp)
     #:deffloat-mode #:float-mode #:float-mode-key #:float-mode-default-nan #:*float-modes*
     ;; DEC's floating formats F, D, G, H (decflt.lisp, docs/float.md)

@@ -33,17 +33,28 @@ file(WRITE "${prog}"
     "unsigned int f32_to_u32(float x) {\n"
     "    return (unsigned int)x;\n"
     "}\n"
+    "unsigned long f32_to_u64(float x) {\n"
+    "    return (unsigned long)x;\n"
+    "}\n"
+    "float u64_to_f32(unsigned long u) {\n"
+    "    return (float)u;\n"
+    "}\n"
     "int main(void) {\n"
     "    unsigned long u = 1234567890123UL;\n"
     "    double d = fp_mix(1.5, 2.0, u);\n"
     "    unsigned long r = fp_to_u64(d);\n"
+    "    unsigned long hi = 0xC000000000000800UL;\n"
+    "    double dhi = fp_mix(0.0, 0.0, hi);\n"
+    "    unsigned long rhi = fp_to_u64(dhi);\n"
     "    float f = f32_mix(3.5f, 40000U);\n"
     "    unsigned int ru = f32_to_u32(f);\n"
-    "    printf(\"d=%.1f r=%lu f=%.1f ru=%u\\n\", d, r, f, ru);\n"
-    "    return (r == 1234567890126UL && ru == 40003U) ? 0 : 1;\n"
+    "    float fhi = u64_to_f32(0xC000000000000000UL);\n"
+    "    unsigned long rfhi = f32_to_u64(fhi);\n"
+    "    printf(\"d=%.1f r=%lu rhi=%lx f=%.1f ru=%u rfhi=%lx\\n\", d, r, rhi, f, ru, rfhi);\n"
+    "    return (r == 1234567890126UL && rhi == hi && ru == 40003U && rfhi == 0xC000000000000000UL) ? 0 : 1;\n"
     "}\n")
 
-set(want_out "d=1234567890126.0 r=1234567890126 f=40003.5 ru=40003\n")
+set(want_out "d=1234567890126.0 r=1234567890126 rhi=c000000000000800 f=40003.5 ru=40003 rfhi=c000000000000000\n")
 
 # 1. End-to-end xcc -march=M -> executable -> run
 foreach(m x86-64 x86-64-v2 x86-64-v3 x86-64-v4 core2 znver4 native)
@@ -130,11 +141,12 @@ if(OBJDUMP)
         endforeach()
     endif()
 
-    # 3b. Baseline objects (x86-64, x86-64-v2) must have zero VEX/EVEX and emit SSE2 movq/movd xmm
+    # 3b. Baseline objects (x86-64, x86-64-v2) must have zero VEX/EVEX, emit SSE2 movq/movd xmm,
+    #     and lower all 4 unsigned float<->u64 conversions natively without calling aot_rec_step
     foreach(tag v1 v2)
-        execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_${tag}.o" OUTPUT_VARIABLE d_o RESULT_VARIABLE rc_o)
+        execute_process(COMMAND ${OBJDUMP} -dr "${OUT}/obj_${tag}.o" OUTPUT_VARIABLE d_o RESULT_VARIABLE rc_o)
         if(NOT rc_o EQUAL 0)
-            string(APPEND bad "objdump -d obj_${tag}.o failed (${rc_o})\n")
+            string(APPEND bad "objdump -dr obj_${tag}.o failed (${rc_o})\n")
         else()
             string(REGEX MATCHALL "\tv[a-z0-9]+[ \t]" vex_hits "${d_o}")
             if(vex_hits)
@@ -143,11 +155,20 @@ if(OBJDUMP)
             if(NOT d_o MATCHES "\tmov[qd][ \t]+[^\n]*xmm")
                 string(APPEND bad "obj_${tag}.o missing expected SSE2 movq/movd xmm marshaling\n")
             endif()
+            foreach(fn fp_mix fp_to_u64 f32_mix f32_to_u32 f32_to_u64 u64_to_f32)
+                execute_process(COMMAND ${OBJDUMP} -dr "--disassemble=${fn}.cbc" "${OUT}/obj_${tag}.o"
+                    OUTPUT_VARIABLE d_fn RESULT_VARIABLE rc_fn)
+                if(NOT rc_fn EQUAL 0 OR NOT d_fn MATCHES "<${fn}\\.cbc>:")
+                    string(APPEND bad "obj_${tag}.o missing <${fn}.cbc> (${rc_fn})\n")
+                elseif(d_fn MATCHES "aot_rec_step")
+                    string(APPEND bad "obj_${tag}.o <${fn}.cbc> fell back to aot_rec_step instead of baseline SSE2\n")
+                endif()
+            endforeach()
         endif()
     endforeach()
 
-    # 3c. x86-64-v3 must have zero EVEX (vcvtusi2*/vcvt*2usi)
-    execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_v3.o" OUTPUT_VARIABLE d_v3 RESULT_VARIABLE rc_v3)
+    # 3c. x86-64-v3 must have zero EVEX (vcvtusi2*/vcvt*2usi) and zero aot_rec_step in the FP functions
+    execute_process(COMMAND ${OBJDUMP} -dr "${OUT}/obj_v3.o" OUTPUT_VARIABLE d_v3 RESULT_VARIABLE rc_v3)
     execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_v4.o" OUTPUT_VARIABLE d_v4 RESULT_VARIABLE rc_v4)
     execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_native.o" OUTPUT_VARIABLE d_nat RESULT_VARIABLE rc_nat)
     if(NOT rc_v3 EQUAL 0 OR NOT rc_v4 EQUAL 0 OR NOT rc_nat EQUAL 0)
@@ -157,6 +178,15 @@ if(OBJDUMP)
         if(v3_evex)
             string(APPEND bad "obj_v3.o emitted AVX-512 EVEX instructions: ${v3_evex}\n")
         endif()
+        foreach(fn fp_mix fp_to_u64 f32_mix f32_to_u32 f32_to_u64 u64_to_f32)
+            execute_process(COMMAND ${OBJDUMP} -dr "--disassemble=${fn}.cbc" "${OUT}/obj_v3.o"
+                OUTPUT_VARIABLE d_fn RESULT_VARIABLE rc_fn)
+            if(NOT rc_fn EQUAL 0 OR NOT d_fn MATCHES "<${fn}\\.cbc>:")
+                string(APPEND bad "obj_v3.o missing <${fn}.cbc> (${rc_fn})\n")
+            elseif(d_fn MATCHES "aot_rec_step")
+                string(APPEND bad "obj_v3.o <${fn}.cbc> fell back to aot_rec_step instead of SSE2\n")
+            endif()
+        endforeach()
         # Positive gating: if native build host has AVX vmovq/vmovd, v3 and v4 must emit them too
         if(d_nat MATCHES "\tvmov[qd][ \t]")
             if(NOT d_v3 MATCHES "\tvmov[qd][ \t]")

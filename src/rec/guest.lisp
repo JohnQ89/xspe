@@ -161,6 +161,13 @@
           ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
           (when (and variants (notany #'variant-fits-p variants))
             (setq variants (variants-static-split variants)))
+          ;; when an AOT build's fitting variants all require post-baseline CPU features, append proved baseline fallbacks
+          (when (and variants (fboundp 'host-baseline-variants) (fboundp 'host-variant-feature-mask))
+            (let ((fit (remove-if-not #'variant-fits-p variants)))
+              (when (and fit (every (lambda (v) (/= (host-variant-feature-mask v) 0)) fit))
+                (let ((fb (remove-if-not (lambda (v) (and (variant-fits-p v) (= (host-variant-feature-mask v) 0)))
+                                         (host-baseline-variants isa name))))
+                  (when fb (setq variants (append variants fb)))))))
           ;; one that isel covers and the map cannot hold says so, with the numbers
           (when (rec-say-unfit (find-insn isa name) variants)
             (let ((insn (find-insn isa name))

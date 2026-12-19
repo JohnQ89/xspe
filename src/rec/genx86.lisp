@@ -397,6 +397,16 @@
         (when (and (eq (third o) 'isa.x86::gpr) (eql (fourth o) 8))
           (cond ((eq (second o) :reg) (setq b (logior b 1)))
                 ((and (eq (second o) :rm) (not mem)) (setq b (logior b 2))))))))
+  (defun rec-x86-op-feature-mask (op)
+    "runtime *REC-HOST-FEATURES* bitmask required by a single x86-64 tile :op OP"
+    (cond ((symbolp op) (rec-x86-form-feature-mask op))
+          ((and (consp op) (member (car op) '(:xmm :fpflags :mem :smem)))
+           (rec-x86-form-feature-mask (second op)))
+          ((and (consp op) (eq (car op) :when)) 0)
+          (t (let ((steps (op-steps op)) (sm 0))
+               (dolist (s steps sm)
+                 (setq sm (logior sm (rec-x86-form-feature-mask (getf s :form)))))))))
+
   (defun rec-x86-plan-feature-mask (plan)
     "bitwise OR of *REC-HOST-FEATURES* bits required by every x86-64 host form in PLAN"
     (cond ((or (null plan) (atom plan) (member (car plan) '(:leaf :call))) 0)
@@ -406,13 +416,7 @@
           ((eq (car plan) :op)
            (destructuring-bind (op rkind okinds &rest children) (cdr plan)
              (declare (ignore rkind okinds))
-             (let ((m (cond ((symbolp op) (rec-x86-form-feature-mask op))
-                            ((and (consp op) (member (car op) '(:xmm :fpflags :mem :smem)))
-                             (rec-x86-form-feature-mask (second op)))
-                            ((and (consp op) (eq (car op) :when)) 0)
-                            (t (let ((steps (op-steps op)) (sm 0))
-                                 (dolist (s steps sm)
-                                   (setq sm (logior sm (rec-x86-form-feature-mask (getf s :form))))))))))
+             (let ((m (rec-x86-op-feature-mask op)))
                (dolist (c children m)
                  (setq m (logior m (rec-x86-plan-feature-mask c)))))))
           (t 0)))
@@ -424,6 +428,30 @@
         (let ((m 0))
           (dolist (w (writes-pool-operands (third variant)) m)
             (setq m (logior m (rec-x86-plan-feature-mask (cdr w))))))))
+
+  (defvar *rec-x86-baseline-host* nil
+    "cached x86-64 isel host table restricted to baseline (SSE2, feature-mask 0) tiles")
+
+  (defun rec-x86-baseline-host ()
+    "x86-64 isel host table restricted to baseline x86-64/SSE2 tiles (feature mask 0)"
+    (or *rec-x86-baseline-host*
+        (let* ((h (copy-list (isel::isel-host :x86)))
+               (keep (lambda (tl) (= (rec-x86-op-feature-mask (getf tl :op)) 0)))
+               (base (remove-if-not keep (isel::x86-tiles)))
+               (sbase (remove-if-not keep (isel::x86-scalar-tiles)))
+               (tbase (remove-if-not keep (isel::x86-div-tiles))))
+          (setf (getf h :tiles) (lambda () base)
+                (getf h :narrow-tiles) (lambda () sbase)
+                (getf h :search-tiles) (lambda () base)
+                (getf h :trap-tiles) (lambda () tbase))
+          (setq *rec-x86-baseline-host* h))))
+
+  (defun host-baseline-variants (isa name)
+    "baseline x86-64/SSE2 proved variants for ISA instruction NAME when an AOT build's primary variants require post-baseline CPU features"
+    (when (and (not (rec-i386-p)) (member :cbc-native (core::build-features)))
+      (let* ((what (format nil "~(~A~) -> x86-baseline: ~(~A~)" (core::isa-key isa) name))
+             (plans (car (isel:auto-pair-plans what isa (rec-x86-baseline-host) :names (list name)))))
+        (cdr (assoc name plans)))))
 
   (defun gen-x86-form-call (name vals)
     "FORM NAME with its operands (in the form's order) VALS"

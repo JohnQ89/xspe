@@ -303,11 +303,11 @@ and at each address of a code word that a `li` or a data word holds; the
 runtime interprets one instruction where no block starts. The image's words
 are mapped at their base, an address being the host's own (the native
 memory mode); the stack, the TLS block and the pages `map` gives come from
-the host. The instructions without a plan (division, the floating ones)
-call the interpreter's step; `sys`, whose plan is its call effect
-(`cbc-sys`, `src/isa/cbc/sys.lisp`), calls that call's entry, which the
-runtime defines as `aot_cbc_sys`; an `hcall` calls its host function by
-SysV.
+the host. Every non-`halt` bitcode instruction (including division and
+floating point, down to baseline SSE2 on x86-64) lowers natively; `sys`,
+whose plan is its call effect (`cbc-sys`, `src/isa/cbc/sys.lisp`), calls
+that call's entry, which the runtime defines as `aot_cbc_sys`; an `hcall`
+calls its host function by SysV.
 The runtime's C names take a prefix of their own, `aot_`, so that it links
 with a kit, whose names (`kit_rec_step`, `kit_state`) and resolute are its
 own; `libcbcaot_lib.a`, for a kit, carries the runtime's resolute without a
@@ -852,7 +852,7 @@ that xcc links is a file of the app's data, which the app may not run
 | Name | What | Size, estimated |
 | --- | --- | --- |
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
-| P1 | a plan of the cbcx86 pair for each instruction that calls the step now (division, the floating instructions), and `sys K` from a description of Linux's system calls | 600 lines of Lisp |
+| P1 | `sys K` lowered natively from a description of Linux's system calls (division and all floating-point instructions now have native `cbcx86` plans down to baseline SSE2) | 400 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
 | B1 to B8 | the library's parts above | 3000 lines of C, and `sys` numbers |
 | S1 | the form of the new system calls (a question to the maintainer) | |

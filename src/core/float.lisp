@@ -1146,4 +1146,64 @@
                       (when (and fmt (equal (third e) tail) (equal (third e2) tail)
                                  (ieee-qnan-only-p (second e) fmt a b)
                                  (ieee-qnan-only-p (second e2) fmt b a))
-                        (list (ieee-snan-flag-spell fmt a b tail))))))))))))))
+                        (list (ieee-snan-flag-spell fmt a b tail)))))))))))))
+
+  (defun ieee-cvt-alternatives (expr &optional int-width)
+    "arch-neutral IEEE 754 integer<->float conversion decompositions for :f32 and :f64:
+     1. Narrow signed-range saturating fcvt-to-int -> signed 64-bit fcvt-to-int clamped to [lo, hi].
+     2. Unsigned 64-bit :rtz fcvt-to-int -> signed 64-bit fcvt-to-int via exponent-1 halving on [2^63, 2^64).
+     3. Unsigned <=64-bit int-to-f -> signed 64-bit int-to-f via sticky-bit halving and exponent+1 on [2^63, 2^64)."
+    (let* ((wrapped (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr))))
+           (w-out (and wrapped (second expr)))
+           (c (if wrapped (third expr) expr))
+           (min64 (- (ash 1 63)))
+           (max64 (1- (ash 1 63)))
+           (umax64 (1- (ash 1 64))))
+      (cond
+        ((and (consp c) (eq (car c) 'fcvt-to-int) (= (length c) 6) (member (second c) '(:f32 :f64))
+              (keywordp (third c)) (or (null w-out) (eql w-out 64)))
+         (destructuring-bind (fmt rm a lo hi) (cdr c)
+           (cond
+             ;; Narrow range inside signed 64-bit: clamp the wider signed 64-bit conversion
+             ((and (integerp lo) (integerp hi) (<= min64 lo hi max64)
+                   (not (and (eql lo min64) (eql hi max64))))
+              (let ((w `(wrap 64 (fcvt-to-int ,fmt ,rm ,a ,min64 ,max64)))
+                    (lo64 (ldb (byte 64 0) lo))
+                    (hi64 (ldb (byte 64 0) hi)))
+                (list `(if (< (sext 64 ,w) (sext 64 ,lo64)) ,lo64
+                           (if (> (sext 64 ,w) (sext 64 ,hi64)) ,hi64 ,w)))))
+             ;; Unsigned 64-bit :rtz via signed 64-bit :rtz:
+             ;; [0, 2^63) converts directly; [2^63, 2^64) has exact integer halves in [2^62, 2^63),
+             ;; obtained by decrementing the biased exponent by 1, then doubling the signed result.
+             ((and (eq rm :rtz) (eql lo 0) (eql hi umax64))
+              (multiple-value-bind (fw mag inf frac quiet sign dnan) (ieee-float-bits fmt)
+                (declare (ignore mag frac quiet sign dnan))
+                (let* ((fb (if (eq fmt :f64) 52 23))
+                       (bias (if (eq fmt :f64) 1023 127))
+                       (exp1 (ash 1 fb))
+                       (two63 (ash (+ bias 63) fb))
+                       (two64 (ash (+ bias 64) fb))
+                       (bits `(wrap ,fw ,a))
+                       (adj `(if (< ,bits ,two63) ,bits (wrap ,fw (- ,bits ,exp1))))
+                       (q `(wrap 64 (fcvt-to-int ,fmt :rtz ,adj ,min64 ,max64)))
+                       (val `(if (< ,bits ,two63) ,q (wrap 64 (ash ,q 1)))))
+                  (list `(if (> ,bits ,inf) 0 (if (>= ,bits ,two64) ,umax64 ,val)))))))))
+        ((and (consp c) (eq (car c) 'int-to-f) (= (length c) 4) (member (second c) '(:f32 :f64))
+              (member (third c) '(:rne :rtz :rdn :rup))
+              (integerp int-width) (<= 1 int-width 64))
+         (destructuring-bind (fmt rm u) (cdr c)
+           (let ((fw (if (eq fmt :f64) 64 32))
+                 (fb (if (eq fmt :f64) 52 23)))
+             (when (and (or (null w-out) (eql w-out fw))
+                        (not (integerp u))
+                        (not (and (consp u) (eq (car u) 'sext))))
+               (let ((res (if (<= int-width 63)
+                              `(int-to-f ,fmt ,rm (sext 64 ,u))
+                              ;; [2^63, 2^64): (u >> 1) | (u & 1) keeps exact top-p, round, and
+                              ;; sticky bits in [2^62, 2^63); adding 1 to the biased exponent doubles it.
+                              (let* ((hi `(< (sext 64 ,u) 0))
+                                     (half `(logior (ash ,u -1) (logand ,u 1)))
+                                     (src `(if ,hi ,half ,u))
+                                     (f `(int-to-f ,fmt ,rm (sext 64 ,src))))
+                                `(wrap ,fw (+ ,f (ash (ash ,u -63) ,fb)))))))
+                 (list (if wrapped `(wrap ,w-out ,res) res)))))))))))
