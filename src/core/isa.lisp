@@ -71,6 +71,7 @@
 
   (defstruct (isa-info (:conc-name isa-))
     name (width 32) (endian :big) state doc (insns nil)
+    fixed-bytes  ; encoded bytes per instruction, nil when unspecified
     word      ; the bits of the normalised word the encodings are over, nil: WIDTH (one unit is one instruction)
     encoder   ; a function (insn word) -> the units in memory, nil: the word's (ISA-ENCODE-UNITS)
     definer)  ; a function (name encoding options body) -> DEFINSN's expansion for the ISA, nil: DEFINSN's own
@@ -90,6 +91,10 @@
 
   (defun find-isa (name)
     (or (gethash name *isas*) (error "unknown ISA ~S" name)))
+
+  (defun declared-insn-bytes (isa)
+    (let ((info (gethash isa *isas*)))
+      (and info (isa-fixed-bytes info))))
 
   (defun isa-insn-list (isa)
     "The ISA's instructions in definition order."
@@ -368,15 +373,17 @@
      (setf (gethash ',state *specifiers*) ',specs)
      ',state))
 
-(defmacro defisa (name &key (width 32) (endian :big) state doc word encoder definer)
+(defmacro defisa (name &key (width 32) (endian :big) state doc word encoder definer insn-bytes)
   "ISA NAME: WIDTH the bits of a unit in memory (an instruction word, or a byte), WORD the bits of its encodings'
    normalised word when they are not one unit's, ENCODER the function (insn word) -> units of such an ISA (the
    header), DEFINER the function (name encoding options body) -> the expansion of the ISA's DEFINSN, when the ISA
-   defines its instructions through machinery of its own"
+   defines its instructions through machinery of its own. INSN-BYTES gives a fixed encoded length in bytes."
+  (unless (or (null insn-bytes) (and (integerp insn-bytes) (plusp insn-bytes)))
+    (error "DEFISA ~S: :insn-bytes must be a positive integer" name))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',name *isas*)
            (make-isa-info :name ',name :width ,width :endian ,endian :state ',state :doc ,doc
-                          :word ,word :encoder ',encoder :definer ',definer))
+                          :fixed-bytes ,insn-bytes :word ,word :encoder ',encoder :definer ',definer))
      ',name))
 
 (defmacro definsn (isa name encoding &rest options-and-body)

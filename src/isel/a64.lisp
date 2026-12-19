@@ -1102,12 +1102,6 @@
 
   (defun a64-abi-host () :a64)
 
-  ;; ---- the length of A64 code: the fixed instruction length that src/isa/a64's DEFCONTROL declares ----------
-
-  (defun a64-insn-bytes ()
-    "the bytes of each A64 instruction: :insn-bytes of src/isa/a64's DEFCONTROL (FIXED-INSN-BYTES)"
-    (or (fixed-insn-bytes 'isa.a64::a64) (error "a64.lisp: A64's DEFCONTROL declares no fixed :insn-bytes")))
-
   (defun a64-tile-form-count (op)
     "-> how many A64 forms the recompiler writes for tile operation OP (src/rec/gena64.lisp's GEN-PLAN), or nil
      where that depends on more than OP: A64-TILE-FORMS, the list that A64-COST prices (a form, a comparison and its
@@ -1130,9 +1124,9 @@
           v
           (setf (gethash op *a64-tile-bytes*)
                 (let ((n (a64-tile-form-count op)))
-                  (and n (* n (a64-insn-bytes))))))))
+                  (and n (* n (isa-insn-bytes 'isa.a64::a64))))))))
 
-  (defun a64-form-bytes (name) (declare (ignore name)) (a64-insn-bytes))
+  (defun a64-form-bytes (name) (declare (ignore name)) (isa-insn-bytes 'isa.a64::a64))
   (define-isel-host-entry :a64 :control-forms 'a64-control-forms)
   (define-isel-host-entry :a64 :abi-host 'a64-abi-host)
   (define-isel-host-entry :a64 :form-bytes 'a64-form-bytes)

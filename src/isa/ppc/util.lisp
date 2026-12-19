@@ -26,7 +26,7 @@
 
 (in-package :isa.ppc)
 
-(defisa ppu :width 32 :endian :big :state ppu
+(defisa ppu :width 32 :insn-bytes 4 :endian :big :state ppu
   :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model/<name>.lisp)")
 
 ;;; (defppu name (piece...) options-and-body...) is (definsn ppu name ...)
@@ -121,7 +121,7 @@
         (aw (ppu-addr-width)))
     `(defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width ,aw
                  ,@(when (< aw xlen) `(:storage ,xlen))
-                 :insn-bytes 4 :rel-base :pc)))
+                 :rel-base :pc)))
 (def-ppu-control)
 
 ;;; memory (topic 8): effective addresses of the model's width, in the

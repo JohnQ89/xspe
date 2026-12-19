@@ -67,6 +67,14 @@
     (or (gethash (isa-key key) *controls*)
         (and errorp (error "no control flow is declared for ~S (DEFCONTROL)" key))))
 
+  (export '(isa-insn-bytes))
+
+  (defun isa-insn-bytes (isa)
+    "Fixed encoded length in bytes, or nil for a variable or unknown length.
+     Models may share their state's control declaration."
+    (let ((size (or (declared-insn-bytes isa) (getf (find-control isa nil) :insn-bytes))))
+      (and (integerp size) size)))
+
   (defun env-control (env form)
     (find-control (isa-in-scope env form)))
 
@@ -97,13 +105,14 @@
      ',key))
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
-                                             (addr-width 64) storage align (insn-bytes 4) insn-align (rel-base :pc) carried)
+                                             (addr-width 64) storage align (insn-bytes (or (declared-insn-bytes state) 4))
+                                             insn-align (rel-base :pc) carried)
   "declare the ISA's control flow (see the header): the places of PC, NPC and
    NNPC (with a delay slot), TAKEN (1 when a branch was taken), DELAY (0 or 1),
    DELAY-STATE (the places and model conditions for a slot),
    LOAD-DELAY (:reg place :value place [:copy place] :when test), ADDR-WIDTH, STORAGE (the
    places' width in the state when wider than ADDR-WIDTH), ALIGN,
-   INSN-BYTES, INSN-ALIGN, REL-BASE (:pc, :next or :npc, or a model form giving one), CARRIED (the places a step leaves
+   INSN-BYTES (defaults to the state's DEFISA length, then 4), INSN-ALIGN, REL-BASE (:pc, :next or :npc, or a model form giving one), CARRIED (the places a step leaves
    for the next instruction: in a delay slot, a load in flight, a hazard; all 0 at a clean boundary, where a
    recompiled block may start)"
   (declare (ignore props))

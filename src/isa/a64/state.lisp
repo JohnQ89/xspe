@@ -29,7 +29,7 @@
 
 (in-package :isa.a64)
 
-(defisa a64 :width 32 :endian :little :state a64
+(defisa a64 :width 32 :insn-bytes 4 :endian :little :state a64
   :doc "AArch64 A64 at EL0: encodings from ScarletNX's a64.sail, docs/a64-from-sail.md")
 
 (defmacro define-a64-state (&rest slots)
@@ -177,7 +177,7 @@
       '(defexceptions a64 :place (a64-exc cpu)
         :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:breakpoint +exc-breakpoint+)))))
 (define-a64-exceptions)
-(defcontrol a64 :pc (a64-pc cpu) :npc (a64-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
+(defcontrol a64 :pc (a64-pc cpu) :npc (a64-npc cpu) :addr-width 64 :rel-base :pc)
 (defmacro define-a64-mem ()
   (if (a64-has :mmu)
       ;; a57: every access a body makes is a virtual address, translated (mmu.lisp's A64-VA-READ8 ..)
