@@ -20,13 +20,13 @@
 (in-package :isa.x86)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(x86-aes-ctr-form-req x86-aes-ctr-plan-req
+  (export '(x86-aes-ctr-form-req x86-aes-ctr-plan-req x86-aes-xts-extra-forms
             x86-emit-aes-ctr x86-emit-aes-cbc-dec x86-emit-aes-xts))
 
   (defun x86-aes-ctr-form-req (form-name)
     "Runtime CPUID+XCR0 requirement mask for x86 form FORM-NAME:
      bit 0 = AES, bit 1 = AVX, bit 2 = AVX2, bit 3 = VAES,
-     bit 4 = AVX512F, bit 5 = AVX512BW, bit 6 = AVX512VL."
+     bit 4 = AVX512F, bit 5 = AVX512BW, bit 6 = AVX512VL, bit 7 = VPCLMULQDQ."
     (let* ((f (x86-form-named form-name))
            (cpuid (and f (x86f-cpuid f)))
            (mask 0))
@@ -37,6 +37,7 @@
       (when (member :avx512f cpuid :test #'string-equal) (setq mask (logior mask 16)))
       (when (member :avx512bw cpuid :test #'string-equal) (setq mask (logior mask 32)))
       (when (member :avx512vl cpuid :test #'string-equal) (setq mask (logior mask 64)))
+      (when (member :vpclmulqdq cpuid :test #'string-equal) (setq mask (logior mask 128)))
       mask))
 
   (defun x86-aes-ctr-forms-req (forms)
@@ -54,6 +55,13 @@
            vmovdqu64.zmm.zmm/m512 vmovdqu64.zmm/m512.zmm vinserti32x4.zmm.zmm.xmm/m128.imm8
            vaesenc.xmm.xmm.xmm/m128 vaesenclast.xmm.xmm.xmm/m128
            vaesdec.xmm.xmm.xmm/m128 vaesdeclast.xmm.xmm.xmm/m128 vzeroupper))
+      (t nil)))
+
+  (defun x86-aes-xts-extra-forms (bpv)
+    "Additional wide forms used by x86-emit-aes-xts for 4-insn parallel GF(2^128) tweak advancement."
+    (case bpv
+      (2 '(vpclmulqdq.ymm.ymm.ymm/m256.imm8 vpsrldq.ymm.ymm.imm8 vpslldq.ymm.ymm.imm8))
+      (4 '(vpclmulqdq.zmm.zmm.zmm/m512.imm8 vpsrldq.zmm.zmm/m512.imm8 vpslldq.zmm.zmm/m512.imm8))
       (t nil)))
 
   (defun x86-aes-ctr-plan-req (plan)
@@ -939,8 +947,10 @@
            (f-vbcast (x86f-index (x86-form-named (if zmm-p 'vbroadcasti32x4.zmm.m128 'vbroadcasti128.ymm.m128))))
            (f-vinsert (x86f-index (x86-form-named (if zmm-p 'vinserti32x4.zmm.zmm.xmm/m128.imm8
                                                       'vinserti128.ymm.ymm.xmm/m128.imm8))))
-           (f-vpshufb (x86f-index (x86-form-named (if zmm-p 'vpshufb.zmm.zmm.zmm/m512 'vpshufb.ymm.ymm.ymm/m256))))
-           (f-vpsllq (x86f-index (x86-form-named (if zmm-p 'vpsllq.zmm.zmm/m512.imm8 'vpsllq.ymm.ymm.imm8))))
+           (f-vpclmul (x86f-index (x86-form-named (if zmm-p 'vpclmulqdq.zmm.zmm.zmm/m512.imm8
+                                                      'vpclmulqdq.ymm.ymm.ymm/m256.imm8))))
+           (f-vpsrldq (x86f-index (x86-form-named (if zmm-p 'vpsrldq.zmm.zmm/m512.imm8 'vpsrldq.ymm.ymm.imm8))))
+           (f-vpslldq (x86f-index (x86-form-named (if zmm-p 'vpslldq.zmm.zmm/m512.imm8 'vpslldq.ymm.ymm.imm8))))
            (f-vpxor-w (x86f-index (x86-form-named (if zmm-p 'vpxord.zmm.zmm.zmm/m512 'vpxor.ymm.ymm.ymm/m256))))
            (f-vmovdqu-w-ld (x86f-index (x86-form-named (if zmm-p 'vmovdqu64.zmm.zmm/m512 'vmovdqu.ymm.ymm/m256))))
            (f-vmovdqu-w-st (x86f-index (x86-form-named (if zmm-p 'vmovdqu64.zmm/m512.zmm 'vmovdqu.ymm/m256.ymm)))))
@@ -979,16 +989,15 @@
                  (em f-vinsert dst 0 0 0)
                  (loop for lane from 1 below bpv do
                    (em f-vinsert dst 0 dst lane)))
-               (emit-tweak-advance (treg tmp-reg shl-reg top-reg)
-                 ;; Parallel TREG *= x^M across all 128-bit lanes via byte-shift + x^7+x^2+x+1 reduction
-                 (em f-vpshufb tmp-reg top-reg treg)
-                 (em f-vpshufb treg shl-reg treg)
-                 (em f-vpxor-w treg tmp-reg treg)
-                 (em f-vpsllq 0 tmp-reg tmp-reg 1)
-                 (em f-vpxor-w treg tmp-reg treg)
-                 (em f-vpsllq 0 tmp-reg tmp-reg 1)
-                 (em f-vpxor-w treg tmp-reg treg)
-                 (em f-vpsllq 0 tmp-reg tmp-reg 5)
+               (emit-tweak-advance-clmul (treg tmp-reg poly-reg bs)
+                 ;; 4-instruction parallel TREG *= x^(8*bs) mod (x^128+x^7+x^2+x+1):
+                 ;;   tmp  = vpsrldq(treg, 16 - bs)
+                 ;;   tmp  = vpclmulqdq(tmp, poly=#x87, 0x00)
+                 ;;   treg = vpslldq(treg, bs)
+                 ;;   treg = treg ^ tmp
+                 (em f-vpsrldq 0 treg tmp-reg (- 16 bs))
+                 (em f-vpclmul tmp-reg poly-reg tmp-reg 0)
+                 (em f-vpslldq 0 treg treg bs)
                  (em f-vpxor-w treg tmp-reg treg)))
         ;; Prologue: zero-extend u32 blocks, load 128-bit LE tweak into (r8:lo, r9:hi)
         (em f-mov32 6 6)
@@ -1004,25 +1013,16 @@
                 ;;   zmm0..zmm3   : 4 active state vectors (16 blocks = 256 bytes/half)
                 ;;   zmm8..zmm11  : tweak bank A (T+0..T+15)
                 ;;   zmm4..zmm7   : tweak bank B (T+16..T+31)
-                ;;   zmm12, zmm13 : M_shl16, M_top16 (2-byte shift masks for x^16)
-                ;;   zmm14, zmm15 : tweak-advance scratch registers
+                ;;   zmm12        : GF_POLY = (#x87, 0) in every 128-bit lane
+                ;;   zmm13..15,31 : shifted-left tweak scratch registers
                 ;;   zmm16..zmm30 : ALL Nr+1 round keys pre-broadcasted (zero rk loads even for AES-256!)
-                ;; Tweak advance for next bank is interleaved 1-for-1 across rounds 1..8 on FP2/FP3
-                ;; while VAESENC/VAESDEC saturates FP0/FP1.
-                (let ((shl-lo 0) (shl-hi 0) (top-lo 0) (top-hi 0) (hframe 256))
-                  (dotimes (i 16)
-                    (let ((sb (if (< i 2) #x80 (- i 2)))
-                          (tb (if (< i 2) (+ 14 i) #x80)))
-                      (if (< i 8)
-                          (setq shl-lo (logior shl-lo (ash sb (* 8 i)))
-                                top-lo (logior top-lo (ash tb (* 8 i))))
-                          (setq shl-hi (logior shl-hi (ash sb (* 8 (- i 8))))
-                                top-hi (logior top-hi (ash tb (* 8 (- i 8))))))))
-                  (emit-materialize-mask 12 shl-lo shl-hi)
-                  (emit-materialize-mask 13 top-lo top-hi)
+                ;; Only 16 tweak-advance ops/half (4 per vector via VPSRLDQ + VPCLMULQDQ + VPSLLDQ + VPXORD)
+                ;; spread 2-per-round across rounds 1..8 with zero RAW stalls and zero post-round work.
+                (let ((hframe 256))
+                  (emit-materialize-mask 12 #x87 0)
                   (loop for r from 0 to nr do
                     (em-mem f-vbcast (+ 16 r) 2 (* 16 r)))
-                  ;; Seed only 16 initial tweaks (T_0..T_15) into stack [rsp..rsp+255], load zmm8..11, free stack
+                  ;; Seed 16 initial tweaks (T_0..T_15) into stack [rsp..rsp+255], load zmm8..11, free stack
                   (em-sub-imm 4 hframe)
                   (em f-mov32-imm 0 0 0 0)
                   (let ((seed-loop pos))
@@ -1043,31 +1043,58 @@
                                (em-mem f-vpxor-w j 7 (+ buf-disp (* 64 j)) (+ cur-base j)))
                              (dotimes (j 4)
                                (em f-vpxor-w j 16 j))
-                             ;; Rounds 1..8: interleave 4 VAES rounds with computing next[0..3] = cur[0..3] * x^16
-                             (dotimes (tj 4)
-                               (let ((ra (+ 1 (* 2 tj)))
-                                     (rb (+ 2 (* 2 tj)))
-                                     (cs (+ cur-base tj))
-                                     (nd (+ next-base tj)))
-                                 ;; Round ra (part A: extract top 2B, shift left 2B, c<<1, xor c)
-                                 (em round-idx 0 (+ 16 ra) 0)
-                                 (em f-vpshufb 14 13 cs)
-                                 (em round-idx 1 (+ 16 ra) 1)
-                                 (em f-vpshufb nd 12 cs)
-                                 (em round-idx 2 (+ 16 ra) 2)
-                                 (em f-vpsllq 0 14 15 1)
-                                 (em round-idx 3 (+ 16 ra) 3)
-                                 (em f-vpxor-w nd 14 nd)
-                                 ;; Round rb (part B: c<<2, xor c<<1, c<<7, xor c<<2, xor c<<7)
-                                 (em round-idx 0 (+ 16 rb) 0)
-                                 (em f-vpsllq 0 15 14 1)
-                                 (em round-idx 1 (+ 16 rb) 1)
-                                 (em f-vpxor-w nd 15 nd)
-                                 (em round-idx 2 (+ 16 rb) 2)
-                                 (em f-vpsllq 0 14 15 5)
-                                 (em round-idx 3 (+ 16 rb) 3)
-                                 (em f-vpxor-w nd 14 nd)
-                                 (em f-vpxor-w nd 15 nd)))
+                             ;; Rounds 1..2: 4x VPSRLDQ (extract top 2 bytes of cur[0..3] into next[0..3])
+                             (em round-idx 0 17 0)
+                             (em f-vpsrldq 0 (+ cur-base 0) (+ next-base 0) 14)
+                             (em round-idx 1 17 1)
+                             (em round-idx 2 17 2)
+                             (em f-vpsrldq 0 (+ cur-base 1) (+ next-base 1) 14)
+                             (em round-idx 3 17 3)
+                             (em round-idx 0 18 0)
+                             (em f-vpsrldq 0 (+ cur-base 2) (+ next-base 2) 14)
+                             (em round-idx 1 18 1)
+                             (em round-idx 2 18 2)
+                             (em f-vpsrldq 0 (+ cur-base 3) (+ next-base 3) 14)
+                             (em round-idx 3 18 3)
+                             ;; Rounds 3..4: 4x VPCLMULQDQ (reduce top 2 bytes * #x87)
+                             (em round-idx 0 19 0)
+                             (em f-vpclmul (+ next-base 0) 12 (+ next-base 0) 0)
+                             (em round-idx 1 19 1)
+                             (em round-idx 2 19 2)
+                             (em f-vpclmul (+ next-base 1) 12 (+ next-base 1) 0)
+                             (em round-idx 3 19 3)
+                             (em round-idx 0 20 0)
+                             (em f-vpclmul (+ next-base 2) 12 (+ next-base 2) 0)
+                             (em round-idx 1 20 1)
+                             (em round-idx 2 20 2)
+                             (em f-vpclmul (+ next-base 3) 12 (+ next-base 3) 0)
+                             (em round-idx 3 20 3)
+                             ;; Rounds 5..6: 4x VPSLLDQ (shift cur[0..3] left 2 bytes into zmm13,14,15,31)
+                             (em round-idx 0 21 0)
+                             (em f-vpslldq 0 (+ cur-base 0) 13 2)
+                             (em round-idx 1 21 1)
+                             (em round-idx 2 21 2)
+                             (em f-vpslldq 0 (+ cur-base 1) 14 2)
+                             (em round-idx 3 21 3)
+                             (em round-idx 0 22 0)
+                             (em f-vpslldq 0 (+ cur-base 2) 15 2)
+                             (em round-idx 1 22 1)
+                             (em round-idx 2 22 2)
+                             (em f-vpslldq 0 (+ cur-base 3) 31 2)
+                             (em round-idx 3 22 3)
+                             ;; Rounds 7..8: 4x VPXORD (combine next[0..3] ^= shifted cur[0..3])
+                             (em round-idx 0 23 0)
+                             (em f-vpxor-w (+ next-base 0) 13 (+ next-base 0))
+                             (em round-idx 1 23 1)
+                             (em round-idx 2 23 2)
+                             (em f-vpxor-w (+ next-base 1) 14 (+ next-base 1))
+                             (em round-idx 3 23 3)
+                             (em round-idx 0 24 0)
+                             (em f-vpxor-w (+ next-base 2) 15 (+ next-base 2))
+                             (em round-idx 1 24 1)
+                             (em round-idx 2 24 2)
+                             (em f-vpxor-w (+ next-base 3) 31 (+ next-base 3))
+                             (em round-idx 3 24 3)
                              ;; Rounds 9 .. Nr-1
                              (loop for r from 9 below nr do
                                (let ((rk-reg (+ 16 r)))
@@ -1092,21 +1119,10 @@
                   (em-mem f-vmovdqu-x-st 8 1 0)
                   (em-mem f-mov64-ld 8 1 0)
                   (em-mem f-mov64-ld 9 1 8))
-                ;; General wide YMM / ZMM path
-                (let ((shl-lo 0) (shl-hi 0) (top-lo 0) (top-hi 0)
-                      (shl-reg (if zmm-p 29 10))
-                      (top-reg (if zmm-p 30 11))
+                ;; General wide YMM / ZMM path (4-insn VPCLMULQDQ tweak advancement)
+                (let ((poly-reg (if zmm-p 29 10))
                       (tmp-reg (if zmm-p 31 13)))
-                  (dotimes (i 16)
-                    (let ((sb (if (< i bshift) #x80 (- i bshift)))
-                          (tb (if (< i bshift) (+ (- 16 bshift) i) #x80)))
-                      (if (< i 8)
-                          (setq shl-lo (logior shl-lo (ash sb (* 8 i)))
-                                top-lo (logior top-lo (ash tb (* 8 i))))
-                          (setq shl-hi (logior shl-hi (ash sb (* 8 (- i 8))))
-                                top-hi (logior top-hi (ash tb (* 8 (- i 8))))))))
-                  (emit-materialize-mask shl-reg shl-lo shl-hi)
-                  (emit-materialize-mask top-reg top-lo top-hi)
+                  (emit-materialize-mask poly-reg #x87 0)
                   (if zmm-p
                       (loop for r from 0 to (min nr 12) do
                         (em-mem f-vbcast (+ 16 r) 2 (* 16 r)))
@@ -1185,10 +1201,10 @@
                               (dotimes (j kw) (emit-xts-out j))))))
                     (dotimes (j kw)
                       (if zmm-p
-                          (emit-tweak-advance (+ 8 j) tmp-reg shl-reg top-reg)
+                          (emit-tweak-advance-clmul (+ 8 j) tmp-reg poly-reg bshift)
                           (progn
                             (em-mem f-vmovdqu-w-ld 12 4 (* stride j))
-                            (emit-tweak-advance 12 tmp-reg shl-reg top-reg)
+                            (emit-tweak-advance-clmul 12 tmp-reg poly-reg bshift)
                             (em-mem f-vmovdqu-w-st 12 4 (* stride j)))))
                     (em-add-imm 7 frame)
                     (em-sub-imm 6 m)
@@ -1258,7 +1274,8 @@
              (last-f (x86-form-named last-name))
              (bpv (getf plan :blocks-per-vec 1))
              (lag (getf plan :pipeline-lag 4))
-             (req (x86-aes-ctr-plan-req plan))
+             (req (logior (x86-aes-ctr-plan-req plan)
+                          (x86-aes-ctr-forms-req (x86-aes-xts-extra-forms bpv))))
              (nr (getf plan :rounds 10))
              (k (min 8 (max 1 (getf plan :width 1))))
              (pad (max 0 (getf plan :pad 0))))

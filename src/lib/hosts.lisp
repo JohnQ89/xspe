@@ -272,6 +272,7 @@
      bit 4 (#x10): AVX512F   CPUID.7.0:EBX[16] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
      bit 5 (#x20): AVX512BW  CPUID.7.0:EBX[30] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
      bit 6 (#x40): AVX512VL  CPUID.7.0:EBX[31] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
+     bit 7 (#x80): VPCLMULQDQ CPUID.7.0:ECX[10] + OSXSAVE + XCR0[2:1]=11b
    KIND 2 (AArch64): Linux/Android AT_HWCAP[3] AES.
    Uses a single cached bit-test (zero runtime CPUID/XGETBV). Returns nil in reference Lisp."
   (declare (type u32 kind req))

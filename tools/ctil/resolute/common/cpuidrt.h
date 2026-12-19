@@ -305,6 +305,7 @@ static void ctil_crypto_mask_init(void)
 		if (ymm_ok && ((ecx1 >> 28) & 1U)) m |= 1ULL << 1;
 		if (ymm_ok && ((ebx7 >> 5) & 1U)) m |= 1ULL << 2;
 		if (ymm_ok && ((ecx7 >> 9) & 1U)) m |= 1ULL << 3;
+		if (ymm_ok && ((ecx7 >> 10) & 1U)) m |= 1ULL << 7;
 		if (zmm_ok && ((ebx7 >> 16) & 1U)) m |= 1ULL << 4;
 		if (zmm_ok && ((ebx7 >> 30) & 1U)) m |= 1ULL << 5;
 		if (zmm_ok && ((ebx7 >> 31) & 1U)) m |= 1ULL << 6;
