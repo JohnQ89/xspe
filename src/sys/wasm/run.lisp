@@ -364,7 +364,7 @@
         (let* ((n (wrap 32 (aref (wasm-stack cpu) (- sp 1)))) (v (wrap 32 (aref (wasm-stack cpu) (- sp 2))))
                (old (wasm-size cpu)) (room (if (= tt 0) 0 (min 1024 (aref *wl-t-room* tt)))) (r #xFFFFFFFF))
           (declare (type u32 n v old room r))
-          (when (<= (+ old n) room)
+          (when (and (<= old room) (<= n (- room old)))
             (dotimes (k n) (setf (aref (wasm-table cpu) (+ old k)) v))
             (setf (wasm-size cpu) (+ old n))
             (setq r old))

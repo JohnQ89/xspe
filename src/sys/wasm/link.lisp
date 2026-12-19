@@ -19,12 +19,13 @@
 ;;;; *WL-ARG*.
 ;;;;
 ;;;; A memory's bytes are a run of guest memory in the memories' region (*WL-MEM-REGION* .. *WL-MEM-REGION-END*,
-;;;; by default #x40000000 up to the staging area, src/lib/util.lisp's STAGE-BASE),
+;;;; by default #x20000000 up to the staging area, src/lib/util.lisp's STAGE-BASE),
 ;;;; its room reserved whole when it is allocated: its maximum, or *WL-MEM-CAP* pages when it has none or a larger
 ;;;; one, so WASM-MEM-GROW grows it in place up to that room (#2223). A table's elements (store functions, 0 null)
 ;;;; are a run of *WL-ELEMS*, its room the same way (*WL-TABLE-CAP*). Guest memory starts zero, and the bytes past
-;;;; the highest ever given a memory (*WL-MEM-HIGH*) are still zero: only those below it are zeroed again, eight a
-;;;; write, so a new memory or a grown one costs nothing to clear but where a memory taken back was.
+;;;; the highest ever given a memory (*WL-MEM-HIGH*) are still zero: only those below it are zeroed again in bulk
+;;;; (HOST-MEM-ZERO), so a new memory or a grown one costs nothing to clear on a fresh region and clears fast when
+;;;; reused.
 ;;;;
 ;;;; Then the module is initialized ([WASM3] 4.5.4): its active element segments in their order write their
 ;;;; tables, then its active data segments write their memories. A segment past its table's or memory's size
@@ -84,10 +85,10 @@
          (type u64 *wl-mem-region* *wl-mem-region-end* *wl-mem-next* *wl-mem-high*))
 (defparameter *wl-mem-cap* 1024 "the pages a memory may reach (its room) when it has no maximum or a larger one")
 (defparameter *wl-table-cap* 4096 "the elements a table may reach the same way")
-(defparameter *wl-mem-region* #x40000000 "the guest memory the memories' bytes are in: its first byte")
+(defparameter *wl-mem-region* #x20000000 "the guest memory the memories' bytes are in: its first byte")
 (defparameter *wl-mem-region-end* (min #x80000000 stage-base) "and its end, below the staging area (src/lib/util.lisp)")
-(defparameter *wl-mem-next* #x40000000 "the region's first byte no memory has")
-(defparameter *wl-mem-high* #x40000000 "the region's bytes from here on were never a memory's: still zero")
+(defparameter *wl-mem-next* #x20000000 "the region's first byte no memory has")
+(defparameter *wl-mem-high* #x20000000 "the region's bytes from here on were never a memory's: still zero")
 (defparameter *wl-elem-next* 0 "the first of *WL-ELEMS* no table has")
 (declaim (type u32 *wl-nes* *wl-nds* *wl-es-next*))
 (defparameter *wl-nes* 0 "the element segments: 1 .. *WL-NES*")
@@ -139,26 +140,33 @@
   nil)
 
 (defun wl-zero (from to)
-  "the region's bytes FROM .. TO (64 KiB aligned) zero for a memory: those below *WL-MEM-HIGH* written, eight a
-   write; past it they are zero still. *WL-MEM-HIGH* then past TO"
+  "the region's bytes FROM .. TO (64 KiB aligned) zero for a memory: those below *WL-MEM-HIGH* cleared in bulk
+   (HOST-MEM-ZERO); past it they are zero still. *WL-MEM-HIGH* then past TO"
   (declare (type u64 from to))
   (let ((a from) (e (min to *wl-mem-high*)))
     (declare (type u64 a e))
-    (loop while (< a e) do (mem-write 64 a 0) (setq a (+ a 8))))
+    (loop while (< a e) do
+      (let ((chunk (min (- e a) #x80000000)))
+        (declare (type u64 chunk))
+        (host-mem-zero (wrap 32 a) (wrap 32 chunk))
+        (setq a (+ a chunk)))))
   (when (> to *wl-mem-high*) (setq *wl-mem-high* to))
   nil)
 
 (defun wasm-mem-grow (mem delta)
   "store memory MEM grown by DELTA pages in place ([WASM3] 4.5.3.9) -> its pages before, or #xFFFFFFFF when past
-   its room (its maximum, or *WL-MEM-CAP*)"
+   its room (its maximum, or *WL-MEM-CAP*, at most 65536)"
   (declare (type u32 mem delta))
-  (let* ((old (aref *wl-m-pages* mem)) (new (+ old delta)) (base (aref *wl-m-base* mem)))
-    (declare (type u64 new base) (type u32 old))
-    (if (> new (aref *wl-m-room* mem))
+  (let* ((old (aref *wl-m-pages* mem)) (room (min (aref *wl-m-room* mem) 65536))
+         (base (aref *wl-m-base* mem)))
+    (declare (type u32 old room) (type u64 base))
+    (if (or (> old room) (> delta (- room old)))
         #xFFFFFFFF
-        (progn (wl-zero (+ base (* old +wl-page+)) (+ base (* new +wl-page+)))
-               (setf (aref *wl-m-pages* mem) (wrap 32 new))
-               old))))
+        (let ((new (+ old delta)) (old64 old) (new64 (+ old delta)))
+          (declare (type u32 new) (type u64 old64 new64))
+          (wl-zero (+ base (* old64 +wl-page+)) (+ base (* new64 +wl-page+)))
+          (setf (aref *wl-m-pages* mem) new)
+          old))))
 
 (defun wasm-register (addr len inst)
   "the LEN bytes at guest ADDR a module name the imports find instance INST under -> 1, or 0 (full)"
@@ -248,9 +256,9 @@
       (0 (let ((owner (aref *wl-f-inst* addr)))
            (declare (type u32 owner))
            (wl-type= m ix d0 (aref *wl-i-mod* owner) (aref *wl-i-ix* owner) (aref *wl-f-type* addr))))
-      (1 (if (= (aref *wl-t-type* addr) d0) (wl-limits-in (aref *wl-t-min* addr) (aref *wl-t-max* addr) d1 d2) 0))
+      (1 (if (= (aref *wl-t-type* addr) d0) (wl-limits-in (aref *wl-t-size* addr) (aref *wl-t-max* addr) d1 d2) 0))
       (2 (if (= (logand (aref *wl-m-flags* addr) 2) (logand d2 2))
-             (wl-limits-in (aref *wl-m-min* addr) (aref *wl-m-max* addr) d0 d1)
+             (wl-limits-in (aref *wl-m-pages* addr) (aref *wl-m-max* addr) d0 d1)
              0))
       (t (if (and (= (aref *wl-g-type* addr) d0) (= (aref *wl-g-mut* addr) d1)) 1 0)))))
 
@@ -464,19 +472,21 @@
                 (dotimes (k n)
                   (when (>= *wl-nmem* +wl-mems+) (wl-fail +wl-full+ 4))
                   (let* ((e (+ mt (* wmod-mem-size k))) (min (mem-read 32 e)) (max (mem-read 32 (+ e 4)))
-                         (room (if (or (= max wmod-no-max) (> max *wl-mem-cap*)) *wl-mem-cap* max))
+                         (cap (min *wl-mem-cap* 65536))
+                         (room (if (or (= max wmod-no-max) (> max cap)) cap max))
+                         (min64 min) (room64 room)
                          (base (logand (+ *wl-mem-next* (- +wl-page+ 1)) (lognot (- +wl-page+ 1)))))
-                    (declare (type u32 e min max room) (type u64 base))
+                    (declare (type u32 e min max cap room) (type u64 min64 room64 base))
                     (when (> min room) (wl-fail +wl-mem-room+ k))
-                    (when (> (+ base (* room +wl-page+)) *wl-mem-region-end*) (wl-fail +wl-full+ 9))
+                    (when (> (+ base (* room64 +wl-page+)) *wl-mem-region-end*) (wl-fail +wl-full+ 9))
                     (setq *wl-nmem* (+ *wl-nmem* 1))
                     (setf (aref *wl-m-min* *wl-nmem*) min (aref *wl-m-max* *wl-nmem*) max
                           (aref *wl-m-flags* *wl-nmem*) (mem-read 32 (+ e 8))
                           (aref *wl-m-base* *wl-nmem*) base (aref *wl-m-pages* *wl-nmem*) min
                           (aref *wl-m-room* *wl-nmem*) room
                           (aref *wl-space* (+ (aref *wl-i-mx* i) (aref cursor 2) k)) *wl-nmem*)
-                    (wl-zero base (+ base (* min +wl-page+)))
-                    (setq *wl-mem-next* (+ base (* room +wl-page+))))))
+                    (wl-zero base (+ base (* min64 +wl-page+)))
+                    (setq *wl-mem-next* (+ base (* room64 +wl-page+))))))
               (let ((n (mem-read 32 (+ ix wmod-ix-nglobals))) (gt (mem-read 32 (+ ix wmod-ix-globals))))
                 (declare (type u32 n gt))
                 (dotimes (k n)

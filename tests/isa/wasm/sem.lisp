@@ -46,3 +46,18 @@
 (check-expression nil 15 '("i32.const" 4) '("i32.const" 8) '("i64.const" -1) '("memory.atomic.wait32" (2 0)))
 (check-expression nil 16 '("memory.size" 1))
 (check-expression nil 13 '("return_call" 3))
+
+;; Bulk-zeroed memory.grow at spec sizes (800+ pages, #2223) and u32 wraparound guard.
+(let* ((cpu (make-wasm :mem-base #x20000000 :pages 1 :limit 1024))
+       (dirty (+ #x20000000 (* 800 65536) 13))
+       (bytes (coerce (loop for form in '(("i32.const" 800) ("memory.grow" 0) ("drop")
+                                          ("i32.const" -1) ("memory.grow" 0) ("drop")
+                                          ("i32.const" 52428813) ("i32.load8_u" (0 0)))
+                            append (coerce (apply #'wasm-assemble form) 'list))
+                      'vector)))
+  (mem-write 8 dirty #xA5)
+  (wasm-run cpu bytes)
+  (unless (and (= (wasm-exc cpu) 0) (= (wasm-pages cpu) 801)
+               (= (wasm-sp cpu) 1) (= (aref (wasm-stack cpu) 0) 0))
+    (error "bad large memory.grow: exc ~D pages ~D sp ~D val ~D"
+           (wasm-exc cpu) (wasm-pages cpu) (wasm-sp cpu) (aref (wasm-stack cpu) 0))))

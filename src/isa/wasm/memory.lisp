@@ -22,11 +22,17 @@
 (defun wasm-grow (cpu delta)
   (declare (type wasm cpu) (type u32 delta))
   (with-isa (wasm)
-    (let* ((old (wasm-pages cpu)) (new (+ old delta)))
-      (if (or (> new (wasm-limit cpu)) (> new 65536)) #xffffffff
-          (progn
-            (dotimes (i (ash delta 16)) (set-mem 8 (wrap 32 (+ (wasm-mem-base cpu) (ash old 16) i)) 0))
-            (setf (wasm-pages cpu) (wrap 32 new))
+    (let* ((old (wasm-pages cpu)) (cap (min (wasm-limit cpu) 65536)))
+      (declare (type u32 old cap))
+      (if (or (> old cap) (> delta (- cap old))) #xffffffff
+          (let ((rem delta) (at (wrap 32 (+ (wasm-mem-base cpu) (ash old 16)))))
+            (declare (type u32 rem at))
+            (loop while (> rem 0) do
+              (let ((chunk (min rem 32768)))
+                (declare (type u32 chunk))
+                (host-mem-zero at (wrap 32 (ash chunk 16)))
+                (setq at (wrap 32 (+ at (ash chunk 16))) rem (- rem chunk))))
+            (setf (wasm-pages cpu) (wrap 32 (+ old delta)))
             old)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

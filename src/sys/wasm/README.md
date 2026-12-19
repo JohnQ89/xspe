@@ -44,11 +44,12 @@ the runner that calls their functions:
   its globals' values, and on any failure takes back everything it allocated, saying why in `*WL-WHY*` and
   `*WL-ARG*`. Then its active element segments write their tables and its active data segments their memories;
   one past its table's or memory's size fails the instantiation but takes nothing back, as [WASM3] 4.5.4 has it.
-- A memory's bytes are a run of guest memory in the memories' region (`*WL-MEM-REGION*`, `*WL-MEM-REGION-END*`),
-  its room reserved whole: its maximum, or `*WL-MEM-CAP*` pages (1024, 64 MiB) when it has none or a larger one.
-  `WASM-MEM-GROW` grows it in place up to that room (#2223). Guest memory starts zero, so only the region's bytes
-  a memory had before (below `*WL-MEM-HIGH*`) are zeroed again when given out, eight a write. A table's elements
-  are a run of `*WL-ELEMS*`, its room `*WL-TABLE-CAP*` the same way.
+- A memory's bytes are a run of guest memory in the memories' region (`*WL-MEM-REGION*`, `*WL-MEM-REGION-END*`,
+  1 GiB from `#x20000000` to `STAGE-BASE` by default), its room reserved whole: its maximum, or `*WL-MEM-CAP*`
+  pages (1024, 64 MiB) when it has none or a larger one. `WASM-MEM-GROW` grows it in place up to that room
+  (#2223). Guest memory starts zero, so only the region's bytes a memory had before (below `*WL-MEM-HIGH*`) are
+  zeroed again in bulk (`HOST-MEM-ZERO`). A table's elements are a run of `*WL-ELEMS*`, its room `*WL-TABLE-CAP*`
+  the same way. Import limit checks match a store table's or memory's current size ([WASM3] 4.5.4).
 
 - `run.lisp`: `WASM-CALL` runs a store function on one ISA state: each instruction fetched from the module's
   bytes (`WASM-FETCH`, `src/isa/wasm`) and run by `WASM-EXECUTE`. Blocks, frames and saved locals are arrays; a
@@ -71,4 +72,5 @@ arguments for `--invoke`, and states.
 | `wasm_modread` | the module reader on our own modules (`tests/isa/wasm/wmods.lisp`) and on broken copies |
 | `wasm_link` | one module linked to another by name, and each failing import rolled back |
 | `wasm_segs` | segments writing own and imported tables and memories, a trap after allocation, `WASM-MEM-GROW` |
+| `wasm_memgrow` | W3C `memory_grow.wast` spec assertions: 800+-page grow, zeroed pages, bounds, control/operand positions, grown imports |
 | `wasm_wasi` | calls, blocks, calls between instances, the WASI functions, traps, the fuel |

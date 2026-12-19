@@ -21,6 +21,10 @@ xspe_eval_test(wasm_link ${XSPE_CORE} ${XSPE_LIB} ${XSPE_WASM} ${wasm_sys} ${CMA
 # taking nothing back), memory.grow and its room
 xspe_eval_test(wasm_segs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_WASM} ${wasm_sys} ${CMAKE_CURRENT_LIST_DIR}/wmods.lisp
     ${CMAKE_CURRENT_LIST_DIR}/segs.lisp ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+# W3C memory_grow.wast spec assertions (804-page grow, 6-page byte-by-byte zero check, bounds, operand positions,
+# grown-memory imports, and reuse zeroing after reset): lowered because check-memory-zero runs ~5M instructions
+xspe_lower_run(wasm_memgrow wasm_memgrow NO_ECL ${XSPE_CORE} ${XSPE_LIB} ${XSPE_WASM} ${wasm_sys}
+    ${CMAKE_CURRENT_LIST_DIR}/wmods.lisp ${CMAKE_CURRENT_LIST_DIR}/memgrow.lisp)
 # running modules: calls, blocks, calls between instances, the WASI host functions, traps, the fuel
 xspe_eval_test(wasm_wasi ${XSPE_CORE} ${XSPE_LIB} ${XSPE_WASM} ${wasm_sys} ${CMAKE_CURRENT_LIST_DIR}/wmods.lisp
     ${CMAKE_CURRENT_LIST_DIR}/wasi.lisp ${CMAKE_CURRENT_LIST_DIR}/run.lisp)

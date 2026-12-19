@@ -1,0 +1,8 @@
+m1 (804 pages): 8 passed, 0 failed
+m2 (max 10): 16 passed, 0 failed
+m3 (zero 6 pages): 27 passed, 0 failed
+m4 (bounds): 47 passed, 0 failed
+m5 (operands): 84 passed, 0 failed
+m6..8 (grown import): 89 passed, 0 failed
+m9 (overflow): 95 passed, 0 failed
+reuse (804 pages zeroed): 99 passed, 0 failed
