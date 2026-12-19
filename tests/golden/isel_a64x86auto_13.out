@@ -1,7 +1,6 @@
-a64 -> x86-64, part 14 of 16: 41 of 52 instructions (835 in all) with a proved plan (91 variants), 0 of them partial; 1 with only plans that write nothing (1 variants); 10 refused
-  7 no covering: the host's tiles cover none of its cases: sqdmlal-advsimd-vec smlal-advsimd-elt umlsl-advsimd-elt frintz-advsimd fcvtl-advsimd fmaxp-advsimd-pair fminnmv-advsimd
-  2 unsatisfiable guard: ld1r-advsimd-post-inc ld3r-advsimd
+a64 -> x86-64, part 14 of 16: 48 of 52 instructions (835 in all) with a proved plan (145 variants), 0 of them partial; 1 with only plans that write nothing (1 variants); 3 refused
+  2 no covering: the host's tiles cover none of its cases: sqdmlal-advsimd-vec fcvtl-advsimd
   1 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtzu-float-fix-64
   1 no case: a write it cannot take: (:EFFECT RAISE): svc
-with a plan: orr-log-shift-64 eon-32 lsrv-64 sbc-32 clz-int-64 rbit-int-64 movz-32 csinc-32 ldr-32-pre ldr-64-reg str-32-uimm ldrb-unscaled ldrsb-64-unscaled ldrsb-32-reg ldrsh-32-unpriv prfum ldr-lit-32 ldp-64-post ldpsw-pre stlr-64 ldxrh clrex fcvtzs-float-int-64 fcvtzu-float-fix-64 ldr-v-q-post str-v-q-pre ldp-fpsimd-simdfp-offset ldnp-fpsimd ld1-mult1-post ld1-mult2 ld2-advsimd-mult ld4-advsimd-mult-post-inc ld1-sngl-s st1-sngl-b st4-sngl-b-post cmeq-advsimd-reg umaxv-advsimd rev64-advsimd uzp2-advsimd fcmge-advsimd-zero fcmlt-advsimd-lessthan-simd fcvtms-advsimd
+with a plan: orr-log-shift-64 eon-32 lsrv-64 sbc-32 clz-int-64 rbit-int-64 movz-32 csinc-32 ldr-32-pre ldr-64-reg str-32-uimm ldrb-unscaled ldrsb-64-unscaled ldrsb-32-reg ldrsh-32-unpriv prfum ldr-lit-32 ldp-64-post ldpsw-pre stlr-64 ldxrh clrex fcvtzs-float-int-64 fcvtzu-float-fix-64 ldr-v-q-post str-v-q-pre ldp-fpsimd-simdfp-offset ldnp-fpsimd ld1-mult1-post ld1-mult2 ld2-advsimd-mult ld4-advsimd-mult-post-inc ld1-sngl-s st1-sngl-b st4-sngl-b-post ld1r-advsimd-post-inc ld3r-advsimd cmeq-advsimd-reg umaxv-advsimd rev64-advsimd smlal-advsimd-elt umlsl-advsimd-elt uzp2-advsimd fcmge-advsimd-zero fcmlt-advsimd-lessthan-simd frintz-advsimd fcvtms-advsimd fmaxp-advsimd-pair fminnmv-advsimd
 [exit 0]
