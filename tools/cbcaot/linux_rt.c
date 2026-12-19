@@ -1557,7 +1557,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return lsys3(LNR_write, (long)a0, (long)a1, (long)a2);
 	case 3: { /* open */
 		long fl = (long)(a1 & 3);
-		if (a1 & ~(uint64_t)(3 | 0x40 | 0x200 | 0x400))
+		if (fl == 3 || (a1 & ~(uint64_t)(3 | 0x40 | 0x200 | 0x400)))
 			return -L_EINVAL;
 		if (a1 & 0x40) fl |= L_O_CREAT;
 		if (a1 & 0x200) fl |= L_O_TRUNC;
@@ -2102,12 +2102,14 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	}
 	rt_err("cbc sys ");
 	rt_err_u64(k);
-	rt_err(": -ENOSYS\n");
+	rt_err(": no such call (src/isa/cbc/sys.lisp: 1 to 83 reach the host, 0 ends the program in the bitcode): -ENOSYS\n");
 	return -L_ENOSYS;
 }
 
 int64_t CTIL_N(host_cbc_hcall)(uint32_t k)
 {
-	(void)k;
+	rt_err("cbc hcall ");
+	rt_err_u64(k);
+	rt_err(": this machine calls no host function (an ahead-of-time object does): -ENOSYS\n");
 	return -L_ENOSYS;
 }
