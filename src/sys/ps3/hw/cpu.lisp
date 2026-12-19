@@ -101,6 +101,32 @@
       (setf (aref *running* k) on)))
   nil)
 
+;; the SPRs one register for both threads ([CBEREG] Table 12-1, "Duplicated for Multithreading" No; isa.ppc's
+;; ppu-shared-spr-written): the other thread's copy made alike. LPCR is partly per thread (MER, RMI and HDICE
+;; are kept by each thread: 12.1.4), so only its shared bits are copied. HDEC's start point and the time base's
+;; offset (TBL, TBU writes) are kept in the ppu struct, so they are copied too
+(defun ppu-shared-spr-written (cpu n v)
+  (declare (type ppu cpu) (type (unsigned-byte 10) n) (type u64 v))
+  (dotimes (k +threads+)
+    (let ((c (aref *threads* k)))
+      (unless (eq c cpu)
+        (cond ((= n isa.ppc::+spr-lpcr+)
+               (setf (aref (ppu-spr c) n)
+                     (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))))
+              ((= n isa.ppc::+spr-hdec+)
+               (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)))
+              ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
+               (setf (ppu-tbo c) (ppu-tbo cpu)))
+              (t (setf (aref (ppu-spr c) n) v))))))
+  nil)
+
+;; TSRR: the other thread's SPR N (isa.ppc's ppu-other-spr)
+(defun ppu-other-spr (cpu n)
+  (declare (type ppu cpu) (type (unsigned-byte 10) n))
+  (dotimes (k +threads+ 0)
+    (let ((c (aref *threads* k)))
+      (unless (eq c cpu) (return (aref (ppu-spr c) n))))))
+
 ;;; ---- the threads ----------------------------------------------------------------------------------
 
 (defun thread-reset (cpu pir)

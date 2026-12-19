@@ -24,6 +24,22 @@
 ;;;; non-hypervisor state they raise :privileged, which the manual allows ("either ... or
 ;;;; boundedly undefined"): a choice made here, the same for tlbie and hrfid.
 ;;;;
+;;;; SPRs. The Cell's PPE SPR set is [CBEREG] Table 12-1 (cited by row number below, the notes by
+;;;; number): 61 numbers (spr64-known-p). A number the table lacks is unimplemented: a move to it is a
+;;;; no-op and a move from it reads 0 (note 6). Each listed SPR has a width (a 32-bit SPR keeps its low
+;;;; half), a read-only or write-only class (note 6: a write to a read-only SPR is a no-op, a read of a
+;;;; write-only one is 0) and a privilege: the number's bit 4 (3.3.13) makes it privileged in problem
+;;;; state, and the table's Hypervisor column makes it a hypervisor resource (spr64-hyp-p). Table 12-1 note 9
+;;;; allows reading PPE_TLB_Index (947) in privileged, non-hypervisor state.
+;;;;
+;;;; Threads. The table's "Duplicated for Multithreading" column: a register marked No is one register for
+;;;; both threads (spr64-shared-p). The description stores its new value in the running thread's SPR array,
+;;;; then calls (ppu-shared-spr-written cpu n v), which the machine defines again to make the other thread's
+;;;; copy alike (a shared LPCR copies only its shared bits, and a TB write copies the time base's offset).
+;;;; (ppu-other-spr cpu n) gives the other thread's SPR n (TSRR reads the other thread's TSRL); the machine
+;;;; defines it too. CTRL (152) is shared the same way through ppu-ctrl-written. A thread is told apart by
+;;;; PIR's low bit (1023, 12.1.20). Both hooks do nothing here, so a model without the machine is unchanged.
+;;;;
 ;;;; Exceptions. An instruction leaves its kind's code in ppu-exc (defexceptions below), with pc
 ;;;; on itself. The machine calls (ppc-take-exception cpu), which delivers it, or
 ;;;; (ppc-interrupt cpu offset) for an asynchronous one: #x500 external, #x900 decrementer, #x980
@@ -69,7 +85,9 @@
 (defconstant +msr-ri+ 1)
 (defconstant +msr-le+ 0)
 
-;;; LPCR, LSB-0 (1.7.1, Figure 2): HDICE manual 63, RMI 62, LPES1 61, LPES0 60, ILE 38, RMLS 35:37
+;;; LPCR, LSB-0 (1.7.1, Figure 2; the Cell's view, [CBEREG] 12.1.4): HDICE manual 63, RMI 62, LPES1 61,
+;;; LPES0 60, TL 53, MER 52, RMLS 34:37. The Cell does not implement ILE (manual 38): it reads 0, as
+;;; +lpcr-impl+ masks it (ppc64-deliver's LE is therefore 0)
 (defconstant +lpcr-hdice+ 0)
 (defconstant +lpcr-rmi+ 1)
 (defconstant +lpcr-lpes1+ 2)
@@ -104,22 +122,57 @@
 (defconstant +dsisr-protect+ #x08000000)
 (defconstant +dsisr-store+ #x02000000)
 
-;;; the SPR numbers (the SPR table of Book III, Figures 17 and 18; the numbers mfspr takes)
-(defconstant +spr-dsisr+ 18)
-(defconstant +spr-dar+ 19)
-(defconstant +spr-dec+ 22)
-(defconstant +spr-sdr1+ 25)
-(defconstant +spr-srr0+ 26)
-(defconstant +spr-srr1+ 27)
-(defconstant +spr-accr+ 29)
-(defconstant +spr-ctrl-r+ 136)           ; CTRL's read number (CTRLF, [LINUXPPC])
-(defconstant +spr-ctrl-w+ 152)           ; CTRL's write number (CTRLT, [LINUXPPC])
-;; CTRL's bits ([LINUXPPC] reg.h): CT, the thread that reads it (CT0 thread 0, CT1 thread 1); TE, the
-;; two threads' enables (TE0 #x800000, TE1 #x400000), the PPU's own; RUNLATCH. A thread is told
-;; apart by PIR's low bit *(unverified: LV1 reads both)*
+;;; the SPR numbers of [CBEREG] Table 12-1 (the decimal column; the numbers mfspr takes)
+(defconstant +spr-dsisr+ 18)             ; row 18, 32 bits, priv
+(defconstant +spr-dar+ 19)               ; row 19, priv
+(defconstant +spr-dec+ 22)               ; row 22, 32 bits, priv (per thread)
+(defconstant +spr-sdr1+ 25)              ; row 25, HV, shared
+(defconstant +spr-srr0+ 26)              ; row 26, priv
+(defconstant +spr-srr1+ 27)              ; row 27, priv
+(defconstant +spr-accr+ 29)              ; row 29, priv
+(defconstant +spr-ctrl-r+ 136)           ; row 136, CTRL read (CTRLF, [LINUXPPC]); not privileged
+(defconstant +spr-ctrl-w+ 152)           ; row 152, CTRL write (CTRLT, [LINUXPPC]); priv, TE in HV only (note 7)
+(defconstant +spr-sprg3r+ 259)           ; row 259, SPRG3 read-only alias, not privileged (Book III, SPR 259)
+(defconstant +spr-tb-r+ 268)             ; row 268, TB read
+(defconstant +spr-tbu-r+ 269)            ; row 269, TBU read, 32 bits
+(defconstant +spr-sprg0+ 272)            ; rows 272 to 275, SPRG0 to SPRG3, priv
+(defconstant +spr-sprg3+ 275)
+(defconstant +spr-tbl-w+ 284)            ; row 284, TBL write, 32 bits, HV
+(defconstant +spr-tbu-w+ 285)            ; row 285, TBU write, 32 bits, HV
+(defconstant +spr-pvr+ 287)              ; row 287, PVR read, priv, 32 bits
+(defconstant +spr-hsprg0+ 304)           ; row 304, HV, per thread
+(defconstant +spr-hsprg1+ 305)           ; row 305, HV, per thread
+(defconstant +spr-hdec+ 310)             ; row 310, 32 bits, HV, shared
+(defconstant +spr-rmor+ 312)             ; row 312, HV, shared
+(defconstant +spr-hrmor+ 313)            ; row 313, HV, shared
+(defconstant +spr-hsrr0+ 314)            ; row 314, HV, per thread
+(defconstant +spr-hsrr1+ 315)            ; row 315, HV, per thread
+(defconstant +spr-lpcr+ 318)             ; row 318, HV, partly per thread (12.1.4)
+(defconstant +spr-lpidr+ 319)            ; row 319, 32 bits, HV, shared (12.1.5)
+(defconstant +spr-tsrl+ 896)             ; row 896, TSRL, not privileged, per thread (12.1.6)
+(defconstant +spr-tsrr+ 897)             ; row 897, TSRR, read-only, not privileged (12.1.7)
+(defconstant +spr-tscr+ 921)             ; row 921, HV, shared, 32 bits (12.1.8)
+(defconstant +spr-ttr+ 922)              ; row 922, HV, shared (12.1.9)
+(defconstant +spr-tlb-index+ 947)        ; row 947, PPE_TLB_Index, HV, shared; read allowed by note 9
+(defconstant +spr-dabr+ 1013)            ; row 1013, HV, per thread
+(defconstant +spr-dabrx+ 1015)           ; row 1015, HV, per thread
+;; the Cell's implementation registers (rows 1008 to 1022; section 12.1.15 to 12.1.19)
+(defconstant +spr-hid0+ 1008)            ; HID0, HV, shared (12.1.15)
+(defconstant +spr-hid1+ 1009)            ; HID1, HV, shared (12.1.16)
+(defconstant +spr-hid4+ 1012)            ; HID4, HV, shared (12.1.17)
+(defconstant +spr-hid6+ 1017)            ; HID6, HV, shared (12.1.18)
+(defconstant +spr-bp-vr+ 1022)           ; BP_VR, read-only, priv (12.1.19)
+(defconstant +spr-pir+ 1023)             ; PIR, read-only, priv, per thread (12.1.20)
+
+;;; CTRL's bits ([LINUXPPC] reg.h; [CBEREG] 12.1.1): CT, the thread that reads it (CT0 thread 0, CT1 thread 1);
+;;; TE, the two threads' enables (TE0 #x800000, TE1 #x400000); RUN (manual 31). TH (16:17) is not modelled.
+;;; A thread is told apart by PIR's low bit *(unverified: LV1 reads both)*
 (defconstant +ctrl-ct0+ #x80000000)
 (defconstant +ctrl-ct1+ #x40000000)
-(defconstant +ctrl-kept+ #x00C00001)     ; TE and RUNLATCH: what a write sets
+(defconstant +ctrl-te0+ #x00800000)
+(defconstant +ctrl-te1+ #x00400000)
+(defconstant +ctrl-run+ #x00000001)
+(defconstant +ctrl-kept+ #x00C00001)     ; TE and RUN: what a write sets
 
 ;; CTRL was written: the thread enables TE (the machine starts or stops the other thread, and keeps
 ;; both threads' copies of TE alike). The machine defines it again: no direct calls
@@ -128,31 +181,37 @@
   "CTRL was written with V (its TE and RUNLATCH bits)"
   (declare (type ppu cpu) (type (unsigned-byte 32) v) (ignore cpu v))
   nil)
-(defconstant +spr-ear+ 282)
-(defconstant +spr-tbl-w+ 284)
-(defconstant +spr-tbu-w+ 285)
-(defconstant +spr-pvr+ 287)
-(defconstant +spr-hsprg0+ 304)
-(defconstant +spr-hsprg1+ 305)
-(defconstant +spr-hdec+ 310)
-(defconstant +spr-rmor+ 312)
-(defconstant +spr-hrmor+ 313)
-(defconstant +spr-hsrr0+ 314)
-(defconstant +spr-hsrr1+ 315)
-(defconstant +spr-lpcr+ 318)
-(defconstant +spr-lpidr+ 319)
-(defconstant +spr-dabr+ 1013)
-(defconstant +spr-pir+ 1023)
-;; the Cell's own registers: HID0 0x3F0, HID1 0x3F1, HID4 0x3F4, HID5 0x3F6, HID6 0x3F9 ('BE HID 6'), TSCR
-;; 0x399 ('Thread switch control on Cell'), CTRL 0x088 (CTRLF, read) and 0x098 (CTRLT, write), as
-;; [LINUXPPC] reg.h numbers them
-(defconstant +spr-hid0+ 1008)
-(defconstant +spr-hid1+ 1009)
-(defconstant +spr-hid4+ 1012)
-(defconstant +spr-hid5+ 1014)
-(defconstant +spr-hid6+ 1017)
-(defconstant +spr-ttr+ 922)            ; *(unverified: LV1 writes 922 beside TSCR; [LINUXPPC] names 921 only)*
-(defconstant +spr-tscr+ 921)
+;;; the bits of each SPR the table implements (LSB-0; a bit it does not implement reads 0, and a write to it
+;;; is dropped). A 32-bit SPR keeps its low half. The sources are the sections of [CBEREG] 12.1 named here
+(defconstant +lpcr-impl+ #x3C000C0F)           ; RMLS 34:37, MER 52, TL 53, LPES 60:61, RMI 62, HDICE 63 (12.1.4)
+(defconstant +lpcr-shared+ #x3C00040C)         ; the bits both threads share: RMLS, TL, LPES (12.1.4)
+(defconstant +lpcr-thread+ #x00000803)         ; the bits each thread has its own: MER, RMI, HDICE (12.1.4)
+(defconstant +rmor-impl+ #x3FFFFF00000)        ; RMO 22:43 of RMOR (12.1.2) and of HRMOR (12.1.3)
+(defconstant +tscr-impl+ #xFFFFF000)           ; TSCR 0:19 of its 32 bits (12.1.8)
+(defconstant +ttr-impl+ #xFFFFF)               ; TTIM 44:63 (12.1.9)
+(defconstant +tsrl-tp+ #x18000000000000)       ; TSRL's TP 11:12 (12.1.6); FWDP (44:63) is the timer, not modelled
+(defconstant +lpidr-impl+ #x1F)                ; LPID 27:31 (12.1.5)
+(defconstant +hid0-impl+ #xFFFFFFFF00000000)   ; HID0 0:31 (12.1.15); the reserved 32:63 read 0
+(defconstant +hid4-impl+ #xFFFFFFFF00000000)   ; HID4 0:31 (12.1.17)
+;; HID6 0:19 (tb_enable at 15, the large page bits LB at 16:19 (LSB 44:47), which slb.lisp does not read yet)
+;; and RMSC 26:29 (12.1.18)
+(defconstant +hid6-impl+ #xFFFFF03C00000000)
+
+;; the other thread's SPR N (TSRR reads the other thread's TSRL, row 897). The machine defines it again
+(declaim (notinline ppu-other-spr))
+(defun ppu-other-spr (cpu n)
+  "the other thread's SPR N (the machine's second ppu struct); 0 when there is none"
+  (declare (type ppu cpu) (type (unsigned-byte 10) n) (ignore cpu n))
+  0)
+
+;; a shared SPR N (Table 12-1, "Duplicated for Multithreading" No) was written with V (the value the
+;; description stored in CPU, the masked value; for a TB write the offset ppu-tbo is the new state). The
+;; machine defines it again to make the other thread's copy alike. No direct calls
+(declaim (notinline ppu-shared-spr-written))
+(defun ppu-shared-spr-written (cpu n v)
+  "a shared SPR N was written with V in CPU; the other thread's copy is made alike by the machine"
+  (declare (type ppu cpu) (type (unsigned-byte 10) n) (type (unsigned-byte 64) v) (ignore cpu n v))
+  nil)
 
 (defmacro spr-ref (n) `(aref (ppu-spr cpu) ,n))
 (defmacro msr64-bit (i) `(ldb (byte 1 ,i) (ppu-msr cpu)))
@@ -176,91 +235,141 @@
 
 ;;; the SPR classes
 
-;; the SPR numbers this operating environment has (others are illegal)
+;; the SPR numbers of [CBEREG] Table 12-1: the 61 rows (the others are unimplemented, note 6)
 (defun spr64-known-p (n)
   (declare (type (unsigned-byte 10) n))
   (or (= n 1) (= n 8) (= n 9) (= n 18) (= n 19) (= n 22) (= n 25) (= n 26) (= n 27) (= n 29)
-      (= n 136) (= n 152) (= n 256) (= n 268) (= n 269)
-      (and (>= n 272) (<= n 275)) (= n 282) (= n 284) (= n 285) (= n 287)
+      (= n 136) (= n 152) (= n 256) (= n 259) (= n 268) (= n 269)
+      (and (>= n 272) (<= n 275)) (= n 284) (= n 285) (= n 287)
       (= n 304) (= n 305) (= n 310) (= n 312) (= n 313) (= n 314) (= n 315) (= n 318) (= n 319)
-      (= n 921) (= n 922) (= n 1008) (= n 1009) (= n 1012) (= n 1013) (= n 1014) (= n 1017) (= n 1023)))
+      (= n 896) (= n 897) (= n 921) (= n 922) (= n 946) (= n 947) (= n 948) (= n 949) (= n 951)
+      (and (>= n 952) (<= n 957)) (and (>= n 976) (<= n 981))
+      (= n 1008) (= n 1009) (= n 1012) (= n 1013) (= n 1015) (= n 1017) (= n 1022) (= n 1023)))
 
-;; the hypervisor resources (1.7.5): SDR1, the time base's registers, the HSPRGs, HDEC, RMOR,
-;; HRMOR, HSRR0/1, LPCR, LPIDR, DABR, PIR (1.7.5) and the implementation registers
+;; the hypervisor resources: the table's HV column, read and written in hypervisor state only (note 6).
+;; A write-only SPR (152, 284, 285) is in the column for its write
 (defun spr64-hyp-p (n)
   (declare (type (unsigned-byte 10) n))
-  (or (= n 25) (= n 284) (= n 285) (= n 304) (= n 305) (= n 310) (= n 312) (= n 313) (= n 314) (= n 1023)
-      (= n 315) (= n 318) (= n 319) (= n 921) (= n 922) (= n 1008) (= n 1009) (= n 1012)
-      (= n 1013) (= n 1014) (= n 1017)))
+  (or (= n 25) (= n 284) (= n 285) (= n 304) (= n 305) (= n 310) (= n 312) (= n 313) (= n 314) (= n 315)
+      (= n 318) (= n 319) (= n 921) (= n 922) (= n 947) (= n 948) (= n 949) (= n 951)
+      (and (>= n 952) (<= n 957)) (and (>= n 976) (<= n 981))
+      (= n 1008) (= n 1009) (= n 1012) (= n 1013) (= n 1015) (= n 1017)))
 
-;; the SPRs a problem state program may write: XER, LR, CTR and VRSAVE (writing any other SPR
-;; with bit 4 clear is illegal, as oea.lisp has it)
-(defun spr64-user-write-p (n)
+;; the read-only SPRs: a write is treated as an unimplemented SPR's (note 6)
+(defun spr64-read-only-p (n)
   (declare (type (unsigned-byte 10) n))
-  (or (= n 1) (= n 8) (= n 9) (= n 256)))
+  (or (= n 136) (= n 259) (= n 268) (= n 269) (= n 287) (= n 897) (= n 946) (= n 1022) (= n 1023)))
 
-;; the value an mfspr reads: the time base and the decrementers computed, the rest as stored
+;; the write-only SPRs: a read is treated as an unimplemented SPR's, zero (note 6)
+(defun spr64-write-only-p (n)
+  (declare (type (unsigned-byte 10) n))
+  (or (= n 152) (= n 284) (= n 285)))
+
+;; the SPRs one register for both threads ("Duplicated for Multithreading" No). CTRL (152) is shared too,
+;; through ppu-ctrl-written
+(defun spr64-shared-p (n)
+  (declare (type (unsigned-byte 10) n))
+  (or (= n 25) (= n 284) (= n 285) (= n 310) (= n 312) (= n 313) (= n 318) (= n 319) (= n 921) (= n 922)
+      (= n 947) (= n 948) (= n 949) (= n 951) (= n 1008) (= n 1009) (= n 1012) (= n 1017)))
+
+;; the bits a write of SPR N keeps (the implemented bits above; all 64 for the rest). The 32-bit SPRs
+;; (Table 12-1 Size column) keep their low 32 bits
+(defun spr64-mask (n)
+  (declare (type (unsigned-byte 10) n))
+  (cond ((or (= n 312) (= n 313)) +rmor-impl+)
+        ((= n 318) +lpcr-impl+)
+        ((= n 319) +lpidr-impl+)
+        ((= n 896) +tsrl-tp+)
+        ((= n 921) +tscr-impl+)
+        ((= n 922) +ttr-impl+)
+        ((= n 1008) +hid0-impl+)
+        ((= n 1012) +hid4-impl+)
+        ((= n 1017) +hid6-impl+)
+        ((or (= n 18) (= n 22) (= n 256) (= n 284) (= n 285) (= n 310)
+             (= n 954) (= n 957) (= n 978) (= n 981))
+         #xFFFFFFFF)
+        (t #xFFFFFFFFFFFFFFFF)))
+
+;; the value an mfspr reads, for a readable SPR of the table: the time base and the decrementers computed,
+;; CTRL's CT bits for the reading thread (12.1.1), TSRR from the other thread (12.1.7), SPRG3 at 259 (the
+;; alias of 275), the rest as stored under the mask. TSRL's FWDP and the TLB hint (946) are stored as 0
 (defmacro oea64-spr-value (n)
   `(cond ((= ,n +spr-dec+) (oea64-dec))
          ((= ,n +spr-hdec+) (oea64-hdec))
-         ((= ,n +spr-tbl-w+) (wrap 32 (oea64-timebase)))
-         ((= ,n +spr-tbu-w+) (wrap 32 (ash (oea64-timebase) -32)))
+         ((= ,n +spr-tb-r+) (oea64-timebase))
+         ((= ,n +spr-tbu-r+) (wrap 32 (ash (oea64-timebase) -32)))
+         ((= ,n +spr-sprg3r+) (spr-ref +spr-sprg3+))
          ((= ,n +spr-pvr+) (model-value :pvr))
+         ((= ,n +spr-bp-vr+) (model-value :bp-vr))
          ((= ,n +spr-ctrl-r+)
           (logior (if (= (logand (spr-ref +spr-pir+) 1) 0) +ctrl-ct0+ +ctrl-ct1+)
                   (logand (spr-ref +spr-ctrl-w+) +ctrl-kept+)))
+         ((= ,n +spr-tsrr+) (logand (ppu-other-spr cpu +spr-tsrl+) +tsrl-tp+))
          ((= ,n 1) (reg xer))
          ((= ,n 8) (reg lr))
          ((= ,n 9) (reg ctr))
          ((= ,n 256) (reg vrsave))
-         ((= ,n 268) (oea64-timebase))
-         ((= ,n 269) (wrap 32 (ash (oea64-timebase) -32)))
          (t (spr-ref ,n))))
 
-;; the write of an SPR: the time base's halves move its offset, DEC and HDEC take their start
-;; points, PVR and PIR ignore a write (as the 750's PVR does, oea.lisp)
+;; CTRL's write (152, 12.1.1, note 7): in hypervisor state the writing thread sets its own TE bit to the bit
+;; written, and the opposite thread's TE bit becomes 1 when either the old or the written bit is 1 (the table's
+;; rows for thread 0 and thread 1). In privileged, non-hypervisor state the TE bits are ignored and the rest is
+;; written. RUN is written. The machine is then told the value (ppu-ctrl-written)
+(defmacro oea64-ctrl-write (v)
+  `(let* ((old (spr-ref +spr-ctrl-w+))
+          (own (if (= (logand (spr-ref +spr-pir+) 1) 0) +ctrl-te0+ +ctrl-te1+))
+          (opp (logxor (logior +ctrl-te0+ +ctrl-te1+) own))
+          (te (if (= (msr64-bit +msr-hv+) 1)
+                  (logior (logand ,v own) (logand (logior old ,v) opp))
+                  (logand old (logior +ctrl-te0+ +ctrl-te1+))))
+          (new (logior te (logand ,v +ctrl-run+))))
+     (setf (spr-ref +spr-ctrl-w+) new)
+     (ppu-ctrl-written cpu (wrap 32 new))))
+
+;; the write of an SPR: the time base's halves move its offset, DEC and HDEC take their start points, CTRL is
+;; oea64-ctrl-write; the rest is stored under its mask (the 32-bit ones keep their low half). A shared SPR is
+;; then passed to the machine with the value kept
 (defmacro oea64-spr-write (n v)
-  `(cond ((= ,n 1) (set-reg xer (logand ,v #xE000007F)))
-         ((= ,n 8) (set-reg lr ,v))
-         ((= ,n 9) (set-reg ctr ,v))
-         ((= ,n 256) (set-reg vrsave (wrap 32 ,v)))
-         ((= ,n +spr-dec+)
-          (setf (spr-ref +spr-dec+) (wrap 32 ,v) (ppu-dec-tb cpu) (oea64-timebase)))
-         ((= ,n +spr-hdec+)
-          (setf (spr-ref +spr-hdec+) (wrap 32 ,v) (ppu-hdec-tb cpu) (oea64-timebase)))
-         ((= ,n +spr-tbl-w+)
-          (setf (ppu-tbo cpu) (wrap 64 (- (logior (logand (oea64-timebase) #xFFFFFFFF00000000) (wrap 32 ,v))
-                                          (ppu-timebase)))))
-         ((= ,n +spr-tbu-w+)
-          (setf (ppu-tbo cpu) (wrap 64 (- (logior (ash (wrap 32 ,v) 32) (logand (oea64-timebase) #xFFFFFFFF))
-                                          (ppu-timebase)))))
-         ((= ,n +spr-pvr+) nil)
-         ((= ,n +spr-pir+) nil)
-         ((= ,n +spr-ctrl-r+) nil)
-         ((= ,n +spr-ctrl-w+)
-          (setf (spr-ref ,n) (logand ,v +ctrl-kept+))
-          (ppu-ctrl-written cpu (wrap 32 (logand ,v +ctrl-kept+))))
-         ((or (= ,n +spr-dsisr+) (= ,n +spr-lpidr+)) (setf (spr-ref ,n) (wrap 32 ,v)))
-         (t (setf (spr-ref ,n) ,v))))
+  `(progn
+     (cond ((= ,n 1) (set-reg xer (logand ,v #xE000007F)))
+           ((= ,n 8) (set-reg lr ,v))
+           ((= ,n 9) (set-reg ctr ,v))
+           ((= ,n 256) (set-reg vrsave (wrap 32 ,v)))
+           ((= ,n +spr-dec+)
+            (setf (spr-ref +spr-dec+) (wrap 32 ,v) (ppu-dec-tb cpu) (oea64-timebase)))
+           ((= ,n +spr-hdec+)
+            (setf (spr-ref +spr-hdec+) (wrap 32 ,v) (ppu-hdec-tb cpu) (oea64-timebase)))
+           ((= ,n +spr-tbl-w+)
+            (setf (ppu-tbo cpu) (wrap 64 (- (logior (logand (oea64-timebase) #xFFFFFFFF00000000) (wrap 32 ,v))
+                                            (ppu-timebase)))))
+           ((= ,n +spr-tbu-w+)
+            (setf (ppu-tbo cpu) (wrap 64 (- (logior (ash (wrap 32 ,v) 32) (logand (oea64-timebase) #xFFFFFFFF))
+                                            (ppu-timebase)))))
+           ((= ,n +spr-ctrl-w+) (oea64-ctrl-write ,v))
+           (t (setf (spr-ref ,n) (logand ,v (spr64-mask ,n)))))
+     (when (spr64-shared-p ,n)
+       (ppu-shared-spr-written cpu ,n (logand ,v (spr64-mask ,n))))))
 
 ;;; the SPR moves (branch.lisp's mfspr and mtspr bodies under :oea64)
 
-;; an SPR the PPE does not implement: a move to it is a no-op and a move from it reads 0 ([CBEREG] Table 12-1,
-;; note 6: "Writes using move-to instructions to unimplemented SPRs are treated as nop instructions", "Reads
-;; ... from unimplemented SPRs cause zeros to be written back"), privilege checked first by its number's bit 4
+;; the privilege comes first: an SPR whose number has bit 4 set is privileged in problem state, whether or not
+;; it is listed (3.3.13). Then, for an SPR the table does not list, a move to it is a no-op and a move from it
+;; reads 0 (note 6: "Writes using move-to instructions to unimplemented SPRs are treated as nop instructions",
+;; "Reads ... from unimplemented SPRs cause zeros to be written back"). A read of a write-only SPR is zero too,
+;; and a hypervisor SPR raises :privileged in privileged, non-hypervisor state (note 6), except 947 (note 9:
+;; reading is allowed for diagnostic purposes). A write to a read-only SPR is a no-op (note 6)
 (defmacro oea64-mfspr ()
-  `(cond ((and (not (spr64-known-p n)) (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
+  `(cond ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
          ((not (spr64-known-p n)) (set-reg gpr rt 0))
-         ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
-         ((and (= (msr64-bit +msr-hv+) 0) (spr64-hyp-p n)) (raise :privileged))
+         ((spr64-write-only-p n) (set-reg gpr rt 0))
+         ((and (= (msr64-bit +msr-hv+) 0) (spr64-hyp-p n) (/= n +spr-tlb-index+)) (raise :privileged))
          (t (set-reg gpr rt (oea64-spr-value n)))))
 
 (defmacro oea64-mtspr ()
-  `(cond ((and (not (spr64-known-p n)) (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
+  `(cond ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
          ((not (spr64-known-p n)) nil)
-         ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
          ((and (= (msr64-bit +msr-hv+) 0) (spr64-hyp-p n)) (raise :privileged))
-         ((not (or (spr64-user-write-p n) (= (logand n #x10) #x10))) (raise :illegal))
+         ((spr64-read-only-p n) nil)
          (t (oea64-spr-write n v))))
 
 ;;; the machine state instructions (3.2 and 3.3 of Book III: mfmsr, mtmsrd, rfid, hrfid)

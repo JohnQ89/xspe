@@ -198,4 +198,115 @@
   (setf (ppu-msr cpu) (ash 1 63) (aref (ppu-spr cpu) 318) (ash 1 2))
   (expect "LPAR real mode: undescribed" (progn (ppc64-translate cpu #x1000 +acc-load+) (ppu-exc cpu)) 13))
 
+;;; the SPR set of [CBEREG] Table 12-1 (rows by decimal number; the notes by number). Expected values are the
+;;; table's and its sections' (12.1.x), not the code's.
+
+;; an SPR the table does not list (1000, and HID5 at 1014 which the table lacks): a write is a no-op, a read 0
+(let ((cpu (run-hv '((li 3 77) (mtspr 1000 3) (mfspr 4 1000) (mtspr 1014 3) (mfspr 5 1014)) nil)))
+  (expect "unimplemented SPR 1000: read 0 after a write (note 6)" (gr cpu 4) 0)
+  (expect "unimplemented SPR 1014 (no HID5 row): read 0 (note 6)" (gr cpu 5) 0))
+
+;; a read-only SPR: a write to PIR (1023) is treated like an unimplemented one (note 6); PIR keeps its value
+(let ((cpu (run-hv '((li 3 77) (mtspr 1023 3) (mfspr 4 1023)) nil
+                   (lambda (c) (setf (aref (ppu-spr c) 1023) 5)))))
+  (expect "read-only SPR: PIR write ignored (row 1023, note 6)" (gr cpu 4) 5))
+
+;; a write-only SPR: TBL (284) reads 0 (note 6), the write does not show in a read
+(let ((cpu (run-hv '((li 3 77) (mtspr 284 3) (mfspr 4 284)) nil)))
+  (expect "write-only SPR: TBL reads 0 (row 284, note 6)" (gr cpu 4) 0))
+
+;; a 32-bit SPR keeps its low 32 bits: DSISR (row 18, 32 bits)
+(let ((cpu (run-hv '((mtspr 18 3) (mfspr 4 18)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #x123456789)))))
+  (expect "DSISR is 32 bits: the low half kept (row 18)" (gr cpu 4) #x23456789))
+
+;; LPIDR (row 319, 12.1.5): 32 bits, of which only LPID (bits 27:31, LSB 0:4) is implemented
+(let ((cpu (run-hv '((mtspr 319 3) (mfspr 4 319)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #xFFFFFFFF)))))
+  (expect "LPIDR: only LPID kept (12.1.5)" (gr cpu 4) #x1F))
+
+;; LPCR (row 318, 12.1.4): the implemented bits only; the Cell has no ILE (manual 38), so it reads 0
+(let ((cpu (run-hv '((mtspr 318 3) (mfspr 4 318)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #xFFFFFFFFFFFFFFFF)))))
+  (expect "LPCR: implemented bits only, no ILE (12.1.4)" (gr cpu 4) #x3C000C0F))
+
+;; HRMOR (row 313, 12.1.3): the RMO field, bits 22:43 (LSB 20:41) only
+(let ((cpu (run-hv '((mtspr 313 3) (mfspr 4 313)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #xFFFFFFFFFFFFFFFF)))))
+  (expect "HRMOR: bits 22:43 only (12.1.3)" (gr cpu 4) #x3FFFFF00000))
+
+;; HID0 (row 1008, 12.1.15): bits 0:31 are implemented (LSB 32:63); the reserved bits 32:63 read 0
+(let ((cpu (run-hv '((mtspr 1008 3) (mfspr 4 1008)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #xFFFFFFFFFFFFFFFF)))))
+  (expect "HID0: the high 32 bits only (12.1.15)" (gr cpu 4) #xFFFFFFFF00000000))
+
+;; TSCR (row 921, 12.1.8): 32 bits; bits 20:31 (LSB 0:11) are not implemented
+(let ((cpu (run-hv '((mtspr 921 3) (mfspr 4 921)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #xFFFFFFFFFFFFFFFF)))))
+  (expect "TSCR: 32 bits, bits 20:31 read 0 (12.1.8)" (gr cpu 4) #xFFFFF000))
+
+;; CTRL (136 read, 152 write, 12.1.1): thread 0 writes TE0 = 0 and TE1 = 1 in hypervisor state: its own TE0 is
+;; cleared, the opposite TE1 is enabled; CT0 is set for thread 0's read (note 7's rule)
+(let ((cpu (run-hv '((mtspr 152 3) (mfspr 4 136)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) #x400000 (aref (ppu-spr c) 152) #xC00000)))))
+  (expect "CTRL: own TE0 cleared, TE1 enabled, CT0 read (12.1.1)" (gr cpu 4) #x80400000))
+
+;; CTRL's TE bits in privileged, non-hypervisor state are ignored (note 7); the rest is written
+(let ((cpu (run-hv '((mtspr 152 3) (mfspr 4 136)) nil
+                   (lambda (c) (setf (ppu-msr c) 0 (aref (ppu-gpr c) 3) #x400000 (aref (ppu-spr c) 152) #xC00000)))))
+  (expect "CTRL: TE ignored outside hypervisor state (note 7)" (gr cpu 4) #x80C00000))
+
+;; CT1: thread 1 reads CTRL (PIR 1), CT1 set (12.1.1)
+(let ((cpu (run-hv '((mfspr 4 136)) nil (lambda (c) (setf (aref (ppu-spr c) 1023) 1)))))
+  (expect "CTRL: CT1 for thread 1's read (12.1.1)" (gr cpu 4) #x40000000))
+
+;; BP_VR (row 1022, 12.1.19): read in hypervisor state; the DD 3.1 value (model :bp-vr, unverified for the PS3)
+(let ((cpu (run-hv '((mfspr 4 1022)) nil)))
+  (expect "BP_VR: the model's value (12.1.19)" (gr cpu 4) #x201))
+
+;; the privilege of the table's HV column: a write to SDR1 (row 25) from privileged, non-hypervisor state
+;; raises :privileged (note 6), and so does a read of it (the column is read and write); a read of 947 is allowed
+;; there (note 9)
+(defun step-exc (program msr)
+  "the exception code the first instruction of PROGRAM raises at MSR"
+  (let ((cpu (make-ppu)))
+    (ppu-load-program program *org*)
+    (setf (ppu-pc cpu) *org* (ppu-msr cpu) msr)
+    (ppu-step cpu)
+    (ppu-exc cpu)))
+(expect "SDR1 write from privileged non-hypervisor state: privileged (row 25, note 6)"
+        (step-exc '((mtspr 25 3)) 0) +exc-privileged+)
+(expect "SDR1 read from privileged non-hypervisor state: privileged (row 25, note 6)"
+        (step-exc '((mfspr 4 25)) 0) +exc-privileged+)
+(expect "PPE_TLB_Index read from privileged non-hypervisor state: allowed (row 947, note 9)"
+        (step-exc '((mfspr 4 947)) 0) 0)
+
+;; the two threads (the machine's copies, simulated here by the hooks below): a shared SPR written by one
+;; thread is seen by the other (row 1008, "Duplicated for Multithreading" No); a per-thread SPR is not (row 272)
+(defvar *other-thread* nil)
+(defun ppu-shared-spr-written (cpu n v)
+  (let ((o *other-thread*))
+    (cond ((= n 318)
+           (setf (aref (ppu-spr o) n)
+                 (logior (logand (aref (ppu-spr o) n) +lpcr-thread+) (logand v +lpcr-shared+))))
+          ((= n 310) (setf (aref (ppu-spr o) n) v (ppu-hdec-tb o) (ppu-hdec-tb cpu)))
+          ((or (= n 284) (= n 285)) (setf (ppu-tbo o) (ppu-tbo cpu)))
+          (t (setf (aref (ppu-spr o) n) v)))))
+(defun ppu-other-spr (cpu n) (declare (ignore cpu)) (aref (ppu-spr *other-thread*) n))
+
+(let* ((b (make-ppu))
+       (cpu (progn (setq *other-thread* b)
+                   (run-hv '((mtspr 1008 3) (mtspr 272 3)) nil
+                           (lambda (c) (setf (aref (ppu-gpr c) 3) #x4700000000))))))
+  (expect "shared HID0: the other thread sees the write (row 1008)" (aref (ppu-spr b) 1008) #x4700000000)
+  (expect "per-thread SPRG0: the other thread keeps its own (row 272)" (aref (ppu-spr b) 272) 0)
+  (expect "the writing thread keeps its SPRG0 (row 272)" (sp cpu 272) #x4700000000))
+
+;; TSRR (row 897, 12.1.7): the other thread's TSRL, its TP bits (row 896, 12.1.6)
+(let* ((b (make-ppu)))
+  (setq *other-thread* b)
+  (setf (aref (ppu-spr b) 896) (ash 3 51))
+  (let ((cpu (run-hv '((mfspr 4 897)) nil)))
+    (expect "TSRR: the other thread's TP bits (row 897)" (gr cpu 4) (ash 3 51))))
+
 (format t "failures: ~D~%" *fails*)
