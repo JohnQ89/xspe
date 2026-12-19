@@ -343,6 +343,27 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cross_obj -P ${cc_t}/cross_obj.cmake)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            get_filename_component(cc_clang_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+            find_program(cc_llvm_objdump NAMES llvm-objdump HINTS "${cc_clang_dir}")
+            find_program(cc_llvm_readobj NAMES llvm-readobj HINTS "${cc_clang_dir}")
+            set(cc_macho_args)
+            if(TARGET cbcaot_rv64)
+                list(APPEND cc_macho_args "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
+            endif()
+            if(cc_llvm_objdump)
+                list(APPEND cc_macho_args "-DOBJDUMP=${cc_llvm_objdump}")
+            endif()
+            if(cc_llvm_readobj)
+                list(APPEND cc_macho_args "-DREADOBJ=${cc_llvm_readobj}")
+            endif()
+            add_test(NAME xcc_macho
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64> ${cc_macho_args} -DPYTHON=${Python3_EXECUTABLE}
+                    -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_macho
+                    -P ${cc_t}/macho.cmake)
+        endif()
     endif()
     if(TARGET cbcaot)
         find_package(Python3 COMPONENTS Interpreter QUIET)

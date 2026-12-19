@@ -187,12 +187,6 @@ if(NOT rc EQUAL 2 OR NOT e MATCHES "MZ header")
     string(APPEND bad "expected ELF template with --format=coff to exit 2 mentioning MZ header, got rc=${rc}: ${e}\n")
 endif()
 
-execute_process(COMMAND "${CBCAOT}" --format=macho --runtime "${OUT}/tpl_x64_dyn.exe" --exec "${OUT}/bad3" "${img_x64}"
-    OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(NOT rc EQUAL 2 OR NOT e MATCHES "N5")
-    string(APPEND bad "expected --format=macho --exec to exit 2 mentioning N5, got rc=${rc}: ${e}\n")
-endif()
-
 if(CBCAOT_A64 AND EXISTS "${CBCAOT_A64}")
     execute_process(COMMAND "${CBCAOT_A64}" --format=coff --runtime "${OUT}/tpl_x64_dyn.exe"
         --exec "${OUT}/bad4.exe" "${img_a64}" OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)

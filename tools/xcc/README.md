@@ -433,9 +433,9 @@ unit's C after the preprocessor.
 | --- | --- | --- | --- |
 | x86-64 | ELF | the link: the program and the library to an image, then `cbcaot --exec` | L1, P1, R3 |
 | x86-64 | PE/COFF (Windows) | none | N2, N4 |
-| x86-64 | Mach-O (macOS on Intel) | none | N2, N5 |
+| x86-64 | Mach-O (macOS on Intel) | `cbcaot --format=macho` (`.o`, `src/rec/machout.lisp`) and `cbcaot --macho` (`MH_EXECUTE` with `LC_CODE_SIGNATURE`, `tools/cbcaot/machoexe.lisp`, N5) | N2 |
 | arm64 | ELF (Linux, Android) | the link with `-t aarch64-aapcs` on an x86-64 build host, and on the device itself with `xcc-a64/`: the program and the library to an image, then `cbcaot_a64 --exec` ("AArch64") | N2b, B1 to B8 |
-| arm64 | Mach-O (macOS, iOS) | none | N2, N3, N5 |
+| arm64 | Mach-O (macOS, iOS) | `cbcaot_a64 --format=macho` (`.o`, `src/rec/machout.lisp`) and `cbcaot_a64 --macho` (16 KiB-aligned `MH_EXECUTE` with ad-hoc SHA-256 `LC_CODE_SIGNATURE`, `tools/cbcaot/machoexe.lisp`, N5) | N2, N3 |
 | arm64 | PE/COFF (Windows on Arm) | none | N2, N3, N4 |
 
 xcc lowers a whole program at once (a name with external linkage stands for
@@ -861,7 +861,6 @@ that xcc links is a file of the app's data, which the app may not run
 | S1 | the form of the new system calls (a question to the maintainer) | |
 | R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |
 | R2 | `cbcaot_lib`'s C by xcc, or no runtime at all once P1 is there | small |
-| N5 | a Mach-O writer, and an executable of macOS | 1000 lines of Lisp |
 
 ### What is there
 
@@ -953,6 +952,17 @@ that xcc links is a file of the app's data, which the app may not run
   `DYNAMIC_BASE`, shifting tight headers, and adding AArch64 long-branch
   veneers past 128 MiB; `xcc -t x86_64-win64` forwards `--format=coff` to
   `cbcaot`, `xcc_pe_exec`).
+- macOS Mach-O 64-bit objects and executables (`src/rec/machout.lisp`,
+  `tools/cbcaot/machoexe.lisp`, N5): `cbcaot --format=macho` and
+  `cbcaot_a64 --format=macho` emit x86-64 (`0x01000007`) and arm64
+  (`0x0100000C`) relocatable `.o` files (`xcc_cross_obj`), and `--macho OUT`
+  (or `--format=macho --exec OUT`) writes standalone PIE `MH_EXECUTE`
+  executables with `__PAGEZERO`, 4 KiB (x86_64) / 16 KiB (arm64) W^X
+  `__TEXT`/`__DATA`/`__LINKEDIT`, `LC_DYLD_INFO_ONLY` rebase/bind opcodes,
+  `LC_SYMTAB`, `LC_DYSYMTAB`, `LC_LOAD_DYLINKER` (`/usr/lib/dyld`),
+  `LC_LOAD_DYLIB` (`/usr/lib/libSystem.B.dylib`), `LC_BUILD_VERSION`,
+  `LC_MAIN` (`_main` prologue + `CBCLINK1` link table), and an embedded
+  ad-hoc SHA-256 `LC_CODE_SIGNATURE` `CodeDirectory` superblob (`xcc_macho`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
   `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
   another language, the other `-W...` ... (`*refused*` in `main.lisp`), and
