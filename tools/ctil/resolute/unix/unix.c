@@ -433,7 +433,13 @@ static int cbc_get(uint64_t ea, void *dst, uint32_t n)
  * <signal.h> names are taken: another is EINVAL */
 static const int cbc_sig_host[32] = {
 	0, SIGHUP, SIGINT, SIGQUIT, SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGKILL, SIGUSR1, SIGSEGV, SIGUSR2,
-	SIGPIPE, SIGALRM, SIGTERM, 0, SIGCHLD, 0, 0, 0, 0, 0, 0, SIGXCPU, SIGXFSZ, 0, SIGPROF, 0, 0, 0, 0,
+	SIGPIPE, SIGALRM, SIGTERM, 0, SIGCHLD, 0, 0, 0, 0, 0, 0, SIGXCPU, SIGXFSZ,
+#ifdef SIGVTALRM
+	SIGVTALRM,
+#else
+	0,
+#endif
+	SIGPROF, 0, 0, 0, 0,
 };
 
 static int cbc_sig_of_host(int h)
@@ -508,7 +514,7 @@ static void cbc_on_siginfo(int h, siginfo_t *info, void *uctx)
 static void cbc_fill_stat(const struct stat *sb, uint8_t b[144])
 {
 	uint64_t w;
-	uint32_t mode;
+	uint32_t mode, uid, gid;
 
 	memset(b, 0, 144);
 #define CBC_PUT8(at, v) (w = (uint64_t)(v), memcpy(b + (at), &w, 8))
@@ -518,23 +524,64 @@ static void cbc_fill_stat(const struct stat *sb, uint8_t b[144])
 	mode = (uint32_t)(sb->st_mode & 07777) | (S_ISDIR(sb->st_mode) ? 0040000u : S_ISREG(sb->st_mode) ? 0100000u
 	       : S_ISLNK(sb->st_mode) ? 0120000u : S_ISFIFO(sb->st_mode) ? 0010000u : S_ISCHR(sb->st_mode) ? 0020000u
 	       : S_ISBLK(sb->st_mode) ? 0060000u : S_ISSOCK(sb->st_mode) ? 0140000u : 0u);
+	uid = (uint32_t)sb->st_uid;
+	gid = (uint32_t)sb->st_gid;
 	memcpy(b + 24, &mode, 4);
+	memcpy(b + 28, &uid, 4);
+	memcpy(b + 32, &gid, 4);
+	CBC_PUT8(40, sb->st_rdev);
 	CBC_PUT8(48, sb->st_size);
 	CBC_PUT8(56, sb->st_blksize);
 	CBC_PUT8(64, sb->st_blocks);
-	CBC_PUT8(72, sb->st_atime);
-	CBC_PUT8(88, sb->st_mtime);
-	CBC_PUT8(104, sb->st_ctime);
 #if defined(__APPLE__)
+	CBC_PUT8(72, sb->st_atimespec.tv_sec);
 	CBC_PUT8(80, sb->st_atimespec.tv_nsec);
+	CBC_PUT8(88, sb->st_mtimespec.tv_sec);
 	CBC_PUT8(96, sb->st_mtimespec.tv_nsec);
+	CBC_PUT8(104, sb->st_ctimespec.tv_sec);
 	CBC_PUT8(112, sb->st_ctimespec.tv_nsec);
 #else
+	CBC_PUT8(72, sb->st_atim.tv_sec);
 	CBC_PUT8(80, sb->st_atim.tv_nsec);
+	CBC_PUT8(88, sb->st_mtim.tv_sec);
 	CBC_PUT8(96, sb->st_mtim.tv_nsec);
+	CBC_PUT8(104, sb->st_ctim.tv_sec);
 	CBC_PUT8(112, sb->st_ctim.tv_nsec);
 #endif
 #undef CBC_PUT8
+}
+
+/* Translate host dirent d_type to Linux/portable DT_* (0=DT_UNKNOWN..14=DT_WHT) */
+static uint8_t cbc_dtype_from_host(const struct dirent *de)
+{
+#if defined(DT_DIR) && defined(DT_REG)
+	switch (de->d_type) {
+#ifdef DT_FIFO
+	case DT_FIFO: return 1;
+#endif
+#ifdef DT_CHR
+	case DT_CHR: return 2;
+#endif
+	case DT_DIR: return 4;
+#ifdef DT_BLK
+	case DT_BLK: return 6;
+#endif
+	case DT_REG: return 8;
+#ifdef DT_LNK
+	case DT_LNK: return 10;
+#endif
+#ifdef DT_SOCK
+	case DT_SOCK: return 12;
+#endif
+#ifdef DT_WHT
+	case DT_WHT: return 14;
+#endif
+	default: return 0;
+	}
+#else
+	(void)de;
+	return 0;
+#endif
 }
 
 /* poll's events: the bitcode's (Linux's) to the host's, and back */
@@ -676,8 +723,8 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		cbc_fill_stat(&sb, b);
 		return CTIL_N(cbc_put)(a1, b, sizeof b) ? 0 : cbc_err(EFAULT);
 	}
-	case 27: { /* dir (path, buf, max): the names in the directory, each ended by a zero, at buf when they fit
-		    * max -> their bytes */
+	case 27: { /* dir (path, buf, max): packed entries (8-byte LE d_ino, 1-byte DT_* d_type, NUL-terminated
+		    * d_name) at buf when they fit max -> total bytes */
 		DIR *d;
 		struct dirent *de;
 		uint64_t at = 0;
@@ -688,13 +735,21 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		if (!d)
 			return cbc_err(errno);
 		while ((de = readdir(d)) != NULL) {
-			size_t n = strlen(de->d_name) + 1;
+			uint8_t hdr[9];
+			uint64_t ino = (uint64_t)de->d_ino;
+			size_t nlen = strlen(de->d_name) + 1;
+			size_t rec = sizeof hdr + nlen;
 
-			if (at + n <= a2 && !CTIL_N(cbc_put)(a1 + at, de->d_name, (uint32_t)n)) {
-				closedir(d);
-				return cbc_err(EFAULT);
+			memcpy(hdr, &ino, 8);
+			hdr[8] = cbc_dtype_from_host(de);
+			if (at + rec <= a2) {
+				if (!CTIL_N(cbc_put)(a1 + at, hdr, (uint32_t)sizeof hdr) ||
+				    !CTIL_N(cbc_put)(a1 + at + sizeof hdr, de->d_name, (uint32_t)nlen)) {
+					closedir(d);
+					return cbc_err(EFAULT);
+				}
 			}
-			at += n;
+			at += rec;
 		}
 		closedir(d);
 		return (int64_t)at;
@@ -2116,6 +2171,47 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		return (int64_t)((uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec);
 #endif
 	}
+	case 83: { /* setitimer (which, new_ptr, old_ptr): ITIMER_REAL 0, ITIMER_VIRTUAL 1, ITIMER_PROF 2 */
+		int hw;
+		struct itimerval nv, ov;
+		int64_t w4[4];
+
+		if (a0 == 0)
+			hw = ITIMER_REAL;
+		else if (a0 == 1)
+			hw = ITIMER_VIRTUAL;
+		else if (a0 == 2)
+			hw = ITIMER_PROF;
+		else
+			return cbc_err(EINVAL);
+		memset(&ov, 0, sizeof ov);
+		if (a1 != 0) {
+			if (!cbc_get(a1, w4, 32))
+				return cbc_err(EFAULT);
+			if (w4[0] < 0 || w4[1] < 0 || w4[1] >= 1000000 || w4[2] < 0 || w4[3] < 0 || w4[3] >= 1000000)
+				return cbc_err(EINVAL);
+			nv.it_interval.tv_sec = (time_t)w4[0];
+			nv.it_interval.tv_usec = (suseconds_t)w4[1];
+			nv.it_value.tv_sec = (time_t)w4[2];
+			nv.it_value.tv_usec = (suseconds_t)w4[3];
+			if (setitimer(hw, &nv, a2 ? &ov : NULL) != 0)
+				return cbc_err(errno);
+		} else if (a2 != 0) {
+			if (getitimer(hw, &ov) != 0)
+				return cbc_err(errno);
+		} else {
+			return cbc_err(EFAULT);
+		}
+		if (a2 != 0) {
+			w4[0] = (int64_t)ov.it_interval.tv_sec;
+			w4[1] = (int64_t)ov.it_interval.tv_usec;
+			w4[2] = (int64_t)ov.it_value.tv_sec;
+			w4[3] = (int64_t)ov.it_value.tv_usec;
+			if (!CTIL_N(cbc_put)(a2, w4, 32))
+				return cbc_err(EFAULT);
+		}
+		return 0;
+	}
 	}
 	return cbc_err(ENOSYS);
 }
@@ -2171,8 +2267,13 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0) || !CTIL_N(cbc_path)(a1, p1, sizeof p1))
 			return cbc_err(ENAMETOOLONG);
 		return rename(p0, p1) < 0 ? cbc_err(errno) : 0;
-	case 8: /* clock: two 64-bit words, seconds then nanoseconds */
-		if (clock_gettime(a0 == 0 ? CLOCK_REALTIME : CLOCK_MONOTONIC, &ts) < 0)
+	case 8: { /* clock: two 64-bit words, seconds then nanoseconds; 0 realtime, 1 monotonic, 2 process CPU */
+		clockid_t cid = a0 == 0 ? CLOCK_REALTIME
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+			: a0 == 2 ? CLOCK_PROCESS_CPUTIME_ID
+#endif
+			: CLOCK_MONOTONIC;
+		if (clock_gettime(cid, &ts) < 0)
 			return cbc_err(errno);
 		{
 			uint64_t two[2] = {(uint64_t)ts.tv_sec, (uint64_t)ts.tv_nsec};
@@ -2181,6 +2282,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 				return cbc_err(EFAULT);
 		}
 		return 0;
+	}
 	case 9: /* getpid */
 		return (int64_t)getpid();
 	case 10: { /* map */
@@ -2222,9 +2324,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_process(k, a0, a1, a2);
 	if (k >= 33 && k <= 56)
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
-	if (k >= 57 && k <= 82)
+	if (k >= 57 && k <= 83)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 82 reach the host, 0 ends "
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 83 reach the host, 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }

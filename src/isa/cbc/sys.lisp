@@ -21,8 +21,8 @@
 ;;;;                                   -EINVAL for any other
 ;;;;   6 unlink (path)              -> 0
 ;;;;   7 rename (from to)           -> 0
-;;;;   8 clock (id ts)              -> 0; id 0 the real time, 1 monotonic; ts two
-;;;;                                   64-bit words, seconds then nanoseconds
+;;;;   8 clock (id ts)              -> 0; id 0 the real time, 1 monotonic, 2 process CPU
+;;;;                                   time; ts two 64-bit words, seconds then nanoseconds
 ;;;;   9 getpid ()                  -> the process's id
 ;;;;  10 map (n)                    -> n bytes of zeros aligned to 64 KiB, or -ENOMEM
 ;;;;  11 unmap (addr n)             -> 0; map never gives those pages again, and
@@ -69,9 +69,12 @@
 ;;;;                                   parent ends (-ENOSYS where the host has none)
 ;;;;  25 cpus ()                    -> the processors on line, at least 1
 ;;;;  26 stat (path buf)            -> 0; tools/xcc's struct stat (<sys/stat.h>,
-;;;;                                   144 bytes) at buf
-;;;;  27 dir (path buf max)         -> the bytes of the directory's names, each
-;;;;                                   ended by a zero, at buf when they fit max
+;;;;                                   144 bytes, including st_atim/st_mtim/st_ctim
+;;;;                                   nanoseconds) at buf
+;;;;  27 dir (path buf max)         -> total bytes of the directory's packed entries at
+;;;;                                   buf when they fit max; each entry is 8-byte LE
+;;;;                                   d_ino, 1-byte Linux DT_* d_type, then NUL-terminated
+;;;;                                   d_name
 ;;;;  28 touch (fd)                 -> 0; the file's times now
 ;;;;  29 exec (path argv)           -> no return; argv an array of 64-bit string
 ;;;;                                   addresses ended by 0 (at most 255); the
@@ -147,6 +150,10 @@
 ;;;;  81 wait-line (addr ticks)     -> 0; timed cache-line wait (monitorx/mwaitx when
 ;;;;                                   supported, else pause/yield); addr 0 -> pause
 ;;;;  82 rdtsc ()                   -> 64-bit monotonic cycle/timestamp counter
+;;;;  83 setitimer (which new old)  -> 0; ITIMER_REAL 0, ITIMER_VIRTUAL 1, ITIMER_PROF 2;
+;;;;                                   new/old are 32-byte packed itimerval (four signed
+;;;;                                   64-bit words: interval sec/usec, value sec/usec);
+;;;;                                   new 0 with old non-0 queries getitimer
 ;;;;
 ;;;; A path is a string ending in a zero byte.
 
@@ -235,6 +242,7 @@
 (defconstant +sys-cas128+ 80)
 (defconstant +sys-wait-line+ 81)
 (defconstant +sys-rdtsc+ 82)
+(defconstant +sys-setitimer+ 83)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)

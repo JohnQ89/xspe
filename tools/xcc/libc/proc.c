@@ -582,8 +582,8 @@ syscall(long nr, ...)
 	return (long)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, (long long)nr, a0, a1, a2, a3, a4));
 }
 
-/* a directory: its names, all read at opendir (the sys call dir), given
- * one at a time; d_ino is 0 and d_type DT_UNKNOWN (0) */
+/* a directory: packed entries read at opendir via sys 27 (each entry: 8-byte LE d_ino,
+ * 1-byte Linux DT_* d_type, then NUL-terminated d_name), given one at a time */
 struct __dirstream {
 	char *names;
 	size_t len, at;
@@ -624,16 +624,25 @@ opendir(const char *p)
 struct dirent *
 readdir(DIR *d)
 {
-	size_t n;
+	const unsigned char *p;
+	uint64_t ino = 0;
+	size_t n, full;
 
-	if (d->at >= d->len)
+	if (d->at + 9 >= d->len)
 		return NULL;
-	n = strlen(d->names + d->at);
+	p = (const unsigned char *)(d->names + d->at);
+	memcpy(&ino, p, 8);
+	d->ent.d_ino = (ino_t)ino;
+	d->ent.d_type = p[8];
+	full = strlen((const char *)(p + 9));
+	n = full;
 	if (n >= sizeof d->ent.d_name)
 		n = sizeof d->ent.d_name - 1;
-	memcpy(d->ent.d_name, d->names + d->at, n);
+	memcpy(d->ent.d_name, p + 9, n);
 	d->ent.d_name[n] = 0;
-	d->at += strlen(d->names + d->at) + 1;
+	d->ent.d_reclen = (unsigned short)(sizeof d->ent);
+	d->at += 9 + full + 1;
+	d->ent.d_off = (off_t)d->at;
 	return &d->ent;
 }
 
@@ -755,17 +764,46 @@ sigismember(const sigset_t *m, int s)
 	return (m->__val[(s - 1) / 64] & b) != 0;
 }
 
-/* no interval timer reaches the program: refused with ENOSYS */
+/* interval timers via sys 83 (ITIMER_REAL 0, ITIMER_VIRTUAL 1, ITIMER_PROF 2) */
+int
+getitimer(int w, struct itimerval *v)
+{
+	int64_t ov[4];
+
+	if (v == NULL) {
+		errno = EFAULT;
+		return -1;
+	}
+	if (proc_ret(__xcc_sys(XCC_SYS_SETITIMER, (long long)w, 0, (long long)(uintptr_t)ov, 0, 0, 0)) < 0)
+		return -1;
+	v->it_interval.tv_sec = (time_t)ov[0];
+	v->it_interval.tv_usec = (suseconds_t)ov[1];
+	v->it_value.tv_sec = (time_t)ov[2];
+	v->it_value.tv_usec = (suseconds_t)ov[3];
+	return 0;
+}
+
 int
 setitimer(int w, const struct itimerval *restrict v, struct itimerval *restrict o)
 {
-	static int said;
+	int64_t nv[4], ov[4];
 
-	(void)w, (void)v, (void)o;
-	proc_say(&said, "xcc libc: setitimer: no sys call gives an interval timer (tools/xcc/README.md, B10): "
-	    "ENOSYS\n");
-	errno = ENOSYS;
-	return -1;
+	if (v != NULL) {
+		nv[0] = (int64_t)v->it_interval.tv_sec;
+		nv[1] = (int64_t)v->it_interval.tv_usec;
+		nv[2] = (int64_t)v->it_value.tv_sec;
+		nv[3] = (int64_t)v->it_value.tv_usec;
+	}
+	if (proc_ret(__xcc_sys(XCC_SYS_SETITIMER, (long long)w, v ? (long long)(uintptr_t)nv : 0,
+	    o ? (long long)(uintptr_t)ov : 0, 0, 0, 0)) < 0)
+		return -1;
+	if (o != NULL) {
+		o->it_interval.tv_sec = (time_t)ov[0];
+		o->it_interval.tv_usec = (suseconds_t)ov[1];
+		o->it_value.tv_sec = (time_t)ov[2];
+		o->it_value.tv_usec = (suseconds_t)ov[3];
+	}
+	return 0;
 }
 
 /* POSIX's _exit: the end with no handlers and no flush, as _Exit ([POSIX]) */

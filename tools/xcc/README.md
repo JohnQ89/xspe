@@ -852,8 +852,6 @@ that xcc links is a file of the app's data, which the app may not run
 | Name | What | Size, estimated |
 | --- | --- | --- |
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
-| B10 | `setitimer` (ctil's `--profile` only): refused with `ENOSYS`, said once | a `sys` for an interval timer |
-| B11 | `stat`'s nanoseconds of the times are 0; `readdir`'s `d_ino` 0 and `d_type` `DT_UNKNOWN` | the `sys` numbers 26 and 27 with them |
 | P1 | a plan of the cbcx86 pair for each instruction that calls the step now (division, the floating instructions), and `sys K` from a description of Linux's system calls | 600 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
 | X1 | `cbcaot_exe` links the system's static C library when cbcaot is built: a host without one (or GNU ld's `-Ttext-segment`) builds no runtime for `--exec`; a runtime with its own system calls, or P1, removes it | 400 lines of C, or P1 |

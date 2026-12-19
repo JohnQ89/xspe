@@ -399,6 +399,7 @@ typedef int sig_atomic_t; typedef void (*sighandler_t)(int); sighandler_t signal
 #define SIGCHLD 17
 #define SIGXCPU 24
 #define SIGXFSZ 25
+#define SIGVTALRM 26
 #define SIGPROF 27
 typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union { sighandler_t sa_handler; void (*sa_sigaction)(int, void *, void *); } __sa_handler; sigset_t sa_mask; int sa_flags; void (*sa_restorer)(void); }; int sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict o); int sigemptyset(sigset_t *m); int sigfillset(sigset_t *m); int sigaddset(sigset_t *m, int s); int sigdelset(sigset_t *m, int s); int sigismember(const sigset_t *m, int s);
 #define SA_SIGINFO 4
@@ -411,7 +412,7 @@ typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union {
 ")
         ("sys/time.h"
          "#include <sys/types.h>
-struct timeval { time_t tv_sec; suseconds_t tv_usec; }; struct itimerval { struct timeval it_interval, it_value; }; int setitimer(int w, const struct itimerval *restrict v, struct itimerval *restrict o);
+struct timeval { time_t tv_sec; suseconds_t tv_usec; }; struct itimerval { struct timeval it_interval, it_value; }; int getitimer(int w, struct itimerval *v); int setitimer(int w, const struct itimerval *restrict v, struct itimerval *restrict o);
 #define ITIMER_REAL 0
 #define ITIMER_VIRTUAL 1
 #define ITIMER_PROF 2
@@ -500,6 +501,15 @@ struct stat { dev_t st_dev; ino_t st_ino; nlink_t st_nlink; mode_t st_mode; uid_
         ("dirent.h"
          "#include <sys/types.h>
 typedef struct __dirstream DIR; struct dirent { ino_t d_ino; off_t d_off; unsigned short d_reclen; unsigned char d_type; char d_name[256]; }; DIR *opendir(const char *p); struct dirent *readdir(DIR *d); int closedir(DIR *d);
+#define DT_UNKNOWN 0
+#define DT_FIFO 1
+#define DT_CHR 2
+#define DT_DIR 4
+#define DT_BLK 6
+#define DT_REG 8
+#define DT_LNK 10
+#define DT_SOCK 12
+#define DT_WHT 14
 ")
         ("sys/prctl.h"
          "int prctl(int o, unsigned long a, unsigned long b, unsigned long c, unsigned long d);

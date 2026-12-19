@@ -103,8 +103,9 @@ int
 clock_gettime(clockid_t c, struct timespec *t)
 {
 	uint64_t ts[2];
+	long long id = c == CLOCK_REALTIME ? 0 : c == CLOCK_PROCESS_CPUTIME_ID ? 2 : 1;
 
-	if (sys_ret(__xcc_sys(XCC_SYS_CLOCK, c == CLOCK_REALTIME ? 0 : 1, (long long)(uintptr_t)ts, 0, 0, 0, 0)) < 0)
+	if (sys_ret(__xcc_sys(XCC_SYS_CLOCK, id, (long long)(uintptr_t)ts, 0, 0, 0, 0)) < 0)
 		return -1;
 	t->tv_sec = (time_t)ts[0];
 	t->tv_nsec = (long)ts[1];
