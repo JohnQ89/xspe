@@ -113,3 +113,18 @@
            (when (= (gif-nloop f) 0)
              (setf (gif-active f) 0)))))
   nil)
+
+(defun gif-image-bulk (f g ea qwc)
+  "When F is active in IMAGE mode, feed up to QWC contiguous little-endian quadwords from flat address EA
+   directly into G's HWREG in bulk -> quadwords consumed (0 if F is not active in IMAGE mode)"
+  (declare (type gif f) (type gsm g) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) qwc))
+  (if (and (= (gif-active f) 1) (= (gif-flg f) 2) (> qwc 0))
+      (let ((k (min qwc (gif-nloop f))))
+        (declare (type (unsigned-byte 32) k))
+        (gs-hwreg-bulk g ea (ash k 1))
+        (setf (gif-qwords f) (wrap 64 (+ (gif-qwords f) k))
+              (gif-nloop f) (- (gif-nloop f) k))
+        (when (= (gif-nloop f) 0)
+          (setf (gif-active f) 0))
+        k)
+      0))

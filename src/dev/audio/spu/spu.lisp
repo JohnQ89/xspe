@@ -87,7 +87,7 @@
     (dotimes (i 28)
       (let* ((byte (aref blk (+ 2 (ash i -1))))
              (nib (if (logbitp 0 i) (ash byte -4) (logand byte 15)))
-             (s (* (sext 4 nib) (ash 1 (- 12 shift2))))
+             (s (* (sext 4 nib) (wrap 32 (ash 1 (logand (- 12 shift2) 15)))))
              (x (aud-adpcm-predict s p1 p2 filter)))
         (declare (type s32 s x))
         (setf (aref buf (+ o 3 i)) x)
@@ -105,7 +105,7 @@
   (let ((f (aref (spuv-flags b) v)))
     (if (logbitp 0 f)
         (progn
-          (setf (spuv-endx b) (logior (spuv-endx b) (ash 1 v)))
+          (setf (spuv-endx b) (logior (spuv-endx b) (wrap 32 (ash 1 (logand v 31)))))
           (setf (aref (spuv-addr b) v) (aref (spuv-repeat b) v))
           (unless (logbitp 1 f)
             (setf (aref (spuv-phase b) v) 4 (aref (spuv-env b) v) 0)))
@@ -118,8 +118,8 @@
    \"Envelope Operation\" -> the new level + 65536 * the new counter"
   (declare (type s32 level) (type u32 counter exp decr shift step))
   (let* ((st (if (= decr 1) (- step 8) (- 7 step)))
-         (adsr-step (* st (ash 1 (max 0 (- 11 shift)))))   ; (a product: ash of a negative traps in ctil)
-         (inc (ash #x8000 (- (max 0 (- shift 11))))))
+         (adsr-step (sext 32 (wrap 32 (* st (wrap 32 (ash 1 (logand (max 0 (- 11 shift)) 15)))))))
+         (inc (ldb (byte 32 (logand (max 0 (- shift 11)) 31)) #x8000)))
     (declare (type s32 st adsr-step inc))
     (cond ((and (= exp 1) (= decr 0) (> level #x6000))
            (cond ((< shift 10) (setq adsr-step (ash adsr-step -2)))
@@ -173,8 +173,10 @@
     (declare (type s32 tm))
     (when (< tm 0)
       (setf (spuv-noise b) (sext 16 (wrap 16 (+ (* n 2) parity))))
-      (setq tm (+ tm (ash #x20000 (- nshift))))
-      (when (< tm 0) (setq tm (+ tm (ash #x20000 (- nshift))))))
+      (let ((period (ldb (byte 32 (logand nshift 15)) #x20000)))
+        (declare (type s32 period))
+        (setq tm (+ tm period))
+        (when (< tm 0) (setq tm (+ tm period)))))
     (setf (spuv-noise-timer b) (wrap 32 tm)))
   nil)
 
@@ -220,7 +222,7 @@
         (aref (spuv-counter b) v) 0 (aref (spuv-env b) v) 0 (aref (spuv-envctr b) v) 0 (aref (spuv-phase b) v) 1
         (aref (spuv-prev1 b) v) 0 (aref (spuv-prev2 b) v) 0)
   (dotimes (k 32) (setf (aref (spuv-buf b) (+ (* 32 v) k)) 0))
-  (setf (spuv-endx b) (logand (spuv-endx b) (lognot (ash 1 v))))
+  (setf (spuv-endx b) (logand (spuv-endx b) (lognot (wrap 32 (ash 1 (logand v 31))))))
   nil)
 
 (defun spuv-key-off (b v)

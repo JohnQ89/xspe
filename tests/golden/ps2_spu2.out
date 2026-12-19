@@ -30,7 +30,8 @@ ok a block with both halves filled: it waits
 ok ADMAS written 0: it ends, with its flag and line
 ok still none counted as not modelled
 ok nothing on, no interrupt enabled: no event
-ok a core's interrupt enabled: the SPU2's event every sample, 768 cycles
+ok a core's interrupt enabled before key-on (off voice loops below 3008h): no event
+ok after key-on at 3000h: exact 28 samples (21504 cycles) until voice reads IRQA 3008h
 ok a voice 27 samples in, in its first block: no line
 ok the 28th sample: it reads the block at IRQA; line 9, raised at the event; IRQINFO
 ok the interrupt disabled with a voice on: the event when the 256 frames of output are full

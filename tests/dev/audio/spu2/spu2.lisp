@@ -329,8 +329,11 @@
   (wr #x5C2 #x3000) (wr #x404 #x1000)
   (set-irqa 0 #x300C)
   (wr #x19A #x8040)
-  (check "a core's interrupt enabled: the event every sample" (spu2-to-event *s*) 1)
+  (check "a core's interrupt enabled before key-on (voice 0 still self-looping at 3010h): +SPU2-NEVER+"
+         (spu2-to-event *s*) +spu2-never+)
   (wr #x5A0 1)
+  (check "after key-on at 3000h: exact 28 samples until the voice reads the block holding IRQA 300Ch"
+         (spu2-to-event *s*) 28)
   (spu2-advance *s* 27)
   (check "core 1's voice in its first block: no interrupt" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
   (spu2-advance *s* 1)
@@ -416,8 +419,10 @@
   (check "core 0's output at 800h and A00h" (list (cap #x800 6) (cap #xA00 6)) '(16315 8157))
   (spu2-advance *s* 505)
   (check "512 samples: the capture position is at 0 again" (list (cap #x400 511) (spu2-cap *s*)) '(16317 0))
+  (setf (spu2-out-n *s*) 0)
   (set-irqa 1 #x1C80)
   (wr #x59A #x8040)
+  (check "IRQA in core 1's capture area, 80h in: exact 129 samples to event" (spu2-to-event *s*) 129)
   (spu2-advance *s* 128)
   (check "IRQA in core 1's capture area, 80h in: no interrupt for 128 samples" (list (rd #x7C2) (spu2-take-irq *s*)) '(0 0))
   (spu2-advance *s* 1)
@@ -430,6 +435,46 @@
   (spu2-advance *s* 200)
   (check "300 samples with the output not taken: 256 frames kept, the first as it was, the later ones dropped"
          (list (spu2-out-n *s*) (/= (cadr (frame 0)) 0) (cadr (frame 255))) '(256 t 0))
+  ;; ---- exact silent-voice closed-form advance & IRQ parity vs sample-by-sample reference
+  (spu2-reset *s*)
+  (blk #x2800 #x00 7 #x00)                                         ; self-looping mute block
+  (blk #x3000 #x00 4 #x11) (blk #x3008 #x00 0 #x22) (blk #x3010 #x00 1 #x33) ; loop-end without repeat
+  (blk #x3200 #x00 4 #x44) (blk #x3208 #x00 3 #x55)                ; 2-block repeat loop
+  ;; voice 0: self-loop at 2800h; voice 1: one-shot at 3000h..3010h; voice 2: 2-block loop at 3200h..3208h
+  (wr #x1C2 #x2800) (wr #x004 #x1000) (wr #x006 #x000F) (wr #x008 #x0000)
+  (wr #x1CE #x3000) (wr #x014 #x1000) (wr #x016 #x000F) (wr #x018 #x0000)
+  (wr #x1DA #x3200) (wr #x024 #x1800) (wr #x026 #x000F) (wr #x028 #x0000)
+  (wr #x1A0 7) (spu2-advance *s* 1) (wr #x1A4 7) (spu2-advance *s* 4)
+  (check "keyed-off voices released to env 0, phase 0"
+         (list (rd #x00A) (rd #x01A) (rd #x02A) (aref (spuv-phase (spu2-voices0 *s*)) 0))
+         '(0 0 0 0))
+  ;; IRQA at #x3014 (inside voice 1's third block): voice 1 is at #x3000 with counter=5*4096=20480;
+  ;; block 1 (#x3008) at 23 samples, block 2 (#x3010) at 51 samples!
+  (set-irqa 0 #x3014) (wr #x19A #x8040)
+  (check "keyed-off voice reaches IRQA 3014h in exact 51 samples" (spu2-to-event *s*) 51)
+  (spu2-advance *s* 50)
+  (check "50 samples: no IRQ yet, voice 1 in second block 3008h"
+         (list (rd #x7C2) (spu2-take-irq *s*) (aref (spuv-addr (spu2-voices0 *s*)) 1))
+         '(0 0 #x3008))
+  (spu2-advance *s* 1)
+  (check "51st sample: keyed-off voice 1 reads 3010h and fires core 0 IRQ"
+         (list (rd #x7C2) (spu2-take-irq *s*) (aref (spuv-addr (spu2-voices0 *s*)) 1))
+         '(4 1 #x3010))
+  (check "IRQINFO already set and all voices off: no event until ATTR.6 clears it" (spu2-to-event *s*) +spu2-never+)
+  ;; Clear IRQ, set IRQA unreachable (#x5000): self-loop and 2-block loop detect cycles and return +SPU2-NEVER+
+  (wr #x19A #x8000) (set-irqa 0 #x5000) (wr #x19A #x8040)
+  (check "all keyed-off voices in closed loops away from IRQA: +SPU2-NEVER+" (spu2-to-event *s*) +spu2-never+)
+  ;; Bulk silent advance of 28 samples matches exact ENDX, NAX, LSAX and phase
+  (wr #x19A #x8000) (wr #x340 0)
+  (spu2-advance *s* 28)
+  (check "one-shot silent voice crossing loop-end on exact final sample enters phase 4, sets ENDX, jumps to LSAX"
+         (list (logbitp 0 (rd #x340)) (logbitp 1 (rd #x340)) (logbitp 2 (rd #x340))
+               (aref (spuv-addr (spu2-voices0 *s*)) 1) (aref (spuv-phase (spu2-voices0 *s*)) 1))
+         '(t t t #x3000 4))
+  (spu2-advance *s* 200)
+  (check "bulk silent advance of 200 samples settles phase back to 0 and advances all addresses"
+         (list (aref (spuv-phase (spu2-voices0 *s*)) 1) (aref (spuv-addr (spu2-voices0 *s*)) 0))
+         '(0 #x2800))
   ;; ---- the reset again
   (spu2-reset *s*)
   (check "reset: registers 0, STATX 80h, no AutoDMA, nothing waiting"

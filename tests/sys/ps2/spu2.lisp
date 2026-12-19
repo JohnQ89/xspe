@@ -189,8 +189,11 @@
   (wr16 #x1F90019C 0) (wr16 #x1F90019E #x3008)
   (check "nothing on, no interrupt enabled: no event" (due-in) :never)
   (wr16 #x1F90019A #x8040)
-  (check "a core's interrupt enabled: the SPU2's event every sample, 768 cycles" (due-in) 768)
+  (check "a core's interrupt enabled before key-on (off voice loops below 3008h): no event"
+         (due-in) :never)
   (wr16 #x1F9001A0 1)
+  (check "after key-on at 3000h: exact 28 samples (21504 cycles) until voice reads IRQA 3008h"
+         (due-in) (* 768 28))
   (later (* 768 27))
   (check "a voice 27 samples in, in its first block: no line" *iop-istat* 0)
   (later 768)

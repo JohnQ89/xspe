@@ -24,6 +24,7 @@ ok STC: its last quadword, then it ends
 ok stalled at the chain's last quadword: the channel ends, the VIF stalled
 ok STC: the stall cancelled
 ok VIF0's code #x06 masks nothing
+ok PATH3 bulk IMAGE DMA: done, MADR advanced, QWC 0, transfer complete, pixels exact
 gs state ctx 0 frame 0000000000000000 zbuf 0000000000000000 tex0 0000000000000000 tex1 0000000000000000 clamp 0000000000000000 test 000000000000000F alpha 0000000000000000 scissor 0000000000000000 fba 0000000000000000 texa 0000000000000000
 gs prim frame 0 n 0 attr 00B | 160 320 z 5 c 80402010 stq 00000000 00000000 00000000 uv 0 0 f 0 | 288 400 z 6 c 80402011 stq 00000000 00000000 00000000 uv 0 0 f 0 | 416 320 z 7 c 80402012 stq 00000000 00000000 00000000 uv 0 0 f 0
 gs prim frame 0 n 1 attr 00B | 176 320 z 5 c 80402010 stq 00000000 00000000 00000000 uv 0 0 f 0 | 304 400 z 6 c 80402011 stq 00000000 00000000 00000000 uv 0 0 f 0 | 432 320 z 7 c 80402012 stq 00000000 00000000 00000000 uv 0 0 f 0

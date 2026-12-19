@@ -19,9 +19,9 @@
     ;; drawing (draw.lisp)
     #:gs-kick #:gs-draw-prim #:gs-top-left-p
     ;; transfers (xfer.lisp)
-    #:gs-hwreg #:gs-xfer-read #:gsm-xfer-dir #:gsm-xfer-there
+    #:gs-hwreg #:gs-hwreg-bulk #:gs-xfer-read #:gsm-xfer-dir #:gsm-xfer-there
     ;; GIF packets (gif.lisp)
-    #:gif #:make-gif #:gif-qword #:gif-reset #:gif-idle-p #:gif-eop #:gif-tags
+    #:gif #:make-gif #:gif-qword #:gif-image-bulk #:gif-reset #:gif-idle-p #:gif-eop #:gif-tags
     ;; privileged registers, the display (priv.lisp)
     #:gs-priv-write #:gs-priv-read #:gs-vsync #:gs-interrupt-p #:gs-display-size #:gs-display-pixel
     #:gs-display-halves #:gs-display-field #:gs-display-row

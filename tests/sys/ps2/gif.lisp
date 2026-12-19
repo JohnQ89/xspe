@@ -157,6 +157,23 @@
   ;; VIF0 has no MSKPATH3
   (io-write128 #x10004000 #x06008000 0)
   (check "VIF0's code #x06 masks nothing" (io-read32 #x10003020) 0)
+  ;; PATH3 bulk IMAGE DMA: 16x4 PSMCT32 texture via DMA channel 2 -> GIF3 IMAGE mode -> GS local memory
+  (isa.gs:gs-write *gsm* #x50 (logior (ash 256 32) (ash 1 48) (ash isa.gs:+psmct32+ 56)))
+  (isa.gs:gs-write *gsm* #x51 0)
+  (isa.gs:gs-write *gsm* #x52 (logior 16 (ash 4 32)))
+  (isa.gs:gs-write *gsm* #x53 0)
+  (ram-write64 #x90000 (logior 16 (ash 1 15) (ash 2 58))) (ram-write64 #x90008 0) ; IMAGE tag: 16 qwords = 64 pixels
+  (dotimes (i 32)
+    (let ((p0 (+ #x80100000 (* 2 i))) (p1 (+ #x80100001 (* 2 i))))
+      (ram-write64 (+ #x90010 (* 8 i)) (logior p0 (ash p1 32)))))
+  (io-write32 #x1000E010 4)
+  (io-write32 #x1000A010 #x90000) (io-write32 #x1000A020 17) (io-write32 #x1000A000 #x101)
+  (check "PATH3 bulk IMAGE DMA: done, MADR advanced, QWC 0, transfer complete, pixels exact"
+         (list (ldb (byte 1 8) (io-read32 #x1000A000)) (io-read32 #x1000A010) (io-read32 #x1000A020)
+               (isa.gs:gsm-xfer-dir *gsm*)
+               (isa.gs:gs-read-pixel *gsm* isa.gs:+psmct32+ 256 1 0 0)
+               (isa.gs:gs-read-pixel *gsm* isa.gs:+psmct32+ 256 1 15 3))
+         '(0 #x90110 0 3 #x80100000 #x8010003F))
   ;; the control mode's trace N: a line per primitive given the GS before frame N, the registers that place
   ;; and colour it when they changed; none at or past it
   (setq *gs-trace-until* (+ *vblanks* 1))

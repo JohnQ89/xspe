@@ -83,7 +83,8 @@ ok ENDX's second half cleared by its own write
 ok core 0's voice through core 1: its output times AVOL, times core 1's MVOL
 ok MMIX of core 1 without the external input: silence
 ok a voice never keyed on reads on from 0: NAX in the next block; ENVX 0, no frame's sound
-ok a core's interrupt enabled: the event every sample
+ok a core's interrupt enabled before key-on (voice 0 still self-looping at 3010h): +SPU2-NEVER+
+ok after key-on at 3000h: exact 28 samples until the voice reads the block holding IRQA 300Ch
 ok core 1's voice in its first block: no interrupt
 ok it reads the block that holds core 0's IRQA: core 0's interrupt
 ok sound data playing: the event when the output is full
@@ -102,8 +103,17 @@ ok core 0's dry mix (voice 1) at 1000h and 1200h, its wet mix (voice 3) at 1400h
 ok core 1's at 1800h, 1A00h (two voices), 1C00h (voice 1), 1E00h (none)
 ok core 0's output at 800h and A00h
 ok 512 samples: the capture position is at 0 again
+ok IRQA in core 1's capture area, 80h in: exact 129 samples to event
 ok IRQA in core 1's capture area, 80h in: no interrupt for 128 samples
 ok the 129th writes there: core 1's interrupt
 ok 300 samples with the output not taken: 256 frames kept, the first as it was, the later ones dropped
+ok keyed-off voices released to env 0, phase 0
+ok keyed-off voice reaches IRQA 3014h in exact 51 samples
+ok 50 samples: no IRQ yet, voice 1 in second block 3008h
+ok 51st sample: keyed-off voice 1 reads 3010h and fires core 0 IRQ
+ok IRQINFO already set and all voices off: no event until ATTR.6 clears it
+ok all keyed-off voices in closed loops away from IRQA: +SPU2-NEVER+
+ok one-shot silent voice crossing loop-end on exact final sample enters phase 4, sets ENDX, jumps to LSAX
+ok bulk silent advance of 200 samples settles phase back to 0 and advances all addresses
 ok reset: registers 0, STATX 80h, no AutoDMA, nothing waiting
 [exit 0]

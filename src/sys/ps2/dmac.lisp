@@ -96,12 +96,29 @@
    the VIF it feeds stalls -> 1 when sent"
   (declare (type (unsigned-byte 8) ch))
   (loop
-    (when (= (d-qwc ch) 0) (return 1))
-    (when (dma-vif-stalled-p ch) (return 0))
-    (let ((f (dma-flat (d-madr ch))))
-      (dma-sink ch (qword-lo f) (qword-hi f)))
-    (setf (d-madr ch) (wrap 32 (+ (d-madr ch) 16)) (d-qwc ch) (- (d-qwc ch) 1))
-    (setq *dma-qwords* (+ *dma-qwords* 1))))
+    (let ((qwc (d-qwc ch)))
+      (declare (type (unsigned-byte 32) qwc))
+      (when (= qwc 0) (return 1))
+      (when (dma-vif-stalled-p ch) (return 0))
+      (let* ((madr (d-madr ch)) (f (dma-flat madr)) (done 0))
+        (declare (type (unsigned-byte 32) madr done) (type (unsigned-byte 64) f))
+        (when (= ch 2)
+          (let ((rem (if (logbitp 31 madr)
+                         (ash (- #x4000 (logand madr #x3FF0)) -4)
+                         (ash (- +ram-size+ (logand madr (- +ram-size+ 16))) -4))))
+            (declare (type (unsigned-byte 32) rem))
+            (when (> rem 0)
+              (setq done (gif-image-bulk *gif3* *gsm* f (min qwc rem))))))
+        (if (> done 0)
+            (progn
+              (setf (d-madr ch) (wrap 32 (+ madr (ash done 4)))
+                    (d-qwc ch) (- qwc done))
+              (setq *dma-qwords* (+ *dma-qwords* done)))
+            (progn
+              (dma-sink ch (qword-lo f) (qword-hi f))
+              (setf (d-madr ch) (wrap 32 (+ madr 16))
+                    (d-qwc ch) (- qwc 1))
+              (setq *dma-qwords* (+ *dma-qwords* 1))))))))
 
 (defun dma-source-chain (ch)
   "run channel CH's source chain from TADR: each tag sets MADR and QWC to its data and TADR to the next tag (or

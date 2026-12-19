@@ -61,5 +61,57 @@ ok the strip's rows: 8 its first, 16 not its own
 ok a flat strip: each triangle its last vertex's colour, both windings
 ok a sprite of ST past range (all exponent bits): clamped to texel (1, 0) at each pixel
 ok a sprite of Q past range: texel (0, 0)
+ok gs-hwreg-bulk sw parity psm 00 (16x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 00
+ok gs-hwreg-bulk xfer-there=1 done psm 00
+ok gs-hwreg-bulk sw parity psm 00 (13x5 at 3,5)
+ok gs-hwreg-bulk xfer-there=1 partial psm 00
+ok gs-hwreg-bulk xfer-there=1 done psm 00
+ok gs-hwreg-bulk sw parity psm 00 (7x4 at 2045,2046)
+ok gs-hwreg-bulk xfer-there=1 partial psm 00
+ok gs-hwreg-bulk xfer-there=1 done psm 00
+ok gs-hwreg-bulk sw parity psm 30 (10x3 at 2,1)
+ok gs-hwreg-bulk xfer-there=1 partial psm 30
+ok gs-hwreg-bulk xfer-there=1 done psm 30
+ok gs-hwreg-bulk sw parity psm 01 (12x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 01
+ok gs-hwreg-bulk xfer-there=1 done psm 01
+ok gs-hwreg-bulk sw parity psm 01 (7x3 at 1,2)
+ok gs-hwreg-bulk xfer-there=1 partial psm 01
+ok gs-hwreg-bulk xfer-there=1 done psm 01
+ok gs-hwreg-bulk sw parity psm 02 (24x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 02
+ok gs-hwreg-bulk xfer-there=1 done psm 02
+ok gs-hwreg-bulk sw parity psm 02 (13x5 at 2,3)
+ok gs-hwreg-bulk xfer-there=1 partial psm 02
+ok gs-hwreg-bulk xfer-there=1 done psm 02
+ok gs-hwreg-bulk sw parity psm 0A (16x4 at 4,1)
+ok gs-hwreg-bulk xfer-there=1 partial psm 0A
+ok gs-hwreg-bulk xfer-there=1 done psm 0A
+ok gs-hwreg-bulk sw parity psm 13 (32x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 13
+ok gs-hwreg-bulk xfer-there=1 done psm 13
+ok gs-hwreg-bulk sw parity psm 13 (19x5 at 3,2)
+ok gs-hwreg-bulk xfer-there=1 partial psm 13
+ok gs-hwreg-bulk xfer-there=1 done psm 13
+ok gs-hwreg-bulk sw parity psm 13 (11x4 at 2044,2046)
+ok gs-hwreg-bulk xfer-there=1 partial psm 13
+ok gs-hwreg-bulk xfer-there=1 done psm 13
+ok gs-hwreg-bulk sw parity psm 14 (48x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 14
+ok gs-hwreg-bulk xfer-there=1 done psm 14
+ok gs-hwreg-bulk sw parity psm 14 (23x5 at 5,3)
+ok gs-hwreg-bulk xfer-there=1 partial psm 14
+ok gs-hwreg-bulk xfer-there=1 done psm 14
+ok gs-hwreg-bulk sw parity psm 1B (16x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 1B
+ok gs-hwreg-bulk xfer-there=1 done psm 1B
+ok gs-hwreg-bulk sw parity psm 24 (16x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 24
+ok gs-hwreg-bulk xfer-there=1 done psm 24
+ok gs-hwreg-bulk sw parity psm 2C (16x4 at 0,0)
+ok gs-hwreg-bulk xfer-there=1 partial psm 2C
+ok gs-hwreg-bulk xfer-there=1 done psm 2C
+ok read back psmct24 cross-word
 draws 13 pixels 5440
 [exit 0]
