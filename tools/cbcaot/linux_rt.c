@@ -13,6 +13,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include "dispatch.h"
 
 #ifndef CTIL_PREFIX
 #define CTIL_PREFIX aot
@@ -352,6 +353,9 @@ __attribute__((used)) rt_u128 __udivti3(rt_u128 n, rt_u128 d)
 #define L_FUTEX_WAIT_PRIV   128
 #define L_FUTEX_WAKE_PRIV   129
 #define L_CLONE_THREAD_FLG  0x00350F00ul /* VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|PARENT_SETTID|CHILD_CLEARTID */
+#define L_AT_PAGESZ         6u
+#define L_AT_HWCAP          16u
+#define L_AT_HWCAP2         26u
 
 /* ---- minimal stderr logger & futex lock ---- */
 static void rt_write_all(int fd, const char *s, size_t n)
@@ -415,10 +419,207 @@ static char **rt_envp;
 static uint64_t *rt_auxv;
 static int rt_exit_code;
 static int rt_console_err;
+static uint64_t rt_cpu_mask = ~0ull;
+static uint64_t rt_cpu_force_val;
+static int rt_cpu_force_set;
+static uint64_t rt_cpu_features;
 
 void CTIL_N(main)(void);
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
 uint32_t CTIL_N(aot_tls_reset)(uint32_t slot);
+
+static uint64_t rt_auxv_get(uint64_t type)
+{
+	const uint64_t *av = rt_auxv;
+	if (!av)
+		return 0;
+	while (av[0] != 0) {
+		if (av[0] == type)
+			return av[1];
+		av += 2;
+	}
+	return 0;
+}
+
+static uint64_t rt_page_size(void)
+{
+	uint64_t ps = rt_auxv_get(L_AT_PAGESZ);
+	if (ps < 4096u || (ps & (ps - 1u)) != 0)
+		return 4096u;
+	return ps;
+}
+
+static int rt_has_prefix(const char *s, const char *pfx)
+{
+	while (*pfx) {
+		if (*s++ != *pfx++)
+			return 0;
+	}
+	return 1;
+}
+
+static int rt_parse_hex_u64(const char *s, uint64_t *out)
+{
+	uint64_t v = 0;
+	int digits = 0;
+	if (!s || !*s)
+		return 0;
+	if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+		s += 2;
+	if (!*s)
+		return 0;
+	while (*s) {
+		unsigned d;
+		char c = *s++;
+		if (c >= '0' && c <= '9')
+			d = (unsigned)(c - '0');
+		else if (c >= 'a' && c <= 'f')
+			d = (unsigned)(c - 'a' + 10);
+		else if (c >= 'A' && c <= 'F')
+			d = (unsigned)(c - 'A' + 10);
+		else
+			return 0;
+		if (digits >= 16)
+			return 0;
+		v = (v << 4) | d;
+		digits++;
+	}
+	*out = v;
+	return 1;
+}
+
+static uint64_t rt_probe_cpu_features(void)
+{
+	uint64_t feat = 0;
+#if defined(__x86_64__)
+	uint32_t a = 0, b = 0, c = 0, d = 0, max_leaf = 0;
+	int ymm_ok = 0, zmm_ok = 0;
+	__asm__ volatile("cpuid" : "=a"(max_leaf), "=b"(b), "=c"(c), "=d"(d) : "a"(0u), "c"(0u));
+	if (max_leaf >= 1u) {
+		__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1u), "c"(0u));
+		if (d & (1u << 26))
+			feat |= CBC_CPU_X86_SSE2;
+		if (c & (1u << 0))
+			feat |= CBC_CPU_X86_SSE3;
+		if (c & (1u << 1))
+			feat |= CBC_CPU_X86_PCLMUL;
+		if (c & (1u << 9))
+			feat |= CBC_CPU_X86_SSSE3;
+		if (c & (1u << 19))
+			feat |= CBC_CPU_X86_SSE4_1;
+		if (c & (1u << 20))
+			feat |= CBC_CPU_X86_SSE4_2;
+		if (c & (1u << 23))
+			feat |= CBC_CPU_X86_POPCNT;
+		if (c & (1u << 25))
+			feat |= CBC_CPU_X86_AES;
+		if (c & (1u << 27)) { /* OSXSAVE */
+			uint32_t xlo = 0, xhi = 0;
+			__asm__ volatile("xgetbv" : "=a"(xlo), "=d"(xhi) : "c"(0u));
+			(void)xhi;
+			ymm_ok = (xlo & 0x06u) == 0x06u;
+			zmm_ok = (xlo & 0xE6u) == 0xE6u;
+			if (ymm_ok) {
+				if (c & (1u << 28))
+					feat |= CBC_CPU_X86_AVX;
+				if (c & (1u << 12))
+					feat |= CBC_CPU_X86_FMA;
+			}
+		}
+	}
+	if (max_leaf >= 7u) {
+		__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(7u), "c"(0u));
+		if (b & (1u << 3))
+			feat |= CBC_CPU_X86_BMI1;
+		if (b & (1u << 8))
+			feat |= CBC_CPU_X86_BMI2;
+		if (b & (1u << 29))
+			feat |= CBC_CPU_X86_SHA;
+		if (ymm_ok) {
+			if (b & (1u << 5))
+				feat |= CBC_CPU_X86_AVX2;
+			if (c & (1u << 9))
+				feat |= CBC_CPU_X86_VAES;
+			if (c & (1u << 10))
+				feat |= CBC_CPU_X86_VPCLMUL;
+		}
+		if (zmm_ok) {
+			if (b & (1u << 16))
+				feat |= CBC_CPU_X86_AVX512F;
+			if (b & (1u << 17))
+				feat |= CBC_CPU_X86_AVX512DQ;
+			if (b & (1u << 30))
+				feat |= CBC_CPU_X86_AVX512BW;
+			if (b & (1u << 31))
+				feat |= CBC_CPU_X86_AVX512VL;
+		}
+	}
+#elif defined(__aarch64__)
+	uint64_t hc = rt_auxv_get(L_AT_HWCAP);
+	uint64_t hc2 = rt_auxv_get(L_AT_HWCAP2);
+	if (hc & (1ull << 1))
+		feat |= CBC_CPU_A64_ASIMD;
+	if (hc & (1ull << 3))
+		feat |= CBC_CPU_A64_AES;
+	if (hc & (1ull << 4))
+		feat |= CBC_CPU_A64_PMULL;
+	if (hc & (1ull << 5))
+		feat |= CBC_CPU_A64_SHA1;
+	if (hc & (1ull << 6))
+		feat |= CBC_CPU_A64_SHA2;
+	if (hc & (1ull << 7))
+		feat |= CBC_CPU_A64_CRC32;
+	if (hc & (1ull << 8))
+		feat |= CBC_CPU_A64_ATOMICS;
+	if (hc & (1ull << 17))
+		feat |= CBC_CPU_A64_SHA3;
+	if (hc & (1ull << 20))
+		feat |= CBC_CPU_A64_DOTPROD;
+	if (hc & (1ull << 22))
+		feat |= CBC_CPU_A64_SVE;
+	if (hc2 & (1ull << 1))
+		feat |= CBC_CPU_A64_SVE2;
+	if (hc2 & (1ull << 13))
+		feat |= CBC_CPU_A64_I8MM;
+#elif defined(__riscv) && __riscv_xlen == 64
+	uint64_t hc = rt_auxv_get(L_AT_HWCAP);
+	if (hc & (1ull << 2))
+		feat |= CBC_CPU_RV64_C;
+	if (hc & (1ull << 21))
+		feat |= CBC_CPU_RV64_V;
+#endif
+	if (rt_cpu_force_set)
+		return rt_cpu_force_val;
+	return feat & rt_cpu_mask;
+}
+
+static void rt_parse_dispatch_args(void)
+{
+	int i, out = 1, stop = 0;
+	if (rt_argc <= 1)
+		return;
+	for (i = 1; i < rt_argc; i++) {
+		char *a = rt_argv[i];
+		uint64_t v = 0;
+		if (!stop && a) {
+			if (rt_strcmp(a, "--") == 0) {
+				stop = 1;
+			} else if (rt_has_prefix(a, "--cbcaot-cpu-mask=") &&
+				   rt_parse_hex_u64(a + 18, &v)) {
+				rt_cpu_mask = v;
+				continue;
+			} else if (rt_has_prefix(a, "--cbcaot-cpu-force=") &&
+				   rt_parse_hex_u64(a + 19, &v)) {
+				rt_cpu_force_val = v;
+				rt_cpu_force_set = 1;
+				continue;
+			}
+		}
+		rt_argv[out++] = a;
+	}
+	rt_argv[out] = NULL;
+	rt_argc = out;
+}
 
 __attribute__((noreturn)) static void rt_exit_group(int code)
 {
@@ -445,6 +646,8 @@ __attribute__((used)) void linux_rt_start(uint64_t *sp)
 	while (*p)
 		p++;
 	rt_auxv = (uint64_t *)(p + 1);
+	rt_parse_dispatch_args();
+	rt_cpu_features = rt_probe_cpu_features();
 	rt_exit_group(main(rt_argc, rt_argv));
 }
 
@@ -603,6 +806,10 @@ static uint32_t load_mu;
 static int load_done;
 static int32_t load_status = -1;
 static int image_fd = -1;
+static uint32_t dispatch_mu;
+static int dispatch_done;
+
+static int rt_resolve_dispatch(void);
 
 static const uint8_t *desc_next(const uint8_t *d)
 {
@@ -763,6 +970,15 @@ int32_t CTIL_N(host_aot_load)(void)
 		}
 		rt_unlock(&load_mu);
 	}
+	if (load_status == 0 && !__atomic_load_n(&dispatch_done, __ATOMIC_ACQUIRE)) {
+		rt_lock(&dispatch_mu);
+		if (!dispatch_done) {
+			if (rt_resolve_dispatch() != 0)
+				load_status = -1;
+			__atomic_store_n(&dispatch_done, 1, __ATOMIC_RELEASE);
+		}
+		rt_unlock(&dispatch_mu);
+	}
 	return load_status;
 }
 
@@ -875,6 +1091,184 @@ uint32_t CTIL_N(host_aot_slot)(void)
 	if (dirty)
 		(void)CTIL_N(aot_tls_reset)(s);
 	return s;
+}
+
+/* ---- _start load-time CPU feature dispatch patching (CBCDISP1) ---- */
+static int rt_patch_text_jump(uint32_t target_off, uint32_t winner_off)
+{
+	uint8_t patch[8];
+	size_t patch_len;
+	uint64_t pagesz;
+	uintptr_t at, pstart, pend;
+	size_t plen;
+
+	if (target_off == winner_off)
+		return 0;
+#if defined(__x86_64__)
+	{
+		int64_t disp = (int64_t)winner_off - ((int64_t)target_off + 5);
+		int32_t d32;
+		if (disp != (int32_t)disp)
+			return -1;
+		d32 = (int32_t)disp;
+		patch[0] = 0xE9u;
+		memcpy(patch + 1, &d32, 4);
+		patch_len = 5u;
+	}
+#elif defined(__aarch64__)
+	{
+		int64_t disp = (int64_t)winner_off - (int64_t)target_off;
+		uint32_t b;
+		if ((disp & 3) != 0 || disp >= ((int64_t)1 << 27) || disp < -((int64_t)1 << 27))
+			return -1;
+		b = 0x14000000u | ((uint32_t)(disp >> 2) & 0x03FFFFFFu);
+		memcpy(patch, &b, 4);
+		patch_len = 4u;
+	}
+#elif defined(__riscv) && __riscv_xlen == 64
+	{
+		int64_t disp = (int64_t)winner_off - (int64_t)target_off;
+		uint32_t hi20, lo12, insn[2];
+		if (disp < -((int64_t)1 << 31) || disp >= ((int64_t)1 << 31) - 0x800)
+			return -1;
+		hi20 = ((uint32_t)(disp + 0x800) >> 12) & 0xFFFFFu;
+		lo12 = (uint32_t)disp & 0xFFFu;
+		insn[0] = 0x00000317u | (hi20 << 12); /* auipc t1, hi20 */
+		insn[1] = 0x00030067u | (lo12 << 20); /* jr lo12(t1) */
+		memcpy(patch, insn, 8);
+		patch_len = 8u;
+	}
+#endif
+	pagesz = rt_page_size();
+	at = (uintptr_t)(cbc_aot_text + target_off);
+	pstart = at & ~(uintptr_t)(pagesz - 1u);
+	pend = (at + patch_len + (uintptr_t)(pagesz - 1u)) & ~(uintptr_t)(pagesz - 1u);
+	plen = (size_t)(pend - pstart);
+	if (lsys3(LNR_mprotect, (long)pstart, (long)plen, L_PROT_READ | L_PROT_WRITE) != 0)
+		return -1;
+	memcpy((void *)at, patch, patch_len);
+#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+	__builtin___clear_cache((char *)at, (char *)at + patch_len);
+#endif
+	if (lsys3(LNR_mprotect, (long)pstart, (long)plen, L_PROT_READ | L_PROT_EXEC) != 0)
+		return -1;
+	return 0;
+}
+
+static int rt_resolve_dispatch(void)
+{
+	uint64_t base, words, ncode, bss, img_end, code_end, data_end, addr;
+	uint64_t features = rt_cpu_features;
+
+	if (!cbc_aot_desc || !cbc_aot_table || !cbc_aot_text)
+		return 0;
+	base = cbc_aot_desc[0];
+	words = cbc_aot_desc[2];
+	ncode = cbc_aot_desc[3];
+	bss = cbc_aot_desc[4];
+	code_end = base + 8u * ncode;
+	data_end = base + 8u * words;
+	img_end = base + ((8u * words + bss + 4095u) & ~(uint64_t)4095u);
+	if (data_end <= code_end || data_end - code_end < sizeof(struct cbc_dispatch_desc))
+		return 0;
+
+	for (addr = code_end; addr + sizeof(struct cbc_dispatch_desc) <= data_end; addr += 8u) {
+		uint64_t m0, m1;
+		struct cbc_dispatch_desc *d;
+		uint64_t target_pc, resolver_pc, winner_pc = 0;
+		uint64_t tidx, widx;
+		uint32_t target_ent, winner_ent;
+
+		memcpy(&m0, (const void *)(uintptr_t)addr, 8);
+		if (m0 != CBC_DISPATCH_MAGIC0)
+			continue;
+		memcpy(&m1, (const void *)(uintptr_t)(addr + 8u), 8);
+		if (m1 != CBC_DISPATCH_MAGIC1)
+			continue;
+		d = (struct cbc_dispatch_desc *)(uintptr_t)addr;
+		if (d->version != CBC_DISPATCH_VERSION || d->reserved != 0)
+			continue;
+
+		target_pc = (uint64_t)(uintptr_t)d->target_fn;
+		resolver_pc = (uint64_t)(uintptr_t)d->resolver_fn;
+		if (target_pc < base || target_pc >= code_end || ((target_pc - base) & 7u) != 0) {
+			rt_err("cbcaot: dispatch target_fn outside code range\n");
+			return -1;
+		}
+		tidx = (target_pc - base) / 8u;
+		target_ent = cbc_aot_table[tidx];
+		if (target_ent == 0) {
+			rt_err("cbcaot: dispatch target_fn has no compiled block\n");
+			return -1;
+		}
+
+		if (resolver_pc != 0) {
+			static const char sig[] = "i:i";
+			uint64_t regs[14];
+			uint64_t fault = 0;
+			uint32_t s;
+			if (resolver_pc < base || resolver_pc >= code_end || ((resolver_pc - base) & 7u) != 0 ||
+			    cbc_aot_table[(resolver_pc - base) / 8u] == 0) {
+				rt_err("cbcaot: dispatch resolver_fn invalid\n");
+				return -1;
+			}
+			s = CTIL_N(host_aot_slot)();
+			if (s >= CBC_AOT_SIGNAL_SLOT)
+				return -1;
+			memset(regs, 0, sizeof regs);
+			regs[0] = features;
+			winner_pc = CTIL_N(aot_call)(s, resolver_pc, (uint64_t)(uintptr_t)sig,
+						     (uint64_t)(uintptr_t)regs, (uint64_t)(uintptr_t)&fault);
+			if (fault != 0) {
+				rt_err("cbcaot: dispatch resolver faulted\n");
+				return -1;
+			}
+		} else if (d->tiers != NULL && d->ntiers > 0) {
+			uint64_t taddr = (uint64_t)(uintptr_t)d->tiers;
+			uint64_t tbytes = d->ntiers * sizeof(struct cbc_dispatch_tier);
+			uint64_t i;
+			if (d->ntiers > 1024u || taddr < base || taddr + tbytes < taddr || taddr + tbytes > img_end) {
+				rt_err("cbcaot: dispatch tier table out of bounds\n");
+				return -1;
+			}
+			for (i = 0; i < d->ntiers; i++) {
+				uint64_t req = d->tiers[i].req_features;
+				uint64_t impl = (uint64_t)(uintptr_t)d->tiers[i].impl_fn;
+				if ((features & req) == req && impl != 0) {
+					winner_pc = impl;
+					break;
+				}
+			}
+		}
+
+		if (winner_pc == 0)
+			winner_pc = target_pc;
+		if (winner_pc < base || winner_pc >= code_end || ((winner_pc - base) & 7u) != 0) {
+			rt_err("cbcaot: dispatch resolved function outside code range\n");
+			return -1;
+		}
+		widx = (winner_pc - base) / 8u;
+		winner_ent = cbc_aot_table[widx];
+		if (winner_ent == 0) {
+			rt_err("cbcaot: dispatch resolved function has no compiled block\n");
+			return -1;
+		}
+
+		if (winner_ent != target_ent) {
+			if (rt_patch_text_jump(target_ent - 1u, winner_ent - 1u) != 0) {
+				rt_err("cbcaot: dispatch failed to patch target jump\n");
+				return -1;
+			}
+			((uint32_t *)(uintptr_t)cbc_aot_table)[tidx] = winner_ent;
+		}
+		if (d->slot_ptr != NULL)
+			memcpy(d->slot_ptr, &winner_pc, 8);
+		d->resolved_fn = (cbc_dispatch_fn_t)(uintptr_t)winner_pc;
+		d->resolved_features = features;
+		d->flags |= CBC_DISPATCH_FLAG_RESOLVED;
+		addr += sizeof(struct cbc_dispatch_desc) - 8u;
+	}
+	return 0;
 }
 
 int *__xcc_errno(void)
