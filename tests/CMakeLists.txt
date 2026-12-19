@@ -905,6 +905,15 @@ xspe_eval_test(core_round_plan ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp ${xspe_tests}/core/roundplan.lisp)
+# native AES-CTR kernels emitted from core:aes-counter-plan (src/isa/{x86,a64}/aesctr.lisp): x86-64 bytes decoded
+# end-to-end by x86-decode (:znver4, :skl, :core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
+# bit-exact against lib:aes-ctr across AES-128/192/256, tails, and 64/128-bit counter wraparound
+xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/aesctr.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/aesctr.lisp
+    ${xspe_tests}/core/aesctr_hw.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
 # llvm-mc's words: the tree's hits equal the naive scan's, each hit decodes as its pattern's instructions
 xspe_eval_test(core_sigisa ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_tests}/core/sigisa.lisp)

@@ -243,6 +243,41 @@
 (defhost host-cputopo-field ((idx u32) (field u32)) u64
   (progn idx field 0))
 
+;; commit LEN bytes of a compiled native kernel into the host code region -> entry offset, or #xFFFFFFFF
+(defhost host-code-commit-kern ((buf (simple-array u8 (4096))) (len u32)) u32
+  (progn buf len #xFFFFFFFF))
+
+;; code-cache reset epoch so callers re-commit when the code cache resets
+(defhost host-code-epoch-kern () u32
+  0)
+
+;; run a committed native kernel on contiguous guest memory [EA, EA + 16*BLOCKS) -> 1 if ran, 0 to fall back
+(defhost host-code-run-mem ((entry u32) (ea u32) (blocks u32)
+                            (rk (simple-array u8 (240)))
+                            (iv (simple-array u8 (16)))) u32
+  (progn entry ea blocks rk iv 0))
+
+(defun host-crypto-features-ok-p (kind req)
+  "true when the running host CPU supports every required feature bit in REQ for kernel kind KIND
+   (1: CPUID leaf 1 ECX[25] AES and optionally ECX[28] AVX + OSXSAVE XCR0[2:1]=3;
+    2: Linux/Android AArch64 AT_HWCAP[3] AES). Returns nil in reference Lisp where probes return 0."
+  (declare (type u32 kind req))
+  (cond
+    ((= kind 1)
+     (and (= (host-cpuid-ok) 1)
+          (let ((ecx (host-cpuid 1 0 2)))
+            (declare (type u32 ecx))
+            (and (or (= (logand req 1) 0) (= (ldb (byte 1 25) ecx) 1))
+                 (or (= (logand req 2) 0)
+                     (and (= (ldb (byte 1 28) ecx) 1)
+                          (= (ldb (byte 1 27) ecx) 1)
+                          (= (logand (host-xgetbv0) 6) 6)))))))
+    ((= kind 2)
+     (and (= (host-auxv-ok) 1)
+          (or (= (logand req 1) 0)
+              (= (ldb (byte 1 3) (host-auxv-hwcap 0)) 1))))
+    (t nil)))
+
 ;;; ---- console -----------------------------------------------------------------------
 
 ;; write the LEN guest bytes at EA to the console as text (a title, a path)

@@ -29,6 +29,26 @@ xspe_lower_run(lower_lib_loopnet lib_loopnet ${lib_loopnet})
 set(lib_cipher ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cipher.lisp)
 xspe_eval_test(lib_cipher ${lib_cipher} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
+# Lowered native hardware AES-CTR execution (core:aes-counter-plan -> <build>/gen/aesctrpl.lisp): runs the emitted
+# host DEFINSN kernel on the host CPU and verifies bit-exactness against software aes-ctr-sw across AES-128/192/256,
+# unaligned/partial buffers, 32/64/128-bit counter wraparound, sequential IV continuity, and runtime feature fallback.
+include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
+if(XSPE_AESCTR_PLANS)
+    set(lib_aesctr_hw_files ${XSPE_CORE} ${XSPE_LIB})
+    set(_aes_at -1)
+    set(_aes_idx 0)
+    foreach(_f IN LISTS lib_aesctr_hw_files)
+        if(_f MATCHES "/core/crypto/aes-modes\\.lisp$")
+            set(_aes_at ${_aes_idx})
+            break()
+        endif()
+        math(EXPR _aes_idx "${_aes_idx} + 1")
+    endforeach()
+    if(_aes_at GREATER_EQUAL 0)
+        list(INSERT lib_aesctr_hw_files ${_aes_at} ${XSPE_AESCTR_PLANS})
+    endif()
+    xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
+endif()
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered
 # (both print the same)

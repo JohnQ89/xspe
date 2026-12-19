@@ -330,10 +330,63 @@
         (setq carry (if (> v 255) 1 0)))
       (setq i (- i 1)))))
 
-(defun aes-ctr (ea n)
-  "XOR N bytes at EA with the key stream of the counter in *aes-iv*
-   (encryption and decryption are the same); the counter moves on by one
-   per block started"
+(declaim (type u32 *aes-ctr-hw-kind* *aes-ctr-hw-req* *aes-ctr-hw-width* *aes-ctr-hw-pad*
+               *aes-ctr-hw-len-10* *aes-ctr-hw-len-12* *aes-ctr-hw-len-14*
+               *aes-ctr-hw-epoch* *aes-ctr-hw-checked* *aes-ctr-hw-ok*)
+         (type (simple-array (unsigned-byte 8) (4096))
+               *aes-ctr-hw-code-10* *aes-ctr-hw-code-12* *aes-ctr-hw-code-14*)
+         (type (simple-array u32 (3)) *aes-ctr-hw-entry*))
+(defvar *aes-ctr-hw-kind* 0)
+(defvar *aes-ctr-hw-req* 0)
+(defvar *aes-ctr-hw-width* 0)
+(defvar *aes-ctr-hw-pad* 0)
+(defvar *aes-ctr-hw-len-10* 0)
+(defvar *aes-ctr-hw-len-12* 0)
+(defvar *aes-ctr-hw-len-14* 0)
+(defvar *aes-ctr-hw-code-10* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *aes-ctr-hw-code-12* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *aes-ctr-hw-code-14* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *aes-ctr-hw-epoch* #xFFFFFFFF)
+(defparameter *aes-ctr-hw-checked* 0)
+(defparameter *aes-ctr-hw-ok* 0)
+(defparameter *aes-ctr-hw-entry* (make-array 3 :element-type 'u32 :initial-element #xFFFFFFFF))
+
+(defun aes-ctr-hw-run (ea blocks)
+  "Attempt to run the compiled native AES-CTR kernel for *aes-rounds* on BLOCKS full 16-byte blocks
+   at guest EA -> 1 if executed in hardware (updating *aes-iv* in place), 0 to fall back to software."
+  (declare (type u32 ea blocks))
+  (when (or (= *aes-ctr-hw-kind* 0) (= blocks 0)) (return-from aes-ctr-hw-run 0))
+  (when (= *aes-ctr-hw-checked* 0)
+    (setq *aes-ctr-hw-checked* 1
+          *aes-ctr-hw-ok* (if (host-crypto-features-ok-p *aes-ctr-hw-kind* *aes-ctr-hw-req*) 1 0)))
+  (when (= *aes-ctr-hw-ok* 0) (return-from aes-ctr-hw-run 0))
+  (let ((slot (cond ((= *aes-rounds* 10) 0) ((= *aes-rounds* 12) 1) ((= *aes-rounds* 14) 2) (t 3))))
+    (declare (type u32 slot))
+    (when (= slot 3) (return-from aes-ctr-hw-run 0))
+    (let ((ep (host-code-epoch-kern)))
+      (declare (type u32 ep))
+      (when (/= ep *aes-ctr-hw-epoch*)
+        (setf (aref *aes-ctr-hw-entry* 0) #xFFFFFFFF
+              (aref *aes-ctr-hw-entry* 1) #xFFFFFFFF
+              (aref *aes-ctr-hw-entry* 2) #xFFFFFFFF
+              *aes-ctr-hw-epoch* ep)))
+    (let ((entry (aref *aes-ctr-hw-entry* slot)))
+      (declare (type u32 entry))
+      (when (= entry #xFFFFFFFF)
+        (setq entry
+              (cond ((and (= slot 0) (> *aes-ctr-hw-len-10* 0))
+                     (host-code-commit-kern *aes-ctr-hw-code-10* *aes-ctr-hw-len-10*))
+                    ((and (= slot 1) (> *aes-ctr-hw-len-12* 0))
+                     (host-code-commit-kern *aes-ctr-hw-code-12* *aes-ctr-hw-len-12*))
+                    ((and (= slot 2) (> *aes-ctr-hw-len-14* 0))
+                     (host-code-commit-kern *aes-ctr-hw-code-14* *aes-ctr-hw-len-14*))
+                    (t #xFFFFFFFF)))
+        (when (= entry #xFFFFFFFF) (return-from aes-ctr-hw-run 0))
+        (setf (aref *aes-ctr-hw-entry* slot) entry))
+      (host-code-run-mem entry ea blocks *aes-rk* *aes-iv*))))
+
+(defun aes-ctr-sw (ea n)
+  "Software T-table AES-CTR over N bytes at EA; updates *aes-iv* in place."
   (declare (type u32 ea n))
   (let* ((done 0)
          (iv0 (aes-pack-u32 *aes-iv* 0))
@@ -378,6 +431,19 @@
     (aes-unpack-u32 *aes-iv* 4 iv1)
     (aes-unpack-u32 *aes-iv* 8 iv2)
     (aes-unpack-u32 *aes-iv* 12 iv3)))
+
+(defun aes-ctr (ea n)
+  "XOR N bytes at EA with the key stream of the counter in *aes-iv*
+   (encryption and decryption are the same); the counter moves on by one
+   per block started"
+  (declare (type u32 ea n))
+  (let ((done 0) (blocks (ash n -4)))
+    (declare (type u32 done blocks))
+    (when (and (> blocks 0) (= (aes-ctr-hw-run ea blocks) 1))
+      (setq done (ash blocks 4))
+      (when (= done n) (return-from aes-ctr nil)))
+    (when (< done n)
+      (aes-ctr-sw (+ ea done) (- n done)))))
 
 ;;; ---- XTS ([IEEE1619]) ---------------------------------------------------------------------
 ;;;

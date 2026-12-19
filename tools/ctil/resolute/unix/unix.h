@@ -216,6 +216,10 @@ uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu);
 uint32_t CTIL_N(host_code_commit_grv)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32_t *banks, uint32_t resume);
 uint32_t CTIL_N(host_code_epoch_grv)(void);
+/* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp) */
+uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len);
+uint32_t CTIL_N(host_code_epoch_kern)(void);
+uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv);
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell);
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len);
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left);

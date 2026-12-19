@@ -1973,6 +1973,15 @@ uint32_t CTIL_N(host_code_run_rsp)(uint32_t entry, void *cpu) { return CTIL_N(ho
 /* the PS2 VU1's blocks (src/rec/ps2x86.lisp; no IA-32 map of it): a block as host_code_run's */
 uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu) { return CTIL_N(host_code_run)(entry, cpu); }
 
+/* 64-bit native memory kernels are not used on IA-32 DOS (caller falls back to software) */
+uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len) { (void)buf; (void)len; return CODE_FULL; }
+uint32_t CTIL_N(host_code_epoch_kern)(void) { return 0; }
+uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	(void)entry; (void)ea; (void)blocks; (void)rk; (void)iv;
+	return 0;
+}
+
 /* ---- links between blocks (src/rec/hosts.lisp, emit.lisp's rec-emit-link): a block's normal
  * exit jumps through its cell straight to the next block's entry when the cell names it, the
  * guest's pc is the cell's and what is left of the budget covers the block. The layout is the

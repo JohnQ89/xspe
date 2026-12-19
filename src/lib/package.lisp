@@ -35,7 +35,7 @@
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:media-pixel-rgb #:media-pixel-grey #:host-media-components #:host-media-color #:media-color-other
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
-    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-arg #:host-program #:host-self-dir #:host-file-exec-p #:host-exec-run #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
+    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-file-exec-p #:host-exec-run #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
@@ -59,7 +59,9 @@
     #:*ref-aout-format* #:*ref-aout-card* #:*ref-aout-played* #:*ref-aout-waits*
     ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
-    #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-xts
+    #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-ctr-sw
+    #:*aes-ctr-hw-kind* #:*aes-ctr-hw-req* #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad*
+    #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok* #:aes-xts
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check

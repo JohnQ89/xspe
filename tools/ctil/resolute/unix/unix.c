@@ -4069,6 +4069,40 @@ uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32
 	return fn(frame, banks, resume);
 }
 
+/* a compiled native kernel over a contiguous guest-memory span (src/lib/hosts.lisp):
+ * void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *rk, uint8_t *iv) */
+uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len)
+{
+	uint32_t at;
+	pthread_mutex_lock(&rec_lock);
+	at = CTIL_N(host_code_commit)(buf, len);
+	pthread_mutex_unlock(&rec_lock);
+	return at;
+}
+
+uint32_t CTIL_N(host_code_epoch_kern)(void) { return __atomic_load_n(&code_resets, __ATOMIC_ACQUIRE); }
+
+uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	uint32_t bytes;
+	uint8_t *p;
+	if (!code_base || blocks == 0 || blocks > (UINT32_MAX >> 4))
+		return 0;
+	bytes = blocks << 4;
+	if (bytes - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(ea, bytes))
+		return 0;
+	p = CTIL_N(mem_span)(ea, bytes);
+	if (!p)
+		return 0;
+	{
+		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
+		void *cp = code_base + entry;
+		memcpy(&fn, &cp, sizeof fn);
+		fn(p, blocks, rk, iv);
+	}
+	return 1;
+}
+
 /* ---- links between blocks (src/rec/hosts.lisp): a block's normal exit jumps through its cell
  * straight to the next block's entry when the cell names it, the guest's pc is the cell's and
  * what is left of the budget covers the block; the chain record keeps the instructions run so

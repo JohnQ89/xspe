@@ -5,6 +5,7 @@
 # installed: the window, input, audio). The target is named after the C
 # prefix (XSPE_PREFIX, default kit); the binary is XSPE_KIT_NAME below.
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/texdec.cmake)
 string(TOUPPER ${XSPE_PREFIX} xspe_env_prefix)
 # The binary's name (docs/run.md, "The binary's name"): <prefix>.<console>.<model>.<mode> in lower case,
@@ -307,6 +308,22 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             VERBATIM)
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvdxilplans})
+    endif()
+    # host native AES-CTR kernels (src/core/crypto/plan.lisp, cmake/aesctr.lisp), loaded right before
+    # src/core/crypto/aes-modes.lisp so its DEFVARs keep the pre-generated kernel tables
+    if(XSPE_AESCTR_PLANS)
+        set(_aes_at -1)
+        set(_aes_idx 0)
+        foreach(_f IN LISTS kit_lisp)
+            if(_f MATCHES "/core/crypto/aes-modes\\.lisp$")
+                set(_aes_at ${_aes_idx})
+                break()
+            endif()
+            math(EXPR _aes_idx "${_aes_idx} + 1")
+        endforeach()
+        if(_aes_at GREATER_EQUAL 0)
+            list(INSERT kit_lisp ${_aes_at} ${XSPE_AESCTR_PLANS})
+        endif()
     endif()
     # the Voodoo2 combiner table (src/present/vdgfx.lisp), made once per change of what it
     # depends on (cmake/vdgfxkeys.lisp) and loaded before vdgfx.lisp
