@@ -93,5 +93,10 @@ after TX_DMA_EN: the descriptors' status COMPLETE, the flags kept: D0000 840000
 GHIINT0STS: GDTDCEINT (24) and GDTFDCINT (18); TX_DMA_EN read back: 1040000 0
 GHIINT0STS after a write of bit 24: 40000
 frames counted: 2
+thread 0 sets TE1: thread 1 running, at 0x100, SRR0, SRR1's reason (101), HV: 1 100 2000 5 1
+thread 1 clears its own TE1: suspended; CTRL: 0 800000
+thread 0 writes TE1 0: ignored for thread 1, still suspended: 0
+an external interrupt, WEXT clear: still suspended: 0
+with TSCR[WEXT]: resumed at 0x100, SRR0 the instruction after mtctrl, reason (100), CTRL: 1 100 2298 4 C00000
 accesses no unit answered: 3
 [exit 0]

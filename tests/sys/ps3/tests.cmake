@@ -11,8 +11,9 @@ xspe_eval_test(ps3_cellbench_export ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_
 if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
     # the lle's hardware on hand-made cases, no firmware (hw.lisp): syscon's packets, the NOR flash's commands
     # and its image built from a made ROS payload, the Cell's own registers, the SPEs' proxy DMA, mailboxes,
-    # MFC_CNTL and the isolation boundary's handshake
-    xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_HW}
+    # MFC_CNTL and the isolation boundary's handshake, the threads' CTRL and resume. It loads the machine's own
+    # PPU list (XSPE_PPC_MACHINE: cellhv with the bus that cpu.lisp answers), as the lle's kit does
+    xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_HW}
         ${CMAKE_CURRENT_LIST_DIR}/hw.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")

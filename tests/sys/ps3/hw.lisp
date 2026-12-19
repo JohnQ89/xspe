@@ -302,6 +302,38 @@
     (out "frames counted" *gelic-frames*)
     (phys-write (+ +be-base+ #x510918) 8 0)))
 
+;;; ---- the threads: CTRL's enables ([CBEREG] 12.1.1) and a suspended thread's resume ([CBEHB] 10.8.2, Table 9-4)
+
+(defun thread-cases ()
+  (cpu-reset)
+  (let ((t1 (aref *threads* 1)))
+    (declare (type ppu t1))
+    (setf (ppu-pc t1) #x2000 (ppu-msr t1) #x9000000000008002)
+    (setq *now* 0)
+    (ppu-ctrl-written (aref *threads* 0) #x00C00000)
+    (out "thread 0 sets TE1: thread 1 running, at 0x100, SRR0, SRR1's reason (101), HV"
+         (aref *running* 1) (ppu-pc t1) (aref (ppu-spr t1) 26) (ldb (byte 3 19) (aref (ppu-spr t1) 27))
+         (ldb (byte 1 60) (ppu-msr t1)))
+    (setq *now* 1)
+    (setf (ppu-pc t1) #x2298)
+    (ppu-ctrl-written t1 #x00800000)
+    (out "thread 1 clears its own TE1: suspended; CTRL" (aref *running* 1) (aref (ppu-spr (aref *threads* 0)) 152))
+    (setq *now* 0)
+    (ppu-ctrl-written (aref *threads* 0) #x00800000)
+    (out "thread 0 writes TE1 0: ignored for thread 1, still suspended" (aref *running* 1))
+    ;; an external interrupt for thread 1 (IGP1, priority 5, CPL1 F8) with TSCR[WEXT] clear, then set
+    (phys-write (iic #x438) 8 #xF8)
+    (phys-write (iic #x430) 8 #x50)
+    (thread-wake 1)
+    (out "an external interrupt, WEXT clear: still suspended" (aref *running* 1))
+    (setf (aref (ppu-spr t1) 921) (ash 1 20))
+    (thread-wake 1)
+    (out "with TSCR[WEXT]: resumed at 0x100, SRR0 the instruction after mtctrl, reason (100), CTRL"
+         (aref *running* 1) (ppu-pc t1) (aref (ppu-spr t1) 26) (ldb (byte 3 19) (aref (ppu-spr t1) 27))
+         (aref (ppu-spr (aref *threads* 0)) 152))
+    (phys-read (iic #x428) 8)
+    (cpu-reset)))
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -313,6 +345,7 @@
   (sb-cases)
   (rsx-cases)
   (gelic-cases)
+  (thread-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

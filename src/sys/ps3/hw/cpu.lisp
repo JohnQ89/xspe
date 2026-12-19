@@ -87,18 +87,58 @@
 (defun ppc64-phys-read64 (pa) (declare (type u64 pa)) (phys-read pa 8))
 (defun ppc64-phys-write64 (pa v) (declare (type u64 pa v)) (phys-write pa 8 v) nil)
 
-;; CTRL's thread enables ([LINUXPPC] reg.h CTRL_TE; isa.ppc's ppu-ctrl-written): both threads' copies made
-;; alike; a thread whose enable is set runs, from the system reset vector when it was off *(unverified: where
-;; a thread that TE starts begins)*; one whose enable is cleared waits
+;; a suspended thread resumed ([CBEHB] 10.8.2): a system reset interrupt at 0x100 (Table 9-4, 9-39): SRR0 the
+;; instruction it would have run next, SRR1 its MSR with the reason in bits 42:44 (LSB-0 21:19), HV set, RI
+;; cleared as for any interrupt; its CTRL[TE] set. The reasons (Table 10-8): 5 a CTRL write, 4 an external
+;; interrupt (TSCR[WEXT]), 3 a decrementer (TSCR[WDEC0], [WDEC1])
+(defconstant +resume-ctrl+ 5)
+(defconstant +resume-external+ 4)
+(defconstant +resume-decrementer+ 3)
+
+(declaim (type u32 *resumes*))
+(defparameter *resumes* 0)                   ; the times a suspended thread resumed
+
+(declaim (type u32 *ctrl-writes*))
+(defparameter *ctrl-writes* 0)               ; the CTRL writes, the first named
+
+(defun thread-resume (k reason)
+  (declare (type u32 k reason))
+  (let ((c (aref *threads* k)))
+    (when (<= *resumes* 8)
+      (say 2 "ps3: thread " (udec k) " resumes (reason " (udec reason) ") from " (hex (ppu-pc c) 16)))
+    (setq *resumes* (+ *resumes* 1))
+    (isa.ppc::ppc64-deliver c #x100 (ppu-pc c) (ash reason 19) isa.ppc::+msr-intr-clear+ 1 0)
+    (dotimes (j +threads+)
+      (let ((cj (aref *threads* j)))
+        (setf (aref (ppu-spr cj) 152) (logior (aref (ppu-spr cj) 152) (ash 1 (- 23 k))))))
+    (setf (aref *running* k) 1))
+  nil)
+
+;; CTRL's thread enables ([CBEREG] 12.1.1 TE0 bit 8, TE1 bit 9; isa.ppc's ppu-ctrl-written): both threads' copies
+;; made alike; a thread whose enable is set while it is suspended resumes (thread-resume, reason 5); one whose
+;; enable is cleared is suspended
 (defun ppu-ctrl-written (cpu v)
   (declare (type ppu cpu) (type u32 v) (ignore cpu))
+  (setq *ctrl-writes* (+ *ctrl-writes* 1))
+  (when (<= *ctrl-writes* 16)
+    (say 2 "ps3: thread " (udec *now*) " writes CTRL " (hex v 8) " at " (hex *pc-now* 8)))
   (dotimes (k +threads+)
     (let ((c (aref *threads* k)) (on (ldb (byte 1 (- 23 k)) v)))
       (setf (aref (ppu-spr c) 152) v)
-      (when (and (= on 1) (= (aref *running* k) 0))
-        (say 1 "ps3: thread " (udec k) " enabled by CTRL; it starts at the system reset vector")
-        (setf (ppu-pc c) #x100 (ppu-npc c) #x104))
-      (setf (aref *running* k) on)))
+      (if (and (= on 1) (= (aref *running* k) 0))
+          (thread-resume k +resume-ctrl+)
+          (setf (aref *running* k) on))))
+  nil)
+
+;; a suspended thread's wake events (10.8.2.1): an external interrupt exception with TSCR[WEXT] (manual bit 11),
+;; a decrementer exception of its own with TSCR[WDEC0] or [WDEC1] (bits 9, 10); TSCR is 32 bits, shared
+(defun thread-wake (k)
+  (declare (type u32 k))
+  (let* ((c (aref *threads* k)) (tscr (aref (ppu-spr c) isa.ppc::+spr-tscr+)))
+    (declare (type u64 tscr))
+    (cond ((and (logbitp 20 tscr) (= (iic-signal k) 1)) (thread-resume k +resume-external+))
+          ((and (logbitp (- 22 k) tscr) (= (isa.ppc::ppc64-dec-pending c) 1)) (thread-resume k +resume-decrementer+))
+          (t nil)))
   nil)
 
 ;; the SPRs one register for both threads ([CBEREG] Table 12-1, "Duplicated for Multithreading" No; isa.ppc's
@@ -139,10 +179,14 @@
         (ppu-pc cpu) #x100 (ppu-npc cpu) #x104)
   nil)
 
+(declaim (type u64 *hv-exits*))
+(defparameter *hv-exits* 0)                  ; the times a thread left hypervisor state
+
 (defun cpu-reset ()
   (dotimes (k +threads+)
     (thread-reset (aref *threads* k) k)
     (setf (aref *running* k) 0))
+  (setq *resumes* 0 *hv-exits* 0)
   (setf (aref *running* 0) 1)
   (setq *now* 0 *faults* 0 *intrs* 0)
   nil)
@@ -177,13 +221,23 @@
       ;; the external and both decrementer interrupts equal ordering; here the decrementers are checked first
       (when (and (= (iic-signal k) 1) (= (ppc-interrupt c #x500) 1)) (setq *intrs* (+ *intrs* 1)))
       (setq *pc-now* (ppu-pc c))
-      (isa.ppc::ppu-step c)
+      (let ((hv (ldb (byte 1 60) (ppu-msr c))))
+        (isa.ppc::ppu-step c)
+        ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
+        (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
+          (setq *hv-exits* (+ *hv-exits* 1))
+          (when (<= *hv-exits* 8)
+            (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
+                 (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16)))))
       (setq i (+ i 1) *insns* (+ *insns* 1))
+      ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
+      ;; instruction after its mtctrl
+      (when (= (aref *running* k) 0) (return +cpu-go+))
       (unless (= (ppu-exc c) 0)
         (setq *faults* (+ *faults* 1))
         (when (<= *faults* 32)
           (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-               (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8)))
+               (hex (ppu-msr c) 16) " insn " (if (logbitp 5 (ppu-msr c)) "(translated)" (hex (phys-read (ppu-pc c) 4) 8))))
         (ppc-take-exception c)
         (unless (= (ppu-exc c) 0)
           (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
@@ -199,6 +253,7 @@
     (let ((n (min +slice+ (- until *ticks*))))
       (declare (type u64 n))
       (dotimes (k +threads+)
+        (when (= (aref *running* k) 0) (thread-wake k))
         (when (= (aref *running* k) 1)
           (when (= (thread-run k n) +cpu-stop+)
             (say-cpu)
