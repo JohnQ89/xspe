@@ -57,7 +57,7 @@
   :ports ("B" "I" "M" "L" "S" "V0" "V1" "V2" "V3")
   :port-caps (("B" . 2) ("I" . 6) ("M" . 2) ("L" . 3) ("S" . 2)
               ("V0" . 1) ("V1" . 1) ("V2" . 1) ("V3" . 1))
-  :pipe-width 8 :pipe-queue 32 :macro-fusion t
+  :pipe-width 8 :pipe-queue 32 :macro-fusion t :vector-regs 32 :gpr-regs 31
   :port-classes ((:alu 1 0.17 1 ("I"))
                  (:cmp 1 0.17 1 ("I") :fusible :branch)
                  (:load 4 0.33 1 ("L"))

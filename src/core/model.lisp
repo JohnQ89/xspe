@@ -128,13 +128,20 @@
            (v (getf props key :none)))
       (if (eq v :none)
           (case key
-            ((:l1i-line :l1d-line) (getf props :cache-line 0))
+            ((:l1i-line :l1d-line :dcache-line-bytes)
+             (if (eq key :dcache-line-bytes)
+                 (getf props :l1d-line (getf props :cache-line 0))
+                 (getf props :cache-line 0)))
+            (:icache-bytes (getf props :l1i-size 0))
+            (:uop-cache-uops (getf props :uop-cache-size 0))
+            (:page-bytes 4096)
+            (:hot-section-name ".stext")
             (:pipe-width (getf props :dispatch 0))
             (:pipe-queue (getf props :sched 0))
             ((:ports :port-caps :port-classes :macro-fusion) nil)
             ((:l1i-size :l1d-size :l1i-ways :l1d-ways :load-use-latency
               :uop-cache-size :loop-buffer-size :mispredict :taken-branch-penalty
-              :branch-align-window :branch-align-penalty) 0)
+              :branch-align-window :branch-align-penalty :vector-regs :gpr-regs) 0)
             (t (error "the model ~(~A~) has no ~S" model key)))
           v)))
 

@@ -61,7 +61,7 @@
   :wide-pipe-mode :none :wide-freq-penalty 0.0
   ;; Cortex-A78 SOG Section 4: 6-wide MOP-cache dispatch, dual load/store/branch/ASIMD+crypto pipes.
   :ports ("B0" "B1" "I0" "I1" "I2" "M" "L0" "L1" "S0" "S1" "V0" "V1")
-  :pipe-width 6 :pipe-queue 24 :macro-fusion t
+  :pipe-width 6 :pipe-queue 24 :macro-fusion t :vector-regs 32 :gpr-regs 31
   :port-classes ((:alu 1 0.25 1 ("I0" "I1" "I2" "M"))
                  (:cmp 1 0.25 1 ("I0" "I1" "I2" "M") :fusible :branch)
                  (:load 4 0.5 1 ("L0" "L1"))

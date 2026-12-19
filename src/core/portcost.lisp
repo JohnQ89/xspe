@@ -21,7 +21,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(model-port-caps model-port-op macro-fuse-ops gate-sequence-cost
             port-bottleneck-cycles expand-pipeline-lanes pipeline-schedule-order
-            pipeline-simulate pipeline-stall-cycles loop-port-work-cycles))
+            pipeline-simulate pipeline-stall-cycles loop-port-work-cycles
+            port-regplace-eval co-solve-port-regplace
+            cacheline-overread-safe-p tail-strategy-cost hot-section-placement))
 
   (defconstant +portcost-exact-limit+ 14
     "Maximum distinct port equivalence classes for exact subset enumeration.")
@@ -1017,4 +1019,404 @@
                     (lat-cyc (* (float (getf kernel :ops 1) 1.0d0)
                                 (float (getf kernel :latency 0) 1.0d0))))
                (max lat-cyc port-cyc fe-cyc)))))
-        (t nil)))))
+        (t nil))))
+
+  ;; ---- Co-solving port scheduling + register placement spill reduction ----
+
+  (defun portcost-file-capacity (model kernel file-model kind)
+    "Resolve usable register capacity for KIND (:vec or :gpr) from KERNEL, FILE-MODEL (regplace), or MODEL."
+    (let* ((override (getf kernel (if (eq kind :vec) :vector-regs :gpr-regs)))
+           (fm-cap (and (null override) file-model (fboundp 'host-file-capacity)
+                        (let ((c (funcall 'host-file-capacity file-model kind)))
+                          (and (plusp c) c))))
+           (m-cap (model-prop model (if (eq kind :vec) :vector-regs :gpr-regs)))
+           (raw (or override fm-cap m-cap 0))
+           (res (getf kernel (if (eq kind :vec) :reserved-vectors :reserved-gprs)
+                      (if (eq kind :vec) 0 2))))
+      (if (and (plusp raw) (null fm-cap))
+          (max 0 (- raw res))
+          (max 0 raw))))
+
+  (defun portcost-inject-spill-stages (stages spill-count)
+    "Return STAGES with SPILL-COUNT dependent store+reload pairs injected onto the lane chain."
+    (if (<= spill-count 0)
+        stages
+        (let* ((n (length stages))
+               ;; Anchor spills onto the main compute chain (right before the final sink stage)
+               ;; so spilled lanes pay real store-to-load reload latency and load/store port traffic.
+               (split (max 1 (1- n)))
+               (prefix (subseq stages 0 split))
+               (suffix (subseq stages split))
+               (anchor (getf (car (last prefix)) :id))
+               (sp-stages nil)
+               (prev anchor))
+          (dotimes (s spill-count)
+            (let ((st-id (intern (format nil "SPILL-ST-~D" s) :keyword))
+                  (ld-id (intern (format nil "SPILL-LD-~D" s) :keyword)))
+              (push (list :id st-id :class :store :deps (and prev (list prev))) sp-stages)
+              (push (list :id ld-id :class :load :deps (list st-id)) sp-stages)
+              (setq prev ld-id)))
+          (let ((new-suffix
+                  (if (and suffix prev)
+                      (cons (let ((first-s (copy-list (car suffix))))
+                              (setf (getf first-s :deps)
+                                    (adjoin prev (copy-list (getf first-s :deps))))
+                              first-s)
+                            (cdr suffix))
+                      suffix)))
+            (append prefix (nreverse sp-stages) new-suffix)))))
+
+  (defun port-regplace-eval (model kernel k &key file-model)
+    "Jointly price K independent lanes of KERNEL on MODEL against vector & GPR register capacities.
+     Injects store+load spill pressure onto the model's execution ports and dependency chains whenever
+     live registers exceed capacity. Returns a plist with :k, :live-vecs, :vec-cap, :live-gprs,
+     :gpr-cap, :vec-spills, :gpr-spills, :spills, :ii-cycles, :port-cycles, :fe-cycles,
+     :cycles-per-item, :uops, :stall-cycles; or NIL if KERNEL is unsupported on MODEL."
+    (when (plusp k)
+      (let* ((vec-cap (portcost-file-capacity model kernel file-model :vec))
+             (gpr-cap (portcost-file-capacity model kernel file-model :gpr))
+             (live-vecs (+ (getf kernel :shared-vectors 0) (* k (getf kernel :vectors 1))))
+             (live-gprs (+ (getf kernel :shared-gprs 2) (* k (getf kernel :gprs 0))))
+             (vec-spills (if (plusp vec-cap) (max 0 (- live-vecs vec-cap)) 0))
+             (gpr-spills (if (plusp gpr-cap) (max 0 (- live-gprs gpr-cap)) 0))
+             (spills (+ vec-spills gpr-spills))
+             (reloads (max 1 (getf kernel :spill-reloads-per-reg 1)))
+             (spill-pairs (* spills reloads))
+             (items (max 1 (* k (getf kernel :items-per-lane 1))))
+             (stages (getf kernel :stages))
+             (fixed-stages (getf kernel :fixed-stages))
+             (port-ops (getf kernel :port-ops))
+             (fixed-port-ops (getf kernel :fixed-port-ops))
+             (mode (getf kernel :schedule-mode :interleaved))
+             (fuse (getf kernel :fuse t))
+             (width (getf kernel :pipe-width))
+             (window (getf kernel :pipe-queue)))
+        (cond
+          (stages
+           ;; Distribute SPILL-PAIRS across lanes so spilling lanes pay both reload latency and port traffic.
+           (let ((all-ops nil)
+                 (offset 0))
+             (dotimes (lane k)
+               (let* ((lane-sp (+ (floor spill-pairs k)
+                                  (if (< lane (mod spill-pairs k)) 1 0)))
+                      (lane-st (portcost-inject-spill-stages stages lane-sp)))
+                 (multiple-value-bind (lane-ops id-map ok)
+                     (portcost-expand-stage-group model lane-st lane offset)
+                   (declare (ignore id-map))
+                   (unless ok (return-from port-regplace-eval nil))
+                   (setq all-ops (nconc all-ops lane-ops))
+                   (incf offset (length lane-ops)))))
+             (when fixed-stages
+               (multiple-value-bind (fix-ops id-map ok)
+                   (portcost-expand-stage-group model fixed-stages :fixed offset)
+                 (declare (ignore id-map))
+                 (unless ok (return-from port-regplace-eval nil))
+                 (setq all-ops (nconc all-ops fix-ops))))
+             (let* ((sched (if (eq mode :interleaved)
+                               (pipeline-schedule-order model all-ops :width width)
+                               all-ops))
+                    (sim (pipeline-simulate model sched :width width :window window :fuse fuse)))
+               (when sim
+                 (let ((ii (max (getf sim :cycles) (getf sim :port-cycles))))
+                   (list :k k
+                         :live-vecs live-vecs :vec-cap vec-cap
+                         :live-gprs live-gprs :gpr-cap gpr-cap
+                         :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                         :ii-cycles ii
+                         :port-cycles (getf sim :port-cycles)
+                         :fe-cycles (getf sim :fe-cycles)
+                         :cycles-per-item (/ ii (float items 1.0d0))
+                         :uops (getf sim :uops)
+                         :stall-cycles (getf sim :stall-cycles)))))))
+          (port-ops
+           (let ((all-ops nil))
+             (dotimes (lane k)
+               (declare (ignore lane))
+               (dolist (op port-ops) (push op all-ops)))
+             (dolist (op fixed-port-ops) (push op all-ops))
+             (dotimes (s spill-pairs)
+               (declare (ignore s))
+               (push :store all-ops)
+               (push :load all-ops))
+             (setq all-ops (nreverse all-ops))
+             (multiple-value-bind (port-cyc p-alist busiest total-uops)
+                 (port-bottleneck-cycles model all-ops :fuse fuse)
+               (declare (ignore p-alist busiest))
+               (when port-cyc
+                 (let* ((disp-w (float (model-pipe-width model width) 1.0d0))
+                        (fe-cyc (/ (float total-uops 1.0d0) disp-w))
+                        (lu-lat (float (max 1 (model-prop model :load-use-latency)) 1.0d0))
+                        (spill-lat (if (plusp spill-pairs)
+                                       (* (float (ceiling spill-pairs k) 1.0d0) (+ 1.0d0 lu-lat))
+                                       0.0d0))
+                        (lat-cyc (+ (* (float (getf kernel :ops 1) 1.0d0)
+                                       (float (getf kernel :latency 0) 1.0d0))
+                                    spill-lat))
+                        (ii (max lat-cyc port-cyc fe-cyc)))
+                   (list :k k
+                         :live-vecs live-vecs :vec-cap vec-cap
+                         :live-gprs live-gprs :gpr-cap gpr-cap
+                         :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                         :ii-cycles ii
+                         :port-cycles port-cyc
+                         :fe-cycles fe-cyc
+                         :cycles-per-item (/ ii (float items 1.0d0))
+                         :uops total-uops
+                         :stall-cycles 0.0d0))))))
+          (t nil)))))
+
+  (defun co-solve-port-regplace (model kernel &key (widths '(1 2 3 4 6 8 10 12 16)) file-model max-spills)
+    "Jointly search unroll/lane count K over WIDTHS against MODEL's execution ports and register-file
+     capacities (or FILE-MODEL from regplace.lisp). Maximizes steady-state throughput (minimizes
+     cycles/item) while accounting for spill store/reload port pressure and latency. When MAX-SPILLS
+     is a non-negative integer, restricts best selection to candidates with spills <= MAX-SPILLS.
+     Returns a plist with :width, :spills, :live-vecs, :vec-cap, :live-gprs, :gpr-cap,
+     :ii-cycles, :port-cycles, :cycles-per-item, :best-zero-spill, :candidates; or NIL."
+    (let ((cands nil)
+          (best nil)
+          (best-zero nil))
+      (dolist (k widths)
+        (let ((ev (port-regplace-eval model kernel k :file-model file-model)))
+          (when ev
+            (push ev cands)
+            (when (and (or (null max-spills) (<= (getf ev :spills) max-spills))
+                       (or (null best)
+                           (< (getf ev :cycles-per-item) (- (getf best :cycles-per-item) +portcost-eps+))
+                           (and (<= (abs (- (getf ev :cycles-per-item) (getf best :cycles-per-item))) +portcost-eps+)
+                                (or (< (getf ev :spills) (getf best :spills))
+                                    (and (= (getf ev :spills) (getf best :spills))
+                                         (< (getf ev :k) (getf best :k)))))))
+              (setq best ev))
+            (when (and (zerop (getf ev :spills))
+                       (or (null best-zero)
+                           (< (getf ev :cycles-per-item) (- (getf best-zero :cycles-per-item) +portcost-eps+))
+                           (and (<= (abs (- (getf ev :cycles-per-item) (getf best-zero :cycles-per-item))) +portcost-eps+)
+                                (< (getf ev :k) (getf best-zero :k)))))
+              (setq best-zero ev)))))
+      (when best
+        (list :width (getf best :k)
+              :spills (getf best :spills)
+              :live-vecs (getf best :live-vecs)
+              :vec-cap (getf best :vec-cap)
+              :live-gprs (getf best :live-gprs)
+              :gpr-cap (getf best :gpr-cap)
+              :ii-cycles (getf best :ii-cycles)
+              :port-cycles (getf best :port-cycles)
+              :cycles-per-item (getf best :cycles-per-item)
+              :best-zero-spill best-zero
+              :candidates (nreverse cands)))))
+
+  ;; ---- Cache-line-aware page-safe tail overread proof and pricing ----
+
+  (defun portcost-pow2-p (n)
+    (and (integerp n) (> n 0) (zerop (logand n (1- n)))))
+
+  (defun cacheline-overread-safe-p (model &key addr (tail-bytes 1) line page (mode :aligned-line) read-width)
+    "Prove whether a cache-line tail overread stays strictly inside the same virtual page on MODEL.
+     Uses MODEL's :dcache-line-bytes (or LINE) and :page-bytes (or PAGE).
+     MODE :aligned-line reads [align-down(addr, line), align-down(addr, line) + line - 1]:
+       since line | page (both powers of 2, line <= page), any aligned line containing a valid byte
+       cannot cross a page boundary and cannot fault on stray/tail bytes.
+     MODE :unaligned-overread reads [addr, addr + read-width - 1] directly and is safe ONLY when
+       ADDR is known and (mod addr page) + read-width <= page.
+     Returns (values safe-p proof-plist)."
+    (let* ((l (or line (model-prop model :dcache-line-bytes)))
+           (p (or page (model-prop model :page-bytes)))
+           (rw (or read-width l)))
+      (cond
+        ((or (not (integerp tail-bytes)) (<= tail-bytes 0))
+         (values nil (list :safe nil :reason :empty-tail :mode mode :line l :page p)))
+        ((or (not (portcost-pow2-p l)) (not (portcost-pow2-p p)) (> l p))
+         (values nil (list :safe nil :reason :bad-geometry :mode mode :line l :page p)))
+        ((eq mode :aligned-line)
+         (if (null addr)
+             ;; Universal proof: for all aligned base a0 = align-down(addr, L), (a0 mod P) <= P - L,
+             ;; so (a0 mod P) + L - 1 <= P - 1 < P.
+             (values t (list :safe t :reason :same-page-aligned-universal :mode mode
+                             :line l :page p :spans-lines (if (<= tail-bytes l) 1 (ceiling tail-bytes l))))
+             (let* ((a0 (logand addr (lognot (1- l))))
+                    (loff (mod addr l))
+                    (poff (mod a0 p))
+                    (end-poff (+ poff (1- l)))
+                    (same-page (and (= (floor a0 p) (floor addr p))
+                                    (= (floor (+ a0 (1- l)) p) (floor addr p))
+                                    (< end-poff p)))
+                    (spans (ceiling (+ loff tail-bytes) l)))
+               (values same-page
+                       (list :safe same-page
+                             :reason (if same-page :same-page-aligned :crosses-page)
+                             :mode mode :line l :page p
+                             :aligned-base a0 :line-offset loff
+                             :page-offset poff :end-page-offset end-poff
+                             :spans-lines spans)))))
+        ((eq mode :unaligned-overread)
+         (cond
+           ((null addr)
+            (values nil (list :safe nil :reason :unknown-alignment :mode mode :line l :page p :read-width rw)))
+           ((or (not (integerp rw)) (< rw tail-bytes) (> rw p))
+            (values nil (list :safe nil :reason :bad-geometry :mode mode :line l :page p :read-width rw)))
+           (t
+            (let* ((poff (mod addr p))
+                   (end-poff (+ poff (1- rw)))
+                   (same-page (< end-poff p)))
+              (values same-page
+                      (list :safe same-page
+                            :reason (if same-page :same-page-unaligned :crosses-page)
+                            :mode mode :line l :page p :read-width rw
+                            :page-offset poff :end-page-offset end-poff
+                            :spans-lines (ceiling (+ (mod addr l) rw) l)))))))
+        (t
+         (values nil (list :safe nil :reason :bad-mode :mode mode :line l :page p))))))
+
+  (defun portcost-build-overread-ops (model spans-lines aligned-p)
+    "Build arch-neutral op DAG for a masked cache-line overread (0 branches)."
+    (let ((stages
+            (cond
+              ((and aligned-p (<= spans-lines 1))
+               '((:id :mask-addr :class :alu)
+                 (:id :shift-amt :class :alu)
+                 (:id :ld        :class :load :deps (:mask-addr))
+                 (:id :align     :class :vec-shuffle :deps (:ld :shift-amt))
+                 (:id :mask      :class :vec-alu :deps (:align))))
+              (aligned-p
+               '((:id :mask-addr :class :alu)
+                 (:id :next-addr :class :alu :deps (:mask-addr))
+                 (:id :shift-amt :class :alu)
+                 (:id :ld0       :class :load :deps (:mask-addr))
+                 (:id :ld1       :class :load :deps (:next-addr))
+                 (:id :align     :class :vec-shuffle :deps (:ld0 :ld1 :shift-amt))
+                 (:id :mask      :class :vec-alu :deps (:align))))
+              (t
+               '((:id :ld   :class :load)
+                 (:id :mask :class :vec-alu :deps (:ld)))))))
+      (expand-pipeline-lanes model stages 1 :order :naive)))
+
+  (defun portcost-build-scalar-tail-ops (model tail-bytes)
+    "Build arch-neutral op DAG for a branchy binary-chunk scalar tail and return (values ops n-branches)."
+    (let* ((n-chunks (max 1 (logcount tail-bytes)))
+           (n-branches (max 1 (integer-length tail-bytes)))
+           (stages nil)
+           (prev nil))
+      ;; Length-dispatch branches + chunk loads and merges (respecting :macro-fusion on cmp+branch).
+      (dotimes (b n-branches)
+        (let ((c-id (intern (format nil "TAIL-CMP-~D" b) :keyword))
+              (b-id (intern (format nil "TAIL-BR-~D" b) :keyword)))
+          (push (list :id c-id :class :cmp :deps (and prev (list prev))) stages)
+          (push (list :id b-id :class :branch :deps (list c-id)) stages)
+          (setq prev b-id)
+          (when (< b n-chunks)
+            (let ((l-id (intern (format nil "TAIL-LD-~D" b) :keyword))
+                  (m-id (intern (format nil "TAIL-MRG-~D" b) :keyword)))
+              (push (list :id l-id :class :load :deps (list b-id)) stages)
+              (push (list :id m-id :class :alu :deps (list l-id)) stages)
+              (setq prev m-id)))))
+      (values (expand-pipeline-lanes model (nreverse stages) 1 :order :naive) n-branches)))
+
+  (defun tail-strategy-cost (model tail-bytes &key addr line page (mode :aligned-line) read-width
+                                                   (mispredict-rate 0.25d0))
+    "Prove page safety and compare masked cache-line overread vs branchy scalar tail on MODEL.
+     Chooses :overread ONLY when CACHELINE-OVERREAD-SAFE-P proves page safety AND the port/pipeline
+     solver prices :overread strictly cheaper than :scalar-tail.
+     Returns a plist with :strategy (:overread or :scalar-tail), :safe-p, :proof,
+     :overread-cycles, :scalar-cycles, :saved-cycles, :overread-uops, :scalar-uops, :scalar-branches."
+    (multiple-value-bind (safe-p proof)
+        (cacheline-overread-safe-p model :addr addr :tail-bytes tail-bytes
+                                         :line line :page page :mode mode :read-width read-width)
+      (multiple-value-bind (sc-ops n-br) (portcost-build-scalar-tail-ops model (max 1 tail-bytes))
+        (unless sc-ops (return-from tail-strategy-cost nil))
+        (let* ((sc-sim (pipeline-simulate model sc-ops :fuse t))
+               (taken-pen (float (model-prop model :taken-branch-penalty) 1.0d0))
+               (misp-pen (* (float mispredict-rate 1.0d0) (float (model-prop model :mispredict) 1.0d0)))
+               (sc-cyc (+ (getf sc-sim :cycles) (* (float n-br 1.0d0) taken-pen) misp-pen))
+               (ov-ops (and safe-p
+                            (portcost-build-overread-ops model
+                                                         (or (getf proof :spans-lines) 1)
+                                                         (eq mode :aligned-line))))
+               (ov-sim (and ov-ops (pipeline-simulate model ov-ops :fuse t)))
+               (ov-cyc (and ov-sim (getf ov-sim :cycles)))
+               (choose-ov (and safe-p ov-cyc (< ov-cyc (- sc-cyc +portcost-eps+)))))
+          (list :strategy (if choose-ov :overread :scalar-tail)
+                :safe-p safe-p
+                :proof proof
+                :overread-cycles ov-cyc
+                :scalar-cycles sc-cyc
+                :saved-cycles (if choose-ov (- sc-cyc ov-cyc) 0.0d0)
+                :overread-uops (and ov-sim (getf ov-sim :uops))
+                :scalar-uops (getf sc-sim :uops)
+                :scalar-branches n-br)))))
+
+  ;; ---- I-Cache / Uop-Cache hot-section (.stext) placement descriptor ----
+
+  (defun hot-section-placement (model kernel &key (k 1) (pad 0)
+                                                  (icache-budget-frac 0.25d0)
+                                                  (uop-budget-frac 0.50d0)
+                                                  (hot-p t))
+    "Decide whether KERNEL at width K fits tightly inside MODEL's decoded uop-cache/loop-buffer
+     and L1 instruction cache budgets, returning a hot-section placement descriptor.
+     Uses MODEL's :icache-bytes, :l1i-line, :uop-cache-uops, :loop-buffer-size, and :hot-section-name
+     (default \".stext\", overridable per model or kernel for ABI-specific section names)."
+    (let* ((branch (getf kernel :branch-bytes 0))
+           (loop-bytes (+ pad (* k (getf kernel :bytes 0)) (getf kernel :fixed-bytes 0) branch))
+           (br-uops (if (getf kernel :cmp-branch-backedge)
+                        (if (model-prop model :macro-fusion) 1 2)
+                        (getf kernel :branch-uops 1)))
+           (stages (getf kernel :stages))
+           (loop-uops
+             (if stages
+                 (let ((ops (expand-pipeline-lanes model stages k
+                                                   :fixed-stages (getf kernel :fixed-stages)
+                                                   :order :naive)))
+                   (if ops
+                       (multiple-value-bind (fops fcnt) (macro-fuse-ops model ops)
+                         (declare (ignore fcnt))
+                         (let ((sum 0))
+                           (dolist (op fops sum) (incf sum (getf op :uops 1)))))
+                       (+ (* k (getf kernel :uops 0)) (getf kernel :fixed-uops 0)
+                          (if (plusp branch) br-uops 0))))
+                 (+ (* k (getf kernel :uops 0)) (getf kernel :fixed-uops 0)
+                    (if (plusp branch) br-uops 0))))
+           (icache-bytes (model-prop model :icache-bytes))
+           (icache-line (model-prop model :l1i-line))
+           (icache-lines (if (and (plusp icache-line) (plusp loop-bytes))
+                             (ceiling loop-bytes icache-line)
+                             0))
+           (icache-budget (if (plusp icache-bytes)
+                              (max 1 (floor (* (float icache-bytes 1.0d0) (float icache-budget-frac 1.0d0))))
+                              0))
+           (fits-icache (or (zerop icache-bytes) (<= loop-bytes icache-budget)))
+           (uop-cache (model-prop model :uop-cache-uops))
+           (loop-buf (model-prop model :loop-buffer-size))
+           (uop-tier (cond ((plusp uop-cache) :uop-cache)
+                           ((plusp loop-buf) :loop-buffer)
+                           (t :icache-only)))
+           (uop-budget (cond ((plusp uop-cache)
+                              (max 1 (floor (* (float uop-cache 1.0d0) (float uop-budget-frac 1.0d0)))))
+                             ((plusp loop-buf) loop-buf)
+                             (t 0)))
+           (fits-uop (or (eq uop-tier :icache-only) (<= loop-uops uop-budget)))
+           (hot-sec (or (getf kernel :hot-section-name) (model-prop model :hot-section-name)))
+           (cold-sec (or (getf kernel :cold-section-name) ".text"))
+           (align-win (model-prop model :branch-align-window))
+           (align-bytes (max 16 align-win (if (plusp icache-line) (min 32 icache-line) 16)))
+           (place-hot (and hot-p (plusp loop-bytes) fits-icache fits-uop))
+           (reason (cond
+                     ((not hot-p) :not-hot)
+                     ((not (plusp loop-bytes)) :empty)
+                     (place-hot :fits-hot)
+                     ((and (not fits-icache) (not fits-uop)) :exceeds-both)
+                     ((not fits-icache) :exceeds-icache)
+                     ((eq uop-tier :loop-buffer) :exceeds-loop-buffer)
+                     (t :exceeds-uop-cache))))
+      (list :placement (if place-hot :hot :cold)
+            :section (if place-hot hot-sec cold-sec)
+            :reason reason
+            :loop-bytes loop-bytes
+            :icache-bytes icache-bytes
+            :icache-budget icache-budget
+            :icache-lines icache-lines
+            :fits-icache fits-icache
+            :loop-uops loop-uops
+            :uop-tier uop-tier
+            :uop-budget uop-budget
+            :fits-uop fits-uop
+            :align-bytes align-bytes))))

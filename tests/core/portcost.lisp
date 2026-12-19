@@ -218,4 +218,161 @@
 (assert-near (loop-port-cycles :znver4 '(("FP0 FP1" 2.0) ("FP1 FP2" 2.0) ("FP2 FP3" 2.0)) 1)
              3.0d0 "znver4 3-way overlapping loop-port-cycles exact Hall")
 
+;;; 5. Co-solving port scheduling + regplace spill reduction (16-reg vs 32-reg files).
+(defparameter *regplace-co-kernel*
+  (list :stages *stream-vec-stages*
+        :fixed-stages *loop-backedge-stages*
+        :vectors 2 :shared-vectors 4 :gprs 0 :shared-gprs 3
+        :spill-reloads-per-reg 2
+        :bytes 40 :fixed-bytes 16 :branch-bytes 4 :use-model-regfile t))
+
+(dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+  (let* ((sol (co-solve-port-regplace m *regplace-co-kernel* :widths '(1 2 4 6 8 12)))
+         (ev6 (port-regplace-eval m *regplace-co-kernel* 6))
+         (ev8 (port-regplace-eval m *regplace-co-kernel* 8))
+         (vcap (model-prop m :vector-regs)))
+    (unless (and sol ev6 ev8 (= (getf sol :spills) 0))
+      (error "co-solve-port-regplace failed on ~S: sol=~S" m sol))
+    (if (= vcap 16)
+        ;; 16-reg files clamp at k<=6 (0 spills); k=8 overflows by 4 regs and runs slower per item.
+        (unless (and (<= (getf sol :width) 6)
+                     (= (getf ev6 :spills) 0)
+                     (= (getf ev8 :spills) 4)
+                     (> (getf ev8 :cycles-per-item) (getf ev6 :cycles-per-item)))
+          (error "16-reg spill cliff failed on ~S: sol=~S ev6=~S ev8=~S" m sol ev6 ev8))
+        ;; 32-reg files fit k=8 and k=12 with 0 spills and pick wider k >= 8.
+        (unless (and (>= (getf sol :width) 8)
+                     (= (getf ev8 :spills) 0))
+          (error "32-reg wide unlock failed on ~S: sol=~S ev8=~S" m sol ev8)))
+    (format t "CO-SOLVE ~S vregs=~D best-k=~D spills=~D cpi-x100=~D k6-cpi-x100=~D k8-spills=~D k8-cpi-x100=~D~%"
+            m vcap (getf sol :width) (getf sol :spills)
+            (round (* 100.0d0 (getf sol :cycles-per-item)))
+            (round (* 100.0d0 (getf ev6 :cycles-per-item)))
+            (getf ev8 :spills)
+            (round (* 100.0d0 (getf ev8 :cycles-per-item))))))
+
+;; Apples-to-apples 16-reg vs 32-reg comparison via regplace.lisp host-file-model on :znver4.
+(let* ((fm16 (make-host-file-model
+              :name :vec16
+              :files (list (make-regfile-spec :name :vec :width 128
+                                              :regs (loop for i below 16 collect i))
+                           (make-regfile-spec :name :gpr :width 64
+                                              :regs (loop for i below 14 collect i)))))
+       (fm32 (make-host-file-model
+              :name :vec32
+              :files (list (make-regfile-spec :name :vec :width 128
+                                              :regs (loop for i below 32 collect i))
+                           (make-regfile-spec :name :gpr :width 64
+                                              :regs (loop for i below 14 collect i)))))
+       (s16 (co-solve-port-regplace :znver4 *regplace-co-kernel* :widths '(1 2 4 6 8 12) :file-model fm16))
+       (s16z (co-solve-port-regplace :znver4 *regplace-co-kernel* :widths '(1 2 4 6 8 12) :file-model fm16 :max-spills 0))
+       (s32 (co-solve-port-regplace :znver4 *regplace-co-kernel* :widths '(1 2 4 6 8 12) :file-model fm32)))
+  (unless (and (> (getf s16 :spills) 0)
+               (= (getf s16z :spills) 0) (<= (getf s16z :width) 6)
+               (= (getf s32 :spills) 0) (>= (getf s32 :width) 12)
+               (< (getf s32 :cycles-per-item) (getf s16 :cycles-per-item))
+               (< (getf s32 :cycles-per-item) (getf s16z :cycles-per-item)))
+    (error "16-vs-32 regplace file-model comparison failed: s16=~S s16z=~S s32=~S" s16 s16z s32))
+  (format t "REGFILE-CMP :ZNVER4 16reg-unclamped-k=~D(spills=~D,cpi-x100=~D) 16reg-0spill-k=~D(cpi-x100=~D) 32reg-k=~D(spills=~D,cpi-x100=~D)~%"
+          (getf s16 :width) (getf s16 :spills) (round (* 100.0d0 (getf s16 :cycles-per-item)))
+          (getf s16z :width) (round (* 100.0d0 (getf s16z :cycles-per-item)))
+          (getf s32 :width) (getf s32 :spills) (round (* 100.0d0 (getf s32 :cycles-per-item)))))
+
+;; :use-model-regfile integration in choose-loop-plan: 16-reg skl clamps below 32-reg znver4.
+(multiple-value-bind (k-skl pad-skl st-skl c-skl)
+    (choose-loop-plan :skl (list (list* :strategy :rf-loop *regplace-co-kernel*)))
+  (declare (ignore pad-skl st-skl c-skl))
+  (multiple-value-bind (k-z4 pad-z4 st-z4 c-z4)
+      (choose-loop-plan :znver4 (list (list* :strategy :rf-loop *regplace-co-kernel*)))
+    (declare (ignore pad-z4 st-z4 c-z4))
+    (unless (and (<= k-skl 4) (>= k-z4 8))
+      (error "use-model-regfile width mismatch: skl=~S znver4=~S" k-skl k-z4))))
+
+;;; 6. Cache-line-aware page-safe tail overread proof & pricing across all 7 CPU models.
+(defmodel page16k-cpu :family example :cache-line 64 :page-bytes 16384 :load-use-latency 4
+  :mispredict 12 :taken-branch-penalty 1 :ports ("A0" "L0" "V0" "B0") :pipe-width 4 :macro-fusion t
+  :port-classes ((:alu 1 1 1 ("A0")) (:cmp 1 1 1 ("A0") :fusible :branch)
+                 (:load 4 1 1 ("L0")) (:vec-shuffle 2 1 1 ("V0"))
+                 (:vec-alu 1 1 1 ("V0")) (:branch 1 1 1 ("B0"))))
+
+;; 16 KiB page boundary checks: 4090+16 stays in 16 KiB page, 16378+16 crosses 16 KiB page.
+(multiple-value-bind (ok1 p1)
+    (cacheline-overread-safe-p :page16k-cpu :addr 4090 :tail-bytes 6 :mode :unaligned-overread :read-width 16)
+  (multiple-value-bind (ok2 p2)
+      (cacheline-overread-safe-p :page16k-cpu :addr 16378 :tail-bytes 6 :mode :unaligned-overread :read-width 16)
+    (unless (and ok1 (not ok2) (eq (getf p2 :reason) :crosses-page))
+      (error "16 KiB page boundary proof failed: ~S ~S" p1 p2))))
+
+(dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+  ;; Aligned cache-line read at end of 4 KiB page (addr=4090, a0=4032..4095) is proven safe.
+  (multiple-value-bind (safe-al proof-al)
+      (cacheline-overread-safe-p m :addr 4090 :tail-bytes 6 :mode :aligned-line)
+    (unless (and safe-al (= (getf proof-al :aligned-base) 4032)
+                 (= (getf proof-al :end-page-offset) 4095))
+      (error "aligned end-of-page proof failed on ~S: ~S" m proof-al)))
+  ;; Unaligned page-crossing read at addr=4090, width=16 MUST be rejected and fall back to :scalar-tail.
+  (let ((bad (tail-strategy-cost m 6 :addr 4090 :mode :unaligned-overread :read-width 16)))
+    (unless (and (not (getf bad :safe-p))
+                 (eq (getf bad :strategy) :scalar-tail)
+                 (eq (getf (getf bad :proof) :reason) :crosses-page))
+      (error "unaligned page-crossing read not rejected on ~S: ~S" m bad)))
+  ;; Variable-length 13-byte tail: aligned page-safe overread wins strictly over branchy scalar tail.
+  (let ((ov (tail-strategy-cost m 13 :addr 4070 :mode :aligned-line :mispredict-rate 0.25d0)))
+    (unless (and (getf ov :safe-p) (eq (getf ov :strategy) :overread)
+                 (> (getf ov :saved-cycles) 0.0d0))
+      (error "expected page-safe overread win on ~S: ~S" m ov))
+    (format t "TAIL ~S len=13 strat=~S overread-x10=~D scalar-x10=~D saved-x10=~D~%"
+            m (getf ov :strategy)
+            (round (* 10.0d0 (getf ov :overread-cycles)))
+            (round (* 10.0d0 (getf ov :scalar-cycles)))
+            (round (* 10.0d0 (getf ov :saved-cycles))))))
+
+;; Predictable 1-byte tail on core2 (expensive 3-uop shuffle, 0 mispredict): solver picks :scalar-tail!
+(let ((tiny (tail-strategy-cost :core2 1 :addr 64 :mode :aligned-line :mispredict-rate 0.0d0)))
+  (unless (and (getf tiny :safe-p) (eq (getf tiny :strategy) :scalar-tail)
+               (< (getf tiny :scalar-cycles) (getf tiny :overread-cycles)))
+    (error "expected scalar-tail win for predictable 1-byte tail on core2: ~S" tiny))
+  (format t "TAIL-TINY :CORE2 len=1 strat=~S overread-x10=~D scalar-x10=~D~%"
+          (getf tiny :strategy)
+          (round (* 10.0d0 (getf tiny :overread-cycles)))
+          (round (* 10.0d0 (getf tiny :scalar-cycles)))))
+
+;;; 7. I-Cache / Uop-Cache hot-section (.stext) placement across all 7 CPU models.
+(let ((compact '(:bytes 12 :uops 2 :fixed-bytes 12 :fixed-uops 1 :branch-bytes 4 :cmp-branch-backedge t))
+      (medium  '(:bytes 60 :uops 14 :fixed-bytes 28 :fixed-uops 6 :branch-bytes 4 :cmp-branch-backedge t))
+      (bloated '(:bytes 1520 :uops 128 :fixed-bytes 120 :fixed-uops 16 :branch-bytes 8 :cmp-branch-backedge t)))
+  (dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+    (let ((p-small (hot-section-placement m compact :k 6))
+          (p-med   (hot-section-placement m medium  :k 8))
+          (p-big   (hot-section-placement m bloated :k 8)))
+      ;; Compact fits .stext on every CPU model.
+      (unless (and (eq (getf p-small :placement) :hot)
+                   (string= (getf p-small :section) ".stext")
+                   (eq (getf p-small :reason) :fits-hot))
+        (error "compact hot placement failed on ~S: ~S" m p-small))
+      ;; Medium overflows tiny loop-buffer cores (core2=18, a57=16), fits uop-cache/icache-only cores.
+      (if (member m '(:core2 :a57))
+          (unless (and (eq (getf p-med :placement) :cold)
+                       (eq (getf p-med :reason) :exceeds-loop-buffer))
+            (error "medium loop-buffer overflow expected on ~S: ~S" m p-med))
+          (unless (and (eq (getf p-med :placement) :hot)
+                       (string= (getf p-med :section) ".stext"))
+            (error "medium hot placement expected on ~S: ~S" m p-med)))
+      ;; Bloated overflows L1i/uop-cache on all 32 KiB L1i and <=1536 uop-cache models; g4 (64 KiB L1i, 25%=16384) fits bytes.
+      (unless (if (eq m :g4)
+                  (eq (getf p-big :placement) :hot)
+                  (eq (getf p-big :placement) :cold))
+        (error "bloated hot-section classification unexpected on ~S: ~S" m p-big))
+      (format t "HOTSEC ~S tier=~S small=~A(~A) med=~A(~A) big=~A(~A)~%"
+              m (getf p-small :uop-tier)
+              (getf p-small :section) (getf p-small :reason)
+              (getf p-med :section) (getf p-med :reason)
+              (getf p-big :section) (getf p-big :reason))))
+  ;; Cold flag and ABI-parametric section override.
+  (let ((cold (hot-section-placement :znver4 compact :k 6 :hot-p nil))
+        (abi-sec (hot-section-placement :znver4 (list* :hot-section-name "__TEXT,__stext" compact) :k 6)))
+    (unless (and (eq (getf cold :placement) :cold) (string= (getf cold :section) ".text")
+                 (eq (getf abi-sec :placement) :hot) (string= (getf abi-sec :section) "__TEXT,__stext"))
+      (error "hot-section cold/ABI override failed: ~S ~S" cold abi-sec))))
+
 (format t "portcost ok~%")

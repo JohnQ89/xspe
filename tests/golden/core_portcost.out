@@ -25,5 +25,28 @@ PLAN-VEC :CORE2 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=638 naive-x100=825
 PLAN-VEC :A57 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=500 naive-x100=988
 PLAN-VEC :A78C strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=450 naive-x100=662
 PLAN-VEC :G4 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=362 naive-x100=550
+CO-SOLVE :ZNVER4 vregs=32 best-k=12 spills=0 cpi-x100=258 k6-cpi-x100=433 k8-spills=0 k8-cpi-x100=338
+CO-SOLVE :ZNVER5 vregs=32 best-k=12 spills=0 cpi-x100=258 k6-cpi-x100=450 k8-spills=0 k8-cpi-x100=350
+CO-SOLVE :SKL vregs=16 best-k=6 spills=0 cpi-x100=500 k6-cpi-x100=500 k8-spills=4 k8-cpi-x100=512
+CO-SOLVE :CORE2 vregs=16 best-k=6 spills=0 cpi-x100=650 k6-cpi-x100=650 k8-spills=4 k8-cpi-x100=725
+CO-SOLVE :A57 vregs=32 best-k=12 spills=0 cpi-x100=475 k6-cpi-x100=517 k8-spills=0 k8-cpi-x100=488
+CO-SOLVE :A78C vregs=32 best-k=12 spills=0 cpi-x100=408 k6-cpi-x100=467 k8-spills=0 k8-cpi-x100=438
+CO-SOLVE :G4 vregs=32 best-k=12 spills=0 cpi-x100=258 k6-cpi-x100=450 k8-spills=0 k8-cpi-x100=350
+REGFILE-CMP :ZNVER4 16reg-unclamped-k=12(spills=12,cpi-x100=383) 16reg-0spill-k=6(cpi-x100=433) 32reg-k=12(spills=0,cpi-x100=258)
+TAIL :ZNVER4 len=13 strat=:OVERREAD overread-x10=70 scalar-x10=262 saved-x10=192
+TAIL :ZNVER5 len=13 strat=:OVERREAD overread-x10=90 scalar-x10=262 saved-x10=172
+TAIL :SKL len=13 strat=:OVERREAD overread-x10=80 scalar-x10=300 saved-x10=220
+TAIL :CORE2 len=13 strat=:OVERREAD overread-x10=70 scalar-x10=208 saved-x10=138
+TAIL :A57 len=13 strat=:OVERREAD overread-x10=100 scalar-x10=265 saved-x10=165
+TAIL :A78C len=13 strat=:OVERREAD overread-x10=90 scalar-x10=255 saved-x10=165
+TAIL :G4 len=13 strat=:OVERREAD overread-x10=90 scalar-x10=255 saved-x10=165
+TAIL-TINY :CORE2 len=1 strat=:SCALAR-TAIL overread-x10=70 scalar-x10=50
+HOTSEC :ZNVER4 tier=:UOP-CACHE small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.text(EXCEEDS-ICACHE)
+HOTSEC :ZNVER5 tier=:UOP-CACHE small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.text(EXCEEDS-ICACHE)
+HOTSEC :SKL tier=:UOP-CACHE small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.text(EXCEEDS-BOTH)
+HOTSEC :CORE2 tier=:LOOP-BUFFER small=.stext(FITS-HOT) med=.text(EXCEEDS-LOOP-BUFFER) big=.text(EXCEEDS-BOTH)
+HOTSEC :A57 tier=:LOOP-BUFFER small=.stext(FITS-HOT) med=.text(EXCEEDS-LOOP-BUFFER) big=.text(EXCEEDS-LOOP-BUFFER)
+HOTSEC :A78C tier=:UOP-CACHE small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.text(EXCEEDS-UOP-CACHE)
+HOTSEC :G4 tier=:ICACHE-ONLY small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.stext(FITS-HOT)
 portcost ok
 [exit 0]

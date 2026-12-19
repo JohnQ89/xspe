@@ -54,7 +54,7 @@
   :wide-pipe-mode :none :wide-freq-penalty 0.0
   ;; Cortex-A57 SOG Table 3-1: 3-wide decode/dispatch, 8 execution pipes (crypto on F0, permute on F1).
   :ports ("B" "I0" "I1" "M" "L" "S" "F0" "F1")
-  :pipe-width 3 :pipe-queue 12 :macro-fusion t
+  :pipe-width 3 :pipe-queue 12 :macro-fusion t :vector-regs 32 :gpr-regs 31
   :port-classes ((:alu 1 0.5 1 ("I0" "I1"))
                  (:cmp 1 0.5 1 ("I0" "I1") :fusible :branch)
                  (:load 4 1 1 ("L"))

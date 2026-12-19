@@ -555,9 +555,18 @@
      :table-bytes is shared, :data-bytes private per lane. PAD precedes entry.
      :branch-bytes zero omits the backedge, :mispredict-rate is per iteration.
      :refill-cycles defaults to load-use latency as a proxy for line pressure."
-    (when (and (plusp k) (getf kernel :bytes)
-               (<= (* k (getf kernel :vectors 0)) (getf kernel :vector-budget 0))
-               (<= (* k (getf kernel :gprs 0)) (getf kernel :gpr-budget 0)))
+    (let* ((use-rf (getf kernel :use-model-regfile))
+           (vbudget (or (getf kernel :vector-budget)
+                        (if use-rf
+                            (max 0 (- (model-prop model :vector-regs) (getf kernel :shared-vectors 0)))
+                            0)))
+           (gbudget (or (getf kernel :gpr-budget)
+                        (if use-rf
+                            (max 0 (- (model-prop model :gpr-regs) (getf kernel :shared-gprs 2)))
+                            0))))
+      (when (and (plusp k) (getf kernel :bytes)
+                 (<= (* k (getf kernel :vectors 0)) vbudget)
+                 (<= (* k (getf kernel :gprs 0)) gbudget))
       (let* ((props (find-model model))
              (branch (getf kernel :branch-bytes 0))
              (body (+ (* k (getf kernel :bytes)) (getf kernel :fixed-bytes 0) branch))
@@ -611,7 +620,7 @@
         (when work
           (/ (+ work decode backedge
                 (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
-             (float items))))))
+             (float items)))))))
 
   (defvar *loop-work-memo* nil
     "Per-CHOOSE-LOOP-PLAN memo table ((kernel . k) -> work) so padding sweeps do not recompute pipeline schedules.")
