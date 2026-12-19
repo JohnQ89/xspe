@@ -1226,7 +1226,7 @@
   (defun mentions-p (form syms)
     "does FORM name one of SYMS (outside a quote)? -> its tail of SYMS"
     (if (and *mentions-memo* (consp form) (not (eq (car form) 'quote)))
-        (let* ((key (if (and (consp syms) (null (cdr syms)) (car syms)) (car syms) syms))
+        (let* ((key (if (and (consp syms) (null (cdr syms)) (symbolp (car syms))) (car syms) syms))
                (kept (gethash form *mentions-memo*))
                (hit (assoc key kept :test #'equal)))
           (if hit (and (cdr hit) (nthcdr (cdr hit) syms))
@@ -1240,8 +1240,8 @@
         (mentions-p-1 form syms)))
 
   (defun mentions-p-1 (form syms)
-    "MENTIONS-P, without the memo"
-    (let ((seen nil) (n 0))
+    "MENTIONS-P, without the memo (matches symbol or cons keys over a shared DAG)"
+    (let ((seen nil) (n 0) (has-cons (some #'consp syms)))
       (labels ((walk (form)
                  (cond ((symbolp form) (member form syms))
                        ((consp form)
@@ -1250,7 +1250,7 @@
                               (t (when (and (null seen) (> (setq n (1+ n)) 64))
                                    (setq seen (make-hash-table :test 'eq)))
                                  (when seen (setf (gethash form seen) t))
-                                 (some #'walk form))))
+                                 (or (and has-cons (member form syms :test #'equal)) (some #'walk form)))))
                        (t nil))))
         (walk form))))
 
