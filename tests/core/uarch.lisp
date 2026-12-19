@@ -187,4 +187,26 @@
       (error "expected loop-512 cost znver5 < skl < znver4 < core2, got ~,2F ~,2F ~,2F ~,2F"
              c-z5 c-skl c-z4 c-c2))))
 
+;;; 7. Whole-core wide-pipe effective cycles (scalar downclock + frequency-license transition).
+(multiple-value-bind (t-z5 pf-z5 fm-z5 m-z5 ta-z5)
+    (uarch-wide-effective-cycles :znver5 10.0d0 512 :scalar-cycles 16.0d0 :transition-cycles 240.0d0 :loop-iters 4)
+  (declare (ignore pf-z5 m-z5))
+  (multiple-value-bind (t-skl512 pf-s fm-s m-s ta-s)
+      (uarch-wide-effective-cycles :skl 10.0d0 512 :scalar-cycles 16.0d0 :transition-cycles 240.0d0 :loop-iters 4)
+    (declare (ignore pf-s m-s))
+    (multiple-value-bind (t-skl256 pf-s2 fm-s2 m-s2 ta-s2)
+        (uarch-wide-effective-cycles :skl 10.0d0 256 :scalar-cycles 16.0d0 :transition-cycles 240.0d0 :loop-iters 4)
+      (declare (ignore pf-s2 m-s2))
+      (uarch-assert-near fm-z5 1.0d0 "znver5 512b zero downclock")
+      (uarch-assert-near ta-z5 0.0d0 "znver5 zero transition amort")
+      (uarch-assert-near t-z5 26.0d0 "znver5 512b total")
+      (uarch-assert-near fm-s (/ 1.0d0 0.85d0) "skl 512b downclock")
+      (uarch-assert-near ta-s 60.0d0 "skl 512b transition amort")
+      (uarch-assert-near fm-s2 1.0d0 "skl 256b zero downclock")
+      (uarch-assert-near ta-s2 0.0d0 "skl 256b zero transition")
+      (unless (< t-z5 t-skl512) (error "znver5 512b should beat skl 512b"))
+      (unless (< (/ t-skl256 2.0d0) (/ t-skl512 4.0d0))
+        (error "short mixed loop on skl: 256b (~,2F/2) should beat downclocked 512b (~,2F/4)"
+               t-skl256 t-skl512)))))
+
 (format t "uarch ok~%")

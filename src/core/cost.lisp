@@ -616,9 +616,33 @@
                      (t
                       (let ((port-cyc (loop-port-cycles model (getf kernel :port-ops) k)))
                         (max (or base-work 0) port-cyc)))))
-             (items (* k (getf kernel :items-per-lane 1))))
+             (items (* k (getf kernel :items-per-lane 1)))
+             (uarch-extra
+               (if (and work (fboundp 'uarch-loop-penalty-cycles)
+                        (or (getf kernel :include-uarch)
+                            (getf kernel :wide-bits)
+                            (getf kernel :store-fwd)
+                            (getf kernel :bypass)))
+                   (let* ((uspec (list :base-cycles work
+                                       :uops (max 1 (round (/ (float uops 1.0d0) (float k 1.0d0))))
+                                       :int-defs (getf kernel :int-defs 0)
+                                       :vec-defs (getf kernel :vec-defs 0)
+                                       :loads (getf kernel :loads 0)
+                                       :stores (getf kernel :stores 0)
+                                       :int-live (getf kernel :live-int 0)
+                                       :vec-live (getf kernel :live-vec 0)
+                                       :crossings (getf kernel :bypass)
+                                       :forwarding (getf kernel :store-fwd)
+                                       :wide-fraction (getf kernel :wide-fraction 1.0d0)))
+                          (adj (funcall 'uarch-loop-penalty-cycles model uspec
+                                        :unroll k
+                                        :live-iters (getf kernel :uarch-live-iters 2)
+                                        :width-bits (getf kernel :wide-bits 128)
+                                        :base-width (getf kernel :base-width 256))))
+                     (- adj work))
+                   0.0d0)))
         (when work
-          (/ (+ work decode backedge
+          (/ (+ work uarch-extra decode backedge
                 (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
              (float items)))))))
 

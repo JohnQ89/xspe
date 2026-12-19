@@ -26,7 +26,7 @@
   (export '(uarch-prop uarch-model-params
             uarch-window-stall-cycles uarch-bypass-penalty
             uarch-store-forward-cycles uarch-wide-pipe-factor
-            uarch-loop-penalty-cycles))
+            uarch-wide-effective-cycles uarch-loop-penalty-cycles))
 
   (defconstant +uarch-eps+ 1.0d-9)
 
@@ -232,6 +232,25 @@
                       (/ 1.0d0 (- 1.0d0 (* frac fpen)))
                       1.0d0)))
             (values (* pipe-factor freq-mult) pipe-factor freq-mult mode)))))
+
+  (defun uarch-wide-effective-cycles (model base-cycles width-bits
+                                      &key (base-width 256) (wide-fraction 1.0d0)
+                                           (scalar-cycles 0.0d0) (transition-cycles 0.0d0)
+                                           (loop-iters 1))
+    "Scale vector BASE-CYCLES by pipe-factor * freq-mult, concurrent SCALAR-CYCLES by freq-mult,
+     and amortize TRANSITION-CYCLES across LOOP-ITERS when frequency downclocking is active.
+     Returns (values total-cycles pipe-factor freq-mult mode transition-amort)."
+    (multiple-value-bind (wide-eff pipe-fac freq-mult mode)
+        (uarch-wide-pipe-factor model width-bits :base-width base-width :wide-fraction wide-fraction)
+      (let* ((base (uarch-nonneg-float base-cycles 0.0d0))
+             (scal (uarch-nonneg-float scalar-cycles 0.0d0))
+             (trans (uarch-nonneg-float transition-cycles 0.0d0))
+             (iters (max 1 (round (or loop-iters 1))))
+             (trans-amort (if (> freq-mult (+ 1.0d0 +uarch-eps+))
+                              (/ trans (float iters 1.0d0))
+                              0.0d0))
+             (total (+ (* base wide-eff) (* scal freq-mult) trans-amort)))
+        (values total pipe-fac freq-mult mode trans-amort))))
 
   ;; ---- 5. Combined loop microarch refinement estimator ----
 

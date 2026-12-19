@@ -22,7 +22,7 @@
   (export '(model-port-caps model-port-op macro-fuse-ops gate-sequence-cost
             port-bottleneck-cycles expand-pipeline-lanes pipeline-schedule-order
             pipeline-simulate pipeline-stall-cycles loop-port-work-cycles
-            port-regplace-eval co-solve-port-regplace
+            port-regplace-eval co-solve-port-regplace select-optimal-loop-plan
             cacheline-overread-safe-p tail-strategy-cost hot-section-placement))
 
   (defconstant +portcost-exact-limit+ 14
@@ -1066,23 +1066,108 @@
                       suffix)))
             (append prefix (nreverse sp-stages) new-suffix)))))
 
-  (defun port-regplace-eval (model kernel k &key file-model)
+  (defun portcost-uarch-enabled-p (kernel include-uarch)
+    "True when microarchitectural backend penalties (uarch.lisp) should refine evaluation."
+    (and (fboundp 'uarch-window-stall-cycles)
+         (fboundp 'uarch-wide-effective-cycles)
+         (or include-uarch
+             (getf kernel :include-uarch)
+             (getf kernel :wide-bits)
+             (getf kernel :store-fwd)
+             (getf kernel :bypass)
+             (getf kernel :live-int)
+             (getf kernel :live-vec)
+             (getf kernel :scalar-overhead)
+             (getf kernel :wide-transition-cycles)
+             (getf kernel :uarch-live-iters))))
+
+  (defun portcost-count-op-classes (ops)
+    "Count (values int-defs vec-defs loads stores) across a list of normalized op plists."
+    (let ((id 0) (vd 0) (ld 0) (st 0))
+      (dolist (op ops (values id vd ld st))
+        (case (getf op :class)
+          ((:alu :cmp :test) (incf id))
+          ((:vec-alu :vec-shuffle :crypto-round) (incf vd))
+          (:load (incf ld))
+          (:store (incf st))))))
+
+  (defun portcost-apply-uarch (model kernel k base-ii total-uops ops live-vecs live-gprs spill-pairs)
+    "Apply uarch.lisp wide-pipe scaling, ROB/PRF/LSQ window stalls, bypass-domain delay, and
+     store-forwarding latency to BASE-II. Returns (values total-ii uarch-penalty breakdown)."
+    (let* ((wb (or (getf kernel :wide-bits) 128))
+           (base-w (or (getf kernel :base-width) 256))
+           (wfrac (or (getf kernel :wide-fraction) 1.0d0))
+           (scal-ov (or (getf kernel :scalar-overhead) 0.0d0))
+           (trans-cyc (or (getf kernel :wide-transition-cycles) 0.0d0))
+           (loop-iters (or (getf kernel :loop-iters) 1))
+           (live-iters (or (getf kernel :uarch-live-iters) 2)))
+      (multiple-value-bind (wide-total pipe-fac freq-mult wide-mode trans-amort)
+          (funcall 'uarch-wide-effective-cycles model base-ii wb
+                   :base-width base-w :wide-fraction wfrac
+                   :scalar-cycles scal-ov :transition-cycles trans-cyc
+                   :loop-iters loop-iters)
+        (multiple-value-bind (op-int op-vec op-ld op-st)
+            (if ops (portcost-count-op-classes ops) (values 0 0 0 0))
+          ;; Split/non-wide backends decompose >128b logical vector ops into pipe-fac 128b micro-ops.
+          (let* ((decomp (if (and (> wb 128) (member wide-mode '(:split :none))) pipe-fac 1.0d0))
+                 (eff-uops (* (float total-uops 1.0d0) decomp))
+                 (eff-int (float (or (getf kernel :int-defs) op-int) 1.0d0))
+                 (eff-vec (* (float (or (getf kernel :vec-defs) op-vec) 1.0d0) decomp))
+                 (eff-ld (* (float (or (getf kernel :loads) op-ld) 1.0d0) decomp))
+                 (eff-st (* (float (or (getf kernel :stores) op-st) 1.0d0) decomp))
+                 (uspec (list :uops eff-uops
+                              :int-defs eff-int
+                              :vec-defs eff-vec
+                              :loads eff-ld
+                              :stores eff-st
+                              :int-live (+ live-gprs (getf kernel :live-int 0))
+                              :vec-live (+ live-vecs (getf kernel :live-vec 0))))
+                 (sf-acc (copy-list (getf kernel :store-fwd))))
+            ;; Optional misaligned spill reload store-forwarding penalty.
+            (when (and (plusp spill-pairs) (eq (getf kernel :spill-fwd-mode) :misaligned))
+              (push (list :store-off 0 :store-size 8 :load-off 4 :load-size 8 :count spill-pairs) sf-acc))
+            (multiple-value-bind (win-stall bn max-ratio ratios)
+                (funcall 'uarch-window-stall-cycles model uspec :unroll 1 :live-iters live-iters)
+              (multiple-value-bind (byp-cyc byp-cnt)
+                  (funcall 'uarch-bypass-penalty model (or (getf kernel :bypass) (getf kernel :crossings))
+                           :kind (or (getf kernel :crossing-kind) :critical))
+                (multiple-value-bind (sf-cyc sf-ok sf-fail sf-disj)
+                    (funcall 'uarch-store-forward-cycles model sf-acc)
+                  (let* ((uarch-pen (+ (- wide-total base-ii) win-stall byp-cyc sf-cyc))
+                         (total-ii (+ wide-total win-stall byp-cyc sf-cyc)))
+                    (values total-ii uarch-pen
+                            (list :width-bits wb
+                                  :k k
+                                  :base-ii base-ii
+                                  :wide-total wide-total
+                                  :wide-mode wide-mode
+                                  :pipe-factor pipe-fac
+                                  :freq-multiplier freq-mult
+                                  :wide-factor (* pipe-fac freq-mult)
+                                  :transition-amort trans-amort
+                                  :window-stall win-stall
+                                  :window-bottleneck bn
+                                  :window-max-ratio max-ratio
+                                  :window-ratios ratios
+                                  :bypass-penalty byp-cyc
+                                  :bypass-crossings byp-cnt
+                                  :store-forward sf-cyc
+                                  :sf-ok sf-ok :sf-fail sf-fail :sf-disjoint sf-disj
+                                  :total-ii total-ii)))))))))))
+
+  (defun port-regplace-eval (model kernel k &key file-model include-uarch)
     "Jointly price K independent lanes of KERNEL on MODEL against vector & GPR register capacities.
      Injects store+load spill pressure onto the model's execution ports and dependency chains whenever
-     live registers exceed capacity. Returns a plist with :k, :live-vecs, :vec-cap, :live-gprs,
-     :gpr-cap, :vec-spills, :gpr-spills, :spills, :ii-cycles, :port-cycles, :fe-cycles,
-     :cycles-per-item, :uops, :stall-cycles; or NIL if KERNEL is unsupported on MODEL."
+     live registers exceed capacity. When INCLUDE-UARCH (or kernel uarch keys :include-uarch,
+     :wide-bits, :store-fwd, :bypass, :live-int, :live-vec) is active, refines II with uarch.lisp
+     ROB/PRF/LSQ window stalls, wide-pipe scaling & frequency downclocking, bypass domains, and
+     store-forwarding penalties. Returns a result plist or NIL if KERNEL is unsupported on MODEL."
     (when (plusp k)
       (let* ((vec-cap (portcost-file-capacity model kernel file-model :vec))
              (gpr-cap (portcost-file-capacity model kernel file-model :gpr))
-             (live-vecs (+ (getf kernel :shared-vectors 0) (* k (getf kernel :vectors 1))))
-             (live-gprs (+ (getf kernel :shared-gprs 2) (* k (getf kernel :gprs 0))))
-             (vec-spills (if (plusp vec-cap) (max 0 (- live-vecs vec-cap)) 0))
-             (gpr-spills (if (plusp gpr-cap) (max 0 (- live-gprs gpr-cap)) 0))
-             (spills (+ vec-spills gpr-spills))
-             (reloads (max 1 (getf kernel :spill-reloads-per-reg 1)))
-             (spill-pairs (* spills reloads))
-             (items (max 1 (* k (getf kernel :items-per-lane 1))))
+             (wb (or (getf kernel :wide-bits) 128))
+             (ipl (or (getf kernel :items-per-lane) (max 1 (floor wb 128))))
+             (items (max 1 (* k ipl)))
              (stages (getf kernel :stages))
              (fixed-stages (getf kernel :fixed-stages))
              (port-ops (getf kernel :port-ops))
@@ -1090,7 +1175,22 @@
              (mode (getf kernel :schedule-mode :interleaved))
              (fuse (getf kernel :fuse t))
              (width (getf kernel :pipe-width))
-             (window (getf kernel :pipe-queue)))
+             (window (getf kernel :pipe-queue))
+             (use-uarch (portcost-uarch-enabled-p kernel include-uarch))
+             ;; Split/non-wide register files emulate >128b logical vectors across multiple 128b registers.
+             (reg-mult (if (and use-uarch (> wb 128) (fboundp 'uarch-wide-pipe-factor))
+                           (multiple-value-bind (wf pf fm wm)
+                               (funcall 'uarch-wide-pipe-factor model wb :base-width (or (getf kernel :base-width) 256))
+                             (declare (ignore wf fm))
+                             (if (member wm '(:split :none)) (max 1 (round pf)) 1))
+                           1))
+             (live-vecs (* reg-mult (+ (getf kernel :shared-vectors 0) (* k (getf kernel :vectors 1)))))
+             (live-gprs (+ (getf kernel :shared-gprs 2) (* k (getf kernel :gprs 0))))
+             (vec-spills (if (plusp vec-cap) (max 0 (- live-vecs vec-cap)) 0))
+             (gpr-spills (if (plusp gpr-cap) (max 0 (- live-gprs gpr-cap)) 0))
+             (spills (+ vec-spills gpr-spills))
+             (reloads (max 1 (getf kernel :spill-reloads-per-reg 1)))
+             (spill-pairs (* spills reloads)))
         (cond
           (stages
            ;; Distribute SPILL-PAIRS across lanes so spilling lanes pay both reload latency and port traffic.
@@ -1117,17 +1217,35 @@
                                all-ops))
                     (sim (pipeline-simulate model sched :width width :window window :fuse fuse)))
                (when sim
-                 (let ((ii (max (getf sim :cycles) (getf sim :port-cycles))))
-                   (list :k k
-                         :live-vecs live-vecs :vec-cap vec-cap
-                         :live-gprs live-gprs :gpr-cap gpr-cap
-                         :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
-                         :ii-cycles ii
-                         :port-cycles (getf sim :port-cycles)
-                         :fe-cycles (getf sim :fe-cycles)
-                         :cycles-per-item (/ ii (float items 1.0d0))
-                         :uops (getf sim :uops)
-                         :stall-cycles (getf sim :stall-cycles)))))))
+                 (let ((base-ii (max (getf sim :cycles) (getf sim :port-cycles)))
+                       (total-uops (getf sim :uops)))
+                   (if use-uarch
+                       (multiple-value-bind (tot-ii upen ubreak)
+                           (portcost-apply-uarch model kernel k base-ii total-uops sched
+                                                 live-vecs live-gprs spill-pairs)
+                         (list :k k :width-bits wb :items-per-lane ipl
+                               :live-vecs live-vecs :vec-cap vec-cap
+                               :live-gprs live-gprs :gpr-cap gpr-cap
+                               :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                               :base-ii-cycles base-ii
+                               :ii-cycles tot-ii
+                               :port-cycles (getf sim :port-cycles)
+                               :fe-cycles (getf sim :fe-cycles)
+                               :cycles-per-item (/ tot-ii (float items 1.0d0))
+                               :uops total-uops
+                               :stall-cycles (getf sim :stall-cycles)
+                               :uarch-penalty upen
+                               :uarch-breakdown ubreak))
+                       (list :k k
+                             :live-vecs live-vecs :vec-cap vec-cap
+                             :live-gprs live-gprs :gpr-cap gpr-cap
+                             :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                             :ii-cycles base-ii
+                             :port-cycles (getf sim :port-cycles)
+                             :fe-cycles (getf sim :fe-cycles)
+                             :cycles-per-item (/ base-ii (float items 1.0d0))
+                             :uops total-uops
+                             :stall-cycles (getf sim :stall-cycles))))))))
           (port-ops
            (let ((all-ops nil))
              (dotimes (lane k)
@@ -1139,44 +1257,64 @@
                (push :store all-ops)
                (push :load all-ops))
              (setq all-ops (nreverse all-ops))
-             (multiple-value-bind (port-cyc p-alist busiest total-uops)
-                 (port-bottleneck-cycles model all-ops :fuse fuse)
-               (declare (ignore p-alist busiest))
-               (when port-cyc
-                 (let* ((disp-w (float (model-pipe-width model width) 1.0d0))
-                        (fe-cyc (/ (float total-uops 1.0d0) disp-w))
-                        (lu-lat (float (max 1 (model-prop model :load-use-latency)) 1.0d0))
-                        (spill-lat (if (plusp spill-pairs)
-                                       (* (float (ceiling spill-pairs k) 1.0d0) (+ 1.0d0 lu-lat))
-                                       0.0d0))
-                        (lat-cyc (+ (* (float (getf kernel :ops 1) 1.0d0)
-                                       (float (getf kernel :latency 0) 1.0d0))
-                                    spill-lat))
-                        (ii (max lat-cyc port-cyc fe-cyc)))
-                   (list :k k
-                         :live-vecs live-vecs :vec-cap vec-cap
-                         :live-gprs live-gprs :gpr-cap gpr-cap
-                         :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
-                         :ii-cycles ii
-                         :port-cycles port-cyc
-                         :fe-cycles fe-cyc
-                         :cycles-per-item (/ ii (float items 1.0d0))
-                         :uops total-uops
-                         :stall-cycles 0.0d0))))))
+             (multiple-value-bind (expanded ok) (portcost-expand-op-list model all-ops)
+               (unless ok (return-from port-regplace-eval nil))
+               (multiple-value-bind (port-cyc p-alist busiest total-uops)
+                   (port-bottleneck-cycles model expanded :fuse fuse)
+                 (declare (ignore p-alist busiest))
+                 (when port-cyc
+                   (let* ((disp-w (float (model-pipe-width model width) 1.0d0))
+                          (fe-cyc (/ (float total-uops 1.0d0) disp-w))
+                          (lu-lat (float (max 1 (model-prop model :load-use-latency)) 1.0d0))
+                          (spill-lat (if (plusp spill-pairs)
+                                         (* (float (ceiling spill-pairs k) 1.0d0) (+ 1.0d0 lu-lat))
+                                         0.0d0))
+                          (lat-cyc (+ (* (float (getf kernel :ops 1) 1.0d0)
+                                         (float (getf kernel :latency 0) 1.0d0))
+                                      spill-lat))
+                          (base-ii (max lat-cyc port-cyc fe-cyc)))
+                     (if use-uarch
+                         (multiple-value-bind (tot-ii upen ubreak)
+                             (portcost-apply-uarch model kernel k base-ii total-uops expanded
+                                                   live-vecs live-gprs spill-pairs)
+                           (list :k k :width-bits wb :items-per-lane ipl
+                                 :live-vecs live-vecs :vec-cap vec-cap
+                                 :live-gprs live-gprs :gpr-cap gpr-cap
+                                 :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                                 :base-ii-cycles base-ii
+                                 :ii-cycles tot-ii
+                                 :port-cycles port-cyc
+                                 :fe-cycles fe-cyc
+                                 :cycles-per-item (/ tot-ii (float items 1.0d0))
+                                 :uops total-uops
+                                 :stall-cycles 0.0d0
+                                 :uarch-penalty upen
+                                 :uarch-breakdown ubreak))
+                         (list :k k
+                               :live-vecs live-vecs :vec-cap vec-cap
+                               :live-gprs live-gprs :gpr-cap gpr-cap
+                               :vec-spills vec-spills :gpr-spills gpr-spills :spills spills
+                               :ii-cycles base-ii
+                               :port-cycles port-cyc
+                               :fe-cycles fe-cyc
+                               :cycles-per-item (/ base-ii (float items 1.0d0))
+                               :uops total-uops
+                               :stall-cycles 0.0d0))))))))
           (t nil)))))
 
-  (defun co-solve-port-regplace (model kernel &key (widths '(1 2 3 4 6 8 10 12 16)) file-model max-spills)
-    "Jointly search unroll/lane count K over WIDTHS against MODEL's execution ports and register-file
-     capacities (or FILE-MODEL from regplace.lisp). Maximizes steady-state throughput (minimizes
-     cycles/item) while accounting for spill store/reload port pressure and latency. When MAX-SPILLS
-     is a non-negative integer, restricts best selection to candidates with spills <= MAX-SPILLS.
+  (defun co-solve-port-regplace (model kernel &key (widths '(1 2 3 4 6 8 10 12 16)) file-model max-spills include-uarch)
+    "Jointly search unroll/lane count K over WIDTHS against MODEL's execution ports, register-file
+     capacities (or FILE-MODEL from regplace.lisp), and optional uarch.lisp backend penalties.
+     Maximizes steady-state throughput (minimizes cycles/item) while accounting for spill store/reload
+     port pressure and latency. When MAX-SPILLS is a non-negative integer, restricts best selection to
+     candidates with spills <= MAX-SPILLS.
      Returns a plist with :width, :spills, :live-vecs, :vec-cap, :live-gprs, :gpr-cap,
-     :ii-cycles, :port-cycles, :cycles-per-item, :best-zero-spill, :candidates; or NIL."
+     :ii-cycles, :port-cycles, :cycles-per-item, :uarch-breakdown, :best-zero-spill, :candidates; or NIL."
     (let ((cands nil)
           (best nil)
           (best-zero nil))
       (dolist (k widths)
-        (let ((ev (port-regplace-eval model kernel k :file-model file-model)))
+        (let ((ev (port-regplace-eval model kernel k :file-model file-model :include-uarch include-uarch)))
           (when ev
             (push ev cands)
             (when (and (or (null max-spills) (<= (getf ev :spills) max-spills))
@@ -1195,16 +1333,76 @@
               (setq best-zero ev)))))
       (when best
         (list :width (getf best :k)
+              :width-bits (getf best :width-bits)
+              :items-per-lane (getf best :items-per-lane)
               :spills (getf best :spills)
               :live-vecs (getf best :live-vecs)
               :vec-cap (getf best :vec-cap)
               :live-gprs (getf best :live-gprs)
               :gpr-cap (getf best :gpr-cap)
+              :base-ii-cycles (getf best :base-ii-cycles)
               :ii-cycles (getf best :ii-cycles)
               :port-cycles (getf best :port-cycles)
               :cycles-per-item (getf best :cycles-per-item)
+              :uarch-penalty (getf best :uarch-penalty)
+              :uarch-breakdown (getf best :uarch-breakdown)
               :best-zero-spill best-zero
               :candidates (nreverse cands)))))
+
+  (defun select-optimal-loop-plan (model kernel
+                                   &key (vector-widths '(128 256 512))
+                                        (widths '(1 2 4 6 8 12 16))
+                                        file-model max-spills
+                                        (base-width 256))
+    "Jointly optimize logical vector width (VECTOR-WIDTHS) and lane unroll factor K (WIDTHS) on MODEL
+     combining port-bottleneck/pipeline interleaving, register-file spill co-solving (regplace),
+     uarch backend penalties (ROB/PRF/LSQ window stalls, wide-pipe scaling & frequency downclocking,
+     bypass domains, store-forwarding), and hot-section placement.
+     Ties prefer fewer spills, narrower vector width, then smaller unroll K.
+     Returns a plist with :width-bits, :k, :spills, :total-cpi, :ii-cycles, :items-per-lane,
+     :wide-mode, :wide-factor, :freq-multiplier, :window-bottleneck, :uarch-breakdown,
+     :hot-section, :candidates; or NIL if no candidate is legal."
+    (let ((best nil)
+          (best-wb nil)
+          (best-kernel nil)
+          (all-cands nil))
+      (dolist (wb vector-widths)
+        (let* ((ipl (max 1 (floor wb 128)))
+               (wk (list* :include-uarch t :wide-bits wb :base-width base-width
+                          :items-per-lane ipl kernel))
+               (sol (co-solve-port-regplace model wk :widths widths
+                                                     :file-model file-model
+                                                     :max-spills max-spills
+                                                     :include-uarch t)))
+          (when sol
+            (let* ((cpi (getf sol :cycles-per-item))
+                   (sp (getf sol :spills))
+                   (k (getf sol :width))
+                   (ub (getf sol :uarch-breakdown))
+                   (cand (list :width-bits wb :k k :spills sp
+                               :total-cpi cpi
+                               :ii-cycles (getf sol :ii-cycles)
+                               :base-ii-cycles (getf sol :base-ii-cycles)
+                               :items-per-lane ipl
+                               :wide-mode (getf ub :wide-mode)
+                               :wide-factor (getf ub :wide-factor)
+                               :freq-multiplier (getf ub :freq-multiplier)
+                               :window-stall (getf ub :window-stall)
+                               :window-bottleneck (getf ub :window-bottleneck)
+                               :uarch-breakdown ub)))
+              (push cand all-cands)
+              (when (or (null best)
+                        (< cpi (- (getf best :total-cpi) +portcost-eps+))
+                        (and (<= (abs (- cpi (getf best :total-cpi))) +portcost-eps+)
+                             (or (< sp (getf best :spills))
+                                 (and (= sp (getf best :spills))
+                                      (or (< wb best-wb)
+                                          (and (= wb best-wb) (< k (getf best :k))))))))
+                (setq best cand best-wb wb best-kernel wk))))))
+      (when best
+        (append best
+                (list :hot-section (hot-section-placement model best-kernel :k (getf best :k))
+                      :candidates (nreverse all-cands))))))
 
   ;; ---- Cache-line-aware page-safe tail overread proof and pricing ----
 

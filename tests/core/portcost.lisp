@@ -375,4 +375,66 @@
                  (eq (getf abi-sec :placement) :hot) (string= (getf abi-sec :section) "__TEXT,__stext"))
       (error "hot-section cold/ABI override failed: ~S ~S" cold abi-sec))))
 
+;;; 8. Unified uarch + portcost + regplace co-solving (SELECT-OPTIMAL-LOOP-PLAN) across all 7 CPU models.
+;; Mixed/short-loop streaming kernel: vector pipeline + scalar/control overhead + 512b license transition.
+;; Demonstrates automatically:
+;;   - znver5: native 512b (0 downclock, 32 vec regs, ROB 448) -> selects 512b
+;;   - znver4: double-pumped 512b vs native 256b (0 downclock, 32 vec regs) -> 256b or 512b with 0 spills
+;;   - skl: 15% 512b frequency downclock + transition + 16 vec regs -> avoids 512b, picks 256b k<=6 (0 spills)
+;;   - core2, a57, a78c, g4: split/none wide mode -> stay in 128b with ROB/PRF-optimal k and 0 spills
+(let ((mixed-kernel
+        (list :stages *stream-vec-stages*
+              :fixed-stages *loop-backedge-stages*
+              :vectors 2 :shared-vectors 4 :gprs 0 :shared-gprs 3
+              :spill-reloads-per-reg 2
+              :scalar-overhead 16.0d0
+              :wide-transition-cycles 240.0d0
+              :loop-iters 4
+              :uarch-live-iters 2
+              :bytes 40 :fixed-bytes 16 :branch-bytes 4)))
+  (dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+    (let* ((opt (select-optimal-loop-plan m mixed-kernel
+                                          :vector-widths '(128 256 512)
+                                          :widths '(1 2 4 6 8 12)
+                                          :max-spills 0))
+           (wb (getf opt :width-bits))
+           (k (getf opt :k))
+           (cpi (getf opt :total-cpi))
+           (sp (getf opt :spills))
+           (mode (getf opt :wide-mode))
+           (bn (getf opt :window-bottleneck))
+           (hs (getf (getf opt :hot-section) :section)))
+      (unless (and opt (= sp 0) (> cpi 0.0d0) hs)
+        (error "select-optimal-loop-plan failed on ~S: ~S" m opt))
+      (case m
+        (:znver5 (unless (= wb 512) (error "znver5 should pick native 512b, got ~S" opt)))
+        (:znver4 (unless (member wb '(256 512)) (error "znver4 should pick 256b/512b, got ~S" opt)))
+        (:skl    (unless (and (= wb 256) (<= k 6)) (error "skl should avoid 512b downclock and pick 256b k<=6, got ~S" opt)))
+        ((:core2 :a57 :a78c :g4)
+         (unless (= wb 128) (error "~S should stay in 128b, got ~S" m opt))))
+      (format t "OPT-PLAN ~S wb=~D k=~D spills=~D cpi-x100=~D mode=~S bn=~S sec=~A~%"
+              m wb k sp (round (* 100.0d0 cpi)) mode bn hs))))
+
+;; Store-forwarding (aligned vs misaligned spills) and bypass-domain crossings through port-regplace-eval.
+(let* ((base-k (list :stages *stream-vec-stages* :fixed-stages *loop-backedge-stages*
+                     :vectors 2 :shared-vectors 4 :spill-reloads-per-reg 1
+                     :include-uarch t :wide-bits 256))
+       (ev-clean (port-regplace-eval :skl base-k 8))
+       (ev-misp  (port-regplace-eval :skl (list* :spill-fwd-mode :misaligned base-k) 8))
+       (ev-byp   (port-regplace-eval :znver4 (list* :bypass '((:int :vec) (:vec :int)) base-k) 8))
+       (ev-nobyp (port-regplace-eval :znver4 base-k 8)))
+  (unless (and (> (getf ev-misp :ii-cycles) (getf ev-clean :ii-cycles))
+               (> (getf ev-byp :ii-cycles) (getf ev-nobyp :ii-cycles)))
+    (error "uarch store-fwd or bypass penalty did not increase II: ~S vs ~S; ~S vs ~S"
+           ev-misp ev-clean ev-byp ev-nobyp)))
+
+;; loop-width-cost opt-in :include-uarch / :wide-bits / :bypass integration (cost.lisp).
+(let ((k-uarch '(:strategy :uarch-mix :ops 10 :latency 4 :rtp 1
+                 :bytes 40 :uops 12 :vectors 1 :vector-budget 12
+                 :include-uarch t :wide-bits 512 :items-per-lane 4 :bypass ((:int :vec)))))
+  (let ((c-z5 (loop-width-cost :znver5 k-uarch 4))
+        (c-skl (loop-width-cost :skl k-uarch 4)))
+    (unless (and c-z5 c-skl (< c-z5 c-skl))
+      (error "znver5 512b uarch loop-width-cost ~S should beat skl ~S" c-z5 c-skl))))
+
 (format t "portcost ok~%")

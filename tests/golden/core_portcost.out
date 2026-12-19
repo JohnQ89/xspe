@@ -48,5 +48,12 @@ HOTSEC :CORE2 tier=:LOOP-BUFFER small=.stext(FITS-HOT) med=.text(EXCEEDS-LOOP-BU
 HOTSEC :A57 tier=:LOOP-BUFFER small=.stext(FITS-HOT) med=.text(EXCEEDS-LOOP-BUFFER) big=.text(EXCEEDS-LOOP-BUFFER)
 HOTSEC :A78C tier=:UOP-CACHE small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.text(EXCEEDS-UOP-CACHE)
 HOTSEC :G4 tier=:ICACHE-ONLY small=.stext(FITS-HOT) med=.stext(FITS-HOT) big=.stext(FITS-HOT)
+OPT-PLAN :ZNVER4 wb=512 k=12 spills=0 cpi-x100=163 mode=:DOUBLE-PUMPED bn=:VEC-PRF sec=.stext
+OPT-PLAN :ZNVER5 wb=512 k=12 spills=0 cpi-x100=98 mode=:NATIVE bn=:NONE sec=.stext
+OPT-PLAN :SKL wb=256 k=6 spills=0 cpi-x100=383 mode=:NATIVE bn=:NONE sec=.stext
+OPT-PLAN :CORE2 wb=128 k=6 spills=0 cpi-x100=944 mode=:SPLIT bn=:ROB sec=.text
+OPT-PLAN :A57 wb=128 k=12 spills=0 cpi-x100=639 mode=:NONE bn=:ROB sec=.text
+OPT-PLAN :A78C wb=128 k=12 spills=0 cpi-x100=559 mode=:NONE bn=:ROB sec=.stext
+OPT-PLAN :G4 wb=128 k=12 spills=0 cpi-x100=392 mode=:NONE bn=:NONE sec=.stext
 portcost ok
 [exit 0]
