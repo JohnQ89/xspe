@@ -73,10 +73,15 @@
 (defparameter *aot-table-sym* 0 "cbc_aot_table's symbol")
 (defparameter *aot-text-sym* 0 "cbc_aot_text's symbol")
 (defparameter *aot-blocks* 0)
-(declaim (type u8 *aot-format* *aot-abi*))
+(declaim (type u8 *aot-format* *aot-abi* *aot-standalone*))
 (defparameter *aot-format* 0 "object output format: 0 ELF64 (elfout), 1 PE/COFF (coffout), 2 Mach-O 64 (machout)")
 (defparameter *aot-abi* 0 "calling convention: 0 host default (SysV/AAPCS64/LP64D), 1 Win64 x64 (RCX/RDX/R8/R9 + XMM0..3, 32B shadow)")
+(defparameter *aot-standalone* 0 "1 when --standalone lowers cbc sys K natively to Linux syscalls and emits a zero-runtime ELF (P1+R3)")
 (defparameter *aot-bad* 0 "1 once something was refused (said then): no object is written")
+
+(declaim (notinline syslin-reset rec-aot-sys-native))
+(defun syslin-reset () nil)
+(defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -721,6 +726,7 @@
   (declare (type u64 insn))
   (let ((op (ldb (byte 8 56) insn)))
     (or (= op #x37) (and (>= op #x24) (<= op #x2A)) (aot-emptied-p *rec-insn-pc*)
+        (and (= *aot-standalone* 1) (= op #x36))
         (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x32)))))
 
 (defun rec-aot-own (pc i insn)
@@ -729,6 +735,7 @@
     (declare (type u8 op))
     (cond ((aot-emptied-p pc) nil)                       ; aotopt dropped it: nothing
           ((= op #x37) (rec-aot-hcall pc i insn))
+          ((and (= *aot-standalone* 1) (= op #x36)) (rec-aot-sys-native (ldb (byte 32 0) insn)))
           ((and (>= op #x30) (<= op #x32)) (rec-aot-branch pc i insn))
           (t (rec-aot-atomic insn)))))
 
@@ -1822,6 +1829,7 @@
         (elfout:dwarf-parse-trailer at end))))
   (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+ (- +aot-data+ +aot-text+) (- +aot-strtab+ +aot-data+)
                     (- +aot-mark+ +aot-strtab+) (aot-elf-machine))
+  (syslin-reset)
   (setq *aot-step-sym* (aot-step-symbol))
   ;; .data: the table, the image's words, the descriptor
   (setq *aot-table-off* 0)

@@ -39,7 +39,7 @@
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
-  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (tune-model))
+  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (tune-model) (standalone))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -1091,7 +1091,9 @@
           (bytes-lit st-byte "--mtune=")
           (dotimes (k (st-length tm)) (st-byte (st-at tm k)))
           (setq pos (exec-arg-push pos (st-end b)))))
-      (when (/= rt 0)
+      (when (= (mn standalone) 1)
+        (setq pos (exec-arg-push pos (st-lit "--standalone"))))
+      (when (and (/= rt 0) (= (mn standalone) 0))
         (setq pos (exec-arg-push pos (st-lit "--runtime")))
         (setq pos (exec-arg-push pos rt)))
       (setq pos (exec-arg-push pos (st-lit "--exec")))
@@ -1335,6 +1337,7 @@
                       (setf (mn exe-file) (next))
                       (when (= (mn want-code) 0) (setf (mn want-code) 1)))
                      ((st-is h "--native") (setf (mn native-memory) 1))
+                     ((st-is h "--standalone") (setf (mn standalone) 1))
                      ((and (st-is h "--cbcaot") more) (setf (mn cbcaot) (next)))
                      ((and (st-is h "--cbcaot-a64") more) (setf (mn cbcaot-a64) (next)))
                      ((and (st-is h "--libc-dir") more) (setf (mn libc-given) (next)))

@@ -204,8 +204,30 @@
               0
               (progn (host-write-string "cbcaot: the shared library's bytes do not write") (host-newline) 2)))))))
 
+(defun aot-standalone (out)
+  "the zero-runtime pure-Lisp static Linux ELF64 executable (P1+R3) into OUT -> the process's status"
+  (declare (type u32 out))
+  (let ((size (elfout::elf-standalone-write
+                +aot-out+ (- +aot-top+ +aot-out+) +aot-load+ *aot-base* *aot-entry*
+                *aot-words* *aot-ncode* *aot-bss* *aot-flags* *aot-tls-size* *aot-tls-init*
+                *aot-tls-init-size* (aot-block-at *aot-entry*))))
+    (declare (type u64 size))
+    (when (= size 0)
+      (return-from aot-standalone 2))
+    (let* ((pn (lib::host-arg out +aot-stage+ 4000)) (w (lib::host-file-create +aot-stage+ (wrap 32 pn))))
+      (declare (type s32 pn w))
+      (when (or (<= pn 0) (< w 0))
+        (host-write-string "cbcaot: the standalone executable's file does not open for writing") (host-newline)
+        (return-from aot-standalone 2))
+      (let ((done (lib::host-file-write w 0 +aot-out+ (wrap 32 size))))
+        (declare (type s64 done))
+        (lib::host-file-close w)
+        (if (= done size)
+            0
+            (progn (host-write-string "cbcaot: the standalone executable's bytes do not write") (host-newline) 2))))))
+
 (defun aot-exec (out)
-  "the executable (or shared library with --shared, DOS COFF with --dos, or Mach-O with --macho) into the file named by argument OUT -> the process's status"
+  "the executable (or shared library with --shared, DOS COFF with --dos, Mach-O with --macho, or zero-runtime ELF with --standalone) into OUT -> status"
   (declare (type u32 out))
   (when (= *aot-shared* 1)
     (return-from aot-exec (aot-shared out)))
@@ -213,6 +235,8 @@
     (return-from aot-exec (aot-dos out)))
   (when (or (= *aot-macho* 1) (= *aot-format* 2))
     (return-from aot-exec (aot-macho out)))
+  (when (= *aot-standalone* 1)
+    (return-from aot-exec (aot-standalone out)))
   (let* ((n (if (= *aot-runtime-arg* #xFFFFFFFF)
                 (aot-put-exe-path +aot-stage+)
                 (lib::host-arg *aot-runtime-arg* +aot-stage+ 4000)))
@@ -285,6 +309,8 @@
                (setq i (+ i 1) exec i *aot-macho* 1))
               ((aot-arg-is n "--runtime")
                (setq i (+ i 1) *aot-runtime-arg* i))
+              ((aot-arg-is n "--standalone")
+               (setq *aot-standalone* 1))
               ((aot-arg-is n "--needed")
                (setq i (+ i 1) *aot-needed-arg* i))
               ((aot-arg-is n "--format=elf") (setq *aot-format* 0))
@@ -310,7 +336,7 @@
               ((and (> n 0) (= (mem-read 8 +aot-names+) (aot-ch #\-)))
                (host-write-string "cbcaot: the option ")
                (dotimes (k (min n 200)) (host-write-char (mem-read 8 (+ +aot-names+ k))))
-               (host-write-string " is not one of --exec, --shared, --dos, --macho, --runtime, --needed, --format=elf|coff|macho|dos, --abi=sysv|win64, --march=, --features= and --mtune=")
+               (host-write-string " is not one of --exec, --shared, --dos, --macho, --standalone, --runtime, --needed, --format=elf|coff|macho|dos, --abi=sysv|win64, --march=, --features= and --mtune=")
                (host-newline) (setq bad 1))
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))

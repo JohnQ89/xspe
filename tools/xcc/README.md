@@ -851,14 +851,11 @@ In the Android app (2026-12-15, a Poco M3, the test package of `dist.sh
 that xcc links is a file of the app's data, which the app may not run
 (N2c).
 
-### Not there yet
+### Roadmap status
 
-| Name | What | Size, estimated |
-| --- | --- | --- |
-| P1 | `sys K` lowered natively from a description of Linux's system calls (division and all floating-point instructions now have native `cbcx86` plans down to baseline SSE2) | 400 lines of Lisp |
-| R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
+All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, `N4`, `N5`, `N7`, `A1`, `B1`–`B11`, `S1`, `K1`, `H1`, `Q1`, `Q2`) are complete:
 
-Done from this list:
+- **P1 & R3:** Declarative Linux syscall ABI lowering (`tools/cbcaot/syslin.lisp`) maps portable `cbc` `sys K` directly to native x86-64 `SYSCALL` and AArch64 `SVC #0` instructions (plus pure-Lisp helpers for `arg`, `env`, `getauxval`, 64 KiB-aligned `map`/`unmap`, `open`, and AArch64 `stat`), and `tools/cbcaot/elfstandalone.lisp` emits zero-runtime static Linux ELF64 executables (`xcc --standalone` / `cbcaot --standalone`) with pure-Lisp `_start` reading `argc`/`argv`/`envp`/`auxv` from the initial process stack, zero `cbcaot_exe` runtime binary, zero `PT_INTERP`, and zero `CBCLINK1` (~12 KiB minimal static x86-64 ELF, ~36 KiB AArch64; `xcc_p1_r3_standalone`).
 - **S1 & B1..B11:** Portable `cbc` `sys` calls `33..83` (`src/isa/cbc/sys.lisp`, `<xcc/sys.h>`) and their `unix` resolute / `cbcaot` hooks + `tools/xcc/libc/` wrappers cover B1 (file ops), B2 (`mmap`/`munmap`/`mprotect`/`mincore`/`memfd_create`), B3 (real multi-threaded `pthread_create`/`join`/`detach`/`self`, futex `pthread_mutex*`/`pthread_cond*`/`pthread_once`, per-thread `pthread_key_*`, thread-safe futex `malloc`/`free`/`realloc`, `getauxval`), B4 (`nanosleep`, `sigprocmask`, `sigaction` with `SA_SIGINFO`), B5 (`ioctl`, `syscall`), B6 (POSIX string/stdio/env/bit helpers), B8 (BSD sockets, `sendmsg`/`recvmsg`, `select`/`pselect`, `inet_pton`/`ntop`, `getaddrinfo`/`getnameinfo`, `getifaddrs`/`freeifaddrs`), B10 (`setitimer`), B11 (`stat` ns + `readdir` `d_ino`/`d_type`), and `S1 2(b)` (`__builtin_cbc_cas128`, `__builtin_cbc_wait`, `_mm_pause`, `_mm_lfence`, `__rdtsc`; `xcc_sys_ext`, `xcc_threads_sockets`, `xcc_cas128_wait`, `xcc_itimer_stat_dir`).
 - **R1:** Full `unix` + `screen` resolutes (`unix.c`, `media.c`, `net.c`, `oss.c`, `screen.c`) compile and link cleanly under `xcc` on both `x86_64-sysv` and `aarch64-aapcs` (`_Alignas`/`aligned`, `__attribute__((packed))`, `__attribute__((weak))`, `__thread` TLS, built-in POSIX headers, `cas128`/`wait` builtins; `xcc_posix_resolute`, `xcc_tls_align`, `xcc_weak`, `xcc_kit_subleq` building and running a full `subleq` kit end-to-end with `PATH=/nonexistent xcc`).
 - **R2:** `cbcaot_lib`'s C runtime (`cbcaot_lib.c`, `runtime.c`, `unix.c`, `media.c`, `oss.c`) and `CBCAOT_SHARED` variant (`cbcaot_rt.c`, `runtime.c`, `unix-shared.c`, `media.c`, `oss.c`) compile and archive cleanly with `PATH=/nonexistent xcc -c` and `xcc --ar` on `x86_64-sysv`, `aarch64-aapcs`, and `riscv64-lp64d` (dynamic `cbc_aot_enter` machine-code trampoline under `__xspe_cc__`, `SEEK_DATA`/`SEEK_HOLE` in built-in headers + `unix.c` `sys 5`, optional `cbcaot_lib_xcc` CMake target; `xcc_r2_cbcaot_lib` links and runs an AOT runtime harness against the `xcc`-built `libcbcaot_lib.a`).

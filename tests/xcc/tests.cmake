@@ -309,6 +309,18 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_subleq -P ${cc_t}/kit_subleq.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            find_package(Python3 COMPONENTS Interpreter QUIET)
+            if(Python3_Interpreter_FOUND)
+                set(cc_p1_r3_a64)
+                if(TARGET cbcaot_a64)
+                    list(APPEND cc_p1_r3_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+                endif()
+                add_test(NAME xcc_p1_r3_standalone
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                        ${cc_p1_r3_a64} -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc
+                        -DSRC=${cc_t}/p1_r3_standalone.c -DPYTHON=${Python3_EXECUTABLE}
+                        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_p1_r3_standalone -P ${cc_t}/p1_r3_standalone.cmake)
+            endif()
             add_test(NAME xcc_r2_cbcaot_lib
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
                     -DCBCAOT_LIB_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_lib.c
