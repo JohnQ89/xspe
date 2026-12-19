@@ -1840,18 +1840,130 @@ static kval kn_call(kctx *k, L op, L argforms, L form, int want, int modw)
 /* the bits V needs as a signed value */
 static int kn_sbits(kval v) { return v.sgn ? v.bits : v.bits + 1; }
 
+/* portable 128-bit signed two's-complement integer for exact constant folding (no GNU __int128) */
+typedef struct {
+	uint64_t lo;
+	int64_t hi;
+} kn_i128;
+
 /* a constant's value, exact, as a 128-bit integer */
-static __int128 kn_k128(kval v) { return v.sgn ? (__int128)(int64_t)v.kv : (__int128)v.kv; }
+static kn_i128 kn_k128(kval v)
+{
+	kn_i128 r;
+	r.lo = v.kv;
+	r.hi = (v.sgn && (int64_t)v.kv < 0) ? -1 : 0;
+	return r;
+}
+
+static kn_i128 kn_i128_add(kn_i128 a, kn_i128 b)
+{
+	kn_i128 r;
+	r.lo = a.lo + b.lo;
+	r.hi = (int64_t)((uint64_t)a.hi + (uint64_t)b.hi + (r.lo < a.lo ? 1u : 0u));
+	return r;
+}
+
+static kn_i128 kn_i128_sub(kn_i128 a, kn_i128 b)
+{
+	kn_i128 r;
+	r.lo = a.lo - b.lo;
+	r.hi = (int64_t)((uint64_t)a.hi - (uint64_t)b.hi - (a.lo < b.lo ? 1u : 0u));
+	return r;
+}
+
+static kn_i128 kn_i128_mul(kn_i128 a, kn_i128 b)
+{
+	uint64_t a0 = (uint32_t)a.lo, a1 = a.lo >> 32;
+	uint64_t b0 = (uint32_t)b.lo, b1 = b.lo >> 32;
+	uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+	uint64_t mid = (p00 >> 32) + (uint32_t)p01 + (uint32_t)p10;
+	uint64_t hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
+	kn_i128 r;
+	r.lo = (p00 & UINT64_C(0xffffffff)) | (mid << 32);
+	r.hi = (int64_t)(hi + (uint64_t)a.hi * b.lo + a.lo * (uint64_t)b.hi);
+	return r;
+}
+
+static kn_i128 kn_i128_and(kn_i128 a, kn_i128 b)
+{
+	kn_i128 r;
+	r.lo = a.lo & b.lo;
+	r.hi = (int64_t)((uint64_t)a.hi & (uint64_t)b.hi);
+	return r;
+}
+
+static kn_i128 kn_i128_or(kn_i128 a, kn_i128 b)
+{
+	kn_i128 r;
+	r.lo = a.lo | b.lo;
+	r.hi = (int64_t)((uint64_t)a.hi | (uint64_t)b.hi);
+	return r;
+}
+
+static kn_i128 kn_i128_xor(kn_i128 a, kn_i128 b)
+{
+	kn_i128 r;
+	r.lo = a.lo ^ b.lo;
+	r.hi = (int64_t)((uint64_t)a.hi ^ (uint64_t)b.hi);
+	return r;
+}
+
+static kn_i128 kn_i128_not(kn_i128 a)
+{
+	kn_i128 r;
+	r.lo = ~a.lo;
+	r.hi = (int64_t)(~(uint64_t)a.hi);
+	return r;
+}
+
+static kn_i128 kn_i128_shl(kn_i128 a, int s)
+{
+	kn_i128 r;
+	if (s == 0)
+		return a;
+	if (s >= 64) {
+		r.hi = (int64_t)(a.lo << (s - 64));
+		r.lo = 0;
+	} else {
+		r.hi = (int64_t)(((uint64_t)a.hi << s) | (a.lo >> (64 - s)));
+		r.lo = a.lo << s;
+	}
+	return r;
+}
+
+static kn_i128 kn_i128_shr(kn_i128 a, int s)
+{
+	kn_i128 r;
+	uint64_t sign = a.hi < 0 ? ~UINT64_C(0) : 0u;
+	if (s == 0)
+		return a;
+	if (s >= 64) {
+		int k = s - 64;
+		r.lo = k == 0 ? (uint64_t)a.hi : (((uint64_t)a.hi >> k) | (sign << (64 - k)));
+		r.hi = (int64_t)sign;
+	} else {
+		r.lo = (a.lo >> s) | ((uint64_t)a.hi << (64 - s));
+		r.hi = (int64_t)(((uint64_t)a.hi >> s) | (sign << (64 - s)));
+	}
+	return r;
+}
+
+static int kn_i128_cmp(kn_i128 a, kn_i128 b)
+{
+	if (a.hi != b.hi)
+		return a.hi < b.hi ? -1 : 1;
+	return a.lo < b.lo ? -1 : a.lo > b.lo ? 1 : 0;
+}
 
 /* the constant R, when it fits 64 bits, else its low bits (only a modulus wants them) */
-static kval kn_kfold(kctx *k, __int128 r, int modw, L form)
+static kval kn_kfold(kctx *k, kn_i128 r, int modw, L form)
 {
-	if (r >= INT64_MIN && r <= INT64_MAX)
-		return kn_kint(k, (uint64_t)(int64_t)r, 1);
-	if (r >= 0 && r <= (__int128)UINT64_MAX)
-		return kn_kint(k, (uint64_t)r, 0);
+	if ((r.hi == 0 && r.lo <= (uint64_t)INT64_MAX) || (r.hi == -1 && r.lo >= (uint64_t)INT64_MIN))
+		return kn_kint(k, r.lo, 1);
+	if (r.hi == 0)
+		return kn_kint(k, r.lo, 0);
 	if (modw > 0 && modw <= 64) {
-		kval v = kn_kint(k, (uint64_t)r, 0);
+		kval v = kn_kint(k, r.lo, 0);
 		v.exact = 0, v.kc = 0;
 		return v;
 	}
@@ -1881,7 +1993,9 @@ static kval kn_arith(kctx *k, int op, kval a, kval b, int modw, L form)
 	if (a.k != KV_INT || b.k != KV_INT)
 		return kn_fail(k, form, "an integer expected", 0);
 	if (a.kc && b.kc && (op != '*' || (a.bits < 63 && b.bits < 63)))
-		return kn_kfold(k, op == '+' ? kn_k128(a) + kn_k128(b) : op == '-' ? kn_k128(a) - kn_k128(b) : kn_k128(a) * kn_k128(b),
+		return kn_kfold(k, op == '+' ? kn_i128_add(kn_k128(a), kn_k128(b))
+				   : op == '-' ? kn_i128_sub(kn_k128(a), kn_k128(b))
+					       : kn_i128_mul(kn_k128(a), kn_k128(b)),
 				modw, form);
 	if (op == '*') {
 		sgn = a.sgn || b.sgn;
@@ -1926,8 +2040,8 @@ static kval kn_logop(kctx *k, int op, kval a, kval b, int modw, L form)
 	if (a.k != KV_INT || b.k != KV_INT)
 		return kn_fail(k, form, "an integer expected", 0);
 	if (a.kc && b.kc) {
-		__int128 x = kn_k128(a), y = kn_k128(b);
-		return kn_kfold(k, op == '&' ? x & y : op == '|' ? x | y : x ^ y, modw, form);
+		kn_i128 x = kn_k128(a), y = kn_k128(b);
+		return kn_kfold(k, op == '&' ? kn_i128_and(x, y) : op == '|' ? kn_i128_or(x, y) : kn_i128_xor(x, y), modw, form);
 	}
 	if (op == '&' && (!a.sgn || !b.sgn)) {
 		/* below the unsigned one's bits */
@@ -1960,7 +2074,7 @@ static kval kn_ashk(kctx *k, kval x, int s, int modw, L form)
 	if (s >= 0) {
 		int bits = x.bits + s, exact = x.exact && bits <= 64, w64 = !(modw > 0 && modw <= 32) && (bits > 32 || x.w64);
 		if (x.kc && s + x.bits < 126)
-			return kn_kfold(k, kn_k128(x) << s, modw, form);
+			return kn_kfold(k, kn_i128_shl(kn_k128(x), s), modw, form);
 		if (!exact && !(modw > 0 && modw <= 64))
 			return kn_fail(k, form, "a value that may need more than 64 bits where it is needed exactly", 0);
 		if (w64 && !x.exact && !x.w64)
@@ -1974,8 +2088,17 @@ static kval kn_ashk(kctx *k, kval x, int s, int modw, L form)
 		return kn_fail(k, form, "a right shift of a value known only modulo 2^n", 0);
 	{
 		int r = -s, w64 = x.w64, bits = x.bits - r;
-		if (x.kc)
-			return kn_kfold(k, r >= 64 ? (x.sgn && (int64_t)x.kv < 0 ? -1 : 0) : kn_k128(x) >> r, modw, form);
+		if (x.kc) {
+			kn_i128 v;
+			if (r >= 64) {
+				int neg = x.sgn && (int64_t)x.kv < 0;
+				v.lo = neg ? ~UINT64_C(0) : 0u;
+				v.hi = neg ? -1 : 0;
+			} else {
+				v = kn_i128_shr(kn_k128(x), r);
+			}
+			return kn_kfold(k, v, modw, form);
+		}
 		if (r >= (w64 ? 64 : 32))
 			r = w64 ? 63 : 31;
 		if (!x.sgn && s <= -(w64 ? 64 : 32))
@@ -2187,8 +2310,10 @@ static kval kn_ldb(kctx *k, L form)
 		x = kn_expr(k, car(CDR(a)), 1, w ? w : 1);
 		if (k->failed || x.k != KV_INT)
 			return x.k == KV_INT ? x : kn_fail(k, form, "an integer expected", 0);
-		if (x.kc)
-			return kn_kfold(k, (kn_k128(x) >> p) & ((((__int128)1) << s) - 1), 0, form);
+		if (x.kc) {
+			kn_i128 one = { 1u, 0 }, m = kn_i128_sub(kn_i128_shl(one, s), one);
+			return kn_kfold(k, kn_i128_and(kn_i128_shr(kn_k128(x), p), m), 0, form);
+		}
 		if (w64 && !x.exact && !x.w64)
 			return kn_fail(k, form, "a value of 32 bits taken modulo its 32 bits where 64 are needed", 0);
 		id = kn_nw(k, x, w64);
@@ -2236,8 +2361,8 @@ static uint32_t kn_cmp(kctx *k, int op, kval a, kval b, L form)
 		return 0;
 	}
 	if (a.kc && b.kc) {
-		__int128 x = kn_k128(a), y = kn_k128(b);
-		return kcb(k, op == '<' ? x < y : op == 'l' ? x <= y : x == y);
+		int c = kn_i128_cmp(kn_k128(a), kn_k128(b));
+		return kcb(k, op == '<' ? c < 0 : op == 'l' ? c <= 0 : c == 0);
 	}
 	if (a.sgn != b.sgn && ((a.sgn ? b.bits : a.bits) >= 64)) {
 		/* a signed value against an unsigned one of 64 bits: the signed one below 0 is below it */
@@ -2525,7 +2650,7 @@ static kval kn_builtin(kctx *k, L form, L op, int want, int modw, int *done)
 		if (k->failed || r.k != KV_INT)
 			return r.k == KV_INT ? r : kn_fail(k, form, "an integer expected", 0);
 		if (r.kc)
-			return kn_kfold(k, ~kn_k128(r), modw, form);
+			return kn_kfold(k, kn_i128_not(kn_k128(r)), modw, form);
 		return kv_int(kop1(k, r.w64 ? GRVK_OP_NOT64 : GRVK_OP_NOT, r.id), r.w64, 1, kn_sbits(r) > 64 ? 64 : kn_sbits(r),
 			      r.exact && kn_sbits(r) <= (r.w64 ? 64 : 32));
 	}
@@ -2570,9 +2695,9 @@ static kval kn_builtin(kctx *k, L form, L op, int want, int modw, int *done)
 			for (i = 0; i < c; i++)
 				allk &= v[i].k == KV_INT && v[i].kc;
 			if (allk && c == 2) {
-				__int128 x = kn_k128(v[0]), y = kn_k128(v[1]);
-				r1 = !strcmp(n, "=") || n[0] == 'E' ? x == y : !strcmp(n, "/=") ? x != y : !strcmp(n, "<") ? x < y
-				     : !strcmp(n, ">") ? x > y : !strcmp(n, "<=") ? x <= y : x >= y;
+				int cmp = kn_i128_cmp(kn_k128(v[0]), kn_k128(v[1]));
+				r1 = !strcmp(n, "=") || n[0] == 'E' ? cmp == 0 : !strcmp(n, "/=") ? cmp != 0 : !strcmp(n, "<") ? cmp < 0
+				     : !strcmp(n, ">") ? cmp > 0 : !strcmp(n, "<=") ? cmp <= 0 : cmp >= 0;
 				return kn_kbool(k, r1);
 			}
 		}

@@ -156,9 +156,29 @@ static void rg_fail(rgctx *x, L form, const char *why)
 
 /* ---- saturating arithmetic on the bounds ---------------------------------------------------------- */
 
-static int64_t rg_sat(__int128 v)
+static int64_t rg_sat_add(int64_t a, int64_t b)
 {
-	return v >= (__int128)RG_INF ? RG_INF : v <= (__int128)RG_NINF ? RG_NINF : (int64_t)v;
+	if (b > 0 && a > RG_INF - b)
+		return RG_INF;
+	if (b < 0 && a < RG_NINF - b)
+		return RG_NINF;
+	return a + b;
+}
+
+static int64_t rg_sat_mul(int64_t a, int64_t b)
+{
+	int neg;
+	uint64_t ua, ub, lim;
+	if (a == 0 || b == 0)
+		return 0;
+	neg = (a < 0) != (b < 0);
+	ua = a < 0 ? (uint64_t)0 - (uint64_t)a : (uint64_t)a;
+	ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b;
+	lim = neg ? (uint64_t)RG_INF + 1u : (uint64_t)RG_INF;
+	if (ua > lim / ub)
+		return neg ? RG_NINF : RG_INF;
+	ua *= ub;
+	return neg ? (ua == (uint64_t)RG_INF + 1u ? RG_NINF : -(int64_t)ua) : (int64_t)ua;
 }
 
 static int64_t rg_badd(int64_t a, int64_t b)
@@ -167,7 +187,7 @@ static int64_t rg_badd(int64_t a, int64_t b)
 		return (a == RG_INF || b == RG_INF) ? RG_INF : RG_NINF;
 	if (a == RG_INF || b == RG_INF)
 		return RG_INF;
-	return rg_sat((__int128)a + b);
+	return rg_sat_add(a, b);
 }
 
 static int64_t rg_bmul(int64_t a, int64_t k)
@@ -176,7 +196,7 @@ static int64_t rg_bmul(int64_t a, int64_t k)
 		return 0;
 	if (a == RG_INF || a == RG_NINF)
 		return (a == RG_INF) == (k > 0) ? RG_INF : RG_NINF;
-	return rg_sat((__int128)a * k);
+	return rg_sat_mul(a, k);
 }
 
 static rgv rg_top(void)
@@ -304,7 +324,7 @@ static rgv rg_add(rgv a, rgv b)
 	a = rg_asint(a);
 	b = rg_asint(b);
 	v = rg_int(rg_badd(a.lo, b.lo), rg_badd(a.hi, b.hi));
-	v.a = (int64_t)rg_sat((__int128)a.a + b.a);
+	v.a = rg_sat_add(a.a, b.a);
 	v.nt = a.nt;
 	memcpy(v.at, a.at, sizeof v.at);
 	memcpy(v.co, a.co, sizeof v.co);
@@ -313,7 +333,7 @@ static rgv rg_add(rgv a, rgv b)
 			if (v.at[j] == b.at[i])
 				break;
 		if (j < v.nt)
-			v.co[j] = rg_sat((__int128)v.co[j] + b.co[i]);
+			v.co[j] = rg_sat_add(v.co[j], b.co[i]);
 		else if (v.nt < RG_MAXT)
 			v.at[v.nt] = b.at[i], v.co[v.nt++] = b.co[i];
 		else {
@@ -352,10 +372,10 @@ static rgv rg_scale(rgv a, int64_t k)
 		v = rg_int(rg_bmul(a.lo, k), rg_bmul(a.hi, k));
 	else
 		v = rg_int(rg_bmul(a.hi, k), rg_bmul(a.lo, k));
-	v.a = rg_sat((__int128)a.a * k);
+	v.a = rg_sat_mul(a.a, k);
 	v.nt = k ? a.nt : 0;
 	for (int i = 0; i < v.nt; i++)
-		v.at[i] = a.at[i], v.co[i] = rg_sat((__int128)a.co[i] * k);
+		v.at[i] = a.at[i], v.co[i] = rg_sat_mul(a.co[i], k);
 	return v;
 }
 
@@ -375,8 +395,8 @@ static rgv rg_mul(rgv a, rgv b)
 		int i;
 		if (a.lo == RG_NINF || a.hi == RG_INF || b.lo == RG_NINF || b.hi == RG_INF)
 			return rg_any();
-		p[0] = rg_sat((__int128)a.lo * b.lo), p[1] = rg_sat((__int128)a.lo * b.hi);
-		p[2] = rg_sat((__int128)a.hi * b.lo), p[3] = rg_sat((__int128)a.hi * b.hi);
+		p[0] = rg_sat_mul(a.lo, b.lo), p[1] = rg_sat_mul(a.lo, b.hi);
+		p[2] = rg_sat_mul(a.hi, b.lo), p[3] = rg_sat_mul(a.hi, b.hi);
 		lo = hi = p[0];
 		for (i = 1; i < 4; i++)
 			lo = p[i] < lo ? p[i] : lo, hi = p[i] > hi ? p[i] : hi;
@@ -1703,8 +1723,8 @@ static int64_t rg_first_meet(int64_t A, int64_t L, int64_t H, int64_t lim)
 	if (L <= A)
 		d = 1;
 	else
-		d = (int64_t)(((__int128)L + A - 1) / A);
-	if ((__int128)d * A > H)
+		d = 1 + (L - 1) / A;
+	if (d > H / A)
 		return 0;
 	return d > lim ? 0 : d;
 }

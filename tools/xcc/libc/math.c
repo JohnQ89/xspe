@@ -468,3 +468,22 @@ acos(double x)
 	}
 	return atan2(sqrt((1 - x) * (1 + x)), x);
 }
+
+float fabsf(float x) { return (float)fabs(x); }
+float sqrtf(float x) { return (float)sqrt(x); }
+float truncf(float x) { return (float)trunc(x); }
+float floorf(float x) { return (float)floor(x); }
+float ceilf(float x) { return (float)ceil(x); }
+float nearbyintf(float x) { return (float)nearbyint(x); }
+float expf(float x) { return (float)exp(x); }
+float logf(float x) { return (float)log(x); }
+float log2f(float x) { return (float)log2(x); }
+float log10f(float x) { return (float)log10(x); }
+float powf(float x, float y) { return (float)pow(x, y); }
+float sinf(float x) { return (float)sin(x); }
+float cosf(float x) { return (float)cos(x); }
+float tanf(float x) { return (float)tan(x); }
+float atanf(float x) { return (float)atan(x); }
+float atan2f(float y, float x) { return (float)atan2(y, x); }
+float asinf(float x) { return (float)asin(x); }
+float acosf(float x) { return (float)acos(x); }

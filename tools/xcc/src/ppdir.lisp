@@ -756,6 +756,4 @@
        (setf (tk kind e) +ck-eof+ (tk sym e) (lit-sym "<eof>"))
        (when (> last tb0)
          (setf (tk line e) (tk line last) (tk col e) (tk col last) (tk file e) (tk file last)))
-       (loop for i from tb0 below (tk ttop)
-             do (when (and (/= (tk grp i) 0) (= (pp grpbad (tk grp i)) 1)) (setf (tk grp i) #xFFFFFFFF)))
        (if (pp-stopped) 0 (- (tk ttop) tb0))))))
