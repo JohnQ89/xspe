@@ -2157,6 +2157,24 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 	memset(CTIL_MEM_PTR(ea + (bytes - tail)), 0, tail);
 }
 
+void CTIL_N(host_mem_move)(uint32_t dst, uint32_t src, uint32_t bytes)
+{
+	uint32_t i;
+	if (bytes == 0 || dst == src)
+		return;
+	if (bytes - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(dst, bytes) && CTIL_MEM_FITS(src, bytes)) {
+		memmove(CTIL_MEM_PTR(dst), CTIL_MEM_PTR(src), bytes);
+		return;
+	}
+	if (dst > src && (uint32_t)(dst - src) < bytes) {
+		while (bytes-- > 0)
+			*CTIL_N(mem_at)((uint32_t)(dst + bytes)) = *CTIL_N(mem_at)((uint32_t)(src + bytes));
+	} else {
+		for (i = 0; i < bytes; i++)
+			*CTIL_N(mem_at)((uint32_t)(dst + i)) = *CTIL_N(mem_at)((uint32_t)(src + i));
+	}
+}
+
 void CTIL_N(host_wmem_reserve)(uint8_t bits)
 {
 	if (CTIL_N(wmem))

@@ -6682,6 +6682,56 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 		*CTIL_N(mem_at)(ea++) = 0;
 }
 
+void CTIL_N(host_mem_move)(uint32_t dst, uint32_t src, uint32_t bytes)
+{
+	/* memmove where both spans fit in guest memory, page-chunked on soft aliases, else byte loop */
+	if (bytes == 0 || dst == src)
+		return;
+	if (bytes - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(dst, bytes) && CTIL_MEM_FITS(src, bytes)) {
+		uint8_t *pd = CTIL_N(mem_span)(dst, bytes);
+		uint8_t *ps = CTIL_N(mem_span)(src, bytes);
+		if (__builtin_expect(pd != NULL && ps != NULL, 1)) {
+			memmove(pd, ps, bytes);
+			return;
+		}
+		if (dst > src && (uint32_t)(dst - src) < bytes) {
+			uint32_t de = (uint32_t)(dst + bytes), se = (uint32_t)(src + bytes);
+			while (bytes > 0) {
+				uint32_t cd = (de & 4095u) ? (de & 4095u) : 4096u;
+				uint32_t cs = (se & 4095u) ? (se & 4095u) : 4096u;
+				uint32_t chunk = cd < cs ? cd : cs;
+				if (chunk > bytes)
+					chunk = bytes;
+				de -= chunk;
+				se -= chunk;
+				memmove(CTIL_N(mem_at)(de), CTIL_N(mem_at)(se), chunk);
+				bytes -= chunk;
+			}
+			return;
+		}
+		while (bytes > 0) {
+			uint32_t cd = 4096u - (dst & 4095u);
+			uint32_t cs = 4096u - (src & 4095u);
+			uint32_t chunk = cd < cs ? cd : cs;
+			if (chunk > bytes)
+				chunk = bytes;
+			memmove(CTIL_N(mem_at)(dst), CTIL_N(mem_at)(src), chunk);
+			dst += chunk;
+			src += chunk;
+			bytes -= chunk;
+		}
+		return;
+	}
+	if (dst > src && (uint32_t)(dst - src) < bytes) {
+		while (bytes-- > 0)
+			*CTIL_N(mem_at)((uint32_t)(dst + bytes)) = *CTIL_N(mem_at)((uint32_t)(src + bytes));
+	} else {
+		uint32_t i;
+		for (i = 0; i < bytes; i++)
+			*CTIL_N(mem_at)((uint32_t)(dst + i)) = *CTIL_N(mem_at)((uint32_t)(src + i));
+	}
+}
+
 /* ---- the thread machinery's host mode (src/core/sched/host.lisp) ---- */
 
 /* the slots (src/core/sched/table.lisp, THREAD-MAX), the run loop, then the units

@@ -670,6 +670,8 @@ static inline int CTIL_N(cbc_put)(uint64_t ea, const void *src, uint32_t n)
 uint64_t CTIL_N(host_mem_hash)(uint32_t ea, uint32_t bytes);
 /* BYTES of guest memory at EA become zero (src/core/mem.lisp) */
 void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes);
+/* BYTES of guest memory move from SRC to DST, overlap-safe (src/core/mem.lisp) */
+void CTIL_N(host_mem_move)(uint32_t dst, uint32_t src, uint32_t bytes);
 /* two views of the same pages of guest memory (src/core/mem.lisp, HOST-FMEM-ALIAS): host_fmem_share makes the
  * size bytes at from one memory with no file behind it, mapped there; host_fmem_alias maps the part of a shared
  * memory at from at to as well (from not in one: it becomes a shared memory of its own), until host_fmem_unalias

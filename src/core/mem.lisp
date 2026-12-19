@@ -865,6 +865,21 @@
                    (progn (host-mem-write8 a 0) (setq i (+ i 1))))))
     nil))
 
+;; BYTES of guest memory move from SRC to DST, handling overlapping ranges safely.
+;; Like HOST-MEM-ZERO, the reference writes in place so aliased pages stay shared.
+(defhost host-mem-move ((dst (unsigned-byte 32)) (src (unsigned-byte 32)) (bytes (unsigned-byte 32))) nil
+  (when (and (> bytes 0) (/= dst src))
+    (if (and (> dst src) (< (- dst src) bytes))
+        (let ((i bytes))
+          (loop while (> i 0) do
+            (setq i (- i 1))
+            (host-mem-write8 (ldb (byte 32 0) (+ dst i))
+                             (host-mem-read8 (ldb (byte 32 0) (+ src i))))))
+        (dotimes (i bytes)
+          (host-mem-write8 (ldb (byte 32 0) (+ dst i))
+                           (host-mem-read8 (ldb (byte 32 0) (+ src i)))))))
+  nil)
+
 ;; the reads of memory store nothing (a loop that only reads can have a paged function's scope, DEFINE-PAGED)
 (storeless-hosts host-mem-read8 host-mem-read16 host-mem-read32 host-mem-read64 host-mem-read128
                  host-wmem-read8 host-wmem-read16 host-wmem-read32 host-wmem-read64 host-wmem-read128)

@@ -296,6 +296,43 @@
         (setq ok 0)))
     (gm-check "util: le16/le32, cstr-len SWAR, upcase8/ci, path, stage-alloc" (= ok 1))))
 
+(declaim (type arena *gm-arena*))
+(defparameter *gm-arena* (make-arena :base #x20000000 :shift 12 :count 256))
+
+(defun gm-test-arena ()
+  (let ((ok 1))
+    (declare (type u32 ok))
+    (arena-reset *gm-arena*)
+    ;; First-fit allocations, occupied-run skipping, power-of-2 & non-power-of-2 alignment
+    (let* ((a0 (arena-alloc *gm-arena* #x4000 #x1000))     ; granules 0..3
+           (a1 (arena-alloc *gm-arena* #x10000 #x10000))   ; aligned to 16 granules -> granules 16..31
+           (a2 (arena-alloc *gm-arena* #x3000 #x1000))     ; fits first-fit hole at granules 4..6
+           (a3 (arena-alloc *gm-arena* #xA000 #x1000))     ; does not fit 7..15 (9 granules), skips 16..31 -> 32..41
+           (a4 (arena-alloc *gm-arena* #x2000 #x3000)))    ; non-power-of-2 align (step=3): fits at 9..10 (multiple of 3)
+      (declare (type u32 a0 a1 a2 a3 a4))
+      (when (or (/= a0 #x20000000)
+                (/= a1 #x20010000)
+                (/= a2 #x20004000)
+                (/= a3 #x20020000)
+                (/= a4 #x20009000)
+                (not (arena-owns *gm-arena* a1))
+                (not (arena-holds *gm-arena* (+ a1 #x5123)))
+                (/= (arena-start *gm-arena* (+ a1 #x5123)) a1)
+                (/= (arena-used-bytes *gm-arena*) #x23000))
+        (setq ok 0))
+      ;; Free middle block a1 and verify arena-take + re-alloc
+      (when (/= (arena-free *gm-arena* a1) #x10000) (setq ok 0))
+      (when (or (arena-owns *gm-arena* a1) (arena-holds *gm-arena* a1)) (setq ok 0))
+      (when (/= (arena-take *gm-arena* #x20012000 #x4000) #x20012000) (setq ok 0))
+      (when (/= (arena-take *gm-arena* #x20013000 #x1000) 0) (setq ok 0))
+      ;; Overflow / zero refusal
+      (when (or (/= (arena-alloc *gm-arena* 0 #x1000) 0)
+                (/= (arena-alloc *gm-arena* #x200000 #x1000) 0))
+        (setq ok 0)))
+    (arena-reset *gm-arena*)
+    (when (/= (arena-used-bytes *gm-arena*) 0) (setq ok 0))
+    (gm-check "arena: first-fit skip, pow2/non-pow2 align, take/free/start" (= ok 1))))
+
 (define-entry main "main" ()
   (stage-reset)
   (setq *gm-fails* 0)
@@ -304,6 +341,7 @@
   (gm-test-move-nonoverlap)
   (gm-test-move-overlap)
   (gm-test-util-helpers)
+  (gm-test-arena)
   (if (= *gm-fails* 0)
       (host-write-string "all ok")
       (progn (host-write-udec *gm-fails*) (host-write-string " WRONG")))

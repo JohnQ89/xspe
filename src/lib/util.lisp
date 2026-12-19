@@ -265,6 +265,13 @@
     (mem-write 8 d (mem-read 8 s)))
   nil)
 
+(defmacro with-guest-flat-move (d s rem &body fallback)
+  (if (mem-wide-p)
+      `(progn ,@fallback)
+      `(if (and (>= ,rem 32) (<= ,rem #xFFFFFFFF))
+           (progn (host-mem-move (wrap 32 ,d) (wrap 32 ,s) (wrap 32 ,rem)) nil)
+           (progn ,@fallback))))
+
 (defun guest-move (dst src n)
   "copy N bytes from SRC to DST, handling overlapping ranges safely (guest addresses, as GUEST-ZERO's)"
   (declare (type u64 dst src n))
@@ -274,22 +281,23 @@
     (declare (type u64 d s rem))
     (when (or (= rem 0) (= d s))
       (return-from guest-move nil))
-    (when (and (> d s) (< (wrap 64 (- d s)) rem))
-      (guest-move-back d s rem)
-      (return-from guest-move nil))
-    ;; Forward copy (non-overlapping or dst < src): each 8-byte read completes before its write,
-    ;; so even src = dst + 1 never clobbers an unread byte.
-    (loop while (>= rem 8) do
-      (guest-word-write 64 d (guest-word-read 64 s))
-      (setq s (wrap 64 (+ s 8))
-            d (wrap 64 (+ d 8))
-            rem (wrap 64 (- rem 8))))
-    (loop while (> rem 0) do
-      (mem-write 8 d (mem-read 8 s))
-      (setq s (wrap 64 (+ s 1))
-            d (wrap 64 (+ d 1))
-            rem (wrap 64 (- rem 1))))
-    nil))
+    (with-guest-flat-move d s rem
+      (when (and (> d s) (< (wrap 64 (- d s)) rem))
+        (guest-move-back d s rem)
+        (return-from guest-move nil))
+      ;; Forward copy (non-overlapping or dst < src): each 8-byte read completes before its write,
+      ;; so even src = dst + 1 never clobbers an unread byte.
+      (loop while (>= rem 8) do
+        (guest-word-write 64 d (guest-word-read 64 s))
+        (setq s (wrap 64 (+ s 8))
+              d (wrap 64 (+ d 8))
+              rem (wrap 64 (- rem 8))))
+      (loop while (> rem 0) do
+        (mem-write 8 d (mem-read 8 s))
+        (setq s (wrap 64 (+ s 1))
+              d (wrap 64 (+ d 1))
+              rem (wrap 64 (- rem 1))))
+      nil)))
 
 ;; little-endian reads (ISO 9660 keeps both orders, other formats only LE fields)
 (defun le16 (ea) (declare (type u32 ea)) (mem-read 16 ea :le))
