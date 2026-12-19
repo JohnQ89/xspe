@@ -20,10 +20,12 @@
 
 (defparameter *tc* 0)
 
-(defun sc-call (service body)
-  "BODY (a list of bytes) sent to SERVICE through the Cell's page and the doorbell -> the reply's body, or :none"
+(defun sc-call (service body &optional (channel 0))
+  "BODY (a list of bytes) sent to SERVICE on CHANNEL through the Cell's page and the doorbell -> the reply's body,
+   or :none"
   (let* ((d +sc-d+) (n (length body)) (end (+ 16 (* 4 (ceiling n 4)))) (sum 0))
     (dotimes (i (+ end 4)) (phys-write (+ d i) 1 0))
+    (phys-write (+ d 8) 4 channel)
     (phys-write d 1 service) (phys-write (+ d 1) 1 1) (phys-write (+ d 2) 2 #x0042)
     (dotimes (i 6) (setq sum (+ sum (phys-read (+ d i) 1))))
     (phys-write (+ d 6) 2 (logior #x8000 (logand sum #xFFFF)))
@@ -58,13 +60,24 @@
   (format t "NVS block 4, which is not there: ~A~%" (sc-call #x14 '(#x20 4 0 1)))
   (out "SYSPM 12: the wake source set" (sc-call #x13 '(#x12 0 0 0 #x12 #x34 #x56 #x78)))
   (out "SYSPM 10: the wake source read" (sc-call #x13 '(#x10)))
+  (out "SERV_VERS 12 on channel 3 (LV1's /dev/sc3): the body, the reply's channel" (sc-call #x18 '(1 #x12) 3)
+       (phys-read (+ +sc-c+ 8) 4))
   ;; a packet whose body sum is wrong is refused: no reply
   (let ((before (phys-read (+ +sc-c+ #xFF2) 2)))
     (phys-write (+ +sc-d+ 19) 1 #x77)
     (setq *tc* (logand (+ *tc* 1) #xFFFF))
     (phys-write (+ +sc-d+ #xFF0) 4 (logior (ash *tc* 16) *tc*))
     (phys-write +sc-ring+ 4 1)
-    (out "a bad body sum: syscon's send count before and after" before (phys-read (+ +sc-c+ #xFF2) 2))))
+    (out "a bad body sum: syscon's send count before and after" before (phys-read (+ +sc-c+ #xFF2) 2)))
+  ;; the interrupt (LV1's handler): +E004 bit 1 while a reply waits, source 14 while +E000 bit 1 enables it
+  (out "+E004 with replies the Cell has not taken (bits 0, 1); source 14's input" (phys-read +sc-attn+ 4)
+       (ldb (byte 1 14) *sbpic-in*))
+  (phys-write +sc-ie+ 4 2)
+  (out "+E000 written 2: read back, source 14's input" (phys-read +sc-ie+ 4) (ldb (byte 1 14) *sbpic-in*))
+  (phys-write (+ +sc-d+ #xFF4) 4 (phys-read (+ +sc-c+ #xFF0) 4))
+  (out "the Cell's taken count caught up: +E004, source 14's input" (phys-read +sc-attn+ 4)
+       (ldb (byte 1 14) *sbpic-in*))
+  (phys-write +sc-ie+ 4 0))
 
 ;;; ---- the NOR flash: its commands, and the image built from a made ROS payload
 

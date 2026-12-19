@@ -22,11 +22,25 @@
 ;;;; A packet ([PSDEVSC] "Syscon Packet Headers"; the checks of LV0's
 ;;;; receive path): byte 0 the service, byte 1 the format (1), bytes 2:3 a
 ;;;; tag the reply repeats, bytes 6:7 0x8000 plus the sum of bytes 0 to 5,
-;;;; bytes 8:11 a status (0 in a reply LV0 takes), bytes 12:13 and 14:15 the
+;;;; bytes 8:11 a channel the reply repeats (LV1 4.84 writes N of the
+;;;; /dev/scN it sends through, 3 for /dev/sc3, and its dispatcher at
+;;;; 0x2F5398 gives a reply to the reader of channel 0 to 4 that the word
+;;;; names; LV0 sends 0 and takes a reply only with 0 *(our reading of
+;;;; both)*), bytes 12:13 and 14:15 the
 ;;;; body's length (twice), the body from byte 16, padded to 4 bytes, then 4
 ;;;; bytes whose low half is 0 minus the 16-bit sum of every byte before
 ;;;; them. (LV0's first packet, `18 01 00 01 00 00 80 1A ... 01 14 00 00 00
 ;;;; 00 FF 33`, checks out.)
+;;;;
+;;;; The interrupt (LV1 4.84's handler 0x20A564, registered for the
+;;;; Southbridge's source 14, "Spider SC" in [PSDEVHV]'s table): +E000 is
+;;;; its enable, bit 1 (LV1 writes 2 to enable it, and clears bit 1 in its
+;;;; handler). +E004 reads bit 1 set while syscon has a packet the Cell has
+;;;; not taken (its send count, +CFF2, is not the Cell's count of taken
+;;;; packets, +DFF6), and bit 0 set always: LV0 waits for +E004 to be
+;;;; nonzero before its first packet (0x0800BF18), when nothing is waiting
+;;;; *(bit 0's meaning is our reading: syscon is up, unverified)*. Source 14
+;;;; is high while bit 1 of both is set *(our reading of the handler)*.
 ;;;;
 ;;;; Syscon takes a packet when the Cell rings +E100, and its reply is in
 ;;;; place at once (the time syscon takes is not described). The services
@@ -40,7 +54,9 @@
 
 (defconstant +sc-c+ #x2400008C000)         ; syscon's page
 (defconstant +sc-d+ #x2400008D000)         ; the Cell's page
+(defconstant +sc-ie+ #x2400008E000)
 (defconstant +sc-attn+ #x2400008E004)
+(defconstant +sc-irq+ 14)                  ; the Southbridge's interrupt source of syscon
 (defconstant +sc-ring+ #x2400008E100)
 (defconstant +sc-taken+ #x2400008E104)
 (defconstant +sc-body-max+ #xFD0)          ; the body room in a page: 0xFF0 less the header and the sum
@@ -56,6 +72,8 @@
 (defparameter *sc-out* (make-array 264 :element-type 'u8 :initial-element 0)) ; the reply's body
 (defparameter *sc-out-n* 0)
 (defparameter *sc-packets* 0)              ; the Cell's packets taken
+(declaim (type u32 *sc-enable*))
+(defparameter *sc-enable* 0)               ; +E000 as written
 (defparameter *sc-line* 0)                 ; a staged line for the console service's text
 (defparameter *sc-line-n* 0)
 
@@ -246,9 +264,18 @@
 
 ;;; ---- the transport ---------------------------------------------------------------------------------
 
-(defun sc-send (service tag)
-  "*SC-OUT* placed in syscon's page as a reply to SERVICE with TAG, and syscon's send count advanced"
-  (declare (type u32 service tag))
+(defun sc-waiting ()
+  "1 while syscon has a packet the Cell has not taken: its send count (+CFF2) is not the Cell's taken count (+DFF6)"
+  (if (= (page-get *sc-c* #xFF2 2) (page-get *sc-d* #xFF6 2)) 0 1))
+
+(defun sc-irq ()
+  "the Southbridge's source 14: high while +E000's bit 1 enables it and a packet waits"
+  (sbpic-input +sc-irq+ (if (and (logbitp 1 *sc-enable*) (= (sc-waiting) 1)) 1 0))
+  nil)
+
+(defun sc-send (service tag channel)
+  "*SC-OUT* placed in syscon's page as a reply to SERVICE with TAG on CHANNEL, and syscon's send count advanced"
+  (declare (type u32 service tag channel))
   (let* ((n *sc-out-n*) (end (+ 16 (pad4 n))))
     (declare (type u32 n end))
     (dotimes (i 16) (setf (aref *sc-c* i) 0))
@@ -256,6 +283,7 @@
     (page-put *sc-c* 1 1 1)
     (page-put *sc-c* 2 2 tag)
     (page-put *sc-c* 6 2 (logior #x8000 (page-sum *sc-c* 0 6)))
+    (page-put *sc-c* 8 4 channel)
     (page-put *sc-c* 12 2 n)
     (page-put *sc-c* 14 2 n)
     (loop for i from 16 below end do (setf (aref *sc-c* i) 0))
@@ -264,6 +292,7 @@
     (page-put *sc-c* (+ end 2) 2 (logand (- #x10000 (page-sum *sc-c* 0 end)) #xFFFF))
     (let ((tc (logand (+ (page-get *sc-c* #xFF2 2) 1) #xFFFF)))
       (page-put *sc-c* #xFF0 4 (logior (ash tc 16) tc))))
+  (sc-irq)
   nil)
 
 (defun sc-take ()
@@ -275,6 +304,10 @@
         (declare (type u64 service tag len))
         (page-put *sc-c* #xFF4 4 (logior (ash tc 16) tc))
         (setq *sc-packets* (+ *sc-packets* 1))
+        (when (<= *sc-packets* 32)
+          (say 2 "ps3: syscon: packet " (udec *sc-packets*) ": service " (hex service 2) " tag " (hex tag 4) " word 8 " (hex (page-get *sc-d* 8 4) 8) " body "
+               (udec len) " bytes, " (hex (page-get *sc-d* 16 4) 8) " " (hex (page-get *sc-d* 20 4) 8) " pc "
+               (hex *pc-now* 8)))
         (cond ((or (/= len (page-get *sc-d* 14 2)) (> len +sc-body-max+))
                (say 1 "ps3: syscon: a packet with body lengths " (hex len 4) " and " (hex (page-get *sc-d* 14 2) 4)
                     " is refused"))
@@ -283,27 +316,31 @@
               ((/= (page-get *sc-d* (+ 18 (pad4 len)) 2)
                    (logand (- #x10000 (page-sum *sc-d* 0 (+ 16 (pad4 len)))) #xFFFF))
                (say 1 "ps3: syscon: a packet with a bad body sum is refused"))
-              ((= (sc-serve service len) 1) (sc-send service tag))))))
+              ((= (sc-serve service len) 1) (sc-send service tag (wrap 32 (page-get *sc-d* 8 4))))))))
   nil)
 
 (defun sc-p (pa)
   "1 when real address PA is syscon's: its two pages and the three words LV0 uses"
   (declare (type u64 pa))
   (if (or (and (>= pa +sc-c+) (< pa (+ +sc-d+ #x1000)))
-          (= pa +sc-attn+) (= pa +sc-ring+) (= pa +sc-taken+))
+          (= pa +sc-ie+) (= pa +sc-attn+) (= pa +sc-ring+) (= pa +sc-taken+))
       1 0))
 
 (defun sc-read (pa size)
   (declare (type u64 pa) (type u32 size))
   (cond ((< pa +sc-d+) (page-get *sc-c* (wrap 32 (- pa +sc-c+)) size))
         ((< pa (+ +sc-d+ #x1000)) (page-get *sc-d* (wrap 32 (- pa +sc-d+)) size))
-        ((= pa +sc-attn+) 1)
+        ((= pa +sc-ie+) *sc-enable*)
+        ((= pa +sc-attn+) (logior 1 (ash (sc-waiting) 1)))
         (t 0)))
 
 (defun sc-write (pa size v)
   (declare (type u64 pa v) (type u32 size))
   (cond ((< pa +sc-d+) (page-put *sc-c* (wrap 32 (- pa +sc-c+)) size v))
-        ((< pa (+ +sc-d+ #x1000)) (page-put *sc-d* (wrap 32 (- pa +sc-d+)) size v))
+        ((< pa (+ +sc-d+ #x1000))
+         (page-put *sc-d* (wrap 32 (- pa +sc-d+)) size v)
+         (when (>= (wrap 32 (- pa +sc-d+)) #xFF4) (sc-irq)))          ; the Cell's taken count
+        ((= pa +sc-ie+) (setq *sc-enable* (wrap 32 v)) (sc-irq))
         ((= pa +sc-ring+) (sc-take))
         (t nil))
   nil)
@@ -311,5 +348,5 @@
 (defun sc-reset ()
   (dotimes (i 4096) (setf (aref *sc-c* i) 0 (aref *sc-d* i) 0))
   (dotimes (i 1280) (setf (aref *sc-nvs* i) (if (< i 1024) #xFF 0)))
-  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0)
+  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-enable* 0)
   nil)
