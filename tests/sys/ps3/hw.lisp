@@ -56,6 +56,7 @@
   (out "SETCFG 03 00: the multiplier's index" (sc-call #x12 '(3 0)))
   (out "SETCFG 20 10: the platform ID" (sc-call #x12 '(#x20 #x10)))
   (out "NVS block 0, offset 8, 4 bytes (erased)" (sc-call #x14 '(#x20 0 8 4)))
+  (out "NVS block 2, offset 0x12, 2 bytes (0x48C13 is sys.flash.ext, 0)" (sc-call #x14 '(#x20 2 #x12 2)))
   (out "NVS block FF, offset 0, 1 byte (sys.boot.gos)" (sc-call #x14 '(#x20 #xFF 0 1)))
   (format t "NVS block 4, which is not there: ~A~%" (sc-call #x14 '(#x20 4 0 1)))
   (out "SYSPM 12: the wake source set" (sc-call #x13 '(#x12 0 0 0 #x12 #x34 #x56 #x78)))

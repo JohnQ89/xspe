@@ -4,6 +4,7 @@ SETCFG 03 10: the reference clock (400 MHz): 00 00 00 00 17 D7 84 00
 SETCFG 03 00: the multiplier's index: 00 00 00 00 03 00 00 00
 SETCFG 20 10: the platform ID: 00 00 00 00 43 6F 6B 45 31 30 00 00
 NVS block 0, offset 8, 4 bytes (erased): 00 00 00 00 FF FF FF FF
+NVS block 2, offset 0x12, 2 bytes (0x48C13 is sys.flash.ext, 0): 00 00 00 00 FF 00
 NVS block FF, offset 0, 1 byte (sys.boot.gos): 00 00 00 00 00
 ps3: syscon: service 14 request 20 04 is not described: no reply (pc 00000000)
 NVS block 4, which is not there: NONE
@@ -11,7 +12,7 @@ SYSPM 12: the wake source set: 00
 SYSPM 10: the wake source read: 00 00 00 00 12 34 56 78
 SERV_VERS 12 on channel 3 (LV1's /dev/sc3): the body, the reply's channel: 00 00 01 00 3
 ps3: syscon: a packet with a bad body sum is refused
-a bad body sum: syscon's send count before and after: A A
+a bad body sum: syscon's send count before and after: B B
 +E004 with replies the Cell has not taken (bits 0, 1); source 14's input: 3 0
 +E000 written 2: read back, source 14's input: 2 1
 the Cell's taken count caught up: +E004, source 14's input: 1 0

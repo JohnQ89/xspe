@@ -192,6 +192,14 @@
 ;; that reads 0 *(unverified: our choice, as a console that boots its first OS in the usual way)*.
 (defconstant +sc-nvs-own+ #xFF)            ; the block of syscon's own NV storage
 
+;; Block 2, offset 0x13 (EEPROM 0x48C13): LV0 reads this byte (0x08003004, its region 2 at 0x48C00) and
+;; gives it to LV1 as sys.flash.ext. LV1's VFLASH storage device (0x0025287C) takes its low 2 bits: bit 0
+;; clear sets one flag (+3976), bit 0 set with bit 1 clear sets the other (+3984), and erased (0xFF) sets
+;; neither, and /dev/rflash1 does not open. VFLASH sends requests to region 1 of the HDD ([PSDEVHV]
+;; "Virtual FLASH device (VFLASH)"). Here the byte is 0: the console whose flash is all on its flash chip,
+;; with no VFLASH on the HDD *(unverified: no document gives the bits; the user's choice of 2026-12-19)*.
+(defconstant +sc-nvs-flash-ext+ (+ (* 2 256) #x13))
+
 (declaim (type (simple-array u8 (1280)) *sc-nvs*))
 (defparameter *sc-nvs* (make-array 1280 :element-type 'u8 :initial-element #xFF))
 
@@ -348,5 +356,6 @@
 (defun sc-reset ()
   (dotimes (i 4096) (setf (aref *sc-c* i) 0 (aref *sc-d* i) 0))
   (dotimes (i 1280) (setf (aref *sc-nvs* i) (if (< i 1024) #xFF 0)))
+  (setf (aref *sc-nvs* +sc-nvs-flash-ext+) 0)
   (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-enable* 0)
   nil)
