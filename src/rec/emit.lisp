@@ -137,9 +137,14 @@
 (defparameter *rec-chain-guard* -1
   "the offset in the guest's state of a byte that must be 0 for a normal exit to follow its link (the SPU's
    interrupt enable: an interrupt is taken between two blocks, in the run loop), or -1 for none")
-(declaim (type u32 *rec-guard-jump* *rec-guard-own*))
+(declaim (type u32 *rec-guard-jump* *rec-guard-own* *rec-cell-imm*))
 (defparameter *rec-guard-jump* 0 "where the guard's jump of the exit being written ends (rec-emit-link)")
 (defparameter *rec-guard-own* 0 "where the jump of the guest's own test of that exit ends, 0 none (rec-emit-link-guard)")
+(defparameter *rec-cell-imm* 0 "where the immediate/words of the cell's address in the block's link end (rec-emit-link)")
+(declaim (type u8 *rec-link-known*))
+(defparameter *rec-link-known* 0
+  "1: the exit being written goes to a known pc in a cell of its own, which names no other block: rec-emit-link
+   tests no key and takes one way")
 (defparameter *rec-cell-per-inst* 0
   "1: a local table's block, whose cells are one per instance (the chain record's at 40) and hold the
    instance's epoch, which must be the record's (at 48) for the exit to follow")
@@ -764,57 +769,150 @@
       (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
       (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
 
-(defmacro define-rec-block-exit (result skip)
-  `(progn
-    ;; an ahead-of-time block's end, its pc stored (and after a native branch in the register rec-copy-npc-to-pc
-    ;; loads it into): host-neutral aot.lisp redefines it; here, a return. Every host that
-    ;; takes this exit has it; x86-64's and IA-32's rec-emit-end and default are emitx86.lisp's
-    (declaim (notinline rec-aot-end))
-    (defun rec-aot-end (pc n)
-      (declare (type u64 pc) (type u32 n) (ignore pc))
-      (rec-mov-imm ,result n)
-      (rec-emit-epilogue)
-      nil)
+(defun rec-prologue-begin ()
+  "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset"
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0)
+  (rec-choose-saved)
+  (rec-emit-epilogue)
+  *rec-pos*)
 
-    (defun rec-emit-end (pc n done &optional (cost n))
-      "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
-       pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
-       (rec-emit-link). An ahead-of-time block goes straight on to the block its next pc names (rec-aot-end,
-       aot.lisp's host part); in a function's frame the aliases stay for its own blocks, and an instruction the
-       object writes itself may have ended the block with its own jumps (*rec-aot-ended*)"
-      (declare (type u64 pc) (type u32 n cost))
-      (when (= *rec-aot-ended* 1)
+(defun rec-prologue-finish (entry)
+  "load hot aliases, emit entry facts, mark the AOT inner entry when in a function frame -> ENTRY"
+  (declare (type u32 entry))
+  (if (= *rec-aot-frame* 1) (rec-load-hot) (rec-load-hot-entry))
+  (rec-emit-entry-facts)
+  ;; a block of an ahead-of-time function's frame is entered here from the function's other blocks, which
+  ;; may have written any alias: each is stored at an exit (aot.lisp)
+  (when (= *rec-aot-frame* 1)
+    (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
+  entry)
+
+(defun rec-sched-exit (n)
+  "leave a scheduled-frame block returning N"
+  (declare (type u32 n))
+  (rec-exit-with n)
+  nil)
+
+(defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst
+                                      load-entry-zero test-key epoch-prep epoch-page
+                                      test-short emit-hit advance-way1 store-missed)
+  "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64 and emita64):
+   credits N/COST/*rec-native-before*, checks guard byte and guest link guard, probes Way 0
+   (and Way 1 when *rec-link-ways* = 2 and *rec-link-known* = 0), jumps straight to hit on
+   match, or records the missed cell and returns 0 on miss."
+  (flet ((probe-way (none other stale0 stale1 short check-known-p)
+           `((setq ,none ,load-entry-zero)
+             ,@(if check-known-p
+                   `((unless (= *rec-link-known* 1)
+                       (setq ,other ,test-key)))
+                   `((setq ,other ,test-key)))
+             (when (= *rec-cell-per-inst* 1)
+               ,epoch-prep
+               (setq ,stale0 (,epoch-page 20))
+               (setq ,stale1 (,epoch-page 21)))
+             (setq ,short ,test-short))))
+    `(progn
+       ,begin
+       (when (= *rec-cell-now* +code-full+)
+         ,zero-ret
+         (rec-emit-jmp *rec-exit*)
+         (return-from rec-emit-link nil))
+       ,load-cell
+       (setq *rec-cell-imm* *rec-pos*)
+       (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
+             (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0))
+         (declare (type u32 guard none0 other0 stale0 stale1 short0 hit none1 other1 stale10 stale11 short1))
+         (when (>= *rec-chain-guard* 0)
+           (setq *rec-guard-jump* ,guard-byte
+                 guard *rec-guard-jump*))
+         (setq *rec-guard-own* (rec-emit-link-guard))
+         (when (= *rec-cell-per-inst* 1)
+           ,step-inst)
+         ;; Way 0: at [cell + 0]
+         ,@(probe-way 'none0 'other0 'stale0 'stale1 'short0 t)
+         ;; hit: the next block's entry takes the state, memory and chain record where a call passes them
+         (setq hit *rec-pos*)
+         ,emit-hit
+         ;; Way 1 (in the same 64-byte cache line, at [cell + 32]): checked when Way 0 held another pc
+         (when (and (= *rec-link-ways* 2) (= *rec-link-known* 0))
+           (rec-patch-rel32 other0)
+           ,advance-way1
+           ,@(probe-way 'none1 'other1 'stale10 'stale11 'short1 nil)
+           (rec-emit-jmp hit))
+         (rec-patch-rel32 none0)
+         (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+         (unless (= stale0 0) (rec-patch-rel32 stale0))
+         (unless (= stale1 0) (rec-patch-rel32 stale1))
+         (rec-patch-rel32 short0)
+         (cond ((= *rec-link-known* 1) nil)
+               ((= *rec-link-ways* 2)
+                (rec-patch-rel32 none1)
+                (rec-patch-rel32 other1)
+                (unless (= stale10 0) (rec-patch-rel32 stale10))
+                (unless (= stale11 0) (rec-patch-rel32 stale11))
+                (rec-patch-rel32 short1))
+               (t (rec-patch-rel32 other0)))
+         ,store-missed
+         (unless (= guard 0) (rec-patch-rel32 guard))
+         ,zero-ret
+         (rec-emit-jmp *rec-exit*)))))
+
+(defmacro define-rec-block-exit (result skip &optional ret-imm)
+  (let ((set-ret (if ret-imm `(,ret-imm n) `(rec-mov-imm ,result n))))
+    `(progn
+      (defun rec-emit-skip ()
+        "emit a forward unconditional jump and return its patch position for rec-patch-rel32"
+        (,skip)
+        *rec-pos*)
+
+      ;; an ahead-of-time block's end, its pc stored (and after a native branch in the register rec-copy-npc-to-pc
+      ;; loads it into): host-neutral aot.lisp redefines it; here, a return.
+      (declaim (notinline rec-aot-end))
+      (defun rec-aot-end (pc n)
+        (declare (type u64 pc) (type u32 n) (ignore pc))
+        ,set-ret
+        (rec-emit-epilogue)
+        nil)
+
+      (defun rec-emit-end (pc n done &optional (cost n))
+        "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
+         pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
+         (rec-emit-link). An ahead-of-time block goes straight on to the block its next pc names (rec-aot-end,
+         aot.lisp's host part); in a function's frame the aliases stay for its own blocks, and an instruction the
+         object writes itself may have ended the block with its own jumps (*rec-aot-ended*)"
+        (declare (type u64 pc) (type u32 n cost))
+        (when (= *rec-aot-ended* 1)
+          (rec-space-flush-cold)
+          (rec-pool-flush)
+          (return-from rec-emit-end nil))
+        (unless (= *rec-aot-frame* 1)
+          (rec-flush-dirty))
+        (cond (done nil)
+              ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
+              ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
+              (t (rec-store-pc (rec-pc-off) pc)
+                 (rec-store-pc (rec-npc-off) pc)
+                 (rec-npc-sync pc)))
+        (cond ((= *rec-chain* 1) (rec-emit-link n cost))
+              ((= *rec-aot* 1) (rec-aot-end pc n))
+              (t ,set-ret
+                 (rec-emit-epilogue)))
         (rec-space-flush-cold)
         (rec-pool-flush)
-        (return-from rec-emit-end nil))
-      (unless (= *rec-aot-frame* 1)
-        (rec-flush-dirty))
-      (cond (done nil)
-            ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
-            ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
-            (t (rec-store-pc (rec-pc-off) pc)
-               (rec-store-pc (rec-npc-off) pc)
-               (rec-npc-sync pc)))
-      (cond ((= *rec-chain* 1) (rec-emit-link n cost))
-            ((= *rec-aot* 1) (rec-aot-end pc n))
-            (t (rec-mov-imm ,result n)
-               (rec-emit-epilogue)))
-      (rec-space-flush-cold)
-      (rec-pool-flush)
-      nil)
+        nil)
 
-    (defun rec-seed-join (slow insn)
-      "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
-       and the two joined"
-      (declare (type u32 slow) (type u64 insn))
-      (rec-flush-dirty)
-      (,skip)
-      (let ((done *rec-pos*))
-        (declare (type u32 done))
-        (rec-patch-rel32 slow)
-        (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
-        (rec-patch-rel32 done))
-      nil)))
+      (defun rec-seed-join (slow insn)
+        "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
+         and the two joined"
+        (declare (type u32 slow) (type u64 insn))
+        (rec-flush-dirty)
+        (,skip)
+        (let ((done *rec-pos*))
+          (declare (type u32 done))
+          (rec-patch-rel32 slow)
+          (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+          (rec-patch-rel32 done))
+        nil))))
 
 (defmacro define-rec-scalar-calls (arg0 arg1 arg2 result save restore continue-if-false continue-if-clear)
   `(progn

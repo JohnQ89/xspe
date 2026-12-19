@@ -275,11 +275,8 @@
 
 (defun rec-emit-prologue ()
   "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*."
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0
-        *rec-npool* 0 *rec-nfix* 0 *rec-scold-n* 0)
-  (rec-choose-saved)
-  (rec-emit-epilogue)
-  (let ((entry *rec-pos*))
+  (setq *rec-npool* 0 *rec-nfix* 0)
+  (let ((entry (rec-prologue-begin)))
     (declare (type u32 entry))
     (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) -112)))
     (rec-rv64 (rv64-store sd 1  +rv64-sp+ 0))
@@ -289,11 +286,7 @@
       (rec-rv64 (rv64-store sd (+ 18 k) +rv64-sp+ (+ 24 (* 8 k)))))
     (rec-mov (rec-reg :context) +rv64-a0+)
     (rec-mov (rec-reg :membase) +rv64-a1+)
-    (if (= *rec-aot-frame* 1) (rec-load-hot) (rec-load-hot-entry))
-    (rec-emit-entry-facts)
-    (when (= *rec-aot-frame* 1)
-      (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
-    entry))
+    (rec-prologue-finish entry)))
 
 (defun rec-cell-repatch (cell)
   "RV64 currently exits to the run loop rather than embedding a link cell address"

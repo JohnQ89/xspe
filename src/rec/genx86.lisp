@@ -78,7 +78,8 @@
       (if hit
           v
           (setf (gethash op *op-steps*)
-                (and (not (and (consp op) (member (car op) '(:mem :smem :xmm :fpflags))))
+                (and (not (eq op :when))
+                     (not (and (consp op) (member (car op) '(:mem :smem :xmm :fpflags))))
                      (isel::x86-tile-steps op (tile-of op) #'rec-find-form))))))
   (defun fixed-temps (op)
     "the scratch registers a tile with fixed registers takes beyond its operands' (GEN-STEPS): its
@@ -396,415 +397,171 @@
         (when (and (eq (third o) 'isa.x86::gpr) (eql (fourth o) 8))
           (cond ((eq (second o) :reg) (setq b (logior b 1)))
                 ((and (eq (second o) :rm) (not mem)) (setq b (logior b 2))))))))
+  (defun gen-x86-form-call (name vals)
+    "FORM NAME with its operands (in the form's order) VALS"
+    (let* ((form (rec-find-form name))
+           (ops (x86f-operands form)))
+      (flet ((role (role)
+               (let ((i (or (position role ops :key #'second)
+                            (and (eq role :rm) (position :opreg ops :key #'second)))))
+                 (if i (nth i vals) 0))))
+        (let ((b8 (byte-operands ops nil)))
+          (if (= b8 0)
+              `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
+              `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm)
+                             ,b8 0 0))))))
+
+  (defun gen-x86-op (p kind want new-var emit operands node const-slot)
+    "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
+    (declare (ignore kind))
+    (cond
+      ((op-steps (second p))
+       (destructuring-bind (op rkind okinds &rest children) (cdr p)
+         (declare (ignore rkind children))
+         (let ((steps (op-steps op)))
+           (gen-steps steps (getf (tile-of op) :params) (funcall operands p) okinds want
+                      new-var emit
+                      (lambda (form vals) (gen-x86-form-call (x86f-name form) vals))
+                      #'isel::x86-constraints
+                      (and (some (lambda (s) (getf (isel::x86-constraints (getf s :form)) :byte)) steps)
+                           (widen-form (getf (first steps) :form)))))))
+      ((and (consp (second p)) (member (car (second p)) '(:xmm :fpflags)))
+       ;; scalar float form on values in general registers (:xmm form) or MXCSR flag tile (:fpflags form)
+       (destructuring-bind ((x name) rkind okinds &rest children) (cdr p)
+         (declare (ignore rkind children))
+         (let* ((tile (tile-of (second p)))
+                (params (getf tile :params))
+                (widths (getf tile :widths))
+                (args (funcall operands p))
+                (form (rec-find-form name))
+                (ops (x86f-operands form))
+                (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
+                (xs (loop for w in widths collect (and w (funcall new-var 'u8))))
+                (di (position (first dest) params))
+                (d (if (and di (nth di xs)) (nth di xs) (funcall new-var 'u8)))
+                (flags (eq x :fpflags))
+                (to-gpr (and (not flags) (not (eq (third dest) 'isa.x86::vec))))
+                (r (funcall new-var 'u8)))
+           (loop for a in args for w in widths for x in xs
+                 when w
+                   do (funcall emit `(setq ,x (rec-vtemp)))
+                      (funcall emit (gen-x86-form-call (if (= w 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32)
+                                                       (list x a)))
+                      (funcall emit `(rec-temp-free ,a 255)))
+           (unless (member d xs)
+             (funcall emit `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp)))))
+           (when (or to-gpr flags)
+             (funcall emit `(setq ,r (rec-dest ,want 255 255 255))))
+           (when flags
+             (funcall emit `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-reset))))
+           (funcall emit (gen-x86-form-call
+                          name
+                          (mapcar (lambda (o)
+                                    (let ((i (position (first o) params)))
+                                      (cond ((eq o dest) (if (or to-gpr (and flags (not (eq (third dest) 'isa.x86::vec)))) r d))
+                                            (i (or (nth i xs) (nth i args)))
+                                            ((eq (third o) 'isa.x86::vec) d)
+                                            (t 0))))
+                                  ops)))
+           (when flags
+             (funcall emit `(rec-fp-status-read ,r (rec-state-off rec-scratch))))
+           (unless (or to-gpr flags)
+             (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+             (funcall emit (gen-x86-form-call (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
+                                              (list r d))))
+           (loop for a in args for w in widths for k in okinds
+                 unless (or w (and (consp k) (eq (car k) :imm))) do (funcall emit `(rec-temp-free ,a ,r)))
+           (dolist (x (remove-duplicates (cons d (remove nil xs))))
+             (funcall emit `(rec-vtemp-free ,x 255)))
+           r)))
+      ((and (consp (second p)) (not (member (car (second p)) '(:mem :smem))))
+       (error "no emitter for the plan node ~S" (second p)))
+      (t
+       ;; plain form, guest memory (:mem), or declared space (:smem)
+       (destructuring-bind (op rkind okinds &rest children) (cdr p)
+         (let* ((tile (tile-of op))
+                (space (and (consp op) (eq (car op) :smem)))
+                (name (if (consp op) (second op) op))
+                (params (getf tile :params))
+                (pool (find-if #'mem-leaf-p children))
+                (args (funcall operands p (lambda (c k)
+                                            (if (or (eq k :space) (mem-leaf-p c)) nil (funcall node c k 255)))))
+                (form (rec-find-form name))
+                (ops (x86f-operands form))
+                (mem (getf tile :mem))
+                (addr (and mem (nth (position 'isel::addr params) args)))
+                (disp (let ((i (position 'isel::disp params))) (if i `(sext 64 ,(nth i args)) 0)))
+                (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
+                (store (and mem (eq mem (first dest))))
+                (vec (eq rkind :v128))
+                (kreg (eq rkind :k64))
+                (evex (and (> +rec-nvalias-extra+ 0)
+                           (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 1)))
+                (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or vec (member :v128 okinds))))
+                (call-args (if bounce
+                               (loop for a in args for k in okinds
+                                     collect (if (and a (eq k :v128)) (funcall new-var 'u8) a))
+                               args))
+                (regargs (loop for a in call-args for k in okinds for pn in params
+                               when (and a (eq k rkind) (not (eq pn (first dest))))
+                                 collect a))
+                (rwin (let ((i (position (first dest) params)))
+                        (if i (nth i call-args) 255)))
+                (r (if store nil (funcall new-var 'u8)))
+                (spilled-pool (and pool (funcall const-slot (second (second pool)))))
+                (c (and pool (not spilled-pool) (funcall new-var '(unsigned-byte 128)))))
+           (when (> (length regargs) 2)
+             (error "~S: more than two register inputs" op))
+           (when bounce
+             (loop for a in args for ca in call-args for k in okinds
+                   when (and a (eq k :v128))
+                     do (funcall emit `(setq ,ca (rec-vlow ,a)))))
+           (when c (funcall emit `(setq ,c (wrap 128 ,(second (second pool))))))
+           (unless store
+             (funcall emit `(setq ,r (,(cond (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
+                                      ,(if (and bounce vec) `(rec-vlow-want ,want) want)
+                                      ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))))
+           (flet ((role (role)
+                    (let ((o (or (find role ops :key #'second)
+                                 (and (eq role :rm) (find :opreg ops :key #'second)))))
+                      (cond ((null o) 0)
+                            ((eq o dest) (or r 0))
+                            (t (let ((i (position (first o) params)))
+                                 (if i (nth i call-args) 0)))))))
+             (funcall emit
+                      (cond (spilled-pool
+                             `(rec-x86-spill (x86-form-index ,name) ,(role :reg) ,spilled-pool ,(role :vvvv) ,(role :imm)))
+                            (pool
+                             `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
+                                            (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)
+                                            ,(role :imm) ,(form-imm-bytes form)))
+                            (space
+                             `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
+                                             ,(role :vvvv) ,(role :imm) ,disp))
+                            ((and mem (/= (byte-operands ops t) 0))
+                             `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)
+                                            ,(byte-operands ops t) 1 ,addr))
+                            (mem
+                             `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
+                                           ,(role :vvvv) ,(role :imm)))
+                            ((/= (byte-operands ops nil) 0)
+                             `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                            ,(role :vvvv) ,(role :imm) ,(byte-operands ops nil) 0 0))
+                            (t
+                             `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                       ,(role :vvvv) ,(role :imm))))))
+           (when (and space store)
+             (funcall emit `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8))))
+           (loop for a in args for ca in call-args for k in okinds
+                 do (cond ((null a))
+                          ((eq k :i64) (funcall emit `(rec-temp-free ,a ,(if (or vec kreg) 255 (or r 255)))))
+                          ((eq k :v128) (funcall emit `(rec-vtemp-free ,ca ,(if vec r 255))))
+                          ((eq k :k64) (funcall emit `(rec-ktemp-free ,a ,(if kreg r 255))))))
+           r)))))
+
   (defun gen-plan (plan kind want &optional share path)
-    "-> the forms emitting PLAN (a value of KIND), the variable holding its
-     result register (nil for an effect), and the variables to bind (name .
-     type); WANT: the preferred result register (a form). SHARE (a variant's,
-     VARIANT-SHARE) makes a subplan the variant's plans repeat computed once:
-     its first occurrence pins its register (rec-pin), a later one that the
-     first always precedes (PATH: the static choices and conditional writes
-     this plan is under) reads that register, and the last of all unpins it
-     for its reader to take; a write's result stays pinned, the commits
-     read it"
-    (let* ((forms nil) (vars nil) (n 0)
-           (frames nil)                 ; a list a form being read: the shared values its operands so far gave it
-           (spill (and share (getf (cdr share) :spill))) ; VARIANT-SPILL's level: its values in the spill area
-           (last-repeat nil))           ; the value NODE gave last was one computed before, read again
-      (labels ((const-slot (x)
-                 "under the spill, the slot the pool's value X is copied to (VARIANT-SPILL-NEED's :consts),
-                  nil when it is read from the pool where it is read (once)"
-                 (and spill (position x (getf (cdr share) :consts) :test #'equal)))
-               (new-var (type)
-                 (let ((v (intern (format nil "V~D" (incf n)) :rec)))
-                   (push (cons v type) vars)
-                   v))
-               (operands (p fn)
-                 "(FN operand kind) for form P's operands in the order they are computed (OPERAND-ORDER)
-                  -> the results in the operands' own order. Under the spill's second level, outside the
-                  static choices, each but the last one computed is stored as soon as it is computed
-                  (SPILL-OPERAND-P) and loaded back before the form"
-                 (let* ((out (make-list (length (cddddr p))))
-                        (order (isel::ordered-operands p))
-                        (static (some (lambda (e) (member (second e) '(1 2))) path))
-                        (stored nil))
-                   (loop for (i c k) in order for at from 1
-                         do (setq last-repeat nil)
-                            (let ((v (funcall fn c k)))
-                              (setf (nth i out) v)
-                              (when (and (eql spill 2) (not static) v (< at (length order))
-                                         (spill-operand-p c k (getf (cdr share) :roots) (not last-repeat)))
-                                (let ((slot (getf (cdr share) :opnext)) (code (if (eq k :v128) 1 0)))
-                                  (setf (getf (cdr share) :opnext) (1+ slot))
-                                  (push `(rec-spill-out ,slot ,code ,v) forms)
-                                  (push (if (eq k :v128) `(rec-vtemp-free ,v 255) `(rec-temp-free ,v 255)) forms)
-                                  (push (list i slot code) stored)))))
-                   (dolist (e (reverse stored))
-                     (destructuring-bind (i slot code) e
-                       (let ((w (new-var 'u8)))
-                         (push `(setq ,w (rec-spill-in ,slot ,code)) forms)
-                         (setf (nth i out) w))))
-                   (when stored (decf (getf (cdr share) :opnext) (length stored)))
-                   out))
-               (leaf (x kind)
-                 (cond ((eq kind :v128)
-                        (let ((v (new-var 'u8)))
-                          (cond ((and (consp x) (eq (car x) :reg))
-                                 (push `(setq ,v (rec-vec-in ,(second x))) forms))
-                                ((and (consp x) (eq (car x) :slot))
-                                 (push `(setq ,v (rec-vslot-in (rec-state-off ,(second x)))) forms))
-                                ;; a :join view's register whose low part is a GPR (gen.lisp, GEN-JOIN): its parts
-                                ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
-                                 (push `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,(gen-join (second x)) ,(third x))))
-                                       forms))
-                                ((and (consp x) (eq (car x) :rf) (cddr x))
-                                 (push `(setq ,v (rec-vstate-in (rec-file-off ,(second x) ,(third x)))) forms))
-                                ((and (consp x) (keywordp (car x)))
-                                 (error "no emitter for the 128-bit leaf ~S" x))
-                                ;; a static value: from the spill area it was copied to, or the block's pool
-                                ((const-slot x) (push `(setq ,v (rec-vstate-in (rec-spill-off ,(const-slot x)))) forms))
-                                (t (let ((c (new-var '(unsigned-byte 128))))
-                                     (push `(setq ,c (wrap 128 ,x)) forms)
-                                     (push `(setq ,v (rec-vconst-in (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c)))
-                                           forms))))
-                          v))
-                       ((and (consp x) (eq (car x) :reg))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-gpr-in ,(second x))) forms)
-                          v))
-                       ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
-                       ((and (consp x) (eq (car x) :word))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-word-in ,(second x))) forms)
-                          v))
-                       ((and (consp x) (eq (car x) :fpr))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-state-in (rec-fpr-off ,(second x)) 64)) forms)
-                          v))
-                       ((and (consp x) (eq (car x) :slot))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-state-in (rec-state-off ,(second x)) (rec-state-width ,(second x))))
-                                forms)
-                          v))
-                       ((and (consp x) (eq (car x) :rf) (cddr x))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-state-in (rec-file-off ,(second x) ,(third x)) (rec-file-width ,(second x))))
-                                forms)
-                          v))
-                       ((and (consp x) (eq (car x) :call-result))
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-call-result-in)) forms)
-                          v))
-                       ;; a place of the state this emitter cannot load is no constant
-                       ((and (consp x) (keywordp (car x)))
-                        (error "no emitter for the leaf ~S" x))
-                       ((eq kind :i64)
-                        (let ((v (new-var 'u8)))
-                          (push `(setq ,v (rec-const-in (wrap 64 ,x))) forms)
-                          v))
-                       (t
-                        (let ((v (new-var 'u64)))
-                          (push `(setq ,v (wrap 64 ,x)) forms)
-                          v))))
-               (form-call (name vals)
-                 "FORM NAME with its operands (in the form's order) VALS"
-                 (let* ((form (rec-find-form name))
-                        (ops (x86f-operands form)))
-                   (flet ((role (role)
-                            (let ((i (or (position role ops :key #'second)
-                                         (and (eq role :rm) (position :opreg ops :key #'second)))))
-                              (if i (nth i vals) 0))))
-                     (let ((b8 (byte-operands ops nil)))
-                       (if (= b8 0)
-                           `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
-                           `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm)
-                                          ,b8 0 0))))))
-               (steps-node (p want steps)
-                 "a tile whose forms have constraints (a flag pair, a fixed register, an 8-bit result):
-                  gen.lisp's one allocator of them (GEN-STEPS)"
-                 (destructuring-bind (op rkind okinds &rest children) (cdr p)
-                   (declare (ignore rkind children))
-                   (gen-steps steps (getf (tile-of op) :params) (operands p (lambda (c k) (node c k 255))) okinds want
-                              #'new-var (lambda (f) (push f forms))
-                              (lambda (form vals) (form-call (x86f-name form) vals))
-                              #'isel::x86-constraints
-                              (and (some (lambda (s) (getf (isel::x86-constraints (getf s :form)) :byte)) steps)
-                                   (widen-form (getf (first steps) :form))))))
-               (xmm-node (p want)
-                 "a scalar float form on values in general registers (:xmm form,
-                  x86vec.lisp's X86-SCALAR-GPR-TILES): each float operand
-                  copied into a scratch XMM register (VMOVQ, VMOVD for a
-                  single's), the form on them (its destination the XMM
-                  register of its own operand, else of the first float one,
-                  else a new one; an operand the low lane does not read, the
-                  merged source of VSQRTSD, that one too), its result copied
-                  back (VMOVQ, VMOVD) into a general register; a conversion to
-                  an integer (CVTTSD2SI) writes that register itself. A flag tile
-                  (:fpflags form, x86flags.lisp): MXCSR's flags cleared before the
-                  form, MXCSR stored after it into the state's scratch word and that
-                  word loaded into the result's register (REC-FP-STATUS-CLEAR,
-                  REC-FP-STATUS-READ)"
-                 (destructuring-bind ((x name) rkind okinds &rest children) (cdr p)
-                   (declare (ignore rkind children))
-                   (let* ((tile (tile-of (second p)))
-                          (params (getf tile :params))
-                          (widths (getf tile :widths))
-                          (args (operands p (lambda (c k) (node c k 255))))
-                          (form (rec-find-form name))
-                          (ops (x86f-operands form))
-                          (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
-                          (xs (loop for w in widths collect (and w (new-var 'u8))))
-                          (di (position (first dest) params))
-                          (d (if (and di (nth di xs)) (nth di xs) (new-var 'u8)))
-                          (flags (eq x :fpflags))
-                          (to-gpr (and (not flags) (not (eq (third dest) 'isa.x86::vec))))
-                          (r (new-var 'u8)))
-                     (loop for a in args for w in widths for x in xs
-                           when w
-                             do (push `(setq ,x (rec-vtemp)) forms)
-                                (push (form-call (if (= w 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32)
-                                                 (list x a))
-                                      forms)
-                                (push `(rec-temp-free ,a 255) forms))
-                     (unless (member d xs)
-                       (push `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp))) forms))
-                     (when (or to-gpr flags)
-                       (push `(setq ,r (rec-dest ,want 255 255 255)) forms))
-                     (when flags
-                       (push `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-reset)) forms))
-                     (push (form-call name (mapcar (lambda (o)
-                                                     (let ((i (position (first o) params)))
-                                                       ;; a flag tile's conversion to an integer writes the
-                                                       ;; result's general register, which MXCSR's word then takes
-                                                       (cond ((eq o dest) (if (or to-gpr (and flags (not (eq (third dest) 'isa.x86::vec)))) r d))
-                                                             (i (or (nth i xs) (nth i args)))
-                                                             ((eq (third o) 'isa.x86::vec) d)
-                                                             (t 0))))
-                                                   ops))
-                           forms)
-                     (when flags
-                       (push `(rec-fp-status-read ,r (rec-state-off rec-scratch)) forms))
-                     (unless (or to-gpr flags)
-                       (push `(setq ,r (rec-dest ,want 255 255 255)) forms)
-                       (push (form-call (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
-                                        (list r d))
-                             forms))
-                     (loop for a in args for w in widths for k in okinds
-                           unless (or w (and (consp k) (eq (car k) :imm))) do (push `(rec-temp-free ,a ,r) forms))
-                     (dolist (x (remove-duplicates (cons d (remove nil xs))))
-                       (push `(rec-vtemp-free ,x 255) forms))
-                     r)))
-               (branch (p kind want)
-                 "-> the forms of P (nil: none, a guard excludes it) and its result"
-                 (let ((saved forms))
-                   (setq forms nil)
-                   (let* ((r (and p (node p kind want))) (mine (nreverse forms)))
-                     (setq forms saved)
-                     (values mine r))))
-               (node (p kind want)
-                 "P's result: computed (NODE-1), or the register of the same subplan computed before, or
-                  under the spill (VARIANT-SPILL) that subplan loaded back from its slot"
-                 (let* ((key (cons kind p))
-                        (uses (and share (member kind '(:i64 :v128 :k64)) (not (eq (car p) :static))
-                                   (cdr (assoc key (getf (cdr share) :uses) :test #'equal))))
-                        ;; under the spill a leaf is read again where it lives, held by no register
-                        (shared (and uses (> uses 1) (not (and (eql spill 2) (eq (car p) :leaf)))))
-                        (spilled (and shared
-                                      (case spill
-                                        (1 (member key (getf (cdr share) :spill-keys) :test #'equal))
-                                        (2 (spill-key-p key (getf (cdr share) :roots))))))
-                        (def (and shared
-                                  (find-if (lambda (d)
-                                             (and (equal (first d) key)
-                                                  (or (null (second d)) (loop for x on path thereis (eq x (second d))))))
-                                           (getf (cdr share) :defs)))))
-                   (cond ((and spilled def)
-                          (let ((v (new-var 'u8)))
-                            (push `(setq ,v (rec-spill-in ,(third def) ,(if (eq kind :v128) 1 0))) forms)
-                            (setq last-repeat t)
-                            v))
-                         (spilled
-                          ;; its first reader stores it, unless an earlier occurrence on another path
-                          ;; has its slot: this one, which that does not always precede, is computed again.
-                          ;; Its operands are read in a frame of its own, as any form computed here is: a
-                          ;; value held for them is freed by its last reader inside it (SHARED-TEMPS's count)
-                          (let ((r (progn (push (list nil) frames)
-                                          (prog1 (node-1 p kind want) (pop frames)))))
-                            (unless (find key (getf (cdr share) :defs) :key #'first :test #'equal)
-                              (let ((slot (getf (cdr share) :next)))
-                                (setf (getf (cdr share) :next) (1+ slot))
-                                (push `(rec-spill-out ,slot ,(if (eq kind :v128) 1 0) ,r) forms)
-                                (push (list key path slot :spill) (getf (cdr share) :defs))))
-                            (setq last-repeat nil)
-                            r))
-                         (def
-                          ;; its last reader may take the register, unless which reader is
-                          ;; the last is decided when the instruction is translated (one
-                          ;; under a static choice), or a form that has not run yet got it
-                          ;; from an operand before this one, or it is a write's result,
-                          ;; read again at the commits: FOURTH is then nil
-                          (when path (setf (fourth def) nil))
-                          (when (fourth def)
-                            (decf (fourth def))
-                            (when (= (fourth def) 0)
-                              (if (some (lambda (f) (member key (car f) :test #'equal)) frames)
-                                  (setf (fourth def) nil)
-                                  (push `(,(ecase kind (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
-                                          ,(third def))
-                                        forms))))
-                          (when (and shared frames) (push key (car (first frames))))
-                          (setq last-repeat t)
-                          (third def))
-                         (t
-                          (let ((r (progn (push (list nil) frames)
-                                          (prog1 (node-1 p kind want) (pop frames)))))
-                            (when (and shared frames) (push key (car (first frames))))
-                            ;; one register a shared value: an occurrence its first does not
-                            ;; always precede is computed again, as a tree's
-                            (when (and shared (not (find key (getf (cdr share) :defs) :key #'first :test #'equal)))
-                              (push `(,(ecase kind (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r) forms)
-                              (push (list key path r (and (null path) (1- uses))) (getf (cdr share) :defs)))
-                            (setq last-repeat nil)
-                            r)))))
-               (node-1 (p kind want)
-                 (cond
-                   ((eq (car p) :leaf) (leaf (second p) kind))
-                   ((eq (car p) :static)
-                    (let ((r (and (not (eq kind :effect)) (new-var 'u8))) (outer path))
-                      (multiple-value-bind (fa ra) (progn (setq path (cons (list p 1) outer)) (branch (third p) kind want))
-                        (multiple-value-bind (fb rb) (progn (setq path (cons (list p 2) outer)) (branch (fourth p) kind want))
-                          (setq path outer)
-                          (push `(if ,(second p)
-                                     (progn ,@fa ,@(and r ra `((setq ,r ,ra))))
-                                     (progn ,@fb ,@(and r rb `((setq ,r ,rb)))))
-                                forms)))
-                      r))
-                    ((eq (second p) :when)
-                     (let ((cr (node (fifth p) :i64 255))
-                           (skip (new-var 'u32))
-                           (outer path))
-                       (push `(setq ,skip (rec-cond-skip ,cr)) forms)
-                       (push `(rec-temp-free ,cr 255) forms)
-                       (setq path (cons (list p 1) outer))
-                       (node (sixth p) :effect 255)
-                       (setq path outer)
-                       (push `(rec-patch-rel32 ,skip) forms)
-                       nil))
-                    ((op-steps (second p))
-                    (steps-node p want (op-steps (second p))))
-                   ((and (consp (second p)) (member (car (second p)) '(:xmm :fpflags)))
-                    (xmm-node p want))
-                   ((and (consp (second p)) (not (member (car (second p)) '(:mem :smem))))
-                    (error "no emitter for the plan node ~S" (second p)))
-                   (t
-                    ;; a form: each operand in the register class of its kind (a
-                    ;; general register, an XMM one), its r/m a register, guest
-                    ;; memory (:mem) or the guest's declared space (:smem)
-                    (destructuring-bind (op rkind okinds &rest children) (cdr p)
-                      (let* ((tile (tile-of op))
-                             (space (and (consp op) (eq (car op) :smem)))
-                             (name (if (consp op) (second op) op))
-                             (params (getf tile :params))
-                             (pool (find-if #'mem-leaf-p children))
-                             (args (operands p (lambda (c k)
-                                                 (if (or (eq k :space) (mem-leaf-p c)) nil (node c k 255)))))
-                             ;; isel selects no form the host cannot run (hostcpu.lisp, the i386 model)
-                             (form (rec-find-form name))
-                             (ops (x86f-operands form))
-                             (mem (getf tile :mem))
-                             (addr (and mem (nth (position 'isel::addr params) args)))
-                             ;; the wide space's displacement ((:smem name :disp)), its value at translation
-                             (disp (let ((i (position 'isel::disp params))) (if i `(sext 64 ,(nth i args)) 0)))
-                             (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
-                             (store (and mem (eq mem (first dest))))
-                             (vec (eq rkind :v128))
-                             (kreg (eq rkind :k64))
-                             (evex (and (> +rec-nvalias-extra+ 0) ; IA-32 builds have no EVEX field
-                                         (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 1)))
-                             (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or vec (member :v128 okinds))))
-                             (call-args (if bounce
-                                            (loop for a in args for k in okinds
-                                                  collect (if (and a (eq k :v128)) (new-var 'u8) a))
-                                            args))
-                             ;; the inputs that share the result's class: the result may be none of them
-                             (regargs (loop for a in call-args for k in okinds for pn in params
-                                            when (and a (eq k rkind) (not (eq pn (first dest))))
-                                              collect a))
-                             (rwin (let ((i (position (first dest) params)))
-                                     (if i (nth i call-args) 255)))
-                             (r (if store nil (new-var 'u8)))
-                             (spilled-pool (and pool (const-slot (second (second pool)))))
-                             (c (and pool (not spilled-pool) (new-var '(unsigned-byte 128)))))
-                        (when (> (length regargs) 2)
-                          (error "~S: more than two register inputs" op))
-                        ;; a form with no EVEX encoding names no XMM register from 16 up (a VEX one keeps the low
-                        ;; four bits of the number): its operands there are copied below (rec-vlow), and its
-                        ;; result is made below, which the commit moves into an alias there (rec-vec-out)
-                        (when bounce
-                          (loop for a in args for ca in call-args for k in okinds
-                                when (and a (eq k :v128))
-                                  do (push `(setq ,ca (rec-vlow ,a)) forms)))
-                        (when c (push `(setq ,c (wrap 128 ,(second (second pool)))) forms))
-                        (unless store
-                          (push `(setq ,r (,(cond (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
-                                           ,(if (and bounce vec) `(rec-vlow-want ,want) want)
-                                           ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))
-                                forms))
-                        (flet ((role (role)
-                                 (let ((o (or (find role ops :key #'second)
-                                              ;; a register in the opcode (BSWAP r32) is the r/m's
-                                              (and (eq role :rm) (find :opreg ops :key #'second)))))
-                                   (cond ((null o) 0)
-                                         ((eq o dest) (or r 0))
-                                         (t (let ((i (position (first o) params)))
-                                              (if i (nth i call-args) 0)))))))
-                          (push (cond (spilled-pool
-                                       ;; the r/m is the value where the spill copied it
-                                       `(rec-x86-spill (x86-form-index ,name) ,(role :reg) ,spilled-pool ,(role :vvvv) ,(role :imm)))
-                                      (pool
-                                       ;; the r/m is the value in the block's pool
-                                       `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
-                                                      (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c) ,(role :vvvv)
-                                                      ,(role :imm) ,(form-imm-bytes form)))
-                                      (space
-                                       ;; the r/m is the declared space at addr (+ disp)
-                                       `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
-                                                       ,(role :vvvv) ,(role :imm) ,disp))
-                                      ((and mem (/= (byte-operands ops t) 0))
-                                       ;; an 8-bit register operand (STB's): REC-X86-BYTE
-                                       `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)
-                                                      ,(byte-operands ops t) 1 ,addr))
-                                      (mem
-                                       ;; the r/m is the memory operand [membase + addr]
-                                       `(rec-x86-mem (rec-form-exact ,name) ,(role :reg) ,addr
-                                                     ,(role :vvvv) ,(role :imm)))
-                                      ((/= (byte-operands ops nil) 0)
-                                       `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                                      ,(role :vvvv) ,(role :imm) ,(byte-operands ops nil) 0 0))
-                                      (t
-                                       `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                                 ,(role :vvvv) ,(role :imm))))
-                                forms))
-                        ;; a store into the space: its write hook hears of it once
-                        ;; the instruction's writes are committed (gen-variant)
-                        (when (and space store)
-                          (push `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8)) forms))
-                        ;; Release the register the form read. REC-VLOW can have copied
-                        ;; a high alias into a low temporary for this form alone.
-                        (loop for a in args for ca in call-args for k in okinds
-                              do (cond ((null a))
-                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if (or vec kreg) 255 (or r 255))) forms))
-                                       ((eq k :v128) (push `(rec-vtemp-free ,ca ,(if vec r 255)) forms))
-                                       ((eq k :k64) (push `(rec-ktemp-free ,a ,(if kreg r 255)) forms))))
-                        r))))))
-        (let ((root (node plan kind want)))
-          ;; a shared value that is this write's result: pinned to the commits
-          (when (and share root)
-            (dolist (d (getf (cdr share) :defs))
-              (when (eq (third d) root)
-                (setf (fourth d) nil)
-                (when (and forms (member (car (first forms)) '(rec-unpin rec-vunpin rec-kunpin)) (eq (second (first forms)) root))
-                  (pop forms)))))
-          (values (nreverse forms) root (nreverse vars))))))
+    "-> (values forms result-var vars) emitting PLAN on x86-64 / IA-32"
+    (gen-plan-core plan kind want share path #'gen-x86-op :share-want-p t))
   (defun non-evex-vec-bounce-count (plan)
     "extra <16 XMM temporaries a non-EVEX form in PLAN needs to bounce
      xmm16..xmm31 inputs when EVEX vector aliases are configured"

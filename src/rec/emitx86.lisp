@@ -504,10 +504,16 @@
            (when (= bswap 1) (rec-x86 (rec-form bswap.r32) 0 r 0 0)))))
   nil)
 
-(defun rec-emit-skip ()
-  "emit a forward jump and return its patch position for rec-patch-rel32"
-  (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
-  *rec-pos*)
+(defun rec-copy-npc-to-pc ()
+  "pc = npc in the state (after a native branch, or a call that left the block)"
+  (if (= *rec-pc-bytes* 8)
+      (progn (rec-x86-ctx (rec-glue :load 64) 0 (rec-npc-off))
+             (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off)))
+      (progn (rec-x86-ctx (rec-glue :load 32) 0 (rec-npc-off))
+             (rec-x86-ctx (rec-glue :store 32) 0 (rec-pc-off)))))
+
+(defmacro x86-skip () '(rec-x86 (rec-glue :jump) 0 0 0 0))
+(defmacro x86-ret-u32 (n) `(rec-x86 (rec-form mov.r32.imm32) 0 0 0 ,n))
 
 (defun rec-emit-state-branch-zero (off width nz)
   "branch on a zero state slot (NZ 1: nonzero), returning the patch position"
@@ -888,9 +894,6 @@
   (rec-emit-pops)
   (rec-x86 (rec-glue :return) 0 0 0 0))
 
-(declaim (type u32 *rec-cell-imm*))
-(defparameter *rec-cell-imm* 0 "where the immediate of the cell's address in the block's link ends (rec-emit-link)")
-
 (defun rec-cell-repatch (cell)
   "the block being written (its link written: rec-emit-link) names cell CELL in place of the one it was written
    with: a block that did not fit, and goes into the region its drop emptied, takes a new cell"
@@ -916,10 +919,6 @@
 ;; which the run loop fills only with the block at that pc (rec-link-pending: the pc the exit left is the cell's),
 ;; so its link compares no key and has one way (*rec-link-known* 1). REC-EMIT-PC-GUARD writes the pc it goes to,
 ;; after the guard; REC-EXIT-PC-UNITS prices that against the exit whose pc is npc's, for the translator's choice.
-(declaim (type u8 *rec-link-known*))
-(defparameter *rec-link-known* 0
-  "1: the exit being written goes to a known pc in a cell of its own, which names no other block: rec-emit-link
-   tests no key and takes one way (x86-64)")
 
 (defun rec-emit-pc-guard (target)
   "the guest's pc = TARGET where its npc is TARGET (a native branch wrote npc), else a jump: RAX = TARGET, compared
@@ -951,6 +950,13 @@
           (:npc (+ load store key cmp jne))
           (:guarded (+ mov cmp jne store)))))))
 
+(defmacro x86-link-epoch-page (off)
+  `(progn
+     (rec-x86-at (rec-glue :load 8) 7 2 ,off 0)
+     (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)
+     (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+     *rec-pos*))
+
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST (N, or the
    share of a budget the guest counts in another unit: rec-chain-cost) taken from what is left;
@@ -961,100 +967,47 @@
   (declare (type u32 n cost))
   (rec-host-case
     :x86-64 (
-      (rec-x86-at (rec-glue :load 64) 1 4 0 0)                             ; rcx: the chain record
-      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n
-      (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
-      (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
-      (when (= *rec-cell-now* +code-full+)                                     ; unlinked block (e.g. :no-chain-p)
-        (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)                             ; n is in total; last stays 0
-        (rec-emit-jmp *rec-exit*)
-        (return-from rec-emit-link nil))
-      (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*)) ; rdx: the cell
-      (rec-bytes-address 8)
-      (setq *rec-cell-imm* *rec-pos*)
-      (when (>= *rec-chain-guard* 0)
-        (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)       ; the guard byte set:
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)                                 ; back to the run loop
-        (setq *rec-guard-jump* *rec-pos*))
-      (setq *rec-guard-own* (rec-emit-link-guard))                             ; the guest's own test
-      (when (= *rec-cell-per-inst* 1)
-        (rec-x86-at (rec-glue :load 32) 0 1 40 0)                          ; eax: the instance
-        (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 (if (= *rec-link-ways* 2) 6 5)) ; 64B (2-way) or 32B
-        (rec-x86 (rec-form add.r64.r/m64) 2 0 0 0))
-      (let ((guard (if (>= *rec-chain-guard* 0) *rec-guard-jump* 0))
-            (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
-            (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0))
-        ;; Way 0: at [rdx + 0]
-        (rec-x86-at (rec-glue :load 64) 0 2 0 0)                             ; rax: its entry
-        (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
-        (rec-x86 (rec-form je.rel32) 0 0 0 0)
-        (setq none0 *rec-pos*)
-        (unless (= *rec-link-known* 1)                                          ; a known pc's cell: no key
-          (setq other0 (rec-emit-link-key-test)))                               ; Way 0 pc == guest pc?
-        (when (= *rec-cell-per-inst* 1)
-          (rec-x86-at (rec-glue :load 64) 8 2 24 0)                        ; r8: the epoch it was filled in
-          (rec-x86-at (rec-glue :load 64) 6 1 48 0)                        ; rsi: this instance's page stamps
-          (rec-x86-at (rec-glue :load 8) 7 2 20 0)                       ; edi: target block's first page
-          (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)                   ; filled epoch < stamps[p0]?
-          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-          (setq stale0 *rec-pos*)
-          (rec-x86-at (rec-glue :load 8) 7 2 21 0)                       ; edi: target block's last page
-          (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)                   ; filled epoch < stamps[p1]?
-          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-          (setq stale1 *rec-pos*))
-        (rec-x86-at (rec-glue :load 32) 8 2 16 0)                         ; r8d: its length
-        (rec-x86-at (rec-form cmp.r/m32.r32) 8 1 4 0)                          ; left < length?
-        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-        (setq short0 *rec-pos*)
-        ;; hit: the next block's entry takes the state and memory where a call would pass them
-        (setq hit *rec-pos*)
-        (rec-mov 7 (rec-reg :context))
-        (rec-mov 6 (rec-reg :membase))
-        (rec-x86-at (rec-glue :load 64) 2 4 0 0)                         ; rdx: the chain record
-        (rec-emit-pops)
-        (rec-x86 (rec-glue :jump-reg) 0 0 0 0)
-        ;; Way 1 (in the same 64-byte cache line, at [rdx + 32]): checked when Way 0 held another pc
-        (when (and (= *rec-link-ways* 2) (= *rec-link-known* 0))
-          (rec-patch-rel32 other0)
-          (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)                     ; rdx: Way 1 cell
-          (rec-x86-at (rec-glue :load 64) 0 2 0 0)                         ; rax: its entry
-          (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
-          (rec-x86 (rec-form je.rel32) 0 0 0 0)
-          (setq none1 *rec-pos*)
-          (setq other1 (rec-emit-link-key-test))                           ; Way 1 pc == guest pc?
-          (when (= *rec-cell-per-inst* 1)
-            (rec-x86-at (rec-glue :load 64) 8 2 24 0)
-            (rec-x86-at (rec-glue :load 64) 6 1 48 0)
-            (rec-x86-at (rec-glue :load 8) 7 2 20 0)
-            (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)
-            (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-            (setq stale10 *rec-pos*)
-            (rec-x86-at (rec-glue :load 8) 7 2 21 0)
-            (rec-emit-m (rec-form cmp.r64.r/m64) 8 6 7 8 0 0 0)
-            (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-            (setq stale11 *rec-pos*))
-          (rec-x86-at (rec-glue :load 32) 8 2 16 0)
-          (rec-x86-at (rec-form cmp.r/m32.r32) 8 1 4 0)
-          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-          (setq short1 *rec-pos*)
-          (rec-emit-jmp hit))
-        (rec-patch-rel32 none0)
-        (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
-        (unless (= stale0 0) (rec-patch-rel32 stale0))
-        (unless (= stale1 0) (rec-patch-rel32 stale1))
-        (rec-patch-rel32 short0)
-        (cond ((= *rec-link-known* 1) nil)
-              ((= *rec-link-ways* 2)
-               (rec-patch-rel32 none1)
-               (rec-patch-rel32 other1)
-               (unless (= stale10 0) (rec-patch-rel32 stale10))
-               (unless (= stale11 0) (rec-patch-rel32 stale11))
-               (rec-patch-rel32 short1))
-              (t (rec-patch-rel32 other0)))
-        (rec-x86-at (rec-glue :store 64) 2 1 8 0)                          ; the missed cell, for the run loop
-        (unless (= guard 0) (rec-patch-rel32 guard))                       ; guarded exit: leave last = 0
-        (rec-x86 (rec-form mov.r32.imm32) 0 0 0 0)                              ; n is in the total
-        (rec-emit-jmp *rec-exit*)))
+      (emit-rec-two-way-link
+        :begin (progn
+                 (rec-x86-at (rec-glue :load 64) 1 4 0 0)
+                 (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)
+                 (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)
+                 (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*))
+        :zero-ret (x86-ret-u32 0)
+        :load-cell (progn
+                     (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*))
+                     (rec-bytes-address 8))
+        :guard-byte (progn
+                      (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)
+                      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                      *rec-pos*)
+        :step-inst (progn
+                     (rec-x86-at (rec-glue :load 32) 0 1 40 0)
+                     (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 (if (= *rec-link-ways* 2) 6 5))
+                     (rec-x86 (rec-form add.r64.r/m64) 2 0 0 0))
+        :load-entry-zero (progn
+                           (rec-x86-at (rec-glue :load 64) 0 2 0 0)
+                           (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+                           (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                           *rec-pos*)
+        :test-key (rec-emit-link-key-test)
+        :epoch-prep (progn
+                      (rec-x86-at (rec-glue :load 64) 8 2 24 0)
+                      (rec-x86-at (rec-glue :load 64) 6 1 48 0))
+        :epoch-page x86-link-epoch-page
+        :test-short (progn
+                      (rec-x86-at (rec-glue :load 32) 8 2 16 0)
+                      (rec-x86-at (rec-form cmp.r/m32.r32) 8 1 4 0)
+                      (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                      *rec-pos*)
+        :emit-hit (progn
+                    (rec-mov 7 (rec-reg :context))
+                    (rec-mov 6 (rec-reg :membase))
+                    (rec-x86-at (rec-glue :load 64) 2 4 0 0)
+                    (rec-emit-pops)
+                    (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
+        :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
+        :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)))
     ;; IA-32: the same with ECX the chain record and EDX the cell, EAX the value compared; a 64-bit
     ;; field's address in its low word (tools/ctil/resolute/dos). The next block's entry finds the
     ;; caller's three arguments where its own call left them: the pops, then JMP. No local table
@@ -1107,11 +1060,8 @@
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits
    jump back to a known place"
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0)
-  (rec-choose-saved)
-  (rec-emit-epilogue)
-  (let ((entry *rec-pos*) (pad (rec-stack-pad)))
-    (declare (type u8 pad))
+  (let ((entry (rec-prologue-begin)) (pad (rec-stack-pad)))
+    (declare (type u32 entry) (type u8 pad))
     (dotimes (i *rec-npush*)
       (rec-x86 (rec-glue :push) 0 (aref *rec-push* i) 0 0))
     (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))
@@ -1134,13 +1084,7 @@
                (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-glue :load 32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
-    (if (= *rec-aot-frame* 1) (rec-load-hot) (rec-load-hot-entry))
-    (rec-emit-entry-facts)
-    ;; a block of a function's frame is entered here from the function's other blocks, which may have written
-    ;; any alias: each is stored at an exit
-    (when (= *rec-aot-frame* 1)
-      (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
-    entry))
+    (rec-prologue-finish entry)))
 
 (defun rec-emit-jmp (target)
   "jmp rel32 to TARGET in the block"
@@ -1168,39 +1112,7 @@
              *rec-pos*)
     :i386 (0)))
 
-(defun rec-emit-end (pc n done &optional (cost n))
-  "the block's normal end: store what was written, pc = npc = PC, N run;
-   after a native branch (it set npc), pc = npc; DONE true: the guest's
-   glue wrote the pc (rec-block-end-pc). A linked block takes COST from
-   its run's budget (rec-emit-link)"
-  (declare (type u64 pc) (type u32 n cost))
-  (when (= *rec-aot-ended* 1)
-    (rec-space-flush-cold)
-    (rec-pool-flush)
-    (return-from rec-emit-end nil))
-  ;; in a function's frame a jump to its own blocks keeps the aliases; aot.lisp stores them at an exit
-  (unless (= *rec-aot-frame* 1)
-    (rec-flush-dirty))
-  (cond
-    (done nil)
-    ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
-    ((= *rec-npc-set* 1)
-      (if (= *rec-pc-bytes* 8)
-          (progn (rec-x86-ctx (rec-glue :load 64) 0 (rec-npc-off))
-                 (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off)))
-          (progn (rec-x86-ctx (rec-glue :load 32) 0 (rec-npc-off))
-                 (rec-x86-ctx (rec-glue :store 32) 0 (rec-pc-off)))))
-    (t (rec-store-pc (rec-pc-off) pc)
-       (rec-store-pc (rec-npc-off) pc)
-       (rec-npc-sync pc)))
-  (cond ((= *rec-chain* 1) (rec-emit-link n cost))
-        ;; an ahead-of-time block goes straight on to the block its next pc names (aot.lisp)
-        ((= *rec-aot* 1) (rec-aot-end pc n))
-        (t (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
-           (rec-emit-epilogue)))
-  ;; cold space-store write-hook stubs and the block's 128-bit constants, after its exit
-  (rec-space-flush-cold)
-  (rec-pool-flush))
+(define-rec-block-exit 0 x86-skip x86-ret-u32)
 
 ;; A seeded variant (isel's front.lisp: a field of a slot the pair leaves out taken at a value the machine
 ;; declares, FPSCR[RN] = 0) is the instruction's native code only where the field has that value: the field is
@@ -1220,20 +1132,6 @@
       (rec-x86 (rec-form je.rel32) 0 0 0 0)
       (rec-x86 (rec-form jne.rel32) 0 0 0 0))
   *rec-pos*)
-
-(defun rec-seed-join (slow insn)
-  "after a seeded variant's native code: a jump past the interpreter's way,
-   the interpreter's way (SLOW, REC-SEED-CHECK's jump, lands there), and the
-   two joined; INSN the guest's word, 64 bits for the C bitcode's (REC-EMIT-FALLBACK's)"
-  (declare (type u32 slow) (type u64 insn))
-  (rec-flush-dirty)
-  (rec-x86 (rec-glue :jump) 0 0 0 0)
-  (let ((done *rec-pos*))
-    (declare (type u32 done))
-    (rec-patch-rel32 slow)
-    (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
-    (rec-patch-rel32 done))
-  nil)
 
 (defun rec-sysv-arg-reg (k)
   "the SysV x86-64 register number for call argument K after cpu in RDI"
@@ -1287,16 +1185,11 @@
     (rec-x86 (rec-form je.rel32) 0 0 0 0)
     (let ((cont *rec-pos*))
       (declare (type u32 cont))
-      (if (= *rec-pc-bytes* 8)
-          (progn (rec-x86-ctx (rec-glue :load 64) 0 (rec-npc-off))
-                 (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off)))
-          (progn (rec-x86-ctx (rec-glue :load 32) 0 (rec-npc-off))
-                 (rec-x86-ctx (rec-glue :store 32) 0 (rec-pc-off))))
+      (rec-copy-npc-to-pc)
       (when (= *rec-chain* 1)
         (rec-x86-at (rec-glue :load 64) 1 4 (rec-chain-arg) 0)
         (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 (+ *rec-native-before* 1)))
-      (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ *rec-insn-index* 1))
-      (rec-emit-jmp *rec-exit*)
+      (rec-exit-with (+ *rec-insn-index* 1))
       (rec-patch-rel32 cont)))
   (rec-load-hot)
   nil)
@@ -1319,14 +1212,6 @@
       (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 addr)
              (rec-bytes-address (rec-host-case :x86-64 (8) :i386 (4)))
              (rec-x86 (rec-glue :call-reg) 0 0 0 0)))
-  nil)
-
-;; an ahead-of-time block's end, its pc stored (and in rax after a branch): aot.lisp redefines it; here, a return
-(declaim (notinline rec-aot-end))
-(defun rec-aot-end (pc n)
-  (declare (type u64 pc) (type u32 n) (ignore pc))
-  (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
-  (rec-emit-epilogue)
   nil)
 
 (defun rec-trap-check (r)
@@ -1450,13 +1335,6 @@
                (rec-x86-at (rec-form mov.r64.r/m64) 12 3 base-off 0)
                entry))
     :i386 (0)))
-
-(defun rec-sched-exit (n)
-  "leave a scheduled-frame block returning N"
-  (declare (type u32 n) (ignorable n))
-  (rec-x86 (rec-form mov.r32.imm32) 0 0 0 n)
-  (rec-emit-jmp *rec-exit*)
-  nil)
 
 (defun rec-sched-call1 (addr)
   "call entry at ADDR with (state)"
