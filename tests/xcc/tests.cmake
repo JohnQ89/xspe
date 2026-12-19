@@ -407,6 +407,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # cmake/xcc.cmake, the compiler module (tools/xcc/README.md, "CMake"): a small project configured with xcc as
     # its C compiler and built by Ninja into xcc's objects
     find_program(xspe_cc_ninja ninja)
+    add_test(NAME xcc_ar
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
+            -DAR=${CMAKE_AR} -DNINJA=${xspe_cc_ninja} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ar -P ${cc_t}/ar.cmake)
     if(xspe_cc_ninja AND NOT WIN32)
         add_test(NAME xcc_cmake
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}

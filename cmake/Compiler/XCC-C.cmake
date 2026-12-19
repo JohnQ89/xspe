@@ -32,3 +32,7 @@ string(APPEND CMAKE_C_FLAGS_RELEASE_INIT " -O3 -DNDEBUG")
 string(APPEND CMAKE_C_FLAGS_RELWITHDEBINFO_INIT " -O2 -DNDEBUG")
 # the preprocessor alone, for a target's .i (cmake --build ... -t file.i)
 set(CMAKE_C_CREATE_PREPROCESSED_SOURCE "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> -E <SOURCE> -o <PREPROCESSED_SOURCE>")
+# static libraries through xcc's own archiver (A1): works with no system ar or ranlib on PATH
+set(CMAKE_C_ARCHIVE_CREATE "<CMAKE_C_COMPILER> --ar qc <TARGET> <LINK_FLAGS> <OBJECTS>")
+set(CMAKE_C_ARCHIVE_APPEND "<CMAKE_C_COMPILER> --ar q <TARGET> <LINK_FLAGS> <OBJECTS>")
+set(CMAKE_C_ARCHIVE_FINISH "<CMAKE_C_COMPILER> --ar s <TARGET>")

@@ -833,9 +833,9 @@ which xcc does not compile yet:
 name one that gives anything else (`xcc_ccline`).
 
 Past them is the link of the kit: the resolutes' calls that the library has
-not (B1 to B8). The CMake path
-(`-DCMAKE_C_COMPILER=xcc`) also needs an archiver (A1): CMake's test of the
-compiler stops at `CMAKE_AR-NOTFOUND` where no `ar` is.
+not (B1 to B8). The CMake path (`-DCMAKE_C_COMPILER=xcc`) now archives static
+libraries with `xcc --ar` (`cmake/Compiler/XCC-C.cmake`, `xcc_ar`), so CMake
+works with no system `ar` or `ranlib` on `PATH`.
 
 In the Android app (2026-12-15, a Poco M3, the test package of `dist.sh
 --android-package`), the kit build that the app starts (`libxspe_cli.so
@@ -854,7 +854,6 @@ that xcc links is a file of the app's data, which the app may not run
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
 | B10 | `setitimer` (ctil's `--profile` only): refused with `ENOSYS`, said once | a `sys` for an interval timer |
 | B11 | `stat`'s nanoseconds of the times are 0; `readdir`'s `d_ino` 0 and `d_type` `DT_UNKNOWN` | the `sys` numbers 26 and 27 with them |
-| A1 | an archiver of xcc: CMake's static libraries use the system's `ar` now (`CMAKE_AR`) | 100 lines |
 | P1 | a plan of the cbcx86 pair for each instruction that calls the step now (division, the floating instructions), and `sys K` from a description of Linux's system calls | 600 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
 | X1 | `cbcaot_exe` links the system's static C library when cbcaot is built: a host without one (or GNU ld's `-Ttext-segment`) builds no runtime for `--exec`; a runtime with its own system calls, or P1, removes it | 400 lines of C, or P1 |
@@ -872,6 +871,13 @@ that xcc links is a file of the app's data, which the app may not run
 `-isystem`, `-include`, `-imacros`, `-std=`, `-MD`, `-MMD`, `-MF`, `-MT`,
 `-MQ`, `-MP`, `--os=`, and `--version`, and the link (above):
 
+- `xcc --ar <q|r|d|t|x|s>[csuDv] ARCHIVE [FILE ...]` creates, appends to,
+  replaces in, deletes from, lists, extracts from, or validates static
+  archives in deterministic GNU `ar(5)` format (including `//` long member
+  names over 15 bytes and even-byte padding), with `@FILE` response-file
+  expansion. `cmake/Compiler/XCC-C.cmake` sets `CMAKE_C_ARCHIVE_CREATE`,
+  `CMAKE_C_ARCHIVE_APPEND`, and `CMAKE_C_ARCHIVE_FINISH` to `xcc --ar`
+  (`xcc_ar`).
 - `xcc -c FILE.c [-o OUT]` preprocesses and parses the file, and writes its
   object (`FILE.o` without `-o`). `xcc -E` writes the same text to stdout
   or `-o`. `-o` with two files is refused, as gcc refuses it ([GCC16]).
