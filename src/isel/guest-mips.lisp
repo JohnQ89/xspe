@@ -604,15 +604,15 @@
     "the rows (name variants traps) a recompiler takes: MIPS-REC-VARIANTS's, and with AUTO the auto pair's
      (AUTO-PAIR-PLANS-FOR, (funcall TAKE row) its variants, nil for none) where it has no row or the auto
      pair's plan costs no more, the least cost of the variants that write and FITS; in GUEST's order"
-    (let ((hand (mips-rec-variants key guest)) (auto nil) (*prove-isa* guest))
+    (let ((hand (mips-rec-variants key guest)) (taken nil) (*prove-isa* guest))
       (flet ((price (vs) (reduce #'min (remove-if-not (lambda (v) (and (third v) (funcall fits v))) vs)
                                  :key #'first :initial-value most-positive-fixnum)))
         (dolist (r (and auto (auto-pair-plans-for guest key)))
           (let ((h (assoc (first r) hand)) (vs (funcall take r)))
             (when (and vs (some (lambda (v) (and (third v) (funcall fits v))) vs)
                        (or (null h) (<= (price vs) (price (second h)))))
-              (push (list (first r) vs nil :auto) auto))))
-        (sort (append (remove-if (lambda (x) (assoc (first x) auto)) hand) auto) #'<
+              (push (list (first r) vs nil :auto) taken))))
+        (sort (append (remove-if (lambda (x) (assoc (first x) taken)) hand) taken) #'<
               :key (lambda (x) (insn-index (find-insn guest (first x))))))))
 
   (defun mips-rec-branch-writes (key insn)
