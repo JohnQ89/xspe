@@ -92,9 +92,7 @@
       (multiple-value-bind (def-body assume) (op-strip-undef body)
         (multiple-value-bind (c plan)
             (with-isel-host (host) (cover (explicit-conditions def-body) rkind params (make-hash-table :test 'equal)))
-          (when (and plan (eq (car (op-prove-plan-eq def-body (op-plan-expr plan tiles) fields assume
-                                                     (op-kind-width rkind)))
-                              :proved))
-            (return-from op-match-on (values c plan :proved))))
-        (multiple-value-bind (c plan) (op-sat-find-tile def-body rkind params okinds assume tiles cost)
-          (if plan (values c plan :proved) (values nil nil :unmatched)))))))
+          (let ((ok (and plan (eq (car (op-prove-plan-eq def-body (op-plan-expr plan tiles) fields assume (op-kind-width rkind))) :proved))))
+            (when (and ok (every (lambda (s) (eq (car s) :leaf)) (cddddr plan))) (return-from op-match-on (values c plan :proved)))
+            (multiple-value-bind (sc splan) (op-sat-find-tile def-body rkind params okinds assume tiles cost)
+              (cond ((and splan (or (not ok) (< sc c))) (values sc splan :proved)) (ok (values c plan :proved)) (t (values nil nil :unmatched))))))))))
