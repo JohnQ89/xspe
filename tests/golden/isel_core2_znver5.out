@@ -48,14 +48,14 @@ bts.r/m32.imm8 [252] id 252 equal (bts.r/m32.imm8) proved
 bts.r/m32.r32 [252] id 252 equal (bts.r/m32.r32) proved
 bts.r/m64.imm8 [252] id 252 equal (bts.r/m64.imm8) proved
 bts.r/m64.r64 [252] id 252 equal (bts.r/m64.r64) proved
-cmova.r32.r/m32 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) (cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
-cmova.r64.r/m64 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) (cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
+cmova.r32.r/m32 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) or.r/m32.r32) proved
+cmova.r64.r/m64 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) or.r/m32.r32) proved
 cmovae.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovae.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
 cmovb.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovb.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
-cmovbe.r32.r/m32 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) (cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
-cmovbe.r64.r/m64 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) (cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
+cmovbe.r32.r/m32 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) or.r/m32.r32) proved
+cmovbe.r64.r/m64 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) or.r/m32.r32) proved
 cmovc.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovc.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
 cmove.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
@@ -68,14 +68,14 @@ cmovl.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.r8 cmovne.r32.r/m32)) pro
 cmovl.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.r8 cmovne.r64.r/m64)) proved
 cmovle.r32.r/m32 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) (cc cmp.r/m8.r8 cmovne.r32.r/m32)) proved
 cmovle.r64.r/m64 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) (cc cmp.r/m8.r8 cmovne.r64.r/m64)) proved
-cmovna.r32.r/m32 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) (cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
-cmovna.r64.r/m64 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) (cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
+cmovna.r32.r/m32 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) or.r/m32.r32) proved
+cmovna.r64.r/m64 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) or.r/m32.r32) proved
 cmovnae.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovnae.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
 cmovnb.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovnb.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
-cmovnbe.r32.r/m32 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) (cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
-cmovnbe.r64.r/m64 [1007] id 502 dearer (+505) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) (cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
+cmovnbe.r32.r/m32 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r32.r/m32) or.r/m32.r32) proved
+cmovnbe.r64.r/m64 [756] id 502 dearer (+254) ((cc cmp.r/m8.imm8 cmove.r64.r/m64) or.r/m32.r32) proved
 cmovnc.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
 cmovnc.r64.r/m64 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r64.r/m64)) proved
 cmovne.r32.r/m32 [504] id 502 dearer (+2) ((cc cmp.r/m8.imm8 cmove.r32.r/m32)) proved
@@ -223,8 +223,8 @@ core2 -> znver5 scalar: 218 coverings, 216 proved, 0 refuted, 0 unknown, 2 unsup
 scalar-dearer=80
 scalar-uncovered=0
 scalar-not-cheaper=212
-scalar-total-cost=95676
-scalar-excess-cost=8208
+scalar-total-cost=93668
+scalar-excess-cost=6200
 core2 -> znver5 vector
 andnpd.xmm.xmm/m128 [253] id 256 cheaper (-3) (vpandnq.xmm.xmm.xmm/m128) proved
 andnps.xmm.xmm/m128 [253] id 256 cheaper (-3) (vpandnd.xmm.xmm.xmm/m128) proved

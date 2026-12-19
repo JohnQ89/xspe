@@ -31,6 +31,14 @@ logxor-wrap-sext-both: :proved
 wrap-add-wrap-l: :proved
 wrap-sub-add-r: :proved
 wrap-sub-add-rc: :proved
+if-and-both-zero: :proved
+if-or-both-one: :proved
+if-and-both-one: :proved
+if-or-both-zero: :proved
+if-and-one-zero: :proved
+if-and-zero-one: :proved
+if-or-zero-one: :proved
+if-or-one-zero: :proved
 simp of the guard: (B2I (OR (AND (= (LOGAND (:REG ST) 6) 0) (/= (LOGAND (:REG ST) 24) 0)) (OR (>= (WRAP 64 (- (WRAP 64 (+ (:REG RS) (SEXT 16 IMM))) 18446744071562067968)) 1073741824) (/= (LOGAND (WRAP 64 (+ (:REG RS) (SEXT 16 IMM))) 3) 0))))
 the guard and its normal form: :proved
 [exit 0]

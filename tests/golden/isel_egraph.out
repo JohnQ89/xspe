@@ -76,6 +76,14 @@ logxor-wrap-sext-both: proved, 16 instances
 wrap-add-wrap-l: proved, 4 instances
 wrap-sub-add-r: proved, 4 instances
 wrap-sub-add-rc: proved, 4 instances
+if-and-both-zero: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-or-both-one: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-and-both-one: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-or-both-zero: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-and-one-zero: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-and-zero-one: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-or-zero-one: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
+if-or-one-zero: proved for operands of its :widths ((core::a 1) (core::b 1)), 1 instances (wider operands: refuted)
 carry-out-compare: proved for operands of its :widths ((a w)), 4 instances (wider operands: refuted)
 carry-out-compare-wide: proved, 4 instances
 carry-out-zero-cin: proved, 4 instances
@@ -129,7 +137,7 @@ add-lt-is-borrow: proved for operands of its :widths ((c w) (d w)), 4 instances 
 add-carry-lt-is-carry-out: proved for operands of its :widths ((c w)), 4 instances (wider operands: refuted)
 sub-lt-is-borrow-flat: proved for operands of its :widths ((c w) (d w)), 4 instances (wider operands: refuted)
 sub-lt-is-borrow-group: proved for operands of its :widths ((c w) (d w)), 4 instances (wider operands: refuted)
-axioms: 131, 0 not proved
+axioms: 139, 0 not proved
 a false axiom, (a | b) & m = a | (b & m): refuted
 a false axiom on a test, b2i (b2i t = 1) = b2i (not t): refuted
 a false axiom, sext n (x >> k) = sext (n + k - 1) x >> k: refuted

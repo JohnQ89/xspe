@@ -152,3 +152,24 @@
 (defidentity wrap-add-wrap-l (w a b c) (wrap w (+ (+ a b) c)) (wrap w (+ (wrap w (+ a b)) c)) :cover t)
 (defidentity wrap-sub-add-r (w a b c) (wrap w (- a (+ b c))) (wrap w (- (wrap w (- a b)) c)) :cover t)
 (defidentity wrap-sub-add-rc (w a b c) (wrap w (- a (+ b c))) (wrap w (- (wrap w (- a c)) b)) :cover t)
+
+;;; ---- compound two-flag conditional selects (1-bit boolean algebra) ----
+
+;; Two 1-bit flag tests combined in a choice collapse to a single test against 1
+;; (matching explicit-conditions's (= cond 1) form directly for both CPU and GPU hosts).
+(defidentity if-and-both-zero (a b x y) (if (if (= a 0) (= b 0) nil) x y) (if (= (logior a b) 1) y x)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-or-both-one (a b x y) (if (if (= a 1) (= a 1) (= b 1)) x y) (if (= (logior a b) 1) x y)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-and-both-one (a b x y) (if (if (= a 1) (= b 1) nil) x y) (if (= (logand a b) 1) x y)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-or-both-zero (a b x y) (if (if (= a 0) (= a 0) (= b 0)) x y) (if (= (logand a b) 1) y x)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-and-one-zero (a b x y) (if (if (= a 1) (= b 0) nil) x y) (if (= (- a b) 1) x y)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-and-zero-one (a b x y) (if (if (= a 0) (= b 1) nil) x y) (if (= (- b a) 1) x y)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-or-zero-one (a b x y) (if (if (= a 0) (= a 0) (= b 1)) x y) (if (= (- a b) 1) y x)
+  :widths ((a 1) (b 1)) :cover t)
+(defidentity if-or-one-zero (a b x y) (if (if (= a 1) (= a 1) (= b 0)) x y) (if (= (- b a) 1) y x)
+  :widths ((a 1) (b 1)) :cover t)
