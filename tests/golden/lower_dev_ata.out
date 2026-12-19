@@ -175,9 +175,10 @@ ok MODE SENSE (10), not described: ILLEGAL REQUEST (54h): 41540301
 ok its sense: INVALID COMMAND OPERATION CODE (20h): 20
 ok SPC3 6.7 MODE SELECT (10) with SP: no saved pages, ILLEGAL REQUEST (54h): 41540301
 ok its sense: INVALID FIELD IN CDB (24h): 524
-atapi: MODE SELECT (10) with PF 0 (a vendor specific parameter list) is refused: INVALID FIELD IN CDB
-ok MODE SELECT (10) with PF 0: refused, ILLEGAL REQUEST: 41540301
-ok its sense: INVALID FIELD IN CDB: 524
+ok SPC3 6.7 MODE SELECT (10) with PF 0: its list taken, DRQ, 00h, 20 bytes: 4800001401
+atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of 20 bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24 bytes 0000000000000000 2D06A50000000000 0000000000000000
+ok the vendor specific list refused: ILLEGAL REQUEST: 41540301
+ok its sense: INVALID FIELD IN PARAMETER LIST: 526
 ok SPC3 6.7 a parameter list length of 0: no data, GOOD: 40000301
 ok 8.23 MODE SELECT (10): DRQ, data to the device (00h), 8 bytes, INTRQ: 4800000801
 ok MMC5 7.2.1 the header alone: GOOD: 40000301

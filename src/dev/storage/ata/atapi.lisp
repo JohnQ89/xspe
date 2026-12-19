@@ -66,8 +66,9 @@
 ;;;;   with no class supported, NEA. Polled 0 is INVALID FIELD IN CDB, said
 ;;;;   once.
 ;;;; - MODE SELECT (10) ([MMC5] 6.12, [SPC3] 6.7-6.8): SP is INVALID FIELD
-;;;;   IN CDB (no saved pages); PF 0 (a vendor specific list) the same, said
-;;;;   once; a list over the buffer's 2048 bytes PARAMETER LIST LENGTH
+;;;;   IN CDB (no saved pages). PF 0 (a vendor specific list) is taken,
+;;;;   then INVALID FIELD IN PARAMETER LIST, said once with its first 24
+;;;;   bytes ([SPC3] 6.7 item b). A list over the buffer's 2048 bytes PARAMETER LIST LENGTH
 ;;;;   ERROR, said once. The list comes from the host (PIO or DMA, as the
 ;;;;   data to the host goes, interrupt reason 00h), then [MMC5] 7.2: the
 ;;;;   header's Block Descriptor Length must be 0 (else INVALID FIELD IN
@@ -137,6 +138,14 @@
 (defun buf-get (d off)
   (declare (type atad d) (type u32 off))
   (mem-read 8 (+ (ad-buf d) off)))
+
+(defun buf-be64 (d off n)
+  "bytes OFF to OFF+7 of the buffer, big-endian, those at N or above as 0"
+  (declare (type atad d) (type u32 off n))
+  (let ((v 0))
+    (declare (type u64 v))
+    (dotimes (k 8) (setq v (logior (ash v 8) (if (< (+ off k) n) (buf-get d (+ off k)) 0))))
+    v))
 
 (defun buf-put (d off v)
   (declare (type atad d) (type u32 off v))
@@ -368,10 +377,6 @@
     (declare (type u32 n))
     (cond ((logbitp 0 (cdb d 1))                       ; SP: no saved pages ([SPC3] 6.7)
            (packet-check c d +sk-illegal+ #x24 0))
-          ((not (logbitp 4 (cdb d 1)))                 ; PF 0: a vendor specific list, which this drive has not
-           (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 (a vendor specific parameter list) is"
-                       " refused: INVALID FIELD IN CDB")
-           (packet-check c d +sk-illegal+ #x24 0))
           ((> n +buf-size+)
            (dev-refuse c +rf-mode-long+ "atapi: MODE SELECT (10) with a parameter list over 2048 bytes is refused:"
                        " PARAMETER LIST LENGTH ERROR")
@@ -388,6 +393,11 @@
   (let ((n (cdb16 d 7)))
     (declare (type u32 n))
     (cond ((= n 0) (packet-good c d))
+          ((not (logbitp 4 (cdb d 1)))                 ; PF 0: a vendor specific list ([SPC3] 6.7)
+           (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of " (udec n)
+                       " bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24"
+                       " bytes " (hex (buf-be64 d 0 n) 16) " " (hex (buf-be64 d 8 n) 16) " " (hex (buf-be64 d 16 n) 16))
+           (packet-check c d +sk-illegal+ #x26 0))
           ((< n 8) (packet-check c d +sk-illegal+ #x1A 0))
           ((or (/= (buf-get d 6) 0) (/= (buf-get d 7) 0)) (packet-check c d +sk-illegal+ #x26 0))
           ((= n 8) (packet-good c d))
