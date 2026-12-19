@@ -29,7 +29,8 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND XSPE_TEST_DISC_GIVE
 endif()
 
 # the kit's SPU options: in its help with their defaults, a contradiction refused
-if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
+# not in an lle build: its kit runs LV0 and LV1, with no LV2 loader and no SPU options
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
     add_test(NAME kit_spu_options COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DHOST=${XSPE_THREADS_HOST}
         -P ${ldr_tests}/spuopts.cmake)
     set_tests_properties(kit_spu_options PROPERTIES TIMEOUT 120)
@@ -38,10 +39,10 @@ endif()
 # a PPU program of ours, assembled and linked here (synth.s, synth.ld): the loader, its syscalls and its exit
 find_program(XSPE_LLVM_MC llvm-mc)
 find_program(XSPE_LD_LLD NAMES ld.lld ld.lld-19 ld.lld-18)
-if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND XSPE_LLVM_MC AND XSPE_LD_LLD)
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_LLVM_MC AND XSPE_LD_LLD)
     add_test(NAME ps3_synth COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DMC=${XSPE_LLVM_MC}
         -DLD=${XSPE_LD_LLD} -DSRC=${ldr_tests} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps3_synth -P ${ldr_tests}/synth.cmake)
     set_tests_properties(ps3_synth PROPERTIES TIMEOUT 60)
-elseif(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3")
+elseif(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
     message(STATUS "ps3_synth: not registered, it needs llvm-mc and ld.lld")
 endif()

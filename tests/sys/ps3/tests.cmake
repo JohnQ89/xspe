@@ -15,8 +15,9 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
     xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_HW}
         ${CMAKE_CURRENT_LIST_DIR}/hw.lisp)
 endif()
-if(XSPE_MACHINE STREQUAL "ps3")
-    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
+if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
+    # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp); it loads LV2's libraries,
+    # which an lle build does not have (src/sys/ps3/machine.cmake)
     xspe_eval_test(ps3_hidpad ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
         ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
 endif()
