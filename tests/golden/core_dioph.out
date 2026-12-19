@@ -1,0 +1,5 @@
+poly: ok
+dioph: ok
+float-bithacks: ok
+core_dioph failures: 0
+[exit 0]

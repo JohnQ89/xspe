@@ -214,6 +214,22 @@
     #:float-sign-bit #:float-desc #:fround-parts #:fsig #:funit-exp #:fcanon #:finfinity
     #:ieee-float-body #:ieee-float-bits-alt #:ieee-ordered-select-p #:ieee-minmax-alternatives
     #:ieee-cvt-alternatives
+    ;; algebraic polynomial, Diophantine interpolation, and IEEE 754 float bit-hack solver (dioph.lisp)
+    #:dioph-poly-zero #:dioph-poly-zero-p #:dioph-poly-const #:dioph-poly-const-p #:dioph-poly-var #:dioph-poly-vars #:dioph-poly-var-degrees
+    #:dioph-poly-add #:dioph-poly-sub #:dioph-poly-neg #:dioph-poly-scale #:dioph-poly-mul #:dioph-poly-pow #:dioph-poly-eval
+    #:dioph-poly-from-expr #:dioph-poly-to-expr #:dioph-poly-simplify #:dioph-poly-mod2w-vanishes-p #:dioph-poly-equiv-p
+    #:dioph-eval-expr #:dioph-domain-equiv-p #:dioph-synth-div #:dioph-synth-affine
+    #:dioph-synth-interp #:dioph-synth-mersenne-div #:dioph-codec-table
+    #:ieee-fmt-params #:ieee-pow2-bits #:ieee-bits-pow2-exp
+    #:ieee-exp-biased-form #:ieee-exp-unbiased-form #:ieee-mantissa-form
+    #:ieee-ldexp-safe-p #:ieee-ldexp-bithack
+    #:ieee-magic-signed-const #:ieee-magic-unsigned-const
+    #:ieee-magic-round-to-int-bithack #:ieee-magic-uint-to-float-bithack
+    #:ieee-unorm-bithack #:ieee-order-key-form
+    #:*float-bithack-identities* #:deffloat-bithack
+    #:float-bithack-expand-node #:float-bithack-rewrite #:float-bithack-simplify
+    #:float-bithack-cover-rewrites
+    #:dioph-simplify #:dioph-equiv-p
     ;; float modes: where an ISA leaves IEEE 754, as data (fmode.lisp)
     #:deffloat-mode #:float-mode #:float-mode-key #:float-mode-default-nan #:*float-modes*
     ;; DEC's floating formats F, D, G, H (decflt.lisp, docs/float.md)

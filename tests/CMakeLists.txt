@@ -452,6 +452,8 @@ xspe_eval_test(core_aliasedge ${XSPE_CORE} ${xspe_tests}/core/aliasedge.lisp ${x
 xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}/core/norm.lisp)
 # register files that are views of others' bits (DEFREGS :alias, :join), evaluated and lowered (lower_rview)
 xspe_eval_test(core_rview ${XSPE_CORE} ${xspe_tests}/core/rview.lisp ${xspe_tests}/core/rviewt.lisp)
+# algebraic polynomial normal forms, Diophantine interpolation synthesis, and IEEE 754 float bit-hacks (src/core/dioph.lisp)
+xspe_eval_test(core_dioph ${XSPE_CORE} ${xspe_tests}/core/dioph.lisp)
 xspe_eval_test(core_float ${XSPE_CORE} ${xspe_tests}/core/float.lisp)
 # SEXT with a run-time width (src/core/bits.lisp), evaluated and lowered (lower_sextw)
 xspe_eval_test(core_sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp ${xspe_tests}/core/run.lisp)
