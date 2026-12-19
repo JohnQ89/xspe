@@ -177,6 +177,27 @@
           (setq *sc-out-n* (+ 4 count))
           1))))
 
+;; SERV_SETCFG, 0x12 ([PSDEVSC]: "Config Info Service (BE Count, Error Log....)"). The request's body is
+;; two bytes; the reply's body is 8 bytes: byte 1 a status (0: done; 1 gives LV0's -10001), the value from
+;; byte 4 (LV0 0x0800B074 and 0x0800B338). Request 03 10 is the Cell's reference clock, be.0.ref_clk:
+;; LV0 asks with its "less 1/400" flag (0x08003BFC), so 400 MHz gives 399 MHz. Request 03 00 is the core
+;; clock multiplier, be.0.nclk = ref_clk * multiplier: the byte indexes LV0's table 2, 4, 6, 8, 10, 12, 16,
+;; 20 (0x0800B3A8). Byte 3 (8) gives 3.192 GHz, forty times the 79.8 MHz time base LV0 writes as
+;; be.0.tb_clk *(that agreement is our reading; the PS3's values are not in a local document: unverified)*.
+(defconstant +sc-ref-clk+ 400000000)
+(defconstant +sc-clk-mult+ 3)              ; the index of 8 in LV0's table
+
+(defun sc-reply-cfg (v)
+  (dotimes (i 8) (setf (aref *sc-out* i) 0))
+  (page-put-out 4 4 v)
+  (setq *sc-out-n* 8)
+  1)
+
+(defun page-put-out (off size v)
+  (declare (type u32 off size) (type u64 v))
+  (dotimes (i size) (setf (aref *sc-out* (+ off i)) (ldb (byte 8 (* 8 (- size 1 i))) v)))
+  nil)
+
 (defun sc-serve (service len)
   "the Cell's packet (its body LEN bytes) taken: its reply's body in *SC-OUT* -> 1, or 0 for no reply"
   (declare (type u32 service len))
@@ -187,6 +208,8 @@
           ((and (= service #x18) (= len 2) (= a 1) (= b #x14)) (sc-reply-u16 +sc-nvs-version+))
           ((and (= service #x20) (> len 0) (= a 0)) (sc-console len))
           ((and (= service #x14) (= len 4) (= a #x20)) (sc-nvs-read))
+          ((and (= service #x12) (= len 2) (= a 3) (= b #x10)) (sc-reply-cfg +sc-ref-clk+))
+          ((and (= service #x12) (= len 2) (= a 3) (= b 0)) (sc-reply-cfg (ash +sc-clk-mult+ 24)))
           ((and (= service #x13) (= len 8) (= a #x12))
            (setq *sc-wake* (wrap 32 (page-get *sc-d* 20 4)))
            (sc-status 0))
