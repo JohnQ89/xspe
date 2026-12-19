@@ -41,15 +41,14 @@
      one instruction read each goal once; nil: none kept")
 
   (defun perm-memo (key thunk)
-    "THUNK's value, kept in *PERM-MEMO* for KEY with the context that SIMP, UWIDTH and CONST-RANGE read (as
-     their memos are); not kept under a choice's facts (*RANGE-FACTS*)"
-    (if (and *perm-memo* (null *range-facts*))
+    "THUNK's value, kept in *PERM-MEMO* for KEY with the context that SIMP, UWIDTH and CONST-RANGE read"
+    (if *perm-memo*
         (let ((m (gethash key *perm-memo*)))
           (if (and m (eq (first m) *uwidth-leaf*) (eq (second m) *field-widths*) (eq (third m) *sized-forms*)
-                   (eq (fourth m) *range-leaf*))
-              (fifth m)
+                   (eq (fourth m) *range-leaf*) (eq (fifth m) *range-facts*))
+              (sixth m)
               (let ((v (funcall thunk)))
-                (memo-keep *perm-memo* key (list *uwidth-leaf* *field-widths* *sized-forms* *range-leaf* v))
+                (memo-keep *perm-memo* key (list *uwidth-leaf* *field-widths* *sized-forms* *range-leaf* *range-facts* v))
                 v)))
         (funcall thunk)))
 

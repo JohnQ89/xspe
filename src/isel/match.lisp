@@ -626,16 +626,15 @@
 
   (defun uwidth (x)
     "n when X is provably in [0, 2^n), else nil"
-    (if (and *uwidth-memo* (consp x) (null *range-facts*))
+    (if (and *uwidth-memo* (consp x))
         (let ((m (gethash x *uwidth-memo*)))
-          (if (and m (let ((c (car m)))
-                       (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*))))
+          (if (and m (let ((c (car m))) (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*))))
               (cdr m)
               (let ((v (uwidth-1 x)))
                 (when (>= (hash-table-count *uwidth-memo*) (min *memo-limit* 8192)) (clrhash *uwidth-memo*))
                 (let* ((ctxs (gethash :ctxs *uwidth-memo*))
-                       (ctx (or (loop for c in ctxs when (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*)) return c)
-                                (let ((c (list *uwidth-leaf* *field-widths* *sized-forms*)))
+                       (ctx (or (loop for c in ctxs when (and (eq (first c) *uwidth-leaf*) (eq (second c) *field-widths*) (eq (third c) *sized-forms*) (eq (fourth c) *range-facts*)) return c)
+                                (let ((c (list *uwidth-leaf* *field-widths* *sized-forms* *range-facts*)))
                                   (setf (gethash :ctxs *uwidth-memo*) (cons c ctxs)) c))))
                   (setf (gethash x *uwidth-memo*) (cons ctx v)) v))))
         (uwidth-1 x)))
@@ -928,15 +927,15 @@
 
   (defun simp-memo-table ()
     "the EQ table of SIMP's answers in the active context (LRU)"
-    (let* ((l *uwidth-leaf*) (f *field-widths*) (z *sized-forms*) (r *range-leaf*) (ctxs (car *simp-memo*))
+    (let* ((l *uwidth-leaf*) (f *field-widths*) (z *sized-forms*) (r *range-leaf*) (rf *range-facts*) (ctxs (car *simp-memo*))
            (hit (find-if (lambda (e) (let ((c (car e)))
-                                       (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r))))
+                                       (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r) (eq (fifth c) rf))))
                          ctxs)))
       (cond ((and hit (eq hit (car ctxs))) (cdr hit))
             (hit (setf (car *simp-memo*) (cons hit (remove hit ctxs :test #'eq))) (cdr hit))
             (t (when (>= (length ctxs) 16) (clrhash (cdr (car (last ctxs)))) (setq ctxs (butlast ctxs)))
                (let ((tab (make-hash-table :test 'eq)))
-                 (setf (car *simp-memo*) (cons (cons (list l f z r) tab) ctxs)) tab)))))
+                 (setf (car *simp-memo*) (cons (cons (list l f z r rf) tab) ctxs)) tab)))))
 
   (defun simp-lane-leaf (w params outer)
     "the *UWIDTH-LEAF* of a lane map's body: PARAMS are W bits, or fewer where OUTER already knows one
@@ -997,7 +996,7 @@
 
   (defun simp (x)
     "X simplified (SIMP-1), kept in *SIMP-MEMO* with a global entry cap across all contexts"
-    (if (or (atom x) (null *simp-memo*) *range-facts*) (simp-1 x)
+    (if (or (atom x) (null *simp-memo*)) (simp-1 x)
         (let ((tab (simp-memo-table)))
           (multiple-value-bind (hit found) (gethash x tab)
             (if found hit

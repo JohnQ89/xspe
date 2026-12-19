@@ -77,12 +77,21 @@
   (defun cost-key (name)
     (string-upcase (if (symbolp name) (symbol-name name) name)))
 
+  (defvar *cost-model-cache* (cons nil (make-hash-table :test 'eq))
+    "(models-list . eq-table) caching symbol -> cost-model for FIND-COST-MODEL")
+
   (defun find-cost-model (name &optional (errorp t))
     "the model NAME (a symbol or a string, any case); a model passes through"
-    (if (cost-model-p name)
-        name
-        (or (find (cost-key name) *cost-models* :key #'costm-name :test #'string=)
-            (and errorp (error "no cost model ~A is loaded" name)))))
+    (cond ((cost-model-p name) name)
+          ((and (symbolp name) (eq (car *cost-model-cache*) *cost-models*)
+                (gethash name (cdr *cost-model-cache*))))
+          (t (let ((m (find (cost-key name) *cost-models* :key #'costm-name :test #'string=)))
+               (when (and m (symbolp name))
+                 (unless (eq (car *cost-model-cache*) *cost-models*)
+                   (setf (car *cost-model-cache*) *cost-models*)
+                   (clrhash (cdr *cost-model-cache*)))
+                 (setf (gethash name (cdr *cost-model-cache*)) m))
+               (or m (and errorp (error "no cost model ~A is loaded" name)))))))
 
   ;; Optional per-model properties supplied alongside the class map, before
   ;; loading generated rows. Explicit properties in the rows take precedence.
