@@ -51,7 +51,7 @@ check(int k)
 		free(p);
 		return s;
 	}
-	case 6: return (uint64_t)__xcc_sys(42, 0, 0, 0, 0, 0, 0);
+	case 6: return (uint64_t)__xcc_sys(999, 0, 0, 0, 0, 0, 0);
 	case 7: {
 		/* getenv: none for a name nobody sets, PATH for a program run from a shell or ctest */
 		char *path = getenv("PATH");

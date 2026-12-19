@@ -82,6 +82,42 @@
 ;;;;                                   with its ending zero, at buf; -ERANGE when
 ;;;;                                   they do not fit max
 ;;;;
+;;;; Extended file, memory, signal/time and device calls (B1, B2, B4, B5 of
+;;;; tools/xcc/README.md; Liz's S1 ruling 1(a)):
+;;;;
+;;;;  33 pread (fd buf n off)       -> bytes read at file offset off
+;;;;  34 pwrite (fd buf n off)      -> bytes written at file offset off
+;;;;  35 fstat (fd buf)             -> 0; tools/xcc's 144-byte struct stat at buf
+;;;;  36 lstat (path buf)           -> 0; tools/xcc's 144-byte struct stat at buf
+;;;;  37 ftruncate (fd len)         -> 0
+;;;;  38 fcntl (fd cmd arg)         -> result; portable cmd F_DUPFD 0, F_GETFD 1,
+;;;;                                   F_SETFD 2, F_GETFL 3, F_SETFL 4,
+;;;;                                   F_DUPFD_CLOEXEC 1030, F_ADD_SEALS 1033,
+;;;;                                   F_GET_SEALS 1034
+;;;;  39 mkdir (path mode)          -> 0
+;;;;  40 rmdir (path)               -> 0
+;;;;  41 readlink (path buf max)    -> bytes stored (no NUL)
+;;;;  42 access (path mode)         -> 0; mode bits F_OK 0, X_OK 1, W_OK 2, R_OK 4
+;;;;  43 pathconf (path name)       -> value; _PC_NAME_MAX 3, _PC_PATH_MAX 4
+;;;;  44 utimensat (dfd path ts fl) -> 0; dfd -100 AT_FDCWD; path 0 -> futimens(dfd, ts);
+;;;;                                   ts 0 -> now, else two 16-byte timespecs;
+;;;;                                   fl bit 0x100 AT_SYMLINK_NOFOLLOW
+;;;;  45 fsync (fd datasync)        -> 0; datasync 0 fsync, 1 fdatasync
+;;;;  46 mmap-ex (addr n p f fd o)  -> mapped address (or -errno); Linux PROT_*/MAP_*
+;;;;  47 munmap-ex (addr n)         -> 0
+;;;;  48 mprotect (addr n prot)     -> 0
+;;;;  49 mincore (addr n vec)       -> 0
+;;;;  50 memfd-create (name flags)  -> fd; MFD_CLOEXEC 1, MFD_ALLOW_SEALING 2
+;;;;  51 nanosleep (req rem)        -> 0; req/rem 16-byte timespec
+;;;;  52 sigprocmask (how set old)  -> 0; how 0 BLOCK, 1 UNBLOCK, 2 SETMASK;
+;;;;                                   set/old 8-byte bitmask (bit s-1 for signal s)
+;;;;  53 sigaction-ex (s h fl mask) -> previous handler; fl SA_SIGINFO 4,
+;;;;                                   SA_RESTART #x10000000, SA_NODEFER #x40000000,
+;;;;                                   SA_RESETHAND #x80000000; mask 64-bit signal mask
+;;;;  54 ioctl (fd req arg)         -> result
+;;;;  55 syscall (nr a0..a4)        -> result; portable Linux __NR_* translated to host
+;;;;  56 pagesize ()                -> host page size in bytes
+;;;;
 ;;;; A path is a string ending in a zero byte.
 
 (in-package :isa.cbc)
@@ -119,6 +155,30 @@
 (defconstant +sys-umask+ 30)
 (defconstant +sys-chmod+ 31)
 (defconstant +sys-getcwd+ 32)
+(defconstant +sys-pread+ 33)
+(defconstant +sys-pwrite+ 34)
+(defconstant +sys-fstat+ 35)
+(defconstant +sys-lstat+ 36)
+(defconstant +sys-ftruncate+ 37)
+(defconstant +sys-fcntl+ 38)
+(defconstant +sys-mkdir+ 39)
+(defconstant +sys-rmdir+ 40)
+(defconstant +sys-readlink+ 41)
+(defconstant +sys-access+ 42)
+(defconstant +sys-pathconf+ 43)
+(defconstant +sys-utimensat+ 44)
+(defconstant +sys-fsync+ 45)
+(defconstant +sys-mmap-ex+ 46)
+(defconstant +sys-munmap-ex+ 47)
+(defconstant +sys-mprotect+ 48)
+(defconstant +sys-mincore+ 49)
+(defconstant +sys-memfd-create+ 50)
+(defconstant +sys-nanosleep+ 51)
+(defconstant +sys-sigprocmask+ 52)
+(defconstant +sys-sigaction-ex+ 53)
+(defconstant +sys-ioctl+ 54)
+(defconstant +sys-syscall+ 55)
+(defconstant +sys-pagesize+ 56)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)

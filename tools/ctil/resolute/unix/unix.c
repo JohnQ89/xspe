@@ -415,11 +415,13 @@ static int cbc_sig_of_host(int h)
 	return 0;
 }
 
-/* The handler of a signal, a function of the image (sys 22, signal): the runtime that runs the image's blocks
- * sets the hook (tools/cbcaot/runtime.c), which runs the function on a state of its own; where none is set
- * (the interpreter of src/sys/cbc) only SIG_DFL and SIG_IGN are taken */
+/* The handler of a signal, a function of the image (sys 22 signal, sys 53 sigaction_ex): the runtime that runs
+ * the image's blocks sets the hooks (tools/cbcaot/runtime.c), which run the function on a state of its own;
+ * where none is set (the interpreter of src/sys/cbc) only SIG_DFL and SIG_IGN are taken */
 void (*CTIL_N(cbc_signal_hook))(uint64_t pc, int sig);
+void (*CTIL_N(cbc_siginfo_hook))(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
 static uint64_t cbc_sig_fn[32];
+static uint8_t cbc_sig_is_info[32];
 
 static void cbc_on_signal(int h)
 {
@@ -428,6 +430,76 @@ static void cbc_on_signal(int h)
 	if (s != 0 && cbc_sig_fn[s] > 1 && CTIL_N(cbc_signal_hook))
 		CTIL_N(cbc_signal_hook)(cbc_sig_fn[s], s);
 	errno = e;
+}
+
+#ifdef __xspe_cc__
+static void cbc_on_siginfo(int h, void *info, void *uctx)
+{
+	int s = cbc_sig_of_host(h), e = errno;
+
+	(void)uctx;
+	if (s != 0 && cbc_sig_fn[s] > 1 && CTIL_N(cbc_siginfo_hook))
+		CTIL_N(cbc_siginfo_hook)(cbc_sig_fn[s], s, (uint64_t)(uintptr_t)info, 0);
+	errno = e;
+}
+#else
+static void cbc_on_siginfo(int h, siginfo_t *info, void *uctx)
+{
+	int s = cbc_sig_of_host(h), e = errno;
+	uint8_t si[128];
+
+	(void)uctx;
+	if (s != 0 && cbc_sig_fn[s] > 1 && CTIL_N(cbc_siginfo_hook)) {
+		int32_t v;
+		uint64_t addr = 0;
+
+		memset(si, 0, sizeof si);
+		v = s;
+		memcpy(si + 0, &v, 4);
+		v = info ? (int32_t)info->si_errno : 0;
+		memcpy(si + 4, &v, 4);
+		v = info ? (int32_t)info->si_code : 0;
+		memcpy(si + 8, &v, 4);
+		if (info)
+			addr = (uint64_t)(uintptr_t)info->si_addr;
+		memcpy(si + 16, &addr, 8);
+		CTIL_N(cbc_siginfo_hook)(cbc_sig_fn[s], s, (uint64_t)(uintptr_t)si, 0);
+	}
+	errno = e;
+}
+#endif
+
+/* Pack host struct stat into tools/xcc's 144-byte Linux x86-64 struct stat layout */
+static void cbc_fill_stat(const struct stat *sb, uint8_t b[144])
+{
+	uint64_t w;
+	uint32_t mode;
+
+	memset(b, 0, 144);
+#define CBC_PUT8(at, v) (w = (uint64_t)(v), memcpy(b + (at), &w, 8))
+	CBC_PUT8(0, sb->st_dev);
+	CBC_PUT8(8, sb->st_ino);
+	CBC_PUT8(16, sb->st_nlink);
+	mode = (uint32_t)(sb->st_mode & 07777) | (S_ISDIR(sb->st_mode) ? 0040000u : S_ISREG(sb->st_mode) ? 0100000u
+	       : S_ISLNK(sb->st_mode) ? 0120000u : S_ISFIFO(sb->st_mode) ? 0010000u : S_ISCHR(sb->st_mode) ? 0020000u
+	       : S_ISBLK(sb->st_mode) ? 0060000u : S_ISSOCK(sb->st_mode) ? 0140000u : 0u);
+	memcpy(b + 24, &mode, 4);
+	CBC_PUT8(48, sb->st_size);
+	CBC_PUT8(56, sb->st_blksize);
+	CBC_PUT8(64, sb->st_blocks);
+	CBC_PUT8(72, sb->st_atime);
+	CBC_PUT8(88, sb->st_mtime);
+	CBC_PUT8(104, sb->st_ctime);
+#if defined(__APPLE__)
+	CBC_PUT8(80, sb->st_atimespec.tv_nsec);
+	CBC_PUT8(96, sb->st_mtimespec.tv_nsec);
+	CBC_PUT8(112, sb->st_ctimespec.tv_nsec);
+#else
+	CBC_PUT8(80, sb->st_atim.tv_nsec);
+	CBC_PUT8(96, sb->st_mtim.tv_nsec);
+	CBC_PUT8(112, sb->st_ctim.tv_nsec);
+#endif
+#undef CBC_PUT8
 }
 
 /* poll's events: the bitcode's (Linux's) to the host's, and back */
@@ -558,34 +630,15 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 
 		return n < 1 ? 1 : n;
 	}
-	case 26: { /* stat (path, buf): tools/xcc's struct stat of 144 bytes: the device, the inode and the links
-		    * at 0, 8 and 16, the mode at 24 (32 bits), the size at 48, the block size and blocks at 56 and 64,
-		    * the times at 72, 88 and 104 (the seconds; the nanoseconds 0) */
+	case 26: { /* stat (path, buf): tools/xcc's struct stat of 144 bytes */
 		struct stat sb;
 		uint8_t b[144];
-		uint64_t w;
-		uint32_t mode;
 
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return cbc_err(ENAMETOOLONG);
 		if (stat(p0, &sb) != 0)
 			return cbc_err(errno);
-		memset(b, 0, sizeof b);
-#define CBC_PUT8(at, v) (w = (uint64_t)(v), memcpy(b + (at), &w, 8))
-		CBC_PUT8(0, sb.st_dev);
-		CBC_PUT8(8, sb.st_ino);
-		CBC_PUT8(16, sb.st_nlink);
-		mode = (uint32_t)(sb.st_mode & 07777) | (S_ISDIR(sb.st_mode) ? 0040000u : S_ISREG(sb.st_mode) ? 0100000u
-		       : S_ISLNK(sb.st_mode) ? 0120000u : S_ISFIFO(sb.st_mode) ? 0010000u : S_ISCHR(sb.st_mode) ? 0020000u
-		       : S_ISBLK(sb.st_mode) ? 0060000u : S_ISSOCK(sb.st_mode) ? 0140000u : 0u);
-		memcpy(b + 24, &mode, 4);
-		CBC_PUT8(48, sb.st_size);
-		CBC_PUT8(56, sb.st_blksize);
-		CBC_PUT8(64, sb.st_blocks);
-		CBC_PUT8(72, sb.st_atime);
-		CBC_PUT8(88, sb.st_mtime);
-		CBC_PUT8(104, sb.st_ctime);
-#undef CBC_PUT8
+		cbc_fill_stat(&sb, b);
 		return CTIL_N(cbc_put)(a1, b, sizeof b) ? 0 : cbc_err(EFAULT);
 	}
 	case 27: { /* dir (path, buf, max): the names in the directory, each ended by a zero, at buf when they fit
@@ -654,6 +707,412 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		if (n > a1)
 			return cbc_err(ERANGE);
 		return CTIL_N(cbc_put)(a0, p0, (uint32_t)n) ? (int64_t)n : cbc_err(EFAULT);
+	}
+	}
+	return cbc_err(ENOSYS);
+}
+
+/* extended portable system calls 33 to 56 (B1, B2, B4, B5 in src/isa/cbc/sys.lisp) */
+static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+	char p0[4096];
+	uint8_t *p;
+	uint32_t m;
+	ssize_t n;
+	int r;
+
+	switch (k) {
+	case 33: /* pread (fd, buf, n, off) */
+		m = CTIL_N(cbc_span)(a1, a2, &p);
+		n = pread((int)a0, p, m, (off_t)(int64_t)a3);
+		return n < 0 ? cbc_err(errno) : (int64_t)n;
+	case 34: /* pwrite (fd, buf, n, off) */
+		m = CTIL_N(cbc_span)(a1, a2, &p);
+		n = pwrite((int)a0, p, m, (off_t)(int64_t)a3);
+		return n < 0 ? cbc_err(errno) : (int64_t)n;
+	case 35: { /* fstat (fd, buf) */
+		struct stat sb;
+		uint8_t b[144];
+
+		if (fstat((int)a0, &sb) != 0)
+			return cbc_err(errno);
+		cbc_fill_stat(&sb, b);
+		return CTIL_N(cbc_put)(a1, b, sizeof b) ? 0 : cbc_err(EFAULT);
+	}
+	case 36: { /* lstat (path, buf) */
+		struct stat sb;
+		uint8_t b[144];
+
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		if (lstat(p0, &sb) != 0)
+			return cbc_err(errno);
+		cbc_fill_stat(&sb, b);
+		return CTIL_N(cbc_put)(a1, b, sizeof b) ? 0 : cbc_err(EFAULT);
+	}
+	case 37: /* ftruncate (fd, len) */
+		return ftruncate((int)a0, (off_t)(int64_t)a1) == 0 ? 0 : cbc_err(errno);
+	case 38: { /* fcntl (fd, cmd, arg) */
+		int fd = (int)a0;
+
+		switch (a1) {
+		case 0: /* F_DUPFD */
+			r = fcntl(fd, F_DUPFD, (int)a2);
+			return r < 0 ? cbc_err(errno) : r;
+		case 1: /* F_GETFD */
+			r = fcntl(fd, F_GETFD);
+			return r < 0 ? cbc_err(errno) : ((r & FD_CLOEXEC) ? 1 : 0);
+		case 2: /* F_SETFD */
+			r = fcntl(fd, F_SETFD, (a2 & 1) ? FD_CLOEXEC : 0);
+			return r < 0 ? cbc_err(errno) : 0;
+		case 3: { /* F_GETFL */
+			int fl = fcntl(fd, F_GETFL), out = 0;
+
+			if (fl < 0)
+				return cbc_err(errno);
+			out = (fl & O_ACCMODE) == O_WRONLY ? 1 : (fl & O_ACCMODE) == O_RDWR ? 2 : 0;
+			if (fl & O_APPEND)
+				out |= 02000;
+			if (fl & O_NONBLOCK)
+				out |= 04000;
+			return out;
+		}
+		case 4: { /* F_SETFL */
+			int hfl = ((a2 & 02000) ? O_APPEND : 0) | ((a2 & 04000) ? O_NONBLOCK : 0);
+
+			r = fcntl(fd, F_SETFL, hfl);
+			return r < 0 ? cbc_err(errno) : 0;
+		}
+		case 1030: /* F_DUPFD_CLOEXEC */
+			r = fcntl(fd, F_DUPFD_CLOEXEC, (int)a2);
+			return r < 0 ? cbc_err(errno) : r;
+#if defined(__linux__)
+		case 1033: /* F_ADD_SEALS */
+			r = fcntl(fd, 1033, (int)a2);
+			return r < 0 ? cbc_err(errno) : r;
+		case 1034: /* F_GET_SEALS */
+			r = fcntl(fd, 1034);
+			return r < 0 ? cbc_err(errno) : r;
+#endif
+		default:
+			return cbc_err(EINVAL);
+		}
+	}
+	case 39: /* mkdir (path, mode) */
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		return mkdir(p0, (mode_t)(a1 & 07777)) == 0 ? 0 : cbc_err(errno);
+	case 40: /* rmdir (path) */
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		return rmdir(p0) == 0 ? 0 : cbc_err(errno);
+	case 41: { /* readlink (path, buf, max) -> bytes stored (no NUL) */
+		char tmp[4096];
+		size_t lim = a2 < sizeof tmp ? (size_t)a2 : sizeof tmp;
+
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		n = readlink(p0, tmp, lim);
+		if (n < 0)
+			return cbc_err(errno);
+		if (n > 0 && !CTIL_N(cbc_put)(a1, tmp, (uint32_t)n))
+			return cbc_err(EFAULT);
+		return (int64_t)n;
+	}
+	case 42: { /* access (path, mode) */
+		int hm = F_OK;
+
+		if (a1 & ~7ull)
+			return cbc_err(EINVAL);
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		if (a1 & 1)
+			hm |= X_OK;
+		if (a1 & 2)
+			hm |= W_OK;
+		if (a1 & 4)
+			hm |= R_OK;
+		return access(p0, hm) == 0 ? 0 : cbc_err(errno);
+	}
+	case 43: { /* pathconf (path, name) */
+		int hname;
+		long v;
+
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		if (a1 == 3)
+			hname = _PC_NAME_MAX;
+		else if (a1 == 4)
+			hname = _PC_PATH_MAX;
+		else
+			return cbc_err(EINVAL);
+		errno = 0;
+		v = pathconf(p0, hname);
+		if (v < 0 && errno != 0)
+			return cbc_err(errno);
+		return (int64_t)v;
+	}
+	case 44: { /* utimensat (dirfd, path, times, flags); path 0 -> futimens(dirfd, times) */
+		struct timespec ts[2];
+		const struct timespec *tp = NULL;
+		int dfd = (int64_t)a0 == -100 ? AT_FDCWD : (int)a0;
+		int hfl = (a3 & 0x100) ? AT_SYMLINK_NOFOLLOW : 0;
+
+		if (a3 & ~(uint64_t)0x100)
+			return cbc_err(EINVAL);
+		if (a2 != 0) {
+			uint64_t raw[4];
+			int i;
+
+			if (!cbc_get(a2, raw, 32))
+				return cbc_err(EFAULT);
+			for (i = 0; i < 2; i++) {
+				ts[i].tv_sec = (time_t)(int64_t)raw[2 * i];
+				if (raw[2 * i + 1] == 0x3fffffffull)
+					ts[i].tv_nsec = UTIME_NOW;
+				else if (raw[2 * i + 1] == 0x3ffffffeull)
+					ts[i].tv_nsec = UTIME_OMIT;
+				else
+					ts[i].tv_nsec = (long)(int64_t)raw[2 * i + 1];
+			}
+			tp = ts;
+		}
+		if (a1 == 0)
+			return futimens(dfd, tp) == 0 ? 0 : cbc_err(errno);
+		if (!CTIL_N(cbc_path)(a1, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		return utimensat(dfd, p0, tp, hfl) == 0 ? 0 : cbc_err(errno);
+	}
+	case 45: /* fsync (fd, datasync) */
+		if (a1 == 0)
+			return fsync((int)a0) == 0 ? 0 : cbc_err(errno);
+		if (a1 == 1)
+#if defined(__APPLE__)
+			return fsync((int)a0) == 0 ? 0 : cbc_err(errno);
+#else
+			return fdatasync((int)a0) == 0 ? 0 : cbc_err(errno);
+#endif
+		return cbc_err(EINVAL);
+	case 46: { /* mmap_ex (addr, len, prot, flags, fd, off) */
+		if (a1 == 0)
+			return cbc_err(EINVAL);
+#if CTIL_WMEM_NATIVE
+		{
+			int hp = PROT_NONE, hf = 0;
+			void *res;
+
+			if (a2 & 1)
+				hp |= PROT_READ;
+			if (a2 & 2)
+				hp |= PROT_WRITE;
+			if (a2 & 4)
+				hp |= PROT_EXEC;
+			if (a3 & 1)
+				hf |= MAP_SHARED;
+			if (a3 & 2)
+				hf |= MAP_PRIVATE;
+			if (a3 & 0x10)
+				hf |= MAP_FIXED;
+			if (a3 & 0x20)
+				hf |= MAP_ANON;
+#if defined(MAP_NORESERVE)
+			if (a3 & 0x4000)
+				hf |= MAP_NORESERVE;
+#endif
+#if defined(MAP_FIXED_NOREPLACE)
+			if (a3 & 0x100000)
+				hf |= MAP_FIXED_NOREPLACE;
+#endif
+			res = mmap((void *)(uintptr_t)a0, (size_t)a1, hp, hf, (int)(int64_t)a4, (off_t)(int64_t)a5);
+			return res == MAP_FAILED ? cbc_err(errno) : (int64_t)(uintptr_t)res;
+		}
+#else
+		if ((a3 & 0x20) && !(a3 & 0x10)) {
+			uint64_t at = CTIL_N(cbc_map)(a1);
+			return at ? (int64_t)at : cbc_err(ENOMEM);
+		}
+		return cbc_err(ENOSYS);
+#endif
+	}
+	case 47: /* munmap_ex (addr, len) */
+		if (a1 == 0)
+			return cbc_err(EINVAL);
+#if CTIL_WMEM_NATIVE
+		return munmap((void *)(uintptr_t)a0, (size_t)a1) == 0 ? 0 : cbc_err(errno);
+#else
+		return 0;
+#endif
+	case 48: { /* mprotect (addr, len, prot) */
+#if CTIL_WMEM_NATIVE
+		int hp = PROT_NONE;
+
+		if (a2 & 1)
+			hp |= PROT_READ;
+		if (a2 & 2)
+			hp |= PROT_WRITE;
+		if (a2 & 4)
+			hp |= PROT_EXEC;
+		return mprotect((void *)(uintptr_t)a0, (size_t)a1, hp) == 0 ? 0 : cbc_err(errno);
+#else
+		return 0;
+#endif
+	}
+	case 49: /* mincore (addr, len, vec) */
+#if CTIL_WMEM_NATIVE
+		return mincore((void *)(uintptr_t)a0, (size_t)a1, (void *)(uintptr_t)a2) == 0 ? 0 : cbc_err(errno);
+#else
+		return cbc_err(ENOSYS);
+#endif
+	case 50: { /* memfd_create (name, flags) */
+		unsigned int hf = 0;
+
+		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
+			return cbc_err(ENAMETOOLONG);
+		if (a1 & 1)
+			hf |= 1u; /* MFD_CLOEXEC */
+		if (a1 & 2)
+			hf |= 2u; /* MFD_ALLOW_SEALING */
+#if defined(__linux__) && defined(SYS_memfd_create)
+		r = (int)syscall(SYS_memfd_create, p0, hf);
+		return r < 0 ? cbc_err(errno) : r;
+#elif defined(__FreeBSD__)
+		r = memfd_create(p0, hf);
+		return r < 0 ? cbc_err(errno) : r;
+#else
+		return cbc_err(ENOSYS);
+#endif
+	}
+	case 51: { /* nanosleep (req, rem) */
+		struct timespec rq, rm;
+		uint64_t raw[2];
+
+		if (!cbc_get(a0, raw, 16))
+			return cbc_err(EFAULT);
+		rq.tv_sec = (time_t)(int64_t)raw[0];
+		rq.tv_nsec = (long)(int64_t)raw[1];
+		if (nanosleep(&rq, a1 ? &rm : NULL) != 0) {
+			int e = errno;
+
+			if (e == EINTR && a1 != 0) {
+				raw[0] = (uint64_t)rm.tv_sec;
+				raw[1] = (uint64_t)rm.tv_nsec;
+				(void)CTIL_N(cbc_put)(a1, raw, 16);
+			}
+			return cbc_err(e);
+		}
+		return 0;
+	}
+	case 52: { /* sigprocmask (how, set, oldset) */
+#ifndef SIG_BLOCK
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+		extern int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
+#endif
+		sigset_t hs, ho;
+		int hhow, s;
+		uint64_t mask = 0, omask = 0;
+
+		if (a0 == 0)
+			hhow = SIG_BLOCK;
+		else if (a0 == 1)
+			hhow = SIG_UNBLOCK;
+		else if (a0 == 2)
+			hhow = SIG_SETMASK;
+		else
+			return cbc_err(EINVAL);
+		if (a1 != 0) {
+			if (!cbc_get(a1, &mask, 8))
+				return cbc_err(EFAULT);
+			sigemptyset(&hs);
+			for (s = 1; s < 32; s++)
+				if ((mask & (1ull << (s - 1))) && cbc_sig_host[s] != 0)
+					sigaddset(&hs, cbc_sig_host[s]);
+		}
+		if (sigprocmask(hhow, a1 ? &hs : NULL, a2 ? &ho : NULL) != 0)
+			return cbc_err(errno);
+		if (a2 != 0) {
+			for (s = 1; s < 32; s++)
+				if (cbc_sig_host[s] != 0 && sigismember(&ho, cbc_sig_host[s]) == 1)
+					omask |= 1ull << (s - 1);
+			if (!CTIL_N(cbc_put)(a2, &omask, 8))
+				return cbc_err(EFAULT);
+		}
+		return 0;
+	}
+	case 53: { /* sigaction_ex (sig, handler, flags, mask) -> previous handler */
+		struct sigaction sa;
+		uint64_t old;
+		int want_info = (a2 & 4) != 0, s;
+
+		if (a0 == 0 || a0 >= 32 || cbc_sig_host[a0] == 0 || a0 == 9)
+			return cbc_err(EINVAL);
+		if (a1 > 1 && (want_info ? !CTIL_N(cbc_siginfo_hook) : !CTIL_N(cbc_signal_hook)))
+			return cbc_err(ENOSYS);
+		memset(&sa, 0, sizeof sa);
+		sigemptyset(&sa.sa_mask);
+		for (s = 1; s < 32; s++)
+			if ((a3 & (1ull << (s - 1))) && cbc_sig_host[s] != 0)
+				sigaddset(&sa.sa_mask, cbc_sig_host[s]);
+		if (a2 & 0x10000000u)
+			sa.sa_flags |= SA_RESTART;
+		if (a2 & 0x40000000u)
+			sa.sa_flags |= SA_NODEFER;
+		if (a2 & 0x80000000u)
+			sa.sa_flags |= SA_RESETHAND;
+		if (want_info && a1 > 1) {
+			sa.sa_flags |= SA_SIGINFO;
+			sa.sa_sigaction = cbc_on_siginfo;
+		} else {
+			sa.sa_handler = a1 == 0 ? SIG_DFL : a1 == 1 ? SIG_IGN : cbc_on_signal;
+		}
+		old = cbc_sig_fn[a0];
+		cbc_sig_fn[a0] = a1;
+		cbc_sig_is_info[a0] = (uint8_t)(want_info && a1 > 1);
+		if (sigaction(cbc_sig_host[a0], &sa, NULL) != 0) {
+			cbc_sig_fn[a0] = old;
+			return cbc_err(errno);
+		}
+		return (int64_t)old;
+	}
+	case 54: /* ioctl (fd, req, arg) */
+#if CTIL_WMEM_NATIVE
+		r = ioctl((int)a0, (unsigned long)a1, (uintptr_t)a2);
+		return r < 0 ? cbc_err(errno) : r;
+#else
+		return cbc_err(ENOSYS);
+#endif
+	case 55: /* syscall (nr, a0..a4): portable Linux x86-64 __NR_* translated to host kernel numbers */
+#if defined(__linux__) && CTIL_WMEM_NATIVE
+		{
+			long hnr = -1, sr;
+
+			switch (a0) {
+#ifdef SYS_gettid
+			case 186: hnr = SYS_gettid; break;
+#endif
+#ifdef SYS_futex
+			case 202: hnr = SYS_futex; break;
+#endif
+#ifdef SYS_sched_setaffinity
+			case 203: hnr = SYS_sched_setaffinity; break;
+#endif
+#ifdef SYS_memfd_create
+			case 319: hnr = SYS_memfd_create; break;
+#endif
+			default:
+				return cbc_err(ENOSYS);
+			}
+			sr = syscall(hnr, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5);
+			return sr < 0 ? cbc_err(errno) : (int64_t)sr;
+		}
+#else
+		return cbc_err(ENOSYS);
+#endif
+	case 56: { /* pagesize () */
+		long pg = sysconf(_SC_PAGESIZE);
+
+		return pg < 4096 ? 4096 : (int64_t)pg;
 	}
 	}
 	return cbc_err(ENOSYS);
@@ -759,7 +1218,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	}
 	if (k >= 14 && k <= 32)
 		return cbc_sys_process(k, a0, a1, a2);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 31 reach the host, 0 ends "
+	if (k >= 33 && k <= 56)
+		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 56 reach the host, 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }

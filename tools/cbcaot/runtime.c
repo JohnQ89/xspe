@@ -86,8 +86,10 @@ static void call_end(uint64_t fault)
 }
 
 static void signal_run(uint64_t pc, int sig);
-/* the unix resolute's (unix.c): the runner of a signal's handler that is a function of the image */
+static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
+/* the unix resolute's (unix.c): the runners of a signal's handler that is a function of the image */
 extern void (*CTIL_N(cbc_signal_hook))(uint64_t pc, int sig);
+extern void (*CTIL_N(cbc_siginfo_hook))(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
 
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
 static int32_t load_status = -1;
@@ -399,6 +401,7 @@ static void load(void)
 		return;
 	}
 	CTIL_N(cbc_signal_hook) = signal_run;
+	CTIL_N(cbc_siginfo_hook) = signal_run_info;
 	load_status = 0;
 }
 
@@ -632,13 +635,14 @@ uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
  * TLS block, as a thread would, while the state it came on waits where the signal found it. One handler at a
  * time: a signal that comes while one runs is said, and its handler does not run. A handler that ends the
  * program (exit, _exit) ends the process with its status */
+static int sig_busy;
+
 static void signal_run(uint64_t pc, int sig)
 {
 	static const char letters[] = "v:i";
-	static int busy;
 	uint64_t regs[14] = {(uint64_t)sig}, fault = 0;
 
-	if (__atomic_exchange_n(&busy, 1, __ATOMIC_ACQUIRE)) {
+	if (__atomic_exchange_n(&sig_busy, 1, __ATOMIC_ACQUIRE)) {
 		static const char m[] = "cbcaot: a signal came while a handler ran: its handler does not run\n";
 
 		(void)!write(2, m, sizeof m - 1);
@@ -646,6 +650,23 @@ static void signal_run(uint64_t pc, int sig)
 	}
 	(void)CTIL_N(aot_call)(CBC_AOT_SIGNAL_SLOT, pc, (uint64_t)(uintptr_t)letters, (uint64_t)(uintptr_t)regs,
 			       (uint64_t)(uintptr_t)&fault);
-	__atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
+	__atomic_store_n(&sig_busy, 0, __ATOMIC_RELEASE);
+	call_end(fault);
+}
+
+static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx)
+{
+	static const char letters[] = "v:iii";
+	uint64_t regs[14] = {(uint64_t)sig, info, uctx}, fault = 0;
+
+	if (__atomic_exchange_n(&sig_busy, 1, __ATOMIC_ACQUIRE)) {
+		static const char m[] = "cbcaot: a signal came while a handler ran: its handler does not run\n";
+
+		(void)!write(2, m, sizeof m - 1);
+		return;
+	}
+	(void)CTIL_N(aot_call)(CBC_AOT_SIGNAL_SLOT, pc, (uint64_t)(uintptr_t)letters, (uint64_t)(uintptr_t)regs,
+			       (uint64_t)(uintptr_t)&fault);
+	__atomic_store_n(&sig_busy, 0, __ATOMIC_RELEASE);
 	call_end(fault);
 }
