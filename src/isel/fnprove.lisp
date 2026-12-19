@@ -532,7 +532,7 @@
            (bytes (or (getf control :insn-bytes) 4))
            (gpr (find :gpr (core::find-regs isa nil) :key #'core::rf-role))
            (zero (and gpr (core::rf-zero gpr)))
-           (insn (find (funcall decode w) (isa-insns (find-isa isa)) :key #'insn-index)))
+           (insn (gethash (funcall decode w) (core::isa-insns-by-index (find-isa isa)))))
       (unless insn
         (return-from fn-step (values nil nil nil nil (format nil "~8,'0X at ~X: no instruction" w pc))))
       (multiple-value-bind (nnpc ldr ldv skip) (fn-control isa)

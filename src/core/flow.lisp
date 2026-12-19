@@ -78,7 +78,7 @@
            (size (or (and info (isa-sizer info)) (declared-insn-bytes isa)
                      (getf (find-control isa nil) :insn-bytes))))
       (when (eq size :variable)
-        (let ((i (and form info (find form (isa-insns info) :key #'insn-name))))
+        (let ((i (and form info (gethash form (isa-insns-by-name info)))))
           (setq size (and i (getf (insn-props i) :insn-bytes)))))
       (if (integerp size) size (and size form (apply size isa form operands)))))
 

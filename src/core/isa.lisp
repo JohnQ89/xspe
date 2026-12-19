@@ -71,6 +71,9 @@
 
   (defstruct (isa-info (:conc-name isa-))
     name (width 32) (endian :big) state doc (insns nil)
+    (insns-by-name (make-hash-table :test 'eq))
+    (insns-by-index (make-hash-table :test 'eql))
+    (insn-count 0)
     sizer        ; a function (isa form &rest operands) -> encoded length in bytes
     fixed-bytes  ; encoded bytes per instruction, nil when unspecified
     word      ; the bits of the normalised word the encodings are over, nil: WIDTH (one unit is one instruction)
@@ -102,7 +105,7 @@
     (reverse (isa-insns (find-isa isa))))
 
   (defun find-insn (isa name)
-    (or (find name (isa-insns (find-isa isa)) :key #'insn-name)
+    (or (gethash name (isa-insns-by-name (find-isa isa)))
         (error "unknown instruction ~S in ISA ~S" name isa)))
 
   (defun parse-encoding (string width)
@@ -157,7 +160,7 @@
   (defun register-insn (isa name encoding asm doc &optional body operands props)
     (let ((info (find-isa isa)))
       (multiple-value-bind (mask match fields excludes) (parse-encoding encoding (isa-word-bits info))
-        (let ((old (find name (isa-insns info) :key #'insn-name))
+        (let ((old (gethash name (isa-insns-by-name info)))
               (new (make-insn-info :name name :isa isa :encoding encoding :mask mask
                                    :match match :fields fields :excludes excludes :asm asm :doc doc :body body
                                    :operands operands :props props
@@ -165,8 +168,11 @@
           (if old
               (progn (setf (insn-index new) (insn-index old))
                      (setf (isa-insns info) (substitute new old (isa-insns info))))
-              (progn (setf (insn-index new) (length (isa-insns info)))
+              (progn (setf (insn-index new) (isa-insn-count info))
+                     (incf (isa-insn-count info))
                      (push new (isa-insns info))))
+          (setf (gethash name (isa-insns-by-name info)) new
+                (gethash (insn-index new) (isa-insns-by-index info)) new)
           new))))
 
   (defun lowest-run (mask)
@@ -193,11 +199,15 @@
                 (setf (aref best k) i (aref best-bits k) bits)))
             (setq s (logand (- s free) free))
             (when (= s 0) (return)))))
-      (dotimes (k size)
-        (let ((i (aref best k)))
-          (when i
-            (let ((c (assoc i clauses)))
-              (if c (push k (cdr c)) (push (list i k) clauses))))))
+      (let ((by-insn (make-hash-table :test 'eq)))
+        (dotimes (k size)
+          (let ((i (aref best k)))
+            (when i
+              (let ((c (gethash i by-insn)))
+                (if c (push k (cdr c))
+                    (let ((entry (list i k)))
+                      (setf (gethash i by-insn) entry)
+                      (push entry clauses))))))))
       `(case (ldb (byte ,width ,pos) insn)
          ,@(mapcar (lambda (c) `(,(reverse (cdr c)) ,(funcall leaf (car c))))
                    (sort clauses #'< :key (lambda (c) (car (last c)))))
@@ -240,11 +250,15 @@
          (if (/= common 0)
              (multiple-value-bind (lo w) (lowest-run common)
                ;; dispatch on (at most) the top 12 bits of the highest run
-               (let* ((width (min w 12)) (pos (- (+ lo w) width)) (groups nil))
+               (let* ((width (min w 12)) (pos (- (+ lo w) width)) (groups nil)
+                      (by-key (make-hash-table :test 'eql)))
                  (dolist (i insns)
                    (let* ((key (ldb (byte width pos) (insn-match i)))
-                          (g (assoc key groups)))
-                     (if g (push i (cdr g)) (push (list key i) groups))))
+                          (g (gethash key by-key)))
+                     (if g (push i (cdr g))
+                         (let ((entry (list key i)))
+                           (setf (gethash key by-key) entry)
+                           (push entry groups)))))
                  (let ((known2 (logior known (ash (1- (ash 1 width)) pos))))
                    `(case (ldb (byte ,width ,pos) insn)
                       ,@(mapcar (lambda (g)

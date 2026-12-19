@@ -417,14 +417,16 @@
 
   (defun set-union-eq (a b)
     "ordered union of lists A and B under EQUAL"
-    (let ((out (copy-list a)))
-      (dolist (x b out)
-        (unless (member x out :test #'equal)
-          (setq out (append out (list x)))))))
+    (let ((seen (make-hash-table :test 'equal)) (out nil))
+      (dolist (x a) (setf (gethash x seen) t) (push x out))
+      (dolist (x b (nreverse out)) (unless (gethash x seen) (setf (gethash x seen) t) (push x out)))))
 
   (defun set-diff-eq (a b)
     "elements of A not in B under EQUAL, preserving A's order"
-    (remove-if (lambda (x) (member x b :test #'equal)) a))
+    (if (null b) (copy-list a)
+        (let ((rm (make-hash-table :test 'equal)))
+          (dolist (x b) (setf (gethash x rm) t))
+          (remove-if (lambda (x) (gethash x rm)) a))))
 
   (defun block-liveness (isa steps &key (exit-live :all) static-flags extra-readers (include-fielded t))
     "backward liveness over guest basic block STEPS (list of INSN-INFOs, names,
@@ -452,21 +454,16 @@
       (dolist (info (reverse step-infos) out)
         (destructuring-bind (op reads writes clobbers) info
           (let* ((live-out (copy-list live))
+                 (live-set (let ((h (make-hash-table :test 'equal))) (dolist (x live-out h) (setf (gethash x h) t))))
                  (live-in (set-union-eq reads (set-diff-eq live-out clobbers)))
-                 (live-writes (remove-if-not (lambda (w) (member w live-out :test #'equal)) writes))
-                 (dead-writes (remove-if (lambda (w) (member w live-out :test #'equal)) writes))
+                 (live-writes (remove-if-not (lambda (w) (gethash w live-set)) writes))
+                 (dead-writes (remove-if (lambda (w) (gethash w live-set)) writes))
                  (dead-flag-writes (remove-if-not #'flag-atom-p dead-writes)))
-            (push (list :op op
-                        :reads reads
-                        :writes writes
-                        :clobbers clobbers
-                        :live-in live-in
-                        :live-out live-out
+            (push (list :op op :reads reads :writes writes :clobbers clobbers
+                        :live-in live-in :live-out live-out
                         :live-flags-in (remove-if-not #'flag-atom-p live-in)
                         :live-flags-out (remove-if-not #'flag-atom-p live-out)
-                        :live-writes live-writes
-                        :dead-writes dead-writes
-                        :dead-flag-writes dead-flag-writes)
+                        :live-writes live-writes :dead-writes dead-writes :dead-flag-writes dead-flag-writes)
                   out)
             (setq live live-in))))))
 
@@ -496,13 +493,13 @@
      dropping every write whose target is dead (not in LIVE-OUT).
      When FLAGS-ONLY is true, only drops dead :flag writes (keeping all register writes).
      When KEEP-EFFECTS is true (default), memory stores/calls/traps are always kept."
-    (remove-if (lambda (w)
-                 (let ((atom (target-liveness-atom (car w))))
-                   (and atom
-                        (or (not flags-only) (flag-atom-p atom))
-                        (not (and keep-effects (null atom)))
-                        (not (member atom live-out :test #'equal)))))
-               writes))
+    (let ((live-set (make-hash-table :test 'equal)))
+      (dolist (x live-out) (setf (gethash x live-set) t))
+      (remove-if (lambda (w)
+                   (let ((atom (target-liveness-atom (car w))))
+                     (and atom (or (not flags-only) (flag-atom-p atom))
+                          (not (and keep-effects (null atom))) (not (gethash atom live-set)))))
+                 writes)))
 
   (defun block-liveness-summary (analysis)
     "-> (values total-flag-writes live-flag-writes dead-flag-writes) across ANALYSIS

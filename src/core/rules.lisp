@@ -24,11 +24,23 @@
   (defvar *identities* nil
     "((name vars pattern replacement when simp cover widths) ...), in the order DEFIDENTITY gave them")
 
+  (defvar *simp-identities-by-head* (make-hash-table :test 'eq)
+    "pattern head symbol -> :simp identities whose pattern starts with that head, in DEFIDENTITY order")
+
+  (defun register-identity (entry)
+    (let ((name (first entry)))
+      (setq *identities* (append (remove name *identities* :key #'first) (list entry)))
+      (clrhash *simp-identities-by-head*)
+      (dolist (r *identities*)
+        (when (and (sixth r) (consp (third r)))
+          (push r (gethash (car (third r)) *simp-identities-by-head*))))
+      (maphash (lambda (k v) (setf (gethash k *simp-identities-by-head*) (nreverse v)))
+               *simp-identities-by-head*)
+      name))
+
   (defmacro defidentity (name vars pattern replacement &key when simp cover widths)
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *identities* (append (remove ',name *identities* :key #'first)
-                                  (list (list ',name ',vars ',pattern ',replacement ',when ,simp ,cover ',widths))))
-       ',name))
+       (register-identity (list ',name ',vars ',pattern ',replacement ',when ,simp ,cover ',widths))))
 
   (defun identity-match (pattern x vars b)
     "the bindings B extended so that PATTERN (over VARS) is X, else :fail; a variable met twice binds one value"
@@ -59,9 +71,8 @@
     "X in the replacement's form of the first :simp identity that takes it, else nil (only X's own node: the
      simplifier calls it once X's operands are simplified)"
     (and (consp x)
-         (loop for r in *identities*
-               when (and (sixth r) (eq (car (third r)) (car x)))
-                 do (let ((y (identity-apply r x))) (when y (return y))))))
+         (loop for r in (gethash (car x) *simp-identities-by-head*)
+               do (let ((y (identity-apply r x))) (when y (return y))))))
 
   (defun identity-cover-rewrites ()
     "the :cover identities as isel's rewrites ((name vars pattern replacement [widths]) ...)"

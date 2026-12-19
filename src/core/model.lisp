@@ -77,6 +77,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defvar *models* nil "every model loaded, ((name . plist) ...), the last defined first")
+  (defvar *models-by-name* (make-hash-table :test 'equal) "symbol-name -> model plist")
   (defvar *isa-models* (make-hash-table :test 'eq) "an ISA -> its CPU model's name")
   (defvar *model-families* nil "the families whose description expands once per model (DEFINE-MODEL-FAMILY)")
 
@@ -103,6 +104,7 @@
                                       (own-isa isas name (getf props :family))))))
       (setq *models* (cons (cons name props)
                            (remove name *models* :key #'car :test #'same-name-p)))
+      (setf (gethash (symbol-name name) *models-by-name*) props)
       (when (member (getf props :role) '(:cpu :host :gpu))
         (let ((isas (getf props :isa)))
           (dolist (isa (if (listp isas) isas (list isas)))
@@ -111,7 +113,7 @@
 
   (defun find-model (name &optional (errorp t))
     "the plist of model NAME (any package or a keyword)"
-    (or (cdr (assoc name *models* :test #'same-name-p))
+    (or (and (symbolp name) (gethash (symbol-name name) *models-by-name*))
         (and errorp (error "no model ~S is loaded (DEFMODEL)" name))))
 
   (defun isa-model (isa &optional (errorp t))

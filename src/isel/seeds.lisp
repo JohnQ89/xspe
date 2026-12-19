@@ -32,9 +32,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-seeds))
 
-  (defvar *guest-seeds-memo* nil
-    "(((isa . start-state) . seeds) ...): GUEST-SEEDS's answers, each under the start state it read (SEED-START-STATE),
-     so that a start state loaded later is not answered from before it")
+  (defvar *guest-seeds-memo* (make-hash-table :test 'equal)
+    "((isa . start-state) -> seeds): GUEST-SEEDS's answers under the start state it read (SEED-START-STATE)")
 
   (defun seed-mode-register (isa x)
     "the name (in :isel) of the single register of ISA that X, a canonical form, reads whole, when it is no
@@ -175,11 +174,10 @@
      functions read, or that its instructions read as a float rule (the header), at its start value
      (SEED-START-VALUE); nil for an ISA with none. When ISA names a state type rather than a single DEFISA
      (e.g. a multi-ISA guest state), merges seeds across its ISAs"
-    (let* ((key (cons isa (seed-start-state)))
-           (hit (assoc key *guest-seeds-memo* :test #'equal)))
-      (if hit
-          (cdr hit)
-          (let ((seeds nil))
+    (let ((key (cons isa (seed-start-state))))
+      (multiple-value-bind (hit found) (gethash key *guest-seeds-memo*)
+        (if found hit
+            (let ((seeds nil))
             (if (not (gethash isa core::*isas*))
                 (maphash (lambda (k v)
                            (when (eq (core::isa-state v) isa)
@@ -209,5 +207,4 @@
             (let ((sorted (sort seeds (lambda (a b) (or (string< (symbol-name (first a)) (symbol-name (first b)))
                                                         (and (string= (symbol-name (first a)) (symbol-name (first b)))
                                                              (< (second a) (second b))))))))
-              (push (cons key sorted) *guest-seeds-memo*)
-              sorted))))))
+              (setf (gethash key *guest-seeds-memo*) sorted))))))))

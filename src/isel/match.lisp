@@ -620,7 +620,8 @@
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
-  (defvar *uwidth-memo* nil "UWIDTH's answers for the active search (EQ/EQUAL hash table, or nil)")
+  (defvar *uwidth-memo* (make-hash-table :test 'eq) "UWIDTH's answers for the active search (EQ/EQUAL hash table, or nil)")
+  (defvar *const-range-memo* (make-hash-table :test 'eq) "CONST-RANGE-1 memo table for the active search/simplification")
 
   (defvar *range-facts* nil "((expr lo . hi) ...): choice-test range facts (RANGE-ASSUME)")
 

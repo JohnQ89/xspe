@@ -133,29 +133,26 @@
     "values that only their names tell apart (the same profile, homes and terms of POINTS; none named in
      ORDER or PAIR-OPS) can swap homes: the solver would prove each bound once for each order of them. Of
      two such values, the later one takes a home no earlier in its list (NEED each constraint)"
-    (let ((n (length pvec)) (groups nil))
+    (let ((n (length pvec)) (groups (make-hash-table :test 'equal)) (glist nil)
+          (excl (make-hash-table :test 'eq)) (by-name (make-hash-table :test 'eq)) (k 0))
+      (dolist (nm order) (setf (gethash nm excl) t))
+      (dolist (po pair-ops) (setf (gethash (second po) excl) t (gethash (third po) excl) t))
+      (dolist (pt points)
+        (dolist (e (getf pt :terms)) (push (list k (second e) (cddr e)) (gethash (first e) by-name)))
+        (incf k))
       (dotimes (i n)
-        (let* ((p (svref pvec i))
-               (name (getf p :name)))
-          (unless (or (member name order)
-                      (find-if (lambda (po) (or (eq (second po) name) (eq (third po) name))) pair-ops))
-            (let* ((terms (let ((k 0) (out nil))
-                            (dolist (pt points (nreverse out))
-                              (dolist (e (getf pt :terms))
-                                (when (eq (first e) name) (push (list k (second e) (cddr e)) out)))
-                              (incf k))))
-                   (sig (list (getf p :width) (getf p :uses) (getf p :pinned-file) (getf p :live-start)
-                              (getf p :live-end) (getf p :home-role) (svref homes i) terms))
-                   (g (assoc sig groups :test #'equal)))
-              (if g (push i (cdr g)) (push (list sig i) groups))))))
-      (dolist (g groups)
-        (let ((members (reverse (cdr g))))
-          (loop for x on members while (cdr x)
-                do (let ((a (first x)) (b (second x)))
-                     (loop for ha in (svref vars a) for pa from 0
-                           do (loop for hb in (svref vars b) for pb from 0
-                                    when (< pb pa)
-                                      do (funcall need (psat-not (aig-and (cdr ha) (cdr hb))))))))))))
+        (let* ((p (svref pvec i)) (name (getf p :name)))
+          (unless (gethash name excl)
+            (let* ((sig (list (getf p :width) (getf p :uses) (getf p :pinned-file) (getf p :live-start)
+                              (getf p :live-end) (getf p :home-role) (svref homes i) (gethash name by-name)))
+                   (g (gethash sig groups)))
+              (if g (push i (cdr g)) (let ((c (list sig i))) (setf (gethash sig groups) c) (push c glist)))))))
+      (dolist (g glist)
+        (loop for x on (reverse (cdr g)) while (cdr x)
+              do (let ((a (first x)) (b (second x)))
+                   (loop for ha in (svref vars a) for pa from 0
+                         do (loop for hb in (svref vars b) for pb from 0
+                                  when (< pb pa) do (funcall need (psat-not (aig-and (cdr ha) (cdr hb)))))))))))
 
   (defun solve-placement-sat (model profiles &key pair-ops reserve-temps points order (budget 0))
     "SOLVE-REGISTER-PLACEMENT's problem, exact, on satcore.lisp: -> its result (:METHOD :SAT,

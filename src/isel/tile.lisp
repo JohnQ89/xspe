@@ -1589,9 +1589,6 @@
     "a function (x) -> n when the symbol leaf X lies in [0, 2^n) for CONST-RANGE (a lane
      cover's lane variables and the scalars it lifted), or nil")
 
-  (defvar *const-range-memo* nil
-    "hash table caching CONST-RANGE-1 results when *RANGE-FACTS* is nil")
-
   ;; ---- field immediates ------------------------------------------------------
   ;; A value built of an instruction's fields alone (A64's DecodeBitMasks: the masks of N, imms and immr)
   ;; is an immediate the translator computes when it translates the word. Few bits of fields take few
@@ -1697,7 +1694,8 @@
                    (eq (third m) *range-leaf*) (eq (fourth m) *range-facts*))
               (values (fifth m) (sixth m))
               (multiple-value-bind (lo hi) (const-range-1 x)
-                (memo-keep *const-range-memo* x (list *uwidth-leaf* *field-widths* *range-leaf* *range-facts* lo hi))
+                (when (>= (hash-table-count *const-range-memo*) (min *memo-limit* 8192)) (clrhash *const-range-memo*))
+                (setf (gethash x *const-range-memo*) (list *uwidth-leaf* *field-widths* *range-leaf* *range-facts* lo hi))
                 (values lo hi))))
         (const-range-1 x)))
 
