@@ -4,7 +4,8 @@
 ;;;; The Cell's PPU threads with their hypervisor state (src/isa/ppc, the
 ;;;; model cellhv), the physical map (mem.lisp: XDR, then the decode of
 ;;;; what is not described yet), the run loop (cpu.lisp) and the boot
-;;;; (boot.lisp: LV1 placed in XDR, as LV0 leaves it). README.md.
+;;;; (boot.lisp: LV0 placed in XDR, as lv0ldr leaves it), the Southbridge
+;;;; (sb.lisp: its serial port). README.md.
 
 (defpackage :sys.ps3.hw
   (:use :cl :core :lib :isa.ppc)
@@ -13,6 +14,8 @@
     #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns*
     ;; mem.lisp
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:*unassigned*
+    ;; sb.lisp
+    #:sio-flush
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp

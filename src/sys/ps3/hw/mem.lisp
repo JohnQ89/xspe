@@ -3,9 +3,9 @@
 ;;;;
 ;;;; A real address (what the PPU's translation gives: [PPCISA] Book III
 ;;;; 4.4, 4.5) below +XDR-SIZE+ is XDR, big-endian bytes in the wide space
-;;;; at the same offset. Every other real address is a unit of the Cell
-;;;; (its MMIO), the Southbridge's or the RSX's, none of which is described
-;;;; yet: a read gives 0 and a write is dropped, and each one is counted
+;;;; at the same offset. The Southbridge's serial port answers its 32-bit
+;;;; accesses (sb.lisp). Every other real address is a unit of the Cell
+;;;; (its MMIO), the Southbridge's or the RSX's, not described yet: a read gives 0 and a write is dropped, and each one is counted
 ;;;; and named once (address, size, the thread's pc) so that a run shows
 ;;;; which unit LV1 needs next (CLAUDE.md: refuse, count or name).
 
@@ -29,6 +29,7 @@
     (host-wmem-reserve 28)
     (setq *reserved* 1))
   (setq *unassigned* 0 *unassigned-n* 0)
+  (sb-reset)
   nil)
 
 (defun unassigned (pa size write v)
@@ -58,7 +59,9 @@
         (2 (bswap 16 (host-wmem-read16 pa)))
         (4 (bswap 32 (host-wmem-read32 pa)))
         (t (bswap 64 (host-wmem-read64 pa))))
-      (progn (unassigned pa size 0 0) 0)))
+      (if (and (= (sio-p pa) 1) (= size 4))
+          (sio-read pa)
+          (progn (unassigned pa size 0 0) 0))))
 
 (defun phys-write (pa size v)
   "SIZE bytes (1, 2, 4, 8) of V at real address PA, big-endian"
@@ -69,5 +72,7 @@
         (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
         (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
         (t (host-wmem-write64 pa (bswap 64 v))))
-      (unassigned pa size 1 v))
+      (if (and (= (sio-p pa) 1) (= size 4))
+          (sio-write pa v)
+          (unassigned pa size 1 v)))
   nil)
