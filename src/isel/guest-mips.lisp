@@ -589,9 +589,11 @@
   (defun mips-one-result-variants (row)
     "the variants of ROW, an auto pair's (name variant ...), when each writes one GPR (or a register of a
      :join view whose low part is the GPR file: the R5900's gprq, GUEST-JOIN-WRITES) and its trap
-     conditions, or nothing (the r0 one); else nil"
+     conditions, or nothing (the r0 one), and one does; else nil (a load: the block's glue)"
     (let ((guest *prove-isa*))
-      (and (every (lambda (v)
+      (and (not (mips-load-info (find-insn guest (first row))))
+           (some (lambda (v) (some (lambda (w) (member (caar w) '(:gpr :rf))) (third v))) (cdr row))
+           (every (lambda (v)
                     (every (lambda (w)
                              (case (caar w)
                                ((:gpr :trap) t)
@@ -845,8 +847,9 @@
                                        (format nil "~(~A~)/r0" name)
                                        (format nil "~(~A~)/r0/~D" name k))
                        collect (multiple-value-bind (r us)
-                                   (timed (with-mips-rec-leaves (key insn)
-                                            (mips-rec-prove-noop guest insn nv)))
+                                   (timed (if auto
+                                              (prove-guest-variant guest (isel-host key) name nv)
+                                              (with-mips-rec-leaves (key insn) (mips-rec-prove-noop guest insn nv))))
                                  (list vname r us)))))
 
   (defun prove-mips-rec-branches (key guest rows)

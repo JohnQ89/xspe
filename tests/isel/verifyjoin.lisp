@@ -97,21 +97,17 @@
          (tested 0))
     ;; the rows the recompiler takes: the auto pair's whole 128-bit results (front.lisp, GUEST-JOIN-WRITES)
     (dolist (row (mips-rec-rows :x86 isa) tested)
-      (destructuring-bind (name variants traps &rest auto) row
-        (declare (ignore auto))
-        (let ((insn (find-insn isa name)))
+      (destructuring-bind (name variants &rest more) row
+        (declare (ignore more))
+        (progn
           (dolist (v variants)
             (when (and (not (mips-noop-variant-p v))
                        (some (lambda (w)
                                (and (consp (car w)) (eq (caar w) :rf)
                                     (find (second (car w)) jviews :key #'first :test #'core::same-name-p)))
                              (third v)))
-              (multiple-value-bind (ok applied)
-                  (verify-plans insn (third v) samples
-                                :guards (second v)
-                                :traps traps
-                                :host host
-                                :files '(isa.mips::gprhi))
+              ;; as the auto pair's own check samples it (front.lisp)
+              (multiple-value-bind (ok applied) (verify-guest-variant isa host name v samples)
                 (unless (and (> applied 0) (= ok applied))
                   (error "R5900 :join verify-plans failed for ~(~A~): ~D/~D" name ok applied))
                 (incf tested)))))))))
