@@ -148,6 +148,18 @@ def main():
     if rc != 1 or not any('src/core/a.lisp:1:' in l for l in lines):
         bad.append(f'cli failing tree: expected exit 1 with src/core/a.lisp:1, got {rc} {lines}')
 
+    # Hard-lock: retired LEGACY_GPU_PAIR_FILES must stay empty and reject re-population.
+    if list(cab.check_allowlists_locked()):
+        bad.append(f'allowlist lock: expected empty LEGACY_GPU_PAIR_FILES, got {list(cab.check_allowlists_locked())}')
+    orig_legacy = cab.LEGACY_GPU_PAIR_FILES
+    try:
+        cab.LEGACY_GPU_PAIR_FILES = frozenset({'src/present/fakepair.lisp'})
+        got = list(cab.check_allowlists_locked())
+        if not any('LEGACY_GPU_PAIR_FILES is permanently locked at 0' in line for line in got):
+            bad.append(f'allowlist lock: expected lock failure, got {got}')
+    finally:
+        cab.LEGACY_GPU_PAIR_FILES = orig_legacy
+
     if bad:
         for b in bad:
             print(b)

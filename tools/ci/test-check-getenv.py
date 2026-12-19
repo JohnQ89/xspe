@@ -114,6 +114,10 @@ d = tree({'a.c': 'getenv("KIT_A"); getenv("KIT_B");\n'}, left='a.c 1\n')
 rc, out = run(['--update', d])
 if rc != 1 or 'lowers counts only' not in out:
     bad.append(f'--update refuses a rise: exit {rc}\n{out}')
+d = tree({'a.c': 'getenv("KIT_A");\n'}, left='# empty ratchet\n')
+rc, out = run(['--update', d])
+if rc != 1 or 'lowers counts only' not in out:
+    bad.append(f'--update refuses a rise from empty ratchet: exit {rc}\n{out}')
 
 # the hook: an edit that adds a read is refused (exit 2); one that removes or keeps them is not
 proj = tempfile.mkdtemp(prefix='getenv-hook-')

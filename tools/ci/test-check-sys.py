@@ -278,6 +278,20 @@ def main():
         ),
     ]
     bad = [c for c in cases if c]
+
+    # Hard-lock: all three retired module-level allowlists must stay empty and reject re-population.
+    if list(check_sys.check_allowlists_locked()):
+        bad.append(f'FAIL allowlist lock: expected empty module allowlists, got {list(check_sys.check_allowlists_locked())}')
+    for attr in ('LEGACY_BACKEND_FILES', 'LEGACY_CMAKE_BRANCHES', 'LEGACY_FRAME_LOOP_FILES'):
+        orig = getattr(check_sys, attr)
+        try:
+            setattr(check_sys, attr, frozenset({'src/sys/foo/fake.lisp'}))
+            got = list(check_sys.check_allowlists_locked())
+            if not any(f'{attr} is permanently locked at 0' in line for line in got):
+                bad.append(f'FAIL allowlist lock ({attr}): expected lock failure, got {got}')
+        finally:
+            setattr(check_sys, attr, orig)
+
     for b in bad:
         print(b)
     if bad:

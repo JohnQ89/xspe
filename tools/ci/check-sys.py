@@ -629,16 +629,33 @@ def check(
     return failures
 
 
+def check_allowlists_locked():
+    """Refuse re-populating any of the retired LEGACY_* allowlists in this module."""
+    failures = Failures()
+    for name, entries in (
+        ('LEGACY_BACKEND_FILES', LEGACY_BACKEND_FILES),
+        ('LEGACY_CMAKE_BRANCHES', LEGACY_CMAKE_BRANCHES),
+        ('LEGACY_FRAME_LOOP_FILES', LEGACY_FRAME_LOOP_FILES),
+    ):
+        for rel in sorted(entries):
+            failures.add(
+                'tools/ci/check-sys.py',
+                0,
+                f'{name} is permanently locked at 0; do not re-populate legacy allowlists (found {rel})',
+            )
+    return failures
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--root', type=Path, default=ROOT, help="the checkout (default: this script's)")
     ap.add_argument('--no-stale', action='store_true', help='skip stale-allowlist checks (for partial test trees)')
     args = ap.parse_args()
-    failures = check(args.root.resolve(), check_stale=not args.no_stale)
-    for line in failures:
+    lines = list(check_allowlists_locked()) + list(check(args.root.resolve(), check_stale=not args.no_stale))
+    for line in lines:
         print(line)
-    if failures:
-        print(f'{len(failures)} failures', file=sys.stderr)
+    if lines:
+        print(f'{len(lines)} failures', file=sys.stderr)
         return 1
     return 0
 

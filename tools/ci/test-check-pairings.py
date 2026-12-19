@@ -262,6 +262,20 @@ def main():
     ]
 
     bad.extend(c for c in cases if c)
+
+    # Hard-lock: all three retired module-level allowlists must stay empty and reject re-population.
+    if list(check_pairings.check_allowlists_locked()):
+        bad.append(f'FAIL allowlist lock: expected empty module allowlists, got {list(check_pairings.check_allowlists_locked())}')
+    for attr in ('LEGACY_PAIRING_FILES', 'LEGACY_HOST_EMITTING_FILES', 'REC_LEGACY_HOST_LAYERS'):
+        orig = getattr(check_pairings, attr)
+        try:
+            setattr(check_pairings, attr, frozenset({'src/isel/fakex86.lisp'}))
+            got = list(check_pairings.check_allowlists_locked())
+            if not any(f'{attr} is permanently locked at 0' in line for line in got):
+                bad.append(f'FAIL allowlist lock ({attr}): expected lock failure, got {got}')
+        finally:
+            setattr(check_pairings, attr, orig)
+
     if bad:
         for line in bad:
             print(line)

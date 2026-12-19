@@ -416,7 +416,7 @@ def main(argv):
     if update:
         found, left = scan(root), read_left(root)
         rise = [p for p in found if len(counted(found[p])) > left.get(p, 0)]
-        if left and rise:
+        if os.path.exists(os.path.join(root, LEFT)) and rise:
             for p in rise:
                 for r in counted(found[p]):
                     print(describe(p, *r))

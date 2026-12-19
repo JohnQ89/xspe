@@ -187,14 +187,26 @@ def check(root, gpu_isa_family=None, legacy_gpu_pair_files=None):
     return failures
 
 
+def check_allowlists_locked():
+    """Refuse re-populating the retired LEGACY_GPU_PAIR_FILES allowlist in this module."""
+    failures = Failures()
+    for rel in sorted(LEGACY_GPU_PAIR_FILES):
+        failures.add(
+            'tools/ci/check-arch-boundary.py',
+            0,
+            f'LEGACY_GPU_PAIR_FILES is permanently locked at 0; do not re-populate legacy allowlists (found {rel})',
+        )
+    return failures
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--root', type=Path, default=ROOT, help='the repository to check (default: this one)')
     args = ap.parse_args(argv)
-    failures = check(args.root.resolve())
-    for line in failures:
+    lines = list(check_allowlists_locked()) + list(check(args.root.resolve()))
+    for line in lines:
         print(line)
-    return 1 if failures else 0
+    return 1 if lines else 0
 
 
 if __name__ == '__main__':
