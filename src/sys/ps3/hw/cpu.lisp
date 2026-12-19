@@ -240,8 +240,18 @@
           (if (logbitp 5 (ppu-msr c))
               (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
                    (hex (ppu-msr c) 16) " (translated)")
-              (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                   (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8))))
+              (progn
+               (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                    (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))
+              ;; the callers: the 64-bit ELF ABI's back chain (the word at the stack pointer) and each frame's
+              ;; saved LR at +16, in real mode only
+              (let ((sp (aref (ppu-gpr c) 1)))
+                (declare (type u64 sp))
+                (dotimes (f 4)
+                  (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                    (setq sp (phys-read sp 8))
+                    (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                      (say 2 "ps3:   called from " (hex (phys-read (+ sp 16) 8) 8)))))))))
         (ppc-take-exception c)
         (unless (= (ppu-exc c) 0)
           (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)

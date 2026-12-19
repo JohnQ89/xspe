@@ -79,6 +79,13 @@ a write to TIR_PNDA: named, no effect: 0
 a device window's word before a write, after one: 0 10
 ps3: no unit at 24000001990: read64 pc 00000000
 a 64-bit access there: no unit: 1
+source 12 high: TIR_PNDA, TIR_PNDB (bit 12), TIR_CS (12), IIC_IPP0 (V, class 2, ISRC BB, priority 1): 0 1000 C000000 8002BB10
+still high: no second packet: 1
+low: TIR_PNDB, TIR_CS (63): 0 3F000000
+high again: a second packet; IIC_IPP0: 2 8002BB10
+49's rising edge, then low: latched in TIR_PNDA (bit 17): 20000
+TIR_EDC 0x101 clears 49's latch: TIR_PNDA: 0
+13 with CFGA bit 28 alone: not pending (TIR_PNDB), packets: 0 3
 little-endian at reset: PMC.ENDIAN, PMC.ID as the Cell reads it: 0 D004
 after 0x01000001: PMC.ENDIAN, PMC.ID: 1000001 4D00000
 a write without bit 24: no flip: 1000001

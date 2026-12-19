@@ -79,6 +79,7 @@
   (sc-tty-flush)
   (say-unassigned)
   (say-gelic)
+  (say-sbpic)
   (say-patac)
   (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "

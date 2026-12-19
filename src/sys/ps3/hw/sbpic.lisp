@@ -43,11 +43,37 @@
 ;;;; *(unverified)*.
 ;;;;
 ;;;; Each register keeps what is written, except TIR_EDC (an action) and
-;;;; the pending and status registers, which the sources set. No source of
-;;;; the Southbridge raises an interrupt yet, so they read 0 and TIR_CS
-;;;; reads 63 << 24, no source *(the packets to the IIC are described with
-;;;; the first source that raises one)*. A write to a pending or status
-;;;; register, or to an offset not named above, is named once.
+;;;; the pending and status registers, which the sources set. A write to a
+;;;; pending or status register, or to an offset not named above, is named
+;;;; once.
+;;;;
+;;;; The sources. A device drives source n's input (sbpic-input); a source
+;;;; no device drives never asserts (so the level-low sources LV1 sets, 46
+;;;; and 48, stay quiet with nothing behind them). CFGA's sense (25:24)
+;;;; decides: a level source asserts while its input is at the level, an
+;;;; edge source latches the edge until TIR_EDC clears it (0x100 | (n AND
+;;;; 0xF), for 47 to 50). An asserted source whose CFGA enables it (bit 29:
+;;;; LV1 4.84 sets 29 alone, Linux both 29 and 28; bit 28 alone, as LV1's
+;;;; source 40, is kept and does not enable *(unverified)*) is pending:
+;;;; TIR_PNDA and TIR_PNDB read as one big-endian 64-bit register, source
+;;;; n at its LSB-0 bit n: TIR_PNDA holds sources 63 to 32, TIR_PNDB 31 to
+;;;; 0 *(our reading of LV1 4.84: with source 49 at TIR_PNDB's bit 14,
+;;;; LV1's dispatcher ran source 14's handler, its syscon handler, which
+;;;; panics on "[spider_sc] syscon sends other port interrupt"; the
+;;;; Spider's register tables are not public)*.
+;;;; TIR_CS gives the lowest pending source in 31:24, 63 for none
+;;;; ([LINUX37] spider_irq_cascade reads it so).
+;;;;
+;;;; A source that becomes pending (from not pending) with TIR_DEN and
+;;;; TIR_PIEN bit 0 set sends one interrupt packet to the IIC: to CFGA's
+;;;; destination (7:0), at CFGA's priority (the low four of 23:16), class 2,
+;;;; from IOC-IOIF1's ISRC x'BB' ([CBEHB] Table 9-24; the class is Linux's
+;;;; for the Spider's cascade, spider_find_cascade_and_node). A level source
+;;;; that stays asserted sends no second packet. The packet pending pair
+;;;; (TIR_PPNDA, TIR_PPNDB) reads 0: the IIC takes each packet at once, and
+;;;; LV1 4.84 never clears a bit there after an interrupt (it writes 1s at
+;;;; its start only), nor does Linux *(our reading: a packet pending bit
+;;;; holds a packet the IIC has not taken)*.
 
 (in-package :sys.ps3.hw)
 
@@ -58,8 +84,76 @@
 (defparameter *sbpic* (make-array 1024 :element-type 'u32 :initial-element 0))        ; the words at +0 .. +FFC
 (defparameter *sbpic-named* (make-array 1024 :element-type 'u8 :initial-element 0))
 
+(defconstant +sbpic-isrc+ #xBB)               ; IOC-IOIF1's ISRC ([CBEHB] Table 9-24)
+(defconstant +sbpic-class+ 2)                 ; the cascade's class ([LINUX37] spider-pic.c)
+
+(declaim (type u64 *sbpic-in* *sbpic-driven* *sbpic-edge* *sbpic-packets* *sbpic-was*))
+(defparameter *sbpic-was* 0)                  ; bit n: source n was pending at the last look
+(defparameter *sbpic-in* 0)                   ; bit n: source n's input
+(defparameter *sbpic-driven* 0)               ; bit n: a device drives source n
+(defparameter *sbpic-edge* 0)                 ; bit n: an edge source's latch
+(defparameter *sbpic-packets* 0)              ; the packets sent
+
 (defun sbpic-reset ()
   (dotimes (i 1024) (setf (aref *sbpic* i) 0 (aref *sbpic-named* i) 0))
+  (setq *sbpic-in* 0 *sbpic-driven* 0 *sbpic-edge* 0 *sbpic-packets* 0 *sbpic-was* 0)
+  nil)
+
+(defun sbpic-cfga (n) (declare (type u32 n)) (aref *sbpic* (+ #x80 (* 2 n))))
+
+(defun sbpic-word-bit (n)
+  "source N's bit in its 32-bit pending word: LSB-0 bit N mod 32"
+  (declare (type u32 n))
+  (ash 1 (logand n 31)))
+
+(defun sbpic-pending-p (n)
+  "1 when source N is pending: driven, asserted by its sense, enabled by CFGA bit 29"
+  (declare (type u32 n))
+  (let* ((a (sbpic-cfga n)) (sense (ldb (byte 2 24) a)) (in (ldb (byte 1 n) *sbpic-in*)))
+    (declare (type u32 a sense in))
+    (if (and (logbitp n *sbpic-driven*) (logbitp 29 a)
+             (cond ((= sense 1) (= in 1))
+                   ((= sense 0) (= in 0))
+                   (t (logbitp n *sbpic-edge*))))
+        1 0)))
+
+(defun sbpic-pending-word (k)
+  "TIR_PNDA (K 0: sources 63 to 32) or TIR_PNDB (K 1: 31 to 0)"
+  (declare (type u32 k))
+  (let ((w 0))
+    (declare (type u32 w))
+    (dotimes (i 32)
+      (when (= (sbpic-pending-p (+ (* 32 (- 1 k)) i)) 1) (setq w (logior w (sbpic-word-bit i)))))
+    w))
+
+(defun sbpic-current ()
+  "TIR_CS's source: the lowest pending, or 63"
+  (dotimes (n 64 +sbpic-none+)
+    (when (= (sbpic-pending-p n) 1) (return n))))
+
+(defun sbpic-send ()
+  "a packet for each source that has become pending since the last look, with detection and packet output enabled"
+  (dotimes (n 64)
+    (let ((p (sbpic-pending-p n)))
+      (declare (type u32 p))
+      (when (and (= p 1) (not (logbitp n *sbpic-was*)) (logbitp 0 (aref *sbpic* 1)) (logbitp 0 (aref *sbpic* #x111)))
+          (setq *sbpic-packets* (+ *sbpic-packets* 1))
+          (when (<= *sbpic-packets* 8)
+            (say 2 "ps3: sb pic: source " (udec n) " sends a packet to " (hex (logand (sbpic-cfga n) #xFF) 2)))
+          (iic-send (logand (sbpic-cfga n) #xFF) (ldb (byte 4 16) (sbpic-cfga n)) +sbpic-class+ +sbpic-isrc+))
+      (setq *sbpic-was* (if (= p 1) (logior *sbpic-was* (ash 1 n)) (logand *sbpic-was* (lognot (ash 1 n)))))))
+  nil)
+
+(defun sbpic-input (n level)
+  "a device drives source N's input at LEVEL (0, 1): an edge of the sense's direction latches, then packets go"
+  (declare (type u32 n level))
+  (let* ((old (ldb (byte 1 n) *sbpic-in*)) (sense (ldb (byte 2 24) (sbpic-cfga n))))
+    (declare (type u32 old sense))
+    (when (or (and (= sense 3) (= old 0) (= level 1)) (and (= sense 2) (= old 1) (= level 0)))
+      (setq *sbpic-edge* (logior *sbpic-edge* (ash 1 n))))
+    (setq *sbpic-driven* (logior *sbpic-driven* (ash 1 n))
+          *sbpic-in* (if (= level 1) (logior *sbpic-in* (ash 1 n)) (logand *sbpic-in* (lognot (ash 1 n))))))
+  (sbpic-send)
   nil)
 
 (defun sbpic-p (pa size)
@@ -78,7 +172,9 @@
   (declare (type u64 pa))
   (let ((o (- pa +sbpic-base+)))
     (declare (type u64 o))
-    (cond ((= o #x144) (ash +sbpic-none+ 24))
+    (cond ((= o #x144) (ash (sbpic-current) 24))
+          ((= o #x100) (sbpic-pending-word 0))
+          ((= o #x104) (sbpic-pending-word 1))
           ((= (sbpic-kept-p o) 1) (aref *sbpic* (ash o -2)))
           (t 0))))
 
@@ -86,11 +182,32 @@
   (declare (type u64 pa v))
   (let ((o (- pa +sbpic-base+)))
     (declare (type u64 o))
-    (cond ((= (sbpic-kept-p o) 1) (setf (aref *sbpic* (ash o -2)) (logand v #xFFFFFFFF)))
-          ;; the edge clear, and a 1 written to a packet pending bit: no source has raised one yet
-          ((or (= o #x0C0) (= o #x400) (= o #x404)) nil)
+    (cond ((= (sbpic-kept-p o) 1) (setf (aref *sbpic* (ash o -2)) (logand v #xFFFFFFFF)) (sbpic-send))
+          ;; the edge clear: 0x100 | (source AND 0xF) for 47 to 50 (47's low four are 15)
+          ((= o #x0C0)
+           (when (logbitp 8 v)
+             (let ((n (if (= (logand v 15) 15) 47 (+ 48 (logand v 15)))))
+               (declare (type u32 n))
+               (when (<= n 50) (setq *sbpic-edge* (logand *sbpic-edge* (lognot (ash 1 n)))))))
+           (sbpic-send))
+          ;; a 1 written to a packet pending bit: none is held (each packet is taken at once)
+          ((or (= o #x400) (= o #x404)) nil)
           ((= (aref *sbpic-named* (ash o -2)) 0)
            (setf (aref *sbpic-named* (ash o -2)) 1)
            (say 1 "ps3: sb pic: a write of " (hex v 8) " at +" (hex o 3) " is not described (pc " (hex *pc-now* 8)
                 ")"))))
+  nil)
+
+(defun say-sbpic ()
+  "the controller as LV1 left it: TIR_DEN, TIR_MSK, TIR_PIEN, and each source whose CFGA enable bits (29:28) are set"
+  (say 1 "ps3: sb pic: " (udec *sbpic-packets*) " packets sent; TIR_PNDA " (hex (sbpic-pending-word 0) 8) " TIR_PNDB "
+       (hex (sbpic-pending-word 1) 8) )
+  (say 1 "ps3: sb pic: TIR_DEN " (hex (aref *sbpic* 1) 8) " TIR_MSK " (hex (aref *sbpic* #x21) 8) " TIR_PIEN "
+       (hex (aref *sbpic* #x111) 8))
+  (dotimes (n 64)
+    (let ((a (aref *sbpic* (+ #x80 (* 2 n)))))
+      (declare (type u32 a))
+      (unless (= (logand a #x30000000) 0)
+        (say 1 "ps3: sb pic: source " (udec n) " enabled: CFGA " (hex a 8) " CFGB "
+             (hex (aref *sbpic* (+ #x81 (* 2 n))) 8)))))
   nil)

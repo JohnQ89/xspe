@@ -54,9 +54,15 @@
 ;;;; The interrupt: INTRQ is the channel's line; its rise sets IOIRQS (INTST
 ;;;; bit 2) and STATUS's INTR (bit 2). The output line of a controller is
 ;;;; (INTST AND INTMASK) not 0. *(unverified: INTMASK is an enable mask;
-;;;; LV1 writes 3 and [LINUX37] writes INTMASK_MSK, 0xD1000012.)* The first
-;;;; rise of each output is named: sbpic.lisp does not take device inputs
-;;;; yet, so it is not delivered.
+;;;; LV1 writes 3 and [LINUX37] writes INTMASK_MSK, 0xD1000012.)* The output
+;;;; drives the Southbridge interrupt controller's source (sbpic-input):
+;;;; controller 1's is 12, controller 2's 13 ([PSDEVHV]'s handler table: 12
+;;;; and 13 "ATA interrupt handler", 49 "ATA media interrupt handler").
+;;;; [PSDEVHV]'s device list gives controller 1 the interrupt index 49, but
+;;;; LV1 4.84 handles 49 without a read of the Data register: with INTRQ
+;;;; on 49 it never read IDENTIFY PACKET DEVICE's data; on 12 it reads the
+;;;; 256 words and goes on to SET FEATURES and PACKET *(our reading: 49 is
+;;;; a media line, not described, which no output drives here)*.
 ;;;;
 ;;;; Unverified choices:
 ;;;; - The PRD words are big-endian (+patac-prd-le+ 0). [LINUX37] does not
@@ -174,16 +180,12 @@
 ;;; ---- the interrupt ---------------------------------------------------------------------------
 
 (defun patac-out (n)
-  "the output line of controller N: (INTST AND INTMASK) not 0; its first rise is named, once"
+  "the output line of controller N: (INTST AND INTMASK) not 0, which drives its Southbridge interrupt source"
   (declare (type u32 n))
   (let ((o (if (/= (logand (pa-bm-ref n #x14) (pa-bm-ref n #x10)) 0) 1 0)))
     (declare (type u32 o))
-    (when (and (= o 1) (= (aref *pa-out* n) 0) (= (patac-once (+ 4 n)) 1))
-      (let ((src 0))
-        (declare (type u32 src))
-        (if (= n 0) (setq src 49) (setq src 13))
-        (say 1 "ps3: patac: controller " (udec (+ n 1)) " raises its interrupt (source " (udec src)
-             "), which is not delivered: the Southbridge interrupt controller's inputs are not described yet")))
+    (unless (= o (aref *pa-out* n))
+      (sbpic-input (if (= n 0) 12 13) o))
     (setf (aref *pa-out* n) o))
   nil)
 
@@ -328,18 +330,49 @@
 
 ;;; ---- the taskfile ----------------------------------------------------------------------------
 
+(declaim (type (simple-array u32 (2)) *pa-data-reads*))
+(defparameter *pa-data-reads* (make-array 2 :element-type 'u32 :initial-element 0))   ; Data register reads
+
 (defun patac-tf-read (n i)
   "taskfile register I of controller N: Data (I 0) 16 bits, the others 8 bits"
   (declare (type u32 n i))
   (let* ((c (patac-chan n))
          (r (if (= i 0) (dev.storage.ata:ata-read c 0 2) (dev.storage.ata:ata-read c i 1))))
+    (when (= i 0) (setf (aref *pa-data-reads* n) (wrap 32 (+ (aref *pa-data-reads* n) 1))))
     (patac-sync n)
     r))
+
+;; the last byte written to each taskfile register (any controller), and the commands named: for the run's log
+(declaim (type (simple-array u32 (8)) *pa-tf*) (type u32 *pa-cmds*))
+(defparameter *pa-tf* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *pa-cmds* 0)
+(declaim (type (simple-array u32 (12)) *pa-cdb*) (type u32 *pa-cdb-n* *pa-cdbs*))
+(defparameter *pa-cdb* (make-array 12 :element-type 'u32 :initial-element 0))
+(defparameter *pa-cdb-n* 6)                  ; the CDB's words taken, 6: none is being taken
+(defparameter *pa-cdbs* 0)
 
 (defun patac-tf-write (n i v)
   "taskfile register I of controller N takes V; the engine then runs (a device's DMA phase)"
   (declare (type u32 n i v))
   (let ((c (patac-chan n)))
+    (when (and (= i 7) (< *pa-cmds* 32))
+      (setq *pa-cmds* (+ *pa-cmds* 1))
+      (say 2 "ps3: patac: controller " (udec (+ n 1)) " command " (hex v 2) " features " (hex (aref *pa-tf* 1) 2)
+           " count " (hex (aref *pa-tf* 2) 2) " lba " (hex (aref *pa-tf* 5) 2) (hex (aref *pa-tf* 4) 2)
+           (hex (aref *pa-tf* 3) 2) " device " (hex (aref *pa-tf* 6) 2) " pc " (hex *pc-now* 8)))
+    (when (< i 8) (setf (aref *pa-tf* i) (logand v #xFF)))
+    ;; a PACKET command's CDB: the six Data words after A0h, each low byte first ([ATA6] 8.21), named
+    (when (and (= i 7) (= (logand v #xFF) #xA0)) (setq *pa-cdb-n* 0))
+    (when (and (= i 0) (< *pa-cdb-n* 6))
+      (setf (aref *pa-cdb* (* 2 *pa-cdb-n*)) (logand v #xFF) (aref *pa-cdb* (+ 1 (* 2 *pa-cdb-n*))) (logand (ash v -8) #xFF))
+      (setq *pa-cdb-n* (+ *pa-cdb-n* 1))
+      (when (and (= *pa-cdb-n* 6) (< *pa-cdbs* 48))
+        (setq *pa-cdbs* (+ *pa-cdbs* 1))
+        (say 2 "ps3: patac: controller " (udec (+ n 1)) " CDB " (hex (aref *pa-cdb* 0) 2) " " (hex (aref *pa-cdb* 1) 2)
+             " " (hex (aref *pa-cdb* 2) 2) " " (hex (aref *pa-cdb* 3) 2) " " (hex (aref *pa-cdb* 4) 2) " "
+             (hex (aref *pa-cdb* 5) 2) " " (hex (aref *pa-cdb* 6) 2) " " (hex (aref *pa-cdb* 7) 2) " "
+             (hex (aref *pa-cdb* 8) 2) " " (hex (aref *pa-cdb* 9) 2) " " (hex (aref *pa-cdb* 10) 2) " "
+             (hex (aref *pa-cdb* 11) 2))))
     (if (= i 0)
         (dev.storage.ata:ata-write c 0 2 (wrap 16 v))
         (dev.storage.ata:ata-write c i 1 (wrap 8 v)))
@@ -444,5 +477,7 @@
   (let ((k0 (dev.storage.ata:ata-kind *pa-ata0* 0)) (k1 (dev.storage.ata:ata-kind *pa-ata1* 0)))
     (declare (type u32 k0 k1))
     (say 1 "ps3: patac: controller 1 unit 0 kind " (udec k0) ", DMA " (udec (aref *pa-moved* 0))
-         " bytes moved; controller 2 unit 0 kind " (udec k1) ", DMA " (udec (aref *pa-moved* 1)) " bytes moved"))
+         " bytes moved; controller 2 unit 0 kind " (udec k1) ", DMA " (udec (aref *pa-moved* 1)) " bytes moved")
+    (say 1 "ps3: patac: Data register reads: controller 1 " (udec (aref *pa-data-reads* 0)) ", controller 2 "
+         (udec (aref *pa-data-reads* 1))))
   nil)

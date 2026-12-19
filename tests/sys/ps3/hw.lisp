@@ -256,6 +256,40 @@
          (progn (phys-write (+ +sb-base+ #x1998) 4 #x10) (phys-read (+ +sb-base+ #x1998) 4)))
     (out "a 64-bit access there: no unit" (progn (phys-read (+ +sb-base+ #x1990) 8) (- *unassigned* n)))))
 
+;;; ---- the Southbridge interrupt controller's inputs: pending bits, TIR_CS, the packets to the IIC (sbpic.lisp)
+
+(defun sbpic-input-cases ()
+  (sbpic-reset)
+  (iic-reset)
+  (let ((p +sbpic-base+))
+    (phys-write (+ p #x004) 4 1)                            ; TIR_DEN
+    (phys-write (+ p #x444) 4 1)                            ; TIR_PIEN
+    (phys-write (+ p (+ #x200 (* 8 12))) 4 #x2101000E)     ; 12: enabled, level high, priority 1, thread 0
+    (phys-write (+ p (+ #x200 (* 8 49))) 4 #x2300000E)     ; 49: enabled, rising edge
+    (phys-write (+ p (+ #x200 (* 8 13))) 4 #x1100000E)     ; 13: bit 28 alone
+    (sbpic-input 12 1)
+    (out "source 12 high: TIR_PNDA, TIR_PNDB (bit 12), TIR_CS (12), IIC_IPP0 (V, class 2, ISRC BB, priority 1)"
+         (phys-read (+ p #x100) 4) (phys-read (+ p #x104) 4) (phys-read (+ p #x144) 4) (phys-read (iic #x400) 8))
+    (sbpic-input 12 1)
+    (out "still high: no second packet" *sbpic-packets*)
+    (phys-read (iic #x408) 8)
+    (sbpic-input 12 0)
+    (out "low: TIR_PNDB, TIR_CS (63)" (phys-read (+ p #x104) 4) (phys-read (+ p #x144) 4))
+    (sbpic-input 12 1)
+    (out "high again: a second packet; IIC_IPP0" *sbpic-packets* (phys-read (iic #x400) 8))
+    (phys-read (iic #x408) 8)
+    (sbpic-input 12 0)
+    (sbpic-input 49 0)
+    (sbpic-input 49 1)
+    (sbpic-input 49 0)
+    (out "49's rising edge, then low: latched in TIR_PNDA (bit 17)" (phys-read (+ p #x100) 4))
+    (phys-write (+ p #x0C0) 4 #x101)
+    (out "TIR_EDC 0x101 clears 49's latch: TIR_PNDA" (phys-read (+ p #x100) 4))
+    (sbpic-input 13 1)
+    (out "13 with CFGA bit 28 alone: not pending (TIR_PNDB), packets" (phys-read (+ p #x104) 4) *sbpic-packets*))
+  (sbpic-reset)
+  (iic-reset))
+
 ;;; ---- the RSX: the endian switch, PMC.ID, the command port, a kept register
 
 (defun rsx-cases ()
@@ -395,6 +429,7 @@
   (iic-cases)
   (regs-cases)
   (sb-cases)
+  (sbpic-input-cases)
   (rsx-cases)
   (gelic-cases)
   (thread-cases)
