@@ -146,6 +146,10 @@
                (+ (length pfx) (length ops))))
             (t (error "m6809-assemble: bad mode ~S" mode))))))
 
+  (defun m6809-form-bytes (isa name &rest operands)
+    (declare (ignore isa))
+    (when operands (m6809-asm-insn-len (cons name operands))))
+
   (defun m6809-assemble (program origin)
     "assemble MC6809 PROGRAM at 16-bit ORIGIN into a list of bytes"
     (let ((labels nil) (pc origin) (bytes nil))

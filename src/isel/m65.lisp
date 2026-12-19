@@ -154,11 +154,12 @@
 
   (defun m65-host (&optional (model (m65-host-model)))
     "the host table of the 6502 (tile.lisp), with DEFREGS-derived GPR width and bind-target"
-    (list :tiles (lambda () (m65-tiles model))
+    (list* :tiles (lambda () (m65-tiles model))
           :leaf-p #'m65-leaf-p
           :cost (lambda (op kind) (m65-tile-cost op kind model))
           :bind-target (m65-bind-target model)
-          :operand (lambda (kind x) (m65-operand-value kind x model))))
+          :operand (lambda (kind x) (m65-operand-value kind x model))
+           (host-byte-entries (isa.m6502::m6502-model-isa model))))
 
   (defun m65-target (key)
     "target descriptor for a 6502 instruction write KEY: (:rf gpr idx) or (:store)"

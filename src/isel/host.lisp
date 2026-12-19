@@ -1299,6 +1299,32 @@
                         (push `(logxor (b2i (< (logxor ,a ,b) 1)) 1) out)))))))
           out))))
 
+  (defun host-byte-entries (isa &optional forms measure)
+    "Lengths for a DEFINSN host. Compound operations name their forms among tags and operands.
+     MEASURE handles expansions whose emitted forms are not explicit in the operation."
+    (unless isa (return-from host-byte-entries nil))
+    (let ((cache (make-hash-table :test 'equal)))
+      (labels ((size (name) (isa-insn-bytes isa name))
+               (sum-forms (op)
+                 (unless forms
+                   (setq forms (make-hash-table :test 'eq))
+                   (dolist (i (isa-insn-list isa)) (setf (gethash (insn-name i) forms) t)))
+                 (let ((n nil))
+                   (labels ((walk (x)
+                              (cond ((consp x) (walk (car x)) (walk (cdr x)))
+                                    ((and (symbolp x) (gethash x forms))
+                                     (let ((b (size x)))
+                                       (unless b (return-from sum-forms nil))
+                                       (setq n (+ (or n 0) b)))))))
+                     (walk op) n)))
+               (bytes (op)
+                 (multiple-value-bind (v hit) (gethash op cache)
+                   (if hit v (setf (gethash op cache) (funcall (or measure #'sum-forms) op))))))
+        (list :form-bytes #'size :tile-bytes #'bytes))))
+
+  (defun register-host-bytes (key isa &optional forms measure)
+    (loop for (k v) on (host-byte-entries isa forms measure) by #'cddr do (define-isel-host-entry key k v)))
+
   (defun insn-host (isa &rest entries)
     "the host table (tile.lisp) of the DEFINSN ISA ISA: its tiles, leaf
      kinds, cost, and its width facts from its :gpr file (HOST-GPR-WIDTH: the
@@ -1307,7 +1333,7 @@
      bind target). Its memory is the guest's unless ENTRIES declares :memory"
     (let ((w (or (host-gpr-width isa) 64))
           (s (or (host-gpr-storage isa) 64)))
-      (append entries
+      (append entries (host-byte-entries isa)
               (list :tiles (lambda () (insn-tiles isa)) :projections (lambda () (insn-projections isa))
                     :gpr-width w
                     :leaf-p #'insn-leaf-p :cost (insn-tile-cost isa)

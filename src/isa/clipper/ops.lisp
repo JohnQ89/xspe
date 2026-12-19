@@ -65,7 +65,7 @@
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *clipper-ops* (cons (make-clipper-op :name ',name :encoding ,enc :bytes ,bytes :asm ',asm)
                                    (remove ',name *clipper-ops* :key #'clipper-op-name))))
-       (definsn clipper ,name ,enc ,@options-and-body)
+       (definsn clipper ,name ,enc (:props :insn-bytes ,bytes) ,@options-and-body)
        ',name)))
 
 (defmacro defclip-mem (name opcode mnemonic doc &body body)

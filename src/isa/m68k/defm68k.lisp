@@ -151,6 +151,7 @@
                when (and e (or (null only) (member m only)))
                  collect (let ((check (m68k-ea-checks (fourth e) (second e))))
                            `(definsn ,(m68k-model-isa m) ,name ,(second e) ,@opts
+                              (:props :insn-bytes m68k-form-bytes)
                               (block m68k-sem
                                 ,@(when (= (fifth e) 2)
                                     ;; the second opcode word, read again with its fault (exec.lisp)

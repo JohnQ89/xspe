@@ -79,10 +79,11 @@
 
   (defun ceva-host (&optional (isa 'isa.ceva::ceva) (width 16))
     "the host table (tile.lisp) of CEVA model ISA at width WIDTH"
-    (list :tiles (lambda () (ceva-tiles isa width))
+    (list* :tiles (lambda () (ceva-tiles isa width))
           :leaf-p #'ceva-leaf-p
           :cost (lambda (op kind) (declare (ignore kind)) (isa.ceva:ceva-insn-cost-units op))
-          :operand (lambda (kind x) (if (eq kind :a0) `(wrap ,width ,x) (insn-operand-value kind x)))))
+          :operand (lambda (kind x) (if (eq kind :a0) `(wrap ,width ,x) (insn-operand-value kind x)))
+           (host-byte-entries isa)))
 
   (defun ceva-plan-code (plan)
     "the CEVA tiles of PLAN in execution order: ((op operand ...) ...)"
@@ -95,11 +96,8 @@
                        (push (second sp) vals)))
           (append code (list (cons (second plan) (nreverse vals)))))))
 
-  (define-isel-host :ceva
-    :tiles (lambda () (ceva-tiles 'isa.ceva::ceva 16))
-    :leaf-p #'ceva-leaf-p
-    :cost (lambda (op kind) (declare (ignore kind)) (isa.ceva:ceva-insn-cost-units op))
-    :operand (lambda (kind x) (if (eq kind :a0) `(wrap 16 ,x) (insn-operand-value kind x))))
+  (loop for (k v) on (ceva-host) by #'cddr do (define-isel-host-entry :ceva k v))
+  (define-isel-host :ceva)
 
   ;; Unary two's-complement negation as 0 - x
   (defrewrite wrap-neg-is-zero-sub (w x)

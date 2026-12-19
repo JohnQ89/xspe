@@ -160,9 +160,10 @@
 (defmacro define-gbsm83-opcodes ()
   (flet ((def (isa e prefix)
            (destructuring-bind (code mnemonic ops bytes cycles flags) e
-             (declare (ignore bytes flags))
+             (declare (ignore flags))
              (let ((name (intern (format nil "~A~A-~2,'0X" prefix (symbol-name mnemonic) code) :isa.gbsm83)))
                `(definsn ,isa ,name ,(format nil "~8,'0B" code)
+                  (:props :insn-bytes ,bytes)
                   (block gbsm83-sem
                     (setf (gbsm83-took cpu) 0)
                     ,(sem-form mnemonic ops)

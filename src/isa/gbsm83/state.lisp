@@ -22,9 +22,9 @@
 
 (in-package :isa.gbsm83)
 
-(defisa gbsm83 :width 8 :endian :little :state gbsm83
+(defisa gbsm83 :insn-bytes :variable :width 8 :endian :little :state gbsm83
   :doc "the GBSM83 (the Game Boy's CPU): its opcodes, the first byte")
-(defisa gbsm83cb :width 8 :endian :little :state gbsm83
+(defisa gbsm83cb :insn-bytes 2 :width 8 :endian :little :state gbsm83
   :doc "the GBSM83's opcodes after the prefix #xCB")
 
 (defstruct (gbsm83 (:conc-name gbsm83-))

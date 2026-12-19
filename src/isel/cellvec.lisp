@@ -916,7 +916,7 @@
 
   (defun spu-vec-host (&optional (isa (and (find-package :isa.spu) (intern "SPU" :isa.spu))))
     "128-bit SIMD host table for Cell SPU: DEFINSN-derived :v128 tiles + shared lane cover."
-    (list :tiles (lambda () (spu-vec-tiles isa))
+    (list* :tiles (lambda () (spu-vec-tiles isa))
           :leaf-p #'cell-vec-leaf-p
           :leaf-cost #'cell-vec-leaf-cost
           :cost #'cell-vec-cost
@@ -925,11 +925,12 @@
           :lane-cover (lambda (expr kind leaves memo)
                         (cell-vec-lane-cover expr kind leaves memo
                                              (lambda (w) (spu-vec-width-tiles w isa))
-                                             :spu))))
+                                             :spu))
+           (host-byte-entries isa)))
 
   (defun vmx-vec-host (&optional (isa (and (find-package :isa.ppc) (intern "PPU" :isa.ppc))))
     "128-bit SIMD host table for Cell PPU VMX/AltiVec: DEFINSN-derived :v128 tiles + shared lane cover."
-    (list :tiles (lambda () (vmx-vec-tiles isa))
+    (list* :tiles (lambda () (vmx-vec-tiles isa))
           :leaf-p #'cell-vec-leaf-p
           :leaf-cost #'cell-vec-leaf-cost
           :cost #'cell-vec-cost
@@ -938,8 +939,10 @@
           :lane-cover (lambda (expr kind leaves memo)
                         (cell-vec-lane-cover expr kind leaves memo
                                              (lambda (w) (vmx-vec-width-tiles w isa))
-                                             :vmx))))
+                                             :vmx))
+           (host-byte-entries isa)))
 
+  (when (find-package :isa.spu) (register-host-bytes :spu-vec (intern "SPU" :isa.spu)))
   (define-isel-host :spu-vec
     :tiles spu-vec-tiles
     :leaf-p cell-vec-leaf-p
@@ -949,6 +952,7 @@
     :operand cell-vec-operand-value
     :lane-cover spu-vec-lane-cover)
 
+  (when (find-package :isa.ppc) (register-host-bytes :vmx (intern "PPU" :isa.ppc)))
   (define-isel-host :vmx
     :tiles vmx-vec-tiles
     :leaf-p cell-vec-leaf-p

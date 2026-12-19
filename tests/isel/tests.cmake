@@ -1038,6 +1038,11 @@ xspe_eval_test(isel_pica ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 xspe_eval_test(isel_picabl ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/picabl.lisp)
 # AArch32 host tiles derived from src/isa/a32 DEFINSNs (src/isel/a32.lisp): semantic soundness and encode/decode round-trip
 xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/a32 "v7a;v5te" ${XSPE_A32})
+# Form and compound tile lengths against the descriptions' encoders.
+xspe_m6502_files(isel_size_m65 "mos6502;w65c816" OFF)
+xspe_eval_test(isel_encoded_size ${XSPE_CORE} ${isel_size_m65} ${isel_a32_host} ${isel_m68kx86_files}
+    ${XSPE_M6800} ${XSPE_M6809} ${XSPE_CLIPPER} ${XSPE_MEP} ${XSPE_GBSM83} ${XSPE_Z80}
+    ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/encoded-size.lisp)
 xspe_eval_test(isel_a32tiles ${XSPE_CORE} ${isel_a32_host} ${PROJECT_SOURCE_DIR}/src/isa/a32/cost.lisp
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_A32} ${CMAKE_CURRENT_LIST_DIR}/a32tiles.lisp)
 # AArch32 -> x86-64 (src/isel/a32x86.lisp): the plans of the instructions

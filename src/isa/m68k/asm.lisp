@@ -117,7 +117,7 @@
       (t (let ((mn (m68k-mnemonic name)))
            (case (char mn (1- (length mn))) (#\b 1) (#\l 4) (t 2))))))
 
-  (defun asm-try (entry ops at labels)
+  (defun asm-try (entry ops at labels &optional size-only)
     "the words of ENTRY with the operands OPS at address AT, or nil"
     (destructuring-bind (name enc models args words) entry
       (declare (ignore models))
@@ -213,9 +213,15 @@
                     (unless f (error "m68k-assemble: ~(~A~) has no field ~A" name (car v)))
                     (unless (< (cdr v) (ash 1 (third f))) (fail))
                     (setq w (logior w (ash (cdr v) (second f))))))
+                (when size-only (return-from try (+ (- ext-at at) (* 2 (length pre)))))
                 (append (list (ldb (byte 16 16) w))
                         (when (= words 2) (list (ldb (byte 16 0) w)))
                         (reverse pre) ext))))))))
+
+  (defun m68k-form-bytes (isa name &key operands (at 0) labels)
+    "Count opcode and extension words from the selected row and its assembly operands."
+    (let ((entry (m68k-encoding-entry name (intern (symbol-name isa) :keyword))))
+      (when entry (asm-try entry operands at labels t))))
 
   (defun m68k-assemble-1 (m form at labels)
     (let* ((mn (string-downcase (symbol-name (first form))))

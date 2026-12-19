@@ -68,6 +68,7 @@
     "Verify FT32 instruction NAME's tiled PLAN against FT32-EXECUTE on SAMPLES."
     (verify-insn-pair 'isa.ft32::ft32 (ft32-host) name plan dest traps samples))
 
+  (register-host-bytes :ft32 'isa.ft32::ft32)
   (define-isel-host :ft32
     :tiles #'ft32-tiles
     :leaf-p (getf (ft32-host) :leaf-p)

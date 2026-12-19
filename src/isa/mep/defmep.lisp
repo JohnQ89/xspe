@@ -33,5 +33,5 @@
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setf (gethash ',name *mep-lengths*) ,len))
-       (definsn mep ,name ,(mep-full-pattern len pattern) ,@opts
+       (definsn mep ,name ,(mep-full-pattern len pattern) ,@opts (:props :insn-bytes ,len)
          (block mep-sem ,@body 0)))))

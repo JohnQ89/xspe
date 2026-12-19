@@ -23,8 +23,7 @@
   (defun a32-isas () *a32-isas*)
 
   (defun a32-pc-len (insn)
-    "the bytes of INSN: 2 for T16, 4 for A32 and T32"
-    (if (eq (insn-isa insn) 'isa.a32::t16) 2 4))
+    (isa-insn-bytes (insn-isa insn)))
 
   (defparameter *a32-slots*
     '((cpsr . 32) (npc . 32) (fpscr . 32) (tpidrurw . 32) (tpidruro . 32))

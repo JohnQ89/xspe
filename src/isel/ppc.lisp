@@ -587,6 +587,7 @@
     (funcall (width-bind-target 64) tile var kind sub))
 
   ;; register :ppc as a built-in isel host table (isel-host :ppc, glue.lisp)
+  (register-host-bytes :ppc 'isa.ppc::ppu)
   (define-isel-host :ppc
     :tiles ppc-default-tiles
     :search-tiles ppc-default-all-tiles

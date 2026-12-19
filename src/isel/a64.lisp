@@ -1115,22 +1115,13 @@
           (t (let ((forms (a64-tile-forms (a64-tile-of op))))
                (and forms (length forms))))))
 
-  (defvar *a64-tile-bytes* (make-hash-table :test 'equal) "op -> A64-TILE-BYTES's answer")
-
   (defun a64-tile-bytes (op)
-    "the bytes of tile operation OP's A64 code (tile.lisp's :tile-bytes): its forms, each of A64's fixed length"
-    (multiple-value-bind (v hit) (gethash op *a64-tile-bytes*)
-      (if hit
-          v
-          (setf (gethash op *a64-tile-bytes*)
-                (let ((n (a64-tile-form-count op)))
-                  (and n (* n (isa-insn-bytes 'isa.a64::a64))))))))
+    (let ((n (a64-tile-form-count op)))
+      (and n (* n (isa-insn-bytes 'isa.a64::a64)))))
 
-  (defun a64-form-bytes (name) (declare (ignore name)) (isa-insn-bytes 'isa.a64::a64))
+  (register-host-bytes :a64 'isa.a64::a64 nil #'a64-tile-bytes)
   (define-isel-host-entry :a64 :control-forms 'a64-control-forms)
   (define-isel-host-entry :a64 :abi-host 'a64-abi-host)
-  (define-isel-host-entry :a64 :form-bytes 'a64-form-bytes)
-  (define-isel-host-entry :a64 :tile-bytes 'a64-tile-bytes)
 
   ;; the host table (tile.lisp): what a pair onto A64 binds with
   (define-isel-host :a64

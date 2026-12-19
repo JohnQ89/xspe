@@ -11,7 +11,7 @@
 
 (in-package :isa.m6809)
 
-(defisa m6809 :width 8 :endian :big :state m6809
+(defisa m6809 :sizer m6809-form-bytes :width 8 :endian :big :state m6809
   :doc "the Motorola MC6809 CPU")
 
 (defstruct (m6809 (:conc-name m6809-))

@@ -82,6 +82,11 @@
   (defun m6502-mode (mode)
     (or (assoc mode *m6502-modes*) (error "no 6502 addressing mode ~S" mode)))
 
+  (defun m6502-immediate-bytes (isa form &key width)
+    "The immediate follows the active accumulator or index width."
+    (declare (ignore isa form))
+    (when width (ecase width (8 2) (16 3))))
+
   (defun m6502-mode-length (mode)
     "the bytes of an instruction in MODE, its opcode included"
     (second (m6502-mode mode)))
@@ -236,6 +241,9 @@
             (push `(definsn ,(m6502-model-isa m) ,iname
                      ,(m6502-encoding mode opcode (m6502-model-prop m :insn-bits))
                      (:asm ,(string-downcase (symbol-name mnemonic)) ,mode ,@(m6502-mode-operands mode))
+                     (:props :insn-bytes ,(if (and (member :c816 features) (eq mode :imm)
+                                                    (member access '(:read :readx)))
+                                               'm6502-immediate-bytes (m6502-mode-length mode)))
                      (:doc ,doc)
                      ,(if (member :c816 features)
                           (funcall 'c816-operand-form mode access (subst mode 'this-mode body))

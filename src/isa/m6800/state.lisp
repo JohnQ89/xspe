@@ -10,7 +10,7 @@
 
 (in-package :isa.m6800)
 
-(defisa m6800 :width 8 :endian :big :state m6800
+(defisa m6800 :sizer m6800-form-bytes :width 8 :endian :big :state m6800
   :doc "the Motorola MC6800 / MC6801 / MC6803 CPU")
 
 (defstruct (m6800 (:conc-name m6800-))

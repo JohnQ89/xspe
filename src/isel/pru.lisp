@@ -77,6 +77,7 @@
     "Verify PRU instruction NAME's tiled PLAN against PRU-EXECUTE on SAMPLES."
     (verify-insn-pair 'isa.pru::pru (pru-host) name plan dest traps samples))
 
+  (register-host-bytes :pru 'isa.pru::pru)
   (define-isel-host :pru
     :tiles #'pru-tiles
     :leaf-p (getf (pru-host) :leaf-p)

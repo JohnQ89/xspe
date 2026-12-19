@@ -71,13 +71,16 @@
 
   (defun isa-insn-bytes (isa &optional form &rest operands)
     "Encoded bytes of FORM, or the fixed length without a form. Unknown lengths give nil.
+     A variable encoding may give each instruction its own :insn-bytes property, a byte
+     count or a sizing function taking the same arguments as the ISA's :sizer.
      Models may share their state's control declaration."
-    (let* ((info (and form (gethash isa *isas*)))
-           (sizer (and info (isa-sizer info))))
-      (if sizer
-          (apply sizer isa form operands)
-          (let ((size (or (declared-insn-bytes isa) (getf (find-control isa nil) :insn-bytes))))
-            (and (integerp size) size)))))
+    (let* ((info (gethash isa *isas*))
+           (size (or (and info (isa-sizer info)) (declared-insn-bytes isa)
+                     (getf (find-control isa nil) :insn-bytes))))
+      (when (eq size :variable)
+        (let ((i (and form info (find form (isa-insns info) :key #'insn-name))))
+          (setq size (and i (getf (insn-props i) :insn-bytes)))))
+      (if (integerp size) size (and size form (apply size isa form operands)))))
 
   (defun env-control (env form)
     (find-control (isa-in-scope env form)))

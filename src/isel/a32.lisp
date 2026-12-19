@@ -243,12 +243,14 @@
   (defun a32-host (model set)
     "the host table (tile.lisp) of host MODEL's instruction set SET: a DEFINSN host's, with its forms'
      tiles (flag writes apart) and prices; its memory is the guest's, little-endian"
-    (insn-host (first (a32-host-isas model set))
-               :tiles (lambda () (a32-host-tiles model set))
-               :projections (lambda () nil)
-               :leaf-p #'a32-leaf-p
-               :leaf-cost (a32-leaf-cost model set)
-               :cost (a32-tile-cost model set)))
+    (flet ((bytes (op) (let ((i (a32-tile-form op))) (and i (a32-pc-len i)))))
+      (insn-host (first (a32-host-isas model set))
+                 :form-bytes #'bytes :tile-bytes #'bytes
+                 :tiles (lambda () (a32-host-tiles model set))
+                 :projections (lambda () nil)
+                 :leaf-p #'a32-leaf-p
+                 :leaf-cost (a32-leaf-cost model set)
+                 :cost (a32-tile-cost model set))))
 
   (defun a32-pick-set (arm thumb)
     "-> :arm or :thumb, the set whose plans cost less, and both costs: ARM and THUMB are the costs of a

@@ -378,11 +378,11 @@
   "ISA NAME: WIDTH the bits of a unit in memory (an instruction word, or a byte), WORD the bits of its encodings'
    normalised word when they are not one unit's, ENCODER the function (insn word) -> units of such an ISA (the
    header), DEFINER the function (name encoding options body) -> the expansion of the ISA's DEFINSN, when the ISA
-   defines its instructions through machinery of its own. INSN-BYTES gives a fixed encoded length in bytes.
+   defines its instructions through machinery of its own. INSN-BYTES gives a fixed encoded length in bytes or :variable.
    For variable lengths SIZER names a function of the ISA, form and size-relevant operands."
   (when (and insn-bytes sizer) (error "DEFISA ~S: specify either :insn-bytes or :sizer" name))
-  (unless (or (null insn-bytes) (and (integerp insn-bytes) (plusp insn-bytes)))
-    (error "DEFISA ~S: :insn-bytes must be a positive integer" name))
+  (unless (or (member insn-bytes '(nil :variable)) (and (integerp insn-bytes) (plusp insn-bytes)))
+    (error "DEFISA ~S: :insn-bytes must be a positive integer or :variable" name))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',name *isas*)
            (make-isa-info :name ',name :width ,width :endian ,endian :state ',state :doc ,doc

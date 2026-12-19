@@ -115,6 +115,10 @@
           (cdr hit))
         val))
 
+  (defun m6800-form-bytes (isa name &rest operands)
+    (declare (ignore isa))
+    (when operands (m6800-asm-size (cons name operands))))
+
   (defun m6800-assemble (forms &optional (origin 0))
     "assemble a list of MC6800/MC6801/MC6803 forms from ORIGIN into a list of bytes"
     (let ((pc origin) (labels nil) (out nil))

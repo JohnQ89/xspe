@@ -130,6 +130,7 @@
   (defun grvx64-operand-value (kind x)
     (if (eq kind :u32) `(wrap 32 ,x) x))
 
+  (register-host-bytes :x86-lanes 'isa.x86::x86 isa.x86::*x86-forms*)
   (define-isel-host :x86-lanes
     :tiles grvx64-tiles :leaf-p grvx64-leaf-p :cost grvx64-tile-cost :operand grvx64-operand-value
     :bool-mask t :partial t :spellings grvx64-spellings))

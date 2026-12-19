@@ -73,7 +73,7 @@
   (exc 0 :type (unsigned-byte 8))
   (steps 0 :type (unsigned-byte 64)))
 
-(defisa prop1 :width 32 :endian :little :state prop1
+(defisa prop1 :insn-bytes 4 :width 32 :endian :little :state prop1
   :doc "Parallax Propeller 1 (P8X32A): INSTR ZCRI CON DEST SRC")
 
 (defconstant +exc-none+ 0)

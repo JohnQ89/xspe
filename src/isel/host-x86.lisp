@@ -872,40 +872,15 @@
           (push (cons key forms) *x86-control-forms*)
           forms)))
 
-  (defun x86-encoded-bytes (key name)
-    (isa-insn-bytes (isa.x86::x86-mode-state (isa.x86::x86-mode key)) name))
-
-  (defvar *x86-tile-bytes* (make-hash-table :test 'equal) "(key . op) -> X86-TILE-BYTES's answer")
-
-  (defun x86-tile-bytes (key op)
-    "the bytes of tile operation OP of x86 description KEY (:x86, :i386) from the ISA form lengths:
-     of the form OP names, or of each form a compound operation names ((:mem f), (:cc producer
-     consumer)); nil when OP names no form"
-    (multiple-value-bind (v hit) (gethash (cons key op) *x86-tile-bytes*)
-      (if hit
-          v
-          (setf (gethash (cons key op) *x86-tile-bytes*)
-                (let ((forms (isa.x86::x86-mode-forms (isa.x86::x86-mode key))) (n nil))
-                  (labels ((walk (x)
-                             (cond ((consp x) (walk (car x)) (walk (cdr x)))
-                                   ((and x (symbolp x) (not (keywordp x)) (gethash x forms))
-                                    (setq n (+ (or n 0) (x86-encoded-bytes key x)))))))
-                    (walk op))
-                  n)))))
+  (dolist (entry isa.x86::*x86-modes*)
+    (let ((mode (cdr entry)))
+      (register-host-bytes (car entry) (isa.x86::x86-mode-state mode) (isa.x86::x86-mode-forms mode))))
 
   (defun x86-64-control-forms () (x86-control-forms :x86))
-  (defun x86-64-form-bytes (name) (x86-encoded-bytes :x86 name))
-  (defun x86-64-tile-bytes (op) (x86-tile-bytes :x86 op))
-  (defun i386-tile-bytes (op) (x86-tile-bytes :i386 op))
   (defun x86-64-abi-host () :x86-64)
   (defun i386-control-forms () (x86-control-forms :i386))
-  (defun i386-form-bytes (name) (x86-encoded-bytes :i386 name))
   (defun i386-abi-host () :i386)
   (define-isel-host-entry :x86 :control-forms 'x86-64-control-forms)
-  (define-isel-host-entry :x86 :form-bytes 'x86-64-form-bytes)
   (define-isel-host-entry :x86 :abi-host 'x86-64-abi-host)
-  (define-isel-host-entry :x86 :tile-bytes 'x86-64-tile-bytes)
   (define-isel-host-entry :i386 :control-forms 'i386-control-forms)
-  (define-isel-host-entry :i386 :form-bytes 'i386-form-bytes)
-  (define-isel-host-entry :i386 :abi-host 'i386-abi-host)
-  (define-isel-host-entry :i386 :tile-bytes 'i386-tile-bytes))
+  (define-isel-host-entry :i386 :abi-host 'i386-abi-host))

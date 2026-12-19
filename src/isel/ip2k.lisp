@@ -65,10 +65,11 @@
 
   (defun ip2k-host (&optional (isa 'isa.ip2k::ip2k))
     "the host table (tile.lisp) of IP2K model ISA"
-    (list :tiles (lambda () (ip2k-tiles isa))
+    (list* :tiles (lambda () (ip2k-tiles isa))
           :leaf-p #'ip2k-leaf-p
           :cost (lambda (op kind) (declare (ignore kind)) (isa.ip2k:ip2k-insn-cost-units op))
-          :operand (lambda (kind x) (if (eq kind :w) `(wrap 8 ,x) (insn-operand-value kind x)))))
+          :operand (lambda (kind x) (if (eq kind :w) `(wrap 8 ,x) (insn-operand-value kind x)))
+           (host-byte-entries isa)))
 
   (defun ip2k-plan-code (plan)
     "the IP2K tiles of PLAN in execution order: ((op operand ...) ...)"
@@ -81,11 +82,8 @@
                        (push (second sp) vals)))
           (append code (list (cons (second plan) (nreverse vals)))))))
 
-  (define-isel-host :ip2k
-    :tiles (lambda () (ip2k-tiles 'isa.ip2k::ip2k))
-    :leaf-p #'ip2k-leaf-p
-    :cost (lambda (op kind) (declare (ignore kind)) (isa.ip2k:ip2k-insn-cost-units op))
-    :operand (lambda (kind x) (if (eq kind :w) `(wrap 8 ,x) (insn-operand-value kind x))))
+  (loop for (k v) on (ip2k-host) by #'cddr do (define-isel-host-entry :ip2k k v))
+  (define-isel-host :ip2k)
 
   ;; Unary two's-complement negation as 0 - x (matches IP2K SUB W,#0 directly)
   (defrewrite wrap-neg-is-zero-sub (w x)

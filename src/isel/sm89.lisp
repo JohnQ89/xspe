@@ -393,6 +393,7 @@
     (sm89-scalar-tiles)
     (gethash op *sm89-scalar-tile-index*))
 
+  (dolist (key '(:sm89 :sm89-float :sm89-f64)) (register-host-bytes key 'isa.nvsass::sm89))
   (define-isel-host :sm89
     :tiles sm89-scalar-tiles
     :leaf-p sm89-scalar-leaf-p
@@ -955,11 +956,7 @@
     :cost sm89-scalar-tile-cost
     :operand sm89-operand-value)
 
-  (defun sm89-float-host ()
-    (list :tiles #'sm89-float-tiles
-          :leaf-p #'sm89-float-leaf-p
-          :cost #'sm89-scalar-tile-cost
-          :operand #'sm89-operand-value))
+  (defun sm89-float-host () (isel-host :sm89-float))
 
   (defun sm89-match-float (def-body rkind params)
     "Match normalized FP32 core body DEF-BODY onto :sm89-float via BURS COVER -> (values cost plan status)."
@@ -1207,11 +1204,7 @@
     :cost sm89-scalar-tile-cost
     :operand sm89-operand-value)
 
-  (defun sm89-f64-host ()
-    (list :tiles #'sm89-f64-tiles
-          :leaf-p #'sm89-float-leaf-p
-          :cost #'sm89-scalar-tile-cost
-          :operand #'sm89-operand-value))
+  (defun sm89-f64-host () (isel-host :sm89-f64))
 
   (defun sm89-match-f64 (def-body rkind params)
     "Match normalized FP64/wide core body DEF-BODY onto :sm89-f64 via BURS COVER -> (values cost plan status)."

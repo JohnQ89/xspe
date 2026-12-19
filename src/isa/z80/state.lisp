@@ -8,7 +8,7 @@
 
 (in-package :isa.z80)
 
-(defisa z80 :width 8 :endian :little :state z80
+(defisa z80 :insn-bytes :variable :width 8 :endian :little :state z80
   :doc "the Zilog Z80 CPU")
 
 (defstruct (z80 (:conc-name z80-))

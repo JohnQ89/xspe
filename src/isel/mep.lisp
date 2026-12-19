@@ -68,6 +68,7 @@
     "Verify MeP instruction NAME's tiled PLAN against MEP-EXECUTE on SAMPLES."
     (verify-insn-pair 'isa.mep::mep (mep-host) name plan dest traps samples))
 
+  (register-host-bytes :mep 'isa.mep::mep)
   (define-isel-host :mep
     :tiles #'mep-tiles
     :leaf-p (getf (mep-host) :leaf-p)
