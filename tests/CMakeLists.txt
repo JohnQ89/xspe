@@ -471,6 +471,8 @@ xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp
 xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${xspe_tests}/core/bcn.lisp)
 # ASTC LDR blocks decoded across all 14 2D footprints (src/core/codec/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/astc.lisp)
+# ASTC and BC1..BC7 full-block decoders (src/core/codec/{astc,bc}.lisp) parity against per-texel decoders, evaluated and lowered
+xspe_eval_test(core_codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/codec_block.lisp ${xspe_tests}/core/run.lisp)
 # ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/core/codec/etc.lisp)
 xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/etc.lisp ${xspe_tests}/core/etc.lisp)
 # the abstract graphics state (src/core/gfx/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
@@ -1405,6 +1407,7 @@ xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
+xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/codec_block.lisp)
 xspe_lower_test(logten ${XSPE_CORE} ${xspe_tests}/core/logten.lisp)
 xspe_lower_test(fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp)
 xspe_lower_test(norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/norm.lisp)
