@@ -503,6 +503,8 @@
   (defvar *shared-temps-trace* nil
     "nil, or a cons whose car SHARED-TEMPS pushes, for each node it walks, the most registers held while
      the node is computed: the live counts whose largest is the peak (spillsat.lisp reads them)")
+  (defvar *shared-temps-ids* nil
+    "optional precomputed PLAN-ID-TABLE for SHARED-TEMPS across repeated traces of one write list")
 
   (defun shared-temps (writes kinds uses class)
     "the most scratch registers of CLASS the emitter holds at once for
@@ -514,7 +516,7 @@
      or flag node one more beside it, and every write's result until the
      commits"
     (let* ((live 0) (peak 0) (frames nil) (most 0)
-           (ids (isel::plan-id-table (mapcar #'cdr writes)))
+           (ids (or *shared-temps-ids* (isel::plan-id-table (mapcar #'cdr writes))))
            (left (make-hash-table :test 'equal))
            (shared (make-hash-table :test 'equal))
            (kept (make-hash-table :test 'equal)))
@@ -873,15 +875,15 @@
     (let ((u (mapcar (lambda (e) (if (member (car e) keys :test #'equal) (cons (car e) 1) e)) uses)))
       (list (shared-temps writes kinds u :i64) (shared-temps writes kinds u :v128))))
 
-  (defun spill-select (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+))
+  (defun spill-select (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+) order all)
     "-> the fewest of WRITES' repeated subplans (SPILL-ORDER), the ones computed first first, that kept in
      the spill area let the rest of their shared plans fit the scratch registers (NCAP general, VCAP
      XMM), and what the plans then hold, general and XMM (SPILL-NEEDS), and t; nil, what they hold with
      all of them kept there, and nil when even that does not fit"
-    (let ((order (spill-order writes kinds uses roots)))
+    (let ((order (or order (spill-order writes kinds uses roots))))
       (labels ((needs (k) (spill-needs writes kinds uses (subseq order 0 k)))
                (fits (n) (and (<= (first n) ncap) (<= (second n) vcap))))
-        (let ((all (needs (length order))))
+        (let ((all (or all (needs (length order)))))
           (if (not (fits all))
               (values nil (first all) (second all) nil)
               ;; the fewest that fit: a search over how many, from the first computed
@@ -914,32 +916,132 @@
     "the values of WRITES' results, (kind . plan)"
     (mapcar (lambda (w) (cons (cdr (assoc (car w) kinds :test #'equal)) (cdr w))) writes))
 
-  (defun spill-trace (writes kinds uses keys class)
-    "the counts of CLASS registers WRITES' plans hold at each node, KEYS kept in the spill area: a vector"
+  (defun spill-trace-u (writes kinds u class)
     (let ((*shared-temps-trace* (list nil)))
-      (let ((u (mapcar (lambda (e) (if (member (car e) keys :test #'equal) (cons (car e) 1) e)) uses)))
-        (shared-temps writes kinds u class))
+      (shared-temps writes kinds u class)
       (coerce (reverse (car *shared-temps-trace*)) 'vector)))
 
-  (defun spill-problem (writes kinds uses roots)
-    "-> (:order keys :base ((class . counts) ...) :delta ((class . (counts-of-each-key ...)) ...)), or nil
-     when the nodes walked differ with the keys held"
-    (let* ((order (spill-order writes kinds uses roots))
-           (base nil) (delta nil))
-      (dolist (class '(:i64 :v128) (list :order order :base (nreverse base) :delta (nreverse delta)))
-        (let ((b (spill-trace writes kinds uses order class)) (ds nil))
-          (dolist (k order)
-            (let ((h (spill-trace writes kinds uses (remove k order :test #'equal) class)))
-              (unless (= (length h) (length b)) (return-from spill-problem nil))
-              (let ((d (make-array (length b))))
-                (dotimes (i (length b)) (setf (svref d i) (- (svref h i) (svref b i))))
-                (push d ds))))
-          (push (cons class b) base)
-          (push (cons class (nreverse ds)) delta)))))
+  (defun spill-trace (writes kinds uses keys class)
+    "the counts of CLASS registers WRITES' plans hold at each node, KEYS kept in the spill area: a vector"
+    (spill-trace-u writes kinds
+                   (mapcar (lambda (e) (if (member (car e) keys :test #'equal) (cons (car e) 1) e)) uses)
+                   class))
 
   (defun spill-value-name (i) (intern (format nil "K~D" i) :keyword))
 
   (defun spill-key-file (key) (if (eq (car key) :v128) :v128 :i64))
+
+  (defun spill-reduce-class (order names b ds)
+    "deduplicate and dominance-reduce one register class's constraints once for a problem:
+     -> list of (max-b terms pos neg), where a capacity CAP gives C = CAP - max-b,
+     trivially satisfied when (<= pos c) and unsatisfiable when (< (+ c neg) 0)"
+    (let ((by-terms (make-hash-table :test 'equal))
+          (torder nil))
+      (dotimes (i (length b))
+        (let ((bi (svref b i)) (ts nil) (iw nil) (pos 0) (neg 0) (mask 0) (cnt 0) (pos-only t) (all-one t))
+          (loop for k in order for nm in names for d in ds for idx from 0
+                for w = (svref d i)
+                unless (= w 0)
+                  do (push (list* nm (spill-key-file k) w) ts)
+                     (push (cons idx w) iw)
+                     (setq mask (logior mask (ash 1 idx)) cnt (1+ cnt))
+                     (if (> w 0)
+                         (progn (incf pos w) (when (/= w 1) (setq all-one nil)))
+                         (progn (incf neg (- w)) (setq pos-only nil all-one nil))))
+          (setq ts (nreverse ts) iw (nreverse iw))
+          (let ((old (gethash ts by-terms)))
+            (cond ((null old)
+                   (let ((entry (vector bi ts iw mask cnt pos-only all-one pos neg)))
+                     (setf (gethash ts by-terms) entry)
+                     (push entry torder)))
+                  ((> bi (svref old 0)) (setf (svref old 0) bi))))))
+      ;; drop all-positive constraints dominated by another all-positive constraint with superset terms and >= max-b
+      (let ((raw (nreverse torder)) (out nil))
+        (dolist (pt raw (nreverse out))
+          (let ((bi-a (svref pt 0)) (iw-a (svref pt 2)) (mask-a (svref pt 3))
+                (cnt-a (svref pt 4)) (pos-a (svref pt 5)) (one-a (svref pt 6)))
+            (unless (and pos-a
+                         (dolist (other raw nil)
+                           (when (and (not (eq pt other)) (svref other 5)
+                                      (>= (svref other 0) bi-a)
+                                      (>= (svref other 4) cnt-a)
+                                      (= (logand mask-a (svref other 3)) mask-a)
+                                      (or one-a
+                                          (let ((lb (svref other 2)))
+                                            (loop for e in iw-a
+                                                  for idx = (car e) for w = (cdr e)
+                                                  do (loop while (and lb (< (caar lb) idx)) do (pop lb))
+                                                  always (and lb (= (caar lb) idx) (>= (cdar lb) w))))))
+                             (return t))))
+              (push (list bi-a (svref pt 1) (svref pt 7) (svref pt 8)) out)))))))
+
+  (defun spill-problem (writes kinds uses roots)
+    "-> (:order keys :names names :base ((class . counts) ...) :delta ((class . (counts-of-each-key ...)) ...)
+      :reduced ((class . ((max-b terms pos neg) ...)) ...)), or nil
+     when the nodes walked differ with the keys held"
+    (let* ((order (spill-order writes kinds uses roots))
+           (names (loop for i below (length order) collect (spill-value-name i)))
+           (*shared-temps-ids* (isel::plan-id-table (mapcar #'cdr writes)))
+           (u-all (mapcar (lambda (e) (if (member (car e) order :test #'equal) (cons (car e) 1) e)) uses))
+           (orig (mapcar (lambda (k) (assoc k uses :test #'equal)) order))
+           (base nil) (delta nil) (reduced nil))
+      (dolist (class '(:i64 :v128)
+                     (list :order order :names names :base (nreverse base)
+                           :delta (nreverse delta) :reduced (nreverse reduced)))
+        (let* ((b (spill-trace-u writes kinds u-all class))
+               (zero (make-array (length b) :initial-element 0))
+               (ds nil))
+          (loop for k in order for oe in orig
+                do (if (not (eq (spill-key-file k) class))
+                       (push zero ds)
+                       (let* ((u-k (mapcar (lambda (e) (if (equal (car e) k) oe e)) u-all))
+                              (h (spill-trace-u writes kinds u-k class)))
+                         (unless (= (length h) (length b)) (return-from spill-problem nil))
+                         (let ((d (make-array (length b))))
+                           (dotimes (i (length b)) (setf (svref d i) (- (svref h i) (svref b i))))
+                           (push d ds)))))
+          (let ((ds (nreverse ds)))
+            (push (cons class b) base)
+            (push (cons class ds) delta)
+            (push (cons class (spill-reduce-class order names b ds)) reduced))))))
+
+  (defun spill-solve-points (order names points ncap vcap ordered prices)
+    "solve one set of active POINTS on ORDER/NAMES via SOLVE-PLACEMENT-SAT"
+    (when (null points) (return-from spill-solve-points (values nil t)))
+    ;; restrict to keys referenced by active points (folding skipped prefix prices when ORDERED)
+    (let ((used (make-hash-table :test 'eq))
+          (ak nil) (an nil) (ap nil) (aidx nil) (acc 0))
+      (dolist (pt points)
+        (dolist (e (getf pt :terms)) (setf (gethash (car e) used) t)))
+      (loop for k in order for nm in names for i from 0
+            for p = (if prices (nth i prices) 1)
+            do (if (gethash nm used)
+                   (progn (push k ak) (push nm an) (push (if ordered (+ acc p) p) ap) (push i aidx)
+                          (setq acc 0))
+                   (when ordered (incf acc p))))
+      (setq ak (nreverse ak) an (nreverse an) ap (nreverse ap) aidx (nreverse aidx))
+      (let* ((regs (lambda (n) (loop for i below (max 1 n) collect (spill-value-name i))))
+             (model (isel:make-host-file-model
+                     :name :spill
+                     :files (list (isel:make-regfile-spec :name :i64 :width 64 :regs (funcall regs ncap) :roles '((:i64 . 0)))
+                                  (isel:make-regfile-spec :name :v128 :width 128 :regs (funcall regs vcap) :roles '((:v128 . 0))))
+                     :spill-cost 1))
+             (profiles (loop for k in ak for nm in an for p in ap
+                             collect (isel:make-guest-reg-profile :name nm :width (if (eq (spill-key-file k) :v128) 128 64)
+                                                                  :uses (list (cons (spill-key-file k) p)))))
+             (r (isel:solve-placement-sat model profiles :points (nreverse points) :order (and ordered an))))
+        (if r
+            (if ordered
+                (let ((last nil))
+                  (loop for nm in an for idx in aidx
+                        when (eq (getf (find nm (getf r :assignments) :key (lambda (a) (getf a :name))) :file) :spill)
+                          do (setq last idx))
+                  (values (if last (subseq order 0 (1+ last)) nil) t))
+                (values (loop for k in ak for nm in an
+                              when (eq (getf (find nm (getf r :assignments) :key (lambda (a) (getf a :name))) :file) :spill)
+                                collect k)
+                        t))
+            (values nil nil)))))
 
   (defun spill-solve (problem ncap vcap &key (ordered t) prices)
     "-> PROBLEM's keys SOLVE-PLACEMENT-SAT keeps in the spill area with NCAP general and VCAP XMM scratch
@@ -948,37 +1050,35 @@
      cost of keeping it there; else each costs 1. Of two sets of one price, the solver's answer is the same
      each time (satcore's steps are deterministic)"
     (let* ((order (getf problem :order))
-           (names (loop for i below (length order) collect (spill-value-name i)))
-           (regs (lambda (n) (loop for i below (max 1 n) collect (spill-value-name i))))
-           (model (isel:make-host-file-model
-                   :name :spill
-                   :files (list (isel:make-regfile-spec :name :i64 :width 64 :regs (funcall regs ncap) :roles '((:i64 . 0)))
-                                (isel:make-regfile-spec :name :v128 :width 128 :regs (funcall regs vcap) :roles '((:v128 . 0))))
-                   :spill-cost 1))
-           (profiles (loop for k in order for nm in names for i from 0
-                           collect (isel:make-guest-reg-profile :name nm :width (if (eq (spill-key-file k) :v128) 128 64)
-                                                                :uses (list (cons (spill-key-file k)
-                                                                                  (if prices (nth i prices) 1))))))
-           (points nil)
-           (seen (make-hash-table :test 'equal)))
+           (names (getf problem :names))
+           (class-pts nil))
       (dolist (class '(:i64 :v128))
-        (let ((b (cdr (assoc class (getf problem :base))))
-              (ds (cdr (assoc class (getf problem :delta))))
-              (cap (if (eq class :i64) ncap vcap)))
-          (dotimes (i (length b))
-            (let ((pt (list :cap (- cap (svref b i))
-                            :terms (loop for k in order for nm in names for d in ds
-                                         unless (= (svref d i) 0) collect (list* nm (spill-key-file k) (svref d i))))))
-              (unless (or (gethash pt seen) (and (null (getf pt :terms)) (>= (getf pt :cap) 0)))
-                (setf (gethash pt seen) t)
-                (push pt points))))))
-      (let ((r (isel:solve-placement-sat model profiles :points (nreverse points) :order (and ordered names))))
-        (if r
-            (values (loop for k in order for nm in names
-                          when (eq (getf (find nm (getf r :assignments) :key (lambda (a) (getf a :name))) :file) :spill)
-                            collect k)
-                    t)
-            (values nil nil)))))
+        (let ((cap (if (eq class :i64) ncap vcap))
+              (pts nil))
+          (dolist (entry (cdr (assoc class (getf problem :reduced))))
+            (let* ((c (- cap (first entry)))
+                   (ts (second entry))
+                   (pos (third entry))
+                   (neg (fourth entry)))
+              (cond ((<= pos c) nil)
+                    ((< (+ c neg) 0) (return-from spill-solve (values nil nil)))
+                    (t (push (list :cap c :terms ts) pts)))))
+          (push (cons class pts) class-pts)))
+      (if ordered
+          (let ((all-pts (append (cdr (assoc :v128 class-pts)) (cdr (assoc :i64 class-pts)))))
+            (spill-solve-points order names all-pts ncap vcap t prices))
+          ;; unordered: :i64 and :v128 constraints share no keys, so solve each class independently
+          ;; (keeping each class's own price GCD intact and avoiding cross-class adder coupling)
+          (multiple-value-bind (ki oki)
+              (spill-solve-points order names (cdr (assoc :i64 class-pts)) ncap vcap nil prices)
+            (if (not oki)
+                (values nil nil)
+                (multiple-value-bind (kv okv)
+                    (spill-solve-points order names (cdr (assoc :v128 class-pts)) ncap vcap nil prices)
+                  (if (not okv)
+                      (values nil nil)
+                      (let ((chosen (append ki kv)))
+                        (values (loop for k in order when (member k chosen :test #'eq) collect k) t)))))))))
 
   ;; ---- tied copies: a placement cost --------------------------------------------------------------
   ;;
@@ -1035,28 +1135,28 @@
     (max 1 (- (spill-key-price (car key) (cdr (assoc key uses :test #'equal)))
               (* copies (copy-units (car key))))))
 
-  (defun spill-choose (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+))
+  (defun spill-choose (writes kinds uses roots &optional (ncap +rec-nscratch+) (vcap +rec-nvscratch+) problem prices none all)
     "the repeated subplans of WRITES (SPILL-ORDER) kept in the spill area so that the rest fit NCAP general and
      VCAP XMM scratch registers, at the least price (SPILL-KEY-COST: a store and a load for each read again,
      less the tied copies a register would cost), any set of them: the exact placement (SPILL-SOLVE) -> the
      keys, the needs (general XMM), and t; else
      SPILL-SELECT's answer (no problem, as when the nodes walked differ with the keys held; no set fits; or
      the counts do not confirm the solver's set). With none kept there fitting, no problem is built"
-    (let* ((order (spill-order writes kinds uses roots))
-           (none (spill-needs writes kinds uses nil))
+    (let* ((order (if problem (getf problem :order) (spill-order writes kinds uses roots)))
+           (none (or none (spill-needs writes kinds uses nil)))
            (fits (lambda (n) (and (<= (first n) ncap) (<= (second n) vcap)))))
       (if (funcall fits none)
           (values nil (first none) (second none) t)
-          (let* ((problem (spill-problem writes kinds uses roots))
-                 (prices (mapcar (lambda (k c) (spill-key-cost k uses c))
-                                 order (spill-tied-copies writes kinds order))))
+          (let* ((problem (or problem (spill-problem writes kinds uses roots)))
+                 (prices (or prices (mapcar (lambda (k c) (spill-key-cost k uses c))
+                                            order (spill-tied-copies writes kinds order)))))
             (multiple-value-bind (keys ok) (if problem
                                                (spill-solve problem ncap vcap :ordered nil :prices prices)
                                                (values nil nil))
               (let ((n (and ok (spill-needs writes kinds uses keys))))
                 (if (and n (funcall fits n))
                     (values keys (first n) (second n) t)
-                    (spill-select writes kinds uses roots ncap vcap))))))))
+                    (spill-select writes kinds uses roots ncap vcap order all))))))))
 
   (defun variant-spill-need (writes &optional (level 1))
     "what WRITES' plans need kept in the guest state's spill area (vec.lisp) under the spill at LEVEL:

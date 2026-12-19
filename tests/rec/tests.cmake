@@ -160,6 +160,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         endforeach()
         xspe_x86_bytes(rec_spillsat_vu1_lisp ${rec_spillsat_vu1_lisp})
         xspe_eval_test(rec_spillsat_vu1 ${rec_spillsat_vu1_lisp} ${CMAKE_CURRENT_LIST_DIR}/spillsatvu1.lisp)
+        set_tests_properties(rec_spillsat_vu1 PROPERTIES ${xspe_rec_props})
+        xspe_ctil_opts(TESTS rec_spillsat_vu1 OPTS --workers ${xspe_rec_workers})
         # the plans of both, in the rec_bytes tests' pinned selection
         xspe_x86_bytes(rec_bytes_vu1_search_lisp ${rec_vu1_search_lisp})
         xspe_rec_sharded_search(rec_bytes_vu1_search 16 PAIR vux86 TESTS rec_bytes_vu1 rec_spillsat_vu1

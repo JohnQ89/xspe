@@ -460,13 +460,16 @@
 (declaim (type u64 *vu-rec-native-made*))
 (defparameter *vu-rec-native-made* 0 "uppers translated to their plans")
 
-(defun vu-rec-emit-upper (ui upper pc)
+(defun vu-rec-emit-upper (ui upper pc rem total)
   "the upper UPPER (of index UI, at PC): its plan (isel's, VU-REC-NATIVE) where one's guards hold and the
-   block's pool has room for what it may add, else a call of its bare entry. The plan reads the state from
-   the context register: rbx's, which the plan's scratch registers may hold (as rbp, which the block's
-   entry keeps), and which it has back from there after"
-  (declare (type (signed-byte 32) ui) (type u32 upper pc))
+   block's code buffer and pool have room for what it and the remaining REM fast / TOTAL slow pairs may add,
+   else a call of its bare entry. The plan reads the state from the context register: rbx's, which the plan's
+   scratch registers may hold (as rbp, which the block's entry keeps), and which it has back from there after"
+  (declare (type (signed-byte 32) ui) (type u32 upper pc rem total))
   (if (and (vu-rec-native-p upper)
+           (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 384 rem) (* 128 total)
+                  (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
+               *rec-code-limit*)
            (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
            (<= (+ *rec-nfix* +rec-pool-insn-loads+) +rec-pool-loads+))
       (progn
@@ -520,7 +523,7 @@
       (setq *vu-rec-pc-owed* 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
     (when keep (rec-sched-copy16 0 vfd 1 0))
-    (unless (< ui 0) (vu-rec-emit-upper ui upper pc))
+    (unless (< ui 0) (vu-rec-emit-upper ui upper pc (- n j) n))
     (when keep (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
     (cond ((logbitp 63 w) (rec-sched-store-u32 (vu-off i) lower))
           ((and (>= li 0) (/= (vu-rec-l-address li) 0)) (rec-sched-call2 (vu-rec-l-address li) lower 0)))
