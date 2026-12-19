@@ -40,11 +40,12 @@
            (type (unsigned-byte 8) a-at) (type (integer 10 16) d))
   (loop for ix from d below len do
     (let ((p (+ in-at ix -1)) (sum 0))
-      (declare (type (signed-byte 32) sum))
+      (declare (type (unsigned-byte 32) sum))
       (dotimes (j d)
-        (setq sum (sext 32 (+ sum (* (aref in (- p j)) (aref a (+ a-at j)))))))   ; silk_SMLABB_ovflw
-      (setq sum (sext 32 (- (ash (aref in (+ p 1)) 12) sum)))                      ; silk_SUB32_ovflw
-      (setf (aref out ix) (sat16 (rshift-round sum 12)))))
+        (setq sum (wrap 32 (+ sum (* (aref in (- p j)) (aref a (+ a-at j)))))))   ; silk_SMLABB_ovflw
+      (let ((res (sext 32 (- (ash (aref in (+ p 1)) 12) sum))))                   ; silk_SUB32_ovflw
+        (declare (type (signed-byte 32) res))
+        (setf (aref out ix) (sat16 (ash (+ res 2048) -12))))))
   (dotimes (i d) (setf (aref out i) 0)))
 
 (defun silk-decode-core (c w pcm xq)
@@ -115,15 +116,25 @@
                   (setq sltp-at (+ sltp-at 1))))))
           (setq res-from-exc 0))
         ;; 4.2.7.9.2: the LPC synthesis and the gain
-        (dotimes (i sub)
-          (let ((pred (ash order -1)))
-            (declare (type (signed-byte 32) pred))
-            (dotimes (j order)
-              (setq pred (smlawb pred (aref slpc (+ lpc-max-order i (- j) -1)) (aref a (+ a-at j)))))
-            (let ((v (fit (signed-byte 32) (+ (if (= res-from-exc 1) (aref exc (+ exc-at i)) (aref res i))
-                                              (fit (signed-byte 32) (ash pred 4))))))
-              (setf (aref slpc (+ lpc-max-order i)) v
-                    (aref pcm (+ xq (* k sub) i)) (sat16 (rshift-round (smulww v gain-q10) 8))))))
+        (let ((xq-k (+ xq (* k sub))) (pred0 (ash order -1)))
+          (declare (type (unsigned-byte 16) xq-k) (type (signed-byte 32) pred0))
+          (if (= res-from-exc 1)
+              (dotimes (i sub)
+                (let ((pred pred0) (base (+ lpc-max-order i -1)))
+                  (declare (type (signed-byte 32) pred) (type (unsigned-byte 16) base))
+                  (dotimes (j order)
+                    (setq pred (fit s32 (+ pred (ash (* (aref slpc (- base j)) (aref a (+ a-at j))) -16)))))
+                  (let ((v (fit (signed-byte 32) (+ (aref exc (+ exc-at i)) (fit (signed-byte 32) (ash pred 4))))))
+                    (setf (aref slpc (+ lpc-max-order i)) v
+                          (aref pcm (+ xq-k i)) (sat16 (ash (+ (fit s32 (ash (* v gain-q10) -16)) 128) -8))))))
+              (dotimes (i sub)
+                (let ((pred pred0) (base (+ lpc-max-order i -1)))
+                  (declare (type (signed-byte 32) pred) (type (unsigned-byte 16) base))
+                  (dotimes (j order)
+                    (setq pred (fit s32 (+ pred (ash (* (aref slpc (- base j)) (aref a (+ a-at j))) -16)))))
+                  (let ((v (fit (signed-byte 32) (+ (aref res i) (fit (signed-byte 32) (ash pred 4))))))
+                    (setf (aref slpc (+ lpc-max-order i)) v
+                          (aref pcm (+ xq-k i)) (sat16 (ash (+ (fit s32 (ash (* v gain-q10) -16)) 128) -8))))))))
         (dotimes (i lpc-max-order) (setf (aref slpc i) (aref slpc (+ sub i))))))
     (dotimes (i lpc-max-order) (setf (aref (sch-slpc-q14-buf c) i) (aref slpc i)))))
 

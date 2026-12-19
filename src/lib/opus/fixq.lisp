@@ -56,17 +56,19 @@
 (defun shr32 (a shift)
   "SHR32 (and SHR, SHR16): floor(a/2^shift)"
   (declare (type s32 a) (type (integer 0 31) shift))
-  (ash a (- shift)))
+  (sext 32 (ldb (byte 32 shift) a)))
 
 (defun pshr32 (a shift)
   "PSHR32 (and PSHR): a/2^shift rounded, a half up"
   (declare (type s32 a) (type (integer 0 31) shift))
-  (ash (fit s32 (+ a (ash (ash 1 shift) -1))) (- shift)))
+  (sext 32 (ldb (byte 32 shift) (fit s32 (+ a (ash (ash 1 shift) -1))))))
 
 (defun vshr32 (a shift)
   "VSHR32: a shift right by SHIFT, left by -SHIFT where it is negative"
   (declare (type s32 a) (type (integer -31 31) shift))
-  (if (> shift 0) (ash a (- shift)) (fit s32 (ash a (- shift)))))
+  (if (> shift 0)
+      (sext 32 (ldb (byte 32 (ldb (byte 5 0) shift)) a))
+      (fit s32 (ash a (ldb (byte 5 0) (- shift))))))
 
 (defun round16 (x shift)
   "ROUND16: PSHR32 held to 16 bits"
@@ -155,17 +157,17 @@
 (defun mult16-32-q16 (a b)
   "MULT16_32_Q16: a*hi(b) + floor(a*lo(b)/2^16), which is floor(a*b/2^16)"
   (declare (type s16 a) (type s32 b))
-  (add32 (mult16-16 a (hi16 b)) (ash (mult16-16su a (lo16 b)) -16)))
+  (fit s32 (ash (* a b) -16)))
 
 (defun mult16-32-q15 (a b)
   "MULT16_32_Q15: 2*a*hi(b) + floor(a*lo(b)/2^15), which is floor(a*b/2^15)"
   (declare (type s16 a) (type s32 b))
-  (add32 (shl32 (mult16-16 a (hi16 b)) 1) (ash (mult16-16su a (lo16 b)) -15)))
+  (fit s32 (ash (* a b) -15)))
 
 (defun mac16-32-q15 (c a b)
   "MAC16_32_Q15: c + a*floor(b/2^15) + floor(a*(b mod 2^15)/2^15), which is c + floor(a*b/2^15)"
   (declare (type s32 c b) (type s16 a))
-  (add32 c (add32 (mult16-16 a (ash b -15)) (ash (mult16-16 a (logand b #x7FFF)) -15))))
+  (fit s32 (+ c (ash (* a b) -15))))
 
 (defun mult32-32-q31 (a b)
   "MULT32_32_Q31: a*b/2^31 from three of the four products of the halves (the
@@ -319,22 +321,22 @@
 (defun smulwb (a b)
   "silk_SMULWB: (a * b16) / 2^16, the low 16 bits of B taken as signed"
   (declare (type s32 a) (type s16 b))
-  (+ (* (ash a -16) b) (ash (* (logand a #xFFFF) b) -16)))
+  (ash (* a b) -16))
 
 (defun smlawb (a b c)
   "silk_SMLAWB: a + SMULWB(b, c)"
   (declare (type s32 a b) (type s16 c))
-  (fit s32 (+ a (smulwb b c))))
+  (fit s32 (+ a (ash (* b c) -16))))
 
 (defun smulwt (a b)
   "silk_SMULWT: (a * (b >> 16)) / 2^16"
   (declare (type s32 a b))
-  (+ (* (ash a -16) (ash b -16)) (ash (* (logand a #xFFFF) (ash b -16)) -16)))
+  (ash (* a (ash b -16)) -16))
 
 (defun smlawt (a b c)
   "silk_SMLAWT: a + SMULWT(b, c)"
   (declare (type s32 a b c))
-  (fit s32 (+ a (smulwt b c))))
+  (fit s32 (+ a (ash (* b (ash c -16)) -16))))
 
 (defun smulbb (a b)
   "silk_SMULBB: the product of two 16-bit values"
@@ -366,24 +368,24 @@
   (declare (type s32 a) (type (integer 1 31) shift))
   (if (= shift 1)
       (+ (ash a -1) (logand a 1))
-      (ash (+ (ash a (- 1 shift)) 1) -1)))
+      (ash (+ (sext 32 (ldb (byte 32 (ldb (byte 5 0) (- shift 1))) a)) 1) -1)))
 
 (defun rshift-round64 (a shift)
   "silk_RSHIFT_ROUND64: the same on 64 bits"
   (declare (type s64 a) (type (integer 1 63) shift))
   (if (= shift 1)
       (+ (ash a -1) (logand a 1))
-      (ash (+ (ash a (- 1 shift)) 1) -1)))
+      (ash (+ (sext 63 (ldb (byte 63 (ldb (byte 6 0) (- shift 1))) a)) 1) -1)))
 
 (defun smulww (a b)
   "silk_SMULWW: SMULWB(a, b) + a*RSHIFT_ROUND(b, 16), which is (a*b)/2^16"
   (declare (type s32 a b))
-  (fit s32 (+ (smulwb a (sext 16 b)) (* a (rshift-round b 16)))))
+  (fit s32 (ash (* a b) -16)))
 
 (defun smlaww (a b c)
   "silk_SMLAWW: a + SMULWW(b, c)"
   (declare (type s32 a b c))
-  (fit s32 (+ (smlawb a b (sext 16 c)) (* b (rshift-round c 16)))))
+  (fit s32 (+ a (ash (* b c) -16))))
 
 (defun smull (a b)
   "silk_SMULL: the 64-bit product"
@@ -456,9 +458,9 @@
    one refinement (B32 /= 0)"
   (declare (type s32 a32 b32) (type (integer 0 61) qres))
   (let* ((a-headrm (- (silk-clz32 (abs a32)) 1))
-         (a32-nrm (fit s32 (ash a32 a-headrm)))
+         (a32-nrm (if (< a-headrm 0) (ash a32 -1) (fit s32 (ash a32 (ldb (byte 5 0) a-headrm)))))
          (b-headrm (- (silk-clz32 (abs b32)) 1))
-         (b32-nrm (fit s32 (ash b32 b-headrm)))
+         (b32-nrm (if (< b-headrm 0) (ash b32 -1) (fit s32 (ash b32 (ldb (byte 5 0) b-headrm)))))
          (b32-inv (fit s32 (truncate #x1FFFFFFF (fit s16 (ash b32-nrm -16)))))
          (result (fit s32 (smulwb a32-nrm (fit s16 b32-inv))))
          (lshift 0))
@@ -468,14 +470,14 @@
     (setq result (smlawb result a32-nrm (fit s16 b32-inv)))
     (setq lshift (- (+ 29 a-headrm) b-headrm qres))
     (cond ((< lshift 0) (lshift-sat32 result (- lshift)))
-          ((< lshift 32) (ash result (- lshift)))
+          ((< lshift 32) (sext 32 (ldb (byte 32 (ldb (byte 5 0) lshift)) result)))
           (t 0))))
 
 (defun silk-inverse32-varq (b32 qres)
   "silk_INVERSE32_varQ (Inlines.h): (1 << Qres) / b32 (B32 /= 0, QRES > 0)"
   (declare (type s32 b32) (type (integer 1 61) qres))
   (let* ((b-headrm (- (silk-clz32 (abs b32)) 1))
-         (b32-nrm (fit s32 (ash b32 b-headrm)))
+         (b32-nrm (if (< b-headrm 0) (ash b32 -1) (fit s32 (ash b32 (ldb (byte 5 0) b-headrm)))))
          (b32-inv (fit s32 (truncate #x1FFFFFFF (fit s16 (ash b32-nrm -16)))))
          (result (fit s32 (ash b32-inv 16)))
          (err-q32 (fit s32 (ash (- (ash 1 29) (smulwb b32-nrm (fit s16 b32-inv))) 3)))
@@ -484,7 +486,7 @@
     (setq result (smlaww result err-q32 b32-inv))
     (setq lshift (- 61 b-headrm qres))
     (cond ((<= lshift 0) (lshift-sat32 result (- lshift)))
-          ((< lshift 32) (ash result (- lshift)))
+          ((< lshift 32) (sext 32 (ldb (byte 32 (ldb (byte 5 0) lshift)) result)))
           (t 0))))
 
 (defun silk-lin2log (in-lin)

@@ -153,8 +153,8 @@
    VOL1.C's table: the linear value (256 + m) x 2^e / 2^15, here times 64)"
   (declare (type s32 v))
   (let ((x (max 0 (min 4095 v))))
-    (declare (type s32 x))
-    (ash (ash (+ 256 (logand x 255)) (ash x -8)) -9)))
+    (declare (type (unsigned-byte 12) x))
+    (ash (ash (+ 256 (logand x 255)) (ldb (byte 4 0) (ash x -8))) -9)))
 
 (defun aud-wt-gain (w v)
   "the Q15 gain of voice V's volume level"
@@ -191,12 +191,12 @@
 (defun aud-wt-voice-sample (w v)
   "voice V's sample at its position, between two by the rule"
   (declare (type aud-wt w) (type u32 v))
-  (let* ((p (aref (aud-wt-pos w) v)) (i (ash p (- +wt-frac+))) (s0 (aud-wt-fetch w v i)))
-    (declare (type u64 p i) (type s32 s0))
+  (let* ((p (ldb (byte 48 0) (aref (aud-wt-pos w) v))) (i (ash p (- +wt-frac+))) (s0 (aud-wt-fetch w v i)))
+    (declare (type (unsigned-byte 48) p) (type u32 i) (type s32 s0))
     (if (or (= (aud-wt-interp w) 0) (and (= (aud-wt-interp w) 2) (>= (aref (aud-wt-step w) v) (ash 1 +wt-frac+))))
         s0
         (let ((f (logand (ash p (- 9 +wt-frac+)) 511)))
-          (declare (type u32 f))
+          (declare (type (unsigned-byte 9) f))
           (if (= f 0) s0
               (ash (+ (* s0 (- 512 f)) (* (aud-wt-fetch w v (+ i 1)) f)) -9))))))
 
@@ -206,14 +206,14 @@
 
 (defun wt-bounds (pos start end mode)
   "a move past START or END by the loop rule: -> the new position; *WT-MODE* the new mode bits"
-  (declare (type s64 pos start end) (type u32 mode))
+  (declare (type (signed-byte 56) pos start end) (type u32 mode))
   (let ((m mode))
     (declare (type u32 m))
     (cond ((/= (logand m +wt-back+) 0)
            (if (> pos start)
                (progn (setq *wt-hit* 0) pos)
                (let ((diff (- start pos)))
-                 (declare (type s64 diff))
+                 (declare (type (signed-byte 57) diff))
                  (setq *wt-hit* 1)
                  (cond ((/= (logand m +wt-loop+) 0)
                         (when (/= (logand m +wt-bidi+) 0) (setq m (logxor m +wt-back+)))
@@ -222,7 +222,7 @@
                        (t (setq *wt-mode* (logand m (lognot +wt-on+))) start)))))
           ((< pos end) (setq *wt-hit* 0) pos)
           (t (let ((diff (- pos end)))
-               (declare (type s64 diff))
+               (declare (type (signed-byte 57) diff))
                (setq *wt-hit* 1)
                (cond ((/= (logand m +wt-loop+) 0)
                       (when (/= (logand m +wt-bidi+) 0) (setq m (logxor m +wt-back+)))
@@ -236,15 +236,16 @@
   (let* ((m (aref (aud-wt-mode w) v))
          (dp (aud-wt-lfo-value w v (aref (aud-wt-lpitch w) v)))
          (st (if (= dp 0) (aref (aud-wt-step w) v) (aud-wt-bend (aref (aud-wt-step w) v) dp)))
-         (p (aref (aud-wt-pos w) v))
+         (p (ldb (byte 48 0) (aref (aud-wt-pos w) v)))
          (np (if (/= (logand m +wt-back+) 0) (- p st) (+ p st))))
-    (declare (type u32 m st) (type s32 dp) (type s64 p np))
+    (declare (type u32 m st) (type s32 dp) (type (unsigned-byte 48) p) (type (signed-byte 56) np))
     (setq *wt-mode* m)
-    (let ((q (wt-bounds np (aref (aud-wt-start w) v) (aref (aud-wt-end w) v) m)))
-      (declare (type s64 q))
+    (let ((q (wt-bounds np (ldb (byte 48 0) (aref (aud-wt-start w) v))
+                        (ldb (byte 48 0) (aref (aud-wt-end w) v)) m)))
+      (declare (type (signed-byte 58) q))
       (setf (aref (aud-wt-pos w) v) (max 0 q) (aref (aud-wt-mode w) v) *wt-mode*)
       (when (and (= *wt-hit* 1) (/= (logand m +wt-irq+) 0))
-        (setf (aud-wt-irq-wave w) (logior (aud-wt-irq-wave w) (ash 1 v))))))
+        (setf (aud-wt-irq-wave w) (logior (aud-wt-irq-wave w) (ash 1 (ldb (byte 6 0) v)))))))
   nil)
 
 (defun aud-wt-ramp (w v)
@@ -296,8 +297,10 @@
   (declare (type u32 step) (type s32 cents))
   (let* ((oct (floor cents 1200)) (c (- cents (* oct 1200)))
          (x (ash (* step (aref *aud-wt-cents* c)) -16)))
-    (declare (type s32 oct c) (type u64 x))
-    (min #xFFFFFFFF (if (>= oct 0) (ash x (min oct 16)) (ash x (max oct -32))))))
+    (declare (type s32 oct c) (type (unsigned-byte 40) x))
+    (if (>= oct 0)
+        (min #xFFFFFFFF (ash x (ldb (byte 5 0) (min oct 16))))
+        (min #xFFFFFFFF (ldb (byte 40 (ldb (byte 6 0) (min 32 (- oct)))) x)))))
 
 (defun aud-wt-note-step (w rate cents)
   "the step of a sample of RATE frames a second played CENTS above its root, at the bank's rate"
