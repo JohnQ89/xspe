@@ -290,7 +290,7 @@
                 for tables = (and (some (lambda (b) (perm-moves-p b d)) bytes) (perm-lane-tables bytes d c))
                 when tables return (list (list* tl d c tables)))))))
 
-  (defvar *perm-gather-forms* nil "(tiles . ((tile data control codes firsts) ...)), PERM-GATHER-FORMS' last answer")
+  (defvar *perm-gather-forms* nil "((tiles . ((tile data control codes firsts) ...)) ...), <= 8 cached tile sets")
 
   (defun perm-uncounted (thunk)
     "THUNK's value, its steps not counted by the effort budget (core's EFFORT-CHECK): the permute caches are
@@ -304,10 +304,12 @@
   (defun perm-gather-forms (tiles)
     "((tile data-param control-param codes firsts) ...): the tiles of TILES that gather the bytes of DATA by
      the bytes of CONTROL, each with its lane tables (PERM-LANE-TABLES), in the order of TILES"
-    (unless (eq (car *perm-gather-forms*) tiles)
-      (setq *perm-gather-forms*
-            (cons tiles (perm-uncounted (lambda () (loop for tl in tiles append (perm-gather-form tl)))))))
-    (cdr *perm-gather-forms*))
+    (let* ((ct (canonical-tiles tiles))
+           (hit (assoc ct *perm-gather-forms* :test #'eq)))
+      (if hit (cdr hit)
+          (let ((forms (perm-uncounted (lambda () (loop for tl in ct append (perm-gather-form tl))))))
+            (setq *perm-gather-forms* (cons (cons ct forms) (if (>= (length *perm-gather-forms*) 8) (subseq *perm-gather-forms* 0 7) *perm-gather-forms*)))
+            forms))))
 
   (defun perm-warm (tiles)
     "make the permute forms of TILES and their tables before the workers of a search start, not once in each"
@@ -521,27 +523,25 @@
     (mapcar (lambda (g) (if g (+ (* 16 (car g)) (cdr g)) +perm-move-zero+)) goal))
 
   (defvar *perm-move-index* nil
-    "(tiles . #(index1 index2)): for goals of 1 and 2 operands, goal codes -> ((form binding imm) ...) in the
-     order of the forms, each form and binding once, from its lowest immediate")
+    "((tiles . #(index1 index2)) ...): <= 8 cached tile sets; goal codes -> ((form binding imm) ...)")
 
   (defun perm-move-candidates (tiles goal nops)
     "((form binding imm) ...): the moves of TILES that give GOAL (16 (operand . byte) or nil) from NOPS operands"
-    (unless (eq (car *perm-move-index*) tiles)
-      (let ((ix (vector (make-hash-table :test 'equal) (make-hash-table :test 'equal))))
-        (dolist (f (perm-uncounted (lambda () (perm-move-forms tiles))))
-          (dolist (nops '(1 2))
-            (dolist (b (perm-bindings (length (second f)) nops))
-              (dolist (vm (fourth f))
-                (let* ((key (perm-bound-map (cdr vm) b))
-                       (h (svref ix (1- nops)))
-                       (old (gethash key h)))
-                  (unless (and old (eq (first (first old)) f) (equal (second (first old)) b))
-                    (setf (gethash key h) (cons (list f b (car vm)) old))))))))
-        (dotimes (i 2)
-          (let ((h (svref ix i)))
-            (maphash (lambda (k v) (setf (gethash k h) (nreverse v))) h)))
-        (setq *perm-move-index* (cons tiles ix))))
-    (gethash (perm-goal-codes goal) (svref (cdr *perm-move-index*) (1- nops))))
+    (let* ((ct (canonical-tiles tiles))
+           (hit (assoc ct *perm-move-index* :test #'eq))
+           (ix (if hit (cdr hit)
+                   (let ((ix (vector (make-hash-table :test 'equal) (make-hash-table :test 'equal))))
+                     (dolist (f (perm-uncounted (lambda () (perm-move-forms ct))))
+                       (dolist (n '(1 2))
+                         (dolist (b (perm-bindings (length (second f)) n))
+                           (dolist (vm (fourth f))
+                             (let* ((key (perm-bound-map (cdr vm) b)) (h (svref ix (1- n))) (old (gethash key h)))
+                               (unless (and old (eq (first (first old)) f) (equal (second (first old)) b))
+                                 (setf (gethash key h) (cons (list f b (car vm)) old))))))))
+                     (dotimes (i 2) (maphash (lambda (k v) (setf (gethash k (svref ix i)) (nreverse v))) (svref ix i)))
+                     (setq *perm-move-index* (cons (cons ct ix) (if (>= (length *perm-move-index*) 8) (subseq *perm-move-index* 0 7) *perm-move-index*)))
+                     ix))))
+      (gethash (perm-goal-codes goal) (svref ix (1- nops)))))
 
   (defun perm-best-move (tiles goal operand)
     "-> cost and plan of GOAL (16 (operand . byte) or nil) by the cheapest move of TILES that gives it
@@ -625,33 +625,32 @@
                                             (cover 0 :v128 nil (make-hash-table :test 'equal))
                                             (values 0 plan)))))))
 
-  (defun perm-static-count (expr)
-    "the one subexpression of EXPR known at translation, not a constant, of at most 32 values (a rotate's
-     or shift's count, or a lane selector read off a field), or nil"
-    (let ((found nil))
+  (defun perm-find-count (expr skip-p match-p)
+    "the unique subexpression of EXPR (DAG walk) satisfying MATCH-P, skipping SKIP-P; nil if 0 or >1"
+    (let ((found nil) (seen (make-hash-table :test 'eq)))
       (labels ((walk (x)
-                 (cond ((or (numberp x) (member x '(t nil)) (keywordp x)) nil)
-                       ((and (consp x) (or (eq (car x) 'quote) (keywordp (car x)))) nil)
-                       ((and (not (eq x expr)) (static-p x) (free-symbols-p x)
-                             (multiple-value-bind (lo hi) (const-range x) (and lo (< lo hi) (<= (- hi lo) 31))))
-                        (pushnew x found :test #'equal))
-                       ((consp x) (mapc #'walk (cdr x))))))
+                 (cond ((or (cdr found) (funcall skip-p x)) nil)
+                       ((and (consp x) (gethash x seen)) nil)
+                       (t (when (consp x) (setf (gethash x seen) t))
+                          (cond ((and (not (eq x expr)) (funcall match-p x)) (pushnew x found :test #'equal))
+                                ((consp x) (mapc #'walk (cdr x))))))))
         (walk expr))
       (and (= (length found) 1) (first found))))
 
+  (defun perm-static-count (expr)
+    "the one subexpression of EXPR known at translation, not a constant, of at most 32 values, or nil"
+    (perm-find-count expr
+                     (lambda (x) (or (numberp x) (member x '(t nil)) (keywordp x)
+                                     (and (consp x) (or (eq (car x) 'quote) (keywordp (car x))))))
+                     (lambda (x) (and (static-p x) (free-symbols-p x)
+                                      (multiple-value-bind (lo hi) (const-range x) (and lo (< lo hi) (<= (- hi lo) 31)))))))
+
   (defun perm-dynamic-count (expr)
-    "the one dynamic subexpression of EXPR (not static, not EXPR itself) whose value lies in 0..31 (a
-     register byte-shift or byte-rotate count), or nil"
-    (let ((found nil))
-      (labels ((walk (x)
-                 (cond ((or (atom x) (eq (car x) 'quote)) nil)
-                       ((and (not (eq x expr)) (not (static-p x))
-                             (multiple-value-bind (lo hi) (const-range x)
-                               (and lo (>= lo 0) (<= hi 31))))
-                        (pushnew x found :test #'equal))
-                       (t (mapc #'walk (cdr x))))))
-        (walk expr))
-      (and (= (length found) 1) (first found))))
+    "the one dynamic subexpression of EXPR (not static, not EXPR itself) whose value lies in 0..31, or nil"
+    (perm-find-count expr
+                     (lambda (x) (or (atom x) (eq (car x) 'quote)))
+                     (lambda (x) (and (not (static-p x))
+                                      (multiple-value-bind (lo hi) (const-range x) (and lo (>= lo 0) (<= hi 31)))))))
 
   (defun perm-maps-by-count (expr n)
     "-> ((value . map) ...) of EXPR for each value of N (its CONST-RANGE) and the one operand they share, or

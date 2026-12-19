@@ -121,15 +121,22 @@
         x))
 
   (defun explicit-conditions (form)
-    "(if TEST a b) as (if (= (b2i TEST) 1) a b), recursively"
-    (cond ((atom form) form)
-          ((eq (car form) 'quote) form)
-          ((and (eq (car form) 'if) (= (length form) 4)
-                (not (and (consp (second form)) (eq (car (second form)) '=)
-                          (eql (third (second form)) 1))))
-           (list 'if (list '= (list 'b2i (explicit-conditions (second form))) 1)
-                 (explicit-conditions (third form)) (explicit-conditions (fourth form))))
-          (t (mapcar #'explicit-conditions form))))
+    "(if TEST a b) as (if (= (b2i TEST) 1) a b), recursively, preserving DAG sharing and EQ identity"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (x)
+                 (cond ((atom x) x)
+                       ((eq (car x) 'quote) x)
+                       (t (multiple-value-bind (hit found) (gethash x memo)
+                            (if found hit
+                                (setf (gethash x memo)
+                                      (if (and (eq (car x) 'if) (= (length x) 4)
+                                               (not (and (consp (second x)) (eq (car (second x)) '=)
+                                                         (eql (third (second x)) 1))))
+                                          (list 'if (list '= (list 'b2i (walk (second x))) 1)
+                                                (walk (third x)) (walk (fourth x)))
+                                          (let ((new (mapcar #'walk x)))
+                                            (if (every #'eq new x) x new))))))))))
+        (walk form))))
 
   (defun pack-dpb-lanes (w lanes)
     "Build (wrap 128 (dpb l0 (byte w 0) ... 0)) from LANES of width W."
