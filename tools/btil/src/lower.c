@@ -102,15 +102,46 @@ char *fmt(const char *f, ...)
 
 /* ---- symbols used here --------------------------------------------------------- */
 
-static L getprop(L sym, const char *ind)
+static L S_P_TYPE = ABSENT, S_P_STRUCT_SLOTS = ABSENT, S_P_STRUCT_INCLUDE = ABSENT;
+static L S_P_STRUCT_OWN_SLOTS = ABSENT, S_P_DEFTYPE = ABSENT, S_P_POSITIONAL_TWIN = ABSENT;
+static L S_LW_IF = ABSENT, S_LW_ADD = ABSENT, S_LW_SUB = ABSENT;
+static L S_LW_NUMEQ = ABSENT, S_LW_GT = ABSENT, S_LW_LT = ABSENT;
+static L S_LW_LOGBITP = ABSENT, S_LW_NOT = ABSENT;
+
+static void lower_syms_init(void)
 {
-	L pl, k = intern(ind);
+	if (S_P_TYPE != ABSENT)
+		return;
+	S_P_TYPE = intern("%TYPE");
+	S_P_STRUCT_SLOTS = intern("%STRUCT-SLOTS");
+	S_P_STRUCT_INCLUDE = intern("%STRUCT-INCLUDE");
+	S_P_STRUCT_OWN_SLOTS = intern("%STRUCT-OWN-SLOTS");
+	S_P_DEFTYPE = intern("%DEFTYPE");
+	S_P_POSITIONAL_TWIN = intern("%POSITIONAL-TWIN");
+	S_LW_IF = intern("IF");
+	S_LW_ADD = intern("+");
+	S_LW_SUB = intern("-");
+	S_LW_NUMEQ = intern("=");
+	S_LW_GT = intern(">");
+	S_LW_LT = intern("<");
+	S_LW_LOGBITP = intern("LOGBITP");
+	S_LW_NOT = intern("NOT");
+}
+
+static inline L getprop_sym(L sym, L k)
+{
+	L pl;
 	if (!SYMBOLP(sym))
 		return NIL;
 	for (pl = SYM_PLIST(sym); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 		if (CAR(pl) == k)
 			return CAR(CDR(pl));
 	return NIL;
+}
+
+static L getprop(L sym, const char *ind)
+{
+	return getprop_sym(sym, intern(ind));
 }
 
 static int sym_is(L x, nview name) { return SYMBOLP(x) && NV_EQ(SYM_NV(x), name); }
@@ -192,7 +223,12 @@ int lt_same(const lt *a, const lt *b)
 
 static int sbits(const lt *t) { return t->sgn ? t->bits : t->bits + 1; }
 
-static L struct_parent(L s) { return getprop(s, "%STRUCT-INCLUDE"); }
+static L struct_parent(L s)
+{
+	if (S_P_STRUCT_INCLUDE == ABSENT)
+		lower_syms_init();
+	return getprop_sym(s, S_P_STRUCT_INCLUDE);
+}
 
 static int struct_isa(L child, L parent)
 {
@@ -300,13 +336,20 @@ static lt *lt_kw_const(int id)
 
 static void need_struct(L name);
 
-static int is_struct_name(L s) { return SYMBOLP(s) && getprop(s, "%STRUCT-SLOTS") != NIL; }
+static int is_struct_name(L s)
+{
+	if (S_P_STRUCT_SLOTS == ABSENT)
+		lower_syms_init();
+	return SYMBOLP(s) && getprop_sym(s, S_P_STRUCT_SLOTS) != NIL;
+}
 
 static L expand_deftype(L spec)
 {
+	if (S_P_DEFTYPE == ABSENT)
+		lower_syms_init();
 	for (;;) {
 		L name = CONSP(spec) ? CAR(spec) : spec;
-		L fn = getprop(name, "%DEFTYPE");
+		L fn = getprop_sym(name, S_P_DEFTYPE);
 		if (fn == NIL)
 			return spec;
 		spec = apply_fn(fn, CONSP(spec) ? CDR(spec) : NIL);
@@ -1060,33 +1103,106 @@ static char *c_string(L s)
 /* ---- memoised expansions: the fixpoint keys types by form identity, so a
  * form must expand to the same forms (and gensyms) on every pass ---------- */
 
-static L memo_tab = ABSENT;
+typedef struct {
+	L form; /* ABSENT = empty */
+	L val;
+	uint8_t tag;
+} memo_ent;
+
+static memo_ent *memo_ents;
+static size_t memo_cap, memo_n;
+static int memo_rooted;
+
+static void memo_mark(void)
+{
+	size_t i;
+	for (i = 0; i < memo_cap; i++)
+		if (memo_ents[i].form != ABSENT) {
+			gc_mark(memo_ents[i].form);
+			gc_mark(memo_ents[i].val);
+		}
+}
+
+static inline size_t memo_hash(L form, uint8_t tag)
+{
+	uint64_t h = ((uint64_t)tag << 32) | (uint64_t)form;
+	h ^= h >> 33;
+	h *= 0xff51afd7ed558ccdULL;
+	h ^= h >> 33;
+	return (size_t)h;
+}
+
+static void memo_grow(void)
+{
+	size_t ncap = memo_cap ? memo_cap * 2 : 8192;
+	memo_ent *nt = malloc(ncap * sizeof *nt);
+	size_t i, mask = ncap - 1;
+	if (!nt) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (i = 0; i < ncap; i++) {
+		nt[i].form = ABSENT;
+		nt[i].val = ABSENT;
+		nt[i].tag = 0;
+	}
+	for (i = 0; i < memo_cap; i++)
+		if (memo_ents[i].form != ABSENT) {
+			size_t s = memo_hash(memo_ents[i].form, memo_ents[i].tag) & mask;
+			while (nt[s].form != ABSENT)
+				s = (s + 1) & mask;
+			nt[s] = memo_ents[i];
+		}
+	free(memo_ents);
+	memo_ents = nt;
+	memo_cap = ncap;
+	if (!memo_rooted) {
+		memo_rooted = 1;
+		gc_root_fn(memo_mark);
+	}
+}
 
 static L memo_get(L form, int tag)
 {
-	int found;
-	L v;
-	if (memo_tab == ABSENT) {
-		memo_tab = mk_hash(0);
-		gc_root(&memo_tab);
+	size_t mask, s;
+	uint8_t t = (uint8_t)tag;
+	if (!memo_cap)
+		return ABSENT;
+	mask = memo_cap - 1;
+	s = memo_hash(form, t) & mask;
+	for (;;) {
+		L f = memo_ents[s].form;
+		if (f == ABSENT)
+			return ABSENT;
+		if (f == form && memo_ents[s].tag == t)
+			return memo_ents[s].val;
+		s = (s + 1) & mask;
 	}
-	v = hash_get(memo_tab, form, &found);
-	for (; found && CONSP(v); v = CDR(v))
-		if (iv_to_i64(INT_IV(CAR(CAR(v)))) == tag)
-			return CDR(CAR(v));
-	return ABSENT;
 }
 
 static void memo_put(L form, int tag, L val)
 {
-	int found;
-	L old;
-	if (memo_tab == ABSENT) {
-		memo_tab = mk_hash(0);
-		gc_root(&memo_tab);
+	size_t mask, s;
+	uint8_t t = (uint8_t)tag;
+	if ((memo_n + 1) * 2 > memo_cap)
+		memo_grow();
+	mask = memo_cap - 1;
+	s = memo_hash(form, t) & mask;
+	for (;;) {
+		L f = memo_ents[s].form;
+		if (f == ABSENT) {
+			memo_ents[s].form = form;
+			memo_ents[s].val = val;
+			memo_ents[s].tag = t;
+			memo_n++;
+			return;
+		}
+		if (f == form && memo_ents[s].tag == t) {
+			memo_ents[s].val = val;
+			return;
+		}
+		s = (s + 1) & mask;
 	}
-	old = hash_get(memo_tab, form, &found);
-	hash_put(memo_tab, form, cons(cons(mk_int64(tag), val), found ? old : NIL));
 }
 
 /* the form lowered in FORM's place (a loop's rewrite, a LET*'s fusion): a GPU kernel walks what the C lowered
@@ -1101,7 +1217,7 @@ static void lowered_as(L form, L r)
 
 static L mexpand(L form, L fenv)
 {
-	L r;
+	L r, v;
 	if (!CONSP(form))
 		return form;
 	/* memoised once for each set of local macros it was expanded under
@@ -1109,15 +1225,20 @@ static L mexpand(L form, L fenv)
 	 * operands one of which sits inside the other's MACROLET, would
 	 * otherwise expand again each time, with new gensyms, and the types of
 	 * the function lowering it would never settle */
-	if (memo_get(form, 0) != ABSENT) {
-		int found;
-		L v = hash_get(memo_tab, form, &found);
-		for (; found && CONSP(v); v = CDR(v))
-			if (iv_to_i64(INT_IV(CAR(CAR(v)))) == 0 && macro_key_eq(CAR(CDR(CAR(v))), fenv))
-				return CDR(CDR(CAR(v)));
+	if (macro_key_eq(NIL, fenv)) {
+		r = memo_get(form, 0);
+		if (r != ABSENT)
+			return r;
+		r = macroexpand(form, fenv);
+		memo_put(form, 0, r);
+		return r;
 	}
+	v = memo_get(form, 100);
+	for (r = v; r != ABSENT && CONSP(r); r = CDR(r))
+		if (macro_key_eq(CAR(CAR(r)), fenv))
+			return CDR(CAR(r));
 	r = macroexpand(form, fenv);
-	memo_put(form, 0, cons(macro_key(fenv), r));
+	memo_put(form, 100, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
 }
 
@@ -1126,19 +1247,24 @@ static L mexpand(L form, L fenv)
  * lowered as that primitive and not as its expansion */
 static L mexpand1(L form, L fenv)
 {
-	L r;
+	L r, v;
 	int e;
 	if (!CONSP(form))
 		return form;
-	if (memo_get(form, 4) != ABSENT) {
-		int found;
-		L v = hash_get(memo_tab, form, &found);
-		for (; found && CONSP(v); v = CDR(v))
-			if (iv_to_i64(INT_IV(CAR(CAR(v)))) == 4 && macro_key_eq(CAR(CDR(CAR(v))), fenv))
-				return CDR(CDR(CAR(v)));
+	if (macro_key_eq(NIL, fenv)) {
+		r = memo_get(form, 4);
+		if (r != ABSENT)
+			return r;
+		r = macroexpand_1(form, fenv, &e);
+		memo_put(form, 4, r);
+		return r;
 	}
+	v = memo_get(form, 104);
+	for (r = v; r != ABSENT && CONSP(r); r = CDR(r))
+		if (macro_key_eq(CAR(CAR(r)), fenv))
+			return CDR(CAR(r));
 	r = macroexpand_1(form, fenv, &e);
-	memo_put(form, 4, cons(macro_key(fenv), r));
+	memo_put(form, 104, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
 }
 
@@ -1603,7 +1729,7 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 		*out = INT_IV(car(CDR(form)));
 		return 1;
 	}
-	if (CAR(form) == intern("IF")) {
+	if (CAR(form) == S_LW_IF) {
 		int t;
 		ctil_check_if(form);
 		t = const_bool_d(c, car(CDR(form)), depth + 1);
@@ -1684,7 +1810,7 @@ static int const_bool_d(fctx *c, L form, int depth)
 		int r = const_bool_d(c, car(CDR(form)), depth + 1);
 		return r < 0 ? -1 : !r;
 	}
-	if (CAR(form) == intern("IF")) {
+	if (CAR(form) == S_LW_IF) {
 		int t;
 		ctil_check_if(form);
 		t = const_bool_d(c, car(CDR(form)), depth + 1);
@@ -2375,7 +2501,12 @@ static cv lw_compare(fctx *c, L form, const char *op)
 
 /* ---- struct access ------------------------------------------------------------ */
 
-static L struct_slots(L s) { return getprop(s, "%STRUCT-SLOTS"); }
+static L struct_slots(L s)
+{
+	if (S_P_STRUCT_SLOTS == ABSENT)
+		lower_syms_init();
+	return getprop_sym(s, S_P_STRUCT_SLOTS);
+}
 
 static char *slot_path(L s, int idx)
 {
@@ -3648,17 +3779,101 @@ static cv lw_go(fctx *c, L form)
 
 /* ---- calls ------------------------------------------------------------------------ */
 
+typedef struct {
+	L sym; /* ABSENT = empty */
+	L entry;
+} host_ent;
+
+static host_ent *host_tab;
+static size_t host_tab_cap;
+static L host_tab_sym = ABSENT, host_tab_head = ABSENT;
+static int host_tab_rooted;
+
+static void host_tab_mark(void)
+{
+	size_t i;
+	gc_mark(host_tab_sym);
+	gc_mark(host_tab_head);
+	for (i = 0; i < host_tab_cap; i++)
+		if (host_tab[i].sym != ABSENT) {
+			gc_mark(host_tab[i].sym);
+			gc_mark(host_tab[i].entry);
+		}
+}
+
+static inline size_t sym_hash_l(L s)
+{
+	uint32_t h = (uint32_t)s;
+	h ^= h >> 16;
+	h *= 0x85ebca6bu;
+	h ^= h >> 13;
+	return (size_t)h;
+}
+
 static L host_entry(L sym)
 {
-	L hosts = sym_in("CORE", "*CTIL-HOSTS*"), h;
-	if (hosts == ABSENT)
-		hosts = sym_in("COMMON-LISP-USER", "*CTIL-HOSTS*");
-	if (hosts == ABSENT || !(SYM_FLAGS(hosts) & SF_BOUND))
+	L head, h;
+	size_t mask, s;
+	if (!SYMBOLP(sym))
 		return ABSENT;
-	for (h = SYM_VALUE(hosts); CONSP(h); h = CDR(h))
-		if (car(CAR(h)) == sym)
-			return CAR(h);
-	return ABSENT;
+	if (host_tab_sym == ABSENT) {
+		host_tab_sym = sym_in("CORE", "*CTIL-HOSTS*");
+		if (host_tab_sym == ABSENT)
+			host_tab_sym = sym_in("COMMON-LISP-USER", "*CTIL-HOSTS*");
+		if (host_tab_sym == ABSENT)
+			return ABSENT;
+	}
+	if (!(SYM_FLAGS(host_tab_sym) & SF_BOUND))
+		return ABSENT;
+	head = SYM_VALUE(host_tab_sym);
+	if (!CONSP(head))
+		return ABSENT;
+	if (head != host_tab_head) {
+		size_t n = 0, cap = 64, i;
+		for (h = head; CONSP(h); h = CDR(h))
+			n++;
+		while (cap < n * 2 + 16)
+			cap *= 2;
+		if (cap > host_tab_cap) {
+			free(host_tab);
+			host_tab = malloc(cap * sizeof *host_tab);
+			if (!host_tab) {
+				fputs("ctil: out of memory\n", stderr);
+				exit(2);
+			}
+			host_tab_cap = cap;
+		}
+		for (i = 0; i < host_tab_cap; i++) {
+			host_tab[i].sym = ABSENT;
+			host_tab[i].entry = ABSENT;
+		}
+		mask = host_tab_cap - 1;
+		for (h = head; CONSP(h); h = CDR(h)) {
+			L k = car(CAR(h));
+			s = sym_hash_l(k) & mask;
+			while (host_tab[s].sym != ABSENT && host_tab[s].sym != k)
+				s = (s + 1) & mask;
+			if (host_tab[s].sym == ABSENT) {
+				host_tab[s].sym = k;
+				host_tab[s].entry = CAR(h);
+			}
+		}
+		host_tab_head = head;
+		if (!host_tab_rooted) {
+			host_tab_rooted = 1;
+			gc_root_fn(host_tab_mark);
+		}
+	}
+	mask = host_tab_cap - 1;
+	s = sym_hash_l(sym) & mask;
+	for (;;) {
+		L k = host_tab[s].sym;
+		if (k == ABSENT)
+			return ABSENT;
+		if (k == sym)
+			return host_tab[s].entry;
+		s = (s + 1) & mask;
+	}
 }
 
 static cv lw_host_call(fctx *c, L h, L form)
@@ -4339,7 +4554,7 @@ static cv lw_one(fctx *c, L form, int want)
 		iv k;
 		/* an integer expression of constants: its value (even when a step,
 		   such as (ash 1 128) in (1- (ash 1 128)), would not fit at run time) */
-		if (SYMBOLP(CAR(form)) && CAR(form) != intern("IF") && const_int(c, form, &k)) {
+		if (SYMBOLP(CAR(form)) && CAR(form) != S_LW_IF && const_int(c, form, &k)) {
 			r = int_lit(k);
 			if (r.e) {
 				ctil_cur_form = save;
@@ -8516,15 +8731,78 @@ static int text_stdout(L s) { return s == ABSENT || s == T || sym_is(s, NV(star_
 
 static int text_cl(L op, nview name) { return SYMBOLP(op) && NV_EQ(SYM_NV(op), name) && SYM_HOME(op) == pkg_cl; }
 
+static L *text_host_tab;
+static size_t text_host_cap;
+static L text_host_sym = ABSENT, text_host_head = ABSENT;
+static int text_host_rooted;
+
+static void text_host_mark(void)
+{
+	size_t i;
+	gc_mark(text_host_sym);
+	gc_mark(text_host_head);
+	for (i = 0; i < text_host_cap; i++)
+		if (text_host_tab[i] != ABSENT)
+			gc_mark(text_host_tab[i]);
+}
+
 static int text_host_p(L op)
 {
-	L l;
+	L head, l;
+	size_t mask, s;
 	if (!SYMBOLP(op))
 		return 0;
-	for (l = core_value("*CTIL-TEXT-HOSTS*"); CONSP(l); l = CDR(l))
-		if (CAR(l) == op)
+	if (text_host_sym == ABSENT) {
+		text_host_sym = sym_in("CORE", "*CTIL-TEXT-HOSTS*");
+		if (text_host_sym == ABSENT)
+			return 0;
+	}
+	if (!(SYM_FLAGS(text_host_sym) & SF_BOUND))
+		return 0;
+	head = SYM_VALUE(text_host_sym);
+	if (!CONSP(head))
+		return 0;
+	if (head != text_host_head) {
+		size_t n = 0, cap = 32, i;
+		for (l = head; CONSP(l); l = CDR(l))
+			n++;
+		while (cap < n * 2 + 8)
+			cap *= 2;
+		if (cap > text_host_cap) {
+			free(text_host_tab);
+			text_host_tab = malloc(cap * sizeof *text_host_tab);
+			if (!text_host_tab) {
+				fputs("ctil: out of memory\n", stderr);
+				exit(2);
+			}
+			text_host_cap = cap;
+		}
+		for (i = 0; i < text_host_cap; i++)
+			text_host_tab[i] = ABSENT;
+		mask = text_host_cap - 1;
+		for (l = head; CONSP(l); l = CDR(l)) {
+			L k = CAR(l);
+			s = sym_hash_l(k) & mask;
+			while (text_host_tab[s] != ABSENT && text_host_tab[s] != k)
+				s = (s + 1) & mask;
+			text_host_tab[s] = k;
+		}
+		text_host_head = head;
+		if (!text_host_rooted) {
+			text_host_rooted = 1;
+			gc_root_fn(text_host_mark);
+		}
+	}
+	mask = text_host_cap - 1;
+	s = sym_hash_l(op) & mask;
+	for (;;) {
+		L k = text_host_tab[s];
+		if (k == ABSENT)
+			return 0;
+		if (k == op)
 			return 1;
-	return 0;
+		s = (s + 1) & mask;
+	}
 }
 
 /* an output form that a run takes: 1 */
@@ -8928,9 +9206,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		return flt_arith(v, cnt, '/', form);
 	}
 	if (NV_EQ(nv, NV(1_plus)))
-		return lw(c, list3(intern("+"), car(a), mk_int64(1)), want);
+		return lw(c, list3(S_LW_ADD, car(a), mk_int64(1)), want);
 	if (NV_EQ(nv, NV(1_minus)))
-		return lw(c, list3(intern("-"), car(a), mk_int64(1)), want);
+		return lw(c, list3(S_LW_SUB, car(a), mk_int64(1)), want);
 	if (NV_EQ(nv, NV(LOGAND)) || NV_EQ(nv, NV(LOGIOR)) || NV_EQ(nv, NV(LOGXOR))) {
 		int cnt, i;
 		cv *v;
@@ -9271,15 +9549,15 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(gt_eq)))
 		return lw_compare(c, form, ">=");
 	if (NV_EQ(nv, NV(ZEROP)))
-		return lw(c, list3(intern("="), car(a), mk_int64(0)), want);
+		return lw(c, list3(S_LW_NUMEQ, car(a), mk_int64(0)), want);
 	if (NV_EQ(nv, NV(PLUSP)))
-		return lw(c, list3(intern(">"), car(a), mk_int64(0)), want);
+		return lw(c, list3(S_LW_GT, car(a), mk_int64(0)), want);
 	if (NV_EQ(nv, NV(MINUSP)))
-		return lw(c, list3(intern("<"), car(a), mk_int64(0)), want);
+		return lw(c, list3(S_LW_LT, car(a), mk_int64(0)), want);
 	if (NV_EQ(nv, NV(ODDP)))
-		return lw(c, list3(intern("LOGBITP"), mk_int64(0), car(a)), want);
+		return lw(c, list3(S_LW_LOGBITP, mk_int64(0), car(a)), want);
 	if (NV_EQ(nv, NV(EVENP)))
-		return lw(c, list2(intern("NOT"), list3(intern("LOGBITP"), mk_int64(0), car(a))), want);
+		return lw(c, list2(S_LW_NOT, list3(S_LW_LOGBITP, mk_int64(0), car(a))), want);
 	if (NV_EQ(nv, NV(NOT)) || NV_EQ(nv, NV(NULL))) {
 		cv x = lw(c, car(a), 1);
 		if (x.t->k == LT_BOOL || x.t->k == LT_NIL)
@@ -9602,7 +9880,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		req = nreverse(req);
 		{
 			/* lower via a positional twin of the function */
-			L twin_name = getprop(fsym, "%POSITIONAL-TWIN");
+			L twin_name = getprop_sym(fsym, S_P_POSITIONAL_TWIN);
 			if (twin_name == NIL) {
 				L clo = obj_clone(fn);
 				char buf[600];
@@ -9613,7 +9891,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 				SYM_FLAGS(twin_name) |= SF_FBOUND;
 				{
 					L pl = SYM_PLIST(fsym);
-					SYM_PLIST(fsym) = cons(intern("%POSITIONAL-TWIN"), cons(twin_name, pl));
+					SYM_PLIST(fsym) = cons(S_P_POSITIONAL_TWIN, cons(twin_name, pl));
 				}
 			}
 			return lw_call(c, twin_name, CDR(a), form);
@@ -9867,19 +10145,80 @@ static lt *type_of_value(L v, L form)
 	ctil_error(form, "declaim the type of this global: its value has no default runtime type");
 }
 
+typedef struct {
+	L key; /* ABSENT = empty */
+	gvar *val;
+} gvar_slot;
+
+static gvar_slot *gvar_ht;
+static size_t gvar_ht_cap, gvar_ht_n;
+
+static gvar *gvar_ht_find(L sym)
+{
+	size_t mask, s;
+	if (!gvar_ht_cap)
+		return NULL;
+	mask = gvar_ht_cap - 1;
+	s = sym_hash_l(sym) & mask;
+	for (;;) {
+		L k = gvar_ht[s].key;
+		if (k == ABSENT)
+			return NULL;
+		if (k == sym)
+			return gvar_ht[s].val;
+		s = (s + 1) & mask;
+	}
+}
+
+static void gvar_ht_put(L sym, gvar *g)
+{
+	size_t mask, s;
+	if ((gvar_ht_n + 1) * 2 > gvar_ht_cap) {
+		size_t ncap = gvar_ht_cap ? gvar_ht_cap * 2 : 256, i;
+		gvar_slot *nt = malloc(ncap * sizeof *nt);
+		if (!nt) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		for (i = 0; i < ncap; i++) {
+			nt[i].key = ABSENT;
+			nt[i].val = NULL;
+		}
+		mask = ncap - 1;
+		for (i = 0; i < gvar_ht_cap; i++)
+			if (gvar_ht[i].key != ABSENT) {
+				s = sym_hash_l(gvar_ht[i].key) & mask;
+				while (nt[s].key != ABSENT)
+					s = (s + 1) & mask;
+				nt[s] = gvar_ht[i];
+			}
+		free(gvar_ht);
+		gvar_ht = nt;
+		gvar_ht_cap = ncap;
+	}
+	mask = gvar_ht_cap - 1;
+	s = sym_hash_l(sym) & mask;
+	while (gvar_ht[s].key != ABSENT && gvar_ht[s].key != sym)
+		s = (s + 1) & mask;
+	if (gvar_ht[s].key == ABSENT)
+		gvar_ht_n++;
+	gvar_ht[s].key = sym;
+	gvar_ht[s].val = g;
+}
+
 static gvar *get_gvar(L sym, L form)
 {
 	gvar *g;
 	L ty;
-	for (g = gvars; g; g = g->next)
-		if (g->sym == sym)
-			return g;
+	g = gvar_ht_find(sym);
+	if (g)
+		return g;
 	if (!(SYM_FLAGS(sym) & SF_BOUND))
 		ctil_error(form, "global %s has no value", SYM_NAME(sym));
 	g = ctil_alloc(sizeof *g);
 	g->sym = sym;
 	g->cname = mangle("g_", sym);
-	ty = getprop(sym, "%TYPE");
+	ty = getprop_sym(sym, S_P_TYPE);
 	/* a declared SIMPLE-VECTOR (its elements of type T) takes its element type from the value */
 	if (CONSP(ty) && sym_is(CAR(ty), NV(SIMPLE_VECTOR))) {
 		g->t = type_of_value(SYM_VALUE(sym), form);
@@ -9893,7 +10232,69 @@ static gvar *get_gvar(L sym, L form)
 		need_struct(g->t->elem->sname);
 	g->next = gvars;
 	gvars = g;
+	gvar_ht_put(sym, g);
 	return g;
+}
+
+typedef struct {
+	L key; /* ABSENT = empty */
+	sdef *val;
+} sdef_slot;
+
+static sdef_slot *sdef_ht;
+static size_t sdef_ht_cap, sdef_ht_n;
+
+static sdef *sdef_ht_find(L name)
+{
+	size_t mask, s;
+	if (!sdef_ht_cap)
+		return NULL;
+	mask = sdef_ht_cap - 1;
+	s = sym_hash_l(name) & mask;
+	for (;;) {
+		L k = sdef_ht[s].key;
+		if (k == ABSENT)
+			return NULL;
+		if (k == name)
+			return sdef_ht[s].val;
+		s = (s + 1) & mask;
+	}
+}
+
+static void sdef_ht_put(L name, sdef *d)
+{
+	size_t mask, s;
+	if ((sdef_ht_n + 1) * 2 > sdef_ht_cap) {
+		size_t ncap = sdef_ht_cap ? sdef_ht_cap * 2 : 128, i;
+		sdef_slot *nt = malloc(ncap * sizeof *nt);
+		if (!nt) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		for (i = 0; i < ncap; i++) {
+			nt[i].key = ABSENT;
+			nt[i].val = NULL;
+		}
+		mask = ncap - 1;
+		for (i = 0; i < sdef_ht_cap; i++)
+			if (sdef_ht[i].key != ABSENT) {
+				s = sym_hash_l(sdef_ht[i].key) & mask;
+				while (nt[s].key != ABSENT)
+					s = (s + 1) & mask;
+				nt[s] = sdef_ht[i];
+			}
+		free(sdef_ht);
+		sdef_ht = nt;
+		sdef_ht_cap = ncap;
+	}
+	mask = sdef_ht_cap - 1;
+	s = sym_hash_l(name) & mask;
+	while (sdef_ht[s].key != ABSENT && sdef_ht[s].key != name)
+		s = (s + 1) & mask;
+	if (sdef_ht[s].key == ABSENT)
+		sdef_ht_n++;
+	sdef_ht[s].key = name;
+	sdef_ht[s].val = d;
 }
 
 static void need_struct(L name)
@@ -9901,17 +10302,17 @@ static void need_struct(L name)
 	sdef *d;
 	L slots, s;
 	int i;
-	for (d = sdefs; d; d = d->next)
-		if (d->name == name)
-			return;
+	if (sdef_ht_find(name))
+		return;
 	d = ctil_alloc(sizeof *d);
 	d->name = name;
 	d->next = sdefs;
 	sdefs = d;
+	sdef_ht_put(name, d);
 	/* dependencies first: parent and embedded structs */
 	if (struct_parent(name) != NIL)
 		need_struct(struct_parent(name));
-	slots = getprop(name, "%STRUCT-OWN-SLOTS");
+	slots = getprop_sym(name, S_P_STRUCT_OWN_SLOTS);
 	for (s = slots; CONSP(s); s = CDR(s)) {
 		lt *t = lt_parse(car(CDR(CDR(CAR(s)))), CAR(s));
 		if (t && t->k == LT_STRUCT)
@@ -10087,11 +10488,90 @@ static int elt_same(L v, size_t i, size_t j, lt *t)
 /* a value every leaf of which is zero: C takes one {0} for such a value, which no compiler
    asks for more braces around (an all-zero vector of structs asked for them, and -Werror makes
    the request an error) */
+typedef struct {
+	lt *t;
+	const char *fname;
+} slayout_slot;
+
+typedef struct {
+	L sname; /* ABSENT = empty */
+	L parent;
+	int np;
+	int nslots;
+	slayout_slot *slots;
+} slayout;
+
+static slayout *slayout_ht;
+static size_t slayout_cap, slayout_n;
+
+static slayout *get_slayout(L sname)
+{
+	size_t mask, s;
+	if (slayout_cap) {
+		mask = slayout_cap - 1;
+		s = sym_hash_l(sname) & mask;
+		for (;;) {
+			L k = slayout_ht[s].sname;
+			if (k == ABSENT)
+				break;
+			if (k == sname)
+				return &slayout_ht[s];
+			s = (s + 1) & mask;
+		}
+	}
+	if ((slayout_n + 1) * 2 > slayout_cap) {
+		size_t ncap = slayout_cap ? slayout_cap * 2 : 128, i;
+		slayout *nt = malloc(ncap * sizeof *nt);
+		if (!nt) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		for (i = 0; i < ncap; i++) {
+			nt[i].sname = ABSENT;
+			nt[i].slots = NULL;
+		}
+		mask = ncap - 1;
+		for (i = 0; i < slayout_cap; i++)
+			if (slayout_ht[i].sname != ABSENT) {
+				s = sym_hash_l(slayout_ht[i].sname) & mask;
+				while (nt[s].sname != ABSENT)
+					s = (s + 1) & mask;
+				nt[s] = slayout_ht[i];
+			}
+		free(slayout_ht);
+		slayout_ht = nt;
+		slayout_cap = ncap;
+	}
+	{
+		L slots = struct_slots(sname), parent = struct_parent(sname), sl;
+		int np = parent != NIL ? list_length(struct_slots(parent)) : 0;
+		int nslots = list_length(slots), i;
+		slayout_slot *arr = ctil_alloc(sizeof *arr * (size_t)(nslots ? nslots : 1));
+		for (i = 0, sl = slots; CONSP(sl); sl = CDR(sl), i++) {
+			arr[i].t = lt_parse(car(CDR(CDR(CAR(sl)))), CAR(sl));
+			arr[i].fname = i >= np ? mangle("f_", car(CAR(sl))) : NULL;
+		}
+		mask = slayout_cap - 1;
+		s = sym_hash_l(sname) & mask;
+		while (slayout_ht[s].sname != ABSENT)
+			s = (s + 1) & mask;
+		slayout_ht[s].sname = sname;
+		slayout_ht[s].parent = parent;
+		slayout_ht[s].np = np;
+		slayout_ht[s].nslots = nslots;
+		slayout_ht[s].slots = arr;
+		slayout_n++;
+		return &slayout_ht[s];
+	}
+}
+
 static int value_zero(L v, lt *t)
 {
 	size_t i;
 	switch (t->k) {
 	case LT_INT:
+		if (IMMP(v))
+			return v == CTIL_IMM_BIT;
 		return INTP(v) && iv_sign(INT_IV(v)) == 0;
 	case LT_BOOL:
 		return v == NIL;
@@ -10128,12 +10608,13 @@ static int value_zero(L v, lt *t)
 				return 0;
 		return 1;
 	case LT_STRUCT: {
-		L sl;
-		int i = 0;
+		slayout *ly;
+		int i;
 		if (KIND(v) != K_STRUCT)
 			return 0;
-		for (sl = struct_slots(t->sname); CONSP(sl); sl = CDR(sl), i++)
-			if (!value_zero(STRUCT_SLOTS(v)[i], lt_parse(car(CDR(CDR(CAR(sl)))), CAR(sl))))
+		ly = get_slayout(t->sname);
+		for (i = 0; i < ly->nslots; i++)
+			if (!value_zero(STRUCT_SLOTS(v)[i], ly->slots[i].t))
 				return 0;
 		return 1;
 	}
@@ -10205,7 +10686,7 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 	case LT_INT:
 		if (!INTP(v) || is_wide_t(t))
 			return -1;
-		if (iv_sign(INT_IV(v)) == 0)
+		if (v == CTIL_IMM_BIT || (!IMMP(v) && iv_sign(INT_IV(v)) == 0))
 			return count;
 		if (count >= GZERO_MAX)
 			return -1;
@@ -10233,28 +10714,28 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 		return count + 1;
 	}
 	case LT_STRUCT: {
-		L slots, parent, sl;
-		int np, i;
+		slayout *ly;
+		int i;
 		if (sname == ABSENT)
 			sname = t->sname;
 		if (KIND(v) != K_STRUCT)
 			return -1;
-		slots = struct_slots(sname), parent = struct_parent(sname);
-		np = parent != NIL ? list_length(struct_slots(parent)) : 0;
-		if (parent != NIL) {
+		ly = get_slayout(sname);
+		if (ly->parent != NIL) {
 			/* the parent's part, from the first slots: SNAME, not V's type, says the layout */
-			count = gzero_stores(b, fmt("%s.base", lhs), v, t, parent, count, form);
+			count = gzero_stores(b, fmt("%s.base", lhs), v, t, ly->parent, count, form);
 			if (count < 0)
 				return -1;
 		}
-		for (i = 0, sl = slots; CONSP(sl); sl = CDR(sl), i++) {
-			lt *st;
-			L sv;
-			if (i < np)
+		for (i = ly->np; i < ly->nslots; i++) {
+			lt *st = ly->slots[i].t;
+			L sv = STRUCT_SLOTS(v)[i];
+			/* fast-skip zero scalar slots without fmt() allocation */
+			if (st->k == LT_INT && sv == CTIL_IMM_BIT && !is_wide_t(st))
 				continue;
-			st = lt_parse(car(CDR(CDR(CAR(sl)))), CAR(sl));
-			sv = STRUCT_SLOTS(v)[i];
-			count = gzero_stores(b, fmt("%s.%s", lhs, mangle("f_", car(CAR(sl)))), sv, st,
+			if (st->k == LT_BOOL && sv == NIL)
+				continue;
+			count = gzero_stores(b, fmt("%s.%s", lhs, ly->slots[i].fname), sv, st,
 					     st->k == LT_STRUCT ? st->sname : ABSENT, count, form);
 			if (count < 0)
 				return -1;
@@ -10327,6 +10808,36 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 				for (; i < j; i++) {
 					count = gzero_stores(b, fmt("%s[%ld]", lhs, i), arr_ref(v, (size_t)i), t->elem,
 							     ABSENT, count, form);
+					if (count < 0)
+						return -1;
+				}
+			}
+			return count;
+		}
+		if (KIND(v) == K_VEC && t->elem->k == LT_INT && !is_wide_t(t->elem)) {
+			const L *vp = VEC_P(v);
+			for (i = 0; i < n; i = j) {
+				if (vp[i] == CTIL_IMM_BIT) {
+					for (j = i + 1; j < n && vp[j] == CTIL_IMM_BIT; j++)
+						;
+					continue;
+				}
+				for (j = i + 1; j < n && leaf_same(vp[i], vp[j], t->elem); j++)
+					;
+				if (j - i > 1 && elt_zero(v, (size_t)i, t->elem))
+					continue;
+				if (j - i >= GZERO_RUN) {
+					if (count >= GZERO_MAX)
+						return -1;
+					sb_printf(b, "\tfor (size_t i = %ld; i < %ld; i++)\n\t\t%s[i] = ", i, j, lhs);
+					emit_init(b, vp[i], t->elem, form);
+					sb_add(b, ";\n");
+					count++;
+					continue;
+				}
+				for (; i < j; i++) {
+					count = gzero_stores(b, fmt("%s[%ld]", lhs, i), vp[i], t->elem, ABSENT, count,
+							     form);
 					if (count < 0)
 						return -1;
 				}
@@ -10532,6 +11043,19 @@ static void emit_engine(FILE *out, const char *engine, L *syms, L *cnames, spec 
 
 void lower_program(FILE *out, const char *resolutes, const char *engine)
 {
+	lower_syms_init();
+	host_tab_sym = ABSENT;
+	host_tab_head = ABSENT;
+	text_host_sym = ABSENT;
+	text_host_head = ABSENT;
+	if (slayout_cap) {
+		size_t si;
+		for (si = 0; si < slayout_cap; si++) {
+			slayout_ht[si].sname = ABSENT;
+			slayout_ht[si].slots = NULL;
+		}
+		slayout_n = 0;
+	}
 	L entries = (lowering_engine = engine, program_entries(engine)), e;
 	sbuf wrappers = {0, 0, 0}, wprotos = {0, 0, 0}, ginit = {0, 0, 0};
 	spec *s;
@@ -10729,12 +11253,20 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	/* PFX -> "<prefix>_" */
 	rewind(out);
 	{
-		int ch;
-		while ((ch = getc(out)) != EOF) {
-			if (ch == PFX[0])
-				fprintf(final, "%s_", ctil_prefix);
-			else
-				putc(ch, final);
+		unsigned char buf[65536];
+		size_t plen = strlen(ctil_prefix);
+		size_t got;
+		while ((got = fread(buf, 1, sizeof buf, out)) > 0) {
+			unsigned char *p = buf, *end = buf + got, *hit;
+			while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
+				if (hit > p)
+					fwrite(p, 1, (size_t)(hit - p), final);
+				fwrite(ctil_prefix, 1, plen, final);
+				fputc('_', final);
+				p = hit + 1;
+			}
+			if (p < end)
+				fwrite(p, 1, (size_t)(end - p), final);
 		}
 	}
 	fclose(out);

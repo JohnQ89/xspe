@@ -660,10 +660,18 @@ DEF(p_integer_length)
 
 static iv low_mask(int size, L form)
 {
-	int ovf = 0;
+	iv r;
+	int full, rem, i;
 	if (size < 0 || size > 510)
 		ctil_error(form, "byte size %d out of range", size);
-	return iv_sub(iv_shl(iv_from_i64(1), size, &ovf), iv_from_i64(1), &ovf);
+	memset(&r, 0, sizeof r);
+	full = size >> 6;
+	rem = size & 63;
+	for (i = 0; i < full; i++)
+		r.w[i] = ~(uint64_t)0;
+	if (rem)
+		r.w[full] = ((uint64_t)1 << rem) - 1;
+	return r;
 }
 
 /* byte specifiers are (size . position) conses */
@@ -671,33 +679,94 @@ DEF(p_byte) { return cons(A0, A1); }
 DEF(p_byte_size) { return car(A0); }
 DEF(p_byte_position) { return cdr(A0); }
 
-DEF(p_ldb)
+L btil_ldb3(L sz_o, L pos_o, L x, L form)
 {
-	L bs = A0, x = A1;
-	int size = small_int(car(bs), form), pos = small_int(cdr(bs), form);
-	if (IMMP(x) && size >= 0 && size <= 31 && pos >= 0) {
+	int size = small_int(sz_o, form), pos = small_int(pos_o, form);
+	if (size < 0 || size > 510)
+		ctil_error(form, "byte size %d out of range", size);
+	if (IMMP(x) && size <= 31 && pos >= 0) {
 		uint32_t v = pos >= 31 ? 0u : ((x & CTIL_HANDLE_MASK) >> pos);
 		uint32_t m = size == 31 ? 0x7FFFFFFFu : ((1u << size) - 1u);
 		return CTIL_IMM_BIT | (v & m);
 	}
+	if (size == 0) {
+		if (!INTP(x))
+			int_arg(x, form);
+		return CTIL_IMM_BIT;
+	}
+	if (size <= 64 && pos >= 0 && INTP(x)) {
+		uint64_t val;
+		if (IMMP(x)) {
+			uint64_t u = (uint64_t)(x & CTIL_HANDLE_MASK);
+			val = pos >= 31 ? 0 : (u >> pos);
+		} else {
+			const iv *vp = &g_objs.i.v[H_IDX(x)];
+			int ws = pos >> 6, bs = pos & 63;
+			uint64_t ext = (vp->w[IV_WORDS - 1] >> 63) ? ~(uint64_t)0 : 0;
+			uint64_t lo = ws < IV_WORDS ? vp->w[ws] : ext;
+			if (bs == 0) {
+				val = lo;
+			} else {
+				uint64_t hi = ws + 1 < IV_WORDS ? vp->w[ws + 1] : ext;
+				val = (lo >> bs) | (hi << (64 - bs));
+			}
+		}
+		if (size < 64)
+			val &= ((uint64_t)1 << size) - 1;
+		return mk_int_u64(val);
+	}
 	return mk_int(iv_and(iv_sar(int_arg(x, form), pos), low_mask(size, form)));
 }
 
-DEF(p_dpb)
+DEF(p_ldb)
 {
-	L bs = A1, nv_o = A0, x = A2;
-	int size = small_int(car(bs), form), pos = small_int(cdr(bs), form), ovf = 0;
-	if (IMMP(nv_o) && IMMP(x) && size >= 0 && pos >= 0 && size + pos <= 31) {
+	L bs = A0;
+	return btil_ldb3(car(bs), cdr(bs), A1, form);
+}
+
+L btil_dpb4(L nv_o, L sz_o, L pos_o, L x, L form)
+{
+	int size = small_int(sz_o, form), pos = small_int(pos_o, form), ovf = 0;
+	if (size < 0 || size > 510)
+		ctil_error(form, "byte size %d out of range", size);
+	if (size == 0) {
+		if (!INTP(nv_o))
+			int_arg(nv_o, form);
+		if (!INTP(x))
+			int_arg(x, form);
+		return x;
+	}
+	if (IMMP(nv_o) && IMMP(x) && pos >= 0 && size + pos <= 31) {
 		uint32_t m = size == 31 ? 0x7FFFFFFFu : ((1u << size) - 1u);
 		uint32_t ins = ((nv_o & CTIL_HANDLE_MASK) & m) << pos;
 		uint32_t res = ((x & CTIL_HANDLE_MASK) & ~(m << pos)) | ins;
 		return CTIL_IMM_BIT | res;
+	}
+	if (pos >= 0 && size <= 64 && pos + size <= 64 && INTP(nv_o) && INTP(x)) {
+		uint64_t nv_lo = IMMP(nv_o) ? (uint64_t)(nv_o & CTIL_HANDLE_MASK) : g_objs.i.v[H_IDX(nv_o)].w[0];
+		uint64_t mask = size == 64 ? ~(uint64_t)0 : (((uint64_t)1 << size) - 1);
+		uint64_t pmask = mask << pos;
+		uint64_t ins = (nv_lo & mask) << pos;
+		if (IMMP(x)) {
+			uint64_t res = (((uint64_t)(x & CTIL_HANDLE_MASK)) & ~pmask) | ins;
+			return mk_int_u64(res);
+		} else {
+			iv r = g_objs.i.v[H_IDX(x)];
+			r.w[0] = (r.w[0] & ~pmask) | ins;
+			return mk_int(r);
+		}
 	}
 	{
 		iv m = iv_shl(low_mask(size, form), pos, &ovf);
 		iv nv = iv_shl(int_arg(nv_o, form), pos, &ovf);
 		return mk_int(iv_or(iv_and(int_arg(x, form), iv_not(m)), iv_and(nv, m)));
 	}
+}
+
+DEF(p_dpb)
+{
+	L bs = A1;
+	return btil_dpb4(A0, car(bs), cdr(bs), A2, form);
 }
 
 /* ---- equality ----------------------------------------------------------- */

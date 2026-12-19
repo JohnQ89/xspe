@@ -136,9 +136,17 @@ static int is_min(iv a)
 
 iv iv_neg(iv a, int *ovf)
 {
+	iv r;
+	uint64_t c = 1;
+	int i;
 	if (is_min(a))
 		*ovf = 1;
-	return uadd(iv_not(a), iv_from_u64(1));
+	for (i = 0; i < W; i++) {
+		uint64_t t = ~a.w[i] + c;
+		c = t < c;
+		r.w[i] = t;
+	}
+	return r;
 }
 
 iv iv_add(iv a, iv b, int *ovf)
@@ -151,7 +159,16 @@ iv iv_add(iv a, iv b, int *ovf)
 
 iv iv_sub(iv a, iv b, int *ovf)
 {
-	iv r = uadd(uadd(a, iv_not(b)), iv_from_u64(1));
+	iv r;
+	uint64_t borrow = 0;
+	int i;
+	for (i = 0; i < W; i++) {
+		uint64_t bi = b.w[i];
+		uint64_t t = a.w[i] - bi;
+		uint64_t b1 = a.w[i] < bi;
+		r.w[i] = t - borrow;
+		borrow = b1 + (t < borrow);
+	}
 	if (TOP(a) != TOP(b) && TOP(r) != TOP(a))
 		*ovf = 1;
 	return r;
@@ -164,6 +181,7 @@ static iv uabs(iv a)
 }
 
 /* 64x64 -> 128 */
+#if !defined(__SIZEOF_INT128__)
 static void mul64(uint64_t a, uint64_t b, uint64_t *lo, uint64_t *hi)
 {
 	uint64_t a0 = a & 0xffffffffu, a1 = a >> 32;
@@ -173,26 +191,54 @@ static void mul64(uint64_t a, uint64_t b, uint64_t *lo, uint64_t *hi)
 	*lo = (p00 & 0xffffffffu) | (mid << 32);
 	*hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
 }
+#endif
 
 iv iv_mul(iv a, iv b, int *ovf)
 {
 	int neg = TOP(a) != TOP(b), i, j, o = 0;
+	int nx = W - 1, ny = W - 1;
 	iv x = uabs(a), y = uabs(b), r;
 	uint64_t prod[2 * W];
+	while (nx > 0 && !x.w[nx])
+		nx--;
+	while (ny > 0 && !y.w[ny])
+		ny--;
+	if (nx == 0 && ny == 0) {
+		uint64_t lo, hi;
+#if defined(__SIZEOF_INT128__)
+		__uint128_t p = (__uint128_t)x.w[0] * y.w[0];
+		lo = (uint64_t)p;
+		hi = (uint64_t)(p >> 64);
+#else
+		mul64(x.w[0], y.w[0], &lo, &hi);
+#endif
+		memset(&r, 0, sizeof r);
+		r.w[0] = lo;
+		r.w[1] = hi;
+		return neg ? iv_neg(r, &o) : r;
+	}
 	memset(prod, 0, sizeof prod);
-	for (i = 0; i < W; i++) {
-		uint64_t carry = 0;
-		for (j = 0; j < W; j++) {
+	for (i = 0; i <= nx; i++) {
+		uint64_t xi = x.w[i], carry = 0;
+		if (!xi)
+			continue;
+		for (j = 0; j <= ny; j++) {
+#if defined(__SIZEOF_INT128__)
+			__uint128_t p = (__uint128_t)xi * y.w[j] + prod[i + j] + carry;
+			prod[i + j] = (uint64_t)p;
+			carry = (uint64_t)(p >> 64);
+#else
 			uint64_t lo, hi, t;
-			mul64(x.w[i], y.w[j], &lo, &hi);
+			mul64(xi, y.w[j], &lo, &hi);
 			t = prod[i + j] + lo;
 			hi += t < lo;
 			t += carry;
 			hi += t < carry;
 			prod[i + j] = t;
 			carry = hi;
+#endif
 		}
-		prod[i + W] += carry;
+		prod[i + ny + 1] += carry;
 	}
 	for (i = W; i < 2 * W; i++)
 		if (prod[i])
@@ -228,21 +274,45 @@ static void udivmod(iv n, iv d, iv *q, iv *r)
 	memset(r, 0, sizeof *r);
 	while (top > 0 && !n.w[top])
 		top--;
+	if (top == 0 && !n.w[0])
+		return;
 	for (i = 1; i < W; i++)
-		if (d.w[i])
+		if (d.w[i]) {
 			small = 0;
+			break;
+		}
 	/* a dividend and a divisor of one word each by the machine's division (most of what a build divides), and
-	 * the bits above the dividend's highest word not shifted in one at a time: they are zeros */
+	 * a multi-word dividend by a one-word divisor one word at a time when 128-bit division is available */
 	if (top == 0 && small) {
 		q->w[0] = n.w[0] / d.w[0];
 		r->w[0] = n.w[0] % d.w[0];
 		return;
 	}
-	for (i = 64 * top + 63; i >= 0; i--) {
+#if defined(__SIZEOF_INT128__)
+	if (small) {
+		uint64_t dv = d.w[0], rem = 0;
+		for (i = top; i >= 0; i--) {
+			__uint128_t cur = ((__uint128_t)rem << 64) | n.w[i];
+			q->w[i] = (uint64_t)(cur / dv);
+			rem = (uint64_t)(cur % dv);
+		}
+		r->w[0] = rem;
+		return;
+	}
+#endif
+	for (i = 64 * top + (63 - CLZ64(n.w[top])); i >= 0; i--) {
 		*r = ushl1(*r, (int)((n.w[i / 64] >> (i % 64)) & 1));
 		*q = ushl1(*q, 0);
 		if (ucmp(*r, d) >= 0) {
-			*r = uadd(*r, uadd(iv_not(d), iv_from_u64(1)));
+			uint64_t borrow = 0;
+			int k;
+			for (k = 0; k < W; k++) {
+				uint64_t dk = d.w[k];
+				uint64_t t = r->w[k] - dk;
+				uint64_t b1 = r->w[k] < dk;
+				r->w[k] = t - borrow;
+				borrow = b1 + (t < borrow);
+			}
 			q->w[0] |= 1;
 		}
 	}
@@ -313,7 +383,8 @@ iv iv_sar(iv a, int n)
 iv iv_shl(iv a, int n, int *ovf)
 {
 	iv r;
-	int i, ws = n / 64, bs = n % 64;
+	int i, ws = n / 64, bs = n % 64, k, fw, fb;
+	uint64_t ext;
 	if (n == 0)
 		return a;
 	if (n >= 64 * W) {
@@ -326,8 +397,20 @@ iv iv_shl(iv a, int n, int *ovf)
 		uint64_t lo = i - ws - 1 >= 0 ? a.w[i - ws - 1] : 0;
 		r.w[i] = bs ? (hi << bs) | (lo >> (64 - bs)) : hi;
 	}
-	if (!iv_eq(iv_sar(r, n), a))
+	/* overflow iff any shifted-out bit differs from the new sign bit */
+	ext = TOP(r) ? ~(uint64_t)0 : 0;
+	k = 64 * W - n;
+	fw = k / 64;
+	fb = k % 64;
+	if ((a.w[fw] >> fb) != (ext >> fb)) {
 		*ovf = 1;
+	} else {
+		for (i = fw + 1; i < W; i++)
+			if (a.w[i] != ext) {
+				*ovf = 1;
+				break;
+			}
+	}
 	return r;
 }
 

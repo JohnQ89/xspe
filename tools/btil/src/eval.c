@@ -964,18 +964,33 @@ static L eval_expand_type(L spec)
 
 static int int_range_ok(L val, L lo, L hi)
 {
+	int lo_star, hi_star;
 	iv v;
 	if (!INTP(val))
 		return 0;
+	lo_star = eval_sym_is(lo, NV(star));
+	hi_star = eval_sym_is(hi, NV(star));
+	if (lo_star && hi_star)
+		return 1;
+	if (IMMP(val)) {
+		uint32_t u = val & CTIL_HANDLE_MASK;
+		int lo_ok = lo_star || (IMMP(lo) && u >= (lo & CTIL_HANDLE_MASK));
+		int hi_ok = hi_star || (IMMP(hi) && u <= (hi & CTIL_HANDLE_MASK));
+		if (lo_ok && hi_ok)
+			return 1;
+		if ((!lo_star && IMMP(lo) && u < (lo & CTIL_HANDLE_MASK)) ||
+		    (!hi_star && IMMP(hi) && u > (hi & CTIL_HANDLE_MASK)))
+			return 0;
+	}
 	v = INT_IV(val);
-	if (!eval_sym_is(lo, NV(star))) {
+	if (!lo_star) {
 		if (CONSP(lo)) {
 			if (!INTP(CAR(lo)) || iv_cmp(v, INT_IV(CAR(lo))) <= 0)
 				return 0;
 		} else if (!INTP(lo) || iv_cmp(v, INT_IV(lo)) < 0)
 			return 0;
 	}
-	if (!eval_sym_is(hi, NV(star))) {
+	if (!hi_star) {
 		if (CONSP(hi)) {
 			if (!INTP(CAR(hi)) || iv_cmp(v, INT_IV(CAR(hi))) >= 0)
 				return 0;
@@ -1025,13 +1040,27 @@ static int val_has_type(L val, L spec, L form)
 		return int_range_ok(val, lo, hi);
 	}
 	if (NV_EQ(nv, NV(FIXNUM)))
-		return INTP(val) && iv_length(INT_IV(val)) <= 62;
+		return IMMP(val) || (INTP(val) && iv_length(INT_IV(val)) <= 62);
 	if (NV_EQ(nv, NV(BIT)))
-		return INTP(val) && !iv_negp(INT_IV(val)) && iv_length(INT_IV(val)) <= 1;
+		return IMMP(val) ? (val & CTIL_HANDLE_MASK) <= 1u
+				 : (INTP(val) && !iv_negp(INT_IV(val)) && iv_length(INT_IV(val)) <= 1);
 	if (NV_EQ(nv, NV(UNSIGNED_BYTE))) {
 		iv v;
 		if (!INTP(val))
 			return 0;
+		if (IMMP(val)) {
+			if (!CONSP(args) || eval_sym_is(CAR(args), NV(star)))
+				return 1;
+			{
+				L b = CAR(args);
+				if (IMMP(b)) {
+					uint32_t bits = b & CTIL_HANDLE_MASK;
+					if (bits >= 31u)
+						return 1;
+					return (val & CTIL_HANDLE_MASK) < (1u << bits);
+				}
+			}
+		}
 		v = INT_IV(val);
 		if (iv_negp(v))
 			return 0;
@@ -1049,6 +1078,21 @@ static int val_has_type(L val, L spec, L form)
 	if (NV_EQ(nv, NV(SIGNED_BYTE))) {
 		if (!INTP(val))
 			return 0;
+		if (IMMP(val)) {
+			if (!CONSP(args) || eval_sym_is(CAR(args), NV(star)))
+				return 1;
+			{
+				L b = CAR(args);
+				if (IMMP(b)) {
+					uint32_t bits = b & CTIL_HANDLE_MASK;
+					if (bits == 0u)
+						return 0;
+					if (bits >= 32u)
+						return 1;
+					return (val & CTIL_HANDLE_MASK) < (1u << (bits - 1u));
+				}
+			}
+		}
 		if (CONSP(args) && !eval_sym_is(CAR(args), NV(star))) {
 			L b = CAR(args);
 			int64_t bits;
@@ -1065,6 +1109,8 @@ static int val_has_type(L val, L spec, L form)
 		iv v;
 		if (!INTP(val) || !INTP(m))
 			return 0;
+		if (IMMP(val) && IMMP(m))
+			return val < m;
 		v = INT_IV(val);
 		return !iv_negp(v) && iv_cmp(v, INT_IV(m)) < 0;
 	}

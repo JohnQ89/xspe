@@ -354,21 +354,34 @@ static void push_mark(L o)
 	mark_stack[mark_sp++] = o;
 }
 
-/* O, an object in use, is marked (and what it holds after it) */
-void gc_mark(L o)
+#define GC_CHILD_KINDS \
+	((1u << K_CONS) | (1u << K_SYM) | (1u << K_FN) | (1u << K_VEC) | (1u << K_STRUCT) | (1u << K_HASH))
+
+static inline void gc_mark_inline(L o)
 {
+	int k;
 	box *b;
 	uint32_t i;
-	if (IMMP(o) || o == ABSENT || H_KIND(o) >= K_NKINDS)
+	if (IMMP(o) || o == ABSENT)
 		return;
-	if (in_estk(o))
+	k = H_KIND(o);
+	if (k >= K_NKINDS)
+		return;
+	if (k == K_CONS && in_estk(o))
 		estk_escaped(o);
-	b = &g_box[H_KIND(o)];
+	b = &g_box[k];
 	i = H_IDX(o);
 	if (i >= b->top || !BIT_GET(b->res, i) || BIT_GET(b->mark, i))
 		return;
 	BIT_SET(b->mark, i);
-	push_mark(o);
+	if ((GC_CHILD_KINDS >> k) & 1u)
+		push_mark(o);
+}
+
+/* O, an object in use, is marked (and what it holds after it) */
+void gc_mark(L o)
+{
+	gc_mark_inline(o);
 }
 
 static void trace(L o)
@@ -376,41 +389,56 @@ static void trace(L o)
 	size_t i;
 	switch (KIND(o)) {
 	case K_CONS:
-		gc_mark(CAR(o));
-		gc_mark(CDR(o));
+		for (;;) {
+			L d;
+			gc_mark_inline(CAR(o));
+			d = CDR(o);
+			if (IMMP(d) || d == ABSENT || H_KIND(d) != K_CONS) {
+				gc_mark_inline(d);
+				break;
+			}
+			if (in_estk(d))
+				estk_escaped(d);
+			{
+				box *b = &g_box[K_CONS];
+				uint32_t idx = H_IDX(d);
+				if (idx >= b->top || !BIT_GET(b->res, idx) || BIT_GET(b->mark, idx))
+					break;
+				BIT_SET(b->mark, idx);
+				o = d;
+			}
+		}
 		break;
 	case K_SYM:
-		gc_mark(SYM_VALUE(o));
-		gc_mark(SYM_FN(o));
-		gc_mark(SYM_PLIST(o));
-		gc_mark(SYM_KW(o));
+		gc_mark_inline(SYM_VALUE(o));
+		gc_mark_inline(SYM_FN(o));
+		gc_mark_inline(SYM_PLIST(o));
+		gc_mark_inline(SYM_KW(o));
 		break;
 	case K_FN:
-		gc_mark(FN_NAME(o));
-		gc_mark(FN_PARAMS(o));
-		gc_mark(FN_BODY(o));
-		gc_mark(FN_ENV(o));
-		gc_mark(FN_FENV(o));
-		gc_mark(FN_PKG(o));
+		gc_mark_inline(FN_NAME(o));
+		gc_mark_inline(FN_PARAMS(o));
+		gc_mark_inline(FN_BODY(o));
+		gc_mark_inline(FN_ENV(o));
+		gc_mark_inline(FN_FENV(o));
+		gc_mark_inline(FN_PKG(o));
 		if (FN_BC(o) != 0)
 			bc_mark_proto(FN_BC(o));
 		break;
 	case K_VEC:
 		for (i = 0; i < VEC_N(o); i++)
-			gc_mark(VEC_P(o)[i]);
-		break;
-	case K_PVEC: /* its elements are numbers, not handles: nothing to mark */
+			gc_mark_inline(VEC_P(o)[i]);
 		break;
 	case K_STRUCT:
-		gc_mark(STRUCT_TYPE(o));
+		gc_mark_inline(STRUCT_TYPE(o));
 		for (i = 0; i < STRUCT_N(o); i++)
-			gc_mark(STRUCT_SLOTS(o)[i]);
+			gc_mark_inline(STRUCT_SLOTS(o)[i]);
 		break;
 	case K_HASH:
 		for (i = 0; i < HASH_CAP(o); i++)
 			if (HASH_KEYS(o)[i] != ABSENT) {
-				gc_mark(HASH_KEYS(o)[i]);
-				gc_mark(HASH_VALS(o)[i]);
+				gc_mark_inline(HASH_KEYS(o)[i]);
+				gc_mark_inline(HASH_VALS(o)[i]);
 			}
 		break;
 	default:
@@ -540,21 +568,49 @@ static void gc_collect_inner(void)
 	 * kinds that own memory look at each one */
 	for (k = 0; k < K_NKINDS; k++) {
 		box *b = &g_box[k];
-		uint32_t w, nw = (b->top + 63) / 64;
-		for (w = b->first / 64; w < nw; w++) {
+		uint32_t w, nw = (b->top + 63) / 64, first_w = b->first / 64;
+		uint32_t first_free = UINT32_MAX, last_live_w = 0;
+		int any_live = 0;
+		for (w = first_w; w < nw; w++) {
 			uint64_t dead = b->res[w] & ~b->mark[w];
+			uint64_t live;
 			if (k == K_SYM && w == 0)
 				dead &= ~(uint64_t)2; /* ABSENT */
 			b->mark[w] = 0;
-			if (!dead)
-				continue;
-			b->res[w] &= ~dead;
-			b->used -= POPCOUNT64(dead);
-			if (owns_memory(k))
-				for (; dead; dead &= dead - 1)
-					finalize(H_MAKE(k, w * 64 + CTZ64(dead)));
+			if (dead) {
+				b->res[w] &= ~dead;
+				b->used -= POPCOUNT64(dead);
+				if (owns_memory(k))
+					for (; dead; dead &= dead - 1)
+						finalize(H_MAKE(k, w * 64 + CTZ64(dead)));
+			}
+			live = b->res[w];
+			if (live) {
+				last_live_w = w;
+				any_live = 1;
+			}
+			if (first_free == UINT32_MAX) {
+				uint64_t avail = ~live;
+				if (w == first_w)
+					avail &= (~(uint64_t)0 << (b->first & 63));
+				if (avail)
+					first_free = w * 64 + CTZ64(avail);
+			}
 		}
-		b->cur = b->first;
+		if (any_live) {
+			uint32_t nt = (last_live_w + 1) * 64;
+			if (nt > b->max)
+				nt = b->max;
+			if (nt < b->first)
+				nt = b->first;
+			if (nt < b->top)
+				b->top = nt;
+		} else if (b->first < b->top) {
+			b->top = b->first;
+		}
+		b->cur = (first_free != UINT32_MAX && first_free < b->max) ? first_free : b->top;
+		if (b->cur < b->first)
+			b->cur = b->first;
 		b->due = b->used + (b->max - b->used) / 2;
 	}
 	bc_post_gc();
@@ -635,17 +691,22 @@ static uint32_t slot_new(int k)
 	return i;
 }
 
-L obj_new(int kind)
+static inline uint32_t slot_alloc(int kind)
 {
 	uint32_t i;
-	L o;
 	/* --gc-stress N collects at the allocation itself, a stricter place than a call's return */
 	if (ctil_opt.gc_stress > 0 && gc_enabled && ctil_made >= (size_t)ctil_opt.gc_stress)
 		gc_collect();
 	i = slot_new(kind);
 	if (++ctil_made >= CTIL_PHASE_OBJECTS)
 		ctil_cut_due = 1;
-	o = H_MAKE(kind, i);
+	return i;
+}
+
+L obj_new(int kind)
+{
+	uint32_t i = slot_alloc(kind);
+	L o = H_MAKE(kind, i);
 	switch (kind) {
 	case K_SYM:
 		SYM_NV(o) = NV_NONE;
@@ -762,12 +823,13 @@ L S_QUOTE, S_QUASI, S_UNQUOTE, S_UNQUOTE_SPLICING, S_FUNCTION, S_LAMBDA,
 
 L cons(L a, L d)
 {
-	L o = new_obj(K_CONS);
-	CAR(o) = a;
-	CDR(o) = d;
+	uint32_t i = slot_alloc(K_CONS);
+	L o = H_MAKE(K_CONS, i);
+	g_objs.cons.car[i] = a;
+	g_objs.cons.cdr[i] = d;
 	if (ctil_cur_form != ABSENT) {
-		g_objs.cons.file[H_IDX(o)] = OBJ_FILE(ctil_cur_form);
-		g_objs.cons.line[H_IDX(o)] = OBJ_LINE(ctil_cur_form);
+		g_objs.cons.file[i] = OBJ_FILE(ctil_cur_form);
+		g_objs.cons.line[i] = OBJ_LINE(ctil_cur_form);
 	}
 	return o;
 }
@@ -814,9 +876,12 @@ L mk_int(iv v)
 		}
 		return small_negs[k];
 	}
-	o = new_obj(K_INT);
-	g_objs.i.v[H_IDX(o)] = v;
-	return o;
+	{
+		uint32_t idx = slot_alloc(K_INT);
+		o = H_MAKE(K_INT, idx);
+		g_objs.i.v[idx] = v;
+		return o;
+	}
 }
 
 L mk_int64(int64_t v)
@@ -837,8 +902,21 @@ L mk_int64(int64_t v)
 		return small_negs[k];
 	}
 	{
-		L o = new_obj(K_INT);
-		g_objs.i.v[H_IDX(o)] = iv_from_i64(v);
+		uint32_t idx = slot_alloc(K_INT);
+		L o = H_MAKE(K_INT, idx);
+		g_objs.i.v[idx] = iv_from_i64(v);
+		return o;
+	}
+}
+
+L mk_int_u64(uint64_t v)
+{
+	if (v <= (uint64_t)CTIL_IMM_MAX)
+		return CTIL_IMM_BIT | (uint32_t)v;
+	{
+		uint32_t idx = slot_alloc(K_INT);
+		L o = H_MAKE(K_INT, idx);
+		g_objs.i.v[idx] = iv_from_u64(v);
 		return o;
 	}
 }

@@ -84,6 +84,9 @@ enum bc_op {
 	OP_LOGIOR2,
 	OP_LOGXOR2,
 	OP_ASH2,
+	OP_LDB2,
+	OP_LDB3,
+	OP_DPB4,
 	OP_SVREF,
 	OP_SET_SVREF,
 	OP_AREF,
@@ -233,7 +236,7 @@ static struct {
 static L B_CAR, B_CDR, B_CONS, B_NULL, B_NOT, B_CONSP, B_SYMBOLP, B_INTEGERP, B_ATOM, B_LISTP;
 static L B_EQ, B_EQL, B_EQUAL, B_ADD, B_SUB, B_MUL, B_1P, B_1M;
 static L B_NUMEQ, B_LT, B_LE, B_GT, B_GE, B_ZEROP;
-static L B_LOGAND, B_LOGIOR, B_LOGXOR, B_ASH;
+static L B_LOGAND, B_LOGIOR, B_LOGXOR, B_ASH, B_LDB, B_DPB, B_BYTE;
 static L B_SVREF, B_SET_SVREF, B_AREF, B_SET_AREF;
 static L B_STRUCT_REF, B_STRUCT_SET, B_STRUCT_TYPEP, B_STRING_EQ;
 static L B_GETHASH, B_PUTHASH, B_LIST, B_VALUES, B_FUNCALL;
@@ -644,6 +647,25 @@ static int bc_try_compile_builtin(bc_comp *c, L op, L args, L form)
 		else if (op == B_STRUCT_TYPEP) bop = OP_STRUCT_TYPEP;
 		else if (op == B_STRING_EQ) bop = OP_STRING_EQ;
 		else if (op == B_GETHASH) bop = OP_GETHASH2;
+		if (op == B_LDB) {
+			L bs = CAR(args);
+			if (CONSP(bs) && CAR(bs) == B_BYTE && (SYM_FLAGS(B_BYTE) & SF_BUILTIN) &&
+			    fenv_lookup(c->fenv, B_BYTE) == ABSENT && CONSP(CDR(bs)) && CONSP(CDR(CDR(bs))) &&
+			    CDR(CDR(CDR(bs))) == NIL) {
+				SYM_FLAGS(B_BYTE) |= SF_CALLED_FN;
+				bc_compile_expr(c, CAR(CDR(bs)));
+				bc_compile_expr(c, CAR(CDR(CDR(bs))));
+				bc_compile_expr(c, CAR(CDR(args)));
+				bc_emit(c, OP_LDB3, 0, 0, 0, form);
+				c->eval_sp -= 2;
+				return 1;
+			}
+			bc_compile_expr(c, bs);
+			bc_compile_expr(c, CAR(CDR(args)));
+			bc_emit(c, OP_LDB2, 0, 0, 0, form);
+			c->eval_sp--;
+			return 1;
+		}
 		if (bop) {
 			bc_compile_expr(c, CAR(args));
 			bc_compile_expr(c, CAR(CDR(args)));
@@ -659,6 +681,21 @@ static int bc_try_compile_builtin(bc_comp *c, L op, L args, L form)
 		else if (op == B_STRUCT_REF) top_op = OP_STRUCT_REF;
 		else if (op == B_GETHASH) top_op = OP_GETHASH3;
 		else if (op == B_PUTHASH) top_op = OP_PUTHASH;
+		if (op == B_DPB) {
+			L bs = CAR(CDR(args));
+			if (CONSP(bs) && CAR(bs) == B_BYTE && (SYM_FLAGS(B_BYTE) & SF_BUILTIN) &&
+			    fenv_lookup(c->fenv, B_BYTE) == ABSENT && CONSP(CDR(bs)) && CONSP(CDR(CDR(bs))) &&
+			    CDR(CDR(CDR(bs))) == NIL) {
+				SYM_FLAGS(B_BYTE) |= SF_CALLED_FN;
+				bc_compile_expr(c, CAR(args));
+				bc_compile_expr(c, CAR(CDR(bs)));
+				bc_compile_expr(c, CAR(CDR(CDR(bs))));
+				bc_compile_expr(c, CAR(CDR(CDR(args))));
+				bc_emit(c, OP_DPB4, 0, 0, 0, form);
+				c->eval_sp -= 3;
+				return 1;
+			}
+		}
 		if (top_op) {
 			bc_compile_expr(c, CAR(args));
 			bc_compile_expr(c, CAR(CDR(args)));
@@ -2605,6 +2642,9 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 	    [OP_LOGIOR2] = &&L_OP_LOGIOR2,
 	    [OP_LOGXOR2] = &&L_OP_LOGXOR2,
 	    [OP_ASH2] = &&L_OP_ASH2,
+	    [OP_LDB2] = &&L_OP_LDB2,
+	    [OP_LDB3] = &&L_OP_LDB3,
+	    [OP_DPB4] = &&L_OP_DPB4,
 	    [OP_SVREF] = &&L_OP_SVREF,
 	    [OP_SET_SVREF] = &&L_OP_SET_SVREF,
 	    [OP_AREF] = &&L_OP_AREF,
@@ -3323,8 +3363,76 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 		VM_CASE(OP_ASH2) {
 			L b = vm_stk[--vsp], a = vm_stk[vsp - 1];
 			VM_CLR_MV();
+			if (IMMP(a) && IMMP(b)) {
+				uint32_t n = b & CTIL_HANDLE_MASK;
+				if (n <= 31) {
+					uint64_t r = (uint64_t)(a & CTIL_HANDLE_MASK) << n;
+					if (r <= (uint64_t)CTIL_HANDLE_MASK) {
+						vm_stk[vsp - 1] = CTIL_IMM_BIT | (uint32_t)r;
+						VM_DISPATCH();
+					}
+				}
+			}
 			vm_vsp = vsp;
 			vm_stk[vsp - 1] = btil_ash2(a, b, VM_CUR_FORM());
+			VM_DISPATCH();
+		}
+		VM_CASE(OP_LDB2) {
+			L x = vm_stk[--vsp], bs = vm_stk[vsp - 1];
+			VM_CLR_MV();
+			if (CONSP(bs)) {
+				L sz_o = CAR(bs), pos_o = CDR(bs);
+				if (IMMP(x) && IMMP(sz_o) && IMMP(pos_o)) {
+					uint32_t size = sz_o & CTIL_HANDLE_MASK;
+					uint32_t pos = pos_o & CTIL_HANDLE_MASK;
+					if (size <= 31) {
+						uint32_t v = pos >= 31 ? 0u : ((x & CTIL_HANDLE_MASK) >> pos);
+						uint32_t m = size == 31 ? 0x7FFFFFFFu : ((1u << size) - 1u);
+						vm_stk[vsp - 1] = CTIL_IMM_BIT | (v & m);
+						VM_DISPATCH();
+					}
+				}
+				vm_vsp = vsp;
+				vm_stk[vsp - 1] = btil_ldb3(sz_o, pos_o, x, VM_CUR_FORM());
+			} else {
+				vm_vsp = vsp;
+				vm_stk[vsp - 1] = btil_ldb3(car(bs), cdr(bs), x, VM_CUR_FORM());
+			}
+			VM_DISPATCH();
+		}
+		VM_CASE(OP_LDB3) {
+			L x = vm_stk[--vsp], pos_o = vm_stk[--vsp], sz_o = vm_stk[vsp - 1];
+			VM_CLR_MV();
+			if (IMMP(x) && IMMP(sz_o) && IMMP(pos_o)) {
+				uint32_t size = sz_o & CTIL_HANDLE_MASK;
+				uint32_t pos = pos_o & CTIL_HANDLE_MASK;
+				if (size <= 31) {
+					uint32_t v = pos >= 31 ? 0u : ((x & CTIL_HANDLE_MASK) >> pos);
+					uint32_t m = size == 31 ? 0x7FFFFFFFu : ((1u << size) - 1u);
+					vm_stk[vsp - 1] = CTIL_IMM_BIT | (v & m);
+					VM_DISPATCH();
+				}
+			}
+			vm_vsp = vsp;
+			vm_stk[vsp - 1] = btil_ldb3(sz_o, pos_o, x, VM_CUR_FORM());
+			VM_DISPATCH();
+		}
+		VM_CASE(OP_DPB4) {
+			L x = vm_stk[--vsp], pos_o = vm_stk[--vsp], sz_o = vm_stk[--vsp], nv_o = vm_stk[vsp - 1];
+			VM_CLR_MV();
+			if (IMMP(nv_o) && IMMP(x) && IMMP(sz_o) && IMMP(pos_o)) {
+				uint32_t size = sz_o & CTIL_HANDLE_MASK;
+				uint32_t pos = pos_o & CTIL_HANDLE_MASK;
+				if (size + pos <= 31) {
+					uint32_t m = size == 31 ? 0x7FFFFFFFu : ((1u << size) - 1u);
+					uint32_t bits = ((nv_o & CTIL_HANDLE_MASK) & m) << pos;
+					uint32_t res = ((x & CTIL_HANDLE_MASK) & ~(m << pos)) | bits;
+					vm_stk[vsp - 1] = CTIL_IMM_BIT | res;
+					VM_DISPATCH();
+				}
+			}
+			vm_vsp = vsp;
+			vm_stk[vsp - 1] = btil_dpb4(nv_o, sz_o, pos_o, x, VM_CUR_FORM());
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_SVREF) {
@@ -3612,6 +3720,9 @@ static void bc_init(void)
 	B_LOGIOR = intern("LOGIOR");
 	B_LOGXOR = intern("LOGXOR");
 	B_ASH = intern("ASH");
+	B_LDB = intern("LDB");
+	B_DPB = intern("DPB");
+	B_BYTE = intern("BYTE");
 	B_SVREF = intern("SVREF");
 	B_SET_SVREF = intern("%SET-SVREF");
 	B_AREF = intern("%AREF");
