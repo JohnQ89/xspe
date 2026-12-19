@@ -52,6 +52,26 @@ if(XSPE_AESCTR_PLANS)
     xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
     xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_hw GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
 endif()
+# Lowered native hardware SHA-256 and SHA-1 execution (core:sha256-block-plan / sha1-block-plan ->
+# <build>/gen/shahwpl.lisp): runs the emitted host DEFINSN kernels on the host CPU and verifies bit-exactness
+# against NIST FIPS 180-4 vectors and software fallbacks across boundary lengths, unaligned offsets, and 2 MiB streaming.
+include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
+if(XSPE_SHAHW_PLANS)
+    set(lib_shahw_files ${XSPE_CORE} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB})
+    set(_sha_at -1)
+    set(_sha_idx 0)
+    foreach(_f IN LISTS lib_shahw_files)
+        if(_f MATCHES "/core/crypto/sha1\\.lisp$")
+            set(_sha_at ${_sha_idx})
+            break()
+        endif()
+        math(EXPR _sha_idx "${_sha_idx} + 1")
+    endforeach()
+    if(_sha_at GREATER_EQUAL 0)
+        list(INSERT lib_shahw_files ${_sha_at} ${XSPE_SHAHW_PLANS})
+    endif()
+    xspe_lower_run(lower_lib_shahw lib_shahw NO_ECL ${lib_shahw_files} ${CMAKE_CURRENT_LIST_DIR}/shahw_run.lisp)
+endif()
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered
 # (both print the same)

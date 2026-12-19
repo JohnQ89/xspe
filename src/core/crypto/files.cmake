@@ -12,4 +12,5 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/crc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/plan.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/plan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shaplan.lisp)

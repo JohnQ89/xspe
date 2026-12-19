@@ -914,6 +914,16 @@ xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A7
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/aesctr.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/aesctr.lisp
     ${xspe_tests}/core/aesctr_hw.lisp)
+# native SHA-256 and SHA-1 kernels emitted from core:sha256-block-plan / sha1-block-plan
+# (src/core/crypto/shaplan.lisp + src/isa/{x86,a64}/shahw.lisp): x86-64 bytes decoded end-to-end by
+# x86-decode (:znver4, :skl/:core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
+# bit-exact against NIST FIPS 180-4 and :lib across empty, multi-block, and boundary lengths
+xspe_eval_test(core_shahw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/shahw.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/shahw.lisp
+    ${xspe_tests}/core/shahw.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
 # llvm-mc's words: the tree's hits equal the naive scan's, each hit decodes as its pattern's instructions
 xspe_eval_test(core_sigisa ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_tests}/core/sigisa.lisp)

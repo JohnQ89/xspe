@@ -29,10 +29,16 @@
           :load-use-latency 3 :loop-buffer-size 18 :mispredict 15 :taken-branch-penalty 1)
    (znver4 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
            :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
+           :sha-features (:sha)
+           :sha-costs ((:sha256-rnds2 6 2 2) (:sha256-msg0 2 1 1) (:sha256-msg2 4 2 2)
+                       (:sha1-rnds4 6 2 2) (:sha1-nexte 1 0.5 1) (:sha1-msg1 2 1 1) (:sha1-msg2 4 2 2))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
            :load-use-latency 4 :uop-cache-size 6912 :taken-branch-penalty 1)
    (znver5 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
            :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
+           :sha-features (:sha)
+           :sha-costs ((:sha256-rnds2 6 2 2) (:sha256-msg0 2 1 1) (:sha256-msg2 4 2 2)
+                       (:sha1-rnds4 6 2 2) (:sha1-nexte 1 0.5 1) (:sha1-msg1 2 1 1) (:sha1-msg2 4 2 2))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12
            :load-use-latency 4 :uop-cache-size 6144 :taken-branch-penalty 1))
   :widths ((:x 128 nil) (:y 256 "avx") (:z 512 "avx512f"))

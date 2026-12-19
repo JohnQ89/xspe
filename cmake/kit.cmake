@@ -6,6 +6,7 @@
 # prefix (XSPE_PREFIX, default kit); the binary is XSPE_KIT_NAME below.
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/texdec.cmake)
 string(TOUPPER ${XSPE_PREFIX} xspe_env_prefix)
 # The binary's name (docs/run.md, "The binary's name"): <prefix>.<console>.<model>.<mode> in lower case,
@@ -323,6 +324,22 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         if(_aes_at GREATER_EQUAL 0)
             list(INSERT kit_lisp ${_aes_at} ${XSPE_AESCTR_PLANS})
+        endif()
+    endif()
+    # host native SHA-256 / SHA-1 kernels (src/core/crypto/shaplan.lisp, cmake/shahw.lisp), loaded right before
+    # src/core/crypto/sha1.lisp so sha1.lisp and sha256.lisp DEFVARs keep the pre-generated kernel tables
+    if(XSPE_SHAHW_PLANS)
+        set(_sha_at -1)
+        set(_sha_idx 0)
+        foreach(_f IN LISTS kit_lisp)
+            if(_f MATCHES "/core/crypto/sha1\\.lisp$")
+                set(_sha_at ${_sha_idx})
+                break()
+            endif()
+            math(EXPR _sha_idx "${_sha_idx} + 1")
+        endforeach()
+        if(_sha_at GREATER_EQUAL 0)
+            list(INSERT kit_lisp ${_sha_at} ${XSPE_SHAHW_PLANS})
         endif()
     endif()
     # the Voodoo2 combiner table (src/present/vdgfx.lisp), made once per change of what it
