@@ -14,6 +14,8 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | --- | --- |
 | `params.lisp` | the clocks (PPU 3.2 GHz, time base 79.8 MHz) and XDR's size |
 | `sb.lisp` | the Southbridge's address windows (window 0 is the flash) and its serial port at 0x240_00FF_F300 |
+| `sbpic.lisp` | the Southbridge's interrupt controller at 0x240_0000_8000, with Toshiba Spider's register layout ([LINUX37]) |
+| `sbregs.lisp` | the Southbridge's registers no document describes: each keeps what is written, and each is named once |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
 | `be.lisp` | the Cell's own MMIO registers outside the SPEs and the IIC: storage, lookup, access, reserved places ([CBEREG] 1.3) |
 | `beregs.lisp` | the table of those registers from [CBEREG] 2, 4, 5, 7 to 11 (PPE privilege, IOC, MIC, TKM, EIB, BIC, pervasive), with the PS3's own values |

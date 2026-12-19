@@ -11,6 +11,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/spe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/isolate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sbpic.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sbregs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flash.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp

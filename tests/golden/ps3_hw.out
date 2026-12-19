@@ -70,5 +70,14 @@ CIU_ModeSetup at POR, MIC_FIR at POR: 100000000000000 FFFE0000
 MIC_Mem_Cfg_0 after all ones (bits 0:11 kept): FFF0000000000000
 a reserved place in RAS: written, read: 0
 accesses no unit answered in these cases: 0
-accesses no unit answered: 2
+the controller's clock control after 0x10001: reads back (bit 16 set): 10001
+TIR_DEN, TIR_CFGA of source 1: kept: 1 31070E0E
+TIR_CS with no source pending (63 in bits 31:24), TIR_PNDA: 3F000000 0
+TIR_EDC (an action) reads 0: 0
+ps3: sb pic: a write of 00000001 at +100 is not described (pc 00000000)
+a write to TIR_PNDA: named, no effect: 0
+a device window's word before a write, after one: 0 10
+ps3: no unit at 24000001990: read64 pc 00000000
+a 64-bit access there: no unit: 1
+accesses no unit answered: 3
 [exit 0]

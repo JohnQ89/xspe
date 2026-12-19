@@ -12,13 +12,13 @@
 
 (in-package :sys.ps3.hw)
 
-(defconstant +unassigned-max+ 256)         ; the distinct addresses named; the rest are only counted
+(defconstant +unassigned-max+ 4096)        ; the distinct addresses named; the rest are only counted
 
 (declaim (type u64 *unassigned*) (type u32 *unassigned-n*)
-         (type (simple-array u64 (256)) *unassigned-at*))
+         (type (simple-array u64 (4096)) *unassigned-at*))
 (defparameter *unassigned* 0)              ; accesses to an address no unit answers
 (defparameter *unassigned-n* 0)
-(defparameter *unassigned-at* (make-array 256 :element-type 'u64 :initial-element 0))
+(defparameter *unassigned-at* (make-array 4096 :element-type 'u64 :initial-element 0))
 
 (declaim (type u32 *reserved*))
 (defparameter *reserved* 0)
@@ -33,6 +33,8 @@
   (iic-reset)
   (spe-reset)
   (sb-reset)
+  (sbpic-reset)
+  (sbregs-reset)
   (sc-reset)
   (flash-reset)
   nil)
@@ -67,10 +69,12 @@
       (cond ((= (iic-p pa size) 1) (iic-read pa))
             ((= (be-p pa size) 1) (be-read pa size))
             ((/= (spe-p pa) 0) (spe-read pa size))
+            ((= (sbpic-p pa size) 1) (sbpic-read pa))
             ((= (flash-p pa) 1) (flash-read pa size))
             ((= (sc-p pa) 1) (sc-read pa size))
             ((and (= (win-p pa) 1) (= size 4)) (win-read pa))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
+            ((= (sbregs-p pa size) 1) (sbregs-read pa))
             (t (unassigned pa size 0 0) 0))))
 
 (defun phys-write (pa size v)
@@ -85,9 +89,11 @@
       (cond ((= (iic-p pa size) 1) (iic-write pa v))
             ((= (be-p pa size) 1) (when (= (be-write pa size v) 0) (unassigned pa size 1 v)))
             ((/= (spe-p pa) 0) (spe-write pa size v))
+            ((= (sbpic-p pa size) 1) (sbpic-write pa v))
             ((= (flash-p pa) 1) (flash-write pa size v))
             ((= (sc-p pa) 1) (sc-write pa size v))
             ((and (= (win-p pa) 1) (= size 4)) (win-write pa v))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
+            ((= (sbregs-p pa size) 1) (sbregs-write pa v))
             (t (unassigned pa size 1 v))))
   nil)

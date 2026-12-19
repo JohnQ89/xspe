@@ -237,6 +237,25 @@
     (out "a reserved place in RAS: written, read" (phys-read (+ b #x509C90) 8))
     (out "accesses no unit answered in these cases" (- *unassigned* n))))
 
+;;; ---- the Southbridge: its interrupt controller (Spider's layout) and the registers no document describes
+
+(defun sb-cases ()
+  (let ((p +sbpic-base+) (n *unassigned*))
+    (phys-write (+ p #xFF0) 4 0)
+    (phys-write (+ p #xFF0) 4 #x10001)
+    (out "the controller's clock control after 0x10001: reads back (bit 16 set)" (phys-read (+ p #xFF0) 4))
+    (phys-write (+ p #x004) 4 1)
+    (phys-write (+ p #x208) 4 #x31070E0E)
+    (out "TIR_DEN, TIR_CFGA of source 1: kept" (phys-read (+ p #x004) 4) (phys-read (+ p #x208) 4))
+    (out "TIR_CS with no source pending (63 in bits 31:24), TIR_PNDA" (phys-read (+ p #x144) 4) (phys-read (+ p #x100) 4))
+    (phys-write (+ p #x0C0) 4 #x10F)
+    (out "TIR_EDC (an action) reads 0" (phys-read (+ p #x0C0) 4))
+    (phys-write (+ p #x100) 4 1)
+    (out "a write to TIR_PNDA: named, no effect" (phys-read (+ p #x100) 4))
+    (out "a device window's word before a write, after one" (phys-read (+ +sb-base+ #x1998) 4)
+         (progn (phys-write (+ +sb-base+ #x1998) 4 #x10) (phys-read (+ +sb-base+ #x1998) 4)))
+    (out "a 64-bit access there: no unit" (progn (phys-read (+ +sb-base+ #x1990) 8) (- *unassigned* n)))))
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -245,6 +264,7 @@
   (spe-cases)
   (iic-cases)
   (regs-cases)
+  (sb-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)
