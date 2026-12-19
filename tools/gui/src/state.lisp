@@ -6,7 +6,10 @@
 ;; 32..159: directory names. 160..287 and 288..415: keys and values.
 ;; 416..671: serialized file (128 pairs of at most two slots each).
 ;; 672..735 formats, 736..767 machines, 768..895 scan queue, 896..1151 game paths.
+;; 1152: resolved kit path, 1153: packed launch argv, 1154: launch handoff path,
+;; 1155: launch handoff payload.
 (defconstant slot-size 1024)
+(defconstant total-slots 1156)
 (defconstant max-entries 128)
 (defconstant max-folders 64)
 (defconstant config-limit 262144)
@@ -23,6 +26,9 @@
   (name (make-array 257 :element-type 'u32 :initial-element 0) :type (simple-array u32 (257)))
   (status 0 :type u32) (writable 0 :type u32)
   (previous 0 :type u32) (touch 0 :type u32) (quit 0 :type u32)
+  (pad (make-array 6 :element-type 'u32 :initial-element 0) :type (simple-array u32 (6)))
+  (launch-pending 0 :type u32) (launch-game 0 :type u32) (launch-machine 0 :type u32)
+  (launch-argv-len 0 :type u32) (launch-exec 0 :type u32) (launch-code 0 :type s32)
   (width 0 :type u32) (height 0 :type u32) (count 0 :type u32)
   (text (make-array 25 :element-type 'u32 :initial-element 0) :type (simple-array u32 (25)))
   (x (make-array 25 :element-type 'u32 :initial-element 0) :type (simple-array u32 (25)))

@@ -9,6 +9,8 @@ set(XSPE_GUI
     ${gui_catalog}
     ${CMAKE_CURRENT_LIST_DIR}/browser.lisp
     ${CMAKE_CURRENT_LIST_DIR}/scan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/launch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/render.lisp
     ${CMAKE_CURRENT_LIST_DIR}/raster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/touch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

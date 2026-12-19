@@ -13,8 +13,17 @@ build/tools/gui/src/xspe_xmb_lisp . xspe.conf
 The two optional arguments are the browser root and config file. They default
 to the current directory and `xspe.conf`. Left and right switch categories.
 Use up and down to select a row, Enter to open it, and Escape to return or
-quit. A file row shows its path on Enter. Launching and the distribution
-entry point remain with the existing frontend.
+quit. Activating a game row resolves its kit path (`kit.<machine>` in
+`xspe.conf`, else a sibling `kit.<machine>{.hle,.lle,}` executable) and either
+launches it via `host-exec-run` or writes a cross-platform `machine`/`kit`/`game`
+handoff file when `--launch-out PATH` (or `launch.out` in `xspe.conf`) is set.
+
+The raw RGBA touch controller overlay (`touch.lisp`) draws hollow 1-2 px
+geometric outlines (D-pad, A/B/X/Y, L/R, Select, Menu, Start) with zero SDL
+and zero alpha-blending passes, only when enabled (`--touch-overlay` or
+`touch.overlay=on|1`) or after the first touch in interactive auto mode
+(`touch.overlay=auto`). Its hit-testing, virtual pad bits (`touch-pad-bits`),
+and sized RGBA compositor (`touch-draw-rgba-sized`) are exported for kits too.
 
 The scanner reads the configured folders at startup and after adding a folder.
 It skips hidden names and visits two levels below each root. Limits per scan
