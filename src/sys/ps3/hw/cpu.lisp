@@ -236,8 +236,12 @@
       (unless (= (ppu-exc c) 0)
         (setq *faults* (+ *faults* 1))
         (when (<= *faults* 32)
-          (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-               (hex (ppu-msr c) 16) " insn " (if (logbitp 5 (ppu-msr c)) "(translated)" (hex (phys-read (ppu-pc c) 4) 8))))
+          ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
+          (if (logbitp 5 (ppu-msr c))
+              (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                   (hex (ppu-msr c) 16) " (translated)")
+              (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                   (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8))))
         (ppc-take-exception c)
         (unless (= (ppu-exc c) 0)
           (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
