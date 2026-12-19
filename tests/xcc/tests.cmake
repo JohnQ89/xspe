@@ -300,6 +300,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_tls_align
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/tls_align.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_tls_align -P ${cc_t}/tls_align.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            find_package(Python3 COMPONENTS Interpreter QUIET)
+            if(Python3_Interpreter_FOUND)
+                add_test(NAME xcc_x1_nostdlib
+                    COMMAND ${CMAKE_COMMAND} -DRUNTIME=$<TARGET_FILE:cbcaot_exe>
+                        -DPYTHON=${Python3_EXECUTABLE} -P ${cc_t}/x1_nostdlib.cmake)
+            endif()
+        endif()
     endif()
     # the same for AArch64 (cbcaot_a64 and its runtime, XSPE_XCC_A64_CC: N3, N6): the executable and its headers
     # here; with XSPE_XCC_A64_RUN, a command that runs an AArch64 executable with its arguments
