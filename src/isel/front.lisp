@@ -444,6 +444,30 @@
                         (push p kept))))
                 (append (merge-field-writes isa (nreverse for-whole)) (nreverse kept)))))))
 
+  ;; A register of a 128-bit DEFREGS :join view (the R5900's gprq: gpr below gprhi) whose parts one
+  ;; instruction writes: one write of the view's register, a :v128 value (WRITE-KIND) as a vector file's,
+  ;; the parts it reads that register too (core's JOIN-VIEW-WRITE, JOIN-VIEW-FOLD). The prover and the
+  ;; sampler read it as its parts (PROVE-WRITE, VERIFY-PLANS); a recompiler writes them (src/rec/gen.lisp)
+  (defun guest-join-writes (isa out)
+    "OUT, GUEST-EFFECTS's ((target . value) ...), with such a register's parts one write (:rf VIEW n)"
+    (or (loop for lo in out
+              for file = (case (car (car lo)) (:gpr (core::rf-name (gpr-file isa))) (:rf (second (car lo))))
+              for n = (car (last (car lo)))
+              thereis (and file
+                           (loop for hi in out
+                                 thereis (and (not (eq hi lo)) (eq (car (car hi)) :rf) (equal (third (car hi)) n)
+                                              (multiple-value-bind (target x)
+                                                  (join-view-write isa file (second (car hi)) n
+                                                                   (join-view-fold (cdr lo) isa)
+                                                                   (join-view-fold (cdr hi) isa))
+                                                (and target (eql (state-width isa (second target)) 128)
+                                                     (loop for w in out
+                                                           unless (eq w hi)
+                                                             collect (if (eq w lo)
+                                                                         (cons target `(wrap 128 ,x))
+                                                                         (cons (car w) (join-view-fold (cdr w) isa))))))))))
+        out))
+
   (defvar *guest-live-flags-masks* (make-hash-table :test 'eq)
     "an ISA -> alist ((slot-sym . mask) ...) of fields eligible for dead-flag contracts")
 
@@ -710,6 +734,7 @@
                                (push (list* :refused target "a value of state the pair does not name") out)
                                (return-from guest-effects (guest-effects-fail "a value of state the pair does not name")))
                            (push (cons target (funcall mmodel view)) out)))))))))
+      (setq out (guest-join-writes isa out))
       (when (and (not *guest-effects-each*) (rf-targets-alias-p out *field-widths*))
         (when *sx-alias-fail* (setf (car *sx-alias-fail*) t))
         (return-from guest-effects (guest-effects-fail "two writes to register file slots that may alias")))

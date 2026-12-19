@@ -177,7 +177,9 @@
                     ;; one, the image of its value
                     (g (if (and image (member (car target) '(:gpr :reg))) (funcall image `(wrap ,w ,guest)) guest)))
                (labels ((whole (g h pre)
-                          (prove-same `(wrap ,cw ,g) `(wrap ,cw ,(funcall operand kind h))
+                          ;; a :join view's register (GUEST-JOIN-WRITES) proved as its parts
+                          (prove-same `(wrap ,cw ,(if isa (join-view-unfold g isa) g))
+                                      `(wrap ,cw ,(let ((x (funcall operand kind h))) (if isa (join-view-unfold x isa) x)))
                                       :fields fields :slots slots :assume pre :isa isa :reg-width rw))
                         (split (g h pre)
                           (let ((test (store-static-test h fields)))

@@ -95,8 +95,10 @@
          (host (isel-host :x86))
          (jviews (join-views isa))
          (tested 0))
-    (dolist (row (mips-rec-variants :x86 isa) tested)
-      (destructuring-bind (name variants traps) row
+    ;; the rows the recompiler takes: the auto pair's whole 128-bit results (front.lisp, GUEST-JOIN-WRITES)
+    (dolist (row (mips-rec-rows :x86 isa) tested)
+      (destructuring-bind (name variants traps &rest auto) row
+        (declare (ignore auto))
         (let ((insn (find-insn isa name)))
           (dolist (v variants)
             (when (and (not (mips-noop-variant-p v))

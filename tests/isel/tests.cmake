@@ -887,18 +887,19 @@ xspe_sh_files(isel_cross_sh4 "sh4" OFF)
 xspe_eval_test(isel_cross_matrix ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_OR1K} ${XSPE_MICROBLAZE}
     ${XSPE_LOONGARCH} ${isel_cross_sh4} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_SH}
     ${CMAKE_CURRENT_LIST_DIR}/cross_matrix.lisp)
-# R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits); every plan proved, each load's
-# address error against the block's alignment test
+# R5900 -> x86-64, a PS2 build's: the VR4300's terms (a GPR's low 64 bits), and the auto pair's plans
+# (XSPE_AUTO_PAIR_mipsx86, searched in parts by the fixture isel_r5900x86_search: tests/rec/eeplans.lisp); every
+# plan proved, each load's address error against the block's alignment test
 xspe_mips_files(isel_eebus r5900 ON)
-xspe_eval_test(isel_r5900x86 ${XSPE_CORE} ${isel_eebus} ${XSPE_X86}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/r5900x86.lisp)
+set(isel_r5900_search_lisp ${XSPE_CORE} ${isel_eebus} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${XSPE_ISEL_MIPSX86} ${PROJECT_SOURCE_DIR}/tests/rec/eeplans.lisp)
+xspe_eval_test(isel_r5900x86 ${isel_r5900_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/r5900x86.lisp)
 # verify-plans :join views (unfolding reads, splitting outputs, hi[zero]=0 sampling) and R5900 gprq variants
 add_test(NAME isel_verify_join
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_verify_join.rsp --eval ${xspe_ctil_cache_args}
-        ${XSPE_CORE} ${isel_eebus} ${XSPE_X86}
-        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86}
-        ${CMAKE_CURRENT_LIST_DIR}/verifyjoin.lisp)
+        ${isel_r5900_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyjoin.lisp)
 set_tests_properties(isel_verify_join PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+set_property(GLOBAL PROPERTY xspe_input_isel_verify_join "${isel_r5900_search_lisp};${CMAKE_CURRENT_LIST_DIR}/verifyjoin.lisp")
 # Allegrex -> x86-64, a PSP build's: the R3000A's terms with no load delay; every plan proved, each load's address
 # error against the block's alignment test
 xspe_mips_files(isel_alxbus allegrex ON)

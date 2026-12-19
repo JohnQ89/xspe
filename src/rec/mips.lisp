@@ -202,7 +202,8 @@
 
 ;; The auto pair's plans (isel's DEFINE-AUTO-PAIR: every instruction of the model searched, sampled and
   ;; proved by the generic front, no list) where the build declares one for the model and host: an
-  ;; instruction's native emitter takes them before the hand pair's (MIPS-REC-VARIANTS), and a branch's
+  ;; instruction's native emitter takes them where they cost no more than the hand pair's (MIPS-REC-VARIANTS),
+  ;; and a branch's
   ;; condition its (:branch T 1 likely) plan. What the block's own glue runs stays its: the loads and stores
   ;; (the machine's map: REC-MEM-READ, REC-MEM-WRITE and its write tracking), a branch's target, delay slot,
   ;; link and likely skip, and a register jump.
@@ -219,10 +220,8 @@
              (or (not (and (consp x) (keywordp (car x))))
                  (eq (car x) :reg)
                  (and (eq (car x) :slot) (mips-slot-known-p (second x)))
-                 (and (eq (car x) :rf) (cddr x)
-                      (find (symbol-name (second x)) (find-regs 'isa.mips::mips)
-                            :key (lambda (r) (symbol-name (rf-name r))) :test #'string=)
-                      t))))
+                 ;; a register of a file of the state, or of a :join view (gprq: gen.lisp's GEN-JOIN)
+                 (and (eq (car x) :rf) (cddr x) (core::regs-file 'isa.mips::mips (second x) nil) t))))
           (t (every #'mips-plan-leaves-ok-p (cdr plan)))))
 
   (defun mips-auto-native-variants (row)
@@ -233,6 +232,8 @@
                 (every (lambda (w)
                          (and (case (caar w)
                                 ((:gpr :gpr-then :trap) t)
+                                ;; a register of a file of the state, or of a :join view (gprq: GEN-JOIN)
+                                (:rf (mips-plan-leaves-ok-p (list :leaf (car w))))
                                 (:slot (and (not (mips-plan-place (second (car w)))) (mips-slot-known-p (second (car w)))))
                                 (t nil))
                               (mips-plan-leaves-ok-p (cdr w))))
@@ -621,18 +622,16 @@
   (defun mips-emitter-rows (isa key access)
     "(name variants traps) of each instruction of ISA with a native emitter: the auto pair's variants
      (MIPS-AUTO-NATIVE-VARIANTS, their trap conditions a (:trap) write of their own, so no TRAPS) where the
-     build has an auto pair onto KEY and the CPU's accesses are the machine's (ACCESS :memory), else the hand
-     pair's (MIPS-REC-VARIANTS); a load, a store or a branch the block's glue runs is never the auto pair's"
-    (let ((auto nil))
-      (when (eq access :memory)
-        (dolist (r (mips-auto-rows isa key))
-          (let* ((i (find-insn isa (first r)))
-                 (vs (and (not (isel:mips-load-info i)) (not (isel:mips-store-info i)) (not (mips-branch-info i))
-                          (mips-auto-native-variants r))))
-            (when (and vs (some #'variant-fits-p vs))
-              (push (list (first r) vs nil) auto)))))
-      (append (remove-if (lambda (x) (assoc (first x) auto)) (isel:mips-rec-variants key isa))
-              (nreverse auto)))))
+     build has an auto pair onto KEY, the CPU's accesses are the machine's (ACCESS :memory) and they cost no more,
+     else the hand pair's (MIPS-REC-VARIANTS); a load, a store or a branch the block's glue runs is never the
+     auto pair's"
+    (mapcar (lambda (r) (subseq r 0 3))
+            (isel:mips-rec-rows key isa :fits #'variant-fits-p
+                                        :take (lambda (r)
+                                                (let ((i (find-insn isa (first r))))
+                                                  (and (eq access :memory) (not (isel:mips-load-info i))
+                                                       (not (isel:mips-store-info i)) (not (mips-branch-info i))
+                                                       (mips-auto-native-variants r))))))))
 
 ;; The emitters of a guest of the model whose ISA is ISA (the build's CPU
 ;; when absent) from its pair KEY's plans (the host's), named from PREFIX

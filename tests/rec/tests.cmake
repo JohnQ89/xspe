@@ -30,6 +30,11 @@ endfunction()
 if(TEST isel_vux86)
     xspe_rec_sharded_search(isel_vux86_search 16 PAIR vux86 TESTS isel_vux86 INPUT ${isel_vu_search_lisp})
 endif()
+# isel_r5900x86's and isel_verify_join's plans, the R5900 auto pair's search in parts (eeplans.lisp)
+if(TEST isel_r5900x86)
+    xspe_rec_sharded_search(isel_r5900x86_search 8 PAIR mipsx86 TESTS isel_r5900x86 isel_verify_join
+        INPUT ${isel_r5900_search_lisp})
+endif()
 set(rec_auto_gen ${CMAKE_CURRENT_BINARY_DIR}/gen/rec)
 # The VR4300 recompiled onto IA-32 (src/rec/mips.lisp, n64.lisp, mipsi386m.lisp) against its interpreter, in any build: lowered
 # to C with -m32 -march=i486 where the compiler can (XSPE_HAVE_I486, tests/CMakeLists.txt), so the blocks
@@ -297,9 +302,11 @@ endif()
 # the PS2 machine itself (src/sys/ps2), in a PS2 build on an x86-64 machine: random programs run by the machine's
 # CPU-STEPS with the recompiler off and on end in the same state (eediff.lisp; the build eeps2.lisp describes)
 if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    set(rec_ee_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
+    # the R5900 auto pair's plans searched in parts ahead by the fixtures below (eeplans.lisp)
+    set(rec_ee_search_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
         ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
-        ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
+        ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/eeplans.lisp)
+    set(rec_ee_lisp ${rec_ee_search_lisp})
     foreach(f package regmap)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
@@ -314,6 +321,8 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_r5900_ps2.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_r5900_ps2 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r5900_ps2 OPTS --workers ${xspe_rec_workers})
+    set_property(GLOBAL PROPERTY xspe_input_rec_r5900_ps2 "${rec_ee_lisp};${CMAKE_CURRENT_LIST_DIR}/eediff.lisp")
+    xspe_rec_sharded_search(rec_r5900_ps2_search 8 PAIR mipsx86 TESTS rec_r5900_ps2 INPUT ${rec_ee_search_lisp})
     # in the rec_bytes tests' pinned x86 selection (XSPE_X86_BYTES, tests/CMakeLists.txt)
     if(XSPE_REC_BYTES)
         xspe_x86_bytes(rec_bytes_lisp ${rec_ee_lisp})
@@ -324,6 +333,10 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
                 -DNAME=rec_bytes_r5900 "-DONLY=^bytes " -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_bytes_r5900.out ${xspe_golden_args}
                 -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
         set_tests_properties(rec_bytes_r5900 PROPERTIES LABELS golden ${xspe_rec_props})
+        set_property(GLOBAL PROPERTY xspe_input_rec_bytes_r5900
+            "${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/eediff.lisp")
+        xspe_x86_bytes(rec_bytes_ee_search_lisp ${rec_ee_search_lisp})
+        xspe_rec_sharded_search(rec_bytes_r5900_search 8 PAIR mipsx86 TESTS rec_bytes_r5900 INPUT ${rec_bytes_ee_search_lisp})
     endif()
 endif()
 
