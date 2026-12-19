@@ -196,6 +196,7 @@ if(NOT xspe_x86_need_ia32 OR XSPE_HOST STREQUAL "x86" OR XSPE_X86_SYSTEM)
         ${CMAKE_CURRENT_LIST_DIR}/gen/avx.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/avx512.lisp
         ${CMAKE_CURRENT_LIST_DIR}/avx512mask.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/avx512zmm.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gfni.lisp
         ${CMAKE_CURRENT_LIST_DIR}/sse4a.lisp
         ${CMAKE_CURRENT_LIST_DIR}/pcmpstr.lisp

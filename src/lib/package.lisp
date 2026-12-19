@@ -60,8 +60,10 @@
     ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-ctr-sw
-    #:*aes-ctr-hw-kind* #:*aes-ctr-hw-req* #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad*
-    #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok* #:aes-xts
+    #:*aes-ctr-hw-kind* #:*aes-ctr-hw-tiers* #:*aes-ctr-hw-static* #:*aes-ctr-hw-req*
+    #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
+    #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
+    #:aes-ctr-hw-select #:aes-xts
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check

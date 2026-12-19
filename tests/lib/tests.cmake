@@ -45,9 +45,12 @@ if(XSPE_AESCTR_PLANS)
         math(EXPR _aes_idx "${_aes_idx} + 1")
     endforeach()
     if(_aes_at GREATER_EQUAL 0)
+        set(lib_aesctr_hw_dyn_files ${lib_aesctr_hw_files})
         list(INSERT lib_aesctr_hw_files ${_aes_at} ${XSPE_AESCTR_PLANS})
+        list(INSERT lib_aesctr_hw_dyn_files ${_aes_at} ${XSPE_AESCTR_PLANS_DYN})
     endif()
     xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
+    xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_hw GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
 endif()
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered

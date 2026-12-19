@@ -279,4 +279,68 @@ uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
 uint64_t CTIL_N(host_a64_features)(void) { return 0; }
 #endif
 
+/* Startup-cached crypto feature bitmask (probed once at process start; zero serializing CPUID on hot paths):
+ *   kind 1 (x86-64): bit 0 AES, bit 1 AVX+XCR0[2:1], bit 2 AVX2+YMM, bit 3 VAES+YMM,
+ *                    bit 4 AVX512F+XCR0[7:5,2:1], bit 5 AVX512BW+ZMM, bit 6 AVX512VL+ZMM, bit 63 valid.
+ *   kind 2 (AArch64): bit 0 AES (AT_HWCAP[3]), bit 63 valid. */
+static uint64_t ctil_crypto_mask_x86_cached;
+static uint64_t ctil_crypto_mask_a64_cached;
+
+static void ctil_crypto_mask_init(void)
+{
+	uint64_t m = 0;
+
+	if (CTIL_N(host_cpuid_ok)()) {
+		uint32_t max_leaf = CTIL_N(host_cpuid)(0, 0, 0);
+		uint32_t ecx1 = CTIL_N(host_cpuid)(1, 0, 2);
+		int osxsave = (int)((ecx1 >> 27) & 1U);
+		uint64_t xcr0 = osxsave ? CTIL_N(host_xgetbv0)() : 0ULL;
+		int ymm_ok = osxsave && ((xcr0 & 6ULL) == 6ULL);
+		int zmm_ok = ymm_ok && ((xcr0 & 0xE6ULL) == 0xE6ULL);
+		uint32_t ebx7 = max_leaf >= 7U ? CTIL_N(host_cpuid)(7, 0, 1) : 0U;
+		uint32_t ecx7 = max_leaf >= 7U ? CTIL_N(host_cpuid)(7, 0, 2) : 0U;
+
+		m = 1ULL << 63;
+		if ((ecx1 >> 25) & 1U) m |= 1ULL << 0;
+		if (ymm_ok && ((ecx1 >> 28) & 1U)) m |= 1ULL << 1;
+		if (ymm_ok && ((ebx7 >> 5) & 1U)) m |= 1ULL << 2;
+		if (ymm_ok && ((ecx7 >> 9) & 1U)) m |= 1ULL << 3;
+		if (zmm_ok && ((ebx7 >> 16) & 1U)) m |= 1ULL << 4;
+		if (zmm_ok && ((ebx7 >> 30) & 1U)) m |= 1ULL << 5;
+		if (zmm_ok && ((ebx7 >> 31) & 1U)) m |= 1ULL << 6;
+		ctil_crypto_mask_x86_cached = m;
+	}
+	if (CTIL_N(host_auxv_ok)()) {
+		m = 1ULL << 63;
+		if ((CTIL_N(host_auxv_hwcap)(0) >> 3) & 1ULL) m |= 1ULL << 0;
+		ctil_crypto_mask_a64_cached = m;
+	}
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((constructor))
+static void ctil_crypto_mask_ctor(void) { ctil_crypto_mask_init(); }
+#endif
+
+uint64_t CTIL_N(host_crypto_mask)(uint32_t kind)
+{
+	if (kind == 1U) {
+		uint64_t m = ctil_crypto_mask_x86_cached;
+		if (!m && CTIL_N(host_cpuid_ok)()) {
+			ctil_crypto_mask_init();
+			m = ctil_crypto_mask_x86_cached;
+		}
+		return m;
+	}
+	if (kind == 2U) {
+		uint64_t m = ctil_crypto_mask_a64_cached;
+		if (!m && CTIL_N(host_auxv_ok)()) {
+			ctil_crypto_mask_init();
+			m = ctil_crypto_mask_a64_cached;
+		}
+		return m;
+	}
+	return 0ULL;
+}
+
 #endif /* CTIL_CPUIDRT_H */

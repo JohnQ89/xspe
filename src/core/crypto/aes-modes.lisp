@@ -330,59 +330,98 @@
         (setq carry (if (> v 255) 1 0)))
       (setq i (- i 1)))))
 
-(declaim (type u32 *aes-ctr-hw-kind* *aes-ctr-hw-req* *aes-ctr-hw-width* *aes-ctr-hw-pad*
-               *aes-ctr-hw-len-10* *aes-ctr-hw-len-12* *aes-ctr-hw-len-14*
-               *aes-ctr-hw-epoch* *aes-ctr-hw-checked* *aes-ctr-hw-ok*)
-         (type (simple-array (unsigned-byte 8) (4096))
-               *aes-ctr-hw-code-10* *aes-ctr-hw-code-12* *aes-ctr-hw-code-14*)
-         (type (simple-array u32 (3)) *aes-ctr-hw-entry*))
+(declaim (type u32 *aes-ctr-hw-kind* *aes-ctr-hw-tiers* *aes-ctr-hw-static* *aes-ctr-hw-req*
+               *aes-ctr-hw-width* *aes-ctr-hw-pad* *aes-ctr-hw-bpv*
+               *aes-ctr-hw-epoch* *aes-ctr-hw-checked* *aes-ctr-hw-ok* *aes-ctr-hw-active*)
+         (type (simple-array u32 (3)) *aes-ctr-hw-tier-req* *aes-ctr-hw-tier-width*
+               *aes-ctr-hw-tier-bpv* *aes-ctr-hw-tier-pad*)
+         (type (simple-array u32 (9)) *aes-ctr-hw-tier-off* *aes-ctr-hw-tier-len* *aes-ctr-hw-entry*)
+         (type (simple-array (unsigned-byte 8) (16384)) *aes-ctr-hw-pool*)
+         (type (simple-array (unsigned-byte 8) (4096)) *aes-ctr-hw-scratch*))
 (defvar *aes-ctr-hw-kind* 0)
+(defvar *aes-ctr-hw-tiers* 0)
+(defvar *aes-ctr-hw-static* 0)
 (defvar *aes-ctr-hw-req* 0)
 (defvar *aes-ctr-hw-width* 0)
 (defvar *aes-ctr-hw-pad* 0)
-(defvar *aes-ctr-hw-len-10* 0)
-(defvar *aes-ctr-hw-len-12* 0)
-(defvar *aes-ctr-hw-len-14* 0)
-(defvar *aes-ctr-hw-code-10* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *aes-ctr-hw-code-12* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *aes-ctr-hw-code-14* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *aes-ctr-hw-bpv* 0)
+(defvar *aes-ctr-hw-tier-req* (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-tier-width* (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-tier-bpv* (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-tier-pad* (make-array 3 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-tier-off* (make-array 9 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-tier-len* (make-array 9 :element-type 'u32 :initial-element 0))
+(defvar *aes-ctr-hw-pool* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *aes-ctr-hw-scratch* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *aes-ctr-hw-epoch* #xFFFFFFFF)
-(defparameter *aes-ctr-hw-checked* 0)
-(defparameter *aes-ctr-hw-ok* 0)
-(defparameter *aes-ctr-hw-entry* (make-array 3 :element-type 'u32 :initial-element #xFFFFFFFF))
+(defvar *aes-ctr-hw-checked* 0)
+(defvar *aes-ctr-hw-ok* 0)
+(defvar *aes-ctr-hw-active* #xFFFFFFFF)
+(defparameter *aes-ctr-hw-entry* (make-array 9 :element-type 'u32 :initial-element #xFFFFFFFF))
+
+(defun aes-ctr-hw-select ()
+  "Dynamic/portable builds only: test the startup-cached host feature bitmask across
+   generated tiers (widest -> narrowest). Native/fixed-model builds pre-activate tier 0
+   at build time (*aes-ctr-hw-static* = 1) with zero runtime feature checks."
+  (when (= *aes-ctr-hw-static* 1)
+    (setq *aes-ctr-hw-checked* 1 *aes-ctr-hw-ok* 1 *aes-ctr-hw-active* 0)
+    (return-from aes-ctr-hw-select 1))
+  (setq *aes-ctr-hw-checked* 1
+        *aes-ctr-hw-ok* 0
+        *aes-ctr-hw-active* #xFFFFFFFF
+        *aes-ctr-hw-bpv* 0)
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i *aes-ctr-hw-tiers*) do
+      (let ((req (aref *aes-ctr-hw-tier-req* i)))
+        (declare (type u32 req))
+        (when (host-crypto-features-ok-p *aes-ctr-hw-kind* req)
+          (setq *aes-ctr-hw-active* i
+                *aes-ctr-hw-ok* 1
+                *aes-ctr-hw-req* req
+                *aes-ctr-hw-width* (aref *aes-ctr-hw-tier-width* i)
+                *aes-ctr-hw-pad* (aref *aes-ctr-hw-tier-pad* i)
+                *aes-ctr-hw-bpv* (aref *aes-ctr-hw-tier-bpv* i))
+          (return-from aes-ctr-hw-select 1)))
+      (setq i (+ i 1))))
+  0)
 
 (defun aes-ctr-hw-run (ea blocks)
-  "Attempt to run the compiled native AES-CTR kernel for *aes-rounds* on BLOCKS full 16-byte blocks
-   at guest EA -> 1 if executed in hardware (updating *aes-iv* in place), 0 to fall back to software."
+  "Run the compiled native AES-CTR kernel for *aes-rounds* on BLOCKS full 16-byte blocks
+   at guest EA -> 1 if executed in hardware (updating *aes-iv* in place), 0 to fall back to software.
+   Native/fixed-model builds (*aes-ctr-hw-static* = 1) dispatch unconditionally with zero feature checks."
   (declare (type u32 ea blocks))
-  (when (or (= *aes-ctr-hw-kind* 0) (= blocks 0)) (return-from aes-ctr-hw-run 0))
-  (when (= *aes-ctr-hw-checked* 0)
-    (setq *aes-ctr-hw-checked* 1
-          *aes-ctr-hw-ok* (if (host-crypto-features-ok-p *aes-ctr-hw-kind* *aes-ctr-hw-req*) 1 0)))
-  (when (= *aes-ctr-hw-ok* 0) (return-from aes-ctr-hw-run 0))
-  (let ((slot (cond ((= *aes-rounds* 10) 0) ((= *aes-rounds* 12) 1) ((= *aes-rounds* 14) 2) (t 3))))
-    (declare (type u32 slot))
-    (when (= slot 3) (return-from aes-ctr-hw-run 0))
+  (when (or (= *aes-ctr-hw-kind* 0) (= *aes-ctr-hw-tiers* 0) (= blocks 0))
+    (return-from aes-ctr-hw-run 0))
+  (when (= *aes-ctr-hw-static* 0)
+    (when (= *aes-ctr-hw-checked* 0)
+      (aes-ctr-hw-select))
+    (when (or (= *aes-ctr-hw-ok* 0) (>= *aes-ctr-hw-active* *aes-ctr-hw-tiers*))
+      (return-from aes-ctr-hw-run 0)))
+  (when (= *aes-ctr-hw-ok* 0)
+    (return-from aes-ctr-hw-run 0))
+  (let ((rslot (cond ((= *aes-rounds* 10) 0) ((= *aes-rounds* 12) 1) ((= *aes-rounds* 14) 2) (t 3))))
+    (declare (type u32 rslot))
+    (when (= rslot 3) (return-from aes-ctr-hw-run 0))
     (let ((ep (host-code-epoch-kern)))
       (declare (type u32 ep))
       (when (/= ep *aes-ctr-hw-epoch*)
-        (setf (aref *aes-ctr-hw-entry* 0) #xFFFFFFFF
-              (aref *aes-ctr-hw-entry* 1) #xFFFFFFFF
-              (aref *aes-ctr-hw-entry* 2) #xFFFFFFFF
-              *aes-ctr-hw-epoch* ep)))
-    (let ((entry (aref *aes-ctr-hw-entry* slot)))
-      (declare (type u32 entry))
+        (dotimes (i 9) (setf (aref *aes-ctr-hw-entry* i) #xFFFFFFFF))
+        (setq *aes-ctr-hw-epoch* ep)))
+    (let* ((idx (+ (* *aes-ctr-hw-active* 3) rslot))
+           (entry (aref *aes-ctr-hw-entry* idx)))
+      (declare (type u32 idx entry))
       (when (= entry #xFFFFFFFF)
-        (setq entry
-              (cond ((and (= slot 0) (> *aes-ctr-hw-len-10* 0))
-                     (host-code-commit-kern *aes-ctr-hw-code-10* *aes-ctr-hw-len-10*))
-                    ((and (= slot 1) (> *aes-ctr-hw-len-12* 0))
-                     (host-code-commit-kern *aes-ctr-hw-code-12* *aes-ctr-hw-len-12*))
-                    ((and (= slot 2) (> *aes-ctr-hw-len-14* 0))
-                     (host-code-commit-kern *aes-ctr-hw-code-14* *aes-ctr-hw-len-14*))
-                    (t #xFFFFFFFF)))
-        (when (= entry #xFFFFFFFF) (return-from aes-ctr-hw-run 0))
-        (setf (aref *aes-ctr-hw-entry* slot) entry))
+        (let ((off (aref *aes-ctr-hw-tier-off* idx))
+              (len (aref *aes-ctr-hw-tier-len* idx)))
+          (declare (type u32 off len))
+          (when (or (= len 0) (> len 4096) (> (+ off len) 16384))
+            (return-from aes-ctr-hw-run 0))
+          (dotimes (i len)
+            (setf (aref *aes-ctr-hw-scratch* i) (aref *aes-ctr-hw-pool* (+ off i))))
+          (setq entry (host-code-commit-kern *aes-ctr-hw-scratch* len))
+          (when (= entry #xFFFFFFFF) (return-from aes-ctr-hw-run 0))
+          (setf (aref *aes-ctr-hw-entry* idx) entry)))
       (host-code-run-mem entry ea blocks *aes-rk* *aes-iv*))))
 
 (defun aes-ctr-sw (ea n)

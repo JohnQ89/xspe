@@ -484,6 +484,50 @@
         (ceiling (- bytes capacity) line)
         0))
 
+  (defun loop-port-tokens (ports-str)
+    "Split space-separated execution port names from PORTS-STR."
+    (when (stringp ports-str)
+      (let ((out nil) (len (length ports-str)) (i 0))
+        (loop while (< i len) do
+          (loop while (and (< i len) (char= (char ports-str i) #\Space)) do (incf i))
+          (when (< i len)
+            (let ((start i))
+              (loop while (and (< i len) (not (char= (char ports-str i) #\Space))) do (incf i))
+              (push (subseq ports-str start i) out))))
+        (nreverse out))))
+
+  (defun loop-port-cycles (model port-ops k)
+    "Execution-port contention lower bound in cycles across K lanes.
+     Each entry of PORT-OPS is (ports-string rtp-per-lane) against MODEL's :ports."
+    (let* ((all-ports (getf (find-model model) :ports))
+           (groups nil)
+           (best 0.0))
+      (when (and all-ports port-ops)
+        (dolist (op port-ops)
+          (let* ((toks (loop-port-tokens (first op)))
+                 (cyc (* k (float (second op))))
+                 (mask 0))
+            (dolist (tok toks)
+              (let ((idx (position tok all-ports :test #'string=)))
+                (when idx (setq mask (logior mask (ash 1 idx))))))
+            (when (plusp mask)
+              (let ((entry (assoc mask groups)))
+                (if entry
+                    (incf (cdr entry) (* cyc (logcount mask)))
+                    (push (cons mask (* cyc (logcount mask))) groups))))))
+        (let ((masks (mapcar #'car groups)))
+          (dolist (a masks)
+            (dolist (b masks)
+              (let ((u (logior a b)))
+                (when (plusp u)
+                  (let ((load 0.0))
+                    (dolist (g groups)
+                      (when (= (logand (car g) u) (car g))
+                        (incf load (cdr g))))
+                    (let ((c (/ load (float (logcount u)))))
+                      (when (> c best) (setq best c))))))))))
+      best))
+
   (defun loop-width-cost (model kernel k &optional (pad 0))
     "Price K independent lanes, or NIL if they cannot stay in registers.
      KERNEL is a plist. :ops dependent steps per lane have :latency and :rtp
@@ -522,11 +566,14 @@
                            (+ (model-prop model :taken-branch-penalty)
                               (* (getf kernel :mispredict-rate 0) (model-prop model :mispredict))
                               (if bad (model-prop model :branch-align-penalty) 0))))
-             ;; Overlap independent chains until execution throughput saturates.
-             (work (* (getf kernel :ops 1) (max (getf kernel :latency) (* k (getf kernel :rtp))))))
+             ;; Overlap independent chains until execution throughput or port pressure saturates.
+             (port-cyc (loop-port-cycles model (getf kernel :port-ops) k))
+             (work (max (* (getf kernel :ops 1) (max (getf kernel :latency) (* k (getf kernel :rtp))))
+                        port-cyc))
+             (items (* k (getf kernel :items-per-lane 1))))
         (/ (+ work decode backedge
               (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
-           (float k)))))
+           (float items)))))
 
   (defun choose-loop-plan (model kernels)
     "Return width, entry padding in bytes, strategy and cost. Supply legal kernels

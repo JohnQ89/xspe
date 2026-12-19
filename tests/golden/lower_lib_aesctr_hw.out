@@ -3,5 +3,5 @@ SP800-38A F.5.5 AES-256: ok
 AES-128/192/256 lengths+unaligned vs sw: ok
 Counter wraparound 32/64/128-bit: ok
 Sequential IV continuity: ok
-Feature-gate software fallback: ok
+Feature-gate tiered+software fallback: ok
 Hardware dispatch check: ok

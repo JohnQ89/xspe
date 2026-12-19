@@ -5,16 +5,17 @@
 (defun check-round-plan (target model)
   (let* ((tiles (aes-round-tiles target model))
          (plan (aes-counter-plan target model))
-         (kernel (getf plan :kernel)))
-    (unless (and (= (getf plan :width) (getf plan :advance))
+         (kernel (getf plan :kernel))
+         (bpv (getf plan :blocks-per-vec 1)))
+    (unless (and (= (* (getf plan :width) bpv) (getf plan :advance))
                  (= (getf plan :cost) (loop-width-cost model kernel (getf plan :width) (getf plan :pad))))
       (error "plan cannot be repriced ~S" plan))
     (dolist (k '(1 2 4 8 16))
       (let ((cost (loop-width-cost model kernel k)))
         (when (and cost (< cost (getf plan :cost))) (error "cheaper width ~S" k))))
     (format t "~S ~S~%" model tiles)
-    (format t "  ~S k=~D pad=~D bytes=~D~%" (getf kernel :strategy)
-            (getf plan :width) (getf plan :pad) (getf kernel :bytes))))
+    (format t "  ~S k=~D bpv=~D pad=~D bytes=~D~%" (getf kernel :strategy)
+            (getf plan :width) bpv (getf plan :pad) (getf kernel :bytes))))
 
 (dolist (m '(:znver4 :skl :core2)) (check-round-plan 'isa.x86::x86 m))
 (dolist (m '(:a57 :a78c :g4)) (check-round-plan 'isa.a64::a64 m))
@@ -50,5 +51,15 @@
 
 ;; A change of starting address must reach the backedge calculation.
 (let ((plan (aes-counter-plan 'isa.x86::x86 :skl :offset 2)))
-  (unless (and (= (getf plan :pad) 0) (= (getf plan :width) 8))
+  (unless (and (= (getf plan :pad) 0) (= (getf plan :width) 8) (= (getf plan :blocks-per-vec) 1))
     (error "lost entry offset")))
+
+;; Tiered fallback order: znver4 discovers 4 -> 2 -> 1 blocks/vec; skl 1; core2 none; a78c 1.
+(unless (and (equal '(4 2 1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                     (aes-counter-plan-tiers 'isa.x86::x86 :znver4)))
+             (equal '(1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                 (aes-counter-plan-tiers 'isa.x86::x86 :skl)))
+             (null (aes-counter-plan-tiers 'isa.x86::x86 :core2))
+             (equal '(1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                 (aes-counter-plan-tiers 'isa.a64::a64 :a78c))))
+  (error "unexpected tier order"))

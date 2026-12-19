@@ -102,7 +102,7 @@
     (:vperm vpermd vpermq vpermps vpermpd vperm2i128 vperm2f128 vinserti128 vinsertf128
      vextracti128 vextractf128 vinserti32x4 vinserti64x2 vinserti64x4 vinsertf32x4
      vextracti32x4 vextracti64x2 vextracti64x4 vextractf32x4 vpbroadcastb vpbroadcastw vpbroadcastd vpbroadcastq
-     vbroadcastss vbroadcastsd vbroadcasti128 vbroadcastf128 vpermb vpermw vpermi2b vpermt2b)
+     vbroadcastss vbroadcastsd vbroadcasti128 vbroadcastf128 vbroadcasti32x4 vpermb vpermw vpermi2b vpermt2b)
     (:vblend vpblendd blendps blendpd)
     (:vblendv pblendvb blendvps blendvpd)
     (:vmul pmullw pmulhw pmulhuw pmulhrsw pmuludq pmuldq pmaddwd pmaddubsw)

@@ -12,9 +12,9 @@
 
 (in-package :core)
 
-(defun decode-check-x86-kernel (model rounds)
-  (let* ((plan (aes-counter-plan 'isa.x86::x86 model :rounds rounds))
-         (strat (getf (getf plan :kernel) :strategy)))
+(defun decode-check-x86-plan (model rounds plan)
+  (let* ((strat (getf (getf plan :kernel) :strategy))
+         (bpv (getf plan :blocks-per-vec 1)))
     (multiple-value-bind (code len req width pad) (isa.x86::x86-emit-aes-ctr plan)
       (if (eq strat :table)
           (progn
@@ -24,22 +24,29 @@
           (let ((insn (isa.x86::make-x86-insn)) (pos 0) (count 0) (last-form -1)
                 (padded (make-array (+ len 16) :element-type '(unsigned-byte 8) :initial-element 0)))
             (unless (and code (> len 0) (<= len 4096) (> req 0) (> width 0))
-              (error "bad x86 emit on ~S r=~D: len=~D req=~D width=~D" model rounds len req width))
+              (error "bad x86 emit on ~S r=~D bpv=~D: len=~D req=~D width=~D"
+                     model rounds bpv len req width))
             (dotimes (i len) (setf (aref padded i) (aref code i)))
             (loop while (< pos len) do
               (let ((f (isa.x86::x86-decode padded pos insn)))
                 (when (< f 0)
-                  (error "x86-decode failed at ~D/~D on ~S r=~D (byte #x~2,'0X)"
-                         pos len model rounds (aref code pos)))
+                  (error "x86-decode failed at ~D/~D on ~S r=~D bpv=~D (byte #x~2,'0X)"
+                         pos len model rounds bpv (aref code pos)))
                 (setq last-form f
                       pos (+ pos (isa.x86::x86i-len insn))
                       count (+ count 1))))
             (unless (= pos len)
-              (error "x86-decode overran kernel ~D != ~D on ~S r=~D" pos len model rounds))
+              (error "x86-decode overran kernel ~D != ~D on ~S r=~D bpv=~D" pos len model rounds bpv))
             (unless (= last-form (isa.x86::x86-form-index 'isa.x86::ret))
               (error "x86 kernel does not end with ret: form ~D" last-form))
-            (format t "x86 ~S r=~D: k=~D pad=~D req=~D bytes=~D insns=~D ok~%"
-                    model rounds width pad req len count))))))
+            (format t "x86 ~S r=~D bpv=~D: k=~D pad=~D req=~D bytes=~D insns=~D ok~%"
+                    model rounds bpv width pad req len count))))))
+
+(defun decode-check-x86-kernel (model rounds)
+  (let ((tiers (aes-counter-plan-tiers 'isa.x86::x86 model :rounds rounds)))
+    (if tiers
+        (dolist (plan tiers) (decode-check-x86-plan model rounds plan))
+        (decode-check-x86-plan model rounds (aes-counter-plan 'isa.x86::x86 model :rounds rounds)))))
 
 (dolist (m '(:znver4 :skl :core2))
   (dolist (r '(10 12 14))

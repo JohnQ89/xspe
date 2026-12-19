@@ -1,9 +1,15 @@
-x86 :ZNVER4 r=10: k=8 pad=0 req=1 bytes=1266 insns=249 ok
-x86 :ZNVER4 r=12: k=8 pad=0 req=1 bytes=1410 insns=271 ok
-x86 :ZNVER4 r=14: k=8 pad=0 req=1 bytes=1554 insns=293 ok
-x86 :SKL r=10: k=8 pad=2 req=1 bytes=1268 insns=251 ok
-x86 :SKL r=12: k=8 pad=0 req=1 bytes=1410 insns=271 ok
-x86 :SKL r=14: k=8 pad=2 req=1 bytes=1556 insns=295 ok
+x86 :ZNVER4 r=10 bpv=4: k=8 pad=0 req=59 bytes=1633 insns=284 ok
+x86 :ZNVER4 r=10 bpv=2: k=8 pad=0 req=15 bytes=1307 insns=259 ok
+x86 :ZNVER4 r=10 bpv=1: k=8 pad=0 req=1 bytes=1266 insns=249 ok
+x86 :ZNVER4 r=12 bpv=4: k=8 pad=0 req=59 bytes=1801 insns=310 ok
+x86 :ZNVER4 r=12 bpv=2: k=8 pad=0 req=15 bytes=1457 insns=285 ok
+x86 :ZNVER4 r=12 bpv=1: k=8 pad=0 req=1 bytes=1410 insns=271 ok
+x86 :ZNVER4 r=14 bpv=4: k=8 pad=0 req=59 bytes=1969 insns=336 ok
+x86 :ZNVER4 r=14 bpv=2: k=8 pad=0 req=15 bytes=1607 insns=311 ok
+x86 :ZNVER4 r=14 bpv=1: k=8 pad=0 req=1 bytes=1554 insns=293 ok
+x86 :SKL r=10 bpv=1: k=8 pad=2 req=1 bytes=1268 insns=251 ok
+x86 :SKL r=12 bpv=1: k=8 pad=0 req=1 bytes=1410 insns=271 ok
+x86 :SKL r=14 bpv=1: k=8 pad=2 req=1 bytes=1556 insns=295 ok
 x86 :CORE2 r=10: table fallback ok
 x86 :CORE2 r=12: table fallback ok
 x86 :CORE2 r=14: table fallback ok

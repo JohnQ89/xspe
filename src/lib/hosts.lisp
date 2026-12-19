@@ -257,26 +257,28 @@
                             (iv (simple-array u8 (16)))) u32
   (progn entry ea blocks rk iv 0))
 
+;; startup-cached crypto feature bitmask for KIND (1 x86-64, 2 AArch64), probed once at startup
+;; in tools/ctil/resolute/common/cpuidrt.h; 0 in reference Lisp
+(defhost host-crypto-mask ((kind u32)) u64
+  (progn kind 0))
+
 (defun host-crypto-features-ok-p (kind req)
-  "true when the running host CPU supports every required feature bit in REQ for kernel kind KIND
-   (1: CPUID leaf 1 ECX[25] AES and optionally ECX[28] AVX + OSXSAVE XCR0[2:1]=3;
-    2: Linux/Android AArch64 AT_HWCAP[3] AES). Returns nil in reference Lisp where probes return 0."
+  "true when the startup-cached host crypto feature bitmask satisfies every required bit in REQ for KIND:
+   KIND 1 (x86-64):
+     bit 0 (#x01): AES       CPUID.1:ECX[25]
+     bit 1 (#x02): AVX       CPUID.1:ECX[28] + OSXSAVE + XCR0[2:1]=11b
+     bit 2 (#x04): AVX2      CPUID.7.0:EBX[5] + OSXSAVE + XCR0[2:1]=11b
+     bit 3 (#x08): VAES      CPUID.7.0:ECX[9] + OSXSAVE + XCR0[2:1]=11b
+     bit 4 (#x10): AVX512F   CPUID.7.0:EBX[16] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
+     bit 5 (#x20): AVX512BW  CPUID.7.0:EBX[30] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
+     bit 6 (#x40): AVX512VL  CPUID.7.0:EBX[31] + OSXSAVE + XCR0[7:5,2:1]=111xx110b (#xE6)
+   KIND 2 (AArch64): Linux/Android AT_HWCAP[3] AES.
+   Uses a single cached bit-test (zero runtime CPUID/XGETBV). Returns nil in reference Lisp."
   (declare (type u32 kind req))
-  (cond
-    ((= kind 1)
-     (and (= (host-cpuid-ok) 1)
-          (let ((ecx (host-cpuid 1 0 2)))
-            (declare (type u32 ecx))
-            (and (or (= (logand req 1) 0) (= (ldb (byte 1 25) ecx) 1))
-                 (or (= (logand req 2) 0)
-                     (and (= (ldb (byte 1 28) ecx) 1)
-                          (= (ldb (byte 1 27) ecx) 1)
-                          (= (logand (host-xgetbv0) 6) 6)))))))
-    ((= kind 2)
-     (and (= (host-auxv-ok) 1)
-          (or (= (logand req 1) 0)
-              (= (ldb (byte 1 3) (host-auxv-hwcap 0)) 1))))
-    (t nil)))
+  (let ((mask (host-crypto-mask kind)))
+    (declare (type u64 mask))
+    (and (/= mask 0)
+         (= (logand mask (the u64 req)) (the u64 req)))))
 
 ;;; ---- console -----------------------------------------------------------------------
 

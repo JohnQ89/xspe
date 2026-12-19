@@ -73,6 +73,7 @@ uint32_t CTIL_N(host_auxv_ok)(void);
 uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which);
 uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2);
 uint64_t CTIL_N(host_a64_features)(void);
+uint64_t CTIL_N(host_crypto_mask)(uint32_t kind);
 uint32_t CTIL_N(host_cputopo_probe)(void);
 uint32_t CTIL_N(host_cputopo_count)(void);
 uint64_t CTIL_N(host_cputopo_field)(uint32_t idx, uint32_t field);
