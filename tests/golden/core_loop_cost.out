@@ -1,0 +1,8 @@
+:ZNVER4 :ROUNDS k=8 pad=0 cycles-per-1024=5248
+:ZNVER5 :ROUNDS k=8 pad=0 cycles-per-1024=5248
+:SKL :ROUNDS k=8 pad=2 cycles-per-1024=10368
+:CORE2 :TABLE k=2 pad=0 cycles-per-1024=246272
+:A57 :PAIRED k=16 pad=0 cycles-per-1024=20544
+:A78C :PAIRED k=16 pad=0 cycles-per-1024=20544
+:G4 :PAIRED k=16 pad=0 cycles-per-1024=20544
+[exit 0]

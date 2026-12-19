@@ -466,6 +466,86 @@
               (setq best e best-kind c))))
         (values best best-kind)))))
 
+;;;; Independent iterations of a counted loop. All prices are cycles per element.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(loop-lane-bytes loop-width-cost choose-loop-plan))
+
+  (defun loop-lane-bytes (target instructions)
+    "Sum encoded sizes of (form . operands) in a lane. Unknown sizes preclude pricing."
+    (let ((bytes 0))
+      (dolist (insn instructions bytes)
+        (let ((n (apply #'isa-insn-bytes target insn)))
+          (unless n (return nil))
+          (incf bytes n)))))
+
+  (defun loop-excess-lines (bytes capacity line)
+    ;; Zero means unknown. Only charge for lines beyond the resident working set.
+    (if (and (plusp capacity) (plusp line) (> bytes capacity))
+        (ceiling (- bytes capacity) line)
+        0))
+
+  (defun loop-width-cost (model kernel k &optional (pad 0))
+    "Price K independent lanes, or NIL if they cannot stay in registers.
+     KERNEL is a plist. :ops dependent steps per lane have :latency and :rtp
+     cycles each. :vectors and :gprs are live counts per lane, their budgets
+     exclude shared registers. :bytes and :uops are per lane. :fixed-bytes
+     and :fixed-uops exclude the final branch. :offset is the unpadded start.
+     :table-bytes is shared, :data-bytes private per lane. PAD precedes entry.
+     :branch-bytes zero omits the backedge, :mispredict-rate is per iteration.
+     :refill-cycles defaults to load-use latency as a proxy for line pressure."
+    (when (and (plusp k) (getf kernel :bytes)
+               (<= (* k (getf kernel :vectors 0)) (getf kernel :vector-budget 0))
+               (<= (* k (getf kernel :gprs 0)) (getf kernel :gpr-budget 0)))
+      (let* ((props (find-model model))
+             (branch (getf kernel :branch-bytes 0))
+             (body (+ (* k (getf kernel :bytes)) (getf kernel :fixed-bytes 0) branch))
+             (window (model-prop model :branch-align-window))
+             (end (+ (getf kernel :offset 0) pad body))
+             (bad (and (plusp window) (< (mod end window) branch)))
+             (line (model-prop model :l1i-line))
+             (start (if (plusp line) (mod (- end body) line) 0))
+             (data (+ (getf kernel :table-bytes 0) (* k (getf kernel :data-bytes 0))))
+             (misses (+ (loop-excess-lines (+ start body) (model-prop model :l1i-size) line)
+                        (loop-excess-lines data (model-prop model :l1d-size)
+                                           (model-prop model :l1d-line))))
+             (decoded (model-prop model :uop-cache-size))
+             (uops (+ (* k (getf kernel :uops 0)) (getf kernel :fixed-uops 0)
+                      (if (plusp branch) (getf kernel :branch-uops 1) 0)))
+             ;; A loop buffer replays only complete loops. Otherwise estimate
+             ;; decode work beyond the resident cache at the issue rate.
+             (buffer (model-prop model :loop-buffer-size))
+             (rate (getf props :dispatch))
+             (decode (if (and (or (plusp decoded) (plusp buffer))
+                              (> uops buffer) (> uops decoded) rate (plusp rate))
+                         (/ (- uops decoded) (float rate)) 0))
+             (backedge (if (zerop branch) 0
+                           (+ (model-prop model :taken-branch-penalty)
+                              (* (getf kernel :mispredict-rate 0) (model-prop model :mispredict))
+                              (if bad (model-prop model :branch-align-penalty) 0))))
+             ;; Overlap independent chains until execution throughput saturates.
+             (work (* (getf kernel :ops 1) (max (getf kernel :latency) (* k (getf kernel :rtp))))))
+        (/ (+ work decode backedge
+              (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
+           (float k)))))
+
+  (defun choose-loop-plan (model kernels)
+    "Return width, entry padding in bytes, strategy and cost. Supply legal kernels
+     in preference order. :max-pad and :pad-step bound legal entry padding.
+     Ties prefer smaller widths then less padding. NIL if none fit."
+    (let ((best nil) (width nil) (padding nil) (strategy nil)
+          (window (model-prop model :branch-align-window)))
+      (dolist (k '(1 2 4 8 16))
+        (dolist (kernel kernels)
+          (let ((step (getf kernel :pad-step 1)))
+            (unless (plusp step) (error "invalid padding step ~S" step))
+            ;; One period covers all branch residues. A target can restrict padding.
+            (loop for pad from 0 to (min (max 0 (1- window)) (getf kernel :max-pad window)) by step do
+              (let ((cost (loop-width-cost model kernel k pad)))
+                (when (and cost (or (null best) (< cost best)
+                                    (and (= cost best) (= k width) (< pad padding))))
+                  (setq best cost width k padding pad strategy (getf kernel :strategy))))))))
+      (values width padding strategy best))))
+
 (defmacro defcostkinds (isa &key widths rows vector-files profiles)
   "the cost classes of ISA for the kinds of core's vocabulary: ROWS ((kind class lane-bits) ...), LANE-BITS nil for
    a scalar class (its :x row, one item), else the bits of one item in a vector class; WIDTHS ((width bits feature)
