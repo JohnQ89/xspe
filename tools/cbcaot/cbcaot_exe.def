@@ -1,0 +1,10 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Module definition file exporting cbcaot_exe's runtime symbols in its PE Export Directory
+; so src/rec/peexe.lisp (cbcaot --format=coff --exec) resolves them with MSVC, lld-link, or MinGW.
+EXPORTS
+    aot_rec_step
+    aot_cbc_sys
+    aot_cbc_hcall
+    cbc_aot_call
+    cbc_aot_link DATA
+    __xcc_errno

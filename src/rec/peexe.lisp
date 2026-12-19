@@ -397,7 +397,7 @@
                        (new-img-sz (if (= has-dynbase 1)
                                        (elf-align (+ rel-rva (max rel-vsize 1)) sec-align)
                                        (elf-align (+ data-rva data-vsize) sec-align)))
-                       (ftext (elf-align (+ max-raw hdr-shift) file-align))
+                       (ftext (elf-align (+ (max max-raw tsize) hdr-shift) file-align))
                        (fdata (elf-align (+ ftext text-rsize) file-align))
                        (frel (if (= has-dynbase 1) (elf-align (+ fdata data-rsize) file-align) 0))
                        (total (if (= has-dynbase 1) (+ frel rel-rsize) (+ fdata data-rsize))))
@@ -407,10 +407,10 @@
                   (when (or (> total room) (>= new-img-sz #x80000000))
                     (elf-full "the PE executable's bytes" total room)
                     (return-from pe-exec-write 0))
-                  ;; Zero output and copy template headers + raw section data
+                  ;; Zero output and copy template headers + all remaining template bytes (including any COFF string table)
                   (dotimes (i total) (mem-write 8 (+ ea i) 0))
                   (dotimes (i min-raw) (mem-write 8 (+ ea i) (mem-read 8 (+ tpl i))))
-                  (loop for i from min-raw below max-raw
+                  (loop for i from min-raw below tsize
                         do (mem-write 8 (+ ea i hdr-shift) (mem-read 8 (+ tpl i))))
                   ;; Adjust existing section PointerToRawData when headers shifted
                   (when (> hdr-shift 0)
@@ -457,10 +457,10 @@
                     (pe-basereloc-run ea frel 1 old-rel-ea old-rel-use link-rva text-rva data-rva nven ven-base)
                     (elf-put 4 (+ ea opt-off 152) rel-rva)
                     (elf-put 4 (+ ea opt-off 156) rel-vsize))
-                  ;; Update COFF File Header and PE32+ Optional Header
+                  ;; Update COFF File Header and PE32+ Optional Header (preserve/shift COFF symtab for long section names)
                   (elf-put 2 (+ ea pe-off 6) (+ nsec add-secs))
-                  (elf-put 4 (+ ea pe-off 12) 0)
-                  (elf-put 4 (+ ea pe-off 16) 0)
+                  (when (/= sym-off 0)
+                    (elf-put 4 (+ ea pe-off 12) (+ sym-off hdr-shift)))
                   (elf-put 4 (+ ea opt-off 4) (+ (exe-get 4 (+ opt 4)) text-rsize))
                   (elf-put 4 (+ ea opt-off 8) (+ (exe-get 4 (+ opt 8)) data-rsize rel-rsize))
                   (elf-put 4 (+ ea opt-off 56) new-img-sz)

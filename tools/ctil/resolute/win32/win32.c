@@ -1982,6 +1982,38 @@ static int64_t cbc_rename(const char *from, const char *to)
 	return -5;
 }
 
+#if CTIL_WMEM_NATIVE
+/* map in the native memory mode (cbcaot_exe on Windows): 64 KiB-aligned committed pages from a
+ * reserved region, matching unix.c's cbc_map */
+#define CBC_MAP_ROOM ((uint64_t)1 << 34)
+static uint64_t cbc_map_base, cbc_map_next;
+
+uint64_t CTIL_N(cbc_map)(uint64_t n)
+{
+	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
+	void *m;
+
+	if (size < n)
+		return 0;
+	if (cbc_map_base == 0) {
+		m = VirtualAlloc(NULL, (SIZE_T)CBC_MAP_ROOM, MEM_RESERVE, PAGE_NOACCESS);
+		if (m != NULL) {
+			cbc_map_base = (uint64_t)(uintptr_t)m;
+			cbc_map_next = cbc_map_base;
+		}
+	}
+	if (cbc_map_base != 0 && size <= cbc_map_base + CBC_MAP_ROOM - cbc_map_next) {
+		at = cbc_map_next;
+		if (VirtualAlloc((void *)(uintptr_t)at, (SIZE_T)size, MEM_COMMIT, PAGE_READWRITE) == NULL)
+			return 0;
+		cbc_map_next += size;
+		return at;
+	}
+	m = VirtualAlloc(NULL, (SIZE_T)size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	return m == NULL ? 0 : (uint64_t)(uintptr_t)m;
+}
+#endif
+
 int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                              uint64_t a5)
 {
@@ -4441,12 +4473,121 @@ uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 	return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY) ? 1u : 0u;
 }
 
-/* starting a child program is not implemented on Windows yet -> -2 (src/lib/hosts.lisp) */
+/* Append one argument to a Win32 CreateProcessA command line with MSVCRT quoting -> 1 on fit, 0 on overflow */
+static int win32_append_arg(char *out, size_t cap, size_t *pos, const char *arg, int need_space)
+{
+	int quote = (*arg == 0);
+	const char *p;
+	size_t n = *pos;
+	for (p = arg; *p; p++) {
+		if (*p == ' ' || *p == '\t' || *p == '"') {
+			quote = 1;
+			break;
+		}
+	}
+	if (need_space) {
+		if (n + 1 >= cap)
+			return 0;
+		out[n++] = ' ';
+	}
+	if (!quote) {
+		for (p = arg; *p; p++) {
+			if (n + 1 >= cap)
+				return 0;
+			out[n++] = *p;
+		}
+		*pos = n;
+		return 1;
+	}
+	if (n + 1 >= cap)
+		return 0;
+	out[n++] = '"';
+	for (p = arg; *p;) {
+		size_t bs = 0;
+		while (*p == '\\') {
+			bs++;
+			p++;
+		}
+		if (*p == 0) {
+			if (n + 2 * bs + 1 >= cap)
+				return 0;
+			while (bs--) {
+				out[n++] = '\\';
+				out[n++] = '\\';
+			}
+			break;
+		} else if (*p == '"') {
+			if (n + 2 * bs + 2 >= cap)
+				return 0;
+			while (bs--) {
+				out[n++] = '\\';
+				out[n++] = '\\';
+			}
+			out[n++] = '\\';
+			out[n++] = '"';
+			p++;
+		} else {
+			if (n + bs + 1 >= cap)
+				return 0;
+			while (bs--)
+				out[n++] = '\\';
+			out[n++] = *p++;
+		}
+	}
+	if (n + 2 > cap)
+		return 0;
+	out[n++] = '"';
+	*pos = n;
+	return 1;
+}
+
+/* run the child program whose NUL-separated argv sits in LEN bytes at EA -> exit status (>= 0), or -1 on failure */
 int32_t CTIL_N(host_exec_run)(uint32_t ea, uint32_t len)
 {
-	(void)ea;
-	(void)len;
-	return -2;
+	char buf[16384];
+	char cmdline[32768];
+	char *args[32];
+	uint32_t pos = 0;
+	size_t clen = 0;
+	int argc = 0, i;
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	DWORD code = 1;
+	if (len == 0 || len > sizeof buf || len > CTIL_N(mem_room)(ea))
+		return -1;
+	CTIL_N(mem_copy_from)((uint8_t *)buf, ea, len);
+	if (buf[len - 1] != 0)
+		return -1;
+	while (pos < len) {
+		if (argc >= 31)
+			return -1;
+		args[argc++] = buf + pos;
+		while (pos < len && buf[pos] != 0)
+			pos++;
+		pos++;
+	}
+	if (argc == 0 || args[0][0] == 0)
+		return -1;
+	for (i = 0; i < argc; i++) {
+		if (!win32_append_arg(cmdline, sizeof cmdline, &clen, args[i], i > 0))
+			return -1;
+	}
+	cmdline[clen] = 0;
+	fflush(stdout);
+	fflush(stderr);
+	memset(&si, 0, sizeof si);
+	si.cb = (DWORD)sizeof si;
+	memset(&pi, 0, sizeof pi);
+	if (!CreateProcessA(args[0], cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+		return -1;
+	if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0 || !GetExitCodeProcess(pi.hProcess, &code)) {
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+		return -1;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	return (int32_t)(code & 0x7FFFFFFFu);
 }
 
 /* chmod is a no-op on Windows (src/lib/hosts.lisp) */

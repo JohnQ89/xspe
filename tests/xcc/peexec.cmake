@@ -160,6 +160,36 @@ if(CC AND LLD_LINK AND CC MATCHES "clang")
     endif()
 endif()
 
+# 5b. Real cross-built Windows runtimes (cbcaot_exe_win64.exe / cbcaot_exe_winarm64.exe) when configured
+if(WIN64_RT AND EXISTS "${WIN64_RT}")
+    execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${WIN64_RT}"
+        --exec "${OUT}/win64_real.exe" "${img_x64}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "cbcaot --format=coff --exec on cbcaot_exe_win64.exe failed (${rc}):\n${o}${e}\n")
+    else()
+        execute_process(COMMAND "${PYTHON}" "${pepy}" verify "${OUT}/win64_real.exe" x64 dyn
+            OUTPUT_VARIABLE vo ERROR_VARIABLE ve RESULT_VARIABLE vrc)
+        if(NOT vrc EQUAL 0)
+            string(APPEND bad "verify win64_real.exe failed (${vrc}):\n${vo}${ve}\n")
+        endif()
+        check_readobj("${OUT}/win64_real.exe" dyn)
+    endif()
+endif()
+if(WINARM64_RT AND EXISTS "${WINARM64_RT}" AND CBCAOT_A64 AND EXISTS "${CBCAOT_A64}")
+    execute_process(COMMAND "${CBCAOT_A64}" --format=coff --runtime "${WINARM64_RT}"
+        --exec "${OUT}/winarm64_real.exe" "${img_a64}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "cbcaot_a64 --format=coff --exec on cbcaot_exe_winarm64.exe failed (${rc}):\n${o}${e}\n")
+    else()
+        execute_process(COMMAND "${PYTHON}" "${pepy}" verify "${OUT}/winarm64_real.exe" a64 dyn
+            OUTPUT_VARIABLE vo ERROR_VARIABLE ve RESULT_VARIABLE vrc)
+        if(NOT vrc EQUAL 0)
+            string(APPEND bad "verify winarm64_real.exe failed (${vrc}):\n${vo}${ve}\n")
+        endif()
+        check_readobj("${OUT}/winarm64_real.exe" dyn)
+    endif()
+endif()
+
 # 6. xcc -t x86_64-win64 link driver forwards --format=coff to cbcaot
 if(STUB AND EXISTS "${STUB}")
     execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${STUB}" "${SRC}/tests/xcc/hello.c"

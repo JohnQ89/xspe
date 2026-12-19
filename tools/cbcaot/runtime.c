@@ -17,18 +17,27 @@
  * the image, the slot or stub holding cbc_aot_enter and the function's descriptor; the code's pages are then
  * executable and no longer writable. The address stays the bitcode's own, so the host and the bitcode compare, store and call the same
  * value; an instruction is read from the object's copy of the words, never from there. */
+#ifndef _WIN32
 #define _GNU_SOURCE /* memfd_create */
+#endif
 #include <errno.h>
 #include <inttypes.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define CBCAOT_EXPORT __declspec(dllexport)
+#else
+#include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#define CBCAOT_EXPORT
+#endif
 #include "runtime.h"
-#if defined(__ANDROID__) && __ANDROID_API__ < 30
+#if !defined(_WIN32) && defined(__ANDROID__) && __ANDROID_API__ < 30
 /* bionic declares memfd_create from API 30 on (an app of a lower API level, tools/dist/dist.sh's 28); the kernel's
  * call is Linux 3.17's */
 #include <linux/memfd.h>
@@ -50,7 +59,7 @@ struct cbc_aot_link_table {
 	uint8_t *home;
 	const uint64_t *fns;
 };
-__attribute__((used, section(".data"))) struct cbc_aot_link_table cbc_aot_link = {0x314B4E494C434243ull};
+CBCAOT_EXPORT __attribute__((used, section(".data"))) struct cbc_aot_link_table cbc_aot_link = {0x314B4E494C434243ull};
 #define cbc_aot_image (cbc_aot_link.image)
 #define cbc_aot_desc (cbc_aot_link.desc)
 #define cbc_aot_table (cbc_aot_link.table)
@@ -86,6 +95,20 @@ static void call_end(uint64_t fault)
 		exit(3);
 }
 
+static void load(void);
+static int32_t load_status = -1;
+#ifdef _WIN32
+static INIT_ONCE load_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK load_once_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	(void)once;
+	(void)param;
+	(void)ctx;
+	load();
+	return TRUE;
+}
+static void ensure_loaded(void) { (void)InitOnceExecuteOnce(&load_once, load_once_cb, NULL, NULL); }
+#else
 static void signal_run(uint64_t pc, int sig);
 static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx);
 static int64_t thread_create_run(uint64_t fn, uint64_t arg, int detached);
@@ -101,17 +124,70 @@ extern int64_t (*CTIL_N(cbc_thread_detach_hook))(uint64_t tid);
 extern uint64_t (*CTIL_N(cbc_thread_self_hook))(void);
 
 static pthread_once_t load_once = PTHREAD_ONCE_INIT;
-static int32_t load_status = -1;
 static int image_fd = -1; /* the image's memory, kept for a fork's child (fork_child) */
+static void ensure_loaded(void) { pthread_once(&load_once, load); }
+#endif
 
-uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
+CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
 
 /* the way in from a host's call of a function's address: the call [rip+slot] that load wrote there pushed
  * the word's address + 6, which tells the slot, whose second word is the descriptor; then as a thunk
  * (aot.lisp, aot-thunk): rdi to r9 and xmm0 to xmm7 saved below rsp, cbc_aot_call, r0 in rax and xmm0. The
  * pop leaves the host's return address on top, rsp 8 past a multiple of 16, as at any function's start */
+#ifdef _WIN32
+void cbc_aot_enter(void);
+#else
 __attribute__((visibility("hidden"))) void cbc_aot_enter(void);
-#if defined(__x86_64__)
+#endif
+#if defined(_WIN32) && defined(__x86_64__)
+/* Win64 x64 ABI: 32B shadow space + 112B regs[14] (rcx, rdx, r8, r9, 0, 0, xmm0..xmm3) + 8B align = 152B */
+__asm__(".text\n"
+	".p2align 4\n"
+	".globl cbc_aot_enter\n"
+	"cbc_aot_enter:\n"
+	"	pop %r11\n"
+	"	movslq -4(%r11), %rax\n"
+	"	mov 8(%r11,%rax), %rax\n"
+	"	sub $152, %rsp\n"
+	"	mov %rcx, 32(%rsp)\n"
+	"	mov %rdx, 40(%rsp)\n"
+	"	mov %r8, 48(%rsp)\n"
+	"	mov %r9, 56(%rsp)\n"
+	"	movq $0, 64(%rsp)\n"
+	"	movq $0, 72(%rsp)\n"
+	"	movsd %xmm0, 80(%rsp)\n"
+	"	movsd %xmm1, 88(%rsp)\n"
+	"	movsd %xmm2, 96(%rsp)\n"
+	"	movsd %xmm3, 104(%rsp)\n"
+	"	mov %rax, %rcx\n"
+	"	lea 32(%rsp), %rdx\n"
+	"	call cbc_aot_call\n"
+	"	movq %rax, %xmm0\n"
+	"	add $152, %rsp\n"
+	"	ret\n");
+#define WAY_BYTES 16u /* a slot: cbc_aot_enter, the descriptor */
+#elif defined(_WIN32) && defined(__aarch64__)
+__asm__(".text\n"
+	".p2align 4\n"
+	".globl cbc_aot_enter\n"
+	"cbc_aot_enter:\n"
+	"	stp x29, x30, [sp, #-128]!\n"
+	"	mov x29, sp\n"
+	"	stp x0, x1, [sp, #16]\n"
+	"	stp x2, x3, [sp, #32]\n"
+	"	stp x4, x5, [sp, #48]\n"
+	"	stp d0, d1, [sp, #64]\n"
+	"	stp d2, d3, [sp, #80]\n"
+	"	stp d4, d5, [sp, #96]\n"
+	"	stp d6, d7, [sp, #112]\n"
+	"	ldr x0, [x17, #24]\n"
+	"	add x1, sp, #16\n"
+	"	bl cbc_aot_call\n"
+	"	fmov d0, x0\n"
+	"	ldp x29, x30, [sp], #128\n"
+	"	ret\n");
+#define WAY_BYTES 32u /* a stub: adr x17, .; ldr x16, [x17, #16]; br x16; nop; cbc_aot_enter; the descriptor */
+#elif defined(__x86_64__)
 __asm__(".text\n"
 	".p2align 4\n"
 	".globl cbc_aot_enter\n"
@@ -235,6 +311,18 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 
 	if (n == 0)
 		return 0;
+#ifdef _WIN32
+	(void)noreplace;
+	m = VirtualAlloc(want, (SIZE_T)room, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	if (m != want) {
+		fprintf(stderr, "cbcaot: the slots of %" PRIu64 " functions a host may call, 0x%" PRIx64 " bytes, do "
+			"not map at 0x%" PRIx64 ", after the image (Win32 error %lu)\n", n, room, after,
+			(unsigned long)GetLastError());
+		if (m != NULL)
+			VirtualFree(m, 0, MEM_RELEASE);
+		return -1;
+	}
+#else
 	m = mmap(want, (size_t)room, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | noreplace, -1, 0);
 	if (m != want) {
 		fprintf(stderr, "cbcaot: the slots of %" PRIu64 " functions a host may call, 0x%" PRIx64 " bytes, do "
@@ -244,6 +332,7 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 			munmap(m, (size_t)room);
 		return -1;
 	}
+#endif
 	slot = m;
 	for (i = 0; i < n; i++, d = desc_next(d)) {
 		uint64_t pc;
@@ -314,6 +403,26 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 		}
 #endif
 	}
+#ifdef _WIN32
+	{
+		DWORD oldp = 0;
+#if defined(__aarch64__)
+		FlushInstructionCache(GetCurrentProcess(), m, (SIZE_T)(WAY_BYTES * n));
+		FlushInstructionCache(GetCurrentProcess(), (void *)(uintptr_t)base, (SIZE_T)code);
+#endif
+		if (!VirtualProtect(m, (SIZE_T)room, WAY_BYTES == 16 ? PAGE_READONLY : PAGE_EXECUTE_READ, &oldp)) {
+			fprintf(stderr, "cbcaot: the ways in at %p, 0x%" PRIx64 " bytes, do not become read-only "
+				"(Win32 error %lu)\n", m, room, (unsigned long)GetLastError());
+			return -1;
+		}
+		if (!VirtualProtect((void *)(uintptr_t)base, (SIZE_T)pages, PAGE_EXECUTE_READ, &oldp)) {
+			fprintf(stderr, "cbcaot: the image's code at 0x%" PRIx64 ", 0x%" PRIx64 " bytes, does not become "
+				"executable (Win32 error %lu)\n", base, pages, (unsigned long)GetLastError());
+			return -1;
+		}
+	}
+	return 0;
+#else
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
 	/* the stubs and the words written over are code: the instruction cache must see them */
 	__builtin___clear_cache((char *)m, (char *)m + WAY_BYTES * n);
@@ -331,8 +440,40 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 		return -1;
 	}
 	return 0;
+#endif
 }
 
+#ifdef _WIN32
+static void load(void)
+{
+	uint64_t base, words, bss, gran = 65536, size;
+	void *want, *m;
+
+#if defined(CBCAOT_EXEC) || defined(CBCAOT_SHARED)
+	if (cbc_aot_desc == NULL) {
+		fprintf(stderr, "cbcaot: this is cbcaot's runtime with no program: cbcaot --exec or --shared "
+			"binds it to one\n");
+		return;
+	}
+#endif
+	base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
+	/* round to Win32 64 KiB allocation granularity so ways_in at base + size is also 64 KiB aligned */
+	size = (8 * words + bss + gran - 1) & ~(gran - 1);
+	want = (void *)(uintptr_t)base;
+	m = VirtualAlloc(want, (SIZE_T)size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	if (m != want) {
+		fprintf(stderr, "cbcaot: the image's 0x%" PRIx64 " bytes at its base 0x%" PRIx64 " do not map there "
+			"(Win32 error %lu)\n", size, base, (unsigned long)GetLastError());
+		if (m != NULL)
+			VirtualFree(m, 0, MEM_RELEASE);
+		return;
+	}
+	memcpy(m, cbc_aot_image, (size_t)(8 * words));
+	if (ways_in(base, base + size, 0) != 0)
+		return;
+	load_status = 0;
+}
+#else
 /* the image's memory, made executable where a host may call into it (load) */
 static int image_memfd(void)
 {
@@ -515,10 +656,11 @@ static void fork_child(void)
 	image_fd = fork_fd;
 	fork_fd = -1;
 }
+#endif /* !_WIN32 */
 
 #ifndef CBCAOT_SHARED
 /* the image in place before main: the host may read one of its objects before it calls a function */
-__attribute__((constructor)) static void load_early(void) { pthread_once(&load_once, load); }
+__attribute__((constructor)) static void load_early(void) { ensure_loaded(); }
 #else
 /* Entry called by cbcaot_a64 --shared's cbc_aot_main(argc, argv, envp) stub (tools/cbcaot/elfso.lisp, N2c):
  * installs the shared object's relocated CBCLINK1 table, wires argc/argv/envp, and runs the image's entry. */
@@ -551,7 +693,7 @@ int cbc_aot_shared_main(int argc, char **argv, char **envp, const struct cbc_aot
 
 int32_t CTIL_N(host_aot_load)(void)
 {
-	pthread_once(&load_once, load);
+	ensure_loaded();
 	return load_status;
 }
 
@@ -586,15 +728,30 @@ uint64_t CTIL_N(host_aot_word)(uint64_t pc)
 
 uint64_t CTIL_N(host_aot_map)(uint64_t n)
 {
+#ifdef _WIN32
+	void *m = VirtualAlloc(NULL, (SIZE_T)n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+
+	return m == NULL ? 0 : (uint64_t)(uintptr_t)m;
+#else
 	void *m = mmap(NULL, (size_t)n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 
 	return m == MAP_FAILED ? 0 : (uint64_t)(uintptr_t)m;
+#endif
 }
 
+#ifdef _WIN32
+static SRWLOCK cbc_thr_mu = SRWLOCK_INIT;
+#define cbc_thr_lock() AcquireSRWLockExclusive(&cbc_thr_mu)
+#define cbc_thr_unlock() ReleaseSRWLockExclusive(&cbc_thr_mu)
+#else
 static pthread_mutex_t cbc_thr_mu = PTHREAD_MUTEX_INITIALIZER;
+#define cbc_thr_lock() pthread_mutex_lock(&cbc_thr_mu)
+#define cbc_thr_unlock() pthread_mutex_unlock(&cbc_thr_mu)
+#endif
 static uint8_t slot_used[CBC_AOT_SIGNAL_SLOT];
 static uint8_t slot_dirty[CBC_AOT_SIGNAL_SLOT];
 static __thread uint32_t slot_1; /* this thread's slot + 1, 0 before its first ask */
+#ifndef _WIN32
 static __thread uint64_t thr_self_id = 1; /* 1 for main/external host threads, >= 2 for cbc threads */
 
 struct cbc_thread_ent {
@@ -611,6 +768,7 @@ struct cbc_thread_ent {
 
 static struct cbc_thread_ent cbc_thrs[CBC_AOT_SIGNAL_SLOT];
 static uint64_t cbc_thr_next_id = 2;
+#endif
 
 static uint32_t slot_take_locked(int *was_dirty)
 {
@@ -633,9 +791,9 @@ uint32_t CTIL_N(host_aot_slot)(void)
 		uint32_t s;
 		int dirty = 0;
 
-		pthread_mutex_lock(&cbc_thr_mu);
+		cbc_thr_lock();
 		s = slot_take_locked(&dirty);
-		pthread_mutex_unlock(&cbc_thr_mu);
+		cbc_thr_unlock();
 		if (s >= CBC_AOT_SIGNAL_SLOT) {
 			fprintf(stderr, "cbcaot: host thread runs bitcode: the runtime has states for %u\n",
 				CBC_AOT_SIGNAL_SLOT);
@@ -648,6 +806,7 @@ uint32_t CTIL_N(host_aot_slot)(void)
 	return slot_1 - 1;
 }
 
+#ifndef _WIN32
 static void *cbc_thread_start(void *vp)
 {
 	static const char letters[] = "i:i";
@@ -816,21 +975,27 @@ static uint64_t thread_self_run(void)
 {
 	return thr_self_id;
 }
+#endif /* !_WIN32 */
 
 /* a thunk's call, or cbc_aot_enter's: DESC the function's descriptor (cbc_aot_fns); REGS rdi to r9, then
  * xmm0 to xmm7, as the thunk saved them -> r0, which the thunk gives as rax and xmm0. A function whose
  * arguments the registers do not carry, or a run that ends otherwise than by the function's return, is said:
  * the process ends with status 3 */
-uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
+CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 {
 	const char *sig = (const char *)desc + 8, *c;
 	uint64_t pc, r, fault = 0;
 	uint32_t slot, ni = 0;
+#if defined(_WIN32) && defined(__x86_64__)
+	const uint32_t max_int_args = 4;
+#else
+	const uint32_t max_int_args = 6;
+#endif
 
 	memcpy(&pc, desc, 8);
 	for (c = sig + 1; *c; c++)
 		ni += *c == 'i';
-	if (sig[0] == 0 || ni > 6) {
+	if (sig[0] == 0 || ni > max_int_args) {
 		fprintf(stderr, "cbcaot: the host called %s at 0x%" PRIx64 ", whose ", sig + strlen(sig) + 1, pc);
 		if (sig[0] == 0)
 			fprintf(stderr, "arguments or result have no letters in the host table (variable arguments, more "
@@ -851,6 +1016,7 @@ uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 	return r;
 }
 
+#ifndef _WIN32
 /* A signal's handler, a function of the image that the program gave the bitcode's sys signal (the unix
  * resolute's cbc_signal_hook, set at load): it runs on a state of its own, the last slot, with its own stack and
  * TLS block, as a thread would, while the state it came on waits where the signal found it. One handler at a
@@ -891,3 +1057,4 @@ static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx)
 	__atomic_store_n(&sig_busy, 0, __ATOMIC_RELEASE);
 	call_end(fault);
 }
+#endif /* !_WIN32 */

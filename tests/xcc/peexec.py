@@ -198,7 +198,8 @@ def verify_pe(pe_path, want_machine, expect_dynbase, expect_veneers=False):
     mach, nsec, _, sym_off, nsyms, opt_sz, chars = struct.unpack_from("<HHIIIHH", data, pe_off + 4)
     assert mach == want_machine, f"machine 0x{mach:x} != 0x{want_machine:x}"
     assert chars & 0x0002, "missing IMAGE_FILE_EXECUTABLE_IMAGE"
-    assert sym_off == 0 and nsyms == 0, "COFF symbol table should be cleared in output exe"
+    if sym_off != 0:
+        assert sym_off + 18 * nsyms <= len(data), "shifted COFF symbol table past EOF"
     opt = pe_off + 24
     assert struct.unpack_from("<H", data, opt)[0] == PE32PLUS_MAGIC, "not PE32+"
     img_base, sec_align, file_align = struct.unpack_from("<QII", data, opt + 24)

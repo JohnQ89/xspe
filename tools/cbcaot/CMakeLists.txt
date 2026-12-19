@@ -9,7 +9,10 @@
 # cbcaot_a64 is the same translator with the A64 host's recompiler (the cbc guest layer, host-neutral aot.lisp): run here, it
 # writes AArch64 objects and executables for Linux and Android, with the runtime cbcaot_exe_a64, which an
 # AArch64 C compiler that links static executables builds (XSPE_XCC_A64_CC; tools/xcc/README.md, N3 and N6).
-if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$" OR NOT XSPE_PLATFORM STREQUAL "unix" OR WIN32)
+if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$")
+    return()
+endif()
+if(NOT XSPE_PLATFORM STREQUAL "unix" AND NOT (XSPE_PLATFORM STREQUAL "win32" AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64"))
     return()
 endif()
 set(cbcaot_host_a64 OFF)
@@ -25,8 +28,12 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
 endif()
 set(cbcaot_gen ${CMAKE_CURRENT_BINARY_DIR})
 configure_file(model.lisp.in ${cbcaot_gen}/model.lisp @ONLY)
-# cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp)
-set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
+# cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp)
+if(WIN32)
+    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe.exe)
+else()
+    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
+endif()
 configure_file(exepath.lisp.in ${cbcaot_gen}/exepath.lisp @ONLY)
 set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
@@ -123,17 +130,29 @@ foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
         COMMENT "ctil: ${t} to C"
         VERBATIM)
 endforeach()
-add_executable(cbcaot ${cbcaot_gen}/cbcaot.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-add_executable(cbcaot_a64 ${cbcaot_gen}/cbcaot_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-add_executable(cbcaot_rv64 ${cbcaot_gen}/cbcaot_rv64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-add_library(cbcaot_rt STATIC ${cbcaot_gen}/cbcaot_rt.c runtime.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-# The runtime of an executable that cbcaot writes (L1, X1): linked once static at 0x70000000 (1.75 GiB: above
-# the images at 64 KiB, below 2 GiB for the small code model) with the CBCLINK1 link table that cbcaot --exec
+if(WIN32)
+    set(cbcaot_res_srcs ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c)
+    set(cbcaot_res_inc ${xspe_rt}/common ${xspe_rt}/win32 ${xspe_rt}/unix ${XSPE_GEN_DIR})
+    set(cbcaot_res_libs ws2_32 winmm)
+    set(cbcaot_exe_def ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def)
+else()
+    find_package(Threads REQUIRED)
+    set(cbcaot_res_srcs ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+    set(cbcaot_res_inc ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR})
+    set(cbcaot_res_libs m Threads::Threads)
+    set(cbcaot_exe_def)
+endif()
+add_executable(cbcaot ${cbcaot_gen}/cbcaot.c ${cbcaot_res_srcs})
+add_executable(cbcaot_a64 ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_res_srcs})
+add_executable(cbcaot_rv64 ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_res_srcs})
+add_library(cbcaot_rt STATIC ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs})
+add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${cbcaot_res_srcs})
+# The runtime of an executable that cbcaot writes (L1, X1, N4, N5): linked once static at 0x70000000 (1.75 GiB:
+# above the images at 64 KiB, below 2 GiB for the small code model) with the CBCLINK1 link table that cbcaot --exec
 # fills. On Linux (x86-64, AArch64, RV64), linux_rt.c + linux_rt.ld build freestanding with -nostdlib so no
-# static system C library (libc.a) or GNU ld -Ttext-segment flag is required; macOS builds a dynamic Mach-O
-# executable with -Wl,-export_dynamic alongside libcbcaot_lib.dylib (N5); other Unix hosts fall back to
-# runtime.c + unix.c.
+# static system C library (libc.a) or GNU ld -Ttext-segment flag is required; Windows exports runtime symbols via
+# cbcaot_exe.def in the PE Export Directory (N4); macOS builds a dynamic Mach-O executable with -Wl,-export_dynamic
+# alongside libcbcaot_lib.dylib (N5); other Unix hosts fall back to runtime.c + unix.c.
 set(cbcaot_prefix_cbcaot_exe aot)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c linux_rt.c)
@@ -148,10 +167,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(cbcaot_exe PRIVATE -nostdlib -static -no-pie
         "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld" -Wl,--build-id=none)
 else()
-    add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c runtime.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c
-        ${xspe_rt}/unix/oss.c)
+    add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs} ${cbcaot_exe_def})
     set_target_properties(cbcaot_exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${cbcaot_gen})
-    if(APPLE)
+    if(WIN32)
+        if(MSVC)
+            target_link_options(cbcaot_exe PRIVATE /BASE:0x70000000)
+        else()
+            target_link_options(cbcaot_exe PRIVATE -Wl,--image-base,0x70000000 -Wl,-s)
+        endif()
+    elseif(APPLE)
         # macOS has no static libSystem and Apple ld64 does not take -Ttext-segment: build cbcaot_exe as a dynamic
         # Mach-O executable with exported runtime symbols, alongside libcbcaot_lib.dylib (CBCAOT_SHARED) for
         # Mach-O binaries written by cbcaot/cbcaot_a64 --macho (N5).
@@ -167,23 +191,21 @@ else()
     endif()
     target_compile_definitions(cbcaot_exe PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
         CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_EXEC)
-    target_include_directories(cbcaot_exe PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_include_directories(cbcaot_exe PRIVATE ${cbcaot_res_inc} ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS})
-    target_link_libraries(cbcaot_exe PRIVATE m Threads::Threads)
+    target_link_libraries(cbcaot_exe PRIVATE ${cbcaot_res_libs})
 endif()
-find_package(Threads REQUIRED)
 foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
     string(TOUPPER ${cbcaot_prefix_${t}} env)
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
-    target_include_directories(${t} PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR})
+    target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
     target_compile_options(${t} PRIVATE ${XSPE_HOST_C_FLAGS})
-    target_link_libraries(${t} PRIVATE m Threads::Threads)
+    target_link_libraries(${t} PRIVATE ${cbcaot_res_libs})
 endforeach()
 # a program run by cbcaot_rt's main never asks host_stop_requested: SIGTERM ends it at once (unix.c)
 target_compile_definitions(cbcaot_rt PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE)
 target_compile_definitions(cbcaot_lib PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_MAIN)
-if(NOT cbcaot_host_a64 AND NOT cbcaot_host_rv64)
+if(NOT cbcaot_host_a64 AND NOT cbcaot_host_rv64 AND NOT MSVC)
     # cbcaot_exe is copied into every --exec binary including -march=x86-64 binaries (C7):
     # build the static runtime for baseline x86-64 so it never introduces instructions past --features.
     target_compile_options(cbcaot_exe PRIVATE -march=x86-64 -mtune=generic)
@@ -225,18 +247,22 @@ if(APPLE)
         add_dependencies(cbcaot cbcaot_exe cbcaot_lib_macos)
     endif()
 elseif(cbcaot_host_a64)
-    # libcbcaot_lib_a64.so: shared runtime for cbcaot_a64 --shared on native AArch64 hosts (N2b/N2c)
-    add_library(cbcaot_lib_a64 SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
-        ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
-    set_target_properties(cbcaot_lib_a64 PROPERTIES OUTPUT_NAME cbcaot_lib_a64
-        LIBRARY_OUTPUT_DIRECTORY ${cbcaot_gen})
-    target_compile_definitions(cbcaot_lib_a64 PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
-        CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_SHARED)
-    target_include_directories(cbcaot_lib_a64 PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_options(cbcaot_lib_a64 PRIVATE ${XSPE_HOST_C_FLAGS})
-    target_link_libraries(cbcaot_lib_a64 PRIVATE m Threads::Threads)
-    add_dependencies(cbcaot_a64 cbcaot_exe cbcaot_lib_a64)
+    if(NOT WIN32)
+        # libcbcaot_lib_a64.so: shared runtime for cbcaot_a64 --shared on native AArch64 hosts (N2b/N2c)
+        add_library(cbcaot_lib_a64 SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
+            ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+        set_target_properties(cbcaot_lib_a64 PROPERTIES OUTPUT_NAME cbcaot_lib_a64
+            LIBRARY_OUTPUT_DIRECTORY ${cbcaot_gen})
+        target_compile_definitions(cbcaot_lib_a64 PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
+            CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_SHARED)
+        target_include_directories(cbcaot_lib_a64 PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_options(cbcaot_lib_a64 PRIVATE ${XSPE_HOST_C_FLAGS})
+        target_link_libraries(cbcaot_lib_a64 PRIVATE m Threads::Threads)
+        add_dependencies(cbcaot_a64 cbcaot_exe cbcaot_lib_a64)
+    else()
+        add_dependencies(cbcaot_a64 cbcaot_exe)
+    endif()
 elseif(cbcaot_host_rv64)
     add_dependencies(cbcaot_rv64 cbcaot_exe)
 else()
@@ -324,4 +350,66 @@ if(XSPE_XCC_A64_CC)
         COMMENT "cbcaot: xcc-a64/, xcc for AArch64 hosts, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
     add_custom_target(xcc_a64_dist DEPENDS ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64 ${xa}/libcbcaot_lib_a64.so)
+endif()
+
+# Cross-built Windows runtimes and xcc distributions (N4, mirrored from XSPE_XCC_A64_CC):
+# XSPE_XCC_WIN64_CC (e.g. x86_64-w64-mingw32-clang) builds cbcaot_exe_win64.exe and xcc-win64/;
+# XSPE_XCC_WINARM64_CC (e.g. aarch64-w64-mingw32-clang) builds cbcaot_exe_winarm64.exe and xcc-winarm64/.
+set(XSPE_XCC_WIN64_CC "" CACHE STRING
+    "a Windows x86-64 C cross-compiler (llvm-mingw / MinGW-w64) for cbcaot_exe_win64.exe and xcc-win64/")
+set(XSPE_XCC_WINARM64_CC "" CACHE STRING
+    "a Windows ARM64 C cross-compiler (llvm-mingw) for cbcaot_exe_winarm64.exe and xcc-winarm64/")
+
+function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin)
+    separate_arguments(wcc UNIX_COMMAND "${cc_str}")
+    set(wdir ${CMAKE_BINARY_DIR}/xcc-${slug})
+    set(wxcc ${PROJECT_SOURCE_DIR}/tools/xcc)
+    file(GLOB wlibc ${wxcc}/libc/*.c)
+    string(TOUPPER ${XSPE_PREFIX} wenv)
+    set(wrt_srcs ${CMAKE_CURRENT_SOURCE_DIR}/runtime.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c)
+    set(wflags -DCBCAOT_EXEC -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1
+        -DCTIL_NO_STOP_GRACE -I${xspe_rt}/common -I${xspe_rt}/win32 -I${xspe_rt}/unix -I${XSPE_GEN_DIR}
+        -I${CMAKE_CURRENT_SOURCE_DIR} -O2 -std=c99 -ffp-contract=off ${ARGN})
+    add_custom_command(OUTPUT ${cbcaot_gen}/${exe_bin}
+        COMMAND ${wcc} ${wflags} -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+            -Wno-unused-function -Wno-unused-but-set-variable -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            -c ${cbcaot_gen}/cbcaot_rt.c -o ${cbcaot_gen}/cbcaot_rt_${slug}.o
+        COMMAND ${wcc} ${wflags} -Wl,--image-base,0x70000000 -Wl,-s -o ${cbcaot_gen}/${exe_bin}
+            ${cbcaot_gen}/cbcaot_rt_${slug}.o ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def -lws2_32 -lwinmm
+        DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def
+        COMMENT "cbcaot: ${exe_bin}, Windows PE32+ runtime (${slug}), by ${cc_str}"
+        VERBATIM)
+    add_custom_target(cbcaot_${slug}_runtime DEPENDS ${cbcaot_gen}/${exe_bin})
+    add_custom_command(OUTPUT ${cbcaot_gen}/xcc_${slug}.c
+        COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=${tgt_name} --set xcc-host-win32=1
+            --set xcc-text=134217728 --emit ${cbcaot_gen}/xcc_${slug}.c --prefix xcc ${XCC_LISP_SRCS}
+        DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
+        COMMENT "ctil: xcc for Windows (${slug}) to C"
+        VERBATIM)
+    add_custom_command(OUTPUT ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${wdir}/libc
+        COMMAND ${wcc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common -I${xspe_rt}/win32
+            -I${xspe_rt}/unix -O2 -std=c99 -ffp-contract=off -w -o ${wdir}/xcc.exe
+            ${cbcaot_gen}/xcc_${slug}.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
+        COMMAND ${wcc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${wenv}_\"" -I${xspe_rt}/common
+            -I${xspe_rt}/win32 -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off
+            -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function
+            -Wno-unused-but-set-variable -o ${wdir}/${cbcaot_bin}
+            ${cbcaot_gen}/${cbcaot_src} ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
+        COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/${exe_bin} ${wdir}/${exe_bin}
+        COMMAND ${CMAKE_COMMAND} -E copy ${wlibc} ${wxcc}/libc/README.md ${wdir}/libc/
+        DEPENDS ${cbcaot_gen}/xcc_${slug}.c ${wlibc} ${cbcaot_gen}/${cbcaot_src} ${cbcaot_gen}/${exe_bin}
+        COMMENT "cbcaot: xcc-${slug}/, xcc for Windows (${slug}), by ${cc_str}"
+        VERBATIM)
+    add_custom_target(xcc_${slug}_dist DEPENDS ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin})
+endfunction()
+
+if(XSPE_XCC_WIN64_CC)
+    xspe_cbcaot_win_dist(win64 "${XSPE_XCC_WIN64_CC}" x86_64-win64 cbcaot.c cbcaot.exe cbcaot_exe_win64.exe
+        -march=x86-64 -mtune=generic)
+endif()
+if(XSPE_XCC_WINARM64_CC)
+    xspe_cbcaot_win_dist(winarm64 "${XSPE_XCC_WINARM64_CC}" aarch64-aapcs cbcaot_a64.c cbcaot_a64.exe
+        cbcaot_exe_winarm64.exe)
 endif()

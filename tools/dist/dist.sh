@@ -6,8 +6,9 @@
 #   xcc       tools/xcc, the C compiler to the C bitcode, built for the platform (xcc.exe on Windows, XCC.EXE on DOS)
 #   cbcaot, cbcaot_exe, libc   (linux-x86_64; cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so, libc on
 #             linux-arm64; cbcaot/cbcaot_a64, cbcaot_exe/cbcaot_exe_a64, libcbcaot_lib.dylib, libc on
-#             macos-x86_64/macos-arm64) xcc's link: tools/cbcaot, its runtime and xcc's C library, so that xspe
-#             makes a kit with xcc where no system C compiler is
+#             macos-x86_64/macos-arm64; cbcaot.exe, cbcaot_exe_win64.exe, libc on windows-x86_64; cbcaot_a64.exe,
+#             cbcaot_exe_winarm64.exe, libc on windows-arm64) xcc's link: tools/cbcaot, its runtime and xcc's
+#             C library, so that xspe makes a kit with xcc where no system C compiler is
 #   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
@@ -649,6 +650,31 @@ elif [ "$target" = macos-x86_64 ] || [ "$target" = macos-arm64 ]; then
 	cp "$cbw/tools/cbcaot/libcbcaot_lib.dylib" "$stage/libcbcaot_lib.dylib"
 	mkdir -p "$stage/libc"
 	cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
+	if [ "$target" = windows-x86_64 ]; then
+		wslug=win64 wvar=XSPE_XCC_WIN64_CC wbin=cbcaot.exe wexe=cbcaot_exe_win64.exe wcpu="-DXSPE_CPU_MODEL=x86-64-v3"
+	else
+		wslug=winarm64 wvar=XSPE_XCC_WINARM64_CC wbin=cbcaot_a64.exe wexe=cbcaot_exe_winarm64.exe wcpu=""
+	fi
+	cbw=$work/cbcaot-$wslug
+	gen=''
+	command -v ninja >/dev/null 2>&1 && gen='-G Ninja'
+	[ -n "$hostcc" ] || die "$target: cbcaot needs a host C compiler for ctil (set CC_FOR_BUILD)"
+	rm -rf "$cbw/CMakeCache.txt" "$cbw/CMakeFiles"
+	echo "dist.sh: cbcaot ($target via xcc_${wslug}_dist): configure and build in $cbw"
+	# shellcheck disable=SC2086
+	cmake -S "$tree" -B "$cbw" $gen -DCMAKE_C_COMPILER="$hostcc" -DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc \
+		-DXSPE_BUILD_XCC=ON -DXSPE_ENABLE_TESTING=OFF $wcpu "-D${wvar}=$cc" >"$work/cbcaot-$wslug.log" 2>&1 || {
+		tail -n 20 "$work/cbcaot-$wslug.log"
+		die "cbcaot ($target): the configure failed"
+	}
+	cmake --build "$cbw" --target "xcc_${wslug}_dist" -j "$jobs" >>"$work/cbcaot-$wslug.log" 2>&1 || {
+		tail -n 20 "$work/cbcaot-$wslug.log"
+		die "cbcaot ($target): the build failed"
+	}
+	cp "$cbw/xcc-$wslug/$wbin" "$cbw/xcc-$wslug/$wexe" "$stage/"
+	mkdir -p "$stage/libc"
+	cp "$cbw/xcc-$wslug"/libc/*.c "$cbw/xcc-$wslug/libc/README.md" "$stage/libc/"
 fi
 
 # ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS) ----
