@@ -77,6 +77,8 @@
                                    when w collect (if (= w 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32))
                              (list (second op)
                                    (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)))))
+                  ;; a conditional effect (:when cond store): REC-COND-SKIP's TEST and JE between cond and store
+                  ((eq op :when) (list 'isa.x86::test.r/m32.r32 'isa.x86::je.rel32))
                   ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                   (t (list op))))
           (variant-ops (third (second (find name *tilings* :key #'first))))))

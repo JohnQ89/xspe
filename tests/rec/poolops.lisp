@@ -2,9 +2,10 @@
 ;; (src/rec/genx86.lisp's pool-operands).
 (in-package :rec)
 
-;; a pool value as a form's memory operand (gen.lisp's pool-operands): only
-;; an operand the form reads as 128 bits of its r/m, with no immediate after
-;; the displacement; any other is loaded into a register first
+;; a pool value as a form's memory operand (genx86.lisp's pool-operand-form-p):
+;; only an operand the form reads as 128 bits of its r/m, with at most one
+;; immediate (no second immediate or is4 byte); any other is loaded into a
+;; register first
 (dolist (op '(isa.x86::pand.xmm.xmm/m128 isa.x86::pandn.xmm.xmm/m128 isa.x86::pshufb.xmm.xmm/m128
               isa.x86::mulpd.xmm.xmm/m128 isa.x86::vpbroadcastb.xmm.xmm/m8 isa.x86::pshufd.xmm.xmm/m128.imm8
               isa.x86::psllq.xmm.imm8 isa.x86::movq.xmm.r/m64 isa.x86::pextrd.r/m32.xmm.imm8

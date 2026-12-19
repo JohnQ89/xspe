@@ -1340,13 +1340,40 @@
       (with-operand-order (order) (variant-ops-1 ordered))))
 
   (defun variant-ops-1 (writes)
-    "VARIANT-OPS in the operand order bound"
+    "VARIANT-OPS in the operand order bound, with :WHEN emitted between its
+     condition and its conditional effect (matching GEN-PLAN's REC-COND-SKIP)"
     (let ((plan (writes-plan writes))
           (pw (writes-pool-operands writes)))
       (if (member plan '(nil :none))
-          (mapcan (lambda (w) (isel::plan-ops (cdr w))) (isel::write-order pw))
-          (let ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pw)))
-            (isel::writes-ops pw (lambda (target) (cdr (assoc target kinds :test #'equal))))))))
+          (labels ((ops (p)
+                     (cond ((null p) nil)
+                           ((member (car p) '(:leaf :call)) nil)
+                           ((eq (car p) :static) (append (ops (third p)) (ops (fourth p))))
+                           ((and (eq (car p) :op) (eq (second p) :when))
+                            (append (ops (fifth p)) (list :when) (ops (sixth p))))
+                           (t (append (mapcan (lambda (o) (ops (second o))) (isel::ordered-operands p))
+                                      (list (second p)))))))
+            (mapcan (lambda (w) (ops (cdr w))) (isel::write-order pw)))
+          (let ((kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pw))
+                (out nil))
+            (isel::walk-shared
+              pw (lambda (target) (cdr (assoc target kinds :test #'equal)))
+              (lambda (p kind first args)
+                (declare (ignore kind))
+                (cond ((and first (eq (car p) :op) (eq (second p) :when))
+                       (let ((after-cond (first args)))
+                         (if (eq out after-cond)
+                             (push :when out)
+                             (let ((tail out))
+                               (loop while (and tail (not (eq (cdr tail) after-cond)))
+                                     do (setq tail (cdr tail)))
+                               (if tail
+                                   (setf (cdr tail) (cons :when after-cond))
+                                   (push :when out))))))
+                      ((and first (not (eq first :static)) (not (member (car p) '(:leaf :call))))
+                       (push (second p) out)))
+                out))
+            (nreverse out)))))
 
   (defun rename-vars (alist tree)
     "TREE with every symbol key in ALIST ((old . new) ...) replaced, iterating over list tails"
