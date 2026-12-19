@@ -1216,7 +1216,16 @@ static int make_device(void)
 #if PRESENT_FMA
 	VkPhysicalDeviceShaderFmaFeaturesKHR fma;
 #endif
-	VkPhysicalDeviceFeatures2 f2;
+	VkPhysicalDeviceFeatures2 f2, qf2;
+	VkPhysicalDeviceVulkan12Features has12;
+	VkPhysicalDeviceDepthClipEnableFeaturesEXT has_clip;
+	VkPhysicalDeviceColorWriteEnableFeaturesEXT has_cw;
+#if PRESENT_CUSTOM_BORDER
+	VkPhysicalDeviceCustomBorderColorFeaturesEXT has_cb;
+#endif
+#if PRESENT_FMA
+	VkPhysicalDeviceShaderFmaFeaturesKHR has_fma;
+#endif
 	VkPhysicalDeviceFeatures has;
 	VkResult r;
 
@@ -1249,10 +1258,47 @@ static int make_device(void)
 	kit_vk_rt_bans(key_off);
 #endif
 	P.next_on = 0;
+	/* Query actual physical-device support before enabling optional core/extension features so
+	   vkCreateDevice never fails with VK_ERROR_FEATURE_NOT_PRESENT on a conforming GPU lacking an optional bit. */
+	memset(&qf2, 0, sizeof qf2);
+	qf2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	memset(&has12, 0, sizeof has12);
+	has12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	qf2.pNext = &has12;
+	memset(&has_clip, 0, sizeof has_clip);
+	has_clip.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT;
+	if (has_extension(ext, next_n, "VK_EXT_depth_clip_enable")) {
+		has_clip.pNext = qf2.pNext;
+		qf2.pNext = &has_clip;
+	}
+	memset(&has_cw, 0, sizeof has_cw);
+	has_cw.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COLOR_WRITE_ENABLE_FEATURES_EXT;
+	if (has_extension(ext, next_n, "VK_EXT_color_write_enable")) {
+		has_cw.pNext = qf2.pNext;
+		qf2.pNext = &has_cw;
+	}
+#if PRESENT_CUSTOM_BORDER
+	memset(&has_cb, 0, sizeof has_cb);
+	has_cb.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT;
+	if (has_extension(ext, next_n, "VK_EXT_custom_border_color")) {
+		has_cb.pNext = qf2.pNext;
+		qf2.pNext = &has_cb;
+	}
+#endif
+#if PRESENT_FMA
+	memset(&has_fma, 0, sizeof has_fma);
+	has_fma.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR;
+	if (has_extension(ext, next_n, "VK_KHR_shader_fma")) {
+		has_fma.pNext = qf2.pNext;
+		qf2.pNext = &has_fma;
+	}
+#endif
+	vkGetPhysicalDeviceFeatures2(P.pd, &qf2);
+	has = qf2.features;
 	/* the pipeline create info of src/isa/vk/emit.lisp chains these */
-	P.depth_clip = want_extension(ext, next_n, "VK_EXT_depth_clip_enable", names, &next);
+	P.depth_clip = has_clip.depthClipEnable && want_extension(ext, next_n, "VK_EXT_depth_clip_enable", names, &next);
 	want_extension(ext, next_n, "VK_EXT_provoking_vertex", names, &next);
-	P.color_write = want_extension(ext, next_n, "VK_EXT_color_write_enable", names, &next);
+	P.color_write = has_cw.colorWriteEnable && want_extension(ext, next_n, "VK_EXT_color_write_enable", names, &next);
 	if (!want_extension(ext, next_n, "VK_KHR_line_rasterization", names, &next))
 		want_extension(ext, next_n, "VK_EXT_line_rasterization", names, &next);
 	if (P.window)
@@ -1263,12 +1309,14 @@ static int make_device(void)
 		want_extension(ext, next_n, "VK_KHR_push_descriptor", names, &next);
 #if PRESENT_CUSTOM_BORDER
 	P.custom_border = KIT_VK_FEATURE_CUSTOM_BORDER_COLORS && KIT_VK_FEATURE_CUSTOM_BORDER_COLOR_WITHOUT_FORMAT &&
+		has_cb.customBorderColors && has_cb.customBorderColorWithoutFormat &&
 		want_extension(ext, next_n, "VK_EXT_custom_border_color", names, &next);
 #endif
 	/* OpFmaKHR, where the build's translators write it (build-time: vklimits.h; src/sys/nx/gpuvk-sm53.lisp) */
 	P.fma = 0;
 #if PRESENT_FMA
-	P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next);
+	P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32 &&
+		want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next);
 #endif
 	/* the depth transform in the viewport (src/isel/gxmvk.lisp's form 1): clip z in [-w, w], any depth range */
 	memset(&dcc, 0, sizeof dcc);
@@ -1323,20 +1371,25 @@ static int make_device(void)
 	memset(&f2, 0, sizeof f2);
 	f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 	f2.pNext = &f12;
-	f2.features.fillModeNonSolid = VK_TRUE;
-	f2.features.wideLines = VK_TRUE;
-	f2.features.depthClamp = VK_TRUE;
-	f2.features.depthBounds = KIT_VK_FEATURE_DEPTH_BOUNDS; /* build-time: gen9 ANV has none */
-	f2.features.logicOp = VK_TRUE;
-	f2.features.samplerAnisotropy = KIT_VK_FEATURE_SAMPLER_ANISOTROPY;
-	vkGetPhysicalDeviceFeatures(P.pd, &has);
-	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC : VK_FALSE;
+	f2.features.fillModeNonSolid = has.fillModeNonSolid;
+	f2.features.wideLines = has.wideLines;
+	f2.features.depthClamp = has.depthClamp;
+	f2.features.depthBounds = KIT_VK_FEATURE_DEPTH_BOUNDS && has.depthBounds ? VK_TRUE : VK_FALSE;
+	f2.features.logicOp = has.logicOp;
+	f2.features.samplerAnisotropy = KIT_VK_FEATURE_SAMPLER_ANISOTROPY && has.samplerAnisotropy ? VK_TRUE : VK_FALSE;
+	f2.features.textureCompressionBC =
+		!key_off("textureCompressionBC") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC && has.textureCompressionBC ? VK_TRUE : VK_FALSE;
 	f2.features.textureCompressionASTC_LDR =
-		!key_off("textureCompressionASTC_LDR") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR : VK_FALSE;
-	f2.features.textureCompressionETC2 = !key_off("textureCompressionETC2") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_ETC2 : VK_FALSE;
-	f12.samplerMirrorClampToEdge = KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE;
-	f12.samplerFilterMinmax = KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX;
-	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE; /* translated vertex programs */
+		!key_off("textureCompressionASTC_LDR") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR && has.textureCompressionASTC_LDR
+			? VK_TRUE : VK_FALSE;
+	f2.features.textureCompressionETC2 =
+		!key_off("textureCompressionETC2") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ETC2 && has.textureCompressionETC2 ? VK_TRUE : VK_FALSE;
+	f12.samplerMirrorClampToEdge =
+		KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE && has12.samplerMirrorClampToEdge ? VK_TRUE : VK_FALSE;
+	f12.samplerFilterMinmax =
+		KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX && has12.samplerFilterMinmax ? VK_TRUE : VK_FALSE;
+	f2.features.shaderClipDistance =
+		KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	f2.features.robustBufferAccess = !key_off("robustBufferAccess") ? has.robustBufferAccess : VK_FALSE;
 	f2.features.independentBlend = has.independentBlend;

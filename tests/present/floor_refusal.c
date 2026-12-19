@@ -25,6 +25,7 @@ void CTIL_N(main)(void)
 /* Stand-in Vulkan device queries so vklimits.h's kit_vk_rt_fill can be tested deterministically. */
 static uint32_t g_api_ver = VK_MAKE_API_VERSION(0, 1, 3, 0);
 static VkBool32 g_robust_buffer_access = VK_TRUE;
+static VkBool32 g_optional_vk12 = VK_TRUE;
 static uint32_t g_max_push_constants = 256;
 
 static void fill_passing_props(VkPhysicalDeviceProperties *p)
@@ -190,10 +191,10 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pd, VkP
 #ifdef VK_VERSION_1_2
 		if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) {
 			VkPhysicalDeviceVulkan12Features *f12 = (VkPhysicalDeviceVulkan12Features *)next;
-			f12->samplerMirrorClampToEdge = VK_TRUE;
-			f12->drawIndirectCount = VK_TRUE;
-			f12->descriptorIndexing = VK_TRUE;
-			f12->samplerFilterMinmax = VK_TRUE;
+			f12->samplerMirrorClampToEdge = g_optional_vk12;
+			f12->drawIndirectCount = g_optional_vk12;
+			f12->descriptorIndexing = g_optional_vk12;
+			f12->samplerFilterMinmax = g_optional_vk12;
 			f12->imagelessFramebuffer = VK_TRUE;
 			f12->uniformBufferStandardLayout = VK_TRUE;
 			f12->shaderSubgroupExtendedTypes = VK_TRUE;
@@ -203,8 +204,8 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pd, VkP
 			f12->bufferDeviceAddress = VK_TRUE;
 			f12->vulkanMemoryModel = VK_TRUE;
 			f12->vulkanMemoryModelDeviceScope = VK_TRUE;
-			f12->shaderOutputViewportIndex = VK_TRUE;
-			f12->shaderOutputLayer = VK_TRUE;
+			f12->shaderOutputViewportIndex = g_optional_vk12;
+			f12->shaderOutputLayer = g_optional_vk12;
 			f12->subgroupBroadcastDynamicId = VK_TRUE;
 		}
 #endif
@@ -255,6 +256,17 @@ int main(void)
 		fprintf(stderr, "FAIL CASE_FEATURE: expected -1, got %d\n", rc);
 		return 1;
 	}
+#elif defined(CASE_OPTIONAL_12)
+	g_optional_vk12 = VK_FALSE;
+	rc = kit_vk_rt_fill(NULL, ext, 0);
+	if (rc != 0) {
+		fprintf(stderr, "FAIL CASE_OPTIONAL_12: expected 0, got %d\n", rc);
+		return 1;
+	}
+	if (KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX || KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE) {
+		fprintf(stderr, "FAIL CASE_OPTIONAL_12: optional 1.2 feature reported present\n");
+		return 1;
+	}
 #elif defined(CASE_APIVER)
 	g_api_ver = VK_MAKE_API_VERSION(0, 1, 1, 0);
 	rc = kit_vk_rt_fill(NULL, ext, 0);
@@ -263,7 +275,7 @@ int main(void)
 		return 1;
 	}
 #else
-#error define CASE_PASS, CASE_LIMIT, CASE_FEATURE, or CASE_APIVER
+#error define CASE_PASS, CASE_LIMIT, CASE_FEATURE, CASE_OPTIONAL_12, or CASE_APIVER
 #endif
 	printf("floor_refusal ok\n");
 	return 0;

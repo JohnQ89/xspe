@@ -17,7 +17,8 @@ optimal-buffer-copy-offset-alignment NIL
 max-custom-border-color-samplers 0
 robust-buffer-access T
 dynamic-rendering T
-sampler-mirror-clamp-to-edge T
+sampler-mirror-clamp-to-edge NIL
+sampler-filter-minmax NIL
 sampler-anisotropy NIL
 texture-compression-bc NIL
 push-descriptor NIL

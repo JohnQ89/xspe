@@ -33,6 +33,20 @@ foreach(v PROFILE XML OUT PROFILES_VERSION HEADERS_VERSION)
 endforeach()
 
 # ---- the profile: requirements per core version ----
+# Upstream VP_LUNARG_minimum_requirements.json places six optional/conditional
+# Vulkan 1.2 features in vulkan12requirements. None are unconditionally required
+# in Vulkan 1.2 or 1.3 (samplerFilterMinmax is optional in 1.2-1.4 and absent on
+# Maxwell 1st-gen GPUs; samplerMirrorClampToEdge becomes required in 1.4 via
+# vulkan14requirements). Strip them from vulkan12requirements so spec/dynamic/device
+# builds do not reject conforming GPUs or request unsupported features.
+set(vk12_optional_errata
+    VkPhysicalDeviceVulkan12Features.samplerMirrorClampToEdge
+    VkPhysicalDeviceVulkan12Features.drawIndirectCount
+    VkPhysicalDeviceVulkan12Features.descriptorIndexing
+    VkPhysicalDeviceVulkan12Features.samplerFilterMinmax
+    VkPhysicalDeviceVulkan12Features.shaderOutputViewportIndex
+    VkPhysicalDeviceVulkan12Features.shaderOutputLayer)
+
 file(READ "${PROFILE}" json)
 string(JSON profiles GET "${json}" profiles)
 string(JSON caps GET "${json}" capabilities)
@@ -58,6 +72,9 @@ foreach(i RANGE ${last})
         if(NOT DEFINED done_${cap})
             string(JSON blk GET "${caps}" ${cap})
             xspe_vp_block("${blk}" cap_${cap})
+            if(cap STREQUAL "vulkan12requirements")
+                list(REMOVE_ITEM cap_${cap}.keys ${vk12_optional_errata})
+            endif()
             set(done_${cap} 1)
         endif()
         foreach(k ${cap_${cap}.keys})

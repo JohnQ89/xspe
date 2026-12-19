@@ -135,6 +135,7 @@ function(run_standin label hdr_dir def expect_err)
 endfunction()
 
 run_standin(pass ${OUT}/dyn CASE_PASS "")
+run_standin(optional12 ${OUT}/dyn CASE_OPTIONAL_12 "")
 run_standin(limit ${OUT}/raised CASE_LIMIT
     "present: MockGPU: maxPushConstantsSize \\(kit_vk_rt\\.max_push_constants_size < 0x7fffffff\\) is below the Vulkan ${API} spec's requirement")
 run_standin(feature ${OUT}/dyn CASE_FEATURE

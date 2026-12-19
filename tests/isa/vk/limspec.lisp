@@ -21,6 +21,7 @@
 (format t "robust-buffer-access ~S~%" (vk-feature robust-buffer-access))
 (format t "dynamic-rendering ~S~%" (vk-feature dynamic-rendering))
 (format t "sampler-mirror-clamp-to-edge ~S~%" (vk-feature sampler-mirror-clamp-to-edge))
+(format t "sampler-filter-minmax ~S~%" (vk-feature sampler-filter-minmax))
 (format t "sampler-anisotropy ~S~%" (vk-feature sampler-anisotropy))
 (format t "texture-compression-bc ~S~%" (vk-feature texture-compression-bc))
 (format t "push-descriptor ~S~%" (vk-feature push-descriptor))
