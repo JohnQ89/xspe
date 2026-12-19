@@ -303,6 +303,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_subleq -P ${cc_t}/kit_subleq.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME xcc_r2_cbcaot_lib
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                    -DCBCAOT_LIB_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_lib.c
+                    -DCBCAOT_RT_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_rt.c
+                    -DGEN=${XSPE_GEN_DIR} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_r2_cbcaot_lib -P ${cc_t}/r2_cbcaot_lib.cmake)
             add_test(NAME xcc_start_dispatch
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/start_dispatch.c
                     -DINC=${PROJECT_SOURCE_DIR}/tools/cbcaot

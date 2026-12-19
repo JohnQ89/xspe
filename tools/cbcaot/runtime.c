@@ -59,7 +59,11 @@ struct cbc_aot_link_table {
 	uint8_t *home;
 	const uint64_t *fns;
 };
+#ifdef __xspe_cc__
+CBCAOT_EXPORT __attribute__((used)) struct cbc_aot_link_table cbc_aot_link = {0x314B4E494C434243ull};
+#else
 CBCAOT_EXPORT __attribute__((used, section(".data"))) struct cbc_aot_link_table cbc_aot_link = {0x314B4E494C434243ull};
+#endif
 #define cbc_aot_image (cbc_aot_link.image)
 #define cbc_aot_desc (cbc_aot_link.desc)
 #define cbc_aot_table (cbc_aot_link.table)
@@ -134,6 +138,105 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
  * the word's address + 6, which tells the slot, whose second word is the descriptor; then as a thunk
  * (aot.lisp, aot-thunk): rdi to r9 and xmm0 to xmm7 saved below rsp, cbc_aot_call, r0 in rax and xmm0. The
  * pop leaves the host's return address on top, rsp 8 past a multiple of 16, as at any function's start */
+#ifdef __xspe_cc__
+/* xcc has no inline or top-level assembler (tools/xcc/README.md, R2): emit the identical cbc_aot_enter
+ * trampoline into one executable page on first use, embedding cbc_aot_call's 64-bit address as a literal. */
+#if defined(__x86_64__)
+#define WAY_BYTES 16u /* a slot: cbc_aot_enter, the descriptor */
+#elif defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+#define WAY_BYTES 32u /* a stub: pc-rel load of cbc_aot_enter and branch, then cbc_aot_enter and the descriptor */
+#else
+#error "cbcaot's runtime has a way in for x86-64, AArch64, and RISC-V 64 only (tools/xcc/README.md, N2)"
+#endif
+
+static uint64_t cbc_aot_enter_page;
+
+static uint64_t cbc_aot_enter_addr(void)
+{
+	uint64_t target = (uint64_t)(uintptr_t)cbc_aot_call;
+	void *p;
+	size_t n;
+#if defined(_WIN32) && defined(__x86_64__)
+	/* Win64 x64: pop r11; movslq -4(r11),rax; mov 8(r11,rax),rax; sub $152,rsp; save rcx..r9,0,0,xmm0..xmm3;
+	 * mov rax,rcx; lea 32(rsp),rdx; movabs target,r10; call *r10; movq rax,xmm0; add $152,rsp; ret */
+	static const uint8_t code[114] = {
+		0x41, 0x5B, 0x49, 0x63, 0x43, 0xFC, 0x49, 0x8B, 0x44, 0x03, 0x08, 0x48, 0x81, 0xEC, 0x98, 0x00,
+		0x00, 0x00, 0x48, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x28, 0x4C, 0x89, 0x44, 0x24,
+		0x30, 0x4C, 0x89, 0x4C, 0x24, 0x38, 0x48, 0xC7, 0x44, 0x24, 0x40, 0x00, 0x00, 0x00, 0x00, 0x48,
+		0xC7, 0x44, 0x24, 0x48, 0x00, 0x00, 0x00, 0x00, 0xF2, 0x0F, 0x11, 0x44, 0x24, 0x50, 0xF2, 0x0F,
+		0x11, 0x4C, 0x24, 0x58, 0xF2, 0x0F, 0x11, 0x54, 0x24, 0x60, 0xF2, 0x0F, 0x11, 0x5C, 0x24, 0x68,
+		0x48, 0x89, 0xC1, 0x48, 0x8D, 0x54, 0x24, 0x20, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x41, 0xFF, 0xD2, 0x66, 0x48, 0x0F, 0x6E, 0xC0, 0x48, 0x81, 0xC4, 0x98, 0x00, 0x00,
+		0x00, 0xC3};
+	const size_t patch_off = 0x5A;
+#elif defined(__x86_64__)
+	/* SysV x86-64: pop r11; movslq -4(r11),rax; mov 8(r11,rax),rax; sub $120,rsp; save rdi..r9,xmm0..xmm7;
+	 * mov rax,rdi; mov rsp,rsi; movabs target,r10; call *r10; movq rax,xmm0; add $120,rsp; ret */
+	static const uint8_t code[121] = {
+		0x41, 0x5B, 0x49, 0x63, 0x43, 0xFC, 0x49, 0x8B, 0x44, 0x03, 0x08, 0x48, 0x83, 0xEC, 0x78, 0x48,
+		0x89, 0x3C, 0x24, 0x48, 0x89, 0x74, 0x24, 0x08, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C,
+		0x24, 0x18, 0x4C, 0x89, 0x44, 0x24, 0x20, 0x4C, 0x89, 0x4C, 0x24, 0x28, 0xF2, 0x0F, 0x11, 0x44,
+		0x24, 0x30, 0xF2, 0x0F, 0x11, 0x4C, 0x24, 0x38, 0xF2, 0x0F, 0x11, 0x54, 0x24, 0x40, 0xF2, 0x0F,
+		0x11, 0x5C, 0x24, 0x48, 0xF2, 0x0F, 0x11, 0x64, 0x24, 0x50, 0xF2, 0x0F, 0x11, 0x6C, 0x24, 0x58,
+		0xF2, 0x0F, 0x11, 0x74, 0x24, 0x60, 0xF2, 0x0F, 0x11, 0x7C, 0x24, 0x68, 0x48, 0x89, 0xC7, 0x48,
+		0x89, 0xE6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0xD2, 0x66,
+		0x48, 0x0F, 0x6E, 0xC0, 0x48, 0x83, 0xC4, 0x78, 0xC3};
+	const size_t patch_off = 0x64;
+#elif defined(__aarch64__)
+	/* AAPCS64: save x29,x30,x0..x5,d0..d7; ldr x0,[x17,#24]; add x1,sp,#16; ldr x16,.+20; blr x16;
+	 * fmov d0,x0; ldp x29,x30,[sp],#128; ret; .quad target */
+	static const uint32_t code[16] = {
+		0xA9B87BFDu, 0x910003FDu, 0xA90107E0u, 0xA9020FE2u, 0xA90317E4u, 0x6D0407E0u, 0x6D050FE2u, 0x6D0617E4u,
+		0x6D071FE6u, 0xF9400E20u, 0x910043E1u, 0x580000B0u, 0xD63F0200u, 0x9E670000u, 0xA8C87BFDu, 0xD65F03C0u};
+	const size_t patch_off = sizeof code;
+#else
+	/* RV64 LP64D: save ra,s0,a0..a5,fa0..fa7; ld a0,24(t1); addi a1,sp,16; auipc t0,0; ld t0,32(t0);
+	 * jalr t0; fmv.d.x fa0,a0; restore ra,s0,sp; ret; .quad target */
+	static const uint32_t code[28] = {
+		0xF8010113u, 0x00113023u, 0x00813423u, 0x08010413u, 0x00A13823u, 0x00B13C23u, 0x02C13023u, 0x02D13423u,
+		0x02E13823u, 0x02F13C23u, 0x04A13027u, 0x04B13427u, 0x04C13827u, 0x04D13C27u, 0x06E13027u, 0x06F13427u,
+		0x07013827u, 0x07113C27u, 0x01833503u, 0x01010593u, 0x00000297u, 0x0202B283u, 0x000280E7u, 0xF2050553u,
+		0x00013083u, 0x00813403u, 0x08010113u, 0x00008067u};
+	const size_t patch_off = sizeof code;
+#endif
+	if (cbc_aot_enter_page != 0)
+		return cbc_aot_enter_page;
+	n = patch_off + 8 > sizeof code ? patch_off + 8 : sizeof code;
+#ifdef _WIN32
+	p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	if (p == NULL)
+		return 0;
+#else
+	p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (p == MAP_FAILED)
+		return 0;
+#endif
+	memcpy(p, code, sizeof code);
+	memcpy((uint8_t *)p + patch_off, &target, 8);
+#ifdef _WIN32
+	{
+		DWORD oldp = 0;
+#if defined(__aarch64__)
+		FlushInstructionCache(GetCurrentProcess(), p, n);
+#endif
+		if (!VirtualProtect(p, 4096, PAGE_EXECUTE_READ, &oldp)) {
+			VirtualFree(p, 0, MEM_RELEASE);
+			return 0;
+		}
+	}
+#else
+#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
+	__builtin___clear_cache((char *)p, (char *)p + n);
+#endif
+	if (mprotect(p, 4096, PROT_READ | PROT_EXEC) != 0) {
+		munmap(p, 4096);
+		return 0;
+	}
+#endif
+	cbc_aot_enter_page = (uint64_t)(uintptr_t)p;
+	return cbc_aot_enter_page;
+}
+#else /* !__xspe_cc__ */
 #ifdef _WIN32
 void cbc_aot_enter(void);
 #else
@@ -289,6 +392,8 @@ __asm__(".text\n"
 #else
 #error "cbcaot's runtime has a way in for x86-64, AArch64, and RISC-V 64 only (tools/xcc/README.md, N2)"
 #endif
+static uint64_t cbc_aot_enter_addr(void) { return (uint64_t)(uintptr_t)cbc_aot_enter; }
+#endif /* __xspe_cc__ */
 
 /* the descriptor after D (cbc_aot_fns) */
 static const uint8_t *desc_next(const uint8_t *d)
@@ -307,10 +412,15 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 	uint64_t pages = (code + 4095) & ~(uint64_t)4095; /* to the data's page (cbcaot checks the image's flags) */
 	const uint8_t *d = (const uint8_t *)&cbc_aot_fns[1];
 	void *want = (void *)(uintptr_t)after, *m;
-	uint64_t *slot;
+	uint64_t *slot, enter_fn;
 
 	if (n == 0)
 		return 0;
+	enter_fn = cbc_aot_enter_addr();
+	if (enter_fn == 0) {
+		fprintf(stderr, "cbcaot: the entry trampoline for %" PRIu64 " host-callable functions could not be mapped\n", n);
+		return -1;
+	}
 #ifdef _WIN32
 	(void)noreplace;
 	m = VirtualAlloc(want, (SIZE_T)room, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -367,7 +477,7 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 		{
 			int32_t d32 = (int32_t)disp;
 
-			slot[2 * i] = (uint64_t)(uintptr_t)cbc_aot_enter;
+			slot[2 * i] = enter_fn;
 			slot[2 * i + 1] = (uint64_t)(uintptr_t)d;
 			/* call [rip+disp32]: 6 bytes, inside the function's own first word of 8, so never over the next
 			 * function; the blocks and the interpreter never read it (the comment at the top) */
@@ -385,7 +495,7 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 			uint32_t patch[2] = {0x00000317u | (hi20 << 12), 0x00030067u | (lo12 << 20)};
 
 			memcpy(&slot[4 * i], stub, 16);
-			slot[4 * i + 2] = (uint64_t)(uintptr_t)cbc_aot_enter;
+			slot[4 * i + 2] = enter_fn;
 			slot[4 * i + 3] = (uint64_t)(uintptr_t)d;
 			memcpy(at, patch, 8);
 		}
@@ -397,7 +507,7 @@ static int ways_in(uint64_t base, uint64_t after, int noreplace)
 			uint32_t b = 0x14000000u | ((uint32_t)(disp >> 2) & 0x03FFFFFFu);
 
 			memcpy(&slot[4 * i], stub, 16);
-			slot[4 * i + 2] = (uint64_t)(uintptr_t)cbc_aot_enter;
+			slot[4 * i + 2] = enter_fn;
 			slot[4 * i + 3] = (uint64_t)(uintptr_t)d;
 			memcpy(at, &b, 4);
 		}
@@ -587,8 +697,27 @@ static void fork_prepare(void)
 	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
 		why = "a memory for the image";
 	while (!why && (uint64_t)at < size) {
+		off_t prev = at;
+
 		at = lseek(image_fd, at, SEEK_DATA);
 		if (at < 0) {
+			if (prev == 0 && errno == EINVAL) {
+				/* fallback when the host/runtime does not support SEEK_DATA */
+				at = 0;
+				end = (off_t)size;
+				while (!why && at < end) {
+					ssize_t n = pwrite(fd, (const uint8_t *)(uintptr_t)base + at,
+							   (size_t)(end - at), at);
+
+					if (n < 0 && errno == EINTR)
+						continue;
+					if (n <= 0)
+						why = "the image's bytes copied";
+					else
+						at += n;
+				}
+				break;
+			}
 			if (errno != ENXIO) /* ENXIO: no data past AT */
 				why = "the image's written pages (SEEK_DATA)";
 			break;

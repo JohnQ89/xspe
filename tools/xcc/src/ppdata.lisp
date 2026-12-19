@@ -222,6 +222,8 @@ typedef struct __FILE FILE; typedef long fpos_t; extern FILE *stdin, *stdout, *s
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+#define SEEK_DATA 3
+#define SEEK_HOLE 4
 #define _IOFBF 0
 #define _IOLBF 1
 #define _IONBF 2
@@ -416,6 +418,11 @@ ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, si
 #define X_OK 1
 #define W_OK 2
 #define R_OK 4
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#define SEEK_DATA 3
+#define SEEK_HOLE 4
 ")
         ("time.h"
          "#include <sys/types.h>

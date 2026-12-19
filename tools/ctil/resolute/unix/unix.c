@@ -2255,9 +2255,18 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	case 4: /* close */
 		return close((int)a0) < 0 ? cbc_err(errno) : 0;
 	case 5: /* seek */
-		if (a2 > 2)
+		if (a2 <= 2)
+			off = lseek((int)a0, (off_t)(int64_t)a1, a2 == 0 ? SEEK_SET : a2 == 1 ? SEEK_CUR : SEEK_END);
+#ifdef SEEK_DATA
+		else if (a2 == 3)
+			off = lseek((int)a0, (off_t)(int64_t)a1, SEEK_DATA);
+#endif
+#ifdef SEEK_HOLE
+		else if (a2 == 4)
+			off = lseek((int)a0, (off_t)(int64_t)a1, SEEK_HOLE);
+#endif
+		else
 			return cbc_err(EINVAL);
-		off = lseek((int)a0, (off_t)(int64_t)a1, a2 == 0 ? SEEK_SET : a2 == 1 ? SEEK_CUR : SEEK_END);
 		return off < 0 ? cbc_err(errno) : (int64_t)off;
 	case 6: /* unlink */
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))

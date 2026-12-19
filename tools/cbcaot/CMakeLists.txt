@@ -227,6 +227,44 @@ add_custom_target(cbcaot_bench
     COMMENT "cbcaot: bench/*.c by cc -O2, gcc -O2 and xcc + cbcaot"
     USES_TERMINAL
     VERBATIM)
+# cbcaot_lib_xcc (not built by default, R2): libcbcaot_lib_xcc.a built entirely by xcc -c and xcc --ar
+# with zero system C compiler or system headers (tools/xcc/README.md, R2).
+if(NOT WIN32 AND TARGET xcc)
+    set(cbcaot_lib_xcc_flags -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1 -DCTIL_NO_MAIN
+        -I${xspe_rt}/common -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -I${CMAKE_CURRENT_SOURCE_DIR})
+    set(cbcaot_lib_xcc_objs)
+    foreach(spec
+            "cbcaot_lib|${cbcaot_gen}/cbcaot_lib.c"
+            "runtime|${CMAKE_CURRENT_SOURCE_DIR}/runtime.c"
+            "unix|${xspe_rt}/unix/unix.c"
+            "media|${xspe_rt}/unix/media.c"
+            "oss|${xspe_rt}/unix/oss.c")
+        string(REPLACE "|" ";" parts "${spec}")
+        list(GET parts 0 tag)
+        list(GET parts 1 src)
+        set(extra)
+        if(tag STREQUAL "cbcaot_lib")
+            set(extra -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h)
+        endif()
+        set(obj ${cbcaot_gen}/xcc_obj/${tag}.o)
+        add_custom_command(OUTPUT ${obj}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${cbcaot_gen}/xcc_obj
+            COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent $<TARGET_FILE:xcc>
+                ${cbcaot_lib_xcc_flags} ${extra} -c ${src} -o ${obj}
+            DEPENDS xcc ${src} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            COMMENT "xcc (R2): ${tag}.c -> ${tag}.o"
+            VERBATIM)
+        list(APPEND cbcaot_lib_xcc_objs ${obj})
+    endforeach()
+    add_custom_command(OUTPUT ${cbcaot_gen}/libcbcaot_lib_xcc.a
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${cbcaot_gen}/libcbcaot_lib_xcc.a
+        COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent $<TARGET_FILE:xcc>
+            --ar rcs ${cbcaot_gen}/libcbcaot_lib_xcc.a ${cbcaot_lib_xcc_objs}
+        DEPENDS xcc ${cbcaot_lib_xcc_objs}
+        COMMENT "xcc (R2): archive libcbcaot_lib_xcc.a"
+        VERBATIM)
+    add_custom_target(cbcaot_lib_xcc DEPENDS ${cbcaot_gen}/libcbcaot_lib_xcc.a)
+endif()
 if(APPLE)
     # libcbcaot_lib.dylib: shared runtime for cbcaot/cbcaot_a64 --macho executables on macOS (N5)
     add_library(cbcaot_lib_macos SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
