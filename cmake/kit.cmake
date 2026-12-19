@@ -437,6 +437,14 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
     endif()
+    # Serialize shared generated Lisp files (cmake/texdec.cmake) across targets so Unix Makefiles
+    # never runs the grvspvpl.lisp / texdecspv.lisp custom commands concurrently for texdec_spv and kit
+    if(TARGET grvspv_plans AND "${XSPE_GRVSPV_PLANS}" IN_LIST kit_lisp)
+        add_dependencies(${XSPE_PREFIX} grvspv_plans)
+    endif()
+    if(TARGET texdec_spv AND "${XSPE_TEXDEC_SPV_LISP}" IN_LIST kit_lisp)
+        add_dependencies(${XSPE_PREFIX} texdec_spv)
+    endif()
     if(XSPE_PLATFORM STREQUAL "android")
         xspe_android_kit(${XSPE_PREFIX})
     elseif(XSPE_PLATFORM STREQUAL "win32")

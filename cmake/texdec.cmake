@@ -3,6 +3,7 @@
 # (src/present/texdecg.lisp -> core:grv -> src/isel/grvspv.lisp -> <build>/gen/texdecspv.lisp).
 # Shared by kit.cmake (which also uses ${XSPE_GRVSPV_PLANS} when grvspv.lisp is in the kit)
 # and by all Vulkan presenter tests loading ${XSPE_PRESENT_VK}.
+include_guard(GLOBAL)
 
 set(XSPE_GRVSPV_PLANS ${XSPE_GEN_DIR}/grvspvpl.lisp)
 set(_texdec_grvspv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
@@ -15,6 +16,7 @@ add_custom_command(OUTPUT ${XSPE_GRVSPV_PLANS}
     DEPENDS ctil ${_texdec_grvspv_in} ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     COMMENT "isel: grv's plans on SPIR-V"
     VERBATIM)
+add_custom_target(grvspv_plans DEPENDS ${XSPE_GRVSPV_PLANS})
 
 set(_texdec_spv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${XSPE_GRVSPV_PLANS}
@@ -30,3 +32,4 @@ add_custom_command(OUTPUT ${XSPE_TEXDEC_SPV_LISP}
     COMMENT "present: compressed texture decoders (texdecg -> grvspv)"
     VERBATIM)
 add_custom_target(texdec_spv ALL DEPENDS ${XSPE_TEXDEC_SPV_LISP})
+add_dependencies(texdec_spv grvspv_plans)
