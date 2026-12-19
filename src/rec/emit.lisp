@@ -109,6 +109,14 @@
 (declaim (type u8 *rec-aot-ended*))
 (defparameter *rec-aot-ended* 0
   "1: an instruction the object writes itself (aot.lisp, rec-aot-own) ended the block with its own jumps")
+(declaim (type u64 *rec-host-features*))
+(defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
+  "runtime bitmask of optional host CPU features allowed in emitted code (all bits set = build CPU default; C7)")
+
+(defun rec-host-features-allow-p (mask)
+  "true when every optional host feature bit in MASK is enabled in *REC-HOST-FEATURES*"
+  (declare (type u64 mask))
+  (= (logand *rec-host-features* mask) mask))
 
 ;; a pc the block's normal end goes on to within its function's frame needs no place in the state: the
 ;; frame's block there knows its own (aot.lisp's own definition)

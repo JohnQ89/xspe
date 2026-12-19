@@ -1689,6 +1689,41 @@
    VEX, legacy SSE; a build takes the first tier whose forms its CPU runs")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rec-x86-feature-bits*
+    '(:sse3 :pclmulqdq :ssse3 :fma :sse4-1 :sse4-2 :movbe :popcnt :aes :xsave
+      :avx :f16c :rdrand :bmi1 :avx2 :bmi2
+      :avx512f :avx512dq :rdseed :adx :clwb :avx512cd :sha :avx512bw :avx512vl
+      :avx512vbmi :avx512vbmi2 :gfni :vaes :vpclmulqdq
+      :hle :rtm :rdpid :cldemote :movdiri :serialize
+      :avx-vnni :avx-ifma :avx-vnni-int8 :avx-vnni-int16
+      :avx512bitalg :avx512vpopcntdq :sahf :lzcnt :prefetchw
+      :avx512vnni :avx512bf16 :avx512fp16 :avx512ifma)
+    "optional x86-64 CPUID feature keywords beyond baseline (:sse, :sse2), bit-indexed 0..48 for *rec-host-features*")
+
+  (defun rec-x86-feature-bit (kw)
+    "bit index in *REC-HOST-FEATURES* for x86 CPUID feature KW, nil for x86-64 baseline, 63 for unknown optional"
+    (let ((k (case kw
+               (:avx1 :avx)
+               (:avx512 :avx512f)
+               (t kw))))
+      (cond ((member k '(:sse :sse2 :mmx :fxsr :cpuid)) nil)
+            ((position k *rec-x86-feature-bits*))
+            (t 63))))
+
+  (defun rec-x86-form-feature-mask (form-or-name)
+    "runtime *REC-HOST-FEATURES* bitmask required by x86-64 FORM-OR-NAME (derived from its :cpuid metadata)"
+    (if (rec-i386-p)
+        0
+        (let* ((f (if (isa.x86:x86-form-p form-or-name)
+                      form-or-name
+                      (isa.x86::x86-form-named form-or-name)))
+               (m 0))
+          (when f
+            (dolist (kw (isa.x86:x86f-cpuid f))
+              (let ((b (rec-x86-feature-bit kw)))
+                (when b (setq m (logior m (ash 1 b)))))))
+          m)))
+
   (defun rec-vmove-form-name (kind)
     "the name of the x86-64 128-bit move form for KIND (:load, :store, or :mov) on the build's host: of the
      first tier of *REC-VMOVE-FORMS* whose forms the build loaded (a build without avx512vl.lisp has no EVEX
@@ -1805,12 +1840,31 @@
         (rec-emit-m form reg (rec-reg :context) (rec-no-index) 1 (rec-spill-off slot) vvvv imm)
         nil))))
 
+(defmacro rec-x86-has-feature-p (kw)
+  "runtime predicate: is optional x86-64 CPUID feature KW allowed by *REC-HOST-FEATURES*?"
+  (let ((b (rec-x86-feature-bit kw)))
+    (if b `(rec-host-features-allow-p ,(ash 1 b)) t)))
+
 (defmacro rec-vmove-form (kind)
   "the index of the x86-64 128-bit move form for KIND (:load, :store, or :mov)
-   on the build's host (*REC-VMOVE-FORMS*, REC-VMOVE-FORM-NAME; 0 on IA-32)"
+   on the build's host (*REC-VMOVE-FORMS*, runtime-gated by *REC-HOST-FEATURES*; 0 on IA-32)"
   (if (rec-i386-p)
       (progn kind 0)
-      `(x86-form-index ',(rec-vmove-form-name kind))))
+      (let ((tiers (loop for row in *rec-vmove-forms*
+                         for ok = (every (lambda (k)
+                                           (let ((f (isa.x86::x86-form-named (cdr k))))
+                                             (and f (isa.x86::x86-form-host-p f))))
+                                         (cdr row))
+                         when ok
+                           collect (let* ((nm (cdr (assoc kind (cdr row))))
+                                          (mask (rec-x86-form-feature-mask nm)))
+                                     (cons mask nm)))))
+        (unless tiers (error "rec-vmove-form: the build CPU runs none of *REC-VMOVE-FORMS*' tiers"))
+        (if (= (length tiers) 1)
+            `(x86-form-index ',(cdar tiers))
+            `(cond ,@(loop for (mask . nm) in (butlast tiers)
+                           collect `((rec-host-features-allow-p ,mask) (x86-form-index ',nm)))
+                   (t (x86-form-index ',(cdr (car (last tiers))))))))))
 
 (defun rec-vctx-load (r off)
   "load 128-bit XMM register R from [context + OFF]"

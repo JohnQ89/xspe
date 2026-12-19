@@ -397,6 +397,34 @@
         (when (and (eq (third o) 'isa.x86::gpr) (eql (fourth o) 8))
           (cond ((eq (second o) :reg) (setq b (logior b 1)))
                 ((and (eq (second o) :rm) (not mem)) (setq b (logior b 2))))))))
+  (defun rec-x86-plan-feature-mask (plan)
+    "bitwise OR of *REC-HOST-FEATURES* bits required by every x86-64 host form in PLAN"
+    (cond ((or (null plan) (atom plan) (member (car plan) '(:leaf :call))) 0)
+          ((eq (car plan) :static)
+           (logior (rec-x86-plan-feature-mask (third plan))
+                   (rec-x86-plan-feature-mask (fourth plan))))
+          ((eq (car plan) :op)
+           (destructuring-bind (op rkind okinds &rest children) (cdr plan)
+             (declare (ignore rkind okinds))
+             (let ((m (cond ((symbolp op) (rec-x86-form-feature-mask op))
+                            ((and (consp op) (member (car op) '(:xmm :fpflags :mem :smem)))
+                             (rec-x86-form-feature-mask (second op)))
+                            ((and (consp op) (eq (car op) :when)) 0)
+                            (t (let ((steps (op-steps op)) (sm 0))
+                                 (dolist (s steps sm)
+                                   (setq sm (logior sm (rec-x86-form-feature-mask (getf s :form))))))))))
+               (dolist (c children m)
+                 (setq m (logior m (rec-x86-plan-feature-mask c)))))))
+          (t 0)))
+
+  (defun host-variant-feature-mask (variant)
+    "runtime host CPU feature bitmask required by x86-64 VARIANT's emitted forms (0 = baseline x86-64/SSE2)"
+    (if (rec-i386-p)
+        0
+        (let ((m 0))
+          (dolist (w (writes-pool-operands (third variant)) m)
+            (setq m (logior m (rec-x86-plan-feature-mask (cdr w))))))))
+
   (defun gen-x86-form-call (name vals)
     "FORM NAME with its operands (in the form's order) VALS"
     (let* ((form (rec-find-form name))
@@ -410,6 +438,20 @@
               `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
               `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm)
                              ,b8 0 0))))))
+
+  (defun gen-x86-gpr-xmm-move (to-xmm width dst src)
+    "emit GPR<->XMM scalar move: VEX vmovq/vmovd when :avx is built and allowed by *REC-HOST-FEATURES*, else SSE2 movq/movd"
+    (let ((vex (if to-xmm
+                   (if (= width 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32)
+                   (if (= width 64) 'isa.x86::vmovq.r64/m64.xmm 'isa.x86::vmovd.r32/m32.xmm)))
+          (sse (if to-xmm
+                   (if (= width 64) 'isa.x86::movq.xmm.r/m64 'isa.x86::movd.xmm.r/m32)
+                   (if (= width 64) 'isa.x86::movq.r/m64.xmm 'isa.x86::movd.r/m32.xmm))))
+      (if (and (not (rec-i386-p)) (x86-form-host-p vex))
+          `(if (rec-x86-has-feature-p :avx)
+               ,(gen-x86-form-call vex (list dst src))
+               ,(gen-x86-form-call sse (list dst src)))
+          (gen-x86-form-call sse (list dst src)))))
 
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
@@ -445,8 +487,7 @@
            (loop for a in args for w in widths for x in xs
                  when w
                    do (funcall emit `(setq ,x (rec-vtemp)))
-                      (funcall emit (gen-x86-form-call (if (= w 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32)
-                                                       (list x a)))
+                      (funcall emit (gen-x86-gpr-xmm-move t w x a))
                       (funcall emit `(rec-temp-free ,a 255)))
            (unless (member d xs)
              (funcall emit `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp)))))
@@ -467,8 +508,7 @@
              (funcall emit `(rec-fp-status-read ,r (rec-state-off rec-scratch))))
            (unless (or to-gpr flags)
              (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-             (funcall emit (gen-x86-form-call (if (eql (getf tile :rwidth) 32) 'isa.x86::vmovd.r32/m32.xmm 'isa.x86::vmovq.r64/m64.xmm)
-                                              (list r d))))
+             (funcall emit (gen-x86-gpr-xmm-move nil (if (eql (getf tile :rwidth) 32) 32 64) r d)))
            (loop for a in args for w in widths for k in okinds
                  unless (or w (and (consp k) (eq (car k) :imm))) do (funcall emit `(rec-temp-free ,a ,r)))
            (dolist (x (remove-duplicates (cons d (remove nil xs))))

@@ -2009,6 +2009,12 @@
   (defvar *rec-gen-word-type* 'u32
     "the type of the instruction word of the guest GEN-EMITTER writes for (REC-WORD-TYPE)")
 
+  (defun gen-variant-feature-guards (variant)
+    "optional runtime feature gate list for VARIANT's cond clause (empty when baseline-only)"
+    (let ((m (if (fboundp 'host-variant-feature-mask) (host-variant-feature-mask variant) 0)))
+      (when (/= m 0)
+        `((rec-host-features-allow-p ,m)))))
+
   (defun gen-native-test (fn insn variants)
     "(FN insn) for INSN's VARIANTS: true when the guards of one that fits
      hold, the test by which (P-NATIVE insn emit) picks a variant
@@ -2023,7 +2029,8 @@
            (cond
              ,@(loop for v in variants
                      when (variant-fits-p v)
-                       collect `((and ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v)))) t))
+                       collect `((and ,@(gen-variant-feature-guards v)
+                                      ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v)))) t))
              (t nil))))))
 
   (defun gen-emitter (fn insn variants)
@@ -2044,7 +2051,8 @@
                        collect (multiple-value-bind (emit count vars) (gen-variant (third v))
                                  (let ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
                                        (contract (some #'isel::contract-guard-p (second v))))
-                                   `((and ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v))))
+                                   `((and ,@(gen-variant-feature-guards v)
+                                          ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v))))
                                      (if emit
                                          (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
                                            (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)

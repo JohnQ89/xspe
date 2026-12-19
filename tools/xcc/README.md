@@ -852,7 +852,6 @@ that xcc links is a file of the app's data, which the app may not run
 | Name | What | Size, estimated |
 | --- | --- | --- |
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
-| C7 | cbcaot takes `--march`, `--features` and `--mtune` of the link and lowers for them: its CPU is the build's now (`gen/hostcpu.lisp`), its forms chosen at ctil's time (xcc's side is there; cbcaot says once which forms of its build's CPU an executable may use past `--features`; the runtime `cbcaot_exe` is built for that CPU too) | 300 lines of Lisp |
 | B10 | `setitimer` (ctil's `--profile` only): refused with `ENOSYS`, said once | a `sys` for an interval timer |
 | B11 | `stat`'s nanoseconds of the times are 0; `readdir`'s `d_ino` 0 and `d_type` `DT_UNKNOWN` | the `sys` numbers 26 and 27 with them |
 | A1 | an archiver of xcc: CMake's static libraries use the system's `ar` now (`CMAKE_AR`) | 100 lines |
@@ -864,9 +863,6 @@ that xcc links is a file of the app's data, which the app may not run
 | S1 | the form of the new system calls (a question to the maintainer) | |
 | R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |
 | R2 | `cbcaot_lib`'s C by xcc, or no runtime at all once P1 is there | small |
-| N2b | `xcc-a64/` in `tools/dist/dist.sh`'s `linux-arm64` dist (the `android-arm64` APK has it: `libxcc.so`, `libcbcaot_a64.so` and `libcbcaot_exe_a64.so` in its `lib/arm64-v8a`, the library in its assets); a build on an AArch64 host itself (`tools/cbcaot/CMakeLists.txt`'s x86-64 guard) | 60 lines of shell and CMake |
-| N2c | a kit as a shared library, for the Android app: an app that targets SDK 29 or later may run the files of its `lib/<abi>` only, and a kit it builds is a file of its data. `cbcaot_a64 --shared` writes an `ET_DYN` beside `elfexe.lisp`'s executable: `.dynamic`, `.dynsym` and a hash table for one entry, `cbc_aot_main(argc, argv, envp)`, which runs the image's entry on a thread's state as `cbc_aot_enter` runs a function for cbcaot_lib's thunks; `DT_NEEDED` of the runtime, cbcaot_lib built as a shared library for the APK's `lib/arm64-v8a` (`libcbcaot_lib_a64.so`), its functions reached through a GOT that the loader fills; the object's own addresses in its data as `R_AARCH64_RELATIVE`; the image's words at their base, as now. The app's `libxspe_cli.so` makes the kit read-only, `dlopen`s it from the app's data and calls the entry, in a process of its own as a kit runs on a computer | 300 lines of Lisp, 100 of C |
-| N3b | cbcaot_lib on AArch64: the thunks and the ways in (`cbc_aot_enter`'s stubs) are written, and no host has called through them yet (a kit by xcc on the phone, N2); `hcall` not yet run on hardware; veneers: a `BL` to the runtime or a `B` between blocks past 128 MiB (an object's `.text` past about 127 MiB) is refused, with its distance | a test on the phone; 100 lines of Lisp |
 | N4 | a COFF writer, and an executable of Windows | 1000 lines of Lisp |
 | N5 | a Mach-O writer, and an executable of macOS | 1000 lines of Lisp |
 
@@ -919,9 +915,19 @@ that xcc links is a file of the app's data, which the app may not run
 - Taken, with their meaning: `-march=`, `-mcpu=`, `-mtune=`, `-m32`,
   `-m64`, `-Q --help=target` and `-###` ("The CPU of the link"; on x86,
   `-march=native` and `--host-cpu` fall back to Linux `/proc/cpuinfo` when
-  `host-cpuid-ok` is 0, `xcc_proccpu`; on `aarch64-aapcs`, `-march=native`,
+  `host-cpuid-ok` is 0, `xcc_proccpu`; `cbcaot` gates emitted x86-64 forms
+  at run time by `--features=` / `--march=` and builds `cbcaot_exe` for
+  baseline `x86-64`, `xcc_c7_march`; on `aarch64-aapcs`, `-march=native`,
   `-march=armv8-a` and `-mtune=native` resolve to the ARMv8.0-A baseline
-  with its `__ARM_FEATURE_*` macros, `xcc_march`); `-g`
+  with its `__ARM_FEATURE_*` macros, `xcc_march`);
+- AArch64 shared libraries and distribution: `cbcaot_a64 --shared OUT`
+  writes an AArch64 ELF64 `ET_DYN` exporting `cbc_aot_main(argc, argv,
+  envp)` with `DT_NEEDED` (`libcbcaot_lib_a64.so`), GOT/PLT stubs (with
+  pre-/post-`.text` PLT veneer islands past 127 MiB, `cbcaot_a64_veneer`),
+  and `R_AARCH64_RELATIVE` link-table relocations (`xcc_a64_shared`);
+  `tools/dist/dist.sh` bundles `cbcaot_a64`, `cbcaot_exe_a64`,
+  `libcbcaot_lib_a64.so`, and `libc/` for `linux-arm64` and
+  `libcbcaot_lib_a64.so` in the `android-arm64` APK; `-g`
   (a word of the object's head, and the link says once that it writes no
   DWARF yet, C4); `-pthread` (`_REENTRANT`, as GCC defines it, and xcc's
   library at the link); `-include FILE` (read after `-D` and `-U`, as

@@ -382,6 +382,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_march -P ${cc_t}/march.cmake)
     endif()
+    # C7: cbcaot --march, --features and --mtune lowering, runtime feature gating and baseline cbcaot_exe
+    if(TARGET cbcaot AND TARGET cbcaot_exe)
+        set(cc_c7_args)
+        if(TARGET cbcaot_a64)
+            list(APPEND cc_c7_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+        endif()
+        if(CMAKE_OBJDUMP)
+            list(APPEND cc_c7_args "-DOBJDUMP=${CMAKE_OBJDUMP}")
+        endif()
+        add_test(NAME xcc_c7_march
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DRUNTIME=$<TARGET_FILE:cbcaot_exe> ${cc_c7_args} -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_c7_march -P ${cc_t}/c7march.cmake)
+    endif()
     # Q1: /proc/cpuinfo fallback when host-cpuid-ok is 0 (simulated with --set xcc-no-cpuid=1)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         add_test(NAME xcc_proccpu

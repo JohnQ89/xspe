@@ -11,9 +11,9 @@
 ;;;;                                         N2c), exporting cbc_aot_main(argc, argv, envp) with DT_NEEDED LIB
 ;;;;                                         (default libcbcaot_lib_a64.so)
 ;;;;
-;;;; The CPU (xcc's -march, tools/xcc/README.md "The CPU of the link"): cbcaot lowers for the CPU of its own
-;;;; build (gen/hostcpu.lisp), and its runtime is built for it too (C7). Where the features that xcc gives do not
-;;;; hold each of that CPU's, cbcaot says once which ones the executable may use past them.
+;;;; The CPU (xcc's -march, tools/xcc/README.md "The CPU of the link", C7): --features=LIST (or standalone
+;;;; --march=NAME) sets *rec-host-features* so x86-64 lowering gates non-baseline forms (AVX, AVX-512, etc.)
+;;;; and falls back to baseline SSE2 forms or the interpreter step when a requested feature is absent.
 
 (in-package :rec)
 
@@ -34,42 +34,81 @@
     `(progn ,@(loop for c across s for i from 0 collect `(mem-write 8 (+ ,ea ,i) ,(char-code c)))
             ,(length s))))
 
-;; does the list of names at EA (N bytes, each ended by a comma or the end) hold the literal NAME?
-(defmacro aot-list-has (ea n name)
-  (let ((len (length name)))
-    `(let ((found 0) (start 0))
-       (declare (type u32 found start))
+;; does the token of LEN bytes at EA match literal NAME (normalizing '_' to '-')?
+(defmacro aot-tok-is (ea len name)
+  `(and (= ,len ,(length name))
+        ,@(loop for c across name for j from 0
+                for cc = (char-code c)
+                collect (if (char= c #\-)
+                            `(let ((b (mem-read 8 (+ ,ea ,j))))
+                               (or (= b ,(char-code #\-)) (= b ,(char-code #\_))))
+                            `(= (mem-read 8 (+ ,ea ,j)) ,cc)))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun aot-x86-mask-of (kws)
+    "bitwise OR of *rec-x86-feature-bits* masks for feature keywords KWS"
+    (let ((m 0))
+      (when (boundp '*rec-x86-feature-bits*)
+        (dolist (kw kws)
+          (let ((b (rec-x86-feature-bit kw)))
+            (when b (setq m (logior m (ash 1 b)))))))
+      m)))
+
+;; parse comma-separated --features=LIST at EA (N bytes) into *rec-host-features* -> 0 ok, 1 unknown feature
+(defmacro aot-parse-features (ea n)
+  (let* ((is-x86 (and (boundp '*rec-x86-feature-bits*) (not (rec-i386-p))))
+         (base-names (if is-x86
+                         '("mmx" "fxsr" "sse" "sse2" "3dnow" "3dnow-a" "crc32" "cx16" "lahf-lm")
+                         '("armv8-a" "neon" "fp" "asimd" "rv64g" "rv64gc")))
+         (opt-pairs (when is-x86
+                      (append (loop for kw in *rec-x86-feature-bits* for bit from 0
+                                    collect (cons (string-downcase (symbol-name kw)) (ash 1 bit)))
+                              (list (cons "bmi" (ash 1 (rec-x86-feature-bit :bmi1))))))))
+    `(let ((mask 0) (start 0) (bad 0))
+       (declare (type u64 mask) (type u32 start) (type u8 bad))
        (dotimes (i (+ ,n 1))
          (when (or (= i ,n) (= (mem-read 8 (+ ,ea i)) ,(char-code #\,)))
-           (when (and (= (- i start) ,len)
-                      ,@(loop for c across name for j from 0
-                              collect `(= (mem-read 8 (+ ,ea start ,j)) ,(char-code c))))
-             (setq found 1))
+           (let ((tlen (- i start)))
+             (declare (type u32 tlen))
+             (when (> tlen 0)
+               (let ((tok (+ ,ea start)))
+                 (declare (type u64 tok))
+                 (cond ,@(loop for bn in base-names
+                               collect `((aot-tok-is tok tlen ,bn) nil))
+                       ,@(loop for (nm . bitmask) in opt-pairs
+                               collect `((aot-tok-is tok tlen ,nm)
+                                         (setq mask (logior mask ,bitmask))))
+                       (t
+                        (host-write-string "cbcaot: unknown CPU feature '")
+                        (dotimes (k (min tlen 64)) (host-write-char (mem-read 8 (+ tok k))))
+                        (host-write-string "' in --features") (host-newline)
+                        (setq bad 1))))))
            (setq start (+ i 1))))
-       (= found 1))))
+       (when (= bad 0)
+         (setq *rec-host-features* mask))
+       bad)))
 
-;; the features of cbcaot's CPU that the list at EA (N bytes) does not hold, said on one line -> 1 when any
-(defmacro aot-cpu-missing (ea n)
-  ;; the x86 CPU of cbcaot's build (gen/hostcpu.lisp); cbcaot_a64 lowers for AArch64's base and takes no x86
-  ;; features: it says nothing
-  (let* ((host (and (find-package :isa.x86) (find-symbol "HOST" :isa.x86)))
-         (fs (and host (core::find-model host nil) (core::model-features host))))
-    (if (eq fs :all)
-        `(progn (host-write-string "cbcaot: the executable may use any x86 form (cbcaot's build has XSPE_X86_FEATURES=all), past --features (C7)")
-                (host-newline) 1)
-        `(let ((any 0))
-           (declare (type u8 any))
-           ,@(loop for f in fs
-                   collect `(unless (aot-list-has ,ea ,n ,(string-downcase (symbol-name f)))
-                              (if (= any 0)
-                                  (host-write-string "cbcaot: the executable may use the forms of ")
-                                  (host-write-string ", "))
-                              (host-write-string ,(string-downcase (symbol-name f)))
-                              (setq any 1)))
-           (when (= any 1)
-             (host-write-string ": cbcaot lowers for the CPU of its build, past --features (C7)")
-             (host-newline))
-           any))))
+;; resolve standalone --march=NAME at EA (N bytes): sets *aot-march-mask* and *aot-march-known*
+(defmacro aot-parse-march (ea n)
+  (let* ((is-x86 (and (boundp '*rec-x86-feature-bits*) (not (rec-i386-p))))
+         (v2 '(:sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :sahf))
+         (v3 (append v2 '(:avx :avx2 :bmi1 :bmi2 :f16c :fma :lzcnt :movbe :xsave)))
+         (v4 (append v3 '(:avx512f :avx512bw :avx512cd :avx512dq :avx512vl))))
+    (if is-x86
+        `(cond ((aot-tok-is ,ea ,n "native") (setq *aot-march-mask* #xFFFFFFFFFFFFFFFF *aot-march-known* 1))
+               ((aot-tok-is ,ea ,n "x86-64") (setq *aot-march-mask* 0 *aot-march-known* 1))
+               ((aot-tok-is ,ea ,n "k8-sse3") (setq *aot-march-mask* ,(aot-x86-mask-of '(:sse3)) *aot-march-known* 1))
+               ((aot-tok-is ,ea ,n "x86-64-v2") (setq *aot-march-mask* ,(aot-x86-mask-of v2) *aot-march-known* 1))
+               ((aot-tok-is ,ea ,n "x86-64-v3") (setq *aot-march-mask* ,(aot-x86-mask-of v3) *aot-march-known* 1))
+               ((aot-tok-is ,ea ,n "x86-64-v4") (setq *aot-march-mask* ,(aot-x86-mask-of v4) *aot-march-known* 1))
+               (t (setq *aot-march-known* 0)))
+        `(cond ((or (aot-tok-is ,ea ,n "native") (aot-tok-is ,ea ,n "armv8-a"))
+                (setq *aot-march-mask* #xFFFFFFFFFFFFFFFF *aot-march-known* 1))
+               (t (setq *aot-march-known* 0))))))
+
+(declaim (type u64 *aot-march-mask*) (type u8 *aot-march-known*))
+(defparameter *aot-march-mask* #xFFFFFFFFFFFFFFFF "feature bitmask derived from standalone --march=")
+(defparameter *aot-march-known* 0 "1 when --march= matched a built-in architecture level")
 
 (declaim (type u32 *aot-runtime-arg* *aot-needed-arg*) (type u8 *aot-shared*))
 (defparameter *aot-runtime-arg* #xFFFFFFFF "--runtime's argument, #xFFFFFFFF: cbcaot_exe of the build")
@@ -149,8 +188,8 @@
 
 (defun aot-cli ()
   "the command line, then the object or the executable -> the process's status"
-  (let ((image #xFFFFFFFF) (exec #xFFFFFFFF) (i 0) (bad 0) (abi-set 0))
-    (declare (type u32 image exec i) (type u8 bad abi-set))
+  (let ((image #xFFFFFFFF) (exec #xFFFFFFFF) (i 0) (bad 0) (abi-set 0) (feats-set 0) (march-set 0))
+    (declare (type u32 image exec i) (type u8 bad abi-set feats-set march-set))
     (loop
       (let ((n (lib::host-arg i +aot-names+ 8000)))
         (declare (type s32 n))
@@ -175,8 +214,17 @@
               ((aot-arg-is n "--abi=sysv") (setq *aot-abi* 0 abi-set 1))
               ((aot-arg-is n "--abi=win64") (setq *aot-abi* 1 abi-set 1))
               ((aot-arg-is n "--features=" 1)
-               (aot-cpu-missing (+ +aot-names+ 11) (wrap 32 (- n 11))))
-              ((or (aot-arg-is n "--march=" 1) (aot-arg-is n "--mtune=" 1)))
+               (setq feats-set 1)
+               (when (/= (aot-parse-features (+ +aot-names+ 11) (wrap 32 (- n 11))) 0)
+                 (setq bad 1)))
+              ((aot-arg-is n "--march=" 1)
+               (if (= n 8)
+                   (progn (host-write-string "cbcaot: --march= requires a CPU name") (host-newline) (setq bad 1))
+                   (progn (setq march-set 1)
+                          (aot-parse-march (+ +aot-names+ 8) (wrap 32 (- n 8))))))
+              ((aot-arg-is n "--mtune=" 1)
+               (when (= n 8)
+                 (host-write-string "cbcaot: --mtune= requires a core name") (host-newline) (setq bad 1)))
               ((and (> n 0) (= (mem-read 8 +aot-names+) (aot-ch #\-)))
                (host-write-string "cbcaot: the option ")
                (dotimes (k (min n 200)) (host-write-char (mem-read 8 (+ +aot-names+ k))))
@@ -185,6 +233,11 @@
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))
         (setq i (+ i 1))))
+    (when (and (= bad 0) (= feats-set 0) (= march-set 1))
+      (if (= *aot-march-known* 1)
+          (setq *rec-host-features* *aot-march-mask*)
+          (progn (host-write-string "cbcaot: unknown --march= CPU (give --features= or a baseline level)")
+                 (host-newline) (setq bad 1))))
     (cond ((= bad 1) 2)
           ((or (= image #xFFFFFFFF) (and (/= exec #xFFFFFFFF) (< (lib::host-arg exec +aot-names+ 8000) 0)))
            (host-write-string "usage: cbcaot IMAGE > OBJECT, cbcaot [--runtime FILE] --exec OUT IMAGE, or cbcaot_a64 [--needed LIB] --shared OUT IMAGE; IMAGE made by xcc --native --exe")

@@ -142,6 +142,11 @@ endforeach()
 target_compile_definitions(cbcaot_rt PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE)
 target_compile_definitions(cbcaot_lib PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_MAIN)
 target_compile_definitions(cbcaot_exe PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_EXEC)
+if(NOT cbcaot_host_a64 AND NOT cbcaot_host_rv64)
+    # cbcaot_exe is copied into every --exec binary including -march=x86-64 binaries (C7):
+    # build the static runtime for baseline x86-64 so it never introduces instructions past --features.
+    target_compile_options(cbcaot_exe PRIVATE -march=x86-64 -mtune=generic)
+endif()
 target_include_directories(cbcaot_exe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(cbcaot_rt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(cbcaot_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
