@@ -15,6 +15,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sbregs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ioc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gelic.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/patac.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsxregs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sc.lisp

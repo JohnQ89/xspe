@@ -13,7 +13,15 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
     # and its image built from a made ROS payload, the Cell's own registers, the SPEs' proxy DMA, mailboxes,
     # MFC_CNTL and the isolation boundary's handshake, the threads' CTRL and resume. It loads the machine's own
     # PPU list (XSPE_PPC_MACHINE: cellhv with the bus that cpu.lisp answers), as the lle's kit does
-    xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_HW}
+    # the shared devices it carries (the machine's dev/ areas, machine.cmake), as the kit loads them
+    set(xspe_ps3_saved ${XSPE_LISP})
+    set(XSPE_LISP)
+    foreach(area dev/dev dev/storage/blk dev/storage/ata)
+        include(${PROJECT_SOURCE_DIR}/src/${area}/files.cmake)
+    endforeach()
+    set(xspe_ps3_dev ${XSPE_LISP})
+    set(XSPE_LISP ${xspe_ps3_saved})
+    xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${xspe_ps3_dev} ${XSPE_HW}
         ${CMAKE_CURRENT_LIST_DIR}/hw.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")

@@ -23,12 +23,13 @@
 (defconstant +frame-ticks+ (floor +ppu-hz+ 60))
 
 (define-machine-options "IMAGE: the disc (an ISO), or none"
-  (:path "--lv0" sys.ps3.hw:*opt-lv0* "FILE" "LV0, the first PPU program, as an ELF (the firmware's lv0, decrypted)"
-   :needs (:lle))
-  (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted): what lv1ldr places when LV0 asks"
-   :needs (:lle))
+  (:path "--lv0" sys.ps3.hw:*opt-lv0* "FILE" "LV0, the first PPU program, as an ELF (the firmware's lv0, decrypted)")
+  (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted): what lv1ldr places when LV0 asks")
   (:path "--flash" sys.ps3.hw:*opt-flash* "FILE" "the NOR flash's image: a 16 MiB dump of the console")
-  (:path "--ros" sys.ps3.hw:*opt-ros* "FILE" "the CORE_OS package's decrypted payload, to build the flash's image when --flash is not given"))
+  (:path "--ros" sys.ps3.hw:*opt-ros* "FILE" "the CORE_OS package's decrypted payload, to build the flash's image when --flash is not given")
+  (:path "--hdd" sys.ps3.hw:*opt-hdd* "FILE" "the disk on the Southbridge's ATA controller 2, unit 0: its image, read-only, its writes in an overlay")
+  (:flag "--hdd-rw" sys.ps3.hw:*opt-hdd-rw* "the --hdd image is written in place, not its overlay")
+  (:path "--bd" sys.ps3.hw:*opt-bd* "FILE" "the disc of the BD drive (an ATAPI DVD-ROM drive) on the Southbridge's ATA controller 1, unit 0: an ISO"))
 
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
@@ -78,6 +79,7 @@
   (sc-tty-flush)
   (say-unassigned)
   (say-gelic)
+  (say-patac)
   (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "
        (udec (floor *ticks* (floor +ppu-hz+ 1000))) " ms, real " (udec (floor real-us 1000)) " ms"))

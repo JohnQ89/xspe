@@ -19,6 +19,8 @@
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:say-gelic #:*unassigned*
     ;; sb.lisp
     #:sio-flush
+    ;; patac.lisp
+    #:say-patac
     ;; sc.lisp
     #:sc-tty-flush
     ;; cpu.lisp
@@ -26,4 +28,4 @@
     ;; boot.lisp
     #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash
     ;; the options main.lisp declares
-    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros*))
+    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros* #:*opt-hdd* #:*opt-hdd-rw* #:*opt-bd*))

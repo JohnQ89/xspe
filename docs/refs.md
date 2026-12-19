@@ -1183,7 +1183,10 @@ they belong to.
   controller registers (`arch/powerpc/platforms/cell/spider-pic.c`, "from
   Spider spec, table 7.4-4") and Toshiba SCC's per-block clock and reset
   control (`celleb_scc.h`, `celleb_scc_uhc.c`), read for the PS3's
-  Southbridge (src/sys/ps3/hw/sbpic.lisp).
+  Southbridge (src/sys/ps3/hw/sbpic.lisp). Its `drivers/ata/pata_scc.c` (the
+  Toshiba SCC PATA controller's control and bus master registers, their
+  interrupt bits and the DMA's start and direction) gives the offsets of the
+  PS3's ATA bridges (src/sys/ps3/hw/patac.lisp); facts only, no code is copied.
 - **[LINUXIOC]** Linux 6.12, `include/uapi/asm-generic/ioctl.h` (tag `v6.12`,
   SHA-256 `5764a3378f017c826ab55382386c5e477c8c8d34ff026cc9e02cff10f2a23bdb`),
   GPL-2.0 WITH Linux-syscall-note, read for facts only: `_IOC_NRBITS` 8,

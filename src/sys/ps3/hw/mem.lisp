@@ -28,9 +28,9 @@
 (defparameter *reserved* 0)
 
 (defun mem-reset ()
-  "the wide space reserved (XDR: 2^28 bytes, once) and the counts cleared"
+  "the wide space reserved (XDR: 2^28 bytes, or 2^39 with --hdd: patac-wide-bits, once) and the counts cleared"
   (when (= *reserved* 0)
-    (host-wmem-reserve 28)
+    (host-wmem-reserve (patac-wide-bits))
     (setq *reserved* 1))
   (setq *unassigned* 0 *unassigned-n* 0)
   (be-reset)
@@ -42,6 +42,7 @@
   (rsx-reset)
   (ioc-reset)
   (gelic-reset)
+  (patac-reset)
   (sc-reset)
   (flash-reset)
   nil)
@@ -83,6 +84,7 @@
             ((and (= (win-p pa) 1) (= size 4)) (win-read pa))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
             ((= (gelic-p pa size) 1) (gelic-read pa))
+            ((= (patac-p pa size) 1) (patac-read pa))
             ((= (sbregs-p pa size) 1) (sbregs-read pa))
             ((= (rsx-p pa size) 1) (rsx-read pa))
             (t (unassigned pa size 0 0) 0))))
@@ -105,6 +107,7 @@
             ((and (= (win-p pa) 1) (= size 4)) (win-write pa v))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
             ((= (gelic-p pa size) 1) (gelic-write pa v))
+            ((= (patac-p pa size) 1) (patac-write pa v))
             ((= (sbregs-p pa size) 1) (sbregs-write pa v))
             ((= (rsx-p pa size) 1) (rsx-write pa v))
             (t (unassigned pa size 1 v))))

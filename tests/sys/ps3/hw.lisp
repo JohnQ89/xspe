@@ -334,6 +334,58 @@
     (phys-read (iic #x428) 8)
     (cpu-reset)))
 
+;;; ---- the Southbridge's ATA controllers (patac.lisp): the SCC registers, a disk, the bus master's DMA through the IOC
+
+(defun patac-ctl-at (n off) (+ +patac-ctl+ (* n #x1000) off))
+(defun patac-bm-at (n off) (+ +patac-bm+ (* n #x1000) off))
+
+(defun patac-cases ()
+  (phys-write (patac-ctl-at 0 #x24) 4 #x80)
+  (out "1. MODEREG (control +024) written 0x80: read back, expect 80; patac-p of control +FF0, expect 0"
+       (phys-read (patac-ctl-at 0 #x24) 4) (patac-p (patac-ctl-at 0 #xFF0) 4))
+  (out "2. no device on controller 2: its Status (bus master +03C), expect 0 (no device drives it: 00h)"
+       (phys-read (patac-bm-at 1 #x3C) 4))
+  ;; the image: 4 KiB, the byte at offset o is (o * 7 + 3) & FF
+  (let ((img (make-array 4096 :element-type '(unsigned-byte 8))))
+    (dotimes (o 4096) (setf (aref img o) (logand (+ (* o 7) 3) #xFF)))
+    (ref-host-file-put "ps3-hdd.img" img))
+  (setq *ref-host-args* (list "ps3-hdd.img"))
+  (let* ((p (stage-alloc 4096)) (n (host-arg 0 p 4000)))
+    (out "3. the disk on controller 2, unit 0 (ata-set-disk): expect 1" (dev.storage.ata:ata-set-disk *pa-ata1* 0 p n)))
+  ;; a. IDENTIFY DEVICE through the taskfile: 256 words from Data
+  (phys-write (patac-bm-at 1 #x38) 4 0)
+  (phys-write (patac-bm-at 1 #x3C) 4 #xEC)
+  (let ((w (loop for k from 0 below 256 collect (phys-read (patac-bm-at 1 #x20) 4))))
+    (out "3a. IDENTIFY DEVICE: word 0 (expect 0: identify-disk sets none), words 60 and 61 (expect 8 and 0: 8 sectors)"
+         (nth 0 w) (nth 60 w) (nth 61 w)))
+  ;; b. READ DMA of LBA 2, one sector. The IOC: IOST at 0x12000, segment 18 (bus 0xA0000000 + I/O 0x8000_0000) at
+  ;; IOPT 0x13000, page 0 of 4 KB -> real 0x400000 (read and write). The PRD table at bus 0xA0000100, the data at 0xA0000200.
+  (phys-write (+ +be-base+ #x510918) 8 (logior (ash 1 63) #x12000 (ash 1 11)))
+  (phys-write (+ #x12000 (* 18 8)) 8 (logior (ash 1 63) #x13000 1))
+  (phys-write #x13000 8 (logior (ash 3 62) #x400000))
+  (phys-write #x400100 4 #xA0000200)                 ; PRD word 0: the region's bus address
+  (phys-write #x400104 4 (logior (ash 1 31) 512))    ; PRD word 1: 512 bytes, EOT
+  (phys-write (patac-bm-at 1 #x08) 4 #xA0000100)     ; TABLE_OFS
+  (phys-write (patac-bm-at 1 #x00) 4 9)              ; CMD: WR | START (data to memory)
+  (phys-write (patac-bm-at 1 #x28) 4 1)              ; sector count 1
+  (phys-write (patac-bm-at 1 #x2C) 4 2)              ; LBA 2
+  (phys-write (patac-bm-at 1 #x30) 4 0)
+  (phys-write (patac-bm-at 1 #x34) 4 0)
+  (phys-write (patac-bm-at 1 #x38) 4 #x40)          ; LBA mode, unit 0
+  (phys-write (patac-bm-at 1 #x3C) 4 #xC8)           ; READ DMA: the engine runs
+  (let ((bad 0))
+    (dotimes (i 512)
+      (unless (= (phys-read (+ #x400200 i) 1) (logand (+ (* (+ 1024 i) 7) 3) #xFF)) (setq bad (+ bad 1))))
+    (out "3b. READ DMA of LBA 2: STATUS (expect 4: INTR), INTST (expect 7: ACTEINT, IOIRQS, INTRQ), CMD (expect 9), XDR bytes not sector 2 (expect 0)"
+         (phys-read (patac-bm-at 1 4) 4) (phys-read (patac-bm-at 1 #x14) 4) (phys-read (patac-bm-at 1 0) 4) bad))
+  ;; c. Status first (it clears the device's interrupt), then INTST's bits written back and read
+  (let ((st (phys-read (patac-bm-at 1 #x3C) 4)))
+    (out "3c. Status read (expect 50: ready, the device's interrupt cleared):" st)
+    (out "    INTST after it (expect 5: ACTEINT, IOIRQS; INTRQ clear)" (phys-read (patac-bm-at 1 #x14) 4)))
+  (let ((intst (phys-read (patac-bm-at 1 #x14) 4)))
+    (phys-write (patac-bm-at 1 #x14) 4 intst)
+    (out "    INTST after its bits are written back (expect 0)" (phys-read (patac-bm-at 1 #x14) 4))))
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -346,6 +398,7 @@
   (rsx-cases)
   (gelic-cases)
   (thread-cases)
+  (patac-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

@@ -72,7 +72,8 @@ set(XSPE_MACHINE_ABI ppc64-elf)
 # loaders stop at the isolation boundary. No SPU runs its code yet, and the RSX and most of the Southbridge
 # are not described: their real addresses are named by the run.
 list(APPEND XSPE_MACHINE_MODES lle)
-set(XSPE_MACHINE_DEVICE_AREAS sys/ps3/hw)
+# the Southbridge's two ATA bridges (hw/patac.lisp) carry the shared ATA channel (src/dev/storage/ata)
+set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/storage/blk dev/storage/ata sys/ps3/hw)
 if(XSPE_MODE STREQUAL "lle")
     if(NOT DEFINED CACHE{XSPE_PPC_MODEL} OR "$CACHE{XSPE_PPC_MODEL}" STREQUAL "cell")
         set(XSPE_PPC_MODEL cellhv CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp" FORCE)

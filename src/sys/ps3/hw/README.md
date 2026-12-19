@@ -19,6 +19,9 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `--lv1 FILE` | none: the run stops at lv1ldr | LV1, the hypervisor, as an ELF (the firmware's `lv1.self`, decrypted): what lv1ldr places when LV0 asks |
 | `--flash FILE` | none: the image is built from `--ros` | the NOR flash's image: a 16 MiB dump of the console |
 | `--ros FILE` | none | the CORE_OS package's decrypted payload, to build the flash's image when `--flash` is not given |
+| `--hdd FILE` | none | the disk on the Southbridge's ATA controller 2, unit 0: its image, read-only, its writes in an overlay |
+| `--hdd-rw` | off | the `--hdd` image is written in place, not its overlay |
+| `--bd FILE` | none | the disc of the BD drive (an ATAPI DVD-ROM drive) on the Southbridge's ATA controller 1, unit 0: an ISO |
 
 | File | What it describes |
 | --- | --- |
@@ -28,6 +31,7 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `sbregs.lisp` | the Southbridge's registers no document describes: each keeps what is written, and each is named once |
 | `ioc.lisp` | the IOC's inbound I/O address translation ([CBEHB] 7.3, 7.4): the IOST and IOPT walked, the devices' DMA |
 | `gelic.lisp` | Gelic, the Ethernet, with Toshiba Spider's registers ([LINUX37]): its transmit descriptor chain; no network yet |
+| `patac.lisp` | the Southbridge's two ATA controllers (SCC PATA, [LINUX37] pata_scc.c; their regions [PSDEVHV]): their registers, bus master DMA through the IOC, the drives (`--bd`, `--hdd`) |
 | `rsx.lisp` | the RSX's BAR0 at 0x280_0000_0000: the endian switch and PMC.ID ([ENVYTOOLS]), a command port, the other registers kept |
 | `rsxregs.lisp` | the names of the RSX registers LV1 uses, from [ENVYTOOLS] rnndb (NV40 family) |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
