@@ -1,0 +1,31 @@
+;;;; cellhv.lisp - the Cell PPU with its 64-bit operating environment, for a PS3 lle build.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The same PPU as cell.lisp (64-bit PowerISA 2.02, VMX, the Cell's estimate
+;;;; tables and VMX left/right loads), with the feature :oea64: the operating
+;;;; environment of PowerISA 2.02 Book III (oea64.lisp, slb.lisp) in place of
+;;;; LV2's HLE. A PS3 lle build selects it with XSPE_PPC_MODEL=cellhv; the
+;;;; hle and mle builds keep cell, which has no :oea64, so their kits are unchanged.
+;;;;
+;;;; Its implementation facts, each as the Cell documents give them (not in the
+;;;; local manual, so each is marked *(unverified)* until the CBE documents are
+;;;; in ~/sh0inx/data/manuals, see docs/refs.md [CBEREG]):
+;;;;   :large-page-shift  the large page size of an SLB entry with L = 1: 16 MB
+;;;;                      (2^24) *(unverified: HID6 selects the size)*
+;;;;   :pvr               the processor version the PVR reads *(unverified)*
+;;;;   :hw-threads        two hardware threads per PPU; the machine sets each
+;;;;                      thread's PIR (SPR 1023) and its own ppu struct
+
+(in-package :isa.ppc)
+
+(defmodel cellhv :family ppc :isa ppu
+  :doc "Cell Broadband Engine PPU with the PowerISA 2.02 Book III operating environment (lle)"
+  :endian :big
+  :xlen 64
+  :features (:estimate-tables :fctiw-sext :vmx-left-right :ppc64 :vmx :fsqrt :oea64)
+  :cache-line 128
+  :reservation 128
+  :timebase-hz 79800000
+  :large-page-shift 24
+  :pvr #x00700000
+  :hw-threads 2)

@@ -130,8 +130,8 @@
 ;; OEA-MFSPR and OEA-MTSPR); the others XER, LR, CTR, VRSAVE and the time
 ;; base, :privileged for any other SPR (the HLE has nothing behind it)
 (defmacro mfspr-body ()
-  (if (ppu-model-has :oea)
-      '(oea-mfspr)
+  (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
+      (if (ppu-model-has :oea64) '(oea64-mfspr) '(oea-mfspr))
       '(cond ((= n +spr-xer+) (set-reg gpr rt (reg xer)))
              ((= n +spr-lr+) (set-reg gpr rt (reg lr)))
              ((= n +spr-ctr+) (set-reg gpr rt (reg ctr)))
@@ -141,8 +141,8 @@
              (t (raise :privileged)))))
 
 (defmacro mtspr-body ()
-  (if (ppu-model-has :oea)
-      '(oea-mtspr)
+  (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
+      (if (ppu-model-has :oea64) '(oea64-mtspr) '(oea-mtspr))
       '(cond ((= n +spr-xer+) (set-reg xer (logand v #xE000007F)))
              ((= n +spr-lr+) (set-reg lr v))
              ((= n +spr-ctr+) (set-reg ctr v))
@@ -151,7 +151,9 @@
 
 ;; the time base a program reads: with :oea, moved by what mttbl and mttbu wrote
 (defmacro mftb-value ()
-  (if (ppu-model-has :oea) '(oea-timebase) '(ppu-timebase)))
+  (cond ((ppu-model-has :oea64) '(oea64-timebase))
+        ((ppu-model-has :oea) '(oea-timebase))
+        (t '(ppu-timebase))))
 
 (defppu mfspr ((31 6) "rt:5 spr:10" (339 10) ".") (:asm "mfspr" rt (spr spr))
   (:doc "Move From Special Purpose Register")
@@ -176,7 +178,9 @@
 ;; r3..r10, result in r3. A model with :oea raises :syscall instead, the
 ;; system call exception its own kernel takes (oea.lisp)
 (defmacro sc-action ()
-  (if (ppu-model-has :oea) '(raise :syscall) '(lv2-syscall cpu)))
+  (cond ((ppu-model-has :oea64) '(sc64-action))
+        ((ppu-model-has :oea) '(raise :syscall))
+        (t '(lv2-syscall cpu))))
 (defppu sc ((17 6) "..... ..... .... lev:7 ... 1 .") (:asm "sc" lev) (:doc "System Call")
   (sc-action))
 
@@ -185,7 +189,7 @@
 ;; bits number the function, and hle-trap, which src/sys/ps3/lv2 defines, runs it.
 ;; A model with :oea runs the console's own system: no thunks, the word is illegal.
 (defmacro def-hletrap ()
-  (unless (ppu-model-has :oea)
+  (unless (or (ppu-model-has :oea) (ppu-model-has :oea64))
     '(defppu hletrap ((1 6) "index:26") (:asm "hletrap" index) (:doc "HLE function trap (emulator)")
       (hle-trap cpu index))))
 (def-hletrap)

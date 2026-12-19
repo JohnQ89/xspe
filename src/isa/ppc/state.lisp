@@ -26,6 +26,22 @@
        :type (simple-array (unsigned-byte 32) (16)))
       (tbo 0 :type (unsigned-byte 64))
       (dec-tb 0 :type (unsigned-byte 64))))
+  ;; a model with :oea64's own (oea64.lisp, slb.lisp): the 64-bit MSR, the SPRs by number as
+  ;; 64-bit values, the 64-entry SLB (the ESID word and the VSID word of each entry), the time base's
+  ;; offset, the decrementer's and the hypervisor decrementer's start points, and the SRR1 cause bits
+  ;; of the last instruction fetch fault (an ISI's, which the translation sets before the exception)
+  (defun oea64-slots ()
+    '((msr 0 :type (unsigned-byte 64))
+      (spr (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+       :type (simple-array (unsigned-byte 64) (1024)))
+      (slb-e (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+       :type (simple-array (unsigned-byte 64) (64)))
+      (slb-v (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+       :type (simple-array (unsigned-byte 64) (64)))
+      (tbo 0 :type (unsigned-byte 64))
+      (dec-tb 0 :type (unsigned-byte 64))
+      (hdec-tb 0 :type (unsigned-byte 64))
+      (fault-srr1 0 :type (unsigned-byte 64))))
   ;; a model with :paired-singles' own (ps.lisp): each FPR's second half, ps1, as
   ;; double bits (the FPR itself is ps0)
   (defun ps-slots ()
@@ -36,6 +52,7 @@
   `(defstruct (ppu (:conc-name ppu-))
      ,@slots
      ,@(when (ppu-model-has :oea) (oea-slots))
+     ,@(when (ppu-model-has :oea64) (oea64-slots))
      ,@(when (ppu-model-has :paired-singles) (ps-slots))))
 
 (define-ppu-state

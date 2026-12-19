@@ -36,18 +36,18 @@
     `(progn
        ,@(when d
            `((defppu ,d ((,dop 6) "rt:5 ra:5 d:16") (:asm ,(ppu-mnemonic d) rt d ra) ,@feat (:doc ,doc)
-               (let ((ea (ea-d ra d))) (set-reg gpr rt ,val)))))
+               (let ((ea (ea-d ra d))) (ppu-commit (set-reg gpr rt ,val))))))
        ,@(when du
            `((defppu ,du ((,(1+ dop) 6) "rt:5 ra:5 d:16") (:asm ,(ppu-mnemonic du) rt d ra) ,@feat
                (:doc ,(concatenate 'string doc " with Update"))
-               (let ((ea (ea-du ra d))) (set-reg gpr rt ,val) (set-reg gpr ra ea)))))
+               (let ((ea (ea-du ra d))) (ppu-commit (set-reg gpr rt ,val)) (ppu-commit (set-reg gpr ra ea))))))
        (defppu ,x ((31 6) "rt:5 ra:5 rb:5" (,xop 10) ".") (:asm ,(ppu-mnemonic x) rt ra rb) ,@feat
          (:doc ,(concatenate 'string doc " Indexed"))
-         (let ((ea (ea-x ra rb))) (set-reg gpr rt ,val)))
+         (let ((ea (ea-x ra rb))) (ppu-commit (set-reg gpr rt ,val))))
        ,@(when xu
            `((defppu ,xu ((31 6) "rt:5 ra:5 rb:5" (,(+ xop 32) 10) ".") (:asm ,(ppu-mnemonic xu) rt ra rb) ,@feat
                (:doc ,(concatenate 'string doc " with Update Indexed"))
-               (let ((ea (ea-xu ra rb))) (set-reg gpr rt ,val) (set-reg gpr ra ea))))))))
+               (let ((ea (ea-xu ra rb))) (ppu-commit (set-reg gpr rt ,val)) (ppu-commit (set-reg gpr ra ea)))))))))
 
 (defmacro def-int-stores ((d du x xu) dop xop width doc)
   `(progn
@@ -55,13 +55,13 @@
        (set-mem ,width (ea-d ra d) (reg gpr rs)))
      (defppu ,du ((,(1+ dop) 6) "rs:5 ra:5 d:16") (:asm ,(ppu-mnemonic du) rs d ra)
        (:doc ,(concatenate 'string doc " with Update"))
-       (let ((ea (ea-du ra d))) (set-mem ,width ea (reg gpr rs)) (set-reg gpr ra ea)))
+       (let ((ea (ea-du ra d))) (set-mem ,width ea (reg gpr rs)) (ppu-commit (set-reg gpr ra ea))))
      (defppu ,x ((31 6) "rs:5 ra:5 rb:5" (,xop 10) ".") (:asm ,(ppu-mnemonic x) rs ra rb)
        (:doc ,(concatenate 'string doc " Indexed"))
        (set-mem ,width (ea-x ra rb) (reg gpr rs)))
      (defppu ,xu ((31 6) "rs:5 ra:5 rb:5" (,(+ xop 32) 10) ".") (:asm ,(ppu-mnemonic xu) rs ra rb)
        (:doc ,(concatenate 'string doc " with Update Indexed"))
-       (let ((ea (ea-xu ra rb))) (set-mem ,width ea (reg gpr rs)) (set-reg gpr ra ea)))))
+       (let ((ea (ea-xu ra rb))) (set-mem ,width ea (reg gpr rs)) (ppu-commit (set-reg gpr ra ea))))))
 
 (def-int-loads (lbz lbzu lbzx lbzux) 34 87 8 nil "Load Byte and Zero")
 (def-int-loads (lhz lhzu lhzx lhzux) 40 279 16 nil "Load Halfword and Zero")
@@ -76,34 +76,34 @@
 ;;; DS forms
 
 (defppu ld ((58 6) "rt:5 ra:5 ds:14" (0 2)) (:asm "ld" rt (ds ds) ra) (:feature :ppc64) (:doc "Load Doubleword")
-  (set-reg gpr rt (mem 64 (ea-ds ra ds))))
+  (ppu-commit (set-reg gpr rt (mem 64 (ea-ds ra ds)))))
 (defppu ldu ((58 6) "rt:5 ra:5 ds:14" (1 2)) (:asm "ldu" rt (ds ds) ra) (:feature :ppc64)
   (:doc "Load Doubleword with Update")
-  (let ((ea (ea-dsu ra ds))) (set-reg gpr rt (mem 64 ea)) (set-reg gpr ra ea)))
+  (let ((ea (ea-dsu ra ds))) (ppu-commit (set-reg gpr rt (mem 64 ea))) (ppu-commit (set-reg gpr ra ea))))
 (defppu lwa ((58 6) "rt:5 ra:5 ds:14" (2 2)) (:asm "lwa" rt (ds ds) ra) (:feature :ppc64) (:doc "Load Word Algebraic")
-  (set-reg gpr rt (wrap 64 (sext 32 (mem 32 (ea-ds ra ds))))))
+  (ppu-commit (set-reg gpr rt (wrap 64 (sext 32 (mem 32 (ea-ds ra ds)))))))
 (defppu std ((62 6) "rs:5 ra:5 ds:14" (0 2)) (:asm "std" rs (ds ds) ra) (:feature :ppc64) (:doc "Store Doubleword")
   (set-mem 64 (ea-ds ra ds) (reg gpr rs)))
 (defppu stdu ((62 6) "rs:5 ra:5 ds:14" (1 2)) (:asm "stdu" rs (ds ds) ra) (:feature :ppc64)
   (:doc "Store Doubleword with Update")
-  (let ((ea (ea-dsu ra ds))) (set-mem 64 ea (reg gpr rs)) (set-reg gpr ra ea)))
+  (let ((ea (ea-dsu ra ds))) (set-mem 64 ea (reg gpr rs)) (ppu-commit (set-reg gpr ra ea))))
 (defppu stdx ((31 6) "rs:5 ra:5 rb:5" (149 10) ".") (:asm "stdx" rs ra rb) (:feature :ppc64) (:doc "Store Doubleword Indexed")
   (set-mem 64 (ea-x ra rb) (reg gpr rs)))
 (defppu stdux ((31 6) "rs:5 ra:5 rb:5" (181 10) ".") (:asm "stdux" rs ra rb) (:feature :ppc64)
   (:doc "Store Doubleword with Update Indexed")
-  (let ((ea (ea-xu ra rb))) (set-mem 64 ea (reg gpr rs)) (set-reg gpr ra ea)))
+  (let ((ea (ea-xu ra rb))) (set-mem 64 ea (reg gpr rs)) (ppu-commit (set-reg gpr ra ea))))
 
 ;;; byte-reversed
 
 (defppu lhbrx ((31 6) "rt:5 ra:5 rb:5" (790 10) ".") (:asm "lhbrx" rt ra rb)
   (:doc "Load Halfword Byte-Reverse Indexed")
-  (set-reg gpr rt (bswap 16 (mem 16 (ea-x ra rb)))))
+  (ppu-commit (set-reg gpr rt (bswap 16 (mem 16 (ea-x ra rb))))))
 (defppu lwbrx ((31 6) "rt:5 ra:5 rb:5" (534 10) ".") (:asm "lwbrx" rt ra rb)
   (:doc "Load Word Byte-Reverse Indexed")
-  (set-reg gpr rt (bswap 32 (mem 32 (ea-x ra rb)))))
+  (ppu-commit (set-reg gpr rt (bswap 32 (mem 32 (ea-x ra rb))))))
 (defppu ldbrx ((31 6) "rt:5 ra:5 rb:5" (532 10) ".") (:asm "ldbrx" rt ra rb) (:feature :ppc64)
   (:doc "Load Doubleword Byte-Reverse Indexed")
-  (set-reg gpr rt (bswap 64 (mem 64 (ea-x ra rb)))))
+  (ppu-commit (set-reg gpr rt (bswap 64 (mem 64 (ea-x ra rb))))))
 (defppu sthbrx ((31 6) "rs:5 ra:5 rb:5" (918 10) ".") (:asm "sthbrx" rs ra rb)
   (:doc "Store Halfword Byte-Reverse Indexed")
   (set-mem 16 (ea-x ra rb) (bswap 16 (wrap 16 (reg gpr rs)))))
@@ -229,10 +229,10 @@
 
 (defppu lwarx ((31 6) "rt:5 ra:5 rb:5" (20 10) ".") (:asm "lwarx" rt ra rb)
   (:doc "Load Word And Reserve Indexed")
-  (set-reg gpr rt (reserve-load 32 (ea-x ra rb))))
+  (ppu-commit (set-reg gpr rt (reserve-load 32 (ea-x ra rb)))))
 (defppu ldarx ((31 6) "rt:5 ra:5 rb:5" (84 10) ".") (:asm "ldarx" rt ra rb) (:feature :ppc64)
   (:doc "Load Doubleword And Reserve Indexed")
-  (set-reg gpr rt (reserve-load 64 (ea-x ra rb))))
+  (ppu-commit (set-reg gpr rt (reserve-load 64 (ea-x ra rb)))))
 (defppu stwcx. ((31 6) "rs:5 ra:5 rb:5" (150 10) "1") (:asm "stwcx." rs ra rb)
   (:doc "Store Word Conditional Indexed")
   (store-conditional 32 (ea-x ra rb) (reg gpr rs)))
@@ -299,7 +299,7 @@
                    (if (= width 32)
                        `(set-mem 32 ea (double->single-store (reg fpr frt)))
                        `(set-mem 64 ea (reg fpr frt))))
-              ,@(when update `((set-reg gpr ra ea))))))
+              ,@(when update `((ppu-commit (set-reg gpr ra ea)))))))
     `(progn
        (deffp ,d ((,dop 6) "frt:5 ra:5 d:16") (:asm ,(ppu-mnemonic d) frt d ra) (:doc ,doc)
          ,(body '(ea-d ra d) nil))

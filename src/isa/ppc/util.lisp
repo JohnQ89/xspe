@@ -51,7 +51,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun fp-guarded (options-and-body)
     "OPTIONS-AND-BODY, its body guarded by MSR[FP] on a model with :oea (DEFFP)"
-    (if (ppu-model-has :oea)
+    (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
         (let ((options (loop while (and (consp (car options-and-body)) (keywordp (caar options-and-body)))
                              collect (pop options-and-body))))
           (append options
@@ -177,6 +177,12 @@
 ;; (reg fpr n), (reg vr n), (set-reg ...); docs/norm.md, state.lisp's
 ;; DEFREGS). deprecated: GPR, FPR and VR stay for code outside an
 ;; instruction (tests, harnesses), which has no ISA in scope.
+;; a register a memory access writes its result to: on a model with :oea64 the write is skipped when
+;; the translation faulted (ppu-exc set), so a faulted load or update leaves its register alone; on
+;; the others the form itself (no test, no cost)
+(defmacro ppu-commit (form)
+  (if (ppu-model-has :oea64) `(when (= (ppu-exc cpu) 0) ,form) form))
+
 (defmacro gpr (n) `(aref (ppu-gpr cpu) ,n))
 (defmacro fpr (n) `(aref (ppu-fpr cpu) ,n))
 (defmacro vr (n) `(aref (ppu-vr cpu) ,n))

@@ -21,13 +21,16 @@
 ;;;;
 ;;;; which is the 32-bit read until the machine defines it again (the 750
 ;;;; translates a fetch through its IBATs and data through its DBATs). The
+;;;; 64-bit model cellhv (:oea64) takes its addresses whole, 64 bits (its
+;;;; XLEN), and its machine translates each access with ppc64-translate
+;;;; (slb.lisp). The
 ;;;; definitions (core's DEFBUS, src/core/bus.lisp) are the flat memory
 ;;;; (what a build without the bus has, so the ISA's tests print the same
 ;;;; with it), declared notinline: the machine's own, loaded later, are the
 ;;;; ones ECL calls and ctil lowers (docs/lisp.md, "Packages"). A build without XSPE_PPC_BUS does not load
 ;;;; this file: the semantics read the core memory directly, which is what
-;;;; isel's tiles match. A 32-bit model's (gekko's) addresses are 32 bits; no
-;;;; 64-bit model has a bus yet.
+;;;; isel's tiles match. A 32-bit model's (gekko's) addresses are 32 bits; a 64-bit
+;;;; model's (cellhv's) are 64 bits, the model's XLEN.
 
 (in-package :isa.ppc)
 

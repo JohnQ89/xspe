@@ -13,6 +13,10 @@
     #:ppu-msr #:ppu-spr #:ppu-sr #:ppu-tbo #:ppu-dec-tb #:ppc-take-exception #:ppc-interrupt
     #:ppc-deliver #:ppc-translate #:+ppc-no-bat+ #:ppu-dec-written #:ppu-locked-dma
     #:+spr-ibat4u+ #:+spr-dbat4u+ #:+spr-hid4+ #:+spr-hid5+ #:+spr-pir+ #:+spr-upir+
+    ;; a model with :oea64 (oea64.lisp, slb.lisp): its state, the exceptions, the translation, the hooks
+    #:ppu-hdec-tb #:ppu-slb-e #:ppu-slb-v #:ppu-fault-srr1 #:ppc64-translate #:+ppc64-fault+
+    #:+acc-load+ #:+acc-store+ #:+acc-fetch+ #:ppc64-phys-read64 #:ppc64-phys-write64
+    #:ppc64-dec-pending #:ppc64-hdec-pending
     ;; a model with :paired-singles (ps.lisp)
     #:ppu-ps1
     ;; a machine's memory map under the accesses (bus.lisp, the ppc-bus switch): the machine defines them again

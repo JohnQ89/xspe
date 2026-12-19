@@ -154,6 +154,30 @@ they belong to.
   the FPSCR (4.2.2), single precision (4.3.5.1), rounding (4.3.6), the
   exceptions (4.4), the instructions (4.6), the estimates and fsel (5.2.1.1,
   5.2.2), the conversion models (appendix A).
+- **[PPCISA-B3]** the Book III part of [PPCISA] (`PPC_Vers202_Book3_public.pdf`,
+  PDF SHA-256 `c46741bebeb966ce1e3452df62f9a19f1501e1f4e5206ee3a254937ebff0c3b5`,
+  the same mirror, 135 pages, PowerISA 2.02 Book III, Operating Environment
+  Architecture): the operating environment of src/isa/ppc/oea64.lisp and
+  slb.lisp, by section: the LPAR registers (1.7, Figures 2 to 5), the MSR
+  (2.2.3, Figure 8), the SPR table (3.3.13, Figures 17 and 18), mtmsrd, mfmsr,
+  rfid and hrfid, sc (3.3, 5.5.13), the SLB and its instructions (4.4, 4.11.3.1,
+  Figures 21 to 34), the page table and its PTE (4.5, Figures 22 to 24), the
+  reference and change bits (4.9), storage protection (4.10, Figures 30 and 31),
+  real addressing mode (4.2.6, 4.2.7), the interrupts (5.4, 5.5, Figures 35 and
+  36) and the timers (6.2 to 6.4). The RMLS value table (1.7.1) is not in this
+  text: slb.lisp refuses it. The program interrupt's SRR1 bits (5.5.9) and the
+  DSISR bits (5.5.3) are read from the page layout (pdftotext -layout).
+- **[CBEREG]** IBM. *Cell Broadband Engine Registers*, v1.5 (02 April 2007)
+  (`CBE_Public_Registers.v1_5.02APR2007.pdf`). The Cell's HID0, HID1, HID4, HID5,
+  HID6, TSCR, TTR, CTRL, the large page sizes selected by HID6, the PVR family,
+  and the SPR numbers of oea64.lisp marked *(unverified)*. PDF SHA-256: not
+  computed: the file was not in ~/sh0inx/data/manuals on 2026-12-19 (it was
+  downloading). Until it is local, every Cell register fact is *(unverified)*.
+- **[CBEARCH]** IBM. *Cell Broadband Engine Architecture*, v1.01 (3 October
+  2006) (`CBEA_v1.01_3Oct2006.pdf`). The Cell's interrupt vectors beyond Book
+  III (for example 0xF20, VMX unavailable) and the PPE's implementation notes.
+  PDF SHA-256: not computed, the file was not local on 2026-12-19; those facts
+  are *(unverified)* until it is.
 - **[RFC9669]** IETF, *BPF Instruction Set Architecture (ISA), v1.0*,
   RFC 9669, October 2024, sections 3–5. IETF Trust terms.
   https://www.rfc-editor.org/rfc/rfc9669.html

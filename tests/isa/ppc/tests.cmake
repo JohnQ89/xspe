@@ -72,3 +72,11 @@ xspe_eval_test(ppu_espresso_lower ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espresso
 xspe_lower_test(ppu_espresso ${XSPE_CORE} ${PPU_ESPRESSO} ${PPU_T}/espressolower.lisp)
 # declarative Cell PPU (PPE) cost model: instruction classes, cache tiers, GDDR3 readback penalty
 xspe_eval_test(ppu_cost ${XSPE_CORE} ${XSPE_PPC} ${PPU_T}/cost.lisp)
+
+# the Cell's 64-bit operating environment (cellhv: oea64.lisp, slb.lisp): MSR, SPRs, the interrupts,
+# the SLB, and the translation called directly; then the same accesses through a bus (oea64bus.lisp).
+# The golden files are accepted by hand (XSPE_ACCEPT) after each line is checked against Book III.
+xspe_ppc_files(PPU_64HV cellhv OFF)
+xspe_eval_test(ppu_oea64 ${XSPE_CORE} ${PPU_64HV} ${PPU_T}/harness.lisp ${PPU_T}/oea64.lisp)
+xspe_ppc_files(PPU_64HV_BUS cellhv ON)
+xspe_eval_test(ppu_oea64_bus ${XSPE_CORE} ${PPU_64HV_BUS} ${PPU_T}/harness.lisp ${PPU_T}/oea64bus.lisp)

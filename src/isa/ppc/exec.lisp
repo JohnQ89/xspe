@@ -20,14 +20,23 @@
 
 ;; the instruction word at pc: the machine's fetch with a bus (bus.lisp), else memory
 (defmacro ppu-fetch ()
-  (if *ppc-bus* '(ppc-bus-fetch32 (wrap 32 (insn-pc))) '(mem 32 (insn-pc))))
+  ;; a model with :oea64 fetches at the full 64-bit address (the translation of bus.lisp takes it whole)
+  (let ((a (if (ppu-model-has :oea64) '(insn-pc) '(wrap 32 (insn-pc)))))
+    (if *ppc-bus* `(ppc-bus-fetch32 ,a) '(mem 32 (insn-pc)))))
+
+;; the instruction runs unless its fetch faulted (a translation with :oea64 leaves ppu-exc set and
+;; the word is 0; the other models have no fetch fault)
+(defmacro ppu-exec-fetched (cpu insn)
+  (if (ppu-model-has :oea64)
+      `(when (= (ppu-exc ,cpu) 0) (ppu-execute ,cpu ,insn))
+      `(ppu-execute ,cpu ,insn)))
 
 (defun ppu-step (cpu)
   (declare (type ppu cpu))
   (with-isa (ppu)
     (let ((insn (ppu-fetch)))
       (step-begin)
-      (ppu-execute cpu insn)
+      (ppu-exec-fetched cpu insn)
       (when (= (ppu-exc cpu) 0)
         (step-end)))))
 
