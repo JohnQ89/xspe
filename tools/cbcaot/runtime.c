@@ -36,12 +36,11 @@
 static int memfd_create(const char *name, unsigned int flags) { return (int)syscall(__NR_memfd_create, name, flags); }
 #endif
 
-#ifdef CBCAOT_EXEC
-/* The runtime of an executable that cbcaot writes (cbcaot --exec, src/rec/elfexe.lisp): this file is linked once,
- * when cbcaot is built, into cbcaot_exe, which has no object. cbcaot copies cbcaot_exe into each executable,
- * adds the object's sections, and writes their addresses here: the table is cbc_aot_link of the symbol table,
- * in .data, its first word the magic that cbcaot checks. Before that the magic is all that is set, and load
- * says that this file is not an executable of cbcaot's */
+#if defined(CBCAOT_EXEC) || defined(CBCAOT_SHARED)
+/* The runtime of an executable or shared library that cbcaot writes (cbcaot --exec, src/rec/elfexe.lisp;
+ * cbcaot_a64 --shared, tools/cbcaot/elfso.lisp): for --exec this file is linked once into cbcaot_exe and
+ * cbcaot fills cbc_aot_link; for --shared (libcbcaot_lib_a64.so) cbc_aot_main passes the shared object's
+ * relocated cbc_aot_link_table into cbc_aot_shared_main before running the image's entry. */
 struct cbc_aot_link_table {
 	uint64_t magic; /* "CBCLINK1" */
 	const uint8_t *image;
@@ -351,10 +350,10 @@ static void load(void)
 	void *want, *m, *h;
 	int flags = MAP_SHARED, fd;
 
-#ifdef CBCAOT_EXEC
+#if defined(CBCAOT_EXEC) || defined(CBCAOT_SHARED)
 	if (cbc_aot_desc == NULL) {
-		fprintf(stderr, "cbcaot: this is cbcaot's runtime with no program: cbcaot --exec copies it into an "
-			"executable with one\n");
+		fprintf(stderr, "cbcaot: this is cbcaot's runtime with no program: cbcaot --exec or --shared "
+			"binds it to one\n");
 		return;
 	}
 #endif
@@ -501,8 +500,38 @@ static void fork_child(void)
 	fork_fd = -1;
 }
 
+#ifndef CBCAOT_SHARED
 /* the image in place before main: the host may read one of its objects before it calls a function */
 __attribute__((constructor)) static void load_early(void) { pthread_once(&load_once, load); }
+#else
+/* Entry called by cbcaot_a64 --shared's cbc_aot_main(argc, argv, envp) stub (tools/cbcaot/elfso.lisp, N2c):
+ * installs the shared object's relocated CBCLINK1 table, wires argc/argv/envp, and runs the image's entry. */
+extern char **environ;
+int aot_resolute_main(int argc, char **argv);
+
+int cbc_aot_shared_main(int argc, char **argv, char **envp, const struct cbc_aot_link_table *tbl)
+{
+	static char *fallback_argv[2] = {"cbcaot", NULL};
+	char **saved_env = environ;
+	int rc;
+
+	if (!tbl || tbl->magic != 0x314B4E494C434243ull) {
+		fprintf(stderr, "cbcaot: shared library has no valid CBCLINK1 link table\n");
+		return 2;
+	}
+	cbc_aot_link = *tbl;
+	if (argc <= 0 || !argv) {
+		argc = 1;
+		argv = fallback_argv;
+	}
+	if (envp)
+		environ = envp;
+	rc = aot_resolute_main(argc, argv);
+	if (envp)
+		environ = saved_env;
+	return rc;
+}
+#endif
 
 int32_t CTIL_N(host_aot_load)(void)
 {

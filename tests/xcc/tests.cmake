@@ -295,6 +295,30 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             set_tests_properties(xcc_a64_exec PROPERTIES RUN_SERIAL ON)
         endif()
     endif()
+    if(TARGET cbcaot_a64)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            set(cc_a64_shared_args)
+            if(TARGET cbcaot)
+                list(APPEND cc_a64_shared_args "-DCBCAOT=$<TARGET_FILE:cbcaot>")
+            endif()
+            if(TARGET cbcaot_lib_a64)
+                list(APPEND cc_a64_shared_args "-DLIBRT=$<TARGET_FILE:cbcaot_lib_a64>" ${XSPE_CC_ARG})
+            endif()
+            add_test(NAME xcc_a64_shared
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
+                    ${cc_a64_shared_args} -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_shared -P ${cc_t}/a64shared.cmake)
+        endif()
+        if(XSPE_PLATFORM STREQUAL "unix" AND NOT WIN32)
+            add_test(NAME cbcaot_a64_veneer
+                COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX}
+                    ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cbcaot_a64_veneer
+                    "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/lib/package.lisp;${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp;${PROJECT_SOURCE_DIR}/src/run/package.lisp;${PROJECT_SOURCE_DIR}/src/run/hosts.lisp;${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp;${PROJECT_SOURCE_DIR}/src/rec/elfexe.lisp;${PROJECT_SOURCE_DIR}/tools/cbcaot/elfso.lisp;${cc_t}/a64veneer.lisp"
+                    -P ${cc_t}/a64veneer.cmake)
+        endif()
+    endif()
     if(TARGET cbcaot AND TARGET cbcaot_a64)
         add_test(NAME xcc_cross_obj
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>

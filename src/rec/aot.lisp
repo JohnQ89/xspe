@@ -1856,4 +1856,7 @@
                             (t (elfout:elf-write +aot-out+ (- +aot-top+ +aot-out+))))))
             (if (= size 0)
                 2
-                (progn (lib::host-write-bytes +aot-out+ size) 0))))))
+                (progn (run:host-console-error 0)
+                       (lib::host-write-bytes +aot-out+ size)
+                       (run:host-console-error 1)
+                       0))))))

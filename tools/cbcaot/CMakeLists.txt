@@ -39,8 +39,8 @@ xspe_rec_auto_guest(cbcaot_lisp "${cbcaot_gen}" cbc x86)
 foreach(f elfout elfexe coffout machout)
     list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_lisp ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
-    ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+list(APPEND cbcaot_lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_a64: the A64 host's layer in the x86 one's place (src/rec/files.cmake's order for XSPE_HOST=a64)
 if(cbcaot_host_a64)
     set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
@@ -61,7 +61,8 @@ xspe_rec_auto_guest(cbcaot_a64_lisp "${cbcaot_gen}" cbc a64)
 foreach(f elfout elfexe coffout machout aot)
     list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_a64_lisp ${cbcaot_gen}/exepath-a64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+list(APPEND cbcaot_a64_lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${cbcaot_gen}/exepath-a64.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_rv64: the RV64G host's layer (src/rec/files.cmake's order for XSPE_HOST=rv64), zero pair file
 if(cbcaot_host_rv64)
     set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
@@ -83,7 +84,8 @@ xspe_rec_auto_guest(cbcaot_rv64_lisp "${cbcaot_gen}" cbc rv64)
 foreach(f elfout elfexe coffout machout aot)
     list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_rv64_lisp ${cbcaot_gen}/exepath-rv64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+list(APPEND cbcaot_rv64_lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${cbcaot_gen}/exepath-rv64.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)
 # the runtime's prefix (aot.lisp names its step aot_rec_step)
@@ -159,7 +161,18 @@ add_custom_target(cbcaot_bench
     USES_TERMINAL
     VERBATIM)
 if(cbcaot_host_a64)
-    add_dependencies(cbcaot_a64 cbcaot_exe)
+    # libcbcaot_lib_a64.so: shared runtime for cbcaot_a64 --shared on native AArch64 hosts (N2b/N2c)
+    add_library(cbcaot_lib_a64 SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
+        ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+    set_target_properties(cbcaot_lib_a64 PROPERTIES OUTPUT_NAME cbcaot_lib_a64
+        LIBRARY_OUTPUT_DIRECTORY ${cbcaot_gen})
+    target_compile_definitions(cbcaot_lib_a64 PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
+        CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_SHARED)
+    target_include_directories(cbcaot_lib_a64 PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(cbcaot_lib_a64 PRIVATE ${XSPE_HOST_C_FLAGS})
+    target_link_libraries(cbcaot_lib_a64 PRIVATE m Threads::Threads)
+    add_dependencies(cbcaot_a64 cbcaot_exe cbcaot_lib_a64)
 elseif(cbcaot_host_rv64)
     add_dependencies(cbcaot_rv64 cbcaot_exe)
 else()
@@ -184,6 +197,11 @@ if(XSPE_XCC_A64_CC)
         message(FATAL_ERROR "XSPE_XCC_A64_CC=${XSPE_XCC_A64_CC}: its linker is neither lld nor GNU ld "
             "(-Wl,--version gave ${cbcaot_a64_rc}: ${cbcaot_a64_ld})")
     endif()
+    if(XSPE_XCC_A64_CC MATCHES "android")
+        set(xa_xcc_libs -lm)
+    else()
+        set(xa_xcc_libs -lm -lpthread)
+    endif()
     set(cbcaot_a64_srcs ${CMAKE_CURRENT_SOURCE_DIR}/runtime.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c
         ${xspe_rt}/unix/oss.c)
     set(cbcaot_a64_flags -DCBCAOT_EXEC -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1
@@ -195,14 +213,33 @@ if(XSPE_XCC_A64_CC)
             -Wno-unused-function -Wno-unused-but-set-variable -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
             -c ${cbcaot_gen}/cbcaot_rt.c -o ${cbcaot_gen}/cbcaot_rt_a64.o
         COMMAND ${cbcaot_a64_cc} ${cbcaot_a64_flags} -static ${cbcaot_a64_base} -o ${cbcaot_gen}/cbcaot_exe_a64
-            ${cbcaot_gen}/cbcaot_rt_a64.o ${cbcaot_a64_srcs} -lm
+            ${cbcaot_gen}/cbcaot_rt_a64.o ${cbcaot_a64_srcs} ${xa_xcc_libs}
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${cbcaot_a64_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
         COMMENT "cbcaot: cbcaot_exe_a64, the runtime of AArch64 executables, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
     add_custom_target(cbcaot_a64_runtime DEPENDS ${cbcaot_gen}/cbcaot_exe_a64)
     add_dependencies(cbcaot_a64 cbcaot_a64_runtime)
+    # libcbcaot_lib_a64.so, the shared runtime of cbcaot_a64 --shared libraries (N2c): exports aot_rec_step,
+    # aot_cbc_sys, cbc_aot_call, and cbc_aot_shared_main for kits dlopen'd on Android SDK 29+ or Linux arm64
+    set(cbcaot_a64_so_srcs ${CMAKE_CURRENT_SOURCE_DIR}/runtime.c ${CMAKE_CURRENT_SOURCE_DIR}/unix-shared.c
+        ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+    set(cbcaot_a64_so_flags -fPIC -DCBCAOT_SHARED -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1
+        -DCTIL_NO_STOP_GRACE -I${xspe_rt}/common -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -I${CMAKE_CURRENT_SOURCE_DIR}
+        -O2 -std=c99 -ffp-contract=off)
+    add_custom_command(OUTPUT ${cbcaot_gen}/libcbcaot_lib_a64.so
+        COMMAND ${cbcaot_a64_cc} ${cbcaot_a64_so_flags} -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+            -Wno-unused-function -Wno-unused-but-set-variable -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            -c ${cbcaot_gen}/cbcaot_rt.c -o ${cbcaot_gen}/cbcaot_rt_a64_pic.o
+        COMMAND ${cbcaot_a64_cc} ${cbcaot_a64_so_flags} -shared -Wl,-soname,libcbcaot_lib_a64.so
+            -o ${cbcaot_gen}/libcbcaot_lib_a64.so
+            ${cbcaot_gen}/cbcaot_rt_a64_pic.o ${cbcaot_a64_so_srcs} ${xa_xcc_libs}
+        DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${cbcaot_a64_so_srcs} ${xspe_rt}/unix/unix.c ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+        COMMENT "cbcaot: libcbcaot_lib_a64.so, the shared runtime of AArch64 --shared libraries, by ${XSPE_XCC_A64_CC}"
+        VERBATIM)
+    add_custom_target(cbcaot_a64_shared_runtime DEPENDS ${cbcaot_gen}/libcbcaot_lib_a64.so)
+    add_dependencies(cbcaot_a64 cbcaot_a64_shared_runtime)
     # xcc-a64/: xcc for AArch64 hosts, as a phone runs it (N2): xcc and cbcaot_a64 built by XSPE_XCC_A64_CC (both
-    # lowered to C by ctil, xcc with default target aarch64-aapcs and no baked-in paths), the runtime and xcc's
+    # lowered to C by ctil, xcc with default target aarch64-aapcs and no baked-in paths), the runtimes and xcc's
     # library beside them (README.md, "With no system C compiler")
     set(xa ${CMAKE_BINARY_DIR}/xcc-a64)
     set(xa_xcc ${PROJECT_SOURCE_DIR}/tools/xcc)
@@ -214,12 +251,7 @@ if(XSPE_XCC_A64_CC)
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for AArch64 hosts to C"
         VERBATIM)
-    if(XSPE_XCC_A64_CC MATCHES "android")
-        set(xa_xcc_libs -lm)
-    else()
-        set(xa_xcc_libs -lm -lpthread)
-    endif()
-    add_custom_command(OUTPUT ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64
+    add_custom_command(OUTPUT ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64 ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E make_directory ${xa}/libc
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common
             -I${xspe_rt}/unix -O2 -std=c99 -ffp-contract=off -w -static -o ${xa}/xcc
@@ -227,11 +259,13 @@ if(XSPE_XCC_A64_CC)
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${xa_env}_\"" -I${xspe_rt}/common
             -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off -Wno-unused-variable -Wno-unused-label
             -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -static -o ${xa}/cbcaot_a64
-            ${cbcaot_gen}/cbcaot_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c -lm
+            ${cbcaot_gen}/cbcaot_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/cbcaot_exe_a64 ${xa}/cbcaot_exe_a64
+        COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/libcbcaot_lib_a64.so ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E copy ${xa_libc} ${xa_xcc}/libc/README.md ${xa}/libc/
         DEPENDS ${cbcaot_gen}/xcc_a64.c ${xa_libc} ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_exe_a64
+            ${cbcaot_gen}/libcbcaot_lib_a64.so
         COMMENT "cbcaot: xcc-a64/, xcc for AArch64 hosts, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
-    add_custom_target(xcc_a64_dist DEPENDS ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64)
+    add_custom_target(xcc_a64_dist DEPENDS ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64 ${xa}/libcbcaot_lib_a64.so)
 endif()

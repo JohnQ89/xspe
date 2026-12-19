@@ -6,6 +6,10 @@
 ;;;;                                         the executable OUT, with no linker (src/rec/elfexe.lisp): the
 ;;;;                                         runtime FILE (else cbcaot_exe of cbcaot's build, exepath.lisp)
 ;;;;                                         with the object's sections. xcc's link (xcc -o) runs this
+;;;;   cbcaot_a64 [--needed LIB] --shared OUT IMAGE
+;;;;                                         the AArch64 ET_DYN shared library OUT (tools/cbcaot/elfso.lisp,
+;;;;                                         N2c), exporting cbc_aot_main(argc, argv, envp) with DT_NEEDED LIB
+;;;;                                         (default libcbcaot_lib_a64.so)
 ;;;;
 ;;;; The CPU (xcc's -march, tools/xcc/README.md "The CPU of the link"): cbcaot lowers for the CPU of its own
 ;;;; build (gen/hostcpu.lisp), and its runtime is built for it too (C7). Where the features that xcc gives do not
@@ -24,6 +28,11 @@
 (defmacro aot-put-exe-path (ea)
   `(progn ,@(loop for c across +cbcaot-exe-path+ for i from 0 collect `(mem-write 8 (+ ,ea ,i) ,(char-code c)))
           ,(length +cbcaot-exe-path+)))
+
+(defmacro aot-put-needed-default (ea)
+  (let ((s "libcbcaot_lib_a64.so"))
+    `(progn ,@(loop for c across s for i from 0 collect `(mem-write 8 (+ ,ea ,i) ,(char-code c)))
+            ,(length s))))
 
 ;; does the list of names at EA (N bytes, each ended by a comma or the end) hold the literal NAME?
 (defmacro aot-list-has (ea n name)
@@ -62,12 +71,42 @@
              (host-newline))
            any))))
 
-(declaim (type u32 *aot-runtime-arg*))
+(declaim (type u32 *aot-runtime-arg* *aot-needed-arg*) (type u8 *aot-shared*))
 (defparameter *aot-runtime-arg* #xFFFFFFFF "--runtime's argument, #xFFFFFFFF: cbcaot_exe of the build")
+(defparameter *aot-needed-arg* #xFFFFFFFF "--needed's argument, #xFFFFFFFF: libcbcaot_lib_a64.so")
+(defparameter *aot-shared* 0 "1 when --shared OUT was given instead of --exec OUT")
+
+(defun aot-shared (out)
+  "the AArch64 ET_DYN shared library into the file named by argument OUT -> the process's status"
+  (declare (type u32 out))
+  (let ((nlen (if (= *aot-needed-arg* #xFFFFFFFF)
+                  (aot-put-needed-default +aot-stage+)
+                  (lib::host-arg *aot-needed-arg* +aot-stage+ 4000))))
+    (declare (type s32 nlen))
+    (when (<= nlen 0)
+      (host-write-string "cbcaot: --needed requires a runtime library name") (host-newline)
+      (return-from aot-shared 2))
+    (let ((size (elfout::elf-shared-write +aot-out+ (- +aot-top+ +aot-out+) +aot-stage+ (wrap 32 nlen))))
+      (declare (type u64 size))
+      (when (= size 0)
+        (return-from aot-shared 2))
+      (let* ((pn (lib::host-arg out +aot-stage+ 4000)) (w (lib::host-file-create +aot-stage+ (wrap 32 pn))))
+        (declare (type s32 pn w))
+        (when (or (<= pn 0) (< w 0))
+          (host-write-string "cbcaot: the shared library's file does not open for writing") (host-newline)
+          (return-from aot-shared 2))
+        (let ((done (lib::host-file-write w 0 +aot-out+ (wrap 32 size))))
+          (declare (type s64 done))
+          (lib::host-file-close w)
+          (if (= done size)
+              0
+              (progn (host-write-string "cbcaot: the shared library's bytes do not write") (host-newline) 2)))))))
 
 (defun aot-exec (out)
-  "the executable into the file named by argument OUT -> the process's status"
+  "the executable (or shared library with --shared) into the file named by argument OUT -> the process's status"
   (declare (type u32 out))
+  (when (= *aot-shared* 1)
+    (return-from aot-exec (aot-shared out)))
   (let* ((n (if (= *aot-runtime-arg* #xFFFFFFFF)
                 (aot-put-exe-path +aot-stage+)
                 (lib::host-arg *aot-runtime-arg* +aot-stage+ 4000)))
@@ -117,9 +156,17 @@
         (declare (type s32 n))
         (when (< n 0) (return))
         (cond ((aot-arg-is n "--exec")
+               (when (= *aot-shared* 1)
+                 (host-write-string "cbcaot: --exec and --shared cannot be combined") (host-newline) (setq bad 1))
                (setq i (+ i 1) exec i))
+              ((aot-arg-is n "--shared")
+               (when (and (/= exec #xFFFFFFFF) (= *aot-shared* 0))
+                 (host-write-string "cbcaot: --exec and --shared cannot be combined") (host-newline) (setq bad 1))
+               (setq i (+ i 1) exec i *aot-shared* 1))
               ((aot-arg-is n "--runtime")
                (setq i (+ i 1) *aot-runtime-arg* i))
+              ((aot-arg-is n "--needed")
+               (setq i (+ i 1) *aot-needed-arg* i))
               ((aot-arg-is n "--format=elf") (setq *aot-format* 0))
               ((aot-arg-is n "--format=coff")
                (setq *aot-format* 1)
@@ -133,14 +180,14 @@
               ((and (> n 0) (= (mem-read 8 +aot-names+) (aot-ch #\-)))
                (host-write-string "cbcaot: the option ")
                (dotimes (k (min n 200)) (host-write-char (mem-read 8 (+ +aot-names+ k))))
-               (host-write-string " is not one of --exec, --runtime, --format=elf|coff|macho, --abi=sysv|win64, --march=, --features= and --mtune=")
+               (host-write-string " is not one of --exec, --shared, --runtime, --needed, --format=elf|coff|macho, --abi=sysv|win64, --march=, --features= and --mtune=")
                (host-newline) (setq bad 1))
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))
         (setq i (+ i 1))))
     (cond ((= bad 1) 2)
           ((or (= image #xFFFFFFFF) (and (/= exec #xFFFFFFFF) (< (lib::host-arg exec +aot-names+ 8000) 0)))
-           (host-write-string "usage: cbcaot IMAGE > OBJECT, or cbcaot [--runtime FILE] --exec OUT IMAGE; IMAGE made by xcc --native --exe")
+           (host-write-string "usage: cbcaot IMAGE > OBJECT, cbcaot [--runtime FILE] --exec OUT IMAGE, or cbcaot_a64 [--needed LIB] --shared OUT IMAGE; IMAGE made by xcc --native --exe")
            (host-newline)
            2)
           (t (aot-run image exec)))))

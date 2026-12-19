@@ -4,8 +4,9 @@
 # can run it too. The archive holds, at its top and nothing else:
 #
 #   xcc       tools/xcc, the C compiler to the C bitcode, built for the platform (xcc.exe on Windows, XCC.EXE on DOS)
-#   cbcaot, cbcaot_exe, libc   (linux-x86_64) xcc's link: tools/cbcaot, its runtime and xcc's C library, so that
-#             xspe makes a kit with xcc where no system C compiler is
+#   cbcaot, cbcaot_exe, libc   (linux-x86_64; cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so, libc on
+#             linux-arm64) xcc's link: tools/cbcaot, its runtime and xcc's C library, so that xspe makes a kit
+#             with xcc where no system C compiler is
 #   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
@@ -547,11 +548,11 @@ else
 	fi
 fi
 
-# ---- xcc's link: cbcaot, its runtime and xcc's C library (Linux x86-64) ----
+# ---- xcc's link: cbcaot, its runtime and xcc's C library (Linux x86-64 and Linux arm64) ----
 # xcc links a program by cbcaot --exec (tools/xcc/README.md, "The link"), so that xspe makes a kit where no system C
 # compiler is: the GUI's build takes the xcc beside it when cc is not on the PATH, and xcc takes cbcaot, cbcaot_exe
-# and libc beside itself. cbcaot is lowered by ctil and built by this machine's C compiler, for the x86-64-v3 level
-# (XSPE_CPU_MODEL), not this machine's CPU: its x86 pair needs the VEX forms (src/rec/genx86.lisp), so v2 is refused.
+# and libc beside itself (on linux-arm64: cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so and libc, N2b).
+# On x86-64 cbcaot is built for the x86-64-v3 level (XSPE_CPU_MODEL): its x86 pair needs the VEX forms.
 if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
 	cbw=$work/cbcaot
 	gen=''
@@ -571,6 +572,46 @@ if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
 	cp "$cbw/tools/cbcaot/cbcaot" "$cbw/tools/cbcaot/cbcaot_exe" "$stage/"
 	mkdir -p "$stage/libc"
 	cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+elif [ "$target" = linux-arm64 ]; then
+	cbw=$work/cbcaot-a64
+	gen=''
+	command -v ninja >/dev/null 2>&1 && gen='-G Ninja'
+	if [ "$host" = linux-arm64 ]; then
+		echo "dist.sh: cbcaot_a64 (native): configure and build in $cbw"
+		# shellcheck disable=SC2086
+		cmake -S "$tree" -B "$cbw" $gen -DCMAKE_C_COMPILER="$cc" -DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=a2600 \
+			-DXSPE_BUILD_XCC=ON -DXSPE_ENABLE_TESTING=OFF -DXSPE_GPU_MODEL=dynamic \
+			-DXSPE_WINDOW_MODEL=dynamic >"$work/cbcaot-a64.log" 2>&1 || {
+			tail -n 20 "$work/cbcaot-a64.log"
+			die "cbcaot_a64: the configure failed"
+		}
+		cmake --build "$cbw" --target cbcaot_a64 cbcaot_exe cbcaot_lib_a64 -j "$jobs" >>"$work/cbcaot-a64.log" 2>&1 || {
+			tail -n 20 "$work/cbcaot-a64.log"
+			die "cbcaot_a64: the build failed"
+		}
+		cp "$cbw/tools/cbcaot/cbcaot_a64" "$stage/cbcaot_a64"
+		cp "$cbw/tools/cbcaot/cbcaot_exe" "$stage/cbcaot_exe_a64"
+		cp "$cbw/tools/cbcaot/libcbcaot_lib_a64.so" "$stage/libcbcaot_lib_a64.so"
+		mkdir -p "$stage/libc"
+		cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+	else
+		[ -n "$hostcc" ] || die "linux-arm64: cbcaot_a64 needs a host C compiler for ctil (set CC_FOR_BUILD)"
+		rm -rf "$cbw/CMakeCache.txt" "$cbw/CMakeFiles"
+		echo "dist.sh: cbcaot_a64 (cross via xcc_a64_dist): configure and build in $cbw"
+		# shellcheck disable=SC2086
+		cmake -S "$tree" -B "$cbw" $gen -DCMAKE_C_COMPILER="$hostcc" -DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc \
+			-DXSPE_BUILD_XCC=ON -DXSPE_ENABLE_TESTING=OFF "-DXSPE_XCC_A64_CC=$cc" >"$work/cbcaot-a64.log" 2>&1 || {
+			tail -n 20 "$work/cbcaot-a64.log"
+			die "cbcaot_a64: the configure failed"
+		}
+		cmake --build "$cbw" --target xcc_a64_dist -j "$jobs" >>"$work/cbcaot-a64.log" 2>&1 || {
+			tail -n 20 "$work/cbcaot-a64.log"
+			die "cbcaot_a64: the build failed"
+		}
+		cp "$cbw/xcc-a64/cbcaot_a64" "$cbw/xcc-a64/cbcaot_exe_a64" "$cbw/xcc-a64/libcbcaot_lib_a64.so" "$stage/"
+		mkdir -p "$stage/libc"
+		cp "$cbw"/xcc-a64/libc/*.c "$cbw/xcc-a64/libc/README.md" "$stage/libc/"
+	fi
 fi
 
 # ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS) ----
@@ -753,9 +794,10 @@ android)
 		cp "$xaw/xcc-a64/xcc" "$a/lib/$abi/libxcc.so"
 		cp "$xaw/xcc-a64/cbcaot_a64" "$a/lib/$abi/libcbcaot_a64.so"
 		cp "$xaw/xcc-a64/cbcaot_exe_a64" "$a/lib/$abi/libcbcaot_exe_a64.so"
+		cp "$xaw/xcc-a64/libcbcaot_lib_a64.so" "$a/lib/$abi/libcbcaot_lib_a64.so"
 		cp "$gui/libxspe_cli.so" "$a/lib/$abi/"
 		"$ndkbin/llvm-strip" --strip-unneeded "$a/lib/$abi/libxcc.so" "$a/lib/$abi/libcbcaot_a64.so" \
-			"$a/lib/$abi/libxspe_cli.so"
+			"$a/lib/$abi/libcbcaot_lib_a64.so" "$a/lib/$abi/libxspe_cli.so"
 		mkdir -p "$a/assets/xcc/libc"
 		cp "$xaw"/xcc-a64/libc/*.c "$a/assets/xcc/libc/"
 		(cd "$a/assets/xcc/libc" && ls -- *.c) >"$a/assets/xcc/libc.txt"
@@ -1068,6 +1110,8 @@ else
 	items="$xcc_name $item LICENSE README"
 fi
 [ -f cbcaot ] && items="$items cbcaot cbcaot_exe libc"
+[ -f cbcaot_a64 ] && items="$items cbcaot_a64 cbcaot_exe_a64 libc"
+[ -f libcbcaot_lib_a64.so ] && items="$items libcbcaot_lib_a64.so"
 name=xspe-$short-$target
 case $os in
 android | ios | windows | dos)
