@@ -316,19 +316,13 @@
                         collect (let ((ps (second l)))
                                   (sublis (list (cons (first ps) x) (cons (second ps) y) (cons (third ps) p)) (third l))))))))
         (when (member w '(32 64))
-          (let* ((wrap-p (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) w)))
-                 (c (if wrap-p (third expr) expr)))
-            (or (when (and (consp c) (eq (car c) 'fcvt-to-int) (= (length c) 6) (eq (second c) (if (= w 32) :f32 :f64))
-                           (member (third c) '(:rne :rdn :rup)) (integerp (fifth c)) (integerp (sixth c)))
-                  (let ((r `(fcvt-to-int ,(second c) :rtz (fround-int ,(second c) ,(third c) ,(fourth c)) ,(fifth c) ,(sixth c))))
-                    (list (if wrap-p `(wrap ,w ,r) r))))
-                (multiple-value-bind (a ctrl) (x86-round-match expr (if (= w 32) :f32 :f64))
-                  (when ctrl
-                    (loop for tl in (x86-float-tiles)
-                          for l = (first (getf tl :lanes))
-                          when (and (getf tl :exact) l (eql (first l) w) (mentions-p (third l) '(fround-int)))
-                            return (let ((ps (second l)))
-                                     (list (sublis (list (cons (first ps) a) (cons (second ps) ctrl)) (third l))))))))))))
+          (multiple-value-bind (a ctrl) (x86-round-match expr (if (= w 32) :f32 :f64))
+            (when ctrl
+              (loop for tl in (x86-float-tiles)
+                    for l = (first (getf tl :lanes))
+                    when (and (getf tl :exact) l (eql (first l) w) (mentions-p (third l) '(fround-int)))
+                      return (let ((ps (second l)))
+                               (list (sublis (list (cons (first ps) a) (cons (second ps) ctrl)) (third l))))))))))
 
   (defvar *x86-float-tiles* nil)
 
@@ -630,7 +624,8 @@
                                    r))
                              ;; with a sign-bit count as a leading-zero count (bytefn.lisp: VPLZCNTD, no CLS)
                              (append (lane-alternatives expr w nil) (cls-alternatives expr w))))
-               (host (x86-lane-host-alternatives expr w)))
+               ;; a lane's conversion and the operation it reads (fexact.lisp)
+               (host (append (x86-lane-host-alternatives expr w) (fexact-nan-blind expr w))))
           (remove-duplicates (remove expr (append host core) :test #'equal) :test #'equal)))))
 
   ;; ---- a byte gather (the :lane-cover too) ---------------------------------------------
