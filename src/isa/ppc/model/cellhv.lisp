@@ -12,7 +12,10 @@
 ;;;; in ~/sh0inx/data/manuals, see docs/refs.md [CBEREG]):
 ;;;;   :large-page-shift  the large page size of an SLB entry with L = 1: 16 MB
 ;;;;                      (2^24) *(unverified: HID6 selects the size)*
-;;;;   :pvr               the processor version the PVR reads *(unverified)*
+;;;;   :pvr               the processor version the PVR reads: version 0x0070 (the Cell, as
+;;;;                      [LINUXPPC]'s cputable matches it), revision 5.1 *(unverified: a PS3's
+;;;;                      /proc/cpuinfo as remembered)*. LV1 refuses a revision of 0 (its
+;;;;                      check at 0x2C76F0 of the 4.84 image)
 ;;;;   :hw-threads        two hardware threads per PPU; the machine sets each
 ;;;;                      thread's PIR (SPR 1023) and its own ppu struct
 
@@ -27,5 +30,5 @@
   :reservation 128
   :timebase-hz 79800000
   :large-page-shift 24
-  :pvr #x00700000
+  :pvr #x00700501
   :hw-threads 2)

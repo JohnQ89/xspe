@@ -112,8 +112,22 @@
 (defconstant +spr-srr0+ 26)
 (defconstant +spr-srr1+ 27)
 (defconstant +spr-accr+ 29)
-(defconstant +spr-ctrl-r+ 136)           ; *(unverified: the Cell's CTRL read number)*
-(defconstant +spr-ctrl-w+ 152)           ; *(unverified: the Cell's CTRL write number)*
+(defconstant +spr-ctrl-r+ 136)           ; CTRL's read number (CTRLF, [LINUXPPC])
+(defconstant +spr-ctrl-w+ 152)           ; CTRL's write number (CTRLT, [LINUXPPC])
+;; CTRL's bits ([LINUXPPC] reg.h): CT, the thread that reads it (CT0 thread 0, CT1 thread 1); TE, the
+;; two threads' enables (TE0 #x800000, TE1 #x400000), the PPU's own; RUNLATCH. A thread is told
+;; apart by PIR's low bit *(unverified: LV1 reads both)*
+(defconstant +ctrl-ct0+ #x80000000)
+(defconstant +ctrl-ct1+ #x40000000)
+(defconstant +ctrl-kept+ #x00C00001)     ; TE and RUNLATCH: what a write sets
+
+;; CTRL was written: the thread enables TE (the machine starts or stops the other thread, and keeps
+;; both threads' copies of TE alike). The machine defines it again: no direct calls
+(declaim (notinline ppu-ctrl-written))
+(defun ppu-ctrl-written (cpu v)
+  "CTRL was written with V (its TE and RUNLATCH bits)"
+  (declare (type ppu cpu) (type (unsigned-byte 32) v) (ignore cpu v))
+  nil)
 (defconstant +spr-ear+ 282)
 (defconstant +spr-tbl-w+ 284)
 (defconstant +spr-tbu-w+ 285)
@@ -129,13 +143,15 @@
 (defconstant +spr-lpidr+ 319)
 (defconstant +spr-dabr+ 1013)
 (defconstant +spr-pir+ 1023)
-;; the Cell's own registers: *(unverified: the numbers come from the CBE documents, not yet local)*
+;; the Cell's own registers: HID0 0x3F0, HID1 0x3F1, HID4 0x3F4, HID5 0x3F6, HID6 0x3F9 ('BE HID 6'), TSCR
+;; 0x399 ('Thread switch control on Cell'), CTRL 0x088 (CTRLF, read) and 0x098 (CTRLT, write), as
+;; [LINUXPPC] reg.h numbers them
 (defconstant +spr-hid0+ 1008)
 (defconstant +spr-hid1+ 1009)
 (defconstant +spr-hid4+ 1012)
 (defconstant +spr-hid5+ 1014)
 (defconstant +spr-hid6+ 1017)
-(defconstant +spr-ttr+ 920)
+(defconstant +spr-ttr+ 922)            ; *(unverified: LV1 writes 922 beside TSCR; [LINUXPPC] names 921 only)*
 (defconstant +spr-tscr+ 921)
 
 (defmacro spr-ref (n) `(aref (ppu-spr cpu) ,n))
@@ -167,14 +183,14 @@
       (= n 136) (= n 152) (= n 256) (= n 268) (= n 269)
       (and (>= n 272) (<= n 275)) (= n 282) (= n 284) (= n 285) (= n 287)
       (= n 304) (= n 305) (= n 310) (= n 312) (= n 313) (= n 314) (= n 315) (= n 318) (= n 319)
-      (= n 920) (= n 921) (= n 1008) (= n 1009) (= n 1012) (= n 1013) (= n 1014) (= n 1017) (= n 1023)))
+      (= n 921) (= n 922) (= n 1008) (= n 1009) (= n 1012) (= n 1013) (= n 1014) (= n 1017) (= n 1023)))
 
 ;; the hypervisor resources (1.7.5): SDR1, the time base's registers, the HSPRGs, HDEC, RMOR,
 ;; HRMOR, HSRR0/1, LPCR, LPIDR, DABR, PIR (1.7.5) and the implementation registers
 (defun spr64-hyp-p (n)
   (declare (type (unsigned-byte 10) n))
   (or (= n 25) (= n 284) (= n 285) (= n 304) (= n 305) (= n 310) (= n 312) (= n 313) (= n 314) (= n 1023)
-      (= n 315) (= n 318) (= n 319) (= n 920) (= n 921) (= n 1008) (= n 1009) (= n 1012)
+      (= n 315) (= n 318) (= n 319) (= n 921) (= n 922) (= n 1008) (= n 1009) (= n 1012)
       (= n 1013) (= n 1014) (= n 1017)))
 
 ;; the SPRs a problem state program may write: XER, LR, CTR and VRSAVE (writing any other SPR
@@ -190,7 +206,9 @@
          ((= ,n +spr-tbl-w+) (wrap 32 (oea64-timebase)))
          ((= ,n +spr-tbu-w+) (wrap 32 (ash (oea64-timebase) -32)))
          ((= ,n +spr-pvr+) (model-value :pvr))
-         ((= ,n +spr-ctrl-r+) (spr-ref +spr-ctrl-w+))
+         ((= ,n +spr-ctrl-r+)
+          (logior (if (= (logand (spr-ref +spr-pir+) 1) 0) +ctrl-ct0+ +ctrl-ct1+)
+                  (logand (spr-ref +spr-ctrl-w+) +ctrl-kept+)))
          ((= ,n 1) (reg xer))
          ((= ,n 8) (reg lr))
          ((= ,n 9) (reg ctr))
@@ -219,6 +237,9 @@
          ((= ,n +spr-pvr+) nil)
          ((= ,n +spr-pir+) nil)
          ((= ,n +spr-ctrl-r+) nil)
+         ((= ,n +spr-ctrl-w+)
+          (setf (spr-ref ,n) (logand ,v +ctrl-kept+))
+          (ppu-ctrl-written cpu (wrap 32 (logand ,v +ctrl-kept+))))
          ((or (= ,n +spr-dsisr+) (= ,n +spr-lpidr+)) (setf (spr-ref ,n) (wrap 32 ,v)))
          (t (setf (spr-ref ,n) ,v))))
 

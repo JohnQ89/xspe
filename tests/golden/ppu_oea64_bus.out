@@ -1,0 +1,15 @@
+ok bus DSI: taken once
+ok bus DSI: DAR
+ok bus DSI: DSISR bit 1
+ok bus DSI: the load's register unchanged
+ok bus DSI: the next instruction ran
+ok bus protection: DSISR bits 4 and 6
+ok bus protection: the page is unchanged
+ok bus load: through the translation, no interrupt
+ok bus load: r4 from the real page (zero there)
+ok bus ISI: code
+ok bus ISI: pc at #x400
+ok bus ISI: SRR0 the fetch
+ok bus ISI: SRR1 bit 33
+failures: 0
+[exit 0]

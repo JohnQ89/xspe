@@ -14,6 +14,8 @@
 ;;;;   (ppc-bus-read8 ea) .. (ppc-bus-read64 ea)       -> the value, in the model's byte order
 ;;;;   (ppc-bus-write8 ea v) .. (ppc-bus-write64 ea v)
 ;;;;
+;;;; and, in a model with VMX (its quadword loads and stores), ppc-bus-read128 and ppc-bus-write128
+;;;;
 ;;;; with EA the effective address (the machine translates it), and the step's
 ;;;; fetch (exec.lisp's PPU-FETCH, which reads *PPC-BUS*) becomes
 ;;;;
@@ -42,5 +44,6 @@
 ;; (ppc-bus-read32 (wrap 32 a)). The address is the model's GPR width (a macro: the model is the
 ;; build's, known when this file loads)
 (defmacro def-ppc-bus ()
-  `(defbus ppc-bus ppu :order (model-value :endian) :addr-width ,(ppu-xlen) :sizes (8 16 32 64) :fetch 32))
+  `(defbus ppc-bus ppu :order (model-value :endian) :addr-width ,(ppu-xlen)
+     :sizes ,(if (ppu-model-has :vmx) '(8 16 32 64 128) '(8 16 32 64)) :fetch 32))
 (def-ppc-bus)

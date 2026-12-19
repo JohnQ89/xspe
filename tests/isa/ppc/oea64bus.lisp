@@ -23,6 +23,8 @@
 (defun ppc-bus-write16 (a v) (let ((pa (pa-or-fault a +acc-store+))) (unless (= pa +ppc64-fault+) (with-isa (ppu) (mem-write 16 pa v (mem-order))))) nil)
 (defun ppc-bus-write32 (a v) (let ((pa (pa-or-fault a +acc-store+))) (unless (= pa +ppc64-fault+) (with-isa (ppu) (mem-write 32 pa v (mem-order))))) nil)
 (defun ppc-bus-write64 (a v) (let ((pa (pa-or-fault a +acc-store+))) (unless (= pa +ppc64-fault+) (with-isa (ppu) (mem-write 64 pa v (mem-order))))) nil)
+(defun ppc-bus-read128 (a) (let ((pa (pa-or-fault a +acc-load+))) (if (= pa +ppc64-fault+) 0 (with-isa (ppu) (mem-read 128 pa (mem-order))))))
+(defun ppc-bus-write128 (a v) (let ((pa (pa-or-fault a +acc-store+))) (unless (= pa +ppc64-fault+) (with-isa (ppu) (mem-write 128 pa v (mem-order))))) nil)
 (defun ppc-bus-fetch32 (a)
   (let ((pa (pa-or-fault a +acc-fetch+)))
     (if (= pa +ppc64-fault+) 0 (with-isa (ppu) (mem-read 32 pa (mem-order))))))
@@ -52,13 +54,16 @@
 (defparameter *hv-dr-msr* (logior (ash 1 63) (ash 1 60) (ash 1 4)))    ; SF, HV, DR
 (defparameter *skip64* '((mfspr 20 26) (mfspr 21 27) (addi 22 22 1) (addi 23 20 4) (mtspr 26 23) (rfid)))
 
-;; assemble PROGRAM at *org* (flat), the vectors HANDLERS, INIT, step to the end delivering exceptions
+;; assemble PROGRAM at the harness's *org* (flat), the vectors HANDLERS, INIT, step to the end delivering exceptions
+;; (the program goes in through the bus, so in hypervisor real mode: its real addresses are its own)
 (defun run-bus (program handlers init &optional (max 400))
-  (let ((cpu (make-ppu)) (end (ppu-load-program program *org*)) (n 0))
-    (dolist (h handlers) (ppu-load-program (second h) (first h)))
-    (setf (ppu-pc cpu) *org*)
-    (htab-setup cpu)
+  (let ((cpu (make-ppu)) (end 0) (n 0))
     (setq *tcpu* cpu)
+    (setf (ppu-msr cpu) (logior (ash 1 63) (ash 1 60)))
+    (setq end (isa.ppc::ppu-load-program program isa.ppc::*org*))
+    (dolist (h handlers) (isa.ppc::ppu-load-program (second h) (first h)))
+    (setf (ppu-pc cpu) isa.ppc::*org*)
+    (htab-setup cpu)
     (when init (funcall init cpu))
     (loop
       (when (or (= (ppu-pc cpu) end) (>= n max)) (return))
@@ -95,11 +100,12 @@
 ;; an instruction fetch under IR from page #x5 (no PTE): the instruction storage interrupt (5.5.5),
 ;; SRR0 the fetch's address, SRR1 bit 33 set, and no instruction executed (the word is 0 with the fault)
 (let* ((cpu (make-ppu)))
-  (htab-setup cpu)
   (setq *tcpu* cpu)
+  (setf (ppu-msr cpu) (logior (ash 1 63) (ash 1 60)))
+  (htab-setup cpu)
   (setf (ppu-msr cpu) (logior (ash 1 63) (ash 1 60) (ash 1 5)) (ppu-pc cpu) #x5000)
   (ppu-step cpu)
-  (expect "bus ISI: code" (ppu-exc cpu) +exc-isi+)
+  (expect "bus ISI: code" (ppu-exc cpu) isa.ppc::+exc-isi+)
   (ppc-take-exception cpu)
   (expect "bus ISI: pc at #x400" (ppu-pc cpu) #x400)
   (expect "bus ISI: SRR0 the fetch" (sp cpu 26) #x5000)

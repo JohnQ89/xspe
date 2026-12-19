@@ -7637,6 +7637,14 @@ code is never translated or copied. Cite the file and the commit.
   The MAX77620 datasheet (Maxim, now Analog Devices) is not read: its
   pages refuse automated clients.
 
+- **[LINUXPPC]** The Linux kernel, tag v6.12 (GPL-2.0),
+  arch/powerpc/include/asm/reg.h
+  (https://raw.githubusercontent.com/torvalds/linux/v6.12/arch/powerpc/include/asm/reg.h,
+  SHA-256 af16e1eeb6f9247bf1e7f36661c7f8401407b5a9e3daee052bb462f580edb546), read
+  2026-12-19 for facts only: the Cell's implementation SPR numbers (HID0
+  0x3F0, HID1 0x3F1, HID4 0x3F4, HID5 0x3F6, HID6 0x3F9, TSC_CELL 0x399,
+  CTRLF 0x088, CTRLT 0x098), where the Cell documents are not at hand.
+  Used by src/isa/ppc/oea64.lisp.
 - **[LINUXSPI]** The Linux kernel, tag v6.12 (GPL-2.0),
   drivers/spi/spi-tegra114.c
   (https://raw.githubusercontent.com/torvalds/linux/v6.12/drivers/spi/spi-tegra114.c,

@@ -1,0 +1,51 @@
+ok PIR read in hypervisor state
+ok sc: SRR0 the next instruction
+ok sc: SRR1 the MSR at the call
+ok sc: r4 after the return
+ok sc: MSR after rfid
+ok hcall: taken once
+ok hcall: r4 after the return
+ok privileged mfspr: taken once
+ok privileged mfspr: cause bit
+ok privileged mfspr: r6 after the skip
+ok mtmsrd L=0: SF from RS, HV kept
+ok mtmsrd L=1: EE and RI
+ok DEC pending after a write of 0
+ok DEC interrupt delivered with EE
+ok DEC interrupt: pc at the vector
+ok DEC interrupt: SRR0 the next instruction
+ok DEC interrupt masked with EE clear
+ok HDEC pending
+ok HDEC interrupt
+ok HDEC: pc at #x980
+ok HDEC: HSRR0 the next instruction
+ok HDEC: SRR0 untouched
+ok slbmfee: ESID word with V
+ok slbmfev: VSID word
+ok slbmte: entry 3's ESID
+ok slbmte: entry 3's VSID
+ok 4K page load
+ok 4K page: R bit set by the load
+ok 4K page: C bit clear after a load
+ok 4K page store
+ok 4K page: C bit set by the store
+ok large page load
+ok DSI not found: no real address
+ok DSI not found: code
+ok DSI not found: DAR
+ok DSI not found: DSISR bit 1
+ok DSI protection: no real address
+ok DSI protection: DSISR bits 4 and 6
+ok ISI not found: no real address
+ok ISI not found: code
+ok ISI not found: SRR1 bit 33
+ok segment fault: code
+ok segment fault: DAR
+ok DSI delivered: pc
+ok DSI delivered: SRR0
+ok DSI delivered: HV set
+ok DSI delivered: DR cleared
+ok HRMOR real mode
+ok LPAR real mode: undescribed
+failures: 0
+[exit 0]
