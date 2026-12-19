@@ -101,9 +101,20 @@
 
   (defun dv-regs (x)
     "the GPRs X reads ((:reg F) -> F, a field or a number)"
-    (cond ((atom x) nil)
-          ((eq (car x) :reg) (list (second x)))
-          (t (remove-duplicates (append (dv-regs (car x)) (dv-regs (cdr x))) :test #'equal))))
+    (let ((seen-nodes (make-hash-table :test 'eq))
+          (seen-regs (make-hash-table :test 'equal))
+          (out nil))
+      (labels ((walk (y)
+                 (when (and (consp y) (not (gethash y seen-nodes)))
+                   (setf (gethash y seen-nodes) t)
+                   (if (eq (car y) :reg)
+                       (let ((r (second y)))
+                         (unless (gethash r seen-regs)
+                           (setf (gethash r seen-regs) t)
+                           (push r out)))
+                       (progn (walk (car y)) (walk (cdr y)))))))
+        (walk x)
+        (nreverse out))))
 
   (defun dv-sub (x pc kv &optional zero)
     "X with each (:reg F) the fold's value (ZERO's register 0), the pc form PC as the variable pc"
@@ -115,9 +126,14 @@
 
   (defun dv-find-read (x)
     "the memory reads in X"
-    (cond ((atom x) nil)
-          ((dv-mem-read-p x) (list x))
-          (t (append (dv-find-read (car x)) (dv-find-read (cdr x))))))
+    (let ((out nil))
+      (labels ((walk (y)
+                 (when (consp y)
+                   (if (dv-mem-read-p y)
+                       (push y out)
+                       (progn (walk (car y)) (walk (cdr y)))))))
+        (walk x)
+        (nreverse out))))
 
   (defun dv-classify (insn pc)
     "what the fold makes of INSN (header), from its description: (:value F E) (:load F BITS ADDR BASE)
@@ -663,16 +679,18 @@
            (refuse (funcall n "REFUSE")) (count (funcall n "COUNT")) (commit (funcall n "COMMIT"))
            (tand (funcall n "TAND"))
            (in-ro (lambda (a) `(= (,(funcall rt "IN") ,a ,(funcall rt "RO-LO") ,(funcall rt "RO-HI") ,pbytes) 1)))
-           (helpers nil))
+           (helpers nil)
+           (helper-tab (make-hash-table :test 'equal))
+           (helper-count 0))
       (when (> (+ z 1) 64)
         (error "define-rec-devirt: ~S has ~D GPRs and ~D places a branch reads (~{~(~A~)~^ ~}): ~D cells with Z, the ~
                 fold's masks hold 64" isa gprs (length places) places (+ z 1)))
       (labels ((op-conds (o) (if (eq (first o) :cell) (third o) (second o)))
                (tri-of (c)
                  ;; the helper deciding the test C per word, made once for each test
-                 (let ((h (assoc c helpers :test #'equal)))
+                 (let ((h (gethash c helper-tab)))
                    (unless h
-                     (let* ((name (funcall n (format nil "C~D" (length helpers))))
+                     (let* ((name (funcall n (format nil "C~D" helper-count)))
                             (args (remove-duplicates
                                    (remove-if-not (lambda (s) (and (symbolp s) s (assoc s isel::*field-widths*)
                                                                    (not (eq s 'pc))))
@@ -682,7 +700,9 @@
                                                                               (mapc #'walk y)))))
                                                       (walk c))
                                                     out)))))
+                       (incf helper-count)
                        (setq h (list c name args (dv-tri-tree c)))
+                       (setf (gethash c helper-tab) h)
                        (push h helpers)))
                    `(,(second h) ,@(third h))))
                (tri-code (conds)

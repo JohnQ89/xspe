@@ -1397,18 +1397,16 @@
                             (setf (gethash p ids) (or (gethash key interned) (setf (gethash key interned) (incf next)))))))))
         (dolist (p plans ids) (id-of p)))))
 
+  (defvar *walk-shared-ids* nil "optional precomputed PLAN-ID-TABLE for WALK-SHARED")
+
   (defun walk-shared (writes kind-of fn &optional start enter)
-    "walk the plans of WRITES ((target . plan) ...) in the order they are
-     computed, calling (FN node kind first args) at each form and leaf after
-     its operands: KIND the kind it is a value of (KIND-OF gives a target's),
-     FIRST nil when the same value was computed before on every path here
-     (its operands are then not walked), ARGS what FN returned for each
-     operand. A static choice calls (FN node kind :static (a b)), and its
-     branches are walked with *WALK-STATIC* one more. START,
-     when given, is called with each write before its plan, ENTER with a
-     form and its kind before its operands are walked. -> FN's result
-     for each write's root"
-    (let ((seen (make-hash-table :test 'equal)) (ids (plan-id-table (mapcar #'cdr writes))))
+    "walk the plans of WRITES ((target . plan) ...) in the order they are computed, calling
+     (FN node kind first args) at each form and leaf after its operands: KIND the kind it is a value of
+     (KIND-OF gives a target's), FIRST nil when the same value was computed before on every path here
+     (its operands are then not walked), ARGS what FN returned for each operand. A static choice calls
+     (FN node kind :static (a b)) with *WALK-STATIC* one more. START is called with each write before
+     its plan, ENTER with a form and its kind before its operands. -> FN's result for each write's root"
+    (let ((seen (make-hash-table :test 'eql)) (ids (or *walk-shared-ids* (plan-id-table (mapcar #'cdr writes)))))
       (labels ((before-p (def path) (loop for x on path thereis (eq x def)))
                (known (key path)
                  (let ((defs (gethash key seen)))
@@ -1436,7 +1434,7 @@
                         (let ((form (not (member (car p) '(:leaf :call)))))
                           (when (and enter form) (funcall enter p kind))
                           (funcall fn p kind t (and form (operands p path)))))
-                       (t (let ((key (cons kind (gethash p ids))))
+                       (t (let ((key (logior (ash (gethash p ids) 1) (if (eq kind :v128) 1 0))))
                             (if (known key path)
                                 (funcall fn p kind nil nil)
                                 (let ((form (not (member (car p) '(:leaf :call)))))
