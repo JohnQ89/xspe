@@ -1018,18 +1018,32 @@
         rc-invalid-handle
         (progn (setq out-thread-id (aref *k-id* slot)) rc-ok))))
 
-;; svcFlushEntireDataCache and svcFlushDataCache: guest memory is the host's, coherent, as ScarletNX's answer
-(defsvc flush-entire-data-cache nil)
+;; sync active MapProcessMemory views (dst -> src) on cache flush; weak default (codemem.lisp overrides)
+(declaim (notinline pm-view-sync))
+(defun pm-view-sync (addr size)
+  (declare (type (unsigned-byte 64) addr size) (ignore addr size))
+  0)
 
-(defsvc flush-data-cache rc-ok)
+;; svcFlushEntireDataCache and svcFlushDataCache: sync any active MapProcessMemory views and mark stale JIT blocks
+(defsvc flush-entire-data-cache
+  (when (= (pm-view-sync 0 0) 1) (os-code-gone 0 0))
+  nil)
+
+(defsvc flush-data-cache
+  (when (= (pm-view-sync address size) 1) (os-code-gone address size))
+  (hook-restore address size)
+  rc-ok)
 
 ;; svcInvalidateProcessDataCache, svcStoreProcessDataCache and svcFlushProcessDataCache: the same, with no check of
 ;; the handle or the range, as ScarletNX's
 (defsvc invalidate-process-data-cache rc-ok)
 
-(defsvc store-process-data-cache rc-ok)
+(defsvc store-process-data-cache
+  (when (= (pm-view-sync address size) 1) (os-code-gone address size))
+  rc-ok)
 
 (defsvc flush-process-data-cache
+  (when (= (pm-view-sync address size) 1) (os-code-gone address size))
   (hook-restore address size)
   rc-ok)
 
@@ -1240,6 +1254,18 @@
               (aref *k-in-exc* *thr-current*) 0
               (aref *k-exc-ctx* *thr-current*) 0))
       (progn
+        (when (= (aref *k-in-exc* *thr-current*) 1)
+          (let* ((ctx (aref *k-exc-ctx* *thr-current*))
+                 (fpc (wr64 (+ ctx #x58)))
+                 (flr (wr64 (+ ctx #x48)))
+                 (fx0 (wr64 ctx)))
+            (declare (type (unsigned-byte 64) ctx fpc flr fx0))
+            (host-write-string "nx: unhandled exception at pc ") (host-write-hex fpc 10) (say-module-at fpc)
+            (host-write-string ", lr ") (host-write-hex flr 10) (say-module-at flr)
+            (host-write-string ", x0 ") (host-write-hex fx0 16)
+            (when (>= (vm-readable-len fpc 4) 4)
+              (host-write-string ", insn ") (host-write-hex (wr32 fpc) 8))
+            (host-newline)))
         (say 0 "nx: ReturnFromException " (hex result 8) " with no exception handler: the process ends")
         (setq *k-exit* 1)
         (sched-kill-all))))
