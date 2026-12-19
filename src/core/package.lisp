@@ -72,7 +72,7 @@
     #:pipeline-simulate #:pipeline-stall-cycles #:loop-port-work-cycles
     #:port-regplace-eval #:co-solve-port-regplace #:select-optimal-loop-plan
     #:cacheline-overread-safe-p #:tail-strategy-cost #:hot-section-placement
-    #:uarch-wide-effective-cycles
+    #:uarch-wide-effective-cycles #:uarch-prefetch-recognized-p #:uarch-prefetch-cost
     ;; symbolic lane-permutation tracking, fusion and synthesis (lperm.lisp)
     #:lperm #:make-lperm #:lperm-p #:copy-lperm #:lp-lane-bits #:lp-lanes
     #:lperm-make #:lperm-lane-bits #:lperm-count #:lperm-vec-bits #:lperm-ref

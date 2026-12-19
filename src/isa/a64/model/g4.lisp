@@ -53,6 +53,8 @@
   :rob-entries 384 :int-prf 288 :vec-prf 288 :load-queue 128 :store-queue 96
   :bypass-domain-penalty 2 :store-forward-ok-lat 4 :store-forward-fail-lat 12
   :wide-pipe-mode :none :wide-freq-penalty 0.0
+  :prefetch-streams 24 :prefetch-peak-lines 24 :prefetch-max-stride 4096
+  :prefetch-patterns (:unit-stream :const-stride :spatial-region :indirect-table) :prefetch-page-stop-p t
   ;; Cortex-X4 prime execution ports: 6 int ALU, 3 load, 2 store, 2 branch, 4 ASIMD (2 with crypto/permute).
   :ports ("B" "I" "M" "L" "S" "V0" "V1" "V2" "V3")
   :port-caps (("B" . 2) ("I" . 6) ("M" . 2) ("L" . 3) ("S" . 2)

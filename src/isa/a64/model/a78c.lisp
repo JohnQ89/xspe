@@ -59,6 +59,8 @@
   :rob-entries 160 :int-prf 160 :vec-prf 160 :load-queue 48 :store-queue 40
   :bypass-domain-penalty 2 :store-forward-ok-lat 4 :store-forward-fail-lat 14
   :wide-pipe-mode :none :wide-freq-penalty 0.0
+  :prefetch-streams 16 :prefetch-peak-lines 16 :prefetch-max-stride 2048
+  :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
   ;; Cortex-A78 SOG Section 4: 6-wide MOP-cache dispatch, dual load/store/branch/ASIMD+crypto pipes.
   :ports ("B0" "B1" "I0" "I1" "I2" "M" "L0" "L1" "S0" "S1" "V0" "V1")
   :pipe-width 6 :pipe-queue 24 :macro-fusion t :vector-regs 32 :gpr-regs 31

@@ -26,7 +26,8 @@
   (export '(uarch-prop uarch-model-params
             uarch-window-stall-cycles uarch-bypass-penalty
             uarch-store-forward-cycles uarch-wide-pipe-factor
-            uarch-wide-effective-cycles uarch-loop-penalty-cycles))
+            uarch-wide-effective-cycles uarch-prefetch-recognized-p
+            uarch-prefetch-cost uarch-loop-penalty-cycles))
 
   (defconstant +uarch-eps+ 1.0d-9)
 
@@ -67,7 +68,14 @@
                      mode-raw
                      :none))
            (freq-raw (uarch-nonneg-float (uarch-prop model :wide-freq-penalty nil) 0.0d0))
-           (freq (min freq-raw 0.9d0)))
+           (freq (min freq-raw 0.9d0))
+           (pf-streams (uarch-positive-int (uarch-prop model :prefetch-streams nil) 8))
+           (pf-peak (uarch-positive-int (uarch-prop model :prefetch-peak-lines nil) 12))
+           (pf-stride (uarch-positive-int (uarch-prop model :prefetch-max-stride nil) 1024))
+           (pf-pats-raw (uarch-prop model :prefetch-patterns nil))
+           (pf-pats (if (consp pf-pats-raw) pf-pats-raw '(:unit-stream :const-stride)))
+           (pf-pstop-raw (uarch-prop model :prefetch-page-stop-p :none))
+           (pf-pstop (if (eq pf-pstop-raw :none) t (and pf-pstop-raw t))))
       (list :rob-entries rob
             :int-prf int-prf
             :vec-prf vec-prf
@@ -77,7 +85,12 @@
             :store-forward-ok-lat sf-ok
             :store-forward-fail-lat sf-fail
             :wide-pipe-mode mode
-            :wide-freq-penalty freq)))
+            :wide-freq-penalty freq
+            :prefetch-streams pf-streams
+            :prefetch-peak-lines pf-peak
+            :prefetch-max-stride pf-stride
+            :prefetch-patterns pf-pats
+            :prefetch-page-stop-p pf-pstop)))
 
   ;; ---- 1. ROB / PRF / LQ / SQ window-occupancy stall estimator ----
 
@@ -251,6 +264,120 @@
                               0.0d0))
              (total (+ (* base wide-eff) (* scal freq-mult) trans-amort)))
         (values total pipe-fac freq-mult mode trans-amort))))
+
+  ;; ---- 5. Hardware prefetcher stride, pattern-recognition & peak-depth model ----
+
+  (defun uarch-prefetch-recognized-p (model pattern &optional (stride-bytes 64))
+    "Return (values recognized-p reason) for access PATTERN and STRIDE-BYTES on MODEL.
+     Arch-neutral patterns: :unit-stream, :const-stride, :spatial-region, :indirect-table.
+     REASON is :recognized, :unsupported-pattern, or :stride-exceeds-max."
+    (let* ((p (uarch-model-params model))
+           (pats (getf p :prefetch-patterns))
+           (max-stride (getf p :prefetch-max-stride))
+           (line (uarch-positive-int (uarch-prop model :cache-line 64) 64))
+           (pat (or pattern :unit-stream))
+           (stride (abs (round (or stride-bytes line))))
+           (pat-ok (and (member pat pats :test #'eq) t)))
+      (if (not pat-ok)
+          (values nil :unsupported-pattern)
+          (let ((stride-ok
+                  (case pat
+                    (:unit-stream (<= stride line))
+                    (:const-stride (<= stride max-stride))
+                    (:spatial-region (<= stride (* 2 max-stride)))
+                    (:indirect-table t)
+                    (t nil))))
+            (if stride-ok
+                (values t :recognized)
+                (values nil :stride-exceeds-max))))))
+
+  (defun uarch-prefetch-cost (model &key (streams 1) (stride-bytes 64) (pattern :unit-stream)
+                                         (lines-per-iter 1) line-bytes page-bytes
+                                         (miss-latency 14.0d0) (sw-prefetch-uops 1)
+                                         lookahead-lines (lfb-stall-cycles 3.0d0)
+                                         (sw-uop-cost 0.5d0))
+    "Price hardware prefetching (:hw-only) vs software prefetching (:sw-prefetch) on MODEL.
+     Accounts for:
+       - pattern & constant-stride recognition (:prefetch-patterns, :prefetch-max-stride),
+       - concurrent stream-tracker capacity (:prefetch-streams) and eviction overflow,
+       - peak outstanding prefetch/fill-buffer depth (:prefetch-peak-lines, ~24 cache lines on
+         wide cores) with LFB saturation stall beyond peak depth,
+       - virtual page-boundary stream restarts (:prefetch-page-stop-p),
+       - software prefetch uop cost and clamped optimal lookahead distance.
+     Chooses :sw-prefetch ONLY when strictly cheaper than :hw-only (avoids redundant SW prefetch
+     uops on recognized unit-stride streams within stream-tracker capacity).
+     Returns a breakdown plist."
+    (let* ((p (uarch-model-params model))
+           (max-streams (getf p :prefetch-streams))
+           (peak-lines (getf p :prefetch-peak-lines))
+           (page-stop-p (getf p :prefetch-page-stop-p))
+           (line (uarch-positive-int (or line-bytes (uarch-prop model :cache-line 64)) 64))
+           (page (uarch-positive-int (or page-bytes (uarch-prop model :page-bytes 4096)) 4096))
+           (n-streams (max 1 (round (or streams 1))))
+           (lines (max 0.0d0 (float (or lines-per-iter 1) 1.0d0)))
+           (stride (max line (abs (round (or stride-bytes line)))))
+           (miss-lat (uarch-nonneg-float miss-latency 14.0d0))
+           (lfb-pen (uarch-nonneg-float lfb-stall-cycles 3.0d0))
+           (uop-cost (uarch-nonneg-float sw-uop-cost 0.5d0))
+           (sw-uops-per-line (max 1 (round (or sw-prefetch-uops 1)))))
+      (multiple-value-bind (hw-rec hw-reason) (uarch-prefetch-recognized-p model pattern stride)
+        (let* ((tracked-frac (min 1.0d0 (/ (float max-streams 1.0d0) (float n-streams 1.0d0))))
+               (stream-overflow (- 1.0d0 tracked-frac))
+               ;; Peak-depth fill-buffer efficiency: full coverage up to :prefetch-peak-lines.
+               (depth-frac (min 1.0d0 (/ (float peak-lines 1.0d0) (float n-streams 1.0d0))))
+               (hw-covered-frac (if hw-rec (* tracked-frac depth-frac) 0.0d0))
+               (hw-miss-cyc (* lines (- 1.0d0 hw-covered-frac) miss-lat))
+               (page-cross-prob (min 1.0d0 (/ (float stride 1.0d0) (float page 1.0d0))))
+               ;; L1 hardware streamer stops at page boundaries and retrains (L2-backed ~0.08x miss-lat).
+               (page-restart-cyc (if (and page-stop-p hw-rec)
+                                     (* lines tracked-frac page-cross-prob (* 0.08d0 miss-lat))
+                                     0.0d0))
+               (hw-outstanding (+ lines (if hw-rec (* (float n-streams 1.0d0) tracked-frac) 0.0d0)))
+               (hw-lfb-stall (if (> hw-outstanding (float peak-lines 1.0d0))
+                                 (* (/ (- hw-outstanding (float peak-lines 1.0d0))
+                                       (float peak-lines 1.0d0))
+                                    lfb-pen)
+                                 0.0d0))
+               (hw-cyc (+ hw-miss-cyc page-restart-cyc hw-lfb-stall))
+               ;; Software prefetch: clamped optimal distance in cache lines (<= peak-lines).
+               (raw-dist (or lookahead-lines
+                             (max 1 (ceiling (* (max 1.0d0 lines) (/ miss-lat 4.0d0))))))
+               (sw-dist (max 1 (min peak-lines (round raw-dist))))
+               (sw-uops (* lines (float sw-uops-per-line 1.0d0)))
+               (sw-issue-cyc (* sw-uops uop-cost))
+               ;; Explicit lookahead beyond peak-lines triggers LFB saturation stall.
+               (sw-outstanding (max (+ lines (float (if lookahead-lines (round lookahead-lines) sw-dist) 1.0d0))
+                                    (float n-streams 1.0d0)))
+               (sw-lfb-stall (if (> sw-outstanding (float peak-lines 1.0d0))
+                                 (* (/ (- sw-outstanding (float peak-lines 1.0d0))
+                                       (float peak-lines 1.0d0))
+                                    lfb-pen)
+                                 0.0d0))
+               ;; SW prefetch covers untracked/unrecognized misses up to fill-buffer depth.
+               (sw-covered-frac (min 1.0d0 (/ (float peak-lines 1.0d0)
+                                              (max (float n-streams 1.0d0) (float lines 1.0d0) 1.0d0))))
+               (sw-residual-miss (* lines (- 1.0d0 sw-covered-frac) (* 0.5d0 miss-lat)))
+               (sw-cyc (+ sw-issue-cyc sw-residual-miss sw-lfb-stall))
+               (use-sw (< sw-cyc (- hw-cyc +uarch-eps+)))
+               (best-cyc (if use-sw sw-cyc hw-cyc)))
+          (list :mode (if use-sw :sw-prefetch :hw-only)
+                :hw-recognized hw-rec
+                :hw-reason hw-reason
+                :hw-cycles hw-cyc
+                :sw-cycles sw-cyc
+                :best-cycles best-cyc
+                :saved-cycles (if use-sw (- hw-cyc sw-cyc) 0.0d0)
+                :sw-distance sw-dist
+                :sw-uops (if use-sw (round sw-uops) 0)
+                :streams n-streams
+                :max-streams max-streams
+                :stream-overflow stream-overflow
+                :peak-lines peak-lines
+                :lfb-stall (if use-sw sw-lfb-stall hw-lfb-stall)
+                :hw-lfb-stall hw-lfb-stall
+                :sw-lfb-stall sw-lfb-stall
+                :page-restart page-restart-cyc
+                :hw-covered-frac hw-covered-frac)))))
 
   ;; ---- 5. Combined loop microarch refinement estimator ----
 

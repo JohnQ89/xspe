@@ -209,4 +209,80 @@
         (error "short mixed loop on skl: 256b (~,2F/2) should beat downclocked 512b (~,2F/4)"
                t-skl256 t-skl512)))))
 
+;;; 8. Declarative hardware prefetcher stride, pattern-recognition & peak-depth (~24 lines) model.
+(let ((gp (uarch-model-params :generic-cpu)))
+  (uarch-assert-eq (getf gp :prefetch-streams) 8 "generic-cpu default prefetch-streams")
+  (uarch-assert-eq (getf gp :prefetch-peak-lines) 12 "generic-cpu default prefetch-peak-lines")
+  (uarch-assert-eq (getf gp :prefetch-max-stride) 1024 "generic-cpu default prefetch-max-stride")
+  (uarch-assert-eq (getf gp :prefetch-page-stop-p) t "generic-cpu default prefetch-page-stop-p"))
+
+(dolist (m *uarch-test-models*)
+  (let ((p (uarch-model-params m)))
+    (unless (and (>= (getf p :prefetch-streams) 8)
+                 (>= (getf p :prefetch-peak-lines) 8)
+                 (>= (getf p :prefetch-max-stride) 512)
+                 (member :unit-stream (getf p :prefetch-patterns)))
+      (error "invalid prefetcher params for ~S: ~S" m p))
+    ;; Pattern & stride recognition checks.
+    (multiple-value-bind (u-ok u-why) (uarch-prefetch-recognized-p m :unit-stream 64)
+      (unless (and u-ok (eq u-why :recognized))
+        (error "~S must recognize 64B unit-stream" m)))
+    (multiple-value-bind (s1k-ok s1k-why) (uarch-prefetch-recognized-p m :const-stride 1024)
+      (if (member m '(:core2 :a57))
+          (unless (and (not s1k-ok) (eq s1k-why :stride-exceeds-max))
+            (error "~S should reject 1024B stride (>512), got ~S ~S" m s1k-ok s1k-why))
+          (unless s1k-ok (error "~S should recognize 1024B stride" m))))
+    (multiple-value-bind (s4k-ok s4k-why) (uarch-prefetch-recognized-p m :const-stride 4096)
+      (if (member m '(:znver4 :znver5 :g4))
+          (unless s4k-ok (error "~S should recognize 4096B stride" m))
+          (unless (and (not s4k-ok) (eq s4k-why :stride-exceeds-max))
+            (error "~S should reject 4096B stride, got ~S ~S" m s4k-ok s4k-why))))
+    (multiple-value-bind (ind-ok ind-why) (uarch-prefetch-recognized-p m :indirect-table 64)
+      (if (eq m :g4)
+          (unless (and ind-ok (eq ind-why :recognized))
+            (error "g4 should recognize :indirect-table"))
+          (unless (and (not ind-ok) (eq ind-why :unsupported-pattern))
+            (error "~S should reject :indirect-table, got ~S ~S" m ind-ok ind-why))))
+    ;; Cost & mode decisions across 4 regimes: unit-stream, 1024B stride, 20 streams, indirect gather.
+    (let ((c-unit (uarch-prefetch-cost m :streams 2 :stride-bytes 64 :pattern :unit-stream :lines-per-iter 2))
+          (c-s1k  (uarch-prefetch-cost m :streams 4 :stride-bytes 1024 :pattern :const-stride :lines-per-iter 4))
+          (c-hi   (uarch-prefetch-cost m :streams 20 :stride-bytes 64 :pattern :unit-stream :lines-per-iter 8))
+          (c-ind  (uarch-prefetch-cost m :streams 4 :stride-bytes 64 :pattern :indirect-table :lines-per-iter 4)))
+      ;; Unit-stride 2 streams: HW prefetcher wins cleanly on every core (0 wasted SW prefetch uops).
+      (unless (and (eq (getf c-unit :mode) :hw-only) (= (getf c-unit :sw-uops) 0))
+        (error "~S unit-stream should pick :hw-only with 0 sw-uops: ~S" m c-unit))
+      ;; 1024B stride: core2/a57 miss HW stride -> :sw-prefetch; others stay :hw-only.
+      (if (member m '(:core2 :a57))
+          (unless (and (eq (getf c-s1k :mode) :sw-prefetch)
+                       (<= (getf c-s1k :sw-distance) (getf p :prefetch-peak-lines))
+                       (> (getf c-s1k :saved-cycles) 0.0d0))
+            (error "~S 1024B stride should pick :sw-prefetch: ~S" m c-s1k))
+          (unless (eq (getf c-s1k :mode) :hw-only)
+            (error "~S 1024B stride should pick :hw-only: ~S" m c-s1k)))
+      ;; 20 concurrent streams: znver4 (24), znver5 (32), g4 (24) track all 20 (:hw-only);
+      ;; core2 (8), a57 (8), skl (16/peak 12), a78c (16) overflow stream tracker -> :sw-prefetch.
+      (if (member m '(:znver4 :znver5 :g4))
+          (unless (and (eq (getf c-hi :mode) :hw-only) (= (getf c-hi :stream-overflow) 0.0d0))
+            (error "~S 20 streams should fit HW tracker: ~S" m c-hi))
+          (unless (and (eq (getf c-hi :mode) :sw-prefetch) (> (getf c-hi :stream-overflow) 0.0d0))
+            (error "~S 20 streams should overflow HW tracker and pick :sw-prefetch: ~S" m c-hi)))
+      ;; Indirect gather: g4 recognizes :indirect-table (:hw-only); all others pick :sw-prefetch.
+      (if (eq m :g4)
+          (unless (eq (getf c-ind :mode) :hw-only)
+            (error "g4 indirect gather should stay :hw-only: ~S" c-ind))
+          (unless (eq (getf c-ind :mode) :sw-prefetch)
+            (error "~S indirect gather should pick :sw-prefetch: ~S" m c-ind)))
+      (format t "prefetch ~(~6A~): st=~2D peak=~2D maxs=~4D unit=~(~A~) s1k=~(~A~) hi20=~(~A~) ind=~(~A~)~%"
+              m (getf p :prefetch-streams) (getf p :prefetch-peak-lines) (getf p :prefetch-max-stride)
+              (getf c-unit :mode) (getf c-s1k :mode) (getf c-hi :mode) (getf c-ind :mode)))))
+
+;; Peak-depth (~24 cache lines) saturation check: lookahead 20 fits znver4/znver5/g4, lookahead 36 stalls LFB.
+(dolist (m '(:znver4 :znver5 :g4))
+  (let ((ok (uarch-prefetch-cost m :streams 4 :pattern :indirect-table :lines-per-iter 2 :lookahead-lines 20))
+        (ov (uarch-prefetch-cost m :streams 4 :pattern :indirect-table :lines-per-iter 2 :lookahead-lines 36)))
+    (unless (and (= (getf ok :sw-lfb-stall) 0.0d0)
+                 (> (getf ov :sw-lfb-stall) 0.0d0)
+                 (> (getf ov :sw-cycles) (getf ok :sw-cycles)))
+      (error "~S peak-depth saturation check failed: ok=~S ov=~S" m ok ov))))
+
 (format t "uarch ok~%")

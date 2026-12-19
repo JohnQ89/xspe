@@ -1079,7 +1079,8 @@
              (getf kernel :live-vec)
              (getf kernel :scalar-overhead)
              (getf kernel :wide-transition-cycles)
-             (getf kernel :uarch-live-iters))))
+             (getf kernel :uarch-live-iters)
+             (getf kernel :prefetch))))
 
   (defun portcost-count-op-classes (ops)
     "Count (values int-defs vec-defs loads stores) across a list of normalized op plists."
@@ -1126,34 +1127,66 @@
             ;; Optional misaligned spill reload store-forwarding penalty.
             (when (and (plusp spill-pairs) (eq (getf kernel :spill-fwd-mode) :misaligned))
               (push (list :store-off 0 :store-size 8 :load-off 4 :load-size 8 :count spill-pairs) sf-acc))
-            (multiple-value-bind (win-stall bn max-ratio ratios)
-                (funcall 'uarch-window-stall-cycles model uspec :unroll 1 :live-iters live-iters)
-              (multiple-value-bind (byp-cyc byp-cnt)
-                  (funcall 'uarch-bypass-penalty model (or (getf kernel :bypass) (getf kernel :crossings))
-                           :kind (or (getf kernel :crossing-kind) :critical))
-                (multiple-value-bind (sf-cyc sf-ok sf-fail sf-disj)
-                    (funcall 'uarch-store-forward-cycles model sf-acc)
-                  (let* ((uarch-pen (+ (- wide-total base-ii) win-stall byp-cyc sf-cyc))
-                         (total-ii (+ wide-total win-stall byp-cyc sf-cyc)))
-                    (values total-ii uarch-pen
-                            (list :width-bits wb
-                                  :k k
-                                  :base-ii base-ii
-                                  :wide-total wide-total
-                                  :wide-mode wide-mode
-                                  :pipe-factor pipe-fac
-                                  :freq-multiplier freq-mult
-                                  :wide-factor (* pipe-fac freq-mult)
-                                  :transition-amort trans-amort
-                                  :window-stall win-stall
-                                  :window-bottleneck bn
-                                  :window-max-ratio max-ratio
-                                  :window-ratios ratios
-                                  :bypass-penalty byp-cyc
-                                  :bypass-crossings byp-cnt
-                                  :store-forward sf-cyc
-                                  :sf-ok sf-ok :sf-fail sf-fail :sf-disjoint sf-disj
-                                  :total-ii total-ii)))))))))))
+            ;; Optional hardware/software prefetcher modeling (uarch-prefetch-cost).
+            (let* ((pf-spec (getf kernel :prefetch))
+                   (pf-res
+                     (when (and pf-spec (fboundp 'uarch-prefetch-cost))
+                       (let* ((p-streams (+ (getf pf-spec :fixed-streams 0)
+                                            (or (getf pf-spec :streams)
+                                                (* k (getf pf-spec :streams-per-lane 1)))))
+                              (p-lines (or (getf pf-spec :lines-per-iter)
+                                           (* k (getf pf-spec :lines-per-lane 1))))
+                              (p-stride (or (getf pf-spec :stride-bytes) 64))
+                              (p-pat (or (getf pf-spec :pattern) :unit-stream)))
+                         (funcall 'uarch-prefetch-cost model
+                                  :streams p-streams
+                                  :stride-bytes p-stride
+                                  :pattern p-pat
+                                  :lines-per-iter p-lines
+                                  :line-bytes (getf pf-spec :line-bytes)
+                                  :page-bytes (getf pf-spec :page-bytes)
+                                  :miss-latency (or (getf pf-spec :miss-latency) 14.0d0)
+                                  :sw-prefetch-uops (or (getf pf-spec :sw-prefetch-uops) 1)
+                                  :lookahead-lines (getf pf-spec :lookahead-lines)))))
+                   (pf-cyc (if pf-res (getf pf-res :best-cycles) 0.0d0))
+                   (pf-sw-uops (if pf-res (getf pf-res :sw-uops) 0))
+                   (uspec-eff (if (plusp pf-sw-uops)
+                                  (list* :uops (+ eff-uops (float pf-sw-uops 1.0d0))
+                                         :loads (+ eff-ld (float pf-sw-uops 1.0d0))
+                                         uspec)
+                                  uspec)))
+              (multiple-value-bind (win-stall bn max-ratio ratios)
+                  (funcall 'uarch-window-stall-cycles model uspec-eff :unroll 1 :live-iters live-iters)
+                (multiple-value-bind (byp-cyc byp-cnt)
+                    (funcall 'uarch-bypass-penalty model (or (getf kernel :bypass) (getf kernel :crossings))
+                             :kind (or (getf kernel :crossing-kind) :critical))
+                  (multiple-value-bind (sf-cyc sf-ok sf-fail sf-disj)
+                      (funcall 'uarch-store-forward-cycles model sf-acc)
+                    (let* ((uarch-pen (+ (- wide-total base-ii) win-stall byp-cyc sf-cyc pf-cyc))
+                           (total-ii (+ wide-total win-stall byp-cyc sf-cyc pf-cyc)))
+                      (values total-ii uarch-pen
+                              (list :width-bits wb
+                                    :k k
+                                    :base-ii base-ii
+                                    :wide-total wide-total
+                                    :wide-mode wide-mode
+                                    :pipe-factor pipe-fac
+                                    :freq-multiplier freq-mult
+                                    :wide-factor (* pipe-fac freq-mult)
+                                    :transition-amort trans-amort
+                                    :window-stall win-stall
+                                    :window-bottleneck bn
+                                    :window-max-ratio max-ratio
+                                    :window-ratios ratios
+                                    :bypass-penalty byp-cyc
+                                    :bypass-crossings byp-cnt
+                                    :store-forward sf-cyc
+                                    :sf-ok sf-ok :sf-fail sf-fail :sf-disjoint sf-disj
+                                    :prefetch-penalty pf-cyc
+                                    :prefetch-mode (and pf-res (getf pf-res :mode))
+                                    :prefetch-distance (and pf-res (getf pf-res :sw-distance))
+                                    :prefetch-detail pf-res
+                                    :total-ii total-ii))))))))))))
 
   (defun port-regplace-eval (model kernel k &key file-model include-uarch)
     "Jointly price K independent lanes of KERNEL on MODEL against vector & GPR register capacities.
@@ -1389,6 +1422,9 @@
                                :freq-multiplier (getf ub :freq-multiplier)
                                :window-stall (getf ub :window-stall)
                                :window-bottleneck (getf ub :window-bottleneck)
+                               :prefetch-mode (getf ub :prefetch-mode)
+                               :prefetch-distance (getf ub :prefetch-distance)
+                               :prefetch-penalty (getf ub :prefetch-penalty)
                                :uarch-breakdown ub)))
               (push cand all-cands)
               (when (or (null best)

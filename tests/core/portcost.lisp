@@ -437,4 +437,44 @@
     (unless (and c-z5 c-skl (< c-z5 c-skl))
       (error "znver5 512b uarch loop-width-cost ~S should beat skl ~S" c-z5 c-skl))))
 
+;;; 9. Prefetcher-aware SELECT-OPTIMAL-LOOP-PLAN across all 7 CPU models.
+(let ((pf-base (list :stages *stream-vec-stages*
+                     :fixed-stages *loop-backedge-stages*
+                     :vectors 2 :shared-vectors 4 :gprs 0 :shared-gprs 3
+                     :spill-reloads-per-reg 2
+                     :scalar-overhead 16.0d0
+                     :wide-transition-cycles 240.0d0
+                     :loop-iters 4
+                     :uarch-live-iters 2
+                     :bytes 40 :fixed-bytes 16 :branch-bytes 4)))
+  (dolist (m '(:znver4 :znver5 :skl :core2 :a57 :a78c :g4))
+    (let* ((k-unit (list* :prefetch '(:streams 2 :stride-bytes 64 :pattern :unit-stream :lines-per-lane 1) pf-base))
+           (k-s1k  (list* :prefetch '(:streams 4 :stride-bytes 1024 :pattern :const-stride :lines-per-lane 1) pf-base))
+           (k-ind  (list* :prefetch '(:streams 4 :stride-bytes 64 :pattern :indirect-table :lines-per-lane 1) pf-base))
+           (p-unit (select-optimal-loop-plan m k-unit :vector-widths '(128 256 512) :widths '(1 2 4 6 8 12) :max-spills 0))
+           (p-s1k  (select-optimal-loop-plan m k-s1k  :vector-widths '(128 256 512) :widths '(1 2 4 6 8 12) :max-spills 0))
+           (p-ind  (select-optimal-loop-plan m k-ind  :vector-widths '(128 256 512) :widths '(1 2 4 6 8 12) :max-spills 0)))
+      ;; Unit-stride: HW prefetcher wins cleanly on all 7 models.
+      (unless (eq (getf p-unit :prefetch-mode) :hw-only)
+        (error "~S unit-stream plan should use :hw-only: ~S" m p-unit))
+      ;; 1024B strided 2D tile: core2 & a57 switch to :sw-prefetch; wider-stride CPUs stay :hw-only.
+      (if (member m '(:core2 :a57))
+          (unless (eq (getf p-s1k :prefetch-mode) :sw-prefetch)
+            (error "~S 1024B strided plan should switch to :sw-prefetch: ~S" m p-s1k))
+          (unless (eq (getf p-s1k :prefetch-mode) :hw-only)
+            (error "~S 1024B strided plan should stay :hw-only: ~S" m p-s1k)))
+      ;; Indirect gather: g4 stays :hw-only (DMP), all others switch to :sw-prefetch.
+      (if (eq m :g4)
+          (unless (eq (getf p-ind :prefetch-mode) :hw-only)
+            (error "g4 indirect plan should stay :hw-only: ~S" p-ind))
+          (unless (eq (getf p-ind :prefetch-mode) :sw-prefetch)
+            (error "~S indirect plan should switch to :sw-prefetch: ~S" m p-ind)))
+      (format t "PF-PLAN ~S unit=~S(~Db,k=~D,cpi=~D) s1k=~S(d=~D,cpi=~D) ind=~S(d=~D,cpi=~D)~%"
+              m (getf p-unit :prefetch-mode) (getf p-unit :width-bits) (getf p-unit :k)
+              (round (* 100.0d0 (getf p-unit :total-cpi)))
+              (getf p-s1k :prefetch-mode) (getf p-s1k :prefetch-distance)
+              (round (* 100.0d0 (getf p-s1k :total-cpi)))
+              (getf p-ind :prefetch-mode) (getf p-ind :prefetch-distance)
+              (round (* 100.0d0 (getf p-ind :total-cpi)))))))
+
 (format t "portcost ok~%")

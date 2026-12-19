@@ -18,5 +18,12 @@ loop-512 znver5: adj=29.00 base=10.00 win=0.00(none) byp=2.0 sf=17.0 wide=1.0000
 loop-512 a57   : adj=65.00 base=40.00 win=2.00(rob) byp=3.0 sf=20.0 wide=4.0000
 loop-512 a78c  : adj=60.80 base=40.00 win=0.80(rob) byp=2.0 sf=18.0 wide=4.0000
 loop-512 g4    : adj=58.00 base=40.00 win=0.00(none) byp=2.0 sf=16.0 wide=4.0000
+prefetch core2 : st= 8 peak= 8 maxs= 512 unit=hw-only s1k=sw-prefetch hi20=sw-prefetch ind=sw-prefetch
+prefetch skl   : st=16 peak=12 maxs=2048 unit=hw-only s1k=hw-only hi20=sw-prefetch ind=sw-prefetch
+prefetch znver4: st=24 peak=24 maxs=4096 unit=hw-only s1k=hw-only hi20=hw-only ind=sw-prefetch
+prefetch znver5: st=32 peak=28 maxs=4096 unit=hw-only s1k=hw-only hi20=hw-only ind=sw-prefetch
+prefetch a57   : st= 8 peak= 8 maxs= 512 unit=hw-only s1k=sw-prefetch hi20=sw-prefetch ind=sw-prefetch
+prefetch a78c  : st=16 peak=16 maxs=2048 unit=hw-only s1k=hw-only hi20=sw-prefetch ind=sw-prefetch
+prefetch g4    : st=24 peak=24 maxs=4096 unit=hw-only s1k=hw-only hi20=hw-only ind=hw-only
 uarch ok
 [exit 0]

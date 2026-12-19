@@ -52,6 +52,8 @@
   :rob-entries 128 :int-prf 128 :vec-prf 128 :load-queue 32 :store-queue 32
   :bypass-domain-penalty 3 :store-forward-ok-lat 4 :store-forward-fail-lat 16
   :wide-pipe-mode :none :wide-freq-penalty 0.0
+  :prefetch-streams 8 :prefetch-peak-lines 8 :prefetch-max-stride 512
+  :prefetch-patterns (:unit-stream :const-stride) :prefetch-page-stop-p t
   ;; Cortex-A57 SOG Table 3-1: 3-wide decode/dispatch, 8 execution pipes (crypto on F0, permute on F1).
   :ports ("B" "I0" "I1" "M" "L" "S" "F0" "F1")
   :pipe-width 3 :pipe-queue 12 :macro-fusion t :vector-regs 32 :gpr-regs 31
