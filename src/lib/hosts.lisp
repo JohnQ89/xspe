@@ -426,7 +426,9 @@
         (error "pad-map: ~S is no button of the host pad" button))))
 (defmacro pad-map (digital &rest pairs)
   (let ((d (gensym "D")))
-    `(let ((,d ,digital))
+    `(let ((,d ,(if (fboundp 'kit-touch-pad-bits)
+                    `(logior ,digital (logand #xFFFF (kit-touch-pad-bits)))
+                    digital)))
        (logior ,@(mapcar (lambda (p) `(if (logbitp ,(pad-host-bit (first p)) ,d) ,(ash 1 (second p)) 0)) pairs)))))
 
 ;; the sticks of pad PORT: right x, right y, left x, left y, a byte each

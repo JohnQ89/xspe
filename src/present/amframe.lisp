@@ -520,12 +520,18 @@
         1)
       0))
 
+(defmacro maybe-touch-overlay-am (w h (idx col) &body body)
+  (let ((sym (and (find-package :lib) (find-symbol "TOUCH-OVERLAY-PUT" :lib))))
+    (if sym `(,sym ,w ,h (,idx ,col) ,@body) nil)))
+
 (defun present-show ()
   "the picture to the screen"
   (when (= *am-open* 1)
     (host-scr-begin *am-pic-w* *am-pic-h*)
     (dotimes (i (* *am-pic-w* *am-pic-h*))
       (host-scr-put i (aref *am-pic* i)))
+    (maybe-touch-overlay-am *am-pic-w* *am-pic-h* (idx col)
+      (host-scr-put idx col))
     (am-screen-show *am-pic-w* *am-pic-h*))
   nil)
 

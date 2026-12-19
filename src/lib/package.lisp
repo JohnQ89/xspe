@@ -183,7 +183,7 @@
     #:win-mailbox #:win-immediate #:win-ev-resize #:win-ev-close #:win-ev-focus #:win-ev-minimise #:win-ev-mode
     #:win-ev-scale #:win-ev-refresh #:win-want-mode #:win-want-present #:win-want-cursor #:win-want-fit
     #:win-stamp-close #:win-stamp-resize #:win-stamp-focus #:win-host-none #:win-host-sdl #:win-host-x11
-    #:win-host-win
+    #:win-host-win #:win-host-android #:win-host-wayland
     #:host-win-open #:host-win-close #:win-open-fullscreen #:win-open-scanout
     #:host-win-scanout-get #:host-win-scanout-info #:host-win-scanout-show #:host-win-scanout-release
     #:win-scanout-stride #:win-scanout-offset
@@ -191,4 +191,12 @@
     #:host-win-pump #:host-win-now #:host-win-inject #:host-win-get #:host-win-stamp #:host-win-ring-kind #:host-win-ring-arg
     #:host-win-ring-ns #:host-win-want #:host-win-title
     #:*ref-wins* #:*ref-win-clock* #:*ref-win-titles* #:ref-win-reset #:win-get-windows
-    #:*win-seen* #:*win-lost* #:*win-close-ns* #:*win-resize-ns* #:window-events))
+    #:*win-seen* #:*win-lost* #:*win-close-ns* #:*win-resize-ns* #:window-events
+    ;; shared raw-presented mobile touch controller overlay (touch.lisp)
+    #:touch-control-count #:touch-menu-bit #:make-touch-pad
+    #:tp-mode #:tp-visible #:tp-buttons #:tp-prev #:tp-pressed #:tp-active
+    #:touch-rect-x #:touch-rect-y #:touch-rect-w #:touch-rect-h #:touch-glyph-row
+    #:touch-set-mode #:touch-button-bit #:touch-button-key #:touch-hit #:touch-update #:touch-pad-bits
+    #:*kit-touch* #:kit-touch-set-mode #:kit-touch-mode #:kit-touch-visible-p #:kit-touch-active
+    #:kit-touch-step #:kit-touch-poll #:kit-touch-pad-bits #:kit-pad-state
+    #:touch-draw-rgba #:touch-draw-rgba-sized #:touch-overlay-put))

@@ -297,7 +297,10 @@
 ;; SLOT, by the build's solve
 (defmacro hid-pad-buttons (name b slot)
   (let ((bv (gensym "B")) (sv (gensym "SLOT")))
-    `(let ((,bv ,b) (,sv ,slot))
+    `(let* ((,sv ,slot)
+            (,bv ,(if (fboundp 'kit-touch-pad-bits)
+                      `(if (= ,sv 0) (logior ,b (kit-touch-pad-bits)) ,b)
+                      b)))
        (declare (type u64 ,bv) (type u32 ,sv) (ignorable ,sv))
        ,(hid-pad-buttons-expr name bv sv))))
 

@@ -52,9 +52,15 @@
     (host-vkp-put-guest 0 ea (* 4 (pr-pic-width p) (pr-pic-height p)) 0))
   nil)
 
+(defmacro maybe-touch-overlay-vk (w h (idx col) &body body)
+  (let ((sym (and (find-package :lib) (find-symbol "TOUCH-OVERLAY-PUT" :lib))))
+    (if sym `(,sym ,w ,h (,idx ,col) ,@body) nil)))
+
 (defun present-show ()
   "end the frame showing the picture"
   (let ((p *present*))
+    (maybe-touch-overlay-vk (pr-pic-width p) (pr-pic-height p) (idx col)
+      (host-vkp-put32 (* 4 idx) col))
     (host-vkp-texture-copy (pr-pic-image p) 0 0 (pr-pic-width p) (pr-pic-height p) 1 0)
     (host-vkp-image-use (pr-pic-image p) 1)
     (present-frame-end p (pr-pic-image p)))

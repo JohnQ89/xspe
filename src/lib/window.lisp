@@ -91,6 +91,8 @@
 (defconstant win-host-sdl 1)
 (defconstant win-host-x11 2)
 (defconstant win-host-win 3)
+(defconstant win-host-android 4)
+(defconstant win-host-wayland 5)
 
 ;;; ---- the reference state: a window system that obeys at once, as window.c's none back end ----------
 ;;; Two windows (a multiplexing build's most, XSPE_WINDOW_MUX): each with its slot, the ring theirs together.
@@ -339,6 +341,7 @@
                       (say 2 "run: the window is " (udec (ldb (byte 16 0) arg)) " x " (udec (ldb (byte 16 16) arg))
                            " pixels"))))
              (setq *win-seen* (wrap 32 (+ *win-seen* 1))))
+    (kit-touch-poll)
     closed))
 
 ;;; ---- host settings of the window back ends ---------------------------------------------------------

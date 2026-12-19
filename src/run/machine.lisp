@@ -72,7 +72,7 @@
 (declaim (type u32 *opt-image*)
          (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-log*
                *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot* *opt-watchdog*
-               *opt-video-out* *opt-fullscreen* *opt-video-aspect* *opt-net*))
+               *opt-video-out* *opt-fullscreen* *opt-video-aspect* *opt-net* *opt-touch-overlay*))
 (defparameter *opt-image* arg-none)
 (defparameter *opt-headless* 0)
 (defparameter *opt-no-gpu* 0)
@@ -90,6 +90,7 @@
 (defparameter *opt-video-out* 0)       ; the index of --video-out's word: 0 auto
 (defparameter *opt-net* 0)             ; the index of --net's word: 0 loop, 1 off, 2 lan, 3 host
 (defparameter *opt-fullscreen* 0)
+(defparameter *opt-touch-overlay* 0)
 (defparameter *opt-video-aspect* 0)    ; the index of --video-aspect's word, in the machine's words (its first: the default)
 (declaim (type u64 *opt-interp*))
 (defparameter *opt-interp* 0)          ; --interp: the CPU interpreted in a build with its recompiler (CPU-RECOMPILED-P)
@@ -99,6 +100,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *shared-options*
     '((:flag "--headless" *opt-headless* "render offscreen, no window (default: a window when a display is there)")
+      (:flag "--touch-overlay" *opt-touch-overlay* "draw the raw touch controller overlay and map touches to pad 0")
       (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws in the machine, nothing is shown")
       (:number "--frames" *opt-frames* "N" "stop after N frames (default 0: no limit)")
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
@@ -962,7 +964,10 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
                                     (logior (if (= *opt-headless* 1) 2 0) (if (= *opt-fullscreen* 1) 4 0)
                                             (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)
                                             (if (machine-upload-write-only-p) 16 0)))))
-      (cond ((= r 0) (title-reset) (machine-open))
+      (cond ((= r 0)
+             (cond ((= *opt-touch-overlay* 1) (kit-touch-set-mode 2))
+                   ((= (host-win-get 0 win-host) win-host-android) (kit-touch-set-mode 1)))
+             (title-reset) (machine-open))
             ((= r -5)
              (say 0 "run: refused: a display is there and this binary has no window, built without SDL3 "
                   "(XSPE_WITH_SDL3=OFF, or SDL3 not found); give --headless or --no-gpu, or build it with SDL3")

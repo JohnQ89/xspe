@@ -12,5 +12,4 @@ set(XSPE_GUI
     ${CMAKE_CURRENT_LIST_DIR}/launch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/render.lisp
     ${CMAKE_CURRENT_LIST_DIR}/raster.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/touch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

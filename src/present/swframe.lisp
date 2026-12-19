@@ -81,9 +81,15 @@
     (host-scr-show w h))
   nil)
 
+(defmacro maybe-touch-overlay-sw (w h (idx col) &body body)
+  (let ((sym (and (find-package :lib) (find-symbol "TOUCH-OVERLAY-PUT" :lib))))
+    (if sym `(,sym ,w ,h (,idx ,col) ,@body) nil)))
+
 (defun present-show ()
   "the picture to the screen: its pixels are there already"
   (when (= *sw-open* 1)
+    (maybe-touch-overlay-sw *sw-pic-w* *sw-pic-h* (idx col)
+      (host-scr-put idx col))
     (sw-screen-show *sw-pic-w* *sw-pic-h*))
   nil)
 

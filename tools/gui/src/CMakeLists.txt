@@ -41,6 +41,13 @@ endif()
 if(XSPE_PLATFORM STREQUAL "android")
     xspe_android_kit(${app})
 endif()
+if(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
+    add_custom_target(xspe_xmb_lisp_apk
+        COMMAND ${PROJECT_SOURCE_DIR}/tools/android/apk.sh
+                $<TARGET_FILE:${app}> xmb ${CMAKE_CURRENT_BINARY_DIR}
+        DEPENDS ${app} ${PROJECT_SOURCE_DIR}/tools/android/apk.sh
+        COMMENT "Packaging dev.xspe.xmb Android APK (libxspe_xmb_lisp.so)")
+endif()
 # Keep input on the same window connection as the configured kit.
 get_target_property(inputs ${XSPE_PREFIX} SOURCES)
 list(FILTER inputs INCLUDE REGEX "/(hid/hid[^/]+|unix/evdev|android/ainput)\\.c$")

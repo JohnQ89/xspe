@@ -18,12 +18,14 @@ quit. Activating a game row resolves its kit path (`kit.<machine>` in
 launches it via `host-exec-run` or writes a cross-platform `machine`/`kit`/`game`
 handoff file when `--launch-out PATH` (or `launch.out` in `xspe.conf`) is set.
 
-The raw RGBA touch controller overlay (`touch.lisp`) draws hollow 1-2 px
-geometric outlines (D-pad, A/B/X/Y, L/R, Select, Menu, Start) with zero SDL
-and zero alpha-blending passes, only when enabled (`--touch-overlay` or
-`touch.overlay=on|1`) or after the first touch in interactive auto mode
-(`touch.overlay=auto`). Its hit-testing, virtual pad bits (`touch-pad-bits`),
-and sized RGBA compositor (`touch-draw-rgba-sized`) are exported for kits too.
+The raw RGBA touch controller overlay (`src/lib/touch.lisp`, shared by both the
+cross-bar and every console kit presenter) draws hollow 1-2 px geometric
+outlines (D-pad, A/B/X/Y, L/R, Select, Menu, Start) with zero SDL and zero
+alpha-blending passes, only when enabled (`--touch-overlay` or
+`touch.overlay=on|1`) or after the first touch in auto mode (`touch.overlay=auto`,
+enabled by default on Android kits and interactive XMB runs). On Android, build
+the opt-in `xspe_xmb_lisp_apk` target to package `libxspe_xmb_lisp.so` as
+`dev.xspe.xmb` (`tools/gui/src/xmb.apk`) via `tools/android/apk.sh`.
 
 The scanner reads the configured folders at startup and after adding a folder.
 It skips hidden names and visits two levels below each root. Limits per scan
