@@ -513,6 +513,7 @@
                                                    isa args)))
                              plans))
            (writes (if canon (let ((*assume* assume)) (symexec canon)) (guest-writes insn assume)))
+           (plan-ranks (core::canon-write-ranks isa (or canon (insn-canon insn)) (mapcar #'car plans)))
            (accesses (guest-accesses writes))
            (span-fns (mapcar (lambda (m) (cons (state-function (third m) isa args) (floor (second m) 8))) accesses))
            (address-fields (register-fields-read (mapcar #'third accesses) fields))
@@ -741,7 +742,11 @@
                             (raised (unless *sx-state-view* (incf ok)))
                             (t
                              (let ((want (span-bytes)) (good (not trapped)) (expect nil) (stored nil))
-                               (loop for (target . nil) in plans for v in results for fn in plan-fns
+                               (flet ((set-expect (k val rk)
+                                        (let ((prev (assoc k expect :test #'equal)))
+                                          (cond ((null prev) (push (list* k val rk) expect))
+                                                ((>= rk (cddr prev)) (setf (car (cdr prev)) val (cdr (cdr prev)) rk))))))
+                               (loop for (target . nil) in plans for v in results for fn in plan-fns for rk in plan-ranks
                                      do (cond ((member (car target) '(:store :sstore))
                                                ;; the stores one after another, from the memory the instruction
                                                ;; found: together they leave the guest's bytes (below)
@@ -762,10 +767,9 @@
                                                ;; a field of a slot: put in the slot's expected value
                                                (let* ((k (cons (symbol-name (second target)) 0))
                                                       (e (or (assoc k expect :test #'equal)
-                                                             (let ((e (cons k (cdr (assoc k state :test #'equal)))))
-                                                               (push e expect)
-                                                               e))))
-                                                 (setf (cdr e) (dpb v (byte (fourth target) (third target)) (cdr e)))))
+                                                             (let ((e (list* k (cdr (assoc k state :test #'equal)) rk)))
+                                                               (push e expect) e))))
+                                                 (setf (car (cdr e)) (dpb v (byte (fourth target) (third target)) (cadr e)))))
                                               (t
                                                (let ((jview (and (eq (car target) :rf)
                                                                  (find (second target) jviews
@@ -777,21 +781,17 @@
                                                               (lo-zero (core::rf-zero (core::regs-file isa lo)))
                                                               (hi-zero (or (core::rf-zero (core::regs-file isa hi))
                                                                            lo-zero)))
-                                                         (push (cons (cons (symbol-name lo) idx)
-                                                                     (if (eql idx lo-zero) 0 (ldb (byte lw 0) v)))
-                                                               expect)
-                                                         (push (cons (cons (symbol-name hi) idx)
-                                                                     (if (eql idx hi-zero)
-                                                                         0
-                                                                         (ldb (byte (- vw lw) lw) v)))
-                                                               expect)))
-                                                     (push (cons (target-key isa target fields fv)
+                                                         (set-expect (cons (symbol-name lo) idx)
+                                                                     (if (eql idx lo-zero) 0 (ldb (byte lw 0) v)) rk)
+                                                         (set-expect (cons (symbol-name hi) idx)
+                                                                     (if (eql idx hi-zero) 0 (ldb (byte (- vw lw) lw) v)) rk)))
+                                                     (set-expect (target-key isa target fields fv)
                                                                  (ldb (byte (if (member (car target) '(:gpr :reg))
                                                                                 (max 64 gw)
                                                                                 (target-width isa target))
                                                                             0)
-                                                                      v))
-                                                           expect))))))
+                                                                      v)
+                                                                 rk)))))))
                                (when (and stored (not (equal (span-bytes) want))) (setq good nil))
                                (when (and call-info cpu-call)
                                  (dolist (sl-name (core:call-writes-slots call-info))
@@ -816,14 +816,12 @@
                                        (push (cons (car e) 0) state)
                                        (error "~A writes ~A ~D, which the samples do not hold (VERIFY-PLANS's SLOTS, FILES)"
                                               (insn-name insn) (car (car e)) (cdr (car e))))))
-                               ;; Undo PUSH so ASSOC sees the latest write first when targets alias.
-                               (setq expect (nreverse expect))
                                (dolist (x state)
                                  (let* ((e (assoc (car x) expect :test #'equal))
                                         (dm (cdr (assoc (car (car x)) dead
                                                         :test (lambda (a b) (string= a (symbol-name b))))))
                                         (got (if dm (logand (actual (car x)) (lognot dm)) (actual (car x))))
-                                        (e (if (and e dm) (cons (car e) (logand (cdr e) (lognot dm))) e))
+                                        (ev (and e (if dm (logand (cadr e) (lognot dm)) (cadr e))))
                                         (x (if dm (cons (car x) (logand (cdr x) (lognot dm))) x)))
                                    (unless (if (and (not e)
                                                     (or (member (car (car x)) clobbered
@@ -838,7 +836,7 @@
                                                (= (if (string= (car (car x)) (symbol-name gname))
                                                       (ldb (byte (max 64 gw) 0) (funcall image got))
                                                       got)
-                                                  (cdr e))
+                                                  ev)
                                                (= got (cdr x))))
                                      (setq good nil))))
                                (when good (incf ok)))))))))))))))
