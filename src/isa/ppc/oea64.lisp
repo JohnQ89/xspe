@@ -95,6 +95,10 @@
 (defconstant +lpcr-lpes0+ 3)
 (defconstant +lpcr-ile+ 25)
 (defconstant +lpcr-rmls+ 26)                   ; RMLS 34:37, its low bit
+;; HID0[extr_hsrr], manual bit 25 ([CBEREG] 12.1.15): external interrupts to the hypervisor use HSRR0 and HSRR1
+(defconstant +hid0-extr-hsrr+ 38)
+;; HSRR1[33] of such an interrupt ([CBEHB] Table 9-27: a deviation from the architecture)
+(defconstant +hsrr1-external+ #x40000000)
 
 ;;; the MSR bits instructions copy (LSB-0), from the manual's bit lists. mtmsrd with L = 0 copies
 ;;; manual bits 1:2 4:47 49:50 52:57 60:63 (SF, EE, IR and DR are then set from RS as its text
@@ -399,6 +403,18 @@
       (raise :privileged)
       (setf (ppu-msr cpu) (mtmsrd-value (reg gpr rs) l))))
 
+;; mtmsr (Book III 8.3, optional; the Cell has it: LV1 uses it): with L = 0, mtmsrd's rules on the low
+;; word only (EE is RS48 or RS49, IR RS58 or RS49, DR RS59 or RS49, ME kept); bits 0:31 (SF, HV) are
+;; not altered. With L = 1, as mtmsrd: EE and RI only.
+(defppu mtmsr ((31 6) "rs:5 .... l:1 ....." (146 10) ".") (:asm "mtmsr" rs l) (:feature :oea64)
+  (:doc "Move To Machine State Register")
+  (if (= (msr64-bit +msr-pr+) 1)
+      (raise :privileged)
+      (let ((v (mtmsrd-value (reg gpr rs) l)))
+        (setf (ppu-msr cpu) (if (= l 0)
+                                (logior (logand (ppu-msr cpu) #xFFFFFFFF00000000) (logand v #xFFFFFFFF))
+                                v)))))
+
 ;; rfid: SF is SRR1's bit 0 or 1; HV is cleared only if SRR1's HV is clear (MSR3 & SRR1_3); ME is
 ;; SRR1's in hypervisor state and kept otherwise; EE, IR, DR as mtmsrd's; NIA is SRR0 with its low
 ;; two bits clear, 32 bits when the new SF is 0
@@ -559,11 +575,20 @@
         (pc (ppu-pc cpu)))
     (declare (type (unsigned-byte 64) pc))
     (cond ((= offset #x500)
-           (if (= ee 0)
-               0
-               (progn (ppc64-deliver cpu #x500 pc 0 +msr-intr-clear+
-                                     (- 1 (ldb (byte 1 +lpcr-lpes0+) (aref (ppu-spr cpu) +spr-lpcr+))) 0)
-                      1)))
+           ;; a direct external interrupt ([CBEHB] 9.5.7): taken when EE | (not LPES0 & (not HV | PR) &
+           ;; HID0[extr_hsrr]); with LPES0 = 0 and extr_hsrr set it saves into HSRR0 and HSRR1, sets
+           ;; HSRR1[33] and leaves RI (Table 9-27, 9.10 note 4). The mediated one (LPCR[MER]) is not
+           ;; described yet: nothing raises it
+           (let* ((lpes0 (ldb (byte 1 +lpcr-lpes0+) (aref (ppu-spr cpu) +spr-lpcr+)))
+                  (ext (ldb (byte 1 +hid0-extr-hsrr+) (aref (ppu-spr cpu) +spr-hid0+)))
+                  (h (if (and (= lpes0 0) (= ext 1)) 1 0)))
+             (declare (type (unsigned-byte 1) lpes0 ext h))
+             (if (or (= ee 1) (and (= lpes0 0) (or (= hv 0) (= pr 1)) (= ext 1)))
+                 (progn (ppc64-deliver cpu #x500 pc (if (= h 1) +hsrr1-external+ 0)
+                                       (if (= h 1) (logandc2 +msr-intr-clear+ (ash 1 +msr-ri+)) +msr-intr-clear+)
+                                       (- 1 lpes0) h)
+                        1)
+                 0)))
           ((= offset #x900)
            (if (or (= ee 0) (= (ppc64-dec-pending cpu) 0))
                0

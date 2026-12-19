@@ -75,6 +75,14 @@
                    (lambda (c) (setf (aref (ppu-gpr c) 3) (logior #x8000 2))))))
   (expect "mtmsrd L=1: EE and RI" (gr cpu 4) (logior *hv-msr* #x8002)))
 
+;; mtmsr (Book III 8.3): L = 0 with RS = 0x4000 (PR only): bits 0:31 kept (SF, HV), PR set, and EE, IR, DR
+;; set with it (RS49 ORed in); L = 1 copies EE and RI only, the high word kept
+(let ((cpu (run-hv '((mtmsr 3 0)) nil (lambda (c) (setf (aref (ppu-gpr c) 3) #x4000)))))
+  (expect "mtmsr L=0: SF and HV kept, PR with EE, IR, DR" (ppu-msr cpu) (logior *hv-msr* #xC030)))
+(let ((cpu (run-hv '((mtmsr 3 1) (mfmsr 4)) nil
+                   (lambda (c) (setf (aref (ppu-gpr c) 3) (logior (ash 1 63) #x8002))))))
+  (expect "mtmsr L=1: EE and RI" (gr cpu 4) (logior *hv-msr* #x8002)))
+
 ;; the decrementer (6.3): DEC written 0 is negative after a tick, the interrupt #x900 when MSR[EE]
 ;; is set (5.5.11); a return of 0 when EE is clear
 (let* ((cpu (run-hv '((li 3 0) (mtspr 22 3)) nil (lambda (c) (setf (ppu-msr c) (logior *hv-msr* #x8000))))))
@@ -214,6 +222,24 @@
 (expect "RMO: RMLS 0000 is 256 GB" (ppc64-translate (rmo-cpu 0) #x100000000 +acc-load+) #x140000000)
 (let ((cpu (rmo-cpu 12)))
   (expect "RMO: a reserved RMLS (1100) is 1 MB" (ppc64-translate cpu #x100000 +acc-load+) +ppc64-fault+))
+
+;; HID0[extr_hsrr] set, LPES0 clear ([CBEHB] 9.5.7, Table 9-27): an external interrupt goes to the hypervisor
+;; with HSRR0, HSRR1 (bit 33 set), RI kept; and it is taken from a partition even with EE clear
+(let ((cpu (make-ppu)))
+  (setf (aref (ppu-spr cpu) 1008) (ash 1 38)
+        (ppu-msr cpu) (logior *hv-msr* (ash 1 15) 2) (ppu-pc cpu) #x3000)
+  (expect "extr_hsrr external interrupt: taken" (ppc-interrupt cpu #x500) 1)
+  (expect "extr_hsrr: HSRR0" (sp cpu 314) #x3000)
+  (expect "extr_hsrr: HSRR1 bit 33, the old EE and RI" (logand (sp cpu 315) #x4000A002) #x40008002)
+  (expect "extr_hsrr: SRR0 untouched" (sp cpu 26) 0)
+  (expect "extr_hsrr: RI kept, EE cleared" (logand (ppu-msr cpu) #x8002) 2))
+(let ((cpu (make-ppu)))
+  (setf (aref (ppu-spr cpu) 1008) (ash 1 38) (ppu-msr cpu) (ash 1 63))
+  (expect "extr_hsrr: taken from a partition with EE clear" (ppc-interrupt cpu #x500) 1)
+  (expect "extr_hsrr: HV set" (ldb (byte 1 60) (ppu-msr cpu)) 1))
+(let ((cpu (make-ppu)))
+  (setf (ppu-msr cpu) (ash 1 63))
+  (expect "no extr_hsrr: not taken with EE clear" (ppc-interrupt cpu #x500) 0))
 
 ;; an external interrupt in a partition (LPES0 set: HV not altered, Figure 35) goes to 0x500 in offset
 ;; real mode: the PC is the vector, and its fetch is the vector OR RMOR

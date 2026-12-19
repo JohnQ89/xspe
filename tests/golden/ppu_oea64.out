@@ -10,6 +10,8 @@ ok privileged mfspr: cause bit
 ok privileged mfspr: r6 after the skip
 ok mtmsrd L=0: SF from RS, HV kept
 ok mtmsrd L=1: EE and RI
+ok mtmsr L=0: SF and HV kept, PR with EE, IR, DR
+ok mtmsr L=1: EE and RI
 ok DEC pending after a write of 0
 ok DEC interrupt delivered with EE
 ok DEC interrupt: pc at the vector
@@ -57,6 +59,14 @@ ok RMO: a fetch at the limit: ISI
 ok RMO: a fetch at the limit: SRR1 bit 36
 ok RMO: RMLS 0000 is 256 GB
 ok RMO: a reserved RMLS (1100) is 1 MB
+ok extr_hsrr external interrupt: taken
+ok extr_hsrr: HSRR0
+ok extr_hsrr: HSRR1 bit 33, the old EE and RI
+ok extr_hsrr: SRR0 untouched
+ok extr_hsrr: RI kept, EE cleared
+ok extr_hsrr: taken from a partition with EE clear
+ok extr_hsrr: HV set
+ok no extr_hsrr: not taken with EE clear
 ok partition external interrupt: taken
 ok partition external interrupt: pc at the vector
 ok partition external interrupt: HV not altered
