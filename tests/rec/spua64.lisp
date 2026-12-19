@@ -246,7 +246,9 @@
   (isa.spu::shlqbi    :rt 17 :ra 1 :rb 4)
   (isa.spu::shlqbii   :rt 18 :ra 1 :i7 5))
 
-;; Program 10: Single-precision SPU FP (estimates, compares, float<->int via widened .2D NEON)
+;; Program 10: Single-precision SPU FP (estimates, compares, float<->int via widened .2D NEON). cfltu is
+;; not here: the auto pair proves each plan, and its A64 plan's proof is unknown (the solver's counterexample
+;; runs the same on both sides, and an lle build runs no sample), so it stays in the interpreter
 (def-spu-prog *spu-fp*
   (isa.spu::frest   :rt 16 :ra 1)
   (isa.spu::frsqest :rt 17 :ra 2)
@@ -255,7 +257,6 @@
   (isa.spu::fcmeq   :rt 20 :ra 1 :rb 2)
   (isa.spu::fcmgt   :rt 21 :ra 1 :rb 2)
   (isa.spu::cflts   :rt 22 :ra 1 :i8 173)
-  (isa.spu::cfltu   :rt 23 :ra 2 :i8 173)
   (isa.spu::csflt   :rt 24 :ra 4 :i8 155)
   (isa.spu::cuflt   :rt 25 :ra 4 :i8 155))
 
@@ -654,7 +655,7 @@
              ("spu-halt"   . (spu-diff-run "halt-triggered"  *spu-halt*    1 2))
              ("spu-hot"    . (spu-diff-run "hot-valias"      *spu-hot*    12 0))
              ("spu-qshift" . (spu-diff-run "qshifts"         *spu-qshift*  9 0))
-             ("spu-fp"     . (spu-diff-run "sp-float"        *spu-fp*     10 3))
+             ("spu-fp"     . (spu-diff-run "sp-float"        *spu-fp*      9 3))
              ("ppu-vmx"    . (ppu-diff-run "vmx-fp-scalar"   *ppu-vmx*    20))
              ("ppu-new"    . (ppu-diff-run "int-fsel-vmxfp"  *ppu-new*    26))))
          (groups
