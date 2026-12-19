@@ -659,13 +659,6 @@ int32_t CTIL_N(host_file_chmod_exec)(uint32_t path, uint32_t len)
 	return 0;
 }
 
-int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
-{
-	(void)path, (void)len, (void)index, (void)name, (void)max;
-	REFUSE("directory entries (host_file_dirent)");
-	return -1;
-}
-
 int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index)
 {
 	(void)path, (void)len, (void)index;
@@ -1318,7 +1311,7 @@ static void fs_unrecord(const struct fs_name *n)
 #define LS_MAX 256
 static struct {
 	char dir[FS_PATH]; /* "": none kept */
-	uint32_t n, used;
+	uint32_t n, used, host;
 	uint16_t at[LS_MAX];
 	uint8_t isdir[LS_MAX];
 	char pool[16384];
@@ -1353,6 +1346,22 @@ static int ls_add(const char *real, int isdir)
 	return 0;
 }
 
+static void ls_sort(void)
+{
+	uint32_t i, j;
+	/* by name (an insertion sort: a directory is small) */
+	for (i = 1; i < ls.n; i++) {
+		uint16_t a = ls.at[i];
+		uint8_t d = ls.isdir[i];
+		for (j = i; j > 0 && strcmp(ls.pool + ls.at[j - 1], ls.pool + a) > 0; j--) {
+			ls.at[j] = ls.at[j - 1];
+			ls.isdir[j] = ls.isdir[j - 1];
+		}
+		ls.at[j] = a;
+		ls.isdir[j] = d;
+	}
+}
+
 /* the DOS directory DIR's entries, by their guest names in byte order, kept in ls: what is in
  * it (not the list, nor the root's ~FAR) and its far directories */
 static void ls_build(const char *dir)
@@ -1360,10 +1369,11 @@ static void ls_build(const char *dir)
 	char p[FS_PATH], real[256];
 	struct fs_find f;
 	unsigned s = lst_load(dir);
-	uint32_t i, j;
+	uint32_t i;
 	int ok, root = !strcmp(dir, fs_root());
 	int32_t at;
 	ls.n = ls.used = 0;
+	ls.host = 0;
 	strcpy(ls.dir, dir);
 	if (fs_join(p, dir, "*.*") < 0)
 		return;
@@ -1388,17 +1398,7 @@ static void ls_build(const char *dir)
 		}
 		at = e ? (int32_t)(e - lst[s].text) + 1 : (int32_t)lst[s].n;
 	}
-	/* by name (an insertion sort: a directory is small) */
-	for (i = 1; i < ls.n; i++) {
-		uint16_t a = ls.at[i];
-		uint8_t d = ls.isdir[i];
-		for (j = i; j > 0 && strcmp(ls.pool + ls.at[j - 1], ls.pool + a) > 0; j--) {
-			ls.at[j] = ls.at[j - 1];
-			ls.isdir[j] = ls.isdir[j - 1];
-		}
-		ls.at[j] = a;
-		ls.isdir[j] = d;
-	}
+	ls_sort();
 }
 
 /* the DOS directory P empty (no entry, no far directory), but for its list (which goes) -> 1 */
@@ -1652,20 +1652,10 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 	return fs_record(b) < 0 ? FS_EIO : 0;
 }
 
-int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+static int32_t ls_entry(uint32_t index, uint32_t name, uint32_t max)
 {
-	struct fs_find f;
 	uint32_t k, i;
 	const char *e;
-	if (fs_resolve(path, len, &fs_a) < 0)
-		return FS_EINVAL;
-	if (!ls.dir[0] || strcmp(ls.dir, fs_a.path)) {
-		if (!fs_first(fs_a.path, &f))
-			return FS_ENOENT;
-		if (!fs_isdir(&f))
-			return FS_ENOTDIR;
-		ls_build(fs_a.path);
-	}
 	if (index >= ls.n)
 		return FS_ENOENT;
 	e = ls.pool + ls.at[index];
@@ -1675,6 +1665,53 @@ int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint
 	for (i = 0; i < k; i++)
 		*CTIL_N(mem_at)((uint32_t)(name + i)) = (uint8_t)e[i];
 	return (int32_t)k + (ls.isdir[index] ? 0x10000 : 0);
+}
+
+/* Host paths use DOS names directly, outside the guest alias map. A new
+ * enumeration refreshes the shared bounded listing even at the same path. */
+int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+{
+	char dir[FS_PATH], pattern[FS_PATH];
+	struct fs_find f;
+	uint32_t i;
+	int ok;
+	if (!len || !guest_string(path, len, dir, sizeof dir))
+		return FS_EINVAL;
+	for (i = 0; i < len; i++)
+		if (dir[i] == '/')
+			dir[i] = '\\';
+	if (!index || !ls.host || strcmp(ls.dir, dir)) {
+		if (len + 5 > sizeof pattern)
+			return FS_EINVAL;
+		strcpy(pattern, dir);
+		strcpy(pattern + len, dir[len - 1] == '\\' ? "*.*" : "\\*.*");
+		ls.n = ls.used = 0;
+		ls.host = 1;
+		strcpy(ls.dir, dir);
+		for (ok = fs_first(pattern, &f); ok; ok = fs_next(&f)) {
+			if (!strcmp(f.name, ".") || !strcmp(f.name, ".."))
+				continue;
+			if (ls_add(f.name, fs_isdir(&f)) < 0)
+				break;
+		}
+		ls_sort();
+	}
+	return ls_entry(index, name, max);
+}
+
+int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+{
+	struct fs_find f;
+	if (fs_resolve(path, len, &fs_a) < 0)
+		return FS_EINVAL;
+	if (ls.host || !ls.dir[0] || strcmp(ls.dir, fs_a.path)) {
+		if (!fs_first(fs_a.path, &f))
+			return FS_ENOENT;
+		if (!fs_isdir(&f))
+			return FS_ENOTDIR;
+		ls_build(fs_a.path);
+	}
+	return ls_entry(index, name, max);
 }
 
 /* a DOS date and time (local, taken as UTC) in seconds since the Unix epoch: the days by

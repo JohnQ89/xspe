@@ -924,6 +924,7 @@ unset(CMAKE_REQUIRED_LINK_OPTIONS)
 foreach(area
         lib
         audio
+        gui
         ${xspe_test_areas}
         ${xspe_present_tests}
         ${xspe_ps3_tests}

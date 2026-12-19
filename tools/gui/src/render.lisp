@@ -1,0 +1,53 @@
+;;;; Draw commands in a 1000 by 1000 logical viewport. Text lives until the next event.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :gui.xmb)
+
+(defun row-count (ui)
+  (declare (type xmb ui))
+  (cond ((= (ui-panel ui) 2) (+ 2 (ui-entries ui)))
+        ((= (ui-panel ui) 1) (+ 1 (ui-folders ui)))
+        ((= (ui-category ui) 5) 2)
+        (t 1)))
+
+(defun first-row (ui)
+  (declare (type xmb ui))
+  (if (> (ui-row ui) 8) (- (ui-row ui) 7) 1))
+
+(defun row-label (ui row)
+  (declare (type xmb ui) (type u32 row))
+  (cond ((= (ui-panel ui) 2)
+         (slot-address ui (if (<= row 2) (+ 12 row) (+ 29 row))))
+        ((= (ui-panel ui) 1)
+         (if (= row 1) (slot-address ui 12) (folder-at ui (- row 1))))
+        ((= (ui-category ui) 5) (slot-address ui (if (= row 1) 9 15)))
+        ((= (ui-category ui) 1) (slot-address ui 9))
+        (t (slot-address ui (+ 17 (ui-category ui))))))
+
+(defun draw-label (ui text x y style)
+  (declare (type xmb ui) (type u32 text x y style))
+  (when (< (ui-count ui) 24)
+    (let ((i (+ 1 (ui-count ui))))
+      (setf (aref (ui-text ui) i) text (aref (ui-x ui) i) x
+            (aref (ui-y ui) i) y (aref (ui-style ui) i) style (ui-count ui) i))))
+
+(defun draw-frame (ui)
+  (declare (type xmb ui))
+  (let ((pixels (host-win-get 0 win-pixels)))
+    (setf (ui-width ui) (ldb (byte 16 0) pixels) (ui-height ui) (ldb (byte 16 16) pixels)
+          (ui-count ui) 0))
+  ;; Styles: ordinary, selected, heading, warning.
+  (dotimes (i 5)
+    (draw-label ui (slot-address ui (+ 4 i)) (+ 20 (* i 200)) 50
+                (if (= (+ i 1) (ui-category ui)) 2 1)))
+  (when (/= 0 (ui-panel ui))
+    (draw-label ui (slot-address ui 10) 20 150 3)
+    (draw-label ui (slot-address ui (if (= 2 (ui-panel ui)) 2 9)) 190 150 3))
+  (dotimes (i 8)
+    (let ((row (+ (first-row ui) i)))
+      (when (<= row (row-count ui))
+        (draw-label ui (row-label ui row) 190 (+ 240 (* 80 i)) (if (= row (ui-row ui)) 2 1)))))
+  (when (> (row-count ui) 8)
+    (draw-label ui (slot-address ui 22) 20 240 3)
+    (draw-label ui (slot-address ui 23) 20 800 3))
+  (when (/= 0 (ui-status ui)) (draw-label ui (slot-address ui (ui-status ui)) 190 930 4))
+  (ui-count ui))
