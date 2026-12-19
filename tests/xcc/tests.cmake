@@ -19,6 +19,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xspe_cc_test(xcc_options "-D WIDTH=3 -DFLAG -I ${cc_t}/inc --tree" options.c)
     # the POSIX declarations of ctil's unix path: each call a name no file defines
     xspe_cc_test(xcc_posix "-k --bitcode" posix.c)
+    add_test(NAME xcc_posix_resolute
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_posix_resolute -P ${cc_t}/posix_resolute.cmake)
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs i386-sysv)
         string(REPLACE "-" "_" cc_target_id ${target})
         xspe_cc_test(xcc_layout_${cc_target_id} "-t ${target} --tree" layout.c)

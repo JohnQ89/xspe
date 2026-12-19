@@ -815,7 +815,7 @@ which xcc does not compile yet:
 
 | File | Where it stops | Name |
 | --- | --- | --- |
-| `tools/ctil/resolute/unix/netaddr.h` (from `unix.c`) | `EAI_AGAIN`: `<netdb.h>` is not built in | H1, B8 |
+| `tools/ctil/resolute/unix/netaddr.h` (from `unix.c`) | `<netdb.h>` and BSD socket headers are now built in (`xcc_posix_resolute`); the link still needs the C library's resolver/socket calls | B8 |
 | `tools/ctil/resolute/unix/pipewire.h` (from `unix.c`), `sdl3/sdl3.c`, `vulkan/pipeline_record.h` | the headers of PipeWire, SDL 3 and Vulkan, which the configure found on the disk and xcc does not read | H1, K1 |
 
 `unix.c` stopped first at `#include CTIL_HOSTISA_TABLE`: xcc now takes an
