@@ -67,9 +67,11 @@
 ;;;;   with no class supported, NEA. Polled 0 is INVALID FIELD IN CDB, said
 ;;;;   once.
 ;;;; - MODE SELECT (10) ([MMC5] 6.12, [SPC3] 6.7-6.8): SP is INVALID FIELD
-;;;;   IN CDB (no saved pages). PF 0 (a vendor specific list) is taken,
-;;;;   then INVALID FIELD IN PARAMETER LIST, said once with its first 24
-;;;;   bytes ([SPC3] 6.7 item b). A list over the buffer's 2048 bytes PARAMETER LIST LENGTH
+;;;;   IN CDB (no saved pages). PF 0 (a vendor specific list) is taken: a
+;;;;   machine's drive may take one vendor page in it, of a set code and
+;;;;   length (ATA-SET-VENDOR-PAGE), and keep its bytes (said once); any
+;;;;   other PF 0 list is INVALID FIELD IN PARAMETER LIST, said once with its
+;;;;   first 24 bytes ([SPC3] 6.7 item b). A list over the buffer's 2048 bytes PARAMETER LIST LENGTH
 ;;;;   ERROR, said once. The list comes from the host (PIO or DMA, as the
 ;;;;   data to the host goes, interrupt reason 00h), then [MMC5] 7.2: the
 ;;;;   header's Block Descriptor Length must be 0 (else INVALID FIELD IN
@@ -385,6 +387,14 @@
           (t (packet-out c d n))))
   nil)
 
+(defun vendor-page-p (d n)
+  "the PF 0 list of N bytes is the header (its Block Descriptor Length 0) and the drive's vendor page alone, of its
+   length (ATA-SET-VENDOR-PAGE)"
+  (declare (type atad d) (type u32 n))
+  (and (/= (ad-vpage d) 0) (= n (+ 10 (ad-vlen d)))
+       (= (buf-get d 6) 0) (= (buf-get d 7) 0)
+       (= (logand (buf-get d 8) #x3F) (ad-vpage d)) (= (buf-get d 9) (ad-vlen d))))
+
 (defun mode-select-data (c d)
   "MODE SELECT (10)'s parameter list, its LEFT moved ([MMC5] 7.2): the header (8 bytes, the Block Descriptor Length
    0, 7.2.1), then the pages (7.2.3). A list that cuts the header or a page is PARAMETER LIST LENGTH ERROR ([SPC3]
@@ -394,6 +404,12 @@
   (let ((n (cdb16 d 7)))
     (declare (type u32 n))
     (cond ((= n 0) (packet-good c d))
+          ((and (not (logbitp 4 (cdb d 1))) (vendor-page-p d n))
+           (dotimes (k (ad-vlen d)) (setf (aref (ad-vkept d) k) (buf-get d (+ 10 k))))
+           (dev-refuse c +rf-mode-vendor+ "atapi: MODE SELECT (10) with PF 0 sets the drive's vendor page "
+                       (hex (ad-vpage d) 2) "h: its " (udec (ad-vlen d)) " bytes kept, their effect not described;"
+                       " later ones not said")
+           (packet-good c d))
           ((not (logbitp 4 (cdb d 1)))                 ; PF 0: a vendor specific list ([SPC3] 6.7)
            (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of " (udec n)
                        " bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24"

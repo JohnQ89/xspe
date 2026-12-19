@@ -182,6 +182,10 @@ ok SPC3 6.7 MODE SELECT (10) with PF 0: its list taken, DRQ, 00h, 20 bytes: 4800
 atapi: MODE SELECT (10) with PF 0 sends a vendor specific list of 20 bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST; its first 24 bytes 0000000000000000 2D06A50000000000 0000000000000000
 ok the vendor specific list refused: ILLEGAL REQUEST: 41540301
 ok its sense: INVALID FIELD IN PARAMETER LIST: 526
+atapi: MODE SELECT (10) with PF 0 sets the drive's vendor page 2Eh: its 10 bytes kept, their effect not described; later ones not said
+ok ATA-SET-VENDOR-PAGE 2Eh of 10: a PF 0 list of it taken, GOOD: 40000301
+ok page 2Eh of 6 bytes, not its length: ILLEGAL REQUEST: 41540301
+ok page 2Dh, not the drive's: ILLEGAL REQUEST: 41540301
 ok SPC3 6.7 a parameter list length of 0: no data, GOOD: 40000301
 ok 8.23 MODE SELECT (10): DRQ, data to the device (00h), 8 bytes, INTRQ: 4800000801
 ok MMC5 7.2.1 the header alone: GOOD: 40000301

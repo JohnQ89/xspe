@@ -184,6 +184,7 @@
 (defconstant +rf-mode-pf+ 20)
 (defconstant +rf-mode-long+ 21)
 (defconstant +rf-mode-page+ 22)
+(defconstant +rf-mode-vendor+ 23)
 
 (defstruct (atad (:conc-name ad-))
   (kind 0 :type u32)                       ; +ata-none+, +ata-disk+, +ata-drive+
@@ -227,6 +228,10 @@
   (dma 0 :type u32)                        ; 1: the PACKET command's data by DMA
   (bcl 0 :type u32)                        ; the byte count limit
   (bcl0 0 :type u32)                       ; IDENTIFY PACKET DEVICE word 125: the limit a limit of 0 takes, 0 none
+  (vpage 0 :type u32)                      ; the vendor page a PF 0 MODE SELECT list may hold, 0 none (atapi.lisp)
+  (vlen 0 :type u32)                       ; its page length
+  (vkept (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))   ; its parameters, as the last list sent them
   (sense 0 :type u32) (asc 0 :type u32) (ascq 0 :type u32)
   (ua 0 :type u32)                         ; a unit attention's ASC pending, 0 none
   (prevent 0 :type u32)                    ; 1: medium removal prevented
@@ -441,6 +446,15 @@
    first command and kept across resets"
   (declare (type ata c) (type u32 u n))
   (setf (ad-bcl0 (dv c u)) (logand n #xFFFE))
+  nil)
+
+(defun ata-set-vendor-page (c u page len)
+  "the drive at unit U takes vendor page PAGE (1-3Fh) of LEN parameter bytes (at most 16) in a MODE SELECT (10) list
+   with PF 0, and keeps its parameters; 0 (the default) refuses each PF 0 list. A machine's drive model, kept across
+   resets"
+  (declare (type ata c) (type u32 u page len))
+  (let ((d (dv c u)))
+    (setf (ad-vpage d) (logand page #x3F) (ad-vlen d) (min len 16)))
   nil)
 
 (defun ata-set-overlay (c u base)

@@ -446,7 +446,11 @@
     ;; LV1 4.84 sends each PACKET command by PIO with a byte count limit of 0 (Features 00h, LBA Mid and High
     ;; 00h, no PRD table: seen in a run), so the PS3's drive takes a limit of 0 ([ATA6] 8.16.46). Its word 125
     ;; value FFFEh, the largest even limit, is a guess *(unverified)*: no source gives the drive's identify data
-    (dev.storage.ata:ata-set-bcl0 *pa-ata0* 0 #xFFFE))
+    (dev.storage.ata:ata-set-bcl0 *pa-ata0* 0 #xFFFE)
+    ;; LV1 4.84 sends MODE SELECT (10) with PF 0: the header and vendor page 2Eh of 10 bytes, 00 01 00 00 00 05 00
+    ;; 00 00 00 (seen in a run). The maintainer's own investigation names it a vendor specific LOG SENSE setting,
+    ;; uncited *(unverified)*: the drive takes it and keeps its bytes, with no effect described
+    (dev.storage.ata:ata-set-vendor-page *pa-ata0* 0 #x2E 10))
   (unless (= *opt-hdd* +patac-no-arg+)
     (let* ((p (stage-alloc 4096)) (n (host-arg *opt-hdd* p 4000)))
       (declare (type u32 p) (type (signed-byte 32) n))
