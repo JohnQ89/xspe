@@ -127,14 +127,12 @@
     (find '(:place (isa.mips:mips-ldr cpu)) (mips-writes insn) :key #'car :test #'equal))
 
   (defun mips-branch-info (insn)
-    "for a branch or jump whose target is static in a block: (:cond C
-     :target V :links ((field-or-number . value) ...) :likely L), C the
-     condition (t: always), V the target address and the link values as
-     expressions of the fields and of the pc the model's semantics read
-     ((mips-npc cpu) on the VR4300, (mips-pc cpu) on the R3000A), L true
-     for a likely branch (NULLIFY); nil for any other instruction. The
-     target is the VR4300's 64-bit address (its VR4300-PC-TARGET's
-     argument), or what the R3000A writes to nnpc, a 32-bit one"
+    "for a branch or jump whose target is static in a block: (:cond C :target V :links ((field-or-number
+     . value) ...) :likely L), C the condition (t: always), V the target address and the link values as
+     expressions of the fields and of the pc the model's semantics read ((mips-npc cpu) on the VR4300,
+     (mips-pc cpu) on the R3000A), L true for a likely branch (NULLIFY); nil for any other instruction. The
+     target is the VR4300's 64-bit address (its VR4300-PC-TARGET's argument), or what the R3000A writes to
+     nnpc, a 32-bit one"
     (multiple-value-bind (w traps) (mips-writes insn)
       (let ((jmp nil) (nnpc nil) (links nil) (likely nil) (ok (null traps)))
         (dolist (x w)
@@ -435,10 +433,10 @@
 
   (defun mips-uwidth (insn bits)
     "the leaves' widths in a host's terms: a register BITS, a register of
-     another file (:rf FILE f) its file's, a field its own"
+     another file (:rf FILE f) or a slot (:slot FILE) its file's, a field its own"
     (lambda (x)
       (cond ((and (consp x) (eq (car x) :reg)) bits)
-            ((and (consp x) (eq (car x) :rf) (symbolp (second x))) (mips-file-width (second x) (insn-isa insn)))
+            ((and (consp x) (member (car x) '(:rf :slot)) (symbolp (second x))) (mips-file-width (second x) (insn-isa insn)))
             ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
             (t nil))))
 
@@ -671,11 +669,12 @@
     (some (lambda (v) (not (mips-noop-variant-p v))) (second row)))
 
   (defun mips-rec-branch-writes (key insn)
-    "the write of a conditional branch's condition in host KEY's terms:
-     ((:slot nnpc 32) . (b2i COND)), nil for another instruction"
+    "the write of a conditional branch's condition in host KEY's terms: ((:slot nnpc 32) . (b2i COND)), a
+     register's field (COP1's C) its state slot's bits (GUEST-STATE-VIEW); nil for another instruction"
     (let ((info (mips-branch-info insn)))
       (when (and info (not (eq (getf info :cond) t)))
-        (let ((c (funcall (mips-rec-host key (insn-isa insn) :cond) insn (getf info :cond))))
+        (let ((c (funcall (mips-rec-host key (insn-isa insn) :cond) insn
+                          (guest-state-view (insn-isa insn) (getf info :cond)))))
           (when c (list (cons (list :slot 'nnpc 32) c)))))))
 
   (defun mips-rec-branch-variants (key guest)
@@ -814,7 +813,7 @@
                                 (setq x (subst v (list :reg dest) x :test #'equal)))
                               (prove-same (funcall want target)
                                           `(wrap ,(if (eq (car target) :slot) (third target) w) ,x)
-                                          :fields fields :assume assume :isa guest)))
+                                          :fields fields :slots (guest-slots guest) :assume assume :isa guest)))
                 unless (eq (car r) :proved) return r)
           (list :proved))))
 
@@ -919,7 +918,8 @@
     (loop for (name variants) in rows
           for insn = (find-insn guest name)
           for want = (let ((*field-widths* (mips-field-widths insn)))
-                       (sublis (mips-rec-view key insn) `(b2i ,(getf (mips-branch-info insn) :cond)) :test #'equal))
+                       (sublis (mips-rec-view key insn)
+                               `(b2i ,(guest-state-view guest (getf (mips-branch-info insn) :cond))) :test #'equal))
           when variants
             collect (multiple-value-bind (r us)
                         (timed (mips-rec-prove-writes key guest insn (third (first variants))
