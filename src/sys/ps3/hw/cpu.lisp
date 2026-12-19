@@ -212,6 +212,40 @@
          " " (hex (aref (ppu-gpr c) (+ (* r 4) 2)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 3)) 16)))
   nil)
 
+(declaim (type u32 *ux-path* *ux-calls*))
+(defparameter *ux-path* 0)                   ; a staged copy of an open's path
+(defparameter *ux-calls* 0)
+
+(defun translated-byte (c ea)
+  "the byte at EA through thread C's data translation, or 0 when the load would fault; the pending exception kept"
+  (declare (type ppu c) (type u64 ea))
+  (let* ((e (ppu-exc c)) (pa (isa.ppc::ppc64-translate c ea isa.ppc::+acc-load+)))
+    (declare (type u64 pa))
+    (setf (ppu-exc c) e)
+    (if (= pa isa.ppc::+ppc64-fault+) 0 (phys-read pa 1))))
+
+(defun say-ux-call (k c)
+  "an LV1 process's system call (sc in problem state with MSR[HV]): its number (r11) and r3 to r5, an open's path
+   ([PSDEVHV] \"UX System call table\": 7 open, 8 close, 9 read, 10 write, 15 brk, 28 and 29 map and unmap pages);
+   the first 256 at --log 2"
+  (declare (type u32 k) (type ppu c))
+  (setq *ux-calls* (+ *ux-calls* 1))
+  (when (<= *ux-calls* 256)
+    (say 2 "ps3: thread " (udec k) " process call " (udec (aref (ppu-gpr c) 11)) " at " (hex (ppu-pc c) 8) " r3 "
+         (hex (aref (ppu-gpr c) 3) 16) " r4 " (hex (aref (ppu-gpr c) 4) 16) " r5 " (hex (aref (ppu-gpr c) 5) 16))
+    (when (= (aref (ppu-gpr c) 11) 7)
+      (when (= *ux-path* 0) (setq *ux-path* (stage-alloc 64)))
+      (let ((n 0))
+        (declare (type u32 n))
+        (loop
+          (let ((b (translated-byte c (+ (aref (ppu-gpr c) 3) n))))
+            (declare (type u32 b))
+            (when (or (= b 0) (>= n 63)) (return))
+            (mem-write 8 (+ *ux-path* n) b)
+            (setq n (+ n 1))))
+        (say 2 "ps3:   open's path: " (text *ux-path* n)))))
+  nil)
+
 (defun translated-insn (c)
   "the instruction at thread C's PC read through its translation, or FFFFFFFF when the fetch would fault; the
    pending exception kept"
@@ -254,6 +288,8 @@
       (when (= (aref *running* k) 0) (return +cpu-go+))
       (unless (= (ppu-exc c) 0)
         (setq *faults* (+ *faults* 1))
+        (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
+          (say-ux-call k c))
         (when (<= *faults* 32)
           ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
           (if (logbitp 5 (ppu-msr c))
