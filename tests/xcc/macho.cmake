@@ -141,3 +141,55 @@ if(CBCAOT_RV64)
         message(FATAL_ERROR "expected cbcaot_rv64 --macho to be refused (rc=${rc}):\n${out}${err}")
     endif()
 endif()
+
+# 6. xcc -t x86_64-darwin / aarch64-darwin link driver forwarding (--format=macho) via stub
+if(STUB)
+    execute_process(COMMAND "${XCC}" -t x86_64-darwin --cbcaot "${STUB}" --libc-dir "${SRC}/tools/xcc/libc"
+        "${SRC}/tests/xcc/hello.c" -o "${OUT}/drv_stub_x64"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc -t x86_64-darwin link via stub failed (${rc}):\n${out}${err}")
+    endif()
+    file(READ "${OUT}/drv_stub_x64.cpu" drv_x64_args)
+    if(NOT drv_x64_args MATCHES "--format=macho")
+        message(FATAL_ERROR "xcc -t x86_64-darwin did not forward --format=macho (got: ${drv_x64_args})")
+    endif()
+
+    execute_process(COMMAND "${XCC}" -t aarch64-darwin --cbcaot-a64 "${STUB}" --libc-dir "${SRC}/tools/xcc/libc"
+        "${SRC}/tests/xcc/hello.c" -o "${OUT}/drv_stub_a64"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc -t aarch64-darwin link via stub failed (${rc}):\n${out}${err}")
+    endif()
+    file(READ "${OUT}/drv_stub_a64.cpu" drv_a64_args)
+    if(NOT drv_a64_args MATCHES "--format=macho")
+        message(FATAL_ERROR "xcc -t aarch64-darwin did not forward --format=macho (got: ${drv_a64_args})")
+    endif()
+endif()
+
+# 7. End-to-end xcc -t x86_64-darwin / aarch64-darwin -o OUT exec.c (real cbcaot / cbcaot_a64)
+set(drv_bin_x64 "${OUT}/drv_exec_x64.macho")
+execute_process(COMMAND "${XCC}" -t x86_64-darwin --cbcaot "${CBCAOT}" --libc-dir "${SRC}/tools/xcc/libc"
+    "${SRC}/tests/xcc/exec.c" -o "${drv_bin_x64}"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -t x86_64-darwin -o exec.c failed (${rc}):\n${out}${err}")
+endif()
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/macho.py" "${drv_bin_x64}" x86_64 ${verify_extra}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "macho.py xcc -t x86_64-darwin verification failed (${rc}):\n${out}${err}")
+endif()
+
+set(drv_bin_a64 "${OUT}/drv_exec_a64.macho")
+execute_process(COMMAND "${XCC}" -t aarch64-darwin --cbcaot-a64 "${CBCAOT_A64}" --libc-dir "${SRC}/tools/xcc/libc"
+    "${SRC}/tests/xcc/exec.c" -o "${drv_bin_a64}"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -t aarch64-darwin -o exec.c failed (${rc}):\n${out}${err}")
+endif()
+execute_process(COMMAND "${PYTHON}" "${SRC}/tests/xcc/macho.py" "${drv_bin_a64}" arm64 ${verify_extra}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "macho.py xcc -t aarch64-darwin verification failed (${rc}):\n${out}${err}")
+endif()

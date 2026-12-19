@@ -453,13 +453,14 @@
   (declare (type (unsigned-byte 32) march tg))
   (cpu-clear)
   (block resolve
-    (when (= tg +tg-aarch64+)
+    (when (tg-aarch64-p tg)
       ;; Q2: cbcaot_a64 lowers for the ARMv8.0-A baseline
       (when (or (st-is march "native") (st-is march "armv8-a"))
         (setf (cpu native) (if (st-is march "native") 1 0) (cpu name) (st-lit "armv8-a"))
         (return-from resolve 1))
       (msg-lit "-march=") (msg-st march)
-      (msg-lit ": for aarch64-aapcs, xcc takes native and armv8-a (cbcaot_a64 lowers for ARMv8.0)")
+      (msg-lit ": for ") (msg-target-name tg)
+      (msg-lit ", xcc takes native and armv8-a (cbcaot_a64 lowers for ARMv8.0)")
       (return-from resolve 0))
     (when (= (tg-x86 tg) 0)
       (msg-lit "-march=") (msg-st march) (msg-lit ": xcc knows the CPUs of the x86 and AArch64 targets only, and the target is ")
@@ -571,7 +572,7 @@
 (defun cpu-defines (tg)
   "the macros of *cpu* (GCC's names) as #define lines after (CPU DEFS) (cpu.c's cc_cpu_defines)"
   (declare (type (unsigned-byte 32) tg))
-  (when (= tg +tg-aarch64+)
+  (when (tg-aarch64-p tg)
     ;; ARMv8.0-A baseline macros (GCC 16 / ARM ACLE for -march=armv8-a)
     (cd-lit "#define __AARCH64EL__ 1
 #define __ARM_64BIT_STATE 1

@@ -14,7 +14,11 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|
 endif()
 set(cbcaot_host_a64 OFF)
 set(cbcaot_host_rv64 OFF)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+if(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES "^(x86_64|amd64)$")
+    set(cbcaot_host_a64 OFF)
+elseif(APPLE AND CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|aarch64)$")
+    set(cbcaot_host_a64 ON)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
     set(cbcaot_host_a64 ON)
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
     set(cbcaot_host_rv64 ON)
@@ -128,13 +132,20 @@ add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${xspe_rt}/un
 add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c runtime.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c
     ${xspe_rt}/unix/oss.c)
 set_target_properties(cbcaot_exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${cbcaot_gen})
-execute_process(COMMAND ${CMAKE_C_COMPILER} -Wl,--version OUTPUT_VARIABLE cbcaot_host_ld ERROR_VARIABLE cbcaot_host_ld)
-if(cbcaot_host_ld MATCHES "LLD")
-    set(cbcaot_exe_base -Wl,--image-base=0x70000000)
+if(APPLE)
+    # macOS has no static libSystem and Apple ld64 does not take -Ttext-segment: build cbcaot_exe as a dynamic
+    # Mach-O executable with exported runtime symbols, alongside libcbcaot_lib.dylib (CBCAOT_SHARED) for
+    # Mach-O binaries written by cbcaot/cbcaot_a64 --macho (N5).
+    target_link_options(cbcaot_exe PRIVATE -Wl,-export_dynamic)
 else()
-    set(cbcaot_exe_base -Wl,-Ttext-segment=0x70000000)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -Wl,--version OUTPUT_VARIABLE cbcaot_host_ld ERROR_VARIABLE cbcaot_host_ld)
+    if(cbcaot_host_ld MATCHES "LLD")
+        set(cbcaot_exe_base -Wl,--image-base=0x70000000)
+    else()
+        set(cbcaot_exe_base -Wl,-Ttext-segment=0x70000000)
+    endif()
+    target_link_options(cbcaot_exe PRIVATE -static -no-pie ${cbcaot_exe_base})
 endif()
-target_link_options(cbcaot_exe PRIVATE -static -no-pie ${cbcaot_exe_base})
 set(cbcaot_prefix_cbcaot_exe aot)
 find_package(Threads REQUIRED)
 foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib cbcaot_exe)
@@ -171,7 +182,26 @@ add_custom_target(cbcaot_bench
     COMMENT "cbcaot: bench/*.c by cc -O2, gcc -O2 and xcc + cbcaot"
     USES_TERMINAL
     VERBATIM)
-if(cbcaot_host_a64)
+if(APPLE)
+    # libcbcaot_lib.dylib: shared runtime for cbcaot/cbcaot_a64 --macho executables on macOS (N5)
+    add_library(cbcaot_lib_macos SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
+        ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)
+    set_target_properties(cbcaot_lib_macos PROPERTIES OUTPUT_NAME cbcaot_lib
+        LIBRARY_OUTPUT_DIRECTORY ${cbcaot_gen}
+        INSTALL_NAME_DIR "@loader_path"
+        BUILD_WITH_INSTALL_NAME_DIR ON)
+    target_compile_definitions(cbcaot_lib_macos PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
+        CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_SHARED)
+    target_include_directories(cbcaot_lib_macos PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(cbcaot_lib_macos PRIVATE ${XSPE_HOST_C_FLAGS})
+    target_link_libraries(cbcaot_lib_macos PRIVATE m Threads::Threads)
+    if(cbcaot_host_a64)
+        add_dependencies(cbcaot_a64 cbcaot_exe cbcaot_lib_macos)
+    else()
+        add_dependencies(cbcaot cbcaot_exe cbcaot_lib_macos)
+    endif()
+elseif(cbcaot_host_a64)
     # libcbcaot_lib_a64.so: shared runtime for cbcaot_a64 --shared on native AArch64 hosts (N2b/N2c)
     add_library(cbcaot_lib_a64 SHARED ${cbcaot_gen}/cbcaot_rt.c runtime.c unix-shared.c
         ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c)

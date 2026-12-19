@@ -364,6 +364,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             if(cc_llvm_readobj)
                 list(APPEND cc_macho_args "-DREADOBJ=${cc_llvm_readobj}")
             endif()
+            if(NOT WIN32)
+                list(APPEND cc_macho_args "-DSTUB=${cc_t}/cbcstub.sh")
+            endif()
             add_test(NAME xcc_macho
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                     -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64> ${cc_macho_args} -DPYTHON=${Python3_EXECUTABLE}

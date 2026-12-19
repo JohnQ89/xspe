@@ -544,7 +544,7 @@
     (when (= (mn has-cpu) 1)
       (out-lit " march=")
       (cond ((/= (mn march-given) 0) (out-st (mn march-given)))
-            ((= (mn tg) +tg-aarch64+) (out-lit "armv8-a"))
+            ((tg-aarch64-p (mn tg)) (out-lit "armv8-a"))
             (t (out-lit "x86-64"))))
     (when (/= (mn mtune-given) 0) (out-lit " mtune=") (out-st (mn mtune-given)))
     (if (= (mn debug-info) 1) (out-lit " g") nil)
@@ -808,7 +808,7 @@
            (out-lit "  -march=                     ") (out-byte 9) (out-byte 9) (out-st (cpu name)) (out-byte 10)
            (out-lit "  -mtune=                     ") (out-byte 9) (out-byte 9)
            (out-st (tune-resolve (mn mtune-given) (model-isa tg))) (out-byte 10))
-          ((= tg +tg-aarch64+)
+          ((tg-aarch64-p tg)
            (out-lit "  -march=                     ") (out-byte 9) (out-byte 9) (out-st (cpu name)) (out-byte 10)
            (out-lit "  -mtune=                     ") (out-byte 9) (out-byte 9)
            (out-st (tune-resolve (mn mtune-given) (model-isa tg))) (out-byte 10))
@@ -999,8 +999,9 @@
   (declare (type (unsigned-byte 32) image out a64))
   (let ((cb (if (= a64 1) (mn cbcaot-a64) (mn cbcaot)))
         (win64 (if (= (mn tg) +tg-x86-64-win64+) 1 0))
+        (darwin (if (tg-darwin-p (mn tg)) 1 0))
         (rt 0))
-    (declare (type (unsigned-byte 32) cb win64 rt))
+    (declare (type (unsigned-byte 32) cb win64 darwin rt))
     (when (= (st-length cb) 0)
       (let ((d (if (= a64 1) (st-setting "cbcaot-a64") (st-setting "cbcaot"))))
         (declare (type (unsigned-byte 32) d))
@@ -1012,7 +1013,8 @@
         (declare (type (unsigned-byte 32) b))
         (when (/= b 0)
           (setq cb b
-                rt (cond ((= a64 1) (cc-beside "cbcaot_exe_a64"))
+                rt (cond ((= darwin 1) 0)
+                         ((= a64 1) (cc-beside "cbcaot_exe_a64"))
                          ((= win64 1)
                           (let ((w (cc-beside "cbcaot_exe_win64.exe")))
                             (declare (type (unsigned-byte 32) w))
@@ -1022,7 +1024,7 @@
       (let ((b (cc-beside "libcbcaot_a64.so")))
         (declare (type (unsigned-byte 32) b))
         (when (/= b 0)
-          (setq cb b rt (cc-beside "libcbcaot_exe_a64.so")))))
+          (setq cb b rt (if (= darwin 1) 0 (cc-beside "libcbcaot_exe_a64.so"))))))
     (when (= (st-length cb) 0)
       (msg-lit "xcc: the link of ") (msg-st out) (msg-lit " needs ")
       (if (= a64 1) (msg-lit "cbcaot_a64") (msg-lit "cbcaot"))
@@ -1035,6 +1037,8 @@
       (setq pos (exec-arg-push pos cb))
       (when (= win64 1)
         (setq pos (exec-arg-push pos (st-lit "--format=coff"))))
+      (when (= darwin 1)
+        (setq pos (exec-arg-push pos (st-lit "--format=macho"))))
       (when (= a64 0)
         (let ((b (st-begin)))
           (declare (type (unsigned-byte 32) b))
@@ -1224,9 +1228,10 @@
   (write-msg))
 
 (defun link-target-p (tg)
-  "is TG a target whose executables the link writes (main.c's cc_link_target): x86-64 (SysV/Win64) or aarch64-aapcs"
+  "is TG a target whose executables the link writes (main.c's cc_link_target): x86-64 (SysV/Win64/Darwin) or AArch64 (AAPCS64/Darwin)"
   (declare (type (unsigned-byte 32) tg))
-  (or (= tg +tg-x86-64+) (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+)))
+  (or (= tg +tg-x86-64+) (= tg +tg-x86-64-win64+) (= tg +tg-x86-64-darwin+)
+      (= tg +tg-aarch64+) (= tg +tg-aarch64-darwin+)))
 
 (defun parse-os-name (h from)
   "OS name in string H from byte FROM -> 0 (none), 1 (linux), 2 (apple), 3 (win32), or #xFFFFFFFF"
@@ -1545,12 +1550,12 @@
         (declare (type (unsigned-byte 32) r))
         (when (/= r 0) (return-from run r))))
     ;; the CPU of an x86 or AArch64 target, or of -march (refused for another target)
-    (setf (mn has-cpu) (if (or (/= (tg-x86 (mn tg)) 0) (= (mn tg) +tg-aarch64+)) 1 0) (cpu ndefs) 0)
+    (setf (mn has-cpu) (if (or (/= (tg-x86 (mn tg)) 0) (tg-aarch64-p (mn tg))) 1 0) (cpu ndefs) 0)
     (cpu-clear)
     (when (or (= (mn has-cpu) 1) (/= (mn march-given) 0))
       (msg-lit "xcc: ")
       (when (= (cpu-resolve (cond ((/= (mn march-given) 0) (mn march-given))
-                                  ((= (mn tg) +tg-aarch64+) (st-lit "armv8-a"))
+                                  ((tg-aarch64-p (mn tg)) (st-lit "armv8-a"))
                                   (t (st-lit "x86-64")))
                             (mn tg))
                0)
@@ -1562,7 +1567,11 @@
     ;; __MACH__, __unix__), and Windows (_WIN32, and _WIN64 on 64-bit targets); not __gnu_linux__ (no glibc)
     (when (and (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
                (or (/= (tg-x86 (mn tg)) 0) (link-target-p (mn tg))))
-      (cond ((and (= (mn host-os) 1) (= (tg-elf (mn tg)) 1))
+      (cond ((and (tg-darwin-p (mn tg)) (/= (mn host-os) 0))
+             (cd-lit "#define __unix__ 1
+#define __unix 1
+"))
+            ((and (= (mn host-os) 1) (= (tg-elf (mn tg)) 1))
              (cd-lit "#define __linux__ 1
 #define __linux 1
 #define __unix__ 1

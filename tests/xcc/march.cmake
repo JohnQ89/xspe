@@ -186,14 +186,20 @@ file(WRITE ${OUT}/derived.c
     "#ifdef __powerpc64__\nint p64 = 1;\n#endif\n"
     "#ifdef __m68k__\nint m68 = 1;\n#endif\n"
     "#ifdef __sh__\nint sh4 = __SH4__;\n#endif\n"
-    "#ifdef _WIN64\nint w64 = 1;\n#endif\n")
+    "#ifdef _WIN64\nint w64 = 1;\n#endif\n"
+    "#ifdef __APPLE__\nint ap = 1;\n#else\nint ap = 0;\n#endif\n"
+    "#ifdef __MACH__\nint mh = 1;\n#else\nint mh = 0;\n#endif\n"
+    "#ifdef __ELF__\nint el = 1;\n#else\nint el = 0;\n#endif\n"
+    "#ifdef __arm64__\nint a64d = 1;\n#else\nint a64d = 0;\n#endif\n")
 foreach(c
         "riscv64-lp64d|bo = 1234|sp = 8|sl = 8|cu = 1|lp = 1|rv = 64"
         "ppc64-elf|bo = 4321|sp = 8|sl = 8|cu = 1|lp = 1|p64 = 1"
         "ppc32-eabi|bo = 4321|sp = 4|sl = 4|cu = 1|lp = 0"
         "m68k-sysv|bo = 4321|sp = 4|sl = 4|cu = 0|lp = 0|m68 = 1"
         "sh-elf|bo = 1234|sp = 4|sl = 4|cu = 0|lp = 0|sh4 = 1"
-        "x86_64-win64|bo = 1234|sp = 8|sl = 4|cu = 0|lp = 0|lx = 0|w64 = 1")
+        "x86_64-win64|bo = 1234|sp = 8|sl = 4|cu = 0|lp = 0|lx = 0|w64 = 1"
+        "x86_64-darwin|bo = 1234|sp = 8|sl = 8|cu = 0|lp = 1|lx = 0|el = 0|ap = 1|mh = 1"
+        "aarch64-darwin|bo = 1234|sp = 8|sl = 8|cu = 1|lp = 1|lx = 0|el = 0|ap = 1|mh = 1|a64d = 1")
     string(REPLACE "|" ";" parts "${c}")
     list(GET parts 0 tgt)
     list(REMOVE_AT parts 0)

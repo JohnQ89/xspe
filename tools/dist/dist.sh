@@ -5,8 +5,9 @@
 #
 #   xcc       tools/xcc, the C compiler to the C bitcode, built for the platform (xcc.exe on Windows, XCC.EXE on DOS)
 #   cbcaot, cbcaot_exe, libc   (linux-x86_64; cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so, libc on
-#             linux-arm64) xcc's link: tools/cbcaot, its runtime and xcc's C library, so that xspe makes a kit
-#             with xcc where no system C compiler is
+#             linux-arm64; cbcaot/cbcaot_a64, cbcaot_exe/cbcaot_exe_a64, libcbcaot_lib.dylib, libc on
+#             macos-x86_64/macos-arm64) xcc's link: tools/cbcaot, its runtime and xcc's C library, so that xspe
+#             makes a kit with xcc where no system C compiler is
 #   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
@@ -469,9 +470,11 @@ else
 	xcc_name=xcc$exe
 fi
 case $target in
-linux-x86_64 | macos-x86_64) xcc_tgt=x86_64-sysv ;;
+linux-x86_64) xcc_tgt=x86_64-sysv ;;
+macos-x86_64) xcc_tgt=x86_64-darwin ;;
 windows-x86_64) xcc_tgt=x86_64-win64 ;;
-linux-arm64 | macos-arm64 | android-arm64 | ios-arm64) xcc_tgt=aarch64-aapcs ;;
+linux-arm64 | android-arm64) xcc_tgt=aarch64-aapcs ;;
+macos-arm64 | ios-arm64) xcc_tgt=aarch64-darwin ;;
 dos-i386) xcc_tgt=i386-sysv ;;
 *) xcc_tgt=x86_64-sysv ;;
 esac
@@ -616,6 +619,36 @@ elif [ "$target" = linux-arm64 ]; then
 		mkdir -p "$stage/libc"
 		cp "$cbw"/xcc-a64/libc/*.c "$cbw/xcc-a64/libc/README.md" "$stage/libc/"
 	fi
+elif [ "$target" = macos-x86_64 ] || [ "$target" = macos-arm64 ]; then
+	cbw=$work/cbcaot-macos
+	gen=''
+	command -v ninja >/dev/null 2>&1 && gen='-G Ninja'
+	cb_extra=''
+	cb_tgt=cbcaot
+	cb_exe_out=cbcaot_exe
+	if [ "$target" = macos-x86_64 ]; then
+		cb_extra='-DXSPE_CPU_MODEL=x86-64-v3'
+	else
+		cb_tgt=cbcaot_a64
+		cb_exe_out=cbcaot_exe_a64
+	fi
+	echo "dist.sh: $cb_tgt (macOS $arch): configure and build in $cbw"
+	# shellcheck disable=SC2086
+	cmake -S "$tree" -B "$cbw" $gen -DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=a2600 \
+		-DXSPE_BUILD_XCC=ON -DXSPE_ENABLE_TESTING=OFF -DXSPE_GPU_MODEL=dynamic \
+		-DXSPE_WINDOW_MODEL=dynamic $cmake_args $cb_extra >"$work/cbcaot-macos.log" 2>&1 || {
+		tail -n 20 "$work/cbcaot-macos.log"
+		die "$cb_tgt: the configure failed"
+	}
+	cmake --build "$cbw" --target "$cb_tgt" cbcaot_exe cbcaot_lib_macos -j "$jobs" >>"$work/cbcaot-macos.log" 2>&1 || {
+		tail -n 20 "$work/cbcaot-macos.log"
+		die "$cb_tgt: the build failed"
+	}
+	cp "$cbw/tools/cbcaot/$cb_tgt" "$stage/$cb_tgt"
+	cp "$cbw/tools/cbcaot/cbcaot_exe" "$stage/$cb_exe_out"
+	cp "$cbw/tools/cbcaot/libcbcaot_lib.dylib" "$stage/libcbcaot_lib.dylib"
+	mkdir -p "$stage/libc"
+	cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
 fi
 
 # ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS) ----
@@ -1116,6 +1149,7 @@ fi
 [ -f cbcaot ] && items="$items cbcaot cbcaot_exe libc"
 [ -f cbcaot_a64 ] && items="$items cbcaot_a64 cbcaot_exe_a64 libc"
 [ -f libcbcaot_lib_a64.so ] && items="$items libcbcaot_lib_a64.so"
+[ -f libcbcaot_lib.dylib ] && items="$items libcbcaot_lib.dylib"
 name=xspe-$short-$target
 case $os in
 android | ios | windows | dos)

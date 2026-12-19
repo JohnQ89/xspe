@@ -25,3 +25,10 @@ xspe_cabi_target(x86_64-win64
     X86 64
     ELF OFF
     PREDEF __x86_64__ 1 __x86_64 1 __amd64__ 1 _WIN64 1 _WIN32 1)
+
+xspe_cabi_target(x86_64-darwin
+    ABI sysv-x86-64
+    DEFISA state.lisp
+    X86 64
+    ELF OFF
+    PREDEF __x86_64__ 1 __x86_64 1 __amd64__ 1 __APPLE__ 1 __MACH__ 1)

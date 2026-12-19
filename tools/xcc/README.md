@@ -960,7 +960,12 @@ that xcc links is a file of the app's data, which the app may not run
   `LC_SYMTAB`, `LC_DYSYMTAB`, `LC_LOAD_DYLINKER` (`/usr/lib/dyld`),
   `LC_LOAD_DYLIB` (`/usr/lib/libSystem.B.dylib`), `LC_BUILD_VERSION`,
   `LC_MAIN` (`_main` prologue + `CBCLINK1` link table), and an embedded
-  ad-hoc SHA-256 `LC_CODE_SIGNATURE` `CodeDirectory` superblob (`xcc_macho`).
+  ad-hoc SHA-256 `LC_CODE_SIGNATURE` `CodeDirectory` superblob; `xcc -t
+  x86_64-darwin` and `xcc -t aarch64-darwin` forward `--format=macho` to
+  `cbcaot` / `cbcaot_a64`, macOS builds provide dynamic `cbcaot_exe` and
+  `libcbcaot_lib.dylib` (`cbcaot_lib_macos`), and `tools/dist/dist.sh`
+  bundles them alongside `libc/` for `macos-x86_64` and `macos-arm64`
+  (`xcc_macho`, `xcc_march`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
   `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
   another language, the other `-W...` ... (`*refused*` in `main.lisp`), and

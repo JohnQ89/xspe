@@ -40,7 +40,17 @@ set(XCC_LISP_SRCS "${xcc_lisp}" CACHE INTERNAL "Lisp sources of tools/xcc")
 set(XCC_HOST_TARGET_INDEX "${XCC_HOST_TARGET_INDEX}" CACHE INTERNAL "Default host target index of tools/xcc")
 
 # the host OS, default target index, text room (128 MiB for large generated C such as kit.c), and build-tree paths
-set(xcc_set --set xcc-host-target=${XCC_HOST_TARGET_INDEX}
+if(APPLE)
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|aarch64)$"
+       OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$"))
+        set(xcc_host_target_arg --set xcc-host-target-name=aarch64-darwin)
+    else()
+        set(xcc_host_target_arg --set xcc-host-target-name=x86_64-darwin)
+    endif()
+else()
+    set(xcc_host_target_arg --set xcc-host-target=${XCC_HOST_TARGET_INDEX})
+endif()
+set(xcc_set ${xcc_host_target_arg}
     --set xcc-text=134217728
     --set "xcc-libc-dir=${CMAKE_CURRENT_SOURCE_DIR}/libc")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
