@@ -40,6 +40,7 @@
 #include <sys/cpuset.h>
 #endif
 #if defined(__APPLE__)
+#include <libkern/OSCacheControl.h>
 #include <mach-o/dyld.h>
 #endif
 #include <time.h>
@@ -3349,6 +3350,15 @@ static uint32_t code_resets; /* the resets so far: a cache of code in the region
 /* a reset fills the code it drops with a trap (int3 on x86-64; zeros are an undefined instruction on
  * AArch64 and RISC-V): a host thread still running there, with no stop around the reset, faults at once
  * rather than running the blocks written over it next */
+static inline void host_icache_flush(void *lo, void *hi)
+{
+#if defined(__APPLE__)
+	sys_icache_invalidate(lo, (size_t)((const char *)hi - (const char *)lo));
+#else
+	__builtin___clear_cache((char *)lo, (char *)hi);
+#endif
+}
+
 void CTIL_N(host_code_reset)(void)
 {
 	if (code_view && code_used) {
@@ -3357,7 +3367,7 @@ void CTIL_N(host_code_reset)(void)
 #else
 		memset(code_view, 0, code_used);
 #endif
-		__builtin___clear_cache((char *)code_base, (char *)(code_base + code_used));
+		host_icache_flush(code_base, code_base + code_used);
 	}
 	code_used = 0;
 	__atomic_add_fetch(&code_resets, 1, __ATOMIC_RELEASE);
@@ -3420,7 +3430,7 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 	memcpy(code_view + at, buf, len);
 	/* hosts whose instruction cache does not snoop stores (AArch64, RISC-V)
 	 * must see the new code: nothing on x86-64 (docs/isa.md, "The code cache") */
-	__builtin___clear_cache((char *)(code_base + at), (char *)(code_base + at + len));
+	host_icache_flush(code_base + at, code_base + at + len);
 	code_used = (at + len + 15) & ~(size_t)15;
 	return (uint32_t)at;
 }

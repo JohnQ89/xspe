@@ -348,5 +348,7 @@ float powf(float x, float y)
 	return (float)(odd ? -r : r);
 }
 
-/* bcmp: memcmp's equality, which compiler-generated comparisons may call */
+/* bcmp: memcmp's equality, which compiler-generated comparisons may call; DJGPP's libc provides it */
+#ifndef __DJGPP__
 int bcmp(const void *x, const void *y, size_t n) { return memcmp(x, y, n); }
+#endif

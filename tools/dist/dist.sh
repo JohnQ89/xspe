@@ -521,7 +521,12 @@ else
 		;;
 	dos)
 		xcc_rt_srcs="$xcc_rt/dos/dos.c $xcc_rt/dos/dosrt.c"
-		xcc_rt_inc="-I$xcc_rt/common -I$xcc_rt/dos -I$xcc_rt/unix"
+		xcc_rt_inc="-DCTIL_ONE_THREAD -I$xcc_rt/common -I$xcc_rt/dos -I$xcc_rt/unix"
+		xcc_rt_libs="-lm"
+		;;
+	android)
+		xcc_rt_srcs="$xcc_rt/unix/unix.c $xcc_rt/unix/media.c $xcc_rt/unix/oss.c"
+		xcc_rt_inc="-I$xcc_rt/common -I$xcc_rt/unix"
 		xcc_rt_libs="-lm"
 		;;
 	*)

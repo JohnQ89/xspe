@@ -67,6 +67,7 @@ size_t CTIL_N(wmem_soft_n);
 
 typedef PVOID (WINAPI *win32_va2_fn)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, void *, ULONG);
 typedef PVOID (WINAPI *win32_mv3_fn)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, void *, ULONG);
+typedef BOOL (WINAPI *win32_uvex_fn)(PVOID, ULONG);
 
 static uint64_t wmem_size;
 static uint64_t mem_alloc_bytes;
@@ -75,6 +76,7 @@ static int mem_has_ph;
 static int wmem_has_ph;
 static win32_va2_fn p_va2;
 static win32_mv3_fn p_mv3;
+static win32_uvex_fn p_uvex;
 static int ph_init_done;
 static SRWLOCK mem_commit_lock = SRWLOCK_INIT;
 static int CTIL_N(argc);
@@ -677,14 +679,16 @@ static int mem_ph_ready(void)
 		if (kb) {
 			FARPROC f1 = GetProcAddress(kb, "VirtualAlloc2");
 			FARPROC f2 = GetProcAddress(kb, "MapViewOfFile3");
-			if (f1 && f2) {
+			FARPROC f3 = GetProcAddress(kb, "UnmapViewOfFileEx");
+			if (f1 && f2 && f3) {
 				memcpy(&p_va2, &f1, sizeof p_va2);
 				memcpy(&p_mv3, &f2, sizeof p_mv3);
+				memcpy(&p_uvex, &f3, sizeof p_uvex);
 			}
 		}
 		ph_init_done = 1;
 	}
-	return p_va2 != NULL && p_mv3 != NULL;
+	return p_va2 != NULL && p_mv3 != NULL && p_uvex != NULL;
 }
 
 static int placeholder_needs_split(const MEMORY_BASIC_INFORMATION *mbi, uintptr_t page, SIZE_T chunk)
@@ -1385,7 +1389,7 @@ static void alias_clear_chunk(uint8_t *dst, const char *who)
 	if (!VirtualQuery(dst, &mbi, sizeof mbi))
 		CTIL_N(trap)("VirtualQuery of an alias chunk failed", who);
 	if (mbi.Type == MEM_MAPPED) {
-		if (!UnmapViewOfFileEx(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER))
+		if (!p_uvex(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER))
 			CTIL_N(trap)("UnmapViewOfFileEx of an alias chunk failed", who);
 	} else if (mbi.Type == MEM_PRIVATE && (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
 		if (!VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
@@ -3431,7 +3435,7 @@ static void mem_reset_zero(void)
 			if (!VirtualQuery(CTIL_N(mem) + off, &mbi, sizeof mbi))
 				break;
 			if (mbi.Type == MEM_MAPPED) {
-				UnmapViewOfFileEx(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER);
+				p_uvex(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER);
 				off = (uint64_t)((uintptr_t)mbi.AllocationBase - (uintptr_t)CTIL_N(mem)) + 0x10000u;
 			} else if (mbi.Type == MEM_PRIVATE &&
 				   (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
