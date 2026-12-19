@@ -135,12 +135,12 @@
   (mark)
   ;; the files read from the disk (-MD): their names, in the names of files
   (ndep) (dep-nstart +deps-cap+) (dep-nlen +deps-cap+)
-  ;; the object's mode (cf_pp_object), and the -D text (cf_pp_defines): its bytes in the text pool
-  (object) (defs-start) (defs-len) (c23)
+  ;; the object's mode (cf_pp_object), and the -D/-imacros/-include text: bytes in the text pool
+  (object) (defs-start) (defs-len) (imac-start) (imac-len) (incl-start) (incl-len) (c23)
   ;; the target's function-like macros as text (pp.c's target_text)
   (ntt) (tt +tt-cap+ (unsigned-byte 8))
   ;; the directories of #include "..." and non-builtin #include <...>: names, in order (cf_pp_incdirs)
-  ;; incdir-sys: 0 for -I, 1 for -isystem; mmd: 1 for -MMD (omit -isystem headers from deps)
+  ;; incdir-sys: 0 for -I, 1 for -isystem, 2 for -iquote ("..." only); mmd: 1 for -MMD/-MM (omit -isystem deps)
   (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+) (incdir-sys +incdirs-cap+ (unsigned-byte 8))
   (mmd) (inc-sys)
   ;; the names pp.c's pp_syms interns

@@ -45,6 +45,10 @@ set(xcc_set --set xcc-host-target=${XCC_HOST_TARGET_INDEX}
     --set "xcc-libc-dir=${CMAKE_CURRENT_SOURCE_DIR}/libc")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND xcc_set --set xcc-host-linux=1)
+elseif(APPLE)
+    list(APPEND xcc_set --set xcc-host-apple=1)
+elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
+    list(APPEND xcc_set --set xcc-host-win32=1)
 endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$" AND XSPE_PLATFORM STREQUAL "unix" AND NOT WIN32)
     list(APPEND xcc_set --set "xcc-cbcaot=${CMAKE_BINARY_DIR}/tools/cbcaot/cbcaot"

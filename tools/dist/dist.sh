@@ -477,7 +477,11 @@ dos-i386) xcc_tgt=i386-sysv ;;
 esac
 xcc_flags=${XCC_CFLAGS:--O2}
 xcc_ctil_set="--set xcc-host-target-name=$xcc_tgt --set xcc-text=134217728"
-[ "$os" = linux ] && xcc_ctil_set="$xcc_ctil_set --set xcc-host-linux=1"
+case $os in
+linux) xcc_ctil_set="$xcc_ctil_set --set xcc-host-linux=1" ;;
+macos | ios) xcc_ctil_set="$xcc_ctil_set --set xcc-host-apple=1" ;;
+windows) xcc_ctil_set="$xcc_ctil_set --set xcc-host-win32=1" ;;
+esac
 xcc_stamp=$work/xcc.stamp
 mkdir -p "$work/xccgen"
 # gen/cpumodel.lisp and gen/targets.lisp (tools/xcc/cpumodel.cmake, tools/xcc/targets.cmake)

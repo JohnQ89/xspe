@@ -111,13 +111,11 @@ foreach(c
         "-S|-S is not taken: assembly text"
         "-Ofast|-Ofast is not taken: this level of optimisation"
         "-std=c89|-std=c89 is not taken: this version of C"
-        "-MP|-MP is not taken: a phony target"
         "-mfpmath=sse|-mfpmath=sse is not taken: a machine option"
         "-fomit-frame-pointer|-fomit-frame-pointer is not taken: an option of the code"
         "-ftrapv|-ftrapv is not taken: an option of the code"
         "-pie|-pie is not taken: an executable at any address"
-        "-shared|-shared is not taken: a shared library"
-        "-imacros|-imacros is not taken: a file read before the main file")
+        "-shared|-shared is not taken: a shared library")
     string(REPLACE "|" ";" c "${c}")
     list(GET c 0 flag)
     list(GET c 1 want)
@@ -232,6 +230,84 @@ execute_process(COMMAND ${XCC} -I ${OUT}/h1_i -isystem ${OUT}/h1_sys -E ${OUT}/h
     OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(rc EQUAL 0 OR NOT e MATCHES "#include <no/such_header\\.h>: cannot read it")
     string(APPEND bad "H1 missing <no/such_header.h> gave ${rc}:\n${e}\n")
+endif()
+
+# C3: host/target OS predefined macros (--os=macos, --os=windows, --os=linux, --os=none)
+file(WRITE ${OUT}/c3_os.c
+    "apple=__APPLE__ mach=__MACH__ win32=_WIN32 win64=_WIN64 linux=__linux__ unix=__unix__ elf=__ELF__\n")
+execute_process(COMMAND ${XCC} --os=macos -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *1 mach= *1 win32= *_WIN32 win64= *_WIN64 linux= *__linux__ unix= *1 elf= *__ELF__")
+    string(APPEND bad "C3 --os=macos gave ${rc}:\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} --os=windows -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *__APPLE__ mach= *__MACH__ win32= *1 win64= *1 linux= *__linux__ unix= *__unix__ elf= *__ELF__")
+    string(APPEND bad "C3 --os=windows (64-bit) gave ${rc}:\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} --os=windows -m32 -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "win32= *1 win64= *_WIN64 linux= *__linux__")
+    string(APPEND bad "C3 --os=windows -m32 gave ${rc}:\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} --os=none -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *__APPLE__ mach= *__MACH__ win32= *_WIN32 win64= *_WIN64 linux= *__linux__ unix= *__unix__ elf= *__ELF__")
+    string(APPEND bad "C3 --os=none gave ${rc}:\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} --os=bogus -E ${OUT}/c3_os.c OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "xcc: unknown OS bogus")
+    string(APPEND bad "C3 --os=bogus gave ${rc}:\n${e}\n")
+endif()
+
+# C6: -M, -MM, -MP, -MQ (and joined -MQ/-MT/-MF), -imacros, and -iquote
+file(MAKE_DIRECTORY ${OUT}/c6_q ${OUT}/c6_i ${OUT}/c6_s)
+file(WRITE ${OUT}/c6_q/qhdr.h "#define C6_Q 10\n")
+file(WRITE ${OUT}/c6_q/both.h "#define C6_BOTH 1\n")
+file(WRITE ${OUT}/c6_i/both.h "#define C6_BOTH 2\n")
+file(WRITE ${OUT}/c6_s/shdr.h "#define C6_S 30\n")
+file(WRITE ${OUT}/c6_imac.h "#include <stdint.h>\nint discarded_from_imacros;\n#define C6_IMAC 7\n")
+file(WRITE ${OUT}/c6_main.c
+    "#include <stdint.h>\n"
+    "#include \"qhdr.h\"\n"
+    "#include \"both.h\"\n"
+    "#include <shdr.h>\n"
+    "int32_t c6_val = C6_Q + C6_BOTH + C6_S + C6_IMAC;\n")
+# -iquote wins over -I for "...", -imacros defines C6_IMAC while discarding its C decl & preserving <stdint.h>
+execute_process(COMMAND ${XCC} -iquote ${OUT}/c6_q -I ${OUT}/c6_i -isystem ${OUT}/c6_s
+    -imacros ${OUT}/c6_imac.h -E ${OUT}/c6_main.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "c6_val = 10 \\+ 1 \\+ 30 \\+ 7 ;" OR o MATCHES "discarded_from_imacros")
+    string(APPEND bad "C6 -iquote/-imacros -E gave ${rc}:\n${o}${e}\n")
+endif()
+# Compile (-c) with -imacros + <stdint.h> must parse cleanly (known-hdr restored after -imacros)
+execute_process(COMMAND ${XCC} -iquote${OUT}/c6_q -I${OUT}/c6_i -isystem${OUT}/c6_s
+    -imacros${OUT}/c6_imac.h -c ${OUT}/c6_main.c -o ${OUT}/c6_main.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "C6 joined -iquote/-imacros -c gave ${rc}:\n${e}\n")
+endif()
+# -iquote must NOT be searched by #include <...>
+file(WRITE ${OUT}/c6_angle_q.c "#include <qhdr.h>\n")
+execute_process(COMMAND ${XCC} -iquote ${OUT}/c6_q -E ${OUT}/c6_angle_q.c OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "#include <qhdr\\.h>: cannot read it")
+    string(APPEND bad "C6 <qhdr.h> in -iquote gave ${rc}:\n${e}\n")
+endif()
+# -M to stdout with -MP and -MQ (quoting space, '#', '$'): includes -isystem header, phony rules omit main .c
+execute_process(COMMAND ${XCC} -iquote ${OUT}/c6_q -I ${OUT}/c6_i -isystem ${OUT}/c6_s
+    -imacros ${OUT}/c6_imac.h -M -MP -MQ "a b\$c#d.o" ${OUT}/c6_main.c
+    OUTPUT_VARIABLE d_m ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0
+   OR NOT d_m MATCHES "^a\\\\ b\\$\\$c\\\\#d\\.o: .*c6_main\\.c"
+   OR NOT d_m MATCHES "c6_imac\\.h" OR NOT d_m MATCHES "c6_q/qhdr\\.h" OR NOT d_m MATCHES "c6_s/shdr\\.h"
+   OR NOT d_m MATCHES "\n[^\n]*c6_q/qhdr\\.h:\n" OR NOT d_m MATCHES "\n[^\n]*c6_s/shdr\\.h:\n"
+   OR d_m MATCHES "\n[^\n]*c6_main\\.c:\n")
+    string(APPEND bad "C6 -M -MP -MQ gave ${rc}:\n${d_m}${e}\n")
+endif()
+# -MM with joined -MF and -MQ: omits -isystem header from main rule and phony rules, keeps -iquote and -imacros
+execute_process(COMMAND ${XCC} -iquote ${OUT}/c6_q -I ${OUT}/c6_i -isystem ${OUT}/c6_s
+    -imacros ${OUT}/c6_imac.h -MM -MP -MQtarg\$1.o -MF${OUT}/c6_mm.d ${OUT}/c6_main.c
+    OUTPUT_VARIABLE o_mm ERROR_VARIABLE e RESULT_VARIABLE rc)
+file(READ ${OUT}/c6_mm.d d_mm)
+if(NOT rc EQUAL 0 OR NOT o_mm STREQUAL ""
+   OR NOT d_mm MATCHES "^targ\\$\\$1\\.o: "
+   OR NOT d_mm MATCHES "c6_q/qhdr\\.h" OR NOT d_mm MATCHES "c6_imac\\.h"
+   OR d_mm MATCHES "c6_s/shdr\\.h")
+    string(APPEND bad "C6 -MM -MP -MQ -MF gave ${rc}:\nout=${o_mm}\nerr=${e}\ndep=${d_mm}\n")
 endif()
 
 if(bad)

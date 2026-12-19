@@ -788,12 +788,22 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   `src/tools/xcc/libc/`) and `cbcaot` beside itself (its own folder from
   `/proc/self/exe` on Linux, else `argv[0]` and the `PATH`), and gives
   cbcaot `--runtime` with the `cbcaot_exe` beside it.
-- A C compiler's command line (`-c`, `-E`, the link) of an xcc built for
-  Linux (`XCC_HOST_LINUX`: `CMakeLists.txt`, `dist.sh`) defines `__linux__`,
-  `__linux`, `__unix__`, `__unix` and `__ELF__` for an x86 target, as GCC
-  does on Linux ([GCC16]); not `__gnu_linux__`, as the library is not
-  glibc. `--tree`, `--bitcode` and `--exe` define none of them, so the
-  images of the tests stay the same.
+- A C compiler's command line (`-c`, `-E`, `-M`/`-MM`, the link) defines host
+  OS macros from the build host (`XCC_HOST_LINUX`, `XCC_HOST_APPLE`,
+  `XCC_HOST_WIN32` in `CMakeLists.txt` and `dist.sh`, or `--os=linux|macos|windows|none`):
+  - Linux (`XCC_HOST_LINUX`): `__linux__`, `__linux`, `__unix__`, `__unix`,
+    and `__ELF__` on ELF targets (not `__gnu_linux__`, as the library is not
+    glibc).
+  - macOS/iOS (`XCC_HOST_APPLE`): `__APPLE__`, `__MACH__`, `__unix__`,
+    `__unix`.
+  - Windows (`XCC_HOST_WIN32`): `_WIN32`, and `_WIN64` when the target pointer
+    size is 8 bytes.
+  `--tree`, `--bitcode` and `--exe` define none of them, so the images of the
+  tests stay the same.
+- When `XSPE_KIT_CC=xcc` (or `CMAKE_C_COMPILER_ID` is `XCC`),
+  `cmake/kitcc.cmake` refuses hosts that still require the system C library
+  (Vulkan, ROCm, SDL 3, ALSA, PulseAudio, PipeWire, X11, FFmpeg) at configure
+  time with the off-switch or raw-host alternative (`kit_cc_hosts_*`).
 - `-fwrapv` and `-fno-strict-overflow` are taken: xcc's arithmetic wraps at
   the type's width, and no step assumes that a signed overflow is not there.
 - `xcc --host-cpu` writes this CPU as `cmake/hostcpu.c` writes it (vendor,
@@ -823,9 +833,7 @@ which xcc does not compile yet:
 name one that gives anything else (`xcc_ccline`).
 
 Past them is the link of the kit: the resolutes' calls that the library has
-not (B1 to B8), and the libraries that need the system's C library (the
-Vulkan loader, SDL 3, PipeWire), which a kit by xcc cannot link and the
-configure must refuse with xcc (K1). The CMake path
+not (B1 to B8). The CMake path
 (`-DCMAKE_C_COMPILER=xcc`) also needs an archiver (A1): CMake's test of the
 compiler stops at `CMAKE_AR-NOTFOUND` where no `ar` is.
 
@@ -843,9 +851,7 @@ that xcc links is a file of the app's data, which the app may not run
 
 | Name | What | Size, estimated |
 | --- | --- | --- |
-| C3 | the host system's macros on hosts other than Linux (`__APPLE__`, `_WIN32`); Linux's are there ("With no system C compiler") | 20 lines |
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
-| C6 | `-M`, `-MP`, `-MQ`, `-imacros`, `-iquote` | 60 lines |
 | C7 | cbcaot takes `--march`, `--features` and `--mtune` of the link and lowers for them: its CPU is the build's now (`gen/hostcpu.lisp`), its forms chosen at ctil's time (xcc's side is there; cbcaot says once which forms of its build's CPU an executable may use past `--features`; the runtime `cbcaot_exe` is built for that CPU too) | 300 lines of Lisp |
 | B10 | `setitimer` (ctil's `--profile` only): refused with `ENOSYS`, said once | a `sys` for an interval timer |
 | B11 | `stat`'s nanoseconds of the times are 0; `readdir`'s `d_ino` 0 and `d_type` `DT_UNKNOWN` | the `sys` numbers 26 and 27 with them |
@@ -856,7 +862,6 @@ that xcc links is a file of the app's data, which the app may not run
 | N7 | an executable of MS-DOS (a COFF of DJGPP, or a format of xspe's own), beside `elfexe.lisp` | 500 lines of Lisp |
 | B1 to B8 | the library's parts above | 3000 lines of C, and `sys` numbers |
 | S1 | the form of the new system calls (a question to the maintainer) | |
-| K1 | configure refuses the hosts that need the system's C library with `XSPE_KIT_CC=xcc` | 50 lines of CMake |
 | R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |
 | R2 | `cbcaot_lib`'s C by xcc, or no runtime at all once P1 is there | small |
 | N2b | `xcc-a64/` in `tools/dist/dist.sh`'s `linux-arm64` dist (the `android-arm64` APK has it: `libxcc.so`, `libcbcaot_a64.so` and `libcbcaot_exe_a64.so` in its `lib/arm64-v8a`, the library in its assets); a build on an AArch64 host itself (`tools/cbcaot/CMakeLists.txt`'s x86-64 guard) | 60 lines of shell and CMake |
@@ -867,8 +872,9 @@ that xcc links is a file of the app's data, which the app may not run
 
 ### What is there
 
-`-c` and `-E`, with `-o`, `-D`, `-U`, `-I`, `-std=`, `-MD`, `-MMD`, `-MF`,
-`-MT` and `--version`, and the link (above):
+`-c`, `-E`, `-M`, and `-MM`, with `-o`, `-D`, `-U`, `-I`, `-iquote`,
+`-isystem`, `-include`, `-imacros`, `-std=`, `-MD`, `-MMD`, `-MF`, `-MT`,
+`-MQ`, `-MP`, `--os=`, and `--version`, and the link (above):
 
 - `xcc -c FILE.c [-o OUT]` preprocesses and parses the file, and writes its
   object (`FILE.o` without `-o`). `xcc -E` writes the same text to stdout
@@ -886,9 +892,13 @@ that xcc links is a file of the app's data, which the app may not run
 - `-std=c99`, `c11`, `c17`, `c18`, `c23` and their `gnu` forms set
   `__STDC_VERSION__`; xcc still reads C23 (a newer keyword is a name where
   the program declares it). `-U` and `-D` act in their order.
-- `-MD` writes each file the unit read from the disk, its includes and
-  `#embed`s, with gcc's names for the file and the target ([GCC16]); `-MMD`
-  omits built-in and `-isystem` headers.
+- `-MD`, `-MMD`, `-M`, and `-MM` write each file the unit read from the disk,
+  its includes and `#embed`s, with gcc's names for the file and the target
+  ([GCC16]); `-M`/`-MM` emit only the dependency rule (to `-MF`, `-o`, or
+  stdout) without compiling; `-MMD` and `-MM` omit built-in and `-isystem`
+  headers; `-MQ` quotes Make-special characters (`$`, space, `#`) in the
+  target name; `-MP` emits phony `HEADER:` rules for each dependency other
+  than the main source file.
 - Warnings from the tree and type checker (`parse.c`), named as gcc names
   them: `-Wunused-variable`, `-Wunused-parameter`, `-Wunused-function`,
   `-Wunused-but-set-variable`, `-Wconversion`, `-Woverflow` and
@@ -915,14 +925,17 @@ that xcc links is a file of the app's data, which the app may not run
   (a word of the object's head, and the link says once that it writes no
   DWARF yet, C4); `-pthread` (`_REENTRANT`, as GCC defines it, and xcc's
   library at the link); `-include FILE` (read after `-D` and `-U`, as
-  `#include "FILE"`, and in `-MD`'s list); `-isystem DIR` (searched after
+  `#include "FILE"`, and in `-MD`'s list); `-imacros FILE` (read after `-D`
+  and `-U` and before `-include`, keeping its macro definitions and
+  dependencies while discarding any output tokens); `-iquote DIR` (searched
+  before `-I` for `"..."` includes only); `-isystem DIR` (searched after
   the `-I` directories for both `"..."` and non-builtin `<...>` headers,
   with missing `<...>` diagnosed, `xcc_ccline`); `-l`, `-L` and `.a` (the
   link); `@FILE` (the arguments in FILE, as ctil reads them,
   `cmake/rsp.cmake`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
-  `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-imacros`, `-x` of
-  another language, the other `-W...` ... (`cc_refused` in `main.c`), and
+  `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
+  another language, the other `-W...` ... (`*refused*` in `main.lisp`), and
   the inputs that are not C (`.s`, `.so`, `.m`, a native `.o`, an archive
   member that xcc did not write).
 

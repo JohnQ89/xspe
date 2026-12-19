@@ -14,6 +14,10 @@
 (defconstant +list-cap+ 4096 "the files, directories and libraries of each kind")
 (defconstant +host-linux+ (cap "host-linux" 0)
   "1 where xcc runs on Linux (main.c's XCC_HOST_LINUX): the build's --set xcc-host-linux=1")
+(defconstant +host-apple+ (cap "host-apple" 0)
+  "1 where xcc runs on Apple (macOS/iOS): the build's --set xcc-host-apple=1")
+(defconstant +host-win32+ (cap "host-win32" 0)
+  "1 where xcc runs on Windows: the build's --set xcc-host-win32=1")
 (defconstant +host-target+
   (let ((nm (build-setting "xcc-host-target-name")))
     (if (and nm (> (length nm) 0))
@@ -24,16 +28,17 @@
 
 (defstore ag *ag*
   (n) (h +args-cap+)
-  ;; the lists of main.c: the files, -I, -isystem, -L, -l and the archives (strings)
+  ;; the lists of main.c: the files, -I, -isystem, -L, -l, the archives, and -iquote (strings)
   (npath) (path +list-cap+) (nincdir) (incdir +list-cap+) (nsysdir) (sysdir +list-cap+)
-  (nlibdir) (libdir +list-cap+) (nlib) (lib +list-cap+) (narchive) (archive +list-cap+))
+  (nlibdir) (libdir +list-cap+) (nlib) (lib +list-cap+) (narchive) (archive +list-cap+)
+  (nqdir) (qdir +list-cap+))
 (defaccess ag *ag*)
 
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir)
-  (want-c) (want-e) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
+  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os)
+  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (tune-model))
 (defaccess mn *mn*)
 
@@ -48,8 +53,9 @@
 (defconstant +buf-cap+ (* 256 1024))
 
 (defstore bf *bf*
-  ;; -D and -U (defs), -include (includes), -MT (dep-targets), the whole (all)
-  (ndefs) (defs +buf-cap+ (unsigned-byte 8)) (nincl) (incl +buf-cap+ (unsigned-byte 8))
+  ;; -D and -U (defs), -imacros (imac), -include (includes), -MT/-MQ (dep-targets), the whole defs (all)
+  (ndefs) (defs +buf-cap+ (unsigned-byte 8)) (nimac) (imac +buf-cap+ (unsigned-byte 8))
+  (nincl) (incl +buf-cap+ (unsigned-byte 8))
   (ndt) (dt +buf-cap+ (unsigned-byte 8)) (nall) (all +buf-cap+ (unsigned-byte 8)))
 (defaccess bf *bf*)
 
@@ -59,9 +65,16 @@
      (cond ((>= (bf ,n) +buf-cap+) (xcc-full +full-text+))
            (t (setf (bf ,arr (bf ,n)) (logand c 255) (bf ,n) (+ (bf ,n) 1))))))
 (defbuf defs-byte ndefs defs)
+(defbuf imac-byte nimac imac)
 (defbuf incl-byte nincl incl)
 (defbuf dt-byte ndt dt)
 (defbuf all-byte nall all)
+
+(defun dt-quote-byte (c)
+  "a byte of a -MQ target: quote space and '#' with '\\', '$' as \"$$\""
+  (declare (type (unsigned-byte 32) c))
+  (cond ((or (= c 32) (= c 35)) (dt-byte 92)) ((= c 36) (dt-byte 36)))
+  (dt-byte c))
 
 (defmacro bytes-lit (fn text) `(progn ,@(loop for c across text collect `(,fn ,(char-code c)))))
 
@@ -107,8 +120,9 @@
        xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--base ADDRESS] [--frame] [-k]
            --bitcode|--lisp [-o OUT] [--image BIN] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--native] --exe OUT FILE.c...
-       xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-std=VERSION] [--native]
-           -c|-E [-o OUT] [-MD|-MMD] [-MF FILE] [-MT TARGET] FILE.c...
+       xcc [-t TARGET] [--os OS] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-iquote DIR] [-isystem DIR]
+           [-imacros FILE] [-include FILE] [-std=VERSION] [--native]
+           -c|-E|-M|-MM [-o OUT] [-MD|-MMD] [-MF FILE] [-MT|-MQ TARGET] [-MP] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-nostdlib] [-o OUT] FILE.c|FILE.o...
            [--cbcaot PATH] [--cbcaot-a64 PATH] [--libc-dir DIR]
            (the link: the program and xcc's library, then cbcaot --exec)
@@ -263,7 +277,7 @@
     ok))
 
 (defun list-add (which h)
-  "string H at the end of list WHICH (0 path, 1 -I, 2 -isystem, 3 -L, 4 -l, 5 archives)"
+  "string H at the end of list WHICH (0 path, 1 -I, 2 -isystem, 3 -L, 4 -l, 5 archives, 6 -iquote)"
   (declare (type (unsigned-byte 32) which h))
   (macrolet ((add (n arr)
                `(if (>= (ag ,n) +list-cap+)
@@ -271,7 +285,7 @@
                     (setf (ag ,arr (ag ,n)) h (ag ,n) (+ (ag ,n) 1)))))
     (case which
       (0 (add npath path)) (1 (add nincdir incdir)) (2 (add nsysdir sysdir)) (3 (add nlibdir libdir))
-      (4 (add nlib lib)) (t (add narchive archive)))))
+      (4 (add nlib lib)) (5 (add narchive archive)) (t (add nqdir qdir)))))
 
 ;;; ---- the options --------------------------------------------------------------------------------------
 
@@ -294,10 +308,6 @@
   ;; main.c's cc_refused: flag, prefix, why
   (defparameter *refused*
     '(("-S" 0 "assembly text: xcc makes C bitcode, and writes no assembly")
-      ("-M" 0 "the dependencies alone: xcc has -MD and -MMD, with -c or -E")
-      ("-MM" 0 "the dependencies alone: xcc has -MD and -MMD, with -c or -E")
-      ("-MP" 0 "a phony target for each header: not there yet")
-      ("-MQ" 0 "a quoted target: not there yet (-MT is there)")
       ("-Wl," 1 "an option of the linker: xspe has no linker yet")
       ("-Wa," 1 "an option of the assembler: xspe has no assembler yet")
       ("-Wp," 1 "an option of the preprocessor by this path: not there yet (-D, -U and -I are)")
@@ -313,8 +323,6 @@
       ("-nostdlib" 1 "an option of the link: xcc has -nostdlib alone")
       ("-framework" 0 "an Apple framework of the link: xcc links its own objects and archives only")
       ("-x" 1 "a language by name: xcc compiles C only (-x c, -x none)")
-      ("-imacros" 0 "a file read before the main file for its macros: not there yet (-include is)")
-      ("-iquote" 1 "a directory of quoted headers: not there yet (-I is there)")
       ("-idirafter" 1 "a directory of headers: not there yet (-I is there)")
       ("--sysroot" 1 "a system root: xcc has its own headers, and no linker yet")
       ("-B" 1 "a directory of the compiler's parts: not there yet")
@@ -620,15 +628,19 @@
          (= same 1))))
 
 (defun write-deps (in out)
-  "-MD: the targets, then each file the unit read from the disk, once (main.c's cc_write_deps) -> 1, or 0"
+  "-MD/-MMD/-M/-MM: the targets, each disk file read once, and -MP phony header rules -> 1, or 0"
   (declare (type (unsigned-byte 32) in out))
-  (let* ((path (if (/= (mn dep-file) 0) 0
-                   (cc-with-ext (if (/= (mn to-given) 0) (mn to-given) (cc-base in)) ".d")))
-         (p (if (/= (mn dep-file) 0) (mn dep-file) path)))
+  (let* ((path (cond ((/= (mn dep-file) 0) 0)
+                     ((= (mn want-m) 1) 0)
+                     (t (cc-with-ext (if (/= (mn to-given) 0) (mn to-given) (cc-base in)) ".d"))))
+         (p (cond ((/= (mn dep-file) 0) (mn dep-file))
+                  ((= (mn want-m) 1) (mn to))
+                  (t path))))
     (declare (type (unsigned-byte 32) path p))
     (setf (tx nout) 0)
     (cond ((> (bf ndt) 0) (dotimes (k (bf ndt)) (out-byte (bf dt k))))
-          ((= (mn want-c) 1) (dotimes (k (st-length out)) (dep-name-byte (st-at out k))))
+          ((and (= (mn want-c) 1) (= (mn want-m) 0))
+           (dotimes (k (st-length out)) (dep-name-byte (st-at out k))))
           (t (let ((o (cc-with-ext (cc-base in) ".o")))
                (declare (type (unsigned-byte 32) o))
                (dotimes (k (st-length o)) (dep-name-byte (st-at o k))))))
@@ -641,9 +653,20 @@
           (out-byte 32)
           (dotimes (q (pp dep-nlen k)) (dep-name-byte (tx fnb (+ (pp dep-nstart k) q)))))))
     (out-byte 10)
-    (if (= (write-out-to p) 1)
-        1
-        (progn (say "xcc: cannot write " (:st p)) 0))))
+    ;; -MP: emit a phony target for every dependency after the main source file (k >= 1)
+    (when (= (mn want-mp) 1)
+      (loop for k from 1 below (pp ndep)
+            do (let ((j 0))
+                 (declare (type (unsigned-byte 32) j))
+                 (loop while (and (< j k) (not (dep-same j k))) do (setq j (+ j 1)))
+                 (when (= j k)
+                   (dotimes (q (pp dep-nlen k)) (dep-name-byte (tx fnb (+ (pp dep-nstart k) q))))
+                   (out-byte 58) (out-byte 10)))))
+    (let ((ok (if (= p 0) (write-out-stdout) (write-out-to p))))
+      (declare (type (unsigned-byte 32) ok))
+      (if (= ok 1)
+          1
+          (progn (if (= p 0) (say "xcc: cannot write the standard output") (say "xcc: cannot write " (:st p))) 0)))))
 
 (defun cc-unit (ntok in out)
   "-c or -E of one unit: its text to the file OUT (0: stdout), its dependencies for -MD (main.c's cc_unit)
@@ -1194,8 +1217,17 @@
   (declare (type (unsigned-byte 32) tg))
   (or (= tg +tg-x86-64+) (= tg +tg-aarch64+)))
 
+(defun parse-os-name (h from)
+  "OS name in string H from byte FROM -> 0 (none), 1 (linux), 2 (apple), 3 (win32), or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) h from))
+  (cond ((st-word-at h from "none") 0)
+        ((st-word-at h from "linux") 1)
+        ((or (st-word-at h from "macos") (st-word-at h from "darwin") (st-word-at h from "apple")) 2)
+        ((or (st-word-at h from "windows") (st-word-at h from "win32")) 3)
+        (t #xFFFFFFFF)))
+
 (defun incdir-add (h sys)
-  "string H as a directory of #include \"...\" and non-builtin <...> (pp.lisp); SYS 1 for -isystem"
+  "string H as a directory of #include \"...\" and non-builtin <...> (pp.lisp); SYS 0 -I, 1 -isystem, 2 -iquote"
   (declare (type (unsigned-byte 32) h sys))
   (let ((s (tx nscr)))
     (declare (type (unsigned-byte 32) s))
@@ -1279,14 +1311,36 @@
                       (bytes-lit defs-byte "#undef ") (defs-st (next) 0) (defs-byte 10))
                      ((and (st-starts h "-U") (> (st-length h) 2))
                       (bytes-lit defs-byte "#undef ") (defs-st h 2) (defs-byte 10))
+                     ((or (and (st-is h "--os") more) (and (st-starts h "--os=") (> (st-length h) 5)))
+                      (let* ((eqp (st-starts h "--os="))
+                             (v (if eqp h (next)))
+                             (off (if eqp 5 0))
+                             (os (parse-os-name v off)))
+                        (declare (type (unsigned-byte 32) v off os))
+                        (when (= os #xFFFFFFFF)
+                          (say "xcc: unknown OS " (:st (if eqp (st-sub v 5 (st-length v)) v))
+                               ": expected linux, macos, darwin, apple, windows, win32, or none")
+                          (return-from opts 2))
+                        (setf (mn host-os) os)))
                      ((st-is h "-MD") (setf (mn want-deps) 1))
                      ((st-is h "-MMD")
                       ;; -MMD leaves out built-in and -isystem headers
                       (setf (mn want-deps) 2))
+                     ((st-is h "-M") (setf (mn want-m) 1 (mn want-deps) 1))
+                     ((st-is h "-MM") (setf (mn want-m) 1 (mn want-deps) 2))
+                     ((st-is h "-MP") (setf (mn want-mp) 1))
                      ((and (st-is h "-MF") more) (setf (mn dep-file) (next)))
-                     ((and (st-is h "-MT") more)
+                     ((and (st-starts h "-MF") (> (st-length h) 3)) (setf (mn dep-file) (rest 3)))
+                     ((or (and (st-is h "-MT") more) (and (st-starts h "-MT") (> (st-length h) 3)))
                       (when (> (bf ndt) 0) (dt-byte 32))
-                      (let ((v (next))) (declare (type (unsigned-byte 32) v)) (dotimes (k (st-length v)) (dt-byte (st-at v k)))))
+                      (let* ((v (if (st-is h "-MT") (next) (rest 3))))
+                        (declare (type (unsigned-byte 32) v))
+                        (dotimes (k (st-length v)) (dt-byte (st-at v k)))))
+                     ((or (and (st-is h "-MQ") more) (and (st-starts h "-MQ") (> (st-length h) 3)))
+                      (when (> (bf ndt) 0) (dt-byte 32))
+                      (let* ((v (if (st-is h "-MQ") (next) (rest 3))))
+                        (declare (type (unsigned-byte 32) v))
+                        (dotimes (k (st-length v)) (dt-quote-byte (st-at v k)))))
                      ((and (st-starts h "-std=") (/= (std-version h 5) 0)) (setf (mn std-value) (std-version h 5)))
                      ((st-is h "-nostdlib") (setf (mn no-libc) 1))
                      ((or (= (warn-flag h) 1) (taken-p h)))
@@ -1312,11 +1366,22 @@
                       (setf (mn debug-info) (if (st-is h "-g0") 0 1)))
                      ;; GCC's macro ([GCC16]); the link takes xcc's C library, which stands for libpthread
                      ((st-is h "-pthread") (define (st-lit "_REENTRANT") 0))
-                     ((and (st-is h "-include") more)
-                      ;; read before the main file, after -D and -U, as from #include "FILE"
+                     ((or (and (st-is h "-imacros") more) (and (st-starts h "-imacros") (> (st-length h) 8)))
+                      ;; read after -D/-U and before -include: keep macros and deps, discard emitted tokens
+                      (bytes-lit imac-byte "#include \"")
+                      (let ((v (if (st-is h "-imacros") (next) (rest 8))))
+                        (declare (type (unsigned-byte 32) v))
+                        (dotimes (k (st-length v)) (imac-byte (st-at v k))))
+                      (imac-byte 34) (imac-byte 10))
+                     ((or (and (st-is h "-include") more) (and (st-starts h "-include") (> (st-length h) 8)))
+                      ;; read before the main file, after -D, -U and -imacros, as from #include "FILE"
                       (bytes-lit incl-byte "#include \"")
-                      (let ((v (next))) (declare (type (unsigned-byte 32) v)) (dotimes (k (st-length v)) (incl-byte (st-at v k))))
+                      (let ((v (if (st-is h "-include") (next) (rest 8))))
+                        (declare (type (unsigned-byte 32) v))
+                        (dotimes (k (st-length v)) (incl-byte (st-at v k))))
                       (incl-byte 34) (incl-byte 10))
+                     ((and (st-is h "-iquote") more) (list-add 6 (next)))
+                     ((and (st-starts h "-iquote") (> (st-length h) 7)) (list-add 6 (rest 7)))
                      ((and (st-is h "-isystem") more) (list-add 2 (next)))
                      ((and (st-starts h "-isystem") (> (st-length h) 8)) (list-add 2 (rest 8)))
                      ((and (st-is h "-L") more) (list-add 3 (next)))
@@ -1343,11 +1408,11 @@
     (when (/= (mn want-q) (mn want-help-target))
       (say "xcc: -Q goes with --help=target, the CPU's answer to a configure " :doc)
       (return-from run 2))
-    (cond ((or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-help-target) 1) (= (mn dry-run) 1))
+    (cond ((or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1) (= (mn want-help-target) 1) (= (mn dry-run) 1))
            (when (or (> (ag narchive) 0) (> (ag nlib) 0))
              (msg-lit "xcc: ")
              (cond ((= (mn want-help-target) 1) (msg-lit "--help=target")) ((= (mn dry-run) 1) (msg-lit "-###"))
-                   ((= (mn want-c) 1) (msg-lit "-c")) (t (msg-lit "-E")))
+                   ((= (mn want-m) 1) (msg-lit "-M")) ((= (mn want-c) 1) (msg-lit "-c")) (t (msg-lit "-E")))
              (say ": no link, so the archives and -l are not read")))
           ((and (or (> (ag npath) 0) (> (ag narchive) 0) (> (ag nlib) 0)) (= (mn want-tree) 0) (= (mn want-code) 0)
                 (= (mn image-file) 0))
@@ -1407,18 +1472,29 @@
         (return-from run 2))
       (setf (tx nmsg) 0)
       (cpu-defines (mn tg)))
-    ;; a C compiler's command line on Linux (C3): the link writes a Linux executable, whose system the program
-    ;; may ask for by GCC's macros ([GCC16]); not __gnu_linux__, as xcc's library is not glibc
-    (when (and (= +host-linux+ 1)
-               (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1))
-               (= (tg-elf (mn tg)) 1)
+    ;; a C compiler's command line OS macros (C3): Linux (__linux__, __unix__, __ELF__), Apple (__APPLE__,
+    ;; __MACH__, __unix__), and Windows (_WIN32, and _WIN64 on 64-bit targets); not __gnu_linux__ (no glibc)
+    (when (and (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
                (or (/= (tg-x86 (mn tg)) 0) (link-target-p (mn tg))))
-      (cd-lit "#define __linux__ 1
+      (cond ((and (= (mn host-os) 1) (= (tg-elf (mn tg)) 1))
+             (cd-lit "#define __linux__ 1
 #define __linux 1
 #define __unix__ 1
 #define __unix 1
 #define __ELF__ 1
 "))
+            ((= (mn host-os) 2)
+             (cd-lit "#define __APPLE__ 1
+#define __MACH__ 1
+#define __unix__ 1
+#define __unix 1
+"))
+            ((= (mn host-os) 3)
+             (cd-lit "#define _WIN32 1
+")
+             (when (= (tg-size-ptr (mn tg)) 8)
+               (cd-lit "#define _WIN64 1
+")))))
     (when (or (= (mn has-cpu) 1) (/= (mn mtune-given) 0))
       (msg-lit "xcc: ")
       (let ((m (tune-model (mn mtune-given) (model-isa (mn tg)))))
@@ -1435,21 +1511,22 @@
   "main.c's main: the checks of the outputs, and the text before each unit -> #xFFFFFFFF to go on, or the exit status"
   (block run
     (setf (mn nuser) (ag npath))
-    (cond ((or (= (mn want-c) 1) (= (mn want-e) 1))
+    (cond ((or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
            (when (or (= (mn want-tree) 1) (/= (mn want-code) 0) (/= (mn image-file) 0))
-             (msg-lit "xcc: ") (if (= (mn want-e) 1) (msg-lit "-E") (msg-lit "-c"))
-             (msg-lit " writes a unit's preprocessed C, and was given with ")
+             (msg-lit "xcc: ")
+             (cond ((= (mn want-m) 1) (msg-lit "-M")) ((= (mn want-e) 1) (msg-lit "-E")) (t (msg-lit "-c")))
+             (msg-lit " writes a unit's preprocessed C or dependencies, and was given with ")
              (msg-mode)
              (say "")
              (return-from run (usage)))
            ;; gcc's rule ([GCC16]): one output, one input
            (when (and (/= (mn to) 0) (> (ag npath) 1))
              (msg-lit "xcc: -o ") (msg-st (mn to)) (msg-lit " with ")
-             (if (= (mn want-e) 1) (msg-lit "-E") (msg-lit "-c"))
+             (cond ((= (mn want-m) 1) (msg-lit "-M")) ((= (mn want-e) 1) (msg-lit "-E")) (t (msg-lit "-c")))
              (say " and " (:udec (ag npath)) " files: give each file its own run")
              (return-from run 2)))
-          ((or (/= (mn want-deps) 0) (/= (mn dep-file) 0) (> (bf ndt) 0))
-           (say "xcc: -MD, -MF and -MT go with -c or -E")
+          ((or (/= (mn want-deps) 0) (/= (mn want-mp) 0) (/= (mn dep-file) 0) (> (bf ndt) 0))
+           (say "xcc: -MD, -MMD, -MF, -MT, -MQ and -MP go with -c, -E, -M or -MM")
            (return-from run (usage)))
           ((= (mn link-mode) 1)
            ;; a cc's link: the files and xcc's library, one program, to the image OUT.img in the native
@@ -1484,12 +1561,13 @@
            (say "xcc: -nostdlib goes with the link")
            (return-from run (usage))))
     (when (or (and (= (ag npath) 0) (= (mn link-mode) 0))
-              (and (= (mn want-tree) 0) (= (mn want-code) 0) (= (mn want-c) 0) (= (mn want-e) 0))
+              (and (= (mn want-tree) 0) (= (mn want-code) 0) (= (mn want-c) 0) (= (mn want-e) 0) (= (mn want-m) 0))
               (and (= (mn want-tree) 1) (> (ag npath) 1)))
       (return-from run (usage)))
     ;; --native marks an --exe program or a --bitcode listing; -c and -E write it in the object's head
     (when (and (= (mn native-memory) 1) (= (mn exe-file) 0)
-               (not (and (= (mn want-code) 1) (= (mn image-file) 0))) (= (mn want-c) 0) (= (mn want-e) 0))
+               (not (and (= (mn want-code) 1) (= (mn image-file) 0)))
+               (= (mn want-c) 0) (= (mn want-e) 0) (= (mn want-m) 0))
       (say "xcc: --native marks an --exe program or a --bitcode listing, and was given with neither")
       (return-from run (usage)))
     (when (and (/= (mn exe-file) 0)
@@ -1501,7 +1579,8 @@
       (return-from run (usage)))
     ;; <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host")
     (when (= (mn native-memory) 1) (define (st-lit "__xspe_cc_native__") 0))
-    ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them; -include last
+    ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them;
+    ;; -imacros and -include are handed to cf-preprocess separately so -imacros discards its tokens
     (setf (bf nall) 0)
     (when (/= (mn std-value) 0)
       (bytes-lit all-byte "#undef __STDC_VERSION__
@@ -1510,9 +1589,9 @@
       (all-byte 10))
     (dotimes (k (cpu ndefs)) (all-byte (cpu defs k)))
     (dotimes (k (bf ndefs)) (all-byte (bf defs k)))
-    (dotimes (k (bf nincl)) (all-byte (bf incl k)))
-    ;; -isystem's directories after -I's, as GCC searches them ([GCC16])
+    ;; -iquote first ("..." only), then -I, then -isystem, as GCC searches them ([GCC16])
     (setf (pp mmd) (if (= (mn want-deps) 2) 1 0))
+    (dotimes (k (ag nqdir)) (incdir-add (ag qdir k) 2))
     (dotimes (k (ag nincdir)) (incdir-add (ag incdir k) 0))
     (dotimes (k (ag nsysdir)) (incdir-add (ag sysdir k) 1))
     (when (/= (tx full) 0) (return-from run (say-full)))
@@ -1559,7 +1638,7 @@
                 (if (= (mn native-memory) 1) (msg-lit "with") (msg-lit "without"))
                 (say " it")
                 (return-from run 1)))
-            (setf (pp object) obj (pp defs-len) 0)
+            (setf (pp object) obj (pp defs-len) 0 (pp imac-len) 0 (pp incl-len) 0)
             (when (and (= obj 0) (> (bf nall) 0))
               (let ((at (tx ntext)))
                 (declare (type (unsigned-byte 32) at))
@@ -1567,6 +1646,20 @@
                       (t (dotimes (k (bf nall)) (setf (tx text (+ at k)) (bf all k)))
                          (setf (tx text (+ at (bf nall))) 0 (tx ntext) (+ at (bf nall) 1)
                                (pp defs-start) at (pp defs-len) (bf nall))))))
+            (when (and (= obj 0) (> (bf nimac) 0))
+              (let ((at (tx ntext)))
+                (declare (type (unsigned-byte 32) at))
+                (cond ((> (+ at (bf nimac) 1) +text-cap+) (xcc-full +full-text+))
+                      (t (dotimes (k (bf nimac)) (setf (tx text (+ at k)) (bf imac k)))
+                         (setf (tx text (+ at (bf nimac))) 0 (tx ntext) (+ at (bf nimac) 1)
+                               (pp imac-start) at (pp imac-len) (bf nimac))))))
+            (when (and (= obj 0) (> (bf nincl) 0))
+              (let ((at (tx ntext)))
+                (declare (type (unsigned-byte 32) at))
+                (cond ((> (+ at (bf nincl) 1) +text-cap+) (xcc-full +full-text+))
+                      (t (dotimes (k (bf nincl)) (setf (tx text (+ at k)) (bf incl k)))
+                         (setf (tx text (+ at (bf nincl))) 0 (tx ntext) (+ at (bf nincl) 1)
+                               (pp incl-start) at (pp incl-len) (bf nincl))))))
             (let ((s (tx nscr)) (ns 0) (nl 0) (ntok 0) (saved-inh (cw inhibit)))
               (declare (type (unsigned-byte 32) s ns nl ntok saved-inh))
               (scr-st pn)
@@ -1582,8 +1675,8 @@
                 (dotimes (k (pp nperr)) (msg-byte (pp perr k)))
                 (say "")
                 (return-from run 1))
-              ;; -E: no parse; -c: the parse finds the errors before the object is written (it changes no token)
-              (when (= (mn want-e) 0)
+              ;; -E and -M/-MM: no parse; -c: the parse finds errors before the object is written
+              (when (and (= (mn want-e) 0) (= (mn want-m) 0))
                 (let ((ok (cf-parse ntok (mn tg))) (k (un cur)))
                   (declare (type (unsigned-byte 32) ok k))
                   (setf (cw inhibit) saved-inh)
@@ -1596,15 +1689,18 @@
                   (when (> (un wlen k) 0)
                     (write-warn k)
                     (when (= (un warn-err k) 1) (return-from run 1)))))
-              (when (= (mn want-e) 1) (setf (cw inhibit) saved-inh))
-              (when (or (= (mn want-e) 1) (= (mn want-c) 1))
-                (when (= (cc-unit ntok pn (cond ((= (mn want-e) 1) (mn to))
-                                                 ((/= (mn to) 0) (mn to))
-                                                 (t (cc-with-ext (cc-base pn) ".o"))))
-                         0)
-                  (return-from run 1))
-                (when (/= (tx full) 0) (return-from run (say-full))))))))
-      (when (or (= (mn want-c) 1) (= (mn want-e) 1)) (return-from run 0))
+              (when (or (= (mn want-e) 1) (= (mn want-m) 1)) (setf (cw inhibit) saved-inh))
+              (cond ((= (mn want-m) 1)
+                     (when (= (write-deps pn (mn to)) 0) (return-from run 1))
+                     (when (/= (tx full) 0) (return-from run (say-full))))
+                    ((or (= (mn want-e) 1) (= (mn want-c) 1))
+                     (when (= (cc-unit ntok pn (cond ((= (mn want-e) 1) (mn to))
+                                                      ((/= (mn to) 0) (mn to))
+                                                      (t (cc-with-ext (cc-base pn) ".o"))))
+                              0)
+                       (return-from run 1))
+                     (when (/= (tx full) 0) (return-from run (say-full)))))))))
+      (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
         (when (= (mn debug-info) 1)
@@ -1635,8 +1731,11 @@
 (defun xcc-main ()
   "main.c's main -> the exit status"
   (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
-        (cw inhibit) 0 (mn self-dir) (self-dir-read))
-  (setf (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0 (pp nincdirs) 0 (pp mmd) 0)
+        (cw inhibit) 0 (mn self-dir) (self-dir-read)
+        (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
+        (mn want-m) 0 (mn want-mp) 0)
+  (setf (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
+        (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)
   (let ((r (main-args)))
     (declare (type (unsigned-byte 32) r))
     (when (= r #xFFFFFFFF) (setq r (main-cpu)))

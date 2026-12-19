@@ -37,6 +37,33 @@ add_test(NAME kit_cc_format_coff
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=win32 -DAPPLE=0 -DWIN32=1 -DCHECK_OBJ_FORMAT=coff -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 add_test(NAME kit_cc_format_macho
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DAPPLE=1 -DWIN32=0 -DCHECK_OBJ_FORMAT=macho -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+# K1: xspe_kit_cc_hosts_check refuses hosts requiring the system C library with XSPE_KIT_CC=xcc or XCC,
+# and accepts self-contained / raw hosts (and leaves cc builds unrestricted).
+set(kitcc_raw "-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=tinyalsa|-DXSPE_WINDOW_HOST=x11_raw|-DXSPE_INPUT_HOST=evdev|-DXSPE_MEDIA_HOST=none")
+add_test(NAME kit_cc_hosts_raw_ok
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|${kitcc_raw}" ${kitcc_check})
+add_test(NAME kit_cc_hosts_xcc_id_raw_ok
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=amdgpu|-DXSPE_AUDIO_HOST=oss|-DXSPE_WINDOW_HOST=wayland_raw|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=i915" ${kitcc_check})
+add_test(NAME kit_cc_hosts_cc_syslib_ok
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=Clang|-DCHECK_HOSTS=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=pipewire|-DXSPE_WINDOW_HOST=x11_xcb|-DXSPE_INPUT_HOST=x11_xinput|-DXSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_vk
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCHECK_HOSTS=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
+        "-DEXPECT=XSPE_KIT_CC=xcc cannot link host back ends|XSPE_GPU=vk needs the system Vulkan/ROCm loader" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_pipewire
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=pipewire|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
+        "-DEXPECT=XSPE_AUDIO_HOST=pipewire needs a system audio library|tinyalsa" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_x11_xcb
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=x11_xcb|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
+        "-DEXPECT=XSPE_WINDOW_HOST=x11_xcb needs a system window library|x11_raw" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_sdl3_input
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=sdl3|-DXSPE_MEDIA_HOST=none"
+        "-DEXPECT=XSPE_INPUT_HOST=sdl3 needs a system input library|evdev" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_ffmpeg
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=ffmpeg"
+        "-DEXPECT=XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries|none" ${kitcc_check})
+add_test(NAME kit_cc_hosts_refuse_xcc_compiler_id
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=pulse|-DXSPE_WINDOW_HOST=x11_xlib|-DXSPE_INPUT_HOST=x11_core|-DXSPE_MEDIA_HOST=ffmpeg"
+        "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link|XSPE_GPU=vk-rocm|XSPE_AUDIO_HOST=pulse|XSPE_WINDOW_HOST=x11_xlib|XSPE_INPUT_HOST=x11_core|XSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
 # the ctil every step of this tree runs is XSPE_TOOLS_CC's (xcc itself is lowered from Lisp by ctil2)
 set(toolscc_tools $<TARGET_FILE:ctil> $<TARGET_FILE:ctil_moved>)
 if(CMAKE_NM)

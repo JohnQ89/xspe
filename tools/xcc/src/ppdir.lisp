@@ -167,24 +167,26 @@
       (t (pp-error at "#include: a \"file\" or <header>")))
     (setf (tx nscr) mark)))
 
-(defun include-search-dirs (p ns nl)
-  "search the -I and -isystem directories for NAME (NL bytes at NS of scratch), writing the matched path at
-   P of scratch -> text pool start, or #xFFFFFFFF; sets (PP INC-SYS) to 1 when found in an -isystem dir"
-  (declare (type (unsigned-byte 32) p ns nl))
+(defun include-search-dirs (p ns nl quote-p)
+  "search the include directories for NAME (NL bytes at NS of scratch), writing the matched path at P of
+   scratch -> text pool start, or #xFFFFFFFF; QUOTE-P 1 includes -iquote dirs (incdir-sys 2) for #include
+   \"...\"; sets (PP INC-SYS) to 1 when found in an -isystem dir (incdir-sys 1)"
+  (declare (type (unsigned-byte 32) p ns nl quote-p))
   (let ((start #xFFFFFFFF) (k 0))
     (declare (type (unsigned-byte 32) start k))
     (setf (pp inc-sys) 0)
     (loop while (and (= start #xFFFFFFFF) (< k (pp nincdirs)) (not (and (> nl 0) (= (tx scr ns) 47))))
-          do (setf (tx nscr) p)
-             (let ((left 1023) (dstart (pp incdir-nstart k)) (dlen (pp incdir-nlen k)))
-               (declare (type (unsigned-byte 32) left dstart dlen))
-               (dotimes (j dlen)
-                 (when (> left 0) (scr-byte (tx fnb (+ dstart j))) (setq left (- left 1))))
-               (when (and (> left 0) (or (= dlen 0) (/= (tx fnb (+ dstart dlen -1)) 47)))
-                 (scr-byte 47) (setq left (- left 1)))
-               (dotimes (j nl) (when (> left 0) (scr-byte (tx scr (+ ns j))) (setq left (- left 1)))))
-             (setq start (text-read-file p (- (tx nscr) p)))
-             (when (/= start #xFFFFFFFF) (setf (pp inc-sys) (pp incdir-sys k)))
+          do (when (or (= quote-p 1) (/= (pp incdir-sys k) 2))
+               (setf (tx nscr) p)
+               (let ((left 1023) (dstart (pp incdir-nstart k)) (dlen (pp incdir-nlen k)))
+                 (declare (type (unsigned-byte 32) left dstart dlen))
+                 (dotimes (j dlen)
+                   (when (> left 0) (scr-byte (tx fnb (+ dstart j))) (setq left (- left 1))))
+                 (when (and (> left 0) (or (= dlen 0) (/= (tx fnb (+ dstart dlen -1)) 47)))
+                   (scr-byte 47) (setq left (- left 1)))
+                 (dotimes (j nl) (when (> left 0) (scr-byte (tx scr (+ ns j))) (setq left (- left 1)))))
+               (setq start (text-read-file p (- (tx nscr) p)))
+               (when (/= start #xFFFFFFFF) (setf (pp inc-sys) (if (= (pp incdir-sys k) 1) 1 0))))
              (setq k (+ k 1)))
     start))
 
@@ -206,7 +208,7 @@
                  (progn
                    (dotimes (j (min nl 1023)) (scr-byte (tx scr (+ ns j))))
                    (setq start (text-read-file p (- (tx nscr) p))))
-                 (setq start (include-search-dirs p ns nl)))
+                 (setq start (include-search-dirs p ns nl 0)))
              (if (= start #xFFFFFFFF)
                  (pp-error at "#include <" (:scr ns nl) ">: cannot read it")
                  (let* ((pl (- (tx nscr) p)) (fs (fname-of-scr p pl)))
@@ -216,14 +218,14 @@
 
 (defun include-user (at at2 ns nl)
   "#include \"NAME\" at token AT2 (AT the name's token), NAME the scratch's NL bytes at NS: beside the
-   including file, then in the -I and -isystem directories"
+   including file, then in the -iquote, -I and -isystem directories"
   (declare (type (unsigned-byte 32) at at2 ns nl))
   at
   (let* ((p (scr-dir-path at2 ns nl)) (pl (- (tx nscr) p)) (start (text-read-file p pl)))
     (declare (type (unsigned-byte 32) p pl start))
     (setf (pp inc-sys) 0)
     (when (= start #xFFFFFFFF)
-      (setq start (include-search-dirs p ns nl) pl (- (tx nscr) p)))
+      (setq start (include-search-dirs p ns nl 1) pl (- (tx nscr) p)))
     (if (= start #xFFFFFFFF)
         (pp-error at2 "#include \"" (:scr ns nl) "\": cannot read it")
         (let ((fs (fname-of-scr p pl)))
@@ -725,6 +727,17 @@
     (when (> (pp defs-len) 0)
       (scr-lit "<command line>")
       (include-text (fname-from-scr s 14) 14 (pp defs-start) (pp defs-len) 1)
+      (setf (tx nscr) s))
+    ;; -imacros files run after -D/-U and before -include: keep their macro definitions and deps, discard their tokens
+    (when (and (not (pp-stopped)) (> (pp imac-len) 0))
+      (let ((tmark (tk ttop)) (kmark (pp known-hdr)))
+        (declare (type (unsigned-byte 32) tmark) (type (unsigned-byte 64) kmark))
+        (scr-lit "<command line>")
+        (include-text (fname-from-scr s 14) 14 (pp imac-start) (pp imac-len) 1)
+        (setf (tx nscr) s (tk ttop) tmark (pp known-hdr) kmark)))
+    (when (and (not (pp-stopped)) (> (pp incl-len) 0))
+      (scr-lit "<command line>")
+      (include-text (fname-from-scr s 14) 14 (pp incl-start) (pp incl-len) 1)
       (setf (tx nscr) s)))
   (unless (pp-stopped)
     (let* ((amark (tk atop)) (raw (lex-file 0 +reg-a+)) (rb (pp nf)))
