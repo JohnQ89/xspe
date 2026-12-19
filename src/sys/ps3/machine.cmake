@@ -64,11 +64,13 @@ set(XSPE_MACHINE_GPUS vk mtl i915 amdgpu d3dkmt_nv sw adreno)
 set(XSPE_MACHINE_AUTO_GPUS vk sw)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI ppc64-elf)
-# lle (src/sys/ps3/hw/README.md; the user's choice of 2026-12-19, boot-direct at LV1): the console's own
-# hypervisor, LV1, runs on the PPU's two threads with their 64-bit operating environment (the model cellhv),
-# every access through the PPU's translation to the real map of sys/ps3/hw; nothing of LV2, the loader or the
-# HLE is in the build. The guests run in their interpreters (no recompiler plans the hypervisor state yet).
-# The SPUs, the RSX and the Southbridge are not described yet: their real addresses are named by the run.
+# lle (src/sys/ps3/hw/README.md; the user's choice of 2026-12-19, boot-direct at LV0): LV0 and then the
+# console's own hypervisor, LV1, run on the PPU's two threads with their 64-bit operating environment (the
+# model cellhv), every access through the PPU's translation to the real map of sys/ps3/hw; nothing of LV2, the
+# loader or the HLE is in the build. The guests run in their interpreters (no recompiler plans the hypervisor
+# state yet). Syscon, the NOR flash, the Cell's own registers and the SPEs' MMIO are described; isolated SPU
+# loaders stop at the isolation boundary. No SPU runs its code yet, and the RSX and most of the Southbridge
+# are not described: their real addresses are named by the run.
 list(APPEND XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_DEVICE_AREAS sys/ps3/hw)
 if(XSPE_MODE STREQUAL "lle")
