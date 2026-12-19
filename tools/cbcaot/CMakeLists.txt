@@ -164,8 +164,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(cbcaot_exe PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
         CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_EXEC)
     target_include_directories(cbcaot_exe PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS} -fno-stack-protector
-        -fno-asynchronous-unwind-tables -fno-unwind-tables)
+    target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS} -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+        -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables)
+    if(cbcaot_host_a64)
+        check_c_compiler_flag(-mno-outline-atomics XSPE_CC_NO_OUTLINE_ATOMICS)
+        if(XSPE_CC_NO_OUTLINE_ATOMICS)
+            target_compile_options(cbcaot_exe PRIVATE -mno-outline-atomics)
+        endif()
+    endif()
     set_source_files_properties(linux_rt.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")
     target_link_options(cbcaot_exe PRIVATE -nostdlib -static -no-pie
         "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld" -Wl,--build-id=none)
@@ -326,7 +332,13 @@ if(XSPE_XCC_A64_CC)
     # X1: cbcaot_exe_a64 links freestanding with linux_rt.c + linux_rt.ld (-nostdlib, no static libc.a needed)
     set(cbcaot_a64_flags -DCBCAOT_EXEC -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1
         -DCTIL_NO_STOP_GRACE -I${xspe_rt}/common -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -I${CMAKE_CURRENT_SOURCE_DIR}
-        -O2 -std=c99 -ffp-contract=off -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables)
+        -O2 -std=c99 -ffp-contract=off -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+        -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables)
+    execute_process(COMMAND ${cbcaot_a64_cc} -mno-outline-atomics -x c -c /dev/null -o /dev/null
+        RESULT_VARIABLE cbcaot_a64_no_oa_rc OUTPUT_QUIET ERROR_QUIET)
+    if(cbcaot_a64_no_oa_rc EQUAL 0)
+        list(APPEND cbcaot_a64_flags -mno-outline-atomics)
+    endif()
     add_custom_command(OUTPUT ${cbcaot_gen}/cbcaot_exe_a64
         COMMAND ${cbcaot_a64_cc} ${cbcaot_a64_flags} -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
             -Wno-unused-function -Wno-unused-but-set-variable -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h

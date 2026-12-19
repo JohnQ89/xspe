@@ -262,6 +262,66 @@ __attribute__((used)) int memcmp(const void *a, const void *b, size_t n)
 	return 0;
 }
 
+/* Defensive fortify-source entry points in case a caller TU was built with _FORTIFY_SOURCE > 0 */
+__attribute__((used)) void *__memcpy_chk(void *dst, const void *src, size_t n, size_t dstlen)
+{
+	(void)dstlen;
+	return memcpy(dst, src, n);
+}
+
+__attribute__((used)) void *__memmove_chk(void *dst, const void *src, size_t n, size_t dstlen)
+{
+	(void)dstlen;
+	return memmove(dst, src, n);
+}
+
+__attribute__((used)) void *__memset_chk(void *dst, int c, size_t n, size_t dstlen)
+{
+	(void)dstlen;
+	return memset(dst, c, n);
+}
+
+/* Freestanding SWAR 64-bit popcount (avoids libgcc __popcountdi2 on x86-64 baseline without POPCNT) */
+static int rt_popcount64(uint64_t v)
+{
+	v -= (v >> 1) & UINT64_C(0x5555555555555555);
+	v = (v & UINT64_C(0x3333333333333333)) + ((v >> 2) & UINT64_C(0x3333333333333333));
+	v = (v + (v >> 4)) & UINT64_C(0x0f0f0f0f0f0f0f0f);
+	return (int)((v * UINT64_C(0x0101010101010101)) >> 56);
+}
+
+__attribute__((used)) int __popcountdi2(uint64_t v)
+{
+	return rt_popcount64(v);
+}
+
+/* Freestanding instruction-cache maintenance (avoids libgcc __clear_cache under -nostdlib) */
+static void rt_clear_cache(void *lo, void *hi)
+{
+#if defined(__aarch64__)
+	uint64_t ctr;
+	uintptr_t start = (uintptr_t)lo, end = (uintptr_t)hi;
+	uintptr_t dline, iline, p;
+	if (end <= start)
+		return;
+	__asm__ __volatile__("mrs %0, ctr_el0" : "=r"(ctr));
+	dline = (uintptr_t)4u << ((ctr >> 16) & 0xfu);
+	iline = (uintptr_t)4u << (ctr & 0xfu);
+	for (p = start & ~(dline - 1u); p < end; p += dline)
+		__asm__ __volatile__("dc cvau, %0" : : "r"(p) : "memory");
+	__asm__ __volatile__("dsb ish" : : : "memory");
+	for (p = start & ~(iline - 1u); p < end; p += iline)
+		__asm__ __volatile__("ic ivau, %0" : : "r"(p) : "memory");
+	__asm__ __volatile__("dsb ish\n\tisb" : : : "memory");
+#elif defined(__riscv) && __riscv_xlen == 64
+	/* Linux RISC-V sys_riscv_flush_icache = 259 (start, end, flags=0) */
+	(void)lsys3(259, (long)(uintptr_t)lo, (long)(uintptr_t)hi, 0);
+#else
+	(void)lo;
+	(void)hi;
+#endif
+}
+
 static size_t rt_strlen(const char *s)
 {
 	size_t n = 0;
@@ -281,11 +341,14 @@ static int rt_strcmp(const char *a, const char *b)
 
 __extension__ typedef unsigned __int128 rt_u128;
 
-__attribute__((used)) rt_u128 __udivti3(rt_u128 n, rt_u128 d)
+__attribute__((used)) rt_u128 __udivmodti4(rt_u128 n, rt_u128 d, rt_u128 *rem)
 {
 	rt_u128 q = 0, r = 0;
-	if (d == 0)
+	if (d == 0) {
+		if (rem)
+			*rem = 0;
 		return 0;
+	}
 	for (int i = 127; i >= 0; i--) {
 		r = (r << 1) | ((n >> i) & 1);
 		if (r >= d) {
@@ -293,7 +356,21 @@ __attribute__((used)) rt_u128 __udivti3(rt_u128 n, rt_u128 d)
 			q |= ((rt_u128)1 << i);
 		}
 	}
+	if (rem)
+		*rem = r;
 	return q;
+}
+
+__attribute__((used)) rt_u128 __udivti3(rt_u128 n, rt_u128 d)
+{
+	return __udivmodti4(n, d, NULL);
+}
+
+__attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
+{
+	rt_u128 r = 0;
+	(void)__udivmodti4(n, d, &r);
+	return r;
 }
 
 /* ---- Linux constants ---- */
@@ -400,9 +477,28 @@ static void rt_err_hex(uint64_t v)
 	}
 }
 
+static inline uint32_t rt_xchg32_acq(uint32_t *p, uint32_t v)
+{
+#if defined(__aarch64__)
+	/* Inline ARMv8.0 LL/SC exchange so freestanding builds never call libgcc __aarch64_swp4_acq */
+	uint32_t old, st;
+	__asm__ __volatile__(
+		"1:\n\t"
+		"ldaxr %w0, [%2]\n\t"
+		"stxr %w1, %w3, [%2]\n\t"
+		"cbnz %w1, 1b\n\t"
+		: "=&r"(old), "=&r"(st)
+		: "r"(p), "r"(v)
+		: "memory");
+	return old;
+#else
+	return __atomic_exchange_n(p, v, __ATOMIC_ACQUIRE);
+#endif
+}
+
 static inline void rt_lock(uint32_t *mu)
 {
-	while (__atomic_exchange_n(mu, 1u, __ATOMIC_ACQUIRE) != 0)
+	while (rt_xchg32_acq(mu, 1u) != 0)
 		lsys6(LNR_futex, (long)mu, L_FUTEX_WAIT_PRIV, 1, 0, 0, 0);
 }
 
@@ -906,8 +1002,8 @@ static int ways_in(uint64_t base, uint64_t after)
 #endif
 	}
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
-	__builtin___clear_cache((char *)(uintptr_t)mr, (char *)(uintptr_t)mr + WAY_BYTES * n);
-	__builtin___clear_cache((char *)(uintptr_t)base, (char *)(uintptr_t)(base + code));
+	rt_clear_cache((char *)(uintptr_t)mr, (char *)(uintptr_t)mr + WAY_BYTES * n);
+	rt_clear_cache((char *)(uintptr_t)base, (char *)(uintptr_t)(base + code));
 #endif
 	if (lsys3(LNR_mprotect, (long)mr, (long)room, WAY_BYTES == 16 ? L_PROT_READ : L_PROT_READ | L_PROT_EXEC) != 0)
 		return -1;
@@ -1148,7 +1244,7 @@ static int rt_patch_text_jump(uint32_t target_off, uint32_t winner_off)
 		return -1;
 	memcpy((void *)at, patch, patch_len);
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
-	__builtin___clear_cache((char *)at, (char *)at + patch_len);
+	rt_clear_cache((char *)at, (char *)at + patch_len);
 #endif
 	if (lsys3(LNR_mprotect, (long)pstart, (long)plen, L_PROT_READ | L_PROT_EXEC) != 0)
 		return -1;
@@ -1635,7 +1731,7 @@ static void fork_child(uint32_t old_ktid)
 /* ---- signal handlers (direct Linux rt_sigaction + SA_RESTORER on x86-64) ---- */
 static uint64_t cbc_sig_fn[32];
 static uint8_t cbc_sig_is_info[32];
-static int sig_busy;
+static uint32_t sig_busy;
 
 struct k_sigaction {
 	union {
@@ -1661,13 +1757,13 @@ static void signal_run(uint64_t pc, int sig)
 {
 	static const char letters[] = "v:i";
 	uint64_t regs[14] = {(uint64_t)sig}, fault = 0;
-	if (__atomic_exchange_n(&sig_busy, 1, __ATOMIC_ACQUIRE)) {
+	if (rt_xchg32_acq(&sig_busy, 1u)) {
 		rt_err("cbcaot: a signal came while a handler ran: its handler does not run\n");
 		return;
 	}
 	(void)CTIL_N(aot_call)(CBC_AOT_SIGNAL_SLOT, pc, (uint64_t)(uintptr_t)letters, (uint64_t)(uintptr_t)regs,
 			       (uint64_t)(uintptr_t)&fault);
-	__atomic_store_n(&sig_busy, 0, __ATOMIC_RELEASE);
+	__atomic_store_n(&sig_busy, 0u, __ATOMIC_RELEASE);
 	call_end(fault);
 }
 
@@ -1675,13 +1771,13 @@ static void signal_run_info(uint64_t pc, int sig, uint64_t info, uint64_t uctx)
 {
 	static const char letters[] = "v:iii";
 	uint64_t regs[14] = {(uint64_t)sig, info, uctx}, fault = 0;
-	if (__atomic_exchange_n(&sig_busy, 1, __ATOMIC_ACQUIRE)) {
+	if (rt_xchg32_acq(&sig_busy, 1u)) {
 		rt_err("cbcaot: a signal came while a handler ran: its handler does not run\n");
 		return;
 	}
 	(void)CTIL_N(aot_call)(CBC_AOT_SIGNAL_SLOT, pc, (uint64_t)(uintptr_t)letters, (uint64_t)(uintptr_t)regs,
 			       (uint64_t)(uintptr_t)&fault);
-	__atomic_store_n(&sig_busy, 0, __ATOMIC_RELEASE);
+	__atomic_store_n(&sig_busy, 0u, __ATOMIC_RELEASE);
 	call_end(fault);
 }
 
@@ -2087,7 +2183,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		if (r <= 0)
 			return 1;
 		for (i = 0; i < r / 8; i++)
-			cnt += __builtin_popcountll(mask[i]);
+			cnt += rt_popcount64(mask[i]);
 		return cnt < 1 ? 1 : cnt;
 	}
 	case 26: { /* stat */
