@@ -857,7 +857,6 @@ that xcc links is a file of the app's data, which the app may not run
 | P1 | a plan of the cbcx86 pair for each instruction that calls the step now (division, the floating instructions), and `sys K` from a description of Linux's system calls | 600 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
 | X1 | `cbcaot_exe` links the system's static C library when cbcaot is built: a host without one (or GNU ld's `-Ttext-segment`) builds no runtime for `--exec`; a runtime with its own system calls, or P1, removes it | 400 lines of C, or P1 |
-| N7 | an executable of MS-DOS (a COFF of DJGPP, or a format of xspe's own), beside `elfexe.lisp` | 500 lines of Lisp |
 | B1 to B8 | the library's parts above | 3000 lines of C, and `sys` numbers |
 | S1 | the form of the new system calls (a question to the maintainer) | |
 | R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |

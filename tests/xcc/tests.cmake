@@ -347,6 +347,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     if(TARGET cbcaot)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)
+            set(cc_dosexe_args)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_dosexe_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            add_test(NAME xcc_dosexe
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    ${cc_dosexe_args} -DPYTHON=${Python3_EXECUTABLE} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dosexe -P ${cc_t}/dosexe.cmake)
             set(cc_pe_exec_args)
             if(TARGET cbcaot_a64)
                 list(APPEND cc_pe_exec_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")

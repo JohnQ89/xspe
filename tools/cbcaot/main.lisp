@@ -10,6 +10,10 @@
 ;;;;                                         the AArch64 ET_DYN shared library OUT (tools/cbcaot/elfso.lisp,
 ;;;;                                         N2c), exporting cbc_aot_main(argc, argv, envp) with DT_NEEDED LIB
 ;;;;                                         (default libcbcaot_lib_a64.so)
+;;;;   cbcaot [--runtime STUB.EXE] --format=dos --exec OUT IMAGE
+;;;;   cbcaot [--runtime STUB.EXE] --dos OUT IMAGE
+;;;;                                         the MS-DOS DJGPP 32-bit COFF executable OUT (tools/cbcaot/dosexe.lisp,
+;;;;                                         N7), optionally prefixed with an MZ/GO32 stub via --runtime
 ;;;;
 ;;;; The CPU (xcc's -march, tools/xcc/README.md "The CPU of the link", C7): --features=LIST (or standalone
 ;;;; --march=NAME) sets *rec-host-features* so x86-64 lowering gates non-baseline forms (AVX, AVX-512, etc.)
@@ -110,10 +114,47 @@
 (defparameter *aot-march-mask* #xFFFFFFFFFFFFFFFF "feature bitmask derived from standalone --march=")
 (defparameter *aot-march-known* 0 "1 when --march= matched a built-in architecture level")
 
-(declaim (type u32 *aot-runtime-arg* *aot-needed-arg*) (type u8 *aot-shared*))
+(declaim (type u32 *aot-runtime-arg* *aot-needed-arg*) (type u8 *aot-shared* *aot-dos*))
 (defparameter *aot-runtime-arg* #xFFFFFFFF "--runtime's argument, #xFFFFFFFF: cbcaot_exe of the build")
 (defparameter *aot-needed-arg* #xFFFFFFFF "--needed's argument, #xFFFFFFFF: libcbcaot_lib_a64.so")
 (defparameter *aot-shared* 0 "1 when --shared OUT was given instead of --exec OUT")
+(defparameter *aot-dos* 0 "1 when --dos OUT was given instead of --exec OUT")
+
+(defun aot-dos (out)
+  "the MS-DOS DJGPP 32-bit COFF executable into the file named by argument OUT -> the process's status"
+  (declare (type u32 out))
+  (let ((tsize 0) (room (- +aot-top+ +aot-out+)))
+    (declare (type u64 tsize room))
+    (when (/= *aot-runtime-arg* #xFFFFFFFF)
+      (let* ((n (lib::host-arg *aot-runtime-arg* +aot-stage+ 4000))
+             (h (if (> n 0) (lib::host-file-open +aot-stage+ (wrap 32 n)) -1)))
+        (declare (type s32 n h))
+        (when (< h 0)
+          (host-write-string "cbcaot: the DOS stub does not open") (host-newline)
+          (return-from aot-dos 2))
+        (let ((sz (lib::host-file-size h)))
+          (declare (type s64 sz))
+          (when (or (<= sz 0) (> sz (- +aot-top+ +aot-tpl+))
+                    (/= (lib::host-file-read h 0 +aot-tpl+ (wrap 32 sz)) sz))
+            (host-write-string "cbcaot: the DOS stub's bytes do not read") (host-newline)
+            (lib::host-file-close h)
+            (return-from aot-dos 2))
+          (lib::host-file-close h)
+          (setq tsize (wrap 64 sz) room (- +aot-tpl+ +aot-out+)))))
+    (let ((size (elfout::dos-exec-write +aot-out+ room +aot-tpl+ tsize)))
+      (declare (type u64 size))
+      (when (= size 0) (return-from aot-dos 2))
+      (let* ((pn (lib::host-arg out +aot-stage+ 4000)) (w (lib::host-file-create +aot-stage+ (wrap 32 pn))))
+        (declare (type s32 pn w))
+        (when (or (<= pn 0) (< w 0))
+          (host-write-string "cbcaot: the DOS executable's file does not open for writing") (host-newline)
+          (return-from aot-dos 2))
+        (let ((done (lib::host-file-write w 0 +aot-out+ (wrap 32 size))))
+          (declare (type s64 done))
+          (lib::host-file-close w)
+          (if (= done size)
+              0
+              (progn (host-write-string "cbcaot: the DOS executable's bytes do not write") (host-newline) 2)))))))
 
 (defun aot-shared (out)
   "the AArch64 ET_DYN shared library into the file named by argument OUT -> the process's status"
@@ -142,10 +183,12 @@
               (progn (host-write-string "cbcaot: the shared library's bytes do not write") (host-newline) 2)))))))
 
 (defun aot-exec (out)
-  "the executable (or shared library with --shared) into the file named by argument OUT -> the process's status"
+  "the executable (or shared library with --shared, or DOS COFF with --dos) into the file named by argument OUT -> the process's status"
   (declare (type u32 out))
   (when (= *aot-shared* 1)
     (return-from aot-exec (aot-shared out)))
+  (when (or (= *aot-dos* 1) (= *aot-format* 3))
+    (return-from aot-exec (aot-dos out)))
   (let* ((n (if (= *aot-runtime-arg* #xFFFFFFFF)
                 (aot-put-exe-path +aot-stage+)
                 (lib::host-arg *aot-runtime-arg* +aot-stage+ 4000)))
@@ -204,13 +247,17 @@
         (declare (type s32 n))
         (when (< n 0) (return))
         (cond ((aot-arg-is n "--exec")
-               (when (= *aot-shared* 1)
-                 (host-write-string "cbcaot: --exec and --shared cannot be combined") (host-newline) (setq bad 1))
+               (when (or (= *aot-shared* 1) (= *aot-dos* 1))
+                 (host-write-string "cbcaot: --exec, --shared and --dos cannot be combined") (host-newline) (setq bad 1))
                (setq i (+ i 1) exec i))
               ((aot-arg-is n "--shared")
                (when (and (/= exec #xFFFFFFFF) (= *aot-shared* 0))
-                 (host-write-string "cbcaot: --exec and --shared cannot be combined") (host-newline) (setq bad 1))
+                 (host-write-string "cbcaot: --exec, --shared and --dos cannot be combined") (host-newline) (setq bad 1))
                (setq i (+ i 1) exec i *aot-shared* 1))
+              ((aot-arg-is n "--dos")
+               (when (and (/= exec #xFFFFFFFF) (= *aot-dos* 0))
+                 (host-write-string "cbcaot: --exec, --shared and --dos cannot be combined") (host-newline) (setq bad 1))
+               (setq i (+ i 1) exec i *aot-dos* 1))
               ((aot-arg-is n "--runtime")
                (setq i (+ i 1) *aot-runtime-arg* i))
               ((aot-arg-is n "--needed")
@@ -220,6 +267,7 @@
                (setq *aot-format* 1)
                (when (= abi-set 0) (setq *aot-abi* 1)))
               ((aot-arg-is n "--format=macho") (setq *aot-format* 2))
+              ((aot-arg-is n "--format=dos") (setq *aot-format* 3))
               ((aot-arg-is n "--abi=sysv") (setq *aot-abi* 0 abi-set 1))
               ((aot-arg-is n "--abi=win64") (setq *aot-abi* 1 abi-set 1))
               ((aot-arg-is n "--features=" 1)
@@ -237,7 +285,7 @@
               ((and (> n 0) (= (mem-read 8 +aot-names+) (aot-ch #\-)))
                (host-write-string "cbcaot: the option ")
                (dotimes (k (min n 200)) (host-write-char (mem-read 8 (+ +aot-names+ k))))
-               (host-write-string " is not one of --exec, --shared, --runtime, --needed, --format=elf|coff|macho, --abi=sysv|win64, --march=, --features= and --mtune=")
+               (host-write-string " is not one of --exec, --shared, --dos, --runtime, --needed, --format=elf|coff|macho|dos, --abi=sysv|win64, --march=, --features= and --mtune=")
                (host-newline) (setq bad 1))
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))
