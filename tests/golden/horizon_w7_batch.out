@@ -64,7 +64,7 @@ dump: the program: the NCA gen0.nca, title 0200000000000001, master key generati
 fs: the RomFS: the dump's, 128 bytes, read in place
 ok: untrimmed Gen-0 NCA2 XCI loads (gen 0, RomFS matches)
 dump: the program: the NCA app32.nca, title 0200000000000001, master key generation 0, decrypted
-nx: the program is 32-bit (NPDM is64 = 0): A32 is not supported yet
+nx: the program is 32-bit (NPDM is64 = 0): this build has no AArch32 support
 ok: 32-bit Gen-0 XCI (is64=0) returns fmt-e-unsupported (-7)
 
 ---- 7. Loader: Sparse NCA sections (plain, encrypted Gen-17, empty, & refusals)

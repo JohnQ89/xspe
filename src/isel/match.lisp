@@ -1223,39 +1223,6 @@
            (list 'if (mask-and-not (second x)) (mask-and-not (third x) w) (mask-and-not (fourth x) w)))
           (t (mapcar #'mask-and-not x))))
 
-  (defvar *mentions-memo* nil "while a search runs, an EQ table: form -> ((key . place) ...), bounded")
-
-  (defun mentions-p (form syms)
-    "does FORM name one of SYMS (outside a quote)? -> its tail of SYMS"
-    (if (and *mentions-memo* (consp form) (not (eq (car form) 'quote)))
-        (let* ((key (if (and (consp syms) (null (cdr syms)) (symbolp (car syms))) (car syms) syms))
-               (kept (gethash form *mentions-memo*))
-               (hit (assoc key kept :test #'equal)))
-          (if hit (and (cdr hit) (nthcdr (cdr hit) syms))
-              (let ((answer (mentions-p-1 form syms)))
-                (when (>= (hash-table-count *mentions-memo*) (min *memo-limit* 4096))
-                  (clrhash *mentions-memo*) (setq kept nil))
-                (setf (gethash form *mentions-memo*)
-                      (cons (cons key (and answer (- (length syms) (length answer))))
-                            (if (cdr kept) (list (car kept)) kept)))
-                answer)))
-        (mentions-p-1 form syms)))
-
-  (defun mentions-p-1 (form syms)
-    "MENTIONS-P, without the memo (matches symbol or cons keys over a shared DAG)"
-    (let ((seen nil) (n 0) (has-cons (some #'consp syms)))
-      (labels ((walk (form)
-                 (cond ((symbolp form) (member form syms))
-                       ((consp form)
-                        (cond ((eq (car form) 'quote) nil)
-                              ((and seen (gethash form seen)) nil)
-                              (t (when (and (null seen) (> (setq n (1+ n)) 64))
-                                   (setq seen (make-hash-table :test 'eq)))
-                                 (when seen (setf (gethash form seen) t))
-                                 (or (and has-cons (member form syms :test #'equal)) (some #'walk form)))))
-                       (t nil))))
-        (walk form))))
-
   (defun lift-immediates (vmap fields &optional (widths nil))
     "VMAP is (vmap w (lambda params body) args...): immediates in the body (subforms
      that use a field but no lane variable) become extra splatted operands. A
