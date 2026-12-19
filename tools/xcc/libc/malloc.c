@@ -41,7 +41,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <xcc/sys.h>
-#include "sysnum.h"
 
 #define SLAB 65536u		/* a slab's size and alignment */
 #define HEAD 16u		/* its header */

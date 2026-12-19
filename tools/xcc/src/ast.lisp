@@ -30,7 +30,7 @@
 (defconstant +cs-enumc+ 5) (defconstant +cs-typedef+ 6)
 (defconstant +cs-ctor-last+ 65537)
 (defconstant +cs-inl-keyword+ 1) (defconstant +cs-inl-always+ 2) (defconstant +cs-inl-never+ 4)
-(defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2)
+(defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2) (defconstant +cs-attr-weak+ 4)
 
 ;; cc.h's warning bits, and cc_warn (parse.c's: CW_DEFAULT on)
 (defconstant +cw-unused-var+ 1)

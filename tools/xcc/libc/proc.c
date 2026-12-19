@@ -12,6 +12,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -36,7 +38,6 @@
 #include <time.h>
 #include <unistd.h>
 #include <xcc/sys.h>
-#include "sysnum.h"
 
 /* a sys call's answer as POSIX gives it: -1 with errno set for a negative one */
 static long long
@@ -538,7 +539,8 @@ ioctl(int fd, unsigned long req, ...)
 {
 	unsigned long arg = 0;
 
-	if (_IOC_DIR(req) != _IOC_NONE || _IOC_SIZE(req) != 0 || req == FIONREAD || req == FIONBIO) {
+	if (_IOC_DIR(req) != _IOC_NONE || _IOC_SIZE(req) != 0 || req == FIONREAD || req == FIONBIO ||
+	    (req >= 0x8900UL && req <= 0x89ffUL)) {
 		va_list ap;
 
 		va_start(ap, req);
@@ -1392,4 +1394,95 @@ pselect(int nfds, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict
 		errno = e;
 	}
 	return r;
+}
+
+/* Enumerate IPv4 network interfaces via Linux SIOCGIFCONF / SIOCGIFFLAGS / SIOCGIFNETMASK ioctls */
+struct xcc_ifreq {
+	char ifr_name[IFNAMSIZ];
+	union {
+		struct sockaddr ifr_addr;
+		short ifr_flags;
+		char ifr_pad[24];
+	} u;
+};
+
+struct xcc_ifconf {
+	int ifc_len;
+	int ifc_pad;
+	struct xcc_ifreq *ifc_req;
+};
+
+int
+getifaddrs(struct ifaddrs **ifap)
+{
+	struct xcc_ifreq reqs[64];
+	struct xcc_ifconf ifc;
+	struct ifaddrs *head = NULL, **tail = &head;
+	int fd, i, n;
+
+	*ifap = NULL;
+	fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0)
+		return -1;
+	memset(&ifc, 0, sizeof ifc);
+	ifc.ifc_len = (int)sizeof reqs;
+	ifc.ifc_req = reqs;
+	if (ioctl(fd, 0x8912UL, &ifc) < 0) { /* SIOCGIFCONF */
+		int e = errno;
+
+		close(fd);
+		errno = e;
+		return -1;
+	}
+	n = ifc.ifc_len / (int)sizeof reqs[0];
+	for (i = 0; i < n; i++) {
+		struct ifaddrs *ent;
+		struct xcc_ifreq q;
+		char *namep;
+		struct sockaddr *addrp, *maskp;
+
+		ent = calloc(1, sizeof *ent + IFNAMSIZ + 2 * sizeof(struct sockaddr_storage));
+		if (ent == NULL) {
+			close(fd);
+			freeifaddrs(head);
+			errno = ENOMEM;
+			return -1;
+		}
+		namep = (char *)(void *)(ent + 1);
+		addrp = (struct sockaddr *)(void *)(namep + IFNAMSIZ);
+		maskp = (struct sockaddr *)(void *)((char *)addrp + sizeof(struct sockaddr_storage));
+		memcpy(namep, reqs[i].ifr_name, IFNAMSIZ - 1);
+		namep[IFNAMSIZ - 1] = '\0';
+		ent->ifa_name = namep;
+		memcpy(addrp, &reqs[i].u.ifr_addr, sizeof(struct sockaddr));
+		ent->ifa_addr = addrp;
+
+		memset(&q, 0, sizeof q);
+		memcpy(q.ifr_name, namep, IFNAMSIZ);
+		if (ioctl(fd, 0x8913UL, &q) == 0) /* SIOCGIFFLAGS */
+			ent->ifa_flags = (unsigned short)q.u.ifr_flags;
+
+		memset(&q, 0, sizeof q);
+		memcpy(q.ifr_name, namep, IFNAMSIZ);
+		if (ioctl(fd, 0x891bUL, &q) == 0) { /* SIOCGIFNETMASK */
+			memcpy(maskp, &q.u.ifr_addr, sizeof(struct sockaddr));
+			ent->ifa_netmask = maskp;
+		}
+		*tail = ent;
+		tail = &ent->ifa_next;
+	}
+	close(fd);
+	*ifap = head;
+	return 0;
+}
+
+void
+freeifaddrs(struct ifaddrs *ifa)
+{
+	while (ifa != NULL) {
+		struct ifaddrs *next = ifa->ifa_next;
+
+		free(ifa);
+		ifa = next;
+	}
 }

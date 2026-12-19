@@ -3093,7 +3093,7 @@ static int fs_handle(uint32_t h) { return h < FS_MAX && fs_fd_used[h] ? fs_fd[h]
  * (host threads), the host's own times stand. */
 #if defined(__APPLE__)
 __attribute__((weak)) void CTIL_N(fs_clock)(void) {}
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) || defined(__xspe_cc__)
 __attribute__((weak))
 void CTIL_N(fs_clock)(void);
 #else
@@ -6685,7 +6685,7 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
    machinery has none, and never starts a thread */
 #if defined(__APPLE__)
 __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot) { (void)slot; }
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) || defined(__xspe_cc__)
 __attribute__((weak))
 void CTIL_N(sched_thread)(uint32_t slot);
 #else

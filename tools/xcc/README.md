@@ -857,10 +857,11 @@ that xcc links is a file of the app's data, which the app may not run
 | --- | --- | --- |
 | P1 | `sys K` lowered natively from a description of Linux's system calls (division and all floating-point instructions now have native `cbcx86` plans down to baseline SSE2) | 400 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
-| B1 to B8 | the library's parts above | 3000 lines of C, and `sys` numbers |
-| S1 | the form of the new system calls (a question to the maintainer) | |
-| R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |
 | R2 | `cbcaot_lib`'s C by xcc, or no runtime at all once P1 is there | small |
+
+Done from this list:
+- **S1 & B1..B11:** Portable `cbc` `sys` calls `33..83` (`src/isa/cbc/sys.lisp`, `<xcc/sys.h>`) and their `unix` resolute / `cbcaot` hooks + `tools/xcc/libc/` wrappers cover B1 (file ops), B2 (`mmap`/`munmap`/`mprotect`/`mincore`/`memfd_create`), B3 (real multi-threaded `pthread_create`/`join`/`detach`/`self`, futex `pthread_mutex*`/`pthread_cond*`/`pthread_once`, per-thread `pthread_key_*`, thread-safe futex `malloc`/`free`/`realloc`, `getauxval`), B4 (`nanosleep`, `sigprocmask`, `sigaction` with `SA_SIGINFO`), B5 (`ioctl`, `syscall`), B6 (POSIX string/stdio/env/bit helpers), B8 (BSD sockets, `sendmsg`/`recvmsg`, `select`/`pselect`, `inet_pton`/`ntop`, `getaddrinfo`/`getnameinfo`, `getifaddrs`/`freeifaddrs`), B10 (`setitimer`), B11 (`stat` ns + `readdir` `d_ino`/`d_type`), and `S1 2(b)` (`__builtin_cbc_cas128`, `__builtin_cbc_wait`, `_mm_pause`, `_mm_lfence`, `__rdtsc`; `xcc_sys_ext`, `xcc_threads_sockets`, `xcc_cas128_wait`, `xcc_itimer_stat_dir`).
+- **R1:** Full `unix` + `screen` resolutes (`unix.c`, `media.c`, `net.c`, `oss.c`, `screen.c`) compile and link cleanly under `xcc` on both `x86_64-sysv` and `aarch64-aapcs` (`_Alignas`/`aligned`, `__attribute__((packed))`, `__attribute__((weak))`, `__thread` TLS, built-in POSIX headers, `cas128`/`wait` builtins; `xcc_posix_resolute`, `xcc_tls_align`, `xcc_weak`, `xcc_kit_subleq` building and running a full `subleq` kit end-to-end with `PATH=/nonexistent xcc`).
 
 ### What is there
 

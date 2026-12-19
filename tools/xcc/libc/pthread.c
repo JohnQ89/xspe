@@ -10,7 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <xcc/sys.h>
-#include "sysnum.h"
 
 int __xcc_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void));
 

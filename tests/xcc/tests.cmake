@@ -298,6 +298,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_itimer_stat_dir
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/itimer_stat_dir.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_itimer_stat_dir -P ${cc_t}/itimer_stat_dir.cmake)
+        add_test(NAME xcc_kit_subleq
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_subleq -P ${cc_t}/kit_subleq.cmake)
         add_test(NAME xcc_sys_ext
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/sys_ext.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sys_ext -P ${cc_t}/sys_ext.cmake)
@@ -307,6 +311,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_tls_align
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/tls_align.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_tls_align -P ${cc_t}/tls_align.cmake)
+        add_test(NAME xcc_weak
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_weak -P ${cc_t}/weak.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND)

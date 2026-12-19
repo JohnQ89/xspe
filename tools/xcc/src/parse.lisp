@@ -239,7 +239,7 @@
     '("always_inline" "noinline" "unused" "used" "noreturn" "_Noreturn" "format" "format_arg" "no_sanitize"
       "no_sanitize_address" "cold" "hot" "const" "pure" "nonnull" "returns_nonnull" "malloc" "alloc_size"
       "warn_unused_result" "deprecated" "nothrow" "leaf" "fallthrough" "maybe_unused" "nodiscard" "artificial"
-      "flatten" "visibility" "may_alias" "sentinel" "nonstring" "unsequenced" "reproducible")))
+      "flatten" "visibility" "may_alias" "sentinel" "nonstring" "unsequenced" "reproducible" "weak")))
 
 (defun starts-type (i)
   (declare (type (unsigned-byte 32) i))
@@ -284,6 +284,7 @@
       (when (nis "noinline") (setf (ps inl) (logior (ps inl) +cs-inl-never+)))
       (when (or (nis "unused") (nis "maybe_unused") (nis "used")) (setf (ps attr) (logior (ps attr) +cs-attr-unused+)))
       (when (or (nis "noreturn") (nis "_Noreturn")) (setf (ps attr) (logior (ps attr) +cs-attr-noreturn+)))
+      (when (nis "weak") (setf (ps attr) (logior (ps attr) +cs-attr-weak+)))
       (cond
         ((attr-name-is-kept id from n))
         ((nis "packed")
