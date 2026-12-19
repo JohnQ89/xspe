@@ -15,15 +15,25 @@
   ;; One cycle budgets a predicted taken redirect. Intel's JCC mitigation
   ;; excludes affected blocks from the decoded cache. Model one 2-cycle
   ;; decoder switch as an estimate, with the loop detector disabled.
+  ;; Counter-loop estimates reserve four vector registers and eight general
+  ;; registers. Budget six bytes per lane for key and stream XORs, a six-byte
+  ;; backedge and thirty shared bytes for counter updates and loop control.
   :profiles
-  ((skl :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
+  ((skl :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
+        :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
+        :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
         :load-use-latency 4 :uop-cache-size 1536 :taken-branch-penalty 1
         :branch-align-window 32 :branch-align-penalty 2)
-   (core2 :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
+   (core2 :ctr-layout (:gpr-budget 8 :branch-bytes 6)
+          :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
           :load-use-latency 3 :loop-buffer-size 18 :mispredict 15 :taken-branch-penalty 1)
-   (znver4 :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
+   (znver4 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
+           :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
+           :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
            :load-use-latency 4 :uop-cache-size 6912 :taken-branch-penalty 1)
-   (znver5 :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12
+   (znver5 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
+           :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
+           :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12
            :load-use-latency 4 :uop-cache-size 6144 :taken-branch-penalty 1))
   :widths ((:x 128 nil) (:y 256 "avx") (:z 512 "avx512f"))
   :rows ((:alu :valu 32) (:setcc :valu 32) (:shift :vshift 32) (:mul :vmulld 32) (:mulh :vmul 32)

@@ -39,6 +39,11 @@
 (defmodel a57 :family a64 :isa a64
   :doc "Cortex-A57 AArch64 at EL0-EL3: ARMv8.0-A, EL2 and EL3, stage-1 MMU, generic timer"
   ;; A57TRM, matching CCSIDR below. LLVM A57 scheduling estimates (cycles).
+  ;; Cortex-A57 Software Optimization Guide, section 3.19.
+  ;; Latency, reciprocal throughput and operations per instruction. Reserve
+  ;; twelve vector registers for keys and scratch. Two extra XORs per lane.
+  :aes-costs ((:key-first 3 1 1) (:mix 3 1 1))
+  :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 49152 :l1i-ways 3 :l1d-size 32768 :l1d-ways 2
   :load-use-latency 4 :loop-buffer-size 16 :mispredict 14 :taken-branch-penalty 1
   :features (:el2 :el3 :mmu)

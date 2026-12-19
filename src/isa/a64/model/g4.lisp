@@ -40,6 +40,11 @@
   :doc "Tensor G4 (Pixel 9): ARMv9.2-A, FP16, LSE, RDM, DotProd, FlagM, PAuth, BTI, SVE2 at 128-bit VL, i8mm, BF16, MTE"
   ;; Model the prime Cortex-X4 (TRM 102484), not the other clusters.
   ;; Scheduling estimates in cycles, including one for a predicted redirect.
+  ;; Conservative paired-round estimate from the A78 family, not measured.
+  ;; Latency, reciprocal throughput and operations per instruction. Reserve
+  ;; twelve vector registers for keys and scratch. Two extra XORs per lane.
+  :aes-costs ((:key-first 2 0.5 1) (:mix 2 0.5 1))
+  :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
   :features (:fp16 :lse :rdm :jscvt :rcpc :rcpc2 :dotprod :flagm :frintts :pauth :bti :dgh :bf16
