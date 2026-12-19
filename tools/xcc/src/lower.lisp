@@ -67,6 +67,7 @@
 (defconstant +lower-host+ 4)
 (defconstant +lower-code-page+ 8)
 (defconstant +lower-debug+ 16)
+(defconstant +lower-gc+ 32)
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 
@@ -96,7 +97,7 @@
 (defstore lw *lw*
   ;; lower.c's L
   (tg) (pass) (cur) (keep-going nil (unsigned-byte 8)) (host nil (unsigned-byte 8)) (code-page nil (unsigned-byte 8))
-  (debug nil (unsigned-byte 8))
+  (debug nil (unsigned-byte 8)) (gc-whole nil (unsigned-byte 8))
   (bad nil (unsigned-byte 8)) (nerr) (err +lerr-cap+ (unsigned-byte 8))
   (base nil (unsigned-byte 64))
   (nw) (codewords) (w +words-cap+ (unsigned-byte 64))

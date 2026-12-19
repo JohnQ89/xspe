@@ -1,22 +1,72 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * string.c: <string.h> ([C23] 7.26), xcc's C library. It is compiled into
- * the program with it (tools/xcc/libc/README.md): plain C, a byte at a time,
- * which the solver's plans make fast where it can.
+ * the program with it (tools/xcc/libc/README.md): portable C99 with 64-bit
+ * word-wide and SWAR NUL-byte loops.
  */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <strings.h>
 
+#define WORD_ONES 0x0101010101010101ULL
+#define WORD_HIGH 0x8080808080808080ULL
+#define HAS_ZERO(v) (((v) - WORD_ONES) & ~(v) & WORD_HIGH)
+
+static void
+copy_fwd(unsigned char *dp, const unsigned char *sp, size_t n)
+{
+	if (n >= 16) {
+		while (((uintptr_t)dp & 7) != 0) {
+			*dp++ = *sp++;
+			n--;
+		}
+		if (((uintptr_t)sp & 7) == 0) {
+			uint64_t *dw = (uint64_t *)(void *)dp;
+			const uint64_t *sw = (const uint64_t *)(const void *)sp;
+
+			while (n >= 32) {
+				dw[0] = sw[0];
+				dw[1] = sw[1];
+				dw[2] = sw[2];
+				dw[3] = sw[3];
+				dw += 4;
+				sw += 4;
+				n -= 32;
+			}
+			while (n >= 8) {
+				*dw++ = *sw++;
+				n -= 8;
+			}
+			dp = (unsigned char *)dw;
+			sp = (const unsigned char *)sw;
+		} else {
+			size_t off = (size_t)((uintptr_t)sp & 7);
+			unsigned shift = (unsigned)(off * 8);
+			unsigned rshift = 64u - shift;
+			const uint64_t *sw = (const uint64_t *)(const void *)(sp - off);
+			uint64_t *dw = (uint64_t *)(void *)dp;
+			uint64_t prev = *sw++;
+
+			while (n >= 8) {
+				uint64_t cur = *sw++;
+
+				*dw++ = (prev >> shift) | (cur << rshift);
+				prev = cur;
+				n -= 8;
+			}
+			dp = (unsigned char *)dw;
+			sp = (const unsigned char *)sw - (8 - off);
+		}
+	}
+	while (n--)
+		*dp++ = *sp++;
+}
+
 void *
 memcpy(void *restrict d, const void *restrict s, size_t n)
 {
-	unsigned char *dp = d;
-	const unsigned char *sp = s;
-
-	while (n--)
-		*dp++ = *sp++;
+	copy_fwd(d, s, n);
 	return d;
 }
 
@@ -28,11 +78,55 @@ memmove(void *d, const void *s, size_t n)
 	const unsigned char *sp = s;
 
 	if ((uintptr_t)dp - (uintptr_t)sp >= n) {
-		while (n--)
-			*dp++ = *sp++;
+		copy_fwd(dp, sp, n);
 	} else {
+		dp += n;
+		sp += n;
+		if (n >= 16) {
+			while (((uintptr_t)dp & 7) != 0) {
+				*--dp = *--sp;
+				n--;
+			}
+			if (((uintptr_t)sp & 7) == 0) {
+				uint64_t *dw = (uint64_t *)(void *)dp;
+				const uint64_t *sw = (const uint64_t *)(const void *)sp;
+
+				while (n >= 32) {
+					dw -= 4;
+					sw -= 4;
+					dw[3] = sw[3];
+					dw[2] = sw[2];
+					dw[1] = sw[1];
+					dw[0] = sw[0];
+					n -= 32;
+				}
+				while (n >= 8) {
+					*--dw = *--sw;
+					n -= 8;
+				}
+				dp = (unsigned char *)dw;
+				sp = (const unsigned char *)sw;
+			} else {
+				size_t off = (size_t)((uintptr_t)sp & 7);
+				unsigned shift = (unsigned)(off * 8);
+				unsigned rshift = 64u - shift;
+				const uint64_t *sw = (const uint64_t *)(const void *)(sp - off);
+				uint64_t *dw = (uint64_t *)(void *)dp;
+				uint64_t next = *sw;
+
+				while (n >= 8) {
+					uint64_t cur = *--sw;
+
+					*--dw = (cur >> shift) | (next << rshift);
+					next = cur;
+					n -= 8;
+				}
+				dp = (unsigned char *)dw;
+				sp = (const unsigned char *)sw + off;
+			}
+		}
 		while (n--)
-			dp[n] = sp[n];
+			*--dp = *--sp;
 	}
 	return d;
 }
@@ -41,9 +135,33 @@ void *
 memset(void *d, int c, size_t n)
 {
 	unsigned char *dp = d;
+	unsigned char b = (unsigned char)c;
 
+	if (n >= 16) {
+		uint64_t w = (uint64_t)b * WORD_ONES;
+		uint64_t *dw;
+
+		while (((uintptr_t)dp & 7) != 0) {
+			*dp++ = b;
+			n--;
+		}
+		dw = (uint64_t *)(void *)dp;
+		while (n >= 32) {
+			dw[0] = w;
+			dw[1] = w;
+			dw[2] = w;
+			dw[3] = w;
+			dw += 4;
+			n -= 32;
+		}
+		while (n >= 8) {
+			*dw++ = w;
+			n -= 8;
+		}
+		dp = (unsigned char *)dw;
+	}
 	while (n--)
-		*dp++ = (unsigned char)c;
+		*dp++ = b;
 	return d;
 }
 
@@ -52,9 +170,30 @@ memcmp(const void *a, const void *b, size_t n)
 {
 	const unsigned char *ap = a, *bp = b;
 
+	if (n >= 16) {
+		while (((uintptr_t)ap & 7) != 0) {
+			if (*ap != *bp)
+				return (int)*ap - (int)*bp;
+			ap++;
+			bp++;
+			n--;
+		}
+		if (((uintptr_t)bp & 7) == 0) {
+			const uint64_t *aw = (const uint64_t *)(const void *)ap;
+			const uint64_t *bw = (const uint64_t *)(const void *)bp;
+
+			while (n >= 8 && *aw == *bw) {
+				aw++;
+				bw++;
+				n -= 8;
+			}
+			ap = (const unsigned char *)aw;
+			bp = (const unsigned char *)bw;
+		}
+	}
 	for (; n; n--, ap++, bp++)
 		if (*ap != *bp)
-			return *ap - *bp;
+			return (int)*ap - (int)*bp;
 	return 0;
 }
 
@@ -62,9 +201,30 @@ void *
 memchr(const void *s, int c, size_t n)
 {
 	const unsigned char *sp = s;
+	unsigned char ch = (unsigned char)c;
 
+	while (n > 0 && ((uintptr_t)sp & 7) != 0) {
+		if (*sp == ch)
+			return (void *)sp;
+		sp++;
+		n--;
+	}
+	if (n >= 8) {
+		uint64_t mask = (uint64_t)ch * WORD_ONES;
+		const uint64_t *sw = (const uint64_t *)(const void *)sp;
+
+		while (n >= 8) {
+			uint64_t x = *sw ^ mask;
+
+			if (HAS_ZERO(x))
+				break;
+			sw++;
+			n -= 8;
+		}
+		sp = (const unsigned char *)sw;
+	}
 	for (; n; n--, sp++)
-		if (*sp == (unsigned char)c)
+		if (*sp == ch)
 			return (void *)sp;
 	return NULL;
 }
@@ -86,21 +246,49 @@ memmem(const void *h, size_t hn, const void *n, size_t nn)
 size_t
 strlen(const char *s)
 {
-	const char *p = s;
+	const unsigned char *p = (const unsigned char *)s;
+	const uint64_t *w;
 
+	while (((uintptr_t)p & 7) != 0) {
+		if (*p == 0)
+			return (size_t)(p - (const unsigned char *)s);
+		p++;
+	}
+	w = (const uint64_t *)(const void *)p;
+	while (!HAS_ZERO(*w))
+		w++;
+	p = (const unsigned char *)w;
 	while (*p)
 		p++;
-	return (size_t)(p - s);
+	return (size_t)(p - (const unsigned char *)s);
 }
 
 size_t
 strnlen(const char *s, size_t n)
 {
-	size_t i = 0;
+	const unsigned char *p = (const unsigned char *)s;
+	size_t rem = n;
 
-	while (i < n && s[i])
-		i++;
-	return i;
+	while (rem > 0 && ((uintptr_t)p & 7) != 0) {
+		if (*p == 0)
+			return (size_t)(p - (const unsigned char *)s);
+		p++;
+		rem--;
+	}
+	if (rem >= 8) {
+		const uint64_t *w = (const uint64_t *)(const void *)p;
+
+		while (rem >= 8 && !HAS_ZERO(*w)) {
+			w++;
+			rem -= 8;
+		}
+		p = (const unsigned char *)w;
+	}
+	while (rem > 0 && *p) {
+		p++;
+		rem--;
+	}
+	return (size_t)(p - (const unsigned char *)s);
 }
 
 /* as unsigned chars ([C23] 7.26.4) */
@@ -109,9 +297,27 @@ strcmp(const char *a, const char *b)
 {
 	const unsigned char *ap = (const unsigned char *)a, *bp = (const unsigned char *)b;
 
+	if ((((uintptr_t)ap ^ (uintptr_t)bp) & 7) == 0) {
+		const uint64_t *aw, *bw;
+
+		while (((uintptr_t)ap & 7) != 0) {
+			if (*ap != *bp || *ap == 0)
+				return (int)*ap - (int)*bp;
+			ap++;
+			bp++;
+		}
+		aw = (const uint64_t *)(const void *)ap;
+		bw = (const uint64_t *)(const void *)bp;
+		while (*aw == *bw && !HAS_ZERO(*aw)) {
+			aw++;
+			bw++;
+		}
+		ap = (const unsigned char *)aw;
+		bp = (const unsigned char *)bw;
+	}
 	while (*ap && *ap == *bp)
 		ap++, bp++;
-	return *ap - *bp;
+	return (int)*ap - (int)*bp;
 }
 
 int
@@ -308,12 +514,6 @@ strerror(int e)
 		unknown[i++] = digits[--n];
 	unknown[i] = 0;
 	return unknown;
-}
-
-int
-strcoll(const char *a, const char *b)
-{
-	return strcmp(a, b);
 }
 
 static int

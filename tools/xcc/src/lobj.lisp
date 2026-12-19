@@ -204,6 +204,7 @@
             do (let ((dk (lw def i)) (t0 (sy ty i)))
                  (declare (type (unsigned-byte 32) dk t0))
                  (when (and (= (sy tls i) 1) (= (sy kind i) +cs-global+) (= (lw tinit i) (if (= pass 0) 1 0))
+                            (or (= (lw gc-whole) 0) (= (lw live i) 1))
                             (or (= (sy stclass i) +st-static+)
                                 (not (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i)))))
                    (setf (lw fname) (+ (sy name i) 1))

@@ -283,6 +283,7 @@
       (when (nis "always_inline") (setf (ps inl) (logior (ps inl) +cs-inl-always+)))
       (when (nis "noinline") (setf (ps inl) (logior (ps inl) +cs-inl-never+)))
       (when (or (nis "unused") (nis "maybe_unused") (nis "used")) (setf (ps attr) (logior (ps attr) +cs-attr-unused+)))
+      (when (nis "used") (setf (ps attr) (logior (ps attr) +cs-attr-used+)))
       (when (or (nis "noreturn") (nis "_Noreturn")) (setf (ps attr) (logior (ps attr) +cs-attr-noreturn+)))
       (when (nis "weak") (setf (ps attr) (logior (ps attr) +cs-attr-weak+)))
       (cond
