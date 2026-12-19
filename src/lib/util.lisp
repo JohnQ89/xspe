@@ -97,10 +97,10 @@
 (defun stage-alloc (n)
   "-> the guest address of N fresh bytes, 64-byte aligned, or 0 when full"
   (declare (type u32 n))
-  (let ((ea *stage-top*) (end (+ *stage-top* (* 64 (ceiling n 64)))))
+  (let ((ea *stage-top*) (end (+ *stage-top* (ash (ash (+ n 63) -6) 6))))
     (if (> end (+ stage-base stage-size))
         0
-        (progn (setq *stage-top* end) ea))))
+        (progn (setq *stage-top* (wrap 32 end)) ea))))
 
 (defun stage-alloc-page (n)
   "-> the guest address of N fresh bytes at a 16 KiB boundary (a whole host page on the hosts there are: 4 KiB and
@@ -114,9 +114,12 @@
 (defun path-name-start (path len)
   "the guest address where the last component of the LEN-byte path at PATH starts (after its last /)"
   (declare (type u32 path len))
-  (let ((at path))
-    (declare (type u32 at))
-    (dotimes (k len) (when (= (mem-read 8 (+ path k)) 47) (setq at (+ path k 1))))
+  (let ((at path) (k 0))
+    (declare (type u32 at k))
+    (loop while (< k len) do
+      (when (= (mem-read 8 (wrap 32 (+ path k))) 47)
+        (setq at (wrap 32 (+ path k 1))))
+      (setq k (wrap 32 (+ k 1))))
     at))
 
 (defmacro define-save-file (load store dir name name-len buf)
@@ -161,34 +164,136 @@
                         (,(fs "HOST-FS-CLOSE") h)
                         1))))))))
 
+(defmacro guest-addr-mask (ea)
+  `(ldb (byte ,(if (mem-wide-p) +mem-wide-bits+ 32) 0) ,ea))
+
+(defmacro guest-word-read (n ea)
+  `(mem-read ,n ,ea ,(if (mem-wide-p) :le :be)))
+
+(defmacro guest-word-write (n ea val)
+  `(mem-write ,n ,ea ,val ,(if (mem-wide-p) :le :be)))
+
+(defmacro with-guest-flat-zero (ea n &body fallback)
+  (if (mem-wide-p)
+      `(progn ,@fallback)
+      (let ((p (gensym "P")) (rem (gensym "REM")))
+        `(if (>= ,n 32)
+             (let ((,p ,ea) (,rem ,n))
+               (declare (type u64 ,p ,rem))
+               (loop while (> ,rem #x80000000) do
+                 (host-mem-zero (wrap 32 ,p) #x80000000)
+                 (setq ,p (wrap 64 (+ ,p #x80000000))
+                       ,rem (wrap 64 (- ,rem #x80000000))))
+               (when (> ,rem 0)
+                 (host-mem-zero (wrap 32 ,p) (wrap 32 ,rem)))
+               nil)
+             (progn ,@fallback)))))
+
 (defun cstr-len (ea max)
   "the length of the NUL-terminated string at EA, at most MAX"
   (declare (type u32 ea max))
   (let ((n 0))
     (declare (type u32 n))
-    (loop while (and (< n max) (/= (mem-read 8 (+ ea n)) 0)) do (setq n (+ n 1)))
+    (loop while (>= (wrap 32 (- max n)) 8) do
+      (let ((w (guest-word-read 64 (wrap 32 (+ ea n)))))
+        (declare (type u64 w))
+        (unless (= (logand (wrap 64 (- w #x0101010101010101))
+                           (logxor w #xFFFFFFFFFFFFFFFF)
+                           #x8080808080808080)
+                   0)
+          (return))
+        (setq n (wrap 32 (+ n 8)))))
+    (loop while (and (< n max) (/= (mem-read 8 (wrap 32 (+ ea n))) 0)) do
+      (setq n (wrap 32 (+ n 1))))
     n))
 
 (defun guest-zero (ea n)
   "N bytes at EA zero (EA a guest address: 32 bits, or 39 under the wide guest memory, src/core/mem.lisp)"
   (declare (type u64 ea n))
-  (dotimes (i n) (mem-write 8 (+ ea i) 0)))
+  (with-guest-flat-zero ea n
+    (let ((p ea) (rem n))
+      (declare (type u64 p rem))
+      (when (and (>= rem 8) (/= (logand p 7) 0))
+        (let ((head (wrap 64 (- 8 (logand p 7)))))
+          (declare (type u64 head))
+          (loop while (> head 0) do
+            (mem-write 8 p 0)
+            (setq p (wrap 64 (+ p 1))
+                  rem (wrap 64 (- rem 1))
+                  head (wrap 64 (- head 1))))))
+      (loop while (>= rem 64) do
+        (guest-word-write 64 p 0)
+        (guest-word-write 64 (wrap 64 (+ p 8)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 16)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 24)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 32)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 40)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 48)) 0)
+        (guest-word-write 64 (wrap 64 (+ p 56)) 0)
+        (setq p (wrap 64 (+ p 64))
+              rem (wrap 64 (- rem 64))))
+      (loop while (>= rem 8) do
+        (guest-word-write 64 p 0)
+        (setq p (wrap 64 (+ p 8))
+              rem (wrap 64 (- rem 8))))
+      (when (>= rem 4)
+        (guest-word-write 32 p 0)
+        (setq p (wrap 64 (+ p 4))
+              rem (wrap 64 (- rem 4))))
+      (when (>= rem 2)
+        (guest-word-write 16 p 0)
+        (setq p (wrap 64 (+ p 2))
+              rem (wrap 64 (- rem 2))))
+      (when (> rem 0)
+        (mem-write 8 p 0))
+      nil)))
+
+(defun guest-move-back (d s rem)
+  "backward copy for overlapping GUEST-MOVE ranges where DST lies in (SRC, SRC + REM)"
+  (declare (type u64 d s rem))
+  (setq d (wrap 64 (+ d rem))
+        s (wrap 64 (+ s rem)))
+  (loop while (>= rem 8) do
+    (setq s (wrap 64 (- s 8))
+          d (wrap 64 (- d 8))
+          rem (wrap 64 (- rem 8)))
+    (guest-word-write 64 d (guest-word-read 64 s)))
+  (loop while (> rem 0) do
+    (setq s (wrap 64 (- s 1))
+          d (wrap 64 (- d 1))
+          rem (wrap 64 (- rem 1)))
+    (mem-write 8 d (mem-read 8 s)))
+  nil)
 
 (defun guest-move (dst src n)
-  "copy N bytes from SRC to DST (the ranges do not overlap; guest addresses, as GUEST-ZERO's)"
+  "copy N bytes from SRC to DST, handling overlapping ranges safely (guest addresses, as GUEST-ZERO's)"
   (declare (type u64 dst src n))
-  (let ((i 0))
-    (declare (type u64 i))
-    (loop while (< (+ i 8) n) do
-      (mem-write 64 (+ dst i) (mem-read 64 (+ src i)))
-      (setq i (+ i 8)))
-    (loop while (< i n) do
-      (mem-write 8 (+ dst i) (mem-read 8 (+ src i)))
-      (setq i (+ i 1)))))
+  (let ((d (guest-addr-mask dst))
+        (s (guest-addr-mask src))
+        (rem n))
+    (declare (type u64 d s rem))
+    (when (or (= rem 0) (= d s))
+      (return-from guest-move nil))
+    (when (and (> d s) (< (wrap 64 (- d s)) rem))
+      (guest-move-back d s rem)
+      (return-from guest-move nil))
+    ;; Forward copy (non-overlapping or dst < src): each 8-byte read completes before its write,
+    ;; so even src = dst + 1 never clobbers an unread byte.
+    (loop while (>= rem 8) do
+      (guest-word-write 64 d (guest-word-read 64 s))
+      (setq s (wrap 64 (+ s 8))
+            d (wrap 64 (+ d 8))
+            rem (wrap 64 (- rem 8))))
+    (loop while (> rem 0) do
+      (mem-write 8 d (mem-read 8 s))
+      (setq s (wrap 64 (+ s 1))
+            d (wrap 64 (+ d 1))
+            rem (wrap 64 (- rem 1))))
+    nil))
 
 ;; little-endian reads (ISO 9660 keeps both orders, other formats only LE fields)
-(defun le16 (ea) (declare (type u32 ea)) (bswap 16 (mem-read 16 ea)))
-(defun le32 (ea) (declare (type u32 ea)) (bswap 32 (mem-read 32 ea)))
+(defun le16 (ea) (declare (type u32 ea)) (mem-read 16 ea :le))
+(defun le32 (ea) (declare (type u32 ea)) (mem-read 32 ea :le))
 
 ;; T when the bytes at EA are those of the string literal S
 (defmacro bytes= (ea s)
@@ -208,14 +313,19 @@
 ;; the ASCII byte C in upper case
 (defun upcase8 (c)
   (declare (type u8 c))
-  (if (and (>= c 97) (<= c 122)) (- c 32) c))
+  (if (and (>= c 97) (<= c 122)) (wrap 8 (- c 32)) c))
 
 ;; T when the N bytes at A and B are equal ignoring ASCII case
 (defun bytes-equal-ci (a b n)
   (declare (type u32 a b n))
-  (dotimes (i n t)
-    (unless (= (upcase8 (mem-read 8 (+ a i))) (upcase8 (mem-read 8 (+ b i))))
-      (return nil))))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i n) do
+      (unless (= (upcase8 (mem-read 8 (wrap 32 (+ a i))))
+                 (upcase8 (mem-read 8 (wrap 32 (+ b i)))))
+        (return-from bytes-equal-ci nil))
+      (setq i (wrap 32 (+ i 1))))
+    t))
 
 ;; copy N bytes of a compile-time table (a (simple-array u8 (*))) from
 ;; offset OFF to guest memory at EA

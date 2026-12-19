@@ -125,6 +125,12 @@ xspe_lower_run(lower_lib_deflate lib_deflate ${lib_deflate})
 set(lib_gdeflate ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/gdeflate.lisp)
 xspe_eval_test(lib_gdeflate ${lib_gdeflate} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_gdeflate lib_gdeflate ${lib_gdeflate})
+# Guest memory bulk helpers (src/lib/util.lisp): guest-zero across 0..4 MiB with unaligned offsets and canaries,
+# guest-move across 8x8 unaligned pairs and forward/backward overlaps (shifts 1..64), le16/le32, SWAR cstr-len,
+# upcase8/bytes-equal-ci, path-name-start, and stage-alloc; evaluated and lowered (both print the same).
+set(lib_guestmem ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/guestmem.lisp)
+xspe_eval_test(lib_guestmem ${lib_guestmem} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_guestmem lib_guestmem ${lib_guestmem})
 # the Mii (src/lib/mii/db.lisp): the database's first Mii in the 3DS's form, held field by field to 3dbrew's table
 # and its CRC-16 to one computed bit by bit, a Mii already in the 3DS's colours kept as it is; evaluated and lowered
 set(lib_mii ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MII} ${CMAKE_CURRENT_LIST_DIR}/mii/db.lisp)
