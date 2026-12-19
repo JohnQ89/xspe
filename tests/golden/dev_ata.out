@@ -119,6 +119,10 @@ ok the two regions hold sector 25's halves: 00
 ok ATA-DMA-IN asked for 600 bytes of a 512-byte phase: 512 moved, the command complete: 2000150
 ok the bytes are sector 27's: 00
 ok ATA-DMA-IN with no DMA phase: 0 moved: 00
+ok ATA-DMA-GET8: sector 28's bytes; 1 left before the last; then the command complete: 10150
+ok ATA-DMA-GET8 with no DMA phase: none: FFFFFFFF
+ok ATA-DMA-PUT8: 512 bytes to WRITE DMA LBA 41, the command complete; another dropped: 150
+ok READ SECTOR(S) LBA 41 reads the bytes ATA-DMA-PUT8 wrote: 00
 ok 8.55 WRITE DMA LBA 40: Interrupt, not Active; Status 50h: 450
 ok sector 40 reads back as written: 00
 bmdma: Read or Write Control (command bit 3) is not the device's direction: nothing moves

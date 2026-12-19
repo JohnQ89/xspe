@@ -69,7 +69,8 @@
 ;;;;   data-out command takes its first block with no interrupt, each later
 ;;;;   one and its end with one. A DMA command sets DRQ and waits for a DMA
 ;;;;   engine: the bus master (bmdma.lisp), or a machine's own through
-;;;;   ATA-DMA-DIR, ATA-DMA-LEFT, ATA-DMA-IN and ATA-DMA-OUT (an engine that
+;;;;   ATA-DMA-DIR, ATA-DMA-LEFT, ATA-DMA-IN and ATA-DMA-OUT, or a byte at
+;;;;   a time through ATA-DMA-GET8 and ATA-DMA-PUT8 (an engine that
 ;;;;   asks for more than the phase has gets what it has: the device drops
 ;;;;   DMARQ); at its last byte it completes with the pending interrupt. A read of the Data
 ;;;;   register with no data phase reads 0 and a write is dropped, each
@@ -603,6 +604,31 @@
     (dotimes (i k) (put8 d (mem-read 8 (+ ea i))))
     (when (> k 0) (dma-end c d))
     k))
+
+(defconstant +ata-no-byte+ #xFFFFFFFF)
+
+;; a byte at a time, for a machine whose memory is not the flat space (the PS3's XDR, behind its IOC): the engine
+;; places each byte itself
+(defun ata-dma-get8 (c)
+  "the next byte of the selected device's DMA data-in phase -> the byte, or +ata-no-byte+ with no such phase (nothing
+   moved); its last byte completes the command, as ATA-DMA-IN's"
+  (declare (type ata c))
+  (let ((d (dv c (ata-sel c))))
+    (if (and (= (ad-phase d) +ph-dma-in+) (> (ad-left d) 0))
+        (let ((b (take8 d)))
+          (declare (type u32 b))
+          (dma-end c d)
+          b)
+        +ata-no-byte+)))
+
+(defun ata-dma-put8 (c v)
+  "byte V to the selected device's DMA data-out phase -> 1, or 0 with no such phase (dropped); its last byte
+   completes the command, as ATA-DMA-OUT's"
+  (declare (type ata c) (type u32 v))
+  (let ((d (dv c (ata-sel c))))
+    (if (and (= (ad-phase d) +ph-dma-out+) (> (ad-left d) 0))
+        (progn (put8 d (logand v #xFF)) (dma-end c d) 1)
+        0)))
 
 ;;; ---- IDENTIFY ----------------------------------------------------------------------------------
 

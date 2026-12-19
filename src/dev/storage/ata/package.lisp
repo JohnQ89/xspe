@@ -6,5 +6,5 @@
   (:export
     #:ata #:make-ata #:ata-reset #:ata-set-disk #:ata-set-drive #:ata-set-overlay #:ata-store #:ata-set-memory
     #:ata-read #:ata-write #:ata-line #:ata-bm-read #:ata-bm-write
-    #:ata-dma-dir #:ata-dma-left #:ata-dma-in #:ata-dma-out #:ata-kind #:ata-written #:ata-refused
+    #:ata-dma-dir #:ata-dma-left #:ata-dma-in #:ata-dma-out #:ata-dma-get8 #:ata-dma-put8 #:+ata-no-byte+ #:ata-kind #:ata-written #:ata-refused
     #:+ata-none+ #:+ata-disk+ #:+ata-drive+ #:+ata-dma-none+ #:+ata-dma-in+ #:+ata-dma-out+))
