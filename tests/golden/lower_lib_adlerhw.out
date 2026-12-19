@@ -1,0 +1,9 @@
+Native SIMD Adler-32 kernel active: ok
+Known RFC 1950 vectors: ok
+Exhaustive 0..512B (HW vs SW): ok
+NMAX all-0xFF overflow stress: ok
+Unaligned offsets (+1/+3/+7/+13/+15): ok
+Multi-MiB (2 MiB + tail) & incremental: ok
+zlib-deflate/zlib-inflate round-trip: ok
+Dynamic capability probe: ok
+ALL LOWERED ADLERHW CHECKS PASSED

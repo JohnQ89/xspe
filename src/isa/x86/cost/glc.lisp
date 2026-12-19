@@ -26,7 +26,7 @@
 (defcostmodel glc :isa :x86 :role :cpu :unit :cycle
   :doc "Intel Golden Cove P-core as in Sapphire Rapids: AVX-512 with VBMI, VPOPCNTDQ, BITALG, GFNI"
   :props (:ucas "glc" :alias "goldencove"
-          :features ("sse2" "sse3" "ssse3" "sse4.1" "sse4.2" "popcnt" "lzcnt" "bmi" "bmi2" "avx" "avx2" "fma" "f16c" "pclmul" "aes" "adx" "movbe" "gfni" "avx512f" "avx512bw" "avx512dq" "avx512vl" "avx512cd" "avx512vbmi" "avx512vpopcntdq" "avx512bitalg" "vpclmulqdq" "vaes")
+          :features ("sse2" "sse3" "ssse3" "sse4.1" "sse4.2" "popcnt" "lzcnt" "bmi" "bmi2" "avx" "avx2" "fma" "f16c" "pclmul" "aes" "adx" "movbe" "gfni" "avx512f" "avx512bw" "avx512dq" "avx512vl" "avx512cd" "avx512vbmi" "avx512vnni" "avx512vpopcntdq" "avx512bitalg" "vpclmulqdq" "vaes")
           :dispatch 6 :rob 512 :sched 160 :mispredict 17
           :ports ("p0" "p1" "p2" "p3" "p4" "p5" "p6" "p7" "p8" "p9" "p10" "p11"))
   :rows

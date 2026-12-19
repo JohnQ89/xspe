@@ -29,6 +29,26 @@ xspe_lower_run(lower_lib_loopnet lib_loopnet ${lib_loopnet})
 set(lib_cipher ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cipher.lisp)
 xspe_eval_test(lib_cipher ${lib_cipher} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
+# Lowered native SIMD Adler-32 execution (core:adler-plan -> <build>/gen/adlerhwpl.lisp): runs the emitted
+# host DEFINSN SIMD kernel on the host CPU and verifies bit-exactness against adler32-update-sw across
+# RFC 1950 vectors, 0..512B, NMAX all-0xFF overflow stress, unaligned offsets, 2 MiB, and zlib round-trip.
+include(${PROJECT_SOURCE_DIR}/cmake/adlerhw.cmake)
+if(XSPE_ADLERHW_PLANS)
+    set(lib_adlerhw_files ${XSPE_CORE} ${XSPE_LIB})
+    set(_adler_at -1)
+    set(_adler_idx 0)
+    foreach(_f IN LISTS lib_adlerhw_files)
+        if(_f MATCHES "/lib/adlerhw\\.lisp$")
+            set(_adler_at ${_adler_idx})
+            break()
+        endif()
+        math(EXPR _adler_idx "${_adler_idx} + 1")
+    endforeach()
+    if(_adler_at GREATER_EQUAL 0)
+        list(INSERT lib_adlerhw_files ${_adler_at} ${XSPE_ADLERHW_PLANS})
+    endif()
+    xspe_lower_run(lower_lib_adlerhw lib_adlerhw NO_ECL ${lib_adlerhw_files} ${CMAKE_CURRENT_LIST_DIR}/adlerhw_run.lisp)
+endif()
 # Lowered native hardware AES-CTR execution (core:aes-counter-plan -> <build>/gen/aesctrpl.lisp): runs the emitted
 # host DEFINSN kernel on the host CPU and verifies bit-exactness against software aes-ctr-sw across AES-128/192/256,
 # unaligned/partial buffers, 32/64/128-bit counter wraparound, sequential IV continuity, and runtime feature fallback.

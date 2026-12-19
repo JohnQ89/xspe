@@ -16,7 +16,7 @@
 
 (defcostmodel znver5 :isa :x86 :role :cpu :unit :cycle
   :doc "AMD Zen 5: the latency and the reciprocal throughput measured on a Ryzen 9 9950X3D; uops, ports and widths of Zen 4"
-  :props (:alias "znver5" :features ("sse2" "sse3" "ssse3" "sse4.1" "sse4.2" "popcnt" "lzcnt" "bmi" "bmi2" "avx" "avx2" "fma" "f16c" "pclmul" "aes" "adx" "movbe" "gfni" "avx512f" "avx512bw" "avx512dq" "avx512vl" "avx512cd" "avx512vbmi" "avx512vpopcntdq" "avx512bitalg" "vpclmulqdq" "vaes") :dispatch 6 :rob 320 :sched 96 :mispredict 13 :ports ("ALU0" "ALU1" "ALU2" "ALU3" "AGU0" "AGU1" "AGU2" "FP0" "FP1" "FP2" "FP3" "FP45"))
+  :props (:alias "znver5" :features ("sse2" "sse3" "ssse3" "sse4.1" "sse4.2" "popcnt" "lzcnt" "bmi" "bmi2" "avx" "avx2" "fma" "f16c" "pclmul" "aes" "adx" "movbe" "gfni" "avx512f" "avx512bw" "avx512dq" "avx512vl" "avx512cd" "avx512vbmi" "avx512vnni" "avx512vpopcntdq" "avx512bitalg" "vpclmulqdq" "vaes") :dispatch 6 :rob 320 :sched 96 :mispredict 13 :ports ("ALU0" "ALU1" "ALU2" "ALU3" "AGU0" "AGU1" "AGU2" "FP0" "FP1" "FP2" "FP3" "FP45"))
   :rows
   ((:alu (:x 1 0.19 1 "ALU0 ALU1 ALU2 ALU3" :x))
    (:lea (:x 2 0.5 1 "ALU0 ALU1 ALU2 ALU3" :d))

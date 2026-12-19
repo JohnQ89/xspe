@@ -438,32 +438,7 @@
                (inf-align-byte)
                (return (- *inf-out* dst))))))))
 
-(defun adler32 (ea n)
-  (declare (type u32 ea n))
-  (let ((a 1) (b 0) (pos 0))
-    (declare (type u32 a b pos))
-    ;; NMAX = 5552: largest block without 32-bit unsigned overflow of B
-    (loop while (< pos n) do
-      (let ((chunk (min 5552 (- n pos))) (k 0))
-        (declare (type u32 chunk k))
-        (loop while (<= (+ k 8) chunk) do
-          (let* ((w (mem-read 64 (+ ea pos) :le))
-                 (lo (wrap 32 w)) (hi (wrap 32 (ash w -32)))
-                 (d0 (logand lo #xFF)) (d1 (logand (ash lo -8) #xFF))
-                 (d2 (logand (ash lo -16) #xFF)) (d3 (ash lo -24))
-                 (d4 (logand hi #xFF)) (d5 (logand (ash hi -8) #xFF))
-                 (d6 (logand (ash hi -16) #xFF)) (d7 (ash hi -24))
-                 (sum8 (+ (+ d0 d1) (+ d2 d3) (+ d4 d5) (+ d6 d7)))
-                 (wsum (+ (ash d0 3) (* d1 7) (* d2 6) (* d3 5) (ash d4 2) (* d5 3) (ash d6 1) d7)))
-            (declare (type u64 w) (type u32 lo hi d0 d1 d2 d3 d4 d5 d6 d7 sum8 wsum))
-            (setq b (+ b (ash a 3) wsum)
-                  a (+ a sum8)))
-          (setq k (+ k 8) pos (+ pos 8)))
-        (loop while (< k chunk) do
-          (setq a (+ a (mem-read 8 (+ ea pos))) b (+ b a) k (+ k 1) pos (+ pos 1)))
-        (setq a (mod a 65521) b (mod b 65521))))
-    (logior (ash b 16) a)))
-
+;; ADLER32 is defined in src/lib/adlerhw.lisp (native DEFINSN SIMD with 8-byte parallel SW fallback).
 ;; CRC32 is defined in src/core/crypto/crc-modes.lisp (hardware CLMUL/CRC32 with slicing-by-8 fallback).
 
 (defun zlib-inflate (src n dst max)

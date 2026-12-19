@@ -76,6 +76,10 @@
     #:*crc32c-hw-req* #:*crc32c-hw-width* #:*crc32c-hw-pad* #:*crc32c-hw-len*
     #:*ghash-hw-req* #:*ghash-hw-width* #:*ghash-hw-pad* #:*ghash-hw-len*
     #:*crc32-fold-rk* #:*crc32c-fold-rk* #:*ghash-hw-rk* #:*ghash-state*
+    ;; SIMD Adler-32 (adlerhw.lisp)
+    #:adler32-update #:adler32-update-sw #:adler-hw-probe-caps #:adler-hw-dynamic-ok-p
+    #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*
+    #:*adler32-hw-req* #:*adler32-hw-width* #:*adler32-hw-pad* #:*adler32-hw-len* #:*adler32-hw-rk*
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check

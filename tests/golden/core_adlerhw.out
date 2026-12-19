@@ -1,0 +1,11 @@
+x86 :ZNVER4 DOT-U8-512b: w=16 pad=0 req=14 bytes=871 insns=185 ok
+x86 :SKL MADD-U8-256b: w=4 pad=0 req=2 bytes=738 insns=172 ok
+x86 :CORE2 MADD-U8-128b: w=2 pad=0 req=1 bytes=454 insns=104 ok
+x86 :znver4 prefer :MADD-512: w=8 pad=0 req=6 bytes=815 insns=176 ok
+x86 :znver4 prefer :MADD-256: w=4 pad=0 req=2 bytes=738 insns=172 ok
+x86 :znver4 prefer :MADD-128: w=2 pad=0 req=1 bytes=454 insns=104 ok
+eval known RFC 1950 vectors: ok
+a64 :A78C DOT-U8: w=2 pad=0 req=1 bytes=280 exec ok
+a64 :A57 WIDENING-U8: w=1 pad=0 req=0 bytes=248 exec ok
+ALL ADLERHW PLANNER & EMITTER CHECKS PASSED
+[exit 0]

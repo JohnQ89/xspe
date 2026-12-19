@@ -5,6 +5,7 @@
 # installed: the window, input, audio). The target is named after the C
 # prefix (XSPE_PREFIX, default kit); the binary is XSPE_KIT_NAME below.
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/adlerhw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/crchw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
@@ -357,6 +358,22 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         if(_crc_at GREATER_EQUAL 0)
             list(INSERT kit_lisp ${_crc_at} ${XSPE_CRCHW_PLANS})
+        endif()
+    endif()
+    # host native SIMD Adler-32 kernel (src/core/crypto/adlerplan.lisp, cmake/adlerhw.lisp),
+    # loaded right before src/lib/adlerhw.lisp so its DEFVARs keep the pre-generated kernel
+    if(XSPE_ADLERHW_PLANS)
+        set(_adler_at -1)
+        set(_adler_idx 0)
+        foreach(_f IN LISTS kit_lisp)
+            if(_f MATCHES "/lib/adlerhw\\.lisp$")
+                set(_adler_at ${_adler_idx})
+                break()
+            endif()
+            math(EXPR _adler_idx "${_adler_idx} + 1")
+        endforeach()
+        if(_adler_at GREATER_EQUAL 0)
+            list(INSERT kit_lisp ${_adler_at} ${XSPE_ADLERHW_PLANS})
         endif()
     endif()
     # the Voodoo2 combiner table (src/present/vdgfx.lisp), made once per change of what it
