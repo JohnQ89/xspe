@@ -222,7 +222,10 @@
     (declare (type (unsigned-byte 32) a b k l1 l2 l3))
     (macrolet ((bail () '(unless (lw-ok) (return-from lstmt 0))))
       (when (< k +ca-block+)
+        (dbg-note n 0)
         (return-from lstmt (gen n (lw db))))
+      (unless (or (= k +ca-block+) (= k +ca-empty+) (= k +ca-typedef+))
+        (dbg-note n 0))
       (cond
         ((= k +ca-block+)
          (dotimes (i b) (lstmt (ca lst (+ a i))) (bail)))
@@ -262,13 +265,15 @@
            (bail)
            (setf (lw nbrk) (- (lw nbrk) 1) (lw ncnt) (- (lw ncnt) 1))
            (setlab l2)
-           (when (and (= k +ca-for+) (/= (ca c n) 0)) (gen (ca c n) (lw db)) (bail))
+           (when (and (= k +ca-for+) (/= (ca c n) 0)) (dbg-note (ca c n) 0) (gen (ca c n) (lw db)) (bail))
            (setlab l4)
            (if (/= cnd 0)
-               (let ((r (test cnd)))
-                 (declare (type (unsigned-byte 32) r))
-                 (bail)
-                 (branch +o-bnz+ r l1))
+               (progn
+                 (dbg-note cnd 0)
+                 (let ((r (test cnd)))
+                   (declare (type (unsigned-byte 32) r))
+                   (bail)
+                   (branch +o-bnz+ r l1)))
                (branch +o-br+ 0 l1))
            (setlab l3)))
         ((= k +ca-return+)
@@ -370,6 +375,7 @@
       (bail)
       (setq frame (if (= (lw pass) 2) (frame-bytes (lw saves fi) (lw locs fi)) 16))
       (when (= (lw pass) 2)
+        (dbg-note fn 1)
         (if (>= (lw nfstart) +funcs-cap+)
             (lw-full)
             (setf (lw fstart-word (lw nfstart)) (lw nw) (lw fstart-name (lw nfstart)) (sy name s)
@@ -668,6 +674,8 @@
           (lw keep-going) (if (/= (logand flags +lower-keep-going+) 0) 1 0)
           (lw host) (if (/= (logand flags +lower-host+) 0) 1 0)
           (lw code-page) (if (/= (logand flags (logior +lower-host+ +lower-code-page+)) 0) 1 0)
+          (lw debug) (if (/= (logand flags +lower-debug+) 0) 1 0)
+          (lw ndbgf) 0 (lw ndbg) 0
           (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
           (lw nw) 0 (lw codewords) 0 (lw nlab) 0 (lw ndata) 0 (lw ndata-fixed) 0 (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0
           (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw host-const) 0 (lw tls-const) 0 (lw nctor) 0
@@ -713,7 +721,7 @@
       (unless (lw-ok) (return-from cc-lower 0)))
     (setf (lw pass) 1)
     (loop while (<= (lw pass) 2)
-          do (setf (lw nw) 0 (lw nlab) 0 (lw fi) 0 (lw nfstart) 0)
+          do (setf (lw nw) 0 (lw nlab) 0 (lw fi) 0 (lw nfstart) 0 (lw ndbgf) 0 (lw ndbg) 0)
              (each-top 0)
              ;; a function another unit defines: that unit's label
              (dotimes (k (un n))

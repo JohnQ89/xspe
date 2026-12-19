@@ -557,4 +557,7 @@
               (so-shdr (+ sh 640) (so-sh-off ".data") +sht-progbits+ 3 off-data off-data (- rw-file-end off-data) 0 0 16 0)
               (so-shdr (+ sh 704) (so-sh-off ".bss") +sht-nobits+ 3 vaddr-bss rw-file-end (- rw-mem-end vaddr-bss) 0 0 bss-align 0)
               (so-shdr (+ sh 768) (so-sh-off ".shstrtab") +sht-strtab+ 0 0 off-shstr +so-shstrtab-len+ 0 0 1 0))
-            total-size))))))
+            (if (= (dwarf-active-p) 1)
+                (dwarf-append-so ea off-shstr off-shdr off-text
+                                 (wrap 32 (+ (- off-main off-text) +so-main-stub-size+)) total-size room)
+                total-size)))))))

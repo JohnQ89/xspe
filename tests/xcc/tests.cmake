@@ -284,6 +284,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_cas128_wait
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/cas128_wait.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cas128_wait -P ${cc_t}/cas128_wait.cmake)
+        set(cc_dwarf_extra)
+        if(TARGET cbcaot_a64)
+            list(APPEND cc_dwarf_extra "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>" "-DREPO_SRC=${PROJECT_SOURCE_DIR}")
+        endif()
+        add_test(NAME xcc_dwarf
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/dwarf.c
+                ${cc_dwarf_extra} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dwarf -P ${cc_t}/dwarf.cmake)
         add_test(NAME xcc_exec
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                 -DDATAPAGE=${cc_t}/datapage.c -DPOSIX=${cc_t}/process.c

@@ -106,6 +106,7 @@
 (defconstant +groups-cap+ (cap "groups" 1048576) "the invocations of macros in the main file")
 (defconstant +lines-cap+ (cap "lines" 1048576) "the newlines of the main file")
 (defconstant +deps-cap+ 4096 "the files of a unit read from the disk")
+(defconstant +lmh-cap+ (cap "lmh" 65536) "#line and preprocessor line-marker records across all units")
 (defconstant +perr-cap+ 512)
 (defconstant +incdirs-cap+ 256 "the -I directories")
 (defconstant +tt-cap+ 8192 "the target's text of function-like macros")
@@ -137,6 +138,10 @@
   ;; each file's #line: what __LINE__ adds to its lines, and the name __FILE__ gives
   (lm-delta +files-cap+ (signed-byte 64)) (lm-nstart +files-cap+) (lm-nlen +files-cap+)
   (lm-has +files-cap+ (unsigned-byte 8))
+  ;; #line / line-marker history per unit (for -g DWARF line tables, C4)
+  (lmh-base) (nlmh) (lmh-tok +lmh-cap+) (lmh-fi +lmh-cap+ (unsigned-byte 16))
+  (lmh-delta +lmh-cap+ (signed-byte 64)) (lmh-nstart +lmh-cap+) (lmh-nlen +lmh-cap+)
+  (lmh-has +lmh-cap+ (unsigned-byte 8))
   (mark)
   ;; the files read from the disk (-MD): their names, in the names of files
   (ndep) (dep-nstart +deps-cap+) (dep-nlen +deps-cap+)

@@ -73,6 +73,7 @@
   ;; its path (a string of the command line), node 0 and symbol 0, its symbols' end, its top-level list (TOP, NTOP), c23, its warnings in WARN
   (n) (cur)
   (fbase +units-cap+) (tbase +units-cap+) (synfile +units-cap+) (synbase +units-cap+) (ntok +units-cap+)
+  (lm0 +units-cap+) (nlm +units-cap+)
   (path +units-cap+) (node0 +units-cap+) (sym0 +units-cap+) (nsym +units-cap+) (top +units-cap+) (ntop +units-cap+)
   (c23 +units-cap+ (unsigned-byte 8))
   (wstart +units-cap+) (wlen +units-cap+) (warn-err +units-cap+ (unsigned-byte 8))
@@ -122,7 +123,9 @@
       (let ((k (un n)))
         (declare (type (unsigned-byte 32) k))
         (setf (un n) (+ k 1) (un cur) k (un fbase k) (pp fbase) (un tbase k) (pp tbase) (un synfile k) (pp synfile)
-              (un synbase k) (tx syn-base) (un ntok k) ntok (un node0 k) 0 (un sym0 k) 0 (un nsym k) 0 (un top k) 0
+              (un synbase k) (tx syn-base) (un ntok k) ntok
+              (un lm0 k) (pp lmh-base) (un nlm k) (- (pp nlmh) (pp lmh-base))
+              (un node0 k) 0 (un sym0 k) 0 (un nsym k) 0 (un top k) 0
               (un ntop k) 0 (un c23 k) (pp c23) (un wstart k) (un nwarn) (un wlen k) 0 (un warn-err k) 0)
         k)))
 

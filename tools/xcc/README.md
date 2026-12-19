@@ -480,8 +480,12 @@ or other output):
    (`--cbcaot-a64 PATH`, else `XCC_CBCAOT_A64`, "AArch64"), with no x86 CPU. The link is refused for
    another target: cbcaot writes executables for x86-64 and AArch64 only
    (N2).
-4. When `-g` is on the link's line or in an object's head, the link says
-   once that the executable has no debug information (C4).
+4. When `-g` is on the link's line or in an object's head, `xcc` appends
+   a `CBCLINE1` source-line trailer to the `CBCEXE04` image (flags bit 2)
+   and `cbcaot` (`tools/cbcaot/dwarf.lisp`) emits DWARF v4 `.debug_line`,
+   `.debug_info`, `.debug_abbrev`, and `.symtab`/`.strtab` sections into
+   `--exec` and `--shared` ELF outputs (`xcc_dwarf`, C4). Without `-g`, no
+   debug metadata or sections are emitted.
 
 `xcc_cclink` checks the link with `tests/xcc/cbcstub.sh` in cbcaot's place,
 and `xcc_exec` with the build's cbcaot.
@@ -745,7 +749,7 @@ with `XSPE_KIT_CC=xcc`, by name (K1).
 ### CMake
 
 Two ways, one module (`cmake/Compiler/XCC-C.cmake`: gcc's depfile flags,
-`-std=` for C99 to C23, the configurations' flags without `-g` (C4), and
+`-std=` for C99 to C23, the configurations' flags, and
 try-compiles into a static library, as a program's link needs L1):
 
 - `-DCMAKE_C_COMPILER=<an xcc>`. CMake knows a compiler by the macros of
@@ -851,7 +855,6 @@ that xcc links is a file of the app's data, which the app may not run
 
 | Name | What | Size, estimated |
 | --- | --- | --- |
-| C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
 | P1 | `sys K` lowered natively from a description of Linux's system calls (division and all floating-point instructions now have native `cbcx86` plans down to baseline SSE2) | 400 lines of Lisp |
 | R3 | the start code with no runtime (P1's executable): the stack at the entry, `sys arg` and `sys env` from it | 80 lines of Lisp |
 | B1 to B8 | the library's parts above | 3000 lines of C, and `sys` numbers |
@@ -928,8 +931,10 @@ that xcc links is a file of the app's data, which the app may not run
   `tools/dist/dist.sh` bundles `cbcaot_a64`, `cbcaot_exe_a64`,
   `libcbcaot_lib_a64.so`, and `libc/` for `linux-arm64` and
   `libcbcaot_lib_a64.so` in the `android-arm64` APK; `-g`
-  (a word of the object's head, and the link says once that it writes no
-  DWARF yet, C4); `-pthread` (`_REENTRANT`, as GCC defines it, and xcc's
+  (a word of the object's head, `CBCLINE1` image trailer, and DWARF v4
+  `.debug_line`/`.debug_info`/`.debug_abbrev` + `.symtab` from `cbcaot`'s
+  blocks in `--exec` and `--shared` ELFs, `tools/cbcaot/dwarf.lisp`,
+  `xcc_dwarf`, C4); `-pthread` (`_REENTRANT`, as GCC defines it, and xcc's
   library at the link); `-include FILE` (read after `-D` and `-U`, as
   `#include "FILE"`, and in `-MD`'s list); `-imacros FILE` (read after `-D`
   and `-U` and before `-include`, keeping its macro definitions and

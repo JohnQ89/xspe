@@ -603,6 +603,9 @@
   "the entry it is (its address in this program: aot.lisp names it)")
 (defparameter *rec-aot-rel-kind* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
   "0 the interpreter's step for an instruction, 1 a call effect's entry (rec-emit-call)")
+(declaim (type (simple-array u32 (64)) *rec-aot-ipos*))
+(defparameter *rec-aot-ipos* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+  "byte offset in *rec-code* at the start of instruction I of the current AOT block")
 
 (defun rec-call-arg-reg (k a0 a1 a2 a3 a4)
   "the host register holding argument K (0..4) of REC-EMIT-CALL"

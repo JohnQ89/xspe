@@ -387,4 +387,6 @@
                       (elf-put 8 (+ to 8) (+ (exe-get 8 (+ from 8)) delta)))
                     (setq k (+ k 1))))))
             (exe-phdr (+ ph (* 56 (- nph 1))) +pt-load+ 6 fdata data *elf-ndata* (- end data) align))
-          size)))))
+          (if (= (dwarf-active-p) 1)
+              (dwarf-append-exe ea size room text ftext *elf-ntext*)
+              size))))))

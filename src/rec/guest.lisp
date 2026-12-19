@@ -642,6 +642,7 @@
                   ,@(when explore '((rec-explore-mark i)))
                   (rec-begin-insn)
                   (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
+                  (when (and (= *rec-aot* 1) (< i 64)) (setf (aref *rec-aot-ipos* i) *rec-pos*))
                   (setq *rec-native-before* (logcount mask))
                   ;; block.lisp's counts are the address guest's (the PPU's
                   ;; summary line); a local table counts its runs (lcode-count-run)

@@ -61,18 +61,28 @@ if(AR)
     file(COPY_FILE ${OUT}/ar_lib.o ${OUT}/ar_lib_with_a_long_name.o)
     execute_process(COMMAND ${AR} rc ${OUT}/libxccar.a ${OUT}/ar_none.o ${OUT}/ar_lib_with_a_long_name.o
         RESULT_VARIABLE rc)
-    execute_process(COMMAND ${XCC} --cbcaot ${STUB} -g ${OUT}/ar_main.o -L${OUT} -lxccar -lm
+    execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o -L${OUT} -lxccar -lm
         -pthread -o ${OUT}/ar1 ERROR_VARIABLE e1 RESULT_VARIABLE r1)
     execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o ${OUT}/libxccar.a
         -o ${OUT}/ar2 ERROR_VARIABLE e2 RESULT_VARIABLE r2)
     execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/ar1 ${OUT}/ar2 RESULT_VARIABLE same)
-    if(NOT rc EQUAL 0 OR NOT r1 EQUAL 0 OR NOT r2 EQUAL 0 OR NOT same EQUAL 0
-            OR NOT e1 MATCHES "^xcc: [^\n]*ar1 has no debug information: xcc writes no DWARF yet \\(C4\\)[^\n]*\n$")
+    if(NOT rc EQUAL 0 OR NOT r1 EQUAL 0 OR NOT r2 EQUAL 0 OR NOT same EQUAL 0 OR e1 OR e2)
         string(APPEND bad "the link with libxccar.a (${rc}, ${r1}, ${r2}, the same: ${same}):\n${e1}${e2}\n")
     else()
         file(STRINGS ${OUT}/ar1 names REGEX "ar_value|ar_unused")
         if(NOT names MATCHES "ar_value" OR names MATCHES "ar_unused")
             string(APPEND bad "the image of the link with libxccar.a names: ${names}\n")
+        endif()
+    endif()
+    # -g appends CBCLINE1 debug info to the image with no warning (C4)
+    execute_process(COMMAND ${XCC} --cbcaot ${STUB} -g ${OUT}/ar_main.o -L${OUT} -lxccar -lm
+        -pthread -o ${OUT}/ar1g ERROR_VARIABLE e1g RESULT_VARIABLE r1g)
+    if(NOT r1g EQUAL 0 OR e1g)
+        string(APPEND bad "the -g link with libxccar.a gave ${r1g}:\n${e1g}\n")
+    else()
+        file(STRINGS ${OUT}/ar1g dbgmagic REGEX "CBCLINE1")
+        if(NOT dbgmagic MATCHES "CBCLINE1")
+            string(APPEND bad "the -g link image lacks CBCLINE1 debug trailer\n")
         endif()
     endif()
     execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o ${OUT}/ar_lib.o

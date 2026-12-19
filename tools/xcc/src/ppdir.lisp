@@ -386,7 +386,13 @@
           (dotimes (q (- (tk len (+ xs 1)) 2)) (scr-byte (tb (+ xs 1) (+ q 1))))
           (setf (pp lm-nstart fi) (fname-from-scr s (- (tx nscr) s)) (pp lm-nlen fi) (- (tx nscr) s)
                 (pp lm-has fi) 1)
-          (setf (tx nscr) s))))
+          (setf (tx nscr) s)))
+      (when (< (pp nlmh) +lmh-cap+)
+        (let ((h (pp nlmh)))
+          (declare (type (unsigned-byte 32) h))
+          (setf (pp lmh-tok h) (tk ttop) (pp lmh-fi h) fi (pp lmh-delta h) (pp lm-delta fi)
+                (pp lmh-nstart h) (pp lm-nstart fi) (pp lmh-nlen h) (pp lm-nlen fi)
+                (pp lmh-has h) (pp lm-has fi) (pp nlmh) (+ h 1)))))
     (setf (tk btop) bmark)))
 
 (defun do-define (start n at)
@@ -696,7 +702,8 @@
   (declare (type (unsigned-byte 32) pstart plen tstart tlen tg))
   (pp-reset)
   (pp-syms)
-  (setf (pp fbase) (tx nfiles) (pp tbase) (tk ttop) (tx syn-base) (tx nsyn) (pp synfile) 1)
+  (setf (pp fbase) (tx nfiles) (pp tbase) (tk ttop) (tx syn-base) (tx nsyn) (pp synfile) 1
+        (pp lmh-base) (pp nlmh))
   ;; token 0 is no token
   (tk-new +reg-t+)
   (unit-file-add pstart plen tstart tlen)

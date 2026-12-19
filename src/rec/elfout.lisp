@@ -52,7 +52,9 @@
            #:+r-riscv-64+ #:+r-riscv-call-plt+ #:+r-riscv-pcrel-hi20+ #:+r-riscv-pcrel-lo12-i+
            #:+r-ppc64-addr64+ #:+r-ppc64-rel24+ #:+r-ppc64-rel16-lo+ #:+r-ppc64-rel16-ha+
            #:+em-x86-64+ #:+em-aarch64+ #:+em-riscv+ #:+em-ppc64+
-           #:*elf-ntext* #:*elf-ndata*))
+           #:*elf-ntext* #:*elf-ndata*
+           #:dwarf-active-p #:dwarf-reset #:dwarf-parse-trailer #:dwarf-record-block
+           #:dwarf-record-func #:dwarf-append-exe #:dwarf-append-so))
 
 (in-package :elfout)
 
@@ -347,3 +349,26 @@
         (elf-shdr (+ sh 512) 56 3 0 off-sh +elf-shstrtab-len+ 0 0 1 0)  ; .shstrtab
         (elf-shdr (+ sh 576) 66 1 0 off-sh 0 0 0 1 0))                  ; .note.GNU-stack, no flags
       (+ off-shdr (* 10 64)))))
+
+;; Optional DWARF hooks overridden by tools/cbcaot/dwarf.lisp when loaded.
+(declaim (notinline dwarf-active-p dwarf-reset dwarf-parse-trailer dwarf-record-block
+                    dwarf-record-func dwarf-append-exe dwarf-append-so))
+(defun dwarf-active-p () 0)
+(defun dwarf-reset () nil)
+(defun dwarf-parse-trailer (at end) (declare (type u64 at end) (ignore at end)) nil)
+(defun dwarf-record-block (w0 n text-at block-len ipos)
+  (declare (type u32 w0 n text-at block-len) (type (simple-array u32 (64)) ipos)
+           (ignore w0 n text-at block-len ipos))
+  nil)
+(defun dwarf-record-func (name-ea name-len w0 text-off)
+  (declare (type u64 name-ea) (type u32 name-len w0 text-off)
+           (ignore name-ea name-len w0 text-off))
+  nil)
+(defun dwarf-append-exe (ea size room text-vaddr ftext ntext)
+  (declare (type u64 ea size room text-vaddr ftext) (type u32 ntext)
+           (ignore ea room text-vaddr ftext ntext))
+  size)
+(defun dwarf-append-so (ea off-shstr off-shdr off-text text-size total-size room)
+  (declare (type u64 ea off-shstr off-shdr off-text total-size room) (type u32 text-size)
+           (ignore ea off-shstr off-shdr off-text text-size room))
+  total-size)
