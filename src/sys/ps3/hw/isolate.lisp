@@ -36,7 +36,27 @@
 ;;;; lv1ldr's work is to place LV1 from lv1.self: here LV1 comes from --lv1,
 ;;;; the same image decrypted by the user, its segments placed at their
 ;;;; physical addresses (boot.lisp). The image LV0 names is checked first:
-;;;; its authority ID must be LV1's. Other loaders are named and refused.
+;;;; its authority ID must be LV1's.
+;;;;
+;;;; LV1 starts loaders the same way, with the same handshake. LV1's process
+;;;; ss_init (the SELF at LV1 offset 0x00271618, authority
+;;;; 0x1070000017000001) reads the program revoke list prog.srvk from the
+;;;; flash and starts the loader with authority 0x1FF0000009000001, lv2ldr
+;;;; (LV0 embeds the loaders 0x09, 0x0A and 0x0C in the order of its names
+;;;; lv2ldr, appldr and isoldr, LV0 0x00039198). The argument block's
+;;;; doubleword at +72 is 4 for this request (for lv1ldr it is an address).
+;;;; ss_init's install_revoke_list waits for SIGSPUSTOP and takes stop code
+;;;; 11 as success (ss_init 0x8000BF7C, 0x8000BFC4) *(our reading of Rebug
+;;;; 4.84.2's LV1 and its ss_init, unverified)*. Here lv2ldr's work for that
+;;;; request is the stop with code 11: the list's signature is not checked
+;;;; (it needs the Cell's keys), which is named. Other requests, and other
+;;;; loaders, are named and refused.
+;;;;
+;;;; The work takes time: the loader stops +ISO-TIME+ ticks (1 ms) after the
+;;;; write that starts it, from the run loop (isolate-tick), not within that
+;;;; write *(our choice: no document gives a loader's time)*. LV1 needs the
+;;;; delay: its stop handler signals the process only when the SPU's start
+;;;; is done, and a stop within the write is taken and never signalled.
 
 (in-package :sys.ps3.hw)
 
@@ -44,12 +64,23 @@
 (defconstant +args-lsa+ #x3E800)            ; the loader's arguments (LV0 0x08000B2C)
 (defconstant +auth-lv1ldr+ #x1FF0000008000001)
 (defconstant +auth-lv1+ #x1FF0000002000001)
+(defconstant +auth-lv2ldr+ #x1FF0000009000001)
+(defconstant +lv2ldr-rvk+ 4)                ; the argument at +72 of ss_init's revoke list request
+(defconstant +stop-rvk+ 11)                 ; the stop code ss_init takes as success
+(defconstant +iso-time+ (floor +ppu-hz+ 1000))   ; a loader's work, in ticks
 (defconstant +stop-done+ 10)                ; the stop code LV0 takes as success
 (defconstant +int2-mbox+ #x1)               ; INT_Stat_class2, LSB-0: the mailbox interrupt
 (defconstant +int2-stop+ #x2)               ; the stop-and-signal interrupt
 
 (declaim (type (simple-array u64 (8)) *loader*))
 (defparameter *loader* (make-array 8 :element-type 'u64 :initial-element 0))   ; each SPE's loader's address
+(declaim (type (simple-array u64 (8)) *iso-due*) (type (simple-array u32 (8)) *iso-code*))
+(defparameter *iso-due* (make-array 8 :element-type 'u64 :initial-element 0))  ; the tick of each loader's stop, 0: none
+(defparameter *iso-code* (make-array 8 :element-type 'u32 :initial-element 0)) ; its stop code
+
+(defun isolate-reset ()
+  (dotimes (n +spe-n+) (setf (aref *loader* n) 0 (aref *iso-due* n) 0 (aref *iso-code* n) 0))
+  nil)
 
 (defun self-auth (ea)
   "the program authority ID in the SELF at real address EA, 0 when no SELF is there"
@@ -85,21 +116,44 @@
   (int2-raise n +int2-stop+)
   nil)
 
+(defun isolate-done (n code)
+  "the work of SPE N's loader ends +ISO-TIME+ ticks from now, with a stop of CODE"
+  (declare (type u32 n code))
+  (setf (aref *iso-due* n) (+ *ticks* +iso-time+) (aref *iso-code* n) code)
+  nil)
+
+(defun isolate-tick ()
+  "the run loop's call after the ticks move: each loader whose time is up stops"
+  (dotimes (n +spe-n+)
+    (let ((due (aref *iso-due* n)))
+      (declare (type u64 due))
+      (when (and (/= due 0) (>= *ticks* due))
+        (setf (aref *iso-due* n) 0)
+        (isolate-stop n (aref *iso-code* n)))))
+  nil)
+
 (defun isolate-go (n)
   "LV0's last write into the open area of isolated SPE N: the loader's work"
   (declare (type u32 n))
   (let ((auth (self-auth (aref *loader* n))) (image (ls-read n +args-lsa+ 8)))
     (declare (type u64 auth image))
-    (cond ((/= auth +auth-lv1ldr+)
+    (cond ((and (= auth +auth-lv2ldr+) (= (ls-read n (+ +args-lsa+ 72) 8) +lv2ldr-rvk+))
+           (say 1 "ps3: spe " (udec n) ": lv2ldr installs the program revoke list at " (hex image 8)
+                " (its signature is not checked)")
+           (isolate-done n +stop-rvk+))
+          ((= auth +auth-lv2ldr+)
+           (say 0 "ps3: spe " (udec n) ": lv2ldr's request " (hex (ls-read n (+ +args-lsa+ 72) 8) 16)
+                " is not described: only the revoke list's is (it stays running)"))
+          ((/= auth +auth-lv1ldr+)
            (say 0 "ps3: spe " (udec n) ": the loader with authority " (hex auth 16)
-                " is not described: only lv1ldr's work is (it stays running)"))
+                " is not described: only lv1ldr's and lv2ldr's work is (it stays running)"))
           ((/= (self-auth image) +auth-lv1+)
            (say 0 "ps3: spe " (udec n) ": lv1ldr is asked to load the image at " (hex image 8) ", whose authority "
                 (hex (self-auth image) 16) " is not LV1's: refused (it stays running)"))
           (t
            (say 1 "ps3: spe " (udec n) ": lv1ldr loads lv1.self at " (hex image 8) ": LV1 placed from --lv1")
            (if (= (load-lv1) 0)
-               (isolate-stop n +stop-done+)
+               (isolate-done n +stop-done+)
                (say 0 "ps3: spe " (udec n) ": lv1ldr: --lv1 could not be placed (it stays running)")))))
   nil)
 
@@ -111,7 +165,7 @@
       (say 1 "ps3: spe " (udec n) ": an isolation exit outside isolation is ignored")
       (progn
         (dotimes (i +ls-size+) (mem-write 8 (+ (aref *ls* n) i) 0))
-        (setf (aref *in-n* n) 0 (aref *out-full* n) 0 (aref *oi-full* n) 0 (aref *loader* n) 0)
+        (setf (aref *in-n* n) 0 (aref *out-full* n) 0 (aref *oi-full* n) 0 (aref *loader* n) 0 (aref *iso-due* n) 0)
         (setf (aref *status* n) +st-p+)
         (int2-raise n +int2-stop+)))
   nil)

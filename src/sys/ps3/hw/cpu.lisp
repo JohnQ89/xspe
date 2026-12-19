@@ -339,4 +339,5 @@
           (when (= (thread-run k n) +cpu-stop+)
             (say-cpu)
             (return-from cpu-run +cpu-stop+))))
-      (setq *ticks* (+ *ticks* n) *slice-i* 0))))
+      (setq *ticks* (+ *ticks* n) *slice-i* 0)
+      (isolate-tick))))

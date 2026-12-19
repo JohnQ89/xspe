@@ -202,7 +202,33 @@
     (out "the exit: SPU_Status (P, code 0, IS 0), the LS's open area cleared" (phys-read (spe-ps n #x4024) 4)
          (phys-read (+ +be-base+ (* n #x80000) #x3E800) 8))
     (phys-write (spe-ps n #x401C) 4 2)
-    (out "an exit outside isolation: SPU_Status unchanged" (phys-read (spe-ps n #x4024) 4))))
+    (out "an exit outside isolation: SPU_Status unchanged" (phys-read (spe-ps n #x4024) 4))
+    ;; ss_init's request to lv2ldr: the program revoke list (+72 = 4). The stop comes +ISO-TIME+ ticks after the
+    ;; write that starts the work, from the run loop's isolate-tick
+    (self-at #x200000 +auth-lv2ldr+)
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (phys-write (spe-p1 n #x150) 8 (phys-read (spe-p1 n #x150) 8))
+    (phys-write (+ +be-base+ (* n #x80000) #x3E800) 8 #xA0001400)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 4)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (out "lv2ldr's revoke list work started: SPU_Status (IS, R: no stop yet)" (phys-read (spe-ps n #x4024) 4))
+    (setq *ticks* (+ *ticks* +iso-time+ -1)) (isolate-tick)
+    (out "one tick before its time: SPU_Status (IS, R)" (phys-read (spe-ps n #x4024) 4))
+    (setq *ticks* (+ *ticks* 1)) (isolate-tick)
+    (out "at its time: SPU_Status (stop 11: 000B0082), INT_Stat_class2 (2: the stop)" (phys-read (spe-ps n #x4024) 4)
+         (phys-read (spe-p1 n #x150) 8))
+    (phys-write (spe-ps n #x401C) 4 0)
+    (phys-write (spe-ps n #x401C) 4 2)
+    ;; another lv2ldr request is named and refused: no stop
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 7)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "lv2ldr's request 7: SPU_Status (IS, R)" (phys-read (spe-ps n #x4024) 4))
+    (phys-write (spe-ps n #x401C) 4 0)
+    (phys-write (spe-ps n #x401C) 4 2)))
 
 ;;; ---- the IIC: its ports, the threads' signal, an MFC's packet, IIC_IS
 

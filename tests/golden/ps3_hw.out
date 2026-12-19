@@ -58,6 +58,14 @@ stop 10: SPU_Status, INT_Stat_class2: A0082 2
 the exit: SPU_Status (P, code 0, IS 0), the LS's open area cleared: 2 0
 ps3: spe 3: an isolation exit outside isolation is ignored
 an exit outside isolation: SPU_Status unchanged: 2
+ps3: spe 3: isolation load of the loader at 00200000 (authority 1FF0000009000001)
+ps3: spe 3: lv2ldr installs the program revoke list at A0001400 (its signature is not checked)
+lv2ldr's revoke list work started: SPU_Status (IS, R: no stop yet): 81
+one tick before its time: SPU_Status (IS, R): 81
+at its time: SPU_Status (stop 11: 000B0082), INT_Stat_class2 (2: the stop): B0082 2
+ps3: spe 3: isolation load of the loader at 00200000 (authority 1FF0000009000001)
+ps3: spe 3: lv2ldr's request 0000000000000007 is not described: only the revoke list's is (it stays running)
+lv2ldr's request 7: SPU_Status (IS, R): 81
 IGP0 priority 5 (twice: merged): IPP0, the signal with CPL 0: C0000050 0
 CPL0 written FF (bits 56:60 kept): CPL0, the signal: F8 1
 a destructive read: IPP0, then CPL0, the signal, IPP0: C0000050 50 0 0
