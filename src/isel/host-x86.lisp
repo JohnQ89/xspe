@@ -384,7 +384,7 @@
       (destructuring-bind (name role class width access &rest opts) o
         (declare (ignore name access))
         (cond ((and (eq class 'isa.x86::gpr) (member width (if i386 '(8 16 32) '(8 16 32 64)))
-                    (member role (if i386 '(:reg :rm :opreg :fixed) '(:reg :rm :vvvv :opreg)))) :i64)
+                    (member role (if i386 '(:reg :rm :opreg :fixed) '(:reg :rm :vvvv :opreg :fixed)))) :i64)
               ((and i386 (eq class 'isa.x86::mm) (eql width 64) (member role '(:reg :rm))) :mm64)
               ((and (not i386) (eq class 'isa.x86::kreg) (= width 16) (member role '(:reg :rm :vvvv))) :k64)
               ((and (not i386) (eq class 'isa.x86::vec) (= width 128) (member role '(:reg :rm :vvvv))) :v128)
@@ -398,11 +398,11 @@
         (let* ((i386 (eq (isa.x86::x86-mode-key mode) :i386))
                (pkg (if i386 (find-package (isa.x86::x86-mode-package mode)) :isa.x86))
                (fn (and pkg (find-symbol (if i386 "I386-MNEMONIC" "X86-MNEMONIC") pkg)))
-               (m (and fn (funcall fn f)))
-               (width (isa.x86::x86-mode-width mode)))
+               (m (and fn (funcall fn f))))
           (when (and m
                      (or (and (= (length ops) 1) (eql (fourth dest) 8) (> (length m) 3) (string= (subseq m 0 3) "set"))
-                         (and (= (length ops) 2) (eql (fourth dest) width) (> (length m) 4) (string= (subseq m 0 4) "cmov"))))
+                         (and (= (length ops) 2) (member (fourth dest) (if i386 '(32) '(32 64)))
+                              (> (length m) 4) (string= (subseq m 0 4) "cmov"))))
             (multiple-value-bind (w env)
                 (symexec (isa.x86:x86f-body f) (mapcar (lambda (o) (cons (first o) (first o))) ops))
               (declare (ignore w))
@@ -415,24 +415,24 @@
       (and (null (isa.x86:x86f-unread f)) (isa.x86:x86f-body f) (not (isa.x86:x86f-float f))
            (notany (lambda (o) (member (fifth o) '(:w :rw))) ops) (= (length ops) 2)
            (every (lambda (o) (let ((k (x86-mode-operand-kind o mode)))
-                                (and k (if i386 (not (eq (second o) :fixed)) (not (eq k :v128)))))) ops)
+                                (and k (not (eq (second o) :fixed)) (or i386 (not (eq k :v128)))))) ops)
            (x86-mode-usable-p f mode))))
 
   (defun x86-cc-producer-tiles (p consumers)
     "producer/consumer tiles of producer P across CONSUMERS ((form . condition) ...)"
     (let* ((mode (x86-form-mode p)) (width (isa.x86::x86-mode-width mode)) (ops (isa.x86:x86f-operands p))
-           (rename (list (cons (first (first ops)) 'pa) (cons (first (second ops)) 'pb))) (out nil))
+           (rename (list (cons (first (first ops)) 'pa) (cons (first (second ops)) 'pb)))
+           (pkinds (mapcar (lambda (o) (x86-mode-operand-kind o mode)) ops)) (cache nil) (out nil))
       (dolist (c consumers (nreverse out))
-        (let ((canon (let ((*seed* (x86-cc-seed p (car c)))) (x86-cc-canon p (cdr c)))))
+        (let* ((hit (assoc (cdr c) cache :test #'equal))
+               (canon (if hit (cdr hit) (cdar (push (cons (cdr c) (let ((*seed* (x86-cc-seed p (car c))))
+                                                                    (x86-cc-canon p (cdr c)))) cache)))))
           (when canon
-            (let* ((cond (sublis rename canon)) (setcc (= (length (isa.x86:x86f-operands (car c))) 1))
-                   (*uwidth-leaf* (lambda (v) (and (member v '(pa pb src dest)) width)))
-                   (pkinds (mapcar (lambda (o) (x86-mode-operand-kind o mode)) ops)))
+            (let* ((cond (sublis rename canon)) (cops (isa.x86:x86f-operands (car c))) (setcc (= (length cops) 1))
+                   (cwidth (if setcc width (fourth (first cops)))) (*uwidth-leaf* (lambda (v) (and (member v '(pa pb src dest)) width))))
               (push (list :op (list :cc (isa.x86:x86f-name p) (isa.x86:x86f-name (car c))) :rkind :i64
-                          :params (if setcc '(pa pb) '(pa pb src dest))
-                          :okinds (if setcc pkinds (append pkinds '(:i64 :i64)))
-                          :body (simp (if setcc `(b2i ,cond) `(wrap ,width (if ,cond src dest)))))
-                    out)))))))
+                          :params (if setcc '(pa pb) '(pa pb src dest)) :okinds (if setcc pkinds (append pkinds '(:i64 :i64)))
+                          :body (simp (if setcc `(b2i ,cond) `(wrap ,cwidth (if ,cond src dest))))) out)))))))
 
   (defun x86-mode-cc-tiles (&optional (key :x86))
     "the producer/consumer (:cc producer consumer) tiles for x86 mode KEY (:x86 or :i386)"
