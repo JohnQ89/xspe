@@ -14,6 +14,7 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | --- | --- |
 | `params.lisp` | the clocks (PPU 3.2 GHz, time base 79.8 MHz) and XDR's size |
 | `sb.lisp` | the Southbridge's serial port at 0x240_00FF_F300: LV0's messages, one log line each |
+| `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
 | `cpu.lisp` | the PPU's two threads (model `cellhv`), the bus through translation, the run loop |
 | `boot.lisp` | LV0's (and later LV1's) ELF placed in XDR, the entry checked |

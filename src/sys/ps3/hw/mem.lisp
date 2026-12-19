@@ -3,8 +3,8 @@
 ;;;;
 ;;;; A real address (what the PPU's translation gives: [PPCISA] Book III
 ;;;; 4.4, 4.5) below +XDR-SIZE+ is XDR, big-endian bytes in the wide space
-;;;; at the same offset. The Southbridge's serial port answers its 32-bit
-;;;; accesses (sb.lisp). Every other real address is a unit of the Cell
+;;;; at the same offset. Syscon's mailbox (sc.lisp) and the Southbridge's
+;;;; serial port (sb.lisp, its 32-bit accesses) answer theirs. Every other real address is a unit of the Cell
 ;;;; (its MMIO), the Southbridge's or the RSX's, not described yet: a read gives 0 and a write is dropped, and each one is counted
 ;;;; and named once (address, size, the thread's pc) so that a run shows
 ;;;; which unit LV1 needs next (CLAUDE.md: refuse, count or name).
@@ -13,12 +13,11 @@
 
 (defconstant +unassigned-max+ 256)         ; the distinct addresses named; the rest are only counted
 
-(declaim (type u64 *unassigned* *pc-now*) (type u32 *unassigned-n*)
+(declaim (type u64 *unassigned*) (type u32 *unassigned-n*)
          (type (simple-array u64 (256)) *unassigned-at*))
 (defparameter *unassigned* 0)              ; accesses to an address no unit answers
 (defparameter *unassigned-n* 0)
 (defparameter *unassigned-at* (make-array 256 :element-type 'u64 :initial-element 0))
-(defparameter *pc-now* 0)                  ; the running thread's pc, for the names (cpu.lisp sets it)
 
 (declaim (type u32 *reserved*))
 (defparameter *reserved* 0)
@@ -30,6 +29,7 @@
     (setq *reserved* 1))
   (setq *unassigned* 0 *unassigned-n* 0)
   (sb-reset)
+  (sc-reset)
   nil)
 
 (defun unassigned (pa size write v)
@@ -59,9 +59,9 @@
         (2 (bswap 16 (host-wmem-read16 pa)))
         (4 (bswap 32 (host-wmem-read32 pa)))
         (t (bswap 64 (host-wmem-read64 pa))))
-      (if (and (= (sio-p pa) 1) (= size 4))
-          (sio-read pa)
-          (progn (unassigned pa size 0 0) 0))))
+      (cond ((= (sc-p pa) 1) (sc-read pa size))
+            ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
+            (t (unassigned pa size 0 0) 0))))
 
 (defun phys-write (pa size v)
   "SIZE bytes (1, 2, 4, 8) of V at real address PA, big-endian"
@@ -72,7 +72,7 @@
         (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
         (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
         (t (host-wmem-write64 pa (bswap 64 v))))
-      (if (and (= (sio-p pa) 1) (= size 4))
-          (sio-write pa v)
-          (unassigned pa size 1 v)))
+      (cond ((= (sc-p pa) 1) (sc-write pa size v))
+            ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
+            (t (unassigned pa size 1 v))))
   nil)

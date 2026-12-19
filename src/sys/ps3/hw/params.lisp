@@ -19,3 +19,6 @@
 (declaim (type u64 *ticks* *insns*))
 (defparameter *ticks* 0)
 (defparameter *insns* 0)
+
+(declaim (type u64 *pc-now*))
+(defparameter *pc-now* 0)                  ; the running thread's pc, for the names (cpu.lisp sets it)

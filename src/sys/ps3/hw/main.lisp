@@ -68,6 +68,7 @@
   (declare (type u64 real-us))
   (when (>= *fmt-verbose* 2) (say-cpu))
   (sio-flush)
+  (sc-tty-flush)
   (say-unassigned)
   (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "

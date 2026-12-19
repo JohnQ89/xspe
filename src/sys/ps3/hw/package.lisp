@@ -5,7 +5,8 @@
 ;;;; model cellhv), the physical map (mem.lisp: XDR, then the decode of
 ;;;; what is not described yet), the run loop (cpu.lisp) and the boot
 ;;;; (boot.lisp: LV0 placed in XDR, as lv0ldr leaves it), the Southbridge
-;;;; (sb.lisp: its serial port). README.md.
+;;;; (sb.lisp: its serial port), syscon (sc.lisp: its mailbox and services).
+;;;; README.md.
 
 (defpackage :sys.ps3.hw
   (:use :cl :core :lib :isa.ppc)
@@ -16,6 +17,8 @@
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:*unassigned*
     ;; sb.lisp
     #:sio-flush
+    ;; sc.lisp
+    #:sc-tty-flush
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp

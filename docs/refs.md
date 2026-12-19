@@ -190,6 +190,13 @@ they belong to.
   user's local copy). The PS3's boot chain: lv0ldr in an isolated SPU
   decrypts LV0 to XDR and starts the PPU at 0x100; metldr and lv1ldr then
   load LV1 (src/sys/ps3/hw/boot.lisp).
+- **[PSDEVSC]** PS3 Developer wiki, *SC Communication*, revision 75711
+  (5 June 2025), https://www.psdevwiki.com/ps3/index.php?title=SC_Communication&oldid=75711,
+  GNU FDL 1.2. Read from the user's saved copy (`wiki.tar.gz`, SHA-256
+  `955b2aea36f0e0ebb365c3e5da3bdf3fd2fc2f192b7da7376f6cbcd13dcf56dd`, kept
+  local). Syscon's mailbox at 0x240_0008_0000 (its offsets and counters), the
+  packet header, the service numbers (src/sys/ps3/hw/sc.lisp). Facts only: no
+  text or code is copied.
 - **[PEM64]** IBM. *PowerPC Microprocessor Family: The Programming
   Environments Manual for 64-bit Microprocessors*, Version 3.0, July 15, 2005
   (`pem_64bit_v3.0.2005jul15.pdf`, PDF SHA-256
