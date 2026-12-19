@@ -127,6 +127,17 @@
 
 ;;; real addressing mode (4.2.6): MSR[IR] for a fetch, MSR[DR] for data, both clear
 
+(defmacro def-rmls-shift ()
+  "PPC64-RMLS-SHIFT: the power of 2 of the real mode limit LPCR[RMLS] value N selects, from the
+   model's :rmls-shifts (Book III leaves the limits to the implementation, 4.2.6.2)"
+  (let ((shifts (getf (find-model (isa-model 'ppu)) :rmls-shifts)))
+    (unless (= (length shifts) 16)
+      (error "the PPU model gives no :rmls-shifts (16 powers of 2, one per LPCR[RMLS] value)"))
+    `(defun ppc64-rmls-shift (n)
+       (declare (type (unsigned-byte 4) n))
+       (case n ,@(loop for s in shifts for k from 0 collect `(,k ,s)) (t 20)))))
+(def-rmls-shift)
+
 (defun ppc64-real (cpu ea access)
   "the real address of EA in real addressing mode (4.2.6.1 to 4.2.6.3)"
   (declare (type ppu cpu) (type (unsigned-byte 64) ea) (type (unsigned-byte 2) access))
@@ -138,12 +149,13 @@
            (if (= (ldb (byte 1 63) ea) 0)
                (logior (logand ea mask62) (logand (aref (ppu-spr cpu) +spr-hrmor+) mask62))
                (logand ea mask62)))
-          ((= (ldb (byte 1 +lpcr-lpes1+) lpcr) 1)
-           ;; LPAR real mode (4.2.6.2) needs the RMLS limit, whose table is not in the local manual
-           (setf (ppu-exc cpu) +exc-undescribed+)
-           +ppc64-fault+)
+          ((and (= (ldb (byte 1 +lpcr-lpes1+) lpcr) 1)
+                (< (logand ea mask62) (ash 1 (ppc64-rmls-shift (ldb (byte 4 +lpcr-rmls+) lpcr)))))
+           ;; offset real mode (4.2.6.2): below the limit LPCR[RMLS] selects, EA bits 2:63 ORed with RMOR
+           (logior (logand ea mask62) (logand (aref (ppu-spr cpu) +spr-rmor+) mask62)))
           (t
-           ;; LPES1 = 0 and not hypervisor: no access (Figure 31, a storage exception, 4.10.2)
+           ;; LPES1 = 0 and not hypervisor, or at or above the real mode limit: no access (Figure 31,
+           ;; a storage exception, 4.10.2; [CBEHB] 11.2.3: SRR1[36] set)
            (if (= access +acc-fetch+)
                (progn (setf (ppu-fault-srr1 cpu) +srr1-isi-protect+ (ppu-exc cpu) +exc-isi+)
                       +ppc64-fault+)

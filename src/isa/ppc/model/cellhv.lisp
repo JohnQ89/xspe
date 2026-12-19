@@ -21,6 +21,11 @@
 ;;;;                      level, DD 3.1 or 3.2 (x'202'), is not in the local documents)*
 ;;;;   :hw-threads        two hardware threads per PPU; the machine sets each
 ;;;;                      thread's PIR (SPR 1023) and its own ppu struct
+;;;;   :rmls-shifts       the real mode limit of each LPCR[RMLS] value 0 to 15, as the power of 2
+;;;;                      ([CBEHB] 11.2.3, Table 11-1: 256 GB, 16 GB, 1 GB, 64 MB, 256 MB, 16 MB,
+;;;;                      8 MB, 128 MB, reserved, 4 MB, 2 MB, 1 MB, reserved x4; "all reserved
+;;;;                      values are treated as 1 MB"). Book III leaves the limits to the
+;;;;                      implementation (4.2.6.2)
 
 (in-package :isa.ppc)
 
@@ -35,4 +40,5 @@
   :large-page-shift 24
   :pvr #x00700501
   :bp-vr #x00000201
-  :hw-threads 2)
+  :hw-threads 2
+  :rmls-shifts (38 34 30 26 28 24 23 27 20 22 21 20 20 20 20 20))

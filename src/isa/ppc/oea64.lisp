@@ -45,8 +45,9 @@
 ;;;; (ppc-interrupt cpu offset) for an asynchronous one: #x500 external, #x900 decrementer, #x980
 ;;;; hypervisor decrementer. A delivery saves SRR0 (HSRR0 for the hypervisor decrementer) and
 ;;;; SRR1, sets the MSR by Figure 35 (5.5), and fetches the vector in real addressing mode
-;;;; (4.2.6). With MSR[HV] = 0 the vector needs the real mode limit (RMLS), whose table is not in
-;;;; the local manual: the code :undescribed (13) is raised and kept, so the machine stops.
+;;;; (4.2.6). With MSR[HV] = 0 that is offset real mode, whose real mode limits (RMLS) the model
+;;;; gives (:rmls-shifts, [CBEHB] Table 11-1). The code :undescribed (13) stays for a case the
+;;;; local manual does not give: it is kept, so the machine stops.
 
 (in-package :isa.ppc)
 
@@ -93,6 +94,7 @@
 (defconstant +lpcr-lpes1+ 2)
 (defconstant +lpcr-lpes0+ 3)
 (defconstant +lpcr-ile+ 25)
+(defconstant +lpcr-rmls+ 26)                   ; RMLS 34:37, its low bit
 
 ;;; the MSR bits instructions copy (LSB-0), from the manual's bit lists. mtmsrd with L = 0 copies
 ;;; manual bits 1:2 4:47 49:50 52:57 60:63 (SF, EE, IR and DR are then set from RS as its text
@@ -486,8 +488,8 @@
 ;;; is 1), the MSR is set by Figure 35: CLEAR is the bits cleared, HVSET is 1 to set HV (0 keeps
 ;;; it: the rule of the kind, see ppc64-m-set), SF is set, and LE is LPCR[ILE] unless HV is set.
 ;;; The vector is an effective address fetched in real addressing mode with the new MSR: with HV
-;;; set its real address is the vector OR HRMOR (4.2.6.1). With HV clear the vector needs RMLS
-;;; (4.2.6.2): undescribed, as the local manual gives no RMLS table.
+;;; set its real address is the vector OR HRMOR (4.2.6.1). With HV clear the vector is fetched in
+;;; offset real mode (4.2.6.2, ppc64-real): the PC is the vector, below the RMLS limit, OR RMOR.
 (defun ppc64-deliver (cpu vector where cause clear hvset hsrr)
   (declare (type ppu cpu) (type (unsigned-byte 64) vector where cause clear)
            (type (unsigned-byte 1) hvset hsrr))
@@ -507,7 +509,7 @@
         (let ((pa (logior (logand vector (1- (ash 1 62)))
                           (logand (aref (ppu-spr cpu) +spr-hrmor+) (1- (ash 1 62))))))
           (setf (ppu-pc cpu) pa (ppu-npc cpu) pa))
-        (setf (ppu-exc cpu) +exc-undescribed+)))
+        (setf (ppu-pc cpu) vector (ppu-npc cpu) vector)))
   nil)
 
 ;; the HV rule of each kind (Figure 35): m (storage, program, FP, alignment, decrementer) sets HV

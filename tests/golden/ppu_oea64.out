@@ -48,7 +48,20 @@ ok DSI delivered: SRR0
 ok DSI delivered: HV set
 ok DSI delivered: DR cleared
 ok HRMOR real mode
-ok LPAR real mode: undescribed
+ok RMO: a load below the limit
+ok RMO: a fetch at the limit's last word
+ok RMO: a load at the 1 MB limit faults
+ok RMO: a load at the limit: DSI
+ok RMO: a load at the limit: DSISR bit 36
+ok RMO: a fetch at the limit: ISI
+ok RMO: a fetch at the limit: SRR1 bit 36
+ok RMO: RMLS 0000 is 256 GB
+ok RMO: a reserved RMLS (1100) is 1 MB
+ok partition external interrupt: taken
+ok partition external interrupt: pc at the vector
+ok partition external interrupt: HV not altered
+ok partition external interrupt: SRR0
+ok partition external interrupt: its fetch
 ok unimplemented SPR 1000: read 0 after a write (note 6)
 ok unimplemented SPR 1014 (no HID5 row): read 0 (note 6)
 ok read-only SPR: PIR write ignored (row 1023, note 6)

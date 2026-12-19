@@ -193,10 +193,38 @@
   (setf (ppu-msr cpu) *hv-msr* (aref (ppu-spr cpu) 313) #x40000000)
   (expect "HRMOR real mode" (ppc64-translate cpu #x1000 +acc-load+) #x40001000))
 
-;; real mode with HV clear and LPES1 set needs RMLS (not described): undescribed, kept (13)
-(let ((cpu (make-ppu)))
-  (setf (ppu-msr cpu) (ash 1 63) (aref (ppu-spr cpu) 318) (ash 1 2))
-  (expect "LPAR real mode: undescribed" (progn (ppc64-translate cpu #x1000 +acc-load+) (ppu-exc cpu)) 13))
+;; offset real mode (4.2.6.2): HV clear, LPES1 set. LPCR[RMLS] 1011 is a 1 MB limit ([CBEHB] Table 11-1),
+;; RMOR 0x4000_0000: below the limit EA OR RMOR, at the limit a storage exception (SRR1 or DSISR bit 36)
+(defun rmo-cpu (rmls)
+  (let ((cpu (make-ppu)))
+    (setf (ppu-msr cpu) (ash 1 63)
+          (aref (ppu-spr cpu) 318) (logior (ash rmls 26) (ash 1 2))
+          (aref (ppu-spr cpu) 312) #x40000000)
+    cpu))
+(expect "RMO: a load below the limit" (ppc64-translate (rmo-cpu 11) #x1000 +acc-load+) #x40001000)
+(expect "RMO: a fetch at the limit's last word" (ppc64-translate (rmo-cpu 11) #xFFFFC +acc-fetch+) #x400FFFFC)
+(let ((cpu (rmo-cpu 11)))
+  (expect "RMO: a load at the 1 MB limit faults" (ppc64-translate cpu #x100000 +acc-load+) +ppc64-fault+)
+  (expect "RMO: a load at the limit: DSI" (ppu-exc cpu) +exc-dsi+)
+  (expect "RMO: a load at the limit: DSISR bit 36" (sp cpu 18) #x08000000))
+(let ((cpu (rmo-cpu 11)))
+  (ppc64-translate cpu #x100000 +acc-fetch+)
+  (expect "RMO: a fetch at the limit: ISI" (ppu-exc cpu) +exc-isi+)
+  (expect "RMO: a fetch at the limit: SRR1 bit 36" (ppu-fault-srr1 cpu) #x08000000))
+(expect "RMO: RMLS 0000 is 256 GB" (ppc64-translate (rmo-cpu 0) #x100000000 +acc-load+) #x140000000)
+(let ((cpu (rmo-cpu 12)))
+  (expect "RMO: a reserved RMLS (1100) is 1 MB" (ppc64-translate cpu #x100000 +acc-load+) +ppc64-fault+))
+
+;; an external interrupt in a partition (LPES0 set: HV not altered, Figure 35) goes to 0x500 in offset
+;; real mode: the PC is the vector, and its fetch is the vector OR RMOR
+(let ((cpu (rmo-cpu 11)))
+  (setf (aref (ppu-spr cpu) 318) (logior (aref (ppu-spr cpu) 318) (ash 1 3))
+        (ppu-msr cpu) (logior (ash 1 63) (ash 1 15)) (ppu-pc cpu) #x2000)
+  (expect "partition external interrupt: taken" (ppc-interrupt cpu #x500) 1)
+  (expect "partition external interrupt: pc at the vector" (ppu-pc cpu) #x500)
+  (expect "partition external interrupt: HV not altered" (ldb (byte 1 60) (ppu-msr cpu)) 0)
+  (expect "partition external interrupt: SRR0" (sp cpu 26) #x2000)
+  (expect "partition external interrupt: its fetch" (ppc64-translate cpu (ppu-pc cpu) +acc-fetch+) #x40000500))
 
 ;;; the SPR set of [CBEREG] Table 12-1 (rows by decimal number; the notes by number). Expected values are the
 ;;; table's and its sections' (12.1.x), not the code's.
