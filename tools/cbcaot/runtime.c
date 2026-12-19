@@ -71,7 +71,7 @@ struct cbc_aot_link_table {
 	uint64_t magic; /* "CBCLINK1" */
 	const uint8_t *image;
 	const uint64_t *desc;
-	const uint32_t *table;
+	uint32_t *table;
 	const uint8_t *text;
 	uint8_t *home;
 	const uint64_t *fns;
@@ -95,7 +95,7 @@ CBCAOT_EXPORT __attribute__((used, section(".data"))) struct cbc_aot_link_table 
 /* the object's (aot.lisp, aot-run) */
 extern const uint8_t cbc_aot_image[];
 extern const uint64_t cbc_aot_desc[8]; /* base, entry, words, code words, zeroed bytes, TLS size, init, init size */
-extern const uint32_t cbc_aot_table[];
+extern uint32_t cbc_aot_table[];
 extern const uint8_t cbc_aot_text[];
 extern uint8_t cbc_aot_home[]; /* the image's words and zeroed bytes in whole pages, page-aligned */
 /* their number, then each descriptor: the function's address, its signature (the host table's letters) and
@@ -1692,7 +1692,7 @@ static int disp_resolve_all(void)
 				fprintf(stderr, "cbcaot: dispatch failed to patch target jump\n");
 				return -1;
 			}
-			((uint32_t *)(uintptr_t)cbc_aot_table)[tidx] = winner_ent;
+			cbc_aot_table[tidx] = winner_ent;
 		}
 		if (d->slot_ptr != NULL)
 			memcpy(d->slot_ptr, &winner_pc, 8);

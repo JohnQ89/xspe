@@ -38,10 +38,10 @@
 (defconstant +aot-text+ #x40000000)     ; the object's .text, .data and string table (elfout)
 (defconstant +aot-data+ #x80000000)
 (defconstant +aot-strtab+ #xA0000000)
-(defconstant +aot-mark+ #xB0000000)     ; a byte per code word: bit 0 where a block starts, bit 1 where the code
-                                        ; or the data holds its address (aot-mark-taken), bit 2 where a function
-                                        ; of the symbol table starts (its frame: aot-frame-begin), bit 3 a word
-                                        ; aotopt emptied
+(defconstant +aot-inner+ #xA4000000)     ; a 32-bit inner-entry .text offset + 1 per code word (intra-function kind 5)
+(defconstant +aot-mark+ #xB0000000)      ; a byte per code word: bit 0 block start, bit 1 address-taken,
+                                        ; bit 2 function entry, bit 3 emptied by aotopt,
+                                        ; bit 4 external entry, bit 5 loop header (backward branch target)
 (defconstant +aot-live+ #xB8000000)     ; the live-in registers of each code word of one function (aot-live-fn),
                                         ; 32 bytes a word: past the marks of the most code words an image holds
 (defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
@@ -69,9 +69,24 @@
 (defparameter *aot-rest-size* 0 "bytes read after the image's words into +aot-syms+ (symbol table + optional CBCLINE1 trailer)")
 (defparameter *aot-table-off* 0 "cbc_aot_table's place in .data")
 (defparameter *aot-step-sym* 0 "aot_rec_step's symbol")
-(declaim (type u32 *aot-table-sym* *aot-text-sym*))
+(declaim (type u32 *aot-table-sym* *aot-text-sym* *aot-save-k*
+                   *aot-slowret-off* *aot-indjump-off* *aot-indmiss-off* *aot-epilogue-off*
+                   *aot-last-fall-end* *aot-last-fall-nfix* *aot-last-fall-len* *aot-last-j5-pos*)
+         (type u64 *aot-last-fall-pc*)
+         (type u8 *aot-last-fall-ok*))
 (defparameter *aot-table-sym* 0 "cbc_aot_table's symbol")
 (defparameter *aot-text-sym* 0 "cbc_aot_text's symbol")
+(defparameter *aot-save-k* 0 "host-frame prologue byte length shared by all AOT external entries")
+(defparameter *aot-slowret-off* 0 ".text offset of shared cold slow-return (unwind + indirect lookup) stub")
+(defparameter *aot-indjump-off* 0 ".text offset of shared cold indirect-jump lookup stub")
+(defparameter *aot-indmiss-off* 0 ".text offset of shared cold indirect-miss exit stub")
+(defparameter *aot-epilogue-off* 0 ".text offset of shared cold epilogue stub")
+(defparameter *aot-last-fall-pc* 0 "target pc of previous block's trailing unconditional intra-function jump")
+(defparameter *aot-last-fall-end* 0 ".text end offset right after previous block's trailing kind-5 jump")
+(defparameter *aot-last-fall-nfix* 0 "*aot-nfix* value before previous block's trailing kind-5 jump")
+(defparameter *aot-last-fall-len* 0 "byte length of previous block's trailing kind-5 jump")
+(defparameter *aot-last-fall-ok* 0 "1 when the immediately preceding block ended with a rewindable kind-5 jump")
+(defparameter *aot-last-j5-pos* #xFFFFFFFF "*rec-pos* right after emitting an unconditional kind-5 jump in this block")
 (defparameter *aot-blocks* 0)
 (declaim (type u8 *aot-format* *aot-abi* *aot-standalone*))
 (defparameter *aot-format* 0 "object output format: 0 ELF64 (elfout), 1 PE/COFF (coffout), 2 Mach-O 64 (machout)")
@@ -252,10 +267,50 @@
                                (ldb (byte 64 0) (+ ,va (if (= ,vk 4) ,aa ,ca)))))
        nil)))
 
+(defmacro aot-host-is (k)
+  "compile-time predicate: true when the recompiler's host key is K"
+  (eq (aot-host-key) k))
+
 (defun aot-text-align (n)
   "pad .text with the host's pad byte to the next multiple of N"
   (declare (type u32 n))
   (loop while (/= (logand elfout:*elf-ntext* (- n 1)) 0) do (elfout:elf-text-byte (aot-pad-byte)))
+  nil)
+
+(defun aot-text-nop-align (n)
+  "pad .text with executable NOP instructions up to the next multiple of N (safe for fallthrough into loop headers)"
+  (declare (type u32 n))
+  (let ((rem (logand (- n (logand elfout:*elf-ntext* (- n 1))) (- n 1))))
+    (declare (type u32 rem))
+    (when (> rem 0)
+      (cond ((aot-host-is :x86-64)
+             (loop while (> rem 0) do
+               (cond ((>= rem 8)
+                      (elfout:elf-text-byte #x0F) (elfout:elf-text-byte #x1F)
+                      (elfout:elf-text-byte #x84) (elfout:elf-text-byte #x00)
+                      (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
+                      (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
+                      (setq rem (- rem 8)))
+                     ((>= rem 4)
+                      (elfout:elf-text-byte #x0F) (elfout:elf-text-byte #x1F)
+                      (elfout:elf-text-byte #x40) (elfout:elf-text-byte #x00)
+                      (setq rem (- rem 4)))
+                     ((>= rem 2)
+                      (elfout:elf-text-byte #x66) (elfout:elf-text-byte #x90)
+                      (setq rem (- rem 2)))
+                     (t
+                      (elfout:elf-text-byte #x90)
+                      (setq rem (- rem 1))))))
+            ((aot-host-is :a64)
+             (loop while (>= rem 4) do
+               (elfout:elf-text-byte #x1F) (elfout:elf-text-byte #x20)
+               (elfout:elf-text-byte #x03) (elfout:elf-text-byte #xD5)
+               (setq rem (- rem 4))))
+            (t
+             (loop while (>= rem 4) do
+               (elfout:elf-text-byte #x13) (elfout:elf-text-byte #x00)
+               (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
+               (setq rem (- rem 4)))))))
   nil)
 
 (defun aot-reloc (place kind sym)
@@ -336,6 +391,7 @@
                  (host-newline))
                 ((or (< size (+ +aot-head+ (* 8 *aot-words*))) (> *aot-ncode* *aot-words*)
                      (> (* 8 *aot-words*) (- +aot-text+ +aot-load+))
+                     (> (* 4 *aot-ncode*) (- +aot-mark+ +aot-inner+))
                      (> (- size (+ +aot-head+ (* 8 *aot-words*))) (- +aot-load+ +aot-syms+))
                      (< *aot-base* #x10000) (/= (logand *aot-base* #xFFF) 0)
                      (>= (+ *aot-base* (* 8 *aot-words*) *aot-bss*) #x80000000))
@@ -364,13 +420,31 @@
       (mem-write 8 m (logior (mem-read 8 m) 1))))
   nil)
 
-(defun aot-mark-taken (addr)
-  "a block starts at ADDR, an address the code or the data holds: a host may be given it (aot-fns)"
+(defun aot-mark-ext (addr)
+  "a block starts at ADDR and may be entered from outside its function's frame (bit 0 | bit 4)"
   (declare (type u64 addr))
   (when (aot-code-p addr)
     (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
       (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 3))))
+      (mem-write 8 m (logior (mem-read 8 m) 17))))
+  nil)
+
+(defun aot-mark-loop (addr)
+  "a block starts at ADDR and is a backward-branch loop header (bit 0 | bit 5)"
+  (declare (type u64 addr))
+  (when (aot-code-p addr)
+    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
+      (declare (type u64 m))
+      (mem-write 8 m (logior (mem-read 8 m) 33))))
+  nil)
+
+(defun aot-mark-taken (addr)
+  "a block starts at ADDR, an address the code or the data holds: a host may be given it (aot-fns; bit 0 | 1 | 4)"
+  (declare (type u64 addr))
+  (when (aot-code-p addr)
+    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
+      (declare (type u64 m))
+      (mem-write 8 m (logior (mem-read 8 m) 19))))
   nil)
 
 (defun aot-taken-p (addr)
@@ -384,36 +458,51 @@
   (+ at 32 (* 8 (ceiling (aot-word (+ at 16)) 8)) (* 8 (ceiling (aot-word (+ at 24)) 8))))
 
 (defun aot-mark-all ()
-  "every code word a block starts at (the comment at the top)"
+  "every code word a block starts at, plus external-entry (bit 4) and loop-header (bit 5) classification"
   (dotimes (i *aot-ncode*) (mem-write 8 (+ +aot-mark+ i) 0))
-  (aot-mark *aot-entry*)
+  (aot-mark-ext *aot-entry*)
   (let ((at +aot-syms+))
     (declare (type u64 at))
     (dotimes (k *aot-nsyms*)
       (when (= (logand (aot-word (+ at 8)) 1) 1)
-        (aot-mark (aot-word at))
+        (aot-mark-ext (aot-word at))
         (when (aot-code-p (aot-word at))
           (let ((m (+ +aot-mark+ (floor (- (aot-word at) *aot-base*) 8))))
             (declare (type u64 m))
             (mem-write 8 m (logior (mem-read 8 m) 4)))))
       (setq at (aot-sym-next at))))
-  (dotimes (i *aot-words*)
-    (let* ((pc (+ *aot-base* (* 8 i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w))
-           (imm (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
-      (declare (type u64 pc w imm) (type u8 op))
-      (if (< i *aot-ncode*)
-          (cond ((and (>= op #x30) (<= op #x33))  ; br bnz bz call
-                 (aot-mark (wrap 64 (+ pc imm)))
-                 (when (= op #x33) (aot-mark (+ pc 8))))
-                ((= op #x34) (aot-mark (+ pc 8)))  ; callr: its return
-                ((= op #x37) (aot-mark (+ pc 8)))  ; hcall ends its block
-                ((= op #x1A) (aot-mark-taken imm)) ; li of an address in the code
-                ((and (= op #x36) (= *aot-entry* 0))
-                 ;; the host's resolute answers sys in the bitcode's own memory, a host program's flat one
-                 (aot-refuse-start) (host-write-string "the image has no entry and calls the bitcode's sys at ")
-                 (host-write-hex pc 8)
-                 (host-write-string ": an image the host enters calls the host's functions instead") (host-newline)))
-          (aot-mark-taken w))))
+  (let ((fn-lo 0) (fn-hi 0))
+    (declare (type u64 fn-lo fn-hi))
+    (dotimes (i *aot-words*)
+      (let* ((pc (+ *aot-base* (* 8 i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w))
+             (imm (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
+        (declare (type u64 pc w imm) (type u8 op))
+        (if (< i *aot-ncode*)
+            (progn
+              (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
+                (setq fn-lo pc fn-hi (+ *aot-base* (* 8 (aot-fn-end i)))))
+              (cond ((and (>= op #x30) (<= op #x32)) ; br bnz bz
+                     (let ((tgt (wrap 64 (+ pc imm))))
+                       (declare (type u64 tgt))
+                       (if (and (>= tgt fn-lo) (< tgt fn-hi))
+                           (if (<= tgt pc) (aot-mark-loop tgt) (aot-mark tgt))
+                           (aot-mark-ext tgt))))
+                    ((= op #x33)                     ; call: target & return continuation are external
+                     (aot-mark-ext (wrap 64 (+ pc imm)))
+                     (aot-mark-ext (+ pc 8)))
+                    ((= op #x34)                     ; callr: return continuation is external
+                     (aot-mark-ext (+ pc 8)))
+                    ((= op #x37)                     ; hcall ends its block; continuation external
+                     (aot-mark-ext (+ pc 8)))
+                    ((or (= op #x36) (= op #x3F) (>= op #x51))
+                     (aot-mark-ext (+ pc 8))
+                     (when (and (= op #x36) (= *aot-entry* 0))
+                       ;; the host's resolute answers sys in the bitcode's own memory, a host program's flat one
+                       (aot-refuse-start) (host-write-string "the image has no entry and calls the bitcode's sys at ")
+                       (host-write-hex pc 8)
+                       (host-write-string ": an image the host enters calls the host's functions instead") (host-newline)))
+                    ((= op #x1A) (aot-mark-taken imm)))) ; li of an address in the code
+            (aot-mark-taken w)))))
   nil)
 
 ;;; ---- the blocks --------------------------------------------------------------------------------
@@ -423,57 +512,100 @@
   (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- addr *aot-base*) 8)))))
     (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) (+ at 1))))))
 
+(defun aot-inner-set (addr at)
+  "record the intra-function inner .text offset AT (+ 1) of the block starting at ADDR"
+  (declare (type u64 addr) (type u32 at))
+  (let ((p (+ +aot-inner+ (* 4 (floor (- addr *aot-base*) 8)))))
+    (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) (+ at 1)))))
+  nil)
+
+(defun aot-inner-at (addr)
+  "the intra-function inner .text offset + 1 of the block at ADDR, or 0"
+  (declare (type u64 addr))
+  (let ((v 0))
+    (declare (type u32 v))
+    (when (aot-code-p addr)
+      (let ((p (+ +aot-inner+ (* 4 (floor (- addr *aot-base*) 8)))))
+        (declare (type u64 p))
+        (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 i)))))))
+    v))
+
 ;; the block just written (*rec-code*, *rec-pos* bytes, ENTRY its entry) for KEY, its address: its bytes
-;; at the end of .text, its noted entries the object's relocations, its place in cbc_aot_table
+;; at the end of .text, its noted entries the object's relocations, its place in cbc_aot_table (external blocks)
+;; and +aot-inner+ (all blocks). Eliminates fallthrough jumps into immediately following internal blocks.
 (defun rec-aot-commit (key n entry mask)
   (declare (type u64 key mask) (type u32 n entry) (ignore mask))
   (when (> *rec-aot-nrel* 256)
     (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
     (host-write-string " calls more than 256 runtime entries") (host-newline)
     (return-from rec-aot-commit 0))
-  ;; the blocks of a function's frame share one prologue's length, which a jump within it passes
-  (when (= *rec-aot-frame* 1)
-    (let ((k (- *rec-aot-inner* entry)))
-      (declare (type u32 k))
-      (cond ((= *aot-fn-k* 0) (setq *aot-fn-k* k))
-            ((/= *aot-fn-k* k)
-             (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
-             (host-write-string " has a prologue of ") (host-write-udec k)
-             (host-write-string " bytes, its function's others ") (host-write-udec *aot-fn-k*) (host-newline)
-             (return-from rec-aot-commit 0)))
-      (when (> k 255)
-        (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
-        (host-write-string " has a prologue of ") (host-write-udec k)
-        (host-write-string " bytes, past the 255 a jump within its frame passes") (host-newline)
-        (return-from rec-aot-commit 0))))
-  (aot-text-align 16)
-  (let ((at elfout:*elf-ntext*))
-    (declare (type u32 at))
-    (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
-    ;; each noted place (aot-reloc, derived from elfout's host table): a call of the step (kind 0), of a
-    ;; call effect's entry (1, its address noted: the runtime's aot_ name of it) or of a host function (2, its
-    ;; symbol noted), a relocation; a jump to another block (3, its pc noted; 5 within the function's frame),
-    ;; written once every block has its place (aot-link-all); the address of cbc_aot_table or cbc_aot_text
-    ;; (4, its symbol noted), a relocation
-    (dotimes (k *rec-aot-nrel*)
-      (let ((kind (aref *rec-aot-rel-kind* k)) (place (+ at (aref *rec-aot-rel-pos* k))))
-        (declare (type u32 place))
-        (cond ((and (= kind 1) (= (aot-call-symbol (aref *rec-aot-rel-addr* k)) 0))
-               (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
-               (host-write-string " calls the entry at ") (host-write-hex (aref *rec-aot-rel-addr* k) 16)
-               (host-write-string ", no call effect of the bitcode's") (host-newline))
-              ((= kind 1) (aot-reloc place 0 (aot-call-symbol (aref *rec-aot-rel-addr* k))))
-              ((= kind 3) (aot-fix place (aref *rec-aot-rel-addr* k)))
-              ((= kind 5) (aot-fix place (aref *rec-aot-rel-addr* k) *aot-fn-k*))
-              ((= kind 4) (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k))))
-              (t (aot-reloc place 0 (if (= kind 0) *aot-step-sym* (wrap 32 (aref *rec-aot-rel-addr* k))))))))
-    (aot-table-set key (+ at entry))
-    (elfout:dwarf-record-block (wrap 32 (floor (- key *aot-base*) 8)) n at *rec-pos* *rec-aot-ipos*)
-    ;; the word after it starts a block too: a conditional branch's fallthrough, a block cut at its length,
-    ;; the return of an hcall (aot-run goes on to it, a later address)
-    (aot-mark (+ key (* 8 n)))
-    (setq *aot-blocks* (+ *aot-blocks* 1))
-    1))
+  (when (= *rec-aot-internal* 0)
+    (cond ((= *aot-save-k* 0) (setq *aot-save-k* *rec-aot-save-k*))
+          ((/= *aot-save-k* *rec-aot-save-k*)
+           (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+           (host-write-string " has a host prologue of ") (host-write-udec *rec-aot-save-k*)
+           (host-write-string " bytes, others ") (host-write-udec *aot-save-k*) (host-newline)
+           (return-from rec-aot-commit 0))))
+  (let ((m (mem-read 8 (+ +aot-mark+ (floor (- key *aot-base*) 8))))
+        (fall 0))
+    (declare (type u8 m fall))
+    (when (and (= *aot-last-fall-ok* 1)
+               (= *rec-aot-internal* 1)
+               (= key *aot-last-fall-pc*)
+               (= elfout:*elf-ntext* *aot-last-fall-end*))
+      (setq elfout:*elf-ntext* (- elfout:*elf-ntext* *aot-last-fall-len*)
+            *aot-nfix* *aot-last-fall-nfix*
+            fall 1))
+    (setq *aot-last-fall-ok* 0)
+    (cond ((= *rec-aot-internal* 0)
+           (aot-text-align 16))
+          ((/= (logand m 32) 0)
+           (if (= fall 1) (aot-text-nop-align 16) (aot-text-align 16))))
+    (let ((at elfout:*elf-ntext*) (nfix-before *aot-nfix*))
+      (declare (type u32 at nfix-before))
+      (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
+      ;; each noted place:
+      ;;   0 = aot_rec_step call, 1 = call effect, 2 = host symbol call, 4 = symbol address reloc;
+      ;;   3 = inter-fn fast jump/call (ext + *aot-save-k*), 5 = intra-fn jump (inner_off),
+      ;;   6 = shared cold epilogue, 7 = shared cold indmiss, 8 = external entry (ext + 0, taken/dispatch),
+      ;;   9 = shared cold slow_ret, 10 = shared cold ind_jump.
+      (dotimes (k *rec-aot-nrel*)
+        (let ((kind (aref *rec-aot-rel-kind* k)) (place (+ at (aref *rec-aot-rel-pos* k))))
+          (declare (type u32 place))
+          (cond ((and (= kind 1) (= (aot-call-symbol (aref *rec-aot-rel-addr* k)) 0))
+                 (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+                 (host-write-string " calls the entry at ") (host-write-hex (aref *rec-aot-rel-addr* k) 16)
+                 (host-write-string ", no call effect of the bitcode's") (host-newline))
+                ((= kind 1) (aot-reloc place 0 (aot-call-symbol (aref *rec-aot-rel-addr* k))))
+                ((or (= kind 3) (= kind 5) (= kind 8))
+                 (aot-fix place (aref *rec-aot-rel-addr* k) kind))
+                ((or (= kind 6) (= kind 7) (= kind 9) (= kind 10))
+                 (aot-fix place 0 kind))
+                ((= kind 4) (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k))))
+                (t (aot-reloc place 0 (if (= kind 0) *aot-step-sym* (wrap 32 (aref *rec-aot-rel-addr* k))))))))
+      ;; Track if this block ended directly with an unconditional intra-function kind-5 jump
+      (let ((jlen (rec-aot-jump-len))
+            (jnotes (if (aot-host-is :rv64) 2 1)))
+        (declare (type u32 jlen jnotes))
+        (when (and (= *aot-last-j5-pos* *rec-pos*)
+                   (>= *rec-pos* jlen)
+                   (> *rec-aot-nrel* 0)
+                   (>= (- *aot-nfix* nfix-before) jnotes)
+                   (= (aref *rec-aot-rel-kind* (- *rec-aot-nrel* 1)) 5))
+          (setq *aot-last-fall-pc* (aref *rec-aot-rel-addr* (- *rec-aot-nrel* 1))
+                *aot-last-fall-end* elfout:*elf-ntext*
+                *aot-last-fall-nfix* (- *aot-nfix* jnotes)
+                *aot-last-fall-len* jlen
+                *aot-last-fall-ok* 1)))
+      (setq *aot-last-j5-pos* #xFFFFFFFF)
+      (aot-inner-set key (+ at *rec-aot-inner*))
+      (when (= *rec-aot-internal* 0)
+        (aot-table-set key (+ at entry)))
+      (elfout:dwarf-record-block (wrap 32 (floor (- key *aot-base*) 8)) n at *rec-pos* *rec-aot-ipos*)
+      ;; the word after it starts a block too: a conditional branch's fallthrough, a block cut at its length
+      (aot-mark (+ key (* 8 n)))
+      (setq *aot-blocks* (+ *aot-blocks* 1))
+      1)))
 
 ;;; ---- hcall: a host function by the SysV convention --------------------------------------------------
 
@@ -550,17 +682,22 @@
   nil)
 
 (defun aot-link (pc)
-  "the jump to the block at PC: within the function's frame past its prologue, the aliases kept; else to its
-   entry, which takes the state and memory in the host ABI's first two argument registers"
+  "the jump to the block at PC: within the function's frame to its inner entry (kind 5); to a non-taken
+   external block past its host callee-saved prologue (kind 3, keeping the outer host frame!); to an
+   address-taken block (which runtime dispatch may patch at ext+0) via full unwind to ext+0 (kind 8)"
   (declare (type u64 pc))
   (when (aot-frame-p pc)
     (rec-aot-emit-jump pc 5)
+    (setq *aot-last-j5-pos* *rec-pos*)
     (return-from aot-link nil))
   (aot-frame-store)
-  (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
-  (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
-  (rec-emit-pops)
-  (rec-aot-emit-jump pc 3)
+  (if (aot-taken-p pc)
+      (progn
+        (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
+        (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
+        (rec-aot-emit-unwind-pops)
+        (rec-aot-emit-jump pc 8))
+      (rec-aot-emit-jump pc 3))
   nil)
 
 (defun aot-link-if (pc)
@@ -577,7 +714,7 @@
   (if (= *rec-npc-set* 0)
       (if (aot-code-p pc)
           (aot-link pc)
-          (progn (aot-frame-store) (rec-mov-imm (aot-ret-reg) n) (rec-emit-epilogue)))
+          (progn (aot-frame-store) (rec-mov-imm (aot-ret-reg) n) (rec-aot-emit-jump 0 6)))
       (let* ((w *rec-insn-word*) (at *rec-insn-pc*) (op (ldb (byte 8 56) w))
              (target (wrap 64 (+ at (sext 32 (ldb (byte 32 0) w))))))
         (declare (type u64 w at target) (type u8 op))
@@ -588,16 +725,15 @@
           (aot-link-if (+ at 8)))
         (when (or (= op #x34) (= op #x35))
           (aot-frame-store)
-          (rec-aot-emit-indirect-link *aot-base* *aot-ncode* *aot-table-sym* *aot-text-sym*
-                                      (aot-ctx-arg-reg) (aot-mem-arg-reg)))
+          (rec-aot-emit-jump 0 (if (rec-aot-native-call-p) 9 10)))
         (aot-frame-store)
         (rec-mov-imm (aot-ret-reg) n)
-        (rec-emit-epilogue)))
+        (rec-aot-emit-jump 0 6)))
   nil)
 
 (defun aot-go (pc n)
   "on to the block at PC from the end of a block cbcaot writes itself, N instructions run: a block of the
-   code by aot-link; out of the code, back to the runtime with pc and npc in the state, the aliases stored"
+   code by aot-link; out of the code, back to the runtime via the shared cold epilogue"
   (declare (type u64 pc) (type u32 n))
   (if (aot-code-p pc)
       (aot-link pc)
@@ -605,7 +741,7 @@
              (rec-store-pc (rec-npc-off) pc)
              (aot-frame-store)
              (rec-mov-imm (aot-ret-reg) n)
-             (rec-emit-epilogue)))
+             (rec-aot-emit-jump 0 6)))
   nil)
 
 (defun rec-aot-branch (pc i insn)
@@ -628,15 +764,83 @@
     (setq *rec-aot-ended* 1))
   nil)
 
+(defun rec-aot-call (pc i insn)
+  "direct call (#x33) in a function's frame: store r254=pc+8, flush live-at-call aliases, emit checked native CALL
+   (or fast frame-preserving jump on A64/RV64, or unwind+ext jump for address-taken dispatch targets)"
+  (declare (type u64 pc insn) (type u32 i))
+  (let ((target (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) insn)))))
+        (ret-pc (wrap 64 (+ pc 8))) (n (+ i 1)))
+    (declare (type u64 target ret-pc) (type u32 n))
+    (aot-frame-store)
+    (rec-store-u64 (rec-gpr-off 254) ret-pc)
+    (cond ((and (rec-aot-native-call-p) (aot-code-p target) (aot-code-p ret-pc) (not (aot-taken-p target)))
+           (rec-aot-emit-call-direct target ret-pc))
+          ((aot-code-p target)
+           (if (aot-taken-p target)
+               (progn (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
+                      (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
+                      (rec-aot-emit-unwind-pops)
+                      (rec-aot-emit-jump target 8))
+               (rec-aot-emit-jump target 3)))
+          (t
+           (rec-store-pc (rec-pc-off) target)
+           (rec-store-pc (rec-npc-off) target)
+           (rec-mov-imm (aot-ret-reg) n)
+           (rec-aot-emit-jump 0 6)))
+    (setq *rec-aot-ended* 1))
+  nil)
+
+(defun rec-aot-callr (pc i insn)
+  "indirect callr (#x34) in a function's frame: flush live-at-call aliases, load target ra, set r254=pc+8,
+   emit inline lookup + checked native CALL *reg (or shared cold indirect jump on A64/RV64)"
+  (declare (type u64 pc insn) (type u32 i) (ignore i))
+  (let ((ra (ldb (byte 8 16) insn)) (ret-pc (wrap 64 (+ pc 8))))
+    (declare (type u8 ra) (type u64 ret-pc))
+    (aot-frame-store)
+    (rec-aot-load-ind-target ra)
+    (rec-store-u64 (rec-gpr-off 254) ret-pc)
+    (if (and (rec-aot-native-call-p) (aot-code-p ret-pc))
+        (rec-aot-emit-callr-direct *aot-base* *aot-ncode* *aot-table-sym* *aot-text-sym*
+                                   ret-pc *rec-aot-save-k*)
+        (rec-aot-emit-jump 0 10))
+    (setq *rec-aot-ended* 1))
+  nil)
+
+(defun rec-aot-jr (pc i insn)
+  "indirect jump / return jr (#x35) in a function's frame: flush live-at-return aliases, load target ra;
+   jr r254 uses RAS-predicted native RET on x86-64, non-r254 checks intra-function switch vs cross-fn longjmp"
+  (declare (type u64 pc insn) (type u32 i) (ignore pc i))
+  (let ((ra (ldb (byte 8 16) insn)))
+    (declare (type u8 ra))
+    (aot-frame-store)
+    (rec-aot-load-ind-target ra)
+    (if (rec-aot-native-call-p)
+        (if (= ra 254)
+            (rec-aot-emit-ret-fast)
+            (rec-aot-emit-jr-check *aot-fn-lo* (- *aot-fn-hi* *aot-fn-lo*)))
+        (rec-aot-emit-jump 0 10))
+    (setq *rec-aot-ended* 1))
+  nil)
+
 (defun rec-aot-atomic (insn)
-  "cas, amoadd, amoand, amoor, amoxor, amoxchg and fence: flush state, emit host atomic, reload aliases"
+  "cas, amoadd, amoand, amoor, amoxor, amoxchg and fence: flush only operand aliases, emit host atomic, reload rd if aliased"
   (declare (type u64 insn))
   (let ((op (ldb (byte 8 56) insn)) (wc (ldb (byte 4 52) insn))
         (rd (ldb (byte 8 32) insn)) (ra (ldb (byte 8 16) insn)) (rb (ldb (byte 8 0) insn)))
     (declare (type u8 op wc rd ra rb))
-    (rec-flush-dirty)
+    (unless (= op #x2A)
+      (let ((a (aref *rec-alias* ra)) (b (aref *rec-alias* rb)) (d (aref *rec-alias* rd)))
+        (declare (type u8 a b d))
+        (when (/= a +no-reg+) (rec-store-gpr ra a))
+        (when (and (/= b +no-reg+) (/= rb ra)) (rec-store-gpr rb b))
+        (when (and (= op #x24) (/= d +no-reg+) (/= rd ra) (/= rd rb)) (rec-store-gpr rd d))))
     (rec-aot-emit-atomic op wc rd ra rb)
-    (rec-load-hot)
+    (unless (= op #x2A)
+      (let ((d (aref *rec-alias* rd)))
+        (declare (type u8 d))
+        (when (/= d +no-reg+)
+          (rec-load-gpr d rd)
+          (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d)))))))
     nil))
 
 (defun rec-aot-hcall (pc i insn)
@@ -698,19 +902,49 @@
       (rec-load-hot)
       nil)))
 
+(defun aot-emit-cold-stubs ()
+  "emit the single shared cold stub sequence (slow_ret, ind_jump, indmiss, epilogue) at the cold end of .text"
+  (setq *rec-aot-internal* 0)
+  (aot-text-align 16)
+  (let ((at elfout:*elf-ntext*))
+    (declare (type u32 at))
+    (rec-aot-emit-indirect-stubs *aot-base* *aot-ncode* *aot-table-sym* *aot-text-sym* *aot-save-k*)
+    (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
+    (dotimes (k *rec-aot-nrel*)
+      (let ((place (+ at (aref *rec-aot-rel-pos* k))))
+        (declare (type u32 place))
+        (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k)))))
+    (setq *aot-slowret-off* (+ at *rec-aot-stub-slowret*)
+          *aot-indjump-off* (+ at *rec-aot-stub-indjump*)
+          *aot-indmiss-off* (+ at *rec-aot-stub-indmiss*)
+          *aot-epilogue-off* (+ at *rec-aot-stub-epilogue*)))
+  nil)
+
 (defun aot-link-all ()
-  "each jump between blocks to its block's entry, once every block has its place in .text"
+  "patch every recorded jump/call between blocks and into shared cold stubs, once all blocks are placed in .text"
   (dotimes (k (min *aot-nfix* +aot-max-fixes+))
-    (let* ((at (aref *aot-fix-at* k)) (pc (aref *aot-fix-pc* k))
-           (p (+ +aot-data+ *aot-table-off* (* 4 (floor (- pc *aot-base*) 8))))
-           (e (logior (mem-read 8 p) (ash (mem-read 8 (+ p 1)) 8) (ash (mem-read 8 (+ p 2)) 16)
-                      (ash (mem-read 8 (+ p 3)) 24))))
-      (declare (type u32 at e) (type u64 pc p))
-      (if (= e 0)
-          (progn (aot-refuse-start) (host-write-string "a jump at .text+") (host-write-hex at 8)
-                 (host-write-string " to pc ") (host-write-hex pc 8)
-                 (host-write-string ", where no block starts") (host-newline))
-          (aot-jump-write at (+ (- e 1) (aref *aot-fix-add* k))))))
+    (let ((at (aref *aot-fix-at* k)) (pc (aref *aot-fix-pc* k)) (kind (aref *aot-fix-add* k)))
+      (declare (type u32 at) (type u64 pc) (type u8 kind))
+      (cond ((= kind 6) (aot-jump-write at *aot-epilogue-off*))
+            ((= kind 7) (aot-jump-write at *aot-indmiss-off*))
+            ((= kind 9) (aot-jump-write at *aot-slowret-off*))
+            ((= kind 10) (aot-jump-write at *aot-indjump-off*))
+            ((= kind 5)
+             (let ((e (aot-inner-at pc)))
+               (declare (type u32 e))
+               (if (= e 0)
+                   (progn (aot-refuse-start) (host-write-string "an inner jump at .text+") (host-write-hex at 8)
+                          (host-write-string " to pc ") (host-write-hex pc 8)
+                          (host-write-string ", where no block starts") (host-newline))
+                   (aot-jump-write at (- e 1)))))
+            (t
+             (let ((e (wrap 32 (aot-block-at pc))))
+               (declare (type u32 e))
+               (if (= e 0)
+                   (progn (aot-refuse-start) (host-write-string "a jump at .text+") (host-write-hex at 8)
+                          (host-write-string " to pc ") (host-write-hex pc 8)
+                          (host-write-string ", where no external block starts") (host-newline))
+                   (aot-jump-write at (+ (- e 1) (if (= kind 3) *aot-save-k* 0)))))))))
   nil)
 
 ;;; ---- the instructions the object writes itself ----------------------------------------------------
@@ -727,7 +961,7 @@
   (let ((op (ldb (byte 8 56) insn)))
     (or (= op #x37) (and (>= op #x24) (<= op #x2A)) (aot-emptied-p *rec-insn-pc*)
         (and (= *aot-standalone* 1) (= op #x36))
-        (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x32)))))
+        (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x35)))))
 
 (defun rec-aot-own (pc i insn)
   (declare (type u64 pc insn) (type u32 i))
@@ -737,6 +971,9 @@
           ((= op #x37) (rec-aot-hcall pc i insn))
           ((and (= *aot-standalone* 1) (= op #x36)) (rec-aot-sys-native (ldb (byte 32 0) insn)))
           ((and (>= op #x30) (<= op #x32)) (rec-aot-branch pc i insn))
+          ((= op #x33) (rec-aot-call pc i insn))
+          ((= op #x34) (rec-aot-callr pc i insn))
+          ((= op #x35) (rec-aot-jr pc i insn))
           (t (rec-aot-atomic insn)))))
 
 (defun rec-aot-frame-pc-p (pc)
@@ -1770,37 +2007,65 @@
 (defparameter *aot-fn-hi* 0 "past its last word")
 (defparameter *aot-fn-k* 0 "its blocks' prologue length, 0 before its first block")
 
-(defun aot-reg-use (r)
-  "a use of guest register R in the frame's count (at +aot-uses+)"
-  (declare (type u64 r))
-  (let ((p (+ +aot-uses+ (* 4 (logand r 255)))))
-    (declare (type u64 p))
-    (mem-write 32 p (+ (mem-read 32 p) 1)))
+(defun aot-reg-use (r w)
+  "add weight W to guest register R's use count in the frame (at +aot-uses+, saturating below 2^31)"
+  (declare (type u64 r) (type u32 w))
+  (let* ((p (+ +aot-uses+ (* 4 (logand r 255))))
+         (cur (mem-read 32 p))
+         (nxt (if (< cur #x70000000) (+ cur w) cur)))
+    (declare (type u64 p) (type u32 cur nxt))
+    (mem-write 32 p nxt))
   nil)
 
 (defun aot-frame-begin (i)
   "the frame of the function whose first word is code word I: its extent, up to the next function's first
-   word, and its plan: each of its registers counted by the fields its instructions read and write (xcc's
-   shapes, tools/xcc/lower.c), the most used to the alias registers"
+   word, and its loop-weighted register plan (inner loop bodies weighted 8^depth over cold straight-line code)"
   (declare (type u32 i))
-  (let ((j (aot-fn-end i)))
-    (declare (type u64 j))
-    (setq *aot-fn-lo* (+ *aot-base* (* 8 i)) *aot-fn-hi* (+ *aot-base* (* 8 j)) *aot-fn-k* 0 *rec-aot-frame* 1)
+  (let* ((j (aot-fn-end i))
+         (len (- j i))
+         (use-diff (if (<= len +aot-live-max+) 1 0)))
+    (declare (type u64 j len) (type u8 use-diff))
+    (setq *aot-fn-lo* (+ *aot-base* (* 8 i)) *aot-fn-hi* (+ *aot-base* (* 8 j))
+          *aot-fn-k* 0 *rec-aot-frame* 1 *aot-last-fall-ok* 0)
     (dotimes (r 256) (mem-write 32 (+ +aot-uses+ (* 4 r)) 0))
-    (dotimes (q (- j i))
-      (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q))))) (op (ldb (byte 8 56) w))
-             (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)))
-        (declare (type u64 w d a b) (type u8 op))
-        (cond ((or (and (>= op #x01) (<= op #x0D)) (and (>= op #x10) (<= op #x15)) (and (>= op #x24) (<= op #x29))
-                   (and (>= op #x40) (<= op #x43)) (and (>= op #x48) (<= op #x4B)))
-               (aot-reg-use d) (aot-reg-use a) (aot-reg-use b))            ; d, a, b
-              ((or (= op #x18) (= op #x19) (= op #x22) (= op #x44) (and (>= op #x4C) (<= op #x50))
-                   (= op #x1C) (= op #x20))
-               (aot-reg-use d) (aot-reg-use a))                            ; d, a (addi, ld: an immediate)
-              ((= op #x21) (aot-reg-use a) (aot-reg-use b))                ; st: base, value
-              ((= op #x23) (aot-reg-use a) (aot-reg-use b))                ; stl
-              ((or (= op #x1A) (= op #x1B) (= op #x31) (= op #x32)) (aot-reg-use d)) ; li lih bnz bz
-              ((or (= op #x34) (= op #x35)) (aot-reg-use a)))))            ; callr jr
+    ;; Compute O(len) loop nesting depth via difference array in +aot-live+ (free after aot-opt-all)
+    (when (= use-diff 1)
+      (dotimes (q (+ len 1)) (mem-write 32 (+ +aot-live+ (* 4 q)) 0))
+      (dotimes (q len)
+        (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q)))))
+               (op (ldb (byte 8 56) w)))
+          (declare (type u64 w) (type u8 op))
+          (when (and (>= op #x30) (<= op #x32))
+            (let* ((pc (+ *aot-base* (* 8 (+ i q))))
+                   (tgt (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) w))))))
+              (declare (type u64 pc tgt))
+              (when (and (>= tgt *aot-fn-lo*) (<= tgt pc))
+                (let ((tq (floor (- tgt *aot-fn-lo*) 8)))
+                  (declare (type u64 tq))
+                  (mem-write 32 (+ +aot-live+ (* 4 tq))
+                             (wrap 32 (+ (mem-read 32 (+ +aot-live+ (* 4 tq))) 1)))
+                  (mem-write 32 (+ +aot-live+ (* 4 (+ q 1)))
+                             (wrap 32 (- (mem-read 32 (+ +aot-live+ (* 4 (+ q 1)))) 1))))))))))
+    (let ((depth 0))
+      (declare (type s32 depth))
+      (dotimes (q len)
+        (when (= use-diff 1)
+          (setq depth (+ depth (sext 32 (mem-read 32 (+ +aot-live+ (* 4 q)))))))
+        (when (= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 8) 0)
+          (let* ((wt (if (> depth 0) 4 1))
+                 (w (aot-word (+ +aot-load+ (* 8 (+ i q))))) (op (ldb (byte 8 56) w))
+                 (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)))
+            (declare (type u32 wt) (type u64 w d a b) (type u8 op))
+            (cond ((or (and (>= op #x01) (<= op #x0D)) (and (>= op #x10) (<= op #x15)) (and (>= op #x24) (<= op #x29))
+                       (and (>= op #x40) (<= op #x43)) (and (>= op #x48) (<= op #x4B)))
+                   (aot-reg-use d wt) (aot-reg-use a wt) (aot-reg-use b wt))            ; d, a, b
+                  ((or (= op #x18) (= op #x19) (= op #x22) (= op #x44) (and (>= op #x4C) (<= op #x50))
+                       (= op #x1C) (= op #x20))
+                   (aot-reg-use d wt) (aot-reg-use a wt))                              ; d, a (addi, ld: an immediate)
+                  ((= op #x21) (aot-reg-use a wt) (aot-reg-use b wt))                  ; st: base, value
+                  ((= op #x23) (aot-reg-use a wt) (aot-reg-use b wt))                  ; stl
+                  ((or (= op #x1A) (= op #x1B) (= op #x31) (= op #x32)) (aot-reg-use d wt)) ; li lih bnz bz
+                  ((or (= op #x34) (= op #x35)) (aot-reg-use a wt)))))))               ; callr jr
     (dotimes (k 16) (setf (aref *rec-aot-plan* k) 65535))
     (dotimes (k *rec-nalias*)
       (let ((best 256) (most 1))
@@ -1828,7 +2093,9 @@
       (when (< at end)
         (elfout:dwarf-parse-trailer at end))))
   (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+ (- +aot-data+ +aot-text+) (- +aot-strtab+ +aot-data+)
-                    (- +aot-mark+ +aot-strtab+) (aot-elf-machine))
+                    (- +aot-inner+ +aot-strtab+) (aot-elf-machine))
+  (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
+  (setq *aot-save-k* 0 *aot-last-fall-ok* 0 *aot-last-j5-pos* #xFFFFFFFF)
   (syslin-reset)
   (setq *aot-step-sym* (aot-step-symbol))
   ;; .data: the table, the image's words, the descriptor
@@ -1855,15 +2122,17 @@
       (aot-data-symbols home)))
   (aot-mark-all)
   (aot-opt-all)
-  (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0)
+  (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0)
   (dotimes (i *aot-ncode*)
     (let ((m (mem-read 8 (+ +aot-mark+ i))))
       (declare (type u8 m))
       (when (/= (logand m 4) 0)
         (aot-frame-begin i))
       (when (/= (logand m 1) 0)
+        (setq *rec-aot-internal* (if (and (= *rec-aot-frame* 1) (= (logand m 16) 0)) 1 0))
         (rec-translate (+ *aot-base* (* 8 i))))))
-  (setq *rec-aot* 0 *rec-aot-frame* 0)
+  (aot-emit-cold-stubs)
+  (setq *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0)
   (aot-link-all)
   (aot-names)
   (aot-fns)

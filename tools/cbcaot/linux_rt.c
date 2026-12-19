@@ -782,7 +782,7 @@ struct cbc_aot_link_table {
 	uint64_t magic; /* "CBCLINK1" */
 	const uint8_t *image;
 	const uint64_t *desc;
-	const uint32_t *table;
+	uint32_t *table;
 	const uint8_t *text;
 	uint8_t *home;
 	const uint64_t *fns;
@@ -1355,7 +1355,7 @@ static int rt_resolve_dispatch(void)
 				rt_err("cbcaot: dispatch failed to patch target jump\n");
 				return -1;
 			}
-			((uint32_t *)(uintptr_t)cbc_aot_table)[tidx] = winner_ent;
+			cbc_aot_table[tidx] = winner_ent;
 		}
 		if (d->slot_ptr != NULL)
 			memcpy(d->slot_ptr, &winner_pc, 8);

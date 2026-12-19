@@ -99,10 +99,21 @@
 (defparameter *rec-nvtemp* 0
   "XMM scratch registers taken by the current guest instruction: the most it held at once, as *rec-ntemp*
    (rec-vtemp takes the first free one; spillsat.lisp compares it with gen.lisp's count)")
-(declaim (type u8 *rec-aot-frame*) (type u32 *rec-aot-inner*) (type (simple-array u16 (16)) *rec-aot-plan*))
+(declaim (type u8 *rec-aot-frame* *rec-aot-internal*)
+         (type u32 *rec-aot-inner* *rec-aot-save-k*
+                   *rec-aot-stub-slowret* *rec-aot-stub-indjump* *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*)
+         (type (simple-array u16 (16)) *rec-aot-plan*))
 (defparameter *rec-aot-frame* 0
   "1: the block is one of an ahead-of-time function's frame: its aliases the function's, its pushes all the
    callee-saved registers, its other blocks jumping in past its prologue (aot.lisp)")
+(defparameter *rec-aot-internal* 0
+  "1: an ahead-of-time internal-only block inside a function's frame: emits no host prologue or alias loads")
+(defparameter *rec-aot-save-k* 0
+  "byte length of the host callee-saved frame prologue on an ahead-of-time external entry (before alias loads)")
+(defparameter *rec-aot-stub-slowret* 0 "offset in cold stub buffer of shared slow-return unwind+lookup stub")
+(defparameter *rec-aot-stub-indjump* 0 "offset in cold stub buffer of shared indirect-jump lookup stub")
+(defparameter *rec-aot-stub-indmiss* 0 "offset in cold stub buffer of shared indirect-miss exit stub")
+(defparameter *rec-aot-stub-epilogue* 0 "offset in cold stub buffer of shared block epilogue stub")
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
   "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
 (defparameter *rec-aot-inner* 0 "where the block's prologue ends: its entry from its frame's blocks")
@@ -662,13 +673,17 @@
 ;; the instructions an ahead-of-time block writes itself, instead of a plan or the interpreter (aot.lisp
 ;; redefines both: the C bitcode's hcall, a host function by SysV, and its atomics, which threads share):
 ;; none in a build without it
-(declaim (notinline rec-aot-own-p rec-aot-own))
+(declaim (notinline rec-aot-own-p rec-aot-own rec-aot-emit-jump))
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn) (ignore insn))
   nil)
 
 (defun rec-aot-own (pc i insn)
   (declare (type u64 pc insn) (type u32 i) (ignore pc i insn))
+  nil)
+
+(defun rec-aot-emit-jump (pc kind)
+  (declare (type u64 pc) (type u8 kind) (ignore pc kind))
   nil)
 
 ;; A variant with trap conditions (isel's (:trap) write: the conditions under which the instruction raises
@@ -801,10 +816,12 @@
       (,access 8 1 r off))))
 
 (defun rec-prologue-begin ()
-  "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset"
+  "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
+   Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0)
   (rec-choose-saved)
-  (rec-emit-epilogue)
+  (when (= *rec-aot* 0)
+    (rec-emit-epilogue))
   *rec-pos*)
 
 (defun rec-prologue-finish (entry)
@@ -962,7 +979,9 @@
         "return the number of instructions run"
         (declare (type u32 n))
         ,set-ret
-        (rec-emit-jmp *rec-exit*))
+        (if (= *rec-aot* 1)
+            (rec-aot-emit-jump 0 6)
+            (rec-emit-jmp *rec-exit*)))
 
       (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
         "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,

@@ -755,7 +755,7 @@
    past this"
   (setq *rec-npush* 0)
   (dotimes (i (length *rec-saved*))
-    (when (or (= *rec-aot-frame* 1) (rec-reg-used-p (aref *rec-saved* i))
+    (when (or (= *rec-aot* 1) (= *rec-aot-frame* 1) (rec-reg-used-p (aref *rec-saved* i))
               (and (= *rec-chain* 1) (logbitp (aref *rec-saved* i) (rec-link-guard-regs))))
       (setf (aref *rec-push* *rec-npush*) (aref *rec-saved* i))
       (setq *rec-npush* (+ *rec-npush* 1))))
@@ -992,11 +992,23 @@
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits
    jump back to a known place"
+  (when (= *rec-aot-internal* 1)
+    (let ((entry (rec-prologue-begin)))
+      (declare (type u32 entry))
+      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 *rec-nalias*)))
+      (return-from rec-emit-prologue entry)))
   (let ((entry (rec-prologue-begin)) (pad (rec-stack-pad)))
     (declare (type u32 entry) (type u8 pad))
     (dotimes (i *rec-npush*)
       (rec-x86 (rec-glue :push) 0 (aref *rec-push* i) 0 0))
-    (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))
+    (rec-host-case
+      :x86-64 ((if (= *rec-aot* 1)
+                   (progn
+                     ;; AOT external frame: alignment pad + 16-byte call-depth sentinel ([rsp+8] = 0)
+                     (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 (+ pad 16))
+                     (rec-x86-at (rec-form mov.r/m64.imm32) 0 4 8 0))
+                   (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))))
+      :i386 ((when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))))
     ;; rdx: this host thread's chain record (host-code-run-chain), kept in the frame (x86-64)
     (when (= *rec-chain* 1)
       (rec-host-case
@@ -1016,6 +1028,8 @@
                (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-glue :load 32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
+    (when (= *rec-aot* 1)
+      (setq *rec-aot-save-k* (- *rec-pos* entry)))
     (rec-prologue-finish entry)))
 
 (defun rec-emit-jmp (target)
@@ -1413,6 +1427,186 @@
                         (rec-aot-note text-sym 4)
                         (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 -1 0 0))
       :jump-target (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)))
+  nil)
+
+(defun rec-aot-native-call-p ()
+  "true when the host supports checked native CALL/RET with depth-tracked frames in AOT code"
+  (rec-host-case :x86-64 (t) :i386 (nil)))
+
+(defun rec-aot-jump-len ()
+  "byte length of an unconditional rec-aot-emit-jump on this host (5 for x86-64 jmp rel32)"
+  5)
+
+(defun rec-aot-nop-bytes (n)
+  "fill *rec-code*[0..N-1] with multi-byte x86-64 NOPs for fallthrough alignment -> N"
+  (declare (type u32 n))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i n) do
+      (let ((rem (- n i)))
+        (declare (type u32 rem))
+        (cond ((>= rem 8)
+               ;; 0F 1F 84 00 00 00 00 00 (8-byte NOP)
+               (setf (aref *rec-code* i) #x0F (aref *rec-code* (+ i 1)) #x1F
+                     (aref *rec-code* (+ i 2)) #x84 (aref *rec-code* (+ i 3)) #x00
+                     (aref *rec-code* (+ i 4)) #x00 (aref *rec-code* (+ i 5)) #x00
+                     (aref *rec-code* (+ i 6)) #x00 (aref *rec-code* (+ i 7)) #x00)
+               (setq i (+ i 8)))
+              ((>= rem 4)
+               ;; 0F 1F 40 00 (4-byte NOP)
+               (setf (aref *rec-code* i) #x0F (aref *rec-code* (+ i 1)) #x1F
+                     (aref *rec-code* (+ i 2)) #x40 (aref *rec-code* (+ i 3)) #x00)
+               (setq i (+ i 4)))
+              ((>= rem 2)
+               ;; 66 90 (2-byte NOP)
+               (setf (aref *rec-code* i) #x66 (aref *rec-code* (+ i 1)) #x90)
+               (setq i (+ i 2)))
+              (t
+               (setf (aref *rec-code* i) #x90)
+               (setq i (+ i 1))))))
+    (setq *rec-pos* n)
+    n))
+
+(defun rec-aot-load-ind-target (g)
+  "load guest GPR G into the indirect-target register (rax), from its alias if hot else from [context + off]"
+  (declare (type u16 g))
+  (let ((a (aref *rec-alias* g)))
+    (declare (type u8 a))
+    (if (/= a +no-reg+)
+        (rec-mov 0 a)
+        (rec-load-gpr 0 g)))
+  nil)
+
+(defun rec-aot-emit-unwind-pops ()
+  "unwind any nested AOT native-call frames + 16B sentinel + alignment pad and restore callee-saved registers"
+  (x86-64-only
+    (rec-x86-at (rec-form mov.r32.r/m32) 1 4 12 0)
+    (rec-x86 (rec-form shl.r/m64.imm8) 0 1 0 4)
+    (rec-emit-m (rec-form lea.r64.m) 4 4 1 1 (+ (rec-stack-pad) 16) 0 0)
+    (dotimes (i *rec-npush*)
+      (rec-x86 (rec-glue :pop) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0)))
+  nil)
+
+(defun rec-aot-emit-call-direct (target ret-pc)
+  "emit checked native x86-64 CALL to TARGET's AOT entry (kind 3) with depth cap 2048, returning to RET-PC (kind 3)"
+  (declare (type u64 target ret-pc) (ignorable target ret-pc))
+  (x86-64-only
+    (rec-x86-at (rec-form mov.r32.r/m32) 1 4 12 0)
+    (rec-x86 (rec-form cmp.r/m32.imm32) 0 1 0 2048)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((tail *rec-pos*))
+      (declare (type u32 tail))
+      (rec-x86 (rec-form add.r/m32.imm8) 0 1 0 1)
+      (rec-x86 (rec-form shl.r/m64.imm8) 0 1 0 32)
+      (rec-x86 (rec-form add.r/m64.imm32) 0 1 0 ret-pc)
+      (rec-x86 (rec-glue :push) 0 1 0 0)
+      (rec-x86 (rec-form call.rel32) 0 0 0 0)
+      (rec-aot-note target 3)
+      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
+      (rec-aot-emit-jump ret-pc 3)
+      (rec-patch-rel32 tail)
+      (rec-aot-emit-jump target 3)))
+  nil)
+
+(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc save-k)
+  "emit inline dense-table lookup on rax + checked native CALL *rdx, returning to RET-PC (kind 3)"
+  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym save-k)
+           (ignorable base ncode table-sym text-sym ret-pc save-k))
+  (x86-64-only
+    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (rec-aot-note 0 7)
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
+    (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+    (rec-aot-note table-sym 4)
+    (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
+    (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (rec-aot-note 0 7)
+    (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+    (rec-aot-note text-sym 4)
+    (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
+    (rec-x86-at (rec-form mov.r32.r/m32) 1 4 12 0)
+    (rec-x86 (rec-form cmp.r/m32.imm32) 0 1 0 2048)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((tail *rec-pos*))
+      (declare (type u32 tail))
+      (rec-x86 (rec-form add.r/m32.imm8) 0 1 0 1)
+      (rec-x86 (rec-form shl.r/m64.imm8) 0 1 0 32)
+      (rec-x86 (rec-form add.r/m64.imm32) 0 1 0 ret-pc)
+      (rec-x86 (rec-glue :push) 0 1 0 0)
+      (rec-x86 (rec-glue :call-reg) 0 2 0 0)
+      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
+      (rec-aot-emit-jump ret-pc 3)
+      (rec-patch-rel32 tail)
+      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)))
+  nil)
+
+(defun rec-aot-emit-ret-fast ()
+  "emit RAS-predicted native RET when rax matches [rsp+8] expected ret_pc, else jump to shared aot_slow_ret (kind 9)"
+  (x86-64-only
+    (rec-x86-at (rec-form mov.r32.r/m32) 1 4 8 0)
+    (rec-x86 (rec-form cmp.r/m64.r64) 0 1 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (rec-aot-note 0 9)
+    (rec-x86 (rec-glue :return) 0 0 0 0))
+  nil)
+
+(defun rec-aot-emit-jr-check (fn-lo fn-size)
+  "for non-r254 jr (switch table vs cross-function longjmp): unwind via aot_slow_ret (kind 9) if outside [fn-lo, fn-lo+fn-size), else aot_ind_jump (kind 10)"
+  (declare (type u64 fn-lo fn-size) (ignorable fn-lo fn-size))
+  (x86-64-only
+    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 fn-lo)
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 fn-size)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (rec-aot-note 0 9)
+    (rec-aot-emit-jump 0 10))
+  nil)
+
+(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
+  "emit the single shared cold AOT stubs (slow_ret, ind_jump, indmiss, epilogue) into *rec-code*"
+  (declare (type u64 base ncode) (type u32 table-sym text-sym save-k)
+           (ignorable base ncode table-sym text-sym save-k))
+  (rec-prologue-begin)
+  (x86-64-only
+    ;; aot_slow_ret: unwind nested native-call frames back to outer_rsp (preserving sentinel [rsp+8]=0)
+    (setq *rec-aot-stub-slowret* *rec-pos*)
+    (rec-x86-at (rec-form mov.r32.r/m32) 1 4 12 0)
+    (rec-x86 (rec-form shl.r/m64.imm8) 0 1 0 4)
+    (rec-x86 (rec-form add.r/m64.r64) 1 4 0 0)
+    ;; aot_ind_jump: shared dense-table lookup on rax -> jmp target_aot (no pops!)
+    (setq *rec-aot-stub-indjump* *rec-pos*)
+    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((past *rec-pos*) (none 0))
+      (declare (type u32 past none))
+      (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
+      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+      (rec-aot-note table-sym 4)
+      (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
+      (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
+      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      (setq none *rec-pos*)
+      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+      (rec-aot-note text-sym 4)
+      (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
+      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
+      (rec-patch-rel32 past)
+      (rec-patch-rel32 none))
+    ;; aot_indmiss: store pc=npc=rax, eax=1, fall into shared aot_epilogue
+    (setq *rec-aot-stub-indmiss* *rec-pos*)
+    (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off))
+    (rec-x86-ctx (rec-glue :store 64) 0 (rec-npc-off))
+    (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
+    ;; aot_epilogue: unwind frame + restore callee-saved + ret
+    (setq *rec-aot-stub-epilogue* *rec-pos*)
+    (rec-aot-emit-unwind-pops)
+    (rec-x86 (rec-glue :return) 0 0 0 0))
   nil)
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)

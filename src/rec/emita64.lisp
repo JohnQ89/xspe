@@ -315,6 +315,11 @@
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits branch back to a known place"
   (setq *rec-npool* 0 *rec-nfix* 0)
+  (when (= *rec-aot-internal* 1)
+    (let ((entry (rec-prologue-begin)))
+      (declare (type u32 entry))
+      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 *rec-nalias*)))
+      (return-from rec-emit-prologue entry)))
   (let ((entry (rec-prologue-begin)))
     (declare (type u32 entry))
     ;; stp x29, x30, [sp, #-112]!: imm7 is the offset / 8, signed
@@ -327,6 +332,8 @@
     (rec-a64 (a64w stp-64-off :rt 27 :rt2 28 :rn +a64-zr+ :imm7 10))
     (rec-mov (rec-reg :context) 0)                        ; x0: the state
     (rec-mov (rec-reg :membase) 1)                        ; x1: guest memory
+    (when (= *rec-aot* 1)
+      (setq *rec-aot-save-k* (- *rec-pos* entry)))
     (rec-prologue-finish entry)))
 
 (defmacro a64-skip () '(rec-a64 (a64w b-uncond :imm26 0)))
@@ -990,6 +997,74 @@
                       (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm 9 :shift 0 :imm6 0))
                       (rec-a64 (a64w sub-addsub-imm-64 :rd 10 :rn 10 :sh 0 :imm12 1)))
     :jump-target (rec-a64 (a64w br :rn 10)))
+  nil)
+
+(defun rec-aot-native-call-p () nil)
+
+(defun rec-aot-jump-len () 4)
+
+(defun rec-aot-nop-bytes (n)
+  "fill *rec-code*[0..N-1] with A64 NOP words (#xD503201F) -> N"
+  (declare (type u32 n))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i n) do
+      (setf (aref *rec-code* i) #x1F (aref *rec-code* (+ i 1)) #x20
+            (aref *rec-code* (+ i 2)) #x03 (aref *rec-code* (+ i 3)) #xD5)
+      (setq i (+ i 4)))
+    (setq *rec-pos* n)
+    n))
+
+(defun rec-aot-load-ind-target (g)
+  "load guest GPR G into +a64-ip1+ (X17), from its alias if hot else from [context + off]"
+  (declare (type u16 g))
+  (let ((a (aref *rec-alias* g)))
+    (declare (type u8 a))
+    (if (/= a +no-reg+)
+        (rec-mov +a64-ip1+ a)
+        (rec-load-gpr +a64-ip1+ g)))
+  nil)
+
+(defun rec-aot-emit-unwind-pops () (rec-emit-pops))
+
+(defun rec-aot-emit-call-direct (target ret-pc) (declare (type u64 target ret-pc) (ignore target ret-pc)) nil)
+(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc save-k)
+  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym save-k)
+           (ignore base ncode table-sym text-sym ret-pc save-k))
+  nil)
+(defun rec-aot-emit-ret-fast () nil)
+(defun rec-aot-emit-jr-check (fn-lo fn-size) (declare (type u64 fn-lo fn-size) (ignore fn-lo fn-size)) nil)
+
+(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
+  "emit the single shared cold AOT stubs (ind_jump, indmiss, epilogue) into *rec-code*"
+  (declare (type u64 base ncode) (type u32 table-sym text-sym save-k))
+  (rec-prologue-begin)
+  (setq *rec-aot-stub-slowret* *rec-pos* *rec-aot-stub-indjump* *rec-pos*)
+  (rec-mov-imm +a64-ip0+ base)
+  (rec-a64 (a64w sub-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
+  (rec-mov-imm 9 (* 8 ncode))
+  (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn +a64-ip0+ :rm 9 :shift 0 :imm6 0))
+  (let ((past (rec-a64-bcond 2)) (none 0))
+    (declare (type u32 past none))
+    (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn +a64-ip0+ :n 1 :immr 3 :imms 63))
+    (rec-a64-aot-addr 9 table-sym)
+    (rec-a64 (a64w ldr-32-reg :rt 9 :rn 9 :rm +a64-ip0+ :option 3 :s 1))
+    (rec-a64 (a64w cbz-32 :rt 9 :imm19 0))
+    (setq none *rec-pos*)
+    (rec-a64-aot-addr 10 text-sym)
+    (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm 9 :shift 0 :imm6 0))
+    (if (> save-k 0)
+        (rec-a64 (a64w add-addsub-imm-64 :rd 10 :rn 10 :sh 0 :imm12 (- save-k 1)))
+        (rec-a64 (a64w sub-addsub-imm-64 :rd 10 :rn 10 :sh 0 :imm12 1)))
+    (rec-a64 (a64w br :rn 10))
+    (rec-patch-rel32 past)
+    (rec-patch-rel32 none))
+  (setq *rec-aot-stub-indmiss* *rec-pos*)
+  (rec-a64-ctx 8 0 +a64-ip1+ (rec-pc-off))
+  (rec-a64-ctx 8 0 +a64-ip1+ (rec-npc-off))
+  (rec-mov-imm 0 1)
+  (setq *rec-aot-stub-epilogue* *rec-pos*)
+  (rec-emit-epilogue)
   nil)
 
 (defun rec-a64-aot-ldaxr (wc rt rn)
