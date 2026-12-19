@@ -40,3 +40,14 @@
 (defrewrite wrapped-not-is-xor (w x)
   (wrap w (lognot x))
   (logxor (wrap w x) (- (ash 1 w) 1)))
+
+;; the low w bits of a sum or a difference are those of the low w bits of its operands (the e-graph's
+;; WRAP-+-L and WRAP---L, WRAP---R at one width): the cover then reads a lane of a wider register without
+;; its own zero extension (the R5900's PADSBH, a lane of 16 bits of a 128-bit GPR on x86-64)
+(defrewrite wrapped-sub-operands (w a b)
+  (wrap w (- (wrap w a) (wrap w b)))
+  (wrap w (- a b)))
+
+(defrewrite wrapped-add-operands (w a b)
+  (wrap w (+ (wrap w a) (wrap w b)))
+  (wrap w (+ a b)))
