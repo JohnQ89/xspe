@@ -4,8 +4,9 @@
 ;;;; Checks:
 ;;;;  1. Arch-neutral semantic discovery (core:crc-tiles, core:crc-plan, core:ghash-plan) on
 ;;;;     x86 (:znver4, :skl, :core2), A64 (:a78c, :a57, :g4), and a synthetic arch-neutral ISA.
-;;;;  2. x86-64 emitted kernels decoded end-to-end by isa.x86::x86-decode (VPCLMULQDQ 256-bit,
-;;;;     VPCLMULQDQ 128-bit, SSE4.2 CRC32 r64, and :core2 software fallback).
+;;;;  2. x86-64 emitted kernels decoded end-to-end by isa.x86::x86-decode (VPCLMULQDQ 512-bit
+;;;;     ZMM + VPTERNLOGQ + 16-block Karatsuba GHASH, VPCLMULQDQ 256-bit YMM, PCLMULQDQ 128-bit
+;;;;     XMM, SSE4.2 CRC32 r64, and :core2 software fallback).
 ;;;;  3. A64 emitted kernels (PMULL CRC32, PMULL CRC32C, CRC32X, CRC32CX, PMULL GHASH) executed
 ;;;;     directly on xspe's A64 interpreter (isa.a64::a64-run) bit-exact against lib:crc32-sw,
 ;;;;     lib:crc32c-sw, and lib:ghash-sw across 0..33 blocks and incremental non-zero initial state.
@@ -49,12 +50,18 @@
          (s32c (getf (getf p32c :kernel) :strategy))
          (sgh  (getf (getf pgh :kernel) :strategy)))
     (when (eq m :znver4)
-      (unless (and (consp s32) (eq (getf s32 :kind) :clmul) (= (getf s32 :lanes) 2)
-                   (consp sgh) (eq (getf sgh :kind) :clmul) (= (getf sgh :lanes) 2))
-        (error "znver4 should select 256-bit CLMUL: crc=~S ghash=~S" s32 sgh)))
+      (unless (and (consp s32) (eq (getf s32 :kind) :clmul) (= (getf s32 :lanes) 4)
+                   (getf p32 :port-guided)
+                   (consp sgh) (eq (getf sgh :kind) :clmul) (= (getf sgh :lanes) 4)
+                   (getf pgh :karatsuba) (= (getf pgh :blocks-per-iter) 32)
+                   (getf pgh :port-guided))
+        (error "znver4 should select port-guided 512-bit CLMUL (32-block Karatsuba GHASH): crc=~S ghash=~S"
+               p32 pgh)))
     (when (eq m :skl)
       (unless (and (consp s32) (eq (getf s32 :kind) :clmul) (= (getf s32 :lanes) 1)
-                   (consp sgh) (eq (getf sgh :kind) :clmul) (= (getf sgh :lanes) 1))
+                   (getf p32 :port-guided)
+                   (consp sgh) (eq (getf sgh :kind) :clmul) (= (getf sgh :lanes) 1)
+                   (getf pgh :port-guided))
         (error "skl should select 128-bit CLMUL: crc=~S ghash=~S" s32 sgh)))
     (multiple-value-bind (c n r w pd) (isa.x86::x86-emit-crc32 p32)
       (check-x86-kernel (format nil "x86 ~S crc32" m) c n r w pd (eq s32 :slice8)))
@@ -62,6 +69,14 @@
       (check-x86-kernel (format nil "x86 ~S crc32c" m) c n r w pd (eq s32c :slice8)))
     (multiple-value-bind (c n r w pd) (isa.x86::x86-emit-ghash pgh)
       (check-x86-kernel (format nil "x86 ~S ghash" m) c n r w pd (eq sgh :table)))))
+
+;; Verify 256-bit YMM fallback path on :znver4 (for hosts with VPCLMULQDQ+AVX2 without AVX-512)
+(let ((p32-y (crc-plan 'isa.x86::x86 :znver4 :poly #xEDB88320 :prefer :clmul-256))
+      (pgh-y (ghash-plan 'isa.x86::x86 :znver4 :prefer :clmul-256)))
+  (multiple-value-bind (c n r w pd) (isa.x86::x86-emit-crc32 p32-y)
+    (check-x86-kernel "x86 :znver4 crc32-256" c n r w pd nil))
+  (multiple-value-bind (c n r w pd) (isa.x86::x86-emit-ghash pgh-y)
+    (check-x86-kernel "x86 :znver4 ghash-256" c n r w pd nil)))
 
 ;; Verify SSE4.2 hardware CRC32C step emitter and IEEE refusal for :crc32-hw on x86
 (let ((p-hw (crc-plan 'isa.x86::x86 :znver4 :poly #x82F63B78 :prefer :crc32-hw))

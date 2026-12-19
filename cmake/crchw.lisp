@@ -41,10 +41,11 @@
          (not (eq (model-features host-sym) :all)))))
 
 (defun crchw-x86-plan-authorized-p (plan model)
-  "True when the build CPU model authorizes every :cpuid feature of PLAN's selected form."
+  "True when the build CPU model authorizes every :cpuid feature of PLAN's selected form and helpers."
   (let* ((kernel (getf plan :kernel))
          (strat (and kernel (getf kernel :strategy)))
          (form (and (consp strat) (getf strat :form)))
+         (lanes (if (consp strat) (getf strat :lanes 1) 1))
          (host-sym (crchw-sym "HOST" :isa.x86))
          (host-ok (and host-sym (find-model host-sym nil)))
          (host-feats (and host-ok (model-features host-sym)))
@@ -58,14 +59,16 @@
              (eq host-feats :all)
              (null form-fn)
              (null cpuid-fn)
-             (let ((f (funcall form-fn form)))
+             (let* ((f (funcall form-fn form))
+                    (reqs (and f (append (funcall cpuid-fn f)
+                                         (when (>= lanes 4) '(:avx512f :avx512bw))))))
                (and f
                     (every (lambda (feat)
                              (or (model-has-all host-sym (list feat))
                                  (and (same-name-p feat :vpclmulqdq)
                                       (model-has-all host-sym '(:vaes :pclmulqdq :avx2))
                                       (member "vpclmulqdq" model-feats :test #'string-equal))))
-                           (funcall cpuid-fn f))))))))
+                           reqs)))))))
 
 (defun crchw-select-a64-model ()
   (let ((a78c (crchw-sym "A78C" :isa.a64))
@@ -102,11 +105,17 @@
            (let ((plan32  (crc-plan isa-sym model :poly #xEDB88320))
                  (plan32c (crc-plan isa-sym model :poly #x82F63B78))
                  (plangh  (ghash-plan isa-sym model)))
-             ;; Fall back to 128-bit CLMUL if 256-bit was selected by cost model but host lacks it.
+             ;; Fall back cleanly 512 -> 256 -> 128 if host lacks wider CLMUL/AVX-512 features.
+             (unless (crchw-x86-plan-authorized-p plan32 model)
+               (setq plan32 (crc-plan isa-sym model :poly #xEDB88320 :prefer :clmul-256)))
              (unless (crchw-x86-plan-authorized-p plan32 model)
                (setq plan32 (crc-plan isa-sym model :poly #xEDB88320 :prefer :clmul-128)))
              (unless (crchw-x86-plan-authorized-p plan32c model)
+               (setq plan32c (crc-plan isa-sym model :poly #x82F63B78 :prefer :clmul-256)))
+             (unless (crchw-x86-plan-authorized-p plan32c model)
                (setq plan32c (crc-plan isa-sym model :poly #x82F63B78 :prefer :clmul-128)))
+             (unless (crchw-x86-plan-authorized-p plangh model)
+               (setq plangh (ghash-plan isa-sym model :prefer :clmul-256)))
              (unless (crchw-x86-plan-authorized-p plangh model)
                (setq plangh (ghash-plan isa-sym model :prefer :clmul-128)))
              (when (crchw-x86-plan-authorized-p plan32 model)

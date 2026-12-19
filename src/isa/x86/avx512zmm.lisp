@@ -1,8 +1,9 @@
-;;;; avx512zmm.lisp - x86-64 EVEX 512-bit vector forms (VAES, AVX-512F, AVX-512BW)
+;;;; avx512zmm.lisp - x86-64 EVEX 512-bit vector forms (VAES, VPCLMULQDQ, AVX-512F, AVX-512BW)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From Intel SDM Vol. 2 (325383-093US): 512-bit ZMM forms for VAESENC,
-;;;; VAESENCLAST, VBROADCASTI32X4, VPADDQ, VPSHUFB, VPXORD, and VMOVDQU64.
+;;;; VAESENCLAST, VPCLMULQDQ, VPTERNLOGQ, VBROADCASTI32X4, VPADDQ, VPSHUFB,
+;;;; VPSHUFD, VPSLLDQ, VPSRLDQ, VPXORD, and VMOVDQU64.
 
 (in-package :isa.x86)
 
@@ -188,4 +189,86 @@
       (setq out (dpb (wrap 64 (ash (bit-field src1 320 64) count)) (byte 64 320) out))
       (setq out (dpb (wrap 64 (ash (bit-field src1 384 64) count)) (byte 64 384) out))
       (setq out (dpb (wrap 64 (ash (bit-field src1 448 64) count)) (byte 64 448) out)))
+    (setq dest out)))
+
+(defx86 vpclmulqdq.zmm.zmm.zmm/m512.imm8 "EVEX.512.66.0F3A.WIG 44 /r ib"
+  ((dest :reg vec 512 :w) (src1 :vvvv vec 512 :r) (src2 :rm vec 512 :r :mem 512) (src3 :imm imm 8 :r))
+  (:asm "VPCLMULQDQ zmm1, zmm2, zmm3/m512, imm8") (:page "PCLMULQDQ") (:vlen 512) (:cpuid :avx512f :vpclmulqdq)
+  (let ((temp1 0) (temp2 0) (temp 0))
+    (declare (type (unsigned-byte 64) temp1 temp2) (type (unsigned-byte 128) temp))
+    (if (= (bit-at src3 0) 0) (setq temp1 (wrap 64 src1)) (setq temp1 (bit-field src1 64 64)))
+    (if (= (bit-at src3 4) 0) (setq temp2 (wrap 64 src2)) (setq temp2 (bit-field src2 64 64)))
+    (setq temp (clmul 64 temp1 temp2))
+    (setq dest (dpb temp (byte 128 0) dest))
+    (if (= (bit-at src3 0) 0) (setq temp1 (bit-field src1 128 64)) (setq temp1 (bit-field src1 192 64)))
+    (if (= (bit-at src3 4) 0) (setq temp2 (bit-field src2 128 64)) (setq temp2 (bit-field src2 192 64)))
+    (setq temp (clmul 64 temp1 temp2))
+    (setq dest (dpb temp (byte 128 128) dest))
+    (if (= (bit-at src3 0) 0) (setq temp1 (bit-field src1 256 64)) (setq temp1 (bit-field src1 320 64)))
+    (if (= (bit-at src3 4) 0) (setq temp2 (bit-field src2 256 64)) (setq temp2 (bit-field src2 320 64)))
+    (setq temp (clmul 64 temp1 temp2))
+    (setq dest (dpb temp (byte 128 256) dest))
+    (if (= (bit-at src3 0) 0) (setq temp1 (bit-field src1 384 64)) (setq temp1 (bit-field src1 448 64)))
+    (if (= (bit-at src3 4) 0) (setq temp2 (bit-field src2 384 64)) (setq temp2 (bit-field src2 448 64)))
+    (setq temp (clmul 64 temp1 temp2))
+    (setq dest (dpb temp (byte 128 384) dest))))
+
+(defx86 vpternlogq.zmm.zmm.zmm/m512.imm8 "EVEX.512.66.0F3A.W1 25 /r ib"
+  ((dest :reg vec 512 :rw) (src1 :vvvv vec 512 :r) (src2 :rm vec 512 :r :mem 512) (src3 :imm imm 8 :r))
+  (:asm "VPTERNLOGQ zmm1, zmm2, zmm3/m512, imm8") (:page "VPTERNLOGD/VPTERNLOGQ") (:vlen 512) (:cpuid :avx512f)
+  (let ((out 0))
+    (declare (type (unsigned-byte 512) out))
+    (dotimes (lane 4)
+      (let* ((base (* lane 128))
+             (a (bit-field dest base 128))
+             (b (bit-field src1 base 128))
+             (c (bit-field src2 base 128))
+             (na (wrap 128 (lognot a)))
+             (nb (wrap 128 (lognot b)))
+             (nc (wrap 128 (lognot c)))
+             (r (logior (if (= (bit-at src3 0) 1) (logand na nb nc) 0)
+                        (if (= (bit-at src3 1) 1) (logand na nb c) 0)
+                        (if (= (bit-at src3 2) 1) (logand na b nc) 0)
+                        (if (= (bit-at src3 3) 1) (logand na b c) 0)
+                        (if (= (bit-at src3 4) 1) (logand a nb nc) 0)
+                        (if (= (bit-at src3 5) 1) (logand a nb c) 0)
+                        (if (= (bit-at src3 6) 1) (logand a b nc) 0)
+                        (if (= (bit-at src3 7) 1) (logand a b c) 0))))
+        (setq out (dpb r (byte 128 base) out))))
+    (setq dest out)))
+
+(defx86 vpshufd.zmm.zmm/m512.imm8 "EVEX.512.66.0F.W0 70 /r ib"
+  ((dest :reg vec 512 :w) (src1 :rm vec 512 :r :mem 512) (src2 :imm imm 8 :r))
+  (:asm "VPSHUFD zmm1, zmm2/m512, imm8") (:page "PSHUFD") (:vlen 512) (:cpuid :avx512f)
+  (let ((out 0))
+    (declare (type (unsigned-byte 512) out))
+    (dotimes (lane 4)
+      (let* ((base (* lane 128))
+             (lv (bit-field src1 base 128)))
+        (setq out (dpb (wrap 32 (ash lv (- (* (wrap 2 src2) 32)))) (byte 32 base) out))
+        (setq out (dpb (wrap 32 (ash lv (- (* (bit-field src2 2 2) 32)))) (byte 32 (+ base 32)) out))
+        (setq out (dpb (wrap 32 (ash lv (- (* (bit-field src2 4 2) 32)))) (byte 32 (+ base 64)) out))
+        (setq out (dpb (wrap 32 (ash lv (- (* (bit-field src2 6 2) 32)))) (byte 32 (+ base 96)) out))))
+    (setq dest out)))
+
+(defx86 vpslldq.zmm.zmm/m512.imm8 "EVEX.512.66.0F.WIG 73 /7 ib"
+  ((dest :vvvv vec 512 :w) (src1 :rm vec 512 :r :mem 512) (src2 :imm imm 8 :r))
+  (:asm "VPSLLDQ zmm1, zmm2/m512, imm8") (:page "PSLLDQ") (:vlen 512) (:cpuid :avx512bw)
+  (let ((temp src2) (out 0))
+    (declare (type (unsigned-byte 512) out))
+    (when (> temp 15) (setq temp 16))
+    (dotimes (lane 4)
+      (let ((base (* lane 128)))
+        (setq out (dpb (ash (bit-field src1 base 128) (* temp 8)) (byte 128 base) out))))
+    (setq dest out)))
+
+(defx86 vpsrldq.zmm.zmm/m512.imm8 "EVEX.512.66.0F.WIG 73 /3 ib"
+  ((dest :vvvv vec 512 :w) (src1 :rm vec 512 :r :mem 512) (src2 :imm imm 8 :r))
+  (:asm "VPSRLDQ zmm1, zmm2/m512, imm8") (:page "PSRLDQ") (:vlen 512) (:cpuid :avx512bw)
+  (let ((temp src2) (out 0))
+    (declare (type (unsigned-byte 512) out))
+    (when (> temp 15) (setq temp 16))
+    (dotimes (lane 4)
+      (let ((base (* lane 128)))
+        (setq out (dpb (ash (bit-field src1 base 128) (- (* temp 8))) (byte 128 base) out))))
     (setq dest out)))
