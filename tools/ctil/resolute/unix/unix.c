@@ -1989,6 +1989,133 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		freeaddrinfo(res);
 		return (int64_t)count;
 	}
+	case 80: { /* cas128 (addr, exp_ptr, new_lo, new_hi) -> 1 swapped, 0 mismatch */
+		uint64_t exp[2];
+
+		if ((a0 & 15u) != 0)
+			return cbc_err(EINVAL);
+		if (!cbc_get(a1, exp, 16))
+			return cbc_err(EFAULT);
+#if CTIL_WMEM_NATIVE
+#if defined(__x86_64__) && !defined(__xspe_cc__) && \
+    !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+		{
+			uint64_t lo = exp[0], hi = exp[1];
+			uint8_t ok;
+
+			__asm__ __volatile__("lock cmpxchg16b %1\n\tsete %0"
+					     : "=q"(ok), "+m"(*(volatile uint64_t(*)[2])(uintptr_t)a0),
+					       "+a"(lo), "+d"(hi)
+					     : "b"(a2), "c"(a3)
+					     : "cc", "memory");
+			if (!ok) {
+				exp[0] = lo;
+				exp[1] = hi;
+				if (!CTIL_N(cbc_put)(a1, exp, 16))
+					return cbc_err(EFAULT);
+			}
+			return ok ? 1 : 0;
+		}
+#elif defined(__aarch64__) && !defined(__xspe_cc__)
+		{
+			unsigned __int128 expect = ((unsigned __int128)exp[1] << 64) | exp[0];
+			unsigned __int128 desire = ((unsigned __int128)a3 << 64) | a2;
+			int ok = __atomic_compare_exchange_n((unsigned __int128 *)(uintptr_t)a0, &expect, desire, 0,
+							     __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+
+			if (!ok) {
+				exp[0] = (uint64_t)expect;
+				exp[1] = (uint64_t)(expect >> 64);
+				if (!CTIL_N(cbc_put)(a1, exp, 16))
+					return cbc_err(EFAULT);
+			}
+			return ok ? 1 : 0;
+		}
+#else
+		{
+			static pthread_mutex_t cbc_cas128_mu = PTHREAD_MUTEX_INITIALIZER;
+			volatile uint64_t *slot = (volatile uint64_t *)(uintptr_t)a0;
+			int ok;
+
+			pthread_mutex_lock(&cbc_cas128_mu);
+			ok = slot[0] == exp[0] && slot[1] == exp[1];
+			if (ok) {
+				slot[0] = a2;
+				slot[1] = a3;
+			} else {
+				exp[0] = slot[0];
+				exp[1] = slot[1];
+			}
+			pthread_mutex_unlock(&cbc_cas128_mu);
+			if (!ok && !CTIL_N(cbc_put)(a1, exp, 16))
+				return cbc_err(EFAULT);
+			return ok ? 1 : 0;
+		}
+#endif
+#else
+		{
+			uint64_t cur[2], desire[2] = {a2, a3};
+
+			if (!cbc_get(a0, cur, 16))
+				return cbc_err(EFAULT);
+			if (cur[0] == exp[0] && cur[1] == exp[1]) {
+				if (!CTIL_N(cbc_put)(a0, desire, 16))
+					return cbc_err(EFAULT);
+				return 1;
+			}
+			if (!CTIL_N(cbc_put)(a1, cur, 16))
+				return cbc_err(EFAULT);
+			return 0;
+		}
+#endif
+	}
+	case 81: { /* wait-line (addr, ticks) -> 0 */
+#if defined(__x86_64__) && !defined(__xspe_cc__)
+		if (a0 != 0) {
+#if CTIL_WMEM_NATIVE
+			static int cbc_mwaitx_state; /* 0 unknown, 1 no, 2 yes */
+			int st = __atomic_load_n(&cbc_mwaitx_state, __ATOMIC_RELAXED);
+
+			if (st == 0) {
+				unsigned ca = 0, cb = 0, cc = 0, cd = 0;
+
+				st = (__get_cpuid(0x80000001u, &ca, &cb, &cc, &cd) && ((cc >> 29) & 1u)) ? 2 : 1;
+				__atomic_store_n(&cbc_mwaitx_state, st, __ATOMIC_RELAXED);
+			}
+			if (st == 2) {
+				uint32_t t = (uint32_t)a1;
+
+				__asm__ __volatile__("monitorx" : : "a"((const volatile void *)(uintptr_t)a0),
+						     "c"(0), "d"(0));
+				__asm__ __volatile__("mwaitx" : : "a"(0xf0), "b"(t), "c"(2));
+				return 0;
+			}
+#endif
+		}
+		_mm_pause();
+#elif defined(__aarch64__) && !defined(__xspe_cc__)
+		__asm__ __volatile__("yield" ::: "memory");
+#else
+		(void)a0;
+		(void)a1;
+#endif
+		return 0;
+	}
+	case 82: { /* rdtsc () -> 64-bit monotonic cycle/timestamp counter */
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__xspe_cc__)
+		return (int64_t)__rdtsc();
+#elif defined(__aarch64__) && !defined(__xspe_cc__)
+		uint64_t v;
+
+		__asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(v));
+		return (int64_t)v;
+#else
+		struct timespec ts;
+
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return (int64_t)((uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec);
+#endif
+	}
 	}
 	return cbc_err(ENOSYS);
 }
@@ -2095,9 +2222,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_process(k, a0, a1, a2);
 	if (k >= 33 && k <= 56)
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
-	if (k >= 57 && k <= 79)
+	if (k >= 57 && k <= 82)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 79 reach the host, 0 ends "
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 82 reach the host, 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }
@@ -6316,7 +6443,12 @@ void CTIL_N(host_line_unlock)(uint64_t ea)
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
 {
 	uint8_t r;
-#if defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#if defined(__xspe_cc__)
+	if (!(ea & 15)) {
+		uint64_t exp[2] = { oldlo, oldhi };
+		return (uint8_t)__builtin_cbc_cas128((void *)CTIL_N(wmem_at)(ea), exp, newlo, newhi);
+	}
+#elif defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 	if (!(ea & 15)) {
 		/* cmpxchg16b: RDX:RAX the old value, RCX:RBX the new, ZF on success */
 		uint64_t lo = oldlo, hi = oldhi;
@@ -6340,7 +6472,13 @@ uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, ui
 CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u128) c)
 {
 	CTIL_N(u128) old;
-#if defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#if defined(__xspe_cc__)
+	if (!(ea & 15)) {
+		uint64_t exp[2] = { c.lo, c.hi };
+		(void)__builtin_cbc_cas128((void *)CTIL_N(wmem_at)(ea), exp, v.lo, v.hi);
+		return CTIL_N(mk128)(exp[1], exp[0]);
+	}
+#elif defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 	if (!(ea & 15)) {
 		/* cmpxchg16b: RDX:RAX the compare value, RCX:RBX the new; RDX:RAX what the bytes held after it */
 		uint64_t lo = c.lo, hi = c.hi;
@@ -6704,8 +6842,12 @@ static void spin_until(uint64_t end_ns, int mwaitx)
 			return;
 		if (mwaitx) {
 			uint64_t left = ticks - k;
+#ifdef __xspe_cc__
+			__builtin_cbc_wait(line, (uint32_t)(left < 1000 ? left : 1000));
+#else
 			__asm__ volatile("monitorx" : : "a"(line), "c"(0), "d"(0));
 			__asm__ volatile("mwaitx" : : "a"(0xf0), "b"((uint32_t)(left < 1000 ? left : 1000)), "c"(2));
+#endif
 		} else
 			_mm_pause();
 	}

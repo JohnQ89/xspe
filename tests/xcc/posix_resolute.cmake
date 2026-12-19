@@ -19,6 +19,7 @@ foreach(tgt x86_64-sysv aarch64-aapcs)
 endforeach()
 
 foreach(spec
+        "unix_x64|-t x86_64-sysv|${rt}/unix/unix.c"
         "unix_a64|-t aarch64-aapcs|${rt}/unix/unix.c"
         "unix_a64_epoll|-t aarch64-aapcs -DCTIL_WAIT_EPOLL=1|${rt}/unix/unix.c"
         "media||${rt}/unix/media.c"

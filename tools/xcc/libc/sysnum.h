@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * sysnum.h: extended portable cbc sys numbers 33..79 (src/isa/cbc/sys.lisp),
+ * sysnum.h: extended portable cbc sys numbers 33..82 (src/isa/cbc/sys.lisp),
  * private to tools/xcc/libc so libc does not depend on ppdata.lisp updates.
  */
 #ifndef XCC_LIBC_SYSNUM_H
@@ -146,6 +146,15 @@
 #endif
 #ifndef XCC_SYS_GETADDRINFO
 #define XCC_SYS_GETADDRINFO 79
+#endif
+#ifndef XCC_SYS_CAS128
+#define XCC_SYS_CAS128 80
+#endif
+#ifndef XCC_SYS_WAIT_LINE
+#define XCC_SYS_WAIT_LINE 81
+#endif
+#ifndef XCC_SYS_RDTSC
+#define XCC_SYS_RDTSC 82
 #endif
 
 #endif

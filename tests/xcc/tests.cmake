@@ -281,6 +281,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     # xcc -o with the real cbcaot (L1): an executable that cbcaot writes, with no linker and no C compiler
     if(TARGET cbcaot)
+        add_test(NAME xcc_cas128_wait
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/cas128_wait.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cas128_wait -P ${cc_t}/cas128_wait.cmake)
         add_test(NAME xcc_exec
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                 -DDATAPAGE=${cc_t}/datapage.c -DPOSIX=${cc_t}/process.c

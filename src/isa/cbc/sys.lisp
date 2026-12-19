@@ -142,6 +142,11 @@
 ;;;;  77 getpeername (fd a len_ptr) -> 0
 ;;;;  78 socketpair (d t p sv_ptr)  -> 0; writes two 32-bit fds to sv_ptr
 ;;;;  79 getaddrinfo (n s h out mx) -> count (>= 0) of 152-byte records or negative EAI_*
+;;;;  80 cas128 (addr exp lo hi)    -> 1 on swap, 0 on mismatch (exp[0..1] updated);
+;;;;                                   addr 16-byte aligned; seq_cst 128-bit atomic CAS
+;;;;  81 wait-line (addr ticks)     -> 0; timed cache-line wait (monitorx/mwaitx when
+;;;;                                   supported, else pause/yield); addr 0 -> pause
+;;;;  82 rdtsc ()                   -> 64-bit monotonic cycle/timestamp counter
 ;;;;
 ;;;; A path is a string ending in a zero byte.
 
@@ -227,6 +232,9 @@
 (defconstant +sys-getpeername+ 77)
 (defconstant +sys-socketpair+ 78)
 (defconstant +sys-getaddrinfo+ 79)
+(defconstant +sys-cas128+ 80)
+(defconstant +sys-wait-line+ 81)
+(defconstant +sys-rdtsc+ 82)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)
