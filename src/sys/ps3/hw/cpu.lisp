@@ -117,11 +117,7 @@
   (dotimes (k +threads+)
     (thread-reset (aref *threads* k) k)
     (setf (aref *running* k) 0))
-  ;; thread 0's cold start: LV1's reset path (0x3AF060) passes HSPRG1 to 0x2C75F0, which sets up LV1's
-  ;; tables when it is not 0 and only looks its thread's area up when it is *(our reading of LV1 4.84's
-  ;; code; the value LV0 leaves there is not known, any non-zero one takes the same path)*
-  (setf (aref *running* 0) 1
-        (aref (ppu-spr (aref *threads* 0)) isa.ppc::+spr-hsprg1+) 1)
+  (setf (aref *running* 0) 1)
   (setq *now* 0 *faults* 0 *intrs* 0)
   nil)
 

@@ -1,9 +1,9 @@
-;;;; main.lisp - the PS3 in lle as a program: LV1 placed, the PPU's threads run, a frame each 1/60 s of its time.
+;;;; main.lisp - the PS3 in lle as a program: LV0 placed, the PPU's threads run, a frame each 1/60 s of its time.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The PS3's entry in the lle mode (README.md); the shared options, the
 ;;;; run loop and save states are the run interface's (src/run/machine.lisp).
-;;;; --lv1 names LV1's ELF (boot.lisp). IMAGE, which may be left out, is the
+;;;; --lv0 names LV0's ELF, --lv1 LV1's (boot.lisp). IMAGE, which may be left out, is the
 ;;;; disc: no unit reads it yet, so it is only named. No picture is made
 ;;;; yet: the RSX is not described.
 
@@ -13,6 +13,7 @@
 (in-package :sys.ps3.hw.main)
 
 (declaim (type u32 *frames*) (type u64 *next-frame*))
+(defparameter sys.ps3.hw:*opt-lv0* arg-none)
 (defparameter sys.ps3.hw:*opt-lv1* arg-none)
 (defparameter *frames* 0)
 (defparameter *next-frame* 0)
@@ -20,7 +21,9 @@
 (defconstant +frame-ticks+ (floor +ppu-hz+ 60))
 
 (define-machine-options "IMAGE: the disc (an ISO), or none"
-  (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted)"
+  (:path "--lv0" sys.ps3.hw:*opt-lv0* "FILE" "LV0, the first PPU program, as an ELF (the firmware's lv0, decrypted)"
+   :needs (:lle))
+  (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted): what lv1ldr places when LV0 asks"
    :needs (:lle)))
 
 (defun machine-image-optional-p () t)
@@ -40,12 +43,12 @@
   (apply-options)
   (stage-reset)
   (mem-reset)
-  (let ((r (load-lv1)))
+  (let ((r (load-lv0)))
     (declare (type s32 r))
     (unless (= r 0) (return-from machine-boot r)))
   (cpu-reset)
   (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
-  (say 1 "ps3: lle, LV1 placed; thread 0 at the system reset vector")
+  (say 1 "ps3: lle, LV0 placed; thread 0 at the system reset vector")
   0)
 
 (defun machine-run (until)

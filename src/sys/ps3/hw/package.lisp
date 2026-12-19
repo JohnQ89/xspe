@@ -16,6 +16,6 @@
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp
-    #:load-lv1
+    #:load-lv0 #:load-lv1
     ;; the options main.lisp declares
-    #:*opt-lv1*))
+    #:*opt-lv0* #:*opt-lv1*))
