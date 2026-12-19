@@ -363,6 +363,44 @@
     (out "frames counted" *gelic-frames*)
     (phys-write (+ +be-base+ #x510918) 8 0)))
 
+;;; ---- ENCDEC (encdec.lisp): a chain of a parameter load, a move from the flash and a move in place
+
+(defun ed-put (ra src sn dst dn next flags cmd)
+  "a descriptor at real address RA"
+  (phys-write ra 4 src) (phys-write (+ ra 4) 4 sn) (phys-write (+ ra 8) 4 dst) (phys-write (+ ra 12) 4 dn)
+  (phys-write (+ ra 16) 4 next) (phys-write (+ ra 20) 4 0) (phys-write (+ ra 24) 2 flags) (phys-write (+ ra 26) 2 cmd)
+  (phys-write (+ ra 28) 4 0))
+
+(defun encdec-cases ()
+  (let ((e +ed-base+))
+    ;; port 12 as LV1 sets it (0x0007_0070): bus 0x8000_0000 is I/O 0x7_0000_0000, segment 112; its IOPT at 0x15000,
+    ;; page 0 of 4 KB -> real 0x500000 (read and write)
+    (phys-write (+ +sb-ports+ (* 4 12)) 4 #x00070070)
+    (phys-write (+ +be-base+ #x510918) 8 (logior (ash 1 63) #x14000 (ash 1 11)))
+    (phys-write (+ #x14000 (* 112 8)) 8 (logior (ash 1 63) #x15000 1))
+    (phys-write #x15000 8 (logior (ash 3 62) #x500000))
+    (dotimes (i 16) (phys-write (+ #x500400 i) 1 (+ #xA0 i)))
+    (ed-put #x500000 #x80000400 16 0 0 #x80000020 #x8000 #x4400)
+    (ed-put #x500020 #x1F000200 16 #x80000800 16 #x80000040 #x8000 #x4201)
+    (ed-put #x500040 #x80000800 16 #x80000800 16 0 #xA000 #x4A01)
+    (phys-write (+ e #x104) 4 #xFFFFFFFF)
+    (phys-write e 4 #x80000000)
+    (phys-write (+ e 4) 4 #x10)
+    (phys-write (+ e 4) 4 #x80000011)
+    (out "the flash's 16 bytes at 0x200 moved to bus 0x80000800 (expect the flash format words)"
+         (phys-read #x500800 4) (phys-read #x500804 4) (phys-read #x500808 4) (fb #x200 4) (fb #x204 4) (fb #x208 4))
+    (out "the last parameter byte (expect AF); +004 (expect 11: bit 31 cleared); +100 (expect 2); source 5's input (expect 1)"
+         (aref *ed-param* 15) (phys-read (+ e 4) 4) (phys-read (+ e #x100) 4) (ldb (byte 1 5) *sbpic-in*))
+    (phys-write (+ e #x100) 4 2)
+    (out "+100 after 2 is written back (expect 0); source 5's input (expect 0)" (phys-read (+ e #x100) 4) (ldb (byte 1 5) *sbpic-in*))
+    ;; a command not described stops the run: +100 bit 0
+    (ed-put #x500060 0 0 0 0 0 #xA000 #x4100)
+    (phys-write e 4 #x80000060)
+    (phys-write (+ e 4) 4 #x80000011)
+    (out "a run with command 0x4100: +100 (expect 1), source 5's input (expect 1)" (phys-read (+ e #x100) 4) (ldb (byte 1 5) *sbpic-in*))
+    (phys-write (+ e #x100) 4 1)
+    (phys-write (+ +be-base+ #x510918) 8 0)))
+
 ;;; ---- the threads: CTRL's enables ([CBEREG] 12.1.1) and a suspended thread's resume ([CBEHB] 10.8.2, Table 9-4)
 
 (defun thread-cases ()
@@ -475,6 +513,7 @@
   (gelic-cases)
   (thread-cases)
   (patac-cases)
+  (encdec-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

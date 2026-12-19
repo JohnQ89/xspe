@@ -123,5 +123,11 @@ mftb twice in one slice, 203 ticks apart: the time base moved by: 5
 3c. Status read (expect 50: ready, the device's interrupt cleared):: 50
     INTST after it (expect 5: ACTEINT, IOIRQS; INTRQ clear): 5
     INTST after its bits are written back (expect 0): 0
+ps3: encdec: mode 1 (command 4201): the bytes move unchanged (the cipher is not described)
+the flash's 16 bytes at 0x200 moved to bus 0x80000800 (expect the flash format words): 49464900 1 2 49464900 1 2
+the last parameter byte (expect AF); +004 (expect 11: bit 31 cleared); +100 (expect 2); source 5's input (expect 1): AF 11 2 1
++100 after 2 is written back (expect 0); source 5's input (expect 0): 0 0
+ps3: encdec: descriptor 080000060: command 4100 is not described: the run stops
+a run with command 0x4100: +100 (expect 1), source 5's input (expect 1): 1 1
 accesses no unit answered: 3
 [exit 0]
