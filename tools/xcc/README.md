@@ -847,9 +847,6 @@ that xcc links is a file of the app's data, which the app may not run
 | C4 | debug information (`-g`): DWARF line tables from cbcaot's blocks | 800 lines of Lisp |
 | C6 | `-M`, `-MP`, `-MQ`, `-imacros`, `-iquote` | 60 lines |
 | C7 | cbcaot takes `--march`, `--features` and `--mtune` of the link and lowers for them: its CPU is the build's now (`gen/hostcpu.lisp`), its forms chosen at ctil's time (xcc's side is there; cbcaot says once which forms of its build's CPU an executable may use past `--features`; the runtime `cbcaot_exe` is built for that CPU too) | 300 lines of Lisp |
-| Q1 | `-march=native` in an xcc that a compiler without `<cpuid.h>` built (xcc built by xcc): CPUID as a `sys` of the bitcode, or a call of the host | 50 lines |
-| Q2 | `-march=native -mtune=native` for an AArch64 target: xcc refuses any `-march` there (`cpu.c`), and the configure checks `XSPE_NATIVE_CFLAGS` before anything else is built, so a kit by xcc on an AArch64 host (the Android app) stops at `CMakeLists.txt`'s `check_c_compiler_flag`: native as the CPU that cbcaot_a64 lowers for (ARMv8.0, with its `__ARM_FEATURE_*` macros), or no native flags for xcc on AArch64 | 30 lines |
-| H1 | a `#include <...>` that is not built in is left out, with no message, and `-I` and `-isystem` are searched for `"..."` only: a header of a library on the disk (Vulkan, SDL 3) is not read | 40 lines |
 | B10 | `setitimer` (ctil's `--profile` only): refused with `ENOSYS`, said once | a `sys` for an interval timer |
 | B11 | `stat`'s nanoseconds of the times are 0; `readdir`'s `d_ino` 0 and `d_type` `DT_UNKNOWN` | the `sys` numbers 26 and 27 with them |
 | A1 | an archiver of xcc: CMake's static libraries use the system's `ar` now (`CMAKE_AR`) | 100 lines |
@@ -889,9 +886,9 @@ that xcc links is a file of the app's data, which the app may not run
 - `-std=c99`, `c11`, `c17`, `c18`, `c23` and their `gnu` forms set
   `__STDC_VERSION__`; xcc still reads C23 (a newer keyword is a name where
   the program declares it). `-U` and `-D` act in their order.
-- `-MD` (and `-MMD`: xcc's headers are built in) writes each file the unit
-  read from the disk, its includes and `#embed`s, with gcc's names for the
-  file and the target ([GCC16]).
+- `-MD` writes each file the unit read from the disk, its includes and
+  `#embed`s, with gcc's names for the file and the target ([GCC16]); `-MMD`
+  omits built-in and `-isystem` headers.
 - Warnings from the tree and type checker (`parse.c`), named as gcc names
   them: `-Wunused-variable`, `-Wunused-parameter`, `-Wunused-function`,
   `-Wunused-but-set-variable`, `-Wconversion`, `-Woverflow` and
@@ -910,13 +907,19 @@ that xcc links is a file of the app's data, which the app may not run
   (xcc's lowering does not use the types for aliasing), `-fno-common` (a
   name that two files define is refused), `-pipe` and `-x c` (`-x none`).
 - Taken, with their meaning: `-march=`, `-mcpu=`, `-mtune=`, `-m32`,
-  `-m64`, `-Q --help=target` and `-###` ("The CPU of the link"); `-g`
+  `-m64`, `-Q --help=target` and `-###` ("The CPU of the link"; on x86,
+  `-march=native` and `--host-cpu` fall back to Linux `/proc/cpuinfo` when
+  `host-cpuid-ok` is 0, `xcc_proccpu`; on `aarch64-aapcs`, `-march=native`,
+  `-march=armv8-a` and `-mtune=native` resolve to the ARMv8.0-A baseline
+  with its `__ARM_FEATURE_*` macros, `xcc_march`); `-g`
   (a word of the object's head, and the link says once that it writes no
   DWARF yet, C4); `-pthread` (`_REENTRANT`, as GCC defines it, and xcc's
   library at the link); `-include FILE` (read after `-D` and `-U`, as
   `#include "FILE"`, and in `-MD`'s list); `-isystem DIR` (searched after
-  the `-I` directories); `-l`, `-L` and `.a` (the link); `@FILE` (the
-  arguments in FILE, as ctil reads them, `cmake/rsp.cmake`).
+  the `-I` directories for both `"..."` and non-builtin `<...>` headers,
+  with missing `<...>` diagnosed, `xcc_ccline`); `-l`, `-L` and `.a` (the
+  link); `@FILE` (the arguments in FILE, as ctil reads them,
+  `cmake/rsp.cmake`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
   `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-imacros`, `-x` of
   another language, the other `-W...` ... (`cc_refused` in `main.c`), and

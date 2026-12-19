@@ -70,7 +70,9 @@ foreach(c
         "-m32 -march=znver4|-march=znver4: a core of long mode, and the target i386-sysv is of 32 bits"
         "-march=x86-64-v9|-march=x86-64-v9: xcc does not know this CPU. It takes native, x86-64"
         "-march=x86-64-v9|cores of the cost models (src/isa/x86/cost): core2, glc (goldencove)"
-        "-t mipsel-o32 -march=x86-64|xcc knows the CPUs of the x86 targets only, and the target is mipsel-o32"
+        "-t mipsel-o32 -march=x86-64|xcc knows the CPUs of the x86 and AArch64 targets only, and the target is mipsel-o32"
+        "-t aarch64-aapcs -march=x86-64|-march=x86-64: for aarch64-aapcs, xcc takes native and armv8-a"
+        "-t aarch64-aapcs -march=armv9-a|-march=armv9-a: for aarch64-aapcs, xcc takes native and armv8-a"
         "-t mipsel-o32 -mtune=znver4|xcc knows cost models for x86, a64, ppc, rv64, spu targets only"
         "-t riscv64-lp64d -mtune=bogus|-mtune=bogus: no cost model's core of that name. xcc takes native, generic"
         "-t ppc64-elf -mtune=bogus|-mtune=bogus: no cost model's core of that name. xcc takes native, generic, cell-ppu"
@@ -96,6 +98,9 @@ foreach(c
         "-march=x86-64-v3|generic-cpu" "-march=znver3 -mtune=raptorlake|rpl" "-m32 -mtune=pentium3|generic-cpu"
         "-t aarch64-aapcs -mcpu=cortex-a53|a64-a53" "-t aarch64-aapcs -mtune=cortex-a73|a64-a73"
         "-t aarch64-aapcs -mcpu=a64-oryon-prime|a64-oryon-prime"
+        "-t aarch64-aapcs -march=native -mtune=native|generic-cpu"
+        "-t aarch64-aapcs -march=armv8-a -mcpu=cortex-a53|a64-a53"
+        "-t aarch64-aapcs -mtune=native|generic-cpu"
         "-t ppc64-elf -mtune=cell-ppu|cell-ppu" "-t ppc64-elf -mcpu=cell-ppu|cell-ppu"
         "-t ppc32-eabi -mtune=generic|generic-cpu" "-t riscv64-lp64d -mtune=generic|generic-cpu")
     string(REPLACE "|" ";" c "${c}")
@@ -204,6 +209,58 @@ foreach(c
         endforeach()
     endif()
 endforeach()
+
+# Q2: AArch64 -march=native / -mtune=native / -march=armv8-a: ARMv8.0-A baseline macros, -Q --help=target,
+# and object headers (so CMakeLists.txt's check_c_compiler_flag succeeds on AArch64 hosts)
+file(WRITE ${OUT}/a64_macros.c
+    "arch=__ARM_ARCH\n"
+    "#ifdef __aarch64__\nhas__aarch64__\n#endif\n"
+    "#ifdef __AARCH64EL__\nhas__AARCH64EL__\n#endif\n"
+    "#ifdef __ARM_64BIT_STATE\nhas__ARM_64BIT_STATE\n#endif\n"
+    "#ifdef __ARM_ARCH_8A\nhas__ARM_ARCH_8A\n#endif\n"
+    "#ifdef __ARM_ARCH_ISA_A64\nhas__ARM_ARCH_ISA_A64\n#endif\n"
+    "#ifdef __ARM_PCS_AAPCS64\nhas__ARM_PCS_AAPCS64\n#endif\n"
+    "#ifdef __ARM_NEON\nhas__ARM_NEON\n#endif\n"
+    "#ifdef __ARM_FEATURE_CLZ\nhas__ARM_FEATURE_CLZ\n#endif\n"
+    "#ifdef __ARM_FEATURE_DIRECTED_ROUNDING\nhas__ARM_FEATURE_DIRECTED_ROUNDING\n#endif\n"
+    "#ifdef __ARM_FEATURE_FMA\nhas__ARM_FEATURE_FMA\n#endif\n"
+    "#ifdef __ARM_FEATURE_IDIV\nhas__ARM_FEATURE_IDIV\n#endif\n"
+    "#ifdef __ARM_FEATURE_NUMERIC_MAXMIN\nhas__ARM_FEATURE_NUMERIC_MAXMIN\n#endif\n"
+    "#ifdef __ARM_FEATURE_UNALIGNED\nhas__ARM_FEATURE_UNALIGNED\n#endif\n")
+set(a64_want "__aarch64__ __AARCH64EL__ __ARM_64BIT_STATE __ARM_ARCH_8A __ARM_ARCH_ISA_A64 __ARM_PCS_AAPCS64 __ARM_NEON __ARM_FEATURE_CLZ __ARM_FEATURE_DIRECTED_ROUNDING __ARM_FEATURE_FMA __ARM_FEATURE_IDIV __ARM_FEATURE_NUMERIC_MAXMIN __ARM_FEATURE_UNALIGNED")
+foreach(flags "-t aarch64-aapcs" "-t aarch64-aapcs -march=native -mtune=native" "-t aarch64-aapcs -march=armv8-a")
+    set(fl "${flags}")
+    separate_arguments(fl)
+    execute_process(COMMAND ${XCC} ${fl} -E ${OUT}/a64_macros.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    string(REGEX MATCHALL "has_[A-Za-z0-9_]+" got "${o}")
+    list(TRANSFORM got REPLACE "^has" "")
+    list(JOIN got " " got)
+    if(NOT rc EQUAL 0 OR NOT o MATCHES "arch= *8" OR NOT got STREQUAL a64_want)
+        string(APPEND bad "${flags} -E (${rc}) gave\n  ${got}\nnot\n  ${a64_want}\n${e}\n")
+    endif()
+endforeach()
+execute_process(COMMAND ${XCC} -t aarch64-aapcs -march=native -mtune=native -Q --help=target
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "-march=[ \t]+armv8-a\n" OR NOT o MATCHES "-mtune=[ \t]+generic\n"
+   OR NOT o MATCHES "  cost model[ \t]+generic-cpu\n")
+    string(APPEND bad "AArch64 -march=native -mtune=native -Q --help=target (${rc}):\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} -t aarch64-aapcs -mtune=native -Q --help=target
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "-march=[ \t]+armv8-a\n" OR NOT o MATCHES "-mtune=[ \t]+generic\n")
+    string(APPEND bad "AArch64 -mtune=native -Q --help=target (${rc}):\n${o}${e}\n")
+endif()
+execute_process(COMMAND ${XCC} -t aarch64-aapcs -march=native -mtune=native -c ${t}/hello.c -o ${OUT}/a64_nat.o
+    ERROR_VARIABLE e RESULT_VARIABLE rc)
+file(STRINGS ${OUT}/a64_nat.o h_a64 LIMIT_COUNT 1)
+if(NOT rc EQUAL 0 OR NOT h_a64 STREQUAL "#pragma xcc object 1 aarch64-aapcs march=native mtune=native")
+    string(APPEND bad "AArch64 -march=native -mtune=native -c (${rc}) head '${h_a64}':\n${e}\n")
+endif()
+execute_process(COMMAND ${XCC} -t aarch64-aapcs --cbcaot-a64 ${STUB} ${OUT}/a64_nat.o -o ${OUT}/a64_nat
+    ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "AArch64 link of a64_nat.o (${rc}):\n${e}\n")
+endif()
 
 if(bad)
     message(FATAL_ERROR "${bad}")

@@ -342,6 +342,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_march -P ${cc_t}/march.cmake)
     endif()
+    # Q1: /proc/cpuinfo fallback when host-cpuid-ok is 0 (simulated with --set xcc-no-cpuid=1)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        add_test(NAME xcc_proccpu
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DXCC=$<TARGET_FILE:xcc>
+                -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+                -DGEN=${PROJECT_BINARY_DIR}/tools/xcc/gen
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_proccpu -P ${cc_t}/proccpu.cmake)
+    endif()
     # cmake/xcc.cmake, the compiler module (tools/xcc/README.md, "CMake"): a small project configured with xcc as
     # its C compiler and built by Ninja into xcc's objects
     find_program(xspe_cc_ninja ninja)

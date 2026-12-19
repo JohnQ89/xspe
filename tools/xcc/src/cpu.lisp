@@ -49,6 +49,19 @@
 
   (defun feat-index (name) (position name *feats* :key #'first :test #'string=))
 
+  (defun proc-flag-name (name)
+    "Linux /proc/cpuinfo flag name for x86 feature NAME (arch/x86/include/asm/cpufeatures.h)"
+    (cond ((string= name "sse3") "pni")
+          ((string= name "sha") "sha_ni")
+          ((string= name "avx512vbmi2") "avx512_vbmi2")
+          ((string= name "avx512bitalg") "avx512_bitalg")
+          ((string= name "avx512vpopcntdq") "avx512_vpopcntdq")
+          ((string= name "sahf") "lahf_lm")
+          ((string= name "lzcnt") "abm")
+          ((string= name "prefetchw") "3dnowprefetch")
+          ((string= name "3dnow-a") "3dnowext")
+          (t (substitute #\_ #\- name))))
+
   (defun feat-mask (list)
     "cpu.c's feat_set: the mask of the features of LIST (a name not in the table adds nothing)"
     (let ((m 0))
@@ -126,6 +139,7 @@
 (defconstant +cpu-defs-cap+ 16384)
 
 (defconstant +vendor-len+ 16 "bytes of CPUID's vendor string, a 0 after its 12")
+(defconstant +no-cpuid+ (cap "no-cpuid" 0) "1 to skip host-cpuid and use the /proc/cpuinfo fallback")
 
 (defstore cpu *cpu*
   ;; the CPU (cc.h's struct cc_cpu): its name and core (strings, str.lisp; core 0 for none), vendor, family,
@@ -219,12 +233,134 @@
   (model-cases k (lambda (m) (let ((w (find-if-not #'feat-index (words (fourth m)))))
                                (if w `(msg-lit ,w) nil)))))
 
-;;; ---- the host's CPU (CPUID) -----------------------------------------------------------------------------
+;;; ---- the host's CPU (CPUID, and /proc/cpuinfo fallback on Linux without <cpuid.h>) ----------------------
+
+(defun proc-flag-mask (off len)
+  "feature bitmask for the /proc/cpuinfo flag word of LEN bytes at +IO+ + OFF, 0 if unknown"
+  (declare (type (unsigned-byte 32) off len))
+  (macrolet ((by-len ()
+               (let ((groups '()))
+                 (loop for f in *feats* for k from 0
+                       do (let* ((pname (proc-flag-name (first f)))
+                                 (plen (length pname))
+                                 (cell (assoc plen groups)))
+                            (if cell
+                                (push (cons pname k) (cdr cell))
+                                (push (list plen (cons pname k)) groups))))
+                 (setq groups (sort groups #'< :key #'car))
+                 `(case len
+                    ,@(loop for (plen . items) in groups
+                            collect `((,plen)
+                                      (cond ,@(loop for (pname . k) in (reverse items)
+                                                    collect `((and ,@(loop for c across pname for j from 0
+                                                                           collect `(= (mem-read 8 (+ +io+ off ,j))
+                                                                                       ,(char-code c))))
+                                                              ,(ash 1 k)))
+                                            (t 0))))
+                    (t 0)))))
+    (by-len)))
+
+(defmacro io-key-is (pos klen text)
+  `(and (= ,klen ,(length text))
+        ,@(loop for c across text for j from 0
+                collect `(= (mem-read 8 (+ +io+ ,pos ,j)) ,(char-code c)))))
+
+(defun io-parse-udec (pos end)
+  "unsigned decimal integer in +IO+ from POS to END"
+  (declare (type (unsigned-byte 32) pos end))
+  (let ((v 0) (p pos))
+    (declare (type (unsigned-byte 32) v p))
+    (loop while (< p end)
+          do (let ((c (mem-read 8 (+ +io+ p))))
+               (declare (type (unsigned-byte 32) c))
+               (if (and (>= c 48) (<= c 57))
+                   (setq v (+ (* v 10) (- c 48)) p (+ p 1))
+                   (setq p end))))
+    v))
+
+(defun probe-proc-cpuinfo ()
+  "fallback x86 CPU probe from Linux /proc/cpuinfo when host-cpuid-ok is 0 (e.g. xcc built without
+   <cpuid.h>, Q1) -> 1 when vendor_id and flags of processor 0 were read, 0 otherwise"
+  (let ((s (tx nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (scr-lit "/proc/cpuinfo")
+    (let ((ok-stage (scr-to-stage s 13)))
+      (declare (type (unsigned-byte 32) ok-stage))
+      (setf (tx nscr) s)
+      (when (= ok-stage 0) (return-from probe-proc-cpuinfo 0)))
+    (let ((h (lib::host-file-open +stage+ 13)))
+      (declare (type (signed-byte 32) h))
+      (when (< h 0) (return-from probe-proc-cpuinfo 0))
+      (let ((got (lib::host-file-read h 0 +io+ 8192)))
+        (declare (type (signed-byte 64) got))
+        (lib::host-file-close h)
+        (when (<= got 0) (return-from probe-proc-cpuinfo 0))
+        (let ((n (ldb (byte 32 0) got)) (pos 0) (got-vendor 0) (got-flags 0) (done 0))
+          (declare (type (unsigned-byte 32) n pos) (type (unsigned-byte 8) got-vendor got-flags done))
+          (setf (cpu feat) 0)
+          (loop while (and (= done 0) (< pos n))
+                do (let ((eol pos))
+                     (declare (type (unsigned-byte 32) eol))
+                     (loop while (and (< eol n) (/= (mem-read 8 (+ +io+ eol)) 10)) do (setq eol (+ eol 1)))
+                     (let ((le (if (and (> eol pos) (= (mem-read 8 (+ +io+ eol -1)) 13)) (- eol 1) eol)))
+                       (declare (type (unsigned-byte 32) le))
+                       (if (= le pos)
+                           (when (or (= got-vendor 1) (= got-flags 1)) (setq done 1))
+                           (let ((col pos))
+                             (declare (type (unsigned-byte 32) col))
+                             (loop while (and (< col le) (/= (mem-read 8 (+ +io+ col)) 58)) do (setq col (+ col 1)))
+                             (when (< col le)
+                               (let ((kend col) (val (+ col 1)))
+                                 (declare (type (unsigned-byte 32) kend val))
+                                 (loop while (and (> kend pos)
+                                                  (let ((c (mem-read 8 (+ +io+ kend -1))))
+                                                    (declare (type (unsigned-byte 32) c))
+                                                    (or (= c 32) (= c 9))))
+                                       do (setq kend (- kend 1)))
+                                 (loop while (and (< val le)
+                                                  (let ((c (mem-read 8 (+ +io+ val))))
+                                                    (declare (type (unsigned-byte 32) c))
+                                                    (or (= c 32) (= c 9))))
+                                       do (setq val (+ val 1)))
+                                 (let ((klen (- kend pos)))
+                                   (declare (type (unsigned-byte 32) klen))
+                                   (cond
+                                     ((io-key-is pos klen "vendor_id")
+                                      (let ((vlen (min 12 (- le val))))
+                                        (declare (type (unsigned-byte 32) vlen))
+                                        (dotimes (k 16) (setf (cpu vendor k) 0))
+                                        (dotimes (k vlen) (setf (cpu vendor k) (mem-read 8 (+ +io+ val k))))
+                                        (when (> vlen 0) (setq got-vendor 1))))
+                                     ((io-key-is pos klen "cpu family")
+                                      (setf (cpu family) (io-parse-udec val le)))
+                                     ((io-key-is pos klen "model")
+                                      (setf (cpu model) (io-parse-udec val le)))
+                                     ((io-key-is pos klen "flags")
+                                      (let ((p val))
+                                        (declare (type (unsigned-byte 32) p))
+                                        (loop while (< p le)
+                                              do (loop while (and (< p le)
+                                                                  (let ((c (mem-read 8 (+ +io+ p))))
+                                                                    (declare (type (unsigned-byte 32) c))
+                                                                    (or (= c 32) (= c 9))))
+                                                       do (setq p (+ p 1)))
+                                                 (let ((w0 p))
+                                                   (declare (type (unsigned-byte 32) w0))
+                                                   (loop while (and (< p le)
+                                                                    (let ((c (mem-read 8 (+ +io+ p))))
+                                                                      (declare (type (unsigned-byte 32) c))
+                                                                      (and (/= c 32) (/= c 9))))
+                                                         do (setq p (+ p 1)))
+                                                   (when (> p w0)
+                                                     (setf (cpu feat)
+                                                           (logior (cpu feat) (proc-flag-mask w0 (- p w0))))))))
+                                      (setq got-flags 1)))))))))
+                     (setq pos (if (< eol n) (+ eol 1) n))))
+          (if (and (= got-vendor 1) (= got-flags 1)) 1 0))))))
 
 (defun probe ()
-  "the CPU this runs on into *cpu* (cpu.c's probe) -> 1, or 0 where the host cannot read CPUID"
-  (if (= (lib:host-cpuid-ok) 0)
-      0
+  "the CPU this runs on into *cpu* (cpu.c's probe) -> 1, or 0 where the host cannot read CPUID or /proc/cpuinfo"
+  (if (and (= +no-cpuid+ 0) (/= (lib:host-cpuid-ok) 0))
       (let* ((max (lib:host-cpuid 0 0 0)) (maxx (lib:host-cpuid #x80000000 0 0)) (l1a (lib:host-cpuid 1 0 0))
              (l1c (lib:host-cpuid 1 0 2)) (x 0) (ymm 0) (zmm 0))
         (declare (type (unsigned-byte 32) max maxx l1a l1c ymm zmm) (type (unsigned-byte 64) x))
@@ -248,7 +384,8 @@
                                                     ,(case state (1 `(= ymm 1)) (2 `(= zmm 1)) (t t)))
                                            (setf (cpu feat) (logior (cpu feat) ,(ash 1 k))))))))
           (each))
-        1)))
+        1)
+      (probe-proc-cpuinfo)))
 
 (defun level-met (feat)
   "the highest x86-64 level whose features FEAT holds, else the highest IA-32 name's -> its index + 1, 0 for
@@ -316,8 +453,16 @@
   (declare (type (unsigned-byte 32) march tg))
   (cpu-clear)
   (block resolve
+    (when (= tg +tg-aarch64+)
+      ;; Q2: cbcaot_a64 lowers for the ARMv8.0-A baseline
+      (when (or (st-is march "native") (st-is march "armv8-a"))
+        (setf (cpu native) (if (st-is march "native") 1 0) (cpu name) (st-lit "armv8-a"))
+        (return-from resolve 1))
+      (msg-lit "-march=") (msg-st march)
+      (msg-lit ": for aarch64-aapcs, xcc takes native and armv8-a (cbcaot_a64 lowers for ARMv8.0)")
+      (return-from resolve 0))
     (when (= (tg-x86 tg) 0)
-      (msg-lit "-march=") (msg-st march) (msg-lit ": xcc knows the CPUs of the x86 targets only, and the target is ")
+      (msg-lit "-march=") (msg-st march) (msg-lit ": xcc knows the CPUs of the x86 and AArch64 targets only, and the target is ")
       (msg-target-name tg)
       (return-from resolve 0))
     (when (st-is march "native")
@@ -369,12 +514,13 @@
     (msg-model-names #.(isa-id "x86") 0)
     0))
 
-(defun tune-resolve (mtune)
-  "the core of -mtune=MTUNE (0: none given) for *cpu* -> a string (cpu.c's cc_tune_resolve)"
-  (declare (type (unsigned-byte 32) mtune))
+(defun tune-resolve (mtune isa)
+  "the core of -mtune=MTUNE (0: none given) for *cpu* and ISA -> a string (cpu.c's cc_tune_resolve)"
+  (declare (type (unsigned-byte 32) mtune isa))
   (cond ((= mtune 0) (if (/= (cpu core) 0) (cpu core) (st-lit "generic")))
         ((st-is mtune "native")
          (cond ((= (cpu native) 1) (if (/= (cpu core) 0) (cpu core) (st-lit "generic")))
+               ((/= isa #.(isa-id "x86")) (st-lit "generic"))
                (t
                 ;; a probe of its own, *cpu* kept
                 (let ((name (cpu name)) (core (cpu core)) (family (cpu family)) (model (cpu model)) (feat (cpu feat))
@@ -394,7 +540,7 @@
   "the cost model of -mtune=MTUNE (0: none given) for *cpu* and ISA -> its index + 1, or 0 with the reason
    after the message's (cpu.c's cc_tune_model)"
   (declare (type (unsigned-byte 32) mtune isa))
-  (let* ((core (tune-resolve mtune)) (m 0))
+  (let* ((core (tune-resolve mtune isa)) (m 0))
     (declare (type (unsigned-byte 32) core m))
     (block tune
       ;; a level is no core, as GCC's -mtune says ([GCC16])
@@ -425,6 +571,26 @@
 (defun cpu-defines (tg)
   "the macros of *cpu* (GCC's names) as #define lines after (CPU DEFS) (cpu.c's cc_cpu_defines)"
   (declare (type (unsigned-byte 32) tg))
+  (when (= tg +tg-aarch64+)
+    ;; ARMv8.0-A baseline macros (GCC 16 / ARM ACLE for -march=armv8-a)
+    (cd-lit "#define __AARCH64EL__ 1
+#define __ARM_64BIT_STATE 1
+#define __ARM_ARCH 8
+#define __ARM_ARCH_8A 1
+#define __ARM_ARCH_ISA_A64 1
+#define __ARM_ARCH_PROFILE 'A'
+#define __ARM_PCS_AAPCS64 1
+#define __ARM_FP 14
+#define __ARM_NEON 1
+#define __ARM_NEON_FP 14
+#define __ARM_FEATURE_CLZ 1
+#define __ARM_FEATURE_DIRECTED_ROUNDING 1
+#define __ARM_FEATURE_FMA 1
+#define __ARM_FEATURE_IDIV 1
+#define __ARM_FEATURE_NUMERIC_MAXMIN 1
+#define __ARM_FEATURE_UNALIGNED 1
+")
+    (return-from cpu-defines nil))
   (cond ((/= (cpu core) 0) (cd-core-macros (cpu core)))
         ((/= (cpu level) 0)
          (macrolet ((each () `(case (- (cpu level) 1)

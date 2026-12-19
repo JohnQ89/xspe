@@ -139,8 +139,10 @@
   (object) (defs-start) (defs-len) (c23)
   ;; the target's function-like macros as text (pp.c's target_text)
   (ntt) (tt +tt-cap+ (unsigned-byte 8))
-  ;; the directories of #include "..." after the file's own: names, in order (cf_pp_incdirs)
-  (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+)
+  ;; the directories of #include "..." and non-builtin #include <...>: names, in order (cf_pp_incdirs)
+  ;; incdir-sys: 0 for -I, 1 for -isystem; mmd: 1 for -MMD (omit -isystem headers from deps)
+  (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+) (incdir-sys +incdirs-cap+ (unsigned-byte 8))
+  (mmd) (inc-sys)
   ;; the names pp.c's pp_syms interns
   (s-define) (s-undef) (s-include) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef) (s-embed)
   (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)

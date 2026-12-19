@@ -188,6 +188,52 @@ if(rc EQUAL 0 OR NOT e MATCHES "#include INC_N: the macro gives no \"file\"")
     string(APPEND bad "#include INC_N gave ${rc}:\n${e}\n")
 endif()
 
+# H1: non-builtin #include <...> searched in -I then -isystem (both separate and joined), built-in headers
+# win over disk headers, <...> does not search the current file's directory, nested "..." inside <...>
+# resolves beside the <...> header, missing <...> is diagnosed, and -MMD omits -isystem headers while -MD keeps them
+file(MAKE_DIRECTORY ${OUT}/h1_i/pkg ${OUT}/h1_sys/pkg ${OUT}/h1_src)
+file(WRITE ${OUT}/h1_i/pkg/sub.h "#define H1_SUB 42\n")
+file(WRITE ${OUT}/h1_i/pkg/top.h "#include \"sub.h\"\n#define H1_TOP 10\n")
+file(WRITE ${OUT}/h1_i/order.h "#define H1_ORDER 1\n")
+file(WRITE ${OUT}/h1_sys/order.h "#define H1_ORDER 2\n")
+file(WRITE ${OUT}/h1_sys/sysonly.h "#define H1_SYSONLY 99\n")
+file(WRITE ${OUT}/h1_sys/stdint.h "#error disk stdint.h must not shadow builtin\n")
+file(WRITE ${OUT}/h1_src/local_only.h "#define H1_LOCAL 1\n")
+file(WRITE ${OUT}/h1_src/use_angle.c
+    "#include <stdint.h>\n"
+    "#include <pkg/top.h>\n"
+    "#include <order.h>\n"
+    "#include <sysonly.h>\n"
+    "int32_t h1_v = H1_TOP + H1_SUB + H1_ORDER + H1_SYSONLY;\n")
+# separate -I and -isystem with -MD (both -I and -isystem headers in .d)
+execute_process(COMMAND ${XCC} -I ${OUT}/h1_i -isystem ${OUT}/h1_sys -E -MD -MF ${OUT}/h1_md.d ${OUT}/h1_src/use_angle.c
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+file(READ ${OUT}/h1_md.d d_md)
+if(NOT rc EQUAL 0 OR NOT o MATCHES "h1_v = 10 \\+ 42 \\+ 1 \\+ 99 ;"
+   OR NOT d_md MATCHES "h1_i/pkg/top\\.h" OR NOT d_md MATCHES "h1_i/pkg/sub\\.h"
+   OR NOT d_md MATCHES "h1_sys/sysonly\\.h")
+    string(APPEND bad "H1 separate -I/-isystem -MD gave ${rc}:\n${o}${e}\n${d_md}\n")
+endif()
+# joined -I and -isystem with -MMD (-I headers in .d, -isystem headers omitted)
+execute_process(COMMAND ${XCC} -I${OUT}/h1_i -isystem${OUT}/h1_sys -c -MMD -MF ${OUT}/h1_mmd.d
+    ${OUT}/h1_src/use_angle.c -o ${OUT}/h1_mmd.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+file(READ ${OUT}/h1_mmd.d d_mmd)
+if(NOT rc EQUAL 0 OR NOT d_mmd MATCHES "h1_i/pkg/top\\.h" OR d_mmd MATCHES "h1_sys/sysonly\\.h")
+    string(APPEND bad "H1 joined -I/-isystem -MMD gave ${rc}:\n${e}\n${d_mmd}\n")
+endif()
+# <...> must not search the current file's directory, and a missing <...> must fail with a clear message
+file(WRITE ${OUT}/h1_src/miss_local.c "#include <local_only.h>\n")
+execute_process(COMMAND ${XCC} -E ${OUT}/h1_src/miss_local.c OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "#include <local_only\\.h>: cannot read it")
+    string(APPEND bad "H1 <local_only.h> gave ${rc}:\n${e}\n")
+endif()
+file(WRITE ${OUT}/h1_src/miss_hdr.c "#include <no/such_header.h>\n")
+execute_process(COMMAND ${XCC} -I ${OUT}/h1_i -isystem ${OUT}/h1_sys -E ${OUT}/h1_src/miss_hdr.c
+    OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "#include <no/such_header\\.h>: cannot read it")
+    string(APPEND bad "H1 missing <no/such_header.h> gave ${rc}:\n${e}\n")
+endif()
+
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()
