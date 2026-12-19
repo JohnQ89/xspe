@@ -464,16 +464,7 @@
         (setq a (mod a 65521) b (mod b 65521))))
     (logior (ash b 16) a)))
 
-(defun crc32 (ea n)
-  "the CRC-32 of the N bytes at EA, as zip and gzip check their members: the reflected polynomial EDB88320h,
-   kept and given back inverted [APPNOTE 4.4.7]"
-  (declare (type u32 ea n))
-  (let ((c #xFFFFFFFF))
-    (declare (type u32 c))
-    (dotimes (i n)
-      (setq c (logxor c (mem-read 8 (+ ea i))))
-      (dotimes (b 8) (setq c (if (logbitp 0 c) (logxor (ash c -1) #xEDB88320) (ash c -1)))))
-    (logxor c #xFFFFFFFF)))
+;; CRC32 is defined in src/core/crypto/crc-modes.lisp (hardware CLMUL/CRC32 with slicing-by-8 fallback).
 
 (defun zlib-inflate (src n dst max)
   "the zlib stream of N bytes at SRC into at most MAX bytes at DST -> the

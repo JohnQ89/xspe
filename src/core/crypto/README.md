@@ -18,9 +18,12 @@ Two packages share this folder with zero symbol churn:
 | File | Package | Contents |
 |---|---|---|
 | `aes.lisp` | `CORE` | AES ([FIPS197]) S-boxes (`*aes-sbox*`, `*aes-inv-sbox*`) and GF(2^8) multiplication tables (`*aes-mul2*`, `*aes-mul3*`, `*aes-mul9*`, `*aes-mul11*`, `*aes-mul13*`, `*aes-mul14*`) |
-| `crc.lisp` | `CORE` | Carryless multiply (`clmul`) and reflected CRC-32 (`crc32-le`) primitives |
+| `crc.lisp` | `CORE` | Carryless multiply (`clmul`), reflected CRC-32 (`crc32-le`), and compile-time GF(2) folding/Barrett/slicing-by-8 helpers |
+| `crcplan.lisp` | `CORE` | Arch-neutral semantic discovery of CLMUL and CRC-32 `DEFINSN`s and cost-model loop planning (`crc-tiles`, `crc-plan`, `ghash-plan`) |
+| `plan.lisp` | `CORE` | Arch-neutral AES round-tile discovery and counter-mode loop planner (`aes-round-tiles`, `aes-counter-plan`) |
 | `sha1.lisp` | `LIB` | SHA-1 (FIPS 180-4) at compile time (`sha1-bytes`, `sha1-hex`) for NID derivation |
 | `aes-modes.lisp` | `LIB` | AES-128/256 ECB, CBC, CTR, and XTS-AES-128 ([IEEE1619], little- and big-endian tweaks) in place over guest memory |
+| `crc-modes.lisp` | `LIB` | Hardware-dispatched CRC-32, CRC-32C, and GHASH (NIST SP 800-38D) with slicing-by-8 and 4-bit Shoup software fallbacks |
 | `mac.lisp` | `LIB` | runtime SHA-1 (`sha1-start`, `sha1-guest`, `sha1-finish`), HMAC-SHA1 ([RFC2104]), and AES-128-CMAC ([RFC4493]) over guest memory |
 | `sha256.lisp` | `LIB` | runtime SHA-256 (FIPS 180-4) single-block compression (`sha256-init`, `sha256-block`) and whole-message hashing (`sha256-message`) |
 

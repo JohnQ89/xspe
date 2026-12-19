@@ -46,6 +46,7 @@
   :aes-costs ((:key-first 2 0.5 1) (:mix 2 0.5 1))
   :sha-costs ((:sha256-h1 6 2 1) (:sha256-h2 6 2 1) (:sha256-msg0 2 0.5 1) (:sha256-su1 4 1 1)
               (:sha1-c 4 1 1) (:sha1-p 4 1 1) (:sha1-m 4 1 1) (:sha1-h 2 0.5 1) (:sha1-su0 2 0.5 1) (:sha1-su1 2 0.5 1))
+  :crc-costs ((:clmul 2 0.5 1) (:crc32 2 0.5 1))
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1

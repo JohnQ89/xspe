@@ -6,6 +6,7 @@
 # prefix (XSPE_PREFIX, default kit); the binary is XSPE_KIT_NAME below.
 include(${PROJECT_SOURCE_DIR}/src/files.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/aesctr.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/crchw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/texdec.cmake)
 string(TOUPPER ${XSPE_PREFIX} xspe_env_prefix)
@@ -340,6 +341,22 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         if(_sha_at GREATER_EQUAL 0)
             list(INSERT kit_lisp ${_sha_at} ${XSPE_SHAHW_PLANS})
+        endif()
+    endif()
+    # host native CRC-32 / CRC-32C / GHASH kernels (src/core/crypto/crcplan.lisp, cmake/crchw.lisp),
+    # loaded right before src/core/crypto/crc-modes.lisp so its DEFVARs keep the pre-generated kernels
+    if(XSPE_CRCHW_PLANS)
+        set(_crc_at -1)
+        set(_crc_idx 0)
+        foreach(_f IN LISTS kit_lisp)
+            if(_f MATCHES "/core/crypto/crc-modes\\.lisp$")
+                set(_crc_at ${_crc_idx})
+                break()
+            endif()
+            math(EXPR _crc_idx "${_crc_idx} + 1")
+        endforeach()
+        if(_crc_at GREATER_EQUAL 0)
+            list(INSERT kit_lisp ${_crc_at} ${XSPE_CRCHW_PLANS})
         endif()
     endif()
     # the Voodoo2 combiner table (src/present/vdgfx.lisp), made once per change of what it

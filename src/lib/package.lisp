@@ -64,6 +64,16 @@
     #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
     #:aes-ctr-hw-select #:aes-xts
+    ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
+    #:crc32-update #:crc32-update-sw #:crc32-sw
+    #:crc32c #:crc32c-update #:crc32c-update-sw #:crc32c-sw
+    #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-finish #:ghash #:ghash-sw
+    #:crc-hw-probe-caps #:crc-hw-dynamic-ok-p
+    #:*crc-hw-static* #:*crc-hw-kind* #:*crc-hw-caps-probed* #:*crc-hw-caps*
+    #:*crc32-hw-req* #:*crc32-hw-width* #:*crc32-hw-pad* #:*crc32-hw-len*
+    #:*crc32c-hw-req* #:*crc32c-hw-width* #:*crc32c-hw-pad* #:*crc32c-hw-len*
+    #:*ghash-hw-req* #:*ghash-hw-width* #:*ghash-hw-pad* #:*ghash-hw-len*
+    #:*crc32-fold-rk* #:*crc32c-fold-rk* #:*ghash-hw-rk* #:*ghash-state*
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check

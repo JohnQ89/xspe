@@ -52,6 +52,26 @@ if(XSPE_AESCTR_PLANS)
     xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
     xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_hw GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
 endif()
+# Lowered native hardware CRC-32 / CRC-32C / GHASH execution (core:crc-plan / core:ghash-plan ->
+# <build>/gen/crchwpl.lisp): runs the emitted host DEFINSN kernels and verifies bit-exactness against
+# software slicing-by-8 and 4-bit Shoup across known vectors, 0..255B, unaligned offsets, 2 MiB, and chaining.
+include(${PROJECT_SOURCE_DIR}/cmake/crchw.cmake)
+if(XSPE_CRCHW_PLANS)
+    set(lib_crchw_files ${XSPE_CORE} ${XSPE_LIB})
+    set(_crc_at -1)
+    set(_crc_idx 0)
+    foreach(_f IN LISTS lib_crchw_files)
+        if(_f MATCHES "/core/crypto/crc-modes\\.lisp$")
+            set(_crc_at ${_crc_idx})
+            break()
+        endif()
+        math(EXPR _crc_idx "${_crc_idx} + 1")
+    endforeach()
+    if(_crc_at GREATER_EQUAL 0)
+        list(INSERT lib_crchw_files ${_crc_at} ${XSPE_CRCHW_PLANS})
+    endif()
+    xspe_lower_run(lower_lib_crchw lib_crchw NO_ECL ${lib_crchw_files} ${CMAKE_CURRENT_LIST_DIR}/crchw_run.lisp)
+endif()
 # Lowered native hardware SHA-256 and SHA-1 execution (core:sha256-block-plan / sha1-block-plan ->
 # <build>/gen/shahwpl.lisp): runs the emitted host DEFINSN kernels on the host CPU and verifies bit-exactness
 # against NIST FIPS 180-4 vectors and software fallbacks across boundary lengths, unaligned offsets, and 2 MiB streaming.

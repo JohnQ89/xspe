@@ -156,8 +156,10 @@
     #:*aes-mul2* #:*aes-mul3* #:*aes-mul9* #:*aes-mul11* #:*aes-mul13* #:*aes-mul14*
     #:aes-shift-byte #:aes-mix-byte #:aes-shift-rows #:aes-inv-shift-rows #:aes-sub-bytes #:aes-inv-sub-bytes
     #:aes-mix-columns #:aes-inv-mix-columns #:aes-sub-word #:aes-rot-word
-    ;; carryless multiply and reflected CRC-32 (crypto/crc.lisp)
-    #:clmul #:crc32-le
+    ;; carryless multiply and reflected CRC-32 (crypto/crc.lisp, crypto/crcplan.lisp)
+    #:clmul #:crc32-le #:crc32-bitrev #:crc32-poly-mod #:crc32-fold-const
+    #:crc32-barrett-mu #:crc32-reflected-poly33 #:crc32-fold-table #:crc32-slice8-table
+    #:crc-tiles #:crc-plan #:ghash-plan
     ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
     #:undefined #:undefined-behavior #:model-choice #:*undefined*
     ;; the reason a searched instruction is refused (refusal.lisp)
