@@ -79,5 +79,11 @@ a write to TIR_PNDA: named, no effect: 0
 a device window's word before a write, after one: 0 10
 ps3: no unit at 24000001990: read64 pc 00000000
 a 64-bit access there: no unit: 1
+little-endian at reset: PMC.ENDIAN, PMC.ID as the Cell reads it: 0 D004
+after 0x01000001: PMC.ENDIAN, PMC.ID: 1000001 4D00000
+a write without bit 24: no flip: 1000001
+PMC.ENABLE kept: 1100000
+a command at +C000: bit 0 reads 0 at once: 400000
+back to little-endian: PMC.ENABLE's bytes reversed: 0 1001
 accesses no unit answered: 3
 [exit 0]

@@ -23,6 +23,18 @@
 ;;;;                      controller (0x002BF714)
 ;;;;   0xFFF500 .. +5FF   words LV0 reads as halfwords (0x08009B14) and
 ;;;;                      writes (0x08009D04)
+;;;;   0x3000000 ..       the +FF0 word of each 4 KiB block of the devices'
+;;;;     0x3FFFFFF        own regions ([PSDEVHV]: Gelic at 0x3004000, USB
+;;;;                      at 0x3010000 and 0x3020000, ...): the block's clock
+;;;;                      and reset control. [PSDEVHV] names Gelic's
+;;;;                      GELIC_CKRCTRL at 0xFF0 (run value 0x1D7F0105). For
+;;;;                      USB, LV1 sets bits 18 and 8, then 17 and 16, and
+;;;;                      waits until bits 17:16 read 3 (0x0023D140), as
+;;;;                      Linux does for Toshiba SCC's USB block ([LINUX37]
+;;;;                      celleb_scc.h: SCC_UHC_CKRCTRL 0xFF0, PHYEN bit 18,
+;;;;                      HCLKEN 8, USBCEN 17, USBEN 16; celleb_scc_uhc.c
+;;;;                      waits for USBCEN). Here the enable bits read back
+;;;;                      as written: the block runs at once
 ;;;;
 ;;;; Each 32-bit word of these areas keeps what is written and reads 0
 ;;;; until then *(unverified: what each register does is not known; 0 is
@@ -56,7 +68,8 @@
                 (and (>= o #xD000) (< o #xE000))
                 (and (>= o #x80000) (< o #x8C000))
                 (= o #x88000)
-                (and (>= o #xFFF500) (< o #xFFF600)))
+                (and (>= o #xFFF500) (< o #xFFF600))
+                (and (>= o #x3000000) (< o #x4000000) (= (logand o #xFFF) #xFF0)))
             1 0))))
 
 (defun sbregs-slot (pa write v)

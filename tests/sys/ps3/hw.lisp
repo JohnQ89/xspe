@@ -256,6 +256,22 @@
          (progn (phys-write (+ +sb-base+ #x1998) 4 #x10) (phys-read (+ +sb-base+ #x1998) 4)))
     (out "a 64-bit access there: no unit" (progn (phys-read (+ +sb-base+ #x1990) 8) (- *unassigned* n)))))
 
+;;; ---- the RSX: the endian switch, PMC.ID, the command port, a kept register
+
+(defun rsx-cases ()
+  (let ((r +rsx-base+))
+    (out "little-endian at reset: PMC.ENDIAN, PMC.ID as the Cell reads it" (phys-read (+ r 4) 4) (phys-read r 4))
+    (phys-write (+ r 4) 4 #x01000001)
+    (out "after 0x01000001: PMC.ENDIAN, PMC.ID" (phys-read (+ r 4) 4) (phys-read r 4))
+    (phys-write (+ r 4) 4 #x00000001)
+    (out "a write without bit 24: no flip" (phys-read (+ r 4) 4))
+    (phys-write (+ r #x200) 4 #x01100000)
+    (out "PMC.ENABLE kept" (phys-read (+ r #x200) 4))
+    (phys-write (+ r #xC000) 4 #x00400001)
+    (out "a command at +C000: bit 0 reads 0 at once" (phys-read (+ r #xC000) 4))
+    (phys-write (+ r 4) 4 #x01000001)
+    (out "back to little-endian: PMC.ENABLE's bytes reversed" (phys-read (+ r 4) 4) (phys-read (+ r #x200) 4))))
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -265,6 +281,7 @@
   (iic-cases)
   (regs-cases)
   (sb-cases)
+  (rsx-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

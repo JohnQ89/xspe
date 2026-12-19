@@ -20,6 +20,10 @@
 (defparameter *unassigned-n* 0)
 (defparameter *unassigned-at* (make-array 4096 :element-type 'u64 :initial-element 0))
 
+(declaim (type u64 *unassigned-last* *unassigned-last-pc*))
+(defparameter *unassigned-last* 0)            ; the last such access, for the summary: a poll shows there
+(defparameter *unassigned-last-pc* 0)
+
 (declaim (type u32 *reserved*))
 (defparameter *reserved* 0)
 
@@ -35,6 +39,7 @@
   (sb-reset)
   (sbpic-reset)
   (sbregs-reset)
+  (rsx-reset)
   (sc-reset)
   (flash-reset)
   nil)
@@ -42,7 +47,7 @@
 (defun unassigned (pa size write v)
   "an access to real address PA that no unit answers: counted, and named the first time"
   (declare (type u64 pa v) (type u32 size write))
-  (setq *unassigned* (+ *unassigned* 1))
+  (setq *unassigned* (+ *unassigned* 1) *unassigned-last* pa *unassigned-last-pc* *pc-now*)
   (let ((seen nil))
     (dotimes (k *unassigned-n*)
       (when (= (aref *unassigned-at* k) pa) (setq seen t)))
@@ -55,7 +60,8 @@
   nil)
 
 (defun say-unassigned ()
-  (say 1 "ps3: " (udec *unassigned*) " accesses to " (udec *unassigned-n*) " addresses no unit answers"))
+  (say 1 "ps3: " (udec *unassigned*) " accesses to " (udec *unassigned-n*) " addresses no unit answers; the last at "
+       (hex *unassigned-last* 11) " pc " (hex *unassigned-last-pc* 8)))
 
 (defun phys-read (pa size)
   "SIZE bytes (1, 2, 4, 8) at real address PA, big-endian"
@@ -75,6 +81,7 @@
             ((and (= (win-p pa) 1) (= size 4)) (win-read pa))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
             ((= (sbregs-p pa size) 1) (sbregs-read pa))
+            ((= (rsx-p pa size) 1) (rsx-read pa))
             (t (unassigned pa size 0 0) 0))))
 
 (defun phys-write (pa size v)
@@ -95,5 +102,6 @@
             ((and (= (win-p pa) 1) (= size 4)) (win-write pa v))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
             ((= (sbregs-p pa size) 1) (sbregs-write pa v))
+            ((= (rsx-p pa size) 1) (rsx-write pa v))
             (t (unassigned pa size 1 v))))
   nil)

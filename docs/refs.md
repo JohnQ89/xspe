@@ -8601,6 +8601,10 @@ code is never translated or copied. Cite the file and the commit.
   For the NV2A (src/isa/nv2a): commit `f102b82381f3f11cee113d16374c87091db039d9`
   (2023-10-26), MIT licence: `rnndb/graph/nv20_3d.xml` and `nv_3ddefs.xml` (the Kelvin
   class's method names and addresses).
+  For the RSX's MMIO (src/sys/ps3/hw/rsx.lisp, rsxregs.lisp), the same commit:
+  `rnndb/nv_mmio.xml` (the units' offsets), `rnndb/bus/pmc.xml` and
+  `docs/hw/bus/pmc.rst` (PMC.ID, the endian switch "pmc-endian"),
+  `docs/hw/gpu.rst` (the RSX is chipset 0x4D), and the NV40 registers' names.
 
 - **[NOUVEAU]** nouveau, the NVIDIA driver of Linux, at tag v6.12,
   `drivers/gpu/drm/nouveau/nvkm/subdev/clk/`: `gk20a.h` (SHA-256

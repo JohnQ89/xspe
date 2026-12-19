@@ -16,6 +16,8 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | `sb.lisp` | the Southbridge's address windows (window 0 is the flash) and its serial port at 0x240_00FF_F300 |
 | `sbpic.lisp` | the Southbridge's interrupt controller at 0x240_0000_8000, with Toshiba Spider's register layout ([LINUX37]) |
 | `sbregs.lisp` | the Southbridge's registers no document describes: each keeps what is written, and each is named once |
+| `rsx.lisp` | the RSX's BAR0 at 0x280_0000_0000: the endian switch and PMC.ID ([ENVYTOOLS]), a command port, the other registers kept |
+| `rsxregs.lisp` | the names of the RSX registers LV1 uses, from [ENVYTOOLS] rnndb (NV40 family) |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
 | `be.lisp` | the Cell's own MMIO registers outside the SPEs and the IIC: storage, lookup, access, reserved places ([CBEREG] 1.3) |
 | `beregs.lisp` | the table of those registers from [CBEREG] 2, 4, 5, 7 to 11 (PPE privilege, IOC, MIC, TKM, EIB, BIC, pervasive), with the PS3's own values |
@@ -29,7 +31,7 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | `main.lisp` | the entry: options, boot, run, summary |
 
 Not described yet, in the order a run asks for them: the Southbridge at 0x240_0000_0000 (LV0's first accesses,
-at 0x240_00FF_F000 and 0x240_0008_E000: syscon, flash, storage, USB, Ethernet), the RSX. Each
+at 0x240_00FF_F000 and 0x240_0008_E000: syscon, flash, storage, USB, Ethernet), the RSX's own work (its FIFO, PGRAPH, the display), the devices (SATA, USB, Gelic, ENCDEC). Each
 real address that no unit answers is named in the log the first time it is used (`ps3: no unit at ...`).
 
 Firmware, keys and discs stay on the user's machine (CLAUDE.md, "No game or firmware content").
