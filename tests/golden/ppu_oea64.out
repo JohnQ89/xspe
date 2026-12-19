@@ -22,6 +22,8 @@ ok HDEC interrupt
 ok HDEC: pc at #x980
 ok HDEC: HSRR0 the next instruction
 ok HDEC: SRR0 untouched
+ok DEC after a time base write: within 2^20 below the value written
+ok HDEC after a time base write: within 2^20 below the value written
 ok slbmfee: ESID word with V
 ok slbmfev: VSID word
 ok slbmte: entry 3's ESID

@@ -224,7 +224,8 @@
 
 ;;; the time base and the decrementers (6.2 to 6.4): DEC and HDEC are 32-bit signed counters that
 ;;; count down from the value written at the time base's rate; the exception exists while the
-;;; value is negative (bit 31)
+;;; value is negative (bit 31). Their start points are in the host's count (ppu-timebase), as a
+;;; write of TBL or TBU moves the time base and not the decrementers (6.2.1, 6.3)
 (defmacro oea64-timebase () `(wrap 64 (+ (ppu-timebase) (ppu-tbo cpu))))
 (defmacro oea64-dec () `(wrap 32 (- (spr-ref +spr-dec+) (- (ppu-timebase) (ppu-dec-tb cpu)))))
 (defmacro oea64-hdec () `(wrap 32 (- (spr-ref +spr-hdec+) (- (ppu-timebase) (ppu-hdec-tb cpu)))))
@@ -342,9 +343,9 @@
            ((= ,n 9) (set-reg ctr ,v))
            ((= ,n 256) (set-reg vrsave (wrap 32 ,v)))
            ((= ,n +spr-dec+)
-            (setf (spr-ref +spr-dec+) (wrap 32 ,v) (ppu-dec-tb cpu) (oea64-timebase)))
+            (setf (spr-ref +spr-dec+) (wrap 32 ,v) (ppu-dec-tb cpu) (ppu-timebase)))
            ((= ,n +spr-hdec+)
-            (setf (spr-ref +spr-hdec+) (wrap 32 ,v) (ppu-hdec-tb cpu) (oea64-timebase)))
+            (setf (spr-ref +spr-hdec+) (wrap 32 ,v) (ppu-hdec-tb cpu) (ppu-timebase)))
            ((= ,n +spr-tbl-w+)
             (setf (ppu-tbo cpu) (wrap 64 (- (logior (logand (oea64-timebase) #xFFFFFFFF00000000) (wrap 32 ,v))
                                             (ppu-timebase)))))

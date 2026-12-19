@@ -103,6 +103,16 @@
   (expect "HDEC: HSRR0 the next instruction" (sp cpu 314) (+ *org* 16))
   (expect "HDEC: SRR0 untouched" (sp cpu 26) 0))
 
+;; a time base write (TBL, TBU: 6.2.1) moves neither decrementer: DEC and HDEC written 0x10000000
+;; after the time base is set to 0x80000000 read back that value less the ticks since (under 2^20)
+(let* ((cpu (run-hv '((li 3 0) (mtspr 285 3) (lis 3 #x8000) (mtspr 284 3) (lis 4 #x1000) (mtspr 22 4) (mtspr 310 4)
+                      (mfspr 5 22) (mfspr 6 310))
+                    nil)))
+  (expect "DEC after a time base write: within 2^20 below the value written"
+          (if (<= (- #x10000000 #x100000) (logand (gr cpu 5) #xFFFFFFFF) #x10000000) 1 0) 1)
+  (expect "HDEC after a time base write: within 2^20 below the value written"
+          (if (<= (- #x10000000 #x100000) (logand (gr cpu 6) #xFFFFFFFF) #x10000000) 1 0) 1))
+
 ;; SLB (4.11.3.1, Figures 32 to 34): slbmte writes the entry, slbmfee and slbmfev read it back
 (let ((cpu (run-hv '((lis 3 5) (ori 3 3 #x5100) (lis 4 #x1800) (ori 4 4 3)
                      (slbmte 3 4) (slbmfee 5 4) (slbmfev 6 4))
