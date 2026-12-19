@@ -872,22 +872,13 @@
           (push (cons key forms) *x86-control-forms*)
           forms)))
 
-  (defun x86-sample-bytes (key name)
-    "the bytes of form NAME of x86 description KEY with its register operands 0, a memory-only operand
-     [RAX], and no immediate: what glue.lisp's control and status goals take the fewest of"
-    (let ((buf (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
-          (f (isa.x86::find-x86-form name (isa.x86::x86-mode key))))
-      (cond ((not (eq key :x86))
-             (funcall (find-symbol "I386-EMIT" :isa.i386) buf 0 (isa.x86::x86f-index f) 0 0 0))
-            ;; a form whose r/m is memory only (LDMXCSR): its memory operand [RAX]
-            ((find 'isa.x86::mem (isa.x86:x86f-operands f) :key #'third)
-             (funcall (find-symbol "X86-EMIT-MEM" :isa.x86) buf 0 (isa.x86::x86f-index f) 0 0 16 1 0 0 0))
-            (t (funcall (find-symbol "X86-EMIT" :isa.x86) buf 0 (isa.x86::x86f-index f) 0 0 0 0)))))
+  (defun x86-encoded-bytes (key name)
+    (isa-insn-bytes (isa.x86::x86-mode-state (isa.x86::x86-mode key)) name))
 
   (defvar *x86-tile-bytes* (make-hash-table :test 'equal) "(key . op) -> X86-TILE-BYTES's answer")
 
   (defun x86-tile-bytes (key op)
-    "the bytes of tile operation OP of x86 description KEY (:x86, :i386) by its encoder (X86-SAMPLE-BYTES):
+    "the bytes of tile operation OP of x86 description KEY (:x86, :i386) from the ISA form lengths:
      of the form OP names, or of each form a compound operation names ((:mem f), (:cc producer
      consumer)); nil when OP names no form"
     (multiple-value-bind (v hit) (gethash (cons key op) *x86-tile-bytes*)
@@ -898,17 +889,17 @@
                   (labels ((walk (x)
                              (cond ((consp x) (walk (car x)) (walk (cdr x)))
                                    ((and x (symbolp x) (not (keywordp x)) (gethash x forms))
-                                    (setq n (+ (or n 0) (x86-sample-bytes key x)))))))
+                                    (setq n (+ (or n 0) (x86-encoded-bytes key x)))))))
                     (walk op))
                   n)))))
 
   (defun x86-64-control-forms () (x86-control-forms :x86))
-  (defun x86-64-form-bytes (name) (x86-sample-bytes :x86 name))
+  (defun x86-64-form-bytes (name) (x86-encoded-bytes :x86 name))
   (defun x86-64-tile-bytes (op) (x86-tile-bytes :x86 op))
   (defun i386-tile-bytes (op) (x86-tile-bytes :i386 op))
   (defun x86-64-abi-host () :x86-64)
   (defun i386-control-forms () (x86-control-forms :i386))
-  (defun i386-form-bytes (name) (x86-sample-bytes :i386 name))
+  (defun i386-form-bytes (name) (x86-encoded-bytes :i386 name))
   (defun i386-abi-host () :i386)
   (define-isel-host-entry :x86 :control-forms 'x86-64-control-forms)
   (define-isel-host-entry :x86 :form-bytes 'x86-64-form-bytes)

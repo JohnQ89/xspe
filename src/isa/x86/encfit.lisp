@@ -15,6 +15,44 @@
     `(ldb (byte ,width ,pos) ,word)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun x86-form-size (isa name &key (reg 0) (rm 0) base index (disp 0))
+    "Size of a form before emission. BASE selects memory, with the emitter's absent base/index
+     numbers. Unallocated forms use low registers and a zero displacement from register zero for memory-only operands.
+     Scale, vector source and immediate values do not change a selected form's field widths."
+    (let* ((mode (cdr (find isa *x86-modes* :key (lambda (pair) (x86-mode-state (cdr pair))))))
+           (e (x86f-enc (find-x86-form name mode)))
+           (wide (= (x86-mode-width mode) 64))
+           (none (if wide 16 8))
+           (mem (or base (= (x86e rmmem e) 1)))
+           (base (or base 0))
+           (indexed (and index (/= index none)))
+           (absent (= base none))
+           (modrm (x86e modrm e))
+           (extra (>= (x86e extra e) 256))
+           (rm-reg (and (not mem) (or (= (x86e plusr e) 1) (and (/= modrm 0) (not extra)))))
+           (extended (if mem (or (and (not absent) (>= base 8)) (and indexed (>= index 8)))
+                         (and rm-reg (>= rm 8))))
+           (map (x86e map e))
+           (evex (= (x86e evex e) 1))
+           (head
+             (cond (evex 4)
+                   ((= (x86e vex e) 1) (if (and (= map 1) (zerop (x86e vexw e)) (not extended)) 2 3))
+                   (t
+                    (let* ((limit (if (= (x86e byte e) 1) 4 8))
+                           (rex (and wide (or (= (x86e rexw e) 1) extended
+                                              (and (= modrm 9) (>= reg limit))
+                                              (and rm-reg (>= rm limit))))))
+                      (+ (x86e p66 e) (if (zerop (x86e rep e)) 0 1) (if rex 1 0) (min map 2))))))
+           (address
+             (if mem
+                 (+ (if (and (not (and wide absent)) (or indexed (= (logand base 7) 4))) 1 0)
+                    (cond (absent 4)
+                          ((and (zerop disp) (/= (logand base 7) 5)) 0)
+                          ((and (not evex) (<= -128 disp 127)) 1)
+                          (t 4)))
+                 0)))
+      (+ head 1 (if (or extra (/= modrm 0)) 1 0) address (x86e imm e) (x86e imm2 e))))
+
   (defun x86-pack-names (names)
     "NAMES (strings) as (words starts): their characters one after another, eight to a 64-bit word from its low
      byte up, and where each name starts, the end last"

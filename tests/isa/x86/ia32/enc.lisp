@@ -27,11 +27,16 @@
     (format t "FAIL ~A: got ~{~2,'0X~^ ~}, want ~{~2,'0X~^ ~}~%" what got want)))
 
 (defmacro emits (what form reg rm imm &rest bytes)
-  `(check ,what (bytes-of (i386-emit *buf* 0 (i386-form-index ,form) ,reg ,rm ,imm)) ',bytes))
+  `(let ((end (i386-emit *buf* 0 (i386-form-index ,form) ,reg ,rm ,imm)))
+     (unless (= end (isa-insn-bytes 'i386 ',form :reg ,reg :rm ,rm))
+       (error "encoded size mismatch: ~A" ,what))
+     (check ,what (bytes-of end) ',bytes)))
 
 (defmacro emits-mem (what form reg base index scale disp imm &rest bytes)
-  `(check ,what (bytes-of (i386-emit-mem *buf* 0 (i386-form-index ,form) ,reg ,base ,index ,scale ,disp ,imm))
-          ',bytes))
+  `(let ((end (i386-emit-mem *buf* 0 (i386-form-index ,form) ,reg ,base ,index ,scale ,disp ,imm)))
+     (unless (= end (isa-insn-bytes 'i386 ',form :reg ,reg :base ,base :index ,index :disp ,disp))
+       (error "encoded size mismatch: ~A" ,what))
+     (check ,what (bytes-of end) ',bytes)))
 
 (emits "add eax, ecx" add.r/m32.r32 1 0 0 #x01 #xC8)
 (emits "add dl, bh" add.r/m8.r8 7 2 0 #x00 #xFA)

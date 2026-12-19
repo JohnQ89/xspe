@@ -25,12 +25,17 @@
 
 ;; (emits "asm" form reg rm vvvv imm bytes...)
 (defmacro emits (what form reg rm vvvv imm &rest bytes)
-  `(check ,what (bytes-of (x86-emit *buf* 0 (x86-form-index ,form) ,reg ,rm ,vvvv ,imm)) ',bytes))
+  `(let ((end (x86-emit *buf* 0 (x86-form-index ,form) ,reg ,rm ,vvvv ,imm)))
+     (unless (= end (isa-insn-bytes 'x86 ',form :reg ,reg :rm ,rm))
+       (error "encoded size mismatch: ~A" ,what))
+     (check ,what (bytes-of end) ',bytes)))
 
 ;; (emits-mem "asm" form reg base index scale disp vvvv imm bytes...)
 (defmacro emits-mem (what form reg base index scale disp vvvv imm &rest bytes)
-  `(check ,what (bytes-of (x86-emit-mem *buf* 0 (x86-form-index ,form) ,reg ,base ,index ,scale ,disp ,vvvv ,imm))
-          ',bytes))
+  `(let ((end (x86-emit-mem *buf* 0 (x86-form-index ,form) ,reg ,base ,index ,scale ,disp ,vvvv ,imm)))
+     (unless (= end (isa-insn-bytes 'x86 ',form :reg ,reg :base ,base :index ,index :disp ,disp))
+       (error "encoded size mismatch: ~A" ,what))
+     (check ,what (bytes-of end) ',bytes)))
 
 (emits "add rax, rcx" add.r/m64.r64 1 0 0 0 #x48 #x01 #xC8)
 (emits "add edx, r9d" add.r/m32.r32 9 2 0 0 #x44 #x01 #xCA)
