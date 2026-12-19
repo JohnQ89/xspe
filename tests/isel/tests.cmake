@@ -777,6 +777,12 @@ xspe_eval_test(isel_vr4300mmx ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/
 # (mipsx86.lisp); the branches' conditions and the loads from RDRAM a block holds; every plan proved
 xspe_eval_test(isel_vr4300x86 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/vr4300x86.lisp)
+# VR4300 -> A64 (el0 baseline), an HLE build's: a guest register a host register (guest-mips.lisp); the
+# branches' conditions and the loads from RDRAM a block holds; every plan proved
+xspe_eval_test(isel_vr4300a64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr} ${XSPE_A64_EL0}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/vr4300a64.lisp)
+set_tests_properties(isel_vr4300a64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_vr4300a64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # R3000A -> x86-64 (the tests' znver4 and every feature), a PS1 build's: its loads through a machine's bus
 # (src/isa/mips/bus.lisp's flat one), a guest register a host register's low half (mipsx86.lisp); the branches'
 # conditions and the loads a block holds, their values in flight; every plan proved, each load's address error
@@ -904,6 +910,12 @@ xspe_eval_test(isel_allegrexx86 ${XSPE_CORE} ${isel_alxbus} ${XSPE_X86}
 xspe_mips_files(isel_rsp "vr4300;rsp" OFF)
 xspe_eval_test(isel_rspx86 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_rsp} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/rspx86.lisp)
+# The N64's RSP -> A64 (el0 baseline): each instruction with one GPR result, the conditions of the branches a
+# block holds, and the loads and stores of DMEM (a window, guest-mips.lisp); every plan proved
+xspe_eval_test(isel_rspa64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_rsp} ${XSPE_A64_EL0}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/rspa64.lisp)
+set_tests_properties(isel_rspa64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_rspa64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # The Allegrex (the PSP's CPU, a 32-bit MIPS with no load delay) -> IA-32 (i686), the R3000A's pair on its
 # description alone (allegrex, the flat memory): every covering sampled and proved, then the count of the
 # instructions the pair covers, per instruction set (mipssets.lisp)

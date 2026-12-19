@@ -112,6 +112,27 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_rsp_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_rsp_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_rsp_x86 OPTS --workers ${xspe_rec_workers})
+endif()
+# The N64 (VR4300 + RSP) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64, zero-file
+# mipsa64 auto-pair and auto-regmaps), verifying A64 decode and bit-exact execution through isa.a64
+xspe_mips_files(rec_n64_a64_mips "vr4300;rsp" ON)
+block(PROPAGATE rec_n64_a64_rec)
+    set(XSPE_LISP)
+    set(XSPE_HOST a64)
+    set(XSPE_MACHINE n64)
+    set(XSPE_MACHINE_INTERP OFF)
+    xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec a64 vr4300 mips)
+    include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
+    set(rec_n64_a64_rec ${XSPE_LISP})
+endblock()
+set(rec_n64_a64_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_a64_mips}
+    ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+    ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${rec_n64_a64_rec})
+xspe_lower_run(rec_n64_a64 rec_n64_a64 NO_ECL
+    ${rec_n64_a64_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64a64.lisp)
+set_tests_properties(rec_n64_a64 PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_n64_a64 OPTS --workers ${XSPE_CTIL_WORKERS})
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # The PS2's VU1 recompiled onto x86-64 (src/rec/vu.lisp, derived regmap) against its interpreter
 # (vudiff.lisp): random micro programs, the state, data memory and the cycles after each, in lockstep too; its
 # code in micro memory kept by content (lcode.lisp). The VU upper auto pair's plans are searched in parts ahead,
