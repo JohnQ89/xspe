@@ -862,7 +862,6 @@ that xcc links is a file of the app's data, which the app may not run
 | S1 | the form of the new system calls (a question to the maintainer) | |
 | R1 | the resolutes by xcc: `__thread` (the image's own), the inline assembly (`cmpxchg16b`, `monitorx` in `unix.c`, the thunk of `runtime.c`) as plans, the headers from the library | 1500 lines |
 | R2 | `cbcaot_lib`'s C by xcc, or no runtime at all once P1 is there | small |
-| N4 | a COFF writer, and an executable of Windows | 1000 lines of Lisp |
 | N5 | a Mach-O writer, and an executable of macOS | 1000 lines of Lisp |
 
 ### What is there
@@ -945,6 +944,16 @@ that xcc links is a file of the app's data, which the app may not run
   with missing `<...>` diagnosed, `xcc_ccline`); `-l`, `-L` and `.a` (the
   link); `@FILE` (the arguments in FILE, as ctil reads them,
   `cmake/rsp.cmake`).
+- Windows PE/COFF objects and PE32+ executables (`src/rec/coffout.lisp`,
+  `src/rec/peexe.lisp`, `tools/cbcaot/win64-x86.lisp`): `cbcaot --format=coff`
+  and `cbcaot_a64 --format=coff` emit x86-64 (`0x8664`, Win64 ABI) and ARM64
+  (`0xAA64`) relocatable `.obj` files (`xcc_cross_obj`, `rec_objout`), and
+  `--format=coff --exec OUT` writes Windows PE32+ executables (resolving
+  runtime symbols via PE Export Directory or COFF symbol table, patching
+  `CBCLINK1`, emitting `.aotrel` `IMAGE_REL_BASED_DIR64` base relocations for
+  `DYNAMIC_BASE`, shifting tight headers, and adding AArch64 long-branch
+  veneers past 128 MiB; `xcc -t x86_64-win64` forwards `--format=coff` to
+  `cbcaot`, `xcc_pe_exec`).
 - Refused by name, with the reason, each other flag: `-m...`, `-f...`,
   `-Wl,`, `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
   another language, the other `-W...` ... (`*refused*` in `main.lisp`), and

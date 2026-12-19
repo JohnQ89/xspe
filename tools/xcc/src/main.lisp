@@ -997,18 +997,27 @@
 (defun cc-link-exec (image out a64)
   "IMAGE to the executable OUT via cbcaot --exec (main.c's cc_link_exec) -> 1, or 0 after saying why"
   (declare (type (unsigned-byte 32) image out a64))
-  (let ((cb (if (= a64 1) (mn cbcaot-a64) (mn cbcaot))) (rt 0))
-    (declare (type (unsigned-byte 32) cb rt))
+  (let ((cb (if (= a64 1) (mn cbcaot-a64) (mn cbcaot)))
+        (win64 (if (= (mn tg) +tg-x86-64-win64+) 1 0))
+        (rt 0))
+    (declare (type (unsigned-byte 32) cb win64 rt))
     (when (= (st-length cb) 0)
       (let ((d (if (= a64 1) (st-setting "cbcaot-a64") (st-setting "cbcaot"))))
         (declare (type (unsigned-byte 32) d))
         (when (and (/= d 0) (st-exec-ok-p d)) (setq cb d))))
     (when (= (st-length cb) 0)
-      (let ((b (if (= a64 1) (cc-beside "cbcaot_a64") (cc-beside "cbcaot"))))
+      (let ((b (cond ((= a64 1) (cc-beside "cbcaot_a64"))
+                     ((/= (cc-beside "cbcaot") 0) (cc-beside "cbcaot"))
+                     (t (cc-beside "cbcaot.exe")))))
         (declare (type (unsigned-byte 32) b))
         (when (/= b 0)
           (setq cb b
-                rt (if (= a64 1) (cc-beside "cbcaot_exe_a64") (cc-beside "cbcaot_exe"))))))
+                rt (cond ((= a64 1) (cc-beside "cbcaot_exe_a64"))
+                         ((= win64 1)
+                          (let ((w (cc-beside "cbcaot_exe_win64.exe")))
+                            (declare (type (unsigned-byte 32) w))
+                            (if (/= w 0) w (cc-beside "cbcaot_exe.exe"))))
+                         (t (cc-beside "cbcaot_exe")))))))
     (when (and (= a64 1) (= (st-length cb) 0))
       (let ((b (cc-beside "libcbcaot_a64.so")))
         (declare (type (unsigned-byte 32) b))
@@ -1024,6 +1033,8 @@
     (let ((pos 0))
       (declare (type (unsigned-byte 32) pos))
       (setq pos (exec-arg-push pos cb))
+      (when (= win64 1)
+        (setq pos (exec-arg-push pos (st-lit "--format=coff"))))
       (when (= a64 0)
         (let ((b (st-begin)))
           (declare (type (unsigned-byte 32) b))
@@ -1213,9 +1224,9 @@
   (write-msg))
 
 (defun link-target-p (tg)
-  "is TG a target whose executables the link writes (main.c's cc_link_target): x86-64 or aarch64-aapcs"
+  "is TG a target whose executables the link writes (main.c's cc_link_target): x86-64 (SysV/Win64) or aarch64-aapcs"
   (declare (type (unsigned-byte 32) tg))
-  (or (= tg +tg-x86-64+) (= tg +tg-aarch64+)))
+  (or (= tg +tg-x86-64+) (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+)))
 
 (defun parse-os-name (h from)
   "OS name in string H from byte FROM -> 0 (none), 1 (linux), 2 (apple), 3 (win32), or #xFFFFFFFF"

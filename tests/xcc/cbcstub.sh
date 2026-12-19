@@ -9,7 +9,7 @@
 cpu=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
-	--march=* | --features=* | --mtune=*)
+	--format=* | --march=* | --features=* | --mtune=*)
 		cpu="$cpu$1
 "
 		shift

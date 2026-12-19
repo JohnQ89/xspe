@@ -341,6 +341,23 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cross_obj -P ${cc_t}/cross_obj.cmake)
     endif()
+    if(TARGET cbcaot)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            set(cc_pe_exec_args)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_pe_exec_args "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            if(NOT WIN32)
+                list(APPEND cc_pe_exec_args "-DSTUB=${cc_t}/cbcstub.sh")
+            endif()
+            add_test(NAME xcc_pe_exec
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    ${cc_pe_exec_args} -DPYTHON=${Python3_EXECUTABLE} -DCC=${CMAKE_C_COMPILER}
+                    -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_exec
+                    -P ${cc_t}/peexec.cmake)
+        endif()
+    endif()
     if(TARGET cbcaot_rv64)
         add_test(NAME xcc_rv64_obj
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>

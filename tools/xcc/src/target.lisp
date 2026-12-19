@@ -13,6 +13,7 @@
 
 (defconstant +ntargets+ #.(length *targets*))
 (defconstant +tg-x86-64+ #.(target-index-by-name "x86_64-sysv"))
+(defconstant +tg-x86-64-win64+ #.(target-index-by-name "x86_64-win64"))
 (defconstant +tg-aarch64+ #.(target-index-by-name "aarch64-aapcs"))
 (defconstant +tg-i386+ #.(target-index-by-name "i386-sysv"))
 
