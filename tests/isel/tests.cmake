@@ -42,6 +42,7 @@ xspe_eval_test(isel_ppu_floats ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu
     ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles}
     ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/ppufloats.lisp)
 xspe_eval_test(isel_ppu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/ppu.lisp)
+set_property(TEST isel_ppu APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 find_program(XSPE_SPIRV_VAL spirv-val)
 find_library(XSPE_VULKAN_LIB vulkan)
 # 6502 -> 6502: one description as guest and host (src/isel/m65.lisp,
@@ -136,6 +137,7 @@ xspe_eval_test(isel_fnplan ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${PROJ
 set(isel_ppcx86_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86})
 xspe_eval_test(isel_egraph ${isel_ppcx86_lisp} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/egraph.lisp)
 xspe_eval_test(isel_prove_multi ${isel_ppcx86_lisp} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/prove_multi.lisp)
+set_property(TEST isel_egraph isel_prove_multi APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 # architectural (undefined w) refinement soundness and PPU divw/mffs SAT proofs (#2439)
 add_test(NAME isel_undef_refine
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_undef_refine.rsp --eval ${xspe_ctil_cache_args}
@@ -199,6 +201,7 @@ set(spugrv_grv ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${
 xspe_eval_test(isel_spu ${XSPE_CORE} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${spugrv_grv} ${CMAKE_CURRENT_LIST_DIR}/spu.lisp)
 xspe_eval_test(isel_tile ${XSPE_CORE} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${spugrv_grv} ${CMAKE_CURRENT_LIST_DIR}/tile.lisp)
 xspe_eval_test(isel_prove ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${spugrv_grv} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/prove.lisp)
+set_property(TEST isel_prove APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 foreach(model exact unsafe)
     set(t isel_grvspv)
     if(model STREQUAL "unsafe")

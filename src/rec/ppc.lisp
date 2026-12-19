@@ -87,20 +87,22 @@
      in a block: a run loop that dispatches them itself (the loader's) then
      sees each one before it runs a block"
     (let ((hooks (list (find-symbol "LV2-SYSCALL" :isa.ppc) (find-symbol "HLE-TRAP" :isa.ppc))))
-      (some (lambda (w)
-              (let ((k (car w)))
-                (and (consp k) (eq (car k) :effect) (member (second k) hooks))))
-            (ppu-writes insn))))
+      (and (some (lambda (w)
+                   (let ((k (car w)))
+                     (and (consp k) (eq (car k) :effect) (member (second k) hooks))))
+                 (ppu-writes insn))
+           t)))
 
   (defun ppu-ends-block-p (insn)
     "does INSN (may) change the flow of control: write npc, or call the HLE?
      Ending blocks there only avoids translating dead code: any instruction
      that branches leaves the block at run time"
-    (or (ppu-hook-p insn)
-        (some (lambda (w)
-                (let ((k (car w)))
-                  (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
-              (ppu-writes insn)))))
+    (and (or (ppu-hook-p insn)
+             (some (lambda (w)
+                     (let ((k (car w)))
+                       (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
+                   (ppu-writes insn)))
+         t)))
 
 (defmacro ppu-step-body (fn)
   "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left

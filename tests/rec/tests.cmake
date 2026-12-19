@@ -544,6 +544,15 @@ xspe_eval_test(rec_place ${rec_lisp_place} ${rec_t}/place.lisp)
 xspe_search_fixture(rec_search_pinned TESTS rec_enc INPUT ${rec_lisp_pinned})
 # rec_place reads the GT 1030's GPU model in the generic one's place (above): its search is its own
 xspe_search_fixture(rec_search_place TESTS rec_place INPUT ${rec_lisp_place})
+foreach(_t rec_enc rec_place)
+    set_property(TEST ${_t} APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+endforeach()
+if(TEST rec_search_pinned)
+    set_property(TEST rec_search_pinned APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+endif()
+if(TEST rec_search_place)
+    set_property(TEST rec_search_place APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+endif()
 # the refusals below, on every host: the pinned selection in the build's mode (gen/build.lisp), whose warnings come
 # before them as they come before the kit's
 set(rec_lisp_pinned_mode ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86}
@@ -562,6 +571,12 @@ xspe_eval_test(rec_lcodemach ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share
 xspe_search_fixture(rec_search_pinned_mode TESTS rec_regmapmix rec_regmapvec rec_lcodemach
     INPUT ${rec_lisp_pinned_mode})
+foreach(_t rec_regmapmix rec_regmapvec rec_lcodemach)
+    set_property(TEST ${_t} APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+endforeach()
+if(TEST rec_search_pinned_mode)
+    set_property(TEST rec_search_pinned_mode APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
+endif()
 set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitx86.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genx86.lisp ${rec_core}/guest.lisp ${rec_t}/spuglue.lisp)

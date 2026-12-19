@@ -107,9 +107,9 @@
       (raise-cpu 0)
       (case rd
         ((3 5 9 11) (set-reg cop0 rd (wrap 32 (reg gpr rt))))
-        (7 (set-reg cop0 7 (logand (reg gpr rt) #xFF80F03F)))
-        (12 (set-reg cop0 12 (logand (reg gpr rt) #xF27FFF3F)))
-        (13 (set-reg cop0 13 (logior (logand (reg cop0 13) #xFFFFFCFF) (logand (reg gpr rt) #x300)))))))
+        (7 (set-reg cop0 rd (logand (reg gpr rt) #xFF80F03F)))
+        (12 (set-reg cop0 rd (logand (reg gpr rt) #xF27FFF3F)))
+        (13 (set-reg cop0 rd (logior (logand (reg cop0 13) #xFFFFFCFF) (logand (reg gpr rt) #x300)))))))
 
 ;; RFE: "bit2-3 are copied to bit0-1, and bit4-5 are copied to bit2-3, all
 ;; other bits (including bit4-5) are left unchanged"

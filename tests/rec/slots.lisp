@@ -58,7 +58,8 @@
 ;; ---- A64 --------------------------------------------------------------------------------------------------
 (defparameter *a64* 'isa.a64::a64)
 (check "a64 units (file first count bits)" (file-units *a64*)
-       '((:gpr 0 32 64) (:nzcv 32 1 4) (:vreg 33 32 128) (:fpcr 65 1 32) (:fpsr 66 1 32)))
+       '((:gpr 0 32 64) (:nzcv 32 1 4) (:vreg 33 32 128) (:fpcr 65 1 32) (:fpsr 66 1 32)
+         (:excl-on 67 1 1) (:excl-addr 68 1 64) (:excl-size 69 1 8) (:excl-lo 70 1 64) (:excl-hi 71 1 64)))
 (check "a64 q7" (regs-slots *a64* 'isa.a64::q 7) '((40 0 128)))
 (check "a64 d7" (regs-slots *a64* 'isa.a64::d 7) '((40 0 64)))
 (check "a64 s7" (regs-slots *a64* 'isa.a64::s 7) '((40 0 32)))

@@ -334,6 +334,12 @@ add_custom_target(isel_ppu_plans ALL DEPENDS ${isel_ppu_plans})
 # the tiles' file is another target's output: without this dependency, a parallel build runs its
 # command in both targets, and the two write the same file
 add_dependencies(isel_ppu_plans isel_x86_tiles)
+# ensure tests that read tests/ppcx86pl.lisp succeed even when ctest runs after a scoped build (e.g. ninja ctil)
+add_test(NAME isel_ppu_plans_build
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target isel_ppu_plans)
+set_tests_properties(isel_ppu_plans_build PROPERTIES
+    FIXTURES_SETUP isel_ppu_plans_fix
+    PROCESSORS ${XSPE_CTIL_WORKERS})
 function(xspe_eval_test name)
     ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
     if(XSPE_ECL_ORACLE)
@@ -1499,6 +1505,7 @@ if(at GREATER_EQUAL 0)
     set(all_lisp ${XSPE_LISP})
     list(INSERT all_lisp ${at} ${isel_ppu_plans})
     xspe_eval_test(all_areas ${all_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/all.lisp)
+    set_property(TEST all_areas APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 elseif(XSPE_MACHINE STREQUAL "ps3")
     message(STATUS "all_areas not registered: its golden expects the recompiler in the build (XSPE_HOST=${XSPE_HOST}, XSPE_MACHINE_INTERP=${XSPE_MACHINE_INTERP})")
 endif()
