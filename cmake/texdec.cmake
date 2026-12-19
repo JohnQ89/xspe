@@ -16,7 +16,7 @@ add_custom_command(OUTPUT ${XSPE_GRVSPV_PLANS}
     DEPENDS ctil ${_texdec_grvspv_in} ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     COMMENT "isel: grv's plans on SPIR-V"
     VERBATIM)
-add_custom_target(grvspv_plans DEPENDS ${XSPE_GRVSPV_PLANS})
+add_custom_target(texdec_grvspv_plans DEPENDS ${XSPE_GRVSPV_PLANS})
 
 set(_texdec_spv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${XSPE_GRVSPV_PLANS}
@@ -32,4 +32,4 @@ add_custom_command(OUTPUT ${XSPE_TEXDEC_SPV_LISP}
     COMMENT "present: compressed texture decoders (texdecg -> grvspv)"
     VERBATIM)
 add_custom_target(texdec_spv ALL DEPENDS ${XSPE_TEXDEC_SPV_LISP})
-add_dependencies(texdec_spv grvspv_plans)
+add_dependencies(texdec_spv texdec_grvspv_plans)

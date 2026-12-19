@@ -439,8 +439,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     # Serialize shared generated Lisp files (cmake/texdec.cmake) across targets so Unix Makefiles
     # never runs the grvspvpl.lisp / texdecspv.lisp custom commands concurrently for texdec_spv and kit
-    if(TARGET grvspv_plans AND "${XSPE_GRVSPV_PLANS}" IN_LIST kit_lisp)
-        add_dependencies(${XSPE_PREFIX} grvspv_plans)
+    if(TARGET texdec_grvspv_plans AND "${XSPE_GRVSPV_PLANS}" IN_LIST kit_lisp)
+        add_dependencies(${XSPE_PREFIX} texdec_grvspv_plans)
     endif()
     if(TARGET texdec_spv AND "${XSPE_TEXDEC_SPV_LISP}" IN_LIST kit_lisp)
         add_dependencies(${XSPE_PREFIX} texdec_spv)
