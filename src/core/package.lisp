@@ -114,6 +114,10 @@
     #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-widen #:texfmt-pack-rgb565 #:texfmt-pack-555-to-565
     #:texfmt-pack-rgba5551 #:texfmt-pack-abgr1555 #:texfmt-rgb565-to-rgba5551 #:texfmt-rgb565-to-abgr1555
     #:texfmt-pack-rgb888 #:texfmt-555-to-rgb24 #:texfmt-f16-f32-bits
+    #:texfmt-rgba5551-to-rgba8 #:texfmt-rgba5551-to-rgba8-x2 #:texfmt-rgb565-to-rgba8 #:texfmt-rgb565-to-rgba8-x2
+    #:texfmt-rgb565-to-rgba5551-x4 #:texfmt-bgra8-to-rgba8-x2 #:texfmt-argb8-be-to-rgba8-x2
+    #:texfmt-convert-rgba5551-rgba8 #:texfmt-convert-rgb565-rgba8 #:texfmt-convert-bgra8-rgba8
+    #:texfmt-convert-argb8-be-rgba8 #:texfmt-convert-rgb565-rgba5551 #:texfmt-deswizzle-morton-2d
     #:texfmt-f24-f32-bits #:texfmt-f32-unorm #:texfmt-uf-f32-bits #:texfmt-f32-uf #:texfmt-load-form #:texfmt-store-form #:texfmt-store-kind-form #:define-texfmt-texel
     #:defcodec-const #:defcodec-table #:defcodec-fn #:*codec-consts* #:*codec-tables* #:*codec-fns*
     #:bc1-texel #:bc2-texel #:bc2-texel-words #:bc3-texel #:bc3-texel-words #:bc4-unorm-texel #:bc4-snorm-texel #:bc5-unorm-texel #:bc5-snorm-texel #:bc6h-uf16-texel #:bc6h-sf16-texel #:bc6h-texel-words #:*bc6-px* #:bc7-texel #:e5b9g9r9-texel #:e5b9g9r9-texel-words #:astc-texel #:+astc-error-rgba+ #:etc2-rgb-texel #:etc2-rgb-a1-texel #:etc2-rgba-texel #:eac-r11-unorm-texel #:eac-r11-snorm-texel #:eac-rg11-unorm-texel #:eac-rg11-snorm-texel #:*texfmt-codec-decodes* #:texfmt-codec-decode #:texfmt-decode-texfmt #:texfmt-texel #:texfmt-texel-p #:texfmt-texel-bytes #:texfmt-morton-2d #:texfmt-morton-3d #:texfmt-gs-addr32 #:texfmt-gs-addr16 #:texfmt-gs-addr8 #:texfmt-gs-addr4 #:texfmt-field-bits #:texfmt-fits

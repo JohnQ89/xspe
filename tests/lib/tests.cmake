@@ -333,3 +333,7 @@ foreach(chip opl2 opl3 spkr)
 endforeach()
 # run-until-frame-end (src/lib/sched.lisp): frame completion, insn/frame limits, and preserving fault/exit stop codes
 xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sched.lisp)
+# Optimized texfmt, surface (standard-tile + 64B x 8 GOB), and picture paths: bit-exact parity, evaluated and lowered
+set(lib_texfmt_opt ${XSPE_CORE} ${XSPE_CORE_CODEC} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/texfmt_opt.lisp)
+xspe_eval_test(lib_texfmt_opt ${lib_texfmt_opt} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_texfmt_opt lib_texfmt_opt ${lib_texfmt_opt})
