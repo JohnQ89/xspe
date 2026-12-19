@@ -131,6 +131,22 @@ int abs(int x) { return x < 0 ? -x : x; }
 long labs(long x) { return x < 0 ? -x : x; }
 long long llabs(long long x) { return x < 0 ? -x : x; }
 
+/* linear congruential PRNG ([C23] 7.24.2): seed starts at 1, period 2^64, 31-bit non-negative result */
+static unsigned long long g_rand_seed = 1;
+
+void
+srand(unsigned s)
+{
+	g_rand_seed = s;
+}
+
+int
+rand(void)
+{
+	g_rand_seed = g_rand_seed * 6364136223846793005ULL + 1ULL;
+	return (int)((g_rand_seed >> 33) & (unsigned long long)RAND_MAX);
+}
+
 /* ---- qsort: stable, in place ----
  *
  * A merge sort that merges in place by rotations (SymMerge, Kim and Kutzner

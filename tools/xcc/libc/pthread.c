@@ -140,3 +140,83 @@ pthread_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void))
 {
 	return __xcc_atfork(prepare, parent, child);
 }
+
+/* single-thread thread-specific data keys ([POSIX] pthread_key_create) */
+#define PTHREAD_KEYS_MAX 128
+
+static struct {
+	unsigned char used[PTHREAD_KEYS_MAX];
+	void *val[PTHREAD_KEYS_MAX];
+	void (*dtor[PTHREAD_KEYS_MAX])(void *);
+} g_keys;
+
+int pthread_key_create(pthread_key_t *key, void (*dtor)(void *));
+int pthread_key_delete(pthread_key_t key);
+void *pthread_getspecific(pthread_key_t key);
+int pthread_setspecific(pthread_key_t key, const void *val);
+
+int
+pthread_key_create(pthread_key_t *key, void (*dtor)(void *))
+{
+	unsigned i;
+
+	for (i = 0; i < PTHREAD_KEYS_MAX; i++) {
+		if (!g_keys.used[i]) {
+			g_keys.used[i] = 1;
+			g_keys.val[i] = NULL;
+			g_keys.dtor[i] = dtor;
+			*key = (pthread_key_t)i;
+			return 0;
+		}
+	}
+	return EAGAIN;
+}
+
+int
+pthread_key_delete(pthread_key_t key)
+{
+	if (key >= PTHREAD_KEYS_MAX || !g_keys.used[key])
+		return EINVAL;
+	g_keys.used[key] = 0;
+	g_keys.val[key] = NULL;
+	g_keys.dtor[key] = NULL;
+	return 0;
+}
+
+void *
+pthread_getspecific(pthread_key_t key)
+{
+	if (key >= PTHREAD_KEYS_MAX || !g_keys.used[key])
+		return NULL;
+	return g_keys.val[key];
+}
+
+int
+pthread_setspecific(pthread_key_t key, const void *val)
+{
+	if (key >= PTHREAD_KEYS_MAX || !g_keys.used[key])
+		return EINVAL;
+	g_keys.val[key] = (void *)val;
+	return 0;
+}
+
+/* condition variable attributes ([POSIX] pthread_condattr_init) */
+int pthread_condattr_init(pthread_condattr_t *a);
+int pthread_condattr_destroy(pthread_condattr_t *a);
+int pthread_condattr_setclock(pthread_condattr_t *a, clockid_t c);
+
+int pthread_condattr_init(pthread_condattr_t *a) { memset(a, 0, sizeof *a); return 0; }
+int pthread_condattr_destroy(pthread_condattr_t *a) { (void)a; return 0; }
+
+int
+pthread_condattr_setclock(pthread_condattr_t *a, clockid_t c)
+{
+	if (c != CLOCK_REALTIME && c != CLOCK_MONOTONIC)
+		return EINVAL;
+	a->__size[0] = (char)c;
+	return 0;
+}
+
+/* single-thread yield: no other runnable thread in this image */
+int sched_yield(void);
+int sched_yield(void) { return 0; }

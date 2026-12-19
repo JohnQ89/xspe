@@ -31,6 +31,7 @@
 #define F_UNBUF 16	/* no buffer: stderr */
 #define F_APPEND 32
 #define F_FREE 64	/* the FILE is malloc's (fopen), not a static one */
+#define F_LINEBUF 128	/* _IOLBF: flush on newline */
 
 struct __FILE {
 	int fd, flags;
@@ -122,6 +123,7 @@ static int
 put(FILE *f, const void *p, size_t n)
 {
 	const unsigned char *b = p;
+	int has_nl;
 
 	hook();
 	if (!(f->flags & F_WRITE)) {
@@ -129,6 +131,7 @@ put(FILE *f, const void *p, size_t n)
 		errno = EBADF;
 		return EOF;
 	}
+	has_nl = (f->flags & F_LINEBUF) && memchr(b, '\n', n) != NULL;
 	if (!f->writing) {
 		fflush(f);
 		f->writing = 1;
@@ -145,7 +148,7 @@ put(FILE *f, const void *p, size_t n)
 			return EOF;
 		f->writing = 1;
 	}
-	if (f->flags & F_UNBUF)
+	if ((f->flags & F_UNBUF) || has_nl)
 		return drain(f);
 	return 0;
 }
@@ -255,12 +258,10 @@ fread(void *restrict p, size_t s, size_t n, FILE *restrict f)
 }
 
 /* "r", "w", "a", each with "+" and "b" (which changes nothing) */
-FILE *
-fopen(const char *restrict p, const char *restrict m)
+static int
+parse_mode(const char *m, int *flags_out, int *oflags_out)
 {
-	int flags, oflags, i;
-	long long fd;
-	FILE *f;
+	int flags, oflags;
 
 	switch (m[0]) {
 	case 'r': flags = F_READ; oflags = 0; break;
@@ -268,12 +269,26 @@ fopen(const char *restrict p, const char *restrict m)
 	case 'a': flags = F_WRITE | F_APPEND; oflags = 1 | 0x40 | 0x400; break;
 	default:
 		errno = EINVAL;
-		return NULL;
+		return -1;
 	}
 	if (strchr(m, '+')) {
 		flags |= F_READ | F_WRITE;
 		oflags = (oflags & ~3) | 2;
 	}
+	*flags_out = flags;
+	*oflags_out = oflags;
+	return 0;
+}
+
+FILE *
+fopen(const char *restrict p, const char *restrict m)
+{
+	int flags, oflags, i;
+	long long fd;
+	FILE *f;
+
+	if (parse_mode(m, &flags, &oflags) < 0)
+		return NULL;
 	for (i = 0; i < OPEN_MAX && g_open[i]; i++)
 		;
 	if (i == OPEN_MAX) {
@@ -291,6 +306,60 @@ fopen(const char *restrict p, const char *restrict m)
 	f->fd = (int)fd;
 	f->flags = flags | F_FREE;
 	g_open[i] = f;
+	return f;
+}
+
+FILE *
+fdopen(int fd, const char *m)
+{
+	int flags, oflags, i;
+	FILE *f;
+
+	if (fd < 0) {
+		errno = EBADF;
+		return NULL;
+	}
+	if (parse_mode(m, &flags, &oflags) < 0)
+		return NULL;
+	for (i = 0; i < OPEN_MAX && g_open[i]; i++)
+		;
+	if (i == OPEN_MAX) {
+		errno = EMFILE;
+		return NULL;
+	}
+	f = calloc(1, sizeof *f);
+	if (f == NULL)
+		return NULL;
+	f->fd = fd;
+	f->flags = flags | F_FREE;
+	g_open[i] = f;
+	return f;
+}
+
+FILE *
+freopen(const char *restrict p, const char *restrict m, FILE *restrict f)
+{
+	int flags, oflags, keep;
+	long long fd;
+
+	fflush(f);
+	if (f->fd >= 0)
+		__xcc_sys(XCC_SYS_CLOSE, f->fd, 0, 0, 0, 0, 0);
+	f->fd = -1;
+	f->writing = 0;
+	f->pos = f->len = 0;
+	if (p == NULL) {
+		errno = ENOSYS;
+		return NULL;
+	}
+	if (parse_mode(m, &flags, &oflags) < 0)
+		return NULL;
+	fd = sys_err(__xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)p, oflags, 0666, 0, 0, 0));
+	if (fd < 0)
+		return NULL;
+	keep = f->flags & F_FREE;
+	f->fd = (int)fd;
+	f->flags = flags | keep;
 	return f;
 }
 
@@ -341,6 +410,35 @@ int feof(FILE *f) { return (f->flags & F_EOF) != 0; }
 int ferror(FILE *f) { return (f->flags & F_ERR) != 0; }
 void clearerr(FILE *f) { f->flags &= ~(F_EOF | F_ERR); }
 int fileno(FILE *f) { return f->fd; }
+
+int
+setvbuf(FILE *restrict f, char *restrict b, int m, size_t n)
+{
+	(void)b, (void)n;
+	if (m != _IOFBF && m != _IOLBF && m != _IONBF) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (fflush(f) == EOF)
+		return -1;
+	f->flags &= ~(F_UNBUF | F_LINEBUF);
+	if (m == _IONBF)
+		f->flags |= F_UNBUF;
+	else if (m == _IOLBF)
+		f->flags |= F_LINEBUF;
+	return 0;
+}
+
+void
+perror(const char *s)
+{
+	int e = errno;
+
+	if (s && *s)
+		fprintf(stderr, "%s: %s\n", s, strerror(e));
+	else
+		fprintf(stderr, "%s\n", strerror(e));
+}
 
 int
 remove(const char *p)

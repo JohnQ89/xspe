@@ -174,13 +174,24 @@ unlink(const char *p)
 	return (int)sys_ret(__xcc_sys(XCC_SYS_UNLINK, (long long)(uintptr_t)p, 0, 0, 0, 0, 0));
 }
 
-#define ENV_MAX 64
+#define ENV_MAX 256
 
-/* each name asked, its value kept: the pointer getenv gives stays valid */
+/* each name asked or set, its value kept (NULL value marks an unset name so getenv does not re-read the host) */
 static struct {
 	char *name[ENV_MAX], *value[ENV_MAX];
 	int n;
 } g_env;
+
+static int
+env_find(const char *name)
+{
+	int i;
+
+	for (i = 0; i < g_env.n; i++)
+		if (strcmp(g_env.name[i], name) == 0)
+			return i;
+	return -1;
+}
 
 char *
 getenv(const char *name)
@@ -189,15 +200,19 @@ getenv(const char *name)
 	char *v;
 	int i;
 
-	for (i = 0; i < g_env.n; i++)
-		if (strcmp(g_env.name[i], name) == 0)
-			return g_env.value[i];
+	if (name == NULL)
+		return NULL;
+	i = env_find(name);
+	if (i >= 0)
+		return g_env.value[i];
 	len = __xcc_sys(XCC_SYS_ENV, (long long)(uintptr_t)name, 0, 0, 0, 0, 0);
 	if (len < 0)
 		return NULL;
 	v = malloc((size_t)len + 1);
-	if (v == NULL || __xcc_sys(XCC_SYS_ENV, (long long)(uintptr_t)name, (long long)(uintptr_t)v, len + 1, 0, 0, 0) != len)
+	if (v == NULL || __xcc_sys(XCC_SYS_ENV, (long long)(uintptr_t)name, (long long)(uintptr_t)v, len + 1, 0, 0, 0) != len) {
+		free(v);
 		return NULL;
+	}
 	if (g_env.n < ENV_MAX) {
 		g_env.name[g_env.n] = malloc(strlen(name) + 1);
 		if (g_env.name[g_env.n]) {
@@ -206,4 +221,83 @@ getenv(const char *name)
 		}
 	}
 	return v;
+}
+
+int
+setenv(const char *name, const char *v, int over)
+{
+	char *nv, *nn;
+	int i;
+
+	if (name == NULL || *name == 0 || strchr(name, '=') != NULL || v == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	i = env_find(name);
+	if (i < 0 && !over) {
+		if (getenv(name) != NULL)
+			return 0;
+		i = env_find(name);
+	}
+	if (i >= 0) {
+		if (!over && g_env.value[i] != NULL)
+			return 0;
+		nv = malloc(strlen(v) + 1);
+		if (nv == NULL) {
+			errno = ENOMEM;
+			return -1;
+		}
+		strcpy(nv, v);
+		free(g_env.value[i]);
+		g_env.value[i] = nv;
+		return 0;
+	}
+	if (g_env.n == ENV_MAX) {
+		errno = ENOMEM;
+		return -1;
+	}
+	nn = malloc(strlen(name) + 1);
+	nv = malloc(strlen(v) + 1);
+	if (nn == NULL || nv == NULL) {
+		free(nn);
+		free(nv);
+		errno = ENOMEM;
+		return -1;
+	}
+	strcpy(nn, name);
+	strcpy(nv, v);
+	g_env.name[g_env.n] = nn;
+	g_env.value[g_env.n++] = nv;
+	return 0;
+}
+
+int
+unsetenv(const char *name)
+{
+	char *nn;
+	int i;
+
+	if (name == NULL || *name == 0 || strchr(name, '=') != NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	i = env_find(name);
+	if (i >= 0) {
+		free(g_env.value[i]);
+		g_env.value[i] = NULL;
+		return 0;
+	}
+	if (g_env.n == ENV_MAX) {
+		errno = ENOMEM;
+		return -1;
+	}
+	nn = malloc(strlen(name) + 1);
+	if (nn == NULL) {
+		errno = ENOMEM;
+		return -1;
+	}
+	strcpy(nn, name);
+	g_env.name[g_env.n] = nn;
+	g_env.value[g_env.n++] = NULL;
+	return 0;
 }

@@ -111,7 +111,7 @@
   ;; the host table: each name, its signature's place in SIGS (a 0 after it); its place in the data
   (nhost) (hostoff) (hostname +hosts-cap+) (hostsig +hosts-cap+) (nsigs) (sigs +sigs-cap+ (unsigned-byte 8))
   ;; the data, the zeroed data after the image, the thread blocks
-  (ndata) (ndata-fixed) (nbss) (data +data-cap+ (unsigned-byte 8))
+  (ndata) (ndata-fixed) (dataalign) (nbss) (data +data-cap+ (unsigned-byte 8))
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
   (host-const) (tls-const)
   (nctor) (ctoroff) (ctor-unit +ctors-cap+) (ctor-sym +ctors-cap+)

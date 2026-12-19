@@ -25,7 +25,7 @@
   ;; tag, + 1; PREV: each binding's earlier one + 1
   (nsc) (sc-name +scopes-cap+) (sc-sym +scopes-cap+) (sc-tag +scopes-cap+ (unsigned-byte 8))
   (sc-prev +scopes-cap+) (sc-head +sc-head-cap+)
-  (depth) (fn-sym) (ctor) (inl nil (unsigned-byte 8)) (attr nil (unsigned-byte 8))
+  (depth) (fn-sym) (ctor) (inl nil (unsigned-byte 8)) (attr nil (unsigned-byte 8)) (align)
   (pattr +params-max+ (unsigned-byte 8))
   (nlbuf) (lbuf +lbuf-cap+)
   ;; what parse.c keeps on its stack across a recursion: a struct's fields, a parameter list's types
@@ -285,6 +285,23 @@
       (when (or (nis "noreturn") (nis "_Noreturn")) (setf (ps attr) (logior (ps attr) +cs-attr-noreturn+)))
       (cond
         ((attr-name-is-kept id from n))
+        ((nis "aligned")
+         ;; aligned(N) or aligned (default 16): a positive power-of-two byte alignment up to 65536
+         (let ((al 16))
+           (declare (type (unsigned-byte 32) al))
+           (when (is-at (+ i 1) "(")
+             (let ((v 0))
+               (declare (type (unsigned-byte 64) v))
+               (when (and (= (tkk (+ i 2)) +ck-num+) (is-at (+ i 3) ")")
+                          (= (num-text-n (+ (ps tb0) i 2) 32) 1))
+                 (let ((u (num-scan)))
+                   (declare (type (unsigned-byte 64) u))
+                   (when (and (= (cx nend) (cx nbuf)) (> u 0) (<= u 65536) (= (logand u (- u 1)) 0))
+                     (setq v u))))
+               (if (= v 0)
+                   (perr "aligned takes a power-of-two byte alignment up to 65536, not " (:tx (+ i 2)))
+                   (setq al (ldb (byte 32 0) v)))))
+           (when (> al (ps align)) (setf (ps align) al))))
         ((nis "constructor")
          ;; constructor(N): N from 0 to 65535, earlier for a lower N, and before every constructor without one
          (let ((prio -1))

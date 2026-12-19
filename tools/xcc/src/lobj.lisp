@@ -59,6 +59,14 @@
 
 ;;; ---- the data -------------------------------------------------------------------------------------------
 
+(defun sym-align (s)
+  "the alignment of symbol S: its type's alignment, or its _Alignas / aligned attribute when larger"
+  (declare (type (unsigned-byte 32) s))
+  (let ((a (ct align (ct-unqual (sy ty s)))) (sa (sy align s)))
+    (declare (type (unsigned-byte 32) a sa))
+    (when (= a 0) (setq a 1))
+    (if (> sa a) sa a)))
+
 (defun data-room (size al)
   "SIZE bytes of the data, aligned to AL -> their place"
   (declare (type (unsigned-byte 32) size al))
@@ -66,6 +74,10 @@
       0
       (let ((at (round-up (lw ndata) al)))
         (declare (type (unsigned-byte 64) at))
+        (when (> al 4096)
+          (lrefuse "aligned to " (:udec al) " bytes, above the 4096 of a page")
+          (return-from data-room 0))
+        (when (> al (lw dataalign)) (setf (lw dataalign) al))
         (if (> (+ at size) +data-cap+)
             (progn (lw-full) 0)
             (progn (setf (lw ndata) (+ at size)) at)))))
@@ -73,9 +85,8 @@
 (defun data-alloc (s)
   "the place of the object S with static storage: the data, or the zeroed data when nothing initialises it"
   (declare (type (unsigned-byte 32) s))
-  (let* ((t0 (sy ty s)) (size (objsize t0 "an object")) (al (ct align (ct-unqual t0))))
+  (let* ((t0 (sy ty s)) (size (objsize t0 "an object")) (al (sym-align s)))
     (declare (type (unsigned-byte 32) t0 size al))
-    (when (= al 0) (setq al 1))
     (unless (lw-ok) (return-from data-alloc 0))
     (if (= (lw hasinit s) 0)
         (let ((at (round-up (lw nbss) al)))
@@ -196,7 +207,7 @@
                             (or (= (sy stclass i) +st-static+)
                                 (not (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i)))))
                    (setf (lw fname) (+ (sy name i) 1))
-                   (let ((size (objsize t0 "a thread-local object")) (al (ct align (ct-unqual t0))))
+                   (let ((size (objsize t0 "a thread-local object")) (al (sym-align i)))
                      (declare (type (unsigned-byte 32) size al))
                      (unless (lw-ok) (return-from tls-layout 0))
                      (when (> al 64)

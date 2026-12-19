@@ -669,7 +669,7 @@
           (lw host) (if (/= (logand flags +lower-host+) 0) 1 0)
           (lw code-page) (if (/= (logand flags (logior +lower-host+ +lower-code-page+)) 0) 1 0)
           (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
-          (lw nw) 0 (lw codewords) 0 (lw nlab) 0 (lw ndata) 0 (lw ndata-fixed) 0 (lw nbss) 0 (lw ntinit) 0
+          (lw nw) 0 (lw codewords) 0 (lw nlab) 0 (lw ndata) 0 (lw ndata-fixed) 0 (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0
           (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw host-const) 0 (lw tls-const) 0 (lw nctor) 0
           (lw ctoroff) 0 (lw fi) 0 (lw big-new) 0 (lw nregsym) 0 (lw nkept) 0 (lw ngoto) 0 (lw gfirst) 0
           (lw nbrk) 0 (lw ncnt) 0 (lw db) 0 (lw ninl) 0 (lw nisym) 0 (lw nfstart) 0 (lw nisy) 0 (lw nls) 0
@@ -737,9 +737,11 @@
                    (when (= (lw pass) 1)
                      ;; with --native and in the link the data starts on the page after the code's last, so
                      ;; that an ahead-of-time runtime can make the code's pages executable apart from the data's
-                     ;; (tools/cbcaot/runtime.c)
-                     (setf (lw codewords) (if (= (lw code-page) 1) (* (ceiling (lw nw) 512) 512) (lw nw))
-                           (lw ndata-fixed) (lw ndata)))
+                     ;; (tools/cbcaot/runtime.c); otherwise round up only when an object asks for alignment > 8
+                     (let ((aw (if (> (lw dataalign) 8) (ceiling (lw dataalign) 8) 1)))
+                       (declare (type (unsigned-byte 32) aw))
+                       (setf (lw codewords) (if (= (lw code-page) 1) (* (ceiling (lw nw) 512) 512) (* (ceiling (lw nw) aw) aw))
+                             (lw ndata-fixed) (lw ndata))))
                    (setf (lw pass) (+ (lw pass) 1)))))
     (when (/= (lw ndata) (lw ndata-fixed))
       (lrefuse "the data grew in the second pass: " (:udec (lw ndata)) " bytes, " (:udec (lw ndata-fixed))

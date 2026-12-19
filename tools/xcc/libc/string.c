@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 
 void *
 memcpy(void *restrict d, const void *restrict s, size_t n)
@@ -307,4 +308,69 @@ strerror(int e)
 		unknown[i++] = digits[--n];
 	unknown[i] = 0;
 	return unknown;
+}
+
+int
+strcoll(const char *a, const char *b)
+{
+	return strcmp(a, b);
+}
+
+static int
+ascii_lower(unsigned char c)
+{
+	return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+}
+
+int
+strcasecmp(const char *a, const char *b)
+{
+	for (;; a++, b++) {
+		int ca = ascii_lower((unsigned char)*a);
+		int cb = ascii_lower((unsigned char)*b);
+
+		if (ca != cb || ca == 0)
+			return ca - cb;
+	}
+}
+
+int
+strncasecmp(const char *a, const char *b, size_t n)
+{
+	for (; n > 0; n--, a++, b++) {
+		int ca = ascii_lower((unsigned char)*a);
+		int cb = ascii_lower((unsigned char)*b);
+
+		if (ca != cb || ca == 0)
+			return ca - cb;
+	}
+	return 0;
+}
+
+char *
+strcasestr(const char *h, const char *n)
+{
+	size_t nn = strlen(n);
+
+	if (nn == 0)
+		return (char *)h;
+	for (; *h; h++)
+		if (strncasecmp(h, n, nn) == 0)
+			return (char *)h;
+	return NULL;
+}
+
+int
+ffs(int i)
+{
+	unsigned u = (unsigned)i;
+	int bit = 1;
+
+	if (u == 0)
+		return 0;
+	while ((u & 1u) == 0) {
+		u >>= 1;
+		bit++;
+	}
+	return bit;
 }
