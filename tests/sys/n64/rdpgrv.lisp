@@ -1,0 +1,249 @@
+;;;; rdpgrv.lisp - host-neutral N64 RDP -> core:grv presenter tests: grv graphs, TMEM decode, swraster parity.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.rdp)
+
+(defconstant +rg-test-fb+ #x10000)
+(defconstant +rg-test-zb+ #x20000)
+(defconstant +rg-test-tex+ #x30000)
+(defconstant +rg-test-tlut+ #x34000)
+(defconstant +rg-test-w+ 64)
+(defconstant +rg-test-h+ 64)
+
+(declaim (type (simple-array u16 (4096)) *ref-fb*))
+(defvar *ref-fb* (make-array 4096 :element-type 'u16 :initial-element 0))
+
+(defun rg-test-rgba5551 (r g b a)
+  (declare (type u8 r g b a))
+  (logior (ash (logand r 31) 11) (ash (logand g 31) 6) (ash (logand b 31) 1) (logand a 1)))
+
+(defun rg-test-fb-diff (what max-ch-err)
+  "compare 64x64 RGBA5551 framebuffer at +RG-TEST-FB+ against *REF-FB* within MAX-CH-ERR 5-bit steps"
+  (declare (type string what) (type u32 max-ch-err))
+  (let ((bad 0) (worst 0))
+    (declare (type u32 bad worst))
+    (dotimes (i (* +rg-test-w+ +rg-test-h+))
+      (let* ((got (mem-read 16 (+ +rg-test-fb+ (* 2 i))))
+             (want (aref *ref-fb* i))
+             (dr (abs (- (ldb (byte 5 11) got) (ldb (byte 5 11) want))))
+             (dg (abs (- (ldb (byte 5 6) got) (ldb (byte 5 6) want))))
+             (db (abs (- (ldb (byte 5 1) got) (ldb (byte 5 1) want))))
+             (e (max dr (max dg db))))
+        (declare (type u16 got want) (type u32 dr dg db e))
+        (when (> e worst) (setq worst e))
+        (when (> e max-ch-err) (setq bad (+ bad 1)))))
+    (unless (= bad 0)
+      (setq *bad* (+ *bad* 1))
+      (host-write-string "BAD ") (host-write-string what)
+      (host-write-string " bad-pixels=") (host-write-udec bad)
+      (host-write-string " worst-5bit-err=") (host-write-udec worst)
+      (host-newline)))
+  nil)
+
+(defun rg-test-snapshot-ref ()
+  (dotimes (i (* +rg-test-w+ +rg-test-h+))
+    (setf (aref *ref-fb* i) (mem-read 16 (+ +rg-test-fb+ (* 2 i)))))
+  nil)
+
+(defun rg-test-init-rdp (rdp paired)
+  (declare (type rdp rdp) (type u8 paired))
+  (rdp-reset rdp)
+  (setf (rdp-rdram-size rdp) #x800000)
+  (clear-mem rdp +rg-test-fb+ (* 2 +rg-test-w+ +rg-test-h+))
+  (clear-mem rdp +rg-test-zb+ (* 2 +rg-test-w+ +rg-test-h+))
+  (if (= paired 1)
+      (sys.n64.rdpgrv:rg-install rdp)
+      (setf (rdp-pair rdp) 0))
+  nil)
+
+;;; ---- 1. core:grv fragment graph emission tests ---------------------------------------------------
+
+(defun test-grv-graphs ()
+  (let ((banks (make-array 4096 :element-type 'u32 :initial-element 0)))
+    (declare (type (simple-array u32 (4096)) banks))
+    ;; Test 1a: solid fill shader
+    (setq sys.n64.rdpgrv::*rg-fp-combine* 0
+          sys.n64.rdpgrv::*rg-fp-flags* sys.n64.rdpgrv::+rg-f-solid+
+          sys.n64.rdpgrv::*rg-fp-hash* (sys.n64.rdpgrv::rg-fp-compute-hash 0 sys.n64.rdpgrv::+rg-f-solid+))
+    (check "grv-solid-ok" (present::present-grv-fp-graph) 1)
+    (check "grv-solid-live" (if (> (grv-dead) 0) 1 0) 1)
+    (grv-uniform)
+    (check "grv-solid-full" *grv-full* 0)
+    (let ((h-solid (present::present-grv-fp-hash)))
+      (declare (type u64 h-solid))
+      ;; Test 1b: 1-cycle shaded + prim modulate: (SHADE - 0) * PRIM + 0
+      (let* ((cm (ldb (byte 56 0) (c-combine 4 15 3 7 4 7 3 7)))
+             (fl 0)
+             (h-sh (sys.n64.rdpgrv::rg-fp-compute-hash cm fl)))
+        (declare (type u64 cm h-sh))
+        (setq sys.n64.rdpgrv::*rg-fp-combine* cm sys.n64.rdpgrv::*rg-fp-flags* fl sys.n64.rdpgrv::*rg-fp-hash* h-sh)
+        (check "grv-shade-ok" (present::present-grv-fp-graph) 1)
+        (check "grv-shade-live" (if (> (grv-dead) 0) 1 0) 1)
+        (check "grv-shade-hash-diff" (if (/= h-solid h-sh) 1 0) 1))
+      ;; Test 1c: 2-cycle textured + perspective + alpha compare + fog
+      (let* ((cm (ldb (byte 56 0) (c-combine2 1 15 4 7 1 7 3 7  0 15 5 7 0 7 6 7)))
+             (fl (logior sys.n64.rdpgrv::+rg-f-two+ sys.n64.rdpgrv::+rg-f-persp+
+                         sys.n64.rdpgrv::+rg-f-tex0+ sys.n64.rdpgrv::+rg-f-tex1+
+                         (ash 1 6) (ash 1 8)))
+             (h-2c (sys.n64.rdpgrv::rg-fp-compute-hash cm fl)))
+        (declare (type u64 cm h-2c) (type u32 fl))
+        (setq sys.n64.rdpgrv::*rg-fp-combine* cm sys.n64.rdpgrv::*rg-fp-flags* fl sys.n64.rdpgrv::*rg-fp-hash* h-2c)
+        (check "grv-2c-ok" (present::present-grv-fp-graph) 1)
+        (check "grv-2c-live" (if (> (grv-dead) 4) 1 0) 1)
+        (grv-uniform)
+        (check "grv-2c-full" *grv-full* 0))
+      ;; Test 1d: copy mode + alpha compare
+      (let ((fl (logior sys.n64.rdpgrv::+rg-f-copy+ sys.n64.rdpgrv::+rg-f-tex0+ (ash 3 6))))
+        (declare (type u32 fl))
+        (setq sys.n64.rdpgrv::*rg-fp-combine* 0 sys.n64.rdpgrv::*rg-fp-flags* fl
+              sys.n64.rdpgrv::*rg-fp-hash* (sys.n64.rdpgrv::rg-fp-compute-hash 0 fl))
+        (check "grv-copy-ok" (present::present-grv-fp-graph) 1)
+        (check "grv-copy-live" (if (> (grv-dead) 2) 1 0) 1))
+      ;; Test 1e: hooks contract (front/back input identity, no depth write, constants bank 1)
+      (check "grv-in-0-match" (present::present-grv-fp-input 0 0) (present::present-grv-fp-input 0 1))
+      (check "grv-in-1-match" (present::present-grv-fp-input 1 0) (present::present-grv-fp-input 1 1))
+      (check "grv-no-depth-write" (present::present-grv-fp-writes-depth) 0)
+      (setf (aref sys.n64.rdpgrv::*rg-batch-consts* 0) #x3F800000)
+      (present::present-grv-fp-constants banks)
+      (check "grv-const-bank1" (aref banks 2048) #x3F800000)))
+  nil)
+
+;;; ---- 2. TMEM tile decode tests (RGBA16, IA8, CI4 + TLUT) -----------------------------------------
+
+(defun test-tmem-decode (rdp)
+  (declare (type rdp rdp))
+  (rg-test-init-rdp rdp 1)
+  ;; 4x4 RGBA16 checkerboard in RDRAM
+  (dotimes (y 4)
+    (dotimes (x 4)
+      (let ((c (if (= (logand (+ x y) 1) 0)
+                   (rg-test-rgba5551 31 0 0 1)
+                   (rg-test-rgba5551 0 31 0 1))))
+        (mem-write 16 (+ +rg-test-tex+ (* 2 (+ (* y 4) x))) c))))
+  (emit (c-tex-image +fmt-rgba+ +siz-16+ 4 +rg-test-tex+))
+  (emit (c-set-tile +fmt-rgba+ +siz-16+ 1 0 0 0 2 0 2 0))
+  (emit (c-tile-cmd #x34 0 0 0 12 12)) ; Load Tile 4x4
+  (run-list rdp)
+  (check "tmem-rgba16-prep" (sys.n64.rdpgrv::rg-prepare-tile rdp 0 0 0 0 0 0 0 0) 0)
+  (let ((addr (aref sys.n64.rdpgrv::*rg-tu-addr* 0)))
+    (declare (type u32 addr))
+    (check "tmem-rgba16-px00" (mem-read 32 addr) #xFF0000FF)
+    (check "tmem-rgba16-px10" (mem-read 32 (+ addr 4)) #xFF00FF00))
+  ;; 4x4 CI4 + RGBA16 TLUT
+  (mem-write 16 +rg-test-tlut+ (rg-test-rgba5551 0 0 31 1))
+  (mem-write 16 (+ +rg-test-tlut+ 2) (rg-test-rgba5551 31 31 0 1))
+  (dotimes (y 4)
+    (dotimes (x 2)
+      (mem-write 8 (+ +rg-test-tex+ #x100 (* y 2) x) #x01)))
+  (emit (c-other-modes (logior (ash 1 47) (ash 0 52)))) ; EN_TLUT = 1
+  (emit (c-tex-image +fmt-rgba+ +siz-16+ 1 +rg-test-tlut+))
+  (emit (c-set-tile 0 0 0 256 1 0 0 0 0 0))
+  (emit (c-tile-cmd #x30 1 0 0 4 0)) ; Load TLUT 2 entries
+  (emit (c-tex-image +fmt-ci+ +siz-4+ 4 (+ +rg-test-tex+ #x100)))
+  (emit (c-set-tile +fmt-ci+ +siz-4+ 1 0 2 0 2 0 2 0))
+  (emit (c-tile-cmd #x34 2 0 0 12 12))
+  (run-list rdp)
+  (check "tmem-ci4-prep" (sys.n64.rdpgrv::rg-prepare-tile rdp 0 2 0 0 0 0 0 0) 0)
+  (let ((addr (aref sys.n64.rdpgrv::*rg-tu-addr* 0)))
+    (declare (type u32 addr))
+    (check "tmem-ci4-px00" (mem-read 32 addr) #xFFFF0000)
+    (check "tmem-ci4-px10" (mem-read 32 (+ addr 4)) #xFF00FFFF))
+  nil)
+
+;;; ---- 3. End-to-end RDP command list parity vs reference rasteriser -------------------------------
+
+(defun emit-scene (rdp)
+  (declare (type rdp rdp))
+  ;; Prepare 4x4 RGBA16 texture with opaque red/blue and transparent (alpha=0) corner
+  (dotimes (y 4)
+    (dotimes (x 4)
+      (let ((c (cond ((and (= x 0) (= y 0)) (rg-test-rgba5551 0 0 0 0))
+                     ((= (logand (+ x y) 1) 0) (rg-test-rgba5551 31 4 4 1))
+                     (t (rg-test-rgba5551 4 8 31 1)))))
+        (mem-write 16 (+ +rg-test-tex+ (* 2 (+ (* y 4) x))) c))))
+  ;; 1. Full Z-image fill (max depth #xFFFC) + full colour fill (dark navy) + partial fill bar (green)
+  (emit (c-scissor 0 0 (* +rg-test-w+ 4) (* +rg-test-h+ 4)))
+  (emit (c-z-image +rg-test-zb+))
+  (emit (c-other-modes (ash +cycle-fill+ 52)))
+  (emit (c-color-image +fmt-rgba+ +siz-16+ +rg-test-w+ +rg-test-zb+))
+  (emit (c-fill-color #xFFFCFFFC))
+  (emit (c-fill-rect 0 0 (* (- +rg-test-w+ 1) 4) (* (- +rg-test-h+ 1) 4)))
+  (emit (c-sync-pipe))
+  (emit (c-color-image +fmt-rgba+ +siz-16+ +rg-test-w+ +rg-test-fb+))
+  (let ((navy (rg-test-rgba5551 2 4 10 1)))
+    (emit (c-fill-color (logior (ash navy 16) navy))))
+  (emit (c-fill-rect 0 0 (* (- +rg-test-w+ 1) 4) (* (- +rg-test-h+ 1) 4)))
+  (let ((grn (rg-test-rgba5551 0 24 0 1)))
+    (emit (c-fill-color (logior (ash grn 16) grn))))
+  (emit (c-fill-rect (* 4 4) (* 4 4) (* 19 4) (* 11 4)))
+  ;; 2. 1-cycle solid prim rect (no dither, opaque) with depth write at Z=0.5 (prim Z = #x4000)
+  (emit (c-sync-pipe))
+  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36) (ash 1 5) (ash 1 4) (ash 1 2))))
+  (emit (c-prim-depth #x4000 0))
+  (emit (c-prim-color #xF88020FF))
+  (emit (c-combine 15 15 31 3 7 7 7 6)) ; PRIMITIVE RGB, 1 A
+  (emit (c-fill-rect (* 10 4) (* 16 4) (* 36 4) (* 40 4)))
+  ;; 3. Farther rect behind it (Z=0.75 = #x6000) - should be occluded where overlapping!
+  (emit (c-prim-depth #x6000 0))
+  (emit (c-prim-color #x20F8F8FF))
+  (emit (c-fill-rect (* 20 4) (* 24 4) (* 52 4) (* 48 4)))
+  ;; 4. Load texture and draw 1-cycle textured rect with alpha-compare cutout
+  (emit (c-sync-pipe))
+  (emit (c-tex-image +fmt-rgba+ +siz-16+ 4 +rg-test-tex+))
+  (emit (c-set-tile +fmt-rgba+ +siz-16+ 1 0 0 0 2 0 2 0))
+  (emit (c-tile-cmd #x34 0 0 0 12 12))
+  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 42) (ash 3 38) (ash 3 36) (ash 1 0)))) ; bilerp + alpha-cmp=1
+  (emit (c-blend-color #x00000080))
+  (emit (c-combine 15 15 31 1 7 7 7 1)) ; TEXEL0 RGB & A
+  (emit (c-tex-rect 0 (* 44 4) (* 8 4) (* 60 4) (* 24 4) 0))
+  (emit (c-tex-coords 0 0 #x0100 #x0100)) ; 4x4 stretched to 16x16
+  ;; 5. 2-cycle combiner: cycle0 = TEXEL0 * PRIM, cycle1 = COMBINED * ENV
+  (emit (c-sync-pipe))
+  (emit (c-other-modes (logior (ash +cycle-2+ 52) (ash 3 42) (ash 3 38) (ash 3 36))))
+  (emit (c-prim-color #xFF8080FF))
+  (emit (c-env-color #x80FF80FF))
+  (emit (c-combine2 1 15 3 7 7 7 7 6  0 15 5 7 7 7 7 6))
+  (emit (c-tex-rect 0 (* 4 4) (* 44 4) (* 20 4) (* 60 4) 0))
+  (emit (c-tex-coords 0 0 #x0100 #x0100))
+  ;; 6. Sync Full -> writes dirty colour image back to RDRAM
+  (emit (c-sync-full))
+  (run-list rdp)
+  nil)
+
+(defun test-scene-parity (rdp)
+  (declare (type rdp rdp))
+  ;; Reference software RDP pass
+  (rg-test-init-rdp rdp 0)
+  (emit-scene rdp)
+  (rg-test-snapshot-ref)
+  ;; Paired rdpgrv + swraster pass
+  (rg-test-init-rdp rdp 1)
+  (emit-scene rdp)
+  ;; Check parity within 1 5-bit step (rounding tolerance between fixed-point and float)
+  (rg-test-fb-diff "scene-parity" 1)
+  (check "scene-clears" (if (>= sys.n64.rdpgrv:*rg-clears* 2) 1 0) 1)
+  (check "scene-batches" (if (>= sys.n64.rdpgrv:*rg-batches* 4) 1 0) 1)
+  (check "scene-fallbacks-zero" sys.n64.rdpgrv:*rg-fallbacks* 0)
+  (check "scene-writebacks" (if (>= sys.n64.rdpgrv:*rg-writebacks* 1) 1 0) 1)
+  ;; Verify clean fallback on noise combiner
+  (emit (c-sync-pipe))
+  (emit (c-other-modes (logior (ash +cycle-1+ 52) (ash 3 38) (ash 3 36))))
+  (emit (c-combine 7 7 7 7 7 7 7 6))
+  ;; Noise is A=7 in cycle 1
+  (emit (c-combine2 7 7 7 7 7 7 7 6  7 7 6 7 7 7 7 6))
+  (emit (c-fill-rect (* 2 4) (* 2 4) (* 6 4) (* 6 4)))
+  (emit (c-sync-full))
+  (run-list rdp)
+  (check "noise-fallback-counted" (if (>= sys.n64.rdpgrv:*rg-fallbacks* 1) 1 0) 1)
+  nil)
+
+(defun run-tests ()
+  (let ((rdp (make-rdp)))
+    (test-grv-graphs)
+    (test-tmem-decode rdp)
+    (test-scene-parity rdp))
+  (if (= *bad* 0)
+      (progn (host-write-string "ok rdpgrv") (host-newline) 0)
+      (progn (host-write-string "FAIL rdpgrv: ") (host-write-udec *bad*) (host-newline) 1)))
+
+(unless (= (run-tests) 0) (error "n64_rdpgrv failed"))

@@ -31,6 +31,10 @@ if(XSPE_MACHINE STREQUAL "n64")
         # an HLE build's refusal: an LLE build's pc is 64 bits
         xspe_eval_test(n64_refuse ${n64_lisp} ${n64_t}/refuse.lisp)
     endif()
+    # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity
+    xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+        ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
+        ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
     # an idle loop's turns counted at once against each one run (src/sys/n64/loop.lisp, *IDLE-SKIP*): the same end
     xspe_eval_test(n64_idle ${n64_lisp} ${n64_t}/idle.lisp)
     if(XSPE_HLE AND XSPE_N64_GFX_HLE)

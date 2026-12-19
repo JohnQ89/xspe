@@ -40,13 +40,14 @@
 (defconstant +a8r-vtx-slot-bytes+ 5242880 "5 MiB per async vertex ring slot (3 slots = 15 MiB < 16 MiB)")
 (defconstant +a8r-prog-bytes+ 4194304 "the programs' store: VS at 0, fragment programs after it")
 (defconstant +a8r-vtx-bytes+ 16777216)
-(defconstant +a8r-desc-bytes+ 4096 "16 slots: textures 0 .. 7, samplers 8 .. 15")
+(defconstant +a8r-desc-bytes+ 262144 "ring-buffered bindless descriptor tables (3 slots x 80 KiB, 1024 B/draw)")
+(defconstant +a8r-desc-slot-bytes+ 81920 "80 KiB per async ring slot in bo 3 (80 textured draws per IB)")
 (defconstant +a8r-surf-bytes+ 67108864 "the colour surfaces' copies, RGBA8")
 (defconstant +a8r-depth-bytes+ 33554432 "the depth buffers, D32")
 (defconstant +a8r-tex-bytes+ 33554432 "the draw's textures, RGBA8")
 (defconstant +a8r-nvary-max+ 15)
 (defconstant +a8r-programs+ 256)
-(defconstant +a8r-tc-max+ 64 "decoded texture cache entries in bo 6")
+(defconstant +a8r-tc-max+ 256 "decoded texture cache entries in bo 6")
 (defconstant +a8r-clear-fs-at+ 128 "solid-colour clear fragment program offset in bo 1")
 
 ;; Declarative passplan-derived heterogeneous cost table for :adreno (unified memory TBDR + CPU)
@@ -178,23 +179,24 @@
 (defparameter *a8r-depth-next* 0)
 
 ;; decoded RGBA8 texture cache in bo 6: keyed by guest address/format/dims/layout/swizzle/border + content hash
-(defvar *a8r-tc-addr* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-fmt* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-dim* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-pitch* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-meta* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-border* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-hash* (make-array 64 :element-type 'u64 :initial-element 0))
-(defvar *a8r-tc-off* (make-array 64 :element-type 'u32 :initial-element 0))
-(defvar *a8r-tc-dpitch* (make-array 64 :element-type 'u32 :initial-element 0))
-(declaim (type (simple-array u32 (64)) *a8r-tc-addr* *a8r-tc-fmt* *a8r-tc-dim* *a8r-tc-pitch* *a8r-tc-meta*
+(defvar *a8r-tc-addr* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-fmt* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-dim* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-pitch* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-meta* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-border* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-hash* (make-array 256 :element-type 'u64 :initial-element 0))
+(defvar *a8r-tc-off* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *a8r-tc-dpitch* (make-array 256 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (256)) *a8r-tc-addr* *a8r-tc-fmt* *a8r-tc-dim* *a8r-tc-pitch* *a8r-tc-meta*
                *a8r-tc-border* *a8r-tc-off* *a8r-tc-dpitch*)
-         (type (simple-array u64 (64)) *a8r-tc-hash*)
-         (type u32 *a8r-tc-n* *a8r-tc-next* *a8r-tc-hits* *a8r-tc-misses*))
+         (type (simple-array u64 (256)) *a8r-tc-hash*)
+         (type u32 *a8r-tc-n* *a8r-tc-next* *a8r-tc-hits* *a8r-tc-misses* *a8r-cur-doff*))
 (defparameter *a8r-tc-n* 0)
 (defparameter *a8r-tc-next* 0)
 (defparameter *a8r-tc-hits* 0)
 (defparameter *a8r-tc-misses* 0)
+(defparameter *a8r-cur-doff* 0)
 
 ;; the fragment programs uploaded: hash, byte offset, instructions, registers, stack, whole quads, constants
 (defvar *a8r-p-hash* (make-array 256 :element-type 'u64 :initial-element 0))
@@ -243,7 +245,7 @@
          (type u8 *a8r-dispatch-mode* *a8r-clear-used* *a8r-need-cache-flush* *a8r-last-pass* *a8r-ib-inited*)
          (type u32 *a8r-draws* *a8r-clears* *a8r-zlost* *a8r-pp-dead-clears* *a8r-pp-fused-clears*
                *a8r-pp-cpu-routed* *a8r-pp-gpu-routed*
-               *a8r-cmd-at* *a8r-cmd-base* *a8r-vtx-pos* *a8r-pending* *a8r-last-full-dw*
+               *a8r-cmd-at* *a8r-cmd-base* *a8r-vtx-pos* *a8r-desc-pos* *a8r-pending* *a8r-last-full-dw*
                *a8r-gs-batches-flushed* *a8r-gs-draws-batched* *a8r-gs-fast-draws* *a8r-gs-delta-draws*
                *a8r-gs-pm4-dw-saved* *a8r-gm-clears-elided*
                *a8r-ring-cur* *a8r-ring-submits* *a8r-ring-waits*
@@ -284,6 +286,7 @@
 (defparameter *a8r-pp-gpu-routed* 0 "ops routed to Adreno GPU by declarative :adreno passplan cost table")
 (defparameter *a8r-cmd-at* 0 "current dword offset in open batched KGSL command buffer (0 = closed)")
 (defparameter *a8r-vtx-pos* 0 "current 64-byte aligned vertex byte offset in bo 2 for open batch")
+(defparameter *a8r-desc-pos* 0 "current 1024-byte aligned descriptor table offset in bo 3 for open batch")
 (defparameter *a8r-pending* 0 "number of draws/clears queued in the open KGSL IB")
 (defparameter *a8r-clear-used* 0 "1 when the clear quad slot at top of bo 2 is referenced by open IB")
 (defparameter *a8r-need-cache-flush* 0 "1 when trailing fast-path draws need a final CCU/UCHE flush before submit")
@@ -432,7 +435,7 @@
            (a8r-init-gpumeta-rt *a8r-gm-prof*)
            (gpumeta-table-init *a8r-gm-tbl*)
            (setq *a8r-pp-cpu-routed* 0 *a8r-pp-gpu-routed* 0
-                 *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
+                 *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-desc-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
                  *a8r-need-cache-flush* 0 *a8r-last-full-dw* 0 *a8r-last-pass* 0 *a8r-ib-inited* 0
                  *a8r-ring-cur* 0 *a8r-ring-submits* 0 *a8r-ring-waits* 0
                  *a8r-barriers-emitted* 0 *a8r-barriers-elided* 0
@@ -706,7 +709,7 @@ the kernel maps none (the copies from then on, said)"
           (isa.adreno::apr-barrier m scratch bk)
           (setq end isa.adreno::*apr-at*
                 *a8r-barriers-emitted* (+ *a8r-barriers-emitted* 1)))))
-    (setq *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
+    (setq *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-desc-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
           *a8r-need-cache-flush* 0 *a8r-last-pass* 0 *a8r-ib-inited* 0)
     (a8r-submit-async start end)))
 
@@ -1336,8 +1339,10 @@ the kernel maps none (the copies from then on, said)"
       (setq h (wrap 64 (* (logxor h (mem-read 8 (wrap 32 (+ addr (* 4 n4) j)))) #x100000001B3))))
     h))
 
-(defun a8r-textures ()
-  "units 0 .. 7 that are on into bo 6 (cached by key + guest content hash) and their descriptors into bo 3 -> 1, or 0"
+(defun a8r-textures (desc-off)
+  "units 0 .. 7 that are on into bo 6 (cached by key + guest content hash) and their descriptors into bo 3 at DESC-OFF -> 1, or 0"
+  (declare (type u32 desc-off))
+  (setq *a8r-cur-doff* desc-off)
   (let ((tm (aref (isa.adreno::kmd-map *a8r-k*) 6)) (dm (aref (isa.adreno::kmd-map *a8r-k*) 3))
         (iova6 (aref (isa.adreno::kmd-iova *a8r-k*) 6)) (restarted 0) (u 0))
     (declare (type u32 tm dm restarted u) (type (unsigned-byte 64) iova6))
@@ -1376,15 +1381,21 @@ the kernel maps none (the copies from then on, said)"
                 ;; exact cache hit: reuse decoded RGBA8 in bo 6 with zero CPU texel decoding
                 ((and (< hit +a8r-tc-max+) (= (aref *a8r-tc-hash* hit) chash))
                  (setq off (aref *a8r-tc-off* hit) need-decode 0 *a8r-tc-hits* (+ *a8r-tc-hits* 1)))
-                ;; same key but content changed (dynamic CPU texture): reuse its bo 6 slot in place
-                ((< hit +a8r-tc-max+)
-                 (setq off (aref *a8r-tc-off* hit) *a8r-tc-misses* (+ *a8r-tc-misses* 1))
-                 (setf (aref *a8r-tc-hash* hit) chash))
-                ;; new entry: reset cache and restart from u=0 once if bo 6 or entry table is full
+                ;; same key but content changed: allocate fresh bo 6 slice so in-flight draws keep old texels
+                ((and (< hit +a8r-tc-max+) (<= (+ *a8r-tc-next* dbytes) +a8r-tex-bytes+))
+                 (setq off *a8r-tc-next* *a8r-tc-next* (+ *a8r-tc-next* dbytes)
+                       *a8r-tc-misses* (+ *a8r-tc-misses* 1))
+                 (setf (aref *a8r-tc-off* hit) off (aref *a8r-tc-hash* hit) chash))
+                ;; bo 6 or entry table full: drain GPU before resetting bo 6 so in-flight draws finish cleanly
                 ((or (>= *a8r-tc-n* +a8r-tc-max+) (> (+ *a8r-tc-next* dbytes) +a8r-tex-bytes+))
                  (when (= restarted 1) (return 0))
-                 (setq *a8r-tc-n* 0 *a8r-tc-next* 0 restarted 1 u 0)
-                 (setq need-decode 2))
+                 (when (> *a8r-pending* 0)
+                   (when (= (a8r-flush-batch) 0) (return 0)))
+                 (a8r-wait-all)
+                 (setq desc-off (* *a8r-ring-cur* +a8r-desc-slot-bytes+)
+                       *a8r-cur-doff* desc-off
+                       *a8r-tc-n* 0 *a8r-tc-next* 0 restarted 1 u 0
+                       need-decode 2))
                 (t
                  (let ((idx *a8r-tc-n*))
                    (declare (type u32 idx))
@@ -1412,8 +1423,8 @@ the kernel maps none (the copies from then on, said)"
                     (setq *a8r-cache-cleans* (+ *a8r-cache-cleans* 1))
                     (isa.adreno::kmd-sync-cache *a8r-k* 6 off dbytes
                                                 (isa.adreno::kmd-const "KGSL_GPUMEM_CACHE_CLEAN"))))
-                (unless (and (= (isa.adreno::adreno-texture-descriptor dm (* 64 u) (+ iova6 off) w h pitch) 1)
-                             (= (isa.adreno::adreno-sampler-descriptor dm (* 64 (+ 8 u))
+                (unless (and (= (isa.adreno::adreno-texture-descriptor dm (+ desc-off (* 64 u)) (+ iova6 off) w h pitch) 1)
+                             (= (isa.adreno::adreno-sampler-descriptor dm (+ desc-off (* 64 (+ 8 u)))
                                                                        (if (= (aref *sw-tx-mag* u) (gfx-code filter nearest)) 0 1)
                                                                        (a8r-wrap (aref *sw-tx-addr-u* u))
                                                                        (a8r-wrap (aref *sw-tx-addr-v* u))) 1))
@@ -1650,59 +1661,73 @@ the kernel maps none (the copies from then on, said)"
           (setq *a8r-pp-cpu-routed* (+ *a8r-pp-cpu-routed* 1))
           (return-from present-sw-gpu-draw 0))))
     (setq *a8r-pp-gpu-routed* (+ *a8r-pp-gpu-routed* 1))
-    (when (= r #xFF)
-      (setq prog (a8r-program gfx))
-      ;; If any texture unit is enabled while a batch is open, flush before a8r-textures updates bo 3
-      (when (> *a8r-pending* 0)
-        (let ((any-tx 0))
-          (declare (type u8 any-tx))
-          (dotimes (u 8) (when (= (aref *sw-tx-on* u) 1) (setq any-tx 1)))
-          (when (= any-tx 1) (a8r-flush-batch))))
-      (let ((room-ok 1))
-        (declare (type u32 room-ok))
-        (dotimes (i *sw-ncolor*)
-          (when (= (a8r-surface (aref *sw-cslot* i) 0) 0) (setq room-ok 0)))
-        (when (and (< zslot 16) (= (a8r-surface zslot 1) 0)) (setq room-ok 0))
-        (when (and (= *sw-stencil-test* 1) (< zslot 16) (= (a8r-stencil-surface zslot) 0)) (setq room-ok 0))
-        (cond ((= prog #xFFFFFFFF) (setq r +a8r-r-program+))
-              ((= (a8r-textures) 0) (setq r +a8r-r-texture+))
-              ((= room-ok 0) (setq r +a8r-r-room+)))))
-    (unless (= r #xFF)
-      ;; the CPU draws: the surfaces it reads come back first; a depth surface the GPU drew is not carried
-      (a8r-why r)
-      (present-sw-gpu-sync)
-      (when (and (< zslot 16) (= (aref *a8r-sf-zgpu* zslot) 1))
-        (setf (aref *a8r-sf-zgpu* zslot) 0)
-        (setq *a8r-zlost* (+ *a8r-zlost* 1)))
-      (return-from present-sw-gpu-draw 0))
-    (let* ((iova (isa.adreno::kmd-iova *a8r-k*))
-           (scratch (+ (aref iova 0) (- +a8r-cmd-bytes+ 64)))
-           (nvary (a8r-nvary))
-           (stride (* 16 (+ nvary 1)))
-           (vpp (cond ((= pkind 1) 2) ((= pkind 2) 1) (t 3)))
-           (vbytes (logand (+ (* vpp *sw-ntri* stride) 63) (lognot 63)))
-           (st *a8r-st*) (blend (a8r-blend))
-           (zon (if (and (< zslot 16) (or (= *sw-depth-test* 1) (= *sw-depth-write* 1))) 1 0))
-           (need-clear (if (or (= (aref *a8r-sf-cclear* slot) 1) (and (= zon 1) (= (aref *a8r-sf-zclear* zslot) 1))) 1 0))
-           (need-upload (if (and (= (aref *a8r-sf-cclear* slot) 0) (= (aref *a8r-sf-gpu* slot) 0)) 1 0))
-           (slot-cmd-end (* (+ *a8r-ring-cur* 1) +a8r-cmd-slot-dw+))
-           (slot-vtx-base (* *a8r-ring-cur* +a8r-vtx-slot-bytes+))
-           (slot-vtx-end (* (+ *a8r-ring-cur* 1) +a8r-vtx-slot-bytes+))
-           (at 0) (voff 0) (count 0))
-      (declare (type u32 nvary stride vpp vbytes blend zon need-clear need-upload
-                     slot-cmd-end slot-vtx-base slot-vtx-end at voff count)
-               (type (unsigned-byte 64) scratch))
-      ;; Flush open KGSL ring slot if upload/clear-quad/cmd/vtx/batch-limit requires a fresh slot
-      (when (and (> *a8r-pending* 0)
-                 (or (= need-upload 1)
-                     (and (= need-clear 1) (= *a8r-clear-used* 1))
-                     (>= *a8r-pending* +a8r-max-draws-per-flush+)
-                     (> (+ *a8r-cmd-at* +a8r-cmd-reserve-dw+) slot-cmd-end)
-                     (> (+ *a8r-vtx-pos* vbytes) slot-vtx-end)))
-        (when (= (a8r-flush-batch) 0) (present-sw-gpu-sync) (return-from present-sw-gpu-draw 0))
-        (setq slot-cmd-end (* (+ *a8r-ring-cur* 1) +a8r-cmd-slot-dw+)
-              slot-vtx-base (* *a8r-ring-cur* +a8r-vtx-slot-bytes+)
-              slot-vtx-end (* (+ *a8r-ring-cur* 1) +a8r-vtx-slot-bytes+)))
+    (let ((any-tx 0) (doff 0))
+      (declare (type u8 any-tx) (type u32 doff))
+      (when (= r #xFF)
+        (setq prog (a8r-program gfx))
+        (dotimes (u 8) (when (= (aref *sw-tx-on* u) 1) (setq any-tx 1)))
+        (let ((dslot-base (* *a8r-ring-cur* +a8r-desc-slot-bytes+))
+              (dslot-end (* (+ *a8r-ring-cur* 1) +a8r-desc-slot-bytes+)))
+          (declare (type u32 dslot-base dslot-end))
+          (when (and (= any-tx 1) (> *a8r-pending* 0) (> (+ *a8r-desc-pos* 1024) dslot-end))
+            (when (= (a8r-flush-batch) 0) (present-sw-gpu-sync) (return-from present-sw-gpu-draw 0))
+            (setq dslot-base (* *a8r-ring-cur* +a8r-desc-slot-bytes+)))
+          (setq doff (if (= *a8r-pending* 0) dslot-base *a8r-desc-pos*)))
+        (let ((room-ok 1))
+          (declare (type u32 room-ok))
+          (dotimes (i *sw-ncolor*)
+            (when (= (a8r-surface (aref *sw-cslot* i) 0) 0) (setq room-ok 0)))
+          (when (and (< zslot 16) (= (a8r-surface zslot 1) 0)) (setq room-ok 0))
+          (when (and (= *sw-stencil-test* 1) (< zslot 16) (= (a8r-stencil-surface zslot) 0)) (setq room-ok 0))
+          (cond ((= prog #xFFFFFFFF) (setq r +a8r-r-program+))
+                ((= (a8r-textures doff) 0) (setq r +a8r-r-texture+))
+                ((= room-ok 0) (setq r +a8r-r-room+)))
+          (setq doff *a8r-cur-doff*)))
+      (unless (= r #xFF)
+        ;; the CPU draws: the surfaces it reads come back first; a depth surface the GPU drew is not carried
+        (a8r-why r)
+        (present-sw-gpu-sync)
+        (when (and (< zslot 16) (= (aref *a8r-sf-zgpu* zslot) 1))
+          (setf (aref *a8r-sf-zgpu* zslot) 0)
+          (setq *a8r-zlost* (+ *a8r-zlost* 1)))
+        (return-from present-sw-gpu-draw 0))
+      (let* ((iova (isa.adreno::kmd-iova *a8r-k*))
+             (scratch (+ (aref iova 0) (- +a8r-cmd-bytes+ 64)))
+             (nvary (a8r-nvary))
+             (stride (* 16 (+ nvary 1)))
+             (vpp (cond ((= pkind 1) 2) ((= pkind 2) 1) (t 3)))
+             (vbytes (logand (+ (* vpp *sw-ntri* stride) 63) (lognot 63)))
+             (st *a8r-st*) (blend (a8r-blend))
+             (zon (if (and (< zslot 16) (or (= *sw-depth-test* 1) (= *sw-depth-write* 1))) 1 0))
+             (need-clear (if (or (= (aref *a8r-sf-cclear* slot) 1) (and (= zon 1) (= (aref *a8r-sf-zclear* zslot) 1))) 1 0))
+             (need-upload (if (and (= (aref *a8r-sf-cclear* slot) 0) (= (aref *a8r-sf-gpu* slot) 0)) 1 0))
+             (slot-cmd-end (* (+ *a8r-ring-cur* 1) +a8r-cmd-slot-dw+))
+             (slot-vtx-base (* *a8r-ring-cur* +a8r-vtx-slot-bytes+))
+             (slot-vtx-end (* (+ *a8r-ring-cur* 1) +a8r-vtx-slot-bytes+))
+             (at 0) (voff 0) (count 0) (desc-iova (+ (aref iova 3) doff)))
+        (declare (type u32 nvary stride vpp vbytes blend zon need-clear need-upload
+                       slot-cmd-end slot-vtx-base slot-vtx-end at voff count)
+                 (type (unsigned-byte 64) scratch desc-iova))
+        ;; Flush open KGSL ring slot if upload/clear-quad/cmd/vtx/batch-limit requires a fresh slot
+        (when (and (> *a8r-pending* 0)
+                   (or (= need-upload 1)
+                       (and (= need-clear 1) (= *a8r-clear-used* 1))
+                       (>= *a8r-pending* +a8r-max-draws-per-flush+)
+                       (> (+ *a8r-cmd-at* +a8r-cmd-reserve-dw+) slot-cmd-end)
+                       (> (+ *a8r-vtx-pos* vbytes) slot-vtx-end)))
+          (when (= (a8r-flush-batch) 0) (present-sw-gpu-sync) (return-from present-sw-gpu-draw 0))
+          (setq slot-cmd-end (* (+ *a8r-ring-cur* 1) +a8r-cmd-slot-dw+)
+                slot-vtx-base (* *a8r-ring-cur* +a8r-vtx-slot-bytes+)
+                slot-vtx-end (* (+ *a8r-ring-cur* 1) +a8r-vtx-slot-bytes+)
+                doff (* *a8r-ring-cur* +a8r-desc-slot-bytes+)
+                desc-iova (+ (aref iova 3) doff))
+          (when (= any-tx 1)
+            (when (= (a8r-textures doff) 0)
+              (a8r-why +a8r-r-texture+)
+              (present-sw-gpu-sync)
+              (return-from present-sw-gpu-draw 0))
+            (setq doff *a8r-cur-doff*
+                  desc-iova (+ (aref iova 3) doff))))
       (setq voff (if (= *a8r-pending* 0) slot-vtx-base *a8r-vtx-pos*)
             count (a8r-vertices-at nvary voff pkind))
       (when (= count 0) (a8r-why +a8r-r-room+) (present-sw-gpu-sync) (return-from present-sw-gpu-draw 0))
@@ -1816,7 +1841,7 @@ the kernel maps none (the copies from then on, said)"
                              (aref *a8r-p-at* p) (aref *a8r-p-n* p) (aref *a8r-p-regs* p) (aref *a8r-p-quad* p))
         (gpustate-set-group2 *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-consts+ cbn cb-hash)
         (gpustate-set-group2 *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-bindings+
-                             (ldb (byte 32 0) (aref iova 3)) (ldb (byte 32 32) (aref iova 3)))
+                             (ldb (byte 32 0) desc-iova) (ldb (byte 32 32) desc-iova))
         (let ((dirty (gpustate-emit-dirty *a8r-gs-sh* *a8r-gs-prof*)))
           (declare (type u32 dirty))
           (cond
@@ -1848,7 +1873,7 @@ the kernel maps none (the copies from then on, said)"
                                                             (+ (aref *a8r-p-n* p) 64) (aref *a8r-p-regs* p) (aref *a8r-p-stack* p)
                                                             (aref *a8r-p-quad* p) isel::+ad-fs-out+ *a8r-consts*
                                                             (if (= cbn 0) 0 (+ isel::+ad-cb-base+ cbn))
-                                                            rt-kind (aref iova 3) st))
+                                                            rt-kind desc-iova st))
                (setq isa.adreno::*adr-pre-sync* 2
                      isa.adreno::*adr-post-sync* 2
                      *a8r-last-pass* 2
@@ -1877,7 +1902,7 @@ the kernel maps none (the copies from then on, said)"
                                                      (+ (aref *a8r-p-n* p) 64) (aref *a8r-p-regs* p) (aref *a8r-p-stack* p)
                                                      (aref *a8r-p-quad* p) isel::+ad-fs-out+ *a8r-consts*
                                                      (if (= cbn 0) 0 (+ isel::+ad-cb-base+ cbn))
-                                                     rt-kind (aref iova 3) st)))
+                                                     rt-kind desc-iova st)))
                (setq isa.adreno::*adr-pre-sync* 2
                      isa.adreno::*adr-post-sync* 2
                      *a8r-last-pass* 2
@@ -1885,19 +1910,20 @@ the kernel maps none (the copies from then on, said)"
                (when (> at before-at)
                  (setq *a8r-last-full-dw* (- at before-at))))))))
       (when (= at 0)
-        (setq *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
+        (setq *a8r-cmd-at* 0 *a8r-cmd-base* 0 *a8r-vtx-pos* 0 *a8r-desc-pos* 0 *a8r-pending* 0 *a8r-clear-used* 0
               *a8r-need-cache-flush* 0 *a8r-ib-inited* 0)
         (a8r-off "the draw's commands were refused" 0)
         (present-sw-gpu-sync)
         (return-from present-sw-gpu-draw 0))
       (setq *a8r-cmd-at* at
             *a8r-vtx-pos* (+ voff vbytes)
+            *a8r-desc-pos* (+ doff (if (= any-tx 1) 1024 0))
             *a8r-pending* (+ *a8r-pending* 1))
       (dotimes (i *sw-ncolor*)
         (setf (aref *a8r-sf-gpu* (aref *sw-cslot* i)) 1))
       (when (and (= zon 1) (= *sw-depth-write* 1)) (setf (aref *a8r-sf-zgpu* zslot) 1))
       (setq *a8r-draws* (+ *a8r-draws* 1))
-      1)))
+      1))))
 
 (defun present-a8-summary ()
   "the GPU path's draws and the reasons the CPU drew the rest, one line"

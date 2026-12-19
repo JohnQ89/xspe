@@ -546,10 +546,29 @@
 (defmacro bool (x) `(if ,x 1 0))
 (defmacro on (x) `(/= ,x 0))
 
+;; canonical guest formats for the host-neutral RDP -> core:grv presenter (src/sys/n64/rdpgrv.lisp):
+;; decoded TMEM texels and RGBA8 colour target (R in bits 7..0, matching RDP-TILE-TEXEL), and 16-bit depth
+(deftexfmt rdp-abgr8 (:code #x19000 :usage (:color :texture) :channels (r g b a))
+  (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+(deftexfmt rdp-d16 (:code #x19001 :usage (:depth) :channels (d 0 0 1))
+  (16 (d 16 unorm)))
+
+;; paired presenter hooks: defined again by src/sys/n64/rdppair.lisp (:voodoo) or src/sys/n64/rdpgrv.lisp (:rdp-grv)
+(declaim (notinline pair-triangle pair-tex-rect pair-fill-rect pair-tmem-load pair-written pair-list-begin pair-sync-full))
+(defun pair-triangle (r op) (declare (type rdp r) (type u64 op) (ignorable r op)) nil)
+(defun pair-tex-rect (r flip) (declare (type rdp r) (type u64 flip) (ignorable r flip)) nil)
+(defun pair-fill-rect (r w) (declare (type rdp r) (type u64 w) (ignorable r w)) nil)
+(defun pair-tmem-load (r w kind) (declare (type rdp r) (type u64 w) (type u8 kind) (ignorable r w kind)) nil)
+(defun pair-written (a) (declare (type u32 a) (ignorable a)) nil)
+(defun pair-list-begin (r) (declare (type rdp r) (ignorable r)) nil)
+(defun pair-sync-full (r) (declare (type rdp r) (ignorable r)) nil)
+
 (defmacro with-pair (rdp pair-form &optional (form nil))
-  "PAIR-FORM when RDP's drawing goes to the Voodoo2 presenter (a build with the voodoo switch, the
-   PAIR slot on: src/sys/n64/rdppair.lisp defines the PAIR-... functions), else FORM"
-  `(build-case (:voodoo (if (on (rdp-pair ,rdp)) ,pair-form ,form)) (t ,form)))
+  "PAIR-FORM when RDP's drawing goes to a paired presenter (:voodoo or :rdp-grv, with the
+   PAIR slot on: src/sys/n64/rdppair.lisp or src/sys/n64/rdpgrv.lisp defines PAIR-...), else FORM"
+  `(build-case (:voodoo (if (on (rdp-pair ,rdp)) ,pair-form ,form))
+               (:rdp-grv (if (on (rdp-pair ,rdp)) ,pair-form ,form))
+               (t ,form)))
 
 (defmacro set-colour (arr off r g b a)
   "colour (R G B A) into ARR's four channels from OFF"
