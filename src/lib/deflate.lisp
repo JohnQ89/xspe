@@ -19,11 +19,41 @@
 (defconstant +deflate-chain+ 128)                  ; the places of a hash a match is sought in
 (defconstant +deflate-hash-bits+ 15)
 
+(defmacro make-dfl-fix-table ()
+  "Compile-time fixed Huffman table: entry = (rev-code << 4) | nbits for symbols 0..287 [RFC 1951 3.2.6]."
+  (flet ((rev (v n)
+           (let ((r 0))
+             (dotimes (i n r)
+               (when (logbitp i v) (setq r (logior r (ash 1 (- n 1 i)))))))))
+    `(make-array 288 :element-type '(unsigned-byte 16)
+                 :initial-contents
+                 ',(loop for s below 288 collect
+                     (multiple-value-bind (c n)
+                         (cond ((< s 144) (values (+ #x30 s) 8))
+                               ((< s 256) (values (+ #x190 (- s 144)) 9))
+                               ((< s 280) (values (- s 256) 7))
+                               (t (values (+ #xC0 (- s 280)) 8)))
+                       (logior (ash (rev c n) 4) n))))))
+
+(defmacro make-dfl-rev5-table ()
+  "Compile-time 5-bit reversal table for fixed distance codes 0..31."
+  `(make-array 32 :element-type '(unsigned-byte 8)
+               :initial-contents
+               ',(loop for d below 32 collect
+                   (let ((r 0))
+                     (dotimes (i 5 r)
+                       (when (logbitp i d) (setq r (logior r (ash 1 (- 4 i))))))))))
+
 (declaim (type (simple-array (unsigned-byte 32) (32768)) *dfl-head* *dfl-prev*)
-         (type (unsigned-byte 32) *dfl-out* *dfl-end* *dfl-bits* *dfl-count* *dfl-full*))
+         (type (simple-array (unsigned-byte 16) (288)) *dfl-fix-code*)
+         (type (simple-array (unsigned-byte 8) (32)) *dfl-rev5*)
+         (type (unsigned-byte 64) *dfl-bits*)
+         (type (unsigned-byte 32) *dfl-out* *dfl-end* *dfl-count* *dfl-full*))
 ;; the last place + 1 of each hash, and each place's previous of its hash (by place mod the window)
 (defparameter *dfl-head* (make-array 32768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *dfl-prev* (make-array 32768 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *dfl-fix-code* (make-dfl-fix-table))
+(defparameter *dfl-rev5* (make-dfl-rev5-table))
 (defparameter *dfl-out* 0)                         ; the next byte written
 (defparameter *dfl-end* 0)                         ; past the room
 (defparameter *dfl-bits* 0)                        ; bits not yet written, from bit 0
@@ -33,29 +63,38 @@
 (defun dfl-put (v n)
   "N bits of V, least significant first"
   (declare (type (unsigned-byte 32) v n))
-  (setq *dfl-bits* (logior *dfl-bits* (ash (logand v (- (ash 1 n) 1)) *dfl-count*)) *dfl-count* (+ *dfl-count* n))
+  (setq *dfl-bits* (logior *dfl-bits* (ash (the u64 (logand v (- (ash 1 n) 1))) *dfl-count*))
+        *dfl-count* (+ *dfl-count* n))
+  (when (>= *dfl-count* 32)
+    (if (<= 4 (- *dfl-end* *dfl-out*))
+        (progn (mem-write 32 *dfl-out* (wrap 32 *dfl-bits*) :le)
+               (setq *dfl-out* (+ *dfl-out* 4)
+                     *dfl-bits* (ash *dfl-bits* -32)
+                     *dfl-count* (- *dfl-count* 32)))
+        (loop while (>= *dfl-count* 8) do
+          (if (< *dfl-out* *dfl-end*)
+              (progn (mem-write 8 *dfl-out* (logand (wrap 32 *dfl-bits*) #xFF)) (setq *dfl-out* (+ *dfl-out* 1)))
+              (setq *dfl-full* 1))
+          (setq *dfl-bits* (ash *dfl-bits* -8) *dfl-count* (- *dfl-count* 8)))))
+  nil)
+
+(defun dfl-flush ()
+  "Flush remaining complete bytes and pad any partial final byte to a byte boundary."
+  (when (> (logand *dfl-count* 7) 0)
+    (setq *dfl-count* (+ *dfl-count* (- 8 (logand *dfl-count* 7)))))
   (loop while (>= *dfl-count* 8) do
     (if (< *dfl-out* *dfl-end*)
-        (progn (mem-write 8 *dfl-out* (logand *dfl-bits* #xFF)) (setq *dfl-out* (+ *dfl-out* 1)))
+        (progn (mem-write 8 *dfl-out* (logand (wrap 32 *dfl-bits*) #xFF)) (setq *dfl-out* (+ *dfl-out* 1)))
         (setq *dfl-full* 1))
     (setq *dfl-bits* (ash *dfl-bits* -8) *dfl-count* (- *dfl-count* 8)))
   nil)
 
-(defun dfl-reverse (v n)
-  "the N low bits of V in the other order: a Huffman code goes out from its first bit"
-  (declare (type (unsigned-byte 32) v n))
-  (let ((r 0))
-    (declare (type (unsigned-byte 32) r))
-    (dotimes (i n) (when (logbitp i v) (setq r (logior r (ash 1 (- n 1 i))))))
-    r))
-
 (defun dfl-symbol (s)
   "literal/length symbol S in the fixed code [RFC 1951 3.2.6]"
   (declare (type (unsigned-byte 32) s))
-  (cond ((< s 144) (dfl-put (dfl-reverse (+ #x30 s) 8) 8))
-        ((< s 256) (dfl-put (dfl-reverse (+ #x190 (- s 144)) 9) 9))
-        ((< s 280) (dfl-put (dfl-reverse (- s 256) 7) 7))
-        (t (dfl-put (dfl-reverse (+ #xC0 (- s 280)) 8) 8))))
+  (let ((e (aref *dfl-fix-code* s)))
+    (declare (type (unsigned-byte 32) e))
+    (dfl-put (ash e -4) (logand e 15))))
 
 ;; the lengths' and the distances' base values and extra bits [RFC 1951 3.2.5]
 (declaim (type (simple-array (unsigned-byte 16) (29)) *dfl-len-base*)
@@ -86,7 +125,7 @@
     (dfl-put (- len (aref *dfl-len-base* l)) (aref *dfl-len-extra* l))
     (loop while (> (aref *dfl-dist-base* d) dist) do (setq d (- d 1)))
     ;; distance codes are 5 bits, sent as a Huffman code is
-    (dfl-put (dfl-reverse d 5) 5)
+    (dfl-put (aref *dfl-rev5* d) 5)
     (dfl-put (- dist (aref *dfl-dist-base* d)) (aref *dfl-dist-extra* d)))
   nil)
 
@@ -115,11 +154,17 @@
             ;; candidates are places + 1, nearest first, within the window
             (loop while (and (/= cand 0) (< tries +deflate-chain+) (<= (- at (- cand 1)) +deflate-window+)
                              (< best most))
-                  do (let ((c (- cand 1)) (len 0))
-                       (declare (type (unsigned-byte 32) c len))
-                       (loop while (and (< len most) (= (mem-read 8 (+ src c len)) (mem-read 8 (+ src at len))))
-                             do (setq len (+ len 1)))
-                       (when (> len best) (setq best len dist (- at c)))
+                  do (let ((c (- cand 1)))
+                       (declare (type (unsigned-byte 32) c))
+                       (when (or (= best 0) (= (mem-read 8 (+ src c best)) (mem-read 8 (+ src at best))))
+                         (let ((len 0))
+                           (declare (type (unsigned-byte 32) len))
+                           (loop while (and (<= (+ len 8) most)
+                                            (= (mem-read 64 (+ src c len) :le) (mem-read 64 (+ src at len) :le)))
+                                 do (setq len (+ len 8)))
+                           (loop while (and (< len most) (= (mem-read 8 (+ src c len)) (mem-read 8 (+ src at len))))
+                                 do (setq len (+ len 1)))
+                           (when (> len best) (setq best len dist (- at c)))))
                        (let ((p (aref *dfl-prev* (logand c (- +deflate-window+ 1)))))
                          (declare (type (unsigned-byte 32) p))
                          ;; a chain that goes forward again has wrapped past the window
@@ -139,7 +184,7 @@
                         (aref *dfl-head* h) (+ p 1))))))
           (setq at (+ at take))))))
   (dfl-symbol 256)                                 ; the block's end
-  (when (> *dfl-count* 0) (dfl-put 0 (- 8 *dfl-count*)))
+  (dfl-flush)
   (if (= *dfl-full* 0) (- *dfl-out* dst) 0))
 
 (defun zlib-deflate (src n dst room)

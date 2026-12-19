@@ -54,50 +54,120 @@
 (defparameter *zs-wide* 0)              ; 1 when DST is in the wide space (wmem-read / wmem-write)
 (defparameter *zs-zbic* 0)              ; 1 when reading a ZBIC frame
 
-(defmacro zs-out-r8 (a)
-  `(if (= *zs-wide* 1) (wmem-read 8 (ldb (byte 64 0) ,a)) (mem-read 8 (wrap 32 ,a))))
+(defmacro zs-w-r8 (a) `(wmem-read 8 (ldb (byte 64 0) ,a)))
+(defmacro zs-w-r16 (a) `(wmem-read 16 (ldb (byte 64 0) ,a)))
+(defmacro zs-w-r32 (a) `(wmem-read 32 (ldb (byte 64 0) ,a)))
+(defmacro zs-w-r64 (a) `(wmem-read 64 (ldb (byte 64 0) ,a)))
+(defmacro zs-w-w8 (a v) `(wmem-write 8 (ldb (byte 64 0) ,a) ,v))
+(defmacro zs-w-w16 (a v) `(wmem-write 16 (ldb (byte 64 0) ,a) ,v))
+(defmacro zs-w-w32 (a v) `(wmem-write 32 (ldb (byte 64 0) ,a) ,v))
+(defmacro zs-w-w64 (a v) `(wmem-write 64 (ldb (byte 64 0) ,a) ,v))
 
-(defmacro zs-out-w8 (a v)
-  `(if (= *zs-wide* 1) (wmem-write 8 (ldb (byte 64 0) ,a) ,v) (mem-write 8 (wrap 32 ,a) ,v)))
+(defmacro zs-copy-from-flat (dst-ea src-ea n addr-type wr8 wr16 wr32 wr64)
+  "Copy N bytes from flat SRC-EA to DST-EA (flat or wide, exact length, zero overrun)."
+  (let ((d (gensym "D")) (s (gensym "S")) (len (gensym "LEN")) (i (gensym "I")))
+    `(let ((,d ,dst-ea) (,s ,src-ea) (,len ,n) (,i 0))
+       (declare (type ,addr-type ,d) (type u32 ,s ,len ,i))
+       (loop while (<= (+ ,i 32) ,len) do
+         (,wr64 (+ ,d ,i) (mem-read 64 (+ ,s ,i) :le))
+         (,wr64 (+ ,d ,i 8) (mem-read 64 (+ ,s ,i 8) :le))
+         (,wr64 (+ ,d ,i 16) (mem-read 64 (+ ,s ,i 16) :le))
+         (,wr64 (+ ,d ,i 24) (mem-read 64 (+ ,s ,i 24) :le))
+         (setq ,i (+ ,i 32)))
+       (loop while (<= (+ ,i 8) ,len) do
+         (,wr64 (+ ,d ,i) (mem-read 64 (+ ,s ,i) :le))
+         (setq ,i (+ ,i 8)))
+       (when (<= (+ ,i 4) ,len)
+         (,wr32 (+ ,d ,i) (mem-read 32 (+ ,s ,i) :le))
+         (setq ,i (+ ,i 4)))
+       (when (<= (+ ,i 2) ,len)
+         (,wr16 (+ ,d ,i) (mem-read 16 (+ ,s ,i) :le))
+         (setq ,i (+ ,i 2)))
+       (when (< ,i ,len)
+         (,wr8 (+ ,d ,i) (mem-read 8 (+ ,s ,i)))))))
 
 (defun zs-out-copy (src n)
   "copy N flat bytes at SRC to *ZS-OUT* (flat or wide)"
   (declare (type u32 src n))
   (if (= *zs-wide* 1)
-      (dotimes (i n) (wmem-write 8 (ldb (byte 64 0) (+ *zs-out* i)) (mem-read 8 (+ src i))))
-      (guest-move (wrap 32 *zs-out*) src n))
+      (zs-copy-from-flat *zs-out* src n u64 zs-w-w8 zs-w-w16 zs-w-w32 zs-w-w64)
+      (zs-copy-from-flat (wrap 32 *zs-out*) src n u32 lib-flat-w8 lib-flat-w16 lib-flat-w32 lib-flat-w64))
   nil)
 
-;;; ---- the backward bit stream ----------------------------------------------------------------
+;;; ---- the backward bit stream (64-bit MSB-aligned buffer) ------------------------------------
 
-(declaim (type u32 *zb-start*) (type (signed-byte 64) *zb-pos*))
+(declaim (type u32 *zb-start* *zb-ptr*)
+         (type u64 *zb-bits*)
+         (type (signed-byte 32) *zb-nbits*)
+         (type (signed-byte 64) *zb-pos*))
 (defparameter *zb-start* 0)             ; the stream's first byte
-(defparameter *zb-pos* 0)               ; the bits not read yet are [0, *ZB-POS*) of the stream
+(defparameter *zb-ptr* 0)               ; bytes [0, *ZB-PTR*) not yet loaded into *ZB-BITS*
+(defparameter *zb-bits* 0)              ; MSB-aligned bits (top *ZB-NBITS* valid, lower bits zero)
+(defparameter *zb-nbits* 0)             ; bits in *ZB-BITS* (negative after overread past byte 0)
+(defparameter *zb-pos* 0)               ; total bits remaining: 8 * *ZB-PTR* + *ZB-NBITS*
+
+(defmacro zb-refill-vars (start ptr bits nbits)
+  "Refill 64-bit MSB-aligned backward bit buffer to >32 bits when unread bytes remain."
+  `(loop while (and (>= ,nbits 0) (<= ,nbits 32) (> ,ptr 0)) do
+     (if (>= ,ptr 4)
+         (progn
+           (setq ,ptr (- ,ptr 4))
+           (let ((sh (- 32 ,nbits)))
+             (declare (type u32 sh))
+             (setq ,bits (logior ,bits (wrap 64 (ash (the u64 (mem-read 32 (+ ,start ,ptr) :le)) sh)))
+                   ,nbits (+ ,nbits 32))))
+         (progn
+           (setq ,ptr (- ,ptr 1))
+           (let ((sh (- 56 ,nbits)))
+             (declare (type u32 sh))
+             (setq ,bits (logior ,bits (wrap 64 (ash (the u64 (mem-read 8 (+ ,start ,ptr))) sh)))
+                   ,nbits (+ ,nbits 8)))))))
+
+(defmacro zb-take-vars (bits nbits n)
+  "Read N bits (0 <= N <= 32) from MSB-aligned BITS/NBITS; past stream start, reads zero."
+  (let ((nv (gensym "NV")) (r (gensym "R")) (sh (gensym "SH")))
+    `(let ((,nv ,n))
+       (declare (type u32 ,nv))
+       (if (= ,nv 0)
+           0
+           (let* ((,sh (- 64 ,nv))
+                  (,r (wrap 32 (ash ,bits (- ,sh)))))
+             (declare (type u32 ,sh ,r))
+             (setq ,bits (wrap 64 (ash ,bits ,nv))
+                   ,nbits (- ,nbits ,nv))
+             ,r)))))
 
 (defun zb-init (start n)
   "the backward stream of N bytes at START, read from its last byte's highest 1 down -> 1, else 0 (no marker)"
   (declare (type u32 start n))
   (let ((top (if (= n 0) 0 (mem-read 8 (+ start n -1)))))
     (declare (type u32 top))
-    (setq *zb-start* start *zb-pos* (+ (* 8 (- n 1)) (- (integer-length top) 1)))
-    (if (= top 0) 0 1)))
+    (if (= top 0)
+        (progn (setq *zb-start* start *zb-ptr* 0 *zb-bits* 0 *zb-nbits* 0 *zb-pos* -1) 0)
+        (let* ((tb (- (integer-length top) 1))
+               (val (logand top (- (ash 1 tb) 1)))
+               (ptr (- n 1))
+               (bits (if (= tb 0) 0 (wrap 64 (ash (the u64 val) (- 64 tb)))))
+               (nbits tb))
+          (declare (type u32 tb val ptr) (type u64 bits) (type (signed-byte 32) nbits))
+          (zb-refill-vars start ptr bits nbits)
+          (setq *zb-start* start *zb-ptr* ptr *zb-bits* bits *zb-nbits* nbits
+                *zb-pos* (+ (* 8 (the (signed-byte 64) ptr)) nbits))
+          1))))
 
 (defun zb-read (n)
   "the next N bits (N <= 32), read toward the stream's start; past it, zeros (the stream overread: *ZB-POS* < 0)"
   (declare (type (unsigned-byte 6) n))
   (if (= n 0)
       0
-      (progn
-        (setq *zb-pos* (- *zb-pos* n))
-        (let ((v 0) (p *zb-pos*))
-          (declare (type u64 v) (type (signed-byte 64) p))
-          ;; the 5 bytes from P's byte hold bits P to P + N - 1, low first
-          (dotimes (k 5)
-            (let ((at (+ (floor p 8) k)))
-              (declare (type (signed-byte 64) at))
-              (when (>= at 0)
-                (setq v (logior v (ash (mem-read 8 (+ *zb-start* (wrap 32 at))) (* 8 k)))))))
-          (wrap 32 (ldb (byte n 0) (ash v (- (mod p 8)))))))))
+      (let ((start *zb-start*) (ptr *zb-ptr*) (bits *zb-bits*) (nbits *zb-nbits*))
+        (declare (type u32 start ptr) (type u64 bits) (type (signed-byte 32) nbits))
+        (zb-refill-vars start ptr bits nbits)
+        (let ((v (zb-take-vars bits nbits n)))
+          (declare (type u32 v))
+          (setq *zb-ptr* ptr *zb-bits* bits *zb-nbits* nbits
+                *zb-pos* (+ (* 8 (the (signed-byte 64) ptr)) nbits))
+          v))))
 
 ;;; ---- FSE tables ----------------------------------------------------------------------------------
 
@@ -358,12 +428,12 @@
 
 ;;; ---- Huffman literals -------------------------------------------------------------------------
 
-(declaim (type (simple-array u8 (2048)) *hf-sym* *hf-nb*)
+;; Packed table entry: low 8 bits = symbol, upper 8 bits = bit length (1..11)
+(declaim (type (simple-array u16 (2048)) *hf-tab*)
          (type (simple-array u8 (256)) *hf-w*)
          (type (simple-array u32 (13)) *hf-rank*)
          (type u32 *hf-max* *hf-have*))
-(defparameter *hf-sym* (make-array 2048 :element-type 'u8 :initial-element 0))   ; per state: the symbol, its bits
-(defparameter *hf-nb* (make-array 2048 :element-type 'u8 :initial-element 0))
+(defparameter *hf-tab* (make-array 2048 :element-type 'u16 :initial-element 0))
 (defparameter *hf-w* (make-array 256 :element-type 'u8 :initial-element 0))     ; the symbols' weights
 (defparameter *hf-rank* (make-array 13 :element-type 'u32 :initial-element 0))
 (defparameter *hf-max* 0)               ; the longest code's bits
@@ -390,21 +460,21 @@
             (let ((end (+ *zs-in* h)) (saved *zs-end*) (d 0))
               (declare (type u32 end saved d))
               (setq *zs-end* end d (zs-read-counts 6 15) *zs-end* saved)
-          (if (or (= d 0) (= (fse-build *hw-sym* *hw-nb* *hw-base* (ash d -8) (logand d 255)) 0)
-                  (= (zb-init *zs-in* (- end *zs-in*)) 0))
-              (setq *zs-error* 1)
-              (let* ((al (logand d 255)) (s1 (zb-read al)) (s2 (zb-read al)) (more 1))
-                (declare (type u32 al s1 s2 more))
-                (loop while (and (= more 1) (< n 254)) do
-                  (setf (aref *hf-w* n) (aref *hw-sym* s1))
-                  (setq n (+ n 1) s1 (logand (+ (aref *hw-base* s1) (zb-read (aref *hw-nb* s1))) 63))
-                  (if (< *zb-pos* 0)
-                      (progn (setf (aref *hf-w* n) (aref *hw-sym* s2)) (setq n (+ n 1) more 0))
-                      (progn
-                        (setf (aref *hf-w* n) (aref *hw-sym* s2))
-                        (setq n (+ n 1) s2 (logand (+ (aref *hw-base* s2) (zb-read (aref *hw-nb* s2))) 63))
-                        (when (< *zb-pos* 0)
-                          (setf (aref *hf-w* n) (aref *hw-sym* s1)) (setq n (+ n 1) more 0)))))))
+              (if (or (= d 0) (= (fse-build *hw-sym* *hw-nb* *hw-base* (ash d -8) (logand d 255)) 0)
+                      (= (zb-init *zs-in* (- end *zs-in*)) 0))
+                  (setq *zs-error* 1)
+                  (let* ((al (logand d 255)) (s1 (zb-read al)) (s2 (zb-read al)) (more 1))
+                    (declare (type u32 al s1 s2 more))
+                    (loop while (and (= more 1) (< n 254)) do
+                      (setf (aref *hf-w* n) (aref *hw-sym* s1))
+                      (setq n (+ n 1) s1 (logand (+ (aref *hw-base* s1) (zb-read (aref *hw-nb* s1))) 63))
+                      (if (< *zb-pos* 0)
+                          (progn (setf (aref *hf-w* n) (aref *hw-sym* s2)) (setq n (+ n 1) more 0))
+                          (progn
+                            (setf (aref *hf-w* n) (aref *hw-sym* s2))
+                            (setq n (+ n 1) s2 (logand (+ (aref *hw-base* s2) (zb-read (aref *hw-nb* s2))) 63))
+                            (when (< *zb-pos* 0)
+                              (setf (aref *hf-w* n) (aref *hw-sym* s1)) (setq n (+ n 1) more 0)))))))
               (setq *zs-in* end))))
     (if (= *zs-error* 1) 0 n)))
 
@@ -438,10 +508,11 @@
                 (dotimes (i (+ n 1))
                   (let ((w (aref *hf-w* i)))
                     (unless (= w 0)
-                      (let ((at (aref *hf-rank* w)) (len (ash 1 (- w 1))))
-                        (declare (type u32 at len))
-                        (dotimes (k len)
-                          (setf (aref *hf-sym* (+ at k)) i (aref *hf-nb* (+ at k)) (- (+ maxb 1) w)))
+                      (let* ((at (aref *hf-rank* w))
+                             (len (ash 1 (- w 1)))
+                             (entry (logior i (ash (- (+ maxb 1) w) 8))))
+                        (declare (type u32 at len entry))
+                        (dotimes (k len) (setf (aref *hf-tab* (+ at k)) entry))
                         (setf (aref *hf-rank* w) (+ at len))))))
                 (when (/= pos (ash 1 maxb)) (setq ok 0))
                 ok))))))
@@ -451,14 +522,45 @@
   (declare (type u32 src n dst count))
   (if (= (zb-init src n) 0)
       0
-      (let ((state (zb-read *hf-max*)) (mask (- (ash 1 *hf-max*) 1)))
-        (declare (type u32 state mask))
-        (dotimes (i count)
-          (let ((nb (aref *hf-nb* state)))
-            (mem-write 8 (+ dst i) (aref *hf-sym* state))
-            (setq state (logand (logior (ash state nb) (zb-read nb)) mask))))
-        ;; the stream's bits all read, past the first state's: exactly *HF-MAX* bits too many
-        (if (= *zb-pos* (- 0 *hf-max*)) 1 0))))
+      (let ((start *zb-start*) (ptr *zb-ptr*) (bits *zb-bits*) (nbits *zb-nbits*)
+            (rshift (- 64 *hf-max*)) (i 0))
+        (declare (type u32 start ptr rshift i) (type u64 bits) (type (signed-byte 32) nbits))
+        ;; 4 symbols per iteration: refill once per pair (2 * 11 = 22 <= 33 bits) and write 32 bits at once
+        (loop while (<= (+ i 4) count) do
+          (zb-refill-vars start ptr bits nbits)
+          (let* ((e0 (aref *hf-tab* (wrap 32 (ash bits (- rshift)))))
+                 (nb0 (ash e0 -8)))
+            (declare (type u32 e0 nb0))
+            (setq bits (wrap 64 (ash bits nb0)) nbits (- nbits nb0))
+            (let* ((e1 (aref *hf-tab* (wrap 32 (ash bits (- rshift)))))
+                   (nb1 (ash e1 -8)))
+              (declare (type u32 e1 nb1))
+              (setq bits (wrap 64 (ash bits nb1)) nbits (- nbits nb1))
+              (zb-refill-vars start ptr bits nbits)
+              (let* ((e2 (aref *hf-tab* (wrap 32 (ash bits (- rshift)))))
+                     (nb2 (ash e2 -8)))
+                (declare (type u32 e2 nb2))
+                (setq bits (wrap 64 (ash bits nb2)) nbits (- nbits nb2))
+                (let* ((e3 (aref *hf-tab* (wrap 32 (ash bits (- rshift)))))
+                       (nb3 (ash e3 -8)))
+                  (declare (type u32 e3 nb3))
+                  (setq bits (wrap 64 (ash bits nb3)) nbits (- nbits nb3))
+                  (mem-write 32 (+ dst i)
+                             (logior (logand e0 #xFF)
+                                     (ash (logand e1 #xFF) 8)
+                                     (ash (logand e2 #xFF) 16)
+                                     (ash (logand e3 #xFF) 24))
+                             :le)))))
+          (setq i (+ i 4)))
+        (loop while (< i count) do
+          (zb-refill-vars start ptr bits nbits)
+          (let* ((e (aref *hf-tab* (wrap 32 (ash bits (- rshift)))))
+                 (nb (ash e -8)))
+            (declare (type u32 e nb))
+            (mem-write 8 (+ dst i) (logand e #xFF))
+            (setq bits (wrap 64 (ash bits nb)) nbits (- nbits nb) i (+ i 1))))
+        ;; the stream's bits all read exactly
+        (if (and (= ptr 0) (= nbits 0)) 1 0))))
 
 (defun zs-literals (block-end)
   "the block's literals section at *ZS-IN* into *ZS-LIT* (*ZS-NLIT* of them) -> 1, else 0"
@@ -480,10 +582,13 @@
                 ((= type 0)
                  (if (> (+ *zs-in* regen) block-end)
                      0
-                     (progn (guest-move *zs-lit* *zs-in* regen) (setq *zs-in* (+ *zs-in* regen) *zs-nlit* regen) 1)))
+                     (progn (zs-copy-from-flat *zs-lit* *zs-in* regen u32
+                                               lib-flat-w8 lib-flat-w16 lib-flat-w32 lib-flat-w64)
+                            (setq *zs-in* (+ *zs-in* regen) *zs-nlit* regen)
+                            1)))
                 ((>= *zs-in* block-end) 0)
                 (t (let ((b (mem-read 8 *zs-in*)))
-                     (dotimes (i regen) (mem-write 8 (+ *zs-lit* i) b))
+                     (decomp-fill-byte *zs-lit* b regen u32 lib-flat-w8 lib-flat-w16 lib-flat-w32 lib-flat-w64)
                      (setq *zs-in* (+ *zs-in* 1) *zs-nlit* regen)
                      1))))
         ;; compressed (2) or with the last block's tree (3): sizes of 10, 14 or 18 bits, one or four streams
@@ -525,6 +630,7 @@
                                                (- regen (* 3 q))))))))
               (setq *zs-in* end *zs-nlit* regen))
             ok)))))
+
 ;;; ---- sequences ---------------------------------------------------------------------------------
 
 ;; the literals lengths' and match lengths' codes: each one's baseline and extra bits [RFC8878] 3.1.1.3.2.1.1
@@ -570,6 +676,79 @@
              (setq *zs-out* (+ *zs-out* n) *zs-lit-at* (+ *zs-lit-at* n))
              1)))
 
+;; Specialized sequence loop (flat or wide space hoisted out of the loop, bit buffer and output cursor in locals)
+(defmacro define-zs-seq-runner (name addr-type out-init rd8 rd16 rd32 rd64 wr8 wr16 wr32 wr64)
+  `(defun ,name (count)
+     (declare (type u32 count))
+     (let ((start *zb-start*) (ptr *zb-ptr*) (bits *zb-bits*) (nbits *zb-nbits*)
+           (out (,out-init *zs-out*)) (out-start (,out-init *zs-out-start*)) (out-end (,out-init *zs-out-end*))
+           (lit-base *zs-lit*) (lit-at *zs-lit-at*) (nlit *zs-nlit*)
+           (rep1 *zs-rep1*) (rep2 *zs-rep2*) (rep3 *zs-rep3*)
+           (ll-state 0) (of-state 0) (ml-state 0) (ok 1))
+       (declare (type u32 start ptr lit-base lit-at nlit rep1 rep2 rep3 ll-state of-state ml-state ok)
+                (type u64 bits) (type (signed-byte 32) nbits)
+                (type ,addr-type out out-start out-end))
+       (zb-refill-vars start ptr bits nbits)
+       (setq ll-state (zb-take-vars bits nbits *ll-al*)
+             of-state (zb-take-vars bits nbits *of-al*)
+             ml-state (zb-take-vars bits nbits *ml-al*))
+       (dotimes (k count)
+         (let ((of-code (aref *of-sym* of-state))
+               (ml-code (aref *ml-sym* ml-state))
+               (ll-code (aref *ll-sym* ll-state))
+               (ofv 0) (ml 0) (ll 0) (offset 0))
+           (declare (type u32 of-code ml-code ll-code ofv ml ll offset))
+           (when (or (> of-code 31) (> ml-code 52) (> ll-code 35))
+             (setq ok 0)
+             (return))
+           ;; extra bits: offset (up to 31), then match length (<=16) + literals length (<=16)
+           (zb-refill-vars start ptr bits nbits)
+           (setq ofv (wrap 32 (+ (ash 1 of-code) (zb-take-vars bits nbits of-code))))
+           (zb-refill-vars start ptr bits nbits)
+           (setq ml (+ (aref *ml-baseline* ml-code) (zb-take-vars bits nbits (aref *ml-extra* ml-code)))
+                 ll (+ (aref *ll-baseline* ll-code) (zb-take-vars bits nbits (aref *ll-extra* ll-code))))
+           ;; repeated offsets [RFC8878] 3.1.1.5
+           (if (> ofv 3)
+               (setq offset (- ofv 3) rep3 rep2 rep2 rep1 rep1 offset)
+               (let ((ri (if (= ll 0) (+ ofv 1) ofv)))
+                 (declare (type u32 ri))
+                 (case ri
+                   (1 (setq offset rep1))
+                   (2 (setq offset rep2 rep2 rep1 rep1 offset))
+                   (3 (setq offset rep3 rep3 rep2 rep2 rep1 rep1 offset))
+                   (t (setq offset (wrap 32 (- rep1 1)) rep3 rep2 rep2 rep1 rep1 offset)))))
+           (when (or (= offset 0) (> ll (- nlit lit-at)) (> ll (- out-end out)))
+             (setq ok 0)
+             (return))
+           (when (> ll 0)
+             (zs-copy-from-flat out (+ lit-base lit-at) ll ,addr-type ,wr8 ,wr16 ,wr32 ,wr64)
+             (setq out (+ out ll) lit-at (+ lit-at ll)))
+           (when (or (> offset (- out out-start)) (> ml (- out-end out)))
+             (setq ok 0)
+             (return))
+           (decomp-copy-match out offset ml ,addr-type ,rd8 ,rd16 ,rd32 ,rd64 ,wr8 ,wr16 ,wr32 ,wr64)
+           (setq out (+ out ml))
+           ;; next FSE states: ll (<=9) + ml (<=9) + of (<=8) = <= 26 bits
+           (when (< (+ k 1) count)
+             (zb-refill-vars start ptr bits nbits)
+             (setq ll-state (+ (aref *ll-base* ll-state) (zb-take-vars bits nbits (aref *ll-nb* ll-state)))
+                   ml-state (+ (aref *ml-base* ml-state) (zb-take-vars bits nbits (aref *ml-nb* ml-state)))
+                   of-state (+ (aref *of-base* of-state) (zb-take-vars bits nbits (aref *of-nb* of-state)))))))
+       (when (or (/= ptr 0) (/= nbits 0)) (setq ok 0))
+       (setq *zs-out* out *zs-lit-at* lit-at *zs-rep1* rep1 *zs-rep2* rep2 *zs-rep3* rep3)
+       ok)))
+
+(defmacro zs-u32 (x) `(wrap 32 ,x))
+(defmacro zs-u64 (x) x)
+
+(define-zs-seq-runner zs-run-seq-flat u32 zs-u32
+  lib-flat-r8 lib-flat-r16 lib-flat-r32 lib-flat-r64
+  lib-flat-w8 lib-flat-w16 lib-flat-w32 lib-flat-w64)
+
+(define-zs-seq-runner zs-run-seq-wide u64 zs-u64
+  zs-w-r8 zs-w-r16 zs-w-r32 zs-w-r64
+  zs-w-w8 zs-w-w16 zs-w-w32 zs-w-w64)
+
 (defun zs-sequences (block-end)
   "the block's sequences section at *ZS-IN* run: each sequence's literals copied, then its match from the output
    -> 1, else 0"
@@ -600,45 +779,7 @@
             (when (= ok 1) (setq ok (seq-table (logand (ash modes -2) 3) *ml-sym* *ml-nb* *ml-base* *ml-al* *zs-ml-default* 9 52)))
             (when (or (> *zs-in* block-end) (= *zs-error* 1) (= (zb-init *zs-in* (- block-end *zs-in*)) 0)) (setq ok 0))
             (when (= ok 1)
-              (let ((ll-state (zb-read *ll-al*)) (of-state (zb-read *of-al*)) (ml-state (zb-read *ml-al*)))
-                (declare (type u32 ll-state of-state ml-state))
-                (dotimes (k count)
-                  (when (= ok 1)
-                    (let* ((of-code (aref *of-sym* of-state)) (ml-code (aref *ml-sym* ml-state))
-                           (ll-code (aref *ll-sym* ll-state)) (ofv 0) (ml 0) (ll 0) (offset 0))
-                      (declare (type u32 of-code ml-code ll-code ofv ml ll offset))
-                      (if (or (> of-code 31) (> ml-code 52) (> ll-code 35))
-                          (setq ok 0)
-                          (progn
-                            ;; the extra bits: the offset's, the match's, the literals'
-                            (setq ofv (wrap 32 (+ (ash 1 of-code) (zb-read of-code)))
-                                  ml (+ (aref *ml-baseline* ml-code) (zb-read (aref *ml-extra* ml-code)))
-                                  ll (+ (aref *ll-baseline* ll-code) (zb-read (aref *ll-extra* ll-code))))
-                            ;; the repeated offsets [RFC8878] 3.1.1.5
-                            (if (> ofv 3)
-                                (setq offset (- ofv 3) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset)
-                                (let ((i (if (= ll 0) (+ ofv 1) ofv)))
-                                  (declare (type u32 i))
-                                  (case i
-                                    (1 (setq offset *zs-rep1*))
-                                    (2 (setq offset *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
-                                    (3 (setq offset *zs-rep3* *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
-                                    (t (setq offset (wrap 32 (- *zs-rep1* 1)) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1*
-                                             *zs-rep1* offset)))))
-                            (if (or (= offset 0) (= (zs-copy-literals ll) 0) (> offset (- *zs-out* *zs-out-start*))
-                                    (> ml (- *zs-out-end* *zs-out*)))
-                                (setq ok 0)
-                                (progn
-                                  ;; byte by byte: a match may read what it writes
-                                  (dotimes (i ml) (zs-out-w8 (+ *zs-out* i) (zs-out-r8 (- (+ *zs-out* i) offset))))
-                                  (setq *zs-out* (+ *zs-out* ml))))
-                            ;; the next states: the literals length's, the match length's, the offset's; none after the last
-                            (when (< (+ k 1) count)
-                              (setq ll-state (+ (aref *ll-base* ll-state) (zb-read (aref *ll-nb* ll-state)))
-                                    ml-state (+ (aref *ml-base* ml-state) (zb-read (aref *ml-nb* ml-state)))
-                                    of-state (+ (aref *of-base* of-state) (zb-read (aref *of-nb* of-state))))))))))
-                ;; the stream read exactly
-                (when (/= *zb-pos* 0) (setq ok 0)))))))
+              (setq ok (if (= *zs-wide* 1) (zs-run-seq-wide count) (zs-run-seq-flat count)))))))
     (setq *zs-in* block-end)
     ;; the literals after the last sequence
     (when (= ok 1) (setq ok (zs-copy-literals (- *zs-nlit* *zs-lit-at*))))
@@ -662,48 +803,47 @@
   (declare (type u64 acc v))
   (wrap 64 (+ (wrap 64 (* (logxor acc (xxh-round 0 v)) xxh-p1)) xxh-p4)))
 
-(defmacro xxh-r8 (ea wide)
-  `(if (= ,wide 1) (wmem-read 8 (ldb (byte 64 0) ,ea)) (mem-read 8 (wrap 32 ,ea))))
+(defmacro define-xxh64 (name r8 r32 r64)
+  `(defun ,name (ea n)
+     (declare (type u64 ea) (type u32 n))
+     (let ((h 0) (p ea) (end (+ ea n)))
+       (declare (type u64 h p end))
+       (if (>= n 32)
+           (let ((v1 (wrap 64 (+ xxh-p1 xxh-p2))) (v2 xxh-p2) (v3 0) (v4 (wrap 64 (- 0 xxh-p1))))
+             (declare (type u64 v1 v2 v3 v4))
+             (loop while (<= (+ p 32) end) do
+               (setq v1 (xxh-round v1 (,r64 p)) v2 (xxh-round v2 (,r64 (+ p 8)))
+                     v3 (xxh-round v3 (,r64 (+ p 16))) v4 (xxh-round v4 (,r64 (+ p 24)))
+                     p (+ p 32)))
+             (setq h (wrap 64 (+ (rotl64 v1 1) (rotl64 v2 7) (rotl64 v3 12) (rotl64 v4 18))))
+             (setq h (xxh-merge h v1) h (xxh-merge h v2) h (xxh-merge h v3) h (xxh-merge h v4)))
+           (setq h xxh-p5))
+       (setq h (wrap 64 (+ h n)))
+       (loop while (<= (+ p 8) end) do
+         (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (xxh-round 0 (,r64 p))) 27) xxh-p1)) xxh-p4))
+               p (+ p 8)))
+       (when (<= (+ p 4) end)
+         (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (,r32 p) xxh-p1))) 23) xxh-p2))
+                             xxh-p3))
+               p (+ p 4)))
+       (loop while (< p end) do
+         (setq h (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (,r8 p) xxh-p5))) 11) xxh-p1)) p (+ p 1)))
+       (setq h (wrap 64 (* (logxor h (ash h -33)) xxh-p2)))
+       (setq h (wrap 64 (* (logxor h (ash h -29)) xxh-p3)))
+       (logxor h (ash h -32)))))
 
-(defmacro xxh-r32 (ea wide)
-  `(if (= ,wide 1) (wmem-read 32 (ldb (byte 64 0) ,ea) :le) (mem-read 32 (wrap 32 ,ea) :le)))
-
-(defmacro xxh-r64 (ea wide)
-  `(if (= ,wide 1) (wmem-read 64 (ldb (byte 64 0) ,ea) :le) (mem-read 64 (wrap 32 ,ea) :le)))
+(define-xxh64 xxh64-flat lib-flat-r8 lib-flat-r32 lib-flat-r64)
+(define-xxh64 xxh64-wide zs-w-r8 zs-w-r32 zs-w-r64)
 
 (defun xxh64-at (ea n wide)
   "the XXH64 of the N bytes at EA (flat or wide), seed 0 [XXHASH]"
   (declare (type u64 ea) (type u32 n) (type u8 wide))
-  (let ((h 0) (p ea) (end (+ ea n)))
-    (declare (type u64 h p end))
-    (if (>= n 32)
-        (let ((v1 (wrap 64 (+ xxh-p1 xxh-p2))) (v2 xxh-p2) (v3 0) (v4 (wrap 64 (- 0 xxh-p1))))
-          (declare (type u64 v1 v2 v3 v4))
-          (loop while (<= (+ p 32) end) do
-            (setq v1 (xxh-round v1 (xxh-r64 p wide)) v2 (xxh-round v2 (xxh-r64 (+ p 8) wide))
-                  v3 (xxh-round v3 (xxh-r64 (+ p 16) wide)) v4 (xxh-round v4 (xxh-r64 (+ p 24) wide))
-                  p (+ p 32)))
-          (setq h (wrap 64 (+ (rotl64 v1 1) (rotl64 v2 7) (rotl64 v3 12) (rotl64 v4 18))))
-          (setq h (xxh-merge h v1) h (xxh-merge h v2) h (xxh-merge h v3) h (xxh-merge h v4)))
-        (setq h xxh-p5))
-    (setq h (wrap 64 (+ h n)))
-    (loop while (<= (+ p 8) end) do
-      (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (xxh-round 0 (xxh-r64 p wide))) 27) xxh-p1)) xxh-p4))
-            p (+ p 8)))
-    (when (<= (+ p 4) end)
-      (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (xxh-r32 p wide) xxh-p1))) 23) xxh-p2))
-                          xxh-p3))
-            p (+ p 4)))
-    (loop while (< p end) do
-      (setq h (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (xxh-r8 p wide) xxh-p5))) 11) xxh-p1)) p (+ p 1)))
-    (setq h (wrap 64 (* (logxor h (ash h -33)) xxh-p2)))
-    (setq h (wrap 64 (* (logxor h (ash h -29)) xxh-p3)))
-    (logxor h (ash h -32))))
+  (if (= wide 1) (xxh64-wide ea n) (xxh64-flat ea n)))
 
 (defun xxh64 (ea n)
   "the XXH64 of the N bytes at EA, seed 0 [XXHASH]"
   (declare (type u32 ea n))
-  (xxh64-at ea n 0))
+  (xxh64-flat ea n))
 
 ;;; ---- a frame -----------------------------------------------------------------------------------
 
@@ -785,7 +925,10 @@
                             (cond ((> (+ body 1) *zs-end*) (setq r zstd-e-format))
                                   ((> size (- *zs-out-end* *zs-out*)) (setq r zstd-e-space))
                                   (t (let ((b (mem-read 8 body)))
-                                       (dotimes (i size) (zs-out-w8 (+ *zs-out* i) b)))
+                                       (if (= *zs-wide* 1)
+                                           (decomp-fill-byte *zs-out* b size u64 zs-w-w8 zs-w-w16 zs-w-w32 zs-w-w64)
+                                           (decomp-fill-byte (wrap 32 *zs-out*) b size u32
+                                                             lib-flat-w8 lib-flat-w16 lib-flat-w32 lib-flat-w64)))
                                      (setq *zs-out* (+ *zs-out* size) *zs-in* (+ body 1)))))
                            ((= type 2)
                             (if (or (> (+ body size) *zs-end*) (> size zstd-block-max)

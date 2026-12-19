@@ -89,6 +89,11 @@ xspe_lower_run(lower_lib_zstd lib_zstd ${lib_zstd})
 set(lib_keyfile ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp)
 xspe_eval_test(lib_keyfile ${lib_keyfile} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_keyfile lib_keyfile ${lib_keyfile})
+# Decompression edge-case suite (inflate, adler32, zstd flat/wide, gdeflate): overlapping distances 1..7,
+# non-overlapping 8..64, multi-block bit-buffer rewind, deep 14-bit Huffman slow path, canaries and refusals.
+set(lib_decomp_edge ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/decomp_edge.lisp)
+xspe_eval_test(lib_decomp_edge ${lib_decomp_edge} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_decomp_edge lib_decomp_edge ${lib_decomp_edge})
 # lib's DEFLATE compression (src/lib/deflate.lisp): inputs compressed and inflated back by lib's own inflate, from
 # nothing to 64 KiB, literals, overlapping and far matches, and a room too small; evaluated and lowered
 set(lib_deflate ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/deflate.lisp)
