@@ -1,4 +1,4 @@
-;;;; sb.lisp - the PS3's Southbridge, as far as it is described: its address windows and serial transmitter.
+;;;; sb.lisp - the PS3's Southbridge, as far as it is described: its address windows, DMA ports and serial transmitter.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The Southbridge sits on the Cell's IOIF1 ([CBEREG] Table 1-3 names the
@@ -93,21 +93,71 @@
         (setf (aref *sio-regs* r) (ldb (byte 32 0) v))))
   nil)
 
-;;; A device's DMA address on the Southbridge's bus reaches the Cell's IOIF1 as that address plus
-;;; 0x8000_0000 *(unverified: our reading of LV1's tables. Gelic's transmit chain at bus address
-;;; 0xA0008000 is in IOIF1's I/O segment 18 at page 8, which IOC_IOST_Origin's table gives LV1's
-;;; descriptors; its buffer at 0xA0000000 is page 0. The Southbridge's device windows hold the
-;;; region's bus base (Gelic's +0x2830 and +0x2834, 0x003ABE04), but no document says how the
-;;; offset is set)*.
-(defconstant +sb-dma-offset+ #x80000000)
+;;; The Southbridge's DMA ports. A device's DMA address on the Southbridge's bus is not an
+;;; I/O address: the Southbridge gives each device a port, and a table of 16 words at
+;;; 0x240_0008_0200 + 4 * port says where the port's addresses go on IOIF1. A bus address
+;;; with bit 31 set goes out as I/O address bits 30:0 from the bus address and bits 35:31
+;;; from the port's word, bits 7:3; the word's bits 23:16 are the port's IOID. A bus address
+;;; with bit 31 clear is refused *(our reading of Rebug 4.84.2's LV1, unverified: no
+;;; document of these registers is local)*:
+;;;
+;;;   - LV1's DMA mapping (0x0022D718) gives a device's I/O address as its bus address
+;;;     AND 0x7FFF_FFFF plus the device's I/O base, and refuses an address below
+;;;     0x8000_0000 or above 0xFFFF_FFFF.
+;;;   - LV1 (0x0022DC30) writes the port's word as the word read AND 0xFFFF_FF00 OR the I/O
+;;;     base's bits 35:31 in bits 7:3, after it writes the IOID in bits 23:16 (0x0022DE48).
+;;;     It writes IOPT entries with that IOID (0x002D6C5C).
+;;;   - The ports and words LV1 writes: Gelic (device 0) port 2, 0x0002_0010; SATA 1
+;;;     (device 1) port 10, 0x0003_0020; SATA 2 (device 2) port 11, 0x0004_0030; USB 1
+;;;     port 8, 0x0005_0040; USB 2 port 9, 0x0006_0050; ENCDEC (device 7) port 12,
+;;;     0x0007_0070; the flash (device 9) port 14, 0x0009_0070. [PSDEVHV] gives the device
+;;;     numbers and the DMA regions (Gelic 0xA000_0000, the flash 0x8000_0000).
+;;;
+;;; The IOID is kept and not used, as ioc.lisp does not compare IOIDs. The words read 0 at reset
+;;; *(unverified)*.
+(defconstant +sb-ports+ #x24000080200)     ; the 16 port words
+(defconstant +sb-port-gelic+ 2)
+(defconstant +sb-port-ata+ 10)             ; controller 1's port; controller 2's is 11
 
-(defun sb-dma-ioaddr (bus)
-  "the IOIF1 I/O address of a Southbridge device's DMA address BUS (ioc.lisp translates it)"
-  (declare (type u64 bus))
-  (+ bus +sb-dma-offset+))
+(declaim (type (simple-array u32 (16)) *sb-port*) (type u32 *sb-port-said*))
+(defparameter *sb-port* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *sb-port-said* 0)            ; 1 when a bus address below 0x8000_0000 was named
+
+(defun sb-port-p (pa size)
+  "1 when PA is a 4-byte access to a port word"
+  (declare (type u64 pa) (type u32 size))
+  (if (and (= size 4) (>= pa +sb-ports+) (< pa (+ +sb-ports+ 64)) (= (logand pa 3) 0)) 1 0))
+
+(defun sb-port-read (pa) (declare (type u64 pa)) (aref *sb-port* (ash (- pa +sb-ports+) -2)))
+
+(defun sb-port-write (pa v)
+  (declare (type u64 pa v))
+  (setf (aref *sb-port* (ash (- pa +sb-ports+) -2)) (ldb (byte 32 0) v))
+  nil)
+
+(defun sb-dma-ioaddr (port bus)
+  "the IOIF1 I/O address of DMA address BUS from the device on PORT (ioc.lisp translates it), or +io-fault+"
+  (declare (type u32 port) (type u64 bus))
+  (if (/= (ldb (byte 33 31) bus) 1)
+      (progn
+        (when (= *sb-port-said* 0)
+          (setq *sb-port-said* 1)
+          (say 1 "ps3: sb: port " (udec port) ": DMA address " (hex bus 9)
+               " is not in 0x8000_0000 .. 0xFFFF_FFFF (not described): the access faults"))
+        +io-fault+)
+      (logior (ldb (byte 31 0) bus) (ash (ldb (byte 5 3) (aref *sb-port* port)) 31))))
+
+(defun sb-dma-ra (port bus write)
+  "the real address of DMA address BUS from the device on PORT (WRITE 1: a write of memory), or +io-fault+"
+  (declare (type u32 port write) (type u64 bus))
+  (let ((io (sb-dma-ioaddr port bus)))
+    (declare (type u64 io))
+    (if (= io +io-fault+) +io-fault+ (ioc-translate io write))))
 
 (defun sb-reset ()
   (dotimes (i 8) (setf (aref *sio-regs* i) 0))
+  (dotimes (i 16) (setf (aref *sb-port* i) 0))
+  (setq *sb-port-said* 0)
   (dotimes (i 32) (setf (aref *win* i) 0))
   (setf (aref *win* 0) +win-flash+ (aref *win* 3) +win-flash+)
   (setq *sio-line* (stage-alloc +sio-line-max+) *sio-len* 0)

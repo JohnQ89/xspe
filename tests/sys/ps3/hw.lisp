@@ -340,7 +340,16 @@
     (out "a read-only page (PP 01): a read allowed, a write faults" (ioc-translate #x120009000 0)
          (= (ioc-translate #x120009000 1) +io-fault+))
     (out "a page beyond NPPT (512 pages of 4 KB): faults" (= (ioc-translate #x120200000 0) +io-fault+))
-    ;; two descriptors at bus 0xA0008000 and 0xA0008020 (I/O + 0x8000_0000), the second without its interrupt
+    ;; the Southbridge's DMA ports (sb.lisp): the words LV1 writes for Gelic (port 2), ENCDEC (12) and the flash (14)
+    (phys-write (+ +sb-ports+ (* 4 +sb-port-gelic+)) 4 #x00020010)
+    (phys-write (+ +sb-ports+ (* 4 12)) 4 #x00070070)
+    (phys-write (+ +sb-ports+ (* 4 14)) 4 #x00090070)
+    (out "port words read back: Gelic, ENCDEC" (phys-read (+ +sb-ports+ 8) 4) (phys-read (+ +sb-ports+ 48) 4))
+    (out "I/O addresses: Gelic 0xA0008000 (expect 1_2000_8000), ENCDEC 0x80010000 (7_0001_0000), the flash 0x80020000 (7_0002_0000)"
+         (sb-dma-ioaddr +sb-port-gelic+ #xA0008000) (sb-dma-ioaddr 12 #x80010000) (sb-dma-ioaddr 14 #x80020000))
+    (out "a bus address below 0x8000_0000 or above 0xFFFF_FFFF faults (expect T T)"
+         (= (sb-dma-ioaddr 12 #x10000) +io-fault+) (= (sb-dma-ra 12 #x100000000 0) +io-fault+))
+    ;; two descriptors at bus 0xA0008000 and 0xA0008020 (port 2: I/O 0x1_2000_8000), the second without its interrupt
     (phys-write #x20000 4 #xA0000000) (phys-write #x20004 4 #x40) (phys-write #x20008 4 #xA0008020)
     (phys-write #x2000C 4 #xA00D0000)
     (phys-write #x20020 4 #xA0000040) (phys-write #x20024 4 #x40) (phys-write #x20028 4 0)
@@ -422,10 +431,12 @@
   (let ((w (loop for k from 0 below 256 collect (phys-read (patac-bm-at 1 #x20) 4))))
     (out "3a. IDENTIFY DEVICE: word 0 (expect 0: identify-disk sets none), words 60 and 61 (expect 8 and 0: 8 sectors)"
          (nth 0 w) (nth 60 w) (nth 61 w)))
-  ;; b. READ DMA of LBA 2, one sector. The IOC: IOST at 0x12000, segment 18 (bus 0xA0000000 + I/O 0x8000_0000) at
-  ;; IOPT 0x13000, page 0 of 4 KB -> real 0x400000 (read and write). The PRD table at bus 0xA0000100, the data at 0xA0000200.
+  ;; b. READ DMA of LBA 2, one sector. Controller 2 is on port 11, whose word LV1 sets to 0x0004_0030 (sb.lisp): bus
+  ;; 0xA0000000 is I/O 0x3_2000_0000, segment 50. The IOC: IOST at 0x12000, segment 50 at IOPT 0x13000, page 0 of 4 KB
+  ;; -> real 0x400000 (read and write). The PRD table at bus 0xA0000100, the data at 0xA0000200.
+  (phys-write (+ +sb-ports+ (* 4 (+ +sb-port-ata+ 1))) 4 #x00040030)
   (phys-write (+ +be-base+ #x510918) 8 (logior (ash 1 63) #x12000 (ash 1 11)))
-  (phys-write (+ #x12000 (* 18 8)) 8 (logior (ash 1 63) #x13000 1))
+  (phys-write (+ #x12000 (* 50 8)) 8 (logior (ash 1 63) #x13000 1))
   (phys-write #x13000 8 (logior (ash 3 62) #x400000))
   (phys-write #x400100 4 #xA0000200)                 ; PRD word 0: the region's bus address
   (phys-write #x400104 4 (logior (ash 1 31) 512))    ; PRD word 1: 512 bytes, EOT

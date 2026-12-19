@@ -15,7 +15,8 @@
 ;;;;                      clock and reset control of a block, as at
 ;;;;                      0x8FF0 (sbpic.lisp)
 ;;;;   0x80000 .. 0x8BFFF syscon's space below its mailbox ([PSDEVSC]):
-;;;;                      words at +10C, +200 to +250 that LV1 reads
+;;;;                      words at +10C, +240 and +250 that LV1 reads
+;;;;                      (the DMA ports +200 .. +23F are in sb.lisp)
 ;;;;   0x87000            a word whose bits 29:24 LV1 compares with 4
 ;;;;                      (0x00315490) and LV0 with 1 (0x0800A7B4), maybe
 ;;;;                      the chip's revision

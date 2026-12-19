@@ -101,6 +101,10 @@ ps3: ioc: I/O address 000008010: its IOST entry is not valid (an I/O segment fau
 I/O 0x1_2000_8010 -> real; segment 0 (not valid) faults: 20010 T
 a read-only page (PP 01): a read allowed, a write faults: 22000 T
 a page beyond NPPT (512 pages of 4 KB): faults: T
+port words read back: Gelic, ENCDEC: 20010 70070
+I/O addresses: Gelic 0xA0008000 (expect 1_2000_8000), ENCDEC 0x80010000 (7_0001_0000), the flash 0x80020000 (7_0002_0000): 120008000 700010000 700020000
+ps3: sb: port 12: DMA address 000010000 is not in 0x8000_0000 .. 0xFFFF_FFFF (not described): the access faults
+a bus address below 0x8000_0000 or above 0xFFFF_FFFF faults (expect T T): T T
 after TX_DMA_EN: the descriptors' status COMPLETE, the flags kept: D0000 840000
 GHIINT0STS: GDTDCEINT (24) and GDTFDCINT (18); TX_DMA_EN read back: 1040000 0
 GHIINT0STS after a write of bit 24: 40000

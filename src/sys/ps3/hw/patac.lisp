@@ -46,7 +46,7 @@
 ;;;; moves one byte: each PRD is 8 bytes at TABLE_OFS + 8 k (word 0: the
 ;;;; region's bus address; word 1: bits 15:0 its byte count, 0 meaning
 ;;;; 65536, bit 31 EOT). The bus addresses go through the IOC
-;;;; (ioc-translate of sb-dma-ioaddr, ioc.lisp, sb.lisp). A translation
+;;;; (sb-dma-ra on port 10 + n, sb.lisp, ioc.lisp). A translation
 ;;;; fault sets PRERR and ERROR, clears ACTIVE and stops. When the device's
 ;;;; phase ends, ACTEINT is set and ACTIVE cleared. When a region with EOT is
 ;;;; done, ACTIVE is cleared. *(our reading: ACTIVE is cleared at each stop.)*
@@ -227,10 +227,11 @@
   (patac-stop n)
   nil)
 
-(defun patac-prd-word (bus)
-  "the PRD word at Southbridge bus address BUS, read through the IOC (a read) -> the word, or +io-fault+"
-  (declare (type u64 bus))
-  (let ((ra (ioc-translate (sb-dma-ioaddr bus) 0)))
+(defun patac-prd-word (n bus)
+  "the PRD word of controller N at Southbridge bus address BUS, read through the IOC (a read) -> the word, or
+   +io-fault+"
+  (declare (type u32 n) (type u64 bus))
+  (let ((ra (sb-dma-ra (+ +sb-port-ata+ n) bus 0)))
     (declare (type u64 ra))
     (if (= ra +io-fault+)
         +io-fault+
@@ -242,7 +243,7 @@
   "one byte of a region: the IOC's translation of BUS (a write of memory when WR is 1), then the byte moved -> 1 to go
    on, 0 when the run stops"
   (declare (type u32 n wr) (type u64 bus))
-  (let ((ra (ioc-translate (sb-dma-ioaddr bus) wr)))
+  (let ((ra (sb-dma-ra (+ +sb-port-ata+ n) bus wr)))
     (declare (type u64 ra))
     (if (= ra +io-fault+)
         (progn (patac-fault n) 0)
@@ -261,8 +262,8 @@
    to go on, 0 when the run stops"
   (declare (type u32 n wr))
   (let* ((bus (+ (pa-bm-ref n 8) (* 8 (aref *pa-prd* n))))
-         (w0 (patac-prd-word bus))
-         (w1 (patac-prd-word (+ bus 4))))
+         (w0 (patac-prd-word n bus))
+         (w1 (patac-prd-word n (+ bus 4))))
     (declare (type u64 bus w0 w1))
     (if (or (= w0 +io-fault+) (= w1 +io-fault+))
         (progn (patac-fault n) 0)

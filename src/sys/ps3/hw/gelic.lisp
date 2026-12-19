@@ -15,7 +15,7 @@
 ;;;; next_descr_addr, dmac_cmd_status, result_size, valid_size,
 ;;;; data_status, data_error, each 32 bits. The status's top 4 bits say who owns it: x'A' the card
 ;;;; (CARDOWNED), x'0' done (COMPLETE). Its addresses are on the
-;;;; Southbridge's bus: sb-dma-ioaddr gives the I/O address.
+;;;; Southbridge's bus: sb-dma-ra gives the real address (Gelic's port 2).
 ;;;;
 ;;;; Described: a write of GDTDMACCNTR with TX_DMA_EN walks the chain from
 ;;;; GDTDCHA. Each card-owned descriptor's frame is sent, its status
@@ -61,7 +61,7 @@
 (defun gelic-io-read (ioaddr)
   "a 32-bit word at Southbridge bus address IOADDR, or 0 when the IOC refuses it"
   (declare (type u64 ioaddr))
-  (let ((ra (ioc-translate (sb-dma-ioaddr ioaddr) 0)))
+  (let ((ra (sb-dma-ra +sb-port-gelic+ ioaddr 0)))
     (declare (type u64 ra))
     (if (= ra +io-fault+) 0 (phys-read ra 4))))
 
@@ -71,7 +71,7 @@
     (declare (type u64 at) (type u32 n))
     (loop
       (when (or (= at 0) (>= n 256)) (return))
-      (let ((ra (ioc-translate (sb-dma-ioaddr at) 1)))
+      (let ((ra (sb-dma-ra +sb-port-gelic+ at 1)))
         (declare (type u64 ra))
         (when (= ra +io-fault+) (return))
         (let ((st (phys-read (+ ra 12) 4)))
