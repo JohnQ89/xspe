@@ -119,7 +119,7 @@
 (defppu lmw ((46 6) "rt:5 ra:5 d:16") (:asm "lmw" rt d ra) (:doc "Load Multiple Word")
   (let ((ea (ea-d ra d)) (r rt))
     (loop
-      (set-reg gpr r (mem 32 ea))
+      (ppu-commit (set-reg gpr r (mem 32 ea)))           ; after a fault no register changes
       (when (= r 31) (return))
       (setq r (+ r 1) ea (xwrap (+ ea 4))))))
 
@@ -136,8 +136,8 @@
 (defmacro load-string (rt ea n)
   `(let ((r (wrap 5 (- ,rt 1))) (a ,ea) (k 0))
      (dotimes (i ,n)
-       (when (= k 0) (setq r (wrap 5 (+ r 1))) (set-reg gpr r 0))
-       (set-reg gpr r (logior (reg gpr r) (ash (mem 8 a) (- 24 (* 8 k)))))
+       (when (= k 0) (setq r (wrap 5 (+ r 1))) (ppu-commit (set-reg gpr r 0)))
+       (ppu-commit (set-reg gpr r (logior (reg gpr r) (ash (mem 8 a) (- 24 (* 8 k))))))
        (setq a (xwrap (+ a 1)) k (wrap 2 (+ k 1))))))
 
 (defmacro store-string (rs ea n)
@@ -294,8 +294,8 @@
                            `(let ((v (single->double (mem 32 ea))))
                               (set-reg fpr frt v)
                               (setf (aref (ppu-ps1 cpu) frt) v))
-                           `(set-reg fpr frt (single->double (mem 32 ea))))
-                       `(set-reg fpr frt (mem 64 ea)))
+                           `(ppu-commit (set-reg fpr frt (single->double (mem 32 ea)))))
+                       `(ppu-commit (set-reg fpr frt (mem 64 ea))))
                    (if (= width 32)
                        `(set-mem 32 ea (double->single-store (reg fpr frt)))
                        `(set-mem 64 ea (reg fpr frt))))

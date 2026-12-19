@@ -179,9 +179,16 @@
 ;; instruction (tests, harnesses), which has no ISA in scope.
 ;; a register a memory access writes its result to: on a model with :oea64 the write is skipped when
 ;; the translation faulted (ppu-exc set), so a faulted load or update leaves its register alone; on
-;; the others the form itself (no test, no cost)
+;; the others the form itself (no test, no cost). FORM is (set-reg FILE N VALUE): VALUE, which holds
+;; the access, is computed first and the fault tested after it ([PPCISA] Book III 5.5.3: a DSI leaves
+;; the target register unchanged)
 (defmacro ppu-commit (form)
-  (if (ppu-model-has :oea64) `(when (= (ppu-exc cpu) 0) ,form) form))
+  (destructuring-bind (op file n value) form
+    (unless (eq op 'set-reg) (error "ppu-commit: ~S is not a SET-REG form" form))
+    (if (ppu-model-has :oea64)
+        (let ((v (gensym "V")))
+          `(let ((,v ,value)) (when (= (ppu-exc cpu) 0) (set-reg ,file ,n ,v))))
+        form)))
 
 (defmacro gpr (n) `(aref (ppu-gpr cpu) ,n))
 (defmacro fpr (n) `(aref (ppu-fpr cpu) ,n))

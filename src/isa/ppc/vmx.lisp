@@ -508,20 +508,20 @@
        ,@options
        (let ((ea (vea))) ,@options-and-body))))
 
-(defvls lvx 103 "Load Vector Indexed" (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15))))))
-(defvls lvxl 359 "Load Vector Indexed LRU" (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15))))))
+(defvls lvx 103 "Load Vector Indexed" (ppu-commit (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15)))))))
+(defvls lvxl 359 "Load Vector Indexed LRU" (ppu-commit (set-reg vr vd (mem 128 (logand ea (wrap 64 (lognot 15)))))))
 (defvls stvx 231 "Store Vector Indexed" (set-mem 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
 (defvls stvxl 487 "Store Vector Indexed LRU" (set-mem 128 (logand ea (wrap 64 (lognot 15))) (reg vr vd)))
 
 ;; element loads leave the other elements of vD unchanged
 (defvls lvebx 7 "Load Vector Element Byte Indexed"
-  (set-reg vr vd (set-lane-be 8 (reg vr vd) (bit-field ea 0 4) (mem 8 ea))))
+  (ppu-commit (set-reg vr vd (set-lane-be 8 (reg vr vd) (bit-field ea 0 4) (mem 8 ea)))))
 (defvls lvehx 39 "Load Vector Element Halfword Indexed"
   (let ((a (logand ea (wrap 64 (lognot 1)))))
-    (set-reg vr vd (set-lane-be 16 (reg vr vd) (bit-field a 1 3) (mem 16 a)))))
+    (ppu-commit (set-reg vr vd (set-lane-be 16 (reg vr vd) (bit-field a 1 3) (mem 16 a))))))
 (defvls lvewx 71 "Load Vector Element Word Indexed"
   (let ((a (logand ea (wrap 64 (lognot 3)))))
-    (set-reg vr vd (set-lane-be 32 (reg vr vd) (bit-field a 2 2) (mem 32 a)))))
+    (ppu-commit (set-reg vr vd (set-lane-be 32 (reg vr vd) (bit-field a 2 2) (mem 32 a))))))
 (defvls stvebx 135 "Store Vector Element Byte Indexed"
   (set-mem 8 ea (lane-be 8 (reg vr vd) (bit-field ea 0 4))))
 (defvls stvehx 167 "Store Vector Element Halfword Indexed"
@@ -541,10 +541,10 @@
 (defmacro load-left () `(wrap 128 (ash (mem 128 (logand ea (wrap 64 (lognot 15)))) (* 8 (bit-field ea 0 4)))))
 ;; the bytes of ea's quadword before ea, right justified
 (defmacro load-right () `(ash (mem 128 (logand ea (wrap 64 (lognot 15)))) (- (* 8 (- 16 (bit-field ea 0 4))))))
-(defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
-(defvls lvlxl 775 "Load Vector Left Indexed LRU" (:feature :vmx-left-right) (set-reg vr vd (load-left)))
-(defvls lvrx 551 "Load Vector Right Indexed" (:feature :vmx-left-right) (set-reg vr vd (load-right)))
-(defvls lvrxl 807 "Load Vector Right Indexed LRU" (:feature :vmx-left-right) (set-reg vr vd (load-right)))
+(defvls lvlx 519 "Load Vector Left Indexed" (:feature :vmx-left-right) (ppu-commit (set-reg vr vd (load-left))))
+(defvls lvlxl 775 "Load Vector Left Indexed LRU" (:feature :vmx-left-right) (ppu-commit (set-reg vr vd (load-left))))
+(defvls lvrx 551 "Load Vector Right Indexed" (:feature :vmx-left-right) (ppu-commit (set-reg vr vd (load-right))))
+(defvls lvrxl 807 "Load Vector Right Indexed LRU" (:feature :vmx-left-right) (ppu-commit (set-reg vr vd (load-right))))
 
 ;; the leftmost 16 - (ea & 15) bytes of vS to ea...
 (defmacro store-left ()

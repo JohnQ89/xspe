@@ -3,6 +3,14 @@ ok bus DSI: DAR
 ok bus DSI: DSISR bit 1
 ok bus DSI: the load's register unchanged
 ok bus DSI: the next instruction ran
+ok bus DSI: five loads, five interrupts
+ok bus DSI: lwz's register as it was
+ok bus DSI: ld r3,8(r3) keeps its base
+ok bus DSI: lfd's register as it was
+ok bus DSI: lvx's register as it was
+ok bus DSI: lmw's r29 as it was
+ok bus DSI: lmw's r31 as it was
+ok bus DSI: the next instruction ran
 ok bus protection: DSISR bits 4 and 6
 ok bus protection: the page is unchanged
 ok bus load: through the translation, no interrupt

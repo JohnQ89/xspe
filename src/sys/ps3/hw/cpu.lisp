@@ -201,10 +201,25 @@
            " rmor " (hex (aref (ppu-spr c) isa.ppc::+spr-rmor+) 16) " hrmor " (hex (aref (ppu-spr c) isa.ppc::+spr-hrmor+) 16))
       (say 0 "ps3:   srr0 " (hex (aref (ppu-spr c) isa.ppc::+spr-srr0+) 16) " srr1 " (hex (aref (ppu-spr c) isa.ppc::+spr-srr1+) 16)
            " hsrr0 " (hex (aref (ppu-spr c) isa.ppc::+spr-hsrr0+) 16) " hsrr1 " (hex (aref (ppu-spr c) isa.ppc::+spr-hsrr1+) 16))
-      (dotimes (r 8)
-        (say 0 "ps3:   r" (udec (* r 4)) " " (hex (aref (ppu-gpr c) (* r 4)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 1)) 16)
-             " " (hex (aref (ppu-gpr c) (+ (* r 4) 2)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 3)) 16)))))
+      (say-gprs c 0)))
   nil)
+
+(defun say-gprs (c lvl)
+  "thread C's 32 GPRs, four to a line, at log level LVL"
+  (declare (type ppu c) (type u32 lvl))
+  (dotimes (r 8)
+    (say lvl "ps3:   r" (udec (* r 4)) " " (hex (aref (ppu-gpr c) (* r 4)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 1)) 16)
+         " " (hex (aref (ppu-gpr c) (+ (* r 4) 2)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 3)) 16)))
+  nil)
+
+(defun translated-insn (c)
+  "the instruction at thread C's PC read through its translation, or FFFFFFFF when the fetch would fault; the
+   pending exception kept"
+  (declare (type ppu c))
+  (let* ((e (ppu-exc c)) (pa (isa.ppc::ppc64-translate c (ppu-pc c) isa.ppc::+acc-fetch+)))
+    (declare (type u64 pa))
+    (setf (ppu-exc c) e)
+    (if (= pa isa.ppc::+ppc64-fault+) #xFFFFFFFF (phys-read pa 4))))
 
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
@@ -230,6 +245,10 @@
             (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
                  (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16)))))
       (setq i (+ i 1) *insns* (+ *insns* 1))
+      ;; a sample every 2^24 instructions at --log 3: where the threads run when nothing else is said
+      (when (= (logand *insns* #xFFFFFF) 0)
+        (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
+             (hex (ppu-msr c) 16)))
       ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
       ;; instruction after its mtctrl
       (when (= (aref *running* k) 0) (return +cpu-go+))
@@ -238,8 +257,12 @@
         (when (<= *faults* 32)
           ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
           (if (logbitp 5 (ppu-msr c))
-              (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                   (hex (ppu-msr c) 16) " (translated)")
+                  (progn
+                   (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                        (hex (ppu-msr c) 16) " (translated) insn " (hex (translated-insn c) 8) " dar "
+                        (hex (aref (ppu-spr c) isa.ppc::+spr-dar+) 16) " dsisr " (hex (aref (ppu-spr c) isa.ppc::+spr-dsisr+) 8)
+                        " lr " (hex (ppu-lr c) 16))
+                   (when (<= *faults* 8) (say-gprs c 2)))
               (progn
                (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
                     (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))

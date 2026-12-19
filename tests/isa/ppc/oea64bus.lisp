@@ -83,6 +83,24 @@
   (expect "bus DSI: the load's register unchanged" (gr cpu 4) 0)
   (expect "bus DSI: the next instruction ran" (gr cpu 6) 1))
 
+;; the faulted loads leave their registers as they were (5.5.3): a register that held 1234 before still holds
+;; it; ld r3,8(r3) (a load into its own base, LV1's process start) keeps its base, so its retry reads the same
+;; address; lfd, lvx and lmw the same
+(let ((cpu (run-bus '((lwz 4 0 3) (ld 3 8 3) (lfd 1 0 5) (lvx 2 0 5) (lmw 29 0 5) (li 6 1))
+                    (list (list #x300 *skip64*))
+                    (lambda (c) (setf (ppu-msr c) (logior *hv-dr-msr* #x2002000)   ; FP (bit 13), VEC (bit 25)
+                                      (aref (ppu-gpr c) 3) #x5000 (aref (ppu-gpr c) 5) #x5000
+                                      (aref (ppu-gpr c) 4) 1234 (aref (ppu-fpr c) 1) 1234 (aref (ppu-vr c) 2) 1234
+                                      (aref (ppu-gpr c) 29) 1234 (aref (ppu-gpr c) 30) 1234 (aref (ppu-gpr c) 31) 1234)))))
+  (expect "bus DSI: five loads, five interrupts" (gr cpu 22) 5)
+  (expect "bus DSI: lwz's register as it was" (gr cpu 4) 1234)
+  (expect "bus DSI: ld r3,8(r3) keeps its base" (gr cpu 3) #x5000)
+  (expect "bus DSI: lfd's register as it was" (aref (ppu-fpr cpu) 1) 1234)
+  (expect "bus DSI: lvx's register as it was" (aref (ppu-vr cpu) 2) 1234)
+  (expect "bus DSI: lmw's r29 as it was" (gr cpu 29) 1234)
+  (expect "bus DSI: lmw's r31 as it was" (gr cpu 31) 1234)
+  (expect "bus DSI: the next instruction ran" (gr cpu 6) 1))
+
 ;; a store to the read-only page #x13 (PP 3, Figure 30): DSISR bits 4 and 6 (5.5.3), memory unchanged
 (let ((cpu (run-bus '((stw 5 0 3) (li 6 1))
                     (list (list #x300 *skip64*))
