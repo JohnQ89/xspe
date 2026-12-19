@@ -200,12 +200,24 @@ they belong to.
 - **[PSDEVFL]** PS3 Developer wiki, *Flash* (revision 67159) and its subpages
   *Flash Format* (49903), *0FACE0FF DEADBEEF* (25115), *Flashregion Table*
   (25126), *ROS* (54247), *0FACE0FF DEADFACE* (78659), *asecure loader*
-  (78671), and *CoreOS* (44909), https://www.psdevwiki.com/ps3/, GNU FDL 1.2.
+  (78671), *Encrypted Individual Data - eEID* (78133), and *CoreOS* (44909),
+  https://www.psdevwiki.com/ps3/, GNU FDL 1.2.
   Read from the user's saved copy (`wiki.tar.gz`, SHA-256
   `6fc8c3f494e78892e7ce9c8a5cf4cf30ea90556e6c8b3304404902799cb7859d`, kept
   local). The NOR flash's place (Southbridge offset 0x1F00_0000), its CFI dump
   of a JTP-001 console, the NOR layout and the headers of a built image
   (src/sys/ps3/hw/flash.lisp). Facts only: no text or code is copied.
+- **[PSDEVHV]** PS3 Developer wiki, *Hypervisor Reverse Engineering*,
+  revision 78653, https://www.psdevwiki.com/ps3/, GNU FDL 1.2. Read from the
+  same saved copy as [PSDEVFL]. The loaders' addresses in LV1 3.15, metldr's
+  address in the two signal notification registers and the loader's in
+  SPU_In_Mbox, EID0 at LS 0x3E400 and the revoke list at 0x3F000
+  (src/sys/ps3/hw/isolate.lisp). Facts only: no text or code is copied.
+- **[PSDEVSC2]** PS3 Developer wiki, *Syscon Firmware* (revision 77743) and
+  *Syscon Hardware* (77775), https://www.psdevwiki.com/ps3/, GNU FDL 1.2.
+  Read from the same saved copy as [PSDEVFL]. The platform IDs each syscon
+  firmware adds, and which boards ship with which syscon
+  (src/sys/ps3/hw/sc.lisp). Facts only: no text or code is copied.
 - **[PEM64]** IBM. *PowerPC Microprocessor Family: The Programming
   Environments Manual for 64-bit Microprocessors*, Version 3.0, July 15, 2005
   (`pem_64bit_v3.0.2005jul15.pdf`, PDF SHA-256

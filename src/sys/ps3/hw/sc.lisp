@@ -148,7 +148,11 @@
 ;; Button Mode, Wake Source, RTC too.)"). Request 0x12 sets the wake source ([PSDEVSC]'s packet "Set Wake Up
 ;; Source to Restart after Shutdown" is 0x13 with body 0x12): the body is 0x12, three zero bytes and the
 ;; source as a 32-bit value (LV0 0x0800C300). The reply's body is one status byte: 0 is done, 1 gives LV0's
-;; -10007 (LV0 0x0800C34C). The source is kept for a later request that reads it.
+;; -10007 (LV0 0x0800C34C). The source is kept for a later request that reads it. Request 0x10 (body
+;; 0x10 alone, LV0 0x0800C398) reads it: the reply's body is 8 bytes (or 16, a later form LV0 also takes),
+;; status 0, three bytes LV0 keeps but does not use, then the source as a 32-bit value at byte 4, which LV0
+;; gives LV1 as sys.wake_source (0x080071D8) *(our reading: that 0x10 reads what 0x12 sets is not in a
+;; document; the three bytes are 0 here)*.
 (declaim (type u32 *sc-wake*))
 (defparameter *sc-wake* 0)
 
@@ -163,17 +167,25 @@
 ;; (0: done), three bytes LV0 does not read, then the bytes read (LV0 copies the body less 4). Each block
 ;; is 256 bytes here. The EEPROM holds each console's own data, and no document gives it: it reads as
 ;; erased, 0xFF *(unverified)*.
-(declaim (type (simple-array u8 (1024)) *sc-nvs*))
-(defparameter *sc-nvs* (make-array 1024 :element-type 'u8 :initial-element #xFF))
+;;
+;; LV0 also takes block 0xFF (0x0800C188), and reads one byte of it at offset 0 ("sc_nv_storage",
+;; 0x08002810): LV0 keeps its low 2 bits and gives them to LV1 as sys.boot.gos, which LV1's system
+;; manager logs as "initial gos boot". No document gives this block: here it is a fifth block, slot 4,
+;; that reads 0 *(unverified: our choice, as a console that boots its first OS in the usual way)*.
+(defconstant +sc-nvs-own+ #xFF)            ; the block of syscon's own NV storage
+
+(declaim (type (simple-array u8 (1280)) *sc-nvs*))
+(defparameter *sc-nvs* (make-array 1280 :element-type 'u8 :initial-element #xFF))
 
 (defun sc-nvs-read ()
-  (let* ((block (aref *sc-d* 17)) (off (aref *sc-d* 18)) (n (aref *sc-d* 19)) (count (if (= n 0) 256 n)))
-    (declare (type u32 block off n count))
-    (if (or (> block 3) (> (+ off count) 256))
+  (let* ((block (aref *sc-d* 17)) (off (aref *sc-d* 18)) (n (aref *sc-d* 19)) (count (if (= n 0) 256 n))
+         (slot (if (= block +sc-nvs-own+) 4 block)))
+    (declare (type u32 block off n count slot))
+    (if (or (> slot 4) (> (+ off count) 256))
         (progn (sc-name #x14 #x20 block) 0)
         (progn
           (dotimes (i 4) (setf (aref *sc-out* i) 0))
-          (dotimes (i count) (setf (aref *sc-out* (+ 4 i)) (aref *sc-nvs* (+ (* block 256) off i))))
+          (dotimes (i count) (setf (aref *sc-out* (+ 4 i)) (aref *sc-nvs* (+ (* slot 256) off i))))
           (setq *sc-out-n* (+ 4 count))
           1))))
 
@@ -186,6 +198,21 @@
 ;; be.0.tb_clk *(that agreement is our reading; the PS3's values are not in a local document: unverified)*.
 (defconstant +sc-ref-clk+ 400000000)
 (defconstant +sc-clk-mult+ 3)              ; the index of 8 in LV0's table
+
+;; Request 20 10 is the board's platform ID, eight bytes from body byte 4 (LV0 0x0800B248), which LV0 gives
+;; LV1 as plat.id (0x08006F08); when syscon gives none, LV0 takes "unknown". [PSDEVSC2] lists the platform IDs
+;; that each syscon firmware supports. Here it is "CokE10", the ID that Mullion's firmware v1.4.4 (COOKIE
+;; 302) adds, the factory firmware of a NOR-flash board (DIA-001) *(unverified: which ID that board reports
+;; is our choice)*.
+(defconstant +sc-plat-id+ #x436F6B4531300000)   ; "CokE10", zero-padded
+
+(defun sc-reply-cfg-8 (v)
+  "the reply of a SETCFG request whose value is 8 bytes"
+  (declare (type u64 v))
+  (dotimes (i 12) (setf (aref *sc-out* i) 0))
+  (page-put-out 4 8 v)
+  (setq *sc-out-n* 12)
+  1)
 
 (defun sc-reply-cfg (v)
   (dotimes (i 8) (setf (aref *sc-out* i) 0))
@@ -210,6 +237,8 @@
           ((and (= service #x14) (= len 4) (= a #x20)) (sc-nvs-read))
           ((and (= service #x12) (= len 2) (= a 3) (= b #x10)) (sc-reply-cfg +sc-ref-clk+))
           ((and (= service #x12) (= len 2) (= a 3) (= b 0)) (sc-reply-cfg (ash +sc-clk-mult+ 24)))
+          ((and (= service #x12) (= len 2) (= a #x20) (= b #x10)) (sc-reply-cfg-8 +sc-plat-id+))
+          ((and (= service #x13) (= len 1) (= a #x10)) (sc-reply-cfg *sc-wake*))
           ((and (= service #x13) (= len 8) (= a #x12))
            (setq *sc-wake* (wrap 32 (page-get *sc-d* 20 4)))
            (sc-status 0))
@@ -281,5 +310,6 @@
 
 (defun sc-reset ()
   (dotimes (i 4096) (setf (aref *sc-c* i) 0 (aref *sc-d* i) 0))
+  (dotimes (i 1280) (setf (aref *sc-nvs* i) (if (< i 1024) #xFF 0)))
   (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0)
   nil)

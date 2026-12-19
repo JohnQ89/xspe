@@ -29,9 +29,12 @@
 ;;;; console; or --ros FILE, the CORE_OS package's decrypted payload, from
 ;;;; which the first region is built as [PSDEVFL] lays it out (the headers,
 ;;;; the flash format, the region table, ros0 and ros1) and the second
-;;;; region's header. Each console's own regions (asecure_loader, eEID,
-;;;; cISD, cCSD, cvtrm, bootldr), the revoke lists and the second region's
-;;;; areas read as erased (0xFF) in a built image. Writes the chip takes
+;;;; region's header. Each console's own regions (cISD, cCSD, cvtrm,
+;;;; bootldr), the revoke lists and the second region's areas read as erased
+;;;; (0xFF) in a built image. asecure_loader and eEID hold their file tables
+;;;; with stand-ins of zeros for metldr.2 and EID0 to EID5: LV0 looks them up
+;;;; by name, and only the isolation boundary reads them (isolate.lisp) (the
+;;;; user's choice of a synthetic image, 2026-12-19). Writes the chip takes
 ;;;; are not described, so the image is never changed.
 
 (in-package :sys.ps3.hw)
@@ -125,8 +128,14 @@
   (let ((e (+ #x410 (* 48 n))))
     `(progn (img-put ,e 8 ,(- off #x400)) (img-put ,(+ e 8) 8 ,len) (img-name ,(+ e 16) ,name))))
 
-(defconstant +ros-body+ #x6FFFE0)
-(defconstant +metldr-size+ #x1000)         ; the stand-in's length          ; ros0's and ros1's length after their 16-byte headers
+(defconstant +ros-body+ #x6FFFE0)          ; ros0's and ros1's length after their 16-byte headers
+(defconstant +metldr-size+ #x1000)         ; the length of metldr.2's stand-in
+(defconstant +eeid-size+ #x1DD0)           ; the eEID package's length: the end of EID5
+
+(defmacro eeid-entry (n off len)
+  "entry N of the eEID's file table: EID N at OFF from the region, LEN bytes"
+  (let ((e (+ #x2F010 (* 16 n))))
+    `(progn (img-put ,e 4 ,off) (img-put ,(+ e 4) 4 ,len) (img-put ,(+ e 8) 8 ,n))))
 
 (defun flash-build (ros)
   "the 16 MiB image from the ROS payload staged at ROS (+ROS-BODY+ bytes)"
@@ -151,7 +160,7 @@
   (img-region 8 #x0C0000 #x700000 "ros0")
   (img-region 9 #x7C0000 #x700000 "ros1")
   (img-region 10 #xEC0000 #x40000 "cvtrm")
-;; asecure_loader: its file table ([PSDEVFL] "asecure loader": version 1, one entry, the region's length;
+  ;; asecure_loader: its file table ([PSDEVFL] "asecure loader": version 1, one entry, the region's length;
   ;; the entry's offset from 0x800, its length and its name), holding a stand-in for metldr.2, the
   ;; console's own encrypted loader that LV0 asks for by that name (its component 0xE). The stand-in is
   ;; zeros: LV0 hands it to an isolated SPU, and the isolation boundary does not run it (spu.lisp) (the
@@ -160,6 +169,15 @@
   (img-put #x800 4 1) (img-put #x804 4 1) (img-put #x808 8 #x2E800)
   (img-put #x810 8 #x40) (img-put #x818 8 +metldr-size+) (img-name #x820 "metldr.2")
   (dotimes (i +metldr-size+) (mem-write 8 (+ *flash* #x840 i) 0))
+  ;; eEID: its header (six entries, the package's length) and its file table ([PSDEVFL] "Encrypted
+  ;; Individual Data - eEID": each entry's offset from the region, its length and its EID number, here the
+  ;; wiki's typical offsets and lengths), holding stand-ins for EID0 to EID5. Each EID is encrypted for its
+  ;; console and only isolated SPU modules read it, so the stand-ins are zeros, as for metldr.2. The rest of
+  ;; the region stays 0xFF, as the wiki gives it.
+  (img-put #x2F000 4 6) (img-put #x2F004 4 +eeid-size+) (img-put #x2F008 8 0)
+  (eeid-entry 0 #x70 #x860) (eeid-entry 1 #x8D0 #x2A0) (eeid-entry 2 #xB70 #x730)
+  (eeid-entry 3 #x12A0 #x100) (eeid-entry 4 #x13A0 #x30) (eeid-entry 5 #x13D0 #xA00)
+  (dotimes (i (- +eeid-size+ #x70)) (mem-write 8 (+ *flash* #x2F070 i) 0))
   ;; ros0 and ros1: a 16-byte header (0, the body's length), then the payload
   (dotimes (r 2)
     (let ((at (if (= r 0) #xC0000 #x7C0000)))

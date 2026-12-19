@@ -15,6 +15,9 @@ starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary
 | `params.lisp` | the clocks (PPU 3.2 GHz, time base 79.8 MHz) and XDR's size |
 | `sb.lisp` | the Southbridge's address windows (window 0 is the flash) and its serial port at 0x240_00FF_F300 |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |
+| `be.lisp` | the Cell's own MMIO registers LV0 reads ([CBEREG]): the memory's size, the SPEs available, the IOC's caches |
+| `spe.lisp` | the SPEs as the PPU sees them: LS, problem state (proxy DMA, mailboxes, run control), privilege areas 1 and 2 |
+| `isolate.lisp` | the isolation boundary: lv1ldr's work as LV0 sees it, LV1 placed from `--lv1` |
 | `flash.lisp` | the 16 MiB NOR flash at 0x240_1F00_0000 ([PSDEVFL]): its CFI and autoselect, the image from `--flash` or built from `--ros` |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
 | `cpu.lisp` | the PPU's two threads (model `cellhv`), the bus through translation, the run loop |

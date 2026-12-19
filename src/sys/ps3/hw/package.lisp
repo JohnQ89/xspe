@@ -6,7 +6,8 @@
 ;;;; what is not described yet), the run loop (cpu.lisp) and the boot
 ;;;; (boot.lisp: LV0 placed in XDR, as lv0ldr leaves it), the Southbridge
 ;;;; (sb.lisp: its windows and serial port), syscon (sc.lisp: its mailbox and
-;;;; services), the NOR flash (flash.lisp).
+;;;; services), the NOR flash (flash.lisp), the Cell's own registers (be.lisp),
+;;;; its SPEs (spe.lisp) and the isolation boundary (isolate.lisp).
 ;;;; README.md.
 
 (defpackage :sys.ps3.hw
