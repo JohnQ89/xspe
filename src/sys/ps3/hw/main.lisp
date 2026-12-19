@@ -77,6 +77,7 @@
   (sio-flush)
   (sc-tty-flush)
   (say-unassigned)
+  (say-gelic)
   (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "
        (udec (floor *ticks* (floor +ppu-hz+ 1000))) " ms, real " (udec (floor real-us 1000)) " ms"))

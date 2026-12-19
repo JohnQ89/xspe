@@ -16,7 +16,7 @@
     ;; params.lisp
     #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns*
     ;; mem.lisp
-    #:phys-read #:phys-write #:mem-reset #:say-unassigned #:*unassigned*
+    #:phys-read #:phys-write #:mem-reset #:say-unassigned #:say-gelic #:*unassigned*
     ;; sb.lisp
     #:sio-flush
     ;; sc.lisp

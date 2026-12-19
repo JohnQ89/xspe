@@ -93,6 +93,19 @@
         (setf (aref *sio-regs* r) (ldb (byte 32 0) v))))
   nil)
 
+;;; A device's DMA address on the Southbridge's bus reaches the Cell's IOIF1 as that address plus
+;;; 0x8000_0000 *(unverified: our reading of LV1's tables. Gelic's transmit chain at bus address
+;;; 0xA0008000 is in IOIF1's I/O segment 18 at page 8, which IOC_IOST_Origin's table gives LV1's
+;;; descriptors; its buffer at 0xA0000000 is page 0. The Southbridge's device windows hold the
+;;; region's bus base (Gelic's +0x2830 and +0x2834, 0x003ABE04), but no document says how the
+;;; offset is set)*.
+(defconstant +sb-dma-offset+ #x80000000)
+
+(defun sb-dma-ioaddr (bus)
+  "the IOIF1 I/O address of a Southbridge device's DMA address BUS (ioc.lisp translates it)"
+  (declare (type u64 bus))
+  (+ bus +sb-dma-offset+))
+
 (defun sb-reset ()
   (dotimes (i 8) (setf (aref *sio-regs* i) 0))
   (dotimes (i 32) (setf (aref *win* i) 0))

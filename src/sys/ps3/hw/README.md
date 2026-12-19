@@ -26,6 +26,8 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `sb.lisp` | the Southbridge's address windows (window 0 is the flash) and its serial port at 0x240_00FF_F300 |
 | `sbpic.lisp` | the Southbridge's interrupt controller at 0x240_0000_8000, with Toshiba Spider's register layout ([LINUX37]) |
 | `sbregs.lisp` | the Southbridge's registers no document describes: each keeps what is written, and each is named once |
+| `ioc.lisp` | the IOC's inbound I/O address translation ([CBEHB] 7.3, 7.4): the IOST and IOPT walked, the devices' DMA |
+| `gelic.lisp` | Gelic, the Ethernet, with Toshiba Spider's registers ([LINUX37]): its transmit descriptor chain; no network yet |
 | `rsx.lisp` | the RSX's BAR0 at 0x280_0000_0000: the endian switch and PMC.ID ([ENVYTOOLS]), a command port, the other registers kept |
 | `rsxregs.lisp` | the names of the RSX registers LV1 uses, from [ENVYTOOLS] rnndb (NV40 family) |
 | `sc.lisp` | syscon's mailbox at 0x240_0008_C000 ([PSDEVSC]) and the services LV0 asks for, one request at a time |

@@ -272,6 +272,36 @@
     (phys-write (+ r 4) 4 #x01000001)
     (out "back to little-endian: PMC.ENABLE's bytes reversed" (phys-read (+ r 4) 4) (phys-read (+ r #x200) 4))))
 
+;;; ---- the IOC's translation ([CBEHB] 7.3, 7.4) and Gelic's transmit chain ([LINUX37] spider_net.h)
+
+(defun gelic-cases ()
+  (let ((g +gelic-base+))
+    ;; translation on (E, HW), the IOST at 0x10000; segment 18 (I/O 0x1_2000_0000): 4 KB pages (PS 0001),
+    ;; NPPT 0 (512 pages), its IOPT at 0x11000; page 0 -> real 0x21000, page 8 -> real 0x20000, both PP 11
+    (phys-write (+ +be-base+ #x510918) 8 (logior (ash 1 63) #x10000 (ash 1 11)))
+    (phys-write (+ #x10000 (* 18 8)) 8 (logior (ash 1 63) #x11000 1))
+    (phys-write #x11000 8 (logior (ash 3 62) #x21000 2))
+    (phys-write (+ #x11000 (* 8 8)) 8 (logior (ash 3 62) #x20000 2))
+    (out "I/O 0x1_2000_8010 -> real; segment 0 (not valid) faults" (ioc-translate #x120008010 0)
+         (= (ioc-translate #x8010 0) +io-fault+))
+    (phys-write (+ #x11000 (* 9 8)) 8 (logior (ash 1 62) #x22000 2))
+    (out "a read-only page (PP 01): a read allowed, a write faults" (ioc-translate #x120009000 0)
+         (= (ioc-translate #x120009000 1) +io-fault+))
+    (out "a page beyond NPPT (512 pages of 4 KB): faults" (= (ioc-translate #x120200000 0) +io-fault+))
+    ;; two descriptors at bus 0xA0008000 and 0xA0008020 (I/O + 0x8000_0000), the second without its interrupt
+    (phys-write #x20000 4 #xA0000000) (phys-write #x20004 4 #x40) (phys-write #x20008 4 #xA0008020)
+    (phys-write #x2000C 4 #xA00D0000)
+    (phys-write #x20020 4 #xA0000040) (phys-write #x20024 4 #x40) (phys-write #x20028 4 0)
+    (phys-write #x2002C 4 #xA0840000)
+    (phys-write (+ g #xE00) 4 #xA0008000)
+    (phys-write (+ g #xE04) 4 #x80000000)
+    (out "after TX_DMA_EN: the descriptors' status COMPLETE, the flags kept" (phys-read #x2000C 4) (phys-read #x2002C 4))
+    (out "GHIINT0STS: GDTDCEINT (24) and GDTFDCINT (18); TX_DMA_EN read back" (phys-read g 4) (phys-read (+ g #xE04) 4))
+    (phys-write g 4 #x01000000)
+    (out "GHIINT0STS after a write of bit 24" (phys-read g 4))
+    (out "frames counted" *gelic-frames*)
+    (phys-write (+ +be-base+ #x510918) 8 0)))
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -282,6 +312,7 @@
   (regs-cases)
   (sb-cases)
   (rsx-cases)
+  (gelic-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

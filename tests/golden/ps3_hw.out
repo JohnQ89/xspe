@@ -85,5 +85,13 @@ a write without bit 24: no flip: 1000001
 PMC.ENABLE kept: 1100000
 a command at +C000: bit 0 reads 0 at once: 400000
 back to little-endian: PMC.ENABLE's bytes reversed: 0 1001
+ps3: ioc: I/O address 000008010: its IOST entry is not valid (an I/O segment fault, not described)
+I/O 0x1_2000_8010 -> real; segment 0 (not valid) faults: 20010 T
+a read-only page (PP 01): a read allowed, a write faults: 22000 T
+a page beyond NPPT (512 pages of 4 KB): faults: T
+after TX_DMA_EN: the descriptors' status COMPLETE, the flags kept: D0000 840000
+GHIINT0STS: GDTDCEINT (24) and GDTFDCINT (18); TX_DMA_EN read back: 1040000 0
+GHIINT0STS after a write of bit 24: 40000
+frames counted: 2
 accesses no unit answered: 3
 [exit 0]

@@ -152,6 +152,11 @@
     (let ((c (aref *threads* k)))
       (say 0 "ps3: thread " (udec k) " running " (udec (aref *running* k)) " pc " (hex (ppu-pc c) 16)
            " msr " (hex (ppu-msr c) 16) " lr " (hex (ppu-lr c) 16) " ctr " (hex (ppu-ctr c) 16))
+      ;; the partition registers and the interrupt save registers
+      (say 0 "ps3:   lpcr " (hex (aref (ppu-spr c) isa.ppc::+spr-lpcr+) 16) " lpidr " (hex (aref (ppu-spr c) isa.ppc::+spr-lpidr+) 8)
+           " rmor " (hex (aref (ppu-spr c) isa.ppc::+spr-rmor+) 16) " hrmor " (hex (aref (ppu-spr c) isa.ppc::+spr-hrmor+) 16))
+      (say 0 "ps3:   srr0 " (hex (aref (ppu-spr c) isa.ppc::+spr-srr0+) 16) " srr1 " (hex (aref (ppu-spr c) isa.ppc::+spr-srr1+) 16)
+           " hsrr0 " (hex (aref (ppu-spr c) isa.ppc::+spr-hsrr0+) 16) " hsrr1 " (hex (aref (ppu-spr c) isa.ppc::+spr-hsrr1+) 16))
       (dotimes (r 8)
         (say 0 "ps3:   r" (udec (* r 4)) " " (hex (aref (ppu-gpr c) (* r 4)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 1)) 16)
              " " (hex (aref (ppu-gpr c) (+ (* r 4) 2)) 16) " " (hex (aref (ppu-gpr c) (+ (* r 4) 3)) 16)))))
