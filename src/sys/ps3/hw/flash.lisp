@@ -125,7 +125,8 @@
   (let ((e (+ #x410 (* 48 n))))
     `(progn (img-put ,e 8 ,(- off #x400)) (img-put ,(+ e 8) 8 ,len) (img-name ,(+ e 16) ,name))))
 
-(defconstant +ros-body+ #x6FFFE0)          ; ros0's and ros1's length after their 16-byte headers
+(defconstant +ros-body+ #x6FFFE0)
+(defconstant +metldr-size+ #x1000)         ; the stand-in's length          ; ros0's and ros1's length after their 16-byte headers
 
 (defun flash-build (ros)
   "the 16 MiB image from the ROS payload staged at ROS (+ROS-BODY+ bytes)"
@@ -150,6 +151,15 @@
   (img-region 8 #x0C0000 #x700000 "ros0")
   (img-region 9 #x7C0000 #x700000 "ros1")
   (img-region 10 #xEC0000 #x40000 "cvtrm")
+;; asecure_loader: its file table ([PSDEVFL] "asecure loader": version 1, one entry, the region's length;
+  ;; the entry's offset from 0x800, its length and its name), holding a stand-in for metldr.2, the
+  ;; console's own encrypted loader that LV0 asks for by that name (its component 0xE). The stand-in is
+  ;; zeros: LV0 hands it to an isolated SPU, and the isolation boundary does not run it (spu.lisp) (the
+  ;; user's choice of a synthetic image, 2026-12-19)
+  (dotimes (i #x40) (mem-write 8 (+ *flash* #x800 i) 0))
+  (img-put #x800 4 1) (img-put #x804 4 1) (img-put #x808 8 #x2E800)
+  (img-put #x810 8 #x40) (img-put #x818 8 +metldr-size+) (img-name #x820 "metldr.2")
+  (dotimes (i +metldr-size+) (mem-write 8 (+ *flash* #x840 i) 0))
   ;; ros0 and ros1: a 16-byte header (0, the body's length), then the payload
   (dotimes (r 2)
     (let ((at (if (= r 0) #xC0000 #x7C0000)))
