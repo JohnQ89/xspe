@@ -120,10 +120,12 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
 
 ## Git and pull requests
 
-- `origin` is `github.com/scarletnx/xspe`. Never push to `main`, never force-push and never merge `main` into a branch.
+- `origin` is `github.com/scarletnx/xspe`. Never push directly to `main`, never force-push `main` or another
+  contributor's branch, and never merge `main` into a feature branch.
 - Open a draft PR right after the commit and mark it ready when the test gate passes. Maintainers merge by rebase.
-- Link stacked PRs with `gh stack` (`gh stack link`). Never run `gh pr edit --base main` on a stacked PR. To retarget
-  or rebase a pushed or stacked PR, create a fresh branch from `origin/main` and open a replacement PR ("Replaces #N").
+- After rebasing your own open PR branch onto `origin/main`, update it in place with
+  `git push --force-with-lease --force-if-includes` instead of opening a duplicate replacement PR. Keep PR stacks
+  short (`<= 3` deep) and link stacked PRs with `gh stack` (`gh stack link`).
 - Subject format: `area: phrase` that tells the state after the change, with British forms (colour, licence). Wrap
   body lines at 72 columns and stage files by name. Read the `xspe-pr` skill for the full PR checklist.
 
