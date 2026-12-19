@@ -151,8 +151,8 @@
 ;; -10007 (LV0 0x0800C34C). The source is kept for a later request that reads it. Request 0x10 (body
 ;; 0x10 alone, LV0 0x0800C398) reads it: the reply's body is 8 bytes (or 16, a later form LV0 also takes),
 ;; status 0, three bytes LV0 keeps but does not use, then the source as a 32-bit value at byte 4, which LV0
-;; gives LV1 as sys.wake_source (0x080071D8) *(our reading: that 0x10 reads what 0x12 sets is not in a
-;; document; the three bytes are 0 here)*.
+;; gives LV1 as sys.wake_source (0x080071D8) *(unverified: that 0x10 reads what 0x12 sets is our reading,
+;; not in a document; the three bytes are 0 here)*.
 (declaim (type u32 *sc-wake*))
 (defparameter *sc-wake* 0)
 
