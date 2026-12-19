@@ -73,6 +73,24 @@
     #:port-regplace-eval #:co-solve-port-regplace #:select-optimal-loop-plan
     #:cacheline-overread-safe-p #:tail-strategy-cost #:hot-section-placement
     #:uarch-wide-effective-cycles
+    ;; symbolic lane-permutation tracking, fusion and synthesis (lperm.lisp)
+    #:lperm #:make-lperm #:lperm-p #:copy-lperm #:lp-lane-bits #:lp-lanes
+    #:lperm-make #:lperm-lane-bits #:lperm-count #:lperm-vec-bits #:lperm-ref
+    #:lperm-sources #:lperm-unary-p #:lperm-binary-p #:lperm-uses-zero-p
+    #:lperm-uses-undef-p #:lperm-bijective-p #:lperm-remap-sources
+    #:lperm-identity #:lperm-zero #:lperm-undef #:lperm-broadcast #:lperm-rotate
+    #:lperm-reverse #:lperm-bswap #:lperm-unpack-lo #:lperm-unpack-hi
+    #:lperm-zip #:lperm-unzip #:lperm-blend #:lperm-zero-mask
+    #:lperm-aes-shift-rows #:lperm-transpose #:lperm-block-perm
+    #:lperm-refine #:lperm-coarsen #:lperm-equal-p #:lperm-satisfies-p
+    #:lperm-identity-p #:lperm-zero-p #:lperm-compose #:lperm-inverse
+    #:lperm-simplify-chain #:lperm-in-block-p #:lperm-block-aligned-p
+    #:lperm-block-sources #:lperm-factor-block
+    #:lperm-op-commutation-info #:lperm-commutes-with-op-p
+    #:lperm-track-pipeline #:lperm-pipeline-verify
+    #:lperm-make-profile #:lperm-profile-narrow-128 #:lperm-profile-split-256
+    #:lperm-profile-wide-512 #:lperm-sequence-cost #:lperm-eval-plan
+    #:lperm-synthesize
     #:copy-gfx-field #:gff-group #:gff-name #:gff-slot #:gff-type #:gff-index #:gff-count #:gff-binding #:gff-event #:gff-part #:gff-default #:gfx-field #:gfx-field-p #:gfx-lisp-type #:gfx-slot-spec #:gfx-sym #:make-gfx-field
     #:gfx-same #:gfx-place-get #:gfx-changes-at #:gfx-deps #:gfx-bit-fields #:gfx-solve-monotone #:gfx-solve-word
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128 #:v256 #:v512
