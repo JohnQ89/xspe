@@ -129,7 +129,7 @@ void *memcpy(void *restrict d, const void *restrict s, size_t n); void *memmove(
 ")
         ("stdlib.h"
          "#include <stddef.h>
-void *malloc(size_t n); void *calloc(size_t n, size_t m); void *realloc(void *p, size_t n); void free(void *p); void abort(void); void exit(int s); void _Exit(int s); int atexit(void (*f)(void)); int abs(int x); long labs(long x); long long llabs(long long x); int rand(void); void srand(unsigned s); int atoi(const char *s); long atol(const char *s); long long atoll(const char *s); double atof(const char *s); long strtol(const char *restrict s, char **restrict e, int b); unsigned long strtoul(const char *restrict s, char **restrict e, int b); long long strtoll(const char *restrict s, char **restrict e, int b); unsigned long long strtoull(const char *restrict s, char **restrict e, int b); double strtod(const char *restrict s, char **restrict e); float strtof(const char *restrict s, char **restrict e); long double strtold(const char *restrict s, char **restrict e); void qsort(void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); void *bsearch(const void *k, const void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); char *getenv(const char *name); int setenv(const char *name, const char *v, int over); int unsetenv(const char *name); int system(const char *cmd); char *realpath(const char *restrict p, char *restrict r); char *mkdtemp(char *t); int mkstemp(char *t); int mkstemps(char *t, int suffixlen);
+void *malloc(size_t n); void *calloc(size_t n, size_t m); void *realloc(void *p, size_t n); void free(void *p); void *alloca(size_t n); void abort(void); void exit(int s); void _Exit(int s); int atexit(void (*f)(void)); int abs(int x); long labs(long x); long long llabs(long long x); int rand(void); void srand(unsigned s); int atoi(const char *s); long atol(const char *s); long long atoll(const char *s); double atof(const char *s); long strtol(const char *restrict s, char **restrict e, int b); unsigned long strtoul(const char *restrict s, char **restrict e, int b); long long strtoll(const char *restrict s, char **restrict e, int b); unsigned long long strtoull(const char *restrict s, char **restrict e, int b); double strtod(const char *restrict s, char **restrict e); float strtof(const char *restrict s, char **restrict e); long double strtold(const char *restrict s, char **restrict e); void qsort(void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); void *bsearch(const void *k, const void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); char *getenv(const char *name); int setenv(const char *name, const char *v, int over); int unsetenv(const char *name); int system(const char *cmd); char *realpath(const char *restrict p, char *restrict r); char *mkdtemp(char *t); int mkstemp(char *t); int mkstemps(char *t, int suffixlen);
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 #define RAND_MAX 2147483647
@@ -809,6 +809,10 @@ typedef union epoll_data { void *ptr; int fd; uint32_t u32; uint64_t u64; } epol
 struct udmabuf_create { uint32_t memfd; uint32_t flags; uint64_t offset; uint64_t size; }; struct udmabuf_create_item { uint32_t memfd; uint32_t __pad; uint64_t offset; uint64_t size; }; struct udmabuf_create_list { uint32_t flags; uint32_t count; struct udmabuf_create_item list[]; };
 #define UDMABUF_CREATE _IOW('u', 0x42, struct udmabuf_create)
 #define UDMABUF_CREATE_LIST _IOW('u', 0x43, struct udmabuf_create_list)
+")
+        ("alloca.h"
+         "#include <stddef.h>
+void *alloca(size_t n);
 ")))
   
     (defparameter *builtins-text*

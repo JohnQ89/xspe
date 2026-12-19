@@ -26,6 +26,7 @@
   (nsc) (sc-name +scopes-cap+) (sc-sym +scopes-cap+) (sc-tag +scopes-cap+ (unsigned-byte 8))
   (sc-prev +scopes-cap+) (sc-head +sc-head-cap+)
   (depth) (fn-sym) (ctor) (inl nil (unsigned-byte 8)) (attr nil (unsigned-byte 8)) (align)
+  (packed nil (unsigned-byte 8))
   (pattr +params-max+ (unsigned-byte 8))
   (nlbuf) (lbuf +lbuf-cap+)
   ;; what parse.c keeps on its stack across a recursion: a struct's fields, a parameter list's types
@@ -285,6 +286,10 @@
       (when (or (nis "noreturn") (nis "_Noreturn")) (setf (ps attr) (logior (ps attr) +cs-attr-noreturn+)))
       (cond
         ((attr-name-is-kept id from n))
+        ((nis "packed")
+         (if (is-at (+ i 1) "(")
+             (perr "packed takes no arguments")
+             (setf (ps packed) 1)))
         ((nis "aligned")
          ;; aligned(N) or aligned (default 16): a positive power-of-two byte alignment up to 65536
          (let ((al 16))
@@ -503,6 +508,26 @@
 (defvar *cv* 0 "the value const-int found")
 (declaim (type (signed-byte 64) *cv*))
 
+(defun const-addr-off (n)
+  "if N is an lvalue chain from ((T*)0)->m[.n...], return 1 with its byte offset in *cv*, else 0"
+  (declare (type (unsigned-byte 32) n))
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (cond
+      ((= k +ca-arrow+)
+       (let ((base (ca a n)) (f (ldb (byte 32 0) (ca iv n))))
+         (declare (type (unsigned-byte 32) base f))
+         (if (and (= (ca kind base) +ca-cast+) (= (const-int (ca a base)) 1) (= *cv* 0))
+             (progn (setq *cv* (ct foff f)) 1)
+             0)))
+      ((= k +ca-member+)
+       (let ((f (ldb (byte 32 0) (ca iv n))))
+         (declare (type (unsigned-byte 32) f))
+         (if (= (const-addr-off (ca a n)) 1)
+             (progn (setq *cv* (+ *cv* (ct foff f))) 1)
+             0)))
+      (t 0))))
+
 (defun const-int (n)
   "is node N an integer constant expression: 1 with its value in *cv*, or 0 (parse.c's const_int)"
   (declare (type (unsigned-byte 32) n))
@@ -513,6 +538,7 @@
                (ok (v) `(progn (setq *cv* ,v) 1)))
       (cond
         ((or (= k +ca-num+) (= k +ca-charlit+)) (ok (ca iv n)))
+        ((= k +ca-addr+) (const-addr-off (ca a n)))
         ((= k +ca-cast+) (if (ct-is-int ty) (ok (int-norm (ct-scalar ty) (sub (ca a n)))) 0))
         ((= k +ca-plus+) (const-int (ca a n)))
         ((= k +ca-neg+) (ok (int-norm (ct-scalar ty) (s64 (u64 (- 0 (sub (ca a n))))))))
