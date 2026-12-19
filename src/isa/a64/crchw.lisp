@@ -84,8 +84,10 @@
 
   (defun a64-emit-crc32-pmull (pmull-form-name k pad-words)
     "Emit an AAPCS64 PMULL/PMULL2 reflected CRC-32 folding + Barrett reduction kernel.
-     Uses K in {1, 2, 4} 128-bit vector accumulators (v0..v(k-1), 16*K bytes per main iteration)."
-    (let* ((k (cond ((>= k 4) 4) ((>= k 2) 2) (t 1)))
+     Uses K in {1, 2, 4, 8} 128-bit vector accumulators (v0..v(k-1), 16*K bytes per main iteration)
+     with paired LDP loads and distinct temporary registers v17..v(16+k) to eliminate false hazards.
+     All registers used (x4, v0..v7, v16..v29) are AAPCS64 caller-saved."
+    (let* ((k (cond ((>= k 8) 8) ((>= k 4) 4) ((>= k 2) 2) (t 1)))
            (words (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
            (n 0))
       (labels ((emit (w)
@@ -109,6 +111,9 @@
                  (emit (enc 'ext-advsimd :q 1 :rd rd :rn rn :rm rm :imm4 imm4)))
                (emit-ldq (vt rn slot)
                  (emit (enc 'ldr-v-q-uimm :rt vt :rn rn :imm12 slot :size 0)))
+               (emit-ldp-q (vt1 vt2 rn slot)
+                 (emit (enc 'ldp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                            :rn rn :rt vt1 :rt2 vt2)))
                (fold-pair (dst low high tmp const-reg)
                  ;; dst = pmull(low, const) ^ pmull2(low, const) ^ high
                  (emit-pmull 0 tmp low const-reg)
@@ -119,8 +124,8 @@
         (emit (enc 'add-addsub-imm-32 :rd 1 :rn 1 :imm12 0 :sh 0))
         (let ((cbz-zero n))
           (emit 0) ; patched to CBZ x1 -> ret
-          ;; v18 = 0; v0 = [initial u32 CRC, 0, 0, 0]
-          (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 18))
+          ;; v29 = 0; v0 = [initial u32 CRC, 0, 0, 0]
+          (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 29))
           (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 0))
           (emit (enc 'ldr-32-uimm :rt 4 :rn 3 :imm12 0))
           (emit (enc 'ins-advsimd-gen :rd 0 :rn 4 :imm5 #b00100))
@@ -131,21 +136,46 @@
             ;; Load initial k 128-bit blocks into v0..v(k-1), XOR initial CRC into v0
             (emit-ldq 17 0 0)
             (emit-eor 0 0 17)
-            (loop for j from 1 below k do (emit-ldq j 0 j))
+            (when (>= k 2)
+              (emit-ldq 1 0 1)
+              (loop for j from 2 below k by 2 do
+                (emit-ldp-q j (+ j 1) 0 j)))
             (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
             (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
-            ;; Load main folding constant into v16 (rk slot: k=4 -> slot 2 (+32), k=2 -> slot 4 (+64), k=1 -> slot 6 (+96))
-            (emit-ldq 16 2 (ecase k (1 6) (2 4) (4 2)))
+            ;; Main folding constant into v16 (rk slot: k=8 -> 0 (+0), k=4 -> 2 (+32), k=2 -> 4 (+64), k=1 -> 6 (+96))
+            (emit-ldq 16 2 (ecase k (1 6) (2 4) (4 2) (8 0)))
             (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 1 :imm12 k :sh 0))
             (let ((blo-reduce n))
               (emit 0) ; B.LO -> reduce-k
               (let ((main-loop n))
-                (dotimes (j k) (emit-pmull 0 (+ 4 j) j 16))
-                (dotimes (j k) (emit-pmull 1 j j 16))
-                (dotimes (j k)
-                  (emit-eor j j (+ 4 j))
-                  (emit-ldq 17 0 j)
-                  (emit-eor j j 17))
+                ;; Issue low PMULLs into distinct v17..v(16+k) and high PMULL2s in place;
+                ;; interleave paired LDP loads into v25..v28 to hide load-use latency across pipes.
+                (cond
+                  ((>= k 2)
+                   (dotimes (j k) (emit-pmull 0 (+ 17 j) j 16))
+                   (emit-ldp-q 25 26 0 0)
+                   (when (>= k 4) (emit-ldp-q 27 28 0 2))
+                   (dotimes (j k) (emit-pmull 1 j j 16))
+                   ;; Fold pairs (0,1) and (2,3) using preloaded v25..v28
+                   (emit-eor 0 0 17) (emit-eor 1 1 18)
+                   (emit-eor 0 0 25) (emit-eor 1 1 26)
+                   (when (>= k 4)
+                     (emit-eor 2 2 19) (emit-eor 3 3 20)
+                     (emit-eor 2 2 27) (emit-eor 3 3 28))
+                   ;; For k=8, load pairs (4,5) and (6,7) and finish folding
+                   (when (= k 8)
+                     (emit-ldp-q 25 26 0 4)
+                     (emit-ldp-q 27 28 0 6)
+                     (emit-eor 4 4 21) (emit-eor 5 5 22)
+                     (emit-eor 6 6 23) (emit-eor 7 7 24)
+                     (emit-eor 4 4 25) (emit-eor 5 5 26)
+                     (emit-eor 6 6 27) (emit-eor 7 7 28)))
+                  (t
+                   (emit-pmull 0 17 0 16)
+                   (emit-ldq 25 0 0)
+                   (emit-pmull 1 0 0 16)
+                   (emit-eor 0 0 17)
+                   (emit-eor 0 0 25)))
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
                 (dotimes (p pad-words) (declare (ignore p)) (emit (enc 'hint :crm 0 :op2 0)))
@@ -154,14 +184,20 @@
                   (emit 0)
                   (patch-bcond bpos main-loop 2))) ; B.HS
               (patch-bcond blo-reduce n 3))        ; B.LO
-            ;; Reduce k vectors -> v0
-            (when (= k 4)
+            ;; Reduce k vectors -> v0 (8 -> 4 -> 2 -> 1)
+            (when (= k 8)
+              (emit-ldq 16 2 2) ; k_512 (+32)
+              (fold-pair 0 0 4 17 16)
+              (fold-pair 1 1 5 18 16)
+              (fold-pair 2 2 6 19 16)
+              (fold-pair 3 3 7 20 16))
+            (when (>= k 4)
               (emit-ldq 16 2 4) ; k_256 (+64)
-              (fold-pair 0 0 2 4 16)
-              (fold-pair 1 1 3 5 16))
+              (fold-pair 0 0 2 17 16)
+              (fold-pair 1 1 3 18 16))
             (when (>= k 2)
               (emit-ldq 16 2 6) ; k_128 (+96)
-              (fold-pair 0 0 1 4 16))
+              (fold-pair 0 0 1 17 16))
             (setq b-tail n)
             (emit 0) ; B -> tail-loop
             ;; Short entry (1 <= blocks < k)
@@ -177,7 +213,7 @@
               (emit-ldq 16 2 6) ; k_128 (+96)
               (let ((tail-loop n))
                 (emit-ldq 17 0 0)
-                (fold-pair 0 0 17 4 16)
+                (fold-pair 0 0 17 18 16)
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 16 :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
                 (let ((bpos n))
@@ -185,7 +221,7 @@
                   (patch-bcond bpos tail-loop 1))) ; B.NE
               (setf (aref words cbz-barrett)
                     (enc 'cbz-64 :rt 1 :imm19 (ldb (byte 19 0) (- n cbz-barrett))))))
-          ;; 128 -> 64 -> 32 Barrett reduction (v0 -> [x3])
+          ;; 128 -> 64 -> 32 Barrett reduction (v0 -> [x3], v29 = 0)
           ;; rk slot 7 (+112) = [k_64, k_96]; slot 8 (+128) = [mu, p_ref]; slot 9 (+144) = [#xFFFFFFFF, 0]
           (emit-ldq 16 2 7)
           (emit-ldq 19 2 9)
@@ -193,12 +229,12 @@
           (emit-ext 21 16 16 8)
           ;; t = clmul(x_lo, k_96) ^ (x >> 64)
           (emit-pmull 0 4 0 21)
-          (emit-ext 0 0 18 8)
+          (emit-ext 0 0 29 8)
           (emit-eor 0 0 4)
           ;; u = clmul(t & 0xFFFFFFFF, k_64) ^ (t >> 32)
           (emit-and 4 0 19)
           (emit-pmull 0 4 4 16)
-          (emit-ext 0 0 18 4)
+          (emit-ext 0 0 29 4)
           (emit-eor 0 0 4)
           ;; Barrett: q = clmul(u & 0xFFFFFFFF, mu) & 0xFFFFFFFF; rem = (clmul(q, p_ref) ^ u) >> 32
           (emit-ldq 16 2 8)
@@ -234,14 +270,20 @@
         (t (values nil 0 0 0 0)))))
 
   (defun a64-emit-ghash (plan)
-    "Emit an AAPCS64 PMULL/PMULL2 aggregated GHASH kernel for PLAN -> (values bytes len req width pad),
-     or (values nil 0 0 0 0) when PLAN selects software :table."
+    "Emit an AAPCS64 PMULL/PMULL2 aggregated Karatsuba GHASH kernel for PLAN -> (values bytes len req width pad),
+     or (values nil 0 0 0 0) when PLAN selects software :table.
+     For k in {2, 4, 8}: preloads H^k..H^1 in v16..v(15+k) and packs Karatsuba key-sums (H_lo^H_hi)
+     into v24..v(23+k/2) once in prologue (zero H memory loads in the hot loop). Uses 3 PMULLs per
+     block, paired LDP data loads, reverse block order (k-1..0) to hide GF(2^128) reduction latency,
+     and one deferred 2-PMULL Gueron reduction per k blocks. All registers (v0..v7, v16..v31) are
+     AAPCS64 caller-saved (v8..v15 untouched, zero stack spills)."
     (let* ((kernel (getf plan :kernel))
            (strat (and kernel (getf kernel :strategy))))
       (unless (and (consp strat) (eq (getf strat :kind) :clmul) (getf strat :form))
         (return-from a64-emit-ghash (values nil 0 0 0 0)))
       (let* ((pmull-form (getf strat :form))
-             (k (cond ((>= (getf plan :width 1) 4) 4) ((>= (getf plan :width 1) 2) 2) (t 1)))
+             (w-plan (getf plan :width 1))
+             (k (cond ((>= w-plan 8) 8) ((>= w-plan 4) 4) ((>= w-plan 2) 2) (t 1)))
              (h-base-slot (- 8 k))
              (pad-words (floor (max 0 (getf plan :pad 0)) 4))
              (words (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -260,64 +302,104 @@
                    (emit (enc 'eor-advsimd :q 1 :rd rd :rn rn :rm rm)))
                  (emit-ext (rd rn rm imm4)
                    (emit (enc 'ext-advsimd :q 1 :rd rd :rn rn :rm rm :imm4 imm4)))
+                 (emit-rev64 (rd rn)
+                   (emit (enc 'rev64-advsimd :q 1 :size 0 :rd rd :rn rn)))
+                 (emit-trn1-2d (rd rn rm)
+                   (emit (enc 'trn1-advsimd :q 1 :size 3 :rd rd :rn rn :rm rm)))
+                 (emit-trn2-2d (rd rn rm)
+                   (emit (enc 'trn2-advsimd :q 1 :size 3 :rd rd :rn rn :rm rm)))
                  (emit-bswap128 (vd)
-                   (emit (enc 'rev64-advsimd :q 1 :size 0 :rd vd :rn vd))
+                   (emit-rev64 vd vd)
                    (emit-ext vd vd vd 8))
                  (emit-ldq (vt rn slot)
                    (emit (enc 'ldr-v-q-uimm :rt vt :rn rn :imm12 slot :size 0)))
-                 (emit-schoolbook-acc (first-p xreg hreg)
-                   ;; Schoolbook 128x128 carryless multiply of XREG and HREG into (lo=v22, mid=v23, hi=v24).
-                   (emit-ext 26 hreg hreg 8) ; v26 = swap64(H)
+                 (emit-ldp-q (vt1 vt2 rn slot)
+                   (emit (enc 'ldp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-karatsuba-block (first-p xreg xsum hreg hsum hsum-q)
+                   ;; 3-PMULL Karatsuba multiply of XREG * HREG using precomputed XSUM=(x_lo^x_hi)
+                   ;; and packed HSUM lane HSUM-Q (0=low64, 1=high64) -> accumulate into (LO=v1, HI=v2, MI=v3).
                    (if first-p
                        (progn
-                         (emit-pmull 0 22 xreg hreg)
-                         (emit-pmull 1 24 xreg hreg)
-                         (emit-pmull 0 23 xreg 26)
-                         (emit-pmull 1 27 xreg 26)
-                         (emit-eor 23 23 27))
+                         (emit-pmull 0 1 xreg hreg)
+                         (emit-pmull 1 2 xreg hreg)
+                         (emit-pmull hsum-q 3 xsum hsum))
                        (progn
-                         (emit-pmull 0 27 xreg hreg) (emit-eor 22 22 27)
-                         (emit-pmull 1 27 xreg hreg) (emit-eor 24 24 27)
-                         (emit-pmull 0 27 xreg 26)   (emit-eor 23 23 27)
-                         (emit-pmull 1 27 xreg 26)   (emit-eor 23 23 27))))
-                 (emit-reduce ()
-                   ;; Gueron 2-PMULL reduction: (lo=v22, mid=v23, hi=v24, zero=v18, poly=v20) -> v0
-                   ;; r_lo = lo ^ (mid << 64); r_hi = hi ^ (mid >> 64)
-                   (emit-ext 26 18 23 8)
-                   (emit-ext 27 23 18 8)
-                   (emit-eor 22 22 26)
-                   (emit-eor 24 24 27)
+                         (emit-pmull 0 30 xreg hreg)
+                         (emit-pmull 1 31 xreg hreg)
+                         (emit-pmull hsum-q xsum xsum hsum)
+                         (emit-eor 1 1 30)
+                         (emit-eor 2 2 31)
+                         (emit-eor 3 3 xsum))))
+                 (emit-reduce-karatsuba ()
+                   ;; Convert Karatsuba (LO=v1, HI=v2, MI=v3) -> mid = MI ^ LO ^ HI, then Gueron 2-PMULL
+                   ;; reduction modulo x^128 + x^127 + x^126 + x^121 + 1 (zero=v29, poly=v28) -> v0.
+                   (emit-eor 3 3 1)
+                   (emit-eor 3 3 2)
+                   (emit-ext 4 29 3 8)
+                   (emit-ext 5 3 29 8)
+                   (emit-eor 1 1 4)
+                   (emit-eor 2 2 5)
                    ;; Phase 1: t1 = pmull(r_lo_low64, POLY_RED) ^ swap64(r_lo)
-                   (emit-pmull 0 26 22 20)
-                   (emit-ext 22 22 22 8)
-                   (emit-eor 22 22 26)
+                   (emit-pmull 0 4 1 28)
+                   (emit-ext 1 1 1 8)
+                   (emit-eor 1 1 4)
                    ;; Phase 2: Y = pmull(t1_low64, POLY_RED) ^ swap64(t1) ^ r_hi
-                   (emit-pmull 0 26 22 20)
-                   (emit-ext 22 22 22 8)
-                   (emit-eor 0 22 26)
-                   (emit-eor 0 0 24)))
+                   (emit-pmull 0 4 1 28)
+                   (emit-ext 1 1 1 8)
+                   (emit-eor 0 1 4)
+                   (emit-eor 0 0 2)))
           ;; Prologue: zero-extend u32 blocks (w1 -> x1)
           (emit (enc 'add-addsub-imm-32 :rd 1 :rn 1 :imm12 0 :sh 0))
           (let ((cbz-zero n))
             (emit 0) ; CBZ x1 -> ret
-            ;; v18 = 0, v20 = POLY_RED (rk slot 10 = +160), v0 = bswap128(Y)
-            (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 18))
-            (emit-ldq 20 2 10)
+            ;; v29 = 0, v28 = POLY_RED (rk slot 10 = +160), v0 = bswap128(Y)
+            (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 29))
+            (emit-ldq 28 2 10)
             (emit-ldq 0 3 0)
             (emit-bswap128 0)
-            ;; Aggregated k-block loop when k > 1
-            (when (> k 1)
+            ;; Aggregated k-block Karatsuba loop when k >= 2
+            (when (>= k 2)
               (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 1 :imm12 k :sh 0))
               (let ((blo-tail n))
                 (emit 0) ; B.LO -> tail
+                ;; Preload H^k..H^1 into v16..v(15+k) and pack Karatsuba key-sums into v24..v(23+k/2)
+                (dotimes (p (/ k 2))
+                  (let ((ha (+ 16 (* 2 p)))
+                        (hb (+ 17 (* 2 p)))
+                        (ks (+ 24 p)))
+                    (emit-ldp-q ha hb 2 (+ h-base-slot (* 2 p)))
+                    (emit-trn1-2d ks ha hb)
+                    (emit-trn2-2d 1 ha hb)
+                    (emit-eor ks ks 1)))
                 (let ((wide-loop n))
-                  (loop for j from (- k 1) downto 0 do
-                    (emit-ldq 25 0 j)
-                    (emit-bswap128 25)
-                    (when (= j 0) (emit-eor 25 25 0))
-                    (emit-ldq 21 2 (+ h-base-slot j))
-                    (emit-schoolbook-acc (= j (- k 1)) 25 21))
-                  (emit-reduce)
+                  ;; Process pairs in reverse order (k-2,k-1) .. (0,1) so blocks k-1..1 run in
+                  ;; parallel with the previous iteration's GF(2^128) reduction before block 0 uses v0.
+                  (loop for p from (- (/ k 2) 1) downto 0 do
+                    (let* ((a (* 2 p))
+                           (b (+ a 1))
+                           (ha (+ 16 a))
+                           (hb (+ 16 b))
+                           (ks (+ 24 p))
+                           (first-blk (= b (- k 1))))
+                      (emit-ldp-q 4 5 0 a)
+                      (emit-rev64 4 4)
+                      (emit-rev64 5 5)
+                      (emit-ext 6 4 4 8) ; v6 = bswap128(block_a)
+                      (emit-ext 7 5 5 8) ; v7 = bswap128(block_b)
+                      ;; v5 = swap64(bswap128(block_b)) ^ bswap128(block_b) -> both 64b lanes = b_lo ^ b_hi
+                      (emit-eor 5 5 7)
+                      (emit-karatsuba-block first-blk 7 5 hb ks 1)
+                      (cond
+                        ((= a 0)
+                         ;; XOR running accumulator v0 into block 0 before computing its Karatsuba sum
+                         (emit-eor 6 6 0)
+                         (emit-ext 4 6 6 8)
+                         (emit-eor 4 4 6))
+                        (t
+                         (emit-eor 4 4 6)))
+                      (emit-karatsuba-block nil 6 4 ha ks 0)))
+                  (emit-reduce-karatsuba)
                   (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
                   (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
                   (dotimes (p pad-words) (declare (ignore p)) (emit (enc 'hint :crm 0 :op2 0)))
@@ -326,16 +408,20 @@
                     (emit 0)
                     (patch-bcond bpos wide-loop 2))) ; B.HS
                 (patch-bcond blo-tail n 3)))         ; B.LO
-            ;; 1-block tail loop using H1 (rk slot 7 = +112)
+            ;; 1-block Karatsuba tail loop using H1 (rk slot 7 = +112)
             (let ((cbz-done n))
               (emit 0) ; CBZ x1 -> epilogue
-              (emit-ldq 21 2 7)
+              (emit-ldq 16 2 7)
+              (emit-ext 24 16 16 8)
+              (emit-eor 24 24 16) ; v24 = [H1_lo^H1_hi, H1_lo^H1_hi]
               (let ((tail-loop n))
-                (emit-ldq 25 0 0)
-                (emit-bswap128 25)
-                (emit-eor 25 25 0)
-                (emit-schoolbook-acc t 25 21)
-                (emit-reduce)
+                (emit-ldq 6 0 0)
+                (emit-bswap128 6)
+                (emit-eor 6 6 0)
+                (emit-ext 4 6 6 8)
+                (emit-eor 4 4 6)
+                (emit-karatsuba-block t 6 4 16 24 0)
+                (emit-reduce-karatsuba)
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 16 :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
                 (let ((bpos n))

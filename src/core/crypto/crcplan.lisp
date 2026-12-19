@@ -347,12 +347,18 @@
            (rtp (getf tile :rtp))
            (uops (getf tile :uops))
            (clmul-cls (getf tile :cost-class))
-           (karatsuba-p (>= lanes 4))
+           (wide-rf-p (>= (getf layout :vector-budget 8) 16))
+           (karatsuba-p (or (>= lanes 4) wide-rf-p))
            (clmul-per-vec (if karatsuba-p 3 4))
            ;; Wide 512-bit derives H^9..H^32 in prologue -> up to 8 vectors = 32 blocks (512B/iter);
-           ;; 256-bit uses up to 4 vectors = 8 blocks; 128-bit uses up to 4 vectors = 4 blocks.
-           (max-k (if (>= lanes 4) 8 (min 4 (max 1 (floor 8 lanes)))))
-           (vbudget (if (>= lanes 4) (* 2 max-k) (min (* 2 max-k) (getf layout :vector-budget 8))))
+           ;; large vector register files (>= 16 budget) hold all 8 H powers + Karatsuba sums -> up to 8 vectors;
+           ;; smaller register files aggregate up to 4 vectors (4-8 blocks).
+           (max-k (cond ((>= lanes 4) 8)
+                        (wide-rf-p (min 8 (max 1 (floor 8 lanes))))
+                        (t (min 4 (max 1 (floor 8 lanes))))))
+           (vbudget (if (or (>= lanes 4) wide-rf-p)
+                        (* 2 max-k)
+                        (min (* 2 max-k) (getf layout :vector-budget 8))))
            (port-ops (and clmul-cls
                           (crc-port-op-list model
                                             (if karatsuba-p

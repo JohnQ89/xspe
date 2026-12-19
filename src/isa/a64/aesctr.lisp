@@ -32,7 +32,11 @@
 
   (defun a64-emit-aes-ctr (plan)
     "Emit an AAPCS64 AES-CTR kernel for PLAN -> (values bytes len req width pad),
-     or (values nil 0 0 0 0) when PLAN selects :table or an unsupported strategy."
+     or (values nil 0 0 0 0) when PLAN selects :table or an unsupported strategy.
+     Uses k <= 8 states (v0..v7) with register-resident round keys (v16..v27), pure-NEON
+     REV64+ADD counter generation (v28 counter, v29 +1 increment, out-of-line exact 128-bit
+     carry stub), off-critical-path rk[Nr]^plaintext XOR, and paired LDP/STP memory ops.
+     All registers used (x4-x7, v0-v7, v16-v31) are AAPCS64 caller-saved."
     (let* ((kernel (getf plan :kernel))
            (strat (and kernel (getf kernel :strategy))))
       (unless (and (consp strat)
@@ -45,8 +49,15 @@
              (last-name (first (getf strat :last)))
              (req (a64-aes-ctr-plan-req plan))
              (nr (getf plan :rounds 10))
-             (k (min 16 (max 1 (getf plan :width 1))))
+             ;; Keep k <= 8 states (v0..v7, 4-pipe aligned), rk[0..10] resident in v16..v26,
+             ;; rk[Nr] ALWAYS resident in v26 (nr=10) or v27 (nr>10) for off-critical-path XOR,
+             ;; v28 = NEON LE counter, v29 = [0, 1] increment, v30..v31 = paired LDP scratch.
+             (k (min 8 (max 1 (getf plan :width 1))))
              (pad-words (floor (max 0 (getf plan :pad 0)) 4))
+             (rk-cached (min (+ nr 1) 11))
+             (rk-last-reg (if (= nr 10) 26 27))
+             (bcs-carry 0)
+             (after-ctr 0)
              (words (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
              (n 0))
         (labels ((emit (w)
@@ -54,59 +65,134 @@
                    (setq n (+ n 1)))
                  (enc (name &rest fields)
                    (apply #'core:isa-encode 'isa.a64::a64 name fields))
-                 (vreg-of (j) (aref *a64-aes-ctr-vregs* j))
                  (patch-bcond (at target cond)
                    (setf (aref words at)
                          (enc 'b-cond :imm19 (ldb (byte 19 0) (- target at)) :cond cond)))
-                 (emit-rev64 (rd rn)
+                 (patch-b (at target)
+                   (setf (aref words at)
+                         (enc 'b-uncond :imm26 (ldb (byte 26 0) (- target at)))))
+                 (emit-ldq (vt rn slot)
+                   (emit (enc 'ldr-v-q-uimm :rt vt :rn rn :imm12 slot :size 0)))
+                 (emit-ldp-q (vt1 vt2 rn slot)
+                   (emit (enc 'ldp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-stp-q (vt1 vt2 rn slot)
+                   (emit (enc 'stp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-rev64-gp (rd rn)
                    ;; REV Xd, Xn has opc=11 (bit 10 set on top of rev-64's encoding)
                    (emit (logior (enc 'rev-64 :rd rd :rn rn) (ash 1 10))))
                  (emit-counter-block (vj)
-                   ;; Pack big-endian (x4:hi, x5:lo) into 128-bit vector VJ, increment (x5, x4)
-                   (emit-rev64 6 4)
-                   (emit-rev64 7 5)
+                   ;; Exact 128-bit big-endian counter pack from (x4:hi, x5:lo) -> VJ, then increment (x5, x4)
+                   (emit-rev64-gp 6 4)
+                   (emit-rev64-gp 7 5)
                    (emit (enc 'ins-advsimd-gen :rd vj :rn 6 :imm5 #b01000))
                    (emit (enc 'ins-advsimd-gen :rd vj :rn 7 :imm5 #b11000))
                    (emit (enc 'adds-addsub-imm-64 :rd 5 :rn 5 :imm12 1 :sh 0))
-                   (emit (enc 'adc-64 :rd 4 :rn 4 :rm 31))))
-          ;; Prologue: zero-extend u32 blocks (w1 -> x1), load big-endian 128-bit IV (x4:hi, x5:lo)
+                   (emit (enc 'adc-64 :rd 4 :rn 4 :rm 31)))
+                 (emit-round-k (rreg kcnt)
+                   (dotimes (j kcnt)
+                     (emit (enc aese-name :rd j :rn rreg))
+                     (emit (enc aesmc-name :rd j :rn j))))
+                 (emit-all-rounds (kcnt)
+                   ;; Rounds 0 .. nr-2 using preloaded v16..v26 plus latency-hidden LDP for r >= 11
+                   (cond
+                     ((= nr 10)
+                      (dotimes (r 9) (emit-round-k (+ 16 r) kcnt))
+                      (dotimes (j kcnt) (emit (enc last-name :rd j :rn 25))))
+                     ((= nr 12)
+                      (dotimes (r 9) (emit-round-k (+ 16 r) kcnt))
+                      (emit-ldq 30 2 11) ; hoist rk[11] before round 9
+                      (emit-round-k 25 kcnt)
+                      (emit-round-k 26 kcnt)
+                      (dotimes (j kcnt) (emit (enc last-name :rd j :rn 30))))
+                     (t
+                      ;; nr = 14 (AES-256): hoist rk[11..12] -> v30..v31 before round 9, rk[13] -> v30 before round 12
+                      (dotimes (r 9) (emit-round-k (+ 16 r) kcnt))
+                      (emit-ldp-q 30 31 2 11)
+                      (emit-round-k 25 kcnt)
+                      (emit-round-k 26 kcnt)
+                      (emit-round-k 30 kcnt)
+                      (emit-ldq 30 2 13)
+                      (emit-round-k 31 kcnt)
+                      (dotimes (j kcnt) (emit (enc last-name :rd j :rn 30)))))))
+          ;; Prologue: zero-extend u32 blocks (w1 -> x1), load big-endian 128-bit IV into (x4:hi, x5:lo)
           (emit (enc 'add-addsub-imm-32 :rd 1 :rn 1 :imm12 0 :sh 0))
           (emit (enc 'ldr-64-uimm :rt 4 :rn 3 :imm12 0))
-          (emit-rev64 4 4)
+          (emit-rev64-gp 4 4)
           (emit (enc 'ldr-64-uimm :rt 5 :rn 3 :imm12 1))
-          (emit-rev64 5 5)
+          (emit-rev64-gp 5 5)
+          ;; Preload rk[0..10] -> v16..v26 via paired LDP, plus rk[nr] -> v27 when nr > 10
+          (let ((r 0))
+            (loop while (< r rk-cached) do
+              (if (<= (+ r 2) rk-cached)
+                  (progn (emit-ldp-q (+ 16 r) (+ 17 r) 2 r) (setq r (+ r 2)))
+                  (progn (emit-ldq (+ 16 r) 2 r) (setq r (+ r 1))))))
+          (when (> nr 10)
+            (emit-ldq 27 2 nr))
           ;; Wide k-block loop when k > 1
           (let ((blo-tail 0))
             (when (> k 1)
               (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 1 :imm12 k :sh 0))
               (setq blo-tail n)
               (emit 0) ; patched to B.LO (cond 3) -> tail-check
+              ;; Initialize NEON counter v28=[x4, x5] and increment v29=[0, 1]
+              (emit (enc 'ins-advsimd-gen :rd 28 :rn 4 :imm5 #b01000))
+              (emit (enc 'ins-advsimd-gen :rd 28 :rn 5 :imm5 #b11000))
+              (emit (enc 'movi-advsimd :q 1 :op 0 :cmode 0 :a 0 :b 0 :c 0 :d 0 :e 0 :f 0 :g 0 :h 0 :rd 29))
+              (emit (enc 'movz-64 :hw 0 :imm16 1 :rd 6))
+              (emit (enc 'ins-advsimd-gen :rd 29 :rn 6 :imm5 #b11000))
+              ;; Align main-loop entry to 16-byte boundary for clean frontend fetch
+              (loop while (/= (mod n 4) 0) do (emit (enc 'hint :crm 0 :op2 0)))
               (let ((main-loop n))
-                (dotimes (j k) (emit-counter-block (vreg-of j)))
-                ;; Rounds 0 .. Nr-2: AESE (key-first) + AESMC
-                (dotimes (r (- nr 1))
-                  (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                  (dotimes (j k)
-                    (let ((vj (vreg-of j)))
-                      (emit (enc aese-name :rd vj :rn 24))
-                      (emit (enc aesmc-name :rd vj :rn vj)))))
-                ;; Final round Nr-1: AESE with rk[Nr-1], then trailing EOR with rk[Nr] (:key-xor :after)
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-                (dotimes (j k) (emit (enc last-name :rd (vreg-of j) :rn 24)))
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-                (dotimes (j k)
-                  (let ((vj (vreg-of j)))
-                    (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm 24))))
-                ;; XOR plaintext in place
-                (dotimes (j k)
-                  (let ((vj (vreg-of j)))
-                    (emit (enc 'ldr-v-q-uimm :rt 25 :rn 0 :imm12 j :size 0))
-                    (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm 25))
-                    (emit (enc 'str-v-q-uimm :rt vj :rn 0 :imm12 j :size 0))))
+                ;; Fast pure-NEON log2-tree counter generation when lo_le + k does not carry out of 64 bits
+                (emit (enc 'adds-addsub-imm-64 :rd 6 :rn 5 :imm12 k :sh 0))
+                (setq bcs-carry n)
+                (emit 0) ; patched to B.CS (cond 2) -> carry-stub
+                (emit (enc 'add-addsub-imm-64 :rd 5 :rn 6 :imm12 0 :sh 0))
+                (cond
+                  ((= k 8)
+                   (emit (enc 'orr-advsimd-reg :q 1 :rd 0 :rn 28 :rm 28))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 1 :rn 28 :rm 29))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 30 :rn 29 :rm 29)) ; +2
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 2 :rn 0 :rm 30))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 3 :rn 1 :rm 30))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 31 :rn 30 :rm 30)) ; +4
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 4 :rn 0 :rm 31))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 5 :rn 1 :rm 31))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 6 :rn 2 :rm 31))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 7 :rn 3 :rm 31))
+                   (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 28 :rn 4 :rm 31)) ; +8
+                   (dotimes (j 8)
+                     (emit (enc 'rev64-advsimd :q 1 :size 0 :rd j :rn j))))
+                  (t
+                   (dotimes (j k)
+                     (emit (enc 'rev64-advsimd :q 1 :size 0 :rd j :rn 28))
+                     (emit (enc 'add-advsimd-single-simd :q 1 :size 3 :rd 28 :rn 28 :rm 29)))))
+                (setq after-ctr n)
+                ;; Rounds 0 .. Nr-1
+                (emit-all-rounds k)
+                ;; Paired LDP plaintext, off-critical-path XOR with resident rk[Nr], XOR keystream, paired STP
+                (let ((j 0))
+                  (loop while (< j k) do
+                    (if (<= (+ j 2) k)
+                        (progn
+                          (emit-ldp-q 30 31 0 j)
+                          (emit (enc 'eor-advsimd :q 1 :rd 30 :rn 30 :rm rk-last-reg))
+                          (emit (enc 'eor-advsimd :q 1 :rd 31 :rn 31 :rm rk-last-reg))
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm 30))
+                          (emit (enc 'eor-advsimd :q 1 :rd (+ j 1) :rn (+ j 1) :rm 31))
+                          (emit-stp-q j (+ j 1) 0 j)
+                          (setq j (+ j 2)))
+                        (progn
+                          (emit-ldq 30 0 j)
+                          (emit (enc 'eor-advsimd :q 1 :rd 30 :rn 30 :rm rk-last-reg))
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm 30))
+                          (emit (enc 'str-v-q-uimm :rt j :rn 0 :imm12 j :size 0))
+                          (setq j (+ j 1))))))
                 ;; Advance buf += 16*k, blocks -= k
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
-                ;; Backedge padding chosen by core:choose-loop-plan
                 (dotimes (p pad-words) (declare (ignore p)) (emit (enc 'hint :crm 0 :op2 0)))
                 (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 1 :imm12 k :sh 0))
                 (let ((bpos n))
@@ -118,16 +204,10 @@
             (emit 0) ; patched to CBZ x1 -> epilogue
             (let ((tail-loop n))
               (emit-counter-block 0)
-              (dotimes (r (- nr 1))
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                (emit (enc aese-name :rd 0 :rn 24))
-                (emit (enc aesmc-name :rd 0 :rn 0)))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-              (emit (enc last-name :rd 0 :rn 24))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 24))
-              (emit (enc 'ldr-v-q-uimm :rt 25 :rn 0 :imm12 0 :size 0))
-              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 25))
+              (emit-all-rounds 1)
+              (emit-ldq 30 0 0)
+              (emit (enc 'eor-advsimd :q 1 :rd 30 :rn 30 :rm rk-last-reg))
+              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 30))
               (emit (enc 'str-v-q-uimm :rt 0 :rn 0 :imm12 0 :size 0))
               (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 16 :sh 0))
               (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
@@ -137,11 +217,20 @@
             (setf (aref words cbz-done)
                   (enc 'cbz-64 :rt 1 :imm19 (ldb (byte 19 0) (- n cbz-done)))))
           ;; Epilogue: write updated big-endian 128-bit IV back to [x3] and return
-          (emit-rev64 6 4)
+          (emit-rev64-gp 6 4)
           (emit (enc 'str-64-uimm :rt 6 :rn 3 :imm12 0))
-          (emit-rev64 7 5)
+          (emit-rev64-gp 7 5)
           (emit (enc 'str-64-uimm :rt 7 :rn 3 :imm12 1))
-          (emit (enc 'ret :rn 30)))
+          (emit (enc 'ret :rn 30))
+          ;; Out-of-line exact 128-bit carry stub for the wide k-block loop
+          (when (> k 1)
+            (patch-bcond bcs-carry n 2) ; B.CS (cond 2)
+            (dotimes (j k) (emit-counter-block j))
+            (emit (enc 'ins-advsimd-gen :rd 28 :rn 4 :imm5 #b01000))
+            (emit (enc 'ins-advsimd-gen :rd 28 :rn 5 :imm5 #b11000))
+            (let ((bpos n))
+              (emit 0)
+              (patch-b bpos after-ctr))))
         (let* ((len (* 4 n))
                (out (make-array len :element-type '(unsigned-byte 8) :initial-element 0)))
           (dotimes (i n)
@@ -155,7 +244,9 @@
   (defun a64-emit-aes-cbc-dec (plan)
     "Emit an AAPCS64 AES-CBC decrypt kernel for inverse PLAN -> (values bytes len req width pad).
      ABI: void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *drk, uint8_t *iv)
-     Uses v0-v7, v16-v23 (states), v24 (drk), v25 (prior C), v26 (live IV), v27 (saved C[k-1])."
+     Uses k <= 8 states (v0..v7) with register-resident drk[0..10] (v16..v26) + drk[Nr] (v26/v27),
+     live IV in v28, saved C[k-1] in v29, paired LDP/STP memory ops, and off-critical-path
+     prior_C^drk[Nr] XOR. All registers used (v0-v7, v16-v31) are AAPCS64 caller-saved."
     (let* ((kernel (getf plan :kernel))
            (strat (and kernel (getf kernel :strategy))))
       (unless (and (consp strat)
@@ -168,8 +259,19 @@
              (last-name (first (getf strat :last)))
              (req (a64-aes-ctr-plan-req plan))
              (nr (getf plan :rounds 10))
-             (k (min 16 (max 1 (getf plan :width 1))))
+             ;; nr=10 (11 keys): k <= 8 (v0..v7), ALL 11 drk[0..10] resident in v16..v26 (zero drk loads!),
+             ;;   v28=IV, v29=saved C[k-1], v30..v31=paired LDP/STP scratch.
+             ;; nr>10 (13/15 keys): k <= 16 (v0..v7, v16..v23) for full 4-pipe AES saturation,
+             ;;   v29..v31=preloaded drk[0..2], v28=preloaded drk[Nr], v26=IV, v27=saved C[k-1],
+             ;;   v24..v25=paired LDP for drk[3..Nr-1] (hoisted!) and paired LDP/STP for prior C!
+             (wide16-p (> nr 10))
+             (k (min (if wide16-p 16 8) (max 1 (getf plan :width 1))))
              (pad-words (floor (max 0 (getf plan :pad 0)) 4))
+             (rk-last-reg (if wide16-p 28 26))
+             (iv-reg (if wide16-p 26 28))
+             (save-reg (if wide16-p 27 29))
+             (s0-reg (if wide16-p 24 30))
+             (s1-reg (if wide16-p 25 31))
              (words (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
              (n 0))
         (labels ((emit (w)
@@ -180,44 +282,113 @@
                  (vreg-of (j) (aref *a64-aes-ctr-vregs* j))
                  (patch-bcond (at target cond)
                    (setf (aref words at)
-                         (enc 'b-cond :imm19 (ldb (byte 19 0) (- target at)) :cond cond))))
-          ;; Prologue: zero-extend u32 blocks (w1 -> x1), load 16-byte IV into v26
+                         (enc 'b-cond :imm19 (ldb (byte 19 0) (- target at)) :cond cond)))
+                 (emit-ldq (vt rn slot)
+                   (emit (enc 'ldr-v-q-uimm :rt vt :rn rn :imm12 slot :size 0)))
+                 (emit-ldp-q (vt1 vt2 rn slot)
+                   (emit (enc 'ldp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-stp-q (vt1 vt2 rn slot)
+                   (emit (enc 'stp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-round-k (rreg kcnt)
+                   (dotimes (j kcnt)
+                     (let ((vj (vreg-of j)))
+                       (emit (enc aesd-name :rd vj :rn rreg))
+                       (emit (enc aesimc-name :rd vj :rn vj)))))
+                 (emit-all-rounds (kcnt)
+                   (if wide16-p
+                       ;; drk[0..2] resident in v29..v31; paired LDP of drk[3..Nr-1] into v24..v25 (hoisted!)
+                       (progn
+                         (emit-round-k 29 kcnt)
+                         (emit-ldp-q 24 25 2 3) ; hoist drk[3..4] during round 1
+                         (emit-round-k 30 kcnt)
+                         (emit-round-k 31 kcnt)
+                         (let ((r 3))
+                           (loop while (< r (- nr 1)) do
+                             (cond
+                               ((<= (+ r 2) (- nr 1))
+                                (unless (= r 3) (emit-ldp-q 24 25 2 r))
+                                (emit-round-k 24 kcnt)
+                                (when (< (+ r 2) nr)
+                                  (emit-ldq 24 2 (+ r 2))) ; hoist next key while round r+1 uses v25
+                                (emit-round-k 25 kcnt)
+                                (setq r (+ r 2)))
+                               (t
+                                ;; r = nr-2 already in v24; hoist drk[nr-1] into v25
+                                (emit-ldq 25 2 (- nr 1))
+                                (emit-round-k 24 kcnt)
+                                (setq r (+ r 1))))))
+                         ;; Final round nr-1: for nr=12 (r=3,4;5,6;7,8;9,10 -> hoisted 11 in v24),
+                         ;; for nr=14 (r=3,4;5,6;7,8;9,10;11,12 -> hoisted 13 in v24).
+                         (dotimes (j kcnt)
+                           (emit (enc last-name :rd (vreg-of j) :rn 24))))
+                       (progn
+                         (dotimes (r (- nr 1))
+                           (emit-round-k (+ 16 r) kcnt))
+                         (dotimes (j kcnt)
+                           (emit (enc last-name :rd (vreg-of j) :rn (+ 16 (- nr 1)))))))))
+          ;; Prologue: zero-extend u32 blocks (w1 -> x1), load IV -> iv-reg, preload drk
           (emit (enc 'add-addsub-imm-32 :rd 1 :rn 1 :imm12 0 :sh 0))
-          (emit (enc 'ldr-v-q-uimm :rt 26 :rn 3 :imm12 0 :size 0))
+          (emit-ldq iv-reg 3 0)
+          (if wide16-p
+              (progn
+                (emit-ldp-q 29 30 2 0)
+                (emit-ldq 31 2 2)
+                (emit-ldq 28 2 nr))
+              (let ((r 0))
+                (loop while (< r (+ nr 1)) do
+                  (if (<= (+ r 2) (+ nr 1))
+                      (progn (emit-ldp-q (+ 16 r) (+ 17 r) 2 r) (setq r (+ r 2)))
+                      (progn (emit-ldq (+ 16 r) 2 r) (setq r (+ r 1)))))))
           ;; Wide k-block loop when k > 1
           (let ((blo-tail 0))
             (when (> k 1)
               (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 1 :imm12 k :sh 0))
               (setq blo-tail n)
               (emit 0)
+              (loop while (/= (mod n 4) 0) do (emit (enc 'hint :crm 0 :op2 0)))
               (let ((main-loop n))
-                ;; Save C[k-1] into v27 before in-place overwrite, load k ciphertext blocks
-                (emit (enc 'ldr-v-q-uimm :rt 27 :rn 0 :imm12 (- k 1) :size 0))
-                (dotimes (j k)
-                  (emit (enc 'ldr-v-q-uimm :rt (vreg-of j) :rn 0 :imm12 j :size 0)))
-                ;; Rounds 0 .. Nr-2: AESD + AESIMC with drk[r]
-                (dotimes (r (- nr 1))
-                  (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                  (dotimes (j k)
+                ;; Load k ciphertext blocks via paired LDP and save C[k-1] in save-reg
+                (let ((j 0))
+                  (loop while (< j k) do
+                    (if (<= (+ j 2) k)
+                        (progn (emit-ldp-q (vreg-of j) (vreg-of (+ j 1)) 0 j) (setq j (+ j 2)))
+                        (progn (emit-ldq (vreg-of j) 0 j) (setq j (+ j 1))))))
+                (emit (enc 'orr-advsimd-reg :q 1 :rd save-reg :rn (vreg-of (- k 1)) :rm (vreg-of (- k 1))))
+                ;; Rounds 0 .. Nr-1
+                (emit-all-rounds k)
+                ;; Forward paired LDP of prior ciphertexts + off-critical-path XOR with drk[Nr] + paired STP
+                (let ((j 0))
+                  (loop while (< j k) do
                     (let ((vj (vreg-of j)))
-                      (emit (enc aesd-name :rd vj :rn 24))
-                      (emit (enc aesimc-name :rd vj :rn vj)))))
-                ;; Final round Nr-1: AESD with drk[Nr-1], then trailing EOR with drk[Nr]
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-                (dotimes (j k) (emit (enc last-name :rd (vreg-of j) :rn 24)))
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-                (dotimes (j k)
-                  (let ((vj (vreg-of j)))
-                    (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm 24))))
-                ;; Reverse-order XOR with prior ciphertext and store in place
-                (loop for j from (- k 1) downto 1 do
-                  (let ((vj (vreg-of j)))
-                    (emit (enc 'ldr-v-q-uimm :rt 25 :rn 0 :imm12 (- j 1) :size 0))
-                    (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm 25))
-                    (emit (enc 'str-v-q-uimm :rt vj :rn 0 :imm12 j :size 0))))
-                (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 26))
-                (emit (enc 'str-v-q-uimm :rt 0 :rn 0 :imm12 0 :size 0))
-                (emit (enc 'orr-advsimd-reg :q 1 :rd 26 :rn 27 :rm 27))
+                      (cond
+                        ((< (+ j 2) k)
+                         (let ((vj1 (vreg-of (+ j 1))))
+                           (emit-ldp-q s0-reg s1-reg 0 j)
+                           (emit (enc 'eor-advsimd :q 1 :rd iv-reg :rn iv-reg :rm rk-last-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd s0-reg :rn s0-reg :rm rk-last-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm iv-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd vj1 :rn vj1 :rm s0-reg))
+                           (emit-stp-q vj vj1 0 j)
+                           (emit (enc 'orr-advsimd-reg :q 1 :rd iv-reg :rn s1-reg :rm s1-reg))
+                           (setq j (+ j 2))))
+                        ((= (+ j 2) k)
+                         (let ((vj1 (vreg-of (+ j 1))))
+                           (emit-ldq s0-reg 0 j)
+                           (emit (enc 'eor-advsimd :q 1 :rd iv-reg :rn iv-reg :rm rk-last-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd s0-reg :rn s0-reg :rm rk-last-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm iv-reg))
+                           (emit (enc 'eor-advsimd :q 1 :rd vj1 :rn vj1 :rm s0-reg))
+                           (emit-stp-q vj vj1 0 j)
+                           (setq j (+ j 2))))
+                        (t
+                         (emit (enc 'eor-advsimd :q 1 :rd iv-reg :rn iv-reg :rm rk-last-reg))
+                         (emit (enc 'eor-advsimd :q 1 :rd vj :rn vj :rm iv-reg))
+                         (emit (enc 'str-v-q-uimm :rt vj :rn 0 :imm12 j :size 0))
+                         (setq j (+ j 1)))))))
+                ;; Live IV = saved C[k-1]
+                (emit (enc 'orr-advsimd-reg :q 1 :rd iv-reg :rn save-reg :rm save-reg))
                 ;; Advance buf += 16*k, blocks -= k
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
@@ -231,19 +402,13 @@
           (let ((cbz-done n))
             (emit 0)
             (let ((tail-loop n))
-              (emit (enc 'ldr-v-q-uimm :rt 27 :rn 0 :imm12 0 :size 0))
-              (emit (enc 'orr-advsimd-reg :q 1 :rd 0 :rn 27 :rm 27))
-              (dotimes (r (- nr 1))
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                (emit (enc aesd-name :rd 0 :rn 24))
-                (emit (enc aesimc-name :rd 0 :rn 0)))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-              (emit (enc last-name :rd 0 :rn 24))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 24))
-              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 26))
+              (emit-ldq save-reg 0 0)
+              (emit (enc 'orr-advsimd-reg :q 1 :rd 0 :rn save-reg :rm save-reg))
+              (emit-all-rounds 1)
+              (emit (enc 'eor-advsimd :q 1 :rd iv-reg :rn iv-reg :rm rk-last-reg))
+              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm iv-reg))
               (emit (enc 'str-v-q-uimm :rt 0 :rn 0 :imm12 0 :size 0))
-              (emit (enc 'orr-advsimd-reg :q 1 :rd 26 :rn 27 :rm 27))
+              (emit (enc 'orr-advsimd-reg :q 1 :rd iv-reg :rn save-reg :rm save-reg))
               (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 16 :sh 0))
               (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
               (let ((bpos n))
@@ -252,7 +417,7 @@
             (setf (aref words cbz-done)
                   (enc 'cbz-64 :rt 1 :imm19 (ldb (byte 19 0) (- n cbz-done)))))
           ;; Epilogue: write final IV back to [x3] and return
-          (emit (enc 'str-v-q-uimm :rt 26 :rn 3 :imm12 0 :size 0))
+          (emit (enc 'str-v-q-uimm :rt iv-reg :rn 3 :imm12 0 :size 0))
           (emit (enc 'ret :rn 30)))
         (let* ((len (* 4 n))
                (out (make-array len :element-type '(unsigned-byte 8) :initial-element 0)))
@@ -267,7 +432,10 @@
   (defun a64-emit-aes-xts (plan)
     "Emit an AAPCS64 AES-XTS encrypt or decrypt kernel from PLAN -> (values bytes len req width pad).
      ABI: void kernel(uint8_t *buf, uint32_t blocks, const uint8_t *rk_or_drk, uint8_t *tweak)
-     Uses v0-v7 (states), v16-v23 (live tweaks), v24 (round key), x4-x6, x8 (#x87)."
+     Uses k <= 8 states (v0..v7), 8 live tweaks (v16..v23), preloaded rk[0..4] (v24..v28) and
+     rk[Nr] (v29), paired LDP for middle round keys and data loads, off-critical-path
+     tweak^rk[Nr] XOR, and paired STP stores. All registers used (x4-x8, v0-v7, v16-v31)
+     are AAPCS64 caller-saved."
     (let* ((kernel (getf plan :kernel))
            (strat (and kernel (getf kernel :strategy))))
       (unless (and (consp strat)
@@ -282,6 +450,7 @@
              (nr (getf plan :rounds 10))
              (k (min 8 (max 1 (getf plan :width 1))))
              (pad-words (floor (max 0 (getf plan :pad 0)) 4))
+             (rk-cached 5) ; rk[0..4] resident in v24..v28; rk[nr] resident in v29
              (words (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
              (n 0))
         (labels ((emit (w)
@@ -292,17 +461,65 @@
                  (patch-bcond (at target cond)
                    (setf (aref words at)
                          (enc 'b-cond :imm19 (ldb (byte 19 0) (- target at)) :cond cond)))
+                 (emit-ldq (vt rn slot)
+                   (emit (enc 'ldr-v-q-uimm :rt vt :rn rn :imm12 slot :size 0)))
+                 (emit-ldp-q (vt1 vt2 rn slot)
+                   (emit (enc 'ldp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
+                 (emit-stp-q (vt1 vt2 rn slot)
+                   (emit (enc 'stp-fpsimd-simdfp-offset :opc 2 :imm7 (ldb (byte 7 0) slot)
+                              :rn rn :rt vt1 :rt2 vt2)))
                  (emit-gf-double ()
                    ;; 4-instruction GF(2^128) doubling on (x4:lo, x5:hi) with x8=#x87
                    (emit (enc 'and-log-shift-64 :shift 2 :imm6 63 :rm 5 :rn 8 :rd 6))
                    (emit (enc 'orr-log-shift-64 :shift 0 :imm6 1 :rm 5 :rn 31 :rd 5))
                    (emit (enc 'orr-log-shift-64 :shift 1 :imm6 63 :rm 4 :rn 5 :rd 5))
-                   (emit (enc 'eor-log-shift-64 :shift 0 :imm6 1 :rm 4 :rn 6 :rd 4))))
+                   (emit (enc 'eor-log-shift-64 :shift 0 :imm6 1 :rm 4 :rn 6 :rd 4)))
+                 (emit-round-k (rreg kcnt)
+                   (dotimes (j kcnt)
+                     (emit (enc r0-name :rd j :rn rreg))
+                     (emit (enc r1-name :rd j :rn j))))
+                 (emit-all-rounds (kcnt)
+                   (let ((r 0) (prefetched-5 nil))
+                     (loop while (< r (- nr 1)) do
+                       (cond
+                         ((< r rk-cached)
+                          ;; Hoist LDP of rk[5..6] during round 3 so it completes with zero stall
+                          (when (and (= r 3) (> (- nr 1) rk-cached) (not prefetched-5))
+                            (setq prefetched-5 t)
+                            (emit-ldp-q 30 31 2 rk-cached))
+                          (emit-round-k (+ 24 r) kcnt)
+                          (setq r (+ r 1)))
+                         ((<= (+ r 2) (- nr 1))
+                          (unless (and (= r rk-cached) prefetched-5)
+                            (emit-ldp-q 30 31 2 r))
+                          (emit-round-k 30 kcnt)
+                          ;; Hoist next key rk[r+2] into v30 while round r+1 uses v31
+                          (when (< (+ r 2) nr)
+                            (emit-ldq 30 2 (+ r 2)))
+                          (emit-round-k 31 kcnt)
+                          (setq r (+ r 2)))
+                         (t
+                          ;; r = nr-2 was already hoisted into v30 during round r-1
+                          (emit-round-k 30 kcnt)
+                          (emit-ldq 30 2 (- nr 1))
+                          (setq r (+ r 1))))))
+                   ;; Final round nr-1: when nr is even (10,12,14), nr-1 is odd:
+                   ;; nr=10 -> r=5,6 -> r=7,8 (hoisted r=9 into v30!) -> ready!
+                   ;; nr=12 -> r=5,6 -> r=7,8 -> r=9,10 (hoisted r=11 into v30!) -> ready!
+                   ;; nr=14 -> r=5,6 -> r=7,8 -> r=9,10 -> r=11,12 (hoisted r=13 into v30!) -> ready!
+                   (dotimes (j kcnt)
+                     (emit (enc last-name :rd j :rn 30)))))
           ;; Prologue: zero-extend u32 blocks, load 128-bit LE tweak (x4:lo, x5:hi), x8 = #x87
           (emit (enc 'add-addsub-imm-32 :rd 1 :rn 1 :imm12 0 :sh 0))
           (emit (enc 'ldr-64-uimm :rt 4 :rn 3 :imm12 0))
           (emit (enc 'ldr-64-uimm :rt 5 :rn 3 :imm12 1))
           (emit (enc 'movz-64 :hw 0 :imm16 #x87 :rd 8))
+          ;; Preload rk[0..4] -> v24..v28 and rk[nr] -> v29
+          (emit-ldp-q 24 25 2 0)
+          (emit-ldp-q 26 27 2 2)
+          (emit-ldq 28 2 4)
+          (emit-ldq 29 2 nr)
           ;; Wide k-block loop when k > 1
           (let ((blo-tail 0))
             (when (> k 1)
@@ -310,29 +527,45 @@
               (setq blo-tail n)
               (emit 0)
               (let ((main-loop n))
-                ;; Materialize k tweaks in v16..v(16+k-1), load blocks in v0..v(k-1), XOR-in
+                ;; Load k data blocks via paired LDP, materialize k tweaks in v16..v(16+k-1), XOR-in
+                (let ((j 0))
+                  (loop while (< j k) do
+                    (if (<= (+ j 2) k)
+                        (progn
+                          (emit-ldp-q j (+ j 1) 0 j)
+                          (emit (enc 'ins-advsimd-gen :rd (+ 16 j) :rn 4 :imm5 #b01000))
+                          (emit (enc 'ins-advsimd-gen :rd (+ 16 j) :rn 5 :imm5 #b11000))
+                          (emit-gf-double)
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm (+ 16 j)))
+                          (emit (enc 'ins-advsimd-gen :rd (+ 17 j) :rn 4 :imm5 #b01000))
+                          (emit (enc 'ins-advsimd-gen :rd (+ 17 j) :rn 5 :imm5 #b11000))
+                          (emit-gf-double)
+                          (emit (enc 'eor-advsimd :q 1 :rd (+ j 1) :rn (+ j 1) :rm (+ 17 j)))
+                          (setq j (+ j 2)))
+                        (progn
+                          (emit-ldq j 0 j)
+                          (emit (enc 'ins-advsimd-gen :rd (+ 16 j) :rn 4 :imm5 #b01000))
+                          (emit (enc 'ins-advsimd-gen :rd (+ 16 j) :rn 5 :imm5 #b11000))
+                          (emit-gf-double)
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm (+ 16 j)))
+                          (setq j (+ j 1))))))
+                ;; Rounds 0 .. Nr-1
+                (emit-all-rounds k)
+                ;; Off-critical-path tweak ^ rk[Nr], XOR-out into states, and paired STP stores
                 (dotimes (j k)
-                  (let ((tj (+ 16 j)))
-                    (emit (enc 'ins-advsimd-gen :rd tj :rn 4 :imm5 #b01000))
-                    (emit (enc 'ins-advsimd-gen :rd tj :rn 5 :imm5 #b11000))
-                    (emit-gf-double)
-                    (emit (enc 'ldr-v-q-uimm :rt j :rn 0 :imm12 j :size 0))
-                    (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm tj))))
-                ;; Rounds 0 .. Nr-2
-                (dotimes (r (- nr 1))
-                  (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                  (dotimes (j k)
-                    (emit (enc r0-name :rd j :rn 24))
-                    (emit (enc r1-name :rd j :rn j))))
-                ;; Final round Nr-1
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-                (dotimes (j k) (emit (enc last-name :rd j :rn 24)))
-                ;; Trailing EOR with rk[Nr], XOR-out with tweak v(16+j), and store
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-                (dotimes (j k)
-                  (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm 24))
-                  (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm (+ 16 j)))
-                  (emit (enc 'str-v-q-uimm :rt j :rn 0 :imm12 j :size 0)))
+                  (emit (enc 'eor-advsimd :q 1 :rd (+ 16 j) :rn (+ 16 j) :rm 29)))
+                (let ((j 0))
+                  (loop while (< j k) do
+                    (if (<= (+ j 2) k)
+                        (progn
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm (+ 16 j)))
+                          (emit (enc 'eor-advsimd :q 1 :rd (+ j 1) :rn (+ j 1) :rm (+ 17 j)))
+                          (emit-stp-q j (+ j 1) 0 j)
+                          (setq j (+ j 2)))
+                        (progn
+                          (emit (enc 'eor-advsimd :q 1 :rd j :rn j :rm (+ 16 j)))
+                          (emit (enc 'str-v-q-uimm :rt j :rn 0 :imm12 j :size 0))
+                          (setq j (+ j 1))))))
                 ;; Advance buf += 16*k, blocks -= k
                 (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 (* 16 k) :sh 0))
                 (emit (enc 'subs-addsub-imm-64 :rd 1 :rn 1 :imm12 k :sh 0))
@@ -349,16 +582,10 @@
               (emit (enc 'ins-advsimd-gen :rd 16 :rn 4 :imm5 #b01000))
               (emit (enc 'ins-advsimd-gen :rd 16 :rn 5 :imm5 #b11000))
               (emit-gf-double)
-              (emit (enc 'ldr-v-q-uimm :rt 0 :rn 0 :imm12 0 :size 0))
+              (emit-ldq 0 0 0)
               (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 16))
-              (dotimes (r (- nr 1))
-                (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 r :size 0))
-                (emit (enc r0-name :rd 0 :rn 24))
-                (emit (enc r1-name :rd 0 :rn 0)))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 (- nr 1) :size 0))
-              (emit (enc last-name :rd 0 :rn 24))
-              (emit (enc 'ldr-v-q-uimm :rt 24 :rn 2 :imm12 nr :size 0))
-              (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 24))
+              (emit-all-rounds 1)
+              (emit (enc 'eor-advsimd :q 1 :rd 16 :rn 16 :rm 29))
               (emit (enc 'eor-advsimd :q 1 :rd 0 :rn 0 :rm 16))
               (emit (enc 'str-v-q-uimm :rt 0 :rn 0 :imm12 0 :size 0))
               (emit (enc 'add-addsub-imm-64 :rd 0 :rn 0 :imm12 16 :sh 0))
