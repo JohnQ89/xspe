@@ -48,15 +48,14 @@
 ;;;;
 ;;;;   (rec-space-access-forms state slot)    the access function's DEFUN
 ;;;;   (rec-space-wide-access-forms)          the wide space's
-;;;;   (rec-space-cold-forms pc-bits)         the block's cold stubs
+;;;;   (rec-space-cold-prelude-forms)         optional shared helper before cold stubs
+;;;;   (rec-space-cold-stub-forms pc-bits)    one cold stub's call and exit
 ;;;;   (rec-space-queue-test-forms state wanted)
 ;;;;                                          the filter test queuing one, or
 ;;;;                                          nil where the host queues none
 ;;;;   (rec-space-skip-test-forms state wanted wanted-bits)
 ;;;;                                          the filter test skipping the call
 ;;;;   (rec-space-call-forms next pc-bits)    the write hook's call
-;;;;   (rec-space-skip-patch-forms)           the skip's patch
-;;;;   (rec-space-check-declare)              the store check's declarations
 ;;;;
 ;;;; On x86-64 the call is System V (membase and context pushed around it, one
 ;;;; call helper shared by a block's cold stubs); on IA-32 cdecl (stores into
@@ -147,14 +146,28 @@
            (if (,hook cpu addr nbytes) t nil))
          (defun rec-space-flush-cold ()
            "emit the block's deferred space-store write-hook stubs out of line, after its exit"
-           ,@(if wanted (rec-space-cold-forms pc-bits) '((setq *rec-scold-n* 0)))
+           ,@(if queue
+                 `((when (> *rec-scold-n* 0)
+                     (let ((n *rec-scold-n*) (helper *rec-pos*))
+                       (declare (type u32 n helper) (ignorable helper))
+                       (setq *rec-scold-n* 0)
+                       ,@(rec-space-cold-prelude-forms)
+                       (dotimes (k n)
+                         (rec-patch-rel32 (aref *rec-scold-jmp* k))
+                         (setq *rec-dirty* (aref *rec-scold-dirty* k)
+                               *rec-vdirty* (aref *rec-scold-vdirty* k))
+                         (rec-flush-dirty)
+                         ,@(rec-space-cold-stub-forms pc-bits))
+                       (setq *rec-dirty* 0 *rec-vdirty* 0))))
+                 '((setq *rec-scold-n* 0)))
            nil)
          (defun rec-space-store-check ()
            "the write hook's call for the instruction's store (the file's header)"
            (when (= *rec-store-pending* 1)
              (setq *rec-store-pending* 0)
              (let ((skip 0) (saved-dirty *rec-dirty*) (saved-vdirty *rec-vdirty*))
-               ,@(rec-space-check-declare)
+               (declare (type u32 skip) (type u64 saved-dirty) (type u32 saved-vdirty)
+                        (ignorable skip saved-dirty saved-vdirty))
                ,@(when queue
                    `((when (and (= *rec-space-cold-on* 1) (< *rec-scold-n* 64))
                        ,@queue
@@ -177,7 +190,7 @@
                (rec-load-hot)
                (unless (= skip 0)
                  (setq *rec-dirty* saved-dirty *rec-vdirty* saved-vdirty)
-                 ,@(rec-space-skip-patch-forms))))
+                 (rec-patch-rel32 skip))))
            nil))))
 
 (defmacro define-rec-wide-space (state)

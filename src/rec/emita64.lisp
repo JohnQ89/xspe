@@ -195,17 +195,21 @@
                 collect `(,(if (= w 64) t (if (eq mode :guest) w (/ w 8)))
                           (if (= ,load 1) ,(word read) ,(word write))))))))
 
-(defun rec-a64-ctx (size load r off)
-  (declare (type u8 size load r) (type u32 off))
-  (let ((c (rec-reg :context)) (scale (case size (1 0) (2 1) (4 2) (t 3))))
-    (declare (type u8 c scale))
+(defun rec-a64-base-mem (size load r base off)
+  (declare (type u8 size load r base) (type u32 off))
+  (let ((scale (case size (1 0) (2 1) (4 2) (t 3))))
+    (declare (type u8 scale))
     (if (and (= (logand off (- size 1)) 0) (< (ash off (- scale)) 4096))
-        (a64-access size load r c (ash off (- scale)) :scaled)
+        (a64-access size load r base (ash off (- scale)) :scaled)
         (let ((addr (if (and (= load 0) (= r +a64-ip0+)) +a64-ip1+ +a64-ip0+)))
           (declare (type u8 addr))
           (rec-mov-imm addr off)
-          (a64-access size load r c addr :context))))
+          (a64-access size load r base addr :context))))
   nil)
+
+(defun rec-a64-ctx (size load r off)
+  (declare (type u8 size load r) (type u32 off))
+  (rec-a64-base-mem size load r (rec-reg :context) off))
 
 (defmacro a64-narrow (dst src width)
   `(rec-a64 (a64w ubfm-64 :rd ,dst :rn ,src :n 1 :immr 0 :imms (- ,width 1))))
@@ -347,11 +351,6 @@
   (if (= indirect 1) (rec-mov-imm r 1)
       (rec-a64-ctx 4 1 r off)))
 
-(defun rec-store-next-pc (r)
-  "store the delayed PC without marking the block's main path as writing NPC on a side exit"
-  (declare (type u8 r))
-  (rec-a64-ctx 4 0 r (rec-npc-off)))
-
 (defun rec-emit-end-pc-step (r bytes mask)
   (declare (type u8 r bytes) (type u32 mask))
   (rec-a64 (a64-add-word 32 r r bytes))
@@ -416,15 +415,13 @@
   (declare (type u8 dst src inclusive) (type u32 mask base limit))
   (rec-a64-and-mask dst src mask)
   (rec-a64-sub-imm32 dst dst base)
-  (rec-a64-cmp-imm32 dst limit)
-  (rec-a64-bcond (if (= inclusive 1) 8 2)))
+  (rec-emit-cmp-u32-branch dst limit (if (= inclusive 1) 2 1)))
 
 (defun rec-emit-window-guard (dst src base size)
   "Wdst = Wsrc - BASE; branch to window when Wdst < SIZE (unsigned)"
   (declare (type u8 dst src) (type u32 base size))
   (rec-a64-sub-imm32 dst src base)
-  (rec-a64-cmp-imm32 dst size)
-  (rec-a64-bcond 3))
+  (rec-emit-cmp-u32-branch dst size 0))
 
 (defun rec-emit-cmp-u32-branch (r imm cond)
   "compare 32-bit unsigned Wr against IMM and branch when COND holds (0: <, 1: >=, 2: >)"
@@ -802,18 +799,6 @@
 
 (defmacro rec-sched-state-reg () 19)
 
-(defun rec-a64-base-mem (size load r base off)
-  (declare (type u8 size load r base) (type u32 off))
-  (let ((scale (case size (1 0) (2 1) (4 2) (t 3))))
-    (declare (type u8 scale))
-    (if (and (= (logand off (- size 1)) 0) (< (ash off (- scale)) 4096))
-        (a64-access size load r base (ash off (- scale)) :scaled)
-        (let ((addr (if (and (= load 0) (= r +a64-ip0+)) +a64-ip1+ +a64-ip0+)))
-          (declare (type u8 addr))
-          (rec-mov-imm addr off)
-          (a64-access size load r base addr :context))))
-  nil)
-
 (defun rec-sched-frame-begin (base-off)
   "emit exit epilogue (*rec-exit* = 0) and entry prologue for a scheduled-frame block: state in X19,
    base 64-bit cycle from [state + BASE-OFF] in X20, 32-byte scratch at [sp + 0..31] -> entry offset"
@@ -832,39 +817,19 @@
     (rec-a64-base-mem 8 1 20 19 base-off)
     entry))
 
-(defun rec-sched-call1 (addr)
-  (declare (type u64 addr))
-  (rec-mov 0 19)
-  (rec-emit-entry-call addr 0)
-  nil)
-
-(defun rec-sched-call2 (addr a1 a1-wide)
-  (declare (type u64 addr a1) (type u8 a1-wide))
-  (rec-mov 0 19)
-  (rec-mov-imm 1 (if (= a1-wide 1) a1 (ldb (byte 32 0) a1)))
-  (rec-emit-entry-call addr 0)
-  nil)
-
-(defun rec-sched-call3 (addr a1 a2)
-  (declare (type u64 addr a1 a2))
-  (rec-mov 0 19)
-  (rec-mov-imm 1 a1)
-  (rec-mov-imm 2 a2)
-  (rec-emit-entry-call addr 0)
-  nil)
+(defmacro a64-sched-load (sz r base off) `(rec-a64-base-mem ,sz 1 ,r ,base ,off))
+(defmacro a64-sched-store (sz r base off) `(rec-a64-base-mem ,sz 0 ,r ,base ,off))
+(defmacro a64-sched-add-u32 (r imm)
+  (if (and (integerp imm) (< imm 4096))
+      `(rec-a64 (a64-add-word 32 ,r ,r ,imm))
+      `(progn (rec-mov-imm +a64-ip0+ ,imm)
+              (rec-a64 (a64w add-addsub-shift-32 :rd ,r :rn ,r :rm +a64-ip0+ :shift 0 :imm6 0)))))
+(defmacro a64-sched-sub-u32 (dst src imm) `(rec-a64 (a64-add-word 32 ,dst ,src ,imm t)))
+(defmacro a64-sched-and-u32 (r mask) `(rec-a64-and-mask ,r ,r ,mask))
 
 (defun rec-sched-branch-ret-z ()
   (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn 0 :n 0 :immr 0 :imms 7))
   (rec-a64-bcond 0))
-
-(defun rec-sched-copy16 (from-stack from to-stack to)
-  (declare (type u8 from-stack to-stack) (type u32 from to))
-  (let ((fb (if (= from-stack 1) +a64-zr+ 19)) (tb (if (= to-stack 1) +a64-zr+ 19)))
-    (declare (type u8 fb tb))
-    (dotimes (h 2)
-      (rec-a64-base-mem 8 1 10 fb (+ from (* 8 h)))
-      (rec-a64-base-mem 8 0 10 tb (+ to (* 8 h)))))
-  nil)
 
 (defun rec-sched-load-base (k)
   (declare (type u32 k))
@@ -879,10 +844,11 @@
   (rec-a64-base-mem 8 0 10 19 off)
   nil)
 
-(defun rec-sched-store-base (off k)
-  (declare (type u32 off k))
-  (rec-sched-load-base k)
-  (rec-sched-store-acc64 off))
+(define-rec-sched
+  :state-reg 19 :stack-reg +a64-zr+ :acc 10 :tmp 11 :arg0 0 :arg1 1 :arg2 2
+  :imm64 rec-mov-imm :imm32 rec-mov-imm
+  :load-mem a64-sched-load :store-mem a64-sched-store
+  :add-u32 a64-sched-add-u32 :sub-u32 a64-sched-sub-u32 :and-u32 a64-sched-and-u32)
 
 (defun rec-sched-cmp-base-gt (off k)
   (declare (type u32 off k))
@@ -915,12 +881,6 @@
   (rec-a64-base-mem 4 0 10 19 off)
   nil)
 
-(defun rec-sched-copy-u32 (src-off dst-off)
-  (declare (type u32 src-off dst-off))
-  (rec-a64-base-mem 4 1 11 19 src-off)
-  (rec-a64-base-mem 4 0 11 19 dst-off)
-  nil)
-
 (defun rec-sched-add-u64 (off imm)
   (declare (type u32 off imm))
   (rec-a64-base-mem 8 1 10 19 off)
@@ -929,12 +889,6 @@
       (progn (rec-mov-imm +a64-ip0+ imm)
              (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm +a64-ip0+ :shift 0 :imm6 0))))
   (rec-a64-base-mem 8 0 10 19 off)
-  nil)
-
-(defun rec-sched-ring32-idx (k mask)
-  (declare (type u32 k mask))
-  (rec-sched-load-base k)
-  (rec-a64-and-mask 10 10 mask)
   nil)
 
 (defun rec-sched-ring32-store (src-off ring-off)
@@ -963,29 +917,6 @@
     (rec-mov-imm 10 0)
     (rec-patch-rel32 ok))
   (rec-a64-base-mem 1 0 10 19 off)
-  nil)
-
-(defun rec-sched-advance-pc (npc-off tpc-off nnpc-off owed mask)
-  (declare (type u32 npc-off tpc-off nnpc-off owed mask))
-  (rec-a64-base-mem 4 1 10 19 npc-off)
-  (unless (= owed 0)
-    (rec-mov-imm +a64-ip0+ (* 8 owed))
-    (rec-a64 (a64w add-addsub-shift-32 :rd 10 :rn 10 :rm +a64-ip0+ :shift 0 :imm6 0))
-    (rec-a64-base-mem 4 0 10 19 npc-off)
-    (rec-a64 (a64-add-word 32 11 10 8 t))
-    (rec-a64-and-mask 11 11 mask)
-    (rec-a64-base-mem 4 0 11 19 tpc-off))
-  (rec-a64 (a64-add-word 32 10 10 8))
-  (rec-a64-base-mem 4 0 10 19 nnpc-off)
-  nil)
-
-(defun rec-sched-retire-pc (npc-off tpc-off nnpc-off mask)
-  (declare (type u32 npc-off tpc-off nnpc-off mask))
-  (rec-a64-base-mem 4 1 10 19 npc-off)
-  (rec-a64-and-mask 10 10 mask)
-  (rec-a64-base-mem 4 1 11 19 nnpc-off)
-  (rec-a64-base-mem 4 0 10 19 tpc-off)
-  (rec-a64-base-mem 4 0 11 19 npc-off)
   nil)
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) --------------------------------------------------------
@@ -1041,26 +972,24 @@
 (defun rec-aot-emit-indirect-link (base ncode table-sym text-sym ctx-arg mem-arg)
   "emit inline dense-table tail-jump on the stored next pc (X17)"
   (declare (type u64 base ncode) (type u32 table-sym text-sym) (type u8 ctx-arg mem-arg))
-  (rec-mov-imm +a64-ip0+ base)
-  (rec-a64 (a64w sub-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-  (rec-mov-imm 9 (* 8 ncode))
-  (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn +a64-ip0+ :rm 9 :shift 0 :imm6 0))
-  (let ((past (rec-a64-bcond 2)) (none 0))
-    (declare (type u32 past none))
-    (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn +a64-ip0+ :n 1 :immr 3 :imms 63))
-    (rec-a64-aot-addr 9 table-sym)
-    (rec-a64 (a64w ldr-32-reg :rt 9 :rn 9 :rm +a64-ip0+ :option 3 :s 1))
-    (rec-a64 (a64w cbz-32 :rt 9 :imm19 0))
-    (setq none *rec-pos*)
-    (rec-a64-aot-addr 10 text-sym)
-    (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm 9 :shift 0 :imm6 0))
-    (rec-a64 (a64w sub-addsub-imm-64 :rd 10 :rn 10 :sh 0 :imm12 1))
-    (rec-mov ctx-arg (rec-reg :context))
-    (rec-mov mem-arg (rec-reg :membase))
-    (rec-emit-pops)
-    (rec-a64 (a64w br :rn 10))
-    (rec-patch-rel32 past)
-    (rec-patch-rel32 none))
+  (emit-rec-aot-indirect-link ctx-arg mem-arg
+    :range-check (progn
+                   (rec-mov-imm +a64-ip0+ base)
+                   (rec-a64 (a64w sub-addsub-shift-64 :rd +a64-ip0+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
+                   (rec-mov-imm 9 (* 8 ncode))
+                   (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn +a64-ip0+ :rm 9 :shift 0 :imm6 0))
+                   (rec-a64-bcond 2))
+    :load-entry-zero (progn
+                       (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn +a64-ip0+ :n 1 :immr 3 :imms 63))
+                       (rec-a64-aot-addr 9 table-sym)
+                       (rec-a64 (a64w ldr-32-reg :rt 9 :rn 9 :rm +a64-ip0+ :option 3 :s 1))
+                       (rec-a64 (a64w cbz-32 :rt 9 :imm19 0))
+                       *rec-pos*)
+    :compute-target (progn
+                      (rec-a64-aot-addr 10 text-sym)
+                      (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 10 :rm 9 :shift 0 :imm6 0))
+                      (rec-a64 (a64w sub-addsub-imm-64 :rd 10 :rn 10 :sh 0 :imm12 1)))
+    :jump-target (rec-a64 (a64w br :rn 10)))
   nil)
 
 (defun rec-a64-aot-ldaxr (wc rt rn)
@@ -1228,31 +1157,23 @@
            (a64-access (ash width -3) load r (rec-reg :membase) addr :context))
        nil))
 
-  (defun rec-space-cold-forms (pc-bits)
-    "the out-of-line stubs of the block's deferred store checks"
+  (defun rec-space-cold-prelude-forms () nil)
+
+  (defun rec-space-cold-stub-forms (pc-bits)
+    "one out-of-line cold stub's call and exit"
     (declare (ignore pc-bits))
-    `((when (> *rec-scold-n* 0)
-        (let ((n *rec-scold-n*))
-          (declare (type u32 n))
-          (setq *rec-scold-n* 0)
-          (dotimes (k n)
-            (rec-patch-rel32 (aref *rec-scold-jmp* k))
-            (setq *rec-dirty* (aref *rec-scold-dirty* k)
-                  *rec-vdirty* (aref *rec-scold-vdirty* k))
-            (rec-flush-dirty)
-            (rec-mov 1 (aref *rec-scold-reg* k))
-            (rec-mov 0 (rec-reg :context))
-            (rec-mov-imm 2 (aref *rec-scold-bytes* k))
-            (rec-emit-entry-call (entry-address rec-space-wrote) 0)
-            (let ((cont (rec-a64-step-continues)))
-              (declare (type u32 cont))
-              (rec-store-pc (rec-pc-off) (aref *rec-scold-next* k))
-              (rec-store-pc (rec-npc-off) (aref *rec-scold-next* k))
-              (rec-exit-with (+ (aref *rec-scold-idx* k) 1))
-              (rec-patch-rel32 cont))
-            (rec-load-hot)
-            (rec-emit-jmp (aref *rec-scold-ret* k)))
-          (setq *rec-dirty* 0 *rec-vdirty* 0)))))
+    `((rec-mov 1 (aref *rec-scold-reg* k))
+      (rec-mov 0 (rec-reg :context))
+      (rec-mov-imm 2 (aref *rec-scold-bytes* k))
+      (rec-emit-entry-call (entry-address rec-space-wrote) 0)
+      (let ((cont (rec-a64-step-continues)))
+        (declare (type u32 cont))
+        (rec-store-pc (rec-pc-off) (aref *rec-scold-next* k))
+        (rec-store-pc (rec-npc-off) (aref *rec-scold-next* k))
+        (rec-exit-with (+ (aref *rec-scold-idx* k) 1))
+        (rec-patch-rel32 cont))
+      (rec-load-hot)
+      (rec-emit-jmp (aref *rec-scold-ret* k))))
 
   (defun rec-space-queue-test-forms (state wanted)
     "the test of the filter's register that branches to a cold stub when it is not 0"
@@ -1281,15 +1202,7 @@
         (rec-store-pc (rec-pc-off) ,next)
         (rec-store-pc (rec-npc-off) ,next)
         (rec-exit-with (+ *rec-insn-index* 1))
-        (rec-patch-rel32 cont))))
-
-  (defun rec-space-skip-patch-forms ()
-    "the patch of the skip test's jump to here"
-    '((rec-patch-rel32 skip)))
-
-  (defun rec-space-check-declare ()
-    "the declarations of the store check's locals"
-    '((declare (type u32 skip) (type u64 saved-dirty) (type u32 saved-vdirty)))))
+        (rec-patch-rel32 cont)))))
 
 ;;; ---- 128-bit NEON and scalar-FP layer: vec.lisp's hooks for A64 -------------------------------------------
 ;;;
@@ -1466,13 +1379,3 @@
     (dotimes (b 4)
       (setf (aref *rec-code* (+ at b)) (ldb (byte 8 (* 8 b)) w))))
   nil)
-
-(defun rec-spill-gpr-store (r off)
-  "store 64-bit GPR R to spill slot at [context + OFF]"
-  (declare (type u8 r) (type u32 off))
-  (rec-a64-ctx 8 0 r off))
-
-(defun rec-spill-gpr-load (r off)
-  "load 64-bit GPR R from spill slot at [context + OFF]"
-  (declare (type u8 r) (type u32 off))
-  (rec-a64-ctx 8 1 r off))

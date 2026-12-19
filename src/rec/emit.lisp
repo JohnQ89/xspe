@@ -365,18 +365,23 @@
   (setf (aref *rec-scratch* (+ +rec-nscratch+ kind)) 0)
   nil)
 
-(defun rec-temp ()
-  "a scratch register for the current guest instruction: the free one
-   first in *rec-scratch*. A plan's temporaries are freed by the form that
-   reads them (rec-temp-free), so an instruction never takes more than the
-   most it holds at once (gen.lisp's plan-temps), counted from the first"
+(defun rec-temp-avoiding-mask (mask)
+  "a scratch register for the current guest instruction that is none of the host registers whose bits MASK sets"
+  (declare (type u32 mask))
   (let ((i 0))
     (declare (type u8 i))
-    (loop (when (or (logbitp i *rec-tfree*) (>= i +rec-nscratch+)) (return)) (setq i (+ i 1)))
+    (loop (when (or (>= i +rec-nscratch+)
+                    (and (logbitp i *rec-tfree*) (not (logbitp (aref *rec-scratch* i) mask))))
+            (return))
+          (setq i (+ i 1)))
     (when (>= i +rec-nscratch+) (rec-scratch-exhausted 0))
     (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
     (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
     (aref *rec-scratch* i)))
+
+(defun rec-temp ()
+  "a scratch register for the current guest instruction: the free one first in *rec-scratch*"
+  (rec-temp-avoiding-mask 0))
 
 (defun rec-temp-free (r keep)
   "register R, read by a form whose result is KEEP, holds nothing now: a
@@ -403,16 +408,7 @@
    as REC-TEMP takes one (the plan counts the two it passes over: gen.lisp's
    plan-temps)"
   (declare (type u8 x y))
-  (let ((i 0))
-    (declare (type u8 i))
-    (loop (when (or (>= i +rec-nscratch+)
-                    (and (logbitp i *rec-tfree*) (/= (aref *rec-scratch* i) x) (/= (aref *rec-scratch* i) y)))
-            (return))
-          (setq i (+ i 1)))
-    (when (>= i +rec-nscratch+) (rec-scratch-exhausted 0))
-    (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
-    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
-    (aref *rec-scratch* i)))
+  (rec-temp-avoiding-mask (logior (if (< x 32) (ash 1 x) 0) (if (< y 32) (ash 1 y) 0))))
 
 (defun rec-temp-p (r)
   (declare (type u8 r))
@@ -701,7 +697,7 @@
   (declare (type u8 width))
   (cond ((> width 32) 8) ((> width 16) 4) ((> width 8) 2) (t 1)))
 
-(defmacro define-rec-state (access narrow insert scratch other)
+(defmacro define-rec-state (access narrow insert scratch other &key narrow-mem custom-field custom-imm custom-u64)
   `(progn
     (defun rec-load-gpr (r g)
       (declare (type u8 r) (type u16 g))
@@ -722,52 +718,76 @@
     (defun rec-state-out (off width r)
       "store the low WIDTH bits with zeros above them in the slot"
       (declare (type u32 off) (type u8 width r))
-      (let ((store (rec-slot-bytes width)) (v r))
-        (declare (type u8 store v))
-        (when (< width (* 8 store))
-          (,narrow ,scratch r width)
-          (setq v ,scratch))
-        (,access store 0 v off))
+      ,(if narrow-mem
+           `(let ((store (rec-slot-bytes width)))
+              (declare (type u8 store))
+              (,access store 0 r off)
+              (when (< width (* 8 store))
+                (,narrow-mem store off (- (ash 1 width) 1))))
+           `(let ((store (rec-slot-bytes width)) (v r))
+              (declare (type u8 store v))
+              (when (< width (* 8 store))
+                (,narrow ,scratch r width)
+                (setq v ,scratch))
+              (,access store 0 v off)))
       (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
       nil)
 
-    (defun rec-state-field-out (off pos width r bit)
-      "insert the low WIDTH bits, unless the field is dead"
-      (declare (type u32 off) (type u8 pos width r bit) (ignore bit))
-      (let ((mask (wrap 32 (ash (- (ash 1 width) 1) pos))))
-        (declare (type u64 mask))
-        (if (rec-field-dead-p off (wrap 32 mask))
-            (setq *rec-field-dead* (+ *rec-field-dead* 1))
-            (progn
-              (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
-              (,access 4 1 ,other off)
-              (,insert ,other r pos width)
-              (,access 4 0 ,other off))))
-      nil)
+    ,@(unless custom-field
+        `((defun rec-state-field-out (off pos width r bit)
+            "insert the low WIDTH bits, unless the field is dead"
+            (declare (type u32 off) (type u8 pos width r bit) (ignore bit))
+            (let ((mask (wrap 32 (ash (- (ash 1 width) 1) pos))))
+              (declare (type u64 mask))
+              (if (rec-field-dead-p off (wrap 32 mask))
+                  (setq *rec-field-dead* (+ *rec-field-dead* 1))
+                  (progn
+                    (when (= off *rec-track-off*) (setq *rec-field-commits* (+ *rec-field-commits* 1)))
+                    (,access 4 1 ,other off)
+                    (,insert ,other r pos width)
+                    (,access 4 0 ,other off))))
+            nil)))
 
-    (defun rec-store-state-imm (off width imm)
-      "store IMM in a byte, halfword or word of guest state without taking a temporary"
-      (declare (type u32 off imm) (type u8 width))
-      (rec-mov-imm ,other imm)
-      (,access (rec-slot-bytes width) 0 ,other off))
+    ,@(unless custom-imm
+        `((defun rec-store-state-imm (off width imm)
+            "store IMM in a byte, halfword or word of guest state without taking a temporary"
+            (declare (type u32 off imm) (type u8 width))
+            (rec-mov-imm ,other imm)
+            (,access (rec-slot-bytes width) 0 ,other off))))
 
-    (defun rec-store-u64 (off v)
-      "[context + OFF] = V, through the scratch register"
-      (declare (type u32 off) (type u64 v))
-      (rec-mov-imm ,scratch v)
-      (,access 8 0 ,scratch off))
+    ,@(unless custom-u64
+        `((defun rec-store-u64 (off v)
+            "[context + OFF] = V, through the scratch register"
+            (declare (type u32 off) (type u64 v))
+            (rec-mov-imm ,scratch v)
+            (,access 8 0 ,scratch off))))
 
     (defun rec-store-pc (off v)
       "the guest's pc or npc at [context + OFF] = V, at its width"
       (declare (type u32 off) (type u64 v))
       (if (= *rec-pc-bytes* 8)
           (rec-store-u64 off v)
-          (progn (rec-mov-imm ,other (wrap 32 v)) (,access 4 0 ,other off))))
+          (rec-store-state-imm off 32 (wrap 32 v))))
+
+    (defun rec-store-next-pc (r)
+      "store the delayed PC without marking the block's main path as writing NPC on a side exit"
+      (declare (type u8 r))
+      (,access 4 0 r (rec-npc-off)))
 
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
       (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
-      (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
+      (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))
+
+    (defun rec-spill-gpr-store (r off)
+      "store 64-bit GPR R to spill slot at [context + OFF]"
+      (declare (type u8 r) (type u32 off))
+      (,access 8 0 r off))
+
+    (defun rec-spill-gpr-load (r off)
+      "load 64-bit GPR R from spill slot at [context + OFF]"
+      (declare (type u8 r) (type u32 off))
+      (,access 8 1 r off))))
 
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset"
@@ -914,74 +934,194 @@
           (rec-patch-rel32 done))
         nil))))
 
-(defmacro define-rec-scalar-calls (arg0 arg1 arg2 result save restore continue-if-false continue-if-clear)
-  `(progn
-    (defun rec-insn-arg (insn)
-      "the guest instruction word in the second argument register"
-      (declare (type u64 insn))
-      (rec-mov-imm ,arg1 (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn))))
+(defmacro define-rec-scalar-calls (arg0 arg1 arg2 result save restore continue-if-false continue-if-clear
+                                   &key ret-imm insn-arg fallback-call fallback-patch fallback-chain
+                                        call-hook call-invoke call-chain)
+  (let ((set-ret (if ret-imm `(,ret-imm n) `(rec-mov-imm ,result n)))
+        (patch-fb (or fallback-patch 'rec-patch-rel32)))
+    `(progn
+      (defun rec-insn-arg (insn)
+        "the guest instruction word in the second argument register"
+        (declare (type u64 insn))
+        ,(if insn-arg
+             `(,insn-arg insn)
+             `(rec-mov-imm ,arg1 (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn)))))
 
-    (defun rec-exit-with (n)
-      "return the number of instructions run"
-      (declare (type u32 n))
-      (rec-mov-imm ,result n)
-      (rec-emit-jmp *rec-exit*))
+      (defun rec-exit-with (n)
+        "return the number of instructions run"
+        (declare (type u32 n))
+        ,set-ret
+        (rec-emit-jmp *rec-exit*))
 
-    (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
-      "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
-       the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
-       the instructions run before it); a nonzero C bool leaves the block with I + 1 run. Context and membase are
-       callee-saved: they survive the call"
-      (declare (type u64 pc step insn) (type u32 i))
-      ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
-      (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
-        (return-from rec-emit-fallback (rec-aot-own pc i insn)))
-      (rec-flush-dirty)
-      (rec-store-pc (rec-pc-off) pc)
-      (if (= *rec-no-sync* 1)
-          (setq *rec-no-sync* 0)
-          (rec-npc-sync pc))
-      (rec-mov ,arg0 (rec-reg :context))
-      (rec-insn-arg insn)
-      (when (= *rec-step-pos* 1) (rec-mov-imm ,arg2 i))
-      (rec-emit-entry-call step 0)
-      (let ((cont (,continue-if-false)))
-        (declare (type u32 cont))
-        (rec-exit-with (+ i 1))
-        (rec-patch-rel32 cont))
-      ;; the instruction may have written any guest register
-      (rec-load-hot)
-      nil)
-
-    (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
-      "save arguments across the hook, call the entry and reload the aliases"
-      (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
-      (rec-flush-dirty)
-      (,save nargs a0 a1 a2 a3 a4)
-      (rec-store-pc (rec-pc-off) *rec-insn-pc*)
-      (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
-      (when (/= *rec-call-hook-on* 0)
-        (rec-mov ,arg0 (rec-reg :context))
-        (rec-insn-arg *rec-insn-word*)
-        (rec-emit-entry-call *rec-call-hook* 1))
-      (,restore nargs)
-      (rec-mov ,arg0 (rec-reg :context))
-      (rec-emit-entry-call addr 1)
-      (dotimes (k nargs)
-        (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
-      (when (= has-ret 1)
-        (let ((res (rec-temp)))
-          (declare (type u8 res))
-          (rec-mov res ,result)
-          (setq *rec-call-result* res)))
-      (when (/= exit-mask 0)
-        (let ((cont (,continue-if-clear exit-off exit-mask)))
+      (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
+        "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,
+         the guest's step entry for INSN (at STEP) called with the state and the word (and with *rec-step-pos*
+         the instructions run before it); a nonzero C bool leaves the block with I + 1 run."
+        (declare (type u64 pc step insn) (type u32 i))
+        ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
+        (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
+          (return-from rec-emit-fallback (rec-aot-own pc i insn)))
+        (rec-flush-dirty)
+        (rec-store-pc (rec-pc-off) pc)
+        (if (= *rec-no-sync* 1)
+            (setq *rec-no-sync* 0)
+            (rec-npc-sync pc))
+        ,(if fallback-call
+             `(,fallback-call i insn step)
+             `(progn
+                (rec-mov ,arg0 (rec-reg :context))
+                (rec-insn-arg insn)
+                (when (= *rec-step-pos* 1) (rec-mov-imm ,arg2 i))
+                (rec-emit-entry-call step 0)))
+        (let ((cont (,continue-if-false)))
           (declare (type u32 cont))
-          (rec-copy-npc-to-pc)
-          (rec-exit-with (+ *rec-insn-index* 1))
-          (rec-patch-rel32 cont)))
-      (rec-load-hot)
-      nil)))
+          ,@(when fallback-chain
+              '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
+          (rec-exit-with (+ i 1))
+          (,patch-fb cont))
+        ;; the instruction may have written any guest register
+        (rec-load-hot)
+        nil)
+
+      (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
+        "save arguments across the hook, call the entry and reload the aliases"
+        (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
+        (rec-flush-dirty)
+        (,save nargs a0 a1 a2 a3 a4)
+        (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+        (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
+        (when (/= *rec-call-hook-on* 0)
+          ,(if call-hook
+               `(,call-hook nargs)
+               `(progn
+                  (rec-mov ,arg0 (rec-reg :context))
+                  (rec-insn-arg *rec-insn-word*)
+                  (rec-emit-entry-call *rec-call-hook* 1))))
+        ,(if call-invoke
+             `(,call-invoke addr nargs)
+             `(progn
+                (,restore nargs)
+                (rec-mov ,arg0 (rec-reg :context))
+                (rec-emit-entry-call addr 1)))
+        (dotimes (k nargs)
+          (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
+        (when (= has-ret 1)
+          (let ((res (rec-temp)))
+            (declare (type u8 res))
+            (rec-mov res ,result)
+            (setq *rec-call-result* res)))
+        (when (/= exit-mask 0)
+          (let ((cont (,continue-if-clear exit-off exit-mask)))
+            (declare (type u32 cont))
+            (rec-copy-npc-to-pc)
+            ,@(when call-chain
+                '((when (= *rec-chain* 1) (rec-emit-chain-add-native (+ *rec-native-before* 1)))))
+            (rec-exit-with (+ *rec-insn-index* 1))
+            (rec-patch-rel32 cont)))
+        (rec-load-hot)
+        nil))))
+
+(defmacro emit-rec-aot-indirect-link (ctx-arg mem-arg &key range-check load-entry-zero compute-target jump-target)
+  "host-neutral inline dense-table AOT tail-jump (shared by emitx86, emita64, emitrv64):
+   bounds-checks npc against [base, base + 8*ncode), loads table[(npc - base) >> 3],
+   checks entry /= 0, computes text + entry - 1, passes context/membase, pops frame,
+   jumps to target, and patches past/none."
+  `(let ((past ,range-check) (none 0))
+     (declare (type u32 past none))
+     (setq none ,load-entry-zero)
+     ,compute-target
+     (rec-mov ,ctx-arg (rec-reg :context))
+     (rec-mov ,mem-arg (rec-reg :membase))
+     (rec-emit-pops)
+     ,jump-target
+     (rec-patch-rel32 past)
+     (rec-patch-rel32 none)))
+
+(defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg acc tmp arg0 arg1 arg2
+                                 imm64 imm32 load-mem store-mem add-u32 sub-u32 and-u32)
+  "host-neutral scheduled-frame block helpers (shared by emitx86 x86-64 and emita64):
+   call1/call2/call3, copy16, store-base, copy-u32, ring32-idx, advance-pc, retire-pc."
+  `(progn
+     (defun rec-sched-call1 (addr)
+       "call entry at ADDR with (state)"
+       (declare (type u64 addr) (ignorable addr))
+       (,wrap (rec-mov ,arg0 ,state-reg)
+              (rec-emit-entry-call addr 0))
+       nil)
+
+     (defun rec-sched-call2 (addr a1 a1-wide)
+       "call entry at ADDR with (state, A1): A1 32 bits, or 64 with A1-WIDE 1"
+       (declare (type u64 addr a1) (type u8 a1-wide) (ignorable addr a1 a1-wide))
+       (,wrap (rec-mov ,arg0 ,state-reg)
+              (if (= a1-wide 1)
+                  (,imm64 ,arg1 a1)
+                  (,imm32 ,arg1 (ldb (byte 32 0) a1)))
+              (rec-emit-entry-call addr 0))
+       nil)
+
+     (defun rec-sched-call3 (addr a1 a2)
+       "call entry at ADDR with (state, A1, A2) (both 64-bit)"
+       (declare (type u64 addr a1 a2) (ignorable addr a1 a2))
+       (,wrap (rec-mov ,arg0 ,state-reg)
+              (,imm64 ,arg1 a1)
+              (,imm64 ,arg2 a2)
+              (rec-emit-entry-call addr 0))
+       nil)
+
+     (defun rec-sched-copy16 (from-stack from to-stack to)
+       "copy 16 bytes between state (0) / frame scratch (1) offsets"
+       (declare (type u8 from-stack to-stack) (type u32 from to) (ignorable from-stack from to-stack to))
+       (,wrap (let ((fb (if (= from-stack 1) ,stack-reg ,state-reg))
+                    (tb (if (= to-stack 1) ,stack-reg ,state-reg)))
+                (declare (type u8 fb tb))
+                (dotimes (h 2)
+                  (,load-mem 8 ,acc fb (+ from (* 8 h)))
+                  (,store-mem 8 ,acc tb (+ to (* 8 h))))))
+       nil)
+
+     (defun rec-sched-store-base (off k)
+       "slot64[state + OFF] = base + K"
+       (declare (type u32 off k))
+       (rec-sched-load-base k)
+       (rec-sched-store-acc64 off))
+
+     (defun rec-sched-copy-u32 (src-off dst-off)
+       "slot32[state + DST-OFF] = slot32[state + SRC-OFF]"
+       (declare (type u32 src-off dst-off) (ignorable src-off dst-off))
+       (,wrap (,load-mem 4 ,tmp ,state-reg src-off)
+              (,store-mem 4 ,tmp ,state-reg dst-off))
+       nil)
+
+     (defun rec-sched-ring32-idx (k mask)
+       "set ring index accumulator = (u32)(base + K) & MASK"
+       (declare (type u32 k mask) (ignorable k mask))
+       (,wrap (rec-sched-load-base k)
+              (,and-u32 ,acc mask))
+       nil)
+
+     (defun rec-sched-advance-pc (npc-off tpc-off nnpc-off owed mask)
+       "advance scheduled block PC slots by OWED 8-byte pairs, setting nnpc = npc + 8"
+       (declare (type u32 npc-off tpc-off nnpc-off owed mask) (ignorable npc-off tpc-off nnpc-off owed mask))
+       (,wrap (,load-mem 4 ,acc ,state-reg npc-off)
+              (unless (= owed 0)
+                (,add-u32 ,acc (* 8 owed))
+                (,store-mem 4 ,acc ,state-reg npc-off)
+                (,sub-u32 ,tmp ,acc 8)
+                (,and-u32 ,tmp mask)
+                (,store-mem 4 ,tmp ,state-reg tpc-off))
+              (,add-u32 ,acc 8)
+              (,store-mem 4 ,acc ,state-reg nnpc-off))
+       nil)
+
+     (defun rec-sched-retire-pc (npc-off tpc-off nnpc-off mask)
+       "retire scheduled block PC slots: tpc = npc & MASK, npc = nnpc"
+       (declare (type u32 npc-off tpc-off nnpc-off mask) (ignorable npc-off tpc-off nnpc-off mask))
+       (,wrap (,load-mem 4 ,acc ,state-reg npc-off)
+              (,and-u32 ,acc mask)
+              (,load-mem 4 ,tmp ,state-reg nnpc-off)
+              (,store-mem 4 ,acc ,state-reg tpc-off)
+              (,store-mem 4 ,tmp ,state-reg npc-off))
+       nil)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-field-key (f)
