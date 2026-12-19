@@ -1,0 +1,35 @@
+# Lisp cross-bar
+
+Enable `XSPE_BUILD_XMB_LISP` in a kit build with a native window and input
+host. For example, from the repository root on Linux with Vulkan and X11:
+
+```sh
+cmake -S . -B build -G Ninja -DXSPE_MACHINE=ps3 -DXSPE_GPU=vk \
+    -DXSPE_WITH_SDL3=OFF -DXSPE_BUILD_XMB_LISP=ON
+cmake --build build --target xspe_xmb_lisp
+build/tools/gui/src/xspe_xmb_lisp . xspe.conf
+```
+
+The two optional arguments are the browser root and config file. They default
+to the current directory and `xspe.conf`. Left and right switch categories.
+Use up and down to select a row, Enter to open it, and Escape to return or
+quit. A file row shows its path on Enter. Launching and the distribution
+entry point remain with the existing frontend.
+
+The scanner reads the configured folders at startup and after adding a folder.
+It skips hidden names and visits two levels below each root. Limits per scan
+are 128 directories, 8192 directory queries and 256 matching paths. A limit
+or access failure appears in the status bar. The extension memberships and
+5 by 8 bitmap glyphs come from the existing frontend at configure time.
+
+The presenter scales a 640 by 360 picture. Select `XSPE_GPU=sw` for direct
+window output or `vk` for Vulkan. On Android the app target produces
+`libxspe_xmb_lisp.so` for the native activity. The `adreno` backend uses
+KGSL scanout with the kit's matching device model and window host.
+
+For a single offscreen frame with Vulkan or software presentation, supply an
+existing output directory as the final argument:
+
+```sh
+build/tools/gui/src/xspe_xmb_lisp --headless . xspe.conf /tmp
+```

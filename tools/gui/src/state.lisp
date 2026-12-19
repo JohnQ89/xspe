@@ -5,6 +5,7 @@
 ;; Slots 1..3: config path, current path, scratch. 4..31: labels.
 ;; 32..159: directory names. 160..287 and 288..415: keys and values.
 ;; 416..671: serialized file (128 pairs of at most two slots each).
+;; 672..735 formats, 736..767 machines, 768..895 scan queue, 896..1151 game paths.
 (defconstant slot-size 1024)
 (defconstant max-entries 128)
 (defconstant max-folders 64)
@@ -15,6 +16,11 @@
   (category 1 :type u32) (panel 0 :type u32) (row 1 :type u32)
   (cursor (make-array 6 :element-type 'u32 :initial-element 1) :type (simple-array u32 (6)))
   (entries 0 :type u32) (folders 0 :type u32) (keys 0 :type u32)
+  (games 0 :type u32) (machines 0 :type u32) (queued 0 :type u32)
+  (formats (make-array 65 :element-type 'u32 :initial-element 0) :type (simple-array u32 (65)))
+  (depth (make-array 129 :element-type 'u32 :initial-element 0) :type (simple-array u32 (129)))
+  (mask (make-array 257 :element-type 'u32 :initial-element 0) :type (simple-array u32 (257)))
+  (name (make-array 257 :element-type 'u32 :initial-element 0) :type (simple-array u32 (257)))
   (status 0 :type u32) (writable 0 :type u32)
   (previous 0 :type u32) (touch 0 :type u32) (quit 0 :type u32)
   (width 0 :type u32) (height 0 :type u32) (count 0 :type u32)
