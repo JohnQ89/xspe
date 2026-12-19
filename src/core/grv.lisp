@@ -71,14 +71,27 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *grv-kinds* nil "((name :params ... :type ... :uniform ... :effect ... :set ... :body ...) ...), the last first")
+  (defvar *grv-kinds-by-name* (make-hash-table :test 'equal) "name -> *GRV-KINDS* entry")
+  (defvar *grv-kind-numbers* (make-hash-table :test 'equal) "name -> 1-based kind number")
 
   (defun grv-kind-list () (reverse *grv-kinds*))
 
+  (defun grv-register-kind (entry)
+    (let ((name (first entry))
+          (old (gethash (first entry) *grv-kinds-by-name*)))
+      (setq *grv-kinds* (cons entry (if old (remove name *grv-kinds* :key #'first :test #'string=) *grv-kinds*)))
+      (setf (gethash name *grv-kinds-by-name*) entry)
+      (if old
+          (progn
+            (clrhash *grv-kind-numbers*)
+            (loop for k in (grv-kind-list) for i from 1 do (setf (gethash (first k) *grv-kind-numbers*) i)))
+          (setf (gethash name *grv-kind-numbers*) (hash-table-count *grv-kinds-by-name*)))
+      name))
+
   (defun grv-kind-number (name)
     "the number of kind NAME (from 1, in declaration order)"
-    (let ((p (position name (grv-kind-list) :key #'first :test #'string=)))
-      (unless p (error "no grv node kind ~A (grv.lisp's DEFGRV-KIND)" name))
-      (1+ p))))
+    (or (gethash name *grv-kind-numbers*)
+        (error "no grv node kind ~A (grv.lisp's DEFGRV-KIND)" name))))
 
 (defmacro defgrv-kind (name params type &rest rest)
   "a node kind: NAME, its operands PARAMS (the immediate is IMM when it reads it), its result's TYPE (:u32
@@ -98,12 +111,9 @@
         (contract (getf (butlast rest) :contract))
         (okinds (getf (butlast rest) :okinds (mapcar (constantly :u32) params))) (body (car (last rest))))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *grv-kinds* (cons '(,name :params ,params :type ,type :uniform ,uniform :effect ,effect :set ,set
-                                       :fold ,fold :hoist ,hoist :cse ,cse :weak ,weak :float ,float :approx-ok ,approx-ok
-                                       :contract ,contract :okinds ,okinds
-                                       :body ,body)
-                               (remove ,name *grv-kinds* :key #'first :test #'string=)))
-       ,name)))
+       (grv-register-kind '(,name :params ,params :type ,type :uniform ,uniform :effect ,effect :set ,set
+                                  :fold ,fold :hoist ,hoist :cse ,cse :weak ,weak :float ,float :approx-ok ,approx-ok
+                                  :contract ,contract :okinds ,okinds :body ,body)))))
 
 (defconstant +grv-u32+ 1)
 (defconstant +grv-bool+ 2)
@@ -319,7 +329,7 @@
 (defgrv-kind "image-store4" () :state :effect t :fold nil :cse nil 0)           ; operands s u v r g b a; IMM = slot | fmt<<8
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun grv-kind-prop (name key) (getf (rest (assoc name *grv-kinds* :test #'string=)) key))
+  (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
   (defun grv-kind-table (fn)
     "a byte a kind (index its number; 0 unused) from FN of its declaration"
     (let ((a (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))

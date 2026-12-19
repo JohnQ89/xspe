@@ -262,13 +262,22 @@
   (defun sp-sync-op-p (op)
     (member (getf op :op) '(:sync-signal :sync-wait)))
 
+  (defun sp-sets-overlap-p (a b)
+    "True when lists A and B share any EQUAL element, in O(|A| + |B|)."
+    (cond ((or (null a) (null b)) nil)
+          ((and (null (nthcdr 8 a)) (null (nthcdr 8 b)))
+           (some (lambda (x) (member x b :test #'equal)) a))
+          (t (let ((h (make-hash-table :test 'equal)))
+               (dolist (x a) (setf (gethash x h) t))
+               (some (lambda (y) (gethash y h)) b)))))
+
   (defun sp-op-conflicts-p (a b)
     "True when stream ops A and B have a RAW, WAR, or WAW resource conflict or share a queue/syncpoint."
     (let ((ra (getf a :reads)) (wa (getf a :writes))
           (rb (getf b :reads)) (wb (getf b :writes)))
-      (or (and wa rb (not (null (intersection wa rb :test #'equal))))
-          (and ra wb (not (null (intersection ra wb :test #'equal))))
-          (and wa wb (not (null (intersection wa wb :test #'equal))))
+      (or (sp-sets-overlap-p wa rb)
+          (sp-sets-overlap-p ra wb)
+          (sp-sets-overlap-p wa wb)
           (and (getf a :sync-id) (getf b :sync-id)
                (eql (getf a :sync-id) (getf b :sync-id)))
           (eq (getf a :stall-scope) :wide-system)
@@ -369,8 +378,8 @@
            (cr (getf cand :reads))
            (cw (getf cand :writes)))
       (and guarded
-           (or (and cr (not (null (intersection guarded cr :test #'equal))))
-               (and cw (not (null (intersection guarded cw :test #'equal))))))))
+           (or (sp-sets-overlap-p guarded cr)
+               (sp-sets-overlap-p guarded cw)))))
 
   (defun sp-hoist-bubbles (ops)
     "Pass 2: Stall-prevention bubble hoisting. For each cross-queue :sync-wait, pull subsequent
