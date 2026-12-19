@@ -1,4 +1,4 @@
-;;;; sb.lisp - the PS3's Southbridge, as far as it is described: its serial transmitter.
+;;;; sb.lisp - the PS3's Southbridge, as far as it is described: its address windows and serial transmitter.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The Southbridge sits on the Cell's IOIF1 ([CBEREG] Table 1-3 names the
@@ -12,6 +12,15 @@
 ;;;;     waits until bit 0x100 of F308 is set, then writes the character to
 ;;;;     F31C, and sends 0x0D after 0x0A. Its setup (0x0800CD60) writes
 ;;;;     F300, F304, F310, F314 and F318 (line settings and a divisor).
+;;;;
+;;;;   0x240_00FF_F020 + n*32 .. +0x0F  the Southbridge's address window n
+;;;;     (n 0 to 3): words +0, +8 and +C. LV0 (0x08004524) reads the
+;;;;     window's base from +C, a size field from the low 5 bits of +0 and
+;;;;     flags from +8; 0x080044B8 writes them back the same way. Window 0
+;;;;     is the flash: LV0 adds its base to the Southbridge's to find it
+;;;;     (0x08003980). At reset it holds the flash's base, 0x1F00_0000,
+;;;;     since the Cell boots from the flash there ([CELLBOOT], flash.lisp);
+;;;;     its other fields and the other windows read 0 until written.
 ;;;;
 ;;;; Here the transmitter is always ready (F308 reads 0x100): the bytes go
 ;;;; to the log, one line per "ps3: serial:" line, at log level 1. The
@@ -29,6 +38,24 @@
 (defparameter *sio-regs* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *sio-line* 0)                ; the staged line's guest address
 (defparameter *sio-len* 0)
+
+(defconstant +win-base+ #x24000FFF020)     ; the four windows' 128 bytes
+(defconstant +win-flash+ #x1F000000)       ; window 0's base at reset: the flash's offset
+
+(declaim (type (simple-array u32 (32)) *win*))
+(defparameter *win* (make-array 32 :element-type 'u32 :initial-element 0))
+
+(defun win-p (pa)
+  "1 when real address PA is a word of the address windows"
+  (declare (type u64 pa))
+  (if (and (>= pa +win-base+) (< pa (+ +win-base+ 128))) 1 0))
+
+(defun win-read (pa) (declare (type u64 pa)) (aref *win* (ldb (byte 5 0) (ash (- pa +win-base+) -2))))
+
+(defun win-write (pa v)
+  (declare (type u64 pa v))
+  (setf (aref *win* (ldb (byte 5 0) (ash (- pa +win-base+) -2))) (ldb (byte 32 0) v))
+  nil)
 
 (defun sio-p (pa)
   "1 when real address PA is in the serial port's registers"
@@ -68,5 +95,7 @@
 
 (defun sb-reset ()
   (dotimes (i 8) (setf (aref *sio-regs* i) 0))
+  (dotimes (i 32) (setf (aref *win* i) 0))
+  (setf (aref *win* 0) +win-flash+ (aref *win* 3) +win-flash+)
   (setq *sio-line* (stage-alloc +sio-line-max+) *sio-len* 0)
   nil)

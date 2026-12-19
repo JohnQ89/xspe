@@ -15,6 +15,8 @@
 (declaim (type u32 *frames*) (type u64 *next-frame*))
 (defparameter sys.ps3.hw:*opt-lv0* arg-none)
 (defparameter sys.ps3.hw:*opt-lv1* arg-none)
+(defparameter sys.ps3.hw:*opt-flash* arg-none)
+(defparameter sys.ps3.hw:*opt-ros* arg-none)
 (defparameter *frames* 0)
 (defparameter *next-frame* 0)
 
@@ -24,7 +26,9 @@
   (:path "--lv0" sys.ps3.hw:*opt-lv0* "FILE" "LV0, the first PPU program, as an ELF (the firmware's lv0, decrypted)"
    :needs (:lle))
   (:path "--lv1" sys.ps3.hw:*opt-lv1* "FILE" "LV1, the hypervisor, as an ELF (the firmware's lv1.self, decrypted): what lv1ldr places when LV0 asks"
-   :needs (:lle)))
+   :needs (:lle))
+  (:path "--flash" sys.ps3.hw:*opt-flash* "FILE" "the NOR flash's image: a 16 MiB dump of the console")
+  (:path "--ros" sys.ps3.hw:*opt-ros* "FILE" "the CORE_OS package's decrypted payload, to build the flash's image when --flash is not given"))
 
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
@@ -44,6 +48,9 @@
   (stage-reset)
   (mem-reset)
   (let ((r (load-lv0)))
+    (declare (type s32 r))
+    (unless (= r 0) (return-from machine-boot r)))
+  (let ((r (load-flash (cond ((/= *opt-flash* arg-none) 1) ((/= *opt-ros* arg-none) 2) (t 0)))))
     (declare (type s32 r))
     (unless (= r 0) (return-from machine-boot r)))
   (lv0ldr-handoff)

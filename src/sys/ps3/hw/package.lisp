@@ -5,7 +5,8 @@
 ;;;; model cellhv), the physical map (mem.lisp: XDR, then the decode of
 ;;;; what is not described yet), the run loop (cpu.lisp) and the boot
 ;;;; (boot.lisp: LV0 placed in XDR, as lv0ldr leaves it), the Southbridge
-;;;; (sb.lisp: its serial port), syscon (sc.lisp: its mailbox and services).
+;;;; (sb.lisp: its windows and serial port), syscon (sc.lisp: its mailbox and
+;;;; services), the NOR flash (flash.lisp).
 ;;;; README.md.
 
 (defpackage :sys.ps3.hw
@@ -22,6 +23,6 @@
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp
-    #:load-lv0 #:load-lv1 #:lv0ldr-handoff
+    #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash
     ;; the options main.lisp declares
-    #:*opt-lv0* #:*opt-lv1*))
+    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros*))

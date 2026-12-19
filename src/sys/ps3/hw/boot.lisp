@@ -21,7 +21,7 @@
 
 (in-package :sys.ps3.hw)
 
-(declaim (type u32 *opt-lv0* *opt-lv1* *elf-at*))
+(declaim (type u32 *opt-lv0* *opt-lv1* *opt-flash* *opt-ros* *elf-at*))
 (defparameter *elf-at* 0)                  ; the ELF's bytes in the staging area
 
 (defconstant +elf-max+ #x1000000)          ; 16 MiB: the largest image taken
@@ -83,3 +83,25 @@
   (phys-write 4 1 +syscon-protocol+)
   nil)
 (def-image-loader load-lv1 *opt-lv1* "LV1's ELF")
+
+;; the flash's image (flash.lisp): --flash FILE, a 16 MiB dump of the user's own console, or else
+;; --ros FILE, the CORE_OS package's decrypted payload (+ROS-BODY+ bytes), from which the generic image is
+;; built. One of the two is needed: LV0 reads the flash's format before anything else it loads.
+(defun load-flash (given)
+  "GIVEN: 1 when --flash names a file, 2 when only --ros does, 0 when neither (main.lisp tells)"
+  (declare (type u32 given))
+  (setq *flash* (stage-alloc +flash-size+))
+  (cond ((= given 1)
+         (arg-file-load (size *opt-flash* *flash* +flash-size+ +flash-size+) "ps3" "the flash image (--flash)"
+           (say 1 "ps3: flash: the image of --flash, 16 MiB")
+           0))
+        ((= given 2)
+         (let ((ros (stage-alloc +ros-body+)))
+           (declare (type u32 ros))
+           (arg-file-load (size *opt-ros* ros +ros-body+ +ros-body+) "ps3" "the CoreOS payload (--ros)"
+             (flash-build ros)
+             (say 1 "ps3: flash: built from the CoreOS payload of --ros; each console's own regions erased")
+             0)))
+        (t (say 0 "ps3: the lle needs the flash's image: --flash FILE (a 16 MiB dump of the console) or"
+                " --ros FILE (the CORE_OS package's decrypted payload)")
+           fmt-e-io)))

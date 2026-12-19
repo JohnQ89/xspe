@@ -197,6 +197,15 @@ they belong to.
   local). Syscon's mailbox at 0x240_0008_0000 (its offsets and counters), the
   packet header, the service numbers (src/sys/ps3/hw/sc.lisp). Facts only: no
   text or code is copied.
+- **[PSDEVFL]** PS3 Developer wiki, *Flash* (revision 67159) and its subpages
+  *Flash Format* (49903), *0FACE0FF DEADBEEF* (25115), *Flashregion Table*
+  (25126), *ROS* (54247), *0FACE0FF DEADFACE* (78659), *asecure loader*
+  (78671), and *CoreOS* (44909), https://www.psdevwiki.com/ps3/, GNU FDL 1.2.
+  Read from the user's saved copy (`wiki.tar.gz`, SHA-256
+  `6fc8c3f494e78892e7ce9c8a5cf4cf30ea90556e6c8b3304404902799cb7859d`, kept
+  local). The NOR flash's place (Southbridge offset 0x1F00_0000), its CFI dump
+  of a JTP-001 console, the NOR layout and the headers of a built image
+  (src/sys/ps3/hw/flash.lisp). Facts only: no text or code is copied.
 - **[PEM64]** IBM. *PowerPC Microprocessor Family: The Programming
   Environments Manual for 64-bit Microprocessors*, Version 3.0, July 15, 2005
   (`pem_64bit_v3.0.2005jul15.pdf`, PDF SHA-256

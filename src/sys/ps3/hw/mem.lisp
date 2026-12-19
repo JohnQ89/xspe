@@ -3,8 +3,9 @@
 ;;;;
 ;;;; A real address (what the PPU's translation gives: [PPCISA] Book III
 ;;;; 4.4, 4.5) below +XDR-SIZE+ is XDR, big-endian bytes in the wide space
-;;;; at the same offset. Syscon's mailbox (sc.lisp) and the Southbridge's
-;;;; serial port (sb.lisp, its 32-bit accesses) answer theirs. Every other real address is a unit of the Cell
+;;;; at the same offset. The NOR flash (flash.lisp), syscon's mailbox
+;;;; (sc.lisp) and the Southbridge's windows and serial port (sb.lisp, their
+;;;; 32-bit accesses) answer theirs. Every other real address is a unit of the Cell
 ;;;; (its MMIO), the Southbridge's or the RSX's, not described yet: a read gives 0 and a write is dropped, and each one is counted
 ;;;; and named once (address, size, the thread's pc) so that a run shows
 ;;;; which unit LV1 needs next (CLAUDE.md: refuse, count or name).
@@ -30,6 +31,7 @@
   (setq *unassigned* 0 *unassigned-n* 0)
   (sb-reset)
   (sc-reset)
+  (flash-reset)
   nil)
 
 (defun unassigned (pa size write v)
@@ -59,7 +61,9 @@
         (2 (bswap 16 (host-wmem-read16 pa)))
         (4 (bswap 32 (host-wmem-read32 pa)))
         (t (bswap 64 (host-wmem-read64 pa))))
-      (cond ((= (sc-p pa) 1) (sc-read pa size))
+      (cond ((= (flash-p pa) 1) (flash-read pa size))
+            ((= (sc-p pa) 1) (sc-read pa size))
+            ((and (= (win-p pa) 1) (= size 4)) (win-read pa))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
             (t (unassigned pa size 0 0) 0))))
 
@@ -72,7 +76,9 @@
         (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
         (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
         (t (host-wmem-write64 pa (bswap 64 v))))
-      (cond ((= (sc-p pa) 1) (sc-write pa size v))
+      (cond ((= (flash-p pa) 1) (flash-write pa size v))
+            ((= (sc-p pa) 1) (sc-write pa size v))
+            ((and (= (win-p pa) 1) (= size 4)) (win-write pa v))
             ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
             (t (unassigned pa size 1 v))))
   nil)
