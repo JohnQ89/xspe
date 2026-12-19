@@ -1863,6 +1863,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME arch_boundary_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-arch-boundary.py)
     add_test(NAME ci_check_arch_boundary COMMAND ${Python3_EXECUTABLE}
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-arch-boundary.py)
+    # fast static placement gate (tools/ci/check-placement.py): src/core/ arch-neutrality, thin-only host-isel
+    # ceilings, and arch-free defun placement; then the check itself on synthetic trees and diffs
+    add_test(NAME placement_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-placement.py)
+    add_test(NAME ci_check_placement COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/tools/ci/test-check-placement.py)
     # 1-level + 2-level src/sys/ discovery, short aliases, and src/os/ layout tests
     add_test(NAME ci_sys_layout COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-sys-layout.py
         ${CMAKE_COMMAND})

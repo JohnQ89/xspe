@@ -28,6 +28,12 @@ benchmarks live in `.claude/rules/`.
 - **Declare the meaning, never hand-write translations.** Special cases for one pair or game are wrong (PRs #44, #46,
   #54). Put shared identities in `src/core/` or the generic matcher. Keep each host isel file small, build host tiles
   from `DEFINSN` through `guest-writes` with a SAT proof, and put shared passes in new files, not in `tile.lisp`.
+- **Check placement before you write code.** If a helper or identity names no ISA or host, put it in `src/core/`
+  (`bits.lisp`, `float.lisp`, `rules.lisp`, `analysis.lisp`, `cost.lisp`). Keep `src/isel/` thin (`src/isel/` net
+  `<= 0`). Run `python3 tools/ci/check-placement.py --base origin/main` before you start slow `ctest` runs.
+- **Generalise across platforms and back ends.** Lift shared logic into `src/core/`, `src/present/` or `tools/gui/src/`.
+  Wire every applicable host OS (`Linux`, `Android`, `Windows`, `macOS`, `iOS`, `FreeBSD`, `DOS`) and presenter back end
+  within its mode limits. Do not leave other platforms as empty stubs.
 - **Use the normalised vocabulary (`docs/norm.md`).** Use core forms (`defregs`, `reg`, `set-reg`, `branch-to`,
   `raise`, `defmodel`, `defmem`, IEEE primitives in `float.lisp`). Do not shadow core symbols. Core bit numbers are
   LSB-0, and MSB-0 ISAs convert in their own helpers.
@@ -45,8 +51,11 @@ benchmarks live in `.claude/rules/`.
 - **Golden files are not proofs.** Check new output against the manual, `llvm-mc`, `qemu-aarch64` or hardware, and
   review every line of `git diff tests/`.
 - **PR test gate and golden policy** (`xspe-test`, `xspe-pr`):
-  - Open a draft PR right after the commit. Run `python3 tools/ci/affected-tests.py --build build origin/main...HEAD`.
-  - From that list, run only the `-L golden` tests plus tests of the changed files in one `ctest -j12` job.
+  - Open a draft PR right after the commit. Run `python3 tools/ci/check-placement.py --base origin/main` and
+    `python3 tools/ci/affected-tests.py --build build origin/main...HEAD`.
+  - Pass `-DXSPE_ISEL_SUPEROPT=OFF`, a shared `XSPE_CTIL_CACHE` and `-DXSPE_CTIL_WORKERS=6` on local builds.
+  - Run only the `-L golden` tests and the tests of the changed files in one targeted `ctest -j6 -R <regex>` job.
+  - Never run full `ctest` on a small change. Restore `-DXSPE_ACCEPT=OFF` on the final check.
   - Skip tree-wide `ci_*`, `cmake_*` and `claude_*` lint unless their inputs changed. Mark the PR ready when green.
   - Update golden files that your change moved in the same PR, with reasons. Never update goldens that fail on `main`
     at the base ("fails on main", tell the author). A timeout is a failure.
@@ -81,9 +90,10 @@ benchmarks live in `.claude/rules/`.
 ## Build and test
 
 ```sh
-cmake -S . -B build -G Ninja && cmake --build build
+cmake -S . -B build -G Ninja -DXSPE_ISEL_SUPEROPT=OFF -DXSPE_ACCEPT=OFF -DXSPE_CTIL_WORKERS=6 && cmake --build build
+python3 tools/ci/check-placement.py --base origin/main
 python3 tools/ci/affected-tests.py --build build origin/main...HEAD
-ctest --test-dir build -j12 -R '^(...)$' --output-on-failure
+ctest --test-dir build -j6 -R '^(...)$' --output-on-failure
 ```
 
 Use one build folder per machine (`build`, `build-ps1`, `build-nx` with `-DXSPE_MACHINE=<m>`). Read `xspe-build` and `xspe-test` for build switches, modes, Vulkan and Metal limits and `XSPE_ACCEPT`. They also
@@ -101,12 +111,12 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
 | Cost models | `src/isa/x86/cost/`, `src/isa/spirv/cost/`, `src/core/cost/` through `tools/costgen` (`docs/cost.md`) |
 | Machines | `src/sys/<machine>/`: `machine.cmake`, `main.lisp`, machine HLE (`ps3`, `ps1`, `ps2`, `n64`, `ps4`, `ps5`, `nx`, `ounce` and others) |
 | Shared OS layers | `src/os/`: `orbis/` (`ps4`, `ps5`), `horizon/` (`nx`, `ounce`), `xbox/` (`xsx`, `xone`), `android/`, `darwin/`, `win32/` |
-| Presenter | `src/present/`: abstract graphics state to Vulkan, Metal 4 or Direct3D 12 (`docs/gfx.md`, `docs/shade.md`, `docs/texfmt.md`) |
+| Presenter | `src/present/`: abstract graphics state to Vulkan, Metal 4, Direct3D 12, raw Adreno, raw RDNA, raw NV or software (`docs/gfx.md`, `docs/shade.md`, `docs/texfmt.md`) |
 | Around a machine | `src/run/` (`define-options`, pace, machine interface), `src/lib/` (ELF, ISO 9660, AES, inflate, PNG, SHA-1, guest structs) |
-| ctil | `tools/btil/src/`, `tools/ctil/lisp/prelude.lisp`, `tools/ctil/resolute/` (`docs/ctil.md`) |
+| ctil and C toolchain | `tools/btil/src/`, `tools/ctil/lisp/prelude.lisp`, `tools/ctil/resolute/`, `tools/xcc/` (Lisp C compiler), `tools/cbcaot/` (`docs/ctil.md`) |
 | Build | `CMakeLists.txt`, `src/files.cmake`, `cmake/switch.cmake`, `cmake/kit.cmake`, `cmake/vklimits.cmake`, `cmake/mtllimits.cmake`, `cmake/horizon.cmake`, `cpmfile.json` |
 | Tests | `tests/` mirrors `src/`, golden files in `tests/golden/` (`docs/tests.md`) |
-| References and CI | `docs/refs.md`, `.github/workflows/ci-sync.yml` (docs/sys/table sync on PRs), `.github/workflows/dist.yml` (release archives) |
+| References and CI | `docs/refs.md`, `tools/ci/check-placement.py`, `.github/workflows/ci-sync.yml` (docs/sys/placement/table sync on PRs), `.github/workflows/dist.yml` (release archives) |
 
 ## Git and pull requests
 
