@@ -98,7 +98,43 @@
                  (when (= left need)
                    (push (list name :fiber (or (gethash (car (first order)) last-on)
                                                (some (lambda (c) (gethash (car c) last-on)) order)))
-                         out)))))))))))
+                         out))))))))))
+
+  (defun topo-heterogeneous-p (&optional (clusters *cpu-clusters*))
+    "true when CLUSTERS has 2+ clusters with distinct per-core speeds or last-level cache sizes"
+    (when (> (length clusters) 1)
+      (let* ((first-c (cdr (first clusters)))
+             (s0 (cluster-speed first-c))
+             (l0 (or (getf first-c :l3-kib) 0)))
+        (some (lambda (c)
+                (or (/= (cluster-speed (cdr c)) s0)
+                    (/= (or (getf (cdr c) :l3-kib) 0) l0)))
+              (rest clusters)))))
+
+  (defun topo-cluster-tiers (&optional (clusters *cpu-clusters*))
+    "classify CLUSTERS into ((index . tier) ...) purely from measured capacity * clock-mhz:
+     1 distinct speed -> :prime; 2 distinct speeds -> :prime (fastest) and :eff (slowest);
+     3+ distinct speeds -> :prime (fastest), :eff (slowest), :perf (middle)."
+    (when clusters
+      (let* ((speeds (sort (remove-duplicates (mapcar (lambda (c) (cluster-speed (cdr c))) clusters)) #'>))
+             (hi (first speeds))
+             (lo (car (last speeds)))
+             (ntiers (length speeds)))
+        (mapcar (lambda (c)
+                  (let ((s (cluster-speed (cdr c))))
+                    (cons (car c)
+                          (cond ((= ntiers 1) :prime)
+                                ((= s hi) :prime)
+                                ((= s lo) :eff)
+                                (t :perf)))))
+                clusters))))
+
+  (defun topo-max-clock-hz (&optional (clusters *cpu-clusters*))
+    "highest cluster top clock in Hz across CLUSTERS, or 0 when no cluster reports :clock-mhz"
+    (let ((best 0))
+      (dolist (c clusters (* best 1000000))
+        (let ((mhz (or (getf (cdr c) :clock-mhz) 0)))
+          (when (> mhz best) (setq best mhz)))))))
 
 (defmacro defcpucluster (index &rest props)
   "CPU cluster INDEX of the build: :kind (core, atom, an Arm part), :cpus (its logical CPUs), :cores (its physical
@@ -106,3 +142,130 @@
    for the build's CPU model). <build>/gen/cputopo.lisp has one a cluster"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-cpu-cluster ,index ',props)))
+
+;;; ---- runtime CPU cluster topology table (static subset, zero heap allocation) --------------------------
+
+(defconstant +cpu-rt-max-clusters+ 16)
+(declaim (type u32 *cpu-rt-nclusters*)
+         (type (simple-array u64 (16)) *cpu-rt-mask-lo* *cpu-rt-mask-hi*)
+         (type (simple-array u32 (16)) *cpu-rt-cores* *cpu-rt-smt* *cpu-rt-mhz* *cpu-rt-l3* *cpu-rt-cap* *cpu-rt-kind*))
+(defparameter *cpu-rt-nclusters* 0)
+(defparameter *cpu-rt-mask-lo* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *cpu-rt-mask-hi* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *cpu-rt-cores* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cpu-rt-smt* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1))
+(defparameter *cpu-rt-mhz* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cpu-rt-l3* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *cpu-rt-cap* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1024))
+(defparameter *cpu-rt-kind* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun cpu-rt-topo-reset ()
+  "clear the runtime CPU cluster table"
+  (setq *cpu-rt-nclusters* 0)
+  nil)
+
+(defun cpu-rt-topo-add (mask-lo mask-hi cores smt clock-mhz l3-kib capacity kind-key)
+  "register one runtime-probed CPU cluster -> its index, or +cpu-rt-max-clusters+ if full"
+  (declare (type u64 mask-lo mask-hi) (type u32 cores smt clock-mhz l3-kib capacity kind-key))
+  (let ((i *cpu-rt-nclusters*))
+    (declare (type u32 i))
+    (when (< i +cpu-rt-max-clusters+)
+      (setf (aref *cpu-rt-mask-lo* i) mask-lo
+            (aref *cpu-rt-mask-hi* i) mask-hi
+            (aref *cpu-rt-cores* i) cores
+            (aref *cpu-rt-smt* i) (if (> smt 0) smt 1)
+            (aref *cpu-rt-mhz* i) clock-mhz
+            (aref *cpu-rt-l3* i) l3-kib
+            (aref *cpu-rt-cap* i) (if (> capacity 0) capacity 1024)
+            (aref *cpu-rt-kind* i) kind-key
+            *cpu-rt-nclusters* (+ i 1)))
+    i))
+
+(defun cpu-rt-topo-count ()
+  "number of runtime-registered CPU clusters"
+  *cpu-rt-nclusters*)
+
+(defun cpu-rt-topo-speed (idx)
+  "relative single-core speed score of runtime cluster IDX: capacity * max(clock-mhz, 1)"
+  (declare (type u32 idx))
+  (if (< idx *cpu-rt-nclusters*)
+      (let ((mhz (aref *cpu-rt-mhz* idx))
+            (cap (aref *cpu-rt-cap* idx)))
+        (declare (type u32 mhz cap))
+        (* (the u64 cap) (the u64 (if (> mhz 0) mhz 1))))
+      0))
+
+(defun cpu-rt-topo-fastest ()
+  "index of the fastest runtime cluster (breaking speed ties by largest L3 cache), or 0 if empty"
+  (let ((best 0) (best-spd 0) (best-l3 0))
+    (declare (type u32 best best-l3) (type u64 best-spd))
+    (dotimes (i *cpu-rt-nclusters*)
+      (let ((spd (cpu-rt-topo-speed i))
+            (l3 (aref *cpu-rt-l3* i)))
+        (declare (type u64 spd) (type u32 l3))
+        (when (or (= i 0) (> spd best-spd) (and (= spd best-spd) (> l3 best-l3)))
+          (setq best i best-spd spd best-l3 l3))))
+    best))
+
+(defun cpu-rt-topo-slowest ()
+  "index of the slowest runtime cluster, or 0 if empty"
+  (let ((best 0) (best-spd 0))
+    (declare (type u32 best) (type u64 best-spd))
+    (dotimes (i *cpu-rt-nclusters*)
+      (let ((spd (cpu-rt-topo-speed i)))
+        (declare (type u64 spd))
+        (when (or (= i 0) (< spd best-spd))
+          (setq best i best-spd spd))))
+    best))
+
+(defun cpu-rt-topo-pick (tier)
+  "select a runtime cluster index for TIER:
+   0 = latency/prime (fastest cluster),
+   1 = throughput/performance (best cluster strictly between fastest and slowest, else fastest),
+   2 = background/efficiency (slowest cluster)."
+  (declare (type u32 tier))
+  (let ((fast (cpu-rt-topo-fastest))
+        (slow (cpu-rt-topo-slowest)))
+    (declare (type u32 fast slow))
+    (cond ((= tier 0) fast)
+          ((= tier 2) slow)
+          (t (let ((hi (cpu-rt-topo-speed fast))
+                   (lo (cpu-rt-topo-speed slow))
+                   (mid fast) (mid-spd 0) (found 0))
+               (declare (type u64 hi lo mid-spd) (type u32 mid found))
+               (dotimes (i *cpu-rt-nclusters*)
+                 (let ((spd (cpu-rt-topo-speed i)))
+                   (declare (type u64 spd))
+                   (when (and (< spd hi) (> spd lo) (or (= found 0) (> spd mid-spd)))
+                     (setq mid i mid-spd spd found 1))))
+               mid)))))
+
+(defun cpu-rt-topo-mask-lo (idx)
+  (declare (type u32 idx))
+  (if (< idx *cpu-rt-nclusters*) (aref *cpu-rt-mask-lo* idx) 0))
+
+(defun cpu-rt-topo-mask-hi (idx)
+  (declare (type u32 idx))
+  (if (< idx *cpu-rt-nclusters*) (aref *cpu-rt-mask-hi* idx) 0))
+
+(defun cpu-rt-topo-max-hz ()
+  "highest runtime cluster clock in Hz, or 0 when no clock is reported"
+  (let ((best 0))
+    (declare (type u32 best))
+    (dotimes (i *cpu-rt-nclusters*)
+      (when (> (aref *cpu-rt-mhz* i) best)
+        (setq best (aref *cpu-rt-mhz* i))))
+    (* (the u64 best) 1000000)))
+
+(defun cpu-rt-topo-heterogeneous-p ()
+  "1 when runtime clusters have distinct per-core speeds or L3 sizes, else 0"
+  (if (<= *cpu-rt-nclusters* 1)
+      0
+      (let ((s0 (cpu-rt-topo-speed 0))
+            (l0 (aref *cpu-rt-l3* 0))
+            (diff 0))
+        (declare (type u64 s0) (type u32 l0 diff))
+        (dotimes (i *cpu-rt-nclusters*)
+          (when (or (/= (cpu-rt-topo-speed i) s0) (/= (aref *cpu-rt-l3* i) l0))
+            (setq diff 1)))
+        diff)))

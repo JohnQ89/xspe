@@ -50,7 +50,8 @@
 #endif
 
 #include "ctilrt.h"
-#include "cpuidrt.h"   /* host_cpuid (src/lib/hosts.lisp) */
+#include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
+#include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "../dirent_cache.h"

@@ -656,6 +656,19 @@ add_test(NAME cmake_compiler_check COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOUR
 # the processor's clusters from sysfs (cmake/cputopo.cmake): a Pixel-shaped tree, and one with no sysfs
 add_test(NAME cmake_cputopo COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/cputopo.cmake)
+# runtime CPU cluster tiering (src/core/cputopo.lisp) and A64 HWCAP feature decoding (src/isa/a64/state.lisp)
+xspe_eval_test(core_cputopo_rt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/sreg.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/state.lisp
+    ${xspe_tests}/core/cputopo_rt.lisp)
+# C99 runtime probe unit test: A64 AT_HWCAP/AT_HWCAP2 decoder (cpuidrt.h) + sysfs big.LITTLE cluster probe (cputoport.h)
+add_executable(core_cputopo_probe ${xspe_tests}/core/cputopo_probe.c)
+target_include_directories(core_cputopo_probe PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+if(NOT MSVC)
+    target_compile_options(core_cputopo_probe PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+endif()
+add_test(NAME core_cputopo_probe COMMAND core_cputopo_probe ${CMAKE_CURRENT_BINARY_DIR}/cputopo_probe_tmp)
+set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
 # the A64 host's model from cmake/hostcpu.cmake: its package, features and C defines, with no x86 cost model
 add_test(NAME cmake_hostcpu_a64 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostcpu.cmake)

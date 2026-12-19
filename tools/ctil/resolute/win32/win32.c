@@ -32,7 +32,8 @@
 #include "win9x.h" /* Windows 98's forms of the NT 6 calls (a build for Windows 9x alone) */
 
 #include "ctilrt.h"
-#include "cpuidrt.h"   /* host_cpuid (src/lib/hosts.lisp) */
+#include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
+#include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "win32.h"
 #include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "../dirent_cache.h"

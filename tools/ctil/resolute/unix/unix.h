@@ -64,10 +64,18 @@ uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_exec_run)(uint32_t ea, uint32_t len);
 int32_t CTIL_N(host_file_chmod_exec)(uint32_t path, uint32_t len);
 uint64_t CTIL_N(host_strtod)(uint32_t ea, uint32_t len, uint32_t single);
-/* the host's CPU (src/lib/hosts.lisp, common/cpuidrt.h): CPUID and XGETBV on an x86 host, 0 elsewhere */
+/* the host's CPU (src/lib/hosts.lisp, common/cpuidrt.h, common/cputoport.h): CPUID/XGETBV on x86,
+ * AT_HWCAP/AT_HWCAP2/prctl on Linux/Android AArch64, and runtime sysfs CPU cluster topology on Linux/Android */
 uint32_t CTIL_N(host_cpuid_ok)(void);
 uint32_t CTIL_N(host_cpuid)(uint32_t leaf, uint32_t sub, uint32_t reg);
 uint64_t CTIL_N(host_xgetbv0)(void);
+uint32_t CTIL_N(host_auxv_ok)(void);
+uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which);
+uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2);
+uint64_t CTIL_N(host_a64_features)(void);
+uint32_t CTIL_N(host_cputopo_probe)(void);
+uint32_t CTIL_N(host_cputopo_count)(void);
+uint64_t CTIL_N(host_cputopo_field)(uint32_t idx, uint32_t field);
 int32_t CTIL_N(host_disc_key)(uint32_t ea);
 int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea);
 /* the Switch's keys files (src/os/horizon/loader/keys.lisp) */

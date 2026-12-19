@@ -21,7 +21,8 @@
 #include <string.h>
 
 #include "ctilrt.h"
-#include "cpuidrt.h"   /* host_cpuid (src/lib/hosts.lisp) */
+#include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
+#include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "dos.h"
 #include "setting.h"   /* the settings the command line gave: CTIL_N(setting), over the table below */
 

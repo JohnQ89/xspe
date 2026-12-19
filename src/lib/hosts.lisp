@@ -213,6 +213,36 @@
 (defhost host-xgetbv0 () u64
   0)
 
+;; 1 where the resolute reads Linux/Android AArch64 AT_HWCAP/AT_HWCAP2 via getauxval, 0 elsewhere
+;; (tools/ctil/resolute/common/cpuidrt.h)
+(defhost host-auxv-ok () u32
+  0)
+
+;; WHICH: 0 AT_HWCAP, 1 AT_HWCAP2, 2 SVE vector length in bytes (PR_SVE_GET_VL), 3 tagged-addr ctrl
+(defhost host-auxv-hwcap ((which u32)) u64
+  (progn which 0))
+
+;; normalized 17-bit A64 feature bitmask decoded from AT_HWCAP (H1) and AT_HWCAP2 (H2)
+(defhost host-a64-features-from-hwcap ((h1 u64) (h2 u64)) u64
+  (progn h1 h2 0))
+
+;; normalized 17-bit A64 feature bitmask of the running CPU (0 outside Linux/Android AArch64)
+(defhost host-a64-features () u64
+  0)
+
+;; probe runtime host CPU clusters from sysfs (tools/ctil/resolute/common/cputoport.h) -> cluster count
+(defhost host-cputopo-probe () u32
+  0)
+
+;; number of runtime-probed CPU clusters (after host-cputopo-probe)
+(defhost host-cputopo-count () u32
+  0)
+
+;; field FIELD of runtime-probed cluster IDX (0 mask-lo, 1 mask-hi, 2 cores, 3 smt, 4 clock-mhz,
+;; 5 l3-kib, 6 capacity, 7 kind-key)
+(defhost host-cputopo-field ((idx u32) (field u32)) u64
+  (progn idx field 0))
+
 ;;; ---- console -----------------------------------------------------------------------
 
 ;; write the LEN guest bytes at EA to the console as text (a title, a path)

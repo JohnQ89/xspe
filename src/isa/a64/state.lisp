@@ -208,3 +208,39 @@
                         c (carry-out ,w ,a ,b ,cin) v (add-overflow ,w ,a ,b ,cin)))
 (defmacro set-nzcv-logic (w r)
   `(set-reg-fields nzcv n (bit-at ,r ,(- w 1)) z (b2i (= ,r 0)) c 0 v 0))
+
+;;; ---- Linux/Android AT_HWCAP / AT_HWCAP2 feature decoding (matches cmake/hostcpu.c & cpuidrt.h) ----------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *a64-hwcap-feature-order*
+    '(:fp16 :lse :rdm :jscvt :rcpc :dotprod :flagm :rcpc2 :pauth
+      :sve :sve2 :i8mm :bf16 :bti :mte :frintts :dgh)
+    "bit-order of normalized A64 host features in HOST-A64-FEATURES-FROM-HWCAP (cpuidrt.h)")
+
+  (defun a64-hwcap-feature-mask (h1 h2)
+    "normalized 17-bit A64 feature bitmask from Linux/Android AT_HWCAP (H1) and AT_HWCAP2 (H2)"
+    (let ((f 0))
+      (when (and (logbitp 9 h1) (logbitp 10 h1)) (setq f (logior f (ash 1 0))))  ; :fp16
+      (when (logbitp 8 h1)  (setq f (logior f (ash 1 1))))                        ; :lse
+      (when (logbitp 12 h1) (setq f (logior f (ash 1 2))))                        ; :rdm
+      (when (logbitp 13 h1) (setq f (logior f (ash 1 3))))                        ; :jscvt
+      (when (logbitp 15 h1) (setq f (logior f (ash 1 4))))                        ; :rcpc
+      (when (logbitp 20 h1) (setq f (logior f (ash 1 5))))                        ; :dotprod
+      (when (logbitp 24 h1) (setq f (logior f (ash 1 6))))                        ; :flagm
+      (when (logbitp 26 h1) (setq f (logior f (ash 1 7))))                        ; :rcpc2
+      (when (and (logbitp 30 h1) (logbitp 31 h1)) (setq f (logior f (ash 1 8)))) ; :pauth
+      (when (logbitp 22 h1) (setq f (logior f (ash 1 9))))                        ; :sve
+      (when (logbitp 1 h2)  (setq f (logior f (ash 1 10))))                       ; :sve2
+      (when (or (logbitp 9 h2) (logbitp 13 h2)) (setq f (logior f (ash 1 11))))   ; :i8mm
+      (when (or (logbitp 12 h2) (logbitp 14 h2)) (setq f (logior f (ash 1 12))))  ; :bf16
+      (when (logbitp 17 h2) (setq f (logior f (ash 1 13))))                       ; :bti
+      (when (logbitp 18 h2) (setq f (logior f (ash 1 14))))                       ; :mte
+      (when (logbitp 8 h2)  (setq f (logior f (ash 1 15))))                       ; :frintts
+      (when (logbitp 15 h2) (setq f (logior f (ash 1 16))))                       ; :dgh
+      f))
+
+  (defun a64-hwcap-features (h1 h2)
+    "feature keywords decoded from Linux/Android AT_HWCAP (H1) and AT_HWCAP2 (H2)"
+    (let ((mask (a64-hwcap-feature-mask h1 h2)))
+      (loop for feat in *a64-hwcap-feature-order* for bit from 0
+            when (logbitp bit mask) collect feat))))
