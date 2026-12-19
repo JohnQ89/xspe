@@ -16,10 +16,12 @@
  */
 #define _GNU_SOURCE
 #include "app.h"
+#include "state.h"
 
 #include <android/configuration.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <errno.h>
 #include <jni.h>
 #include <linux/futex.h>
 #include <pthread.h>
@@ -133,20 +135,28 @@ static void app_read_args(ANativeActivity *a)
 static void *app_main(void *u)
 {
 	int argc = 0;
-	char *p, *save = NULL;
+	char *p, *save = NULL, dir[480], log[512];
 	(void)u;
 	app_argv[argc++] = "kit";
 	for (p = app_args ? strtok_r(app_args, " ", &save) : NULL; p && argc < 63; p = strtok_r(NULL, " ", &save))
 		app_argv[argc++] = p;
 	app_argv[argc] = NULL;
-	/* the kit's stdout and stderr (an app's go nowhere): <external files>/kit.log, which adb pull reads */
-	if (ctil_android_app.activity->externalDataPath) {
-		char log[512];
-		snprintf(log, sizeof log, "%s/kit.log", ctil_android_app.activity->externalDataPath);
-		if (freopen(log, "w", stderr))
+	/* the kit's stdout and stderr (an app's go nowhere): kit.log in the log's folder, the external files, which adb
+	   pull reads (state.c); then the kit's relative paths and temporary files into the app's folders */
+	state_set_android(ctil_android_app.activity->internalDataPath, ctil_android_app.activity->externalDataPath);
+	if (state_base(ST_LOG, dir, sizeof dir) == 0) {
+		snprintf(log, sizeof log, "%s/kit.log", dir);
+		if (freopen(log, "w", stderr)) {
 			setvbuf(stderr, NULL, _IOLBF, 0);
-		dup2(fileno(stderr), 1);
-	}
+			dup2(fileno(stderr), 1);
+			__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit's log: %s", log);
+		} else
+			__android_log_print(ANDROID_LOG_ERROR, "xspe", "the kit's log %s cannot be written: %s", log,
+				strerror(errno));
+	} else
+		__android_log_print(ANDROID_LOG_ERROR, "xspe", "no folder for the kit's log: %s", strerror(errno));
+	if (state_enter_android() != 0)
+		__android_log_print(ANDROID_LOG_ERROR, "xspe", "the app's folders are not all in use: the kit's log says which");
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit starts with %d arguments", argc - 1);
 	argc = main(argc, app_argv);
 	__android_log_print(ANDROID_LOG_INFO, "xspe", "the kit ended: %d", argc);

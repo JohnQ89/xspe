@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # apk.cmake - tools/android/apk.sh's refusals, with no SDK: what it is given wrong is named, with its exit (2 a wrong
-# argument, 1 a missing file), and nothing is made.
+# argument, 1 a missing file), and nothing is made. And the manifest it writes: an app that asks for no permission.
 #   cmake -DSRC=<source> -DOUT=<folder> -P apk.cmake
 cmake_minimum_required(VERSION 3.28)
 set(apk ${SRC}/tools/android/apk.sh)
@@ -24,4 +24,22 @@ case("a name with a capital" 2 "NAME Ps3: lower-case letters" ${OUT}/libok.so Ps
 case("a name that begins with a digit" 2 "NAME 3ds: lower-case letters" ${OUT}/libok.so 3ds ${OUT}/apk)
 if(EXISTS ${OUT}/apk)
     message(SEND_ERROR "apk.sh: a refused call made ${OUT}/apk")
+endif()
+# the manifest, written before the SDK's first tool runs: an SDK whose aapt2 stops there
+file(MAKE_DIRECTORY ${OUT}/sdk/build-tools/1 ${OUT}/sdk/platforms/android-1)
+file(WRITE ${OUT}/sdk/platforms/android-1/android.jar "")
+file(WRITE ${OUT}/sdk/build-tools/1/aapt2 "#!/bin/sh\nexit 7\n")
+file(CHMOD ${OUT}/sdk/build-tools/1/aapt2 PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+execute_process(COMMAND ${CMAKE_COMMAND} -E env ANDROID_SDK=${OUT}/sdk sh ${apk} ${OUT}/libok.so ok ${OUT}/made
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+set(manifest "")
+if(EXISTS ${OUT}/made/ok.apkdir/AndroidManifest.xml)
+    file(READ ${OUT}/made/ok.apkdir/AndroidManifest.xml manifest)
+endif()
+if(NOT rc EQUAL 7 OR NOT manifest MATCHES "package=\"dev.xspe.ok\"")
+    message(SEND_ERROR "apk.sh's manifest: exit ${rc} (wanted the aapt2's 7), ${err}: ${manifest}")
+elseif(manifest MATCHES "uses-permission|requestLegacyExternalStorage")
+    message(SEND_ERROR "apk.sh's manifest asks for a permission (docs/android.md, \"The app's folders\"): ${manifest}")
+else()
+    message(STATUS "apk.sh's manifest: no permission asked for")
 endif()

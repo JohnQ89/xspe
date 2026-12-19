@@ -48,11 +48,11 @@ inc="-I$rt/common -I$rt/unix -I$rt/adreno -I$rt/window -I$rt/android"
 # shellcheck disable=SC2086
 "$cc" $defs '-DCTIL_WINDOW_HOST="android_sc"' $inc -Wall -Wextra -Wno-unused-variable -Wno-unused-label \
 	-Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -c "$c" -o "$w/program.o"
-for f in unix/unix.c unix/media.c adreno/adreno.c window/winand.c android/app.c; do
+for f in unix/unix.c unix/media.c adreno/adreno.c window/winand.c android/app.c android/state.c; do
 	# shellcheck disable=SC2086
 	"$cc" $defs '-DCTIL_WINDOW_HOST="android_sc"' $inc -Wall -Wextra -c "$rt/$f" -o "$w/$(basename "$f" .c).o"
 done
-"$cc" -shared "$w/program.o" "$w/unix.o" "$w/media.o" "$w/adreno.o" "$w/winand.o" "$w/app.o" \
+"$cc" -shared "$w/program.o" "$w/unix.o" "$w/media.o" "$w/adreno.o" "$w/winand.o" "$w/app.o" "$w/state.o" \
 	-landroid -lnativewindow -llog -lm -o "$w/lib/arm64-v8a/libpresentwin.so"
 
 "$src/tools/android/apk.sh" "$w/lib/arm64-v8a/libpresentwin.so" presentwin "$out"

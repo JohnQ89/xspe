@@ -17,6 +17,7 @@ set(cases "3|armeabi|ON" "9|x86|ON" "16|armeabi-v7a|ON" "19|x86|ON" "21|arm64-v8
 # source|its row's platforms (switch.cmake)|its definitions
 set(backends "unix/tinyalsa.c|android+root|" "unix/evdev.c|android+root|" "android/opensles.c|android+app|"
     "android/aaudio.c|android>=26+app|" "android/ainput.c|android+app|" "android/app.c|android+app|"
+    "android/state.c|android+app|"
     "window/winand.c|android>=29+app|-DCTIL_WINDOW_ANDROID -DCTIL_WINDOW_ANDROID_SC"
     "window/winand.c|android+app|-DCTIL_WINDOW_ANDROID -DCTIL_WINDOW_ANDROID_NDK -DCTIL_WINDOW_NO_VULKAN"
     "window/winkms.c|android>=21+root|-DCTIL_WINDOW_ANDROID -DCTIL_WINDOW_ANDROID_KMS -DCTIL_WINDOW_NO_VULKAN"

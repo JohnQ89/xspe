@@ -8975,6 +8975,11 @@ code is never translated or copied. Cite the file and the commit.
 - [NDK-NW] r30's `android/native_window.h`: ANativeWindow_lock, _unlockAndPost, _setBuffersGeometry (android-9's
   libandroid in r10e); ANativeWindow_setBuffersTransform 26.
 - [NDK-NA] r30's `android/native_activity.h`: ANativeActivity_onCreate and its callbacks (android-9).
+- [AOSP-APPDIRS] AOSP frameworks/base core/java/android (branch main, read 2026-12): app/NativeActivity.java gives the
+  activity getFilesDir() and getExternalFilesDir(null); app/ContextImpl.java and os/Environment.java put an app's
+  `files` and `cache` side by side, internal and external; app/ActivityThread.java sets TMPDIR to getCacheDir() from
+  android13-release on (not in android12-release). The storage model: developer.android.com/training/data-storage/
+  app-specific, as #1802 quotes it.
 - [NDK-INPUT] r30's `android/input.h`: AInputQueue_getEvent, _hasEvents, _preDispatchEvent, _finishEvent,
   AKeyEvent_getKeyCode (android-9); AMotionEvent_getAxisValue (android-13); event times in CLOCK_MONOTONIC
   nanoseconds. [NDK-KEYCODES] r30's `android/keycodes.h`.

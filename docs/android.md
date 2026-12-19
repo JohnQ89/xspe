@@ -14,6 +14,7 @@ level, the ABI, rooted or not, and the window, audio and input back ends. Nothin
 * [Audio](#audio)
 * [Input](#input)
 * [App](#app)
+  * [The app's folders](#the-apps-folders)
 * [A kit on a phone](#a-kit-on-a-phone)
 * [Raw GPU present](#raw-gpu-present)
 * [Blocking points](#blocking-points)
@@ -229,9 +230,31 @@ thread of its own, with the arguments from the intent's string extra `args`:
 adb shell am start -n <package>/android.app.NativeActivity --es args '--headless ...'
 ```
 
-The kit's stdout and stderr go to `<external files>/kit.log`. The app's working folder is `/`, which it cannot
-write: give `--fs-root` a folder under its external files (the kit makes it), never one made by `adb shell`, whose
-owner the app is refused (the kit says so: `fs: the root ... cannot be made`).
+The kit's stdout and stderr go to `<external files>/kit.log`.
+
+### The app's folders
+
+An app is started in `/`, which it cannot write. Before the kit's `main`, the app takes the two folders that the
+system gives the activity (`internalDataPath` and `externalDataPath`, [AOSP-APPDIRS]) as its own
+(`tools/ctil/resolute/android/state.c`):
+
+| Kind | Folder | What is there |
+|---|---|---|
+| data | external files, `/sdcard/Android/data/<package>/files` | the kit's working folder: each relative path of its options, `./kit-fs` (`--fs-root`'s default), `kit-shot.ppm` |
+| log | external files | `kit.log` |
+| runtime | internal cache | `TMPDIR`, where the system set none: from Android 13 it sets it there itself, but not for an ARM app that the x86-64 emulator translates (measured, Android 16) |
+| config | internal files | nothing yet: a kit has no settings file |
+| cache | external cache | nothing yet |
+
+* **No permission**: the app's own folders need none, and `tools/android/apk.sh`'s manifest asks for none.
+* **The external folder is not private**: `adb` reads and writes it. Other apps cannot (the manifest targets API 35:
+  scoped storage). What must be private goes to the internal one.
+* **No external folder** (a card that is out): every kind is internal, and the log says so once. `adb shell run-as
+  <package> cat files/kit.log` reads it there.
+* **The paths may change between two runs**, when the app moves to another storage device: a file that outlives the
+  run keeps relative names only. The system deletes all of it with the app.
+* A folder that `adb shell` made is owned by the shell, and the app is refused in it (the kit says so: `fs: the root
+  ... cannot be made`): let the kit make `--fs-root`'s.
 
 ## A kit on a phone
 
@@ -252,7 +275,7 @@ tools/android/apk.sh build-android-ps3/libkit.ps3.cell.hle.so ps3adreno out
 adb install -r out/ps3adreno.apk
 adb push amberlith-ps3.iso /sdcard/Android/data/dev.xspe.ps3adreno/files/
 adb shell am start -n dev.xspe.ps3adreno/android.app.NativeActivity \
-  --es args "'--fs-root /sdcard/Android/data/dev.xspe.ps3adreno/files/fs /sdcard/Android/data/dev.xspe.ps3adreno/files/amberlith-ps3.iso'"
+  --es args amberlith-ps3.iso
 ```
 
 apk.sh's app opens in landscape (`sensorLandscape`), as consoles are; touches are read on the picture, not the
@@ -333,6 +356,8 @@ and the zygote can preload the graphics driver) *(unverified)*. So only the root
 | Test | Needs | What |
 |---|---|---|
 | `android_hostrow` | nothing | the row tokens, the bands, the link kinds, `XSPE_ANDROID_CPU` flags, the aliases by API and ROOTED, the refusals and their words (script mode) |
+| `android_state` | nothing | an app's folders: each kind's, no external one, the folders entered, a missing one named (on the building system) |
+| `android_apk_refuse` | nothing | tools/android/apk.sh's refusals, and a manifest that asks for no permission |
 | `android_levels` | `XSPE_TEST_ANDROID_NDKS` | every back end compiled at API 3, 9, 16, 19, 21, 26 and 30 by its band's NDK where its row allows it; a probe linked from the rooted back ends at each rooted level; the static x86 probes run under FreeBSD's linuxulator |
 | `android_refuse_*` | `XSPE_TEST_ANDROID_NDKS` | configure refusals: aaudio at API 25, aaudio rooted, tinyalsa in an app, an app at API 16, arm64-v8a at API 19, an unknown or malformed `XSPE_ANDROID_CPU` |
 | `kit_no_vulkan_loader` | a kit with a raw GPU | see above |

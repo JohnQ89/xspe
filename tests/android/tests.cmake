@@ -10,7 +10,19 @@ add_test(NAME android_vulkan
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vulkan
         -P ${CMAKE_CURRENT_LIST_DIR}/vulkan.cmake)
 set_tests_properties(android_vulkan PROPERTIES LABELS android)
-# tools/android/apk.sh's refusals (no SDK needed: it refuses before it looks for one)
+# an app's folders (tools/ctil/resolute/android/state.c), which is plain POSIX: run on the building system
+if(NOT WIN32)
+    add_executable(android_state ${CMAKE_CURRENT_LIST_DIR}/state.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/android/state.c)
+    target_include_directories(android_state PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/android)
+    target_compile_options(android_state PRIVATE -std=c11 -O2 -Wall -Wextra -Werror)
+    add_test(NAME android_state
+        COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:android_state> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/android_state_dir
+            -P ${CMAKE_CURRENT_LIST_DIR}/state.cmake)
+    set_tests_properties(android_state PROPERTIES LABELS android)
+endif()
+# tools/android/apk.sh's refusals and its manifest (no SDK needed: it refuses before it looks for one, and the
+# manifest's case gives it one that stops at its first tool)
 add_test(NAME android_apk_refuse
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/apk_refuse
         -P ${CMAKE_CURRENT_LIST_DIR}/apk.cmake)
