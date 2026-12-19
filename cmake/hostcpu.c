@@ -14,10 +14,13 @@
  * XCR0[7:5] = 111b too, without which EVEX instructions raise #UD ([SDM]
  * Vol. 2A, 2.7.11.1, Table 2-39: 111xx111b).
  *
- * AArch64: the kernel's AT_HWCAP and AT_HWCAP2 bits [LINUX-HWCAP] (the
- * kernel's arch/arm64/include/uapi/asm/hwcap.h), the SVE vector length
+ * AArch64: on Linux/Android, the kernel's AT_HWCAP and AT_HWCAP2 bits
+ * [LINUX-HWCAP] (arch/arm64/include/uapi/asm/hwcap.h), the SVE vector length
  * (PR_SVE_GET_VL) and the tagged-address state (PR_GET_TAGGED_ADDR_CTRL,
- * MTE). The names are the A64 model's feature keywords (src/isa/a64).
+ * MTE); on macOS/iOS, sysctlbyname("hw.optional.arm.FEAT_*"); on FreeBSD,
+ * elf_aux_info(AT_HWCAP / AT_HWCAP2); on Windows ARM64,
+ * IsProcessorFeaturePresent(PF_ARM_*). The names are the A64 model's feature
+ * keywords (src/isa/a64/state.lisp).
  */
 #include <stdio.h>
 #include <string.h>
@@ -124,7 +127,7 @@ int main(void)
 #undef F
     return 0;
 }
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
 #include <sys/auxv.h>
 #include <sys/prctl.h>
 #if defined(__has_include)
@@ -247,6 +250,116 @@ int main(void)
     F(BIT(h2, 17), "bti");
     F(BIT(h2, 18), "mte");
 #undef F
+    return 0;
+}
+#elif (defined(__aarch64__) || defined(__arm64__)) && defined(__APPLE__)
+#include <stddef.h>
+#include <sys/types.h>
+#include <sys/sysctl.h>
+
+static int has_sysctl(const char *name)
+{
+    int val = 0;
+    size_t sz = sizeof val;
+    return sysctlbyname(name, &val, &sz, NULL, 0) == 0 && val != 0;
+}
+
+int main(void)
+{
+    printf("isa a64\nvendor Apple\nfamily 0\nmodel 0\n");
+
+#define F(cond, name) do { if (cond) printf("feature %s\n", name); } while (0)
+    F(has_sysctl("hw.optional.arm.FEAT_FP16") || has_sysctl("hw.optional.neon_fp16"), "fp16");
+    F(has_sysctl("hw.optional.arm.FEAT_LSE") || has_sysctl("hw.optional.armv8_1_atomics"), "lse");
+    F(has_sysctl("hw.optional.arm.FEAT_RDM"), "rdm");
+    F(has_sysctl("hw.optional.arm.FEAT_JSCVT"), "jscvt");
+    F(has_sysctl("hw.optional.arm.FEAT_LRCPC"), "rcpc");
+    F(has_sysctl("hw.optional.arm.FEAT_DotProd"), "dotprod");
+    F(has_sysctl("hw.optional.arm.FEAT_FlagM"), "flagm");
+    F(has_sysctl("hw.optional.arm.FEAT_LRCPC2"), "rcpc2");
+    F(has_sysctl("hw.optional.arm.FEAT_PAuth"), "pauth");
+    F(has_sysctl("hw.optional.arm.FEAT_SVE"), "sve");
+    F(has_sysctl("hw.optional.arm.FEAT_SVE2"), "sve2");
+    F(has_sysctl("hw.optional.arm.FEAT_I8MM"), "i8mm");
+    F(has_sysctl("hw.optional.arm.FEAT_BF16"), "bf16");
+    F(has_sysctl("hw.optional.arm.FEAT_BTI"), "bti");
+    F(has_sysctl("hw.optional.arm.FEAT_MTE"), "mte");
+    F(has_sysctl("hw.optional.arm.FEAT_FRINTTS"), "frintts");
+    F(has_sysctl("hw.optional.arm.FEAT_DGH"), "dgh");
+#undef F
+    return 0;
+}
+#elif defined(__aarch64__) && defined(__FreeBSD__)
+#include <sys/auxv.h>
+#ifndef AT_HWCAP
+#define AT_HWCAP 25
+#endif
+#ifndef AT_HWCAP2
+#define AT_HWCAP2 26
+#endif
+#define BIT(w, n) (((w) >> (n)) & 1UL)
+
+static unsigned long fbsd_auxv(int which)
+{
+    unsigned long v = 0;
+    return elf_aux_info(which, &v, sizeof v) == 0 ? v : 0UL;
+}
+
+int main(void)
+{
+    unsigned long h1 = fbsd_auxv(AT_HWCAP), h2 = fbsd_auxv(AT_HWCAP2);
+
+    printf("isa a64\nvendor Arm\nfamily 0\nmodel 0\n");
+    printf("hwcap 0x%lx\nhwcap2 0x%lx\n", h1, h2);
+
+#define F(cond, name) do { if (cond) printf("feature %s\n", name); } while (0)
+    F(BIT(h1, 9) && BIT(h1, 10), "fp16");
+    F(BIT(h1, 8), "lse");
+    F(BIT(h1, 12), "rdm");
+    F(BIT(h1, 13), "jscvt");
+    F(BIT(h1, 15), "rcpc");
+    F(BIT(h1, 20), "dotprod");
+    F(BIT(h1, 24), "flagm");
+    F(BIT(h1, 26), "rcpc2");
+    F(BIT(h1, 30) && BIT(h1, 31), "pauth");
+    F(BIT(h1, 22), "sve");
+    F(BIT(h2, 1), "sve2");
+    F(BIT(h2, 9) || BIT(h2, 13), "i8mm");
+    F(BIT(h2, 12) || BIT(h2, 14), "bf16");
+    F(BIT(h2, 17), "bti");
+    F(BIT(h2, 18), "mte");
+    F(BIT(h2, 8), "frintts");
+    F(BIT(h2, 15), "dgh");
+#undef F
+    return 0;
+}
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+int main(void)
+{
+    printf("isa a64\nvendor Arm\nfamily 0\nmodel 0\n");
+
+#define F(cond, name) do { if (cond) printf("feature %s\n", name); } while (0)
+    F(IsProcessorFeaturePresent(67), "fp16");
+    F(IsProcessorFeaturePresent(34), "lse");
+    F(IsProcessorFeaturePresent(44), "jscvt");
+    F(IsProcessorFeaturePresent(45), "rcpc");
+    F(IsProcessorFeaturePresent(43), "dotprod");
+    F(IsProcessorFeaturePresent(46), "sve");
+    F(IsProcessorFeaturePresent(47), "sve2");
+    F(IsProcessorFeaturePresent(66) || IsProcessorFeaturePresent(57), "i8mm");
+    F(IsProcessorFeaturePresent(52), "bf16");
+#undef F
+    return 0;
+}
+#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+int main(void)
+{
+    printf("isa a64\nvendor Arm\nfamily 0\nmodel 0\n");
     return 0;
 }
 #else
