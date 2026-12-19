@@ -327,6 +327,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -DSRC=${cc_t}/p1_r3_standalone.c -DPYTHON=${Python3_EXECUTABLE}
                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_p1_r3_standalone -P ${cc_t}/p1_r3_standalone.cmake)
             endif()
+            add_test(NAME xcc_qsort_malloc
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/qsort_malloc.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_qsort_malloc -P ${cc_t}/qsort_malloc.cmake)
             add_test(NAME xcc_r2_cbcaot_lib
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
                     -DCBCAOT_LIB_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_lib.c

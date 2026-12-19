@@ -10,6 +10,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __xspe_cc__
+#include <xcc/sys.h>
+#endif
 
 /* with --native, errno is the host's (<errno.h>, __xcc_errno) */
 #ifndef __xspe_cc_native__
@@ -50,20 +53,27 @@ scan(const char *s, char **end, int base, unsigned long long max_pos,
 		return 0;
 	}
 	lim = *neg ? max_neg : max_pos;
-	for (;; p++) {
-		if (isdigit((unsigned char)*p))
-			d = *p - '0';
-		else if (isalpha((unsigned char)*p))
-			d = tolower((unsigned char)*p) - 'a' + 10;
-		else
-			break;
-		if (d >= base)
-			break;
-		any = 1;
-		if (v > (lim - (unsigned long long)d) / (unsigned long long)base)
-			over = 1;
-		else
-			v = v * (unsigned long long)base + (unsigned long long)d;
+	{
+		unsigned long long cutoff = lim / (unsigned long long)base;
+		unsigned long long cutlim = lim % (unsigned long long)base;
+
+		for (;; p++) {
+			unsigned char ch = (unsigned char)*p;
+
+			if ((unsigned)(ch - '0') < 10u)
+				d = ch - '0';
+			else if ((unsigned)((ch | 32u) - 'a') < 26u)
+				d = (ch | 32u) - 'a' + 10;
+			else
+				break;
+			if (d >= base)
+				break;
+			any = 1;
+			if (v > cutoff || (v == cutoff && (unsigned long long)d > cutlim))
+				over = 1;
+			else
+				v = v * (unsigned long long)base + (unsigned long long)d;
+		}
 	}
 	if (end)
 		*end = (char *)(any ? p : s);
@@ -147,16 +157,44 @@ rand(void)
 	return (int)((g_rand_seed >> 33) & (unsigned long long)RAND_MAX);
 }
 
-/* ---- qsort: stable, in place ----
+/* ---- qsort: stable, O(n log n) worst case ----
  *
- * A merge sort that merges in place by rotations (SymMerge, Kim and Kutzner
- * 2004 [SYMMERGE]): O(n log^2 n) comparisons and no memory of its own.
- * Stable, so its order is the one order of a stable sort, the order
- * glibc's merge sort gives, whatever the ties. */
+ * Ping-pong bottom-up merge sort with specialized 4-byte and 8-byte aligned
+ * loops and run-length 8 insertion sort. Small arrays (<= 8 KiB) use a
+ * stack scratch buffer; larger arrays under __xspe_cc__ map a temporary
+ * anonymous buffer via XCC_SYS_MMAP_EX and unmap it before return (zero
+ * malloc dependency, zero retained RSS). When no scratch buffer is
+ * available, falls back to in-place SymMerge with word-wide swaps.
+ * Always stable, matching glibc's merge sort order on equal keys. */
 
 static void
-swap(char *a, char *b, size_t sz)
+swap_bytes(char *a, char *b, size_t sz)
 {
+	if (sz == 4 && (((uintptr_t)a | (uintptr_t)b) & 3u) == 0) {
+		uint32_t t = *(uint32_t *)a;
+
+		*(uint32_t *)a = *(uint32_t *)b;
+		*(uint32_t *)b = t;
+		return;
+	}
+	if (sz == 8 && (((uintptr_t)a | (uintptr_t)b) & 7u) == 0) {
+		uint64_t t = *(uint64_t *)a;
+
+		*(uint64_t *)a = *(uint64_t *)b;
+		*(uint64_t *)b = t;
+		return;
+	}
+	while (sz >= 8) {
+		uint64_t ta, tb;
+
+		memcpy(&ta, a, 8);
+		memcpy(&tb, b, 8);
+		memcpy(a, &tb, 8);
+		memcpy(b, &ta, 8);
+		a += 8;
+		b += 8;
+		sz -= 8;
+	}
 	while (sz--) {
 		char t = *a;
 
@@ -168,10 +206,12 @@ swap(char *a, char *b, size_t sz)
 static void
 reverse(char *b, size_t lo, size_t hi, size_t sz)
 {
-	while (lo + 1 < hi) {
-		swap(b + lo * sz, b + (hi - 1) * sz, sz);
-		lo++;
-		hi--;
+	char *p = b + lo * sz, *q = b + (hi - 1) * sz;
+
+	while (p < q) {
+		swap_bytes(p, q, sz);
+		p += sz;
+		q -= sz;
 	}
 }
 
@@ -186,7 +226,7 @@ rotate(char *b, size_t lo, size_t m, size_t hi, size_t sz)
 
 typedef int (*cmp_fn)(const void *, const void *);
 
-/* the sorted runs [lo, m) and [m, hi) merged, stably */
+/* the sorted runs [lo, m) and [m, hi) merged, stably (in-place fallback) */
 static void
 symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 {
@@ -194,12 +234,13 @@ symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 
 	if (lo >= m || m >= hi)
 		return;
+	if (cmp(b + (m - 1) * sz, b + m * sz) <= 0)
+		return;
 	if (m - lo == 1) {
-		/* the one element goes after every element less than it */
 		size_t i = m, j = hi;
 
 		while (i < j) {
-			size_t h = i + (j - i) / 2;
+			size_t h = i + ((j - i) >> 1);
 
 			if (cmp(b + h * sz, b + lo * sz) < 0)
 				i = h + 1;
@@ -210,11 +251,10 @@ symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 		return;
 	}
 	if (hi - m == 1) {
-		/* the one element goes before every element greater than it */
 		size_t i = lo, j = m;
 
 		while (i < j) {
-			size_t h = i + (j - i) / 2;
+			size_t h = i + ((j - i) >> 1);
 
 			if (cmp(b + m * sz, b + h * sz) < 0)
 				j = h;
@@ -224,7 +264,7 @@ symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 		rotate(b, i, m, hi, sz);
 		return;
 	}
-	mid = lo + (hi - lo) / 2;
+	mid = lo + ((hi - lo) >> 1);
 	n = mid + m;
 	if (m > mid) {
 		start = n - hi;
@@ -235,7 +275,7 @@ symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 	}
 	p = n - 1;
 	while (start < r) {
-		half = start + (r - start) / 2;
+		half = start + ((r - start) >> 1);
 		if (cmp(b + (p - half) * sz, b + half * sz) >= 0)
 			start = half + 1;
 		else
@@ -250,28 +290,282 @@ symmerge(char *b, size_t lo, size_t m, size_t hi, size_t sz, cmp_fn cmp)
 		symmerge(b, mid, end, hi, sz, cmp);
 }
 
-void
-qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+static void
+msort_u32(uint32_t *base, uint32_t *tmp, size_t n, cmp_fn cmp)
 {
-	char *b = base;
-	size_t width, i, j;
+	uint32_t *src = base, *dst = tmp;
+	size_t i, j, width;
 
-	/* runs of 16 by insertion, then merged in pairs */
-	for (i = 0; i < n; i += 16) {
-		size_t end = i + 16 < n ? i + 16 : n;
+	/* runs of 8 via shift-based insertion sort */
+	for (i = 0; i < n; i += 8) {
+		size_t end = i + 8 < n ? i + 8 : n;
+
+		for (j = i + 1; j < end; j++) {
+			uint32_t v = base[j];
+			size_t k = j;
+
+			if (cmp(&base[k - 1], &v) > 0) {
+				do {
+					base[k] = base[k - 1];
+					k--;
+				} while (k > i && cmp(&base[k - 1], &v) > 0);
+				base[k] = v;
+			}
+		}
+	}
+	for (width = 8; width < n; width <<= 1) {
+		uint32_t *t;
+
+		for (i = 0; i < n; i += width << 1) {
+			size_t mid = i + width;
+			size_t hi = i + (width << 1);
+
+			if (mid >= n) {
+				memcpy(dst + i, src + i, (n - i) * 4);
+				break;
+			}
+			if (hi > n)
+				hi = n;
+			if (cmp(src + mid - 1, src + mid) <= 0) {
+				memcpy(dst + i, src + i, (hi - i) * 4);
+				continue;
+			}
+			{
+				const uint32_t *l = src + i, *le = src + mid;
+				const uint32_t *r = src + mid, *re = src + hi;
+				uint32_t *o = dst + i;
+
+				for (;;) {
+					if (cmp(l, r) <= 0) {
+						*o++ = *l++;
+						if (l == le) {
+							while (r < re)
+								*o++ = *r++;
+							break;
+						}
+					} else {
+						*o++ = *r++;
+						if (r == re) {
+							while (l < le)
+								*o++ = *l++;
+							break;
+						}
+					}
+				}
+			}
+		}
+		t = src;
+		src = dst;
+		dst = t;
+	}
+	if (src != base)
+		memcpy(base, src, n * 4);
+}
+
+static void
+msort_u64(uint64_t *base, uint64_t *tmp, size_t n, cmp_fn cmp)
+{
+	uint64_t *src = base, *dst = tmp;
+	size_t i, j, width;
+
+	for (i = 0; i < n; i += 8) {
+		size_t end = i + 8 < n ? i + 8 : n;
+
+		for (j = i + 1; j < end; j++) {
+			uint64_t v = base[j];
+			size_t k = j;
+
+			if (cmp(&base[k - 1], &v) > 0) {
+				do {
+					base[k] = base[k - 1];
+					k--;
+				} while (k > i && cmp(&base[k - 1], &v) > 0);
+				base[k] = v;
+			}
+		}
+	}
+	for (width = 8; width < n; width <<= 1) {
+		uint64_t *t;
+
+		for (i = 0; i < n; i += width << 1) {
+			size_t mid = i + width;
+			size_t hi = i + (width << 1);
+
+			if (mid >= n) {
+				memcpy(dst + i, src + i, (n - i) * 8);
+				break;
+			}
+			if (hi > n)
+				hi = n;
+			if (cmp(src + mid - 1, src + mid) <= 0) {
+				memcpy(dst + i, src + i, (hi - i) * 8);
+				continue;
+			}
+			{
+				const uint64_t *l = src + i, *le = src + mid;
+				const uint64_t *r = src + mid, *re = src + hi;
+				uint64_t *o = dst + i;
+
+				for (;;) {
+					if (cmp(l, r) <= 0) {
+						*o++ = *l++;
+						if (l == le) {
+							while (r < re)
+								*o++ = *r++;
+							break;
+						}
+					} else {
+						*o++ = *r++;
+						if (r == re) {
+							while (l < le)
+								*o++ = *l++;
+							break;
+						}
+					}
+				}
+			}
+		}
+		t = src;
+		src = dst;
+		dst = t;
+	}
+	if (src != base)
+		memcpy(base, src, n * 8);
+}
+
+static void
+msort_generic(char *base, char *tmp, size_t n, size_t sz, cmp_fn cmp)
+{
+	char *src = base, *dst = tmp;
+	size_t i, j, width;
+
+	for (i = 0; i < n; i += 8) {
+		size_t end = i + 8 < n ? i + 8 : n;
 
 		for (j = i + 1; j < end; j++) {
 			size_t k = j;
 
-			while (k > i && cmp(b + (k - 1) * sz, b + k * sz) > 0) {
-				swap(b + (k - 1) * sz, b + k * sz, sz);
-				k--;
+			if (cmp(base + (k - 1) * sz, base + k * sz) > 0) {
+				memcpy(tmp, base + k * sz, sz);
+				do {
+					memcpy(base + k * sz, base + (k - 1) * sz, sz);
+					k--;
+				} while (k > i && cmp(base + (k - 1) * sz, tmp) > 0);
+				memcpy(base + k * sz, tmp, sz);
 			}
 		}
 	}
-	for (width = 16; width < n; width *= 2)
-		for (i = 0; i + width < n; i += 2 * width)
-			symmerge(b, i, i + width, i + 2 * width < n ? i + 2 * width : n, sz, cmp);
+	for (width = 8; width < n; width <<= 1) {
+		char *t;
+
+		for (i = 0; i < n; i += width << 1) {
+			size_t mid = i + width;
+			size_t hi = i + (width << 1);
+
+			if (mid >= n) {
+				memcpy(dst + i * sz, src + i * sz, (n - i) * sz);
+				break;
+			}
+			if (hi > n)
+				hi = n;
+			if (cmp(src + (mid - 1) * sz, src + mid * sz) <= 0) {
+				memcpy(dst + i * sz, src + i * sz, (hi - i) * sz);
+				continue;
+			}
+			{
+				const char *l = src + i * sz, *le = src + mid * sz;
+				const char *r = src + mid * sz, *re = src + hi * sz;
+				char *o = dst + i * sz;
+
+				for (;;) {
+					if (cmp(l, r) <= 0) {
+						memcpy(o, l, sz);
+						o += sz;
+						l += sz;
+						if (l == le) {
+							memcpy(o, r, (size_t)(re - r));
+							break;
+						}
+					} else {
+						memcpy(o, r, sz);
+						o += sz;
+						r += sz;
+						if (r == re) {
+							memcpy(o, l, (size_t)(le - l));
+							break;
+						}
+					}
+				}
+			}
+		}
+		t = src;
+		src = dst;
+		dst = t;
+	}
+	if (src != base)
+		memcpy(base, src, n * sz);
+}
+
+void
+qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+{
+	uint64_t sbuf[1024];
+	char *tmp = NULL;
+	size_t total, mapped = 0;
+
+	if (n < 2 || sz == 0)
+		return;
+	if (n <= SIZE_MAX / sz) {
+		total = n * sz;
+		if (total <= sizeof sbuf) {
+			tmp = (char *)sbuf;
+		}
+#ifdef __xspe_cc__
+		else if (total <= ((size_t)1 << 30)) {
+			size_t msz = (total + 4095u) & ~(size_t)4095u;
+			long long addr = __xcc_sys(XCC_SYS_MMAP_EX, 0, (long long)msz, 3, 0x22, -1, 0);
+
+			if (addr > 0) {
+				tmp = (char *)(uintptr_t)addr;
+				mapped = msz;
+			}
+		}
+#endif
+	}
+	if (tmp != NULL) {
+		if (sz == 4 && (((uintptr_t)base | (uintptr_t)tmp) & 3u) == 0)
+			msort_u32((uint32_t *)base, (uint32_t *)tmp, n, cmp);
+		else if (sz == 8 && (((uintptr_t)base | (uintptr_t)tmp) & 7u) == 0)
+			msort_u64((uint64_t *)base, (uint64_t *)tmp, n, cmp);
+		else
+			msort_generic((char *)base, tmp, n, sz, cmp);
+#ifdef __xspe_cc__
+		if (mapped != 0)
+			(void)__xcc_sys(XCC_SYS_MUNMAP_EX, (long long)(uintptr_t)tmp, (long long)mapped, 0, 0, 0, 0);
+#endif
+		return;
+	}
+	/* in-place SymMerge fallback when no scratch buffer is available */
+	{
+		char *b = base;
+		size_t width, i, j;
+
+		for (i = 0; i < n; i += 16) {
+			size_t end = i + 16 < n ? i + 16 : n;
+
+			for (j = i + 1; j < end; j++) {
+				size_t k = j;
+
+				while (k > i && cmp(b + (k - 1) * sz, b + k * sz) > 0) {
+					swap_bytes(b + (k - 1) * sz, b + k * sz, sz);
+					k--;
+				}
+			}
+		}
+		for (width = 16; width < n; width <<= 1)
+			for (i = 0; i + width < n; i += width << 1)
+				symmerge(b, i, i + width, i + (width << 1) < n ? i + (width << 1) : n, sz, cmp);
+	}
 }
 
 void *
@@ -281,16 +575,17 @@ bsearch(const void *k, const void *base, size_t n, size_t sz,
 	const char *b = base;
 
 	while (n > 0) {
-		const char *m = b + (n / 2) * sz;
+		size_t half = n >> 1;
+		const char *m = b + half * sz;
 		int c = cmp(k, m);
 
 		if (c == 0)
 			return (void *)m;
 		if (c > 0) {
 			b = m + sz;
-			n -= n / 2 + 1;
+			n -= half + 1;
 		} else {
-			n /= 2;
+			n = half;
 		}
 	}
 	return NULL;

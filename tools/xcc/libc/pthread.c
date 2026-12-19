@@ -12,6 +12,7 @@
 #include <xcc/sys.h>
 
 int __xcc_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void));
+extern uint32_t __xcc_threaded;
 
 #define PTHREAD_KEYS_MAX 128
 #define PTHREAD_DTOR_ITERS 4
@@ -107,6 +108,8 @@ pthread_create(pthread_t *restrict t, const pthread_attr_t *restrict a, void *(*
 		return ENOMEM;
 	st->fn = f;
 	st->arg = arg;
+	/* Enable malloc's futex mutex before spawning the first child thread. */
+	__atomic_store_n(&__xcc_threaded, 1u, __ATOMIC_RELEASE);
 	r = __xcc_sys(XCC_SYS_THREAD_CREATE, (long long)(uintptr_t)xcc_thread_tramp, (long long)(uintptr_t)st,
 	    detached, 0, 0, 0);
 	if (r < 0) {

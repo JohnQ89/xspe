@@ -80,12 +80,17 @@ static struct {
 	uint32_t slabs[XCC_MALLOC_SLABS + 1];	/* the slabs it spans; for an unused index, the next one */
 	uint32_t nslab;				/* the indices given so far, 1 to nslab */
 	uint32_t unused;			/* an unused index below nslab, 0 for none */
-	uint32_t free[NCLASS];			/* each class's free blocks: the first one's handle */
-	uint32_t carve[NCLASS];			/* the handle of the class's next new block, 0 for none */
+	void *free[NCLASS];			/* each class's free blocks: direct intrusive LIFO pointer list */
+	char *carve_cur[NCLASS];		/* next uncarved block pointer in the class's active slab */
+	char *carve_end[NCLASS];		/* end of the class's active slab */
 	uint32_t kept[KEPT + 1];		/* the kept large blocks' indices, 1 to nkept */
 	uint32_t nkept;
 	uint32_t kept_slabs;			/* the slabs they span */
 } g_malloc;
+
+/* Set to 1 with release semantics by pthread_create() before spawning the first child thread.
+ * Single-threaded programs skip the futex mutex completely; multi-threaded programs take it. */
+uint32_t __xcc_threaded;
 
 static struct slab *
 slab_at(uint32_t index)
@@ -99,10 +104,29 @@ slab_of(void *p)
 	return (struct slab *)((uintptr_t)p & ~(uintptr_t)(SLAB - 1));
 }
 
-static void *
-block_at(uint32_t h)
+/* O(1) size-to-class mapping matching class_size[1..NCLASS-1] for n <= 16384 */
+static uint32_t
+size_class(size_t n)
 {
-	return (char *)slab_at(h >> PLACE) + (uintptr_t)(h & PLACES) * 8;
+	if (n <= 128u)
+		return n <= 8u ? 1u : (uint32_t)((n + 15u) >> 4) + 1u;
+	if (n <= 1024u) {
+		if (n <= 256u)
+			return (uint32_t)((n + 31u) >> 5) + 5u;
+		if (n <= 512u)
+			return (uint32_t)((n + 63u) >> 6) + 9u;
+		return (uint32_t)((n + 127u) >> 7) + 13u;
+	}
+	if (n <= 4096u) {
+		if (n <= 2048u)
+			return (uint32_t)((n + 255u) >> 8) + 17u;
+		return (uint32_t)((n + 511u) >> 9) + 21u;
+	}
+	if (n <= 8192u)
+		return (uint32_t)((n + 1023u) >> 10) + 25u;
+	if (n <= 12288u)
+		return n <= 10240u ? 34u : 35u;
+	return 36u;
 }
 
 static size_t
@@ -223,9 +247,11 @@ malloc_unlock(void)
 }
 
 static void *
-malloc_unlocked(size_t n)
+malloc_slow_unlocked(size_t n)
 {
-	uint32_t c, h, i, place;
+	uint32_t c, i;
+	uint32_t sz;
+	char *cur;
 	void *p;
 
 	if (n > class_size[NCLASS - 1]) {
@@ -243,22 +269,24 @@ malloc_unlocked(size_t n)
 		s->size = n;
 		return (char *)s + HEAD;
 	}
-	for (c = 1; class_size[c] < n; c++)
-		;
-	if ((h = g_malloc.free[c]) != 0) {
-		p = block_at(h);
-		g_malloc.free[c] = *(uint32_t *)p;
+	c = size_class(n);
+	if ((p = g_malloc.free[c]) != NULL) {
+		g_malloc.free[c] = *(void **)p;
 		return p;
 	}
-	if ((h = g_malloc.carve[c]) == 0) {
+	sz = class_size[c];
+	cur = g_malloc.carve_cur[c];
+	if (cur == NULL || cur + sz > g_malloc.carve_end[c]) {
+		struct slab *s;
+
 		if ((i = slab_new(1, c, n)) == 0)
 			return NULL;
-		h = i << PLACE | HEAD / 8;
+		s = slab_at(i);
+		cur = (char *)s + HEAD;
+		g_malloc.carve_end[c] = (char *)s + SLAB;
 	}
-	/* the next block's place, while the slab holds it */
-	place = (h & PLACES) + class_size[c] / 8;
-	g_malloc.carve[c] = place * 8 + class_size[c] <= SLAB ? (h & ~PLACES) | place : 0;
-	return block_at(h);
+	g_malloc.carve_cur[c] = cur + sz;
+	return cur;
 }
 
 void *
@@ -266,27 +294,38 @@ malloc(size_t n)
 {
 	void *p;
 
+	if (!__xcc_threaded) {
+		if (n <= 128u) {
+			uint32_t c = n <= 8u ? 1u : (uint32_t)((n + 15u) >> 4) + 1u;
+
+			p = g_malloc.free[c];
+			if (p != NULL) {
+				g_malloc.free[c] = *(void **)p;
+				return p;
+			}
+			{
+				char *cur = g_malloc.carve_cur[c];
+				uint32_t sz = class_size[c];
+
+				if (cur != NULL && cur + sz <= g_malloc.carve_end[c]) {
+					g_malloc.carve_cur[c] = cur + sz;
+					return cur;
+				}
+			}
+		}
+		return malloc_slow_unlocked(n);
+	}
 	malloc_lock();
-	p = malloc_unlocked(n);
+	p = malloc_slow_unlocked(n);
 	malloc_unlock();
 	return p;
 }
 
 static void
-free_unlocked(void *p)
+free_big_unlocked(struct slab *s)
 {
-	struct slab *s;
-	uint32_t i;
+	uint32_t i = s->index;
 
-	if (p == NULL)
-		return;
-	s = slab_of(p);
-	i = s->index;
-	if (s->cls != BIG) {
-		*(uint32_t *)p = g_malloc.free[s->cls];
-		g_malloc.free[s->cls] = i << PLACE | (uint32_t)(((uintptr_t)p - (uintptr_t)s) / 8);
-		return;
-	}
 	if (g_malloc.kept_slabs + g_malloc.slabs[i] <= KEPT) {
 		g_malloc.kept[++g_malloc.nkept] = i;
 		g_malloc.kept_slabs += g_malloc.slabs[i];
@@ -301,10 +340,31 @@ free_unlocked(void *p)
 void
 free(void *p)
 {
+	struct slab *s;
+	uint32_t cls;
+
 	if (p == NULL)
 		return;
+	if (!__xcc_threaded) {
+		s = slab_of(p);
+		cls = s->cls;
+		if (cls != BIG) {
+			*(void **)p = g_malloc.free[cls];
+			g_malloc.free[cls] = p;
+			return;
+		}
+		free_big_unlocked(s);
+		return;
+	}
 	malloc_lock();
-	free_unlocked(p);
+	s = slab_of(p);
+	cls = s->cls;
+	if (cls != BIG) {
+		*(void **)p = g_malloc.free[cls];
+		g_malloc.free[cls] = p;
+	} else {
+		free_big_unlocked(s);
+	}
 	malloc_unlock();
 }
 
@@ -330,6 +390,7 @@ realloc(void *p, size_t n)
 	struct slab *s;
 	size_t have;
 	void *q;
+	uint32_t mt;
 
 	if (p == NULL)
 		return malloc(n);
@@ -338,24 +399,29 @@ realloc(void *p, size_t n)
 		free(p);
 		return NULL;
 	}
-	malloc_lock();
+	mt = __xcc_threaded;
+	if (mt)
+		malloc_lock();
 	s = slab_of(p);
 	if (s->cls == BIG) {
 		have = s->size;
 		if (n <= (size_t)g_malloc.slabs[s->index] * SLAB - HEAD && n > class_size[NCLASS - 1]) {
 			s->size = n;
-			malloc_unlock();
+			if (mt)
+				malloc_unlock();
 			return p;
 		}
 	} else {
 		have = class_size[s->cls];
 		if (n <= have && n > class_size[s->cls - 1]) {
-			malloc_unlock();
+			if (mt)
+				malloc_unlock();
 			return p;
 		}
 	}
-	q = malloc_unlocked(n);
-	malloc_unlock();
+	q = malloc_slow_unlocked(n);
+	if (mt)
+		malloc_unlock();
 	if (q == NULL)
 		return NULL;
 	memcpy(q, p, have < n ? have : n);
