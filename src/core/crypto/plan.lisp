@@ -1,4 +1,4 @@
-;;;; plan.lisp - discover forward round tiles and price independent counter blocks.
+;;;; plan.lisp - discover forward and inverse AES round tiles and price block-parallel loops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)
@@ -14,9 +14,12 @@
              (and (macro-function op)
                   (equal (macroexpand-1 (list op 'state)) (list primitive 'state))))))
 
-  (defun aes-lane-stmt-match (stmts mix s-var k-var input source out offset single-p)
+  (defun aes-lane-stmt-match (stmts mix decrypt s-var k-var input source out offset single-p)
     (let ((init (append `((s . ,s-var) (key . ,k-var))
                         (when input `((input . ,input) (source . ,source) (out . ,out)))))
+          (shift-prim (if decrypt 'aes-inv-shift-rows 'aes-shift-rows))
+          (sub-prim (if decrypt 'aes-inv-sub-bytes 'aes-sub-bytes))
+          (mix-prim (if decrypt 'aes-inv-mix-columns 'aes-mix-columns))
           (in-pats (cond (single-p '(input))
                          ((zerop offset) '((wrap 128 input) (bit-field input 0 128)))
                          (t `((bit-field input ,offset 128)))))
@@ -36,14 +39,14 @@
                       (symbolp (cdr (assoc 'input b)))
                       (symbolp (cdr (assoc 'source b)))
                       (not (eq (cdr (assoc 'input b)) (cdr (assoc 'source b))))
-                      (aes-step-p (cdr (assoc 'shift b)) 'aes-shift-rows)
-                      (aes-step-p (cdr (assoc 'sub b)) 'aes-sub-bytes)
-                      (or (not mix) (aes-step-p (cdr (assoc 'mix b)) 'aes-mix-columns)))
+                      (aes-step-p (cdr (assoc 'shift b)) shift-prim)
+                      (aes-step-p (cdr (assoc 'sub b)) sub-prim)
+                      (or (not mix) (aes-step-p (cdr (assoc 'mix b)) mix-prim)))
               return b)))
 
-  (defun aes-key-last-blocks (body mix)
-    "Match a key-last forward round or final-round body across N >= 1 independent
-     128-bit lanes (128, 256, 512 bits, ...). Returns N or NIL."
+  (defun aes-key-last-blocks (body mix &optional decrypt)
+    "Match a key-last forward or inverse round / final-round body across N >= 1
+     independent 128-bit lanes (128, 256, 512 bits, ...). Returns N or NIL."
     (when (and (consp body) (eq (car body) 'let) (>= (length body) 4)
                (consp (second body)) (= (length (second body)) 2)
                (consp (first (second body))) (eql (second (first (second body))) 0)
@@ -63,7 +66,7 @@
                  (input nil) (source nil) (out nil))
             (loop for lane below lanes
                   for slice = (subseq stmts (* lane step) (* (1+ lane) step))
-                  for b = (aes-lane-stmt-match slice mix s-var k-var input source out (* 128 lane) single-p)
+                  for b = (aes-lane-stmt-match slice mix decrypt s-var k-var input source out (* 128 lane) single-p)
                   unless b do (return nil)
                   do (setq input (cdr (assoc 'input b))
                            source (cdr (assoc 'source b))
@@ -80,7 +83,16 @@
       (:key-first (let ((s (logxor (file dst) (file src))))
                     (set-reg file dst (vlanes-le 8 16 (i) (aref *aes-sbox* (aes-shift-byte s i 1))))))
       (:mix (let ((s (file src)))
-              (set-reg file dst (vlanes-le 8 16 (i) (aes-mix-byte s i nil)))))))
+              (set-reg file dst (vlanes-le 8 16 (i) (aes-mix-byte s i nil)))))
+      (:inv-round (set-reg file dst (logxor (aes-inv-mix-columns (aes-inv-sub-bytes (aes-inv-shift-rows (file dst))))
+                                            (file src))))
+      (:inv-last (set-reg file dst (logxor (aes-inv-sub-bytes (aes-inv-shift-rows (file dst))) (file src))))
+      (:inv-key-first (set-reg file dst (aes-inv-sub-bytes (aes-inv-shift-rows (logxor (file dst) (file src))))))
+      (:inv-mix (set-reg file dst (aes-inv-mix-columns (file src))))
+      (:inv-key-first (let ((s (logxor (file dst) (file src))))
+                        (set-reg file dst (vlanes-le 8 16 (i) (aref *aes-inv-sbox* (aes-shift-byte s i -1))))))
+      (:inv-mix (let ((s (file src)))
+                  (set-reg file dst (vlanes-le 8 16 (i) (aes-mix-byte s i t)))))))
 
   (defun aes-insn-vec-bits (insn)
     "Destination vector width in bits when declared on INSN, else NIL."
@@ -97,17 +109,22 @@
             ((and (integerp vlen) (>= vlen 128) (zerop (mod vlen 128))) vlen)
             (t nil))))
 
-  (defun aes-round-kind (insn)
-    "Return (values kind blocks-per-vec) for a forward round tile, or (values nil nil)."
-    (let* ((forms (insn-body insn))
+  (defun aes-round-kind (insn &optional (direction :encrypt))
+    "Return (values kind blocks-per-vec) for a forward (:encrypt) or inverse (:decrypt)
+     round tile, or (values nil nil)."
+    (let* ((decrypt (eq direction :decrypt))
+           (want (if decrypt '(:inv-round :inv-last :inv-key-first :inv-mix)
+                     '(:round :last :key-first :mix)))
+           (forms (insn-body insn))
            (body (and (null (cdr forms)) (car forms))))
       ;; A leading exception scope can add a trailing status constant.
       (when (and (consp body) (eq (car body) 'block) (= (length body) 4) (eql (fourth body) 0))
         (setq body (third body)))
       (when (and (consp body) (member (car body) '(let set-reg)))
         (let ((single (loop for (kind pattern) in *aes-round-patterns*
-                            for b = (identity-match pattern body '(s file dst src i) nil)
-                            when (and (not (eq b :fail))
+                            for b = (and (member kind want)
+                                         (identity-match pattern body '(s file dst src i) nil))
+                            when (and b (not (eq b :fail))
                                       (symbolp (cdr (assoc 'file b)))
                                       (not (equal (cdr (assoc 'dst b)) (cdr (assoc 'src b)))))
                               return kind))
@@ -116,12 +133,12 @@
                  (when (or (null vbits) (= vbits 128))
                    (values single 1)))
                 (t
-                 (let ((r (aes-key-last-blocks body t)))
+                 (let ((r (aes-key-last-blocks body t decrypt)))
                    (if (and r (or (null vbits) (= vbits (* 128 r))))
-                       (values :round r)
-                       (let ((l (aes-key-last-blocks body nil)))
+                       (values (if decrypt :inv-round :round) r)
+                       (let ((l (aes-key-last-blocks body nil decrypt)))
                          (when (and l (or (null vbits) (= vbits (* 128 l))))
-                           (values :last l)))))))))))
+                           (values (if decrypt :inv-last :last) l)))))))))))
 
   (defun aes-cost-width-key (model bits)
     "Map a vector operand width in BITS to MODEL's cost-class width keyword."
@@ -132,17 +149,28 @@
             ((= bits 128) :x)
             (t nil))))
 
-  (defun aes-round-tiles (target model)
-    "Priced encryption forms in declaration order: (kind name bytes lat rtp uops blocks-per-vec).
-     Missing evidence of availability, encoded size or cost cannot authorize a tile."
+  (defun aes-cost-row (kind costs)
+    (or (cdr (assoc kind costs))
+        (case kind
+          (:inv-round (cdr (assoc :round costs)))
+          (:inv-last (cdr (assoc :last costs)))
+          (:inv-key-first (cdr (assoc :key-first costs)))
+          (:inv-mix (cdr (assoc :mix costs)))
+          (t nil))))
+
+  (defun aes-round-tiles (target model &key (direction :encrypt))
+    "Priced encryption (:encrypt) or decryption (:decrypt) round forms in declaration order:
+     (kind name bytes lat rtp uops blocks-per-vec). Missing evidence of availability,
+     encoded size or cost cannot authorize a tile."
+    (unless (member direction '(:encrypt :decrypt)) (error "invalid direction ~S" direction))
     (let* ((props (find-model model)) (costs (getf props :aes-costs))
            (gate (getf props :requires-key)) (features (getf props :features))
            (out nil))
       (when (and costs (same-name-p target (getf props :family)))
         (dolist (insn (isa-insn-list target))
           (let ((facts (insn-props insn)))
-            (multiple-value-bind (kind bpv) (aes-round-kind insn)
-              (let ((row (and kind (cdr (assoc kind costs)))))
+            (multiple-value-bind (kind bpv) (aes-round-kind insn direction)
+              (let ((row (and kind (aes-cost-row kind costs))))
                 (when (and row (not (getf facts :absent)) (not (getf facts :unread))
                            (or (null gate) (eq features :all)
                                (and (getf facts gate)
@@ -186,9 +214,10 @@
            (round-rtp (loop for x in round sum (fifth x)))
            (lag (max 1 (ceiling round-lat (max 0.25 round-rtp))))
            (port-ops (aes-kernel-port-ops model bpv (* (1- rounds) (length round)) (length last)))
+           (key-first-p (member (caar round) '(:key-first :inv-key-first)))
            (plan (list :round (mapcar #'second round) :last (mapcar #'second last)
                        :blocks-per-vec bpv
-                       :key-xor (if (eq (caar round) :key-first) :after :before))))
+                       :key-xor (if key-first-p :after :before))))
       (append (list :strategy plan :vectors 1 :items-per-lane bpv :data-bytes (* 32 bpv)
                     :pipeline-lag lag :port-ops port-ops
                     :bytes (+ (getf layout :lane-overhead 0) (loop for x in sequence sum (third x)))
@@ -197,22 +226,27 @@
                     :uops (+ 2 (loop for x in sequence sum (sixth x))))
               layout)))
 
-  (defun aes-counter-plan (target model &key (rounds 10) (offset 0) max-blocks-per-vec)
-    "A counter-mode plan for one or more independent blocks per vector lane, with
-     the loop descriptor, selected forms, key order, width, blocks-per-vec,
-     pipeline-lag, entry padding and cycles per block."
+  (defun aes-counter-plan (target model &key (rounds 10) (offset 0) max-blocks-per-vec (direction :encrypt))
+    "A block-parallel plan for one or more independent blocks per vector lane in
+     DIRECTION (:encrypt or :decrypt), with the loop descriptor, selected forms,
+     key order, width, blocks-per-vec, pipeline-lag, entry padding and cycles per block."
     (unless (member rounds '(10 12 14)) (error "invalid round count ~S" rounds))
+    (unless (member direction '(:encrypt :decrypt)) (error "invalid direction ~S" direction))
     (let* ((tiles (remove-if (lambda (tile)
                                (and max-blocks-per-vec (> (or (seventh tile) 1) max-blocks-per-vec)))
-                             (aes-round-tiles target model)))
+                             (aes-round-tiles target model :direction direction)))
            (layout (list* :offset offset (getf (find-model model) :ctr-layout)))
+           (rk (if (eq direction :decrypt) :inv-round :round))
+           (lk (if (eq direction :decrypt) :inv-last :last))
+           (kf (if (eq direction :decrypt) :inv-key-first :key-first))
+           (mk (if (eq direction :decrypt) :inv-mix :mix))
            (kernels nil))
       (dolist (a tiles)
         (dolist (b tiles)
           (when (= (or (seventh a) 1) (or (seventh b) 1))
-            (cond ((and (eq (car a) :round) (eq (car b) :last))
+            (cond ((and (eq (car a) rk) (eq (car b) lk))
                    (push (aes-counter-kernel model layout (list a) (list b) rounds) kernels))
-                  ((and (eq (car a) :key-first) (eq (car b) :mix))
+                  ((and (eq (car a) kf) (eq (car b) mk))
                    (push (aes-counter-kernel model layout (list a b) (list a) rounds) kernels))))))
       ;; Four state words per block. Each full round uses four 256-word
       ;; tables, the final round a byte substitution. Estimate two operations
@@ -228,17 +262,17 @@
           (let* ((kernel (find strategy kernels :key (lambda (x) (getf x :strategy))))
                  (bpv (if (consp strategy) (getf strategy :blocks-per-vec 1) 1)))
             (list :width k :blocks-per-vec bpv :pipeline-lag (getf kernel :pipeline-lag 1)
-                  :pad pad :cost cost :rounds rounds
+                  :direction direction :pad pad :cost cost :rounds rounds
                   :counter-bits 128 :counter-order :big :advance (* k bpv) :tail :scalar
                   :kernel kernel))))))
 
-  (defun aes-counter-plan-tiers (target model &key (rounds 10) (offset 0))
-    "Ordered hardware counter-mode plans for TARGET on MODEL from widest to narrowest
+  (defun aes-counter-plan-tiers (target model &key (rounds 10) (offset 0) (direction :encrypt))
+    "Ordered hardware block-parallel plans for TARGET on MODEL from widest to narrowest
      blocks-per-vec (excluding :table), enabling tiered runtime feature fallback."
     (let ((out nil) (cap nil))
       (loop
         (let* ((plan (aes-counter-plan target model :rounds rounds :offset offset
-                                       :max-blocks-per-vec cap))
+                                       :max-blocks-per-vec cap :direction direction))
                (strat (and plan (getf (getf plan :kernel) :strategy))))
           (when (or (null plan) (eq strat :table))
             (return (nreverse out)))

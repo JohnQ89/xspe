@@ -4,4 +4,6 @@ AES-128/192/256 lengths+unaligned vs sw: ok
 Counter wraparound 32/64/128-bit: ok
 Sequential IV continuity: ok
 Feature-gate tiered+software fallback: ok
+AES-CBC-DEC 128/192/256 + chaining vs sw: ok
+AES-XTS-ENC/DEC 128/256 + multi-sector vs sw: ok
 Hardware dispatch check: ok

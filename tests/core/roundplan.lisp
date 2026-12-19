@@ -63,3 +63,17 @@
              (equal '(1) (mapcar (lambda (p) (getf p :blocks-per-vec))
                                  (aes-counter-plan-tiers 'isa.a64::a64 :a78c))))
   (error "unexpected tier order"))
+
+;; Inverse (:direction :decrypt) discovery & tiered fallback order across x86 and A64.
+(unless (and (equal '(4 2 1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                     (aes-counter-plan-tiers 'isa.x86::x86 :znver4 :direction :decrypt)))
+             (equal '(1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                 (aes-counter-plan-tiers 'isa.x86::x86 :skl :direction :decrypt)))
+             (null (aes-counter-plan-tiers 'isa.x86::x86 :core2 :direction :decrypt))
+             (equal '(1) (mapcar (lambda (p) (getf p :blocks-per-vec))
+                                 (aes-counter-plan-tiers 'isa.a64::a64 :a78c :direction :decrypt)))
+             (eq 'isa.x86::vaesdec.zmm.zmm.zmm/m512
+                 (first (getf (getf (getf (aes-counter-plan 'isa.x86::x86 :znver4 :direction :decrypt) :kernel) :strategy) :round)))
+             (eq 'isa.a64::aesd-advsimd
+                 (first (getf (getf (getf (aes-counter-plan 'isa.a64::a64 :a78c :direction :decrypt) :kernel) :strategy) :round))))
+  (error "unexpected decrypt tier discovery"))

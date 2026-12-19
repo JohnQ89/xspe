@@ -60,11 +60,12 @@
     #:*ref-aout-format* #:*ref-aout-card* #:*ref-aout-played* #:*ref-aout-waits*
     ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
-    #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-ctr-sw
+    #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt
+    #:aes-cbc-decrypt-sw #:aes-ctr #:aes-ctr-sw
     #:*aes-ctr-hw-kind* #:*aes-ctr-hw-tiers* #:*aes-ctr-hw-static* #:*aes-ctr-hw-req*
     #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
-    #:aes-ctr-hw-select #:aes-xts
+    #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
     ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
     #:crc32-update #:crc32-update-sw #:crc32-sw
     #:crc32c #:crc32c-update #:crc32c-update-sw #:crc32c-sw

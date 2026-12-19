@@ -22,4 +22,6 @@ a64 :A57 r=14: k=16 pad=0 req=1 bytes=2716 ok
 a64 :G4 r=10: k=16 pad=0 req=1 bytes=2140 ok
 a64 :G4 r=12: k=16 pad=0 req=1 bytes=2428 ok
 a64 :G4 r=14: k=16 pad=0 req=1 bytes=2716 ok
+x86 cbc-dec + xts-enc + xts-dec decode all tiers ok
+a64 cbc-dec + xts-enc + xts-dec interpreter parity ok
 [exit 0]
