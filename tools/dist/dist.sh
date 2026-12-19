@@ -520,8 +520,8 @@ else
 		xcc_rt_libs="-lws2_32 -lwinmm"
 		;;
 	dos)
-		xcc_rt_srcs="$xcc_rt/dos/dos.c $xcc_rt/dos/dosrt.c"
-		xcc_rt_inc="-DCTIL_ONE_THREAD -I$xcc_rt/common -I$xcc_rt/dos -I$xcc_rt/unix"
+		xcc_rt_srcs="$xcc_rt/dos/djgpp.c"
+		xcc_rt_inc="-DCTIL_ONE_THREAD -I$xcc_rt/common -I$xcc_rt/unix"
 		xcc_rt_libs="-lm"
 		;;
 	android)

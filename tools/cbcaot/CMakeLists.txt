@@ -214,11 +214,16 @@ if(XSPE_XCC_A64_CC)
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for AArch64 hosts to C"
         VERBATIM)
+    if(XSPE_XCC_A64_CC MATCHES "android")
+        set(xa_xcc_libs -lm)
+    else()
+        set(xa_xcc_libs -lm -lpthread)
+    endif()
     add_custom_command(OUTPUT ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64
         COMMAND ${CMAKE_COMMAND} -E make_directory ${xa}/libc
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common
             -I${xspe_rt}/unix -O2 -std=c99 -ffp-contract=off -w -static -o ${xa}/xcc
-            ${cbcaot_gen}/xcc_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c -lm -lpthread
+            ${cbcaot_gen}/xcc_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${xa_env}_\"" -I${xspe_rt}/common
             -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off -Wno-unused-variable -Wno-unused-label
             -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -static -o ${xa}/cbcaot_a64
