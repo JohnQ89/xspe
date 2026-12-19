@@ -345,7 +345,7 @@ endif()
 i386_files(rec_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 set(rec_spu_i386_lisp ${XSPE_CORE} ${XSPE_SPU} ${rec_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-spu.lisp)
+    ${XSPE_ISEL_SPUI386})
 foreach(f package regmap)
     list(APPEND rec_spu_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
