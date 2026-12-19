@@ -53,6 +53,35 @@ void CTIL_N(trap)(const char *what, const char *where)
 	exit(1);
 }
 
+void CTIL_N(host_mem_outside)(uint32_t ea)
+{
+	fprintf(stderr, "trap: guest memory access 0x%08x outside window (0x%08x)\n",
+		(unsigned)ea, (unsigned)CTIL_MEM_SIZE);
+	exit(1);
+}
+
+void CTIL_N(host_mem_get_wrapped)(uint8_t *dst, uint32_t ea, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++) {
+		uint32_t a = (uint32_t)(ea + i);
+		if (a >= (uint32_t)CTIL_MEM_SIZE)
+			CTIL_N(host_mem_outside)(a);
+		dst[i] = CTIL_N(mem)[a];
+	}
+}
+
+void CTIL_N(host_mem_put_wrapped)(const uint8_t *src, uint32_t ea, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++) {
+		uint32_t a = (uint32_t)(ea + i);
+		if (a >= (uint32_t)CTIL_MEM_SIZE)
+			CTIL_N(host_mem_outside)(a);
+		CTIL_N(mem)[a] = src[i];
+	}
+}
+
 void CTIL_N(host_console_error)(uint8_t on) { console_err = on ? 1 : 0; }
 
 void CTIL_N(host_exit_status)(int32_t status) { exit_code = (int)status; }
