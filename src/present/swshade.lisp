@@ -310,6 +310,7 @@
   (*sw-tx-control* u16) (*sw-tx-unnorm* u8) (*sw-tx-bytes* u8)
   (*sw-tx-addr-u* u8) (*sw-tx-addr-v* u8) (*sw-tx-min* u8) (*sw-tx-mag* u8)
   (*sw-tx-border* u32) (*sw-tx-codec* u8) (*sw-tx-edge* u8) (*sw-tx-mipmode* u8)
+  (*sw-tx-hash* u64)
   (*sw-tx-lod-bias* single-float) (*sw-tx-min-lod* single-float) (*sw-tx-max-lod* single-float))
 
 ;; the block codecs sampled here (core's codec/bc.lisp): 1 BC1, 2 BC2, 3 BC3

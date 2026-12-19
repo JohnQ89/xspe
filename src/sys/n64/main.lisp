@@ -144,7 +144,8 @@
       (when (= *opt-rdp-software* 0)
         (n64-pair "VD-DISPLAY-USE")
         (n64-pair "RV-INSTALL" *rdp*)
-        (n64-rdpgrv "RG-INSTALL" *rdp*))
+        (n64-rdpgrv "RG-INSTALL" *rdp*)
+        (n64-rdpgrv "RG-ENABLE-DIRECT-PRESENT"))
       (build-case
         (:hle (n64-hle-boot *opt-cic*))
         (t (if (= *opt-pif* arg-none)

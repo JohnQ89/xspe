@@ -73,12 +73,15 @@
 (define-picture-hash n64-frame-hash (vi-picture-size) (x y) (vi-pixel x y))
 
 ;; the binary defines it again (show.lisp): no direct calls
-(declaim (notinline n64-show n64-show-close))
+(declaim (notinline n64-show n64-show-close n64-rdpgrv-flush))
 (defun n64-show ()
   "show the picture: nothing without a presenter"
   nil)
 (defun n64-show-close ()
   "the run ended: what showed the pictures given back (present-close handles Voodoo2 pass-through in src/present/vddisp.lisp)"
+  nil)
+(defun n64-rdpgrv-flush ()
+  "sync any lazy GPU colour surfaces back to RDRAM before CPU pixel reads (--vi-shot, --hash-every)"
   nil)
 
 (defun n64-vblank ()
@@ -88,6 +91,7 @@
   (pad-update)
   (n64-saves-flush)
   (rdp-flush *rdp*)                     ; what the RDP still holds, drawn before the VI reads it
+  (when (/= *hash-every* 0) (n64-rdpgrv-flush))
   (picture-frame-end *frames* *present-every* n64-show *hash-every* n64-frame-hash (vi-picture-size))
   nil)
 
@@ -103,6 +107,7 @@
 
 (defun n64-vi-shot ()
   "--vi-shot: the VI's picture as FS-ROOT/n64/vi-shot.ppm (a binary PPM), with no presenter"
+  (n64-rdpgrv-flush)
   (let* ((s (vi-picture-size)) (w (logand s #xFFFF)) (h (ash s -16))
          (path (stage-alloc 32)) (buf (stage-alloc (+ 32 (* w h 3)))))
     (declare (type u32 w h path buf))

@@ -19,9 +19,10 @@
 
 (defpackage :sys.n64.rdpgrv
   (:use :cl :core :lib :isa.rdp :present)
-  (:export #:rg-init #:rg-install #:rg-summary #:rg-flush-all #:rg-count #:rg-counts-reset
+  (:export #:rg-init #:rg-install #:rg-enable-direct-present #:rg-present-vi
+           #:rg-summary #:rg-flush-all #:rg-count #:rg-counts-reset
            #:*rg-draws* #:*rg-batches* #:*rg-tris* #:*rg-clears* #:*rg-fallbacks*
-           #:*rg-tex-hits* #:*rg-tex-misses* #:*rg-writebacks*))
+           #:*rg-tex-hits* #:*rg-tex-misses* #:*rg-writebacks* #:*rg-direct-flips*))
 
 (in-package :sys.n64.rdpgrv)
 
@@ -29,8 +30,8 @@
 
 (defconstant +rg-surf-addr-bias+ #x40000000 "non-zero surface key offset so RDRAM address 0 is a valid target")
 (defconstant +rg-tex-arena-base+ #x38000000 "scratch guest memory base for decoded RGBA8 TMEM tiles")
-(defconstant +rg-tex-arena-bytes+ 4194304 "4 MiB decoded TMEM texture arena")
-(defconstant +rg-tex-max+ 32 "decoded TMEM tile cache slots")
+(defconstant +rg-tex-arena-bytes+ 8388608 "8 MiB decoded TMEM texture arena")
+(defconstant +rg-tex-max+ 128 "decoded TMEM tile cache slots")
 (defconstant +rg-tex-max-dim+ 512 "maximum decoded tile dimension per axis")
 (defconstant +rg-surf-max+ 16 "tracked colour / depth surface slots")
 (defconstant +rg-max-verts+ 4096 "batched triangle vertices per draw")
@@ -74,7 +75,8 @@
 
 (declaim (type gfx *rg-gfx*)
          (type u32 *rg-draws* *rg-batches* *rg-tris* *rg-clears* *rg-fallbacks*
-               *rg-tex-hits* *rg-tex-misses* *rg-writebacks* *rg-tmem-gen*
+               *rg-tex-hits* *rg-tex-misses* *rg-writebacks* *rg-direct-flips*
+               *rg-tmem-gen* *rg-tmem-hash-gen*
                *rg-tex-n* *rg-tex-next* *rg-nverts* *rg-own*
                *rg-batch-ci* *rg-batch-ciw* *rg-batch-cih* *rg-batch-zi*
                *rg-batch-sc-x0* *rg-batch-sc-y0* *rg-batch-sc-x1* *rg-batch-sc-y1*
@@ -82,8 +84,9 @@
                *rg-batch-bsfc* *rg-batch-bdfc* *rg-batch-tx0-addr* *rg-batch-tx1-addr*
                *rg-batch-tx0-meta* *rg-batch-tx1-meta* *rg-fp-flags* *rg-fp-why*
                *rg-cc-err* *rg-cc-uses-t0* *rg-cc-uses-t1*)
-         (type u64 *rg-batch-fp-hash* *rg-fp-combine* *rg-fp-hash*)
-         (type u8 *rg-batch-open* *rg-blend-ok* *rg-blend-on* *rg-blend-sf* *rg-blend-df*
+         (type u64 *rg-batch-fp-hash* *rg-fp-combine* *rg-fp-hash* *rg-tmem-cur-hash*
+               *rg-batch-tx0-hash* *rg-batch-tx1-hash*)
+         (type u8 *rg-batch-open* *rg-lazy-writeback* *rg-blend-ok* *rg-blend-on* *rg-blend-sf* *rg-blend-df*
                *rg-blend-fog* *rg-blend-out-a* *rg-blend-rgb-src*)
          (type (simple-array u32 (14)) *rg-reason-n*)
          (type (simple-array single-float (49152)) *rg-vbuf*)
@@ -92,11 +95,12 @@
          (type (simple-array u8 (16)) *rg-sf-used* *rg-sf-depth* *rg-sf-dirty* *rg-sf-loaded* *rg-sf-sw*)
          (type (simple-array u32 (16)) *rg-sf-addr* *rg-sf-w* *rg-sf-h*)
          (type (simple-array s32 (16)) *rg-sf-dx0* *rg-sf-dy0* *rg-sf-dx1* *rg-sf-dy1*)
-         ;; decoded TMEM tile cache (32 slots, 16-word keys)
-         (type (simple-array u32 (512)) *rg-tc-key*)
-         (type (simple-array u32 (32)) *rg-tc-addr* *rg-tc-w* *rg-tc-h*)
-         (type (simple-array u8 (32)) *rg-tc-cs* *rg-tc-ct*)
-         (type (simple-array s32 (32)) *rg-tc-offs* *rg-tc-offt*)
+         ;; decoded TMEM tile cache (128 slots: L1 gen + 9-word descriptor, L2 64-bit TMEM content hash)
+         (type (simple-array u32 (2048)) *rg-tc-key*)
+         (type (simple-array u64 (128)) *rg-tc-thash*)
+         (type (simple-array u32 (128)) *rg-tc-addr* *rg-tc-w* *rg-tc-h*)
+         (type (simple-array u8 (128)) *rg-tc-cs* *rg-tc-ct*)
+         (type (simple-array s32 (128)) *rg-tc-offs* *rg-tc-offt*)
          (type (simple-array u32 (16)) *rg-cur-tkey*)
          ;; per-worker scratch for CPU swraster fragment fallback (32 workers)
          (type (simple-array single-float (128)) *rg-sw-t0* *rg-sw-t1* *rg-sw-comb* *rg-sw-sh*))
@@ -110,12 +114,16 @@
 (defparameter *rg-tex-hits* 0)
 (defparameter *rg-tex-misses* 0)
 (defparameter *rg-writebacks* 0)
+(defparameter *rg-direct-flips* 0)
 (defparameter *rg-tmem-gen* 1)
+(defparameter *rg-tmem-hash-gen* 0)
+(defparameter *rg-tmem-cur-hash* 0)
 (defparameter *rg-tex-n* 0)
 (defparameter *rg-tex-next* 0)
 (defparameter *rg-nverts* 0)
 (defparameter *rg-own* 0)
 (defparameter *rg-batch-open* 0)
+(defparameter *rg-lazy-writeback* 0)
 (defparameter *rg-batch-ci* 0)
 (defparameter *rg-batch-ciw* 0)
 (defparameter *rg-batch-cih* 0)
@@ -134,6 +142,8 @@
 (defparameter *rg-batch-tx1-addr* 0)
 (defparameter *rg-batch-tx0-meta* 0)
 (defparameter *rg-batch-tx1-meta* 0)
+(defparameter *rg-batch-tx0-hash* 0)
+(defparameter *rg-batch-tx1-hash* 0)
 (defparameter *rg-batch-fp-hash* 0)
 (defparameter *rg-fp-combine* 0)
 (defparameter *rg-fp-flags* 0)
@@ -168,14 +178,15 @@
 (defvar *rg-sf-dx1* (make-array 16 :element-type 's32 :initial-element 0))
 (defvar *rg-sf-dy1* (make-array 16 :element-type 's32 :initial-element 0))
 
-(defvar *rg-tc-key* (make-array 512 :element-type 'u32 :initial-element 0))
-(defvar *rg-tc-addr* (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *rg-tc-w* (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *rg-tc-h* (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *rg-tc-cs* (make-array 32 :element-type 'u8 :initial-element 0))
-(defvar *rg-tc-ct* (make-array 32 :element-type 'u8 :initial-element 0))
-(defvar *rg-tc-offs* (make-array 32 :element-type 's32 :initial-element 0))
-(defvar *rg-tc-offt* (make-array 32 :element-type 's32 :initial-element 0))
+(defvar *rg-tc-key* (make-array 2048 :element-type 'u32 :initial-element 0))
+(defvar *rg-tc-thash* (make-array 128 :element-type 'u64 :initial-element 0))
+(defvar *rg-tc-addr* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *rg-tc-w* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *rg-tc-h* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *rg-tc-cs* (make-array 128 :element-type 'u8 :initial-element 0))
+(defvar *rg-tc-ct* (make-array 128 :element-type 'u8 :initial-element 0))
+(defvar *rg-tc-offs* (make-array 128 :element-type 's32 :initial-element 0))
+(defvar *rg-tc-offt* (make-array 128 :element-type 's32 :initial-element 0))
 (defvar *rg-cur-tkey* (make-array 16 :element-type 'u32 :initial-element 0))
 
 (defvar *rg-sw-t0* (make-array 128 :element-type 'single-float :initial-element 0.0))
@@ -184,13 +195,16 @@
 (defvar *rg-sw-sh* (make-array 128 :element-type 'single-float :initial-element 0.0))
 
 ;; active tile setup outputs (2 units)
-(declaim (type (simple-array u32 (2)) *rg-tu-addr* *rg-tu-w* *rg-tu-h*)
+(declaim (type (simple-array u32 (2)) *rg-tu-addr* *rg-tu-w* *rg-tu-h* *rg-tex-last*)
+         (type (simple-array u64 (2)) *rg-tu-hash*)
          (type (simple-array u8 (2)) *rg-tu-on* *rg-tu-cs* *rg-tu-ct* *rg-tu-filt*)
          (type (simple-array single-float (8)) *rg-tu-uv*))
 (defvar *rg-tu-on* (make-array 2 :element-type 'u8 :initial-element 0))
 (defvar *rg-tu-addr* (make-array 2 :element-type 'u32 :initial-element 0))
 (defvar *rg-tu-w* (make-array 2 :element-type 'u32 :initial-element 0))
 (defvar *rg-tu-h* (make-array 2 :element-type 'u32 :initial-element 0))
+(defvar *rg-tex-last* (make-array 2 :element-type 'u32 :initial-element 128))
+(defvar *rg-tu-hash* (make-array 2 :element-type 'u64 :initial-element 0))
 (defvar *rg-tu-cs* (make-array 2 :element-type 'u8 :initial-element 0))
 (defvar *rg-tu-ct* (make-array 2 :element-type 'u8 :initial-element 0))
 (defvar *rg-tu-filt* (make-array 2 :element-type 'u8 :initial-element 0))
@@ -226,7 +240,7 @@
 (defun rg-counts-reset ()
   (dotimes (i +rg-reasons+) (setf (aref *rg-reason-n* i) 0))
   (setq *rg-draws* 0 *rg-batches* 0 *rg-tris* 0 *rg-clears* 0 *rg-fallbacks* 0
-        *rg-tex-hits* 0 *rg-tex-misses* 0 *rg-writebacks* 0)
+        *rg-tex-hits* 0 *rg-tex-misses* 0 *rg-writebacks* 0 *rg-direct-flips* 0)
   nil)
 
 (defun rg-summary ()
@@ -238,6 +252,7 @@
   (host-write-string ", tex ") (host-write-udec *rg-tex-hits*)
   (host-write-string "/") (host-write-udec *rg-tex-misses*)
   (host-write-string ", writebacks ") (host-write-udec *rg-writebacks*)
+  (host-write-string ", direct ") (host-write-udec *rg-direct-flips*)
   (host-newline)
   (dotimes (i +rg-reasons+)
     (let ((n (aref *rg-reason-n* i)))
@@ -959,6 +974,7 @@
              (se (+ sa (* 2 (aref *rg-sf-w* i) (aref *rg-sf-h* i)))))
         (declare (type u64 sa se))
         (when (and (< a0 se) (< sa a1))
+          (rg-flush-batch)
           (rg-writeback-slot r i)))))
   nil)
 
@@ -1008,15 +1024,60 @@
           (aref k 9) (wrap 32 tc)))
   nil)
 
-(defun rg-tex-find ()
-  (dotimes (i *rg-tex-n* +rg-tex-max+)
-    (let ((o (* 16 i)) (ok 1))
-      (declare (type u32 o) (type u8 ok))
-      (dotimes (j 10)
+(defun rg-tmem-hash (r)
+  "64-bit FNV-1a hash of R's 4 KiB TMEM, cached per *RG-TMEM-GEN*"
+  (declare (type rdp r))
+  (when (= *rg-tmem-hash-gen* *rg-tmem-gen*)
+    (return-from rg-tmem-hash *rg-tmem-cur-hash*))
+  (let ((tm (isa.rdp::rdp-tmem r))
+        (h #xCBF29CE484222325))
+    (declare (type (simple-array u8 (4096)) tm) (type u64 h))
+    (dotimes (i 1024)
+      (let* ((b (* 4 i))
+             (w (logior (aref tm b) (ash (aref tm (+ b 1)) 8)
+                        (ash (aref tm (+ b 2)) 16) (ash (aref tm (+ b 3)) 24))))
+        (declare (type u32 b w))
+        (setq h (rg-fnv h w))))
+    (when (= h 0) (setq h 1))
+    (setq *rg-tmem-cur-hash* h *rg-tmem-hash-gen* *rg-tmem-gen*)
+    h))
+
+(defun rg-tex-slot-matches-gen (i)
+  (declare (type u32 i))
+  (let ((o (* 16 i)))
+    (declare (type u32 o))
+    (when (= (aref *rg-tc-key* o) (aref *rg-cur-tkey* 0))
+      (loop for j from 1 to 9 do
         (unless (= (aref *rg-tc-key* (+ o j)) (aref *rg-cur-tkey* j))
-          (setq ok 0)
-          (return)))
-      (when (= ok 1) (return-from rg-tex-find i)))))
+          (return-from rg-tex-slot-matches-gen 0)))
+      (return-from rg-tex-slot-matches-gen 1)))
+  0)
+
+(defun rg-tex-find-gen (unit)
+  "L1 fast lookup: check MRU slot first in O(1), then match exact *RG-TMEM-GEN* + 9 descriptor words"
+  (declare (type u8 unit))
+  (let ((last (aref *rg-tex-last* unit)))
+    (declare (type u32 last))
+    (when (and (< last *rg-tex-n*) (= (rg-tex-slot-matches-gen last) 1))
+      (return-from rg-tex-find-gen last)))
+  (dotimes (i *rg-tex-n* +rg-tex-max+)
+    (when (= (rg-tex-slot-matches-gen i) 1)
+      (return-from rg-tex-find-gen i))))
+
+(defun rg-tex-find-hash (thash)
+  "L2 content lookup: match 64-bit TMEM hash + 9 descriptor words across TMEM reloads"
+  (declare (type u64 thash))
+  (dotimes (i *rg-tex-n* +rg-tex-max+)
+    (when (= (aref *rg-tc-thash* i) thash)
+      (let ((o (* 16 i)) (ok 1))
+        (declare (type u32 o) (type u8 ok))
+        (loop for j from 1 to 9 do
+          (unless (= (aref *rg-tc-key* (+ o j)) (aref *rg-cur-tkey* j))
+            (setq ok 0)
+            (return)))
+        (when (= ok 1)
+          (setf (aref *rg-tc-key* o) *rg-tmem-gen*)
+          (return-from rg-tex-find-hash i))))))
 
 (defun rg-prepare-tile (r unit tile copy bilinear ws wc ts tc)
   "decode RDP TILE into RGBA8 arena for texture UNIT (0 or 1) -> 0 ok, or refusal code"
@@ -1027,8 +1088,11 @@
              (= (isa.rdp::other-bit r 47) 0))
     (return-from rg-prepare-tile +rg-r-copy8+))
   (rg-fill-tkey r tile copy ws wc ts tc)
-  (let ((slot (rg-tex-find)))
-    (declare (type u32 slot))
+  (let ((slot (rg-tex-find-gen unit)) (thash 0))
+    (declare (type u32 slot) (type u64 thash))
+    (when (= slot +rg-tex-max+)
+      (setq thash (rg-tmem-hash r)
+            slot (rg-tex-find-hash thash)))
     (if (< slot +rg-tex-max+)
         (setq *rg-tex-hits* (wrap 32 (+ *rg-tex-hits* 1)))
         (progn
@@ -1040,7 +1104,9 @@
                  (bytes (* 4 w h)))
             (declare (type u32 w h bytes))
             (when (or (>= *rg-tex-n* +rg-tex-max+) (> (+ *rg-tex-next* bytes) +rg-tex-arena-bytes+))
-              (setq *rg-tex-n* 0 *rg-tex-next* 0))
+              (rg-flush-batch)
+              (setq *rg-tex-n* 0 *rg-tex-next* 0)
+              (setf (aref *rg-tex-last* 0) +rg-tex-max+ (aref *rg-tex-last* 1) +rg-tex-max+))
             (setq slot *rg-tex-n*)
             (let ((addr (+ +rg-tex-arena-base+ *rg-tex-next*))
                   (ko (* 16 slot)))
@@ -1054,7 +1120,8 @@
                       (declare (type u32 c))
                       (mem-write 32 (+ row (* 4 u)) c)))))
               (dotimes (j 10) (setf (aref *rg-tc-key* (+ ko j)) (aref *rg-cur-tkey* j)))
-              (setf (aref *rg-tc-addr* slot) addr
+              (setf (aref *rg-tc-thash* slot) thash
+                    (aref *rg-tc-addr* slot) addr
                     (aref *rg-tc-w* slot) w
                     (aref *rg-tc-h* slot) h
                     (aref *rg-tc-cs* slot) (if (= (aref isa.rdp::*rdp-axis* 1) 1) 1 0)
@@ -1078,8 +1145,10 @@
            (hb (if (and (= copy 0) (= bilinear 1)) 0.5 0.0002))
            (uo (* 4 unit)))
       (declare (type u32 w h uo) (type single-float fw fh ss st sl tl hb))
-      (setf (aref *rg-tu-on* unit) 1
+      (setf (aref *rg-tex-last* unit) slot
+            (aref *rg-tu-on* unit) 1
             (aref *rg-tu-addr* unit) (aref *rg-tc-addr* slot)
+            (aref *rg-tu-hash* unit) (aref *rg-tc-thash* slot)
             (aref *rg-tu-w* unit) w
             (aref *rg-tu-h* unit) h
             (aref *rg-tu-cs* unit) (aref *rg-tc-cs* slot)
@@ -1219,8 +1288,10 @@
                     (gs sampler u address-v) (if (= ct 1) (gfx-code address-mode clamp-to-edge) (gfx-code address-mode repeat))
                     (gs sampler u min-filter) (if (= fl 1) (gfx-code filter linear) (gfx-code filter nearest))
                     (gs sampler u mag-filter) (if (= fl 1) (gfx-code filter linear) (gfx-code filter nearest))
-                    (gs sampler u mipmap-mode) (gfx-code mipmap-mode none)))
-            (setf (gs texture u enable) 0))))
+                    (gs sampler u mipmap-mode) (gfx-code mipmap-mode none)
+                    (aref present::*sw-tx-hash* u) (if (= u 0) *rg-batch-tx0-hash* *rg-batch-tx1-hash*)))
+            (setf (gs texture u enable) 0
+                  (aref present::*sw-tx-hash* u) 0))))
     (present:present-sw-draw gfx)
     (setq *rg-batches* (wrap 32 (+ *rg-batches* 1))
           *rg-tris* (wrap 32 (+ *rg-tris* (floor *rg-nverts* 3)))))
@@ -1237,6 +1308,7 @@
         *rg-batch-blend-on* bon *rg-batch-bsfc* sf *rg-batch-bdfc* df
         *rg-batch-tx0-addr* (aref *rg-tu-addr* 0) *rg-batch-tx1-addr* (aref *rg-tu-addr* 1)
         *rg-batch-tx0-meta* (rg-tu-meta 0) *rg-batch-tx1-meta* (rg-tu-meta 1)
+        *rg-batch-tx0-hash* (aref *rg-tu-hash* 0) *rg-batch-tx1-hash* (aref *rg-tu-hash* 1)
         *rg-batch-fp-hash* fp-hash
         *rg-fp-combine* cm *rg-fp-flags* flags *rg-fp-hash* fp-hash)
   (dotimes (i 32) (setf (aref *rg-batch-consts* i) (aref *rg-consts* i)))
@@ -1408,6 +1480,69 @@
                 (setq *rg-draws* (wrap 32 (+ *rg-draws* 1))))))))
   nil)
 
+;;; ---- watertight single-triangle reconstruction (no ym T-junctions on 3-vertex triangles) ---------
+
+(defun rg-snap-10-2 (x snap)
+  "when SNAP is 1 (10.2 fixed-point RSP vertices), round 16.16 fixed-point X to nearest quarter-pixel"
+  (declare (type s64 x) (type u8 snap))
+  (if (= snap 1)
+      (logand (+ x 8192) (lognot 16383))
+      x))
+
+(defun rg-emit-polygon (px kind)
+  "emit PX's triangles into *RDP-TRI* (*RDP-TRIS*); reconstruct a single watertight triangle without
+   splitting the major edge at ym whenever KIND is a non-crossed 3-vertex triangle"
+  (declare (type isa.rdp::rpx px) (type u8 kind))
+  (when (= kind +rg-kind-tri+)
+    (let* ((yh (isa.rdp::px-e-yh px))
+           (yl (isa.rdp::px-e-yl px))
+           (ym (min (max (isa.rdp::px-e-ym px) yh) yl))
+           (sign (if (= (isa.rdp::px-flip px) 1) 1 -1))
+           (kh (* 64 yh)) (km (* 64 ym)) (kl (* 64 yl))
+           (snap (if (= (logand (isa.rdp::px-e-xl px) #x3FFF) 0) 1 0)))
+      (declare (type s64 yh ym yl sign kh km kl) (type u8 snap))
+      (when (> yl yh)
+        (let ((xht (isa.rdp::rdp-major-x px kh))
+              (xmt (isa.rdp::rdp-minor-x px 0 kh))
+              (xhm (isa.rdp::rdp-major-x px km))
+              (xmm (isa.rdp::rdp-minor-x px 0 km))
+              (xlm (isa.rdp::rdp-minor-x px 1 km))
+              (xhb (isa.rdp::rdp-major-x px kl))
+              (xlb (isa.rdp::rdp-minor-x px 1 kl)))
+          (declare (type s64 xht xmt xhm xmm xlm xhb xlb))
+          (cond
+            ;; general 3-vertex triangle (yh < ym < yl): top and bottom converge, middle continuous
+            ((and (< yh ym) (< ym yl)
+                  (<= (abs (- xmt xht)) 16384)
+                  (<= (abs (- xlb xhb)) 16384)
+                  (<= (abs (- xlm xmm)) 16384)
+                  (> (* sign (- xlm xhm)) 0))
+             (setq isa.rdp::*rdp-tris* 0)
+             (isa.rdp::rdp-push-tri (rg-snap-10-2 (ash (+ xht xmt) -1) snap) kh
+                                    (rg-snap-10-2 xlm snap) km
+                                    (rg-snap-10-2 (ash (+ xhb xlb) -1) snap) kl)
+             (return-from rg-emit-polygon nil))
+            ;; flat-top 3-vertex triangle (yh == ym < yl): bottom converges
+            ((and (= yh ym) (< ym yl)
+                  (<= (abs (- xlb xhb)) 16384)
+                  (> (* sign (- xlm xht)) 0))
+             (setq isa.rdp::*rdp-tris* 0)
+             (isa.rdp::rdp-push-tri (rg-snap-10-2 xht snap) kh
+                                    (rg-snap-10-2 xlm snap) kh
+                                    (rg-snap-10-2 (ash (+ xhb xlb) -1) snap) kl)
+             (return-from rg-emit-polygon nil))
+            ;; flat-bottom 3-vertex triangle (yh < ym == yl): top converges
+            ((and (< yh ym) (= ym yl)
+                  (<= (abs (- xmt xht)) 16384)
+                  (> (* sign (- xmm xhm)) 0))
+             (setq isa.rdp::*rdp-tris* 0)
+             (isa.rdp::rdp-push-tri (rg-snap-10-2 (ash (+ xht xmt) -1) snap) kh
+                                    (rg-snap-10-2 xmm snap) km
+                                    (rg-snap-10-2 xhm snap) km)
+             (return-from rg-emit-polygon nil)))))))
+  (isa.rdp::rdp-polygon-triangles px)
+  nil)
+
 ;;; ---- triangle / tex-rect / 1-2 cycle rect draw ---------------------------------------------------
 
 (defun rg-draw (r kind arg)
@@ -1449,8 +1584,8 @@
               (unless (= err 0) (refuse (wrap 8 err)))))
         (when (= (rg-analyze-blender r px copy two) 0)
           (refuse +rg-r-blend+))
-        ;; Decompose trapezoid into up to 4 triangles & compute clipped bounding box
-        (isa.rdp::rdp-polygon-triangles px)
+        ;; Reconstruct watertight single triangle or decompose trapezoid into up to 4 triangles
+        (rg-emit-polygon px kind)
         (when (= isa.rdp::*rdp-tris* 0) (return-from rg-draw nil))
         (let* ((cw (isa.rdp::rdp-ci-width r))
                (sc-x0 (ash (+ (isa.rdp::rdp-scissor-xh r) 3) -2))
@@ -1589,7 +1724,6 @@
 
 (defun isa.rdp::pair-tmem-load (r w kind)
   (declare (type rdp r) (type u64 w) (type u8 kind))
-  (rg-flush-batch)
   (isa.rdp::rdp-tmem-load-range r w kind)
   (rg-flush-rdram-overlap r isa.rdp::*rdp-tmem-a0* isa.rdp::*rdp-tmem-a1*)
   (setq *rg-tmem-gen* (wrap 32 (+ *rg-tmem-gen* 1)))
@@ -1606,18 +1740,55 @@
 
 (defun isa.rdp::pair-sync-full (r)
   (declare (type rdp r))
-  (rg-flush-all r))
+  (if (= *rg-lazy-writeback* 1)
+      (rg-flush-batch)
+      (rg-flush-all r)))
+
+(defun rg-present-vi (r origin stride width height vi-type)
+  "present the VI's picture directly from the active GPU colour surface when VI_ORIGIN matches -> 1, or 0
+   (writing back any dirty overlapping surface to RDRAM before returning 0)"
+  (declare (type rdp r) (type u32 origin stride width height vi-type))
+  (rg-flush-batch)
+  (when (and (= vi-type 2) (> stride 0) (> width 0) (> height 0))
+    (dotimes (i +rg-surf-max+)
+      (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0)
+                 (= (aref *rg-sf-w* i) stride) (>= (aref *rg-sf-w* i) width))
+        (let* ((sa (aref *rg-sf-addr* i))
+               (sh (aref *rg-sf-h* i))
+               (row-bytes (* 2 stride))
+               (diff (if (>= origin sa) (- origin sa) #xFFFFFFFF)))
+          (declare (type u32 sa sh row-bytes diff))
+          (when (and (< diff (* 16 row-bytes)) (= (mod diff row-bytes) 0))
+            (let* ((y0 (floor diff row-bytes))
+                   (show-h (min (+ height y0) sh)))
+              (declare (type u32 y0 show-h))
+              (when (and (> show-h 0) (= (present:present-sw-flip (+ sa +rg-surf-addr-bias+) width show-h) 1))
+                (setq *rg-direct-flips* (wrap 32 (+ *rg-direct-flips* 1)))
+                (return-from rg-present-vi 1))))))))
+  (when (and (> stride 0) (> height 0))
+    (let ((bpp (if (= vi-type 3) 4 2)))
+      (declare (type u32 bpp))
+      (rg-flush-rdram-overlap r origin (+ origin (* bpp stride height)))))
+  0)
 
 ;;; ---- lifecycle -----------------------------------------------------------------------------------
 
 (defun rg-init ()
   "reset the host-neutral RDP -> core:grv adapter state and counts"
   (rg-counts-reset)
-  (setq *rg-tmem-gen* 1 *rg-tex-n* 0 *rg-tex-next* 0
-        *rg-batch-open* 0 *rg-nverts* 0 *rg-own* 0
+  (setq *rg-tmem-gen* 1 *rg-tmem-hash-gen* 0 *rg-tmem-cur-hash* 0
+        *rg-tex-n* 0 *rg-tex-next* 0
+        *rg-batch-open* 0 *rg-nverts* 0 *rg-own* 0 *rg-lazy-writeback* 0
         *rg-fp-combine* 0 *rg-fp-flags* 0 *rg-fp-hash* 1 *rg-fp-why* 0)
+  (setf (aref *rg-tex-last* 0) +rg-tex-max+ (aref *rg-tex-last* 1) +rg-tex-max+
+        (aref *rg-tu-hash* 0) 0 (aref *rg-tu-hash* 1) 0)
   (dotimes (i +rg-surf-max+)
     (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0))
+  nil)
+
+(defun rg-enable-direct-present ()
+  "enable lazy RDRAM writeback so VI scanout can present GPU surfaces directly via PRESENT-SW-FLIP"
+  (setq *rg-lazy-writeback* 1)
   nil)
 
 (defun rg-install (r)
