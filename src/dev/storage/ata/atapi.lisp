@@ -28,8 +28,9 @@
 ;;;;   interrupt; or by DMA. The end: Status 40h, interrupt reason 03h, the
 ;;;;   pending interrupt; CHECK CONDITION: Status 41h (CHK), Error's bits
 ;;;;   7:4 the sense key, with ABRT for ILLEGAL REQUEST (8.23.6). A limit of
-;;;;   0 for a command with data aborts it at the ATA level (Error 04h): word
-;;;;   125 is 0 (8.16.46).
+;;;;   0 takes word 125's value (8.16.46), which a machine sets for its drive
+;;;;   (ATA-SET-BCL0); while it is 0, a limit of 0 for a command with data
+;;;;   aborts the command at the ATA level (Error 04h).
 ;;;; - Sense ([MMC5] annex F, [FBSDCAM]): a new packet but REQUEST SENSE
 ;;;;   clears the sense data; REQUEST SENSE returns 18 bytes of fixed format
 ;;;;   (70h) and clears them. A unit attention (29h after a power-on, a
@@ -108,7 +109,7 @@
         ((= (ad-dma d) 1)
          (setf (ad-count d) 2)
          (start-dma c d +ata-dma-in+))
-        ((= (ad-bcl d) 0)                                                   ; [ATA6] 8.16.46: word 125 is 0
+        ((= (ad-bcl d) 0)                                                   ; [ATA6] 8.16.46: word 125 is 0 too
          (setf (ad-count d) 3)
          (fail c d +er-abrt+))
         (t (setf (ad-block d) (if (and (> n (ad-bcl d)) (logbitp 0 (ad-bcl d))) (- (ad-bcl d) 1) (ad-bcl d)))
@@ -126,7 +127,7 @@
         ((= (ad-dma d) 1)
          (setf (ad-count d) 0)
          (start-dma c d +ata-dma-out+))
-        ((= (ad-bcl d) 0)                                                   ; [ATA6] 8.16.46: word 125 is 0
+        ((= (ad-bcl d) 0)                                                   ; [ATA6] 8.16.46: word 125 is 0 too
          (setf (ad-count d) 3)
          (fail c d +er-abrt+))
         (t (setf (ad-block d) (if (and (> n (ad-bcl d)) (logbitp 0 (ad-bcl d))) (- (ad-bcl d) 1) (ad-bcl d)))
@@ -463,7 +464,8 @@
              (fail c d +er-abrt+))
       (let ((bcl (logior (ad-lba1 d) (ash (ad-lba2 d) 8))))
         (declare (type u32 bcl))
-        (setf (ad-dma d) (logand (ad-feat d) 1) (ad-bcl d) (if (= bcl #xFFFF) #xFFFE bcl)
+        (setf (ad-dma d) (logand (ad-feat d) 1)
+              (ad-bcl d) (cond ((= bcl #xFFFF) #xFFFE) ((= bcl 0) (ad-bcl0 d)) (t bcl))   ; [ATA6] 8.16.46
               (ad-phase d) +ph-packet+ (ad-pos d) 0 (ad-count d) 1
               (ad-status d) (logior (logand (ad-status d) +st-drdy+) +st-drq+))))
   nil)
@@ -483,6 +485,7 @@
   (id-put d 83 #x5000) (id-put d 86 #x1000)  ; FLUSH CACHE
   (id-put d 84 #x4000) (id-put d 87 #x4000)
   (id-put d 93 (id-reset-result c d))
+  (id-put d 125 (ad-bcl0 d))                 ; the limit a limit of 0 takes (ATA-SET-BCL0)
   (id-end c d))
 
 (defun device-reset (c d)

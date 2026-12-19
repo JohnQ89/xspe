@@ -226,6 +226,7 @@
    :type (simple-array (unsigned-byte 8) (12)))
   (dma 0 :type u32)                        ; 1: the PACKET command's data by DMA
   (bcl 0 :type u32)                        ; the byte count limit
+  (bcl0 0 :type u32)                       ; IDENTIFY PACKET DEVICE word 125: the limit a limit of 0 takes, 0 none
   (sense 0 :type u32) (asc 0 :type u32) (ascq 0 :type u32)
   (ua 0 :type u32)                         ; a unit attention's ASC pending, 0 none
   (prevent 0 :type u32)                    ; 1: medium removal prevented
@@ -433,6 +434,14 @@
         (power-on d u +ata-drive+))
     (irq-update c)
     (if (or (= ok 1) (= len 0)) 1 0)))
+
+(defun ata-set-bcl0 (c u n)
+  "the drive at unit U reports N in IDENTIFY PACKET DEVICE word 125 ([ATA6] 8.16.46): a PACKET command with a byte
+   count limit of 0 then takes N as its limit; 0 (the default) aborts it. A machine's drive model, set before its
+   first command and kept across resets"
+  (declare (type ata c) (type u32 u n))
+  (setf (ad-bcl0 (dv c u)) (logand n #xFFFE))
+  nil)
 
 (defun ata-set-overlay (c u base)
   "the write overlay of the disk at unit U at BASE in the wide space (sparse: nothing taken until written); 0: writes

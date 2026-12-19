@@ -170,6 +170,9 @@ ok the ISO's last block: 1000 bytes, then zeros: 00
 ok 6.15.2.4 READ (10) past the disc: CHECK CONDITION, ILLEGAL REQUEST with ABRT (54h): 41540301
 ok its sense: 05h, LOGICAL BLOCK ADDRESS OUT OF RANGE (21h): 521
 ok 8.16.46 a limit of 0 with data: aborted at the ATA level (04h): 41040301
+ok 8.16.46 ATA-SET-BCL0: word 125 1000h: 1000
+ok 8.16.46 a limit of 0 with word 125 1000h: READ CAPACITY's 8 bytes in one block: 4802000801
+ok its end: GOOD: 40000301
 atapi: the packet command 5Ah is not described: ILLEGAL REQUEST, INVALID COMMAND OPERATION CODE; later ones counted
 ok MODE SENSE (10), not described: ILLEGAL REQUEST (54h): 41540301
 ok its sense: INVALID COMMAND OPERATION CODE (20h): 20

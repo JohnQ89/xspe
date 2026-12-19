@@ -442,7 +442,11 @@
       (declare (type u32 p) (type (signed-byte 32) n))
       (if (or (<= n 0) (= (dev.storage.ata:ata-set-drive *pa-ata0* 0 p (wrap 32 n)) 0))
           (say 0 "ps3: --bd: the disc's image cannot be opened: the drive has no disc")
-          (say 1 "ps3: --bd: the BD drive as controller 1's unit 0"))))
+          (say 1 "ps3: --bd: the BD drive as controller 1's unit 0")))
+    ;; LV1 4.84 sends each PACKET command by PIO with a byte count limit of 0 (Features 00h, LBA Mid and High
+    ;; 00h, no PRD table: seen in a run), so the PS3's drive takes a limit of 0 ([ATA6] 8.16.46). Its word 125
+    ;; value FFFEh, the largest even limit, is a guess *(unverified)*: no source gives the drive's identify data
+    (dev.storage.ata:ata-set-bcl0 *pa-ata0* 0 #xFFFE))
   (unless (= *opt-hdd* +patac-no-arg+)
     (let* ((p (stage-alloc 4096)) (n (host-arg *opt-hdd* p 4000)))
       (declare (type u32 p) (type (signed-byte 32) n))
