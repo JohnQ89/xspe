@@ -213,8 +213,12 @@
   (out "the same bit again: no packet, nothing lost" *iic-lost*)
   (phys-write (spe-p1 1 #x150) 8 1)
   (mfc-int-raise 1 2 1)
-  (out "after the bit is reset, a packet whose entry is full: counted" *iic-lost*)
-  (out "IPP1 taken" (phys-read (iic #x428) 8) (phys-read (iic #x420) 8))
+  (out "CBEHB 9.6.4.3 after the bit is reset, a packet whose entry is full: retried, held, none lost" *iic-nheld*
+       *iic-lost*)
+  (out "9.6.2.3 IPP1 taken, then the reissue: the held packet pending again, nothing held, one reissue"
+       (phys-read (iic #x428) 8) (phys-read (iic #x420) 8) *iic-nheld* *iic-reissues*)
+  (out "IPP1 taken again: no retry since, no reissue" (phys-read (iic #x428) 8) (phys-read (iic #x420) 8)
+       *iic-reissues*)
   (mfc-int-raise 2 2 2)
   (out "a masked bit: INT_Stat_class2 of SPE 2, IPP1" (phys-read (spe-p1 2 #x150) 8) (phys-read (iic #x420) 8))
   ;; IIC_IS routed by IIC_IR to thread 0 at priority 2

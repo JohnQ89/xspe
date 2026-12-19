@@ -58,9 +58,9 @@ CPL0 written FF (bits 56:60 kept): CPL0, the signal: F8 1
 a destructive read: IPP0, then CPL0, the signal, IPP0: C0000050 50 0 0
 SPE 1's mailbox interrupt: INT_Stat_class2, IPP1, the signal: 1 80027730 1
 the same bit again: no packet, nothing lost: 0
-ps3: iic: a packet of priority 3 from 77 found thread 1's entry full: the EIB's retry is not described (counted)
-after the bit is reset, a packet whose entry is full: counted: 1
-IPP1 taken: 80027730 0
+CBEHB 9.6.4.3 after the bit is reset, a packet whose entry is full: retried, held, none lost: 1 0
+9.6.2.3 IPP1 taken, then the reissue: the held packet pending again, nothing held, one reissue: 80027730 80027730 0 1
+IPP1 taken again: no retry since, no reissue: 80027730 0 1
 a masked bit: INT_Stat_class2 of SPE 2, IPP1: 2 0
 IIC_IR (bits 48:51, 56:63 kept): 20EE
 ATI in IIC_IS: IIC_IS, IPP0: 4 80010E20

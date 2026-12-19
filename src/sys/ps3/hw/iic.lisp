@@ -23,9 +23,14 @@
 ;;;; one more latch for each priority for the interrupts of its IGP
 ;;;; ([CBEHB] 9.6.2.3, 9.6.2.4). A second IGP write of a pending priority
 ;;;; changes nothing (the interrupts merge). A packet whose priority's entry
-;;;; is full gets a retry response on the EIB, and the IIC asks for it
-;;;; again after the next destructive read: the retry is not described
-;;;; here, and such a packet is named and counted *(a gap)*.
+;;;; is full gets a retry response on the EIB, and its sender holds it
+;;;; ([CBEHB] 9.6.4.3). After a destructive read of a pending port, the IIC
+;;;; sends an interrupt-reissue on the EIB when it gave a retry since its
+;;;; last reissue, whatever the priority and thread (9.6.2.3). Each sender
+;;;; then sends its held packets to this node again, and a packet that
+;;;; finds its entry full again is held again. Every sender here does the
+;;;; same, so the held packets are one table of the EIB's (IIC-HELD); a
+;;;; packet that finds that table full is named and counted *(a gap)*.
 ;;;;
 ;;;; The pending port shows the valid entry of the highest priority (the
 ;;;; lowest number): V (bit 31), T (bit 30: 1 for an IGP interrupt), the
@@ -59,19 +64,40 @@
 
 (declaim (type (simple-array u32 (2)) *iic-ext* *iic-igp* *iic-cpl*)
          (type (simple-array u32 (32)) *iic-src*)
-         (type u64 *iic-ir* *iic-is* *iic-lost*))
+         (type u64 *iic-ir* *iic-is* *iic-lost*)
+         (type (simple-array u32 (16)) *iic-held*) (type u32 *iic-nheld* *iic-retried*) (type u64 *iic-reissues*))
 (defparameter *iic-ext* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an entry of priority p
 (defparameter *iic-igp* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an IGP latch of priority p
 (defparameter *iic-src* (make-array 32 :element-type 'u32 :initial-element 0))  ; [t*16+p]: class<<8 | ISRC
 (defparameter *iic-cpl* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *iic-ir* 0)
 (defparameter *iic-is* 0)
-(defparameter *iic-lost* 0)                  ; packets that found their entry full
+(defparameter *iic-lost* 0)                  ; packets that found the held table full
+(defconstant +iic-held-max+ 16)
+(defparameter *iic-held* (make-array 16 :element-type 'u32 :initial-element 0))   ; dest<<16 | prio<<12 | class<<8 | isrc
+(defparameter *iic-nheld* 0)                 ; the packets the senders hold after a retry
+(defparameter *iic-retried* 0)               ; 1: a retry given since the last interrupt-reissue
+(defparameter *iic-reissues* 0)
 
 (defun iic-reset ()
   (dotimes (k 2) (setf (aref *iic-ext* k) 0 (aref *iic-igp* k) 0 (aref *iic-cpl* k) 0))
   (dotimes (i 32) (setf (aref *iic-src* i) 0))
-  (setq *iic-ir* 0 *iic-is* 0 *iic-lost* 0)
+  (setq *iic-ir* 0 *iic-is* 0 *iic-lost* 0 *iic-nheld* 0 *iic-retried* 0 *iic-reissues* 0)
+  nil)
+
+(defun iic-retry (dest prio class isrc)
+  "the packet's retry response: its sender holds it until the next interrupt-reissue ([CBEHB] 9.6.4.3)"
+  (declare (type u32 dest prio class isrc))
+  (setq *iic-retried* 1)
+  (if (< *iic-nheld* +iic-held-max+)
+      (progn (setf (aref *iic-held* *iic-nheld*)
+                   (logior (ash (logand dest #xFF) 16) (ash (logand prio #xF) 12) (ash (logand class 3) 8)
+                           (logand isrc #xFF)))
+             (setq *iic-nheld* (+ *iic-nheld* 1)))
+      (progn (setq *iic-lost* (+ *iic-lost* 1))
+             (when (= *iic-lost* 1)
+               (say 0 "ps3: iic: more than " (udec +iic-held-max+) " packets held after a retry: the packet from "
+                    (hex isrc 2) " is lost (counted)"))))
   nil)
 
 (defun iic-send (dest prio class isrc)
@@ -86,15 +112,25 @@
           (if (= (logand (aref *iic-ext* k) bit) 0)
               (setf (aref *iic-ext* k) (logior (aref *iic-ext* k) bit)
                     (aref *iic-src* (+ (* k 16) prio)) (logior (ash class 8) isrc))
-              (progn
-                (setq *iic-lost* (+ *iic-lost* 1))
-                (when (= *iic-lost* 1)
-                  (say 1 "ps3: iic: a packet of priority " (udec prio) " from " (hex isrc 2) " found thread "
-                       (udec k) "'s entry full: the EIB's retry is not described (counted)")))))
+              (iic-retry dest prio class isrc)))
         (progn
           (setq *iic-lost* (+ *iic-lost* 1))
           (say 1 "ps3: iic: a packet from " (hex isrc 2) " to " (hex dest 2)
                " goes outside the Cell's threads: not described (counted)"))))
+  nil)
+
+(defun iic-reissue ()
+  "the interrupt-reissue after a destructive read, when a retry was given since the last ([CBEHB] 9.6.2.3): the held
+   packets sent again, in their order"
+  (when (= *iic-retried* 1)
+    (setq *iic-retried* 0 *iic-reissues* (+ *iic-reissues* 1))
+    (let ((n *iic-nheld*))
+      (declare (type u32 n))
+      (setq *iic-nheld* 0)
+      (dotimes (i n)
+        (let ((h (aref *iic-held* i)))
+          (declare (type u32 h))
+          (iic-send (ldb (byte 8 16) h) (ldb (byte 4 12) h) (ldb (byte 2 8) h) (ldb (byte 8 0) h))))))
   nil)
 
 (defun iic-ipp (k)
@@ -121,6 +157,7 @@
             (setf (aref *iic-igp* k) (logand (aref *iic-igp* k) (lognot (ash 1 p))))
             (setf (aref *iic-ext* k) (logand (aref *iic-ext* k) (lognot (ash 1 p)))))
         (setf (aref *iic-cpl* k) (ash p 4))))
+    (iic-reissue)
     v))
 
 (defun iic-signal (k)
