@@ -22,12 +22,14 @@
 ;; and a loop that rewrites a block that a block of another line goes on into (the blocks link: the cell that
 ;; names the dropped block is emptied, or the old code runs). Then the multimedia programs: straight code of the
 ;; 128-bit instructions (*MMI-NAMES*: those that read and write both halves of their GPRs, the plans of a
-;; build's wide results, src/isel/guest-mips.lisp's MIPS-GUEST-WIDE, among them), with ADDU OR DSLL32 DSRA (a low
+;; build's 128-bit results, src/isel/front.lisp's GUEST-JOIN-WRITES, among them), with ADDU OR DSLL32 DSRA (a low
 ;; half alone) and LQ and SQ at r29 drawn among them. Each line says how many times blocks were entered
 ;; from the run loop and how many of those runs went on into another block through a link. The last line counts
 ;; the interpreter calls a block makes through the step that fetches and decodes again: none, since every word of
 ;; the programs decodes, so each call goes to its instruction's own entry (src/rec/mips.lisp,
 ;; DEFINE-MIPS-REC-STEPS), and the interpreter calls the blocks made at run time.
+;; VCALLMS and VCALLMSR, which start VU0's program before the next read of the bus, must stay outside the
+;; blocks (the R5900 model's :serial-effects): a line says so when a block holds one.
 
 (in-package :rec)
 
@@ -110,6 +112,12 @@
                                       ((member n '("RS" "RT") :test #'string=)
                                        (if (= (lcg 4) 0) 0 (1+ (lcg 25))))
                                       (t (lcg (ash 1 w)))))))))
+
+  (defun zero-word (name)
+    "the word of the R5900's instruction NAME with each field 0"
+    (apply #'isa-encode 'isa.mips::r5900 name
+           (loop for (f nil nil) in (insn-fields (find-insn 'isa.mips::r5900 name))
+                 append (list (intern (symbol-name f) :keyword) 0))))
 
   (defun program-org (k)
     "the virtual address of program K: kseg0 for every third, else the user's segment"
@@ -401,7 +409,13 @@
               (host-write-hex (aref *was* i) 16) (host-write-string "/") (host-write-hex (aref *got* i) 16)))))
     (host-newline)))
 
+(defmacro vu0-starts-outside-p ()
+  "are VCALLMS and VCALLMSR outside the blocks (REC-OUTSIDE-P)?"
+  `(and (rec-outside-p ,(zero-word 'isa.mips::vcallms)) (rec-outside-p ,(zero-word 'isa.mips::vcallmsr))))
+
 (define-entry main "main" ()
+  (unless (vu0-starts-outside-p)
+    (host-write-string "VCALLMS or VCALLMSR held by a block, not stepped by the run loop") (host-newline))
   (dotimes (k +nprogs+)
     (host-write-string "prog ") (host-write-dec k)
     (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (* k +rlen+) +rlen+ k))
