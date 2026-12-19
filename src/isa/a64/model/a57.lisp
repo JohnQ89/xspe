@@ -48,6 +48,18 @@
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 49152 :l1i-ways 3 :l1d-size 32768 :l1d-ways 2
   :load-use-latency 4 :loop-buffer-size 16 :mispredict 14 :taken-branch-penalty 1
+  ;; Cortex-A57 SOG Table 3-1: 3-wide decode/dispatch, 8 execution pipes (crypto on F0, permute on F1).
+  :ports ("B" "I0" "I1" "M" "L" "S" "F0" "F1")
+  :pipe-width 3 :pipe-queue 12 :macro-fusion t
+  :port-classes ((:alu 1 0.5 1 ("I0" "I1"))
+                 (:cmp 1 0.5 1 ("I0" "I1") :fusible :branch)
+                 (:load 4 1 1 ("L"))
+                 (:store 1 1 1 ("S"))
+                 (:vec-alu 2 0.5 1 ("F0" "F1"))
+                 (:vec-shuffle 3 1 1 ("F1"))
+                 (:crypto-round 3 1 1 ("F0"))
+                 (:branch 1 1 1 ("B"))
+                 (:serialize 20 20 8 ("I0" "I1" "M" "B") :serializing t))
   :features (:el2 :el3 :mmu)
   :midr #x411FD071
   :revidr 0

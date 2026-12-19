@@ -498,7 +498,16 @@
 
   (defun loop-port-cycles (model port-ops k)
     "Execution-port contention lower bound in cycles across K lanes.
-     Each entry of PORT-OPS is (ports-string rtp-per-lane) against MODEL's :ports."
+     Each entry of PORT-OPS is (ports-string rtp-per-lane) against MODEL's :ports.
+     Delegates to PORT-BOTTLENECK-CYCLES (exact Hall/LP subset solver) when loaded."
+    (when (and port-ops (fboundp 'port-bottleneck-cycles))
+      (let ((ops nil))
+        (dolist (op port-ops)
+          (when (and (consp op) (stringp (first op)) (numberp (second op)))
+            (push (list :ports (first op) :rtp (* k (float (second op) 1.0d0)) :uops 0) ops)))
+        (when ops
+          (return-from loop-port-cycles
+            (or (funcall 'port-bottleneck-cycles model (nreverse ops) :fuse nil) 0.0d0)))))
     (let* ((all-ports (getf (find-model model) :ports))
            (groups nil)
            (best 0.0))
@@ -553,8 +562,11 @@
                         (loop-excess-lines data (model-prop model :l1d-size)
                                            (model-prop model :l1d-line))))
              (decoded (model-prop model :uop-cache-size))
+             (br-uops (if (getf kernel :cmp-branch-backedge)
+                          (if (model-prop model :macro-fusion) 1 2)
+                          (getf kernel :branch-uops 1)))
              (uops (+ (* k (getf kernel :uops 0)) (getf kernel :fixed-uops 0)
-                      (if (plusp branch) (getf kernel :branch-uops 1) 0)))
+                      (if (plusp branch) br-uops 0)))
              ;; A loop buffer replays only complete loops. Otherwise estimate
              ;; decode work beyond the resident cache at the issue rate.
              (buffer (model-prop model :loop-buffer-size))
@@ -566,21 +578,42 @@
                            (+ (model-prop model :taken-branch-penalty)
                               (* (getf kernel :mispredict-rate 0) (model-prop model :mispredict))
                               (if bad (model-prop model :branch-align-penalty) 0))))
-             ;; Overlap independent chains until execution throughput or port pressure saturates.
-             (port-cyc (loop-port-cycles model (getf kernel :port-ops) k))
-             (work (max (* (getf kernel :ops 1) (max (getf kernel :latency) (* k (getf kernel :rtp))))
-                        port-cyc))
+             ;; Overlap independent chains until execution throughput, port pressure, or pipeline stalls saturate.
+             (base-work (when (and (getf kernel :latency) (getf kernel :rtp))
+                          (* (getf kernel :ops 1) (max (getf kernel :latency) (* k (getf kernel :rtp))))))
+             (work (cond
+                     ((and (fboundp 'loop-port-work-cycles)
+                           (or (getf kernel :stages)
+                               (and (getf kernel :port-ops)
+                                    (not (and (consp (first (getf kernel :port-ops)))
+                                              (stringp (first (first (getf kernel :port-ops)))))))))
+                      (let* ((mkey (and *loop-work-memo* (cons kernel k)))
+                             (pw (if mkey
+                                     (multiple-value-bind (hit ok) (gethash mkey *loop-work-memo*)
+                                       (if ok hit
+                                           (setf (gethash mkey *loop-work-memo*)
+                                                 (funcall 'loop-port-work-cycles model kernel k))))
+                                     (funcall 'loop-port-work-cycles model kernel k))))
+                        (and pw (if base-work (max base-work pw) pw))))
+                     (t
+                      (let ((port-cyc (loop-port-cycles model (getf kernel :port-ops) k)))
+                        (max (or base-work 0) port-cyc)))))
              (items (* k (getf kernel :items-per-lane 1))))
-        (/ (+ work decode backedge
-              (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
-           (float items)))))
+        (when work
+          (/ (+ work decode backedge
+                (* misses (getf props :refill-cycles (model-prop model :load-use-latency))))
+             (float items))))))
+
+  (defvar *loop-work-memo* nil
+    "Per-CHOOSE-LOOP-PLAN memo table ((kernel . k) -> work) so padding sweeps do not recompute pipeline schedules.")
 
   (defun choose-loop-plan (model kernels)
     "Return width, entry padding in bytes, strategy and cost. Supply legal kernels
      in preference order. :max-pad and :pad-step bound legal entry padding.
      Ties prefer smaller widths then less padding. NIL if none fit."
     (let ((best nil) (width nil) (padding nil) (strategy nil)
-          (window (model-prop model :branch-align-window)))
+          (window (model-prop model :branch-align-window))
+          (*loop-work-memo* (make-hash-table :test 'equal)))
       (dolist (k '(1 2 4 8 16))
         (dolist (kernel kernels)
           (let ((step (getf kernel :pad-step 1)))

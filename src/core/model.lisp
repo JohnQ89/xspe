@@ -129,6 +129,9 @@
       (if (eq v :none)
           (case key
             ((:l1i-line :l1d-line) (getf props :cache-line 0))
+            (:pipe-width (getf props :dispatch 0))
+            (:pipe-queue (getf props :sched 0))
+            ((:ports :port-caps :port-classes :macro-fusion) nil)
             ((:l1i-size :l1d-size :l1i-ways :l1d-ways :load-use-latency
               :uop-cache-size :loop-buffer-size :mispredict :taken-branch-penalty
               :branch-align-window :branch-align-penalty) 0)

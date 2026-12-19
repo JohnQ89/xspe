@@ -49,6 +49,20 @@
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
+  ;; Cortex-X4 prime execution ports: 6 int ALU, 3 load, 2 store, 2 branch, 4 ASIMD (2 with crypto/permute).
+  :ports ("B" "I" "M" "L" "S" "V0" "V1" "V2" "V3")
+  :port-caps (("B" . 2) ("I" . 6) ("M" . 2) ("L" . 3) ("S" . 2)
+              ("V0" . 1) ("V1" . 1) ("V2" . 1) ("V3" . 1))
+  :pipe-width 8 :pipe-queue 32 :macro-fusion t
+  :port-classes ((:alu 1 0.17 1 ("I"))
+                 (:cmp 1 0.17 1 ("I") :fusible :branch)
+                 (:load 4 0.33 1 ("L"))
+                 (:store 1 0.5 1 ("S"))
+                 (:vec-alu 2 0.25 1 ("V0" "V1" "V2" "V3"))
+                 (:vec-shuffle 2 0.5 1 ("V0" "V1"))
+                 (:crypto-round 2 0.5 1 ("V0" "V1"))
+                 (:branch 1 0.5 1 ("B"))
+                 (:serialize 20 20 8 ("I" "M") :serializing t))
   :features (:fp16 :lse :rdm :jscvt :rcpc :rcpc2 :dotprod :flagm :frintts :pauth :bti :dgh :bf16
                   :sve :sve2 :i8mm :mte)
   :hwcap #xefffffff

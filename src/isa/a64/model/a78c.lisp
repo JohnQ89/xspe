@@ -55,5 +55,17 @@
   :ctr-layout (:vector-budget 20 :gpr-budget 8 :branch-bytes 4 :pad-step 4 :lane-overhead 8)
   :cache-line 64 :l1i-size 65536 :l1i-ways 4 :l1d-size 65536 :l1d-ways 4
   :uop-cache-size 1536 :load-use-latency 4 :mispredict 10 :taken-branch-penalty 1
+  ;; Cortex-A78 SOG Section 4: 6-wide MOP-cache dispatch, dual load/store/branch/ASIMD+crypto pipes.
+  :ports ("B0" "B1" "I0" "I1" "I2" "M" "L0" "L1" "S0" "S1" "V0" "V1")
+  :pipe-width 6 :pipe-queue 24 :macro-fusion t
+  :port-classes ((:alu 1 0.25 1 ("I0" "I1" "I2" "M"))
+                 (:cmp 1 0.25 1 ("I0" "I1" "I2" "M") :fusible :branch)
+                 (:load 4 0.5 1 ("L0" "L1"))
+                 (:store 1 0.5 1 ("S0" "S1"))
+                 (:vec-alu 2 0.5 1 ("V0" "V1"))
+                 (:vec-shuffle 2 0.5 1 ("V0" "V1"))
+                 (:crypto-round 2 0.5 1 ("V0" "V1"))
+                 (:branch 1 0.5 1 ("B0" "B1"))
+                 (:serialize 20 20 8 ("I0" "I1" "I2" "M") :serializing t))
   :features (:lor :rcpc :rcpc2 :lse :rdm :dotprod :fp16 :flagm :ras :pauth :pauth2 :qarma5)
   :va-bits 39)

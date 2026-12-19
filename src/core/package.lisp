@@ -66,6 +66,10 @@
     #:defcostkinds #:*cost-kinds* #:cost-kind-units #:defvkcost #:defapicall #:*api-call-fields* #:*api-calls* #:register-api-call #:api-call-props #:costm-commands #:cost-command-groups #:cost-fit-price #:cost-command-price
     #:*driver-bans* #:driver-banned #:driver-ban
     #:*cost-sem-kinds* #:cost-sem-kinds #:cost-sem-entry #:generic-cpu #:generic-gpu
+    ;; per-port pressure, macro-fusion and pipeline-interleaving cost model (portcost.lisp)
+    #:model-port-caps #:model-port-op #:macro-fuse-ops #:gate-sequence-cost
+    #:port-bottleneck-cycles #:expand-pipeline-lanes #:pipeline-schedule-order
+    #:pipeline-simulate #:pipeline-stall-cycles #:loop-port-work-cycles
     #:copy-gfx-field #:gff-group #:gff-name #:gff-slot #:gff-type #:gff-index #:gff-count #:gff-binding #:gff-event #:gff-part #:gff-default #:gfx-field #:gfx-field-p #:gfx-lisp-type #:gfx-slot-spec #:gfx-sym #:make-gfx-field
     #:gfx-same #:gfx-place-get #:gfx-changes-at #:gfx-deps #:gfx-bit-fields #:gfx-solve-monotone #:gfx-solve-word
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128 #:v256 #:v512

@@ -1,0 +1,29 @@
+GATE :ZNVER4 cached-uops=2 fused=1 cached-cyc=5 probe-cyc=46
+GATE :ZNVER5 cached-uops=2 fused=1 cached-cyc=5 probe-cyc=37
+GATE :SKL cached-uops=2 fused=1 cached-cyc=6 probe-cyc=26
+GATE :CORE2 cached-uops=2 fused=1 cached-cyc=3 probe-cyc=41
+GATE :A57 cached-uops=2 fused=1 cached-cyc=5 probe-cyc=21
+GATE :A78C cached-uops=2 fused=1 cached-cyc=5 probe-cyc=21
+GATE :G4 cached-uops=2 fused=1 cached-cyc=5 probe-cyc=21
+VEC-PIPE :ZNVER4 k=8 naive=42 inter=27 saved=15 stall-red=15 port=14.00 fused=1
+VEC-PIPE :ZNVER5 k=8 naive=38 inter=28 saved=10 stall-red=10 port=14.00 fused=1
+VEC-PIPE :SKL k=8 naive=52 inter=33 saved=19 stall-red=19 port=18.67 fused=1
+VEC-PIPE :CORE2 k=8 naive=65 inter=50 saved=15 stall-red=15 port=35.33 fused=1
+VEC-PIPE :A57 k=8 naive=78 inter=39 saved=39 stall-red=39 port=28.00 fused=1
+VEC-PIPE :A78C k=8 naive=52 inter=35 saved=17 stall-red=17 port=28.00 fused=1
+VEC-PIPE :G4 k=8 naive=43 inter=28 saved=15 stall-red=15 port=14.00 fused=1
+CRYPTO-PIPE :ZNVER4 k=8 naive=52 inter=35 saved=17 stall-red=17 port=24.00 fused=1
+CRYPTO-PIPE :ZNVER5 k=8 naive=47 inter=34 saved=13 stall-red=13 port=24.00 fused=1
+CRYPTO-PIPE :SKL k=8 naive=66 inter=58 saved=8 stall-red=8 port=48.00 fused=1
+CRYPTO-PIPE :A57 k=8 naive=80 inter=58 saved=22 stall-red=22 port=48.00 fused=1
+CRYPTO-PIPE :A78C k=8 naive=41 inter=34 saved=7 stall-red=7 port=28.00 fused=1
+CRYPTO-PIPE :G4 k=8 naive=38 inter=34 saved=4 stall-red=4 port=28.00 fused=1
+PLAN-VEC :ZNVER4 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=350 naive-x100=538
+PLAN-VEC :ZNVER5 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=362 naive-x100=488
+PLAN-VEC :SKL strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=425 naive-x100=662
+PLAN-VEC :CORE2 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=638 naive-x100=825
+PLAN-VEC :A57 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=500 naive-x100=988
+PLAN-VEC :A78C strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=450 naive-x100=662
+PLAN-VEC :G4 strat=:VEC-INTERLEAVED k=8 pad=0 cost-x100=362 naive-x100=550
+portcost ok
+[exit 0]
