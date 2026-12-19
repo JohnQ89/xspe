@@ -68,6 +68,14 @@
           (setf (aref (ppu-slb-e cpu) i) (logand e (lognot (ash 1 27))))))))
   nil)
 
+;; slbia: every entry but entry 0 loses its V; its other fields are left as they are (the manual makes them
+;; undefined) ([PEM64] slbia: "for each SLB entry except SLB entry 0 SLBE[V] <- 0")
+(defun slb64-invalidate-all (cpu)
+  (declare (type ppu cpu))
+  (loop for i from 1 below 64
+        do (setf (aref (ppu-slb-e cpu) i) (logand (aref (ppu-slb-e cpu) i) (lognot (ash 1 27)))))
+  nil)
+
 ;; slbmfee and slbmfev: the entry's ESID word and VSID word, RB's index
 (defun slb64-esid-word (cpu rb)
   (declare (type ppu cpu) (type (unsigned-byte 64) rb))

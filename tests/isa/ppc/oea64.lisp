@@ -104,6 +104,14 @@
   (expect "slbmte: entry 3's ESID" (aref (ppu-slb-e cpu) 3) #x18000000)
   (expect "slbmte: entry 3's VSID" (aref (ppu-slb-v cpu) 3) #x55100))
 
+;; slbia ([PEM64] slbia): every entry but entry 0 loses V (bit 27 of the ESID word, LSB-0); entry 0 is kept.
+;; Entry 0 is ESID #x2 with V (RB #x28000000), entry 3 ESID #x1 with V (RB #x18000003)
+(let ((cpu (run-hv '((lis 3 5) (ori 3 3 #x5100) (lis 4 #x2800) (slbmte 3 4)
+                     (lis 4 #x1800) (ori 4 4 3) (slbmte 3 4) (slbia))
+                   nil)))
+  (expect "slbia: entry 0 kept" (aref (ppu-slb-e cpu) 0) #x28000000)
+  (expect "slbia: entry 3's V cleared" (aref (ppu-slb-e cpu) 3) #x10000000))
+
 ;;; translation (4.4, 4.5, 4.10), called directly: a page table at #x100000 (SDR1 HTABORG, HTABSIZE 0:
 ;;; 256 KB of 2048 PTEGs), segment 0 (VSID #x42, 4 KB pages), segment 1 (VSID #x55, large pages)
 

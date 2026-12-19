@@ -167,17 +167,35 @@ they belong to.
   36) and the timers (6.2 to 6.4). The RMLS value table (1.7.1) is not in this
   text: slb.lisp refuses it. The program interrupt's SRR1 bits (5.5.9) and the
   DSISR bits (5.5.3) are read from the page layout (pdftotext -layout).
-- **[CBEREG]** IBM. *Cell Broadband Engine Registers*, v1.5 (02 April 2007)
-  (`CBE_Public_Registers.v1_5.02APR2007.pdf`). The Cell's HID0, HID1, HID4, HID5,
-  HID6, TSCR, TTR, CTRL, the large page sizes selected by HID6, the PVR family,
-  and the SPR numbers of oea64.lisp marked *(unverified)*. PDF SHA-256: not
-  computed: the file was not in ~/sh0inx/data/manuals on 2026-12-19 (it was
-  downloading). Until it is local, every Cell register fact is *(unverified)*.
-- **[CBEARCH]** IBM. *Cell Broadband Engine Architecture*, v1.01 (3 October
-  2006) (`CBEA_v1.01_3Oct2006.pdf`). The Cell's interrupt vectors beyond Book
-  III (for example 0xF20, VMX unavailable) and the PPE's implementation notes.
-  PDF SHA-256: not computed, the file was not local on 2026-12-19; those facts
-  are *(unverified)* until it is.
+- **[CBEREG]** IBM, Sony, Toshiba. *Cell Broadband Engine Registers*,
+  Version 1.51, September 18, 2007 (`CellBE_Registers_v1.51_18SEP2007.pdf`, PDF
+  SHA-256 `d40cd73f20389384f7dd865a392612c7ba96b7f47d748f4c985201629ede216d`,
+  from the user's local copy in PS3-OpenCLIT). The Cell's MMIO memory map
+  (1.3, Table 1-3: BE_MMIO_Base and each unit's offsets), the PPE privilege
+  area (Table 2-1: L2, CIU, NCU, BIU registers) and each unit's registers. Its
+  SPR facts (HID0 to HID6, TSCR, TTR, CTRL) are read where oea64.lisp cites it.
+- **[CBEARCH]** IBM, Sony, Toshiba. *Cell Broadband Engine Architecture*,
+  Version 1.02, October 11, 2007 (`CBEA_v1.02_11Oct2007_pub.pdf`, PDF SHA-256
+  `01650b0822955b83e214ec4702941fc4ab9f869162cbc73f3560665bfb1e543e`, the
+  user's local copy). The Cell's interrupt vectors beyond Book III and the
+  PPE's implementation notes.
+- **[CBEHB]** IBM, Sony, Toshiba. *Cell Broadband Engine Programming
+  Handbook*, Version 1.12, April 3, 2009
+  (`CellBE_Handbook_v1.12_3Apr09_pub.pdf`, PDF SHA-256
+  `d6d00133ad23da42595738f96f58bfdbc869147ded5a00fed85cbc34f06cd5bc`, the
+  user's local copy). The PPE's threads, the units' behaviour.
+- **[CELLBOOT]** mas and xorloser, *CellBE Secure Boot Process*, 2011
+  (`CellBEBootprocess.pdf`, PDF SHA-256
+  `e928f9bdd7807fdad2ab5c70c3354ab91a57718ca1c06f0c22fb69d8b583ba6d`, the
+  user's local copy). The PS3's boot chain: lv0ldr in an isolated SPU
+  decrypts LV0 to XDR and starts the PPU at 0x100; metldr and lv1ldr then
+  load LV1 (src/sys/ps3/hw/boot.lisp).
+- **[PEM64]** IBM. *PowerPC Microprocessor Family: The Programming
+  Environments Manual for 64-bit Microprocessors*, Version 3.0, July 15, 2005
+  (`pem_64bit_v3.0.2005jul15.pdf`, PDF SHA-256
+  `814421029b47410a4d2762c7f39f0a1325640c111110b85f148cb255b297c1dd`, the
+  user's local copy). slbia's page (src/isa/ppc/oea64.lisp), where the
+  [PPCISA-B3] text has no page for it.
 - **[RFC9669]** IETF, *BPF Instruction Set Architecture (ISA), v1.0*,
   RFC 9669, October 2024, sections 3–5. IETF Trust terms.
   https://www.rfc-editor.org/rfc/rfc9669.html

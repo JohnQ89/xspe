@@ -24,6 +24,8 @@ ok slbmfee: ESID word with V
 ok slbmfev: VSID word
 ok slbmte: entry 3's ESID
 ok slbmte: entry 3's VSID
+ok slbia: entry 0 kept
+ok slbia: entry 3's V cleared
 ok 4K page load
 ok 4K page: R bit set by the load
 ok 4K page: C bit clear after a load

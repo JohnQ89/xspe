@@ -245,14 +245,19 @@
 
 ;;; the SPR moves (branch.lisp's mfspr and mtspr bodies under :oea64)
 
+;; an SPR the PPE does not implement: a move to it is a no-op and a move from it reads 0 ([CBEREG] Table 12-1,
+;; note 6: "Writes using move-to instructions to unimplemented SPRs are treated as nop instructions", "Reads
+;; ... from unimplemented SPRs cause zeros to be written back"), privilege checked first by its number's bit 4
 (defmacro oea64-mfspr ()
-  `(cond ((not (spr64-known-p n)) (raise :illegal))
+  `(cond ((and (not (spr64-known-p n)) (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
+         ((not (spr64-known-p n)) (set-reg gpr rt 0))
          ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
          ((and (= (msr64-bit +msr-hv+) 0) (spr64-hyp-p n)) (raise :privileged))
          (t (set-reg gpr rt (oea64-spr-value n)))))
 
 (defmacro oea64-mtspr ()
-  `(cond ((not (spr64-known-p n)) (raise :illegal))
+  `(cond ((and (not (spr64-known-p n)) (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
+         ((not (spr64-known-p n)) nil)
          ((and (= (msr64-bit +msr-pr+) 1) (= (logand n #x10) #x10)) (raise :privileged))
          ((and (= (msr64-bit +msr-hv+) 0) (spr64-hyp-p n)) (raise :privileged))
          ((not (or (spr64-user-write-p n) (= (logand n #x10) #x10))) (raise :illegal))
@@ -335,6 +340,10 @@
 (defppu slbie ((31 6) "..... ..... rb:5" (434 10) ".") (:asm "slbie" rb) (:feature :oea64)
   (:doc "SLB Invalidate Entry")
   (if (= (msr64-bit +msr-pr+) 1) (raise :privileged) (slb64-invalidate cpu (reg gpr rb))))
+
+(defppu slbia ((31 6) "..... ..... ....." (498 10) ".") (:asm "slbia") (:feature :oea64)
+  (:doc "SLB Invalidate All")
+  (if (= (msr64-bit +msr-pr+) 1) (raise :privileged) (slb64-invalidate-all cpu)))
 
 (defppu slbmfee ((31 6) "rt:5 ..... rb:5" (915 10) ".") (:asm "slbmfee" rt rb) (:feature :oea64)
   (:doc "SLB Move From Entry ESID")
