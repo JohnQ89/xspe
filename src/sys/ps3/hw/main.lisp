@@ -46,6 +46,7 @@
   (let ((r (load-lv0)))
     (declare (type s32 r))
     (unless (= r 0) (return-from machine-boot r)))
+  (lv0ldr-handoff)
   (cpu-reset)
   (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
   (say 1 "ps3: lle, LV0 placed; thread 0 at the system reset vector")

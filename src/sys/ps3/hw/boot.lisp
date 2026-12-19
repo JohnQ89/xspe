@@ -68,4 +68,18 @@
          0))))
 
 (def-image-loader load-lv0 *opt-lv0* "LV0's ELF")
+
+;; what lv0ldr leaves below LV0's code, at real address 0. LV0's boot path (0x0800A6B8) reads the word at 0
+;; and, when it is above 0x4FF, takes byte 4 as the syscon protocol: 1 is the only one its send path
+;; takes (0x0800BC6C returns -8 for any other, and LV0 then stops at "write_init_msg fail -8"). LV0's own
+;; segment holds zeros there, and nothing in LV0 writes it, so the loader before it does. The values are
+;; the smallest that LV0 accepts *(our reading of Rebug 4.84.2's LV0; what the word means, and what the
+;; console's loader puts there, is not known: unverified)*.
+(defconstant +lv0ldr-word+ #x500)
+(defconstant +syscon-protocol+ 1)
+
+(defun lv0ldr-handoff ()
+  (phys-write 0 4 +lv0ldr-word+)
+  (phys-write 4 1 +syscon-protocol+)
+  nil)
 (def-image-loader load-lv1 *opt-lv1* "LV1's ELF")
