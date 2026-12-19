@@ -10,6 +10,16 @@ The run starts where it leaves LV0 (`boot.lisp`, [CELLBOOT]): `--lv0 FILE` names
 system reset vector (0x100) in hypervisor real mode. LV0 builds LV1's parameter table from the hardware, then
 starts lv1ldr in an isolated SPU: `--lv1 FILE` names LV1's ELF for that boundary.
 
+The machine's modes are on its page ([../README.md](../README.md)). The lle build's own options:
+
+<!-- options -->
+| Option | Default | |
+|---|---|---|
+| `--lv0 FILE` | none: needed | LV0, the first PPU program, as an ELF (the firmware's `lv0`, decrypted) |
+| `--lv1 FILE` | none: the run stops at lv1ldr | LV1, the hypervisor, as an ELF (the firmware's `lv1.self`, decrypted): what lv1ldr places when LV0 asks |
+| `--flash FILE` | none: the image is built from `--ros` | the NOR flash's image: a 16 MiB dump of the console |
+| `--ros FILE` | none | the CORE_OS package's decrypted payload, to build the flash's image when `--flash` is not given |
+
 | File | What it describes |
 | --- | --- |
 | `params.lisp` | the clocks (PPU 3.2 GHz, time base 79.8 MHz) and XDR's size |

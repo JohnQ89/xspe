@@ -135,6 +135,17 @@ RUNNER = {
                                 '    ${CMAKE_CURRENT_LIST_DIR}/../aa/main.lisp)\n',
     'src/sys/dd/README.md': '# dd\n\nIts options are aa\'s.\n\n<!-- modes -->\nModes: `hle`.\n',
 }
+# a machine that runs its own main.lisp and, in one mode, another folder's (as the PS3's lle runs
+# src/sys/ps3/hw/main.lisp): the folder's page has its options, the machine's page the modes
+PART = {
+    'src/sys/ee/main.lisp': '(define-machine-options "IMAGE: a disc")\n',
+    'src/sys/ee/machine.cmake': 'set(XSPE_MACHINE_MODES hle)\nset(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)\n'
+                                'list(APPEND XSPE_MACHINE_MODES lle)\nif(XSPE_MODE STREQUAL "lle")\n'
+                                '    set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/hw/main.lisp)\nendif()\n',
+    'src/sys/ee/README.md': '# ee\n\n<!-- modes -->\nModes: `hle`, `lle`.\n',
+    'src/sys/ee/hw/main.lisp': '(define-machine-options "IMAGE: a disc"\n  (:path "--rom" *opt-rom* "FILE" "the ROM"))\n',
+    'src/sys/ee/hw/README.md': '# ee hw\n\n<!-- options -->\n| Option | Default | |\n|---|---|---|\n| `--rom FILE` | none | the ROM |\n',
+}
 # a shared option a build may leave out: refused there with its words (src/run/cli.lisp's :refuse), its row in
 # docs/run.md all the same
 REFUSES = {
@@ -224,6 +235,17 @@ CASES = [
         '',
     ),
     ('a machine that runs another\'s main.lisp', RUNNER, ''),
+    ('a machine that runs its own main.lisp, and another folder\'s in one mode', PART, ''),
+    (
+        'a mode\'s main.lisp folder: its page without the table of its options',
+        {**PART, 'src/sys/ee/hw/README.md': '# ee hw\n'},
+        'src/sys/ee/hw/README.md: no table under <!-- options --> for the 1 options src/sys/ee/hw/main.lisp declares (--rom)',
+    ),
+    (
+        'a mode added by list(APPEND), and the page without it',
+        {**PART, 'src/sys/ee/README.md': '# ee\n\n<!-- modes -->\nModes: `hle`.\n'},
+        'src/sys/ee/README.md:4: the line under <!-- modes --> says hle, and src/sys/ee/machine.cmake sets hle, lle (the first is the default)',
+    ),
     (
         'a machine that runs another\'s main.lisp, its page without modes',
         {**RUNNER, 'src/sys/dd/README.md': '# dd\n'},

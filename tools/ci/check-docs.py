@@ -19,8 +19,10 @@ so a new machine is held from the commit that adds it.
   <!-- settings -->, whose header starts | Variable | Option |, with a row for each and no other, and the option
   that sets it; --help's option of a setting has its row there
 - modes: a machine's page has the marker line <!-- modes --> and under it a line with the machine's modes in
-  code spans, as its src/sys/<machine>/machine.cmake sets them (XSPE_MACHINE_MODES, in its order; hle when it
-  sets none)
+  code spans, as its src/sys/<machine>/machine.cmake sets them (XSPE_MACHINE_MODES, in its order, then each
+  list(APPEND XSPE_MACHINE_MODES ...); hle when it sets none). A machine whose machine.cmake names its own
+  main.lisp and, for a mode, another folder's (the PS3's lle runs src/sys/ps3/hw/main.lisp) runs its own: that
+  folder is a part of the machine, its page has the table of its options and the machine's page the modes
 - words: what a run says first (its CPU, time and scheduler) is said in the same words by src/run/machine.lisp and
   docs/run.md
 - mentions: in docs/run.md, README.md, docs/tests.md and the machines' READMEs, an option on a line of a code
@@ -145,6 +147,7 @@ ENV_STR = re.compile(r'"([A-Z0-9_]+)"')
 OPTION_WORD = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*')
 MARKER = re.compile(r'^<!--\s*(options|settings|modes)\s*-->\s*$')
 MODES_SET = re.compile(r'^\s*set\(XSPE_MACHINE_MODES\s+([a-z ]+)\)', re.M)
+MODES_ADD = re.compile(r'^\s*list\(APPEND\s+XSPE_MACHINE_MODES\s+([a-z ]+)\)', re.M)
 # the files a machine's binary is made from, its main.lisp among them (src/sys/<machine>/machine.cmake)
 MAIN_SET = re.compile(r'^\s*set\(XSPE_MACHINE_MAIN\s([^)]*)\)', re.M)
 LIST_DIR = '${CMAKE_CURRENT_LIST_DIR}/'
@@ -572,6 +575,7 @@ def machines(root, decl, failures):
     for cmake in in_order(cmakes):
         mrel = cmake.parent.relative_to(sys_dir).as_posix()
         text = cmake.read_text(encoding='utf-8')
+        own = False
         for m in MAIN_SET.finditer(text):
             for word in m.group(1).split():
                 if not (word.startswith(LIST_DIR) and word.endswith('/main.lisp')):
@@ -588,7 +592,36 @@ def machines(root, decl, failures):
                         f'XSPE_MACHINE_MAIN names {word}, and there is no such main.lisp under src/sys',
                     )
                     continue
+                own = own or owner_rel == mrel
                 out[mrel] = owner_rel
+        if own:
+            out[mrel] = mrel  # the other mains it names are its modes' (parts())
+    return out
+
+
+def parts(root, decl):
+    """{folder: machine}: the folders whose main.lisp a machine runs in one of its modes, beside its own
+    (XSPE_MACHINE_MAIN names both): the machine's page has the modes, the folder's page its options"""
+    out = {}
+    sys_dir = (root / 'src/sys').resolve()
+    if not sys_dir.is_dir():
+        return out
+    cmakes = list(sys_dir.glob('*/machine.cmake')) + list(sys_dir.glob('*/*/machine.cmake'))
+    for cmake in in_order(cmakes):
+        mrel = cmake.parent.relative_to(sys_dir).as_posix()
+        named = []
+        for m in MAIN_SET.finditer(cmake.read_text(encoding='utf-8')):
+            for word in m.group(1).split():
+                if word.startswith(LIST_DIR) and word.endswith('/main.lisp'):
+                    main = (cmake.parent / word[len(LIST_DIR):]).resolve()
+                    try:
+                        named.append(main.parent.relative_to(sys_dir).as_posix())
+                    except ValueError:
+                        pass
+        if mrel in named:
+            for n in named:
+                if n != mrel and n in decl:
+                    out[n] = mrel
     return out
 
 
@@ -770,7 +803,7 @@ def check_page(root, name, decl, failures):
             f'no table under <!-- settings --> for the {len(d.settings)} settings {file} declares '
             f'({", ".join("KIT_" + n for n in sorted(d.settings))})',
         )
-    if name != 'shared':
+    if name != 'shared' and name not in parts(root, decl):
         check_modes(root, name, found, failures)
     return set(options), set(settings), setting_options
 
@@ -778,8 +811,11 @@ def check_page(root, name, decl, failures):
 def check_modes(root, name, found, failures):
     """a machine's page shows its modes as its machine.cmake sets them; found: check_page's markers of the page"""
     doc, cmake = page(name), f'src/sys/{name}/machine.cmake'
-    m = MODES_SET.search((root / cmake).read_text(encoding='utf-8')) if (root / cmake).is_file() else None
+    text = (root / cmake).read_text(encoding='utf-8') if (root / cmake).is_file() else ''
+    m = MODES_SET.search(text)
     modes = m.group(1).split() if m else ['hle']
+    for add in MODES_ADD.finditer(text):
+        modes += add.group(1).split()
     shown = ', '.join(f'`{x}`' for x in modes)
     if 'modes' not in found:
         failures.add(doc, 0, f'no line under <!-- modes --> with the machine\'s modes, as {cmake} sets them ({shown})')
