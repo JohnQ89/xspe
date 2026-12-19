@@ -282,7 +282,11 @@
   (isa.ppc::std      :rs 10 :ra 6 :ds 8)
   (isa.ppc::ld       :rt 12 :ra 6 :ds 8))
 
-;; PPU newly native scalar integer (carry/CR/divd/srad/srawi), fsel, and VMX shifts/gathers/FP
+;; PPU newly native scalar integer (carry/CR/divd/srad/srawi), fsel, and VMX shifts/gathers/FP. vaddfp,
+;; vsubfp, vmaddfp, vnmsubfp and vctsxs are not here: the auto pair proves each plan, and their A64 plans
+;; are refuted (the first four: the VMX takes the first NaN of vA, vB, vC and flushes NJ's denormals after
+;; rounding, src/isa/ppc/vmx.lisp; A64's FADD and FMLA take the first signalling NaN and flush before it,
+;; src/isa/a64/fp.lisp) or uncovered (vctsxs: no A64 tile writes VSCR.SAT), so they stay in the interpreter
 (def-ppu-prog *ppu-new*
   (isa.ppc::addic.   :rt 10 :ra 1 :si 123)
   (isa.ppc::adde     :rt 11 :ra 1 :rb 2 :oe 0 :rc 0)
@@ -305,16 +309,11 @@
   (isa.ppc::vslo     :vd 15 :va 1 :vb 3)
   (isa.ppc::vsro     :vd 16 :va 1 :vb 3)
   (isa.ppc::vspltw   :vd 17 :vb 1 :uimm 2)
-  (isa.ppc::vaddfp   :vd 18 :va 4 :vb 5)
-  (isa.ppc::vsubfp   :vd 19 :va 4 :vb 5)
-  (isa.ppc::vmaddfp  :vd 20 :va 4 :vc 5 :vb 6)
-  (isa.ppc::vnmsubfp :vd 21 :va 4 :vc 5 :vb 6)
   (isa.ppc::vmaxfp   :vd 22 :va 4 :vb 5)
   (isa.ppc::vminfp   :vd 23 :va 4 :vb 5)
   (isa.ppc::vrfin    :vd 24 :vb 4)
   (isa.ppc::vrfiz    :vd 25 :vb 5)
-  (isa.ppc::vcfux    :vd 26 :vb 1 :uimm 3)
-  (isa.ppc::vctsxs   :vd 27 :vb 4 :uimm 2))
+  (isa.ppc::vcfux    :vd 26 :vb 1 :uimm 3))
 
 ;;; ---- Runtime A64 execution harness (static subset) ---------------------------------------------
 
@@ -657,7 +656,7 @@
              ("spu-qshift" . (spu-diff-run "qshifts"         *spu-qshift*  9 0))
              ("spu-fp"     . (spu-diff-run "sp-float"        *spu-fp*     10 3))
              ("ppu-vmx"    . (ppu-diff-run "vmx-fp-scalar"   *ppu-vmx*    20))
-             ("ppu-new"    . (ppu-diff-run "int-fsel-vmxfp"  *ppu-new*    31))))
+             ("ppu-new"    . (ppu-diff-run "int-fsel-vmxfp"  *ppu-new*    26))))
          (groups
            '(("spu-core" . ("spu-alu" "spu-bit" "spu-mul" "spu-rot" "spu-cmp"))
              ("spu-ext"  . ("spu-ls" "spu-br" "spu-halt" "spu-hot" "spu-qshift" "spu-fp"))
