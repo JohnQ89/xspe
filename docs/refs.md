@@ -3919,6 +3919,13 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   struct scsi_sense_data_fixed (the fixed sense format 70h, the sense
   keys), which stand for SPC-3 (not on the server) in
   src/dev/storage/ata/atapi.lisp. Read for facts, nothing copied.
+- **[SPC3]** T10. *SCSI Primary Commands - 3 (SPC-3)*, working draft
+  T10/1416-D revision 23, 4 May 2005, SHA-256
+  `cf959ee5b5f80a857134e067a1bab36d03da8dba2d23d0ae429c972cca8adf5c`
+  (https://www.13thmonkey.org/documentation/SCSI/spc3r23.pdf): MODE
+  SELECT (6) and (10), their PF and SP bits, the parameter list length and
+  its errors (6.7, 6.8, table 96), which [MMC5] 6.12 defers to
+  (src/dev/storage/ata/atapi.lisp).
 - **[AHCI131]** Intel Corporation. *Serial ATA Advanced Host Controller
   Interface (AHCI)*, revision 1.3.1, SHA-256
   `3bbd4b7fc7dbef60948f3e56575d860ffc02a4d3571a20cd757aa2b22fa8e56a`

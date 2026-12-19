@@ -173,6 +173,31 @@ ok 8.16.46 a limit of 0 with data: aborted at the ATA level (04h): 41040301
 atapi: the packet command 5Ah is not described: ILLEGAL REQUEST, INVALID COMMAND OPERATION CODE; later ones counted
 ok MODE SENSE (10), not described: ILLEGAL REQUEST (54h): 41540301
 ok its sense: INVALID COMMAND OPERATION CODE (20h): 20
+ok SPC3 6.7 MODE SELECT (10) with SP: no saved pages, ILLEGAL REQUEST (54h): 41540301
+ok its sense: INVALID FIELD IN CDB (24h): 524
+atapi: MODE SELECT (10) with PF 0 (a vendor specific parameter list) is refused: INVALID FIELD IN CDB
+ok MODE SELECT (10) with PF 0: refused, ILLEGAL REQUEST: 41540301
+ok its sense: INVALID FIELD IN CDB: 524
+ok SPC3 6.7 a parameter list length of 0: no data, GOOD: 40000301
+ok 8.23 MODE SELECT (10): DRQ, data to the device (00h), 8 bytes, INTRQ: 4800000801
+ok MMC5 7.2.1 the header alone: GOOD: 40000301
+ok MODE SELECT (10) of 20 bytes: DRQ, 00h, 20 bytes, INTRQ: 4800001401
+atapi: MODE SELECT (10) sends mode page 2Ah of 10 bytes, which this drive does not describe: INVALID FIELD IN PARAMETER LIST
+ok MMC5 7.2.3.2.2 a page the drive does not describe (2Ah): ILLEGAL REQUEST: 41540301
+ok its sense: INVALID FIELD IN PARAMETER LIST (26h): 526
+ok 8.23.5 a limit of 8: the first DRQ block of 8 bytes: 4800000801
+ok the second block of 8, its interrupt: 4800000801
+ok the last block of 4: 4800000401
+ok the list whole: the page refused: 41540301
+ok MMC5 7.2.1 a Block Descriptor Length of 8: ILLEGAL REQUEST: 41540301
+ok its sense: INVALID FIELD IN PARAMETER LIST: 526
+ok an odd list of 5 bytes: DRQ, 00h, 5 bytes: 4800000501
+ok SPC3 6.7 the header cut: ILLEGAL REQUEST: 41540301
+ok its sense: PARAMETER LIST LENGTH ERROR (1Ah): 51A
+ok SPC3 6.7 a page of 10 bytes cut at 2: PARAMETER LIST LENGTH ERROR: 51A
+atapi: MODE SELECT (10) with a parameter list over 2048 bytes is refused: PARAMETER LIST LENGTH ERROR
+ok a list over the drive's 2048 bytes: ILLEGAL REQUEST: 41540301
+ok its sense: PARAMETER LIST LENGTH ERROR: 51A
 ok [MMC5] table 482 TOC format 0: 0012h, tracks 1 to 1, track 1 at LBA 0: 12010100140100
 ok table 482: the lead-out (AAh) at LBA 11: 14AA00
 ok the lead-out's address: 0B
@@ -213,6 +238,8 @@ atapi: START STOP UNIT with a power condition (2h) is refused: the drive's power
 ok START STOP UNIT with a power condition: refused, INVALID FIELD IN CDB: 41540301
 ok 8.23 READ (10) by DMA: moved, the end (40h, 03h), Interrupt, not Active: 440000301
 ok the region holds block 3: 00
+ok MODE SELECT (10) by DMA: the list moved, the page refused (41h, 54h, 03h), Interrupt, not Active: 441540301
+ok its sense: INVALID FIELD IN PARAMETER LIST: 526
 ok F.1 a new disc: UNIT ATTENTION: 41600301
 ok 4.1.6.1 the unit attention fails one packet only: TEST UNIT READY again, GOOD: 40000301
 ok REQUEST SENSE after a GOOD packet: NO SENSE: 00

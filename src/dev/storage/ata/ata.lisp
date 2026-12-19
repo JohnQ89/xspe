@@ -181,6 +181,9 @@
 (defconstant +rf-features+ 17)
 (defconstant +rf-big-overlay+ 18)
 (defconstant +rf-gesn-async+ 19)
+(defconstant +rf-mode-pf+ 20)
+(defconstant +rf-mode-long+ 21)
+(defconstant +rf-mode-page+ 22)
 
 (defstruct (atad (:conc-name ad-))
   (kind 0 :type u32)                       ; +ata-none+, +ata-disk+, +ata-drive+
@@ -472,11 +475,12 @@
     b))
 
 (defun put8 (d b)
-  "the next byte of the data from the host, a block to the medium at each BS; LEFT is above 0"
+  "the next byte of the data from the host, a block to the medium at each BS when the data is the medium's (SRC 1);
+   else (a PACKET command's parameter list, atapi.lisp) the buffer keeps it; LEFT is above 0"
   (declare (type atad d) (type u32 b))
   (mem-write 8 (+ (ad-buf d) (ad-pos d)) b)
   (setf (ad-pos d) (+ (ad-pos d) 1) (ad-left d) (- (ad-left d) 1))
-  (when (= (ad-pos d) (ad-bs d))
+  (when (and (= (ad-pos d) (ad-bs d)) (= (ad-src d) 1))
     (blk-write (ad-med d) (ad-lba d) (ad-buf d))
     (setf (ad-lba d) (+ (ad-lba d) 1) (ad-pos d) 0))
   nil)
@@ -516,7 +520,7 @@
 (defun data-end (c d)
   "LEFT reached 0: the command's end. A PIO data-in command ends with no interrupt ([ATA6] 6.3)"
   (declare (type ata c) (type atad d))
-  (cond ((= (ad-cmd d) #xA0) (packet-good c d))
+  (cond ((= (ad-cmd d) #xA0) (packet-end c d))
         ((= (ad-phase d) +ph-in+) (setf (ad-phase d) +ph-idle+ (ad-status d) (ready d)))
         (t (done c d (ready d))))
   nil)
@@ -555,9 +559,12 @@
                (ad-pos d) (+ (ad-pos d) 2))
          (when (>= (ad-pos d) 12) (packet-run c d)))
         ((= (ad-phase d) +ph-out+)
+         ;; two bytes, or one for a PACKET command's odd last byte (its pad above dropped), as DATA-READ
          (put8 d (logand v #xFF))
-         (put8 d (logand (ash v -8) #xFF))
-         (setf (ad-drq d) (- (ad-drq d) 2))
+         (setf (ad-drq d) (- (ad-drq d) 1))
+         (when (> (ad-drq d) 0)
+           (put8 d (logand (ash v -8) #xFF))
+           (setf (ad-drq d) (- (ad-drq d) 1)))
          (when (= (ad-drq d) 0) (block-done c d)))
         (t (dev-refuse c +rf-data-write+ "ata: a write of the Data register with no data from the host (DRQ clear):"
                        " dropped")))
@@ -582,7 +589,7 @@
 (defun dma-end (c d)
   (declare (type ata c) (type atad d))
   (when (= (ad-left d) 0)
-    (if (= (ad-cmd d) #xA0) (packet-good c d) (done c d (ready d))))
+    (if (= (ad-cmd d) #xA0) (packet-end c d) (done c d (ready d))))
   nil)
 
 (defun ata-dma-in (c ea n)

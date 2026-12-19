@@ -65,6 +65,15 @@
 ;;;;   NoChg), the Media Present and Tray Open bits (table 291); a request
 ;;;;   with no class supported, NEA. Polled 0 is INVALID FIELD IN CDB, said
 ;;;;   once.
+;;;; - MODE SELECT (10) ([MMC5] 6.12, [SPC3] 6.7-6.8): SP is INVALID FIELD
+;;;;   IN CDB (no saved pages); PF 0 (a vendor specific list) the same, said
+;;;;   once; a list over the buffer's 2048 bytes PARAMETER LIST LENGTH
+;;;;   ERROR, said once. The list comes from the host (PIO or DMA, as the
+;;;;   data to the host goes, interrupt reason 00h), then [MMC5] 7.2: the
+;;;;   header's Block Descriptor Length must be 0 (else INVALID FIELD IN
+;;;;   PARAMETER LIST), a cut header or page is PARAMETER LIST LENGTH ERROR,
+;;;;   and as the drive describes no mode page, any page is INVALID FIELD IN
+;;;;   PARAMETER LIST (7.2.3.2.2), said once with its code and length.
 ;;;; - Any other packet (MODE SENSE, READ DISC STRUCTURE, ...) is not
 ;;;;   described: ILLEGAL REQUEST, INVALID COMMAND OPERATION CODE, said once
 ;;;;   with its code.
@@ -104,6 +113,30 @@
         (t (setf (ad-block d) (if (and (> n (ad-bcl d)) (logbitp 0 (ad-bcl d))) (- (ad-bcl d) 1) (ad-bcl d)))
            (start-in c d)))
   nil)
+
+(defun packet-out (c d n)
+  "a packet's N bytes from the host into the buffer (at most its 2048), by DMA or PIO; PACKET-END runs the command
+   on them. PIO ([ATA6] 8.23.5, 9.8): DRQ blocks of the byte count limit at most, each with its byte count in LBA
+   Mid and High, interrupt reason 00h and the pending interrupt (I/O 0: to the device, 8.23's register
+   description; 9.8's DP3 and DP4 text gives the reverse, against it)"
+  (declare (type ata c) (type atad d) (type u64 n))
+  (setf (ad-left d) n (ad-pos d) 0 (ad-src d) 0 (ad-fill d) 0)
+  (cond ((= n 0) (packet-end c d))
+        ((= (ad-dma d) 1)
+         (setf (ad-count d) 0)
+         (start-dma c d +ata-dma-out+))
+        ((= (ad-bcl d) 0)                                                   ; [ATA6] 8.16.46: word 125 is 0
+         (setf (ad-count d) 3)
+         (fail c d +er-abrt+))
+        (t (setf (ad-block d) (if (and (> n (ad-bcl d)) (logbitp 0 (ad-bcl d))) (- (ad-bcl d) 1) (ad-bcl d)))
+           (start-out c d)
+           (setf (ad-intpend d) 1)
+           (irq-update c)))
+  nil)
+
+(defun buf-get (d off)
+  (declare (type atad d) (type u32 off))
+  (mem-read 8 (+ (ad-buf d) off)))
 
 (defun buf-put (d off v)
   (declare (type atad d) (type u32 off v))
@@ -326,6 +359,53 @@
   (setf (ad-sense d) 0 (ad-asc d) 0 (ad-ascq d) 0)
   (packet-in c d (min (cdb d 4) 18) 0))
 
+;;; ---- MODE SELECT (10) ------------------------------------------------------------------------
+
+(defun mode-select (c d)
+  "MODE SELECT (10) ([MMC5] 6.12, [SPC3] 6.7, 6.8 table 96): the CDB checked, then the parameter list from the host"
+  (declare (type ata c) (type atad d))
+  (let ((n (cdb16 d 7)))
+    (declare (type u32 n))
+    (cond ((logbitp 0 (cdb d 1))                       ; SP: no saved pages ([SPC3] 6.7)
+           (packet-check c d +sk-illegal+ #x24 0))
+          ((not (logbitp 4 (cdb d 1)))                 ; PF 0: a vendor specific list, which this drive has not
+           (dev-refuse c +rf-mode-pf+ "atapi: MODE SELECT (10) with PF 0 (a vendor specific parameter list) is"
+                       " refused: INVALID FIELD IN CDB")
+           (packet-check c d +sk-illegal+ #x24 0))
+          ((> n +buf-size+)
+           (dev-refuse c +rf-mode-long+ "atapi: MODE SELECT (10) with a parameter list over 2048 bytes is refused:"
+                       " PARAMETER LIST LENGTH ERROR")
+           (packet-check c d +sk-illegal+ #x1A 0))
+          (t (packet-out c d n))))
+  nil)
+
+(defun mode-select-data (c d)
+  "MODE SELECT (10)'s parameter list, its LEFT moved ([MMC5] 7.2): the header (8 bytes, the Block Descriptor Length
+   0, 7.2.1), then the pages (7.2.3). A list that cuts the header or a page is PARAMETER LIST LENGTH ERROR ([SPC3]
+   6.7); this drive has no mode page, so a page is INVALID FIELD IN PARAMETER LIST (7.2.3.2.2), said once with its
+   code and length; a list of the header alone is GOOD"
+  (declare (type ata c) (type atad d))
+  (let ((n (cdb16 d 7)))
+    (declare (type u32 n))
+    (cond ((= n 0) (packet-good c d))
+          ((< n 8) (packet-check c d +sk-illegal+ #x1A 0))
+          ((or (/= (buf-get d 6) 0) (/= (buf-get d 7) 0)) (packet-check c d +sk-illegal+ #x26 0))
+          ((= n 8) (packet-good c d))
+          ((< n 10) (packet-check c d +sk-illegal+ #x1A 0))
+          ((> (+ 10 (buf-get d 9)) n) (packet-check c d +sk-illegal+ #x1A 0))
+          (t (dev-refuse c +rf-mode-page+ "atapi: MODE SELECT (10) sends mode page " (hex (logand (buf-get d 8) #x3F) 2)
+                         "h of " (udec (buf-get d 9)) " bytes, which this drive does not describe: INVALID FIELD"
+                         " IN PARAMETER LIST")
+             (packet-check c d +sk-illegal+ #x26 0))))
+  nil)
+
+(defun packet-end (c d)
+  "the data of a packet moved (ata.lisp's DATA-END, DMA-END): MODE SELECT (10) takes its parameter list, any other
+   ends GOOD"
+  (declare (type ata c) (type atad d))
+  (if (= (cdb d 0) #x55) (mode-select-data c d) (packet-good c d))
+  nil)
+
 (defun packet-run (c d)
   "the packet received: its command"
   (declare (type ata c) (type atad d))
@@ -355,6 +435,7 @@
              (#x46 (get-configuration c d))
              (#x4A (event-status c d))
              (#x51 (read-disc-info c d))
+             (#x55 (mode-select c d))
              (t (setf (ata-unknown c) (+ (ata-unknown c) 1))
                 (dev-refuse c +rf-packet-cmd+ "atapi: the packet command " (hex op 2) "h is not described: ILLEGAL"
                             " REQUEST, INVALID COMMAND OPERATION CODE; later ones counted")
