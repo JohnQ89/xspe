@@ -1,0 +1,19 @@
+x86 :ZNVER4 aes-128 enc: k=8 pad=0 req=15 bytes=3822 insns=598 ok
+x86 :ZNVER4 aes-128 dec: k=8 pad=0 req=15 bytes=2991 insns=471 ok
+x86 :ZNVER4 aes-256 enc: k=8 pad=0 req=15 bytes=4084 insns=637 ok
+x86 :ZNVER4 aes-256 dec: k=8 pad=0 req=15 bytes=3253 insns=510 ok
+x86 :SKL aes-128 enc: k=1 pad=2 req=1 bytes=556 insns=104 ok
+x86 :SKL aes-128 dec: k=1 pad=2 req=1 bytes=556 insns=104 ok
+x86 :SKL aes-256 enc: k=1 pad=0 req=1 bytes=626 insns=110 ok
+x86 :SKL aes-256 dec: k=1 pad=0 req=1 bytes=626 insns=110 ok
+x86 :CORE2 aes-128 enc: sw fallback ok
+x86 :CORE2 aes-128 dec: sw fallback ok
+x86 :CORE2 aes-256 enc: sw fallback ok
+x86 :CORE2 aes-256 dec: sw fallback ok
+synthetic arch-neutral stitched discovery + gating: ok
+eval NIST SP 800-38D vectors (TC1..TC5, TC14..TC16): ok
+a64 :a78c aes-128 enc: req=3 bytes=2148 interp-verified ok
+a64 :a78c aes-128 dec: req=3 bytes=1428 interp-verified ok
+a64 :a78c aes-256 enc: req=3 bytes=2532 interp-verified ok
+a64 :a78c aes-256 dec: req=3 bytes=1668 interp-verified ok
+[exit 0]

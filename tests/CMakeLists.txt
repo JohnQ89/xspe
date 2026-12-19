@@ -941,6 +941,16 @@ xspe_eval_test(core_aesctr_hw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A7
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/aesctr.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/aesctr.lisp
     ${xspe_tests}/core/aesctr_hw.lisp)
+# native stitched single-pass AES-GCM kernels emitted from core:aes-gcm-plan (src/core/crypto/gcmplan.lisp +
+# src/isa/{x86,a64}/aesgcm.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 512-bit ZMM VAES +
+# VPCLMULQDQ Karatsuba, :skl 128-bit AES-NI + PCLMULQDQ, :core2 fallback), A64 AESE+AESMC+PMULL kernels
+# executed on xspe's own A64 interpreter, and NIST SP 800-38D vectors in ctil --eval
+xspe_eval_test(core_aesgcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/aesgcm.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/aesgcm.lisp
+    ${xspe_tests}/core/aesgcm.lisp)
 # native CRC-32 / CRC-32C / GHASH kernels emitted from core:crc-plan / core:ghash-plan
 # (src/isa/{x86,a64}/crchw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4 256b,
 # :skl 128b, SSE4.2 CRC32C, :core2 fallback) and A64 kernels executed on xspe's A64 interpreter

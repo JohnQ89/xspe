@@ -80,6 +80,12 @@
     #:adler32-update #:adler32-update-sw #:adler-hw-probe-caps #:adler-hw-dynamic-ok-p
     #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*
     #:*adler32-hw-req* #:*adler32-hw-width* #:*adler32-hw-pad* #:*adler32-hw-len* #:*adler32-hw-rk*
+    ;; Stitched AES-GCM (core/crypto/aes-gcm.lisp)
+    #:aes-gcm-encrypt #:aes-gcm-decrypt #:aes-gcm-encrypt-sw #:aes-gcm-decrypt-sw
+    #:gcm-hw-probe-caps #:gcm-hw-dynamic-ok-p
+    #:*gcm-hw-static* #:*gcm-hw-kind* #:*gcm-hw-req* #:*gcm-hw-width* #:*gcm-hw-pad* #:*gcm-hw-bpv*
+    #:*gcm-hw-caps-probed* #:*gcm-hw-caps*
+    #:*gcm128-enc-hw-len* #:*gcm128-dec-hw-len* #:*gcm256-enc-hw-len* #:*gcm256-dec-hw-len*
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
