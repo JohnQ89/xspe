@@ -414,13 +414,13 @@
 
   (defun plan-kind (target plan)
     "the kind of the value PLAN computes for TARGET: :effect for a store,
-     :call for a defcall, :i64 for a (:call-arg ...), (:gpr-then n), or (:gpr-seq n),
+     :call for a defcall, :i64 for a (:call-arg ...), (:gpr-then n), (:gpr-seq n) or (:goal ...),
      the plan's own for a form, else by the target's width where a guest
      is known (GEN-EMITTER binds isel's *prove-isa*)"
     (cond ((eq (car target) :store) :effect)
           ((eq (car target) :call) :call)
           ((eq (car target) :call-arg) :i64)
-          ((member (car target) '(:gpr-then :gpr-seq :word :word-then)) :i64)
+          ((member (car target) '(:gpr-then :gpr-seq :word :word-then :goal)) :i64)
           ((and plan (eq (car plan) :op)) (third plan))
           (isel::*prove-isa* (isel::write-kind target))
           (t :i64)))
@@ -2000,6 +2000,15 @@
                                           (:rf `((rec-state-out (rec-file-off ,(second target) ,(third target))
                                                                 (rec-file-width ,(second target)) ,root)))
                                           (:keep `((rec-keep ,(second target) ,root)))
+                                          ;; a branch's goal in the state (guest.lisp, REC-PLANS-CONTROL-IN-STATE):
+                                          ;; its slot the target, a static value of the fields and pc, where the
+                                          ;; condition is 1
+                                          (:goal (let ((skip (gensym "SKIP")))
+                                                   `((let ((,skip (rec-cond-skip ,root)))
+                                                       (declare (type u32 ,skip))
+                                                       (rec-store-state-imm (rec-state-off ,(second target)) ,(third target)
+                                                                            (wrap ,(third target) ,(fourth target)))
+                                                       (rec-patch-rel32 ,skip)))))
                                           (:store nil)
                                           ;; no place: its value is tested (below)
                                           (:trap (setq trap-root root) nil)

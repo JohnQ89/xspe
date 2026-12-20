@@ -70,10 +70,12 @@
 (define-rec-emitters :vu1 :isa isa.vu::vu-upper :prefix vu-rec :decode isa.vu::vu-decode-upper
   :plans (rec-host-tilings 'isa.vu::vu-upper 'isa.vu::vu) :native-p t)
 
-;; the lower's, from the same auto pair (its second guest ISA); a branch stays its bare entry's, which writes
-;; nnpc as the fast way's timing expects (the block's glue takes no branch goal)
+;; the lower's, from the same auto pair (its second guest ISA); a branch's goal is its write of nnpc, as its
+;; bare entry's: the fast way runs a branch's pair after its step's begin (nnpc npc + 8) and moves npc to nnpc
+;; after it (guest.lisp, REC-PLANS-CONTROL-IN-STATE)
 (define-rec-emitters :vu1 :isa isa.vu::vu-lower :prefix vu-rec-lower :decode isa.vu::vu-decode-lower
-  :plans (rec-plans-without-control (rec-host-tilings 'isa.vu::vu-lower 'isa.vu::vu)) :native-p t)
+  :plans (rec-plans-control-in-state 'isa.vu::vu-lower (rec-host-tilings 'isa.vu::vu-lower 'isa.vu::vu))
+  :native-p t)
 
 ;;; ---- its local code ------------------------------------------------------------------------
 

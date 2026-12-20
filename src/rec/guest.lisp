@@ -95,12 +95,17 @@
                    `(slot-offset ,state ,(if f
                                              (state-slot state (rf-slot f))
                                              (intern (symbol-name slot) (symbol-package state)))))
+                 ;; a plain field of the state (a control place: REC-PLANS-CONTROL-IN-STATE's nnpc), else a
+                 ;; wide slot's limb
+                 (if (find (symbol-name slot) (core::struct-slot-specs state)
+                           :key (lambda (s) (symbol-name (first s))) :test #'string=)
+                     `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state)))
                  (let ((limb-bits (if (rec-i386-p) 32 64)))
                    (multiple-value-bind (base k) (rec-guest-slot-limb slot state limb-bits)
                      (if base
                          `(+ (slot-offset ,state ,(intern (symbol-name base) (symbol-package state)))
                              ,(* k (floor limb-bits 8)))
-                         `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state)))))))))
+                         `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state))))))))))
           ((and (eq (car form) 'rec-state-width) (symbolp (second form)))
            (let ((slot (second form)))
              (or (cdr (assoc (symbol-name slot) (isel::guest-slots state)
@@ -1147,14 +1152,38 @@
 ;;; ---- host-neutral guest glue from declarations -------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-plans-without-control (plans)
-    "PLANS ((name variant ...) ...) less the variants that write a control goal (a delay-slot branch's
-     (:branch T delay likely), a register jump's (:jump-reg delay): isel's frontflow.lisp), which only a glue
-     that takes them emits (mips.lisp's); an instruction left with no variant is left out"
-    (loop for (name . variants) in plans
-          for keep = (remove-if (lambda (v) (some (lambda (w) (isel:guest-branch-target-p (car w))) (third v)))
-                                variants)
-          when keep collect (cons name keep)))
+  (defun rec-control-slot (isa key)
+    "the state's slot of ISA's DEFCONTROL place KEY (:nnpc) when it is a plain field of the state
+     (core's STATE-INT-FIELDS), else nil"
+    (let* ((place (getf (find-control isa nil) key))
+           (f (and (consp place) (find (car place) (state-int-fields isa) :key #'first))))
+      (and f (second f))))
+
+  (defun rec-plans-control-in-state (isa plans)
+    "PLANS ((name variant ...) ...) of ISA for a glue that keeps the control in the state and runs an
+     instruction after its step's begin (nnpc the step's default already: vu.lisp's fast way). Each control
+     goal (isel's frontflow.lisp) is the write of nnpc it folds: a register jump's (:jump-reg 1) value is
+     nnpc's; a branch's (:branch T 1 nil) condition C is (:goal NNPC W T), nnpc (W bits) <- T where C is 1
+     (gen.lisp). A goal the state's writes do not give leaves its variant out: a branch-likely's (its slot
+     skipped, NULLIFY) and one of an ISA whose control has a taken flag or no nnpc field (mips.lisp's glue
+     takes those); an instruction with no variant left is left out"
+    (let* ((ctrl (find-control isa nil))
+           (nnpc (and ctrl (eql (getf ctrl :delay) 1) (null (getf ctrl :taken)) (rec-control-slot isa :nnpc)))
+           (width (and ctrl (getf ctrl :addr-width))))
+      (flet ((goal (w)
+               (let ((target (car w)))
+                 (cond ((not (isel:guest-branch-target-p target)) w)
+                       ((null nnpc) nil)
+                       ((equal target '(:jump-reg 1)) (cons (list :slot nnpc width) (cdr w)))
+                       ((and (eq (car target) :branch) (eql (third target) 1) (null (fourth target)))
+                        (cons (list :goal nnpc width (second target)) (cdr w)))
+                       (t nil)))))
+        (loop for (name . variants) in plans
+              for keep = (loop for v in variants
+                               for ws = (mapcar #'goal (third v))
+                               unless (member nil ws)
+                                 collect (list* (first v) (second v) ws (cdddr v)))
+              when keep collect (cons name keep)))))
 
   (defun rec-host-tilings (isa &optional state)
     "the tiling plans of ISA (or STATE) for the active recompiler host (*REC-HOST-LAYERS*)"
