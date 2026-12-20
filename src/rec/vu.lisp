@@ -652,6 +652,11 @@
   (rec-sched-exit k)
   nil)
 
+(declaim (type u32 *vu-rec-pair-j* *vu-rec-short-at*))
+(defparameter *vu-rec-pair-j* 0 "the fast pair being emitted")
+(defparameter *vu-rec-short-at* +vu-rec-max-pairs+
+  "the first pair whose plan had no room in the block's code (+vu-rec-max-pairs+: none)")
+
 (defconstant +vu-rec-insn-max-bytes+ 24576
   "the most code one VU instruction's plan may take: an FMAC upper's plan (four lanes of the VU's float
    arithmetic, isel's) writes up to some 18 KiB, more than +REC-INSN-MAX-BYTES+ (rec_vu1_x86 overran
@@ -665,14 +670,18 @@
    the plan's scratch registers may hold (as rbp, which the block's entry keeps), and which it has back from
    there after"
   (declare (type u8 lower vi) (type u32 word pc rem total) (type u64 entry))
-  (if (and (vu-rec-plan-p lower word)
-           (<= (+ *rec-pos* +vu-rec-insn-max-bytes+ (* 384 rem) (* 128 total)
-                  ;; each pair's two calls may store and load every alias around them
-                  (* 48 rem (+ *rec-nalias* *rec-valias-n*))
-                  (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
-               *rec-code-limit*)
-           (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
-           (<= (+ *rec-nfix* +rec-pool-insn-loads+) +rec-pool-loads+))
+  (let ((plan (vu-rec-plan-p lower word))
+        (room (and (<= (+ *rec-pos* +vu-rec-insn-max-bytes+ (* 384 rem) (* 128 total)
+                          ;; each pair's two calls may store and load every alias around them
+                          (* 48 rem (+ *rec-nalias* *rec-valias-n*))
+                          (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
+                       *rec-code-limit*)
+                   (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
+                   (<= (+ *rec-nfix* +rec-pool-insn-loads+) +rec-pool-loads+))))
+    ;; a plan without room: the block ends before this pair (VU-REC-TRANSLATE), as a guest's block ends at the
+    ;; instruction REC-ROOM-P refuses
+    (when (and plan (not room) (< *vu-rec-pair-j* *vu-rec-short-at*)) (setq *vu-rec-short-at* *vu-rec-pair-j*))
+  (if (and plan room)
       (progn
         (setq *rec-insn-pc* pc)
         (rec-mov (rec-reg :context) (rec-sched-state-reg))
@@ -684,13 +693,14 @@
             (progn (vu-rec-native word t)
                    (setq *vu-rec-native-made* (wrap 64 (+ *vu-rec-native-made* 1)))))
         (rec-mov (rec-sched-state-reg) (rec-reg :context)))
-      (unless (= entry 0) (vu-rec-call-around entry word vi)))
+      (unless (= entry 0) (vu-rec-call-around entry word vi))))
   nil)
 
 (defun vu-rec-emit-fast-pair (j n w s pc)
   "the fast way's J-th pair W of N (S its S word, PC its address): the timing at its schedule's cycles
    (*vu-rec-t*), the upper's and the lower's bare entries"
   (declare (type u32 j n pc) (type u64 w s))
+  (setq *vu-rec-pair-j* j)
   (let* ((now (aref *vu-rec-t* j)) (before (if (= j 0) 0 (+ (aref *vu-rec-t* (- j 1)) 1)))
          (waited (- now before)) (upper (ldb (byte 32 32) w)) (lower (ldb (byte 32 0) w))
          (ui (isa.vu::vu-decode-upper upper)) (li (vu-rec-lower-index w)) (facts (vu-rec-lower-fact w))
@@ -791,9 +801,30 @@
 (declaim (type u64 *vu-rec-pairs-made*))
 (defparameter *vu-rec-pairs-made* 0 "pairs translated")
 
+(defconstant +vu-rec-again+ #xFFFFFFFE "VU-REC-TRANSLATE-N's answer: translate again, ending at *vu-rec-short-at*")
+
 (defun vu-rec-translate (inst mem pc)
-  "translate the block at PC of micro memory -> its slot, or +rec-no-room+"
+  "translate the block at PC of micro memory -> its slot, or +rec-no-room+. A block whose plan at a pair has no
+   room left in the code buffer ends before that pair, as a guest's block ends at the instruction REC-ROOM-P
+   refuses; the next block starts there. It is translated again with that many pairs, so its last pair is a
+   last pair (the cycle, the steps, the pc), not the rest of the pairs as calls"
   (declare (type u32 inst mem pc))
+  (let ((u *vu-rec-native-made*) (l *vu-rec-lower-native-made*) (hv *vu-rec-held-vi*) (hx *vu-rec-held-vec*)
+        (sy *vu-rec-syncs*) (limit +vu-rec-max-pairs+) (slot 0))
+    (declare (type u64 u l hv hx sy) (type u32 limit slot))
+    (loop
+      (setq *vu-rec-short-at* +vu-rec-max-pairs+)
+      (setq slot (vu-rec-translate-n inst mem pc limit))
+      (unless (= slot +vu-rec-again+) (return slot))
+      (setq limit *vu-rec-short-at*
+            *vu-rec-native-made* u *vu-rec-lower-native-made* l *vu-rec-held-vi* hv *vu-rec-held-vec* hx
+            *vu-rec-syncs* sy))))
+
+(defun vu-rec-translate-n (inst mem pc limit)
+  "translate the block at PC of micro memory, of at most LIMIT pairs -> its slot, +rec-no-room+, or +vu-rec-again+
+   when a plan had no room (*vu-rec-short-at*, moved back to keep a branch with its delay slot and an E bit's
+   pair with the last)"
+  (declare (type u32 inst mem pc limit))
   (setq *rec-dirty* 0 *rec-npc-set* 0)
   (setq *rec-chain* 0 *rec-cell-per-inst* 0 *rec-chain-guard* -1 *rec-call-hook-on* 0 *rec-call-hook* 0)
   ;; the plans' context (VU-REC-EMIT-INSN): VU1's, an empty pool; the registers held across the block are the
@@ -805,7 +836,7 @@
   (let ((n 0) (last 0))
     (declare (type u32 n) (type u8 last))
     (loop
-      (when (>= n +vu-rec-max-pairs+) (return))
+      (when (>= n limit) (return))
       (let ((w (vu-rec-fetch mem (logand (+ pc (* 8 n)) +lcode-addr-mask+))))
         (setf (aref *vu-rec-w* n) w (aref *vu-rec-s* n) (vu-rec-pair-word w))
         (setq n (+ n 1))
@@ -832,6 +863,14 @@
       (rec-sched-exit n)
       ;; the constants the plans read
       (rec-pool-flush)
+      ;; a plan without room: end the block before its pair (not between a branch and its delay slot, nor an E
+      ;; bit's pair and the last), when that leaves a pair
+      (let ((j *vu-rec-short-at*))
+        (declare (type u32 j))
+        (when (and (> j 0) (< j n) (vu-rec-pair-ends-p (aref *vu-rec-w* (- j 1)))) (setq j (- j 1)))
+        (when (and (> j 0) (< j n))
+          (setq *vu-rec-short-at* j)
+          (return-from vu-rec-translate-n +vu-rec-again+)))
       (let ((slot (lcode-commit inst mem pc n entry 0)))
         (declare (type u32 slot))
         (unless (= slot +rec-no-room+) (setq *vu-rec-pairs-made* (wrap 64 (+ *vu-rec-pairs-made* n))))
