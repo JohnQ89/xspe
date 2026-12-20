@@ -49,6 +49,10 @@
 ;;;;   :gprs       (not a role) the guest GPR numbers the emitter places, 32
 ;;;;               when absent (a VR4300's or a PPU's on IA-32: 64, two
 ;;;;               halves each; a guest's own map's, for its context)
+;;;;   :vec-files  (not a role) the guest's 128-bit register files (DEFREGS
+;;;;               names) whose elements a block may hold in vector aliases,
+;;;;               as 128-bit state slots (vec.lisp, gen.lisp's
+;;;;               *REC-GEN-VEC-FILES*); none when absent
 ;;;;   :held       (not a role) the first this many of them host registers
 ;;;;               may hold; all of them when absent (the C bitcode's 256:
 ;;;;               the dirty mask has a bit per alias register, not per GPR).
@@ -435,7 +439,9 @@
             :npc-slot (state-slot state (car (getf c :npc)))
             :pc-bytes (cond ((<= aw 8) 1) ((<= aw 16) 2) ((<= aw 32) 4) (t 8))
             :insn-bytes (getf c :insn-bytes)
-            :aliases (guest-regmap-numbers guest :gpr-alias))))
+            :aliases (guest-regmap-numbers guest :gpr-alias)
+            ;; its 128-bit files a block may hold in vector aliases (gen.lisp, *REC-GEN-VEC-FILES*)
+            :vec-files (cdr (assoc :vec-files map)))))
 
   (defun regmap (role)
     (or (cdr (assoc role *rec-regmap*)) (error "no register has role ~S" role)))

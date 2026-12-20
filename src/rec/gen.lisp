@@ -783,6 +783,44 @@
     "the spill slots of the guest whose emitters are generated (REC-SPILL-SLOTS of its state, which
      REC-GUEST-EMITTERS binds), or nil: REC-GEN-SPILL-SLOTS's")
 
+  (defvar *rec-gen-vec-files* nil
+    "the 128-bit register files of the guest whose emitters are generated that its blocks may hold in vector
+     aliases (its map's :vec-files, which REC-GUEST-EMITTERS binds): an element of one, at a static index, is a
+     128-bit state slot of vec.lisp's (REC-VSLOT-IN, REC-VSLOT-OUT), counted as one; read or written other than
+     whole (a lane, a float) it is kept in the state for the block (REC-VSLOT-BAN)")
+
+  (defun vec-file-off (x)
+    "the offset's form of the file element X, (:rf file index)"
+    `(rec-file-off ,(second x) ,(third x)))
+
+  (defun gen-vec-file-p (file)
+    "is FILE one of *REC-GEN-VEC-FILES*?"
+    (and (symbolp file) (member (symbol-name file) *rec-gen-vec-files* :key #'symbol-name :test #'string=)))
+
+  (defun plan-vec-file-elems (plan &optional (kind :i64) (v128-p t))
+    "the elements (:rf file index) of *REC-GEN-VEC-FILES* a plan (a value of KIND) reads at :v128 (V128-P true)
+     or otherwise (V128-P nil), as PLAN-SLOTS the slots"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p k)
+                 (cond ((or (null p) (eq (car p) :call)) nil)
+                       ((eq (car p) :leaf)
+                        (let ((x (second p)))
+                          (when (and (if v128-p (eq k :v128) (not (eq k :v128)))
+                                     (consp x) (eq (car x) :rf) (cddr x) (gen-vec-file-p (second x)))
+                            (list x))))
+                       (t (let ((hit (assoc k (gethash p memo))))
+                            (if hit
+                                (cdr hit)
+                                (let ((v (if (eq (car p) :static)
+                                             (remove-duplicates (append (walk (third p) k) (walk (fourth p) k))
+                                                                :test #'equal)
+                                             (remove-duplicates
+                                              (loop for c in (cddddr p) for ck in (fourth p) append (walk c ck))
+                                              :test #'equal))))
+                                  (push (cons k v) (gethash p memo))
+                                  v)))))))
+        (walk plan kind))))
+
   (defun rec-gen-spill-slots ()
     "the spill slots a variant may take: the generated guest's (*REC-GEN-SPILL-SLOTS*), else, for a glue
      that asks before its emitters are generated, the fewest of the build's guests' (0 when one has no
@@ -1762,6 +1800,8 @@
                             ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
                              (push `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,(gen-join (second x)) ,(third x))))
                                    forms))
+                            ((and (consp x) (eq (car x) :rf) (cddr x) (gen-vec-file-p (second x)))
+                             (push `(setq ,v (rec-vslot-in (rec-file-off ,(second x) ,(third x)))) forms))
                             ((and (consp x) (eq (car x) :rf) (cddr x))
                              (push `(setq ,v (rec-vstate-in (rec-file-off ,(second x) ,(third x)))) forms))
                             ((and (consp x) (keywordp (car x)))
@@ -1985,9 +2025,13 @@
                                           (:gpr `((rec-vec-out ,(second target) ,root)))
                                           (:slot `((rec-vslot-out (rec-state-off ,(second target)) ,root)))
                                           (:rf (let ((hi (gen-join (second target))))
-                                                 (if hi
-                                                     `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root))
-                                                     `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root)))))
+                                                 (cond
+                                                   ((gen-vec-file-p (second target))
+                                                    `((rec-vslot-out (rec-file-off ,(second target) ,(third target)) ,root)))
+                                                   (hi
+                                                    `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root)))
+                                                   (t
+                                                    `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root))))))
                                           (t (error "no emitter for the 128-bit target ~S" target)))
                                         (case (car target)
                                           ((:gpr :gpr-then :gpr-seq) `((rec-gpr-out ,(second target) ,root)))
@@ -2076,27 +2120,53 @@
                              when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :v128))
                                collect (second (car w)))))
              (vgprs (remove-duplicates (append vwrites vreads)))
+             ;; the 128-bit state slots its plans read and write whole, as their offsets' forms: the slots by name,
+             ;; and the elements of the files the guest's blocks may alias (*REC-GEN-VEC-FILES*)
              (vslot-reads (remove-duplicates
-                           (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) t)) writes)))
+                           (append (mapcar (lambda (s) `(rec-state-off ,s))
+                                           (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) t)) writes))
+                                   (mapcar #'vec-file-off
+                                           (mapcan (lambda (w) (plan-vec-file-elems (cdr w) (plan-kind (car w) (cdr w)) t))
+                                                   writes)))
+                           :test #'equal))
              (vslot-writes (remove-duplicates
                             (loop for w in writes
                                   when (and (eq (caar w) :slot) (eq (plan-kind (car w) (cdr w)) :v128))
-                                    collect (second (car w)))))
+                                    collect `(rec-state-off ,(second (car w)))
+                                  when (and (eq (caar w) :rf) (gen-vec-file-p (second (car w)))
+                                            (eq (plan-kind (car w) (cdr w)) :v128))
+                                    collect (vec-file-off (car w)))
+                            :test #'equal))
              (vslot-cond-writes (remove-duplicates
                                  (loop for w in writes
                                        when (and (eq (caar w) :slot) (eq (plan-kind (car w) (cdr w)) :v128)
                                                  (plan-same (cdr w) (car w)))
-                                         collect (second (car w)))))
-             (vslots (remove-duplicates (append vslot-writes vslot-reads)))
+                                         collect `(rec-state-off ,(second (car w)))
+                                       when (and (eq (caar w) :rf) (gen-vec-file-p (second (car w)))
+                                                 (eq (plan-kind (car w) (cdr w)) :v128) (plan-same (cdr w) (car w)))
+                                         collect (vec-file-off (car w)))
+                                 :test #'equal))
+             (vslots (remove-duplicates (append vslot-writes vslot-reads) :test #'equal))
              (vslot-bans (remove-duplicates
-                          (remove nil
-                                  (mapcar #'v128-state-slot-base
-                                          (append
-                                           (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
-                                           (loop for w in writes
-                                                 when (or (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128)))
-                                                          (eq (caar w) :field))
-                                                   collect (second (car w)))))))))
+                          (append
+                           (mapcar (lambda (s) `(rec-state-off ,s))
+                                   (remove nil
+                                           (mapcar #'v128-state-slot-base
+                                                   (append
+                                                    (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
+                                                    (loop for w in writes
+                                                          when (or (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128)))
+                                                                   (eq (caar w) :field))
+                                                            collect (second (car w)))))))
+                           ;; an aliased file's element read or written other than whole stays in the state
+                           (mapcar #'vec-file-off
+                                   (append
+                                    (mapcan (lambda (w) (plan-vec-file-elems (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
+                                    (loop for w in writes
+                                          when (and (eq (caar w) :rf) (gen-vec-file-p (second (car w)))
+                                                    (not (eq (plan-kind (car w) (cdr w)) :v128)))
+                                            collect (car w)))))
+                          :test #'equal)))
         ;; a variant with no store: the test after its last plan
         (when (and trap (not trap-tested))
           (push `(setq ,slow (rec-trap-check ,trap-root)) emit))
@@ -2139,14 +2209,14 @@
                         (mapcar (lambda (g) `(rec-vread ,g)) vgprs)
                         (append (mapcar (lambda (g) `(rec-vread ,g)) vreads)
                                 (mapcar (lambda (g) `(rec-vwrite ,g)) vwrites)))
-                  ,@(mapcar (lambda (s) `(rec-vslot-count (rec-state-off ,s))) vslots)
+                  ,@(mapcar (lambda (o) `(rec-vslot-count ,o)) vslots)
                   ,@(if (or trap calls)
-                        (mapcar (lambda (s) `(rec-vslot-read (rec-state-off ,s))) vslots)
-                        (append (mapcar (lambda (s) `(rec-vslot-read (rec-state-off ,s)))
-                                        (remove-duplicates (append vslot-reads vslot-cond-writes)))
-                                (mapcar (lambda (s) `(rec-vslot-write (rec-state-off ,s)))
-                                        (set-difference vslot-writes vslot-cond-writes))))
-                  ,@(mapcar (lambda (s) `(rec-vslot-ban (rec-state-off ,s))) vslot-bans))
+                        (mapcar (lambda (o) `(rec-vslot-read ,o)) vslots)
+                        (append (mapcar (lambda (o) `(rec-vslot-read ,o))
+                                        (remove-duplicates (append vslot-reads vslot-cond-writes) :test #'equal))
+                                (mapcar (lambda (o) `(rec-vslot-write ,o))
+                                        (set-difference vslot-writes vslot-cond-writes :test #'equal))))
+                  ,@(mapcar (lambda (o) `(rec-vslot-ban ,o)) vslot-bans))
                 vars))))
 
   (defun cc-root-p (plan)

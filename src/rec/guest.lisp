@@ -164,7 +164,8 @@
                        (pushnew (second g) out)))))))
            (*rec-note-slots* (union *rec-note-slots* contract-slots))
            (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
-           (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state))))
+           (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state)))
+           (*rec-gen-vec-files* (getf (guest-context guest) :vec-files)))
       (dolist (x plans)
         (destructuring-bind (name &rest variants) x
           ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
