@@ -549,6 +549,47 @@
            (list (hexs (mem-read 32 out7)) (mem-read 8 (+ chain2 jc-is-halted)))
            (list "00020001" 0))
     (call cpu sp (nid "cellSpursShutdownJobChain") chain2)
+    (call cpu sp (nid "cellSpursJoinJobChain") chain2))
+  ;; sizeOut=0 and sizeScratch=0 pass NULL (0) in CellSpursJobContext2 oBuffer (+0x1C) and sBuffer (+0x20)
+  (let* ((null-bin (+ *m* #x17900))
+         (null-size (put-spu-code null-bin
+                      '((:word #x40800002 #x40800002 #x40800002 #x40800002)
+                        (br main) (:word 0 0 0 0 0 0 0)
+                        main
+                        (lqd 10 0 3) (rotqby 10 10 3)         ; ioBuffer (context + 0)
+                        (lqd 11 16 3) (rotqbyi 11 11 12)       ; oBuffer (context + 0x1C)
+                        (lqd 12 32 3)                          ; sBuffer (context + 0x20)
+                        (or 11 11 12)
+                        (ai 11 11 7)                           ; 7 when both are 0
+                        (stqd 11 0 10)
+                        (lqd 12 #x30 4) (rotqbyi 13 12 12)     ; output EA (descriptor + 0x3C)
+                        (lqd 12 #x20 3) (rotqbyi 15 12 4)      ; dmaTag (context + 0x24)
+                        (wrch 16 10) (il 16 0) (wrch 17 16) (wrch 18 13) (il 17 16) (wrch 19 17) (wrch 20 15)
+                        (il 18 #x20) (wrch 21 18) (il 19 1) (shl 19 19 15) (wrch 22 19) (il 20 2) (wrch 23 20) (rdch 21 24)
+                        (bi 0))))
+         (d8 (+ *m* #x16380))
+         (out8 (+ out 112)))
+    (dotimes (i 128) (mem-write 8 (+ d8 i) 0))
+    (mem-write 64 d8 null-bin)
+    (mem-write 16 (+ d8 8) null-size)
+    (mem-write 16 (+ d8 #xA) 8)
+    (mem-write 32 (+ d8 #x10) 1)        ; useInOutBuffer = 1
+    (mem-write 32 (+ d8 #x14) 16)       ; sizeInOrInOut = 16
+    (mem-write 32 (+ d8 #x18) 0)        ; sizeOut = 0
+    (mem-write 16 (+ d8 #x1E) 0)        ; sizeScratch = 0
+    (mem-write 64 (+ d8 #x30) (logior (ash 16 32) in))
+    (mem-write 64 (+ d8 #x38) out8)
+    (mem-write 32 out8 0)
+    (mem-write 64 (+ l #x60) d8)
+    (mem-write 64 (+ l #x68) #x7F)
+    (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr (+ l #x60) #x80 4 prio 1 0 0 0 0 #x100 1)
+    (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain2 attr)
+    (call cpu sp (nid "cellSpursRunJobChain") chain2)
+    (run-spus)
+    (check "zero sizeOut and sizeScratch pass NULL oBuffer and sBuffer"
+           (list (mem-read 32 out8) (mem-read 8 (+ chain2 jc-is-halted)))
+           (list 7 0))
+    (call cpu sp (nid "cellSpursShutdownJobChain") chain2)
     (call cpu sp (nid "cellSpursJoinJobChain") chain2)))
 
 ;;; LV2: the SPUs a process may use

@@ -90,6 +90,7 @@ ok run a joined chain
 spurs: job chain 00219180 halts with 80410A17 at 00216280
 ok an oversized job halts with memory size error
 ok a 2-element input DMA list and 1 cache entry pack u16 counts at +0x18/+0x1A
+ok zero sizeOut and sizeScratch pass NULL oBuffer and sBuffer
 ok sys_spu_initialize, 6 raw SPUs
 ok sys_spu_initialize, 1 raw SPU
 ok spu printf callbacks kept
