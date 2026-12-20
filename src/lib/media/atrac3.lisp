@@ -627,6 +627,7 @@
               ;; Load SU1 forward into *AUD-BS-BUF*
               (dotimes (i js-align) (setf (aref *aud-bs-buf* i) (aref *at3-descram* (+ js-off i))))
               (dotimes (i 16) (setf (aref *aud-bs-buf* (+ js-align i)) 0))
+              (aud-bs-pack-words js-align)
               (setq *aud-bs-pos* 0 *aud-bs-end* (* js-align 8))
               (let ((r (at3-decode-sound-unit h c 1)))
                 (declare (type s32 r))
@@ -635,6 +636,7 @@
               (dotimes (i js-align)
                 (setf (aref *aud-bs-buf* i) (aref *at3-descram* (+ js-off (- js-align 1 i)))))
               (dotimes (i 16) (setf (aref *aud-bs-buf* (+ js-align i)) 0))
+              (aud-bs-pack-words js-align)
               ;; Skip 0xF8 sync bytes
               (let ((skip 0))
                 (declare (type u32 skip))
@@ -667,6 +669,7 @@
               (declare (type u32 off))
               (dotimes (i ch-align) (setf (aref *aud-bs-buf* i) (aref *at3-descram* (+ off i))))
               (dotimes (i 16) (setf (aref *aud-bs-buf* (+ ch-align i)) 0))
+              (aud-bs-pack-words ch-align)
               (setq *aud-bs-pos* 0 *aud-bs-end* (* ch-align 8))
               (let ((r (at3-decode-sound-unit h c 0)))
                 (declare (type s32 r))
