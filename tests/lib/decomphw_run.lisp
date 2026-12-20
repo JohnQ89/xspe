@@ -15,11 +15,13 @@
 
 (in-package :lib)
 
-(declaim (type u32 *dhw-fails* *dhw-bp* *dhw-ep*)
+(declaim (type u32 *dhw-fails* *dhw-bp* *dhw-ep* *dhw-bw-bits* *dhw-bw-cnt*)
          (type (simple-array u32 (21)) *dhw-xxh-lens*))
 (defparameter *dhw-fails* 0)
 (defparameter *dhw-bp* 0)
 (defparameter *dhw-ep* 0)
+(defparameter *dhw-bw-bits* 0)
+(defparameter *dhw-bw-cnt* 0)
 (defparameter *dhw-xxh-lens*
   (make-array 21 :element-type 'u32
                  :initial-contents '(0 1 3 4 7 8 15 31 32 33 63 64 65 95 96 127 128 255 257 1024 65537)))
@@ -33,6 +35,23 @@
   (declare (type u32 exp b))
   (mem-write 8 (wrap 32 (+ exp *dhw-ep*)) (logand b #xFF))
   (setq *dhw-ep* (wrap 32 (+ *dhw-ep* 1))))
+
+(defun dhw-bw-put (blk v n)
+  (declare (type u32 blk v n))
+  (setq *dhw-bw-bits* (logior *dhw-bw-bits* (ash (logand v (wrap 32 (- (ash 1 n) 1))) *dhw-bw-cnt*))
+        *dhw-bw-cnt* (wrap 32 (+ *dhw-bw-cnt* n)))
+  (loop while (>= *dhw-bw-cnt* 8) do
+    (dhw-emit-b blk (logand *dhw-bw-bits* #xFF))
+    (setq *dhw-bw-bits* (ash *dhw-bw-bits* -8)
+          *dhw-bw-cnt* (wrap 32 (- *dhw-bw-cnt* 8))))
+  nil)
+
+(defun dhw-bw-rev (v n)
+  (declare (type u32 v n))
+  (let ((r 0))
+    (declare (type u32 r))
+    (dotimes (i n) (when (logbitp i v) (setq r (logior r (ash 1 (wrap 32 (- (- n 1) i)))))))
+    r))
 
 (defun dhw-emit-ext (blk rem)
   (declare (type u32 blk rem))
@@ -304,6 +323,84 @@
       (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
       (host-write-string (if (= ok 1) "Inflate offsets 1..64 + lengths 3..258 + canary: ok"
                              "Inflate offsets 1..64 + lengths 3..258 + canary: FAIL"))
+      (host-newline))
+
+    ;; 4b. Inflate deep 15-bit litlen + 13-bit dist in-kernel subtables (lsub/dsub) + canary
+    (let ((ok 1))
+      (declare (type u32 ok))
+      (setq *dhw-bp* 0 *dhw-ep* 0 *dhw-bw-bits* 0 *dhw-bw-cnt* 0)
+      ;; Dynamic block: BFINAL=1, BTYPE=10, HLIT=258 (1), HDIST=14 (13), HCLEN=19 (15)
+      (dhw-bw-put zbuf 1 1) (dhw-bw-put zbuf 2 2)
+      (dhw-bw-put zbuf 1 5) (dhw-bw-put zbuf 13 5) (dhw-bw-put zbuf 15 4)
+      ;; clen lengths: 0..13 -> 4, {14,15,16,18} -> 5, 17 -> 0 (complete!)
+      (dotimes (i 19)
+        (let ((sym (aref *inf-clen-order* i)))
+          (declare (type u32 sym))
+          (dhw-bw-put zbuf (cond ((<= sym 13) 4) ((= sym 17) 0) (t 5)) 3)))
+      ;; Lit/len lengths (258): 0..12 -> 1..13, 13 -> 14, 14..255 -> 0 (138+104), 256 -> 15, 257 -> 15
+      (loop for k from 1 to 13 do (dhw-bw-put zbuf (dhw-bw-rev k 4) 4))
+      (dhw-bw-put zbuf (dhw-bw-rev 28 5) 5)             ; clen sym 14
+      (dhw-bw-put zbuf (dhw-bw-rev 31 5) 5) (dhw-bw-put zbuf 127 7) ; 138 zeros
+      (dhw-bw-put zbuf (dhw-bw-rev 31 5) 5) (dhw-bw-put zbuf 93 7)  ; 104 zeros
+      (dhw-bw-put zbuf (dhw-bw-rev 29 5) 5)             ; sym 256 -> len 15
+      (dhw-bw-put zbuf (dhw-bw-rev 29 5) 5)             ; sym 257 -> len 15
+      ;; Dist lengths (14): 0..11 -> 1..12, 12 -> 13, 13 -> 13
+      (loop for k from 1 to 12 do (dhw-bw-put zbuf (dhw-bw-rev k 4) 4))
+      (dhw-bw-put zbuf (dhw-bw-rev 13 4) 4)
+      (dhw-bw-put zbuf (dhw-bw-rev 13 4) 4)
+      ;; Body: 10 x (lits 0..13) = 140 bytes (hits 1..9b lfast + 10..14b lsub!)
+      (dotimes (_r 10)
+        (declare (ignore _r))
+        (dotimes (k 13)
+          (let ((clen (wrap 32 (+ k 1)))
+                (code (wrap 32 (- (ash 1 (+ k 1)) 2))))
+            (declare (type u32 clen code))
+            (dhw-bw-put zbuf (dhw-bw-rev code clen) clen)
+            (dhw-emit-exp exp k)))
+        (dhw-bw-put zbuf (dhw-bw-rev #x3FFE 14) 14)
+        (dhw-emit-exp exp 13))
+      ;; 120 matches of len=3 (15-bit lsub sym 257) across dist syms 0..13 (hits 1..8b dfast + 9..13b dsub!)
+      (dotimes (m 120)
+        (let* ((ds (mod m 14))
+               (db (aref *inf-dist-base* ds))
+               (dx (aref *inf-dist-extra* ds))
+               (exv (if (> dx 0) (logand m (wrap 32 (- (ash 1 dx) 1))) 0))
+               (dist (wrap 32 (+ db exv)))
+               (dlen (if (< ds 12) (wrap 32 (+ ds 1)) 13))
+               (dcode (cond ((< ds 12) (wrap 32 (- (ash 1 (+ ds 1)) 2)))
+                            ((= ds 12) #x1FFE)
+                            (t #x1FFF))))
+          (declare (type u32 ds db dx exv dist dlen dcode))
+          (dhw-bw-put zbuf (dhw-bw-rev #x7FFF 15) 15)
+          (dhw-bw-put zbuf (dhw-bw-rev dcode dlen) dlen)
+          (when (> dx 0) (dhw-bw-put zbuf exv dx))
+          (dotimes (_j 3)
+            (declare (ignore _j))
+            (dhw-emit-exp exp (mem-read 8 (wrap 32 (+ exp (wrap 32 (- *dhw-ep* dist)))))))))
+      ;; Deep 15-bit EOB (sym 256) + align + 36B trailing dummy bytes (ignored past EOB) to exercise in-kernel EOB
+      (dhw-bw-put zbuf (dhw-bw-rev #x7FFE 15) 15)
+      (when (> *dhw-bw-cnt* 0) (dhw-bw-put zbuf 0 (wrap 32 (- 8 *dhw-bw-cnt*))))
+      (let ((csz *dhw-bp*) (total *dhw-ep*))
+        (declare (type u32 csz total))
+        ;; Exact capacity + canary
+        (dhw-fill-canary out (wrap 32 (+ total 64)))
+        (let ((g1 (inflate zbuf csz out total)))
+          (declare (type s32 g1))
+          (when (or (/= g1 (the s32 total))
+                    (= (dhw-check-eq out exp total) 0)
+                    (= (dhw-check-canary (wrap 32 (+ out total)) 64) 0))
+            (setq ok 0)))
+        ;; Padded capacity (+300B so HW kernel runs all the way through deep lsub/dsub + EOB!) + canary
+        (dhw-fill-canary out (wrap 32 (+ total 320)))
+        (let ((g2 (inflate zbuf csz out (wrap 32 (+ total 300)))))
+          (declare (type s32 g2))
+          (when (or (/= g2 (the s32 total))
+                    (= (dhw-check-eq out exp total) 0)
+                    (= (dhw-check-canary (wrap 32 (+ out total)) 64) 0))
+            (setq ok 0))))
+      (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
+      (host-write-string (if (= ok 1) "Inflate deep 15b litlen + 13b dist subtables + canary: ok"
+                             "Inflate deep 15b litlen + 13b dist subtables + canary: FAIL"))
       (host-newline))
 
     ;; 5. Inflate corrupt-stream refusals (invalid block type 3, truncated stream, output overflow)

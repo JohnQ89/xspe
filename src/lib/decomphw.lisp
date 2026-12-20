@@ -80,16 +80,20 @@
 (defparameter *decomp-lz4-tbl* (make-decomp-lz4-tbl))
 
 ;;; Inflate 8192-byte runtime table layout (shared by x86-64 and AArch64 DEFINSN kernels):
-;;;   [   0..4095]: lfast[1024] x u32 LE (pre-packed 10-bit root litlen LUT, populated by inf-build-lit)
+;;;   [   0..2047]: lfast[512]  x u32 LE (pre-packed 9-bit root litlen LUT, populated by inf-build-lit)
 ;;;                 lit:   bit31=1 | (sym<<8) | clen
-;;;                 match: bit30=1 | (lex<<25) | (lbase<<16) | ((clen+lex)<<8) | clen
-;;;                 eob:   bit29=1 | clen;  invalid: bit28=1;  slow(>10b): 0
-;;;   [4096..6143]: dfast[512]  x u32 LE (pre-packed 9-bit root dist LUT, populated by inf-build-dist)
-;;;                 valid: (dbase<<16) | ((dclen+dex)<<10) | (dex<<6) | dclen
-;;;                 invalid: bit31=1;  slow(>9b): 0
+;;;                 match: bit30=1 | (lbase<<16) | (clen<<8) | (clen+lex)
+;;;                 eob:   bit29=1 | clen;  invalid: bit28=1
+;;;                 sub:   bit27=1 | (sub_word_off<<16) | sub_bits;  unassigned: 0
+;;;   [2048..3071]: dfast[256]  x u32 LE (pre-packed 8-bit root dist LUT, populated by inf-build-dist)
+;;;                 valid: (dbase<<16) | (dclen<<8) | (dclen+dex)  (bit31=0)
+;;;                 sub:   #xC0000000 | (sub_word_off<<16) | sub_bits
+;;;                 invalid: #x80000000;  unassigned: 0
+;;;   [3072..4607]: lsub[384]   x u32 LE (2nd-level litlen subtables, >= 340 RFC 1951 worst case)
+;;;   [4608..6143]: dsub[384]   x u32 LE (2nd-level dist subtables, >= 160 RFC 1951 worst case)
 ;;;   [6144..6399]: shuf[16][16] PSHUFB/TBL masks (off = 1..15)
 ;;;   [6400..6415]: step[16] x u8 (9..16)
-;;;   [6416..6543]: bitmask[16] x u64 LE ((1 << k) - 1, for non-BMI2 fallback)
+;;;   [6416..6671]: bitmask[32] x u64 LE ((1 << k) - 1, for non-BMI2 fallback; covers tot2 <= 28)
 (defmacro make-decomp-inf-tbl ()
   (let ((v (make-array 8192 :element-type 'u8 :initial-element 0)))
     (flet ((put64 (off val)
@@ -99,7 +103,7 @@
         (dotimes (i 16)
           (setf (aref v (+ 6144 (* off 16) i)) (mod i off)))
         (setf (aref v (+ 6400 off)) (* (floor 16 off) off)))
-      (dotimes (k 16)
+      (dotimes (k 32)
         (put64 (+ 6416 (* 8 k)) (- (ash 1 k) 1))))
     `(make-array 8192 :element-type 'u8 :initial-contents ',(coerce v 'list))))
 

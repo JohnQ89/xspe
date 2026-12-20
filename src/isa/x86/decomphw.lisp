@@ -40,6 +40,12 @@
             (aref buf (+ fixup-pos 2)) (ldb (byte 8 16) rel)
             (aref buf (+ fixup-pos 3)) (ldb (byte 8 24) rel))))
 
+  (defun x86-decomp-put-rel8 (buf fixup-pos target-pos)
+    (let ((rel (- target-pos (+ fixup-pos 1))))
+      (unless (and (>= rel -128) (<= rel 127))
+        (error "x86-decomp-put-rel8 out of range: ~D (from ~D to ~D)" rel fixup-pos target-pos))
+      (setf (aref buf fixup-pos) (ldb (byte 8 0) rel))))
+
   ;;; ---- LZ4 fast interior kernel (wild 16B/32B + branchless PSHUFB small-offset) -------------
   ;;;
   ;;; state[0]=src_len (in), state[1]=dst_len (in),
@@ -392,19 +398,23 @@
         (dotimes (i pos (values out pos req pad))
           (setf (aref out i) (aref buf i))))))
 
-  ;;; ---- Inflate fast interior kernel (pre-packed 10b/9b LUT + branchless refill + BZHI + PSHUFB) ---
+  ;;; ---- Inflate fast interior kernel (2-level 9b/8b LUT + branchless refill + BZHI + PSHUFB) ---
   ;;;
   ;;; tbl (8192 B):
-  ;;;   [   0..4095]: lfast[1024] x u32 LE (pre-packed 10-bit root litlen LUT):
+  ;;;   [   0..2047]: lfast[512]  x u32 LE (pre-packed 9-bit root litlen LUT):
   ;;;                 lit:   bit31=1 | (sym<<8) | clen
-  ;;;                 match: bit30=1 | (lex<<25) | (lbase<<16) | ((clen+lex)<<8) | clen
-  ;;;                 eob:   bit29=1 | clen;  invalid: bit28=1;  slow(>10b): 0
-  ;;;   [4096..6143]: dfast[512]  x u32 LE (pre-packed 9-bit root dist LUT):
-  ;;;                 valid: (dbase<<16) | ((dclen+dex)<<10) | (dex<<6) | dclen
-  ;;;                 invalid: bit31=1;  slow(>9b): 0
+  ;;;                 match: bit30=1 | (lbase<<16) | (clen<<8) | (clen+lex)
+  ;;;                 eob:   bit29=1 | clen;  invalid: bit28=1
+  ;;;                 sub:   bit27=1 | (sub_word_off<<16) | sub_bits;  unassigned: 0
+  ;;;   [2048..3071]: dfast[256]  x u32 LE (pre-packed 8-bit root dist LUT):
+  ;;;                 valid: (dbase<<16) | (dclen<<8) | (dclen+dex)  (bit31=0)
+  ;;;                 sub:   #xC0000000 | (sub_word_off<<16) | sub_bits
+  ;;;                 invalid: #x80000000;  unassigned: 0
+  ;;;   [3072..4607]: lsub[384]   x u32 LE (in-kernel 2nd-level litlen subtables)
+  ;;;   [4608..6143]: dsub[384]   x u32 LE (in-kernel 2nd-level dist subtables)
   ;;;   [6144..6399]: shuf[16][16] PSHUFB masks for off=1..15
   ;;;   [6400..6415]: step[16] x u8 (9..16)
-  ;;;   [6416..6543]: bitmask[16] x u64 LE ((1 << k) - 1, non-BMI2 fallback)
+  ;;;   [6416..6671]: bitmask[32] x u64 LE ((1 << k) - 1, non-BMI2 fallback)
   ;;;
   ;;; state[0]=in_off(in/out), state[1]=in_end_off(in), state[2]=out_off(in/out),
   ;;; state[3]=out_end_off(in), state[4]=bits(in/out), state[5]=nbits(in/out),
@@ -425,7 +435,7 @@
            (shl64-name (and (consp strat) (getf strat :shl64-form)))
            (shr64-name (and (consp strat) (getf strat :shr64-form)))
            (bzhi64-name (and (consp strat) (getf strat :bzhi64-form)))
-           (lalign (or (getf plan :loop-align) 16))
+           (lalign (or (getf plan :loop-align) 32))
            (pad (or (getf plan :pad) 0))
            (req (x86-decomp-plan-req plan))
            (f-shuf (and shuf-name (x86f-index (x86-form-named shuf-name))))
@@ -462,6 +472,7 @@
            (f-sub64-i32 (x86f-index (x86-form-named 'sub.r/m64.imm32)))
            (f-add32-rr (x86f-index (x86-form-named 'add.r32.r/m32)))
            (f-sub32-rr (x86f-index (x86-form-named 'sub.r32.r/m32)))
+           (f-sub8-rr (x86f-index (x86-form-named 'sub.r8.r/m8)))
            (f-sub32-i8 (x86f-index (x86-form-named 'sub.r/m32.imm8)))
            (f-and32-i8 (x86f-index (x86-form-named 'and.r/m32.imm8)))
            (f-and32-i32 (x86f-index (x86-form-named 'and.r/m32.imm32)))
@@ -470,6 +481,7 @@
            (f-or32-i8 (x86f-index (x86-form-named 'or.r/m32.imm8)))
            (f-shl32-i8 (x86f-index (x86-form-named 'shl.r/m32.imm8)))
            (f-shr32-i8 (x86f-index (x86-form-named 'shr.r/m32.imm8)))
+           (f-shr64-i8 (x86f-index (x86-form-named 'shr.r/m64.imm8)))
            (f-shl64-cl (x86f-index (x86-form-named 'shl.r/m64.cl)))
            (f-shr64-cl (x86f-index (x86-form-named 'shr.r/m64.cl)))
            (f-cmp64-rr (x86f-index (x86-form-named 'cmp.r64.r/m64)))
@@ -477,14 +489,20 @@
            (f-test32 (x86f-index (x86-form-named 'test.r/m32.r32)))
            (f-test32-i32 (x86f-index (x86-form-named 'test.r/m32.imm32)))
            (f-jmp32 (x86f-index (x86-form-named 'jmp.rel32)))
+           (f-jmp8 (x86f-index (x86-form-named 'jmp.rel8)))
            (f-je32 (x86f-index (x86-form-named 'jz.rel32)))
+           (f-jne32 (x86f-index (x86-form-named 'jnz.rel32)))
+           (f-jne8 (x86f-index (x86-form-named 'jne.rel8)))
            (f-jb32 (x86f-index (x86-form-named 'jb.rel32)))
+           (f-jb8 (x86f-index (x86-form-named 'jb.rel8)))
            (f-jbe32 (x86f-index (x86-form-named 'jbe.rel32)))
+           (f-jbe8 (x86f-index (x86-form-named 'jbe.rel8)))
            (f-jae32 (x86f-index (x86-form-named 'jnb.rel32)))
            (f-ja32 (x86f-index (x86-form-named 'jnbe.rel32)))
+           (f-ja8 (x86f-index (x86-form-named 'ja.rel8)))
            (f-jns32 (x86f-index (x86-form-named 'jns.rel32)))
+           (f-jns8 (x86f-index (x86-form-named 'jns.rel8)))
            (f-jle32 (x86f-index (x86-form-named 'jle.rel32)))
-           (f-jl32 (x86f-index (x86-form-named 'jl.rel32)))
            (f-nop (x86f-index (x86-form-named 'nop)))
            (f-ret (x86f-index (x86-form-named 'ret)))
            (buf (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -498,13 +516,19 @@
                (j-fwd (form)
                  (em form 0 0 0 0)
                  (- pos 4))
+               (j-fwd8 (form)
+                 (em form 0 0 0 0)
+                 (- pos 1))
                (j-back (form tgt)
                  (let ((fx (j-fwd form)))
                    (x86-decomp-put-rel32 buf fx tgt)))
+               (j-back8 (form tgt)
+                 (let ((fx (j-fwd8 form)))
+                   (x86-decomp-put-rel8 buf fx tgt)))
                (patch (fx &optional (tgt pos))
                  (x86-decomp-put-rel32 buf fx tgt))
-               (align-to (a)
-                 (loop while (/= (mod pos a) 0) do (em f-nop 0 0)))
+               (patch8 (fx &optional (tgt pos))
+                 (x86-decomp-put-rel8 buf fx tgt))
                ;; dst = src << cnt-reg (may clobber rcx if non-BMI2 and cnt-reg != 1)
                (em-shl64-3 (dst src cnt-reg)
                  (if f-shlx64
@@ -521,19 +545,39 @@
                        (unless (= cnt-reg 1) (em f-mov32-rr 1 cnt-reg))
                        (unless (= dst src) (em f-mov64-rr dst src))
                        (em f-shr64-cl 0 dst))))
-               ;; dst = src & ((1 << cnt-reg) - 1) (cnt-reg in 0..15)
+               ;; dst = src & ((1 << (cnt-reg & 31)) - 1) (clobbers rcx if non-BMI2 and cnt-reg != 1)
                (em-bzhi64 (dst src cnt-reg)
                  (if f-bzhi64
                      (em f-bzhi64 dst src cnt-reg 0)
                      (progn
+                       (em f-movzx8 1 cnt-reg)
                        (unless (= dst src) (em f-mov64-rr dst src))
-                       (em-m f-and64-rr dst 13 6416 cnt-reg 8))))
-               ;; Exact zero-overrun short copy for 1 <= len <= 15 from src-reg to r7 (cur_dst),
+                       (em-m f-and64-rr dst 13 6416 1 8))))
+               ;; 9-bit root lfast index: dst = src & 511 (r15 = 9)
+               (em-lidx (dst src)
+                 (if f-bzhi64
+                     (em f-bzhi64 dst src 15 0)
+                     (progn
+                       (unless (= dst src) (em f-mov32-rr dst src))
+                       (em f-and32-i32 0 dst 0 511))))
+               ;; 8-bit root dfast index: dst = src & 255 (1-insn movzx r32, r8; frees rbp for &dfast[0]!)
+               (em-didx (dst src)
+                 (em f-movzx8 dst src))
+               ;; Unconditional branchless 64-bit refill (clobbers rdx, and rcx if non-BMI2; preserves rax)
+               (em-refill ()
+                 (em-m f-mov64-rr 2 6 0)       ; rdx = *(u64*)cur_src
+                 (em-shl64-3 2 2 12)           ; rdx <<= nbits
+                 (em f-or64-rr 3 2)            ; bits |= rdx
+                 (em f-mov32-i32 0 2 0 63)     ; edx = 63
+                 (em f-sub32-rr 2 12)          ; edx = 63 - nbits
+                 (em f-shr32-i8 0 2 0 3)       ; edx = (63 - nbits) >> 3
+                 (em f-add64-rr 6 2)           ; cur_src += bytes
+                 (em f-or32-i8 0 12 0 56))     ; nbits |= 56 (now 56..63!)
+               ;; Exact zero-overrun short copy for 0 <= len <= 15 from src-reg to r7 (cur_dst),
                ;; len in rax (0). Clobbers rax, rcx, rdx, r10. Advances r7 += len!
                (emit-short-exact-copy (src-reg)
                  (em f-cmp32-i8 0 0 0 8)
                  (let ((j-lt8 (j-fwd f-jb32)))
-                   ;; 8..15 bytes: two overlapping 8B copies (0 overrun!)
                    (em-m f-mov64-rr 2 src-reg 0)
                    (em-m f-mov64-rr 10 src-reg -8 0 1)
                    (em-m f-mov64-st 2 7 0)
@@ -543,7 +587,6 @@
                      (patch j-lt8)
                      (em f-cmp32-i8 0 0 0 4)
                      (let ((j-lt4 (j-fwd f-jb32)))
-                       ;; 4..7 bytes: two overlapping 4B copies
                        (em-m f-mov32-rr 2 src-reg 0)
                        (em-m f-mov32-rr 10 src-reg -4 0 1)
                        (em-m f-mov32-st 2 7 0)
@@ -553,15 +596,13 @@
                          (patch j-lt4)
                          (em f-cmp32-i8 0 0 0 2)
                          (let ((j-lt2 (j-fwd f-jb32)))
-                           ;; 2..3 bytes: word + last byte
                            (em-m f-movzx16 2 src-reg 0)
-                           (em-m f-mov16-st 2 7 0)
                            (em-m f-movzx8 10 src-reg -1 0 1)
+                           (em-m f-mov16-st 2 7 0)
                            (em-m f-mov8-st 10 7 -1 0 1)
                            (em f-add64-rr 7 0)
                            (let ((j-s3 (j-fwd f-jmp32)))
                              (patch j-lt2)
-                             ;; 1 byte (or 0 for small-off tail)
                              (em f-test32 0 0)
                              (let ((j-z (j-fwd f-je32)))
                                (em-m f-movzx8 2 src-reg 0)
@@ -572,15 +613,18 @@
                          (patch j-s2)))
                      (patch j-s1)))))
         ;; ---- Prologue ----
-        ;; Saved callee-saved regs (6 pushes + 8 ret + 24 sub = 80 = 16B aligned):
-        ;;   r3(rbx)=bits, r5(rbp)=src_start, r12=nbits, r13=tbl, r14=dst_start, r15=state
-        ;;   r6(rsi)=cur_src, r7(rdi)=cur_dst, r8=src_safe, r9=dst_safe
+        ;; Saved callee-saved regs (6 pushes + 8 ret + 40 sub = 96 = 16B aligned):
+        ;;   [rsp+0..15] = 16B PSHUFB tail scratch, [rsp+16] = src_start, [rsp+24] = state, [rsp+32] = scratch
+        ;;   r3(rbx)=bits, r5(rbp)=8(droot), r6(rsi)=cur_src, r7(rdi)=cur_dst, r8=src_safe, r9=dst_safe
+        ;;   r12=nbits, r13=tbl, r14=dst_start, r15=9(lroot)
         (dolist (r '(3 5 12 13 14 15)) (em f-push64 0 r))
-        (em f-sub64-i8 0 4 0 24) ; [rsp+0..15] = 16B scratch for PSHUFB tail
-        (em f-mov64-rr 5 7)      ; rbp = src_start (arg0 rdi)
+        (em f-sub64-i8 0 4 0 40)
+        (em-m f-mov64-st 7 4 16) ; [rsp+16] = src_start (arg0 rdi)
+        (em-m f-mov64-st 8 4 24) ; [rsp+24] = state     (arg4 r8)
+        (em f-mov64-rr 5 7)      ; rbp = src_start (temp)
         (em f-mov64-rr 14 6)     ; r14 = dst_start (arg1 rsi)
-        (em f-mov64-rr 13 1)     ; r13 = tbl (arg3 rcx)
-        (em f-mov64-rr 15 8)     ; r15 = state (arg4 r8)
+        (em f-mov64-rr 13 1)     ; r13 = tbl       (arg3 rcx)
+        (em f-mov64-rr 15 8)     ; r15 = state     (temp)
 
         ;; Load cursors & bounds from state[0..5]
         (em-m f-mov64-rr 6 15 0)    ; r6 = in_off
@@ -594,288 +638,339 @@
         (em-m f-mov64-rr 3 15 32)   ; rbx = bits
         (em-m f-mov64-rr 12 15 40)  ; r12 = nbits
 
-        ;; Compute safe limits: src_safe = src_end - 24 (covers 2 refills/iter), dst_safe = dst_end - 264
-        ;; Guard underflow AND nbits >= 64 at entry (once!)
+        ;; Compute safe limits: src_safe = src_end - 32 (covers up to 4 refills/iter), dst_safe = dst_end - 264
         (let ((done-slow-fixups nil)
               (done-eob-fixups nil)
               (done-err-fixups nil)
               (non-lit-fixups nil)
-              (non-lit-refill-fixups nil)
+              (non-lit1-fixups nil)
+              (non-lit-ref2-fixups nil)
+              (non-lit-ref3-fixups nil)
+              (non-lit-ref4-fixups nil)
               (loop-next-fixups nil))
           (em f-cmp32-i8 0 12 0 64)
           (push (j-fwd f-jae32) done-slow-fixups)
           (em f-mov64-rr 0 8)
           (em f-sub64-rr 0 6) ; src_end - cur_src
-          (em f-cmp32-i8 0 0 0 24)
+          (em f-cmp32-i8 0 0 0 32)
           (push (j-fwd f-jb32) done-slow-fixups)
           (em f-mov64-rr 0 9)
           (em f-sub64-rr 0 7) ; dst_end - cur_dst
           (em f-sub64-i32 0 9 0 264) ; r9 = dst_safe = dst_end - 264
-          (em f-sub64-i32 0 0 0 264) ; rax -= 264; CF=1 (jb) if < 264!
+          (em f-sub64-i32 0 0 0 264)
           (push (j-fwd f-jb32) done-slow-fixups)
-          (em f-sub64-i8 0 8 0 24)   ; r8 = src_safe = src_end - 24
+          (em f-sub64-i8 0 8 0 32)   ; r8 = src_safe = src_end - 32
 
-          ;; Initial one-time refill so nbits >= 56 >= 10 before entering overlapped loop_top!
-          (em-m f-mov64-rr 2 6 0)
-          (em-shl64-3 2 2 12)
-          (em f-or64-rr 3 2)
-          (em f-mov32-i32 0 2 0 63)
-          (em f-sub32-rr 2 12)
-          (em f-shr32-i8 0 2 0 3)
-          (em f-add64-rr 6 2)
-          (em f-or32-i8 0 12 0 56)
+          ;; Load lroot = 9 into r15 (for 1-uop BZHI) and &dfast[0] = tbl + 2048 into rbp (compact disp0 load!)
+          (em f-mov32-i32 0 15 0 9)
+          (em-m f-lea64 5 13 2048)
 
-          ;; ---- Main hot loop (aligned) ----
-          (align-to lalign)
+          ;; Initial one-time refill so nbits >= 56 >= 9 before entering overlapped loop_top!
+          (em-refill)
+
+          ;; ---- Main hot loop (32B aligned on VEX/BMI2 for uop-cache) ----
+          (setq pos (x86-align-loop-header buf pos (if use-vex (max lalign 32) lalign)))
           (dotimes (p pad) (declare (ignore p)) (em f-nop 0 0))
           (let ((loop-top pos))
-            ;; 1. OVERLAPPED Symbol #1 lfast load + unconditional branchless 64-bit refill!
-            ;;    Invariant: nbits >= 16 >= 10 at loop_top, so (bits & 1023) is 100% valid BEFORE refill!
-            ;;    Issuing lfast[bits & 1023] in parallel with [cur_src] refill hides 5 cycles every iter!
-            (em f-mov32-rr 0 3)
-            (em f-and32-i32 0 0 0 1023)
-            (em-m f-mov32-rr 0 13 0 0 4)  ; eax = lfast[bits & 1023] (overlaps with refill!)
-            (em-m f-mov64-rr 2 6 0)       ; rdx = *(u64*)cur_src
-            (em-shl64-3 2 2 12)           ; rdx <<= nbits
-            (em f-or64-rr 3 2)            ; bits |= rdx
-            (em f-mov32-i32 0 2 0 63)     ; edx = 63
-            (em f-sub32-rr 2 12)          ; edx = 63 - nbits
-            (em f-shr32-i8 0 2 0 3)       ; edx = (63 - nbits) >> 3
-            (em f-add64-rr 6 2)           ; cur_src += bytes
-            (em f-or32-i8 0 12 0 56)      ; nbits |= 56 (now 56..63!)
+            ;; 1. OVERLAPPED Symbol #1 lfast[bits & 511] load + unconditional branchless 64-bit refill!
+            ;;    Invariant: nbits >= 11 >= 9 at loop_top!
+            (em-lidx 0 3)
+            (em-m f-mov32-rr 0 13 0 0 4)  ; eax = lfast[bits & 511] (overlaps with refill!)
+            (em-refill)                   ; nbits now 56..63!
 
-            ;; 2. Dispatch Symbol #1 (nbits >= 56 >= 37: match transitions directly to non_lit!)
+            ;; 2. Dispatch Symbol #1 (nbits >= 56 -> direct match leaves >= 21 >= 9 bits!)
             (em f-test32 0 0)
             (push (j-fwd f-jns32) non-lit-fixups)
-            ;; Literal #1: write sym, consume clen
-            (em f-mov32-rr 2 0)
-            (em f-shr32-i8 0 2 0 8)
-            (em-m f-mov8-st 2 7 0)
-            (em f-add64-i8 0 7 0 1)
-            (em-shr64-3 3 3 0)            ; bits >>= (clen = low 6b of eax)
-            (em f-and32-i8 0 0 0 15)      ; eax = clen
-            (em f-sub32-rr 12 0)          ; nbits -= clen (now >= 46 >= 37!)
+            (em-shr64-3 3 3 0)            ; bits >>= clen (1 cyc -> unlocks Lit #2 immediately!)
+            (em f-sub8-rr 12 0)           ; nbits -= clen (r12b in 56..63, al in 1..9 -> no borrow!)
+            (em f-shr32-i8 0 0 0 8)
+            (em-m f-mov8-st 0 7 0)        ; cur_dst[0] = sym
 
-            ;; 3. Symbol #2 (nbits >= 46 >= 37: match STILL transitions directly to non_lit!)
-            (em f-mov32-rr 0 3)
-            (em f-and32-i32 0 0 0 1023)
+            ;; 3. Symbol #2 (nbits >= 47 -> direct match leaves >= 12 >= 9 bits!)
+            (em-lidx 0 3)
             (em-m f-mov32-rr 0 13 0 0 4)
             (em f-test32 0 0)
-            (push (j-fwd f-jns32) non-lit-fixups)
-            ;; Literal #2
-            (em f-mov32-rr 2 0)
-            (em f-shr32-i8 0 2 0 8)
-            (em-m f-mov8-st 2 7 0)
-            (em f-add64-i8 0 7 0 1)
+            (push (j-fwd f-jns32) non-lit1-fixups)
             (em-shr64-3 3 3 0)
-            (em f-and32-i8 0 0 0 15)
-            (em f-sub32-rr 12 0)          ; nbits >= 36
+            (em f-sub8-rr 12 0)           ; nbits >= 38
+            (em f-shr32-i8 0 0 0 8)
+            (em-m f-mov8-st 0 7 1)        ; cur_dst[1] = sym
 
-            ;; 4. Speculative Literals #3..#4: guarantees nbits >= 16 >= 10 on loop_next!
-            ;;    On non-lit, refill preserving eax and fall straight into non_lit (0 re-lookup!)
-            (dotimes (_k 2)
-              (declare (ignore _k))
-              (em f-mov32-rr 0 3)
-              (em f-and32-i32 0 0 0 1023)
-              (em-m f-mov32-rr 0 13 0 0 4)
-              (em f-test32 0 0)
-              (push (j-fwd f-jns32) non-lit-refill-fixups)
-              (em f-mov32-rr 2 0)
-              (em f-shr32-i8 0 2 0 8)
-              (em-m f-mov8-st 2 7 0)
+            ;; 4. Speculative Literals #3, #4, #5 (5 literals/refill -> nbits >= 11 >= 9 at loop_top!)
+            (em-lidx 0 3)
+            (em-m f-mov32-rr 0 13 0 0 4)
+            (em f-test32 0 0)
+            (push (j-fwd8 f-jns8) non-lit-ref2-fixups)
+            (em-shr64-3 3 3 0)
+            (em f-sub8-rr 12 0)           ; nbits >= 29
+            (em f-shr32-i8 0 0 0 8)
+            (em-m f-mov8-st 0 7 2)        ; cur_dst[2] = sym
+
+            (em-lidx 0 3)
+            (em-m f-mov32-rr 0 13 0 0 4)
+            (em f-test32 0 0)
+            (push (j-fwd8 f-jns8) non-lit-ref3-fixups)
+            (em-shr64-3 3 3 0)
+            (em f-sub8-rr 12 0)           ; nbits >= 20
+            (em f-shr32-i8 0 0 0 8)
+            (em-m f-mov8-st 0 7 3)        ; cur_dst[3] = sym
+
+            (em-lidx 0 3)
+            (em-m f-mov32-rr 0 13 0 0 4)
+            (em f-test32 0 0)
+            (push (j-fwd8 f-jns8) non-lit-ref4-fixups)
+            (em-shr64-3 3 3 0)
+            (em f-sub8-rr 12 0)           ; nbits >= 11 >= 9!
+            (em f-shr32-i8 0 0 0 8)
+            (em-m f-mov8-st 0 7 4)        ; cur_dst[4] = sym
+            (em f-add64-i8 0 7 0 5)       ; ONE cur_dst += 5 for all 5 literals!
+            ;; Inlined interior bounds check for literal bursts (avoids jmp bounce!)
+            (em f-cmp64-rr 6 8)
+            (push (j-fwd f-jae32) done-slow-fixups)
+            (em f-cmp64-rr 7 9)
+            (j-back f-jb32 loop-top)
+            (push (j-fwd f-jmp32) done-slow-fixups)
+
+            ;; ---- Literal-burst non_lit transition stubs (commit cur_dst += 2..4 + refill -> jmp non_lit) ----
+            (dolist (fx non-lit-ref4-fixups) (patch8 fx))
+            (em f-add64-i8 0 7 0 4)
+            (let ((j-to-ref (j-fwd8 f-jmp8)))
+              (dolist (fx non-lit-ref3-fixups) (patch8 fx))
+              (em f-add64-i8 0 7 0 3)
+              (let ((j-to-ref2 (j-fwd8 f-jmp8)))
+                (dolist (fx non-lit-ref2-fixups) (patch8 fx))
+                (em f-add64-i8 0 7 0 2)
+                (patch8 j-to-ref)
+                (patch8 j-to-ref2)
+                (em-refill)))
+            (let ((j-ref-to-nl (j-fwd8 f-jmp8)))
+              ;; ---- non_lit1 (86% of matches: 1 literal -> match): falls straight into non_lit! ----
+              (setq pos (x86-align-loop-header buf pos 16))
+              (dolist (fx non-lit1-fixups) (patch fx))
               (em f-add64-i8 0 7 0 1)
-              (em-shr64-3 3 3 0)
-              (em f-and32-i8 0 0 0 15)
-              (em f-sub32-rr 12 0))
-            (push (j-fwd f-jmp32) loop-next-fixups)
 
-            ;; ---- non_lit_refill: refill bits using rdx/rcx (preserving eax!) then fall into non_lit ----
-            (dolist (fx non-lit-refill-fixups) (patch fx))
-            (em-m f-mov64-rr 2 6 0)
-            (em-shl64-3 2 2 12)
-            (em f-or64-rr 3 2)
-            (em f-mov32-i32 0 2 0 63)
-            (em f-sub32-rr 2 12)
-            (em f-shr32-i8 0 2 0 3)
-            (em f-add64-rr 6 2)
-            (em f-or32-i8 0 12 0 56)
-
-            ;; ---- non_lit: eax = lfast entry (bit 31 = 0), rbx & r12 unmodified for this sym ----
-            (dolist (fx non-lit-fixups) (patch fx))
-            (em f-test32-i32 0 0 0 #x40000000) ; match?
-            (let ((j-not-match (j-fwd f-je32)))
-              ;; ---- Match decode: tot1 is in low 6b of eax, tot2 in low 6b of r11d! ----
-              ;; Start dfast load IMMEDIATELY in 2 cycles (rbx & r12 untouched until dfast check!)
-              (em-shr64-3 10 3 0)               ; r10 = bits >> tot1 (low 6b of eax = tot1!)
-              (em f-mov32-rr 11 10)
-              (em f-and32-i32 0 11 0 511)
-              (em-m f-mov32-rr 11 13 4096 11 4) ; r11d = dfast[r10 & 511]
-              (em f-test32 11 11)
-              (let ((j-dist-bad (j-fwd f-jle32)))
-                ;; Commit bits & nbits immediately on critical path: rbx = r10 >> tot2!
-                (em f-mov32-rr 1 0)
-                (em f-and32-i8 0 1 0 15)        ; rcx = tot1 (1..15)
-                (em f-sub32-rr 12 1)            ; nbits -= tot1
-                ;; Compute len -> rax (3..258) using old rbx BEFORE overwriting rbx!
-                (em f-mov32-rr 1 0)
-                (em f-shr32-i8 0 1 0 8)
-                (em f-and32-i8 0 1 0 15)        ; rcx = clen (1..10)
-                (em-shr64-3 2 3 1)              ; rdx = old_bits >> clen
-                (em f-mov32-rr 1 0)
-                (em f-shr32-i8 0 1 0 25)
-                (em f-and32-i8 0 1 0 15)        ; rcx = lex (0..5)
-                (em-bzhi64 2 2 1)               ; rdx = len_extra
-                (em f-shr32-i8 0 0 0 16)
-                (em f-and32-i32 0 0 0 511)      ; eax = len_base (3..258)
-                (em f-add32-rr 0 2)             ; rax = len (3..258)
-
-                ;; Commit dist: rbx = r10 >> tot2 (low 6b of r11!), nbits -= tot2, r11 = dist
-                (em-shr64-3 3 10 11)            ; rbx = r10 >> tot2 (committed in 1 cycle!)
-                (em f-mov32-rr 1 11)
-                (em f-and32-i8 0 1 0 31)        ; rcx = tot2 (1..22)
-                (em f-sub32-rr 12 1)            ; nbits -= tot2 (committed!)
-                (em f-mov32-rr 1 11)
-                (em f-shr32-i8 0 1 0 10)
-                (em f-and32-i8 0 1 0 15)        ; rcx = dclen (1..9)
-                (em-shr64-3 2 10 1)             ; rdx = r10 >> dclen
-                (em f-mov32-rr 1 11)
-                (em f-shr32-i8 0 1 0 6)
-                (em f-and32-i8 0 1 0 15)        ; rcx = dex (0..13)
-                (em-bzhi64 2 2 1)               ; rdx = dist_extra
-                (em f-shr32-i8 0 11 0 16)       ; r11 = dist_base (1..24577)
-                (em f-add32-rr 11 2)            ; r11 = dist (1..32768)
-
-                ;; Bounds check: dist <= cur_dst - dst_start
-                (em f-mov64-rr 10 7)
-                (em f-sub64-rr 10 14)           ; r10 = out
-                (em f-cmp64-rr 11 10)
-                (push (j-fwd f-ja32) done-err-fixups)
-
-                ;; r1 = msrc = cur_dst - dist
-                (em f-mov64-rr 1 7)
-                (em f-sub64-rr 1 11)
-
-                ;; ---- Exact zero-overrun match copy: r1=msrc, r7=cur_dst, rax=len, r11=dist ----
-                (em f-cmp32-i8 0 11 0 16)
-                (let ((j-small-dist (j-fwd f-jb32)))
-                  ;; dist >= 16
-                  (em f-cmp32-i8 0 0 0 16)
-                  (let ((j-long16 (j-fwd f-ja32)))
-                    ;; 3 <= len <= 16 (common case!)
-                    (em f-cmp32-i8 0 0 0 8)
-                    (let ((j-lt8 (j-fwd f-jb32)))
-                      ;; 8..16 bytes: two overlapping 8B copies (ZERO overrun!)
-                      (em-m f-mov64-rr 2 1 0)
-                      (em-m f-mov64-rr 10 1 -8 0 1)
-                      (em-m f-mov64-st 2 7 0)
-                      (em-m f-mov64-st 10 7 -8 0 1)
-                      (em f-add64-rr 7 0)
-                      (push (j-fwd f-jmp32) loop-next-fixups)
-                      (patch j-lt8))
-                    (em f-cmp32-i8 0 0 0 4)
-                    (let ((j-lt4 (j-fwd f-jb32)))
-                      ;; 4..7 bytes: two overlapping 4B copies
-                      (em-m f-mov32-rr 2 1 0)
-                      (em-m f-mov32-rr 10 1 -4 0 1)
-                      (em-m f-mov32-st 2 7 0)
-                      (em-m f-mov32-st 10 7 -4 0 1)
-                      (em f-add64-rr 7 0)
-                      (push (j-fwd f-jmp32) loop-next-fixups)
-                      (patch j-lt4))
-                    ;; len == 3 (DEFLATE minimum match length is 3!)
-                    (em-m f-movzx16 2 1 0)
-                    (em-m f-mov16-st 2 7 0)
-                    (em-m f-movzx8 10 1 2)
-                    (em-m f-mov8-st 10 7 2)
-                    (em f-add64-i8 0 7 0 3)
-                    (push (j-fwd f-jmp32) loop-next-fixups)
-
-                    ;; dist >= 16, len > 16: optional 32B YMM loop (when dist >= 32) + 16B loop + exact 16B tail
-                    (patch j-long16)
-                    (em f-mov64-rr 2 1)           ; rdx = msrc_base
-                    (em f-mov64-rr 10 7)          ; r10 = dst_base
-                    (when (and f-ld32 f-st32)
-                      (em f-cmp32-i8 0 11 0 32)
-                      (let ((j-no-ymm (j-fwd f-jb32)))
-                        (em f-mov64-rr 11 0)      ; r11 = rem = len
-                        (em f-cmp32-i8 0 11 0 32)
-                        (let ((j-ymm-done (j-fwd f-jbe32)))
-                          (let ((cp32-top pos))
-                            (em-m f-ld32 0 1 0)
-                            (em-m f-st32 0 7 0)
-                            (em f-add64-i8 0 1 0 32)
-                            (em f-add64-i8 0 7 0 32)
-                            (em f-sub32-i8 0 11 0 32)
-                            (em f-cmp32-i8 0 11 0 32)
-                            (j-back f-ja32 cp32-top))
-                          (patch j-ymm-done))
-                        ;; Exact overlapping-end 32B tail (len > 32? Wait: if len <= 32 fell through to j-ymm-done with r11=len in 17..32!)
-                        (em f-cmp32-i8 0 11 0 16)
-                        (let ((j-tail-only (j-fwd f-jbe32)))
-                          (em-m f-ld16 0 1 0)
-                          (em-m f-st16 0 7 0)
-                          (patch j-tail-only))
-                        (em-m f-ld16 0 2 -16 0 1)
-                        (em-m f-st16 0 10 -16 0 1)
-                        (em-m f-lea64 7 10 0 0 1)
-                        (push (j-fwd f-jmp32) loop-next-fixups)
-                        (patch j-no-ymm)))
-                    (em f-mov64-rr 11 0)          ; r11 = rem = len
-                    (let ((cp16-top pos))
-                      (em-m f-ld16 0 1 0)
-                      (em-m f-st16 0 7 0)
-                      (em f-add64-i8 0 1 0 16)
-                      (em f-add64-i8 0 7 0 16)
-                      (em f-sub32-i8 0 11 0 16)
-                      (em f-cmp32-i8 0 11 0 16)
-                      (j-back f-ja32 cp16-top))
-                    ;; Exact overlapping-end 16B tail at [base + len - 16]
-                    (em-m f-ld16 0 2 -16 0 1)
-                    (em-m f-st16 0 10 -16 0 1)
-                    (em-m f-lea64 7 10 0 0 1)     ; cur_dst = dst_base + len
-                    (push (j-fwd f-jmp32) loop-next-fixups))
-
-                  ;; ---- small_dist (1 <= dist < 16): PSHUFB 16B broadcast + exact zero-overrun copy ----
-                  (patch j-small-dist)
-                  (em-m f-ld16 0 1 0)           ; xmm0 = 16B starting at cur_dst - dist
-                  (em f-mov32-rr 2 11)
-                  (em f-shl32-i8 0 2 0 4)       ; rdx = dist * 16
-                  (if use-vex
-                      (em-m f-shuf 0 13 6144 2 1 0)
-                      (em-m f-shuf 0 13 6144 2 1))
-                  (em-m f-st16 0 4 0)           ; [rsp+0..15] = 16B repeated pattern!
-                  (em f-cmp32-i8 0 0 0 16)
-                  (let ((j-sm-short (j-fwd f-jb32)))
-                    ;; len >= 16: write 16B chunks advancing by step[dist] while rem >= 16
-                    (em-m f-movzx8 1 13 6400 11 1) ; rcx = step (9..16)
-                    (let ((sm-top pos))
-                      (em-m f-st16 0 7 0)
-                      (em f-add64-rr 7 1)
-                      (em f-sub32-rr 0 1)
-                      (em f-cmp32-i8 0 0 0 16)
-                      (j-back f-jae32 sm-top))
-                    (patch j-sm-short))
-                  ;; Remaining 0..15 bytes copied exactly from [rsp] scratch (ZERO overrun!)
-                  (emit-short-exact-copy 4)
-                  (push (j-fwd f-jmp32) loop-next-fixups))
-
-                ;; ---- dist_bad: r11d <= 0 (0 = >9b slow with rbx/r12 UNMODIFIED!, <0 = invalid) ----
-                (patch j-dist-bad)
+              ;; ---- non_lit: eax = lfast entry (bit 31 = 0), cur_dst exact, rbx & r12 unmodified ----
+              (let ((non-lit-pos pos))
+                (patch8 j-ref-to-nl non-lit-pos)
+                (dolist (fx non-lit-fixups) (patch fx non-lit-pos))
+              (em f-test32-i32 0 0 0 #x40000000) ; match?
+              (let ((j-not-match (j-fwd f-je32)))
+                ;; ---- Match decode: 7-insn BZHI+SHRX hidden behind dfast load! ----
+                (em-shr64-3 10 3 0)               ; r10 = bits >> tot1 (low 6b of eax = tot1!)
+                (em-didx 11 10)                   ; r11 = r10 & 255 (movzx r11d, r10b)
+                (em-m f-mov32-rr 11 5 0 11 4)     ; r11d = dfast[r10 & 255] via rbp=&dfast[0] (no disp32!)
+                ;; Decode len -> eax (3..258) & tot1 -> ecx (1..20) in parallel with dfast load!
+                ;; rbx & r12 remain UNMODIFIED until dfast check passes!
+                (em-bzhi64 2 3 0)                 ; rdx = bits & ((1 << tot1) - 1)
+                (em f-movzx8 1 0)                 ; ecx = tot1 (1..20)
+                (em f-shr32-i8 0 0 0 8)           ; al = clen, bits 8..16 = lbase
+                (if f-shrx64
+                    (em f-shrx64 2 2 0 0)         ; rdx = len_extra!
+                    (progn
+                      (em-m f-mov64-st 1 4 32)    ; save tot1 around cl shift
+                      (em f-mov32-rr 1 0)
+                      (em f-shr64-cl 0 2)
+                      (em-m f-mov64-rr 1 4 32)))
+                (em f-shr32-i8 0 0 0 8)
+                (em f-and32-i32 0 0 0 511)        ; eax = lbase (3..258)
+                (em f-add32-rr 0 2)               ; rax = len (3..258)!
+                ;; Now check dfast entry (r11d > 0 = direct valid; <= 0 = subtable/invalid/unassigned)
                 (em f-test32 11 11)
-                (push (j-fwd f-je32) done-slow-fixups)
-                (push (j-fwd f-jmp32) done-err-fixups))
+                (let ((j-dist-special (j-fwd f-jle32)))
+                  ;; Commit tot1 & decode dist -> r11 (1..32768) in 7 instructions!
+                  (em f-sub32-rr 12 1)            ; nbits -= tot1
+                  (let ((dist-commit-pos pos))
+                    (em-shr64-3 3 10 11)          ; rbx = r10 >> tot2 (committed!)
+                    (em-bzhi64 2 10 11)           ; rdx = r10 & ((1 << tot2) - 1)
+                    (em f-sub8-rr 12 11)          ; nbits -= tot2 (r12b >= 33, r11b <= 28 -> no borrow!)
+                    (em f-shr32-i8 0 11 0 8)      ; r11b = dclen, bits 8..22 = dbase
+                    (em-shr64-3 2 2 11)           ; rdx = dist_extra!
+                    (em f-shr32-i8 0 11 0 8)      ; r11d = dbase (1..24577)
+                    (em f-add32-rr 11 2)          ; r11d = dist (1..32768)!
 
-              ;; ---- not_match: EOB (bit 29), invalid (bit 28), or slow (>10b, eax == 0) ----
-              (patch j-not-match)
-              (em f-test32 0 0)
-              (push (j-fwd f-je32) done-slow-fixups)
-              (em f-test32-i32 0 0 0 #x20000000) ; EOB?
-              (push (j-fwd f-je32) done-err-fixups)
-              ;; EOB: consume clen bits and exit with status = 1
-              (em-shr64-3 3 3 0)
-              (em f-and32-i8 0 0 0 15)
-              (em f-sub32-rr 12 0)
-              (push (j-fwd f-jmp32) done-eob-fixups))
+                    ;; Bounds check: dist <= cur_dst - dst_start (parallel with dist decode!); rcx = msrc
+                    (em f-mov64-rr 10 7)
+                    (em f-sub64-rr 10 14)         ; r10 = out (ready before dist!)
+                    (em f-cmp64-rr 11 10)
+                    (push (j-fwd f-ja32) done-err-fixups)
+                    (em f-mov64-rr 1 7)
+                    (em f-sub64-rr 1 11)          ; rcx = msrc
+
+                    ;; ---- Exact zero-overrun match copy: r1=msrc, r7=cur_dst, rax=len, r11=dist ----
+                    (em f-cmp32-i8 0 11 0 16)
+                    (let ((j-small-dist (j-fwd f-jb32)))
+                      ;; dist >= 16: check len == 3 FIRST (65% of matches!) — 1 load, exact 3-byte write!
+                      (em f-cmp32-i8 0 0 0 3)
+                      (let ((j-not-len3 (j-fwd8 f-jne8)))
+                        (em-m f-mov32-rr 2 1 0)   ; edx = *(u32*)msrc (dist >= 16 >= 4 -> 100% in-bounds!)
+                        (em-m f-mov16-st 2 7 0)   ; cur_dst[0..1]
+                        (em f-shr32-i8 0 2 0 16)
+                        (em-m f-mov8-st 2 7 2)    ; cur_dst[2] (strict zero-overrun!)
+                        (em f-add64-i8 0 7 0 3)
+                        ;; Direct loop-back check (no jmp bounce!)
+                        (em f-cmp64-rr 6 8)
+                        (push (j-fwd f-jae32) done-slow-fixups)
+                        (em f-cmp64-rr 7 9)
+                        (j-back f-jb32 loop-top)
+                        (push (j-fwd f-jmp32) done-slow-fixups)
+
+                        (patch8 j-not-len3)
+                        (em f-cmp32-i8 0 0 0 16)
+                        (let ((j-long16 (j-fwd8 f-ja8)))
+                          ;; 4 <= len <= 16: check 8..16 first (10.3% vs 0.1% for 4..7)
+                          (em f-cmp32-i8 0 0 0 8)
+                          (let ((j-lt8 (j-fwd8 f-jb8)))
+                            (em-m f-mov64-rr 2 1 0)
+                            (em-m f-mov64-rr 10 1 -8 0 1)
+                            (em-m f-mov64-st 2 7 0)
+                            (em-m f-mov64-st 10 7 -8 0 1)
+                            (em f-add64-rr 7 0)
+                            (push (j-fwd f-jmp32) loop-next-fixups)
+                            (patch8 j-lt8))
+                          ;; 4..7 bytes
+                          (em-m f-mov32-rr 2 1 0)
+                          (em-m f-mov32-rr 10 1 -4 0 1)
+                          (em-m f-mov32-st 2 7 0)
+                          (em-m f-mov32-st 10 7 -4 0 1)
+                          (em f-add64-rr 7 0)
+                          (push (j-fwd f-jmp32) loop-next-fixups)
+
+                          ;; dist >= 16, len > 16: 32B YMM loop + single exact 32B tail (when dist >= 32 & len > 32),
+                          ;; fast 2x16B XMM for 17..32, or 16B loop + exact 16B tail (when 16 <= dist < 32)
+                          (patch8 j-long16)
+                          (em f-mov64-rr 2 1)     ; rdx = msrc_base
+                          (em f-mov64-rr 10 7)    ; r10 = dst_base
+                          (when (and f-ld32 f-st32)
+                            (em f-cmp32-i8 0 11 0 32)
+                            (let ((j-no-ymm (j-fwd8 f-jb8)))
+                              (em f-cmp32-i8 0 0 0 32)
+                              (let ((j-le32 (j-fwd8 f-jbe8)))
+                                (em f-mov64-rr 11 0)
+                                (let ((cp32-top pos))
+                                  (em-m f-ld32 0 1 0)
+                                  (em-m f-st32 0 7 0)
+                                  (em f-add64-i8 0 1 0 32)
+                                  (em f-add64-i8 0 7 0 32)
+                                  (em f-sub32-i8 0 11 0 32)
+                                  (em f-cmp32-i8 0 11 0 32)
+                                  (j-back8 f-ja8 cp32-top))
+                                (em-m f-ld32 0 2 -32 0 1)
+                                (em-m f-st32 0 10 -32 0 1)
+                                (em-m f-lea64 7 10 0 0 1)
+                                (push (j-fwd f-jmp32) loop-next-fixups)
+                                (patch8 j-le32))
+                              ;; 17 <= len <= 32, dist >= 32: 2x16B XMM exact overlapped copy (zero loop!)
+                              (em-m f-ld16 0 1 0)
+                              (em-m f-st16 0 7 0)
+                              (em-m f-ld16 0 2 -16 0 1)
+                              (em-m f-st16 0 10 -16 0 1)
+                              (em-m f-lea64 7 10 0 0 1)
+                              (push (j-fwd f-jmp32) loop-next-fixups)
+                              (patch8 j-no-ymm)))
+                          (em f-mov64-rr 11 0)
+                          (let ((cp16-top pos))
+                            (em-m f-ld16 0 1 0)
+                            (em-m f-st16 0 7 0)
+                            (em f-add64-i8 0 1 0 16)
+                            (em f-add64-i8 0 7 0 16)
+                            (em f-sub32-i8 0 11 0 16)
+                            (em f-cmp32-i8 0 11 0 16)
+                            (j-back8 f-ja8 cp16-top))
+                          (em-m f-ld16 0 2 -16 0 1)
+                          (em-m f-st16 0 10 -16 0 1)
+                          (em-m f-lea64 7 10 0 0 1)
+                          (push (j-fwd f-jmp32) loop-next-fixups)))
+
+                      ;; ---- small_dist (1 <= dist < 16): PSHUFB 16B broadcast + exact zero-overrun copy ----
+                      (patch j-small-dist)
+                      (em-m f-ld16 0 1 0)
+                      (em f-mov32-rr 2 11)
+                      (em f-shl32-i8 0 2 0 4)
+                      (if use-vex
+                          (em-m f-shuf 0 13 6144 2 1 0)
+                          (em-m f-shuf 0 13 6144 2 1))
+                      (em-m f-st16 0 4 0)
+                      (em f-cmp32-i8 0 0 0 16)
+                      (let ((j-sm-short (j-fwd f-jb32)))
+                        (em-m f-movzx8 1 13 6400 11 1)
+                        (let ((sm-top pos))
+                          (em-m f-st16 0 7 0)
+                          (em f-add64-rr 7 1)
+                          (em f-sub32-rr 0 1)
+                          (em f-cmp32-i8 0 0 0 16)
+                          (j-back f-jae32 sm-top))
+                        (patch j-sm-short))
+                      (emit-short-exact-copy 4)
+                      (push (j-fwd f-jmp32) loop-next-fixups))
+
+                    ;; ---- dist_special: r11d <= 0 (0=unassigned, bit30=1 -> dsub, bit30=0 -> invalid) ----
+                    ;; Invariant: eax=len, ecx=tot1, rbx & r12 UNMODIFIED for this match!
+                    (patch j-dist-special)
+                    (em f-test32 11 11)
+                    (push (j-fwd f-je32) done-slow-fixups)
+                    (em f-test32-i32 0 11 0 #x40000000) ; dsub?
+                    (push (j-fwd f-je32) done-err-fixups)
+                    ;; In-kernel 2nd-level dist subtable lookup (zero Lisp exit!)
+                    ;; Refill rbx/r12 preserving eax=len, ecx=tot1, r11=sub_ptr
+                    (unless f-shlx64 (em-m f-mov64-st 1 4 32))
+                    (em-refill)                   ; nbits now 56..63 >= 48!
+                    (unless f-shlx64 (em-m f-mov64-rr 1 4 32))
+                    (em-shr64-3 10 3 1)           ; r10 = refilled_bits >> tot1 (has >= 36 >= 28 valid bits!)
+                    ;; idx = (r10 >> 8) & ((1 << sub_bits) - 1); sub_w = (r11d >> 16) & #x7FF
+                    (em f-mov64-rr 2 10)
+                    (em f-shr64-i8 0 2 0 8)       ; rdx = r10 >> 8
+                    (unless f-bzhi64 (em-m f-mov64-st 1 4 32))
+                    (em-bzhi64 2 2 11)            ; rdx = suffix idx (r11b = sub_bits in 1..7!)
+                    (unless f-bzhi64 (em-m f-mov64-rr 1 4 32))
+                    (em f-shr32-i8 0 11 0 16)
+                    (em f-and32-i32 0 11 0 #x7FF) ; r11d = sub_word_off (1152..1535)
+                    (em f-add32-rr 11 2)
+                    (em-m f-mov32-rr 11 13 0 11 4) ; r11d = dsub entry!
+                    (em f-test32 11 11)
+                    (let ((j-dsub-bad (j-fwd f-jle32)))
+                      ;; Valid dsub entry! Commit tot1 AND refill once so after tot2 (<=28) nbits >= 28 >= 9!
+                      (em f-mov64-rr 3 10)        ; rbx = r10 (post-tot1 bits)
+                      (em f-sub32-rr 12 1)        ; nbits -= tot1 (now >= 36)
+                      (em-refill)                 ; nbits now 56..63!
+                      (em f-mov64-rr 10 3)        ; r10 = refilled post-tot1 bits!
+                      (j-back f-jmp32 dist-commit-pos)
+                      (patch j-dsub-bad)
+                      (em f-test32 11 11)
+                      (push (j-fwd f-je32) done-slow-fixups)
+                      (push (j-fwd f-jmp32) done-err-fixups))))
+
+                ;; ---- not_match: sub (bit 27), EOB (bit 29), invalid (bit 28), or unassigned (0) ----
+                (patch j-not-match)
+                (em f-test32-i32 0 0 0 #x08000000) ; litlen 2nd-level subtable?
+                (let ((j-not-sub (j-fwd f-je32)))
+                  ;; In-kernel 2nd-level litlen subtable lookup (zero Lisp exit!)
+                  (em-refill)                     ; nbits now 56..63 >= 48!
+                  (em f-mov64-rr 2 3)
+                  (em f-shr64-i8 0 2 0 9)         ; rdx = bits >> 9
+                  (em-bzhi64 2 2 0)               ; rdx = suffix idx (al = sub_bits in 1..6!)
+                  (em f-shr32-i8 0 0 0 16)
+                  (em f-and32-i32 0 0 0 #x7FF)    ; eax = sub_word_off (768..1151)
+                  (em f-add32-rr 0 2)
+                  (em-m f-mov32-rr 0 13 0 0 4)    ; eax = lsub entry!
+                  (em f-test32 0 0)
+                  (j-back f-jns32 non-lit-pos)    ; match / EOB / invalid / unassigned -> reuse non_lit!
+                  ;; Deep literal (10..15 bits): consume & store!
+                  (em-shr64-3 3 3 0)
+                  (em f-sub8-rr 12 0)             ; nbits >= 41 >= 9!
+                  (em f-shr32-i8 0 0 0 8)
+                  (em-m f-mov8-st 0 7 0)
+                  (em f-add64-i8 0 7 0 1)
+                  (push (j-fwd f-jmp32) loop-next-fixups)
+
+                  (patch j-not-sub)
+                  (em f-test32 0 0)
+                  (push (j-fwd f-je32) done-slow-fixups)
+                  (em f-test32-i32 0 0 0 #x20000000) ; EOB?
+                  (push (j-fwd f-je32) done-err-fixups)
+                  ;; EOB: consume clen bits and exit with status = 1
+                  (em-shr64-3 3 3 0)
+                  (em f-sub8-rr 12 0)
+                  (push (j-fwd f-jmp32) done-eob-fixups)))))
 
             ;; ---- loop_next: check interior safe bounds and loop ----
             (dolist (fx loop-next-fixups) (patch fx))
@@ -886,12 +981,15 @@
 
           ;; ---- Exit paths ----
           (dolist (fx done-slow-fixups) (patch fx))
+          (em-m f-mov64-rr 15 4 24) ; restore state -> r15
           (em-m f-mov64-i32 0 15 48 16 1 0 0) ; status = 0 (slow/tail)
           (let ((j-ex1 (j-fwd f-jmp32)))
             (dolist (fx done-eob-fixups) (patch fx))
+            (em-m f-mov64-rr 15 4 24)
             (em-m f-mov64-i32 0 15 48 16 1 0 1) ; status = 1 (EOB)
             (let ((j-ex2 (j-fwd f-jmp32)))
               (dolist (fx done-err-fixups) (patch fx))
+              (em-m f-mov64-rr 15 4 24)
               (em-m f-mov64-i32 0 15 48 16 1 0 2) ; status = 2 (invalid)
               (patch j-ex1)
               (patch j-ex2)
@@ -910,6 +1008,7 @@
                     (patch j-bits-ok)))
                 (patch j-full64))
               ;; Store updated in_off, out_off, bits, nbits back into state
+              (em-m f-mov64-rr 5 4 16) ; restore src_start -> rbp
               (em f-sub64-rr 6 5)      ; cur_src - src_start
               (em f-sub64-rr 7 14)     ; cur_dst - dst_start
               (em-m f-mov64-st 6 15 0)
@@ -917,7 +1016,7 @@
               (em-m f-mov64-st 3 15 32)
               (em-m f-mov64-st 12 15 40)
               (when f-vzeroupper (em f-vzeroupper 0 0))
-              (em f-add64-i8 0 4 0 24)
+              (em f-add64-i8 0 4 0 40)
               (dolist (r '(15 14 13 12 5 3)) (em f-pop64 0 r))
               (em f-ret 0 0)))))
       (let ((out (make-array pos :element-type '(unsigned-byte 8) :initial-element 0)))

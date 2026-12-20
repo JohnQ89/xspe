@@ -288,7 +288,7 @@
       (multiple-value-bind (bytes len) (a64-decomp-words-to-bytes words n)
         (values bytes len 0 pad)))))
 
-  ;;; ---- AArch64 Inflate fast interior kernel (pre-packed 10b/9b LUT + branchless refill + TBL) ---
+  ;;; ---- AArch64 Inflate fast interior kernel (2-level 9b/8b LUT + branchless refill + TBL) ---
   (defun a64-emit-decomp-inflate (plan)
     "Emit an AAPCS64 Inflate fast-interior kernel from PLAN -> (values bytes len req pad)."
     (let* ((strat (getf plan :strategy))
@@ -380,11 +380,11 @@
                          (patch-b b-s2)))
                      (patch-b b-s1)))))
         ;; Register map (all AAPCS64 caller-saved, 0 callee spills; sp-16 = 16B TBL scratch):
-        ;;   x0=src_start, x1=dst_start, x2=dfast_base(tbl+4096), x3=tbl, x4=state
+        ;;   x0=src_start, x1=dst_start, x2=dfast_base(tbl+2048), x3=tbl, x4=state
         ;;   x5=cur_in, x6=cur_out, x7=in_safe, x8=out_safe
         ;;   x9=bits, x10=nbits, x11..x17=scratch
         (emit (enc 'sub-addsub-imm-64 :rd 31 :rn 31 :imm12 16 :sh 0)) ; sp -= 16
-        (emit-add-off 2 3 4096) ; x2 = tbl + 4096 (dfast base!)
+        (emit-add-off 2 3 2048) ; x2 = tbl + 2048 (dfast base!)
         (emit (enc 'ldr-64-uimm :rt 13 :rn 4 :imm12 0)) ; in_off
         (emit (enc 'ldr-64-uimm :rt 14 :rn 4 :imm12 1)) ; in_end_off
         (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 5 :rn 0 :rm 13))
@@ -397,7 +397,7 @@
         (emit (enc 'ldr-64-uimm :rt 10 :rn 4 :imm12 5)) ; nbits
 
         (let ((slow-blo nil) (slow-bhs nil) (slow-cbz nil) (slow-b nil)
-              (eob-b nil) (err-bhi nil) (err-tbnz nil) (err-b nil)
+              (eob-b nil) (err-bhi nil) (err-b nil)
               (non-lit-tbz nil) (loop-next-tbz nil) (loop-next-b nil))
           ;; Guard nbits >= 64, in_end - cur_in < 16, out_end - cur_out < 260
           (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 10 :imm12 64 :sh 0))
@@ -424,138 +424,147 @@
             (emit (enc 'movz-64 :hw 0 :imm16 56 :rd 13))
             (emit (enc 'orr-log-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 13)) ; nbits |= 56
 
-            ;; 2. Symbol #1 & #2 (nbits >= 46 >= 37: non-lit goes straight to non_lit!)
+            ;; 2. Symbol #1 & #2 (nbits >= 47 >= 35: non-lit goes straight to non_lit!)
             (dotimes (_k 2)
               (declare (ignore _k))
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 9 :rn 9 :rd 13))
+              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 8 :rn 9 :rd 13)) ; bits & 511
               (emit (enc 'ldr-32-reg :rt 13 :rn 3 :rm 13 :option 3 :s 1))
               (push (b-fwd) non-lit-tbz) ; TBZ x13, #31 -> non_lit
               (emit (enc 'ubfm-64 :n 1 :immr 8 :imms 15 :rn 13 :rd 14))
               (emit (enc 'strb-post :rt 14 :rn 6 :imm9 1))
               (emit (enc 'lsrv-64 :rd 9 :rn 9 :rm 13))
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 3 :rn 13 :rd 14))
+              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 13 :rd 14))
               (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)))
 
             ;; 3. Speculative Literals #3..#5 (non-lit -> loop-next to refill!)
             (dotimes (_k 3)
               (declare (ignore _k))
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 9 :rn 9 :rd 13))
+              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 8 :rn 9 :rd 13)) ; bits & 511
               (emit (enc 'ldr-32-reg :rt 13 :rn 3 :rm 13 :option 3 :s 1))
               (push (b-fwd) loop-next-tbz) ; TBZ x13, #31 -> loop_next
               (emit (enc 'ubfm-64 :n 1 :immr 8 :imms 15 :rn 13 :rd 14))
               (emit (enc 'strb-post :rt 14 :rn 6 :imm9 1))
               (emit (enc 'lsrv-64 :rd 9 :rn 9 :rm 13))
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 3 :rn 13 :rd 14))
+              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 13 :rd 14))
               (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)))
             (push (b-fwd) loop-next-b)
 
             ;; ---- non_lit: x13 = lfast entry (bit 31 = 0), x9 & x10 unmodified ----
             (dolist (at non-lit-tbz) (patch-tbz at 13 31))
             (let ((b-not-match (b-fwd)))
-              ;; Match decode: tot1 is low 6b of x13; x11 = bits >> tot1; x12 = dfast[x11 & 511]
+              ;; Match decode: tot1 is low 8b of x13; x11 = bits >> tot1; x12 = dfast[x11 & 255]
               (emit (enc 'lsrv-64 :rd 11 :rn 9 :rm 13))
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 8 :rn 11 :rd 12))
+              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 11 :rd 12)) ; x11 & 255
               (emit (enc 'ldr-32-reg :rt 12 :rn 2 :rm 12 :option 3 :s 1)) ; x12 = dfast entry
-              ;; If x12 == 0 -> slow (>9b, x9 & x10 untouched!); if bit 31 set -> err!
+              ;; If x12 == 0 -> slow; if bit 31 set -> dsub (bit30=1 -> slow) or err (bit30=0)!
               (push (b-fwd) slow-cbz)  ; CBZ x12 -> slow
-              (push (b-fwd) err-tbnz)  ; TBNZ x12, #31 -> err
+              (let ((b-dist-hi (b-fwd)))
+                ;; Commit litlen+lex -> x15 = len (3..258)
+                (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 13 :rd 14))               ; x14 = tot1 (1..20)
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)) ; nbits -= tot1
+                (emit (enc 'ubfm-64 :n 1 :immr 8 :imms 15 :rn 13 :rd 16))             ; x16 = clen (1..15)
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 14 :rn 14 :rm 16)) ; x14 = lex = tot1 - clen
+                (emit (enc 'lsrv-64 :rd 16 :rn 9 :rm 16))                             ; x16 = old_bits >> clen
+                (emit (enc 'movz-64 :hw 0 :imm16 1 :rd 17))
+                (emit (enc 'lslv-64 :rd 17 :rn 17 :rm 14))
+                (emit (enc 'sub-addsub-imm-64 :rd 17 :rn 17 :imm12 1 :sh 0))          ; x17 = (1<<lex)-1
+                (emit (enc 'and-log-shift-64 :shift 0 :imm6 0 :rd 16 :rn 16 :rm 17))  ; x16 = len_extra
+                (emit (enc 'ubfm-64 :n 1 :immr 16 :imms 24 :rn 13 :rd 15))            ; x15 = len_base
+                (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 15 :rn 15 :rm 16)); x15 = len!
 
-              ;; Commit litlen+lex -> x15 = len (3..258)
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 3 :rn 13 :rd 14))               ; x14 = tot1 (1..15)
-              (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)) ; nbits -= tot1
-              (emit (enc 'ubfm-64 :n 1 :immr 8 :imms 11 :rn 13 :rd 14))              ; x14 = clen (1..10)
-              (emit (enc 'lsrv-64 :rd 16 :rn 9 :rm 14))                              ; x16 = old_bits >> clen
-              (emit (enc 'ubfm-64 :n 1 :immr 25 :imms 28 :rn 13 :rd 14))             ; x14 = lex (0..5)
-              (emit (enc 'movz-64 :hw 0 :imm16 1 :rd 17))
-              (emit (enc 'lslv-64 :rd 17 :rn 17 :rm 14))
-              (emit (enc 'sub-addsub-imm-64 :rd 17 :rn 17 :imm12 1 :sh 0))           ; x17 = (1<<lex)-1
-              (emit (enc 'and-log-shift-64 :shift 0 :imm6 0 :rd 16 :rn 16 :rm 17))   ; x16 = len_extra
-              (emit (enc 'ubfm-64 :n 1 :immr 16 :imms 24 :rn 13 :rd 15))             ; x15 = len_base
-              (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 15 :rn 15 :rm 16)); x15 = len!
+                ;; Commit dist -> x13 = dist (1..32768), x9 = x11 >> tot2, x10 -= tot2
+                (emit (enc 'lsrv-64 :rd 9 :rn 11 :rm 12))                             ; x9 = new bits!
+                (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 12 :rd 14))              ; x14 = tot2 (1..28)
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)); nbits -= tot2!
+                (emit (enc 'ubfm-64 :n 1 :immr 8 :imms 15 :rn 12 :rd 16))             ; x16 = dclen (1..15)
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 14 :rn 14 :rm 16)) ; x14 = dex = tot2 - dclen
+                (emit (enc 'lsrv-64 :rd 16 :rn 11 :rm 16))                            ; x16 = x11 >> dclen
+                (emit (enc 'movz-64 :hw 0 :imm16 1 :rd 17))
+                (emit (enc 'lslv-64 :rd 17 :rn 17 :rm 14))
+                (emit (enc 'sub-addsub-imm-64 :rd 17 :rn 17 :imm12 1 :sh 0))          ; x17 = (1<<dex)-1
+                (emit (enc 'and-log-shift-64 :shift 0 :imm6 0 :rd 16 :rn 16 :rm 17))  ; x16 = dist_extra
+                (emit (enc 'ubfm-64 :n 1 :immr 16 :imms 30 :rn 12 :rd 13))            ; x13 = dist_base
+                (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 13 :rn 13 :rm 16)); x13 = dist!
 
-              ;; Commit dist -> x13 = dist (1..32768), x9 = x11 >> tot2 (low 6b of x12!), x10 -= tot2
-              (emit (enc 'lsrv-64 :rd 9 :rn 11 :rm 12))                              ; x9 = new bits!
-              (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 4 :rn 12 :rd 14))               ; x14 = tot2 (1..22)
-              (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14)); nbits -= tot2!
-              (emit (enc 'ubfm-64 :n 1 :immr 10 :imms 14 :rn 12 :rd 14))             ; x14 = dclen (1..9)
-              (emit (enc 'lsrv-64 :rd 16 :rn 11 :rm 14))                             ; x16 = x11 >> dclen
-              (emit (enc 'ubfm-64 :n 1 :immr 6 :imms 9 :rn 12 :rd 14))               ; x14 = dex (0..13)
-              (emit (enc 'movz-64 :hw 0 :imm16 1 :rd 17))
-              (emit (enc 'lslv-64 :rd 17 :rn 17 :rm 14))
-              (emit (enc 'sub-addsub-imm-64 :rd 17 :rn 17 :imm12 1 :sh 0))           ; x17 = (1<<dex)-1
-              (emit (enc 'and-log-shift-64 :shift 0 :imm6 0 :rd 16 :rn 16 :rm 17))   ; x16 = dist_extra
-              (emit (enc 'ubfm-64 :n 1 :immr 16 :imms 30 :rn 12 :rd 13))             ; x13 = dist_base
-              (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 13 :rn 13 :rm 16)); x13 = dist!
+                ;; Bounds check: dist <= cur_out - dst_start
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 16 :rn 6 :rm 1))
+                (emit (enc 'subs-addsub-shift-64 :shift 0 :imm6 0 :rd 31 :rn 13 :rm 16))
+                (push (b-fwd) err-bhi)
 
-              ;; Bounds check: dist <= cur_out - dst_start
-              (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 16 :rn 6 :rm 1))
-              (emit (enc 'subs-addsub-shift-64 :shift 0 :imm6 0 :rd 31 :rn 13 :rm 16))
-              (push (b-fwd) err-bhi)
+                ;; x14 = msrc = cur_out - dist
+                (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 14 :rn 6 :rm 13))
 
-              ;; x14 = msrc = cur_out - dist
-              (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 14 :rn 6 :rm 13))
+                ;; Exact zero-overrun match copy: x14=msrc, x6=cur_out, x15=len, x13=dist
+                (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 13 :imm12 16 :sh 0))
+                (let ((b-small (b-fwd)))
+                  (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
+                  (let ((b-short16 (b-fwd)))
+                    ;; dist >= 16, len >= 16: 16B loop + overlapping-end 16B tail
+                    (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 11 :rn 14 :rm 15))
+                    (emit (enc 'sub-addsub-imm-64 :rd 11 :rn 11 :imm12 16 :sh 0))
+                    (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 12 :rn 6 :rm 15))
+                    (emit (enc 'sub-addsub-imm-64 :rd 12 :rn 12 :imm12 16 :sh 0))
+                    (let ((cp16-top n))
+                      (emit-ldq 0 14 0)
+                      (emit-stq 0 6 0)
+                      (emit (enc 'add-addsub-imm-64 :rd 14 :rn 14 :imm12 16 :sh 0))
+                      (emit (enc 'add-addsub-imm-64 :rd 6 :rn 6 :imm12 16 :sh 0))
+                      (emit (enc 'subs-addsub-imm-64 :rd 15 :rn 15 :imm12 16 :sh 0))
+                      (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
+                      (emit-bcond 8 cp16-top)) ; B.HI
+                    (emit-ldq 0 11 0)
+                    (emit-stq 0 12 0)
+                    (emit (enc 'add-addsub-imm-64 :rd 6 :rn 12 :imm12 16 :sh 0))
+                    (push (b-fwd) loop-next-b)
+                    ;; dist >= 16, 3 <= len < 16
+                    (patch-bcond b-short16 3)
+                    (emit-short-copy 14)
+                    (push (b-fwd) loop-next-b))
 
-              ;; Exact zero-overrun match copy: x14=msrc, x6=cur_out, x15=len, x13=dist
-              (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 13 :imm12 16 :sh 0))
-              (let ((b-small (b-fwd)))
-                (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
-                (let ((b-short16 (b-fwd)))
-                  ;; dist >= 16, len >= 16: 16B loop + overlapping-end 16B tail
-                  (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 11 :rn 14 :rm 15))
-                  (emit (enc 'sub-addsub-imm-64 :rd 11 :rn 11 :imm12 16 :sh 0))
-                  (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 12 :rn 6 :rm 15))
-                  (emit (enc 'sub-addsub-imm-64 :rd 12 :rn 12 :imm12 16 :sh 0))
-                  (let ((cp16-top n))
-                    (emit-ldq 0 14 0)
-                    (emit-stq 0 6 0)
-                    (emit (enc 'add-addsub-imm-64 :rd 14 :rn 14 :imm12 16 :sh 0))
-                    (emit (enc 'add-addsub-imm-64 :rd 6 :rn 6 :imm12 16 :sh 0))
-                    (emit (enc 'subs-addsub-imm-64 :rd 15 :rn 15 :imm12 16 :sh 0))
-                    (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
-                    (emit-bcond 8 cp16-top)) ; B.HI
-                  (emit-ldq 0 11 0)
-                  (emit-stq 0 12 0)
-                  (emit (enc 'add-addsub-imm-64 :rd 6 :rn 12 :imm12 16 :sh 0))
-                  (push (b-fwd) loop-next-b)
-                  ;; dist >= 16, 3 <= len < 16
-                  (patch-bcond b-short16 3)
+                  ;; small_dist (1 <= dist < 16): TBL 16B broadcast -> [sp] + step loop + exact tail
+                  (patch-bcond b-small 3)
+                  (emit-ldq 0 14 0)
+                  (emit-add-off 16 3 6144)
+                  (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 4 :rd 16 :rn 16 :rm 13))
+                  (emit-ldq 1 16 0)
+                  (emit-tbl 0 0 1)
+                  (emit-stq 0 31 0) ; [sp+0..15]
+                  (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
+                  (let ((b-sm-short (b-fwd)))
+                    (emit-add-off 16 3 6400)
+                    (emit (enc 'ldrb-reg :rt 14 :rn 16 :rm 13 :option 3 :s 0)) ; step (9..16)
+                    (let ((sm-top n))
+                      (emit-stq 0 6 0)
+                      (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 6 :rn 6 :rm 14))
+                      (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 15 :rn 15 :rm 14))
+                      (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
+                      (emit-bcond 2 sm-top)) ; B.HS
+                    (patch-bcond b-sm-short 3))
+                  (emit (enc 'add-addsub-imm-64 :rd 14 :rn 31 :imm12 0 :sh 0)) ; x14 = sp
                   (emit-short-copy 14)
                   (push (b-fwd) loop-next-b))
 
-                ;; small_dist (1 <= dist < 16): TBL 16B broadcast -> [sp] + step loop + exact tail
-                (patch-bcond b-small 3)
-                (emit-ldq 0 14 0)
-                (emit-add-off 16 3 6144)
-                (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 4 :rd 16 :rn 16 :rm 13))
-                (emit-ldq 1 16 0)
-                (emit-tbl 0 0 1)
-                (emit-stq 0 31 0) ; [sp+0..15]
-                (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
-                (let ((b-sm-short (b-fwd)))
-                  (emit-add-off 16 3 6400)
-                  (emit (enc 'ldrb-reg :rt 14 :rn 16 :rm 13 :option 3 :s 0)) ; step (9..16)
-                  (let ((sm-top n))
-                    (emit-stq 0 6 0)
-                    (emit (enc 'add-addsub-shift-64 :shift 0 :imm6 0 :rd 6 :rn 6 :rm 14))
-                    (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 15 :rn 15 :rm 14))
-                    (emit (enc 'subs-addsub-imm-64 :rd 31 :rn 15 :imm12 16 :sh 0))
-                    (emit-bcond 2 sm-top)) ; B.HS
-                  (patch-bcond b-sm-short 3))
-                (emit (enc 'add-addsub-imm-64 :rd 14 :rn 31 :imm12 0 :sh 0)) ; x14 = sp
-                (emit-short-copy 14)
-                (push (b-fwd) loop-next-b))
+                ;; dist_hi (bit 31 set): bit 30 = 1 -> dsub (fall back to slow); bit 30 = 0 -> invalid!
+                (patch-tbnz b-dist-hi 12 31)
+                (let ((b-dist-err (b-fwd)))
+                  (push (b-fwd) slow-b)
+                  (patch-tbz b-dist-err 12 30)
+                  (push (b-fwd) err-b)))
 
-              ;; ---- not_match: EOB (bit 29), invalid (bit 28), or slow (x13 == 0) ----
+              ;; ---- not_match: EOB (bit 29), invalid (bit 28), sub (bit 27 -> slow), or unassigned (0) ----
               (patch-tbz b-not-match 13 30)
               (let ((b-slow-lit (b-fwd)))
-                (let ((b-not-eob (b-fwd)))
-                  ;; EOB: consume clen bits and exit with status = 1
-                  (emit (enc 'lsrv-64 :rd 9 :rn 9 :rm 13))
-                  (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 3 :rn 13 :rd 14))
-                  (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14))
-                  (push (b-fwd) eob-b)
-                  (patch-tbz b-not-eob 13 29)
-                  (push (b-fwd) err-b))
+                (let ((b-sub-lit (b-fwd)))
+                  (let ((b-not-eob (b-fwd)))
+                    ;; EOB: consume clen bits and exit with status = 1
+                    (emit (enc 'lsrv-64 :rd 9 :rn 9 :rm 13))
+                    (emit (enc 'ubfm-64 :n 1 :immr 0 :imms 7 :rn 13 :rd 14))
+                    (emit (enc 'sub-addsub-shift-64 :shift 0 :imm6 0 :rd 10 :rn 10 :rm 14))
+                    (push (b-fwd) eob-b)
+                    (patch-tbz b-not-eob 13 29)
+                    (push (b-fwd) err-b))
+                  (patch-tbnz b-sub-lit 13 27)
+                  (push (b-fwd) slow-b))
                 (patch-cbz b-slow-lit 13)
                 (push (b-fwd) slow-b)))
 
@@ -579,7 +588,6 @@
             (emit (enc 'str-64-uimm :rt 16 :rn 4 :imm12 6)) ; status = 1
             (let ((b-ex2 (b-fwd)))
               (dolist (at err-bhi) (patch-bcond at 8))
-              (dolist (at err-tbnz) (patch-tbnz at 12 31))
               (dolist (at err-b) (patch-b at))
               (emit (enc 'movz-64 :hw 0 :imm16 2 :rd 16))
               (emit (enc 'str-64-uimm :rt 16 :rn 4 :imm12 6)) ; status = 2
