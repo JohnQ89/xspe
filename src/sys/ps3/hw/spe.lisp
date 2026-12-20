@@ -56,7 +56,7 @@
 ;;;; with S (38) for a put, and INT_Stat_class1 MF (LSB-0 bit 1). MFC_DAR
 ;;;; (privilege 1 x'0620') holds the effective address. The access waits:
 ;;;; MFC_CNTL R (MSB-0 bit 31) written with 1 does it again ([CBEARCH] 15.10),
-;;;; a proxy command, or the work of an isolated module (sciso.lisp).
+;;;; a proxy command, or the work of an isolated module (appldr.lisp).
 ;;;;
 ;;;; No SPU runs here. A run request (SPU_RunCntl 01) is refused and named.
 ;;;; An isolation load request (11, [CBEARCH] 11: the image's address in
@@ -344,7 +344,7 @@
                                (/= (logand (aref *p2* (+ (* n +p2-words+) (ash #x4040 -3))) +privcntl-le+) 0))
                       (isolate-load n)))
           ((= rc 2) (when (= (logand (aref *status* n) +st-r+) 0) (isolate-exit n)))
-          ((and (/= (logand (aref *status* n) +st-is+) 0) (= (sciso-run n) 1)))   ; a loaded module runs (sciso.lisp)
+          ((and (/= (logand (aref *status* n) +st-is+) 0) (= (module-run n) 1)))   ; a loaded module runs (appldr.lisp)
           (t (say 1 "ps3: spe " (udec n) ": a run of the LS's code is not described (pc " (hex *pc-now* 8) ")"))))
   nil)
 

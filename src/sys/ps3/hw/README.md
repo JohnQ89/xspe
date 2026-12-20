@@ -41,7 +41,7 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `iic.lisp` | the internal interrupt controller ([CBEREG] 6, [CBEHB] 9.6): per-priority queues, IGP, CPL, IIC_IS, the threads' external interrupt |
 | `spe.lisp` | the SPEs as the PPU sees them: LS, problem state (proxy DMA, mailboxes, run control), privilege areas 1 and 2, the MFC's interrupt packets |
 | `isolate.lisp` | the isolation boundary: lv1ldr's work as LV0 sees it, LV1 placed from `--lv1` |
-| `sciso.lisp` | appldr and the isolated module sc_iso as LV1's ss_server2 sees them: the load, the ready message, the requests |
+| `appldr.lisp` | appldr and the isolated modules it loads (sc_iso, spp_verifier) as LV1's ss_server2 sees them |
 | `flash.lisp` | the 16 MiB NOR flash at 0x240_1F00_0000 ([PSDEVFL]): its CFI and autoselect, the image from `--flash` or built from `--ros` |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
 | `cpu.lisp` | the PPU's two threads (model `cellhv`), the bus through translation, the run loop |

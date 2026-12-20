@@ -1,4 +1,4 @@
-;;;; sciso.lisp - appldr and the isolated SPU module sc_iso, as LV1's ss_server2 sees them, without running them.
+;;;; appldr.lisp - appldr and the isolated SPU modules it loads, as LV1's ss_server2 sees them, without running them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The isolation boundary (isolate.lisp) holds here too: the module's work
@@ -14,8 +14,10 @@
 ;;;; effective addresses: the loader reads them through its MFC's
 ;;;; translation (spe.lisp). appldr loads the module, whose authority ID is
 ;;;; read from the SELF's application information and checked here: sc_iso
-;;;; (0x1070000020000001, ss_server2's "sc_iso.self") is the one described.
-;;;; The module does not stop when loaded: it runs and serves requests.
+;;;; (0x1070000020000001, "sc_iso.self") and spp_verifier
+;;;; (0x1070000021000001, "spp_verifier.self") are described; another
+;;;; module is named and refused. The module does not stop when loaded: it
+;;;; runs on LV1's run request.
 ;;;;
 ;;;; When the module is loaded, appldr says so with the mailbox message 2:
 ;;;; SPU_Out_Mbox 2 and SPU_Out_Intr_Mbox 2, with the class 2 mailbox
@@ -23,9 +25,18 @@
 ;;;; 2 (the module loaded: the logical SPU's state becomes 3) and refuses any
 ;;;; other message with the error -31 (LV1 0x002B425C, 0x002B4348). LV1 then
 ;;;; writes SPU_RunCntl 01 (LV1 0x002B36DC): in isolation, that runs the
-;;;; loaded module, which sends its ready message.
+;;;; loaded module.
 ;;;;
-;;;; ss_server2's run of a request (ss_server2 0x80016CEC):
+;;;; spp_verifier: ss_server2's profile manager (verify_profile, ss_server2
+;;;; 0x8000CF30) gives it the profile (default.spp) in the buffer and waits
+;;;; for its stop: its SIGSPUSTOP handler takes code 0x100 as success, 0x10
+;;;; as the error 17, 0x1005 and 0x1006 as 20, 0x1004 as 27 and any other as
+;;;; 15 (ss_server2 0x8000CCFC). Here the module stops with 0x100: the
+;;;; profile's signature is not checked (it needs the module's keys), which
+;;;; is named.
+;;;;
+;;;; sc_iso serves requests. ss_server2's run of a request (ss_server2
+;;;; 0x80016CEC):
 ;;;;   1. The module is ready: it writes 0x80 to SPU_Out_Intr_Mbox, with the
 ;;;;      class 2 mailbox interrupt, and LV1 sends the process its mailbox
 ;;;;      signal, 32 (ss_server2 0x800169F0, 0x8001616C).
@@ -74,7 +85,8 @@
 ;;;; the vtables at ss_server2 0x8002D8F0 to 0x8002DBE8).
 ;;;;
 ;;;; appldr's message 2 comes +ISO-TIME+ ticks after appldr's start, and the
-;;;; module's ready message +ISO-TIME+ ticks after LV1's run request (isolate.lisp)
+;;;; module's first act (sc_iso's ready message, spp_verifier's stop)
+;;;; +ISO-TIME+ ticks after LV1's run request (isolate.lisp)
 ;;;; *(our choice: no document gives these times)*.
 ;;;; Each request the module cannot answer yet is named, and the module
 ;;;; stops with code 0x101, which ss_server2 takes as the error 15.
@@ -84,6 +96,7 @@
 (defconstant +auth-appldr+ #x1FF000000A000001)
 (defconstant +appldr-module+ 3)             ; the argument at +72 of a module request
 (defconstant +auth-sciso+ #x1070000020000001)
+(defconstant +auth-sppver+ #x1070000021000001)
 (defconstant +appldr-loaded+ 2)             ; SPU_Out_Mbox and SPU_Out_Intr_Mbox: the module is loaded
 (defconstant +sciso-ready+ #x80)            ; SPU_Out_Intr_Mbox: the module is ready (ss_server2 0x800169F0)
 (defconstant +sciso-req+ 1)                 ; SPU_In_Mbox: a request is in the buffer
@@ -103,7 +116,9 @@
 (defparameter *mod-buf* (make-array 8 :element-type 'u64 :initial-element 0))    ; each module's buffer
 (defparameter *mod-size* (make-array 8 :element-type 'u32 :initial-element 0))   ; and its size
 (defparameter *mod-self* (make-array 8 :element-type 'u64 :initial-element 0))   ; the SELF appldr loads
-(defparameter *mod-auth* (make-array 8 :element-type 'u32 :initial-element 0))   ; 1: sc_iso runs there, 2: loaded
+(defparameter *mod-auth* (make-array 8 :element-type 'u32 :initial-element 0))   ; 1: the module runs, 2: loaded
+(declaim (type (simple-array u32 (8)) *mod-kind*))
+(defparameter *mod-kind* (make-array 8 :element-type 'u32 :initial-element 0))   ; 1: sc_iso, 2: spp_verifier
 (defparameter *mod-step* (make-array 8 :element-type 'u32 :initial-element 0))
 (declaim (type (simple-array u32 (8)) *mod-seq*))
 (defparameter *mod-seq* (make-array 8 :element-type 'u32 :initial-element 0))    ; the mailbox messages each way
@@ -111,13 +126,13 @@
 (defun sciso-reset ()
   (dotimes (n +spe-n+)
     (setf (aref *mod-buf* n) 0 (aref *mod-size* n) 0 (aref *mod-self* n) 0 (aref *mod-auth* n) 0 (aref *mod-step* n) 0
-          (aref *mod-seq* n) 0))
+          (aref *mod-seq* n) 0 (aref *mod-kind* n) 0))
   nil)
 
 (defun sciso-end (n)
   "the isolation exit of SPE N: its module is gone"
   (declare (type u32 n))
-  (setf (aref *mod-auth* n) 0 (aref *mod-step* n) 0)
+  (setf (aref *mod-auth* n) 0 (aref *mod-step* n) 0 (aref *mod-kind* n) 0)
   nil)
 
 (defun appldr-go (n)
@@ -137,7 +152,7 @@
   nil)
 
 (defun appldr-load (n)
-  "appldr reads the module's SELF through the MFC: sc_iso starts, or another module is named and refused"
+  "appldr reads the module's SELF through the MFC: a described module is loaded, another named and refused"
   (declare (type u32 n))
   (let ((self (aref *mod-self* n)))
     (declare (type u64 self))
@@ -148,13 +163,19 @@
           (let ((auth (if (= io 0) 0 (mfc-read n (+ self io) 8))))
             (declare (type u64 auth))
             (setf (aref *mod-step* n) 0)
-            (if (/= auth +auth-sciso+)
+            (if (and (/= auth +auth-sciso+) (/= auth +auth-sppver+))
                 (say 0 "ps3: spe " (udec n) ": appldr is asked to load the module at " (hex self 8)
-                     " with authority " (hex auth 16) ", which is not described: only sc_iso is (it stays running)")
+                     " with authority " (hex auth 16)
+                     ", which is not described: only sc_iso and spp_verifier are (it stays running)")
                 (progn
-                  (say 1 "ps3: spe " (udec n) ": appldr loads sc_iso from " (hex self 8) ", its buffer at "
-                       (hex (aref *mod-buf* n) 8) " (" (hex (aref *mod-size* n) 0)
-                       " bytes; its signature is not checked)")
+                  (setf (aref *mod-kind* n) (if (= auth +auth-sciso+) 1 2))
+                  (if (= auth +auth-sciso+)
+                      (say 1 "ps3: spe " (udec n) ": appldr loads sc_iso from " (hex self 8) ", its buffer at "
+                           (hex (aref *mod-buf* n) 8) " (" (hex (aref *mod-size* n) 0)
+                           " bytes; its signature is not checked)")
+                      (say 1 "ps3: spe " (udec n) ": appldr loads spp_verifier from " (hex self 8) ", its buffer at "
+                           (hex (aref *mod-buf* n) 8) " (" (hex (aref *mod-size* n) 0)
+                           " bytes; its signature is not checked)"))
                   (isolate-later n 0 1))))))))
   nil)
 
@@ -166,11 +187,20 @@
   (int2-raise n +int2-mbox+)
   nil)
 
-(defun sciso-run (n)
-  "a run request (SPU_RunCntl 01) on isolated SPE N: 1 when a loaded module runs, its ready message later"
+(defun module-run (n)
+  "a run request (SPU_RunCntl 01) on isolated SPE N: 1 when a loaded module runs: sc_iso's ready message
+   later, or spp_verifier's stop of success"
   (declare (type u32 n))
   (if (= (aref *mod-auth* n) 2)
-      (progn (setf (aref *mod-auth* n) 1) (isolate-later n 0 2) 1)
+      (progn
+        (setf (aref *mod-auth* n) 1)
+        (if (= (aref *mod-kind* n) 1)
+            (isolate-later n 0 2)
+            (progn
+              (say 1 "ps3: spe " (udec n) ": spp_verifier verifies the profile at " (hex (aref *mod-buf* n) 8)
+                   " (" (hex (aref *mod-size* n) 0) " bytes; its signature is not checked)")
+              (isolate-later n +sciso-ok+ 0)))
+        1)
       0))
 
 (defun sciso-ready (n)
@@ -183,7 +213,7 @@
 (defun sciso-mbox (n)
   "SPE N's inbound mailbox written while sc_iso runs there: a request taken from the buffer"
   (declare (type u32 n))
-  (when (= (aref *mod-auth* n) 1)
+  (when (and (= (aref *mod-auth* n) 1) (= (aref *mod-kind* n) 1))
     (let ((m (in-mbox-take n)))
       (declare (type u32 m))
       (setf (aref *mod-seq* n) (+ (aref *mod-seq* n) 1))

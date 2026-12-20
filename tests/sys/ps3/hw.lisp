@@ -264,7 +264,8 @@
          (ldb (byte 2 7) (phys-read (+ #x100000 (* #x123 #x80) 8) 8)))
     (phys-write (spe-p1 n #x0) 8 0)))
 
-;;; ---- appldr and sc_iso (sciso.lisp): the load, message 2, the run, the ready message, get_property
+;;; ---- appldr and its modules (appldr.lisp): sc_iso's load, message 2, run, ready message and get_property;
+;;; spp_verifier's stop
 
 (defun sciso-cases ()
   (let ((n 5) (buf #x220000))
@@ -302,8 +303,25 @@
          (phys-read (+ buf 12) 4) (phys-read (+ buf 16) 8))
     (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)
     (out "the exit: SPU_Status" (phys-read (spe-ps n #x4024) 4))
+    ;; spp_verifier: loaded, run, and its stop of success (the profile's signature is not checked)
+    (self-at #x210000 +auth-sppver+)
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (phys-read (spe-ps n #x4004) 4) (phys-read (spe-p2 n #x4004) 4)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E818) 8 #x230000)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E820) 8 #x4E0)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 3)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "spp_verifier loaded: SPU_Out_Intr_Mbox, SPU_Status (IS, R)" (phys-read (spe-p2 n #x4004) 4)
+         (phys-read (spe-ps n #x4024) 4))
+    (phys-write (spe-ps n #x401C) 4 1)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "spp_verifier run: SPU_Status (stop x'100', IS, P)" (phys-read (spe-ps n #x4024) 4))
+    (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)
     ;; another module is named and refused: it stays running
-    (self-at #x210000 #x1070000021000001)
+    (self-at #x210000 #x1070000025000001)
     (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
     (phys-write (spe-ps n #x401C) 4 3)
     (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)

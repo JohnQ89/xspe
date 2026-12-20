@@ -38,7 +38,7 @@
 ;;;; physical addresses (boot.lisp). The image LV0 names is checked first:
 ;;;; its authority ID must be LV1's.
 ;;;;
-;;;; appldr and the module it loads, sc_iso, are in sciso.lisp.
+;;;; appldr and the modules it loads are in appldr.lisp.
 ;;;;
 ;;;; LV1 starts loaders the same way, with the same handshake. LV1's process
 ;;;; ss_init (the SELF at LV1 offset 0x00271618, authority
@@ -122,7 +122,7 @@
 
 (defun isolate-later (n code act)
   "the work of SPE N ends +ISO-TIME+ ticks from now: with a stop of CODE (ACT 0), appldr's message that its
-   module is loaded (ACT 1) or sc_iso's ready message (ACT 2, sciso.lisp)"
+   module is loaded (ACT 1) or sc_iso's ready message (ACT 2, appldr.lisp)"
   (declare (type u32 n code act))
   (setf (aref *iso-due* n) (+ *ticks* +iso-time+) (aref *iso-code* n) code (aref *iso-act* n) act)
   nil)

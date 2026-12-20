@@ -80,7 +80,12 @@ ps3: spe 5: sc_iso: get_property gives 0000000000000000 (our choice)
 get_property: SPU_Status (stop x'100', IS, P), the result header (2, 82, FF, 10), the property: 1000082 2 82 FF 10 0
 the exit: SPU_Status: 2
 ps3: spe 5: isolation load of the loader at 00200000 (authority 1FF000000A000001)
-ps3: spe 5: appldr is asked to load the module at 00210000 with authority 1070000021000001, which is not described: only sc_iso is (it stays running)
+ps3: spe 5: appldr loads spp_verifier from 00210000, its buffer at 00230000 (4E0 bytes; its signature is not checked)
+spp_verifier loaded: SPU_Out_Intr_Mbox, SPU_Status (IS, R): 2 81
+ps3: spe 5: spp_verifier verifies the profile at 00230000 (4E0 bytes; its signature is not checked)
+spp_verifier run: SPU_Status (stop x'100', IS, P): 1000082
+ps3: spe 5: isolation load of the loader at 00200000 (authority 1FF000000A000001)
+ps3: spe 5: appldr is asked to load the module at 00210000 with authority 1070000025000001, which is not described: only sc_iso and spp_verifier are (it stays running)
 another module: SPU_Status (IS, R): 81
 IGP0 priority 5 (twice: merged): IPP0, the signal with CPL 0: C0000050 0
 CPL0 written FF (bits 56:60 kept): CPL0, the signal: F8 1
