@@ -754,7 +754,7 @@ each such exit look the pc up in the table itself where its last way names
 another block. The lookup is one stub for the run, a leaf in a small memory
 that no drop of blocks resets (`host-code-stub`; written once, before the
 first block that may call it: `rec-probe-stub-ensure`), and the exit calls
-it (x86-64, emitx86.lisp):
+it (x86-64, emitx86.lisp; A64 below):
 
 ```
 exit:   rax = stub; call rax                         21 bytes at the exit
@@ -772,14 +772,40 @@ found:  if hook[rax] != 0, miss                      a hook is the run loop's
 miss:   rax = 0; ret
 ```
 
+On an A64 host (emita64.lisp) the stub is the same in A64 words, and the
+exit calls it through a register, as the stubs' memory may be farther from
+the region than a BL reaches:
+
+```
+exit:   x16 = stub; blr x16                          6 words at most at the exit
+        cbnz x10, hit                                on as a cell's hit, its own pops
+        record the cell; return                      as before
+
+stub:   x11 = pc + 1; x12 = rec-home(pc)
+loop:   x14 = ldar tags[x12]; if x14 == x11, found   a load-acquire
+        if x14 == 0, miss
+        x12 = (x12 + 1) & mask; b loop
+found:  (as x86-64's, into x10; probed += 1 through x15, the chain record)
+miss:   x10 = 0; ret
+```
+
+It keeps X9 (the cell) and X15, and takes X10 to X14, X16, X17 and X30 (the
+block's frame holds X30, and the pops take it back).
+
 A hit is exactly the run loop's lookup: the same key (the pc: a guest with
 a mode in its key does not declare it), the same table, and so the same
 drops. A drop of one block leaves a tombstone, which the probe passes over
 as `rec-slot` does; a drop of every block (`rec-reset`, by the blocks held)
 empties the table under a stop of the other threads, so no probe finds a
 block of before. Nothing is cached at the exit: there is no generation to
-compare. A tag is written after the block's other fields, and x86-64 keeps
-the order of loads. An empty way, a short budget, the guard byte and the
+compare. A tag is written after the block's other fields, with a
+store-release (`host_rec_tag_set`), and after the block's code is copied and
+the caches cleaned and invalidated for every core (`host_icache_flush`, whose
+last barrier is a DSB ISH on A64). x86-64 keeps the order of loads; A64's
+stub reads the tag with LDAR, so the loads of the slot's fields after it see
+what was written before the tag. An address of the region takes new code only
+after a drop of every block, which stops the other threads, so the entry the
+probe takes needs no more than the run loop's entry. An empty way, a short budget, the guard byte and the
 guest's own link guard return as before, so the run loop still fills the
 cells, which stay the fast way. Only an exit whose pc its block computed
 (`*rec-exit-varies*`: a native branch wrote npc, or the glue wrote the pc)
@@ -798,11 +824,14 @@ The chain record counts its hits (u32 at
 | VR4300 (N64) | no | the run loop never enters a self-loop or a libultra thunk site, which the table may hold |
 | SPU, the local tables | no | a block is found by content, not by address |
 | M68000 (Mega Drive) | no | its blocks do not link yet |
-| an IA-32 or A64 host | no | no probe written yet (A64: the tag needs a load-acquire) |
+| an IA-32 host | no | its exits have one way and no probe |
 
-Test: `rec_indbr` (four call sites of one routine and a jump table, A64 on
-x86-64: the warm loop is one run, and code written over and gone is
-reached).
+Hosts: x86-64 and A64 (the stub's tag load an LDAR). Tests: `rec_indbr`
+(four call sites of one routine and a jump table, A64 on x86-64: the warm
+loop is one run, and code written over and gone is reached) and
+`rec_a64emit` (A64's stub run in isa.a64 against the table's rule: a key at
+its home, past other keys, past a tombstone, around the end, a hook, a
+length of 0, the budget; an exit's call on to its hit or past it).
 
 ### A guest through block.lisp's hooks
 

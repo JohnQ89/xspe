@@ -715,7 +715,101 @@
                 (rec-emit-pops)
                 (rec-a64 (a64w br :rn 10)))
     :advance-way1 (rec-a64 (a64-add-word 64 9 9 32))
-    :store-missed (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1)))
+    :store-missed (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1))
+    :probe (rec-emit-link-probe hit))
+  nil)
+
+;; The table probe (hosts.lisp; x86-64's in emitx86.lisp): a linked exit whose cells name other blocks looks the
+;; guest's pc up in block.lisp's table as REC-SLOT does (its home, REC-HOME, then a slot after the other, past other
+;; keys and tombstones, to its tag or an empty slot) and goes on into the block it finds as a cell's hit does, where
+;; the run loop would: no hook at its start, one instruction at least and no more than is left of the budget.
+;;
+;; The order: block.lisp writes a block's code (copied and its caches cleaned and invalidated to the point of
+;; unification, the region's host_icache_flush, whose last barriers are DSB ISH), then its entry, length and hook,
+;; then its tag with a store-release (host-rec-tag-set: __atomic_store_n RELEASE, an STLR). The stub reads the tag
+;; with a load-acquire (LDAR), so a tag it finds orders every later load of that slot's fields after it: they hold
+;; what was written before the tag ([ARMARM] chapter B2, the memory model's Load-Acquire and Store-Release, section
+;; from memory: *(unverified)*). The code they name was cleaned and invalidated for every core before the release,
+;; and an address of the region takes new code only after a drop of every block, which stops the other threads
+;; (rec-reset): the entry the probe takes needs no more than the run loop's entry through the same slot.
+;;
+;; The lookup is one stub for the run (REC-PROBE-STUB-ENSURE, in the stubs' memory no drop resets: host-code-stub),
+;; a leaf the exit calls with BLR (the stubs' memory and the region are separate mappings, which a BL's 128 MiB may
+;; not reach): the guest's pc from the context, X15 the chain record -> X10 the block's entry, counted in the chain
+;; record (u32 at 36), or 0. It takes X10 to X14, X16, X17 and X30, as the exit's own code does (X30 is in the
+;; block's frame, the pops take it back), and keeps X9 (the cell the run loop fills where it misses) and X15.
+
+(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits)
+  "the table probe's stub (above) in *rec-code* from 0 -> its length: the table's tags (u64), entries (u32), lengths
+   and hooks (u8) at the host addresses TAGS, ENTRIES, LENS and HOOKS, an entry an offset from BASE, a key hashed
+   from bit SHIFT on into 2^BITS slots (REC-HOME)"
+  (declare (type u64 tags entries lens hooks base) (type u8 shift bits))
+  (setq *rec-pos* 0)
+  (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
+    (declare (type u32 loop found empty hooked unfit))
+    ;; x11: the key, the guest's pc; x12: its home slot
+    (rec-a64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 11 (rec-pc-off))
+    (rec-a64 (a64w ubfm-64 :rd 12 :rn 11 :n 1 :immr shift :imms 63))           ; lsr x12, x11, #shift
+    (rec-mov-imm 13 #x9E3779B97F4A7C15)
+    (rec-a64 (a64w madd-64 :rd 12 :rn 12 :rm 13 :ra +a64-zr+))                 ; mul x12, x12, x13
+    (rec-a64 (a64w ubfm-64 :rd 12 :rn 12 :n 1 :immr (- 64 bits) :imms 63))     ; lsr x12, x12, #(64 - bits)
+    ;; x11: the tag, key + 1; x13: the tags
+    (rec-a64 (a64-add-word 64 11 11 1))
+    (rec-mov-imm 13 tags)
+    (setq loop *rec-pos*)
+    (rec-a64 (a64w add-addsub-shift-64 :rd 14 :rn 13 :rm 12 :shift 0 :imm6 3)) ; x14 = &tags[x12]
+    (rec-a64 (a64w ldar-64 :rt 14 :rn 14))                                     ; the slot's tag, load-acquire
+    (setq found (a64-branch-if :eq 64 14 11))
+    (rec-a64 (a64w cbz-64 :rt 14 :imm19 0))                                    ; an empty slot: no block
+    (setq empty *rec-pos*)
+    (rec-a64 (a64-add-word 32 12 12 1))                                        ; the next slot
+    (rec-a64 (a64w ubfm-32 :rd 12 :rn 12 :n 0 :immr 0 :imms (- bits 1)))
+    (rec-a64-b loop)
+    (rec-patch-rel32 found)
+    ;; no hook at its start; 0 < its length <= the budget left (len - 1 below left, unsigned)
+    (rec-mov-imm 13 hooks)
+    (rec-a64 (a64w ldrb-reg :rt 14 :rn 13 :rm 12 :option 3 :s 0))
+    (rec-a64 (a64w cbnz-32 :rt 14 :imm19 0))
+    (setq hooked *rec-pos*)
+    (rec-mov-imm 13 lens)
+    (rec-a64 (a64w ldrb-reg :rt 14 :rn 13 :rm 12 :option 3 :s 0))
+    (rec-a64 (a64-add-word 32 14 14 1 t))
+    (rec-a64 (a64w ldr-32-uimm :rt 13 :rn 15 :imm12 1))                        ; w13: the budget left
+    (setq unfit (a64-branch-if :ltu 32 14 13 t))
+    ;; x10: its entry's host address, counted
+    (rec-mov-imm 13 entries)
+    (rec-a64 (a64w ldr-32-reg :rt 10 :rn 13 :rm 12 :option 3 :s 1))
+    (rec-mov-imm 13 base)
+    (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 13 :rm 10 :shift 0 :imm6 0))
+    (rec-a64-record-add 36 1 0)
+    (rec-a64 (a64w ret :rn 30))
+    ;; none: x10 0
+    (rec-patch-rel32 empty)
+    (rec-patch-rel32 hooked)
+    (rec-patch-rel32 unfit)
+    (rec-mov 10 +a64-zr+)
+    (rec-a64 (a64w ret :rn 30)))
+  *rec-pos*)
+
+(defun rec-probe-stub-write ()
+  "the table probe's stub for block.lisp's table in *rec-code* from 0 -> its length"
+  (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
+                           (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
+                           (rec-slot-shift) +rec-slot-bits+))
+
+(defun rec-probe-stub-ensure ()
+  "the table probe's stub written once per run (*rec-code* free, the translation lock held)"
+  (when (= *rec-probe-stub* 0)
+    (setq *rec-probe-stub* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
+  nil)
+
+(defun rec-emit-link-probe (hit)
+  "the table probe of a linked exit (above): its stub called, and on as a cell's hit (HIT, the entry in X10) where
+   it found a block; falls through where none may follow"
+  (declare (type u32 hit))
+  (rec-mov-imm +a64-ip0+ *rec-probe-stub*)
+  (rec-a64 (a64w blr :rn +a64-ip0+))
+  (rec-a64 (a64w cbnz-64 :rt 10 :imm19 (ash (wrap 21 (- hit *rec-pos*)) -2)))
   nil)
 
 ;;; ---- seeds and traps: the interpreter's way beside the native one ------------------------------------

@@ -63,4 +63,50 @@ D65F03C0
 A64 tiles priced as written: 1700, not checked: 131
 A64 tied V tiles with the operand in a live alias, priced as written with one copy of 377 units: 87
 A64 vslot aliasing: read-first, write-first, and banned checks ok
+the table probe's stub, 40 words:
+F941028B
+D342FD6C
+D28F82AD
+F2AFE94D
+F2CF372D
+F2F3C6ED
+9B0D7D8C
+D37CFD8C
+9100056B
+D2A0024D
+8B0C0DAE
+C8DFFDCE
+EB0B01DF
+540000A0
+B400030E
+1100058C
+53000D8C
+17FFFFF9
+D286000D
+F2A0024D
+386C69AE
+3500022E
+D284000D
+F2A0024D
+386C69AE
+510005CE
+B94005ED
+6B0D01DF
+54000142
+D282000D
+F2A0024D
+B86C79AA
+D2A0040D
+8B0A01AA
+B94025F1
+11000631
+B90025F1
+D65F03C0
+AA1F03EA
+D65F03C0
+an exit's call of the stub at 100000, then on to its hit:
+D2A00210
+D63F0200
+B5FFFF6A
+table probe stub in isa.a64: 9 cases, 5 probed, 0 differ from the table's rule
 [exit 0]

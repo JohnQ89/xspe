@@ -201,12 +201,12 @@
 (defparameter *rec-probe-room* 0
   "1: the block being written may end in an exit with the table probe (its first pass ended at a branch, in a guest
    that probes): REC-ROOM-P keeps room for the probe's call")
-(defparameter *rec-probe-stub* 0 "the host address of the table probe's stub, 0 before it is written (emitx86.lisp)")
+(defparameter *rec-probe-stub* 0 "the host address of the table probe's stub, 0 before it is written (emitx86.lisp, emita64.lisp)")
 
 (declaim (notinline rec-probe-stub-ensure))
 (defun rec-probe-stub-ensure ()
   "the table probe's stub written, once per run, before a block that may call it (a host that writes one redefines
-   it: emitx86.lisp); *rec-code* is free here"
+   it: emitx86.lisp, emita64.lisp); *rec-code* is free here"
   nil)
 
 (declaim (type u8 *rec-exit-varies*))
