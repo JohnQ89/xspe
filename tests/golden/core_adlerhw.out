@@ -1,4 +1,4 @@
-x86 :ZNVER4 DOT-U8-512b: w=16 pad=0 req=14 bytes=871 insns=185 ok
+x86 :ZNVER4 DOT-U8-512b: w=16 pad=0 req=14 bytes=1229 insns=264 ok
 x86 :SKL MADD-U8-256b: w=4 pad=0 req=2 bytes=738 insns=172 ok
 x86 :CORE2 MADD-U8-128b: w=2 pad=0 req=1 bytes=454 insns=104 ok
 x86 :znver4 prefer :MADD-512: w=8 pad=0 req=6 bytes=815 insns=176 ok
