@@ -43,6 +43,10 @@
     ;; clock 4.02 cycles/ns (start 107860, item 29.9, call 5.0)
     ("ZNVER2" :threads 12 :start 107860 :item 30 :call 5
      :machine "AMD Ryzen 5 3600 6-Core Processor, Linux 7.3.9-1-cachyos, clang 23.1.7, tools/ctil/tests/poolbench.c 2026-12-20")
+    ;; AMD Custom APU 0932 (Steam Deck, Zen 2, 4 cores / 8 threads), Linux 7.3.9-valve1-1-neptune-73, 2026-12-20:
+    ;; clock 2.529 cycles/ns (start 37531, item 35.7, call 4.3)
+    ("ZNVER2" :threads 8 :start 37531 :item 36 :call 4
+     :machine "AMD Custom APU 0932 (Steam Deck), Linux 7.3.9-valve1-1-neptune-73, tools/ctil/tests/poolbench.c 2026-12-20")
     ;; AMD Ryzen 5 7500F (Zen 4, 6 cores / 12 threads), Linux 6.18.60, clang 23.1.6, 2026-12-14:
     ;; idle, clock 5.20 cycles/ns (median of 3x9 runs: start 51746, item 44.3, call 6.0)
     ("ZNVER4" :threads 12 :start 51746 :item 44 :call 6

@@ -97,4 +97,17 @@ if(NOT all MATCHES "hostisa: unix \\(platform\\) with the device's rows: znver4"
     message(FATAL_ERROR "missing override status line for znver4:\n${all}")
 endif()
 
+# 6. Known override (unix + vangogh -> src/hostisa/platform/unix-vangogh.lisp) succeeds
+set(d_unix_vg ${OUT}/unix-vangogh)
+execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${d_unix_vg}
+        -DXSPE_SRC=${SRC} -DTEST_PLAT=unix -DXSPE_HOSTISA_DEVICE=vangogh
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+set(all "${out}${err}")
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "known XSPE_HOSTISA_DEVICE=vangogh failed (${rc}):\n${all}")
+endif()
+if(NOT all MATCHES "hostisa: unix \\(platform\\) with the device's rows: vangogh")
+    message(FATAL_ERROR "missing override status line for vangogh:\n${all}")
+endif()
+
 message(STATUS "cmake_hostisa_device: passed")

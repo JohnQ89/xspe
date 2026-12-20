@@ -906,7 +906,8 @@ static const struct gpu_model gpu_models[] = {
 	    "AMD Custom GPU 0932 of the Steam Deck (VanGogh, gfx10.3 / RDNA2) through SPIR-V, "
 	    "measured on the device (RADV, Mesa 26.x) by ucas's tests/gt1030 corpus "
 	    "(tests/vangogh, the mean of two runs), on the prelude's rdna2 for what the fit "
-	    "does not give: issue cost per SPIR-V operation relative to fadd", NULL, 0},
+	    "does not give: issue cost per SPIR-V operation relative to fadd",
+	    "amd/rdna2/vangogh/1435-ae/radv/v2/reference", 0},
 	/* the RX 6700 XT: no ucas run measured it, so its shader rows are the
 	 * RDNA2 chip's that ucas measured (`model vangogh : rdna2`), and its
 	 * Vulkan command prices are its own */
