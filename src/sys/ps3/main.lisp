@@ -50,7 +50,7 @@
 (defparameter *opt-profile* 0)
 (defparameter *opt-quantum* 0)         ; 0: the scheduler's default
 
-(define-machine-options "IMAGE: a disc image (.iso), or a SELF or ELF executable"
+(define-machine-options "IMAGE: a disc image (.iso), a PS3 package (.pkg, PS3HEN debug or retail), or a SELF or ELF executable"
   (:setting "--dump-programs" "RSX_DUMP" "DIR" "write each RSX vertex/fragment program to DIR (default: none written)")
   (:flag "--spu-interp" *opt-spu-interp* "interpret the SPUs' instructions, the PPU's recompiled (default: both recompiled)")
   (:flag "--spu-lockstep" *opt-spu-lockstep*
@@ -70,6 +70,7 @@
   (:setting "--bdvd" "BDVD" "DIR" "/dev_bdvd as a host directory, when IMAGE is an executable (default: the image's disc)")
   (:setting "--rap-dir" "RAP_DIR" "DIR" "where an NPDRM content's <content id>.rap is looked for (default: none)")
   (:setting "--klicensee" "KLICENSEE" "HEX" "an NPDRM klicensee, 32 hex digits (default: none)")
+  (:setting "--pkg" "PKG_INSTALL" "FILE" "unpack a companion PS3 .pkg (PS3HEN debug or retail: DLC, update, homebrew data) into FS-ROOT before booting IMAGE")
   (:path "--watch" *opt-watch* "ADDR[,LEN]" "log each write to LEN bytes (4; 1 to 64) from ADDR, its writer and pc; the PPU runs interpreted"))
 
 ;;; ---- the run --------------------------------------------------------------------------------
@@ -286,6 +287,23 @@
         (stage-reset)
         0))))
 
+(defun prepare-install-pkg ()
+  "when PKG_INSTALL (--pkg) is set, unpack that PS3 .pkg (PS3HEN debug or retail) into FS_ROOT -> 0 or < 0"
+  (stage-reset)
+  (let* ((pkg-ea (stage-alloc 4096))
+         (root-ea (stage-alloc 4096)))
+    (declare (type u32 pkg-ea root-ea))
+    (when (= root-ea 0) (return-from prepare-install-pkg fmt-e-space))
+    (let ((plen (copy-setting-bytes "PKG_INSTALL" pkg-ea 4095)))
+      (declare (type s32 plen))
+      (when (<= plen 0) (return-from prepare-install-pkg 0))
+      (let* ((rlen0 (copy-setting-bytes "FS_ROOT" root-ea 4095))
+             (rlen (if (> rlen0 0) rlen0 (put-literal root-ea "./kit-fs")))
+             (res (pkg-unpack-file pkg-ea plen root-ea rlen)))
+        (declare (type s32 rlen0 res) (type u32 rlen))
+        (stage-reset)
+        (if (< res 0) res 0)))))
+
 (defun machine-boot ()
   (apply-options)
   (display-memory)
@@ -300,6 +318,8 @@
       (cond ((= *opt-video-refresh* 1) 2) ((= *opt-video-refresh* 0) 1) ((= id 5) 2) (t 1))))
   (let ((pr (prepare-flash-pup)))
     (when (< pr 0) (return-from machine-boot pr)))
+  (let ((kr (prepare-install-pkg)))
+    (when (< kr 0) (return-from machine-boot kr)))
   (let ((r (ldr-boot-arg *cpu* *opt-image*)))
     (when (= r 0)
       (watch-begin)

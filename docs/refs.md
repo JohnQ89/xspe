@@ -4219,6 +4219,12 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   with CRC-16-CCITT, codecs (`zlib`, `zstd`, `lzma`, `huff`, `flac`,
   `cdzl`, `cdzs`, `cdlz`, `cdfl`), `CHT2`/`CHTR`/`CHCD` CD track metadata
   and 4-frame track alignment (src/lib/chd.lisp).
+- **[PSDEVWIKI-PKG]** PS3 Developer Wiki, *PKG files* (`https://www.psdevwiki.com/ps3/PKG_files`):
+  192-byte big-endian PKG header (`0x7F504B47`), retail (`0x8000`,
+  AES-128-CTR with `gpkg_key`) vs debug/PS3HEN (`0x0000`, 64-byte SHA-1
+  counter stream cipher), metadata TLV records, 32-byte item records, and
+  PS3HEN custom `dev_hdd0/` / `dev_rewrite/` install paths
+  (src/sys/ps3/loader/pkg.lisp).
 - **[ZSTDSEEK]** The Zstandard Authors. *Zstandard Seekable Format*,
   `contrib/seekable_format/zstd_seekable_compression_format.md` of
   https://github.com/facebook/zstd (BSD-3-Clause or GPL-2.0): frames, then

@@ -106,6 +106,27 @@
         (setq *ldr-game-dir* (+ path start) *ldr-game-dir-len* (- end start))
         t))))
 
+(defun ldr-read-pkg (h)
+  "unpack a PS3 .pkg (PS3HEN debug or retail) open as H into FS_ROOT and stage its EBOOT.BIN -> 0 or < 0"
+  (declare (type s32 h))
+  (let ((r (pkg-load-for-boot h ldr-max-image)))
+    (when (< r 0) (return-from ldr-read-pkg r)))
+  (setq *ldr-image* *pkg-eboot-ea* *ldr-image-size* *pkg-eboot-size* *ldr-source* 0)
+  (let* ((tid-ea (stage-alloc 64))
+         (s (stage-alloc 96))
+         (n (put-literal s "/dev_hdd0/game/")))
+    (declare (type u32 tid-ea s n))
+    (dotimes (k *pkg-title-len*)
+      (mem-write 8 (+ tid-ea k) (aref *pkg-title-id* k)))
+    (guest-move (+ s n) tid-ea *pkg-title-len*)
+    (setq *ldr-argv0* s
+          *ldr-argv0-len* (+ n *pkg-title-len*
+                             (put-literal (+ s n *pkg-title-len*) "/USRDIR/EBOOT.BIN")))
+    (hle-set-game-dir tid-ea *pkg-title-len*)
+    (say 1 "boot: PKG unpacked (" (udec *pkg-files-extracted*) " files) to /dev_hdd0/game/"
+         (text tid-ea *pkg-title-len*)))
+  0)
+
 (defun ldr-load-file (path len)
   "read the executable named by the host PATH (LEN guest bytes) into
    staging -> 0 (*LDR-IMAGE*, *LDR-IMAGE-SIZE*) or an error"
@@ -114,28 +135,32 @@
     (when (< h 0)
       (say 1 "boot: cannot open " (text path len))
       (return-from ldr-load-file ldr-e-io))
-    (if (path-has-suffix path len ".iso")
-        (ldr-read-iso h)                         ; the image stays open for later reads
-        (let* ((size (host-file-size h))
-               (ea (if (and (> size 0) (<= size ldr-max-image)) (stage-alloc size) 0)))
-          (when (= ea 0)
-            (host-file-close h)
-            (return-from ldr-load-file ldr-e-space))
-          (let ((n (host-file-read h 0 ea size)))
-            (host-file-close h)
-            (when (/= n size) (return-from ldr-load-file ldr-e-io)))
-          (setq *ldr-image* ea *ldr-image-size* size *ldr-source* 0)
-          (if (ldr-find-game-dir path len)
-              (let* ((s (stage-alloc 96)) (n (put-literal s "/dev_hdd0/game/")))
-                (guest-move (+ s n) *ldr-game-dir* *ldr-game-dir-len*)
-                (setq *ldr-argv0* s
-                      *ldr-argv0-len* (+ n *ldr-game-dir-len*
-                                         (put-literal (+ s n *ldr-game-dir-len*) "/USRDIR/EBOOT.BIN")))
-                (hle-set-game-dir *ldr-game-dir* *ldr-game-dir-len*)
-                (say 1 "boot: a game installed on the HDD, /dev_hdd0/game/"
-                     (text *ldr-game-dir* *ldr-game-dir-len*)))
-              (set-argv0 "/app_home/EBOOT.BIN"))
-          0))))
+    (cond
+      ((path-has-suffix path len ".iso")
+       (ldr-read-iso h))                         ; the image stays open for later reads
+      ((or (pkg-probe-handle h) (path-has-suffix path len ".pkg"))
+       (ldr-read-pkg h))
+      (t
+       (let* ((size (host-file-size h))
+              (ea (if (and (> size 0) (<= size ldr-max-image)) (stage-alloc size) 0)))
+         (when (= ea 0)
+           (host-file-close h)
+           (return-from ldr-load-file ldr-e-space))
+         (let ((n (host-file-read h 0 ea size)))
+           (host-file-close h)
+           (when (/= n size) (return-from ldr-load-file ldr-e-io)))
+         (setq *ldr-image* ea *ldr-image-size* size *ldr-source* 0)
+         (if (ldr-find-game-dir path len)
+             (let* ((s (stage-alloc 96)) (n (put-literal s "/dev_hdd0/game/")))
+               (guest-move (+ s n) *ldr-game-dir* *ldr-game-dir-len*)
+               (setq *ldr-argv0* s
+                     *ldr-argv0-len* (+ n *ldr-game-dir-len*
+                                        (put-literal (+ s n *ldr-game-dir-len*) "/USRDIR/EBOOT.BIN")))
+               (hle-set-game-dir *ldr-game-dir* *ldr-game-dir-len*)
+               (say 1 "boot: a game installed on the HDD, /dev_hdd0/game/"
+                    (text *ldr-game-dir* *ldr-game-dir-len*)))
+             (set-argv0 "/app_home/EBOOT.BIN"))
+         0)))))
 
 (declaim (type u32 *ldr-lv2-start*))
 (defparameter *ldr-lv2-start* 0)     ; mle: liblv2.sprx's start OPD, where the process enters; 0 in hle

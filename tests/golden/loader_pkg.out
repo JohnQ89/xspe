@@ -1,0 +1,74 @@
+ok probe missing
+ok probe non-pkg
+ok probe bad .pkg suffix
+ok probe valid debug pkg
+pkg: debug (PS3HEN), 6 items, content UP9000-HENA00001_00-PS3HENHOMEBREW00
+ok unpack debug pkg count
+ok debug pkg data file
+ok debug pkg custom dev_hdd0
+ok debug pkg sandboxed dev_rewrite
+pkg: debug (PS3HEN), 6 items, content UP9000-HENA00001_00-PS3HENHOMEBREW00
+psf: TITLE_ID HENA00001
+psf: TITLE PS3HEN Sample
+psf: CATEGORY HG
+boot: PKG unpacked (5 files) to /dev_hdd0/game/HENA00001
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: tls 00020110 file 0010 mem 0040
+elf: primary stack size 00000020 is outside 00001000..00100000: lv2 gives 00010000
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library cellFooBar is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 2 not in the HLE
+boot: main thread 01000000 stack D0000000+010000 r13 2E027030 pc 00010200
+ok ldr-boot debug pkg
+ok debug pkg argv0
+hle: unknown NID sysPrxForUser 0x12345678
+run: 21 instructions, stop 3 at pc 00010214 insn 0400029B lr 00010214
+hle: unknown NID ? 0xDEADBEEF
+run: 9 instructions, stop 3 at pc 00010218 insn 0400029C lr 00010218
+process exit 5
+run: 13 instructions, stop 6 at pc 0001022C insn 04000007 lr 0001022C
+ok debug pkg runs to exit
+ok debug pkg strlen result r31
+pkg: retail, 4 items, content UP0001-NPUB12345_00-RETAILTEST000000
+ok unpack retail pkg count
+ok retail pkg drm meta
+ok retail pkg content meta
+ok retail pkg file with IV carry
+pkg: retail, 4 items, content UP0001-NPUB12345_00-RETAILTEST000000
+psf: TITLE_ID NPUB12345
+psf: TITLE Retail Sample
+psf: CATEGORY HG
+boot: PKG unpacked (3 files) to /dev_hdd0/game/NPUB12345
+elf: load 00010200 size 00000100 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: tls 00020110 file 0010 mem 0040
+elf: primary stack size 00000020 is outside 00001000..00100000: lv2 gives 00010000
+elf: sdk 00360001 prio 1000 stack 00010000 malloc page 00100000
+elf: library cellFooBar is not in the HLE
+elf: entry OPD 00020000 -> 00010200 toc 00028000
+elf: 4 imports from 2 libraries, 2 not in the HLE
+boot: main thread 01000000 stack D0000000+010000 r13 2E027030 pc 00010200
+ok ldr-boot retail pkg
+hle: unknown NID sysPrxForUser 0x12345678
+run: 21 instructions, stop 3 at pc 00010214 insn 0400029B lr 00010214
+hle: unknown NID ? 0xDEADBEEF
+run: 9 instructions, stop 3 at pc 00010218 insn 0400029C lr 00010218
+process exit 5
+run: 13 instructions, stop 6 at pc 0001022C insn 04000007 lr 0001022C
+ok retail pkg runs to exit
+pkg: debug (PS3HEN), 1 items, content UP0001-BLUS99999_00-DLCPACK000000000
+ok unpack dlc pkg ok
+ok dlc pkg uses content_id title
+pkg: debug (PS3HEN), 1 items, content UP0001-BLUS99999_00-DLCPACK000000000
+pkg: unpacked 1 files; no USRDIR/EBOOT.BIN to boot
+ok boot dlc pkg without eboot returns notfound
+pkg: file smaller than 192-byte header
+ok err bad magic
+pkg: unsupported package type 0002 (only PS3 type 1 is supported)
+ok err unsupported pkg_type 2
+pkg: debug (PS3HEN), 1 items, content UP0001-TEST00001_00-0000000000000000
+pkg: refusing unsafe path in item 0
+ok err path traversal rejected
+[exit 0]
