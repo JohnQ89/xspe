@@ -492,9 +492,17 @@
 (deflower xtop "1000000 .... it:5 ..... 11010 111100" (:asm "xtop" it) (set-vi it (vu-top cpu 0)))
 (deflower xitop "1000000 .... it:5 ..... 11010 111101" (:asm "xitop" it) (set-vi it (vu-top cpu 1)))
 (deflower xgkick "1000000 .... ..... is:5 11011 111100" (:asm "xgkick" is) (vu-kick cpu (vi is)))
-;; EFU (VU1): P <- a function of fs, in IEEE single (the primitives, to nearest
-;; even) on the registers' bits: the EFU's own approximations and its EE
-;; rules (no infinities, truncation) are not modelled yet [VUUM] "EFU"
+;; EFU (VU1): P <- a function of fs. ESQRT, ERSQRT and ERCPR are the EE's operations on singles, each
+;; truncated once (eefloat.lisp's -VALUE-FORMs: E/ ESQ below): no infinity, no NaN, a quotient by zero
+;; +-MAX, a root of the magnitude, as [PCSX2]'s microVU_Lower.inl (mVU_ESQRT, mVU_ERSQRT, mVU_ERCPR) does.
+;; The others are still IEEE single (the primitives, to nearest even) on the registers' bits, not the
+;; EFU's own series: [VUUM] "EFU" gives each as a series *(unverified: from memory, no copy at hand)*, with
+;; [PCSX2]'s coefficients (microVU_Misc.h, mVUglob's T1-T8, S2-S5, E1-E6, PI4). Written so, each takes
+;; three or more truncated operations in a row, which the x86-64 cover does not finish yet (the search
+;; fills the cons container: PR #2937, "For the maintainer")
+(defmacro e/ (a b) `(isa.mips::ee-fdiv-value-form ,a ,b))
+(defmacro esq (a) `(isa.mips::ee-fsqrt-value-form ,a))
+(defconstant +vu-one+ #x3F800000)
 (defmacro f+ (a b) `(fadd :f32 :rne ,a ,b))
 (defmacro f* (a b) `(fmul :f32 :rne ,a ,b))
 (defmacro f/ (a b) `(fdiv :f32 :rne ,a ,b))
@@ -526,11 +534,9 @@
 (deflower eatanxz "1000000 .. fsf:2 ..... fs:5 11101 111101" (:asm "eatanxz" fs)
   (efu (if (fzero-p :f32 x) 0 (vu-atan (f/ z x)))))
 (deflower esum "1000000 .. fsf:2 ..... fs:5 11101 111110" (:asm "esum" fs) (efu (f+ (f+ (f+ x y) z) w)))
-(deflower esqrt "1000000 .. fsf:2 ..... fs:5 11110 111100" (:asm "esqrt" fs fsf) (efu (fsqrt :f32 :rne (fabs :f32 e))))
-(deflower ersqrt "1000000 .. fsf:2 ..... fs:5 11110 111101" (:asm "ersqrt" fs fsf)
-  (efu (if (fzero-p :f32 e) 0 (f/ (fconst :f32 1.0) (fsqrt :f32 :rne (fabs :f32 e))))))
-(deflower ercpr "1000000 .. fsf:2 ..... fs:5 11110 111110" (:asm "ercpr" fs fsf)
-  (efu (if (fzero-p :f32 e) 0 (f/ (fconst :f32 1.0) e))))
+(deflower esqrt "1000000 .. fsf:2 ..... fs:5 11110 111100" (:asm "esqrt" fs fsf) (efu (esq e)))
+(deflower ersqrt "1000000 .. fsf:2 ..... fs:5 11110 111101" (:asm "ersqrt" fs fsf) (efu (e/ +vu-one+ (esq e))))
+(deflower ercpr "1000000 .. fsf:2 ..... fs:5 11110 111110" (:asm "ercpr" fs fsf) (efu (e/ +vu-one+ e)))
 (deflower waitp "1000000 .... ..... ..... 11110 111111" (:asm "waitp"))
 (deflower esin "1000000 .. fsf:2 ..... fs:5 11111 111100" (:asm "esin" fs fsf) (efu (fsin :f32 e)))
 (deflower eatan "1000000 .. fsf:2 ..... fs:5 11111 111101" (:asm "eatan" fs fsf) (efu (vu-atan e)))

@@ -1595,8 +1595,10 @@ they belong to.
 - **[VUUM]** Sony Computer Entertainment Inc. *VU User's Manual*
   (PlayStation 2 developer documentation). VU0's macro mode, its
   registers, flags (MAC, Status, Clipping) and arithmetic
-  (src/isa/mips/vu0.lisp, eefloat.lisp). *Version not pinned, as
-  [EECORE].*
+  (src/isa/mips/vu0.lisp, eefloat.lisp); the EFU's functions as series
+  (src/isa/vu/micro.lisp, not yet its description) *(unverified: from
+  memory, no copy at hand)*.
+  *Version not pinned, as [EECORE].*
 - **[PCSX2]** PCSX2, https://github.com/PCSX2/pcsx2, commit
   `2d5faa627ff54f3fb2a69a43286181bee071a1c3` (tag v2.2.0),
   GPL-3.0-or-later; the files `pcsx2/R5900OpcodeTables.cpp` (SHA-256
@@ -1608,7 +1610,13 @@ they belong to.
   `VUflags.cpp`, `DebugTools/DisR5900asm.cpp`,
   `x86/iFPUd.cpp` (FPU_ADD_SUB: the FPU adder's single guard bit),
   `x86/microVU_Misc.inl` (ADD_SS_Single_Guard_Bit: the VUs' adder),
-  `x86/microVU_Lower.inl` (mVU_SQRT), `Pcsx2Config.cpp` (the rounding
+  `x86/microVU_Lower.inl` (mVU_SQRT; the EFU's series and their order:
+  mVU_EATAN_, mVU_EATAN*, mVU_ESIN, mVU_EEXP, mVU_E*, SHA-256
+  `41887b2993bad4bbbd231def8dd98f0fe500e3898fb9021364c98f0004f68cab`),
+  `x86/microVU_Misc.h` (mVUglob's EFU coefficients T1-T8, S2-S5, E1-E6,
+  PI4, positional; SHA-256
+  `cad42b797d584b3aa3fcb8a314caf52343803287902f7dc7508090151724f7a9`),
+  `Pcsx2Config.cpp` (the rounding
   modes: FPUDivFPCR nearest, the VUs' their own)
   (read, not copied, except the decode tables); `pcsx2/SIO/Memcard/
   MemoryCardProtocol.cpp` and `pcsx2/SIO/Sio2.cpp` (the memory card's

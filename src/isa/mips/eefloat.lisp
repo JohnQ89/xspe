@@ -312,6 +312,20 @@
                                                    ,x))
                           ,flag)))))))
 
+;;; The single alone, its flags left out, of an operation truncated once (the -VALUE-FORMs), for operations
+;;; on singles: the VU1's EFU (src/isa/vu/micro.lisp). A quotient by zero is +-MAX, a root is of the magnitude
+;;; and +0 for a zero, as EE-FDIV-FORM and EE-FSQRT-FORM give them.
+(defmacro ee-fdiv-value-form (a0 b0)
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a ,a0) (,b ,b0))
+       (if (ef-zero-p ,b)
+           (logior (ash (logxor (ef-sign ,a) (ef-sign ,b)) 31) +ee-max+)
+           (ee-pack-value-form (fdiv :f64 :rtz (ee-f64-form ,a) (ee-f64-nonzero-form ,b)) nil)))))
+(defmacro ee-fsqrt-value-form (b0)
+  (let ((b (gensym "B")))
+    `(let ((,b ,b0))
+       (if (ef-zero-p ,b) 0 (ee-pack-value-form (fsqrt :f64 :rtz (fabs :f64 (ee-f64-nonzero-form ,b))) nil)))))
+
 (defun ee-fdiv (a b)
   "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
   (declare (type (unsigned-byte 32) a b))
