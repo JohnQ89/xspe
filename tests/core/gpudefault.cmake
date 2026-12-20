@@ -79,19 +79,35 @@ check_case(win-ci-dynamic-dx12    dx12   unix    Windows dynamic        ${sys_em
 check_case(mac-ci-dynamic-mtl     mtl    unix    Darwin  dynamic        ${sys_empty} ${no_kgsl}   ON  ON  OFF "${ps3_gpus}" "${ps3_guests}" "")
 check_case(mac-ci-apple-m1        mtl    unix    Darwin  apple-m1       ${sys_empty} ${no_kgsl}   ON  ON  OFF "${ps3_gpus}" "${ps3_guests}" "")
 
-# PS3 XSPE_MACHINE_AUTO_GPUS restricts XSPE_GPU=auto to hosts with complete RSX 3D lowering
-set(ps3_auto_gpus "")
-file(STRINGS "${SRC}/src/sys/ps3/machine.cmake" ps3_auto_lines REGEX "^[ \t]*set\\(XSPE_MACHINE_AUTO_GPUS ")
-foreach(l IN LISTS ps3_auto_lines)
-    if(l MATCHES "set\\(XSPE_MACHINE_AUTO_GPUS[ \t]+([^)]+)\\)")
-        separate_arguments(ps3_auto_gpus UNIX_COMMAND "${CMAKE_MATCH_1}")
-    endif()
-endforeach()
+# PS3 XSPE_MACHINE_AUTO_GPUS restricts XSPE_GPU=auto to hosts with complete RSX 3D lowering. Read by the function
+# that cmake/gpuslots.cmake reads it with: the default mode's list, not the lle's sw (issue #3007)
+xspe_machine_list(ps3_auto_gpus XSPE_MACHINE_AUTO_GPUS "${SRC}/src/sys/ps3/machine.cmake" "")
+xspe_machine_list(ps3_lle_auto_gpus XSPE_MACHINE_AUTO_GPUS "${SRC}/src/sys/ps3/machine.cmake" lle)
+xspe_machine_list(ps3_lle_guests XSPE_GUESTS "${SRC}/src/sys/ps3/machine.cmake" lle)
 check_case(ps3-auto-linux-amd     vk     unix    Linux   native ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps3_auto_gpus}" "${ps3_guests}" "")
 check_case(ps3-auto-android-kgsl  adreno android Linux   native ${sys_amd}   ${fake_kgsl} ON  OFF OFF "${ps3_auto_gpus}" "${ps3_guests}" "")
 check_case(ps3-auto-fbsd-cfl      vk     unix    FreeBSD native ${sys_empty} ${no_kgsl}   ON  OFF OFF "${ps3_auto_gpus}" "${ps3_guests}" "${fbsd_cfl}")
 check_case(ps3-auto-mac-mtl       vk     unix    Darwin  native ${sys_empty} ${no_kgsl}   ON  ON  OFF "${ps3_auto_gpus}" "${ps3_guests}" "")
 check_case(ps3-auto-win-vk        vk     unix    Windows native ${sys_empty} ${no_kgsl}   ON  OFF ON  "${ps3_auto_gpus}" "${ps3_guests}" "")
+# the PS3's lle describes no RSX yet: its auto is sw (src/sys/ps3/machine.cmake)
+check_case(ps3-lle-auto-linux-amd sw     unix    Linux   native ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps3_lle_auto_gpus}" "${ps3_lle_guests}" "")
+
+# xspe_machine_list on a synthetic machine.cmake: a mode block and its else() count only for their modes, an
+# indented set of another if() counts
+file(WRITE ${OUT}/mlist.cmake "set(XSPE_MACHINE_GPUS vk sw)\nif(XSPE_MODE STREQUAL \"lle\")\n    set(XSPE_MACHINE_GPUS sw)\n"
+    "else()\n    set(XSPE_MACHINE_GPUS vk sw adreno)\nendif()\nif(FOO)\n    set(XSPE_GUESTS a b)\nendif()\n")
+foreach(c "|vk;sw;adreno" "hle|vk;sw;adreno" "lle|sw")
+    string(REPLACE "|" ";" c "${c}")
+    list(POP_FRONT c m)
+    xspe_machine_list(got XSPE_MACHINE_GPUS ${OUT}/mlist.cmake "${m}")
+    if(NOT got STREQUAL c)
+        set(failed "${failed}\n  xspe_machine_list mode '${m}': got ${got}, want ${c}")
+    endif()
+endforeach()
+xspe_machine_list(got XSPE_GUESTS ${OUT}/mlist.cmake "")
+if(NOT got STREQUAL "a;b")
+    set(failed "${failed}\n  xspe_machine_list XSPE_GUESTS: got ${got}, want a;b")
+endif()
 
 # src/files.cmake's rule: a machine that takes vk takes the raw hosts and sw too, explicitly (-DXSPE_GPU=adreno or sw);
 # its list is vk when it names none. Read from the file, then over every machine's machine.cmake
@@ -148,4 +164,4 @@ check_case(nes-ci-android-kgsl    vk     android Linux   dynamic ${sys_amd}  ${f
 if(failed)
     message(FATAL_ERROR "gpudefault:${failed}")
 endif()
-message(STATUS "cmake_gpu_default: all 40 cases passed")
+message(STATUS "cmake_gpu_default: all 41 cases passed")

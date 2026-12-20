@@ -18,9 +18,39 @@
 # the phone's Adreno as the build describes it (no node of this machine says anything about the phone). amdgpu and
 # i915 still need the machine to name them: their presenters are their own, not the CPU's.
 #
-# A pure function of its arguments so tests/core/gpudefault.cmake runs it in script mode.
+#   xspe_machine_list(OUT VAR MACHINE_CMAKE MODE)
+#
+# VAR's list as the machine's MACHINE_CMAKE sets it with set(VAR ...), read as text: cmake/gpuslots.cmake reads it
+# before src/files.cmake includes the file. A set outside a top-level if(XSPE_MODE STREQUAL "<m>") block counts; a
+# set inside one counts only when MODE is <m>, and a set in its else() block only when MODE is not <m> (MODE "" is
+# the default mode). The last set that counts gives the list. Other if() blocks are not evaluated: each set in them
+# counts.
+#
+# Both are pure functions of their arguments so tests/core/gpudefault.cmake runs them in script mode.
 include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/costauto.cmake)
+
+function(xspe_machine_list out var machine_cmake mode)
+    set(val "")
+    set(block "")
+    file(STRINGS "${machine_cmake}" lines REGEX "^(if|else|elseif|endif)\\(|^[ \t]*set\\(${var}[ \t]")
+    foreach(l IN LISTS lines)
+        if(l MATCHES "^if\\(XSPE_MODE STREQUAL \"?([a-z]+)\"?\\)")
+            set(block "${CMAKE_MATCH_1}")
+        elseif(l MATCHES "^else\\(" AND NOT block STREQUAL "")
+            set(block "!${block}")
+        elseif(l MATCHES "^(if|elseif|endif)\\(")
+            set(block "")
+        elseif(l MATCHES "set\\(${var}[ \t]+([^)]+)\\)")
+            set(m "${CMAKE_MATCH_1}")
+            if(block STREQUAL "" OR block STREQUAL mode
+                    OR (block MATCHES "^!(.+)$" AND NOT CMAKE_MATCH_1 STREQUAL mode))
+                separate_arguments(val UNIX_COMMAND "${m}")
+            endif()
+        endif()
+    endforeach()
+    set(${out} "${val}" PARENT_SCOPE)
+endfunction()
 
 function(xspe_gpu_host_allowed gpu machine_gpus guests ok_var)
     set(ok ON)
