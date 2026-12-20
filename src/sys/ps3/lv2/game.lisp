@@ -288,12 +288,20 @@
 (defparameter *game-temp* 0)        ; cellGameCreateGameData made the temporary directory
 (defparameter *game-temp-count* 0)  ; temporary directories made, which names the next
 (defparameter *game-init* 0)        ; guest buffer: the CellGameSetInitParams it was given
+(defparameter *gd-stage* 0)         ; 0 idle, 1 waiting for cellGameDataCheckCreate(2) funcStat return
+(defparameter *gd-ctx* 0)           ; guest working area for cellGameDataCheckCreate(2)
+(defparameter *gd-ret-lr* 0)
+(defparameter *gd-ret-thunk* 0)
+(defparameter *gd-dir-len* 0)
+(defparameter *gd-is-new* 0)
+(declaim (type (unsigned-byte 32) *gd-stage* *gd-ctx* *gd-ret-lr* *gd-ret-thunk* *gd-dir-len* *gd-is-new*))
 
 (defun game-reset ()
   (setq *game-sfo* 0 *game-sfo-size* 0 *boot-dir* 0 *boot-dir-len* 0 *game-mode* game-mode-none
         *game-dir* 0 *game-dir-len* 0 *game-exists* 0
         *data-sfo* 0 *cur-sfo* 0 *cur-sfo-size* 0 *syscache-mounted* 0
-        *game-can-create* 0 *game-temp* 0 *game-temp-count* 0 *game-init* 0))
+        *game-can-create* 0 *game-temp* 0 *game-temp-count* 0 *game-init* 0
+        *gd-stage* 0 *gd-ctx* 0 *gd-ret-lr* 0 *gd-ret-thunk* 0 *gd-dir-len* 0 *gd-is-new* 0))
 
 (defun game-use-disc-sfo ()
   (setq *cur-sfo* *game-sfo* *cur-sfo-size* *game-sfo-size*
@@ -570,3 +578,168 @@
 
 (defhle "cellSysutil" "cellSysCacheClear" ()
   (if (= *syscache-mounted* 0) #x8002BC04 cell_ok))   ; CELL_SYSCACHE_ERROR_NOTMOUNTED
+
+;;; ---- legacy game data utility (cellSysutil: cellGameDataCheckCreate / CheckCreate2) ----------
+;;;; Pre-cellGame API used by SDK 2.x games ([RPCS3] Modules/cellGame.cpp and cellGame.h, facts
+;;;; only). Checks /dev_hdd0/game/<dirName>/PARAM.SFO, populates CellGameDataStatGet (including
+;;;; contentInfoPath and gameDataPath) and synchronously invokes funcStat(cbResult, statGet,
+;;;; statSet) via hle-tail-call. On CELL_GAMEDATA_CBRESULT_OK, ensures the directory and USRDIR
+;;;; exist and writes PARAM.SFO when statSet->setParam is non-null.
+
+(defconstant cell_gamedata_ret_ok 0)
+(defconstant cell_gamedata_error_cbresult #x8002B601)
+(defconstant cell_gamedata_error_access_error #x8002B602)
+(defconstant cell_gamedata_error_internal #x8002B603)
+(defconstant cell_gamedata_error_param #x8002B604)
+(defconstant cell_gamedata_cbresult_ok_cancel 1)
+(defconstant cell_gamedata_cbresult_ok 0)
+(defconstant cell_gamedata_isnewdata_no 0)
+(defconstant cell_gamedata_isnewdata_yes 1)
+(defconstant cell_gamedata_sizekb_notcalc -1)
+
+(define-guest-struct cell-gamedata-cb-result
+  (result s32) (err-need-size-kb s32) (invalid-msg u32) (reserved u32))
+
+(define-guest-struct cell-gamedata-sys-param
+  (title u8 128) (title-lang u8 2560) (title-id u8 10) (reserved0 u8 2)
+  (data-version u8 6) (reserved1 u8 2) (parental-level u32) (attribute u32)
+  (reserved2 u8 256))
+
+(define-guest-struct cell-gamedata-stat-get
+  (hdd-free-size-kb s32) (is-new-data u32)
+  (content-info-path u8 1055) (game-data-path u8 1055) (pad0 u8 2)
+  (size-kb s32) (sys-size-kb s32)
+  (atime s64) (mtime s64) (ctime s64)
+  (title u8 128) (title-lang u8 2560) (title-id u8 10) (param-reserved0 u8 2)
+  (data-version u8 6) (param-reserved1 u8 2) (parental-level u32) (attribute u32)
+  (param-reserved2 u8 256) (reserved u32))
+
+(define-guest-struct cell-gamedata-stat-set
+  (set-param u32) (reserved u32))
+
+(defconstant gd-off-result   #x0000)
+(defconstant gd-off-stat-set #x0040)
+(defconstant gd-off-dir      #x0080)
+(defconstant gd-off-stat-get #x0100)
+(defconstant gd-ctx-size     #x1600)
+
+(defun gd-dir-path (dst)
+  "write /dev_hdd0/game/<dir> for the active CheckCreate into DST -> length"
+  (declare (type (unsigned-byte 32) dst))
+  (let ((n (fs-put-literal dst 0 "/dev_hdd0/game/")))
+    (guest-copy (+ dst n) (+ *gd-ctx* gd-off-dir) *gd-dir-len*)
+    (+ n *gd-dir-len*)))
+
+(defun gd-finish (cpu code)
+  (declare (type ppu cpu) (type (unsigned-byte 32) code))
+  (setq *gd-stage* 0)
+  (setf (ppu-npc cpu) *gd-ret-lr*
+        (hle-gpr cpu 3) (wrap 64 (sext 32 code))))
+
+(defun gd-after-stat (cpu)
+  "finish cellGameDataCheckCreate(2) after funcStat returns"
+  (declare (type ppu cpu))
+  (let* ((res (sext 32 (guest-ref cell-gamedata-cb-result result (+ *gd-ctx* gd-off-result))))
+         (set-param (guest-ref cell-gamedata-stat-set set-param (+ *gd-ctx* gd-off-stat-set))))
+    (declare (type (signed-byte 32) res) (type (unsigned-byte 32) set-param))
+    (cond
+      ((< res 0) (gd-finish cpu cell_gamedata_error_cbresult))
+      ((= res cell_gamedata_cbresult_ok_cancel) (gd-finish cpu cell_gamedata_ret_ok))
+      (t
+       (let* ((s (+ (fs-scratch) #x800))
+              (dlen (gd-dir-path s)))
+         (host-fs-mkdir s 14)
+         (host-fs-mkdir s dlen)
+         (let ((ulen (fs-put-literal s dlen "/USRDIR")))
+           (host-fs-mkdir s ulen))
+         (when (/= set-param 0)
+           (when (= *data-sfo* 0) (setq *data-sfo* (hle-alloc sfo-max-size 16)))
+           (let* ((cat (+ (fs-scratch) #xC00))
+                  (size (progn
+                          (guest-write-literal cat "GD")
+                          (sfo-build *data-sfo*
+                            ("ATTRIBUTE" :int (guest-ref cell-gamedata-sys-param attribute set-param))
+                            ("CATEGORY" :str cat 4)
+                            ("PARENTAL_LEVEL" :int (guest-ref cell-gamedata-sys-param parental-level set-param))
+                            ("TITLE" :str (+ set-param (guest-offset cell-gamedata-sys-param title)) 128)
+                            ("TITLE_ID" :str (+ set-param (guest-offset cell-gamedata-sys-param title-id)) 16)
+                            ("VERSION" :str (+ set-param (guest-offset cell-gamedata-sys-param data-version)) 8))))
+                  (plen (fs-put-literal s dlen "/PARAM.SFO"))
+                  (h (host-fs-open s plen (logior cell_fs_o_wronly cell_fs_o_creat cell_fs_o_trunc))))
+             (when (>= h 0)
+               (host-fs-write h *data-sfo* size)
+               (host-fs-close h)))))
+       (gd-finish cpu cell_gamedata_ret_ok)))))
+
+(defun gd-check-create (cpu thunk dir-name func-stat)
+  (declare (type ppu cpu) (type (unsigned-byte 32) thunk dir-name func-stat))
+  (cond
+    ((/= *gd-stage* 0)
+     (if (= (ppu-npc cpu) thunk)
+         (gd-after-stat cpu)
+         (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_gamedata_error_internal)))))
+    ((or (= dir-name 0) (= func-stat 0))
+     (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_gamedata_error_param))))
+    (t
+     (let ((n (guest-strnlen dir-name cell_game_dirname_size)))
+       (when (or (= n 0) (= n cell_game_dirname_size))
+         (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_gamedata_error_param)))
+         (return-from gd-check-create nil))
+       (when (= *gd-ctx* 0) (setq *gd-ctx* (hle-alloc gd-ctx-size 128)))
+       (when (= *gd-ctx* 0)
+         (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_gamedata_error_internal)))
+         (return-from gd-check-create nil))
+       (when (= *data-sfo* 0) (setq *data-sfo* (hle-alloc sfo-max-size 16)))
+       (guest-fill *gd-ctx* gd-ctx-size 0)
+       (guest-copy (+ *gd-ctx* gd-off-dir) dir-name n)
+       (setq *gd-dir-len* n *gd-ret-lr* (ppu-lr cpu) *gd-ret-thunk* thunk)
+       (let* ((sg (+ *gd-ctx* gd-off-stat-get))
+              (res (+ *gd-ctx* gd-off-result))
+              (ss (+ *gd-ctx* gd-off-stat-set))
+              (s (+ (fs-scratch) #x400))
+              (dlen (gd-dir-path s))
+              (plen (fs-put-literal s dlen "/PARAM.SFO"))
+              (sfo-sz (game-read-file-sfo s plen *data-sfo* sfo-max-size))
+              (is-new (if (= sfo-sz 0) cell_gamedata_isnewdata_yes cell_gamedata_isnewdata_no)))
+         (setq *gd-is-new* is-new)
+         (guest-set cell-gamedata-stat-get hdd-free-size-kb sg game-hdd-free-kb)
+         (guest-set cell-gamedata-stat-get is-new-data sg is-new)
+         (let ((ci (+ sg (guest-offset cell-gamedata-stat-get content-info-path)))
+               (gd (+ sg (guest-offset cell-gamedata-stat-get game-data-path))))
+           (let ((cn (gd-dir-path ci)))
+             (mem-write 8 (+ ci cn) 0))
+           (let ((gn (gd-dir-path gd)))
+             (mem-write 8 (+ gd (fs-put-literal gd gn "/USRDIR")) 0)))
+         (guest-set cell-gamedata-stat-get size-kb sg
+                    (if (= is-new cell_gamedata_isnewdata_yes) 0 (wrap 32 cell_gamedata_sizekb_notcalc)))
+         (guest-set cell-gamedata-stat-get sys-size-kb sg 0)
+         (let ((t0 (host-fs-mtime s dlen)))
+           (when (>= t0 0)
+             (guest-set cell-gamedata-stat-get atime sg t0)
+             (guest-set cell-gamedata-stat-get mtime sg t0)
+             (guest-set cell-gamedata-stat-get ctime sg t0)))
+         (when (= is-new cell_gamedata_isnewdata_no)
+           (sfo-copy-string *data-sfo* (sfo-find *data-sfo* sfo-sz "TITLE")
+                            (+ sg (guest-offset cell-gamedata-stat-get title)) 128)
+           (sfo-copy-string *data-sfo* (sfo-find *data-sfo* sfo-sz "TITLE_ID")
+                            (+ sg (guest-offset cell-gamedata-stat-get title-id)) 10)
+           (sfo-copy-string *data-sfo* (sfo-find *data-sfo* sfo-sz "VERSION")
+                            (+ sg (guest-offset cell-gamedata-stat-get data-version)) 6)
+           (let ((a (sfo-find *data-sfo* sfo-sz "ATTRIBUTE"))
+                 (p (sfo-find *data-sfo* sfo-sz "PARENTAL_LEVEL")))
+             (when (>= a 0) (guest-set cell-gamedata-stat-get attribute sg (sfo-int *data-sfo* a)))
+             (when (>= p 0) (guest-set cell-gamedata-stat-get parental-level sg (sfo-int *data-sfo* p)))))
+         (setq *gd-stage* 1)
+         (hle-tail-call cpu func-stat thunk res sg ss))))))
+
+(defhle "cellSysutil" "cellGameDataCheckCreate"
+    ((version u32) (dir-name u32) (err-dialog u32) (func-stat u32) (container u32))
+  (:returns void)
+  (declare (ignore version err-dialog container))
+  (gd-check-create cpu (hle-thunk-address (hle-index "cellSysutil" "cellGameDataCheckCreate")) dir-name func-stat))
+
+(defhle "cellSysutil" "cellGameDataCheckCreate2"
+    ((version u32) (dir-name u32) (err-dialog u32) (func-stat u32) (container u32))
+  (:returns void)
+  (declare (ignore version err-dialog container))
+  (gd-check-create cpu (hle-thunk-address (hle-index "cellSysutil" "cellGameDataCheckCreate2")) dir-name func-stat))

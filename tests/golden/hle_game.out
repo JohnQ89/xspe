@@ -84,4 +84,12 @@ game: the system's error dialog, type 101: the HDD game is broken, directory NPX
 ok a broken HDD game of the _EXIT type: the game is asked to end
 ok types 3 and 103: CELL_GAME_ERROR_PARAM
 ok a directory name with no end in its 32 bytes: CELL_GAME_ERROR_PARAM
+ok CheckCreate2 NID
+ok CheckCreate2 null dir
+ok CheckCreate2 null callback
+ok CheckCreate2 enters funcStat for new data
+ok CheckCreate2 returns OK to caller LR
+ok CheckCreate2 created USRDIR
+ok CheckCreate2 existing data populates getParam
+ok CheckCreate2 callback error
 [exit 0]
