@@ -4,8 +4,7 @@
  * calls 14 to 32 (src/isa/cbc/sys.lisp, <xcc/sys.h>): fork, exec and wait, pipes
  * and descriptors, poll, signals and their sets, alarm, the parent's death
  * (Linux's prctl), the processors, stat and the names of a directory.
- * What the sys calls cannot do is refused with an errno, and said on stderr
- * one time (tools/xcc/README.md, B3 to B9).
+ * Failed calls set errno (tools/xcc/README.md, B3 to B9).
  */
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -48,16 +47,6 @@ proc_ret(long long r)
 		return -1;
 	}
 	return r;
-}
-
-/* what the library cannot do, on stderr one time for each NAME's slot */
-static void
-proc_say(int *said, const char *what)
-{
-	if (!*said) {
-		*said = 1;
-		fputs(what, stderr);
-	}
 }
 
 /* ---- fork, with pthread_atfork's handlers (pthread.c) ---- */

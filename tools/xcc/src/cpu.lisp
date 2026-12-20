@@ -26,7 +26,7 @@
       ("avx512cd" 7 0 1 28 2 "__AVX512CD__") ("sha" 7 0 1 29 0 "__SHA__") ("avx512bw" 7 0 1 30 2 "__AVX512BW__")
       ("avx512vl" 7 0 1 31 2 "__AVX512VL__") ("avx512vbmi" 7 0 2 1 2 "__AVX512VBMI__")
       ("avx512vbmi2" 7 0 2 6 2 "__AVX512VBMI2__") ("gfni" 7 0 2 8 0 "__GFNI__") ("vaes" 7 0 2 9 1 "__VAES__")
-      ("vpclmulqdq" 7 0 2 10 1 "__VPCLMULQDQ__")
+      ("vpclmulqdq" 7 0 2 10 1 "__VPCLMULQDQ__") ("avx512vnni" 7 0 2 11 2 "__AVX512VNNI__")
       ;; the rest of cmake/hostcpu.c's, so that --host-cpu says what it says; GCC 16 has no macro for hle
       ("hle" 7 0 1 4 0 "") ("rtm" 7 0 1 11 0 "__RTM__") ("rdpid" 7 0 2 22 0 "__RDPID__")
       ("cldemote" 7 0 2 25 0 "__CLDEMOTE__") ("movdiri" 7 0 2 27 0 "__MOVDIRI__")
@@ -55,6 +55,7 @@
     (cond ((string= name "sse3") "pni")
           ((string= name "sha") "sha_ni")
           ((string= name "avx512vbmi2") "avx512_vbmi2")
+          ((string= name "avx512vnni") "avx512_vnni")
           ((string= name "avx512bitalg") "avx512_bitalg")
           ((string= name "avx512vpopcntdq") "avx512_vpopcntdq")
           ((string= name "sahf") "lahf_lm")

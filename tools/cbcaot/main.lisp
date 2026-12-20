@@ -64,7 +64,7 @@
 (defmacro aot-parse-features (ea n)
   (let* ((is-x86 (and (boundp '*rec-x86-feature-bits*) (not (rec-i386-p))))
          (base-names (if is-x86
-                         '("mmx" "fxsr" "sse" "sse2" "3dnow" "3dnow-a" "crc32" "cx16" "lahf-lm")
+                         '("mmx" "fxsr" "sse" "sse2" "sse4a" "3dnow" "3dnow-a" "crc32" "cx16" "lahf-lm")
                          '("armv8-a" "neon" "fp" "asimd" "rv64g" "rv64gc")))
          (opt-pairs (when is-x86
                       (append (loop for kw in *rec-x86-feature-bits* for bit from 0

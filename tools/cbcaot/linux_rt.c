@@ -2603,3 +2603,34 @@ int64_t CTIL_N(host_cbc_hcall)(uint32_t k)
 	rt_err(": this machine calls no host function (an ahead-of-time object does): -ENOSYS\n");
 	return -L_ENOSYS;
 }
+
+/* --native images can name these host functions directly. Reuse the CBC
+ * runtime's fork snapshot and the same per-thread errno as __xcc_errno. */
+static int native_result(int64_t result)
+{
+	if (result < 0) {
+		*__xcc_errno() = (int)-result;
+		return -1;
+	}
+	return (int)result;
+}
+
+int dup(int fd)
+{
+	return native_result(lsys1(LNR_dup, fd));
+}
+
+int fork(void)
+{
+	return native_result(CTIL_N(host_cbc_sys)(14, 0, 0, 0, 0, 0, 0));
+}
+
+int waitpid(int pid, int *status, int options)
+{
+	return native_result(lsys4(LNR_wait4, pid, (long)status, options, 0));
+}
+
+__attribute__((noreturn)) void _exit(int status)
+{
+	rt_exit_group(status);
+}
