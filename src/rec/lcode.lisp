@@ -164,6 +164,7 @@
                 (type (simple-array u64 (,nfast)) *lcode-fepoch*)
                 (type (simple-array u32 (,slots)) *lcode-tag* *lcode-at* *lcode-entry* *lcode-cell*)
                 (type (simple-array u8 (,slots)) *lcode-len*)
+                (type (simple-array u32 (,(ash slots -1))) *lcode-held-at*)
                 (type (simple-array u64 (,slots)) *lcode-mask*)
                 (type (simple-array ,word (,pool)) *lcode-pool*)
                 (type u64 *lcode-blocks*)
@@ -204,6 +205,9 @@
        (defparameter *lcode-pool* (make-array ,pool :element-type '(unsigned-byte ,(* 8 (if (<= ib 4) 4 8)))
                                               :initial-element 0)
          "the words of every block, one block after another")
+       (defparameter *lcode-held-at* (make-array ,(ash slots -1) :element-type '(unsigned-byte 32) :initial-element 0)
+         "the slot of each block put in since the last drop, in order (the first *lcode-held*): a drop empties
+          these alone (block.lisp's *rec-held-at*)")
        (defparameter *lcode-used* 0 "words of *lcode-pool* in use")
        (defparameter *lcode-held* 0 "blocks in the table")
        (defparameter *lcode-check* 0 "1: compare a block's words on every entry (the lockstep harness; set
@@ -259,7 +263,7 @@
          "drop every block (their code is gone with the region, or the table
           is full); every instance starts a new epoch. With rec-reset: no
           other thread runs or looks up a block"
-         (dotimes (i +lcode-slots+) (setf (aref *lcode-tag* i) 0))
+         (dotimes (i *lcode-held*) (setf (aref *lcode-tag* (aref *lcode-held-at* i)) 0))
          (setq *lcode-used* 0 *lcode-held* 0)
          (dotimes (i +lcode-instances+)
            (let ((e (wrap 64 (+ (aref *lcode-epoch* i) 1))) (base (* i 64)))
@@ -541,7 +545,8 @@
                  (setq s (logand (+ s 1) (- +lcode-slots+ 1))))
            (dotimes (i n)
              (setf (aref *lcode-pool* (+ at i)) (,fetch mem (logand (+ pc (* +lcode-insn-bytes+ i)) +lcode-addr-mask+))))
-           (setf (aref *lcode-at* s) at
+           (setf (aref *lcode-held-at* *lcode-held*) s
+                 (aref *lcode-at* s) at
                  (aref *lcode-len* s) n
                  (aref *lcode-entry* s) entry
                  (aref *lcode-mask* s) mask

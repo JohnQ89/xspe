@@ -39,7 +39,11 @@
 ;;;; open addressing, linear probing): a block stays found as long as its
 ;;;; code is in the region, so it is translated once until the region or the
 ;;;; table is full, when everything is dropped. Guest code is assumed not to change once run (no invalidation
-;;;; yet; rec-reset drops every block).
+;;;; yet; rec-reset drops every block). A drop empties only the slots of the blocks put in since the last
+;;;; one (*rec-held-at*, a dropped block's tombstone among them), so it costs the blocks held, not the
+;;;; table's size: a guest that drops every block when its code is written (z80.lisp, m68k.lisp) pays per
+;;;; block. The table's size is the host's (:slot-bits), no more than twice a small guest's instruction
+;;;; starts (regmap.lisp, rec-derived-keys).
 ;;;;
 ;;;; Several host threads may run blocks at once (hosts.lisp): a lookup reads
 ;;;; the table without a lock, and a translation takes the translation lock
@@ -95,10 +99,12 @@
          (n64 (if pad-fn (funcall pad-fn n 8) n))
          (n32 (if pad-fn (funcall pad-fn n 4) n))
          (n8  (if pad-fn (funcall pad-fn n 1) n))
-         (m32 (if pad-fn (funcall pad-fn m 4) m)))
+         (m32 (if pad-fn (funcall pad-fn m 4) m))
+         (h (ash n -1)))
     `(progn
        (declaim (type (simple-array u64 (,n64)) *rec-tag* *rec-mask*)
                 (type (simple-array u32 (,n32)) *rec-entry* *rec-cell*)
+                (type (simple-array u32 (,h)) *rec-held-at*)
                 (type (simple-array u32 (,m32)) *rec-cell-to*)
                 (type (simple-array u8 (,n8)) *rec-len* *rec-hook*))
        ,@(when (fboundp 'define-aligned)
@@ -121,6 +127,9 @@
          "which of the block's guest instructions are native (bit i: the i-th)")
        (defparameter *rec-cell* (make-array ,n32 :element-type '(unsigned-byte 32) :initial-element 0)
          "the link cell of the block in each slot (a guest whose blocks link)")
+       (defparameter *rec-held-at* (make-array ,h :element-type '(unsigned-byte 32) :initial-element 0)
+         "the slot of each block put in since the last drop, in order (the first *rec-held*): a drop empties
+          these slots alone, and costs the blocks held, not the table's size")
        (defparameter *rec-cell-to* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
          "the slot + 1 of the block each link cell names, as the run loop filled it (rec-link-fill), 0 for none"))))
 
@@ -142,6 +151,8 @@
 (defparameter *rec-unlinked* 0 "cells emptied because the block they named was dropped (rec-unlink-dropped)")
 (defconstant +rec-count-linked+ 9 "runs that went on through a link past their first block (after lcode.lisp's counters)")
 (defun rec-linked () (host-rec-count +rec-count-linked+))
+(declaim (type u64 *rec-cleared*))
+(defparameter *rec-cleared* 0 "slots a drop of every block emptied, over the run (rec-reset: the blocks held)")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
 (defparameter *rec-blocks* 0 "blocks translated")
 (defparameter *rec-native* 0 "guest instructions translated to native code")
@@ -224,7 +235,9 @@
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
   (dotimes (k 2) (setf (aref *rec-used-by* k) 0))
-  (dotimes (i +rec-slots+) (setf (aref *rec-tag* i) 0))
+  ;; every tag that is not 0 is a block's or a dropped block's tombstone (rec-drop), in a slot the list holds
+  (dotimes (i *rec-held*) (setf (aref *rec-tag* (aref *rec-held-at* i)) 0))
+  (setq *rec-cleared* (wrap 64 (+ *rec-cleared* *rec-held*)))
   (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1)))
   (host-code-reset)
   (rec-reset-others)
@@ -241,14 +254,21 @@
       (setq *rec-unlinks-due* 1)))
   nil)
 
+(defun rec-home (key)
+  "the first slot the block of KEY is probed from: a multiplicative hash of
+   the key from bit (rec-slot-shift) on (the instructions' alignment), so
+   that code at any stride spreads over the table"
+  (declare (type u64 key))
+  (ash (wrap 64 (* (ash key (- (rec-slot-shift))) #x9E3779B97F4A7C15)) (- +rec-slot-bits+ 64)))
+
 (defun rec-slot (key)
   "the slot of the block of KEY (its guest address, and its mode:
-   rec-block-begin), or the empty slot it would take: probing from a
-   multiplicative hash of the key from bit (rec-slot-shift) on (the
-   instructions' alignment), so that code at any stride spreads over the
-   table"
+   rec-block-begin), or the empty slot it would take: probing linearly from
+   its home (rec-home) past other keys' blocks and tombstones (rec-drop) to
+   its tag or to an empty slot. The table is at most half full
+   (+rec-held-max+, tombstones counted), so a probe ends"
   (declare (type u64 key))
-  (let ((s (ash (wrap 64 (* (ash key (- (rec-slot-shift))) #x9E3779B97F4A7C15)) (- +rec-slot-bits+ 64)))
+  (let ((s (rec-home key))
         (tag (wrap 64 (+ key 1))))
     (declare (type u32 s))
     (loop
@@ -412,6 +432,7 @@
               (aref *rec-hook* slot) hook
               (aref *rec-mask* slot) mask
               (aref *rec-cell* slot) cell)
+        (setf (aref *rec-held-at* *rec-held*) slot)
         (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
         (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
         slot)))

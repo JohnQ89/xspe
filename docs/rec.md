@@ -500,10 +500,17 @@ executable at once and writing a block never takes a page from a thread that
 runs code on it (FreeBSD and Linux amd64); a page takes memory once code is
 written to it. Blocks are keyed by guest address
 in a hash table of 2^20 slots (open addressing: linear probing from a
-multiplicative hash of the word address), which keeps every block of the
+multiplicative hash of the word address, `rec-home`), which keeps every block of the
 region, so a block is translated once until the region is full or the table
 half full; then every block is dropped (`rec-reset`), counted in the run's
-summary (`code cache full`). Guest code is assumed not to change once run
+summary (`code cache full`). A guest whose code space holds fewer instruction
+starts gets a smaller table: at most twice the starts of its `DEFCONTROL`
+`:addr-width` over `:insn-align` (2^17 slots for the Z80), derived with its
+register map. A drop of every block empties only the slots of the blocks put in
+since the last one (`*rec-held-at*`, `*lcode-held-at*` in a local code table), so
+it costs the blocks held and not the table's size; a guest that drops every block
+when its code is written (the Z80's and the 68000's machines) pays per block, not
+per slot. A dropped block's slot (`rec-drop`) is a tombstone in that list. Guest code is assumed not to change once run
 (there is no invalidation yet).
 
 Why a hash table: a table indexed by address bits gives one slot to every
@@ -815,6 +822,7 @@ native whichever way its test takes.
 | `rec_spuenc` | the same emitters' bytes decoded and compared with their plans' forms, a mutant the comparison rejects, the pool's bytes and displacement, the store's hook sequence |
 | `gamerun_rec_disc` (a game run, a build target) | BLES02219 booted in the compiled program and run with the scheduler, interpreted and recompiled: both stop at the first HLE function without a body after 1214665 instructions, and reach the same state after 200 M instructions past the stubs (11 threads) |
 | `rec_bench` | times the interpreter and the recompiler (prints) |
+| `rec_blkhash` | the address table (golden output): two keys with one home slot, a drop's tombstone, and `rec-reset` emptying the listed slots alone |
 | `rec_lcode` | the table of code in a guest's own memory on SPU local stores (golden output): jobs over each other, writes told and not told, `rec-reset` |
 | `rec_recplans` | the plans `src/isel/recplans.lisp` keeps before the recompiler: each pair's variable holds them, and the recompiler's call gives that same list, with no second search (golden output) |
 | `rec_a64_x86` | A64 recompiled against its interpreter (below, "A64") |
@@ -1028,7 +1036,7 @@ imm32), cdecl calls and 7 registers.
 | the fact "high = sign of low", proved per plan; then the high half is `SAR 31` of the new low half, a `(:gpr-then n)` write after the other commits | `wide-sext-p`, `gen.lisp` |
 | the auto pair (every VR4300 instruction searched, sampled and proved, no list) where the build has the model: an instruction's native code and a branch's condition from its plans before the hand pair's; HI and LO as host words (`HI-HI` the bits 32 up, at the register's word + 4); a trap condition (overflow, the trap instructions, COP1's unusable check) tested before the commits, else the interpreter; such an instruction is not native in a delay slot | `cmake/pairplans.cmake` (`XSPE_AUTO_PAIR_mipsi386`), `mips-emitter-rows`, `rec-state-off` |
 | EBP the state; ESI EDI two hot registers; EAX ECX EDX EBX four temporaries (a 64-bit compare holds four values; SETcc writes only these four); no membase | `src/rec/regmap.lisp` (`define-auto-regmap`) |
-| the block table: 2^16 slots (1.3 MiB) on IA-32, for a 16 MiB i486; 2^20 on x86-64 | the register map's `:slot-bits`, `src/rec/block.lisp` |
+| the block table: 2^16 slots (1.3 MiB) on IA-32, for a 16 MiB i486; 2^20 on x86-64; no more than twice a small guest's instruction starts | the register map's `:slot-bits`, `src/rec/block.lisp` |
 | blocks at aligned KSEG0/KSEG1 RDRAM addresses; COP0 moves, TLB, CACHE and register jumps are outside a block; an instruction that leaves the straight path (an exception, a jump, an interrupt, code written) leaves the block | `src/rec/mips.lisp` (`mips-outside-p`), `src/rec/n64.lisp` (`rec-step`) |
 | branches and their delay slots in a block: the condition from the branch's symexec (16 of 16 proved), the next pc selected without a jump (NEG, AND, ADD); a likely branch not taken leaves before its slot | `mips-branch-info` (isel), `rec-emit-branch` |
 | loads from RDRAM in a block: the address and a guard (the base sign-extended) as plans; then the test that the address is KSEG0/KSEG1 RDRAM and aligned, a load from guest memory and BSWAP; any other access through the interpreter (7 of 7 loads proved) | `mips-load-info` (isel), `rec-emit-load`, n64.lisp's `rec-mem-read`, `host-mem-base` |

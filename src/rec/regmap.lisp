@@ -641,6 +641,11 @@
            (delay (getf ctrl :delay 0))
            (ib (getf ctrl :insn-bytes 4))
            (sbits (and host (host-layer host :slot-bits)))
+           ;; the block table's slots: the host's (its memory), and no more than twice the instruction starts the
+           ;; guest's code space holds (DEFCONTROL :addr-width over :insn-align), so that every block of a small
+           ;; space fits at most half full, and a drop of every block (rec-reset) and a probe stay in a small table
+           (tbits (let ((h (or sbits 20)) (cap (and (integerp aw) (+ (- aw shift) 1))))
+                    (if (and cap (< cap h)) cap h)))
            (keys (list (list :gpr-bits eff-bits) (list :pc-bits pc-bits))))
       (when (and (<= bits 64) (/= eff-gprs 32))
         (setq keys (append keys (list (list :gprs eff-gprs)))))
@@ -648,8 +653,8 @@
         (setq keys (append keys (list (list :slot-shift shift)))))
       (when (and (eql delay 1) (integerp ib))
         (setq keys (append keys (list (list :npc-step ib)))))
-      (when sbits
-        (setq keys (append keys (list (list :slot-bits sbits)))))
+      (when (or sbits (/= tbits 20))
+        (setq keys (append keys (list (list :slot-bits tbits)))))
       keys)))
 
 (defmacro define-auto-regmap (guest &optional (host :x86) &key key (gpr-alias :auto) (stack-host :auto) pins keys)
