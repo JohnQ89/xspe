@@ -185,7 +185,7 @@ struct wl_conn {
 	int tx_fds[WL_FDS];                  /* fds held alive while an IORING_OP_SENDMSG is in flight */
 	struct iovec tx_iov, rx_iov;
 	struct msghdr tx_msg, rx_msg;
-	union { char b[CMSG_SPACE(sizeof(int) * WL_FDS)]; struct cmsghdr align; } tx_cmsg, rx_cmsg;
+	union { char b[CMSG_SPACE(sizeof(int) * WL_FDS)]; uint64_t align; } tx_cmsg, rx_cmsg;
 	struct __kernel_timespec wait_ts;
 	uint64_t tmo_seq, wait_tmo_active;
 	int wait_timed_out;
