@@ -122,9 +122,20 @@
     #:*gcm-hw-static* #:*gcm-hw-kind* #:*gcm-hw-req* #:*gcm-hw-width* #:*gcm-hw-pad* #:*gcm-hw-bpv*
     #:*gcm-hw-caps-probed* #:*gcm-hw-caps*
     #:*gcm128-enc-hw-len* #:*gcm128-dec-hw-len* #:*gcm256-enc-hw-len* #:*gcm256-dec-hw-len*
-    ;; zlib and DEFLATE (inflate.lisp)
+    ;; zlib and DEFLATE (inflate.lisp), Zstd (zstd.lisp), LZMA (lzma.lisp), FLAC (flac.lisp), CHD (chd.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
+    #:lzma-decode #:lzma-decode-alone
+    #:flac-decode #:*flac-consumed*
+    #:+chd-codec-none+ #:+chd-codec-zlib+ #:+chd-codec-zstd+ #:+chd-codec-lzma+ #:+chd-codec-flac+
+    #:+chd-codec-huff+ #:+chd-codec-cdzl+ #:+chd-codec-cdzs+ #:+chd-codec-cdlz+ #:+chd-codec-cdfl+
+    #:+chd-cd-sector+ #:+chd-cd-subcode+ #:+chd-cd-frame+ #:+chd-cd-track-pad+
+    #:+chd-tr-mode2-raw+ #:+chd-tr-mode1-raw+ #:+chd-tr-audio+ #:+chd-tr-mode1+ #:+chd-tr-mode2-form1+ #:+chd-tr-mode2-form2+
+    #:*chd-handle* #:*chd-open* #:*chd-version* #:*chd-is-cd* #:*chd-hunks* #:*chd-hunkbytes* #:*chd-unitbytes*
+    #:*chd-logicalbytes* #:*chd-tracks* #:*chd-total-frames*
+    #:chd-crc16 #:chd-ecc-generate #:chd-probe-handle #:chd-open-handle #:chd-read-bytes #:chd-read-cd-frame
+    #:chd-track-count #:chd-track-type #:chd-track-frames #:chd-track-pregap #:chd-track-chd-frame
+    #:chd-track-lba-start #:chd-track-lba-index0 #:chd-track-pg-in-file
     #:keyfile-stage #:keyfile-find #:keyfile-find-name #:keyfile-hex #:*keyfile-len* #:*keyfile-size* #:*keyfile-state*
     ;; PNG (png.lisp)
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
@@ -225,11 +236,11 @@
     #:+ai-passive+ #:+ai-canonname+ #:+ai-numerichost+ #:+net-names+ #:+net-name-max+
     #:*net-name* #:*net-name-len* #:*net-addrs* #:*net-naddr* #:net-resolve #:net-rname #:net-name-ipv4 #:define-net-bytes
     ;; ISO 9660 (iso.lisp)
-    #:iso-sector #:*iso-raw-size* #:*iso-raw-skip* #:*iso-handle* #:*iso-sectors* #:*iso-buf* #:*iso-root-lba* #:*iso-root-size*
+    #:iso-sector #:*iso-raw-size* #:*iso-raw-skip* #:*iso-chd* #:*iso-chd-stride* #:*iso-handle* #:*iso-sectors* #:*iso-buf* #:*iso-root-lba* #:*iso-root-size*
     #:*iso-joliet-wanted* #:*iso-joliet*
     #:*iso-file-lba* #:*iso-file-size* #:*iso-file-dir* #:*iso-rec-size*
     #:iso-read-raw #:iso-read #:iso-next-record #:iso-extents-size #:iso-find-in-dir #:iso-lookup
-    #:iso-lookup-literal #:iso-attach #:iso-read-volume #:iso-volume-name-length
+    #:iso-lookup-literal #:iso-attach #:iso-attach-chd #:iso-read-volume #:iso-volume-name-length
     ;; XDVDFS, the Xbox's discs (xdvdfs.lisp)
     #:xdvd-sector #:xdvd-attr-dir #:*xdvd-handle* #:*xdvd-root-lba* #:*xdvd-root-size* #:*xdvd-file-lba*
     #:*xdvd-file-size* #:*xdvd-file-attr* #:*xdvd-name* #:*xdvd-name-len* #:xdvd-attach #:xdvd-find

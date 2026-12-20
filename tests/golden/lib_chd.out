@@ -1,0 +1,48 @@
+ok probe v5 chd
+chd: v5, 9 hunks of 2048 bytes, unit 2048
+ok open v5 chd
+ok v5 hunks
+ok read zstd hunk 0
+ok zstd hunk 0 crc32
+ok read zlib hunk 1
+ok zlib hunk 1 byte 99
+ok read none hunk 2
+ok none hunk 2 byte 5
+ok read self hunk 3
+ok self hunk 3 matches 0
+ok read self_1 hunk 4
+ok self_1 hunk 4 matches 1
+ok read rle hunk 8
+ok rle hunk 8 matches 1
+chd: v5, 5 hunks of 2448 bytes, 2 CD tracks
+ok open cd chd
+ok cd track count
+ok tr1 type mode1_raw
+ok tr1 chd frame 0
+ok tr2 type audio
+ok tr2 chd frame padded to 4
+ok tr2 pregap in file
+ok tr2 lba index0
+ok tr2 lba start
+ok read cdlz frame 0
+ok cdlz sector+ecc crc32
+ok cdlz subcode byte 0
+ok cdlz subcode byte 95
+ok read cdfl frame 4
+ok cdfl audio be crc32
+chd: v4, 20 hunks of 2048 bytes, unit 2048
+ok open v4 chd
+ok v4 mini hunk 0
+ok v4 mini pattern
+ok iso over chd volume
+ok iso over chd lookup
+ok iso over chd file size
+ok iso over chd read
+ok iso over chd content
+chd: delta/parent CHD files are not supported
+ok refuse delta chd
+chd: unsupported version 2
+ok refuse v2 chd
+chd: v5 map CRC-16 mismatch (got C842, expected 3742)
+ok refuse bad v5 map crc
+[exit 0]

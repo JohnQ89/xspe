@@ -1,0 +1,9 @@
+lzma_alone ok
+lzma_raw ok
+lzma_bad_hdr ok
+flac_be ok
+flac_le ok
+flac_bad_crc16 ok
+cd_ecc_pq ok
+chd_crc16 ok
+all ok

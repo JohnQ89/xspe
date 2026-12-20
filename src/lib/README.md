@@ -18,6 +18,9 @@ uses it and adds what is its own.
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
 | `deflate.lisp` | DEFLATE and zlib compression, guest to guest: one block of the fixed Huffman codes over an LZ77 hash chain in the 32 KiB window |
 | `zstd.lisp` | Zstandard frames ([RFC8878]) and ZBIC frames (`zbic-frame`, `zstd-frame-wide`, `zbic-frame-wide`) unpacked, guest to guest (flat or wide), their XXH64 checked |
+| `lzma.lisp` | LZMA1 decompression ([LZMA-SPEC]), guest to guest: raw headerless streams (`lzma-decode`, for CHD `lzma`/`cdlz`) and standalone `.lzma` (`lzma-decode-alone`) |
+| `flac.lisp` | FLAC frame decoder ([RFC9639]), guest to guest: CONSTANT/VERBATIM/FIXED/LPC subframes, Rice/Rice2 residuals, stereo decorrelation, CRC-8/16 (for CHD `cdfl`/`flac`) |
+| `chd.lisp` | MAME CHD v3/v4/v5 reader ([MAME-CHD]): uncompressed and Huffman+RLE v5 maps (CRC-16-CCITT checked), `zlib`/`zstd`/`lzma`/`huff`/`flac` and CD `cdzl`/`cdzs`/`cdlz`/`cdfl` codecs with ECMA-130 Mode 1 ECC regeneration, `CHT2`/`CHTR`/`CHCD` track tables, 4-slot hunk cache |
 | `keyfile.lisp` | a keys file of `name = hex` lines (the Switch's prod.keys and title.keys, the 3DS's aes_keys.txt): staged whole, a key found by its name, the first line of a name taken and a later one with another value said |
 | `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
 | `elf.lisp` | ELF64 headers, program headers, `elf-check` (for a machine), PT_LOAD segments, the static symbol table and its names (`elf-symtab`) |

@@ -41,6 +41,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gdeflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/deflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/lzma.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/flac.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/chd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/png.lisp
     ${CMAKE_CURRENT_LIST_DIR}/elf.lisp

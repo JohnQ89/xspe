@@ -432,3 +432,9 @@ xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sche
 set(lib_texfmt_opt ${XSPE_CORE} ${XSPE_CORE_CODEC} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/texfmt_opt.lisp)
 xspe_eval_test(lib_texfmt_opt ${lib_texfmt_opt} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_texfmt_opt lib_texfmt_opt ${lib_texfmt_opt})
+# LZMA1 (xz), FLAC (flac), ECMA-130 CD ECC and CHD CRC-16: evaluated and lowered to C
+set(lib_chdcodec ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/chdcodec.lisp)
+xspe_eval_test(lib_chdcodec ${lib_chdcodec} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_chdcodec lib_chdcodec ${lib_chdcodec})
+# MAME CHD v3/v4/v5 reader (src/lib/chd.lisp) and ISO 9660 over CHD (src/lib/iso.lisp)
+xspe_eval_test(lib_chd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/chd.lisp)

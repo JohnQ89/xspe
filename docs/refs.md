@@ -4204,6 +4204,21 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   offsets (3.1.1.5); src/lib/zstd.lisp. Its decoder's output is held to the
   zstd CLI's (zstd 1.5.7, the Zstandard Authors, BSD-3-Clause or GPL-2.0)
   inputs in tests/lib/zstd.lisp.
+- **[LZMA-SPEC]** Igor Pavlov. *LZMA Specification* (7-Zip LZMA SDK, public
+  domain): range decoder, 11-bit adaptive probability model, 12-state
+  context machine, literal/match/rep and distance slot/direct/align trees
+  (src/lib/lzma.lisp). Verified against `xz --format=lzma` in
+  tests/lib/chdcodec.lisp.
+- **[RFC9639]** M. van Beurden, A. Weaver. *Free Lossless Audio Codec
+  (FLAC)*. RFC 9639, December 2024: frame header sync and CRC-8, UTF-8
+  coded frame/sample numbers, CONSTANT/VERBATIM/FIXED/LPC subframes, Rice
+  and Rice2 residuals, stereo decorrelation and frame CRC-16
+  (src/lib/flac.lisp). Verified against `flac` in tests/lib/chdcodec.lisp.
+- **[MAME-CHD]** The MAME project (`src/lib/util/{chd,chdcodec,huffman,cdrom}.{h,cpp}`,
+  BSD-3-Clause): CHD v3/v4/v5 headers, compressed v5 Huffman+RLE hunk maps
+  with CRC-16-CCITT, codecs (`zlib`, `zstd`, `lzma`, `huff`, `flac`,
+  `cdzl`, `cdzs`, `cdlz`, `cdfl`), `CHT2`/`CHTR`/`CHCD` CD track metadata
+  and 4-frame track alignment (src/lib/chd.lisp).
 - **[ZSTDSEEK]** The Zstandard Authors. *Zstandard Seekable Format*,
   `contrib/seekable_format/zstd_seekable_compression_format.md` of
   https://github.com/facebook/zstd (BSD-3-Clause or GPL-2.0): frames, then
