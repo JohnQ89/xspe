@@ -7,7 +7,7 @@
 (in-package :isel)
 
 (dolist (g '(isa.vu::vu-upper isa.vu::vu-lower))
-  (let ((title (format nil "~(~A~) -> x86-64" (core::isa-key g))))
+  (let ((title (format nil "~(~A~) -> x86-64" (symbol-name g))))
     (print-auto-pair title g (auto-pair-plans-for g :x86) (auto-pair-refusals g :x86))
     (print-auto-pair-tilings g :x86 :samples 8)
     (print-auto-pair-proofs title g :x86)))

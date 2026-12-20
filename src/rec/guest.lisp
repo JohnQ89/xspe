@@ -90,7 +90,11 @@
            (let* ((slot (second form))
                   (direct (assoc (symbol-name slot) (isel::guest-slots state) :key #'symbol-name :test #'string=)))
              (if direct
-                 `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state)))
+                 ;; a register DEFREGS keeps in a struct slot of another name (the VU's P: :slot vu-preg)
+                 (let ((f (let ((r (regs-file state slot nil))) (and r (rf-slot r) r))))
+                   `(slot-offset ,state ,(if f
+                                             (state-slot state (rf-slot f))
+                                             (intern (symbol-name slot) (symbol-package state)))))
                  (let ((limb-bits (if (rec-i386-p) 32 64)))
                    (multiple-value-bind (base k) (rec-guest-slot-limb slot state limb-bits)
                      (if base
@@ -1143,6 +1147,15 @@
 ;;; ---- host-neutral guest glue from declarations -------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-plans-without-control (plans)
+    "PLANS ((name variant ...) ...) less the variants that write a control goal (a delay-slot branch's
+     (:branch T delay likely), a register jump's (:jump-reg delay): isel's frontflow.lisp), which only a glue
+     that takes them emits (mips.lisp's); an instruction left with no variant is left out"
+    (loop for (name . variants) in plans
+          for keep = (remove-if (lambda (v) (some (lambda (w) (isel:guest-branch-target-p (car w))) (third v)))
+                                variants)
+          when keep collect (cons name keep)))
+
   (defun rec-host-tilings (isa &optional state)
     "the tiling plans of ISA (or STATE) for the active recompiler host (*REC-HOST-LAYERS*)"
     (let* ((ih (host-layer (rec-host-key) :isel-host))
