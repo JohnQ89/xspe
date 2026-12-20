@@ -2,8 +2,8 @@ dadd-r on :spv-float-flush: 19 plans, verified 152/152
 dmul-r on :spv-float-flush: 5 plans, verified 40/40
 dmnmx-r on :spv-float-flush: 19 plans, verified 152/152
 dsetp-r on :spv-float-flush: 18 plans, verified 144/144
-dset-r on :spv-float-flush: 24 plans, verified 192/192
-dfma-r on :spv-float-flush-any: 8 plans, verified 48/64
+dset-r on :spv-float-flush: 26 plans, verified 208/208
+dfma-r on :spv-float-flush-any: 8 plans, verified 53/64
 dfma-r on :spv-float-flush-fma: 8 plans, verified 64/64
 mufu64h: fn6=yes fn7=yes
 f2f-r (2->3) verified 8/8

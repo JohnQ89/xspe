@@ -835,6 +835,10 @@
 
 (defun os-exit-p () (= *k-exit* 1))
 
+;; Horizon threads expect at most one guest thread executing per virtual core at any instant
+;; (engines index per-core state via GetCurrentCoreNumber without cross-thread locking).
+(defun os-host-core-limit () +cores+)
+
 ;;; ---- the trace of the SVCs (*HORIZON-TRACE*, --log 4) ----------------------------------------
 
 ;; the start of an SVC's line (DEFSVC, svc.lisp): the thread, the SVC's name, its address (os-call moved the pc
@@ -957,6 +961,15 @@
                    (if (and (>= core 0) (not (logbitp core mask)))
                        rc-invalid-combination
                        (progn (setf (aref *k-ideal* slot) core (aref *thr-mask* slot) mask)
+                              (cond ((>= core 0)
+                                     (setf (aref *thr-core* slot) core))
+                                    ((not (logbitp (aref *thr-core* slot) mask))
+                                     (dotimes (c +cores+)
+                                       (when (logbitp c mask)
+                                         (setf (aref *thr-core* slot) c)
+                                         (return)))))
+                              (when (= (aref *thr-state* slot) thread-ready)
+                                (sched-signal slot))
                               (setq *sched-switch* 1)
                               rc-ok))))))))
 

@@ -148,12 +148,10 @@
         (setq key (logior key (ash at 24)))))
     key))
 
-;; the upload space at AT := BYTES from GPU address GVA, a page at a time (the upload buffer zeroed where no page is)
+;; the upload space at AT := BYTES from GPU address GVA, coalesced across contiguous pages (zeroed where unmapped)
 (defun present::present-guest-put (at gva bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) gva))
-  (flet ((r32 (a) (declare (type (unsigned-byte 64) a)) (wmem-read 32 a))
-         (r8 (a) (declare (type (unsigned-byte 64) a)) (wmem-read 8 a)))
-    (present:present-paged-put at gva bytes gmmu-translate mx-unmapped 39 r32 r8)))
+  (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39))
 
 ;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, page by page (zeroed where no page is)
 (defun present::present-guest-get (gva bytes)

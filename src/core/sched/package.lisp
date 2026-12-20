@@ -26,9 +26,9 @@
     #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
-    #:os-unit-end
+    #:os-unit-end #:os-host-core-limit
     ;; blocking and waking (wait.lisp)
-    #:sched-block #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
+    #:sched-block #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
     #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
     ;; the run (run.lisp, host.lisp)
     #:sched-stop-max-steps #:sched-stop-exception #:sched-stop-hle-todo #:sched-stop-hle-unknown

@@ -1,0 +1,20 @@
+ok os-host-core-limit
+ok coremask explicit rc
+ok coremask explicit core
+ok coremask migrate rc
+ok coremask migrate core
+ok coremask preserve rc
+ok coremask preserve core
+ok core-take slot 0 gets core 1
+ok core-take slot 1 parks while core 1 busy
+ok core-take slot 2 spills to free core 2
+ok core-take slot 1 acquires core 1 after release
+ok core-busy empty after all releases
+ok 5000 simultaneous live mutexes all owned
+ok live mutex count == 5000
+ok live mutex count == 0 after fini
+ok static recursive trylock succeeds
+ok static recursive mine at depth 2
+ok static recursive mine at depth 1
+ok static recursive mine at depth 0
+[exit 0]

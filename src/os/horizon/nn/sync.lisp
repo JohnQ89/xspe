@@ -35,20 +35,23 @@
 
 ;;; ---- Address-keyed nn::os::MutexType / nn::os::Mutex & ConditionVariableType table -------------
 
-(defconstant +sync-mtx-cap+ 4096)
+(defconstant +sync-mtx-cap+ 65536)
 (defconstant +sync-mtx-tomb+ 1)
 
-(declaim (type (simple-array (unsigned-byte 64) (4096)) *sync-mtx-addr*)
-         (type (simple-array (unsigned-byte 32) (4096)) *sync-mtx-owner* *sync-mtx-depth* *sync-mtx-hint*)
-         (type (simple-array (unsigned-byte 8) (4096)) *sync-mtx-rec* *sync-mtx-contended*)
-         (type (simple-array (signed-byte 32) (4096)) *sync-mtx-level*))
-(defparameter *sync-mtx-addr* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *sync-mtx-owner* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-depth* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-hint* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-rec* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sync-mtx-contended* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sync-mtx-level* (make-array 4096 :element-type '(signed-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 64) (65536)) *sync-mtx-addr*)
+         (type (simple-array (unsigned-byte 32) (65536)) *sync-mtx-owner* *sync-mtx-depth* *sync-mtx-hint*)
+         (type (simple-array (unsigned-byte 8) (65536)) *sync-mtx-rec* *sync-mtx-contended*)
+         (type (simple-array (signed-byte 32) (65536)) *sync-mtx-level*)
+         (type (unsigned-byte 32) *sync-mtx-count* *sync-mtx-hi*))
+(defparameter *sync-mtx-addr* (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sync-mtx-owner* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-depth* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-hint* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-rec* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sync-mtx-contended* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sync-mtx-level* (make-array 65536 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *sync-mtx-count* 0)
+(defparameter *sync-mtx-hi* 0)
 
 (defmacro def-sync-thread-tables ()
   (let ((n (symbol-value 'thread-max)))
@@ -67,6 +70,7 @@
           (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-hint* i) 0
           (aref *sync-mtx-contended* i) 0
           (aref *sync-mtx-rec* i) 0 (aref *sync-mtx-level* i) 0))
+  (setq *sync-mtx-count* 0 *sync-mtx-hi* 0)
   (dotimes (i thread-max)
     (setf (aref *sync-cv-phase* i) 0 (aref *sync-cv-got* i) 0 (aref *sync-cv-depth* i) 0))
   nil)
@@ -100,7 +104,23 @@
   (declare (type (unsigned-byte 64) addr))
   ;; Use the high bits of the wrapped product. Page-aligned objects at
   ;; the same offset otherwise probe the same few slots.
-  (ldb (byte 12 52) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
+  (ldb (byte 16 48) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
+
+(defun sync-mtx-guest-rec (addr)
+  "1 when guest nn::os::MutexType at ADDR is statically initialized (state=1) with isRecursive!=0"
+  (declare (type (unsigned-byte 64) addr))
+  (if (and (vm-mapped addr 2) (= (wr8 addr) 1) (/= (wr8 (+ addr 1)) 0)) 1 0))
+
+(defun sync-mtx-init-slot (slot addr count-p)
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) addr) (type (unsigned-byte 8) count-p))
+  (setf (aref *sync-mtx-addr* slot) addr (aref *sync-mtx-owner* slot) 0
+        (aref *sync-mtx-depth* slot) 0 (aref *sync-mtx-contended* slot) 0
+        (aref *sync-mtx-rec* slot) (sync-mtx-guest-rec addr) (aref *sync-mtx-level* slot) 0)
+  (when (/= count-p 0)
+    (setq *sync-mtx-count* (+ *sync-mtx-count* 1))
+    (when (> *sync-mtx-count* *sync-mtx-hi*)
+      (setq *sync-mtx-hi* *sync-mtx-count*)))
+  slot)
 
 (defun sync-mtx-probe (addr h create)
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) h))
@@ -116,24 +136,16 @@
                (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
                (let ((slot (if (< free +sync-mtx-cap+) free idx)))
                  (declare (type (unsigned-byte 32) slot))
-                 (setf (aref *sync-mtx-addr* slot) addr (aref *sync-mtx-owner* slot) 0
-                       (aref *sync-mtx-depth* slot) 0 (aref *sync-mtx-rec* slot) 0
-                       (aref *sync-mtx-level* slot) 0)
-                 (return-from sync-mtx-probe slot))))))
+                 (return-from sync-mtx-probe (sync-mtx-init-slot slot addr 1)))))))
     (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
     (when (< free +sync-mtx-cap+)
-      (setf (aref *sync-mtx-addr* free) addr (aref *sync-mtx-owner* free) 0
-            (aref *sync-mtx-depth* free) 0 (aref *sync-mtx-rec* free) 0
-            (aref *sync-mtx-level* free) 0)
-      (return-from sync-mtx-probe free))
+      (return-from sync-mtx-probe (sync-mtx-init-slot free addr 1)))
     ;; fallback: reclaim first idle unlocked slot
     (dotimes (idx +sync-mtx-cap+ +sync-mtx-cap+)
       (sync-mtx-clear-stale idx)
       (when (and (= (aref *sync-mtx-owner* idx) 0)
                  (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
-        (setf (aref *sync-mtx-addr* idx) addr (aref *sync-mtx-depth* idx) 0
-              (aref *sync-mtx-rec* idx) 0 (aref *sync-mtx-level* idx) 0)
-        (return idx)))))
+        (return (sync-mtx-init-slot idx addr 0))))))
 
 ;; Last successful probe per home bucket, slot plus one. Recheck the full
 ;; address under the same lock as the probe. Collisions, reset, deletion
@@ -267,7 +279,9 @@
       (when (and (= (aref *sync-mtx-owner* idx) 0)
                  (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
         (setf (aref *sync-mtx-addr* idx) +sync-mtx-tomb+ (aref *sync-mtx-depth* idx) 0
-              (aref *sync-mtx-rec* idx) 0 (aref *sync-mtx-level* idx) 0))))
+              (aref *sync-mtx-rec* idx) 0 (aref *sync-mtx-level* idx) 0
+              (aref *sync-mtx-contended* idx) 0)
+        (when (> *sync-mtx-count* 0) (setq *sync-mtx-count* (- *sync-mtx-count* 1))))))
   nil)
 
 (defhook os-mutex-init "_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"

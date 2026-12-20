@@ -75,7 +75,7 @@
 (declaim (notinline os-setup os-call-p os-call os-call-weak os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end
-                    os-stall-dump))
+                    os-stall-dump os-host-core-limit))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -112,3 +112,4 @@
 (defun os-unit-end (u n)
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n) (ignorable u n))
   nil)
+(defun os-host-core-limit () 0)

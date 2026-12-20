@@ -60,7 +60,7 @@
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-tex-caches-close
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
-    #:present-paged-put #:present-paged-get #:present-texpart-resolve
+    #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit
     ;; generic Vulkan texture upload, RT alias/crop lookup & cache sync (texup.lisp)
@@ -144,7 +144,7 @@
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-texture-copy-aspect
     #:host-vkp-texture-copy-box
-    #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices #:host-vkp-put-quad-indices
+    #:host-vkp-put-guest #:host-vkp-put-wmem #:host-vkp-zero #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices #:host-vkp-put-quad-indices
     #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-wait-last #:host-vkp-get-guest #:host-vkp-get-guest-rect #:host-vkp-defer-writeback #:host-vkp-get #:host-vkp-get-span #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
     #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-bind-vertex-buffer

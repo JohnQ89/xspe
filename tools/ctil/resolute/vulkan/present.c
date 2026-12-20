@@ -3911,6 +3911,42 @@ void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t laye
 	CTIL_N(host_vkp_texture_copy_aspect)(image, level, layer, width, height, depth, offset, 0);
 }
 
+/* BYTES of wide guest memory at EA into the upload buffer at OFFSET */
+void CTIL_N(host_vkp_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
+{
+	uint8_t *q = up_at(offset, bytes);
+	uint8_t *src;
+	uint32_t done = 0;
+	if (!q || bytes == 0)
+		return;
+	src = CTIL_N(wmem_span)(ea, bytes);
+	if (CTIL_WMEM_SPAN_OK(src)) {
+		memcpy(q, src, bytes);
+		return;
+	}
+	while (done < bytes) {
+		uint32_t n = 4096u - (uint32_t)((ea + done) & 4095u);
+		if (n > bytes - done)
+			n = bytes - done;
+		src = CTIL_N(wmem_span)(ea + done, n);
+		if (CTIL_WMEM_SPAN_OK(src)) {
+			memcpy(q + done, src, n);
+		} else {
+			uint32_t i;
+			for (i = 0; i < n; i++)
+				q[done + i] = CTIL_N(host_wmem_read8)(ea + done + i);
+		}
+		done += n;
+	}
+}
+
+void CTIL_N(host_vkp_zero)(uint32_t offset, uint32_t bytes)
+{
+	uint8_t *q = up_at(offset, bytes);
+	if (q && bytes)
+		memset(q, 0, bytes);
+}
+
 /* BYTES of guest memory at EA into the upload buffer at OFFSET, every SWAP bytes reversed (0, 1: none) */
 void CTIL_N(host_vkp_put_guest)(uint32_t offset, uint32_t ea, uint32_t bytes, uint32_t swap)
 {

@@ -427,6 +427,8 @@ xspe_eval_test(horizon_nn_s2_nx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_ar
     ${XSPE_LISP} ${hz_t}/nns2.lisp)
 xspe_eval_test(horizon_nn_batch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nnbatch.lisp)
+xspe_eval_test(horizon_nn_coremask_sync ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${XSPE_LISP} ${hz_t}/nncoremask.lisp)
 xspe_eval_test(horizon_nn_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nnfs.lisp)
 xspe_eval_test(horizon_nn_ro_time ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}

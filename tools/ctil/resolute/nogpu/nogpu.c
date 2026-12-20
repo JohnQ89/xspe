@@ -549,6 +549,19 @@ void CTIL_N(host_vkp_put_guest)(uint32_t offset, uint32_t ea, uint32_t bytes, ui
 	(void)swap;
 }
 
+void CTIL_N(host_vkp_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
+{
+	(void)offset;
+	(void)ea;
+	(void)bytes;
+}
+
+void CTIL_N(host_vkp_zero)(uint32_t offset, uint32_t bytes)
+{
+	(void)offset;
+	(void)bytes;
+}
+
 uint32_t CTIL_N(host_vkp_put_indices)(uint32_t offset, uint32_t ea, uint32_t count, uint32_t wide, uint32_t restart,
 	uint32_t restart_index)
 {

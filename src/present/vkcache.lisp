@@ -302,6 +302,36 @@
 
 ;;; ---- paged guest-memory staging helpers ---------------------------------------------------------------------
 
+(defmacro present-paged-put-wmem (at gva bytes translate-fn unmapped-fn addr-bits)
+  "Copy BYTES from wide guest virtual address GVA to upload buffer AT via coalesced HOST-VKP-PUT-WMEM runs,
+   zeroing unmapped 4 KiB pages with HOST-VKP-ZERO."
+  `(let ((done 0) (run-at 0) (run-a 0) (run-n 0))
+     (declare (type u32 done run-at run-n) (type u64 run-a))
+     (loop while (< done ,bytes)
+           do (let* ((va (+ ,gva done))
+                     (n (min (- ,bytes done) (- 4096 (logand va 4095))))
+                     (cpu (,translate-fn va)))
+                (declare (type u64 va cpu) (type u32 n))
+                (if (= cpu 0)
+                    (progn
+                      (when (> run-n 0)
+                        (host-vkp-put-wmem run-at run-a run-n)
+                        (setq run-n 0))
+                      (,unmapped-fn va)
+                      (host-vkp-zero (+ ,at done) n))
+                    (let ((a (ldb (byte ,addr-bits 0) cpu)))
+                      (declare (type u64 a))
+                      (if (and (> run-n 0) (= a (+ run-a run-n)))
+                          (setq run-n (+ run-n n))
+                          (progn
+                            (when (> run-n 0)
+                              (host-vkp-put-wmem run-at run-a run-n))
+                            (setq run-at (+ ,at done) run-a a run-n n)))))
+                (setq done (+ done n))))
+     (when (> run-n 0)
+       (host-vkp-put-wmem run-at run-a run-n))
+     1))
+
 (defmacro present-paged-put (at gva bytes translate-fn unmapped-fn addr-bits read32-fn read8-fn)
   "Copy BYTES from guest virtual address GVA to upload buffer AT, 4 KiB page by page, zeroing unmapped pages."
   `(let ((done 0))

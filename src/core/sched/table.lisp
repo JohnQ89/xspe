@@ -70,10 +70,16 @@
   "1: the unit's host thread waits for a stopped run to go on")
 
 ;; one host thread alone (sched-stop-world, the host mode)
-(declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked*))
+(declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked*)
+         (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
+         (type (simple-array (unsigned-byte 8) (256)) *thr-core-wait*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
+(defparameter *sched-core-busy* 0 "bitmask of virtual guest cores currently running on a host thread (host mode)")
+(defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
+(defparameter *thr-core-wait* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: host thread is parked in host-sched-wait waiting for an allowed virtual guest core")
 
 ;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
 ;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
@@ -190,6 +196,7 @@
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
                           *thr-wait-start* *unit-host* *unit-running* *unit-parked*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *clock-host0*
+                          *sched-core-busy* *sched-core-turn* *thr-core-wait*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
                           *sched-conc-table* *sched-conc-state* *sched-conc-calibrated*
                           *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*
@@ -208,6 +215,6 @@
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
-          (aref *thr-core* i) 0 (aref *thr-mask* i) 0
+          (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-core-wait* i) 0
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
-  (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0))
+  (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0))

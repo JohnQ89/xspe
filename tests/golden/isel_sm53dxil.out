@@ -244,16 +244,16 @@ lea-li [47000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8
 lea-li [22000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
 lea-li [20000] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-li [13000] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-hr [10000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
-lea-hr [33000] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
-lea-hr [17000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
-lea-hr [35000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
-lea-hr [9000] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
-lea-hc [10000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
-lea-hc [17000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
-lea-hc [35000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
-lea-hc [33000] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
-lea-hc [9000] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
+lea-hr [25000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 38 steps when 4 guards verified 8/8
+lea-hr [75000] (:SLOT CC 4): 83 steps (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 38 steps when 4 guards verified 8/8
+lea-hr [32000] (:GPR ISA.NVSASS::RD): 11 steps (:SLOT PR 8): 48 steps when 4 guards verified 8/8
+lea-hr [50000] (:GPR ISA.NVSASS::RD): 17 steps (:SLOT PR 8): 78 steps when 4 guards verified 8/8
+lea-hr [21000] (:SLOT PR 8): 38 steps when 4 guards verified 8/8
+lea-hc [25000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 38 steps when 4 guards verified 8/8
+lea-hc [32000] (:GPR ISA.NVSASS::RD): 11 steps (:SLOT PR 8): 48 steps when 4 guards verified 8/8
+lea-hc [50000] (:GPR ISA.NVSASS::RD): 17 steps (:SLOT PR 8): 78 steps when 4 guards verified 8/8
+lea-hc [75000] (:SLOT CC 4): 83 steps (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 38 steps when 4 guards verified 8/8
+lea-hc [21000] (:SLOT PR 8): 38 steps when 4 guards verified 8/8
 shf-lr [18000] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
 shf-lr [18000] (:GPR ISA.NVSASS::RD): 36 steps when 3 guards verified 8/8
 shf-lr [0] when 2 guards verified 8/8

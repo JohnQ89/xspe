@@ -422,7 +422,7 @@
 (defmacro lea-hi ()
   `(let* ((lo (reg gpr ra))
           (hi (reg gpr rc))
-          (v (if (= shift 0) hi (wrap 32 (logior (ash hi shift) (ash lo (- shift 32)))))))
+          (v (if (= shift 0) hi (wrap 32 (logior (ash hi shift) (ash lo (- (- 32 shift))))))))
      (if (= neg 1) (wrap 32 (+ (not32 v) (b2i (= (wrap 32 (ash lo shift)) 0)))) v)))
 
 (defsm53 lea-lr (:doc "LEA_LR") (lea-body (lea-lo) (b-reg)))

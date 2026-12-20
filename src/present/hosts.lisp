@@ -149,7 +149,7 @@
   (declare (ignore words))
   nil)
 ;; the upload buffer is the host's: nothing of the description reads it back
-(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put64 host-vkp-put-words host-vkp-put-span host-vkp-put-pages host-vkp-put-span64)
+(storeless-hosts host-vkp-put8 host-vkp-put16 host-vkp-put32 host-vkp-put64 host-vkp-put-words host-vkp-put-span host-vkp-put-pages host-vkp-put-span64 host-vkp-put-wmem host-vkp-zero)
 
 ;; the frame's command buffer, recording (waits for the last frame first)
 (defhost host-vkp-frame-begin () u64
@@ -241,6 +241,16 @@
 ;; bytes reversed (0 or 1: as they are)
 (defhost host-vkp-put-guest ((offset u32) (ea u32) (bytes u32) (swap u32)) nil
   (present-ref-trace "put-guest" offset ea bytes swap)
+  nil)
+
+;; BYTES of wide guest memory at EA into the upload buffer at OFFSET
+(defhost host-vkp-put-wmem ((offset u32) (ea u64) (bytes u32)) nil
+  (present-ref-trace "put-wmem" offset ea bytes)
+  nil)
+
+;; zero BYTES of the upload buffer at OFFSET
+(defhost host-vkp-zero ((offset u32) (bytes u32)) nil
+  (present-ref-trace "zero" offset bytes)
   nil)
 
 ;; COUNT indices of guest memory at EA, big-endian, 4 bytes each when WIDE is 1
