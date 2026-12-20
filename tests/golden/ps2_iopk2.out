@@ -57,6 +57,8 @@ ok counter 4's MODE: zero return, the target's interrupt, repeat; TARGET 1000; l
 ok a module's RegisterIntrHandler on line 15: timrman's (KE_FOUND_HANDLER)
 ok SetTimerHandler while it runs: -156
 ok not yet at 900 cycles
+ok GetTimerCounter reads counter 4's live count
+ok GetTimerCounter of an unknown id: KE_ILLEGAL_TIMERID
 ok at its target (1000): run once, with its argument
 ok its result, 500, the next target
 ok again about 500 later; its 0 stopped it

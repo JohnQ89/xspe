@@ -725,6 +725,10 @@
                    (aref *tim-handler* k) 0)
              0))))
 
+(defiop-fn 16 10 "timrman::GetTimerCounter" :ret :u32 :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (icnt-read k 0))))
+
 (defiop-fn 16 20 "timrman::SetTimerHandler" :ret :i32
   :args ((id :u32) (compare :u32) (handler :addr) (arg :u32))
   (let ((k (iop-tim-index id)))

@@ -181,6 +181,9 @@
   (check "SetTimerHandler while it runs: -156" (kcall 16 20 #x51F80149 5 #x60000 0) (wrap 32 -156))
   (iop-run 900)
   (check "not yet at 900 cycles" (iop-ram #x61400) 0)
+  (check "GetTimerCounter reads counter 4's live count"
+         (let ((c (kcall 16 10 #x51F80149))) (and (>= c 900) (< c 1000) (= c (iop-io-read32 #x1F801490)))) t)
+  (check "GetTimerCounter of an unknown id: KE_ILLEGAL_TIMERID" (kcall 16 10 #x71F80000) (wrap 32 -151))
   (iop-run 200)
   (check "at its target (1000): run once, with its argument" (list (iop-ram #x61400) (iop-ram #x61404)) '(1 #x77))
   (check "its result, 500, the next target" (iop-io-read32 #x1F801498) 500)
