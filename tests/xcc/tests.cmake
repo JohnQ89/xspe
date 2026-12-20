@@ -324,6 +324,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_subleq -P ${cc_t}/kit_subleq.cmake)
+        add_test(NAME xcc_opt
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
+                -DSRC=${cc_t}/opt.c -DSMALL=${cc_t}/small.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_opt -P ${cc_t}/opt.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND)

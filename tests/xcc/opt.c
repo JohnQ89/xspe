@@ -1,0 +1,222 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Correctness stress test for tools/xcc/src/opt.lisp (-O0 vs -O2 bit-exact equivalence). */
+#include <math.h>
+#include <setjmp.h>
+#include <stdint.h>
+#include <stdio.h>
+
+static int side_calls = 0;
+
+static int side_ret(int v)
+{
+	side_calls += 1;
+	return v;
+}
+
+/* Pure leaf (frame-elimination candidate) */
+static uint64_t leaf_arith(uint64_t a, uint64_t b, int32_t s)
+{
+	uint64_t r = 0;
+	r += (a + 0) + (0 + b);
+	r += (a - 0) + (a - a);
+	r += (a * 1) + (1 * b) + (a * 0) + (0 * b);
+	r += (a ^ a) + (a & 0) + (a & ~0ULL) + (a | 0) + (a | a) + (a & a);
+	r += (a << 0) + (a >> 0);
+	/* Power-of-two strength reduction (unsigned) */
+	r += (a * 8ULL) + (a / 16ULL) + (a % 32ULL);
+	r += (a / 1ULL) + (a % 1ULL);
+	/* Signed div/rem with negative dividends: must NOT turn into unsigned shift/mask */
+	int32_t d1 = s / 4;
+	int32_t m1 = s % 4;
+	int32_t d2 = s / 8;
+	int32_t m2 = s % 8;
+	int32_t d3 = s / 1;
+	int32_t m3 = s % 1;
+	r += (uint64_t)(uint32_t)(d1 * 3 + m1 * 7 + d2 * 11 + m2 * 13 + d3 + m3);
+	/* Low-mask -> zext8/16/32 and wraparound */
+	r += (a & 0xFFULL) + (b & 0xFFFFULL) + (a & 0xFFFFFFFFULL);
+	r += (uint64_t)((a == a) + (a != a) + (a < a) + (a <= a));
+	return r;
+}
+
+/* Pure leaf with loop */
+static uint32_t leaf_sum_bytes(const uint8_t *p, size_t n)
+{
+	uint32_t acc = 0;
+	for (size_t i = 0; i < n; i++)
+		acc += p[i];
+	return acc;
+}
+
+/* Volatile + aliased-pointer test: optimizer must NOT forward across volatile or aliased stores */
+static int test_volatile_and_alias(int seed)
+{
+	volatile int v = seed;
+	int *nonvol = (int *)&v;
+	int r0 = v;
+	*nonvol = seed + 17;
+	int r1 = v;
+	v = seed + 31;
+	v = seed + 47;
+	int r2 = v;
+
+	int x = seed + 1;
+	int *px = &x;
+	*px = seed + 99;
+	int r3 = x;
+
+	int arr[4] = {1, 2, 3, 4};
+	int *pa = &arr[2];
+	int before = arr[2];
+	*pa = seed + 55;
+	int after = arr[2];
+	return r0 * 3 + r1 * 5 + r2 * 7 + r3 * 11 + before * 13 + after * 17;
+}
+
+/* Constant-branch folding & unreachable elimination */
+static int test_const_branches(int x)
+{
+	int acc = x;
+	if (1)
+		acc += 10;
+	else
+		acc += 999;
+	if (0)
+		acc += 777;
+	else
+		acc += 20;
+	while (0)
+		acc += 555;
+	if (x > 0) {
+		acc += 5;
+		goto done;
+		acc += 12345;
+	}
+	acc += 2;
+done:
+	return acc;
+}
+
+/* Short-circuit side effects and compare-with-zero upper-bit edge cases */
+static int test_short_circuit_and_cmpz(uint64_t big)
+{
+	side_calls = 0;
+	int a = side_ret(0) && side_ret(1);
+	int b = side_ret(1) || side_ret(1);
+	int c = side_ret(1) && side_ret(2);
+	int d = side_ret(0) || side_ret(3);
+	int sc = side_calls;
+
+	/* Upper 32 bits non-zero, low 32 bits zero: (uint32_t)big == 0 must be true! */
+	uint32_t lo = (uint32_t)big;
+	int z1 = (lo == 0) ? 100 : 200;
+	int z2 = (lo != 0) ? 300 : 400;
+	int z3 = (((uint32_t)(big + 1ULL)) == 0) ? 500 : 600;
+	int z4 = (big != 0) ? 700 : 800;
+	return a + b * 2 + c * 4 + d * 8 + sc * 16 + z1 + z2 + z3 + z4;
+}
+
+/* LVN address pinning + index mutation mid-block + struct field updates */
+struct vec4 {
+	double x, y, z, m;
+};
+
+static struct vec4 g_vec[4] = {
+	{1.5, -2.25, 3.0, 0.5},
+	{-0.75, 4.5, -1.25, 1.25},
+	{2.0, 1.0, -3.5, 2.0},
+	{-4.0, 0.25, 2.5, 0.75},
+};
+
+static long test_lvn_struct_and_fp(void)
+{
+	int i = 0, j = 1;
+	/* Repeated accesses to g_vec[i] and g_vec[j] in one block */
+	double dx = g_vec[i].x - g_vec[j].x;
+	double dy = g_vec[i].y - g_vec[j].y;
+	double dz = g_vec[i].z - g_vec[j].z;
+	double d2 = dx * dx + dy * dy + dz * dz;
+	double inv = 1.0 / sqrt(d2);
+	g_vec[i].x += dx * g_vec[j].m * inv;
+	g_vec[i].y += dy * g_vec[j].m * inv;
+	g_vec[i].z += dz * g_vec[j].m * inv;
+	/* Mutate index i mid-block: pinned address for old i MUST NOT be reused! */
+	i += 2;
+	double s2 = g_vec[i].x + g_vec[i].y + g_vec[i].z + g_vec[i].m;
+
+	/* NaN semantics: nan == nan is 0, nan != nan is 1 (must NOT fold!) */
+	volatile double z = 0.0;
+	double nanv = z / z;
+	int nan_eq = (nanv == nanv);
+	int nan_ne = (nanv != nanv);
+	int nan_lt = (nanv < nanv);
+	int nan_le = (nanv <= nanv);
+
+	double total = g_vec[0].x + g_vec[0].y + g_vec[0].z + s2;
+	return (long)(total * 1000000.0) + nan_eq * 1000 + nan_ne * 100 + nan_lt * 10 + nan_le;
+}
+
+/* Narrow stores (st8/st16/st32) with redundant zext/sext forwarding */
+static uint64_t test_narrow_stores(uint64_t seed)
+{
+	uint8_t b8[8];
+	uint16_t b16[4];
+	uint32_t b32[4];
+	uint64_t x = seed;
+	for (int i = 0; i < 8; i++) {
+		x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+		b8[i] = (uint8_t)x;
+	}
+	for (int i = 0; i < 4; i++) {
+		x = x * 6364136223846793005ULL + 1ULL;
+		b16[i] = (uint16_t)x;
+		b32[i] = (uint32_t)(x >> 17);
+	}
+	uint64_t acc = leaf_sum_bytes(b8, 8);
+	for (int i = 0; i < 4; i++)
+		acc = (acc * 31ULL) ^ b16[i] ^ ((uint64_t)b32[i] << 16);
+	return acc;
+}
+
+/* Recursion */
+static int fib(int n)
+{
+	if (n <= 1)
+		return n;
+	return fib(n - 1) + fib(n - 2);
+}
+
+/* setjmp / longjmp */
+static jmp_buf g_jb;
+static void do_jump(int v)
+{
+	longjmp(g_jb, v);
+}
+
+static int test_setjmp(void)
+{
+	volatile int count = 0;
+	int r = setjmp(g_jb);
+	if (r < 3) {
+		count = count + r + 1;
+		do_jump(r + 1);
+	}
+	return count * 10 + r;
+}
+
+int main(void)
+{
+	uint64_t r1 = leaf_arith(0x123456789ABCDEF0ULL, 0xFEDCBA9876543210ULL, -13);
+	uint64_t r2 = leaf_arith(0x0000000100000007ULL, 0x8000000000000000ULL, -2147483647 - 1);
+	int r3 = test_volatile_and_alias(19);
+	int r4 = test_const_branches(7) + test_const_branches(-3);
+	int r5 = test_short_circuit_and_cmpz(0x0000000500000000ULL);
+	long r6 = test_lvn_struct_and_fp();
+	uint64_t r7 = test_narrow_stores(0xCAFEBABE12345678ULL);
+	int r8 = fib(14);
+	int r9 = test_setjmp();
+	printf("opt %llu %llu %d %d %d %ld %llu %d %d\n",
+	       (unsigned long long)r1, (unsigned long long)r2,
+	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9);
+	return 0;
+}

@@ -68,6 +68,11 @@
 (defconstant +lower-code-page+ 8)
 (defconstant +lower-debug+ 16)
 (defconstant +lower-gc+ 32)
+(defconstant +lower-no-opt+ 64)
+(defconstant +of-addr+ 1 "li emitted by (address ...): value differs pass 1 vs pass 2, keep opaque")
+(defconstant +of-save+ 2 "call-temp save/restore slot: never forward or alias local slots")
+(defconstant +of-vol+  4 "volatile load/store: never forward, CSE, or eliminate")
+(defconstant +of-dead+ 8 "instruction marked dead for compaction")
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 
@@ -97,7 +102,7 @@
 (defstore lw *lw*
   ;; lower.c's L
   (tg) (pass) (cur) (keep-going nil (unsigned-byte 8)) (host nil (unsigned-byte 8)) (code-page nil (unsigned-byte 8))
-  (debug nil (unsigned-byte 8)) (gc-whole nil (unsigned-byte 8))
+  (debug nil (unsigned-byte 8)) (gc-whole nil (unsigned-byte 8)) (no-opt nil (unsigned-byte 8))
   (bad nil (unsigned-byte 8)) (nerr) (err +lerr-cap+ (unsigned-byte 8))
   (base nil (unsigned-byte 64))
   (nw) (codewords) (w +words-cap+ (unsigned-byte 64))
@@ -240,9 +245,11 @@
   (when (lw-ok)
     (if (>= (lw nw) +words-cap+)
         (lw-full)
-        (setf (lw w (lw nw)) (logior (ash (logand op #xFF) 56) (ash (logand w 15) 52) (ash (logand d #xFFFF) 32)
-                                     (ash (logand a #xFFFF) 16) (logand b #xFFFF))
-              (lw nw) (+ (lw nw) 1)))))
+        (progn
+          (opt-note-word)
+          (setf (lw w (lw nw)) (logior (ash (logand op #xFF) 56) (ash (logand w 15) 52) (ash (logand d #xFFFF) 32)
+                                       (ash (logand a #xFFFF) 16) (logand b #xFFFF))
+                (lw nw) (+ (lw nw) 1))))))
 
 (defun imm32 (op d v)
   (declare (type (unsigned-byte 32) op) (type (signed-byte 64) d v))
@@ -267,7 +274,7 @@
   (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) v))
   (if (and (= (lw pass) 2) (> v #x7FFFFFFF))
       (lrefuse "an address above 2^31")
-      (imm32 +o-li+ r (s64 v))))
+      (progn (imm32 +o-li+ r (s64 v)) (opt-mark-last +of-addr+))))
 
 (defun move (d a)
   (declare (type (unsigned-byte 32) d a))
@@ -280,7 +287,7 @@
 
 (defun setlab (l)
   (declare (type (unsigned-byte 32) l))
-  (when (lw-ok) (setf (lw lab l) (lw nw))))
+  (when (lw-ok) (setf (lw lab l) (lw nw)) (opt-note-lab l)))
 
 (defun branch (op r l)
   (declare (type (unsigned-byte 32) op r l))
@@ -288,7 +295,8 @@
     (declare (type (signed-byte 64) rel))
     (if (or (= op +o-br+) (= op +o-call+))
         (imm32 op 0 rel)
-        (imm32 op r rel))))
+        (imm32 op r rel))
+    (opt-mark-branch l)))
 
 (defun lmem (op w r base off)
   "a load, a store or an addi of BASE + OFF; a frame above 16 bits of offsets reaches each place by R_SCR"

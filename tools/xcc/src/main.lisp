@@ -39,7 +39,7 @@
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
-  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (tune-model) (standalone))
+  (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -1400,6 +1400,9 @@
                         (dotimes (k (st-length v)) (dt-quote-byte (st-at v k)))))
                      ((and (st-starts h "-std=") (/= (std-version h 5) 0)) (setf (mn std-value) (std-version h 5)))
                      ((st-is h "-nostdlib") (setf (mn no-libc) 1))
+                     ((st-is h "-O0") (setf (mn no-opt) 1))
+                     ((or (st-is h "-O") (st-is h "-O1") (st-is h "-O2") (st-is h "-O3") (st-is h "-Os"))
+                      (setf (mn no-opt) 0))
                      ((or (= (warn-flag h) 1) (taken-p h)))
                      ((and (st-starts h "-march=") (> (st-length h) 7)) (setf (mn march-given) (rest 7)))
                      ((and (st-starts h "-mcpu=") (> (st-length h) 6)) (setf (mn mcpu-given) (rest 6)))
@@ -1867,7 +1870,7 @@
   (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
-        (mn want-m) 0 (mn want-mp) 0)
+        (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
         (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)
   (let ((r (main-args)))

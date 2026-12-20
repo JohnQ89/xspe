@@ -357,9 +357,9 @@
 (defun lfunction (fn)
   "a function's words (lower.c's function)"
   (declare (type (unsigned-byte 32) fn))
-  (let* ((s (ca iv fn)) (np (ca d fn)) (fi (lw fi)) (frame 0) (rt 0))
-    (declare (type (unsigned-byte 32) s np fi frame rt))
-    (macrolet ((bail () '(unless (lw-ok) (return-from lfunction 0))))
+  (let* ((s (ca iv fn)) (np (ca d fn)) (fi (lw fi)) (frame 0) (rt 0) (dbg0 (lw ndbg)))
+    (declare (type (unsigned-byte 32) s np fi frame rt dbg0))
+    (macrolet ((bail () '(unless (lw-ok) (setf (opt active) 0) (return-from lfunction 0))))
       (setf (lw fname) (+ (sy name s) 1))
       ;; a refusal (-k) may have left a body in place
       (setf (lw ninl) 0 (lw db) 0)
@@ -369,6 +369,7 @@
       (when (and (/= (ct kind (ct-unqual rt)) +ct-void+) (not (isagg rt)))
         (need rt "a function's result")
         (bail))
+      (opt-fn-begin)
       (setlab (lw fnlab s))
       (setf (lw retlab) (newlab) (lw ngoto) 0 (lw gfirst) 0)
       (labels* (ca a fn))
@@ -410,6 +411,7 @@
       (lmem +o-addi+ 0 +r-sp+ +r-sp+ frame)
       (word +o-jr+ 0 0 +r-lr+ 0)
       (bail)
+      (opt-fn-end dbg0)
       (when (= (lw pass) 1)
         (setf (lw locs fi) (lw floc) (lw saves fi) (lw fsave))
         (when (and (> (frame-bytes (lw fsave) (lw floc)) 32752) (= (lw big fi) 0))
@@ -895,6 +897,8 @@
           (lw code-page) (if (/= (logand flags (logior +lower-host+ +lower-code-page+)) 0) 1 0)
           (lw debug) (if (/= (logand flags +lower-debug+) 0) 1 0)
           (lw gc-whole) 0
+          (lw no-opt) (if (/= (logand flags +lower-no-opt+) 0) 1 0)
+          (opt active) 0
           (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0
           (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
           (lw nw) 0 (lw codewords) 0 (lw nlab) 0 (lw ndata) 0 (lw ndata-fixed) 0 (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0
