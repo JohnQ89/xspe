@@ -149,9 +149,13 @@
   (declare (type (unsigned-byte 32) a b))
   (ee-pack (fadd :f64 :rtz (ee-f64 a) (ee-f64 b))))
 
+(defmacro ee-fneg-form (a)
+  "negate EE single A (flips sign bit)"
+  `(fneg :f32 ,a))
+
 (defun ee-fneg (a)
   (declare (type (unsigned-byte 32) a))
-  (fneg :f32 a))
+  (ee-fneg-form a))
 
 (defun ee-fsub (a b)
   "A - B"
@@ -314,6 +318,9 @@
   (wrap 32 (fcvt-to-int :f64 :rtz (ee-f64 x) -2147483648 2147483647)))
 
 ;; the EE's comparisons: as numbers, denormals and both zeros equal, 1 or 0
+(defmacro ee-feq-form (a b) `(feq :f64 (ee-f64-form ,a) (ee-f64-form ,b)))
+(defmacro ee-flt-form (a b) `(flt :f64 (ee-f64-form ,a) (ee-f64-form ,b)))
+(defmacro ee-fle-form (a b) `(fle :f64 (ee-f64-form ,a) (ee-f64-form ,b)))
 (defmacro ee-feq (a b) `(feq :f64 (ee-f64 ,a) (ee-f64 ,b)))
 (defmacro ee-flt (a b) `(flt :f64 (ee-f64 ,a) (ee-f64 ,b)))
 (defmacro ee-fle (a b) `(fle :f64 (ee-f64 ,a) (ee-f64 ,b)))
@@ -321,29 +328,69 @@
 ;; MAX.S, MIN.S and the VUs' MAX/MINI are not numeric comparisons: they
 ;; compare the bits as sign and magnitude (a denormal is above zero), as
 ;; PCSX2's fp_max/fp_min do. An integer rule of the EE's, no primitive.
+;; Flipping bits 30..0 of negative values maps 32-bit sign-and-magnitude
+;; bijectively and order-preservingly to signed 32-bit two's complement,
+;; and is its own inverse.
+(defmacro ee-sm-key-form (a0)
+  "order-preserving involution from 32-bit sign-and-magnitude to signed 32-bit order"
+  (let ((a (gensym "A")))
+    `(let ((,a ,a0))
+       (logxor ,a (logand (wrap 32 (ash (sext 32 ,a) -31)) #x7FFFFFFF)))))
+
+(defmacro ee-fmax-form (a0 b0)
+  "the larger of A0 and B0 as the EE compares them (sign and magnitude, on
+   the bits as they are; PCSX2 fp_max)"
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a (ee-sm-key-form ,a0)) (,b (ee-sm-key-form ,b0)))
+       (ee-sm-key-form (if (> (sext 32 ,a) (sext 32 ,b)) ,a ,b)))))
+
+(defmacro ee-fmin-form (a0 b0)
+  "the smaller of A0 and B0 as the EE compares them (sign and magnitude, on
+   the bits as they are; PCSX2 fp_min)"
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a (ee-sm-key-form ,a0)) (,b (ee-sm-key-form ,b0)))
+       (ee-sm-key-form (if (< (sext 32 ,a) (sext 32 ,b)) ,a ,b)))))
+
 (defun ee-fmax (a b)
   "the larger of A and B as the EE compares them (sign and magnitude, on
    the bits as they are; PCSX2 fp_max)"
   (declare (type (unsigned-byte 32) a b))
-  (let ((x (sext 32 a)) (y (sext 32 b)))
-    (if (and (< x 0) (< y 0))
-        (if (< x y) a b)
-        (if (> x y) a b))))
+  (ee-fmax-form a b))
 
 (defun ee-fmin (a b)
   (declare (type (unsigned-byte 32) a b))
-  (let ((x (sext 32 a)) (y (sext 32 b)))
-    (if (and (< x 0) (< y 0))
-        (if (> x y) a b)
-        (if (< x y) a b))))
+  (ee-fmin-form a b))
 
 ;; FTOIn: "ft <- int(fs * 2^n)", truncated, saturated to the signed 32-bit
 ;; range; ITOFn: "ft <- float(fs) / 2^n", fs a signed 32-bit integer,
-;; truncated [VUUM]. The scaling by 2^n is exact.
+;; truncated [VUUM]. For 0 <= n <= 15 the scaling by 2^n is exact in binary64
+;; (an exponent shift of +-n, never overflowing or underflowing normal range).
+(defmacro ee-ftoi-form (x0 n0)
+  "single X0 * 2^N0 as a 32-bit signed integer, truncated toward zero, saturated"
+  (let ((x (gensym "X")) (n (gensym "N")))
+    `(let ((,x ,x0) (,n ,n0))
+       (wrap 32 (fcvt-to-int :f64 :rtz
+                             (if (ef-zero-p ,x)
+                                 (ash (ef-sign ,x) 63)
+                                 (logior (ash (ef-sign ,x) 63)
+                                         (ash (+ (ef-bexp ,x) 896 ,n) 52)
+                                         (ash (bit-field ,x 0 23) 29)))
+                             -2147483648 2147483647)))))
+
+(defmacro ee-itof-form (x0 n0)
+  "signed 32-bit integer X0 / 2^N0 as an EE single, truncated"
+  (let ((x (gensym "X")) (n (gensym "N")) (d (gensym "D")))
+    `(let* ((,x ,x0) (,n ,n0) (,d (int-to-f :f64 :rne (sext 32 ,x))))
+       (if (= ,x 0)
+           0
+           (logior (ash (bit-at ,d 63) 31)
+                   (ash (- (bit-field ,d 52 11) (+ 896 ,n)) 23)
+                   (bit-field ,d 29 23))))))
+
 (defun ee-ftoi (x n)
   (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (wrap 32 (fcvt-to-int :f64 :rtz (fmul :f64 :rne (ee-f64 x) (ash (+ 1023 n) 52)) -2147483648 2147483647)))
+  (ee-ftoi-form x n))
 
 (defun ee-itof (x n)
   (declare (type (unsigned-byte 32) x) (type (unsigned-byte 4) n))
-  (wrap 32 (ee-pack (fmul :f64 :rne (int-to-f :f64 :rne (sext 32 x)) (ash (- 1023 n) 52)))))
+  (ee-itof-form x n))
