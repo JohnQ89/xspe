@@ -176,7 +176,7 @@
                  (if (equal w cand-expr) (list cand-expr) (list w cand-expr))))
               ((eq kind :i64)
                (let ((s (static-split (simp cand-expr))))
-                 (if (equal s cand-expr) (list cand-expr) (list s cand-expr))))
+                 (if (or (equal s cand-expr) (static-test-of cand-expr)) (list s) (list s cand-expr))))
               (t (list cand-expr))))
           (cur-c best-c)
           (cur-p best-p)

@@ -608,9 +608,9 @@
           ((and (eq (car x) '+) (= (length x) 3) (> w 0) (<= w +simp-ldb-bits+)
                 (integerp (second x)) (= (ldb (byte w 0) (second x)) 0)) (strip-mod (third x) w))
           ((member (car x) '(+ - * logand logior logxor lognot))
-           (cons (car x) (mapcar (lambda (y) (strip-mod y w)) (cdr x))))
+           (keep-same x (cons (car x) (mapcar (lambda (y) (strip-mod y w)) (cdr x)))))
           ((and (eq (car x) 'ash) (or (and (integerp (third x)) (>= (third x) 0)) (uwidth (third x))))
-           (list 'ash (strip-mod (second x) w) (third x)))
+           (let ((a (strip-mod (second x) w))) (if (eq a (second x)) x (list 'ash a (third x)))))
           (t x)))
 
   (defvar *uwidth-leaf* nil
@@ -927,6 +927,14 @@
     "while a search runs, (entries): the lane maps' *UWIDTH-LEAF* functions made for SIMP, each
      (w params outer function)")
 
+  (defun simp-hcons-pair (tab)
+    (or (cdr (assoc tab (cdr *simp-memo*) :test #'eq))
+        (let ((pair (make-hcons))) (push (cons tab pair) (cdr *simp-memo*)) pair)))
+
+  (defun simp-drop-hcons (tab)
+    (let ((hc (and *simp-memo* (assoc tab (cdr *simp-memo*) :test #'eq))))
+      (when hc (hcons-clear (cdr hc)) (setf (cdr *simp-memo*) (remove tab (cdr *simp-memo*) :key #'car :test #'eq)))))
+
   (defun simp-memo-table ()
     "the EQ table of SIMP's answers in the active context (LRU)"
     (let* ((l *uwidth-leaf*) (f *field-widths*) (z *sized-forms*) (r *range-leaf*) (rf *range-facts*) (ctxs (car *simp-memo*))
@@ -935,7 +943,9 @@
                          ctxs)))
       (cond ((and hit (eq hit (car ctxs))) (cdr hit))
             (hit (setf (car *simp-memo*) (cons hit (remove hit ctxs :test #'eq))) (cdr hit))
-            (t (when (>= (length ctxs) 16) (clrhash (cdr (car (last ctxs)))) (setq ctxs (butlast ctxs)))
+            (t (when (>= (length ctxs) 16)
+                 (let ((old (cdr (car (last ctxs))))) (clrhash old) (simp-drop-hcons old))
+                 (setq ctxs (butlast ctxs)))
                (let ((tab (make-hash-table :test 'eq)))
                  (setf (car *simp-memo*) (cons (cons (list l f z r rf) tab) ctxs)) tab)))))
 
@@ -998,28 +1008,28 @@
 
   (defun simp (x)
     "X simplified (SIMP-1), kept in *SIMP-MEMO* with a global entry cap across all contexts"
-    (if (or (atom x) (null *simp-memo*)) (simp-1 x)
-        (let ((tab (simp-memo-table)))
+    (cond ((atom x) x) ((null *simp-memo*) (simp-1 x))
+          (t (let ((tab (simp-memo-table)))
           (multiple-value-bind (hit found) (gethash x tab)
             (if found hit
                 (let* ((val (simp-1 x)) (lim (min *memo-limit* 65536)) (ctxs (car *simp-memo*))
                        (total (loop for e in ctxs sum (hash-table-count (cdr e)))))
                   (when (>= total lim)
                     (loop while (and (>= total lim) (cdr ctxs)) for tail = (car (last ctxs))
-                          do (decf total (hash-table-count (cdr tail))) (clrhash (cdr tail)) (setq ctxs (butlast ctxs)))
+                          do (decf total (hash-table-count (cdr tail))) (clrhash (cdr tail)) (simp-drop-hcons (cdr tail))
+                             (setq ctxs (butlast ctxs)))
                     (setf (car *simp-memo*) ctxs)
-                    (when (>= total lim) (clrhash (cdr (car ctxs)))))
-                  (if (find tab ctxs :key #'cdr :test #'eq) (setf (gethash x tab) val) val)))))))
+                    (when (>= total lim) (clrhash (cdr (car ctxs))) (simp-drop-hcons (cdr (car ctxs)))))
+                  (if (find tab ctxs :key #'cdr :test #'eq) (setf (gethash x tab) val) val))))))))
 
   (defun simp-1 (x)
-    ;; a step an effort budget counts (core's EFFORT-CHECK)
-    (effort-check)
     (cond ((atom x) x)
           ((eq (car x) 'quote) x)
           ;; canonicalize VMAP lane lambdas (alpha-renamed in first-use order,
           ;; lane body wrapped to lane width W) so guest and host lane ops unify
           ((and (eq (car x) 'vmap) (integerp (second x)) (consp (third x))
                 (eq (car (third x)) 'lambda) (= (length (cddr (third x))) 1))
+           (effort-check)
            (let* ((w (second x)) (params (second (third x))) (old-args (cdddr x)) (old-body (third (third x)))
                   (args (mapcar #'simp old-args)) (ordered (vmap-param-order params old-body))
                   (canon-params (loop for i below (length ordered) collect (intern (format nil "%L~D" i) :isel)))
@@ -1032,7 +1042,12 @@
                                   renamed (list 'wrap w renamed)))))
              (if (and same-p (eq body old-body) (every #'eq reordered-args old-args))
                  x (list* 'vmap w (list 'lambda canon-params body) reordered-args))))
-          (t (let ((x (keep-same x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x)))))
+          (t (let* ((x (keep-same x (if (symbolp (car x)) (cons (car x) (mapcar #'simp (cdr x))) (mapcar #'simp x))))
+                    (pair (and *simp-memo* (symbolp (car x)) (null (cdr (last x))) (simp-hcons-pair (simp-memo-table))))
+                    (sk (and pair (hcons-key x pair))))
+               (when sk (multiple-value-bind (hit found) (gethash sk (car pair)) (when found (return-from simp-1 hit))))
+               (effort-check)
+               (let ((val
                (cond ;; constant-index lane access in bit-shift / dpb form so vector
                      ;; extract/insert tiles (pextrd, pinsrd, movd, movq) unify directly
                      ((and (eq (car x) 'lane-le) (integerp (second x)) (integerp (fourth x)))
@@ -1196,6 +1211,7 @@
                         (cond ((and (uwidth y) (<= (uwidth y) (second x))) y) ; cannot change y
                               ((and (consp y) (eq (car y) 'wrap) (integerp (second y)))
                                (list 'wrap (min (second x) (second y)) (third y)))
+                              ((eq y (third x)) x)
                               (t (list 'wrap (second x) y)))))
                      ;; a byte swap undone
                      ((and (eq (car x) 'bswap) (integerp (second x)) (consp (third x))
@@ -1207,7 +1223,9 @@
                       (simp (list 'sext (second x) (third (third x)))))
                      ;; core's identities as normal forms, where no rule above took X (src/core/rules.lisp)
                      ((identity-rewrite x) (simp (identity-rewrite x)))
-                     (t x))))))
+                     (t x))))
+                 (when sk (hcons-record sk val pair))
+                 val)))))
 
   (defun mask-and-not (x &optional w)
     "X with each (logandc2 Y C), C a constant, inside a (wrap W ...) as the mask (logand Y M), M the bits below

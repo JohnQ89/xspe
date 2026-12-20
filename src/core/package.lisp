@@ -215,6 +215,9 @@
     #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-bits #:lut3-expression
     #:tree-unfolds-past-p #:mentions-name-p #:bool-expr-p
     #:bitgather-flatten-logior #:bitgather-source #:bitgather-term #:bitgather-match
+    #:make-hcons #:hcons-key #:hcons-record #:hcons-clear
+    #:lognot-expr-p #:commute-pair-needed-p #:narrow-wrap-form #:wrap-mask-redundant-p
+    #:unwrap-wide-target #:funnel-shift-forms #:crc32-le-forms
     ;; memory and byte order (mem.lisp): docs/norm.md, topic 8
     #:*mem-layout* #:defmem #:find-mem #:mem #:set-mem #:ea #:mem-order
     #:host-ea #:host-ea-r4o28 #:host-mem-alias #:host-map-kind #:defmem-host-map

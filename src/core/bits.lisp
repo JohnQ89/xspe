@@ -1039,4 +1039,112 @@
                          (d `(wrap ,pw (ash ,p 1)))
                          (s (if (zerop r) d `(wrap ,pw (+ ,d ,r)))))
                     (push `(wrap ,ww (ash ,s ,(- ww))) out)))))))
+        (nreverse out))))
+
+  ;;; ---- shallow DAG hash-consing & pure expression normalizers ----------------------
+
+  (defun make-hcons ()
+    "A shallow expression hash-cons store: (hcons-equal-table . node-id-eq-table)."
+    (cons (make-hash-table :test 'equal) (make-hash-table :test 'eq)))
+
+  (defun hcons-clear (pair)
+    "Clear both tables of shallow hash-cons store PAIR."
+    (clrhash (car pair))
+    (clrhash (cdr pair)))
+
+  (defun hcons-key (expr pair)
+    "Shallow key for proper list EXPR using unique uninterned symbols for consp children, avoiding recursive EQUAL hashing on DAGs."
+    (let ((ids (cdr pair)))
+      (cons (car expr)
+            (mapcar (lambda (c)
+                      (if (consp c)
+                          (or (gethash c ids) (setf (gethash c ids) (make-symbol "N")))
+                          c))
+                    (cdr expr)))))
+
+  (defun hcons-record (key val pair)
+    "Record VAL under shallow KEY in PAIR, registering VAL's identity symbol when VAL is a cons."
+    (when (and (consp val) (not (gethash val (cdr pair))))
+      (setf (gethash val (cdr pair)) (make-symbol "N")))
+    (setf (gethash key (car pair)) val))
+
+  (defun lognot-expr-p (x static-fn)
+    "True when X is a non-static (lognot ...) or (wrap W (lognot ...))."
+    (and (consp x) (not (funcall static-fn x))
+         (or (eq (car x) 'lognot)
+             (and (eq (car x) 'wrap) (consp (third x)) (eq (car (third x)) 'lognot)))))
+
+  (defun commute-pair-needed-p (a b static-fn never-static asym-ops)
+    "True when commuting a binary associative-commutative form (op A B) can expose an asymmetric operand."
+    (or (lognot-expr-p a static-fn)
+        (lognot-expr-p b static-fn)
+        (and (consp a) (member (car a) never-static))
+        (and (funcall static-fn a) (not (funcall static-fn b)))
+        (and (consp b) (member (car b) asym-ops))))
+
+  (defun narrow-wrap-form (x w static-fn uwidth-fn &optional mask-int-p)
+    "Narrow expression X to W bits without double-wrapping an existing (wrap V ...)."
+    (cond ((and mask-int-p (integerp x)) (logand x (1- (ash 1 w))))
+          ((or (and static-fn (funcall static-fn x))
+               (let ((u (funcall uwidth-fn x))) (and u (<= u w))))
+           x)
+          ((and (consp x) (eq (car x) 'wrap) (integerp (second x)))
+           (if (<= (second x) w) x (list 'wrap w (third x))))
+          (t (list 'wrap w x))))
+
+  (defun wrap-mask-redundant-p (expr w)
+    "True when EXPR is a binary LOGAND with the all-ones W-bit mask (2^W - 1)."
+    (and (consp expr) (eq (car expr) 'logand) (= (length expr) 3)
+         (let ((m (1- (ash 1 w))))
+           (or (eql (second expr) m) (eql (third expr) m)))))
+
+  (defun unwrap-wide-target (raw w uwidth-fn)
+    "Unwrap (wrap V inner) when V > W and inner already fits in W bits."
+    (if (and (consp raw) (eq (car raw) 'wrap) (integerp (second raw)) (> (second raw) w)
+             (let ((u (funcall uwidth-fn (third raw)))) (and u (<= u w))))
+        (third raw)
+        raw))
+
+  (defun funnel-shift-forms (expr uwidth-fn range-fn)
+    "Rewrite a 128-bit rotate or shift by N < 64 into a 64-bit lane map only when the value exceeds 64 bits."
+    (flet ((small (n) (multiple-value-bind (lo hi) (funcall range-fn n) (and lo (>= lo 0) (<= hi 63) hi)))
+           (wide (x &optional (add 0)) (let ((u (funcall uwidth-fn x))) (and u (<= u 128) (> (+ u add) 64))))
+           (sub64 (k) (if (integerp k) (- 64 k) `(- 64 ,k))))
+      (cond ((and (eq (car expr) 'rotl) (eql (second expr) 128) (small (fourth expr)))
+             (let ((x (third expr)) (n (fourth expr)))
+               (list `(vmap 64 (lambda (a b) (logior (wrap 64 (ash a ,n)) (ash b (- ,(sub64 n))))) ,x (rotl 128 ,x 64)))))
+            ((and (eq (car expr) 'wrap) (eql (second expr) 128) (consp (third expr))
+                  (eq (car (third expr)) 'ash)
+                  (let ((hi (small (third (third expr))))) (and hi (wide (second (third expr)) hi))))
+             (let ((x (second (third expr))) (n (third (third expr))))
+               (list `(vmap 64 (lambda (a b) (logior (wrap 64 (ash a ,n)) (ash b (- ,(sub64 n))))) ,x (wrap 128 (ash ,x 64))))))
+            ((and (eq (car expr) 'ash) (wide (second expr)) (consp (third expr)) (eq (car (third expr)) '-)
+                  (= (length (third expr)) 2) (small (second (third expr))))
+             (let ((x (second expr)) (k (second (third expr))))
+               (list `(vmap 64 (lambda (a b) (logior (ash a (- ,k)) (wrap 64 (ash b ,(sub64 k))))) ,x (ash ,x -64))))))))
+
+  (defun crc32-le-forms (expr)
+    "Alternative forms for (crc32-le C V BITS POLY): explicit operand wraps and carryless Barrett reduction for IEEE 802.3."
+    (when (and (eq (car expr) 'crc32-le) (= (length expr) 5) (integerp (fourth expr)) (integerp (fifth expr)))
+      (let* ((c (second expr)) (v (third expr)) (bits (fourth expr)) (poly (fifth expr))
+             (cw (if (and (consp c) (eq (car c) 'wrap) (eql (second c) 32)) c `(wrap 32 ,c)))
+             (vw (if (or (>= bits 64) (and (consp v) (eq (car v) 'wrap) (eql (second v) bits)))
+                     v `(wrap ,bits ,v)))
+             (out nil))
+        (unless (and (equal cw c) (equal vw v)) (push `(crc32-le ,cw ,vw ,bits ,poly) out))
+        (when (and (= poly #xEDB88320) (member bits '(8 16 32 64)))
+          (let* ((mask (1- (ash 1 bits)))
+                 (inv (logand #xb4e5b025f7011641 mask))
+                 (m (cond ((= bits 64) `(logxor (wrap 32 ,c) (wrap 64 ,v)))
+                          ((= bits 32) `(wrap 32 (logxor (wrap 32 ,c) (wrap 32 ,v))))
+                          (t `(logand (logxor (wrap 32 ,c) ,v) ,mask))))
+                 (q (if (= bits 64)
+                        `(wrap 64 (clmul 64 (wrap 64 ,m) ,inv))
+                        `(logand (wrap 64 (clmul 64 (wrap 64 ,m) ,inv)) ,mask)))
+                 (p `(clmul 64 (wrap 64 ,q) #x1db710641)))
+            (if (= bits 64)
+                (push `(wrap 32 (wrap 128 (ash ,p -64))) out)
+                (push `(wrap 32 (logxor (wrap 32 (wrap 128 (ash ,p ,(- bits))))
+                                        (ash (wrap 32 ,c) ,(- bits))))
+                      out))))
         (nreverse out)))))
