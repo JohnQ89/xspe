@@ -38,7 +38,7 @@ program 36: pairs 60, cycles 84, stalls 21 same
 program 37: pairs 41, cycles 66, stalls 22 same
 program 38: pairs 25, cycles 55, stalls 11 same
 program 39: pairs 51, cycles 100, stalls 30 same
-blocks 120, pairs 1437, run 190, the slow way 78, stepped 0; uppers as their plans 700, lowers as theirs 705
+blocks 120, pairs 1437, run 190, the slow way 78, stepped 0; uppers as their plans 1053, lowers as theirs 672
 program 0: pairs 55, cycles 59, stalls 1 same
 program 1: pairs 42, cycles 63, stalls 18 same
 program 2: pairs 31, cycles 40, stalls 6 same

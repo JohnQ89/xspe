@@ -196,29 +196,37 @@
                                collect (if (= sh 0) bit `(ash ,bit ,sh))))))))
 
 ;; dest's lanes of N, the others of O (dest's bit 3 - l is lane l)
-(defmacro vu-dest-merge (n o)
+(defmacro vu-dest-merge (n o &optional (mask 'dest))
   (let ((nv (gensym "N")) (ov (gensym "O")) (l (gensym "L")))
     `(let ((,nv ,n) (,ov ,o))
-       (vlanes-le 32 4 (,l) (if (= (ldb (byte 1 (- 3 ,l)) dest) 1) (lane-le 32 ,nv ,l) (lane-le 32 ,ov ,l))))))
+       (vlanes-le 32 4 (,l) (if (= (ldb (byte 1 (- 3 ,l)) ,mask) 1) (lane-le 32 ,nv ,l) (lane-le 32 ,ov ,l))))))
 
 (defmacro vu-fmac (kind op src)
   (let ((to (if (eq kind :acc) '(reg acc) '(vfv fd)))
-        (acc-p (member op '(madd msub))))
+        (acc-p (member op '(madd msub)))
+        (opm (eq src :opm))
+        (mask (if (eq src :opm) 14 'dest)))
     (flet ((lanes (form)
-             `(vmap 32 (lambda (a b ,@(and acc-p '(c))) ,form) fs-v src-v ,@(and acc-p '((reg acc))))))
+             `(vmap 32 (lambda (a b ,@(and acc-p '(c))) ,form) fs-v src-v ,@(and acc-p '((reg acc)))))
+           (swiz (v i0 i1 i2 i3)
+             (let ((s (gensym "V")))
+               `(let ((,s ,v))
+                  (logior (lane-le 32 ,s ,i0) (ash (lane-le 32 ,s ,i1) 32)
+                          (ash (lane-le 32 ,s ,i2) 64) (ash (lane-le 32 ,s ,i3) 96))))))
       ;; the value's map and the packed flags' map bound one after another over the same operands: ctil
       ;; lowers them lane by lane, the exact double they test bound once in each lane (its LET* rewrite
       ;; of lane maps)
-      `(let ((fs-v (vfv fs)) (src-v ,(vu-srcv src)))
+      `(let ((fs-v ,(if opm (swiz '(vfv fs) 1 2 0 3) '(vfv fs)))
+             (src-v ,(if opm (swiz '(vfv ft) 2 0 1 3) (vu-srcv src))))
          (let* ((v ,(lanes (vu-op-value op 'a 'b 'c)))
                 (fl ,(lanes (vu-op-flags op 'a 'b 'c)))
-                (m (logand (logior dest (ash dest 4) (ash dest 8) (ash dest 12))
+                (m (logand (logior ,mask (ash ,mask 4) (ash ,mask 8) (ash ,mask 12))
                            (logior ,@(loop for k below 4
                                            append (loop for l below 4
                                                         for pos = (+ (* 4 k) (- 3 l))
                                                         for bit = `(bit-at (lane-le 32 fl ,l) ,(+ (* 8 k) 7))
                                                         collect (if (= pos 0) bit `(ash ,bit ,pos))))))))
-           (let ((r (vu-dest-merge v ,to))
+           (let ((r (vu-dest-merge v ,to ,mask))
                  (g0 (logand m #x000F)) (g1 (logand m #x00F0))
                  (g2 (logand m #x0F00)) (g3 (logand m #xF000)))
              ,(if (eq kind :acc) '(set-reg acc r) '(set-vfv fd r))
@@ -277,12 +285,8 @@
   (vu-vmap fd (lambda (a b) (isa.mips::ee-fmax-form a b)) (vfv fs) (vfv ft)))
 (defupper sub "fd:5 101100" (:asm "sub" dest fd fs ft) (vu-fmac :fd sub :ft))
 (defupper msub "fd:5 101101" (:asm "msub" dest fd fs ft) (vu-fmac :fd msub :ft))
-(defupper opmsub "fd:5 101110" (:asm "opmsub" fd fs ft)
-  ;; fd.x <- ACC.x - fs.y ft.z, fd.y <- ACC.y - fs.z ft.x, fd.z <- ACC.z - fs.x ft.y
-  (let ((r0 (vu-madd (vacc 0) (vf fs 1) (vf ft 2) t)) (r1 (vu-madd (vacc 1) (vf fs 2) (vf ft 0) t))
-        (r2 (vu-madd (vacc 2) (vf fs 0) (vf ft 1) t)))
-    (set-vf fd 0 r0) (set-vf fd 1 r1) (set-vf fd 2 r2)
-    (vu-set-mac (logior (lane-mac r0 0) (lane-mac r1 1) (lane-mac r2 2)))))
+;; fd.x <- ACC.x - fs.y ft.z, fd.y <- ACC.y - fs.z ft.x, fd.z <- ACC.z - fs.x ft.y
+(defupper opmsub "fd:5 101110" (:asm "opmsub" fd fs ft) (vu-fmac :fd msub :opm))
 (defupper mini "fd:5 101111" (:asm "mini" dest fd fs ft)
   (vu-vmap fd (lambda (a b) (isa.mips::ee-fmin-form a b)) (vfv fs) (vfv ft)))
 
@@ -330,11 +334,7 @@
 (defupper suba "01011 111100" (:asm "suba" dest fs ft) (vu-fmac :acc sub :ft))
 (defupper msuba "01011 111101" (:asm "msuba" dest fs ft) (vu-fmac :acc msub :ft))
 ;; OPMULA: ACC.x <- fs.y ft.z, ACC.y <- fs.z ft.x, ACC.z <- fs.x ft.y
-(defupper opmula "01011 111110" (:asm "opmula" fs ft)
-  (let ((r0 (isa.mips::ee-fmul (vf fs 1) (vf ft 2))) (r1 (isa.mips::ee-fmul (vf fs 2) (vf ft 0)))
-        (r2 (isa.mips::ee-fmul (vf fs 0) (vf ft 1))))
-    (set-vacc 0 r0) (set-vacc 1 r1) (set-vacc 2 r2)
-    (vu-set-mac (logior (lane-mac r0 0) (lane-mac r1 1) (lane-mac r2 2)))))
+(defupper opmula "01011 111110" (:asm "opmula" fs ft) (vu-fmac :acc mul :opm))
 (defupper nop "01011 111111" (:asm "nop"))
 
 (defun vu-upper-illegal (cpu insn)

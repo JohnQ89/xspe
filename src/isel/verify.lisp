@@ -99,20 +99,23 @@
     "for each node of PLAN whose tile traps itself (its :traps, each 1 where it traps: x86's DIV), those
      conditions or'ed over what the node's operands compute (PLAN-EXPR); a node under a static choice as
      if the choice took it"
-    (let ((tiles (host-plan-tiles host)) (operand (host-entry host :operand)) (out nil))
-      (labels ((walk (p)
-                 (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
-                       ((eq (car p) :static) (walk (third p)) (walk (fourth p)))
-                       (t
-                        (let ((tile (find (second p) tiles :key (lambda (x) (getf x :op)) :test #'equal)))
-                          (when (and tile (getf tile :traps))
-                            (push `(let ,(loop for prm in (getf tile :params) for k in (fourth p) for c in (cddddr p)
-                                               collect (list prm (funcall operand k (plan-expr c tiles operand))))
-                                     (logior ,@(getf tile :traps)))
-                                  out)))
-                        (mapc #'walk (cddddr p))))))
-        (walk plan)
-        (nreverse out))))
+    (let* ((tiles (host-plan-tiles host))
+           (traps (remove-if-not (lambda (x) (getf x :traps)) tiles))
+           (operand (host-entry host :operand)) (seen (make-hash-table :test 'eq)) (out nil))
+      (when traps
+        (labels ((walk (p)
+                   (cond ((or (null p) (member (car p) '(:leaf :call)) (gethash p seen)) nil)
+                         ((eq (car p) :static) (setf (gethash p seen) t) (walk (third p)) (walk (fourth p)))
+                         (t (setf (gethash p seen) t)
+                            (let ((tile (find (second p) traps :key (lambda (x) (getf x :op)) :test #'equal)))
+                              (when tile
+                                (push `(let ,(loop for prm in (getf tile :params) for k in (fourth p) for c in (cddddr p)
+                                                   collect (list prm (funcall operand k (plan-expr c tiles operand))))
+                                         (logior ,@(getf tile :traps)))
+                                      out)))
+                            (mapc #'walk (cddddr p))))))
+          (walk plan)))
+      (nreverse out)))
 
   (defun prove-call-target (target guest plan)
     "Verify a :call target against its DEFCALL declaration and side-effect summary."

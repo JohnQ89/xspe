@@ -187,6 +187,9 @@
           ((eq (car test) 'and) (and truth (loop for c in (cdr test) append (test-ranges c t))))
           ((eq (car test) 'or) (and (not truth) (loop for c in (cdr test) append (test-ranges c nil))))
           ((eq (car test) 'not) (test-ranges (second test) (not truth)))
+          ((and (eq (car test) '=) (= (length test) 3) (member (third test) '(0 1))
+                (consp (second test)) (eq (car (second test)) 'b2i) (= (length (second test)) 2))
+           (test-ranges (second (second test)) (if (eql (third test) 1) truth (not truth))))
           ((and (member (car test) '(> < >= <= =)) (= (length test) 3))
            (destructuring-bind (op a b) test
              ;; the constant on the right; with it on the left the comparison reads the other way

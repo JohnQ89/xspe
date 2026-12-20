@@ -314,19 +314,52 @@
 
   (defun let-inline (x)
     "X with each LET and LET* of it replaced by its body, the bound values
-     substituted in (side-effect-free expressions; leading DECLAREs skipped)"
-    (cond ((atom x) x)
-          ((eq (car x) 'quote) x)
-          ((and (member (car x) '(let let*)) (listp (second x))
-                (let ((forms (remove-if (lambda (f) (and (consp f) (eq (car f) 'declare))) (cddr x))))
-                  (= (length forms) 1)))
-           (let ((body (first (remove-if (lambda (f) (and (consp f) (eq (car f) 'declare))) (cddr x))))
-                 (env nil))
-             (dolist (b (second x))
-               (let ((name (if (consp b) (first b) b)) (val (if (consp b) (let-inline (second b)) nil)))
-                 (push (cons name (if (eq (car x) 'let*) (sublis env val) val)) env)))
-             (let-inline (sublis env body))))
-          (t (cons (let-inline (car x)) (mapcar #'let-inline (cdr x))))))
+     substituted in (side-effect-free expressions; leading DECLAREs skipped),
+     preserving DAG sharing"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (e env)
+                 (cond ((atom e) (if env (let ((p (assoc e env))) (if p (cdr p) e)) e))
+                       ((eq (car e) 'quote) e)
+                       ((and (null env) (nth-value 1 (gethash e memo))) (gethash e memo))
+                       (t (let ((res
+                                  (if (and (member (car e) '(let let*)) (listp (second e))
+                                           (let ((forms (remove-if (lambda (f) (and (consp f) (eq (car f) 'declare))) (cddr e))))
+                                             (= (length forms) 1)))
+                                      (let ((body (first (remove-if (lambda (f) (and (consp f) (eq (car f) 'declare))) (cddr e))))
+                                            (e2 env) (star (eq (car e) 'let*)))
+                                        (dolist (b (second e))
+                                          (let ((name (if (consp b) (first b) b))
+                                                (val (if (consp b) (walk (second b) (if star e2 env)) nil)))
+                                            (push (cons name val) e2)))
+                                        (walk body e2))
+                                      (let ((a (walk (car e) env)) (d (mapcar (lambda (y) (walk y env)) (cdr e))))
+                                        (if (and (eq a (car e)) (every #'eq d (cdr e))) e (cons a d))))))
+                            (when (null env) (setf (gethash e memo) res))
+                            res)))))
+        (walk x nil))))
+
+  (defun plan-node-id (plan eq-ids struct-ids counter)
+    "Canonical integer ID for PLAN in EQ-IDS/STRUCT-IDS (O(1) amortized; COUNTER is (count))."
+    (labels ((pid (p)
+               (cond ((atom p) p)
+                     ((gethash p eq-ids))
+                     (t (let ((sk (cond ((member (car p) '(:leaf :call)) p)
+                                        ((eq (car p) :static) (list :static (second p) (pid (third p)) (pid (fourth p))))
+                                        (t (list* (second p) (third p) (fourth p) (mapcar #'pid (cddddr p)))))))
+                          (setf (gethash p eq-ids)
+                                (or (gethash sk struct-ids) (setf (gethash sk struct-ids) (incf (car counter))))))))))
+      (pid plan)))
+
+  (defun vmap-param-order (params body)
+    "PARAMS ordered by their first appearance in BODY (unused params last), walking a DAG once."
+    (let ((seen nil) (visited (make-hash-table :test 'eq)))
+      (labels ((walk (x)
+                 (cond ((member x params) (pushnew x seen))
+                       ((and (consp x) (not (eq (car x) 'quote)) (not (gethash x visited)))
+                        (setf (gethash x visited) t) (mapc #'walk x)))))
+        (walk body))
+      (let ((used (nreverse seen)))
+        (append used (remove-if (lambda (p) (member p used)) params)))))
 
   (defun mentions-form-p (x form)
     "does X hold FORM (EQUAL)?"

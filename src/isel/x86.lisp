@@ -422,9 +422,10 @@
     "TRAP, an instruction's trap conditions or'ed (front.lisp, (:trap)), or'ed with x86's own where its
      EFFECTS ((target . expr) ...) divide a 64-bit signed value: -2^63 by -1, whose quotient IDIV r/m64
      cannot hold (above); the interpreter computes it there"
-    (let ((conds nil))
+    (let ((conds nil) (visited (make-hash-table :test 'eq)))
       (labels ((walk (x)
-                 (when (consp x)
+                 (when (and (consp x) (not (gethash x visited)))
+                   (setf (gethash x visited) t)
                    (when (and (member (car x) '(truncate rem)) (= (length x) 3)
                               (consp (second x)) (eq (car (second x)) 'sext) (eql (second (second x)) 64)
                               (consp (third x)) (eq (car (third x)) 'sext) (eql (second (third x)) 64))
@@ -1075,7 +1076,7 @@
             ((lower (p k)
                (cond ((and seen (x86-pool-leaf-p p k))
                       ;; a pool constant is loaded once however many forms read it, as the emitter shares it
-                      (let ((key (cons k p)))
+                      (let ((key (cons k (gethash p (second copy-reads)))))
                         (multiple-value-bind (hit found) (gethash key seen)
                           (if found
                               hit
@@ -1091,8 +1092,8 @@
                       (let ((mark added))
                         (prog1 (lower-1 p k)
                           (loop until (eq added mark) do (remhash (pop added) seen)))))
-                     ((not (member k '(:i64 :v128 :k64))) (lower-1 p k))
-                     (t (let ((key (cons k p)))
+                     ((not (member k '(:i64 :v128 :k64 :lane8 :lane16 :lane32 :lane64))) (lower-1 p k))
+                     (t (let ((key (cons k (gethash p (second copy-reads)))))
                           (multiple-value-bind (hit found) (gethash key seen)
                             (if found
                                 hit
@@ -1359,26 +1360,25 @@
     (let ((memo *x86-plan-costs*) (cm (isa.x86::x86-cost-memo)))
       (unless (and memo (eq (first memo) isa.x86::*x86-form-list*) (eq (second memo) cm)
                    (eq (fourth memo) *plan-cost-scope*))
-        (setq memo (setq *x86-plan-costs* (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal)
-                                                *plan-cost-scope*))))
-      (let ((tab (third memo))
-            (key (list plan kind (find-cost-model model) *x86-domain-bypass-cycles* *x86-plan-registers*
-                       *held-leaves*)))
-        (multiple-value-bind (hit found) (gethash key tab)
-          (if found
-              (progn (dolist (note (cdr hit))
-                       (x86-mca-note-fallback (first note) (second note) (cddr note)))
-                     (car hit))
-              (let* ((cell (list nil))
-                     (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
-                              (x86-plan-cost-1 plan kind model))))
-                ;; Bound retained candidate plan trees so single-process searches across
-                ;; many instructions do not exhaust CTIL_MAX_CONS: a new scope (the next
-                ;; instruction) starts the memo again, and so does a full one
-                (when (>= (hash-table-count tab) +x86-plan-memo-entries+)
-                  (setq tab (setf (car (cddr memo)) (make-hash-table :test 'equal))))
-                (setf (gethash key tab) (cons price (reverse (car cell))))
-                price))))))
+        (setq memo (setq *x86-plan-costs*
+                         (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal) *plan-cost-scope*
+                               (make-hash-table :test 'eq) (make-hash-table :test 'equal) (list 0)))))
+      (let* ((tab (third memo)) (eq-ids (fifth memo)) (s-ids (sixth memo)) (nxt (seventh memo)))
+        (when (>= (hash-table-count eq-ids) (* 4 +x86-plan-memo-entries+)) (clrhash eq-ids))
+        (let ((key (list (core:plan-node-id plan eq-ids s-ids nxt) kind (find-cost-model model)
+                         *x86-domain-bypass-cycles* *x86-plan-registers* *held-leaves*)))
+          (multiple-value-bind (hit found) (gethash key tab)
+            (if found
+                (progn (dolist (note (cdr hit))
+                         (x86-mca-note-fallback (first note) (second note) (cddr note)))
+                       (car hit))
+                (let* ((cell (list nil))
+                       (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
+                                (x86-plan-cost-1 plan kind model))))
+                  (when (>= (hash-table-count tab) +x86-plan-memo-entries+)
+                    (clrhash tab) (clrhash s-ids) (clrhash eq-ids))
+                  (setf (gethash key tab) (cons price (reverse (car cell))))
+                  price)))))))
 
   (defvar *x86-plan-node-sums* nil
     "(key penalties bypasses): X86-PLAN-EVEX-PENALTY's and X86-PLAN-BYPASS's sum of each plan node (EQ)
@@ -1432,27 +1432,25 @@
     "(form-list cost-memo table scope): X86-PLAN-BLOCK-UNITS' answers by X86-PLAN-BLOCK-KEY in one
      *PLAN-COST-SCOPE*, each with the fallbacks its lowering noted (fm's search: 18659 prices, 1978 blocks)")
 
-  (defun x86-plan-block-key (plan)
-    "PLAN as its lowering for MCA reads it: a form by what the simulated block takes of it (its MCA entry,
-     the class of what it writes, whether a copy of what it writes over comes first: X86-VEC-COPY-P, which
-     the plan's other reads decide), so that forms the model prices alike (an instruction's VEX and EVEX
-     encodings, which the cover tries one after the other) give one key; a form MCA cannot price (its name
-     is noted), a static choice (its branch is chosen by the whole price) and what is no form, as they are"
+  (defun x86-plan-block-key (plan bnodes bnext)
+    "Hash-consed integer ID of PLAN as its lowering for MCA reads it (O(DAG), bounded conses)."
     (multiple-value-bind (reads ids) (x86-plan-reads (list plan))
-      (let ((memo (make-hash-table :test 'eq)))
+      (let ((memo (make-hash-table :test 'eql)))
         (labels ((key (p)
-                   (cond ((or (atom p) (member (car p) '(:leaf :call :static))) p)
-                         (t (multiple-value-bind (hit found) (gethash p memo)
-                              (if found
-                                  hit
-                                  (setf (gethash p memo)
-                                        (let* ((op (second p))
-                                               (e (and (symbolp op) (x86-mca-form-entry op))))
-                                          (list* :op (if e
-                                                         (list :block e (x86-mca-result-class op)
-                                                               (and (x86-vec-copy-p p reads ids) t))
-                                                         op)
-                                                 (third p) (fourth p) (mapcar #'key (cddddr p)))))))))))
+                   (cond ((or (atom p) (member (car p) '(:leaf :call))) p)
+                         (t (let ((pid (gethash p ids)))
+                              (or (gethash pid memo)
+                                  (let ((node (if (eq (car p) :static)
+                                                  (list :static (second p) (key (third p)) (key (fourth p)))
+                                                  (let* ((op (second p))
+                                                         (e (and (symbolp op) (x86-mca-form-entry op))))
+                                                    (list* (if e
+                                                               (list :block e (x86-mca-result-class op)
+                                                                     (and (x86-vec-copy-p p reads ids) t))
+                                                               op)
+                                                           (third p) (fourth p) (mapcar #'key (cddddr p)))))))
+                                    (setf (gethash pid memo)
+                                          (or (gethash node bnodes) (setf (gethash node bnodes) (incf (car bnext))))))))))))
           (key plan)))))
 
   (defun x86-plan-block-units (plan kind model)
@@ -1461,29 +1459,30 @@
     (let ((memo *x86-plan-blocks*) (cm (isa.x86::x86-cost-memo)))
       (unless (and memo (eq (first memo) isa.x86::*x86-form-list*) (eq (second memo) cm)
                    (eq (fourth memo) *plan-cost-scope*))
-        (setq memo (setq *x86-plan-blocks* (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal)
-                                                 *plan-cost-scope*))))
-      (let* ((tab (third memo))
-             (key (list (x86-plan-block-key plan) kind (find-cost-model model) *x86-plan-registers*
-                        *held-leaves*)))
-        (multiple-value-bind (hit found) (gethash key tab)
-          (if found
-              (destructuring-bind (units extra . notes) hit
-                (dolist (note notes) (x86-mca-note-fallback (first note) (second note) (cddr note)))
-                (values units extra))
-              (let ((cell (list nil)) (units nil) (extra 0))
-                (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
-                  (multiple-value-bind (insns ex) (x86-plan-lower-mca plan kind model)
-                    (setq extra ex)
-                    (when insns
-                      (let* ((um (x86-model-mca model))
-                             (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns
-                                              *x86-plan-registers*)))
-                        (setq units (mca-cost-units (first r) (second r) (fifth r)))))))
-                (when (>= (hash-table-count tab) +x86-plan-memo-entries+)
-                  (setq tab (setf (car (cddr memo)) (make-hash-table :test 'equal))))
-                (setf (gethash key tab) (list* units extra (reverse (car cell))))
-                (values units extra)))))))
+        (setq memo (setq *x86-plan-blocks*
+                         (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal) *plan-cost-scope*
+                               (make-hash-table :test 'equal) (list 0)))))
+      (let* ((tab (third memo)) (bnodes (fifth memo)) (bnext (sixth memo)))
+        (when (>= (hash-table-count bnodes) +x86-plan-memo-entries+) (clrhash tab) (clrhash bnodes))
+        (let ((key (list (x86-plan-block-key plan bnodes bnext) kind (find-cost-model model)
+                         *x86-plan-registers* *held-leaves*)))
+          (multiple-value-bind (hit found) (gethash key tab)
+            (if found
+                (destructuring-bind (units extra . notes) hit
+                  (dolist (note notes) (x86-mca-note-fallback (first note) (second note) (cddr note)))
+                  (values units extra))
+                (let ((cell (list nil)) (units nil) (extra 0))
+                  (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
+                    (multiple-value-bind (insns ex) (x86-plan-lower-mca plan kind model)
+                      (setq extra ex)
+                      (when insns
+                        (let* ((um (x86-model-mca model))
+                               (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns
+                                                *x86-plan-registers*)))
+                          (setq units (mca-cost-units (first r) (second r) (fifth r)))))))
+                  (when (>= (hash-table-count tab) +x86-plan-memo-entries+) (clrhash tab) (clrhash bnodes))
+                  (setf (gethash key tab) (list* units extra (reverse (car cell))))
+                  (values units extra))))))))
 
   (defun x86-plan-bypass (plan)
     "the bypass cycles X86-COST-OF charges PLAN's float-domain forms among

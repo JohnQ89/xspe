@@ -702,9 +702,13 @@
           ((and (eq (car x) 'ash) (consp (third x)) (eq (car (third x)) '-) (= (length (third x)) 2)
                 (uwidth (second (third x))))
            (uwidth (second x)))
-          ;; a choice: the wider of its two values
+          ;; a choice: the wider of its two values (using branch test-ranges)
           ((and (eq (car x) 'if) (= (length x) 4))
-           (let ((a (uwidth (third x))) (b (uwidth (fourth x)))) (and a b (max a b))))
+           (flet ((bw (br truth)
+                    (let ((fs (test-ranges (second x) truth)))
+                      (if fs (let ((*range-facts* (append fs *range-facts*))) (uwidth br))
+                          (uwidth br)))))
+             (let ((a (bw (third x) t)) (b (bw (fourth x) nil))) (and a b (max a b)))))
           ;; an exact sum or difference that is never negative: the width of its largest value
           ;; (CONST-RANGE: a field's size, a count of leading zeros, constants)
           ((member (car x) '(+ -))
@@ -768,16 +772,6 @@
                                             collect (+ (* 8 (- (floor n 8) 1 (floor i 8))) (mod i 8)))))
                      `(bswap ,n ,leaf))
                     (t nil))))))))
-
-  (defun vmap-param-order (params body)
-    "PARAMS ordered by their first appearance in BODY (unused params last)"
-    (let ((seen nil))
-      (labels ((walk (x)
-                 (cond ((member x params) (pushnew x seen))
-                       ((and (consp x) (not (eq (car x) 'quote))) (mapc #'walk x)))))
-        (walk body))
-      (let ((used (nreverse seen)))
-        (append used (remove-if (lambda (p) (member p used)) params)))))
 
   (defun dpb-drop-dead-base (x w)
     "when X is a chain of constant-byte DPBs covering every bit in [0, W),
@@ -1031,7 +1025,7 @@
                 (eq (car (third x)) 'lambda) (= (length (cddr (third x))) 1))
            (effort-check)
            (let* ((w (second x)) (params (second (third x))) (old-args (cdddr x)) (old-body (third (third x)))
-                  (args (mapcar #'simp old-args)) (ordered (vmap-param-order params old-body))
+                  (args (mapcar #'simp old-args)) (ordered (core:vmap-param-order params old-body))
                   (canon-params (loop for i below (length ordered) collect (intern (format nil "%L~D" i) :isel)))
                   (same-p (equal params canon-params))
                   (reordered-args (if (equal ordered params) args
