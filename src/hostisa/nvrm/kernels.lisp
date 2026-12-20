@@ -1,4 +1,4 @@
-;;;; kernels.lisp - OS-independent SM86/SM89 SASS emitters, compute kernels and QMD v3.00 ref simulator.
+;;;; kernels.lisp - OS-independent SM75/SM86/SM89 SASS emitters, compute kernels and QMD v3.00 ref simulator.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Shared across host OS transports (Windows WDDM src/hostisa/d3dkmt/nv.lisp and Linux /dev/nvidia*
@@ -6,10 +6,31 @@
 
 (in-package :hostisa.nvrm)
 
-;;; ---- Compile-time generator for SM86/SM89 instruction emitters and compute kernels ------------------
+;;; ---- Compile-time generator for SM75/SM86/SM89 instruction emitters and compute kernels ------------------
+
+(defvar *nvrm-sass-sm* 89 "the SM the kernel builders encode for: the presenter sets it to the device's")
+(declaim (type u32 *nvrm-sass-sm*))
+
+(defun nvrm-sass-strong-sys (sm)
+  "The memory-order field [80:77] of a global LDG/STG/ATOMG/RED, MemOrder::Strong(System), on SM: before SM80
+scope [78:77] = 3 (System) and order [80:79] = 2 (Strong), #xB; from SM80 one 4-bit code #xA ([MESATU]
+sm70_encode.rs set_mem_order). The rest of the 128-bit encoding of these kernels' instructions is the same
+from SM75 to SM89."
+  (declare (type u32 sm))
+  (if (< sm 80) #xB #xA))
+
+(defun nvrm-sass-sm89-op-runs-p (sm op)
+  "1 when an SM89 instruction of 12-bit opcode OP means on SM what it means on SM89, else 0. Global ATOMG
+(#x9A8), ATOMG.NOU (#x3A8) and RED (#x98E) as src/isa/nvsass/gen/sm89-enc.lisp encodes them (the GRVSM89
+kernels) leave the memory-order field [80:77] 0, which from SM80 is .WEAK. Before SM80 that field is scope
+[78:77] and order [80:79] ([MESATU] sm70_encode.rs set_mem_order), so 0 is CTA scope with order .CONSTANT,
+which an atomic does not take: on the RTX 2080 (sm75) such an atomic did nothing, and the same kernel with
+#xA there ran. The GRVSM89 encodings leave [80:77] unnamed, so the kit cannot write the SM75 code yet."
+  (declare (type u32 sm op))
+  (if (and (< sm 80) (or (= op #x9A8) (= op #x3A8) (= op #x98E))) 0 1))
 
 (defmacro define-nvrm-sm89-builders (prefix get32 set32)
-  "Emit <PREFIX>-* SM86/SM89 instruction encoders and 8 pre-built compute kernels in *PACKAGE* over GET32/SET32."
+  "Emit <PREFIX>-* SM75/SM86/SM89 instruction encoders and 8 pre-built compute kernels in *PACKAGE* over GET32/SET32."
   (flet ((s (suffix)
            (intern (concatenate 'string (string-upcase (string prefix)) "-" (string-upcase suffix)) *package*)))
     (let ((set-bits (s "SET-BITS"))
@@ -189,7 +210,7 @@
            (,set-bits arg-off 40 63 (wrap 64 offset))
            (,set-bits arg-off 72 72 1)                              ; 64-bit uniform addr flag
            (,set-bits arg-off 73 75 (wrap 64 kind))
-           (,set-bits arg-off 77 80 #xA)                            ; MemOrder::Strong(System)
+           (,set-bits arg-off 77 80 (wrap 64 (nvrm-sass-strong-sys *nvrm-sass-sm*))) ; MemOrder::Strong(System)
            (,set-bits arg-off 84 86 1)                              ; MemEvictionPriority::Normal
            (,set-bits arg-off 90 90 1)                              ; 64-bit global EA
            (,set-bits arg-off 91 91 1)                              ; UGPR-enabled form on SM73+

@@ -194,6 +194,7 @@
 (defvar *nvrm-ref-version* "620.85.02")
 (defvar *nvrm-ref-gpu-id* #x2600)
 (defvar *nvrm-ref-fb-size* #x200000000)
+(defvar *nvrm-ref-ram-kib* #x800000 "NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE answer: 8 GiB of VRAM")
 (defvar *nvrm-ref-arg* (make-array +nvrm-ref-arg-bytes+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *nvrm-ref-errno* 0)
 (defvar *nvrm-ref-ns* 1000000000)
@@ -228,7 +229,7 @@
 
 (defun nvrm-ref-enable (&key (vendor #x10DE) (device #x2489) (arch #x0170) (impl #x04)
                              (rev #xA1) (subrev 1) (version "620.85.02")
-                             (gpu-id #x2600) (fb-size #x200000000))
+                             (gpu-id #x2600) (fb-size #x200000000) (ram-kib #x800000))
   "Enable the evaluated Linux NVRM reference kernel for the given GPU identity."
   (setq *nvrm-ref-mode* :linux
         *nvrm-ref-vendor* vendor
@@ -240,6 +241,7 @@
         *nvrm-ref-version* version
         *nvrm-ref-gpu-id* gpu-id
         *nvrm-ref-fb-size* fb-size
+        *nvrm-ref-ram-kib* ram-kib
         *nvrm-ref-errno* 0
         *nvrm-ref-ctl-fd* -1
         *nvrm-ref-dev-fd* -1
@@ -408,6 +410,11 @@
           (nvrm-ref-set (+ poff (nvrm-off "nv_rm_mc_arch_info" "implementation")) 4 *nvrm-ref-impl*)
           (nvrm-ref-set (+ poff (nvrm-off "nv_rm_mc_arch_info" "revision")) 4 *nvrm-ref-rev*)
           (nvrm-ref-set (+ poff (nvrm-off "nv_rm_mc_arch_info" "sub_revision")) 1 *nvrm-ref-subrev*))
+         ((and poff (= cmd (nvrm-const "NV2080_CTRL_CMD_FB_GET_INFO_V2")))
+          (let ((lst (+ poff (nvrm-off "nv2080_ctrl_fb_get_info_v2_params" "fb_info_list"))))
+            (dotimes (i (nvrm-ref-get poff 4))
+              (when (= (nvrm-ref-get (+ lst (* i 8)) 4) (nvrm-const "NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE"))
+                (nvrm-ref-set (+ lst (* i 8) 4) 4 *nvrm-ref-ram-kib*)))))
          ((or (= cmd (nvrm-const "NVA06C_CTRL_CMD_GPFIFO_SCHEDULE"))
               (= cmd (nvrm-const "NVA06F_CTRL_CMD_GPFIFO_SCHEDULE")))
           nil)
@@ -570,7 +577,8 @@
   (vendor-id 0 :type u32)
   (device-id 0 :type u32)
   (gpu-id 0 :type u32)
-  (fb-size 0 :type u64)
+  (fb-size 0 :type u64)                 ; nv_ioctl_card_info.fb_size: the BAR1 aperture, not the VRAM
+  (vram-kib 0 :type u64)                ; NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE (nvrm-linux-rm-get-vram)
   (ver-reply 0 :type u32)
   (rm-client 0 :type u32)
   (hdevice 0 :type u32)
@@ -812,37 +820,48 @@
                 (nvrml-compute-class n) (nvrm-compute-class-for-sm sm))))
       st)))
 
-;;; ---- Argument-block QMD v3.00 & pushbuffer wrappers (zero duplication with qmd3.lisp/rm.lisp) -------
+(defun nvrm-linux-rm-get-vram (n hsubdev)
+  "Query NV2080_CTRL_CMD_FB_GET_INFO_V2 RAM_SIZE on HSUBDEV ([NVRM-ABI] ctrl2080fb.h: the KiB of framebuffer
+memory physically on the subdevice); updates vram-kib -> RM status."
+  (declare (type nvrm-linux n) (type u32 hsubdev))
+  (let* ((poff 256)
+         (lst (+ poff (nvrm-off "nv2080_ctrl_fb_get_info_v2_params" "fb_info_list"))))
+    (declare (type u32 poff lst))
+    (nvrm-arg-zero-range poff (nvrm-sizeof "nv2080_ctrl_fb_get_info_v2_params"))
+    (nvrm-put poff "nv2080_ctrl_fb_get_info_v2_params" "fb_info_list_size" 1)
+    (host-nvrm-arg-set32 lst (nvrm-const "NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE"))
+    (let ((st (nvrm-linux-rm-control n hsubdev (nvrm-const "NV2080_CTRL_CMD_FB_GET_INFO_V2")
+                                     poff (nvrm-sizeof "nv2080_ctrl_fb_get_info_v2_params"))))
+      (declare (type s32 st))
+      (when (= st 0)
+        (setf (nvrml-vram-kib n) (wrap 64 (host-nvrm-arg-get32 (+ lst 4)))))
+      st)))
 
-(defun nvrm-arg-qmd3-init (arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count)
-  "Populate a 256-byte QMD v3.00 descriptor in the argument block at ARG-OFF -> 256."
+;;; ---- Argument-block QMD & pushbuffer wrappers by compute class (qmd.lisp, qmd2.lisp, qmd3.lisp) -----
+
+(defun nvrm-arg-qmd-init (arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count)
+  "Populate the 256-byte QMD of CLASS-ID's version in the argument block at ARG-OFF -> 256."
   (declare (type u32 arg-off class-id gx gy gz bx by bz gpr-count) (type u64 prog-gpu-va))
-  (nvrm-qmd3-init-body host-nvrm-arg-get32 host-nvrm-arg-set32
-                       arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count))
+  (nvrm-qmd-init-class-body host-nvrm-arg-get32 host-nvrm-arg-set32
+                            arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count))
 
-(defun nvrm-arg-qmd3-set-cbuf (arg-off slot cb-gpu-va cb-bytes)
-  "Configure QMD v3.00 constant buffer SLOT (0..7) in the argument block at ARG-OFF."
-  (declare (type u32 arg-off slot cb-bytes) (type u64 cb-gpu-va))
-  (nvrm-qmd3-set-cbuf-body host-nvrm-arg-get32 host-nvrm-arg-set32
-                           arg-off slot cb-gpu-va cb-bytes))
+(defun nvrm-arg-qmd-set-cbuf (arg-off class-id slot cb-gpu-va cb-bytes)
+  "Configure constant buffer SLOT (0..7) of CLASS-ID's QMD in the argument block at ARG-OFF."
+  (declare (type u32 arg-off class-id slot cb-bytes) (type u64 cb-gpu-va))
+  (nvrm-qmd-set-cbuf-class-body host-nvrm-arg-get32 host-nvrm-arg-set32
+                                arg-off class-id slot cb-gpu-va cb-bytes))
 
-(defun nvrm-arg-qmd3-set-release0 (arg-off sem-gpu-va payload)
-  "Configure QMD v3.00 RELEASE0 FE_SYSMEMBAR 4-word release in the argument block at ARG-OFF."
-  (declare (type u32 arg-off payload) (type u64 sem-gpu-va))
-  (nvrm-qmd3-set-release-body host-nvrm-arg-get32 host-nvrm-arg-set32
-                              arg-off 0 sem-gpu-va payload))
+(defun nvrm-arg-qmd-set-release (arg-off class-id slot sem-gpu-va payload)
+  "Configure RELEASE slot SLOT (0 or 1) of CLASS-ID's QMD, a 4-word FE_SYSMEMBAR release, at ARG-OFF."
+  (declare (type u32 arg-off class-id slot payload) (type u64 sem-gpu-va))
+  (nvrm-qmd-set-release-class-body host-nvrm-arg-get32 host-nvrm-arg-set32
+                                   arg-off class-id slot sem-gpu-va payload))
 
-(defun nvrm-arg-qmd3-set-release1 (arg-off sem-gpu-va payload)
-  "Configure QMD v3.00 RELEASE1 FE_SYSMEMBAR 4-word release in the argument block at ARG-OFF."
-  (declare (type u32 arg-off payload) (type u64 sem-gpu-va))
-  (nvrm-qmd3-set-release-body host-nvrm-arg-get32 host-nvrm-arg-set32
-                              arg-off 1 sem-gpu-va payload))
-
-(defun nvrm-arg-qmd3-set-shared (arg-off shared-bytes barrier-count)
-  "Configure QMD v3.00 CTA shared memory and BARRIER_COUNT in the argument block at ARG-OFF."
-  (declare (type u32 arg-off shared-bytes barrier-count))
-  (nvrm-qmd3-set-shared-body host-nvrm-arg-get32 host-nvrm-arg-set32
-                             arg-off shared-bytes barrier-count))
+(defun nvrm-arg-qmd-set-shared (arg-off class-id shared-bytes barrier-count)
+  "Configure CTA shared memory and BARRIER_COUNT of CLASS-ID's QMD in the argument block at ARG-OFF."
+  (declare (type u32 arg-off class-id shared-bytes barrier-count))
+  (nvrm-qmd-set-shared-class-body host-nvrm-arg-get32 host-nvrm-arg-set32
+                                  arg-off class-id shared-bytes barrier-count))
 
 (defun nvrm-arg-pb-emit-compute-bind (arg-off class-id)
   "Emit subchannel-1 compute object bind + init state into the argument block at ARG-OFF -> 84."
@@ -854,10 +873,10 @@
   (declare (type u32 arg-off))
   (nvrm-pb-emit-compute-init-body host-nvrm-arg-set32 arg-off))
 
-(defun nvrm-arg-pb-emit-qmd-launch (arg-off qmd-gpu-va)
-  "Emit shader cache invalidation + SEND_PCAS_A + SEND_SIGNALING_PCAS2_B at ARG-OFF -> 24."
-  (declare (type u32 arg-off) (type u64 qmd-gpu-va))
-  (nvrm-pb-emit-qmd-launch-body host-nvrm-arg-set32 arg-off qmd-gpu-va))
+(defun nvrm-arg-pb-emit-qmd-launch (arg-off qmd-gpu-va class-id)
+  "Emit cache invalidation, SEND_PCAS_A and CLASS-ID's signalling method at ARG-OFF -> 24."
+  (declare (type u32 arg-off class-id) (type u64 qmd-gpu-va))
+  (nvrm-pb-emit-qmd-launch-class-body host-nvrm-arg-set32 arg-off qmd-gpu-va class-id))
 
 (defun nvrm-arg-pb-emit-sem-release (arg-off gpu-va payload)
   "Emit a 5-dword NVC56F_SEMAPHOREA..D WFI release packet in the argument block at ARG-OFF -> 20."
@@ -980,7 +999,7 @@
                          poff (nvrm-sizeof "nv_ctxshare_alloc_params"))))
 
 (defun nvrm-linux-rm-alloc-channel (n htsg hctxshare huserd gp-gpu-va gp-entries engine-type hnew)
-  "Allocate AMPERE_CHANNEL_GPFIFO_A under TSG HTSG (h_vaspace stays 0 per kernel_channel.c) -> RM status."
+  "Allocate the GPFIFO channel class of N's SM under TSG HTSG (h_vaspace stays 0 per kernel_channel.c) -> RM status."
   (declare (type nvrm-linux n) (type u32 htsg hctxshare huserd gp-entries engine-type hnew) (type u64 gp-gpu-va))
   (let ((poff 256))
     (declare (type u32 poff))
@@ -992,11 +1011,11 @@
     (host-nvrm-arg-set32 (+ poff (nvrm-off "nv_channel_alloc_params" "h_userd_memory")) huserd)
     (host-nvrm-arg-set64 (+ poff (nvrm-off "nv_channel_alloc_params" "userd_offset")) 0)
     (nvrm-put poff "nv_channel_alloc_params" "engine_type" engine-type)
-    (nvrm-linux-rm-alloc n (nvrml-rm-client n) htsg hnew (nvrm-const "AMPERE_CHANNEL_GPFIFO_A")
+    (nvrm-linux-rm-alloc n (nvrml-rm-client n) htsg hnew (nvrm-channel-class-for-sm (nvrml-sm n))
                          poff (nvrm-sizeof "nv_channel_alloc_params"))))
 
 (defun nvrm-linux-rm-alloc-compute (n hchannel hnew compute-class)
-  "Allocate COMPUTE-CLASS (0xC7C0 Ampere / 0xC9C0 Ada) under HCHANNEL -> RM status."
+  "Allocate COMPUTE-CLASS (0xC5C0 Turing / 0xC7C0 Ampere / 0xC9C0 Ada) under HCHANNEL -> RM status."
   (declare (type nvrm-linux n) (type u32 hchannel hnew compute-class))
   (nvrm-linux-rm-alloc n (nvrml-rm-client n) hchannel hnew compute-class 0 0))
 
@@ -1274,12 +1293,12 @@
                                              (nvrm-const "NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_SYNC")))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 14 st)))
       (setf (nvrmx-hctxshare e) #xD0000015)
-      ;; 7. GPFIFO channel (AMPERE_CHANNEL_GPFIFO_A) under TSG
+      ;; 7. GPFIFO channel (TURING_CHANNEL_GPFIFO_A / AMPERE_CHANNEL_GPFIFO_A, the SM table's) under TSG
       (setq st (nvrm-linux-rm-alloc-channel n (nvrmx-htsg e) (nvrmx-hctxshare e) (nvrmx-huserd e)
                                             (nvrmx-buf-gpu-va e) (nvrmx-gp-entries e) gr0 #xD0000016))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 15 st)))
       (setf (nvrmx-hchannel e) #xD0000016)
-      ;; 8. Compute engine object (0xC7C0 Ampere / 0xC9C0 Ada)
+      ;; 8. Compute engine object (0xC5C0 Turing / 0xC7C0 Ampere / 0xC9C0 Ada)
       (setq st (nvrm-linux-rm-alloc-compute n (nvrmx-hchannel e) #xD0000017 comp-cls))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 16 st)))
       (setf (nvrmx-hcompute e) #xD0000017)
@@ -1290,7 +1309,7 @@
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 18 st)))
       (setf (nvrmx-work-token e)
             (nvrm-get 256 "nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params" "work_submit_token"))
-      ;; 10. USERMODE doorbell (AMPERE_USERMODE_A 0xC561) under hsubdevice + fresh /dev/nvidia<minor> mmap
+      ;; 10. USERMODE doorbell (TURING_USERMODE_A 0xC461 / AMPERE_USERMODE_A 0xC561) under hsubdevice + mmap
       (setq st (nvrm-linux-rm-alloc-usermode n hsub #xD0000018 um-cls))
       (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 19 st)))
       (setf (nvrmx-husermode e) #xD0000018)

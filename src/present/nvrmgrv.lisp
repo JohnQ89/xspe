@@ -1,4 +1,4 @@
-;;;; nvrmgrv.lisp - compile and dispatch shared grv compute shaders via SM86/SM89 on Linux NVRM.
+;;;; nvrmgrv.lisp - compile and dispatch shared grv compute shaders via GRVSM89 on Linux NVRM.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -9,11 +9,12 @@
             present-nv-upload-grv-bytes present-nv-dispatch-grv-bytes)))
 
 (declaim (type (simple-array u8 (3072)) *nvrm-grv-code*)
-         (type u32 *nvrm-grv-bytes* *nvrm-grv-gprs* *nvrm-grv-why*))
+         (type u32 *nvrm-grv-bytes* *nvrm-grv-gprs* *nvrm-grv-why* *nvrm-grv-said*))
 (defvar *nvrm-grv-code* (make-array 3072 :element-type 'u8 :initial-element 0))
 (defparameter *nvrm-grv-bytes* 0)
 (defparameter *nvrm-grv-gprs* 0)
 (defparameter *nvrm-grv-why* 0)
+(defparameter *nvrm-grv-said* 0 "1 once the refusal of a GRVSM89 kernel the device's SM does not run is said")
 
 (defun nvrm-grv-upload (dst-off bytes)
   "Upload BYTES from *NVRM-GRV-CODE* into mapped workspace at DST-OFF -> BYTES."
@@ -43,9 +44,37 @@
         (setq off (wrap 32 (+ off chunk))))))
   bytes)
 
+(defun nvrm-grv-runs-here (bytes)
+  "1 when every instruction of the GRVSM89 code in *NVRM-GRV-CODE* means on the device's SM what it means on
+SM89 (nvrm-sass-sm89-op-runs-p), else 0, saying the first refusal once."
+  (declare (type u32 bytes))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< (+ i 16) (+ bytes 1)) do
+      (let ((op (logior (aref *nvrm-grv-code* i) (ash (logand (aref *nvrm-grv-code* (+ i 1)) #xF) 8))))
+        (declare (type u32 op))
+        (when (= (nvrm-sass-sm89-op-runs-p *nvrm-sass-sm* op) 0)
+          (when (= *nvrm-grv-said* 0)
+            (setq *nvrm-grv-said* 1)
+            (host-write-string "present: nvrm: GRVSM89 kernel refused on ")
+            (nvrm-say-sm *nvrm-sass-sm*)
+            (host-write-string ": its global atomic (opcode ")
+            (host-write-hex op 3)
+            (host-write-string ") has memory order [80:77] 0, .WEAK on SM89 but .CONSTANT before SM80")
+            (host-newline))
+          (return-from nvrm-grv-runs-here 0)))
+      (incf i 16)))
+  1)
+
 (defun present-nv-upload-grv-bytes (bytes gprs)
-  "Upload pre-compiled GRV bytes from *NVRM-GRV-CODE* into the resident kernel slot -> byte length, or 0."
+  "Upload pre-compiled GRV bytes from *NVRM-GRV-CODE* into the resident kernel slot -> byte length, or 0
+(why 2: no GPU or too large; why 3: the device's SM does not run it, nvrm-grv-runs-here)."
   (declare (type u32 bytes gprs))
+  (when (and (> bytes 0) (<= bytes 3072) (= (nvrm-grv-runs-here bytes) 0))
+    (setq *nvrm-grv-bytes* 0
+          *nvrm-grv-gprs* 0
+          *nvrm-grv-why* 3)
+    (return-from present-nv-upload-grv-bytes 0))
   (if (and (= (present-nv-gpu) 1) (/= (present-nv-kern-off) 0) (> bytes 0) (<= bytes 3072))
       (progn
         (nvrm-grv-upload (present-nv-kern-off) bytes)
@@ -90,6 +119,11 @@
                       *nvrm-grv-gprs* 0
                       *nvrm-grv-why* 2)
                 0)
+               ((= (nvrm-grv-runs-here bytes) 0)
+                (setq *nvrm-grv-bytes* 0
+                      *nvrm-grv-gprs* 0
+                      *nvrm-grv-why* 3)
+                0)
                (t
                 (nvrm-grv-upload dst-off bytes)
                 (setq *nvrm-grv-bytes* bytes
@@ -121,5 +155,6 @@
   *nvrm-grv-gprs*)
 
 (defun present-nv-grv-why ()
-  "Return reason code of the last present-nv-compile-grv* call (0=ok, 1=isel refusal, 2=upload/size refusal)."
+  "Return reason code of the last present-nv-compile-grv* call (0=ok, 1=isel refusal, 2=upload/size refusal,
+3=the device's SM does not run the code)."
   *nvrm-grv-why*)

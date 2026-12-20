@@ -2,8 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Opens /dev/nvidiactl + /dev/nvidiaN directly through hostisa.nvrm (tools/ctil/resolute/nvrm),
-;;;; refuses non-SM86/SM89 compute classes cleanly, creates a QMD v3.00 compute channel (0xC7C0 Ampere
-;;;; sm86 or 0xC9C0 Ada sm89), runs GPU clears, blits, triangle rasterisation and compute dispatches
+;;;; refuses an SM that rm.lisp's SM table does not hold, once and named, creates a compute channel of the
+;;;; table's classes (QMD v2.03 0xC5C0 Turing sm75, QMD v3.00 0xC7C0 Ampere sm86 or 0xC9C0 Ada sm89),
+;;;; runs GPU clears, blits, triangle rasterisation and compute dispatches
 ;;;; over a single mapped sysmem workspace, and shows pictures on the platform's screen (vdhosts.lisp).
 
 (in-package :present)
@@ -12,11 +13,11 @@
 ;; nvrm-linux-exec-open reserves [0..#x1FFF] GPFIFO, #x2000 sem, #x2100 init PB, workspace from #x3000.
 ;; Requesting #x40000 gives a #x43000 BO covering [#x00000..#x42FFF].
 (defconstant +nvrm-exec-cmd-bytes+ #x40000 "256 KiB workspace requested -> #x43000 total BO")
-(defconstant +nvrm-fill-off+ #x3000 "pre-uploaded SM86/SM89 2D fill/masked-clear kernel (432B)")
-(defconstant +nvrm-kern-off+ #x3400 "caller / grvsm89 SM86/SM89 kernel slot (3 KiB, #x3400..#x3FFF)")
+(defconstant +nvrm-fill-off+ #x3000 "pre-uploaded SM75/SM86/SM89 2D fill/masked-clear kernel (432B)")
+(defconstant +nvrm-kern-off+ #x3400 "caller / grvsm89 SM75/SM86/SM89 kernel slot (3 KiB, #x3400..#x3FFF)")
 (defconstant +nvrm-cb0-off+ #x4000 "constant buffer 0 staging slot (1 KiB, #x4000..#x43FF)")
-(defconstant +nvrm-blit-off+ #x4400 "pre-uploaded SM86/SM89 2D PRMT blit kernel (2 KiB, #x4400..#x4BFF)")
-(defconstant +nvrm-tri-off+ #x4C00 "pre-uploaded SM86/SM89 triangle rasterizer kernel (13 KiB, #x4C00..#x7FFF)")
+(defconstant +nvrm-blit-off+ #x4400 "pre-uploaded SM75/SM86/SM89 2D PRMT blit kernel (2 KiB, #x4400..#x4BFF)")
+(defconstant +nvrm-tri-off+ #x4C00 "pre-uploaded SM75/SM86/SM89 triangle rasterizer kernel (13 KiB, #x4C00..#x7FFF)")
 (defconstant +nvrm-qring-off+ #x8000 "16-slot x 1 KiB CB0/QMD/PB command batch ring (16 KiB, #x8000..#xBFFF)")
 (defconstant +nvrm-qring-slots+ 16 "multi-dispatch batch slots before CPU semaphore wait")
 (defconstant +nvrm-qring-stride+ #x400 "1 KiB per batch slot: CB0[0..255], QMD[256..511], PB[512..1023]")
@@ -70,7 +71,7 @@
   *nvrm-exec*)
 
 (defun present-nv-gpu ()
-  "Return 1 when Linux NVRM and its SM86/SM89 compute channel are open, else 0."
+  "Return 1 when Linux NVRM and its SM75/SM86/SM89 compute channel are open, else 0."
   (if (and (= *nvrm-gpu* 1) (= *nvrm-exec-open* 1)) 1 0))
 
 (defun present-nv-buf-map ()
@@ -98,7 +99,7 @@
   (if (= *nvrm-exec-open* 1) +nvrm-buf-cap+ 0))
 
 (defun present-nv-sync ()
-  "Wait on all queued SM86/SM89 work in the NVRM compute channel -> 1 or 0."
+  "Wait on all queued SM75/SM86/SM89 work in the NVRM compute channel -> 1 or 0."
   (when (= (present-nv-gpu) 0) (return-from present-nv-sync 0))
   (let ((ok (if (> *nvrm-pending* 0)
                 (nvrm-linux-exec-wait-sem *nvrm-exec* *nvrm-sem-seq* 3000)
@@ -108,7 +109,7 @@
     ok))
 
 (defun nvrm-queue-qmd (prog-gpu gx gy gz bx by bz cb0-bytes gpr-count shared-bytes)
-  "Queue one QMD v3.00 compute dispatch from CB0 staging slot onto the NVRM channel -> 1 or 0."
+  "Queue one QMD (the compute class's version) dispatch from CB0 staging slot onto the NVRM channel -> 1 or 0."
   (declare (type u64 prog-gpu) (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
   (when (or (= (present-nv-gpu) 0) (= prog-gpu 0) (= gx 0) (= gy 0) (= gz 0) (= bx 0) (= by 0) (= bz 0))
     (return-from nvrm-queue-qmd 0))
@@ -136,15 +137,15 @@
     (host-nvrm-map-read-arg m (wrap 64 +nvrm-cb0-off+) 0 copy-bytes)
     (host-nvrm-map-write-arg m (wrap 64 slot-off) 0 copy-bytes)
     (host-nvrm-arg-clear)
-    (nvrm-arg-qmd3-init 0 cls prog-gpu gx gy gz bx by bz gpr-count)
+    (nvrm-arg-qmd-init 0 cls prog-gpu gx gy gz bx by bz gpr-count)
     (when (> cb0-bytes 0)
-      (nvrm-arg-qmd3-set-cbuf 0 0 slot-cb0-gpu cb0-bytes))
+      (nvrm-arg-qmd-set-cbuf 0 cls 0 slot-cb0-gpu cb0-bytes))
     (when (> shared-bytes 0)
-      (nvrm-arg-qmd3-set-shared 0 shared-bytes 1))
+      (nvrm-arg-qmd-set-shared 0 cls shared-bytes 1))
     (host-nvrm-map-write-arg m (wrap 64 slot-qmd-off) 0 256)
     (host-nvrm-arg-clear)
     (nvrm-arg-pb-emit-compute-init 0)
-    (nvrm-arg-pb-emit-qmd-launch 24 slot-qmd-gpu)
+    (nvrm-arg-pb-emit-qmd-launch 24 slot-qmd-gpu cls)
     (nvrm-arg-pb-emit-sem-release 48 csem-gpu next-seq)
     (host-nvrm-map-write-arg m (wrap 64 slot-pb-off) 0 68)
     (setq st (nvrm-linux-exec-submit-pb ex slot-pb-off 68))
@@ -156,14 +157,14 @@
     1))
 
 (defun nvrm-launch-qmd (prog-gpu gx gy gz bx by bz cb0-bytes gpr-count shared-bytes)
-  "Configure QMD v3.00 for PROG-GPU + c[0] at +cb0-off+, launch, and wait channel semaphore -> 1 or 0."
+  "Configure the QMD for PROG-GPU + c[0] at +cb0-off+, launch, and wait channel semaphore -> 1 or 0."
   (declare (type u64 prog-gpu) (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
   (when (= (nvrm-queue-qmd prog-gpu gx gy gz bx by bz cb0-bytes gpr-count shared-bytes) 0)
     (return-from nvrm-launch-qmd 0))
   (present-nv-sync))
 
 (defun present-nv-compute-at (prog-gpu gx gy gz bx by bz cb0-bytes &optional (gpr-count 32) (shared-bytes 0) (sync-p 1))
-  "Execute SM86/SM89 kernel at GPU VA PROG-GPU with c[0] at +cb0-off+ (sync or queued) -> 1 or 0."
+  "Execute SM75/SM86/SM89 kernel at GPU VA PROG-GPU with c[0] at +cb0-off+ (sync or queued) -> 1 or 0."
   (declare (type u64 prog-gpu) (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes sync-p))
   (when (or (= (present-nv-gpu) 0) (= prog-gpu 0)) (return-from present-nv-compute-at 0))
   (if (/= sync-p 0)
@@ -171,7 +172,7 @@
       (nvrm-queue-qmd prog-gpu gx gy gz bx by bz cb0-bytes gpr-count shared-bytes)))
 
 (defun present-nv-compute (gx gy gz bx by bz cb0-bytes &optional (gpr-count 32) (shared-bytes 0))
-  "Execute caller-uploaded SM86/SM89 kernel at +kern-off+ with c[0] at +cb0-off+ -> 1 or 0."
+  "Execute caller-uploaded SM75/SM86/SM89 kernel at +kern-off+ with c[0] at +cb0-off+ -> 1 or 0."
   (declare (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
   (when (= (present-nv-gpu) 0) (return-from present-nv-compute 0))
   (present-nv-compute-at (+ (nvrmx-buf-gpu-va *nvrm-exec*) +nvrm-kern-off+)
@@ -214,7 +215,7 @@
   nil)
 
 (defun present-nv-fill-gpu (dst-gpu width height pitch-dwords val write-mask)
-  "Launch the pre-uploaded SM86/SM89 2D fill/masked-clear kernel on GPU buffer DST-GPU -> 1 or 0."
+  "Launch the pre-uploaded SM75/SM86/SM89 2D fill/masked-clear kernel on GPU buffer DST-GPU -> 1 or 0."
   (declare (type u64 dst-gpu) (type u32 width height pitch-dwords val write-mask))
   (when (or (= (present-nv-gpu) 0) (= dst-gpu 0) (= width 0) (= height 0) (< pitch-dwords width))
     (return-from present-nv-fill-gpu 0))
@@ -263,7 +264,7 @@
 
 (defun present-nv-blit-gpu (dst-gpu src-gpu dst-w dst-h dst-pitch-dwords src-w src-h src-pitch-dwords
                             u0-q16 du-q16 v0-q16 dv-q16 prmt-sel alpha-or write-mask &optional (sync-p 1))
-  "Launch the pre-uploaded SM86/SM89 2D textured-quad / PRMT-swizzle blit kernel -> 1 or 0."
+  "Launch the pre-uploaded SM75/SM86/SM89 2D textured-quad / PRMT-swizzle blit kernel -> 1 or 0."
   (declare (type u64 dst-gpu src-gpu)
            (type u32 dst-w dst-h dst-pitch-dwords src-w src-h src-pitch-dwords
                  prmt-sel alpha-or write-mask sync-p)
@@ -375,7 +376,7 @@
 (defun present-nv-draw-tri-gpu (dst-gpu dst-pitch-dwords bb-x0 bb-y0 bb-w bb-h
                                 x0-q4 y0-q4 c0 x1-q4 y1-q4 c1 x2-q4 y2-q4 c2
                                 write-mask prmt-sel alpha-or &optional (sync-p 1))
-  "Launch SM86/SM89 compute triangle rasteriser (28.4 edge eqs + Gouraud RGBA8) -> 1 or 0."
+  "Launch SM75/SM86/SM89 compute triangle rasteriser (28.4 edge eqs + Gouraud RGBA8) -> 1 or 0."
   (declare (type u64 dst-gpu)
            (type u32 dst-pitch-dwords bb-w bb-h c0 c1 c2 write-mask prmt-sel alpha-or sync-p)
            (type s32 bb-x0 bb-y0 x0-q4 y0-q4 x1-q4 y1-q4 x2-q4 y2-q4))
@@ -440,7 +441,7 @@
           (nvrm-queue-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)))))
 
 (defun nvrm-gpu-open ()
-  "Open /dev/nvidia*, reject non-SM86/SM89 cleanly, initialise QMD v3.00 compute channel and upload kernels -> 1 or 0."
+  "Open /dev/nvidia*, refuse an SM the SM table does not hold, open the compute channel and upload kernels -> 1 or 0."
   (let ((n *nvrm-ctx*)
         (ex *nvrm-exec*))
     (setq *nvrm-exec-open* 0 *nvrm-sem-seq* 0 *nvrm-slot* 0 *nvrm-pending* 0)
@@ -457,7 +458,8 @@
       (when (or (= hc 0)
                 (/= (nvrm-linux-rm-alloc-device n #xD0000001 0) 0)
                 (/= (nvrm-linux-rm-alloc-subdevice n #xD0000001 #xD0000002 0) 0)
-                (/= (nvrm-linux-rm-get-arch-info n #xD0000002) 0))
+                (/= (nvrm-linux-rm-get-arch-info n #xD0000002) 0)
+                (/= (nvrm-linux-rm-get-vram n #xD0000002) 0))
         (nvrm-linux-close n)
         (host-write-string "present: nvrm: RM device init failed")
         (host-newline)
@@ -465,7 +467,9 @@
     (when (= (nvrml-compute-class n) 0)
       (host-write-string "present: nvrm: unsupported GPU (")
       (nvrm-say-sm (nvrml-sm n))
-      (host-write-string "); only SM86/SM89 supported")
+      (host-write-string "); only ")
+      (nvrm-say-supported-sms)
+      (host-write-string " supported")
       (host-newline)
       (nvrm-linux-close n)
       (return-from nvrm-gpu-open 0))
@@ -477,7 +481,8 @@
       (host-newline)
       (nvrm-linux-close n)
       (return-from nvrm-gpu-open 0))
-    (setq *nvrm-exec-open* 1 *nvrm-sem-seq* 1 *nvrm-slot* 0 *nvrm-pending* 0)
+    (setq *nvrm-exec-open* 1 *nvrm-sem-seq* 1 *nvrm-slot* 0 *nvrm-pending* 0
+          *nvrm-sass-sm* (nvrml-sm n))
     (let ((m (nvrmx-buf-map ex)))
       (declare (type u32 m))
       (host-nvrm-arg-clear)
@@ -501,7 +506,7 @@
     (host-write-string ") compute ")
     (host-write-hex (nvrml-compute-class n) 4)
     (host-write-string " vram ")
-    (host-write-udec (wrap 32 (ash (nvrml-fb-size n) -20)))
+    (host-write-udec (wrap 32 (ash (nvrml-vram-kib n) -10)))
     (host-write-string " MiB ready")
     (host-newline)
     1))

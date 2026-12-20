@@ -21,65 +21,69 @@
 
 ;;; ---- Single-source-of-truth QMD v3.00 & compute pushbuffer macros -----------------------------------
 
+(defnvrm-qmd :v3 3 0 "classes/compute/clc7c0qmd.h" "NVC7C0_QMDV03_00_"
+  (:qmd-group-id 133 128)
+  (:sm-global-caching-enable 134 134)
+  (:invalidate-texture-header-cache 186 186)
+  (:invalidate-texture-sampler-cache 187 187)
+  (:invalidate-texture-data-cache 188 188)
+  (:invalidate-shader-data-cache 189 189)
+  (:invalidate-instruction-cache 190 190)
+  (:invalidate-shader-constant-cache 191 191)
+  (:program-prefetch-addr-lower-shifted 287 256)
+  (:cwd-membar-type 369 368)
+  (:api-visible-call-limit 378 378)
+  (:sampler-index 382 382)
+  (:cta-raster-width 415 384)
+  (:cta-raster-height 431 416)
+  (:cta-raster-depth 463 448)
+  (:min-sm-config-shared-mem-size 567 562)
+  (:max-sm-config-shared-mem-size 574 569)
+  (:qmd-version 579 576)
+  (:qmd-major-version 583 580)
+  (:cta-thread-dimension0 607 592)
+  (:cta-thread-dimension1 623 608)
+  (:cta-thread-dimension2 639 624)
+  (:constant-buffer-valid 640 640 1)
+  (:register-count-v 656 648)
+  (:target-sm-config-shared-mem-size 662 657)
+  (:constant-buffer-addr-lower 1055 1024 64)
+  (:constant-buffer-addr-upper 1072 1056 64)
+  (:constant-buffer-invalidate 1074 1074 64)
+  (:constant-buffer-size-shifted4 1087 1075 64)
+  (:program-address-lower 1567 1536)
+  (:program-address-upper 1584 1568)
+  (:program-prefetch-addr-upper-shifted 1640 1632)
+  (:program-prefetch-size 1649 1641)
+  (:sass-version 1663 1656))
+
 (defmacro nvrm-qmd3-init-body (get32 set32 arg-off class-id prog-gpu-va gx gy gz bx by bz gpr-count)
   "Populate a 256-byte QMD v3.00 descriptor for CLASS-ID (0xC7C0 Ampere / 0xC9C0 Ada) -> 256."
   (let ((off (gensym "OFF")) (cls (gensym "CLS")) (pva (gensym "PVA"))
         (vgx (gensym "GX")) (vgy (gensym "GY")) (vgz (gensym "GZ"))
         (vbx (gensym "BX")) (vby (gensym "BY")) (vbz (gensym "BZ"))
-        (i (gensym "I")) (regs (gensym "REGS")) (sass (gensym "SASS")))
+        (i (gensym "I")) (regs (gensym "REGS")) (sass (gensym "SASS")) (smem (gensym "SMEM")))
     `(let ((,off ,arg-off) (,cls ,class-id) (,pva ,prog-gpu-va)
            (,vgx ,gx) (,vgy ,gy) (,vgz ,gz)
            (,vbx ,bx) (,vby ,by) (,vbz ,bz)
            (,regs (nvrm-qmd3-round-gpr-count ,gpr-count))
            (,sass (nvrm-qmd3-sass-version ,class-id))
+           (,smem (nvrm-smem-max-kib-for-class ,class-id))
            (,i 0))
-       (declare (type u32 ,off ,cls ,vgx ,vgy ,vgz ,vbx ,vby ,vbz ,regs ,sass ,i) (type u64 ,pva))
+       (declare (type u32 ,off ,cls ,vgx ,vgy ,vgz ,vbx ,vby ,vbz ,regs ,sass ,smem ,i) (type u64 ,pva))
        (loop while (< ,i 64) do
          (,set32 (+ ,off (* ,i 4)) 0)
          (incf ,i))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 128 133 #x3F)                   ; QMD_GROUP_ID
-       (nvrm-set-bits-body ,get32 ,set32 ,off 134 134 1)                      ; SM_GLOBAL_CACHING_ENABLE
-       (nvrm-set-bits-body ,get32 ,set32 ,off 186 191 #x3F)                   ; INVALIDATE_*_CACHE
-       (nvrm-set-bits-body ,get32 ,set32 ,off 256 287 (wrap 64 (wrap 32 (ash ,pva -8))))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 368 369
-                           (wrap 64 (nvrm-const "NVRM_QMDV03_00_CWD_MEMBAR_L1_SYSMEMBAR")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 378 378 1)                      ; API_VISIBLE_CALL_LIMIT_NO_CHECK
-       (nvrm-set-bits-body ,get32 ,set32 ,off 382 382 1)                      ; SAMPLER_INDEX_VIA_HEADER_INDEX
-       (nvrm-set-bits-body ,get32 ,set32 ,off 384 415 (wrap 64 ,vgx))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 416 431 (wrap 64 ,vgy))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 448 463 (wrap 64 ,vgz))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 562 567 (wrap 64 (nvrm-const "NVRM_QMDV03_00_SM_CONFIG_32KB")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 569 574 (wrap 64 (nvrm-const "NVRM_QMDV03_00_SM_CONFIG_100KB")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 576 579 (wrap 64 (nvrm-const "NVRM_QMDV03_00_MINOR_VERSION")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 580 583 (wrap 64 (nvrm-const "NVRM_QMDV03_00_MAJOR_VERSION")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 592 607 (wrap 64 ,vbx))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 608 623 (wrap 64 ,vby))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 624 639 (wrap 64 ,vbz))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 648 656 (wrap 64 ,regs))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 657 662 (wrap 64 (nvrm-const "NVRM_QMDV03_00_SM_CONFIG_32KB")))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 1536 1567 (wrap 64 (wrap 32 ,pva)))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 1568 1584 (logand (ash ,pva -32) #x1FFFF))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 1632 1640 (logand (ash ,pva -40) #x1FF))
-       (nvrm-set-bits-body ,get32 ,set32 ,off 1641 1649 4)                    ; PROGRAM_PREFETCH_SIZE (1024B)
-       (nvrm-set-bits-body ,get32 ,set32 ,off 1656 1663 (wrap 64 ,sass))
+       (nvrm-qmd-init-common-body ,get32 ,set32 ,off :v3 ,pva ,vgx ,vgy ,vgz ,vbx ,vby ,vbz ,regs ,smem)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v3 :program-prefetch-addr-lower-shifted (wrap 64 (wrap 32 (ash ,pva -8))))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v3 :program-prefetch-addr-upper-shifted (logand (ash ,pva -40) #x1FF))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v3 :program-prefetch-size 4)                ; 1024 B
+       (nvrm-qmd-put ,get32 ,set32 ,off :v3 :sass-version (wrap 64 ,sass))
        (nvrm-const "NVRM_QMDV03_00_BYTES"))))
 
 (defmacro nvrm-qmd3-set-cbuf-body (get32 set32 arg-off slot cb-gpu-va cb-bytes)
   "Configure QMD v3.00 constant buffer SLOT (0..7) at byte offset ARG-OFF."
-  (let ((off (gensym "OFF")) (s (gensym "SLOT")) (va (gensym "VA"))
-        (base (gensym "BASE")) (sz4 (gensym "SZ4")))
-    `(let* ((,off ,arg-off)
-            (,s ,slot)
-            (,va ,cb-gpu-va)
-            (,base (+ 1024 (* ,s 64)))
-            (,sz4 (logand (ash (+ ,cb-bytes 15) -4) #x1FFF)))
-       (declare (type u32 ,off ,s ,base ,sz4) (type u64 ,va))
-       (nvrm-set-bits-body ,get32 ,set32 ,off (+ 640 ,s) (+ 640 ,s) 1)
-       (nvrm-set-bits-body ,get32 ,set32 ,off ,base (+ ,base 31) (wrap 64 (wrap 32 ,va)))
-       (nvrm-set-bits-body ,get32 ,set32 ,off (+ ,base 32) (+ ,base 48) (logand (ash ,va -32) #x1FFFF))
-       (nvrm-set-bits-body ,get32 ,set32 ,off (+ ,base 50) (+ ,base 50) 1)    ; CONSTANT_BUFFER_INVALIDATE
-       (nvrm-set-bits-body ,get32 ,set32 ,off (+ ,base 51) (+ ,base 63) (wrap 64 ,sz4))
-       nil)))
+  `(nvrm-qmd-set-cbuf-layout-body ,get32 ,set32 ,arg-off :v3 ,slot ,cb-gpu-va ,cb-bytes))
 
 (defmacro nvrm-qmd3-set-release-body (get32 set32 arg-off slot sem-gpu-va payload)
   "Configure QMD v3.00 RELEASE slot (0 or 1) FE_SYSMEMBAR 4-word semaphore release at ARG-OFF."
@@ -178,20 +182,33 @@ On Ampere 0xC7C0 those bits are reserved (QMD_RESERVED11B/C) and remain 0."
        (nvrm-pb-emit-compute-init-body ,set32 (+ ,off 60))
        84)))
 
-(defmacro nvrm-pb-emit-qmd-launch-body (set32 arg-off qmd-gpu-va)
-  "Emit shader cache invalidation + SEND_PCAS_A + SEND_SIGNALING_PCAS2_B -> 24."
-  (let ((off (gensym "OFF")) (qva (gensym "QVA")) (subch (gensym "SUBCH")) (inc (gensym "INC")))
-    `(let ((,off ,arg-off) (,qva ,qmd-gpu-va)
+(defmacro nvrm-pb-emit-qmd-launch-class-body (set32 arg-off qmd-gpu-va class-id)
+  "Emit shader cache invalidation, SEND_PCAS_A and the signalling method of CLASS-ID's QMD version -> 24.
+QMD v3 (Ampere, Ada): SEND_SIGNALING_PCAS2_B INVALIDATE_COPY_SCHEDULE ([OPENGPUDOC] clc7c0.h). QMD v2
+(Turing 0xC5C0, which has no PCAS2): SEND_SIGNALING_PCAS_B with INVALIDATE and SCHEDULE ([OPENGPUDOC]
+clc5c0.h; [MESATU] nvk_cmd_dispatch.c sends the same before Ampere)."
+  (let ((off (gensym "OFF")) (qva (gensym "QVA")) (cls (gensym "CLS")) (subch (gensym "SUBCH"))
+        (inc (gensym "INC")))
+    `(let ((,off ,arg-off) (,qva ,qmd-gpu-va) (,cls ,class-id)
            (,subch (nvrm-const "NVRM_COMPUTE_SUBCH"))
            (,inc (nvrm-const "NV_PB_MODE_INCREMENT")))
-       (declare (type u32 ,off ,subch ,inc) (type u64 ,qva))
+       (declare (type u32 ,off ,cls ,subch ,inc) (type u64 ,qva))
        (,set32 ,off (nvrm-pb-header ,inc (nvrm-const "NVRM_INVALIDATE_SHADER_CACHES_NO_WFI") ,subch 1))
        (,set32 (+ ,off 4) (nvrm-const "NVRM_INVALIDATE_SHADER_CACHES_ALL"))
        (,set32 (+ ,off 8) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_PCAS_A") ,subch 1))
        (,set32 (+ ,off 12) (wrap 32 (ash ,qva -8)))
-       (,set32 (+ ,off 16) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_SIGNALING_PCAS2_B") ,subch 1))
-       (,set32 (+ ,off 20) (nvrm-const "NVRM_PCAS2_INVALIDATE_COPY_SCHEDULE"))
+       (if (= (nvrm-qmd-major-for-class ,cls) 2)
+           (progn
+             (,set32 (+ ,off 16) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_SIGNALING_PCAS_B") ,subch 1))
+             (,set32 (+ ,off 20) (nvrm-const "NVRM_PCAS_B_INVALIDATE_SCHEDULE")))
+           (progn
+             (,set32 (+ ,off 16) (nvrm-pb-header ,inc (nvrm-const "NVRM_SEND_SIGNALING_PCAS2_B") ,subch 1))
+             (,set32 (+ ,off 20) (nvrm-const "NVRM_PCAS2_INVALIDATE_COPY_SCHEDULE"))))
        24)))
+
+(defmacro nvrm-pb-emit-qmd-launch-body (set32 arg-off qmd-gpu-va)
+  "Emit shader cache invalidation + SEND_PCAS_A + SEND_SIGNALING_PCAS2_B (QMD v3.00) -> 24."
+  `(nvrm-pb-emit-qmd-launch-class-body ,set32 ,arg-off ,qmd-gpu-va (nvrm-const "AMPERE_COMPUTE_B")))
 
 ;;; ---- Pure word-array QMD v3.00 & compute pushbuffer builders ----------------------------------------
 

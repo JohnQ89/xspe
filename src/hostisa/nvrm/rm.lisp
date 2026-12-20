@@ -68,6 +68,9 @@
   (version :u32) (flags :u32) (size :u32) (caps :u32))
 (defnvrm-rm-struct nv_hopper_usermode_a_params "NV_HOPPER_USERMODE_A_PARAMS"
   (b_bar1_mapping :u8) (b_priv :u8))
+;; [NVRM-ABI] ctrl2080fb.h: fbInfoListSize, then NV2080_CTRL_FB_INFO_MAX_LIST_SIZE (128) {index, data} pairs
+(defnvrm-rm-struct nv2080_ctrl_fb_get_info_v2_params "NV2080_CTRL_FB_GET_INFO_V2_PARAMS"
+  (fb_info_list_size :u32) (fb_info_list :u32 256))
 
 ;;; ---- OS-independent RM classes, control commands, arch IDs and methods ------------------------------
 
@@ -93,6 +96,7 @@
       ("VOLTA_CHANNEL_GPFIFO_A" #x0000C36F)
       ("TURING_USERMODE_A" #x0000C461)
       ("TURING_CHANNEL_GPFIFO_A" #x0000C46F)
+      ("TURING_COMPUTE_A" #x0000C5C0)
       ("AMPERE_USERMODE_A" #x0000C561)
       ("AMPERE_CHANNEL_GPFIFO_A" #x0000C56F)
       ("HOPPER_USERMODE_A" #x0000C661)
@@ -114,6 +118,8 @@
       ("NV2080_CTRL_CMD_GPU_GET_NAME_STRING" #x20800110)
       ("NV2080_CTRL_CMD_GPU_GET_SHORT_NAME_STRING" #x20800111)
       ("NV2080_CTRL_CMD_MC_GET_ARCH_INFO" #x20801701)
+      ("NV2080_CTRL_CMD_FB_GET_INFO_V2" #x20801303)         ; [NVRM-ABI] ctrl2080fb.h
+      ("NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE" 7)               ; KiB of framebuffer memory on the subdevice
       ("NVA06C_CTRL_CMD_GPFIFO_SCHEDULE" #xA06C0101)
       ("NVA06F_CTRL_CMD_GPFIFO_SCHEDULE" #xA06F0103)
       ("NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN" #xC36F0108)
@@ -184,6 +190,8 @@
       ("NVRM_SET_SHADER_SHARED_MEMORY_WINDOW_B" #x02A4)
       ("NVRM_SET_CWD_SLOT_COUNT" #x02B0)
       ("NVRM_SEND_PCAS_A" #x02B4)
+      ("NVRM_SEND_SIGNALING_PCAS_B" #x02BC)                  ; [OPENGPUDOC] clc5c0.h (Turing; no PCAS2)
+      ("NVRM_PCAS_B_INVALIDATE_SCHEDULE" #x00000003)         ; INVALIDATE 0:0 and SCHEDULE 1:1 TRUE
       ("NVRM_SEND_SIGNALING_PCAS2_B" #x02C0)
       ("NVRM_PCAS2_SCHEDULE" #x00000002)
       ("NVRM_PCAS2_INVALIDATE_COPY_SCHEDULE" #x00000003)
@@ -193,6 +201,7 @@
       ("NVRM_SET_SHADER_LOCAL_MEMORY_NON_THROTTLED_B" #x02E8)
       ("NVRM_SET_SHADER_LOCAL_MEMORY_NON_THROTTLED_C" #x02EC)
       ("NVRM_SET_SPA_VERSION" #x0310)
+      ("NVRM_SPA_VERSION_TURING" #x00000705)                 ; MAJOR 15:8, MINOR 7:0: SM 7.5 *(unverified)*
       ("NVRM_SPA_VERSION_AMPERE" #x00000806)
       ("NVRM_SPA_VERSION_ADA" #x00000809)
       ("NVRM_SET_SHADER_LOCAL_MEMORY_A" #x0790)
@@ -202,6 +211,12 @@
       ("NVRM_SET_SHADER_EXCEPTIONS" #x1528)
       ("NVRM_INVALIDATE_SHADER_CACHES_NO_WFI" #x1698)
       ("NVRM_INVALIDATE_SHADER_CACHES_ALL" #x00001011)
+      ;; QMD enums of every version (CWD_MEMBAR_TYPE_L1_SYSMEMBAR: clc5c0qmd.h, clc7c0qmd.h, clc9c0qmd.h)
+      ("NVRM_QMD_CWD_MEMBAR_L1_SYSMEMBAR" 1)
+      ;; QMD v2.03 enums of Turing 0xC5C0 ([OPENGPUDOC] clc5c0qmd.h)
+      ("NVRM_QMDV02_03_BYTES" 256)
+      ("NVRM_QMDV02_03_RELEASE_MEMBAR_FE_SYSMEMBAR" 1)
+      ("NVRM_QMDV02_03_RELEASE_STRUCT_FOUR_WORDS" 0)
       ;; QMD v3.00 enums shared by Ampere 0xC7C0 and Ada 0xC9C0 ([OPENGPUDOC] clc7c0qmd.h, clc9c0qmd.h)
       ("NVRM_QMDV03_00_BYTES" 256)
       ("NVRM_QMDV03_00_MAJOR_VERSION" 3)
@@ -307,13 +322,79 @@
       (#x01B0 120)                                     ; GB20x Blackwell
       (otherwise 0))))
 
+;;; ---- The SMs xspe drives: one declared table, read at run time and by the configure -------------------
+;;;
+;;; One form a line: (defnvrm-sm SM "CHIPS" "COMPUTE" "CHANNEL" QMD SMEM-KIB "SPA"). CHIPS is a regular
+;;; expression of the DEFGPUCHIP names of src/isa/vk/gpus.lisp with this SM (TU102..TU117 are sm75, GA102..
+;;; GA107 sm86, AD102..AD107 sm89; GA100 is sm80): cmake/nvrmsm.cmake reads these lines and gives
+;;; XSPE_GPU=nvrm no GPU slot on another chip, with the reason, once. COMPUTE and CHANNEL name the compute and
+;;; GPFIFO channel classes ([NVRM-ABI] clc5c0.h, clc46f.h, clc7c0.h, clc56f.h, clc9c0.h), QMD the major
+;;; version of the compute class's QMD (qmd2.lisp, qmd3.lisp), SMEM-KIB the largest shared-memory carveout
+;;; of an SM ([MESATU] nouveau_device.c: Turing 32 or 64 KiB, Ampere GA10x and Ada up to 100 KiB) and SPA
+;;; the SET_SPA_VERSION payload. A GPU whose SM has no row is refused, named, once (src/present/nvrmframe.lisp).
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *nvrm-sms* nil "rows (SM CHIPS COMPUTE CHANNEL QMD SMEM-KIB SPA) of the SMs xspe drives, in SM order")
+  (defun nvrm-sm-row-value (row field)
+    (ecase field
+      (:compute (nvrm-const-value (third row)))
+      (:channel (nvrm-const-value (fourth row)))
+      (:qmd (fifth row))
+      (:smem-kib (sixth row))
+      (:spa (nvrm-const-value (seventh row))))))
+
+(defmacro defnvrm-sm (sm chips compute channel qmd smem-kib spa)
+  "Declare that xspe drives SM (gpus.lisp's chips matching CHIPS) with these classes, QMD version and limits."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *nvrm-sms*
+           (sort (cons (list ,sm ,chips ,compute ,channel ,qmd ,smem-kib ,spa)
+                       (remove ,sm *nvrm-sms* :key #'first))
+                 #'< :key #'first))))
+
+(defnvrm-sm 75 "TU1[01][0-9]" "TURING_COMPUTE_A" "TURING_CHANNEL_GPFIFO_A" 2 64 "NVRM_SPA_VERSION_TURING")
+(defnvrm-sm 86 "GA10[2-7]" "AMPERE_COMPUTE_B" "AMPERE_CHANNEL_GPFIFO_A" 3 100 "NVRM_SPA_VERSION_AMPERE")
+(defnvrm-sm 89 "AD10[2-7]" "ADA_COMPUTE_A" "AMPERE_CHANNEL_GPFIFO_A" 3 100 "NVRM_SPA_VERSION_ADA")
+
+(defmacro nvrm-sm-select (sm field)
+  "FIELD of SM's row of the SM table, or 0 when xspe does not drive SM."
+  `(case ,sm
+     ,@(mapcar (lambda (row) `(,(first row) ,(nvrm-sm-row-value row field))) *nvrm-sms*)
+     (otherwise 0)))
+
+(defmacro nvrm-class-select (class-id field)
+  "FIELD of the SM table's row whose compute class is CLASS-ID, or 0."
+  `(case ,class-id
+     ,@(mapcar (lambda (row) `(,(nvrm-sm-row-value row :compute) ,(nvrm-sm-row-value row field))) *nvrm-sms*)
+     (otherwise 0)))
+
 (defun nvrm-compute-class-for-sm (sm)
-  "Return the QMD v3.00 compute class ID for numeric SM code (86 -> 0xC7C0, 89 -> 0xC9C0), or 0."
+  "The compute class of numeric SM code SM (75 -> 0xC5C0, 86 -> 0xC7C0, 89 -> 0xC9C0), or 0."
   (declare (type u32 sm))
-  (case sm
-    (86 (nvrm-const "AMPERE_COMPUTE_B"))
-    (89 (nvrm-const "ADA_COMPUTE_A"))
-    (otherwise 0)))
+  (nvrm-sm-select sm :compute))
+
+(defun nvrm-channel-class-for-sm (sm)
+  "The GPFIFO channel class of SM (75 -> 0xC46F, 86 and 89 -> 0xC56F), or 0."
+  (declare (type u32 sm))
+  (nvrm-sm-select sm :channel))
+
+(defun nvrm-qmd-major-for-class (class-id)
+  "The QMD major version of compute CLASS-ID (0xC5C0 -> 2, 0xC7C0 and 0xC9C0 -> 3), or 0."
+  (declare (type u32 class-id))
+  (nvrm-class-select class-id :qmd))
+
+(defun nvrm-smem-max-kib-for-class (class-id)
+  "The largest shared-memory carveout in KiB of an SM of compute CLASS-ID, or 0."
+  (declare (type u32 class-id))
+  (nvrm-class-select class-id :smem-kib))
+
+(defmacro nvrm-say-supported-sms ()
+  "Print the SMs of the SM table as SM75/SM86/SM89."
+  `(progn
+     ,@(let ((lead t) (out nil))
+         (dolist (row *nvrm-sms* (nreverse out))
+           (push `(host-write-string ,(format nil "~:[/~;~]SM~D" lead (first row))) out)
+           (setq lead nil)))
+     nil))
 
 (defun nvrm-usermode-class-for-sm (sm)
   "Return the USERMODE class ID for numeric SM code (75 -> 0xC461, 80/86/87/89 -> 0xC561, 90 -> 0xC661), or 0."
@@ -333,12 +414,9 @@
     (otherwise 0)))
 
 (defun nvrm-spa-version-for-class (class-id)
-  "Return SET_SPA_VERSION payload for compute CLASS-ID (0xC7C0 -> #x0806, 0xC9C0 -> #x0809), or 0."
+  "Return SET_SPA_VERSION payload for compute CLASS-ID (0xC5C0 -> #x0705, 0xC7C0 -> #x0806, 0xC9C0 -> #x0809), or 0."
   (declare (type u32 class-id))
-  (case class-id
-    (#xC7C0 (nvrm-const "NVRM_SPA_VERSION_AMPERE"))
-    (#xC9C0 (nvrm-const "NVRM_SPA_VERSION_ADA"))
-    (otherwise 0)))
+  (nvrm-class-select class-id :spa))
 
 (defun nvrm-say-sm (sm)
   "Print numeric SM code SM as smNN, or sm? when unknown."

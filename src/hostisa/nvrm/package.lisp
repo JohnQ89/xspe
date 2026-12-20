@@ -1,4 +1,4 @@
-;;;; package.lisp - HOSTISA.NVRM: OS-independent NVIDIA RM ABI, QMD v3.00 and Linux /dev/nvidia* interface.
+;;;; package.lisp - HOSTISA.NVRM: OS-independent NVIDIA RM ABI, QMD v2.03/v3.00 and Linux /dev/nvidia* interface.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :hostisa.nvrm
@@ -12,6 +12,9 @@
     #:nvrm-sizeof #:nvrm-off #:nvrm-put #:nvrm-get
     ;; Architecture, SM, compute class and SPA/SASS helpers
     #:nvrm-arch-sm-code #:nvrm-compute-class-for-sm #:nvrm-usermode-class-for-sm
+    ;; The SM table (rm.lisp): the SMs xspe drives, their classes and QMD versions
+    #:*nvrm-sms* #:defnvrm-sm #:nvrm-sm-select #:nvrm-class-select #:nvrm-say-supported-sms
+    #:nvrm-channel-class-for-sm #:nvrm-qmd-major-for-class #:nvrm-smem-max-kib-for-class
     #:nvrm-qmd3-sass-version #:nvrm-spa-version-for-class
     #:nvrm-qmd3-round-gpr-count #:nvrm-say-sm
     ;; GPFIFO and pushbuffer encoders
@@ -20,6 +23,14 @@
     #:nvrm-set-bits-body
     #:nvrm-pb-emit-sem-release-body #:nvrm-pb-emit-non-stall-intr-body #:nvrm-pb-emit-i2m-body
     #:nvrm-pb-emit-sem-release #:nvrm-pb-emit-non-stall-intr #:nvrm-pb-emit-i2m
+    ;; Declared QMD layouts (qmd.lisp) and QMD v2.03 builders (Turing 0xC5C0 sm75, qmd2.lisp)
+    #:*nvrm-qmd-layouts* #:defnvrm-qmd #:nvrm-qmd-put #:nvrm-qmd-sm-config
+    #:nvrm-qmd-init-common-body #:nvrm-qmd-set-cbuf-layout-body
+    #:nvrm-qmd2-init-body #:nvrm-qmd2-set-cbuf-body #:nvrm-qmd2-set-release-body #:nvrm-qmd2-set-shared-body
+    #:nvrm-qmd-init-class-body #:nvrm-qmd-set-cbuf-class-body #:nvrm-qmd-set-release-class-body
+    #:nvrm-qmd-set-shared-class-body #:nvrm-pb-emit-qmd-launch-class-body
+    #:nvrm-qmd-init #:nvrm-qmd-set-cbuf #:nvrm-qmd-set-release #:nvrm-qmd-set-shared
+    #:nvrm-pb-emit-qmd-launch-class
     ;; QMD v3.00 builders (Ampere 0xC7C0 sm86 and Ada 0xC9C0 sm89)
     #:nvrm-words-set-bits #:nvrm-words-get-bits
     #:nvrm-qmd3-init-body #:nvrm-qmd3-set-cbuf-body #:nvrm-qmd3-set-release-body
@@ -31,8 +42,8 @@
     #:nvrm-qmd3-set-shared #:nvrm-qmd3-set-dependent
     #:nvrm-qmd3-set-dependence-counter #:nvrm-qmd3-set-sm-disable-ext
     #:nvrm-pb-emit-compute-init #:nvrm-pb-emit-compute-bind #:nvrm-pb-emit-qmd-launch
-    ;; Shared SM86/SM89 SASS emitters, compute kernels and evaluated ref simulator (kernels.lisp)
-    #:define-nvrm-sm89-builders
+    ;; Shared SM75/SM86/SM89 SASS emitters, compute kernels and evaluated ref simulator (kernels.lisp)
+    #:define-nvrm-sm89-builders #:*nvrm-sass-sm* #:nvrm-sass-strong-sys #:nvrm-sass-sm89-op-runs-p
     #:nvrm-ref-read-bits #:nvrm-ref-write-bits
     #:nvrm-ref-exec-sm89-cta #:nvrm-ref-exec-qmd3
     #:nvrm-arg-sm89-set-bits #:nvrm-arg-sm89-clear-insn #:nvrm-arg-sm89-set-sched #:nvrm-arg-sm89-set-guard
@@ -73,7 +84,7 @@
     #:nvrm-linux #:make-nvrm-linux
     #:nvrml-ctl-fd #:nvrml-dev-fd #:nvrml-minor
     #:nvrml-pci-domain #:nvrml-pci-bus #:nvrml-pci-slot #:nvrml-pci-func
-    #:nvrml-vendor-id #:nvrml-device-id #:nvrml-gpu-id #:nvrml-fb-size #:nvrml-ver-reply
+    #:nvrml-vendor-id #:nvrml-device-id #:nvrml-gpu-id #:nvrml-fb-size #:nvrml-vram-kib #:nvrml-ver-reply
     #:nvrml-rm-client #:nvrml-hdevice #:nvrml-hsubdevice
     #:nvrml-arch-id #:nvrml-impl-id #:nvrml-rev-id #:nvrml-subrev-id
     #:nvrml-sm #:nvrml-compute-class
@@ -82,11 +93,10 @@
     #:nvrm-linux-rm-alloc #:nvrm-linux-rm-alloc-root #:nvrm-linux-rm-alloc-device
     #:nvrm-linux-rm-alloc-subdevice #:nvrm-linux-rm-alloc-vaspace
     #:nvrm-linux-rm-control #:nvrm-linux-rm-get-attached-ids
-    #:nvrm-linux-rm-get-arch-info #:nvrm-linux-rm-free
-    ;; Linux /dev/nvidia* memory, channel, doorbell and QMD v3.00 execution
-    #:nvrm-arg-qmd3-init #:nvrm-arg-qmd3-set-cbuf
-    #:nvrm-arg-qmd3-set-release0 #:nvrm-arg-qmd3-set-release1
-    #:nvrm-arg-qmd3-set-shared #:nvrm-arg-pb-emit-compute-bind
+    #:nvrm-linux-rm-get-arch-info #:nvrm-linux-rm-get-vram #:nvrm-linux-rm-free
+    ;; Linux /dev/nvidia* memory, channel, doorbell and QMD execution (the compute class's version)
+    #:nvrm-arg-qmd-init #:nvrm-arg-qmd-set-cbuf #:nvrm-arg-qmd-set-release
+    #:nvrm-arg-qmd-set-shared #:nvrm-arg-pb-emit-compute-bind
     #:nvrm-arg-pb-emit-compute-init #:nvrm-arg-pb-emit-qmd-launch
     #:nvrm-arg-pb-emit-sem-release
     #:nvrm-linux-rm-alloc-sysmem #:nvrm-linux-rm-alloc-virt-range

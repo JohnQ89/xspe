@@ -1,4 +1,4 @@
-;;;; kmd.lisp - verify src/hostisa/nvrm/{rm,qmd3,linux}.lisp structs, ioctls, QMD v3.00 and ref kernel.
+;;;; kmd.lisp - verify src/hostisa/nvrm/{rm,qmd,qmd2,qmd3,linux}.lisp structs, ioctls, QMD v2.03/v3.00 and ref kernel.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :hostisa.nvrm)
@@ -22,7 +22,8 @@
                 ("nva06f_ctrl_gpfifo_schedule_params" 3)
                 ("nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params" 4)
                 ("nv_gr_alloc_params" 16)
-                ("nv_hopper_usermode_a_params" 2)))
+                ("nv_hopper_usermode_a_params" 2)
+                ("nv2080_ctrl_fb_get_info_v2_params" 1028)))
   (check-eq (first pair) (second (kmd-struct (first pair))) (second pair)))
 
 ;; Linux NVRM ioctl wire struct sizes ([NVRM-ABI] 620.85.02 LP64)
@@ -97,6 +98,7 @@
 (check-eq "nv-arch-blackwell" (nvrm-const "NV_ARCH_BLACKWELL") #x01A0)
 (check-eq "nv-arch-blackwell-gb200" (nvrm-const "NV_ARCH_BLACKWELL_GB200") #x01B0)
 
+(check-eq "compute-class-sm75" (nvrm-compute-class-for-sm 75) #xC5C0)
 (check-eq "compute-class-sm86" (nvrm-compute-class-for-sm 86) #xC7C0)
 (check-eq "compute-class-sm89" (nvrm-compute-class-for-sm 89) #xC9C0)
 (check-eq "usermode-class-sm75" (nvrm-usermode-class-for-sm 75) #xC461)
@@ -114,6 +116,32 @@
 (check-eq "spa-ada" (nvrm-spa-version-for-class #xC9C0) #x0809)
 (check-eq "sass-ampere" (nvrm-qmd3-sass-version #xC7C0) #x86)
 (check-eq "sass-ada" (nvrm-qmd3-sass-version #xC9C0) #x89)
+
+;; The SM table: Turing sm75 is driven with TURING_COMPUTE_A, TURING_CHANNEL_GPFIFO_A and QMD v2.03; an SM
+;; with no row (Pascal sm60/sm61, Volta sm70, GA100 sm80, Hopper sm90) has no class, so it is refused.
+(check-eq "sm-table" (length *nvrm-sms*) 3)
+(dolist (c '((75 #xC5C0 #xC46F 2 64 #x0705) (86 #xC7C0 #xC56F 3 100 #x0806) (89 #xC9C0 #xC56F 3 100 #x0809)))
+  (destructuring-bind (sm cls ch qmd kib spa) c
+    (check-eq "sm-compute" (nvrm-compute-class-for-sm sm) cls)
+    (check-eq "sm-channel" (nvrm-channel-class-for-sm sm) ch)
+    (check-eq "class-qmd" (nvrm-qmd-major-for-class cls) qmd)
+    (check-eq "class-smem" (nvrm-smem-max-kib-for-class cls) kib)
+    (check-eq "class-spa" (nvrm-spa-version-for-class cls) spa)))
+(dolist (sm '(53 60 61 70 80 87 90 100 120 0))
+  (check-eq "sm-unsupported-compute" (nvrm-compute-class-for-sm sm) 0)
+  (check-eq "sm-unsupported-channel" (nvrm-channel-class-for-sm sm) 0))
+(check-eq "smem-cfg-32k" (nvrm-qmd-sm-config 32) #x09)
+(check-eq "smem-cfg-64k" (nvrm-qmd-sm-config 64) #x11)
+(check-eq "smem-cfg-100k" (nvrm-qmd-sm-config 100) #x1A)
+;; LDG/STG .STRONG.SYS: scope 3 and order 2 before SM80, one code #xA after
+(check-eq "sass-sys-sm75" (nvrm-sass-strong-sys 75) #xB)
+(check-eq "sass-sys-sm86" (nvrm-sass-strong-sys 86) #xA)
+;; GRVSM89's global atomics (memory order 0) run from SM80 only; other ops run on SM75 too
+(check-eq "sm89-atomg-on-sm75" (nvrm-sass-sm89-op-runs-p 75 #x3A8) 0)
+(check-eq "sm89-atomg-ur-on-sm75" (nvrm-sass-sm89-op-runs-p 75 #x9A8) 0)
+(check-eq "sm89-red-on-sm75" (nvrm-sass-sm89-op-runs-p 75 #x98E) 0)
+(check-eq "sm89-atomg-on-sm86" (nvrm-sass-sm89-op-runs-p 86 #x3A8) 1)
+(check-eq "sm89-stg-on-sm75" (nvrm-sass-sm89-op-runs-p 75 #x986) 1)
 
 ;; GPFIFO & pushbuffer encoders
 (let ((g-mx (nvrm-gpfifo-encode (nvrm-const "NV_GPFIFO_FMT_MAXWELL") #x1234567800 4096 1))
@@ -139,7 +167,70 @@
   (check-eq "pb-comp-bind-obj" (aref pb 32) #xC7C0)
   (check-eq "pb-comp-bind-spa" (aref pb 34) #x0806)
   (check-eq "pb-qmd-launch-bytes" (nvrm-pb-emit-qmd-launch pb 100 #x0000000100004000) 24)
-  (check-eq "pb-qmd-pcas" (aref pb 28) #x01000040))
+  (check-eq "pb-qmd-pcas" (aref pb 28) #x01000040)
+  (check-eq "pb-qmd-pcas2-hdr" (aref pb 29) #x200120B0)
+  (check-eq "pb-qmd-pcas2" (aref pb 30) 3)
+  ;; Turing 0xC5C0 has no PCAS2: SEND_SIGNALING_PCAS_B (#x2BC) with INVALIDATE and SCHEDULE
+  (check-eq "pb-tu-launch-bytes" (nvrm-pb-emit-qmd-launch-class pb 100 #x0000000100004000 #xC5C0) 24)
+  (check-eq "pb-tu-pcas" (aref pb 28) #x01000040)
+  (check-eq "pb-tu-pcas-b-hdr" (aref pb 29) #x200120AF)
+  (check-eq "pb-tu-pcas-b" (aref pb 30) 3)
+  (check-eq "pb-tu-bind-bytes" (nvrm-pb-emit-compute-bind pb 124 #xC5C0) 84)
+  (check-eq "pb-tu-bind-obj" (aref pb 32) #xC5C0)
+  (check-eq "pb-tu-bind-spa" (aref pb 34) #x0705))
+
+;; QMD v2.03 of Turing 0xC5C0 ([OPENGPUDOC] clc5c0qmd.h): the bits of each field
+(let ((q (make-array 64 :element-type 'u32 :initial-element 0))
+      (q3 (make-array 64 :element-type 'u32 :initial-element 0))
+      (prog-va #x0000010200008000)
+      (cb-va #x0000010200009000)
+      (sem0-va #x000000020000A000)
+      (sem1-va #x000000020000B000))
+  (check-eq "qmd2-bytes" (nvrm-qmd-init q 0 #xC5C0 prog-va 2 3 4 32 2 1 18) 256)
+  (nvrm-qmd-set-cbuf q 0 #xC5C0 0 cb-va 256)
+  (nvrm-qmd-set-release q 0 #xC5C0 0 sem0-va #xC0DE0001)
+  (nvrm-qmd-set-release q 0 #xC5C0 1 sem1-va #xC0DE0002)
+  (nvrm-qmd-set-shared q 0 #xC5C0 512 2)
+  (check-eq "qmd2-major" (nvrm-words-get-bits q 0 580 583) 2)
+  (check-eq "qmd2-minor" (nvrm-words-get-bits q 0 576 579) 3)
+  (check-eq "qmd2-group" (nvrm-words-get-bits q 0 128 133) #x3F)
+  (check-eq "qmd2-caching" (nvrm-words-get-bits q 0 134 134) 1)
+  (check-eq "qmd2-invalidate" (nvrm-words-get-bits q 0 186 191) #x3F)
+  (check-eq "qmd2-cwd-membar" (nvrm-words-get-bits q 0 368 369) 1)
+  (check-eq "qmd2-gx" (nvrm-words-get-bits q 0 384 415) 2)
+  (check-eq "qmd2-gy" (nvrm-words-get-bits q 0 416 431) 3)
+  (check-eq "qmd2-gz" (nvrm-words-get-bits q 0 448 463) 4)
+  (check-eq "qmd2-bx" (nvrm-words-get-bits q 0 592 607) 32)
+  (check-eq "qmd2-by" (nvrm-words-get-bits q 0 608 623) 2)
+  (check-eq "qmd2-bz" (nvrm-words-get-bits q 0 624 639) 1)
+  (check-eq "qmd2-regs" (nvrm-words-get-bits q 0 648 656) 24)
+  (check-eq "qmd2-smem-min" (nvrm-words-get-bits q 0 562 568) #x09)
+  (check-eq "qmd2-smem-max" (nvrm-words-get-bits q 0 569 575) #x11)
+  (check-eq "qmd2-smem-target" (nvrm-words-get-bits q 0 657 663) #x09)
+  (check-eq "qmd2-shared" (nvrm-words-get-bits q 0 544 561) 512)
+  (check-eq "qmd2-barriers" (nvrm-words-get-bits q 0 955 959) 2)
+  (check-eq "qmd2-rel-enable" (nvrm-words-get-bits q 0 138 139) 3)
+  (check-eq "qmd2-rel-membar" (nvrm-words-get-bits q 0 366 366) 1)
+  (check-eq "qmd2-rel0-lo" (nvrm-words-get-bits q 0 736 767) #x0000A000)
+  (check-eq "qmd2-rel0-hi" (nvrm-words-get-bits q 0 768 775) 2)
+  (check-eq "qmd2-rel0-four" (nvrm-words-get-bits q 0 799 799) 0)
+  (check-eq "qmd2-rel0-pay" (nvrm-words-get-bits q 0 800 831) #xC0DE0001)
+  (check-eq "qmd2-rel1-lo" (nvrm-words-get-bits q 0 832 863) #x0000B000)
+  (check-eq "qmd2-rel1-pay" (nvrm-words-get-bits q 0 896 927) #xC0DE0002)
+  (check-eq "qmd2-cb0-valid" (nvrm-words-get-bits q 0 640 640) 1)
+  (check-eq "qmd2-cb0-lo" (nvrm-words-get-bits q 0 1024 1055) #x00009000)
+  (check-eq "qmd2-cb0-hi" (nvrm-words-get-bits q 0 1056 1072) #x102)
+  (check-eq "qmd2-cb0-sz4" (nvrm-words-get-bits q 0 1075 1087) 16)
+  (check-eq "qmd2-prog-lo" (nvrm-words-get-bits q 0 1536 1567) (logand prog-va #xFFFFFFFF))
+  (check-eq "qmd2-prog-hi" (nvrm-words-get-bits q 0 1568 1584) (ash prog-va -32))
+  ;; v2.03 has no prefetch, SASS_VERSION or v3 release here: those bits stay 0
+  (check-eq "qmd2-no-prefetch" (nvrm-words-get-bits q 0 256 287) 0)
+  (check-eq "qmd2-sass" (nvrm-words-get-bits q 0 1016 1023) 0)
+  (check-eq "qmd2-hw-only" (nvrm-words-get-bits q 0 1600 1663) 0)
+  ;; The same calls by class build QMD v3.00 for Ampere, as nvrm-qmd3-* do
+  (nvrm-qmd-init q3 0 #xC7C0 prog-va 2 3 4 32 2 1 18)
+  (check-eq "qmd-class-v3-major" (nvrm-words-get-bits q3 0 580 583) 3)
+  (check-eq "qmd-class-v3-sass" (nvrm-words-get-bits q3 0 1656 1663) #x86))
 
 ;; QMD v3.00 parameterisation: Ampere 0xC7C0 (sm86) vs Ada 0xC9C0 (sm89)
 (let ((q-amp (make-array 64 :element-type 'u32 :initial-element 0))
@@ -193,14 +284,15 @@
   (check-eq "ada-sm-dis-lo" (nvrm-words-get-bits q-ada 0 372 377) #x25)
   (check-eq "ada-sm-dis-hi" (nvrm-words-get-bits q-ada 0 379 380) #x02))
 
-;; Linux NVRM reference kernel lifecycle: offline (:none), Ampere GA104, Ada AD102
+;; Linux NVRM reference kernel lifecycle: offline (:none), Ampere GA104, Ada AD102, Turing TU104
 (let ((n (make-nvrm-linux)))
   (setq *nvrm-ref-mode* :none)
   (check-eq "open(:none)" (nvrm-linux-open n) 0)
   (check-eq "errno(:none)" (host-nvrm-errno) 2)
 
-  (dolist (card '((#x2489 #x0170 #x04 86 #xC7C0)
-                  (#x2684 #x0190 #x02 89 #xC9C0)))
+  (dolist (card '((#x2489 #x0170 #x04 86 #xC7C0 #xC561 #xC56F)
+                  (#x2684 #x0190 #x02 89 #xC9C0 #xC561 #xC56F)
+                  (#x1E87 #x0160 #x04 75 #xC5C0 #xC461 #xC46F)))
     (nvrm-ref-enable :device (first card) :arch (second card) :impl (third card))
     (check-eq "open-ctl" (nvrm-linux-open-ctl n) 1)
     (check-eq "check-ver" (nvrm-linux-check-version n) 0)
@@ -226,7 +318,10 @@
       (let ((ex (make-nvrm-linux-exec)))
         (check-eq "exec-open" (nvrm-linux-exec-open ex n #x10000) 1)
         (check-eq "exec-class" (nvrmx-compute-class ex) (fifth card))
-        (check-eq "exec-um-class" (nvrmx-usermode-class ex) #xC561)
+        (check-eq "exec-um-class" (nvrmx-usermode-class ex) (sixth card))
+        (check-eq "exec-channel-class" (fourth (find #xD0000016 *nvrm-ref-objects* :key #'third)) (seventh card))
+        (check-eq "get-vram" (nvrm-linux-rm-get-vram n #xD0000002) 0)
+        (check-eq "vram-kib" (nvrml-vram-kib n) #x800000)
         (check-eq "exec-token" (nvrmx-work-token ex) #x123)
         (host-nvrm-arg-clear)
         (nvrm-arg-pb-emit-sem-release 0 (+ (nvrmx-buf-gpu-va ex) (nvrmx-sem-off ex)) 42)
@@ -253,6 +348,6 @@
   (check-eq "blit-nonzero" (if (and (> blit-sz 0) (= (rem blit-sz 16) 0)) 1 0) 1)
   (check-eq "tri-nonzero" (if (and (> tri-sz 0) (= (rem tri-sz 16) 0)) 1 0) 1))
 
-(format t "nvrm_kmd: ~D rm + ~D linux structs, ~D+~D constants, QMD3 C7C0/C9C0 & ref ok~%"
+(format t "nvrm_kmd: ~D rm + ~D linux structs, ~D+~D constants, QMD2 C5C0, QMD3 C7C0/C9C0 & ref ok~%"
         (length *nvrm-rm-structs*) (length *nvrm-linux-structs*)
         (length *nvrm-constants*) (length *nvrm-linux-constants*))

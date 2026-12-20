@@ -483,7 +483,18 @@ they belong to.
   NVRM QMD v3.00 builders (`src/hostisa/nvrm/qmd3.lisp`):
   `classes/compute/clc7c0qmd.h` (`NVC7C0_QMDV03_00_`, Ampere `0xC7C0`),
   `classes/compute/clc9c0.h` (`ADA_COMPUTE_A`, `0xC9C0`), and
-  `classes/compute/clc9c0qmd.h` (`NVC9C0_QMDV03_00_`, Ada `0xC9C0`).
+  `classes/compute/clc9c0qmd.h` (`NVC9C0_QMDV03_00_`, Ada `0xC9C0`). For
+  Turing (`src/hostisa/nvrm/qmd2.lisp`): `classes/compute/clc5c0qmd.h`
+  (SHA-256
+  `542956ce8e7570d8f671cbae8e4dfdb885aaee240e4644818d47cec1cbc7f149`,
+  `NVC5C0_QMDV02_03_`, the launch descriptor version 2.3 of
+  TURING_COMPUTE_A `0xC5C0`: the field bit ranges of the DEFNVRM-QMD :v2
+  layout), `classes/compute/clc5c0.h` (SHA-256
+  `c716205f0786d1bfdec9f37a8a39bf735363dc2f1f17d3a16809aa87e7c51f2e`:
+  SEND_SIGNALING_PCAS_B `0x02BC` with INVALIDATE and SCHEDULE, no
+  PCAS2_B) and `classes/compute/clc3c0qmd.h` (SHA-256
+  `761286640c931b8cea41e414dc8be5170bc60c50294b2b7b46ec1ed6c3db482b`,
+  version 2.2, which has the same bits for each field xspe writes).
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
   OE4T keeps it, https://github.com/OE4T/linux-nvgpu, commit
   `7fbefcbf4b39643ab414454e6e4154865b333757` (tag `l4t/l4t-r32.7.6`,
@@ -958,6 +969,36 @@ they belong to.
     `6e9ff50400d4175448ed7348524eb2634f8536680b594989b9b08757df590393`)
   - `src/common/sdk/nvidia/inc/class/clc56f.h` (SHA-256
     `8b7a6d6d5d5e3538f2f3e3b975d00c4aa94bd2480008c49aefcfc2566e3f658e`)
+  - `src/common/sdk/nvidia/inc/class/clc46f.h` (SHA-256
+    `f969ba1f00b41ef941579a5afdeab3c91d8241832cee71adb167a3ff1dabb58e`:
+    TURING_CHANNEL_GPFIFO_A `0xC46F`, its methods and USERD at the
+    offsets of `clc56f.h`)
+  - `src/common/sdk/nvidia/inc/class/clc5c0.h` (SHA-256
+    `7796e011aee08a186d18ca57433e1d3cde47d954b53efd77c203134521abcd82`:
+    TURING_COMPUTE_A `0xC5C0`)
+  - `src/common/sdk/nvidia/inc/ctrl/ctrl2080/ctrl2080fb.h` (SHA-256
+    `e931c88093790f59aead181c853602e6701ddc70fc0758797aba944d046b5fee`:
+    NV2080_CTRL_CMD_FB_GET_INFO_V2 `0x20801303`, its 128 {index, data}
+    pairs, and NV2080_CTRL_FB_INFO_INDEX_RAM_SIZE 7, the framebuffer in
+    KiB; `nv_ioctl_card_info.fb_size` is the BAR1 aperture)
+- **[MESATU]** The Mesa project. *Mesa 26.3.1*, the same release tarball as
+  [MESAFD] (cpmfile `mesa`), MIT. Read for facts of NVIDIA Turing, not
+  ported: `src/nouveau/compiler/nak/qmd.rs` (SHA-256
+  `04acb1da545ab571e9394898969aa182262b14d7ee76591e37fa1e98cc947eaa`:
+  Volta and Turing launch with QMD version 2.2, the shared-memory
+  SM_CONFIG code KiB/4 + 1, `gv100_smem_size_to_hw`),
+  `src/nouveau/winsys/nouveau_device.c` (SHA-256
+  `b68213216269a072f53a8efb80aa1a61dd876270eb57585f71bc55980bc7bdf5`:
+  Turing's shared-memory carveouts of 32 and 64 KiB),
+  `src/nouveau/vulkan/nvk_cmd_dispatch.c` (SHA-256
+  `2cae02506ab6d757dc94c44c51f08b9aa213ade9ab4746caf6ef3eac06a614a4`:
+  SEND_SIGNALING_PCAS_B before Ampere) and
+  `src/nouveau/compiler/nak/sm70_encode.rs` (SHA-256
+  `cd45b5d3690316da9b991a5e5919c68833ab54ea04575c9f14cab41ea6784cd0`:
+  `set_mem_order`, the memory-order field [80:77], scope [78:77] and
+  order [80:79] before SM80, one 4-bit code from SM80). The SET_SPA_VERSION
+  of Turing, `0x0705`, which NVK does not send, is *from memory
+  (unverified)*; the RTX 2080 ran with it.
   - `src/common/sdk/nvidia/inc/class/clc7c0.h` (SHA-256
     `4cc2a76fd66d9124b962adaa68ceadcf8928a2589f0e195dd1d73db260234d0c`)
   - `src/common/sdk/nvidia/inc/class/clc9c0.h` (SHA-256

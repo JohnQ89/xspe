@@ -1,4 +1,4 @@
-;;;; present_grv_hw.lisp - Live Linux SM86/SM89 C99 test of present-nv-dispatch-grv-bytes (nvrmgrv).
+;;;; present_grv_hw.lisp - Live Linux SM75/SM86/SM89 C99 test of present-nv-dispatch-grv-bytes (nvrmgrv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -12,7 +12,7 @@
       (return-from main nil))
     (when (= (present-nv-gpu) 0)
       (present-close)
-      (host-write-string "SKIP: no usable Linux SM86/SM89 NVIDIA RM GPU")
+      (host-write-string "SKIP: no usable Linux SM75/SM86/SM89 NVIDIA RM GPU")
       (host-newline)
       (return-from main nil))
     (let* ((bmap (present-nv-buf-map))

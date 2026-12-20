@@ -1,4 +1,4 @@
-;;;; present_hw.lisp - live Linux SM86/SM89 C99 test of XSPE_GPU=nvrm presenter.
+;;;; present_hw.lisp - live Linux SM75/SM86/SM89 C99 test of XSPE_GPU=nvrm presenter.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -17,7 +17,7 @@
       (return-from main nil))
     (when (= (present-nv-gpu) 0)
       (present-close)
-      (host-write-string "SKIP: no usable Linux SM86/SM89 NVIDIA RM GPU")
+      (host-write-string "SKIP: no usable Linux SM75/SM86/SM89 NVIDIA RM GPU")
       (host-newline)
       (return-from main nil))
     (let ((bmap (present-nv-buf-map))
@@ -76,7 +76,7 @@
       (unless (and (= z0 #xFFFFFF33) (= (mem-read 32 #x24000 :be) #x33FFFFFF)
                    (= z2 #xA5112233) (= *nvrm-gpu-clears* 3))
         (setq ok 0))
-      ;; 3. Sync + async SM86/SM89 add-tid compute
+      ;; 3. Sync + async SM75/SM86/SM89 add-tid compute
       (let ((out-off (+ boff #x1000))
             (out-gpu (+ bgpu #x1000))
             (kbuf-off (+ boff #x2000))

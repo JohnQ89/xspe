@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Compiles GRV RVSDG shaders via GRVSM89, lowers exec_hw.lisp against platform + nvrm resolutes,
-# and verifies live Linux NVRM SM86/SM89 compute execution (skipping when /dev/nvidiactl is absent).
+# and verifies live Linux NVRM SM75/SM86/SM89 compute execution (skipping when /dev/nvidiactl is absent).
 #
 # cmake -DCTIL=... -DCTIL_OPTS=... -DCTIL_GEN_OPTS=... -DCC=... -DRT=<resolute dir> "-DGEN_INPUT=..." "-DINPUT=..." -DRUNNER=... -DOUT=<dir> [-DPREFIX=...] -P exec_hw.cmake
 cmake_minimum_required(VERSION 3.28)
