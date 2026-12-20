@@ -336,10 +336,11 @@
 ;; F64 (8-9). The mode rounds the negated value, as the translator's does.
 (defmacro i2f-one (width src)
   `(let* ((raw ,src)
-          ;; signed: abs and neg at the width, then the conversion in rnd
+          ;; signed: abs and neg at the width, then sign-extended once for int-to-f in rnd
           (s (sext ,width raw))
-          (sa (if (and (= abs-b 1) (< s 0)) (sext ,width (wrap ,width (- s))) s))
-          (si (if (= neg-b 1) (sext ,width (wrap ,width (- sa))) sa))
+          (ua (if (and (= abs-b 1) (< s 0)) (wrap ,width (- raw)) raw))
+          (ui (if (= neg-b 1) (wrap ,width (- ua)) ua))
+          (si (sext ,width ui))
           ;; unsigned: the magnitude converted with the mode mirrored where
           ;; neg-b negates it (RM and RP; RN and RZ are symmetric), then negated;
           ;; when raw is 0, int-to-f is +0 in every mode, so urm depends only on neg-b/rnd.

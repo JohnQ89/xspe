@@ -59,6 +59,26 @@
       (t-check "compute tex pool max index" (fourth (t-find-method 1 (mxr :compute set-tex-header-pool-c))) 127)
       (t-check "3D smp pool max index" (fourth (t-find-method 0 (mxr :3d set-tex-sampler-pool-c))) 63)
       (t-check "compute smp pool max index" (fourth (t-find-method 1 (mxr :compute set-tex-sampler-pool-c))) 63)))
+
+  ;; Inlined SDK command-buffer wrappers write a state byte at +0x10; command memory tracking must stay intact
+  (nvn-cmd-add-command-memory cb mp #x18094 #x8000)
+  (nw8 (+ cb #x10) 1)
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-barrier cb +nvn-barrier-inv-zcull+)
+  (let ((h-one (nvn-cmd-end-recording cb)))
+    (t-check "cmd mem size after +0x10 write" (nvn-cmd-get-command-memory-size cb) #x8000)
+    (t-check "cmd mem used after +0x10 write" (nvn-cmd-get-command-memory-used cb) 4)
+    ;; >1024 GPFIFO entries must flush in chunks rather than dropping excess entries
+    (let ((many-handles (+ +t-obj-base+ #x2000))
+          (n-many 1100))
+      (dotimes (i n-many) (nw64 (+ many-handles (* 8 i)) h-one))
+      (setq *t-calls* nil)
+      (nvn-queue-submit-commands q n-many many-handles)
+      (nvn-queue-flush q)
+      (t-check "chunked GPFIFO ran all 1100 segments"
+               (count (mxr :3d invalidate-zcull) *t-calls* :key #'third)
+               n-many)))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))

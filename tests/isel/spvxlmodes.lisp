@@ -240,8 +240,10 @@
   :io (:handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::ffma32i isa.nvsass::fadd-r
-          isa.nvsass::fset-r isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::i2f-r isa.nvsass::dadd-r
-          isa.nvsass::mufu isa.nvsass::bfi-i isa.nvsass::bfi-r isa.nvsass::tex isa.nvsass::tlds isa.nvsass::tld))
+          isa.nvsass::fadd-i isa.nvsass::fset-r isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::i2f-r
+          isa.nvsass::i2i-r isa.nvsass::i2i-c isa.nvsass::isetp-i isa.nvsass::iset-i isa.nvsass::imnmx-i
+          isa.nvsass::dadd-r isa.nvsass::mufu isa.nvsass::bfi-i isa.nvsass::bfi-r isa.nvsass::tex
+          isa.nvsass::tlds isa.nvsass::tld))
 
 (dolist (spec
          '(("fmul-r rz" ((isa.nvsass::fmul-r :rd 4 :ra 1 :rb 2 :rnd 3) (isa.nvsass::exit)))
@@ -252,11 +254,21 @@
            ("bfi-i 32@0+cc" ((isa.nvsass::bfi-i :rd 4 :ra 1 :rc 2 :imm #x2000 :cc 1) (isa.nvsass::exit)))
            ("bfi-r" ((isa.nvsass::bfi-r :rd 4 :ra 1 :rb 2 :rc 3) (isa.nvsass::exit)))
            ("i2f-r rm+signed" ((isa.nvsass::i2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 1 :signed 1) (isa.nvsass::exit)))
+           ("i2f-r abs+signed" ((isa.nvsass::i2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :abs-b 1 :signed 1) (isa.nvsass::exit)))
+           ("i2i-r rz+cc" ((isa.nvsass::i2i-r :rd 255 :rb 1 :src-size 2 :dst-size 2 :cc 1) (isa.nvsass::exit)))
+           ("i2i-c rz+cc+signed" ((isa.nvsass::i2i-c :rd 255 :cbuf-bank 0 :cbuf-offset 4 :src-size 2 :dst-size 2 :src-signed 1 :dst-signed 1 :cc 1) (isa.nvsass::exit)))
+           ("isetp-i signed ge" ((isa.nvsass::isetp-i :pred-d 0 :pred-dn 7 :ra 1 :imm 5 :cmp 6 :signed 1 :pred-s 7) (isa.nvsass::exit)))
+           ("iset-i or+not-p" ((isa.nvsass::iset-i :rd 1 :ra 1 :imm 2 :cmp 5 :bop 1 :pred-s 6 :pred-s-not 1) (isa.nvsass::exit)))
+           ("imnmx-i signed" ((isa.nvsass::imnmx-i :rd 4 :ra 1 :imm 3 :signed 1 :pred-s 7) (isa.nvsass::exit)))
            ("dadd-r rm" ((isa.nvsass::dadd-r :rd 4 :ra 0 :rb 2 :rnd 1) (isa.nvsass::exit)))
            ("fadd-r neg-a+sat" ((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :neg-a 1 :sat 1) (isa.nvsass::exit)))
            ("fadd-r neg-a+sat+ftz" ((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :neg-a 1 :sat 1 :ftz 1) (isa.nvsass::exit)))
+           ("fadd-r neg-a+neg-b+sat+ftz" ((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :neg-a 1 :neg-b 1 :sat 1 :ftz 1) (isa.nvsass::exit)))
+           ("fadd-r abs-a+neg-a+neg-b+ftz" ((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :abs-a 1 :neg-a 1 :neg-b 1 :ftz 1) (isa.nvsass::exit)))
+           ("fadd-i abs-a+neg-a+sat+ftz" ((isa.nvsass::fadd-i :rd 4 :ra 1 :imm #x3F800 :abs-a 1 :neg-a 1 :sat 1 :ftz 1) (isa.nvsass::exit)))
            ("fset-r ftz+bf" ((isa.nvsass::fset-r :rd 4 :ra 1 :rb 2 :ftz 1 :bf 1 :cmp 1) (isa.nvsass::exit)))
            ("fset-r ftz+bf+neg-a" ((isa.nvsass::fset-r :rd 4 :ra 1 :rb 2 :ftz 1 :bf 1 :neg-a 1 :cmp 1) (isa.nvsass::exit)))
+           ("fset-r rz+ftz+cc" ((isa.nvsass::fset-r :rd 255 :ra 0 :rb 255 :ftz 1 :cc 1 :cmp 4 :pred-s 7) (isa.nvsass::exit)))
            ("ffma32i neg-a+sat" ((isa.nvsass::ffma32i :rd 4 :ra 1 :rc 2 :imm32 #x3F800000 :neg-a 1 :sat 1) (isa.nvsass::exit)))
            ("f2f-r f16+sat" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 1 :sat 1) (isa.nvsass::exit)))
            ("f2f-r f16->f16+sat" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 1 :sat 1) (isa.nvsass::exit)))

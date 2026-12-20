@@ -4931,7 +4931,7 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
    copying those back). */
 
 #define STORAGE_BINDINGS 4      /* maxPerStageDescriptorStorageImages is 4 at least */
-#define COMPUTE_SETS 1024
+#define COMPUTE_SETS 4096
 
 static int make_compute_layout(void)
 {

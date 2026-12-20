@@ -524,18 +524,23 @@
   nil)
 
 (defun nvn-flush-gpfifo (q ch n)
-  "submit N accumulated entries in *NVN-GPFIFO* to channel CH -> 0"
+  "submit N accumulated entries in *NVN-GPFIFO* to channel CH, draining Maxwell if the job queue is full -> 0"
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) ch n))
   (when (> n 0)
-    (when (= (maxwell-submit-begin ch n 0 +no-syncpt+ 0) 1)
-      (dotimes (i n) (maxwell-submit-entry (aref *nvn-gpfifo* i)))
-      (nw64 (+ q +q-submits+) (+ (nr64 (+ q +q-submits+)) 1))
-      (setq *nvn-submits* (+ *nvn-submits* 1))))
+    (let ((ok (maxwell-submit-begin ch n 0 +no-syncpt+ 0)))
+      (declare (type (unsigned-byte 8) ok))
+      (when (= ok 0)
+        (nvn-sync-gpu-run)
+        (setq ok (maxwell-submit-begin ch n 0 +no-syncpt+ 0)))
+      (when (= ok 1)
+        (dotimes (i n) (maxwell-submit-entry (aref *nvn-gpfifo* i)))
+        (nw64 (+ q +q-submits+) (+ (nr64 (+ q +q-submits+)) 1))
+        (setq *nvn-submits* (+ *nvn-submits* 1)))))
   0)
 
 (defun nvn-collect-handle (q ch handle count)
   "walk control stream at HANDLE (following CALL records), appending GPFIFO entries to *NVN-GPFIFO*
-   and executing +NVN-CTL-IND+ records inline -> new count"
+   (flushing in +NVN-GPFIFO-MAX+ chunks rather than dropping) and executing +NVN-CTL-IND+ inline -> new count"
   (declare (type (unsigned-byte 64) q handle) (type (unsigned-byte 32) ch count))
   (let ((sp 0) (cur handle) (n count))
     (declare (type (unsigned-byte 32) sp n) (type (unsigned-byte 64) cur))
@@ -552,12 +557,10 @@
                (let ((nw (nr32 (+ cur 4)))
                      (gva (nr64 (+ cur 8))))
                  (declare (type (unsigned-byte 32) nw) (type (unsigned-byte 64) gva))
-                 (if (< n +nvn-gpfifo-max+)
-                     (progn (setf (aref *nvn-gpfifo* n) (logior gva (ash nw 42)))
-                            (setq n (+ n 1)))
-                     (when (nvn-refuse 7)
-                       (say 0 "nvn: submission exceeded " (udec +nvn-gpfifo-max+) " GPFIFO entries: excess dropped")))
-                 (setq cur (+ cur 16))))
+                 (when (>= n +nvn-gpfifo-max+)
+                   (setq n (nvn-flush-gpfifo q ch n)))
+                 (setf (aref *nvn-gpfifo* n) (logior gva (ash nw 42)))
+                 (setq n (+ n 1) cur (+ cur 16))))
               ((= tag +nvn-ctl-call+)
                (let ((target (nr64 (+ cur 8))))
                  (declare (type (unsigned-byte 64) target))

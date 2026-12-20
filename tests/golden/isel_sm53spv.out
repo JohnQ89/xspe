@@ -36,6 +36,7 @@ iadd3-r [73094] (:SLOT CC 4): 1156 steps (:GPR ISA.NVSASS::RD): 94 steps when 36
 iadd3-r [0] when 2 guards verified 8/8
 iadd3-r [9104] (:GPR ISA.NVSASS::RD): 126 steps when 21 guards verified 8/8
 iadd3-r [9104] (:GPR ISA.NVSASS::RD): 126 steps when 21 guards verified 8/8
+iadd3-r [66040] (:SLOT CC 4): 1156 steps when 21 guards verified 8/8
 iadd3-c [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-c [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-c [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
@@ -45,6 +46,7 @@ iadd3-c [36066] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 gua
 iadd3-c [0] when 2 guards verified 8/8
 iadd3-c [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 iadd3-c [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
+iadd3-c [34016] (:SLOT CC 4): 26 steps when 6 guards verified 8/8
 iadd3-i [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-i [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
@@ -54,35 +56,43 @@ iadd3-i [36066] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 gua
 iadd3-i [0] when 2 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-i [34016] (:SLOT CC 4): 26 steps when 6 guards verified 8/8
 lop-r [6929] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
 lop-r [17866] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
 lop-r [8929] (:GPR ISA.NVSASS::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
 lop-r [8929] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
 lop-r [5929] (:SLOT PR 8): 44 steps when 4 guards verified 8/8
+lop-r [16866] (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
 lop-c [6929] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
 lop-c [17866] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
 lop-c [8929] (:GPR ISA.NVSASS::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
 lop-c [8929] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
 lop-c [5929] (:SLOT PR 8): 44 steps when 4 guards verified 8/8
+lop-c [16866] (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
 lop-i [6929] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
 lop-i [17866] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 26 steps (:SLOT PR 8): 40 steps when 5 guards verified 8/8
 lop-i [6929] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
 lop-i [8929] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 46 steps when 4 guards verified 8/8
 lop-i [5929] (:SLOT PR 8): 40 steps when 4 guards verified 8/8
+lop-i [16866] (:SLOT CC 4): 26 steps (:SLOT PR 8): 40 steps when 5 guards verified 8/8
 lop32i [1000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
 lop32i [1000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
 lop32i [2000] (:GPR ISA.NVSASS::RD): 9 steps when 4 guards verified 8/8
 lop32i [11937] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 26 steps when 5 guards verified 8/8
 lop32i [0] when 2 guards verified 8/8
+lop32i [10937] (:SLOT CC 4): 26 steps when 5 guards verified 8/8
 lop3-r [90929] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT PR 8): 100 steps when 2 guards verified 8/8
 lop3-r [185866] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT CC 4): 91 steps (:SLOT PR 8): 100 steps when 3 guards verified 8/8
 lop3-r [47929] (:SLOT PR 8): 100 steps when 2 guards verified 8/8
+lop3-r [142866] (:SLOT CC 4): 91 steps (:SLOT PR 8): 100 steps when 3 guards verified 8/8
 lop3-c [43000] (:GPR ISA.NVSASS::RD): 43 steps when 2 guards verified 8/8
 lop3-c [137937] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT CC 4): 91 steps when 3 guards verified 8/8
 lop3-c [0] when 2 guards verified 8/8
+lop3-c [94937] (:SLOT CC 4): 91 steps when 3 guards verified 8/8
 lop3-i [39000] (:GPR ISA.NVSASS::RD): 39 steps when 2 guards verified 8/8
 lop3-i [125937] (:GPR ISA.NVSASS::RD): 39 steps (:SLOT CC 4): 83 steps when 3 guards verified 8/8
 lop3-i [0] when 2 guards verified 8/8
+lop3-i [86937] (:SLOT CC 4): 83 steps when 3 guards verified 8/8
 mov-r [0] (:GPR ISA.NVSASS::RD): 1 steps when 1 guards verified 8/8
 mov-r [0] when 1 guards verified 8/8
 mov-c [0] (:GPR ISA.NVSASS::RD): 1 steps when 1 guards verified 8/8
@@ -104,7 +114,7 @@ isetp-c [26716] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
 isetp-c [26716] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
 isetp-c [38724] (:SLOT PR 8): 1590 steps when 2 guards verified 8/8
 isetp-i [26716] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
-isetp-i [18866] (:SLOT PR 8): 385 steps when 37 guards verified 8/8
+isetp-i [26716] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
 isetp-i [38724] (:SLOT PR 8): 1590 steps when 2 guards verified 8/8
 iset-r [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-r [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
@@ -112,29 +122,36 @@ iset-r [54282] (:SLOT CC 4): 831 steps (:GPR ISA.NVSASS::RD): 289 steps when 5 g
 iset-r [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-r [19783] (:GPR ISA.NVSASS::RD): 478 steps when 5 guards verified 8/8
 iset-r [0] when 2 guards verified 8/8
+iset-r [40503] (:SLOT CC 4): 831 steps when 5 guards verified 8/8
 iset-c [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-c [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-c [54282] (:SLOT CC 4): 831 steps (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-c [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-c [19783] (:GPR ISA.NVSASS::RD): 478 steps when 5 guards verified 8/8
 iset-c [0] when 2 guards verified 8/8
+iset-c [40503] (:SLOT CC 4): 831 steps when 5 guards verified 8/8
 iset-i [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
-iset-i [9854] (:GPR ISA.NVSASS::RD): 130 steps when 21 guards verified 8/8
+iset-i [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-i [54282] (:SLOT CC 4): 831 steps (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-i [13779] (:GPR ISA.NVSASS::RD): 289 steps when 5 guards verified 8/8
 iset-i [19783] (:GPR ISA.NVSASS::RD): 478 steps when 5 guards verified 8/8
 iset-i [0] when 2 guards verified 8/8
+iset-i [40503] (:SLOT CC 4): 831 steps when 5 guards verified 8/8
 imnmx-r [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-r [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-r [48282] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-r [0] when 2 guards verified 8/8
+imnmx-r [36503] (:SLOT CC 4): 47 steps when 3 guards verified 8/8
 imnmx-c [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-c [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-c [48282] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-c [0] when 2 guards verified 8/8
+imnmx-c [36503] (:SLOT CC 4): 47 steps when 3 guards verified 8/8
+imnmx-i [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-i [11779] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-i [48282] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-i [0] when 2 guards verified 8/8
+imnmx-i [36503] (:SLOT CC 4): 47 steps when 3 guards verified 8/8
 shl-r [5929] (:GPR ISA.NVSASS::RD): 4 steps when 2 guards verified 8/8
 shl-r [3004] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 shl-r [0] when 1 guards verified 8/8
@@ -164,22 +181,26 @@ bfe-r [10273] (:GPR ISA.NVSASS::RD): 8 steps when 4 guards verified 8/8
 bfe-r [81006] (:SLOT CC 4): 43 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
 bfe-r [25687] (:GPR ISA.NVSASS::RD): 19 steps when 4 guards verified 8/8
 bfe-r [0] when 2 guards verified 8/8
+bfe-r [58319] (:SLOT CC 4): 43 steps when 4 guards verified 8/8
 bfe-c [22687] (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
 bfe-c [10273] (:GPR ISA.NVSASS::RD): 8 steps when 4 guards verified 8/8
 bfe-c [81006] (:SLOT CC 4): 43 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
 bfe-c [25687] (:GPR ISA.NVSASS::RD): 19 steps when 4 guards verified 8/8
 bfe-c [0] when 2 guards verified 8/8
+bfe-c [58319] (:SLOT CC 4): 43 steps when 4 guards verified 8/8
 bfe-i [3004] (:GPR ISA.NVSASS::RD): 9 steps when 4 guards verified 8/8
 bfe-i [2004] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 bfe-i [21957] (:SLOT CC 4): 42 steps (:GPR ISA.NVSASS::RD): 9 steps when 4 guards verified 8/8
 bfe-i [6004] (:GPR ISA.NVSASS::RD): 13 steps when 4 guards verified 8/8
 bfe-i [0] when 2 guards verified 8/8
+bfe-i [18953] (:SLOT CC 4): 42 steps when 4 guards verified 8/8
 bfi-r [0] when 2 guards verified 8/8
 bfi-rc [0] when 2 guards verified 8/8
 bfi-cr [0] when 2 guards verified 8/8
 bfi-i [5004] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [27957] (:SLOT CC 4): 31 steps (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [0] when 2 guards verified 8/8
+bfi-i [22953] (:SLOT CC 4): 31 steps when 2 guards verified 8/8
 iscadd-r [6054] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
 iscadd-r [72114] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
 iscadd-r [0] when 1 guards verified 8/8
@@ -227,6 +248,7 @@ imul-c [2026] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
 imul-i [2026] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul-i [2026] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
 imul-i [0] when 1 guards verified 8/8
+imul-i [2026] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
 imul32i [2026] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul32i [2026] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
 imul32i [0] when 1 guards verified 8/8
@@ -250,7 +272,7 @@ imad-i [4076] (:GPR ISA.NVSASS::RD): 21 steps when 3 guards verified 8/8
 imad-i [4076] (:GPR ISA.NVSASS::RD): 21 steps when 5 guards verified 8/8
 imad-i [7105] (:GPR ISA.NVSASS::RD): 33 steps when 3 guards verified 8/8
 imad-i [0] when 1 guards verified 8/8
-imad-i [4076] (:GPR ISA.NVSASS::RD): 11 steps when 6 guards verified 8/8
+imad-i [4076] (:GPR ISA.NVSASS::RD): 21 steps when 5 guards verified 8/8
 imad32i [4076] (:GPR ISA.NVSASS::RD): 21 steps when 2 guards verified 8/8
 imad32i [4076] (:GPR ISA.NVSASS::RD): 21 steps when 4 guards verified 8/8
 imad32i [0] when 1 guards verified 8/8
@@ -276,26 +298,31 @@ lea-lr [72959] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8
 lea-lr [34040] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
 lea-lr [28074] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-lr [19920] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lr [69930] (:SLOT CC 4): 32 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-lc [22949] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-lc [72959] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-lc [34040] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
 lea-lc [28074] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-lc [19920] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lc [69930] (:SLOT CC 4): 32 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-li [22949] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-li [72959] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-li [34040] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
 lea-li [28074] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-li [19920] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-li [69930] (:SLOT CC 4): 32 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
 lea-hr [12929] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
 lea-hr [44903] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
 lea-hr [24020] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
 lea-hr [47699] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
 lea-hr [11904] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
+lea-hr [43878] (:SLOT CC 4): 24 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
 lea-hc [12929] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
 lea-hc [24020] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
 lea-hc [47699] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
 lea-hc [44903] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
 lea-hc [11904] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
+lea-hc [43878] (:SLOT CC 4): 24 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
 shf-lr [23312] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
 shf-lr [22912] (:GPR ISA.NVSASS::RD): 36 steps when 3 guards verified 8/8
 shf-lr [0] when 2 guards verified 8/8
@@ -336,8 +363,12 @@ i2i-r [18050] (:GPR ISA.NVSASS::RD): 443 steps when 8 guards verified 8/8
 i2i-r [7113] (:GPR ISA.NVSASS::RD): 191 steps when 8 guards verified 8/8
 i2i-r [16991] (:GPR ISA.NVSASS::RD): 151 steps when 7 guards verified 8/8
 i2i-r [12966] (:GPR ISA.NVSASS::RD): 57 steps when 13 guards verified 8/8
+i2i-r [24957] (:SLOT CC 4): 114 steps (:GPR ISA.NVSASS::RD): 31 steps when 13 guards verified 8/8
+i2i-r [20953] (:SLOT CC 4): 153 steps when 7 guards verified 8/8
 i2i-r [5029] (:GPR ISA.NVSASS::RD): 42 steps when 10 guards verified 8/8
-i2i-r [13991] (:GPR ISA.NVSASS::RD): 63 steps when 13 guards verified 7/7
+i2i-r [19075] (:GPR ISA.NVSASS::RD): 479 steps when 8 guards verified 8/8
+i2i-r [13991] (:GPR ISA.NVSASS::RD): 63 steps when 13 guards verified 8/8
+i2i-r [20953] (:SLOT CC 4): 114 steps when 10 guards verified 8/8
 i2i-c [4004] (:GPR ISA.NVSASS::RD): 40 steps when 7 guards verified 8/8
 i2i-c [6088] (:GPR ISA.NVSASS::RD): 152 steps when 8 guards verified 8/8
 i2i-c [15966] (:GPR ISA.NVSASS::RD): 139 steps when 7 guards verified 8/8
@@ -349,8 +380,12 @@ i2i-c [18050] (:GPR ISA.NVSASS::RD): 443 steps when 8 guards verified 8/8
 i2i-c [7113] (:GPR ISA.NVSASS::RD): 191 steps when 8 guards verified 8/8
 i2i-c [16991] (:GPR ISA.NVSASS::RD): 151 steps when 7 guards verified 8/8
 i2i-c [12966] (:GPR ISA.NVSASS::RD): 57 steps when 13 guards verified 8/8
+i2i-c [24957] (:SLOT CC 4): 114 steps (:GPR ISA.NVSASS::RD): 31 steps when 13 guards verified 8/8
+i2i-c [20953] (:SLOT CC 4): 153 steps when 7 guards verified 8/8
 i2i-c [5029] (:GPR ISA.NVSASS::RD): 42 steps when 10 guards verified 8/8
+i2i-c [19075] (:GPR ISA.NVSASS::RD): 479 steps when 8 guards verified 8/8
 i2i-c [13991] (:GPR ISA.NVSASS::RD): 63 steps when 13 guards verified 8/8
+i2i-c [20953] (:SLOT CC 4): 114 steps when 10 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 29 steps when 8 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 23 steps when 7 guards verified 8/8
@@ -362,8 +397,12 @@ i2i-i [0] (:GPR ISA.NVSASS::RD): 53 steps when 8 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 29 steps when 8 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 23 steps when 7 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 23 steps when 7 guards verified 8/8
+i2i-i [0] (:SLOT CC 4): 11 steps (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:SLOT CC 4): 11 steps when 7 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 53 steps when 8 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 23 steps when 7 guards verified 8/8
+i2i-i [0] (:SLOT CC 4): 11 steps when 7 guards verified 8/8
 ldg [161709] (:GPR ISA.NVSASS::RD): 12 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 1))): 5 steps when 2 guards verified 8/8
 ldg [161709] (:GPR ISA.NVSASS::RD): 12 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 1))): 5 steps when 3 guards verified 8/8
 ldg [0] when 1 guards verified 8/8
@@ -373,11 +412,13 @@ pset [13937] (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
 pset [54756] (:SLOT CC 4): 1787 steps (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
 pset [13937] (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
 pset [0] when 2 guards verified 8/8
+pset [40819] (:SLOT CC 4): 1787 steps when 3 guards verified 8/8
 psetp [27032] (:SLOT PR 8): 1902 steps verified 8/8
 cset [14937] (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
 cset [57756] (:SLOT CC 4): 1528 steps (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
 cset [14937] (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
 cset [0] when 3 guards verified 8/8
+cset [42819] (:SLOT CC 4): 1528 steps when 4 guards verified 8/8
 csetp [29032] (:SLOT PR 8): 1936 steps when 1 guards verified 8/8
 p2r-r [13012] (:GPR ISA.NVSASS::RD): 10 steps when 2 guards verified 8/8
 p2r-r [12012] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
@@ -419,6 +460,7 @@ iadd3-r/6: proved
 iadd3-r/7: proved
 iadd3-r/8: proved
 iadd3-r/9: proved
+iadd3-r/10: proved
 iadd3-c: proved
 iadd3-c/2: proved
 iadd3-c/3: proved
@@ -428,6 +470,7 @@ iadd3-c/6: proved
 iadd3-c/7: proved
 iadd3-c/8: proved
 iadd3-c/9: proved
+iadd3-c/10: proved
 iadd3-i: proved
 iadd3-i/2: proved
 iadd3-i/3: proved
@@ -437,35 +480,43 @@ iadd3-i/6: proved
 iadd3-i/7: proved
 iadd3-i/8: proved
 iadd3-i/9: proved
+iadd3-i/10: proved
 lop-r: proved
 lop-r/2: proved
 lop-r/3: proved
 lop-r/4: proved
 lop-r/5: proved
+lop-r/6: proved
 lop-c: proved
 lop-c/2: proved
 lop-c/3: proved
 lop-c/4: proved
 lop-c/5: proved
+lop-c/6: proved
 lop-i: proved
 lop-i/2: proved
 lop-i/3: proved
 lop-i/4: proved
 lop-i/5: proved
+lop-i/6: proved
 lop32i: proved
 lop32i/2: proved
 lop32i/3: proved
 lop32i/4: proved
 lop32i/5: proved
+lop32i/6: proved
 lop3-r: proved
 lop3-r/2: proved
 lop3-r/3: proved
+lop3-r/4: proved
 lop3-c: proved
 lop3-c/2: proved
 lop3-c/3: proved
+lop3-c/4: proved
 lop3-i: proved
 lop3-i/2: proved
 lop3-i/3: proved
+lop3-i/4: proved
 mov-r: proved
 mov-r/2: proved
 mov-c: proved
@@ -495,29 +546,36 @@ iset-r/3: proved
 iset-r/4: proved
 iset-r/5: proved
 iset-r/6: proved
+iset-r/7: proved
 iset-c: proved
 iset-c/2: proved
 iset-c/3: proved
 iset-c/4: proved
 iset-c/5: proved
 iset-c/6: proved
+iset-c/7: proved
 iset-i: proved
 iset-i/2: proved
 iset-i/3: proved
 iset-i/4: proved
 iset-i/5: proved
 iset-i/6: proved
+iset-i/7: proved
 imnmx-r: proved
 imnmx-r/2: proved
 imnmx-r/3: proved
 imnmx-r/4: proved
+imnmx-r/5: proved
 imnmx-c: proved
 imnmx-c/2: proved
 imnmx-c/3: proved
 imnmx-c/4: proved
+imnmx-c/5: proved
 imnmx-i: proved
 imnmx-i/2: proved
 imnmx-i/3: proved
+imnmx-i/4: proved
+imnmx-i/5: proved
 shl-r: proved
 shl-r/2: proved
 shl-r/3: proved
@@ -547,22 +605,26 @@ bfe-r/2: proved
 bfe-r/3: proved
 bfe-r/4: proved
 bfe-r/5: proved
+bfe-r/6: proved
 bfe-c: proved
 bfe-c/2: proved
 bfe-c/3: proved
 bfe-c/4: proved
 bfe-c/5: proved
+bfe-c/6: proved
 bfe-i: proved
 bfe-i/2: proved
 bfe-i/3: proved
 bfe-i/4: proved
 bfe-i/5: proved
+bfe-i/6: proved
 bfi-r: proved
 bfi-rc: proved
 bfi-cr: proved
 bfi-i: proved
 bfi-i/2: proved
 bfi-i/3: proved
+bfi-i/4: proved
 iscadd-r: proved
 iscadd-r/2: proved
 iscadd-r/3: proved
@@ -610,6 +672,7 @@ imul-c/4: proved
 imul-i: proved
 imul-i/2: proved
 imul-i/3: proved
+imul-i/4: proved
 imul32i: proved
 imul32i/2: proved
 imul32i/3: proved
@@ -659,26 +722,31 @@ lea-lr/2: proved
 lea-lr/3: proved
 lea-lr/4: proved
 lea-lr/5: proved
+lea-lr/6: proved
 lea-lc: proved
 lea-lc/2: proved
 lea-lc/3: proved
 lea-lc/4: proved
 lea-lc/5: proved
+lea-lc/6: proved
 lea-li: proved
 lea-li/2: proved
 lea-li/3: proved
 lea-li/4: proved
 lea-li/5: proved
+lea-li/6: proved
 lea-hr: proved
 lea-hr/2: proved
 lea-hr/3: proved
 lea-hr/4: proved
 lea-hr/5: proved
+lea-hr/6: proved
 lea-hc: proved
 lea-hc/2: proved
 lea-hc/3: proved
 lea-hc/4: proved
 lea-hc/5: proved
+lea-hc/6: proved
 shf-lr: proved
 shf-lr/2: proved
 shf-lr/3: proved
@@ -721,6 +789,10 @@ i2i-r/10: proved
 i2i-r/11: proved
 i2i-r/12: proved
 i2i-r/13: proved
+i2i-r/14: proved
+i2i-r/15: proved
+i2i-r/16: proved
+i2i-r/17: proved
 i2i-c: proved
 i2i-c/2: proved
 i2i-c/3: proved
@@ -734,6 +806,10 @@ i2i-c/10: proved
 i2i-c/11: proved
 i2i-c/12: proved
 i2i-c/13: proved
+i2i-c/14: proved
+i2i-c/15: proved
+i2i-c/16: proved
+i2i-c/17: proved
 i2i-i: proved
 i2i-i/2: proved
 i2i-i/3: proved
@@ -747,6 +823,10 @@ i2i-i/10: proved
 i2i-i/11: proved
 i2i-i/12: proved
 i2i-i/13: proved
+i2i-i/14: proved
+i2i-i/15: proved
+i2i-i/16: proved
+i2i-i/17: proved
 ldg: proved
 ldg/2: proved
 ldg/3: proved
@@ -756,11 +836,13 @@ pset: proved
 pset/2: proved
 pset/3: proved
 pset/4: proved
+pset/5: proved
 psetp: proved
 cset: proved
 cset/2: proved
 cset/3: proved
 cset/4: proved
+cset/5: proved
 csetp: proved
 p2r-r: proved
 p2r-r/2: proved
@@ -777,7 +859,7 @@ r2p-c: proved
 r2p-c/2: proved
 r2p-i: proved
 r2p-i/2: proved
-sm53 on spv: 383 coverings, proved 383
+sm53 on spv: 424 coverings, proved 424
 covered: 92 bfe-c bfe-i bfe-r bfi-i cset csetp flo-c flo-i flo-r i2i-c i2i-i i2i-r iadd-c iadd-i iadd-r iadd3-c iadd3-i iadd3-r iadd32i icmp-cr icmp-i icmp-r icmp-rc imad-cr imad-i imad-r imad-rc imad32i imnmx-c imnmx-i imnmx-r imul-c imul-i imul-r imul32i iscadd-c iscadd-i iscadd-r iscadd32i iset-c iset-i iset-r isetp-c isetp-i isetp-r ldg lea-hc lea-hr lea-lc lea-li lea-lr lop-c lop-i lop-r lop3-c lop3-i lop3-r lop32i mov-c mov-i mov-r mov32i p2r-c p2r-i p2r-r popc-c popc-i popc-r prmt-i pset psetp r2p-c r2p-i r2p-r sel-c sel-i sel-r shf-li shf-lr shf-ri shf-rr shl-c shl-i shl-r shr-c shr-i shr-r stg xmad-cr xmad-i xmad-r xmad-rc
 no-write: 6 bfi-cr bfi-r bfi-rc prmt-cr prmt-r prmt-rc
 front-fails: 0
@@ -785,58 +867,58 @@ no-cover: 0
 shf-li's plan as shf-ri: refuted
 popc-r's plan as flo-r: refuted
 == :spv-float
-fadd-r: 19 plans, verified 152/152
-fadd-c: 19 plans, verified 152/152
-fadd-i: 19 plans, verified 152/152
-fadd32i: 14 plans, verified 112/112
+fadd-r: 30 plans, verified 240/240
+fadd-c: 30 plans, verified 240/240
+fadd-i: 30 plans, verified 240/240
+fadd32i: 22 plans, verified 176/176
 fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
 ffma-r: 1 plans, verified 8/8
-fmnmx-r: 14 plans, verified 112/112
-fsetp-r: 13 plans, verified 104/104
-fset-r: 19 plans, verified 152/152
+fmnmx-r: 22 plans, verified 176/176
+fsetp-r: 21 plans, verified 168/168
+fset-r: 29 plans, verified 232/232
 mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 11 plans, verified 88/88
-:spv-float proofs: proved 96, unsupported 0, not proved 51
+dadd-r: 19 plans, verified 152/152
+:spv-float proofs: proved 162, unsupported 0, not proved 60
 :spv-float no plan: ffma-r mufu
 == :spv-float-flush
-fadd-r: 10 plans, verified 80/80
-fadd-c: 10 plans, verified 80/80
-fadd-i: 11 plans, verified 88/88
-fadd32i: 8 plans, verified 64/64
+fadd-r: 16 plans, verified 128/128
+fadd-c: 16 plans, verified 128/128
+fadd-i: 20 plans, verified 160/160
+fadd32i: 13 plans, verified 104/104
 fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
 ffma-r: 1 plans, verified 8/8
-fmnmx-r: 7 plans, verified 56/56
-fsetp-r: 15 plans, verified 120/120
-fset-r: 23 plans, verified 184/184
+fmnmx-r: 10 plans, verified 80/80
+fsetp-r: 32 plans, verified 256/256
+fset-r: 43 plans, verified 344/344
 mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 11 plans, verified 88/88
-:spv-float-flush proofs: proved 105, unsupported 0, not proved 9
+dadd-r: 19 plans, verified 152/152
+:spv-float-flush proofs: proved 174, unsupported 0, not proved 14
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
-fadd-r: 19 plans, verified 151/152
-fadd-c: 19 plans, verified 151/152
-fadd-i: 19 plans, verified 150/152
-fadd32i: 14 plans, verified 112/112
+fadd-r: 30 plans, verified 238/240
+fadd-c: 30 plans, verified 239/240
+fadd-i: 30 plans, verified 239/240
+fadd32i: 22 plans, verified 174/176
 fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
-ffma-r: 8 plans, verified 62/64
-fmnmx-r: 14 plans, verified 112/112
-fsetp-r: 13 plans, verified 104/104
-fset-r: 19 plans, verified 152/152
-mufu: 7 plans, verified 53/56
+ffma-r: 8 plans, verified 63/64
+fmnmx-r: 22 plans, verified 175/176
+fsetp-r: 21 plans, verified 168/168
+fset-r: 29 plans, verified 232/232
+mufu: 9 plans, verified 61/72
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 11 plans, verified 88/88
-:spv-float-any proofs: proved 54, unsupported 6, not proved 100
+dadd-r: 19 plans, verified 152/152
+:spv-float-any proofs: proved 80, unsupported 8, not proved 149
 :spv-float-any no plan:
 fadd-r's plan: proved
 fadd-r's plan with rm for rp: not proved
@@ -856,20 +938,20 @@ ffma-rc neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verif
 ffma-rc neg-c=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 ffma-r neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 fadd-r neg-b=1 ftz=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unknown
-fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 3; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 5; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown
 f2f-r ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 4; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown
 f2f-c ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 4; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-fsetp-r ftz=1 neg-b=1 on :spv-float-flush: combine 1 0 variants, the sets 3; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+fsetp-r ftz=1 neg-b=1 on :spv-float-flush: combine 1 0 variants, the sets 8; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2i-r abs-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 36; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unknown
 f2i-r ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2i-r ftz=1 neg-b=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 9; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2i-c ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 27; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, unsupported; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-i2f-r signed=1 on :spv-float: combine 1 6 variants, the sets 12; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-i2f-r neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 6; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+i2f-r signed=1 on :spv-float: combine 1 6 variants, the sets 16; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+i2f-r neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 8; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 i2f-r neg-b=1 signed=0 on :spv-float: combine 1 6 variants, the sets 6; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-i2f-c signed=1 on :spv-float: combine 1 6 variants, the sets 12; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
-i2f-i neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 16; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+i2f-c signed=1 on :spv-float: combine 1 6 variants, the sets 16; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+i2f-i neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 14; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 texs fp32=1 rd2=255 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unsupported
 [exit 0]

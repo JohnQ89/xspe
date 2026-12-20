@@ -190,4 +190,4 @@
 ;;; Rb; c[cbuf-bank][cbuf-offset * 4]; the 19-bit imm with imm-sign above it
 (defmacro b-reg () `(reg gpr rb))
 (defmacro b-cbuf () `(cbuf cbuf-bank (* cbuf-offset 4)))
-(defmacro b-imm () `(wrap 32 (sext 20 (logior (ash imm-sign 19) imm))))
+(defmacro b-imm () `(logior (wrap 32 (- (ash imm-sign 19))) imm))

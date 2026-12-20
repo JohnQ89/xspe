@@ -264,27 +264,29 @@
 (defconstant +q-scratch-gpu+ 24)  ; small GPU scratch area (init pushbuffer + sync packets)
 
 ;; NVNcommandBuffer (fits 0x90)
+;; Offset +0x10..+0x17 is left reserved: inlined SDK command-buffer wrappers write a state byte at +0x10.
 (defconstant +cb-magic+ 0)
 (defconstant +cb-recording+ 4)
 (defconstant +cb-device+ 8)
-(defconstant +cb-cmd-gpu-base+ 16)
-(defconstant +cb-cmd-gpu-cur+ 24)
-(defconstant +cb-cmd-gpu-end+ 32)
-(defconstant +cb-seg-gpu+ 40)
-(defconstant +cb-seg-words+ 48)
+(defconstant +cb-sdk-reserved+ 16)   ; 8 bytes reserved for inlined SDK state at +0x10
+(defconstant +cb-cmd-gpu-base+ 24)
+(defconstant +cb-cmd-gpu-cur+ 32)
+(defconstant +cb-cmd-gpu-end+ 40)
+(defconstant +cb-seg-gpu+ 48)
 (defconstant +cb-ctl-base+ 56)
 (defconstant +cb-ctl-cur+ 64)
 (defconstant +cb-ctl-end+ 72)
 (defconstant +cb-ctl-begin+ 80)
-(defconstant +cb-comp-code+ 88)   ; currently bound compute program GPU address
-(defconstant +cb-comp-bx+ 96)     ; packed block x/y (u16 each)
-(defconstant +cb-comp-bz+ 100)    ; block z (u16) + shared (u16)
-(defconstant +cb-qmd-gpu+ 104)    ; GPU scratch address for compute QMD
-(defconstant +cb-row-stride+ 112)   ; i32 SetCopyRowStride (cmdstate.lisp), 0 = the copy's own row bytes
-(defconstant +cb-image-stride+ 116) ; i32 SetCopyImageStride
-(defconstant +cb-callback+ 120)     ; u64 SetMemoryCallback (kept, not called: cmdstate.lisp)
-(defconstant +cb-callback-data+ 128) ; u64 SetMemoryCallbackData
-(defconstant +cb-callback-on+ 136)  ; u32 bit 0 the command memory callback on, bit 1 the control memory one
+(defconstant +cb-comp-code+ 88)      ; currently bound compute program GPU address
+(defconstant +cb-qmd-gpu+ 96)        ; GPU scratch address for compute QMD
+(defconstant +cb-callback+ 104)      ; u64 SetMemoryCallback
+(defconstant +cb-callback-data+ 112) ; u64 SetMemoryCallbackData
+(defconstant +cb-seg-words+ 120)     ; u32 words emitted in the open pushbuffer segment
+(defconstant +cb-callback-on+ 124)   ; u32 bit 0 command memory callback on, bit 1 control memory callback on
+(defconstant +cb-comp-bx+ 128)       ; packed block x/y (u16 each)
+(defconstant +cb-comp-bz+ 132)       ; block z (u16) + shared (u16)
+(defconstant +cb-row-stride+ 136)    ; i32 SetCopyRowStride (cmdstate.lisp), 0 = the copy's own row bytes
+(defconstant +cb-image-stride+ 140)  ; i32 SetCopyImageStride
 
 ;; NVNprogram (fits 0x78 for Switch)
 ;; 6 stages x 8 bytes (code GPU address) at +16..+63, plus off_a (VertexA) at +64, block/shared at +72

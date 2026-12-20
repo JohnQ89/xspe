@@ -27,11 +27,21 @@ hle bfi-i 4@32: ok 1 why 0
 hle bfi-i 32@0+cc: ok 1 why 0
 hle bfi-r: ok 1 why 0
 hle i2f-r rm+signed: ok 1 why 0
+hle i2f-r abs+signed: ok 1 why 0
+hle i2i-r rz+cc: ok 1 why 0
+hle i2i-c rz+cc+signed: ok 1 why 0
+hle isetp-i signed ge: ok 1 why 0
+hle iset-i or+not-p: ok 1 why 0
+hle imnmx-i signed: ok 1 why 0
 hle dadd-r rm: ok 1 why 0
 hle fadd-r neg-a+sat: ok 1 why 0
 hle fadd-r neg-a+sat+ftz: ok 1 why 0
+hle fadd-r neg-a+neg-b+sat+ftz: ok 1 why 0
+hle fadd-r abs-a+neg-a+neg-b+ftz: ok 1 why 0
+hle fadd-i abs-a+neg-a+sat+ftz: ok 1 why 0
 hle fset-r ftz+bf: ok 1 why 0
 hle fset-r ftz+bf+neg-a: ok 1 why 0
+hle fset-r rz+ftz+cc: ok 1 why 0
 hle ffma32i neg-a+sat: ok 1 why 0
 hle f2f-r f16+sat: ok 1 why 0
 hle f2f-r f16->f16+sat: ok 1 why 0
