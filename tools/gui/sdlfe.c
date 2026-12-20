@@ -463,6 +463,7 @@ void xp_browse_home(char *out, size_t size)
 		snprintf(out, size, "%s", ext);
 		return;
 	}
+	snprintf(out, size, "/");
 #elif defined(_WIN32)
 	const char *h = getenv("USERPROFILE");
 	if (h && h[0]) {
@@ -473,10 +474,10 @@ void xp_browse_home(char *out, size_t size)
 		return;
 	}
 	snprintf(out, size, "C:/");
-	return;
-#endif
+#else
 	const char *h = getenv("HOME");
 	snprintf(out, size, "%s", h && h[0] ? h : "/");
+#endif
 }
 
 int xp_browse_places(char paths[][PATH_MAX], const char **labels, int max)
