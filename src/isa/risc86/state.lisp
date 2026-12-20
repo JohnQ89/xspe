@@ -394,7 +394,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     ((or (= seg +seg-ls+) (= seg +seg-vs+))
      (let ((need (if (/= width-q 0) 8 4)))
        (declare (type u64 need))
-       (if (> (+ addr need) +risc86-mem-size+)
+       (if (> addr (- +risc86-mem-size+ need))
            (progn
              (when (= non-faulting 0)
                (setf (risc86-exc cpu) +exc-fault+
@@ -404,7 +404,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     ((= seg +seg-ps+)
      (let ((need (if (/= width-q 0) 8 4)))
        (declare (type u64 need))
-       (if (> (+ addr need) +risc86-phys-size+)
+       (if (> addr (- +risc86-phys-size+ need))
            (progn
              (when (= non-faulting 0)
                (setf (risc86-exc cpu) +exc-fault+
@@ -428,7 +428,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     ((or (= seg +seg-ls+) (= seg +seg-vs+))
      (let ((need (if (/= width-q 0) 8 4)))
        (declare (type u64 need))
-       (if (> (+ addr need) +risc86-mem-size+)
+       (if (> addr (- +risc86-mem-size+ need))
            (when (= non-faulting 0)
              (setf (risc86-exc cpu) +exc-fault+
                    (risc86-exc-arg cpu) addr))
@@ -438,7 +438,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     ((= seg +seg-ps+)
      (let ((need (if (/= width-q 0) 8 4)))
        (declare (type u64 need))
-       (if (> (+ addr need) +risc86-phys-size+)
+       (if (> addr (- +risc86-phys-size+ need))
            (when (= non-faulting 0)
              (setf (risc86-exc cpu) +exc-fault+
                    (risc86-exc-arg cpu) addr))

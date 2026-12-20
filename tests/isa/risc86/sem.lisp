@@ -172,7 +172,16 @@
   (run-uop cpu (risc86-enc-st +seg-ls+ +reg-rax+ +reg-rbx+ 0 0 0 +sz-q+ 1))
   (chk "st.pure.nofault" (risc86-exc cpu) +exc-none+)
   (run-uop cpu (risc86-enc-st +seg-ls+ +reg-rax+ +reg-rbx+ 0 0 0 +sz-q+ 0))
-  (chk "st.fault" (risc86-exc cpu) +exc-fault+))
+  (chk "st.fault" (risc86-exc cpu) +exc-fault+)
+
+  ;; Near-UINT64_MAX address must fault (not wrap (+ addr need) past bounds check)
+  (setf (risc86-exc cpu) +exc-none+)
+  (risc86-set-r cpu +reg-rax+ #xFFFFFFFFFFFFFFFC)
+  (run-uop cpu (risc86-enc-ld +reg-rdx+ +seg-ls+ +reg-rax+ 0 0 0 +sz-q+))
+  (chk "ld.ls.wrap.fault" (risc86-exc cpu) +exc-fault+)
+  (setf (risc86-exc cpu) +exc-none+)
+  (run-uop cpu (risc86-enc-st +seg-ps+ +reg-rax+ +reg-rbx+ 0 0 0 +sz-q+ 0))
+  (chk "st.ps.wrap.fault" (risc86-exc cpu) +exc-fault+))
 
 ;; 6. VZEROUPPER, OpQuad sequencer (SEQ_RELATIVE, SEQ_ABSOLUTE, BrOp jmp), illegal refusal
 (let ((cpu (mkcpu)))
