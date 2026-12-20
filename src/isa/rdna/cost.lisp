@@ -106,6 +106,55 @@
     "Empirical big-wave cache/uncached switching & GL2 shielding metric KEY under MODEL."
     (getf (rdna-cost-prop :big-wave-cache model) key))
 
+  (defun rdna-must-avoid (hazard &optional (model *rdna-cost*))
+    "Remedy followed by the measured facts for HAZARD, or NIL."
+    (cdr (assoc hazard (rdna-cost-prop :must-avoid model))))
+
+  (defun rdna-vcn-fps (stream &key shared-p (model *rdna-cost*))
+    "1080p H.264 FPS for STREAM (:encode or :decode), alone or sharing the ring."
+    (getf (getf (rdna-cost-prop :vcn model) (if shared-p :shared-fps :solo-fps)) stream))
+
+  (defun rdna-wave-impact (mode work &optional (model *rdna-cost*))
+    "Time relative to idle video at saturation. A ratio below one is a speedup."
+    (let* ((rows (rdna-cost-prop :vcn-waves model))
+           (base (assoc :idle rows)) (row (assoc mode rows))
+           (column (getf '(:alu 5 :burst 6 :copy 7 :mixed 9 :submit-p50 10 :submit-p99 11) work)))
+      (and base row column (/ (nth column row) (nth column base)))))
+
+  (defun rdna-select-coop (mode &key (goal :balanced) compute video (model *rdna-cost*))
+    "Best measured placement row for MODE, optionally fixing compute or video placement.
+     Balance by the product of absolute throughputs per watt (solo baselines vary)."
+    (let ((best nil) (score 0))
+      (dolist (row (rdna-cost-prop :coop model) best)
+        (when (and (eq mode (third row)) (or (null compute) (eq compute (first row)))
+                   (or (null video) (eq video (second row))))
+          (let ((value (ecase goal
+                         (:compute (fourth row)) (:video (fifth row))
+                         (:efficiency (nth 7 row)) (:balanced (/ (* (fourth row) (fifth row)) (nth 9 row))))))
+            (when (> value score) (setq score value best row)))))))
+
+  (defun rdna-drm-cost (primitive &optional (model *rdna-cost*))
+    "Minimum, median, p99 and optional marginal cost in us."
+    (cdr (assoc primitive (getf (rdna-cost-prop :drm model) :primitives))))
+
+  (defun rdna-drm-stride (rings depth wait &optional (model *rdna-cost*))
+    "Submit and total us, kIB/s and optional GPU p50/p99 us. No extrapolation."
+    (dolist (row (rdna-cost-prop :drm-strides model))
+      (when (and (= rings (first row)) (= depth (second row)) (eq wait (third row)))
+        (return (cdddr row)))))
+
+  (defun rdna-gcr-cost (mode &optional (model *rdna-cost*))
+    "Control, clean/dirty barrier and read us, GB/s and residency."
+    (cdr (assoc mode (rdna-cost-prop :gcr model))))
+
+  (defun rdna-invalidation-plan (use &key parallel-p (model *rdna-cost*))
+    "Select a barrier and schedule. :DEAD-RANGE requires proof the entire
+     aligned range is dead. :DISJOINT requires a range outside the hot reader.
+     A parallel plan requires independent work and a GE semaphore."
+    (let* ((facts (rdna-cost-prop :invalidation model))
+           (plans (assoc use (getf facts :plans))))
+      (or (and parallel-p (third plans)) (second plans))))
+
   (defun rdna-select-scatter-gather (count elem-bytes &key (model *rdna-cost*) (ring :gfx) (pfp-overlap-p nil))
     "Declaratively select the fastest cached scatter/gather mechanism on MODEL for COUNT scattered
      elements of ELEM-BYTES each on RING (:gfx or :compute):

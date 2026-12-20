@@ -816,6 +816,22 @@ before 5.5) says so once at its start, naming the build's wait host, the
 step and the errno, and runs with the table off (pace-wait's order, as
 `--frame-table 0`); a run never changes the wait host.
 
+`XSPE_LINUX_VERSION` sets the target kernel as `MAJOR.MINOR`. Its default
+`auto` takes the running kernel on native Linux and 6.12 for dynamic or
+cross builds. The frame and DRM wait rings request cooperative task work
+from 5.19, a single issuer from 6.0 and deferred task work from 6.1, where
+the headers provide the flags. Setup retries without them on `EINVAL`.
+The network and file rings keep their existing issuer rules.
+
+With the io_uring wait host and a target of 5.19 or later, a submitted
+binary DRM syncobj can be exported as a sync_file for a one-shot poll.
+From 6.6 the driver can instead bind it to a reusable eventfd. The same
+completion ring polls the descriptor and reads the counter. The ring
+belongs to the render node, separate from the frame timer queue.
+A refused ring or unsupported export leaves the original syncobj wait
+available with its original absolute deadline. Command submission and
+plain sequence waits stay on the driver's ioctls.
+
 | Wait | Late median | p99 | Wake by an fd | Where |
 |---|---|---|---|---|
 | kevent (asked 1/16 short) | 3.6 us | 28 us | | fbsd-srv, load 20 |

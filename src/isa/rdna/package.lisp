@@ -30,6 +30,8 @@
     #:rdna-cost-prop #:rdna-hazard-cycles #:rdna-occupancy-cycles #:rdna-memory-prop
     #:rdna-pm4-ns #:rdna-kmd-submit-us #:rdna-ib-amortized-ns
     #:rdna-ring-trap-prop #:rdna-ib-sg-prop #:rdna-big-wave-cache-prop
+    #:rdna-must-avoid #:rdna-vcn-fps #:rdna-wave-impact #:rdna-select-coop
+    #:rdna-drm-cost #:rdna-drm-stride #:rdna-gcr-cost #:rdna-invalidation-plan
     #:rdna-select-scatter-gather #:rdna-select-big-wave-cache-policy
     ;; the code object ROCm loads (elf.lisp)
     #:rdna-code-object

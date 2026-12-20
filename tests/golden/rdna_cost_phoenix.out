@@ -9,5 +9,9 @@ pm4-ring-trap: wait-reg-mem=7dw(#xC0053C02) ib-chain1=4dw(#x30900040) cond-exec=
 ring-trap: pingpong=1.93us gfx-ib2=3.40us cmp-ch1=4.93us mib16=7.49us strap=3609 reset=47.1/68.5ms
 ib-sg: 4x1=copy-data-pfp 64x1=dma-data-l2-gfx 64x16=compute-shader cmp=compute-shader gfx-l2=12.90us(vs mec=274.7us byp=27.57us) pfp-ov=1.88us
 big-wave: fit=all-cached dual=dual-va-uc-stream slc=isa-slc1-stream trans=dual-va-transition mixed(all/slc/dual)=1711.0/1081.8/975.2us
+vcn: decode 867.5 shared 410.2 copy 1.518 mixed 1.525
+coop: decode 935.4 fps compute 556.11 GB/s streaming video 779.4 fps
+drm: 1/4 rings 105.7/176.9 kIB/s eventfd 2.17 us
+gl2: dead 194.89 us parallel range 12.66 us wait 15
 phoenix cost ok
 [exit 0]

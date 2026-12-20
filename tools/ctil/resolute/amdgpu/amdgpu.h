@@ -18,6 +18,10 @@ int32_t CTIL_N(host_amdgpu_open)(const char *path, int32_t n);
 /* open the device named by CTIL_ENV("AMDGPU_DEVICE"), or -ENOENT when unset */
 int32_t CTIL_N(host_amdgpu_open_env)(void);
 void CTIL_N(host_amdgpu_close)(int32_t fd);
+/* eventfd, -2 for sync_file only, or -1 to keep DRM_IOCTL_SYNCOBJ_WAIT */
+int32_t CTIL_N(host_amdgpu_fence_open)(int32_t fd);
+/* Wait to an absolute monotonic deadline. Consume only a private event counter. */
+int32_t CTIL_N(host_amdgpu_fence_wait)(int32_t fd, uint32_t consume, uint64_t deadline);
 /* ioctl(FD, REQUEST, the argument block): 0, or -errno (EINTR and EAGAIN retried) */
 int32_t CTIL_N(host_amdgpu_ioctl)(int32_t fd, uint64_t request);
 /* the argument block (8 KiB): cleared, written, read little-endian at a byte offset */

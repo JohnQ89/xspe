@@ -84,6 +84,51 @@ int32_t CTIL_N(host_amdgpu_errno)(void) { return last_errno; }
 
 void CTIL_N(host_amdgpu_say_errno)(int32_t e) { CTIL_N(host_write_string)(strerror(e)); }
 
+/* Availability is a property of the target, headers and runtime. Keep the
+ * wait ring with the render node, separate from the frame pump's live CQEs. */
+#if defined(__linux__) && defined(CTIL_WAIT_IO_URING)
+#define CTIL_DRM_WAIT 1
+#include "../unix/uring.h"
+#ifdef CTIL_URING_COMPLETIONS
+#include <sys/eventfd.h>
+static struct uring_completion completion;
+static int completion_owner = -1;
+#endif
+#endif
+
+int32_t CTIL_N(host_amdgpu_fence_open)(int32_t fd)
+{
+#ifdef CTIL_URING_COMPLETIONS
+    if (completion_owner != fd) {
+        uring_completion_close(&completion);
+        completion_owner = fd;
+    }
+    if (uring_completion_open(&completion) == 1) {
+#if CTIL_LINUX_AT_LEAST(6, 6)
+        int e = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        if (e >= 0)
+            return e;
+#endif
+        return -2;
+    }
+#else
+    (void)fd;
+#endif
+    return -1;
+}
+
+int32_t CTIL_N(host_amdgpu_fence_wait)(int32_t fd, uint32_t consume, uint64_t deadline)
+{
+#ifdef CTIL_URING_COMPLETIONS
+    return uring_wait_fd(&completion, fd, consume != 0, deadline);
+#else
+    (void)fd;
+    (void)consume;
+    (void)deadline;
+    return -ENOSYS;
+#endif
+}
+
 #if defined(__linux__)
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -124,7 +169,16 @@ int32_t CTIL_N(host_amdgpu_open_env)(void)
     return CTIL_N(host_amdgpu_open)(p, -1);
 }
 
-void CTIL_N(host_amdgpu_close)(int32_t fd) { close(fd); }
+void CTIL_N(host_amdgpu_close)(int32_t fd)
+{
+#ifdef CTIL_URING_COMPLETIONS
+    if (fd == completion_owner) {
+        uring_completion_close(&completion);
+        completion_owner = -1;
+    }
+#endif
+    close(fd);
+}
 
 int32_t CTIL_N(host_amdgpu_ioctl)(int32_t fd, uint64_t request)
 {

@@ -1,7 +1,7 @@
 /* uring.h - one io_uring of the unix resolute, by raw Linux system calls (io_uring_setup and io_uring_enter,
  * Linux 5.1, the three rings mapped here): the network's poll (netpoll.h), the image reads (filerd.h), the
- * frame deadline wait (framewait.h), and the raw io_uring window back ends (window/xraw.c, window/wlraw.c) each
- * keep one.
+ * frame deadline wait (framewait.h), DRM completions (amdgpu.c) and the raw io_uring window back ends
+ * (window/xraw.c, window/wlraw.c) each keep one.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * uring_open(r, entries) -> 0 or a negative errno; uring_close(r) unmaps the rings and closes the fd;
@@ -30,15 +30,45 @@ struct uring {
 	struct io_uring_cqe *cqes;
 };
 
-static int uring_open(struct uring *r, unsigned entries)
+/* Same packing as Linux KERNEL_VERSION(major, minor, 0). Standalone
+ * resolute builds without a declared target keep the original setup. */
+#ifndef CTIL_LINUX_VERSION_CODE
+#define CTIL_LINUX_VERSION_CODE 0
+#endif
+#define CTIL_LINUX_AT_LEAST(major, minor) (CTIL_LINUX_VERSION_CODE >= (((major) << 16) | ((minor) << 8)))
+
+/* Only a ring whose creator also submits and waits can promise SINGLE_ISSUER.
+ * DEFER_TASKRUN needs that promise and an enter with GETEVENTS to progress. */
+static inline unsigned uring_wait_flags(void)
+{
+	unsigned flags = 0;
+#if CTIL_LINUX_AT_LEAST(5, 19) && defined(IORING_SETUP_COOP_TASKRUN)
+	flags |= IORING_SETUP_COOP_TASKRUN;
+#endif
+#if CTIL_LINUX_AT_LEAST(6, 0) && defined(IORING_SETUP_SINGLE_ISSUER)
+	flags |= IORING_SETUP_SINGLE_ISSUER;
+#if CTIL_LINUX_AT_LEAST(6, 1) && defined(IORING_SETUP_DEFER_TASKRUN)
+	flags |= IORING_SETUP_DEFER_TASKRUN;
+#endif
+#endif
+	return flags;
+}
+
+static int uring_open_flags(struct uring *r, unsigned entries, unsigned flags)
 {
 	struct io_uring_params p;
 	void *sq, *cq;
-	memset(&p, 0, sizeof p);
 	memset(r, 0, sizeof *r);
-	r->fd = (int)syscall(__NR_io_uring_setup, entries, &p);
-	if (r->fd < 0)
-		return -errno;
+	for (;;) {
+		memset(&p, 0, sizeof p);
+		p.flags = flags;
+		r->fd = (int)syscall(__NR_io_uring_setup, entries, &p);
+		if (r->fd >= 0)
+			break;
+		if (!flags || errno != EINVAL)
+			return -errno;
+		flags = 0;
+	}
 	r->sq_ring_sz = p.sq_off.array + p.sq_entries * sizeof(unsigned);
 	r->cq_ring_sz = p.cq_off.cqes + p.cq_entries * sizeof(struct io_uring_cqe);
 	r->sqes_sz = p.sq_entries * sizeof(struct io_uring_sqe);
@@ -87,7 +117,12 @@ static inline void uring_close(struct uring *r)
 	r->fd = -1;
 }
 
-static struct io_uring_sqe *uring_sqe(struct uring *r)
+static inline int uring_open(struct uring *r, unsigned entries)
+{
+	return uring_open_flags(r, entries, 0);
+}
+
+static inline struct io_uring_sqe *uring_sqe(struct uring *r)
 {
 	unsigned tail = *r->sq_tail + r->queued, head = __atomic_load_n(r->sq_head, __ATOMIC_ACQUIRE), i;
 	if (tail - head >= r->entries)
@@ -99,7 +134,7 @@ static struct io_uring_sqe *uring_sqe(struct uring *r)
 	return &r->sqes[i];
 }
 
-static int uring_submit(struct uring *r, unsigned wait)
+static inline int uring_submit(struct uring *r, unsigned wait)
 {
 	unsigned n = r->queued;
 	long k;
@@ -126,5 +161,136 @@ static int uring_submit(struct uring *r, unsigned wait)
 		}                                                                                                      \
 		__atomic_store_n((R)->cq_head, head_, __ATOMIC_RELEASE);                                              \
 	} while (0)
+
+
+#if defined(CTIL_WAIT_IO_URING) && defined(CTIL_DRM_WAIT)
+#include <poll.h>
+#include <time.h>
+
+/* A completion ring has one owner and one outstanding wait. sync_file
+ * reports readiness only. A private nonblocking eventfd also needs its
+ * eight-byte counter consumed. Keep request storage alive through the CQE. */
+struct uring_completion {
+	struct uring ring;
+	int state; /* 0 fresh, 1 ready, -1 use poll */
+	uint64_t counter;
+};
+
+#if CTIL_LINUX_AT_LEAST(5, 19) && defined(IORING_TIMEOUT_ABS) && defined(IORING_FEAT_FAST_POLL)
+#define CTIL_URING_COMPLETIONS 1
+static inline int uring_completion_open(struct uring_completion *c)
+{
+	if (!c->state)
+		c->state = uring_open_flags(&c->ring, 4, uring_wait_flags()) ? -1 : 1;
+	return c->state;
+}
+
+/* Submit without waiting first. A partial link must never leave us waiting
+ * on a poll whose timeout was not submitted. Drain both CQEs in either order. */
+static int uring_completion_run(struct uring *r)
+{
+	unsigned left = r->queued;
+	int result = -EIO, expired = 0;
+	if (uring_submit(r, 0) < 0 || __atomic_load_n(r->sq_head, __ATOMIC_ACQUIRE) != *r->sq_tail)
+		return -EIO;
+	while (left) {
+		if (uring_submit(r, 1) < 0)
+			return -EIO;
+		URING_EACH_CQE(r, tag, res, {
+			if (tag == 1)
+				result = res;
+			else if (res == -ETIME)
+				expired = 1;
+			left--;
+		});
+	}
+	return expired && result < 0 ? -ETIME : result;
+}
+
+static int uring_completion_io(struct uring_completion *c, int fd, int consume, uint64_t until)
+{
+	struct __kernel_timespec ts = { (int64_t)(until / 1000000000), (long long)(until % 1000000000) };
+	struct io_uring_sqe *poll_op = uring_sqe(&c->ring), *timeout = uring_sqe(&c->ring);
+	int rc;
+	if (!poll_op || !timeout)
+		return -EIO;
+	poll_op->opcode = IORING_OP_POLL_ADD;
+	poll_op->flags = IOSQE_IO_LINK;
+	poll_op->fd = fd;
+	poll_op->poll_events = POLLIN;
+	poll_op->user_data = 1;
+	timeout->opcode = IORING_OP_LINK_TIMEOUT;
+	timeout->fd = -1;
+	timeout->addr = (uintptr_t)&ts;
+	timeout->len = 1;
+	timeout->timeout_flags = IORING_TIMEOUT_ABS;
+	rc = uring_completion_run(&c->ring);
+	if (rc < 0 || !(rc & POLLIN))
+		return rc < 0 ? rc : -EIO;
+	if (consume) {
+		struct io_uring_sqe *read_op = uring_sqe(&c->ring);
+		if (!read_op)
+			return -EIO;
+		read_op->opcode = IORING_OP_READ;
+		read_op->fd = fd;
+		read_op->addr = (uintptr_t)&c->counter;
+		read_op->len = sizeof c->counter;
+		read_op->user_data = 1;
+		rc = uring_completion_run(&c->ring);
+		if (rc != (int)sizeof c->counter)
+			return -EIO;
+	}
+	return 0;
+}
+#endif
+
+static inline void uring_completion_close(struct uring_completion *c)
+{
+	if (c->state == 1)
+		uring_close(&c->ring);
+	c->state = 0;
+}
+
+/* Absolute CLOCK_MONOTONIC deadline, including setup, fallback and EINTR.
+ * A failed consume may already have taken the counter. In that case the
+ * caller must check the original fence rather than poll an empty fd. */
+static inline int uring_wait_fd(struct uring_completion *c, int fd, int consume, uint64_t until)
+{
+	struct pollfd p = { fd, POLLIN, 0 };
+#ifdef CTIL_URING_COMPLETIONS
+	if (uring_completion_open(c) == 1) {
+		int rc = uring_completion_io(c, fd, consume, until);
+		if (!rc || rc == -ETIME)
+			return rc;
+		uring_completion_close(c);
+		c->state = -1;
+		if (consume)
+			return rc;
+	}
+#endif
+	for (;;) {
+		struct timespec now, timeout;
+		uint64_t ns;
+		int rc;
+		if (clock_gettime(CLOCK_MONOTONIC, &now))
+			return -errno;
+		ns = (uint64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+		ns = until > ns ? until - ns : 0;
+		timeout.tv_sec = ns / 1000000000;
+		timeout.tv_nsec = ns % 1000000000;
+		rc = ppoll(&p, 1, &timeout, NULL);
+		if (rc < 0 && errno == EINTR)
+			continue;
+		if (rc <= 0)
+			return rc ? -errno : -ETIME;
+		if (!(p.revents & POLLIN))
+			return -EIO;
+		if (!consume || read(fd, &c->counter, sizeof c->counter) == (ssize_t)sizeof c->counter)
+			return 0;
+		if (errno != EINTR)
+			return -errno;
+	}
+}
+#endif
 
 #endif

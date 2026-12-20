@@ -136,19 +136,24 @@ static int hf_uring_open(const char **what)
 {
 	int r, res = 0;
 	*what = "io_uring_setup";
-	r = uring_open(&hf_ring, HF_URING_SQ);
+	r = uring_open_flags(&hf_ring, HF_URING_SQ, uring_wait_flags());
 	if (r != 0)
 		return r;
 	*what = "an absolute IORING_OP_TIMEOUT";
 	hf_uring_timeout(hf_now(), HF_URING_TIMEOUT);
 	r = uring_submit(&hf_ring, 1);
-	if (r != 0)
+	if (r != 0) {
+		uring_close(&hf_ring);
 		return r;
+	}
 	URING_EACH_CQE(&hf_ring, data, cres, {
 		(void)data;
 		res = cres;
 	});
-	return res == -ETIME ? 0 : res ? res : -EIO;
+	if (res == -ETIME)
+		return 0;
+	uring_close(&hf_ring);
+	return res ? res : -EIO;
 }
 
 /* one io_uring_enter to the absolute DEADLINE: the polls of the fds with none in flight and the deadline's TIMEOUT

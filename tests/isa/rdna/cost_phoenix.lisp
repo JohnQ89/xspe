@@ -249,4 +249,55 @@
   (format t "big-wave: fit=~(~A~) dual=~(~A~) slc=~(~A~) trans=~(~A~) mixed(all/slc/dual)=~,1F/~,1F/~,1Fus~%"
           p-fit p-dual p-slc p-trans t-all t-slc t-dual))
 
+;;; 12. Hazard catalogue and contention (docs 10..13).
+(phx-assert (and (= 21 (length (rdna-cost-prop :must-avoid)))
+                 (eq :stage-wb-gtt (first (rdna-must-avoid :cpu-wc-read)))
+                 (= 2050 (getf (cdr (rdna-must-avoid :mec-hang)) :tdr-ms))
+                 (null (rdna-must-avoid :mec-hang nil)))
+            "Hazard ranking or missing model")
+(let ((copy (rdna-wave-impact :both :copy)) (mixed (rdna-wave-impact :decode :mixed)))
+  (phx-assert (and (< (rdna-wave-impact :both :alu) 1) (< 1.51 copy 1.52) (< 1.52 mixed 1.53)
+                   (> (rdna-wave-impact :encode :submit-p99) 2)
+                   (> (rdna-vcn-fps :encode :shared-p t) (rdna-vcn-fps :encode))
+                   (< (rdna-vcn-fps :decode :shared-p t) (/ (rdna-vcn-fps :decode) 2))
+                   (null (rdna-wave-impact :absent :alu))) "Video interference")
+  (format t "vcn: decode ~,1F shared ~,1F copy ~,3F mixed ~,3F~%"
+          (rdna-vcn-fps :decode) (rdna-vcn-fps :decode :shared-p t) copy mixed))
+(let ((warm (rdna-select-coop :decode))
+      (compute (rdna-select-coop :decode :goal :compute))
+      (video (rdna-select-coop :both :compute :dram :goal :video))
+      (cold (rdna-select-coop :both :compute :dram :video :gtt)))
+  (phx-assert (and (eq :gl2 (first warm)) (eq :vram (second warm))
+                   (eq :vram (second (rdna-select-coop :encode)))
+                   (eq :vram (second (rdna-select-coop :both)))
+                   (eq :gtt (second compute)) (eq :vram (second video))
+                   (> (fifth video) (fifth cold)) (< (fourth video) (fourth cold))
+                   (null (rdna-select-coop :idle))) "Cooperative placement")
+  (format t "coop: decode ~,1F fps compute ~,2F GB/s streaming video ~,1F fps~%"
+          (fifth warm) (fourth compute) (fifth video)))
+(let ((one (rdna-drm-stride 1 64 :wait-cs)) (four (rdna-drm-stride 4 64 :wait-cs)))
+  (phx-assert (and (= 28 (length (rdna-cost-prop :drm-strides)))
+                   (< (fourth four) (fourth one)) (null (rdna-drm-stride 4 8 :wait-cs))
+                   (< (second (rdna-drm-cost :eventfd)) (second (rdna-drm-cost :sync-file)))
+                   (< (second four) (second (rdna-drm-stride 4 64 :eventfd))))
+              "Completion costs")
+  (format t "drm: 1/4 rings ~,1F/~,1F kIB/s eventfd ~,2F us~%"
+          (third one) (third four) (second (rdna-drm-cost :eventfd))))
+
+;;; 13. Discard requires dead data. Cross-ring readers need a disjoint range.
+(let* ((facts (rdna-cost-prop :invalidation)) (hot (getf facts :hot-reader))
+       (stream (getf facts :stream)))
+  (phx-assert (and (eq (car (last (rdna-gcr-cost :inv))) :hazard)
+                   (= #x0380 (first (rdna-gcr-cost :local)))
+                   (equal '(:local :serial) (rdna-invalidation-plan :gpu))
+                   (equal '(:wb :parallel-alu) (rdna-invalidation-plan :publish-reuse :parallel-p t))
+                   (equal '(:range-wb-inv :parallel-hot-reader) (rdna-invalidation-plan :disjoint :parallel-p t))
+                   (eq :range-discard (first (rdna-invalidation-plan :dead-range)))
+                   (null (rdna-invalidation-plan :unknown))
+                   (< (getf hot :parallel-range) (getf hot :serial) (getf hot :parallel-all))
+                   (< (fourth (assoc :discard stream)) (fourth (assoc :none stream))))
+              "Invalidation plans")
+  (format t "gl2: dead ~,2F us parallel range ~,2F us wait ~X~%"
+          (fourth (assoc :discard stream)) (getf hot :parallel-range) (getf facts :wait-ge)))
+
 (format t "phoenix cost ok~%")
