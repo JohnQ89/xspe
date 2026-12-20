@@ -11,6 +11,18 @@ mp3 open ok
 mp3 3-frame decode+channels ok
 mp3 stereo 440hz/660hz tone ok
 mp3 flush ok
+aac open ok
+aac 4-frame adts decode+channels ok
+aac adts oracle samples ok
+aac flush ok
+aac raw asc+oracle+corrupt ok
+atrac3 single 2-frame+oracle ok
+atrac3 joint-stereo 2-frame+oracle ok
+atrac3 err bad config ok
+atrac3+ stereo 2-frame+oracle+corrupt ok
+atrac9 stereo 4x-sf 12b-cfg+oracle ok
+atrac9 raw 4b-cfg+oracle ok
+atrac9 err bad config ok
 err unknown codec ok
 err unbuilt codec ok
 interleaved multistream jpeg+mp3 ok

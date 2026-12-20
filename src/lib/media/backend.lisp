@@ -1,4 +1,4 @@
-;;;; backend.lisp - stateful pure-Lisp media backend (SoA streams for JPEG/MJPEG, MP3, YUV->RGB).
+;;;; backend.lisp - stateful pure-Lisp media backend (JPEG/MJPEG, MP3, AAC-LC, ATRAC3/3+/9, YUV->RGB).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; First-class pure-Lisp implementation of the abstract media state (src/lib/media.lisp,
@@ -98,11 +98,13 @@
   nil)
 
 (defun media-lisp-open (codec)
-  "Open a pure-Lisp decoder stream for CODEC (MEDIA-JPEG, MEDIA-MP3) -> handle >= 0 or negative error."
+  "Open a pure-Lisp decoder stream for CODEC (JPEG, MP3, AAC, ATRAC3/3+/9) -> handle >= 0 or negative error."
   (declare (type u32 codec))
   (when (or (= codec 0) (> codec media-vp9))
     (return-from media-lisp-open host-media-unknown))
-  (when (and (/= codec media-jpeg) (/= codec media-mp3))
+  (when (and (/= codec media-jpeg) (/= codec media-mp3)
+             (/= codec media-aac) (/= codec media-atrac3)
+             (/= codec media-atrac3plus) (/= codec media-atrac9))
     (return-from media-lisp-open host-media-unbuilt))
   (let ((h +media-max+))
     (declare (type u32 h))
@@ -118,23 +120,42 @@
           (aref *ml-draining* h) 0
           (aref *ml-in-len* h) 0
           (aref *ml-pool-len* h) 0)
-    (when (= codec media-mp3)
-      (mp3-reset h))
+    (cond ((= codec media-mp3) (mp3-reset h))
+          ((= codec media-aac) (aac-open-config h 0 0 0 0))
+          ((= codec media-atrac3) (atrac3-reset h))
+          ((= codec media-atrac3plus) (atrac3p-reset h))
+          ((= codec media-atrac9) (atrac9-reset h)))
     (the s32 h)))
 
 (defun media-lisp-open-config (codec ea n align channels rate)
   "Open a configured pure-Lisp decoder stream -> handle >= 0 or negative error."
   (declare (type u32 codec ea n align channels rate))
-  (declare (ignore align channels rate))
   (when (and (> n 0) (or (> n 256) (> n (- #xFFFFFFFF ea))))
     (return-from media-lisp-open-config host-media-invalid))
-  (media-lisp-open codec))
+  (let ((h (media-lisp-open codec)))
+    (declare (type s32 h))
+    (when (< h 0) (return-from media-lisp-open-config h))
+    (let ((hu (the u32 h))
+          (rc 0))
+      (declare (type u32 hu) (type s32 rc))
+      (cond ((= codec media-aac) (setq rc (aac-open-config hu ea n channels rate)))
+            ((= codec media-atrac3) (setq rc (atrac3-open-config hu ea n align channels rate)))
+            ((= codec media-atrac3plus) (setq rc (atrac3p-open-config hu align channels rate)))
+            ((= codec media-atrac9) (setq rc (atrac9-open-config hu ea n align))))
+      (when (< rc 0)
+        (media-lisp-close hu)
+        (return-from media-lisp-open-config rc))
+      h)))
 
 (defun media-lisp-close (h)
   "Close stream handle H and release its slot."
   (declare (type u32 h))
   (unless (media-lisp-live-p h) (return-from media-lisp-close nil))
-  (when (= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+  (cond ((= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+        ((= (aref *ml-codec* h) media-aac) (aac-reset h))
+        ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
+        ((= (aref *ml-codec* h) media-atrac3plus) (atrac3p-reset h))
+        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h)))
   (media-lisp-clear-output h)
   (setf (aref *ml-codec* h) 0
         (aref *ml-kind* h) +media-kind-none+
@@ -202,13 +223,53 @@
                (aref *ml-samples* h) (aref *mp3-out-samples* h)
                (aref *ml-rate* h) (aref *mp3-out-rate* h))
          r))
+      ((= codec media-aac)
+       (let ((r (aac-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) +ml-s16p+
+               (aref *ml-channels* h) (aref *ml-aud-ch* h)
+               (aref *ml-samples* h) (aref *ml-aud-samples* h)
+               (aref *ml-rate* h) (aref *ml-aud-rate* h))
+         r))
+      ((= codec media-atrac3)
+       (let ((r (atrac3-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) +ml-s16p+
+               (aref *ml-channels* h) (aref *ml-aud-ch* h)
+               (aref *ml-samples* h) (aref *ml-aud-samples* h)
+               (aref *ml-rate* h) (aref *ml-aud-rate* h))
+         r))
+      ((= codec media-atrac3plus)
+       (let ((r (atrac3p-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) +ml-s16p+
+               (aref *ml-channels* h) (aref *ml-aud-ch* h)
+               (aref *ml-samples* h) (aref *ml-aud-samples* h)
+               (aref *ml-rate* h) (aref *ml-aud-rate* h))
+         r))
+      ((= codec media-atrac9)
+       (let ((r (atrac9-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) +ml-s16p+
+               (aref *ml-channels* h) (aref *ml-aud-ch* h)
+               (aref *ml-samples* h) (aref *ml-aud-samples* h)
+               (aref *ml-rate* h) (aref *ml-aud-rate* h))
+         r))
       (t host-media-unbuilt))))
 
 (defun media-lisp-flush (h)
   "Drain stream H -> 0 (nothing held; stream reset for next input) or HOST-MEDIA-INVALID."
   (declare (type u32 h))
   (unless (media-lisp-live-p h) (return-from media-lisp-flush host-media-invalid))
-  (when (= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+  (cond ((= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+        ((= (aref *ml-codec* h) media-aac) (aac-reset h))
+        ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
+        ((= (aref *ml-codec* h) media-atrac3plus) (atrac3p-reset h))
+        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h)))
   (media-lisp-clear-output h)
   (setf (aref *ml-draining* h) 0)
   0)
@@ -317,8 +378,11 @@
   (when (and (= (aref *ml-kind* h) +media-kind-audio+)
              (< ch (aref *ml-channels* h))
              (< i (aref *ml-samples* h)))
-    (return-from media-lisp-sample
-      (the s32 (aref *mp3-pcm* (+ (* h 2304) (* ch 1152) i)))))
+    (if (= (aref *ml-codec* h) media-mp3)
+        (return-from media-lisp-sample
+          (the s32 (aref *mp3-pcm* (+ (* h 2304) (* ch 1152) i))))
+        (return-from media-lisp-sample
+          (the s32 (aref *ml-aud-pcm* (+ (* h +aud-strm-stride+) (* ch +aud-ch-stride+) i))))))
   0)
 
 (defun media-lisp-image (h ea pitch format)

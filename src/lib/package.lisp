@@ -48,6 +48,11 @@
     #:*jpeg-w* #:*jpeg-h* #:*jpeg-ncomp* #:*jpeg-out-ypitch* #:*jpeg-out-cpitch*
     #:*jpeg-out-layout* #:*jpeg-out-color* #:jpeg-decode-frame
     #:*mp3-pcm* #:*mp3-out-ch* #:*mp3-out-rate* #:*mp3-out-samples* #:mp3-reset #:mp3-decode-frame
+    #:*ml-aud-pcm* #:*ml-aud-ch* #:*ml-aud-rate* #:*ml-aud-samples*
+    #:aac-reset #:aac-open-config #:aac-decode-frame
+    #:atrac3-reset #:atrac3-open-config #:atrac3-decode-frame
+    #:atrac3p-reset #:atrac3p-open-config #:atrac3p-decode-frame
+    #:atrac9-reset #:atrac9-open-config #:atrac9-decode-frame
     #:media-lisp-open #:media-lisp-open-config #:media-lisp-close #:media-lisp-put #:media-lisp-input
     #:media-lisp-decode #:media-lisp-flush #:media-lisp-channels #:media-lisp-sample
     #:media-lisp-width #:media-lisp-height #:media-lisp-components #:media-lisp-color #:media-lisp-image

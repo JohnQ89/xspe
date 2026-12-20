@@ -20,6 +20,11 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/media/yuv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/jpeg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/mp3.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/audsp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/aac.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/atrac3.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/atrac3p.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/atrac9.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media/backend.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha1.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/aes-modes.lisp
