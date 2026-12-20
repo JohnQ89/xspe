@@ -73,10 +73,12 @@ endfunction()
 
 # xspe_kit_cc_hosts_check(KIT_CC COMPILER_ID GPU AUDIO WINDOW INPUT MEDIA):
 # K1 (tools/xcc/README.md): refuse host back ends that require the system's dynamic C library (Vulkan loader,
-# ROCm/HSA, SDL 3, FFmpeg, PipeWire, PulseAudio, alsa-lib, Xlib/XCB) when building/linking a kit with xcc
-# (XSPE_KIT_CC=xcc or CMAKE_C_COMPILER_ID=XCC), naming each refused host and its raw/self-contained alternatives.
+# ROCm/HSA, SDL 3, FFmpeg, PipeWire, PulseAudio, alsa-lib, Xlib/XCB) when building/linking freestanding with
+# CMAKE_C_COMPILER_ID=XCC (no system libc / dynamic linker), naming each refused host and its raw/self-contained
+# alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and link against the
+# host toolchain's system libraries (as kit_xcc does), so they may use any host back end.
 function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media)
-    if(NOT kit_cc STREQUAL "xcc" AND NOT compiler_id STREQUAL "XCC")
+    if(NOT compiler_id STREQUAL "XCC")
         return()
     endif()
     set(why)

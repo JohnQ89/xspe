@@ -804,10 +804,13 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
     size is 8 bytes.
   `--tree`, `--bitcode` and `--exe` define none of them, so the images of the
   tests stay the same.
-- When `XSPE_KIT_CC=xcc` (or `CMAKE_C_COMPILER_ID` is `XCC`),
-  `cmake/kitcc.cmake` refuses hosts that still require the system C library
-  (Vulkan, ROCm, SDL 3, ALSA, PulseAudio, PipeWire, X11, FFmpeg) at configure
-  time with the off-switch or raw-host alternative (`kit_cc_hosts_*`).
+- When `CMAKE_C_COMPILER_ID` is `XCC` (standalone builds linked by `xcc`
+  against its own C library), `cmake/kitcc.cmake` refuses hosts that still
+  require the system C library (Vulkan, ROCm, SDL 3, ALSA, PulseAudio,
+  PipeWire, X11, FFmpeg) at configure time with the off-switch or raw-host
+  alternative (`kit_cc_hosts_*`). In the hybrid mode (`XSPE_KIT_CC=xcc` with
+  the system C compiler linking the kit and resolutes), those hosts are
+  allowed because the host linker resolves their system libraries.
 - `-fwrapv` and `-fno-strict-overflow` are taken: xcc's arithmetic wraps at
   the type's width, and no step assumes that a signed overflow is not there.
 - `xcc --host-cpu` writes this CPU as `cmake/hostcpu.c` writes it (vendor,

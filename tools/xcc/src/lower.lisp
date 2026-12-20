@@ -78,7 +78,7 @@
 
 ;;; ---- the state ------------------------------------------------------------------------------------------
 
-(defconstant +words-cap+ (cap "words" 4194304) "the image's code words")
+(defconstant +words-cap+ (cap "words" 12582912) "the image's code words")
 (defconstant +labels-cap+ (cap "labels" 4194304) "the code's labels")
 (defconstant +data-cap+ (cap "data" 67108864) "bytes of the image's data")
 (defconstant +tls-cap+ (cap "tls" 4194304) "bytes of the thread-local objects' initial values")

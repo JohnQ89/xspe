@@ -64,6 +64,9 @@
  * driver table does (a test of the other plans); --dump-frames <dir> writes every
  * headless frame as <dir>/frame-NNNNN.ppm.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

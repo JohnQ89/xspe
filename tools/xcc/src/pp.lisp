@@ -35,7 +35,7 @@
 (defconstant +ctf-space+ 4 "white space before")
 (defconstant +ctf-builtin+ 8 "from a built-in text (the system headers)")
 
-(defconstant +tk-a+ (cap "tok-a" 4194304) "raw tokens, arguments and bodies")
+(defconstant +tk-a+ (cap "tok-a" 1048576) "raw tokens, arguments and bodies")
 (defconstant +tk-b+ (cap "tok-b" 524288) "what an expansion of a list gives")
 (defconstant +tk-m+ (cap "tok-m" 131072) "the macros' bodies")
 (defconstant +tk-t+ (cap "tok-t" 12582912) "the units' tokens")
@@ -112,6 +112,9 @@
 (defconstant +tt-cap+ 8192 "the target's text of function-like macros")
 (defconstant +embed-max+ 65536 "bytes of one #embed")
 
+(defconstant +lex-chunk-cap+ 65536 "tokens per streamed file-frame chunk in region A")
+(defconstant +lex-chunk-soft+ 49152 "soft token limit per chunk before stopping at the next logical newline")
+
 (defstore pp *pp*
   ;; the unit: its first file in the text pool's files, its first token in region T
   (fbase) (tbase) (synfile)
@@ -124,9 +127,14 @@
   (mac-nparam +macros-cap+ (unsigned-byte 8)) (mac-active +macros-cap+ (unsigned-byte 8))
   (mac-undef +macros-cap+ (unsigned-byte 8)) (mac-body +macros-cap+) (mac-nbody +macros-cap+)
   (mac-param +params-cap+) (mac-ht +macro-ht+)
-  ;; the frames of the readers: the first token, the count, the next, the macro + 1, a file's frame
+  ;; the frames of the readers: the first token, the count, the next, the macro + 1, a file's frame,
+  ;; and for streamed large files: fixed slice capacity, unit file id, byte cursor/end, line/lstart/bol/space/builtin
   (nf) (f-start +frames-cap+) (f-n +frames-cap+) (f-i +frames-cap+) (f-m +frames-cap+)
   (f-file +frames-cap+ (unsigned-byte 8))
+  (f-cap +frames-cap+) (f-fid +frames-cap+) (f-p +frames-cap+) (f-end +frames-cap+)
+  (f-line +frames-cap+) (f-lstart +frames-cap+)
+  (f-bol +frames-cap+ (unsigned-byte 8)) (f-space +frames-cap+ (unsigned-byte 8))
+  (f-builtin +frames-cap+ (unsigned-byte 8))
   ;; the #if stacks
   (nconds) (live +conds-cap+ (unsigned-byte 8)) (taken +conds-cap+ (unsigned-byte 8))
   ;; the invocations of the main file: 1 for one whose tokens cannot be mapped back
@@ -313,6 +321,94 @@
                       (t 0))))
     base
     (tries)))
+
+(defun lex-file-refill (fr)
+  "lex the next chunk of streamed file frame FR in place into [f-start .. f-start + f-cap), stopping cleanly
+   at a logical newline once past +lex-chunk-soft+ tokens so directives are never split across chunks"
+  (declare (type (unsigned-byte 32) fr))
+  (let* ((f (pp f-fid fr)) (base (file-start f)) (end (pp f-end fr)) (p (pp f-p fr))
+         (line (pp f-line fr)) (lstart (pp f-lstart fr)) (bol (pp f-bol fr)) (space (pp f-space fr))
+         (builtin (pp f-builtin fr)) (dst0 (pp f-start fr)) (cap (pp f-cap fr))
+         (soft (if (> cap 16384) (- cap 16384) cap)) (cnt 0))
+    (declare (type (unsigned-byte 32) f base end p line lstart dst0 cap soft cnt)
+             (type (unsigned-byte 8) bol space builtin))
+    (macrolet ((ch (k) `(if (< (+ p ,k) end) (tx text (+ p ,k)) 0)))
+      (loop while (and (< p end) (< cnt cap) (not (and (= bol 1) (>= cnt soft))) (not (pp-stopped)))
+            do (let ((c (ch 0)))
+                 (declare (type (unsigned-byte 32) c))
+                 (cond
+                   ((= c 10) (setq p (+ p 1) line (+ line 1) lstart p bol 1 space 0))
+                   ((and (= c 92) (= (ch 1) 10)) (setq p (+ p 2) line (+ line 1) lstart p))
+                   ((and (= c 92) (= (ch 1) 13) (= (ch 2) 10)) (setq p (+ p 3) line (+ line 1) lstart p))
+                   ((c-space-p c) (setq p (+ p 1) space 1))
+                   ((and (= c 47) (= (ch 1) 47))
+                    (loop while (and (< p end) (/= (ch 0) 10))
+                          do (cond ((and (= (ch 0) 92) (= (ch 1) 10)) (setq p (+ p 2) line (+ line 1) lstart p))
+                                   ((and (= (ch 0) 92) (= (ch 1) 13) (= (ch 2) 10))
+                                    (setq p (+ p 3) line (+ line 1) lstart p))
+                                   (t (setq p (+ p 1)))))
+                    (setq space 1))
+                   ((and (= c 47) (= (ch 1) 42))
+                    (setq p (+ p 2))
+                    (loop while (and (< p end) (not (and (= (ch 0) 42) (= (ch 1) 47))))
+                          do (when (= (ch 0) 10) (setq line (+ line 1) lstart (+ p 1)))
+                             (setq p (+ p 1)))
+                    (when (< p end) (setq p (+ p 2)))
+                    (setq space 1))
+                   (t
+                    (let ((st p) (kind +ck-punct+) (i (+ dst0 cnt)))
+                      (declare (type (unsigned-byte 32) st kind i))
+                      (setq cnt (+ cnt 1))
+                      (setf (tk kind i) 0 (tk fl i) 0 (tk file i) 0 (tk off i) 0 (tk len i) 0
+                            (tk line i) 0 (tk col i) 0 (tk sym i) 0)
+                      (when (< i +t0+) (setf (tk o0 i) 0 (tk grp i) 0))
+                      (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (+ (- p lstart) 1)
+                            (tk fl i) (logior (if (= bol 1) +ctf-bol+ 0) (if (= space 1) +ctf-space+ 0)
+                                              (if (= builtin 1) +ctf-builtin+ 0)))
+                      (let ((quoted (or (and (or (= c 76) (= c 117) (= c 85)) (or (= (ch 1) 39) (= (ch 1) 34)))
+                                        (and (= c 117) (= (ch 1) 56) (or (= (ch 2) 39) (= (ch 2) 34))))))
+                        (cond
+                          ((and (or (c-alpha-p c) (= c 95)) (not quoted))
+                           (loop while (or (c-alnum-p (ch 0)) (= (ch 0) 95) (= (ch 0) 36)) do (setq p (+ p 1)))
+                           (setq kind +ck-id+))
+                          ((and (not quoted) (or (c-digit-p c) (and (= c 46) (c-digit-p (ch 1)))))
+                           (setq p (+ p 1))
+                           (loop
+                             (let ((d (ch 0)) (prev (tx text (- p 1))))
+                               (declare (type (unsigned-byte 32) d prev))
+                               (cond ((and (or (= d 43) (= d 45))
+                                           (or (= prev 101) (= prev 69) (= prev 112) (= prev 80)))
+                                      (setq p (+ p 1)))
+                                     ((or (c-alnum-p d) (= d 46) (= d 95)) (setq p (+ p 1)))
+                                     ((and (= d 39) (or (c-alnum-p (ch 1)) (= (ch 1) 95)))
+                                      (setq p (+ p 2))
+                                      (unit-c23))
+                                     (t (return)))))
+                           (setq kind +ck-num+))
+                          ((or quoted (= c 39) (= c 34))
+                           (when (and (= (ch 0) 117) (= (ch 1) 56)) (unit-c23))
+                           (loop while (and (/= (ch 0) 39) (/= (ch 0) 34)) do (setq p (+ p 1)))
+                           (let ((q (ch 0)))
+                             (declare (type (unsigned-byte 32) q))
+                             (setq p (+ p 1))
+                             (loop while (and (< p end) (/= (ch 0) q) (/= (ch 0) 10))
+                                   do (when (and (= (ch 0) 92) (/= (ch 1) 0)) (setq p (+ p 1)))
+                                      (setq p (+ p 1)))
+                             (when (and (< p end) (= (ch 0) q)) (setq p (+ p 1)))
+                             (setq kind (if (= q 34) +ck-str+ +ck-char+))))
+                          (t (let ((n (punct-len base p end)))
+                               (declare (type (unsigned-byte 32) n))
+                               (setq p (+ p (if (= n 0) 1 n)) kind +ck-punct+)))))
+                      (setf (tk kind i) kind (tk len i) (- p st))
+                      (let ((s (tx nscr)))
+                        (declare (type (unsigned-byte 32) s))
+                        (dotimes (k (- p st)) (scr-byte (tx text (+ st k))))
+                        (setf (tk sym i) (sym-intern-scr s (- p st))
+                              (tx nscr) s)
+                        (when (< i +t0+) (setf (tk o0 i) (tk off i))))
+                      (setq bol 0 space 0)))))))
+    (setf (pp f-n fr) cnt (pp f-i fr) 0 (pp f-p fr) p (pp f-line fr) line (pp f-lstart fr) lstart
+          (pp f-bol fr) bol (pp f-space fr) space)))
 
 (defun lex-file (f reg)
   "the tokens of the unit's file F at the top of region REG (pp.c's lex_file) -> their first place"
@@ -531,8 +627,36 @@
         (t (let ((f (pp nf)))
              (declare (type (unsigned-byte 32) f))
              (setf (pp f-start f) start (pp f-n f) n (pp f-i f) 0 (pp f-m f) m (pp f-file f) file
+                   (pp f-cap f) 0 (pp f-fid f) 0 (pp f-p f) 0 (pp f-end f) 0
+                   (pp f-line f) 1 (pp f-lstart f) 0 (pp f-bol f) 1 (pp f-space f) 0 (pp f-builtin f) 0
                    (pp nf) (+ f 1))
              (when (/= m 0) (setf (pp mac-active (- m 1)) 1))))))
+
+(defun rd-push-file (rb fid builtin)
+  "push a file frame for unit file FID onto reader RB; small files lex whole into region A, large files
+   (> +lex-chunk-soft+ bytes) reserve a fixed +lex-chunk-cap+ window in region A and stream chunk by chunk"
+  (declare (type (unsigned-byte 32) rb fid builtin))
+  (let ((flen (file-len fid)))
+    (declare (type (unsigned-byte 32) flen))
+    (cond
+      ((<= flen +lex-chunk-soft+)
+       (let* ((raw (lex-file fid +reg-a+)) (nraw (- (tk atop) raw)))
+         (declare (type (unsigned-byte 32) raw nraw))
+         (when (= builtin 1)
+           (loop for i from raw below (+ raw nraw) do (setf (tk fl i) (logior (tk fl i) +ctf-builtin+))))
+         (rd-push rb raw nraw 0 1)))
+      ((> (+ (tk atop) +lex-chunk-cap+) +b0+)
+       (when (= (tx full) 0) (setf (tk full-region) +reg-a+))
+       (xcc-full +full-tokens+))
+      (t
+       (let ((raw (tk atop)) (base (file-start fid)) (fr (pp nf)))
+         (declare (type (unsigned-byte 32) raw base fr))
+         (setf (tk atop) (+ raw +lex-chunk-cap+))
+         (rd-push rb raw 0 0 1)
+         (when (not (pp-stopped))
+           (setf (pp f-cap fr) +lex-chunk-cap+ (pp f-fid fr) fid (pp f-p fr) base (pp f-end fr) (+ base flen)
+                 (pp f-line fr) 1 (pp f-lstart fr) base (pp f-bol fr) 1 (pp f-space fr) 0 (pp f-builtin fr) builtin)
+           (lex-file-refill fr)))))))
 
 (defun rd-pop ()
   (let ((f (- (pp nf) 1)))
@@ -550,6 +674,10 @@
           do (let ((f (- (pp nf) 1)))
                (declare (type (unsigned-byte 32) f))
                (cond ((< (pp f-i f) (pp f-n f)) (setq r (+ (pp f-start f) (pp f-i f)) done 1))
+                     ((and (= (pp f-file f) 1) (< (pp f-p f) (pp f-end f)))
+                      (lex-file-refill f)
+                      (cond ((< (pp f-i f) (pp f-n f)) (setq r (+ (pp f-start f) (pp f-i f)) done 1))
+                            ((or (pp-stopped) (>= (pp f-p f) (pp f-end f))) (setq done 1))))
                      ((= (pp f-file f) 1) (setq done 1))
                      (t (rd-pop)))))
     r))
@@ -574,8 +702,8 @@
     ;; the finished expansions popped first, as the next peek pops them
     (rd-peek rb)
     (when (> (pp nf) rb)
-      (let* ((f (- (pp nf) 1)) (s (pp f-start f)) (end (+ s (pp f-n f))))
-        (declare (type (unsigned-byte 32) f s end))
+      (let* ((f (- (pp nf) 1)) (s (pp f-start f)) (span (max (pp f-n f) (pp f-cap f))) (end (+ s span)))
+        (declare (type (unsigned-byte 32) f s span end))
         (when (and (< s +b0+) (> end e)) (setq e end))))
     (when (< e (tk atop)) (setf (tk atop) e))))
 
@@ -767,8 +895,9 @@
                     (let ((m (if (= (tk kind t1) +ck-id+) (mac-find (tk sym t1)) 0)))
                       (declare (type (unsigned-byte 32) m))
                       (if (and (/= m 0) (= (pp mac-active (- m 1)) 0))
-                          (let ((q (if (= (pp mac-fn (- m 1)) 1) (rd-peek rb) 0)))
-                            (declare (type (unsigned-byte 32) q))
+                          (let* ((t1 (if (= (pp mac-fn (- m 1)) 1) (tk-push +reg-a+ t1) t1))
+                                 (q (if (= (pp mac-fn (- m 1)) 1) (rd-peek rb) 0)))
+                            (declare (type (unsigned-byte 32) t1 q))
                             (if (and (= (pp mac-fn (- m 1)) 1) (or (= q #xFFFFFFFF) (/= (tk sym q) (pp s-lp))))
                                 (tk-push +reg-b+ t1)
                                 (progn (expand-macro rb (- m 1) t1)
