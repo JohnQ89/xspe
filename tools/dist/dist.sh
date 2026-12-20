@@ -504,7 +504,7 @@ xcc_lisp_srcs="
 	$tree/tools/xcc/src/pp.lisp $tree/tools/xcc/src/ppexpr.lisp $tree/tools/xcc/src/ppdir.lisp
 	$tree/tools/xcc/src/ar.lisp $tree/tools/xcc/src/ctype.lisp $tree/tools/xcc/src/ast.lisp
 	$tree/tools/xcc/src/parse.lisp $tree/tools/xcc/src/pdecl.lisp $tree/tools/xcc/src/pwarn.lisp
-	$tree/tools/xcc/src/lower.lisp $tree/tools/xcc/src/lobj.lisp $tree/tools/xcc/src/lreg.lisp
+	$tree/tools/xcc/src/lower.lisp $tree/tools/xcc/src/opt.lisp $tree/tools/xcc/src/lobj.lisp $tree/tools/xcc/src/lreg.lisp
 	$tree/tools/xcc/src/lexpr.lisp $tree/tools/xcc/src/linl.lisp $tree/tools/xcc/src/lstmt.lisp
 	$tree/tools/xcc/src/lout.lisp $tree/tools/xcc/src/main.lisp"
 {
