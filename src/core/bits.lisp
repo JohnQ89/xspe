@@ -361,6 +361,18 @@
       (let ((used (nreverse seen)))
         (append used (remove-if (lambda (p) (member p used)) params)))))
 
+  (defun sublis-shared (alist tree &optional (memo (make-hash-table :test 'eq)))
+    "SUBLIS's answer (EQL keys), its forms shared: a form met again is not walked again, and a form in which
+     nothing changes is TREE's own, so that a DAG stays one"
+    (let ((p (assoc tree alist)))
+      (cond (p (cdr p))
+            ((atom tree) tree)
+            (t (multiple-value-bind (hit found) (gethash tree memo)
+                 (if found hit
+                     (setf (gethash tree memo)
+                           (let ((a (sublis-shared alist (car tree) memo)) (d (sublis-shared alist (cdr tree) memo)))
+                             (if (and (eq a (car tree)) (eq d (cdr tree))) tree (cons a d))))))))))
+
   (defun mentions-form-p (x form)
     "does X hold FORM (EQUAL)?"
     (or (equal x form)

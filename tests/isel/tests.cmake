@@ -27,6 +27,9 @@ xspe_eval_test(isel_bytefn ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISE
 xspe_eval_test(isel_norm ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp ${CMAKE_CURRENT_LIST_DIR}/norm.lisp)
 # the instruction word read as its fields, a lane map's binding list, a raise beside a store (symexec)
 xspe_eval_test(isel_insnword ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp ${CMAKE_CURRENT_LIST_DIR}/insnword.lisp)
+# a chain of bindings stays a DAG through canon, symexec's guards and the static fold (dagchain.lisp)
+xspe_eval_test(isel_dagchain ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/nisa.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dagchain.lisp)
 # register views (DEFREGS :alias, :join) read as the bits of their files: one place, chains through two
 # names proved
 xspe_eval_test(isel_rview ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/rview.lisp

@@ -125,7 +125,7 @@
 
   (defun fold-test (test)
     ":true, :false or :unknown, with the field assumptions substituted"
-    (let ((x (sublis *assume* test)))
+    (let ((x (sublis-shared *assume* test)))
       (if (or (free-symbols-p x) (not (consp x)) (not (plain-calls-p x)))
           (cond ((null x) :false) ((eq x t) :true) ((integerp x) :true) (t :unknown))
           (if (eval x) :true :false))))
