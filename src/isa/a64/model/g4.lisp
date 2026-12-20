@@ -55,6 +55,9 @@
   :wide-pipe-mode :none :wide-freq-penalty 0.0
   :prefetch-streams 24 :prefetch-peak-lines 24 :prefetch-max-stride 4096
   :prefetch-patterns (:unit-stream :const-stride :spatial-region :indirect-table) :prefetch-page-stop-p t
+  :dram-channels 4 :dram-subchannels 2 :dram-bank-groups 4 :dram-channel-stride 256 :dram-row-bytes 4096
+  :dram-trefi-ns 3900 :dram-trfc-ns 280 :dram-trcd-rp-ns 28 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+  :dram-base-lat-cyc 280 :cpu-ghz-tenths 34 :tlb-l1-entries 96 :tlb-l2-entries 2048 :tlb-miss-walk-cyc 26
   ;; Cortex-X4 prime execution ports: 6 int ALU, 3 load, 2 store, 2 branch, 4 ASIMD (2 with crypto/permute).
   :ports ("B" "I" "M" "L" "S" "V0" "V1" "V2" "V3")
   :port-caps (("B" . 2) ("I" . 6) ("M" . 2) ("L" . 3) ("S" . 2)

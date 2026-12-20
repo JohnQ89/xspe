@@ -496,9 +496,22 @@
                   vram-rem)))
       (let* ((cb (or cpu-busy 0))
              (gb (or gpu-busy 0))
+             (stride-b (getf op :stride-bytes))
+             (cpu-model (or (getf profile :cpu-model) *cost-cpu*))
+             (dram-alias (and (integerp stride-b) (> stride-b 0)
+                              (fboundp 'uarch-dram-channel-aliasing)
+                              (uarch-dram-channel-aliasing cpu-model stride-b
+                                                           :count (max 1 (min 64 (or items 8))))))
              (cpu-ok (sp-aot-domain-supports-p host-name cpu-dom kind bytes 0 0 nil))
              (gpu-ok (sp-aot-domain-supports-p host-name gpu-dom kind bytes vram-req vram-rem t))
-             (c-cpu (and cpu-ok (sp-aot-domain-cost host-name cpu-dom kind items bytes src-mem dst-mem cb wide-stall)))
+             (c-cpu-raw (and cpu-ok (sp-aot-domain-cost host-name cpu-dom kind items bytes src-mem dst-mem cb wide-stall)))
+             (c-cpu (if (and c-cpu-raw dram-alias (getf dram-alias :aliased-p))
+                        (let* ((bw-pm (getf dram-alias :bw-scale-pm 1000))
+                               (pen-cyc (getf dram-alias :penalty-cyc 0))
+                               (ghz10 (getf (uarch-dram-params cpu-model) :cpu-ghz-tenths 35))
+                               (pen-ns (ceiling (* pen-cyc 10) (max 1 ghz10))))
+                          (+ (ceiling (* c-cpu-raw bw-pm) 1000) pen-ns))
+                        c-cpu-raw))
              (c-gpu (and gpu-ok (sp-aot-domain-cost host-name gpu-dom kind items bytes src-mem dst-mem gb wide-stall)))
              (best-mode nil)
              (best-cost nil)
@@ -530,11 +543,14 @@
                       (when (and ms (or (null best-cost) (< ms best-cost)))
                         (setq best-mode :split best-cost ms
                               best-cpu-items c-n best-gpu-items g-n used-vram g-v)))))))))
-        (values (list :id (getf op :id) :op kind :dispatch :static :mode best-mode
-                      :cpu-domain cpu-dom :gpu-domain gpu-dom
-                      :cpu-items best-cpu-items :gpu-items best-gpu-items
-                      :cost best-cost :cost-cpu c-cpu :cost-gpu c-gpu
-                      :vram-used used-vram)
+        (values (append (list :id (getf op :id) :op kind :dispatch :static :mode best-mode
+                              :cpu-domain cpu-dom :gpu-domain gpu-dom
+                              :cpu-items best-cpu-items :gpu-items best-gpu-items
+                              :cost best-cost :cost-cpu c-cpu :cost-gpu c-gpu
+                              :vram-used used-vram)
+                        (when dram-alias
+                          (list :dram-aliasing dram-alias
+                                :pad-bytes (getf dram-alias :pad-bytes))))
                 (if (integerp vram-rem) (max 0 (- vram-rem used-vram)) vram-rem)))))
 
   (defun streamplan-resolve (host-name ops profile)

@@ -61,6 +61,9 @@
   :wide-pipe-mode :none :wide-freq-penalty 0.0
   :prefetch-streams 16 :prefetch-peak-lines 16 :prefetch-max-stride 2048
   :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
+  :dram-channels 4 :dram-subchannels 1 :dram-bank-groups 4 :dram-channel-stride 256 :dram-row-bytes 4096
+  :dram-trefi-ns 3900 :dram-trfc-ns 280 :dram-trcd-rp-ns 32 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+  :dram-base-lat-cyc 240 :cpu-ghz-tenths 30 :tlb-l1-entries 48 :tlb-l2-entries 1536 :tlb-miss-walk-cyc 30
   ;; Cortex-A78 SOG Section 4: 6-wide MOP-cache dispatch, dual load/store/branch/ASIMD+crypto pipes.
   :ports ("B0" "B1" "I0" "I1" "I2" "M" "L0" "L1" "S0" "S1" "V0" "V1")
   :pipe-width 6 :pipe-queue 24 :macro-fusion t :vector-regs 32 :gpr-regs 31

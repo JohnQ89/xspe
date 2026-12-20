@@ -1827,6 +1827,25 @@
                                                 :yes :no)))
                           (lambda (k) (eq k :yes)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun bufplan-dram-layout-advice (host bufname &key (model *cost-cpu*) (target :p99)
+                                                       stride-bytes (access-count 8)
+                                                       (read-ratio-pm 950) (llc-resident-p nil)
+                                                       memory-budget-bytes)
+    "Compute declarative DRAM channel-aliasing padding and hedged-replica advice for buffer
+     BUFNAME of HOST using core:uarch-dram-channel-aliasing and core:uarch-select-replica-plan."
+    (let* ((buf (bufplan-buffer host bufname))
+           (fp (or (getf buf :size) (getf buf :bytes) 0))
+           (sb (or stride-bytes (getf buf :stride) 0)))
+      (uarch-select-replica-plan model
+                                 :footprint-bytes fp
+                                 :read-ratio-pm read-ratio-pm
+                                 :llc-resident-p llc-resident-p
+                                 :target target
+                                 :stride-bytes sb
+                                 :access-count access-count
+                                 :memory-budget-bytes memory-budget-bytes))))
+
 (defmacro bufplan-set-class (host fact value)
   "the run's FACT of HOST (VALUE 0 or 1), at open"
   (let* ((h (bufplan-host host)) (bit (position fact (getf h :classes))))

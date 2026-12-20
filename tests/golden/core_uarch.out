@@ -25,5 +25,12 @@ prefetch znver5: st=32 peak=28 maxs=4096 unit=hw-only s1k=hw-only hi20=hw-only i
 prefetch a57   : st= 8 peak= 8 maxs= 512 unit=hw-only s1k=sw-prefetch hi20=sw-prefetch ind=sw-prefetch
 prefetch a78c  : st=16 peak=16 maxs=2048 unit=hw-only s1k=hw-only hi20=sw-prefetch ind=sw-prefetch
 prefetch g4    : st=24 peak=24 maxs=4096 unit=hw-only s1k=hw-only hi20=hw-only ind=hw-only
+dram core2 : dom=2 p1=20513ppm p2= 421ppm p50=180 p99= 394->192 p999= 784-> 192 alias_pad= 64B ro=hedged-nway(2) p50s=channel-padded
+dram skl   : dom=2 p1=44872ppm p2=2013ppm p50=240 p99=1328->252 p999=2309-> 957 alias_pad=256B ro=hedged-nway(2) p50s=channel-padded
+dram znver4: dom=4 p1=89744ppm p2=8054ppm p50=420 p99=2038->432 p999=3130-> 444 alias_pad=1152B ro=hedged-nway(2) p50s=channel-padded
+dram znver5: dom=4 p1=75641ppm p2=5722ppm p50=390 p99=1773->402 p999=2759-> 414 alias_pad=1152B ro=hedged-nway(2) p50s=channel-padded
+dram a57   : dom=2 p1=71795ppm p2=5155ppm p50=160 p99= 618->172 p999= 951-> 601 alias_pad= 64B ro=hedged-nway(2) p50s=channel-padded
+dram a78c  : dom=4 p1=71795ppm p2=5155ppm p50=240 p99= 963->252 p999=1489-> 264 alias_pad=448B ro=hedged-nway(2) p50s=channel-padded
+dram g4    : dom=8 p1=71795ppm p2=5155ppm p50=280 p99=1100->292 p999=1695-> 304 alias_pad=1152B ro=hedged-nway(2) p50s=channel-padded
 uarch ok
 [exit 0]

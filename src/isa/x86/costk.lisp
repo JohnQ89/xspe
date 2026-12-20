@@ -31,6 +31,9 @@
         :wide-pipe-mode :native :wide-freq-penalty 0.15
         :prefetch-streams 16 :prefetch-peak-lines 12 :prefetch-max-stride 2048
         :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
+        :dram-channels 2 :dram-subchannels 1 :dram-bank-groups 4 :dram-channel-stride 256 :dram-row-bytes 8192
+        :dram-trefi-ns 7800 :dram-trfc-ns 350 :dram-trcd-rp-ns 28 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+        :dram-base-lat-cyc 240 :cpu-ghz-tenths 40 :tlb-l1-entries 64 :tlb-l2-entries 1536 :tlb-miss-walk-cyc 28
         :pipe-width 4 :pipe-queue 24 :macro-fusion t :vector-regs 16 :gpr-regs 16
         :port-classes ((:alu 1 0.25 1 ("p0" "p1" "p5" "p6"))
                        (:cmp 1 0.25 1 ("p0" "p1" "p5" "p6") :fusible :branch)
@@ -51,6 +54,9 @@
           :wide-pipe-mode :split :wide-freq-penalty 0.0
           :prefetch-streams 8 :prefetch-peak-lines 8 :prefetch-max-stride 512
           :prefetch-patterns (:unit-stream :const-stride) :prefetch-page-stop-p t
+          :dram-channels 2 :dram-subchannels 1 :dram-bank-groups 1 :dram-channel-stride 64 :dram-row-bytes 8192
+          :dram-trefi-ns 7800 :dram-trfc-ns 160 :dram-trcd-rp-ns 30 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+          :dram-base-lat-cyc 180 :cpu-ghz-tenths 26 :tlb-l1-entries 32 :tlb-l2-entries 256 :tlb-miss-walk-cyc 35
           :pipe-width 4 :pipe-queue 16 :macro-fusion t :vector-regs 16 :gpr-regs 16
           :port-classes ((:alu 1 0.33 1 ("p0" "p1" "p5"))
                          (:cmp 1 0.33 1 ("p0" "p1" "p5") :fusible :branch)
@@ -74,6 +80,9 @@
            :wide-pipe-mode :double-pumped :wide-freq-penalty 0.0
            :prefetch-streams 24 :prefetch-peak-lines 24 :prefetch-max-stride 4096
            :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
+           :dram-channels 2 :dram-subchannels 2 :dram-bank-groups 8 :dram-channel-stride 256 :dram-row-bytes 8192
+           :dram-trefi-ns 3900 :dram-trfc-ns 350 :dram-trcd-rp-ns 28 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+           :dram-base-lat-cyc 420 :cpu-ghz-tenths 52 :tlb-l1-entries 72 :tlb-l2-entries 3072 :tlb-miss-walk-cyc 26
            :pipe-width 6 :pipe-queue 32 :macro-fusion t :vector-regs 32 :gpr-regs 16
            :port-classes ((:alu 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3"))
                           (:cmp 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3") :fusible :branch)
@@ -98,6 +107,9 @@
            :wide-pipe-mode :native :wide-freq-penalty 0.0
            :prefetch-streams 32 :prefetch-peak-lines 28 :prefetch-max-stride 4096
            :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
+           :dram-channels 2 :dram-subchannels 2 :dram-bank-groups 8 :dram-channel-stride 256 :dram-row-bytes 8192
+           :dram-trefi-ns 3900 :dram-trfc-ns 295 :dram-trcd-rp-ns 26 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
+           :dram-base-lat-cyc 390 :cpu-ghz-tenths 54 :tlb-l1-entries 96 :tlb-l2-entries 4096 :tlb-miss-walk-cyc 24
            :pipe-width 8 :pipe-queue 40 :macro-fusion t :vector-regs 32 :gpr-regs 16
            :port-caps (("ALU0" . 2) ("ALU1" . 2) ("ALU2" . 1) ("ALU3" . 1))
            :port-classes ((:alu 1 0.19 1 ("ALU0" "ALU1" "ALU2" "ALU3"))

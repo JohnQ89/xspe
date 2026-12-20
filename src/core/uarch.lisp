@@ -16,6 +16,21 @@
 ;;;;   :store-forward-fail-lat store-to-load forwarding latency on partial/split miss
 ;;;;   :wide-pipe-mode         :native, :double-pumped, :split, or :none
 ;;;;   :wide-freq-penalty      fractional clock reduction [0, 1) under wide vectors
+;;;;   :dram-channels          independent memory channels on the controller
+;;;;   :dram-subchannels       independent sub-channels per channel (refresh domains = channels * subchannels)
+;;;;   :dram-bank-groups       bank groups per channel/sub-channel
+;;;;   :dram-channel-stride    channel-interleave granularity in bytes (power of two)
+;;;;   :dram-row-bytes         row-buffer page size in bytes
+;;;;   :dram-trefi-ns          periodic refresh interval (tREFI) in nanoseconds
+;;;;   :dram-trfc-ns           refresh cycle stall duration (tRFC) in nanoseconds
+;;;;   :dram-trcd-rp-ns        row-buffer precharge + activate penalty (tRP + tRCD) in nanoseconds
+;;;;   :dram-tccd-s-cyc        short column-to-column delay (different bank group) in cycles
+;;;;   :dram-tccd-l-cyc        long column-to-column delay (same bank group) in cycles
+;;;;   :dram-base-lat-cyc      unloaded LLC-miss read latency in cycles
+;;;;   :cpu-ghz-tenths         nominal clock frequency in 0.1 GHz integer ticks (e.g. 52 = 5.2 GHz)
+;;;;   :tlb-l1-entries         L1 data TLB entries
+;;;;   :tlb-l2-entries         L2 unified TLB entries
+;;;;   :tlb-miss-walk-cyc      hardware page-table walk latency in cycles (base page)
 ;;;;
 ;;;; Nothing in this file names an ISA, vendor, or microarchitecture; models supply
 ;;;; their own facts declaratively and unknown models fall back to safe defaults.
@@ -23,11 +38,13 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(uarch-prop uarch-model-params
+  (export '(uarch-prop uarch-model-params uarch-dram-params uarch-ns-to-cycles
             uarch-window-stall-cycles uarch-bypass-penalty
             uarch-store-forward-cycles uarch-wide-pipe-factor
             uarch-wide-effective-cycles uarch-prefetch-recognized-p
-            uarch-prefetch-cost uarch-loop-penalty-cycles))
+            uarch-prefetch-cost uarch-dram-refresh-prob uarch-dram-tail-cycles
+            uarch-dram-channel-aliasing uarch-select-replica-plan
+            uarch-hedged-read-worth-p uarch-loop-penalty-cycles))
 
   (defconstant +uarch-eps+ 1.0d-9)
 
@@ -50,6 +67,46 @@
     (if (and (numberp val) (>= val 0))
         (float val 1.0d0)
         (float fallback 1.0d0)))
+
+  (defun uarch-dram-params (model)
+    "Return a normalized exact-integer plist of memory-controller, refresh, and TLB parameters for MODEL."
+    (let ((ch       (uarch-positive-int (uarch-prop model :dram-channels nil) 2))
+          (subch    (uarch-positive-int (uarch-prop model :dram-subchannels nil) 1))
+          (bg       (uarch-positive-int (uarch-prop model :dram-bank-groups nil) 4))
+          (cstride  (uarch-positive-int (uarch-prop model :dram-channel-stride nil) 256))
+          (rowb     (uarch-positive-int (uarch-prop model :dram-row-bytes nil) 8192))
+          (trefi    (uarch-positive-int (uarch-prop model :dram-trefi-ns nil) 7800))
+          (trfc     (uarch-positive-int (uarch-prop model :dram-trfc-ns nil) 350))
+          (trcd-rp  (uarch-positive-int (uarch-prop model :dram-trcd-rp-ns nil) 30))
+          (tccd-s   (uarch-positive-int (uarch-prop model :dram-tccd-s-cyc nil) 4))
+          (tccd-l   (uarch-positive-int (uarch-prop model :dram-tccd-l-cyc nil) 8))
+          (base-lat (uarch-positive-int (uarch-prop model :dram-base-lat-cyc nil) 240))
+          (ghz10    (uarch-positive-int (uarch-prop model :cpu-ghz-tenths nil) 35))
+          (tlb-l1   (uarch-positive-int (uarch-prop model :tlb-l1-entries nil) 64))
+          (tlb-l2   (uarch-positive-int (uarch-prop model :tlb-l2-entries nil) 1024))
+          (tlb-walk (uarch-positive-int (uarch-prop model :tlb-miss-walk-cyc nil) 30)))
+      (list :dram-channels ch
+            :dram-subchannels subch
+            :dram-refresh-domains (* ch subch)
+            :dram-bank-groups bg
+            :dram-channel-stride cstride
+            :dram-row-bytes rowb
+            :dram-trefi-ns trefi
+            :dram-trfc-ns (min trfc trefi)
+            :dram-trcd-rp-ns trcd-rp
+            :dram-tccd-s-cyc tccd-s
+            :dram-tccd-l-cyc (max tccd-s tccd-l)
+            :dram-base-lat-cyc base-lat
+            :cpu-ghz-tenths ghz10
+            :tlb-l1-entries tlb-l1
+            :tlb-l2-entries tlb-l2
+            :tlb-miss-walk-cyc tlb-walk)))
+
+  (defun uarch-ns-to-cycles (model ns)
+    "Convert NS nanoseconds to exact integer CPU cycles on MODEL using :cpu-ghz-tenths."
+    (let ((ghz10 (getf (uarch-dram-params model) :cpu-ghz-tenths))
+          (n (max 0 (round (or ns 0)))))
+      (if (zerop n) 0 (ceiling (* n ghz10) 10))))
 
   (defun uarch-model-params (model)
     "Return a normalized plist of microarchitectural capacities and penalties for MODEL."
@@ -76,21 +133,22 @@
            (pf-pats (if (consp pf-pats-raw) pf-pats-raw '(:unit-stream :const-stride)))
            (pf-pstop-raw (uarch-prop model :prefetch-page-stop-p :none))
            (pf-pstop (if (eq pf-pstop-raw :none) t (and pf-pstop-raw t))))
-      (list :rob-entries rob
-            :int-prf int-prf
-            :vec-prf vec-prf
-            :load-queue lq
-            :store-queue sq
-            :bypass-domain-penalty bypass
-            :store-forward-ok-lat sf-ok
-            :store-forward-fail-lat sf-fail
-            :wide-pipe-mode mode
-            :wide-freq-penalty freq
-            :prefetch-streams pf-streams
-            :prefetch-peak-lines pf-peak
-            :prefetch-max-stride pf-stride
-            :prefetch-patterns pf-pats
-            :prefetch-page-stop-p pf-pstop)))
+      (append (list :rob-entries rob
+                    :int-prf int-prf
+                    :vec-prf vec-prf
+                    :load-queue lq
+                    :store-queue sq
+                    :bypass-domain-penalty bypass
+                    :store-forward-ok-lat sf-ok
+                    :store-forward-fail-lat sf-fail
+                    :wide-pipe-mode mode
+                    :wide-freq-penalty freq
+                    :prefetch-streams pf-streams
+                    :prefetch-peak-lines pf-peak
+                    :prefetch-max-stride pf-stride
+                    :prefetch-patterns pf-pats
+                    :prefetch-page-stop-p pf-pstop)
+              (uarch-dram-params model))))
 
   ;; ---- 1. ROB / PRF / LQ / SQ window-occupancy stall estimator ----
 
@@ -378,6 +436,283 @@
                 :sw-lfb-stall sw-lfb-stall
                 :page-restart page-restart-cyc
                 :hw-covered-frac hw-covered-frac)))))
+
+  ;; ---- 6. DRAM refresh tail-latency (tREFI/tRFC), channel aliasing & hedged-read model ----
+  ;; All arithmetic in this section uses exact integers and reduced (NUM . DEN) rational pairs
+  ;; (no floats, no CL ratio objects) so results are bit-exact and portable across hosts.
+
+  (defun uarch-rat-ppm (num den)
+    "Exact rounded parts-per-million for non-negative integer fraction NUM / DEN."
+    (if (<= den 0) 0 (floor (+ (* num 1000000) (floor den 2)) den)))
+
+  (defun uarch-dram-refresh-prob (model &key (replicas 1))
+    "Compute exact probability that all K = min(REPLICAS, independent refresh domains)
+     channel-spread replicas stall in periodic DRAM refresh simultaneously: p^K where
+     p = :dram-trfc-ns / :dram-trefi-ns.
+     Returns (values prob-pair ppm eff-replicas max-domains single-ppm) where PROB-PAIR is a
+     reduced exact integer pair (NUM . DEN) representing NUM/DEN."
+    (let* ((dp (uarch-dram-params model))
+           (trfc (getf dp :dram-trfc-ns))
+           (trefi (getf dp :dram-trefi-ns))
+           (max-doms (getf dp :dram-refresh-domains))
+           (req (max 1 (round (or replicas 1))))
+           (eff-n (min req max-doms))
+           (g (gcd trfc trefi))
+           (n1 (floor trfc g))
+           (d1 (floor trefi g))
+           (num (expt n1 eff-n))
+           (den (expt d1 eff-n))
+           (ppm (uarch-rat-ppm num den))
+           (single-ppm (uarch-rat-ppm n1 d1)))
+      (values (cons num den) ppm eff-n max-doms single-ppm)))
+
+  (defun uarch-refresh-quantile-cyc (trfc-cyc num den q-num q-den &optional queue-burst-p)
+    "Exact integer (1 - Q-NUM/Q-DEN) quantile of refresh stall cycles when refresh hits with
+     exact probability NUM/DEN and uniform remaining wait on (0, TRFC-CYC].
+     Returns 0 whenever NUM/DEN <= Q-NUM/Q-DEN (tail cliff collapsed below target quantile);
+     otherwise ceiling(TRFC-CYC * (1 - q / p)), plus queued back-to-back refresh burst when
+     QUEUE-BURST-P holds and p >= 10*q."
+    (let ((lhs (* num q-den))
+          (rhs (* q-num den)))
+      (if (<= lhs rhs)
+          0
+          (let* ((rem-cyc (ceiling (* trfc-cyc (- lhs rhs)) lhs))
+                 (burst (if (and queue-burst-p (>= lhs (* 10 rhs)))
+                            (ceiling trfc-cyc 2)
+                            0)))
+            (+ rem-cyc burst)))))
+
+  (defun uarch-dram-tail-cycles (model &key (replicas 1) (row-hit-p t) (tlb-miss-p nil)
+                                            (hugepage-p nil) (hedge-overhead-cyc 12))
+    "Return exact integer cycle latency breakdown (:p50, :p95, :p99, :p999, :mean) for an
+     LLC-missing DRAM read on MODEL with REPLICAS channel-spread copies.
+     Models base DRAM latency, row-buffer conflict (tRP+tRCD when ROW-HIT-P is nil),
+     TLB page-walk latency (halved on HUGEPAGE-P), hedged probe coordination overhead, and
+     the exact tRFC/tREFI refresh tail cliff under p^K simultaneous-refresh probability."
+    (let* ((dp (uarch-dram-params model))
+           (base (getf dp :dram-base-lat-cyc))
+           (trfc-cyc (uarch-ns-to-cycles model (getf dp :dram-trfc-ns)))
+           (row-miss-cyc (if row-hit-p 0 (uarch-ns-to-cycles model (getf dp :dram-trcd-rp-ns))))
+           (tlb-walk (getf dp :tlb-miss-walk-cyc))
+           (tlb-cyc (cond ((not tlb-miss-p) 0)
+                          (hugepage-p (ceiling tlb-walk 2))
+                          (t tlb-walk))))
+      (multiple-value-bind (prob-pair ppm eff-n max-doms single-ppm)
+          (uarch-dram-refresh-prob model :replicas replicas)
+        (let* ((num (car prob-pair))
+               (den (cdr prob-pair))
+               (hedge-oh (if (> eff-n 1) (* (1- eff-n) (max 0 (round (or hedge-overhead-cyc 12)))) 0))
+               (lat0 (+ base row-miss-cyc tlb-cyc hedge-oh))
+               (q50  (uarch-refresh-quantile-cyc trfc-cyc num den 1 2 nil))
+               (q95  (uarch-refresh-quantile-cyc trfc-cyc num den 1 20 nil))
+               (q99  (uarch-refresh-quantile-cyc trfc-cyc num den 1 100 nil))
+               (q999 (uarch-refresh-quantile-cyc trfc-cyc num den 1 1000 t))
+               ;; Mean stall of Bernoulli(p) * Uniform(0, tRFC) is (p * tRFC) / 2.
+               (mean-ref (floor (+ (* num trfc-cyc) den) (* 2 den))))
+          (list :p50 (+ lat0 q50)
+                :p95 (+ lat0 q95)
+                :p99 (+ lat0 q99)
+                :p999 (+ lat0 q999)
+                :mean (+ lat0 mean-ref)
+                :base base
+                :trfc-cyc trfc-cyc
+                :row-miss-cyc row-miss-cyc
+                :tlb-cyc tlb-cyc
+                :hedge-overhead hedge-oh
+                :refresh-prob prob-pair
+                :refresh-ppm ppm
+                :single-refresh-ppm single-ppm
+                :eff-replicas eff-n
+                :max-domains max-doms)))))
+
+  (defun uarch-dram-distinct-buckets (stride bucket-bytes nbuckets count)
+    "Count distinct memory buckets mod NBUCKETS visited by offsets i * STRIDE (i = 0 .. COUNT-1)."
+    (let ((seen nil)
+          (n (min (max 1 count) (* (max 1 nbuckets) 4))))
+      (dotimes (i n (length seen))
+        (let ((b (mod (floor (* i stride) bucket-bytes) nbuckets)))
+          (unless (member b seen) (push b seen))))))
+
+  (defun uarch-dram-channel-aliasing (model stride-bytes &key (count 8) line-bytes)
+    "Detect power-of-two DRAM channel and bank-group stride collapse for STRIDE-BYTES on MODEL.
+     Computes active channels/sub-channels, active bank groups, row-buffer conflict status,
+     exact integer cycle penalty (tCCD_L + tRP/tRCD row conflict), bandwidth collapse permille
+     (1000 = 1.0x full parallelism), and the minimal cache-line-aligned decorrelating padding
+     offset (:pad-bytes) that restores full channel and bank-group spread."
+    (let* ((dp (uarch-dram-params model))
+           (max-ch (getf dp :dram-refresh-domains))
+           (max-bg (getf dp :dram-bank-groups))
+           (cstride (getf dp :dram-channel-stride))
+           (rowb (getf dp :dram-row-bytes))
+           (tccd-s (getf dp :dram-tccd-s-cyc))
+           (tccd-l (getf dp :dram-tccd-l-cyc))
+           (row-cyc (uarch-ns-to-cycles model (getf dp :dram-trcd-rp-ns)))
+           (line (uarch-positive-int (or line-bytes (uarch-prop model :cache-line 64)) 64))
+           (n (max 1 (round (or count 8))))
+           (stride (max line (abs (round (or stride-bytes line)))))
+           (want-ch (min n max-ch))
+           (want-bg (min n max-bg))
+           (act-ch (uarch-dram-distinct-buckets stride cstride max-ch n))
+           (act-bg (uarch-dram-distinct-buckets stride (* cstride max-ch) max-bg n))
+           (row-conflict (and (= act-ch 1) (= act-bg 1) (>= stride rowb) (> n 1)))
+           (ch-aliased (< act-ch want-ch))
+           (bg-aliased (< act-bg want-bg))
+           (aliased (or ch-aliased bg-aliased row-conflict))
+           (bg-pen (if bg-aliased
+                       (ceiling (* (- tccd-l tccd-s) (- want-bg act-bg)) want-bg)
+                       0))
+           (ch-pen (if ch-aliased
+                       (ceiling (* tccd-s (- want-ch act-ch)) (max 1 act-ch))
+                       0))
+           (rc-pen (if row-conflict row-cyc 0))
+           (total-pen (+ bg-pen ch-pen rc-pen))
+           (bw-scale-pm (ceiling (* 1000 want-ch) (max 1 act-ch)))
+           (pad-bytes 0))
+      (when aliased
+        (let ((limit (max 1 (ceiling (* max-ch max-bg cstride) line))))
+          ;; First pass: find minimal cache-line pad restoring BOTH full channel & bank-group spread.
+          (loop for k from 1 to limit
+                for cand-pad = (* k line)
+                for s2 = (+ stride cand-pad)
+                for c2 = (uarch-dram-distinct-buckets s2 cstride max-ch n)
+                for b2 = (uarch-dram-distinct-buckets s2 (* cstride max-ch) max-bg n)
+                when (and (>= c2 want-ch) (>= b2 want-bg))
+                  do (setq pad-bytes cand-pad) (return))
+          ;; Fallback: minimal pad restoring full channel spread.
+          (when (zerop pad-bytes)
+            (loop for k from 1 to limit
+                  for cand-pad = (* k line)
+                  for s2 = (+ stride cand-pad)
+                  for c2 = (uarch-dram-distinct-buckets s2 cstride max-ch n)
+                  when (>= c2 want-ch)
+                    do (setq pad-bytes cand-pad) (return)))))
+      (list :aliased-p aliased
+            :stride stride
+            :active-channels act-ch
+            :max-channels max-ch
+            :want-channels want-ch
+            :active-bank-groups act-bg
+            :max-bank-groups max-bg
+            :want-bank-groups want-bg
+            :row-conflict-p row-conflict
+            :bg-penalty-cyc bg-pen
+            :ch-penalty-cyc ch-pen
+            :row-conflict-cyc rc-pen
+            :penalty-cyc total-pen
+            :bw-scale-pm bw-scale-pm
+            :pad-bytes pad-bytes
+            :padded-stride (+ stride pad-bytes))))
+
+  (defun uarch-target-tail-cyc (tail-plist target)
+    "Extract exact cycle latency for TARGET (:p50, :p95, :p99, :p999, or :mean) from TAIL-PLIST."
+    (case target
+      (:p50  (getf tail-plist :p50))
+      (:p95  (getf tail-plist :p95))
+      (:p99  (getf tail-plist :p99))
+      (:p999 (getf tail-plist :p999))
+      (:mean (getf tail-plist :mean))
+      (t     (getf tail-plist :p99))))
+
+  (defun uarch-select-replica-plan (model &key (footprint-bytes 65536) (read-ratio-pm 950)
+                                               (llc-resident-p nil) (target :p99)
+                                               (stride-bytes 0) (access-count 8)
+                                               (max-replicas nil) (memory-budget-bytes nil)
+                                               (write-penalty-mult 2) (tlb-miss-p nil)
+                                               (hugepage-p nil) (row-hit-p t))
+    "Declaratively choose between :single, :channel-padded, and :hedged-nway on MODEL using
+     exact integer arithmetic. Balances tail latency at TARGET (:p50/:p95/:p99/:p999) against
+     channel-aliasing penalties, replica memory budget, and write amplification across replicas.
+     LLC-resident workloads never pay DRAM refresh stalls so hedging is always rejected there."
+    (let* ((dp (uarch-dram-params model))
+           (max-doms (getf dp :dram-refresh-domains))
+           (fp (max 0 (round (or footprint-bytes 0))))
+           (rr (max 0 (min 1000 (round (or read-ratio-pm 950)))))
+           (wr (- 1000 rr))
+           (base-lat (getf dp :dram-base-lat-cyc))
+           (wmult (max 1 (round (or write-penalty-mult 4))))
+           (alias (and (numberp stride-bytes) (> stride-bytes 0)
+                       (uarch-dram-channel-aliasing model stride-bytes :count access-count)))
+           (alias-pen (if alias (getf alias :penalty-cyc) 0))
+           (pad-bytes (if alias (getf alias :pad-bytes) 0))
+           (tail1 (uarch-dram-tail-cycles model :replicas 1 :row-hit-p row-hit-p
+                                                :tlb-miss-p tlb-miss-p :hugepage-p hugepage-p))
+           (lat1 (if llc-resident-p
+                     (+ (uarch-positive-int (uarch-prop model :load-use-latency 4) 4)
+                        (getf tail1 :tlb-cyc))
+                     (uarch-target-tail-cyc tail1 target)))
+           (cost-single (+ lat1 (if llc-resident-p 0 alias-pen)))
+           (best-strategy :single)
+           (best-replicas 1)
+           (best-cost cost-single)
+           (best-tail tail1)
+           (best-pad 0)
+           (best-write-amp 0)
+           (candidates (list (list :strategy :single :replicas 1 :cost cost-single
+                                   :tail-cyc lat1 :alias-cyc (if llc-resident-p 0 alias-pen)
+                                   :write-amp-cyc 0 :pad-bytes 0 :footprint-bytes fp))))
+      ;; Candidate 2: :channel-padded (eliminates stride aliasing without duplicating data)
+      (when (and (not llc-resident-p) alias (getf alias :aliased-p) (> pad-bytes 0))
+        (let ((pad-fp (+ fp (* pad-bytes (max 1 access-count)))))
+          (when (or (null memory-budget-bytes) (<= pad-fp memory-budget-bytes))
+            (push (list :strategy :channel-padded :replicas 1 :cost lat1
+                        :tail-cyc lat1 :alias-cyc 0 :write-amp-cyc 0
+                        :pad-bytes pad-bytes :footprint-bytes pad-fp)
+                  candidates)
+            (when (< lat1 best-cost)
+              (setq best-strategy :channel-padded
+                    best-replicas 1
+                    best-cost lat1
+                    best-tail tail1
+                    best-pad pad-bytes
+                    best-write-amp 0)))))
+      ;; Candidate 3: :hedged-nway (N = 2 .. cap channel-spread replicas for LLC-missing reads)
+      (unless llc-resident-p
+        (let ((cap-n (if max-replicas (min max-doms (max 1 (round max-replicas))) max-doms)))
+          (loop for n from 2 to cap-n do
+            (let ((rep-fp (* n (+ fp (* pad-bytes (max 1 access-count))))))
+              (when (or (null memory-budget-bytes) (<= rep-fp memory-budget-bytes))
+                (let* ((tn (uarch-dram-tail-cycles model :replicas n :row-hit-p row-hit-p
+                                                         :tlb-miss-p tlb-miss-p :hugepage-p hugepage-p))
+                       (latn (uarch-target-tail-cyc tn target))
+                       (trfc-cyc (getf tn :trfc-cyc))
+                       ;; Replicated writes must update all N channels (max-of-N barrier: exposes writes
+                       ;; to base-lat + tRFC refresh tail on each extra replica, scaled by write fraction).
+                       (write-unit (+ (* base-lat wmult) (if (eq target :p50) 0 trfc-cyc)))
+                       (wamp (ceiling (* wr (1- n) write-unit) 1000))
+                       ;; Memory-footprint pressure (1 cycle per 64 KiB of extra replica footprint).
+                       (mem-pen (floor (* (1- n) fp) 65536))
+                       (tot (+ latn wamp mem-pen)))
+                  (push (list :strategy :hedged-nway :replicas n :cost tot
+                              :tail-cyc latn :alias-cyc 0 :write-amp-cyc wamp
+                              :mem-pen-cyc mem-pen :pad-bytes pad-bytes
+                              :footprint-bytes rep-fp :refresh-ppm (getf tn :refresh-ppm))
+                        candidates)
+                  (when (< tot best-cost)
+                    (setq best-strategy :hedged-nway
+                          best-replicas n
+                          best-cost tot
+                          best-tail tn
+                          best-pad pad-bytes
+                          best-write-amp wamp))))))))
+      (list :strategy best-strategy
+            :replicas best-replicas
+            :target target
+            :cost best-cost
+            :single-cost cost-single
+            :saved-cycles (max 0 (- cost-single best-cost))
+            :tail-cyc (if llc-resident-p lat1 (uarch-target-tail-cyc best-tail target))
+            :single-tail-cyc lat1
+            :write-amp-cyc best-write-amp
+            :pad-bytes best-pad
+            :aliasing alias
+            :refresh-ppm (if llc-resident-p 0 (getf best-tail :refresh-ppm))
+            :llc-resident-p (and llc-resident-p t)
+            :candidates (nreverse candidates))))
+
+  (defun uarch-hedged-read-worth-p (model &rest args)
+    "Return (values worth-p plan) where WORTH-P is T iff UARCH-SELECT-REPLICA-PLAN picks :hedged-nway."
+    (let ((plan (apply #'uarch-select-replica-plan model args)))
+      (values (eq (getf plan :strategy) :hedged-nway) plan)))
 
   ;; ---- 5. Combined loop microarch refinement estimator ----
 
