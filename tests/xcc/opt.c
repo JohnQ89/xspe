@@ -204,6 +204,48 @@ static int test_setjmp(void)
 	return count * 10 + r;
 }
 
+/* Regression: big frame (> 32752 bytes, big=1) + saves must keep Pass 1 == Pass 2 word count */
+static int helper_add(int a, int b)
+{
+	return a * 3 + b;
+}
+
+static int test_big_frame(int x)
+{
+	unsigned char pad[36000];
+	struct {
+		int a, b, c, d;
+	} tail;
+	pad[0] = (unsigned char)x;
+	pad[32700] = (unsigned char)(x + 7);
+	pad[35999] = (unsigned char)(x + 13);
+	tail.a = helper_add(x, 1) + helper_add(x + 2, 3);
+	tail.b = helper_add(tail.a, pad[32700]);
+	tail.c = tail.a + tail.b + pad[0];
+	tail.d = tail.c ^ pad[35999];
+	return tail.a + tail.b + tail.c + tail.d;
+}
+
+/* Regression: near-32KB frame (big=0) whose local+field offset crosses 32767 after adding 8*saves */
+static int test_near_32k_frame(int x)
+{
+	unsigned char pad[32600];
+	struct {
+		int a, b, c, d, e, f, g, h;
+	} tail;
+	pad[0] = (unsigned char)x;
+	pad[32599] = (unsigned char)(x + 5);
+	tail.a = helper_add(x, helper_add(x + 1, helper_add(x + 2, helper_add(x + 3, 4))));
+	tail.h = tail.a + pad[0] + pad[32599];
+	return tail.a + tail.h;
+}
+
+/* Function placed AFTER big-frame functions to verify zero label shift */
+static int after_big_frame(int a, int b)
+{
+	return (a ^ 0x5A5A) + b * 7;
+}
+
 int main(void)
 {
 	uint64_t r1 = leaf_arith(0x123456789ABCDEF0ULL, 0xFEDCBA9876543210ULL, -13);
@@ -215,8 +257,9 @@ int main(void)
 	uint64_t r7 = test_narrow_stores(0xCAFEBABE12345678ULL);
 	int r8 = fib(14);
 	int r9 = test_setjmp();
-	printf("opt %llu %llu %d %d %d %ld %llu %d %d\n",
+	int r10 = test_big_frame(11) + test_near_32k_frame(17) + after_big_frame(23, 29);
+	printf("opt %llu %llu %d %d %d %ld %llu %d %d %d\n",
 	       (unsigned long long)r1, (unsigned long long)r2,
-	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9);
+	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9, r10);
 	return 0;
 }

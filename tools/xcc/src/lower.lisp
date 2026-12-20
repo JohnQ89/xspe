@@ -308,9 +308,12 @@
         ;; pass 1 again, long from the start
         (setf (lw big fi) 1 (lw big-new) 1))
       (cond ((and (= base +r-sp+) (= (lw big fi) 1))
-             ;; both halves always, so a pass that does not know the frame yet makes as many words as the last
+             ;; both halves always, so a pass that does not know the frame yet makes as many words as the last;
+             ;; tag +of-addr+ so opt.lisp treats frame offsets opaquely across pass 1 (frame=16, saves=0) and pass 2
              (imm32 +o-li+ +r-scr+ off)
+             (opt-mark-last +of-addr+)
              (imm32 +o-lih+ +r-scr+ (ash off -32))
+             (opt-mark-last +of-addr+)
              (when (= op +o-addi+)
                (word +o-add+ 3 r base +r-scr+)
                (return-from lmem 0))
