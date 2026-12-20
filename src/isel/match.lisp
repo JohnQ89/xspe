@@ -670,6 +670,7 @@
            (integer-length (1- (third x))))
           ((and (eq (car x) 'clz) (integerp (second x))) (integer-length (second x)))
           ((and (eq (car x) 'popcnt) (integerp (second x))) (integer-length (second x)))
+          ((and (eq (car x) 'logcount) (= (length x) 2)) (let ((w (uwidth (second x)))) (and w (integer-length w))))
           ((member (car x) '(vmap vsplat)) 128)
           ((member (car x) '(aes-shift-rows aes-inv-shift-rows aes-sub-bytes aes-inv-sub-bytes
                              aes-mix-columns aes-inv-mix-columns))

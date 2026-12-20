@@ -67,14 +67,14 @@
     `(let* ((,list ,registers) (,base (r ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
        (list-aligned (,addr)
          ,@(loop for i below 15
+                 for off = (if (= i 0) addr `(wrap 32 (+ ,addr (* 4 (popcnt ,i ,list)))))
                  collect `(when (= (bit-at ,list ,i) 1)
-                            (set-r ,i (mem 32 ,addr))
-                            (setq ,addr (wrap 32 (+ ,addr 4)))))
+                            (set-r ,i (mem 32 ,off))))
          (when ,wback
            ,(if (a32-has-in env :armv7)
                 `(set-r ,n (if (= (bit-at ,list ,n) 0) (list-wback ,base ,count ,mode) (undefined 32)))
                 `(when (legacy-ldm-wback-p ,list ,n) (set-r ,n (list-wback ,base ,count ,mode)))))
-         (when (= (bit-at ,list 15) 1) (load-write-pc (mem 32 ,addr)))))))
+         (when (= (bit-at ,list 15) 1) (load-write-pc (mem 32 (wrap 32 (+ ,addr (* 4 (popcnt 15 ,list)))))))))))
 
 ;; STM, STMIB, STMDA, STMDB ([instrs32] STM_Op_A ...): R0-R14 of the list,
 ;; then the pc (PCStoreValue); the write-back of Rn + or - 4n
@@ -83,12 +83,12 @@
     `(let* ((,list ,registers) (,base (r ,n)) (,count (popcnt 16 ,list)) (,addr (list-start ,base ,count ,mode)))
        (list-aligned (,addr)
          ,@(loop for i below 15
+                 for off = (if (= i 0) addr `(wrap 32 (+ ,addr (* 4 (popcnt ,i ,list)))))
                  collect `(when (= (bit-at ,list ,i) 1)
-                            (set-mem 32 ,addr (if (and (= ,i ,n) ,wback (/= ,i (ctz 16 ,list)))
-                                                  ,(if (a32-has-in env :armv7) '(undefined 32) `(list-wback ,base ,count ,mode))
-                                                  (r ,i)))
-                            (setq ,addr (wrap 32 (+ ,addr 4)))))
-         (when (= (bit-at ,list 15) 1) (set-mem 32 ,addr (pc-store-value)))
+                            (set-mem 32 ,off (if (and (= ,i ,n) ,wback (/= ,i (ctz 16 ,list)))
+                                                 ,(if (a32-has-in env :armv7) '(undefined 32) `(list-wback ,base ,count ,mode))
+                                                 (r ,i)))))
+         (when (= (bit-at ,list 15) 1) (set-mem 32 (wrap 32 (+ ,addr (* 4 (popcnt 15 ,list)))) (pc-store-value)))
          (when ,wback (set-r ,n (list-wback ,base ,count ,mode)))))))
 
 ;; An empty list is UNPREDICTABLE ([ARMARM5] A4.1.20, A4.1.97), but the ARM7TDMI (:empty-list) runs it as a

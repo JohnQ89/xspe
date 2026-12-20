@@ -2905,22 +2905,29 @@
     (let ((memo (make-hash-table :test 'eq)) (uses (make-hash-table :test 'eq)))
     (labels ((count-uses (p)
                (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
-                     ((eq (car p) :static) (count-uses (third p)) (count-uses (fourth p)))
-                     ((= (incf (gethash p uses 0)) 1) (mapc #'count-uses (cddddr p)))))
+                     ((= (incf (gethash p uses 0)) 1)
+                      (if (eq (car p) :static)
+                          (progn (count-uses (third p)) (count-uses (fourth p)))
+                          (mapc #'count-uses (cddddr p))))))
              (expr (plan)
                (cond
                  ((null plan) uncovered)
                  ((eq (car plan) :leaf) (second plan))
                  ((eq (car plan) :call) plan)
-                 ((eq (car plan) :static)
-                  `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan))))
                  ;; a node the plan uses twice (the same list: a cover's memo
                  ;; gives one plan to equal values) is one expression, marked
                  ;; so the prover blasts it once
-                 ((< (gethash plan uses 0) 2) (tile-expr plan))
+                 ((< (gethash plan uses 0) 2)
+                  (if (eq (car plan) :static)
+                      `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan)))
+                      (tile-expr plan)))
                  ((gethash plan memo))
                  (t
-                  (setf (gethash plan memo) `(%plan-node ,(incf *plan-node-count*) ,(tile-expr plan))))))
+                  (setf (gethash plan memo)
+                        `(%plan-node ,(incf *plan-node-count*)
+                                     ,(if (eq (car plan) :static)
+                                          `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan)))
+                                          (tile-expr plan)))))))
              (tile-expr (plan)
                   (when (eq (second plan) :when)
                     (return-from tile-expr

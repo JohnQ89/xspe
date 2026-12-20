@@ -33,15 +33,16 @@
      (search.lisp) cover beside the expression itself, the cheaper kept (COVER-NEXT-PC): SELECT-AS-MASK")
 
   (defun select-as-mask (expr kind)
-    "-> (the mask spelling) of EXPR, a choice (if TEST a b) of two values of known widths (or such a choice
-     wrapped) wanted as a register (KIND :i64), or nil"
+    "-> (the mask spelling) of EXPR, a dynamic choice (if TEST a b) of two values of known widths (or such
+     a choice wrapped) wanted as a register (KIND :i64), or nil"
     (let ((e (if (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3)) (third expr) expr)))
       (and (eq kind :i64) (consp e) (eq (car e) 'if) (= (length e) 4)
-           (let* ((test (second e)) (a (third e)) (b (fourth e))
-                  (wa (uwidth a)) (wb (uwidth b)))
-             (and wa wb
-                  (let ((w (max wa wb 1)))
-                    (list (simp `(logxor ,b (logand (wrap ,w (- (b2i ,test))) (logxor ,a ,b)))))))))))
+           (let* ((test (second e)) (a (third e)) (b (fourth e)))
+             (and (not (and *static-p* (funcall *static-p* test)))
+                  (let ((wa (uwidth a)) (wb (uwidth b)))
+                    (and wa wb
+                         (let ((w (max wa wb 1)))
+                           (list (simp `(logxor ,b (logand (wrap ,w (- (b2i ,test))) (logxor ,a ,b)))))))))))))
 
   (defun next-pc-target-p (target)
     "is TARGET the guest's next pc, the slot the front writes a branch to ((:slot npc w)), or an upper limb
