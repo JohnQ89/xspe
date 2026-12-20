@@ -128,6 +128,7 @@ static uint32_t prm_off[4096], prm_stride[4096], prm_mod_hi[4096], prm_mod_lo[40
 static const uint8_t *buf_base[4096];
 static uint8_t buf_dma[4096];
 static uint32_t s_dma_pics, s_shm_pics, s_gpu_pics, s_probe_created, s_probe_failed, s_srv_id = 0xFF000000u;
+static uint32_t s_next_id = 2;          /* client new_id must arrive sequentially with no gaps (libwayland wl_map) */
 static uint32_t s_hint, s_hints, s_set_barrier, s_wait_barrier, s_barrier_commits, s_stamped;
 static uint64_t s_stamp_ns;
 static uint32_t s_tl_handle, s_acq_set, s_latched;
@@ -267,6 +268,13 @@ static void s_new(uint32_t id, uint8_t t)
 	if (id >= OBJS || type[id]) {
 		SFAIL("new id %u not new", id);
 		return;
+	}
+	if (id != s_next_id) {
+		SFAIL("new id %u out of order (want %u)", id, s_next_id);
+		if (id > s_next_id)
+			s_next_id = id + 1;
+	} else {
+		s_next_id++;
 	}
 	type[id] = t;
 }

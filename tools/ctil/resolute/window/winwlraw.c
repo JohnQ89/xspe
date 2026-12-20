@@ -1422,11 +1422,12 @@ static int slot_buffer(uint32_t i, uint32_t k, uint32_t width, uint32_t height)
 		return 0;
 	if (s->buffer)
 		wl_req(s->buffer, WL_BUFFER_DESTROY, 0);
-	s->buffer = wl_next_id();
+	s->buffer = 0;
 	s->params = 0;
 #if WL_DMA_PIC
 	if (dma) {
 		s->params = dma_params(i, k, stride);
+		s->buffer = wl_next_id();
 		q = wl_req(s->params, ZWP_LINUX_BUFFER_PARAMS_V1_CREATE_IMMED, 5);   /* id, width, height, format, flags */
 		q[0] = s->buffer;
 		q[1] = width;
@@ -1444,6 +1445,7 @@ static int slot_buffer(uint32_t i, uint32_t k, uint32_t width, uint32_t height)
 			q[1] = (uint32_t)(slot_bytes[i] * PICS);
 			wl_put_fd(pic_fd[i]);
 		}
+		s->buffer = wl_next_id();
 		q = wl_req(pic_pool[i], WL_SHM_POOL_CREATE_BUFFER, 6);   /* new_id, offset, width, height, stride, format */
 		q[0] = s->buffer;
 		q[1] = (uint32_t)(k * slot_bytes[i]);
