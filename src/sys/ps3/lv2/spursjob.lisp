@@ -15,7 +15,8 @@
 ;;;; binary (sizeBinary 16-byte units from eaBinary) at LS 0x4C00, the
 ;;;; input DMA list's buffers one after the other (each start 16-byte
 ;;;; aligned) in the I/O buffer, each cache DMA list element in a buffer of
-;;;; its own, then the output and scratch buffers, all from LS 0x10000; the
+;;;; its own, then the output and scratch buffers, placed 128-byte aligned
+;;;; after the binary up to 0x40000 minus sizeStack (default 4 KiB); the
 ;;;; job context at LS 0x3000; the stack below 0x40000. The job is called at
 ;;;; its binary's offset 0x10 with r3 the context and r4 the descriptor, and
 ;;;; returns to a stop word the HLE answers; the kernel context at 0x100 is
@@ -81,8 +82,8 @@
 (defconstant jm-ls-context #x3000)
 (defconstant jm-ls-descriptor #x3080)
 (defconstant jm-ls-binary #x4C00)
-(defconstant jm-ls-buffers #x10000)
-(defconstant jm-ls-buffers-end #x30000)
+(defconstant jm-ls-default-stack #x1000)
+(defconstant jm-ls-size #x40000)
 (defconstant jm-ls-stack #x3FFF0)
 
 ;;; ---- the HLE's chains ------------------------------------------------------------------------------
@@ -322,6 +323,19 @@
   (declare (type (unsigned-byte 32) slot ls v))
   (spu-ls-put32 slot ls v))
 
+(defun jc-dma-list-end (desc first count ls)
+  "the LS address after COUNT elements of the DMA list at DESC + FIRST starting at LS, 16-byte aligned"
+  (declare (type (unsigned-byte 32) desc first count ls))
+  (let ((p ls))
+    (declare (type (unsigned-byte 32) p))
+    (dotimes (i count)
+      (let* ((e (mem-read 64 (+ desc first (* 8 i))))
+             (size (logand (ash e -32) #x7FFF))
+             (ea (logand e #xFFFFFFFF)))
+        (setq p (logior (logand p (lognot 15)) (logand ea 15)))
+        (setq p (logand (+ p size 15) (lognot 15)))))
+    p))
+
 (defun jc-dma-list (slot desc first count ls)
   "copy the COUNT elements of the DMA list at DESC + FIRST (the descriptor in
    guest memory) one after the other into the LS from LS -> the LS address
@@ -349,60 +363,69 @@
          (dma-size (mem-read 16 (+ desc #xA)))
          (io-size (mem-read 32 (+ desc #x14)))
          (out-size (mem-read 32 (+ desc #x18)))
+         (stack-req (* 16 (mem-read 16 (+ desc #x1C))))
+         (stack-size (if (= stack-req 0) jm-ls-default-stack stack-req))
          (scratch-size (* 16 (mem-read 16 (+ desc #x1E))))
          (cache-size (mem-read 32 (+ desc #x24)))
-         (ncache (floor cache-size 8)))
+         (ncache (floor cache-size 8))
+         (ls-limit (if (> stack-size jm-ls-size) 0 (- jm-ls-size stack-size)))
+         (io (logand (+ jm-ls-binary bsize 127) (lognot 127))))
     (cond
       ((or (= bin 0) (/= (logand bin 15) 0)) (jc-halt c cell_spurs_job_error_align desc) t)
-      ((> (+ jm-ls-binary bsize) jm-ls-buffers) (jc-halt c cell_spurs_job_error_memory_size desc) t)
+      ((or (> (+ jm-ls-binary bsize) ls-limit) (> io ls-limit))
+       (jc-halt c cell_spurs_job_error_memory_size desc) t)
       ((> ncache 4) (jc-halt c cell_spurs_job_error_inval desc) t)
       (t
-       (let ((slot (spu-alloc spu-owner-job c)))
-         (if (= slot spu-max)
-             nil
-             (let* ((io jm-ls-buffers)
-                    (after-io (jc-dma-list slot desc #x30 (floor dma-size 8) io))
-                    (cache (logand (+ (max after-io (+ io io-size)) 127) (lognot 127)))
-                    (p cache))
-               (declare (type (unsigned-byte 32) p))
-               ;; the kernel context, as a task's
-               (spu-ls-put64 slot #x1C0 (aref *sp-ea* s))
-               (spu-ls-put32 slot #x1C8 slot)
-               (spu-ls-put32 slot #x1CC 31)
-               (spu-ls-put64 slot #x1D0 chain)
-               (spu-ls-put32 slot #x1DC (mem-read 32 (+ chain jc-workload-id)))
-               (spu-ls-put32 slot jm-ls-exit jm-ls-exit)
-               ;; the cache buffers, one per element of the cache DMA list
-               (dotimes (i 4) (jc-ls-put32 slot (+ jm-ls-context 4 (* 4 i)) 0))
-               (dotimes (i ncache)
-                 (jc-ls-put32 slot (+ jm-ls-context 4 (* 4 i)) p)
-                 (setq p (logand (+ (jc-dma-list slot desc (+ #x30 dma-size (* 8 i)) 1 p) 127) (lognot 127))))
-               (let* ((out p) (scratch (logand (+ out out-size 127) (lognot 127)))
-                      (end (+ scratch scratch-size)))
-                 (cond
-                   ((> end jm-ls-buffers-end)
-                    (spu-release slot)
-                    (jc-halt c cell_spurs_job_error_memory_size desc)
-                    t)
-                   (t
-                    (jc-ls-put32 slot jm-ls-context io)
-                    (jc-ls-put32 slot (+ jm-ls-context #x14) (if (= dma-size 0) 0 1))
-                    (jc-ls-put32 slot (+ jm-ls-context #x18) ncache)
-                    (jc-ls-put32 slot (+ jm-ls-context #x1C) out)
-                    (jc-ls-put32 slot (+ jm-ls-context #x20) scratch)
-                    (jc-ls-put32 slot (+ jm-ls-context #x24) 31)
-                    (spu-ls-put64 slot (+ jm-ls-context #x28) desc)
-                    (spu-ls-from-mem slot jm-ls-descriptor desc (max dsize #x80))
-                    (spu-ls-from-mem slot jm-ls-binary bin bsize)
-                    (spu-set-reg-word slot 0 jm-ls-exit)
-                    (spu-set-reg-word slot 1 jm-ls-stack)
-                    (spu-set-reg-word slot 3 jm-ls-context)
-                    (spu-set-reg-word slot 4 jm-ls-descriptor)
-                    (setf (aref *jc-spu* c) slot (aref *jc-state* c) jcs-job)
-                    (spurs-log "spurs: job chain " (hex (aref *jc-ea* c) 8) " runs job " (hex desc 8) " (binary " (hex bin 8)
-                               ") on SPU " (udec slot))
-                    (spu-go slot (+ jm-ls-binary #x10))
-                    t))))))))))
+       (let* ((after-io (jc-dma-list-end desc #x30 (floor dma-size 8) io))
+              (cache (logand (+ (max after-io (+ io io-size)) 127) (lognot 127)))
+              (p cache))
+         (declare (type (unsigned-byte 32) p))
+         (dotimes (i ncache)
+           (setq p (logand (+ (jc-dma-list-end desc (+ #x30 dma-size (* 8 i)) 1 p) 127) (lognot 127))))
+         (let* ((out p) (scratch (logand (+ out out-size 127) (lognot 127)))
+                (end (+ scratch scratch-size)))
+           (cond
+             ((> end ls-limit)
+              (jc-halt c cell_spurs_job_error_memory_size desc)
+              t)
+             (t
+              (let ((slot (spu-alloc spu-owner-job c)))
+                (if (= slot spu-max)
+                    nil
+                    (progn
+                      ;; the kernel context, as a task's
+                      (spu-ls-put64 slot #x1C0 (aref *sp-ea* s))
+                      (spu-ls-put32 slot #x1C8 slot)
+                      (spu-ls-put32 slot #x1CC 31)
+                      (spu-ls-put64 slot #x1D0 chain)
+                      (spu-ls-put32 slot #x1DC (mem-read 32 (+ chain jc-workload-id)))
+                      (spu-ls-put32 slot jm-ls-exit jm-ls-exit)
+                      (jc-dma-list slot desc #x30 (floor dma-size 8) io)
+                      ;; the cache buffers, one per element of the cache DMA list
+                      (dotimes (i 4) (jc-ls-put32 slot (+ jm-ls-context 4 (* 4 i)) 0))
+                      (let ((cp cache))
+                        (declare (type (unsigned-byte 32) cp))
+                        (dotimes (i ncache)
+                          (jc-ls-put32 slot (+ jm-ls-context 4 (* 4 i)) cp)
+                          (setq cp (logand (+ (jc-dma-list slot desc (+ #x30 dma-size (* 8 i)) 1 cp) 127) (lognot 127)))))
+                      (jc-ls-put32 slot jm-ls-context io)
+                      (jc-ls-put32 slot (+ jm-ls-context #x14) (if (= dma-size 0) 0 1))
+                      (jc-ls-put32 slot (+ jm-ls-context #x18) ncache)
+                      (jc-ls-put32 slot (+ jm-ls-context #x1C) out)
+                      (jc-ls-put32 slot (+ jm-ls-context #x20) scratch)
+                      (jc-ls-put32 slot (+ jm-ls-context #x24) 31)
+                      (spu-ls-put64 slot (+ jm-ls-context #x28) desc)
+                      (spu-ls-from-mem slot jm-ls-descriptor desc (max dsize #x80))
+                      (spu-ls-from-mem slot jm-ls-binary bin bsize)
+                      (spu-set-reg-word slot 0 jm-ls-exit)
+                      (spu-set-reg-word slot 1 jm-ls-stack)
+                      (spu-set-reg-word slot 3 jm-ls-context)
+                      (spu-set-reg-word slot 4 jm-ls-descriptor)
+                      (setf (aref *jc-spu* c) slot (aref *jc-state* c) jcs-job)
+                      (spurs-log "spurs: job chain " (hex (aref *jc-ea* c) 8) " runs job " (hex desc 8) " (binary " (hex bin 8)
+                                 ") on SPU " (udec slot))
+                      (spu-go slot (+ jm-ls-binary #x10))
+                      t)))))))))))
 
 (defun jc-advance (chain)
   (declare (type (unsigned-byte 32) chain))

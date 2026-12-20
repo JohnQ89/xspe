@@ -462,12 +462,27 @@
   (call cpu sp (nid "cellSpursRunJobChain") chain)
   (run-spus)
   (check "the appended job ran" (list (mem-read 32 (+ out 48)) (hexs (mem-read 32 (+ chain 4)))) (list 32 (hexs (+ l #x28))))
-  (mem-write 64 (+ l #x28) #x3F)
+  ;; a large job binary (> 45 KiB) with a large scratch buffer (> 128 KiB) fits in the 256 KiB LS
+  (let ((big-bin (+ *m* #x40000))
+        (d5 (put-job (+ *m* #x16200) (+ in 64) (+ out 64) 41)))
+    (dotimes (i (* 16 *job-bin-size*)) (mem-write 8 (+ big-bin i) (mem-read 8 (+ *job-bin* i))))
+    (mem-write 64 d5 big-bin)
+    (mem-write 16 (+ d5 8) #x1100)       ; 68 KiB binary
+    (mem-write 16 (+ d5 #x1C) #x100)     ; 4 KiB stack
+    (mem-write 16 (+ d5 #x1E) #x2600)    ; 152 KiB scratch
+    (mem-write 64 (+ l #x30) #x7F)
+    (mem-write 64 (+ l #x28) d5)
+    (call cpu sp (nid "cellSpursRunJobChain") chain)
+    (run-spus)
+    (check "a large binary and scratch buffer run"
+           (list (mem-read 32 (+ out 64)) (mem-read 8 (+ chain jc-is-halted)) (hexs (mem-read 32 (+ chain 4))))
+           (list 42 0 (hexs (+ l #x30)))))
+  (mem-write 64 (+ l #x30) #x3F)
   (call cpu sp (nid "cellSpursRunJobChain") chain)
   (run-spus)
   (check "an unknown command halts the chain"
          (list (hexs (mem-read 32 (+ chain jc-error))) (hexs (mem-read 32 (+ chain #x8C))) (mem-read 8 (+ chain jc-is-halted)))
-         (list (hexs cell_spurs_job_error_unknown_command) (hexs (+ l #x28)) 1))
+         (list (hexs cell_spurs_job_error_unknown_command) (hexs (+ l #x30)) 1))
   (call cpu sp (nid "cellSpursJobGuardNotify") guard)
   (call cpu sp (nid "cellSpursJobGuardNotify") guard)
   (check "notify a guard at 0" (r3 cpu) cell_spurs_core_error_stat)
@@ -478,7 +493,24 @@
          (list (hexs (r3 cpu)) (mem-read 32 (+ chain jc-workload-id)))
          (list (hexs cell_spurs_job_error_unknown_command) cell_spurs_max_workload2))
   (call cpu sp (nid "cellSpursRunJobChain") chain)
-  (check "run a joined chain" (r3 cpu) cell_spurs_job_error_inval))
+  (check "run a joined chain" (r3 cpu) cell_spurs_job_error_inval)
+  ;; a job whose binary + buffers + stack exceed the 256 KiB LS halts with MEMORY_SIZE
+  (let ((d6 (put-job (+ *m* #x16280) (+ in 80) (+ out 80) 51)))
+    (mem-write 16 (+ d6 8) #x1100)       ; 68 KiB binary
+    (mem-write 16 (+ d6 #x1C) #x100)     ; 4 KiB stack
+    (mem-write 16 (+ d6 #x1E) #x3000)    ; 192 KiB scratch -> past 256 KiB LS
+    (mem-write 64 (+ l #x40) d6)
+    (mem-write 64 (+ l #x48) #x7F)
+    (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr (+ l #x40) #x80 4 prio 1 0 0 0 0 #x100 1)
+    (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain2 attr)
+    (call cpu sp (nid "cellSpursRunJobChain") chain2)
+    (run-spus)
+    (check "an oversized job halts with memory size error"
+           (list (hexs (mem-read 32 (+ chain2 jc-error))) (hexs (mem-read 32 (+ chain2 #x8C)))
+                 (mem-read 8 (+ chain2 jc-is-halted)))
+           (list (hexs cell_spurs_job_error_memory_size) (hexs d6) 1))
+    (call cpu sp (nid "cellSpursShutdownJobChain") chain2)
+    (call cpu sp (nid "cellSpursJoinJobChain") chain2)))
 
 ;;; LV2: the SPUs a process may use
 (let ((cpu (make-cpu)))
