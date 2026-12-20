@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Replaces duplicate sm86-flow.lisp and sm89-flow.lisp. Preserves SM86's
-;;;; [SCARLETNX] sm86.decode bra/exit encodings and lane-exit/pc behavior, and
+;;;; [SCARLETNX] sm86.sail lane-exit/pc behavior (with bra/exit encodings in
+;;;; gen/sm86-enc.lisp aligned with sidl-sm86.lisp and sm89-enc.lisp), and
 ;;;; [DOCUMENTSASS] sm_89_instructions.txt full branch/jump/call/ret/membar set.
 ;;;;
 ;;;; UNVERIFIED: BMOV convergence barrier state is not modeled; RZ / B0..B15
@@ -14,7 +15,6 @@
   "Define control-flow, PC capture, and barrier semantics for 128-bit NVSASS model ISA."
   (let* ((isa-sym (%sass128-sym isa))
          (is-sm89 (eq isa-sym 'sm89))
-         (defenc-mac (%sass128-sym "DEF" isa-sym "ENC"))
          (def-mac (%sass128-sym "DEF" isa-sym))
          (done-slot (%sass128-sym isa-sym "-DONE"))
          (killed-slot (%sass128-sym isa-sym "-KILLED"))
@@ -188,16 +188,13 @@
                      (raise :illegal)
                      nil)))
 
-             ;; ---- SM86-specific flow ([SCARLETNX] sm86.decode/sm86.sail) -------
-             `((,defenc-mac bra "..................................... cond-not:1 cond:3 ..... target:48 .................. pred-not:1 pred:3 100101000111")
-               (,defenc-mac exit "..................................... cond-not:1 cond:3 ....................................................................... pred-not:1 pred:3 100101001101")
-
-               (,def-mac bra (:doc "BRA: relative branch")
-                 (when (= (pred-at 0 cond cond-not) 1)
-                   (branch-to (pc-rel (* (sext 48 target) 4)))))
+             ;; ---- SM86-specific flow ([SCARLETNX] sm86.sail, encodings in gen/sm86-enc.lisp) --
+             `((,def-mac bra (:doc "BRA: relative branch")
+                 (when (= (pred-at 0 pp pp-not) 1)
+                   (branch-to (pc-rel (* (sext 48 offset) 4)))))
 
                (,def-mac exit (:doc "EXIT: the lane ends")
-                 (when (= (pred-at 0 cond cond-not) 1)
+                 (when (= (pred-at 0 pp pp-not) 1)
                    (setf (,done-slot cpu) 1)
                    nil))
 

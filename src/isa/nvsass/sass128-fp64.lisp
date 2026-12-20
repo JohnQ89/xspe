@@ -118,6 +118,17 @@
                           (c (fmod :f64 (f64-pair op-c op-c-next) abs-c neg-c)))
                       (set-dst-pair (canon :f64 (ffma :f64 :rne a b c))))))
 
+              (defsm86 dsetp-rr (:doc "DSETP: 64-bit floating-point comparison into predicate pair")
+                (cond
+                  ((= bop 3) (raise :illegal))
+                  ((or (= cmp 0) (= cmp 15)) (raise :not-described))
+                  (t (let* ((a (fmod :f64 (f64-pair (reg gpr ra) (reg gpr (if (= ra 255) 255 (wrap 8 (+ ra 1))))) a-abs a-neg))
+                            (b (fmod :f64 (f64-pair (reg gpr rb) (reg gpr (if (= rb 255) 255 (wrap 8 (+ rb 1))))) c-abs c-neg))
+                            (c (fcompare-fmt :f64 cmp a b))
+                            (pp (pred-at 0 pred-s pred-s-not)))
+                       (set-pred pred-d  (pred-combine bop c pp))
+                       (set-pred pred-dn (pred-combine bop (logxor c 1) pp))))))
+
               ;; UNVERIFIED: F2F.F64 with .FTZ or an immediate raises :not-described.
               (defsm86-alu f2f64 (:doc "F2F64: float <-> double conversion"
                                   :refused (f2f64-ir))

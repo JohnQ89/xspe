@@ -179,7 +179,7 @@
 ;; d) CFG predecessor walk across unconditional branch and conditional-guard refusal
 (multiple-value-bind (code n)
     (make-code-buf '((mov-cr :rd 4 :cbuf-bank 1 :cbuf-offset #x1C :lanes 15)
-                     (bra :target 16 :pred 7 :pred-not 0)
+                     (bra :offset 16 :pred 7 :pred-not 0)
                      (mov-cr :rd 5 :cbuf-bank 2 :cbuf-offset #x08 :lanes 15 :pred 0)
                      (txq-b :rd 0 :ra 4 :rd2 255 :query 0 :mask 15)
                      (exit)))

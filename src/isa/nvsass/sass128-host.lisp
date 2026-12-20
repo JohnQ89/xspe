@@ -181,7 +181,7 @@
                                     isetp-rr isetp-ir isetp-cr isetp-ur
                                     uisetp-rr uisetp-ri uisetp-ir
                                     plop3 uplop3 psetp r2p-rr r2p-ir r2p-cr r2p-ur
-                                    fsetp-rr fsetp-ir fsetp-cr fsetp-ur
+                                    fsetp-rr fsetp-ir fsetp-cr fsetp-ur dsetp-rr
                                     hsetp2-rr hsetp2-ri hsetp2-rc
                                     ast stg stg-nou sts sts-nou stl stl-nou isbewr
                                     bar membar red atoms-popc-inc sust-p sured

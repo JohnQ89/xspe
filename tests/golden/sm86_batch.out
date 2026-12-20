@@ -18,6 +18,12 @@ dmul 1.5 * 2.25 hi                   400B0000
 dmul -ir: refused                    00000002
 dfma 1.5*2.25+1.0 hi                 40118000
 dfma -ri: refused                    00000002
+dsetp.lt 1.5 < 2.25 P0               00000001
+dsetp.lt 1.5 < 2.25 P1               00000000
+dsetp.lt 2.25 < 1.5 P0               00000000
+dsetp.lt 2.25 < 1.5 P1               00000001
+dsetp bop=3: illegal                 00000001
+dsetp cmp=0: refused                 00000002
 f2f64 f32->f64 hi                    3FF80000
 f2f64 f64->f32                       3FC00000
 f2f64 -ir: refused                   00000002

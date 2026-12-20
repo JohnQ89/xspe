@@ -1981,8 +1981,10 @@ they belong to.
   swaps bits 5 and 6 of a byte's offset in a GOB, in
   src/dev/gpu/nvgpu/gob.lisp and tests/isa/sm53/blref.c).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
-  forms) and src/isa/nvsass/gen/sm86-enc.lisp (355 forms) as committed are what
-  sailscaf writes from this commit, byte for byte. The input is not pinned
+  forms) and src/isa/nvsass/gen/sm86-enc.lisp (355 sailscaf forms plus `bra`,
+  `dsetp-rr`, and `exit` aligned with [DOCUMENTSASS] `sidl-sm86.lisp`, 358
+  forms total) as committed are what sailscaf writes from this commit, byte
+  for byte for the sailscaf subset. The input is not pinned
   (`XSPE_SCARLETNX_DIR`): a later commit is cited here when a regeneration
   changes a file. Its PS Vita driver at commit
   `9ef32632dafe236dc06939e93b9ac1e3a4e366fd` (2026-11-29), read for facts

@@ -209,9 +209,9 @@
   (let ((words (spvc-asm
                 '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 1 :pred-dn 2)
                   (bssy)
-                  (bra :target (:to :else) :pred 1 :pred-not 1)
+                  (bra :offset (:to :else) :pred 1 :pred-not 1)
                   (mov-ir :rd 10 :imm 11 :lanes 15)
-                  (bra :target (:to :sync) :pred 7 :pred-not 0)
+                  (bra :offset (:to :sync) :pred 7 :pred-not 0)
                   :else
                   (mov-ir :rd 10 :imm 22 :lanes 15)
                   :sync

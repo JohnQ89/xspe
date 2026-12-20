@@ -11,6 +11,9 @@
         (incf fails))))
   (format t "~D encodings, ~D names~%" (length (sm86-encodings)) (length (remove-duplicates names)))
   (format t "iadd3-rr: ~A~%" (sm86-encoding 'iadd3-rr))
+  (format t "dsetp-rr: ~A~%" (sm86-encoding 'dsetp-rr))
+  (format t "bra: ~A~%" (sm86-encoding 'bra))
+  (format t "exit: ~A~%" (sm86-encoding 'exit))
   (format t "~:[FAIL~;PASS~]~%" (and (= fails 0) (= (length names) (length (remove-duplicates names))))))
 
 ;; the warp step: unencoded opcode #x000 raises :illegal in the first

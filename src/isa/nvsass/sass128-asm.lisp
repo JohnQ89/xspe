@@ -27,8 +27,7 @@
          (err-lbl (concatenate 'string (string-downcase (symbol-name isa-sym)) "-program: no label ~S")))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (defparameter ,defaults-var
-         (append *sass128-asm-defaults*
-                 ,(if (eq isa-sym 'sm86) ''((:cond . 7)) nil))
+         *sass128-asm-defaults*
          "Model-specific default field values omitted by assembler callers.")
 
        (defun ,keys-fn (name)
@@ -82,7 +81,7 @@
                                           (error ,err-lbl (second v)))))
                               (setf (getf fields key)
                                     ,(if (eq isa-sym 'sm86)
-                                         `(if (eq key :target)
+                                         `(if (eq key :offset)
                                               (ldb (byte 48 0) (ash (- at (+ pc 16)) -2))
                                               at)
                                          'at))))

@@ -201,11 +201,11 @@
            (lop3-ri :rd 11 :ra 1 :rb 255 :imm 7 :lut #xA0)
            (isetp-rr :ra 11 :rb 255 :cmp 4 :pred-d 0)
            loop
-           (bra :pred 0 :pred-not 1 :target (:to done))
+           (bra :pred 0 :pred-not 1 :offset (:to done))
            (iadd3-ri :rd 10 :ra 10 :rb 11 :imm 0)
            (iadd3-ri :rd 11 :ra 11 :rb 255 :imm #xFFFFFFFF)
            (isetp-rr :ra 11 :rb 255 :cmp 4 :pred-d 0)
-           (bra :target (:to loop))
+           (bra :offset (:to loop))
            done
            (nop)
            (depbar)
@@ -213,7 +213,7 @@
    (cons "cond-exit"
          '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 0)
            (mov-ir :rd 10 :imm 111)
-           (exit :cond 0)
+           (exit :pp 0)
            (mov-ir :rd 10 :imm 222)
            (exit)))
    (cons "bar"
@@ -229,7 +229,7 @@
          '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 0)
            (kill :pred 0)
            (mov-ir :rd 10 :imm 77)
-           (exit :cond 0)
+           (exit :pp 0)
            (mov-ir :rd 10 :imm 88)
            (exit)))))
 
