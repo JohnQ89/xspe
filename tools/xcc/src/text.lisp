@@ -25,6 +25,8 @@
     (let ((p 1)) (loop while (< p (* 2 n)) do (setq p (* p 2))) p)))
 
 (defconstant +text-cap+ (cap "text" (* 4 1024 1024)) "bytes of every file read, a 0 after each")
+(defconstant +sbuf-cap+ (cap "sbuf" 65536) "bytes of the sliding read buffer for a streamed input file")
+(defconstant +stream-start+ #xFFFFFFFE "sentinel text start for a top-level file streamed through sbuf")
 (defconstant +files-cap+ (cap "files" 4096) "files of every unit, the built-in texts included")
 (defconstant +fname-bytes-cap+ (cap "fname-bytes" (* 1024 1024)) "bytes of the files' names and #line's")
 (defconstant +syn-cap+ (cap "syn" (* 16 1024 1024)) "bytes of the units' synthetic texts (pasted, stringized)")
@@ -59,7 +61,10 @@
   (ntext) (text +text-cap+ (unsigned-byte 8))
   ;; the bytes that the last text-read kept, the 0 after them not counted
   (nread)
-  (nfiles) (f-start +files-cap+) (f-len +files-cap+)
+  (nfiles) (f-start +files-cap+) (f-len +files-cap+) (f-stream +files-cap+ (unsigned-byte 8))
+  ;; sliding read window for a streamed top-level input file (unlimited file size, zero +text-cap+ use)
+  (sopen) (sfd) (ssize) (spos) (slen) (seof)
+  (sbuf +sbuf-cap+ (unsigned-byte 8))
   ;; their names (pp.c's strdup'd fname, not interned: the names' ids stay the C xcc's): in FNB
   (f-nstart +files-cap+) (f-nlen +files-cap+) (nfnb) (fnb +fname-bytes-cap+ (unsigned-byte 8))
   ;; the synthetic text of the current unit (pp.c's PP.syntext): from SYN-BASE on, a 0 after each piece
@@ -229,14 +234,14 @@
              at))))
 
 (defun file-add (nstart nlen start len)
-  "a file of the text pool: its name (NLEN bytes at NSTART of the names of files), its LEN bytes at START
-   -> its global index"
+  "a file of the text pool (or streamed when START is +stream-start+): its name (NLEN bytes at NSTART
+   of the names of files), its LEN bytes at START -> its global index"
   (declare (type (unsigned-byte 32) nstart nlen start len))
-  (let ((f (tx nfiles)))
-    (declare (type (unsigned-byte 32) f))
+  (let ((f (tx nfiles)) (is-stream (if (= start +stream-start+) 1 0)))
+    (declare (type (unsigned-byte 32) f) (type (unsigned-byte 8) is-stream))
     (cond ((>= f +files-cap+) (xcc-full +full-files+) 0)
-          (t (setf (tx f-start f) start (tx f-len f) len (tx f-nstart f) nstart (tx f-nlen f) nlen
-                   (tx nfiles) (+ f 1))
+          (t (setf (tx f-start f) (if (= is-stream 1) 0 start) (tx f-len f) len (tx f-stream f) is-stream
+                   (tx f-nstart f) nstart (tx f-nlen f) nlen (tx nfiles) (+ f 1))
              f))))
 
 (defun text-from-scr (off len)
@@ -294,6 +299,104 @@
   "the file named by the scratch's LEN bytes at OFF as a C string in the text pool (text-read)"
   (declare (type (unsigned-byte 32) off len))
   (text-read off len 0))
+
+(defun stream-close ()
+  "close the active streamed input file handle, if any"
+  (when (= (tx sopen) 1)
+    (lib::host-file-close (tx sfd))
+    (setf (tx sopen) 0 (tx slen) 0 (tx seof) 1))
+  nil)
+
+(defun stream-fill (off)
+  "fill (tx sbuf) from the open streamed input file starting at byte offset OFF, stopping at EOF or NUL"
+  (declare (type (unsigned-byte 32) off))
+  (when (= (tx sopen) 0) (return-from stream-fill nil))
+  (let* ((size (tx ssize))
+         (rem (if (< off size) (- size off) 0))
+         (target (min +sbuf-cap+ rem))
+         (pos 0) (ok 1))
+    (declare (type (unsigned-byte 32) size rem target pos) (type (unsigned-byte 8) ok))
+    (loop while (and (= ok 1) (< pos target))
+          do (let* ((want (min +io-max+ (- target pos)))
+                    (got (lib::host-file-read (tx sfd) (+ off pos) +io+ want)))
+               (declare (type (unsigned-byte 32) want) (type (signed-byte 64) got))
+               (cond ((<= got 0) (setq ok 0))
+                     (t (dotimes (i got)
+                          (setf (tx sbuf (+ pos i)) (mem-read 8 (+ +io+ i))))
+                        (setq pos (+ pos got))))))
+    ;; truncate at first NUL byte, matching text-read's C-string semantics
+    (let ((n 0))
+      (declare (type (unsigned-byte 32) n))
+      (loop while (and (< n pos) (/= (tx sbuf n) 0)) do (setq n (+ n 1)))
+      (setf (tx spos) off (tx slen) n)
+      (cond ((< n pos)
+             (setf (tx ssize) (+ off n) (tx seof) 1))
+            ((or (= ok 0) (>= (+ off n) size))
+             (setf (tx seof) 1))
+            (t (setf (tx seof) 0)))))
+  nil)
+
+(defun stream-peek-head (off len)
+  "read at most 512 bytes of the file named by the scratch's LEN bytes at OFF into (tx sbuf) and close it ->
+   +stream-start+ (for cc-object inspection without touching (tx text)), or #xFFFFFFFF on open error"
+  (declare (type (unsigned-byte 32) off len))
+  (if (= (scr-to-stage off len) 0)
+      #xFFFFFFFF
+      (let ((h (lib::host-file-open +stage+ len)))
+        (declare (type (signed-byte 32) h))
+        (if (< h 0)
+            #xFFFFFFFF
+            (let ((got (lib::host-file-read h 0 +io+ 512)) (n 0))
+              (declare (type (signed-byte 64) got) (type (unsigned-byte 32) n))
+              (lib::host-file-close h)
+              (stream-close)
+              (when (< got 0) (return-from stream-peek-head #xFFFFFFFF))
+              (dotimes (i got) (setf (tx sbuf i) (mem-read 8 (+ +io+ i))))
+              (loop while (and (< n got) (/= (tx sbuf n) 0)) do (setq n (+ n 1)))
+              (setf (tx spos) 0 (tx slen) n (tx ssize) n (tx seof) 1)
+              +stream-start+)))))
+
+(defun stream-open (off len)
+  "open the unit file named by the scratch's LEN bytes at OFF: small files (< +sbuf-cap+ that fit in
+   (tx text)) are read into the text pool as usual; larger files stream through (tx sbuf) and return
+   +stream-start+ with their byte length in (tx ssize)"
+  (declare (type (unsigned-byte 32) off len))
+  (if (= (scr-to-stage off len) 0)
+      #xFFFFFFFF
+      (let ((h (lib::host-file-open +stage+ len)))
+        (declare (type (signed-byte 32) h))
+        (if (< h 0)
+            #xFFFFFFFF
+            (let ((size (lib::host-file-size h)) (at (tx ntext)))
+              (declare (type (signed-byte 64) size) (type (unsigned-byte 32) at))
+              (cond
+                ((< size 0) (lib::host-file-close h) #xFFFFFFFF)
+                ((and (< size +sbuf-cap+) (<= (+ at size 1) +text-cap+))
+                 (let ((pos 0) (ok 1))
+                   (declare (type (unsigned-byte 64) pos) (type (unsigned-byte 8) ok))
+                   (loop while (and (= ok 1) (< pos size))
+                         do (let* ((want (min +io-max+ (- size pos)))
+                                   (got (lib::host-file-read h pos +io+ want)))
+                              (declare (type (unsigned-byte 32) want) (type (signed-byte 64) got))
+                              (cond ((<= got 0) (setq ok 0))
+                                    (t (dotimes (i got)
+                                         (setf (tx text (+ at pos i)) (mem-read 8 (+ +io+ i))))
+                                       (setq pos (+ pos got))))))
+                   (lib::host-file-close h)
+                   (cond ((= ok 0) #xFFFFFFFF)
+                         (t (let ((n 0))
+                              (declare (type (unsigned-byte 64) n))
+                              (loop while (and (< n size) (/= (tx text (+ at n)) 0)) do (setq n (+ n 1)))
+                              (setf (tx text (+ at n)) 0 (tx ntext) (+ at n 1) (tx nread) n)
+                              at)))))
+                ((> size #xFFFFFFF0)
+                 (lib::host-file-close h) (xcc-full +full-text+) #xFFFFFFFF)
+                (t
+                 (stream-close)
+                 (setf (tx sopen) 1 (tx sfd) h (tx ssize) size (tx spos) 0 (tx slen) 0 (tx seof) 0)
+                 (stream-fill 0)
+                 (setf (tx nread) (tx ssize))
+                 +stream-start+)))))))
 
 ;;; ---- messages and output -------------------------------------------------------------------------
 

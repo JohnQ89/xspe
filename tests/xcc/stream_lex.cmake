@@ -122,3 +122,50 @@ endif()
 if(NOT out_run MATCHES "^v=43 ln=[0-9]+\n$")
     message(FATAL_ERROR "unexpected stream_lex output: '${out_run}'")
 endif()
+
+# Also test disk-level sbuf streaming: >2.5 MiB source exceeding xcc-sbuf (2 MiB)
+# with #include <stdint.h>, #include "mid.h", comments across refills, and __LINE__ inside a macro.
+set(sbuf_src "${OUT}/sbuf_big.c")
+set(sbuf_bin "${OUT}/sbuf_big.bin")
+string(REPEAT "/* 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef */\n" 2000 sbuf_pad)
+file(WRITE "${sbuf_src}"
+    "#include <stdio.h>\n"
+    "#include <stdint.h>\n"
+    "#define ADD_LN(x) ((x) + __LINE__)\n")
+foreach(b RANGE 1 10)
+    file(APPEND "${sbuf_src}" "${sbuf_pad}")
+endforeach()
+file(APPEND "${sbuf_src}"
+    "#include \"mid.h\"\n"
+    "static int64_t mid_line(int64_t x) { return ADD_LN(x) + mid_fn(0); }\n")
+foreach(b RANGE 1 10)
+    file(APPEND "${sbuf_src}" "${sbuf_pad}")
+endforeach()
+file(APPEND "${sbuf_src}"
+    "int main(void) {\n"
+    "    int64_t v = mid_line(1);\n"
+    "    int ln = __LINE__;\n"
+    "    printf(\"sbuf v=%lld ln=%d\\n\", (long long)v, ln);\n"
+    "    return (v == 1 + 20005 + 19 && ln == 40008) ? 0 : 1;\n"
+    "}\n")
+
+execute_process(
+    COMMAND "${XCC}" -I "${OUT}" -o "${sbuf_bin}" "${sbuf_src}"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE out_sc
+    ERROR_VARIABLE err_sc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -o on >2.5 MiB streamed source failed (${rc}):\n${out_sc}\n${err_sc}")
+endif()
+
+execute_process(
+    COMMAND "${sbuf_bin}"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE out_sr
+    ERROR_VARIABLE err_sr)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "sbuf_big binary exited ${rc}:\n${out_sr}\n${err_sr}")
+endif()
+if(NOT out_sr MATCHES "^sbuf v=20025 ln=40008\n$")
+    message(FATAL_ERROR "unexpected sbuf_big output: '${out_sr}'")
+endif()

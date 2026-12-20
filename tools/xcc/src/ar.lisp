@@ -77,6 +77,7 @@
     (setq p (text-read s (- (tx nscr) s) 1) n (tx nread))
     (setf (tx nscr) s)
     (block read
+      (when (/= (tx full) 0) (return-from read 0))
       (when (= p #xFFFFFFFF) (msg-lit "xcc: cannot read ") (msg-st path) (return-from read 0))
       (unless (and (>= n 8) (text-starts p "!<arch>
 "))
@@ -215,6 +216,7 @@
     (scr-st path)
     (setq data (text-read s (- (tx nscr) s) 1) sz (tx nread))
     (setf (tx nscr) s)
+    (when (/= (tx full) 0) (return-from ar-add-file 0))
     (when (= data #xFFFFFFFF)
       (msg-lit "xcc: --ar: cannot read ") (msg-st path)
       (return-from ar-add-file 0))

@@ -51,7 +51,8 @@ else()
     set(xcc_host_target_arg --set xcc-host-target=${XCC_HOST_TARGET_INDEX})
 endif()
 set(xcc_set ${xcc_host_target_arg}
-    --set xcc-text=134217728
+    --set xcc-text=67108864
+    --set xcc-sbuf=2097152
     --set "xcc-libc-dir=${CMAKE_CURRENT_SOURCE_DIR}/libc")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND xcc_set --set xcc-host-linux=1)

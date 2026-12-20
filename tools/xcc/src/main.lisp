@@ -158,6 +158,22 @@
     (scr-st h)
     (prog1 (text-read-file s (- (tx nscr) s)) (setf (tx nscr) s))))
 
+(defun st-peek-head (h)
+  "peek the first 512 bytes of file H into (tx sbuf) for cc-object without loading it into (tx text)"
+  (declare (type (unsigned-byte 32) h))
+  (let ((s (tx nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (scr-st h)
+    (prog1 (stream-peek-head s (- (tx nscr) s)) (setf (tx nscr) s))))
+
+(defun st-open-unit (h)
+  "open unit file named by string H: small files read into (tx text), large files stream via (tx sbuf)"
+  (declare (type (unsigned-byte 32) h))
+  (let ((s (tx nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (scr-st h)
+    (prog1 (stream-open s (- (tx nscr) s)) (setf (tx nscr) s))))
+
 (defun text-len (start)
   "the length of the C string at START of the text pool"
   (declare (type (unsigned-byte 32) start))
@@ -240,6 +256,7 @@
             (return-from rsp 0))
           (let ((start (st-read-file name)))
             (declare (type (unsigned-byte 32) start))
+            (when (/= (tx full) 0) (return-from rsp 0))
             (when (= start #xFFFFFFFF)
               (say "xcc: cannot read the response file " (:st name))
               (return-from rsp 0))
@@ -469,50 +486,59 @@
   (tg) (march) (mtune) (native) (debug))
 (defaccess oh *oh*)
 
-(defun text-st (s from n)
-  "N bytes at S + FROM of the text pool as a new string"
-  (declare (type (unsigned-byte 32) s from n))
+(defun obj-byte (start off)
+  "byte OFF of a unit's header: from (tx sbuf) when streamed, else from (tx text)"
+  (declare (type (unsigned-byte 32) start off))
+  (if (= start +stream-start+)
+      (if (< off (tx slen)) (tx sbuf off) 0)
+      (tx text (+ start off))))
+
+(defun obj-st (start s from n)
+  "N bytes at S + FROM of a unit's header as a new string"
+  (declare (type (unsigned-byte 32) start s from n))
   (let ((b (st-begin)))
     (declare (type (unsigned-byte 32) b))
-    (loop for k from from below n do (st-byte (tx text (+ s k))))
+    (loop for k from from below n do (st-byte (obj-byte start (+ s k))))
     (st-end b)))
 
-(defun head-word (s n)
-  "the head's word of N bytes at S of the text pool into *oh* -> 1, 0 for a word xcc does not know (main.c's
-   head_word)"
-  (declare (type (unsigned-byte 32) s n))
-  (macrolet ((at (k) `(tx text (+ s ,k)))
+(defun head-word (start s n)
+  "the head's word of N bytes at offset S into *oh* -> 1, 0 for a word xcc does not know (main.c's head_word)"
+  (declare (type (unsigned-byte 32) start s n))
+  (macrolet ((at (k) `(obj-byte start (+ s ,k)))
              (is (text) `(and (= n ,(length text)) ,@(loop for c across text for k from 0 collect `(= (at ,k) ,(char-code c)))))
              (starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (at ,k) ,(char-code c))))))
     (cond ((is "native") (setf (oh native) 1) 1)
           ((and (= n 1) (= (at 0) 103)) (setf (oh debug) 1) 1)
-          ((and (> n 6) (< (- n 6) 64) (starts "march=")) (setf (oh march) (text-st s 6 n)) 1)
-          ((and (> n 6) (< (- n 6) 64) (starts "mtune=")) (setf (oh mtune) (text-st s 6 n)) 1)
+          ((and (> n 6) (< (- n 6) 64) (starts "march=")) (setf (oh march) (obj-st start s 6 n)) 1)
+          ((and (> n 6) (< (- n 6) 64) (starts "mtune=")) (setf (oh mtune) (obj-st start s 6 n)) 1)
           (t 0))))
 
 (defun cc-object (start)
-  "the text at START of the pool is an object of xcc -c: 1, its head in *oh*; 0 for C; #xFFFFFFFF for the head
-   of an object that xcc cannot read (main.c's cc_object)"
+  "the text at START (or streamed when +stream-start+) is an object of xcc -c: 1, its head in *oh*;
+   0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
   (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0)
-  (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (tx text (+ start ,k)) ,(char-code c))))))
+  (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
-          (t (let ((s (+ start 21)) (k 0) (b (st-begin)))
+          (t (let ((s 21) (k 0) (b (st-begin)))
                (declare (type (unsigned-byte 32) s k b))
-               (loop while (and (/= (tx text (+ s k)) 0) (/= (tx text (+ s k)) 32) (/= (tx text (+ s k)) 10) (< (+ k 1) 64))
-                     do (st-byte (tx text (+ s k))) (setq k (+ k 1)))
+               (loop while (and (/= (obj-byte start (+ s k)) 0) (/= (obj-byte start (+ s k)) 32)
+                                (/= (obj-byte start (+ s k)) 10) (< (+ k 1) 64))
+                     do (st-byte (obj-byte start (+ s k))) (setq k (+ k 1)))
                (setf (oh tg) (st-end b))
                (setq s (+ s k))
                (block words
-                 (loop while (= (tx text s) 32)
+                 (loop while (= (obj-byte start s) 32)
                        do (setq s (+ s 1))
                           (let ((e s))
                             (declare (type (unsigned-byte 32) e))
-                            (loop while (and (/= (tx text e) 0) (/= (tx text e) 32) (/= (tx text e) 10)) do (setq e (+ e 1)))
-                            (when (= (head-word s (- e s)) 0) (return-from words #xFFFFFFFF))
+                            (loop while (and (/= (obj-byte start e) 0) (/= (obj-byte start e) 32)
+                                             (/= (obj-byte start e) 10))
+                                  do (setq e (+ e 1)))
+                            (when (= (head-word start s (- e s)) 0) (return-from words #xFFFFFFFF))
                             (setq s e)))
-                 (if (= (tx text s) 10) 1 #xFFFFFFFF)))))))
+                 (if (= (obj-byte start s) 10) 1 #xFFFFFFFF)))))))
 
 ;;; ---- the unit's text (main.c's cc_pp_text) ---------------------------------------------------------------
 
@@ -1088,7 +1114,7 @@
       (dotimes (k (+ (ag npath) (mb n)))
         (let* ((member (>= k (ag npath)))
                (pn (if member (mb name (- k (ag npath))) (ag path k)))
-               (start (if member (mb start (- k (ag npath))) (st-read-file pn))))
+               (start (if member (mb start (- k (ag npath))) (st-peek-head pn))))
           (declare (type (unsigned-byte 32) pn start))
           (when (and member (or (= start #xFFFFFFFF) (/= (cc-object start) 1)))
             (say "xcc: " (:st pn) " is not taken: a member that xcc -c did not write: xcc links archives of its own objects only "
@@ -1774,7 +1800,10 @@
                  (say "xcc: -l" (:st l) ": cannot find lib" (:st l) ".so or lib" (:st l) ".a")
                  (return-from run 2)))))
       (dotimes (k (ag narchive))
-        (when (= (ar-read (ag archive k)) 0) (say "") (return-from run 1)))
+        (when (= (ar-read (ag archive k)) 0)
+          (when (/= (tx full) 0) (return-from run (say-full)))
+          (say "")
+          (return-from run 1)))
       (when (/= (tx full) 0) (return-from run (say-full))))
     #xFFFFFFFF))
 
@@ -1947,20 +1976,24 @@
       (dotimes (i (+ npath nmember))
         (let* ((is-mem (>= i npath))
                (pn (if is-mem (mb name (- i npath)) (ag path i)))
-               (start (if is-mem (mb start (- i npath)) (st-read-file pn))))
+               (start (if is-mem (mb start (- i npath)) (st-open-unit pn))))
           (declare (type (unsigned-byte 32) pn start))
+          (when (/= (tx full) 0) (stream-close) (return-from run (say-full)))
           (when (= start #xFFFFFFFF) (say "xcc: cannot read " (:st pn)) (return-from run 1))
-          (let ((obj (cc-object start)) (tlen (text-len start)))
+          (let ((obj (cc-object start)) (tlen (if (= start +stream-start+) (tx ssize) (text-len start))))
             (declare (type (unsigned-byte 32) obj tlen))
             ;; an object of xcc -c: its target and --native as this run's; its C has no macros left, so no -D
             ;; or -U of this run applies to it
             (when (= obj #xFFFFFFFF)
+              (stream-close)
               (say "xcc: " (:st pn) ": the head of an object of another version of xcc")
               (return-from run 1))
             (when (and (= obj 0) (or (ext-is pn ".o") (ext-is pn ".obj")))
+              (stream-close)
               (say "xcc: " (:st pn) " is not taken: an object that xcc -c did not write: xcc links its own objects only " :doc)
               (return-from run 2))
             (when (and (= obj 1) (= (mn want-c) 1))
+              (stream-close)
               (say "xcc: -c of " (:st pn) ", an object of xcc: there is nothing to compile")
               (return-from run 2))
             (when (= obj 1)
@@ -1970,10 +2003,12 @@
                 (setq t2 (target-find-scr s (- (tx nscr) s)))
                 (setf (tx nscr) s)
                 (when (/= t2 (mn tg))
+                  (stream-close)
                   (msg-lit "xcc: ") (msg-st pn) (msg-lit " is an object for the target ") (msg-st (oh tg))
                   (say ", and this run's target is " (:tg (mn tg)) " (-t)")
                   (return-from run 1)))
               (when (/= (oh native) (mn native-memory))
+                (stream-close)
                 (msg-lit "xcc: ") (msg-st pn) (msg-lit " is an object of xcc -c ")
                 (if (= (oh native) 1) (msg-lit "with") (msg-lit "without"))
                 (msg-lit " --native, and this run is ")
@@ -2011,6 +2046,7 @@
               (when (and (= (mn link-mode) 1) (>= i (mn nuser)))
                 (setf (cw inhibit) 1))
               (setq ntok (cf-preprocess ns nl start tlen (mn tg)))
+              (stream-close)
               (when (/= (tx full) 0) (setf (cw inhibit) saved-inh) (return-from run (say-full)))
               (when (= ntok 0)
                 (setf (cw inhibit) saved-inh)
