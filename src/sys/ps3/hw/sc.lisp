@@ -171,8 +171,14 @@
 ;; status 0, three bytes LV0 keeps but does not use, then the source as a 32-bit value at byte 4, which LV0
 ;; gives LV1 as sys.wake_source (0x080071D8) *(unverified: that 0x10 reads what 0x12 sets is our reading,
 ;; not in a document; the three bytes are 0 here)*.
+;; Request 0x33 (body 0x33 alone) is sent by LV1 after its boot's profile check: LV1's own driver for it
+;; (LV1 0x002B721C) takes an 8-byte reply, status 0, and keeps the 32-bit value at byte 4 (status 1 gives
+;; -10003). No source gives the value's meaning: it is 0 here, and the first request is named *(our choice;
+;; the reply's form is our reading of LV1, unverified)*.
 (declaim (type u32 *sc-wake*))
 (defparameter *sc-wake* 0)
+(declaim (type u32 *sc-33-named*))
+(defparameter *sc-33-named* 0)
 
 (defun sc-status (st)
   (declare (type u32 st))
@@ -265,6 +271,11 @@
           ((and (= service #x12) (= len 2) (= a 3) (= b 0)) (sc-reply-cfg (ash +sc-clk-mult+ 24)))
           ((and (= service #x12) (= len 2) (= a #x20) (= b #x10)) (sc-reply-cfg-8 +sc-plat-id+))
           ((and (= service #x13) (= len 1) (= a #x10)) (sc-reply-cfg *sc-wake*))
+          ((and (= service #x13) (= len 1) (= a #x33))
+           (when (= *sc-33-named* 0)
+             (setq *sc-33-named* 1)
+             (say 1 "ps3: syscon: service 13 request 33 gives 0 (its meaning is not described; our choice)"))
+           (sc-reply-cfg 0))
           ((and (= service #x13) (= len 8) (= a #x12))
            (setq *sc-wake* (wrap 32 (page-get *sc-d* 20 4)))
            (sc-status 0))
@@ -357,5 +368,5 @@
   (dotimes (i 4096) (setf (aref *sc-c* i) 0 (aref *sc-d* i) 0))
   (dotimes (i 1280) (setf (aref *sc-nvs* i) (if (< i 1024) #xFF 0)))
   (setf (aref *sc-nvs* +sc-nvs-flash-ext+) 0)
-  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-enable* 0)
+  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-33-named* 0 *sc-enable* 0)
   nil)

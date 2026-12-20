@@ -61,6 +61,7 @@
   (format t "NVS block 4, which is not there: ~A~%" (sc-call #x14 '(#x20 4 0 1)))
   (out "SYSPM 12: the wake source set" (sc-call #x13 '(#x12 0 0 0 #x12 #x34 #x56 #x78)))
   (out "SYSPM 10: the wake source read" (sc-call #x13 '(#x10)))
+  (out "SYSPM 33: status 0, the value 0 (our choice)" (sc-call #x13 (quote (#x33))))
   (out "SERV_VERS 12 on channel 3 (LV1's /dev/sc3): the body, the reply's channel" (sc-call #x18 '(1 #x12) 3)
        (phys-read (+ +sc-c+ 8) 4))
   ;; a packet whose body sum is wrong is refused: no reply
