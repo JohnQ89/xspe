@@ -424,6 +424,14 @@
             ((and (consp x) (eq (car x) 'fsqrt) (eq (second x) :f64) (= (length x) 4)) (fnonneg-finite-p (fourth x)))
             (t (fexact-finite-p x)))))
 
+  (defun fexact-nonzero-p (x)
+    "is the binary64 pattern X known never a zero: a constant, a choice of two such, or one DOUBLE-FACTS builds of an exponent never 0"
+    (with-fexact-form (x sign operand)
+      (cond ((fexact-constant x) (/= (ldb (byte 63 0) (fexact-constant x)) 0))
+            ((and (consp x) (eq (car x) 'if) (= (length x) 4)) (and (fexact-nonzero-p (third x)) (fexact-nonzero-p (fourth x))))
+            (sign (fexact-nonzero-p operand))
+            (t (and (consp x) (eq (car x) 'logior) (multiple-value-bind (z lo) (double-facts x) (and z lo (>= lo 1))))))))
+
   (defun fexact-finite-p (x)
     "is the binary64 pattern X known finite (DOUBLE-FACTS)?"
     (multiple-value-bind (z lo hi) (double-facts x) (declare (ignore lo)) (and z (or (null hi) (< hi 2047)))))
@@ -711,8 +719,9 @@
     "EXPR with each operation it reads with no NaN told apart (core's FNAN-BLIND-READS) as the host's exact
      tile, of a lane of W bits when W, its conversion in a mode then also as FCVT-AS-RTZ: a list"
     (let* ((wr (and w (consp expr) (eq (car expr) 'wrap) (eql (second expr) w))) (r (and w (car (core::fcvt-as-rtz (if wr (third expr) expr))))))
-      (append (loop for (op . rebuild) in (core::fnan-blind-reads expr (lambda (x fmt) (or (and (eq fmt :f64) (fexact-finite-p x))
-                                                                                    (core::ffinite-operand-p x fmt #'uwidth #'const-range))))
+      (append (loop for (op . rebuild) in (core::fnan-blind-reads expr (lambda (x fmt &optional need)
+                                                                      (and (or (and (eq fmt :f64) (fexact-finite-p x)) (core::ffinite-operand-p x fmt #'uwidth #'const-range))
+                                                                           (case need (:nonzero (fexact-nonzero-p x)) (:nonneg (fnonneg-finite-p x)) (t t)))))
                     for tile = (and (fp-mode-operands op) (if (null w) (host-exact-fmt-inst op)
                                     (and (= w (if (eq (second op) :f32) 32 64)) (host-exact-lane-inst (car op) (second op) (third op) (cdddr op)))))
                     when tile collect (funcall rebuild tile))

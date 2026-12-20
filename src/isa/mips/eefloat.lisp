@@ -86,6 +86,14 @@
 ;;; (src/isel/vux86.lisp); the FPU and VU0's macro mode call the functions, so that their searches
 ;;; (isel_r5900x86) stay what they were.
 
+(defmacro ee-f64-nonzero-form (x0)
+  "EE-F64-FORM of an EE single X that is not a zero (exponent 1 to 255): a
+   double never a zero, never infinite, which a quotient or a root of it
+   shows (src/core/float.lisp, FNAN-BLIND-READS)"
+  (let ((x (gensym "X")))
+    `(let ((,x ,x0))
+       (logior (ash (ef-sign ,x) 63) (ash (+ (ef-bexp ,x) 896) 52) (ash (bit-field ,x 0 23) 29)))))
+
 (defmacro ee-f64-form (x0)
   "the IEEE double of the EE single X, exactly: exponent 255 is a normal
    exponent, exponent 0 a zero of X's sign"
@@ -93,7 +101,7 @@
     `(let ((,x ,x0))
        (if (ef-zero-p ,x)
            (ash (ef-sign ,x) 63)
-           (logior (ash (ef-sign ,x) 63) (ash (+ (ef-bexp ,x) 896) 52) (ash (bit-field ,x 0 23) 29))))))
+           (ee-f64-nonzero-form ,x)))))
 
 ;; E is the double's biased exponent, the single's E - 896: the tests compare E itself, so that no
 ;; value is negative. The flags are terms of their own, beside the single (EF-O bit 32, EF-U bit 33):
@@ -269,21 +277,51 @@
   (declare (type (unsigned-byte 32) a b))
   (ee-fmul-form a b))
 
+;;; The quotient and the roots as forms too (EE-FDIV-FORM, EE-FSQRT-FORM, EE-FRSQRT-FORM), for the VUs'
+;;; micro DIV, SQRT and RSQRT; where an operand is not a zero they read its double as EE-F64-NONZERO-FORM.
+
+(defmacro ee-fdiv-form (a0 b0)
+  "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
+  (let ((a (gensym "A")) (b (gensym "B")))
+    `(let ((,a ,a0) (,b ,b0))
+       (if (ef-zero-p ,b)
+           (logior (ash (logxor (ef-sign ,a) (ef-sign ,b)) 31) +ee-max+ (ash (if (ef-zero-p ,a) +ef-i+ +ef-d+) 32))
+           (ee-pack-form (fdiv :f64 :rtz (ee-f64-form ,a) (ee-f64-nonzero-form ,b)))))))
+
+(defmacro ee-fsqrt-form (b0 pos)
+  "the square root of B; of the magnitude with EF-I when B is negative; a
+   zero is kept with its sign, or with POS is +0"
+  (let ((b (gensym "B")))
+    `(let ((,b ,b0))
+       (if (ef-zero-p ,b)
+           ,(if pos 0 `(ash (ef-sign ,b) 31))
+           (logior (ee-pack-form (fsqrt :f64 :rtz (fabs :f64 (ee-f64-nonzero-form ,b))))
+                   (ash (* (ef-sign ,b) +ef-i+) 32))))))
+
+(defmacro ee-frsqrt-form (a0 b0)
+  "A / sqrt(B), truncated once (as sqrt(A * A / B), see above); B zero:
+   +-MAX (B's sign) with EF-D; B negative: of its magnitude with EF-I (as
+   PCSX2's RSQRT_S)"
+  (let ((a (gensym "A")) (b (gensym "B")) (flag (gensym "FLAG")) (x (gensym "X")))
+    `(let* ((,a ,a0) (,b ,b0) (,flag (ash (* (ef-sign ,b) +ef-i+) 32)))
+       (cond ((ef-zero-p ,b) (logior (ash (ef-sign ,b) 31) +ee-max+ (ash +ef-d+ 32)))
+             ((ef-zero-p ,a) (logior (ash (ef-sign ,a) 31) ,flag))
+             (t (let ((,x (ee-f64-nonzero-form ,a)))
+                  (logior (ee-pack-form (fcopysign :f64 (fsqrt :f64 :rtz (fdiv :f64 :rtz (fmul :f64 :rtz ,x ,x)
+                                                                                   (fabs :f64 (ee-f64-nonzero-form ,b))))
+                                                   ,x))
+                          ,flag)))))))
+
 (defun ee-fdiv (a b)
   "A / B; by zero +-MAX with EF-D, or EF-I for 0 / 0"
   (declare (type (unsigned-byte 32) a b))
-  (if (ef-zero-p b)
-      (logior (ash (logxor (ef-sign a) (ef-sign b)) 31) +ee-max+ (ash (if (ef-zero-p a) +ef-i+ +ef-d+) 32))
-      (ee-pack (fdiv :f64 :rtz (ee-f64 a) (ee-f64 b)))))
+  (ee-fdiv-form a b))
 
 (defun ee-fsqrt (b)
   "the square root of B; of the magnitude with EF-I when B is negative; a
    zero is kept with its sign"
   (declare (type (unsigned-byte 32) b))
-  (if (ef-zero-p b)
-      (ash (ef-sign b) 31)
-      (logior (ee-pack (fsqrt :f64 :rtz (fabs :f64 (ee-f64 b))))
-              (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0))))
+  (ee-fsqrt-form b nil))
 
 (defun ee-fsqrt-pos (b)
   "the VUs' square root: EE-FSQRT, but +0 for a zero of either sign.
@@ -291,19 +329,12 @@
    pcsx2/x86/microVU_Lower.inl mVU_SQRT), so -0 gives +0 with no flag, as
    a console's FPU gives (fpu.lisp) *(unverified on a console for a VU)*"
   (declare (type (unsigned-byte 32) b))
-  (if (ef-zero-p b) 0 (ee-fsqrt b)))
+  (ee-fsqrt-form b t))
 
 (defun ee-frsqrt (a b)
-  "A / sqrt(B), truncated once (as sqrt(A * A / B), see above); B zero:
-   +-MAX (B's sign) with EF-D; B negative: of its magnitude with EF-I (as
-   PCSX2's RSQRT_S)"
+  "A / sqrt(B), truncated once: EE-FRSQRT-FORM"
   (declare (type (unsigned-byte 32) a b))
-  (let ((flag (if (= (ef-sign b) 1) (ash +ef-i+ 32) 0)))
-    (cond ((ef-zero-p b) (logior (ash (ef-sign b) 31) +ee-max+ (ash +ef-d+ 32)))
-          ((ef-zero-p a) (logior (ash (ef-sign a) 31) flag))
-          (t (let* ((x (ee-f64 a))
-                    (q (fdiv :f64 :rtz (fmul :f64 :rtz x x) (fabs :f64 (ee-f64 b)))))
-               (logior (ee-pack (fcopysign :f64 (fsqrt :f64 :rtz q) x)) flag))))))
+  (ee-frsqrt-form a b))
 
 (defun ee-fcvt-sw (x)
   "the 32-bit signed integer X as a single, truncated (always an IEEE

@@ -1211,15 +1211,17 @@
 ;;; ---- reading a NaN: a conversion to an integer, and an operation of finite operands -----
 ;;; A conversion to an integer gives 0 and the invalid flag alone for every NaN, whatever its sign and
 ;;; payload (IEEE-TO-INT; [IEEE754] 5.8, 7.2), so it and its flags read no bit of a NaN operand. A sum,
-;;; difference or product of two finite operands is no NaN ([IEEE754] 7.2). A conversion in a mode is the
+;;; difference or product of two finite operands is no NaN, nor a quotient of two finite operands whose
+;;; divisor is never a zero, nor the root of a finite operand never below zero ([IEEE754] 7.2: 0/0,
+;;; infinity/infinity and the root of a number below zero are the invalid ones). A conversion in a mode is the
 ;;; truncation of its operand rounded in that mode ([IEEE754] 5.8). Each holds on every ISA, with any
 ;;; rule of an ISA for its NaNs: a selector may spell such an operation with a host's NaN rule.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun fnan-blind-reads (x finite-p)
     "each operation in X whose NaN no reader of X tells apart, as (OP . REBUILD): REBUILD of a form equal
-     to OP where IEEE gives no NaN, and a NaN where it gives one, is X; (FINITE-P operand fmt) tells an
-     operand known finite"
+     to OP where IEEE gives no NaN, and a NaN where it gives one, is X; (FINITE-P operand fmt [need]) tells an
+     operand known finite, with NEED :nonzero never a zero too, with :nonneg never below zero too"
     (flet ((at (k)                    ; the operand at K, its format at K - 2
              (let ((op (nth k x)))
                (and (consp op) (eq (second op) (nth (- k 2) x))
@@ -1231,8 +1233,10 @@
                            collect (let ((f f)) (cons op (lambda (y) (list 'wrap (second x) (funcall f y))))))))
           (fcvt-to-int (and (= (length x) 6) (at 3)))
           (fflags (and (eq (second x) 'fcvt-to-int) (= (length x) 7) (at 4)))
-          ((fadd fsub fmul) (and (= (length x) 5) (funcall finite-p (fourth x) (second x))
-                                 (funcall finite-p (fifth x) (second x)) (list (cons x #'identity))))))))
+          ((fadd fsub fmul fdiv) (and (= (length x) 5) (funcall finite-p (fourth x) (second x))
+                                      (funcall finite-p (fifth x) (second x) (and (eq (car x) 'fdiv) :nonzero))
+                                      (list (cons x #'identity))))
+          (fsqrt (and (= (length x) 4) (funcall finite-p (fourth x) (second x) :nonneg) (list (cons x #'identity))))))))
 
   (defun ffinite-operand-p (x fmt width range)
     "is X, an operand of an operation in FMT, finite: FMT a binary format with no rule of its own
