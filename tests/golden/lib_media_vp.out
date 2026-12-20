@@ -1,0 +1,10 @@
+vp8 40x24 3-frame bit-exact + rgba: ok
+vp8 prob-table export/set round-trip: ok
+vp8 invisible show_frame=0 normal: ok
+vp8 invisible show_frame=0 nvdec-align1: ok
+vp9 32x32 2-frame + prob-api + show_existing_frame: ok
+vp9 nvdec snxv + last_invisible + align1: ok
+vp9 66x66 10-frame conformance + superframe + nv12: ok
+vp8+vp9 err malformed/truncated: ok
+fails=0
+[exit 0]

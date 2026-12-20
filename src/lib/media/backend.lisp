@@ -1,4 +1,4 @@
-;;;; backend.lisp - stateful pure-Lisp media backend (JPEG/MJPEG, MP3, AAC-LC, ATRAC3/3+/9, YUV->RGB).
+;;;; backend.lisp - stateful pure-Lisp media backend (JPEG/MJPEG, VP8, VP9, MP3, AAC-LC, ATRAC3/3+/9, YUV->RGB).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; First-class pure-Lisp implementation of the abstract media state (src/lib/media.lisp,
@@ -98,13 +98,14 @@
   nil)
 
 (defun media-lisp-open (codec)
-  "Open a pure-Lisp decoder stream for CODEC (JPEG, MP3, AAC, ATRAC3/3+/9) -> handle >= 0 or negative error."
+  "Open a pure-Lisp decoder stream for CODEC (JPEG, VP8, VP9, MP3, AAC, ATRAC3/3+/9) -> handle >= 0 or negative error."
   (declare (type u32 codec))
   (when (or (= codec 0) (> codec media-vp9))
     (return-from media-lisp-open host-media-unknown))
   (when (and (/= codec media-jpeg) (/= codec media-mp3)
              (/= codec media-aac) (/= codec media-atrac3)
-             (/= codec media-atrac3plus) (/= codec media-atrac9))
+             (/= codec media-atrac3plus) (/= codec media-atrac9)
+             (/= codec media-vp8) (/= codec media-vp9))
     (return-from media-lisp-open host-media-unbuilt))
   (let ((h +media-max+))
     (declare (type u32 h))
@@ -116,7 +117,9 @@
       (return-from media-lisp-open host-media-full))
     (media-lisp-clear-output h)
     (setf (aref *ml-codec* h) codec
-          (aref *ml-kind* h) (if (= codec media-jpeg) +media-kind-picture+ +media-kind-audio+)
+          (aref *ml-kind* h) (if (or (= codec media-jpeg) (= codec media-vp8) (= codec media-vp9))
+                                 +media-kind-picture+
+                                 +media-kind-audio+)
           (aref *ml-draining* h) 0
           (aref *ml-in-len* h) 0
           (aref *ml-pool-len* h) 0)
@@ -124,7 +127,9 @@
           ((= codec media-aac) (aac-open-config h 0 0 0 0))
           ((= codec media-atrac3) (atrac3-reset h))
           ((= codec media-atrac3plus) (atrac3p-reset h))
-          ((= codec media-atrac9) (atrac9-reset h)))
+          ((= codec media-atrac9) (atrac9-reset h))
+          ((= codec media-vp8) (vp8-reset h))
+          ((= codec media-vp9) (vp9-reset h)))
     (the s32 h)))
 
 (defun media-lisp-open-config (codec ea n align channels rate)
@@ -141,7 +146,9 @@
       (cond ((= codec media-aac) (setq rc (aac-open-config hu ea n channels rate)))
             ((= codec media-atrac3) (setq rc (atrac3-open-config hu ea n align channels rate)))
             ((= codec media-atrac3plus) (setq rc (atrac3p-open-config hu align channels rate)))
-            ((= codec media-atrac9) (setq rc (atrac9-open-config hu ea n align))))
+            ((= codec media-atrac9) (setq rc (atrac9-open-config hu ea n align)))
+            ((= codec media-vp8) (vp8-set-nvdec-mode hu (if (= align 1) 1 0)))
+            ((= codec media-vp9) (vp9-set-nvdec-mode hu (if (= align 1) 1 0))))
       (when (< rc 0)
         (media-lisp-close hu)
         (return-from media-lisp-open-config rc))
@@ -155,7 +162,9 @@
         ((= (aref *ml-codec* h) media-aac) (aac-reset h))
         ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
         ((= (aref *ml-codec* h) media-atrac3plus) (atrac3p-reset h))
-        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h)))
+        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h))
+        ((= (aref *ml-codec* h) media-vp8) (vp8-reset h))
+        ((= (aref *ml-codec* h) media-vp9) (vp9-reset h)))
   (media-lisp-clear-output h)
   (setf (aref *ml-codec* h) 0
         (aref *ml-kind* h) +media-kind-none+
@@ -259,6 +268,44 @@
                (aref *ml-samples* h) (aref *ml-aud-samples* h)
                (aref *ml-rate* h) (aref *ml-aud-rate* h))
          r))
+      ((= codec media-vp8)
+       (let ((r (vp8-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (when (= r 0)
+           (media-lisp-clear-output h)
+           (return-from media-lisp-decode 0))
+         (setf (aref *ml-layout* h) +ml-yuv420p+
+               (aref *ml-color* h) media-color-ycbcr
+               (aref *ml-components* h) 3
+               (aref *ml-range* h) (if (/= *vp8-fullrange* 0) +media-range-full+ +media-range-limited+)
+               (aref *ml-matrix* h) +media-matrix-bt601+
+               (aref *ml-width* h) *vp8-w*
+               (aref *ml-height* h) *vp8-h*
+               (aref *ml-ypitch* h) *vp8-w*
+               (aref *ml-cpitch* h) (ash (+ *vp8-w* 1) -1))
+         (setq *ml-pic-owner* h)
+         1))
+      ((= codec media-vp9)
+       (let ((r (vp9-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (when (= r 0)
+           (media-lisp-clear-output h)
+           (return-from media-lisp-decode 0))
+         (setf (aref *ml-layout* h) +ml-yuv420p+
+               (aref *ml-color* h) media-color-ycbcr
+               (aref *ml-components* h) 3
+               (aref *ml-range* h) (if (/= *vp9-color-range* 0) +media-range-full+ +media-range-limited+)
+               (aref *ml-matrix* h) (cond ((= *vp9-color-space* 2) +media-matrix-bt709+)
+                                          ((= *vp9-color-space* 5) +media-matrix-bt2020+)
+                                          (t +media-matrix-bt601+))
+               (aref *ml-width* h) *vp9-w*
+               (aref *ml-height* h) *vp9-h*
+               (aref *ml-ypitch* h) *vp9-w*
+               (aref *ml-cpitch* h) (ash (+ *vp9-w* 1) -1))
+         (setq *ml-pic-owner* h)
+         1))
       (t host-media-unbuilt))))
 
 (defun media-lisp-flush (h)
@@ -269,7 +316,9 @@
         ((= (aref *ml-codec* h) media-aac) (aac-reset h))
         ((= (aref *ml-codec* h) media-atrac3) (atrac3-reset h))
         ((= (aref *ml-codec* h) media-atrac3plus) (atrac3p-reset h))
-        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h)))
+        ((= (aref *ml-codec* h) media-atrac9) (atrac9-reset h))
+        ((= (aref *ml-codec* h) media-vp8) (vp8-reset h))
+        ((= (aref *ml-codec* h) media-vp9) (vp9-reset h)))
   (media-lisp-clear-output h)
   (setf (aref *ml-draining* h) 0)
   0)

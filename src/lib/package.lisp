@@ -53,6 +53,11 @@
     #:atrac3-reset #:atrac3-open-config #:atrac3-decode-frame
     #:atrac3p-reset #:atrac3p-open-config #:atrac3p-decode-frame
     #:atrac9-reset #:atrac9-open-config #:atrac9-decode-frame
+    #:vp8-reset #:vp8-decode-frame #:vp8-set-probs #:vp8-export-probs
+    #:vp8-last-invisible-p #:vp8-set-nvdec-mode
+    #:vp9-reset #:vp9-decode-frame #:vp9-set-probs #:vp9-export-probs
+    #:vp9-set-nvdec-probs #:vp9-clear-nvdec-probs #:vp9-set-last-invisible
+    #:vp9-last-invisible-p #:vp9-get-ref-slot #:vp9-set-nvdec-mode
     #:media-lisp-open #:media-lisp-open-config #:media-lisp-close #:media-lisp-put #:media-lisp-input
     #:media-lisp-decode #:media-lisp-flush #:media-lisp-channels #:media-lisp-sample
     #:media-lisp-width #:media-lisp-height #:media-lisp-components #:media-lisp-color #:media-lisp-image

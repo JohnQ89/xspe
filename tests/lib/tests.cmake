@@ -25,6 +25,12 @@ add_test(NAME media_none COMMAND media_none)
 set(lib_media_lisp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_lisp.lisp)
 xspe_eval_test(lib_media_lisp ${lib_media_lisp} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_media_lisp lib_media_lisp ${lib_media_lisp})
+# Pure-Lisp VP8 and VP9 video decoders (src/lib/media/{vidsp,vp8,vp9,backend}.lisp): 0-LSB bit-exact Y/U/V
+# hashes against reference decoders (VP8 40x24 3-frame, VP9 32x32 + NVDEC SNXV + show_existing_frame,
+# VP9 66x66 10-frame conformance + superframe), configurable prob tables, last_invisible, and refusals.
+set(lib_media_vp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_vp.lisp)
+xspe_eval_test(lib_media_vp ${lib_media_vp} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_media_vp lib_media_vp ${lib_media_vp})
 # The loopback network (src/lib/loopnet.lisp): streams and datagrams on 127.0.0.1, the ring's limit, a close, a
 # shutdown, a full backlog and each refusal, evaluated and lowered (both print the same).
 set(lib_loopnet ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/loopnet.lisp)
