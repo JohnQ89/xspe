@@ -187,7 +187,7 @@
   ;; Also record readback copy of rows 8..11 before executing the single IB
   (amr-record-rect-copy (aref (amdgpu-bo-va *am*) *amr-bo-mem*)
                         (aref (amdgpu-bo-va *am*) *amr-bo-rb*)
-                        0 8 0 0 w h *amr-mem-w* w +gcr-gl2-wb-inv+)
+                        0 8 0 0 w h *amr-mem-w* w 0)
   (let ((ib-dw (rdna-ib-pos *amr-ib*)))
     (multiple-value-bind (nd nf na nn r1 r2) (exec-pm4-ib ib-dw)
       (format t "pm4 IB: ~D dwords, dispatches=~D flushes=~D acquires=~D nops=~D rsrc1=~8,'0X rsrc2=~8,'0X~%"

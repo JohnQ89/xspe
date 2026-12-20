@@ -5,7 +5,7 @@ refuse non-pow2: -2, bad bits: -2
 open 64x64x32: 0
 domains: ib=2 sh=2 ka=2 mem=4 up=2 out=2 rb=2
 compiled pipe1: handle 1, 114 dwords, 19 vgprs, 55 sgprs
-pm4 IB: 146 dwords, dispatches=3 flushes=3 acquires=4 nops=0 rsrc1=E0AF0000 rsrc2=00000184
+pm4 IB: 136 dwords, dispatches=3 flushes=2 acquires=3 nops=0 rsrc1=E0AF0000 rsrc2=00000184
 frame submissions: 1 (early 0)
 end-to-end rdnaexec: words apart 0, hash match T (081958CE7423CC7D)
 present-raster-output: 1
