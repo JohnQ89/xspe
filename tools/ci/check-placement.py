@@ -13,6 +13,9 @@ Enforces architectural placement before running slow ctest suites:
      src/isel/*.lisp whose body names no ISA, host, tile, or selector IR symbol
      (pure bit/float/algebra/AST helpers belong in src/core/, with src/isel/ only
      wiring them).
+  4. Shared rec offset ownership: only src/rec/emit.lisp may define rec-gpr-off,
+     rec-fpr-off, rec-pc-off, or rec-npc-off; guest glue files supply layout through
+     the rec context instead.
 
 Usage:
     python3 tools/ci/check-placement.py [--root DIR]
@@ -69,6 +72,13 @@ ARCH_TOKENS_RE = re.compile(
 
 DEFUN_RE = re.compile(
     r'\(\s*defun\s+([A-Za-z0-9_.*+\-%<>=/!?$&^~]+)',
+    re.IGNORECASE,
+)
+
+# Shared rec offset functions owned exclusively by src/rec/emit.lisp.
+REC_SHARED_OFFSET_OWNER = 'src/rec/emit.lisp'
+REC_SHARED_OFFSET_RE = re.compile(
+    r'\(\s*(?:defun|defmacro)\s+(rec-(?:gpr|fpr|pc|npc)-off)(?![A-Za-z0-9_\-])',
     re.IGNORECASE,
 )
 
@@ -168,14 +178,35 @@ def check_core_text(rel: str, text: str) -> list[str]:
     return errors
 
 
+def check_rec_offsets_text(rel: str, text: str) -> list[str]:
+    """Reject redefinitions of shared rec-*-off functions in src/rec/*.lisp outside emit.lisp."""
+    if rel == REC_SHARED_OFFSET_OWNER:
+        return []
+    errors: list[str] = []
+    code = strip_lisp(text)
+    for m in REC_SHARED_OFFSET_RE.finditer(code):
+        ln = code.count('\n', 0, m.start()) + 1
+        errors.append(
+            f'{rel}:{ln}: redefines shared {m.group(1).lower()} outside {REC_SHARED_OFFSET_OWNER}; '
+            'set layout through the rec context instead'
+        )
+    return errors
+
+
 def check_tree(root: Path) -> list[str]:
-    """Static whole-tree checks (<0.2 s): src/core neutrality and thin-only host-isel ceilings."""
+    """Static whole-tree checks (<0.2 s): src/core neutrality, rec offset ownership, thin-only ceilings."""
     errors: list[str] = []
     core_dir = root / 'src/core'
     if core_dir.is_dir():
         for path in sorted(core_dir.rglob('*.lisp'), key=lambda p: p.parts):
             rel = path.relative_to(root).as_posix()
             errors.extend(check_core_text(rel, path.read_text(encoding='utf-8', errors='replace')))
+
+    rec_dir = root / 'src/rec'
+    if rec_dir.is_dir():
+        for path in sorted(rec_dir.glob('*.lisp'), key=lambda p: p.parts):
+            rel = path.relative_to(root).as_posix()
+            errors.extend(check_rec_offsets_text(rel, path.read_text(encoding='utf-8', errors='replace')))
 
     for rel, ceiling in sorted(THIN_ONLY_CEILINGS.items()):
         p = root / rel
@@ -196,6 +227,7 @@ def _parse_diff_stats(diff_text: str):
     deleted_defuns: set[str] = set()
     renames: list[tuple[str, str]] = []
     core_touched: set[str] = set()
+    rec_touched: set[str] = set()
     cur_file = ''
     rename_from = ''
 
@@ -208,6 +240,8 @@ def _parse_diff_stats(diff_text: str):
                 stats.setdefault(cur_file, [0, 0])
                 if cur_file.startswith('src/core/') and cur_file.endswith('.lisp'):
                     core_touched.add(cur_file)
+                if cur_file.startswith('src/rec/') and cur_file.endswith('.lisp') and '/' not in cur_file[len('src/rec/'):]:
+                    rec_touched.add(cur_file)
             continue
         if line.startswith('rename from '):
             rename_from = line[len('rename from '):].strip()
@@ -231,18 +265,18 @@ def _parse_diff_stats(diff_text: str):
                 code = line[1:].split(';', 1)[0]
                 for m in DEFUN_RE.finditer(code):
                     deleted_defuns.add(m.group(1).lower())
-    return stats, added_defuns, deleted_defuns, renames, core_touched
+    return stats, added_defuns, deleted_defuns, renames, core_touched, rec_touched
 
 
 def check_diff(root: Path, diff_text: str, file_reader=None) -> list[str]:
-    """PR diff placement checks: src/core tokens, thin-only lock, src/isel net <= 0, arch-free defuns."""
+    """PR diff placement checks: src/core tokens, rec offset ownership, thin-only lock, src/isel net <= 0, arch-free defuns."""
     if file_reader is None:
         def file_reader(rel: str) -> str:
             p = root / rel
             return p.read_text(encoding='utf-8', errors='replace') if p.is_file() else ''
 
     errors: list[str] = []
-    stats, added_defuns, deleted_defuns, renames, core_touched = _parse_diff_stats(diff_text)
+    stats, added_defuns, deleted_defuns, renames, core_touched, rec_touched = _parse_diff_stats(diff_text)
 
     for src, dst in renames:
         if src.startswith('src/isel/') and not dst.startswith('src/isel/'):
@@ -255,6 +289,11 @@ def check_diff(root: Path, diff_text: str, file_reader=None) -> list[str]:
         text = file_reader(rel)
         if text:
             errors.extend(check_core_text(rel, text))
+
+    for rel in sorted(rec_touched):
+        text = file_reader(rel)
+        if text:
+            errors.extend(check_rec_offsets_text(rel, text))
 
     isel_add = sum(v[0] for p, v in stats.items() if p.startswith('src/isel/'))
     isel_del = sum(v[1] for p, v in stats.items() if p.startswith('src/isel/'))

@@ -939,16 +939,15 @@
 
 ;;; ---- the state --------------------------------------------------------------------------------
 
-;; a guest GPR's offset is emit.lisp's REC-GPR-OFF, from the context MIPS-REC-CONTEXT gives: G below 32 is
-;; register G's 8-byte slot; on IA-32, whose map holds a register as two halves (:gprs 64, :gpr-bits 32), G 32-63
-;; is the high word of register G - 32's slot (the low word first: the state is the host's order). A guest file
-;; does not define it again: a kit with more than one guest (the PS2's EE and VU1) would take that layout for
-;; every guest (VU1's VI written into VF)
+;; Guest GPR, FPR, PC and NPC offsets are emit.lisp's shared REC-GPR-OFF, REC-FPR-OFF, REC-PC-OFF
+;; and REC-NPC-OFF, from the context MIPS-REC-CONTEXT gives: G below 32 is register G's 8-byte slot;
+;; on IA-32, whose map holds a register as two halves (:gprs 64, :gpr-bits 32), G 32-63 is the high
+;; word of register G - 32's slot (the low word first: the state is the host's order). A guest file
+;; does not define them again: a kit with more than one guest (the PS2's EE and VU1) would take that
+;; layout for every guest (VU1's VI written into VF).
 (defmacro define-mips-control-offsets ()
   (let* ((c (find-control 'isa.mips::mips)) (ld (getf c :load-delay)))
     `(progn
-       (defun rec-pc-off () ,(mips-control-off (getf c :pc)))
-       (defun rec-npc-off () ,(mips-control-off (getf c :npc)))
        (defun rec-nnpc-off () ,(mips-control-off (getf c :nnpc)))
        (defun rec-ldv-off () ,(mips-control-off (getf ld :value)))
        (defun rec-ldr-off () ,(mips-control-off (getf ld :reg) t))
@@ -1063,12 +1062,15 @@
      register map is MAP: its GPRs' count and width, its pc's, its aliases,
      and the bits its code addresses keep, MASK (nil: all)"
     (let* ((m (or (cdr (assoc map *rec-regmaps*)) (error "no register map ~S for a MIPS guest" map)))
-           (aliases (guest-regmap-numbers map :gpr-alias)))
+           (aliases (guest-regmap-numbers map :gpr-alias))
+           (c (find-control 'isa.mips::mips)))
       `((setq *rec-gprs* ,(or (second (assoc :gprs m)) 32)
               *rec-gpr-count* 32
               *rec-gpr-stride* 8
               *rec-gpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
               *rec-fpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
+              *rec-pc-at* ,(mips-control-off (getf c :pc))
+              *rec-npc-at* ,(mips-control-off (getf c :npc))
               *rec-gprs-held* ,(or (second (assoc :held m)) (min (or (second (assoc :gprs m)) 32) 64))
               *rec-gpr-bytes* ,(floor (or (second (assoc :gpr-bits m)) 64) 8)
               *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 64) 8)

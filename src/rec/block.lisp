@@ -546,11 +546,11 @@
   (declare (type u64 pc key) (type u8 drop))
   (let ((n 0) (end nil) (at pc))
     (declare (type u32 n) (type u64 at))
-    ;; pass 1: the block's extent and its register uses
+    ;; pass 1: the block's extent and its register uses (set the guest context before clearing *rec-uses*)
+    (rec-block-begin key)
     (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
     (setq *rec-temps-max* 0)
     (rec-vbegin-block)
-    (rec-block-begin key)
     (loop
       (when (or end (>= n +rec-max-insns+)) (return))
       (let ((insn (rec-fetch at)))

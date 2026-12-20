@@ -71,6 +71,37 @@ def main():
         check('cli_fail_rc', r.returncode == 1, f'rc={r.returncode}')
         (root / 'src/isel/dxil.lisp').unlink()
 
+        # 4b. Shared rec-*-off definitions are allowed only in src/rec/emit.lisp (comments/strings ignored)
+        write_tree(root, {
+            'src/rec/emit.lisp': (
+                '(in-package :rec)\n'
+                '(defun rec-gpr-off (g) g)\n'
+                '(defun rec-fpr-off (f) f)\n'
+                '(defun rec-pc-off () 0)\n'
+                '(defun rec-npc-off () 0)\n'
+            ),
+            'src/rec/ok.lisp': (
+                ';; (defun rec-gpr-off (g) g)\n'
+                '(in-package :rec)\n'
+                '(defun rec-nnpc-off () 0)\n'
+                '(defun rec-note () "(defun rec-pc-off () 0)")\n'
+            ),
+        })
+        errs = cp.check_tree(root)
+        check('rec_off_emit_allowed', errs == [], f'unexpected errors: {errs}')
+
+        for bad_name, bad_body in (
+            ('rec-gpr-off', '(in-package :rec)\n(defun rec-gpr-off (g) g)\n'),
+            ('rec-fpr-off', '(in-package :rec)\n(defun rec-fpr-off (f) f)\n'),
+            ('rec-pc-off', '(in-package :rec)\n(defmacro wrap-offs () `(progn (defun rec-pc-off () 0)))\n'),
+            ('rec-npc-off', '(in-package :rec)\n(defmacro rec-npc-off () 0)\n'),
+        ):
+            bad_path = root / 'src/rec/badguest.lisp'
+            bad_path.write_text(bad_body, encoding='utf-8')
+            errs = cp.check_tree(root)
+            check(f'rec_off_tree_{bad_name}', any(bad_name in e and 'badguest.lisp' in e for e in errs), f'got {errs}')
+            bad_path.unlink()
+
     # 5. Diff mode: pre-refactor #2803 arch-free defuns in src/isel/fexact.lisp are caught
     bad_fexact = (
         '(in-package :isel)\n'
@@ -161,6 +192,17 @@ def main():
     )
     errs = cp.check_diff(Path('.'), reloc_diff, file_reader=lambda r: '')
     check('catch_relocation', any('relocation' in e for e in errs), f'got {errs}')
+
+    # 9. Diff mode: redefining shared rec-*-off in a touched src/rec/*.lisp fails
+    rec_off_diff = (
+        'diff --git a/src/rec/a32.lisp b/src/rec/a32.lisp\n'
+        '--- a/src/rec/a32.lisp\n'
+        '+++ b/src/rec/a32.lisp\n'
+        '@@ -1,1 +1,2 @@\n'
+        '+(defun rec-npc-off () 4)\n'
+    )
+    errs = cp.check_diff(Path('.'), rec_off_diff, file_reader=lambda r: '(defun rec-npc-off () 4)\n')
+    check('catch_rec_off_diff', any('rec-npc-off' in e and 'a32.lisp' in e for e in errs), f'got {errs}')
 
     if fails:
         for f in fails:

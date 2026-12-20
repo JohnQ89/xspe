@@ -229,18 +229,34 @@
   (declare (type u32 insn))
   (if (= (rec-set-of insn) 2) 2 4))
 
-(defun rec-gpr-off (g)
-  "the offset of guest register G in the state"
-  (declare (type u16 g))
-  (+ (slot-offset arm r) (* 4 g)))
+;; Guest GPR, FPR, PC and NPC offsets are emit.lisp's shared REC-GPR-OFF, REC-FPR-OFF,
+;; REC-PC-OFF and REC-NPC-OFF, fed by A32-REC-CONTEXT below (called from REC-BLOCK-BEGIN).
+;; A guest file does not redefine them: a kit with more than one guest would take that layout
+;; for every guest.
+(defmacro define-a32-rec-context ()
+  (let* ((m (or (cdr (assoc :a32 *rec-regmaps*)) (error "no register map :A32 for AArch32")))
+         (aliases (guest-regmap-numbers :a32 :gpr-alias))
+         (gprs (or (second (assoc :gprs m)) 16)))
+    `(defun a32-rec-context ()
+       "the emitter's guest context: AArch32's"
+       (setq *rec-gprs* ,gprs
+             *rec-gpr-count* 16
+             *rec-gpr-stride* 4
+             *rec-gpr-base* (slot-offset arm r)
+             *rec-fpr-base* (slot-offset arm d)
+             *rec-spill-base* 0
+             *rec-pc-at* (slot-offset arm pc)
+             *rec-npc-at* (slot-offset arm npc)
+             *rec-gprs-held* ,(or (second (assoc :held m)) (min gprs 64))
+             *rec-vgprs* 0
+             *rec-gpr-bytes* ,(floor (or (second (assoc :gpr-bits m)) 32) 8)
+             *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 32) 8)
+             *rec-nalias* ,(length aliases)
+             *rec-pc-mask* #xFFFFFFFFFFFFFFFF)
+       ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
+       nil)))
 
-(defun rec-fpr-off (f)
-  "the offset of D register F in the state"
-  (declare (type u8 f))
-  (+ (slot-offset arm d) (* 8 f)))
-
-(defun rec-pc-off () (slot-offset arm pc))
-(defun rec-npc-off () (slot-offset arm npc))
+(define-a32-rec-context)
 
 (defun rec-hook-p (insn) (declare (type u32 insn) (ignore insn)) nil)
 
@@ -462,6 +478,7 @@
 (defun rec-block-begin (key)
   "a block's mode from its KEY: the address, the T bit at 32, ITSTATE at 33; the CPSR's flags followed through it"
   (declare (type u64 key))
+  (a32-rec-context)
   (setq *rec-thumb* (ldb (byte 1 32) key)
         *rec-it-now* (ldb (byte 8 33) key)
         *rec-it-cpsr* *rec-it-now*
