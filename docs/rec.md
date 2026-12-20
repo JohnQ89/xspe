@@ -1136,7 +1136,7 @@ and doubleword read). The two isel pairs share their searches, proofs,
 listings and host-neutral terms (`src/isel/guest-mips.lisp`,
 `mips-rec-host-derive`, by host `:gpr-width` and guest `:xlen`), with
 zero-file pairing (`cmake/recpairs.cmake`: `XSPE_REC_PAIR_MODELS_mipsx86`,
-`cmake/pairplans.cmake`: `XSPE_AUTO_PAIR_mipsi386` for the VR4300, `XSPE_AUTO_PAIR_mipsx86` for the R5900). An
+`cmake/pairplans.cmake`: `XSPE_AUTO_PAIR_mipsi386` for the VR4300, `XSPE_AUTO_PAIR_mipsx86` for the R5900, VR4300, R3000A and RSP). An
 instruction's emitter takes the auto pair's plan where it costs no more than the shared front's, else the
 front's (`mips-rec-rows`).
 

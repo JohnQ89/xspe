@@ -218,8 +218,7 @@
           ((and (= n #x-80000000) (= d -1))
            (progn (set-reg lo (reg32 n)) (set-reg hi 0)))
           (t
-           (let ((q (truncate n d)))
-             (progn (set-reg lo (reg32 q)) (set-reg hi (reg32 (- n (* q d))))))))))
+           (progn (set-reg lo (reg32 (truncate n d))) (set-reg hi (reg32 (rem n d))))))))
 
 ;; DIVU: the same, unsigned; by zero [PSXSPX]: "divu 0..FFFFFFFFh 0 --> Rs FFFFFFFFh"
 ;; (the VR4300's [AETHER64] interp.c: LO all ones, HI the dividend)
@@ -227,8 +226,7 @@
   (let ((n (wrap 32 (reg gpr rs))) (d (wrap 32 (reg gpr rt))))
     (if (= d 0)
         (progn (set-reg lo (reg32 #xFFFFFFFF)) (set-reg hi (reg32 n)))
-        (let ((q (truncate n d)))
-          (progn (set-reg lo (reg32 q)) (set-reg hi (reg32 (- n (* q d)))))))))
+        (progn (set-reg lo (reg32 (truncate n d))) (set-reg hi (reg32 (rem n d)))))))
 
 ;; MFHI: "GPR[rd] <- HI"; MFLO: "GPR[rd] <- LO"
 (defmips mfhi (:asm "mfhi" rd) (:doc "Move From HI")

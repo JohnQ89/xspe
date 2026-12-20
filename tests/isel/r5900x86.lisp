@@ -10,4 +10,6 @@
 (print-mips-rec-branches :x86 'isa.mips::r5900)
 (print-mips-rec-loads :x86 'isa.mips::r5900)
 (print-mips-rec-stores :x86 'isa.mips::r5900)
-(print-auto-pair "r5900 -> x86-64" 'isa.mips::r5900 (mipsx86-plans) (mipsx86-refusals))
+(print-auto-pair "r5900 -> x86-64" 'isa.mips::r5900
+                 (auto-pair-plans-for 'isa.mips::r5900 :x86)
+                 (auto-pair-refusals 'isa.mips::r5900 :x86))

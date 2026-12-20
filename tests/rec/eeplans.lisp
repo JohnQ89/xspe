@@ -8,9 +8,13 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (run-sharded-plans
-   (list (list :key "mipsx86" :what "r5900 -> x86, every instruction" :isa 'isa.mips::r5900 :parts 8 :auto t
-               :var '*mipsx86-auto*
-               :search (lambda (part parts cache-file)
-                         (auto-pair-plans "r5900 -> x86, every instruction" 'isa.mips::r5900 (isel-host :x86)
-                                          :part part :parts parts :cache-file cache-file))))))
+  (when (run-sharded-plans
+         (list (list :key "mipsx86" :what "r5900 -> x86, every instruction" :isa 'isa.mips::r5900 :parts 8 :auto t
+                     :var '*mipsx86-auto*
+                     :search (lambda (part parts cache-file)
+                               (auto-pair-plans "r5900 -> x86, every instruction" 'isa.mips::r5900 (isel-host :x86)
+                                                :part part :parts parts :cache-file cache-file)))))
+    ;; multi-guest *MIPSX86-AUTO* tags each entry with its ISA (autopair.lisp, DEFINE-AUTO-PAIR :guests)
+    (setq *mipsx86-auto*
+          (cons (mapcar (lambda (e) (list* (first e) 'isa.mips::r5900 (cdr e))) (car *mipsx86-auto*))
+                (mapcar (lambda (e) (list (first e) 'isa.mips::r5900 (second e))) (cdr *mipsx86-auto*))))))

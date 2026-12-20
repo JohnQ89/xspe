@@ -7,7 +7,7 @@ addu [252] when (/= rd 0)
   (gpr rd): (%1 add.r/m32.r32 (reg rs) (reg rt))
 addiu [252] when (/= rt 0)
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
-sub [252] when (/= rd 0) unless (/= (- (sext 32 (reg rs)) (sext 32 (reg rt))) (sext 32 (- (reg rs) (reg rt))))
+sub [252] when (/= rd 0) unless (= (sub-overflow 32 (wrap 32 (reg rs)) (wrap 32 (reg rt))) 1)
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt))
 subu [252] when (/= rd 0)
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt))
@@ -18,13 +18,13 @@ or [252] when (/= rd 0)
 xor [252] when (/= rd 0)
   (gpr rd): (%1 xor.r/m32.r32 (reg rs) (reg rt))
 nor [504] when (/= rd 0)
-  (gpr rd): (%1 or.r/m64.r64 (reg rs) (reg rt)) (%2 not.r/m32 %1)
+  (gpr rd): (%1 or.r/m32.r32 (reg rs) (reg rt)) (%2 not.r/m32 %1)
 andi [252] when (/= rt 0)
   (gpr rt): (%1 and.r/m32.imm32 (reg rs) imm)
-ori [504] when (/= rt 0)
-  (gpr rt): (%1 mov.r/m32.r32 (reg rs)) (%2 or.r/m32.imm32 %1 imm)
-xori [504] when (/= rt 0)
-  (gpr rt): (%1 mov.r/m32.r32 (reg rs)) (%2 xor.r/m32.imm32 %1 imm)
+ori [252] when (/= rt 0)
+  (gpr rt): (%1 or.r/m32.imm32 (reg rs) imm)
+xori [252] when (/= rt 0)
+  (gpr rt): (%1 xor.r/m32.imm32 (reg rs) imm)
 lui [252] when (/= rt 0)
   (gpr rt):
 sll [502] when (/= rd 0)
@@ -47,34 +47,63 @@ slti [756] when (/= rt 0)
   (gpr rt): (%1 (cc cmp.r/m32.imm32 setl.r/m8) (reg rs) (wrap 32 (sext 16 imm)))
 sltiu [756] when (/= rt 0)
   (gpr rt): (%1 (cc cmp.r/m32.imm32 setb.r/m8) (reg rs) (wrap 32 (sext 16 imm)))
-r3000a: 24 instructions with one GPR result, 24 covered
+mfhi [252] when (/= rd 0)
+  (gpr rd):
+mflo [252] when (/= rd 0)
+  (gpr rd):
+r3000a: 26 instructions with one GPR result, 26 covered
 not covered:
-to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu
+to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo
 add: proved
 addi: proved
 addu: proved
+addu/r0: proved
 addiu: proved
+addiu/r0: proved
 sub: proved
 subu: proved
+subu/r0: proved
 and: proved
+and/r0: proved
 or: proved
+or/r0: proved
 xor: proved
+xor/r0: proved
 nor: proved
+nor/r0: proved
 andi: proved
+andi/r0: proved
 ori: proved
+ori/r0: proved
 xori: proved
+xori/r0: proved
 lui: proved
+lui/r0: proved
 sll: proved
+sll/r0: proved
 srl: proved
+srl/r0: proved
 sra: proved
+sra/r0: proved
 sllv: proved
+sllv/r0: proved
 srlv: proved
+srlv/r0: proved
 srav: proved
+srav/r0: proved
 slt: proved
+slt/r0: proved
 sltu: proved
+sltu/r0: proved
 slti: proved
+slti/r0: proved
 sltiu: proved
-r3000a -> x86-64: 24 coverings, 24 proved, 0 refuted, 0 unknown, 0 unsupported
+sltiu/r0: proved
+mfhi: proved
+mfhi/r0: proved
+mflo: proved
+mflo/r0: proved
+r3000a -> x86-64: 49 coverings, 49 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 blez: when (<= (sext 32 (:reg isa.mips::rs)) 0), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
@@ -137,4 +166,27 @@ lhu value: proved
 lw address: proved
 lw value: proved
 r3000a -> x86-64, loads: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
+r3000a -> x86-64: 71 of 115 instructions with a proved plan (98 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 44 refused
+  8 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-NC): ncs nct nccs ncct ncds ncdt cc cdp
+  4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
+  4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc2
+  3 no case: a write it cannot take: (:EFFECT ISA.MIPS:GTE-WRITE): mtc2 ctc2 lwc2
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-DPC): dpcs dpct
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-AVSZ): avsz3 avsz4
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-RTP): rtps rtpt
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS:GTE-READ): mfc2 cfc2
+  2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-LFV): lwl lwr
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ8): lb lbu
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-DCPL): dcpl
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-INTPL): intpl
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-GPL): gpl
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-GPF): gpf
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-OP): op
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-SQR): sqr
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-MVMVA): mvmva
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-NCLIP): nclip
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE8): sb
+  1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw
 [exit 0]

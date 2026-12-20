@@ -841,7 +841,7 @@
                        collect (multiple-value-bind (r us)
                                    ;; an auto pair's plan (MIPS-REC-ROWS) as the generic front proves it
                                    (timed (if auto
-                                              (prove-guest-variant guest (isel-host key) name cov)
+                                              (let ((*trap-guests* (adjoin guest *trap-guests*))) (prove-guest-variant guest (isel-host key) name cov))
                                               (mips-rec-prove-writes key guest insn (third cov) want dest v assume)))
                                  (list vname r us)))
           append (loop for nv in noops
@@ -851,7 +851,7 @@
                                        (format nil "~(~A~)/r0/~D" name k))
                        collect (multiple-value-bind (r us)
                                    (timed (if auto
-                                              (prove-guest-variant guest (isel-host key) name nv)
+                                              (let ((*trap-guests* (adjoin guest *trap-guests*))) (prove-guest-variant guest (isel-host key) name nv))
                                               (with-mips-rec-leaves (key insn) (mips-rec-prove-noop guest insn nv))))
                                  (list vname r us)))))
 

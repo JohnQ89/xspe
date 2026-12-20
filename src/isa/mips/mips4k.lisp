@@ -49,9 +49,8 @@
     (if (= d 0)
         (progn (set-reg lo (if (< n 0) 1 #xFFFFFFFFFFFFFFFF))
                (set-reg hi (reg32 n)))
-        (let ((q (truncate n d)))
-          (set-reg lo (reg32 q))
-          (set-reg hi (reg32 (- n (* q d))))))))
+        (progn (set-reg lo (reg32 (truncate n d)))
+               (set-reg hi (reg32 (rem n d)))))))
 
 ;; DMULT, DMULTU: "prod <- GPR[rs] * GPR[rt]; LO <- prod63..0; HI <- prod127..64"
 (defmips dmult (:only :vr4300) (:asm "dmult" rs rt) (:doc "Doubleword Multiply")
@@ -77,18 +76,16 @@
             ((and (= n (- (ash 1 63))) (= d -1))
              (set-reg lo (reg gpr rs))
              (set-reg hi 0))
-            (t (let ((q (truncate n d)))
-                 (set-reg lo (wrap 64 q))
-                 (set-reg hi (wrap 64 (- n (* q d))))))))))
+            (t (set-reg lo (wrap 64 (truncate n d)))
+               (set-reg hi (wrap 64 (rem n d))))))))
 
 (defmips ddivu (:only :vr4300) (:asm "ddivu" rs rt) (:doc "Doubleword Divide Unsigned")
   (op64
     (let ((n (reg gpr rs)) (d (reg gpr rt)))
       (if (= d 0)
           (progn (set-reg lo #xFFFFFFFFFFFFFFFF) (set-reg hi n))
-          (let ((q (truncate n d)))
-            (set-reg lo q)
-            (set-reg hi (- n (* q d))))))))
+          (progn (set-reg lo (truncate n d))
+                 (set-reg hi (rem n d)))))))
 
 ;;; ---- load linked, store conditional ([AETHER64] exec_ll, exec_sc) ------------------
 ;;; LL records the physical address in LLAddr (bits 35..4 of it: LLAddr is
