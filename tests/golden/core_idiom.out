@@ -1,0 +1,9 @@
+select core2 copy: wide-128 u=2 cpb=0.1354 (scalar=2.5000)
+select skl copy: wide-256 u=1 cpb=0.0312 (scalar=1.0000)
+select znver4 copy: wide-256 u=1 cpb=0.0365 (scalar=1.0000)
+select znver5 copy: wide-256 u=1 cpb=0.0365 (scalar=0.8333)
+select a57 copy: wide-128 u=2 cpb=0.0625 (scalar=1.5000)
+select a78c copy: wide-128 u=2 cpb=0.0312 (scalar=0.7500)
+select g4 copy: wide-128 u=2 cpb=0.0312 (scalar=0.5100)
+core_idiom: all checks passed
+[exit 0]

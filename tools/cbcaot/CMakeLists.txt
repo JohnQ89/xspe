@@ -56,6 +56,7 @@ list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_a64: the A64 host's layer in the x86 one's place (src/rec/files.cmake's order for XSPE_HOST=a64)
 if(cbcaot_host_a64)
@@ -82,6 +83,7 @@ list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SO
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-a64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_rv64: the RV64G host's layer (src/rec/files.cmake's order for XSPE_HOST=rv64), zero pair file
 if(cbcaot_host_rv64)
@@ -109,6 +111,7 @@ list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_S
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-rv64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)

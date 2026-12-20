@@ -94,9 +94,11 @@
 (defparameter *aot-standalone* 0 "1 when --standalone lowers cbc sys K natively to Linux syscalls and emits a zero-runtime ELF (P1+R3)")
 (defparameter *aot-bad* 0 "1 once something was refused (said then): no object is written")
 
-(declaim (notinline syslin-reset rec-aot-sys-native))
+(declaim (notinline syslin-reset rec-aot-sys-native idiom-reset rec-aot-try-idiom))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
+(defun idiom-reset () nil)
+(defun rec-aot-try-idiom (pc) (declare (type u64 pc) (ignore pc)) nil)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -2097,6 +2099,7 @@
   (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
   (setq *aot-save-k* 0 *aot-last-fall-ok* 0 *aot-last-j5-pos* #xFFFFFFFF)
   (syslin-reset)
+  (idiom-reset)
   (setq *aot-step-sym* (aot-step-symbol))
   ;; .data: the table, the image's words, the descriptor
   (setq *aot-table-off* 0)
@@ -2130,7 +2133,8 @@
         (aot-frame-begin i))
       (when (/= (logand m 1) 0)
         (setq *rec-aot-internal* (if (and (= *rec-aot-frame* 1) (= (logand m 16) 0)) 1 0))
-        (rec-translate (+ *aot-base* (* 8 i))))))
+        (unless (rec-aot-try-idiom (+ *aot-base* (* 8 i)))
+          (rec-translate (+ *aot-base* (* 8 i)))))))
   (aot-emit-cold-stubs)
   (setq *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0)
   (aot-link-all)

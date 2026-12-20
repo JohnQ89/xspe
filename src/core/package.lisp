@@ -76,6 +76,9 @@
     #:*ctil-hot-fns* #:*ctil-cold-fns* #:*ctil-aligned-globals*
     #:define-hot #:define-cold #:define-aligned
     #:uarch-wide-effective-cycles #:uarch-prefetch-recognized-p #:uarch-prefetch-cost
+    ;; arch-neutral loop-idiom recognizer and portcost/uarch strategy selector (idiom.lisp)
+    #:*idiom-strategies* #:idiom-recognize #:idiom-verify-soundness #:idiom-infer-caps
+    #:idiom-cost-strategy #:idiom-select-strategy #:idiom-plan-loop
     ;; symbolic lane-permutation tracking, fusion and synthesis (lperm.lisp)
     #:lperm #:make-lperm #:lperm-p #:copy-lperm #:lp-lane-bits #:lp-lanes
     #:lperm-make #:lperm-lane-bits #:lperm-count #:lperm-vec-bits #:lperm-ref

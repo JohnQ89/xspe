@@ -307,6 +307,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                 -DDATAPAGE=${cc_t}/datapage.c -DPOSIX=${cc_t}/process.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_exec -P ${cc_t}/exec.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(cc_idiom_a64)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_idiom_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            add_test(NAME xcc_idiom_synth
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_idiom_a64}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/idiom_synth.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_idiom_synth -P ${cc_t}/idiom_synth.cmake)
+        endif()
         add_test(NAME xcc_itimer_stat_dir
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/itimer_stat_dir.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_itimer_stat_dir -P ${cc_t}/itimer_stat_dir.cmake)
