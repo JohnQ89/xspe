@@ -40,12 +40,13 @@
 
 (declaim (type (simple-array (unsigned-byte 64) (4096)) *sync-mtx-addr*)
          (type (simple-array (unsigned-byte 32) (4096)) *sync-mtx-owner* *sync-mtx-depth*)
-         (type (simple-array (unsigned-byte 8) (4096)) *sync-mtx-rec*)
+         (type (simple-array (unsigned-byte 8) (4096)) *sync-mtx-rec* *sync-mtx-contended*)
          (type (simple-array (signed-byte 32) (4096)) *sync-mtx-level*))
 (defparameter *sync-mtx-addr* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sync-mtx-owner* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sync-mtx-depth* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sync-mtx-rec* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sync-mtx-contended* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *sync-mtx-level* (make-array 4096 :element-type '(signed-byte 32) :initial-element 0))
 
 (defmacro def-sync-thread-tables ()
@@ -62,7 +63,8 @@
   "clear all entries in the address-keyed nn::os::Mutex table"
   (dotimes (i +sync-mtx-cap+)
     (setf (aref *sync-mtx-addr* i) 0 (aref *sync-mtx-owner* i) 0
-          (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-rec* i) 0 (aref *sync-mtx-level* i) 0))
+          (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-contended* i) 0
+          (aref *sync-mtx-rec* i) 0 (aref *sync-mtx-level* i) 0))
   (dotimes (i thread-max)
     (setf (aref *sync-cv-phase* i) 0 (aref *sync-cv-got* i) 0 (aref *sync-cv-depth* i) 0))
   nil)
@@ -94,7 +96,9 @@
 
 (defun sync-mtx-hash (addr)
   (declare (type (unsigned-byte 64) addr))
-  (logand (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15)) (- +sync-mtx-cap+ 1)))
+  ;; Use the high bits of the wrapped product. Page-aligned objects at
+  ;; the same offset otherwise probe the same few slots.
+  (ldb (byte 12 52) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
 
 (defun sync-mtx-find (addr)
   "slot index for guest address ADDR, or +SYNC-MTX-CAP+ when absent"
@@ -152,13 +156,28 @@
             (aref *sync-mtx-rec* idx) (if (/= is-rec 0) 1 0) (aref *sync-mtx-level* idx) level)))
   nil)
 
+(defun sync-mtx-block (cpu idx)
+  "Both lock contention and condition-variable reacquisition queue here.
+   The machine lock protects the hint and the wait as a single operation."
+  (declare (type a64 cpu) (type (unsigned-byte 32) idx))
+  (setf (aref *sync-mtx-contended* idx) 1)
+  (hook-block-resume cpu wait-addr (sync-mtx-wait-key idx) 0))
+
 (defun sync-mtx-release-slot (idx)
   "release one lock hold on slot IDX and hand off to the best waiter if any"
   (declare (type (unsigned-byte 32) idx))
-  (let ((w (sched-waiter wait-addr (sync-mtx-wait-key idx) 2)))
+  ;; A set hint may outlive a cancelled wait or a reused slot. Only clear
+  ;; it when even marked waiters are absent. Keep it across handoffs.
+  (let ((w (if (= (aref *sync-mtx-contended* idx) 0)
+               thread-max
+               (sched-waiter wait-addr (sync-mtx-wait-key idx) 2))))
     (declare (type (unsigned-byte 32) w))
     (if (= w thread-max)
-        (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0)
+        (progn
+          (when (and (/= (aref *sync-mtx-contended* idx) 0)
+                     (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
+            (setf (aref *sync-mtx-contended* idx) 0))
+          (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0))
         (let ((wh (aref *k-handle* w)))
           (declare (type (unsigned-byte 32) wh))
           (setf (aref *sync-mtx-owner* idx) (if (/= wh 0) wh (logior #x3FFF0000 w))
@@ -182,7 +201,7 @@
              (when (/= (aref *sync-mtx-rec* idx) 0)
                (setf (aref *sync-mtx-depth* idx) (wrap 32 (+ (aref *sync-mtx-depth* idx) 1)))))
             (t
-             (hook-block-resume cpu wait-addr (sync-mtx-wait-key idx) 0)))))
+             (sync-mtx-block cpu idx)))))
   nil)
 
 (defun sync-mtx-trylock-impl (m)
@@ -337,7 +356,7 @@
              (aref *sync-cv-got* slot))
            (progn
              (setf (aref *sync-cv-phase* slot) 2)
-             (hook-block-resume cpu wait-addr (sync-mtx-wait-key idx) 0)
+             (sync-mtx-block cpu idx)
              0)))
       ((and (hook-resumed) (= (aref *sync-cv-phase* slot) 2))
        (setf (aref *sync-mtx-depth* idx) (max 1 (aref *sync-cv-depth* slot))
@@ -354,7 +373,7 @@
                    (aref *sync-cv-got* slot) 0
                    (aref *sync-cv-phase* slot) 2)
              (sync-mtx-release-slot idx)
-             (hook-block-resume cpu wait-addr (sync-mtx-wait-key idx) 0))))
+             (sync-mtx-block cpu idx))))
        0)
       (t
        (let ((d (if (= (aref *sync-mtx-owner* idx) me) (max 1 (aref *sync-mtx-depth* idx)) 1)))

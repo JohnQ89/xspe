@@ -83,12 +83,26 @@
               (let ((r (progn ,@body))) (host-sched-unlock) r))
        (progn ,@body)))
 
+(defun sched-host-start-needed-p ()
+  "Check the two byte columns under the lock. A reduction lets the host test
+   many slots at once without maintaining another copy of the ready set."
+  (let ((needed 0))
+    (declare (type (unsigned-byte 8) needed))
+    (dotimes (i thread-max)
+      (let ((mismatch (logior (aref *thr-host* i) (logxor (aref *thr-state* i) thread-ready))))
+        (declare (type (unsigned-byte 8) mismatch))
+        (setq needed (logior needed (if (= mismatch 0) 1 0)))))
+    (/= needed 0)))
+
 (defun sched-host-spawn ()
   "start a host thread for each ready thread and unit that has none (the lock held)"
-  (dotimes (i thread-max)
-    (when (and (= (aref *thr-host* i) 0) (= (aref *thr-state* i) thread-ready))
-      (when (>= (host-sched-start i) 0)
-        (setf (aref *thr-host* i) 1))))
+  ;; Most calls leave all runnable threads on their existing hosts. Keep
+  ;; the ordered start loop for new threads and retries after a failed start.
+  (when (sched-host-start-needed-p)
+    (dotimes (i thread-max)
+      (when (and (= (aref *thr-host* i) 0) (= (aref *thr-state* i) thread-ready))
+        (when (>= (host-sched-start i) 0)
+          (setf (aref *thr-host* i) 1)))))
   (os-units-dispatch)
   (dotimes (u unit-max)
     (when (and (= (aref *unit-host* u) 0) (os-unit-ready-p u))
