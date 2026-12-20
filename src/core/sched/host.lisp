@@ -86,13 +86,15 @@
 (defun sched-host-start-needed-p ()
   "Check the two byte columns under the lock. A reduction lets the host test
    many slots at once without maintaining another copy of the ready set."
-  (let ((needed 0))
-    (declare (type (unsigned-byte 8) needed))
+  ;; Only an unhosted ready slot has a zero mismatch. Reduce bytes
+  ;; directly instead of widening a boolean for every comparison.
+  (let ((least 255))
+    (declare (type (unsigned-byte 8) least))
     (dotimes (i thread-max)
       (let ((mismatch (logior (aref *thr-host* i) (logxor (aref *thr-state* i) thread-ready))))
         (declare (type (unsigned-byte 8) mismatch))
-        (setq needed (logior needed (if (= mismatch 0) 1 0)))))
-    (/= needed 0)))
+        (setq least (min least mismatch))))
+    (= least 0)))
 
 (defun sched-host-spawn ()
   "start a host thread for each ready thread and unit that has none (the lock held)"

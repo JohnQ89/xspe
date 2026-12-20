@@ -39,12 +39,13 @@
 (defconstant +sync-mtx-tomb+ 1)
 
 (declaim (type (simple-array (unsigned-byte 64) (4096)) *sync-mtx-addr*)
-         (type (simple-array (unsigned-byte 32) (4096)) *sync-mtx-owner* *sync-mtx-depth*)
+         (type (simple-array (unsigned-byte 32) (4096)) *sync-mtx-owner* *sync-mtx-depth* *sync-mtx-hint*)
          (type (simple-array (unsigned-byte 8) (4096)) *sync-mtx-rec* *sync-mtx-contended*)
          (type (simple-array (signed-byte 32) (4096)) *sync-mtx-level*))
 (defparameter *sync-mtx-addr* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sync-mtx-owner* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sync-mtx-depth* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-hint* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sync-mtx-rec* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *sync-mtx-contended* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *sync-mtx-level* (make-array 4096 :element-type '(signed-byte 32) :initial-element 0))
@@ -63,7 +64,8 @@
   "clear all entries in the address-keyed nn::os::Mutex table"
   (dotimes (i +sync-mtx-cap+)
     (setf (aref *sync-mtx-addr* i) 0 (aref *sync-mtx-owner* i) 0
-          (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-contended* i) 0
+          (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-hint* i) 0
+          (aref *sync-mtx-contended* i) 0
           (aref *sync-mtx-rec* i) 0 (aref *sync-mtx-level* i) 0))
   (dotimes (i thread-max)
     (setf (aref *sync-cv-phase* i) 0 (aref *sync-cv-got* i) 0 (aref *sync-cv-depth* i) 0))
@@ -100,44 +102,30 @@
   ;; the same offset otherwise probe the same few slots.
   (ldb (byte 12 52) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
 
-(defun sync-mtx-find (addr)
-  "slot index for guest address ADDR, or +SYNC-MTX-CAP+ when absent"
-  (declare (type (unsigned-byte 64) addr))
-  (when (or (= addr 0) (= addr +sync-mtx-tomb+)) (return-from sync-mtx-find +sync-mtx-cap+))
-  (let ((h (sync-mtx-hash addr)))
-    (declare (type (unsigned-byte 32) h))
-    (dotimes (k +sync-mtx-cap+ +sync-mtx-cap+)
-      (let* ((idx (logand (+ h k) (- +sync-mtx-cap+ 1)))
-             (a (aref *sync-mtx-addr* idx)))
-        (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) a))
-        (cond ((= a addr) (return idx))
-              ((= a 0) (return +sync-mtx-cap+)))))))
-
-(defun sync-mtx-ensure (addr)
-  "find or allocate a slot for guest address ADDR -> slot index, or +SYNC-MTX-CAP+"
-  (declare (type (unsigned-byte 64) addr))
-  (when (or (= addr 0) (= addr +sync-mtx-tomb+)) (return-from sync-mtx-ensure +sync-mtx-cap+))
-  (let ((h (sync-mtx-hash addr))
-        (free +sync-mtx-cap+))
-    (declare (type (unsigned-byte 32) h free))
+(defun sync-mtx-probe (addr h create)
+  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) h))
+  (let ((free +sync-mtx-cap+))
+    (declare (type (unsigned-byte 32) free))
     (dotimes (k +sync-mtx-cap+)
       (let* ((idx (logand (+ h k) (- +sync-mtx-cap+ 1)))
              (a (aref *sync-mtx-addr* idx)))
         (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) a))
-        (cond ((= a addr) (return-from sync-mtx-ensure idx))
+        (cond ((= a addr) (return-from sync-mtx-probe idx))
               ((= a +sync-mtx-tomb+) (when (= free +sync-mtx-cap+) (setq free idx)))
               ((= a 0)
+               (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
                (let ((slot (if (< free +sync-mtx-cap+) free idx)))
                  (declare (type (unsigned-byte 32) slot))
                  (setf (aref *sync-mtx-addr* slot) addr (aref *sync-mtx-owner* slot) 0
                        (aref *sync-mtx-depth* slot) 0 (aref *sync-mtx-rec* slot) 0
                        (aref *sync-mtx-level* slot) 0)
-                 (return-from sync-mtx-ensure slot))))))
+                 (return-from sync-mtx-probe slot))))))
+    (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
     (when (< free +sync-mtx-cap+)
       (setf (aref *sync-mtx-addr* free) addr (aref *sync-mtx-owner* free) 0
             (aref *sync-mtx-depth* free) 0 (aref *sync-mtx-rec* free) 0
             (aref *sync-mtx-level* free) 0)
-      (return-from sync-mtx-ensure free))
+      (return-from sync-mtx-probe free))
     ;; fallback: reclaim first idle unlocked slot
     (dotimes (idx +sync-mtx-cap+ +sync-mtx-cap+)
       (sync-mtx-clear-stale idx)
@@ -146,6 +134,31 @@
         (setf (aref *sync-mtx-addr* idx) addr (aref *sync-mtx-depth* idx) 0
               (aref *sync-mtx-rec* idx) 0 (aref *sync-mtx-level* idx) 0)
         (return idx)))))
+
+;; Last successful probe per home bucket, slot plus one. Recheck the full
+;; address under the same lock as the probe. Collisions, reset, deletion
+;; and reuse can leave a stale hint but never grant ownership through it.
+
+(defun sync-mtx-lookup (addr create)
+  (declare (type (unsigned-byte 64) addr))
+  (when (or (= addr 0) (= addr +sync-mtx-tomb+)) (return-from sync-mtx-lookup +sync-mtx-cap+))
+  (let* ((h (sync-mtx-hash addr))
+         (hint (aref *sync-mtx-hint* h)))
+    (declare (type (unsigned-byte 32) h hint))
+    (when (and (> hint 0) (<= hint +sync-mtx-cap+) (= (aref *sync-mtx-addr* (- hint 1)) addr))
+      (return-from sync-mtx-lookup (- hint 1)))
+    (let ((idx (sync-mtx-probe addr h create)))
+      (declare (type (unsigned-byte 32) idx))
+      (when (< idx +sync-mtx-cap+) (setf (aref *sync-mtx-hint* h) (+ idx 1)))
+      idx)))
+
+(defun sync-mtx-find (addr)
+  (declare (type (unsigned-byte 64) addr))
+  (sync-mtx-lookup addr nil))
+
+(defun sync-mtx-ensure (addr)
+  (declare (type (unsigned-byte 64) addr))
+  (sync-mtx-lookup addr t))
 
 (defun sync-mtx-init-impl (m is-rec level)
   (declare (type (unsigned-byte 64) m) (type (unsigned-byte 8) is-rec) (type (signed-byte 32) level))

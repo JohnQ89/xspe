@@ -59,9 +59,20 @@
     (or (rec-names-npc-p insn 'a64) (rec-always-raises-p insn))))
 
 (defmacro a64-step-body (fn)
-  "one A64 instruction (its function FN) as a64-step runs it at EL0, the decoding done: true when the block must be
-   left (guest.lisp, REC-STEP-BODY-OF)"
-  `(rec-step-body-of a64 ,fn))
+  "Run one decoded EL0 instruction. Leave the block on a fault or a nonsequential next PC."
+  ;; A64 has no delay slot. Keep the fall-through from step-begin and the
+  ;; value committed by step-end in locals. State accessors can be calls
+  ;; across compilation units, even for a single register move.
+  (multiple-value-bind (pc exc bytes) (rec-step-facts 'a64)
+    (let ((npc (rec-guest-place (getf (find-control 'a64) :npc) "npc (DEFCONTROL :npc)" 'a64)))
+      `(let ((fallthrough (wrap 64 (+ ,pc ,bytes))))
+         (setf ,npc fallthrough)
+         (,fn cpu insn)
+         (if (/= ,exc 0)
+             t
+             (let ((next ,npc))
+               (setf ,pc next)
+               (/= next fallthrough)))))))
 
 ;;; ---- the state and the step entry ----------------------------------------------------
 
