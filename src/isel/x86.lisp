@@ -200,7 +200,7 @@
     (let ((ts (x86-tiles)) (*print-pretty* nil))
       (format t ";;;; x86tiles.lisp - the x86-64 tiles of this build's forms (cmake/pairplans.cmake). GENERATED.~%")
       (format t "(in-package :isel)~%")
-      (let ((*package* (find-package :keyword)))
+      (let ((*package* (find-package :keyword)) (*print-circle* t))
         (format t "(setq isel::*x86-tiles* '")
         (prin1 ts)
         (format t ")~%"))))

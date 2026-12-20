@@ -410,7 +410,7 @@
              (format t ";;;; ~(~A~)pl~D.lisp - the ~A plans of this build, part ~D of ~D (cmake/isplans.cmake). GENERATED.~%"
                      ,name part ,name (1+ part) parts)
              (format t "(in-package :isel)~%")
-             (let ((*package* (find-package :keyword)))
+             (let ((*package* (find-package :keyword)) (*print-circle* t))
                (format t "(setq ~S (cons (append (car ~S) '" ',var ',var)
                (prin1 (car r))
                (format t ") (append (cdr ~S) '" ',var)

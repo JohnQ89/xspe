@@ -2060,7 +2060,7 @@
     (let ((*print-pretty* nil))
       (format t ";;;; ~A~%" header-comment)
       (format t "(in-package :isel)~%")
-      (let ((*package* (find-package :keyword)))
+      (let ((*package* (find-package :keyword)) (*print-circle* t))
         (format t "(setq ~S '" var-name)
         (prin1 tilings)
         (format t ")~%")

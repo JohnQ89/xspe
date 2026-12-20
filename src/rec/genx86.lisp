@@ -407,27 +407,29 @@
                (dolist (s steps sm)
                  (setq sm (logior sm (rec-x86-form-feature-mask (getf s :form)))))))))
 
-  (defun rec-x86-plan-feature-mask (plan)
-    "bitwise OR of *REC-HOST-FEATURES* bits required by every x86-64 host form in PLAN"
+  (defun rec-x86-plan-feature-mask (plan &optional (memo (make-hash-table :test 'eq)))
+    "bitwise OR of *REC-HOST-FEATURES* bits required by every x86-64 host form in PLAN (EQ-memoized on DAGs)"
     (cond ((or (null plan) (atom plan) (member (car plan) '(:leaf :call))) 0)
-          ((eq (car plan) :static)
-           (logior (rec-x86-plan-feature-mask (third plan))
-                   (rec-x86-plan-feature-mask (fourth plan))))
-          ((eq (car plan) :op)
-           (destructuring-bind (op rkind okinds &rest children) (cdr plan)
-             (declare (ignore rkind okinds))
-             (let ((m (rec-x86-op-feature-mask op)))
-               (dolist (c children m)
-                 (setq m (logior m (rec-x86-plan-feature-mask c)))))))
-          (t 0)))
+          ((gethash plan memo))
+          (t (setf (gethash plan memo)
+                   (cond ((eq (car plan) :static)
+                          (logior (rec-x86-plan-feature-mask (third plan) memo)
+                                  (rec-x86-plan-feature-mask (fourth plan) memo)))
+                         ((eq (car plan) :op)
+                          (destructuring-bind (op rkind okinds &rest children) (cdr plan)
+                            (declare (ignore rkind okinds))
+                            (let ((m (rec-x86-op-feature-mask op)))
+                              (dolist (c children m)
+                                (setq m (logior m (rec-x86-plan-feature-mask c memo)))))))
+                         (t 0))))))
 
   (defun host-variant-feature-mask (variant)
     "runtime host CPU feature bitmask required by x86-64 VARIANT's emitted forms (0 = baseline x86-64/SSE2)"
     (if (rec-i386-p)
         0
-        (let ((m 0))
+        (let ((m 0) (memo (make-hash-table :test 'eq)))
           (dolist (w (writes-pool-operands (third variant)) m)
-            (setq m (logior m (rec-x86-plan-feature-mask (cdr w))))))))
+            (setq m (logior m (rec-x86-plan-feature-mask (cdr w) memo)))))))
 
   (defvar *rec-x86-baseline-host* nil
     "cached x86-64 isel host table restricted to baseline (SSE2, feature-mask 0) tiles")
