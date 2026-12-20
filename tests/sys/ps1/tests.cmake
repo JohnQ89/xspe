@@ -15,7 +15,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(ps1_hidpad ${ps1_lisp} ${XSPE_HID_PROVE} ${ps1_t}/hidpad.lisp)
     # A PS-X EXE assembled from the CPU and GPU descriptions, compared at two VBlanks.
-    if(TARGET ${XSPE_PREFIX} AND (XSPE_GPU_HAS_VK OR "mtl" IN_LIST XSPE_GPU_ISAS))
+    if(TARGET ${XSPE_PREFIX} AND (XSPE_GPU_HAS_VK OR "mtl" IN_LIST XSPE_GPU_ISAS OR XSPE_GPU STREQUAL "amdgpu"))
         add_test(NAME ps1_raster
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/ps1_raster.rsp
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_MIPS};${XSPE_PSXGPU}" -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>

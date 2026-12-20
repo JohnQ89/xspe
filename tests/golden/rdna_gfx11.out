@@ -1,0 +1,87 @@
+gfx11: rdna-gfx=11 null=124 m0=125 rsrc1-base=E0A00000 gcr-gl0=00000380 gcr-gl2=0000C380 gcr-all=0000C381
+kmd open (149+148): ok=1 fd=5
+kmd info: dev=15BF family=148 CUs=12 GC=11.0 wave=32
+pm4 ib (104 dwords): C0027602 0000020C 00100100 00000000 C0027602 00000212 E0AC0000 00000084 C0017602 00000228 00000000 C0017602 00000215 00000000 C0017602 00000218 00000000 C0037602 00000204 00000000 00000000 00000000 C0037602 00000207 00000040 00000001 00000001 C0027602 00000240 10020000 00000000 C0031502 00000004 00000001 00000001 00008005 C0004602 00000407 C0027602 0000020C 00100100 00000000 C0027602 00000212 E0AF0000 00000184 C0017602 00000228 00000000 C0017602 00000215 00000000 C0017602 00000218 00000000 C0037602 00000204 00000000 00000000 00000000 C0037602 00000207 00000020 00000001 00000001 C0027602 00000240 10020000 00000000 C0031502 00000003 00000002 00000001 00008005 C0004602 00000407 C0065802 00000000 FFFFFFFF 000000FF 00000000 00000000 0000000A 00000380 C0065802 00000000 FFFFFFFF 000000FF 00000000 00000000 0000000A 0000C380 C0064902 00000528 60000000 10030000 00000000 00000000 00000000 00000000 FFFF1000 FFFF1000 FFFF1000 FFFF1000
+amdgpu: no render node of the amdgpu driver among /dev/dri/renderD128 to renderD191 is of the model's family 148
+kmd open (149 only): ok=0
+kernel am-fill (11 dwords):
+    0: F4080100 F8000000  s_load_b128
+    2: 840A8602  s_lshl_b32
+    3: 4A02000A  v_add_nc_u32
+    4: 30040282  v_lshlrev_b32
+    5: BF89FC07  s_waitcnt
+    6: 7E060206  v_mov_b32
+    7: DC6A0000 00040302  global_store_b32
+    9: BC7C0000  s_waitcnt_vscnt
+   10: BFB00000  s_endpgm
+kernel am-copy (13 dwords):
+    0: F4080100 F8000000  s_load_b128
+    2: 840A8602  s_lshl_b32
+    3: 4A02000A  v_add_nc_u32
+    4: 30040282  v_lshlrev_b32
+    5: BF89FC07  s_waitcnt
+    6: DC520000 03040002  global_load_b32
+    8: BF8903F7  s_waitcnt
+    9: DC6A0000 00060302  global_store_b32
+   11: BC7C0000  s_waitcnt_vscnt
+   12: BFB00000  s_endpgm
+kernel amr-copy32 (28 dwords):
+    0: F4080100 F8000000  s_load_b128
+    2: F40C0200 F8000010  s_load_b256
+    4: BF89FC07  s_waitcnt
+    5: 84108502  s_lshl_b32
+    6: 4A020010  v_add_nc_u32
+    7: D4490011 02001901  v_cmp_lt_u32
+    9: BE922011  s_and_saveexec_b32
+   10: BFA50010  s_cbranch_execz
+   11: 8013030B  s_add_u32
+   12: 96130D13  s_mul_i32
+   13: 80130A13  s_add_u32
+   14: 4A040213  v_add_nc_u32
+   15: 30040482  v_lshlrev_b32
+   16: 80140309  s_add_u32
+   17: 96140E14  s_mul_i32
+   18: 80140814  s_add_u32
+   19: 4A060214  v_add_nc_u32
+   20: 30060682  v_lshlrev_b32
+   21: DC520000 04040002  global_load_b32
+   23: BF8903F7  s_waitcnt
+   24: DC6A0000 00060403  global_store_b32
+   26: BC7C0000  s_waitcnt_vscnt
+   27: BFB00000  s_endpgm
+kernel amr-copy16 (28 dwords):
+    0: F4080100 F8000000  s_load_b128
+    2: F40C0200 F8000010  s_load_b256
+    4: BF89FC07  s_waitcnt
+    5: 84108502  s_lshl_b32
+    6: 4A020010  v_add_nc_u32
+    7: D4490011 02001901  v_cmp_lt_u32
+    9: BE922011  s_and_saveexec_b32
+   10: BFA50010  s_cbranch_execz
+   11: 8013030B  s_add_u32
+   12: 96130D13  s_mul_i32
+   13: 80130A13  s_add_u32
+   14: 4A040213  v_add_nc_u32
+   15: 30040481  v_lshlrev_b32
+   16: 80140309  s_add_u32
+   17: 96140E14  s_mul_i32
+   18: 80140814  s_add_u32
+   19: 4A060214  v_add_nc_u32
+   20: 30060682  v_lshlrev_b32
+   21: DC4A0000 04040002  global_load_u16
+   23: BF8903F7  s_waitcnt
+   24: DC6A0000 00060403  global_store_b32
+   26: BC7C0000  s_waitcnt_vscnt
+   27: BFB00000  s_endpgm
+exec am-fill + am-copy (64 px): bad=0
+exec amr-copy32 (5x3 rect): bad=0
+grvrdna gfx11 k1: 857 dwords, 21 vgprs, 55 sgprs, decode bad 0
+grvrdna gfx11 k1 (37 lanes): bad=0
+grvrdna gfx11 k2: 81 dwords, 19 vgprs, 53 sgprs, decode bad 0
+grvrdna gfx11 k2 (37 lanes): bad=0
+grvrdna gfx11 k4: 45 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna gfx11 k4 (37 lanes): bad=0
+grvrdna gfx11 k5: 53 dwords, 17 vgprs, 53 sgprs, decode bad 0
+grvrdna gfx11 k5 (37 lanes): bad=0
+grvrdna gfx11 wide/fmin/fmax/fdiv64/clz/barrier/atomic (103 dwords): bad=0
+[exit 0]

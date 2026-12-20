@@ -269,22 +269,30 @@
   (defun amr-rect-copy-kernel (src-bits dst-bits)
     (let* ((src-shift (if (= src-bits 16) 1 2))
            (dst-shift (if (= dst-bits 16) 1 2))
-           (gfx12 (>= (rdna-gfx) 12))
-           (load-op (if gfx12
+           (gfx (rdna-gfx))
+           (gfx12 (>= gfx 12))
+           (gfx11 (= gfx 11))
+           (load-op (if (>= gfx 11)
                         (if (= src-bits 16) 'isa.rdna::global_load_u16 'isa.rdna::global_load_b32)
                         (if (= src-bits 16) 'isa.rdna::global_load_ushort 'isa.rdna::global_load_dword)))
-           (store-op (if gfx12
+           (store-op (if (>= gfx 11)
                          (if (= dst-bits 16) 'isa.rdna::global_store_b16 'isa.rdna::global_store_b32)
                          (if (= dst-bits 16) 'isa.rdna::global_store_short 'isa.rdna::global_store_dword)))
            (sadd-op (if gfx12 'isa.rdna::s_add_co_u32 'isa.rdna::s_add_u32))
            (head (append
-                  (if gfx12
-                      (append (am-enc 'isa.rdna::s_load_b128 :sdata 4 :sbase 0 :ioffset 0 :soffset +src-null+)
-                              (am-enc 'isa.rdna::s_load_b256 :sdata 8 :sbase 0 :ioffset 16 :soffset +src-null+)
-                              (am-enc 'isa.rdna::s_wait_kmcnt :simm16 0))
-                      (append (am-enc 'isa.rdna::s_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
-                              (am-enc 'isa.rdna::s_load_dwordx8 :sdata 8 :sbase 0 :offset 16 :soffset +src-null+)
-                              (am-enc 'isa.rdna::s_waitcnt :simm16 #xC07F)))
+                  (cond
+                    (gfx12
+                     (append (am-enc 'isa.rdna::s_load_b128 :sdata 4 :sbase 0 :ioffset 0 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_load_b256 :sdata 8 :sbase 0 :ioffset 16 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_wait_kmcnt :simm16 0)))
+                    (gfx11
+                     (append (am-enc 'isa.rdna::s_load_b128 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_load_b256 :sdata 8 :sbase 0 :offset 16 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 #xFC07)))
+                    (t
+                     (append (am-enc 'isa.rdna::s_load_dwordx4 :sdata 4 :sbase 0 :offset 0 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_load_dwordx8 :sdata 8 :sbase 0 :offset 16 :soffset +src-null+)
+                             (am-enc 'isa.rdna::s_waitcnt :simm16 #xC07F))))
                   (am-enc 'isa.rdna::s_lshl_b32 :sdst 16 :ssrc0 2 :ssrc1 (rdna-inline-operand 5))
                   (am-enc 'isa.rdna::v_add_nc_u32 :vdst 1 :src0 16 :vsrc1 0)
                   (amr-enc3 'isa.rdna::v_cmp_lt_u32 :vdst 17 :src0 (rdna-vgpr-operand 1) :src1 12)
@@ -306,7 +314,7 @@
                               (am-enc store-op :vaddr 3 :vsrc 4 :saddr 6 :ioffset 0)
                               (am-enc 'isa.rdna::s_wait_storecnt :simm16 0))
                       (append (am-enc load-op :vdst 4 :addr 2 :saddr 4 :offset 0)
-                              (am-enc 'isa.rdna::s_waitcnt :simm16 #x3F70)
+                              (am-enc 'isa.rdna::s_waitcnt :simm16 (if gfx11 #x03F7 #x3F70))
                               (am-enc store-op :addr 3 :data 4 :saddr 6 :offset 0)
                               (am-enc 'isa.rdna::s_waitcnt_vscnt :sdst +src-null+ :simm16 0)))))
            (br (am-enc 'isa.rdna::s_cbranch_execz :simm16 (length body)))

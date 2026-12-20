@@ -85,4 +85,28 @@
     "the inline constant of the 32-bit integer X (0-64, or -1 to -16 as FFFFFFFFh to FFFFFFF0h), or nil"
     (cond ((<= 0 x 64) (+ +src-zero+ x))
           ((<= #xFFFFFFF0 x #xFFFFFFFF) (+ 192 (- #x100000000 x)))
-          (t nil))))
+          (t nil)))
+
+  (defun rdna-gfx-sym (sym)
+    "resolve an RDNA 2 opcode symbol to its active-model ISA.RDNA symbol (RDNA 3/4 renames)"
+    (cond
+      ((and (>= (rdna-gfx) 12)
+            (case sym
+              (v_min_f32 'v_min_num_f32) (v_max_f32 'v_max_num_f32)
+              (v_min_f64 'v_min_num_f64) (v_max_f64 'v_max_num_f64)
+              (t nil))))
+      ((>= (rdna-gfx) 11)
+       (case sym
+         (s_andn2_b32         's_and_not1_b32)
+         (v_ffbh_u32          'v_clz_i32_u32)
+         (v_cvt_pkrtz_f16_f32 'v_cvt_pk_rtz_f16_f32)
+         (s_load_dwordx4      's_load_b128)
+         (s_load_dwordx8      's_load_b256)
+         (global_load_dword   'global_load_b32)
+         (global_load_dwordx4 'global_load_b128)
+         (global_store_dword  'global_store_b32)
+         (global_atomic_add   'global_atomic_add_u32)
+         (global_atomic_and   'global_atomic_and_b32)
+         (global_atomic_or    'global_atomic_or_b32)
+         (t sym)))
+      (t sym))))

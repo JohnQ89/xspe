@@ -75,10 +75,15 @@ foreach(a ${xspe_rdna_add})
 endforeach()
 list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/decode.lisp ${CMAKE_CURRENT_LIST_DIR}/encode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/elf.lisp ${CMAKE_CURRENT_LIST_DIR}/sem.lisp)
-# the table's semantics and what was not read of them (gen/sem-<table>.lisp, gen/unread-<table>.lisp)
+# the table's semantics and what was not read of them (gen/sem-<table>.lisp, gen/unread-<table>.lisp);
+# models whose guide has not been read yet (:rdna3, :rdna4) reuse RDNA 2's ALU semantics (same opcode names
+# with renames mapped by rdnaexec.lisp / grvrdna.lisp)
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/sem-${xspe_rdna_opcodes}.lisp)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/gen/sem-${xspe_rdna_opcodes}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/unread-${xspe_rdna_opcodes}.lisp)
+elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/sem-rdna2.lisp)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/gen/sem-rdna2.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gen/unread-rdna2.lisp)
 endif()
 list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/rdnaexec.lisp)
 # the host layer's family (src/isel/files.cmake): the scalar GPU hosts share the guest view of src/isel/host-gpu.lisp
