@@ -217,11 +217,17 @@
       ;; VA ops & flags
       ("AMDGPU_VA_OP_MAP" 1)
       ("AMDGPU_VA_OP_UNMAP" 2)
+      ("AMDGPU_VA_OP_REPLACE" 4)
       ("AMDGPU_VM_PAGE_READABLE" #x2)
       ("AMDGPU_VM_PAGE_WRITEABLE" #x4)
       ("AMDGPU_VM_PAGE_EXECUTABLE" #x8)
+      ("AMDGPU_VM_MTYPE_DEFAULT" #x0)
       ("AMDGPU_VM_MTYPE_NC" #x20)
+      ("AMDGPU_VM_MTYPE_WC" #x40)
+      ("AMDGPU_VM_MTYPE_CC" #x60)
       ("AMDGPU_VM_MTYPE_UC" #x80)
+      ("AMDGPU_VM_MTYPE_RW" #xA0)
+      ("AMDGPU_VM_PAGE_NOALLOC" #x200)
       ;; HW IP types
       ("AMDGPU_HW_IP_GFX" 0)
       ("AMDGPU_HW_IP_COMPUTE" 1)
@@ -248,6 +254,7 @@
       ;; families
       ("AMDGPU_FAMILY_NV" 143)
       ("AMDGPU_FAMILY_VGH" 144)
+      ("AMDGPU_FAMILY_GC_11_0_1" 148)
       ("AMDGPU_FAMILY_GC_10_3_6" 149)
       ("AMDGPU_FAMILY_GC_12_0_0" 152))
     "the DRM and amdgpu constants")

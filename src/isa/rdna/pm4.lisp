@@ -267,10 +267,13 @@
 
 ;; Graphics PM4 Type-3 opcodes (bit 1 of header = shader_type = 0 for graphics)
 (defconstant +pm4-clear-state+      #x12)
+(defconstant +pm4-cond-exec+        #x22)
 (defconstant +pm4-context-control+  #x28)
 (defconstant +pm4-draw-index-auto+  #x2D)
 (defconstant +pm4-num-instances+    #x2F)
 (defconstant +pm4-wait-reg-mem+     #x3C)
+(defconstant +pm4-indirect-buffer+  #x3F)
+(defconstant +pm4-copy-data+        #x40)
 (defconstant +pm4-dma-data+         #x50)
 (defconstant +pm4-set-context-reg+      #x69)
 (defconstant +pm4-set-uconfig-reg+      #x79)
@@ -562,6 +565,51 @@
   (rdna-ib-emit ib fence-val)
   (rdna-ib-emit ib #xFFFFFFFF)
   (rdna-ib-emit ib 4)
+  nil)
+
+(defun rdna-ib-wait-reg-mem-eq (ib va ref-val &optional (poll-interval 1))
+  "Compute-ring PKT3_WAIT_REG_MEM (mem_space=1, func=EQUAL=3) zero-ioctl userspace doorbell wait.
+   On GFX1103 (Phoenix), pairing WAIT_REG_MEM -> DISPATCH_DIRECT -> CS_PARTIAL_FLUSH ->
+   PKT3_WRITE_DATA (WR_CONFIRM=1) achieves 1.10 us shader RTT (avoid mid-ring PKT3_RELEASE_MEM
+   EOP packets inside tight doorbell loops, which incur an ~85 us MEC flush delay)."
+  (declare (type rdna-ib ib) (type u64 va) (type u32 ref-val poll-interval))
+  (rdna-ib-emit ib (rdna-pm4-hdr +pm4-wait-reg-mem+ 6))
+  (rdna-ib-emit ib #x00000013)
+  (rdna-ib-emit ib (ldb (byte 32 0) va))
+  (rdna-ib-emit ib (ldb (byte 32 32) va))
+  (rdna-ib-emit ib ref-val)
+  (rdna-ib-emit ib #xFFFFFFFF)
+  (rdna-ib-emit ib poll-interval)
+  nil)
+
+(defun rdna-ib-indirect-buffer (ib ib-va ib-dwords &optional (chain-p 1) (cache-policy 0) (gfx-p 0))
+  "Emit PKT3_INDIRECT_BUFFER (0x3F): dynamic IB chaining (CHAIN=1 on Compute MEC or GFX PFP,
+   or nested IB2 CHAIN=0 on GFX PFP ONLY — GFX1103 MEC hangs on CHAIN=0!).
+   CACHE-POLICY: 0=LRU, 1=STREAM, 2=NOA, 3=BYPASS."
+  (declare (type rdna-ib ib) (type u64 ib-va) (type u32 ib-dwords chain-p cache-policy gfx-p))
+  (let ((dw3 (logior (logand ib-dwords #xFFFFF)
+                     (ash (if (/= chain-p 0) 1 0) 20)
+                     (ash 1 23)
+                     (ash (logand cache-policy 3) 28))))
+    (declare (type u32 dw3))
+    (rdna-ib-emit ib (if (/= gfx-p 0)
+                         (rdna-pm4-gfx-hdr +pm4-indirect-buffer+ 3)
+                         (rdna-pm4-hdr +pm4-indirect-buffer+ 3)))
+    (rdna-ib-emit ib (logand (ldb (byte 32 0) ib-va) #xFFFFFFFC))
+    (rdna-ib-emit ib (ldb (byte 32 32) ib-va))
+    (rdna-ib-emit ib dw3))
+  nil)
+
+(defun rdna-ib-cond-exec (ib cond-va skip-dwords &optional (gfx-p 0))
+  "Emit PKT3_COND_EXEC (0x22) for graceful zero-hang userspace ring-trap exit/re-arm."
+  (declare (type rdna-ib ib) (type u64 cond-va) (type u32 skip-dwords gfx-p))
+  (rdna-ib-emit ib (if (/= gfx-p 0)
+                       (rdna-pm4-gfx-hdr +pm4-cond-exec+ 4)
+                       (rdna-pm4-hdr +pm4-cond-exec+ 4)))
+  (rdna-ib-emit ib (logand (ldb (byte 32 0) cond-va) #xFFFFFFFC))
+  (rdna-ib-emit ib (ldb (byte 32 32) cond-va))
+  (rdna-ib-emit ib 0)
+  (rdna-ib-emit ib skip-dwords)
   nil)
 
 (defun rdna-ib-dma-copy (ib src-va dst-va nbytes)

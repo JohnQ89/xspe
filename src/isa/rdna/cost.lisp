@@ -31,7 +31,131 @@
     "the units (core's COST-UNITS) of opcode OP (a name) under MODEL; nil when the model has no row for it, or
      no RDNA model is loaded"
     (and model
-         (cost-units (cost-class-entry model (intern (string-upcase (string op)) :keyword))))))
+         (cost-units (cost-class-entry model (intern (string-upcase (string op)) :keyword)))))
+
+  (defun rdna-cost-prop (key &optional (model *rdna-cost*) default)
+    "Read property KEY from RDNA cost model MODEL (default *RDNA-COST*)."
+    (let ((m (and model (find-cost-model model))))
+      (if m (getf (costm-props m) key default) default)))
+
+  (defun rdna-hazard-cycles (hazard &optional (model *rdna-cost*))
+    "Empirical pipeline hazard / dependency cycle cost for HAZARD key under MODEL, or nil."
+    (getf (rdna-cost-prop :hazards model) hazard))
+
+  (defun rdna-occupancy-cycles (pipe waves &optional (model *rdna-cost*))
+    "Empirical per-wave cycles/op for PIPE (:valu/:mul32/:trans/:fp64) at WAVES wave32/WGP under MODEL."
+    (let* ((row (assoc pipe (rdna-cost-prop :occupancy model)))
+           (ws (and row (getf (cdr row) :waves)))
+           (cs (and row (getf (cdr row) :cyc)))
+           (pos (and ws (position waves ws))))
+      (and pos (nth pos cs))))
+
+  (defun rdna-memory-prop (key &optional (model *rdna-cost*))
+    "Empirical memory-hierarchy / MTYPE / DRAM refresh metric KEY under MODEL, or nil."
+    (getf (rdna-cost-prop :memory model) key))
+
+  (defun rdna-pm4-ns (key &optional (model *rdna-cost*))
+    "Empirical compute-ring PM4 packet / bubble-reducer / DMA / doorbell latency KEY under MODEL, or nil."
+    (getf (rdna-cost-prop :pm4 model) key))
+
+  (defun rdna-kmd-submit-us (model &key (nbos 0) (warm-p t) (wait-mode :wait-cs))
+    "Estimate end-to-end Linux amdgpu compute submission RTT in microseconds under MODEL:
+       WAIT-MODE :doorbell (PKT3_WAIT_REG_MEM), :spin (AMDGPU_CS + GTT spin), or :wait-cs (AMDGPU_CS + WAIT_CS).
+       NBOS is the number of non-VM_ALWAYS_VALID BOs in AMDGPU_CHUNK_ID_BO_HANDLES (0 when VM_ALWAYS_VALID)."
+    (let ((kmd (rdna-cost-prop :kmd model))
+          (pm4 (rdna-cost-prop :pm4 model)))
+      (when (and kmd pm4)
+        (if (eq wait-mode :doorbell)
+            (/ (float (getf pm4 :doorbell-shader-ack-ns 1100) 1.0d0) 1000.0d0)
+            (let* ((base (cond ((not warm-p) (float (getf kmd :cold-cs-wait-rtt-us 140.6d0) 1.0d0))
+                               ((eq wait-mode :spin) (float (getf kmd :warm-cs-spin-rtt-us 20.9d0) 1.0d0))
+                               (t (float (getf kmd :warm-cs-wait-rtt-us 39.98d0) 1.0d0))))
+                   (bo-extra (if (> nbos 0)
+                                 (+ (float (getf kmd :cs-bo-chunk-setup-us 1.3d0) 1.0d0)
+                                    (* (float nbos 1.0d0) (float (getf kmd :cs-per-bo-us 0.68d0) 1.0d0)))
+                                 0.0d0)))
+              (+ base bo-extra))))))
+
+  (defun rdna-ib-amortized-ns (model batch-k &key (nbos 0) (warm-p t) (wait-mode :wait-cs) (sync-mode :nosync))
+    "Estimate amortized host wall time per dispatch in nanoseconds for BATCH-K dispatches in one IB under MODEL."
+    (let ((pm4 (rdna-cost-prop :pm4 model))
+          (kmd (rdna-cost-prop :kmd model))
+          (k (max 1 batch-k)))
+      (when (and pm4 kmd)
+        (let* ((sub-ns (* 1000.0d0 (rdna-kmd-submit-us model :nbos nbos :warm-p warm-p :wait-mode wait-mode)))
+               (per-disp (float (case sync-mode
+                                  (:naive (getf pm4 :dispatch-naive-clean-ns 694))
+                                  (:gl0   (getf pm4 :dispatch-shadow-gl0-ns 464))
+                                  (:cs-flush (getf pm4 :dispatch-shadow-csflush-ns 336))
+                                  (t (getf pm4 :dispatch-mec-floor-ns 120)))
+                                1.0d0))
+               ;; Past L2 IB footprint (> 4096 dispatches = 82 KiB), MEC fetch incurs ~1.3x L2 spill penalty.
+               (sweet-hi (getf kmd :ib-batch-sweet-hi 4096))
+               (eff-disp (if (> k sweet-hi) (* per-disp 1.30d0) per-disp)))
+          (+ (/ sub-ns (float k 1.0d0)) eff-disp)))))
+
+  (defun rdna-ring-trap-prop (key &optional (model *rdna-cost*))
+    "Empirical ring-scheduling, userspace ring-trap & MES per-queue reset metric KEY under MODEL."
+    (getf (rdna-cost-prop :ring-trap model) key))
+
+  (defun rdna-ib-sg-prop (key &optional (model *rdna-cost*))
+    "Empirical IB-packet cached GL2 scatter/gather metric KEY under MODEL."
+    (getf (rdna-cost-prop :ib-scatter-gather model) key))
+
+  (defun rdna-big-wave-cache-prop (key &optional (model *rdna-cost*))
+    "Empirical big-wave cache/uncached switching & GL2 shielding metric KEY under MODEL."
+    (getf (rdna-cost-prop :big-wave-cache model) key))
+
+  (defun rdna-select-scatter-gather (count elem-bytes &key (model *rdna-cost*) (ring :gfx) (pfp-overlap-p nil))
+    "Declaratively select the fastest cached scatter/gather mechanism on MODEL for COUNT scattered
+     elements of ELEM-BYTES each on RING (:gfx or :compute):
+       - :copy-data-pfp   PKT3_COPY_DATA (TC_L2->TC_L2, WRC=0, LRU) on GFX PFP/ME
+       - :dma-data-l2-gfx PKT3_DMA_DATA (SRC_L2->DST_L2, CP_SYNC=0, LRU) on GFX ME
+       - :dma-data-compute single contiguous PKT3_DMA_DATA on Compute MEC (N=1, >= 64B)
+       - :compute-shader  wave32 RDNA compute shader (SIMT memory parallelism across all CUs)."
+    (let ((sg (rdna-cost-prop :ib-scatter-gather model)))
+      (if (null sg)
+          :compute-shader
+          (let ((cd-max-n (getf sg :copy-data-max-count 4))
+                (cd-max-b (getf sg :copy-data-max-bytes 16))
+                (cd-ov-n  (getf sg :copy-data-pfp-overlap-max-count 64))
+                (dma-max-n (getf sg :gfx-dma-l2-max-count 4))
+                (dma-max-b (getf sg :gfx-dma-l2-max-bytes 4096))
+                (mec-syncs (getf sg :compute-dma-always-syncs t)))
+            (cond
+              ((eq ring :compute)
+               ;; MEC PKT3_DMA_DATA always syncs (~4.28 us/pkt floor): only profitable for single large copy.
+               (if (and (= count 1) (>= elem-bytes 4096) (not mec-syncs))
+                   :dma-data-compute
+                   :compute-shader))
+              ((and (<= elem-bytes cd-max-b)
+                    (or (<= count cd-max-n) (and pfp-overlap-p (<= count cd-ov-n))))
+               :copy-data-pfp)
+              ((and (<= count dma-max-n) (<= elem-bytes dma-max-b))
+               :dma-data-l2-gfx)
+              (t :compute-shader))))))
+
+  (defun rdna-select-big-wave-cache-policy (hot-kib stream-kib &key (model *rdna-cost*) (waves 256)
+                                                                    (dual-va-p t) (phase-transition-p nil))
+    "Declaratively select GL2$ cache policy for big-wave kernels under MODEL (etaniv71 doc 09):
+       - :all-cached         working set fits in GL2 or producer->consumer <= GL2 stays MTYPE_DEFAULT
+       - :dual-va-uc-stream  shield hot LUT in GL2 by routing stream to Dual-VA MTYPE_UC (0 ns switch,
+                             bypasses GL2 while preserving L0 coalescing; 1.75x-1.79x speedup)
+       - :isa-slc1-stream    fallback when Dual-VA is unavailable: tag stream ops slc=1 (1.58x speedup)
+       - :dual-va-transition 0 ns Dual-VA alias flip between uncached/cached phases (avoids +140 us
+                             AMDGPU_VA_OP_REPLACE split-CS penalty)."
+    (let* ((bw (rdna-cost-prop :big-wave-cache model))
+           (gl2-kib (if bw (getf bw :gl2-kib 2048) 2048))
+           (can-dual (and dual-va-p bw (getf bw :dual-va-alias-supported))))
+      (cond
+        ((and phase-transition-p can-dual (> (+ hot-kib stream-kib) gl2-kib))
+         :dual-va-transition)
+        ((and (> hot-kib 0)
+              (<= hot-kib gl2-kib)
+              (> (+ hot-kib stream-kib) gl2-kib)
+              (>= waves 16))
+         (if can-dual :dual-va-uc-stream :isa-slc1-stream))
+        (t :all-cached)))))
 
 (defmacro defrdnacost (name &key unit doc props rows)
   "Define the RDNA cost model NAME (header) and make it *RDNA-COST*"
@@ -115,3 +239,94 @@
              (:rdna-acquire-gl2        :cost 32  :domains (:color :depth :texture :shader :vertex :copy))
              (:rdna-release-host       :cost 30  :domains (:host))
              (:rdna-wait-for-idle      :cost 140 :domains (:all))))
+
+;;; Empirically calibrated AMD Radeon 780M (Phoenix, GFX1103, PCI 1002:15bf, GC 11.0, RDNA 3 APU)
+;;; pass-host models (etaniv71 docs/04-06). Scale: ~11 ns / unit (anchored to :rdna-acquire-gl0-shader
+;;; = 12 -> 135-137 ns).
+;;;   - :rdna-apu-phoenix   warm streaming AMDGPU_CS + WAIT_CS (:launch-cost 3600 = 40.0 us;
+;;;                         cold 2 ms GFXOFF wake is 12800 = 140.6 us, matching :rdna-apu's 14000).
+;;;   - :rdna-apu-doorbell  persistent PKT3_WAIT_REG_MEM userspace doorbell IB (:launch-cost 100
+;;;                         = 1.10 us via CS_PARTIAL_FLUSH + PKT3_WRITE_DATA ack, unlocking tiny
+;;;                         <100-item GPU offloads on unified-memory APUs).
+(define-pass-host :rdna-apu-phoenix
+  :architecture :imr
+  :engines ((:cpu      :memory :host :pass-capable nil
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :base-cost 20 :launch-cost 0 :per-item-cost 85
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :switch-cost 0 :async-with (:graphics :compute :copy))
+            (:graphics :memory :host :pass-capable t
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
+                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :switch-cost 18 :async-with (:cpu :compute :copy))
+            (:compute  :memory :host :pass-capable nil
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
+                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :switch-cost 12 :async-with (:cpu :graphics :copy))
+            (:copy     :memory :host :pass-capable nil
+                       :ops (:copy :fill :write-back)
+                       :base-cost 2 :launch-cost 1900 :per-item-cost 0
+                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
+  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
+              :tile-read nil :pixel-interlock 10)
+  :barriers ((:rdna-event-cs-flush     :cost 10    :domains (:shader))
+             (:rdna-dispatch-nosync    :cost 11    :domains (:shader))
+             (:rdna-acquire-gl0-tex    :cost 12    :domains (:texture))
+             (:rdna-acquire-gl0-vtx    :cost 12    :domains (:vertex))
+             (:rdna-acquire-gl0-shader :cost 12    :domains (:shader))
+             (:rdna-event-cb-flush     :cost 16    :domains (:color))
+             (:rdna-event-db-flush     :cost 16    :domains (:depth))
+             (:rdna-acquire-gl2        :cost 25    :domains (:color :depth :texture :shader :vertex :copy))
+             (:rdna-release-host       :cost 74    :domains (:host))
+             (:rdna-copy-data-pfp-l2   :cost 48    :domains (:copy))
+             (:rdna-dma-data-4k        :cost 80    :domains (:copy))
+             (:rdna-doorbell-launch    :cost 100   :domains (:host :shader))
+             (:rdna-dual-ring-handoff  :cost 175   :domains (:host :shader))
+             (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
+             (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
+             (:rdna-wait-for-idle      :cost 140   :domains (:all))
+             (:rdna-cs-spin-launch     :cost 1900  :domains (:host))
+             (:rdna-cs-wait-launch     :cost 3600  :domains (:host))
+             (:rdna-cs-cold-launch     :cost 12800 :domains (:host))))
+
+(define-pass-host :rdna-apu-doorbell
+  :architecture :imr
+  :engines ((:cpu      :memory :host :pass-capable nil
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :base-cost 20 :launch-cost 0 :per-item-cost 85
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :switch-cost 0 :async-with (:graphics :compute :copy))
+            (:graphics :memory :host :pass-capable t
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
+                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :switch-cost 18 :async-with (:cpu :compute :copy))
+            (:compute  :memory :host :pass-capable nil
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
+                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :switch-cost 12 :async-with (:cpu :graphics :copy))
+            (:copy     :memory :host :pass-capable nil
+                       :ops (:copy :fill :write-back)
+                       :base-cost 2 :launch-cost 80 :per-item-cost 0
+                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
+  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
+              :tile-read nil :pixel-interlock 10)
+  :barriers ((:rdna-event-cs-flush     :cost 10    :domains (:shader))
+             (:rdna-dispatch-nosync    :cost 11    :domains (:shader))
+             (:rdna-acquire-gl0-tex    :cost 12    :domains (:texture))
+             (:rdna-acquire-gl0-vtx    :cost 12    :domains (:vertex))
+             (:rdna-acquire-gl0-shader :cost 12    :domains (:shader))
+             (:rdna-event-cb-flush     :cost 16    :domains (:color))
+             (:rdna-event-db-flush     :cost 16    :domains (:depth))
+             (:rdna-acquire-gl2        :cost 25    :domains (:color :depth :texture :shader :vertex :copy))
+             (:rdna-release-host       :cost 74    :domains (:host))
+             (:rdna-copy-data-pfp-l2   :cost 48    :domains (:copy))
+             (:rdna-dma-data-4k        :cost 80    :domains (:copy))
+             (:rdna-doorbell-launch    :cost 100   :domains (:host :shader))
+             (:rdna-dual-ring-handoff  :cost 175   :domains (:host :shader))
+             (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
+             (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
+             (:rdna-wait-for-idle      :cost 140   :domains (:all))))

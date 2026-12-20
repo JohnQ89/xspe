@@ -27,6 +27,12 @@ list(TRANSFORM XSPE_RDNA_GFX1036 REPLACE "/model/gfx1033\\.lisp$" "/model/gfx103
 set(XSPE_RDNA_GFX1100 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1100.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
     ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp)
+# RDNA 3 APU (gfx1103, Phoenix / Radeon 780M): model, empirical cost model, KMD and PM4
+set(XSPE_RDNA_GFX1103 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1103.lisp ${rdna_src}/state.lisp
+    ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna3.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna3.lisp
+    ${rdna_src}/decode.lisp ${rdna_src}/encode.lisp
+    ${rdna_src}/cost.lisp ${rdna_src}/cost/amd/rdna3/phoenix.lisp
+    ${rdna_src}/kmd.lisp ${rdna_src}/sgpu.lisp ${rdna_src}/pm4.lisp)
 # RDNA 4 (gfx12): the table, decoder and encoder (no semantics are read for it yet)
 set(XSPE_RDNA_GFX1201 ${rdna_src}/package.lisp ${rdna_src}/model/gfx1201.lisp ${rdna_src}/state.lisp
     ${rdna_src}/defrdna.lisp ${rdna_src}/gen/fmt-rdna4.lisp ${rdna_src}/formats.lisp ${rdna_src}/gen/rdna4.lisp
@@ -73,6 +79,9 @@ endif()
 xspe_eval_test(rdna_rop ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/rop.lisp)
 # the cost model (cost.lisp, cost/amd/rdna2/navi22.lisp): each tile opcode's class and units
 xspe_eval_test(rdna_cost ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/cost.lisp)
+# Phoenix / Radeon 780M (gfx1103, RDNA 3 APU) empirical opcode, hazard, occupancy, memory, PM4, KMD & passplan model
+xspe_eval_test(rdna_cost_phoenix ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna3/phoenix.lisp
+    ${XSPE_RDNA_GFX1103} ${rdna_t}/cost_phoenix.lisp)
 # the encoder (encode.lisp): the instructions it writes, and a value its field cannot hold refused with both named
 xspe_eval_test(rdna_encode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encode.lisp)
 xspe_eval_test(rdna_encode_refuse ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encerr.lisp)

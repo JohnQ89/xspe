@@ -1,0 +1,13 @@
+model: rdna=phoenix-rdna spirv=phoenix fam=148 cus=12 wgps=6 boost=2730MHz rt=99810kHz
+opcodes: vopd=461 salu=763 valu=1005 pl16=1353 sfu=2110 mul32=2258 sbr=4511 xpipe=11229 fp64=13138 lds=14135 smem=20049 vmem=44110
+hazards: v2s=29.18 vcc=27.10 t2v=15.20 s2v=10.44 e2v=9.45 raw=(5.11 3.13 2.68 2.47) vgpr-bank=2.52/2.93
+occupancy: valu(4/8/16)=3.8/3.5/5.6 mul32(4/8)=6.7/9.7 trans(4/8)=6.3/9.2 fp64(4/8/16)=32.5/64.0/127.6
+memory: smem=49.2 l0-def=110.4 l0-nc=164.6 gl2=304.1 vram=444.9 gtt=627.0 4x-l0=32.7 trefi=3890/1960ns
+kmd-us: doorbell=1.10 spin=20.90 warm0=39.98 warm12=49.44 cold=140.60 | ib-ns(1/256/4096/16k)=40100.0/276.2/129.8/158.4
+passplan: 32-item=(cpu/cpu/graphics) 128-item=(cpu/graphics)
+pm4-ring-trap: wait-reg-mem=7dw(#xC0053C02) ib-chain1=4dw(#x30900040) cond-exec=5dw(#xC0032202)
+ring-trap: pingpong=1.93us gfx-ib2=3.40us cmp-ch1=4.93us mib16=7.49us strap=3609 reset=47.1/68.5ms
+ib-sg: 4x1=copy-data-pfp 64x1=dma-data-l2-gfx 64x16=compute-shader cmp=compute-shader gfx-l2=12.90us(vs mec=274.7us byp=27.57us) pfp-ov=1.88us
+big-wave: fit=all-cached dual=dual-va-uc-stream slc=isa-slc1-stream trans=dual-va-transition mixed(all/slc/dual)=1711.0/1081.8/975.2us
+phoenix cost ok
+[exit 0]

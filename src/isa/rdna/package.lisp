@@ -27,6 +27,10 @@
     #:*rocm-combinations* #:rocm-combination-roles #:rocm-rop-plan
     ;; the cost models (cost.lisp, cost/<vendor>/<family>/<chip>.lisp)
     #:defrdnacost #:*rdna-cost* #:rdna-op-cost-units
+    #:rdna-cost-prop #:rdna-hazard-cycles #:rdna-occupancy-cycles #:rdna-memory-prop
+    #:rdna-pm4-ns #:rdna-kmd-submit-us #:rdna-ib-amortized-ns
+    #:rdna-ring-trap-prop #:rdna-ib-sg-prop #:rdna-big-wave-cache-prop
+    #:rdna-select-scatter-gather #:rdna-select-big-wave-cache-policy
     ;; the code object ROCm loads (elf.lisp)
     #:rdna-code-object
     ;; semantics (sem.lisp, gen/sem-<table>.lisp)
@@ -53,7 +57,8 @@
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand
     #:rdna-ib #:make-rdna-ib #:rdna-ib-base #:rdna-ib-pos #:rdna-ib-reset #:rdna-ib-reset-at #:rdna-ib-emit #:rdna-ib-write-data32
-    #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-release-ts #:rdna-ib-pad
+    #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq
+    #:rdna-ib-indirect-buffer #:rdna-ib-cond-exec #:rdna-ib-pad
     #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode #:rdna-ib-dispatch-w32-2d #:rdna-ib-dispatch-w32-2d-nosync
     #:rdna-pm4-gfx-hdr #:rdna-ib-set-ctx #:rdna-ib-set-ctx2 #:rdna-ib-set-ctx4 #:rdna-ib-set-ctx-seq-hdr
     #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg-idx
