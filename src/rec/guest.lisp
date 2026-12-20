@@ -195,9 +195,10 @@
   "is there room in *rec-code* (up to *rec-code-limit*) and in the block's
    pool for one more instruction and then the block's end? The end: the
    dirty aliases stored, pc and npc, the count, the exit sequence (at most
-   *rec-nalias* + 16 forms of 15 bytes, 16 more for a table probe) and the pool, 16-aligned, with the
+   *rec-nalias* + 16 forms of 15 bytes, 2 more for the table probe's call where the block may end in one) and
+   the pool, 16-aligned, with the
    values and reads the next instruction may add"
-  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 16 *rec-link-probe*)))
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
               15 (* 16 (+ *rec-npool* +rec-pool-insn+))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
@@ -600,6 +601,7 @@
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
           (setq *rec-chain* ,(if chain '(if (= *rec-aot* 1) 0 1) 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
                 *rec-link-probe* ,(if (and chain probe (not local) (not (rec-i386-p))) 1 0)
+                *rec-probe-room* 0
                 *rec-link-ways* ,(if (and chain (not (rec-i386-p))) '(if (= *rec-aot* 1) 1 2) 1)
                 *rec-space-cold-on* ,(if (and local (not (rec-i386-p))) 1 0)
                 *rec-chain-guard* ,guard
@@ -648,6 +650,11 @@
                       ;; STOP-P (a guest's, of an address): no block holds the code there
                       ,@(when stop-p `((when (,stop-p ,(funcall at 'n)) (setq end t))))))))
             (rec-choose-hot)
+            ;; a block whose first pass ended at a branch may end in an exit with the table probe: room for its
+            ;; call, and its stub written while *rec-code* is free
+            (when (= *rec-link-probe* 1)
+              (setq *rec-probe-room* (if end 1 0))
+              (rec-probe-stub-ensure))
             ,@(when p-cwidth
                 `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                         ,p-slot ,p-now)))

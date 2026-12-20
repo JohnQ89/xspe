@@ -608,9 +608,11 @@
     (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
           *rec-chain-guard* -1 *rec-cell-per-inst* 0
           *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
+          *rec-probe-room* (if (and (= *rec-link-probe* 1) end) 1 0)
           *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
           *rec-prefix-exit* (if (rec-prefix-exit-p) 1 0) *rec-prefix-n* 0)
     (when (and (= *rec-prefix-exit* 1) (= *rec-chain* 1)) (rec-prefix-links pc))
+    (when (= *rec-link-probe* 1) (rec-probe-stub-ensure))
     (let ((entry (rec-emit-prologue)) (mask 0) (cell 0) (i 0))
       (declare (type u64 mask) (type u32 cell i))
       (setq at pc)

@@ -99,6 +99,7 @@
 ;;;   (host-rec-entries-at e)       of *rec-entry*'s
 ;;;   (host-rec-bytes-at b)         of *rec-len*'s or *rec-hook*'s
 ;;;   (host-code-base)              the host address of the code region's offset 0, where an entry is
+;;;   (host-code-stub buf len)      a stub's code put where it stays for the run -> its host address
 ;;;   (host-code-chain-probed)      of the exits the last run went through, those the probe took
 ;;;   (host-code-link-probe-set cell v)
 ;;;                                 the reference's: the exit of cell CELL probes (V 1) or not (0)
@@ -120,6 +121,12 @@
 
 (defhost host-code-base () u64
   0)
+
+;; (host-code-stub buf len): the LEN bytes of BUF copied to the stubs' memory, which no drop of blocks resets ->
+;; their host address. A Lisp runs no machine code: the reference keeps none, and says 1
+(defhost host-code-stub ((buf (simple-array (unsigned-byte 8) (65536))) (len u32)) u64
+  (declare (ignore buf len))
+  1)
 
 (defconstant +rec-counts+ 16 "counters host-rec-count-add keeps (the unix resolute's REC_COUNTS)")
 

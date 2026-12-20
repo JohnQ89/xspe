@@ -232,6 +232,7 @@ uint32_t CTIL_N(host_code_chain_native)(void);
 uint32_t CTIL_N(host_code_chain_probed)(void);
 void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v);
 uint64_t CTIL_N(host_code_base)(void);
+uint64_t CTIL_N(host_code_stub)(const uint8_t *buf, uint32_t len);
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen);
 uint32_t CTIL_N(host_rec_pending_cell)(void);
 uint64_t CTIL_N(host_rec_pending_pc)(void);

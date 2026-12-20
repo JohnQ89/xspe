@@ -3814,6 +3814,28 @@ static void code_map(void)
 	code_base = (uint8_t *)p;
 }
 
+/* the stubs blocks call (src/rec/hosts.lisp, the table probe's): one small memory, written once per process under
+ * the translation lock and never reset */
+#define CODE_STUB_SIZE ((size_t)4096)
+static uint8_t *stub_base;
+static size_t stub_used;
+
+uint64_t CTIL_N(host_code_stub)(const uint8_t *buf, uint32_t len)
+{
+	size_t at = (stub_used + 15u) & ~(size_t)15u;
+	if (!stub_base) {
+		stub_base = (uint8_t *)VirtualAlloc(NULL, CODE_STUB_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+		if (!stub_base)
+			CTIL_N(trap)("VirtualAlloc of the code stubs failed", "host_code_stub");
+	}
+	if (at + len > CODE_STUB_SIZE)
+		CTIL_N(trap)("the code stubs are full", "host_code_stub");
+	memcpy(stub_base + at, buf, len);
+	FlushInstructionCache(GetCurrentProcess(), stub_base + at, len);
+	stub_used = at + len;
+	return (uint64_t)(uintptr_t)(stub_base + at);
+}
+
 /* the host address of the region's offset 0 (src/rec/hosts.lisp, the table probe): mapped on the first ask */
 uint64_t CTIL_N(host_code_base)(void)
 {

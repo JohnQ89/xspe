@@ -197,6 +197,18 @@
 (defparameter *rec-link-probe* 0
   "1: the guest's linked exits whose next pc a native branch wrote probe block.lisp's table when their cells name
    other blocks (DEFINE-REC-GUEST :probe; the table probe, hosts.lisp), on a host whose link writes one")
+(declaim (type u8 *rec-probe-room*) (type u64 *rec-probe-stub*))
+(defparameter *rec-probe-room* 0
+  "1: the block being written may end in an exit with the table probe (its first pass ended at a branch, in a guest
+   that probes): REC-ROOM-P keeps room for the probe's call")
+(defparameter *rec-probe-stub* 0 "the host address of the table probe's stub, 0 before it is written (emitx86.lisp)")
+
+(declaim (notinline rec-probe-stub-ensure))
+(defun rec-probe-stub-ensure ()
+  "the table probe's stub written, once per run, before a block that may call it (a host that writes one redefines
+   it: emitx86.lisp); *rec-code* is free here"
+  nil)
+
 (declaim (type u8 *rec-exit-varies*))
 (defparameter *rec-exit-varies* 0
   "1: the normal end being written leaves a pc its block computed (a native branch wrote npc, or the guest's glue

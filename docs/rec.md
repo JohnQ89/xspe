@@ -751,18 +751,25 @@ the Switch returned for every target but its first two. A guest that
 declares `:probe t` (with `:chain t`, on block.lisp's address table:
 `define-rec-guest`; a hook guest's glue redefines `rec-link-probe-p`) has
 each such exit look the pc up in the table itself where its last way names
-another block (x86-64, `rec-emit-link-probe` in emitx86.lisp):
+another block. The lookup is one stub for the run, a leaf in a small memory
+that no drop of blocks resets (`host-code-stub`; written once, before the
+first block that may call it: `rec-probe-stub-ensure`), and the exit calls
+it (x86-64, emitx86.lisp):
 
 ```
-        r8 = pc + 1; rax = rec-home(pc)              the key's tag, its home slot
+exit:   rax = stub; call rax                         21 bytes at the exit
+        if rax != 0, jmp hit                         on as a cell's hit, its own pops
+        record the cell; return                      as before
+
+stub:   r8 = pc + 1; rax = rec-home(pc)              the key's tag, its home slot
 loop:   rsi = tags[rax]; if rsi == r8, found
         if rsi == 0, miss                            no block: the run loop translates
         rax = (rax + 1) & mask; jmp loop             past other keys and tombstones
 found:  if hook[rax] != 0, miss                      a hook is the run loop's
         if len[rax] - 1 >= left, miss                no instruction, or it does not fit
         rax = code base + entry[rax]; probed += 1
-        jmp hit                                      on as a cell's hit
-miss:   record the cell; return                      as before
+        ret
+miss:   rax = 0; ret
 ```
 
 A hit is exactly the run loop's lookup: the same key (the pc: a guest with
@@ -774,9 +781,11 @@ block of before. Nothing is cached at the exit: there is no generation to
 compare. A tag is written after the block's other fields, and x86-64 keeps
 the order of loads. An empty way, a short budget, the guard byte and the
 guest's own link guard return as before, so the run loop still fills the
-cells, which stay the fast way. The probe takes about 190 bytes per exit
-whose pc its block computed (`*rec-exit-varies*`: a native branch wrote
-npc, or the glue wrote the pc). The chain record counts its hits (u32 at
+cells, which stay the fast way. Only an exit whose pc its block computed
+(`*rec-exit-varies*`: a native branch wrote npc, or the glue wrote the pc)
+calls the stub, and only a block whose first pass ended at a branch keeps
+room for the call (`*rec-probe-room*`), so other blocks keep their size.
+The chain record counts its hits (u32 at
 36), the run loop adds them to `rec-probed`, and the reference
 (`rec-reference-probe`) follows the same rule, marked per cell
 (`host-code-link-probe-set`).

@@ -851,9 +851,11 @@
 ;; table as REC-SLOT does (its home, REC-HOME, then a slot after the other, past other keys and tombstones, to its tag
 ;; or an empty slot) and goes on into the block it finds as a cell's hit does, where the run loop would: no hook at
 ;; its start, one instruction at least and no more than is left of the budget. A tag is written after the block's
-;; other fields (host-rec-tag-set), and x86-64 keeps the order of loads, so a tag read here vouches for them. The
-;; probe takes RAX, RSI, RDI and R8, as the exit's own code does, keeps RCX (the chain record) and RDX (the cell
-;; the run loop fills where it misses), and counts its hits in the chain record (u32 at 36).
+;; other fields (host-rec-tag-set), and x86-64 keeps the order of loads, so a tag read here vouches for them.
+;; The lookup is one stub for the run (REC-PROBE-STUB-ENSURE, in the stubs' memory no drop resets: host-code-stub),
+;; a leaf the exit calls: the guest's pc from the context, RCX the chain record -> RAX the block's entry, counted in
+;; the chain record (u32 at 36), or 0. It takes RAX, RSI, RDI and R8, as the exit's own code does, and keeps RCX and
+;; RDX (the cell the run loop fills where it misses). The exit goes on itself, as its pops are its own.
 
 (defmacro rec-probe-regs-check ()
   "build time: the registers the probe takes hold neither the context nor the membase"
@@ -862,11 +864,10 @@
       (error "rec-emit-link-probe: the context or membase is in ~S, which the table probe takes" bases))
     nil))
 
-(defun rec-emit-link-probe (hit)
-  "the table probe of a linked exit (x86-64; above), HIT where a block's entry in RAX goes on: falls through
-   where no block may follow"
-  (declare (type u32 hit))
+(defun rec-probe-stub-write ()
+  "the table probe's stub (above) in *rec-code* from 0 -> its length"
   (rec-probe-regs-check)
+  (setq *rec-pos* 0)
   (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
     (declare (type u32 loop found empty hooked unfit))
     ;; r8: the key, the guest's pc; rax: its home slot
@@ -903,16 +904,37 @@
     (rec-x86-at (rec-form cmp.r32.r/m32) 6 1 4 0)
     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
     (setq unfit *rec-pos*)
-    ;; rax: its entry's host address; counted, and on as a cell's hit
+    ;; rax: its entry's host address, counted
     (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-entries-at *rec-entry*))
     (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
     (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-code-base))
     (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
     (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
-    (rec-emit-jmp hit)
+    (rec-x86 (rec-glue :return) 0 0 0 0)
+    ;; none: rax 0
     (rec-patch-rel32 empty)
     (rec-patch-rel32 hooked)
-    (rec-patch-rel32 unfit))
+    (rec-patch-rel32 unfit)
+    (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+    (rec-x86 (rec-glue :return) 0 0 0 0))
+  *rec-pos*)
+
+(defun rec-probe-stub-ensure ()
+  "the table probe's stub written once per run (x86-64; *rec-code* free, the translation lock held)"
+  (rec-host-case
+    :x86-64 ((when (= *rec-probe-stub* 0)
+               (setq *rec-probe-stub* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0)))
+    :i386 (nil))
+  nil)
+
+(defun rec-emit-link-probe (hit)
+  "the table probe of a linked exit (x86-64; above): its stub called, and on as a cell's hit (HIT, the entry in RAX)
+   where it found a block; falls through where none may follow"
+  (declare (type u32 hit))
+  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-probe-stub*)
+  (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+  (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+  (rec-x86 (rec-form jne.rel32) 0 0 0 (wrap 32 (- hit (+ *rec-pos* 6))))
   nil)
 
 ;; An exit to a known pc (guest.lisp's guarded call: the target a devirtualised call goes to) has a cell of its own,

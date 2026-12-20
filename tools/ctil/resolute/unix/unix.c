@@ -4994,6 +4994,38 @@ static void code_map(void)
 	code_base = rx;
 }
 
+/* the stubs blocks call (src/rec/hosts.lisp, the table probe's): one small memory mapped twice as the region is,
+ * written once per process under the translation lock and never reset, so a stub outlives every drop of blocks */
+#define CODE_STUB_SIZE ((size_t)4096)
+static uint8_t *stub_view, *stub_base;
+static size_t stub_used;
+
+uint64_t CTIL_N(host_code_stub)(const uint8_t *buf, uint32_t len)
+{
+	size_t at = (stub_used + 15u) & ~(size_t)15u;
+	if (!stub_base) {
+		int fd = anon_fd("xspe-stub");
+		void *rw, *rx;
+		if (fd < 0)
+			CTIL_N(trap)("memfd_create of the code stubs failed", "host_code_stub");
+		if (ftruncate(fd, (off_t)CODE_STUB_SIZE) != 0)
+			CTIL_N(trap)("ftruncate of the code stubs failed", "host_code_stub");
+		rw = mmap(NULL, CODE_STUB_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		rx = mmap(NULL, CODE_STUB_SIZE, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+		if (rw == MAP_FAILED || rx == MAP_FAILED)
+			CTIL_N(trap)("mmap of the code stubs failed", "host_code_stub");
+		close(fd);
+		stub_view = rw;
+		stub_base = rx;
+	}
+	if (at + len > CODE_STUB_SIZE)
+		CTIL_N(trap)("the code stubs are full", "host_code_stub");
+	memcpy(stub_view + at, buf, len);
+	host_icache_flush(stub_base + at, stub_base + at + len);
+	stub_used = at + len;
+	return (uint64_t)(uintptr_t)(stub_base + at);
+}
+
 /* the host address of the region's offset 0, where code runs (src/rec/hosts.lisp, the table probe): mapped on the
  * first ask, before any block is committed, and never moved */
 uint64_t CTIL_N(host_code_base)(void)
