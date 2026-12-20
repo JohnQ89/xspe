@@ -37,8 +37,28 @@
   (let ((n (if (and (consp name) (eq (car name) 'quote)) (second name) name)))
     (x86f-index (or (x86-form-named n) (error "unknown x86 form ~S" n)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun x86-form-limits (form)
+    "Inclusive register maxima in three bytes, then the permitted r/m modes.
+     An absent operand takes only zero, including a fixed ModRM.reg digit."
+    (let* ((e (x86f-enc form))
+           (modrm (x86e modrm e))
+           (rm (and (/= modrm 0) (< (x86e extra e) 256))))
+      (flet ((limit (cls) (if (= cls 0) 0 (- (x86-room cls e 0) 1))))
+        (logior (if (= modrm 9) (limit (x86e regcls e)) 0)
+                (if (or rm (= (x86e plusr e) 1)) (ash (limit (x86e rmcls e)) 8) 0)
+                (if (or (= (x86e vex e) 1) (= (x86e evex e) 1)) (ash (limit (x86e vvvvcls e)) 16) 0)
+                (if (= (x86e rmmem e) 0) (ash 1 24) 0)
+                (if (and rm (= (x86e plusr e) 0) (= (x86e rmreg e) 0)) (ash 1 25) 0))))))
+
 (defmacro define-x86-tables ()
-  '(define-x86-mode-tables x86-form-list *x86-enc* *x86-names* *x86-name-at* +x86-forms+))
+  (let ((forms (x86-form-list)))
+    `(progn
+       (define-x86-mode-tables x86-form-list *x86-enc* *x86-names* *x86-name-at* +x86-forms+)
+       (declaim (type (simple-array (unsigned-byte 32) (,(length forms))) *x86-limits*))
+       (defparameter *x86-limits*
+         (make-array ,(length forms) :element-type '(unsigned-byte 32)
+                                    :initial-contents ',(mapcar #'x86-form-limits forms))))))
 
 (defstruct (x86-insn (:conc-name x86i-))
   (form 0 :type (signed-byte 32))
@@ -118,6 +138,22 @@
 (defun x86-byte-reg-p (e n)
   (and (= (x86e byte e) 1) (>= n 4) (< n 8)))
 
+(defun x86-fits-p (who form reg rm vvvv imm base index scale disp)
+  "Common valid operands for a known form. Leave unusual immediates and
+   all refusals to the full check, which reports the first offending field."
+  (declare (type u8 who reg rm vvvv base index scale) (type u32 form) (type u64 imm) (type (signed-byte 64) disp))
+  (let ((limits (aref *x86-limits* form)) (e (aref *x86-enc* form)))
+    (declare (type u32 limits) (type u64 e))
+    (and (<= reg (ldb (byte 8 0) limits))
+         (<= vvvv (ldb (byte 8 16) limits))
+         (if (= who 0)
+             (and (logbitp 24 limits) (<= rm (ldb (byte 8 8) limits)))
+             (and (= who 1) (logbitp 25 limits) (<= base 16) (<= index 16) (/= index 4)
+                  (or (= scale 1) (= scale 2) (= scale 4) (= scale 8))
+                  (>= disp -2147483648) (<= disp 2147483647)))
+         (or (= imm 0)
+             (and (= (x86e imm2 e) 0) (= (x86e is4 e) 0) (x86-imm-fits-p imm (x86e imm e)))))))
+
 (defun x86-check (who form reg rm vvvv imm base index scale disp)
   "x86-emit's and x86-emit-mem's values (WHO 0 or 1) for FORM: the run stops on one the form cannot hold, said"
   (declare (type u8 who reg rm vvvv base index scale) (type u32 form) (type u64 imm) (type (signed-byte 64) disp))
@@ -126,7 +162,8 @@
              (host-write-string " is no form (0 to ") (host-write-udec (- +x86-forms+ 1)) (host-write-string ")")
              (host-newline)
              (x86-unfit-stop))
-      (when (x86-unfit-p who (aref *x86-enc* form) reg rm vvvv imm base index scale disp)
+      (when (and (not (x86-fits-p who form reg rm vvvv imm base index scale disp))
+                 (x86-unfit-p who (aref *x86-enc* form) reg rm vvvv imm base index scale disp))
         (x86-say-name *x86-names* *x86-name-at* form)
         (host-newline)
         (x86-unfit-stop)))

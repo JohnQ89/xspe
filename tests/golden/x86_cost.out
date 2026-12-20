@@ -28,7 +28,7 @@ vpmaskmovd.m128.xmm.xmm vmaskst x: lat 1 rtp 6 uops 3 [p0 p4 p5 p7] g units 6001
 movbe.m64.r64 store x: lat 1 rtp 1 uops 1 [p4] g units 1001
 cpuid unpriced x: lat 20 rtp 15 uops 20 [p0 p1 p5 p6] g units 15020
 movsd unpriced x: lat 20 rtp 15 uops 20 [p0 p1 p5 p6] g units 15020
-coverage: 2098 of 2613 forms priced, 2096 of 2538 with semantics; 41 priced but lacking in x86v4
+coverage: 2100 of 2615 forms priced, 2098 of 2540 with semantics; 41 priced but lacking in x86v4
 alu: 228 forms, 31 mnemonics, added: bswap bt btc btr bts cbw cdq cdqe clc cmc cqo cwd cwde movsx movsxd movzx nop stc xchg
 lea: 3 forms, 1 mnemonics
 shift: 48 forms, 6 mnemonics, added: sal
@@ -60,11 +60,11 @@ lfence: 1 forms, 1 mnemonics
 ldmxcsr: 2 forms, 2 mnemonics, added: ldmxcsr vldmxcsr
 stmxcsr: 2 forms, 2 mnemonics, added: stmxcsr vstmxcsr
 valu: 151 forms, 68 mnemonics, added: andnpd andnps andpd andps movapd movaps movdqa movdqu movq movupd movups orpd orps vandnpd vandnps vandpd vandps vmovapd vmovaps vmovdqa vmovdqa32 vmovdqa64 vmovdqu vmovdqu16 vmovdqu32 vmovdqu64 vmovdqu8 vmovq vmovupd vmovups vorpd vorps vpord vporq vxorpd vxorps xorpd xorps
-valu01: 133 forms, 74 mnemonics, added: psubsb psubsw psubusb psubusw vpsubsb vpsubsw vpsubusb vpsubusw
+valu01: 134 forms, 74 mnemonics, added: psubsb psubsw psubusb psubusw vpsubsb vpsubsw vpsubusb vpsubusw
 vshift: 73 forms, 45 mnemonics, added: vprold vprolq vprolvd vprolvq vprord vprorq vprorvd vprorvq vpshldd vpshldq vpshldvd vpshldvq vpshldvw vpshldw vpshrdd vpshrdq vpshrdvd vpshrdvq vpshrdvw vpshrdw
 vshiftx: 32 forms, 16 mnemonics
 vshuf: 178 forms, 78 mnemonics, added: movddup movhpd movhps movlhps movlpd movlps movsd movshdup movsldup movss pshufhw psrldq shufpd unpckhpd unpckhps unpcklpd vmovddup vmovhpd vmovhps vmovlhps vmovlpd vmovlps vmovsd vmovshdup vmovsldup vmovss vpermilpd vpermilps vpshufhw vpsrldq vshufpd vunpckhpd vunpckhps vunpcklpd
-vperm: 50 forms, 31 mnemonics, added: vbroadcastf128 vbroadcasti128 vbroadcasti32x4 vbroadcastsd vbroadcastss vextractf128 vextractf32x4 vextracti32x4 vextracti64x2 vextracti64x4 vinsertf128 vinsertf32x4 vinserti32x4 vinserti64x2 vinserti64x4 vperm2f128 vpermi2b vpermpd vpermps
+vperm: 51 forms, 31 mnemonics, added: vbroadcastf128 vbroadcasti128 vbroadcasti32x4 vbroadcastsd vbroadcastss vextractf128 vextractf32x4 vextracti32x4 vextracti64x2 vextracti64x4 vinsertf128 vinsertf32x4 vinserti32x4 vinserti64x2 vinserti64x4 vperm2f128 vpermi2b vpermpd vpermps
 vblend: 8 forms, 5 mnemonics
 vblendv: 9 forms, 6 mnemonics
 vmul: 34 forms, 16 mnemonics

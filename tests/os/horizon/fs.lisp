@@ -66,6 +66,21 @@
 (os.horizon.kernel::vm-change #x06000000 #x500000 7 os.horizon.kernel::ms-normal os.horizon.kernel::perm-rw 0 0)
 (ipc-reset)
 (stage-reset)
+
+;; Exercise each wide-store alignment, partial words and untouched guards.
+(let* ((top *stage-top*) (src (stage-alloc 40)))
+  (dotimes (i 40) (mem-write 8 (+ src i) (+ 1 i)))
+  (dotimes (offset 8)
+    (dotimes (n 25)
+      (let ((dst (+ +img+ 8 offset)))
+        (dotimes (i (+ n 2)) (ww8 (+ dst i -1) 255))
+        (os.horizon.fs::copy-to-wide (+ src 3) dst n)
+        (unless (and (= (wr8 (- dst 1)) 255) (= (wr8 (+ dst n)) 255))
+          (error "copy crossed a guard at offset ~D length ~D" offset n))
+        (dotimes (i n)
+          (unless (= (wr8 (+ dst i)) (+ 4 i)) (error "copy mismatch at ~D" i))))))
+  (setq *stage-top* top))
+
 (setq *thr-current* 0)
 (setq os.horizon:*npdm-title* #x01000000000AB000)
 (os.horizon.fs:ref-nx-fs-reset)

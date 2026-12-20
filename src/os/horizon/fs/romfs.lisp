@@ -211,7 +211,19 @@
 (defun copy-to-wide (src dst n)
   "N bytes of the flat space at SRC to the wide space at DST"
   (declare (type u32 src) (type u64 dst n))
-  (dotimes (i n) (ww8 (+ dst i) (mem-read 8 (+ src i)))))
+  ;; Align the wide stores so no word straddles the address-space wrap.
+  ;; Both spaces use the same byte order here, including on a big-endian host.
+  (let ((i 0))
+    (declare (type u64 i))
+    (loop while (and (< i n) (/= (logand (+ dst i) 7) 0)) do
+      (ww8 (+ dst i) (mem-read 8 (+ src i)))
+      (setq i (+ i 1)))
+    (loop while (>= (- n i) 8) do
+      (ww64 (+ dst i) (mem-read 64 (+ src i) :le))
+      (setq i (+ i 8)))
+    (loop while (< i n) do
+      (ww8 (+ dst i) (mem-read 8 (+ src i)))
+      (setq i (+ i 1)))))
 
 (defun zero-wide (dst n)
   (declare (type u64 dst n))

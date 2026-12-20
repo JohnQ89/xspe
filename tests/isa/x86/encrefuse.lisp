@@ -13,6 +13,8 @@
 ;; (refuses who form reg rm vvvv imm base index scale disp): said, the form's name after
 (defmacro refuses (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1) (disp 0))
   `(let ((i (x86-form-index ,form)))
+     (when (x86-fits-p ,who i ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)
+       (setq *wrong* (+ *wrong* 1)))
      (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)
          (progn (x86-say-name *x86-names* *x86-name-at* i) (host-newline) (setq *refused* (+ *refused* 1)))
          (progn (format t "NOT REFUSED: ~(~A~)~%" ',form) (setq *wrong* (+ *wrong* 1))))))
@@ -20,6 +22,10 @@
 ;; (takes who form ...): emitted, nothing said
 (defmacro takes (who form reg rm vvvv imm &optional (base 0) (index 16) (scale 1) (disp 0))
   `(let ((i (x86-form-index ,form)))
+     ;; Dual immediates and a fourth vector operand use the diagnostic path.
+     (when (and (= (x86e imm2 (aref *x86-enc* i)) 0) (= (x86e is4 (aref *x86-enc* i)) 0)
+                (not (x86-fits-p ,who i ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)))
+       (setq *wrong* (+ *wrong* 1)))
      (if (x86-unfit-p ,who (aref *x86-enc* i) ,reg ,rm ,vvvv ,imm ,base ,index ,scale ,disp)
          (progn (format t "~(~A~) REFUSED, which it holds~%" ',form) (setq *wrong* (+ *wrong* 1)))
          (progn (if (= ,who 0)
