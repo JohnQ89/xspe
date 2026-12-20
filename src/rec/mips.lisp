@@ -939,17 +939,11 @@
 
 ;;; ---- the state --------------------------------------------------------------------------------
 
-;; a guest GPR's offset: on IA-32, whose map holds a register as two halves
-;; (:gprs 64), G 32-63 is the high word of register G - 32's slot (the low
-;; word first: the state is the host's order); on x86-64 G is below 32 (the
-;; R3000A's 32 bits are its slot's low word)
-(defun rec-gpr-off (g)
-  "the offset of guest GPR (or GPR half) G in the state"
-  (declare (type u16 g))
-  (if (< g 32)
-      (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 g))
-      (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 (- g 32)) 4)))
-(defun rec-fpr-off (f) (declare (type u8 f)) (+ (slot-offset isa.mips::mips isa.mips::gpr) (* 8 f)))
+;; a guest GPR's offset is emit.lisp's REC-GPR-OFF, from the context MIPS-REC-CONTEXT gives: G below 32 is
+;; register G's 8-byte slot; on IA-32, whose map holds a register as two halves (:gprs 64, :gpr-bits 32), G 32-63
+;; is the high word of register G - 32's slot (the low word first: the state is the host's order). A guest file
+;; does not define it again: a kit with more than one guest (the PS2's EE and VU1) would take that layout for
+;; every guest (VU1's VI written into VF)
 (defmacro define-mips-control-offsets ()
   (let* ((c (find-control 'isa.mips::mips)) (ld (getf c :load-delay)))
     `(progn
@@ -1071,6 +1065,10 @@
     (let* ((m (or (cdr (assoc map *rec-regmaps*)) (error "no register map ~S for a MIPS guest" map)))
            (aliases (guest-regmap-numbers map :gpr-alias)))
       `((setq *rec-gprs* ,(or (second (assoc :gprs m)) 32)
+              *rec-gpr-count* 32
+              *rec-gpr-stride* 8
+              *rec-gpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
+              *rec-fpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
               *rec-gprs-held* ,(or (second (assoc :held m)) (min (or (second (assoc :gprs m)) 32) 64))
               *rec-gpr-bytes* ,(floor (or (second (assoc :gpr-bits m)) 64) 8)
               *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 64) 8)

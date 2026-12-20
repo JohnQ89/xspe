@@ -144,12 +144,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # each part a fixture (vuplans.lisp): one process searching, sampling and proving them all ran out of conses
     set(rec_vu1_search_lisp ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_VU} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_VUX86} ${CMAKE_CURRENT_LIST_DIR}/vuplans.lisp)
-    set(rec_vu1_x86_lisp ${rec_vu1_search_lisp} ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
+    # the EE's MIPS glue beside VU1, as in the PS2's kit (the PS2's build, eeps2.lisp, whose CPU mips.lisp runs;
+    # its isel pair; idiom.lisp and mips.lisp below): a guest file that took a shared function of emit.lisp for
+    # its own layout once wrote VU1's VI into VF
+    set(rec_vu1_x86_lisp ${rec_vu1_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_ISEL_MIPSX86}
+        ${PROJECT_SOURCE_DIR}/src/isel/recplans.lisp)
     foreach(f package regmap)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    xspe_rec_auto_regmap(rec_vu1_x86_lisp "${rec_auto_gen}" mips x86)
     xspe_rec_machine_auto_regmap(rec_vu1_x86_lisp "${rec_auto_gen}" ps2 x86)
-    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest vu)
+    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest idiom mips vu)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_vu1_x86

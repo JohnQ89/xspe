@@ -87,12 +87,26 @@
       (push (list +lnop+ +unop+) pairs)
       (let ((words nil))
         (dolist (p (reverse pairs)) (push (logior (first p) (ash (second p) 32)) words))
-        (nreverse words)))))
+        (nreverse words))))
 
-(defconstant +nprogs+ 40)
+  (defun vu-link-call-program ()
+    "a BAL back (it writes vi15, the link) whose delay slot is an XTOP (a DEFCALL whose result is vi2), then
+     pairs past it: the link, the call's result and the branch's goal must all land in VI as the interpreter
+     has them (a kit with the MIPS glue once wrote VU1's VI at the MIPS GPRs' offsets, in VF)"
+    (mapcar (lambda (p) (logior (first p) (ash (second p) 32)))
+            (list (list (logior (ash #x20 25) 3) +unop+)                                  ; b to the 5th pair
+                  (list +lnop+ +unop+)                                                  ; its slot
+                  (list (logior (ash 8 25) (ash 4 16) 5) (logior +unop+ (ash 1 30)))    ; iaddiu vi4, vi0, 5; E
+                  (list (logior (ash 8 25) (ash 5 16) 9) +unop+)                        ; iaddiu vi5, vi0, 9: last
+                  (list (logior (ash #x21 25) (ash 15 16) (ldb (byte 11 0) -3)) +unop+) ; bal vi15 back to the 3rd
+                  (list (logior (ash #x40 25) (ash 2 16) (ash #x1A 6) #x3C) +unop+)     ; xtop vi2 (its slot)
+                  (list (logior (ash 8 25) (ash 3 16) 7) +unop+)                        ; iaddiu vi3, vi0, 7: skipped
+                  (list +lnop+ +unop+)))))
+
+(defconstant +nprogs+ 41 "40 random programs and the link's below")
 
 (defmacro define-vu-programs ()
-  (let* ((progs (loop repeat +nprogs+ collect (vu-program)))
+  (let* ((progs (append (loop repeat (- +nprogs+ 1) collect (vu-program)) (list (vu-link-call-program))))
          (all (apply #'append progs)))
     `(progn
        (declaim (type (simple-array u64 (,(length all))) *prog-words*)
