@@ -8,5 +8,5 @@ a*b = b*a at 6 bits: unsat, the solver; the solver without the memo unsat, count
 35 as a product of two 6-bit factors: sat, the solver; the solver without the memo sat, counts the same
 the same, numbered otherwise: sat, the solver; the solver without the memo sat, counts the same
 keys: a*b = b*a at 5 bits equal numbered otherwise, differ to it at 4 bits; satcore's hash and size agree
-A64 -> x86-64, 4 instructions: 3 with a plan, 1 refused; with the memo on (18 answers from it), the plans and refusals are the same; on again (20 answers from it), the same
+A64 -> x86-64, 4 instructions: 4 with a plan, 0 refused; with the memo on (0 answers from it), the plans and refusals are the same; on again (0 answers from it), the same
 [exit 0]

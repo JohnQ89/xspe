@@ -510,16 +510,16 @@
           ;; 2^(bias - 1) and up under FZ / FZ16: the result would be subnormal
           ((and (fp-flush-p fmt c) (>= e (- (ash 1 ebits) 3))) (fp-raise 8) sgn)
           (t
-           (let* ((ex (if (/= e 0) e (if (= (bit-at frac (- fbits-of 1)) 0) -1 0)))
+           (let* ((ex1 (if (/= e 0) (+ e 1) (if (= (bit-at frac (- fbits-of 1)) 0) 0 1)))
                   ;; the fraction, normalized where A is subnormal
                   (f (if (/= e 0) frac
                          (if (= (bit-at frac (- fbits-of 1)) 0) (wrap fbits-of (ash frac 2)) (wrap fbits-of (ash frac 1)))))
                   (est (aref *recip-table* (bit-field f (- fbits-of 8) 8)))
-                  (rexp (- (- (ash 1 ebits) 3) ex))
+                  (rexp2 (wrap w (- (ash 1 ebits) ex1)))
                   (rf (ash (logand est #xFF) (- fbits-of 8))))
-             (cond ((= rexp 0) (logior sgn (ash (logior (ash 1 fbits-of) rf) -1)))
-                   ((= rexp -1) (logior sgn (ash (logior (ash 1 fbits-of) rf) -2)))
-                   (t (logior sgn (ash rexp fbits-of) rf))))))))
+             (cond ((= rexp2 2) (logior sgn (ash (logior (ash 1 fbits-of) rf) -1)))
+                   ((= rexp2 1) (logior sgn (ash (logior (ash 1 fbits-of) rf) -2)))
+                   (t (logior sgn (ash (wrap w (- rexp2 2)) fbits-of) rf))))))))
 
 ;; FPRSqrtEstimate of A under C: 8 bits of 1/sqrt(A). The result's biased
 ;; exponent is (3 * bias - 1 - E) / 2: (380 - E) / 2, (3068 - E) / 2
@@ -530,15 +530,15 @@
           ((= (fsign fmt x) 1) (fp-raise 1) (fdefault-nan fmt))
           ((finf-p fmt x) 0)
           (t
-           (let* ((sh (if (= e 0) (- (+ fbits-of 1) (integer-length frac)) 0))
+           (let* ((sh (if (= e 0) (- (clz w frac) ebits) 0))
                   ;; a subnormal (not flushed) normalized: its exponent goes below 0
                   (ex (if (= e 0) (- 1 sh) e))
-                  (f (if (= e 0) (wrap fbits-of (ash frac sh)) frac))
+                  (f (if (= e 0) (wrap fbits-of (ash frac (logand sh (- w 1)))) frac))
                   (scaled (if (= (logand ex 1) 0)
                               (logior 256 (bit-field f (- fbits-of 8) 8))
                               (logior 128 (bit-field f (- fbits-of 7) 7))))
-                  (est (aref *rsqrt-table* (- scaled 128)))
-                  (rexp (floor (- (- (* 3 (- (ash 1 (- ebits 1)) 1)) 1) ex) 2)))
+                  (est (aref *rsqrt-table* (logand (- scaled 128) 511)))
+                  (rexp (ash (- (- (* 3 (- (ash 1 (- ebits 1)) 1)) 1) ex) -1)))
              (logior (ash rexp fbits-of) (ash (logand est #xFF) (- fbits-of 8))))))))
 
 ;; FPRecipStepFused: 2 - A*B with one rounding in C's mode, A negated
@@ -584,4 +584,4 @@
     `(let ((,v ,a))
        (if (= (bit-field ,v 30 2) 0)
            #xFFFFFFFF
-           (ash (aref *rsqrt-table* (- (bit-field ,v 23 9) 128)) 23)))))
+           (ash (aref *rsqrt-table* (logand (- (bit-field ,v 23 9) 128) 511)) 23)))))

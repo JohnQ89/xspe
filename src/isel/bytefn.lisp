@@ -84,7 +84,10 @@
      division, that can be run on each of the 256 bytes?"
     (labels ((walk (x bound)
                (cond ((or (integerp x) (null x) (eq x t)) t)
-                     ((symbolp x) (or (member x bound) (and (not (keywordp x)) (boundp x) (constantp x))))
+                     ((symbolp x) (or (member x bound)
+                                      (and (not (keywordp x)) (boundp x)
+                                           (or (constantp x)
+                                               (and (vectorp (symbol-value x)) (every #'integerp (symbol-value x)))))))
                      ((not (consp x)) nil)
                      ((eq (car x) 'quote) t)
                      ((member (car x) '(let let*))

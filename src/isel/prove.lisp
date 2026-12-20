@@ -313,8 +313,8 @@
     (let ((res (bv-make (1+ n) (lambda (i) (if (< i n) (bv-bit v i) 0)))))
       (when *prove-bv-sums*
         (let ((s (gethash v *prove-bv-sums*)))
-          (when (and s (or (null (car s)) (>= (car s) n)))
-            (setf (gethash res *prove-bv-sums*) (cons n (cdr s))))))
+          (when s
+            (setf (gethash res *prove-bv-sums*) (cons (if (car s) (min (car s) n) n) (cdr s))))))
       (when *prove-bv-slices*
         (dolist (e (gethash v *prove-bv-slices*))
           (when (<= (+ (first e) (second e)) n)
@@ -1208,6 +1208,9 @@
                        (logand ,v ,(if f64 #x8000000000000000 #x80000000))
                        ,v)
                   env need)))
+        ((and (eq op 'finfinity) (member (first args) '(:f32 :f64)))
+         (let ((f64 (eq (first args) :f64)))
+           (blast `(logior (ash ,(second args) ,(if f64 63 31)) ,(if f64 #x7FF0000000000000 #x7F800000)) env need)))
         ;; a plan node: closed, the same vector wherever the plan uses it at width NEED
         ((and (eq op '%plan-node) (null env))
          (if (mentions-p (second args) '(undefined undefined-behavior))
@@ -1719,6 +1722,9 @@
      that spelling (tile.lisp, FLOAT-ALTERNATIVES); a host with the directed
      sum as one operation (x86's static roundings) needs no spelling")
 
+  (defvar *prove-no-twosum* nil
+    "t: host computes directed :f64 fadd directly, so do not expand guest :f64 fadd via TwoSum")
+
   (defun float-exact-spelling (x)
     "-> X spelled by an exact case (FEXACT-ALTERNATIVES' first) and the case's
      name, or nil; a difference is always the sum of the negated subtrahend,
@@ -1735,6 +1741,8 @@
                       (integerp (fifth x)) (integerp (sixth x)) (<= (fifth x) (sixth x)))
              (let ((alt (first (fexact-truncate x))))
                (and alt (values alt "truncation by the magic number")))))
+          ((and *prove-no-twosum* (eq (car x) 'fadd) (eq (second x) :f64) (member (third x) '(:rup :rtz)))
+           nil)
           (t (let ((alt (first (fexact-alternatives x))))
                (and alt (values alt (case (car x)
                                       (fmul "exact product") (fadd "TwoSum step")
@@ -2675,6 +2683,7 @@
                (let ((*prove-mul-memo* (and (eq abstract :muls) (make-hash-table :test 'equal)))
                      (*prove-mul-entries* nil)
                      (*prove-mul-hits* 0)
+                     (*prove-no-twosum* (and (fp-directed-fadd64-p b) (not (and (consp a) (eq (car a) 'ffma)))))
                      (*prove-div-abstract* (case abstract (:divs (list nil)) (:rems (list nil :rems)))))
                  (let ((pre 1) (pre-exact nil))
                    (when assume

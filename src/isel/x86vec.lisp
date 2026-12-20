@@ -557,9 +557,10 @@
                                         (list (sublis (list (cons (first ps) arg) (cons (second ps) ctrl)) (getf tl :body))))))))))
 
   (defun x86-scalar-alternatives (expr kind)
-    "the x86 host's scalar alternatives: core vocabulary, CLS via LZCNT, and ROUNDSS/ROUNDSD immediates"
     (append (vocabulary-alternatives expr kind)
-            (when (eq kind :i64) (append (cls-alternatives expr) (x86-scalar-round-alternatives expr)))))
+            (case kind
+              (:i64 (append (cls-alternatives expr) (x86-scalar-round-alternatives expr)))
+              (:v128 (vec-crypto-table-alternatives expr)))))
 
   (defvar *x86-vec-tiles* nil "(x86 tiles . their lane tiles)")
 
@@ -592,11 +593,7 @@
   ;; ---- the cover's hooks --------------------------------------------------------------
 
   (defun x86-vec-leaf-cost (expr kind)
-    "a lane known at translation is a constant vector loaded from memory
-     (MOVDQA xmm, m128); a lane variable and an immediate are free"
-    (if (and (lane-kind-width kind) (static-p expr))
-        (or (isa.x86::x86-form-cost-units 'isa.x86::movdqa.xmm.xmm/m128) 1)
-        0))
+    (if (and (lane-kind-width kind) (static-p expr)) (or (isa.x86::x86-form-cost-units 'isa.x86::movdqa.xmm.xmm/m128) 1) 0))
 
   ;; ---- other spellings of a lane body ----------------------------------------------------
 
@@ -961,36 +958,38 @@
                               (and (nibble-sign-symmetric-p table)
                                    (setq fold t)
                                    (nibble-split table :highs 8)))))
-              (when split
-                (multiple-value-bind (ac aplan) (cover arg :v128 leaves memo)
-                  (when ac
-                    (destructuring-bind (op lt ht) split
-                      (flet ((bytes (l) (loop for b in l for k from 0 sum (ash b (* 8 k))))
-                             (cov (e holes) (vec-whole-plan e holes)))
-                        (let* ((x '(:reg %nib-x)) (y '(:reg %nib-y)) (a '(:reg %nib-a)) (b '(:reg %nib-b))
-                               (yplan (if fold
-                                          (cov `(vmap 8 (lambda (q) (logxor q (if (> 0 (sext 8 q)) 255 0))) ,x)
-                                                 (list (cons x aplan)))
-                                          aplan))
-                               (lo (and yplan (cov `(vmap 16 (lambda (q) (logand q 3855)) ,y) (list (cons y yplan)))))
-                               (hi (and yplan (cov `(vmap 16 (lambda (q) (logand (ash q -4) 3855)) ,y)
-                                                     (list (cons y yplan)))))
-                               (ops (getf look :okinds))
-                               (plan (and lo hi
-                                          (cov `(vmap 8 (lambda (u v) ,(ecase op
-                                                                            (:add '(wrap 8 (+ u v)))
-                                                                            (:or '(logior u v))
-                                                                            (:xor '(logxor u v))
-                                                                            (:min '(min u v))
-                                                                            (:max '(max u v))))
-                                                        ,a ,b)
-                                                 (list (cons a (list :op (getf look :op) :v128 ops (list :leaf (bytes lt)) lo))
-                                                       (cons b (list :op (getf look :op) :v128 ops (list :leaf (bytes ht)) hi)))))))
-                          (if plan
-                              (values (writes-shared-cost (list (cons '(:v128) plan))
-                                                          (lambda (target) (declare (ignore target)) :v128))
-                                      plan)
-                              (values nil nil))))))))))))))
+              (cond
+                (split
+                 (multiple-value-bind (ac aplan) (cover arg :v128 leaves memo)
+                   (when ac
+                     (destructuring-bind (op lt ht) split
+                       (flet ((bytes (l) (loop for b in l for k from 0 sum (ash b (* 8 k))))
+                              (cov (e holes) (vec-whole-plan e holes)))
+                         (let* ((x '(:reg %nib-x)) (y '(:reg %nib-y)) (a '(:reg %nib-a)) (b '(:reg %nib-b))
+                                (yplan (if fold (cov `(vmap 8 (lambda (q) (logxor q (if (> 0 (sext 8 q)) 255 0))) ,x) (list (cons x aplan))) aplan))
+                                (lo (and yplan (cov `(vmap 16 (lambda (q) (logand q 3855)) ,y) (list (cons y yplan)))))
+                                (hi (and yplan (cov `(vmap 16 (lambda (q) (logand (ash q -4) 3855)) ,y) (list (cons y yplan)))))
+                                (ops (getf look :okinds))
+                                (plan (and lo hi
+                                           (cov `(vmap 8 (lambda (u v) ,(ecase op (:add '(wrap 8 (+ u v))) (:or '(logior u v)) (:xor '(logxor u v)) (:min '(min u v)) (:max '(max u v)))) ,a ,b)
+                                                (list (cons a (list :op (getf look :op) :v128 ops (list :leaf (bytes lt)) lo))
+                                                      (cons b (list :op (getf look :op) :v128 ops (list :leaf (bytes ht)) hi)))))))
+                           (if plan (values (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128)) plan) (values nil nil))))))))
+                ((mentions-p body '(aref))
+                 (multiple-value-bind (ac aplan) (cover arg :v128 leaves memo)
+                   (when ac
+                     (let* ((x '(:reg %lut-x)) (ops (getf look :okinds)) (chunks (byte-table-chunks table))
+                            (cplans (loop for (j . packed) in chunks
+                                          for d = (if (= j 0) 'q `(wrap 8 (- q ,(* 16 j))))
+                                          for ctrl = (vec-whole-plan `(vmap 8 (lambda (q) (wrap 8 (saturate 0 255 (+ ,d 112)))) ,x) (list (cons x aplan)))
+                                          collect (and ctrl (list :op (getf look :op) :v128 ops (list :leaf packed) ctrl)))))
+                       (when (and cplans (every #'identity cplans))
+                         (labels ((bal-or (ps)
+                                    (if (null (cdr ps)) (first ps)
+                                        (let* ((m (floor (length ps) 2)) (a '(:reg %la)) (b '(:reg %lb)))
+                                          (vec-whole-plan `(logior ,a ,b) (list (cons a (bal-or (subseq ps 0 m))) (cons b (bal-or (subseq ps m)))))))))
+                           (let ((plan (bal-or cplans)))
+                             (when plan (values (writes-shared-cost (list (cons '(:v128) plan)) (lambda (target) (declare (ignore target)) :v128)) plan))))))))))))))))
 
   (defun x86-vec-lane-cover (expr kind leaves memo)
     "-> cost and plan of EXPR as a :v128 value (X86-VEC-LANE-COVER-1), or as a form with affine holes over

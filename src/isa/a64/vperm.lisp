@@ -91,8 +91,20 @@
 ;; byte i of register j byte 16j + i; an index past it gives 0 (TBL) or
 ;; keeps Vd's byte (TBX)
 (defmacro tbl-body (tbx)
-  `(a64-vmap 8 ((x rm) (z rd))
-     (if (< x (* 16 (+ len 1))) (el 8 (vreg (logand (+ rn (ash x -4)) 31)) (logand x 15)) ,(if tbx 'z 0))))
+  `(case len
+     ,@(loop for n from 0 to 3
+             collect `(,n
+                       (let ,(loop for k from 0 to n
+                                   collect `(,(intern (format nil "T~D" k))
+                                             ,(if (= k 0) '(vreg rn) `(vreg (logand (+ rn ,k) 31)))))
+                         (a64-vmap 8 ((x rm) (z rd))
+                           ,(labels ((build (k)
+                                       (if (> k n)
+                                           (if tbx 'z 0)
+                                           `(if (< x ,(* 16 (1+ k)))
+                                                (el 8 ,(intern (format nil "T~D" k)) (logand x 15))
+                                                ,(build (1+ k))))))
+                              (build 0))))))))
 (defa64 tbl-advsimd (:doc "tbl") (tbl-body nil))
 (defa64 tbx-advsimd (:doc "tbx") (tbl-body t))
 

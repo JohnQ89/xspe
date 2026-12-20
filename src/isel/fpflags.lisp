@@ -139,31 +139,40 @@
     (when *prove-run* (return-from blast-fflags (run-fflags x env)))
     (destructuring-bind (op key args w tiny) (fflags-parts x)
       (let* ((operands (mapcar (lambda (a) (bv-low (blast a env w) w)) args))
-             (four (fflags-application key operands 4))
-             (spelled (and (eq tiny :before) (fexact-flag-test `(/= (logand ,x 8) 0))))
-             (uf (if spelled
-                     (progn (pushnew (second spelled) *prove-exact* :test #'string=)
-                            (blast-bool (first spelled) env))
-                     (bv-bit (fflags-application (append key (list tiny)) operands 1) 0))))
+             (fcvt-p (and (eq op 'fcvt) (member (second key) '(:f32 :f64)) (member (third key) '(:f32 :f64))))
+             (four-key (if fcvt-p (list 'fcvt (second key) (third key) :rne) key))
+             (four (fflags-application four-key operands 4))
+             (fcvt-of (and fcvt-p (fp-fcvt-overflow-test (second key) (third key) (fourth key) (first args))))
+             (of-bit (if fcvt-p (if fcvt-of (blast-bool fcvt-of env) 0) (bv-bit four 2)))
+             (fcvt-tiny (and fcvt-p (eq tiny :before) (fp-fcvt-tiny-before-test (second key) (third key) (first args))))
+             (spelled (and (not fcvt-p) (eq tiny :before) (fexact-flag-test `(/= (logand ,x 8) 0))))
+             (uf (cond ((and fcvt-p (eq tiny :before))
+                        (if fcvt-tiny (aig-and (blast-bool fcvt-tiny env) (bv-bit four 3)) 0))
+                       (spelled
+                        (pushnew (second spelled) *prove-exact* :test #'string=)
+                        (blast-bool (first spelled) env))
+                       (t (bv-bit (fflags-application (append key (list tiny)) operands 1) 0)))))
         ;; its other spelling, from the result and a residual: tied to it once the plan is blasted
         ;; (FFLAGS-RESIDUAL-FACTS)
         (when (and (eq tiny :before) (not (eq op 'fcvt)) (fexact-residual-underflow (append key args)))
           (push (list key (append key args) uf env *prove-host*) *prove-uf-before*))
         ;; IEEE 754-2019 6.2: an operation of a NaN operand signals invalid for a signaling one, and
-        ;; nothing else (core's primitives: IEEE-SNAN-FLAGS); a conversion is left free
-        (unless (eq op 'fcvt)
+        ;; nothing else (core's primitives: IEEE-SNAN-FLAGS)
+        (when (member w '(32 64))
           (let ((nan 0) (snan 0) (q (if (= w 64) 51 22)))
             (dolist (v operands)
               (setq nan (aig-or nan (bv-fnan v w))
                     snan (aig-or snan (aig-and (bv-fnan v w) (logxor 1 (bv-bit v q))))))
             (push (aig-or (logxor 1 nan)
                           (aig-and (logxor 1 (aig-xor (bv-bit four 0) snan))
-                                   (aig-and (logxor 1 (aig-or (bv-bit four 1) (bv-bit four 2)))
+                                   (aig-and (logxor 1 (aig-or (bv-bit four 1) of-bit))
                                             (logxor 1 (aig-or (bv-bit four 3) uf)))))
                   *prove-float-facts*)))
         (bv-make 6 (lambda (i)
                      (case i
-                       ((0 1 2) (bv-bit four i))
+                       (0 (bv-bit four 0))
+                       (1 (if fcvt-p 0 (bv-bit four 1)))
+                       (2 of-bit)
                        (3 uf)
                        (4 (bv-bit four 3))
                        (t 0)))))))
@@ -246,63 +255,6 @@
 
   ;; ---- the cover: a guest's NaN case of its flags, the operation's own ------------------------------------
 
-  (defun fp-and-parts (x)
-    "conjuncts of X, whether written as (and ...) or IF-FORMS' (if p q nil)"
-    (cond ((and (consp x) (eq (car x) 'and) (cdr x))
-           (mapcan #'fp-and-parts (cdr x)))
-          ((and (consp x) (eq (car x) 'if) (= (length x) 4) (null (fourth x)))
-           (cons (second x) (if (eq (third x) t) nil (fp-and-parts (third x)))))
-          (t (list x))))
-
-  (defun fp-or-parts (x)
-    "disjuncts of X, whether written as (or ...) or IF-FORMS' (if p t/p q)"
-    (cond ((and (consp x) (eq (car x) 'or) (cdr x))
-           (mapcan #'fp-or-parts (cdr x)))
-          ((and (consp x) (eq (car x) 'if) (= (length x) 4)
-                (or (eq (third x) t) (equal (third x) (second x))))
-           (append (fp-or-parts (second x)) (when (fourth x) (fp-or-parts (fourth x)))))
-          (t (list x))))
-
-  (defun fp-not-arg (x)
-    "the negated test when X is (not P) or (if P nil t), else nil"
-    (cond ((and (consp x) (eq (car x) 'not) (= (length x) 2)) (second x))
-          ((and (consp x) (eq (car x) 'if) (= (length x) 4) (null (third x)) (eq (fourth x) t))
-           (second x))
-          (t nil)))
-
-  (defun fp-nan-disjunction-ops (x &optional (pred 'fnan-p))
-    "when X is a disjunction of (PRED FMT OP) in one format FMT, return (values ops fmt); else nil"
-    (let ((parts (fp-or-parts x)) (fmt nil) (ops nil))
-      (when (and parts
-                 (every (lambda (p)
-                          (and (consp p) (eq (car p) pred) (= (length p) 3)
-                               (member (second p) '(:f32 :f64))
-                               (or (null fmt) (eq fmt (second p)))
-                               (progn (setq fmt (second p)) (push (third p) ops) t)))
-                        parts))
-        (values (nreverse ops) fmt))))
-
-  (defun fp-fma-qnan-addend-inf0-p (cond fmt a b c)
-    "does COND test (fnan-p FMT C) & (not (fsnan-p FMT C)) & inf*0(A, B)?"
-    (let ((parts (fp-and-parts cond)))
-      (flet ((pair-p (x p1 p2)
-               (let ((cs (fp-and-parts x)))
-                 (and (= (length cs) 2)
-                      (or (and (equal (first cs) p1) (equal (second cs) p2))
-                          (and (equal (first cs) p2) (equal (second cs) p1)))))))
-        (when (= (length parts) 3)
-          (let ((has-nan (find `(fnan-p ,fmt ,c) parts :test #'equal))
-                (has-not-snan (find-if (lambda (p) (equal (fp-not-arg p) `(fsnan-p ,fmt ,c))) parts)))
-            (when (and has-nan has-not-snan)
-              (let ((rest (find-if (lambda (p) (and (not (eq p has-nan)) (not (eq p has-not-snan)))) parts)))
-                (when rest
-                  (let ((disj (fp-or-parts rest)))
-                    (and (= (length disj) 2)
-                         (or (and (pair-p (first disj) `(finf-p ,fmt ,a) `(fzero-p ,fmt ,b))
-                                  (pair-p (second disj) `(fzero-p ,fmt ,a) `(finf-p ,fmt ,b)))
-                             (and (pair-p (first disj) `(fzero-p ,fmt ,a) `(finf-p ,fmt ,b))
-                                  (pair-p (second disj) `(finf-p ,fmt ,a) `(fzero-p ,fmt ,b))))))))))))))
-
   (defun fp-flag-nan-arm-alternatives (expr)
     "EXPR, a guest's flags register after an operation or quiet comparison:
       1. (if NAN (if (fsnan-p FMT S) (logior F 1) F) (logior F FLAGS)) (or with F 0 for a lane delta):
@@ -317,11 +269,11 @@
                (parts (or alone
                           (and (consp tail) (eq (car tail) 'logior) (= (length tail) 3) (fflags-parts (third tail))))))
           (cond
-            ((and parts (not (member (first parts) '(fcvt fcvt-to-int int-to-f)))
+            ((and parts (not (member (first parts) '(fcvt-to-int int-to-f)))
                   (consp nan-arm) (eq (car nan-arm) 'if) (= (length nan-arm) 4))
              (let* ((f (if alone 0 (second tail)))
                     (ops (third parts))
-                    (fmt (second (second parts)))
+                    (fmt (if (eq (first parts) 'fcvt) (third (second parts)) (second (second parts))))
                     (out-tail (if (and (not alone) (eql f 0)) (third tail) tail)))
                (labels ((of-ops (x)
                           ;; X reads FLAGS' operands only, through NaN tests and choices
@@ -356,6 +308,19 @@
                                                  (b2i (or (and (finf-p ,fmt ,a) (fzero-p ,fmt ,b))
                                                           (and (fzero-p ,fmt ,a) (finf-p ,fmt ,b)))))
                                              0)))))))))
+            ((and (null parts) (consp tail) (eq (car tail) 'if) (= (length tail) 4)
+                  (consp nan-arm) (eq (car nan-arm) 'if) (= (length nan-arm) 4)
+                  (consp (second nan-arm)) (eq (car (second nan-arm)) 'fsnan-p))
+             ;; Guarded non-NaN flag tail (e.g. inf*0 or finite-operand arms): spell class tests as bit ops
+             (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+               (when (and nops (= (length nops) 2) (eq (second (second nan-arm)) nfmt))
+                 (let ((sn `(or (fsnan-p ,nfmt ,(first nops)) (fsnan-p ,nfmt ,(second nops))))
+                       (base (fourth nan-arm)))
+                   (when (or (equal (third nan-arm) `(logior ,base 1))
+                             (and (eql base 0) (eql (third nan-arm) 1)))
+                     (list (simp (fp-bit-class-rewrite
+                                  `(if ,test ,(if (eql base 0) `(b2i ,sn) `(logior ,base (b2i ,sn))) ,tail)
+                                  nfmt nil))))))))
             ((and (null parts) (not (mentions-p tail '(fflags)))
                   (consp nan-arm) (eq (car nan-arm) 'if) (= (length nan-arm) 4)
                   (or (equal (third nan-arm) `(logior ,tail 1))
@@ -435,19 +400,36 @@
       (when parts
         (destructuring-bind (op key args w tiny) parts
           (declare (ignore op w))
-          (let ((tl (find-if (lambda (tl) (and (equal (getf tl :flags-of) key) (= (length (getf tl :flag-args)) (length args))
-                                               (host-flag-word tl args)))
-                             (host-flag-tiles))))
-            (when tl
-              (let* ((h (host-flag-word tl args))
-                     ;; a conversion is never tiny: its underflow flag is 0 for either tininess
-                     (same (or (eq tiny (getf tl :tininess)) (member (car key) '(fcvt-to-int int-to-f))))
-                     (bits (loop for (name . b) in *fflag-bits*
-                                 unless (and (eq name :underflow) (not same)) collect b))
-                     (moved (fflags-moved h (getf tl :flag-layout) bits)))
-                (list (if same
-                          moved
-                          `(logior ,moved (if (/= (logand ,expr 8) 0) 8 0)))))))))))
+          (let* ((find-tl (lambda (k)
+                            (find-if (lambda (tl) (and (equal (getf tl :flags-of) k) (= (length (getf tl :flag-args)) (length args))
+                                                       (host-flag-word tl args)))
+                                     (host-flag-tiles))))
+                 (tl (funcall find-tl key))
+                 (rne-tl (and (null tl) (eq (car key) 'fcvt) (not (eq (fourth key) :rne))
+                              (funcall find-tl (list 'fcvt (second key) (third key) :rne)))))
+            (cond (tl
+                   (let* ((h (host-flag-word tl args))
+                          (fcvt-tiny (and (eq (car key) 'fcvt) (eq tiny :before)
+                                          (fp-fcvt-tiny-before-test (second key) (third key) (first args))))
+                          ;; a conversion to/from int or widening fcvt is never tiny: its underflow flag is 0
+                          (same (or (eq tiny (getf tl :tininess)) (member (car key) '(fcvt-to-int int-to-f))
+                                    (and (eq (car key) 'fcvt) (null fcvt-tiny))))
+                          (bits (loop for (name . b) in *fflag-bits*
+                                      unless (and (eq name :underflow) (not same)) collect b))
+                          (moved (fflags-moved h (getf tl :flag-layout) bits)))
+                     (list (cond (same moved)
+                                 (fcvt-tiny `(logior ,moved (if (if ,fcvt-tiny (/= (logand ,moved 16) 0) nil) 8 0)))
+                                 (t `(logior ,moved (if (/= (logand ,expr 8) 0) 8 0)))))))
+                  (rne-tl
+                   (let* ((h (host-flag-word rne-tl args))
+                          (of-test (fp-fcvt-overflow-test (second key) (third key) (fourth key) (first args)))
+                          (tiny-test (and (eq tiny :before)
+                                          (fp-fcvt-tiny-before-test (second key) (third key) (first args))))
+                          (moved (fflags-moved h (getf rne-tl :flag-layout) '(0 4)))
+                          (res (if of-test `(logior ,moved (if ,of-test 4 0)) moved)))
+                     (list (if tiny-test
+                               `(logior ,res (if (if ,tiny-test (/= (logand ,moved 16) 0) nil) 8 0))
+                               res))))))))))
 
   ;; ---- the cover: a conversion's flags from its values -------------------------------------------------
 
@@ -484,20 +466,23 @@
                               (list `(if ,nan 1 (if (< (sext 64 ,v) (sext 64 ,(funcall pat lo))) 1
                                                     (if (> (sext 64 ,v) (sext 64 ,(funcall pat hi))) 1 ,inexact))))))
                            ((or (and (eql lo min64) (eql hi max64)) (and (eql lo 0) (eql hi (1- (ash 1 64)))))
-                            (let ((signed (eql lo min64)))
-                              (loop for entry in (host-truncating-cvt-tiles)
-                                    when (and (eq (first entry) fmt) (eq (second entry) (if signed :signed :unsigned))
-                                              (eq (sixth entry) rm) (eql (seventh entry) 64))
-                                      collect (destructuring-bind (efmt esign param aw body emode ew) entry
-                                                (declare (ignore efmt esign emode ew))
-                                                (let* ((reg (simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw))
-                                                                      (third a) a)))
-                                                       (v (sublis (list (cons param reg)) body)))
-                                                  (if signed
-                                                      `(if (= ,v ,(ash 1 63))
-                                                           (if (= ,bits ,(if (= w 64) #xC3E0000000000000 #xDF000000)) ,inexact 1)
-                                                           ,inexact)
-                                                      `(if (= ,v ,(1- (ash 1 64))) 1 ,inexact)))))))
+                            (if (eq rm :rna)
+                                (list `(if (/= (logand (fflags fcvt-to-int ,fmt :rtz (fround-int ,fmt :rna ,a) ,lo ,hi) 1) 0)
+                                           1 ,inexact))
+                                (let ((signed (eql lo min64)))
+                                  (loop for entry in (host-truncating-cvt-tiles)
+                                        when (and (eq (first entry) fmt) (eq (second entry) (if signed :signed :unsigned))
+                                                  (eq (sixth entry) rm) (eql (seventh entry) 64))
+                                          collect (destructuring-bind (efmt esign param aw body emode ew) entry
+                                                    (declare (ignore efmt esign emode ew))
+                                                    (let* ((reg (simp (if (and aw (consp a) (eq (car a) 'wrap) (eql (second a) aw))
+                                                                          (third a) a)))
+                                                           (v (sublis (list (cons param reg)) body)))
+                                                      (if signed
+                                                          `(if (= ,v ,(ash 1 63))
+                                                               (if (= ,bits ,(if (= w 64) #xC3E0000000000000 #xDF000000)) ,inexact 1)
+                                                               ,inexact)
+                                                          `(if (= ,v ,(1- (ash 1 64))) 1 ,inexact))))))))
                            (t nil))))
               (unless rtz64 alts)))))))
 
