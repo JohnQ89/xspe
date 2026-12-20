@@ -388,15 +388,16 @@
       ("NV2080_CTRL_CMD_GPU_GET_NAME_STRING" #x20800110)
       ("NV2080_CTRL_CMD_GPU_GET_SHORT_NAME_STRING" #x20800111)
       ("NV2080_CTRL_CMD_MC_GET_ARCH_INFO" #x20801701)
-      ;; NVIDIA RM architecture IDs *(unverified: standard NV2080_CTRL_MC_ARCH_INFO_ARCHITECTURE_* except #x0190 Ada observed live)*
+      ;; NVIDIA RM architecture IDs (NV2080_CTRL_MC_ARCH_INFO_ARCHITECTURE_*, MIT ctrl2080mc.h 620.85.02)
       ("NV_ARCH_MAXWELL" #x0120)
       ("NV_ARCH_PASCAL" #x0130)
       ("NV_ARCH_VOLTA" #x0140)
       ("NV_ARCH_TURING" #x0160)
       ("NV_ARCH_AMPERE" #x0170)
+      ("NV_ARCH_HOPPER" #x0180)
       ("NV_ARCH_ADA" #x0190)
-      ("NV_ARCH_HOPPER" #x01A0)
-      ("NV_ARCH_BLACKWELL" #x01B0)
+      ("NV_ARCH_BLACKWELL" #x01A0)              ; GB100 (SM100)
+      ("NV_ARCH_BLACKWELL_GB200" #x01B0)        ; GB200 (SM120)
       ;; Status codes
       ("NV_STATUS_OK" 0)
       ("NV_STATUS_NOT_SUPPORTED" #x56)))
@@ -999,9 +1000,10 @@
       (#x0140 70)                                ; GV10x Volta
       (#x0160 75)                                ; TU10x Turing -> src/isa/nvsass/cost/sm75.lisp
       (#x0170 (if (= minor 0) 80 86))            ; GA100 -> sm80, GA10x -> src/isa/nvsass
+      (#x0180 90)                                ; GH100 Hopper -> src/isa/nvsass/cost/sm90.lisp
       (#x0190 89)                                ; AD10x Ada Lovelace -> src/isa/nvsass
-      (#x01A0 90)                                ; GH100 Hopper -> src/isa/nvsass/cost/sm90.lisp
-      (#x01B0 (if (>= minor 2) 120 100))         ; GB10x -> sm100, GB20x -> sm120
+      (#x01A0 100)                               ; GB100 Blackwell -> sm100
+      (#x01B0 120)                               ; GB200 Blackwell -> sm120
       (otherwise 0))))
 
 (defun d3dkmt-nv-say-sm (sm)

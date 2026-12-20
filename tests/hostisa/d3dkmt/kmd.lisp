@@ -132,11 +132,16 @@
     (d3dkmt-close a)
     (check-eq "vendor-closed" (d3da-hadapter a) 0)))
 
-;; Multi-SM NVIDIA architecture mapping (Maxwell sm53 .. Blackwell sm120)
+;; Multi-SM NVIDIA architecture mapping (Maxwell sm53 .. Blackwell sm120, MIT ctrl2080mc.h 620.85.02)
 (dolist (sm-case '((#x0120 0 53) (#x0130 0 60) (#x0140 0 70) (#x0160 0 75)
-                   (#x0170 0 80) (#x0170 4 86) (#x0190 0 89) (#x01A0 0 90)
-                   (#x01B0 0 100) (#x01B2 0 120) (#x0000 0 0)))
+                   (#x0170 0 80) (#x0170 4 86) (#x0180 0 90) (#x0190 0 89)
+                   (#x01A0 0 100) (#x01B0 0 120) (#x0000 0 0)))
   (check-eq "arch-sm" (d3dkmt-nv-arch-sm-code (first sm-case) (second sm-case)) (third sm-case)))
+;; Verify NV_ARCH_* constants match MIT ctrl2080mc.h
+(check-eq "nv-arch-hopper" (d3dkmt-nv-const "NV_ARCH_HOPPER") #x0180)
+(check-eq "nv-arch-ada" (d3dkmt-nv-const "NV_ARCH_ADA") #x0190)
+(check-eq "nv-arch-blackwell-gb100" (d3dkmt-nv-const "NV_ARCH_BLACKWELL") #x01A0)
+(check-eq "nv-arch-blackwell-gb200" (d3dkmt-nv-const "NV_ARCH_BLACKWELL_GB200") #x01B0)
 
 ;; Reference kernel offline (:none) and simulated NVIDIA WDDM cards across SM generations
 (let ((g (make-d3dkmt-nv)))
