@@ -720,17 +720,20 @@ elseif(NOT XSPE_FFMPEG_SH OR NOT XSPE_FFMPEG_MAKE)
     set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_ffmpeg OFF)
     set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_ffmpeg "a POSIX shell (sh) and GNU make (gmake/make)")
 endif()
-# auto: native HW MGFX (i915 when building for an i915 GPU) -> none; ffmpeg is kept strictly as explicit
-# opt-in (-DXSPE_MEDIA_HOST=ffmpeg) for performance/oracle comparisons and is never selected by default.
-if(XSPE_GPU STREQUAL "i915" AND XSPE_PLATFORM STREQUAL "unix")
-    set(xspe_media_auto =i915,none)
-else()
+# auto: native HW MGFX (i915 when building for an i915 GPU) -> pure-Lisp lisp (none on MS-DOS) -> none;
+# ffmpeg is kept strictly as explicit opt-in (-DXSPE_MEDIA_HOST=ffmpeg) for performance/oracle comparisons.
+if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_media_auto =none)
+elseif(XSPE_GPU STREQUAL "i915" AND XSPE_PLATFORM STREQUAL "unix")
+    set(xspe_media_auto =i915,lisp,none)
+else()
+    set(xspe_media_auto =lisp,none)
 endif()
 xspe_host_option(XSPE_MEDIA_HOST auto
-    "the media host (the default: auto, native HW MGFX where available else none, ffmpeg is explicit opt-in)"
+    "the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg is explicit opt-in)"
     ROWS
-    "auto|${xspe_media_auto}|the platform's native media host (i915 when building for an i915 GPU, else none, never ffmpeg)"
+    "auto|${xspe_media_auto}|the platform's default media host (i915 when building for an i915 GPU, else pure-Lisp lisp, none on DOS, never ffmpeg)"
+    "lisp|unix,dos,android,win32|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
     "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake, explicit opt-in for oracle/benchmarking)"
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
     "none|unix,dos,android,win32|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
@@ -742,6 +745,8 @@ foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
         set(XSPE_MEDIA_${xspe_mh_u} OFF)
     endif()
 endforeach()
+xspe_switch(media-lisp VAR XSPE_MEDIA_LISP
+    DOC "the media host is the pure-Lisp codec back end (XSPE_MEDIA_HOST=lisp, src/lib/media/)")
 # pictures decoded straight into the guest's memory for every codec, references included (docs/media.md, "Decoding
 # into guest memory"): what an hle build trades for a copy; mle and lle keep intra codecs only. The default follows
 # XSPE_MODE when the cache is made

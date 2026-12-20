@@ -3,7 +3,8 @@
  * and test compiles.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * ffmpeg (CTIL_MEDIA_FFMPEG): ../media/medffm.c, FFmpeg's libavcodec and libswscale. none: media.c's own,
+ * lisp (CTIL_MEDIA_LISP): handled in pure static Lisp (src/lib/media/backend.lisp), no C codec library.
+ * ffmpeg (CTIL_MEDIA_FFMPEG): ../media/medffm.c, FFmpeg's libavcodec and libswscale.
  * i915 (CTIL_MEDIA_I915): ../media/medmfx.c, H.264 and JPEG on the GPU's video engine (gen/mfxcmd.h, gen/mfmt.h), no
  * library. none: media.c's own, every open answering HOST-MEDIA-UNBUILT, nothing of FFmpeg compiled or linked (the lowered tests too).
  */
@@ -14,7 +15,7 @@
 
 #include "../media/media.h"
 
-#if defined(CTIL_MEDIA_FFMPEG) && defined(CTIL_MEDIA_I915)
+#if (defined(CTIL_MEDIA_FFMPEG) + defined(CTIL_MEDIA_I915) + defined(CTIL_MEDIA_LISP)) > 1
 #error one media back end a build (XSPE_MEDIA_HOST)
 #endif
 #ifdef CTIL_MEDIA_FFMPEG

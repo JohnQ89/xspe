@@ -17,6 +17,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/synchip.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/yuv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/jpeg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/mp3.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/media/backend.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha1.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/aes-modes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/crc-modes.lisp

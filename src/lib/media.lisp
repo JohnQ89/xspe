@@ -63,86 +63,91 @@
 (defparameter *ref-media-in* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ref-media-open* 0)
 
-;; a decoder of CODEC (MEDIA-) -> its handle, or a negative HOST-MEDIA- code
-(defhost host-media-open ((codec u32)) s32
-  (if (or (= codec media-mp3) (= codec media-jpeg))
-      (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
-      host-media-unknown))
+;; a decoder of CODEC (MEDIA-) -> its handle, or a negative HOST-MEDIA- code.
+;; When built with XSPE_MEDIA_HOST=lisp (:media-lisp), src/lib/media/backend.lisp defines
+;; HOST-MEDIA-* directly as pure static Lisp functions; otherwise they are host calls.
+(build-case
+  (:media-lisp nil)
+  (t
+   (defhost host-media-open ((codec u32)) s32
+     (if (or (= codec media-mp3) (= codec media-jpeg))
+         (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
+         host-media-unknown))
 
-(defhost host-media-close ((h u32)) nil
-  nil)
+   (defhost host-media-close ((h u32)) nil
+     nil)
 
-;; a decoder of CODEC with its configuration: the N bytes at guest EA as the codec's extra data (FFmpeg's
-;; extradata: ATRAC9's 12 bytes, a version word then its 4-byte configuration; ATRAC3's 14-byte WAVE extradata;
-;; AAC's AudioSpecificConfig; N 0 for none), ALIGN as its block size for audio (ATRAC3/ATRAC3plus frame, ATRAC9
-;; superframe, 0 for none; 1 for video decodes pictures in decode order for NVDEC), CHANNELS and RATE (0 when
-;; carried by the bitstream or extradata) -> its handle, or a negative HOST-MEDIA- code. Reference: as
-;; HOST-MEDIA-OPEN, for the audio codecs
-(defhost host-media-open-config ((codec u32) (ea u32) (n u32) (align u32) (channels u32) (rate u32)) s32
-  (if (or (= codec media-mp3) (= codec media-atrac3) (= codec media-atrac3plus)
-          (= codec media-atrac9) (= codec media-aac))
-      (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
-      host-media-unknown))
+   ;; a decoder of CODEC with its configuration: the N bytes at guest EA as the codec's extra data (FFmpeg's
+   ;; extradata: ATRAC9's 12 bytes, a version word then its 4-byte configuration; ATRAC3's 14-byte WAVE extradata;
+   ;; AAC's AudioSpecificConfig; N 0 for none), ALIGN as its block size for audio (ATRAC3/ATRAC3plus frame, ATRAC9
+   ;; superframe, 0 for none; 1 for video decodes pictures in decode order for NVDEC), CHANNELS and RATE (0 when
+   ;; carried by the bitstream or extradata) -> its handle, or a negative HOST-MEDIA- code. Reference: as
+   ;; HOST-MEDIA-OPEN, for the audio codecs
+   (defhost host-media-open-config ((codec u32) (ea u32) (n u32) (align u32) (channels u32) (rate u32)) s32
+     (if (or (= codec media-mp3) (= codec media-atrac3) (= codec media-atrac3plus)
+             (= codec media-atrac9) (= codec media-aac))
+         (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
+         host-media-unknown))
 
-;; byte I of the packet of decoder H
-(defhost host-media-put ((h u32) (i u32) (b u32)) nil
-  (when (< i 8192) (setf (aref *ref-media-in* i) (logand b #xFF)))
-  nil)
+   ;; byte I of the packet of decoder H
+   (defhost host-media-put ((h u32) (i u32) (b u32)) nil
+     (when (< i 8192) (setf (aref *ref-media-in* i) (logand b #xFF)))
+     nil)
 
-;; N bytes of guest memory at EA as H's input -> N, or a negative HOST-MEDIA- code
-(defhost host-media-input ((h u32) (ea u32) (n u32)) s32
-  (if (> n 8192)
-      host-media-invalid
-      (progn (dotimes (i n) (setf (aref *ref-media-in* i) (mem-read 8 (+ ea i)))) n)))
+   ;; N bytes of guest memory at EA as H's input -> N, or a negative HOST-MEDIA- code
+   (defhost host-media-input ((h u32) (ea u32) (n u32)) s32
+     (if (> n 8192)
+         host-media-invalid
+         (progn (dotimes (i n) (setf (aref *ref-media-in* i) (mem-read 8 (+ ea i)))) n)))
 
-;; decode the N-byte packet staged for H -> samples per channel, 0, or a negative HOST-MEDIA- code
-(defhost host-media-decode ((h u32) (n u32)) s32
-  (if (< n 4) host-media-invalid 4))
+   ;; decode the N-byte packet staged for H -> samples per channel, 0, or a negative HOST-MEDIA- code
+   (defhost host-media-decode ((h u32) (n u32)) s32
+     (if (< n 4) host-media-invalid 4))
 
-;; the end of H's stream: what the decoder still holds (H.264's pictures kept for output order) given, one a call,
-;; as a decode gives it -> samples per channel or 1, 0 when nothing is left (H then takes a new stream), or a
-;; negative HOST-MEDIA- code (HOST-MEDIA-UNBUILT where no decoder can drain). From the first call until one gives
-;; 0, a decode of H is refused (HOST-MEDIA-INVALID). Reference: the stand-in decoder holds nothing
-(defhost host-media-flush ((h u32)) s32
-  0)
+   ;; the end of H's stream: what the decoder still holds (H.264's pictures kept for output order) given, one a call,
+   ;; as a decode gives it -> samples per channel or 1, 0 when nothing is left (H then takes a new stream), or a
+   ;; negative HOST-MEDIA- code (HOST-MEDIA-UNBUILT where no decoder can drain). From the first call until one gives
+   ;; 0, a decode of H is refused (HOST-MEDIA-INVALID). Reference: the stand-in decoder holds nothing
+   (defhost host-media-flush ((h u32)) s32
+     0)
 
-;; the channels of the samples the last decode of H gave
-(defhost host-media-channels ((h u32)) u32
-  2)
+   ;; the channels of the samples the last decode of H gave
+   (defhost host-media-channels ((h u32)) u32
+     2)
 
-;; sample I of channel CH (audio: -32768..32767; picture: ch 0..2 byte I of plane CH, ch 4..6 four packed LE
-;; bytes of plane CH-4 starting at byte 4*I, ch 8 four packed LE NV12 chroma bytes starting at byte 4*I)
-(defhost host-media-sample ((h u32) (ch u32) (i u32)) s32
-  (+ (* (- (aref *ref-media-in* (logand i 8191)) 128) 256) ch))
+   ;; sample I of channel CH (audio: -32768..32767; picture: ch 0..2 byte I of plane CH, ch 4..6 four packed LE
+   ;; bytes of plane CH-4 starting at byte 4*I, ch 8 four packed LE NV12 chroma bytes starting at byte 4*I)
+   (defhost host-media-sample ((h u32) (ch u32) (i u32)) s32
+     (+ (* (- (aref *ref-media-in* (logand i 8191)) 128) 256) ch))
 
-;; the width and height of the picture the last decode of H gave, 0 for none
-(defhost host-media-width ((h u32)) u32
-  2)
+   ;; the width and height of the picture the last decode of H gave, 0 for none
+   (defhost host-media-width ((h u32)) u32
+     2)
 
-(defhost host-media-height ((h u32)) u32
-  2)
+   (defhost host-media-height ((h u32)) u32
+     2)
 
-;; the colour components of the picture the last decode of H gave (alpha not counted), 0 for none
-(defhost host-media-components ((h u32)) u32
-  3)
+   ;; the colour components of the picture the last decode of H gave (alpha not counted), 0 for none
+   (defhost host-media-components ((h u32)) u32
+     3)
 
-;; its colour model, a MEDIA-COLOR-
-(defhost host-media-color ((h u32)) u32
-  media-color-rgb)
+   ;; its colour model, a MEDIA-COLOR-
+   (defhost host-media-color ((h u32)) u32
+     media-color-rgb)
 
-;; the picture of the last decode of H to guest memory at EA, rows PITCH bytes apart, in MEDIA-PIXEL- FORMAT -> 0, or a
-;; negative HOST-MEDIA- code
-(defhost host-media-image ((h u32) (ea u32) (pitch u32) (format u32)) s32
-  (if (or (< format media-pixel-argb) (> format media-pixel-grey))
-      host-media-invalid
-      (progn
-        (dotimes (y 2)
-          (dotimes (x 2)
-            (let* ((r (aref *ref-media-in* (+ (* 2 y) x))) (g (* 16 x)) (b (* 16 y))
-                   (a (+ ea (* y pitch) (* x (case format (3 3) (4 1) (t 4))))))
-              (case format
-                (1 (mem-write 8 a 255) (mem-write 8 (+ a 1) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
-                (2 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))
-                (3 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b))
-                (t (mem-write 8 a r))))))
-        0)))
+   ;; the picture of the last decode of H to guest memory at EA, rows PITCH bytes apart, in MEDIA-PIXEL- FORMAT -> 0, or a
+   ;; negative HOST-MEDIA- code
+   (defhost host-media-image ((h u32) (ea u32) (pitch u32) (format u32)) s32
+     (if (or (< format media-pixel-argb) (> format media-pixel-grey))
+         host-media-invalid
+         (progn
+           (dotimes (y 2)
+             (dotimes (x 2)
+               (let* ((r (aref *ref-media-in* (+ (* 2 y) x))) (g (* 16 x)) (b (* 16 y))
+                      (a (+ ea (* y pitch) (* x (case format (3 3) (4 1) (t 4))))))
+                 (case format
+                   (1 (mem-write 8 a 255) (mem-write 8 (+ a 1) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
+                   (2 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))
+                   (3 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b))
+                   (t (mem-write 8 a r))))))
+           0)))))

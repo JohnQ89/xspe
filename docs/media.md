@@ -72,12 +72,13 @@ before it, so media.c calls `mediab_open`, `mediab_room`, `mediab_decode`, `medi
 
 | `XSPE_MEDIA_HOST` | is | file | builds on |
 |---|---|---|---|
-| `auto` | default: native HW MFX (`i915` when building for an i915 GPU), else `none` (`ffmpeg` is never selected by default) | — | all |
+| `auto` | default: native HW MFX (`i915` when building for an i915 GPU), else pure-Lisp `lisp` (`none` on MS-DOS); `ffmpeg` is never selected by default | — | all |
+| `lisp` | pure static Lisp decoders (JPEG/MJPEG baseline/extended/progressive, MPEG-1/2/2.5 Layer III MP3, YUV/NV12/Grey -> RGB/ARGB/RGBA/BGRA/RGB565/Grey), zero external libraries, compiles under Clang, GCC, and `xcc`; other codecs answer HOST-MEDIA-UNBUILT | src/lib/media/ | unix, dos, android, win32 |
 | `ffmpeg` | explicit opt-in (`-DXSPE_MEDIA_HOST=ffmpeg`) for oracle/performance comparisons: FFmpeg 9.0.2's libavcodec decoders (mp3 fixed point, atrac3, atrac3p, atrac9, aac, mjpeg, h264, vp8, vp9 with `.patch/ffmpeg/0001-vp9-nvdec.patch`) and libswscale, built from cpmfile.json's release (cmake/ffmpeg.cmake) | media/medffm.c | unix, win32 (not a cross build, not an IA-32 host, not xcc) |
 | `i915` | H.264 and JPEG on the Intel GPU's video engine (MFX, gen 9: the UHD 630, the HD 620), command streams of our own, no library; every other codec answers HOST-MEDIA-UNBUILT ([The i915 MFX back end](#the-i915-mfx-back-end)) | media/medmfx.c | unix (FreeBSD, Linux: the i915 render node) |
 | `none` | no decoder: every open answers HOST-MEDIA-UNBUILT, nothing of FFmpeg compiled or linked | media/media.c's own (the dos resolute has its own) | unix, dos |
 
-The default is `auto` (native HW MFX where available, else `none`; `ffmpeg` is explicit opt-in for oracle and performance runs). `XSPE_WITH_FFMPEG`, the name before, is a deprecated alias for
+The default is `auto` (native HW MFX where available, else pure-Lisp `lisp`; `none` on MS-DOS; `ffmpeg` is explicit opt-in for oracle and performance runs). `XSPE_WITH_FFMPEG`, the name before, is a deprecated alias for
 this cycle: configure says so and sets `XSPE_MEDIA_HOST` from it.
 
 Planned rows ([Raw video engines](#raw-video-engines-the-plan)): `nvdec` (a Tegra's or a discrete NVIDIA GPU's video engine), `vaapi` and `v4l2` (API back ends), and the

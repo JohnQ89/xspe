@@ -19,6 +19,12 @@ target_compile_definitions(media_none PRIVATE CTIL_PREFIX=${XSPE_PREFIX} "CTIL_E
 target_include_directories(media_none PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
 add_test(NAME media_none COMMAND media_none)
+# Pure-Lisp media backend (XSPE_MEDIA_HOST=lisp, src/lib/media/{yuv,jpeg,mp3,backend}.lisp): YUV/NV12/Grey ->
+# MEDIA-PIXEL-* across BT.601/709/2020 and full/limited range, real 16x8 JPEG decode, real 3-frame stereo MP3
+# decode, interleaved multi-stream staging, and refusals; evaluated and lowered with zero FFmpeg.
+set(lib_media_lisp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_lisp.lisp)
+xspe_eval_test(lib_media_lisp ${lib_media_lisp} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_media_lisp lib_media_lisp ${lib_media_lisp})
 # The loopback network (src/lib/loopnet.lisp): streams and datagrams on 127.0.0.1, the ring's limit, a close, a
 # shutdown, a full backlog and each refusal, evaluated and lowered (both print the same).
 set(lib_loopnet ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/loopnet.lisp)

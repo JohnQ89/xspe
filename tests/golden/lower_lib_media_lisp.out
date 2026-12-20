@@ -1,0 +1,18 @@
+yuv420p bt601 full grey->rgba ok
+nv12 bt709 limited->bgra+rgb565 ok
+gray8 bt2020 full->argb ok
+jpeg open ok
+jpeg input+decode ok
+jpeg dims+color ok
+jpeg image argb+rgba+rgb+grey ok
+jpeg sample packed+nv12 ok
+jpeg flush ok
+mp3 open ok
+mp3 3-frame decode+channels ok
+mp3 stereo 440hz/660hz tone ok
+mp3 flush ok
+err unknown codec ok
+err unbuilt codec ok
+interleaved multistream jpeg+mp3 ok
+err corrupt jpeg ok
+fails=0

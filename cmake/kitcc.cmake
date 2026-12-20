@@ -93,7 +93,7 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
         list(APPEND why "XSPE_INPUT_HOST=${input} needs a system input library (use -DXSPE_INPUT_HOST=evdev, x11_raw, or none)")
     endif()
     if(media STREQUAL "ffmpeg")
-        list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries (use -DXSPE_MEDIA_HOST=none or i915)")
+        list(APPEND why "XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries (use -DXSPE_MEDIA_HOST=lisp, i915, or none)")
     endif()
     if(why)
         if(compiler_id STREQUAL "XCC")

@@ -34,8 +34,23 @@
     #:host-media-flush
     #:host-media-channels #:host-media-sample #:media-jpeg #:media-atrac9 #:media-aac #:media-h264 #:media-pixel-argb #:media-pixel-rgba
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
-    #:media-pixel-rgb #:media-pixel-grey #:host-media-components #:host-media-color #:media-color-other
+    #:media-pixel-rgb #:media-pixel-grey #:media-pixel-bgra #:media-pixel-rgb565
+    #:host-media-components #:host-media-color #:media-color-other
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
+    ;; pure-Lisp media codecs and YUV->RGB conversion (src/lib/media/)
+    #:+ml-none+ #:+ml-yuv420p+ #:+ml-yuv422p+ #:+ml-yuv444p+ #:+ml-yuv440p+ #:+ml-yuv411p+
+    #:+ml-gray8+ #:+ml-nv12+ #:+ml-rgb24+ #:+ml-rgba+ #:+ml-s16+ #:+ml-s16p+
+    #:+media-range-unknown+ #:+media-range-limited+ #:+media-range-full+
+    #:+media-matrix-unknown+ #:+media-matrix-bt601+ #:+media-matrix-bt709+
+    #:+media-matrix-bt2020+ #:+media-matrix-rgb+
+    #:media-yuv-planes-to-guest #:media-yuv-convert-guest
+    #:*jpeg-plane-y* #:*jpeg-plane-u* #:*jpeg-plane-v*
+    #:*jpeg-w* #:*jpeg-h* #:*jpeg-ncomp* #:*jpeg-out-ypitch* #:*jpeg-out-cpitch*
+    #:*jpeg-out-layout* #:*jpeg-out-color* #:jpeg-decode-frame
+    #:*mp3-pcm* #:*mp3-out-ch* #:*mp3-out-rate* #:*mp3-out-samples* #:mp3-reset #:mp3-decode-frame
+    #:media-lisp-open #:media-lisp-open-config #:media-lisp-close #:media-lisp-put #:media-lisp-input
+    #:media-lisp-decode #:media-lisp-flush #:media-lisp-channels #:media-lisp-sample
+    #:media-lisp-width #:media-lisp-height #:media-lisp-components #:media-lisp-color #:media-lisp-image
     #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-code-run-spans #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-file-exec-p #:host-exec-run #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-audio-block #:host-audio-period

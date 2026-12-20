@@ -1,0 +1,383 @@
+;;;; backend.lisp - stateful pure-Lisp media backend (SoA streams for JPEG/MJPEG, MP3, YUV->RGB).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; First-class pure-Lisp implementation of the abstract media state (src/lib/media.lisp,
+;;;; docs/media.md): 16 SoA stream handles, zero external C libraries, zero heap allocation.
+;;;; Usable directly via MEDIA-LISP-* from any codec caller, as software fallback underneath
+;;;; hardware video engines (e.g. i915 MFX) for profiles/codecs not in silicon, or as the
+;;;; default HOST-MEDIA-* implementation when built with XSPE_MEDIA_HOST=lisp (:media-lisp).
+
+(in-package :lib)
+
+(defconstant +media-max+ 16)
+(defconstant +media-kind-none+ 0)
+(defconstant +media-kind-audio+ 1)
+(defconstant +media-kind-picture+ 2)
+(defconstant +media-pool-stride+ 262144)  ; 256 KiB per-stream spill slot for interleaved staging
+
+;; Structure-of-arrays stream table (mirrors struct ctil_media_state)
+(declaim (type (simple-array (unsigned-byte 8) (16))
+               *ml-codec* *ml-kind* *ml-draining* *ml-layout*
+               *ml-color* *ml-components* *ml-range* *ml-matrix*)
+         (type (simple-array (unsigned-byte 32) (16))
+               *ml-width* *ml-height* *ml-ypitch* *ml-cpitch*
+               *ml-channels* *ml-samples* *ml-rate* *ml-in-len* *ml-pool-len*)
+         (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) *ml-stage*)
+         (type (simple-array (unsigned-byte 8) (#.(* 16 +media-pool-stride+))) *ml-pool*)
+         (type u32 *ml-stage-owner* *ml-pic-owner*))
+
+(defparameter *ml-codec*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-kind*       (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-draining*   (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-layout*     (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-color*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-components* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-range*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-matrix*     (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-width*      (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-height*     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-ypitch*     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-cpitch*     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-channels*   (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-samples*    (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-rate*       (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-in-len*     (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-pool-len*   (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ml-stage*      (make-array +media-stage-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-pool*       (make-array (* 16 +media-pool-stride+) :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ml-stage-owner* 16)
+(defparameter *ml-pic-owner*   16)
+
+(defun media-lisp-live-p (h)
+  (declare (type u32 h))
+  (and (< h +media-max+) (/= (aref *ml-codec* h) 0)))
+
+(defun media-lisp-clear-output (h)
+  (declare (type u32 h))
+  (setf (aref *ml-layout* h) +ml-none+
+        (aref *ml-color* h) media-color-other
+        (aref *ml-components* h) 0
+        (aref *ml-range* h) +media-range-unknown+
+        (aref *ml-matrix* h) +media-matrix-unknown+
+        (aref *ml-width* h) 0
+        (aref *ml-height* h) 0
+        (aref *ml-ypitch* h) 0
+        (aref *ml-cpitch* h) 0
+        (aref *ml-channels* h) 0
+        (aref *ml-samples* h) 0
+        (aref *ml-rate* h) 0)
+  nil)
+
+(defun media-lisp-acquire-stage (h)
+  "Ensure handle H owns *ML-STAGE* (spilling previous owner to *ML-POOL* only on interleaved staging)."
+  (declare (type u32 h))
+  (when (= *ml-stage-owner* h) (return-from media-lisp-acquire-stage nil))
+  ;; Spill previous owner if live and holding unstaged data
+  (let ((prev *ml-stage-owner*))
+    (declare (type u32 prev))
+    (when (and (< prev +media-max+) (/= (aref *ml-codec* prev) 0))
+      (let ((plen (aref *ml-in-len* prev)))
+        (declare (type u32 plen))
+        (when (> plen 0)
+          (let ((copy-n (if (> plen +media-pool-stride+) +media-pool-stride+ plen))
+                (base (* prev +media-pool-stride+)))
+            (declare (type u32 copy-n base))
+            (dotimes (i copy-n)
+              (setf (aref *ml-pool* (+ base i)) (aref *ml-stage* i)))
+            (setf (aref *ml-pool-len* prev) copy-n))))))
+  ;; Restore H from pool if it had spilled bytes
+  (let ((rlen (aref *ml-pool-len* h)))
+    (declare (type u32 rlen))
+    (when (> rlen 0)
+      (let ((base (* h +media-pool-stride+)))
+        (declare (type u32 base))
+        (dotimes (i rlen)
+          (setf (aref *ml-stage* i) (aref *ml-pool* (+ base i)))))
+      (setf (aref *ml-pool-len* h) 0)))
+  (setq *ml-stage-owner* h)
+  nil)
+
+(defun media-lisp-open (codec)
+  "Open a pure-Lisp decoder stream for CODEC (MEDIA-JPEG, MEDIA-MP3) -> handle >= 0 or negative error."
+  (declare (type u32 codec))
+  (when (or (= codec 0) (> codec media-vp9))
+    (return-from media-lisp-open host-media-unknown))
+  (when (and (/= codec media-jpeg) (/= codec media-mp3))
+    (return-from media-lisp-open host-media-unbuilt))
+  (let ((h +media-max+))
+    (declare (type u32 h))
+    (dotimes (i +media-max+)
+      (when (= (aref *ml-codec* i) 0)
+        (setq h i)
+        (return)))
+    (when (= h +media-max+)
+      (return-from media-lisp-open host-media-full))
+    (media-lisp-clear-output h)
+    (setf (aref *ml-codec* h) codec
+          (aref *ml-kind* h) (if (= codec media-jpeg) +media-kind-picture+ +media-kind-audio+)
+          (aref *ml-draining* h) 0
+          (aref *ml-in-len* h) 0
+          (aref *ml-pool-len* h) 0)
+    (when (= codec media-mp3)
+      (mp3-reset h))
+    (the s32 h)))
+
+(defun media-lisp-open-config (codec ea n align channels rate)
+  "Open a configured pure-Lisp decoder stream -> handle >= 0 or negative error."
+  (declare (type u32 codec ea n align channels rate))
+  (declare (ignore align channels rate))
+  (when (and (> n 0) (or (> n 256) (> n (- #xFFFFFFFF ea))))
+    (return-from media-lisp-open-config host-media-invalid))
+  (media-lisp-open codec))
+
+(defun media-lisp-close (h)
+  "Close stream handle H and release its slot."
+  (declare (type u32 h))
+  (unless (media-lisp-live-p h) (return-from media-lisp-close nil))
+  (when (= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+  (media-lisp-clear-output h)
+  (setf (aref *ml-codec* h) 0
+        (aref *ml-kind* h) +media-kind-none+
+        (aref *ml-draining* h) 0
+        (aref *ml-in-len* h) 0
+        (aref *ml-pool-len* h) 0)
+  (when (= *ml-stage-owner* h) (setq *ml-stage-owner* +media-max+))
+  (when (= *ml-pic-owner* h) (setq *ml-pic-owner* +media-max+))
+  nil)
+
+(defun media-lisp-put (h i b)
+  "Stage byte B at offset I for stream H."
+  (declare (type u32 h i b))
+  (when (and (media-lisp-live-p h) (< i +media-stage-cap+))
+    (media-lisp-acquire-stage h)
+    (setf (aref *ml-stage* i) (logand b #xFF))
+    (when (>= i (aref *ml-in-len* h))
+      (setf (aref *ml-in-len* h) (+ i 1))))
+  nil)
+
+(defun media-lisp-input (h ea n)
+  "Copy N bytes from guest memory at EA into stream H's staging buffer -> N or HOST-MEDIA-INVALID."
+  (declare (type u32 h ea n))
+  (when (or (not (media-lisp-live-p h)) (> n +media-stage-cap+))
+    (return-from media-lisp-input host-media-invalid))
+  (media-lisp-acquire-stage h)
+  (dotimes (i n)
+    (setf (aref *ml-stage* i) (mem-read 8 (+ ea i))))
+  (setf (aref *ml-in-len* h) n)
+  (the s32 n))
+
+(defun media-lisp-decode (h n)
+  "Decode N staged bytes for stream H -> 1 (picture), samples/ch (audio), 0 (buffered), or negative error."
+  (declare (type u32 h n))
+  (when (or (not (media-lisp-live-p h)) (= n 0) (> n +media-stage-cap+)
+            (> n (aref *ml-in-len* h)) (/= (aref *ml-draining* h) 0))
+    (return-from media-lisp-decode host-media-invalid))
+  (media-lisp-acquire-stage h)
+  (let ((codec (aref *ml-codec* h)))
+    (declare (type u32 codec))
+    (cond
+      ((= codec media-jpeg)
+       (let ((r (jpeg-decode-frame *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) *jpeg-out-layout*
+               (aref *ml-color* h) *jpeg-out-color*
+               (aref *ml-components* h) *jpeg-ncomp*
+               (aref *ml-range* h) +media-range-full+
+               (aref *ml-matrix* h) (if (= *jpeg-out-color* media-color-rgb)
+                                        +media-matrix-rgb+
+                                        +media-matrix-bt601+)
+               (aref *ml-width* h) *jpeg-w*
+               (aref *ml-height* h) *jpeg-h*
+               (aref *ml-ypitch* h) *jpeg-out-ypitch*
+               (aref *ml-cpitch* h) *jpeg-out-cpitch*)
+         (setq *ml-pic-owner* h)
+         1))
+      ((= codec media-mp3)
+       (let ((r (mp3-decode-frame h *ml-stage* n)))
+         (declare (type s32 r))
+         (when (< r 0) (return-from media-lisp-decode r))
+         (setf (aref *ml-layout* h) +ml-s16p+
+               (aref *ml-channels* h) (aref *mp3-out-ch* h)
+               (aref *ml-samples* h) (aref *mp3-out-samples* h)
+               (aref *ml-rate* h) (aref *mp3-out-rate* h))
+         r))
+      (t host-media-unbuilt))))
+
+(defun media-lisp-flush (h)
+  "Drain stream H -> 0 (nothing held; stream reset for next input) or HOST-MEDIA-INVALID."
+  (declare (type u32 h))
+  (unless (media-lisp-live-p h) (return-from media-lisp-flush host-media-invalid))
+  (when (= (aref *ml-codec* h) media-mp3) (mp3-reset h))
+  (media-lisp-clear-output h)
+  (setf (aref *ml-draining* h) 0)
+  0)
+
+(defun media-lisp-channels (h)
+  (declare (type u32 h))
+  (if (and (media-lisp-live-p h) (= (aref *ml-kind* h) +media-kind-audio+) (> (aref *ml-samples* h) 0))
+      (aref *ml-channels* h)
+      0))
+
+(defun media-lisp-width (h)
+  (declare (type u32 h))
+  (if (and (media-lisp-live-p h) (= (aref *ml-kind* h) +media-kind-picture+))
+      (aref *ml-width* h)
+      0))
+
+(defun media-lisp-height (h)
+  (declare (type u32 h))
+  (if (and (media-lisp-live-p h) (= (aref *ml-kind* h) +media-kind-picture+))
+      (aref *ml-height* h)
+      0))
+
+(defun media-lisp-components (h)
+  (declare (type u32 h))
+  (if (and (media-lisp-live-p h) (= (aref *ml-kind* h) +media-kind-picture+))
+      (aref *ml-components* h)
+      0))
+
+(defun media-lisp-color (h)
+  (declare (type u32 h))
+  (if (and (media-lisp-live-p h) (= (aref *ml-kind* h) +media-kind-picture+))
+      (aref *ml-color* h)
+      0))
+
+(defun media-lisp-pic-byte (h ch i)
+  "Read byte I of picture channel CH (0..2 = planar Y/U/V, 8 = NV12 interleaved chroma) for stream H."
+  (declare (type u32 h ch i))
+  (let ((w (aref *ml-width* h))
+        (ht (aref *ml-height* h))
+        (lay (aref *ml-layout* h))
+        (yp (aref *ml-ypitch* h))
+        (cp (aref *ml-cpitch* h)))
+    (declare (type u32 w ht lay yp cp))
+    (let ((sx (cond ((or (= lay +ml-yuv420p+) (= lay +ml-yuv422p+) (= lay +ml-nv12+)) 1)
+                    ((= lay +ml-yuv411p+) 2)
+                    (t 0)))
+          (sy (if (or (= lay +ml-yuv420p+) (= lay +ml-yuv440p+) (= lay +ml-nv12+)) 1 0)))
+      (declare (type u32 sx sy))
+      (when (= ch 8)
+        (let* ((cw (ash (+ w 1) -1))
+               (chh (ash (+ ht 1) -1))
+               (nv-w (* cw 2)))
+          (declare (type u32 cw chh nv-w))
+          (when (or (= nv-w 0) (= chh 0) (>= i (* nv-w chh)))
+            (return-from media-lisp-pic-byte 0))
+          (let* ((y (truncate i nv-w))
+                 (x (- i (* y nv-w)))
+                 (px (ash x -1))
+                 (py (if (= sy 0) (ash y 1) y))
+                 (cx (if (= sx 0) (ash px 1) px))
+                 (idx (+ (* py cp) cx)))
+            (declare (type u32 y x px py cx idx))
+            (return-from media-lisp-pic-byte
+              (if (= (logand x 1) 0)
+                  (aref *jpeg-plane-u* idx)
+                  (aref *jpeg-plane-v* idx))))))
+      (cond
+        ((= ch 0)
+         (when (or (= w 0) (= ht 0) (>= i (* w ht))) (return-from media-lisp-pic-byte 0))
+         (let* ((y (truncate i w))
+                (x (- i (* y w))))
+           (declare (type u32 y x))
+           (aref *jpeg-plane-y* (+ (* y yp) x))))
+        ((and (or (= ch 1) (= ch 2)) (/= lay +ml-gray8+))
+         (let ((cw (case sx (1 (ash (+ w 1) -1)) (2 (ash (+ w 3) -2)) (t w)))
+               (chh (if (= sy 1) (ash (+ ht 1) -1) ht)))
+           (declare (type u32 cw chh))
+           (when (or (= cw 0) (= chh 0) (>= i (* cw chh))) (return-from media-lisp-pic-byte 0))
+           (let* ((y (truncate i cw))
+                  (x (- i (* y cw)))
+                  (idx (+ (* y cp) x)))
+             (declare (type u32 y x idx))
+             (if (= ch 1) (aref *jpeg-plane-u* idx) (aref *jpeg-plane-v* idx)))))
+        (t 0)))))
+
+(defun media-lisp-sample (h ch i)
+  "Read sample I of channel CH (audio s16 in -32768..32767; picture ch 0..2 / 4..6 / 8)."
+  (declare (type u32 h ch i))
+  (unless (media-lisp-live-p h) (return-from media-lisp-sample 0))
+  (when (= (aref *ml-kind* h) +media-kind-picture+)
+    (when (or (= (aref *ml-width* h) 0) (= (aref *ml-height* h) 0))
+      (return-from media-lisp-sample 0))
+    (when (<= ch 2)
+      (return-from media-lisp-sample (the s32 (media-lisp-pic-byte h ch i))))
+    (when (or (and (>= ch 4) (<= ch 6)) (= ch 8))
+      (let* ((pch (if (= ch 8) 8 (- ch 4)))
+             (base (* i 4))
+             (b0 (media-lisp-pic-byte h pch base))
+             (b1 (media-lisp-pic-byte h pch (+ base 1)))
+             (b2 (media-lisp-pic-byte h pch (+ base 2)))
+             (b3 (media-lisp-pic-byte h pch (+ base 3)))
+             (v (logior b0 (ash b1 8) (ash b2 16) (ash b3 24))))
+        (declare (type u32 pch base b0 b1 b2 b3 v))
+        (return-from media-lisp-sample (sext 32 v))))
+    (return-from media-lisp-sample 0))
+  (when (and (= (aref *ml-kind* h) +media-kind-audio+)
+             (< ch (aref *ml-channels* h))
+             (< i (aref *ml-samples* h)))
+    (return-from media-lisp-sample
+      (the s32 (aref *mp3-pcm* (+ (* h 2304) (* ch 1152) i)))))
+  0)
+
+(defun media-lisp-image (h ea pitch format)
+  "Write the decoded picture of stream H to guest memory at EA with row stride PITCH in MEDIA-PIXEL- FORMAT."
+  (declare (type u32 h ea pitch format))
+  (when (or (not (media-lisp-live-p h))
+            (/= (aref *ml-kind* h) +media-kind-picture+)
+            (= (aref *ml-width* h) 0)
+            (= (aref *ml-height* h) 0))
+    (return-from media-lisp-image host-media-invalid))
+  (media-yuv-planes-to-guest *jpeg-plane-y* *jpeg-plane-u* *jpeg-plane-v*
+                             (aref *ml-ypitch* h) (aref *ml-cpitch* h)
+                             (aref *ml-width* h) (aref *ml-height* h)
+                             (aref *ml-layout* h)
+                             (aref *ml-matrix* h) (aref *ml-range* h)
+                             ea pitch format))
+
+;; When built with XSPE_MEDIA_HOST=lisp (:media-lisp), wire HOST-MEDIA-* directly to the pure-Lisp backend.
+(build-case
+  (:media-lisp
+   (defun host-media-open (codec)
+     (declare (type u32 codec))
+     (media-lisp-open codec))
+   (defun host-media-open-config (codec ea n align channels rate)
+     (declare (type u32 codec ea n align channels rate))
+     (media-lisp-open-config codec ea n align channels rate))
+   (defun host-media-close (h)
+     (declare (type u32 h))
+     (media-lisp-close h))
+   (defun host-media-put (h i b)
+     (declare (type u32 h i b))
+     (media-lisp-put h i b))
+   (defun host-media-input (h ea n)
+     (declare (type u32 h ea n))
+     (media-lisp-input h ea n))
+   (defun host-media-decode (h n)
+     (declare (type u32 h n))
+     (media-lisp-decode h n))
+   (defun host-media-flush (h)
+     (declare (type u32 h))
+     (media-lisp-flush h))
+   (defun host-media-channels (h)
+     (declare (type u32 h))
+     (media-lisp-channels h))
+   (defun host-media-sample (h ch i)
+     (declare (type u32 h ch i))
+     (media-lisp-sample h ch i))
+   (defun host-media-width (h)
+     (declare (type u32 h))
+     (media-lisp-width h))
+   (defun host-media-height (h)
+     (declare (type u32 h))
+     (media-lisp-height h))
+   (defun host-media-components (h)
+     (declare (type u32 h))
+     (media-lisp-components h))
+   (defun host-media-color (h)
+     (declare (type u32 h))
+     (media-lisp-color h))
+   (defun host-media-image (h ea pitch format)
+     (declare (type u32 h ea pitch format))
+     (media-lisp-image h ea pitch format))))

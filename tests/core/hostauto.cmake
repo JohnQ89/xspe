@@ -78,29 +78,29 @@ set(yes_wl "-DXSPE_WAYLAND_CLIENT_LIB=${fake_wl_lib}")
 # FreeBSD native (raw GPU: x11_raw + x11_raw_xi2 + oss + kevent, even when SDL3/Wayland are installed)
 check_hosts(fbsd-native
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_wl}"
-    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=none net=sockets file=mmap wait=kevent")
+    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
 # FreeBSD native with Vulkan: prefers WSI-capable X11 host (x11_xcb/x11_xlib/sdl3) over no-WSI x11_raw
 check_hosts(fbsd-native-vk
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=oss med=none net=sockets file=mmap wait=kevent")
+    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
 # FreeBSD CI (dynamic): sdl3 window+input when SDL3 exists, oss audio (universal on FreeBSD)
 check_hosts(fbsd-ci-sdl
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=oss med=none net=sockets file=mmap wait=kevent")
+    "HOSTS: win=sdl3 in=sdl3 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
 # Linux native with Wayland present: prioritizes wayland_raw over X11 on Linux auto (even when SDL3 is installed)
 check_hosts(linux-native-wayland
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_wl}"
-    "HOSTS: win=wayland_raw in=(evdev|none) aud=(pipewire|alsa|tinyalsa) med=none net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=wayland_raw in=(evdev|none) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux native without Wayland library: falls back to x11_raw + x11_raw_xi2
 check_hosts(linux-native-nowayland
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=(pipewire|alsa|tinyalsa) med=none net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
-# Linux native with Intel i915 GPU (no Wayland): XSPE_MEDIA_HOST=auto selects native HW MFX (i915)
+# Linux native with Intel i915 GPU (no Wayland): XSPE_MEDIA_HOST=auto selects native HW MFX (i915) ahead of lisp
 check_hosts(linux-native-i915
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=i915;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
     "HOSTS: win=x11_raw in=x11_raw_xi2 aud=(pipewire|alsa|tinyalsa) med=i915 net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
@@ -108,52 +108,52 @@ check_hosts(linux-native-i915
 # Linux native with Vulkan: prefers WSI-capable X11 host (x11_xcb/x11_xlib/sdl3) so present.c has a surface
 check_hosts(linux-native-vk
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=(pipewire|alsa|tinyalsa) med=none net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux CI (dynamic) with SDL3: widest coverage (sdl3 window/input/audio, sockets, mmap, poll; never ffmpeg by default)
 check_hosts(linux-ci-sdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=none net=sockets file=mmap wait=poll")
+    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=poll")
 
 # Linux CI (dynamic) without SDL3: falls back cleanly to WSI-capable X11 (or x11_raw if no XCB/Xlib) and never fails
 check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=none net=sockets file=mmap wait=poll")
+    "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
 # Windows native (dx12): raw Win32 window + rawinput + iocp + wsapoll + native wait
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
-    "HOSTS: win=win_raw in=rawinput_xinput_dll aud=asio med=none net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_xinput_dll aud=asio med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows CI (vk, with SDL3): widest coverage
 check_hosts(win-ci-vk-sdl
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=none net=wsapoll file=iocp wait=native")
+    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
 
 # macOS native (mtl with SDL3)
 check_hosts(mac-native-mtl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=none net=sockets file=mmap wait=kevent")
+    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=kevent")
 
 # macOS without SDL3: falls back cleanly to none (never ends the build)
 check_hosts(mac-native-nosdl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
-    "HOSTS: win=none in=none aud=none med=none net=sockets file=mmap wait=kevent")
+    "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
 
 # MS-DOS: direct display, dos input, pcm audio, no media/net, int21 file, native wait
 check_hosts(dos-native
     "-DTEST_SYS=Linux;-DTEST_CPU=i386;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_PLATFORM=dos;${no_sdl}"
     "HOSTS: win=none in=dos aud=pcm med=none net=none file=int21 wait=native")
 
-# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): selects raw wayland_raw (no libwayland linked) + self-contained hosts
+# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): selects raw wayland_raw (no libwayland linked) + self-contained hosts (pure-Lisp media!)
 check_hosts(linux-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DTEST_CC_ID=XCC;${yes_sdl};${yes_wl}"
-    "HOSTS: win=wayland_raw in=(evdev|none) aud=(tinyalsa|oss|none) med=none net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
+    "HOSTS: win=wayland_raw in=(evdev|none) aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
 
 # Linux with XSPE_KIT_CC=xcc (dynamic model with SDL3 installed, no Wayland): still resolves exclusively to self-contained backends
 check_hosts(linux-kitcc-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DTEST_KIT_CC=xcc;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw aud=(tinyalsa|oss|none) med=none net=sockets file=mmap wait=poll")
+    "HOSTS: win=x11_raw in=x11_raw aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")

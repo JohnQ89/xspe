@@ -636,6 +636,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # the file host's reads (XSPE_FILE_HOST, unix/filerd.h and win32/filerd.h)
     string(TOUPPER "${XSPE_FILE_HOST_IS}" xspe_file_u)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_FILE_${xspe_file_u})
+    if(XSPE_MEDIA_HOST_IS STREQUAL "lisp")
+        # the media state's pure-Lisp back end (src/lib/media/): no C codec library
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_LISP)
+    endif()
     if(XSPE_MEDIA_HOST_IS STREQUAL "ffmpeg")
         # the media state's ffmpeg back end (tools/ctil/resolute/media/medffm.c, through unix/media.c)
         if(NOT DEFINED CPM_SOURCE_CACHE AND DEFINED ENV{CPM_SOURCE_CACHE})

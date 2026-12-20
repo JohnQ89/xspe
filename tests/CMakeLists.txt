@@ -1857,6 +1857,10 @@ if(TARGET FFmpeg::avcodec)
             ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_jpgdec PROPERTIES LABELS golden)
 endif()
+# cellJpgDec over the pure-Lisp media layer (XSPE_MEDIA_HOST=lisp, zero FFmpeg): exact same golden as FFmpeg
+xspe_lower_run(lower_jpgdec_lisp lower_jpgdec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/medialisp.lisp
+    ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdata.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/jpgdec.lisp)
 endif()
 
 # the compiler launcher of cmake/ccache.cmake: a second tree takes the object another tree compiled
