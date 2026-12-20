@@ -644,14 +644,16 @@ uint32_t CTIL_N(host_pad_axes)(uint32_t port)
 	return hid_axes_bytes(ax);
 }
 
-/* a touch panel: the script's touches when a script drives the pad, else the back end's pointer */
+/* a touch panel: the script's touches when a script drives the pad, else the back end's pointer
+   (panel 0 front, 1 rear, 2..4 simultaneous multi-touch pointers on front touchscreen) */
 uint64_t CTIL_N(host_pointer)(uint32_t panel)
 {
 	uint32_t x, y;
-	if (panel > 1)
+	if (panel > 4)
 		return 0;
 	if (pad_scripted)
-		return pad_touch[panel];
+		return panel < 2 ? pad_touch[panel] : 0;
+	CTIL_N(hidb_pump)();
 	if (CTIL_N(hidb_pointer)(panel, &x, &y) == 0)
 		return (uint64_t)1 << 32 | (uint64_t)x << 16 | y;
 	return 0;

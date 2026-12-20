@@ -81,6 +81,8 @@ static const struct { uint8_t usage; uint32_t bit; } ain_keypad[] = {
 	{0x2A, SELECT},
 };
 
+#define AIN_TOUCH_MAX 4
+
 static struct {
 	int32_t device[CTIL_HID_SLOTS];         /* the slot's device id, 0: none */
 	uint32_t buttons[CTIL_HID_SLOTS];
@@ -89,8 +91,8 @@ static struct {
 	unsigned char down[CTIL_HID_KEYS];
 	uint32_t key_q[256];
 	unsigned key_at, key_n;
-	int touching;
-	float tx, ty;
+	int touch_n;
+	float tx[AIN_TOUCH_MAX], ty[AIN_TOUCH_MAX];
 	int unbuffered;                         /* requestUnbufferedDispatch asked (1), or not there (-1) */
 } ain;
 
@@ -209,19 +211,29 @@ static void ain_motion(const AInputEvent *e)
 				 (hx > 0.5f ? RIGHT : 0) | (hy < -0.5f ? UP : 0) | (hy > 0.5f ? DOWN : 0);
 		ain.stamp[s] = ns;
 	} else if ((src & AINPUT_SOURCE_TOUCHSCREEN) == AINPUT_SOURCE_TOUCHSCREEN) {
-		int32_t act = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK;
+		int32_t raw_act = AMotionEvent_getAction(e);
+		int32_t act = raw_act & AMOTION_EVENT_ACTION_MASK;
+		int32_t up_idx = act == AMOTION_EVENT_ACTION_POINTER_UP
+			? (raw_act & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT
+			: -1;
 		ANativeWindow *w = atomic_load_explicit(&ctil_android_app.window, memory_order_acquire);
 		float ww = w ? (float)ANativeWindow_getWidth(w) : 0, wh = w ? (float)ANativeWindow_getHeight(w) : 0;
 		/* the picture's rectangle when the window shows it with bars (its aspect kept), else the window */
 		float px = (float)atomic_load_explicit(&ctil_android_app.pic_rect[0], memory_order_relaxed), py = (float)atomic_load_explicit(&ctil_android_app.pic_rect[1], memory_order_relaxed);
 		float pw = (float)atomic_load_explicit(&ctil_android_app.pic_rect[2], memory_order_relaxed), ph = (float)atomic_load_explicit(&ctil_android_app.pic_rect[3], memory_order_relaxed);
-		ain.touching = act != AMOTION_EVENT_ACTION_UP && act != AMOTION_EVENT_ACTION_CANCEL;
 		if (pw <= 0 || ph <= 0)
 			px = 0, py = 0, pw = ww, ph = wh;
-		if (pw > 0 && ph > 0) {
-			float x = (AMotionEvent_getX(e, 0) - px) / pw, y = (AMotionEvent_getY(e, 0) - py) / ph;
-			ain.tx = x < 0 ? 0 : x > 1 ? 1 : x;
-			ain.ty = y < 0 ? 0 : y > 1 ? 1 : y;
+		ain.touch_n = 0;
+		if (act != AMOTION_EVENT_ACTION_UP && act != AMOTION_EVENT_ACTION_CANCEL && pw > 0 && ph > 0) {
+			size_t count = AMotionEvent_getPointerCount(e), pi;
+			for (pi = 0; pi < count && ain.touch_n < AIN_TOUCH_MAX; pi++) {
+				if ((int32_t)pi == up_idx)
+					continue;
+				float x = (AMotionEvent_getX(e, pi) - px) / pw, y = (AMotionEvent_getY(e, pi) - py) / ph;
+				ain.tx[ain.touch_n] = x < 0 ? 0 : x > 1 ? 1 : x;
+				ain.ty[ain.touch_n] = y < 0 ? 0 : y > 1 ? 1 : y;
+				ain.touch_n++;
+			}
 		}
 		ain.stamp[0] = ns;
 	}
@@ -292,10 +304,11 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 
 int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 {
-	if (panel != 0 || !ain.touching)
+	int slot = panel == 0 ? 0 : (panel >= 2 && panel <= AIN_TOUCH_MAX ? (int)(panel - 1) : -1);
+	if (slot < 0 || slot >= ain.touch_n)
 		return -1;
-	*x = (uint32_t)(ain.tx <= 0 ? 0 : ain.tx >= 1 ? 65535 : ain.tx * 65535.0f + 0.5f);
-	*y = (uint32_t)(ain.ty <= 0 ? 0 : ain.ty >= 1 ? 65535 : ain.ty * 65535.0f + 0.5f);
+	*x = (uint32_t)(ain.tx[slot] <= 0 ? 0 : ain.tx[slot] >= 1 ? 65535 : ain.tx[slot] * 65535.0f + 0.5f);
+	*y = (uint32_t)(ain.ty[slot] <= 0 ? 0 : ain.ty[slot] >= 1 ? 65535 : ain.ty[slot] * 65535.0f + 0.5f);
 	return 0;
 }
 

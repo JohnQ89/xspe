@@ -74,7 +74,8 @@
       (setq *rsp-q-head* (logand (+ *rsp-q-head* 1) +rsp-lag-mask+)
             *rsp-q-count* (- *rsp-q-count* 1)
             *rsp-windows* (+ *rsp-windows* 1))
-      (sched::host-sched-signal sched:thread-max))
+      (when (= *rsp-cpu-wait* 1)
+        (sched::host-sched-signal sched:thread-max)))
     nil))
  (t nil))
 
@@ -113,11 +114,16 @@
 
 (defun rsp-wait ()
   "the CPU's thread: wait for all queued RSP windows to finish and apply what they left"
+  (when (= *rsp-in-flight* 0) (return-from rsp-wait nil))
   (let ((has 0))
     (declare (type u8 has))
     (sched:host-sched-lock)
-    (loop while (> *rsp-q-count* 0) do (sched::host-sched-wait sched:thread-max 0))
-    (setq has (rsp-drain-locked))
+    (when (> *rsp-q-count* 0)
+      (setq *rsp-cpu-wait* 1)
+      (loop while (> *rsp-q-count* 0) do (sched::host-sched-wait sched:thread-max 0))
+      (setq *rsp-cpu-wait* 0))
+    (setq has (rsp-drain-locked)
+          *rsp-in-flight* 0)
     (sched:host-sched-unlock)
     (when (= has 1) (rsp-take)))
   nil)
@@ -130,27 +136,45 @@
     (setq *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
     (unless (or (= *now* from) (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
       (setq active 1))
+    (when (and (= active 0) (= *rsp-in-flight* 0))
+      (return-from rsp-edge nil))
     (sched:host-sched-lock)
-    (when (= active 1)
-      (loop while (>= *rsp-q-count* +rsp-max-lag+) do (sched::host-sched-wait sched:thread-max 0)))
+    (when (and (= active 1) (>= *rsp-q-count* +rsp-max-lag+))
+      (setq *rsp-cpu-wait* 1)
+      (loop while (>= *rsp-q-count* +rsp-max-lag+) do (sched::host-sched-wait sched:thread-max 0))
+      (setq *rsp-cpu-wait* 0))
     (setq has (rsp-drain-locked))
-    (when (= active 1)
-      (setf (aref *rsp-q-from* *rsp-q-tail*) from
-            (aref *rsp-q-quota* *rsp-q-tail*) (- *now* from))
-      (setq *rsp-q-tail* (logand (+ *rsp-q-tail* 1) +rsp-lag-mask+)
-            *rsp-q-count* (+ *rsp-q-count* 1))
-      (sched:sched-unit-wake +rsp-unit+))
+    (if (= active 1)
+        (let ((quota (- *now* from))
+              (prev (logand (+ *rsp-q-tail* +rsp-lag-mask+) +rsp-lag-mask+)))
+          (declare (type u64 quota) (type u8 prev))
+          ;; Coalesce into an already-queued (not yet running) tail window up to 65536 PClocks
+          ;; so long RSP tasks run with fewer mutex/futex transitions without increasing first-window latency.
+          (if (and (>= *rsp-q-count* 2)
+                   (<= (+ (aref *rsp-q-quota* prev) quota) 65536))
+              (setf (aref *rsp-q-quota* prev) (+ (aref *rsp-q-quota* prev) quota))
+              (progn
+                (setf (aref *rsp-q-from* *rsp-q-tail*) from
+                      (aref *rsp-q-quota* *rsp-q-tail*) quota)
+                (setq *rsp-q-tail* (logand (+ *rsp-q-tail* 1) +rsp-lag-mask+)
+                      *rsp-q-count* (+ *rsp-q-count* 1))
+                (when (= *rsp-q-count* 1)
+                  (sched:sched-unit-wake +rsp-unit+))))
+          (setq *rsp-in-flight* 1))
+        (when (= *rsp-q-count* 0)
+          (setq *rsp-in-flight* 0)))
     (sched:host-sched-unlock)
     (when (= has 1) (rsp-take)))
   nil)
 
 (defun rsp-thread-start ()
-  "at the boot: in a run on host threads, the RSP's host thread (started once, parked until its first
-   window); a host that starts none keeps the RSP in step on the CPU's thread, said"
+  "at the boot: in a run on host threads without a GPU-paired RDP, start the RSP's host thread (parked until its
+   first window). When the RDP draws through a GPU presenter (rdp-pair = 1), keep the RSP in step on the CPU thread
+   so GPU submissions and scanout stay single-threaded without cross-core cache/futex overhead."
   (setq *rsp-thread* 0)
   (build-case
    (:threads-host
-    (when (sched:sched-host-mode-p)
+    (when (and (sched:sched-host-mode-p) (= (isa.rdp::rdp-pair *rdp*) 0))
       (setq sched:*sched-stop* sched:sched-stop-running *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
       (sched:host-sched-lock)
       (setq *rsp-thread* (cond ((= (aref sched:*unit-host* +rsp-unit+) 1) 1)
@@ -330,8 +354,9 @@
     (when (/= *insn-limit* 0)
       (setq n (min n (if (> *insn-limit* *insns*) (- *insn-limit* *insns*) 1))))
     (when (/= *trace-left* 0) (setq n 1))
-    ;; the RSP on its own thread: the next edge (rspthr.lisp)
-    (when (rsp-threaded-p)
+    ;; the RSP on its own thread: only clamp to the next edge when the RSP is active or has in-flight work
+    (when (and (rsp-threaded-p)
+               (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
       (let ((c (if (> *rsp-edge* *now*) (- *rsp-edge* *now*) 1)))
         (declare (type u64 c))
         (setq n (min n (if (= cpi 1) c (ceiling c cpi))))))
@@ -355,7 +380,9 @@
         (when (= *cpu-counted* 0) (vr4300-count cpu (* n cpi)))
         (unless (rsp-threaded-p) (rsp-advance (if (= *cpu-rsp-one* 1) cpi (* n cpi))))
         (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))
-      (when (and (rsp-threaded-p) (>= *now* *rsp-edge*)) (rsp-edge))
+      (when (and (rsp-threaded-p) (>= *now* *rsp-edge*)
+                 (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
+        (rsp-edge))
       (when (>= *now* *next-event*)
         (run-events)
         (n64-limits))

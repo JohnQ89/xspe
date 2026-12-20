@@ -139,10 +139,18 @@ int aao_open(struct aao_out *o, const char *dev, unsigned fmt, unsigned rate, un
 	o->channels = 2;
 	if (aao_stream(o, rate ? rate : 48000) != 0)
 		return -1;
-	/* the ring's period: the stream's burst where it says one, else the period asked */
-	o->frag = (o->burst ? o->burst : period) * o->bpf;
-	o->frags = periods < 2 ? 2 : periods;
-	o->bytes = o->frag * o->frags;
+	/* the ring's period: the stream's burst where it says one, else the period asked.
+	   Low-latency Android bursts can be tiny (e.g. 192 frames = 4 ms), so ensure at least ~64 ms
+	   of ring buffer to absorb shader-compile / frame-time jitter without underruns. */
+	{
+		unsigned pf = o->burst ? o->burst : period;
+		unsigned min_frags = pf ? ((o->rate * 64u / 1000u) + pf - 1u) / pf : 2u;
+		if (min_frags < 2u)
+			min_frags = 2u;
+		o->frag = pf * o->bpf;
+		o->frags = periods < min_frags ? min_frags : periods;
+		o->bytes = o->frag * o->frags;
+	}
 	return 0;
 }
 

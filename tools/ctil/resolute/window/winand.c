@@ -256,6 +256,18 @@ static void wa_take(ANativeWindow *w, uint64_t ns)
 	wa.width = (uint32_t)ANativeWindow_getWidth(w);
 	wa.height = (uint32_t)ANativeWindow_getHeight(w);
 #ifdef CTIL_WINDOW_ANDROID_SC
+	/* Post one black frame to the parent ANativeWindow (keeping its native size) so SurfaceFlinger marks the
+	   activity surface visible with a full-screen touchableRegion; child ASurfaceControls carry no input channel. */
+	{
+		ANativeWindow_Buffer b;
+		if (ANativeWindow_lock(w, &b, NULL) == 0) {
+			if (b.bits && b.stride > 0 && b.height > 0) {
+				size_t bpp = b.format == WINDOW_FORMAT_RGB_565 ? 2u : 4u;
+				memset(b.bits, 0, (size_t)b.stride * (size_t)b.height * bpp);
+			}
+			ANativeWindow_unlockAndPost(w);
+		}
+	}
 	wa.sc = ASurfaceControl_createFromWindow(w, "xspe");
 	if (!wa.sc) {
 		fprintf(stderr, "window: ASurfaceControl_createFromWindow refused the activity's window\n");
@@ -691,6 +703,7 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		for (int k = 0; k < 4; k++)
 			atomic_store_explicit(&ctil_android_app.pic_rect[k], fr[k], memory_order_relaxed);
 	}
+	ASurfaceTransaction_setZOrder(t, s->sc, 1);
 	ASurfaceTransaction_setVisibility(t, s->sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
 	if (wa.frame_ns && wa.period_ns)
 		ASurfaceTransaction_setDesiredPresentTime(t, wa.frame_ns + wa.period_ns);

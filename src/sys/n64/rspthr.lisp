@@ -44,7 +44,7 @@
 (defconstant +rsp-lag-mask+ 7)             ; +rsp-max-lag+ - 1 (power of two ring mask)
 (defconstant +rsp-lines+ 512)              ; RDRAM lines a window's DMA writes that the CPU checks one by one
 
-(declaim (type u8 *rsp-thread* *rsp-q-head* *rsp-q-tail* *rsp-q-count* *rsp-pending*
+(declaim (type u8 *rsp-thread* *rsp-in-flight* *rsp-cpu-wait* *rsp-q-head* *rsp-q-tail* *rsp-q-count* *rsp-pending*
                *rsp-hle-take* *rsp-lines-full* *rsp-w-hle-take* *rsp-w-lines-full*
                *rsp-c-hle-take* *rsp-c-lines-full*)
          (type u64 *rsp-edge* *rsp-given* *rsp-from* *rsp-quota* *rsp-windows*)
@@ -53,6 +53,8 @@
          (type (simple-array u8 (6)) *rsp-mi* *rsp-w-mi* *rsp-c-mi*)
          (type (simple-array u32 (512)) *rsp-line* *rsp-w-line* *rsp-c-line*))
 (defparameter *rsp-thread* 0 "0: the RSP in step on the CPU's thread; 1: on its own; 2: the host started none")
+(defparameter *rsp-in-flight* 0 "CPU-thread-only: 1 while any RSP window was enqueued since the last empty drain")
+(defparameter *rsp-cpu-wait* 0 "1 while the CPU thread is blocked in host-sched-wait (guarded by host-sched-lock)")
 (defparameter *rsp-q-head* 0 "next ring slot for the RSP thread to run (guarded by host-sched-lock)")
 (defparameter *rsp-q-tail* 0 "next ring slot for the CPU thread to enqueue (guarded by host-sched-lock)")
 (defparameter *rsp-q-count* 0 "windows queued for or running on the RSP thread (0..+rsp-max-lag+, guarded by host-sched-lock)")
@@ -89,7 +91,7 @@
 
 (defun rsp-thr-reset ()
   "clear queued windows and pending RSP->CPU handoff buffers (called on CPU thread after RSP-SYNC)"
-  (setq *rsp-q-head* 0 *rsp-q-tail* 0 *rsp-q-count* 0 *rsp-pending* 0
+  (setq *rsp-in-flight* 0 *rsp-cpu-wait* 0 *rsp-q-head* 0 *rsp-q-tail* 0 *rsp-q-count* 0 *rsp-pending* 0
         *rsp-given* 0 *rsp-edge* +rsp-window+
         *rsp-nlines* 0 *rsp-lines-full* 0 *rsp-hle-take* 0
         *rsp-w-nlines* 0 *rsp-w-lines-full* 0 *rsp-w-hle-take* 0

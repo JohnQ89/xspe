@@ -363,13 +363,22 @@
 
 (defun pad-update ()
   "the four ports' buttons and sticks from the abstract HID state, at a vertical blank"
+  (kit-touch-poll)
   (dotimes (port 4)
     (let ((s (host-hid-sample port)))
       (declare (type u64 s))
       (if (not (logbitp 32 s))
           (setf (aref *pad-on* port) 0 (aref *pad-buttons* port) 0 (aref *pad-x* port) 0 (aref *pad-y* port) 0)
-          (setf (aref *pad-on* port) 1
-                (aref *pad-buttons* port) (hid-pad-buttons n64-pad s port)
-                (aref *pad-x* port) (stick (hid-pad-axis n64-pad sx port s))
-                (aref *pad-y* port) (- (stick (hid-pad-axis n64-pad sy port s)))))))
+          (let ((btn (hid-pad-buttons n64-pad s port)))
+            (declare (type u32 btn))
+            ;; Touch overlay convenience on port 0: B (circle) also fires N64 B, Y (triangle)/Select (-) fire N64 Z.
+            (when (and (= port 0) (= (kit-touch-visible-p) 1))
+              (let ((tb (kit-touch-pad-bits)))
+                (declare (type u64 tb))
+                (when (logbitp 13 tb) (setq btn (logior btn (ash 1 14))))
+                (when (or (logbitp 12 tb) (logbitp 0 tb)) (setq btn (logior btn (ash 1 13))))))
+            (setf (aref *pad-on* port) 1
+                  (aref *pad-buttons* port) btn
+                  (aref *pad-x* port) (stick (hid-pad-axis n64-pad sx port s))
+                  (aref *pad-y* port) (- (stick (hid-pad-axis n64-pad sy port s))))))))
   nil)
