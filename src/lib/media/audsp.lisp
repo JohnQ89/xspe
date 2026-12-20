@@ -769,16 +769,28 @@
   (defun aud-gen-gc-tab2 (loc-size)
     (loop for i from -15 to 15 collect (float (expt 2d0 (/ (- (float i 1d0)) (float loc-size 1d0))) 1.0))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun aud-gen-atrac-qmf-win-half (parity)
+    (let ((w (aud-gen-atrac-qmf-win)))
+      (loop for m from 0 below 24 collect (nth (+ (* m 2) parity) w)))))
+
 (declaim (type (simple-array single-float (64)) *aud-atrac-sf*)
          (type (simple-array single-float (48)) *aud-atrac-qmf-win*)
+         (type (simple-array single-float (24)) *aud-atrac-qmf-win-e* *aud-atrac-qmf-win-o*)
          (type (simple-array single-float (16)) *aud-gc3-tab1* *aud-gc3p-tab1*)
          (type (simple-array single-float (31)) *aud-gc3-tab2* *aud-gc3p-tab2*)
-         (type (simple-array single-float (1070)) *aud-qmf-tmp*))
+         (type (simple-array single-float (1070)) *aud-qmf-tmp*)
+         (type (simple-array single-float (544)) *aud-qmf-e* *aud-qmf-o*)
+         (type (simple-array single-float (512)) *aud-qmf-s1* *aud-qmf-s2*))
 
 (defparameter *aud-atrac-sf*
   (make-array 64 :element-type 'single-float :initial-contents '#.(aud-gen-atrac-sf)))
 (defparameter *aud-atrac-qmf-win*
   (make-array 48 :element-type 'single-float :initial-contents '#.(aud-gen-atrac-qmf-win)))
+(defparameter *aud-atrac-qmf-win-e*
+  (make-array 24 :element-type 'single-float :initial-contents '#.(aud-gen-atrac-qmf-win-half 0)))
+(defparameter *aud-atrac-qmf-win-o*
+  (make-array 24 :element-type 'single-float :initial-contents '#.(aud-gen-atrac-qmf-win-half 1)))
 ;; ATRAC3: id2exp_offset=4, loc_scale=3 (loc_size=8); ATRAC3+: id2exp_offset=6, loc_scale=2 (loc_size=4)
 (defparameter *aud-gc3-tab1*
   (make-array 16 :element-type 'single-float :initial-contents '#.(aud-gen-gc-tab1 4)))
@@ -790,20 +802,82 @@
   (make-array 31 :element-type 'single-float :initial-contents '#.(aud-gen-gc-tab2 4)))
 (defparameter *aud-qmf-tmp*
   (make-array 1070 :element-type 'single-float :initial-element 0.0))
+(defparameter *aud-qmf-e*
+  (make-array 544 :element-type 'single-float :initial-element 0.0))
+(defparameter *aud-qmf-o*
+  (make-array 544 :element-type 'single-float :initial-element 0.0))
+(defparameter *aud-qmf-s1*
+  (make-array 512 :element-type 'single-float :initial-element 0.0))
+(defparameter *aud-qmf-s2*
+  (make-array 512 :element-type 'single-float :initial-element 0.0))
+
+(defmacro aud-qmf-sum-range (src ws start count)
+  "Balanced-tree sum of COUNT taps starting at START with compile-time literal weights WS."
+  (let ((terms (loop for m from start below (+ start count)
+                     collect `(* (aref ,src ,(if (= m 0) 'j `(+ j ,m))) ,(nth m ws)))))
+    (labels ((reduce-tree (xs)
+               (if (null (cdr xs))
+                   (car xs)
+                   (let ((next nil))
+                     (loop while xs do
+                       (if (cdr xs)
+                           (progn (push `(+ ,(car xs) ,(cadr xs)) next)
+                                  (setq xs (cddr xs)))
+                           (progn (push (car xs) next)
+                                  (setq xs nil))))
+                     (reduce-tree (nreverse next))))))
+      (reduce-tree terms))))
+
+(defmacro aud-qmf-convolve-24 (src parity dst n-in)
+  "Single-pass balanced-tree 24-tap unit-stride FIR convolution with compile-time literal weights:
+   DST[j] = sum_{m=0}^{23} SRC[j+m] * win[2*m + parity] (depth 5, zero intermediate array traffic)."
+  (let ((ws (aud-gen-atrac-qmf-win-half parity)))
+    `(dotimes (j ,n-in)
+       (setf (aref ,dst j) (aud-qmf-sum-range ,src ,ws 0 24)))))
+
+(declaim (type (simple-array single-float (256)) *aud-qmf-lo1* *aud-qmf-lo2*))
+(defparameter *aud-qmf-lo1* (make-array 256 :element-type 'single-float :initial-element 0.0))
+(defparameter *aud-qmf-lo2* (make-array 256 :element-type 'single-float :initial-element 0.0))
+
+(defun aud-atrac-iqmf-split-256-lo ()
+  "Stage 1a 48-tap ATRAC QMF core writing directly into *AUD-QMF-LO1*/*AUD-QMF-LO2*."
+  (aud-qmf-convolve-24 *aud-qmf-e* 0 *aud-qmf-lo1* 256)
+  (aud-qmf-convolve-24 *aud-qmf-o* 1 *aud-qmf-lo2* 256)
+  nil)
+
+(defun aud-atrac-iqmf-split-256 ()
+  "48-tap ATRAC QMF core for 256 input pairs on *AUD-QMF-E*/*AUD-QMF-O* -> *AUD-QMF-S1*/*AUD-QMF-S2*."
+  (aud-qmf-convolve-24 *aud-qmf-e* 0 *aud-qmf-s1* 256)
+  (aud-qmf-convolve-24 *aud-qmf-o* 1 *aud-qmf-s2* 256)
+  nil)
+
+(defun aud-atrac-iqmf-split-512 ()
+  "48-tap ATRAC QMF core for 512 input pairs on *AUD-QMF-E*/*AUD-QMF-O* -> *AUD-QMF-S1*/*AUD-QMF-S2*."
+  (aud-qmf-convolve-24 *aud-qmf-e* 0 *aud-qmf-s1* 512)
+  (aud-qmf-convolve-24 *aud-qmf-o* 1 *aud-qmf-s2* 512)
+  nil)
+
+(defun aud-atrac-iqmf-split (n-in)
+  "48-tap ATRAC QMF core on unit-stride *AUD-QMF-E*[0..23+N-IN-1] and *AUD-QMF-O*[0..23+N-IN-1],
+   writing odd outputs to *AUD-QMF-S1*[0..N-IN-1] and even outputs to *AUD-QMF-S2*[0..N-IN-1]."
+  (declare (type u32 n-in))
+  (cond ((= n-in 256) (aud-atrac-iqmf-split-256))
+        ((= n-in 512) (aud-atrac-iqmf-split-512))
+        (t
+         (aud-qmf-convolve-24 *aud-qmf-e* 0 *aud-qmf-s1* n-in)
+         (aud-qmf-convolve-24 *aud-qmf-o* 1 *aud-qmf-s2* n-in)))
+  nil)
 
 (defun aud-atrac-iqmf-step (n-in out-off)
   "48-tap ATRAC QMF core on *AUD-QMF-TMP*[0..46+2*N-IN-1], writing 2*N-IN samples to *AUD-IMDCT-OUT*[OUT-OFF..]."
   (declare (type u32 n-in out-off))
+  (let ((ntot (+ 23 n-in)))
+    (declare (type u32 ntot))
+    (dotimes (i ntot)
+      (setf (aref *aud-qmf-e* i) (aref *aud-qmf-tmp* (* i 2))
+            (aref *aud-qmf-o* i) (aref *aud-qmf-tmp* (+ (* i 2) 1)))))
+  (aud-atrac-iqmf-split n-in)
   (dotimes (j n-in)
-    (let ((p1 (* j 2))
-          (s1 0.0)
-          (s2 0.0)
-          (k 0))
-      (declare (type u32 p1 k) (type single-float s1 s2))
-      (loop while (< k 48) do
-        (setq s1 (+ s1 (* (aref *aud-qmf-tmp* (+ p1 k)) (aref *aud-atrac-qmf-win* k)))
-              s2 (+ s2 (* (aref *aud-qmf-tmp* (+ p1 k 1)) (aref *aud-atrac-qmf-win* (+ k 1))))
-              k (+ k 2)))
-      (setf (aref *aud-imdct-out* (+ out-off (* j 2)))     s2
-            (aref *aud-imdct-out* (+ out-off (* j 2) 1))   s1)))
+    (setf (aref *aud-imdct-out* (+ out-off (* j 2)))     (aref *aud-qmf-s2* j)
+          (aref *aud-imdct-out* (+ out-off (* j 2) 1))   (aref *aud-qmf-s1* j)))
   nil)
