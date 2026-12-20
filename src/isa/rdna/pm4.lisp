@@ -42,14 +42,30 @@
 (defconstant +pm4-set-sh-reg+ #x76)
 
 ;; GCR_CNTL cache coherency bits (Mesa src/amd/registers/pkt3.json GCR_CNTL, ac_barrier.c):
-;;   GLI_INV [1:0]=1 (I$), GLK_INV [7] (sL0 K$), GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$, GFX10/11 only),
-;;   GL2_INV [14] (L2 inv), GL2_WB [15] (L2 writeback).
+;;   GLI_INV [1:0]=1 (I$), GL1_RANGE [3:2], GLM_WB [4], GLM_INV [5], GLK_WB [6], GLK_INV [7] (sL0 K$),
+;;   GLV_INV [8] (vL0 V$), GL1_INV [9] (GL1$, GFX10/11 only; cleared on GFX12), GL2_US [10],
+;;   GL2_RANGE [12:11] (0=ALL, 1=VOL, 2=RANGE [#x1000], 3=ALL_NON_VOL),
+;;   GL2_DISCARD [13] (#x2000), GL2_INV [14] (#x4000), GL2_WB [15] (#x8000), SEQ [17:16].
+;; Empirical RDNA/AMDGPU cache invalidation rules (etaniv71 docs/14-invalidation-hazards-benefits-and-planning.md):
+;;   1. GPU->GPU barriers within 1 IB: emit +gcr-gl0-gl1-inv+ (never touch GL2; avoids 5.94x slowdown).
+;;   2. GPU->CPU/VCN publish when GPU still reuses the buffer: emit +gcr-gl2-wb+ without GL2_INV
+;;      (keeps lines clean & hot in GL2$: 5.6x faster subsequent GPU reads).
+;;   3. GPU->CPU/VCN publish of a small range next to hot GL2 buffers: emit range-scoped PKT3_ACQUIRE_MEM
+;;      (GL2_RANGE=2, COHER_BASE = va >> 8, COHER_SIZE = align_up(bytes, 256) >> 8; preserves 100% of
+;;      untouched hot GL2$ lines: 5.8x faster reads, 2.27x faster cross-ring parallel plans).
+;;   4. Dead dirty scratch in GL2$ before streaming reads: emit +gcr-gl2-discard-inv+ (#x6000) to drop
+;;      dirty lines with zero DRAM writebacks (10-28% net speedup).
+;;   5. NEVER emit bare GL2_INV (#x4000) without GL2_WB or GL2_DISCARD on dirty lines (2x slower
+;;      writeback collision hazard).
+;;   6. Semaphore WAIT_REG_MEM: prefer GE (#x15) over EQ (#x13) so monotonic run-ahead never deadlocks.
 ;; COMPUTE_PGM_RSRC1 fixed bits:
 ;;   GFX9:     IEEE_MODE [23] | DX10_CLAMP [21] (no WGP_MODE/MEM_ORDERED/FWD_PROGRESS)
 ;;   GFX10/11: FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] | IEEE_MODE [23] | DX10_CLAMP [21]
 ;;   GFX12:    FWD_PROGRESS [31] | MEM_ORDERED [30] | WGP_MODE [29] (bits 21/23 are WG_RR_EN/DISABLE_PERF = 0)
-;; GFX9 CP_COHER_CNTL bits (Mesa 26.3.1 [MESADEV], src/amd/registers/gfx9.json, ac_cmdbuf_cp.c):
-;;   TC_WB [18], TCL1 [22], TC [23], SH_KCACHE [27], SH_ICACHE [29], ME-only no-PFP-sync [31].
+;; GFX9 CP_COHER_CNTL bits (Mesa 26.3.1 [MESADEV], src/amd/registers/gfx9.json, ac_barrier.c, ac_cmdbuf_cp.c):
+;;   TC_NC [3], TC_WB [18], TCL1 [22], TC [23], SH_KCACHE [27], SH_ICACHE [29], ME-only no-PFP-sync [31].
+;;   (GFX9 L2 WB-only requires TC_WB | TC_NC without TCL1; GFX9 has no GL2_DISCARD bit and scopes
+;;    directly via CP_COHER_BASE/SIZE without a separate GL2_RANGE bit.)
 (defconstant +gfx9-rsrc1-base+  #x00A00000)
 (defconstant +gfx10-rsrc1-base+ #xE0A00000)
 (defconstant +gfx12-rsrc1-base+ #xE0000000)
@@ -63,28 +79,37 @@
 (defmacro rdna-def-pm4-gen-consts ()
   (cond ((>= (rdna-gfx) 12)
          `(progn
-            (defconstant +rdna-rsrc1-base+ +gfx12-rsrc1-base+)
-            (defconstant +rdna-dispatch-init+ +gfx10-dispatch-w32+)
-            (defconstant +gcr-gl0-gl1-inv+ #x00000180)
-            (defconstant +gcr-icache-inv+  #x00000181)
-            (defconstant +gcr-gl2-wb-inv+  #x0000C180)
-            (defconstant +gcr-all-inv+     #x0000C181)))
+            (defconstant +rdna-rsrc1-base+     +gfx12-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+  +gfx10-dispatch-w32+)
+            (defconstant +gcr-gl0-gl1-inv+     #x00000180)
+            (defconstant +gcr-icache-inv+      #x00000181)
+            (defconstant +gcr-gl2-wb+          #x00008000)
+            (defconstant +gcr-gl2-discard-inv+ #x00006000)
+            (defconstant +gcr-gl2-range+       #x00001000)
+            (defconstant +gcr-gl2-wb-inv+      #x0000C180)
+            (defconstant +gcr-all-inv+         #x0000C181)))
         ((< (rdna-gfx) 10)
          `(progn
-            (defconstant +rdna-rsrc1-base+ +gfx9-rsrc1-base+)
-            (defconstant +rdna-dispatch-init+ +gfx9-dispatch-w64+)
-            (defconstant +gcr-gl0-gl1-inv+ #x88400000)
-            (defconstant +gcr-icache-inv+  #xA8400000)
-            (defconstant +gcr-gl2-wb-inv+  #x88C40000)
-            (defconstant +gcr-all-inv+     #xA8C40000)))
+            (defconstant +rdna-rsrc1-base+     +gfx9-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+  +gfx9-dispatch-w64+)
+            (defconstant +gcr-gl0-gl1-inv+     #x88400000)
+            (defconstant +gcr-icache-inv+      #xA8400000)
+            (defconstant +gcr-gl2-wb+          #x80040008)
+            (defconstant +gcr-gl2-discard-inv+ #x80840000)
+            (defconstant +gcr-gl2-range+       #x00000000)
+            (defconstant +gcr-gl2-wb-inv+      #x88C40000)
+            (defconstant +gcr-all-inv+         #xA8C40000)))
         (t
          `(progn
-            (defconstant +rdna-rsrc1-base+ +gfx10-rsrc1-base+)
-            (defconstant +rdna-dispatch-init+ +gfx10-dispatch-w32+)
-            (defconstant +gcr-gl0-gl1-inv+ #x00000380)
-            (defconstant +gcr-icache-inv+  #x00000381)
-            (defconstant +gcr-gl2-wb-inv+  #x0000C380)
-            (defconstant +gcr-all-inv+     #x0000C381)))))
+            (defconstant +rdna-rsrc1-base+     +gfx10-rsrc1-base+)
+            (defconstant +rdna-dispatch-init+  +gfx10-dispatch-w32+)
+            (defconstant +gcr-gl0-gl1-inv+     #x00000380)
+            (defconstant +gcr-icache-inv+      #x00000381)
+            (defconstant +gcr-gl2-wb+          #x00008000)
+            (defconstant +gcr-gl2-discard-inv+ #x00006000)
+            (defconstant +gcr-gl2-range+       #x00001000)
+            (defconstant +gcr-gl2-wb-inv+      #x0000C380)
+            (defconstant +gcr-all-inv+         #x0000C381)))))
 (rdna-def-pm4-gen-consts)
 
 ;; GFX10 SH register offsets (relative to SH_REG_BASE = 0x2C00 dwords)
@@ -172,33 +197,75 @@
   (rdna-ib-emit ib +gfx10-event-cs-partial-flush+)
   nil)
 
-(defmacro rdna-emit-acquire-mem-body (ib gcr-cntl)
-  (if (< (rdna-gfx) 10)
-      ;; GFX9 MEC compute-ring PKT3_ACQUIRE_MEM (6 body dwords, CP_COHER_CNTL in dword 1)
-      `(progn
-         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-acquire-mem+ 6))
-         (rdna-ib-emit ,ib ,gcr-cntl)
-         (rdna-ib-emit ,ib #xFFFFFFFF)
-         (rdna-ib-emit ,ib #x000000FF)
-         (rdna-ib-emit ,ib 0)
-         (rdna-ib-emit ,ib 0)
-         (rdna-ib-emit ,ib #x0000000A))
-      ;; GFX10+ compute-ring PKT3_ACQUIRE_MEM (7 body dwords, GCR_CNTL in dword 7)
-      `(progn
-         (rdna-ib-emit ,ib (rdna-pm4-hdr +pm4-acquire-mem+ 7))
-         (rdna-ib-emit ,ib 0)
-         (rdna-ib-emit ,ib #xFFFFFFFF)
-         (rdna-ib-emit ,ib #x000000FF)
-         (rdna-ib-emit ,ib 0)
-         (rdna-ib-emit ,ib 0)
-         (rdna-ib-emit ,ib #x0000000A)
-         (rdna-ib-emit ,ib ,gcr-cntl))))
+(defmacro rdna-emit-acquire-mem-range-body (ib hdr-fn base-va size-bytes gcr-cntl)
+  "Emit full-cache (SIZE-BYTES=0) or 256B-aligned range-scoped (SIZE-BYTES>0) PKT3_ACQUIRE_MEM
+   using HDR-FN (rdna-pm4-hdr for compute MEC or rdna-pm4-gfx-hdr for graphics ME).
+   Splits 48-bit VA >> 8 across COHER_BASE[31:0] / COHER_BASE_HI[23:0] and aligned size >> 8
+   across COHER_SIZE[31:0] / COHER_SIZE_HI[7:0]; sets GL2_RANGE=2 (#x1000) on GFX10+ when SIZE-BYTES>0
+   and clears GL2_RANGE to 0 (ALL) when SIZE-BYTES=0."
+  `(let ((sz-lo #xFFFFFFFF)
+         (sz-hi #x000000FF)
+         (ba-lo 0)
+         (ba-hi 0)
+         (gcr ,gcr-cntl))
+     (declare (type u32 sz-lo sz-hi ba-lo ba-hi gcr))
+     (if (= ,size-bytes 0)
+         ,(if (< (rdna-gfx) 10)
+              'nil
+              '(setq gcr (logand gcr #xFFFFE7FF)))
+         (let* ((start256 (ash ,base-va -8))
+                (end256 (ash (+ ,base-va ,size-bytes 255) -8))
+                (sz256 (- end256 start256)))
+           (declare (type u64 start256 end256 sz256))
+           (setq sz-lo (ldb (byte 32 0) sz256)
+                 sz-hi (ldb (byte 8 32) sz256)
+                 ba-lo (ldb (byte 32 0) start256)
+                 ba-hi (ldb (byte 24 32) start256))
+           ,(if (< (rdna-gfx) 10)
+                'nil
+                '(setq gcr (logior (logand gcr #xFFFFE7FF) +gcr-gl2-range+)))))
+     ,(if (< (rdna-gfx) 10)
+          ;; GFX9 PKT3_ACQUIRE_MEM (6 body dwords, CP_COHER_CNTL in dword 1)
+          `(progn
+             (rdna-ib-emit ,ib (,hdr-fn +pm4-acquire-mem+ 6))
+             (rdna-ib-emit ,ib gcr)
+             (rdna-ib-emit ,ib sz-lo)
+             (rdna-ib-emit ,ib sz-hi)
+             (rdna-ib-emit ,ib ba-lo)
+             (rdna-ib-emit ,ib ba-hi)
+             (rdna-ib-emit ,ib #x0000000A))
+          ;; GFX10/11/12 PKT3_ACQUIRE_MEM (7 body dwords, GCR_CNTL in dword 7)
+          `(progn
+             (rdna-ib-emit ,ib (,hdr-fn +pm4-acquire-mem+ 7))
+             (rdna-ib-emit ,ib 0)
+             (rdna-ib-emit ,ib sz-lo)
+             (rdna-ib-emit ,ib sz-hi)
+             (rdna-ib-emit ,ib ba-lo)
+             (rdna-ib-emit ,ib ba-hi)
+             (rdna-ib-emit ,ib #x0000000A)
+             (rdna-ib-emit ,ib gcr)))))
 
 (defun rdna-ib-acquire-mem (ib gcr-cntl)
   "compute-ring PKT3_ACQUIRE_MEM: flush/invalidate caches per GCR-CNTL (GFX10+ 7 body dwords) or
    CP_COHER_CNTL (GFX9 6 body dwords) (Mesa src/amd/common/ac_cmdbuf_cp.c ac_emit_cp_acquire_mem [MESADEV])"
   (declare (type rdna-ib ib) (type u32 gcr-cntl))
-  (rdna-emit-acquire-mem-body ib gcr-cntl)
+  (rdna-emit-acquire-mem-range-body ib rdna-pm4-hdr 0 0 gcr-cntl)
+  nil)
+
+(defun rdna-ib-acquire-mem-range (ib base-va size-bytes gcr-cntl)
+  "compute-ring range-scoped PKT3_ACQUIRE_MEM over [BASE-VA, BASE-VA + SIZE-BYTES) in 256-byte units
+   (GL2_RANGE=2 on GFX10/11/12, CP_COHER_BASE/SIZE on GFX9; falls back to full cache when SIZE-BYTES=0).
+   Preserves untouched hot GL2$ lines (etaniv71 doc 14: 479 GB/s vs 82 GB/s, 5.8x faster reads)."
+  (declare (type rdna-ib ib) (type u64 base-va size-bytes) (type u32 gcr-cntl))
+  (rdna-emit-acquire-mem-range-body ib rdna-pm4-hdr base-va size-bytes gcr-cntl)
+  nil)
+
+(defun rdna-ib-acquire-mem-discard (ib base-va size-bytes)
+  "compute-ring GL2_DISCARD|GL2_INV (+gcr-gl2-discard-inv+) to drop dead dirty scratch in GL2$
+   with zero DRAM writebacks (range-scoped when SIZE-BYTES > 0, full-cache when SIZE-BYTES = 0;
+   falls back to L2 WB+INV on GFX9). Delivers 10-28% net speedup before streaming DRAM reads (etaniv71 doc 14)."
+  (declare (type rdna-ib ib) (type u64 base-va size-bytes))
+  (rdna-emit-acquire-mem-range-body ib rdna-pm4-hdr base-va size-bytes +gcr-gl2-discard-inv+)
   nil)
 
 (defun rdna-ib-release-ts (ib dst-va)
@@ -595,21 +662,21 @@
   nil)
 
 (defun rdna-ib-gfx-acquire-mem (ib gcr-cntl)
-  "GFX10 graphics-ring PKT3_ACQUIRE_MEM (ME engine) flushing/invalidating caches per GCR-CNTL"
+  "graphics-ring PKT3_ACQUIRE_MEM (ME engine) flushing/invalidating caches per GCR-CNTL"
   (declare (type rdna-ib ib) (type u32 gcr-cntl))
-  (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-acquire-mem+ 7))
-  (rdna-ib-emit ib 0)            ; ENGINE_SEL = 0 (ME)
-  (rdna-ib-emit ib #xFFFFFFFF)   ; CP_COHER_SIZE
-  (rdna-ib-emit ib #x000000FF)   ; CP_COHER_SIZE_HI
-  (rdna-ib-emit ib 0)            ; CP_COHER_BASE
-  (rdna-ib-emit ib 0)            ; CP_COHER_BASE_HI
-  (rdna-ib-emit ib #x0000000A)   ; POLL_INTERVAL
-  (rdna-ib-emit ib gcr-cntl)     ; GCR_CNTL
+  (rdna-emit-acquire-mem-range-body ib rdna-pm4-gfx-hdr 0 0 gcr-cntl)
+  nil)
+
+(defun rdna-ib-gfx-acquire-mem-range (ib base-va size-bytes gcr-cntl)
+  "graphics-ring range-scoped PKT3_ACQUIRE_MEM (ME engine) over [BASE-VA, BASE-VA + SIZE-BYTES)
+   in 256-byte units (GL2_RANGE=2 on GFX10/11/12, CP_COHER_BASE/SIZE on GFX9; full cache when SIZE-BYTES=0)"
+  (declare (type rdna-ib ib) (type u64 base-va size-bytes) (type u32 gcr-cntl))
+  (rdna-emit-acquire-mem-range-body ib rdna-pm4-gfx-hdr base-va size-bytes gcr-cntl)
   nil)
 
 (defun rdna-ib-gfx-flush-cb-db-wait (ib fence-va fence-val)
-  "GFX10.3 bottom-of-pipe CB+DB+L2 cache flush & invalidate via PKT3_RELEASE_MEM + PKT3_WAIT_REG_MEM
-   (Mesa ac_barrier.c ac_gfx10_emit_barrier)"
+  "GFX10.3 bottom-of-pipe CB+DB+L2 cache flush & invalidate via PKT3_RELEASE_MEM + PKT3_WAIT_REG_MEM(GE)
+   (Mesa ac_barrier.c ac_gfx10_emit_barrier; GE=#x15 prevents run-ahead deadlock on monotonic fences, etaniv71 doc 14)"
   (declare (type rdna-ib ib) (type u64 fence-va) (type u32 fence-val))
   ;; PKT3_RELEASE_MEM: CACHE_FLUSH_AND_INV_TS_EVENT (20) | EVENT_INDEX(5) |
   ;;   GLM_WB(12) | GLM_INV(13) | GLV_INV(14) | GL1_INV(15) | GL2_INV(20) | GL2_WB(21) | SEQ_FORWARD(1<<22)
@@ -624,9 +691,9 @@
   (rdna-ib-emit ib fence-val)
   (rdna-ib-emit ib 0)
   (rdna-ib-emit ib 0)
-  ;; PKT3_WAIT_REG_MEM: MEM_SPACE(1<<4) | EQUAL(3) = #x13
+  ;; PKT3_WAIT_REG_MEM: MEM_SPACE(1<<4) | GE(5) = #x15
   (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-wait-reg-mem+ 6))
-  (rdna-ib-emit ib #x00000013)
+  (rdna-ib-emit ib #x00000015)
   (rdna-ib-emit ib (ldb (byte 32 0) fence-va))
   (rdna-ib-emit ib (ldb (byte 32 32) fence-va))
   (rdna-ib-emit ib fence-val)
@@ -638,10 +705,27 @@
   "Compute-ring PKT3_WAIT_REG_MEM (mem_space=1, func=EQUAL=3) zero-ioctl userspace doorbell wait.
    On GFX1103 (Phoenix), pairing WAIT_REG_MEM -> DISPATCH_DIRECT -> CS_PARTIAL_FLUSH ->
    PKT3_WRITE_DATA (WR_CONFIRM=1) achieves 1.10 us shader RTT (avoid mid-ring PKT3_RELEASE_MEM
-   EOP packets inside tight doorbell loops, which incur an ~85 us MEC flush delay)."
+   EOP packets inside tight doorbell loops, which incur an ~85 us MEC flush delay).
+   For monotonic multi-frame/cross-ring semaphores prefer RDNA-IB-WAIT-REG-MEM-GE."
   (declare (type rdna-ib ib) (type u64 va) (type u32 ref-val poll-interval))
   (rdna-ib-emit ib (rdna-pm4-hdr +pm4-wait-reg-mem+ 6))
   (rdna-ib-emit ib #x00000013)
+  (rdna-ib-emit ib (ldb (byte 32 0) va))
+  (rdna-ib-emit ib (ldb (byte 32 32) va))
+  (rdna-ib-emit ib ref-val)
+  (rdna-ib-emit ib #xFFFFFFFF)
+  (rdna-ib-emit ib poll-interval)
+  nil)
+
+(defun rdna-ib-wait-reg-mem-ge (ib va ref-val &optional (poll-interval 1) (gfx-p 0))
+  "Race-free PKT3_WAIT_REG_MEM (mem_space=1, func=GE=5 -> #x15) semaphore wait for monotonic fences
+   on compute (GFX-P=0) or graphics (GFX-P/=0) rings. Always prefer GE over EQ so multi-frame or
+   cross-ring run-ahead never deadlocks (etaniv71 doc 14)."
+  (declare (type rdna-ib ib) (type u64 va) (type u32 ref-val poll-interval gfx-p))
+  (rdna-ib-emit ib (if (/= gfx-p 0)
+                       (rdna-pm4-gfx-hdr +pm4-wait-reg-mem+ 6)
+                       (rdna-pm4-hdr +pm4-wait-reg-mem+ 6)))
+  (rdna-ib-emit ib #x00000015)
   (rdna-ib-emit ib (ldb (byte 32 0) va))
   (rdna-ib-emit ib (ldb (byte 32 32) va))
   (rdna-ib-emit ib ref-val)

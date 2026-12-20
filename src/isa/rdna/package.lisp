@@ -60,14 +60,16 @@
     ;; the encoder (encode.lisp): a kernel of our own written at build time (src/present/amframe.lisp)
     #:rdna-encode #:rdna-encode-vop3 #:rdna-inline-operand #:rdna-vgpr-operand
     #:rdna-ib #:make-rdna-ib #:rdna-ib-base #:rdna-ib-pos #:rdna-ib-reset #:rdna-ib-reset-at #:rdna-ib-emit #:rdna-ib-write-data32
-    #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq
+    #:rdna-ib-cs-flush #:rdna-ib-acquire-mem #:rdna-ib-acquire-mem-range #:rdna-ib-acquire-mem-discard
+    #:rdna-ib-release-ts #:rdna-ib-wait-reg-mem-eq #:rdna-ib-wait-reg-mem-ge
     #:rdna-ib-indirect-buffer #:rdna-ib-cond-exec #:rdna-ib-pad
     #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode #:rdna-ib-dispatch-w32-2d #:rdna-ib-dispatch-w32-2d-nosync
     #:rdna-ib-dispatch-w64 #:rdna-ib-dispatch-w64-mode #:rdna-ib-dispatch-w64-2d #:rdna-ib-dispatch-w64-2d-nosync
     #:rdna-pm4-gfx-hdr #:rdna-ib-set-ctx #:rdna-ib-set-ctx2 #:rdna-ib-set-ctx4 #:rdna-ib-set-ctx-seq-hdr
     #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg-idx
     #:rdna-ib-context-control #:rdna-ib-clear-state #:rdna-ib-gfx-event
-    #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-flush-cb-db-wait #:rdna-ib-dma-copy #:rdna-ib-dma-fill
+    #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-acquire-mem-range #:rdna-ib-gfx-flush-cb-db-wait
+    #:rdna-ib-dma-copy #:rdna-ib-dma-fill
     #:rdna-ib-num-instances #:rdna-ib-draw-index-auto
     #:+gfx10-event-vs-partial-flush+ #:+gfx10-event-ps-partial-flush+ #:+gfx10-event-vgt-flush+
     #:+gfx10-event-flush-inv-cb-meta+ #:+gfx10-event-flush-inv-db-meta+
@@ -107,7 +109,8 @@
     #:+reg-cb-color0-dcc-ctl+ #:+reg-cb-color0-dcc-base+ #:+reg-cb-color0-base-ext+
     #:+reg-cb-color0-cmask-ext+ #:+reg-cb-color0-fmask-ext+ #:+reg-cb-color0-dcc-ext+
     #:+reg-cb-color0-attrib2+ #:+reg-cb-color0-attrib3+
-    #:+pm4-acquire-mem+ #:+gcr-gl0-gl1-inv+ #:+gcr-icache-inv+ #:+gcr-gl2-wb-inv+ #:+gcr-all-inv+
+    #:+pm4-acquire-mem+ #:+gcr-gl0-gl1-inv+ #:+gcr-icache-inv+
+    #:+gcr-gl2-wb+ #:+gcr-gl2-discard-inv+ #:+gcr-gl2-range+ #:+gcr-gl2-wb-inv+ #:+gcr-all-inv+
     #:+gfx9-rsrc1-base+ #:+gfx10-rsrc1-base+ #:+gfx12-rsrc1-base+ #:+rdna-rsrc1-base+
     #:+gfx9-dispatch-w64+ #:+gfx10-dispatch-w32+ #:+rdna-dispatch-init+
     ;; the wave executor (rdnaexec.lisp)

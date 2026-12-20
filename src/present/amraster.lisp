@@ -1164,23 +1164,29 @@
   (declare (type u32 ib-dwords) (ignore ib-dwords))
   nil)
 
-(defun amr-submit-async (final-gcr)
-  "submit active pending dispatches asynchronously (NO WAIT_CS) -> gputrack fence (>= 1), or 0 on failure"
-  (declare (type u32 final-gcr))
+(defun amr-submit-async-range (final-gcr range-va range-bytes)
+  "submit active pending dispatches asynchronously (NO WAIT_CS) -> gputrack fence (>= 1), or 0 on failure.
+   When RANGE-BYTES > 0 and no deferred frame hash requires a separate picture flush, emits range-scoped
+   PKT3_ACQUIRE_MEM (GL2_RANGE=2) over [RANGE-VA, RANGE-VA + RANGE-BYTES) so untouched hot GL2$ lines
+   stay resident; otherwise publishes with +gcr-gl2-wb+ when a deferred hash is pending (etaniv71 doc 14)."
+  (declare (type u32 final-gcr) (type u64 range-va range-bytes))
   (when (or (= *amr-open* 0) (= *am-gpu* 0))
-    (return-from amr-submit-async 0))
+    (return-from amr-submit-async-range 0))
   (when (= *amr-pending* 0)
-    (return-from amr-submit-async 0))
+    (return-from amr-submit-async-range 0))
   (let* ((g *am*)
          (tr gputrack:*gputrack*)
          (ib *amr-ib*)
          (s *amr-slot*)
-         (gcr (if (/= (aref *amr-slot-hash-set* s) 0) +gcr-gl2-wb-inv+ final-gcr)))
-    (declare (type u32 s gcr))
+         (hash-set (aref *amr-slot-hash-set* s))
+         (gcr (if (/= hash-set 0) +gcr-gl2-wb+ final-gcr)))
+    (declare (type u32 s gcr) (type u8 hash-set))
     ;; PR 10: dispatches emit pre-pass hazard barriers (-nosync); flush active waves once at IB end
     (rdna-ib-cs-flush ib)
     (when (/= gcr 0)
-      (rdna-ib-acquire-mem ib gcr)
+      (if (and (> range-bytes 0) (= hash-set 0))
+          (rdna-ib-acquire-mem-range ib range-va range-bytes gcr)
+          (rdna-ib-acquire-mem ib gcr))
       (setq *amr-barriers-host* (+ *amr-barriers-host* 1)))
     (rdna-ib-pad ib (amdgpu-ib-size-align g))
     (let ((ndw (rdna-ib-pos ib)))
@@ -1206,7 +1212,7 @@
                  (aref *amr-slot-show-pending* s) 0
                  (aref *amr-slot-show-fence* s) 0)
            (am-gpu-failed)
-           (return-from amr-submit-async 0))
+           (return-from amr-submit-async-range 0))
          (setf (amdgpu-cs-userptr g) 1)
          (setf (aref *amr-slot-seq* s) (amdgpu-seq g))
          (gputrack:gputrack-slot-submit tr))
@@ -1222,15 +1228,20 @@
                  (aref *amr-slot-show-pending* s) 0
                  (aref *amr-slot-show-fence* s) 0)
            (am-gpu-failed)
-           (return-from amr-submit-async 0))
+           (return-from amr-submit-async-range 0))
          (setf (amdgpu-cs-userptr g) 1)
          (let ((f (gputrack:gputrack-ring-submit tr (* ndw 4) 256)))
            (declare (type u64 f))
            (when (= f 0)
              (am-gpu-failed)
-             (return-from amr-submit-async 0))
+             (return-from amr-submit-async-range 0))
            (setf (aref *amr-sub-seq* (gputrack:gt-last-sub tr)) (amdgpu-seq g))
            f))))))
+
+(defun amr-submit-async (final-gcr)
+  "submit active pending dispatches asynchronously with full-cache FINAL-GCR (NO WAIT_CS) -> fence or 0"
+  (declare (type u32 final-gcr))
+  (amr-submit-async-range final-gcr 0 0))
 
 (defun present-raster-flush ()
   "submit all pending raster dispatches and wait for L2 writeback across all in-flight submissions -> 1 or 0"
@@ -1244,7 +1255,7 @@
       (setq *amr-slot-up-bytes* 0
             t0 (host-amdgpu-now-ns)))
     (when (> *amr-pending* 0)
-      (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+      (let ((f (amr-submit-async +gcr-gl2-wb+)))
         (declare (type u64 f))
         (when (= f 0)
           (return-from present-raster-flush 0))))
@@ -1764,8 +1775,9 @@
 ;;; ---- compute dispatch (grvrdna wave32 ABI) -------------------------------------------------------
 
 (defun amr-maybe-inv-icache ()
+  "invalidate I$/GL0/GL1 after appending a 256B-aligned shader in GTT without evicting hot GL2$ VRAM"
   (when (/= *amr-icache-dirty* 0)
-    (rdna-ib-acquire-mem *amr-ib* +gcr-all-inv+)
+    (rdna-ib-acquire-mem *amr-ib* +gcr-icache-inv+)
     (setq *amr-icache-dirty* 0))
   nil)
 
@@ -1828,7 +1840,7 @@
                (setq *amr-barriers-visible* (+ *amr-barriers-visible* 1)))
               (t
                (rdna-ib-cs-flush *amr-ib*)
-               (rdna-ib-acquire-mem *amr-ib* +gcr-gl2-wb-inv+)
+               (rdna-ib-acquire-mem *amr-ib* +gcr-gl2-wb+)
                (setq *amr-barriers-host* (+ *amr-barriers-host* 1))))))
   nil)
 
@@ -2177,7 +2189,7 @@
                0)
         (return-from present-raster-read -1))
       (setq *amr-reads* (+ *amr-reads* 1) *amr-slot-up-only* 0)
-      (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+      (let ((f (amr-submit-async-range +gcr-gl2-wb-inv+ (aref (amdgpu-bo-va g) *amr-bo-rb*) (wrap 64 (* w h 4)))))
         (declare (type u64 f))
         (when (= f 0)
           (return-from present-raster-read -1))
@@ -2239,7 +2251,7 @@
                (setq *amr-ib-uses-userptr* 1
                      *amr-reads* (+ *amr-reads* 1)
                      *amr-slot-up-only* 0)
-               (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+               (let ((f (amr-submit-async-range +gcr-gl2-wb-inv+ dst-va bytes)))
                  (declare (type u64 f))
                  (when (= f 0)
                    (return-from present-raster-read-pages -1))
@@ -2283,8 +2295,10 @@
           (let ((t0 (host-amdgpu-now-ns))
                 (g *am*)
                 (tr gputrack:*gputrack*)
-                (p 0))
-            (declare (type u64 t0) (type u32 p))
+                (p 0)
+                (min-va 0)
+                (max-end 0))
+            (declare (type u64 t0 min-va max-end) (type u32 p))
             (when (= (amr-ensure-slot) 0)
               (return-from present-raster-read-older-pages -1))
             (amr-flush-gpu-vram-writes)
@@ -2298,21 +2312,27 @@
                         (setq q (+ q 1)))
                       (let* ((run (- q p))
                              (vram-addr (ash (wrap 64 p) 13))
+                             (run-bytes (ash (wrap 64 run) 13))
                              (dst-va (+ *amr-userptr-va* vram-addr))
+                             (dst-end (+ dst-va run-bytes))
                              (disjoint (if (> run-idx 0) 1 0)))
-                        (declare (type u32 run) (type u8 disjoint) (type u64 vram-addr dst-va))
+                        (declare (type u32 run) (type u8 disjoint) (type u64 vram-addr run-bytes dst-va dst-end))
                         (when (= (amr-record-rect-copy-k +amr-copy32-off+
                                                          (aref (amdgpu-bo-va g) *amr-bo-mem*)
                                                          dst-va
                                                          0 (* 2 p) 0 0 1024 (* 2 run) *amr-mem-w* 1024 4 disjoint)
                                  0)
                           (return-from present-raster-read-older-pages -1))
+                        (when (= run-idx 0) (setq min-va dst-va))
+                        (when (> dst-end max-end) (setq max-end dst-end))
                         (setq *amr-ib-uses-userptr* 1
                               run-idx (+ run-idx 1)))
                       (setq p q))
                     (setq p (+ p 1)))))
             (setq *amr-reads* (+ *amr-reads* 1) *amr-slot-up-only* 0)
-            (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+            (let ((f (if (> max-end min-va)
+                         (amr-submit-async-range +gcr-gl2-wb-inv+ min-va (- max-end min-va))
+                         (amr-submit-async +gcr-gl2-wb+))))
               (declare (type u64 f))
               (when (= f 0)
                 (return-from present-raster-read-older-pages -1))
@@ -2484,7 +2504,9 @@
     (declare (type u32 pic-off))
     (when (> *amr-pending* 0)
       (setq pic-off (gputrack:gputrack-slot-pic-off gputrack:*gputrack* *amr-slot*))
-      (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+      (let ((f (amr-submit-async-range +gcr-gl2-wb-inv+
+                                       (+ (aref (amdgpu-bo-va *am*) *amr-bo-out*) pic-off)
+                                       (wrap 64 (* w h 4)))))
         (declare (type u64 f))
         (when (= f 0)
           (return-from present-raster-hash-rgb 0))
@@ -2527,7 +2549,7 @@
   "submit any pending work and wait for every in-flight slot so all deferred hashes and shows finish"
   (when (= *amr-open* 1)
     (when (> *amr-pending* 0)
-      (let ((f (amr-submit-async +gcr-gl2-wb-inv+)))
+      (let ((f (amr-submit-async +gcr-gl2-wb+)))
         (declare (type u64 f))
         (bufplan-ring-case (:amdgpu ib)
           (:slots nil)
@@ -2550,7 +2572,10 @@
   (if (> *amr-pending* 0)
       (let* ((s *amr-slot*)
              (has-img (if (and (/= image 0) (> *amr-out-w* 0) (> *amr-out-h* 0)) 1 0))
-             (f (amr-submit-async +gcr-gl2-wb-inv+)))
+             (f (if (and (= has-img 1) (/= *amr-cur-out-va* 0))
+                    (amr-submit-async-range +gcr-gl2-wb-inv+ *amr-cur-out-va*
+                                            (wrap 64 (* *amr-out-w* *amr-out-h* 4)))
+                    (amr-submit-async +gcr-gl2-wb+))))
         (declare (type u32 s has-img) (type u64 f))
         (if (= f 0)
             (present-show-black)

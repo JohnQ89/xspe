@@ -174,6 +174,11 @@ set_tests_properties(rdna_elf_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
 # the Linux amdgpu DRM kernel interface (kmd.lisp, pm4.lisp; resolute amdgpu): reference-kernel trace,
 # struct/ioctl layout verification against <drm/amdgpu_drm.h>, and C target for real hardware runs (deckrun.lisp)
 xspe_eval_test(rdna_kmd ${XSPE_CORE} ${XSPE_RDNA_GFX1033} ${rdna_t}/kmd.lisp)
+# Surgical PKT3_ACQUIRE_MEM (GL2_WB, GL2_DISCARD, GL2_RANGE=2, 64-bit VA/size) & WAIT_REG_MEM(GE) across GFX9-12
+xspe_eval_test(rdna_pm4_inval_gfx9 ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${rdna_t}/pm4_inval.lisp)
+xspe_eval_test(rdna_pm4_inval_gfx10 ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/pm4_inval.lisp)
+xspe_eval_test(rdna_pm4_inval_gfx11 ${XSPE_CORE} ${XSPE_RDNA_GFX1103} ${rdna_t}/pm4_inval.lisp)
+xspe_eval_test(rdna_pm4_inval_gfx12 ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${rdna_t}/pm4_inval.lisp)
 # XSPE_RDNA_MODEL native auto-detection (cmake/costauto.cmake, src/isa/rdna/files.cmake)
 add_test(NAME rdna_model_auto
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_model_auto
@@ -277,6 +282,7 @@ if(EXISTS ${rdna_grvplans})
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
+    xspe_eval_test(am_raster_inval ${rdna_am_raster} ${rdna_t}/am_inval.lisp)
     xspe_eval_test(am_raster_trace ${rdna_am_raster} ${rdna_t}/amraster.lisp)
     # C99 lowering check of amframe.lisp + amraster.lisp + grvrdna.lisp (compiles with amdgpu + screen resolutes)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c

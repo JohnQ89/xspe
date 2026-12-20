@@ -85,11 +85,11 @@
   "surgical GCR mask between overlapping compute-rasterized draws")
 (defconstant +am3d-gcr-host-flush+
   (passplan-barrier-bits :rdna (:color :host)
-    ((:rdna-event-cb-flush     . +gcr-gl2-wb-inv+)
-     (:rdna-release-host       . +gcr-gl2-wb-inv+)
-     (:rdna-acquire-gl2        . +gcr-gl2-wb-inv+)
+    ((:rdna-event-cb-flush     . +gcr-gl2-wb+)
+     (:rdna-release-host       . +gcr-gl2-wb+)
+     (:rdna-acquire-gl2        . +gcr-gl2-wb+)
      (:rdna-wait-for-idle      . +gcr-all-inv+)))
-  "GCR mask flushing dirty VRAM targets to L2/host visibility on submission")
+  "surgical GCR mask publishing dirty VRAM targets to host visibility while keeping GL2$ hot (etaniv71 doc 14)")
 
 (declaim (type u32 *am3d-ib-bytes* *am3d-sh-bytes* *am3d-ka-bytes* *am3d-up-bytes*
                *am3d-color-bytes* *am3d-depth-bytes* *am3d-tex-bytes* *am3d-rb-bytes* *am3d-wait-ms*))
@@ -1085,7 +1085,7 @@
       (when (> *am3d-pending* 0)
         (rdna-ib-gfx-flush-cb-db-wait *am3d-ib* (am3d-gfx-fence-va) (am3d-gfx-next-fence)))
       (rdna-ib-dma-copy *am3d-ib* src-va dst-va nbytes)
-      (rdna-ib-gfx-acquire-mem *am3d-ib* +gcr-gl2-wb-inv+)
+      (rdna-ib-gfx-acquire-mem-range *am3d-ib* dst-va nbytes +gcr-gl2-wb-inv+)
       (setq *am3d-pending* (+ *am3d-pending* 1))
       (return-from am3d-copy-chunked (am3d-gfx-flush-impl 1))))
   (let ((gx (floor (+ nwords 31) 32)))
