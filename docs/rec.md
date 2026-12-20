@@ -1416,8 +1416,10 @@ interpreted one instruction for instruction.
 | blocks link (above, "A guest through block.lisp's hooks") within what is left of the slice: a normal end leaves no delay slot, no VU0 program waiting and no store into code (an instruction that would leaves) | `sys.ps2::cpu-steps` |
 | code written in RAM drops the blocks that can hold it, per 256-byte line: every writer of guest memory in `sys.ps2` (its `mem-write`, `guest-move`, `guest-zero`, `iso-read-raw`, which shadow core's and lib's: the EE's stores, DMA, the IPU, the SIF, the IOP's modules, the kernel's calls, the disc); a block's store into one leaves it | `src/sys/ps2/mem.lisp` (`code-write`), `rec-code-check` |
 
-**Coverage** (`isel_r5900x86`, every plan proved by SAT): 108 of 108
-instructions with one GPR result or a whole 128-bit one: ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
+**Coverage** (`isel_r5900x86`, every plan proved by SAT): 122 of 122
+instructions with one GPR result or a whole 128-bit one (the auto pair adds MFHI MFLO MFHI1 MFLO1 MFSA
+MFC0 MFC1 CFC1 CFC2 CFC2.I PMFHI PMFLO PMFHL.UW PMFHL.SH; the auto pair's own report, 235 of 418 instructions
+with a proved plan, follows it): ADD ADDI ADDU ADDIU SUB SUBU AND OR XOR
 NOR ANDI ORI XORI LUI SLL SRL SRA SLLV SRLV SRAV SLT SLTU SLTI SLTIU DADD DADDU DADDI DADDIU
 DSUB DSUBU DSLL DSRL DSRA DSLL32 DSRL32 DSRA32 DSLLV DSRLV DSRAV MOVN MOVZ
 PLZCW, and the multimedia lane maps PADDW/H/B PSUBW/H/B PADDSH/B PSUBSH/B
