@@ -26,10 +26,10 @@
 ;;;; and codes follow RPCS3's cellSpurs.h and cellSpurs.cpp [RPCS3] (facts
 ;;;; only); RPCS3 has no job manager. The job descriptor's header, its DMA
 ;;;; lists, the job binary's entry and the context's fields (I/O buffer at
-;;;; 0, cache buffers at 4, their counts at 0x14 and 0x18, the output buffer
-;;;; at 0x1C, the scratch buffer at 0x20, the DMA tag at 0x24, the
-;;;; descriptor's address at 0x28) were read from a game's job binaries and
-;;;; descriptors.
+;;;; 0, cache buffers at 4, u16 numIoBuffer at 0x18 and u16 numCacheBuffer
+;;;; at 0x1A, the output buffer at 0x1C, the scratch buffer at 0x20, the DMA
+;;;; tag at 0x24, the descriptor's address at 0x28) were read from a game's
+;;;; job binaries and descriptors.
 
 (in-package :sys.ps3.lv2)
 
@@ -409,8 +409,9 @@
                           (jc-ls-put32 slot (+ jm-ls-context 4 (* 4 i)) cp)
                           (setq cp (logand (+ (jc-dma-list slot desc (+ #x30 dma-size (* 8 i)) 1 cp) 127) (lognot 127)))))
                       (jc-ls-put32 slot jm-ls-context io)
-                      (jc-ls-put32 slot (+ jm-ls-context #x14) (if (= dma-size 0) 0 1))
-                      (jc-ls-put32 slot (+ jm-ls-context #x18) ncache)
+                      (jc-ls-put32 slot (+ jm-ls-context #x14) 0)
+                      (jc-ls-put32 slot (+ jm-ls-context #x18)
+                                   (logior (ash (floor dma-size 8) 16) ncache))
                       (jc-ls-put32 slot (+ jm-ls-context #x1C) out)
                       (jc-ls-put32 slot (+ jm-ls-context #x20) scratch)
                       (jc-ls-put32 slot (+ jm-ls-context #x24) 31)
