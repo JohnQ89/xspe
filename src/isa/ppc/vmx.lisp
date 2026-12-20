@@ -13,8 +13,7 @@
 ;;;; with VMX's rules around them (below, "single-precision lanes").
 ;;;;
 ;;;; TODO: vrefp/vrsqrtefp return the correctly rounded value where the Cell
-;;;; gives its estimate (a model feature, model.lisp, once known); vlogefp
-;;;; is not defined yet (illegal).
+;;;; gives its estimate (a model feature, model.lisp, once known).
 ;;;;
 ;;;; Every instruction here is a model's with the feature :vmx (the Cell,
 ;;;; ppc64le); the 750 family has none, and primary opcode 4 is its paired
@@ -415,6 +414,14 @@
   (vmap 32 (lambda (y)
              (let ((x (vf-in y)))
                (if (fnan-p :f32 x) (fquiet :f32 x) (vf-out (fexp2 :f32 x)))))
+        b))
+
+;; [AVPEM] vlogefp, Table 6-6. Use the core base-2 logarithm for the estimate, with the VMX
+;; NaN and non-Java rules on each lane. Integral powers of two are exact.
+(defvx2 vlogefp 458 "Vector Log2 Estimate Floating-Point"
+  (vmap 32 (lambda (y)
+             (let ((x (vf-in y)))
+               (if (fnan-p :f32 x) (fquiet :f32 x) (vf-out (flog2 :f32 x)))))
         b))
 
 ;; reciprocal and reciprocal square root: [AVPEM] bounds the estimates'

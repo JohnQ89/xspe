@@ -69,7 +69,7 @@
                   (not (member (car y) '(vmap vsplat fadd fsub fmul fdiv fsqrt ffma fcvt fround-int
                                          int-to-f fcvt-to-int fmax fmin fabs fneg fsign feq flt fle
                                          funord fnan-p fsnan-p fzero-p finf-p fsubnormal-p fquiet
-                                         fdefault-nan fdaz fftz fflags fexp2))))
+                                         fdefault-nan fdaz fftz fflags fexp2 flog2))))
              (let ((v (eval y)))
                (if (or (integerp v) (eq v t) (null v)) v y))
              y)))))
