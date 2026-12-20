@@ -486,7 +486,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_cbc_idiom_lisp "${rec_auto_gen}" cbc x86)
-    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest idiom emitx86idiom place)
+    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest idiom emitx86idiom emitidiom place)
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     list(APPEND rec_cbc_idiom_lisp ${CMAKE_CURRENT_LIST_DIR}/cbcidfold.lisp)
@@ -558,6 +558,15 @@ xspe_eval_test(rec_a64emit ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} 
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_t}/a64emit.lisp)
 set_tests_properties(rec_a64emit PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_a64emit OPTS --workers ${XSPE_CTIL_WORKERS})
+# AArch64 NEON JIT loop-idiom fast-path (emitidiom.lisp + emita64idiom.lisp) executed bit-exact on isa.a64
+set(rec_a64idiom_regmap)
+xspe_rec_auto_regmap(rec_a64idiom_regmap "${rec_auto_gen}" cbc a64)
+xspe_eval_test(rec_a64_idiom ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/idiom.lisp ${rec_core}/emita64idiom.lisp ${rec_core}/emitidiom.lisp
+    ${rec_t}/a64idiom.lisp)
 # RV64 host emitter (src/rec/emitrv64.lisp) and plan generator (src/rec/genrv64.lisp): executes emitted RV64G
 # machine words through isa.rv64's interpreter and checks AOT hooks (thunk, atomics, indirect link, hcall)
 xspe_rv64_files(rec_rv64emit_isa rv64g)

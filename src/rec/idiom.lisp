@@ -685,8 +685,8 @@
 ;;;       - Updates chain->left -= ran, chain->native += ran, chain->last_cell = 0
 ;;;       - Loads return reg = ran and jumps to *rec-exit* (epilogue adds chain->total, pops, returns!).
 
-;;; Host-specific emitters live in host-layer files src/rec/emit<family>idiom.lisp
-;;; (emitx86idiom.lisp, emita64idiom.lisp), keeping idiom.lisp 100% host- and guest-neutral.
+;;; Host-neutral fast-path orchestration lives in src/rec/emitidiom.lisp, calling thin
+;;; host encoding hooks in src/rec/emit<family>idiom.lisp (emitx86idiom.lisp, emita64idiom.lisp).
 
 ;;; =========================================================================================
 ;;; Part 3: Compile-time declarative macro DEFINE-REC-IDIOM & DEFINE-REC-GUEST-IDIOM
