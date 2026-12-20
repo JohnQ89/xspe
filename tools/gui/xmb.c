@@ -31,11 +31,13 @@
 #include "ui/xmbhost.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* the smaller and the larger of two values: C99's fmin and fmax, which DJGPP's libm does not have */
 static double xmin(double x, double y) { return x < y ? x : y; }
@@ -71,12 +73,14 @@ typedef struct {
 enum {
 	A_NONE, A_PICK_GAMES, A_GAME, A_STOP_GAME, A_CONSOLE, A_ALLCONS, A_TO_CONSOLES, A_LOG, A_BUILD_STOP,
 	A_BUILD_AGAIN, A_LOG_CLEAR, A_JOBS, A_VK, A_CC, A_SYNC, A_QUIT, A_FOLDERS, A_LOOK, A_MINE, A_BRANCH, A_RSCALE,
+	A_PICKER,
 	/* the rows of a panel */
 	P_MODE, P_MAKE, P_PROGRESS, P_TOGAMES, P_GPU, P_FLAG, P_PATH, P_PATH_DIR, P_CLEAR, P_PLAY, P_GDIR, P_GDIR_ADD, P_THEME, P_BG, P_CAT,
-	P_DISK, P_DISK_ADD, P_BOOT, P_MEM, P_DEV, P_MINE_SAVE, P_MINE_DEL, P_BRANCH, P_BRANCHES_AGAIN
+	P_DISK, P_DISK_ADD, P_BOOT, P_MEM, P_DEV, P_MINE_SAVE, P_MINE_DEL, P_BRANCH, P_BRANCHES_AGAIN,
+	P_BR_USE, P_BR_UP, P_BR_DIR, P_BR_FILE, P_BR_PLACE, P_BR_PERM
 };
 /* the panels */
-enum { PN_NONE, PN_CONSOLE, PN_PLAY, PN_LOG, PN_FOLDERS, PN_LOOK, PN_BRANCH };
+enum { PN_NONE, PN_CONSOLE, PN_PLAY, PN_LOG, PN_FOLDERS, PN_LOOK, PN_BRANCH, PN_BROWSE };
 /* what is being changed (App.ed) */
 enum { ED_NONE, ED_ITEM, ED_ROW };
 enum { DL_NONE, DL_QUIT, DL_MSG, DL_NEED, DL_SYNC, DL_GDIR, DL_DISK };
@@ -122,6 +126,12 @@ typedef struct {
 	const char *ext;
 	char label[300], value[240], sub[260];
 } Row;
+
+typedef struct {
+	char name[256];
+	int is_dir;
+	long long size;
+} BrEntry;
 
 /* a tween ([RETROARCH] gfx_animation_push): from FROM at T0 to TO */
 typedef struct {
@@ -202,6 +212,15 @@ typedef struct {
 	/* a setting that is being changed: ED_ITEM an item of the column, ED_ROW a row of the open list (its act and
 	   arg), and the value that ENTER keeps and ESC drops. Nothing changes before ENTER. */
 	int ed, ed_act, ed_arg, ed_val;
+
+	/* file/folder picker setting (ui.picker: PK_AUTO, PK_BUILTIN, PK_NATIVE) and the built-in browser (PN_BROWSE) */
+	int picker, br_folder, br_prev_panel, br_prev_for, br_perm, br_ngames, br_nfiles;
+	char br_dir[PATH_MAX], br_err[256];
+	BrEntry *br_ent;
+	int br_nent;
+	char br_places[4][PATH_MAX];
+	const char *br_place_lbl[4];
+	int br_nplace;
 
 	int nstep;
 	const XpStep *steps; /* --click and --key, in turn */
@@ -366,6 +385,11 @@ enum { RS_AUTO, NRSEL = 4 };
 static const char *const rs_name[NRSEL] = {"Auto", "100%", "75%", "50%"};
 static const char *const rs_key[NRSEL] = {"auto", "100", "75", "50"};
 static const double rs_val[NRSEL] = {0, 1, 0.75, 0.5};
+/* the file/folder picker's settings (ui.picker): Auto (native dialog when supported, else built-in browser),
+   Built-in (always the in-app XMB browser), or Native (always the system dialog) */
+enum { PK_AUTO, PK_BUILTIN, PK_NATIVE, NPICKER };
+static const char *const picker_name[NPICKER] = {"Auto", "Built-in", "Native"};
+static const char *const picker_key[NPICKER] = {"auto", "builtin", "native"};
 /* a picture's time that fits a 60 Hz screen's frame */
 #define FRAME_BUDGET (1 / 60.0)
 /* the boot's pictures that the measure takes, after the first (which renders the glyphs and makes the texture) */
@@ -1337,6 +1361,18 @@ static void make_items(App *a, int cat)
 				      "measured at the start.");
 		}
 		{
+			int ep = editing(a, ED_ITEM, A_PICKER, 0);
+			it = add(a, A_PICKER, 0, IK_GLYPH, G_FOLDER);
+			snprintf(it->title, sizeof it->title, "File picker");
+			snprintf(it->val, sizeof it->val, ep ? "< %s >" : "%s",
+				 picker_name[ep ? a->ed_val : a->picker]);
+			it->val_col = ep ? X_AMBER : X_SKY;
+			snprintf(it->sub, sizeof it->sub, "%s",
+				 ep ? "Left and right change it. Enter keeps it, Esc does not."
+				    : "How xspe chooses files and folders. Auto uses the system dialog, or the "
+				      "built-in browser when unavailable.");
+		}
+		{
 			char sbuf[128];
 			it = add(a, A_SYNC, 0, IK_GLYPH, f->s.pid ? G_STOP : G_AGAIN);
 			snprintf(it->title, sizeof it->title, "%s",
@@ -1555,6 +1591,8 @@ static int disk_buttons(App *a, const char **b)
 	return n;
 }
 
+static void start_pick(App *a, int folder);
+
 static void disk_press(App *a, int db)
 {
 	Fe *f = &a->f;
@@ -1570,7 +1608,7 @@ static void disk_press(App *a, int db)
 	case DB_CHOOSE:
 		snprintf(f->pick_key, sizeof f->pick_key, "%s", key);
 		f->need_go = 0;
-		xp_pick(f, a->v, 0);
+		start_pick(a, 0);
 		break;
 	case DB_COMMIT:
 		fe_conf_put(f, ck, fe_conf_get(f, ck) ? NULL : "1");
@@ -1626,6 +1664,9 @@ static void sync_psel(App *a)
 	a->psel = 0;
 }
 
+static int br_parent(const char *dir, char *out, size_t size);
+static void br_fmt_size(long long sz, char *out, size_t size);
+
 static void make_rows(App *a)
 {
 	Fe *f = &a->f;
@@ -1633,6 +1674,101 @@ static void make_rows(App *a)
 	a->ptitle[0] = a->pstatus[0] = a->psub[0] = 0;
 	a->pstatus_col = X_ICE;
 	char t[128], v[PATH_MAX + 64];
+	if (a->panel == PN_BROWSE) {
+		const char *disp = a->br_dir;
+		char tail[80];
+		size_t dlen = strlen(disp);
+		if (dlen > 52) {
+			const char *p = disp + dlen - 49;
+			const char *sl = strchr(p, '/');
+			if (sl && sl[1])
+				p = sl;
+			snprintf(tail, sizeof tail, "...%s", p);
+			disp = tail;
+		}
+		snprintf(a->ptitle, sizeof a->ptitle, "%s: %s", a->br_folder ? "Choose folder" : "Choose file", disp);
+		if (a->br_err[0]) {
+			snprintf(a->pstatus, sizeof a->pstatus, "Cannot open");
+			a->pstatus_col = X_CORAL;
+		} else if (a->br_perm) {
+			snprintf(a->pstatus, sizeof a->pstatus, "Permission needed");
+			a->pstatus_col = X_AMBER;
+		} else if (a->br_folder) {
+			if (a->br_ngames > 0) {
+				snprintf(a->pstatus, sizeof a->pstatus, "%d game%s", a->br_ngames,
+					 a->br_ngames == 1 ? "" : "s");
+				a->pstatus_col = X_MINT;
+			} else {
+				snprintf(a->pstatus, sizeof a->pstatus, "%d folder%s", a->br_nent,
+					 a->br_nent == 1 ? "" : "s");
+				a->pstatus_col = X_ICE;
+			}
+		} else {
+			snprintf(a->pstatus, sizeof a->pstatus, "%d item%s", a->br_nent, a->br_nent == 1 ? "" : "s");
+			a->pstatus_col = X_ICE;
+		}
+		if (a->br_perm) {
+			Row *r = add_row(a, R_ITEM, P_BR_PERM, 0, G_LIMITS, "Allow all files access", "Settings",
+					 "Needed to read game files in shared storage. Opens Settings; return here after.");
+			r->tag = 1;
+		}
+		if (a->br_folder && !a->br_err[0]) {
+			char sub[300];
+			if (a->br_ngames > 0)
+				snprintf(sub, sizeof sub, "%.210s (%d game%s here)", a->br_dir, a->br_ngames,
+					 a->br_ngames == 1 ? "" : "s");
+			else
+				snprintf(sub, sizeof sub, "%.255s", a->br_dir);
+			Row *r = add_row(a, R_ITEM, P_BR_USE, 0, G_CHECK, "Use this folder", "Select", sub);
+			r->tag = 2;
+		}
+		char par[PATH_MAX];
+		if (br_parent(a->br_dir, par, sizeof par))
+			add_row(a, R_ITEM, P_BR_UP, 0, G_BACK, "..", "Parent folder", par);
+		for (int i = 0; i < a->br_nplace; i++) {
+			if (!strcmp(a->br_dir, a->br_places[i]))
+				continue;
+			add_row(a, R_ITEM, P_BR_PLACE, i, G_FOLDER, a->br_place_lbl[i], "Jump", a->br_places[i]);
+		}
+		if (a->br_err[0]) {
+			add_row(a, R_INFO, 0, 0, G_INFO, "Cannot open folder", a->br_err,
+				a->br_perm ? "Select Allow all files access above, or go to another folder."
+					   : "Go up to another folder or press Esc to cancel.");
+		} else if (a->br_nent == 0) {
+			char info_sub[260];
+			if (a->br_folder && a->br_ngames > 0)
+				snprintf(info_sub, sizeof info_sub, "%d game%s in this folder. Choose Use this folder above.",
+					 a->br_ngames, a->br_ngames == 1 ? "" : "s");
+			else if (a->br_folder && a->br_nfiles > 0)
+				snprintf(info_sub, sizeof info_sub, "%d file%s in this folder. Choose Use this folder above.",
+					 a->br_nfiles, a->br_nfiles == 1 ? "" : "s");
+			else
+				snprintf(info_sub, sizeof info_sub, "%s",
+					 a->br_perm ? "Shared storage may hide files until All files access is allowed above."
+						    : "This folder is empty.");
+			add_row(a, R_INFO, 0, 0, G_INFO, a->br_folder ? "No subfolders" : "Empty folder", "", info_sub);
+		} else {
+			int shown = 0;
+			for (int i = 0; i < a->br_nent && a->nrows < MAXROW - 1; i++, shown++) {
+				const BrEntry *e = &a->br_ent[i];
+				if (e->is_dir) {
+					add_row(a, R_ITEM, P_BR_DIR, i, G_FOLDER, e->name, "Folder",
+						"Press Enter to open.");
+				} else {
+					char sz[32];
+					br_fmt_size(e->size, sz, sizeof sz);
+					add_row(a, R_ITEM, P_BR_FILE, i, G_FILE, e->name, sz,
+						"Press Enter to choose this file.");
+				}
+			}
+			if (shown < a->br_nent) {
+				snprintf(t, sizeof t, "%d more", a->br_nent - shown);
+				add_row(a, R_INFO, 0, 0, G_INFO, t, "", "Only the first ones fit in this list.");
+			}
+		}
+		sync_psel(a);
+		return;
+	}
 	if (a->panel == PN_LOG) {
 		snprintf(a->ptitle, sizeof a->ptitle, "Messages");
 		snprintf(a->pstatus, sizeof a->pstatus, "%d line%s", f->nlog, f->nlog == 1 ? "" : "s");
@@ -1892,6 +2028,202 @@ static void make_rows(App *a)
 	sync_psel(a);
 }
 
+/* ---- built-in folder and file browser (PN_BROWSE) ---- */
+
+static int ascii_icmp(const char *a, const char *b)
+{
+	const unsigned char *p = (const unsigned char *)a, *q = (const unsigned char *)b;
+	while (*p && *q) {
+		int ca = tolower(*p), cb = tolower(*q);
+		if (ca != cb)
+			return ca - cb;
+		p++, q++;
+	}
+	if (*p || *q)
+		return *p - *q;
+	return strcmp(a, b);
+}
+
+static int br_cmp(const void *pa, const void *pb)
+{
+	const BrEntry *a = pa, *b = pb;
+	if (a->is_dir != b->is_dir)
+		return b->is_dir - a->is_dir;
+	return ascii_icmp(a->name, b->name);
+}
+
+static void br_join(const char *dir, const char *name, char *out, size_t size)
+{
+	size_t len = strlen(dir);
+	int need_sep = len > 0 && !path_sep(dir[len - 1], GUI_PATH_DOS);
+	snprintf(out, size, "%s%s%s", dir, need_sep ? "/" : "", name);
+}
+
+static int br_parent(const char *dir, char *out, size_t size)
+{
+	size_t root = path_root(dir, GUI_PATH_DOS), parent = 0, name = 0;
+	size_t end = path_split(dir, GUI_PATH_DOS, &parent, &name);
+	if (end <= root)
+		return 0;
+	if (parent == 0)
+		parent = root;
+	if (parent >= size)
+		parent = size - 1;
+	memcpy(out, dir, parent);
+	out[parent] = 0;
+	return 1;
+}
+
+static void br_fmt_size(long long sz, char *out, size_t size)
+{
+	if (sz >= 1024LL * 1024 * 1024)
+		snprintf(out, size, "%.1f GB", (double)sz / (1024.0 * 1024.0 * 1024.0));
+	else if (sz >= 1024LL * 1024)
+		snprintf(out, size, "%.1f MB", (double)sz / (1024.0 * 1024.0));
+	else if (sz >= 1024)
+		snprintf(out, size, "%.0f KB", (double)sz / 1024.0);
+	else
+		snprintf(out, size, "%lld B", sz);
+}
+
+static void browse_read(App *a, const char *dir)
+{
+	char norm[PATH_MAX];
+	snprintf(norm, sizeof norm, "%s", dir && dir[0] ? dir : "/");
+	size_t root = path_root(norm, GUI_PATH_DOS), len = strlen(norm);
+	while (len > root && path_sep(norm[len - 1], GUI_PATH_DOS))
+		norm[--len] = 0;
+	snprintf(a->br_dir, sizeof a->br_dir, "%s", norm);
+	free(a->br_ent);
+	a->br_ent = NULL;
+	a->br_nent = a->br_ngames = a->br_nfiles = 0;
+	a->br_err[0] = 0;
+	a->br_perm = xp_storage_perm_needed(a->br_dir);
+	a->br_nplace = xp_browse_places(a->br_places, a->br_place_lbl, 4);
+	DIR *d = opendir(a->br_dir);
+	if (!d) {
+		snprintf(a->br_err, sizeof a->br_err, "%s", strerror(errno));
+		return;
+	}
+	int cap = 0;
+	for (struct dirent *e; (e = readdir(d));) {
+		if (e->d_name[0] == '.')
+			continue;
+		char full[PATH_MAX];
+		br_join(a->br_dir, e->d_name, full, sizeof full);
+		struct stat st;
+		if (stat(full, &st) != 0)
+			continue;
+		int is_dir = S_ISDIR(st.st_mode);
+		int is_reg = S_ISREG(st.st_mode);
+		if (!is_dir && !is_reg)
+			continue;
+		if (is_reg) {
+			a->br_nfiles++;
+			if (game_ext(e->d_name))
+				a->br_ngames++;
+			if (a->br_folder)
+				continue;
+		}
+		if (a->br_nent >= 8192)
+			continue;
+		if (a->br_nent == cap) {
+			int ncap = cap ? cap * 2 : 64;
+			BrEntry *ne = realloc(a->br_ent, (size_t)ncap * sizeof *ne);
+			if (!ne)
+				break;
+			a->br_ent = ne, cap = ncap;
+		}
+		BrEntry *ent = &a->br_ent[a->br_nent++];
+		snprintf(ent->name, sizeof ent->name, "%s", e->d_name);
+		ent->is_dir = is_dir;
+		ent->size = is_reg ? (long long)st.st_size : 0;
+	}
+	closedir(d);
+	if (a->br_nent > 1)
+		qsort(a->br_ent, (size_t)a->br_nent, sizeof *a->br_ent, br_cmp);
+}
+
+static int br_is_dir(const char *p)
+{
+	struct stat st;
+	return p && p[0] && stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static void browse_start_dir(const Fe *f, char *out, size_t size)
+{
+	out[0] = 0;
+	if (f->pick_key[0]) {
+		const char *cur = fe_conf_get(f, f->pick_key);
+		if (cur && cur[0]) {
+			if (br_is_dir(cur))
+				snprintf(out, size, "%s", cur);
+			else {
+				char par[PATH_MAX];
+				if (br_parent(cur, par, sizeof par) && br_is_dir(par))
+					snprintf(out, size, "%s", par);
+			}
+		}
+	}
+	if (!out[0] && f->games[0] && br_is_dir(f->games))
+		snprintf(out, size, "%s", f->games);
+	if (!out[0])
+		xp_browse_home(out, size);
+	while (out[0] && !br_is_dir(out)) {
+		char par[PATH_MAX];
+		if (!br_parent(out, par, sizeof par)) {
+			snprintf(out, size, "/");
+			break;
+		}
+		snprintf(out, size, "%s", par);
+	}
+	if (!out[0])
+		snprintf(out, size, "/");
+}
+
+static void open_panel(App *a, int p, int arg);
+
+static void browse_open(App *a, int folder)
+{
+	if (a->panel != PN_BROWSE) {
+		a->br_prev_panel = a->panel;
+		a->br_prev_for = a->panel_for;
+	}
+	a->br_folder = folder;
+	char start[PATH_MAX];
+	browse_start_dir(&a->f, start, sizeof start);
+	browse_read(a, start);
+	open_panel(a, PN_BROWSE, 0);
+}
+
+static void browse_finish(App *a, int chosen_ok, const char *chosen_path)
+{
+	int prev = a->br_prev_panel, pfor = a->br_prev_for;
+	a->br_prev_panel = PN_NONE, a->br_prev_for = 0;
+	a->panel = prev, a->panel_for = pfor;
+	a->ed = ED_NONE;
+	if (prev == PN_NONE)
+		a->f.owner[0] = 0;
+	fe_picked(&a->f, chosen_ok ? 1 : 2, chosen_ok ? chosen_path : "");
+	if (a->panel != PN_NONE) {
+		a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
+		a->tw_row.on = 0;
+		make_rows(a);
+		a->ppos = a->psel < 0 ? 0 : a->psel;
+	}
+	a->focus_t = a->t;
+	clamp_sel(a);
+}
+
+static void start_pick(App *a, int folder)
+{
+	a->br_folder = folder;
+	if (a->picker == PK_BUILTIN || (a->picker == PK_AUTO && !xp_has_native_pick()))
+		browse_open(a, folder);
+	else
+		xp_pick(&a->f, a->v, folder);
+}
+
 /* ---- the actions ---- */
 
 static void open_panel(App *a, int p, int arg)
@@ -1906,6 +2238,10 @@ static void open_panel(App *a, int p, int arg)
 
 static void close_panel(App *a)
 {
+	if (a->panel == PN_BROWSE) {
+		browse_finish(a, 0, "");
+		return;
+	}
 	a->panel = PN_NONE;
 	a->ed = ED_NONE;
 	a->f.owner[0] = 0; /* a user's own machine is shown only in its panel */
@@ -1917,6 +2253,8 @@ static void open_dialog(App *a, int d) { a->dlg = d, a->dsel = 0; }
 static void go_cat(App *a, int c)
 {
 	a->cat = c < 0 ? 0 : c >= a->ncat ? a->ncat - 1 : c;
+	if (a->panel == PN_BROWSE)
+		a->br_prev_panel = PN_NONE;
 	close_panel(a);
 }
 
@@ -1978,6 +2316,8 @@ static void ed_step(App *a, int d)
 		a->ed_val = gui_ed_next(GUI_ED_ROUND, a->ed_val, d, 0, CC_N - 1);
 	} else if (a->ed_act == A_RSCALE) {
 		a->ed_val = gui_ed_next(GUI_ED_ROUND, a->ed_val, d, 0, NRSEL - 1);
+	} else if (a->ed_act == A_PICKER) {
+		a->ed_val = gui_ed_next(GUI_ED_ROUND, a->ed_val, d, 0, NPICKER - 1);
 	} else if (a->ed_act == P_MEM) {
 		int sz[MAXMEM], ns = mem_sizes(&a->f.mo.v[a->ed_arg], sz);
 		a->ed_val = gui_ed_next(GUI_ED_CLAMP, a->ed_val, d, 0, ns - 1);
@@ -2024,6 +2364,9 @@ static void ed_keep(App *a)
 		fe_conf_put(f, "ui.rscale", a->rsel == RS_AUTO ? NULL : rs_key[a->rsel]);
 		if (!a->shot)
 			apply_rs(a);
+	} else if (a->ed == ED_ITEM && a->ed_act == A_PICKER) {
+		a->picker = a->ed_val;
+		fe_conf_put(f, "ui.picker", a->picker == PK_AUTO ? NULL : picker_key[a->picker]);
 	} else if (a->ed == ED_ITEM && a->ed_act == A_VK) {
 		f->vkdev = a->ed_val;
 		fe_conf_put(f, "vk", f->vkdev ? "device" : NULL);
@@ -2087,6 +2430,11 @@ static void look_load(App *a)
 	for (int i = 0; r && i < NRSEL; i++)
 		if (!strcmp(r, rs_key[i]))
 			a->rsel = i;
+	const char *pk = fe_conf_get(&a->f, "ui.picker");
+	a->picker = PK_AUTO;
+	for (int i = 0; pk && i < NPICKER; i++)
+		if (!strcmp(pk, picker_key[i]))
+			a->picker = i;
 }
 
 static void act_item(App *a, const Item *it)
@@ -2096,7 +2444,7 @@ static void act_item(App *a, const Item *it)
 	case A_PICK_GAMES:
 		f->pick_key[0] = 0;
 		f->pick_add = 1;
-		xp_pick(f, a->v, 1);
+		start_pick(a, 1);
 		break;
 	case A_FOLDERS:
 		open_panel(a, PN_FOLDERS, 0);
@@ -2160,6 +2508,9 @@ static void act_item(App *a, const Item *it)
 		break;
 	case A_RSCALE:
 		ed_start(a, ED_ITEM, A_RSCALE, 0, a->rsel);
+		break;
+	case A_PICKER:
+		ed_start(a, ED_ITEM, A_PICKER, 0, a->picker);
 		break;
 	case A_BRANCH:
 		open_panel(a, PN_BRANCH, 0);
@@ -2235,7 +2586,7 @@ static void act_row(App *a, const Row *r)
 		disk_key(a, &f->mo.v[DISK_OPT(r->arg)], DISK_K(r->arg), 0, key, sizeof key);
 		snprintf(f->pick_key, sizeof f->pick_key, "%s", key);
 		f->need_go = 0;
-		xp_pick(f, a->v, 0);
+		start_pick(a, 0);
 		break;
 	}
 	case P_BOOT: {
@@ -2304,7 +2655,56 @@ static void act_row(App *a, const Row *r)
 	case P_GDIR_ADD:
 		f->pick_key[0] = 0;
 		f->pick_add = 1;
-		xp_pick(f, a->v, 1);
+		start_pick(a, 1);
+		break;
+	case P_BR_USE: {
+		char chosen[PATH_MAX];
+		snprintf(chosen, sizeof chosen, "%s", a->br_dir);
+		browse_finish(a, 1, chosen);
+		break;
+	}
+	case P_BR_UP: {
+		char par[PATH_MAX];
+		if (br_parent(a->br_dir, par, sizeof par)) {
+			browse_read(a, par);
+			a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
+			make_rows(a);
+			a->ppos = a->psel < 0 ? 0 : a->psel;
+		}
+		break;
+	}
+	case P_BR_DIR:
+		if (r->arg >= 0 && r->arg < a->br_nent && a->br_ent[r->arg].is_dir) {
+			char next[PATH_MAX];
+			br_join(a->br_dir, a->br_ent[r->arg].name, next, sizeof next);
+			browse_read(a, next);
+			a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
+			make_rows(a);
+			a->ppos = a->psel < 0 ? 0 : a->psel;
+		}
+		break;
+	case P_BR_FILE:
+		if (r->arg >= 0 && r->arg < a->br_nent && !a->br_ent[r->arg].is_dir) {
+			char chosen[PATH_MAX];
+			br_join(a->br_dir, a->br_ent[r->arg].name, chosen, sizeof chosen);
+			browse_finish(a, 1, chosen);
+		}
+		break;
+	case P_BR_PLACE:
+		if (r->arg >= 0 && r->arg < a->br_nplace) {
+			char next[PATH_MAX];
+			snprintf(next, sizeof next, "%s", a->br_places[r->arg]);
+			browse_read(a, next);
+			a->psel = -1, a->psel_act = 0, a->psel_arg = 0;
+			make_rows(a);
+			a->ppos = a->psel < 0 ? 0 : a->psel;
+		}
+		break;
+	case P_BR_PERM:
+		if (xp_storage_perm_open())
+			say(a, "Allow access in Settings, then return to xspe.", 0);
+		else
+			say(a, "Open Android Settings -> Apps -> xspe -> All files access.", 0);
 		break;
 	case P_MODE:
 		f->modei = r->arg;
@@ -2329,11 +2729,11 @@ static void act_row(App *a, const Row *r)
 		else if (r->act == P_PATH_DIR) {
 			snprintf(f->pick_key, sizeof f->pick_key, "%s", key);
 			f->need_go = 0;
-			xp_pick(f, a->v, 1);
+			start_pick(a, 1);
 		} else {
 			snprintf(f->pick_key, sizeof f->pick_key, "%s", key);
 			f->need_go = 0;
-			xp_pick(f, a->v, mopts_path_pick(o) == MO_PICK_DIR);
+			start_pick(a, mopts_path_pick(o) == MO_PICK_DIR);
 		}
 		break;
 	}
@@ -2384,11 +2784,11 @@ static void dlg_press(App *a, int i)
 		if (i == 0) {
 			snprintf(f->pick_key, sizeof f->pick_key, "%s", f->need_key);
 			f->need_go = 1;
-			xp_pick(f, a->v, pick == MO_PICK_DIR);
+			start_pick(a, pick == MO_PICK_DIR);
 		} else if (pick == MO_PICK_EITHER && i == 1) {
 			snprintf(f->pick_key, sizeof f->pick_key, "%s", f->need_key);
 			f->need_go = 1;
-			xp_pick(f, a->v, 1);
+			start_pick(a, 1);
 		} else if (i == settings_i) {
 			f->need_go = 0;
 			if (fe_need_open_console(f) && f->cur >= 0)
@@ -3281,9 +3681,11 @@ static void draw_hints(App *a, const Lay *l)
 		hints = "Left/Right: Change   ·   Enter: Keep   ·   Esc: Cancel";
 	else if (a->panel == PN_LOG)
 		hints = "Up/Down, PgUp/PgDn: Scroll   ·   Left / Esc: Back";
+	else if (a->panel == PN_BROWSE)
+		hints = "Up/Down: Select   ·   Enter: Open / Choose   ·   Esc: Cancel";
 	else if (a->panel)
 		hints = "Up/Down: Select   ·   Enter: Choose   ·   Left / Esc: Back";
-	else if (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= (FLAT ? 2 : 3))
+	else if (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= (FLAT ? 3 : 4))
 		hints = "Enter: Change";
 	if (!hints)
 		return;
@@ -3578,6 +3980,8 @@ static void on_event(App *a, const XpEv *e)
 		break;
 	case XE_REDRAW:
 		a->redraw = 1;
+		if (a->panel == PN_BROWSE && (a->br_perm || a->br_err[0]))
+			browse_read(a, a->br_dir);
 		break;
 	case XE_LEAVE:
 		a->mx = a->my = -1;
@@ -3629,9 +4033,15 @@ static void on_event(App *a, const XpEv *e)
 			nav(a, wy > 0 ? K_UP : K_DOWN);
 		break;
 	}
-	case XE_PICKED:
-		xp_pick_take(&a->f);
+	case XE_PICKED: {
+		int ng = a->f.need_go;
+		if (xp_pick_take(&a->f) == FE_PICK_ERROR && a->picker == PK_AUTO) {
+			a->f.ask = FE_ASK_NONE;
+			a->f.need_go = ng;
+			browse_open(a, a->br_folder);
+		}
 		break;
+	}
 	}
 }
 
@@ -4036,6 +4446,7 @@ int main(int argc, char **argv)
 	free(a->rb_s1);
 	free(a->rb_k);
 	free(a->rb_prev);
+	free(a->br_ent);
 	free(a->items);
 	free(a);
 	return rc;

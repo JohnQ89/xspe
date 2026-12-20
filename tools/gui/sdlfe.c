@@ -12,6 +12,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+
+#if defined(SDL_PLATFORM_ANDROID)
+#include <jni.h>
+#endif
 
 #ifdef GUI_HAVE_ICON
 #include "xspe_icon.h"
@@ -422,6 +427,221 @@ int xp_pick_take(Fe *a)
 	snprintf(path, sizeof path, "%s", pick_path);
 	SDL_UnlockMutex(pick_lock);
 	return fe_picked(a, st, path);
+}
+
+int xp_has_native_pick(void)
+{
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+	/* Android has no folder dialog in SDL 3 and its file dialog returns content:// URIs rather than POSIX paths */
+	return 0;
+#else
+	return 1;
+#endif
+}
+
+#if defined(SDL_PLATFORM_ANDROID)
+static int is_dir_path(const char *p)
+{
+	struct stat st;
+	return p && p[0] && stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+#endif
+
+void xp_browse_home(char *out, size_t size)
+{
+#if defined(SDL_PLATFORM_ANDROID)
+	const char *ext = SDL_GetAndroidExternalStoragePath();
+	if (is_dir_path("/storage/emulated/0")) {
+		snprintf(out, size, "/storage/emulated/0");
+		return;
+	}
+	if (is_dir_path("/sdcard")) {
+		snprintf(out, size, "/sdcard");
+		return;
+	}
+	if (ext && ext[0]) {
+		snprintf(out, size, "%s", ext);
+		return;
+	}
+#elif defined(_WIN32)
+	const char *h = getenv("USERPROFILE");
+	if (h && h[0]) {
+		snprintf(out, size, "%s", h);
+		for (char *c = out; *c; c++)
+			if (*c == '\\')
+				*c = '/';
+		return;
+	}
+	snprintf(out, size, "C:/");
+	return;
+#endif
+	const char *h = getenv("HOME");
+	snprintf(out, size, "%s", h && h[0] ? h : "/");
+}
+
+int xp_browse_places(char paths[][PATH_MAX], const char **labels, int max)
+{
+	int n = 0;
+#if defined(SDL_PLATFORM_ANDROID)
+	if (n < max) {
+		if (is_dir_path("/storage/emulated/0")) {
+			snprintf(paths[n], PATH_MAX, "/storage/emulated/0");
+			labels[n++] = "Shared storage";
+		} else if (is_dir_path("/sdcard")) {
+			snprintf(paths[n], PATH_MAX, "/sdcard");
+			labels[n++] = "Shared storage";
+		}
+	}
+	const char *ext = SDL_GetAndroidExternalStoragePath();
+	if (n < max && ext && ext[0]) {
+		char gdir[PATH_MAX];
+		snprintf(gdir, sizeof gdir, "%s/games", ext);
+		if (is_dir_path(gdir)) {
+			snprintf(paths[n], PATH_MAX, "%s", gdir);
+			labels[n++] = "App games folder";
+		} else if (is_dir_path(ext)) {
+			snprintf(paths[n], PATH_MAX, "%s", ext);
+			labels[n++] = "App folder";
+		}
+	}
+#else
+	(void)paths, (void)labels, (void)max;
+#endif
+	return n;
+}
+
+#if defined(SDL_PLATFORM_ANDROID)
+static int under_dir(const char *path, const char *base)
+{
+	if (!path || !base || !base[0])
+		return 0;
+	size_t n = strlen(base);
+	while (n > 1 && base[n - 1] == '/')
+		n--;
+	return strncmp(path, base, n) == 0 && (path[n] == 0 || path[n] == '/');
+}
+
+static int android_storage_granted(void)
+{
+	int sdk = SDL_GetAndroidSDKVersion();
+	if (sdk < 23)
+		return 1;
+	JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	if (!env)
+		return 1;
+	int ok = 1;
+	if (sdk >= 30) {
+		jclass cls = (*env)->FindClass(env, "android/os/Environment");
+		if (cls) {
+			jmethodID mid = (*env)->GetStaticMethodID(env, cls, "isExternalStorageManager", "()Z");
+			if (mid)
+				ok = (*env)->CallStaticBooleanMethod(env, cls, mid) != JNI_FALSE;
+			(*env)->DeleteLocalRef(env, cls);
+		}
+		if ((*env)->ExceptionCheck(env))
+			(*env)->ExceptionClear(env);
+		return ok;
+	}
+	jobject act = (jobject)SDL_GetAndroidActivity();
+	if (!act)
+		return 1;
+	if ((*env)->PushLocalFrame(env, 8) == 0) {
+		jclass cls = (*env)->GetObjectClass(env, act);
+		jmethodID mid = cls ? (*env)->GetMethodID(env, cls, "checkSelfPermission", "(Ljava/lang/String;)I") : NULL;
+		if (mid) {
+			jstring perm = (*env)->NewStringUTF(env, "android.permission.READ_EXTERNAL_STORAGE");
+			if (perm)
+				ok = (*env)->CallIntMethod(env, act, mid, perm) == 0;
+		}
+		if ((*env)->ExceptionCheck(env))
+			(*env)->ExceptionClear(env);
+		(*env)->PopLocalFrame(env, NULL);
+	}
+	(*env)->DeleteLocalRef(env, act);
+	return ok;
+}
+
+static void SDLCALL android_perm_cb(void *userdata, const char *permission, bool granted)
+{
+	(void)userdata, (void)permission;
+	if (granted) {
+		SDL_Event e;
+		SDL_zero(e);
+		e.type = SDL_EVENT_DID_ENTER_FOREGROUND;
+		SDL_PushEvent(&e);
+	}
+}
+#endif
+
+int xp_storage_perm_needed(const char *path)
+{
+#if defined(SDL_PLATFORM_ANDROID)
+	if (!path || !path[0])
+		return 0;
+	if (under_dir(path, SDL_GetAndroidInternalStoragePath()) ||
+	    under_dir(path, SDL_GetAndroidExternalStoragePath()))
+		return 0;
+	return !android_storage_granted();
+#else
+	(void)path;
+	return 0;
+#endif
+}
+
+int xp_storage_perm_open(void)
+{
+#if defined(SDL_PLATFORM_ANDROID)
+	if (SDL_GetAndroidSDKVersion() < 30)
+		return SDL_RequestAndroidPermission("android.permission.READ_EXTERNAL_STORAGE", android_perm_cb, NULL) ? 1 : 0;
+	JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	jobject act = (jobject)SDL_GetAndroidActivity();
+	if (!env || !act)
+		return 0;
+	int ok = 0;
+	if ((*env)->PushLocalFrame(env, 16) == 0) {
+		jclass act_cls = (*env)->GetObjectClass(env, act);
+		jmethodID get_pkg = act_cls ? (*env)->GetMethodID(env, act_cls, "getPackageName", "()Ljava/lang/String;") : NULL;
+		jmethodID start_act = act_cls ? (*env)->GetMethodID(env, act_cls, "startActivity", "(Landroid/content/Intent;)V") : NULL;
+		jclass uri_cls = (*env)->FindClass(env, "android/net/Uri");
+		jmethodID uri_parse = uri_cls ? (*env)->GetStaticMethodID(env, uri_cls, "parse", "(Ljava/lang/String;)Landroid/net/Uri;") : NULL;
+		jclass int_cls = (*env)->FindClass(env, "android/content/Intent");
+		jmethodID int_ctor_uri = int_cls ? (*env)->GetMethodID(env, int_cls, "<init>", "(Ljava/lang/String;Landroid/net/Uri;)V") : NULL;
+		jmethodID int_ctor = int_cls ? (*env)->GetMethodID(env, int_cls, "<init>", "(Ljava/lang/String;)V") : NULL;
+		if (get_pkg && start_act && uri_parse && int_ctor_uri && int_ctor) {
+			jstring jpkg = (jstring)(*env)->CallObjectMethod(env, act, get_pkg);
+			const char *pkg = jpkg ? (*env)->GetStringUTFChars(env, jpkg, NULL) : NULL;
+			if (pkg) {
+				char uri_buf[300];
+				snprintf(uri_buf, sizeof uri_buf, "package:%s", pkg);
+				(*env)->ReleaseStringUTFChars(env, jpkg, pkg);
+				jstring jact = (*env)->NewStringUTF(env, "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION");
+				jstring juri_s = (*env)->NewStringUTF(env, uri_buf);
+				jobject juri = (*env)->CallStaticObjectMethod(env, uri_cls, uri_parse, juri_s);
+				jobject intent = (*env)->NewObject(env, int_cls, int_ctor_uri, jact, juri);
+				(*env)->CallVoidMethod(env, act, start_act, intent);
+				if ((*env)->ExceptionCheck(env)) {
+					(*env)->ExceptionClear(env);
+					jstring jact2 = (*env)->NewStringUTF(env, "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION");
+					jobject intent2 = (*env)->NewObject(env, int_cls, int_ctor, jact2);
+					(*env)->CallVoidMethod(env, act, start_act, intent2);
+					if ((*env)->ExceptionCheck(env))
+						(*env)->ExceptionClear(env);
+					else
+						ok = 1;
+				} else {
+					ok = 1;
+				}
+			}
+		}
+		if ((*env)->ExceptionCheck(env))
+			(*env)->ExceptionClear(env);
+		(*env)->PopLocalFrame(env, NULL);
+	}
+	(*env)->DeleteLocalRef(env, act);
+	return ok;
+#else
+	return 0;
+#endif
 }
 
 void xp_click(XpView *v, int x, int y)

@@ -56,6 +56,46 @@ static void unpack_xcc_libc(const char *data)
 	SDL_free(list);
 	setenv("XCC_LIBC_DIR", dir, 1);
 }
+
+/* app-scoped external storage (/sdcard/Android/data/<pkg>/files/games): needs no permission and is visible over
+   USB/ADB/file managers. Create it on start and, the first time it is created, seed games.0 in xmb.cfg unless
+   --games was passed or the user already configured a games folder. */
+static void seed_android_games_dir(const char *cfg, int have_games)
+{
+	const char *ext = SDL_GetAndroidExternalStoragePath();
+	if (!ext || !ext[0])
+		return;
+	char gdir[PATH_MAX];
+	snprintf(gdir, sizeof gdir, "%s/games", ext);
+	struct stat st;
+	int existed = stat(gdir, &st) == 0 && S_ISDIR(st.st_mode);
+	mkdir(ext, 0755);
+	mkdir(gdir, 0755);
+	if (existed || have_games)
+		return;
+	char xdir[PATH_MAX], cpath[PATH_MAX];
+	snprintf(xdir, sizeof xdir, "%s/xspe", cfg);
+	mkdir(xdir, 0700);
+	snprintf(cpath, sizeof cpath, "%s/xmb.cfg", xdir);
+	FILE *rf = fopen(cpath, "r");
+	if (rf) {
+		char line[1024];
+		int has_games = 0;
+		while (fgets(line, sizeof line, rf))
+			if (!strncmp(line, "games=", 6) || !strncmp(line, "games.0=", 8)) {
+				has_games = 1;
+				break;
+			}
+		fclose(rf);
+		if (has_games)
+			return;
+	}
+	FILE *wf = fopen(cpath, "a");
+	if (wf) {
+		fprintf(wf, "games.0=%s\n", gdir);
+		fclose(wf);
+	}
+}
 #endif
 
 static int get_storage_dir(char *out, size_t size)
@@ -90,10 +130,13 @@ int main(int argc, char *argv[])
 		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
 	char data[PATH_MAX], cfg[PATH_MAX], tmp[PATH_MAX], src[PATH_MAX];
-	int have_src = 0;
-	for (int i = 1; i < argc; i++)
+	int have_src = 0, have_games = 0;
+	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--src"))
 			have_src = 1;
+		else if (!strcmp(argv[i], "--games"))
+			have_games = 1;
+	}
 
 	int add_src = 0;
 	if (get_storage_dir(data, sizeof data)) {
@@ -110,6 +153,7 @@ int main(int argc, char *argv[])
 			setenv("TMPDIR", tmp, 1);
 #if defined(SDL_PLATFORM_ANDROID)
 		unpack_xcc_libc(data);
+		seed_android_games_dir(cfg, have_games);
 #endif
 		(void)chdir(data);
 		if (!have_src) {

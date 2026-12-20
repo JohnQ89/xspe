@@ -37,6 +37,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
   item Look = Electric Blue
   item Quit
 == set_editing
@@ -46,6 +47,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
   item Look = Electric Blue
   item Quit
 == set_drop
@@ -55,6 +57,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
   item Look = Electric Blue
   item Quit
 == set_keep
@@ -64,6 +67,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
     about: Standard limits make an emulator that runs on any computer.
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
   item Look = Electric Blue
   item Quit
 == set_cc
@@ -73,6 +77,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
 > item Compiler = xcc
     about: The C compiler for builds. Auto uses the system cc if present, else xcc.
   item Render scale = Auto
+  item File picker = Auto
   item Look = Electric Blue
   item Quit
 == flag_keep
@@ -161,6 +166,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -183,6 +189,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Midnight
   item Quit
 list: Look
@@ -205,6 +212,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -227,6 +235,7 @@ bar: Games Arcade Home consoles Handhelds Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -249,6 +258,7 @@ bar: Games Home consoles Arcade Computers Other machines Making Messages [Settin
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -271,6 +281,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -293,6 +304,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Graphics limits = Standard
   item Compiler = Auto
   item Render scale = Auto
+  item File picker = Auto
 > item Look = Electric Blue
   item Quit
 list: Look
@@ -773,3 +785,71 @@ list: XPS H266 of the tests (Ready)
 bar: Games Home consoles Handhelds Arcade Computers Other machines [Making] Messages Settings
 > item Nothing is being made
     about: Open a console in Consoles, then select Make it.
+== set_picker
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
+  item Jobs at once = 4
+  item Graphics limits = Standard
+  item Compiler = Auto
+  item Render scale = Auto
+> item File picker = Built-in
+    about: How xspe chooses files and folders. Auto uses the system dialog, or the built-in browser when unavailable.
+  item Look = Electric Blue
+  item Quit
+== browse_open
+bar: [Games] Home consoles Handhelds Arcade Computers Other machines Making Messages Settings
+  item Alpha = .CUE
+  item Beta = .ISO
+> item Games folders = 1 folder
+list: Choose folder: WORK (4 folders)
+> row Use this folder = Select
+    about: WORK
+  row .. = Parent folder
+  row d = Folder
+  row g1 = Folder
+  row g2 = Folder
+  row tree = Folder
+== browse_folder
+bar: [Games] Home consoles Handhelds Arcade Computers Other machines Making Messages Settings
+  item Alpha = .CUE
+  item Beta = .ISO
+> item Delta = .Z64
+  item Gamma = .GBA
+  item Games folders = 2 folders
+list: Games folders (4 games)
+> row g1 = 2 games
+    about: WORK/g1
+  row g2 = 2 games
+  row Add a folder
+== browse_file
+bar: Games Home consoles Handhelds Arcade [Computers] Other machines Making Messages Settings
+> item XPS H266 of the tests = Ready
+  item Show fewer machines
+list: XPS H266 of the tests (Ready)
+  row Fast (HLE)
+  row Balanced (MLE)
+  row Accurate (LLE) = Selected
+> row Make it again = Rebuild
+    about: Ready to play. Rebuild after updating xspe.
+  row Play a game = Games
+  info Graphics driver = Unavailable
+  row the flash's contents = Not chosen
+  row Memory = Its own
+  row a Sound Blaster 16 = Off
+  row an NE2000 network card = Off
+  row Start it = Its disks
+  row Disk hda = bad.img
+  row Add a disk
+  row Save as my own machine
+  info Accuracy = Accurate (LLE)
+  info Short name = xpsh266 (lle mode)
+  info Emulator file = (not known)
+  info Build folder = xpsh266.lle
+== browse_cancel
+bar: [Games] Home consoles Handhelds Arcade Computers Other machines Making Messages Settings
+  item Alpha = .CUE
+  item Beta = .ISO
+> item Games folders = 1 folder
+list: Games folders (2 games)
+> row g1 = 2 games
+    about: WORK/g1
+  row Add a folder

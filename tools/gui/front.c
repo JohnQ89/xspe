@@ -2169,9 +2169,10 @@ int fe_picked(Fe *a, int st, const char *path)
 		r = FE_PICK_GAMES;
 	} else if (st == 3) {
 		snprintf(a->msg, sizeof a->msg,
-			 a->pick_key[0] ? "The window to choose a file did not open (%s)."
-					: "The window to choose a folder did not open (%s). Start the program with --games "
-					  "FOLDER instead.",
+			 a->pick_key[0] ? "The window to choose a file did not open (%s). Set Settings -> File "
+					  "picker to Built-in to browse inside xspe."
+					: "The window to choose a folder did not open (%s). Set Settings -> File "
+					  "picker to Built-in, or start with --games FOLDER.",
 			 path);
 		a->ask = FE_ASK_MSG;
 		r = FE_PICK_ERROR;

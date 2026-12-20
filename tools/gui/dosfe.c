@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/movedata.h>
 #include <time.h>
+#include <unistd.h>
 
 enum { W = 320, H = 200, NQ = 16 };
 
@@ -196,6 +197,25 @@ int xp_pick_take(Fe *f)
 	pick_wait = 0;
 	return fe_picked(f, 3, pick_why);
 }
+
+int xp_has_native_pick(void) { return 0; }
+
+void xp_browse_home(char *out, size_t size)
+{
+	if (!getcwd(out, size))
+		snprintf(out, size, "/");
+	for (char *c = out; *c; c++)
+		if (*c == '\\')
+			*c = '/';
+}
+
+int xp_browse_places(char paths[][PATH_MAX], const char **labels, int max)
+{
+	return (void)paths, (void)labels, (void)max, 0;
+}
+
+int xp_storage_perm_needed(const char *path) { return (void)path, 0; }
+int xp_storage_perm_open(void) { return 0; }
 
 /* a key from int 16h, if one is waiting: its K_ value, or -1 for one that xmb does not take */
 static int key_event(XpEv *e)

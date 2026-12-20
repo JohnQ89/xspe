@@ -131,8 +131,10 @@ badge that is too narrow for its name shows fewer letters.
 
 What MS-DOS does not have in xmb:
 
-- No file dialog. A row that wants a file or a folder says that the window
-  to choose one did not open. Give the games with `--games FOLDER`.
+- No system file dialog: `File picker` in Settings defaults to `Auto`, which
+  opens xmb's built-in folder and file browser when the system has no dialog
+  (MS-DOS, Android, iOS, or Linux without a desktop portal). Users can also
+  choose `Built-in` or `Native` in Settings (`ui.picker`).
 - No mouse wheel and no gamepad.
 - DOS has no `fork()`, so each command runs to its end with
   `spawnvp(P_WAIT)` (`spawn.c`). Its output goes to a file, and the log

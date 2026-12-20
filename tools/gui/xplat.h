@@ -120,5 +120,15 @@ void xp_click(XpView *v, int x, int y);
    fe_picked -> FE_PICK_* */
 void xp_pick(Fe *f, XpView *v, int folder);
 int xp_pick_take(Fe *f);
+/* 1 when the system has a native file/folder dialog that returns POSIX paths (0 on Android, iOS, MS-DOS, nofe) */
+int xp_has_native_pick(void);
+/* the built-in folder/file browser's starting folder into OUT (size SIZE) */
+void xp_browse_home(char *out, size_t size);
+/* quick-jump folders for the built-in browser (e.g. Android shared storage / app folder) -> count */
+int xp_browse_places(char paths[][PATH_MAX], const char **labels, int max);
+/* 1 when the OS restricts reading PATH and needs shared-storage permission (Android), 0 otherwise */
+int xp_storage_perm_needed(const char *path);
+/* open the OS settings or runtime permission prompt for shared storage on demand -> 1 if opened, 0 otherwise */
+int xp_storage_perm_open(void);
 
 #endif

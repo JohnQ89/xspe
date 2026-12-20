@@ -127,3 +127,15 @@ mine mine_del; run mine_del $D --key esc --key down --key enter --key down --key
 printf 'games.0=%s\n' "$work/g1" > "$work/home_end.cfg"; run home_end --key end --key up --key home --key down --key end
 printf 'games.0=%s\n' "$work/g1" > "$work/home_rows.cfg"; run home_rows $D --key end
 printf 'games.0=%s\nui.cat=making\n' "$work/g1" > "$work/last_cat.cfg"; run last_cat
+
+# File picker setting (ui.picker) and the built-in folder/file browser (PN_BROWSE)
+printf 'games=%s\njobs=4\n' "$work/g1" > "$work/set_picker.cfg"
+run set_picker $S --key down --key down --key down --key down --key enter --key right --key enter
+printf 'games.0=%s\nui.picker=builtin\n' "$work/g1" > "$work/browse_open.cfg"
+run browse_open --key pgdn --key enter --key down --key enter --key down --key enter
+printf 'games.0=%s\nui.picker=builtin\n' "$work/g1" > "$work/browse_folder.cfg"
+run browse_folder --key pgdn --key enter --key down --key enter --key down --key enter --key down --key down --key down --key down --key enter --key enter
+printf 'games.0=%s\nui.picker=builtin\n' "$work/d" > "$work/browse_file.cfg"
+run browse_file $D --key down --key down --key down --key down --key down --key down --key down --key down --key enter --key down --key enter
+printf 'games.0=%s\nui.picker=builtin\n' "$work/g1" > "$work/browse_cancel.cfg"
+run browse_cancel --key pgdn --key enter --key down --key enter --key esc

@@ -43,3 +43,11 @@ void xp_colours(XpView *v, const uint32_t *col, int n) { (void)v, (void)col, (vo
 void xp_click(XpView *v, int x, int y) { (void)v, (void)x, (void)y; }
 void xp_pick(Fe *f, XpView *v, int folder) { (void)f, (void)v, (void)folder; }
 int xp_pick_take(Fe *f) { return (void)f, FE_PICK_NONE; }
+int xp_has_native_pick(void) { return 0; }
+void xp_browse_home(char *out, size_t size) { snprintf(out, size, "/"); }
+int xp_browse_places(char paths[][PATH_MAX], const char **labels, int max)
+{
+	return (void)paths, (void)labels, (void)max, 0;
+}
+int xp_storage_perm_needed(const char *path) { return (void)path, 0; }
+int xp_storage_perm_open(void) { return 0; }
