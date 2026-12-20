@@ -22,7 +22,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(idiom-recognize idiom-verify-soundness idiom-infer-caps
+  (export '(idiom-recognize idiom-recognize-self-loop idiom-verify-soundness idiom-infer-caps
             idiom-cost-strategy idiom-select-strategy idiom-plan-loop
             *idiom-strategies*))
 
@@ -444,6 +444,225 @@
                                (return-from idiom-recognize (if vok cand (values nil vwhy))))))))))))))
           (values nil :no-matching-idiom)))))
 
+  (defun idiom-ptr-base (addr step)
+    "Extract (values base pre-inc-p) when ADDR is (:reg R) (post-inc) or (:inc R STEP) (pre-inc)."
+    (cond ((eq (car addr) :reg) (values (second addr) nil))
+          ((and (eq (car addr) :inc) (eql (third addr) step)) (values (second addr) t))
+          (t (values nil nil))))
+
+  (defun idiom-recognize-self-loop (loop-ir)
+    "Recognize a single-block bottom-tested self-loop (do { ... } while (cond)) from arch-neutral
+     LOOP-IR derived from guest DEFINSN semantics:
+       :insns         list of arch-neutral ops before the backedge branch
+       :branch        (:bnz cond) | (:bne ra rb) | (:bltu ra rb)
+       :loop-insns    positive integer guest instruction count per iteration (for exact budget accounting)
+       :live-out      optional list of live-out registers (if omitted, all modified regs must be canonical)
+       :flags-written optional list of condition flags written by the loop test
+       :disjoint      optional T if dst/src statically disjoint
+       :flat-ram      optional T if guest memory requires flat-RAM runtime range guard (default T).
+     Returns a verified idiom plist or (values NIL reason)."
+    (when (getf loop-ir :external-preds)
+      (return-from idiom-recognize-self-loop (values nil :external-body-predecessor)))
+    (let* ((insns (getf loop-ir :insns))
+           (br (getf loop-ir :branch))
+           (loop-insns (or (getf loop-ir :loop-insns) (1+ (length insns))))
+           (live-out (getf loop-ir :live-out))
+           (has-live (not (null (member :live-out loop-ir))))
+           (disjoint (not (null (getf loop-ir :disjoint))))
+           (flags-w (getf loop-ir :flags-written)))
+      (unless (and (consp br) (member (car br) '(:bnz :bne :bltu)))
+        (return-from idiom-recognize-self-loop (values nil :unsupported-self-branch)))
+      (unless (and (integerp loop-insns) (> loop-insns 0))
+        (return-from idiom-recognize-self-loop (values nil :invalid-loop-insns)))
+      (multiple-value-bind (ok env loads stores mod why) (idiom-eval-block insns)
+        (unless ok (return-from idiom-recognize-self-loop (values nil why)))
+        (flet ((live-ok (allowed)
+                 (if has-live
+                     (idiom-modified-live mod allowed live-out)
+                     (values t nil)))
+               (finish (cand)
+                 (let ((full (append cand
+                                     (list :self-loop t
+                                           :loop-insns loop-insns
+                                           :flags-written flags-w
+                                           :ram-range-guard t
+                                           :budget-guard t))))
+                   (multiple-value-bind (vok vwhy) (idiom-verify-soundness full loop-ir)
+                     (if vok full (values nil vwhy))))))
+          ;; Resolve branch predicate into either:
+          ;;   (:cnt-nz cnt)         -> pre-dec counted loop: cnt = cnt - 1; bnz cnt (exits at cnt = 0)
+          ;;   (:idx-lt idx lim)     -> indexed counted loop: idx = idx + 1; bltu/bne idx, lim
+          ;;   (:loaded-nz ld-id)    -> sentinel zero-scan: b = load8; ptr/idx += 1; bnz b
+          (let ((bkind nil) (ba nil) (bb nil))
+            (cond
+              ((eq (car br) :bnz)
+               (let ((cv (idiom-sym-get env (second br))))
+                 (cond
+                   ((and (eq (car cv) :inc) (eql (third cv) -1))
+                    (setq bkind :cnt-nz ba (second cv)))
+                   ((and (eq (car cv) :cmp-ne) (eq (car (second cv)) :inc) (eql (third (second cv)) -1)
+                         (equal (third cv) '(:imm 0)))
+                    (setq bkind :cnt-nz ba (second (second cv))))
+                   ((and (eq (car cv) :cmp-ne) (equal (second cv) '(:imm 0))
+                         (eq (car (third cv)) :inc) (eql (third (third cv)) -1))
+                    (setq bkind :cnt-nz ba (second (third cv))))
+                   ((eq (car cv) :loaded)
+                    (setq bkind :loaded-nz ba (second cv)))
+                   ((and (eq (car cv) :cmp-ne) (eq (car (second cv)) :loaded) (equal (third cv) '(:imm 0)))
+                    (setq bkind :loaded-nz ba (second (second cv))))
+                   ((and (eq (car cv) :cmp-ne) (equal (second cv) '(:imm 0)) (eq (car (third cv)) :loaded))
+                    (setq bkind :loaded-nz ba (second (third cv))))
+                   ((and (eq (car cv) :cmp-ltu)
+                         (eq (car (second cv)) :inc) (eql (third (second cv)) 1)
+                         (eq (car (third cv)) :reg))
+                    (setq bkind :idx-lt ba (second (second cv)) bb (second (third cv))))
+                   ((and (eq (car cv) :cmp-ne)
+                         (eq (car (second cv)) :inc) (eql (third (second cv)) 1)
+                         (eq (car (third cv)) :reg))
+                    (setq bkind :idx-lt ba (second (second cv)) bb (second (third cv)))))))
+              ((eq (car br) :bne)
+               (let ((sa (idiom-sym-get env (second br)))
+                     (sb (idiom-sym-get env (third br))))
+                 (cond
+                   ((and (eq (car sa) :inc) (eql (third sa) -1) (equal sb '(:imm 0)))
+                    (setq bkind :cnt-nz ba (second sa)))
+                   ((and (eq (car sb) :inc) (eql (third sb) -1) (equal sa '(:imm 0)))
+                    (setq bkind :cnt-nz ba (second sb)))
+                   ((and (eq (car sa) :loaded) (equal sb '(:imm 0)))
+                    (setq bkind :loaded-nz ba (second sa)))
+                   ((and (eq (car sb) :loaded) (equal sa '(:imm 0)))
+                    (setq bkind :loaded-nz ba (second sb)))
+                   ((and (eq (car sa) :inc) (eql (third sa) 1) (eq (car sb) :reg))
+                    (setq bkind :idx-lt ba (second sa) bb (second sb)))
+                   ((and (eq (car sb) :inc) (eql (third sb) 1) (eq (car sa) :reg))
+                    (setq bkind :idx-lt ba (second sb) bb (second sa))))))
+              ((eq (car br) :bltu)
+               (let ((sa (idiom-sym-get env (second br)))
+                     (sb (idiom-sym-get env (third br))))
+                 (when (and (eq (car sa) :inc) (eql (third sa) 1) (eq (car sb) :reg))
+                   (setq bkind :idx-lt ba (second sa) bb (second sb))))))
+            (unless bkind
+              (return-from idiom-recognize-self-loop (values nil :unrecognized-self-condition)))
+
+            ;; ---- Self-Loop Case 1: Pre-decrement counted copy or fill (cnt -= 1; bnz cnt) ----
+            (when (eq bkind :cnt-nz)
+              (let ((cnt ba))
+                (unless (and (= (length stores) 1) (idiom-inc-of-p env cnt -1))
+                  (return-from idiom-recognize-self-loop (values nil :self-cnt-body-mismatch)))
+                (let* ((st (first stores))
+                       (w (getf st :width))
+                       (sval (getf st :val)))
+                  (multiple-value-bind (dst dst-pre) (idiom-ptr-base (getf st :addr) w)
+                    (unless (and dst (not (idiom-same-reg-p dst cnt)) (idiom-inc-of-p env dst w))
+                      (return-from idiom-recognize-self-loop (values nil :self-cnt-bad-dst)))
+                    (cond
+                      ;; Copy: *d++ = *s++ (or *++d = *++s)
+                      ((and (= (length loads) 1)
+                            (eq (car sval) :loaded)
+                            (eql (second sval) (getf (first loads) :id))
+                            (eql (getf (first loads) :width) w))
+                       (multiple-value-bind (src src-pre) (idiom-ptr-base (getf (first loads) :addr) w)
+                         (when (and src (eq src-pre dst-pre)
+                                    (not (idiom-same-reg-p src dst))
+                                    (not (idiom-same-reg-p src cnt))
+                                    (idiom-inc-of-p env src w))
+                           (multiple-value-bind (lok bad) (live-ok (list dst src cnt))
+                             (unless lok
+                               (return-from idiom-recognize-self-loop (values nil (list :live-out-clobber bad)))))
+                           (return-from idiom-recognize-self-loop
+                             (finish (list :op :copy :form :pointer-count :elem-bytes w
+                                           :dst dst :src src :cnt cnt
+                                           :pre-inc dst-pre
+                                           :alias-guard (not disjoint)
+                                           :pre-dec-exit-zero t
+                                           :modified-regs (list dst src cnt)))))))
+                      ;; Fill: *d++ = v (or *++d = v)
+                      ((and (null loads)
+                            (or (eq (car sval) :imm)
+                                (and (eq (car sval) :reg) (idiom-invariant-p mod (second sval)))))
+                       (multiple-value-bind (lok bad) (live-ok (list dst cnt))
+                         (unless lok
+                           (return-from idiom-recognize-self-loop (values nil (list :live-out-clobber bad)))))
+                       (return-from idiom-recognize-self-loop
+                         (finish (list :op :fill :form :pointer-count :elem-bytes w
+                                       :dst dst :cnt cnt
+                                       :pre-inc dst-pre
+                                       :val-kind (car sval) :val (second sval)
+                                       :pre-dec-exit-zero t
+                                       :modified-regs (list dst cnt))))))))))
+
+            ;; ---- Self-Loop Case 2: Indexed counted copy or fill (d[i] = s[i] / v; i += 1; i < n) ----
+            (when (eq bkind :idx-lt)
+              (let ((idx ba) (lim bb))
+                (unless (and (= (length stores) 1)
+                             (not (idiom-same-reg-p idx lim))
+                             (idiom-inc-of-p env idx 1)
+                             (idiom-invariant-p mod lim))
+                  (return-from idiom-recognize-self-loop (values nil :self-idx-body-mismatch)))
+                (let* ((st (first stores))
+                       (w (getf st :width))
+                       (dst (idiom-sum-other (getf st :addr) idx))
+                       (sval (getf st :val)))
+                  (when (and dst (idiom-invariant-p mod dst))
+                    (multiple-value-bind (lok bad) (live-ok (list idx))
+                      (unless lok
+                        (return-from idiom-recognize-self-loop (values nil (list :live-out-clobber bad)))))
+                    (cond
+                      ((and (= (length loads) 1)
+                            (eq (car sval) :loaded)
+                            (eql (second sval) (getf (first loads) :id))
+                            (eql (getf (first loads) :width) w))
+                       (let ((src (idiom-sum-other (getf (first loads) :addr) idx)))
+                         (when (and src (idiom-invariant-p mod src) (not (idiom-same-reg-p dst src)))
+                           (return-from idiom-recognize-self-loop
+                             (finish (list :op :copy :form :indexed :elem-bytes w
+                                           :dst dst :src src :idx idx :limit lim
+                                           :alias-guard (not disjoint)
+                                           :modified-regs (list idx)))))))
+                      ((and (null loads)
+                            (or (eq (car sval) :imm)
+                                (and (eq (car sval) :reg) (idiom-invariant-p mod (second sval)))))
+                       (return-from idiom-recognize-self-loop
+                         (finish (list :op :fill :form :indexed :elem-bytes w
+                                       :dst dst :idx idx :limit lim
+                                       :val-kind (car sval) :val (second sval)
+                                       :modified-regs (list idx))))))))))
+
+            ;; ---- Self-Loop Case 3: Sentinel zero-scan (b = *p++; bnz b, self) ----
+            (when (and (eq bkind :loaded-nz) (null stores) (= (length loads) 1))
+              (let* ((ld (first loads))
+                     (w (getf ld :width))
+                     (laddr (getf ld :addr)))
+                (when (and (= w 1) (eql (getf ld :id) ba))
+                  (multiple-value-bind (ptr ptr-pre) (idiom-ptr-base laddr 1)
+                    (cond
+                      ((and ptr (idiom-inc-of-p env ptr 1))
+                       (multiple-value-bind (lok bad) (live-ok (list ptr))
+                         (unless lok
+                           (return-from idiom-recognize-self-loop (values nil (list :live-out-clobber bad)))))
+                       (return-from idiom-recognize-self-loop
+                         (finish (list :op :scan-zero :form :pointer-sentinel :elem-bytes 1
+                                       :ptr ptr :pre-inc ptr-pre :page-align-guard t
+                                       :post-inc-past-zero t
+                                       :modified-regs (list ptr)))))
+                      ((eq (car laddr) :sum)
+                       (let* ((ra (second laddr)) (rb (third laddr))
+                              (idx (cond ((idiom-inc-of-p env ra 1) ra)
+                                         ((idiom-inc-of-p env rb 1) rb)
+                                         (t nil)))
+                              (base (and idx (if (idiom-same-reg-p idx ra) rb ra))))
+                         (when (and idx base (idiom-invariant-p mod base))
+                           (multiple-value-bind (lok bad) (live-ok (list idx))
+                             (unless lok
+                               (return-from idiom-recognize-self-loop (values nil (list :live-out-clobber bad)))))
+                           (return-from idiom-recognize-self-loop
+                             (finish (list :op :scan-zero :form :indexed-sentinel :elem-bytes 1
+                                           :src base :idx idx :page-align-guard t
+                                           :post-inc-past-zero t
+                                           :modified-regs (list idx))))))))))))
+
+            (values nil :no-matching-self-idiom))))))
+
   ;;; ---- portcost + uarch strategy selection across all CPU cost models --------------------------
 
   (defun idiom-model-has-width-p (model width-key)
@@ -625,9 +844,12 @@
             :candidates (nreverse cands))))
 
   (defun idiom-plan-loop (loop-ir model &key caps (trip-bytes 1024))
-    "End-to-end declarative loop-idiom planner: formally recognize LOOP-IR and select
-     the hardware-optimal lowering strategy for MODEL."
-    (multiple-value-bind (idiom reason) (idiom-recognize loop-ir)
+    "End-to-end declarative loop-idiom planner: formally recognize LOOP-IR (header+body or
+     single-block self-loop) and select the hardware-optimal lowering strategy for MODEL."
+    (multiple-value-bind (idiom reason)
+        (if (getf loop-ir :insns)
+            (idiom-recognize-self-loop loop-ir)
+            (idiom-recognize loop-ir))
       (if idiom
           (let ((sel (idiom-select-strategy model (getf idiom :op) :caps caps :trip-bytes trip-bytes)))
             (append idiom (list :plan sel)))

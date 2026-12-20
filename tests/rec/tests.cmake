@@ -478,6 +478,26 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     # its plans' search (cbc-x86-tilings) in the rec tests' workers (above)
     set_tests_properties(rec_cbc_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_cbc_x86 OPTS --workers ${xspe_rec_workers})
+    # declarative DEFINSN JIT loop-idiom synthesis (src/rec/idiom.lisp) on CBC -> x86-64:
+    # runs synthesized vector loops against the interpreter across lengths, alignments, overlaps,
+    # out-of-RAM fallback, and mid-loop budget exhaustion
+    set(rec_cbc_idiom_lisp ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86})
+    foreach(f package regmap)
+        list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_cbc_idiom_lisp "${rec_auto_gen}" cbc x86)
+    foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest idiom emitx86idiom place)
+        list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    list(APPEND rec_cbc_idiom_lisp ${CMAKE_CURRENT_LIST_DIR}/cbcidfold.lisp)
+    xspe_rec_auto_guest(rec_cbc_idiom_lisp "${rec_auto_gen}" cbc x86)
+    add_test(NAME rec_cbc_idiom
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_cbc_idiom.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_cbc_idiom_lisp};${CMAKE_CURRENT_LIST_DIR}/cbcid.lisp" -DNAME=rec_cbc_idiom
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_cbc_idiom.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_cbc_idiom PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_cbc_idiom OPTS --workers ${xspe_rec_workers})
 endif()
 
 # devirtualisation (src/rec/devirt.lisp): the fold made from the A64 description over a block of virtual calls, the
@@ -496,6 +516,12 @@ xspe_eval_test(rec_devirt_a32 ${XSPE_CORE} ${rec_devirt_a32_isa} ${XSPE_ISEL_COR
 xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/devirtppc.lisp)
+# declarative DEFINSN loop-idiom recognition (src/rec/idiom.lisp) across 5 guest ISAs (A64, PPU, A32, CBC, RV64):
+# proves zero hardcoded guest opcodes and formal soundness rejection on all 5 ISAs
+xspe_rv64_files(rec_idiom_rv64_isa rv64g)
+xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_PPC} ${rec_devirt_a32_isa} ${XSPE_CBC}
+    ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiom_multi.lisp)
 # the units and slots of the hosts' register files and views, their encodings' reach, and the vector lists the
 # recompiler derives from them (x86-64 with AVX-512, A64, SPU), against the manuals' values; the weighted
 # preferences of a derived map
@@ -541,6 +567,15 @@ xspe_eval_test(rec_rv64emit ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp ${rec_t}/rv64emit.lisp)
+# RV64 :word-64 loop-idiom kernels (tools/cbcaot/idiom.lisp) executed bit-exact through isa.rv64's interpreter
+xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
+    ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
+    ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
+    ${PROJECT_SOURCE_DIR}/tools/cbcaot/idiom.lisp ${rec_t}/rv64idiom.lisp)
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
 block(PROPAGATE rec_a64)

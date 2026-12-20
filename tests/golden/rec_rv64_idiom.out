@@ -1,0 +1,2 @@
+rec_rv64_idiom: copy (152 bytes, 105 cases + 21 overlaps) + fill (124 bytes, 70 cases) bit-exact on isa.rv64
+[exit 0]

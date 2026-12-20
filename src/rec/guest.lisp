@@ -533,7 +533,7 @@
                   (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))))))))
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
-                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks)
+                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -558,7 +558,9 @@
            (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ ,base-pc (* ,ib ,k))))))
            (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a))))
            (dv (rec-devirt-plan devirt local explore))
-           (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec))))
+           (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec)))
+           (id-emit (and idiom (not local) (not explore)
+                         (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec))))
       `(,@(when dv-exit
             `((defun ,dv-exit (target n cell)
                 "the guarded call's direct exit, before the block's plain one (the section's header): the aliases
@@ -613,6 +615,7 @@
                     (setq end t)                ; a hook starts its own block
                     (progn
                       (setq *rec-insn-pc* ,(funcall at 'n))
+                      ,@(when id-emit '((when (< n 8) (setf (aref *rjid-words* n) insn))))
                       ,(if p-guarded
                            `(progn
                               (,p-guarded *rec-insn-pc* insn nil)
@@ -639,6 +642,7 @@
               (rec-aot-fp-reset-local))
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
               (declare (type u64 mask) (type u32 i))
+              ,@(when id-emit `((,id-emit pc n)))
               (loop
                 (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
                 (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
@@ -831,7 +835,8 @@
                                  ;; and its pc's width, which the exits' prices read
                                  (let ((d (cdr (assoc guest *rec-guest-devirt*))))
                                    (and d (append d (list (getf c :pc-bytes)))))
-                                 pred-hooks)
+                                 pred-hooks
+                                 (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*))))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

@@ -201,4 +201,59 @@
   (idiom-assert (member (getf short-sel :strategy) '(:scalar :word-64))
                 "4-byte trip avoids heavy startup vector/bulk"))
 
+;;; 4. Single-block bottom-tested self-loop recognition (for JIT DEFINSN semantics).
+(let* ((sl-copy-post
+         (idiom-recognize-self-loop
+           '(:insns ((:load r3 r1 1 0) (:addi r1 r1 1)
+                     (:store r0 r3 1 0) (:addi r0 r0 1)
+                     (:addi r2 r2 -1))
+             :branch (:bnz r2)
+             :loop-insns 4
+             :flags-written (:nzcv))))
+       (sl-copy-pre
+         (idiom-recognize-self-loop
+           '(:insns ((:addi r4 r4 1) (:load r5 r4 1 0)
+                     (:addi r3 r3 1) (:store r3 r5 1 0)
+                     (:addi (:rf ctr) (:rf ctr) -1))
+             :branch (:bnz (:rf ctr))
+             :loop-insns 3)))
+       (sl-fill-post
+         (idiom-recognize-self-loop
+           '(:insns ((:store r0 r1 1 0) (:addi r0 r0 1) (:addi r2 r2 -1))
+             :branch (:bnz r2)
+             :loop-insns 3)))
+       (sl-scan-zero
+         (idiom-recognize-self-loop
+           '(:insns ((:load r3 r0 1 0) (:addi r0 r0 1))
+             :branch (:bnz r3)
+             :loop-insns 2))))
+  (idiom-assert-eq (getf sl-copy-post :op) :copy "self-loop post-inc copy op")
+  (idiom-assert-eq (getf sl-copy-post :pre-inc) nil "self-loop post-inc pre-inc=nil")
+  (idiom-assert-eq (getf sl-copy-post :loop-insns) 4 "self-loop post-inc insns")
+  (idiom-assert-eq (getf sl-copy-post :ram-range-guard) t "self-loop ram guard")
+  (idiom-assert-eq (getf sl-copy-post :budget-guard) t "self-loop budget guard")
+  (idiom-assert-eq (getf sl-copy-pre :op) :copy "self-loop pre-inc copy op")
+  (idiom-assert-eq (getf sl-copy-pre :pre-inc) t "self-loop pre-inc flag")
+  (idiom-assert-eq (getf sl-fill-post :op) :fill "self-loop fill op")
+  (idiom-assert-eq (getf sl-scan-zero :op) :scan-zero "self-loop scan-zero op")
+  ;; Negative soundness rejections on self-loops
+  (idiom-assert (null (idiom-recognize-self-loop
+                        '(:insns ((:load r3 r1 1 0) (:addi r3 r3 1)
+                                  (:store r0 r3 1 0) (:addi r1 r1 1) (:addi r0 r0 1) (:addi r2 r2 -1))
+                          :branch (:bnz r2))))
+                "reject self-loop load+add+store")
+  (idiom-assert (null (idiom-recognize-self-loop
+                        '(:insns ((:store r0 r1 1 0 t) (:addi r0 r0 1) (:addi r2 r2 -1))
+                          :branch (:bnz r2))))
+                "reject self-loop volatile store")
+  (idiom-assert (null (idiom-recognize-self-loop
+                        '(:insns ((:store r0 r1 1 0) (:call foo) (:addi r0 r0 1) (:addi r2 r2 -1))
+                          :branch (:bnz r2))))
+                "reject self-loop call in body")
+  (idiom-assert (null (idiom-recognize-self-loop
+                        '(:insns ((:store r0 r1 1 0) (:addi r0 r0 1) (:addi r2 r2 -1))
+                          :branch (:bnz r2)
+                          :external-preds t)))
+                "reject self-loop external preds"))
+
 (format t "core_idiom: all checks passed~%")

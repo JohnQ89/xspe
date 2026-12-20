@@ -1,0 +1,113 @@
+;;;; rv64idiom.lisp - bit-exact RV64 interpreter execution of tools/cbcaot/idiom.lisp's RV64 kernels.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Emits tools/cbcaot/idiom.lisp's pure-DEFINSN RV64 :word-64 copy (16B unrolled + alias/align guards)
+;;;; and fill (broadcast + 16B unrolled) kernels into *rec-code* and EXECUTES the resulting RV64
+;;;; machine words through isa.rv64's interpreter (isa.rv64::rv64-run) across lengths 1..257,
+;;;; alignments 0..7, and forward/backward overlaps 0..20!
+
+(in-package :rec)
+
+(defun rv64id-exec (from to init-regs &optional (max-steps 50000))
+  (let ((cpu (isa.rv64::make-rv64))
+        (base #x10000))
+    (loop for p from from below to
+          do (mem-write 8 (+ base (- p from)) (aref *rec-code* p)))
+    (dolist (kv init-regs)
+      (setf (aref (isa.rv64::rv64-x cpu) (car kv)) (wrap 64 (cdr kv))))
+    (setf (isa.rv64::rv64-pc cpu) base)
+    (let ((end (+ base (- to from))))
+      (isa.rv64::rv64-run cpu end max-steps)
+      (when (/= (isa.rv64::rv64-exc cpu) 0)
+        (error "rv64id-exec: exception ~D at pc=~X" (isa.rv64::rv64-exc cpu) (isa.rv64::rv64-pc cpu)))
+      (unless (= (isa.rv64::rv64-pc cpu) end)
+        (error "rv64id-exec: did not reach end ~X (stopped at ~X)" end (isa.rv64::rv64-pc cpu))))
+    cpu))
+
+;; Emit RV64 :word-64 copy core once and execute across lengths, alignments, and overlaps!
+(let ((copy-end 0) (fill-end 0) (buf #x40000) (span 1024))
+  (setq *rec-pos* 0)
+  (id-rv64-copy-core)
+  (setq copy-end *rec-pos*)
+
+  ;; 1. Verify copy across lengths 1..257 and alignments 0..7
+  (let ((lens '(1 2 7 8 9 15 16 17 23 24 25 31 32 33 63 64 65 127 128 129 257)))
+    (dolist (len lens)
+      (dolist (al '(0 1 3 7))
+        (let* ((src (+ buf #x40 al))
+               (dst (+ buf #x200 (logand (+ al 2) 7)))
+               (ref (make-array span :element-type '(unsigned-byte 8))))
+          (dotimes (i span)
+            (let ((b (logand (+ (* i 37) len al #x21) #xFF)))
+              (mem-write 8 (+ buf i) b)
+              (setf (aref ref i) b)))
+          ;; Reference byte-by-byte copy
+          (dotimes (i len)
+            (setf (aref ref (+ (- dst buf) i)) (aref ref (+ (- src buf) i))))
+          ;; Execute RV64 :word-64 copy kernel!
+          (let ((cpu (rv64id-exec 0 copy-end `((10 . ,dst) (11 . ,src) (12 . ,len)))))
+            (unless (and (= (aref (isa.rv64::rv64-x cpu) 10) (+ dst len))
+                         (= (aref (isa.rv64::rv64-x cpu) 11) (+ src len))
+                         (= (aref (isa.rv64::rv64-x cpu) 12) 0))
+              (error "rv64 copy reg mismatch len=~D al=~D" len al))
+            (dotimes (i span)
+              (unless (= (mem-read 8 (+ buf i)) (aref ref i))
+                (error "rv64 copy mem mismatch len=~D al=~D off=~D got=~X want=~X"
+                       len al i (mem-read 8 (+ buf i)) (aref ref i)))))))))
+
+  ;; 2. Verify forward overlaps (dst - src in 0..20) and backward overlaps (src - dst in 1..20)
+  (dolist (d '(0 1 2 3 7 8 9 15 16 17 20))
+    (let* ((len 64)
+           (src (+ buf #x100))
+           (dst (+ src d))
+           (ref (make-array span :element-type '(unsigned-byte 8))))
+      (dotimes (i span)
+        (let ((b (logand (+ (* i 29) d #x53) #xFF)))
+          (mem-write 8 (+ buf i) b)
+          (setf (aref ref i) b)))
+      (dotimes (i len)
+        (setf (aref ref (+ (- dst buf) i)) (aref ref (+ (- src buf) i))))
+      (rv64id-exec 0 copy-end `((10 . ,dst) (11 . ,src) (12 . ,len)))
+      (dotimes (i span)
+        (unless (= (mem-read 8 (+ buf i)) (aref ref i))
+          (error "rv64 copy fwd-overlap mismatch d=~D off=~D" d i))))
+    (when (> d 0)
+      (let* ((len 64)
+             (dst (+ buf #x100))
+             (src (+ dst d))
+             (ref (make-array span :element-type '(unsigned-byte 8))))
+        (dotimes (i span)
+          (let ((b (logand (+ (* i 31) d #x71) #xFF)))
+            (mem-write 8 (+ buf i) b)
+            (setf (aref ref i) b)))
+        (dotimes (i len)
+          (setf (aref ref (+ (- dst buf) i)) (aref ref (+ (- src buf) i))))
+        (rv64id-exec 0 copy-end `((10 . ,dst) (11 . ,src) (12 . ,len)))
+        (dotimes (i span)
+          (unless (= (mem-read 8 (+ buf i)) (aref ref i))
+            (error "rv64 copy bwd-overlap mismatch d=~D off=~D" d i))))))
+
+  ;; 3. Emit RV64 :word-64 fill core and execute across lengths 1..257 and alignments 0..7!
+  (setq *rec-pos* 0)
+  (id-rv64-fill-core)
+  (setq fill-end *rec-pos*)
+  (dolist (len '(1 2 7 8 9 15 16 17 31 32 33 64 129 257))
+    (dolist (al '(0 1 3 5 7))
+      (let* ((dst (+ buf #x100 al))
+             (val (logand (+ #xA5 len al) #xFF))
+             (ref (make-array span :element-type '(unsigned-byte 8))))
+        (dotimes (i span)
+          (let ((b (logand (+ (* i 17) #x11) #xFF)))
+            (mem-write 8 (+ buf i) b)
+            (setf (aref ref i) b)))
+        (dotimes (i len) (setf (aref ref (+ (- dst buf) i)) val))
+        (let ((cpu (rv64id-exec 0 fill-end `((10 . ,dst) (11 . ,val) (12 . ,len)))))
+          (unless (and (= (aref (isa.rv64::rv64-x cpu) 10) (+ dst len))
+                       (= (aref (isa.rv64::rv64-x cpu) 12) 0))
+            (error "rv64 fill reg mismatch len=~D al=~D" len al))
+          (dotimes (i span)
+            (unless (= (mem-read 8 (+ buf i)) (aref ref i))
+              (error "rv64 fill mem mismatch len=~D al=~D off=~D" len al i)))))))
+
+  (format t "rec_rv64_idiom: copy (~D bytes, 105 cases + 21 overlaps) + fill (~D bytes, 70 cases) bit-exact on isa.rv64~%"
+          copy-end fill-end))

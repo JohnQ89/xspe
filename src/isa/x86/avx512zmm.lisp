@@ -347,3 +347,22 @@
              (p3 (* (bit-field src1 (+ off 24) 8) (sext 8 (bit-field src2 (+ off 24) 8)))))
         (setq out (dpb (wrap 32 (+ acc p0 p1 p2 p3)) (byte 32 off) out))))
     (setq dest out)))
+
+(defx86 vpbroadcastb.zmm.r32 "EVEX.512.66.0F38.W0 7A /r"
+  ((dest :reg vec 512 :w) (src :rm gpr 32 :r))
+  (:asm "VPBROADCASTB zmm1, r32") (:page "VPBROADCAST") (:vlen 512) (:cpuid :avx512f :avx512bw)
+  (let ((b (wrap 8 src)) (out 0))
+    (declare (type (unsigned-byte 8) b) (type (unsigned-byte 512) out))
+    (dotimes (i 64)
+      (setq out (dpb b (byte 8 (* i 8)) out)))
+    (setq dest out)))
+
+(defx86 vpcmpeqb.k.zmm.zmm/m512 "EVEX.512.66.0F.WIG 74 /r"
+  ((dest :reg kreg 64 :w) (src1 :vvvv vec 512 :r) (src2 :rm vec 512 :r :mem 512))
+  (:asm "VPCMPEQB k1, zmm2, zmm3/m512") (:page "PCMPEQB/PCMPEQW/PCMPEQD") (:vlen 512) (:cpuid :avx512f :avx512bw)
+  (let ((m 0))
+    (declare (type (unsigned-byte 64) m))
+    (dotimes (i 64)
+      (when (= (bit-field src1 (* i 8) 8) (bit-field src2 (* i 8) 8))
+        (setq m (dpb 1 (byte 1 i) m))))
+    (setq dest m)))

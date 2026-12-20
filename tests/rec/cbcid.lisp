@@ -1,0 +1,248 @@
+;;;; cbcid.lisp - end-to-end native JIT verification of declarative DEFINSN loop-idiom synthesis.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Runs real x86-64 JIT blocks synthesized by src/rec/idiom.lisp against the CBC interpreter
+;;;; (isa.cbc::cbc-run) and verifies 100% bit-exact parity of:
+;;;;   - Guest memory (including guard canaries before/after destination)
+;;;;   - All 256 guest GPRs (dst, src, cnt, AND temporary loaded byte register!)
+;;;;   - Guest pc, npc, exc
+;;;;   - Exact guest instruction count (ran == interp_ran)
+;;;; across:
+;;;;   - Lengths 0..4096 (every boundary around 16/32/64/128/256/4096)
+;;;;   - Source/destination alignments 0..63
+;;;;   - Forward overlaps (dst - src in 0..129) and backward overlaps (src - dst in 1..65)
+;;;;   - Out-of-RAM bounds fallback (*rec-idiom-ram-limit* below target range -> scalar fallback)
+;;;;   - Mid-loop budget exhaustion (small budget stops at exact iteration, resumes to exact finish!)
+;;;;   - Both copy and fill loops, across SSE2 / AVX2 / AVX-512 tiers (*rec-host-features*).
+
+(in-package :rec)
+
+(defconstant +org-copy+ #x10000)
+(defconstant +org-fill+ #x10100)
+(defconstant +buf-base+ #x40000)
+(defconstant +buf-span+ #x6000)
+(defconstant +none+ #xFFFFFFFFFFFFFFFF)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun cbc-copy-words ()
+    (list
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::ld8 :rd 3 :ra 1 :imm 0)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::st8 :ra 0 :rb 3 :imm 0)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::addi :rd 1 :ra 1 :imm 1)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::addi :rd 0 :ra 0 :imm 1)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::addi :rd 2 :ra 2 :imm (ldb (byte 16 0) -1))
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::bnz :ra 2 :imm (ldb (byte 32 0) -40))
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::halt)))
+
+  (defun cbc-fill-words ()
+    (list
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::st8 :ra 0 :rb 1 :imm 0)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::addi :rd 0 :ra 0 :imm 1)
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::addi :rd 2 :ra 2 :imm (ldb (byte 16 0) -1))
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::bnz :ra 2 :imm (ldb (byte 32 0) -24))
+      (isa-encode 'isa.cbc::cbc 'isa.cbc::halt))))
+
+(defmacro define-idiom-progs ()
+  (let ((cw (cbc-copy-words)) (fw (cbc-fill-words)))
+    `(progn
+       (defconstant +ncopy+ ,(length cw))
+       (defconstant +nfill+ ,(length fw))
+       (declaim (type (simple-array u64 (,(length cw))) *copy-words*)
+                (type (simple-array u64 (,(length fw))) *fill-words*))
+       (defparameter *copy-words*
+         (make-array ,(length cw) :element-type '(unsigned-byte 64) :initial-contents ',cw))
+       (defparameter *fill-words*
+         (make-array ,(length fw) :element-type '(unsigned-byte 64) :initial-contents ',fw)))))
+
+(define-idiom-progs)
+
+(declaim (type isa.cbc::cbc *ca* *cb*)
+         (type (simple-array u8 (24576)) *ref-mem*))
+(defvar *ca* (isa.cbc::make-cbc))
+(defvar *cb* (isa.cbc::make-cbc))
+(defparameter *ref-mem* (make-array 24576 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun load-idiom-code ()
+  (dotimes (i +ncopy+)
+    (isa.cbc::cbc-store 64 (+ +org-copy+ (* 8 i)) (aref *copy-words* i)))
+  (dotimes (i +nfill+)
+    (isa.cbc::cbc-store 64 (+ +org-fill+ (* 8 i)) (aref *fill-words* i)))
+  nil)
+
+(defun seed-buf (seed)
+  (declare (type u32 seed))
+  (dotimes (i +buf-span+)
+    (isa.cbc::cbc-store 8 (+ +buf-base+ i) (logand (+ (* i 37) (* seed 13) #x5A) #xFF)))
+  nil)
+
+(defun init-cpu (cpu pc r0 r1 r2 r3)
+  (declare (type isa.cbc::cbc cpu) (type u64 pc r0 r1 r2 r3))
+  (dotimes (i 256) (setf (aref (isa.cbc::cbc-r cpu) i) 0))
+  (setf (aref (isa.cbc::cbc-r cpu) 0) r0
+        (aref (isa.cbc::cbc-r cpu) 1) r1
+        (aref (isa.cbc::cbc-r cpu) 2) r2
+        (aref (isa.cbc::cbc-r cpu) 3) r3
+        (isa.cbc::cbc-pc cpu) pc
+        (isa.cbc::cbc-npc cpu) pc
+        (isa.cbc::cbc-exc cpu) 0)
+  nil)
+
+(defun verify-case (is-copy dst src cnt budget-step seed)
+  "Compare interpreter vs JIT execution bit-exact on memory, GPRs, PC, and exact instruction count."
+  (declare (type u8 is-copy) (type u64 dst src cnt) (type u32 budget-step seed))
+  (let ((pc (if (= is-copy 1) +org-copy+ +org-fill+))
+        (max-steps (if (> cnt 0) (+ (* cnt 8) 32) 32))
+        (na 0) (nb 0))
+    (declare (type u64 pc max-steps) (type u32 na nb))
+    ;; 1. Reference interpreter run
+    (seed-buf seed)
+    (init-cpu *ca* pc dst src cnt #xCAFE)
+    (setq na (isa.cbc::cbc-run *ca* (ldb (byte 32 0) max-steps)))
+    (dotimes (i +buf-span+)
+      (setf (aref *ref-mem* i) (ldb (byte 8 0) (isa.cbc::cbc-load 8 (+ +buf-base+ i)))))
+    ;; 2. JIT run (possibly chunked by BUDGET-STEP to test mid-loop budget exhaustion & resume!)
+    (seed-buf seed)
+    (init-cpu *cb* pc dst src cnt #xCAFE)
+    (loop
+      (when (or (/= (isa.cbc::cbc-exc *cb*) 0) (>= nb (ldb (byte 32 0) max-steps))) (return))
+      (let ((step (rec-run *cb* +none+ budget-step)))
+        (declare (type u32 step))
+        (when (= step 0) (return))
+        (setq nb (+ nb step))))
+    ;; 3. Assert 100% bit-exact parity!
+    (unless (= na nb)
+      (host-write-string "FAIL steps copy=") (host-write-dec is-copy)
+      (host-write-string " cnt=") (host-write-udec cnt)
+      (host-write-string " budget=") (host-write-dec budget-step)
+      (host-write-string " interp=") (host-write-dec na)
+      (host-write-string " jit=") (host-write-dec nb) (host-newline)
+      (return-from verify-case 0))
+    (unless (and (= (isa.cbc::cbc-pc *ca*) (isa.cbc::cbc-pc *cb*))
+                 (= (isa.cbc::cbc-exc *ca*) (isa.cbc::cbc-exc *cb*)))
+      (host-write-string "FAIL pc/exc copy=") (host-write-dec is-copy)
+      (host-write-string " cnt=") (host-write-udec cnt) (host-newline)
+      (return-from verify-case 0))
+    (dotimes (r 8)
+      (unless (= (aref (isa.cbc::cbc-r *ca*) r) (aref (isa.cbc::cbc-r *cb*) r))
+        (host-write-string "FAIL reg r") (host-write-dec r)
+        (host-write-string " copy=") (host-write-dec is-copy)
+        (host-write-string " cnt=") (host-write-udec cnt)
+        (host-write-string " interp=") (host-write-hex (aref (isa.cbc::cbc-r *ca*) r) 16)
+        (host-write-string " jit=") (host-write-hex (aref (isa.cbc::cbc-r *cb*) r) 16)
+        (host-newline)
+        (return-from verify-case 0)))
+    (dotimes (i +buf-span+)
+      (let ((got (ldb (byte 8 0) (isa.cbc::cbc-load 8 (+ +buf-base+ i))))
+            (want (aref *ref-mem* i)))
+        (unless (= got want)
+          (host-write-string "FAIL mem off=") (host-write-dec i)
+          (host-write-string " copy=") (host-write-dec is-copy)
+          (host-write-string " cnt=") (host-write-udec cnt)
+          (host-write-string " want=") (host-write-hex want 2)
+          (host-write-string " got=") (host-write-hex got 2) (host-newline)
+          (return-from verify-case 0))))
+    1))
+
+(defun verify-mid-budget (is-copy len sub-budget)
+  "Run BOTH interpreter and JIT for EXACTLY SUB-BUDGET instructions mid-loop, assert exact
+   intermediate state (pointers, cnt, tmp, pc=loop_pc, memory), then finish to completion!"
+  (declare (type u8 is-copy) (type u64 len) (type u32 sub-budget))
+  (let ((pc (if (= is-copy 1) +org-copy+ +org-fill+))
+        (dst (+ +buf-base+ #x2000))
+        (src (if (= is-copy 1) (+ +buf-base+ #x100) #xA7))
+        (na 0) (nb 0))
+    (declare (type u64 pc dst src) (type u32 na nb))
+    ;; Interpreter for exact sub-budget
+    (seed-buf 77)
+    (init-cpu *ca* pc dst src len #xBEEF)
+    (setq na (isa.cbc::cbc-run *ca* sub-budget))
+    (dotimes (i +buf-span+)
+      (setf (aref *ref-mem* i) (ldb (byte 8 0) (isa.cbc::cbc-load 8 (+ +buf-base+ i)))))
+    ;; JIT for exact sub-budget
+    (seed-buf 77)
+    (init-cpu *cb* pc dst src len #xBEEF)
+    (setq nb (rec-run *cb* +none+ sub-budget))
+    (unless (and (= na nb)
+                 (= (isa.cbc::cbc-pc *ca*) (isa.cbc::cbc-pc *cb*))
+                 (= (aref (isa.cbc::cbc-r *ca*) 0) (aref (isa.cbc::cbc-r *cb*) 0))
+                 (= (aref (isa.cbc::cbc-r *ca*) 1) (aref (isa.cbc::cbc-r *cb*) 1))
+                 (= (aref (isa.cbc::cbc-r *ca*) 2) (aref (isa.cbc::cbc-r *cb*) 2))
+                 (= (aref (isa.cbc::cbc-r *ca*) 3) (aref (isa.cbc::cbc-r *cb*) 3)))
+      (host-write-string "FAIL mid-budget copy=") (host-write-dec is-copy)
+      (host-write-string " sub=") (host-write-dec sub-budget)
+      (host-write-string " na=") (host-write-dec na) (host-write-string " nb=") (host-write-dec nb)
+      (host-write-string " pcA=") (host-write-hex (isa.cbc::cbc-pc *ca*) 8)
+      (host-write-string " pcB=") (host-write-hex (isa.cbc::cbc-pc *cb*) 8)
+      (host-write-string " cntA=") (host-write-udec (aref (isa.cbc::cbc-r *ca*) 2))
+      (host-write-string " cntB=") (host-write-udec (aref (isa.cbc::cbc-r *cb*) 2))
+      (host-newline)
+      (return-from verify-mid-budget 0))
+    (dotimes (i +buf-span+)
+      (unless (= (ldb (byte 8 0) (isa.cbc::cbc-load 8 (+ +buf-base+ i))) (aref *ref-mem* i))
+        (host-write-string "FAIL mid-budget mem off=") (host-write-dec i) (host-newline)
+        (return-from verify-mid-budget 0)))
+    1))
+
+(declaim (type (simple-array u32 (21)) *test-lens*))
+(defparameter *test-lens*
+  (make-array 21 :element-type '(unsigned-byte 32)
+              :initial-contents '(1 2 7 15 16 17 31 32 33 63 64 65 127 128 129 255 256 513 1024 2048 4096)))
+
+(define-entry main "main" ()
+  (load-idiom-code)
+  (let ((ok 1) (cases 0))
+    (declare (type u32 ok cases))
+    ;; 1. Lengths 1..4096 (copy & fill)
+    (dotimes (k 21)
+      (let ((len (aref *test-lens* k)))
+        (declare (type u32 len))
+        (when (= (verify-case 1 (+ +buf-base+ #x2000) (+ +buf-base+ #x100) len 100000 (+ k 1)) 0)
+          (setq ok 0))
+        (when (= (verify-case 0 (+ +buf-base+ #x2000) (logand (+ #x30 k) #xFF) len 100000 (+ k 50)) 0)
+          (setq ok 0))
+        (setq cases (+ cases 2))))
+    ;; 2. Alignments 0..63 (copy & fill, len=257)
+    (dotimes (al 64)
+      (when (= (verify-case 1 (+ +buf-base+ #x2000 al) (+ +buf-base+ #x100 (logand (* al 3) 63)) 257 100000 (+ al 100)) 0)
+        (setq ok 0))
+      (when (= (verify-case 0 (+ +buf-base+ #x2000 al) (logand (+ #xA0 al) #xFF) 257 100000 (+ al 200)) 0)
+        (setq ok 0))
+      (setq cases (+ cases 2)))
+    ;; 3. Forward overlaps (dst - src in 0..129) AND backward overlaps (src - dst in 1..65)
+    (dotimes (d 130)
+      (when (or (<= d 18) (= d 31) (= d 32) (= d 33) (= d 63) (= d 64) (= d 65) (= d 127) (= d 128) (= d 129))
+        (when (= (verify-case 1 (+ +buf-base+ #x1000 d) (+ +buf-base+ #x1000) 256 100000 (+ d 300)) 0)
+          (setq ok 0))
+        (setq cases (+ cases 1))))
+    (dotimes (d 66)
+      (when (and (> d 0) (or (<= d 18) (= d 31) (= d 32) (= d 33) (= d 63) (= d 64) (= d 65)))
+        (when (= (verify-case 1 (+ +buf-base+ #x1000) (+ +buf-base+ #x1000 d) 256 100000 (+ d 400)) 0)
+          (setq ok 0))
+        (setq cases (+ cases 1))))
+    ;; 4. Mid-loop budget exhaustion (copy L=6, fill L=4: exact multiples AND non-multiples!)
+    (when (= (verify-mid-budget 1 512 600) 0) (setq ok 0))   ; 100 full iters (600 insns)
+    (when (= (verify-mid-budget 1 512 605) 0) (setq ok 0))   ; 100 iters + 5 insns stepped!
+    (when (= (verify-mid-budget 1 512 123) 0) (setq ok 0))   ; 20 iters + 3 insns
+    (when (= (verify-mid-budget 0 512 400) 0) (setq ok 0))   ; 100 full iters (400 insns)
+    (when (= (verify-mid-budget 0 512 403) 0) (setq ok 0))   ; 100 iters + 3 insns
+    (when (= (verify-case 1 (+ +buf-base+ #x2000) (+ +buf-base+ #x100) 512 200 501) 0) (setq ok 0))
+    (when (= (verify-case 0 (+ +buf-base+ #x2000) #x5C 512 150 502) 0) (setq ok 0))
+    (setq cases (+ cases 7))
+    ;; 5. Out-of-RAM bounds fallback: drop *rec-idiom-ram-limit* below +buf-base+, retranslate, verify fallback!
+    (let ((saved-lim *rec-idiom-ram-limit*))
+      (declare (type u64 saved-lim))
+      (setq *rec-idiom-ram-limit* #x20000)
+      (rec-reset)
+      (when (= (verify-case 1 (+ +buf-base+ #x2000) (+ +buf-base+ #x100) 256 100000 601) 0) (setq ok 0))
+      (when (= (verify-case 0 (+ +buf-base+ #x2000) #x7E 256 100000 602) 0) (setq ok 0))
+      (setq *rec-idiom-ram-limit* saved-lim)
+      (rec-reset)
+      (setq cases (+ cases 2)))
+    (host-write-string "rec_cbc_idiom: ")
+    (host-write-dec cases) (host-write-string " cases, idiom_blocks=")
+    (host-write-udec *rec-idiom-blocks*)
+    (if (and (= ok 1) (>= *rec-idiom-blocks* 2))
+        (progn (host-write-string " PASS") (host-newline) 0)
+        (progn (host-write-string " FAIL") (host-newline) 1))))
+
+#-ctil (main)

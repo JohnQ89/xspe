@@ -1,0 +1,7 @@
+a64: copy-bcond(4) copy-cbnz(4) fill(3) + 2 soundness rejections ok
+ppu: copy-bdnz(3,pre-inc) fill-bdnz(2,pre-inc) ok
+a32: copy(4) fill(3) ok
+cbc: copy(6) fill(4) ok
+rv64: copy(6) fill(4) ok
+rec_idiom_multi: 5 guest ISAs (a64, ppu, a32, cbc, rv64) verified declaratively
+[exit 0]

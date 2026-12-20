@@ -319,12 +319,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_fpres_cross}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/fp_loop_res.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_fp_loop_res -P ${cc_t}/fp_loop_res.cmake)
-            set(cc_idiom_a64)
+            set(cc_idiom_extra "-DCBCAOT=$<TARGET_FILE:cbcaot>")
             if(TARGET cbcaot_a64)
-                list(APPEND cc_idiom_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+                list(APPEND cc_idiom_extra "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            if(TARGET cbcaot_rv64)
+                list(APPEND cc_idiom_extra "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
+            endif()
+            get_filename_component(cc_c_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+            find_program(XSPE_LLVM_OBJDUMP NAMES llvm-objdump llvm-objdump-23 HINTS "${cc_c_dir}")
+            if(XSPE_LLVM_OBJDUMP)
+                list(APPEND cc_idiom_extra "-DOBJDUMP=${XSPE_LLVM_OBJDUMP}")
             endif()
             add_test(NAME xcc_idiom_synth
-                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_idiom_a64}
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_idiom_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/idiom_synth.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_idiom_synth -P ${cc_t}/idiom_synth.cmake)
         endif()

@@ -1,0 +1,1062 @@
+;;;; idiom.lisp - declarative DEFINSN-driven loop-idiom recognition and JIT wide-vector lowering.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Architecture (zero guest ISA names, zero hardcoded guest opcodes, zero per-game hooks):
+;;;;   1. At compile time (and in eval tests), walks (ISA-INSN-LIST isa) and inspects each
+;;;;      instruction's normalized semantics via ISEL:GUEST-WRITES, DEFCONTROL (:pc, :npc,
+;;;;      :insn-bytes, :delay), and DEFREGS (:gpr width, zero register, flag places).
+;;;;   2. Translates any tight single-block self-loop into arch-neutral micro-ops and delegates
+;;;;      pattern matching, formal soundness verification, and strategy selection to
+;;;;      CORE:IDIOM-RECOGNIZE-SELF-LOOP, CORE:IDIOM-VERIFY-SOUNDNESS, and
+;;;;      CORE:IDIOM-SELECT-STRATEGY (src/core/idiom.lisp).
+;;;;   3. In a JIT translator (DEFINE-REC-IDIOM + DEFINE-REC-GUEST-IDIOM), emits a guarded
+;;;;      host-native vector/bulk fast-path prefix ahead of the normal scalar block:
+;;;;        - Pure DEFINSN host lowering: x86-64 (AVX-512 / AVX2 / SSE2 via *rec-host-features*),
+;;;;          AArch64 (NEON 32B/16B), RV64 (word-64 16B unrolled + Mycroft SWAR).
+;;;;        - Flat-RAM bounds + no-wraparound guard against *rec-idiom-ram-limit*.
+;;;;        - Alias guard (u64)(dst - src) >= width for :copy.
+;;;;        - Exact guest cycle/instruction-budget accounting: runs k = min(cnt, floor(left / L))
+;;;;          iterations, debits exact k * L from chain->left, credits chain->native += k * L,
+;;;;          and sets pc = npc = (finished ? exit_pc : loop_pc).
+;;;;        - Exact exit register state (pointers, counter, last loaded byte) and flags.
+;;;;        - Any failed guard falls straight through to the unmodified scalar JIT block.
+
+(in-package :rec)
+
+;;; =========================================================================================
+;;; Part 1: Compile-time / eval-time declarative DEFINSN semantic loop extractor
+;;; =========================================================================================
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rec-idiom-insn-cache* (make-hash-table :test 'eq)
+    "isa -> vector/hash of insn-index -> insn")
+  (defparameter *rec-idiom-writes-cache* (make-hash-table :test 'eq)
+    "insn -> cached (isel::guest-writes insn (isel::guest-assumptions insn))")
+
+  (defun rjid-isa-insn-table (isa)
+    (or (gethash isa *rec-idiom-insn-cache*)
+        (let ((ht (make-hash-table :test 'eql)))
+          (dolist (i (isa-insn-list isa))
+            (setf (gethash (insn-index i) ht) i))
+          (setf (gethash isa *rec-idiom-insn-cache*) ht))))
+
+  (defun rjid-insn-writes (insn)
+    (multiple-value-bind (v ok) (gethash insn *rec-idiom-writes-cache*)
+      (if ok v
+          (setf (gethash insn *rec-idiom-writes-cache*)
+                (let* ((isa (insn-isa insn))
+                       (isel::*pure-fns* (isel::guest-readers isa))
+                       (isel::*field-widths* (isel::guest-field-widths isa insn))
+                       (isel::*static-split-depth* 16))
+                  (or (ignore-errors (isel::guest-writes insn nil))
+                      (ignore-errors (isel::guest-writes insn (isel::guest-assumptions insn)))))))))
+
+  (defun rjid-gpr-file (isa)
+    (find-if (lambda (f) (eq (core::rf-role f) :gpr)) (find-regs isa)))
+
+  (defun rjid-gpr-width (isa)
+    (let* ((f (rjid-gpr-file isa))
+           (w (and f (core::rf-width f))))
+      (if (integerp w) w 64)))
+
+  (defun rjid-zero-reg (isa)
+    (let ((f (rjid-gpr-file isa)))
+      (and f (or (core::rf-zero f) (core::rf-zero-reads f)))))
+
+  (defun rjid-mem-read-op-p (sym)
+    (and (symbolp sym)
+         (member (symbol-name sym) '("MEM-READ" "WMEM-READ") :test #'string=)))
+
+  (defun rjid-mem-write-op-p (sym)
+    (and (symbolp sym)
+         (member (symbol-name sym) '("MEM-WRITE" "WMEM-WRITE") :test #'string=)))
+
+  (defun rjid-sext (w v)
+    (let* ((m (1- (ash 1 w)))
+           (x (logand v m))
+           (s (ash 1 (1- w))))
+      (if (/= (logand x s) 0) (- x (ash 1 w)) x)))
+
+  (defun rjid-wrap (w v)
+    (logand v (1- (ash 1 w))))
+
+  (defun rjid-rotr (w v r)
+    (let* ((m (1- (ash 1 w)))
+           (x (logand v m))
+           (k (mod r w)))
+      (if (= k 0) x
+          (logior (ash x (- k)) (logand (ash x (- w k)) m)))))
+
+  (defun rjid-eval-static (expr env pc-form pc-val zero-reg)
+    "Substitute concrete instruction field values ENV, PC-FORM -> PC-VAL, and ZERO-REG -> 0,
+     and fold all static arithmetic/bitwise/comparison/conditional subforms."
+    (cond
+      ((null expr) nil)
+      ((eq expr t) t)
+      ((integerp expr) expr)
+      ((symbolp expr)
+       (let ((hit (assoc expr env :test #'eq)))
+         (if hit (cdr hit) expr)))
+      ((atom expr) expr)
+      ((equal expr pc-form) pc-val)
+      ((eq (car expr) 'quote) (second expr))
+      ((eq (car expr) :reg)
+       (let ((r (rjid-eval-static (second expr) env pc-form pc-val zero-reg)))
+         (if (and zero-reg (eql r zero-reg)) 0 (list :reg r))))
+      ((eq (car expr) :rf)
+       (cons :rf (mapcar (lambda (x) (rjid-eval-static x env pc-form pc-val zero-reg)) (cdr expr))))
+      ((eq (car expr) :flag)
+       (cons :flag (mapcar (lambda (x) (rjid-eval-static x env pc-form pc-val zero-reg)) (cdr expr))))
+      ((eq (car expr) 'if)
+       (let ((c (rjid-eval-static (second expr) env pc-form pc-val zero-reg)))
+         (cond
+           ((null c) (rjid-eval-static (fourth expr) env pc-form pc-val zero-reg))
+           ((or (eq c t) (integerp c)) (rjid-eval-static (third expr) env pc-form pc-val zero-reg))
+           (t (let ((t1 (rjid-eval-static (third expr) env pc-form pc-val zero-reg))
+                    (t2 (rjid-eval-static (fourth expr) env pc-form pc-val zero-reg)))
+                (cond
+                  ((equal t1 t2) t1)
+                  ((and (eq t1 t) (null t2)) c)
+                  (t (list 'if c t1 t2))))))))
+      (t
+       (let* ((op (car expr))
+              (args (mapcar (lambda (a) (rjid-eval-static a env pc-form pc-val zero-reg)) (cdr expr)))
+              (all-int (every #'integerp args))
+              (oname (if (symbolp op) (symbol-name op) "")))
+         (cond
+           ((and (string= oname "WRAP") (= (length args) 2))
+            (let ((w (first args)) (x (second args)))
+              (cond
+                ((and (integerp w) (integerp x)) (rjid-wrap w x))
+                ((and (consp x) (symbolp (car x)) (string= (symbol-name (car x)) "WRAP")
+                      (eql (second x) w))
+                 x)
+                (t (list op w x)))))
+           ((and (string= oname "SEXT") (= (length args) 2) all-int)
+            (rjid-sext (first args) (second args)))
+           ((and (string= oname "ASH") (= (length args) 2) all-int)
+            (ash (first args) (second args)))
+           ((and (string= oname "BIT-AT") (= (length args) 2) all-int)
+            (if (logbitp (second args) (first args)) 1 0))
+           ((and (string= oname "BIT-FIELD") (= (length args) 3) all-int)
+            (ldb (byte (third args) (second args)) (first args)))
+           ((and (string= oname "ROTR") (= (length args) 3) all-int)
+            (rjid-rotr (first args) (second args) (third args)))
+           ((and (string= oname "LDB") (= (length args) 2) (consp (first args))
+                 (symbolp (caar args)) (string= (symbol-name (caar args)) "BYTE")
+                 (integerp (second (first args))) (integerp (third (first args)))
+                 (integerp (second args)))
+            (ldb (byte (second (first args)) (third (first args))) (second args)))
+           ((and (string= oname "LOGAND") all-int) (apply #'logand args))
+           ((and (string= oname "LOGIOR") all-int) (apply #'logior args))
+           ((and (string= oname "LOGXOR") all-int) (apply #'logxor args))
+           ((and (string= oname "LOGNOT") (= (length args) 1) all-int) (lognot (first args)))
+           ((and (string= oname "+") all-int) (apply #'+ args))
+           ((and (string= oname "-") all-int) (apply #'- args))
+           ((and (string= oname "*") all-int) (apply #'* args))
+           ((and (string= oname "=") (= (length args) 2) (every #'integerp args))
+            (= (first args) (second args)))
+           ((and (string= oname "/=") (= (length args) 2) (every #'integerp args))
+            (/= (first args) (second args)))
+           ((and (string= oname "EQL") (= (length args) 2) (every #'integerp args))
+            (eql (first args) (second args)))
+           ((and (string= oname "<") (= (length args) 2) all-int) (< (first args) (second args)))
+           ((and (string= oname ">") (= (length args) 2) all-int) (> (first args) (second args)))
+           ((and (string= oname "<=") (= (length args) 2) all-int) (<= (first args) (second args)))
+           ((and (string= oname ">=") (= (length args) 2) all-int) (>= (first args) (second args)))
+           ((and (string= oname "NOT") (= (length args) 1)
+                 (or (null (first args)) (eq (first args) t) (integerp (first args))))
+            (not (first args)))
+           ((and (string= oname "B2I") (= (length args) 1))
+            (cond ((null (first args)) 0)
+                  ((eq (first args) t) 1)
+                  (t (list op (first args)))))
+           ;; Algebraic simplifications on partially folded sums: (+ x 0) -> x, (+ x k1 k2) -> (+ x (+ k1 k2))
+           ((string= oname "+")
+            (let ((k 0) (non-k nil))
+              (dolist (a args)
+                (if (integerp a) (incf k a) (push a non-k)))
+              (setq non-k (nreverse non-k))
+              (cond
+                ((null non-k) k)
+                ((and (= k 0) (= (length non-k) 1)) (first non-k))
+                ((= k 0) (cons '+ non-k))
+                (t (cons '+ (append non-k (list k)))))))
+           ((and (string= oname "-") (= (length args) 2) (eql (second args) 0))
+            (first args))
+           ((and (string= oname "-") (= (length args) 2) (integerp (second args)))
+            (list '+ (first args) (- (second args))))
+           (t (cons op args)))))))
+
+  (defun rjid-strip-wrap (expr)
+    "Unwrap outer (WRAP w x), (ZEXT w x), or (LDB (BYTE w 0) x) forms, returning (values inner width)."
+    (let ((w nil) (e expr))
+      (loop while (consp e)
+            do (cond
+                 ((and (symbolp (car e))
+                       (member (symbol-name (car e)) '("WRAP" "ZEXT") :test #'string=)
+                       (= (length e) 3) (integerp (second e)))
+                  (unless w (setq w (second e)))
+                  (setq e (third e)))
+                 ((and (symbolp (car e)) (string= (symbol-name (car e)) "LDB")
+                       (= (length e) 3) (consp (second e)) (symbolp (caadr e))
+                       (string= (symbol-name (caadr e)) "BYTE")
+                       (integerp (second (second e))) (eql (third (second e)) 0))
+                  (unless w (setq w (second (second e))))
+                  (setq e (third e)))
+                 (t (return))))
+      (values e w)))
+
+  (defun rjid-norm-signed (k width)
+    "Normalize integer K modulo WIDTH (default 64) to signed range [-2^(W-1), 2^(W-1)-1]."
+    (let ((w (or width 64)))
+      (rjid-sext w (rjid-wrap w k))))
+
+  (defun rjid-match-affine (expr &optional (default-w 64))
+    "Match EXPR to:
+       (:const k)
+       (:reg r off)
+       (:add r1 r2)
+       (:sub r1 r2)
+       (:rf rf-name off)
+     or NIL if not affine."
+    (multiple-value-bind (e w0) (rjid-strip-wrap expr)
+      (let ((w (or w0 default-w)))
+        (cond
+          ((integerp e) (list :const (rjid-norm-signed e w)))
+          ((and (consp e) (eq (car e) :reg) (integerp (second e)))
+           (list :reg (second e) 0))
+          ((and (consp e) (eq (car e) :rf) (= (length e) 2))
+           (list :rf (second e) 0))
+          ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+") (= (length e) 3))
+           (let ((a (rjid-strip-wrap (second e)))
+                 (b (rjid-strip-wrap (third e))))
+             (cond
+               ((and (consp a) (eq (car a) :reg) (integerp (second a)) (integerp b))
+                (list :reg (second a) (rjid-norm-signed b w)))
+               ((and (integerp a) (consp b) (eq (car b) :reg) (integerp (second b)))
+                (list :reg (second b) (rjid-norm-signed a w)))
+               ((and (consp a) (eq (car a) :rf) (= (length a) 2) (integerp b))
+                (list :rf (second a) (rjid-norm-signed b w)))
+               ((and (consp a) (eq (car a) :reg) (integerp (second a))
+                     (consp b) (eq (car b) :reg) (integerp (second b)))
+                (list :add (second a) (second b)))
+               (t nil))))
+          ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "-") (= (length e) 3))
+           (let ((a (rjid-strip-wrap (second e)))
+                 (b (rjid-strip-wrap (third e))))
+             (cond
+               ((and (consp a) (eq (car a) :reg) (integerp (second a)) (integerp b))
+                (list :reg (second a) (rjid-norm-signed (- b) w)))
+               ((and (consp a) (eq (car a) :rf) (= (length a) 2) (integerp b))
+                (list :rf (second a) (rjid-norm-signed (- b) w)))
+               ((and (consp a) (eq (car a) :reg) (integerp (second a))
+                     (consp b) (eq (car b) :reg) (integerp (second b)))
+                (list :sub (second a) (second b)))
+               (t nil))))
+          (t nil)))))
+
+  (defun rjid-match-mem-read (expr default-w)
+    "Match a memory read expression -> (values bytes addr-affine) or NIL."
+    (multiple-value-bind (e _w) (rjid-strip-wrap expr)
+      (declare (ignore _w))
+      (when (and (consp e) (rjid-mem-read-op-p (car e)) (= (length e) 3) (integerp (second e)))
+        (let ((bits (second e))
+              (addr (rjid-match-affine (third e) default-w)))
+          (when (and addr (zerop (mod bits 8)))
+            (values (floor bits 8) addr))))))
+
+  (defun rjid-match-zero-flag-expr (expr default-w)
+    "Recognize a Z-flag formula (B2I (= X 0)) or CR0-style equality bit -> affine X, or NIL."
+    (cond
+      ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "B2I") (= (length expr) 2))
+       (let ((c (second expr)))
+         (when (and (consp c) (symbolp (car c)) (string= (symbol-name (car c)) "=") (= (length c) 3))
+           (cond ((eql (third c) 0) (rjid-match-affine (second c) default-w))
+                 ((eql (second c) 0) (rjid-match-affine (third c) default-w))
+                 (t nil)))))
+      (t nil)))
+
+  (defun rjid-match-branch-cond (cond-expr default-w)
+    "Classify a folded branch condition into:
+       (:nz reg) | (:z reg) | (:ne r1 r2) | (:eq r1 r2)
+       (:flag-nz flag-form) | (:flag-z flag-form)
+       (:rf-nz rf-sym) | (:rf-z rf-sym)
+     or NIL if unrecognized."
+    (labels ((unwrap-b2i-eq1 (e)
+               ;; (= (b2i X) 1) -> X; (= (- 1 F) 1) -> (= F 0); (= F 1) -> (:eq1 F)
+               (cond
+                 ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "=") (= (length e) 3)
+                       (eql (third e) 1) (consp (second e)) (symbolp (caadr e))
+                       (string= (symbol-name (caadr e)) "B2I"))
+                  (unwrap-b2i-eq1 (second (second e))))
+                 ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "=") (= (length e) 3)
+                       (eql (third e) 1) (consp (second e)) (symbolp (caadr e))
+                       (string= (symbol-name (caadr e)) "-") (= (length (second e)) 3)
+                       (eql (second (second e)) 1))
+                  (list '= (third (second e)) 0))
+                 ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "/=") (= (length e) 3)
+                       (eql (third e) 0) (consp (second e)) (symbolp (caadr e))
+                       (string= (symbol-name (caadr e)) "B2I"))
+                  (unwrap-b2i-eq1 (second (second e))))
+                 ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "/=") (= (length e) 3)
+                       (eql (third e) 1) (consp (second e)) (symbolp (caadr e))
+                       (string= (symbol-name (caadr e)) "B2I"))
+                  (list 'not (second (second e))))
+                 (t e))))
+      (let ((e (unwrap-b2i-eq1 cond-expr)))
+        (cond
+          ;; (= (:flag ...) 0) -> :flag-nz ; (= (:flag ...) 1) -> :flag-z
+          ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "=") (= (length e) 3)
+                (consp (second e)) (eq (caadr e) :flag) (member (third e) '(0 1)))
+           (if (= (third e) 0) (list :flag-nz (second e)) (list :flag-z (second e))))
+          ;; (/= (:flag ...) 0) -> :flag-z ; (/= (:flag ...) 1) -> :flag-nz
+          ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "/=") (= (length e) 3)
+                (consp (second e)) (eq (caadr e) :flag) (member (third e) '(0 1)))
+           (if (= (third e) 1) (list :flag-nz (second e)) (list :flag-z (second e))))
+          ;; (/= X 0) or (= X 0)
+          ((and (consp e) (symbolp (car e)) (member (symbol-name (car e)) '("/=" "=") :test #'string=)
+                (= (length e) 3))
+           (let* ((is-ne (string= (symbol-name (car e)) "/="))
+                  (lhs (rjid-match-affine (second e) default-w))
+                  (rhs (rjid-match-affine (third e) default-w)))
+             (cond
+               ((and lhs rhs (eq (car lhs) :reg) (= (third lhs) 0) (eq (car rhs) :const) (= (second rhs) 0))
+                (list (if is-ne :nz :z) (second lhs)))
+               ((and lhs rhs (eq (car rhs) :reg) (= (third rhs) 0) (eq (car lhs) :const) (= (second lhs) 0))
+                (list (if is-ne :nz :z) (second rhs)))
+               ((and lhs rhs (eq (car lhs) :reg) (= (third lhs) 0) (eq (car rhs) :reg) (= (third rhs) 0))
+                (list (if is-ne :ne :eq) (second lhs) (second rhs)))
+               ;; PowerPC BDNZ: (/= (- (:rf CTR) 1) 0)
+               ((and lhs rhs (eq (car lhs) :rf) (eq (car rhs) :const) (= (second rhs) 0))
+                (list (if is-ne :rf-nz :rf-z) (second lhs) (third lhs)))
+               (t nil))))
+          (t nil)))))
+
+  (defun rjid-trivial-pc-effect-p (entry pc-form)
+    "Ignore harmless (:EFFECT <pc-accessor>) entries emitted by symexec."
+    (and (consp (car entry)) (eq (caar entry) :effect)
+         (symbolp (second (car entry)))
+         (consp pc-form) (symbolp (car pc-form))
+         (string= (symbol-name (second (car entry))) (symbol-name (car pc-form)))))
+
+  (defun rjid-classify-word (isa decode word pc)
+    "Declaratively classify one concrete guest instruction WORD at PC purely from its
+     DEFINSN semantics (ISEL:GUEST-WRITES). Returns a plist describing its micro-ops,
+     or (:unknown t) if it has any unmodeled side effect / exception / unsupported op."
+    (let* ((idx (funcall decode word))
+           (insn (gethash idx (rjid-isa-insn-table isa))))
+      (unless insn (return-from rjid-classify-word '(:unknown t)))
+      (let* ((ctrl (find-control isa nil))
+             (pc-form (getf ctrl :pc))
+             (npc-form (getf ctrl :npc))
+             (nnpc-form (getf ctrl :nnpc))
+             (zero-reg (rjid-zero-reg isa))
+             (gw (rjid-gpr-width isa))
+             (env (loop for (fname pos width) in (insn-fields insn)
+                        collect (cons fname (ldb (byte width pos) word))))
+             (raw-writes (rjid-insn-writes insn)))
+        ;; If generic symexec left an effect :unknown (e.g. predicated store), re-run symexec with
+        ;; this word's concrete non-register field values (still 100% arch-neutral!).
+        (when (or (null raw-writes)
+                  (some (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                         (rjid-mem-write-op-p (second (car x)))
+                                         (eq (cdr x) :unknown)))
+                        raw-writes))
+          (let* ((isel::*pure-fns* (isel::guest-readers isa))
+                 (isel::*field-widths* (isel::guest-field-widths isa insn))
+                 (isel::*static-split-depth* 16))
+            (setq raw-writes (or (ignore-errors (isel::guest-writes insn env)) raw-writes))))
+        (unless raw-writes (return-from rjid-classify-word '(:unknown t)))
+        (let ((reg-writes nil)
+              (rf-writes nil)
+              (flag-writes nil)
+              (mem-writes nil)
+              (npc-write nil)
+              (maybe-raise nil)
+              (unknown nil))
+          (dolist (entry raw-writes)
+            (let* ((k (car entry))
+                   (v (rjid-eval-static (cdr entry) env pc-form pc zero-reg)))
+              (cond
+                ((eq k :unsupported) (setq unknown t))
+                ((rjid-trivial-pc-effect-p entry pc-form) nil)
+                ;; Memory store
+                ((and (consp k) (eq (car k) :effect) (rjid-mem-write-op-p (second k)))
+                 (if (and (consp v) (rjid-mem-write-op-p (car v)) (= (length v) 4) (integerp (second v)))
+                     (let* ((bits (second v))
+                            (ve (fourth v))
+                            ;; Unwrap byte-width masking (LOGAND x 255) on 8-bit store value
+                            (ve (if (and (= bits 8) (consp ve) (symbolp (car ve))
+                                         (string= (symbol-name (car ve)) "LOGAND")
+                                         (= (length ve) 3) (eql (third ve) 255))
+                                    (second ve)
+                                    ve)))
+                       (push (list (floor bits 8)
+                                   (rjid-match-affine (third v) gw)
+                                   (rjid-match-affine ve gw))
+                             mem-writes))
+                     (setq unknown t)))
+                ;; Any other :effect -> reject (call, trap, atomic, fence, etc.)
+                ((and (consp k) (eq (car k) :effect))
+                 (if (and (symbolp (second k)) (string= (symbol-name (second k)) "RAISE")
+                          (eq v :unknown))
+                     ;; Defer checking whether the instruction folded to an unconditional non-raising op
+                     (setq maybe-raise t)
+                     (setq unknown t)))
+                ;; GPR write
+                ((and (consp k) (eq (car k) :reg))
+                 (let ((r (rjid-eval-static (second k) env pc-form pc zero-reg)))
+                   (cond
+                     ((not (integerp r)) (setq unknown t))
+                     ((and zero-reg (= r zero-reg)) nil) ; writes to hardwired zero register dropped
+                     ((equal v (list :reg r)) nil)       ; no-op write (e.g. untaken predicate)
+                     ((eq v :unknown) (setq unknown t))
+                     (t (push (cons r v) reg-writes)))))
+                ;; Control / flag / special-register place
+                ((and (consp k) (eq (car k) :place))
+                 (let ((p (second k)))
+                   (cond
+                     ((or (equal p npc-form) (and nnpc-form (equal p nnpc-form)))
+                      (unless (equal v p) (setq npc-write v)))
+                     ((and (consp p) (eq (car p) :flag))
+                      (let ((fp (cons :flag (mapcar (lambda (x) (rjid-eval-static x env pc-form pc zero-reg)) (cdr p)))))
+                        (unless (equal v fp) (push (cons fp v) flag-writes))))
+                     ((and (consp p) (eq (car p) :rf) (= (length p) 2))
+                      (unless (equal v p) (push (cons (second p) v) rf-writes)))
+                     (t (setq unknown t)))))
+                (t (setq unknown t)))))
+          ;; If only :maybe-raise was seen, accept iff no remaining IF/UNKNOWN exists in actual writes
+          (when (and maybe-raise (not unknown))
+            (dolist (rw reg-writes)
+              (when (and (consp (cdr rw)) (eq (car (cdr rw)) 'if)) (setq unknown t))))
+          (when unknown (return-from rjid-classify-word '(:unknown t)))
+          ;; Now turn the folded writes into canonical micro-ops!
+          (let ((ops nil)
+                (branch nil)
+                (z-flag nil))
+            ;; Check flag writes for Z-flag expression (e.g. A64/A32 SUBS/ADDS/CMP or PPU CR0)
+            (dolist (fw flag-writes)
+              (let ((za (rjid-match-zero-flag-expr (cdr fw) gw)))
+                (when za (setq z-flag (cons (car fw) za)))))
+            ;; 1. Conditional branch (NPC written)
+            (when npc-write
+              (when (or mem-writes reg-writes)
+                (return-from rjid-classify-word '(:unknown t)))
+              ;; Handle optional counter RF write (e.g. PowerPC BDNZ writing CTR = CTR - 1)
+              (dolist (rfw rf-writes)
+                (let ((aff (rjid-match-affine (cdr rfw) gw)))
+                  (if (and aff (eq (car aff) :rf) (eq (second aff) (car rfw)))
+                      (push (list :addi (list :rf (car rfw)) (list :rf (car rfw)) (third aff)) ops)
+                      (return-from rjid-classify-word '(:unknown t)))))
+              (if (and (consp npc-write) (eq (car npc-write) 'if) (= (length npc-write) 4))
+                  (let* ((cond-m (rjid-match-branch-cond (second npc-write) gw))
+                         (t-tgt (third npc-write))
+                         (f-tgt (fourth npc-write)))
+                    (if (and cond-m (integerp t-tgt) (or (equal f-tgt npc-form) (equal f-tgt nnpc-form) (integerp f-tgt)))
+                        (setq branch (list :cond cond-m :target (rjid-wrap gw t-tgt)))
+                        (return-from rjid-classify-word '(:unknown t))))
+                  (return-from rjid-classify-word '(:unknown t)))
+              (return-from rjid-classify-word (list :ops (nreverse ops) :branch branch :z-flag z-flag)))
+            ;; 2. Byte store (with optional pre/post-inc base writeback)
+            (when mem-writes
+              (when (or (> (length mem-writes) 1) (> (length reg-writes) 1) rf-writes flag-writes)
+                (return-from rjid-classify-word '(:unknown t)))
+              (destructuring-bind (bytes addr val) (first mem-writes)
+                (unless (and (= bytes 1) addr val (eq (car val) :reg) (= (third val) 0))
+                  (return-from rjid-classify-word '(:unknown t)))
+                (let ((wb (first reg-writes)))
+                  (cond
+                    ((and wb (eq (car addr) :reg))
+                     (let ((wba (rjid-match-affine (cdr wb) gw)))
+                       (unless (and wba (eq (car wba) :reg) (= (car wb) (second addr))
+                                    (= (second wba) (second addr)) (/= (third wba) 0))
+                         (return-from rjid-classify-word '(:unknown t)))
+                       (let ((base (second addr)) (off (third addr)) (step (third wba)))
+                         (cond
+                           ((= off 0)
+                            ;; post-increment: store [base], then base += step
+                            (push (list :store base (second val) 1 0) ops)
+                            (push (list :addi base base step) ops))
+                           ((= off step)
+                            ;; pre-increment: base += step, then store [base]
+                            (push (list :addi base base step) ops)
+                            (push (list :store base (second val) 1 0) ops))
+                           (t (return-from rjid-classify-word '(:unknown t)))))))
+                    ((and (null wb) (eq (car addr) :reg))
+                     (push (list :store (second addr) (second val) 1 (third addr)) ops))
+                    ((and (null wb) (eq (car addr) :add))
+                     (push (list :add :tmp-addr (second addr) (third addr)) ops)
+                     (push (list :store :tmp-addr (second val) 1 0) ops))
+                    (t (return-from rjid-classify-word '(:unknown t))))))
+              (return-from rjid-classify-word (list :ops (nreverse ops))))
+            ;; 3. Byte load (with optional pre/post-inc base writeback)
+            (let ((load-entry (find-if (lambda (rw) (nth-value 0 (rjid-match-mem-read (cdr rw) gw))) reg-writes)))
+              (when load-entry
+                (when (or (> (length reg-writes) 2) rf-writes flag-writes)
+                  (return-from rjid-classify-word '(:unknown t)))
+                (multiple-value-bind (bytes addr) (rjid-match-mem-read (cdr load-entry) gw)
+                  (unless (and (= bytes 1) addr)
+                    (return-from rjid-classify-word '(:unknown t)))
+                  (let* ((dst (car load-entry))
+                         (wb (find-if (lambda (rw) (not (eq rw load-entry))) reg-writes)))
+                    (cond
+                      ((and wb (eq (car addr) :reg))
+                       (let ((wba (rjid-match-affine (cdr wb) gw)))
+                         (unless (and wba (eq (car wba) :reg) (= (car wb) (second addr))
+                                      (= (second wba) (second addr)) (/= (third wba) 0))
+                           (return-from rjid-classify-word '(:unknown t)))
+                         (let ((base (second addr)) (off (third addr)) (step (third wba)))
+                           (cond
+                             ((= off 0)
+                              (push (list :load dst base 1 0) ops)
+                              (push (list :addi base base step) ops))
+                             ((= off step)
+                              (push (list :addi base base step) ops)
+                              (push (list :load dst base 1 0) ops))
+                             (t (return-from rjid-classify-word '(:unknown t)))))))
+                      ((and (null wb) (eq (car addr) :reg))
+                       (push (list :load dst (second addr) 1 (third addr)) ops))
+                      ((and (null wb) (eq (car addr) :add))
+                       (push (list :add :tmp-addr (second addr) (third addr)) ops)
+                       (push (list :load dst :tmp-addr 1 0) ops))
+                      (t (return-from rjid-classify-word '(:unknown t))))))
+                (return-from rjid-classify-word (list :ops (nreverse ops)))))
+            ;; 4. Pure GPR arithmetic / copy / const (optionally setting Z flag)
+            (when (and (<= (length reg-writes) 1) (null rf-writes))
+              (cond
+                ((= (length reg-writes) 1)
+                 (let* ((rw (first reg-writes))
+                        (rd (car rw))
+                        (aff (rjid-match-affine (cdr rw) gw)))
+                   (unless aff (return-from rjid-classify-word '(:unknown t)))
+                   (ecase (car aff)
+                     (:const (push (list :const rd (second aff)) ops))
+                     (:reg (if (= (third aff) 0)
+                               (push (list :copy rd (second aff)) ops)
+                               (push (list :addi rd (second aff) (third aff)) ops)))
+                     (:add (push (list :add rd (second aff) (third aff)) ops))
+                     (:sub (push (list :sub rd (second aff) (third aff)) ops)))
+                   ;; If it wrote Z-flag on the same result, tag (:z-reg rd)
+                   (when (and z-flag (equal (cdr z-flag) aff))
+                     (setq z-flag (cons (car z-flag) (list :reg rd 0))))
+                   (return-from rjid-classify-word
+                     (list :ops (nreverse ops) :z-flag z-flag :flags-written (and flag-writes t)))))
+                ;; Compare-only instruction (no GPR written, Z-flag written)
+                (z-flag
+                 (return-from rjid-classify-word
+                   (list :ops nil :z-flag z-flag :flags-written t)))
+                (t (return-from rjid-classify-word '(:unknown t)))))
+            '(:unknown t))))))
+
+  (defun rec-idiom-analyze-block (isa decode words pc)
+    "Declaratively recognize a single-block self-loop in WORDS (starting at PC) for ANY guest ISA
+     purely from its DEFINSN semantics (ISEL:GUEST-WRITES) + CORE:IDIOM-RECOGNIZE-SELF-LOOP.
+     Handles both normal ISAs (delay = 0) and branch-delay-slot ISAs (DEFCONTROL :delay 1).
+     Returns a formally verified CORE:IDIOM plan plist, or NIL."
+    (let* ((ctrl (find-control isa nil))
+           (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
+                   (isel::guest-insn-bytes isa) 4))
+           (delay (or (getf ctrl :delay) 0))
+           (n (length words)))
+      (when (or (< n 2) (> n 10)) (return-from rec-idiom-analyze-block nil))
+      (let* ((br-idx (- n 1 delay))
+             (all-ops nil)
+             (branch-info nil)
+             (last-z nil)
+             (flags-written nil))
+        (when (< br-idx 1) (return-from rec-idiom-analyze-block nil))
+        (dotimes (i n)
+          (let* ((w (elt words i))
+                 (ipc (+ pc (* i ib)))
+                 (cl (rjid-classify-word isa decode w ipc)))
+            (when (getf cl :unknown) (return-from rec-idiom-analyze-block nil))
+            (when (getf cl :flags-written) (setq flags-written t))
+            (when (getf cl :z-flag) (setq last-z (getf cl :z-flag)))
+            (cond
+              ((= i br-idx)
+               (unless (getf cl :branch) (return-from rec-idiom-analyze-block nil))
+               (setq branch-info (getf cl :branch))
+               (dolist (op (getf cl :ops)) (push op all-ops)))
+              ((> i br-idx)
+               ;; Delay-slot instruction: must NOT be a branch, and must not modify branch condition reg
+               (when (getf cl :branch) (return-from rec-idiom-analyze-block nil))
+               (let* ((bcond (getf branch-info :cond))
+                      (bregs (remove-if-not #'integerp (cdr bcond))))
+                 (dolist (op (getf cl :ops))
+                   (when (and (member (car op) '(:addi :add :sub :copy :const :load))
+                              (member (second op) bregs))
+                     (return-from rec-idiom-analyze-block nil))
+                   (push op all-ops))))
+              (t
+               (when (getf cl :branch) (return-from rec-idiom-analyze-block nil))
+               (dolist (op (getf cl :ops)) (push op all-ops))))))
+        (unless (and branch-info (= (getf branch-info :target) pc))
+          (return-from rec-idiom-analyze-block nil))
+        ;; Resolve branch condition to (:bnz reg) or (:bz reg)
+        (let* ((bcond (getf branch-info :cond))
+               (br-form
+                 (case (car bcond)
+                   (:nz `(:bnz ,(second bcond)))
+                   (:z  `(:bz  ,(second bcond)))
+                   (:rf-nz `(:bnz (:rf ,(second bcond))))
+                   (:rf-z  `(:bz  (:rf ,(second bcond))))
+                   (:flag-nz
+                    (when (and last-z (equal (car last-z) (second bcond))
+                               (consp (cdr last-z)) (eq (cadr last-z) :reg) (= (caddr (cdr last-z)) 0))
+                      `(:bnz ,(caddr last-z))))
+                   (:flag-z
+                    (when (and last-z (equal (car last-z) (second bcond))
+                               (consp (cdr last-z)) (eq (cadr last-z) :reg) (= (caddr (cdr last-z)) 0))
+                      `(:bz ,(caddr last-z))))
+                   (t nil))))
+          (unless br-form (return-from rec-idiom-analyze-block nil))
+          ;; Delegate recognition + formal soundness verification to src/core/idiom.lisp!
+          (let* ((desc (list :insns (nreverse all-ops)
+                             :branch br-form
+                             :loop-insns n
+                             :flags-written (and flags-written '(:nzcv))))
+                 (rec (core:idiom-recognize-self-loop desc)))
+            (when rec
+              (append rec (list :loop-pc pc :exit-pc (+ pc (* n ib)) :insn-bytes ib)))))))))
+
+;;; =========================================================================================
+;;; Part 2: Zero-allocation static-Lisp JIT loop-idiom descriptor & host DEFINSN emitter
+;;; =========================================================================================
+;;; Runtime static descriptor populated by DEFINE-REC-IDIOM's compiled DEFINSN classifier.
+;;; Every scalar variable is u8/u32/u64: zero heap allocation, 100% ctil --emit safe.
+
+(declaim (type u8 *jid-op* *jid-pre-dst* *jid-pre-src* *jid-has-tmp* *jid-has-val* *jid-flags-written*)
+         (type u32 *jid-dst* *jid-src* *jid-val* *jid-cnt* *jid-tmp* *jid-insns*)
+         (type u64 *jid-loop-pc* *jid-exit-pc* *rec-idiom-ram-limit* *rec-idiom-blocks*))
+
+(defconstant +jid-none+ 0)
+(defconstant +jid-copy+ 1)
+(defconstant +jid-fill+ 2)
+(defconstant +jid-scan-zero+ 3)
+
+(defparameter *jid-op* 0)
+(defparameter *jid-dst* 0)
+(defparameter *jid-src* 0)
+(defparameter *jid-val* 0)
+(defparameter *jid-cnt* 0)
+(defparameter *jid-tmp* 0)
+(defparameter *jid-has-tmp* 0)
+(defparameter *jid-has-val* 0)
+(defparameter *jid-pre-dst* 0)
+(defparameter *jid-pre-src* 0)
+(defparameter *jid-flags-written* 0)
+(defparameter *jid-insns* 0)
+(defparameter *jid-loop-pc* 0)
+(defparameter *jid-exit-pc* 0)
+
+(defparameter *rec-idiom-ram-limit* #x100000000
+  "Contiguous flat guest RAM byte window [0, *rec-idiom-ram-limit*) safe for JIT direct vector access.
+   Any pointer or range reaching >= *rec-idiom-ram-limit* falls back cleanly to the scalar JIT loop.
+   Set to 0 to disable JIT loop-idiom fast paths at runtime.")
+
+(defparameter *rec-idiom-blocks* 0
+  "Count of JIT blocks emitted with a guarded declarative loop-idiom vector fast path.")
+
+;;; ---- Exact u32 division by small constant L via 64-bit high multiply (100% exact for all u32) ----
+;;; floor(left / L) == floor(left * ceil(2^64 / L) / 2^64) for all 0 <= left < 2^32, L >= 2.
+
+(defun jid-recip64 (l)
+  (declare (type u32 l))
+  (let ((q (truncate #x10000000000000000 l))
+        (r (rem #x10000000000000000 l)))
+    (if (= r 0) q (+ q 1))))
+
+;;; ---- Shared pure-DEFINSN host JIT vector fast-path emitters (x86-64 / AArch64 / RV64) ----
+;;; Contract when REC-JIT-EMIT-IDIOM-FASTPATH is called right after REC-EMIT-PROLOGUE:
+;;;   - Must ONLY execute when (= *rec-chain* 1) and (= *rec-aot* 0).
+;;;   - Uses ONLY caller-saved scratch registers (NEVER touches :context, :membase, rsp/sp, callee-saved).
+;;;   - Checks ALL safety invariants before touching memory:
+;;;       1. budget_iters = floor(chain->left / *jid-insns*) >= 16
+;;;       2. k = min(cnt, budget_iters) >= 16
+;;;       3. dst_eff <= ram_limit - k (and src_eff <= ram_limit - k for :copy) [unsigned, no wraparound!]
+;;;       4. (u64)(dst_eff - src_eff) >= width (for :copy)
+;;;   - On ANY guard failure: jumps to FALLBACK, which runs (rec-load-hot) and falls through
+;;;     into the exact unmodified scalar JIT block!
+;;;   - On success:
+;;;       - Performs exact k-byte wide vector copy / fill / scan-zero
+;;;       - Updates guest GPRs in [context + gpr] (dst, src, cnt, and last byte in tmp if *jid-has-tmp*=1)
+;;;       - Updates guest pc = npc = (finished ? *jid-exit-pc* : *jid-loop-pc*)
+;;;       - Updates chain->left -= ran, chain->native += ran, chain->last_cell = 0
+;;;       - Loads return reg = ran and jumps to *rec-exit* (epilogue adds chain->total, pops, returns!).
+
+;;; Host-specific emitters live in host-layer files src/rec/emit<family>idiom.lisp
+;;; (emitx86idiom.lisp, emita64idiom.lisp), keeping idiom.lisp 100% host- and guest-neutral.
+
+;;; =========================================================================================
+;;; Part 3: Compile-time declarative macro DEFINE-REC-IDIOM & DEFINE-REC-GUEST-IDIOM
+;;; =========================================================================================
+;;; Generates a zero-allocation runtime classifier (PREFIX-TRY-EMIT pc n fetch-word) for ANY
+;;; guest ISA purely by inspecting ISEL:GUEST-WRITES over (ISA-INSN-LIST isa) at compile time!
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-guest-idiom* nil "((guest . prefix) ...): DEFINE-REC-GUEST-IDIOM registrations")
+
+  (defun rjid-sym (prefix suffix)
+    (intern (concatenate 'string (symbol-name prefix) "-" suffix) :rec))
+
+  (defun rjid-expr-uses-field-p (expr field)
+    (cond ((eq expr field) t)
+          ((atom expr) nil)
+          (t (or (rjid-expr-uses-field-p (car expr) field)
+                 (rjid-expr-uses-field-p (cdr expr) field)))))
+
+  (defun rjid-compile-field-extract (insn)
+    (loop for (f pos w) in (insn-fields insn)
+          collect `(,f (ldb (byte ,w ,pos) insn))))
+
+  (defun rjid-compile-isa-cases (isa)
+    "Walk (ISA-INSN-LIST isa) at compile time and classify every instruction's DEFINSN semantics
+     into a compiled static-Lisp step over the block's word sequence. Zero hardcoded opcodes!"
+    (let* ((ctrl (find-control isa nil))
+           (pc-form (getf ctrl :pc))
+           (npc-form (getf ctrl :npc))
+           (gw (rjid-gpr-width isa))
+           (cases nil))
+      (dolist (insn (isa-insn-list isa))
+        (let ((raw (rjid-insn-writes insn)))
+          (when raw
+            (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
+                   (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                       (rjid-mem-write-op-p (second (car x)))))
+                                      raw))
+                   (npc (find (list :place npc-form) raw :key #'car :test #'equal))
+                   (other-eff (remove-if-not (lambda (x)
+                                               (and (consp (car x)) (eq (caar x) :effect)
+                                                    (not (rjid-mem-write-op-p (second (car x))))
+                                                    (not (rjid-trivial-pc-effect-p x pc-form))))
+                                             raw))
+                   (flagw (remove-if-not (lambda (x)
+                                           (and (consp (car x)) (eq (caar x) :place)
+                                                (consp (second (car x))) (eq (car (second (car x))) :flag)))
+                                         raw))
+                   (other-place (remove-if-not (lambda (x)
+                                                 (and (consp (car x)) (eq (caar x) :place)
+                                                      (not (equal (second (car x)) npc-form))
+                                                      (not (and (consp (second (car x)))
+                                                                (eq (car (second (car x))) :flag)))))
+                                               raw))
+                   (fbinds (rjid-compile-field-extract insn))
+                   (form nil))
+              ;; Only classify pure instructions with no unknown effects or side-effect places
+              (when (and (null other-eff) (null other-place)
+                         (notany (lambda (x) (or (eq (car x) :unsupported) (eq (cdr x) :unknown))) raw))
+                (cond
+                  ;; 1. Simple byte store: (MEM-WRITE 8 (:REG rb) (:REG rv)) or (+ (:REG rb) imm) with optional writeback
+                  ((and (= (length mw) 1) (<= (length regw) 1) (null npc) (null flagw))
+                   (let* ((e (cdr (first mw)))
+                          (bits (and (consp e) (second e)))
+                          (addr (and (consp e) (rjid-strip-wrap (third e))))
+                          (val (and (consp e) (rjid-strip-wrap (fourth e)))))
+                     (when (and (eql bits 8) (consp val) (eq (car val) :reg) (symbolp (second val)))
+                       (let ((rv (second val))
+                             (base nil) (off-expr 0))
+                         (cond
+                           ((and (consp addr) (eq (car addr) :reg) (symbolp (second addr)))
+                            (setq base (second addr) off-expr 0))
+                           ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
+                                 (= (length addr) 3)
+                                 (consp (rjid-strip-wrap (second addr)))
+                                 (eq (car (rjid-strip-wrap (second addr))) :reg))
+                            (setq base (second (rjid-strip-wrap (second addr)))
+                                  off-expr (third addr))))
+                         (when (and base (symbolp base))
+                           (if (null regw)
+                               (setq form
+                                     `(let ,fbinds
+                                        (let ((off (sext 64 ,off-expr)))
+                                          (declare (type (signed-byte 64) off))
+                                          (if (= off 0)
+                                              (rjid-rt-add-store ,base ,rv 0)
+                                              nil))))
+                               ;; Store with writeback of base (pre-inc or post-inc!)
+                               (let* ((wb (first regw))
+                                      (wreg (second (car wb)))
+                                      (wval (rjid-strip-wrap (cdr wb))))
+                                 (when (and (eq wreg base)
+                                            (consp wval) (symbolp (car wval))
+                                            (string= (symbol-name (car wval)) "+") (= (length wval) 3)
+                                            (equal (rjid-strip-wrap (second wval)) (list :reg base)))
+                                   (setq form
+                                         `(let ,fbinds
+                                            (let ((off (sext 64 ,off-expr))
+                                                  (step (sext 64 ,(third wval))))
+                                              (declare (type (signed-byte 64) off step))
+                                              (cond
+                                                ((and (= off 0) (= step 1))
+                                                 (and (rjid-rt-add-store ,base ,rv 0)
+                                                      (rjid-rt-add-addi ,base ,base 1)))
+                                                ((and (= off 1) (= step 1))
+                                                 (and (rjid-rt-add-addi ,base ,base 1)
+                                                      (rjid-rt-add-store ,base ,rv 1)))
+                                                (t nil)))))))))))))
+                  ;; 2. Simple byte load: (:REG rd) <- (MEM-READ 8 addr) with optional writeback
+                  ((and (null mw) (null npc) (null flagw) (<= (length regw) 2)
+                        (some (lambda (x)
+                                (let ((e (rjid-strip-wrap (cdr x))))
+                                  (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
+                              regw))
+                   (let* ((ld (find-if (lambda (x)
+                                         (let ((e (rjid-strip-wrap (cdr x))))
+                                           (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
+                                       regw))
+                          (wb (find-if (lambda (x) (not (eq x ld))) regw))
+                          (rd (second (car ld)))
+                          (le (rjid-strip-wrap (cdr ld)))
+                          (addr (rjid-strip-wrap (third le)))
+                          (base nil) (off-expr 0))
+                     (cond
+                       ((and (consp addr) (eq (car addr) :reg) (symbolp (second addr)))
+                        (setq base (second addr) off-expr 0))
+                       ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
+                             (= (length addr) 3)
+                             (consp (rjid-strip-wrap (second addr)))
+                             (eq (car (rjid-strip-wrap (second addr))) :reg))
+                        (setq base (second (rjid-strip-wrap (second addr)))
+                              off-expr (third addr))))
+                     (when (and (symbolp rd) base (symbolp base))
+                       (if (null wb)
+                           (setq form
+                                 `(let ,fbinds
+                                    (let ((off (sext 64 ,off-expr)))
+                                      (declare (type (signed-byte 64) off))
+                                      (if (= off 0)
+                                          (rjid-rt-add-load ,rd ,base 0)
+                                          nil))))
+                           (let ((wreg (second (car wb)))
+                                 (wval (rjid-strip-wrap (cdr wb))))
+                             (when (and (eq wreg base)
+                                        (consp wval) (symbolp (car wval))
+                                        (string= (symbol-name (car wval)) "+") (= (length wval) 3)
+                                        (equal (rjid-strip-wrap (second wval)) (list :reg base)))
+                               (setq form
+                                     `(let ,fbinds
+                                        (let ((off (sext 64 ,off-expr))
+                                              (step (sext 64 ,(third wval))))
+                                          (declare (type (signed-byte 64) off step))
+                                          (cond
+                                            ((and (= off 0) (= step 1))
+                                             (and (rjid-rt-add-load ,rd ,base 0)
+                                                  (rjid-rt-add-addi ,base ,base 1)))
+                                            ((and (= off 1) (= step 1))
+                                             (and (rjid-rt-add-addi ,base ,base 1)
+                                                  (rjid-rt-add-load ,rd ,base 1)))
+                                            (t nil)))))))))))
+                  ;; 3. Simple affine ADDI / SUBI: (+ (:REG ra) imm), (+ (:REG ra) imm 0), or (+ (:REG ra) (lognot k) 1)
+                  ((and (= (length regw) 1) (null mw) (null npc) (null flagw))
+                   (let* ((rw (first regw))
+                          (rd (second (car rw)))
+                          (e (rjid-strip-wrap (cdr rw))))
+                     (when (and (symbolp rd) (consp e) (symbolp (car e))
+                                (string= (symbol-name (car e)) "+")
+                                (or (= (length e) 3) (= (length e) 4)))
+                       (let* ((a (rjid-strip-wrap (second e)))
+                              (b (third e))
+                              (c (and (= (length e) 4) (fourth e))))
+                         (when (and (consp a) (eq (car a) :reg) (symbolp (second a))
+                                    (not (rjid-expr-uses-field-p b :reg)))
+                           (cond
+                             ((or (= (length e) 3) (eql c 0))
+                              (setq form
+                                    `(let ,fbinds
+                                       (let ((imm (sext 64 ,b)))
+                                         (declare (type (signed-byte 64) imm))
+                                         (if (and (= ,rd ,(second a)) (or (= imm 1) (= imm -1)))
+                                             (rjid-rt-add-addi ,rd ,(second a) imm)
+                                             nil)))))
+                             ((and (eql c 1)
+                                   (let ((bi (rjid-strip-wrap b)))
+                                     (and (consp bi) (symbolp (car bi))
+                                          (string= (symbol-name (car bi)) "LOGNOT")
+                                          (= (length bi) 2))))
+                              (let ((k-expr (second (rjid-strip-wrap b))))
+                                (setq form
+                                      `(let ,fbinds
+                                         (let ((imm (- (sext 64 ,k-expr))))
+                                           (declare (type (signed-byte 64) imm))
+                                           (if (and (= ,rd ,(second a)) (or (= imm 1) (= imm -1)))
+                                               (rjid-rt-add-addi ,rd ,(second a) imm)
+                                               nil))))))))))))
+                  ;; 4. Direct register-tested conditional self-branch: (IF (/= (:REG ra) 0) (+ pc rel) npc)
+                  ((and npc (null mw) (null regw) (null flagw))
+                   (let ((e (cdr npc)))
+                     (when (and (consp e) (eq (car e) 'if) (= (length e) 4)
+                                (equal (fourth e) npc-form))
+                       (let* ((c (second e))
+                              (tgt (rjid-strip-wrap (third e)))
+                              (creg nil) (is-ne nil))
+                         (when (and (consp c) (symbolp (car c))
+                                    (member (symbol-name (car c)) '("/=" "=") :test #'string=)
+                                    (= (length c) 3) (eql (third c) 0))
+                           (let ((lhs (rjid-strip-wrap (second c))))
+                             (when (and (consp lhs) (eq (car lhs) :reg) (symbolp (second lhs)))
+                               (setq creg (second lhs)
+                                     is-ne (string= (symbol-name (car c)) "/=")))))
+                         (when (and creg is-ne (consp tgt) (symbolp (car tgt))
+                                    (string= (symbol-name (car tgt)) "+") (= (length tgt) 3)
+                                    (or (equal (second tgt) pc-form) (equal (third tgt) pc-form)))
+                           (let ((rel-expr (if (equal (second tgt) pc-form) (third tgt) (second tgt))))
+                             (setq form
+                                   `(let ,fbinds
+                                      (let ((target (wrap ,gw (+ ipc ,rel-expr))))
+                                        (declare (type u64 target))
+                                        (rjid-rt-set-branch ,creg target))))))))))))
+              (when form
+                (push `(,(insn-index insn) ,form) cases))))))
+      (sort cases #'< :key #'car))))
+
+;;; ---- Zero-allocation runtime self-loop matcher state (populated by generated classifier) ----
+
+(declaim (type u8 *rjid-nloads* *rjid-nstores* *rjid-naddis* *rjid-has-br*)
+         (type u32 *rjid-ld-dst* *rjid-ld-base* *rjid-st-base* *rjid-st-val* *rjid-br-reg*)
+         (type u8 *rjid-ld-pre* *rjid-st-pre*)
+         (type u64 *rjid-br-target*))
+
+(defparameter *rjid-nloads* 0)
+(defparameter *rjid-nstores* 0)
+(defparameter *rjid-naddis* 0)
+(defparameter *rjid-has-br* 0)
+(defparameter *rjid-ld-dst* 0)
+(defparameter *rjid-ld-base* 0)
+(defparameter *rjid-ld-pre* 0)
+(defparameter *rjid-st-base* 0)
+(defparameter *rjid-st-val* 0)
+(defparameter *rjid-st-pre* 0)
+(defparameter *rjid-br-reg* 0)
+(defparameter *rjid-br-target* 0)
+(defparameter *rjid-addi-reg* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rjid-addi-step* (make-array 8 :element-type '(signed-byte 8) :initial-element 0))
+(defparameter *rjid-words* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun rjid-rt-reset ()
+  (setq *rjid-nloads* 0 *rjid-nstores* 0 *rjid-naddis* 0 *rjid-has-br* 0
+        *rjid-ld-dst* 0 *rjid-ld-base* 0 *rjid-ld-pre* 0
+        *rjid-st-base* 0 *rjid-st-val* 0 *rjid-st-pre* 0
+        *rjid-br-reg* 0 *rjid-br-target* 0
+        *jid-op* +jid-none+ *jid-flags-written* 0)
+  nil)
+
+(defun rjid-rt-add-load (rd base pre)
+  (declare (type u32 rd base) (type u8 pre))
+  (if (or (> *rjid-nloads* 0) (= rd base))
+      nil
+      (progn
+        (setq *rjid-nloads* 1 *rjid-ld-dst* rd *rjid-ld-base* base *rjid-ld-pre* pre)
+        t)))
+
+(defun rjid-rt-add-store (base rv pre)
+  (declare (type u32 base rv) (type u8 pre))
+  (if (> *rjid-nstores* 0)
+      nil
+      (progn
+        (setq *rjid-nstores* 1 *rjid-st-base* base *rjid-st-val* rv *rjid-st-pre* pre)
+        t)))
+
+(defun rjid-rt-add-addi (rd ra step)
+  (declare (type u32 rd ra) (type (signed-byte 64) step))
+  (if (or (/= rd ra) (>= *rjid-naddis* 8) (and (/= step 1) (/= step -1)))
+      nil
+      (progn
+        (setf (aref *rjid-addi-reg* *rjid-naddis*) rd
+              (aref *rjid-addi-step* *rjid-naddis*) (if (= step 1) 1 -1))
+        (setq *rjid-naddis* (+ *rjid-naddis* 1))
+        t)))
+
+(defun rjid-rt-set-branch (reg target)
+  (declare (type u32 reg) (type u64 target))
+  (if (> *rjid-has-br* 0)
+      nil
+      (progn
+        (setq *rjid-has-br* 1 *rjid-br-reg* reg *rjid-br-target* target)
+        t)))
+
+(defun rjid-rt-finalize (pc n ib)
+  "Validate the collected micro-ops against exact soundness invariants (mirroring
+   CORE:IDIOM-RECOGNIZE-SELF-LOOP) and populate *JID-* descriptor -> T if verified."
+  (declare (type u64 pc) (type u32 n ib))
+  (when (or (= *rjid-has-br* 0) (/= *rjid-br-target* pc) (/= *rjid-nstores* 1))
+    (return-from rjid-rt-finalize nil))
+  ;; Must have counter decrement (br-reg += -1) and dst increment (st-base += +1)
+  (let ((cnt *rjid-br-reg*)
+        (dst *rjid-st-base*)
+        (val *rjid-st-val*)
+        (cnt-ok 0) (dst-ok 0) (src-ok 0) (extra 0))
+    (declare (type u32 cnt dst val) (type u8 cnt-ok dst-ok src-ok extra))
+    (when (= dst cnt) (return-from rjid-rt-finalize nil))
+    (dotimes (k *rjid-naddis*)
+      (let ((r (aref *rjid-addi-reg* k))
+            (s (aref *rjid-addi-step* k)))
+        (declare (type u32 r) (type (signed-byte 8) s))
+        (cond
+          ((and (= r cnt) (= s -1)) (setq cnt-ok (+ cnt-ok 1)))
+          ((and (= r dst) (= s 1))  (setq dst-ok (+ dst-ok 1)))
+          ((and (= *rjid-nloads* 1) (= r *rjid-ld-base*) (= s 1)) (setq src-ok (+ src-ok 1)))
+          (t (setq extra 1)))))
+    (when (or (/= extra 0) (/= cnt-ok 1) (/= dst-ok 1))
+      (return-from rjid-rt-finalize nil))
+    (cond
+      ;; Copy: 1 load (src), 1 store (dst), val == ld-dst, src != dst, src != cnt, ld-dst != cnt/dst/src
+      ((= *rjid-nloads* 1)
+       (let ((src *rjid-ld-base*) (tmp *rjid-ld-dst*))
+         (declare (type u32 src tmp))
+         (when (and (= src-ok 1) (= val tmp)
+                    (/= src dst) (/= src cnt) (/= tmp cnt) (/= tmp dst) (/= tmp src))
+           (setq *jid-op* +jid-copy+
+                 *jid-dst* dst *jid-src* src *jid-cnt* cnt
+                 *jid-tmp* tmp *jid-has-tmp* 1 *jid-has-val* 0
+                 *jid-pre-dst* *rjid-st-pre* *jid-pre-src* *rjid-ld-pre*
+                 *jid-insns* n *jid-loop-pc* pc *jid-exit-pc* (wrap 64 (+ pc (* n ib))))
+           t)))
+      ;; Fill: 0 loads, 1 store (dst, val), val != dst, val != cnt (invariant!)
+      ((and (= *rjid-nloads* 0) (= src-ok 0) (/= val dst) (/= val cnt))
+       (setq *jid-op* +jid-fill+
+             *jid-dst* dst *jid-val* val *jid-cnt* cnt
+             *jid-has-tmp* 0 *jid-has-val* 1
+             *jid-pre-dst* *rjid-st-pre* *jid-pre-src* 0
+             *jid-insns* n *jid-loop-pc* pc *jid-exit-pc* (wrap 64 (+ pc (* n ib))))
+       t)
+      (t nil))))
+
+(defmacro define-rec-idiom (prefix &key isa decode)
+  "Generate a zero-allocation compile-time DEFINSN-derived JIT loop-idiom matcher
+   (PREFIX-MATCH-WORDS pc n words) and translator hook (PREFIX-TRY-EMIT pc n) for ISA."
+  (let* ((ctrl (find-control isa nil))
+         (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
+                 (isel::guest-insn-bytes isa) 4))
+         (wt (rec-word-type isa ib))
+         (step-fn (rjid-sym prefix "STEP"))
+         (match-fn (rjid-sym prefix "MATCH-WORDS"))
+         (emit-fn (rjid-sym prefix "TRY-EMIT"))
+         (cases (rjid-compile-isa-cases isa)))
+    `(progn
+       (defun ,step-fn (insn ipc)
+         (declare (type ,wt insn) (type u64 ipc) (ignorable ipc))
+         (case (,decode insn)
+           ,@cases
+           (t nil)))
+       (defun ,match-fn (pc n words)
+         "Classify N words starting at PC via DEFINSN-derived step -> T if verified self-loop idiom."
+         (declare (type u64 pc) (type u32 n)
+                  (type (simple-array u64 (8)) words))
+         (when (or (< n 2) (> n 8)) (return-from ,match-fn nil))
+         (rjid-rt-reset)
+         (dotimes (i n)
+           (unless (,step-fn ,(if (= ib 8) '(aref words i) '(ldb (byte 32 0) (aref words i)))
+                             (wrap 64 (+ pc (* i ,ib))))
+             (return-from ,match-fn nil)))
+         (rjid-rt-finalize pc n ,ib))
+       (defun ,emit-fn (pc n)
+         "Translator hook: when PC..PC+N*IB is a verified self-loop idiom, emit guarded vector fast-path."
+         (declare (type u64 pc) (type u32 n))
+         (when (and (= *rec-aot* 0) (= *rec-chain* 1) (<= n 8) (,match-fn pc n *rjid-words*))
+           ,(if (fboundp 'rec-jit-emit-idiom-fastpath) '(rec-jit-emit-idiom-fastpath) nil))))))
+
+(defmacro define-rec-guest-idiom (guest prefix)
+  "Register DEFINE-REC-IDIOM PREFIX for GUEST's JIT translator before DEFINE-REC-GUEST."
+  (setq *rec-guest-idiom* (cons (cons guest prefix) (remove guest *rec-guest-idiom* :key #'car)))
+  '(progn))
