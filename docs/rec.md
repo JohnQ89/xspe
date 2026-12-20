@@ -15,6 +15,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
   * [Where a program runs](#where-a-program-runs)
 * [Several threads](#several-threads)
 * [Links between blocks](#links-between-blocks)
+  * [The table probe](#the-table-probe)
   * [A guest through block.lisp's hooks](#a-guest-through-blocklisps-hooks)
 * [Running](#running)
 * [Coverage](#coverage)
@@ -740,6 +741,60 @@ chain leaves pc on the instruction that faulted, and the scheduler's step
 takes the fault report's word from there. PPU code written over after it ran
 is still not seen (no invalidation, as above): links change nothing there.
 
+### The table probe
+
+An exit whose next pc varies (a return, a jump through a register or a
+table) has two ways, and a target past the two returned to the run loop
+(`rec-run-one`, `rec-lookup`, then `rec-run` again) each time. Once a second
+host thread runs blocks, a filled cell keeps its block, so such an exit on
+the Switch returned for every target but its first two. A guest that
+declares `:probe t` (with `:chain t`, on block.lisp's address table:
+`define-rec-guest`; a hook guest's glue redefines `rec-link-probe-p`) has
+each such exit look the pc up in the table itself where its last way names
+another block (x86-64, `rec-emit-link-probe` in emitx86.lisp):
+
+```
+        r8 = pc + 1; rax = rec-home(pc)              the key's tag, its home slot
+loop:   rsi = tags[rax]; if rsi == r8, found
+        if rsi == 0, miss                            no block: the run loop translates
+        rax = (rax + 1) & mask; jmp loop             past other keys and tombstones
+found:  if hook[rax] != 0, miss                      a hook is the run loop's
+        if len[rax] - 1 >= left, miss                no instruction, or it does not fit
+        rax = code base + entry[rax]; probed += 1
+        jmp hit                                      on as a cell's hit
+miss:   record the cell; return                      as before
+```
+
+A hit is exactly the run loop's lookup: the same key (the pc: a guest with
+a mode in its key does not declare it), the same table, and so the same
+drops. A drop of one block leaves a tombstone, which the probe passes over
+as `rec-slot` does; a drop of every block (`rec-reset`, by the blocks held)
+empties the table under a stop of the other threads, so no probe finds a
+block of before. Nothing is cached at the exit: there is no generation to
+compare. A tag is written after the block's other fields, and x86-64 keeps
+the order of loads. An empty way, a short budget, the guard byte and the
+guest's own link guard return as before, so the run loop still fills the
+cells, which stay the fast way. The probe takes about 190 bytes per exit
+whose pc its block computed (`*rec-exit-varies*`: a native branch wrote
+npc, or the glue wrote the pc). The chain record counts its hits (u32 at
+36), the run loop adds them to `rec-probed`, and the reference
+(`rec-reference-probe`) follows the same rule, marked per cell
+(`host-code-link-probe-set`).
+
+| Guest | Probe | Why |
+|---|---|---|
+| A64 (Switch, Switch 2), PPU (PS3) | yes | `define-rec-guest :probe t` |
+| R5900 (PS2), Allegrex (PSP) | yes | `rec-link-probe-p`: key the pc, budget in instructions |
+| R3000A (PS1) | no | a link needs the block's worst cycles (`rec-chain-cost`), which the table does not hold |
+| VR4300 (N64) | no | the run loop never enters a self-loop or a libultra thunk site, which the table may hold |
+| SPU, the local tables | no | a block is found by content, not by address |
+| M68000 (Mega Drive) | no | its blocks do not link yet |
+| an IA-32 or A64 host | no | no probe written yet (A64: the tag needs a load-acquire) |
+
+Test: `rec_indbr` (four call sites of one routine and a jump table, A64 on
+x86-64: the warm loop is one run, and code written over and gone is
+reached).
+
 ### A guest through block.lisp's hooks
 
 A guest whose glue gives block.lisp's hooks (the MIPS CPUs: the PS1's, the
@@ -826,6 +881,7 @@ native whichever way its test takes.
 | `rec_lcode` | the table of code in a guest's own memory on SPU local stores (golden output): jobs over each other, writes told and not told, `rec-reset` |
 | `rec_recplans` | the plans `src/isel/recplans.lisp` keeps before the recompiler: each pair's variable holds them, and the recompiler's call gives that same list, with no second search (golden output) |
 | `rec_a64_x86` | A64 recompiled against its interpreter (below, "A64") |
+| `rec_indbr` | the table probe ("The table probe"): returns to four call sites and a jump table, A64 on x86-64, against the interpreter whole and in small budgets; the warm loop one run from C; code written over and gone reached |
 
 ## Speed
 

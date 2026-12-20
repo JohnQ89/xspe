@@ -3814,6 +3814,14 @@ static void code_map(void)
 	code_base = (uint8_t *)p;
 }
 
+/* the host address of the region's offset 0 (src/rec/hosts.lisp, the table probe): mapped on the first ask */
+uint64_t CTIL_N(host_code_base)(void)
+{
+	if (!code_base)
+		code_map();
+	return (uint64_t)(uintptr_t)code_base;
+}
+
 static uint32_t host_code_commit_aligned(const uint8_t *buf, uint32_t len, size_t align)
 {
 	size_t mask = align > 1 ? align - 1u : 0u;
@@ -4084,7 +4092,7 @@ static __thread struct {
 	uint32_t pending_cell;
 	uint64_t pending_pc;
 	uint32_t pending_gen;
-	uint32_t unused;
+	uint32_t probed;   /* exits that went on through the table probe (at 36: src/rec/emitx86.lisp) */
 	uint32_t inst;
 	uint32_t unused2;
 	uint64_t stamps;
@@ -4153,6 +4161,7 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 	code_chain.left = left;
 	code_chain.last = 0;
 	code_chain.native = 0;
+	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
 	return fn(cpu, mem, &code_chain);
 }
@@ -4190,6 +4199,15 @@ void CTIL_N(host_code_link_own)(uint32_t cell, uint32_t entry, uint64_t pc, uint
 uint32_t CTIL_N(host_code_run_chain_spu)(uint32_t entry, void *cpu, uint32_t left)
 {
 	return CTIL_N(host_code_run_chain)(entry, cpu, left);
+}
+
+/* of the exits the last run went through, those the table probe took (src/rec/hosts.lisp) */
+uint32_t CTIL_N(host_code_chain_probed)(void) { return code_chain.probed; }
+/* the reference's mark of a cell whose exit probes: nothing to keep here */
+void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v)
+{
+	(void)cell;
+	(void)v;
 }
 
 uint32_t CTIL_N(host_code_chain_native)(void)

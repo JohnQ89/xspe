@@ -193,6 +193,16 @@
 (defparameter *rec-link-known* 0
   "1: the exit being written goes to a known pc in a cell of its own, which names no other block: rec-emit-link
    tests no key and takes one way")
+(declaim (type u8 *rec-link-probe*))
+(defparameter *rec-link-probe* 0
+  "1: the guest's linked exits whose next pc a native branch wrote probe block.lisp's table when their cells name
+   other blocks (DEFINE-REC-GUEST :probe; the table probe, hosts.lisp), on a host whose link writes one")
+(declaim (type u8 *rec-exit-varies*))
+(defparameter *rec-exit-varies* 0
+  "1: the normal end being written leaves a pc its block computed (a native branch wrote npc, or the guest's glue
+   wrote the pc: rec-emit-end's DONE), not the address after its last instruction")
+(declaim (type u8 *rec-exit-probes*))
+(defparameter *rec-exit-probes* 0 "1: the block being written has an exit with the table probe (emit-rec-two-way-link)")
 (defparameter *rec-cell-per-inst* 0
   "1: a local table's block, whose cells are one per instance (the chain record's at 40) and hold the
    instance's epoch, which must be the record's (at 48) for the exit to follow")
@@ -879,7 +889,8 @@
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0)
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0
+        *rec-exit-probes* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -904,11 +915,16 @@
 
 (defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst
                                       load-entry-zero test-key epoch-prep epoch-page
-                                      test-short emit-hit advance-way1 store-missed)
+                                      test-short emit-hit advance-way1 store-missed probe)
   "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64 and emita64):
    credits N/COST/*rec-native-before*, checks guard byte and guest link guard, probes Way 0
    (and Way 1 when *rec-link-ways* = 2 and *rec-link-known* = 0), jumps straight to hit on
-   match, or records the missed cell and returns 0 on miss."
+   match, or records the missed cell and returns 0 on miss. PROBE (a host's form of HIT, the
+   hit's position, or nil: none): where the last way names another block and the exit's next
+   pc is one its block computed (*rec-exit-varies*) in a guest that probes (*rec-link-probe*), the
+   pc looked up in block.lisp's table, a block found going on as a hit does (hosts.lisp, the
+   table probe). An empty way, a short budget and the guards return as before: the run loop
+   fills the cell, or the block would not fit, or the guest must see the run loop"
   (flet ((probe-way (none other stale0 stale1 short check-known-p)
            `((setq ,none ,load-entry-zero)
              ,@(if check-known-p
@@ -948,6 +964,15 @@
            ,advance-way1
            ,@(probe-way 'none1 'other1 'stale10 'stale11 'short1 nil)
            (rec-emit-jmp hit))
+         ;; the table probe: from the last way's other block, its misses on to the return below
+         ,@(when probe
+             `((when (and (= *rec-link-probe* 1) (= *rec-exit-varies* 1) (= *rec-link-known* 0)
+                          (= *rec-cell-per-inst* 0))
+                 (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
+                 (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
+                 (host-code-link-probe-set *rec-cell-now* 1)
+                 (setq *rec-exit-probes* 1)
+                 ,probe)))
          (rec-patch-rel32 none0)
          (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
          (unless (= stale0 0) (rec-patch-rel32 stale0))
@@ -956,11 +981,11 @@
          (cond ((= *rec-link-known* 1) nil)
                ((= *rec-link-ways* 2)
                 (rec-patch-rel32 none1)
-                (rec-patch-rel32 other1)
+                (unless (= other1 0) (rec-patch-rel32 other1))
                 (unless (= stale10 0) (rec-patch-rel32 stale10))
                 (unless (= stale11 0) (rec-patch-rel32 stale11))
                 (rec-patch-rel32 short1))
-               (t (rec-patch-rel32 other0)))
+               (t (unless (= other0 0) (rec-patch-rel32 other0))))
          ,store-missed
          (unless (= guard 0) (rec-patch-rel32 guard))
          ,zero-ret
@@ -996,6 +1021,7 @@
           (return-from rec-emit-end nil))
         (unless (= *rec-aot-frame* 1)
           (rec-flush-dirty))
+        (setq *rec-exit-varies* (if (or done (= *rec-npc-set* 1)) 1 0))
         (cond (done nil)
               ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
               ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))

@@ -466,7 +466,18 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64_devirt PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64_devirt "${rec_a64_devirt_lisp};${CMAKE_CURRENT_LIST_DIR}/a64devirt.lisp")
     xspe_ctil_opts(TESTS rec_a64_devirt OPTS --workers ${xspe_rec_workers})
-    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt INPUT ${rec_a64_x86_search_lisp})
+    # indirect branches (RET to four call sites, BR through a jump table) whose cells name other blocks go on
+    # through block.lisp's table (the table probe, src/rec/hosts.lisp) against the interpreter, whole and in small
+    # budgets; then code written over and gone, which the next run's RET must reach (indbr.lisp)
+    add_test(NAME rec_indbr
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_indbr.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/indbr.lisp" -DNAME=rec_indbr
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_indbr.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_indbr PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_indbr "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/indbr.lisp")
+    xspe_ctil_opts(TESTS rec_indbr OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr INPUT ${rec_a64_x86_search_lisp})
 endif()
 
 # the ahead-of-time output's object writer (src/rec/elfout.lisp), linked with a C driver by the build's C

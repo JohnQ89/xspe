@@ -4994,6 +4994,15 @@ static void code_map(void)
 	code_base = rx;
 }
 
+/* the host address of the region's offset 0, where code runs (src/rec/hosts.lisp, the table probe): mapped on the
+ * first ask, before any block is committed, and never moved */
+uint64_t CTIL_N(host_code_base)(void)
+{
+	if (!code_base)
+		code_map();
+	return (uint64_t)(uintptr_t)code_base;
+}
+
 /* copy LEN bytes into the region at a 16-byte boundary (the translation lock
  * held, src/rec/hosts.lisp) */
 static uint32_t host_code_commit_aligned(const uint8_t *buf, uint32_t len, size_t align)
@@ -5289,7 +5298,7 @@ static __thread struct {
 	uint32_t pending_cell; /* the exit to fill at the next lookup (src/rec/ppcx86.lisp), CODE_FULL: none */
 	uint64_t pending_pc;
 	uint32_t pending_gen;
-	uint32_t unused;
+	uint32_t probed;   /* exits that went on through the table probe (at 36: src/rec/emitx86.lisp) */
 	uint32_t inst;   /* a local table's run: its instance, whose cell of a block its exit takes (at 40) */
 	uint32_t unused2;
 	uint64_t stamps; /* &stamps[inst * 64]: this instance's 64 page-write epochs (at 48) */
@@ -5358,6 +5367,7 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 	code_chain.left = left;
 	code_chain.last = 0;
 	code_chain.native = 0;
+	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
 	return fn(cpu, mem, &code_chain);
 }
@@ -5403,6 +5413,15 @@ uint32_t CTIL_N(host_code_run_chain_spu)(uint32_t entry, void *cpu, uint32_t lef
 }
 
 /* of the instructions the last run ran, those its blocks ran natively */
+/* of the exits the last run went through, those the table probe took (src/rec/hosts.lisp) */
+uint32_t CTIL_N(host_code_chain_probed)(void) { return code_chain.probed; }
+/* the reference's mark of a cell whose exit probes: nothing to keep here */
+void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v)
+{
+	(void)cell;
+	(void)v;
+}
+
 uint32_t CTIL_N(host_code_chain_native)(void) { return code_chain.native; }
 
 /* the cell of the exit the last run returned from, or CODE_FULL when it left early */

@@ -96,6 +96,10 @@
 ;; their exit rules.
 (defun rec-links-p () t)
 (defun rec-link-ways () 2)
+;; a jump through a register whose cells name other blocks goes on through the table (the table probe,
+;; hosts.lisp): the run loop's key is the pc, its budget instructions, and a normal end leaves what a block's
+;; start asks, so it would enter any block the table holds there
+(defun rec-link-probe-p () t)
 
 (define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu)
   (rec-step cpu (rec-fetch (isa.mips::mips-pc cpu))))

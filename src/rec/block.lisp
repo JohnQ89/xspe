@@ -151,6 +151,9 @@
 (defparameter *rec-unlinked* 0 "cells emptied because the block they named was dropped (rec-unlink-dropped)")
 (defconstant +rec-count-linked+ 9 "runs that went on through a link past their first block (after lcode.lisp's counters)")
 (defun rec-linked () (host-rec-count +rec-count-linked+))
+(defconstant +rec-count-probed+ 12
+  "exits whose cells named other blocks and that went on through the table instead (the table probe, emit.lisp)")
+(defun rec-probed () (host-rec-count +rec-count-probed+))
 (declaim (type u64 *rec-cleared*))
 (defparameter *rec-cleared* 0 "slots a drop of every block emptied, over the run (rec-reset: the blocks held)")
 (defparameter *rec-resets* 0 "times the region or the table was full and every block was dropped")
@@ -281,6 +284,7 @@
   (let ((c (logand *rec-cells* (- +code-links+ 1))))
     (setq *rec-cells* (+ *rec-cells* 1))
     (host-code-link c +code-full+ 0 0)
+    (host-code-link-probe-set c 0)
     (setf (aref *rec-cell-to* c) 0)
     c))
 
@@ -292,6 +296,7 @@
     (setq *rec-cells* (+ *rec-cells* 2))
     (host-code-link c +code-full+ 0 0)
     (host-code-link (+ c 1) +code-full+ 0 0)
+    (host-code-link-probe-set c 0)
     (setf (aref *rec-cell-to* c) 0 (aref *rec-cell-to* (+ c 1)) 0)
     c))
 
@@ -602,6 +607,7 @@
     (rec-block-begin key)
     (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
           *rec-chain-guard* -1 *rec-cell-per-inst* 0
+          *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
           *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
           *rec-prefix-exit* (if (rec-prefix-exit-p) 1 0) *rec-prefix-n* 0)
     (when (and (= *rec-prefix-exit* 1) (= *rec-chain* 1)) (rec-prefix-links pc))
@@ -636,7 +642,8 @@
             (progn (rec-reset-for (rec-full-cause *rec-pos* 0))
                    (when (= *rec-chain* 1)
                      (setq cell (if (= *rec-link-ways* 2) (rec-new-cell-pair) (rec-new-cell)))
-                     (rec-cell-repatch cell))
+                     (rec-cell-repatch cell)
+                     (host-code-link-probe-set cell *rec-exit-probes*))
                    (rec-commit-block key n entry mask cell))
             slot)))))
 
@@ -677,6 +684,13 @@
 (defun rec-link-ways ()
   "inline link cache ways per exit for a linking hook guest (1 or 2; 64-bit hosts only)"
   1)
+
+(declaim (notinline rec-link-probe-p))
+(defun rec-link-probe-p ()
+  "do the linked exits of the guest through the hooks probe the table where their cells name other blocks
+   (hosts.lisp, the table probe)? Its machine's glue redefines it to true where the run loop's key is the pc, its
+   budget is instructions (rec-chain-cost) and it enters any block the table holds at a normal end's pc"
+  nil)
 
 (defun rec-step-pos-p ()
   "do its interpreted instructions' entries take their place in the run (the file's header)?"
@@ -737,6 +751,7 @@
   (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
   (host-rec-count-add +rec-count-ran+ n)
   (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+  (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
   (setq *rec-pend-cell* (host-code-last-cell) *rec-pend-pc* pc *rec-pend-gen* *rec-gen*)
   n)
 
@@ -754,6 +769,20 @@
           (setq *rec-unlinked* (+ *rec-unlinked* 1))))))
   nil)
 
+(defun rec-reference-probe (cell key)
+  "the reference of the table probe (hosts.lisp) of the exit whose first cell is CELL, its cells naming other
+   blocks: the slot of the block of KEY a run goes on into, counted, or +code-full+ where the exit returns (it has
+   no probe; no block, a hook at its start, no instruction, or more than is left of the budget)"
+  (declare (type u32 cell) (type u64 key))
+  (if (= (aref *ref-link-probe* cell) 0)
+      +code-full+
+      (let ((slot (rec-slot key)))
+        (declare (type u32 slot))
+        (if (and (= (aref *rec-tag* slot) (wrap 64 (+ key 1))) (= (aref *rec-hook* slot) 0)
+                 (> (aref *rec-len* slot) 0) (<= (aref *rec-len* slot) *ref-chain-left*))
+            (progn (setq *ref-chain-probed* (+ *ref-chain-probed* 1)) slot)
+            +code-full+))))
+
 (defmacro define-rec-reference-links (state pc step &optional unrun (cost 'k))
   "(rec-reference-links entry cpu left), the reference of host-code-run-chain for a guest through the hooks
    whose state is STATE, for a Lisp that runs no machine code: the blocks run by the interpreter, one after the
@@ -766,7 +795,8 @@
    if it left, is native"
   `(defun rec-reference-links (entry cpu left)
      (declare (type u32 entry left) (type ,state cpu))
-     (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
+     (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0
+           *ref-chain-probed* 0)
      (let ((slot (rec-slot ,pc)))
        (declare (type u32 slot))
        (unless (= (aref *rec-entry* slot) entry)
@@ -797,10 +827,13 @@
                                   base)))
                   (e (aref *ref-link-entry* cell)))
              (declare (type u32 base cell e) (type u64 p))
-             (if (and (/= e 0) (= (aref *ref-link-pc* cell) p) (<= (aref *ref-link-len* cell) *ref-chain-left*))
-                 (setq slot (rec-slot p))
-                 (progn (setq *ref-chain-last* cell)
-                        (return *ref-chain-total*)))))))))
+             (cond ((and (/= e 0) (= (aref *ref-link-pc* cell) p) (<= (aref *ref-link-len* cell) *ref-chain-left*))
+                    (setq slot (rec-slot p)))
+                   ;; the last way names another block: the table probe, where the exit has one
+                   ((and (/= e 0) (/= (aref *ref-link-pc* cell) p) (/= (rec-reference-probe base p) +code-full+))
+                    (setq slot (rec-slot p)))
+                   (t (setq *ref-chain-last* cell)
+                      (return *ref-chain-total*)))))))))
 
 ;; (rec-guest-place PLACE WHAT GUEST): a declared place (ACCESSOR VAR) of GUEST's state, read from the variable CPU
 ;; (the strategies here and in guest.lisp take their places from DEFCONTROL and DEFEXCEPTIONS through it)

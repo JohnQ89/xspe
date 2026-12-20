@@ -121,10 +121,13 @@
 
 (defmacro rec-ppu-guest (plans &key (chain t))
   "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3's blocks linked (CHAIN nil: a host
-   whose links are not written yet, A64's), the GameCube's not, ending at REC-GC-STOP-P"
+   whose links are not written yet, A64's), the GameCube's not, ending at REC-GC-STOP-P. A linked exit after bclr
+   or bcctr whose cells name other blocks goes on through the table (keyed by the address alone: the table probe,
+   hosts.lisp)"
   `(define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
      :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
      :step ppu-step-body :step-default rec-step :chain ,(and chain (not (rec-gc "CPU-BLOCK")))
+     :probe ,(and chain (not (rec-gc "CPU-BLOCK")))
      :stop-p ,(and (rec-gc "CPU-BLOCK") 'rec-stop-p)
      ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
      :asm (isa.ppc::ppu-explore-asm-entries)))

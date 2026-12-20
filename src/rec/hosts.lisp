@@ -91,6 +91,36 @@
 
 (define-rec-tag-hosts)
 
+;;; The table probe (emit.lisp, rec-emit-link): an exit whose next pc a native branch wrote, and whose cells name
+;;; other blocks, looks that pc up in block.lisp's table from its own code, as REC-SLOT does, and goes on into the
+;;; block it finds. Its code reads the table at these addresses, which stay put for the run:
+;;;
+;;;   (host-rec-tags-at tags)       the host address of *rec-tag*'s first element
+;;;   (host-rec-entries-at e)       of *rec-entry*'s
+;;;   (host-rec-bytes-at b)         of *rec-len*'s or *rec-hook*'s
+;;;   (host-code-base)              the host address of the code region's offset 0, where an entry is
+;;;   (host-code-chain-probed)      of the exits the last run went through, those the probe took
+;;;   (host-code-link-probe-set cell v)
+;;;                                 the reference's: the exit of cell CELL probes (V 1) or not (0)
+(defmacro define-rec-probe-hosts ()
+  (flet ((pad (n w) (if (fboundp 'dram-decorrelated-length) (dram-decorrelated-length n w) n)))
+    (let ((n (ash 1 (rec-slot-bits))))
+      `(progn
+         (defhost host-rec-tags-at ((tags (simple-array u64 (,(pad n 8))))) u64
+           (declare (ignore tags))
+           0)
+         (defhost host-rec-entries-at ((e (simple-array u32 (,(pad n 4))))) u64
+           (declare (ignore e))
+           0)
+         (defhost host-rec-bytes-at ((b (simple-array u8 (,(pad n 1))))) u64
+           (declare (ignore b))
+           0)))))
+
+(define-rec-probe-hosts)
+
+(defhost host-code-base () u64
+  0)
+
 (defconstant +rec-counts+ 16 "counters host-rec-count-add keeps (the unix resolute's REC_COUNTS)")
 
 (defvar *ref-counts* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -149,7 +179,9 @@
     `(progn
        (declaim (type (simple-array u32 (,n)) *ref-link-entry* *ref-link-len* *ref-link-pages*)
                 (type (simple-array u64 (,n)) *ref-link-pc* *ref-link-epoch*)
-                (type u32 *ref-chain-total* *ref-chain-left* *ref-chain-last* *ref-chain-native* *ref-chain-inst*))
+                (type (simple-array u8 (,n)) *ref-link-probe*)
+                (type u32 *ref-chain-total* *ref-chain-left* *ref-chain-last* *ref-chain-native* *ref-chain-inst*
+                      *ref-chain-probed*))
        (defparameter *ref-link-entry* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
          "reference only: each cell's entry + 1, 0 for none")
        (defparameter *ref-link-pc* (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0))
@@ -157,13 +189,16 @@
        (defparameter *ref-link-epoch* (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
          "reference only: each cell's epoch")
        (defparameter *ref-link-pages* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
-         "reference only: each cell's target pages p0 | (p1 << 8)"))))
+         "reference only: each cell's target pages p0 | (p1 << 8)")
+       (defparameter *ref-link-probe* (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
+         "reference only: 1 where the exit of the cell probes the table when its cells name other blocks"))))
 
 (define-rec-ref-links)
 (defparameter *ref-chain-total* 0)
 (defparameter *ref-chain-left* 0)
 (defparameter *ref-chain-last* +code-full+)
 (defparameter *ref-chain-native* 0)
+(defparameter *ref-chain-probed* 0)
 (defparameter *ref-chain-inst* 0)
 (declaim (type u32 *ref-pending-cell* *ref-pending-gen*) (type u64 *ref-pending-pc*))
 (defparameter *ref-pending-cell* +code-full+)
@@ -211,3 +246,10 @@
 
 (defhost host-code-chain-native () u32
   *ref-chain-native*)
+
+(defhost host-code-chain-probed () u32
+  *ref-chain-probed*)
+
+(defhost host-code-link-probe-set ((cell u32) (v u8)) nil
+  (setf (aref *ref-link-probe* cell) v)
+  nil)

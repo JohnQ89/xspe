@@ -195,9 +195,10 @@
   "is there room in *rec-code* (up to *rec-code-limit*) and in the block's
    pool for one more instruction and then the block's end? The end: the
    dirty aliases stored, pc and npc, the count, the exit sequence (at most
-   *rec-nalias* + 16 forms of 15 bytes) and the pool, 16-aligned, with the
+   *rec-nalias* + 16 forms of 15 bytes, 16 more for a table probe) and the pool, 16-aligned, with the
    values and reads the next instruction may add"
-  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32)) (* 96 (+ *rec-scold-n* 1))
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 16 *rec-link-probe*)))
+              (* 96 (+ *rec-scold-n* 1))
               15 (* 16 (+ *rec-npool* +rec-pool-insn+))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
               (* (rec-prefix-stub-bytes) (+ *rec-prefix-n* *rec-prefix-exit*)))
@@ -543,7 +544,8 @@
                   (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))))))))
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
-                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom)
+                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
+                                 probe)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -551,7 +553,10 @@
      With EXPLORE (explore.lisp, an address table's): the translator alone, its
      words the explorer's (REC-EXPLORE-FETCH, to REC-EXPLORE-STOP-P), each
      instruction's start marked, the block written and not committed. With
-     DEVIRT, the guarded call (the section's header; REC-DEVIRT-PLAN)"
+     DEVIRT, the guarded call (the section's header; REC-DEVIRT-PLAN). With
+     PROBE (an address table's, CHAIN), an exit after a native branch whose
+     cells name other blocks looks its pc up in the table (hosts.lisp, the
+     table probe) on a 64-bit host"
     (when explore
       (setq fetch 'rec-explore-fetch stop-p 'rec-explore-stop-p))
     (let* ((local (eq table :local))
@@ -594,6 +599,7 @@
           (,begin)
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
           (setq *rec-chain* ,(if chain '(if (= *rec-aot* 1) 0 1) 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
+                *rec-link-probe* ,(if (and chain probe (not local) (not (rec-i386-p))) 1 0)
                 *rec-link-ways* ,(if (and chain (not (rec-i386-p))) '(if (= *rec-aot* 1) 1 2) 1)
                 *rec-space-cold-on* ,(if (and local (not (rec-i386-p))) 1 0)
                 *rec-chain-guard* ,guard
@@ -756,12 +762,19 @@
                           (if (= r +rec-no-room+) (rec-room gen cause) (return r))))))))))))))
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
-                                       (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm)
+                                       (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
+                                       probe)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
-   build time, gives its assembler's entries (nil: it has none in the kit)"
+   build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
+   table: the guest's blocks are keyed by their address alone (its run loop's key is pc), so an exit after a
+   native branch whose cells name other blocks may look its pc up in the table from its own code and go on
+   (hosts.lisp, the table probe), as the run loop would"
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
+  (when (and probe (not (and chain (eq table :address))))
+    (error "define-rec-guest: ~S probes the table (:probe) but its blocks do not link (:chain) on block.lisp's ~
+            address table" guest))
   (when (eq table :address)
     (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
       (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
@@ -846,7 +859,8 @@
                                  (let ((d (cdr (assoc guest *rec-guest-devirt*))))
                                    (and d (append d (list (getf c :pc-bytes)))))
                                  pred-hooks
-                                 (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*))))
+                                 (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))
+                                 probe)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
@@ -959,6 +973,7 @@
                  (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
                  (host-rec-count-add +rec-count-ran+ n)
                  (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+                 (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
                  (host-rec-pending-set (host-code-last-cell) ,post-key-expr *rec-gen*)
                  n)
                ;; the block at each next address reaches at least as far as this one, so it would not
@@ -991,6 +1006,7 @@
                               (when (> k len) (host-rec-count-add +rec-count-linked+ 1))
                               (host-rec-count-add +rec-count-ran+ k)
                               (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+                              (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
                               (host-rec-pending-set (host-code-last-cell) ,post-key-expr *rec-gen*)
                               k)
                             (let ((k 0))
@@ -1046,7 +1062,8 @@
                  (return n))))))
 
        (defun rec-reference-chain (entry cpu left)
-         (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
+         (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0
+               *ref-chain-probed* 0)
          (let* ((pc ,pc) (slot (rec-slot ,key-expr)))
            (declare (ignorable pc))
            (unless (= (aref *rec-entry* slot) entry)
@@ -1071,9 +1088,13 @@
                         (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
                    ,@(unless (rec-i386-p)
                        `((t (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
-                              (if (and (/= e1 0) (= (aref *ref-link-pc* c1) key) (<= (aref *ref-link-len* c1) *ref-chain-left*))
-                                  (setq slot (rec-slot key))
-                                  (progn (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))
+                              (cond ((and (/= e1 0) (= (aref *ref-link-pc* c1) key) (<= (aref *ref-link-len* c1) *ref-chain-left*))
+                                     (setq slot (rec-slot key)))
+                                    ;; both ways name other blocks: the table probe, where the exit has one
+                                    ((and (/= e1 0) (/= (aref *ref-link-pc* c1) key)
+                                          (/= (rec-reference-probe cell key) +code-full+))
+                                     (setq slot (rec-slot key)))
+                                    (t (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))
                    ,@(when (rec-i386-p)
                        `((t (setq *ref-chain-last* cell) (return *ref-chain-total*)))))))))))))
 

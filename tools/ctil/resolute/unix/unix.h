@@ -229,6 +229,9 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell);
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len);
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left);
 uint32_t CTIL_N(host_code_chain_native)(void);
+uint32_t CTIL_N(host_code_chain_probed)(void);
+void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v);
+uint64_t CTIL_N(host_code_base)(void);
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen);
 uint32_t CTIL_N(host_rec_pending_cell)(void);
 uint64_t CTIL_N(host_rec_pending_pc)(void);
@@ -270,6 +273,10 @@ static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t
 #endif
 /* the host address of a recompiler's table that generated code reads (src/rec/ps1.lisp: the code lines) */
 static inline uint64_t CTIL_N(host_rec_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
+/* the host addresses of block.lisp's table, which a linked exit's table probe reads (src/rec/hosts.lisp) */
+static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
+static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
+static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 #define REC_COUNTS 16 /* +rec-counts+ */
 struct CTIL_N(rec_counts) {
 	uint64_t n[REC_COUNTS];

@@ -87,10 +87,11 @@
 
 ;; A64 as a guest of the recompiler (guest.lisp): its emitters from (rec-host-tilings 'a64 'a64), its block
 ;; ends, an interpreter entry per instruction (rec_step_<index>: a direct call the host predicts),
-;; its translator and lookup, its blocks linked
+;; its translator and lookup, its blocks linked, and an exit after RET, BR or BLR whose cells name other blocks
+;; going on through the table (its blocks are keyed by their address alone: the table probe, hosts.lisp)
 (define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
   :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
-  :step a64-step-body :step-default rec-step :chain t)
+  :step a64-step-body :step-default rec-step :chain t :probe t)
 
 ;; a block of A64 code: uint32_t (*)(a64 *cpu, uint8_t *wmem) -> the instructions run. A Lisp
 ;; runs no machine code: the reference interprets the guest instructions the block was made

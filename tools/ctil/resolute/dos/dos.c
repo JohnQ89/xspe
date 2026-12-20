@@ -2064,6 +2064,13 @@ uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 
 /* of the instructions the last run ran, those its blocks ran natively */
 uint32_t CTIL_N(host_code_chain_native)(void) { return code_chain.native; }
+/* the table probe (src/rec/hosts.lisp) is x86-64's: an IA-32 exit never takes it */
+uint32_t CTIL_N(host_code_chain_probed)(void) { return 0; }
+void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v)
+{
+	(void)cell;
+	(void)v;
+}
 
 /* the cell of the exit the last run returned from, or CODE_FULL when it left early */
 uint32_t CTIL_N(host_code_last_cell)(void)

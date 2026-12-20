@@ -847,6 +847,74 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+;; The table probe (hosts.lisp): a linked exit whose cells name other blocks looks the guest's pc up in block.lisp's
+;; table as REC-SLOT does (its home, REC-HOME, then a slot after the other, past other keys and tombstones, to its tag
+;; or an empty slot) and goes on into the block it finds as a cell's hit does, where the run loop would: no hook at
+;; its start, one instruction at least and no more than is left of the budget. A tag is written after the block's
+;; other fields (host-rec-tag-set), and x86-64 keeps the order of loads, so a tag read here vouches for them. The
+;; probe takes RAX, RSI, RDI and R8, as the exit's own code does, keeps RCX (the chain record) and RDX (the cell
+;; the run loop fills where it misses), and counts its hits in the chain record (u32 at 36).
+
+(defmacro rec-probe-regs-check ()
+  "build time: the registers the probe takes hold neither the context nor the membase"
+  (let ((bases (append (regmap-numbers :context) (ignore-errors (regmap-numbers :membase)))))
+    (when (intersection bases '(0 1 2 6 7 8))
+      (error "rec-emit-link-probe: the context or membase is in ~S, which the table probe takes" bases))
+    nil))
+
+(defun rec-emit-link-probe (hit)
+  "the table probe of a linked exit (x86-64; above), HIT where a block's entry in RAX goes on: falls through
+   where no block may follow"
+  (declare (type u32 hit))
+  (rec-probe-regs-check)
+  (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
+    (declare (type u32 loop found empty hooked unfit))
+    ;; r8: the key, the guest's pc; rax: its home slot
+    (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off))
+    (rec-mov 0 8)
+    (unless (= (rec-slot-shift) 0)
+      (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (rec-slot-shift)))
+    (rec-x86 (rec-form mov.r64.imm64) 0 6 0 #x9E3779B97F4A7C15)
+    (rec-x86 (rec-form imul.r64.r/m64) 0 6 0 0)
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (- 64 +rec-slot-bits+))
+    ;; r8: the tag, key + 1; rdi: the tags
+    (rec-x86 (rec-form add.r/m64.imm8) 0 8 0 1)
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-tags-at *rec-tag*))
+    (setq loop *rec-pos*)
+    (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)                            ; rsi: the slot's tag
+    (rec-x86 (rec-form cmp.r64.r/m64) 6 8 0 0)
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (setq found *rec-pos*)
+    (rec-x86 (rec-form test.r/m64.r64) 6 6 0 0)                                ; an empty slot: no block
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (setq empty *rec-pos*)
+    (rec-x86 (rec-form add.r/m32.imm8) 0 0 0 1)                                ; the next slot
+    (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 (- +rec-slots+ 1))
+    (rec-emit-jmp loop)
+    (rec-patch-rel32 found)
+    ;; no hook at its start; 0 < its length <= the budget left (len - 1 below left, unsigned)
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-bytes-at *rec-hook*))
+    (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (setq hooked *rec-pos*)
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-bytes-at *rec-len*))
+    (rec-emit-m (rec-form movzx.r32.r/m8) 6 7 0 1 0 0 0)
+    (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
+    (rec-x86-at (rec-form cmp.r32.r/m32) 6 1 4 0)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (setq unfit *rec-pos*)
+    ;; rax: its entry's host address; counted, and on as a cell's hit
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-entries-at *rec-entry*))
+    (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-code-base))
+    (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+    (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+    (rec-emit-jmp hit)
+    (rec-patch-rel32 empty)
+    (rec-patch-rel32 hooked)
+    (rec-patch-rel32 unfit))
+  nil)
+
 ;; An exit to a known pc (guest.lisp's guarded call: the target a devirtualised call goes to) has a cell of its own,
 ;; which the run loop fills only with the block at that pc (rec-link-pending: the pc the exit left is the cell's),
 ;; so its link compares no key and has one way (*rec-link-known* 1). REC-EMIT-PC-GUARD writes the pc it goes to,
@@ -939,7 +1007,8 @@
                     (rec-emit-pops)
                     (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
-        :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)))
+        :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)
+        :probe (rec-emit-link-probe hit)))
     ;; IA-32: the same with ECX the chain record and EDX the cell, EAX the value compared; a 64-bit
     ;; field's address in its low word (tools/ctil/resolute/dos). The next block's entry finds the
     ;; caller's three arguments where its own call left them: the pops, then JMP. No local table
