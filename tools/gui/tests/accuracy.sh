@@ -9,6 +9,7 @@ for args in \
 	"nx lle" \
 	"ps3" \
 	"ps3 mle" \
+	"ps3 lle" \
 	"n64 lle" \
 	"ps1" \
 	"xbox" \
@@ -18,7 +19,7 @@ do
 	# shellcheck disable=SC2086
 	"$1" --src ../.. --accuracy $args
 done
-for bad in "ps1 lle" "ps3 lle" "xbox hle" "q35 hle"; do
+for bad in "ps1 lle" "xbox hle" "q35 hle"; do
 	echo "== bad: $bad"
 	# shellcheck disable=SC2086
 	"$1" --src ../.. --accuracy $bad && exit 1

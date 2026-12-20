@@ -159,5 +159,6 @@
 (#x7BC #x1)
 (#x7BD #x2)
 (#x7BE #x1)
-words 161, shadow RAM words that differ 0, 2D depths 1 1
+(#x810 #x11)
+words 162, shadow RAM words that differ 0, 2D depths 1 1
 [exit 0]

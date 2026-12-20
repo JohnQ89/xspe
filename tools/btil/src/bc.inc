@@ -2326,6 +2326,7 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 	 * -Wclobbered cannot see that it does not change; the compile works through bc_compile_fn_proto's copy */
 	bc_comp *volatile cp;
 	L save_pkg = code_pkg;
+	L save_star_pkg = SYM_VALUE(S_STAR_PACKAGE);
 	jmp_buf *save_err = ctil_err_jmp;
 	jmp_buf comp_err;
 	uint32_t pid;
@@ -2374,6 +2375,7 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 
 	ctil_err_jmp = save_err;
 	code_pkg = save_pkg;
+	SYM_VALUE(S_STAR_PACKAGE) = save_star_pkg;
 	bc_nactive_comp--;
 	failed = c.failed;
 	free(c.code);

@@ -8,7 +8,9 @@
 (defun chk (name got want)
   (when (/= got want)
     (setq *fails* (+ *fails* 1))
-    (say 0 "FAIL " name ": got " (hex got 8) " want " (hex want 8))))
+    (host-write-string "FAIL ")
+    (host-write-string name)
+    (say 0 ": got " (hex got 8) " want " (hex want 8))))
 
 (defun run-dev ()
   (setq *prom-size* 0 *srom-size* 0 *gfx-size* 0 *adpcm-size* 0 *audio-on* 0)

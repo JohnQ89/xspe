@@ -136,7 +136,12 @@ CTIL_POOL_FN void ctil_pool_forget(void)
 	ctil_pool_go = c0;
 	ctil_pool_idle = c0;
 	ctil_pool_workers = 0;
+	ctil_pool_gen = 0;
 	ctil_pool_busy = 0;
+	ctil_pool_job_fn = NULL;
+	ctil_pool_job_ctx = NULL;
+	ctil_pool_job_n = 0;
+	ctil_pool_next = 0;
 	ctil_pool_inside = 0;
 	ctil_pool_me = 0;
 }

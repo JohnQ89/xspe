@@ -710,6 +710,17 @@ xspe_eval_test(core_models ${XSPE_CORE} ${xspe_tests}/core/models.lisp)
 # thread-pool cost lookup keyed by (model, threads) with nearest-thread fallback (src/core/cost/pool.lisp)
 xspe_eval_test(core_pool_costs ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
     ${xspe_tests}/core/pool_costs.lisp)
+if(UNIX)
+    find_package(Threads REQUIRED)
+    add_executable(ctil_pool_fork ${xspe_tests}/ctil/pool_fork.c)
+    target_include_directories(ctil_pool_fork PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    target_link_libraries(ctil_pool_fork PRIVATE Threads::Threads)
+    if(NOT MSVC)
+        target_compile_options(ctil_pool_fork PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME ctil_pool_fork COMMAND ctil_pool_fork)
+    set_tests_properties(ctil_pool_fork PROPERTIES TIMEOUT 30)
+endif()
 # the calling conventions (src/core/abi.lisp): every ABI's facts, as the HLEs, the CFI reader and the register map read them
 xspe_eval_test(core_abi ${XSPE_CORE} ${xspe_tests}/core/abi.lisp)
 # the C++ object model readers (src/core/rtti.lisp) on hand-built Itanium, Arm, PS3 and MSVC images: classes, vtables,
