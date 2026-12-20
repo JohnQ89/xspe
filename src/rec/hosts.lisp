@@ -77,8 +77,11 @@
   nil)
 
 (defmacro define-rec-tag-hosts ()
-  "a tag of block.lisp's table, which has the host's size (rec-slot-bits)"
-  (let ((n (ash 1 (rec-slot-bits))))
+  "a tag of block.lisp's table, sized with DRAM channel-decorrelating padding (core:dram-decorrelated-length)"
+  (let* ((raw-n (ash 1 (rec-slot-bits)))
+         (n (if (fboundp 'dram-decorrelated-length)
+                (dram-decorrelated-length raw-n 8)
+                raw-n)))
     `(progn
        (defhost host-rec-tag ((tags (simple-array u64 (,n))) (i u32)) u64
          (aref tags i))

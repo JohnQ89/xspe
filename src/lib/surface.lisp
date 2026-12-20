@@ -25,6 +25,7 @@
   (:use :cl :core)
   (:export #:std-tile-offset #:dxgi-element-bytes #:dxgi-compressed-p #:surface-block-bytes
            #:surface-block-dims #:surface-elements #:surface-size
+           #:surface-staging-stride #:surface-staging-size
            #:std-tile-deswizzle-2d #:gob-deswizzle-2d #:gob-swizzle-2d))
 
 (in-package :lib.surface)
@@ -425,3 +426,18 @@
                 (declare (type u64 gea lea) (type u32 cols))
                 (gob-copy-partial gea lea wb cols rows swap56 0)))))))
   nil)
+
+;;; Linear 2D surface staging stride and buffer size with automatic DRAM channel-decorrelating
+;;; padding (core:dram-rt-pad-stride from uarch.lisp). Power-of-two linear pitches like 4096B
+;;; or 8192B (1024xRGBA8 / 2048xRGBA8) collapse every row onto a single DRAM channel and bank
+;;; group; padding by one channel-interleave quantum restores full multi-channel bandwidth for
+;;; linear staging, deswizzle output, and readback buffers.
+(defun surface-staging-stride (width bpp)
+  "DRAM channel-decorrelated linear row pitch in bytes for a 2D surface of WIDTH elements * BPP bytes."
+  (declare (type u32 width bpp))
+  (the u32 (dram-rt-pad-stride (the u32 (* width bpp)))))
+
+(defun surface-staging-size (width height bpp)
+  "Total byte size of a 2D linear staging buffer using DRAM channel-decorrelated row pitch."
+  (declare (type u32 width height bpp))
+  (the u64 (* (the u64 (surface-staging-stride width bpp)) (the u64 height))))

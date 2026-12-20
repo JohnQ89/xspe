@@ -361,4 +361,74 @@
                (getf ga :aliased-p) (> (getf ga :pad-bytes) 0))
     (error "generic-cpu DRAM tail/aliasing fallback failed: ~S ~S" gt ga)))
 
+;;; 10. Runtime DRAM channel-decorrelation & hedged table placement helpers (live allocators).
+(dolist (m '(:core2 :skl :znver4 :znver5 :a57 :a78c :g4))
+  (let* ((len-1m (dram-decorrelated-length 131072 8 :model m)) ; 1 MiB SoA array -> padded
+         (len-sm (dram-decorrelated-length 16 8 :model m))     ; 128B small array -> unchanged
+         (pad-8k (dram-padded-stride 8192 :model m))
+         (pad-ok (dram-padded-stride pad-8k :model m))
+         (lay-ro (dram-hedged-table-layout 8192 8 :model m :target :p99 :read-ratio-pm 980))
+         (lay-lc (dram-hedged-table-layout 8192 8 :model m :target :p99 :read-ratio-pm 980 :llc-resident-p t))
+         (lay-wr (dram-hedged-table-layout 8192 8 :model m :target :p99 :read-ratio-pm 300)))
+    (unless (and (> len-1m 131072)
+                 (= len-sm 16)
+                 (> pad-8k 8192)
+                 (= pad-ok pad-8k)
+                 (not (getf (uarch-dram-channel-aliasing m (* len-1m 8) :count 8) :aliased-p))
+                 (not (getf (uarch-dram-channel-aliasing m pad-8k :count 8) :aliased-p)))
+      (error "~S dram-decorrelated-length/padded-stride failed: 1m=~D sm=~D 8k=~D ok=~D"
+             m len-1m len-sm pad-8k pad-ok))
+    (unless (and (eq (getf lay-ro :strategy) :hedged-nway)
+                 (>= (getf lay-ro :replicas) 2)
+                 (> (getf lay-ro :stride-elems) 8192)
+                 (= (getf lay-ro :total-elems) (* (getf lay-ro :replicas) (getf lay-ro :stride-elems)))
+                 (not (getf (uarch-dram-channel-aliasing m (* (getf lay-ro :stride-elems) 8)
+                                                         :count (getf lay-ro :replicas))
+                            :aliased-p))
+                 (= (getf lay-lc :replicas) 1)
+                 (= (getf lay-wr :replicas) 1))
+      (error "~S dram-hedged-table-layout failed: ro=~S lc=~S wr=~S" m lay-ro lay-lc lay-wr))
+    (format t "live ~(~6A~): soa1m=+~3De 8k->~4DB hedged=~Dx~De~%"
+            m (- len-1m 131072) pad-8k (getf lay-ro :replicas) (getf lay-ro :stride-elems))))
+
+;; Static-subset O(1) runtime stride helper (dram-rt-pad-stride)
+(let ((p8k (dram-rt-pad-stride 8192))
+      (p4k (dram-rt-pad-stride 4096))
+      (p500 (dram-rt-pad-stride 500)))
+  (unless (and (> p8k 8192) (> p4k 4096) (= p500 500)
+               (= (dram-rt-pad-stride p8k) p8k))
+    (error "dram-rt-pad-stride failed: 8k->~D 4k->~D 500->~D" p8k p4k p500)))
+
+;; Declarative hedged table macro (define-dram-hedged-table):
+;;   *test-hedged-lut*: read-mostly p99 table -> multi-channel hedged (R >= 2), coherent across lanes
+;;   *test-llc-lut*:    LLC-resident table -> single replica (R = 1)
+(define-dram-hedged-table *test-hedged-lut* 1024 u64
+  :model :znver4 :target :p99 :read-ratio-pm 990)
+(define-dram-hedged-table *test-llc-lut* 1024 u64
+  :model :znver4 :target :p99 :read-ratio-pm 990 :llc-resident-p t)
+
+(unless (and (>= +test-hedged-lut-replicas+ 2)
+             (> +test-hedged-lut-stride+ 1024)
+             (= +test-hedged-lut-len+ 1024)
+             (= +test-llc-lut-replicas+ 1)
+             (= (length *test-hedged-lut*) (* +test-hedged-lut-replicas+ +test-hedged-lut-stride+)))
+  (error "define-dram-hedged-table sizing failed: r=~D s=~D llc-r=~D"
+         +test-hedged-lut-replicas+ +test-hedged-lut-stride+ +test-llc-lut-replicas+))
+
+(test-hedged-lut-fill 42)
+(dotimes (i 64)
+  (test-hedged-lut-write i (+ 1000 (* i 17))))
+(dotimes (lane +test-hedged-lut-replicas+)
+  (dotimes (i 64)
+    (let ((got (test-hedged-lut-read i lane))
+          (want (+ 1000 (* i 17))))
+      (unless (= got want)
+        (error "hedged table lane ~D idx ~D mismatch: got ~D want ~D" lane i got want))))
+  (unless (= (test-hedged-lut-read 500 lane) 42)
+    (error "hedged table fill mismatch on lane ~D" lane)))
+
+(test-llc-lut-write 7 999)
+(unless (= (test-llc-lut-read 7 0) 999)
+  (error "llc single-replica table read/write failed"))
+
 (format t "uarch ok~%")

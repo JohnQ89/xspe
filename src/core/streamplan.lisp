@@ -550,7 +550,8 @@
                               :vram-used used-vram)
                         (when dram-alias
                           (list :dram-aliasing dram-alias
-                                :pad-bytes (getf dram-alias :pad-bytes))))
+                                :pad-bytes (getf dram-alias :pad-bytes)
+                                :padded-stride (getf dram-alias :padded-stride))))
                 (if (integerp vram-rem) (max 0 (- vram-rem used-vram)) vram-rem)))))
 
   (defun streamplan-resolve (host-name ops profile)

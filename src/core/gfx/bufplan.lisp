@@ -1844,7 +1844,15 @@
                                  :target target
                                  :stride-bytes sb
                                  :access-count access-count
-                                 :memory-budget-bytes memory-budget-bytes))))
+                                 :memory-budget-bytes memory-budget-bytes)))
+
+  (defun bufplan-dram-padded-stride (host bufname &key (model *cost-cpu*) stride-bytes (rows 8))
+    "Return (values padded-stride pad-bytes aliasing) for buffer BUFNAME of HOST."
+    (let* ((buf (bufplan-buffer host bufname))
+           (sb (or stride-bytes (getf buf :stride) (getf buf :bytes) 0)))
+      (if (and (integerp sb) (> sb 0))
+          (dram-padded-stride sb :model model :rows rows)
+          (values 0 0 nil)))))
 
 (defmacro bufplan-set-class (host fact value)
   "the run's FACT of HOST (VALUE 0 or 1), at open"

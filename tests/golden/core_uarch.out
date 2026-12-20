@@ -32,5 +32,12 @@ dram znver5: dom=4 p1=75641ppm p2=5722ppm p50=390 p99=1773->402 p999=2759-> 414 
 dram a57   : dom=2 p1=71795ppm p2=5155ppm p50=160 p99= 618->172 p999= 951-> 601 alias_pad= 64B ro=hedged-nway(2) p50s=channel-padded
 dram a78c  : dom=4 p1=71795ppm p2=5155ppm p50=240 p99= 963->252 p999=1489-> 264 alias_pad=448B ro=hedged-nway(2) p50s=channel-padded
 dram g4    : dom=8 p1=71795ppm p2=5155ppm p50=280 p99=1100->292 p999=1695-> 304 alias_pad=1152B ro=hedged-nway(2) p50s=channel-padded
+live core2 : soa1m=+  8e 8k->8256B hedged=2x8200e
+live skl   : soa1m=+ 32e 8k->8448B hedged=2x8288e
+live znver4: soa1m=+144e 8k->9344B hedged=2x8352e
+live znver5: soa1m=+144e 8k->9344B hedged=2x8352e
+live a57   : soa1m=+  8e 8k->8256B hedged=2x8240e
+live a78c  : soa1m=+ 56e 8k->8640B hedged=2x8352e
+live g4    : soa1m=+144e 8k->9344B hedged=2x8480e
 uarch ok
 [exit 0]

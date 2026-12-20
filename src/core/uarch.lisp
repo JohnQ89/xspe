@@ -44,7 +44,9 @@
             uarch-wide-effective-cycles uarch-prefetch-recognized-p
             uarch-prefetch-cost uarch-dram-refresh-prob uarch-dram-tail-cycles
             uarch-dram-channel-aliasing uarch-select-replica-plan
-            uarch-hedged-read-worth-p uarch-loop-penalty-cycles))
+            uarch-hedged-read-worth-p dram-decorrelated-length dram-padded-stride
+            dram-hedged-table-layout dram-rt-pad-stride define-dram-hedged-table
+            uarch-loop-penalty-cycles))
 
   (defconstant +uarch-eps+ 1.0d-9)
 
@@ -714,6 +716,96 @@
     (let ((plan (apply #'uarch-select-replica-plan model args)))
       (values (eq (getf plan :strategy) :hedged-nway) plan)))
 
+  ;; ---- 7. Live runtime DRAM channel-decorrelation & hedged-table layout helpers ----
+
+  (defun dram-elem-type-bytes (elem-type)
+    "Byte size of a static-subset array element type specifier."
+    (cond
+      ((consp elem-type)
+       (let ((bits (second elem-type)))
+         (if (and (integerp bits) (> bits 0)) (max 1 (ceiling bits 8)) 4)))
+      ((symbolp elem-type)
+       (let ((s (symbol-name elem-type)))
+         (cond ((or (string= s "U8") (string= s "S8")) 1)
+               ((or (string= s "U16") (string= s "S16")) 2)
+               ((or (string= s "U32") (string= s "S32") (string= s "F32")) 4)
+               ((or (string= s "U64") (string= s "S64") (string= s "F64")) 8)
+               (t 4))))
+      (t 4)))
+
+  (defun dram-decorrelated-length (n elem-bytes &key (model *cost-cpu*) (count 8))
+    "Compute minimal padded storage length (>= N) for an array of N elements of ELEM-BYTES
+     that sits adjacent to sibling SoA arrays or repeated slabs in memory.
+     When N * ELEM-BYTES aliases onto a single DRAM channel or bank group under MODEL, adds
+     the minimal cache-line-aligned decorrelating pad from UARCH-DRAM-CHANNEL-ALIASING so
+     sibling arrays land on independent DRAM channels, bank groups, and cache sets.
+     Returns (values padded-n pad-elems pad-bytes aliasing)."
+    (let* ((len (max 1 (round n)))
+           (eb (max 1 (round elem-bytes)))
+           (raw-bytes (* len eb))
+           (line (uarch-positive-int (uarch-prop model :cache-line 64) 64)))
+      (if (<= raw-bytes (* 4 line))
+          (values len 0 0 nil)
+          (let* ((al (uarch-dram-channel-aliasing model raw-bytes :count count :line-bytes line))
+                 (pad-b (if (and al (getf al :aliased-p)) (getf al :pad-bytes 0) 0))
+                 (pad-e (if (plusp pad-b) (ceiling pad-b eb) 0))
+                 (eff-b (* pad-e eb)))
+            (values (+ len pad-e) pad-e eff-b al)))))
+
+  (defun dram-padded-stride (row-bytes &key (model *cost-cpu*) (rows 8))
+    "Compute a DRAM channel-decorrelated 2D row stride (>= ROW-BYTES) on MODEL.
+     Returns (values padded-stride pad-bytes aliasing)."
+    (let* ((rb (max 1 (round row-bytes)))
+           (line (uarch-positive-int (uarch-prop model :cache-line 64) 64)))
+      (if (< rb (* 2 line))
+          (values rb 0 nil)
+          (let* ((al (uarch-dram-channel-aliasing model rb :count rows :line-bytes line))
+                 (pad-b (if (and al (getf al :aliased-p)) (getf al :pad-bytes 0) 0)))
+            (values (+ rb pad-b) pad-b al)))))
+
+  (defun dram-hedged-table-layout (n elem-bytes &key (model *cost-cpu*) (target :p99)
+                                                     (read-ratio-pm 980) (llc-resident-p nil)
+                                                     (memory-budget-bytes nil) (max-replicas nil)
+                                                     (count 8))
+    "Solve the compile-time storage layout for an N-element table of ELEM-BYTES on MODEL using
+     UARCH-SELECT-REPLICA-PLAN and DRAM-DECORRELATED-LENGTH.
+     Returns a layout plist (:strategy :replicas :logical-len :stride-elems :total-elems
+     :pad-elems :pad-bytes :channel-stride-bytes :refresh-ppm :saved-cycles)."
+    (let* ((len (max 1 (round n)))
+           (eb (max 1 (round elem-bytes)))
+           (raw-bytes (* len eb))
+           (dp (uarch-dram-params model))
+           (cstride (getf dp :dram-channel-stride))
+           (plan (uarch-select-replica-plan model
+                                            :footprint-bytes raw-bytes
+                                            :read-ratio-pm read-ratio-pm
+                                            :llc-resident-p llc-resident-p
+                                            :target target
+                                            :stride-bytes raw-bytes
+                                            :access-count count
+                                            :max-replicas max-replicas
+                                            :memory-budget-bytes memory-budget-bytes))
+           (strat (getf plan :strategy))
+           (reps (getf plan :replicas 1)))
+      (multiple-value-bind (stride-e pad-e pad-b)
+          (if (or (> reps 1) (eq strat :channel-padded))
+              (dram-decorrelated-length len eb :model model :count (if (> reps 1) reps count))
+              (values len 0 0))
+        ;; Ensure channel-spread replica stride is at least one channel-interleave step off a power-of-two.
+        (when (and (> reps 1) (zerop pad-e))
+          (let ((step-e (max 1 (ceiling cstride eb))))
+            (setq pad-e step-e pad-b (* step-e eb) stride-e (+ len step-e))))
+        (list :strategy strat
+              :replicas reps
+              :logical-len len
+              :stride-elems stride-e
+              :total-elems (* reps stride-e)
+              :pad-elems pad-e
+              :pad-bytes pad-b
+              :channel-stride-bytes cstride
+              :refresh-ppm (getf plan :refresh-ppm 0)
+              :saved-cycles (getf plan :saved-cycles 0)))))
+
   ;; ---- 5. Combined loop microarch refinement estimator ----
 
   (defun uarch-loop-penalty-cycles (model spec &key (unroll 1) (live-iters 2)
@@ -761,3 +853,81 @@
                             :wide-mode mode
                             :total-penalty penalty
                             :adjusted-cycles total)))))))))
+
+;; Static-subset C99-lowerable runtime DRAM channel-decorrelating stride helper,
+;; baked at compile time from *cost-cpu*'s declarative UARCH-DRAM-PARAMS.
+(defmacro define-dram-rt-stride-helper ()
+  (let* ((dp (uarch-dram-params *cost-cpu*))
+         (cstride (getf dp :dram-channel-stride))
+         (doms (getf dp :dram-refresh-domains))
+         (span (* cstride doms))
+         (mask (if (and (> span 0) (zerop (logand span (1- span)))) (1- span) 0)))
+    `(progn
+       (defconstant +dram-rt-channel-stride+ ,cstride)
+       (defconstant +dram-rt-channel-domains+ ,doms)
+       (defconstant +dram-rt-channel-span+ ,span)
+       (defconstant +dram-rt-alias-mask+ ,mask)
+       (defun dram-rt-pad-stride (row-bytes)
+         "Return ROW-BYTES padded by one channel-interleave step when ROW-BYTES collides on
+          a single DRAM channel/sub-channel domain (O(1) branch-minimal static-subset C99)."
+         (declare (type u32 row-bytes))
+         (if (and (>= row-bytes +dram-rt-channel-span+)
+                  (> +dram-rt-alias-mask+ 0)
+                  (= (logand row-bytes +dram-rt-alias-mask+) 0))
+             (wrap 32 (+ row-bytes +dram-rt-channel-stride+))
+             row-bytes)))))
+
+(define-dram-rt-stride-helper)
+
+(defmacro define-dram-hedged-table (name n elem-type &key (model nil) (target :p99)
+                                                          (read-ratio-pm 980) (llc-resident-p nil)
+                                                          (initial-element 0) (memory-budget-bytes nil)
+                                                          (max-replicas nil))
+  "Declaratively allocate a flat, 64-byte-aligned, DRAM channel-spread / hedged lookup table
+   NAME of N logical elements of ELEM-TYPE, sized by CORE:DRAM-HEDGED-TABLE-LAYOUT.
+   Emits C99-lowerable O(1) accessors:
+     (NAME-READ idx lane)  read IDX from channel-spread replica (mod lane R)
+     (NAME-WRITE idx val)  coherently write VAL to all R channel-spread replicas
+     (NAME-FILL val)       initialize all logical slots across all R replicas."
+  (let* ((m (or model *cost-cpu*))
+         (eb (dram-elem-type-bytes elem-type))
+         (lay (dram-hedged-table-layout n eb :model m :target target
+                                             :read-ratio-pm read-ratio-pm
+                                             :llc-resident-p llc-resident-p
+                                             :memory-budget-bytes memory-budget-bytes
+                                             :max-replicas max-replicas))
+         (reps (getf lay :replicas))
+         (stride (getf lay :stride-elems))
+         (total (getf lay :total-elems))
+         (pkg (symbol-package name))
+         (base-name (string-trim "*" (symbol-name name)))
+         (c-reps   (intern (format nil "+~A-REPLICAS+" base-name) pkg))
+         (c-stride (intern (format nil "+~A-STRIDE+" base-name) pkg))
+         (c-len    (intern (format nil "+~A-LEN+" base-name) pkg))
+         (fn-read  (intern (format nil "~A-READ" base-name) pkg))
+         (fn-write (intern (format nil "~A-WRITE" base-name) pkg))
+         (fn-fill  (intern (format nil "~A-FILL" base-name) pkg)))
+    `(progn
+       (defconstant ,c-reps ,reps)
+       (defconstant ,c-stride ,stride)
+       (defconstant ,c-len ,n)
+       (declaim (type (simple-array ,elem-type (,total)) ,name))
+       (define-aligned ,name 64)
+       (defparameter ,name (make-array ,total :element-type ',elem-type :initial-element ,initial-element))
+       (defun ,fn-read (idx lane)
+         (declare (type u32 idx lane))
+         ,(if (= reps 1)
+              `(progn lane (aref ,name idx))
+              (if (zerop (logand reps (1- reps)))
+                  `(aref ,name (wrap 32 (+ idx (* (logand lane ,(1- reps)) ,c-stride))))
+                  `(aref ,name (wrap 32 (+ idx (* (rem lane ,c-reps) ,c-stride)))))))
+       (defun ,fn-write (idx val)
+         (declare (type u32 idx) (type ,elem-type val))
+         ,@(loop for r below reps
+                 collect `(setf (aref ,name (wrap 32 (+ idx ,(* r stride)))) val))
+         nil)
+       (defun ,fn-fill (val)
+         (declare (type ,elem-type val))
+         (dotimes (i ,n)
+           (,fn-write i val))
+         nil))))

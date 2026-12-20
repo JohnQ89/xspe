@@ -79,6 +79,8 @@
     #:uarch-dram-params #:uarch-ns-to-cycles #:uarch-dram-refresh-prob
     #:uarch-dram-tail-cycles #:uarch-dram-channel-aliasing
     #:uarch-select-replica-plan #:uarch-hedged-read-worth-p
+    #:dram-decorrelated-length #:dram-padded-stride #:dram-hedged-table-layout
+    #:dram-rt-pad-stride #:define-dram-hedged-table
     ;; arch-neutral loop-idiom recognizer and portcost/uarch strategy selector (idiom.lisp)
     #:*idiom-strategies* #:idiom-recognize #:idiom-verify-soundness #:idiom-infer-caps
     #:idiom-cost-strategy #:idiom-select-strategy #:idiom-plan-loop
@@ -317,7 +319,7 @@
     #:bufplan-copy-obliged #:bufplan-buffer-obliged #:bufplan-imported
     #:bufplan-barrier #:bufplan-barrier-table #:bufplan-invalidates #:bufplan-always-valid #:bufplan-residency-table
     #:bufplan-ring-case #:bufplan-ring-size #:bufplan-ring-fences #:bufplan-ring-table
-    #:bufplan-dram-layout-advice
+    #:bufplan-dram-layout-advice #:bufplan-dram-padded-stride
     ;; declarative, cost-driven heterogeneous CPU/GPU DAG placement & barrier planner (passplan.lisp)
     #:define-pass-host #:*passplan-hosts* #:passplan-host #:passplan-hosts #:passplan-host-from-slots
     #:pass-access #:make-pass-access #:pass-access-p
