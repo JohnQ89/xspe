@@ -565,6 +565,7 @@ xspe_eval_test(core_loopres ${XSPE_CORE} ${xspe_tests}/core/loopres.lisp)
 xspe_eval_test(core_lperm ${xspe_cache_models} ${xspe_tests}/core/lperm.lisp)
 xspe_eval_test(core_portcost ${xspe_cache_models} ${xspe_tests}/core/portcost.lisp)
 xspe_eval_test(core_uarch ${xspe_cache_models} ${xspe_tests}/core/uarch.lisp)
+xspe_eval_test(core_ucasopt ${xspe_cache_models} ${xspe_tests}/core/ucasopt.lisp)
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # the GPU slots of a build of more than one device (src/core/gpuslot.lisp, docs/multigpu.md): the split of a
