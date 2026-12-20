@@ -1324,6 +1324,30 @@
 (defhle "cellSpurs" "cellSpursEventFlagWait" ((ef u32) (mask u32) (mode u32))
   (spu-shared-line ef (spurs-ef-wait cpu ef mask mode)))
 
+(defun spurs-ef-try-wait (ef mask mode)
+  "cellSpursEventFlagTryWait, the flag's line held ([RPCS3] cellSpurs.cpp, facts only)"
+  (declare (type (unsigned-byte 32) ef mask mode))
+  (let ((dir (mem-read 8 (+ ef ef-direction))))
+    (cond
+      ((or (= ef 0) (= mask 0)) cell_spurs_task_error_null_pointer)
+      ((/= (logand ef 127) 0) cell_spurs_task_error_align)
+      ((> mode 1) cell_spurs_task_error_inval)
+      ((not (or (= dir ef-spu2ppu) (= dir ef-any2any))) cell_spurs_task_error_perm)
+      ((or (/= (mem-read 16 (+ ef ef-ppu-wait-mask)) 0) (/= (mem-read 8 (+ ef ef-ppu-pending-recv)) 0))
+       cell_spurs_task_error_busy)
+      (t
+       (let* ((want (mem-read 16 mask)) (events (mem-read 16 (+ ef ef-events))) (got (logand events want)))
+         (cond
+           ((or (= (logand want (lognot got)) 0) (and (= mode 0) (/= got 0)))
+            (when (= (mem-read 8 (+ ef ef-clear-mode)) 0)
+              (mem-write 16 (+ ef ef-events) (logand events (lognot got))))
+            (mem-write 16 mask got)
+            cell_ok)
+           (t cell_spurs_task_error_busy)))))))
+
+(defhle "cellSpurs" "cellSpursEventFlagTryWait" ((ef u32) (mask u32) (mode u32))
+  (spu-shared-line ef (spurs-ef-try-wait ef mask mode)))
+
 (defun spurs-ef-wait (cpu ef mask mode)
   "cellSpursEventFlagWait, the flag's line held"
   (declare (type ppu cpu) (type (unsigned-byte 32) ef mask mode))

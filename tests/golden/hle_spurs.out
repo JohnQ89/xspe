@@ -44,6 +44,9 @@ ok met at once (OR): mask 1, bit 0 cleared
 ok not met: the thread waits to call again, its mask in the flag
 ok the event ends the wait: mask 4, nothing pending; the task's send got CELL_OK
 ok clear bit 1
+ok try-wait not met returns BUSY
+ok try-wait AND partially met returns BUSY
+ok try-wait OR met clears bit 2 and writes mask
 ok detach
 ok PPU2SPU queue
 ok push: entry 0, push pointer and pushes completed 1, the popper signalled

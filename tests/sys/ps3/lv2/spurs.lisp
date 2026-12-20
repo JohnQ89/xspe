@@ -262,6 +262,16 @@
            (list cell_ok 4 0 cell_ok))
     (call cpu sp (nid "cellSpursEventFlagClear") ef 2)
     (check "clear bit 1" (list (r3 cpu) (mem-read 16 (+ ef ef-events))) (list cell_ok 4))
+    (mem-write 16 mask 2)
+    (call cpu sp (nid "cellSpursEventFlagTryWait") ef mask 0)
+    (check "try-wait not met returns BUSY" (r3 cpu) cell_spurs_task_error_busy)
+    (mem-write 16 mask 6)
+    (call cpu sp (nid "cellSpursEventFlagTryWait") ef mask 1)
+    (check "try-wait AND partially met returns BUSY" (r3 cpu) cell_spurs_task_error_busy)
+    (call cpu sp (nid "cellSpursEventFlagTryWait") ef mask 0)
+    (check "try-wait OR met clears bit 2 and writes mask"
+           (list (r3 cpu) (mem-read 16 mask) (mem-read 16 (+ ef ef-events)))
+           (list cell_ok 4 0))
     (call cpu sp (nid "cellSpursEventFlagDetachLv2EventQueue") ef)
     (check "detach" (list (r3 cpu) (hexs (mem-read 8 (+ ef ef-spu-port)))) (list cell_ok "000000FF"))))
 
