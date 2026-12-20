@@ -27,5 +27,7 @@
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp
     #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash
+    ;; spp.lisp
+    #:spp-keys-load
     ;; the options main.lisp declares
-    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros* #:*opt-hdd* #:*opt-hdd-rw* #:*opt-bd*))
+    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros* #:*opt-hdd* #:*opt-hdd-rw* #:*opt-bd* #:*opt-keys*))

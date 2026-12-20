@@ -22,6 +22,7 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `--hdd FILE` | none | the disk on the Southbridge's ATA controller 2, unit 0: its image, read-only, its writes in an overlay |
 | `--hdd-rw` | off | the `--hdd` image is written in place, not its overlay |
 | `--bd FILE` | none | the disc of the BD drive (an ATAPI DVD-ROM drive) on the Southbridge's ATA controller 1, unit 0: an ISO |
+| `--keys FILE` | none: profiles stay encrypted | a keys file (`name = hex`), read in place: `spp_erk` and `spp_riv` decrypt the security profile for spp_verifier (`spp.lisp`) |
 
 | File | What it describes |
 | --- | --- |
@@ -42,6 +43,7 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `spe.lisp` | the SPEs as the PPU sees them: LS, problem state (proxy DMA, mailboxes, run control), privilege areas 1 and 2, the MFC's interrupt packets |
 | `isolate.lisp` | the isolation boundary: lv1ldr's work as LV0 sees it, LV1 placed from `--lv1` |
 | `appldr.lisp` | appldr and the isolated modules it loads (sc_iso, spp_verifier) as LV1's ss_server2 sees them |
+| `spp.lisp` | spp_verifier's decryption of the security profile in place, with `--keys` (spp_erk, spp_riv) |
 | `flash.lisp` | the 16 MiB NOR flash at 0x240_1F00_0000 ([PSDEVFL]): its CFI and autoselect, the image from `--flash` or built from `--ros` |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
 | `cpu.lisp` | the PPU's two threads (model `cellhv`), the bus through translation, the run loop |

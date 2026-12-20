@@ -17,6 +17,7 @@
 (defparameter sys.ps3.hw:*opt-lv1* arg-none)
 (defparameter sys.ps3.hw:*opt-flash* arg-none)
 (defparameter sys.ps3.hw:*opt-ros* arg-none)
+(defparameter sys.ps3.hw:*opt-keys* arg-none)
 (defparameter *frames* 0)
 (defparameter *next-frame* 0)
 
@@ -29,6 +30,7 @@
   (:path "--ros" sys.ps3.hw:*opt-ros* "FILE" "the CORE_OS package's decrypted payload, to build the flash's image when --flash is not given")
   (:path "--hdd" sys.ps3.hw:*opt-hdd* "FILE" "the disk on the Southbridge's ATA controller 2, unit 0: its image, read-only, its writes in an overlay")
   (:flag "--hdd-rw" sys.ps3.hw:*opt-hdd-rw* "the --hdd image is written in place, not its overlay")
+  (:path "--keys" sys.ps3.hw:*opt-keys* "FILE" "a keys file (name = hex), read in place: spp_erk and spp_riv decrypt the security profile for spp_verifier")
   (:path "--bd" sys.ps3.hw:*opt-bd* "FILE" "the disc of the BD drive (an ATAPI DVD-ROM drive) on the Southbridge's ATA controller 1, unit 0: an ISO"))
 
 (defun machine-image-optional-p () t)
@@ -55,6 +57,7 @@
     (declare (type s32 r))
     (unless (= r 0) (return-from machine-boot r)))
   (lv0ldr-handoff)
+  (spp-keys-load (if (/= *opt-keys* arg-none) 1 0))
   (cpu-reset)
   (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
   (say 1 "ps3: lle, LV0 placed; thread 0 at the system reset vector")

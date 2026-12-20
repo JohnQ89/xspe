@@ -155,6 +155,38 @@
   "a SELF header at EA whose application information (at 0x70) names AUTH"
   (phys-write ea 4 #x53434500) (phys-write (+ ea #x28) 8 #x70) (phys-write (+ ea #x70) 8 auth))
 
+;; a profile made here (no firmware): an SCE header of type 4, the metadata info at 0x60, the metadata header,
+;; one section at 0x180 of 32 bytes and its key and IV; the section, the metadata and the info are encrypted as
+;; spp.lisp reads them, with a test key pair. The plain section is the bytes 0x50 to 0x6F.
+(defparameter *test-erk* (loop for i below 32 collect (logand (+ #x11 (* 7 i)) #xFF)))
+(defparameter *test-riv* (loop for i below 16 collect (logand (+ #x21 (* 5 i)) #xFF)))
+
+(defun spp-make (buf)
+  (let ((p (stage-alloc #x200)) (k (stage-alloc 48)))
+    (dotimes (i #x200) (mem-write 8 (+ p i) 0))
+    (mem-write 32 p #x53434500) (mem-write 32 (+ p 4) 2) (mem-write 16 (+ p 10) 4)
+    (mem-write 32 (+ p 12) #x40) (mem-write 64 (+ p 16) #x120) (mem-write 64 (+ p 24) #xE0)
+    ;; the info: key 0xA0.., IV 0xB0.. (their padding zero)
+    (dotimes (i 16) (mem-write 8 (+ p #x60 i) (+ #xA0 i)) (mem-write 8 (+ p #x80 i) (+ #xB0 i)))
+    ;; the metadata header: 1 section, 2 keys; the section: 0x180, 0x20, encrypted 3, keys 0 and 1, not compressed
+    (mem-write 32 (+ p #xA0 12) 1) (mem-write 32 (+ p #xA0 16) 2)
+    (mem-write 64 (+ p #xC0) #x180) (mem-write 64 (+ p #xC8) #x20)
+    (mem-write 32 (+ p #xE0) 3) (mem-write 32 (+ p #xE4) 0) (mem-write 32 (+ p #xE8) 1) (mem-write 32 (+ p #xEC) 1)
+    (dotimes (i 16) (mem-write 8 (+ p #xF0 i) (+ #xC0 i)) (mem-write 8 (+ p #x100 i) (+ #xD0 i)))
+    (dotimes (i 32) (mem-write 8 (+ p #x180 i) (+ #x50 i)))
+    ;; encrypt: the section, then the metadata, then the info
+    (aes-set-key (+ p #xF0) 128) (aes-set-iv (+ p #x100)) (aes-ctr (+ p #x180) #x20)
+    (aes-set-key (+ p #x60) 128) (aes-set-iv (+ p #x80)) (aes-ctr (+ p #xA0) (- #x120 #xA0))
+    (dotimes (i 32) (mem-write 8 (+ k i) (nth i *test-erk*)))
+    (dotimes (i 16) (mem-write 8 (+ k 32 i) (nth i *test-riv*)))
+    (aes-set-key k 256) (aes-set-iv (+ k 32)) (aes-cbc-encrypt (+ p #x60) 64)
+    (dotimes (i #x200) (phys-write (+ buf i) 1 (mem-read 8 (+ p i))))))
+
+(defun spp-test-keys (on)
+  (setq *spp-key* on)
+  (dotimes (i 32) (setf (aref *spp-erk* i) (if (= on 1) (nth i *test-erk*) 0)))
+  (dotimes (i 16) (setf (aref *spp-riv* i) (if (= on 1) (nth i *test-riv*) 0))))
+
 (defun spe-cases ()
   (out "SPU_Mbox_Stat at reset (four free inbound entries)" (phys-read (spe-ps 2 #x4014) 4))
   ;; get: 16 bytes of XDR into the LS; put: back to another place
@@ -307,23 +339,32 @@
          (phys-read (+ buf 12) 4) (phys-read (+ buf 16) 8))
     (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)
     (out "the exit: SPU_Status" (phys-read (spe-ps n #x4024) 4))
-    ;; spp_verifier: loaded, run, and its stop of success (the profile's signature is not checked)
-    (self-at #x210000 +auth-sppver+)
-    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
-    (phys-write (spe-ps n #x401C) 4 3)
-    (phys-read (spe-ps n #x4004) 4) (phys-read (spe-p2 n #x4004) 4)
-    (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)
-    (phys-write (+ +be-base+ (* n #x80000) #x3E818) 8 #x230000)
-    (phys-write (+ +be-base+ (* n #x80000) #x3E820) 8 #x4E0)
-    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 3)
-    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
-    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
-    (out "spp_verifier loaded: SPU_Out_Intr_Mbox, SPU_Status (IS, R)" (phys-read (spe-p2 n #x4004) 4)
-         (phys-read (spe-ps n #x4024) 4))
-    (phys-write (spe-ps n #x401C) 4 1)
-    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
-    (out "spp_verifier run: SPU_Status (stop x'100', IS, P)" (phys-read (spe-ps n #x4024) 4))
-    (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)
+    ;; spp_verifier: loaded, run: the profile decrypted with the key pair, and its stop of success; then without
+    ;; keys: the profile kept, and the stop 0x10
+    (dolist (keys '(1 0))
+      (spp-test-keys keys)
+      (spp-make #x230000)
+      (self-at #x210000 +auth-sppver+)
+      (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+      (phys-write (spe-ps n #x401C) 4 3)
+      (phys-read (spe-ps n #x4004) 4) (phys-read (spe-p2 n #x4004) 4)
+      (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)
+      (phys-write (+ +be-base+ (* n #x80000) #x3E818) 8 #x230000)
+      (phys-write (+ +be-base+ (* n #x80000) #x3E820) 8 #x200)
+      (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 3)
+      (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+      (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+      (out "spp_verifier loaded: SPU_Out_Intr_Mbox, SPU_Status (IS, R)" (phys-read (spe-p2 n #x4004) 4)
+           (phys-read (spe-ps n #x4024) 4))
+      (phys-write (spe-ps n #x401C) 4 1)
+      (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+      (out (if (= keys 1)
+               "spp_verifier run: SPU_Status (stop x'100', IS, P), the section (50.. 6F), the header kept"
+               "spp_verifier without keys: SPU_Status (stop x'10', IS, P), the section (still encrypted), the header")
+           (phys-read (spe-ps n #x4024) 4) (phys-read #x230180 8) (phys-read #x230198 8) (phys-read #x230000 8)
+           (phys-read #x230060 8))
+      (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2))
+    (spp-test-keys 0)
     ;; another module is named and refused: it stays running
     (self-at #x210000 #x1070000025000001)
     (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)

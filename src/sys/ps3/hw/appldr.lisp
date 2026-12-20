@@ -31,9 +31,9 @@
 ;;;; 0x8000CF30) gives it the profile (default.spp) in the buffer and waits
 ;;;; for its stop: its SIGSPUSTOP handler takes code 0x100 as success, 0x10
 ;;;; as the error 17, 0x1005 and 0x1006 as 20, 0x1004 as 27 and any other as
-;;;; 15 (ss_server2 0x8000CCFC). Here the module stops with 0x100: the
-;;;; profile's signature is not checked (it needs the module's keys), which
-;;;; is named.
+;;;; 15 (ss_server2 0x8000CCFC). Here the module decrypts the profile in
+;;;; place with the user's key pair (spp.lisp) and stops with 0x100; the
+;;;; profile's signature is not checked. Without the keys it stops with 0x10.
 ;;;;
 ;;;; sc_iso serves requests. ss_server2's run of a request (ss_server2
 ;;;; 0x80016CEC):
@@ -196,12 +196,21 @@
         (setf (aref *mod-auth* n) 1)
         (if (= (aref *mod-kind* n) 1)
             (isolate-later n 0 2)
-            (progn
-              (say 1 "ps3: spe " (udec n) ": spp_verifier verifies the profile at " (hex (aref *mod-buf* n) 8)
-                   " (" (hex (aref *mod-size* n) 0) " bytes; its signature is not checked)")
-              (isolate-later n +sciso-ok+ 0)))
+            (spp-run n))
         1)
       0))
+
+(defun spp-run (n)
+  "spp_verifier's work on SPE N: the profile in its buffer decrypted (spp.lisp), then its stop; when an
+   address faults, the work waits for MFC_CNTL R"
+  (declare (type u32 n))
+  (setf (aref *mod-step* n) 3)
+  (let ((r (spp-decrypt n (aref *mod-buf* n) (aref *mod-size* n))))
+    (declare (type s32 r))
+    (unless (< r 0)
+      (setf (aref *mod-step* n) 0)
+      (isolate-later n (if (= r 1) +sciso-ok+ +spp-fail+) 0)))
+  nil)
 
 (defun sciso-ready (n)
   "sc_iso on SPE N is loaded and running: its ready message"
@@ -269,5 +278,6 @@
   (let ((step (aref *mod-step* n)))
     (declare (type u32 step))
     (cond ((= step 1) (appldr-load n))
-          ((= step 2) (sciso-request n))))
+          ((= step 2) (sciso-request n))
+          ((= step 3) (spp-run n))))
   nil)
