@@ -4008,6 +4008,42 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 	return 1;
 }
 
+uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
+                                     uint32_t dst_ea, uint32_t dst_len,
+                                     uint32_t aux_ea, uint32_t aux_len,
+                                     const uint8_t *tbl, uint64_t *state)
+{
+	uint8_t *ps, *pd, *pa = NULL;
+	if (!code_base || src_len == 0 || dst_len == 0)
+		return 0;
+	if (src_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(src_ea, src_len))
+		return 0;
+	if (dst_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(dst_ea, dst_len))
+		return 0;
+	ps = CTIL_N(mem_span)(src_ea, src_len);
+	pd = CTIL_N(mem_span)(dst_ea, dst_len);
+	if (!ps || !pd)
+		return 0;
+	if (aux_len != 0) {
+		if (aux_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(aux_ea, aux_len))
+			return 0;
+		pa = CTIL_N(mem_span)(aux_ea, aux_len);
+		if (!pa)
+			return 0;
+	}
+	{
+#if defined(__x86_64__)
+		void (__attribute__((sysv_abi)) *fn)(const uint8_t *, uint8_t *, const uint8_t *, const uint8_t *, uint64_t *);
+#else
+		void (*fn)(const uint8_t *, uint8_t *, const uint8_t *, const uint8_t *, uint64_t *);
+#endif
+		void *cp = code_base + entry;
+		memcpy(&fn, &cp, sizeof fn);
+		fn(ps, pd, pa, tbl, state);
+	}
+	return 1;
+}
+
 #define CODE_LINKS (1u << 22)
 
 struct code_link {

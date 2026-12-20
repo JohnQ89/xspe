@@ -203,6 +203,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/consttab.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/passplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/concplan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/decompplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/streamplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/rtcache.lisp

@@ -1981,6 +1981,15 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 	(void)entry; (void)ea; (void)blocks; (void)rk; (void)iv;
 	return 0;
 }
+uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
+                                     uint32_t dst_ea, uint32_t dst_len,
+                                     uint32_t aux_ea, uint32_t aux_len,
+                                     const uint8_t *tbl, uint64_t *state)
+{
+	(void)entry; (void)src_ea; (void)src_len; (void)dst_ea; (void)dst_len;
+	(void)aux_ea; (void)aux_len; (void)tbl; (void)state;
+	return 0;
+}
 
 /* ---- links between blocks (src/rec/hosts.lisp, emit.lisp's rec-emit-link): a block's normal
  * exit jumps through its cell straight to the next block's entry when the cell names it, the

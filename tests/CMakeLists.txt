@@ -971,6 +971,15 @@ xspe_eval_test(core_crchw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/crchw.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/crchw.lisp
     ${xspe_tests}/core/crchw.lisp)
+# native SIMD LZ4 & Inflate decompression kernels emitted from core:decomp-plan (src/core/decompplan.lisp +
+# src/isa/{x86,a64}/decomphw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4, :skl, :core2, :legacy)
+# and A64 kernels (:a78c TBL AdvSIMD) executed live on xspe's A64 interpreter with canary and corrupt checks
+xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/decomphw.lisp
+    ${xspe_tests}/core/decomphw.lisp)
 # native SHA-256 and SHA-1 kernels emitted from core:sha256-block-plan / sha1-block-plan
 # (src/core/crypto/shaplan.lisp + src/isa/{x86,a64}/shahw.lisp): x86-64 bytes decoded end-to-end by
 # x86-decode (:znver4, :skl/:core2 fallback), and A64 kernels executed on xspe's own A64 interpreter

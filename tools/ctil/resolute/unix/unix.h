@@ -221,6 +221,10 @@ uint32_t CTIL_N(host_code_epoch_grv)(void);
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_epoch_kern)(void);
 uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv);
+uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
+                                     uint32_t dst_ea, uint32_t dst_len,
+                                     uint32_t aux_ea, uint32_t aux_len,
+                                     const uint8_t *tbl, uint64_t *state);
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell);
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len);
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left);

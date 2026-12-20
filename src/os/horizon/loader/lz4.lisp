@@ -39,6 +39,12 @@
        (declare (type u32 src size) (type ,dst-type dst max))
        (let ((in 0) (out 0) (bad 0))
          (declare (type u32 in) (type ,dst-type out) (type u8 bad))
+         ,@(when flat-p
+             `((when (= (lib:decomp-lz4-hw-run src size dst max) 1)
+                 (if (/= (aref lib:*decomp-hw-state* 4) 0)
+                     (setq bad 1)
+                     (setq in (wrap 32 (aref lib:*decomp-hw-state* 2))
+                           out (wrap 32 (aref lib:*decomp-hw-state* 3)))))))
          (loop
            (when (or (>= in size) (= bad 1)) (return))
            (let* ((token (mem-read 8 ,(u+ 'src 'in)))

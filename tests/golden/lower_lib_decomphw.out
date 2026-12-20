@@ -1,0 +1,8 @@
+Native SIMD LZ4 & Inflate kernels active: ok
+LZ4 offsets 1..64 + long lit/match + canary: ok
+LZ4 corrupt-stream refusals: ok
+Inflate offsets 1..64 + lengths 3..258 + canary: ok
+Inflate corrupt-stream refusals: ok
+Multi-MiB (1 MiB) zlib round-trip + canary: ok
+Dynamic capability probe: ok
+ALL LOWERED DECOMPHW CHECKS PASSED

@@ -36,7 +36,7 @@
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:media-pixel-rgb #:media-pixel-grey #:host-media-components #:host-media-color #:media-color-other
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
-    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-file-exec-p #:host-exec-run #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
+    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-code-run-spans #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-file-exec-p #:host-exec-run #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
@@ -80,6 +80,12 @@
     #:adler32-update #:adler32-update-sw #:adler-hw-probe-caps #:adler-hw-dynamic-ok-p
     #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*
     #:*adler32-hw-req* #:*adler32-hw-width* #:*adler32-hw-pad* #:*adler32-hw-len* #:*adler32-hw-rk*
+    ;; SIMD Decompression (decomphw.lisp)
+    #:decomp-hw-probe-caps #:decomp-hw-dynamic-ok-p #:decomp-lz4-hw-run #:decomp-inf-hw-commit
+    #:*decomp-hw-static* #:*decomp-hw-kind* #:*decomp-hw-caps-probed* #:*decomp-hw-caps*
+    #:*decomp-lz4-hw-req* #:*decomp-lz4-hw-pad* #:*decomp-lz4-hw-len*
+    #:*decomp-inf-hw-req* #:*decomp-inf-hw-pad* #:*decomp-inf-hw-len*
+    #:*decomp-lz4-tbl* #:*decomp-inf-tbl* #:*decomp-hw-state*
     ;; Stitched AES-GCM (core/crypto/aes-gcm.lisp)
     #:aes-gcm-encrypt #:aes-gcm-decrypt #:aes-gcm-encrypt-sw #:aes-gcm-decrypt-sw
     #:gcm-hw-probe-caps #:gcm-hw-dynamic-ok-p

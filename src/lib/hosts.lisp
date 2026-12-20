@@ -257,6 +257,21 @@
                             (iv (simple-array u8 (16)))) u32
   (progn entry ea blocks rk iv 0))
 
+;; run a committed native kernel on up to 3 contiguous guest-memory spans:
+;;   src [src-ea, src-ea + src-len), dst [dst-ea, dst-ea + dst-len),
+;;   and optional aux [aux-ea, aux-ea + aux-len) (skipped when aux-len = 0),
+;; with an 8192-byte read-only table TBL and 16 x u64 STATE array.
+;; ABI: void fn(const uint8_t *src, uint8_t *dst, const uint8_t *aux,
+;;              const uint8_t *tbl, uint64_t *state)
+;; -> 1 if spans were contiguous and fn ran, 0 to fall back to pure Lisp.
+(defhost host-code-run-spans ((entry u32)
+                              (src-ea u32) (src-len u32)
+                              (dst-ea u32) (dst-len u32)
+                              (aux-ea u32) (aux-len u32)
+                              (tbl (simple-array u8 (8192)))
+                              (state (simple-array u64 (16)))) u32
+  (progn entry src-ea src-len dst-ea dst-len aux-ea aux-len tbl state 0))
+
 ;; startup-cached crypto feature bitmask for KIND (1 x86-64, 2 AArch64), probed once at startup
 ;; in tools/ctil/resolute/common/cpuidrt.h; 0 in reference Lisp
 (defhost host-crypto-mask ((kind u32)) u64

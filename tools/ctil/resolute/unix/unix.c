@@ -5225,6 +5225,38 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 	return 1;
 }
 
+uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
+                                     uint32_t dst_ea, uint32_t dst_len,
+                                     uint32_t aux_ea, uint32_t aux_len,
+                                     const uint8_t *tbl, uint64_t *state)
+{
+	uint8_t *ps, *pd, *pa = NULL;
+	if (!code_base || src_len == 0 || dst_len == 0)
+		return 0;
+	if (src_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(src_ea, src_len))
+		return 0;
+	if (dst_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(dst_ea, dst_len))
+		return 0;
+	ps = CTIL_N(mem_span)(src_ea, src_len);
+	pd = CTIL_N(mem_span)(dst_ea, dst_len);
+	if (!ps || !pd)
+		return 0;
+	if (aux_len != 0) {
+		if (aux_len - 1u > CTIL_MEM_TOP || !CTIL_MEM_FITS(aux_ea, aux_len))
+			return 0;
+		pa = CTIL_N(mem_span)(aux_ea, aux_len);
+		if (!pa)
+			return 0;
+	}
+	{
+		void (*fn)(const uint8_t *, uint8_t *, const uint8_t *, const uint8_t *, uint64_t *);
+		void *cp = code_base + entry;
+		memcpy(&fn, &cp, sizeof fn);
+		fn(ps, pd, pa, tbl, state);
+	}
+	return 1;
+}
+
 /* ---- links between blocks (src/rec/hosts.lisp): a block's normal exit jumps through its cell
  * straight to the next block's entry when the cell names it, the guest's pc is the cell's and
  * what is left of the budget covers the block; the chain record keeps the instructions run so

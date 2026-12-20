@@ -1,0 +1,12 @@
+x86 :ZNVER4 LZ4: pad=0 req=3 bytes=763 insns=190 ok
+x86 :ZNVER4 INF: pad=0 req=7 bytes=1186 insns=311 ok
+x86 :SKL LZ4: pad=2 req=3 bytes=763 insns=190 ok
+x86 :SKL INF: pad=2 req=7 bytes=1188 insns=313 ok
+x86 :CORE2 LZ4: pad=0 req=1 bytes=683 insns=171 ok
+x86 :CORE2 INF: pad=0 req=1 bytes=1108 insns=303 ok
+x86 :znver4 :legacy LZ4: pad=0 req=1 bytes=683 insns=171 ok
+x86 :znver4 :legacy INF: pad=0 req=5 bytes=1091 insns=290 ok
+a64 :A78C LZ4: pad=0 req=0 bytes=584 exec+canary ok
+a64 :A78C INF: pad=0 req=0 bytes=992 exec+canary ok
+ALL DECOMPHW PLANNER & EMITTER CHECKS PASSED
+[exit 0]
