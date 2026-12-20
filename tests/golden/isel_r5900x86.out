@@ -633,11 +633,10 @@ swc1 register: proved
 sq address: proved
 sq register: proved
 r5900 -> x86-64, stores: 12 coverings, 12 proved, 0 refuted, 0 unknown, 0 unsupported
-r5900 -> x86-64: 235 of 418 instructions with a proved plan (371 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 177 refused
+r5900 -> x86-64: 242 of 418 instructions with a proved plan (378 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 170 refused
   72 no case: a write it cannot take: (:EFFECT ISA.MIPS::VU0-SET-MAC): vadd vaddi vaddq vaddx vaddy vaddz vaddw vadda vaddai vaddaq vaddax vadday vaddaz vaddaw vsub vsubi vsubq vsubx vsuby vsubz vsubw vsuba vsubai vsubaq vsubax vsubay vsubaz vsubaw vmul vmuli vmulq vmulx vmuly vmulz vmulw vmula vmulai vmulaq vmulax vmulay vmulaz vmulaw vmadd vmaddi vmaddq vmaddx vmaddy vmaddz vmaddw vmadda vmaddai vmaddaq vmaddax vmadday vmaddaz vmaddaw vmsub vmsubi vmsubq vmsubx vmsuby vmsubz vmsubw vmsuba vmsubai vmsubaq vmsubax vmsubay vmsubaz vmsubaw vopmula.xyz vopmsub.xyz
   17 no case: a write it cannot take: (:EFFECT ISA.MIPS::EE-FCR31): add.s sub.s mul.s div.s sqrt.s rsqrt.s abs.s neg.s adda.s suba.s mula.s madd.s msub.s madda.s msuba.s max.s min.s
   8 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc1 viswr.x viswr.y viswr.z viswr.w
-  7 not proved: unknown: div divu div1 divu1 pdivw pdivuw pdivbw
   6 no case: a write it cannot take: (:EFFECT ISA.MIPS::EE-FMIN): vmini vminii vminix vminiy vminiz vminiw
   6 no case: a write it cannot take: (:EFFECT ISA.MIPS::EE-FMAX): vmax vmaxi vmaxx vmaxy vmaxz vmaxw
   5 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lwl lwr lwc1 vlqi vlqd
