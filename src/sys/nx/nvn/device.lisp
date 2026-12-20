@@ -65,11 +65,11 @@
   (nr32 (+ dev +dev-depth-mode+)))
 
 (defun nvn-device-info-value (what)
-  "standard GM20B NVN_DEVICE_INFO_* value (NVN 55.8, ScarletNX nvn_object.c [SCARLETNX])"
+  "standard GM20B NVN_DEVICE_INFO_* value (NVN 55.17, ScarletNX nvn_object.c [SCARLETNX])"
   (declare (type (unsigned-byte 32) what))
   (case what
     (#x00 55)         ; API_MAJOR_VERSION
-    (#x01 8)          ; API_MINOR_VERSION
+    (#x01 17)         ; API_MINOR_VERSION
     (#x02 14)         ; UNIFORM_BUFFER_BINDINGS_PER_STAGE
     (#x03 #x10000)    ; MAX_UNIFORM_BUFFER_SIZE
     (#x04 #x100)      ; UNIFORM_BUFFER_ALIGNMENT

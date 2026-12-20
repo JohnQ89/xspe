@@ -118,8 +118,10 @@
 (defparameter *sm53-modifier-sets*
   '((neg-b sat) (neg-c sat) (neg-a sat) (abs-a sat) (abs-b sat)
     (neg-b ftz) (neg-a ftz) (abs-a ftz) (abs-b ftz) (ftz half) (ftz abs-b neg-b) (sat ftz)
+    (neg-a sat ftz) (neg-b sat ftz)
     (neg-a neg-b ftz) (ftz int-rnd) (int-rnd sat) (neg-b int-rnd) (abs-b int-rnd)
     (fmz sat) (fmz neg-b) (fmz neg-c) (abs-a neg-b) (neg-b neg-c)
+    (ftz bf) (ftz bf neg-a) (ftz bf neg-b)
     (fp32 rd2)
     (aoffi ms) (lod aoffi) (lod array) (aoffi dc) (lod aoffi dc)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)

@@ -302,7 +302,7 @@ shf-lr [0] when 2 guards verified 8/8
 shf-li [5008] (:GPR ISA.NVSASS::RD): 12 steps when 4 guards verified 8/8
 shf-li [5008] (:GPR ISA.NVSASS::RD): 12 steps when 3 guards verified 8/8
 shf-li [0] when 2 guards verified 8/8
-shf-rr [23312] (:GPR ISA.NVSASS::RD): 76 steps when 4 guards verified 8/8
+shf-rr [23312] (:GPR ISA.NVSASS::RD): 83 steps when 5 guards verified 8/8
 shf-rr [22912] (:GPR ISA.NVSASS::RD): 81 steps when 5 guards verified 8/8
 shf-rr [0] when 2 guards verified 8/8
 shf-ri [5008] (:GPR ISA.NVSASS::RD): 20 steps when 7 guards verified 8/8
@@ -369,16 +369,16 @@ ldg [161709] (:GPR ISA.NVSASS::RD): 12 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 3)
 ldg [0] when 1 guards verified 8/8
 stg [49229] (:STORE): 4 steps when 6 guards verified 8/8
 stg [49229] (:STORE): 4 steps when 7 guards verified 8/8
-pset [13937] (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
-pset [54756] (:SLOT CC 4): 1783 steps (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
-pset [13937] (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
+pset [13937] (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
+pset [54756] (:SLOT CC 4): 1787 steps (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
+pset [13937] (:GPR ISA.NVSASS::RD): 659 steps when 3 guards verified 8/8
 pset [0] when 2 guards verified 8/8
-psetp [27032] (:SLOT PR 8): 1899 steps verified 8/8
-cset [14937] (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
-cset [57756] (:SLOT CC 4): 1532 steps (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
-cset [14937] (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
+psetp [27032] (:SLOT PR 8): 1902 steps verified 8/8
+cset [14937] (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
+cset [57756] (:SLOT CC 4): 1528 steps (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
+cset [14937] (:GPR ISA.NVSASS::RD): 668 steps when 4 guards verified 8/8
 cset [0] when 3 guards verified 8/8
-csetp [29032] (:SLOT PR 8): 1944 steps when 1 guards verified 8/8
+csetp [29032] (:SLOT PR 8): 1936 steps when 1 guards verified 8/8
 p2r-r [13012] (:GPR ISA.NVSASS::RD): 10 steps when 2 guards verified 8/8
 p2r-r [12012] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 p2r-r [0] when 1 guards verified 8/8
@@ -794,57 +794,57 @@ fmul32i: 3 plans, verified 24/24
 ffma-r: 1 plans, verified 8/8
 fmnmx-r: 14 plans, verified 112/112
 fsetp-r: 13 plans, verified 104/104
-fset-r: 16 plans, verified 128/128
+fset-r: 19 plans, verified 152/152
 mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 11 plans, verified 88/88
-:spv-float proofs: proved 94, unsupported 0, not proved 50
+:spv-float proofs: proved 96, unsupported 0, not proved 51
 :spv-float no plan: ffma-r mufu
 == :spv-float-flush
-fadd-r: 8 plans, verified 64/64
-fadd-c: 8 plans, verified 64/64
-fadd-i: 9 plans, verified 72/72
+fadd-r: 10 plans, verified 80/80
+fadd-c: 10 plans, verified 80/80
+fadd-i: 11 plans, verified 88/88
 fadd32i: 8 plans, verified 64/64
-fmul-r: 5 plans, verified 39/39
+fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
 ffma-r: 1 plans, verified 8/8
 fmnmx-r: 7 plans, verified 56/56
 fsetp-r: 15 plans, verified 120/120
-fset-r: 18 plans, verified 144/144
+fset-r: 23 plans, verified 184/184
 mufu: 1 plans, verified 8/8
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 11 plans, verified 88/88
-:spv-float-flush proofs: proved 94, unsupported 0, not proved 9
+:spv-float-flush proofs: proved 105, unsupported 0, not proved 9
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
-fadd-r: 19 plans, verified 152/152
+fadd-r: 19 plans, verified 151/152
 fadd-c: 19 plans, verified 151/152
-fadd-i: 19 plans, verified 151/152
+fadd-i: 19 plans, verified 150/152
 fadd32i: 14 plans, verified 112/112
 fmul-r: 5 plans, verified 40/40
-fmul32i: 3 plans, verified 23/24
-ffma-r: 8 plans, verified 64/64
+fmul32i: 3 plans, verified 24/24
+ffma-r: 8 plans, verified 62/64
 fmnmx-r: 14 plans, verified 112/112
 fsetp-r: 13 plans, verified 104/104
-fset-r: 16 plans, verified 128/128
+fset-r: 19 plans, verified 152/152
 mufu: 7 plans, verified 53/56
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 11 plans, verified 88/88
-:spv-float-any proofs: proved 52, unsupported 6, not proved 99
+:spv-float-any proofs: proved 54, unsupported 6, not proved 100
 :spv-float-any no plan:
 fadd-r's plan: proved
 fadd-r's plan with rm for rp: not proved
 rro-r's plan: proved
 rro-r's plan for |b|: refuted
 array tiles: (:array isa.nvsass:*sm53-cb*)
-ldc [449687] the array's tile verified 8/8
-ldc [464797] the array's tile verified 8/8
+ldc [20251] the array's tile verified 8/8
+ldc [35361] the array's tile verified 8/8
 ldc [0] static index verified 8/8
 ldc: proved
 ldc/2: proved
@@ -856,7 +856,7 @@ ffma-rc neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verif
 ffma-rc neg-c=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 ffma-r neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 fadd-r neg-b=1 ftz=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unknown
-fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 3; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown
 f2f-r ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 4; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 5; verified 8/8, unknown; verified 8/8, unknown; verified 8/8, unsupported; verified 8/8, unknown; verified 8/8, unknown

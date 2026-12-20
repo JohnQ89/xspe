@@ -29,6 +29,9 @@ hle bfi-r: ok 1 why 0
 hle i2f-r rm+signed: ok 1 why 0
 hle dadd-r rm: ok 1 why 0
 hle fadd-r neg-a+sat: ok 1 why 0
+hle fadd-r neg-a+sat+ftz: ok 1 why 0
+hle fset-r ftz+bf: ok 1 why 0
+hle fset-r ftz+bf+neg-a: ok 1 why 0
 hle ffma32i neg-a+sat: ok 1 why 0
 hle f2f-r f16+sat: ok 1 why 0
 hle f2f-r f16->f16+sat: ok 1 why 0

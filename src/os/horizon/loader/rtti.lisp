@@ -29,7 +29,7 @@
 (defmacro nx-rtti-read (n a) (ecase n (1 `(wr8 ,a)) (2 `(wr16 ,a)) (4 `(wr32 ,a)) (8 `(wr64 ,a))))
 (defmacro nx-rtti-byte (a) `(wr8 ,a))
 
-(define-rtti nx-rtti :abi aapcs64 :read nx-rtti-read)
+(define-rtti nx-rtti :abi aapcs64 :read nx-rtti-read :classes 16384 :vtables 32768 :bases 32768)
 (define-rtti-symbols nx-vtsym :rtti nx-rtti :abi aapcs64 :byte nx-rtti-byte :digits 10 :modules +max-modules+)
 
 (defun program-rtti-symbols (m v)

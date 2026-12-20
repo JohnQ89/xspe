@@ -179,13 +179,15 @@
     (hk/nnfs-close-cache-storage-list *cpu* ch))
   (hk/nnfs-unmount *cpu* p0)
 
-  ;; 4. RomFS mount, read, directory iteration, write refusal, unmount
+  ;; 4. RomFS mount (cached in guest buffer), read, directory iteration, write refusal, unmount
+  (dotimes (i 512) (ww8 (+ cache i) 0))
   (ww64 out 0)
   (let ((rq (hk/nnfs-query-mount-rom-cache-size *cpu* out))
         (csz (wr64 out))
         (rm (hk/nnfs-mount-rom *cpu* (progn (put-cstr p0 "rom") p0) cache (wr64 out))))
-    (format t "rom q=(~X ~D) mnt=~X is=~D~%"
-            rq csz rm (hk/nnfs-is-mounted *cpu* p0)))
+    (let ((nz (loop for i below (min csz 512) count (/= (wr8 (+ cache i)) 0))))
+      (format t "rom q=(~X ~D) mnt=~X is=~D cached=~D~%"
+              rq csz rm (hk/nnfs-is-mounted *cpu* p0) (if (> nz 0) 1 0))))
   (ww32 out 99)
   (let ((r1 (hk/nnfs-get-entry-type *cpu* out (progn (put-cstr p0 "rom:/hello.txt") p0)))
         (t1 (wr32 out)))
@@ -224,4 +226,17 @@
         (format t "  [~D] ~S type=~D size=~D~%" i (get-cstr e) (wr8 (+ e #x304)) (wr64 (+ e #x308)))))
     (hk/nnfs-close-directory *cpu* d))
   (hk/nnfs-unmount *cpu* (progn (put-cstr p0 "rom") p0))
-  (format t "rom unmounted=~D~%" (hk/nnfs-is-mounted *cpu* p0)))
+  (format t "rom unmounted=~D~%" (hk/nnfs-is-mounted *cpu* p0))
+
+  ;; 5. RomFS uncached mount (cache=0, size=0): hash-table lookup directly from RomFS backing store
+  (format t "rom2 mnt=~X~%" (hk/nnfs-mount-rom *cpu* (progn (put-cstr p0 "rom2") p0) 0 0))
+  (ww32 out 99)
+  (let ((r1 (hk/nnfs-get-entry-type *cpu* out (progn (put-cstr p0 "rom2:/hello.txt") p0)))
+        (t1 (wr32 out)))
+    (ww32 out 99)
+    (let ((r2 (hk/nnfs-get-entry-type *cpu* out (progn (put-cstr p1 "rom2:/sub/one.bin") p1)))
+          (t2 (wr32 out))
+          (r3 (hk/nnfs-get-entry-type *cpu* out (progn (put-cstr p1 "rom2:/missing") p1))))
+      (format t "rom2 types hello=(~X ~D) one=(~X ~D) miss=~X~%" r1 t1 r2 t2 r3)))
+  (hk/nnfs-unmount *cpu* (progn (put-cstr p0 "rom2") p0))
+  (format t "rom2 unmounted=~D~%" (hk/nnfs-is-mounted *cpu* p0)))
