@@ -719,6 +719,16 @@ const char *fe_mode_relaxations(const char *m)
 	return p ? p->relaxations : "";
 }
 
+const char *fe_cc_words(int cc)
+{
+	return cc == CC_SYS ? "System cc" : cc == CC_XCC ? "xcc" : "Auto";
+}
+
+const char *fe_cc_key(int cc)
+{
+	return cc == CC_SYS ? "cc" : cc == CC_XCC ? "xcc" : NULL;
+}
+
 /* a GPU back end (XSPE_GPU, src/files.cmake's doc) in plain words */
 const char *fe_gpu_words(const char *v)
 {
@@ -1196,11 +1206,12 @@ static void fe_conf_load(Fe *a)
 	const char *g = fe_conf_get(a, "games");
 	if (!a->ngdir && g)
 		fe_gdir_push(a, g);
-	/* the build's settings that a front end keeps: jobs=N, vk=device */
-	const char *j = fe_conf_get(a, "jobs"), *vk = fe_conf_get(a, "vk");
+	/* the build's settings that a front end keeps: jobs=N, vk=device, cc=cc|xcc */
+	const char *j = fe_conf_get(a, "jobs"), *vk = fe_conf_get(a, "vk"), *cc = fe_conf_get(a, "cc");
 	if (j && atoi(j) >= 1 && atoi(j) <= 256)
 		a->jobs = atoi(j);
 	a->vkdev = vk && !strcmp(vk, "device");
+	a->cc = (cc && !strcmp(cc, "cc")) ? CC_SYS : (cc && !strcmp(cc, "xcc")) ? CC_XCC : CC_AUTO;
 	/* the branch of the sources: a name that is no branch's is said, and main taken */
 	const char *br = fe_conf_get(a, "sync.branch");
 	if (br && xspe_sync_branch_ok(br)) {
@@ -1234,14 +1245,37 @@ void fe_build_start(Fe *a)
 	if (a->logf)
 		fclose(a->logf);
 	a->logf = fopen(logp, "w");
-	char key[64], gpu[48];
+	char key[64], gpu[48], ccdef[32] = "";
 	snprintf(key, sizeof key, "gpu.%s", m->name);
 	const char *g = fe_conf_get(a, key);
 	snprintf(gpu, sizeof gpu, "XSPE_GPUS=%s", g ? g : "");
+	if (fe_cc_key(a->cc))
+		snprintf(ccdef, sizeof ccdef, "CMAKE_C_COMPILER=%s", fe_cc_key(a->cc));
 	/* the GPU back end: the CMake files' default (XSPE_GPUS=auto) unless More chose another, alone (-D, as
-	   cmake -D) */
-	char *argv[] = {a->self, "--build", m->name, a->bmode, "--src", a->src, "--out", a->bout, "--jobs", jobs,
-			"--vk-limits", a->vkdev ? "device" : "spec", g ? "-D" : NULL, gpu, NULL};
+	   cmake -D); the C compiler when Settings chose System cc or xcc */
+	char *argv[20];
+	int na = 0;
+	argv[na++] = a->self;
+	argv[na++] = "--build";
+	argv[na++] = m->name;
+	argv[na++] = a->bmode;
+	argv[na++] = "--src";
+	argv[na++] = a->src;
+	argv[na++] = "--out";
+	argv[na++] = a->bout;
+	argv[na++] = "--jobs";
+	argv[na++] = jobs;
+	argv[na++] = "--vk-limits";
+	argv[na++] = a->vkdev ? "device" : "spec";
+	if (g) {
+		argv[na++] = "-D";
+		argv[na++] = gpu;
+	}
+	if (ccdef[0]) {
+		argv[na++] = "-D";
+		argv[na++] = ccdef;
+	}
+	argv[na] = NULL;
 	char cmd[PATH_MAX * 4];
 	size_t k = 0;
 	for (int i = 0; argv[i]; i++)
@@ -1480,12 +1514,14 @@ void fe_opts_request(Fe *a)
 {
 	if (a->cur < 0 || a->machs[a->cur].refused[0])
 		return;
-	char key[48], gk[64], gd[48] = "";
+	char key[48], gk[64], gd[48] = "", ccdef[32] = "";
 	snprintf(gk, sizeof gk, "gpu.%s", a->machs[a->cur].name);
 	const char *g = fe_conf_get(a, gk);
 	if (g)
 		snprintf(gd, sizeof gd, "XSPE_GPUS=%s", g);
-	snprintf(key, sizeof key, "%s %s %s", a->machs[a->cur].name, fe_cur_mode(a), g ? g : "");
+	if (fe_cc_key(a->cc))
+		snprintf(ccdef, sizeof ccdef, "CMAKE_C_COMPILER=%s", fe_cc_key(a->cc));
+	snprintf(key, sizeof key, "%s %s %d %s", a->machs[a->cur].name, fe_cur_mode(a), a->cc, g ? g : "");
 	if (!strcmp(key, a->optkey))
 		return;
 	fe_child_stop(&a->o);
@@ -1496,9 +1532,28 @@ void fe_opts_request(Fe *a)
 	char out[PATH_MAX];
 	snprintf(out, sizeof out, "%s/xspe-%s-%ld-options", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", a->prog,
 		 (long)getpid());
-	/* the GPU chosen: the switches (@features) are those of the build that Make it starts */
-	char *argv[] = {a->self, "--options", a->machs[a->cur].name, (char *)fe_cur_mode(a), "--format", "panel",
-			"--src", a->src, "--out", out, g ? "-D" : NULL, gd, NULL};
+	/* the GPU chosen and C compiler preference: the switches (@features) are those of the build that Make it starts */
+	char *argv[18];
+	int na = 0;
+	argv[na++] = a->self;
+	argv[na++] = "--options";
+	argv[na++] = a->machs[a->cur].name;
+	argv[na++] = (char *)fe_cur_mode(a);
+	argv[na++] = "--format";
+	argv[na++] = "panel";
+	argv[na++] = "--src";
+	argv[na++] = a->src;
+	argv[na++] = "--out";
+	argv[na++] = out;
+	if (g) {
+		argv[na++] = "-D";
+		argv[na++] = gd;
+	}
+	if (ccdef[0]) {
+		argv[na++] = "-D";
+		argv[na++] = ccdef;
+	}
+	argv[na] = NULL;
 	a->o.fd = spawn_piped(argv, &a->o.pid, a->oerr, sizeof a->oerr);
 	a->o.npart = 0;
 	a->ostate = a->o.fd < 0 ? 3 : 1;

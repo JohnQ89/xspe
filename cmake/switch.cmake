@@ -614,6 +614,12 @@ if(NOT xspe_have_sdl3)
     set(XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_sdl3 OFF)
     set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_sdl3 "SDL 3 (XSPE_WITH_SDL3, SDL3/SDL.h)")
 endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    foreach(xspe_ah sdl3 alsa pulse pipewire)
+        set(XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${xspe_ah} OFF)
+        set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_${xspe_ah} "a system audio library (not available with xcc; use tinyalsa, oss, or none)")
+    endforeach()
+endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage on CI/non-native builds, falling back to none;
 # pcm stays as an alias (on DOS it is the concrete runtime-detected Sound Blaster / GUS host).
 if(XSPE_PLATFORM STREQUAL "dos")
@@ -730,22 +736,32 @@ if(DEFINED CACHE{XSPE_WITH_FFMPEG})
     unset(XSPE_WITH_FFMPEG CACHE)
 endif()
 # FFmpeg is built from source for the machine the build runs on (cmake/ffmpeg.cmake): not on a cross build, an
-# IA-32 host (no 32-bit FFmpeg there), MS-DOS, Android, or without sh and make.
+# IA-32 host (no 32-bit FFmpeg there), MS-DOS, Android, with xcc (no system C library), or without sh and make.
 find_program(XSPE_FFMPEG_SH NAMES sh bash)
 find_program(XSPE_FFMPEG_MAKE NAMES gmake make)
 mark_as_advanced(XSPE_FFMPEG_SH XSPE_FFMPEG_MAKE)
-if(CMAKE_CROSSCOMPILING OR XSPE_HOST STREQUAL "i386" OR NOT XSPE_PLATFORM STREQUAL "unix")
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_ffmpeg OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_ffmpeg "a system C library (not available with xcc; use none or i915)")
+elseif(CMAKE_CROSSCOMPILING OR XSPE_HOST STREQUAL "i386" OR NOT XSPE_PLATFORM STREQUAL "unix")
     set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_ffmpeg OFF)
     set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_ffmpeg "a native non-i386 unix build")
 elseif(NOT XSPE_FFMPEG_SH OR NOT XSPE_FFMPEG_MAKE)
     set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_ffmpeg OFF)
     set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_ffmpeg "a POSIX shell (sh) and GNU make (gmake/make)")
 endif()
+# auto: native HW MGFX (i915 when building for an i915 GPU) -> none; ffmpeg is kept strictly as explicit
+# opt-in (-DXSPE_MEDIA_HOST=ffmpeg) for performance/oracle comparisons and is never selected by default.
+if(XSPE_GPU STREQUAL "i915" AND XSPE_PLATFORM STREQUAL "unix")
+    set(xspe_media_auto =i915,none)
+else()
+    set(xspe_media_auto =none)
+endif()
 xspe_host_option(XSPE_MEDIA_HOST auto
-    "the media host (the default: auto, ffmpeg where it builds, else none)"
+    "the media host (the default: auto, native HW MGFX where available else none, ffmpeg is explicit opt-in)"
     ROWS
-    "auto|=ffmpeg,none|the platform's best media host that builds (ffmpeg where it builds, else none)"
-    "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake)"
+    "auto|${xspe_media_auto}|the platform's native media host (i915 when building for an i915 GPU, else none, never ffmpeg)"
+    "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake, explicit opt-in for oracle/benchmarking)"
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
     "none|unix,dos,android,win32|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
@@ -1023,6 +1039,12 @@ endif()
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_sdl3 ${xspe_have_sdl3})
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xcb ${xspe_have_xcb})
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xlib ${xspe_have_xlib})
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    foreach(xspe_wh sdl3 x11_xcb x11_xlib)
+        set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
+        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, wayland_raw, wayland_lease, or none)")
+    endforeach()
+endif()
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw ${xspe_have_xraw})
 # wayland_raw needs no library either: a Unix socket with SCM_RIGHTS, a memfd (or a POSIX shared memory object)
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw ${xspe_have_xraw})
@@ -1189,8 +1211,11 @@ endif()
 # indirection. Adding a back end is one row here and its file in kit.cmake. It follows the window host: the X11
 # back ends read the window's own connection (x11_raw's one pump; XCB's for x11_xinput and x11_core, Xlib's through
 # XGetXCBConnection), so each is available only with its window back end, and the default is the window's family.
-if(NOT xspe_have_sdl3)
+if(NOT xspe_have_sdl3 OR CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
     set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_sdl3 OFF)
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+        set(XSPE_HOST_WHY_XSPE_INPUT_HOST_sdl3 "a system input library (not available with xcc; use evdev, x11_raw, or none)")
+    endif()
 endif()
 set(xspe_x11raw_win OFF)
 set(xspe_x11xcb_win OFF)

@@ -495,7 +495,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     # a cc build with tools/xcc, where tools/cbcaot builds: the kit's twin beside it, kit.c by xcc (below)
     set(kit_twin OFF)
-    if(XSPE_KIT_CC STREQUAL "cc" AND XSPE_BUILD_XCC AND xspe_kit_cc_aot_here)
+    if(XSPE_KIT_CC STREQUAL "cc" AND XSPE_BUILD_XCC AND xspe_kit_cc_aot_here AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
         set(kit_twin ON)
     endif()
     if(XSPE_KIT_CC STREQUAL "xcc" OR kit_twin)

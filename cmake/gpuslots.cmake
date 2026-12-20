@@ -63,7 +63,10 @@ if(XSPE_GPUS STREQUAL "auto")
                 endif()
             endif()
             set(xspe_gs_have_vk OFF)
-            if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND (NOT DEFINED CACHE{XSPE_WITH_VULKAN} OR "$CACHE{XSPE_WITH_VULKAN}"))
+            if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB
+                    AND (NOT DEFINED CACHE{XSPE_WITH_VULKAN} OR "$CACHE{XSPE_WITH_VULKAN}")
+                    AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC"
+                    AND NOT XSPE_KIT_CC STREQUAL "xcc")
                 set(xspe_gs_have_vk ON)
             endif()
         endif()

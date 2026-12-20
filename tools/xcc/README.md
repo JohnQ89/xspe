@@ -1,8 +1,8 @@
 # xcc
 
 C source to the C bitcode of `src/isa/cbc`. It lets a test build its program
-with no toolchain for the guest. It is not in a default build: configure with
-`-DXSPE_BUILD_XCC=ON`. The binary is `xcc`.
+with no toolchain for the guest. Built by default on native hosts
+(`-DXSPE_BUILD_XCC=ON`; `-DXSPE_BUILD_XCC=OFF` skips it). The binary is `xcc`.
 
 ```
 xcc [-t TARGET] --tree FILE.c    the tree, a node a line, no handles

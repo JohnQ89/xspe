@@ -70,7 +70,7 @@ typedef struct {
 /* what an item or a row does */
 enum {
 	A_NONE, A_PICK_GAMES, A_GAME, A_STOP_GAME, A_CONSOLE, A_ALLCONS, A_TO_CONSOLES, A_LOG, A_BUILD_STOP,
-	A_BUILD_AGAIN, A_LOG_CLEAR, A_JOBS, A_VK, A_SYNC, A_QUIT, A_FOLDERS, A_LOOK, A_MINE, A_BRANCH, A_RSCALE,
+	A_BUILD_AGAIN, A_LOG_CLEAR, A_JOBS, A_VK, A_CC, A_SYNC, A_QUIT, A_FOLDERS, A_LOOK, A_MINE, A_BRANCH, A_RSCALE,
 	/* the rows of a panel */
 	P_MODE, P_MAKE, P_PROGRESS, P_TOGAMES, P_GPU, P_FLAG, P_PATH, P_PATH_DIR, P_CLEAR, P_PLAY, P_GDIR, P_GDIR_ADD, P_THEME, P_BG, P_CAT,
 	P_DISK, P_DISK_ADD, P_BOOT, P_MEM, P_DEV, P_MINE_SAVE, P_MINE_DEL, P_BRANCH, P_BRANCHES_AGAIN
@@ -1312,6 +1312,17 @@ static void make_items(App *a, int cat)
 		snprintf(it->sub, sizeof it->sub, "%s",
 			 ev ? "Left and right change it. Enter keeps it, Esc does not."
 			    : "Standard limits make an emulator that runs on any computer.");
+		{
+			int ec = editing(a, ED_ITEM, A_CC, 0);
+			it = add(a, A_CC, 0, IK_GLYPH, G_WRENCH);
+			snprintf(it->title, sizeof it->title, "Compiler");
+			snprintf(it->val, sizeof it->val, ec ? "< %s >" : "%s",
+				 fe_cc_words(ec ? a->ed_val : f->cc));
+			it->val_col = ec ? X_AMBER : X_SKY;
+			snprintf(it->sub, sizeof it->sub, "%s",
+				 ec ? "Left and right change it. Enter keeps it, Esc does not."
+				    : "The C compiler for builds. Auto uses the system cc if present, else xcc.");
+		}
 		if (!FLAT) {
 			int er = editing(a, ED_ITEM, A_RSCALE, 0);
 			char rbuf[32];
@@ -1963,6 +1974,8 @@ static void ed_step(App *a, int d)
 	   colours and the background go round, an on-off value turns on an odd step */
 	if (a->ed_act == A_JOBS) {
 		a->ed_val = gui_ed_next(GUI_ED_CLAMP, a->ed_val, d, 1, 256);
+	} else if (a->ed_act == A_CC) {
+		a->ed_val = gui_ed_next(GUI_ED_ROUND, a->ed_val, d, 0, CC_N - 1);
 	} else if (a->ed_act == A_RSCALE) {
 		a->ed_val = gui_ed_next(GUI_ED_ROUND, a->ed_val, d, 0, NRSEL - 1);
 	} else if (a->ed_act == P_MEM) {
@@ -2014,6 +2027,9 @@ static void ed_keep(App *a)
 	} else if (a->ed == ED_ITEM && a->ed_act == A_VK) {
 		f->vkdev = a->ed_val;
 		fe_conf_put(f, "vk", f->vkdev ? "device" : NULL);
+	} else if (a->ed == ED_ITEM && a->ed_act == A_CC) {
+		f->cc = a->ed_val;
+		fe_conf_put(f, "cc", fe_cc_key(f->cc));
 	} else if (a->ed == ED_ROW && a->ed_act == P_FLAG && f->cur >= 0 && a->ed_arg < f->mo.n) {
 		char key[160];
 		snprintf(key, sizeof key, "opt.%s.%s.%s", fe_owner(f), cur_mode(a), f->mo.v[a->ed_arg].name);
@@ -2138,6 +2154,9 @@ static void act_item(App *a, const Item *it)
 		break;
 	case A_VK:
 		ed_start(a, ED_ITEM, A_VK, 0, f->vkdev);
+		break;
+	case A_CC:
+		ed_start(a, ED_ITEM, A_CC, 0, f->cc);
 		break;
 	case A_RSCALE:
 		ed_start(a, ED_ITEM, A_RSCALE, 0, a->rsel);
@@ -2625,7 +2644,7 @@ static void draw_items(App *a, const Lay *l, int al)
 	int lal = (int)(ia * (1 - out_circ(p)));
 	/* clip cleanly below floating header and above bottom margin */
 	int top_clip = l->safe.y + l->hdr_h;
-	int bot_clip = l->safe.y + l->safe.h - (a->ed || (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= 1) ? l->ftr_h : 12);
+	int bot_clip = l->safe.y + l->safe.h - (a->ed || (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= (FLAT ? 2 : 3)) ? l->ftr_h : 12);
 	Rect clip = {l->safe.x, top_clip, l->safe.w, bot_clip - top_clip};
 	cv_clip(c, clip);
 	for (int i = 0; i < a->nitems; i++) {
@@ -3264,7 +3283,7 @@ static void draw_hints(App *a, const Lay *l)
 		hints = "Up/Down, PgUp/PgDn: Scroll   ·   Left / Esc: Back";
 	else if (a->panel)
 		hints = "Up/Down: Select   ·   Enter: Choose   ·   Left / Esc: Back";
-	else if (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= 1)
+	else if (catk(a, a->cat) == C_SETTINGS && a->isel[a->cat] <= (FLAT ? 2 : 3))
 		hints = "Enter: Change";
 	if (!hints)
 		return;

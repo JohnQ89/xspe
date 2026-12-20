@@ -35,6 +35,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
 > item Jobs at once = 4
     about: How many parts the build makes at once. Enter changes it.
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
   item Look = Electric Blue
   item Quit
@@ -43,6 +44,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
 > item Jobs at once = < 6 >
     about: Left and right change it. Enter keeps it, Esc does not.
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
   item Look = Electric Blue
   item Quit
@@ -51,6 +53,7 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
 > item Jobs at once = 4
     about: How many parts the build makes at once. Enter changes it.
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
   item Look = Electric Blue
   item Quit
@@ -59,6 +62,16 @@ bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messag
   item Jobs at once = 6
 > item Graphics limits = This computer's
     about: Standard limits make an emulator that runs on any computer.
+  item Compiler = Auto
+  item Render scale = Auto
+  item Look = Electric Blue
+  item Quit
+== set_cc
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
+  item Jobs at once = 4
+  item Graphics limits = Standard
+> item Compiler = xcc
+    about: The C compiler for builds. Auto uses the system cc if present, else xcc.
   item Render scale = Auto
   item Look = Electric Blue
   item Quit
@@ -146,6 +159,7 @@ list: Games folders (2 games)
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit
@@ -167,6 +181,7 @@ list: Look
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Midnight
   item Quit
@@ -188,6 +203,7 @@ list: Look
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit
@@ -209,6 +225,7 @@ list: Look
 bar: Games Arcade Home consoles Handhelds Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit
@@ -230,6 +247,7 @@ list: Look
 bar: Games Home consoles Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit
@@ -251,6 +269,7 @@ list: Look
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit
@@ -272,6 +291,7 @@ list: Look
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
   item Jobs at once = 4
   item Graphics limits = Standard
+  item Compiler = Auto
   item Render scale = Auto
 > item Look = Electric Blue
   item Quit

@@ -401,15 +401,15 @@ machine: 1.4 to 1.5 ms at 1280x720, 0.7 to 0.8 ms at 640x480 (0.16 to
   row, button or line of Messages. Enter or Space opens; Escape or
   Backspace goes back (at the top: the Quit dialog). The category of the
   bar at the end is the first one at the next start (`ui.cat`).
-- A setting with a value (Jobs at once, Graphics limits, Render scale, an on-off option
+- A setting with a value (Jobs at once, Graphics limits, Compiler, Render scale, an on-off option
   of a console) does not change while you move through the list. Enter
   starts the change: the value shows between `<` and `>`, and Left and
   Right (Page Up and Page Down: 8 for a number, the wheel: 1) change it.
   Enter keeps the new value, Escape keeps the old one. While a value
   changes, Up and Down do nothing. A press on the setting keeps the value,
-  a press anywhere else keeps the old one. Jobs at once and Graphics
-  limits are kept in the configuration (`jobs=N`, `vk=device`), so the
-  next start has them too.
+  a press anywhere else keeps the old one. Jobs at once, Graphics
+  limits, and Compiler are kept in the configuration (`jobs=N`,
+  `vk=device`, `cc=cc` or `cc=xcc`), so the next start has them too.
 - A mouse or a finger: a press on a category or an item chooses and opens
   it. A drag across moves the bar, and a drag up or down moves the column
   or the open list. The wheel does the same. The arrow at the left of an
@@ -530,9 +530,12 @@ them.
 The build's decisions stay in the build's own CMake files. The GUI runs those
 files and does not copy any of them.
 
-1. **The compiler.** `-D CMAKE_C_COMPILER=...`'s, or else `cc` from the `PATH`, or else xcc: the
-   one beside this program (a dist's, `tools/dist/dist.sh`), then one on the
-   `PATH`. Its `--version` gives the compiler ID (Clang, AppleClang, GNU or
+1. **The compiler.** `-D CMAKE_C_COMPILER=...`'s (from the command line or the
+   Settings Compiler picker: `Auto`, `System cc`, or `xcc`), or else `cc` from
+   the `PATH`, or else xcc: the one beside this program (a dist's,
+   `tools/dist/dist.sh`), then one on the `PATH`. When `CMAKE_C_COMPILER=xcc`
+   is chosen, the bundled xcc beside this program is preferred before `PATH`.
+   Its `--version` gives the compiler ID (Clang, AppleClang, GNU or
    XCC, as `cmake/xccid.cmake` names it) and the version that the CMake files
    test. xcc links with the cbcaot and the C library beside it
    (`tools/xcc/README.md`, "With no system C compiler"), which is how far a

@@ -109,6 +109,9 @@ const GameExt *game_ext(const char *name);
 /* 1 when MACHINE (src/sys's name) is in a hint: a console whose games the library lists */
 int game_console(const char *machine);
 
+/* the C compiler preference (front.c, build.c, xmb.c): Auto (cc if present, else xcc), System cc, or xcc */
+enum { CC_AUTO, CC_SYS, CC_XCC, CC_N };
+
 /* the build's phases and its end */
 enum { B_NONE, B_CONFIG, B_STEPS, B_DONE, B_FAILED, B_STOPPED };
 /* source sync states */
@@ -160,7 +163,7 @@ typedef struct Fe {
 	MachInfo *machs;
 	MachGroup *groups; /* the groups of the machines (cmake/kinds.cmake), each machine's in its group */
 	int ngroups;
-	int nmach, cur, modei, vkdev, jobs;
+	int nmach, cur, modei, vkdev, jobs, cc;
 	char **kits;
 	char (*kitmach)[48];
 	int nkits;
@@ -268,6 +271,8 @@ const char *fe_mode_title(const char *m);
 const char *fe_mode_words(const char *m);
 const char *fe_mode_relaxations(const char *m);
 const char *fe_gpu_words(const char *v);
+const char *fe_cc_words(int cc);
+const char *fe_cc_key(int cc);
 
 void fe_log_add(Fe *a, const char *s);
 void fe_log_clear(Fe *a);

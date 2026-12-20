@@ -989,38 +989,50 @@ static int cc_works(const char *cc, const char *out)
 	return rc;
 }
 
+/* the bundled xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder,
+   tools/dist/dist.sh), else xcc on the PATH */
+static char *find_xcc(const char *self)
+{
+	char *cc = NULL;
+	char *dir = xstrdup(self), *slash = strrchr(dir, '/');
+	if (slash) {
+		*slash = 0;
+		char *x = cat(dir, "/", "xcc");
+		cc = which(x);
+		free(x);
+		if (!cc) {
+			x = cat(dir, "/", "libxcc.so");
+			cc = which(x);
+			free(x);
+		}
+	}
+	free(dir);
+	if (!cc)
+		cc = which("xcc");
+	return cc;
+}
+
 static Cmk *configure(const BuildOpts *o, char **ccp)
 {
 	char tmp[PATH_MAX];
 	Cmk *m = cmk_new(say, NULL);
 	struct utsname u;
 	uname(&u);
-	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc */
+	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc (falling back to xcc) */
 	const char *ccdef = NULL;
 	for (const char **d = o->defs; d && *d; d++)
 		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
 			ccdef = *d + 17;
-	char *cc = which(ccdef && *ccdef ? ccdef : "cc");
-	if (!cc && !(ccdef && *ccdef)) {
-		/* no system C compiler: the xcc beside this program (a dist's; libxcc.so in an Android app's native
-		   library folder, tools/dist/dist.sh), else on the PATH */
-		char *dir = xstrdup(o->self), *slash = strrchr(dir, '/');
-		if (slash) {
-			*slash = 0;
-			char *x = cat(dir, "/", "xcc");
-			cc = which(x);
-			free(x);
-			if (!cc) {
-				x = cat(dir, "/", "libxcc.so");
-				cc = which(x);
-				free(x);
-			}
+	char *cc = NULL;
+	if (ccdef && !strcmp(ccdef, "xcc")) {
+		cc = find_xcc(o->self);
+	} else {
+		cc = which(ccdef && *ccdef ? ccdef : "cc");
+		if (!cc && !(ccdef && *ccdef)) {
+			cc = find_xcc(o->self);
+			if (cc)
+				printf("-- cc is not on the PATH: the C compiler is xcc, %s\n", cc);
 		}
-		free(dir);
-		if (!cc)
-			cc = which("xcc");
-		if (cc)
-			printf("-- cc is not on the PATH: the C compiler is xcc, %s\n", cc);
 	}
 	if (!cc) {
 		printf("error: no C compiler: %s is not on the PATH, nor xcc beside this program or on it (or give "

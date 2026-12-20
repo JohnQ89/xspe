@@ -49,11 +49,12 @@ run console --more --key right --key down --key enter
 
 # a setting changes only after ENTER: Left and Right move, ENTER edits, ESC drops, ENTER keeps
 S="--key right --key right --key right --key right --key right --key right --key right --key right --key right --key right"
-for c in set_move set_editing set_drop set_keep flag_keep; do printf 'games=%s\njobs=4\n' "$work/g1" > "$work/$c.cfg"; done
+for c in set_move set_editing set_drop set_keep set_cc flag_keep; do printf 'games=%s\njobs=4\n' "$work/g1" > "$work/$c.cfg"; done
 run set_move $S --key right --key left --key right
 run set_editing $S --key enter --key right --key right --key up
 run set_drop $S --key enter --key right --key right --key esc
 run set_keep $S --key enter --key right --key right --key enter --key down --key enter --key right --key enter
+run set_cc $S --key down --key down --key enter --key right --key right --key enter
 run flag_keep --more --key right --key down --key enter --key down --key down --key down --key right --key enter --key right --key enter
 
 # the machines in the groups of their kinds (tests/tree/cmake/kinds.cmake), zz of a kind that it does not declare
