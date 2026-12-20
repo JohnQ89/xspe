@@ -698,7 +698,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # the generated C: functions and variables it does not use are normal
     set(_kit_c_opts -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable)
     if(kit_thinlto)
-        list(APPEND _kit_c_opts -flto=thin)
+        # RelWithDebInfo's -g on 1M+ lines of generated kit_p*.c inflates ThinLTO bitcode ~6x and spikes ld.lld RSS >14-32 GiB;
+        # -g0 keeps link RAM ~2-3 GiB while preserving .symtab function symbols for perf/gdb.
+        list(APPEND _kit_c_opts -flto=thin -g0)
     endif()
     set_source_files_properties(${kit_c_srcs} PROPERTIES COMPILE_OPTIONS "${_kit_c_opts}")
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
