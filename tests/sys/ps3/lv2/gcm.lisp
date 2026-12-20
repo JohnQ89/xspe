@@ -396,12 +396,13 @@
          (mapcar #'hexs (list (ctx-field 0) (ctx-field 1) (ctx-field 2)
                               (mem-read 32 cfg) (mem-read 32 (+ cfg 4)) (mem-read 32 (+ cfg 12))))
          (list "C0001000" "C0007FFC" "C0001000" "C0000000" "C0000000" "00000000"))
-  (check "init2 local: map main memory skips local FIFO page 0"
-         (list (gcm "cellGcmMapMainMemory" #x40000000 #x100000 out) (hexs (mem-read 32 out)))
-         (list cell_ok "00100000"))
+  (check "init2 local: map main memory uses IO page 0 without clobbering local FIFO"
+         (list (gcm "cellGcmMapMainMemory" #x40000000 #x100000 out)
+               (hexs (mem-read 32 out)) (hexs (rsx-io *gcm-rsx* 0)))
+         (list cell_ok "00000000" "40000000"))
   (emit (rsx-assemble 0 '((NV406E_SET_REFERENCE 42))))
   (gcm-flush (ctx))
-  (check "init2 local: FIFO runs commands from local memory"
+  (check "init2 local: FIFO runs commands from local memory despite IO page 0 mapping"
          (list (hexs (control 1)) (hexs (control 2)) (rsx-status *gcm-rsx*))
          (list "00001008" "0000002A" +rsx-idle+))
   (mem-write 32 (+ (ctx) 8) (ctx-field 1))

@@ -133,7 +133,7 @@
                *gcm-queue-handler* *gcm-graphics-handler* *gcm-flip-mode* *gcm-vblank-count*
                *gcm-vblank-handlers* *gcm-second-v-handlers* *gcm-vblank-frequency*
                *gcm-second-v-frequency* *gcm-reserved* *gcm-command-size* *gcm-segment-size* *gcm-handler-arg*
-               *gcm-local-fifo-map-size* *rsx-ctx-id* *rsx-ctx-eq-slot* *rsx-local-alloc-size* *rsx-mem-handle*)
+               *rsx-ctx-id* *rsx-ctx-eq-slot* *rsx-local-alloc-size* *rsx-mem-handle*)
          (type (unsigned-byte 64) *gcm-last-flip-time* *gcm-last-vblank-time*)
          (type (unsigned-byte 8) *gcm-trace* *gcm-fifo-local* *gcm-imm-flip-pending* *gcm-imm-flip-id* *gcm-flip-queue-read*
                *gcm-flip-queue-write* *rsx-dev-mapped* *rsx-second-v-en*)
@@ -177,7 +177,6 @@
 (defparameter *gcm-last-vblank-time* 0)  ; the clock at the last vblank (cellGcmGetLastSecondVTime)
 (defparameter *gcm-trace* 0)
 (defparameter *gcm-fifo-local* 0)        ; 1: command buffer is in RSX local memory (cellGcmInit2_xB70B4AD3)
-(defparameter *gcm-local-fifo-map-size* 0) ; 1 MiB-aligned size mapped into rsx-io-map for the local FIFO
 (defparameter *gcm-imm-flip-pending* 0)  ; 1: a cellGcmSetFlipImmediate waits for the next vblank (VSYNC)
 (defparameter *gcm-imm-flip-id* 0)       ; display buffer ID of that pending immediate flip
 (defparameter *rsx-ctx-id* 0)
@@ -223,7 +222,7 @@
         *gcm-vblank-frequency* cell_gcm_display_frequency_59_94hz
         *gcm-second-v-frequency* cell_gcm_display_frequency_59_94hz *gcm-handler-arg* 0 *gcm-reserved* 0
         *gcm-command-size* #x400 *gcm-segment-size* #x100 *gcm-last-flip-time* 0
-        *gcm-last-vblank-time* 0 *gcm-fifo-local* 0 *gcm-local-fifo-map-size* 0
+        *gcm-last-vblank-time* 0 *gcm-fifo-local* 0
         *gcm-imm-flip-pending* 0 *gcm-imm-flip-id* 0
         *gcm-flip-queue-read* 0 *gcm-flip-queue-write* 0
         *rsx-ctx-id* 0 *rsx-ctx-eq-slot* obj-max *rsx-local-alloc-size* rsx-local-size
@@ -552,9 +551,12 @@
   (let ((local (= is-main-memory 0)))
     (cond ((or (= context 0) (and (not local) (= io-address 0))) cell_gcm_error_failure)
           ((or (< cmd-size gcm-segment)
-               (and (not local) (or (/= (logand io-address #xFFFFF) 0) (/= (logand io-size #xFFFFF) 0))))
+               (and (or (not local) (/= io-size 0))
+                    (or (/= (logand io-address #xFFFFF) 0) (/= (logand io-size #xFFFFF) 0))))
            cell_gcm_error_invalid_alignment)
-          ((if local (> cmd-size rsx-local-size) (> io-size (ash (gcm-io-pages) 20)))
+          ((if local
+               (or (> cmd-size rsx-local-size) (> io-size (ash (gcm-io-pages) 20)))
+               (> io-size (ash (gcm-io-pages) 20)))
            cell_gcm_error_invalid_value)
           (t
            (gcm-reset)
@@ -586,16 +588,11 @@
              ;; the FIFO at the first segment
              (setf (rsx-io-base r) base (rsx-io-size r) io-size (rsx-control r) *gcm-control*
                    (rsx-label-base r) *gcm-labels* (rsx-driver-info r) lv2-rsx-driver-info
-                   (rsx-flip-status r) cell_gcm_display_flip_status_done)
-             (if local
-                 ;; rsx-run reads the FIFO through rsx-io: map the local command buffer's 1 MiB pages
-                 ;; into rsx-io-map (without touching the guest offset table) so later main-memory
-                 ;; mappings skip them and the RSX still fetches FIFO words from local memory
-                 (let ((map-size (logand (+ cmd-size #xFFFFF) #xFFF00000)))
-                   (declare (type (unsigned-byte 32) map-size))
-                   (setq *gcm-local-fifo-map-size* map-size)
-                   (rsx-map-io r rsx-local-base 0 map-size))
-                 (gcm-map io-address 0 io-size))
+                   (rsx-flip-status r) cell_gcm_display_flip_status_done
+                   (rsx-fifo-local r) (if local 1 0)
+                   (rsx-io-mapped r) 1)
+             (when (and (/= io-size 0) (/= io-address 0))
+               (gcm-map io-address 0 io-size))
              (gcm-initial-registers)
              (guest-set cell-gcm-control put *gcm-control* #x1000)
              (guest-set cell-gcm-control get *gcm-control* #x1000)
@@ -773,9 +770,7 @@
   (cond ((or (= size 0) (/= (logand ea #xFFFFF) 0) (/= (logand io #xFFFFF) 0) (/= (logand size #xFFFFF) 0))
          cell_gcm_error_failure)
         ((or (= *gcm-control* 0) (> (+ (ash io -20) (ash size -20)) (gcm-io-pages))) cell_gcm_error_failure)
-        (t (when (and (= *gcm-fifo-local* 1) (< io *gcm-local-fifo-map-size*))
-             (lib:say 0 "gcm: IO mapping at " (hex io 8) " overlaps the local FIFO at 0"))
-           (gcm-map ea io size)
+        (t (gcm-map ea io size)
            cell_ok)))
 
 (defhle "cellGcmSys" "cellGcmMapEaIoAddress" ((ea u32) (io u32) (size u32))
@@ -1302,7 +1297,7 @@
   "a line on the RSX's FIFO: GET, PUT, why it stopped, and the words around GET"
   (let* ((rsx *gcm-rsx*) (control (rsx-control rsx)))
     (unless (= control 0)
-      (let* ((get (mem-read 32 (+ control 4))) (ea (rsx-io rsx (wrap 32 (- get 8)))))
+      (let* ((get (mem-read 32 (+ control 4))) (ea (rsx-fifo-address rsx (wrap 32 (- get 8)))))
         (lib:say 0 "  rsx get " (hex get 8) " put " (hex (mem-read 32 control) 8) " status " (udec (rsx-status rsx))
                  " commands " (udec (rsx-commands rsx)) " words from get-8 " (hex (mem-read 32 ea) 8) " "
                  (hex (mem-read 32 (+ ea 4)) 8) " " (hex (mem-read 32 (+ ea 8)) 8) " " (hex (mem-read 32 (+ ea 12)) 8) " "
@@ -1392,8 +1387,8 @@
                    (rsx-device-base r) rsx-lv2-dev-addr
                    (rsx-flip-status r) cell_gcm_display_flip_status_done)
              (when (logtest system-mode #x10)
-               (setq *gcm-fifo-local* 1 *gcm-local-fifo-map-size* #x100000)
-               (rsx-map-io r rsx-local-base 0 #x100000))
+               (setq *gcm-fifo-local* 1)
+               (setf (rsx-fifo-local r) 1 (rsx-io-mapped r) 1))
              (gcm-initial-registers))
            (mem-write 32 context-id rsx-lv2-ctx-id)
            (mem-write 64 lpar-dma-control rsx-lv2-dma-control)

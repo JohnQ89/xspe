@@ -33,9 +33,9 @@
   nil)
 
 (defun rsx-command (rsx get put)
-  "run the command at GET (an IO offset, PUT the end of the commands) -> the next GET"
+  "run the command at GET (a FIFO offset, PUT the end of the commands) -> the next GET"
   (declare (type rsx rsx) (type u32 get put))
-  (let ((cmd (mem-read 32 (rsx-io rsx get))))
+  (let ((cmd (mem-read 32 (rsx-fifo-address rsx get))))
     (cond
       ((or (= (logand cmd #xE0000003) #x20000000) (= (logand cmd #xE0000003) 1))
        (let ((target (if (= (logand cmd 3) 1) (logand cmd #xFFFFFFFC) (logand cmd #x1FFFFFFC))))
@@ -66,7 +66,8 @@
             get)
            (t
             (dotimes (i count)
-              (rsx-method rsx (ldb (byte 16 0) (+ method (* step i))) (mem-read 32 (rsx-io rsx (+ get 4 (* 4 i)))))
+              (rsx-method rsx (ldb (byte 16 0) (+ method (* step i)))
+                          (mem-read 32 (rsx-fifo-address rsx (+ get 4 (* 4 i)))))
               (unless (= (rsx-status rsx) +rsx-running+)
                 (return-from rsx-command get)))
             (wrap 32 (+ get 4 (* 4 count))))))))))
@@ -103,9 +104,9 @@
 ;;; These mirror the guest decoder in RSX-COMMAND so one command stream works in both directions.
 
 (defun rsx-emit-word (rsx io word)
-  "write one 32-bit FIFO WORD at IO offset IO -> next IO offset (IO + 4)"
+  "write one 32-bit FIFO WORD at FIFO offset IO -> next offset (IO + 4)"
   (declare (type rsx rsx) (type u32 io word))
-  (mem-write 32 (rsx-io rsx io) word)
+  (mem-write 32 (rsx-fifo-address rsx io) word)
   (wrap 32 (+ io 4)))
 
 (defun rsx-emit-header (rsx io address count)

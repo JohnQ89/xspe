@@ -141,8 +141,8 @@ ok init2 main memory mode
 ok init2 main context
 ok init2 local FIFO mode
 ok init2 local context and config
-ok init2 local: map main memory skips local FIFO page 0
-ok init2 local: FIFO runs commands from local memory
+ok init2 local: map main memory uses IO page 0 without clobbering local FIFO
+ok init2 local: FIFO runs commands from local memory despite IO page 0 mapping
 ok init2 local: callback wraps to segment 1
 ok init for guest callback tests
 ok guest callback tail-call from cellGcmSetUserCommand

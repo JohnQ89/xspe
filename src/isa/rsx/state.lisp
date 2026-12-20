@@ -168,6 +168,7 @@
   (io-map (make-array 512 :element-type '(unsigned-byte 16) :initial-element #xFFFF)
    :type (simple-array (unsigned-byte 16) (512)))
   (io-mapped 0 :type u1)                ; 1 once a page is mapped: IO-BASE is no longer used
+  (fifo-local 0 :type u1)               ; 1: command FIFO offsets address RSX local memory, not IO space
   ;; display buffers (cellGcmSetDisplayBuffer): offsets in local memory
   (display-offset (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
@@ -254,7 +255,7 @@
            (rsx-control rsx) 0 (rsx-label-base rsx) 0 (rsx-driver-info rsx) 0 (rsx-device-base rsx) 0 (rsx-status rsx) 0 (rsx-call-return rsx) 3
            (rsx-commands rsx) 0 (rsx-runs rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
            (rsx-draw-count rsx) 0 (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0
-           (rsx-immediate-gaps rsx) 0 (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0
+           (rsx-immediate-gaps rsx) 0 (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0 (rsx-fifo-local rsx) 0
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-flip-status rsx) 0
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
@@ -298,6 +299,13 @@
         (if (or (>= page 512) (= (aref (rsx-io-map rsx) page) #xFFFF))
             0
             (logior (ash (aref (rsx-io-map rsx) page) 20) (ldb (byte 20 0) offset))))))
+
+(defun rsx-fifo-address (rsx offset)
+  "the effective address of FIFO offset OFFSET: local memory when RSX-FIFO-LOCAL is 1, else IO space"
+  (declare (type rsx rsx) (type u32 offset))
+  (if (/= (rsx-fifo-local rsx) 0)
+      (wrap 32 (+ (rsx-local-base rsx) offset))
+      (rsx-io rsx offset)))
 
 (defun rsx-map-io (rsx ea io size)
   "map SIZE bytes of main memory at EA to IO offset IO (all multiples of 1 MiB)"
