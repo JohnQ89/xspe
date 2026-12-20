@@ -1199,10 +1199,13 @@
       (lrefuse "a call of what is not a function")
       (return-from call 0))
     (setq rt (ct base ft))
+    (setq direct-call (and (= (ca kind callee) +ca-id+) (= (sy kind (ca iv callee)) +cs-func+))
+          host-call (and direct-call (= (lw host) 1) (= (lw fnlab (ca iv callee)) 0)
+                         (= (logand (sy attr (ca iv callee)) +cs-attr-weak+) 0)))
     ;; the first MAXARG named arguments in registers; the other named ones, then the variable ones, in an
     ;; area of the frame whose address is in R_VA
     (setq named (if (and (= (ct variadic ft) 1) (< (ct nf ft) na)) (ct nf ft) na)
-          nreg (min named +maxarg+))
+          nreg (min named (if host-call (host-arg-limit) +maxarg+)))
     (when (and (/= (ct kind (ct-unqual rt)) +ct-void+) (not (isagg rt)))
       (need rt "a function's result"))
     (deep (+ d nreg 1))
@@ -1240,9 +1243,6 @@
                          (lmem +o-st+ 3 (rr dv) +r-sp+ (frame-off at))))
                    (unless (lw-ok) (return-from call 0))
                    (setq at (+ at (va-slot t1)))))))
-    (setq direct-call (and (= (ca kind callee) +ca-id+) (= (sy kind (ca iv callee)) +cs-func+))
-          host-call (and direct-call (= (lw host) 1) (= (lw fnlab (ca iv callee)) 0)
-                         (= (logand (sy attr (ca iv callee)) +cs-attr-weak+) 0)))
     (cond (host-call
            (when (isagg rt)
              (lrefuse "a call of the host function " (:name (sy name (ca iv callee))) ", which returns a struct")

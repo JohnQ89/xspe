@@ -1772,6 +1772,25 @@
     :i386 (nil))
   nil)
 
+(defun rec-aot-stack-args (mask count)
+  "Push spilled scalar arguments right to left, with any alignment padding above the last argument."
+  (declare (type u32 mask count) (ignorable mask count))
+  (rec-host-case
+    :x86-64 ((when (oddp count) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8))
+             (loop for g from 11 downto 0 do
+               (when (logbitp g mask)
+                 (rec-load-gpr 0 g)
+                 (rec-x86 (rec-form push.r64) 0 0 0 0))))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-drop-args (count)
+  (declare (type u32 count) (ignorable count))
+  (rec-host-case
+    :x86-64 ((when (> count 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 (* 16 (ash (+ count 1) -1)))))
+    :i386 (nil))
+  nil)
+
 (defun rec-aot-hcall-fp-arg (double v g)
   "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot"
   (declare (type u8 double v) (type u16 g) (ignorable double v g))

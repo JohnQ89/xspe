@@ -96,7 +96,7 @@ endforeach()
 
 set(kit_bin ${OUT}/kit.subleq)
 execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-    ${XCC} -o ${kit_bin} ${objs} -lm -lpthread
+    ${XCC} -o ${kit_bin} ${objs} -static -lm -lpthread
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 180)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o ${kit_bin} failed (${rc}):\n${o}${e}")

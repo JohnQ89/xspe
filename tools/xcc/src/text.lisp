@@ -178,6 +178,15 @@
              (setf (tx nm-start id) at (tx nm-len id) len (tx nname-bytes) (+ at len) (tx nnames) (+ id 1))
              id))))
 
+(defun sym-slot (off len)
+  "The hash slot for the scratch name, empty when the name has not been interned."
+  (declare (type (unsigned-byte 32) off len))
+  (let ((j (logand (scr-fnv off len) (- +name-ht+ 1))))
+    (declare (type (unsigned-byte 32) j))
+    (loop while (and (/= (tx nm-ht j) 0) (not (name-is-scr (- (tx nm-ht j) 1) off len)))
+          do (setq j (logand (+ j 1) (- +name-ht+ 1))))
+    j))
+
 (defun sym-intern-scr (off len)
   "the id of the name of the scratch's LEN bytes at OFF, interned once (util.c's sym_intern)"
   (declare (type (unsigned-byte 32) off len))
@@ -185,14 +194,10 @@
   (when (and (= (tx nnames) 0) (> len 0))
     (name-new 0 0)
     (setf (tx nm-ht (logand (scr-fnv 0 0) (- +name-ht+ 1))) 1))
-  (let ((j (logand (scr-fnv off len) (- +name-ht+ 1))) (found #xFFFFFFFF))
-    (declare (type (unsigned-byte 32) j found))
-    (loop while (and (= found #xFFFFFFFF) (/= (tx nm-ht j) 0))
-          do (if (name-is-scr (- (tx nm-ht j) 1) off len)
-                 (setq found (- (tx nm-ht j) 1))
-                 (setq j (logand (+ j 1) (- +name-ht+ 1)))))
-    (if (/= found #xFFFFFFFF)
-        found
+  (let ((j (sym-slot off len)))
+    (declare (type (unsigned-byte 32) j))
+    (if (/= (tx nm-ht j) 0)
+        (- (tx nm-ht j) 1)
         (let ((id (name-new off len)))
           (declare (type (unsigned-byte 32) id))
           (when (= (tx full) 0) (setf (tx nm-ht j) (+ id 1)))

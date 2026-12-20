@@ -1205,7 +1205,7 @@
        (dotimes (r 256)
          (when (and (/= r +r-sp+) (/= r +r-tp+)) (wr r))))
       ((= op +o-hcall+)
-       (dotimes (r 8) (rd r))
+       (dotimes (r +host-maxarg+) (rd r))
        (rd +r-sp+) (rd +r-tp+)
        (dotimes (r 256)
          (when (and (/= r +r-sp+) (/= r +r-tp+)) (wr r))))))
@@ -1522,7 +1522,7 @@
                                (dotimes (r 6) (mark-rd r))
                                (mark-rd +r-sp+) (mark-rd +r-tp+))
                               ((= op +o-hcall+)
-                               (dotimes (r 8) (mark-rd r))
+                               (dotimes (r +host-maxarg+) (mark-rd r))
                                (mark-rd +r-sp+) (mark-rd +r-tp+)))))))))))))
   0)
 
@@ -2270,7 +2270,7 @@
                             (dotimes (r 6) (opt-bit-set larr 0 r))
                             (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+))
                            ((= op +o-hcall+)
-                            (dotimes (r 8) (opt-bit-set larr 0 r))
+                            (dotimes (r +host-maxarg+) (opt-bit-set larr 0 r))
                             (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+))))))
             ;; At function entry (bi == 0), any regs live-in (e.g. uninitialized reads) mutually interfere
             (when (= bi 0)
@@ -2451,7 +2451,7 @@
                           (dotimes (r 6) (opt-bit-set larr 0 r))
                           (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+))
                          ((= op +o-hcall+)
-                          (dotimes (r 8) (opt-bit-set larr 0 r))
+                          (dotimes (r +host-maxarg+) (opt-bit-set larr 0 r))
                           (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+)))))))))
     ;; Symmetrize 64x64 temp interference matrix
     (dotimes (ti 64)

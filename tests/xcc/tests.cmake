@@ -316,6 +316,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_dwarf
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/dwarf.c
                 ${cc_dwarf_extra} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dwarf -P ${cc_t}/dwarf.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+            foreach(mode custom system)
+                add_test(NAME xcc_dynelf_${mode}
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
+                        -DMODE=${mode} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dynelf_${mode}
+                        -P ${cc_t}/dynelf.cmake)
+            endforeach()
+        endif()
         add_test(NAME xcc_exec
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                 -DDATAPAGE=${cc_t}/datapage.c -DPOSIX=${cc_t}/process.c

@@ -265,7 +265,7 @@
          (listing (if (and (= lisp 0) (= (mn exe-file) 0)) 1 0))
          (ok (cc-lower (logior (if (= (mn frame-only) 1) 0 +lower-regs+)
                                (if (= (mn keep-going) 1) +lower-keep-going+ 0)
-                               (if (= (mn native-memory) 1) +lower-host+ 0)
+                               (if (or (= (mn native-memory) 1) (> (ag nso) 0)) +lower-host+ 0)
                                (if (= (mn link-mode) 1) +lower-code-page+ 0)
                                (if (= (mn debug-info) 1) +lower-debug+ 0)
                                (if (and (/= (mn exe-file) 0) (= (mn keep-going) 0)) +lower-gc+ 0)

@@ -61,7 +61,7 @@ if(AR)
     file(COPY_FILE ${OUT}/ar_lib.o ${OUT}/ar_lib_with_a_long_name.o)
     execute_process(COMMAND ${AR} rc ${OUT}/libxccar.a ${OUT}/ar_none.o ${OUT}/ar_lib_with_a_long_name.o
         RESULT_VARIABLE rc)
-    execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o -L${OUT} -lxccar -lm
+    execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o -L${OUT} -lxccar -static -lm
         -pthread -o ${OUT}/ar1 ERROR_VARIABLE e1 RESULT_VARIABLE r1)
     execute_process(COMMAND ${XCC} --cbcaot ${STUB} ${OUT}/ar_main.o ${OUT}/libxccar.a
         -o ${OUT}/ar2 ERROR_VARIABLE e2 RESULT_VARIABLE r2)
@@ -75,7 +75,7 @@ if(AR)
         endif()
     endif()
     # -g appends CBCLINE1 debug info to the image with no warning (C4)
-    execute_process(COMMAND ${XCC} --cbcaot ${STUB} -g ${OUT}/ar_main.o -L${OUT} -lxccar -lm
+    execute_process(COMMAND ${XCC} --cbcaot ${STUB} -g ${OUT}/ar_main.o -L${OUT} -lxccar -static -lm
         -pthread -o ${OUT}/ar1g ERROR_VARIABLE e1g RESULT_VARIABLE r1g)
     if(NOT r1g EQUAL 0 OR e1g)
         string(APPEND bad "the -g link with libxccar.a gave ${r1g}:\n${e1g}\n")
@@ -95,7 +95,7 @@ if(AR)
     execute_process(COMMAND ${AR} rc ${OUT}/libnative.a ${OUT}/native.o RESULT_VARIABLE rc)
     foreach(c
             "${OUT}/ar_main.o;${OUT}/libnative.a|libnative.a(native.o) is not taken: a member that xcc -c did not write"
-            "${OUT}/ar_main.o;-L${OUT};-lvulkan|-lvulkan: no libvulkan.a in the -L directories (1)")
+            "${OUT}/ar_main.o;-L${OUT};-lxcc_missing_library|-lxcc_missing_library: cannot find libxcc_missing_library.so or libxcc_missing_library.a")
         string(REPLACE "|" ";" c "${c}")
         list(GET c -1 want)
         list(REMOVE_AT c -1)

@@ -343,7 +343,7 @@ endif()
 set(runner "${OUT}/runner")
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-        "${XCC}" -o "${runner}" "${harness_o}" "${OUT}/${host_tgt}/libcbcaot_lib.a" -lm -lpthread
+        "${XCC}" -o "${runner}" "${harness_o}" "${OUT}/${host_tgt}/libcbcaot_lib.a" -static -lm -lpthread
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 180)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o runner with xcc-built libcbcaot_lib.a failed (${rc}):\n${o}${e}")

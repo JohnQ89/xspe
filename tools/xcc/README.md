@@ -265,8 +265,10 @@ bytes says its width and sign, as SysV leaves the bits above it unset and
 the caller extends it: `b` and `B` a signed and unsigned byte, `h` and `H`
 two bytes, `w` and `W` four (`int host_put(const char *, int)` is `w:ii`). An ahead-of-time object calls the function by the SysV
 convention from it. A function called with two signatures is refused by name,
-with both; so are a variable argument list, more than 8 arguments, and a
-struct in or out. An object that no file defines is the host's too: its entry's
+with both. Host calls accept up to 12 scalar arguments on x86-64 SysV
+and 8 on other targets. The x86-64 SysV caller uses CBC registers r0
+through r11 and places excess integer or floating arguments on the native
+stack. Variadic calls and struct parameters or results are refused. An object that no file defines is the host's too: its entry's
 signature is `*` and its third word its address, which an ahead-of-time
 object's link fills; the code reads the address there. A thread-local one is
 refused by name (each host thread has its own), and so is a static object's
@@ -459,17 +461,29 @@ or other output):
    ([FBSD-AR5], `ar.c`): the link takes each member that defines a name that
    the program uses and that no file defines, and reads the archives again
    until no member is taken (as a linker's group). A member that is not an
-   object of xcc is refused by name. `-lc`, `-lm`, `-lpthread`, `-lrt` and
-   `-lxnet` name parts of the C library ([POSIX], the `c17` utility): xcc's
-   own library stands for them, and `-pthread` asks for nothing more. Any
-   other `-lNAME` with no `libNAME.a` in a `-L` directory is refused by name:
-   the system's libraries are not xcc's objects.
-2. The image is `OUT.img` (`OUT` is `a.out` without `-o`): the native memory
-   mode, its data from the page after its code (flags 3), the entry
-   `__xcc_start`, and no host table. A call of a function that no file
-   defines is refused by name, as without `--native`: the program calls the
-   system only through the bitcode's `sys` (`src/isa/cbc/sys.lisp`), which
-   the library's `sys.c` makes. `--native` is refused at the link.
+   object of xcc is refused by name. Static links use xcc's own library
+   for `-lc`, `-lm`, `-lpthread`, `-lrt` and `-lxnet`. Use `-static`
+   to retain this behavior when the host has shared libraries.
+2. The image is `OUT.img` (`OUT` is `a.out` without `-o`). It uses native
+   memory, data from the page after the code (flags 3) and the entry
+   `__xcc_start`. Static links have no host table. Their system calls go
+   through the bitcode's `sys` (`src/isa/cbc/sys.lisp`). The separate
+   `--native` option still requires `--exe` or `--bitcode`.
+
+   On Linux ELF64, `xcc main.c -lm -ldl -o example` selects dynamic linking.
+   xcc looks for shared libraries in `-L` directories and the target's
+   standard system directories. It also reads explicit `.so`, versioned
+   `.so.N` and `.ld` paths. The supported GNU linker script subset includes
+   `GROUP`, `INPUT` and `AS_NEEDED`. Static fallback archives inside scripts
+   are skipped. The input queue holds up to 128 files including script members.
+
+   Dynamic links use `start.c` and system libc unless given `-nostdlib`.
+   Live host calls use the same fixed scalar signatures as `--native`.
+   xcc checks names against the input libraries' dynamic symbol sections
+   and passes each SONAME (or the path if absent) to cbcaot with
+   `--import-lib`. The loader must be able to find those names at run time.
+   For local libraries set `LD_LIBRARY_PATH` when running the program.
+   The executable uses the glibc interpreter and eager GOT relocations.
 3. xcc runs `cbcaot --march=NAME --features=LIST --mtune=CORE --exec OUT
    OUT.img` (L1; the CPU: "The CPU of the link"): the cbcaot `--cbcaot PATH`
    names, else `XCC_CBCAOT` as xcc was built with it
