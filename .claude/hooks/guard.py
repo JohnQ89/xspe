@@ -41,7 +41,10 @@ MSG_GAME = (
     'content"), and `git add -f` would bypass .gitignore. Stage only source files, by name.'
 )
 MSG_BROAD = 'Stage files by name (git add path...), not with -A, -u, ., *, :/ or commit -a.'
-MSG_PUSH = 'Never force-push. Fix the branch with a new commit instead.'
+MSG_PUSH = (
+    'Force-push only your own rebased PR branch, with both `--force-with-lease` and `--force-if-includes` '
+    '(CLAUDE.md). Never use --force, -f, +ref or --mirror.'
+)
 MSG_PUSH_MAIN = 'Never push to main. Push a branch and open a pull request.'
 MSG_PKILL = 'pkill and killall match the shell that runs them. Use `pgrep -a NAME`, then `kill PID`.'
 MSG_PGREP_KILL = (
@@ -167,8 +170,13 @@ def check_git(args):
                     k += n == len(a) - 2
                     break
     elif sub == 'push':
+        lease = any(a == '--force-with-lease' or a.startswith('--force-with-lease=') for a in rest)
+        includes = '--force-if-includes' in rest
         for a in rest:
-            if a.startswith(('--force', '--mirror')) or 'f' in short_flags(a) or a.startswith('+'):
+            if a == '--force-if-includes' or a == '--force-with-lease' or a.startswith('--force-with-lease='):
+                if not (lease and includes):
+                    return MSG_PUSH
+            elif a.startswith(('--force', '--mirror')) or 'f' in short_flags(a) or a.startswith('+'):
                 return MSG_PUSH
         refs = [a for a in rest if not a.startswith('-')][1:]  # after the remote
         if any(r.rsplit(':', 1)[-1].removeprefix('refs/heads/') in ('main', 'master') for r in refs):
