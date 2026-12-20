@@ -60,25 +60,34 @@
 
   (defun dag-plan-fill (plan kind fill)
     "PLAN, read at KIND, with each (:leaf x) whose plan at the kind it is read at FILL gives that plan; nil
-     when FILL gives :fail for one"
-    (catch 'dag-fail
-      (labels ((walk (p k)
-                 (cond ((null p) p)
-                       ((eq (car p) :leaf)
-                        (let ((q (funcall fill (second p) k)))
-                          (cond ((eq q :fail) (throw 'dag-fail nil)) (q q) (t p))))
-                       ((eq (car p) :call) p)
-                       ((eq (car p) :static) (list :static (second p) (walk (third p) k) (walk (fourth p) k)))
-                       (t (list* (first p) (second p) (third p) (fourth p)
-                                  (loop for c in (cddddr p) for i from 0
-                                        collect (walk c (or (and (listp (fourth p)) (nth i (fourth p))) k))))))))
-        (walk plan kind))))
+     when FILL gives :fail for one. A part of PLAN met again at the same kind is filled once, so that a
+     plan the cover gave as a DAG stays one"
+    (let ((memo (make-hash-table :test 'eq)))
+      (catch 'dag-fail
+        (labels ((walk (p k)
+                   (if (or (null p) (eq (car p) :call))
+                       p
+                       (let ((hit (assoc k (gethash p memo))))
+                         (if hit
+                             (cdr hit)
+                             (let ((r (walk-1 p k)))
+                               (push (cons k r) (gethash p memo))
+                               r)))))
+                 (walk-1 (p k)
+                   (cond ((eq (car p) :leaf)
+                          (let ((q (funcall fill (second p) k)))
+                            (cond ((eq q :fail) (throw 'dag-fail nil)) (q q) (t p))))
+                         ((eq (car p) :static) (list :static (second p) (walk (third p) k) (walk (fourth p) k)))
+                         (t (list* (first p) (second p) (third p) (fourth p)
+                                   (loop for c in (cddddr p) for i from 0
+                                         collect (walk c (or (and (listp (fourth p)) (nth i (fourth p))) k))))))))
+          (walk plan kind)))))
 
   (defun dag-mentions-p (x forms)
-    "does X hold one of FORMS (EQUAL)?"
+    "does X hold a form that FORMS (an EQUAL hash table) holds?"
     (let ((seen (make-hash-table :test 'eq)))
       (labels ((walk (y)
-                 (cond ((member y forms :test #'equal) t)
+                 (cond ((nth-value 1 (gethash y forms)) t)
                        ((or (atom y) (gethash y seen)) nil)
                        (t (setf (gethash y seen) t) (some #'walk y)))))
         (walk x))))
@@ -93,9 +102,10 @@
       (multiple-value-bind (top bindings) (dag-hoist x keep-p name)
         (if (null bindings)
             (values nil nil :tree)
-          (let ((plans (make-hash-table :test 'equal)) (total 0) (names (mapcar #'car bindings)))
+          (let ((plans (make-hash-table :test 'equal)) (total 0) (names (make-hash-table :test 'equal)))
+            (dolist (b bindings) (setf (gethash (car b) names) b))
             (labels ((fill (leaf k)
-                       (let ((b (assoc leaf bindings :test #'equal)))
+                       (let ((b (gethash leaf names)))
                          (cond ((null b) (if (dag-mentions-p leaf names) :fail nil))
                                (t (let ((key (cons leaf k)))
                                     (multiple-value-bind (hit found) (gethash key plans)

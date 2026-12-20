@@ -270,14 +270,15 @@
 
   (defun cover-shared (expr kind memo)
     "COVER-WHOLE of EXPR, its forms read two or more times each a temporary where it is large (core's
-     DAG-COVER, #2949): a value of at most 64 bits that is no test, no place and not static, read as a
-     register (:call-result (%dag k) w), w its width. Where the shared cover finds no plan (a temporary
-     hides a fact a tile needs, as a float operand's finite range), the tree cover"
+     DAG-COVER, #2949): a value of a known width of at most 64 bits (unsigned, as its :call-result says),
+     no test, no place and not static, read as a register (:call-result (%dag k) w), w its width. Where
+     the shared cover finds no plan (a temporary hides a fact a tile needs, as a float operand's finite
+     range), the tree cover"
     (multiple-value-bind (c p how)
         (dag-cover expr kind (lambda (x k) (cover-whole x k nil memo))
                    (lambda (y) (and (not (keywordp (car y))) (not (member (car y) '(= /= < <= > >= and or not if)))
-                                    (not (static-p y)) (let ((w (uwidth y))) (or (null w) (<= w 64)))))
-                   (lambda (y k) (list :call-result (list '%dag k) (or (uwidth y) 64))))
+                                    (not (static-p y)) (let ((w (uwidth y))) (and w (<= w 64)))))
+                   (lambda (y k) (list :call-result (list '%dag k) (uwidth y))))
       (if (or (eq how :tree) (null p)) (cover-whole expr kind nil memo) (values c p))))
 
   (defun cover-strategy (memo &optional slots (reg-width 64))

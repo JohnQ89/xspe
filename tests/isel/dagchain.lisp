@@ -78,3 +78,10 @@
     (let ((ssa (plan-ssa plan)))
       (format t "dag-cover: tree ~:[at most~;over~] 50000 forms, ~:[no plan~;a plan~] (~S), ~D covers, ~D host ops~%"
               (> (dag-tree-size x 50001) 50000) c how calls (count-if (lambda (i) (member (second i) '(logand logior))) ssa)))))
+
+;; DAG-PLAN-FILL keeps a plan the cover gave as a DAG one: a chain of 24 host ops, each reading the one
+;; before twice (2^24 nodes as a tree), filled at its leaves, stays some 100 conses.
+(let ((p '(:leaf (:reg ra))))
+  (dotimes (i 24) (setq p (list :op 'logand :i64 '(:i64 :i64) p p)))
+  (format t "dag-plan-fill: a shared plan ~:[unfolds~;stays shared~]~%"
+          (<= (chn-dag-size (dag-plan-fill p :i64 (lambda (x k) (declare (ignore x k)) nil))) 400)))

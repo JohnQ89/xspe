@@ -5,4 +5,5 @@ chs: let-inline at most 400 conses
   symexec: writes ((:REG CORE::RD)), at most 400 conses
   static-fold: at most 400 conses
 dag-cover: tree over 50000 forms, a plan (NIL), 24 covers, 48 host ops
+dag-plan-fill: a shared plan stays shared
 [exit 0]
