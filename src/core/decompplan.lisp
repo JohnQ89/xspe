@@ -103,13 +103,16 @@
                              (fourth f))))
                     body 2))
              ;; Pattern B: table-lookup vector map (if (< idx (* 16 ...)) (el 8 ... (logand idx 15)) 0)
+             ;; or constant 16-byte bound (if (< idx 16) (el 8 ... (logand idx 15)) 0)
              (decomp-tree-some
                (lambda (f)
                  (and (consp f) (eq (car f) 'if) (= (length f) 4)
                       (eql (fourth f) 0)
                       (decomp-tree-some
                         (lambda (c)
-                          (and (consp c) (eq (car c) '*) (eql (second c) 16)))
+                          (and (consp c)
+                               (or (and (eq (car c) '*) (eql (second c) 16))
+                                   (and (eq (car c) '<) (eql (third c) 16)))))
                         (second f) 2)
                       (decomp-tree-some
                         (lambda (th)
