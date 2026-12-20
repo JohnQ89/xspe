@@ -1017,10 +1017,22 @@ set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xlib ${xspe_have_xlib})
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
     foreach(xspe_wh sdl3 x11_xcb x11_xlib)
         set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
-        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, wayland_raw, wayland_lease, or none)")
+        set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, x11_raw_iouring, wayland_raw, wayland_lease, or none)")
     endforeach()
 endif()
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw ${xspe_have_xraw})
+# x11_raw_iouring: x11_raw's wire protocol driven by io_uring via raw Linux system calls (unix/uring.h, no liburing)
+set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw_iouring ${xspe_have_xraw})
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw_iouring OFF)
+    set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_x11_raw_iouring "Linux (io_uring is Linux only)")
+elseif(NOT xspe_have_uring_hdr)
+    set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw_iouring OFF)
+    set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_x11_raw_iouring "<linux/io_uring.h>")
+elseif(NOT xspe_net_uring_kernel)
+    set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw_iouring OFF)
+    set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_x11_raw_iouring "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
+endif()
 # wayland_raw needs no library either: a Unix socket with SCM_RIGHTS, a memfd (or a POSIX shared memory object)
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw ${xspe_have_xraw})
 # wayland_lease: the same socket, and the kernel's DRM ioctls for the leased connector (Linux's)
@@ -1092,6 +1104,7 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "x11_xcb|unix|an X11 window through XCB: VK_KHR_xcb_surface, MIT-SHM for a picture in memory (window/winx11.c)"
     "x11_xlib|unix|an X11 window on Xlib's connection, XCB's paths through XGetXCBConnection: VK_KHR_xlib_surface, MIT-SHM and Present as x11_xcb (window/winxlib.c)"
     "x11_raw|unix|an X11 window, the wire protocol spoken by us (no Xlib, no XCB): our own request ring and receive buffer, MIT-SHM + Present, DRI3 for a GPU host's dma-bufs (no WSI) (window/winxraw.c)"
+    "x11_raw_iouring|unix:Linux|an X11 window, the wire protocol spoken by us on io_uring by raw Linux system calls (no liburing, no Xlib, no XCB): our own request ring and receive buffer, MIT-SHM + Present, DRI3 for a GPU host's dma-bufs (no WSI) (window/winxraw.c, unix/uring.h)"
     "wayland_raw|unix|a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland): wl_shm buffers for a picture in memory, wp_viewporter to scale, wp_presentation's stamps, no dma-buf yet, no WSI (window/winwlraw.c)"
     "wayland_lease|unix|a connector that the Wayland compositor leases to us (wp_drm_lease_device_v1: one it does not show its desktop on), full screen through atomic KMS on the lease's fd, as android_kms: dumb buffers as pictures and scanout buffers, the flip event read in the pump, never a card opened, nothing of the session's outputs touched (window/winlease.c)"
     "win_raw|unix:Windows|a Win32 window on a pump thread of its own: VK_KHR_win32_surface, a DIB section for a picture in memory (window/winwin.c)"
@@ -1157,6 +1170,7 @@ xspe_switch(window-sdl3 VAR XSPE_WINDOW_SDL3 DOC "the window host is SDL 3 (XSPE
 xspe_switch(window-x11-xcb VAR XSPE_WINDOW_X11_XCB DOC "the window host is X11 through XCB (XSPE_WINDOW_HOST=x11_xcb, or x11 where x11_raw cannot build)")
 xspe_switch(window-x11-xlib VAR XSPE_WINDOW_X11_XLIB DOC "the window host is X11 through Xlib (XSPE_WINDOW_HOST=x11_xlib, or x11 without XCB)")
 xspe_switch(window-x11-raw VAR XSPE_WINDOW_X11_RAW DOC "the window host is X11's wire protocol, spoken by us (XSPE_WINDOW_HOST=x11_raw, or x11)")
+xspe_switch(window-x11-raw-iouring VAR XSPE_WINDOW_X11_RAW_IOURING DOC "the window host is X11's wire protocol on io_uring by raw Linux system calls (XSPE_WINDOW_HOST=x11_raw_iouring)")
 xspe_switch(window-wayland-raw VAR XSPE_WINDOW_WAYLAND_RAW DOC "the window host is Wayland's wire protocol, spoken by us (XSPE_WINDOW_HOST=wayland_raw, or wayland)")
 xspe_switch(window-wayland-lease VAR XSPE_WINDOW_WAYLAND_LEASE DOC "the window host is a connector leased from the Wayland compositor, through atomic KMS (XSPE_WINDOW_HOST=wayland_lease)")
 xspe_switch(window-win-raw VAR XSPE_WINDOW_WIN_RAW DOC "the window host is raw Win32 (XSPE_WINDOW_HOST=win_raw, or win)")
@@ -1209,7 +1223,7 @@ if(NOT xspe_have_sdl3 OR CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQ
 endif()
 set(xspe_x11raw_win OFF)
 set(xspe_x11xcb_win OFF)
-if(XSPE_WINDOW_HOST_IS STREQUAL "x11_raw")
+if(XSPE_WINDOW_HOST_IS STREQUAL "x11_raw" OR XSPE_WINDOW_HOST_IS STREQUAL "x11_raw_iouring")
     set(xspe_x11raw_win ON)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "x11_xcb" OR XSPE_WINDOW_HOST_IS STREQUAL "x11_xlib")
     set(xspe_x11xcb_win ON)
@@ -1329,9 +1343,9 @@ xspe_switch(input-winmm VAR XSPE_INPUT_WINMM DOC "the input host is the Win32 wi
 xspe_switch(input-ainput VAR XSPE_INPUT_AINPUT DOC "the input host is the Android app's AInputQueue (XSPE_INPUT_HOST=ainput, or android in an app)")
 xspe_switch(input-evdev VAR XSPE_INPUT_EVDEV DOC "the input host is evdev, /dev/input/event* (XSPE_INPUT_HOST=evdev, or android rooted)")
 # one connection, one pump: the raw input reads the raw window's socket, XCB's input the XCB connection
-if(XSPE_INPUT_HOST_IS MATCHES "^x11_raw" AND NOT XSPE_WINDOW_HOST_IS STREQUAL "x11_raw")
+if(XSPE_INPUT_HOST_IS MATCHES "^x11_raw" AND NOT XSPE_WINDOW_HOST_IS MATCHES "^x11_raw(_iouring)?$")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads the x11_raw window's connection, and the window host is "
-        "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=x11_raw, or -DXSPE_INPUT_HOST=x11 (the window's own)")
+        "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=x11_raw (or x11_raw_iouring), or -DXSPE_INPUT_HOST=x11 (the window's own)")
 endif()
 if(XSPE_INPUT_HOST_IS MATCHES "^x11_(xinput|core)$" AND NOT XSPE_WINDOW_HOST_IS MATCHES "^x11_(xcb|xlib)$")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads an XCB connection, x11_xcb's or x11_xlib's (through "

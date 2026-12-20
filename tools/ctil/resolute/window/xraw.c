@@ -1,9 +1,17 @@
 /* xraw.c - the X11 wire protocol spoken on the socket by us: no Xlib, no XCB [XPROTO].
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Included (not compiled alone) by winxraw.c, the x11_raw window back end, and by tools/x11probe/x11probe.c, the
- * configure-time probe; each defines the three completion handlers declared below. Everything is static, one
- * connection a program (X).
+ * Included (not compiled alone) by winxraw.c, the x11_raw and x11_raw_iouring window back ends, and by
+ * tools/x11probe/x11probe.c, the configure-time probe; each defines the three completion handlers declared below.
+ * Everything is static, one connection a program (X).
+ *
+ * With CTIL_WINDOW_X11_RAW_IOURING (XSPE_WINDOW_HOST=x11_raw_iouring, Linux): every socket operation and wait runs
+ * through an io_uring owned by the connection (../unix/uring.h, raw io_uring_setup / io_uring_enter system calls,
+ * no external library): IORING_OP_CONNECT / SEND / RECV for the setup, IORING_OP_SENDMSG (with SCM_RIGHTS) for
+ * flushes, an armed asynchronous IORING_OP_RECV into X.in (zero-syscall idle pumps), IORING_OP_TIMEOUT for waits,
+ * and a linked IORING_OP_POLL_ADD + IORING_OP_LINK_TIMEOUT for DRI3 acquire fences. The native fd is the ring's
+ * fd, which becomes POLLIN-readable whenever a completion arrives. A kernel that refuses io_uring_setup is said
+ * once and refused; a run never falls back to another back end.
  *
  * The command ISA (docs/hostisa.md, docs/window.md "Blocking points"): every request is an ISSUE, encoded into
  * our own preallocated ring (xr_req), giving the 32-bit sequence number it will be answered by; every reply, event
@@ -54,10 +62,28 @@
 #include <netinet/tcp.h>
 
 #include "xfacts.h"
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+#include "../unix/uring.h"
+#endif
 
 /* ---- the connection ---- */
 
 enum { XR_OUT = 1 << 18, XR_IN = 1 << 18, XR_PEND = 512, XR_FDS = 16 };
+
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+enum { XR_URING_SQ = 32 };
+enum {
+	XR_UD_MASK    = 0xFu,
+	XR_UD_SEND    = 1u,
+	XR_UD_RECV    = 2u,
+	XR_UD_TIMEOUT = 3u,
+	XR_UD_FENCE   = 4u,
+	XR_UD_LINKTMO = 5u,
+	XR_UD_SETUP   = 6u,
+	XR_UD_CANCEL  = 7u
+};
+enum { XR_REAP_RECV = 1, XR_REAP_SEND = 2 };
+#endif
 
 /* the reply kinds xraw's own requests expect (the includer's start at XK_USER) */
 enum { XK_NONE, XK_QEXT, XK_VERSION, XK_BIGREQ, XK_RR_RES, XK_PICTFMT, XK_USER };
@@ -74,6 +100,19 @@ struct xraw {
 	uint32_t pend_head, pend_tail;
 	int fds[XR_FDS];                 /* fds to send with the next sendmsg (DRI3's buffers) */
 	uint32_t nfds;
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	struct uring ring;
+	int ring_open, ring_refused;
+	uint8_t send_inflight, recv_inflight;
+	int tx_fds[XR_FDS];              /* fds held alive while an IORING_OP_SENDMSG is in flight */
+	uint32_t tx_nfds;
+	struct iovec tx_iov;
+	struct msghdr tx_msg;
+	union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(int) * XR_FDS)]; } tx_cmsg;
+	struct __kernel_timespec wait_ts, fence_ts;
+	uint64_t tmo_seq, fence_seq, wait_tmo_active, fence_active;
+	int wait_timed_out, fence_done;
+#endif
 	uint32_t id_base, id_inc, id_mask, id_next;
 	uint32_t root, root_visual, black, white, root_mask;
 	uint16_t width, height, width_mm, height_mm, max_req;
@@ -114,7 +153,453 @@ static inline uint32_t xr_id(void)
 	return X.id_base | ((X.id_next++ * X.id_inc) & X.id_mask);
 }
 
-/* ---- sending ---- */
+/* ---- sending, receiving and waiting ---- */
+
+static inline void xr_read(void);
+static inline void xr_wait(uint32_t seq);
+static inline void xr_packet(const uint8_t *p, uint32_t len);
+
+/* the fd exposed to the frame loop's multiplexed wait (CTIL_WIN_NATIVE_FD) */
+static inline int xr_native_fd(void)
+{
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	return X.ring_open ? X.ring.fd : -1;
+#else
+	return X.fd;
+#endif
+}
+
+/* dispatch every complete packet currently buffered in X.in */
+static inline void xr_dispatch(void)
+{
+	while (X.in_n - X.in_at >= 32) {
+		const uint8_t *p = X.in + X.in_at;
+		uint32_t len = 32;
+		if (p[0] == 1 || (p[0] & 0x7F) == 35)   /* a reply, a GenericEvent: 32 + 4 x length */
+			len += 4 * get32(p + 4);
+		if (X.in_n - X.in_at < len)
+			break;
+		X.in_at += len;
+		xr_packet(p, len);
+	}
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	if (!X.recv_inflight && X.in_at == X.in_n)
+		X.in_at = X.in_n = 0;
+#else
+	if (X.in_at == X.in_n)
+		X.in_at = X.in_n = 0;
+#endif
+}
+
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+
+/* reap all currently available CQEs without a syscall -> bitmask of XR_REAP_RECV / XR_REAP_SEND */
+static inline int xr_uring_reap(void)
+{
+	int got = 0;
+	if (!X.ring_open)
+		return 0;
+	URING_EACH_CQE(&X.ring, data, res, {
+		uint64_t kind = data & XR_UD_MASK;
+		uint64_t gen = data >> 4;
+		switch (kind) {
+		case XR_UD_SEND:
+			X.send_inflight = 0;
+			got |= XR_REAP_SEND;
+			if (res > 0) {
+				if (X.tx_nfds) {
+					uint32_t i;
+					for (i = 0; i < X.tx_nfds; i++)
+						close(X.tx_fds[i]);
+					X.tx_nfds = 0;
+				}
+				X.out_sent += (uint32_t)res;
+				if (X.out_sent == X.out_n)
+					X.out_sent = X.out_n = 0;
+			} else if (res == 0) {
+				X.lost = 1;
+			} else if (res != -EINTR && res != -EAGAIN && res != -EWOULDBLOCK) {
+				X.lost = 1;
+			}
+			break;
+		case XR_UD_RECV:
+			X.recv_inflight = 0;
+			got |= XR_REAP_RECV;
+			if (res > 0) {
+				X.in_n += (uint32_t)res;
+			} else if (res == 0) {
+				X.lost = 1;
+			} else if (res != -EINTR && res != -EAGAIN && res != -EWOULDBLOCK && res != -ECANCELED) {
+				X.lost = 1;
+			}
+			break;
+		case XR_UD_TIMEOUT:
+			if (X.wait_tmo_active && gen == X.wait_tmo_active && res == -ETIME)
+				X.wait_timed_out = 1;
+			break;
+		case XR_UD_FENCE:
+			if (X.fence_active && gen == X.fence_active)
+				X.fence_done = 1;
+			break;
+		case XR_UD_LINKTMO:
+		case XR_UD_CANCEL:
+		default:
+			break;
+		}
+	});
+	return got;
+}
+
+static inline struct io_uring_sqe *xr_uring_get_sqe(void)
+{
+	struct io_uring_sqe *e = uring_sqe(&X.ring);
+	if (!e) {
+		if (uring_submit(&X.ring, 0) < 0) {
+			X.lost = 1;
+			return NULL;
+		}
+		e = uring_sqe(&X.ring);
+	}
+	return e;
+}
+
+/* queue an asynchronous IORING_OP_RECV into X.in (only when none is in flight, so X.in can safely compact/grow) */
+static inline void xr_uring_arm_recv(void)
+{
+	struct io_uring_sqe *e;
+	if (!X.ring_open || X.lost || X.recv_inflight)
+		return;
+	if (X.in_at == X.in_n)
+		X.in_at = X.in_n = 0;
+	if (X.in_n == X.in_cap) {
+		if (X.in_at) {
+			memmove(X.in, X.in + X.in_at, X.in_n - X.in_at);
+			X.in_n -= X.in_at;
+			X.in_at = 0;
+		} else {
+			uint8_t *b = realloc(X.in, X.in_cap * 2);
+			if (!b) {
+				X.lost = 1;
+				return;
+			}
+			X.in = b;
+			X.in_cap *= 2;
+		}
+	}
+	e = xr_uring_get_sqe();
+	if (!e)
+		return;
+	e->opcode = IORING_OP_RECV;
+	e->fd = X.fd;
+	e->addr = (uint64_t)(uintptr_t)(X.in + X.in_n);
+	e->len = X.in_cap - X.in_n;
+	e->msg_flags = 0;
+	e->user_data = XR_UD_RECV;
+	X.recv_inflight = 1;
+}
+
+/* queue an IORING_OP_SENDMSG of unsent bytes [X.out_sent, X.out_n) and any queued SCM_RIGHTS fds */
+static inline void xr_uring_arm_send(void)
+{
+	struct io_uring_sqe *e;
+	if (!X.ring_open || X.lost || X.send_inflight || X.out_sent >= X.out_n)
+		return;
+	if (X.tx_nfds == 0 && X.nfds > 0) {
+		memcpy(X.tx_fds, X.fds, sizeof(int) * X.nfds);
+		X.tx_nfds = X.nfds;
+		X.nfds = 0;
+	}
+	X.tx_iov.iov_base = X.out + X.out_sent;
+	X.tx_iov.iov_len = X.out_n - X.out_sent;
+	memset(&X.tx_msg, 0, sizeof X.tx_msg);
+	X.tx_msg.msg_iov = &X.tx_iov;
+	X.tx_msg.msg_iovlen = 1;
+	if (X.tx_nfds) {
+		/* the fds ride with the first byte still unsent: the server takes them before the request they
+		   belong to, which is at or after it [DRI3PROTO]; closed only once the CQE confirms bytes went out */
+		memset(&X.tx_cmsg, 0, sizeof X.tx_cmsg);
+		X.tx_msg.msg_control = X.tx_cmsg.b;
+		X.tx_msg.msg_controllen = CMSG_SPACE(sizeof(int) * X.tx_nfds);
+		X.tx_cmsg.h.cmsg_level = SOL_SOCKET;
+		X.tx_cmsg.h.cmsg_type = SCM_RIGHTS;
+		X.tx_cmsg.h.cmsg_len = CMSG_LEN(sizeof(int) * X.tx_nfds);
+		memcpy(CMSG_DATA(&X.tx_cmsg.h), X.tx_fds, sizeof(int) * X.tx_nfds);
+	}
+	e = xr_uring_get_sqe();
+	if (!e)
+		return;
+	e->opcode = IORING_OP_SENDMSG;
+	e->fd = X.fd;
+	e->addr = (uint64_t)(uintptr_t)&X.tx_msg;
+	e->msg_flags = MSG_NOSIGNAL;
+	e->user_data = XR_UD_SEND;
+	X.send_inflight = 1;
+}
+
+/* wait up to TIMEOUT_MS for a socket send/recv completion via IORING_OP_TIMEOUT -> 1 activity/lost, 0 timeout */
+static inline int xr_poll_wait(int timeout_ms)
+{
+	struct io_uring_sqe *e;
+	uint64_t tmo;
+	int got;
+	if (!X.ring_open || X.lost)
+		return 1;
+	got = xr_uring_reap();
+	if (got || X.lost)
+		return 1;
+	xr_uring_arm_send();
+	xr_uring_arm_recv();
+	if (X.lost)
+		return 1;
+	X.wait_ts.tv_sec = timeout_ms / 1000;
+	X.wait_ts.tv_nsec = (long long)(timeout_ms % 1000) * 1000000LL;
+	tmo = ++X.tmo_seq;
+	X.wait_tmo_active = tmo;
+	X.wait_timed_out = 0;
+	e = xr_uring_get_sqe();
+	if (e) {
+		e->opcode = IORING_OP_TIMEOUT;
+		e->fd = -1;
+		e->addr = (uint64_t)(uintptr_t)&X.wait_ts;
+		e->len = 1;
+		e->off = 0; /* pure timer: never prematurely ended by stale CQEs */
+		e->timeout_flags = 0;
+		e->user_data = (tmo << 4) | XR_UD_TIMEOUT;
+	}
+	while (!got && !X.wait_timed_out && !X.lost) {
+		int r = uring_submit(&X.ring, 1);
+		if (r < 0) {
+			X.lost = 1;
+			break;
+		}
+		got |= xr_uring_reap();
+	}
+	X.wait_tmo_active = 0;
+	if (!X.wait_timed_out && !X.lost) {
+		e = xr_uring_get_sqe();
+		if (e) {
+			e->opcode = IORING_OP_TIMEOUT_REMOVE;
+			e->fd = -1;
+			e->addr = (tmo << 4) | XR_UD_TIMEOUT;
+			e->timeout_flags = 0;
+			e->user_data = XR_UD_CANCEL;
+		}
+		if (!(got & XR_REAP_RECV))
+			uring_submit(&X.ring, 0);
+	}
+	return got || X.lost ? 1 : 0;
+}
+
+/* wait up to TIMEOUT_MS for an external fd (a DRI3 acquire sync file) via linked POLL_ADD + LINK_TIMEOUT */
+static inline void xr_wait_fd(int fd, int timeout_ms)
+{
+	struct io_uring_sqe *e1, *e2;
+	unsigned tail, head, free_sq;
+	uint64_t fseq;
+	if (!X.ring_open)
+		return;
+	tail = *X.ring.sq_tail + X.ring.queued;
+	head = __atomic_load_n(X.ring.sq_head, __ATOMIC_ACQUIRE);
+	free_sq = X.ring.entries - (tail - head);
+	if (free_sq < 2 && uring_submit(&X.ring, 0) < 0)
+		return;
+	X.fence_ts.tv_sec = timeout_ms / 1000;
+	X.fence_ts.tv_nsec = (long long)(timeout_ms % 1000) * 1000000LL;
+	fseq = ++X.fence_seq;
+	X.fence_active = fseq;
+	X.fence_done = 0;
+	e1 = uring_sqe(&X.ring);
+	if (!e1) {
+		X.fence_active = 0;
+		return;
+	}
+	e1->opcode = IORING_OP_POLL_ADD;
+	e1->fd = fd;
+	e1->poll32_events = POLLIN;
+	e1->flags = IOSQE_IO_LINK;
+	e1->user_data = (fseq << 4) | XR_UD_FENCE;
+	e2 = uring_sqe(&X.ring);
+	if (!e2) {
+		e1->flags = 0;
+		X.fence_active = 0;
+		return;
+	}
+	e2->opcode = IORING_OP_LINK_TIMEOUT;
+	e2->fd = -1;
+	e2->addr = (uint64_t)(uintptr_t)&X.fence_ts;
+	e2->len = 1;
+	e2->timeout_flags = 0;
+	e2->user_data = XR_UD_LINKTMO;
+	while (!X.fence_done) {
+		int r = uring_submit(&X.ring, 1);
+		if (r < 0)
+			break;
+		xr_uring_reap();
+	}
+	X.fence_active = 0;
+}
+
+/* synchronous setup helpers used only during xr_connect before steady-state async ops are armed */
+static inline int xr_uring_setup_op(struct io_uring_sqe *e)
+{
+	int32_t out = -EIO;
+	int done = 0;
+	e->user_data = XR_UD_SETUP;
+	while (!done) {
+		int r = uring_submit(&X.ring, 1);
+		if (r < 0)
+			return r;
+		URING_EACH_CQE(&X.ring, data, res, {
+			if (data == XR_UD_SETUP) {
+				out = res;
+				done = 1;
+			}
+		});
+	}
+	return out;
+}
+
+static inline int xr_uring_connect(int fd, const struct sockaddr *sa, socklen_t salen)
+{
+	for (;;) {
+		struct io_uring_sqe *e = uring_sqe(&X.ring);
+		int r;
+		if (!e)
+			return -ENOMEM;
+		e->opcode = IORING_OP_CONNECT;
+		e->fd = fd;
+		e->addr = (uint64_t)(uintptr_t)sa;
+		e->off = (uint64_t)salen;
+		r = xr_uring_setup_op(e);
+		if (r == -EINTR)
+			continue;
+		return r;
+	}
+}
+
+static inline int xr_uring_send_all(int fd, const uint8_t *buf, size_t len)
+{
+	size_t off = 0;
+	while (off < len) {
+		struct io_uring_sqe *e = uring_sqe(&X.ring);
+		int r;
+		if (!e)
+			return -1;
+		e->opcode = IORING_OP_SEND;
+		e->fd = fd;
+		e->addr = (uint64_t)(uintptr_t)(buf + off);
+		e->len = (uint32_t)(len - off);
+		e->msg_flags = MSG_NOSIGNAL;
+		r = xr_uring_setup_op(e);
+		if (r == -EINTR)
+			continue;
+		if (r <= 0)
+			return -1;
+		off += (size_t)r;
+	}
+	return 0;
+}
+
+static inline int xr_uring_recv_all(int fd, uint8_t *buf, size_t len)
+{
+	size_t off = 0;
+	while (off < len) {
+		struct io_uring_sqe *e = uring_sqe(&X.ring);
+		int r;
+		if (!e)
+			return -1;
+		e->opcode = IORING_OP_RECV;
+		e->fd = fd;
+		e->addr = (uint64_t)(uintptr_t)(buf + off);
+		e->len = (uint32_t)(len - off);
+		e->msg_flags = 0;
+		r = xr_uring_setup_op(e);
+		if (r == -EINTR)
+			continue;
+		if (r <= 0)
+			return -1;
+		off += (size_t)r;
+	}
+	return 0;
+}
+
+/* the ring's unsent bytes, and the fds queued, in one non-blocking io_uring SENDMSG -> 0, or -1 when lost */
+static inline int xr_flush(void)
+{
+	if (!X.ring_open)
+		return X.lost ? -1 : 0;
+	for (;;) {
+		uint32_t prev_sent;
+		int r;
+		xr_uring_reap();
+		if (X.lost)
+			return -1;
+		if (!X.send_inflight && X.out_sent == X.out_n) {
+			X.out_sent = X.out_n = 0;
+			break;
+		}
+		if (X.send_inflight)
+			break;
+		prev_sent = X.out_sent;
+		xr_uring_arm_send();
+		if (X.lost)
+			return -1;
+		r = uring_submit(&X.ring, 0);
+		if (r < 0) {
+			X.lost = 1;
+			return -1;
+		}
+		xr_uring_reap();
+		if (X.lost)
+			return -1;
+		if (X.send_inflight || X.out_sent == X.out_n) {
+			if (!X.send_inflight)
+				X.out_sent = X.out_n = 0;
+			break;
+		}
+		if (X.out_sent == prev_sent)
+			break;
+	}
+	/* if an armed recv completed while flushing, dispatch it and keep recv armed for X.ring.fd */
+	if (!X.lost && !X.recv_inflight)
+		xr_read();
+	return X.lost ? -1 : 0;
+}
+
+/* room for BYTES more in the ring: flushed first; with the server taking nothing, waited on io_uring */
+static inline void xr_room(uint32_t bytes)
+{
+	while (X.out_n + bytes > XR_OUT && !X.lost) {
+		xr_flush();
+		if (!X.send_inflight && X.out_sent) {
+			memmove(X.out, X.out + X.out_sent, X.out_n - X.out_sent);
+			X.out_n -= X.out_sent;
+			X.out_sent = 0;
+		}
+		if (X.out_n + bytes <= XR_OUT)
+			return;
+		xr_poll_wait(1000);
+		xr_read();   /* a server that writes before it reads more: its replies taken */
+	}
+}
+
+#else /* POSIX sendmsg / recv / poll (x11_raw, tools/x11probe) */
+
+static inline int xr_poll_wait(int timeout_ms)
+{
+	struct pollfd p = { X.fd, POLLIN | (X.out_n != X.out_sent ? POLLOUT : 0), 0 };
+	int r;
+	do
+		r = poll(&p, 1, timeout_ms);
+	while (r < 0 && errno == EINTR);
+	return r > 0;
+}
+
+static inline void xr_wait_fd(int fd, int timeout_ms)
+{
+	struct pollfd q = { fd, POLLIN, 0 };
+	poll(&q, 1, timeout_ms);
+}
 
 /* the ring's unsent bytes, and the fds queued, in one sendmsg without waiting -> 0, or -1 when the connection
    is lost; what the socket does not take stays */
@@ -161,9 +646,6 @@ static inline int xr_flush(void)
 	return X.lost ? -1 : 0;
 }
 
-static inline void xr_read(void);
-static inline void xr_wait(uint32_t seq);
-
 /* room for BYTES more in the ring: flushed first; with the server taking nothing, its POLLOUT waited for (the
    one wait on the issue side: :on :queue) */
 static inline void xr_room(uint32_t bytes)
@@ -185,6 +667,7 @@ static inline void xr_room(uint32_t bytes)
 			xr_read();   /* a server that writes before it reads more: its replies taken */
 	}
 }
+#endif
 
 /* issue a request of BYTES (a multiple of 4), the major opcode MAJOR and the byte DATA (a minor opcode, or a
    core request's data byte) -> its bytes in the ring, to be filled; its length field written. X.seq is its
@@ -255,9 +738,34 @@ static inline void xr_packet(const uint8_t *p, uint32_t len)
 /* what the socket has now, without waiting; every complete packet dispatched in place */
 static inline void xr_read(void)
 {
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	if (!X.ring_open || X.lost)
+		return;
+	for (;;) {
+		uint32_t prev_n = X.in_n;
+		int r;
+		xr_uring_reap();
+		xr_dispatch();
+		if (X.lost || X.recv_inflight)
+			break;
+		xr_uring_arm_recv();
+		if (X.lost || !X.recv_inflight)
+			break;
+		r = uring_submit(&X.ring, 0);
+		if (r < 0) {
+			X.lost = 1;
+			break;
+		}
+		xr_uring_reap();
+		xr_dispatch();
+		if (X.lost || X.recv_inflight)
+			break;
+		if (X.in_n == prev_n)
+			break;
+	}
+#else
 	for (;;) {
 		ssize_t k;
-		uint32_t at;
 		if (X.in_n == X.in_cap) {
 			/* the buffer full: the parsed bytes dropped, or (a packet larger than it, once) a larger buffer */
 			if (X.in_at) {
@@ -287,32 +795,22 @@ static inline void xr_read(void)
 			break;
 		}
 		X.in_n += (uint32_t)k;
-		at = X.in_at;
-		while (X.in_n - at >= 32) {
-			const uint8_t *p = X.in + at;
-			uint32_t len = 32;
-			if (p[0] == 1 || (p[0] & 0x7F) == 35)   /* a reply, a GenericEvent: 32 + 4 x length */
-				len += 4 * get32(p + 4);
-			if (X.in_n - at < len)
-				break;
-			at += len;
-			xr_packet(p, len);
-		}
-		X.in_at = at;
-		if (X.in_at == X.in_n)
-			X.in_at = X.in_n = 0;
+		xr_dispatch();
 		if ((uint32_t)k < 4096)
 			break;
 	}
+#endif
 }
 
 /* block until the server has answered SEQ (a round trip: never in a frame's path) */
 static inline void xr_wait(uint32_t seq)
 {
 	while (xr_after(seq, X.done) && !X.lost) {
-		struct pollfd p = { X.fd, POLLIN | (X.out_n != X.out_sent ? POLLOUT : 0), 0 };
 		xr_flush();
-		if (poll(&p, 1, 5000) == 0) {
+		xr_read();
+		if (!xr_after(seq, X.done) || X.lost)
+			break;
+		if (!xr_poll_wait(5000)) {
 			fprintf(stderr, "window: the X server has not answered request %u in 5 s\n", seq);
 			X.lost = 1;
 			return;
@@ -394,6 +892,27 @@ static inline int xr_connect(const char *display)
 	uint32_t setup_n;
 	if (!display || !(colon = strrchr(display, ':')) || (size_t)(colon - display) >= sizeof host)
 		return -1;
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	{
+		int r = uring_open(&X.ring, XR_URING_SQ);
+		if (r < 0) {
+			if (!X.ring_refused) {
+				const char *why = r == -ENOSYS ? "no io_uring in this kernel" :
+				                  r == -EPERM  ? "kernel.io_uring_disabled, a seccomp filter or SELinux" :
+				                                 strerror(-r);
+				fprintf(stderr, "window: XSPE_WINDOW_HOST is x11_raw_iouring, and this host refuses "
+				                "io_uring_setup (%d, %s)\n", r, why);
+				X.ring_refused = 1;
+			}
+			return -1;
+		}
+		X.ring_open = 1;
+		X.send_inflight = X.recv_inflight = 0;
+		X.tx_nfds = 0;
+		X.wait_tmo_active = X.fence_active = 0;
+		X.wait_timed_out = X.fence_done = 0;
+	}
+#endif
 	memcpy(host, display, (size_t)(colon - display));
 	host[colon - display] = 0;
 	n = atoi(colon + 1);
@@ -406,8 +925,13 @@ static inline int xr_connect(const char *display)
 		su.sun_family = AF_UNIX;
 		snprintf(su.sun_path, sizeof su.sun_path, "/tmp/.X11-unix/X%d", n);
 		X.fd = socket(AF_UNIX, SOCK_STREAM, 0);
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+		if (X.fd < 0 || xr_uring_connect(X.fd, (struct sockaddr *)&su, sizeof su) < 0)
+			goto fail;
+#else
 		if (X.fd < 0 || connect(X.fd, (struct sockaddr *)&su, sizeof su) < 0)
 			goto fail;
+#endif
 	} else {
 		struct addrinfo hints, *ai, *a;
 		char port[16];
@@ -420,8 +944,13 @@ static inline int xr_connect(const char *display)
 			goto fail;
 		for (a = ai; a; a = a->ai_next) {
 			X.fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+			if (X.fd >= 0 && xr_uring_connect(X.fd, a->ai_addr, a->ai_addrlen) == 0)
+				break;
+#else
 			if (X.fd >= 0 && connect(X.fd, a->ai_addr, a->ai_addrlen) == 0)
 				break;
+#endif
 			if (X.fd >= 0)
 				close(X.fd);
 			X.fd = -1;
@@ -470,11 +999,26 @@ static inline int xr_connect(const char *display)
 	} else {
 		setup_n = 12;
 	}
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	if (xr_uring_send_all(X.fd, setup, setup_n) < 0)
+		goto fail;
+#else
 	if (write(X.fd, setup, setup_n) != (ssize_t)setup_n)
 		goto fail;
+#endif
 	{
 		uint8_t h[8], *b;
 		uint32_t extra, k, nvend, nfmt, nscr, i, at;
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+		if (xr_uring_recv_all(X.fd, h, 8) < 0)
+			goto fail;
+		extra = 4u * get16(h + 6);
+		b = malloc(extra ? extra : 1);
+		if (!b || xr_uring_recv_all(X.fd, b, extra) < 0) {
+			free(b);
+			goto fail;
+		}
+#else
 		if (recv(X.fd, h, 8, MSG_WAITALL) != 8)
 			goto fail;
 		extra = 4u * get16(h + 6);
@@ -483,6 +1027,7 @@ static inline int xr_connect(const char *display)
 			free(b);
 			goto fail;
 		}
+#endif
 		if (h[0] != 1) {
 			fprintf(stderr, "window: the X server %s refused the connection: %.*s\n", display,
 				(int)(h[0] == 0 ? h[1] : extra), (const char *)b);
@@ -532,7 +1077,9 @@ static inline int xr_connect(const char *display)
 			goto fail;
 		}
 	}
+#ifndef CTIL_WINDOW_X11_RAW_IOURING
 	fcntl(X.fd, F_SETFL, fcntl(X.fd, F_GETFL) | O_NONBLOCK);
+#endif
 	fcntl(X.fd, F_SETFD, FD_CLOEXEC);
 	if (!X.out)
 		X.out = malloc(XR_OUT);
@@ -547,8 +1094,20 @@ static inline int xr_connect(const char *display)
 	X.pend_head = X.pend_tail = 0;
 	X.id_next = 1;
 	X.lost = 0;
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	xr_uring_arm_recv();
+	if (uring_submit(&X.ring, 0) < 0)
+		goto fail;
+#endif
 	return 0;
 fail:
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	if (X.ring_open) {
+		uring_close(&X.ring);
+		X.ring_open = 0;
+	}
+	X.send_inflight = X.recv_inflight = 0;
+#endif
 	if (X.fd >= 0)
 		close(X.fd);
 	X.fd = -1;
@@ -559,8 +1118,24 @@ static inline void xr_disconnect(void)
 {
 	if (X.fd >= 0) {
 		xr_flush();
-		close(X.fd);
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+		while (X.send_inflight && !X.lost)
+			if (!xr_poll_wait(1000))
+				break;
+#endif
 	}
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+	if (X.ring_open) {
+		uring_close(&X.ring);
+		X.ring_open = 0;
+	}
+	X.send_inflight = X.recv_inflight = 0;
+	X.wait_tmo_active = X.fence_active = 0;
+	while (X.tx_nfds)
+		close(X.tx_fds[--X.tx_nfds]);
+#endif
+	if (X.fd >= 0)
+		close(X.fd);
 	X.fd = -1;
 	while (X.nfds)
 		close(X.fds[--X.nfds]);

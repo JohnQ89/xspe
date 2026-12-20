@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A window back end against a real window system (backend.c): compiled as a build with that window host compiles
-# it, then run; the X11 hosts (x11_xcb, x11_xlib, x11_raw) on an Xvfb of their own (xvfb.sh, never the user's
+# it, then run; the X11 hosts (x11_xcb, x11_xlib, x11_raw, x11_raw_iouring) on an Xvfb of their own (xvfb.sh, never the user's
 # display), sdl3 on SDL's offscreen driver. Vulkan's surface is checked on lavapipe (LVP, its ICD) when VKINC is
-# given (not on x11_raw: no WSI there). "skipped" when there is no display. win_raw is built by winegcc as an x86-64
+# given (not on x11_raw or x11_raw_iouring: no WSI there). "skipped" when there is no display. win_raw is built by winegcc as an x86-64
 # Windows program (CC=winegcc) and run by wine (WINE, WINEPREFIX: a prefix of its own) on an Xvfb of its own; without
 # WINE and WINEPREFIX it is compiled only ("compiled only"). win_gdi is built by mingw-w64's gcc (CC=i686-w64-mingw32-gcc)
 # as a Windows 98 program (cmake/win32plat.cmake's flags, the win32 resolute's win9x.h) and run as win_raw is.
 # PROBE (x11 hosts): OFF the facts asked at run time (the window build model dynamic); ON the server probed first by
 # tools/x11probe on an Xvfb of its own and baked (native: KIT_MODEL_WINDOW_DYNAMIC 0); MISMATCH baked with the
 # release changed, which the back end must refuse at connect, said.
-# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir -DHOST=x11_xcb|x11_xlib|x11_raw|sdl3|win_raw|win_gdi -DN=1|2
+# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir -DHOST=x11_xcb|x11_xlib|x11_raw|x11_raw_iouring|sdl3|win_raw|win_gdi -DN=1|2
 #       [-DPROBE=OFF|ON|MISMATCH] [-DVKINC=... -DVKLIB=... -DLVP=icd.json] [-DSDLINC=... -DSDLLIB=...]
 #       [-DWINE=wine -DWINEPREFIX=dir] -P backend.cmake
 cmake_minimum_required(VERSION 3.28)
@@ -43,8 +43,13 @@ if(HOST STREQUAL "x11_xcb" OR HOST STREQUAL "x11_xlib")
         list(APPEND defs -DCTIL_WINDOW_X11_XCB)
     endif()
     set(run sh ${T}/xvfb.sh ${OUT}/${tag})
-elseif(HOST STREQUAL "x11_raw")
-    list(APPEND defs -DCTIL_WINDOW_X11 -DCTIL_WINDOW_X11_RAW -DCTIL_TEST_PRESENT)
+elseif(HOST STREQUAL "x11_raw" OR HOST STREQUAL "x11_raw_iouring")
+    list(APPEND defs -DCTIL_WINDOW_X11 -DCTIL_TEST_PRESENT)
+    if(HOST STREQUAL "x11_raw_iouring")
+        list(APPEND defs -DCTIL_WINDOW_X11_RAW_IOURING)
+    else()
+        list(APPEND defs -DCTIL_WINDOW_X11_RAW)
+    endif()
     set(srcs ${RT}/window/winxraw.c)
     list(APPEND inc -I/usr/local/include)
     # the test's own connection (readback, the close) is XCB's; the back end uses none
@@ -91,7 +96,7 @@ elseif(HOST STREQUAL "win_gdi")
     endif()
     set(vk OFF)
 else()
-    message(FATAL_ERROR "backend.cmake: HOST=${HOST}: x11_xcb, x11_xlib, x11_raw, sdl3, win_raw or win_gdi")
+    message(FATAL_ERROR "backend.cmake: HOST=${HOST}: x11_xcb, x11_xlib, x11_raw, x11_raw_iouring, sdl3, win_raw or win_gdi")
 endif()
 if(NOT PROBE STREQUAL "OFF")
     # the probe: its own Xvfb (the same server binary and arguments as the run's), its facts baked

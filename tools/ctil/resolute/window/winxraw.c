@@ -1,8 +1,10 @@
-/* winxraw.c - the x11_raw window back end (XSPE_WINDOW_HOST=x11_raw, or x11): the abstract window state (window.h)
- * on an X11 window, the wire protocol spoken by us (xraw.c): no Xlib, no XCB.
+/* winxraw.c - the x11_raw and x11_raw_iouring window back ends (XSPE_WINDOW_HOST=x11_raw, x11_raw_iouring, or x11):
+ * the abstract window state (window.h) on an X11 window, the wire protocol spoken by us (xraw.c): no Xlib, no XCB.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Compiled only in a build whose window host is x11_raw (cmake/window.cmake: CTIL_WINDOW_X11, CTIL_WINDOW_X11_RAW).
+ * Compiled only in a build whose window host is x11_raw (cmake/window.cmake: CTIL_WINDOW_X11, CTIL_WINDOW_X11_RAW)
+ * or x11_raw_iouring (CTIL_WINDOW_X11, CTIL_WINDOW_X11_RAW_IOURING: xraw.c drives the socket over Linux io_uring
+ * via raw system calls in unix/uring.h, no liburing).
  * [XPROTO] [PRESENT] [MIT-SHM] [RENDER] [RANDR] [XFIXES] [XI2PROTO] [DRI3PROTO] [BIGREQ]
  *
  * As winx11.c (x11_xcb) does, through xraw.c's issues and completions:
@@ -42,6 +44,12 @@
 #include "xraw.c"
 #include "window.h"
 #include "../common/setting.h" /* --x11-errors: the platform's store */
+
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+#define XRAW_NAME "x11_raw_iouring"
+#else
+#define XRAW_NAME "x11_raw"
+#endif
 
 #ifdef CTIL_XRAW_INPUT
 /* the input back end's (hidxraw.c): a device event, window W's (-1: the root's, XI2's raw events), noted at NS;
@@ -610,6 +618,9 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	if (window[i])
 		return 0;
 	if (!CTIL_N(win_available)()) {
+#ifdef CTIL_WINDOW_X11_RAW_IOURING
+		if (!X.ring_refused)
+#endif
 		fprintf(stderr, "window: no X server with a 24-bit root (DISPLAY: %s)\n",
 			getenv("DISPLAY") ? getenv("DISPLAY") : "unset");
 		return -1;
@@ -840,9 +851,11 @@ static int pic_busy(const struct pic *p) { return p->busy_pixmap || p->busy_seq;
 static void pic_wait(const struct pic *p)
 {
 	while (pic_busy(p) && !X.lost) {
-		struct pollfd q = { X.fd, POLLIN | (X.out_n != X.out_sent ? POLLOUT : 0), 0 };
 		xr_flush();
-		if (poll(&q, 1, 1000) == 0)
+		xr_read();
+		if (!pic_busy(p) || X.lost)
+			break;
+		if (!xr_poll_wait(1000))
 			break;   /* a server that never says idle: the segment is reused (a torn picture, not a hang) */
 		xr_read();
 	}
@@ -997,10 +1010,13 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 void *CTIL_N(win_native)(uint32_t w, uint32_t what)
 {
 	uint32_t i = CTIL_WIN_I(w);
+	int fd;
 	switch (what) {
 	case CTIL_WIN_NATIVE_XCB_WINDOW: return window[i] ? (void *)(uintptr_t)window[i] : NULL;
 	case CTIL_WIN_NATIVE_XCB_ROOT: return connected ? (void *)(uintptr_t)X.root : NULL;
-	case CTIL_WIN_NATIVE_FD: return connected && X.fd >= 0 ? (void *)(intptr_t)(X.fd + 1) : NULL;
+	case CTIL_WIN_NATIVE_FD:
+		fd = xr_native_fd();
+		return connected && fd >= 0 ? (void *)(intptr_t)(fd + 1) : NULL;
 	default: return NULL;
 	}
 }
@@ -1020,7 +1036,7 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 	(void)w;
 	(void)instance;
 	(void)surface;
-	fprintf(stderr, "window: x11_raw has no Vulkan surface (no WSI): the GPU host's images are shown as dma-bufs "
+	fprintf(stderr, "window: " XRAW_NAME " has no Vulkan surface (no WSI): the GPU host's images are shown as dma-bufs "
 		"(DRI3 + Present, win_dmabuf_import)\n");
 	return -1;
 }
@@ -1109,14 +1125,15 @@ int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 	if (acquire_fence_fd >= 0) {
 		/* the GPU's work done: the sync file waited for here (a wait :on :fence). PresentPixmapSynced with a
 		   DRI3 syncobj would hand it to the server instead (docs/window.md, decisions) */
-		struct pollfd q = { acquire_fence_fd, POLLIN, 0 };
-		poll(&q, 1, 1000);
+		xr_wait_fd(acquire_fence_fd, 1000);
 		close(acquire_fence_fd);
 	}
 	while (buf_busy[wi][i] && !X.lost) {
-		struct pollfd q = { X.fd, POLLIN | (X.out_n != X.out_sent ? POLLOUT : 0), 0 };
 		xr_flush();
-		if (poll(&q, 1, 1000) == 0)
+		xr_read();
+		if (!buf_busy[wi][i] || X.lost)
+			break;
+		if (!xr_poll_wait(1000))
 			break;
 		xr_read();
 	}
@@ -1162,7 +1179,7 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 	(void)fd;
 	(void)stride;
 	(void)offset, (void)modifier, (void)size;
-	fprintf(stderr, "window: x11_raw allocates no buffers (no GBM): the GPU host exports its own and imports them "
+	fprintf(stderr, "window: " XRAW_NAME " allocates no buffers (no GBM): the GPU host exports its own and imports them "
 		"with win_dmabuf_import\n");
 	return -1;
 }

@@ -1,12 +1,13 @@
 /* uring.h - one io_uring of the unix resolute, by raw Linux system calls (io_uring_setup and io_uring_enter,
- * Linux 5.1, the three rings mapped here): the network's poll (netpoll.h), the image reads (filerd.h), and the
- * frame deadline wait (framewait.h) each keep one.
+ * Linux 5.1, the three rings mapped here): the network's poll (netpoll.h), the image reads (filerd.h), the
+ * frame deadline wait (framewait.h), and the x11_raw_iouring window back end (window/xraw.c) each keep one.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * uring_open(r, entries) -> 0 or a negative errno; uring_sqe(r) -> a zeroed entry, NULL when the queue is full;
- * uring_submit(r, wait) submits the entries queued, and waits for WAIT completions -> 0 or a negative errno;
- * URING_EACH_CQE(r, DATA, RES, BODY) reads each completion that is there, without a wait. The kernel's
- * interface (linux/io_uring.h) is stable, so no external library is needed. */
+ * uring_open(r, entries) -> 0 or a negative errno; uring_close(r) unmaps the rings and closes the fd;
+ * uring_sqe(r) -> a zeroed entry, NULL when the queue is full; uring_submit(r, wait) submits the entries queued,
+ * and waits for WAIT completions -> 0 or a negative errno; URING_EACH_CQE(r, DATA, RES, BODY) reads each
+ * completion that is there, without a wait. The kernel's interface (linux/io_uring.h) is stable, so no external
+ * library is needed. */
 #ifndef CTIL_URING_H
 #define CTIL_URING_H
 
@@ -21,6 +22,8 @@
 struct uring {
 	int fd;
 	unsigned entries, queued;
+	void *sq_ring, *cq_ring;
+	size_t sq_ring_sz, cq_ring_sz, sqes_sz;
 	unsigned *sq_head, *sq_tail, *sq_mask, *sq_array, *cq_head, *cq_tail, *cq_mask;
 	struct io_uring_sqe *sqes;
 	struct io_uring_cqe *cqes;
@@ -35,16 +38,28 @@ static int uring_open(struct uring *r, unsigned entries)
 	r->fd = (int)syscall(__NR_io_uring_setup, entries, &p);
 	if (r->fd < 0)
 		return -errno;
-	sq = mmap(NULL, p.sq_off.array + p.sq_entries * sizeof(unsigned), PROT_READ | PROT_WRITE,
+	r->sq_ring_sz = p.sq_off.array + p.sq_entries * sizeof(unsigned);
+	r->cq_ring_sz = p.cq_off.cqes + p.cq_entries * sizeof(struct io_uring_cqe);
+	r->sqes_sz = p.sq_entries * sizeof(struct io_uring_sqe);
+	sq = mmap(NULL, r->sq_ring_sz, PROT_READ | PROT_WRITE,
 	          MAP_SHARED | MAP_POPULATE, r->fd, IORING_OFF_SQ_RING);
-	cq = mmap(NULL, p.cq_off.cqes + p.cq_entries * sizeof(struct io_uring_cqe), PROT_READ | PROT_WRITE,
+	cq = mmap(NULL, r->cq_ring_sz, PROT_READ | PROT_WRITE,
 	          MAP_SHARED | MAP_POPULATE, r->fd, IORING_OFF_CQ_RING);
-	r->sqes = mmap(NULL, p.sq_entries * sizeof(struct io_uring_sqe), PROT_READ | PROT_WRITE,
+	r->sqes = mmap(NULL, r->sqes_sz, PROT_READ | PROT_WRITE,
 	               MAP_SHARED | MAP_POPULATE, r->fd, IORING_OFF_SQES);
 	if (sq == MAP_FAILED || cq == MAP_FAILED || r->sqes == MAP_FAILED) {
+		if (sq != MAP_FAILED && sq)
+			munmap(sq, r->sq_ring_sz);
+		if (cq != MAP_FAILED && cq)
+			munmap(cq, r->cq_ring_sz);
+		if (r->sqes != MAP_FAILED && r->sqes)
+			munmap(r->sqes, r->sqes_sz);
 		close(r->fd);
+		r->fd = -1;
 		return -ENOMEM;
 	}
+	r->sq_ring = sq;
+	r->cq_ring = cq;
 	r->entries = p.sq_entries;
 	r->sq_head = (unsigned *)((char *)sq + p.sq_off.head);
 	r->sq_tail = (unsigned *)((char *)sq + p.sq_off.tail);
@@ -55,6 +70,20 @@ static int uring_open(struct uring *r, unsigned entries)
 	r->cq_mask = (unsigned *)((char *)cq + p.cq_off.ring_mask);
 	r->cqes = (struct io_uring_cqe *)((char *)cq + p.cq_off.cqes);
 	return 0;
+}
+
+static inline void uring_close(struct uring *r)
+{
+	if (r->sqes && r->sqes != MAP_FAILED)
+		munmap(r->sqes, r->sqes_sz);
+	if (r->cq_ring && r->cq_ring != MAP_FAILED)
+		munmap(r->cq_ring, r->cq_ring_sz);
+	if (r->sq_ring && r->sq_ring != MAP_FAILED)
+		munmap(r->sq_ring, r->sq_ring_sz);
+	if (r->fd >= 0)
+		close(r->fd);
+	memset(r, 0, sizeof *r);
+	r->fd = -1;
 }
 
 static struct io_uring_sqe *uring_sqe(struct uring *r)

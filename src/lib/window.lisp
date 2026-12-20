@@ -357,4 +357,4 @@
   :when :window-android-fbdev)
 (define-host-setting "X11_ERRORS" "1"
   "say each error the X server sends, with its request and sequence (default: none said)"
-  :when :window-x11-raw)
+  :when (:any :window-x11-raw :window-x11-raw-iouring))

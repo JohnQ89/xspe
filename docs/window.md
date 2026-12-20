@@ -61,6 +61,7 @@ and no loop in the code.
 |---|---|---|---|---|
 | `sdl3` | SDL 3's window | winsdl.c | SDL_Vulkan_CreateSurface | streaming texture, locked |
 | `x11_raw` | X11, the wire protocol spoken by us (no Xlib, no XCB) | winxraw.c, xraw.c | none (no WSI): exported dma-bufs, DRI3 + Present | MIT-SHM pixmaps shown by Present |
+| `x11_raw_iouring` | X11, the same wire protocol driven by Linux `io_uring` via raw syscalls (`io_uring_setup`, `io_uring_enter`, no liburing) | winxraw.c, xraw.c, unix/uring.h | none (no WSI): exported dma-bufs, DRI3 + Present | MIT-SHM pixmaps shown by Present |
 | `x11_xcb` | X11 via XCB | winx11.c | VK_KHR_xcb_surface | MIT-SHM pixmaps shown by Present (else CopyArea) |
 | `x11_xlib` | X11 on Xlib's connection, XCB's paths | winxlib.c (winx11.c) | VK_KHR_xlib_surface | as x11_xcb |
 | `wayland_raw` | a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland) | winwlraw.c, wlraw.c | none (no WSI); a GPU's dma-bufs (win_dmabuf_*) | 3 slots of one memfd: a udmabuf through linux-dmabuf (no copy), else wl_shm; scaled by wp_viewporter |
@@ -100,7 +101,7 @@ x11_raw is preferred, then XCB, then Xlib:
   winx11.c with CTIL_WINDOW_X11_XLIB), and Vulkan's surface is VK_KHR_xlib_surface. It is there for a program
   that must hold a Display.
 
-The input back ends follow the window: x11_raw's input reads x11_raw's connection, XCB's input (x11_xinput,
+The input back ends follow the window: x11_raw's input reads x11_raw's (or x11_raw_iouring's) connection, XCB's input (x11_xinput,
 x11_core) the XCB connection of x11_xcb or x11_xlib. Configure refuses the other pairs (docs/hid.md).
 
 ## wayland_lease: a connector leased from the compositor
@@ -310,6 +311,23 @@ xraw.c speaks the X11 protocol [XPROTO] on the socket. winxraw.c is the window o
 - **Extensions**: BIG-REQUESTS (enabled per connection), MIT-SHM, Present, RANDR, XFIXES (Hide/ShowCursor),
   XInputExtension (XI2's raw events, for the input), DRI3, RENDER (scaling).
 
+- **x11_raw_iouring** (Linux, `XSPE_WINDOW_HOST=x11_raw_iouring`): the same wire protocol and request/receive
+  buffers (`winxraw.c`, `xraw.c`), with every socket operation and wait driven through a dedicated `io_uring`
+  opened by raw Linux syscalls (`unix/uring.h`: `__NR_io_uring_setup`, `__NR_io_uring_enter`, no `liburing`):
+  - Setup uses `IORING_OP_CONNECT`, `IORING_OP_SEND` and `IORING_OP_RECV`.
+  - Steady-state flushes submit `IORING_OP_SENDMSG` (with `SCM_RIGHTS` fds held alive until CQE completion) without
+    blocking.
+  - Receiving keeps an asynchronous `IORING_OP_RECV` armed into the receive buffer, so an idle `xr_read()` reaps
+    zero completions with zero syscalls, and `win_native(w, CTIL_WIN_NATIVE_FD)` returns the ring's fd (which
+    becomes `POLLIN`-readable as soon as any CQE arrives).
+  - Blocking waits (`xr_wait`, `xr_room`, `pic_wait`, `win_dmabuf_show`) use `IORING_OP_TIMEOUT` /
+    `IORING_OP_TIMEOUT_REMOVE` instead of `poll(2)`, and DRI3 acquire fences wait via linked `IORING_OP_POLL_ADD` +
+    `IORING_OP_LINK_TIMEOUT`.
+  - Gated at configure on Linux, `<linux/io_uring.h>`, and `kernel.io_uring_disabled` 0 on native builds (matching
+    `XSPE_NET_HOST=io_uring_raw` and `XSPE_FILE_HOST=io_uring_raw`). If the kernel or a seccomp filter refuses
+    `io_uring_setup` at run time, the refusal is reported once and the connection fails without falling back.
+  - Chosen explicitly by name (not by `auto` or `x11`), and pairs with the `x11_raw*` input back ends.
+
 **Pictures** are two MIT-SHM pixmaps a window. A picture of the window's size is shown by PresentPixmap. When the
 sizes differ, it is first composited by RENDER (nearest) into a window-sized pixmap of its own, and that pixmap is
 presented. The target MSC follows the present mode:
@@ -489,13 +507,17 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
 ## Tests
 
 - `window_state`, `lower_window_state`: the transitions, eval and lowered, one golden.
-- `window_x11_raw_{1,2}`, `window_x11_xlib_{1,2}`: as x11_xcb's, below. x11_raw runs without Vulkan (no WSI); all
-  three check Present's completions (the vsync stamp, the MSC rising by one a FIFO show) and the connection fd.
-- `window_x11_{raw,xcb,xlib}_probe_1`: the same with the facts baked. tools/x11probe runs first on an Xvfb of
-  its own; the run is on another, the same server binary. `window_x11_raw_probe_mismatch` bakes a wrong release
-  and must be refused at connect, with the message.
+- `window_x11_raw_{1,2}`, `window_x11_raw_iouring_{1,2}`, `window_x11_xlib_{1,2}`: as x11_xcb's, below. x11_raw
+  and x11_raw_iouring run without Vulkan (no WSI); all check Present's completions (the vsync stamp, the MSC rising
+  by one a FIFO show) and the connection fd (`X.ring.fd` on x11_raw_iouring).
+- `window_x11_{raw,raw_iouring,xcb,xlib}_probe_1`: the same with the facts baked. tools/x11probe runs first on an
+  Xvfb of its own; the run is on another, the same server binary. `window_x11_raw_probe_mismatch` and
+  `window_x11_raw_iouring_probe_mismatch` bake a wrong release and must be refused at connect, with the message.
+- `window_x11_raw_iouring_refuse`: compiles `x11_raw_iouring` and verifies refusal under a seccomp filter returning
+  `EPERM` on `io_uring_setup`.
 - `window_hid_*`: the input back ends with their windows (docs/hid.md).
-- `window_x11_raw_dmabuf`: Vulkan on x11_raw (above); compiled only here.
+- `window_x11_raw_dmabuf`, `window_x11_raw_iouring_dmabuf`: Vulkan on x11_raw / x11_raw_iouring (above); compiled
+  only here.
 - `window_wayland_raw`: wayland_raw against a server of the test's own (tests/window/wayland.c), a child process
   on a socketpair given as WAYLAND_SOCKET: never the session's compositor, and no socket path. The server checks
   each request as a compositor does (no buffer before the configure is acknowledged), reads the pictures back from

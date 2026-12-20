@@ -16,7 +16,7 @@ add_test(NAME window_winfit COMMAND window_winfit)
 # probe of an Xvfb first (native), and window_x11_raw_probe_mismatch must be refused at connect
 set(window_lvp /usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json)
 set(window_backends)
-foreach(h x11_raw x11_xcb x11_xlib)
+foreach(h x11_raw x11_raw_iouring x11_xcb x11_xlib)
     if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h})
         list(APPEND window_backends ${h})
     endif()
@@ -38,7 +38,7 @@ endforeach()
 foreach(host ${window_backends})
     if(host MATCHES "^x11_")
         foreach(p ON MISMATCH)
-            if(p STREQUAL "MISMATCH" AND NOT host STREQUAL "x11_raw")
+            if(p STREQUAL "MISMATCH" AND NOT host MATCHES "^x11_raw(_iouring)?$")
                 continue()
             endif()
             string(TOLOWER ${p} pl)
@@ -119,6 +119,9 @@ set(window_inputs)
 if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw)
     list(APPEND window_inputs x11_raw:x11_raw x11_raw:x11_raw_xi2 x11_raw:x11_raw_core)
 endif()
+if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw_iouring)
+    list(APPEND window_inputs x11_raw_iouring:x11_raw x11_raw_iouring:x11_raw_xi2 x11_raw_iouring:x11_raw_core)
+endif()
 if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xcb AND TARGET PkgConfig::XSPE_PC_XCB_XINPUT)
     list(APPEND window_inputs x11_xcb:x11_xinput x11_xcb:x11_core)
 endif()
@@ -138,14 +141,23 @@ foreach(pair ${window_inputs})
             -DSDLLIB=${window_sdllib} -P ${window_t}/input.cmake)
     set_tests_properties(window_hid_${wh}_${ih} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
 endforeach()
-# Vulkan on x11_raw with no WSI (dmabuf.c): exported images, DRI3, Present; compiled only where the device exports no
-# dma-buf (lavapipe) or the server has no DRI3 (Xvfb), which it says
-if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_raw AND XSPE_VULKAN_INCLUDE)
-    add_test(NAME window_x11_raw_dmabuf
+# Vulkan on x11_raw / x11_raw_iouring with no WSI (dmabuf.c): exported images, DRI3, Present; compiled only where
+# the device exports no dma-buf (lavapipe) or the server has no DRI3 (Xvfb), which it says
+foreach(h x11_raw x11_raw_iouring)
+    if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h} AND XSPE_VULKAN_INCLUDE)
+        add_test(NAME window_${h}_dmabuf
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${h} -DVKINC=${XSPE_VULKAN_INCLUDE}
+                -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${window_lvp} -P ${window_t}/dmabuf.cmake)
+        set_tests_properties(window_${h}_dmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
+    endif()
+endforeach()
+# x11_raw_iouring refusal under seccomp EPERM (runs on Linux whenever <linux/io_uring.h> is present, even when
+# kernel.io_uring_disabled is non-zero)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_have_uring_hdr)
+    add_test(NAME window_x11_raw_iouring_refuse
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
-            -DLVP=${window_lvp} -P ${window_t}/dmabuf.cmake)
-    set_tests_properties(window_x11_raw_dmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -P ${window_t}/xrawur.cmake)
 endif()
 # win_raw (winwin.c), built by winegcc as an x86-64 Windows program (tests/audio's XSPE_WINEGCC); run by wine on an
 # Xvfb of its own with XSPE_TEST_WIN_WINEPREFIX (a wine prefix of its own, made by wine at the first run: about

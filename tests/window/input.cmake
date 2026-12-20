@@ -2,7 +2,7 @@
 # An X11 input back end with its window back end against an Xvfb of its own (input.c): the pair compiled as a kit
 # compiles it, then run; the keys, the keypad, the pointer, the focus, and the latency from XTEST's flush to the HID
 # state printed. sdl3 runs on the same Xvfb through SDL's x11 video driver, for the comparison.
-# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir -DHOST=x11_raw|x11_xcb|x11_xlib|sdl3
+# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir -DHOST=x11_raw|x11_raw_iouring|x11_xcb|x11_xlib|sdl3
 #       -DINPUT=x11_raw|x11_raw_xi2|x11_raw_core|x11_xinput|x11_core|sdl3 [-DSDLINC=... -DSDLLIB=...] -P input.cmake
 cmake_minimum_required(VERSION 3.28)
 set(tag ${HOST}_${INPUT})
@@ -12,8 +12,13 @@ set(defs -DCTIL_PREFIX=t_ "-DCTIL_WINDOW_HOST=\"${HOST}\"" "-DCTIL_INPUT_NAME=\"
 set(inc -I${RT}/common -I${RT}/window -I${RT}/hid -I/usr/local/include)
 set(libs -L/usr/local/lib -lxcb -lxcb-xtest)
 set(env)
-if(HOST STREQUAL "x11_raw")
-    list(APPEND defs -DCTIL_WINDOW_X11 -DCTIL_WINDOW_X11_RAW -DCTIL_XRAW_INPUT)
+if(HOST STREQUAL "x11_raw" OR HOST STREQUAL "x11_raw_iouring")
+    list(APPEND defs -DCTIL_WINDOW_X11 -DCTIL_XRAW_INPUT)
+    if(HOST STREQUAL "x11_raw_iouring")
+        list(APPEND defs -DCTIL_WINDOW_X11_RAW_IOURING)
+    else()
+        list(APPEND defs -DCTIL_WINDOW_X11_RAW)
+    endif()
     set(srcs ${RT}/window/winxraw.c ${RT}/hid/hidxraw.c)
     if(NOT INPUT STREQUAL "x11_raw_core")
         list(APPEND defs -DCTIL_XRAW_XI2)

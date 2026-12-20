@@ -68,7 +68,8 @@ enum {
 };
 
 /* the X11 family (CTIL_WINDOW_X11): x11_xcb (winx11.c, CTIL_WINDOW_X11_XCB), x11_xlib (winxlib.c, which is winx11.c on
-   Xlib's connection, CTIL_WINDOW_X11_XLIB), x11_raw (winxraw.c, the wire protocol of our own, CTIL_WINDOW_X11_RAW) */
+   Xlib's connection, CTIL_WINDOW_X11_XLIB), x11_raw (winxraw.c, the wire protocol of our own, CTIL_WINDOW_X11_RAW),
+   x11_raw_iouring (winxraw.c + unix/uring.h, the same wire protocol on io_uring, CTIL_WINDOW_X11_RAW_IOURING) */
 #if defined(CTIL_WINDOW_SDL)
 #define CTIL_WIN_HOST CTIL_WIN_HOST_SDL
 #elif defined(CTIL_WINDOW_X11)
