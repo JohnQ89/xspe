@@ -8,13 +8,17 @@ NVS block 2, offset 0x12, 2 bytes (0x48C13 is sys.flash.ext, 0): 00 00 00 00 FF 
 NVS block FF, offset 0, 1 byte (sys.boot.gos): 00 00 00 00 00
 ps3: syscon: service 14 request 20 04 is not described: no reply (pc 00000000)
 NVS block 4, which is not there: NONE
+NVS write: block 1, offset 4, 2 bytes: 00 00 00 00
+NVS read back: block 1, offset 3, 4 bytes: 00 00 00 00 FF 12 34 FF
+ps3: syscon: service 14 request 10 01 is not described: no reply (pc 00000000)
+NVS write with a count its body does not hold: NONE
 SYSPM 12: the wake source set: 00
 SYSPM 10: the wake source read: 00 00 00 00 12 34 56 78
 ps3: syscon: service 13 request 33 gives 0 (its meaning is not described; our choice)
 SYSPM 33: status 0, the value 0 (our choice): 00 00 00 00 00 00 00 00
 SERV_VERS 12 on channel 3 (LV1's /dev/sc3): the body, the reply's channel: 00 00 01 00 3
 ps3: syscon: a packet with a bad body sum is refused
-a bad body sum: syscon's send count before and after: C C
+a bad body sum: syscon's send count before and after: E E
 +E004 with replies the Cell has not taken (bits 0, 1); source 14's input: 3 0
 +E000 written 2: read back, source 14's input: 2 1
 the Cell's taken count caught up: +E004, source 14's input: 1 0

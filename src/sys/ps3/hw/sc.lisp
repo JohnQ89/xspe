@@ -221,6 +221,23 @@
           (setq *sc-out-n* (+ 4 count))
           1))))
 
+;; LV1 writes with the body 0x10, a block (0 to 3, or 0xFF), an offset, a count (0 for 256) and the bytes
+;; (LV1 0x002B7858). It reads the reply's first byte as a status: 0 is done; 1 to 5 give its errors
+;; (LV1 0x002B77D4). Here the reply is that status and three zero bytes, the form of a read's reply
+;; *(unverified: LV1 reads only the status)*. The bytes go into the blocks that later reads give.
+(defun sc-nvs-write (len)
+  (declare (type u32 len))
+  (let* ((block (aref *sc-d* 17)) (off (aref *sc-d* 18)) (n (aref *sc-d* 19)) (count (if (= n 0) 256 n))
+         (slot (cond ((= block +sc-nvs-own+) 4) ((<= block 3) block) (t 5))))
+    (declare (type u32 block off n count slot))
+    (if (or (> slot 4) (> (+ off count) 256) (/= len (+ 4 count)))
+        (progn (sc-name #x14 #x10 block) 0)
+        (progn
+          (dotimes (i count) (setf (aref *sc-nvs* (+ (* slot 256) off i)) (aref *sc-d* (+ 20 i))))
+          (dotimes (i 4) (setf (aref *sc-out* i) 0))
+          (setq *sc-out-n* 4)
+          1))))
+
 ;; SERV_SETCFG, 0x12 ([PSDEVSC]: "Config Info Service (BE Count, Error Log....)"). The request's body is
 ;; two bytes; the reply's body is 8 bytes: byte 1 a status (0: done; 1 gives LV0's -10001), the value from
 ;; byte 4 (LV0 0x0800B074 and 0x0800B338). Request 03 10 is the Cell's reference clock, be.0.ref_clk:
@@ -267,6 +284,7 @@
           ((and (= service #x18) (= len 2) (= a 1) (= b #x14)) (sc-reply-u16 +sc-nvs-version+))
           ((and (= service #x20) (> len 0) (= a 0)) (sc-console len))
           ((and (= service #x14) (= len 4) (= a #x20)) (sc-nvs-read))
+          ((and (= service #x14) (> len 4) (= a #x10)) (sc-nvs-write len))
           ((and (= service #x12) (= len 2) (= a 3) (= b #x10)) (sc-reply-cfg +sc-ref-clk+))
           ((and (= service #x12) (= len 2) (= a 3) (= b 0)) (sc-reply-cfg (ash +sc-clk-mult+ 24)))
           ((and (= service #x12) (= len 2) (= a #x20) (= b #x10)) (sc-reply-cfg-8 +sc-plat-id+))
