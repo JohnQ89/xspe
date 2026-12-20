@@ -30,8 +30,9 @@ target_link_libraries(costgen PRIVATE m)
 set(XSPE_COSTGEN_ARGS -u ${XSPE_UCAS_DIR} -c ${XSPE_UCAS_COMMIT} --vkcost ${PROJECT_SOURCE_DIR}/tools/vkcost/results
     CACHE INTERNAL "")
 
-# --rdna-table, --rdna-sem: the RDNA opcode table and semantics an RDNA model's opcodes are classed from
-set(XSPE_COSTGEN_RDNA_ARGS --rdna-table ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/rdna2.lisp
+# --rdna-src, --rdna-table, --rdna-sem: base dir for per-model rdna_models[] paths and default RDNA2 table/semantics
+set(XSPE_COSTGEN_RDNA_ARGS --rdna-src ${PROJECT_SOURCE_DIR}/src/isa/rdna
+    --rdna-table ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/rdna2.lisp
     --rdna-sem ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/sem-rdna2.lisp --rdna-sem ${PROJECT_SOURCE_DIR}/src/isa/rdna/sem.lisp
     CACHE INTERNAL "")
 

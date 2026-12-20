@@ -3,7 +3,8 @@
  * costgen: ucas's cost models -> xspe's Lisp cost tables.
  *
  *   costgen -u UCAS_DIR -c COMMIT --x86 DIR --spirv DIR [--vkcost DIR]
- *           [--rdna DIR --rdna-table FILE --rdna-sem FILE ...]
+ *           [--rdna DIR [--rdna-src DIR] [--rdna-table FILE] [--rdna-sem FILE ...]
+ *            [--rdna-model-table NAME=FILE ...] [--rdna-model-sem NAME=FILE ...]]
  *
  * ucas (the same author's programmer CAS, GPL-3.0-or-later) prices host
  * instructions for its own code generators.  Two of its models seed
@@ -1646,17 +1647,20 @@ write_gpu_model(const char *dir, const struct gpu_model *g)
 /*
  * The ROCm host's tiles are RDNA opcodes (src/isel/rdna.lisp), and ucas
  * prices classes of operation, not opcodes.  --rdna DIR writes, for a GPU
- * model that is an RDNA chip's (rdna_models[]), DIR/<dir>/<name>.lisp (the
+ * model that is an RDNA/GCN chip's (rdna_models[]), DIR/<dir>/<name>.lisp (the
  * model <name>-rdna: core keeps one model of a name, and <name> is SPIR-V's): one
- * row for each opcode of the semantics files (--rdna-sem FILE, each
- * `(defrdnasem NAME 32 (rdna-d VALUE) ...)` and `(defrdnasem-hand NAME 32
- * "why" (rdna-d VALUE) ...)` of src/isa/rdna) with the latency and cost of
+ * row for each opcode of the semantics files (per-model --rdna-model-sem NAME=FILE,
+ * or rdna_models[].sems[] resolved against --rdna-src, else the global --rdna-sem
+ * FILE list; each `(defrdnasem NAME 32 (rdna-d VALUE) ...)` and `(defrdnasem-hand
+ * NAME 32 "why" (rdna-d VALUE) ...)` of src/isa/rdna) with the latency and cost of
  * its class under that model.  The class is read off what VALUE computes,
  * the dearest datapath first, as one instruction is one issue:
  *
- *   cmp     the opcode's family is VOPC or SOPC (--rdna-table FILE, the
- *           `(defrdnaenc NAME FAMILY N)` lines of the opcode table): its D
- *           is a compare's bit, whatever the test (v_cmp_f's is constant)
+ *   cmp     the opcode's family is VOPC or SOPC (per-model --rdna-model-table
+ *           NAME=FILE, or rdna_models[].table resolved against --rdna-src, else
+ *           --rdna-table FILE: the `(defrdnaenc NAME FAMILY N)` lines of the
+ *           opcode table): its D is a compare's bit, whatever the test (v_cmp_f's
+ *           is constant)
  *   fmul    a product (no factor a constant) whose factors are all 24 bits
  *           of a source: the float multiplier's ([RDNA2ISA]: "as efficient
  *           as basic single-precision opcodes")
@@ -1917,18 +1921,59 @@ read_path(const char *path)
 	return path[0] == '/' ? read_file("", path + 1) : read_file(".", path);
 }
 
-/* the models written for RDNA: a gpu_models[] name, and what the file says of it */
+#define RDNA_MAX_SEMS 8
+
+/* the models written for RDNA: a gpu_models[] name, what the file says of it, and optional
+ * per-model opcode table and semantics file paths (resolved against --rdna-src when relative;
+ * NULL falls back to the global --rdna-table / --rdna-sem flags) */
 static const struct {
 	const char *name, *doc;
+	const char *table;
+	const char *sems[RDNA_MAX_SEMS];
 } rdna_models[] = {
 	{"navi22", "AMD Radeon RX 6700 XT (NAVI22, gfx10.3 / RDNA2) through ROCm: each RDNA opcode at the price "
 	    "of its class under the SPIR-V model navi22 (ucas's vangogh, the RDNA2 chip it measured: issue "
-	    "cost relative to fadd), the class read off the opcode's semantics"},
+	    "cost relative to fadd), the class read off the opcode's semantics",
+	    NULL, {NULL}},
 };
 
+#define N_RDNA_MODELS ((int)(sizeof rdna_models / sizeof rdna_models[0]))
+
+static const char *
+rdna_resolve(char *buf, size_t cap, const char *rdna_src, const char *path)
+{
+	int n;
+
+	if (!rdna_src || path[0] == '/')
+		return path;
+	n = snprintf(buf, cap, "%s/%s", rdna_src, path);
+	if (n < 0 || (size_t)n >= cap)
+		die("RDNA path too long: %s/%s", rdna_src, path);
+	return buf;
+}
+
+static int
+rdna_model_index(const char *arg, const char *flag, const char **val)
+{
+	const char *eq = strchr(arg, '=');
+	size_t n;
+	int j;
+
+	if (!eq || eq == arg || !eq[1])
+		die("%s expects NAME=FILE, got %s", flag, arg);
+	n = (size_t)(eq - arg);
+	for (j = 0; j < N_RDNA_MODELS; j++)
+		if (strlen(rdna_models[j].name) == n && !memcmp(rdna_models[j].name, arg, n)) {
+			*val = eq + 1;
+			return j;
+		}
+	die("%s: unknown RDNA model %.*s", flag, (int)n, arg);
+	return -1;
+}
+
 static void
-write_rdna_model(const char *dir, const struct gpu_model *g, const char *doc, const char *table, char **sems,
-    int nsems)
+write_rdna_model(const char *dir, const struct gpu_model *g, const char *doc, const char *table,
+    const char *const *sems, int nsems)
 {
 	char file[256], path[512], *tab, *parent, fam[4096][2][48];
 	static char unknown[1 << 14];
@@ -2178,15 +2223,22 @@ write_generic_gpu(const char *dir)
 }
 
 #define USAGE "usage: costgen -u UCAS_DIR -c COMMIT [--x86 DIR] [--spirv DIR] [--core DIR] [--vkcost DIR] " \
-	"[--rdna DIR --rdna-table FILE --rdna-sem FILE ...]"
+	"[--rdna DIR [--rdna-src DIR] [--rdna-table FILE] [--rdna-sem FILE ...] " \
+	"[--rdna-model-table NAME=FILE ...] [--rdna-model-sem NAME=FILE ...]]"
 
 int
 main(int argc, char **argv)
 {
-	const char *x86 = NULL, *spirv = NULL, *core = NULL, *rdna = NULL, *rdna_table = NULL;
-	char *rdna_sems[8];
+	const char *x86 = NULL, *spirv = NULL, *core = NULL, *rdna = NULL, *rdna_src = NULL, *rdna_table = NULL;
+	const char *rdna_sems[RDNA_MAX_SEMS];
+	const char *model_table[N_RDNA_MODELS];
+	const char *model_sems[N_RDNA_MODELS][RDNA_MAX_SEMS];
+	int model_nsems[N_RDNA_MODELS];
 	int i, ua, nsems = 0;
 
+	memset(model_table, 0, sizeof model_table);
+	memset(model_sems, 0, sizeof model_sems);
+	memset(model_nsems, 0, sizeof model_nsems);
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-u") && i + 1 < argc)
 			ucas_dir = argv[++i];
@@ -2202,18 +2254,29 @@ main(int argc, char **argv)
 			vkcost_dir = argv[++i];
 		else if (!strcmp(argv[i], "--rdna") && i + 1 < argc)
 			rdna = argv[++i];
+		else if (!strcmp(argv[i], "--rdna-src") && i + 1 < argc)
+			rdna_src = argv[++i];
 		else if (!strcmp(argv[i], "--rdna-table") && i + 1 < argc)
 			rdna_table = argv[++i];
-		else if (!strcmp(argv[i], "--rdna-sem") && i + 1 < argc && nsems < 8)
+		else if (!strcmp(argv[i], "--rdna-sem") && i + 1 < argc && nsems < RDNA_MAX_SEMS)
 			rdna_sems[nsems++] = argv[++i];
-		else
+		else if (!strcmp(argv[i], "--rdna-model-table") && i + 1 < argc) {
+			const char *val = NULL;
+			int j = rdna_model_index(argv[++i], "--rdna-model-table", &val);
+
+			model_table[j] = val;
+		} else if (!strcmp(argv[i], "--rdna-model-sem") && i + 1 < argc) {
+			const char *val = NULL;
+			int j = rdna_model_index(argv[++i], "--rdna-model-sem", &val);
+
+			if (model_nsems[j] >= RDNA_MAX_SEMS)
+				die("--rdna-model-sem: more than %d files for %s", RDNA_MAX_SEMS, rdna_models[j].name);
+			model_sems[j][model_nsems[j]++] = val;
+		} else
 			die(USAGE);
 	}
 	if (!ucas_dir || !commit)
 		die(USAGE);
-	if (rdna && (!rdna_table || !nsems))
-		die("--rdna %s needs the opcode table (--rdna-table FILE) and the semantics (--rdna-sem FILE ...): "
-		    "given %s and %d", rdna, rdna_table ? rdna_table : "none", nsems);
 	if (x86) {
 		x86_init();
 		write_xclass(x86);
@@ -2232,13 +2295,39 @@ main(int argc, char **argv)
 	if (rdna) {
 		int j;
 
-		for (j = 0; j < (int)(sizeof rdna_models / sizeof rdna_models[0]); j++) {
+		for (j = 0; j < N_RDNA_MODELS; j++) {
+			char tbuf[512], sbuf[RDNA_MAX_SEMS][512];
+			const char *tab = NULL, *sems[RDNA_MAX_SEMS];
+			int ns = 0, k;
+
 			for (i = 0; i < (int)(sizeof gpu_models / sizeof gpu_models[0]); i++)
 				if (!strcmp(gpu_models[i].name, rdna_models[j].name))
 					break;
 			if (i == (int)(sizeof gpu_models / sizeof gpu_models[0]))
 				die("--rdna: no GPU model %s", rdna_models[j].name);
-			write_rdna_model(rdna, &gpu_models[i], rdna_models[j].doc, rdna_table, rdna_sems, nsems);
+			if (model_table[j])
+				tab = model_table[j];
+			else if (rdna_models[j].table)
+				tab = rdna_resolve(tbuf, sizeof tbuf, rdna_src, rdna_models[j].table);
+			else
+				tab = rdna_table;
+			if (model_nsems[j] > 0) {
+				for (k = 0; k < model_nsems[j]; k++)
+					sems[ns++] = model_sems[j][k];
+			} else if (rdna_models[j].sems[0]) {
+				for (k = 0; k < RDNA_MAX_SEMS && rdna_models[j].sems[k]; k++)
+					sems[ns++] = rdna_resolve(sbuf[k], sizeof sbuf[k], rdna_src,
+					    rdna_models[j].sems[k]);
+			} else {
+				for (k = 0; k < nsems; k++)
+					sems[ns++] = rdna_sems[k];
+			}
+			if (!tab || !ns)
+				die("--rdna %s (%s) needs an opcode table (--rdna-table / --rdna-model-table / "
+				    "rdna_models[].table) and semantics (--rdna-sem / --rdna-model-sem / "
+				    "rdna_models[].sems): given %s and %d",
+				    rdna, rdna_models[j].name, tab ? tab : "none", ns);
+			write_rdna_model(rdna, &gpu_models[i], rdna_models[j].doc, tab, sems, ns);
 		}
 	}
 	return 0;
