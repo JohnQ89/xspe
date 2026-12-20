@@ -141,12 +141,20 @@ void list_split(const char *s, Strs *out)
 		return;
 	const char *e = s;
 	for (;;) {
+		Buf b = {0};
 		const char *p = e;
-		while (*p && !(*p == ';' && (p == s || p[-1] != '\\')))
-			p++;
-		char *x = xstrndup(e, (size_t)(p - e));
-		strs_push(out, x);
-		free(x);
+		while (*p) {
+			if (*p == '\\' && p[1] == ';') {
+				buf_putc(&b, ';');
+				p += 2;
+				continue;
+			}
+			if (*p == ';')
+				break;
+			buf_putc(&b, *p++);
+		}
+		strs_push(out, buf_str(&b));
+		free(b.p);
 		if (!*p)
 			break;
 		e = p + 1;
@@ -3205,6 +3213,51 @@ static int cm_cmake_parse_arguments(Cmk *m, Strs *a)
 	return ST_OK;
 }
 
+static int cm_get_cmake_property(Cmk *m, Strs *a)
+{
+	/* get_cmake_property(<var> <property>) */
+	if (need(m, a, 2))
+		return ST_FATAL;
+	const char *out = a->v[0], *prop = a->v[1];
+	if (!strcmp(prop, "VARIABLES") || !strcmp(prop, "CACHE_VARIABLES")) {
+		Map seen = {0};
+		Strs names = {0};
+		if (!strcmp(prop, "VARIABLES")) {
+			for (Scope *s = m->cur; s; s = s->up) {
+				for (size_t i = 0; i < s->vars.nb; i++) {
+					for (Ent *e = s->vars.b[i]; e; e = e->next) {
+						if (map_find(&seen, e->k))
+							continue;
+						map_put(&seen, e->k, "1");
+						if (e->v)
+							strs_push(&names, e->k);
+					}
+				}
+			}
+		}
+		for (size_t i = 0; i < m->cache.nb; i++) {
+			for (Ent *e = m->cache.b[i]; e; e = e->next) {
+				if (map_find(&seen, e->k))
+					continue;
+				map_put(&seen, e->k, "1");
+				if (e->v)
+					strs_push(&names, e->k);
+			}
+		}
+		if (names.n > 1)
+			qsort(names.v, names.n, sizeof *names.v, cmpstr);
+		char *joined = list_join(&names, ";");
+		setvar(m, out, joined);
+		free(joined);
+		strs_free(&names);
+		map_free(&seen);
+		return ST_OK;
+	}
+	Ent *e = map_find(&m->props, prop);
+	setvar(m, out, e && e->v ? e->v : "NOTFOUND");
+	return ST_OK;
+}
+
 static int cm_property(Cmk *m, Strs *a, int get)
 {
 	if (get) {
@@ -4100,6 +4153,7 @@ static const struct {
 	{"install", cm_nothing},
 	{"mark_as_advanced", cm_mark_as_advanced},
 	{"set_directory_properties", cm_nothing},
+	{"get_cmake_property", cm_get_cmake_property},
 	{"cmake_host_system_information", cm_host_info},
 };
 
