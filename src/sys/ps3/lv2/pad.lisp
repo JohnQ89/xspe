@@ -243,5 +243,13 @@
 (defhle "sys_io" "cellPadInfoSensorMode" ((port-no u32))
   (pad-info-mode port-no cell_pad_capability_sensor_mode))
 
+(defhle "sys_io" "cellPadGetCapabilityInfo" ((port-no u32) (info u32))
+  (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+        ((or (>= port-no cell_max_pads) (= info 0)) cell_pad_error_invalid_parameter)
+        ((or (>= port-no *pad-max-connect*) (not (pad-connected port-no))) cell_pad_error_no_device)
+        (t (guest-fill info 128 0)
+           (mem-write 32 info pad-capability)
+           cell_ok)))
+
 (defhle-todo "sys_io"
-  "cellPadGetCapabilityInfo" "cellPadGetDataExtra" "cellPadGetRawData")
+  "cellPadGetDataExtra" "cellPadGetRawData")

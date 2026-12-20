@@ -72,6 +72,8 @@ ok pad data
 ok pad 1 absent
 ok pad info
 ok pad info v1
+ok pad capability info
+ok pad capability info absent
 ok press mode on
 ok pad 0: press and sensor modes on, a standard pad's capabilities
 ok press mode off, sensor mode kept

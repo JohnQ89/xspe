@@ -180,7 +180,11 @@
     (check "pad info v1"
            (list (r3 cpu) (mem-read 32 pinfo) (mem-read 32 (+ pinfo 4))
                  (hexs (mem-read 16 (+ pinfo 12))) (hexs (mem-read 16 (+ pinfo 266))) (mem-read 8 (+ pinfo 520)))
-           (list cell_ok 7 1 "0000054C" "00000268" 1)))
+           (list cell_ok 7 1 "0000054C" "00000268" 1))
+    (call cpu io (nid "cellPadGetCapabilityInfo") 0 pinfo)
+    (check "pad capability info" (list (r3 cpu) (hexs (mem-read 32 pinfo))) (list cell_ok "0000001F"))
+    (call cpu io (nid "cellPadGetCapabilityInfo") 1 pinfo)
+    (check "pad capability info absent" (r3 cpu) cell_pad_error_no_device))
   ;; press and sensor modes: port 0's setting (CellPadInfo2 at 40) and its five capabilities (at 68)
   (call cpu io (nid "cellPadSetPressMode") 0 1)
   (check "press mode on" (r3 cpu) cell_ok)
