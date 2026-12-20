@@ -273,7 +273,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
                 list(APPEND kit_rdna_files ${f})
             endif()
         endforeach()
-        set(kit_grvrdnaplans_in ${XSPE_CORE} ${kit_rdna_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
+        set(kit_grvrdnaplans_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
             ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(TRANSFORM kit_grvrdnaplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
         add_custom_command(OUTPUT ${kit_grvrdnaplans}
