@@ -55,7 +55,7 @@
          (cpuid-fn (let ((s (aesgcm-sym "X86F-CPUID" :isa.x86)))
                      (and s (fboundp s) (symbol-function s))))
          (model-feats (and model (find-model model nil) (getf (find-model model) :features))))
-    (and (eq (getf strat :kind) :stitched) rforms lforms cform
+    (and (consp strat) (eq (getf strat :kind) :stitched) rforms lforms cform
          (or (null host-ok)
              (eq host-feats :all)
              (null form-fn)
