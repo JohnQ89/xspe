@@ -1267,10 +1267,14 @@
         (return-from present-sw-write-back 1))))
   0)
 
+(defmacro maybe-touch-visible-sw ()
+  (let ((sym (and (find-package :lib) (find-symbol "KIT-TOUCH-VISIBLE-P" :lib))))
+    (if sym `(,sym) 0)))
+
 (defun present-sw-flip (address width height)
   "the colour surface at guest ADDRESS shown, WIDTH x HEIGHT of it -> 1, or 0 when there is none"
   (declare (type u64 address) (type u32 width height))
-  (when (= (present-sw-gpu-flip address width height) 1)
+  (when (and (= (maybe-touch-visible-sw) 0) (= (present-sw-gpu-flip address width height) 1))
     (setq *sw-flips* (wrap 32 (+ *sw-flips* 1)))
     (return-from present-sw-flip 1))
   (dotimes (i 16)
