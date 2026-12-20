@@ -652,6 +652,11 @@
   (rec-sched-exit k)
   nil)
 
+(defconstant +vu-rec-insn-max-bytes+ 24576
+  "the most code one VU instruction's plan may take: an FMAC upper's plan (four lanes of the VU's float
+   arithmetic, isel's) writes up to some 18 KiB, more than +REC-INSN-MAX-BYTES+ (rec_vu1_x86 overran
+   *REC-CODE* with that bound)")
+
 (defun vu-rec-emit-insn (lower word pc rem total entry vi)
   "the upper (LOWER 0) or lower (LOWER 1) instruction WORD at PC: its plan (isel's, VU-REC-NATIVE or
    VU-REC-LOWER-NATIVE) where one's guards hold and the block's code buffer and pool have room for what it and
@@ -661,7 +666,7 @@
    there after"
   (declare (type u8 lower vi) (type u32 word pc rem total) (type u64 entry))
   (if (and (vu-rec-plan-p lower word)
-           (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 384 rem) (* 128 total)
+           (<= (+ *rec-pos* +vu-rec-insn-max-bytes+ (* 384 rem) (* 128 total)
                   ;; each pair's two calls may store and load every alias around them
                   (* 48 rem (+ *rec-nalias* *rec-valias-n*))
                   (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
