@@ -916,7 +916,7 @@ static const struct gpu_model gpu_models[] = {
 	    "latencies included, of vangogh, the RDNA2 chip ucas measured (the Steam Deck's "
 	    "VanGogh, the same gfx10.3 compute unit), as no ucas run measured this card; the "
 	    "Vulkan commands measured on the card (RADV, Mesa 26.2.6) by tools/vkcost",
-	    "amd/rdna2/navi22/73df-c5/radv/v1/reference", 1},
+	    "amd/rdna2/navi22/73df-c5/radv/v2/reference", 1},
 	{"m5", "apple/apple10", "tests/apple-m5/results/2026-12-04.model.ucas", "apple_m5_measured", NULL,
 	    "tests/apple-m5/results/2026-12-04.md",
 	    "SPIR-V cost model m5, Apple M5 GPU",

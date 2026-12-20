@@ -322,7 +322,19 @@ for v in versions:
     if not row:
         check(f"results/README.md has a row for {v}", False, "none")
         continue
-    listed = sorted(re.sub(r" \(completes .*\)$", "", x).strip(" `") for x in row[col["runs"]].split(","))
+    entries = [x.strip() for x in row[col["runs"]].split(",")]
+    run_dates = {}
+    listed = []
+    for x in entries:
+        x = re.sub(r" \(completes .*\)$", "", x)
+        dm = re.search(r" \((\d{4}-\d{2}-\d{2})\)$", x)
+        if dm:
+            name = x[:dm.start()].strip(" `")
+            run_dates[name] = dm.group(1)
+        else:
+            name = x.strip(" `")
+        listed.append(name)
+    listed.sort()
     check(f"{v}: its runs in the table", runs == listed, f"{runs} against {listed}")
     for done in re.findall(r"\(completes `([^`]+)`\)", row[col["runs"]]):
         check(f"{v}: the folder it completes, {done}, is there", os.path.isdir(os.path.join(RES, v, "..", done)), done)
@@ -333,9 +345,10 @@ for v in versions:
         ident = (f"{m.group(1)}:{m.group(2)}" + (f":{m.group(4)}" if m.group(4) else "")) if m else "(no ids:)"
         got = aggregate.result_folder(keys, table)
         check(f"{v}/{r}: in the folder its device.txt names", got == v, got)
+        want_date = run_dates.get(r, row[col["measured"]])
         check(f"{v}/{r}: the table's case set, deviceID, date and driver",
               (aggregate.case_set(keys), ident, keys.get("measured", "")[:10])
-              == (row[col["cases"]], row[col["deviceID:revision"]], row[col["measured"]])
+              == (row[col["cases"]], row[col["deviceID:revision"]], want_date)
               and keys.get("driver", "").startswith(row[col["driver"]]),
               f"{aggregate.case_set(keys)} {ident} {keys.get('measured', '')[:10]} {keys.get('driver')} against {row}")
 check("results/README.md: no row without its folder", not rows, list(rows))

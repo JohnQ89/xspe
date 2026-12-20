@@ -84,4 +84,17 @@ if(NOT all MATCHES "hostisa: unix \\(platform\\) with the device's rows: znver1"
     message(FATAL_ERROR "missing override status line for znver1:\n${all}")
 endif()
 
+# 5. Known override (unix + znver4 -> src/hostisa/platform/unix-znver4.lisp) succeeds
+set(d_unix_z4 ${OUT}/unix-znver4)
+execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${d_unix_z4}
+        -DXSPE_SRC=${SRC} -DTEST_PLAT=unix -DXSPE_HOSTISA_DEVICE=znver4
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+set(all "${out}${err}")
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "known XSPE_HOSTISA_DEVICE=znver4 failed (${rc}):\n${all}")
+endif()
+if(NOT all MATCHES "hostisa: unix \\(platform\\) with the device's rows: znver4")
+    message(FATAL_ERROR "missing override status line for znver4:\n${all}")
+endif()
+
 message(STATUS "cmake_hostisa_device: passed")
