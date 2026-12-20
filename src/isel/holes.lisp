@@ -138,14 +138,12 @@
           (values plain (nreverse holes))))))
 
   (defun holes-subst-syms (expr alist)
-    "Substitute symbols in EXPR according to ALIST ((sym . val) ...)."
-    (cond
-      ((symbolp expr)
-       (let ((hit (assoc expr alist)))
-         (if hit (cdr hit) expr)))
-      ((atom expr) expr)
-      ((member (car expr) '(quote byte)) expr)
-      (t (cons (car expr) (mapcar (lambda (y) (holes-subst-syms y alist)) (cdr expr))))))
+    "Substitute symbols in EXPR according to ALIST ((sym . val) ...), preserving DAG sharing."
+    (dag-walk (lambda (x)
+                (cond ((symbolp x) (let ((hit (assoc x alist))) (values (if hit (cdr hit) x) t)))
+                      ((and (consp x) (member (car x) '(quote byte))) (values x t))
+                      (t (values nil nil))))
+              expr))
 
   (defun holes-initial-cexes (inputs assume)
     "Build 4 deterministic starting counterexamples over INPUTS ((sym . w) ...)."

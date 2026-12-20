@@ -518,26 +518,27 @@
              (and (eq (car x) 'wrap) (eql (second x) width)))))
 
   (defun port-bitwise-inputs (x width)
-    "the values X, a bitwise node, combines: its maximal subterms that are no bitwise node, each once, in the
-     order they first appear (a constant stays part of the function)"
-    (let ((ins nil))
+    "the maximal non-bitwise subterms of bitwise node X, each once in first-appearance order"
+    (let ((ins nil) (seen (make-hash-table :test 'eq)) (have (make-hash-table :test 'equal)))
       (labels ((walk (y)
                  (cond ((integerp y) nil)
                        ((port-bitwise-node-p y width)
-                        (dolist (z (if (eq (car y) 'wrap) (cddr y) (cdr y))) (walk z)))
-                       ((not (member y ins :test #'equal)) (push y ins)))))
+                        (unless (gethash y seen) (setf (gethash y seen) t)
+                          (dolist (z (if (eq (car y) 'wrap) (cddr y) (cdr y))) (walk z))))
+                       ((not (gethash y have)) (setf (gethash y have) t) (push y ins)))))
         (walk x))
       (nreverse ins)))
 
   (defun port-bitwise-subterms (x width)
-    "the bitwise nodes of X that are no operand of another bitwise node (the largest first); a lane map's
-     function is not looked into, its values being lanes, not the write's"
-    (let ((out nil))
-      (labels ((walk (y in-bitwise)
+    "maximal bitwise subterms of X (largest first, deduplicated under EQUAL); skips lane map bodies"
+    (let ((out nil) (s0 (make-hash-table :test 'eq)) (s1 (make-hash-table :test 'eq)) (emit (make-hash-table :test 'equal)))
+      (labels ((walk (y in-b)
                  (when (and (consp y) (not (member (car y) '(quote byte lambda function))))
-                   (let ((b (port-bitwise-node-p y width)))
-                     (when (and b (not in-bitwise)) (push y out))
-                     (dolist (z (cdr y)) (walk z b))))))
+                   (let ((s (if in-b s1 s0)))
+                     (unless (gethash y s) (setf (gethash y s) t)
+                       (let ((b (port-bitwise-node-p y width)))
+                         (when (and b (not in-b) (not (gethash y emit))) (setf (gethash y emit) t) (push y out))
+                         (dolist (z (cdr y)) (walk z b))))))))
         (walk x nil))
       (nreverse out)))
 
@@ -556,7 +557,7 @@
                (bound (loop for v in vecs for i from 0 collect (cons v (nth (min i (1- (length syms))) syms))))
                (sketch (holes-subst-syms (getf tile :body)
                                          (cons (cons (car (first imm)) (list :hole 'imm (cdr (first imm)))) bound)))
-               (spec (sublis (mapcar #'cons ins syms) sub :test #'equal)))
+               (spec (dag-sublis (mapcar #'cons ins syms) sub :test #'equal)))
           (multiple-value-bind (filled holes) (synth-sat-holes spec sketch (mapcar (lambda (s) (cons s width)) syms) width)
             (when filled
               (let ((total (funcall *tile-cost* (getf tile :op) :v128)) (plans nil) (ok t))

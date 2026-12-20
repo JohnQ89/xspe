@@ -599,13 +599,14 @@
   ;; are (sext n x).
   (defun strip-mod (x w)
     (cond ((atom x) x)
-          ;; a wider wrap, or a sext at least as wide, cannot change the low w
-          ;; bits; a wrap of the same width is kept: it marks where a value
-          ;; becomes a register value
-          ((and (eq (car x) 'wrap) (integerp (second x)) (> (second x) w))
-           (strip-mod (third x) w))
-          ((and (eq (car x) 'sext) (integerp (second x)) (>= (second x) w))
-           (strip-mod (third x) w))
+          ;; a wider wrap, or a sext at least as wide, cannot change the low w bits;
+          ;; a same-width wrap is kept to mark a register value
+          ((and (eq (car x) 'wrap) (integerp (second x)) (> (second x) w)) (strip-mod (third x) w))
+          ((and (eq (car x) 'sext) (integerp (second x)) (>= (second x) w)) (strip-mod (third x) w))
+          ((and (member (car x) '(+ -)) (= (length x) 3) (> w 0) (<= w +simp-ldb-bits+)
+                (integerp (third x)) (= (ldb (byte w 0) (third x)) 0)) (strip-mod (second x) w))
+          ((and (eq (car x) '+) (= (length x) 3) (> w 0) (<= w +simp-ldb-bits+)
+                (integerp (second x)) (= (ldb (byte w 0) (second x)) 0)) (strip-mod (third x) w))
           ((member (car x) '(+ - * logand logior logxor lognot))
            (cons (car x) (mapcar (lambda (y) (strip-mod y w)) (cdr x))))
           ((and (eq (car x) 'ash) (or (and (integerp (third x)) (>= (third x) 0)) (uwidth (third x))))

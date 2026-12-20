@@ -1123,7 +1123,20 @@
   "exact bitvector LOGXOR cancellation over arbitrary-width integers: flattens nested LOGXOR,
    XOR-folds integer constants, cancels duplicate equal operands pairwise (a ^ a = 0), and drops 0.
    Returns rewritten IR only when strictly smaller than EXPR, else NIL."
-  (when (and (consp expr) (eq (car expr) 'logxor) (>= (length expr) 3))
+  (when (and (consp expr) (eq (car expr) 'logxor) (consp (cdr expr)) (consp (cddr expr)))
+    (let ((a (cadr expr)) (b (caddr expr)))
+      (when (and (null (cdddr expr))
+                 (not (and (consp a) (eq (car a) 'logxor)))
+                 (not (and (consp b) (eq (car b) 'logxor))))
+        (return-from dioph-xor-cancel
+          (cond ((eql a 0) b)
+                ((eql b 0) a)
+                ((and (integerp a) (integerp b)) (logxor a b))
+                ((eq a b) 0)
+                ((and (consp a) (consp b) (eq (car a) (car b))
+                      (dioph-expr-size a 15) (equal a b))
+                 0)
+                (t nil)))))
     (let ((old-sz (dioph-expr-size expr 32)))
       (when old-sz
         (let ((const 0)
@@ -1150,15 +1163,38 @@
 (defun dioph-add-cancel (expr)
   "exact integer additive inverse cancellation on + / - nodes that strictly shrink:
    (- x x) -> 0, (+ x (- x)) -> 0, (- (+ a b) a) -> b, (+ (- a b) b) -> a.
-   Never reorders non-cancelling sums."
-  (when (and (consp expr) (member (car expr) '(+ -)) (>= (length expr) 3))
-    (let ((old-sz (dioph-expr-size expr 24)))
-      (when (and old-sz (every (lambda (a) (or (atom a) (member (car a) '(+ -)))) (cdr expr)))
+   Never folds or reorders non-cancelling sums."
+  (when (and (consp expr) (member (car expr) '(+ -)) (consp (cdr expr)) (consp (cddr expr)))
+    (let ((a (cadr expr)) (b (caddr expr)))
+      (when (and (null (cdddr expr))
+                 (not (and (consp a) (member (car a) '(+ -))))
+                 (not (and (consp b) (member (car b) '(+ -)))))
+        (return-from dioph-add-cancel
+          (if (and (eq (car expr) '-) (symbolp a) (eq a b)) 0 nil))))
+    (let ((n 0) (n-vars 0) (vars nil) (has-dup nil))
+      (labels ((scan (x)
+                 (incf n)
+                 (when (> n 24) (return-from dioph-add-cancel nil))
+                 (cond ((integerp x) nil)
+                       ((symbolp x)
+                        (incf n-vars)
+                        (if (member x vars :test #'eq)
+                            (setq has-dup t)
+                            (push x vars)))
+                       ((and (consp x) (member (car x) '(+ -)))
+                        (dolist (c (cdr x)) (scan c)))
+                       (t (return-from dioph-add-cancel nil)))))
+        (scan expr))
+      (when has-dup
         (let* ((p (dioph-poly-from-expr expr :ring :int))
-               (res (dioph-poly-to-expr p :ring :int :horner nil :strength-reduce nil))
-               (new-sz (dioph-expr-size res old-sz)))
-          (when (and new-sz (< new-sz old-sz) (not (equal res expr)))
-            res))))))
+               (out-vars 0))
+          (dolist (term p)
+            (when (car term) (incf out-vars (abs (cdr term)))))
+          (when (< out-vars n-vars)
+            (let* ((res (dioph-poly-to-expr p :ring :int :horner nil :strength-reduce nil))
+                   (new-sz (dioph-expr-size res n)))
+              (when (and new-sz (< new-sz n) (not (equal res expr)))
+                res))))))))
 
 (defun dioph-match-div-ir (expr dioph-domain)
   "match (floor NUM D) or (truncate NUM D) with positive integer divisor D >= 2 and linear

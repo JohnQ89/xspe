@@ -927,8 +927,8 @@ xspe_mips_files(isel_alx allegrex OFF)
 i386_files(isel_alx_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 xspe_eval_test(isel_alxi386 ${XSPE_CORE} ${isel_alx} ${isel_alx_i386}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/alxi386.lisp)
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/mipsi386h.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp ${CMAKE_CURRENT_LIST_DIR}/alxi386.lisp)
 # The IA-32 host's MMX register class on a Pentium MMX (p5) and a Pentium III (p6): the MMX tiles (search
 # tiles), each kind's storage from the description's views, 64-bit values covered, proved and priced as blocks
 i386_files(isel_mmx_p5 i586 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/featmmx.lisp)
