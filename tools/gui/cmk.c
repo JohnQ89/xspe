@@ -32,6 +32,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include "spawn.h"
 #include <unistd.h>
 
@@ -2192,6 +2193,48 @@ static int cm_string(Cmk *m, Strs *a)
 		setvar(m, a->v[3], buf_str(&b));
 		free(b.p);
 		free(in);
+	} else if (!strcmp(op, "RANDOM")) {
+		long len = 5;
+		const char *alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+		int seeded = 0;
+		uint64_t seed = 0;
+		size_t i = 1;
+		while (i + 1 < a->n) {
+			if (!strcmp(a->v[i], "LENGTH") && i + 2 < a->n)
+				len = strtol(a->v[i + 1], NULL, 10), i += 2;
+			else if (!strcmp(a->v[i], "ALPHABET") && i + 2 < a->n)
+				alpha = a->v[i + 1], i += 2;
+			else if (!strcmp(a->v[i], "RANDOM_SEED") && i + 2 < a->n)
+				seed = (uint64_t)strtoull(a->v[i + 1], NULL, 10), seeded = 1, i += 2;
+			else
+				break;
+		}
+		if (i + 1 != a->n)
+			return fail(m, "string(RANDOM): unexpected arguments");
+		size_t alen = strlen(alpha);
+		if (len < 0 || !alen)
+			return fail(m, "string(RANDOM): length %ld or empty alphabet", len);
+		static int rng_seeded = 0;
+		static uint64_t rng_state = 0;
+		if (!rng_seeded) {
+			rng_state = seeded ? (seed ^ 0x9e3779b97f4a7c15ull)
+					   : ((uint64_t)time(NULL) * 0x517cc1b727220a95ull ^
+					      (uint64_t)getpid() * 0x94d049bb133111ebull ^
+					      (uint64_t)(uintptr_t)m ^ 0x9e3779b97f4a7c15ull);
+			rng_seeded = 1;
+		}
+		char *out = xmalloc((size_t)len + 1);
+		for (long k = 0; k < len; k++) {
+			rng_state += 0x9e3779b97f4a7c15ull;
+			uint64_t z = rng_state;
+			z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+			z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+			z ^= z >> 31;
+			out[k] = alpha[z % alen];
+		}
+		out[len] = 0;
+		setvar(m, a->v[i], out);
+		free(out);
 	} else if (!strcmp(op, "REPEAT")) {
 		if (need(m, a, 4))
 			return ST_FATAL;

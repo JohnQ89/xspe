@@ -843,10 +843,15 @@ static int run_graph(Graph *g, Node *root, int jobs)
 			running--;
 			int ok = st == 0;
 			if (!ok) {
+				const char *who = (n->kind == N_RULE && n->rule && n->rule->comment) ? n->rule->comment
+					: (n->kind == N_CUSTOM && n->tg && n->tg->comment) ? n->tg->comment
+					: n->out ? n->out
+					: n->src ? n->src
+					: (n->next < n->ncmds && n->cmds[n->next].n ? n->cmds[n->next].v[0] : "command");
 				if (st >= 0 && st <= 128)
-					printf("error: the command above failed (exit %d)\n", st);
+					printf("error: %s failed (exit %d)\n", who, st);
 				else
-					printf("error: the command above ended by signal %d\n", st - 128);
+					printf("error: %s ended by signal %d\n", who, st - 128);
 				n->state = S_FAILED;
 				failed = 1;
 				break;
