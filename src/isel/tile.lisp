@@ -1338,13 +1338,6 @@
             (setq *cover-cycle* (or outer (and deps t))
                   *cover-cycle-keys* (if deps (merge-cycle-keys deps outer-keys) outer-keys)))
           (values best best-plan)))))
-  (defun plan-children (plan)
-    "the sub-plans of PLAN: a form's operands, a static choice's branches"
-    (case (car plan)
-      (:leaf nil)
-      (:static (remove nil (cddr plan)))
-      (t (cddddr plan))))
-
   ;; ---- subplans a variant computes once -----------------------------------------
   ;; The tree cover plans each write as a tree, so a value two forms read (a
   ;; compare's operands under each of its bits, a mask under each blend) is
@@ -1504,17 +1497,6 @@
   (defun plan-ssa (plan)
     "one plan as SSA (WRITES-SSA of it alone, a value in a general register)"
     (first (writes-ssa (list (cons '(:gpr nil) plan)) (lambda (target) (declare (ignore target)) :i64))))
-
-  (defun writes-ops (writes kind-of)
-    "the host operations WRITES' plans compute, in order, a repeated subplan's once"
-    (let ((out nil))
-      (walk-shared writes kind-of
-                   (lambda (p kind first args)
-                     (declare (ignore kind args))
-                     (when (and first (not (eq first :static)) (not (member (car p) '(:leaf :call))))
-                       (push (second p) out))
-                     nil))
-      (nreverse out)))
 
   (defun plan-ops (plan)
     "the host operations of PLAN, in post order (both branches of a static choice)"

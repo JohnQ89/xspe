@@ -646,14 +646,10 @@
       ;; a lambda (a lane map's) as written, its LET variables put in; where its body reads a place the
       ;; instruction wrote before it, the body run on those writes (VU's RNEXT: R written, then its lanes)
       ((eq (car form) 'lambda)
-       (let ((ps (append (mapcar (lambda (p) (list p p)) (second form)) env))
-             (body (remove-if #'declare-form-p (cddr form))))
+       (let ((ps (append (mapcar (lambda (p) (list p p)) (second form)) env)) (body (remove-if #'declare-form-p (cddr form))))
          (values (if (or (null w) (let ((*static-guards* nil)) (equal (sx-body body ps w) (sx-body body ps nil))))
-                     (list* 'lambda (second form)
-                            (mapcar (lambda (x) (sublis (mapcar (lambda (b) (cons (car b) (car (cdr b))))
-                                                                (remove-if (lambda (b) (member (car b) (second form))) env))
-                                                        x))
-                                    (cddr form)))
+                     (list* 'lambda (second form) (sublis (snapshot (remove-if (lambda (b) (member (car b) (second form))) env))
+                                                          (cddr form)))
                      (list 'lambda (second form) (sx-primary (sx-body body ps w))))
                  w)))
       ;; a DOTIMES whose count is an expression of fields of at most
