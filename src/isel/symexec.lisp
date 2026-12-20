@@ -643,13 +643,19 @@
                                                            (list 'lane-le lw a i))))
                                              params vectors))))
            (values (list* 'vmap lw (list 'lambda params (sx-primary v)) vectors) w))))
+      ;; a lambda (a lane map's) as written, its LET variables put in; where its body reads a place the
+      ;; instruction wrote before it, the body run on those writes (VU's RNEXT: R written, then its lanes)
       ((eq (car form) 'lambda)
-       (values (list* 'lambda (second form)
-                      (mapcar (lambda (x) (sublis (mapcar (lambda (b) (cons (car b) (car (cdr b))))
-                                                          (remove-if (lambda (b) (member (car b) (second form))) env))
-                                                  x))
-                              (cddr form)))
-               w))
+       (let ((ps (append (mapcar (lambda (p) (list p p)) (second form)) env))
+             (body (remove-if #'declare-form-p (cddr form))))
+         (values (if (or (null w) (let ((*static-guards* nil)) (equal (sx-body body ps w) (sx-body body ps nil))))
+                     (list* 'lambda (second form)
+                            (mapcar (lambda (x) (sublis (mapcar (lambda (b) (cons (car b) (car (cdr b))))
+                                                                (remove-if (lambda (b) (member (car b) (second form))) env))
+                                                        x))
+                                    (cddr form)))
+                     (list 'lambda (second form) (sx-primary (sx-body body ps w))))
+                 w)))
       ;; a DOTIMES whose count is an expression of fields of at most
       ;; +SX-UNROLL+ (SM53's ALD and AST: SIZE + 1 words): its body for each k, under the
       ;; test count > k where the count is not a constant (a test on fields, which the

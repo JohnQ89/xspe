@@ -343,6 +343,36 @@
 (define-index-executor vu-upper-run vu-upper :illegal vu-upper-illegal)
 (define-decoder vu-decode-upper vu-upper)
 
+;;; ---- the machine's hooks, as calls the lower instructions make ----------------------------------
+;;; XGKICK and XTOP/XITOP leave the VU: the machine (src/sys/ps2/vu.lisp) redefines VU-XGKICK and VU-XTOP.
+;;; The instructions reach them through DEFCALLs (src/core/call.lisp), whose declarations say what they
+;;; touch, so that isel takes each as a call of its plan (front.lisp's (:call fn)) and not a value it cannot
+;;; follow.
+
+(declaim (notinline vu-xgkick vu-xtop))
+(defun vu-xgkick (cpu addr)
+  "XGKICK: the GIF packet at data memory quadword ADDR to PATH1 (the machine's)"
+  (declare (type vu cpu) (type (unsigned-byte 16) addr) (ignore cpu addr))
+  nil)
+(defun vu-xtop (cpu which)
+  "XTOP (WHICH 0) / XITOP (1): VIF1's TOP / ITOP (the machine's)"
+  (declare (type vu cpu) (type (unsigned-byte 8) which) (ignore cpu which))
+  0)
+
+;; XGKICK sends nothing while *VU-KICK-QUIET* is 1: a recompiler's check runs a block's pairs a second time
+;; (src/rec/vu.lisp's VU-REC-CHECK), and the packet went once
+(declaim (type (unsigned-byte 8) *vu-kick-quiet*))
+(defparameter *vu-kick-quiet* 0)
+(defcall vu-kick (cpu vu) ((addr u16)) nil
+  (:memory (:read (:mem) :write nil) :channels (:read (data-base) :write nil) :blocking nil :registers nil
+   :flags nil :end-block nil
+   :doc "XGKICK: the GIF packet at data memory quadword ADDR to PATH1, read from data memory [VUUM]")
+  (when (= *vu-kick-quiet* 0) (vu-xgkick cpu addr)))
+(defcall vu-top (cpu vu) ((which u8)) u16
+  (:memory nil :channels nil :blocking nil :registers nil :flags nil :end-block nil
+   :doc "XTOP (WHICH 0) / XITOP (1): VIF1's TOP / ITOP [VUUM]")
+  (vu-xtop cpu which))
+
 ;;; ---- lower ----------------------------------------------------------------------------------
 
 (defmacro deflower (name enc &rest body)
@@ -367,25 +397,25 @@
 (deflower isubiu "0001001 ih:4 it:5 is:5 il:11" (:asm "isubiu" it is il)
   (set-vib it (- (vi is) (logior (ash ih 11) il))))
 ;; clip flags: vi1 <- CF = imm24, CF & imm24 /= 0, (CF | imm24) all ones; CF <- imm24
-(deflower fceq "0010000 . imm:24" (:asm "fceq" imm) (set-vi 1 (b2i (= (logand (vu-clip-seen cpu) #xFFFFFF) imm))))
+(deflower fceq "0010000 . imm:24" (:asm "fceq" imm) (set-vi 1 (b2i (= (logand (reg clip-seen) #xFFFFFF) imm))))
 (deflower fcset "0010001 . imm:24" (:asm "fcset" imm) (set-reg clip imm))
-(deflower fcand "0010010 . imm:24" (:asm "fcand" imm) (set-vi 1 (b2i (/= (logand (vu-clip-seen cpu) imm) 0))))
+(deflower fcand "0010010 . imm:24" (:asm "fcand" imm) (set-vi 1 (b2i (/= (logand (reg clip-seen) imm) 0))))
 (deflower fcor "0010011 . imm:24" (:asm "fcor" imm)
-  (set-vi 1 (b2i (= (logand (logior (vu-clip-seen cpu) imm) #xFFFFFF) #xFFFFFF))))
+  (set-vi 1 (b2i (= (logand (logior (reg clip-seen) imm) #xFFFFFF) #xFFFFFF))))
 ;; status flags: imm12 is bit 21 above bits 10-0
 (deflower fseq "0010100 ... i1:1 it:5 ..... i0:11" (:asm "fseq" it i0)
-  (set-vi it (b2i (= (logand (vu-status-seen cpu) #xFFF) (logior (ash i1 11) i0)))))
+  (set-vi it (b2i (= (logand (reg status-seen) #xFFF) (logior (ash i1 11) i0)))))
 (deflower fsset "0010101 ... i1:1 ..... ..... i0:11" (:asm "fsset" i0)
   (set-reg status (logior (logand (reg status) #x3F) (logand (logior (ash i1 11) i0) #xFC0))))
 (deflower fsand "0010110 ... i1:1 it:5 ..... i0:11" (:asm "fsand" it i0)
-  (set-vi it (logand (vu-status-seen cpu) (logior (ash i1 11) i0))))
+  (set-vi it (logand (reg status-seen) (logior (ash i1 11) i0))))
 (deflower fsor "0010111 ... i1:1 it:5 ..... i0:11" (:asm "fsor" it i0)
-  (set-vi it (logior (logand (vu-status-seen cpu) #xFFF) (logior (ash i1 11) i0))))
+  (set-vi it (logior (logand (reg status-seen) #xFFF) (logior (ash i1 11) i0))))
 (deflower fmeq "0011000 .... it:5 is:5 ..........." (:asm "fmeq" it is)
-  (set-vi it (b2i (= (logand (vu-mac-seen cpu) #xFFFF) (vi is)))))
-(deflower fmand "0011010 .... it:5 is:5 ..........." (:asm "fmand" it is) (set-vi it (logand (vu-mac-seen cpu) (vi is))))
-(deflower fmor "0011011 .... it:5 is:5 ..........." (:asm "fmor" it is) (set-vi it (logior (vu-mac-seen cpu) (vi is))))
-(deflower fcget "0011100 .... it:5 ..... ..........." (:asm "fcget" it) (set-vi it (logand (vu-clip-seen cpu) #xFFF)))
+  (set-vi it (b2i (= (logand (reg mac-seen) #xFFFF) (vi is)))))
+(deflower fmand "0011010 .... it:5 is:5 ..........." (:asm "fmand" it is) (set-vi it (logand (reg mac-seen) (vi is))))
+(deflower fmor "0011011 .... it:5 is:5 ..........." (:asm "fmor" it is) (set-vi it (logior (reg mac-seen) (vi is))))
+(deflower fcget "0011100 .... it:5 ..... ..........." (:asm "fcget" it) (set-vi it (logand (reg clip-seen) #xFFF)))
 ;; branches: the target is the next pair + imm11 pairs; BAL/JALR link the pair after the delay slot
 (deflower b "0100000 .... ..... ..... imm:11" (:asm "b" imm) (branch-to (branch-rel)))
 (deflower bal "0100001 .... it:5 ..... imm:11" (:asm "bal" it imm)
@@ -459,14 +489,9 @@
 (deflower rxor "1000000 .. fsf:2 ..... fs:5 10000 111111" (:asm "rxor" fs fsf)
   (set-reg r (logior #x3F800000 (logand (logxor (reg r) (vf fs fsf)) #x7FFFFF))))
 (deflower mfp "1000000 dest:4 ft:5 ..... 11001 111100" (:asm "mfp" dest ft) (vu-lanes ft (reg p)))
-(deflower xtop "1000000 .... it:5 ..... 11010 111100" (:asm "xtop" it) (set-vi it (vu-xtop cpu 0)))
-(deflower xitop "1000000 .... it:5 ..... 11010 111101" (:asm "xitop" it) (set-vi it (vu-xtop cpu 1)))
-;; XGKICK sends nothing while *VU-KICK-QUIET* is 1: a recompiler's check runs a block's pairs a second time
-;; (src/rec/ps2x86.lisp), and the packet went once
-(declaim (type (unsigned-byte 8) *vu-kick-quiet*))
-(defparameter *vu-kick-quiet* 0)
-(deflower xgkick "1000000 .... ..... is:5 11011 111100" (:asm "xgkick" is)
-  (when (= *vu-kick-quiet* 0) (vu-xgkick cpu (vi is))))
+(deflower xtop "1000000 .... it:5 ..... 11010 111100" (:asm "xtop" it) (set-vi it (vu-top cpu 0)))
+(deflower xitop "1000000 .... it:5 ..... 11010 111101" (:asm "xitop" it) (set-vi it (vu-top cpu 1)))
+(deflower xgkick "1000000 .... ..... is:5 11011 111100" (:asm "xgkick" is) (vu-kick cpu (vi is)))
 ;; EFU (VU1): P <- a function of fs, in IEEE single (the primitives, to nearest
 ;; even) on the registers' bits: the EFU's own approximations and its EE
 ;; rules (no infinities, truncation) are not modelled yet [VUUM] "EFU"
@@ -516,18 +541,6 @@
   nil)
 (define-index-executor vu-lower-run vu-lower :illegal vu-lower-illegal)
 (define-decoder vu-decode-lower vu-lower)
-
-;;; ---- the machine's hooks ----------------------------------------------------------------------
-
-(declaim (notinline vu-xgkick vu-xtop))
-(defun vu-xgkick (cpu addr)
-  "XGKICK: the GIF packet at data memory quadword ADDR to PATH1 (the machine's)"
-  (declare (type vu cpu) (type (unsigned-byte 16) addr) (ignore cpu addr))
-  nil)
-(defun vu-xtop (cpu which)
-  "XTOP (WHICH 0) / XITOP (1): VIF1's TOP / ITOP (the machine's)"
-  (declare (type vu cpu) (type (unsigned-byte 8) which) (ignore cpu which))
-  0)
 
 ;;; ---- the pipeline: what each instruction reads and writes, its unit (build-time tables) ------------
 ;;; An FMAC result (an upper op's, and LQ LQI LQD MOVE MR32 MFIR MFP RGET RNEXT's) is readable 4 cycles

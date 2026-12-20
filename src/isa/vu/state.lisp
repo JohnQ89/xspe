@@ -96,7 +96,9 @@
   ;; FDIV's result on its way to Q, the cycle it lands at, and whether one is on its way
   (q-next :width 32) (q-ready :width 64) (q-pending :width 8)
   ;; the cycle the next pair issues at; where data memory is in the guest's memory, and its size less 1
-  (cycle :width 64) (data-base :width 32) (data-mask :width 32))
+  (cycle :width 64) (data-base :width 32) (data-mask :width 32)
+  ;; the MAC, status and clip flags a pair's lower reads (those of 4 cycles before: micro.lisp's VU-PAIR-ISSUE)
+  (mac-seen :width 32) (status-seen :width 32) (clip-seen :width 32))
 
 ;;; control flow (topic 4): one delay slot; TPC is the pair executing, NPC
 ;;; the next, NNPC the one after; a relative target counts from the delay slot
