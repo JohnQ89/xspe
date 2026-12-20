@@ -558,6 +558,7 @@ set(xspe_cache_models ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/isa/a64/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp)
 xspe_eval_test(core_cache ${xspe_cache_models} ${xspe_tests}/core/cache.lisp)
+xspe_eval_test(core_consttab ${xspe_cache_models} ${xspe_tests}/core/consttab.lisp)
 xspe_eval_test(core_idiom ${xspe_cache_models} ${xspe_tests}/core/idiom.lisp)
 xspe_eval_test(core_loop_cost ${xspe_cache_models} ${xspe_tests}/core/loopcost.lisp)
 xspe_eval_test(core_loopres ${XSPE_CORE} ${xspe_tests}/core/loopres.lisp)

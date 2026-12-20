@@ -101,7 +101,7 @@
     (return-from static-init 0))
   ;; a static in a block has this one declaration, before any use; a file's object, every declaration of its
   ;; unit (find-defs)
-  (when (/= init 0) (setf (lw hasinit s) 1))
+  (when (/= init 0) (setf (lw hasinit s) 1 (lw cinit s) init))
   (data-addr s)
   (unless (lw-ok) (return-from static-init 0))
   (when (/= init 0) (init-data t0 init (lw symoff s)))
@@ -522,7 +522,8 @@
       ((or (= k +ca-decl+) (= k +ca-gdecl+))
        (setq s (ca iv n)
              is-def (and (= (sy kind s) +cs-global+) (or (/= (sy stclass s) +st-extern+) (/= (ca a n) 0))))
-       (when (and (/= (ca a n) 0) (= (sy kind s) +cs-global+)) (setf (lw hasinit s) 1)))
+       (when (and (/= (ca a n) 0) (= (sy kind s) +cs-global+))
+         (setf (lw hasinit s) 1 (lw cinit s) (ca a n))))
       (t (return-from find-defs 0)))
     (setq s (ca iv n))
     (when (or (not is-def) (= (sy stclass s) +st-static+)) (return-from find-defs 0))
@@ -912,7 +913,7 @@
       (return-from cc-lower 0))
     (dotimes (s (sy n))
       (setf (lw symoff s) +nooff+ (lw fnlab s) 0 (lw symreg s) 0 (lw hasinit s) 0 (lw inbss s) 0 (lw sdecl s) 0
-            (lw shi s) 0 (lw sweight s) 0 (lw def s) 0 (lw live s) 0 (lw tinit s) 0))
+            (lw shi s) 0 (lw sweight s) 0 (lw def s) 0 (lw cinit s) 0 (lw live s) 0 (lw tinit s) 0))
     (dotimes (n (ca n)) (setf (lw caselab n) 0 (lw stroff n) +nooff+ (lw npos n) 0))
     (dotimes (j +defh-cap+) (setf (lw defh j) 0))
     (setf (lw ndef) 1)                          ; entry 0: no definition

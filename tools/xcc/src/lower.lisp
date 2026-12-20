@@ -98,6 +98,7 @@
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
 (defconstant +dbg-cap+ (cap "dbg" 1048576) "source line entries for -g DWARF emission (C4)")
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
+(defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
 
 (defstore lw *lw*
   ;; lower.c's L
@@ -111,9 +112,11 @@
   ;; is in the zeroed data, whether the program reaches it; its live range and weight; its definition
   (symoff +syms-cap+) (fnlab +syms-cap+) (symreg +syms-cap+ (unsigned-byte 8))
   (hasinit +syms-cap+ (unsigned-byte 8)) (inbss +syms-cap+ (unsigned-byte 8)) (live +syms-cap+ (unsigned-byte 8))
-  (sdecl +syms-cap+) (shi +syms-cap+) (sweight +syms-cap+ (unsigned-byte 64)) (def +syms-cap+)
+  (sdecl +syms-cap+) (shi +syms-cap+) (sweight +syms-cap+ (unsigned-byte 64)) (def +syms-cap+) (cinit +syms-cap+)
   ;; a case node's label, a string node's place in the data, a node's position in its function
   (caselab +nodes-cap+) (stroff +nodes-cap+) (npos +nodes-cap+)
+  ;; scratch for constant-table-to-bit-hack lowering in lexpr.lisp (up to 64 integer entries)
+  (ctab-v +ctab-cap+ (signed-byte 64))
   ;; the definitions with external linkage: entry 0 none
   (ndef) (def-name +syms-cap+) (def-unit +syms-cap+) (def-sym +syms-cap+) (defh +defh-cap+)
   ;; -k: the refusals, the names no unit defines

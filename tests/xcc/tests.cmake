@@ -290,6 +290,19 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_cas128_wait
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/cas128_wait.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cas128_wait -P ${cc_t}/cas128_wait.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(cc_consttab_cross)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_consttab_cross "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            if(TARGET cbcaot_rv64)
+                list(APPEND cc_consttab_cross "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
+            endif()
+            add_test(NAME xcc_consttab_lut
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_consttab_cross}
+                    -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_consttab_lut
+                    -P ${cc_t}/consttab_lut.cmake)
+        endif()
         if(NOT WIN32)
             add_test(NAME xcc_dead_gc
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh

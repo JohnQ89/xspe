@@ -87,6 +87,10 @@
     ;; arch-neutral loop-nesting residency planner and compare-branch algebra (loopres.lisp)
     #:loopres-depth-weight #:loopres-add-sat #:loopres-cmp-branch-cond
     #:loopres-select-regs #:loopres-plan-alist
+    ;; arch-neutral constant-table-to-bit-hack solver and perfect-hash synthesizer (consttab.lisp)
+    #:consttab-model-profile #:consttab-eval-ir #:consttab-verify-ir
+    #:consttab-cost-ir #:consttab-synthesize #:consttab-find-phash
+    #:consttab-try-rewrite #:const-lut #:define-const-lut #:*consttab-strategies*
     ;; symbolic lane-permutation tracking, fusion and synthesis (lperm.lisp)
     #:lperm #:make-lperm #:lperm-p #:copy-lperm #:lp-lane-bits #:lp-lanes
     #:lperm-make #:lperm-lane-bits #:lperm-count #:lperm-vec-bits #:lperm-ref
