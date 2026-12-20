@@ -653,6 +653,12 @@
                     (ny8 (if (funcall fits-fn y8) y8 `(wrap 8 ,y8))))
                 (values nvx ny8 signed rnd))))))))
 
+  (defun sat-wrap-e (k e)
+    "Wrap E to K bits, turning a doubled product (* 2 a b) into (wrap k (ash (wrap k (* a b)) 1))."
+    (if (and (consp e) (eq (car e) '*) (= (length e) 4) (eql (second e) 2))
+        `(wrap ,k (ash (wrap ,k (* ,(third e) ,(fourth e))) 1))
+        `(wrap ,k ,e)))
+
   (defun sat-single-top-rewrite (expr range-fn)
     "Rewrite signed single-top saturation (xl > -2^(k-1), xh = 2^(k-1)) in EXPR when E contains
      a narrower (sext v ...) (v < k), before widening register extraction discards that bound.
@@ -671,10 +677,6 @@
                                   (setf (gethash x sext-memo) m)))))))
                (narrow-sext-in-p (x k)
                  (let ((m (min-sext x))) (and m (< m k))))
-               (wrap-e (k e)
-                 (if (and (consp e) (eq (car e) '*) (= (length e) 4) (eql (second e) 2))
-                     `(wrap ,k (ash (wrap ,k (* ,(third e) ,(fourth e))) 1))
-                     `(wrap ,k ,e)))
                (walk (x top-p)
                  (cond ((or (atom x) (eq (car x) 'quote)) x)
                        ((and (not top-p) (nth-value 1 (gethash x memo))) (gethash x memo))
@@ -686,20 +688,44 @@
                             (multiple-value-bind (sp k e ww) (sat-spec y)
                               (when (and sp k (eql ww k) (narrow-sext-in-p e k))
                                 (multiple-value-bind (xl xh) (funcall range-fn e)
-                                  (let ((top (ash 1 (1- k))) (ones (1- (ash 1 k))) (we (wrap-e k e)))
+                                  (let ((top (ash 1 (1- k))) (ones (1- (ash 1 k))) (we (sat-wrap-e k e)))
                                     (when (and xl (> xl (- top)) (= xh top))
                                       (setq res `(wrap ,k (+ ,we (if (= ,we ,top) ,ones 0)))))))))
                             (when (and (eq res y) (not top-p))
                               (multiple-value-bind (sp k e bp ww) (sat-flag-spec y)
                                 (when (and sp k (not bp) (narrow-sext-in-p e k))
                                   (multiple-value-bind (xl xh) (funcall range-fn e)
-                                    (let ((top (ash 1 (1- k))) (we (wrap-e k e)))
+                                    (let ((top (ash 1 (1- k))) (we (sat-wrap-e k e)))
                                       (when (and xl (> xl (- top)) (= xh top))
                                         (let ((f `(b2i (= ,we ,top))))
                                           (setq res (if ww `(wrap ,ww ,f) f)))))))))
                             (unless top-p (setf (gethash x memo) res))
                             res)))))
         (walk expr t))))
+
+  (defun sat-flags-differ-form (w params body args range-fn &optional let-inline-fn)
+    "Given a lane map's (W PARAMS BODY ARGS) whose BODY is a saturation flag (SATS-P/SATU-P K X, K <= W),
+     return a vector expression nonzero iff any lane saturates, or NIL.
+     For signed single-top overflow (xl > -2^(k-1), xh = 2^(k-1)), emit a direct per-lane compare
+     against 2^(k-1) instead of XORing saturated and wrapped copies."
+    (let ((flag (if (and (consp body) (eq (car body) 'wrap) (eql (second body) w)) (third body) body)))
+      (when let-inline-fn (setq flag (funcall let-inline-fn flag)))
+      (when (and (consp flag) (eq (car flag) 'b2i) (consp (second flag)) (eq (car (second flag)) '=)
+                 (eql (third (second flag)) 1))
+        (setq flag (second (second flag))))
+      (when (and (consp flag) (member (car flag) '(satu-p sats-p)) (= (length flag) 3) (integerp (second flag))
+                 (<= (second flag) w))
+        (let* ((signed-p (eq (car flag) 'sats-p))
+               (k (second flag)) (x (third flag))
+               (lo (if signed-p (- (ash 1 (1- k))) 0))
+               (hi (if signed-p (1- (ash 1 (1- k))) (1- (ash 1 k)))))
+          (multiple-value-bind (xl xh) (funcall range-fn x)
+            (cond ((and xl signed-p (> xl lo) (= xh (1+ hi)))
+                   (let ((top (ash 1 (1- k))) (ones (1- (ash 1 w))) (we (sat-wrap-e w x)))
+                     `(vmap ,w (lambda ,params (if (= ,we ,top) ,ones 0)) ,@args)))
+                  ((and xl (> xl (- lo (ash 1 w))) (< xh (+ hi (ash 1 w))))
+                   `(logxor (vmap ,w (lambda ,params (wrap ,w (,(if signed-p 'sats 'satu) ,k ,x))) ,@args)
+                            (vmap ,w (lambda ,params (wrap ,w ,x)) ,@args)))))))))
 
   (defun sat-shift-left-forms (dst-signed k vx src-signed sh w lane-p &optional sh-lt-k)
     "Return (values sat-val ov-test) for saturating left shift of k-bit VX (signed if SRC-SIGNED)

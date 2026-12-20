@@ -2049,31 +2049,16 @@
           (walk x)))))
 
   (defun saturation-flags-differ (v)
-    "V a lane map of saturation flags, (vmap w (lambda (p...) (wrap w (satu-p k x))) a...) or SATS-P's (the wrap
-     simplified away or not; the flag may be bound by LETs, or be a test that it is 1), k <= w,
-     -> the exclusive or of the lanes clamped, (wrap w (satu k x)), and the lanes wrapped, (wrap w x), which is
-     nonzero exactly where V is: x out of the clamp's range [lo, hi] is not lo or hi modulo 2^w where x's own
-     range (its lanes w-bit numbers, CONST-RANGE) stays within (lo - 2^w, hi + 2^w); nil otherwise"
+    "V a lane map of saturation flags -> a vector expression nonzero iff any lane saturates, or NIL."
     (let ((p (vmap-parts v)))
       (when p
         (destructuring-bind (w params body args) p
-          (let ((flag (let-inline (if (and (consp body) (eq (car body) 'wrap) (eql (second body) w)) (third body) body))))
-            ;; a test that the flag is 1, as a value: the flag
-            (when (and (consp flag) (eq (car flag) 'b2i) (consp (second flag)) (eq (car (second flag)) '=)
-                       (eql (third (second flag)) 1))
-              (setq flag (second (second flag))))
-            (when (and (consp flag) (member (car flag) '(satu-p sats-p)) (= (length flag) 3) (integerp (second flag))
-                       (<= (second flag) w))
-              (let* ((k (second flag)) (x (third flag))
-                     (lo (if (eq (car flag) 'satu-p) 0 (- (ash 1 (1- k)))))
-                     (hi (if (eq (car flag) 'satu-p) (1- (ash 1 k)) (1- (ash 1 (1- k))))))
-                (multiple-value-bind (xl xh)
-                    (let ((*field-widths* (append (mapcar (lambda (q) (cons q w)) params) *field-widths*))
-                          (*range-facts* nil))
-                      (const-range x))
-                  (when (and xl (> xl (- lo (ash 1 w))) (< xh (+ hi (ash 1 w))))
-                    `(logxor (vmap ,w (lambda ,params (wrap ,w (,(if (eq (car flag) 'satu-p) 'satu 'sats) ,k ,x))) ,@args)
-                             (vmap ,w (lambda ,params (wrap ,w ,x)) ,@args)))))))))))
+          (sat-flags-differ-form w params body args
+            (lambda (x)
+              (let ((*field-widths* (append (mapcar (lambda (q) (cons q w)) params) *field-widths*))
+                    (*range-facts* nil))
+                (const-range x)))
+            #'let-inline)))))
 
   ;; ---- fields of one value, moved and summed ---------------------------------------------
   ;; FIELD-OF, FIELD-LOW-ZEROS and FIELD-MERGE live in core/bits.lisp.

@@ -195,7 +195,7 @@
     #:lane-le #:set-lane-le #:vlanes-le #:lane-be #:set-lane-be #:vlanes-be #:vext #:vext-form #:lane-sub-kind
     #:iota-p #:lane-as-field #:narrowing-vlanes-vmap
     #:field-of #:field-low-zeros #:field-merge
-    #:sat-single-top-rewrite #:sat-value-alts #:sat-flag-alts #:mulh-double-alts
+    #:sat-single-top-rewrite #:sat-flags-differ-form #:sat-value-alts #:sat-flag-alts #:mulh-double-alts
     ;; the AES tables and transformations of [FIPS197] (crypto/aes.lisp)
     #:aes-gf-mul #:aes-sbox-entry #:aes-shift-index #:*aes-sbox* #:*aes-inv-sbox*
     #:*aes-mul2* #:*aes-mul3* #:*aes-mul9* #:*aes-mul11* #:*aes-mul13* #:*aes-mul14*
