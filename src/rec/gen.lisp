@@ -2276,7 +2276,8 @@
 
   (defun plan-static-taken (plan test truth)
     "PLAN with each static choice on TEST its branch for TRUTH (nil: the plan has none there); a part
-     with no such choice is PLAN's own, a part met again is taken once"
+     with no such choice is PLAN's own, a part met again is taken once. A part with no plan (NONE inside,
+     nil at the top) leaves no plan in the form that reads it, and no branch in a choice"
     (let ((memo (make-hash-table :test 'eq)) (none (list :none)))
       (labels ((take (p)
                  (if (or (atom p) (member (car p) '(:leaf :call)))
@@ -2289,9 +2290,11 @@
                                      (if (equal (second p) test)
                                          (take (if truth (third p) (fourth p)))
                                          (let ((a (take (third p))) (b (take (fourth p))))
-                                           (if (and (eq a (third p)) (eq b (fourth p))) p (list :static (second p) a b))))
+                                           (cond ((and (eq a (third p)) (eq b (fourth p))) p)
+                                                 ((and (member a (list nil none)) (member b (list nil none))) none)
+                                                 (t (list :static (second p) (if (eq a none) nil a) (if (eq b none) nil b))))))
                                      (let ((ops (mapcar #'take (cddddr p))))
-                                       (cond ((some #'null ops) none)
+                                       (cond ((some (lambda (o) (or (null o) (eq o none))) ops) none)
                                              ((every #'eq ops (cddddr p)) p)
                                              (t (list* (first p) (second p) (third p) (fourth p) ops)))))))))))
         (let ((r (take plan))) (if (eq r none) nil r)))))
