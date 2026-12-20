@@ -108,7 +108,7 @@ struct xraw {
 	uint32_t tx_nfds;
 	struct iovec tx_iov;
 	struct msghdr tx_msg;
-	union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(int) * XR_FDS)]; } tx_cmsg;
+	union { uint64_t align; char b[CMSG_SPACE(sizeof(int) * XR_FDS)]; } tx_cmsg;
 	struct __kernel_timespec wait_ts, fence_ts;
 	uint64_t tmo_seq, fence_seq, wait_tmo_active, fence_active;
 	int wait_timed_out, fence_done;
@@ -317,13 +317,14 @@ static inline void xr_uring_arm_send(void)
 	if (X.tx_nfds) {
 		/* the fds ride with the first byte still unsent: the server takes them before the request they
 		   belong to, which is at or after it [DRI3PROTO]; closed only once the CQE confirms bytes went out */
+		struct cmsghdr *cm = (struct cmsghdr *)X.tx_cmsg.b;
 		memset(&X.tx_cmsg, 0, sizeof X.tx_cmsg);
 		X.tx_msg.msg_control = X.tx_cmsg.b;
 		X.tx_msg.msg_controllen = CMSG_SPACE(sizeof(int) * X.tx_nfds);
-		X.tx_cmsg.h.cmsg_level = SOL_SOCKET;
-		X.tx_cmsg.h.cmsg_type = SCM_RIGHTS;
-		X.tx_cmsg.h.cmsg_len = CMSG_LEN(sizeof(int) * X.tx_nfds);
-		memcpy(CMSG_DATA(&X.tx_cmsg.h), X.tx_fds, sizeof(int) * X.tx_nfds);
+		cm->cmsg_level = SOL_SOCKET;
+		cm->cmsg_type = SCM_RIGHTS;
+		cm->cmsg_len = CMSG_LEN(sizeof(int) * X.tx_nfds);
+		memcpy(CMSG_DATA(cm), X.tx_fds, sizeof(int) * X.tx_nfds);
 	}
 	e = xr_uring_get_sqe();
 	if (!e)
