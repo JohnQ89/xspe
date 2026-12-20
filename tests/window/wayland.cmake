@@ -8,8 +8,12 @@
 # the test's server, cmake/wlprobe.cmake's probe). lease, leasebaked, leasefloor: the wayland_lease back end (winlease.c)
 # instead, against servers with a lease device and none: the run's `display' way, a build of `lease', a build of
 # `toplevel' (src/hostisa/window/wayland_lease.lisp).
-# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir [-DWINS=1|2] [-DWAYS=run|floor|baked|probe|lease|leasebaked|leasefloor] -P wayland.cmake
+# cmake -DCC=... -DRT=<resolute dir> -DT=<tests/window> -DOUT=dir [-DHOST=wayland_raw|wayland_raw_iouring]
+#       [-DWINS=1|2] [-DWAYS=run|floor|baked|probe|lease|leasebaked|leasefloor] -P wayland.cmake
 cmake_minimum_required(VERSION 3.28)
+if(NOT HOST)
+    set(HOST wayland_raw)
+endif()
 if(NOT WINS)
     set(WINS 1)
 endif()
@@ -33,18 +37,22 @@ elseif(WAYS STREQUAL "leasefloor")
 else()
     set(ways -DWL_TEST_MODE=0)
 endif()
-set(dir ${OUT}/wayland_raw_${WINS}_${WAYS})
+set(hdefs)
+if(HOST STREQUAL "wayland_raw_iouring")
+    list(APPEND hdefs -DCTIL_WINDOW_WAYLAND_RAW_IOURING)
+endif()
+set(dir ${OUT}/${HOST}_${WINS}_${WAYS})
 set(backend winwlraw.c)
 if(WAYS MATCHES "^lease")
     set(backend winlease.c)
 endif()
 file(MAKE_DIRECTORY ${dir})
-execute_process(COMMAND ${CC} -std=c99 -O1 -Wall -Wextra -Werror -DCTIL_PREFIX=t_ -DCTIL_WINDOW_WAYLAND -DCTIL_WIN_N=${WINS} ${ways}
-        -DCTIL_WINDOW_NO_VULKAN -I${RT}/common -I${RT}/window ${T}/wayland.c ${RT}/window/window.c
-        ${RT}/window/${backend} -o ${dir}/wayland
+execute_process(COMMAND ${CC} -std=c99 -O1 -Wall -Wextra -Werror -DCTIL_PREFIX=t_ -DCTIL_WINDOW_WAYLAND ${hdefs}
+        -DCTIL_WIN_N=${WINS} ${ways} -DCTIL_WINDOW_NO_VULKAN -I${RT}/common -I${RT}/window
+        ${T}/wayland.c ${RT}/window/window.c ${RT}/window/${backend} -o ${dir}/wayland
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "wayland.c: ${err}")
+    message(FATAL_ERROR "wayland.c (${HOST}): ${err}")
 endif()
 set(args)
 if(WAYS STREQUAL "probe")
@@ -61,5 +69,5 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=WAYLAND_DISPLAY --unset=
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
 message("${out}${err}")
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "the wayland_raw back end: exit ${rc}")
+    message(FATAL_ERROR "the ${HOST} back end: exit ${rc}")
 endif()

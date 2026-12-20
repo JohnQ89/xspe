@@ -804,7 +804,7 @@ system shows them is fixed when the binary is built: `XSPE_WINDOW_HOST`
   `native`), `auto` chooses the back end with the widest platform coverage
   (`sdl3` first where compatible, then native raw hosts, else `none`);
 - Explicit names (`sdl`, `x11`, `x11_raw`, `x11_raw_iouring`, `x11_xcb`, `x11_xlib`,
-  `wayland_raw`, `win`, `android`, `none`) stay strict;
+  `wayland_raw`, `wayland_raw_iouring`, `win`, `android`, `none`) stay strict;
 - see docs/window.md.
 
 With SDL 3 the display is `DISPLAY`, `WAYLAND_DISPLAY` or a driver named by

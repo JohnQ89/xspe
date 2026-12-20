@@ -77,6 +77,27 @@ if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw)
             COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DWAYS=${ways} -P ${window_t}/wayland.cmake)
     endforeach()
+    # wayland_raw_iouring: the same wire protocol and ways over Linux io_uring (raw syscalls)
+    if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw_iouring)
+        add_test(NAME window_wayland_raw_iouring
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=wayland_raw_iouring -P ${window_t}/wayland.cmake)
+        add_test(NAME window_wayland_raw_iouring_mux
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=wayland_raw_iouring -DWINS=2 -P ${window_t}/wayland.cmake)
+        foreach(ways floor baked)
+            add_test(NAME window_wayland_raw_iouring_${ways}
+                COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=wayland_raw_iouring -DWAYS=${ways}
+                    -P ${window_t}/wayland.cmake)
+        endforeach()
+    endif()
+    # wayland_raw_iouring refusal under seccomp EPERM (runs on Linux whenever <linux/io_uring.h> is present)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_have_uring_hdr)
+        add_test(NAME window_wayland_raw_iouring_refuse
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -P ${window_t}/wlrawur.cmake)
+    endif()
     # wayland_lease: a connector leased from servers of ours (the KMS commits need a real lease: not here), and the
     # toplevel where no lease works: the run's way, a build of the lease, a build of the toplevel
     if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_lease)

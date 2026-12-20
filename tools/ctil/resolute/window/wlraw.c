@@ -1,6 +1,15 @@
-/* wlraw.c - the Wayland wire protocol spoken by us, for the wayland_raw window back end (winwlraw.c includes it):
- * no libwayland-client.
+/* wlraw.c - the Wayland wire protocol spoken by us, for the wayland_raw and wayland_raw_iouring window back ends
+ * (winwlraw.c includes it): no libwayland-client.
  * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * With CTIL_WINDOW_WAYLAND_RAW_IOURING (XSPE_WINDOW_HOST=wayland_raw_iouring, Linux): every socket operation, wait,
+ * and optional syncobj release eventfd read runs through an io_uring owned by the connection (../unix/uring.h, raw
+ * io_uring_setup / io_uring_enter system calls, no liburing): IORING_OP_CONNECT for connecting by path,
+ * IORING_OP_SENDMSG (with SCM_RIGHTS) for flushes, an armed asynchronous IORING_OP_RECVMSG (with MSG_CMSG_CLOEXEC
+ * and SCM_RIGHTS) into WL.in for zero-syscall idle pumps, IORING_OP_TIMEOUT / IORING_OP_TIMEOUT_REMOVE for waits,
+ * and IORING_OP_READ on the DRM syncobj release eventfd (eliminating epoll_create1). The native fd is WL.ring.fd,
+ * which becomes POLLIN-readable whenever a socket or eventfd completion arrives. A kernel that refuses
+ * io_uring_setup is said once and refused; a run never falls back to another back end.
  *
  * [WAYLAND] "Wire Format": a message is the object's id (32 bits), then the size of the message in bytes (the high
  * 16 bits, header included) and the opcode (the low 16 bits), then its arguments, each a multiple of 32 bits in the
@@ -36,6 +45,9 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+#include "../unix/uring.h"
+#endif
 
 /* ---- the opcodes: requests (the client's) ---- */
 #define WL_DISPLAY_SYNC 0
@@ -140,6 +152,20 @@
 
 enum { WL_OUT = 65536, WL_IN = 65536, WL_FDS = 28 };
 
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+enum { WL_URING_SQ = 32 };
+enum {
+	WL_UD_MASK    = 0xFu,
+	WL_UD_SEND    = 1u,
+	WL_UD_RECV    = 2u,
+	WL_UD_TIMEOUT = 3u,
+	WL_UD_EVFD    = 4u,
+	WL_UD_SETUP   = 5u,
+	WL_UD_CANCEL  = 6u
+};
+enum { WL_REAP_RECV = 1, WL_REAP_SEND = 2, WL_REAP_EVFD = 4 };
+#endif
+
 struct wl_conn {
 	int fd, lost;
 	uint32_t next_id;
@@ -149,6 +175,24 @@ struct wl_conn {
 	int fds[WL_FDS];
 	int nin;                             /* fds received and not yet taken */
 	int in_fds[WL_FDS];
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+	struct uring ring;
+	int ring_open, ring_refused;
+	uint32_t out_sent, in_at;
+	int dispatching;
+	uint8_t send_inflight, recv_inflight, ev_inflight;
+	int tx_nfds;
+	int tx_fds[WL_FDS];                  /* fds held alive while an IORING_OP_SENDMSG is in flight */
+	struct iovec tx_iov, rx_iov;
+	struct msghdr tx_msg, rx_msg;
+	union { char b[CMSG_SPACE(sizeof(int) * WL_FDS)]; struct cmsghdr align; } tx_cmsg, rx_cmsg;
+	struct __kernel_timespec wait_ts;
+	uint64_t tmo_seq, wait_tmo_active;
+	int wait_timed_out;
+	int ev_fd;                           /* optional syncobj release eventfd watched via IORING_OP_READ */
+	uint64_t ev_val;
+	int ev_fired;
+#endif
 	uint8_t out[WL_OUT];
 	uint8_t in[WL_IN];
 };
@@ -158,6 +202,15 @@ static struct wl_conn WL = { .fd = -1 };
 static void wl_on_event(uint32_t id, uint32_t opcode, const uint32_t *p, uint32_t len);
 
 static uint32_t wl_next_id(void) { return WL.next_id++; }
+
+static inline int wl_native_fd(void)
+{
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+	return WL.ring_open ? WL.ring.fd : -1;
+#else
+	return WL.fd;
+#endif
+}
 
 /* the socket's path from the environment -> 0 with PATH filled, or -1 */
 static int wl_socket_path(char *path, size_t n)
@@ -171,6 +224,464 @@ static int wl_socket_path(char *path, size_t n)
 		return -1;
 	return snprintf(path, n, "%s/%s", r, d) < (int)n ? 0 : -1;
 }
+
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+
+static int wl_read(void);
+
+static inline struct io_uring_sqe *wl_uring_get_sqe(void)
+{
+	struct io_uring_sqe *e = uring_sqe(&WL.ring);
+	if (!e) {
+		if (uring_submit(&WL.ring, 0) < 0) {
+			WL.lost = 1;
+			return NULL;
+		}
+		e = uring_sqe(&WL.ring);
+	}
+	return e;
+}
+
+static inline void wl_uring_take_cmsg(void)
+{
+	struct cmsghdr *h;
+	for (h = CMSG_FIRSTHDR(&WL.rx_msg); h; h = CMSG_NXTHDR(&WL.rx_msg, h))
+		if (h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS) {
+			int k, n = (int)((h->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+			int fds[WL_FDS];
+			if (n > WL_FDS)
+				n = WL_FDS;
+			memcpy(fds, CMSG_DATA(h), sizeof(int) * (size_t)n);
+			for (k = 0; k < n; k++)
+				if (WL.nin < WL_FDS)
+					WL.in_fds[WL.nin++] = fds[k];
+				else
+					close(fds[k]);
+		}
+}
+
+/* reap all currently available CQEs without a syscall -> bitmask of WL_REAP_* */
+static inline int wl_uring_reap(void)
+{
+	int got = 0;
+	if (!WL.ring_open)
+		return 0;
+	URING_EACH_CQE(&WL.ring, data, res, {
+		uint64_t kind = data & WL_UD_MASK;
+		uint64_t gen = data >> 4;
+		switch (kind) {
+		case WL_UD_SEND:
+			WL.send_inflight = 0;
+			got |= WL_REAP_SEND;
+			if (res > 0) {
+				int k;
+				for (k = 0; k < WL.tx_nfds; k++)
+					close(WL.tx_fds[k]);
+				WL.tx_nfds = 0;
+				WL.out_sent += (uint32_t)res;
+				if (WL.out_sent == WL.out_n)
+					WL.out_sent = WL.out_n = 0;
+			} else if (res == 0) {
+				WL.lost = 1;
+			} else if (res != -EINTR && res != -EAGAIN && res != -EWOULDBLOCK) {
+				WL.lost = 1;
+			}
+			break;
+		case WL_UD_RECV:
+			WL.recv_inflight = 0;
+			got |= WL_REAP_RECV;
+			if (res > 0) {
+				wl_uring_take_cmsg();
+				WL.in_n += (uint32_t)res;
+			} else if (res == 0) {
+				WL.lost = 1;
+			} else if (res != -EINTR && res != -EAGAIN && res != -EWOULDBLOCK && res != -ECANCELED) {
+				WL.lost = 1;
+			}
+			break;
+		case WL_UD_EVFD:
+			WL.ev_inflight = 0;
+			got |= WL_REAP_EVFD;
+			if (res == (int32_t)sizeof(uint64_t) && WL.ev_val > 0)
+				WL.ev_fired = 1;
+			break;
+		case WL_UD_TIMEOUT:
+			if (WL.wait_tmo_active && gen == WL.wait_tmo_active && res == -ETIME)
+				WL.wait_timed_out = 1;
+			break;
+		case WL_UD_CANCEL:
+		default:
+			break;
+		}
+	});
+	return got;
+}
+
+static inline void wl_uring_arm_recv(void)
+{
+	struct io_uring_sqe *e;
+	if (!WL.ring_open || WL.lost || WL.recv_inflight)
+		return;
+	if (!WL.dispatching && WL.in_at > 0) {
+		if (WL.in_at < WL.in_n)
+			memmove(WL.in, WL.in + WL.in_at, WL.in_n - WL.in_at);
+		WL.in_n -= WL.in_at;
+		WL.in_at = 0;
+	}
+	if (WL.in_n >= WL_IN) {
+		WL.lost = 1;
+		return;
+	}
+	WL.rx_iov.iov_base = WL.in + WL.in_n;
+	WL.rx_iov.iov_len = WL_IN - WL.in_n;
+	memset(&WL.rx_msg, 0, sizeof WL.rx_msg);
+	WL.rx_msg.msg_iov = &WL.rx_iov;
+	WL.rx_msg.msg_iovlen = 1;
+	memset(&WL.rx_cmsg, 0, sizeof WL.rx_cmsg);
+	WL.rx_msg.msg_control = WL.rx_cmsg.b;
+	WL.rx_msg.msg_controllen = sizeof WL.rx_cmsg.b;
+	e = wl_uring_get_sqe();
+	if (!e)
+		return;
+	e->opcode = IORING_OP_RECVMSG;
+	e->fd = WL.fd;
+	e->addr = (uint64_t)(uintptr_t)&WL.rx_msg;
+	e->msg_flags = MSG_CMSG_CLOEXEC;
+	e->user_data = WL_UD_RECV;
+	WL.recv_inflight = 1;
+}
+
+static inline void wl_uring_arm_send(void)
+{
+	struct io_uring_sqe *e;
+	if (!WL.ring_open || WL.lost || WL.send_inflight || WL.out_sent >= WL.out_n)
+		return;
+	if (WL.tx_nfds == 0 && WL.nfds > 0) {
+		memcpy(WL.tx_fds, WL.fds, sizeof(int) * (size_t)WL.nfds);
+		WL.tx_nfds = WL.nfds;
+		WL.nfds = 0;
+	}
+	WL.tx_iov.iov_base = WL.out + WL.out_sent;
+	WL.tx_iov.iov_len = WL.out_n - WL.out_sent;
+	memset(&WL.tx_msg, 0, sizeof WL.tx_msg);
+	WL.tx_msg.msg_iov = &WL.tx_iov;
+	WL.tx_msg.msg_iovlen = 1;
+	if (WL.tx_nfds) {
+		struct cmsghdr *h;
+		memset(&WL.tx_cmsg, 0, sizeof WL.tx_cmsg);
+		WL.tx_msg.msg_control = WL.tx_cmsg.b;
+		WL.tx_msg.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)WL.tx_nfds);
+		h = CMSG_FIRSTHDR(&WL.tx_msg);
+		h->cmsg_level = SOL_SOCKET;
+		h->cmsg_type = SCM_RIGHTS;
+		h->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)WL.tx_nfds);
+		memcpy(CMSG_DATA(h), WL.tx_fds, sizeof(int) * (size_t)WL.tx_nfds);
+	}
+	e = wl_uring_get_sqe();
+	if (!e)
+		return;
+	e->opcode = IORING_OP_SENDMSG;
+	e->fd = WL.fd;
+	e->addr = (uint64_t)(uintptr_t)&WL.tx_msg;
+	e->msg_flags = MSG_NOSIGNAL;
+	e->user_data = WL_UD_SEND;
+	WL.send_inflight = 1;
+}
+
+static inline void wl_uring_arm_evfd(void)
+{
+	struct io_uring_sqe *e;
+	if (!WL.ring_open || WL.lost || WL.ev_fd < 0 || WL.ev_inflight)
+		return;
+	e = wl_uring_get_sqe();
+	if (!e)
+		return;
+	e->opcode = IORING_OP_READ;
+	e->fd = WL.ev_fd;
+	e->addr = (uint64_t)(uintptr_t)&WL.ev_val;
+	e->len = (uint32_t)sizeof WL.ev_val;
+	e->off = 0;
+	e->user_data = WL_UD_EVFD;
+	WL.ev_inflight = 1;
+}
+
+/* register the syncobj release eventfd on WL.ring so WL.ring.fd wakes on releases without epoll */
+static inline void wl_watch_evfd(int fd)
+{
+	WL.ev_fd = fd;
+	WL.ev_fired = 0;
+	WL.ev_inflight = 0;
+	if (fd >= 0 && WL.ring_open && !WL.lost) {
+		wl_uring_arm_evfd();
+		uring_submit(&WL.ring, 0);
+	}
+}
+
+/* 1 when the release eventfd fired since the last check (re-arms IORING_OP_READ); 0 with zero syscalls otherwise */
+static inline int wl_take_evfd(void)
+{
+	if (WL.ev_fd < 0 || !WL.ring_open)
+		return 0;
+	wl_uring_reap();
+	if (!WL.ev_fired)
+		return 0;
+	WL.ev_fired = 0;
+	if (!WL.lost) {
+		wl_uring_arm_evfd();
+		uring_submit(&WL.ring, 0);
+	}
+	return 1;
+}
+
+/* wait up to MS milliseconds for a socket send/recv completion via IORING_OP_TIMEOUT -> 1 activity/lost, 0 timeout */
+static inline int wl_uring_wait(int ms)
+{
+	struct io_uring_sqe *e;
+	uint64_t tmo;
+	int got;
+	if (!WL.ring_open || WL.lost)
+		return 1;
+	got = wl_uring_reap() & (WL_REAP_RECV | WL_REAP_SEND);
+	if (got || WL.lost)
+		return 1;
+	wl_uring_arm_send();
+	wl_uring_arm_recv();
+	if (WL.lost)
+		return 1;
+	WL.wait_ts.tv_sec = ms / 1000;
+	WL.wait_ts.tv_nsec = (long long)(ms % 1000) * 1000000LL;
+	tmo = ++WL.tmo_seq;
+	WL.wait_tmo_active = tmo;
+	WL.wait_timed_out = 0;
+	e = wl_uring_get_sqe();
+	if (e) {
+		e->opcode = IORING_OP_TIMEOUT;
+		e->fd = -1;
+		e->addr = (uint64_t)(uintptr_t)&WL.wait_ts;
+		e->len = 1;
+		e->off = 0; /* pure timer: never prematurely ended by stale or eventfd CQEs */
+		e->timeout_flags = 0;
+		e->user_data = (tmo << 4) | WL_UD_TIMEOUT;
+	}
+	while (!got && !WL.wait_timed_out && !WL.lost) {
+		int r = uring_submit(&WL.ring, 1);
+		if (r < 0) {
+			WL.lost = 1;
+			break;
+		}
+		got |= wl_uring_reap() & (WL_REAP_RECV | WL_REAP_SEND);
+	}
+	WL.wait_tmo_active = 0;
+	if (!WL.wait_timed_out && !WL.lost) {
+		e = wl_uring_get_sqe();
+		if (e) {
+			e->opcode = IORING_OP_TIMEOUT_REMOVE;
+			e->fd = -1;
+			e->addr = (tmo << 4) | WL_UD_TIMEOUT;
+			e->timeout_flags = 0;
+			e->user_data = WL_UD_CANCEL;
+		}
+		if (!(got & WL_REAP_RECV))
+			uring_submit(&WL.ring, 0);
+	}
+	return got || WL.lost ? 1 : 0;
+}
+
+static inline int wl_uring_connect(int fd, const struct sockaddr *sa, socklen_t salen)
+{
+	for (;;) {
+		struct io_uring_sqe *e = uring_sqe(&WL.ring);
+		int32_t out = -EIO;
+		int done = 0;
+		if (!e)
+			return -ENOMEM;
+		e->opcode = IORING_OP_CONNECT;
+		e->fd = fd;
+		e->addr = (uint64_t)(uintptr_t)sa;
+		e->off = (uint64_t)salen;
+		e->user_data = WL_UD_SETUP;
+		while (!done) {
+			int r = uring_submit(&WL.ring, 1);
+			if (r < 0)
+				return r;
+			URING_EACH_CQE(&WL.ring, data, res, {
+				if (data == WL_UD_SETUP) {
+					out = res;
+					done = 1;
+				}
+			});
+		}
+		if (out == -EINTR)
+			continue;
+		return out;
+	}
+}
+
+/* connect as the environment says, on an io_uring -> 0, or -1 (refused or nothing to connect to) */
+static int wl_connect(void)
+{
+	const char *s = getenv("WAYLAND_SOCKET");
+	struct sockaddr_un a;
+	int r;
+	WL.lost = 0;
+	WL.next_id = 2;
+	WL.out_n = WL.out_sent = WL.in_n = WL.in_at = 0;
+	WL.nfds = WL.tx_nfds = WL.nin = 0;
+	WL.dispatching = 0;
+	WL.send_inflight = WL.recv_inflight = WL.ev_inflight = 0;
+	WL.wait_tmo_active = 0;
+	WL.wait_timed_out = 0;
+	WL.ev_fd = -1;
+	WL.ev_fired = 0;
+	r = uring_open(&WL.ring, WL_URING_SQ);
+	if (r < 0) {
+		if (!WL.ring_refused) {
+			const char *why = r == -ENOSYS ? "no io_uring in this kernel" :
+			                  r == -EPERM  ? "kernel.io_uring_disabled, a seccomp filter or SELinux" :
+			                                 strerror(-r);
+			fprintf(stderr, "window: XSPE_WINDOW_HOST is wayland_raw_iouring, and this host refuses "
+			                "io_uring_setup (%d, %s)\n", r, why);
+			WL.ring_refused = 1;
+		}
+		return -1;
+	}
+	WL.ring_open = 1;
+	if (s && *s) {
+		char *end;
+		long v = strtol(s, &end, 10);
+		int fl;
+		unsetenv("WAYLAND_SOCKET");
+		if (*end || v < 0 || v > 0x7FFFFFFF)
+			goto fail;
+		WL.fd = (int)v;
+		fcntl(WL.fd, F_SETFD, FD_CLOEXEC);
+		/* blocking socket so IORING_OP_RECVMSG arms internal poll rather than completing -EAGAIN */
+		fl = fcntl(WL.fd, F_GETFL);
+		if (fl >= 0 && (fl & O_NONBLOCK))
+			fcntl(WL.fd, F_SETFL, fl & ~O_NONBLOCK);
+	} else {
+		memset(&a, 0, sizeof a);
+		a.sun_family = AF_UNIX;
+		if (wl_socket_path(a.sun_path, sizeof a.sun_path) < 0)
+			goto fail;
+		WL.fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		if (WL.fd < 0 || wl_uring_connect(WL.fd, (struct sockaddr *)&a, sizeof a) < 0)
+			goto fail;
+	}
+	wl_uring_arm_recv();
+	if (uring_submit(&WL.ring, 0) < 0)
+		goto fail;
+	return 0;
+fail:
+	if (WL.ring_open) {
+		uring_close(&WL.ring);
+		WL.ring_open = 0;
+	}
+	WL.recv_inflight = WL.send_inflight = WL.ev_inflight = 0;
+	if (WL.fd >= 0)
+		close(WL.fd);
+	WL.fd = -1;
+	return -1;
+}
+
+static int wl_flush(void);
+
+static void wl_disconnect(void)
+{
+	int k;
+	if (WL.fd >= 0) {
+		wl_flush();
+		while (WL.send_inflight && !WL.lost)
+			if (!wl_uring_wait(1000))
+				break;
+	}
+	if (WL.ring_open) {
+		uring_close(&WL.ring);
+		WL.ring_open = 0;
+	}
+	WL.send_inflight = WL.recv_inflight = WL.ev_inflight = 0;
+	WL.wait_tmo_active = 0;
+	WL.ev_fd = -1;
+	WL.ev_fired = 0;
+	for (k = 0; k < WL.tx_nfds; k++)
+		close(WL.tx_fds[k]);
+	WL.tx_nfds = 0;
+	if (WL.fd >= 0)
+		close(WL.fd);
+	for (k = 0; k < WL.nfds; k++)
+		close(WL.fds[k]);
+	for (k = 0; k < WL.nin; k++)
+		close(WL.in_fds[k]);
+	WL.fd = -1;
+	WL.nfds = WL.nin = 0;
+	WL.out_n = WL.out_sent = WL.in_n = WL.in_at = 0;
+}
+
+/* send what is queued, with its fds, via non-blocking IORING_OP_SENDMSG -> 0, or -1 (the connection lost) */
+static int wl_flush(void)
+{
+	if (!WL.ring_open)
+		return WL.lost ? -1 : 0;
+	for (;;) {
+		uint32_t prev_sent;
+		int r;
+		wl_uring_reap();
+		if (WL.lost)
+			return -1;
+		if (!WL.send_inflight && WL.out_sent == WL.out_n) {
+			WL.out_sent = WL.out_n = 0;
+			break;
+		}
+		if (WL.send_inflight)
+			break;
+		prev_sent = WL.out_sent;
+		wl_uring_arm_send();
+		if (WL.lost)
+			return -1;
+		r = uring_submit(&WL.ring, 0);
+		if (r < 0) {
+			WL.lost = 1;
+			return -1;
+		}
+		wl_uring_reap();
+		if (WL.lost)
+			return -1;
+		if (WL.send_inflight || WL.out_sent == WL.out_n) {
+			if (!WL.send_inflight)
+				WL.out_sent = WL.out_n = 0;
+			break;
+		}
+		if (WL.out_sent == prev_sent)
+			break;
+	}
+	if (!WL.lost && !WL.recv_inflight && !WL.dispatching)
+		wl_read();
+	return WL.lost ? -1 : 0;
+}
+
+/* ensure outgoing buffer / fd queue has room (never moves WL.out while IORING_OP_SENDMSG is in flight) */
+static inline void wl_uring_drain_send(uint32_t bytes, int need_fd)
+{
+	while (!WL.lost && (WL.out_n + bytes > WL_OUT || (need_fd && WL.nfds == WL_FDS))) {
+		wl_flush();
+		if (!WL.send_inflight && WL.out_sent > 0) {
+			if (WL.out_sent < WL.out_n)
+				memmove(WL.out, WL.out + WL.out_sent, WL.out_n - WL.out_sent);
+			WL.out_n -= WL.out_sent;
+			WL.out_sent = 0;
+		}
+		if (WL.out_n + bytes <= WL_OUT && (!need_fd || WL.nfds < WL_FDS))
+			return;
+		if (!wl_uring_wait(1000)) {
+			WL.lost = 1;
+			return;
+		}
+		if (!WL.dispatching)
+			wl_read();
+	}
+}
+
+#else /* POSIX connect / sendmsg / recvmsg / poll (wayland_raw, wayland_lease, tools/wlprobe) */
 
 /* connect as the environment says -> 0, or -1 (nothing to connect to) */
 static int wl_connect(void)
@@ -264,14 +775,25 @@ static int wl_flush(void)
 	WL.out_n = 0;
 	return WL.lost ? -1 : 0;
 }
+#endif
 
 /* a request of NWORDS argument words on object ID, OPCODE -> its argument words, to fill (sent with the next
    flush; flushed first when the buffer is full) */
 static uint32_t *wl_req(uint32_t id, uint32_t opcode, uint32_t nwords)
 {
 	uint32_t bytes = 8 + 4 * nwords, *q;
-	if (WL.out_n + bytes > WL_OUT)
+	if (WL.out_n + bytes > WL_OUT) {
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+		wl_uring_drain_send(bytes, 0);
+		if (WL.out_n + bytes > WL_OUT) {
+			static uint32_t sink[WL_OUT / 4];
+			memset(sink, 0, bytes);
+			return sink + 2;
+		}
+#else
 		wl_flush();
+#endif
+	}
 	q = (uint32_t *)(void *)(WL.out + WL.out_n);
 	q[0] = id;
 	q[1] = bytes << 16 | (opcode & 0xFFFF);
@@ -296,8 +818,15 @@ static uint32_t *wl_put_str(uint32_t *q, const char *s)
 static int wl_put_fd(int fd)
 {
 	int d;
-	if (WL.nfds == WL_FDS)
+	if (WL.nfds == WL_FDS) {
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+		wl_uring_drain_send(0, 1);
+		if (WL.nfds == WL_FDS)
+			return -1;
+#else
 		wl_flush();
+#endif
+	}
 	d = dup(fd);
 	if (d < 0)
 		return -1;
@@ -323,6 +852,82 @@ static const char *wl_get_str(const uint32_t *p, uint32_t words)
 		return "";
 	return (const char *)(p + 1);
 }
+
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+
+static inline int wl_dispatch(void)
+{
+	int got = 0;
+	WL.dispatching++;
+	while (WL.in_n - WL.in_at >= 8) {
+		const uint32_t *w = (const uint32_t *)(void *)(WL.in + WL.in_at);
+		uint32_t size = w[1] >> 16;
+		if (size < 8 || size % 4) {
+			WL.lost = 1;
+			break;
+		}
+		if (WL.in_n - WL.in_at < size)
+			break;
+		WL.in_at += size;
+		wl_on_event(w[0], w[1] & 0xFFFF, w + 2, size - 8);
+		got++;
+	}
+	WL.dispatching--;
+	if (!WL.recv_inflight && !WL.dispatching && WL.in_at > 0) {
+		if (WL.in_at < WL.in_n)
+			memmove(WL.in, WL.in + WL.in_at, WL.in_n - WL.in_at);
+		WL.in_n -= WL.in_at;
+		WL.in_at = 0;
+	}
+	return got;
+}
+
+/* read what the socket has, never waiting; each whole message to wl_on_event -> the messages handed out, or -1 */
+static int wl_read(void)
+{
+	int got = 0;
+	if (!WL.ring_open || WL.lost)
+		return WL.lost ? -1 : 0;
+	for (;;) {
+		uint32_t prev_n = WL.in_n;
+		int r;
+		wl_uring_reap();
+		got += wl_dispatch();
+		if (WL.lost || WL.recv_inflight)
+			break;
+		wl_uring_arm_recv();
+		if (WL.lost || !WL.recv_inflight)
+			break;
+		r = uring_submit(&WL.ring, 0);
+		if (r < 0) {
+			WL.lost = 1;
+			break;
+		}
+		wl_uring_reap();
+		got += wl_dispatch();
+		if (WL.lost || WL.recv_inflight)
+			break;
+		if (WL.in_n == prev_n)
+			break;
+	}
+	return WL.lost ? -1 : got;
+}
+
+/* wait (at most MS milliseconds) until the socket has something, then read it -> as wl_read, 0 when nothing came */
+static int wl_read_wait(int ms)
+{
+	int got;
+	if (WL.lost)
+		return -1;
+	got = wl_read();
+	if (got != 0)
+		return got;
+	if (!wl_uring_wait(ms))
+		return 0;
+	return wl_read();
+}
+
+#else
 
 /* read what the socket has, never waiting; each whole message to wl_on_event -> the messages handed out, or -1
    when the connection is lost */
@@ -403,3 +1008,4 @@ static int wl_read_wait(int ms)
 		return 0;
 	return wl_read();
 }
+#endif

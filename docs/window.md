@@ -65,6 +65,7 @@ and no loop in the code.
 | `x11_xcb` | X11 via XCB | winx11.c | VK_KHR_xcb_surface | MIT-SHM pixmaps shown by Present (else CopyArea) |
 | `x11_xlib` | X11 on Xlib's connection, XCB's paths | winxlib.c (winx11.c) | VK_KHR_xlib_surface | as x11_xcb |
 | `wayland_raw` | a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland) | winwlraw.c, wlraw.c | none (no WSI); a GPU's dma-bufs (win_dmabuf_*) | 3 slots of one memfd: a udmabuf through linux-dmabuf (no copy), else wl_shm; scaled by wp_viewporter |
+| `wayland_raw_iouring` | a Wayland xdg_toplevel, the same wire protocol and release eventfd driven by Linux `io_uring` via raw syscalls (`io_uring_setup`, `io_uring_enter`, no liburing) | winwlraw.c, wlraw.c, unix/uring.h | none (no WSI); a GPU's dma-bufs (win_dmabuf_*) | as `wayland_raw` |
 | `win_raw` | Win32 on its own pump thread | winwin.c | VK_KHR_win32_surface | DIB section |
 | `win_gdi` | Win32 with the GDI alone, Windows 95's calls: Windows 98's window (`XSPE_PLATFORM=win32`) | winwin.c (`CTIL_WINDOW_GDI`) | — | DIB section, StretchBlt, no wait |
 | `android_sc` | an Android app's window with a child ASurfaceControl (API 29+) | winand.c | VK_KHR_android_surface | the window's buffer, locked; scanout: 3 AHardwareBuffers |
@@ -391,6 +392,22 @@ wlraw.c speaks the Wayland protocol [WAYLAND] on the socket, and winwlraw.c is t
   the build). A multiplexer's windows show through pictures in memory, and the build says so one time. A build of
   one window pays nothing for the multiplexer: each loop over the windows has the constant 1.
 
+- **wayland_raw_iouring** (Linux, `XSPE_WINDOW_HOST=wayland_raw_iouring`): the same wire protocol, buffers and
+  solver ways (`src/hostisa/window/wayland_raw_iouring.lisp`, extending `wayland_raw.lisp`), with every socket
+  operation, wait, and optional syncobj release eventfd read driven through a dedicated `io_uring` opened by raw
+  Linux syscalls (`unix/uring.h`: `__NR_io_uring_setup`, `__NR_io_uring_enter`, no `liburing`):
+  - Connecting by socket path uses `IORING_OP_CONNECT` (`WAYLAND_SOCKET` adopts the passed fd).
+  - Flushes submit non-blocking `IORING_OP_SENDMSG` with `SCM_RIGHTS` fds held alive until CQE completion.
+  - Receiving keeps an asynchronous `IORING_OP_RECVMSG` (`MSG_CMSG_CLOEXEC`) armed into the receive buffer so an
+    idle `wl_read()` makes zero syscalls.
+  - Round-trip and configure waits use `IORING_OP_TIMEOUT` / `IORING_OP_TIMEOUT_REMOVE` instead of `poll(2)`.
+  - The DRM syncobj release eventfd (`release` `eventfd` way) is watched via an armed `IORING_OP_READ` on the
+    same ring instead of `epoll_create1`, so `win_native(w, CTIL_WIN_NATIVE_FD)` returns `WL.ring.fd` for both
+    Wayland messages and GPU buffer releases with zero syscalls on idle pumps.
+  - Gated at configure on Linux, `<linux/io_uring.h>`, and `kernel.io_uring_disabled` 0 on native builds. If the
+    kernel or a seccomp filter refuses `io_uring_setup` at run time, the refusal is reported once and the
+    connection fails without falling back. Chosen explicitly by name (not by `auto` or `wayland`).
+
 It does not interfere with the session: it binds nothing that changes another client (no layer shell, no output
 management, no screen capture), and its window is a toplevel as any client's.
 
@@ -546,6 +563,9 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
   checks that the second show of buffer 0 has the new pixels through the first import: only the guest's own pages
   can give that. A show of a buffer that the window holds must be refused and counted. Skipped with no
   /dev/udmabuf. Guest memory mapped private, no display memory declared, or no held check: each fails the test.
+- `window_wayland_raw_iouring`, `window_wayland_raw_iouring_mux`, `window_wayland_raw_iouring_{floor,baked}`: the
+  same suite against `wayland_raw_iouring`. `window_wayland_raw_iouring_refuse` verifies refusal under a seccomp
+  filter returning `EPERM` on `io_uring_setup`.
 - `window_wayland_raw_probe`: tools/wlprobe against servers of the test's own: every fact, none, and fifo only. The
   kernel's facts are this machine's.
 - `window_wayland_proto`: each opcode and value of wlraw.c against the protocol XML files of the system

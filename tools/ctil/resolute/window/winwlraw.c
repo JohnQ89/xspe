@@ -1,8 +1,11 @@
-/* winwlraw.c - the wayland_raw window back end (XSPE_WINDOW_HOST=wayland_raw): the abstract window state (window.h)
- * on a Wayland xdg_toplevel, the wire protocol spoken by us (wlraw.c): no libwayland-client.
+/* winwlraw.c - the wayland_raw and wayland_raw_iouring window back ends (XSPE_WINDOW_HOST=wayland_raw,
+ * wayland_raw_iouring): the abstract window state (window.h) on a Wayland xdg_toplevel, the wire protocol spoken
+ * by us (wlraw.c): no libwayland-client.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Compiled only in a build whose window host is wayland_raw (cmake/window.cmake: CTIL_WINDOW_WAYLAND).
+ * Compiled only in a build whose window host is wayland_raw (cmake/window.cmake: CTIL_WINDOW_WAYLAND) or
+ * wayland_raw_iouring (CTIL_WINDOW_WAYLAND, CTIL_WINDOW_WAYLAND_RAW_IOURING: wlraw.c drives the socket and
+ * optional syncobj release eventfd on Linux io_uring via raw system calls in unix/uring.h, no liburing).
  * [WAYLAND] [XDGSHELL] [PRESTIME] [VIEWPORTER] [LINUXDMABUF] [UDMABUF] [DMABUFUAPI] [WLSYNCOBJ] [DRMSYNCOBJ]
  * [WLFIFO] [TEARING] [COMMITTIMING]
  *
@@ -93,7 +96,9 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#ifndef CTIL_WINDOW_WAYLAND_RAW_IOURING
 #include <sys/epoll.h>
+#endif
 #include <sys/eventfd.h>
 #include <linux/dma-buf.h>
 #include <linux/udmabuf.h>
@@ -108,6 +113,12 @@
 #include "hostframe.h"
 #ifdef CTIL_HOSTISA_TABLE
 #include CTIL_HOSTISA_TABLE
+#endif
+
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+#define WLRAW_NAME "wayland_raw_iouring"
+#else
+#define WLRAW_NAME "wayland_raw"
 #endif
 
 /* ---- the ways (wayland_raw.lisp's :choices): the table's constants, or every way the run's (0) ---- */
@@ -200,8 +211,12 @@ static int rfd = -1;
 static uint32_t tmp_sync;
 #endif
 /* the release's eventfd (the kernel has DRM_IOCTL_SYNCOBJ_EVENTFD: ev_ok), and the epoll fd of it and the connection
-   that the frame loop waits on (-1 none) */
+   that the frame loop waits on (-1 none; wayland_raw_iouring watches ev_fd directly on WL.ring via IORING_OP_READ) */
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+static int ev_fd = -1, ev_ok;
+#else
 static int ev_fd = -1, ep_fd = -1, ev_ok;
+#endif
 
 /* a window */
 static uint32_t surface[CTIL_WIN_N], xsurface[CTIL_WIN_N], toplevel[CTIL_WIN_N], viewport[CTIL_WIN_N];
@@ -622,11 +637,15 @@ static int syncobj_open(void)
 		struct drm_syncobj_create s1;
 		struct drm_syncobj_eventfd e;
 		struct drm_syncobj_destroy d;
-		struct epoll_event ee;
 		uint64_t n;
 		memset(&s1, 0, sizeof s1);
 		s1.flags = DRM_SYNCOBJ_CREATE_SIGNALED;
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+		/* blocking eventfd so IORING_OP_READ on WL.ring arms internal poll without -EAGAIN */
+		ev_fd = eventfd(0, EFD_CLOEXEC);
+#else
 		ev_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+#endif
 		if (ev_fd >= 0 && ioctl(rfd, DRM_IOCTL_SYNCOBJ_CREATE, &s1) == 0) {
 			memset(&e, 0, sizeof e);
 			e.handle = s1.handle;
@@ -635,17 +654,25 @@ static int syncobj_open(void)
 			memset(&d, 0, sizeof d);
 			d.handle = s1.handle;
 			ioctl(rfd, DRM_IOCTL_SYNCOBJ_DESTROY, &d);
-			if (read(ev_fd, &n, sizeof n) < 0)
+			if (ev_ok && read(ev_fd, &n, sizeof n) < 0)
 				n = 0;
 		}
-		ep_fd = ev_ok ? epoll_create1(EPOLL_CLOEXEC) : -1;
-		memset(&ee, 0, sizeof ee);
-		ee.events = EPOLLIN;
-		if (ep_fd >= 0 && (epoll_ctl(ep_fd, EPOLL_CTL_ADD, WL.fd, &ee) || epoll_ctl(ep_fd, EPOLL_CTL_ADD, ev_fd, &ee))) {
-			close(ep_fd);
-			ep_fd = -1;
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+		if (ev_ok)
+			wl_watch_evfd(ev_fd);
+#else
+		{
+			struct epoll_event ee;
+			ep_fd = ev_ok ? epoll_create1(EPOLL_CLOEXEC) : -1;
+			memset(&ee, 0, sizeof ee);
+			ee.events = EPOLLIN;
+			if (ep_fd >= 0 && (epoll_ctl(ep_fd, EPOLL_CTL_ADD, WL.fd, &ee) || epoll_ctl(ep_fd, EPOLL_CTL_ADD, ev_fd, &ee))) {
+				close(ep_fd);
+				ep_fd = -1;
+			}
+			ev_ok = ev_ok && ep_fd >= 0;
 		}
-		ev_ok = ev_ok && ep_fd >= 0;
+#endif
 	}
 #endif
 	return 0;
@@ -749,7 +776,7 @@ static int ways_choose(void)
 		}
 	}
 #endif
-	fprintf(stderr, "window: wayland_raw: pictures by %s, a GPU's fence latched by %s, FIFO by %s, IMMEDIATE by %s, "
+	fprintf(stderr, "window: " WLRAW_NAME ": pictures by %s, a GPU's fence latched by %s, FIFO by %s, IMMEDIATE by %s, "
 		"commits timed by %s, releases seen by %s, display buffers of guest memory by %s (the %s)%s\n",
 		way_name[0][way_picture - 1], way_name[1][way_latch - 1], way_name[2][way_fifo - 1],
 		way_name[3][way_tearing - 1], way_name[4][way_timing - 1], way_name[5][way_release - 1],
@@ -804,7 +831,7 @@ static int connect_once(void)
 static void disconnect(void)
 {
 	if (n_dma + n_shm + n_dropped + n_gpu + n_gpu_refused + n_big)
-		fprintf(stderr, "window: wayland_raw: pictures shown by dma-buf %llu (no copy: the compositor samples "
+		fprintf(stderr, "window: " WLRAW_NAME ": pictures shown by dma-buf %llu (no copy: the compositor samples "
 			"our pages), by wl_shm %llu (the compositor's upload: one copy each), dropped %llu (every buffer "
 			"held), refused %llu (larger than the window's memory); dma-bufs imported (a GPU's, guest memory's) shown %llu, refused "
 			"%llu; commits timed %llu; the release eventfd woke the loop %llu\n", (unsigned long long)n_dma,
@@ -830,11 +857,14 @@ static void disconnect(void)
 	tmp_sync = 0;
 #endif
 	rfd = -1;
+#ifndef CTIL_WINDOW_WAYLAND_RAW_IOURING
 	if (ep_fd >= 0)
 		close(ep_fd);
+	ep_fd = -1;
+#endif
 	if (ev_fd >= 0)
 		close(ev_fd);
-	ep_fd = ev_fd = -1;
+	ev_fd = -1;
 	ev_ok = 0;
 }
 
@@ -1002,6 +1032,9 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	if (toplevel[i])
 		return 0;
 	if (!CTIL_N(win_available)()) {
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+		if (!WL.ring_refused)
+#endif
 		fprintf(stderr, "window: no Wayland compositor (WAYLAND_DISPLAY: %s)\n",
 			getenv("WAYLAND_DISPLAY") ? getenv("WAYLAND_DISPLAY") : "unset");
 		return -1;
@@ -1173,10 +1206,10 @@ static void apply_present(uint32_t i, uint32_t pm)
 		got = CTIL_WIN_IMMEDIATE;
 	} else if (pm == CTIL_WIN_FIFO && !(said & SAID_FIFO)) {
 		said |= SAID_FIFO;
-		fprintf(stderr, "window: wayland_raw has no wp_fifo_v1 way: FIFO is shown as mailbox\n");
+		fprintf(stderr, "window: " WLRAW_NAME " has no wp_fifo_v1 way: FIFO is shown as mailbox\n");
 	} else if (pm == CTIL_WIN_IMMEDIATE && !(said & SAID_TEAR)) {
 		said |= SAID_TEAR;
-		fprintf(stderr, "window: wayland_raw has no tearing-control way: IMMEDIATE is shown as mailbox\n");
+		fprintf(stderr, "window: " WLRAW_NAME " has no tearing-control way: IMMEDIATE is shown as mailbox\n");
 	}
 	if (tear_obj[i] && (got == CTIL_WIN_IMMEDIATE) != (s->present[i] == CTIL_WIN_IMMEDIATE))
 		wl_req(tear_obj[i], WP_TEARING_CONTROL_V1_SET_PRESENTATION_HINT, 1)[0] =
@@ -1226,7 +1259,7 @@ static void apply_wants(uint32_t i)
 	}
 	if (c && !(said & SAID_CURSOR)) {
 		said |= SAID_CURSOR;
-		fprintf(stderr, "window: wayland_raw binds no wl_seat: the cursor is not hidden or captured\n");
+		fprintf(stderr, "window: " WLRAW_NAME " binds no wl_seat: the cursor is not hidden or captured\n");
 	}
 	if (pm <= CTIL_WIN_IMMEDIATE)
 		apply_present(i, pm);
@@ -1238,10 +1271,16 @@ static void apply_wants(uint32_t i)
 static void rel_drain(void)
 {
 	struct drm_syncobj_timeline_array a;
-	uint64_t n = 0, v;
+	uint64_t v;
 	uint32_t i, k;
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+	if (ev_fd < 0 || !wl_take_evfd())
+		return;
+#else
+	uint64_t n = 0;
 	if (ev_fd < 0 || read(ev_fd, &n, sizeof n) != (ssize_t)sizeof n || !n)
 		return;
+#endif
 	n_ev_wakes++;
 	for (i = 0; i < CTIL_WIN_N; i++) {
 		if (!tl_handle[i])
@@ -1494,8 +1533,13 @@ void *CTIL_N(win_native)(uint32_t w, uint32_t what)
 {
 	(void)w;
 	switch (what) {
+#ifdef CTIL_WINDOW_WAYLAND_RAW_IOURING
+	/* WL.ring.fd wakes on both Wayland socket messages and syncobj release eventfd completions */
+	case CTIL_WIN_NATIVE_FD: return !connected || wl_native_fd() < 0 ? NULL : (void *)(intptr_t)(wl_native_fd() + 1);
+#else
 	/* the epoll fd of the connection and the release eventfd, where the run has it: one fd wakes the loop */
 	case CTIL_WIN_NATIVE_FD: return !connected || WL.fd < 0 ? NULL : (void *)(intptr_t)((ep_fd >= 0 ? ep_fd : WL.fd) + 1);
+#endif
 	default: return NULL;
 	}
 }
@@ -1513,7 +1557,7 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 	(void)w;
 	(void)instance;
 	(void)surface_out;
-	fprintf(stderr, "window: wayland_raw has no Vulkan surface (no WSI: VK_KHR_wayland_surface wants "
+	fprintf(stderr, "window: " WLRAW_NAME " has no Vulkan surface (no WSI: VK_KHR_wayland_surface wants "
 		"libwayland-client)\n");
 	return -1;
 }
@@ -1525,7 +1569,7 @@ static int no_dmabuf(const char *why)
 {
 	if (!(said & SAID_DMABUF)) {
 		said |= SAID_DMABUF;
-		fprintf(stderr, "window: wayland_raw shows no GPU dma-buf here: %s\n", why);
+		fprintf(stderr, "window: " WLRAW_NAME " shows no GPU dma-buf here: %s\n", why);
 	}
 	return -1;
 }
@@ -1733,7 +1777,7 @@ int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		{
 			if (!(said & SAID_LATCH)) {
 				said |= SAID_LATCH;
-				fprintf(stderr, "window: wayland_raw has no way to latch a GPU's fence (no syncobj timeline, "
+				fprintf(stderr, "window: " WLRAW_NAME " has no way to latch a GPU's fence (no syncobj timeline, "
 					"no implicit sync import): a show with a fence is refused, not waited for\n");
 			}
 			n_gpu_refused++;

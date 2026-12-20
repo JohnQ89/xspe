@@ -1,6 +1,7 @@
 /* uring.h - one io_uring of the unix resolute, by raw Linux system calls (io_uring_setup and io_uring_enter,
  * Linux 5.1, the three rings mapped here): the network's poll (netpoll.h), the image reads (filerd.h), the
- * frame deadline wait (framewait.h), and the x11_raw_iouring window back end (window/xraw.c) each keep one.
+ * frame deadline wait (framewait.h), and the raw io_uring window back ends (window/xraw.c, window/wlraw.c) each
+ * keep one.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * uring_open(r, entries) -> 0 or a negative errno; uring_close(r) unmaps the rings and closes the fd;
