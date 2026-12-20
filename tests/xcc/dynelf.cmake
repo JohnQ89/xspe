@@ -35,12 +35,15 @@ extern int dlclose(void *);
 extern int puts(const char *);
 int main(void) {
     void *handle = dlopen("libm.so.6", 2);
-    if (!handle || cos(0.0) != 1.0 || dlclose(handle)) return 2;
+    volatile double x = cos(0.0);
+    if (!handle || x != 1.0 || dlclose(handle)) return 2;
+    /* Narrow a resident double in place on the baseline SSE2 path. */
+    if ((float)(x + x) != 2.0f) return 3;
     puts("system");
     return 37;
 }
 ]=])
-    set(libs -lm -ldl -lc)
+    set(libs -march=x86-64 -lm -ldl -lc)
     set(needed libm.so.6)
     set(symbol cos)
 endif()

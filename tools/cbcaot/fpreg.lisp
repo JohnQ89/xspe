@@ -934,6 +934,11 @@
                   (rec-x86 (if (= w 32) (rec-form vcvtsd2ss.xmm.xmm.xmm/m64) (rec-form vcvtss2sd.xmm.xmm.xmm/m32))
                            vd va 2 0))
                 (progn
+                  ;; An in-place narrowing can reuse the source's cache slot.
+                  ;; Preserve the double before clearing the destination's upper bits.
+                  (when (and (= w 32) (= vd va))
+                    (fp-emit-fmov 2 va 64)
+                    (setq va 2))
                   (when (= w 32) (rec-x86 (rec-form xorps.xmm.xmm/m128) vd vd 0 0))
                   (rec-x86 (if (= w 32) (rec-form cvtsd2ss.xmm.xmm/m64) (rec-form cvtss2sd.xmm.xmm/m32))
                            vd va 0 0))))
