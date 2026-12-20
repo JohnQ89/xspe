@@ -37,6 +37,7 @@
   (iic-reset)
   (spe-reset)
   (isolate-reset)
+  (sciso-reset)
   (sb-reset)
   (sbpic-reset)
   (sbregs-reset)

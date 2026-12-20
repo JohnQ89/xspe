@@ -38,6 +38,8 @@
 ;;;; physical addresses (boot.lisp). The image LV0 names is checked first:
 ;;;; its authority ID must be LV1's.
 ;;;;
+;;;; appldr and the module it loads, sc_iso, are in sciso.lisp.
+;;;;
 ;;;; LV1 starts loaders the same way, with the same handshake. LV1's process
 ;;;; ss_init (the SELF at LV1 offset 0x00271618, authority
 ;;;; 0x1070000017000001) reads the program revoke list prog.srvk from the
@@ -77,9 +79,11 @@
 (declaim (type (simple-array u64 (8)) *iso-due*) (type (simple-array u32 (8)) *iso-code*))
 (defparameter *iso-due* (make-array 8 :element-type 'u64 :initial-element 0))  ; the tick of each loader's stop, 0: none
 (defparameter *iso-code* (make-array 8 :element-type 'u32 :initial-element 0)) ; its stop code
+(declaim (type (simple-array u32 (8)) *iso-act*))
+(defparameter *iso-act* (make-array 8 :element-type 'u32 :initial-element 0))  ; 0: the stop, 1: appldr's load, 2: sc_iso ready
 
 (defun isolate-reset ()
-  (dotimes (n +spe-n+) (setf (aref *loader* n) 0 (aref *iso-due* n) 0 (aref *iso-code* n) 0))
+  (dotimes (n +spe-n+) (setf (aref *loader* n) 0 (aref *iso-due* n) 0 (aref *iso-code* n) 0 (aref *iso-act* n) 0))
   nil)
 
 (defun self-auth (ea)
@@ -116,10 +120,11 @@
   (int2-raise n +int2-stop+)
   nil)
 
-(defun isolate-done (n code)
-  "the work of SPE N's loader ends +ISO-TIME+ ticks from now, with a stop of CODE"
-  (declare (type u32 n code))
-  (setf (aref *iso-due* n) (+ *ticks* +iso-time+) (aref *iso-code* n) code)
+(defun isolate-later (n code act)
+  "the work of SPE N ends +ISO-TIME+ ticks from now: with a stop of CODE (ACT 0), appldr's message that its
+   module is loaded (ACT 1) or sc_iso's ready message (ACT 2, sciso.lisp)"
+  (declare (type u32 n code act))
+  (setf (aref *iso-due* n) (+ *ticks* +iso-time+) (aref *iso-code* n) code (aref *iso-act* n) act)
   nil)
 
 (defun isolate-tick ()
@@ -129,7 +134,10 @@
       (declare (type u64 due))
       (when (and (/= due 0) (>= *ticks* due))
         (setf (aref *iso-due* n) 0)
-        (isolate-stop n (aref *iso-code* n)))))
+        (case (aref *iso-act* n)
+          (1 (appldr-loaded n))
+          (2 (sciso-ready n))
+          (t (isolate-stop n (aref *iso-code* n)))))))
   nil)
 
 (defun isolate-go (n)
@@ -140,20 +148,21 @@
     (cond ((and (= auth +auth-lv2ldr+) (= (ls-read n (+ +args-lsa+ 72) 8) +lv2ldr-rvk+))
            (say 1 "ps3: spe " (udec n) ": lv2ldr installs the program revoke list at " (hex image 8)
                 " (its signature is not checked)")
-           (isolate-done n +stop-rvk+))
+           (isolate-later n +stop-rvk+ 0))
           ((= auth +auth-lv2ldr+)
            (say 0 "ps3: spe " (udec n) ": lv2ldr's request " (hex (ls-read n (+ +args-lsa+ 72) 8) 16)
                 " is not described: only the revoke list's is (it stays running)"))
+          ((= auth +auth-appldr+) (appldr-go n))
           ((/= auth +auth-lv1ldr+)
            (say 0 "ps3: spe " (udec n) ": the loader with authority " (hex auth 16)
-                " is not described: only lv1ldr's and lv2ldr's work is (it stays running)"))
+                " is not described: only lv1ldr's, lv2ldr's and appldr's work is (it stays running)"))
           ((/= (self-auth image) +auth-lv1+)
            (say 0 "ps3: spe " (udec n) ": lv1ldr is asked to load the image at " (hex image 8) ", whose authority "
                 (hex (self-auth image) 16) " is not LV1's: refused (it stays running)"))
           (t
            (say 1 "ps3: spe " (udec n) ": lv1ldr loads lv1.self at " (hex image 8) ": LV1 placed from --lv1")
            (if (= (load-lv1) 0)
-               (isolate-done n +stop-done+)
+               (isolate-later n +stop-done+ 0)
                (say 0 "ps3: spe " (udec n) ": lv1ldr: --lv1 could not be placed (it stays running)")))))
   nil)
 
@@ -166,6 +175,7 @@
       (progn
         (dotimes (i +ls-size+) (mem-write 8 (+ (aref *ls* n) i) 0))
         (setf (aref *in-n* n) 0 (aref *out-full* n) 0 (aref *oi-full* n) 0 (aref *loader* n) 0 (aref *iso-due* n) 0)
+        (sciso-end n)
         (setf (aref *status* n) +st-p+)
         (int2-raise n +int2-stop+)))
   nil)

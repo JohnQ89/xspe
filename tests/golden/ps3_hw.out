@@ -66,6 +66,22 @@ at its time: SPU_Status (stop 11: 000B0082), INT_Stat_class2 (2: the stop): B008
 ps3: spe 3: isolation load of the loader at 00200000 (authority 1FF0000009000001)
 ps3: spe 3: lv2ldr's request 0000000000000007 is not described: only the revoke list's is (it stays running)
 lv2ldr's request 7: SPU_Status (IS, R): 81
+a get with no SLB entry: INT_Stat_class1 (SF), MFC_DAR, the LS: 1 A0000010 0
+after the SLB entry and MFC_CNTL R: the LS, INT_Stat_class1, the PTE's R and C: 1122334455667788 0 2
+a put with no PTE: INT_Stat_class1 (MF), MFC_DSISR (M, S), MFC_DAR: 2 42000000 A0001000
+a put through the PTE: the bytes at real x'300020', the PTE's R and C: 1122334455667788 3
+ps3: spe 5: isolation load of the loader at 00200000 (authority 1FF000000A000001)
+ps3: spe 5: appldr loads sc_iso from 00210000, its buffer at 00220000 (270 bytes; its signature is not checked)
+appldr's module request: SPU_Mbox_Stat (nothing yet): 400
+its time: SPU_Out_Mbox, SPU_Out_Intr_Mbox (2: loaded), INT_Stat_class2: 2 2 1
+no run request yet: SPU_Mbox_Stat: 400
+after LV1's run request: SPU_Out_Intr_Mbox (80: ready), INT_Stat_class2: 80 1
+ps3: spe 5: sc_iso: get_property gives 0000000000000000 (our choice)
+get_property: SPU_Status (stop x'100', IS, P), the result header (2, 82, FF, 10), the property: 1000082 2 82 FF 10 0
+the exit: SPU_Status: 2
+ps3: spe 5: isolation load of the loader at 00200000 (authority 1FF000000A000001)
+ps3: spe 5: appldr is asked to load the module at 00210000 with authority 1070000021000001, which is not described: only sc_iso is (it stays running)
+another module: SPU_Status (IS, R): 81
 IGP0 priority 5 (twice: merged): IPP0, the signal with CPL 0: C0000050 0
 CPL0 written FF (bits 56:60 kept): CPL0, the signal: F8 1
 a destructive read: IPP0, then CPL0, the signal, IPP0: C0000050 50 0 0

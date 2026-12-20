@@ -230,6 +230,89 @@
     (phys-write (spe-ps n #x401C) 4 0)
     (phys-write (spe-ps n #x401C) 4 2)))
 
+;;; ---- the MFC's translation (spe.lisp): the SLB, MFC_SDR's page table, a fault and its restart
+
+(defun mfc-cases ()
+  (let ((n 4))
+    ;; the page table at real x'100000' (HTABSIZE 0): VSID x'123', the page EA x'A0000000' at real x'300000',
+    ;; PP 2 (read and write for both keys). Its PTEG is HTABORG | (hash & x'7FF') << 7, the hash the VSID.
+    (phys-write (+ #x100000 (* #x123 #x80)) 8 (logior (ash (ash #x123 5) 7) 1))
+    (phys-write (+ #x100000 (* #x123 #x80) 8) 8 (logior #x300000 2))
+    (phys-write #x300010 8 #x1122334455667788)
+    (phys-write (spe-p1 n #x0) 8 #x10)                      ; MFC_SR1[R]
+    (phys-write (spe-p1 n #x400) 8 #x100000)                ; MFC_SDR
+    ;; a get with no SLB entry: the segment fault, nothing moved
+    (phys-write (spe-ps n #x3004) 4 #x100) (phys-write (spe-ps n #x3008) 8 #xA0000010)
+    (phys-write (spe-ps n #x3010) 4 #x00080000) (phys-write (spe-ps n #x3014) 4 #x40)
+    (out "a get with no SLB entry: INT_Stat_class1 (SF), MFC_DAR, the LS" (phys-read (spe-p1 n #x148) 8)
+         (phys-read (spe-p1 n #x620) 8) (ls-read n #x100 8))
+    ;; the SLB entry (index, VSID, ESID with V), the fault's bit reset, and MFC_CNTL R: the get is done
+    (phys-write (spe-p2 n #x1108) 8 0)
+    (phys-write (spe-p2 n #x1118) 8 (ash #x123 12))
+    (phys-write (spe-p2 n #x1110) 8 (logior #xA0000000 #x8000000))
+    (phys-write (spe-p1 n #x148) 8 1)
+    (phys-write (spe-p2 n #x3000) 8 #x100000000)
+    (out "after the SLB entry and MFC_CNTL R: the LS, INT_Stat_class1, the PTE's R and C" (ls-read n #x100 8)
+         (phys-read (spe-p1 n #x148) 8) (ldb (byte 2 7) (phys-read (+ #x100000 (* #x123 #x80) 8) 8)))
+    ;; a put to the next page, which has no PTE: the mapping fault, MFC_DSISR M and S
+    (phys-write (spe-ps n #x3008) 8 #xA0001000) (phys-write (spe-ps n #x3014) 4 #x20)
+    (out "a put with no PTE: INT_Stat_class1 (MF), MFC_DSISR (M, S), MFC_DAR" (phys-read (spe-p1 n #x148) 8)
+         (phys-read (spe-p1 n #x610) 8) (phys-read (spe-p1 n #x620) 8))
+    ;; a put through the PTE: the C bit set
+    (phys-write (spe-ps n #x3008) 8 #xA0000020) (phys-write (spe-ps n #x3014) 4 #x20)
+    (out "a put through the PTE: the bytes at real x'300020', the PTE's R and C" (phys-read #x300020 8)
+         (ldb (byte 2 7) (phys-read (+ #x100000 (* #x123 #x80) 8) 8)))
+    (phys-write (spe-p1 n #x0) 8 0)))
+
+;;; ---- appldr and sc_iso (sciso.lisp): the load, message 2, the run, the ready message, get_property
+
+(defun sciso-cases ()
+  (let ((n 5) (buf #x220000))
+    (self-at #x200000 +auth-appldr+)
+    (self-at #x210000 +auth-sciso+)
+    (phys-write (spe-p2 n #x4040) 8 4)
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (phys-read (spe-ps n #x4004) 4) (phys-read (spe-p2 n #x4004) 4)
+    (phys-write (spe-p1 n #x150) 8 (phys-read (spe-p1 n #x150) 8))
+    (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E818) 8 buf)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E820) 8 #x270)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 3)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (out "appldr's module request: SPU_Mbox_Stat (nothing yet)" (phys-read (spe-ps n #x4014) 4))
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "its time: SPU_Out_Mbox, SPU_Out_Intr_Mbox (2: loaded), INT_Stat_class2" (phys-read (spe-ps n #x4004) 4)
+         (phys-read (spe-p2 n #x4004) 4) (phys-read (spe-p1 n #x150) 8))
+    (phys-write (spe-p1 n #x150) 8 1)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "no run request yet: SPU_Mbox_Stat" (phys-read (spe-ps n #x4014) 4))
+    (phys-write (spe-ps n #x401C) 4 1)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "after LV1's run request: SPU_Out_Intr_Mbox (80: ready), INT_Stat_class2" (phys-read (spe-p2 n #x4004) 4)
+         (phys-read (spe-p1 n #x150) 8))
+    (phys-write (spe-p1 n #x150) 8 1)
+    ;; get_property: the header {1, 1, xFF, 0}, the mailbox message 1
+    (phys-write buf 4 1) (phys-write (+ buf 4) 4 1) (phys-write (+ buf 8) 4 #xFF) (phys-write (+ buf 12) 4 0)
+    (phys-write (+ buf 16) 8 #xFFFFFFFFFFFFFFFF)
+    (phys-write (spe-ps n #x400C) 4 1)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "get_property: SPU_Status (stop x'100', IS, P), the result header (2, 82, FF, 10), the property"
+         (phys-read (spe-ps n #x4024) 4) (phys-read buf 4) (phys-read (+ buf 4) 4) (phys-read (+ buf 8) 4)
+         (phys-read (+ buf 12) 4) (phys-read (+ buf 16) 8))
+    (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)
+    (out "the exit: SPU_Status" (phys-read (spe-ps n #x4024) 4))
+    ;; another module is named and refused: it stays running
+    (self-at #x210000 #x1070000021000001)
+    (phys-write (spe-ps n #x400C) 4 0) (phys-write (spe-ps n #x400C) 4 #x200000)
+    (phys-write (spe-ps n #x401C) 4 3)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E810) 8 #x210000)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E848) 8 3)
+    (phys-write (+ +be-base+ (* n #x80000) #x3E000) 8 #xFF00000000)
+    (setq *ticks* (+ *ticks* +iso-time+)) (isolate-tick)
+    (out "another module: SPU_Status (IS, R)" (phys-read (spe-ps n #x4024) 4))
+    (phys-write (spe-ps n #x401C) 4 0) (phys-write (spe-ps n #x401C) 4 2)))
+
 ;;; ---- the IIC: its ports, the threads' signal, an MFC's packet, IIC_IS
 
 (defun iic (off) (+ +be-base+ #x508000 off))
@@ -531,6 +614,8 @@
   (flash-cases)
   (be-cases)
   (spe-cases)
+  (mfc-cases)
+  (sciso-cases)
   (iic-cases)
   (regs-cases)
   (sb-cases)

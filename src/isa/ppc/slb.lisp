@@ -163,12 +163,14 @@
 
 ;;; the page table (4.5)
 
+;; The search takes the storage description register's value, not the thread: the Cell's MFC
+;; searches the same page table through its own MFC_SDR, whose format is SDR1's ([CBEREG] 3.2.6.1).
+
 ;; the PTEG's real address for HASH (39 bits): SDR1's HTABORG 2:17 (high 16 bits), the hash's bits
 ;; 0:27 masked by HTABSIZE ORed with HTABORG's low 28 bits, the hash's bits 28:38 and seven zeros
-(defun ppc64-pteg (cpu hash)
-  (declare (type ppu cpu) (type (unsigned-byte 39) hash))
-  (let* ((sdr1 (aref (ppu-spr cpu) +spr-sdr1+))
-         (mask (1- (ash 1 (ldb (byte 5 0) sdr1))))
+(defun ppc64-pteg (sdr1 hash)
+  (declare (type (unsigned-byte 64) sdr1) (type (unsigned-byte 39) hash))
+  (let* ((mask (1- (ash 1 (ldb (byte 5 0) sdr1))))
          (lo28 (ldb (byte 28 18) sdr1))
          (hi16 (ldb (byte 16 46) sdr1))
          (mid (logior (logand (ash hash -11) mask) lo28)))
@@ -176,10 +178,10 @@
 
 ;; the PTE of the PTEG at HASH whose H bit is HBIT, V is set, L is LARGE, and whose AVPN (the
 ;; doubleword's bits 0:56, LSB 63:7) matches VA57 under MASK57; the PTE's address, or +ppc64-fault+
-(defun ppc64-pte-find (cpu hash hbit va57 mask57 large)
-  (declare (type ppu cpu) (type (unsigned-byte 39) hash) (type (unsigned-byte 1) hbit large)
+(defun ppc64-pte-find (sdr1 hash hbit va57 mask57 large)
+  (declare (type (unsigned-byte 64) sdr1) (type (unsigned-byte 39) hash) (type (unsigned-byte 1) hbit large)
            (type (unsigned-byte 57) va57 mask57))
-  (let ((base (ppc64-pteg cpu hash)) (found +ppc64-fault+))
+  (let ((base (ppc64-pteg sdr1 hash)) (found +ppc64-fault+))
     (declare (type (unsigned-byte 64) base found))
     (dotimes (i 8)
       (let* ((pte (+ base (* 16 i)))
@@ -230,6 +232,25 @@
              (logior (logand dw1 (logandc2 #x3FFFFFFFFFFFF000 (1- (ash 1 p))))
                      (logand ea (1- (ash 1 p)))))))))
 
+;; the PTE of EA in the segment of the VSID word SLBW, pages of 2^P bytes, in the page table SDR1
+;; names: the primary hash, then the secondary (4.5.2); the PTE's address, or +ppc64-fault+
+(defun ppc64-pte-search (sdr1 slbw ea p)
+  (declare (type (unsigned-byte 64) sdr1 slbw ea) (type (unsigned-byte 6) p))
+  (let* ((vsid (ash slbw -12))
+         (large (ldb (byte 1 8) slbw))
+         (off (logand ea #xFFFFFFF))
+         (pgidx (logand (ash off (- p)) (1- (ash 1 (- 28 p)))))
+         (h1 (logxor (logand vsid #x7FFFFFFFFF) pgidx))
+         (h2 (logand (lognot h1) #x7FFFFFFFFF))
+         (va57 (logior (ash vsid 5) (ash off -23)))
+         (q (min 5 (- 28 p)))
+         (mask57 (logandc2 (1- (ash 1 57)) (1- (ash 1 (- 5 q)))))
+         (pte (ppc64-pte-find sdr1 h1 0 va57 mask57 large)))
+    (declare (type (unsigned-byte 64) vsid off pte))
+    (if (= pte +ppc64-fault+)
+        (ppc64-pte-find sdr1 h2 1 va57 mask57 large)
+        pte)))
+
 ;;; virtual addressing mode (4.4, 4.5)
 
 (defun ppc64-virtual (cpu ea access)
@@ -241,20 +262,10 @@
       (if (= slot 64)
           (ppc64-segment-fault cpu ea access)
           (let* ((slbw (aref (ppu-slb-v cpu) slot))
-                 (vsid (ash slbw -12))
                  (large (ldb (byte 1 8) slbw))
                  (p (if (= large 1) (model-value :large-page-shift) 12))
-                 (off (logand ea #xFFFFFFF))
-                 (pgidx (logand (ash off (- p)) (1- (ash 1 (- 28 p)))))
-                 (h1 (logxor (logand vsid #x7FFFFFFFFF) pgidx))
-                 (h2 (logand (lognot h1) #x7FFFFFFFFF))
-                 (va57 (logior (ash vsid 5) (ash off -23)))
-                 (q (min 5 (- 28 p)))
-                 (mask57 (logandc2 (1- (ash 1 57)) (1- (ash 1 (- 5 q)))))
-                 (pte (ppc64-pte-find cpu h1 0 va57 mask57 large)))
-            (declare (type (unsigned-byte 64) vsid slbw off) (type (unsigned-byte 6) p))
-            (when (= pte +ppc64-fault+)
-              (setq pte (ppc64-pte-find cpu h2 1 va57 mask57 large)))
+                 (pte (ppc64-pte-search (aref (ppu-spr cpu) +spr-sdr1+) slbw ea p)))
+            (declare (type (unsigned-byte 64) slbw pte) (type (unsigned-byte 6) p))
             (if (= pte +ppc64-fault+)
                 (ppc64-not-found cpu ea access)
                 (ppc64-pte-use cpu ea access pte slbw p)))))))
