@@ -11,15 +11,20 @@
 
 (in-package :sys.segas16)
 
-(declaim (type u8 *io-p1* *io-p2* *io-sys* *io-dip1* *io-dip2*))
+(declaim (type u8 *io-p1* *io-p2* *io-sys* *io-dip1* *io-dip2* *code-dirty*)
+         (type (simple-array (unsigned-byte 8) (256)) *code-lines*))
 (defparameter *io-p1* #xFF)
 (defparameter *io-p2* #xFF)
 (defparameter *io-sys* #xFF)
 (defparameter *io-dip1* #xFF)
 (defparameter *io-dip2* #xFF)
+(defparameter *code-dirty* 0)           ; 1: a Work RAM write touched a translated code line
+(defparameter *code-lines* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun s16-mem-power-on ()
-  (setq *io-p1* #xFF *io-p2* #xFF *io-sys* #xFF *io-dip1* #xFF *io-dip2* #xFF)
+  (setq *io-p1* #xFF *io-p2* #xFF *io-sys* #xFF *io-dip1* #xFF *io-dip2* #xFF
+        *code-dirty* 0)
+  (dotimes (i 256) (setf (aref *code-lines* i) 0))
   (dotimes (i #x10000)
     (mem-write 8 (+ +ram+ i) 0)
     (mem-write 8 (+ +tileram+ i) 0))
@@ -97,7 +102,10 @@
          ;; Latch rising edge on Z80 NMI (cleared by z80-catch-up once Z80 steps)
          (setf (z80-nmi *z80*) 1)))
       ((>= addr #xFF0000)
-       (mem-write 8 (+ +ram+ (logand addr #xFFFF)) v))
+       (let ((off (logand addr #xFFFF)))
+         (declare (type u16 off))
+         (mem-write 8 (+ +ram+ off) v)
+         (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
       (t nil)))
   nil)
 

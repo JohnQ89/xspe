@@ -50,12 +50,17 @@
        " z80 " (udec *z80-insns*) " pc " (hex (m68k-pc *cpu*) 6))
   nil)
 
+(defmacro cps1-rec-summary ()
+  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
+    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((virtual (virtual-usec)))
     (say 0 "run: 68k " (udec *insns*) ", z80 " (udec *z80-insns*)
          ", frames " (udec *frames*) ", pc " (hex (m68k-pc *cpu*) 6))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (cps1-rec-summary))
   nil)
 
 (define-machine-entry)

@@ -23,9 +23,15 @@
     (tf2-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline tf2-step-block))
+(defun tf2-step-block (cpu)
+  "one step (redefined by src/rec/taitof2.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (tf2-step cpu))
+
 (defun tf2-run ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*tf2-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (tf2-step cpu) tf2-peek16 *tf2-stop*)))
+        (m68k-step-or-fault cpu (tf2-step-block cpu) tf2-peek16 *tf2-stop*)))
   nil)

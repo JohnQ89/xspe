@@ -23,9 +23,15 @@
     (tp1-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline tp1-step-block))
+(defun tp1-step-block (cpu)
+  "one step (redefined by src/rec/toaplan1.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (tp1-step cpu))
+
 (defun tp1-run ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*tp1-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (tp1-step cpu) tp1-peek16 *tp1-stop*)))
+        (m68k-step-or-fault cpu (tp1-step-block cpu) tp1-peek16 *tp1-stop*)))
   nil)

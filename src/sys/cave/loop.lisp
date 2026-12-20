@@ -22,9 +22,15 @@
     (cave-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline cave-step-block))
+(defun cave-step-block (cpu)
+  "one step (redefined by src/rec/cave.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (cave-step cpu))
+
 (defun cave-run ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*cave-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (cave-step cpu) cave-peek16 *cave-stop*)))
+        (m68k-step-or-fault cpu (cave-step-block cpu) cave-peek16 *cave-stop*)))
   nil)

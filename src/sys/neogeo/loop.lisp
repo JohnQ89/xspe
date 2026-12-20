@@ -22,12 +22,18 @@
     (ng-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline neogeo-step-block))
+(defun neogeo-step-block (cpu)
+  "one step (redefined by src/rec/neogeo.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (neogeo-step cpu))
+
 (defun neogeo-run ()
   "run until a frame completes, an instruction/frame limit is reached, or the 68000 faults"
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*ng-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (neogeo-step cpu) ng-peek16 *ng-stop*)
+        (m68k-step-or-fault cpu (neogeo-step-block cpu) ng-peek16 *ng-stop*)
       (pad-set 0 (logand (host-pad-state 0) #xFFFF))
       (pad-set 1 (logand (host-pad-state 1) #xFFFF))))
   nil)

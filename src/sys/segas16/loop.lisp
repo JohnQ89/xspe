@@ -39,11 +39,17 @@
     (s16-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline s16-step-block))
+(defun s16-step-block (cpu)
+  "one step (redefined by src/rec/segas16.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (s16-step cpu))
+
 (defun s16-run ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (s16-pad-set 0 (logand (host-pad-state 0) #xFFFF))
     (s16-pad-set 1 (logand (host-pad-state 1) #xFFFF))
     (run-until-frame-end (*s16-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (s16-step cpu) s16-peek16 *s16-stop*)))
+        (m68k-step-or-fault cpu (s16-step-block cpu) s16-peek16 *s16-stop*)))
   nil)

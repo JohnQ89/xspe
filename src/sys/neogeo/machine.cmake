@@ -3,13 +3,15 @@
 # m68000, accesses routed through the machine's memory map via XSPE_M68K_BUS) and Zilog Z80 at
 # 4 MHz (src/isa/z80) for sound, with LSPC2 video (320x224 fix and sprite layers, 68 KiB VRAM,
 # dual-bank palette RAM), backup RAM, watchdog, controller/DIP registers, and P-ROM / .neo loader.
-# Both CPUs run in their interpreters.
+# Both CPUs run in their interpreters by default; on x86-64 the 68000 runs in recompiled
+# blocks (src/rec/m68k.lisp, neogeo.lisp; --interp or -DXSPE_MACHINE_INTERP=ON interprets it).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "SNK Neo Geo")
 set(XSPE_MACHINE_MAKER "SNK")
 set(XSPE_MACHINE_KIND arcade)
 set(XSPE_GUESTS m68k z80)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
+set(XSPE_MACHINE_REC m68k)
 set(XSPE_M68K_BUS ON)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU m68000)

@@ -1,0 +1,309 @@
+;;;; m68karcade.lisp - differential test of the 68000 -> x86-64 recompiler on arcade boards.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Runs pseudo-random mixed native + fallback 68000 programs and Work RAM
+;;;; self-modifying code on the active arcade board (cps1, neogeo, cave,
+;;;; segas16, taitof2, toaplan1) with *REC-ENABLED* = 0 (interpreter) and 1
+;;;; (recompiler), from identical initial state, verifying identical D0-D7,
+;;;; A0-A7, USP, ISP, SR, PC, EXC, STOP, *NOW*, *INSNS* and Work RAM hash.
+;;;; On Neo Geo it also exercises banked P-ROM switching at 2FFFF0h.
+
+(in-package :rec)
+
+(defmacro define-arcade-diff ()
+  (let* ((spec
+           (cond
+             ((find-package :sys.cps1)
+              '(:tag "cps1" :pkg :sys.cps1 :power cps1-power-on :run cps1-run :stop *cps-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #xFF0000 :selfmod #xFF8400 :selfmod-ea #x8400
+                :selfmod-abs :short :audio-reset nil))
+             ((find-package :sys.neogeo)
+              '(:tag "neogeo" :pkg :sys.neogeo :power neogeo-power-on :run neogeo-run :stop *ng-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #x100000 :selfmod #x108400 :selfmod-ea #x108400
+                :selfmod-abs :long :bank-test t))
+             ((find-package :sys.cave)
+              '(:tag "cave" :pkg :sys.cave :power cave-power-on :run cave-run :stop *cave-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #x100000 :selfmod #x108400 :selfmod-ea #x108400
+                :selfmod-abs :long))
+             ((find-package :sys.segas16)
+              '(:tag "segas16" :pkg :sys.segas16 :power s16-power-on :run s16-run :stop *s16-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #xFF0000 :selfmod #xFF8400 :selfmod-ea #x8400
+                :selfmod-abs :short))
+             ((find-package :sys.taitof2)
+              '(:tag "taitof2" :pkg :sys.taitof2 :power tf2-power-on :run tf2-run :stop *tf2-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #x100000 :selfmod #x108400 :selfmod-ea #x108400
+                :selfmod-abs :long))
+             ((find-package :sys.toaplan1)
+              '(:tag "toaplan1" :pkg :sys.toaplan1 :power tp1-power-on :run tp1-run :stop *tp1-stop*
+                :rom +prom+ :rom-size *prom-size* :ram +ram+ :ram-base #x080000 :selfmod #x088400 :selfmod-ea #x088400
+                :selfmod-abs :long))
+             (t (error "m68karcade.lisp: no supported arcade board package loaded"))))
+         (pkg (find-package (getf spec :pkg)))
+         (s (lambda (name) (or (find-symbol (string name) pkg)
+                               (error "missing symbol ~A in ~S" name pkg))))
+         (tag (getf spec :tag))
+         (cpu-sym (funcall s '*cpu*))
+         (power-sym (funcall s (getf spec :power)))
+         (run-sym (funcall s (getf spec :run)))
+         (stop-sym (funcall s (getf spec :stop)))
+         (now-sym (funcall s '*now*))
+         (insns-sym (funcall s '*insns*))
+         (flim-sym (funcall s '*frame-limit*))
+         (ilim-sym (funcall s '*insn-limit*))
+         (hash-sym (find-symbol "*HASH-EVERY*" pkg))
+         (rom-sym (funcall s (getf spec :rom)))
+         (romsz-sym (funcall s (getf spec :rom-size)))
+         (ram-sym (funcall s (getf spec :ram)))
+         (ram-base (getf spec :ram-base))
+         (selfmod (getf spec :selfmod))
+         (selfmod-ea (getf spec :selfmod-ea))
+         (short-p (eq (getf spec :selfmod-abs) :short))
+         (bank-p (getf spec :bank-test)))
+    `(progn
+       (defconstant +arc-nprogs+ 12)
+       (defconstant +arc-steps+ 600)
+       (declaim (type (simple-array u32 (8)) *ref-d* *ref-a*)
+                (type u32 *ref-usp* *ref-isp* *ref-pc* *ref-ram-hash* *diff-fails*)
+                (type u16 *ref-sr* *ref-exc*)
+                (type u8 *ref-stop*)
+                (type u64 *ref-now* *ref-insns* *diff-seed*))
+       (defparameter *ref-d* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+       (defparameter *ref-a* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+       (defparameter *ref-usp* 0)
+       (defparameter *ref-isp* 0)
+       (defparameter *ref-pc* 0)
+       (defparameter *ref-sr* 0)
+       (defparameter *ref-exc* 0)
+       (defparameter *ref-stop* 0)
+       (defparameter *ref-now* 0)
+       (defparameter *ref-insns* 0)
+       (defparameter *ref-ram-hash* 0)
+       (defparameter *diff-fails* 0)
+       (defparameter *diff-seed* 20261220)
+
+       (defun diff-rand (n)
+         (declare (type u32 n))
+         (setq *diff-seed* (wrap 64 (+ (* *diff-seed* 6364136223846793005) 1442695040888963407)))
+         (mod (wrap 32 (ash *diff-seed* -24)) n))
+
+       (defun diff-wram-hash ()
+         (let ((h #x811C9DC5))
+           (declare (type u32 h))
+           (dotimes (i 4096)
+             (setq h (wrap 32 (* (logxor h (mem-read 8 (+ ,ram-sym i))) #x01000193))))
+           h))
+
+       (defun diff-write-rom16 (addr w)
+         (declare (type u32 addr) (type u16 w))
+         (mem-write 16 (+ ,rom-sym addr) w :be)
+         nil)
+
+       (defun diff-setup-base ()
+         (setq ,romsz-sym ,(if bank-p #x300000 #x10000))
+         ,@(when hash-sym `((setq ,hash-sym 0)))
+         ,@(when bank-p `((setq ,(funcall s '*bios-size*) 0)))
+         (dotimes (i #x400) (mem-write 16 (+ ,rom-sym (* i 2)) #x4E71 :be))
+         (mem-write 32 (+ ,rom-sym 0) ,(+ ram-base #xFE00) :be)
+         (mem-write 32 (+ ,rom-sym 4) #x00000200 :be)
+         nil)
+
+       (defun diff-init-regs (seed)
+         (declare (type u32 seed))
+         (setq *diff-seed* seed)
+         (let ((cpu ,cpu-sym))
+           (declare (type isa.m68k::m68k cpu))
+           (dotimes (i 8)
+             (setf (aref (isa.m68k::m68k-d cpu) i) (logior (ash (diff-rand 65536) 16) (diff-rand 65536))))
+           (dotimes (i 7)
+             (setf (aref (isa.m68k::m68k-a cpu) i) (logior ,ram-base (logand (diff-rand 2048) #xFFFE))))
+           (setf (isa.m68k::m68k-sr cpu) (logior #x2700 (diff-rand 32))))
+         nil)
+
+       (defun diff-run-prog (mode seed steps)
+         (declare (type u8 mode) (type u32 seed steps))
+         (,power-sym)
+         (rec-reset)
+         (diff-init-regs seed)
+         (setq *rec-enabled* mode
+               ,flim-sym 0
+               ,ilim-sym steps
+               ,stop-sym 0)
+         (,run-sym)
+         nil)
+
+       (defun diff-save-ref ()
+         (let ((cpu ,cpu-sym))
+           (declare (type isa.m68k::m68k cpu))
+           (dotimes (i 8)
+             (setf (aref *ref-d* i) (aref (isa.m68k::m68k-d cpu) i)
+                   (aref *ref-a* i) (aref (isa.m68k::m68k-a cpu) i)))
+           (setq *ref-usp* (isa.m68k::m68k-usp cpu)
+                 *ref-isp* (isa.m68k::m68k-isp cpu)
+                 *ref-pc* (isa.m68k::m68k-pc cpu)
+                 *ref-sr* (isa.m68k::m68k-sr cpu)
+                 *ref-exc* (isa.m68k::m68k-exc cpu)
+                 *ref-stop* (isa.m68k::m68k-stop cpu)
+                 *ref-now* ,now-sym
+                 *ref-insns* ,insns-sym
+                 *ref-ram-hash* (diff-wram-hash)))
+         nil)
+
+       (defun diff-compare (num)
+         (declare (type u32 num))
+         (let ((cpu ,cpu-sym) (ok 1))
+           (declare (type isa.m68k::m68k cpu) (type u8 ok))
+           (dotimes (i 8)
+             (when (/= (aref (isa.m68k::m68k-d cpu) i) (aref *ref-d* i)) (setq ok 0))
+             (when (/= (aref (isa.m68k::m68k-a cpu) i) (aref *ref-a* i)) (setq ok 0)))
+           (when (or (/= (isa.m68k::m68k-usp cpu) *ref-usp*)
+                     (/= (isa.m68k::m68k-isp cpu) *ref-isp*)
+                     (/= (isa.m68k::m68k-pc cpu) *ref-pc*)
+                     (/= (isa.m68k::m68k-sr cpu) *ref-sr*)
+                     (/= (isa.m68k::m68k-exc cpu) *ref-exc*)
+                     (/= (isa.m68k::m68k-stop cpu) *ref-stop*)
+                     (/= ,now-sym *ref-now*)
+                     (/= ,insns-sym *ref-insns*)
+                     (/= (diff-wram-hash) *ref-ram-hash*))
+             (setq ok 0))
+           (when (= ok 0)
+             (setq *diff-fails* (+ *diff-fails* 1))
+             (host-write-string "DIFFER prog ") (host-write-udec num)
+             (host-write-string " pc=") (host-write-hex (isa.m68k::m68k-pc cpu) 6)
+             (host-write-string "/") (host-write-hex *ref-pc* 6)
+             (host-write-string " sr=") (host-write-hex (isa.m68k::m68k-sr cpu) 4)
+             (host-write-string "/") (host-write-hex *ref-sr* 4)
+             (host-write-string " now=") (host-write-udec ,now-sym)
+             (host-write-string "/") (host-write-udec *ref-now*)
+             (host-newline)))
+         nil)
+
+       (defun diff-emit-random-prog (seed)
+         (declare (type u32 seed))
+         (diff-setup-base)
+         (setq *diff-seed* seed)
+         (let ((a #x200))
+           (declare (type u32 a))
+           (dotimes (i 48)
+             (let* ((k (diff-rand 14))
+                    (rx (diff-rand 8))
+                    (ry (diff-rand 8))
+                    (imm (diff-rand 256))
+                    (w (case k
+                         (0 #x4E71)                                                    ; NOP
+                         (1 (logior #x7000 (ash rx 9) imm))                            ; MOVEQ #imm, Dx
+                         (2 (logior #x4880 ry))                                        ; EXT.W Dy
+                         (3 (logior #x48C0 ry))                                        ; EXT.L Dy
+                         (4 (logior #x4840 ry))                                        ; SWAP Dy
+                         (5 (logior #xC140 (ash rx 9) ry))                             ; EXG Dx, Dy
+                         (6 (logior #xC148 (ash (logand rx 6) 9) (logand ry 6)))       ; EXG Ax, Ay
+                         (7 (logior #xC188 (ash rx 9) (logand ry 6)))                  ; EXG Dx, Ay
+                         (8 (logior #xD040 (ash rx 9) ry))                             ; ADD.W Dy, Dx
+                         (9 (logior #x9080 (ash rx 9) ry))                             ; SUB.L Dy, Dx
+                         (10 (logior #xB080 (ash rx 9) ry))                            ; CMP.L Dy, Dx
+                         (11 (logior #x5240 ry))                                       ; ADDQ.W #1, Dy
+                         (12 (logior #xD050 (ash rx 9) (logand ry 6)))                 ; ADD.W (Ay), Dx (fallback)
+                         (t (logior #x3080 (ash (logand rx 6) 9) ry)))))               ; MOVE.W Dy, (Ax) (fallback)
+               (declare (type u32 k rx ry imm) (type u16 w))
+               (diff-write-rom16 a w)
+               (setq a (+ a 2))))
+           (diff-write-rom16 a (logior #x6000 (logand (- #x200 (+ a 2)) #xFF))))
+         nil)
+
+       (defun diff-test-selfmod ()
+         (diff-setup-base)
+         (let ((a #x200)
+               (dst ,selfmod-ea)
+               (hi ,(ash selfmod -16))
+               (lo ,(logand selfmod #xFFFF)))
+           (declare (type u32 a dst) (type u16 hi lo))
+           ;; Copy 5-word loop into Work RAM and jump to it:
+           ;;   +0: 7001        MOVEQ #1, D0        (native, overwritten each iteration)
+           ;;   +2: D280        ADD.L D0, D1        (native)
+           ;;   +4: 5279/5278   ADDQ.W #1, (dst)    (fallback memory write -> invalidates line)
+           ;;   +8/+A: 60F6/60F4 BRA.S back to +0   (native)
+           ,(if short-p
+                `(progn
+                   (diff-write-rom16 a #x31FC) (diff-write-rom16 (+ a 2) #x7001) (diff-write-rom16 (+ a 4) dst)
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x31FC) (diff-write-rom16 (+ a 2) #xD280) (diff-write-rom16 (+ a 4) (+ dst 2))
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x31FC) (diff-write-rom16 (+ a 2) #x5278) (diff-write-rom16 (+ a 4) (+ dst 4))
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x31FC) (diff-write-rom16 (+ a 2) dst) (diff-write-rom16 (+ a 4) (+ dst 6))
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x31FC) (diff-write-rom16 (+ a 2) #x60F6) (diff-write-rom16 (+ a 4) (+ dst 8))
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x4EF8) (diff-write-rom16 (+ a 2) dst))
+                `(progn
+                   (diff-write-rom16 a #x41F9) (diff-write-rom16 (+ a 2) hi) (diff-write-rom16 (+ a 4) lo)
+                   (setq a (+ a 6))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) #x7001) (setq a (+ a 4))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) #xD280) (setq a (+ a 4))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) #x5279) (setq a (+ a 4))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) hi) (setq a (+ a 4))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) lo) (setq a (+ a 4))
+                   (diff-write-rom16 a #x30FC) (diff-write-rom16 (+ a 2) #x60F4) (setq a (+ a 4))
+                   (diff-write-rom16 a #x4EF9) (diff-write-rom16 (+ a 2) hi) (diff-write-rom16 (+ a 4) lo))))
+         (diff-run-prog 0 999 400)
+         (diff-save-ref)
+         (diff-run-prog 1 999 400)
+         (diff-compare 999)
+         nil)
+
+       ,@(when bank-p
+           `((defun diff-test-bank ()
+               (diff-setup-base)
+               ;; Bank 0 at P-ROM offset 100000h (CPU 200000h): MOVEQ #11, D0; RTS
+               (diff-write-rom16 #x100000 #x700B)
+               (diff-write-rom16 #x100002 #x4E75)
+               ;; Bank 1 at P-ROM offset 200000h (CPU 200000h): MOVEQ #42, D0; RTS
+               (diff-write-rom16 #x200000 #x702A)
+               (diff-write-rom16 #x200002 #x4E75)
+               ;; Boot stub at 0200h: call 200000h, accumulate D0->D1, switch bank 0->1 via 2FFFF0h, call 200000h again
+               (let ((a #x200))
+                 (declare (type u32 a))
+                 (diff-write-rom16 a #x4EB9) (diff-write-rom16 (+ a 2) #x0020) (diff-write-rom16 (+ a 4) #x0000) (setq a (+ a 6))
+                 (diff-write-rom16 a #xD280) (setq a (+ a 2))
+                 (diff-write-rom16 a #x13FC) (diff-write-rom16 (+ a 2) #x0001) (diff-write-rom16 (+ a 4) #x002F) (diff-write-rom16 (+ a 6) #xFFF0) (setq a (+ a 8))
+                 (diff-write-rom16 a #x4EB9) (diff-write-rom16 (+ a 2) #x0020) (diff-write-rom16 (+ a 4) #x0000) (setq a (+ a 6))
+                 (diff-write-rom16 a #xD280) (setq a (+ a 2))
+                 (diff-write-rom16 a #x60FE))
+               (let ((resets-before *rec-code-resets*))
+                 (declare (type u64 resets-before))
+                 (diff-run-prog 0 777 120)
+                 (diff-save-ref)
+                 (diff-run-prog 1 777 120)
+                 (diff-compare 777)
+                 (when (= *rec-code-resets* resets-before)
+                   (setq *diff-fails* (+ *diff-fails* 1))
+                   (host-write-string "FAIL: bank switch did not reset code cache") (host-newline)))
+               nil)))
+
+       (define-entry main "main" ()
+         (let ((total-native 0) (total-blocks 0))
+           (declare (type u64 total-native total-blocks))
+           (dotimes (p +arc-nprogs+)
+             (let ((seed (+ 2000 (* p 7919))))
+               (declare (type u32 seed))
+               (diff-emit-random-prog seed)
+               (diff-run-prog 0 (+ seed 1) +arc-steps+)
+               (diff-save-ref)
+               (diff-run-prog 1 (+ seed 1) +arc-steps+)
+               (diff-compare p)
+               (setq total-native (+ total-native (rec-ran-native))
+                     total-blocks (+ total-blocks *rec-entered*))))
+           (diff-test-selfmod)
+           ,@(when bank-p `((diff-test-bank)))
+           (host-write-string ,tag)
+           (host-write-string "diff: ") (host-write-udec ,(+ 12 1 (if bank-p 1 0)))
+           (host-write-string " programs, ") (host-write-udec *diff-fails*)
+           (host-write-string " failures, native ") (host-write-udec total-native)
+           (host-write-string ", blocks ") (host-write-udec total-blocks)
+           (host-write-string ", resets ") (host-write-udec *rec-code-resets*)
+           (host-newline)
+           (when (or (/= *diff-fails* 0) (= total-native 0) (= total-blocks 0) (= *rec-code-resets* 0))
+             (host-write-string "FAIL") (host-newline)
+             (return-from main 1))
+           0)))))
+
+(define-arcade-diff)

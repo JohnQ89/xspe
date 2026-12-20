@@ -24,11 +24,17 @@
     (cps-cycles (max +bus-clocks+ (- *next-event* *now*))))
   nil)
 
+(declaim (notinline cps1-step-block))
+(defun cps1-step-block (cpu)
+  "one step (redefined by src/rec/cps1.lisp to run a recompiled block)"
+  (declare (type m68k cpu))
+  (cps1-step cpu))
+
 (defun cps1-run ()
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (cps-pad-set 0 (logand (host-pad-state 0) #xFFFF))
     (cps-pad-set 1 (logand (host-pad-state 1) #xFFFF))
     (run-until-frame-end (*cps-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (m68k-step-or-fault cpu (cps1-step cpu) cps-peek16 *cps-stop*)))
+        (m68k-step-or-fault cpu (cps1-step-block cpu) cps-peek16 *cps-stop*)))
   nil)

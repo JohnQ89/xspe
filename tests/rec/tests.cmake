@@ -278,8 +278,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set_tests_properties(rec_z80_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_z80_x86 OPTS --workers ${xspe_rec_workers})
 endif()
-# The Mega Drive's 68000 recompiled onto x86-64 (src/rec/m68kx86m.lisp, m68kx86.lisp, md.lisp) against its
-# interpreter on the Mega Drive machine itself (src/sys/md), in an MD build on an x86-64 host: random programs
+# The MD machine's 68000 recompiled onto x86-64 (src/rec/m68k.lisp, md.lisp) against its
+# interpreter on the machine itself (src/sys/md), in an MD build on an x86-64 host: random programs
 # and Work RAM self-modifying code run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle
 if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set(rec_m68k_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/m68kmd.lisp ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80}
@@ -288,11 +288,9 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
         list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_m68k_lisp "${rec_auto_gen}" m68k x86)
-    foreach(f hosts emit emitx86 vec space gen genx86 block guest)
+    foreach(f hosts emit emitx86 vec space gen genx86 block guest m68k md)
         list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
-    xspe_rec_auto_guest(rec_m68k_lisp "${rec_auto_gen}" m68k x86)
-    list(APPEND rec_m68k_lisp ${PROJECT_SOURCE_DIR}/src/rec/md.lisp)
     add_test(NAME rec_m68000_md
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_m68000_md.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DACCEPT=${XSPE_ACCEPT}
@@ -301,6 +299,35 @@ if(XSPE_MACHINE STREQUAL "md" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_m68000_md.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_m68000_md PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_m68000_md OPTS --workers ${xspe_rec_workers})
+endif()
+# The arcade boards' 68000 recompiled onto x86-64 (src/rec/m68k.lisp, <board>.lisp) against the
+# interpreter on each board itself: random mixed programs, Work RAM self-modifying code, and banked
+# ROM switching (on Neo Geo) run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle
+if(XSPE_MACHINE MATCHES "^(cave|cps1|neogeo|segas16|taitof2|toaplan1)$"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    string(TOUPPER "${XSPE_MACHINE}" _rec_arc_upper)
+    set(rec_arc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K})
+    if(XSPE_MACHINE MATCHES "^(cps1|neogeo|segas16|taitof2|toaplan1)$")
+        list(APPEND rec_arc_lisp ${XSPE_Z80})
+    endif()
+    foreach(_dev ${XSPE_MACHINE_BASE})
+        if(_dev MATCHES "([^/]+)$")
+            string(TOUPPER "${CMAKE_MATCH_1}" _dev_upper)
+            list(APPEND rec_arc_lisp ${XSPE_${_dev_upper}})
+        endif()
+    endforeach()
+    list(APPEND rec_arc_lisp ${XSPE_${_rec_arc_upper}} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_M68KX86})
+    foreach(f package regmap)
+        list(APPEND rec_arc_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_arc_lisp "${rec_auto_gen}" m68k x86)
+    foreach(f hosts emit emitx86 vec space gen genx86 block guest m68k ${XSPE_MACHINE})
+        list(APPEND rec_arc_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_lower_test(rec_m68000_${XSPE_MACHINE} ${rec_arc_lisp} ${CMAKE_CURRENT_LIST_DIR}/m68karcade.lisp)
+    set_tests_properties(lower_rec_m68000_${XSPE_MACHINE} PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS lower_rec_m68000_${XSPE_MACHINE} OPTS --workers ${xspe_rec_workers})
 endif()
 # The PSP's Allegrex recompiled onto x86-64 (src/rec/mips.lisp, psp.lisp, mipsx86m.lisp) against its interpreter on
 # the PSP machine itself (src/sys/psp), in a PSP build on an x86-64 machine: random programs run by the machine's

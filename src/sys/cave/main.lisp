@@ -51,12 +51,17 @@
        " pc " (hex (m68k-pc *cpu*) 6))
   nil)
 
+(defmacro cave-rec-summary ()
+  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
+    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", pc " (hex (m68k-pc *cpu*) 6))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (cave-rec-summary))
   nil)
 
 (define-machine-entry)
