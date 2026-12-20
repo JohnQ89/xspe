@@ -8,7 +8,6 @@
  *                           next read maps it again
  *   CTIL_FILE_IO_URING_RAW  io_uring by its system calls (uring.h): the pieces of a read as IORING_OP_READ (Linux
  *                           5.6), all submitted by one io_uring_enter, which waits for them
- *   CTIL_FILE_IO_URING_LIB  the same by liburing
  *
  * A read is a batch of pieces: each a span of guest memory and the bytes of the file at its offset, the pieces
  * next to each other in the file (one piece, or one a page where guest memory is mapped page by page).
@@ -83,12 +82,7 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 	return (int64_t)done;
 }
 
-#elif defined(CTIL_FILE_IO_URING_RAW) || defined(CTIL_FILE_IO_URING_LIB)
-#if defined(CTIL_FILE_IO_URING_RAW)
-#define CTIL_URING_RAW
-#else
-#define CTIL_URING_LIB
-#endif
+#elif defined(CTIL_FILE_IO_URING_RAW)
 #include "uring.h"
 
 static struct uring fr_ring;

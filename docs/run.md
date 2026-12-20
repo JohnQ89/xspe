@@ -895,7 +895,7 @@ selects its backend for the whole run, and a run's second line says it:
 
 `lan` and `host` need a build with the host's network: `-DXSPE_NET_HOST` names its back end, one a build
 (docs/vnet.md, "Back ends"). `auto` (the default everywhere) takes the platform's best that builds: on native
-Linux `io_uring_raw` (when the kernel and headers allow it), then `io_uring_lib`, then `sockets`; on non-native/CI
+Linux `io_uring_raw` (when the kernel and headers allow it), then `sockets`; on non-native/CI
 Linux and other unix systems `sockets`; on Windows `wsapoll`; on MS-DOS, Android and i386 `none`. A build without it refuses `lan` and
 `host`, and says why. With no `--net`, no host socket opens, and the run calls no host network
 function.
@@ -941,8 +941,7 @@ guest's own file system (`host_fs_*`) and the writes are not in it: they stay `r
 | `pread` | unix, Windows, Android | `pread(2)` for each piece, or `ReadFile` at an offset on Windows |
 | `mmap` | unix, Windows, Android | the file mapped at its first read (`mmap(2)`, or `CreateFileMapping` on Windows), and each piece a copy from the map: no system call for a read. A write of the file drops the map |
 | `io_uring_raw` | Linux 5.6 | the pieces of a read as `IORING_OP_READ`, all submitted by one `io_uring_enter` that waits for them, by the raw system calls (`unix/uring.h`, the network's ring code) |
-| `io_uring_lib` | Linux 5.6 | the same by liburing |
-| `io_uring` | Linux | `io_uring_raw`, else `io_uring_lib` |
+| `io_uring` | Linux | alias for `io_uring_raw` |
 | `iocp` | Windows | the image opened `FILE_FLAG_OVERLAPPED`, joined to one I/O completion port: the pieces issued together, and their completions taken by `GetQueuedCompletionStatusEx`. A file that the kit made is not overlapped, and is read as in `pread` |
 | `int21` | DOS | DOS's own reads (`dos/dos.c`) |
 | `auto` | | `io_uring` on native Linux when the kernel and headers allow it, `mmap` on non-native/CI Linux and other unix, `iocp` on Windows, `int21` on DOS |

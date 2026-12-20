@@ -98,7 +98,7 @@ XSPE_EPIPHANY_MODEL:STRING
 XSPE_EZ80_MODEL:STRING
 // f8 CPU models: src/isa/f8/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_F8_MODELS:STRING
-// how a host file that the run opened is read (the default: auto): pread, mmap, io_uring_raw, io_uring_lib, io_uring, iocp, int21, auto
+// how a host file that the run opened is read (the default: auto): pread, mmap, io_uring_raw, io_uring, iocp, int21, auto
 XSPE_FILE_HOST:STRING
 // grv's float model: exact (each float kind its core meaning) or unsafe
 XSPE_FLOAT_MODEL:STRING
@@ -212,7 +212,7 @@ XSPE_MTL_MODEL:STRING
 XSPE_NATIVE_CFLAGS:STRING
 // NDS32 model: src/isa/nds32/model/<model>.lisp
 XSPE_NDS32_MODEL:STRING
-// the host's network under --net lan and host (the default: auto): none, sockets, io_uring_raw, io_uring_lib, io_uring, raw, wsapoll, iocp, rio, auto
+// the host's network under --net lan and host (the default: auto): none, sockets, io_uring_raw, io_uring, raw, wsapoll, iocp, rio, auto
 XSPE_NET_HOST:STRING
 // nios2 CPU models: src/isa/nios2/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_NIOS2_MODELS:STRING

@@ -475,11 +475,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/net.c)
-        # the network host's poll (XSPE_NET_HOST, unix/netpoll.h): io_uring by its system calls or by liburing
+        # the network host's poll (XSPE_NET_HOST, unix/netpoll.h): io_uring by its raw system calls
         if(XSPE_NET_HOST_IS STREQUAL "io_uring_raw")
             set(xspe_net_defs CTIL_NET_IO_URING_RAW)
-        elseif(XSPE_NET_HOST_IS STREQUAL "io_uring_lib")
-            set(xspe_net_defs CTIL_NET_IO_URING_LIB)
         endif()
         # the audio host's one file (XSPE_AUDIO_HOST, cmake/switch.cmake): oss.c, alsa.c, pulse.c or pipewire.c
         if(XSPE_AUDIO_HOST_IS MATCHES "^(oss|alsa|pulse|pipewire|tinyalsa)$")
@@ -621,10 +619,6 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # the file host's reads (XSPE_FILE_HOST, unix/filerd.h and win32/filerd.h)
     string(TOUPPER "${XSPE_FILE_HOST_IS}" xspe_file_u)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_FILE_${xspe_file_u})
-    if(XSPE_NET_HOST_IS STREQUAL "io_uring_lib" OR XSPE_FILE_HOST_IS STREQUAL "io_uring_lib")
-        target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_LIBURING_INCLUDE_DIRS})
-        target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_LIBURING_LINK_LIBRARIES})
-    endif()
     if(XSPE_MEDIA_HOST_IS STREQUAL "ffmpeg")
         # the media state's ffmpeg back end (tools/ctil/resolute/media/medffm.c, through unix/media.c)
         if(NOT DEFINED CPM_SOURCE_CACHE AND DEFINED ENV{CPM_SOURCE_CACHE})

@@ -43,10 +43,6 @@
 #include <sys/epoll.h>
 #define HF_EPOLL 1
 #elif defined(CTIL_WAIT_IO_URING)
-/* the system calls, unless the unit has liburing's form already (filerd.h with XSPE_FILE_HOST=io_uring_lib) */
-#if !defined(CTIL_URING_RAW) && !defined(CTIL_URING_LIB)
-#define CTIL_URING_RAW
-#endif
 #include "uring.h"
 #define HF_IO_URING 1
 #elif defined(CTIL_WAIT_SELECT)

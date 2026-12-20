@@ -345,9 +345,9 @@ endfunction()
 # sockets: the console's sockets as host BSD sockets, non-blocking, polled by poll(2) on the machine's tick
 # (tools/ctil/resolute/unix/net.c). wsapoll: the same on Winsock, WSAPoll (win32/net.c). The others are declared rows,
 # refused until written: io_uring_raw (Linux: the sockets' polls as POLL_ADD on the rings, by the raw system calls
-# io_uring_setup and io_uring_enter, a stable interface; unix/netpoll.h), io_uring_lib (the same by liburing), raw (the
+# io_uring_setup and io_uring_enter, a stable interface; unix/netpoll.h), raw (the
 # console's L2 frames on a TAP device, AF_PACKET or BPF, for a MAC of its own and an emulated stack), iocp (Winsock's
-# I/O completion ports), rio (Registered I/O, Windows 8). io_uring: io_uring_raw, else io_uring_lib. auto: the
+# I/O completion ports), rio (Registered I/O, Windows 8). io_uring: alias for io_uring_raw. auto: the
 # platform's best that builds, io_uring first on Linux when the kernel allows it, IOCP on Windows. The user's
 # choices of 2026-12-11. The old values ON and OFF are auto and none.
 # Native (this machine: raw & lightweight first) vs non-native / CI (widest coverage per platform)
@@ -380,7 +380,7 @@ if(NOT XSPE_PLATFORM STREQUAL "unix" OR XSPE_HOST STREQUAL "i386")
     set(xspe_net_auto =none)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(xspe_host_native)
-        set(xspe_net_auto =io_uring_raw,io_uring_lib,sockets,none)
+        set(xspe_net_auto =io_uring_raw,sockets,none)
     else()
         # CI / non-native Linux: BSD sockets cover every Linux kernel and container (even with io_uring disabled)
         set(xspe_net_auto =sockets,none)
@@ -420,7 +420,7 @@ function(xspe_lib_usable result header fn)
     set(CMAKE_REQUIRED_INCLUDES ${lu_INCLUDES})
     set(CMAKE_REQUIRED_LIBRARIES ${lu_LIBS})
     # the system's extensions, as the sources that use these libraries define them (pipewire.c, alsa.c): their
-    # headers need them under -std=c99 (locale_t in SPA's, sigset_t in liburing's)
+    # headers need them under -std=c99 (locale_t in SPA's)
     check_c_source_compiles("#define _GNU_SOURCE
 #define _DEFAULT_SOURCE
 #define __EXTENSIONS__
@@ -439,48 +439,25 @@ elseif(CMAKE_C_COMPILER_LOADED)
         set(xspe_have_uring_hdr OFF)
     endif()
 endif()
-# liburing for io_uring_lib (pkg-config), when it links for the target
-find_package(PkgConfig QUIET)
-set(xspe_liburing_why "liburing (pkg-config finds none)")
-if(PKG_CONFIG_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    pkg_check_modules(XSPE_LIBURING QUIET liburing)
-    if(XSPE_LIBURING_FOUND)
-        xspe_lib_usable(XSPE_LIBURING_USABLE liburing.h io_uring_queue_init
-            INCLUDES ${XSPE_LIBURING_INCLUDE_DIRS} LIBS ${XSPE_LIBURING_LINK_LIBRARIES})
-        if(NOT XSPE_LIBURING_USABLE)
-            set(XSPE_LIBURING_FOUND OFF)
-            set(xspe_liburing_why
-                "liburing that compiles and links for this target (pkg-config finds one that does not)")
-        endif()
-    endif()
-endif()
 # declared, not written yet (docs/vnet.md, "Steps")
 foreach(h raw iocp rio)
     set(XSPE_HOST_AVAIL_XSPE_NET_HOST_${h} OFF)
     set(XSPE_HOST_WHY_XSPE_NET_HOST_${h} "its back end, which is declared and not written yet (docs/vnet.md, \"Steps\")")
 endforeach()
-# io_uring is Linux's alone: on another system both forms are not available, and no test of them is built
+# io_uring is Linux's alone: on another system it is not available, and no test of it is built
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach(k NET FILE)
-        foreach(h io_uring_raw io_uring_lib)
-            set(XSPE_HOST_AVAIL_XSPE_${k}_HOST_${h} OFF)
-            set(XSPE_HOST_WHY_XSPE_${k}_HOST_${h} "Linux (io_uring is Linux only)")
-        endforeach()
+        set(XSPE_HOST_AVAIL_XSPE_${k}_HOST_io_uring_raw OFF)
+        set(XSPE_HOST_WHY_XSPE_${k}_HOST_io_uring_raw "Linux (io_uring is Linux only)")
     endforeach()
-endif()
-if(NOT XSPE_LIBURING_FOUND)
-    set(XSPE_HOST_AVAIL_XSPE_NET_HOST_io_uring_lib OFF)
-    set(XSPE_HOST_WHY_XSPE_NET_HOST_io_uring_lib "${xspe_liburing_why}")
 endif()
 if(NOT xspe_have_uring_hdr)
     set(XSPE_HOST_AVAIL_XSPE_NET_HOST_io_uring_raw OFF)
     set(XSPE_HOST_WHY_XSPE_NET_HOST_io_uring_raw "<linux/io_uring.h>")
 endif()
 if(NOT xspe_net_uring_kernel)
-    foreach(h io_uring_raw io_uring_lib)
-        set(XSPE_HOST_AVAIL_XSPE_NET_HOST_${h} OFF)
-        set(XSPE_HOST_WHY_XSPE_NET_HOST_${h} "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
-    endforeach()
+    set(XSPE_HOST_AVAIL_XSPE_NET_HOST_io_uring_raw OFF)
+    set(XSPE_HOST_WHY_XSPE_NET_HOST_io_uring_raw "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
 endif()
 xspe_host_option(XSPE_NET_HOST auto
     "the host's network under --net lan and host (the default: auto)"
@@ -488,8 +465,7 @@ xspe_host_option(XSPE_NET_HOST auto
     "none|unix,android,dos,win32|no host network: a run has --net loop and off alone"
     "sockets|unix|BSD sockets, non-blocking, polled on the machine's tick (unix/net.c)"
     "io_uring_raw|unix:Linux|the sockets' polls on io_uring's rings, by the raw system calls (unix/netpoll.h)"
-    "io_uring_lib|unix:Linux|the same by liburing (unix/netpoll.h)"
-    "io_uring|=io_uring_raw,io_uring_lib|io_uring: the raw system calls, else liburing"
+    "io_uring|=io_uring_raw|io_uring: the raw system calls"
     "raw|unix:Linux,unix:FreeBSD,unix:Darwin|the console's L2 frames on a TAP device, AF_PACKET or BPF (declared)"
     "wsapoll|unix:Windows,win32>=600|Winsock sockets, non-blocking, WSAPoll (Windows Vista) on the tick (win32/net.c)"
     "iocp|unix:Windows|Winsock with I/O completion ports (declared)"
@@ -507,18 +483,13 @@ xspe_switch(net-host VAR XSPE_NET_HOST_ON DEFAULT ${xspe_net_on}
 # pread(2) a piece, or ReadFile at an offset on Windows. mmap: the file mapped at its first read (mmap(2), or
 # CreateFileMapping on Windows), each read a copy from the map. io_uring_raw: the pieces of a read as IORING_OP_READ
 # (Linux 5.6), one io_uring_enter for all of them, by the raw system calls (unix/uring.h, shared with the network's
-# poll); io_uring_lib: the same by liburing. iocp: the image opened overlapped on Windows, its pieces issued together
+# poll). iocp: the image opened overlapped on Windows, its pieces issued together
 # and their completions taken from one I/O completion port. int21: DOS's own reads (dos/dos.c). io_uring:
-# io_uring_raw, else io_uring_lib. auto: io_uring when the kernel allows it on native Linux, mmap on CI/non-native
+# alias for io_uring_raw. auto: io_uring when the kernel allows it on native Linux, mmap on CI/non-native
 # Linux, iocp on Windows, mmap elsewhere, DOS's int21.
 if(NOT xspe_net_uring_kernel)
-    foreach(h io_uring_raw io_uring_lib)
-        set(XSPE_HOST_AVAIL_XSPE_FILE_HOST_${h} OFF)
-        set(XSPE_HOST_WHY_XSPE_FILE_HOST_${h} "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
-    endforeach()
-elseif(NOT XSPE_LIBURING_FOUND)
-    set(XSPE_HOST_AVAIL_XSPE_FILE_HOST_io_uring_lib OFF)
-    set(XSPE_HOST_WHY_XSPE_FILE_HOST_io_uring_lib "${xspe_liburing_why}")
+    set(XSPE_HOST_AVAIL_XSPE_FILE_HOST_io_uring_raw OFF)
+    set(XSPE_HOST_WHY_XSPE_FILE_HOST_io_uring_raw "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
 endif()
 if(NOT xspe_have_uring_hdr)
     set(XSPE_HOST_AVAIL_XSPE_FILE_HOST_io_uring_raw OFF)
@@ -527,7 +498,7 @@ endif()
 if(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_file_auto =iocp,pread)
 elseif(xspe_host_native)
-    set(xspe_file_auto =io_uring_raw,io_uring_lib,iocp,mmap,pread,int21)
+    set(xspe_file_auto =io_uring_raw,iocp,mmap,pread,int21)
 else()
     # CI / non-native Linux: mmap covers every kernel and container (even with io_uring disabled)
     set(xspe_file_auto =iocp,mmap,pread,int21)
@@ -538,8 +509,7 @@ xspe_host_option(XSPE_FILE_HOST auto
     "pread|unix,android,win32|pread(2) a piece, or ReadFile at an offset on Windows (filerd.h: on Windows 98 SetFilePointer then ReadFile under one lock, win9x.h)"
     "mmap|unix,android|the file mapped at its first read, each read a copy (mmap(2), or CreateFileMapping on Windows)"
     "io_uring_raw|unix:Linux|a read's pieces as IORING_OP_READ, one io_uring_enter, by the raw system calls (unix/uring.h)"
-    "io_uring_lib|unix:Linux|the same by liburing"
-    "io_uring|=io_uring_raw,io_uring_lib|io_uring: the raw system calls, else liburing"
+    "io_uring|=io_uring_raw|io_uring: the raw system calls"
     "iocp|unix:Windows,win32>=600|the image overlapped, its pieces issued together, completions from one I/O completion port (GetQueuedCompletionStatusEx: Windows Vista)"
     "int21|dos|DOS's own reads (dos/dos.c)"
     "auto|${xspe_file_auto}|the platform's best that builds")

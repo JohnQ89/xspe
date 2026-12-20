@@ -1,5 +1,5 @@
 /* filerd.c - the file host's reads (tools/ctil/resolute/unix/filerd.h) in the form that the build gives it
- * (CTIL_FILE_PREAD, CTIL_FILE_MMAP, CTIL_FILE_IO_URING_RAW, CTIL_FILE_IO_URING_LIB), on a file of its own.
+ * (CTIL_FILE_PREAD, CTIL_FILE_MMAP, CTIL_FILE_IO_URING_RAW), on a file of its own.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Each check is a line, "ok" or "FAIL", and the program exits 1 when one failed. It checks a batch of one piece

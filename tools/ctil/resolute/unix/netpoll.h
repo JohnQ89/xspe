@@ -4,7 +4,6 @@
  *
  *   CTIL_NET_IO_URING_RAW  io_uring by its system calls (io_uring_setup, io_uring_enter; Linux 5.1), the rings
  *                          mapped here
- *   CTIL_NET_IO_URING_LIB  the same by liburing
  *   neither                poll(2) (XSPE_NET_HOST=sockets)
  *
  * netpoll_run(p, h, count) sets p[i].revents of each p[i] (its fd and events set, h[i] its handle; an fd < 0 is
@@ -22,13 +21,8 @@
 #ifndef CTIL_NETPOLL_H
 #define CTIL_NETPOLL_H
 
-#if defined(CTIL_NET_IO_URING_RAW) || defined(CTIL_NET_IO_URING_LIB)
-
 #if defined(CTIL_NET_IO_URING_RAW)
-#define CTIL_URING_RAW
-#else
-#define CTIL_URING_LIB
-#endif
+
 #include <stdio.h>
 #include "uring.h"
 

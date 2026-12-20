@@ -24,7 +24,7 @@ The user decided these on 2026-12-11:
 
 * The network back end is a host option of the build, never a switch at run time: `auto`, `sockets`, `raw`,
   `io_uring` (the Linux default), and on Windows `iocp`, `rio` and `wsapoll`. `io_uring` is `io_uring_raw` (the
-  raw system calls, a stable interface of Linux) or `io_uring_lib` (liburing), whichever builds.
+  raw system calls, a stable interface of Linux).
 * "Raw sockets" is two back ends. `sockets` maps the console's sockets to the host's BSD sockets. `raw` carries the
   console's L2 frames on a TAP device, AF_PACKET or BPF.
 * A VNet's topology goes into the global Lisp file that configure writes, `<build>/gen/build.lisp`, and the build
@@ -46,13 +46,12 @@ The user decided these on 2026-12-11:
 | `none` | all | no host network: a run has `--net loop` and `off` alone | written |
 | `sockets` | unix | BSD sockets, non-blocking, polled by `poll(2)` on the machine's tick (`tools/ctil/resolute/unix/net.c`) | written |
 | `io_uring_raw` | Linux | the sockets' polls as one-shot `POLL_ADD` on io_uring's rings, one `io_uring_enter` a tick, by the raw system calls `io_uring_setup` and `io_uring_enter` (`unix/netpoll.h`). Sends and receives stay non-blocking system calls | written |
-| `io_uring_lib` | Linux | the same by liburing (pkg-config) | written |
-| `io_uring` | Linux | `io_uring_raw`, else `io_uring_lib` | |
+| `io_uring` | Linux | alias for `io_uring_raw` | |
 | `raw` | Linux, FreeBSD, macOS | the console's L2 frames on a TAP device, AF_PACKET or BPF: a MAC of its own, an emulated stack | declared |
 | `wsapoll` | Windows | Winsock sockets, non-blocking, `WSAPoll` on the tick (`tools/ctil/resolute/win32/net.c`) | written |
 | `iocp` | Windows | Winsock with I/O completion ports | declared |
 | `rio` | Windows 8 and later | Winsock's Registered I/O: completion queues and registered buffers | declared |
-| `auto` | | the platform's best that builds: on native Linux `io_uring` (raw, then liburing) when the kernel and headers allow it, then `sockets`; on non-native/CI Linux and other unix systems `sockets`; on Windows `iocp` then `wsapoll`; on DOS/Android/i386 `none` | |
+| `auto` | | the platform's best that builds: on native Linux `io_uring` (raw system calls) when the kernel and headers allow it, then `sockets`; on non-native/CI Linux and other unix systems `sockets`; on Windows `iocp` then `wsapoll`; on DOS/Android/i386 `none` | |
 
 The kernel allows io_uring when `kernel.io_uring_disabled` (Linux 6.6) is 0 or absent. On the `native` build
 model configure reads it from this machine: 1 (privileged users and `io_uring_group` alone) and 2 (no one) leave
@@ -69,7 +68,7 @@ back end is to share the ring of the `io_uring` wait host).
 Two gaps of the `io_uring` back ends, as written now: the poll is C in the resolute (`unix/netpoll.h`), not yet a
 command table that the solver reads, and its ring is its own, not the wait host's. A socket's poll is one-shot: a
 socket that closes with a poll in flight gets a new generation, so that a completion of the old socket never
-reaches the handle's next socket (`lib_net_host_io_uring_raw`, `lib_net_host_io_uring_lib`).
+reaches the handle's next socket (`lib_net_host_io_uring_raw`).
 
 ## A VNet
 

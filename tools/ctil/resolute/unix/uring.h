@@ -1,26 +1,22 @@
-/* uring.h - one io_uring of the unix resolute, by its system calls or by liburing: the network's poll (netpoll.h)
- * and the image reads (filerd.h) each keep one.
+/* uring.h - one io_uring of the unix resolute, by raw Linux system calls (io_uring_setup and io_uring_enter,
+ * Linux 5.1, the three rings mapped here): the network's poll (netpoll.h), the image reads (filerd.h), and the
+ * frame deadline wait (framewait.h) each keep one.
  * SPDX-License-Identifier: GPL-3.0-or-later
- *
- *   CTIL_URING_RAW  io_uring_setup and io_uring_enter (Linux 5.1), the three rings mapped here
- *   CTIL_URING_LIB  liburing
  *
  * uring_open(r, entries) -> 0 or a negative errno; uring_sqe(r) -> a zeroed entry, NULL when the queue is full;
  * uring_submit(r, wait) submits the entries queued, and waits for WAIT completions -> 0 or a negative errno;
  * URING_EACH_CQE(r, DATA, RES, BODY) reads each completion that is there, without a wait. The kernel's
- * interface (linux/io_uring.h) is stable, so the raw form needs no library. */
+ * interface (linux/io_uring.h) is stable, so no external library is needed. */
 #ifndef CTIL_URING_H
 #define CTIL_URING_H
 
 #include <errno.h>
+#include <linux/io_uring.h>
 #include <stdint.h>
 #include <string.h>
-#include <unistd.h>
-
-#if defined(CTIL_URING_RAW)
-#include <linux/io_uring.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <unistd.h>
 
 struct uring {
 	int fd;
@@ -100,35 +96,5 @@ static int uring_submit(struct uring *r, unsigned wait)
 		}                                                                                                      \
 		__atomic_store_n((R)->cq_head, head_, __ATOMIC_RELEASE);                                              \
 	} while (0)
-
-#elif defined(CTIL_URING_LIB)
-#include <liburing.h>
-
-struct uring {
-	struct io_uring ring;
-};
-
-static int uring_open(struct uring *r, unsigned entries) { return io_uring_queue_init(entries, &r->ring, 0); }
-
-static struct io_uring_sqe *uring_sqe(struct uring *r) { return io_uring_get_sqe(&r->ring); }
-
-static int uring_submit(struct uring *r, unsigned wait)
-{
-	int k = wait ? io_uring_submit_and_wait(&r->ring, wait) : io_uring_submit(&r->ring);
-	return k < 0 ? k : 0;
-}
-
-#define URING_EACH_CQE(R, DATA, RES, BODY)                                                                         \
-	do {                                                                                                           \
-		struct io_uring_cqe *c_;                                                                               \
-		unsigned head_, seen_ = 0;                                                                             \
-		io_uring_for_each_cqe(&(R)->ring, head_, c_) {                                                         \
-			uint64_t DATA = c_->user_data;                                                                     \
-			int32_t RES = c_->res;                                                                             \
-			BODY seen_++;                                                                                      \
-		}                                                                                                      \
-		io_uring_cq_advance(&(R)->ring, seen_);                                                                \
-	} while (0)
-#endif
 
 #endif
