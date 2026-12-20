@@ -103,10 +103,24 @@
                   (list (logior (ash 8 25) (ash 3 16) 7) +unop+)                        ; iaddiu vi3, vi0, 7: skipped
                   (list +lnop+ +unop+)))))
 
-(defconstant +nprogs+ 41 "40 random programs and the link's below")
+
+(defconstant +nprogs+ 42 "40 random programs, the link's and the delay slot's below")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vu-delay-call-program ()
+    "a taken B whose delay slot is an XGKICK (a DEFCALL): the call must leave the branch's goal in npc
+     (rec/emit.lisp's *REC-PC-EXACT*), else the pair after the slot, which writes vi2, runs"
+    (mapcar (lambda (p) (logior (first p) (ash (second p) 32)))
+            (list (list (logior (ash 8 25) (ash 1 16) 2) +unop+)                       ; iaddiu vi1, vi0, 2
+                  (list (logior (ash #x20 25) 2) +unop+)                               ; b to the 5th pair
+                  (list (logior (ash #x40 25) (ash 1 11) (ash 27 6) 60) +unop+)        ; xgkick vi1 (its slot)
+                  (list (logior (ash 8 25) (ash 2 16) 7) +unop+)                       ; iaddiu vi2, vi0, 7
+                  (list (logior (ash 8 25) (ash 3 16) 5) (logior +unop+ (ash 1 30)))   ; iaddiu vi3, vi0, 5; E
+                  (list +lnop+ +unop+)))))
 
 (defmacro define-vu-programs ()
-  (let* ((progs (append (loop repeat (- +nprogs+ 1) collect (vu-program)) (list (vu-link-call-program))))
+  (let* ((progs (append (loop repeat (- +nprogs+ 2) collect (vu-program))
+                        (list (vu-link-call-program) (vu-delay-call-program))))
          (all (apply #'append progs)))
     `(progn
        (declaim (type (simple-array u64 (,(length all))) *prog-words*)

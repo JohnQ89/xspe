@@ -111,6 +111,13 @@
                             (t (or (has (car x)) (has (cdr x)))))))
       (has (insn-body insn))))
 
+  (defun vu-rec-lower-calls-p (insn)
+    "does the lower INSN's semantics call a DEFCALL (a machine's hook: XGKICK, XTOP, XITOP)?"
+    (labels ((has (x) (cond ((symbolp x) (and x (find-call x) t))
+                            ((atom x) nil)
+                            (t (or (has (car x)) (has (cdr x)))))))
+      (has (insn-body insn))))
+
   (defun vu-rec-lower-timing (insn)
     "the timing state the lower INSN reads or writes (micro.lisp): bit 3 the branch rule's window (an integer
      op's write, SET-VIB; a branch's read, VIB), bit 4 the flags of 4 cycles before (*-SEEN), bit 5 Q's way
@@ -164,10 +171,12 @@
          (make-array ,(length insns) :element-type '(unsigned-byte 8)
                      :initial-contents ',(mapcar (lambda (i) (logior (vu-rec-lower-vf i)
                                                                      (if (rec-branches-p i 'isa.vu::vu) 4 0)
+                                                                     (if (vu-rec-lower-calls-p i) 64 0)
                                                                      (vu-rec-lower-timing i)))
                                                  insns))
          "each lower instruction's facts by its decoder's index: bit 0 a VF field fs, bit 1 a VF field ft,
-          bit 2 a branch, bits 5-3 the timing state it reads or writes (VU-REC-LOWER-TIMING)"))))
+          bit 2 a branch, bits 5-3 the timing state it reads or writes (VU-REC-LOWER-TIMING), bit 6 a call of a
+          DEFCALL (the pair's pc and npc are then the state's: *REC-PC-EXACT*)"))))
 
 
 (define-vu-rec-lower-facts)
@@ -708,7 +717,7 @@
     (when (logbitp 5 facts)
       (rec-sched-store-base (vu-off cycle) now))
     ;; pc and npc the pairs owed; step-begin: nnpc <- npc + 8
-    (when (or first last (logbitp 2 facts))
+    (when (or first last (logbitp 2 facts) (logbitp 6 facts))
       (rec-sched-advance-pc (vu-off npc) (vu-off tpc) (vu-off nnpc) *vu-rec-pc-owed* +lcode-addr-mask+)
       (setq *vu-rec-pc-owed* 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
@@ -716,7 +725,11 @@
     (unless (< ui 0) (vu-rec-emit-insn 0 upper pc (- n j) n (vu-rec-u-address ui) (aref *vu-rec-upper-vi* ui)))
     (when keep (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
     (cond ((logbitp 63 w) (rec-sched-store-u32 (vu-off i) lower))
-          ((>= li 0) (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li) (aref *vu-rec-lower-vi* li))))
+          ((>= li 0)
+           ;; a call keeps the state's npc: a branch's goal in a delay slot (the block's first or last pair)
+           (setq *rec-pc-exact* (if (or first last (logbitp 2 facts) (logbitp 6 facts)) 1 0))
+           (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li) (aref *vu-rec-lower-vi* li))
+           (setq *rec-pc-exact* 0)))
     (when keep (rec-sched-copy16 1 16 0 vfd))
     ;; ---- VU-PAIR-RETIRE
     (when (vu-rec-hist-live-p j now n) (vu-rec-flags-to-hist now))
@@ -739,7 +752,7 @@
           (rec-sched-store-acc64 (vu-off vf-ready-max)))))
     ;; the cycle, the pairs counted, step-end (tpc <- npc cut to micro memory, npc <- nnpc): where the block
     ;; may be left
-    (if (or first last (logbitp 2 facts))
+    (if (or first last (logbitp 2 facts) (logbitp 6 facts))
         (rec-sched-retire-pc (vu-off npc) (vu-off tpc) (vu-off nnpc) +lcode-addr-mask+)
         (setq *vu-rec-pc-owed* (+ *vu-rec-pc-owed* 1)))
     (when (or first last)

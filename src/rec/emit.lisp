@@ -263,6 +263,11 @@
   "1: the next interpreter call's npc and nnpc are already the guest's (a
    delay slot after its branch, which set them): no rec-npc-sync")
 (defparameter *rec-insn-pc* 0 "the guest address of the instruction being translated")
+(declaim (type u8 *rec-pc-exact*))
+(defparameter *rec-pc-exact* 0
+  "1: the glue has the guest's pc and npc in the state at this instruction (VU1's pairs, rec/vu.lisp): a
+   call (REC-EMIT-CALL) stores neither, so that a branch's goal in npc stays there (a delay slot, or a
+   block entered at one)")
 
 (defmacro rec-npc-sync (pc)
   "for a guest with delay slots (the register map's :npc-step, the bytes
@@ -1074,8 +1079,9 @@
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
         (rec-flush-dirty)
         (,save nargs a0 a1 a2 a3 a4)
-        (rec-store-pc (rec-pc-off) *rec-insn-pc*)
-        (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
+        (when (= *rec-pc-exact* 0)
+          (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+          (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*))))
         (when (/= *rec-call-hook-on* 0)
           ,(if call-hook
                `(,call-hook nargs)
