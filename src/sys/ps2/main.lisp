@@ -26,7 +26,7 @@
 (defparameter *opt-vu1-lockstep* 0)     ; --vu1-lockstep: every recompiled VU1 block checked against the interpreter
 (defparameter *gs-refused* 0)           ; 1: --gs asked for the device and it could not be had: nothing runs
 
-(define-machine-options "IMAGE: a PS2 disc image (.iso, or a .bin of 2352-byte sectors), an ELF executable, or an IRX the IOP runs alone (as ps2link's execiop)"
+(define-machine-options "IMAGE: a PS2 disc image (.chd, .iso, or a .bin of 2352-byte sectors), an ELF executable, or an IRX the IOP runs alone (as ps2link's execiop)"
   (:flag "--frame-hashes" *opt-hashes* "say each new picture's size and hash")
   (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps2/mcard0.bin, mcard1.bin")
   (:flag "--vu1-interp" *opt-vu1-interp* "run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, src/rec/ps2x86.lisp)")

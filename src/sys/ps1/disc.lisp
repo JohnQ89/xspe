@@ -26,13 +26,14 @@
 (defconstant raw-sector 2352)
 
 (declaim (type u32 *disc-tracks* *disc-sector-buf* *disc-end*)
-         (type u8 *disc-open* *disc-iso*)
+         (type u8 *disc-open* *disc-iso* *disc-chd*)
          (type (simple-array (signed-byte 32) (100)) *disc-file*)
-         (type (simple-array (unsigned-byte 32) (100)) *disc-start* *disc-file-base* *disc-index0*)
-         (type (simple-array (unsigned-byte 8) (100)) *disc-type*))
+         (type (simple-array (unsigned-byte 32) (100)) *disc-start* *disc-file-base* *disc-index0* *disc-chd-frame*)
+         (type (simple-array (unsigned-byte 8) (100)) *disc-type* *disc-chd-cooked*))
 (defparameter *disc-tracks* 0)         ; tracks 1..*disc-tracks*
 (defparameter *disc-open* 0)           ; 1: a disc is in the drive
 (defparameter *disc-iso* 0)            ; 1: the image has 2048-byte sectors (an ISO)
+(defparameter *disc-chd* 0)            ; 1: the image is a MAME CHD (src/lib/chd.lisp)
 (defparameter *disc-end* 0)            ; the absolute LBA after the last sector (the lead-out)
 (defparameter *disc-sector-buf* 0)     ; a raw sector in staging memory
 ;; per track (index 1..99): the host file, the absolute LBA of its INDEX 01
@@ -42,7 +43,9 @@
 (defparameter *disc-start* (make-array 100 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *disc-index0* (make-array 100 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *disc-file-base* (make-array 100 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *disc-chd-frame* (make-array 100 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *disc-type* (make-array 100 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *disc-chd-cooked* (make-array 100 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun disc-track-start (n) (declare (type u32 n)) (aref *disc-start* (min n 99)))
 (defun disc-track-type (n) (declare (type u32 n)) (aref *disc-type* (min n 99)))
@@ -139,39 +142,84 @@
         (setf (aref *disc-index0* i) (aref *disc-start* i))))
     (if (= *disc-tracks* 0) fmt-e-format 0)))
 
+(defun disc-open-chd (h)
+  "populate the PS1 disc track table from the MAME CHD open as host file H -> 0 or an error"
+  (declare (type s32 h))
+  (let ((r (chd-open-handle h)))
+    (unless (= r 0) (return-from disc-open-chd r)))
+  (let ((ntr (chd-track-count)))
+    (declare (type u32 ntr))
+    (if (> ntr 0)
+        (progn
+          (setq *disc-tracks* ntr *disc-end* *chd-total-frames*)
+          (loop for tr from 1 to ntr do
+            (let* ((ct (chd-track-type tr))
+                   (in-file (chd-track-pg-in-file tr))
+                   (idx0 (chd-track-lba-index0 tr))
+                   (idx1 (chd-track-lba-start tr)))
+              (declare (type u8 ct in-file) (type u32 idx0 idx1))
+              (setf (aref *disc-file* tr) h
+                    (aref *disc-index0* tr) idx0
+                    (aref *disc-start* tr) idx1
+                    (aref *disc-file-base* tr) (if (= in-file 1) idx0 idx1)
+                    (aref *disc-chd-frame* tr) (chd-track-chd-frame tr)
+                    (aref *disc-type* tr) (cond ((= ct +chd-tr-audio+) 2)
+                                                ((or (= ct +chd-tr-mode1-raw+) (= ct +chd-tr-mode1+)) 1)
+                                                (t 0))
+                    (aref *disc-chd-cooked* tr) (if (or (= ct +chd-tr-mode1+) (= ct +chd-tr-mode2-form1+)) 1 0)))))
+        ;; Single-track raw/ISO CHD with no CD track metadata
+        (let ((cooked (if (= *chd-unitbytes* 2048) 1 0)))
+          (declare (type u8 cooked))
+          (setq *disc-tracks* 1
+                *disc-end* (+ 150 (wrap 32 (floor *chd-logicalbytes* (max 1 *chd-unitbytes*)))))
+          (setf (aref *disc-file* 1) h
+                (aref *disc-index0* 1) 150
+                (aref *disc-start* 1) 150
+                (aref *disc-file-base* 1) 150
+                (aref *disc-chd-frame* 1) 0
+                (aref *disc-type* 1) 0
+                (aref *disc-chd-cooked* 1) cooked))))
+  (setq *disc-chd* 1)
+  0)
+
 (defun disc-open (i)
-  "open command-line argument I: a .cue, a raw .bin or a 2048-byte .iso -> 0 or an error"
+  "open command-line argument I: a .chd, a .cue, a raw .bin or a 2048-byte .iso -> 0 or an error"
   (declare (type u32 i))
   (let* ((name (stage-alloc 4096)) (len (host-arg i name 4000)))
-    (setq *disc-sector-buf* (stage-alloc raw-sector) *disc-tracks* 0 *disc-open* 0 *disc-iso* 0)
+    (setq *disc-sector-buf* (stage-alloc raw-sector) *disc-tracks* 0 *disc-open* 0 *disc-iso* 0 *disc-chd* 0)
     (when (< len 0) (return-from disc-open fmt-e-io))
     (let ((h (host-file-open name len)))
       (when (< h 0)
         (say 0 "disc: cannot open " (text name len))
         (return-from disc-open fmt-e-io))
-      (if (and (> len 4) (= (upcase8 (mem-read 8 (+ name len -1))) 69)        ; ".cue"
-               (= (upcase8 (mem-read 8 (+ name len -2))) 85)
-               (= (upcase8 (mem-read 8 (+ name len -3))) 67)
-               (= (mem-read 8 (+ name len -4)) 46))
-          (let* ((size (min 65536 (max 0 (host-file-size h)))) (cue (stage-alloc (+ size 1)))
-                 (dlen len))
-            (declare (type u32 dlen))
-            (host-file-read h 0 cue size)
-            (host-file-close h)
-            (loop while (and (> dlen 0) (/= (mem-read 8 (+ name dlen -1)) 47)) do (setq dlen (- dlen 1)))
-            (let ((r (disc-parse-cue cue size name dlen)))
-              (unless (= r 0) (return-from disc-open r))))
-          ;; one raw track, or an ISO: 2048-byte sectors when the volume
-          ;; descriptor is at 16 * 2048
-          (let ((size (max 0 (host-file-size h))))
-            (host-file-read h (* 16 2048) *disc-sector-buf* 8)
-            (setq *disc-iso* (if (and (= (mem-read 8 *disc-sector-buf*) 1)
-                                      (= (mem-read 8 (+ *disc-sector-buf* 1)) 67))        ; "\1CD001"
-                                 1 0)
-                  *disc-tracks* 1)
-            (setf (aref *disc-file* 1) h (aref *disc-start* 1) 150 (aref *disc-index0* 1) 150
-                  (aref *disc-file-base* 1) 150 (aref *disc-type* 1) 0)
-            (setq *disc-end* (+ 150 (floor size (if (= *disc-iso* 1) 2048 raw-sector)))))))
+      (cond
+        ((chd-probe-handle h)
+         (let ((r (disc-open-chd h)))
+           (unless (= r 0) (return-from disc-open r))))
+        ((and (> len 4) (= (upcase8 (mem-read 8 (+ name len -1))) 69)        ; ".cue"
+              (= (upcase8 (mem-read 8 (+ name len -2))) 85)
+              (= (upcase8 (mem-read 8 (+ name len -3))) 67)
+              (= (mem-read 8 (+ name len -4)) 46))
+         (let* ((size (min 65536 (max 0 (host-file-size h)))) (cue (stage-alloc (+ size 1)))
+                (dlen len))
+           (declare (type u32 dlen))
+           (host-file-read h 0 cue size)
+           (host-file-close h)
+           (loop while (and (> dlen 0) (/= (mem-read 8 (+ name dlen -1)) 47)) do (setq dlen (- dlen 1)))
+           (let ((r (disc-parse-cue cue size name dlen)))
+             (unless (= r 0) (return-from disc-open r)))))
+        (t
+         ;; one raw track, or an ISO: 2048-byte sectors when the volume
+         ;; descriptor is at 16 * 2048
+         (let ((size (max 0 (host-file-size h))))
+           (host-file-read h (* 16 2048) *disc-sector-buf* 8)
+           (setq *disc-iso* (if (and (= (mem-read 8 *disc-sector-buf*) 1)
+                                     (= (mem-read 8 (+ *disc-sector-buf* 1)) 67))        ; "\1CD001"
+                                1 0)
+                 *disc-tracks* 1)
+           (setf (aref *disc-file* 1) h (aref *disc-start* 1) 150 (aref *disc-index0* 1) 150
+                 (aref *disc-file-base* 1) 150 (aref *disc-type* 1) 0)
+           (setq *disc-end* (+ 150 (floor size (if (= *disc-iso* 1) 2048 raw-sector))))))))
     (setq *disc-open* 1)
     0))
 
@@ -190,6 +238,20 @@
   (declare (type u32 v))
   (+ (* 16 (floor (mod v 100) 10)) (mod v 10)))
 
+(defun disc-make-raw-header (lba ea mode)
+  "Write the 12-byte sync, 4-byte BCD MSF+MODE header and Mode 2 Form 1 subheader at EA."
+  (declare (type u32 lba ea) (type u8 mode))
+  (guest-zero ea 24)
+  (dotimes (k 10) (mem-write 8 (+ ea 1 k) #xFF))
+  (mem-write 8 (+ ea 12) (bcd (floor lba 4500)))
+  (mem-write 8 (+ ea 13) (bcd (mod (floor lba 75) 60)))
+  (mem-write 8 (+ ea 14) (bcd (mod lba 75)))
+  (mem-write 8 (+ ea 15) mode)
+  (when (= mode 2)
+    (mem-write 8 (+ ea 18) 8)
+    (mem-write 8 (+ ea 22) 8))
+  nil)
+
 (defun disc-read-sector (lba ea)
   "absolute sector LBA, 2352 raw bytes, to guest EA -> its track, 0 when
    none holds it (the bytes are then zero)"
@@ -197,20 +259,42 @@
   (let ((tr (disc-track-of lba)))
     (if (or (= tr 0) (>= lba *disc-end*) (< (aref *disc-file* tr) 0))
         (progn (guest-zero ea raw-sector) 0)
-        (let ((h (aref *disc-file* tr)) (rel (- lba (aref *disc-file-base* tr))))
-          (if (= *disc-iso* 1)
-              ;; an ISO's sector made raw: sync, header (Mode 2), subheader of Form 1, data
-              (progn
-                (guest-zero ea 24)
-                (dotimes (k 10) (mem-write 8 (+ ea 1 k) #xFF))
-                (mem-write 8 (+ ea 12) (bcd (floor lba 4500)))
-                (mem-write 8 (+ ea 13) (bcd (mod (floor lba 75) 60)))
-                (mem-write 8 (+ ea 14) (bcd (mod lba 75)))
-                (mem-write 8 (+ ea 15) 2)
-                (mem-write 8 (+ ea 18) 8) (mem-write 8 (+ ea 22) 8)
-                (host-file-read h (* rel 2048) (+ ea 24) 2048))
-              (host-file-read h (* rel raw-sector) ea raw-sector))
-          tr))))
+        (cond
+          ((= *disc-chd* 1)
+           (if (< lba (aref *disc-file-base* tr))
+               (progn (guest-zero ea raw-sector) tr)
+               (let ((frame (+ (aref *disc-chd-frame* tr) (- lba (aref *disc-file-base* tr)))))
+                 (declare (type u32 frame))
+                 (if (= (aref *disc-chd-cooked* tr) 1)
+                     (let ((mode (if (= (aref *disc-type* tr) 1) 1 2))
+                           (skip (if (= (aref *disc-type* tr) 1) 16 24)))
+                       (declare (type u8 mode) (type u32 skip))
+                       (disc-make-raw-header lba ea mode)
+                       (when (< (chd-read-bytes (* (the u64 frame) *chd-unitbytes*) (+ ea skip) 2048) 0)
+                         (guest-zero (+ ea skip) 2048)))
+                     (progn
+                       (when (< (chd-read-cd-frame frame ea) 0)
+                         (guest-zero ea raw-sector))
+                       ;; MAME CHD stores CD-DA audio tracks as big-endian 16-bit PCM;
+                       ;; PS1 CD-ROM / SPU expects standard little-endian CD-DA samples.
+                       (when (= (aref *disc-type* tr) 2)
+                         (dotimes (k 1176)
+                           (let* ((p (+ ea (* k 2)))
+                                  (hi (mem-read 8 p))
+                                  (lo (mem-read 8 (+ p 1))))
+                             (declare (type u32 p) (type u8 hi lo))
+                             (mem-write 8 p lo)
+                             (mem-write 8 (+ p 1) hi))))))
+                 tr)))
+          (t
+           (let ((h (aref *disc-file* tr)) (rel (- lba (aref *disc-file-base* tr))))
+             (if (= *disc-iso* 1)
+                 ;; an ISO's sector made raw: sync, header (Mode 2), subheader of Form 1, data
+                 (progn
+                   (disc-make-raw-header lba ea 2)
+                   (host-file-read h (* (the u64 rel) 2048) (+ ea 24) 2048))
+                 (host-file-read h (* (the u64 rel) raw-sector) ea raw-sector))
+             tr))))))
 
 (defun disc-read-user (lba ea)
   "the 2048 user bytes of data sector LBA (absolute) to EA: from byte 24

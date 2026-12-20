@@ -38,7 +38,7 @@
 (declaim (type u64 *opt-cd-read-speed*))
 (defparameter *opt-cd-read-speed* 0)    ; the index of --cd-read-speed's word: 0 the console's
 
-(define-machine-options "IMAGE: a disc image (.cue with its .bin tracks, .bin, .iso), or a PS-X EXE with --exe"
+(define-machine-options "IMAGE: a disc image (.chd, .cue with its .bin tracks, .bin, .iso), or a PS-X EXE with --exe"
   (:flag "--exe" *opt-exe* "IMAGE is a PS-X EXE, side-loaded")
   ;; needed in lle: the hardware is modelled, and the R3000A starts at its reset vector BFC00000h, in the BIOS
   ;; ROM ([PSXSPX], "Memory Map"); hle answers the BIOS's calls itself (sys/ps1/bios)

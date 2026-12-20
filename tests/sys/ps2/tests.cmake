@@ -96,6 +96,8 @@ xspe_eval_test(ps2_usb ${ps2_files} ${ps2_t}/usb.lisp)
 xspe_eval_test(ps2_ilink ${ps2_files} ${ps2_t}/ilink.lisp)
 # dmacman, vblank, thfpool, modload, secrman, timrman, cdvdman and ioman, called as imports
 xspe_eval_test(ps2_iopk2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopk2.lisp)
+# PS2 disc loader over DVD CHD v5 (zlib) and CD CHD v5 (cdzl Mode 2 Form 1)
+xspe_eval_test(ps2_chd ${ps2_files} ${ps2_t}/chd.lisp)
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)

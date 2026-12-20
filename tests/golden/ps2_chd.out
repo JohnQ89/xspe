@@ -1,0 +1,19 @@
+chd: v5, 21 hunks of 2048 bytes, unit 2048
+load: disc, 21 sectors of 2048 bytes
+load: BOOT2 cdrom0:\MAIN.ELF;1
+elf: segment 00100000 file 00000004 memory 00000004
+elf: entry 00100000 gp 00000000
+ok ps2 boot dvd chd
+ok ps2 dvd disc type
+ok ps2 dvd elf entry
+ok ps2 dvd elf code in EE RAM
+chd: v5, 21 hunks of 2448 bytes, 1 CD tracks
+load: disc, 21 sectors of 2352 bytes
+load: BOOT2 cdrom0:\MAIN.ELF;1
+elf: segment 00100100 file 00000004 memory 00000004
+elf: entry 00100100 gp 00000000
+ok ps2 boot cd chd
+ok ps2 cd disc type
+ok ps2 cd elf entry
+ok ps2 cd elf code in EE RAM
+[exit 0]

@@ -24,9 +24,41 @@
   (and (= (host-file-read h (+ (* 16 raw) skip) *ldr-buf* 8) 8)
        (= (mem-read 8 *ldr-buf*) 1) (bytes= (+ *ldr-buf* 1) "CD001")))
 
-(defun disc-open (h)
-  "take the host file H as the disc -> 0, or an error when it is not an image"
+(defun disc-probe-chd (stride skip)
+  "is there a primary volume descriptor at sector 16 of the open CHD with STRIDE-byte sectors, data at SKIP"
+  (declare (type (unsigned-byte 32) stride skip))
+  (and (= (chd-read-bytes (+ (* (the u64 16) stride) skip) *ldr-buf* 8) 0)
+       (= (mem-read 8 *ldr-buf*) 1) (bytes= (+ *ldr-buf* 1) "CD001")))
+
+(defun disc-open-chd (h)
+  "open a PS2 CD or DVD MAME CHD image on host file H -> 0 or an error"
   (declare (type s32 h))
+  (let ((r (chd-open-handle h)))
+    (unless (= r 0) (return-from disc-open-chd r)))
+  (cond
+    ((and (= *chd-is-cd* 0) (= *chd-unitbytes* 2048) (disc-probe-chd 2048 0))
+     (setq *disc-type* #x14)
+     (iso-attach-chd h (wrap 32 (floor *chd-logicalbytes* 2048)) 2048 0))
+    ((disc-probe-chd +chd-cd-frame+ 24)
+     (setq *disc-type* #x12)
+     (iso-attach-chd h (wrap 32 (floor *chd-logicalbytes* +chd-cd-frame+)) +chd-cd-frame+ 24))
+    ((disc-probe-chd +chd-cd-frame+ 16)
+     (setq *disc-type* #x12)
+     (iso-attach-chd h (wrap 32 (floor *chd-logicalbytes* +chd-cd-frame+)) +chd-cd-frame+ 16))
+    ((disc-probe-chd +chd-cd-frame+ 0)
+     (setq *disc-type* #x12)
+     (iso-attach-chd h (wrap 32 (floor *chd-logicalbytes* +chd-cd-frame+)) +chd-cd-frame+ 0))
+    ((disc-probe-chd 2048 0)
+     (setq *disc-type* #x14)
+     (iso-attach-chd h (wrap 32 (floor *chd-logicalbytes* 2048)) 2048 0))
+    (t (return-from disc-open-chd fmt-e-format)))
+  (iso-read-volume))
+
+(defun disc-open (h)
+  "take the host file H as the disc (.chd, .iso or raw .bin) -> 0, or an error when it is not an image"
+  (declare (type s32 h))
+  (when (chd-probe-handle h)
+    (return-from disc-open (disc-open-chd h)))
   (cond ((disc-probe h 2048 0) (setq *iso-raw-size* 2048 *iso-raw-skip* 0 *disc-type* #x14))
         ((disc-probe h 2352 24) (setq *iso-raw-size* 2352 *iso-raw-skip* 24 *disc-type* #x12))
         ((disc-probe h 2352 16) (setq *iso-raw-size* 2352 *iso-raw-skip* 16 *disc-type* #x12))

@@ -1,0 +1,14 @@
+chd: v5, 21 hunks of 2448 bytes, 2 CD tracks
+ok ps1 disc-open chd
+ok ps1 chd tracks
+ok ps1 tr1 start
+ok ps1 tr1 type mode2
+ok ps1 tr2 start
+ok ps1 tr2 type audio
+ok ps1 disc end
+ok ps1 disc-root
+ok ps1 lookup SYSTEM.CNF
+ok ps1 SYSTEM.CNF content
+ok ps1 read track 2 audio
+ok ps1 audio swapped to LE
+[exit 0]
