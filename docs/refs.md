@@ -91,6 +91,7 @@
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [Transmeta Crusoe VLIW (src/isa/crusoe)](#transmeta-crusoe-vliw-srcisacrusoe)
+  * [AMD Zen RISC86 microcode (src/isa/risc86)](#amd-zen-risc86-microcode-srcisarisc86)
   * [National Semiconductor CompactRISC CRX (src/isa/crx)](#national-semiconductor-compactrisc-crx-srcisacrx)
   * [STMicroelectronics STM8 (src/isa/stm8)](#stmicroelectronics-stm8-srcisastm8)
   * [Microchip PIC 14-bit (src/isa/pic)](#microchip-pic-14-bit-srcisapic)
@@ -6026,6 +6027,37 @@ documents, read for facts.
 - **[US6031992A]** Transmeta Corporation. *Microprocessor with shadow register
   file* (`https://patents.google.com/patent/US6031992A`). Working and shadow
   register file commit and fault rollback (`src/isa/crusoe/state.lisp`).
+
+### AMD Zen RISC86 microcode (src/isa/risc86)
+
+- **[ZENTOOL]** Ormandy, Tavis / Google Security Research. *EntrySign: zentool
+  — AMD Zen Microcode Manipulation Utility*
+  (`https://github.com/google/security-research/tree/master/pocs/cpus/entrysign/zentool`,
+  commit `fef74252eb17c19f61db91600d5901d57872b126`, Apache-2.0 License,
+  Copyright 2025 Google LLC). Reverse-engineered AMD Zen 1–4 RISC86 internal
+  microcode ISA (`ucode.h`, `risc86.h`, `risc86.c`, `parse.c`, `disas.c`,
+  `docs/intro.md`, `docs/reference.md`, `docs/status.md`, `test/regop.sh`,
+  `test/stop.sh`, `test/expected_output.txt`): 64-bit little-endian micro-ops
+  in 4-op OpQuads + 32-bit `seqword_t`, 32 micro-registers (`reg0..reg15`
+  environment substitutions, `reg16..reg31` `rax..r15`), 28 RegOps, segmented
+  `LdStOp` (`ls`/`ms`/`ps`/`vs`), `BrOp` (`jmp`), `SpecOp` (`nop`), and
+  RFLAGS/EFLAGS `.ss` synchronisation (`src/isa/risc86`, `tests/isa/risc86`).
+- **[AOHPM]** Shriver, Bruce & Smith, Bennett. *The Anatomy of a
+  High-Performance Microprocessor: A Systems Perspective* (IEEE Computer Society
+  Press, 1998, ISBN 0-8186-8400-3). AMD K6/RISC86 microarchitecture reference:
+  OpQuad organisation, OpType/OpClass Table 3.4 (p. 199), RUX/RUY register units,
+  and environment register substitutions (Ch. 2 Fig. 2.10, Ch. 3)
+  (`src/isa/risc86/state.lisp`, `src/isa/risc86/ldst.lisp`).
+- **[BOCHUM-UCODE]** Koppe, Philipp, Kollenda, Benjamin, Fyrbiak, Marc,
+  Kison, Christian, Gawlik, Robert, Paar, Christof & Holz, Thorsten. *Reverse
+  Engineering x86 Processor Microcode* (26th USENIX Security Symposium, 2017).
+  Pre-Zen AMD K8/K10 RISC86 microcode patch format, OpQuad sequencing and
+  match-register architecture (`src/isa/risc86/state.lisp`).
+- **[US6336178B1]** Advanced Micro Devices, Inc. *Microprocessor having
+  selectable segment registers in load/store micro-operations*
+  (`https://patents.google.com/patent/US6336178B1`). 4-bit segment register
+  encoding basis cited in `[ZENTOOL]` `risc86.c` (`src/isa/risc86/state.lisp`,
+  `src/isa/risc86/dis.lisp`).
 
 ### National Semiconductor CompactRISC CRX (src/isa/crx)
 

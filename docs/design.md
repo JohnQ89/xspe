@@ -485,6 +485,11 @@ src/isa/crusoe    Transmeta Crusoe 32-bit little-endian VLIW (tm5900, tm5800, tm
                   64/128-bit molecules, 64 working+shadow GPRs, 4x64 Special Registers,
                   gated store buffer (#b/#nb), hardware-verified and UNVERIFIED CMS ops
                   ([BF-INSIDE])
+src/isa/risc86    AMD Zen RISC86 internal microcode ISA (zen1, zen2, zen3, zen4):
+                  64-bit little-endian micro-ops in 4-op OpQuads + 32-bit sequence word,
+                  32 x 64-bit micro-registers (r0..r15 env/temp, r16..r31 rax..r15),
+                  RFLAGS/EFLAGS .ss sync, 28 RegOps, segmented LdStOps (ls/ms/ps/vs),
+                  BrOp/SpecOp ([ZENTOOL], [AOHPM], [BOCHUM-UCODE], [US6336178B1])
 src/isa/crx       National Semiconductor CompactRISC CRX 32-bit little-endian RISC (crx):
                   16/32/48-bit variable-length encodings, 16 GPRs + banked user regs,
                   64-bit MAC (hi:lo), PSR flags (Z/L/N/C/F), DSP/bit/push-pop ops ([BINUTILS])
