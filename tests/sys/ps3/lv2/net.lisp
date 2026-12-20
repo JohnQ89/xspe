@@ -16,6 +16,8 @@
   (check "h_errno's NID" (hexs (nid "_sys_net_h_errno_loc")) "C9157D30")
   (call cpu net (nid "_sys_net_h_errno_loc"))
   (check "h_errno before errno" (hexs (aref (ppu-gpr cpu) 3)) "2E010028")
+  (call cpu net (nid "sys_net_free_thread_context") 1 0)
+  (check "net free thread context" (r3 cpu) cell_ok)
   (call cpu net (nid "sys_net_finalize_network"))
   (check "net finalize" (r3 cpu) cell_ok)
   ;; cellNetCtl

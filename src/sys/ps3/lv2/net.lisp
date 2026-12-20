@@ -51,6 +51,10 @@
   (setq *net-init* 0)
   cell_ok)
 
+(defhle "sys_net" "sys_net_free_thread_context" ((tid u64) (flags s32))
+  (declare (ignore tid flags))
+  cell_ok)
+
 (defhle "sys_net" "_sys_net_errno_loc" ()
   (:returns u32)
   (wrap 32 (+ (- (hle-gpr cpu 13) tls-system-area tls-r13-bias) #x2C)))
