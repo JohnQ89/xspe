@@ -55,19 +55,16 @@
   (compare "mips (mipsx86m), the R3000A, a direct stack" (hand-x86 :stack-host t :keys keys)
            (regmap-derive :x86-64 :stack-host "RBP" :keys keys))
   (compare "rsp (n64x86m)" (hand-x86 :keys keys) (regmap-derive :x86-64 :keys keys)))
-(let ((keys '((:pc-bits 32))))
+(let ((keys '((:pc-bits 32) (:vec-files vf)))
+      (pin '((:gpr-alias (r13 r14 r15 r11) "r12 holds a VU1 block's first cycle (rec-sched-frame-begin)"))))
   (compare "vu1 (ps2x86m), derived alone" (hand-x86 :aliases nil :keys keys) (regmap-derive :x86-64 :keys keys))
-  (compare "vu1 (ps2x86m), its pin" (hand-x86 :aliases nil :keys keys)
-           (regmap-derive :x86-64 :keys keys
-                          :pins '((:gpr-alias () "the VU1 glue holds no VI register in a host register"))))
+  (compare "vu1 (ps2x86m), its pin" (hand-x86 :aliases '(r13 r14 r15 r11) :keys keys)
+           (regmap-derive :x86-64 :keys keys :pins pin))
   ;; where the machine's stack is direct, the VU1's map keeps the host's frame pointer out of its scratch (the
   ;; R5900's map holds the guest's stack pointer there) but gives it no role
   (compare "vu1 (ps2x86m), its pin, a direct stack"
-           (remove :stack-host (hand-x86 :aliases nil :stack-host t :keys keys) :key #'car)
-           (remove :stack-host
-                   (regmap-derive :x86-64 :keys keys :stack-host "RBP"
-                                  :pins '((:gpr-alias () "the VU1 glue holds no VI register in a host register")))
-                   :key #'car)))
+           (remove :stack-host (hand-x86 :aliases '(r13 r14 r15 r11) :stack-host t :keys keys) :key #'car)
+           (remove :stack-host (regmap-derive :x86-64 :keys keys :stack-host "RBP" :pins pin) :key #'car)))
 (compare "cbc (cbcx86m)" (hand-x86) (regmap-derive :x86-64))
 (compare "a64 (a64x86m)" (hand-x86) (regmap-derive :x86-64))
 (let ((keys '((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))))

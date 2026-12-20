@@ -21,7 +21,11 @@ set(XSPE_REC_AUTO_REGMAP_a32x86
     ":key :a32 :pins ((:vec-scratch (xmm0) \"the AArch32 bring-up's one vector temporary\") (:vec-alias (xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15) \"the AArch32 bring-up's vector aliases\")) :keys ((:gpr-bits 32) (:pc-bits 32) (:slot-shift 1))")
 set(XSPE_REC_MACHINE_REGMAP_n64x86 "rsp :key :rsp")
 set(XSPE_REC_MACHINE_REGMAP_n64a64 "rsp :key :rsp")
-set(XSPE_REC_MACHINE_REGMAP_ps2x86 "vu :key :vu1 :gpr-alias nil :keys ((:pc-bits 32))")
+# VU1 (src/rec/vu.lisp): its VI in the derived GPR aliases but r12, which holds a block's first cycle
+# (rec-sched-frame-begin), the callee-saved first (a call keeps them; the hottest VI takes the first); its VF
+# in vector aliases (:vec-files), as ACC, a 128-bit state slot, is
+set(XSPE_REC_MACHINE_REGMAP_ps2x86
+    "vu :key :vu1 :pins ((:gpr-alias (r13 r14 r15 r11) \"r12 holds a VU1 block's first cycle (rec-sched-frame-begin)\")) :keys ((:pc-bits 32) (:vec-files vf))")
 function(xspe_rec_pairs out recdir host cpu)
     set(pairs)
     foreach(guest ${ARGN})

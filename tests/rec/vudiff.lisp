@@ -233,6 +233,10 @@
   (host-write-udec *vu-rec-stepped*) (host-write-string "; uppers as their plans ")
   (host-write-udec *vu-rec-native-made*) (host-write-string ", lowers as theirs ")
   (host-write-udec *vu-rec-lower-native-made*) (host-newline)
+  ;; the blocks' registers held in host registers (vu.lisp), and the calls left with aliases around them
+  (host-write-string "held: VI ") (host-write-udec *vu-rec-held-vi*)
+  (host-write-string ", VF and ACC ") (host-write-udec *vu-rec-held-vec*)
+  (host-write-string "; calls synced ") (host-write-udec *vu-rec-syncs*) (host-newline)
   (setq *lock* 1)
   (dotimes (k +nprogs+) (put-program k) (run-one k))
   (host-write-string "lockstep: blocks checked ") (host-write-udec *vu-rec-checked*)

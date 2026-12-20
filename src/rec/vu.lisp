@@ -137,6 +137,25 @@
 
 (define-vu-rec-upper-q)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vu-rec-vi-p (insn)
+    "does INSN's semantics read or write a VI (micro.lisp's VI, SET-VI, VIB, SET-VIB)?"
+    (vu-rec-lower-names-p insn (lambda (n) (member n '("VI" "SET-VI" "VIB" "SET-VIB") :test #'string=)))))
+
+(defmacro define-vu-rec-vi-facts ()
+  (flet ((table (isa var doc)
+           (let ((insns (isa-insn-list isa)))
+             `((declaim (type (simple-array u8 (,(length insns))) ,var))
+               (defparameter ,var
+                 (make-array ,(length insns) :element-type '(unsigned-byte 8)
+                             :initial-contents ',(mapcar (lambda (i) (if (vu-rec-vi-p i) 1 0)) insns))
+                 ,doc)))))
+    `(progn
+       ,@(table 'isa.vu::vu-upper '*vu-rec-upper-vi* "1 for each upper instruction that reads or writes a VI (none)")
+       ,@(table 'isa.vu::vu-lower '*vu-rec-lower-vi* "1 for each lower instruction that reads or writes a VI"))))
+
+(define-vu-rec-vi-facts)
+
 (defmacro define-vu-rec-lower-facts ()
   (let ((insns (isa-insn-list 'isa.vu::vu-lower)))
     `(progn
@@ -464,19 +483,178 @@
                         (logior (aref *vu-rec-lanes* (ash i -6)) (ash 1 (logand i 63))))))))))))
   nil)
 
-(declaim (type u64 *vu-rec-native-made* *vu-rec-lower-native-made*))
+;;; ---- the block's registers in host registers --------------------------------------------------------------
+;;; The fast way holds the hot VI in the map's GPR aliases (emit.lisp's, REC-CHOOSE-HOT) and the hot VF and ACC in
+;;; vector aliases (vec.lisp's 128-bit state slots: the map's :vec-files names VF, ACC is a slot), as a block of
+;;; the other guests does: its plans read and write them there (gen.lisp's REC-GPR-IN, REC-VSLOT-IN ...). They are
+;;; loaded past the entry's checks (the slow way reads the state), stored before each exit, and around each call
+;;; that is left (a bare entry): before it the state gets what the call may read, after it the aliases what the
+;;; call may have written or the call clobbered. The ABI keeps the callee-saved GPR aliases across a call, so a
+;;; call of an instruction that touches no VI (an upper's, *VU-REC-UPPER-VI*) leaves those as they are; it
+;;; clobbers every vector register and the caller-saved GPR alias. The frame saves the callee-saved aliases the
+;;; block gives out (REC-SCHED-FRAME-BEGIN). The upper's destination kept for the lower (the header) is copied in
+;;; the state, so that VF stays there for the block (REC-VSLOT-BAN).
+;;;
+;;; A register's alias saves a state access at each use and costs one at each stretch between calls it is used
+;;; in (a load, a store): the first pass counts both (VU-REC-COUNT) and leaves the hot choice the uses less the
+;;; stretches, plus 1 (REC-CHOOSE-HOT takes two at least).
+
+(declaim (type u64 *vu-rec-native-made* *vu-rec-lower-native-made* *vu-rec-held-vi* *vu-rec-held-vec* *vu-rec-syncs*)
+         (type u32 *vu-rec-kept* *vu-rec-gseg* *vu-rec-vseg*)
+         (type (simple-array u8 (16)) *vu-rec-uses0* *vu-rec-gsegs*)
+         (type (simple-array u32 (16)) *vu-rec-glast*)
+         (type (simple-array u8 (8)) *vu-rec-vuses0* *vu-rec-vsegs*)
+         (type (simple-array u32 (8)) *vu-rec-vlast*))
 (defparameter *vu-rec-native-made* 0 "uppers translated to their plans")
 (defparameter *vu-rec-lower-native-made* 0 "lowers translated to their plans")
+(defparameter *vu-rec-held-vi* 0 "VI held in host registers, over the blocks made")
+(defparameter *vu-rec-held-vec* 0 "VF and ACC held in host vector registers, over the blocks made")
+(defparameter *vu-rec-syncs* 0 "calls of a bare entry with aliases stored or loaded around them")
+(defparameter *vu-rec-kept* 0 "the block's GPR aliases a call keeps (REC-ALIASES-SAVED)")
+(defparameter *vu-rec-gseg* 0 "the first pass: the stretches between calls that touch a VI")
+(defparameter *vu-rec-vseg* 0 "the first pass: the stretches between calls")
+(defparameter *vu-rec-uses0* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *vu-rec-gsegs* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "each VI's stretches it is used in")
+(defparameter *vu-rec-glast* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *vu-rec-vuses0* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *vu-rec-vsegs* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+  "each 128-bit state slot's stretches it is used in")
+(defparameter *vu-rec-vlast* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 
-(defun vu-rec-emit-insn (lower word pc rem total entry)
+(defun vu-rec-plan-p (lower word)
+  "does the upper (LOWER 0) or lower (LOWER 1) WORD have a plan whose guards hold?"
+  (declare (type u8 lower) (type u32 word))
+  (if (= lower 1) (vu-rec-lower-native-p word) (vu-rec-native-p word)))
+
+(defun vu-rec-count-insn (lower word vi)
+  "the first pass of the upper (LOWER 0) or lower (LOWER 1) WORD, VI 1 when it touches a VI: its plan's registers
+   counted with the stretch each is used in, or its call a stretch's end"
+  (declare (type u8 lower vi) (type u32 word))
+  (if (vu-rec-plan-p lower word)
+      (let ((nv *rec-vslot-n*))
+        (declare (type u8 nv))
+        (dotimes (g 16) (setf (aref *vu-rec-uses0* g) (aref *rec-uses* g)))
+        (dotimes (k 8) (setf (aref *vu-rec-vuses0* k) (if (< k nv) (aref *rec-vslot-uses* k) 0)))
+        (if (= lower 1) (vu-rec-lower-native word nil) (vu-rec-native word nil))
+        (dotimes (g 16)
+          (when (and (/= (aref *rec-uses* g) (aref *vu-rec-uses0* g)) (/= (aref *vu-rec-glast* g) *vu-rec-gseg*))
+            (setf (aref *vu-rec-glast* g) *vu-rec-gseg* (aref *vu-rec-gsegs* g) (min 255 (+ (aref *vu-rec-gsegs* g) 1)))))
+        (dotimes (k *rec-vslot-n*)
+          (when (and (/= (aref *rec-vslot-uses* k) (aref *vu-rec-vuses0* k)) (/= (aref *vu-rec-vlast* k) *vu-rec-vseg*))
+            (setf (aref *vu-rec-vlast* k) *vu-rec-vseg* (aref *vu-rec-vsegs* k) (min 255 (+ (aref *vu-rec-vsegs* k) 1))))))
+      (progn (setq *vu-rec-vseg* (+ *vu-rec-vseg* 1))
+             (when (= vi 1) (setq *vu-rec-gseg* (+ *vu-rec-gseg* 1)))))
+  nil)
+
+(defun vu-rec-worth (uses segs)
+  "the hot choice's count of a register used USES times in SEGS stretches (the section's header)"
+  (declare (type u8 uses segs))
+  (if (> uses segs) (min 255 (+ 1 (- uses segs))) 0))
+
+(defun vu-rec-count (n)
+  "the first pass over the block's N pairs: the registers their plans use, the temporaries they take, the VF the
+   frame copies kept in the state; then the hot registers chosen (REC-CHOOSE-HOT)"
+  (declare (type u32 n))
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
+  (dotimes (g 16) (setf (aref *vu-rec-gsegs* g) 0 (aref *vu-rec-glast* g) 0))
+  (dotimes (k 8) (setf (aref *vu-rec-vsegs* k) 0 (aref *vu-rec-vlast* k) 0))
+  (setq *rec-temps-max* 0 *rec-counting* 1 *vu-rec-gseg* 1 *vu-rec-vseg* 1)
+  (rec-vbegin-block)
+  (dotimes (j n)
+    (let* ((w (aref *vu-rec-w* j)) (s (aref *vu-rec-s* j)) (upper (ldb (byte 32 32) w)) (lower (ldb (byte 32 0) w))
+           (ui (isa.vu::vu-decode-upper upper)) (li (vu-rec-lower-index w)))
+      (declare (type u64 w s) (type u32 upper lower) (type (signed-byte 32) ui li))
+      (when (logbitp 63 s) (rec-vslot-ban (+ (vu-off vf) (* 16 (ldb (byte 5 56) s)))))
+      (unless (< ui 0) (vu-rec-count-insn 0 upper (aref *vu-rec-upper-vi* ui)))
+      (when (and (>= li 0) (not (logbitp 63 w))) (vu-rec-count-insn 1 lower (aref *vu-rec-lower-vi* li)))))
+  (dotimes (g 16) (setf (aref *rec-uses* g) (vu-rec-worth (aref *rec-uses* g) (aref *vu-rec-gsegs* g))))
+  (dotimes (k *rec-vslot-n*)
+    (setf (aref *rec-vslot-uses* k) (vu-rec-worth (aref *rec-vslot-uses* k) (aref *vu-rec-vsegs* k))))
+  (setq *rec-counting* 0)
+  (rec-choose-hot)
+  (setq *rec-dirty* 0 *rec-vdirty* 0 *vu-rec-kept* (rec-aliases-saved))
+  (dotimes (g 16) (unless (= (aref *rec-alias* g) +no-reg+) (setq *vu-rec-held-vi* (wrap 64 (+ *vu-rec-held-vi* 1)))))
+  (setq *vu-rec-held-vec* (wrap 64 (+ *vu-rec-held-vec* *rec-valias-n*)))
+  nil)
+
+(defun vu-rec-aliases-p ()
+  "does the block hold a register in a host register?"
+  (or (/= *rec-valias-n* 0) (let ((a nil)) (dotimes (g 16) (unless (= (aref *rec-alias* g) +no-reg+) (setq a t))) a)))
+
+(defun vu-rec-store-gprs (all)
+  "store the GPR aliases written since they were loaded: ALL 1 every one, else the ones a call clobbers; those
+   stored are clean"
+  (declare (type u8 all))
+  (dotimes (g 16)
+    (let ((a (aref *rec-alias* g)))
+      (declare (type u8 a))
+      (when (and (/= a +no-reg+) (or (= all 1) (not (logbitp a *vu-rec-kept*))))
+        (let ((bit (ash 1 (rec-alias-slot a))))
+          (declare (type u64 bit))
+          (when (/= (logand *rec-dirty* bit) 0)
+            (rec-store-gpr g a)
+            (setq *rec-dirty* (logand *rec-dirty* (lognot bit))))))))
+  nil)
+
+(defun vu-rec-load-gprs (all)
+  "load the GPR aliases from the state: ALL 1 every one, else the ones a call clobbers"
+  (declare (type u8 all))
+  (dotimes (g 16)
+    (let ((a (aref *rec-alias* g)))
+      (declare (type u8 a))
+      (when (and (/= a +no-reg+) (or (= all 1) (not (logbitp a *vu-rec-kept*))))
+        (rec-load-gpr a g))))
+  nil)
+
+(defun vu-rec-sync-out ()
+  "before an exit: every alias written into the state, the code after the exit's test still holding them
+   written (their dirty bits kept)"
+  (when (vu-rec-aliases-p)
+    (let ((d *rec-dirty*) (vd *rec-vdirty*))
+      (declare (type u64 d) (type u32 vd))
+      (rec-mov (rec-reg :context) (rec-sched-state-reg))
+      (vu-rec-store-gprs 1)
+      (rec-vflush-dirty)
+      (setq *rec-dirty* d *rec-vdirty* vd)))
+  nil)
+
+(defun vu-rec-call-around (entry word vi)
+  "the call of the bare entry ENTRY with WORD, the block's aliases around it (the section's header): VI 1 when
+   the instruction touches a VI"
+  (declare (type u64 entry) (type u32 word) (type u8 vi))
+  (let ((sync (vu-rec-aliases-p)))
+    (when sync
+      (setq *vu-rec-syncs* (wrap 64 (+ *vu-rec-syncs* 1)))
+      (rec-mov (rec-reg :context) (rec-sched-state-reg))
+      (vu-rec-store-gprs vi)
+      (rec-vflush-dirty))
+    (rec-sched-call2 entry word 0)
+    (when sync
+      (rec-mov (rec-reg :context) (rec-sched-state-reg))
+      (vu-rec-load-gprs vi)
+      (rec-vload-hot)))
+  nil)
+
+(defun vu-rec-exit (k)
+  "leave the fast way with K pairs run, its aliases stored"
+  (declare (type u32 k))
+  (vu-rec-sync-out)
+  (rec-sched-exit k)
+  nil)
+
+(defun vu-rec-emit-insn (lower word pc rem total entry vi)
   "the upper (LOWER 0) or lower (LOWER 1) instruction WORD at PC: its plan (isel's, VU-REC-NATIVE or
    VU-REC-LOWER-NATIVE) where one's guards hold and the block's code buffer and pool have room for what it and
-   the remaining REM fast / TOTAL slow pairs may add, else a call of its bare entry ENTRY (0: it has none). The
-   plan reads the state from the context register: rbx's, which the plan's scratch registers may hold (as rbp,
-   which the block's entry keeps), and which it has back from there after"
-  (declare (type u8 lower) (type u32 word pc rem total) (type u64 entry))
-  (if (and (if (= lower 1) (vu-rec-lower-native-p word) (vu-rec-native-p word))
+   the remaining REM fast / TOTAL slow pairs may add, else a call of its bare entry ENTRY (0: it has none), the
+   aliases around it (VI 1: it touches a VI). The plan reads the state from the context register: rbx's, which
+   the plan's scratch registers may hold (as rbp, which the block's entry keeps), and which it has back from
+   there after"
+  (declare (type u8 lower vi) (type u32 word pc rem total) (type u64 entry))
+  (if (and (vu-rec-plan-p lower word)
            (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 384 rem) (* 128 total)
+                  ;; each pair's two calls may store and load every alias around them
+                  (* 48 rem (+ *rec-nalias* *rec-valias-n*))
                   (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
                *rec-code-limit*)
            (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
@@ -492,7 +670,7 @@
             (progn (vu-rec-native word t)
                    (setq *vu-rec-native-made* (wrap 64 (+ *vu-rec-native-made* 1)))))
         (rec-mov (rec-sched-state-reg) (rec-reg :context)))
-      (unless (= entry 0) (rec-sched-call2 entry word 0)))
+      (unless (= entry 0) (vu-rec-call-around entry word vi)))
   nil)
 
 (defun vu-rec-emit-fast-pair (j n w s pc)
@@ -535,10 +713,10 @@
       (setq *vu-rec-pc-owed* 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
     (when keep (rec-sched-copy16 0 vfd 1 0))
-    (unless (< ui 0) (vu-rec-emit-insn 0 upper pc (- n j) n (vu-rec-u-address ui)))
+    (unless (< ui 0) (vu-rec-emit-insn 0 upper pc (- n j) n (vu-rec-u-address ui) (aref *vu-rec-upper-vi* ui)))
     (when keep (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
     (cond ((logbitp 63 w) (rec-sched-store-u32 (vu-off i) lower))
-          ((>= li 0) (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li))))
+          ((>= li 0) (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li) (aref *vu-rec-lower-vi* li))))
     (when keep (rec-sched-copy16 1 16 0 vfd))
     ;; ---- VU-PAIR-RETIRE
     (when (vu-rec-hist-live-p j now n) (vu-rec-flags-to-hist now))
@@ -570,14 +748,14 @@
       ;; the pair after an E bit's ends the program
       (let ((go (rec-sched-cmp-u8-ne (vu-off running) 2)))
         (rec-sched-store-u8 (vu-off running) 0)
-        (rec-sched-exit (+ j 1))
+        (vu-rec-exit (+ j 1))
         (rec-patch-rel32 go)))
     ;; E: the next pair is the last
     (when (logbitp 62 w) (rec-sched-store-u8 (vu-off running) 2))
     ;; on to the next pair, else the block is left (the first pair's tpc: npc may not have been its pc + 8)
     (when (and first (not last))
       (let ((next (rec-sched-cmp-u32-eq (vu-off tpc) (logand (+ pc 8) +lcode-addr-mask+))))
-        (rec-sched-exit (+ j 1))
+        (vu-rec-exit (+ j 1))
         (rec-patch-rel32 next))))
   nil)
 
@@ -600,7 +778,8 @@
   (declare (type u32 inst mem pc))
   (setq *rec-dirty* 0 *rec-npc-set* 0)
   (setq *rec-chain* 0 *rec-cell-per-inst* 0 *rec-chain-guard* -1 *rec-call-hook-on* 0 *rec-call-hook* 0)
-  ;; the plans' context (VU-REC-EMIT-UPPER): VU1's, no register held across the block, an empty pool
+  ;; the plans' context (VU-REC-EMIT-INSN): VU1's, an empty pool; the registers held across the block are the
+  ;; first pass's (VU-REC-COUNT)
   (vu-rec-begin)
   (setq *rec-counting* 0 *rec-alias-scratch* 0 *rec-reserved* 0 *rec-npool* 0 *rec-nfix* 0
         *rec-valias-n* 0 *rec-valias-slots* 0 *rec-valias-mask* 0 *rec-vdirty* 0)
@@ -615,13 +794,19 @@
         (when (= last 1) (return))
         (when (vu-rec-pair-ends-p w) (setq last 1))))
     (vu-rec-schedule n)
-    (let ((entry (rec-sched-frame-begin (vu-off cycle))))
+    ;; the first pass: the hot registers (the block's registers' section)
+    (vu-rec-count n)
+    (let ((entry (rec-sched-frame-begin (vu-off cycle) *vu-rec-kept*)))
       (declare (type u32 entry))
       (vu-rec-emit-checks n)
+      ;; the hot registers, past the checks: the slow way reads the state
+      (when (vu-rec-aliases-p)
+        (rec-mov (rec-reg :context) (rec-sched-state-reg))
+        (rec-load-hot-entry))
       (setq *vu-rec-bk-owed* 0 *vu-rec-pc-owed* 0)
       (dotimes (j n)
         (vu-rec-emit-fast-pair j n (aref *vu-rec-w* j) (aref *vu-rec-s* j) (logand (+ pc (* 8 j)) +lcode-addr-mask+)))
-      (rec-sched-exit n)
+      (vu-rec-exit n)
       ;; the slow way
       (dotimes (k *vu-rec-nchecks*) (rec-patch-rel32 (aref *vu-rec-checks* k)))
       (rec-sched-call1 (entry-address vu-rec-count-slow))

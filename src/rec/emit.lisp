@@ -644,6 +644,20 @@
     (dotimes (i *rec-temps-max*) (when (= (aref *rec-scratch* i) r) (setq used t)))
     used))
 
+(defun rec-aliases-saved ()
+  "a bit for each host register the block gives a guest GPR as its alias that a called function keeps
+   (*REC-SAVED*, the ABI's callee-saved): what a block entered as a function, not through a trampoline, saves
+   itself (the scheduled frame, REC-SCHED-FRAME-BEGIN)"
+  (let ((m 0))
+    (declare (type u32 m))
+    (dotimes (g *rec-gprs-held*)
+      (let ((a (aref *rec-alias* g)))
+        (declare (type u8 a))
+        (when (/= a +no-reg+)
+          (dotimes (i (length *rec-saved*))
+            (when (= (aref *rec-saved* i) a) (setq m (logior m (ash 1 a))))))))
+    m))
+
 ;; the ahead-of-time output's state (aot.lisp, rec-aot-note below)
 (declaim (type u8 *rec-aot*) (type u32 *rec-aot-nrel*)
          (type (simple-array u32 (256)) *rec-aot-rel-pos*) (type (simple-array u64 (256)) *rec-aot-rel-addr*)
