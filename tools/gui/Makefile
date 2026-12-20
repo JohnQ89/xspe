@@ -15,6 +15,7 @@
 CC = cc
 # the compiler of the programs that run during the build (ctil0): this machine's, also when CC is a cross compiler
 HOSTCC = cc
+GUI_VER_SH = git rev-list --count HEAD -- . >/dev/null 2>&1 && printf 'r%s-%s' "$$(git rev-list --count HEAD -- .)" "$$(git log -1 --format=%h -- .)" || echo unknown
 CFLAGS = -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter
 CORE = front.o build.o cmk.o mach.o rx.o sexp.o mopts.o proc.o sync.o
 # the tools of the command line (cli.c): xmb runs them before it opens its window
@@ -52,7 +53,7 @@ front.o: front.c port.h front.h sync.h build.h cmk.h mach.h spawn.h mopts.h proc
 sync.o: sync.c port.h sync.h
 	$(CC) $(CFLAGS) `test "$(USE_LIBGIT2)" != 0 && $(PKG_CONFIG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(PKG_CONFIG) --cflags libgit2` -c sync.c
 build.o: build.c port.h build.h cmk.h mach.h proc.h
-	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -c build.c
+	$(CC) $(CFLAGS) -DGUI_SRC=\"`cd ../.. && pwd`\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\" -c build.c
 cmk.o: cmk.c port.h cmk.h rx.h proc.h
 	$(CC) $(CFLAGS) -c cmk.c
 draw.o: draw.c port.h draw.h font.h
@@ -141,14 +142,14 @@ dos: xmb.exe
 
 xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h
 	$(DJGPP) -std=c99 -O2 -w -march=i486 -I$(CTILRT) -o uidos.o -c ui.c
-	$(DJGPP) $(CFLAGS) -U__STRICT_ANSI__ -march=i486 -DXMB_FLAT=1 -o xmb.exe $(XMBDOSSRCS) uidos.o -lm
+	$(DJGPP) $(CFLAGS) -U__STRICT_ANSI__ -march=i486 -DXMB_FLAT=1 -DGUI_VERSION=\"`$(GUI_VER_SH)`\" -o xmb.exe $(XMBDOSSRCS) uidos.o -lm
 
 # Windows: one code path for each system, chosen when it is compiled (proc.c, wwin.c, win/winport.c); win/ holds
 # the POSIX headers that Windows' C library has not
 WINCC = x86_64-w64-mingw32-gcc
 WINPKG = x86_64-w64-mingw32-pkg-config
 WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c
-WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\"
+WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
 
 win-xmb: w64/xmb.exe
 

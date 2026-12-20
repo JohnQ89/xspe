@@ -38,6 +38,9 @@
 #ifndef GUI_SRC
 #define GUI_SRC ""
 #endif
+#ifndef GUI_VERSION
+#define GUI_VERSION "unknown"
+#endif
 
 /* ---- the log ---- */
 
@@ -1097,13 +1100,35 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 		}
 		free(k);
 	}
-	printf("-- %s/CMakeLists.txt, read by the GUI (no cmake binary): XSPE_MACHINE=%s XSPE_MODE=%s XSPE_VK_LIMITS=%s "
+	printf("-- %s/CMakeLists.txt, read by the GUI (%s, no cmake binary): XSPE_MACHINE=%s XSPE_MODE=%s XSPE_VK_LIMITS=%s "
 	       "XSPE_MEDIA_HOST=none XSPE_WITH_EXPLORE=ON\n",
-	       o->src, o->machine, o->mode && *o->mode ? o->mode : "(the machine's first)",
+	       o->src, GUI_VERSION, o->machine, o->mode && *o->mode ? o->mode : "(the machine's first)",
 	       o->vk_limits && *o->vk_limits ? o->vk_limits : "(its default)");
 	fflush(stdout);
 	if (cmk_project(m, o->src, o->out)) {
 		printf("error: %s\n", cmk_error(m));
+		if (strcmp(GUI_VERSION, "unknown") != 0) {
+			const char *dash = strchr(GUI_VERSION, '-');
+			const char *built_sha = dash ? dash + 1 : GUI_VERSION;
+			char *argv[] = {"git", "-C", (char *)o->src, "log", "-1", "--format=%h", "--", "tools/gui", NULL};
+			int fd = -1;
+			char msg[128];
+			Proc p = proc_start(argv, NULL, PROC_SEARCH | PROC_QUIET, &fd, NULL, msg, sizeof msg);
+			if (p) {
+				char buf[64] = {0};
+				size_t len = 0;
+				ssize_t r;
+				while (len + 1 < sizeof buf && (r = read(fd, buf + len, sizeof buf - 1 - len)) > 0)
+					len += (size_t)r;
+				close(fd);
+				int st = proc_wait(p);
+				while (len && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' '))
+					buf[--len] = 0;
+				if (st == 0 && len && strcmp(buf, built_sha) != 0)
+					printf("note: running GUI binary (%s) differs from %s/tools/gui (%s); rebuild tools/gui to update its CMake reader\n",
+					       GUI_VERSION, o->src, buf);
+			}
+		}
 		snprintf(conf_err, sizeof conf_err, "%s", cmk_error(m));
 		cmk_free(m);
 		free(cc);
