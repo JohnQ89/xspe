@@ -8,15 +8,40 @@ bin=$1; shift
 out=${1:-results/$(date +%Y-%m-%d)}; [ $# -gt 0 ] && shift
 mkdir -p "$out"
 
-# the AMD card whose clocks amdgpu shows (above)
-# the card of --device DDDD:BB:DD.F, else the first AMD card: a machine with an iGPU and a dGPU samples the one
-# measured
+# the device selected by --device (PCI address DDDD:BB:DD.F, index, or name substring): inspect it before
+# choosing nvidia-smi vs amdgpu sysfs so hybrid AMD+NVIDIA and multi-NVIDIA hosts sample the measured GPU
+dev=
 pci=
 prev=
 for a in "$@"; do
-    [ "$prev" = --device ] && case $a in ????:??:??.?) pci=$a ;; esac
+    if [ "$prev" = --device ]; then
+        dev=$a
+        case $a in ????:??:??.?) pci=$a ;; esac
+    else
+        case $a in
+            --device=*)
+                dev=${a#--device=}
+                case $dev in ????:??:??.?) pci=$dev ;; esac
+                ;;
+        esac
+    fi
     prev=$a
 done
+
+pci_vendor() {
+    p=$1
+    if [ -r "/sys/bus/pci/devices/$p/vendor" ]; then
+        cat "/sys/bus/pci/devices/$p/vendor"
+        return 0
+    fi
+    for d in /sys/class/drm/card[0-9]*/device; do
+        if [ "$(basename "$(readlink -f "$d")")" = "$p" ] && [ -r "$d/vendor" ]; then
+            cat "$d/vendor"
+            return 0
+        fi
+    done
+    return 0
+}
 
 amd_card() {
     for d in /sys/class/drm/card[0-9]*/device; do
@@ -52,12 +77,44 @@ amd_sample() {
     echo "$(date '+%Y-%m-%d %H:%M:%S.%3N'),$s,$m,$b,$t,$p"
 }
 
+start_nvidia() {
+    if [ -n "$pci" ]; then
+        nvidia-smi -i "$pci" \
+            --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,temperature.gpu,power.draw,utilization.gpu \
+            --format=csv -lms 250 > "$out/clocks.csv" &
+    else
+        nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,temperature.gpu,power.draw,utilization.gpu \
+            --format=csv -lms 250 > "$out/clocks.csv" &
+    fi
+    smp=$!
+}
+
 smp=
 card=
-if command -v nvidia-smi >/dev/null 2>&1; then
-    nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.sm,clocks.mem,pstate,temperature.gpu,power.draw,utilization.gpu \
-        --format=csv -lms 250 > "$out/clocks.csv" &
-    smp=$!
+if [ -n "$pci" ]; then
+    vendor=$(pci_vendor "$pci")
+    case $vendor in
+        0x1002) card=$(amd_card) ;;
+        0x10de) command -v nvidia-smi >/dev/null 2>&1 && start_nvidia ;;
+    esac
+elif [ -n "$dev" ]; then
+    dev_lc=$(printf '%s' "$dev" | tr '[:upper:]' '[:lower:]')
+    case $dev_lc in
+        *amd*|*radeon*|*radv*|*navi*|*vega*|*rdna*)
+            card=$(amd_card)
+            ;;
+        *intel*|*arc*|*uhd*|*iris*|*llvmpipe*|*lavapipe*|*swiftshader*)
+            ;;
+        *)
+            if command -v nvidia-smi >/dev/null 2>&1; then
+                start_nvidia
+            else
+                card=$(amd_card)
+            fi
+            ;;
+    esac
+elif command -v nvidia-smi >/dev/null 2>&1; then
+    start_nvidia
 else
     card=$(amd_card)
 fi

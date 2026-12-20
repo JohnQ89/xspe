@@ -693,6 +693,9 @@ set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
 # the A64 host's model from cmake/hostcpu.cmake: its package, features and C defines, with no x86 cost model
 add_test(NAME cmake_hostcpu_a64 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostcpu.cmake)
+# unknown XSPE_HOSTISA_DEVICE values are refused; known overrides (e.g. android + tensor-g4) are loaded (cmake/hostisa.cmake)
+add_test(NAME cmake_hostisa_device COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostisadev -P ${xspe_tests}/core/hostisa_device.cmake)
 # the window's parts the binary gets (SDL 3, the icon), and what the configure says of one left out (cmake/window.cmake)
 add_test(NAME cmake_window_check COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/windowcheck.cmake)

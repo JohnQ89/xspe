@@ -1338,7 +1338,7 @@ static size_t held_len, held_cap;
 static int holding;
 /* this run's ids:, driver: and driver-library: values as device.txt has them: a --missing-from run compares its
  * folder's with them */
-static char now_ids[512], now_driver[512], now_lib[1024];
+static char now_ids[1024], now_driver[1024], now_lib[1024];
 
 static void dev_line(const char *fmt, ...)
 {
@@ -1802,7 +1802,7 @@ static void init(void)
     has_eds3_mask = e_eds3 && eds3.extendedDynamicState3ColorWriteMask;
     has_descbuf = e_db && dbf.descriptorBuffer;
 
-    char addr[32] = "", rev[48];
+    char addr[32] = "", rev[160];
     if (e_pci)
         snprintf(addr, sizeof addr, "%04x:%02x:%02x.%x", pcib.pciDomain, pcib.pciBus, pcib.pciDevice, pcib.pciFunction);
     pci_revision(addr, props.vendorID, props.deviceID, rev, sizeof rev);
@@ -3402,7 +3402,7 @@ static int vkc_measure(const VkcOptions *o, const VkcSink *s)
         return 2;
     if (opt.missing_from && !miss.loaded && !missing_read(o))
         return 2;
-    char when[32], os[192];
+    char when[32], os[256];
     time_t now = time(NULL);
     strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", gmtime(&now));
     os_words(os, sizeof os);

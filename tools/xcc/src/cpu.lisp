@@ -34,7 +34,8 @@
       ("avx-ifma" 7 1 0 23 1 "__AVXIFMA__") ("avx-vnni-int8" 7 1 3 4 1 "__AVXVNNIINT8__")
       ("avx-vnni-int16" 7 1 3 10 1 "__AVXVNNIINT16__") ("avx512bitalg" 7 0 2 12 2 "__AVX512BITALG__")
       ("avx512vpopcntdq" 7 0 2 14 2 "__AVX512VPOPCNTDQ__") ("sahf" #x80000001 0 2 0 0 "__LAHF_SAHF__")
-      ("lzcnt" #x80000001 0 2 5 0 "__LZCNT__") ("prefetchw" #x80000001 0 2 8 0 "__PRFCHW__")
+      ("lzcnt" #x80000001 0 2 5 0 "__LZCNT__") ("sse4a" #x80000001 0 2 6 0 "__SSE4A__")
+      ("prefetchw" #x80000001 0 2 8 0 "__PRFCHW__")
       ("3dnow-a" #x80000001 0 3 30 0 "__3dNOW_A__") ("3dnow" #x80000001 0 3 31 0 "__3dNOW__")))
 
   (defun words (s)
@@ -632,7 +633,7 @@ model ") (out-udec (cpu model)) (out-byte 10)
                      `(progn
                         ,@(loop for f in *feats* for k from 0
                                 ;; the features hostcpu.c does not write
-                                unless (member (first f) '("mmx" "fxsr" "sahf" "3dnow" "3dnow-a" "vpclmulqdq")
+                                unless (member (first f) '("mmx" "fxsr" "sahf" "3dnow" "3dnow-a")
                                                :test #'string=)
                                   collect `(when (/= (logand (cpu feat) ,(ash 1 k)) 0)
                                              (out-lit ,(format nil "feature ~A~%" (first f))))))))

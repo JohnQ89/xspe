@@ -112,6 +112,7 @@ int main(void)
     F(BIT(l7[1], 29), "sha");
     F(BIT(l7[2], 8), "gfni");
     F(BIT(l7[2], 9) && ymm, "vaes");
+    F(BIT(l7[2], 10) && ymm, "vpclmulqdq");
     F(BIT(l7[2], 22), "rdpid");
     F(BIT(l7[2], 25), "cldemote");
     F(BIT(l7[2], 27), "movdiri");
@@ -121,8 +122,9 @@ int main(void)
     F(BIT(l71[0], 23) && ymm, "avx-ifma");
     F(BIT(l71[3], 4) && ymm, "avx-vnni-int8");
     F(BIT(l71[3], 10) && ymm, "avx-vnni-int16");
-    /* leaf 80000001H, ECX: LZCNT (ABM), PREFETCHW */
+    /* leaf 80000001H, ECX: LZCNT (ABM), SSE4a, PREFETCHW */
     F(BIT(x1[2], 5), "lzcnt");
+    F(BIT(x1[2], 6), "sse4a");
     F(BIT(x1[2], 8), "prefetchw");
 #undef F
     return 0;
