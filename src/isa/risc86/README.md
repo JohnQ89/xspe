@@ -17,6 +17,7 @@ Each Zen generation is a `defmodel` (`model/<name>.lisp`) sharing the `risc86`
 | `zen2` | AMD Zen 2 (Family 17h, Rome/Renoir/Lucienne) | `0x8004` | Primary `[ZENTOOL]` reference |
 | `zen3` | AMD Zen 3 / 3+ (Family 19h, Milan/Cezanne/Rembrandt) | `0x8005` | Full post-Milan sub-width RFLAGS parity & pure stores |
 | `zen4` | AMD Zen 4 (Family 19h, Genoa/Phoenix/Hawk Point) | `0x8005` | Post-Milan RFLAGS parity & pure stores |
+| `zen5` | AMD Zen 5 (Family 1Ah, Granite Ridge/Turin) | pending | 8-wide dispatch, 6 ALU / 4 AGU pipes |
 
 ## Architecture Summary
 
@@ -55,6 +56,8 @@ Each Zen generation is a `defmodel` (`model/<name>.lisp`) sharing the `risc86`
 | `exec.lisp` | `define-decoder` (`risc86-decode`), `define-executor` (`risc86-exec-uop`), OpQuad + `seqword_t` sequencer (`risc86-step-quad`, `risc86-run`) |
 | `enc.lisp` | 64-bit uop encoders (`risc86-enc-*`), 32-bit `seqword_t` packer, bitfield unpackers, `risc86-emit-quad` |
 | `dis.lisp` | Symbolic register, segment, size-suffix and mnemonic name tables matching `[ZENTOOL]` `risc86.c` |
+| `cost.lisp` | True µop-level pipe/latency/throughput analyzer (`risc86-analyze-quads`) and `risc86-zen1`..`risc86-zen5` `defcostmodel`s |
+| `decomp.lisp` | Declarative x86-64 → RISC86 OpQuad decomposition registry (`defx86decomp`) and `znver*` cost-model cross-check |
 
 ## Verification Status
 

@@ -27,6 +27,8 @@ function(xspe_risc86_files var model)
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/dis.lisp
+        ${d}/cost.lisp
+        ${d}/decomp.lisp
         PARENT_SCOPE)
 endfunction()
 

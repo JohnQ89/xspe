@@ -99,8 +99,8 @@
     "ISA -> (:widths ((width bits feature) ...) :rows ((kind class lane-bits) ...)), DEFCOSTKINDS's")
 
   (defun register-cost-model (name isa role unit doc props rows)
-    (unless (member role '(:cpu :gpu))
-      (error "cost model ~A of ~S: :role must be :cpu or :gpu, not ~S" name isa role))
+    (unless (member role '(:cpu :gpu :uop))
+      (error "cost model ~A of ~S: :role must be :cpu, :gpu or :uop, not ~S" name isa role))
     (let ((profile (assoc name (getf (cdr (assoc isa *cost-kinds*)) :profiles) :test #'same-name-p)))
       (when profile (setq props (append props (cdr profile)))))
     (let ((m (make-cost-model :name (cost-key name) :isa isa :role role :unit unit :doc doc :props props)))

@@ -112,6 +112,7 @@ project").
 | `tools/isameas` | a CPU cost model measured on a core (x86-64, A64; `tools/x86meas` before): the latency and the reciprocal throughput of each cost class, from the description's own forms and encodings, on a base model's rows; an OS-neutral `bench.c` of kernels that `harness.c` (POSIX) or Amberlith's cost probe runs (target `isameas`, tests `isameas_x86` and `isameas_a64`) | [tools/isameas/README.md](../tools/isameas/README.md), [cost.md](cost.md) |
 | `tools/vkcost` | the GPU and CPU price of Vulkan commands on one machine, measured on the card, for the Vulkan rows of a GPU cost model; a standalone program, nothing of xspe linked in; the runs kept are under `tools/vkcost/results` | [tools/vkcost/README.md](../tools/vkcost/README.md), [tools/vkcost/results/README.md](../tools/vkcost/results/README.md), [cost.md](cost.md) |
 | `tools/placecal` | measures, on the machine it runs on, the constants by which `src/rec/place.lisp` chooses the CPU or the GPU for an SPU program: the CPU's units for a GPU unit, a dispatch's fixed cost, a local store window's round trip | [rec.md](rec.md), "Where a program runs" |
+| `tools/risc86` | offline AMD Zen microcode ROM / OpQuad listing analyzer (`rom_decomp.py`): decodes dumped 64-bit RISC86 OpQuads into declarative `defx86decomp` Lisp forms and `znver*` µop cost reports (no vendor ROMs committed) | [src/isa/risc86/README.md](../src/isa/risc86/README.md) |
 
 ## Fonts and codec tables
 

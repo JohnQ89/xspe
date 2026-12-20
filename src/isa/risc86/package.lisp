@@ -41,6 +41,21 @@
    #:*risc86-opcodes* #:defrisc86
    #:risc86-reg-name #:risc86-seg-name #:risc86-op-name #:risc86-size-suffix
 
+   ;; True uop-level cost modeling & x86-64 -> RISC86 decomposition
+   #:+pipe-none+ #:+pipe-alu+ #:+pipe-alu-rux+ #:+pipe-shift+
+   #:+pipe-adc+ #:+pipe-br+ #:+pipe-ld+ #:+pipe-st+ #:+pipe-ms+
+   #:+pmask-alu0+ #:+pmask-alu1+ #:+pmask-alu2+ #:+pmask-alu3+
+   #:+pmask-alu4+ #:+pmask-alu5+
+   #:+pmask-agu0+ #:+pmask-agu1+ #:+pmask-agu2+ #:+pmask-agu3+ #:+pmask-ms+
+   #:risc86-cost-report #:make-risc86-cost-report
+   #:r86c-quads #:r86c-uops #:r86c-crit-lat #:r86c-rtp-mcyc #:r86c-ss-syncs
+   #:r86c-alu-uops #:r86c-rux-uops #:r86c-shift-uops #:r86c-adc-uops
+   #:r86c-br-uops #:r86c-ld-uops #:r86c-st-uops #:r86c-ms-uops #:r86c-port-mask
+   #:risc86-uop-active-p #:risc86-uop-pipe #:risc86-uop-lat #:risc86-pipe-port-mask
+   #:risc86-analyze-quads #:risc86-port-mask-string
+   #:*risc86-x86-decomps* #:defx86decomp #:risc86-decomp-find
+   #:risc86-decomp-analyze #:risc86-decomp-cost-entry #:risc86-decomp-compare-znver
+
    ;; Architectural constants
    #:+exc-none+ #:+exc-illegal+ #:+exc-fault+ #:+exc-halt+ #:+exc-unimplemented+
    #:+opclass-spec+ #:+opclass-br+ #:+opclass-ld+
