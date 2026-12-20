@@ -580,7 +580,7 @@
                                      (if (member (car r) addr-regs)
                                          (let ((a (+ addr-base (* 8 (ldb (byte 4 0) (cdr r)))
                                                      (if (= (mod s 4) 3) (1+ (ldb (byte 1 4) (cdr r))) 0))))
-                                           (cons (car r) (if (> gw 64) (dpb a (byte 32 (- gw 32)) (cdr r)) a)))
+                                           (cons (car r) (if (> gw 64) (dpb a (byte 32 (- gw 32)) (cdr r)) (ldb (byte gw 0) a))))
                                          r))
                                    regs)
                            regs))

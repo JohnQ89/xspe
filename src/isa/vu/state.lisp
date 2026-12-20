@@ -89,7 +89,14 @@
   (q :width 32) (p :width 32 :slot vu-preg) (i :width 32) (r :width 32)
   (mac :width 32 :fields ((z 0 4) (s 4 4) (u 8 4) (o 12 4)))
   (status :width 32 :fields ((z 0) (s 1) (u 2) (o 3) (i 4) (d 5) (zs 6) (ss 7) (us 8) (os 9) (is 10) (ds 11)))
-  (clip :width 32))
+  (clip :width 32)
+  ;; the branch rule's window (micro.lisp's SET-VIB): the VI an integer op wrote, its value before, the
+  ;; cycles a branch still reads that value
+  (vi-bk-reg :width 8) (vi-bk-old :width 32) (vi-bk-left :width 8)
+  ;; FDIV's result on its way to Q, the cycle it lands at, and whether one is on its way
+  (q-next :width 32) (q-ready :width 64) (q-pending :width 8)
+  ;; the cycle the next pair issues at; where data memory is in the guest's memory, and its size less 1
+  (cycle :width 64) (data-base :width 32) (data-mask :width 32))
 
 ;;; control flow (topic 4): one delay slot; TPC is the pair executing, NPC
 ;;; the next, NNPC the one after; a relative target counts from the delay slot

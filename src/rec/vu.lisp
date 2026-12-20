@@ -17,9 +17,9 @@
 ;;;; makes a pair wait longer. Its pairs are then the timing's stores at those
 ;;;; cycles and a call of the upper's and the lower's own semantics (their
 ;;;; bare entries, VU-REC-U/NAME and VU-REC-L/NAME: (cpu word)), decoded when
-;;;; the block was made; an upper with a plan (isel's, src/isel/vux86.lisp,
-;;;; proved against the same semantics) whose guards hold for its word is that
-;;;; plan's code instead (VU-REC-EMIT-UPPER). The slow way, else: each pair two
+;;;; the block was made; an upper or a lower with a plan (isel's, the vux86
+;;;; auto pair, proved against the same semantics) whose guards hold for its
+;;;; word is that plan's code instead (VU-REC-EMIT-INSN). The slow way, else: each pair two
 ;;;; calls that run its whole timing as VU-STEP does,
 ;;;;
 ;;;;   VU-REC-UP/NAME (cpu w s)   the issue, then the upper NAME
@@ -69,6 +69,10 @@
 
 (define-rec-emitters :vu1 :isa isa.vu::vu-upper :prefix vu-rec :decode isa.vu::vu-decode-upper
   :plans (rec-host-tilings 'isa.vu::vu-upper 'isa.vu::vu) :native-p t)
+
+;; the lower's, from the same auto pair (its second guest ISA)
+(define-rec-emitters :vu1 :isa isa.vu::vu-lower :prefix vu-rec-lower :decode isa.vu::vu-decode-lower
+  :plans (rec-host-tilings 'isa.vu::vu-lower 'isa.vu::vu) :native-p t)
 
 ;;; ---- its local code ------------------------------------------------------------------------
 
@@ -291,7 +295,7 @@
 ;;; each pair is VU-STEP's, its flags ring, VF-READY, Q's landing and the branch rule's window included.
 ;;;
 ;;; The block: rbx the state, r12 C0, 32 bytes of the frame the upper's destination kept for the lower (the
-;;; header). It returns the pairs run in eax.
+;;; header), and guest memory (the block's second argument) for a lower's plan. It returns the pairs run in eax.
 
 (defconstant +vu-rec-max-pairs+ 64 "the most pairs a block holds (lcode.lisp's mask has a bit each)")
 
@@ -457,16 +461,18 @@
                         (logior (aref *vu-rec-lanes* (ash i -6)) (ash 1 (logand i 63))))))))))))
   nil)
 
-(declaim (type u64 *vu-rec-native-made*))
+(declaim (type u64 *vu-rec-native-made* *vu-rec-lower-native-made*))
 (defparameter *vu-rec-native-made* 0 "uppers translated to their plans")
+(defparameter *vu-rec-lower-native-made* 0 "lowers translated to their plans")
 
-(defun vu-rec-emit-upper (ui upper pc rem total)
-  "the upper UPPER (of index UI, at PC): its plan (isel's, VU-REC-NATIVE) where one's guards hold and the
-   block's code buffer and pool have room for what it and the remaining REM fast / TOTAL slow pairs may add,
-   else a call of its bare entry. The plan reads the state from the context register: rbx's, which the plan's
-   scratch registers may hold (as rbp, which the block's entry keeps), and which it has back from there after"
-  (declare (type (signed-byte 32) ui) (type u32 upper pc rem total))
-  (if (and (vu-rec-native-p upper)
+(defun vu-rec-emit-insn (lower word pc rem total entry)
+  "the upper (LOWER 0) or lower (LOWER 1) instruction WORD at PC: its plan (isel's, VU-REC-NATIVE or
+   VU-REC-LOWER-NATIVE) where one's guards hold and the block's code buffer and pool have room for what it and
+   the remaining REM fast / TOTAL slow pairs may add, else a call of its bare entry ENTRY (0: it has none). The
+   plan reads the state from the context register: rbx's, which the plan's scratch registers may hold (as rbp,
+   which the block's entry keeps), and which it has back from there after"
+  (declare (type u8 lower) (type u32 word pc rem total) (type u64 entry))
+  (if (and (if (= lower 1) (vu-rec-lower-native-p word) (vu-rec-native-p word))
            (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 384 rem) (* 128 total)
                   (* 16 (+ *rec-npool* +rec-pool-insn+)) 256)
                *rec-code-limit*)
@@ -475,12 +481,15 @@
       (progn
         (setq *rec-insn-pc* pc)
         (rec-mov (rec-reg :context) (rec-sched-state-reg))
-        (vu-rec-native upper t)
-        (rec-mov (rec-sched-state-reg) (rec-reg :context))
-        (setq *vu-rec-native-made* (wrap 64 (+ *vu-rec-native-made* 1))))
-      (let ((a (vu-rec-u-address ui)))
-        (declare (type u64 a))
-        (unless (= a 0) (rec-sched-call2 a upper 0))))
+        ;; a lower's plan may read or write data memory: [membase + its address]
+        (when (= lower 1) (rec-sched-membase))
+        (if (= lower 1)
+            (progn (vu-rec-lower-native word t)
+                   (setq *vu-rec-lower-native-made* (wrap 64 (+ *vu-rec-lower-native-made* 1))))
+            (progn (vu-rec-native word t)
+                   (setq *vu-rec-native-made* (wrap 64 (+ *vu-rec-native-made* 1)))))
+        (rec-mov (rec-sched-state-reg) (rec-reg :context)))
+      (unless (= entry 0) (rec-sched-call2 entry word 0)))
   nil)
 
 (defun vu-rec-emit-fast-pair (j n w s pc)
@@ -523,10 +532,10 @@
       (setq *vu-rec-pc-owed* 0))
     ;; ---- the upper, its destination kept for the lower where S says so (the header), the lower
     (when keep (rec-sched-copy16 0 vfd 1 0))
-    (unless (< ui 0) (vu-rec-emit-upper ui upper pc (- n j) n))
+    (unless (< ui 0) (vu-rec-emit-insn 0 upper pc (- n j) n (vu-rec-u-address ui)))
     (when keep (rec-sched-copy16 0 vfd 1 16) (rec-sched-copy16 1 0 0 vfd))
     (cond ((logbitp 63 w) (rec-sched-store-u32 (vu-off i) lower))
-          ((and (>= li 0) (/= (vu-rec-l-address li) 0)) (rec-sched-call2 (vu-rec-l-address li) lower 0)))
+          ((>= li 0) (vu-rec-emit-insn 1 lower pc (- n j) n (vu-rec-l-address li))))
     (when keep (rec-sched-copy16 1 16 0 vfd))
     ;; ---- VU-PAIR-RETIRE
     (when (vu-rec-hist-live-p j now n) (vu-rec-flags-to-hist now))

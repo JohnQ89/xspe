@@ -10,8 +10,9 @@
 ;; the flag reads, FDIV and WAITQ, MOVE MR32 MTIR MFIR, R, the EFU), their
 ;; registers drawn from a few, so that a pair's lower often names its
 ;; upper's destination (VU-STEP's keeping of it), in a loop whose IBNE and
-;; delay slot end a block, then an E bit and its last pair. An upper with a plan (isel's, vux86.lisp) whose
-;; guards hold is its plan's code in a block's fast way: the lockstep compares it with the interpreter too. Each runs with
+;; delay slot end a block, then an E bit and its last pair. An upper or a lower with a plan (isel's, the vux86
+;; auto pair) whose guards hold is its plan's code in a block's fast way: the lockstep compares it with the
+;; interpreter too. Each runs with
 ;; the recompiler, then again with every block checked in lockstep; then
 ;; each program is written over the last at the same address (no write told:
 ;; the blocks are compared by their words), and run again.
@@ -216,7 +217,8 @@
   (host-write-string ", run ") (host-write-udec (lcode-entered)) (host-write-string ", the slow way ")
   (host-write-udec *vu-rec-slow*) (host-write-string ", stepped ")
   (host-write-udec *vu-rec-stepped*) (host-write-string "; uppers as their plans ")
-  (host-write-udec *vu-rec-native-made*) (host-newline)
+  (host-write-udec *vu-rec-native-made*) (host-write-string ", lowers as theirs ")
+  (host-write-udec *vu-rec-lower-native-made*) (host-newline)
   (setq *lock* 1)
   (dotimes (k +nprogs+) (put-program k) (run-one k))
   (host-write-string "lockstep: blocks checked ") (host-write-udec *vu-rec-checked*)

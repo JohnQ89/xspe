@@ -1109,11 +1109,16 @@
      (rec-patch-rel32 past)
      (rec-patch-rel32 none)))
 
-(defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg acc tmp arg0 arg1 arg2
+(defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg mem-at acc tmp arg0 arg1 arg2
                                  imm64 imm32 load-mem store-mem add-u32 sub-u32 and-u32)
   "host-neutral scheduled-frame block helpers (shared by emitx86 x86-64 and emita64):
    call1/call2/call3, copy16, store-base, copy-u32, ring32-idx, advance-pc, retire-pc."
   `(progn
+     (defun rec-sched-membase ()
+       "the membase register = guest memory, which the frame keeps at [stack + MEM-AT] (rec-sched-frame-begin)"
+       (,wrap (,load-mem 8 (rec-reg :membase) ,stack-reg ,mem-at))
+       nil)
+
      (defun rec-sched-call1 (addr)
        "call entry at ADDR with (state)"
        (declare (type u64 addr) (ignorable addr))

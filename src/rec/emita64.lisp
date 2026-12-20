@@ -808,18 +808,20 @@
 
 (defun rec-sched-frame-begin (base-off)
   "emit exit epilogue (*rec-exit* = 0) and entry prologue for a scheduled-frame block: state in X19,
-   base 64-bit cycle from [state + BASE-OFF] in X20, 32-byte scratch at [sp + 0..31] -> entry offset"
+   base 64-bit cycle from [state + BASE-OFF] in X20, 32-byte scratch at [sp + 0..31], guest memory (the
+   second argument, X1) at [sp + 64] -> entry offset"
   (declare (type u32 base-off))
   (setq *rec-pos* 0 *rec-exit* 0)
   (rec-a64 (a64w ldp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 6))
   (rec-a64 (a64w ldp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 4))
-  (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 64))
+  (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 80))
   (rec-a64 (a64w ret :rn 30))
   (let ((entry *rec-pos*))
     (declare (type u32 entry))
-    (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 64 t))
+    (rec-a64 (a64-add-word 64 +a64-zr+ +a64-zr+ 80 t))
     (rec-a64 (a64w stp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 4))
     (rec-a64 (a64w stp-64-off :rt 19 :rt2 20 :rn +a64-zr+ :imm7 6))
+    (rec-a64-base-mem 8 0 1 +a64-zr+ 64)
     (rec-mov 19 0)
     (rec-a64-base-mem 8 1 20 19 base-off)
     entry))
@@ -852,7 +854,7 @@
   nil)
 
 (define-rec-sched
-  :state-reg 19 :stack-reg +a64-zr+ :acc 10 :tmp 11 :arg0 0 :arg1 1 :arg2 2
+  :state-reg 19 :stack-reg +a64-zr+ :mem-at 64 :acc 10 :tmp 11 :arg0 0 :arg1 1 :arg2 2
   :imm64 rec-mov-imm :imm32 rec-mov-imm
   :load-mem a64-sched-load :store-mem a64-sched-store
   :add-u32 a64-sched-add-u32 :sub-u32 a64-sched-sub-u32 :and-u32 a64-sched-and-u32)

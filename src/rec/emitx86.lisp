@@ -1220,11 +1220,12 @@
 
 (defun rec-sched-frame-begin (base-off)
   "emit exit epilogue (*rec-exit* = 0) and entry prologue for a scheduled-frame block: state in RBX,
-   base 64-bit cycle from [state + BASE-OFF] in R12, 32-byte scratch at [rsp + 0..31] -> entry offset"
+   base 64-bit cycle from [state + BASE-OFF] in R12, 32-byte scratch at [rsp + 0..31], guest memory (the second
+   argument, RSI) at [rsp + 32] -> entry offset"
   (declare (type u32 base-off) (ignorable base-off))
   (rec-host-case
     :x86-64 ((setq *rec-pos* 0 *rec-exit* 0)
-             (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 32)
+             (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 48)
              (rec-x86 (rec-form pop.r64) 0 5 0 0)
              (rec-x86 (rec-form pop.r64) 0 12 0 0)
              (rec-x86 (rec-form pop.r64) 0 3 0 0)
@@ -1234,7 +1235,8 @@
                (rec-x86 (rec-form push.r64) 0 3 0 0)
                (rec-x86 (rec-form push.r64) 0 12 0 0)
                (rec-x86 (rec-form push.r64) 0 5 0 0)
-               (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 32)
+               (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 48)
+               (rec-x86-at (rec-form mov.r/m64.r64) 6 4 32 0)
                (rec-mov 3 7)
                (rec-x86-at (rec-form mov.r64.r/m64) 12 3 base-off 0)
                entry))
@@ -1270,7 +1272,7 @@
   nil)
 
 (define-rec-sched
-  :wrap x86-64-only :state-reg 3 :stack-reg 4 :acc 0 :tmp 1 :arg0 7 :arg1 6 :arg2 2
+  :wrap x86-64-only :state-reg 3 :stack-reg 4 :mem-at 32 :acc 0 :tmp 1 :arg0 7 :arg1 6 :arg2 2
   :imm64 x86-sched-imm64 :imm32 x86-sched-imm32
   :load-mem x86-sched-load :store-mem x86-sched-store
   :add-u32 x86-sched-add-u32 :sub-u32 x86-sched-sub-u32 :and-u32 x86-sched-and-u32)

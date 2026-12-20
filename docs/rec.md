@@ -1467,17 +1467,19 @@ The pairs' semantics stay the interpreter's (`src/isa/vu/micro.lisp`):
 the upper's and the lower's own function, each through an entry of its
 own, decoded when the block was made. What a block removes is the
 interpreter's work around them: the fetch, the decode cache's lookup, the
-dispatch, and most of the pipeline's timing. An upper isel has plans for
-(the zero-file `vux86` auto pair in `cmake/pairplans.cmake`, the ones
-`isel_vux86` checks and proves) is its plan's x86-64 code instead,
-where the plan's guards hold for its word (no vf0 operand: its lanes are
-constants the plans leave out), from the same description.
+dispatch, and most of the pipeline's timing. An upper or a lower isel has
+plans for (the zero-file `vux86` auto pair in `cmake/pairplans.cmake`, whose
+`:guests` are both ISAs, the ones `isel_vux86` checks and proves) is its
+plan's x86-64 code instead, where the plan's guards hold for its word (no
+vf0 operand: its lanes are constants the plans leave out), from the same
+description.
 
 | Part | Where |
 |---|---|
 | one description of a pair's timing for the interpreter and the blocks: `vu-pair-issue` (the stalls, the flags of 4 cycles before, Q's landing, the branch rule's window) and `vu-pair-retire` (the flags ring, the FMAC results' cycles, E, tpc and npc), `vu-program-begin` and `vu-program-end` around a program | `micro.lisp` |
 | the fast way: each pair's issue cycle is the block's first cycle plus a constant, worked out when the block is made from the pairs' stalls words; the block's entry tests that no lane or FDIV result from before the block makes one of its pairs wait longer. Its timing is then stores at known cycles, and only where something reads them: the flags of 4 cycles before for a lower that reads them (FMAND, FSAND, FCAND ...), Q's landing before a pair of the FDIV unit or one that reads Q (MULQ ...), the branch rule's window for an integer op or a branch, pc and npc for a branch; the block's first and last pair keep all of it, as the block may be left after them | `vu-rec-schedule`, `vu-rec-emit-checks`, `vu-rec-emit-fast-pair` |
-| an upper with a plan whose guards hold: the plan's code (`define-rec-emitters`'s `vu-rec-native`, the state in the context register, rbx set again from it after), else its bare entry; the plans' constants in the block's pool, what they hold past the scratch registers in the state's `rec-spill`; the block's entry keeps rbp, which a plan may use | `vu-rec-emit-upper` |
+| an upper or a lower with a plan whose guards hold: the plan's code (`define-rec-emitters`'s `vu-rec-native` and `vu-rec-lower-native`, the state in the context register, rbx set again from it after; a lower's plan has guest memory in the membase register, from the frame, which keeps the block's second argument), else its bare entry; the plans' constants in the block's pool, what they hold past the scratch registers in the state's `rec-spill`; the block's entry keeps rbp, which a plan may use | `vu-rec-emit-insn`, `rec-sched-membase` |
+| the state a lower's semantics writes besides VI and VF, declared as registers so that the cover takes it: the branch rule's window (`vi-bk-reg`, `vi-bk-old`, `vi-bk-left`), FDIV's way to Q, the cycle, and where data memory is; a store of dest's lanes is one store per lane (`vu-store-lanes`), a load of a quadword one read (`dmemq`) | `src/isa/vu/state.lisp`, `micro.lisp` |
 | variants none of which fits the map, taken apart on their static choices (vf0 as fd, ...): each holds its fields' plans alone, which share what they repeat (`variants-static-split`, any guest) | `gen.lisp` |
 | the slow way, when the entry's test fails: each pair two entries that run its whole timing, as `vu-step` does; these and the bare entries are the generic entry set of an ISA's instructions (`define-rec-insn-entries`), and an instruction with no semantics (NOP, WAITP) has no bare entry: the fast way calls nothing for it | `vu-rec-up/NAME`, `vu-rec-lo/NAME`, `guest.lisp` |
 | the upper's destination kept for the lower (`vu-step` keeps vf[d]'s old value for the lower and puts the upper's back after it): only where the lower names d in a VF field, the only pairs where it changes anything | `vu-rec-pair-word` |
