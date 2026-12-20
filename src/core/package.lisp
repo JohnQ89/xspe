@@ -93,12 +93,14 @@
     #:lperm-track-pipeline #:lperm-pipeline-verify
     #:lperm-make-profile #:lperm-profile-narrow-128 #:lperm-profile-split-256
     #:lperm-profile-wide-512 #:lperm-sequence-cost #:lperm-eval-plan
-    #:lperm-synthesize
+    #:lperm-synthesize #:lperm-from-ir-node #:lperm-to-ir #:simplify-shuffle-ir
     #:copy-gfx-field #:gff-group #:gff-name #:gff-slot #:gff-type #:gff-index #:gff-count #:gff-binding #:gff-event #:gff-part #:gff-default #:gfx-field #:gfx-field-p #:gfx-lisp-type #:gfx-slot-spec #:gfx-sym #:make-gfx-field
     #:gfx-same #:gfx-place-get #:gfx-changes-at #:gfx-deps #:gfx-bit-fields #:gfx-solve-monotone #:gfx-solve-word
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128 #:v256 #:v512
     #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-state* #:*ctil-state-except* #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
+    #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
+    #:dioph-try-rewrite #:lperm-try-fuse #:core-cas-simplify
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
     #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:define-decoder #:define-engine-entry #:defstore #:define-entry #:define-executor #:define-index-executor #:define-state #:define-state-mirror #:definsn
     #:defisa #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128
@@ -252,6 +254,7 @@
     #:float-bithack-expand-node #:float-bithack-rewrite #:float-bithack-simplify
     #:float-bithack-cover-rewrites
     #:dioph-simplify #:dioph-equiv-p
+    #:dioph-match-div-ir #:dioph-float-bithack-alternatives
     ;; float modes: where an ISA leaves IEEE 754, as data (fmode.lisp)
     #:deffloat-mode #:float-mode #:float-mode-key #:float-mode-default-nan #:*float-modes*
     ;; DEC's floating formats F, D, G, H (decflt.lisp, docs/float.md)

@@ -42,7 +42,8 @@
             lperm-track-pipeline lperm-pipeline-verify
             lperm-make-profile lperm-profile-narrow-128 lperm-profile-split-256
             lperm-profile-wide-512 lperm-sequence-cost lperm-eval-plan
-            lperm-synthesize))
+            lperm-synthesize
+            lperm-from-ir-node lperm-to-ir simplify-shuffle-ir))
 
   (defconstant +lperm-eps+ 1.0d-9)
 
@@ -1907,4 +1908,268 @@
                     :port-cycles nil
                     :uops 0
                     :verified nil))))))
+
+  ;; ---- 6. Vector-shuffle IR canonicalization, chain fusion & core:rules wiring ----
+
+  (defparameter *lperm-shuffle-ir-heads*
+    '(bswap vperm vrev vrot vbroadcast vbswap vtranspose
+      vunpack-lo vunpack-hi vzip vunzip vblend vzero-mask vblock-perm)
+    "IR head symbols recognized by LPERM-FROM-IR-NODE and LPERM-TRY-FUSE")
+
+  (defun lperm-unquote-spec (spec)
+    (if (and (consp spec) (eq (car spec) 'quote) (= (length spec) 2))
+        (second spec)
+        spec))
+
+  (defun lperm-from-ir-node (expr)
+    "parse a single arch-neutral vector shuffle IR node EXPR into (values perm inputs).
+     Returns NIL when EXPR is not a recognized shuffle IR node.
+     Supported forms:
+       (bswap w x)                             ; byte-swap of width w (multiple of 8)
+       (vbswap vec-bits group-bits x)          ; in-vector byte-swap per group-bits chunk
+       (vrev lane-bits count x)                ; lane reverse
+       (vrot lane-bits count k x)              ; lane rotate by k
+       (vbroadcast lane-bits count lane x)     ; broadcast single lane
+       (vtranspose rows cols lane-bits x)      ; rows x cols transpose
+       (vunpack-lo lane-bits count x y)        ; interleave low half
+       (vunpack-hi lane-bits count x y)        ; interleave high half
+       (vzip lane-bits count part x y)         ; zip :lo or :hi
+       (vunzip lane-bits count part x y)       ; unzip :even or :odd
+       (vblend lane-bits count mask x y)       ; lane blend
+       (vzero-mask lane-bits count keep x)     ; zero-mask lanes
+       (vblock-perm lane-bits count blk ord x) ; block permutation
+       (vperm lane-bits entries x [y])         ; general 1- or 2-source lane permutation"
+    (when (not (consp expr)) (return-from lperm-from-ir-node nil))
+    (let ((op (car expr)) (len (length expr)))
+      (case op
+        (bswap
+         (when (and (= len 3) (integerp (second expr))
+                    (>= (second expr) 16) (zerop (mod (second expr) 8)))
+           (values (lperm-bswap (second expr)) (list (third expr)))))
+        (vbswap
+         (when (and (= len 4) (integerp (second expr)) (integerp (third expr))
+                    (>= (third expr) 8) (zerop (mod (third expr) 8))
+                    (zerop (mod (second expr) (third expr))))
+           (values (lperm-bswap (second expr) :group-bits (third expr)) (list (fourth expr)))))
+        (vrev
+         (when (and (= len 4) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0))
+           (values (lperm-reverse (second expr) (third expr)) (list (fourth expr)))))
+        (vrot
+         (when (and (= len 5) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0) (integerp (fourth expr)))
+           (values (lperm-rotate (second expr) (third expr) (fourth expr)) (list (fifth expr)))))
+        (vbroadcast
+         (when (and (= len 5) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0)
+                    (integerp (fourth expr)) (<= 0 (fourth expr)) (< (fourth expr) (third expr)))
+           (values (lperm-broadcast (second expr) (third expr) (fourth expr)) (list (fifth expr)))))
+        (vtranspose
+         (when (and (= len 5) (integerp (second expr)) (integerp (third expr))
+                    (> (second expr) 0) (> (third expr) 0)
+                    (lperm-valid-lane-bits-p (fourth expr)))
+           (values (lperm-transpose (second expr) (third expr) (fourth expr)) (list (fifth expr)))))
+        (vunpack-lo
+         (when (and (= len 5) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (evenp (third expr)) (> (third expr) 0))
+           (values (lperm-unpack-lo (second expr) (third expr)) (list (fourth expr) (fifth expr)))))
+        (vunpack-hi
+         (when (and (= len 5) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (evenp (third expr)) (> (third expr) 0))
+           (values (lperm-unpack-hi (second expr) (third expr)) (list (fourth expr) (fifth expr)))))
+        (vzip
+         (when (and (= len 6) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (evenp (third expr)) (> (third expr) 0)
+                    (member (fourth expr) '(:lo :hi)))
+           (values (lperm-zip (second expr) (third expr) :part (fourth expr))
+                   (list (fifth expr) (sixth expr)))))
+        (vunzip
+         (when (and (= len 6) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (evenp (third expr)) (> (third expr) 0)
+                    (member (fourth expr) '(:even :odd)))
+           (values (lperm-unzip (second expr) (third expr) :part (fourth expr))
+                   (list (fifth expr) (sixth expr)))))
+        (vblend
+         (when (and (= len 6) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0) (integerp (fourth expr)))
+           (values (lperm-blend (second expr) (third expr) (fourth expr))
+                   (list (fifth expr) (sixth expr)))))
+        (vzero-mask
+         (when (and (= len 5) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0) (integerp (fourth expr)))
+           (values (lperm-zero-mask (second expr) (third expr) (fourth expr)) (list (fifth expr)))))
+        (vblock-perm
+         (when (and (= len 6) (lperm-valid-lane-bits-p (second expr))
+                    (integerp (third expr)) (> (third expr) 0) (integerp (fourth expr)))
+           (let ((ord (lperm-unquote-spec (fifth expr))))
+             (when (or (listp ord) (vectorp ord))
+               (values (lperm-block-perm (second expr) (third expr) (fourth expr) ord)
+                       (list (sixth expr)))))))
+        (vperm
+         (when (and (or (= len 4) (= len 5)) (lperm-valid-lane-bits-p (second expr)))
+           (let ((entries (lperm-unquote-spec (third expr))))
+             (when (and (or (listp entries) (vectorp entries)) (> (length entries) 0))
+               (values (lperm-make (second expr) entries)
+                       (if (= len 4) (list (fourth expr)) (list (fourth expr) (fifth expr)))))))))))
+
+  (defun lperm-to-ir (perm inputs)
+    "emit a single canonical shuffle IR form for PERM over leaf INPUTS, verified by LPERM-EQUAL-P.
+     Returns leaf expression directly on identity, 0 on all-zero, else a single canonical shuffle."
+    (let* ((srcs (lperm-sources perm))
+           (remap (loop for s in srcs for i from 0 collect (cons s i)))
+           (norm (if (equal remap (loop for i below (length srcs) collect (cons i i)))
+                     perm
+                     (lperm-remap-sources perm remap)))
+           (live-inputs (loop for s in srcs collect (nth s inputs)))
+           (coarsed (lperm-coarsen norm)))
+      ;; 0-step reductions: all-zero or identity on single source
+      (when (lperm-zero-p coarsed)
+        (return-from lperm-to-ir 0))
+      (when (and (= (length live-inputs) 1) (lperm-identity-p coarsed :src 0))
+        (return-from lperm-to-ir (first live-inputs)))
+      (let* ((w (lperm-lane-bits coarsed))
+             (n (lperm-count coarsed))
+             (vbits (lperm-vec-bits coarsed))
+             (nsrc (length live-inputs))
+             (emitted nil))
+        ;; Recognize standard canonical 1-source constructors
+        (when (= nsrc 1)
+          (let ((src0 (first live-inputs)))
+            (cond
+              ((lperm-equal-p coarsed (lperm-reverse w n))
+               (setq emitted `(vrev ,w ,n ,src0)))
+              ;; Broadcast of a single lane
+              ((let ((e0 (lperm-ref coarsed 0)))
+                 (and (consp e0)
+                      (loop for i from 1 below n
+                            always (lperm-entry-equal-p (lperm-ref coarsed i) e0))))
+               (setq emitted `(vbroadcast ,w ,n ,(cdr (lperm-ref coarsed 0)) ,src0)))
+              ;; Rotation by constant k in [1, n-1]
+              ((let ((e0 (lperm-ref coarsed 0)))
+                 (and (consp e0) (> (cdr e0) 0)
+                      (lperm-equal-p coarsed (lperm-rotate w n (cdr e0)))))
+               (setq emitted `(vrot ,w ,n ,(cdr (lperm-ref coarsed 0)) ,src0)))
+              ;; Byte-swap within group-bits chunk
+              ((and (= w 8)
+                    (loop for g in '(16 32 64 128 256 512)
+                          when (and (<= g vbits) (zerop (mod vbits g))
+                                    (lperm-equal-p coarsed (lperm-bswap vbits :group-bits g)))
+                            do (setq emitted `(vbswap ,vbits ,g ,src0)) (return t))))
+              ;; Square matrix transpose (2x2 or 4x4)
+              ((and (or (= n 4) (= n 16))
+                    (let ((dim (if (= n 4) 2 4)))
+                      (when (lperm-equal-p coarsed (lperm-transpose dim dim w))
+                        (setq emitted `(vtranspose ,dim ,dim ,w ,src0))
+                        t))))
+              ;; Zero-mask on identity lanes
+              ((and (lperm-uses-zero-p coarsed) (not (lperm-uses-undef-p coarsed))
+                    (loop for i below n
+                          for e = (lperm-ref coarsed i)
+                          always (or (eq e :zero) (and (consp e) (= (cdr e) i)))))
+               (let ((km 0))
+                 (dotimes (i n)
+                   (when (consp (lperm-ref coarsed i)) (setq km (logior km (ash 1 i)))))
+                 (setq emitted `(vzero-mask ,w ,n ,km ,src0)))))))
+        ;; Recognize standard canonical 2-source blend
+        (when (and (null emitted) (= nsrc 2)
+                   (not (lperm-uses-zero-p coarsed)) (not (lperm-uses-undef-p coarsed))
+                   (loop for i below n
+                         for e = (lperm-ref coarsed i)
+                         always (and (consp e) (= (cdr e) i))))
+          (let ((mask 0))
+            (dotimes (i n)
+              (when (= (car (lperm-ref coarsed i)) 1) (setq mask (logior mask (ash 1 i)))))
+            (setq emitted `(vblend ,w ,n ,mask ,(first live-inputs) ,(second live-inputs)))))
+        ;; Fallback: canonical single (vperm w '(...) src0 [src1])
+        (when (null emitted)
+          (let ((entries (loop for i below n
+                               for e = (lperm-ref coarsed i)
+                               collect (if (and (consp e) (= nsrc 1)) (cdr e) e))))
+            (setq emitted (if (= nsrc 1)
+                              `(vperm ,w ',entries ,(first live-inputs))
+                              `(vperm ,w ',entries ,(first live-inputs) ,(second live-inputs))))))
+        ;; Formal self-verification: re-extract and verify exact equivalence via LPERM-EQUAL-P
+        (multiple-value-bind (check-p check-in) (lperm-from-ir-node emitted)
+          (declare (ignore check-in))
+          (unless (and check-p (lperm-equal-p check-p norm))
+            (error "lperm-to-ir: internal verification mismatch on ~S" emitted)))
+        emitted)))
+
+  (defun lperm-collect-ir-chain (expr expected-vbits &key (max-depth 8))
+    "compose nested shuffle IR nodes up to MAX-DEPTH into (values fused-perm leaves node-count).
+     Deduplicates identical leaf expressions so (vblend ... (vrev x) (vrot x)) fuses to 1 source."
+    (let ((leaves nil)
+          (node-count 0))
+      (labels
+        ((leaf-id (e)
+           (let ((pos (position e leaves :test #'equal)))
+             (if pos
+                 pos
+                 (let ((id (length leaves)))
+                   (setq leaves (append leaves (list e)))
+                   id))))
+         (walk (e depth exp-vbits)
+           (if (>= depth max-depth)
+               nil
+               (multiple-value-bind (p ins) (lperm-from-ir-node e)
+                 (when (and p (or (null exp-vbits) (= (lperm-vec-bits p) exp-vbits)))
+                   (let ((vbits (lperm-vec-bits p)))
+                     (incf node-count)
+                     (let ((child-alist nil))
+                       (loop for child in ins for idx from 0 do
+                         (let ((sub (walk child (1+ depth) vbits)))
+                           (if sub
+                               (push (cons idx sub) child-alist)
+                               (let ((lid (leaf-id child)))
+                                 (push (cons idx (lperm-identity (lperm-lane-bits p) (lperm-count p) lid))
+                                       child-alist)))))
+                       (lperm-compose p (nreverse child-alist)))))))))
+        (let ((fused (walk expr 0 expected-vbits)))
+          (when fused
+            (values fused leaves node-count))))))
+
+  (defun lperm-try-fuse-impl (expr)
+    "O(1)/bounded-cost vector shuffle-chain cancellation and fusion backing CORE:LPERM-TRY-FUSE.
+     Fuses 2..8 consecutive shuffles into one canonical permutation verified via LPERM-EQUAL-P,
+     cancels identities (bswap o bswap, vrev o vrev, vtranspose o vtranspose, vrot k o -k),
+     and eliminates trivial single-node identity/all-zero shuffles."
+    (when (and (consp expr) (member (car expr) *lperm-shuffle-ir-heads*))
+      ;; Scalar/integer (bswap w (bswap w x)) preserves width-w truncation as (wrap w x)
+      (when (and (eq (car expr) 'bswap) (= (length expr) 3) (integerp (second expr))
+                 (consp (third expr)) (eq (car (third expr)) 'bswap)
+                 (= (length (third expr)) 3) (eql (second (third expr)) (second expr)))
+        (return-from lperm-try-fuse-impl `(wrap ,(second expr) ,(third (third expr)))))
+      ;; Do not turn a single scalar (bswap w x) into vbswap
+      (when (eq (car expr) 'bswap)
+        (return-from lperm-try-fuse-impl nil))
+      (multiple-value-bind (fused leaves count) (lperm-collect-ir-chain expr nil :max-depth 8)
+        (when (and fused (<= (length (lperm-sources fused)) 2))
+          (cond
+            ;; Any chain of >= 2 shuffle nodes fuses into 0 or 1 canonical node
+            ((>= count 2)
+             (let ((out (lperm-to-ir fused leaves)))
+               (unless (equal out expr) out)))
+            ;; Single shuffle node: only rewrite on trivial identity, all-zero, or same-src blend
+            ((lperm-zero-p fused) 0)
+            ((and (= (length (lperm-sources fused)) 1)
+                  (lperm-identity-p fused :src (first (lperm-sources fused))))
+             (nth (first (lperm-sources fused)) leaves))
+            (t nil))))))
+
+  (defun simplify-shuffle-ir (expr)
+    "bottom-up vector-shuffle canonicalization and chain-fusion pass over arbitrary IR tree EXPR"
+    (if (not (consp expr))
+        expr
+        (let* ((args (if (eq (car expr) 'quote)
+                         (cdr expr)
+                         (mapcar #'simplify-shuffle-ir (cdr expr))))
+               (cur (cons (car expr) args))
+               (fused (lperm-try-fuse-impl cur)))
+          (if (and fused (not (equal fused cur)))
+              (simplify-shuffle-ir fused)
+              cur))))
+
+  ;; Wire live into src/core/rules.lisp
+  (setq *lperm-fuse-fn* #'lperm-try-fuse-impl)
+  (register-identity-rewrite-hook :lperm *lperm-shuffle-ir-heads* #'lperm-try-fuse-impl)
 )

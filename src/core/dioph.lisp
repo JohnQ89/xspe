@@ -1093,4 +1093,181 @@
     (or (equal f1 f2)
         (dioph-poly-equiv-p f1 f2 :ring ring :width width))))
 
+;;; ============================================================================
+;;; 6. Live core:rules integration, Diophantine IR matching & bounded rewriter
+;;; ============================================================================
+
+(defun dioph-expr-size (expr &optional (limit 32))
+  "bounded AST node count of EXPR; returns NIL as soon as count exceeds LIMIT"
+  (let ((n 0))
+    (labels ((walk (x)
+               (incf n)
+               (when (> n limit) (return-from dioph-expr-size nil))
+               (when (consp x)
+                 (dolist (c (cdr x)) (walk c)))))
+      (walk expr)
+      n)))
+
+(defun dioph-pure-poly-p (expr)
+  "true when EXPR is built purely from integers, symbols, +, -, *, and non-negative constant ash"
+  (cond ((or (integerp expr) (symbolp expr)) t)
+        ((atom expr) nil)
+        ((member (car expr) '(+ - *))
+         (every #'dioph-pure-poly-p (cdr expr)))
+        ((and (eq (car expr) 'ash) (= (length expr) 3)
+              (integerp (third expr)) (>= (third expr) 0))
+         (dioph-pure-poly-p (second expr)))
+        (t nil)))
+
+(defun dioph-xor-cancel (expr)
+  "exact bitvector LOGXOR cancellation over arbitrary-width integers: flattens nested LOGXOR,
+   XOR-folds integer constants, cancels duplicate equal operands pairwise (a ^ a = 0), and drops 0.
+   Returns rewritten IR only when strictly smaller than EXPR, else NIL."
+  (when (and (consp expr) (eq (car expr) 'logxor) (>= (length expr) 3))
+    (let ((old-sz (dioph-expr-size expr 32)))
+      (when old-sz
+        (let ((const 0)
+              (terms nil))
+          (labels ((collect (x)
+                     (cond ((integerp x) (setq const (logxor const x)))
+                           ((and (consp x) (eq (car x) 'logxor))
+                            (dolist (a (cdr x)) (collect a)))
+                           (t
+                            (let ((hit (member x terms :test #'equal)))
+                              (if hit
+                                  (setq terms (remove x terms :test #'equal :count 1))
+                                  (push x terms)))))))
+            (dolist (a (cdr expr)) (collect a)))
+          (setq terms (nreverse terms))
+          (when (/= const 0) (setq terms (append terms (list const))))
+          (let ((res (cond ((null terms) 0)
+                           ((null (cdr terms)) (car terms))
+                           (t (cons 'logxor terms)))))
+            (let ((new-sz (dioph-expr-size res old-sz)))
+              (when (and new-sz (< new-sz old-sz) (not (equal res expr)))
+                res))))))))
+
+(defun dioph-add-cancel (expr)
+  "exact integer additive inverse cancellation on + / - nodes that strictly shrink:
+   (- x x) -> 0, (+ x (- x)) -> 0, (- (+ a b) a) -> b, (+ (- a b) b) -> a.
+   Never reorders non-cancelling sums."
+  (when (and (consp expr) (member (car expr) '(+ -)) (>= (length expr) 3))
+    (let ((old-sz (dioph-expr-size expr 24)))
+      (when (and old-sz (every (lambda (a) (or (atom a) (member (car a) '(+ -)))) (cdr expr)))
+        (let* ((p (dioph-poly-from-expr expr :ring :int))
+               (res (dioph-poly-to-expr p :ring :int :horner nil :strength-reduce nil))
+               (new-sz (dioph-expr-size res old-sz)))
+          (when (and new-sz (< new-sz old-sz) (not (equal res expr)))
+            res))))))
+
+(defun dioph-match-div-ir (expr dioph-domain)
+  "match (floor NUM D) or (truncate NUM D) with positive integer divisor D >= 2 and linear
+   non-negative numerator NUM over bounded integer DIOPH-DOMAIN ((var lo hi) ...), synthesizing
+   a proved bit-exact division-free shift-add or multiply-shift IR replacement."
+  (when (and (consp expr) (member (car expr) '(floor truncate)) (= (length expr) 3)
+             (integerp (third expr)) (>= (third expr) 2) (consp dioph-domain))
+    (let* ((num (second expr))
+           (d (third expr)))
+      (when (and (dioph-expr-size num 32) (dioph-pure-poly-p num))
+        (let* ((p (dioph-poly-from-expr num :ring :int))
+               (bias 0)
+               (lin nil))
+          ;; require total degree <= 1
+          (dolist (term p)
+            (let ((m (car term)) (c (cdr term)))
+              (cond ((null m) (setq bias c))
+                    ((and (null (cdr m)) (= (cdar m) 1) (symbolp (caar m)))
+                     (push (cons (caar m) c) lin))
+                    (t (return-from dioph-match-div-ir nil)))))
+          (setq lin (nreverse lin))
+          (cond
+            ;; 1-variable linear: floor((a*x + bias) / d)
+            ((= (length lin) 1)
+             (let* ((v (caar lin))
+                    (a (cdar lin))
+                    (dom (assoc v dioph-domain)))
+               (when (and dom (> a 0))
+                 (destructuring-bind (_v lo hi) dom
+                   (declare (ignore _v))
+                   (when (and (integerp lo) (integerp hi) (<= 0 lo hi) (>= (+ (* a lo) bias) 0))
+                     (let ((mk (and (= a 1) (= lo 0) (>= bias 0) (dioph-pow2-exp (1+ d)))))
+                       (when (and mk (>= mk 2))
+                         (let ((mr (dioph-synth-mersenne-div mk :bias bias :max-n hi :var v)))
+                           (when mr (return-from dioph-match-div-ir (getf mr :expr))))))
+                     (multiple-value-bind (m k s repl)
+                         (dioph-synth-affine a bias d lo hi :var v)
+                       (declare (ignore m k s))
+                       repl))))))
+            ;; 2-variable weighted interpolation: floor((w0*x + w1*y + bias) / d)
+            ((= (length lin) 2)
+             (let* ((v0 (caar lin)) (w0 (cdar lin))
+                    (v1 (caadr lin)) (w1 (cdadr lin))
+                    (d0 (assoc v0 dioph-domain))
+                    (d1 (assoc v1 dioph-domain)))
+               (when (and d0 d1 (> w0 0) (> w1 0) (>= bias 0))
+                 (destructuring-bind (_0 lo0 hi0) d0
+                   (destructuring-bind (_1 lo1 hi1) d1
+                     (declare (ignore _0 _1))
+                     (when (and (= lo0 0) (= lo1 0) (>= hi0 0) (>= hi1 0))
+                       (let ((r (or (dioph-synth-interp w0 w1 bias d hi0 hi1
+                                                        :allow-bias nil :xvar v0 :yvar v1)
+                                    (dioph-synth-interp w0 w1 bias d hi0 hi1
+                                                        :allow-bias t :xvar v0 :yvar v1))))
+                         (when r (getf r :expr)))))))))))))))
+
+(defun dioph-float-bithack-alternatives (expr &key (domain :exact))
+  "return list of domain-sound IEEE 754 float bit-hack equivalent forms for EXPR.
+   Strictly :exact by default (all 2^w bit patterns); :no-nan rules fire ONLY when
+   caller explicitly passes :domain :no-nan (e.g. proven NaN-blind contexts)."
+  (let ((out nil))
+    (let ((alg (float-bithack-rewrite expr :domain domain :bit-lower nil)))
+      (when (and alg (not (equal alg expr)))
+        (push alg out)))
+    (let ((bits (float-bithack-expand-node expr :domain domain)))
+      (when (and bits (not (equal bits expr)) (not (member bits out :test #'equal)))
+        (push bits out)))
+    (nreverse out)))
+
+(defun dioph-identity-hook (expr)
+  "O(1)/bounded-cost strictly-simplifying :exact hook registered with core:identity-rewrite:
+   1. Exact IEEE 754 float algebraic cancellations (fneg/fabs/fcopysign, all 2^w bit patterns);
+   2. Exact bitvector LOGXOR self/inverse cancellation;
+   3. Exact integer additive inverse cancellation;
+   4. Exact Z/2^w Z vanishing polynomial collapse via multivariate Newton-box theorem."
+  (when (consp expr)
+    (case (car expr)
+      ((fneg fabs fcopysign)
+       (float-bithack-rewrite expr :domain :exact :bit-lower nil))
+      (logxor
+       (dioph-xor-cancel expr))
+      ((+ -)
+       (dioph-add-cancel expr))
+      (wrap
+       (when (and (= (length expr) 3) (integerp (second expr)) (<= 1 (second expr) 64)
+                  (consp (third expr)) (eq (car (third expr)) '*)
+                  (dioph-expr-size (third expr) 20) (dioph-pure-poly-p (third expr)))
+         (let ((p (dioph-poly-from-expr (third expr) :ring (list :mod (second expr)))))
+           (when (or (dioph-poly-zero-p p)
+                     (dioph-poly-mod2w-vanishes-p p (second expr) :max-points 64))
+             0)))))))
+
+(defun dioph-try-rewrite-impl (expr &key (domain :exact) (bit-lower nil) (dioph-domain nil) (ring nil) width)
+  "bounded-cost algebraic, IEEE 754 bit-hack, and Diophantine rewriter backing CORE:DIOPH-TRY-REWRITE"
+  (when (and (consp expr) (dioph-expr-size expr 32))
+    (or (float-bithack-rewrite expr :domain domain :bit-lower bit-lower)
+        (and dioph-domain (member (car expr) '(floor truncate))
+             (dioph-match-div-ir expr dioph-domain))
+        (when ring
+          (let* ((old-sz (dioph-expr-size expr 32))
+                 (res (dioph-poly-simplify expr :ring ring :width width))
+                 (new-sz (dioph-expr-size res old-sz)))
+            (when (and new-sz (not (equal res expr))
+                       (or (atom res) (< new-sz old-sz)))
+              res)))
+        (dioph-identity-hook expr))))
+
+;; Wire live into src/core/rules.lisp
+(setq *dioph-rewrite-fn* #'dioph-try-rewrite-impl)
+(register-identity-rewrite-hook :dioph '(fneg fabs fcopysign logxor + - wrap) #'dioph-identity-hook)
+
 ) ; end eval-when
