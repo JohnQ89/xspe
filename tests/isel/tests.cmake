@@ -1383,6 +1383,13 @@ add_test(NAME isel_spucache
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_spucache.rsp
         "-DINPUT=${XSPE_CORE};${XSPE_SPU};${XSPE_X86};${XSPE_ISEL_CORE};${XSPE_ISEL_X86};${XSPE_ISEL_SPUX86};${CMAKE_CURRENT_LIST_DIR}/spucache.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spucache -P ${CMAKE_CURRENT_LIST_DIR}/spucache.cmake)
+# an auto pair's plans kept per instruction (KEYED-PLANS, ctil's %FORM-DIGEST): an edit of one DEFINSN searches
+# that one again, an edit of a helper or of a solver file every one (tests/isel/keyplans.cmake)
+add_test(NAME isel_keyplans
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_keyplans.rsp
+        "-DHEAD=${XSPE_CORE};${XSPE_X86};${XSPE_ISEL_CORE};${XSPE_ISEL_X86}" -DGUEST=${CMAKE_CURRENT_LIST_DIR}/keyguest.lisp
+        -DMAIN=${CMAKE_CURRENT_LIST_DIR}/keyplans.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/keyplans
+        -P ${CMAKE_CURRENT_LIST_DIR}/keyplans.cmake)
 # the MCA price of a plan holding a subplan many times (x86.lisp, X86-PLAN-COST): the tree's, had walking the
 # shared subplans once (an SPU single's FPSCR flags: 63 nodes, 2466 as a tree)
 xspe_eval_test(isel_plancost ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/plancost.lisp)

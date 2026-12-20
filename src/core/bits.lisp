@@ -355,7 +355,34 @@
       (prin1-to-string plans)))
 
   (defun search-cache-plans (text)
-    (let ((*package* (find-package :keyword))) (read-from-string text))))
+    (let ((*package* (find-package :keyword))) (read-from-string text)))
+
+  (defvar *keyed-plans-kept* 0 "how many names KEYED-PLANS took from the search cache")
+  (defvar *keyed-plans-searched* nil "the names KEYED-PLANS searched, the last first")
+
+  (defun keyed-plans (names file-of search)
+    "(plans . refusals) of NAMES, their entries (name ...) in NAMES's order: a name's from its file of the
+     build's search cache (FILE-OF a name, nil when the build keeps none) when it is there, the others' from
+     SEARCH (of the names not kept -> (plans . refusals)), then kept in their files; refused when the
+     printed form does not read back the same"
+    (let* ((files (mapcar file-of names))
+           (kept (mapcar (lambda (f) (let ((s (and f (%cache-read f)))) (and s (search-cache-plans s)))) files))
+           (todo (loop for n in names for k in kept unless k collect n))
+           (new (if todo (funcall search todo) (cons nil nil)))
+           (each (loop for n in names for f in files for k in kept
+                       collect (or k
+                                   (let* ((mine (lambda (e) (eq (first e) n)))
+                                          (r (cons (remove-if-not mine (car new)) (remove-if-not mine (cdr new)))))
+                                     (when f
+                                       (let ((text (search-cache-text r)))
+                                         (unless (same-plans-p (search-cache-plans text) r)
+                                           (error "the plans of ~S do not read back as they print: the search ~
+                                                   cache cannot keep them" n))
+                                         (%cache-write f text)))
+                                     r)))))
+      (incf *keyed-plans-kept* (- (length names) (length todo)))
+      (setq *keyed-plans-searched* (append (reverse todo) *keyed-plans-searched*))
+      (cons (loop for r in each append (car r)) (loop for r in each append (cdr r))))))
 
 ;; 128-bit byte-bitgather expression matchers: pure syntax over core bit forms
 (eval-when (:compile-toplevel :load-toplevel :execute)

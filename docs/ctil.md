@@ -169,6 +169,12 @@ path of a file loaded: the same bytes from another file are the same input.
   `ctil_moved`, the same ctil with those files elsewhere. Debug information
   holds paths too: a build with it (`RelWithDebInfo`, `Debug`) shares with
   the trees of its own folders alone.
+* `(%form-digest NAME TAG)` is `%input-digest` of one tag: of each file
+  loaded with a tagged form (`(%form-tag TAG OWNED...)`, which core's
+  `REGISTER-INSN` gives each instruction with its function), only the forms
+  of TAG, the untagged ones and those that define a symbol their tags do not
+  own (a function, macro, variable or property: `ctil_form_def`), each with
+  its place among them. An edit of another tag's form leaves it the same.
 * `(%cache-read PATH)` gives the file PATH as a string, NIL when there is
   none, and `(%cache-write PATH STRING)` writes it through a temporary file
   renamed over PATH, so that a reader gets the whole file or none. Neither

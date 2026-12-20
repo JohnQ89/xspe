@@ -560,6 +560,12 @@ void ctil_note_load(const char *path, const void *bytes, size_t n);
 void ctil_note_file(const char *path);
 void ctil_note_probe(const char *path, int there);
 void ctil_note_setting(const char *name, const char *value);
+/* ... and of %FORM-DIGEST: the file ctil_note_load noted last (-1: none), a top-level form of it that LOAD
+ * evaluates now (its bytes; -> the one before, for ctil_form_end), and a symbol the form defines */
+long ctil_form_seg(void);
+long ctil_form_begin(long seg, const void *bytes, size_t n);
+void ctil_form_end(long prev);
+void ctil_form_def(L sym);
 const char *ctil_canon_path(const char *path, char *buf, size_t cap);
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap);
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap);

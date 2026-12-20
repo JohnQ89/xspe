@@ -14,7 +14,9 @@
 #   xspe_pair_plans(OUT PAIR TILES)             PAIR's plans files (one per part), their rules added; empty when
 #                                               PAIR declares none. Searched with the build's selection, the
 #                                               guest's and the host's ISA (and the guests it needs), isel, TILES
-#                                               and the pair's files
+#                                               and the pair's files, and with the build's search cache
+#                                               (ctil.rsp), which keeps each instruction's plans apart: an
+#                                               edit of one DEFINSN searches that one again (KEYED-PLANS)
 include_guard(GLOBAL)
 
 set(XSPE_AUTO_PAIR_a32x86 ":guest isa.a32::a32 :guests (isa.a32::a32 isa.a32::t32 isa.a32::t16) :host :x86 :var *a32x86-auto* :parts 8 :strategy :best :limit 3600")
@@ -134,9 +136,11 @@ function(xspe_pair_plans out pair tiles)
             set(what ", part ${k}")
         endif()
         add_custom_command(OUTPUT ${file}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${in}" "-DFORM=${form}" -DOUT=${file}
-                -DWORKERS=${workers} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} "-DINPUT=${in}"
+                "-DFORM=${form}" -DOUT=${file} -DWORKERS=${workers} ${xspe_isplans_cache}
+                -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${in} ${xspe_ctil_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
             COMMENT "isel: the ${pair} plans${what}"
             VERBATIM)
         list(APPEND files ${file})

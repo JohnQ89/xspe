@@ -680,6 +680,18 @@ for CPM's sources:
 * `OFF`: nothing kept, every search runs. Any other value stops the
   configure, named.
 
+An auto pair (AUTO-PAIR-PLANS) keeps each instruction's plans apart too
+(KEYED-PLANS, `src/core/bits.lisp`), under ctil's `%FORM-DIGEST`: the
+digest of everything ctil read, but of the guest's files only the forms
+that define no other instruction ([ctil.md](ctil.md#the-input-digest)).
+An edit of one `DEFINSN` form searches that instruction again and takes the
+others from the cache; an edit of a helper, of the state (`DEFREGS`), of a
+solver or cost file or of a setting changes every digest. A form that
+defines an instruction is left out of another's digest only when it defines
+nothing but the instruction and its function (`REGISTER-INSN`'s
+`%FORM-TAG`). The build's plan steps (`cmake/pairplans.cmake`) read the
+folder from `<build>/ctil.rsp` too (`isel_keyplans` tests it).
+
 Nothing is removed from the folder: delete it to empty it. The build's
 `kit.c` and the tests take the folder from the configure, as ctil's setting
 `search-cache` in a response file (`<build>/ctil.rsp`; none when it is `OFF`):

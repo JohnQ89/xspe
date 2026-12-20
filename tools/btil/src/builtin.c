@@ -1435,6 +1435,7 @@ DEF(p_set_fdefinition)
 {
 	/* (%set-fdefinition name fn) */
 	L s = fn_name_sym(A0);
+	ctil_form_def(s);
 	if (SYM_FLAGS(s) & SF_BUILTIN)
 		g_eval_epoch++;
 	SYM_FN(s) = A1;
@@ -1502,6 +1503,7 @@ DEF(p_set)
 {
 	if (!SYMBOLP(A0) || (SYM_FLAGS(A0) & SF_CONST))
 		type_err(A0, "a settable symbol", form);
+	ctil_form_def(A0);
 	SYM_VALUE(A0) = A1;
 	SYM_FLAGS(A0) |= SF_BOUND;
 	return A1;
@@ -1686,6 +1688,7 @@ DEF(p_put)
 {
 	/* (%put sym ind val) */
 	L s = A0, pl;
+	ctil_form_def(s);
 	for (pl = SYM_PLIST(s); CONSP(pl) && CONSP(CDR(pl)); pl = CDR(CDR(pl)))
 		if (CAR(pl) == A1) {
 			CAR(CDR(pl)) = A2;

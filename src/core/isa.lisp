@@ -157,7 +157,26 @@
   (defun insn-fn-name (isa name)
     (intern (concatenate 'string (symbol-name isa) "/" (symbol-name name))))
 
+  (defun insn-in-part-p (insn part parts)
+    "true when INSN belongs to shard PART of PARTS (deterministic 64-bit FNV-1a of its downcased name)"
+    (or (= parts 1)
+        (= (mod (rtti-name-hash (string-downcase (symbol-name (insn-name insn)))) parts) part)))
+
+  (defun insn-part-names (isa part parts names)
+    "the names of ISA's instructions of PART of PARTS (INSN-IN-PART-P; of NAMES alone when given), in ISA's order"
+    (loop for i in (sort (copy-list (isa-insn-list isa)) #'< :key #'insn-index)
+          when (and (insn-in-part-p i part parts) (or (null names) (member (insn-name i) names)))
+            collect (insn-name i)))
+
+  (defun insn-form-tag (isa name)
+    "the tag of the top-level form that defines ISA's instruction NAME (ctil's %FORM-TAG): what ctil read,
+     less the other instructions' forms, names a search of NAME alone (KEYED-PLANS)"
+    (let ((*package* (find-package :keyword))) (format nil "~S ~S" isa name)))
+
   (defun register-insn (isa name encoding asm doc &optional body operands props)
+    ;; the form being loaded is NAME's, and its function is NAME's own: a change to the form changes
+    ;; NAME's digest alone (ctil's %FORM-DIGEST, docs/ctil.md)
+    #+ctil (%form-tag (insn-form-tag isa name) (insn-fn-name isa name))
     (let ((info (find-isa isa)))
       (multiple-value-bind (mask match fields excludes) (parse-encoding encoding (isa-word-bits info))
         (let ((old (gethash name (isa-insns-by-name info)))

@@ -479,6 +479,7 @@
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:mentions-form-p
     #:guest-proof-guard-implied-p #:same-plans-p #:search-cache-text #:search-cache-plans
+    #:keyed-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form
     #:resolve-split-register #:walk-with-field-aliases #:guest-combined-assumptions
     #:expr-undefined-p #:expr-never-equal-p #:rf-targets-alias-p #:tested-insn-fields

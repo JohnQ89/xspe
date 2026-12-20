@@ -3,6 +3,9 @@
 # inputs give the same digest, from a file of another name too; a changed byte, another setting's
 # value (--set), a file opened, read by %READ-FILE-FORMS or probed, another name give another; --workers and
 # what %CACHE-READ reads give none; %CACHE-WRITE's file reads back whole, and a missing one reads NIL.
+# %FORM-DIGEST (one tag's digest, without the other tags' forms): an edit of another tag's form gives the
+# same, of the tag's own form, of an untagged form (a helper) or of another file another; a tagged form
+# that defines a symbol its tags do not own is in every tag's digest.
 # The ctil of another tree (MOVED: the same ctil with its Lisp files elsewhere) gives the same digest.
 # cmake -DCTIL=<ctil> -DMOVED=<ctil_moved> -DOUT=<dir> -P digest.cmake
 cmake_minimum_required(VERSION 3.28)
@@ -147,6 +150,38 @@ if(CMAKE_HOST_WIN32 AND src_root MATCHES "^([A-Za-z]):(.*)$")
         check("file open Win32 slash/drive-case canonicalization" ${op1} ${opw} SAME)
     endif()
 endif()
+# %FORM-DIGEST: three tagged forms A, B, C and an untagged helper (tools/btil/src/digest.c)
+set(fd_base "(defun fd-helper (x) x)
+(defmacro fd-tagged (name val)
+  (let ((f (intern (format nil \"FD-~A\" name))))
+    `(progn (%form-tag ,(string name) ',f) (defun ,f () (fd-helper ,val)))))
+(fd-tagged a 1)
+(fd-tagged b 2)
+(fd-tagged c 3)
+")
+file(WRITE ${OUT}/fd.lisp "${fd_base}")
+string(REPLACE "(fd-tagged b 2)" "(fd-tagged b 22)" fd_b "${fd_base}")
+file(WRITE ${OUT}/fd-b.lisp "${fd_b}")
+string(REPLACE "(x) x)" "(x) (+ x 0))" fd_h "${fd_base}")
+file(WRITE ${OUT}/fd-helper.lisp "${fd_h}")
+file(WRITE ${OUT}/fd-shared.lisp "${fd_b}(progn (%form-tag \"D\") (defun fd-not-owned () 0))\n")
+foreach(t A B)
+    file(WRITE ${OUT}/fd-${t}.lisp "(format t \"~A~%\" (%form-digest \"test\" \"${t}\"))\n")
+endforeach()
+digest(a0 ${none} ${OUT}/fd.lisp ${OUT}/fd-A.lisp)
+digest(b0 ${none} ${OUT}/fd.lisp ${OUT}/fd-B.lisp)
+check("%form-digest: two tags" ${a0} ${b0} OTHER)
+digest(a1 ${none} ${OUT}/fd-b.lisp ${OUT}/fd-A.lisp)
+digest(b1 ${none} ${OUT}/fd-b.lisp ${OUT}/fd-B.lisp)
+check("%form-digest: another tag's form edited" ${a0} ${a1} SAME)
+check("%form-digest: the tag's own form edited" ${b0} ${b1} OTHER)
+digest(a2 ${none} ${OUT}/fd-helper.lisp ${OUT}/fd-A.lisp)
+check("%form-digest: an untagged helper edited" ${a0} ${a2} OTHER)
+digest(a3 ${none} ${OUT}/a.lisp ${OUT}/fd.lisp ${OUT}/fd-A.lisp)
+check("%form-digest: another file loaded" ${a0} ${a3} OTHER)
+digest(a4 ${none} ${OUT}/fd-shared.lisp ${OUT}/fd-A.lisp)
+check("%form-digest: a tagged form that defines what its tag does not own" ${a1} ${a4} OTHER)
+
 execute_process(COMMAND ${CTIL} --eval ${OUT}/cache.lisp OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 string(REPLACE "\r\n" "\n" out "${out}")
 set(want "a missing file: NIL\nwritten and read back: \"kept (with a newline)\nand a second line\"\nwhat the cache read is an input: no\n")

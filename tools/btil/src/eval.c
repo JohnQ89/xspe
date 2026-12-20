@@ -2072,6 +2072,7 @@ L eval(L form, L env, L fenv)
 			if (SYM_FLAGS(name) & SF_MACRO)
 				refuse_other_kind(name, S_MACRO_SITE, "macro", "function", where, file);
 			define_once(name, S_FN_SITE, where, file, "function");
+			ctil_form_def(name);
 			clo = mk_closure(name, car(CDR(CDR(form))), fbody,
 					   closure_env(env, form, car(CDR(CDR(form))), fbody, fenv, NIL), fenv);
 			if (SYM_FLAGS(name) & SF_BUILTIN)
@@ -2089,6 +2090,7 @@ L eval(L form, L env, L fenv)
 				refuse_other_kind(name, S_FN_SITE, "function", "macro", where, file);
 			else if (SYM_FLAGS(name) & SF_MACRO)
 				define_once(name, S_MACRO_SITE, where, file, "macro");
+			ctil_form_def(name);
 			clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))),
 					 closure_env(env, form, car(CDR(CDR(form))), CDR(CDR(CDR(form))), fenv, NIL),
 					 fenv);
@@ -2184,6 +2186,7 @@ void load_file(const char *path)
 	reader r;
 	L x;
 	int id;
+	long seg, prev = -1;
 	if (!f)
 		ctil_error(ABSENT, "cannot open %s", path);
 	fseek(f, 0, SEEK_END);
@@ -2196,6 +2199,7 @@ void load_file(const char *path)
 	}
 	fclose(f);
 	ctil_note_load(path, buf, (size_t)sz); /* an input of %INPUT-DIGEST (digest.c): its bytes */
+	seg = ctil_form_seg();
 	id = ctil_add_file(path);
 	reader_init(&r, buf, (size_t)sz, id);
 	{
@@ -2203,9 +2207,15 @@ void load_file(const char *path)
 		int outer_id = load_file_id;
 		L outer_top = load_toplevel;
 		load_file_id = id;
-		while (read_form(&r, &x)) {
+		for (;;) {
+			const char *at = r.p;
+			if (!read_form(&r, &x))
+				break;
+			/* each form's bytes for %FORM-DIGEST (digest.c), with the blank and comments before it */
+			prev = ctil_form_begin(seg, at, (size_t)(r.p - at));
 			load_toplevel = x;
 			eval_toplevel(x);
+			ctil_form_end(prev);
 		}
 		load_file_id = outer_id;
 		load_toplevel = outer_top;
@@ -2378,6 +2388,7 @@ static L p_define_variable(L args, L form)
 		ctil_error(form, "%%define-variable: %s is not a symbol", print_to_string(name, 1));
 	define_once(name, S_VAR_SITE, where, where != ABSENT ? OBJ_FILE(where) : 0u,
 		    car(CDR(args)) == intern(":CONSTANT") ? "constant" : "variable");
+	ctil_form_def(name);
 	return name;
 }
 

@@ -192,11 +192,6 @@
      has none dropped)"
     (null (third variant)))
 
-  (defun auto-pair-in-part-p (insn part parts)
-    "true when INSN belongs to shard PART of PARTS (deterministic 64-bit FNV-1a of its downcased name)"
-    (or (= parts 1)
-        (= (mod (rtti-name-hash (string-downcase (symbol-name (insn-name insn)))) parts) part)))
-
   (defun guest-plans (isa host &key names (part 0) (parts 1) (seeds (guest-seeds isa)) (strategy :cover)
                                     (limit *auto-pair-limit*) slots files extra-readers fpr-compat addr-slots
                                     narrow-scalar)
@@ -216,10 +211,7 @@
            ;; (:trap), and the recompiler leaves the instruction to the interpreter where they hold
            ;; (front.lisp, *TRAP-GUESTS*; docs/norm.md, "Trap conditions in isel")
            (*trap-guests* (adjoin isa *trap-guests*))
-           (todo (loop for i in (sort (copy-list (isa-insn-list isa)) #'< :key #'insn-index)
-                       when (and (auto-pair-in-part-p i part parts)
-                                 (or (null names) (member (insn-name i) names)))
-                         collect (insn-name i)))
+           (todo (insn-part-names isa part parts names))
            (found (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
                                          :slots slots :files files :extra-readers extra-readers
                                          :fpr-compat fpr-compat :addr-slots addr-slots
@@ -256,20 +248,25 @@
     "GUEST-PLANS of ISA on HOST (of NAMES, or every instruction) with STRATEGY, LIMIT and NARROW-SCALAR, from
      the build's search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals).
      Each instruction has its own limit, not the pair's"
-    (let* ((what (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
-                                      :narrow-scalar narrow-scalar))
-           (what (if (= parts 1) what (format nil "~A, part ~D of ~D" what (1+ part) parts)))
+    (let* ((one (auto-pair-what what :strategy strategy :limit limit :addr-slots addr-slots
+                                     :narrow-scalar narrow-scalar))
+           (what (if (= parts 1) one (format nil "~A, part ~D of ~D" one (1+ part) parts)))
            (file (if cache-file-p cache-file (search-cache-file what)))
-           (kept (and file (%cache-read file))))
+           (kept (and file (%cache-read file)))
+           (dir (%setting "search-cache")))
       (if kept
           (search-cache-plans kept)
-          (let ((r (multiple-value-bind (plans refusals)
-                       (guest-plans isa host :part part :parts parts :names names
-                                    :seeds seeds :strategy strategy :limit limit
-                                    :slots slots :files files :extra-readers extra-readers
-                                    :fpr-compat fpr-compat :addr-slots addr-slots
-                                    :narrow-scalar narrow-scalar)
-                     (cons plans refusals))))
+          ;; each instruction kept apart too, under what ctil read but the other instructions' forms: an
+          ;; edit of one searches that one again (KEYED-PLANS, INSN-FORM-TAG)
+          (let ((r (keyed-plans (insn-part-names isa part parts names)
+                                (lambda (n) (and file dir (string/= dir "")
+                                                 (format nil "~A/~A.lisp" dir (%form-digest one (insn-form-tag isa n)))))
+                                (lambda (todo)
+                                  (multiple-value-call #'cons
+                                    (guest-plans isa host :names todo :seeds seeds :strategy strategy :limit limit
+                                                 :slots slots :files files :extra-readers extra-readers
+                                                 :fpr-compat fpr-compat :addr-slots addr-slots
+                                                 :narrow-scalar narrow-scalar))))))
             (when file
               (let ((text (search-cache-text r)))
                 (unless (same-plans-p (search-cache-plans text) r)
@@ -284,7 +281,7 @@
     (let* ((all (length (isa-insn-list isa)))
            (total (if (= parts 1)
                       all
-                      (count-if (lambda (i) (auto-pair-in-part-p i part parts)) (isa-insn-list isa))))
+                      (count-if (lambda (i) (insn-in-part-p i part parts)) (isa-insn-list isa))))
            (partial (count-if (lambda (r) (eql 0 (search "partial: " (second r)))) refusals))
            (trivial (loop for r in refusals when (eql 0 (search "trivial: " (second r))) collect (first r)))
            (real (remove-if (lambda (p) (member (first p) trivial)) plans))
