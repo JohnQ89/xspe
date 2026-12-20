@@ -17,6 +17,25 @@
 
 (in-package :dev.gpu.nvgpu)
 
+(defun mx-vk-const-word (stage bank word-off)
+  "Read 32-bit constant word WORD-OFF of BANK for STAGE from *MX-GFX* via GMMU, or #xFFFFFFFFFFFFFFFF if unavailable."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) bank word-off))
+  (let ((gfx *mx-gfx*)
+        (group (isel:mxgfx-stage-cbuf-group stage)))
+    (declare (type (unsigned-byte 32) group))
+    (when (and (< bank 18) (< group 5))
+      (let* ((slot (+ (* 18 group) bank))
+             (addr (gs constant-buffer slot address))
+             (size (gs constant-buffer slot size))
+             (boff (* (the (unsigned-byte 64) word-off) 4)))
+        (declare (type (unsigned-byte 32) slot size) (type (unsigned-byte 64) addr boff))
+        (when (and (mx-vk-valid-va-p addr) (<= (+ boff 4) size))
+          (let ((pa (gmmu-translate (wrap 64 (+ addr boff)))))
+            (declare (type (unsigned-byte 64) pa))
+            (when (/= pa 0)
+              (return-from mx-vk-const-word (wmem-read 32 pa)))))))
+    #xFFFFFFFFFFFFFFFF))
+
 (defmacro mx-say-op (op)
   "write the active shader ISA instruction index OP's lowercase mnemonic"
   (let ((g (gensym "OP"))

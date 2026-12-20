@@ -1,0 +1,5 @@
+imnmx-jump-table: ok=1 why=0 words>0=1
+lop-mask-jump-table: ok=1 why=0 words>0=1
+unbounded-refused: ok=0 why=14 words>0=0
+oob-target-refused: ok=0 why=14 words>0=0
+[exit 0]

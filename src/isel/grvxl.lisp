@@ -686,12 +686,12 @@
         (depth 0 :type u32)
         ,(gpuxl-arr-slot 'dstack :u32 (+ 1 (* 2 (max size 1)))))))
 
-  (defun grvxl-flow-forms (name isa host tilings arrays skip decode bytes gzero &key allow-discard allow-dynamic)
+  (defun grvxl-flow-forms (name isa host tilings arrays skip decode bytes gzero &key allow-discard allow-dynamic const-read)
     (let* ((stack (core::find-stack isa nil))
            (size (if (and allow-dynamic stack) (eval (getf stack :size)) 0))
            (disc (and allow-discard (gpuxl-discard-slot isa)))
            (disc-k (and disc (gpuxl-slot-index name disc))))
-      (multiple-value-bind (shared flow) (gpuxlf-forms name isa host tilings arrays skip decode bytes gzero)
+      (multiple-value-bind (shared flow) (gpuxlf-forms name isa host tilings arrays skip decode bytes gzero :const-read const-read)
         (values
          (append
           shared
@@ -1032,7 +1032,7 @@
 
 (defmacro define-grv-translator (name &key isa (host :grv-gpu-int) hosts (backend :rdna)
                                            (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
-                                           decode guard skip arrays io track-handle names
+                                           decode guard skip arrays io track-handle const-read names
                                            (combine 2) (code-words 4096) (max-dwords 16384)
                                            (max-banks 2) (uniform-range 8256))
     "Generate a host-neutral static-Lisp run-time translator NAME from guest ISA onto core:grv, lowered by BACKEND."
@@ -1085,7 +1085,7 @@
             (*gpuxl-emitter* (grvxl-emitter)))
         (multiple-value-bind (flow-forms flow)
             (grvxl-flow-forms name isa host-tab (first all-tilings) arrays skip decode bytes gzero
-                              :allow-discard (not rdna-p) :allow-dynamic (not rdna-p))
+                              :allow-discard (not rdna-p) :allow-dynamic (not rdna-p) :const-read const-read)
           (multiple-value-bind (fns cases)
               (gpuxl-multi-host-emitters name isa entries all-tilings flow end arrays width
                                          #'gpu-float-insn-p
@@ -1983,9 +1983,9 @@
 
 (defmacro define-spv-translator (name &key isa (host :spv-scalar) hosts
                                            (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
-                                           names decode guard skip arrays io track-handle
+                                           names decode guard skip arrays io track-handle const-read
                                            (code-words 4096) (uniform-range 16384) (combine 1))
   "Backward-compatible wrapper lowering guest ISA through core:grv (DEFINE-GRV-TRANSLATOR) onto grvspv."
   `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :spv :device-modes ,device-modes
      :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
-     :track-handle ,track-handle :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))
+     :track-handle ,track-handle :const-read ,const-read :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))

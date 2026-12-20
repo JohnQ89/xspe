@@ -158,6 +158,7 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/rules.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/float.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/dioph.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/dtree.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/decflt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fwide.lisp

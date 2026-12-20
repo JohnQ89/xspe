@@ -47,6 +47,7 @@
      :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
      :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
      :track-handle isa.nvsass::mx-sm53-track-handle
+     :const-read dev.gpu.nvgpu:mx-vk-const-word
      :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
      :names (isa.nvsass::exit
              isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i

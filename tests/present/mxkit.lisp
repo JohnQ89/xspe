@@ -28,6 +28,7 @@
         ((arg-is 0 "mxbindless") (present-mxbindless-test:main))
         ((arg-is 0 "mxdetile") (present-mxdetile-test:main))
         ((arg-is 0 "mxready") (present-mxready-test:main))
+        ((arg-is 0 "mxresident") (present-mxresident-test:main))
         ((arg-is 0 "mxcont") (present-mxcont-test:main))
         ((arg-is 0 "mxclear") (present-mxclear-test:main))
         ((arg-is 0 "mxwriteback") (present-mxwriteback-test:main))

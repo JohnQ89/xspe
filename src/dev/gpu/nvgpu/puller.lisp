@@ -172,7 +172,8 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-read mx-flush-targets))
+(declaim (notinline mx-wrote mx-before-read mx-flush-targets mx-flush-all-targets
+                    mx-gpu-resident-add mx-gpu-resident-remove mx-gpu-resident-reset mx-vk-const-word))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -186,8 +187,32 @@
   nil)
 
 (defun mx-flush-targets ()
-  "write every dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"
+  "write every CPU-uncached dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"
   nil)
+
+(defun mx-flush-all-targets ()
+  "write every dirty render target (including GPU-resident pools) back to guest memory for software consumers"
+  (mx-flush-targets)
+  nil)
+
+(defun mx-gpu-resident-add (gva size)
+  "mark [GVA, GVA + SIZE) as GPU-resident (CPU_NO_ACCESS or explicit-invalidate CPU_CACHED): stays on GPU across sync flushes"
+  (declare (type (unsigned-byte 64) gva size) (ignorable gva size))
+  nil)
+
+(defun mx-gpu-resident-remove (gva size)
+  "remove [GVA, GVA + SIZE) from the GPU-resident range set"
+  (declare (type (unsigned-byte 64) gva size) (ignorable gva size))
+  nil)
+
+(defun mx-gpu-resident-reset ()
+  "clear all GPU-resident pool ranges"
+  nil)
+
+(defun mx-vk-const-word (stage bank word-off)
+  "read 32-bit constant word WORD-OFF of BANK for STAGE -> u64 (0..#xFFFFFFFF, or #xFFFFFFFFFFFFFFFF if unavailable)"
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) bank word-off) (ignorable stage bank word-off))
+  #xFFFFFFFFFFFFFFFF)
 
 (defun mx-write32-raw (gva v)
   "Write 32-bit word V to GPU address GVA without issuing per-word mx-wrote (bulk writers invalidate once)."
@@ -290,6 +315,7 @@
   (mx-blit-reset)
   (mx-launch-reset)
   (mx-stream-reset)
+  (mx-gpu-resident-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------

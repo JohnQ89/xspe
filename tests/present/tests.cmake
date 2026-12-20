@@ -696,6 +696,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${present_t}/mxbindless.lisp
         ${present_t}/mxdetile.lisp
         ${present_t}/mxready.lisp
+        ${present_t}/mxresident.lisp
         ${present_t}/mxcont.lisp
         ${present_t}/mxclear.lisp
         ${present_t}/mxwriteback.lisp
@@ -739,6 +740,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # a draw's textures and buffers made ready, the draw refused; the images checked against the CPU (mxready.lisp)
     _present_mx_kit_test(present_mxready mxready ${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxready)
+    # GPU-resident render targets skipped on sync flush, written back on before-read / flush-all (mxresident.lisp)
+    _present_mx_kit_test(present_mxresident mxresident ${PROJECT_SOURCE_DIR}/tests/golden/present_mxresident.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxresident)
     # kept draw resolves, pass/index continuations, and vertex-texture parts (mxcont.lisp)
     _present_mx_kit_test(present_mxcont mxcont ${PROJECT_SOURCE_DIR}/tests/golden/present_mxcont.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcont -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] ")

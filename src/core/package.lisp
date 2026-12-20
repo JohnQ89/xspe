@@ -116,6 +116,11 @@
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
     #:dioph-try-rewrite #:lperm-try-fuse #:core-cas-simplify
+    ;; arch-neutral decision-tree compiler & register-flow AST classifier (dtree.lisp)
+    #:dtree-pack-cbuf #:dtree-pack-affine #:dtree-pack-bound
+    #:dtree-flow-tag #:dtree-flow-ra #:dtree-flow-bank #:dtree-flow-base #:dtree-flow-cshift
+    #:dtree-flow-sh #:dtree-flow-add #:dtree-flow-bound
+    #:dtree-flatten-and #:dtree-compile #:dtree-static-expr-p #:dtree-reg-flow-form
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
     #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:define-decoder #:define-engine-entry #:defstore #:define-entry #:define-executor #:define-index-executor #:define-state #:define-state-mirror #:definsn
     #:defisa #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128

@@ -703,7 +703,7 @@
            (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr) (type (unsigned-byte 64) code))
            (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr +mx-comp-max-threads+) (= code 0))
              (return-from mx-comp-launch nil))
-           (when (= (present:pr-open p) 1) (mx-flush-targets))
+           (when (= (present:pr-open p) 1) (mx-flush-all-targets))
            ;; copy bound constant buffers c[0..7] into *sm53-cb*
            (dotimes (b 8)
              (when (logbitp b *mx-launch-cb-on*)
