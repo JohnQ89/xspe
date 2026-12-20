@@ -10,7 +10,9 @@
 ;;;; model; a model with no entry gets the fixed plan, and plancore says so.
 ;;;;
 ;;;; An entry: (model :threads W :start S :item I :call C :machine "..."), in the model's unit
-;;;; (cycles of the core):
+;;;; (cycles of the core). Multiple entries may share MODEL for different core/thread counts W;
+;;;; POOL-COSTS picks an exact (MODEL, THREADS) match when THREADS is given, else the closest
+;;;; measured thread count for MODEL (ties prefer fewer threads):
 ;;;;   :threads  the pool's size with its caller when it was measured: the online CPUs
 ;;;;   :start    a loop of W empty iterations on the made pool: the wake of the W - 1 threads and the
 ;;;;             wait for the last (the pool is made once, at the first loop of a process: not here)
@@ -40,7 +42,23 @@
   "(model :threads W :start S :item I :call C :machine TEXT) for each cost model measured; the
    file's header says what each is and how it was measured")
 
-(defun pool-costs (model)
+(defun pool-costs (model &optional threads)
   "the plist of the pool's costs on cost model MODEL (a name, any case), or nil when none was
-   measured"
-  (cdr (assoc (string-upcase (if (symbolp model) (symbol-name model) model)) *pool-costs* :test #'string=)))
+   measured. When THREADS is a positive integer and multiple entries share MODEL, prefers an
+   exact :threads match and otherwise picks the closest measured thread count (ties prefer
+   fewer threads)."
+  (let ((want (string-upcase (if (symbolp model) (symbol-name model) model)))
+        (best nil)
+        (best-diff 0)
+        (best-w 0))
+    (dolist (e *pool-costs* best)
+      (when (string= (car e) want)
+        (let ((p (cdr e)))
+          (when (or (null threads) (<= threads 0))
+            (return p))
+          (let* ((w (or (getf p :threads) 0))
+                 (d (abs (- w threads))))
+            (when (or (null best)
+                      (< d best-diff)
+                      (and (= d best-diff) (< w best-w)))
+              (setq best p best-diff d best-w w))))))))

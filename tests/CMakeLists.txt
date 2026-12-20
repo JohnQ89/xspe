@@ -705,6 +705,9 @@ add_test(NAME cmake_models_map COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_D
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/modelsmap -P ${xspe_tests}/core/modelsmap.cmake)
 # two models of one family (src/core/model.lisp): their own ISAs, MODEL-ISA-OF, WITH-FAMILY-MODELS expanded once each
 xspe_eval_test(core_models ${XSPE_CORE} ${xspe_tests}/core/models.lisp)
+# thread-pool cost lookup keyed by (model, threads) with nearest-thread fallback (src/core/cost/pool.lisp)
+xspe_eval_test(core_pool_costs ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
+    ${xspe_tests}/core/pool_costs.lisp)
 # the calling conventions (src/core/abi.lisp): every ABI's facts, as the HLEs, the CFI reader and the register map read them
 xspe_eval_test(core_abi ${XSPE_CORE} ${xspe_tests}/core/abi.lisp)
 # the C++ object model readers (src/core/rtti.lisp) on hand-built Itanium, Arm, PS3 and MSVC images: classes, vtables,

@@ -145,12 +145,23 @@
         (error "plancore: cost model ~A has none of the rows ~S" (costm-name (plnk-model)) rows))
       (cost-units e)))
 
+  (defun plnk-host-threads ()
+    "the build host's online logical CPU count from --set plnk-host-threads=N, or nil when unset"
+    (let ((s (core::build-setting "plnk-host-threads")))
+      (when (and (stringp s) (> (length s) 0))
+        (let ((n (parse-integer s :junk-allowed t)))
+          (when (and (integerp n) (> n 0)) n)))))
+
+  (defun plnk-pool-entry ()
+    (core::pool-costs (costm-name (plnk-model)) (plnk-host-threads)))
+
   (defun plnk-pool (key)
     "the pool's cost KEY on the model's machine, in thousandths of a cycle (:threads as it is); 0 when
-     the model has no entry in src/core/cost/pool.lisp"
-    (let ((p (core::pool-costs (costm-name (plnk-model)))))
+     the model has no entry in src/core/cost/pool.lisp. :threads uses the build host's online thread
+     count when provided (--set plnk-host-threads=N) rather than hardcoding the measured SKU's."
+    (let ((p (plnk-pool-entry)))
       (cond ((null p) 0)
-            ((eq key :threads) (getf p :threads))
+            ((eq key :threads) (or (plnk-host-threads) (getf p :threads)))
             (t (round (* 1000 (getf p key)))))))
 
   (defun plnk-prices ()
@@ -177,7 +188,7 @@
 (defparameter *plnk-price* (plnk-prices) "each class's price, in thousandths of a cycle")
 (defconstant +plnk-vbits+ (plnk-vector-bits))
 (defconstant +plnk-threads+ (max 1 (or (plnk-pool :threads) 1)))
-(defconstant +plnk-measured+ (if (core::pool-costs (costm-name (plnk-model))) 1 0)
+(defconstant +plnk-measured+ (if (plnk-pool-entry) 1 0)
   "1 when the pool was measured on the model's machine: else the fixed plan")
 (defconstant +plnk-start+ (plnk-pool :start))
 (defconstant +plnk-item+ (plnk-pool :item))

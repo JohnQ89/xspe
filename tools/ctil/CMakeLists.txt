@@ -149,6 +149,11 @@ else()
     set(ctil_plan_model ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp
         ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/${XSPE_HOST_COST_CPU}.lisp)
 endif()
+cmake_host_system_information(RESULT ctil_host_threads QUERY NUMBER_OF_LOGICAL_CORES)
+if(NOT ctil_host_threads GREATER 0)
+    set(ctil_host_threads 1)
+endif()
+set(ctil_engine_opts_plancore --set plnk-host-threads=${ctil_host_threads})
 set(ctil_engine_lisp_plancore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
@@ -200,7 +205,7 @@ function(ctil_stage n lowerer table)
         set(c ${CMAKE_CURRENT_BINARY_DIR}/engine-${engine}-${n}.c)
         add_custom_command(OUTPUT ${c}
             COMMAND $<TARGET_FILE:${lowerer}> --emit ${c} --engine ${engine} --prefix ${ctil_engine_prefix_${engine}}
-                --recognise ${st_OPTS} ${ctil_engine_lisp_${engine}}
+                --recognise ${st_OPTS} ${ctil_engine_opts_${engine}} ${ctil_engine_lisp_${engine}}
             DEPENDS ${lowerer} ${ctil_engine_lisp_${engine}} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
                 ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${st_DEPS}
             COMMENT "ctil: engine ${engine} lowered by ${lowerer}, for stage ${n}"
