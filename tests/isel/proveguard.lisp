@@ -70,3 +70,20 @@
       (list (car (prove-same '(if (= (wrap 8 (:reg d)) 0) 0 (truncate (wrap 8 (:reg n)) (wrap 8 (:reg d))))
                              '(if (= (wrap 8 (:reg d)) 0) 0
                                   (truncate (wrap 8 (:reg n)) (wrap 8 (if (= (wrap 8 (:reg d)) 1) 2 (:reg d)))))))))
+;; the remainder (the R5900's DIV and DIVU into HI, x86's IDIV and DIV into RDX): a REM read as 32 bits is
+;; A - Q*B, and a guarded divisor and the guest's are two multipliers; as one uninterpreted function each
+;; (:rems) it is proved under a budget too small for the multipliers
+(let ((*prove-budget* 2000))
+  (show "a signed 32-bit remainder by a divisor guarded against 0"
+        (prove-same '(wrap 64 (sext 32 (if (= (sext 32 (:reg d)) 0) (sext 32 (:reg n))
+                                           (rem (sext 32 (:reg n)) (sext 32 (:reg d))))))
+                    '(wrap 64 (sext 32 (if (= (wrap 32 (:reg d)) 0) (sext 32 (:reg n))
+                                           (wrap 64 (rem (sext 64 (sext 32 (:reg n)))
+                                                         (sext 64 (sext 32 (if (= (wrap 32 (:reg d)) 0)
+                                                                               1 (:reg d)))))))))))
+  (show "an unsigned 32-bit remainder by a divisor guarded against 0"
+        (prove-same '(wrap 64 (sext 32 (if (= (wrap 32 (:reg d)) 0) (wrap 32 (:reg n))
+                                           (rem (wrap 32 (:reg n)) (wrap 32 (:reg d))))))
+                    '(wrap 64 (sext 32 (if (= (wrap 32 (:reg d)) 0) (wrap 32 (:reg n))
+                                           (rem (wrap 32 (:reg n))
+                                                (wrap 32 (if (= (wrap 32 (:reg d)) 0) 1 (:reg d))))))))))

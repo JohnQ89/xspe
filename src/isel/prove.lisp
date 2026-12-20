@@ -541,7 +541,7 @@
 
   (defvar *prove-div-abstract* nil
     "nil, or in the division congruence attempt (PROVE-SAME) a cell whose car is the divisions blasted,
-     ((kind a b . result) ...), each result a fresh vector (BV-DIVREM)")
+     ((kind a b . result) ...), each result a fresh vector (BV-DIVREM); its cdr (:rems) a REM too, not A - Q*B")
 
   (defun bv-div-ackermann ()
     "the literal: abstracted divisions (*PROVE-DIV-ABSTRACT*) of one kind with equal operands have equal
@@ -1224,7 +1224,7 @@
         ;; For low bits use the definition of REM. Share the quotient and
         ;; product gates with arithmetic on the same operands. The quotient
         ;; needs both full inputs. Only the product may discard high bits.
-        ((and (eq op 'rem) need)
+        ((and (eq op 'rem) need (not (cdr *prove-div-abstract*)))
          (let* ((a (blast (first args) env nil)) (b (blast (second args) env nil))
                 (q (bv-divrem a b 'truncate))
                 (prod (bv-product (list q b) need)))
@@ -2670,12 +2670,12 @@
                           (incf lo slice-w))
                  :unsat)))
            (attempt (a b fields assume &optional abstract)
-             ;; ABSTRACT: nil, :muls (products by congruence) or :divs (divisions by congruence)
+             ;; ABSTRACT: nil, :muls (products by congruence), :divs (divisions by congruence) or :rems (and REMs)
              (with-prover (fields reg-width slots isa)
                (let ((*prove-mul-memo* (and (eq abstract :muls) (make-hash-table :test 'equal)))
                      (*prove-mul-entries* nil)
                      (*prove-mul-hits* 0)
-                     (*prove-div-abstract* (and (eq abstract :divs) (list nil))))
+                     (*prove-div-abstract* (case abstract (:divs (list nil)) (:rems (list nil :rems)))))
                  (let ((pre 1) (pre-exact nil))
                    (when assume
                      (let ((*prove-exact* nil))
@@ -2688,7 +2688,7 @@
                           (vb (or vb0 (let ((*prove-host* t)) (blast b nil nil)))))
                      (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
                      (when abstract
-                       (when (or (if (eq abstract :divs)
+                       (when (or (if (member abstract '(:divs :rems))
                                      (null (car *prove-div-abstract*))
                                      (zerop *prove-mul-hits*))
                                  *prove-floats* *prove-exact*)
@@ -2718,12 +2718,12 @@
                              (if (eq sr :unsat) (miter-result context) sr))
                            r))))))))
       (let ((r (or
-                ;; a division on each side (a guest's, a host's under a guarded divisor): first as
-                ;; uninterpreted functions (BV-DIVREM), kept when that proves; two divider circuits are a
-                ;; question past CDCL's budget
+                ;; a division on each side (a guest's, a host's under a guarded divisor): as uninterpreted functions
+                ;; (BV-DIVREM), a REM one too first (:rems: as A - Q*B, two divisors are two multipliers to CDCL),
+                ;; kept when that proves; two divider circuits are a question past CDCL's budget
                 (and (division-form-p a) (division-form-p b)
-                     (let ((dr (attempt a b fields assume :divs)))
-                       (and (eq (car dr) :proved) dr)))
+                     (some (lambda (k) (let ((dr (attempt a b fields assume k))) (and (eq (car dr) :proved) dr)))
+                           '(:rems :divs)))
                 (and (mentions-p a '(*)) (mentions-p b '(*))
                      (let* ((*prove-budget* (min *prove-budget* 2000))
                             (mr (attempt a b fields assume :muls)))

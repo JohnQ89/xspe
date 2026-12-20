@@ -10,4 +10,6 @@ guarded: (IF (= (WRAP 32 (:REG D)) 0) 0 (IF (= (WRAP 32 (:REG D)) 4294967295) (W
 a 64-bit division by a divisor guarded against 0: proved
 a signed 32-bit division by a divisor guarded against 0 and -1: proved
 an 8-bit division by a divisor guarded by another test (false): refuted
+a signed 32-bit remainder by a divisor guarded against 0: proved
+an unsigned 32-bit remainder by a divisor guarded against 0: proved
 [exit 0]
