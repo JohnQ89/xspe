@@ -1,8 +1,6 @@
-a64 -> x86-64, part 15 of 16: 44 of 55 instructions (835 in all) with a proved plan (119 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 11 refused
-  8 no covering: the host's tiles cover none of its cases: frinta-float pmul-advsimd sqdmull-advsimd-elt uqrshl-advsimd-shift-simd frecpe-advsimd-float-simd scvtf-advsimd-fix fmaxnmp-advsimd-vec fminv-advsimd
-  1 no covering: a shift by a register count, which the host's tiles do not cover: uqshl-advsimd-reg
+a64 -> x86-64, part 15 of 16: 52 of 55 instructions (835 in all) with a proved plan (132 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 3 refused
+  2 no covering: the host's tiles cover none of its cases: frinta-float frecpe-advsimd-float-simd
   1 no case: a write it cannot take: (:EFFECT RAISE): sysl
   1 warning: proved, 0 samples applied: msr-reg
-  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxr-32
-with a plan: and-log-shift-32 eon-64 sbc-64 movz-64 csinc-64 adr ldr-32-post ldr-64-pre ldrh-uimm ldrsb-32-pre ldrsh-32-unscaled ldr-lit-64 ldpsw-post ldarh stlrb ldaxrh msr-reg fsub-float fcvtns-float-32 ucvtf-float-int-32 fmov-float-gen-d2x str-v-q-post stp-fpsimd st1-mult1-post ld2-sngl-b-post ld2-sngl-s st3-sngl-h-post ld4r-advsimd-post-inc cmge-advsimd-zero-bulk-simd sabd-advsimd neg-advsimd-int-simd saddl-advsimd usubw-advsimd umlal-advsimd-vec smlsl-advsimd-vec mul-advsimd-elt ssra-advsimd-right-simd uqshl-advsimd-imm-sat-simd zip1-advsimd trn2-advsimd mvni-advsimd fcmge-advsimd-reg-fp-simd facgt-advsimd-fp-simd crc32-32
+with a plan: and-log-shift-32 eon-64 sbc-64 movz-64 csinc-64 adr ldr-32-post ldr-64-pre ldrh-uimm ldrsb-32-pre ldrsh-32-unscaled ldr-lit-64 ldpsw-post ldarh stlrb ldaxrh stxr-32 msr-reg fsub-float fcvtns-float-32 ucvtf-float-int-32 fmov-float-gen-d2x str-v-q-post stp-fpsimd st1-mult1-post ld2-sngl-b-post ld2-sngl-s st3-sngl-h-post ld4r-advsimd-post-inc cmge-advsimd-zero-bulk-simd sabd-advsimd pmul-advsimd neg-advsimd-int-simd saddl-advsimd usubw-advsimd umlal-advsimd-vec smlsl-advsimd-vec mul-advsimd-elt sqdmull-advsimd-elt ssra-advsimd-right-simd uqshl-advsimd-imm-sat-simd uqshl-advsimd-reg uqrshl-advsimd-shift-simd zip1-advsimd trn2-advsimd mvni-advsimd fcmge-advsimd-reg-fp-simd facgt-advsimd-fp-simd scvtf-advsimd-fix fmaxnmp-advsimd-vec fminv-advsimd crc32-32
 [exit 0]
