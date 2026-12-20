@@ -95,3 +95,29 @@
       (check "static recursive mine at depth 2" mine1 1)
       (check "static recursive mine at depth 1" mine-mid 1)
       (check "static recursive mine at depth 0" (hk/os-mutex-mine *cpu* m) 0))))
+
+;; A parked thread can change state or affinity before it is signalled.
+;; Compare selection across word boundaries, including bit 63 of each word.
+(sched::sched-threads-reset)
+(dotimes (i thread-max)
+  (setf (aref *thr-state* i) thread-ready (aref *thr-mask* i) 2
+        (aref *thr-prio* i) 20 (aref *thr-stamp* i) 5)
+  (sched::sched-host-core-parked i t)
+  (unless (= (sched::sched-host-core-waiter (logxor i 1) 1 4) i)
+    (error "missing parked slot ~D" i))
+  (sched::sched-host-core-parked i nil))
+(dolist (i '(255 192 191 128 127 64 63 62))
+  (sched::sched-host-core-parked i t))
+(unless (and (= (sched::sched-host-core-waiter 62 1 4) 63)
+             (= (sched::sched-host-core-better 0 1 4) thread-max))
+  (error "slot order or priority tie"))
+(setf (aref *thr-state* 62) thread-waiting (aref *thr-mask* 63) 1
+      (aref *thr-stamp* 128) 4 (aref *thr-prio* 255) 19)
+(unless (= (sched::sched-host-core-better 0 1 4) 255) (error "priority across words"))
+(sched::sched-host-core-parked 255 nil)
+(unless (= (sched::sched-host-core-better 0 1 4) 128) (error "oldest eligible peer"))
+(sched::sched-host-core-parked 128 nil)
+(unless (= (sched::sched-host-core-waiter 0 1 4) 64) (error "state or affinity change"))
+(sched::sched-threads-reset)
+(setf (aref *thr-state* 64) thread-ready (aref *thr-mask* 64) 2)
+(unless (= (sched::sched-host-core-waiter 0 1 4) thread-max) (error "parked bits after reset"))

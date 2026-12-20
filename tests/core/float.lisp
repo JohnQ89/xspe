@@ -191,3 +191,47 @@
   (chk "finite: f32 of 32 bits" (ffinite-operand-p '(int-to-f :f32 :rne (sext 32 a)) :f32 width range) t)
   (chk "finite: an f64 conversion in an f32 operation" (ffinite-operand-p '(int-to-f :f64 :rne (sext 32 a)) :f32 width range) nil)
   (chk "finite: a format with its own rules" (ffinite-operand-p '(int-to-f :ext80 :rne (sext 32 a)) :ext80 width range) nil))
+
+;; Halfway from the predecessor of two to two. Carrying out of the
+;; significand must increment the encoded exponent exactly once.
+(dotimes (rm 5)
+  (let ((pos (if (member rm '(0 1 3)) +s2+ #x3FFFFFFF))
+        (neg (if (member rm '(0 1 4)) #xC0000000 #xBFFFFFFF)))
+    (unless (and (= (fadd :f32 rm #x3FFFFFFF #x33800000) pos)
+                 (= (fadd :f32 rm #xBFFFFFFF #xB3800000) neg)
+                 (= (fflags fadd :f32 rm #x3FFFFFFF #x33800000) +fflag-inexact+)
+                 (= (fflags fadd :f32 rm #xBFFFFFFF #xB3800000 :tiny :before) +fflag-inexact+))
+      (error "normal carry in rounding mode ~D" rm))))
+(unless (and (= (fadd :f32 :rne #x007FFFFF 1) +smin+)
+             (= (fflags fadd :f32 :rne #x007FFFFF 1) 0)
+             (= (fsub :f32 :rdn +s1+ +s1+) #x80000000)
+             (= (fmul :f32 :rne #x80000000 +s2+) #x80000000)
+             (= (fadd :f32 :rne +sinf+ +s1+) +sinf+)
+             (= (fadd :f32 :rne #xFFC00123 +s1+) (fdefault-nan :f32))
+             (= (fflags fadd :f32 :rne #xFFC00123 +s1+) 0)
+             (= (fflags fadd :f32 :rne #xFF800123 +s1+) +fflag-invalid+)
+             (= (fquiet :f32 #xFF800123) #xFFC00123))
+  (error "rounding boundary or special value"))
+
+;; Check descriptor masks independently of the arithmetic using them.
+(dolist (entry *float-formats*)
+  (let* ((fmt (first entry)) (we (second entry)) (desc (float-desc fmt)))
+    (unless (and (= (ieee-maxb desc) (1- (ash 1 we)))
+                 (= (ieee-bias desc) (1- (ash 1 (1- we)))))
+      (error "exponent mask for ~S" fmt))))
+
+;; A 24-bit precision leaves 78 bits of direct alignment space for
+;; two exact products. Compare both operand orders with the exact sum
+;; on either side of that limit, including cancellation and a carry.
+(let ((f (float-desc :f32)))
+  (dolist (gap '(0 1 23 77 78 79 90))
+    (dolist (sa '(0 1))
+      (dolist (sb '(0 1))
+        (let* ((a (ash #xFFFFFF gap)) (b #xFFFFFE)
+               (sum (+ (if (= sa 0) a (- a)) (if (= sb 0) b (- b)))))
+          (dotimes (rm 5)
+            (dotimes (out 3)
+              (let ((want (ieee-round f rm (if (< sum 0) 1 0) -48 (abs sum) out)))
+                (unless (and (= (ieee-add-parts f rm sa (- gap 48) #xFFFFFF sb -48 b out) want)
+                             (= (ieee-add-parts f rm sb -48 b sa (- gap 48) #xFFFFFF out) want))
+                  (error "alignment gap ~D mode ~D output ~D" gap rm out))))))))))

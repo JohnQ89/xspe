@@ -369,19 +369,41 @@
           (declare (type (unsigned-byte 8) c))
           (ash 1 (if (< c lim) c 0))))))
 
+(defun sched-host-core-parked (slot parked)
+  "Change only SLOT's bit. Other threads may have parked while SLOT slept."
+  (declare (type (unsigned-byte 32) slot))
+  (let* ((word (ash slot -6)) (bit (ash 1 (logand slot 63)))
+         (bits (aref *thr-core-wait* word)))
+    (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) bit bits))
+    (setf (aref *thr-core-wait* word)
+          (if parked (logior bits bit) (logand bits (lognot bit)))))
+  nil)
+
+(defun sched-host-core-waiter (slot core lim)
+  "Best ready waiter for CORE other than SLOT, or THREAD-MAX.
+   Visit set bits in ascending slot order to preserve ties. Read current
+   readiness, affinity and priority under the lock even for parked slots."
+  (declare (type (unsigned-byte 32) slot core lim))
+  (let ((best thread-max))
+    (declare (type (unsigned-byte 32) best))
+    (dotimes (word (length *thr-core-wait*) best)
+      (let ((bits (aref *thr-core-wait* word)))
+        (declare (type (unsigned-byte 64) bits))
+        (loop while (/= bits 0) do
+          (let ((i (+ (* word 64) (ctz 64 bits))))
+            (declare (type (unsigned-byte 32) i))
+            (setq bits (logand bits (- bits 1)))
+            (when (and (/= i slot) (= (aref *thr-state* i) thread-ready)
+                       (logbitp core (sched-host-core-mask i lim))
+                       (or (= best thread-max) (sched-runs-before i best)))
+              (setq best i))))))))
+
 (defun sched-host-core-better (slot core lim)
-  "Best parked ready thread waiting for CORE that should run before SLOT, or THREAD-MAX."
+  "Only defer acquisition if the best waiter outranks the caller."
   (declare (type (unsigned-byte 32) slot lim) (type (unsigned-byte 8) core))
-  (let ((defer thread-max))
-    (declare (type (unsigned-byte 32) defer))
-    (dotimes (i thread-max defer)
-      (when (and (/= i slot)
-                 (= (aref *thr-core-wait* i) 1)
-                 (= (aref *thr-state* i) thread-ready)
-                 (logbitp core (sched-host-core-mask i lim))
-                 (sched-runs-before i slot)
-                 (or (= defer thread-max) (sched-runs-before i defer)))
-        (setq defer i)))))
+  (let ((best (sched-host-core-waiter slot core lim)))
+    (declare (type (unsigned-byte 32) best))
+    (if (and (< best thread-max) (sched-runs-before best slot)) best thread-max)))
 
 (defun sched-host-core-take (slot)
   "Acquire an exclusive virtual guest core for SLOT under host-sched-lock when OS-HOST-CORE-LIMIT > 0.
@@ -426,15 +448,8 @@
     (setq *sched-core-busy* (logand *sched-core-busy* (lognot (ash 1 core)))
           *sched-core-turn* (wrap 64 (+ *sched-core-turn* 1)))
     (setf (aref *thr-stamp* slot) *sched-core-turn*)
-    (let ((best thread-max))
+    (let ((best (sched-host-core-waiter slot core lim)))
       (declare (type (unsigned-byte 32) best))
-      (dotimes (i thread-max)
-        (when (and (/= i slot)
-                   (= (aref *thr-core-wait* i) 1)
-                   (= (aref *thr-state* i) thread-ready)
-                   (logbitp core (sched-host-core-mask i lim))
-                   (or (= best thread-max) (sched-runs-before i best)))
-          (setq best i)))
       (when (< best thread-max)
         (host-sched-signal best))))
   nil)
@@ -460,9 +475,9 @@
            (declare (type (signed-byte 32) core))
            (if (< core 0)
                (progn
-                 (setf (aref *thr-core-wait* slot) 1)
+                 (sched-host-core-parked slot t)
                  (host-sched-wait slot 0)
-                 (setf (aref *thr-core-wait* slot) 0))
+                 (sched-host-core-parked slot nil))
                (progn
                  (when (= (aref *thr-fresh* slot) 1)
                    (setf (aref *thr-fresh* slot) 0)

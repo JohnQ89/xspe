@@ -244,8 +244,10 @@
 (defmacro ieee-sign (f x) `(bit-at ,x (ieee-signpos ,f)))
 (defmacro ieee-biased (f x) `(bit-field ,x (+ (ieee-wm ,f) (ieee-fx ,f)) (ieee-we ,f)))
 (defmacro ieee-frac (f x) `(bit-field ,x 0 (ieee-wm ,f)))
-(defmacro ieee-bias (f) `(- (ash 1 (- (ieee-we ,f) 1)) 1))
-(defmacro ieee-maxb (f) "the biased exponent of the infinities and NaNs" `(- (ash 1 (ieee-we ,f)) 1))
+;; Both exponent widths occupy five bits in the format descriptor. Use a
+;; bounded field of ones so a dynamic width does not widen the arithmetic.
+(defmacro ieee-maxb (f) "the biased exponent of the infinities and NaNs" `(bit-field #xFFFFFFFF 0 (ieee-we ,f)))
+(defmacro ieee-bias (f) `(ash (ieee-maxb ,f) -1))
 (defmacro ieee-magnitude (f x) `(bit-field ,x 0 (ieee-signpos ,f)))
 ;; In a DEFIEEE body, resolved by its family before it expands (IEEE-RESOLVE): (IEEE-PICK wide narrow)
 ;; the form of the family; (IEEE-W form), FORM of the 256-bit class in the wide family (its values and
@@ -373,7 +375,7 @@
    inexact SIG may stand for all the bits below it (a sticky bit) when SIG
    has at least p+2 bits."
   (let* ((p (ieee-p f))
-         (rbias (- (ash 1 (- (ieee-rwe f) 1)) 1))
+         (rbias (ash (bit-field #xFFFFFFFF 0 (ieee-rwe f)) -1))
          (own (= (ieee-rwe f) (ieee-we f)))
          (emin (if own (- 1 (ieee-fx68 f) (ieee-bias f)) (- 1 rbias)))   ; the least normal exponent
          (emax (if own (ieee-bias f) rbias))
@@ -391,13 +393,24 @@
          ;; subnormal of the precision (also when even its round bit is
          ;; below the value: keep -1)
          (u (if tiny (- emin p -1) (+ exp s))))
-    (if (> (+ u (integer-length q2) -1) emax)
+    (cond
+      ;; At full precision with an implicit leading bit, Q2 already has
+      ;; the encoding's scale. Its leading bit adds one to the exponent,
+      ;; or two on a rounding carry. Leave room for that carry.
+      ((and own (not tiny) (< e emax) (/= sig 0)
+            (= (ieee-fx f) 0) (= p (+ (ieee-wm f) 1)))
+       (ieee-result f out
+                    (logior (ieee-shl sign (ieee-signpos f))
+                            (+ (ieee-shl (+ e (ieee-bias f) -1) (ieee-wm f)) q2))
+                    (if (= inexact 0) 0 +fflag-inexact+)))
+      ((> (+ u (integer-length q2) -1) emax)
         ;; overflow: infinity, or the largest finite value where the mode rounds down
         (ieee-result f out
                      (if (= (ieee-inc rm sign 0 1 1) 1)
                          (ieee-inf f sign)
                          (ieee-encode f sign (- emax p -1) (- (ieee-shl 1 p) 1)))
-                     (logior +fflag-overflow+ +fflag-inexact+))
+                     (logior +fflag-overflow+ +fflag-inexact+)))
+      (t
         (ieee-result f out
                      (if (= q2 0) (ieee-zero f sign) (ieee-encode f sign u q2))
                      (if (= inexact 0)
@@ -405,7 +418,7 @@
                          (logior +fflag-inexact+
                                  (if (and tiny (or (= out 2) (= (ieee-tiny-after p rm sign e emin sig) 1)))
                                      +fflag-underflow+
-                                     0)))))))
+                                     0))))))))
 
 ;;; ---- arithmetic -------------------------------------------------------------------------
 
@@ -420,14 +433,15 @@
     ((= ma 0) (ieee-round f rm sb eb mb out))
     ((= mb 0) (ieee-round f rm sa ea ma out))
     (t
-     ;; both normalized to w bits (2p, or p in a format of more than 60);
-     ;; aligned exactly when the exponents differ by at most lim, else the
-     ;; smaller is kept truncated below the larger's precision with a sticky
-     ;; bit: never more than 128 bits, or 256 in a wide format
+     ;; Each input fits W bits. When the exponent gap fits the remaining
+     ;; space, align the exact integers directly. Only a wider gap needs
+     ;; normalization before deciding which low bits to fold into sticky.
      (let* ((w (let ((w2 (* 2 (+ (ieee-wm f) 1)))) (if (> w2 120) (+ (ieee-wm f) 1) w2)))
             (lim (- (ieee-pick 254 126) w))
-            (na (- w (integer-length ma))) (nb (- w (integer-length mb)))
-            (xa (ieee-w (ash ma na))) (xb (ieee-w (ash mb nb))) (ya (- ea na)) (yb (- eb nb)))
+            (xa (ieee-w ma)) (xb (ieee-w mb)) (ya ea) (yb eb))
+       (when (or (> (- ea eb) lim) (> (- eb ea) lim))
+         (let ((na (- w (integer-length ma))) (nb (- w (integer-length mb))))
+           (setq xa (ash xa na) xb (ash xb nb) ya (- ea na) yb (- eb nb))))
        (when (< ya yb)                                  ; a: the larger exponent
          (rotatef xa xb) (rotatef ya yb) (rotatef sa sb))
        (let ((d (- ya yb)) (big 0) (small 0) (e 0))

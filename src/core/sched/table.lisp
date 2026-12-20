@@ -72,14 +72,14 @@
 ;; one host thread alone (sched-stop-world, the host mode)
 (declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
-         (type (simple-array (unsigned-byte 8) (256)) *thr-core-wait*))
+         (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
 (defparameter *sched-core-busy* 0 "bitmask of virtual guest cores currently running on a host thread (host mode)")
 (defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
-(defparameter *thr-core-wait* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: host thread is parked in host-sched-wait waiting for an allowed virtual guest core")
+(defparameter *thr-core-wait* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "One bit per thread slot parked for a virtual core, protected by the host scheduler lock.")
 
 ;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
 ;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
@@ -210,11 +210,12 @@
 
 (defun sched-threads-reset ()
   "every slot free, no thread running"
+  (dotimes (i (length *thr-core-wait*)) (setf (aref *thr-core-wait* i) 0))
   (dotimes (i thread-max)
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
-          (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-core-wait* i) 0
+          (aref *thr-core* i) 0 (aref *thr-mask* i) 0
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
   (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0))
