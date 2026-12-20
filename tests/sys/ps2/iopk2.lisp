@@ -193,6 +193,75 @@
   (check "StopHardTimer of a stopped one: -156" (kcall 16 24 #x51F80149) (wrap 32 -156))
   (check "FreeHardTimer, then the id unknown" (list (kcall 16 6 #x51F80149) (kcall 16 6 #x51F80149)) (list 0 (wrap 32 -151)))
   (check "then counter 4 is taken again" (kcall 16 4 1 32 1) #x51F80149)
+  ;; ---- timrman: remaining exports (3, 5, 7-9, 11-18, 21) and refcounted FreeHardTimer
+  (check "StartHardTimer before SetupHardTimer: -155" (kcall 16 23 #x51F80149) (wrap 32 -155))
+  (check "GetHardTimerIntrCode: 0->4, 1->5, 2->6, 3->14, 4->15, bad->-151"
+         (list (kcall 16 16 #x11F80110) (kcall 16 16 #x21F80111) (kcall 16 16 #x31F80112)
+               (kcall 16 16 #x41F80148) (kcall 16 16 #x51F80149) (kcall 16 16 #x71F80000))
+         (list 4 5 6 14 15 (wrap 32 -151)))
+  (check "SetTimerMode, GetTimerMode, GetTimerStatus on counter 4"
+         (list (kcall 16 7 #x51F80149 #x2000) (kcall 16 17 #x51F80149) (logand (kcall 16 8 #x51F80149) #x63FF))
+         '(0 #x2000 #x2000))
+  (check "ReferHardTimer finds running counter 4 and increments users; refcounted FreeHardTimer keeps it running until last free"
+         (let* ((r (kcall 16 5 1 32 #x2000 #x6000))
+                (u1 (aref *tim-users* 4))
+                (f1 (kcall 16 6 r))
+                (m1 (kcall 16 17 #x51F80149))
+                (f2 (kcall 16 6 #x51F80149))
+                (m2 (kcall 16 17 #x51F80149)))
+           (list r u1 f1 m1 f2 m2))
+         '(#x51F80149 2 0 #x2000 0 0))
+  (check "ReferHardTimer when no matching running timer: KE_NO_TIMER"
+         (kcall 16 5 1 32 #x2000 #x6000) (wrap 32 -150))
+  (check "re-alloc counter 4; SetTimerCounter/Compare & GetTimerCompare on 32-bit and 16-bit counters"
+         (let ((id4 (kcall 16 4 1 32 1)))
+           (kcall 16 9 id4 #x123456)
+           (kcall 16 11 id4 #xABCDEF01)
+           (kcall 16 9 #x31F80112 #x12345)
+           (kcall 16 11 #x31F80112 #x56789)
+           (list id4 (kcall 16 10 id4) (kcall 16 12 id4) (kcall 16 10 #x31F80112) (kcall 16 12 #x31F80112)))
+         '(#x51F80149 #x123456 #xABCDEF01 #x2345 #x6789))
+  (check "GetTimerReadFunc executes R3000A stubs for 16-bit and 32-bit counters; bad id -> -151"
+         (let* ((fn2 (kcall 16 18 #x31F80112))
+                (fn4 (kcall 16 18 #x51F80149))
+                (_1 (kcall 16 9 #x31F80112 #xBEEF))
+                (v2 (iop-call fn2 0 0 #xE000 20))
+                (_2 (kcall 16 9 #x51F80149 #xCAFE1234))
+                (v4 (iop-call fn4 0 0 #xE000 20)))
+           (declare (ignore _1 _2))
+           (list (and (>= v2 #xBEEF) (<= v2 (+ #xBEEF 8)))
+                 (and (>= v4 #xCAFE1234) (<= v4 (+ #xCAFE1234 8)))
+                 (kcall 16 18 #x71F80000)))
+         (list t t (wrap 32 -151)))
+  (check "SetHoldMode / GetHoldMode / GetHoldReg mirror 1F8014B0h..1F8014C0h"
+         (progn
+           (kcall 16 13 0 #x5)
+           (kcall 16 13 2 #xA)
+           (iop-io-write32 #x1F8014B8 #xDEADBEEF)
+           (list (kcall 16 14 0) (kcall 16 14 2) (iop-io-read32 #x1F8014C0) (kcall 16 15 2)))
+         '(#x5 #xA #xA05 #xDEADBEEF))
+  (check "GetTimersTable mirrors struct Timer table in IOP RAM"
+         (let ((tbl (kcall 16 3)))
+           (list (iop-ram tbl) (iop-ram (+ tbl 4)) (iop-ram (+ tbl (* 44 4)))
+                 (logand (ash (iop-ram (+ tbl (* 44 4) 8)) -8) #xFF)))
+         '(#xBF801100 #x0001100B #xBF801490 1))
+  ;; SetOverflowHandler on 16-bit counter 2: fires on 16-bit rollover, returns 1 first then 0 to stop
+  (put-code #x60040 '((lui 8 6) (lw 9 #x1410 8) (sll 0 0 0) (addiu 9 9 1) (sw 9 #x1410 8) (sw 4 #x1414 8)
+                      (sltiu 10 9 2) (bne 10 0 ov_again) (sll 0 0 0) (jr 31) (addiu 2 0 0)
+                      ov_again (jr 31) (addiu 2 0 1)))
+  (check "SetOverflowHandler on counter 2: setup, set handler, start, set count near top"
+         (list (kcall 16 22 #x31F80112 1 0 1) (kcall 16 21 #x31F80112 #x60040 #x88)
+               (kcall 16 23 #x31F80112) (kcall 16 9 #x31F80112 #xFF00))
+         '(0 0 0 0))
+  (iop-run 400)
+  (check "overflow handler ran once with arg #x88 and counter still running"
+         (list (iop-ram #x61410) (iop-ram #x61414) (/= (kcall 16 17 #x31F80112) 0))
+         '(1 #x88 t))
+  (kcall 16 9 #x31F80112 #xFF00)
+  (iop-run 400)
+  (check "second overflow returned 0 and stopped counter 2"
+         (list (iop-ram #x61410) (kcall 16 17 #x31F80112) (logbitp 6 *iop-imask*))
+         '(2 0 nil))
   ;; ---- cdvdman (17) and ioman (18), on a disc with IOP/DATA.BIN
   (make-iop-disc "/test/k2.iso" (list (cons "DATA.BIN" (coerce (loop for i below 3000 collect (logand i 255)) 'vector))))
   (setq *ldr-buf* (stage-alloc 4096))

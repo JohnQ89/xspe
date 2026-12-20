@@ -26,9 +26,13 @@
 (defvar *icnt* (make-rcnt))
 
 (declaim (type (simple-array (unsigned-byte 64) (6)) *icnt-event*)
-         (type (unsigned-byte 64) *icnt-next*))
+         (type (unsigned-byte 64) *icnt-next*)
+         (type (simple-array (unsigned-byte 32) (4)) *icnt-hold-reg*)
+         (type (unsigned-byte 32) *icnt-hold-mode*))
 (defparameter *icnt-event* (make-array 6 :element-type '(unsigned-byte 64) :initial-element +rcnt-never+))
 (defparameter *icnt-next* +rcnt-never+)  ; the first counter's event
+(defparameter *icnt-hold-reg* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *icnt-hold-mode* 0)        ; 1F8014C0h: hold mode (4 bits each for hold 0..3)
 
 (defun icnt-line (i)
   "counter I's interrupt line"
@@ -131,5 +135,7 @@
     (setf (aref (rcnt-count *icnt*) i) 0 (aref (rcnt-mode *icnt*) i) #x400 (aref (rcnt-target *icnt*) i) 0
           (aref (rcnt-last *icnt*) i) *iop-cycles* (aref (rcnt-frac *icnt*) i) 0 (aref *icnt-event* i) +rcnt-never+)
     (rcnt-reg-write *icnt* i 4 0))
+  (dotimes (i 4) (setf (aref *icnt-hold-reg* i) 0))
+  (setq *icnt-hold-mode* 0)
   (setq *icnt-next* +rcnt-never+)
   nil)

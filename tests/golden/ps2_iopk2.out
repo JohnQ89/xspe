@@ -65,6 +65,18 @@ ok again about 500 later; its 0 stopped it
 ok StopHardTimer of a stopped one: -156
 ok FreeHardTimer, then the id unknown
 ok then counter 4 is taken again
+ok StartHardTimer before SetupHardTimer: -155
+ok GetHardTimerIntrCode: 0->4, 1->5, 2->6, 3->14, 4->15, bad->-151
+ok SetTimerMode, GetTimerMode, GetTimerStatus on counter 4
+ok ReferHardTimer finds running counter 4 and increments users; refcounted FreeHardTimer keeps it running until last free
+ok ReferHardTimer when no matching running timer: KE_NO_TIMER
+ok re-alloc counter 4; SetTimerCounter/Compare & GetTimerCompare on 32-bit and 16-bit counters
+ok GetTimerReadFunc executes R3000A stubs for 16-bit and 32-bit counters; bad id -> -151
+ok SetHoldMode / GetHoldMode / GetHoldReg mirror 1F8014B0h..1F8014C0h
+ok GetTimersTable mirrors struct Timer table in IOP RAM
+ok SetOverflowHandler on counter 2: setup, set handler, start, set count near top
+ok overflow handler ran once with arg #x88 and counter still running
+ok second overflow returned 0 and stopped counter 2
 ok sceCdSearchFile: found, its size
 ok sceCdTrayReq(check): 1, the tray not changed
 ok sceCdRI: 1, status 0, the kit's i.LINK ID

@@ -50,10 +50,15 @@
 ;;;; - timrman (16): the counters of iopcnt.lisp as timrman.c hands them out:
 ;;;;   AllocHardTimer searches 2, 5, 4, 3, 0, 1 for a free one that takes the
 ;;;;   clock, the width and the prescale (5 is threadman's from the boot), its
-;;;;   id the counter + 1 in bits 28-31 and its address >> 4; SetupHardTimer,
-;;;;   SetTimerHandler and StartHardTimer write its MODE and TARGET; timrman's
-;;;;   handler on the counter's line calls the one SetTimerHandler gave, whose
-;;;;   result is the next target (0 stops the counter).
+;;;;   id the counter + 1 in bits 28-31 and its address >> 4; ReferHardTimer
+;;;;   shares a running counter (refcounted by FreeHardTimer); SetTimerMode,
+;;;;   GetTimerMode, GetTimerStatus, SetTimerCounter, GetTimerCounter,
+;;;;   SetTimerCompare, GetTimerCompare, SetHoldMode, GetHoldMode, GetHoldReg,
+;;;;   GetHardTimerIntrCode, GetTimersTable, GetTimerReadFunc, SetupHardTimer,
+;;;;   SetTimerHandler, SetOverflowHandler, StartHardTimer and StopHardTimer;
+;;;;   timrman's handler on the counter's line calls the overflow and compare
+;;;;   handlers (0 stops the counter; compare's non-zero result is the next
+;;;;   target).
 ;;;; - cdvdman (17): reads of the disc's sectors to IOP memory at once,
 ;;;;   sceCdSync done, the disk type, ready, the status paused, the clock,
 ;;;;   sceCdSearchFile. cdvdman holds the CDVD line (2): a read's end raises
@@ -646,23 +651,21 @@
 ;;; ---- timrman ---------------------------------------------------------------------------------
 
 ;; [PS2SDK] timrman.c: each counter's users, timrman's copy of its mode (0 stopped), the mode SetupHardTimer
-;; made (bit 31: made), the flags SetTimerHandler adds, its compare, handler and argument; 1 once timrman's
-;; interrupt handler is on the counter's line
-(declaim (type (simple-array (unsigned-byte 32) (6)) *tim-users* *tim-mode* *tim-config* *tim-flags* *tim-compare*
-               *tim-handler* *tim-common* *tim-intr*)
-         (type (unsigned-byte 32) *tim-calling*))
-(defsrv *tim-users* 6) (defsrv *tim-mode* 6) (defsrv *tim-config* 6) (defsrv *tim-flags* 6) (defsrv *tim-compare* 6)
-(defsrv *tim-handler* 6) (defsrv *tim-common* 6) (defsrv *tim-intr* 6)
-(defparameter *tim-calling* 6)             ; the counter whose handler runs, 6 none
+;; made (bit 31: made), the flags SetTimerHandler / SetOverflowHandler add, its compare, timeup/overflow
+;; handlers and arguments; 1 once timrman's interrupt handler is on the counter's line
+(defconstant +iop-tim-read-funcs+ #x500)  ; 6 x 16-byte R3000A stubs for GetTimerReadFunc (#x500..#x55F)
+(defconstant +iop-tim-table+ #x600)       ; 6 x 44-byte struct Timer mirror for GetTimersTable (#x600..#x707)
 
-(defun iop-timrman-reset ()
-  (dotimes (k 6)
-    (setf (aref *tim-users* k) 0 (aref *tim-mode* k) 0 (aref *tim-config* k) 0 (aref *tim-flags* k) 0
-          (aref *tim-handler* k) 0 (aref *tim-intr* k) 0))
-  ;; counter 5 is threadman's (iopthr.lisp)
-  (setf (aref *tim-users* 5) 1)
-  (setq *tim-calling* 6)
-  nil)
+(declaim (type (simple-array (unsigned-byte 32) (6)) *tim-users* *tim-mode* *tim-config* *tim-flags* *tim-compare*
+               *tim-handler* *tim-common* *tim-ovfl-flags* *tim-ovfl-handler* *tim-ovfl-common* *tim-intr*)
+         (type (unsigned-byte 32) *tim-calling* *tim-intr-mode* *tim-intr-phase* *tim-intr-stop*))
+(defsrv *tim-users* 6) (defsrv *tim-mode* 6) (defsrv *tim-config* 6) (defsrv *tim-flags* 6) (defsrv *tim-compare* 6)
+(defsrv *tim-handler* 6) (defsrv *tim-common* 6) (defsrv *tim-ovfl-flags* 6) (defsrv *tim-ovfl-handler* 6)
+(defsrv *tim-ovfl-common* 6) (defsrv *tim-intr* 6)
+(defparameter *tim-calling* 6)             ; the counter whose handler runs, 6 none
+(defparameter *tim-intr-mode* 0)           ; hardware status word read at iop-timrman-intr
+(defparameter *tim-intr-phase* 0)          ; 1 overflow handler in flight, 2 compare handler in flight
+(defparameter *tim-intr-stop* 0)           ; 1 if a handler returned 0 to stop the counter
 
 (defun iop-tim-sources (k)
   "the clocks counter K takes: 1 the system clock, 2 the pixel clock, 4 the hblanks, 8 hold"
@@ -684,6 +687,49 @@
   (let ((k (- (ash id -28) 1)))
     (if (and (>= (ash id -28) 1) (< k 6)) k 6)))
 
+(defun iop-tim-sync-table ()
+  "mirror timrman's 6 struct Timer entries into guest IOP RAM at +IOP-TIM-TABLE+ (44 bytes each, [PS2SDK] timrman.c)"
+  (dotimes (k 6)
+    (let ((base (+ +iop-tim-table+ (* 44 k))))
+      (declare (type (unsigned-byte 32) base))
+      (iop-mem-write32 (+ base 0)  (logior #xA0000000 (icnt-addr k)))
+      (iop-mem-write32 (+ base 4)  (logior (iop-tim-sources k)
+                                           (ash (if (< k 3) 16 32) 8)
+                                           (ash (iop-tim-prescale-max k) 16)))
+      (iop-mem-write32 (+ base 8)  (logior (icnt-line k)
+                                           (ash (logand (aref *tim-users* k) #xFF) 8)
+                                           (ash (logand (aref *tim-intr* k) #xFF) 16)))
+      (iop-mem-write32 (+ base 12) (aref *tim-mode* k))
+      (iop-mem-write32 (+ base 16) (aref *tim-config* k))
+      (iop-mem-write32 (+ base 20) (logior (logand (aref *tim-flags* k) #xFFFF)
+                                           (ash (logand (aref *tim-ovfl-flags* k) #xFFFF) 16)))
+      (iop-mem-write32 (+ base 24) (aref *tim-compare* k))
+      (iop-mem-write32 (+ base 28) (aref *tim-handler* k))
+      (iop-mem-write32 (+ base 32) (aref *tim-common* k))
+      (iop-mem-write32 (+ base 36) (aref *tim-ovfl-handler* k))
+      (iop-mem-write32 (+ base 40) (aref *tim-ovfl-common* k))))
+  nil)
+
+(defun iop-timrman-reset ()
+  (dotimes (k 6)
+    (setf (aref *tim-users* k) 0 (aref *tim-mode* k) 0 (aref *tim-config* k) 0 (aref *tim-flags* k) 0
+          (aref *tim-compare* k) 0 (aref *tim-handler* k) 0 (aref *tim-common* k) 0
+          (aref *tim-ovfl-flags* k) 0 (aref *tim-ovfl-handler* k) 0 (aref *tim-ovfl-common* k) 0
+          (aref *tim-intr* k) 0)
+    ;; R3000A count-read stub for GetTimerReadFunc: lui v0, 0xBF80; lhu/lw v0, off(v0); jr ra; nop
+    (let ((fn (+ +iop-tim-read-funcs+ (* 16 k)))
+          (off (logand (icnt-addr k) #xFFFF)))
+      (declare (type (unsigned-byte 32) fn off))
+      (iop-mem-write32 (+ fn 0)  #x3C02BF80)
+      (iop-mem-write32 (+ fn 4)  (logior (if (< k 3) #x94420000 #x8C420000) off))
+      (iop-mem-write32 (+ fn 8)  #x03E00008)
+      (iop-mem-write32 (+ fn 12) 0)))
+  ;; counter 5 is threadman's (iopthr.lisp)
+  (setf (aref *tim-users* 5) 1)
+  (setq *tim-calling* 6 *tim-intr-mode* 0 *tim-intr-phase* 0 *tim-intr-stop* 0)
+  (iop-tim-sync-table)
+  nil)
+
 (defun iop-tim-line-off (k)
   (setq *iop-imask* (logand *iop-imask* (lognot (ash 1 (icnt-line k)))))
   (iop-intc-update)
@@ -695,6 +741,10 @@
   (setf (aref *tim-mode* k) mode)
   (icnt-write k 4 (logand mode #xFFFF))
   nil)
+
+(defiop-fn 16 3 "timrman::GetTimersTable" :ret :addr :args ()
+  (iop-tim-sync-table)
+  +iop-tim-table+)
 
 (defiop-fn 16 4 "timrman::AllocHardTimer" :ret :i32 :args ((source :u32) (size :u32) (prescale :u32))
   (if (= *iop-in-intr* 1)
@@ -711,23 +761,92 @@
             -150                                                                ; KE_NO_TIMER
             (progn (iop-tim-set-mode k 0) (iop-tim-line-off k)
                    (setf (aref *tim-users* k) 1 (aref *tim-config* k) 0 (aref *tim-flags* k) 0
-                         (aref *tim-handler* k) 0)
+                         (aref *tim-handler* k) 0 (aref *tim-ovfl-flags* k) 0 (aref *tim-ovfl-handler* k) 0)
+                   (iop-tim-id k))))))
+
+(defiop-fn 16 5 "timrman::ReferHardTimer" :ret :i32
+  :args ((source :u32) (size :u32) (mode :u32) (modemask :u32))
+  (if (= *iop-in-intr* 1)
+      +ke-illegal-context+
+      (let ((k 6))
+        (declare (type (unsigned-byte 32) k))
+        (dotimes (c 6)
+          (when (and (= k 6) (> (aref *tim-users* c) 0) (/= (aref *tim-mode* c) 0)
+                     (/= (logand (iop-tim-sources c) source) 0)
+                     (= (if (< c 3) 16 32) size)
+                     (= (logand (aref *tim-mode* c) modemask) mode))
+            (setq k c)))
+        (if (= k 6)
+            -150                                                                ; KE_NO_TIMER
+            (progn (setf (aref *tim-users* k) (+ (aref *tim-users* k) 1))
                    (iop-tim-id k))))))
 
 (defiop-fn 16 6 "timrman::FreeHardTimer" :ret :i32 :args ((id :u32))
   (let ((k (iop-tim-index id)))
     (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
           ((or (= k 6) (= (aref *tim-users* k) 0)) -151)
-          (t (iop-tim-set-mode k 0) (iop-tim-line-off k)
-             (when (= (aref *tim-intr* k) 1)
-               (setf (aref *iop-intr-func* (icnt-line k)) 0 (aref *tim-intr* k) 0))
-             (setf (aref *tim-users* k) 0 (aref *tim-config* k) 0 (aref *tim-flags* k) 0
-                   (aref *tim-handler* k) 0)
+          (t (setf (aref *tim-users* k) (- (aref *tim-users* k) 1))
+             (when (= (aref *tim-users* k) 0)
+               (iop-tim-set-mode k 0) (iop-tim-line-off k)
+               (when (= (aref *tim-intr* k) 1)
+                 (setf (aref *iop-intr-func* (icnt-line k)) 0 (aref *tim-intr* k) 0))
+               (setf (aref *tim-config* k) 0 (aref *tim-flags* k) 0 (aref *tim-handler* k) 0
+                     (aref *tim-ovfl-flags* k) 0 (aref *tim-ovfl-handler* k) 0))
              0))))
+
+(defiop-fn 16 7 "timrman::SetTimerMode" :ret :i32 :args ((id :u32) (mode :u32))
+  (let ((k (iop-tim-index id)))
+    (unless (= k 6) (iop-tim-set-mode k mode)))
+  0)
+
+(defiop-fn 16 8 "timrman::GetTimerStatus" :ret :u32 :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (icnt-read k 4))))
+
+(defiop-fn 16 9 "timrman::SetTimerCounter" :ret :i32 :args ((id :u32) (count :u32))
+  (let ((k (iop-tim-index id)))
+    (unless (= k 6) (icnt-write k 0 count)))
+  0)
 
 (defiop-fn 16 10 "timrman::GetTimerCounter" :ret :u32 :args ((id :u32))
   (let ((k (iop-tim-index id)))
     (if (= k 6) -151 (icnt-read k 0))))
+
+(defiop-fn 16 11 "timrman::SetTimerCompare" :ret :i32 :args ((id :u32) (compare :u32))
+  (let ((k (iop-tim-index id)))
+    (unless (= k 6) (icnt-write k 8 compare)))
+  0)
+
+(defiop-fn 16 12 "timrman::GetTimerCompare" :ret :u32 :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (icnt-read k 8))))
+
+(defiop-fn 16 13 "timrman::SetHoldMode" :ret :i32 :args ((holdnum :u32) (mode :u32))
+  (when (< holdnum 4)
+    (let ((sh (* holdnum 4)))
+      (declare (type (unsigned-byte 32) sh))
+      (setq *icnt-hold-mode*
+            (logior (logand *icnt-hold-mode* (lognot (ash #xF sh)))
+                    (ash (logand mode #xF) sh)))))
+  0)
+
+(defiop-fn 16 14 "timrman::GetHoldMode" :ret :u32 :args ((holdnum :u32))
+  (if (< holdnum 4) (logand (ash *icnt-hold-mode* (- (* holdnum 4))) #xF) 0))
+
+(defiop-fn 16 15 "timrman::GetHoldReg" :ret :u32 :args ((holdnum :u32))
+  (if (< holdnum 4) (aref *icnt-hold-reg* holdnum) 0))
+
+(defiop-fn 16 16 "timrman::GetHardTimerIntrCode" :ret :i32 :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (icnt-line k))))
+
+(defiop-fn 16 17 "timrman::GetTimerMode" :ret :u32 :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (aref *tim-mode* k))))
+
+(defiop-fn 16 18 "timrman::GetTimerReadFunc" :ret :addr :args ((id :u32))
+  (let ((k (iop-tim-index id)))
+    (if (= k 6) -151 (+ +iop-tim-read-funcs+ (* 16 k)))))
 
 (defiop-fn 16 20 "timrman::SetTimerHandler" :ret :i32
   :args ((id :u32) (compare :u32) (handler :addr) (arg :u32))
@@ -737,6 +856,16 @@
           (t (setf (aref *tim-compare* k) compare (aref *tim-handler* k) handler (aref *tim-common* k) arg
                    ;; zero return, the compare's interrupt, repeat
                    (aref *tim-flags* k) (if (= handler 0) 0 #x58))
+             0))))
+
+(defiop-fn 16 21 "timrman::SetOverflowHandler" :ret :i32
+  :args ((id :u32) (handler :addr) (arg :u32))
+  (let ((k (iop-tim-index id)))
+    (cond ((= k 6) -151)
+          ((/= (aref *tim-mode* k) 0) -156)
+          (t (setf (aref *tim-ovfl-handler* k) handler (aref *tim-ovfl-common* k) arg
+                   ;; overflow interrupt, repeat
+                   (aref *tim-ovfl-flags* k) (if (= handler 0) 0 #x60))
              0))))
 
 (defiop-fn 16 22 "timrman::SetupHardTimer" :ret :i32
@@ -768,9 +897,10 @@
   (let ((k (iop-tim-index id)))
     (cond ((= k 6) -151)
           ((/= (aref *tim-mode* k) 0) -154)
+          ((= (aref *tim-config* k) 0) -155)
           (t (iop-tim-set-mode k 0)
              (unless (= (aref *tim-flags* k) 0) (icnt-write k 8 (aref *tim-compare* k)))
-             (iop-tim-set-mode k (logior (aref *tim-config* k) (aref *tim-flags* k)))
+             (iop-tim-set-mode k (logior (aref *tim-config* k) (aref *tim-flags* k) (aref *tim-ovfl-flags* k)))
              (unless (= (logand (aref *tim-mode* k) #x30) 0)
                (setq *iop-imask* (logior *iop-imask* (ash 1 (icnt-line k))))
                (iop-intc-update))
@@ -787,22 +917,37 @@
 (define-iop-lib-dispatch iop-timrman 16 "timrman")
 
 (defun iop-timrman-intr (k)
-  "timrman's interrupt handler of counter K (a guest call of the interrupt, at its trap): with the target reached,
-   the handler SetTimerHandler gave is called"
+  "timrman's interrupt handler of counter K (a guest call of the interrupt, at its trap): runs the overflow handler
+   (SetOverflowHandler) on overflow and/or the compare handler (SetTimerHandler) on target"
   (declare (type (unsigned-byte 32) k))
   (let ((m (icnt-read k 4)))
-    (if (and (logbitp 11 m) (/= (aref *tim-handler* k) 0))
-        (progn (setq *tim-calling* k)
-               (iop-call-guest (aref *tim-handler* k) (aref *tim-common* k) 0 0 +iop-cont-timer+))
-        (iop-timrman-intr-end k 0))))
+    (setq *tim-calling* k *tim-intr-mode* m *tim-intr-stop* 0)
+    (cond ((and (logbitp 12 m) (/= (aref *tim-ovfl-handler* k) 0))
+           (setq *tim-intr-phase* 1)
+           (iop-call-guest (aref *tim-ovfl-handler* k) (aref *tim-ovfl-common* k) 0 0 +iop-cont-timer+))
+          ((and (logbitp 11 m) (/= (aref *tim-handler* k) 0))
+           (setq *tim-intr-phase* 2)
+           (iop-call-guest (aref *tim-handler* k) (aref *tim-common* k) 0 0 +iop-cont-timer+))
+          (t (setq *tim-calling* 6)
+             (iop-timrman-intr-end k 0)))))
 
 (defun iop-timer-handler-returned (v)
-  "the handler of *TIM-CALLING* returned V: the counter's next target, or 0 stops it"
+  "the overflow or compare handler of *TIM-CALLING* returned V: 0 stops it; compare's non-zero V is the next target"
   (declare (type (unsigned-byte 32) v))
-  (let ((k *tim-calling*))
-    (setq *tim-calling* 6)
-    (unless (= v 0) (icnt-write k 8 v))
-    (iop-timrman-intr-end k (if (= v 0) 1 0))))
+  (let ((k *tim-calling*) (phase *tim-intr-phase*))
+    (declare (type (unsigned-byte 32) k phase))
+    (if (= phase 1)
+        (progn
+          (when (= v 0) (setq *tim-intr-stop* 1))
+          (if (and (logbitp 11 *tim-intr-mode*) (/= (aref *tim-handler* k) 0))
+              (progn (setq *tim-intr-phase* 2)
+                     (iop-call-guest (aref *tim-handler* k) (aref *tim-common* k) 0 0 +iop-cont-timer+))
+              (progn (setq *tim-calling* 6)
+                     (iop-timrman-intr-end k *tim-intr-stop*))))
+        (progn
+          (if (= v 0) (setq *tim-intr-stop* 1) (icnt-write k 8 v))
+          (setq *tim-calling* 6)
+          (iop-timrman-intr-end k *tim-intr-stop*)))))
 
 (defun iop-timrman-intr-end (k stop)
   "timrman's handler returns: 0 with the counter stopped (STOP 1, or stopped meanwhile), else 1"
