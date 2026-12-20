@@ -22,6 +22,17 @@
 
 (def-chn)
 
+;; CHS: each value read twice, each read written apart, a sum with its constant first (+ 1 a): SIMP writes each
+;; anew, constant last, and its shallow hash-consing (core's MAKE-HCONS, #2959) gives the two reads one form
+(defmacro def-chs ()
+  (let ((names (loop for i from 1 to 24 collect (intern (format nil "B~D" i)))))
+    `(definsn nrm chs "1111 rd:3 ra:3 ..0111"
+       (let* ((,(first names) (wrap 32 (+ 1 (reg gpr ra))))
+              ,@(loop for (p n) on names while n collect `(,n (wrap 32 (logand (+ 1 ,p) (logior 3 (+ 1 ,p)))))))
+         (if (= ,(car (last names)) 0) (set-reg gpr rd 1) (set-reg gpr rd ,(car (last names))))))))
+
+(def-chs)
+
 (in-package :isel)
 
 (defun chn-dag-size (x)
@@ -30,7 +41,8 @@
       (w x))
     (hash-table-count h)))
 
-(let* ((insn (find-insn 'core::nrm 'core::chn))
+(dolist (name '(core::chn core::chs))
+(let* ((insn (find-insn 'core::nrm name))
        (*field-widths* (guest-field-widths 'core::nrm insn))
        (*pure-fns* (guest-readers 'core::nrm))
        (*static-test-p* #'static-p)
@@ -39,10 +51,10 @@
        (*const-range-memo* (make-hash-table :test 'equal)) (*simp-memo* (list nil))
        (*simp-lane-leaves* (list nil)) (*mentions-memo* (make-hash-table :test 'eq))
        (canon (insn-canon insn)))
-  (format t "chn: let-inline ~:[over~;at most~] 400 conses~%" (<= (chn-dag-size (let-inline canon)) 400))
+  (format t "~(~A~): let-inline ~:[over~;at most~] 400 conses~%" name (<= (chn-dag-size (let-inline canon)) 400))
   (let* ((*assume* (guest-assumptions insn))
          (*static-guards* nil)
          (writes (symexec canon)))
     (format t "  symexec: writes ~S, ~:[over~;at most~] 400 conses~%" (mapcar #'car writes) (<= (chn-dag-size writes) 400))
     (format t "  static-fold: ~:[over~;at most~] 400 conses~%"
-            (<= (chn-dag-size (static-fold (cdr (first writes)))) 400))))
+            (<= (chn-dag-size (static-fold (cdr (first writes)))) 400)))))

@@ -1,4 +1,7 @@
 chn: let-inline at most 400 conses
   symexec: writes ((:REG CORE::RD)), at most 400 conses
   static-fold: at most 400 conses
+chs: let-inline at most 400 conses
+  symexec: writes ((:REG CORE::RD)), at most 400 conses
+  static-fold: at most 400 conses
 [exit 0]
