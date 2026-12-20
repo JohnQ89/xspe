@@ -704,6 +704,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${present_t}/mxcorner.lisp
         ${present_t}/mxtopo.lisp
         ${present_t}/mxvid.lisp
+        ${present_t}/mxldg.lisp
         ${present_t}/mxops.lisp
         ${present_t}/mxkit.lisp)
     add_test(NAME present_mx_kit
@@ -803,6 +804,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/mxtopo -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] ")
     _present_mx_kit_test(present_mxvid mxvid ${XSPE_GOLDEN_DIR}/present_mxvid.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxvid -DUNORM_TOL=1 "-DUNORM_LINES=^(inst|pair) ")
+    _present_mx_kit_test(present_mxldg mxldg ${XSPE_GOLDEN_DIR}/present_mxldg.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxldg)
     _present_mx_kit_test(present_mxops mxops ${XSPE_GOLDEN_DIR}/present_mxops.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxops)
     _present_vk_gpu_test(present_mxcubemipint "${XSPE_CC_ARG}" ${present_vk_res_dir} xspe_vk_resolute

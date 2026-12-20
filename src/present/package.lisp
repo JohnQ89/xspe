@@ -59,7 +59,7 @@
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-tex-caches-close
-    #:present-stage-cbufs #:present-reset-caches #:present-close-progs
+    #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:present-paged-put #:present-paged-get #:present-texpart-resolve
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit

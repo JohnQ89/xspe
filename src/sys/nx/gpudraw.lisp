@@ -691,9 +691,9 @@
            (type (unsigned-byte 64) taddr) (type (unsigned-byte 8) srgb-flag))
   (present:present-resolve-tex-format p code taddr image srgb-flag (if (or (= comps #x0D) (= comps #x0E)) 1 0)))
 
-(defun mx-vk-unit-bind (p u image)
+(defun mx-vk-unit-bind (p u image arrayed)
   "make the view and sampler of unit U and give them to the presenter's units (PRESENT-TEX-SET-UNIT) -> T on success"
-  (declare (type present:present p) (type (unsigned-byte 32) u image))
+  (declare (type present:present p) (type (unsigned-byte 32) u image) (type (unsigned-byte 8) arrayed))
   (let* ((gfx *mx-gfx*)
          (code (gs texture u format))
          (comps (logand (mx-texfmt-gpu code) #x7F)))
@@ -710,16 +710,20 @@
              (kind (gs texture u kind))
              (is-cube (gfx-texture-cube-p kind))
              (d3 (gfx-texture-3d-p kind))
+             (is-2d (and (not d3) (not is-cube) (not (gfx-texture-cube-array-p kind))))
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
              (eff-levels (if bl
                              (gfx-tex-levels (gs texture u width) (gs texture u height)
                                              (if d3 (gs texture u depth) 1) nil (gs texture u levels))
                              1))
-             (layers (isel:mxgfx-tex-layers d3 is-cube (gs texture u layers)))
-             (view-type (present:present-tex-view-type kind))
+             (layers (if (and is-2d (= arrayed 0)) 1 (isel:mxgfx-tex-layers d3 is-cube (gs texture u layers))))
+             (view-kind (if is-2d
+                            (if (/= arrayed 0) (gfx-code texture-kind d2-array) (gfx-code texture-kind d2))
+                            kind))
+             (view-type (present:present-tex-view-type view-kind))
              (view (mx-vk-view p image vkf view-type swizzle aspect eff-levels layers))
              (sampler (mx-vk-sampler p u int-p)))
-        (declare (type (unsigned-byte 8) int-p kind)
+        (declare (type (unsigned-byte 8) int-p kind view-kind)
                  (type (unsigned-byte 32) code comps vkf aspect swizzle eff-levels layers view-type)
                  (type (unsigned-byte 64) view sampler))
         (if (or (= view 0) (= sampler 0))
@@ -796,7 +800,7 @@
                                      (not (mx-vk-target-attached-p p rt-image)))
                             (let ((why (mx-vk-corner-refusal p u target)))
                               (setf (aref *mx-vk-corner-why* why) (+ (aref *mx-vk-corner-why* why) 1)))))))))
-                 (if (mx-vk-unit-bind p u image) 0 7))))))))
+                 (if (mx-vk-unit-bind p u image (if arrayed 1 0)) 0 7))))))))
 
 (declaim (type (unsigned-byte 64) *mx-vk-tex-part-hits* *mx-vk-tex-part-misses*
                *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
@@ -834,18 +838,63 @@
            *mx-vk-tex-part-why* *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
         :unit-fn one-unit))))
 
+(defun mx-vk-const-word (stage bank word-off)
+  "Read 32-bit constant word WORD-OFF of BANK for STAGE from *MX-GFX* via GMMU, or #xFFFFFFFFFFFFFFFF if unavailable."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) bank word-off))
+  (let ((gfx *mx-gfx*)
+        (group (isel:mxgfx-stage-cbuf-group stage)))
+    (declare (type (unsigned-byte 32) group))
+    (when (and (< bank 18) (< group 5))
+      (let* ((slot (+ (* 18 group) bank))
+             (addr (gs constant-buffer slot address))
+             (size (gs constant-buffer slot size))
+             (boff (* (the (unsigned-byte 64) word-off) 4)))
+        (declare (type (unsigned-byte 32) slot size) (type (unsigned-byte 64) addr boff))
+        (when (and (mx-vk-valid-va-p addr) (<= (+ boff 4) size))
+          (let ((pa (gmmu-translate (wrap 64 (+ addr boff)))))
+            (declare (type (unsigned-byte 64) pa))
+            (when (/= pa 0)
+              (return-from mx-vk-const-word (wmem-read 32 pa)))))))
+    #xFFFFFFFFFFFFFFFF))
+
+(defun mx-vk-collect-stage-ssbos (stage base-word)
+  "Collect up to 16 storage buffer descriptors {addr_lo, addr_hi, size} from c[0][BASE-WORD*4..] for STAGE."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) base-word))
+  (dotimes (i 16)
+    (let* ((w0 (+ base-word (* 4 i)))
+           (lo (mx-vk-const-word stage 0 w0))
+           (hi (mx-vk-const-word stage 0 (+ w0 1)))
+           (sz (mx-vk-const-word stage 0 (+ w0 2))))
+      (declare (type (unsigned-byte 32) w0) (type (unsigned-byte 64) lo hi sz))
+      (when (and (/= lo #xFFFFFFFFFFFFFFFF) (/= hi #xFFFFFFFFFFFFFFFF) (/= sz #xFFFFFFFFFFFFFFFF) (> sz 0))
+        (let ((gva (logior (ldb (byte 32 0) lo) (ash (ldb (byte 32 0) hi) 32))))
+          (declare (type (unsigned-byte 64) gva))
+          (when (mx-vk-valid-va-p gva)
+            (mx-before-read gva sz)
+            (present:present-win-add gva sz))))))
+  nil)
+
 (defun mx-vk-data (p)
-  "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries) and the banks the programs read
-   (*MX-VK-MASK*: the vertex stage's group 0, the fragment stage's group 4), staged and bound -> 1, 0 when there is
-   no room"
+  "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries), the banks the programs read
+   (*MX-VK-MASK*: the vertex stage's group 0, the fragment stage's group 4), and any bound storage buffers when
+   a stage executes global loads (bit 63 of *MX-VK-MASK*), staged and bound -> 1, 0 when there is no room"
   (declare (type present:present p))
-  (multiple-value-bind (ok at)
-      (present:present-stage-cbufs p *mx-gfx* +gmmu-va-limit+ #x10000
-                                      (aref *mx-vk-mask* 0) (aref *mx-vk-mask* 1)
-                                      *mx-vk-fixed-data* *mx-vk-fs-corner*)
-    (declare (type (unsigned-byte 8) ok) (type (unsigned-byte 32) at))
-    (when (= ok 1) (setq *mx-vk-data-at* at))
-    ok))
+  (let* ((m0 (aref *mx-vk-mask* 0))
+         (m1 (aref *mx-vk-mask* 1))
+         (vs-win (if (logbitp 63 m0) 1 0))
+         (fs-win (if (logbitp 63 m1) 1 0))
+         (win-used (logior vs-win fs-win)))
+    (declare (type (unsigned-byte 64) m0 m1) (type (unsigned-byte 32) vs-win fs-win win-used))
+    (when (/= win-used 0)
+      (present:present-win-reset)
+      (when (= vs-win 1) (mx-vk-collect-stage-ssbos (gfx-code shade-stage vertex) #x44))
+      (when (= fs-win 1) (mx-vk-collect-stage-ssbos (gfx-code shade-stage fragment) #x144)))
+    (multiple-value-bind (ok at)
+        (present:present-stage-cbufs p *mx-gfx* +gmmu-va-limit+ #x10000
+                                     m0 m1 *mx-vk-fixed-data* *mx-vk-fs-corner* win-used)
+      (declare (type (unsigned-byte 8) ok) (type (unsigned-byte 32) at))
+      (when (= ok 1) (setq *mx-vk-data-at* at))
+      ok)))
 
 ;;; ---- multisample coverage, TIR, modulation, alpha-to-coverage, mixed depth ----------------------------------
 
@@ -1018,7 +1067,7 @@
             (declare (type (unsigned-byte 32) target))
             (when (and (/= target 0) (= image (aref (present:pr-target-image p) (- target 1))))
               (present:present-sample-image p image)))
-          (unless (mx-vk-unit-bind p 0 image)
+          (unless (mx-vk-unit-bind p 0 image 0)
             (return-from mx-vk-draw-texture (mx-vk-unshaded p 7)))
           (when (= (present:present-draw-unit-quad
                     p gfx x0 y0 w h sx0 sy0 du dv

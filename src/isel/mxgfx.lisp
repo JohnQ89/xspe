@@ -1452,7 +1452,8 @@
   (and (not (and is-array d3))
        (eq d3 (= dim (gfx-code shade-dim dim-3d)))
        (eq is-cube (= dim (gfx-code shade-dim dim-cube)))
-       (eq (not is-array) (not arrayed))))
+       (or (and (not d3) (not is-cube) (= dim (gfx-code shade-dim dim-2d)))
+           (eq (not is-array) (not arrayed)))))
 
 (defun mxgfx-tsc-sampler-key (force-cmp int-p tsc)
   "64-bit FNV-1a key for FORCE-CMP, INT-P, and 8-word Maxwell TSC descriptor array TSC."

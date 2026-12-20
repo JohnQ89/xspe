@@ -1,0 +1,16 @@
+prove LDG: PROVED
+prove ldg/2: PROVED
+prove ldg/3: PROVED
+ldg-e-32: ok=1 why=0 win=1 words>0=1
+ldg-e-64: ok=1 why=0 win=1 words>0=1
+ldg-e-128: ok=1 why=0 win=1 words>0=1
+ldg-e-u8: ok=1 why=0 win=1 words>0=1
+ldg-e-s8: ok=1 why=0 win=1 words>0=1
+ldg-e-u16: ok=1 why=0 win=1 words>0=1
+ldg-e-s16: ok=1 why=0 win=1 words>0=1
+ldg-32: ok=1 why=0 win=1 words>0=1
+ldg-ra-rz: ok=1 why=0 win=1 words>0=1
+ldg-rd-rz: ok=1 why=0 win=0 words>0=1
+no-ldg: ok=1 why=0 win=0 words>0=1
+stg-e-refused: ok=0 why=5 win=0 words>0=0
+[exit 0]

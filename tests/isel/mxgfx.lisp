@@ -988,12 +988,13 @@
                 (= pw 64) (= ph 48) (= cmask 5) (= aspects 3))))))
 
   ;; Slice 4 cross-backend parity guards (silent so golden output stays unchanged):
-  ;; Gap 1: mxgfx-unit-dim-ok-p (cube-array, 3d-array, arrayed matching vs gpuvk ref)
+  ;; Gap 1: mxgfx-unit-dim-ok-p (cube-array, 3d-array, 2d<->2d-array view compat vs gpuvk ref)
   (flet ((ref-dim-ok (d3 is-cube is-array dim arrayed)
            (and (not (and is-array d3))
                 (eq (not d3) (not (= dim (gfx-code shade-dim dim-3d))))
                 (eq (not is-cube) (not (= dim (gfx-code shade-dim dim-cube))))
-                (eq (not is-array) (not arrayed)))))
+                (or (and (not d3) (not is-cube) (= dim (gfx-code shade-dim dim-2d)))
+                    (eq (not is-array) (not arrayed))))))
     (dolist (shape '((nil nil nil) (nil nil t) (t nil nil) (nil t nil) (nil t t) (t nil t)))
       (let ((d3 (nth 0 shape)) (is-cube (nth 1 shape)) (is-array (nth 2 shape)))
         (dolist (dim (list (gfx-code shade-dim dim-1d) (gfx-code shade-dim dim-2d)
@@ -1007,8 +1008,10 @@
     (unless (and (mxgfx-unit-dim-ok-p nil t t (gfx-code shade-dim dim-cube) t)
                  (mxgfx-unit-dim-ok-p nil t t (gfx-code shade-dim dim-cube))
                  (not (mxgfx-unit-dim-ok-p nil t t (gfx-code shade-dim dim-cube) nil))
-                 (not (mxgfx-unit-dim-ok-p t nil t (gfx-code shade-dim dim-3d) t)))
-      (error "gap1 cube-array / 3d-array explicit check failed")))
+                 (not (mxgfx-unit-dim-ok-p t nil t (gfx-code shade-dim dim-3d) t))
+                 (mxgfx-unit-dim-ok-p nil nil nil (gfx-code shade-dim dim-2d) t)
+                 (mxgfx-unit-dim-ok-p nil nil t (gfx-code shade-dim dim-2d) nil))
+      (error "gap1 cube-array / 3d-array / 2d-array compat explicit check failed")))
 
   ;; Gap 2: mxgfx-with-clamped-sampler (shadow compare-enable, mipmap-mode none, clamp-to-border -> clamp-to-edge)
   (let ((sg (make-gfx)))

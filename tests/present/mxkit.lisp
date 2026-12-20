@@ -36,6 +36,7 @@
         ((arg-is 0 "mxcorner") (present-mxcorner-test:main))
         ((arg-is 0 "mxtopo") (present-mxtopo-test:main))
         ((arg-is 0 "mxvid") (present-mxvid-test:main))
+        ((arg-is 0 "mxldg") (present-mxldg-test:main))
         ((arg-is 0 "mxops") (present-mxops-test:main))
         (t
          (host-write-string "mxkit: unknown or missing test case: ")
