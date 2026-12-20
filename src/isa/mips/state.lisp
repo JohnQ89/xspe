@@ -142,8 +142,9 @@
   ;; the RSP's vector unit (rspvu.lisp)
   (rspvr (make-array 32 :element-type '(unsigned-byte 128) :initial-element 0)
    :type (simple-array (unsigned-byte 128) (32)))
-  (rspacc (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (8)))
+  (rspacch 0 :type (unsigned-byte 128))
+  (rspaccm 0 :type (unsigned-byte 128))
+  (rspaccl 0 :type (unsigned-byte 128))
   (rspvco 0 :type (unsigned-byte 16))
   (rspvcc 0 :type (unsigned-byte 16))
   (rspvce 0 :type (unsigned-byte 8))
@@ -206,7 +207,11 @@
   (mpl2 0 :type (unsigned-byte 64))
   (p0   0 :type (unsigned-byte 64))
   (p1   0 :type (unsigned-byte 64))
-  (p2   0 :type (unsigned-byte 64)))
+  (p2   0 :type (unsigned-byte 64))
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers, dead at the instruction's end; the interpreter never reads it
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128))))
 
 ;;; pending exceptions (mips-exc): the ExcCode of Cause [MIPSIV] 5.2, plus 1
 ;;; for "illegal" (reserved instruction: no instruction of the model has
@@ -267,7 +272,7 @@
   (vf :count 128 :width 32)
   (vacc :count 4 :width 32)
   (rspvr :count 32 :width 128)
-  (rspacc :count 8 :width 48 :storage 64)
+  (rspacch :width 128) (rspaccm :width 128) (rspaccl :width 128)
   (rspvco :width 16) (rspvcc :width 16) (rspvce :width 8)
   (rspdivin :width 16) (rspdivout :width 16) (rspdph :width 1 :storage 8))
 

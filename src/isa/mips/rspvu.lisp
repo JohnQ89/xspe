@@ -48,11 +48,20 @@
 
 ;;; ---- registers, accumulators and flags -----------------------------------------
 
-;; the accumulator of lane N, signed; written back cut to 48 bits ("sext48")
-(defmacro acc (n) `(sext 48 (reg rspacc ,n)))
-(defmacro set-acc (n a) `(set-reg rspacc ,n (wrap 48 ,a)))
+;; the accumulator of lane N, signed; stored as three v128 lane slices (rspacch, rspaccm, rspaccl)
+(defmacro acc (n)
+  `(sext 48 (logior (ash (lane-be 16 (reg rspacch) ,n) 32)
+                    (ash (lane-be 16 (reg rspaccm) ,n) 16)
+                    (lane-be 16 (reg rspaccl) ,n))))
+(defmacro set-acc (n a)
+  (let ((av (gensym "A")))
+    `(let ((,av ,a))
+       (set-reg rspacch (set-lane-be 16 (reg rspacch) ,n (ldb (byte 16 32) ,av)))
+       (set-reg rspaccm (set-lane-be 16 (reg rspaccm) ,n (ldb (byte 16 16) ,av)))
+       (set-reg rspaccl (set-lane-be 16 (reg rspaccl) ,n (ldb (byte 16 0) ,av))))))
 ;; its low slice replaced by X
-(defmacro set-acc-lo (n x) `(set-reg rspacc ,n (dpb ,x (byte 16 0) (reg rspacc ,n))))
+(defmacro set-acc-lo (n x)
+  `(set-reg rspaccl (set-lane-be 16 (reg rspaccl) ,n (wrap 16 ,x))))
 
 ;; bit N of a flag register; (set-flag file n b) writes it
 (defmacro flag (file n) `(bit-at (reg ,file) ,n))
@@ -69,22 +78,49 @@
 ;; replicate even or odd lanes in pairs; 4-7 ("0h-3h") replicate one lane
 ;; per half; 8-15 broadcast lane e-8"
 (defmacro rsp-elem (e n)
-  `(cond ((< ,e 2) ,n)
-         ((< ,e 4) (logior (logand ,n 6) (logand ,e 1)))
-         ((< ,e 8) (logior (logand ,n 4) (logand ,e 3)))
-         (t (logand ,e 7))))
+  (let ((m (gensym "M")))
+    `(let ((,m (logand (ash #o0000000044446677 (* -3 ,e)) 7)))
+       (logior (logand ,n ,m) (logand ,e (logxor ,m 7))))))
 
-(defun rsp-vte (v e)
-  "the vector V through element selector E"
+(defmacro rsp-vte (v e)
+  "the vector V through element selector E (macro so symexec exposes the 16-bit lane gather)"
+  (let ((vv (gensym "V")) (ev (gensym "E")))
+    `(let ((,vv ,v) (,ev ,e))
+       (declare (type (unsigned-byte 128) ,vv) (type (unsigned-byte 4) ,ev))
+       (vlanes-be 16 (n) (lane-be 16 ,vv (rsp-elem ,ev n))))))
+
+;; function wrapper for lane-loop ops (rsp-vop / rsp-single-lane) so symexec does not
+;; unroll 2^8 per-lane conditionals on interpreter-only ops
+(defun rsp-vte-fn (v e)
   (declare (type (unsigned-byte 128) v) (type (unsigned-byte 4) e))
-  (vlanes-be 16 (n) (lane-be 16 v (rsp-elem e n))))
+  (rsp-vte v e))
+
+;; element selector split as a depth-4 binary tree on E for multiplies: each branch has a
+;; concrete lane permutation (so cover emits DUP.8H / no-op and SAT proves in milliseconds)
+;; and matches gen.lisp's *variant-split-depth* = 4 cleanly
+(defmacro rsp-with-vte-mul ((var vt e) &body body)
+  (let ((vv (gensym "V")))
+    (labels ((leaf (k)
+               (let ((val (cond ((< k 2) vv)
+                                ((< k 4) `(vlanes-be 16 (n) (lane-be 16 ,vv (logior (logand n 6) ,(logand k 1)))))
+                                ((< k 8) `(vlanes-be 16 (n) (lane-be 16 ,vv (logior (logand n 4) ,(logand k 3)))))
+                                (t `(vsplat 16 (lane-be 16 ,vv ,(- k 8)))))))
+                 `(let ((,var ,val)) (declare (type (unsigned-byte 128) ,var)) ,@body)))
+             (tree (lo hi)
+               (if (or (= lo hi) (and (= lo 0) (= hi 1)))
+                   (leaf lo)
+                   (let ((mid (ash (+ lo hi 1) -1)))
+                     `(if (< ,e ,mid) ,(tree lo (1- mid)) ,(tree mid hi))))))
+      `(let ((,vv ,vt))
+         (declare (type (unsigned-byte 128) ,vv))
+         ,(tree 0 15)))))
 
 ;; a computational instruction lane by lane: for N 0..7, S lane N of vs and
 ;; TV lane N of vt through e (both u16, read before anything is written);
 ;; BODY's value is lane N of vd
 (defmacro rsp-vop ((n s tv) &body body)
   (let ((vsv (gensym "VS")) (vtv (gensym "VT")) (r (gensym "R")))
-    `(let ((,vsv (reg rspvr vs)) (,vtv (rsp-vte (reg rspvr vt) e)) (,r 0))
+    `(let ((,vsv (reg rspvr vs)) (,vtv (rsp-vte-fn (reg rspvr vt) e)) (,r 0))
        (declare (type (unsigned-byte 128) ,r))
        (dotimes (,n 8)
          (let ((,s (lane-be 16 ,vsv ,n)) (,tv (lane-be 16 ,vtv ,n)))
@@ -120,17 +156,186 @@
     (:dn `(* ,s (sext 16 ,tv)))                             ; "(i64)s * (i64)(i16)t"
     (:dh `(* (sext 16 ,s) (sext 16 ,tv) 65536))))           ; "((i16)s * (i16)t) * 65536"
 
+;; even/odd 16-bit lane helpers within 32-bit lanes of a big-endian v128
+(defmacro rsp-eu16 (x) `(ash ,x -16))
+(defmacro rsp-ou16 (x) `(logand ,x #xFFFF))
+(defmacro rsp-es16 (x) `(wrap 32 (ash (sext 32 ,x) -16)))
+(defmacro rsp-os16 (x) `(wrap 32 (ash (sext 32 (wrap 32 (ash ,x 16))) -16)))
+(defmacro rsp-pack16 (e o) `(logior (wrap 32 (ash ,e 16)) (logand ,o #xFFFF)))
+(defmacro rsp-clamp-s (hm)
+  `(if (> (sext 32 ,hm) 32767) 32767
+       (if (< (sext 32 (wrap 32 (+ ,hm 32768))) 0) #xFFFF8000 ,hm)))
+(defmacro rsp-clamp-u (hm) `(if (< (sext 32 ,hm) 0) 0 (if (> (sext 32 ,hm) 32767) #xFFFF ,hm)))
+(defmacro rsp-clamp-l (hm lo) `(if (= (rsp-clamp-s ,hm) ,hm) (logand ,lo #xFFFF) (if (< (sext 32 ,hm) 0) 0 #xFFFF)))
+
+;; expand the 8 low bits of an RSP flag register into an 8x16-bit mask (0 or ON)
+(defmacro rsp-flag-vec (reg on)
+  `(vmap 16 (lambda (v m) (if (= (logand v m) 0) 0 ,on))
+         (vsplat 16 (reg ,reg)) #x00010002000400080010002000400080))
+
 ;; "a = accumulate ? acc_get(vu, n) + p : p + (round ? 0x8000 : 0); a =
-;; sext48(a); acc_set(vu, n, a)", then the clamp of KIND
+;; sext48(a); acc_set(vu, n, a)", then the clamp of KIND.
+;; Expressed on even/odd 16-bit pairs inside 32-bit lanes (vmap 32) so every
+;; intermediate fits in signed 32-bit arithmetic.
 (defmacro rsp-vmul (kind accumulate round)
-  `(rsp-vop (n s tv)
-     (let ((a (sext 48 (+ ,(cond (accumulate '(acc n)) (round #x8000) (t 0))
-                          (rsp-product ,kind s tv)))))
-       (set-acc n a)
-       ,(ecase kind
-          ((:f :dm :dh) '(clamp-signed a))
-          (:u '(clamp-unsigned a))
-          ((:dl :dn) '(clamp-low a))))))
+  (declare (ignore round))
+  (cond
+    ((and (not accumulate) (eq kind :dl))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let* ((s-v (reg rspvr vs))
+               (r (vmap 32 (lambda (s tv)
+                             (logior (logand (wrap 32 (* (rsp-eu16 s) (rsp-eu16 tv))) #xFFFF0000)
+                                     (ash (wrap 32 (* (rsp-ou16 s) (rsp-ou16 tv))) -16)))
+                        s-v t-v)))
+          (declare (type (unsigned-byte 128) s-v r))
+          (set-reg rspacch 0)
+          (set-reg rspaccm 0)
+          (set-reg rspaccl r)
+          (set-reg rspvr vd r))))
+    ((and (not accumulate) (eq kind :dh))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let ((s-v (reg rspvr vs)))
+          (declare (type (unsigned-byte 128) s-v))
+          (set-reg rspacch (vmap 32 (lambda (s tv)
+                                      (logior (logand (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #xFFFF0000)
+                                              (ash (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) -16)))
+                                 s-v t-v))
+          (set-reg rspaccm (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (* (rsp-es16 s) (rsp-es16 tv)))
+                                                  (wrap 32 (* (rsp-os16 s) (rsp-os16 tv)))))
+                                 s-v t-v))
+          (set-reg rspaccl 0)
+          (set-reg rspvr vd (vmap 32 (lambda (s tv)
+                                       (rsp-pack16 (rsp-clamp-s (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))))
+                                                   (rsp-clamp-s (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))))))
+                                  s-v t-v)))))
+    ((and (not accumulate) (eq kind :dm))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let* ((s-v (reg rspvr vs))
+               (am (vmap 32 (lambda (s tv)
+                              (logior (logand (wrap 32 (* (rsp-es16 s) (rsp-eu16 tv))) #xFFFF0000)
+                                      (ash (wrap 32 (* (rsp-os16 s) (rsp-ou16 tv))) -16)))
+                         s-v t-v)))
+          (declare (type (unsigned-byte 128) s-v am))
+          (set-reg rspacch (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (ash (sext 32 (wrap 32 (* (rsp-es16 s) (rsp-eu16 tv)))) -31))
+                                                  (wrap 32 (ash (sext 32 (wrap 32 (* (rsp-os16 s) (rsp-ou16 tv)))) -31))))
+                                 s-v t-v))
+          (set-reg rspaccm am)
+          (set-reg rspaccl (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (* (rsp-es16 s) (rsp-eu16 tv)))
+                                                  (wrap 32 (* (rsp-os16 s) (rsp-ou16 tv)))))
+                                 s-v t-v))
+          (set-reg rspvr vd am))))
+    ((and (not accumulate) (eq kind :dn))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let* ((s-v (reg rspvr vs))
+               (al (vmap 32 (lambda (s tv)
+                              (rsp-pack16 (wrap 32 (* (rsp-eu16 s) (rsp-es16 tv)))
+                                          (wrap 32 (* (rsp-ou16 s) (rsp-os16 tv)))))
+                         s-v t-v)))
+          (declare (type (unsigned-byte 128) s-v al))
+          (set-reg rspacch (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (ash (sext 32 (wrap 32 (* (rsp-eu16 s) (rsp-es16 tv)))) -31))
+                                                  (wrap 32 (ash (sext 32 (wrap 32 (* (rsp-ou16 s) (rsp-os16 tv)))) -31))))
+                                 s-v t-v))
+          (set-reg rspaccm (vmap 32 (lambda (s tv)
+                                      (logior (logand (wrap 32 (* (rsp-eu16 s) (rsp-es16 tv))) #xFFFF0000)
+                                              (ash (wrap 32 (* (rsp-ou16 s) (rsp-os16 tv))) -16)))
+                                 s-v t-v))
+          (set-reg rspaccl al)
+          (set-reg rspvr vd al))))
+    ((and (not accumulate) (member kind '(:f :u)))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let ((s-v (reg rspvr vs)))
+          (declare (type (unsigned-byte 128) s-v))
+          (set-reg rspacch (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #x4000))) -31))
+                                                  (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) #x4000))) -31))))
+                                 s-v t-v))
+          (set-reg rspaccm (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #x4000))) -15))
+                                                  (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) #x4000))) -15))))
+                                 s-v t-v))
+          (set-reg rspaccl (vmap 32 (lambda (s tv)
+                                      (rsp-pack16 (wrap 32 (ash (wrap 32 (+ (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #x4000)) 1))
+                                                  (wrap 32 (ash (wrap 32 (+ (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) #x4000)) 1))))
+                                 s-v t-v))
+          (set-reg rspvr vd (vmap 32 (lambda (s tv)
+                                       ,(if (eq kind :f)
+                                            '(rsp-pack16 (rsp-clamp-s (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #x4000))) -15)))
+                                                         (rsp-clamp-s (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) #x4000))) -15))))
+                                            '(rsp-pack16 (rsp-clamp-u (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))) #x4000))) -15)))
+                                                         (rsp-clamp-u (wrap 32 (ash (sext 32 (wrap 32 (+ (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))) #x4000))) -15))))))
+                                  s-v t-v)))))
+    ((and accumulate (eq kind :dh))
+     `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+        (let ((s-v (reg rspvr vs)) (ah (reg rspacch)) (am (reg rspaccm)))
+          (declare (type (unsigned-byte 128) s-v ah am))
+          (set-reg rspacch (vmap 32 (lambda (s tv h m)
+                                      (logior (logand (wrap 32 (+ (rsp-pack16 (rsp-eu16 h) (rsp-eu16 m))
+                                                                  (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))))) #xFFFF0000)
+                                              (ash (wrap 32 (+ (rsp-pack16 (rsp-ou16 h) (rsp-ou16 m))
+                                                               (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))))) -16)))
+                                 s-v t-v ah am))
+          (set-reg rspaccm (vmap 32 (lambda (s tv h m)
+                                      (rsp-pack16 (wrap 32 (+ (rsp-pack16 (rsp-eu16 h) (rsp-eu16 m))
+                                                              (wrap 32 (* (rsp-es16 s) (rsp-es16 tv)))))
+                                                  (wrap 32 (+ (rsp-pack16 (rsp-ou16 h) (rsp-ou16 m))
+                                                              (wrap 32 (* (rsp-os16 s) (rsp-os16 tv)))))))
+                                 s-v t-v ah am))
+          (set-reg rspvr vd (vmap 32 (lambda (s tv h m)
+                                       (rsp-pack16 (rsp-clamp-s (wrap 32 (+ (rsp-pack16 (rsp-eu16 h) (rsp-eu16 m))
+                                                                            (wrap 32 (* (rsp-es16 s) (rsp-es16 tv))))))
+                                                   (rsp-clamp-s (wrap 32 (+ (rsp-pack16 (rsp-ou16 h) (rsp-ou16 m))
+                                                                            (wrap 32 (* (rsp-os16 s) (rsp-os16 tv))))))))
+                                  s-v t-v ah am)))))
+    (t
+     (flet ((lane-acc (side)
+              (let ((su (if (eq side :e) '(rsp-eu16 s) '(rsp-ou16 s)))
+                    (tu (if (eq side :e) '(rsp-eu16 tv) '(rsp-ou16 tv)))
+                    (ss (if (eq side :e) '(rsp-es16 s) '(rsp-os16 s)))
+                    (ts (if (eq side :e) '(rsp-es16 tv) '(rsp-os16 tv)))
+                    (hu (if (eq side :e) '(rsp-eu16 h) '(rsp-ou16 h)))
+                    (mu (if (eq side :e) '(rsp-eu16 m) '(rsp-ou16 m)))
+                    (lu (if (eq side :e) '(rsp-eu16 l) '(rsp-ou16 l))))
+                (ecase kind
+                  (:dl `((p (ash (wrap 32 (* ,su ,tu)) -16))
+                         (lo (wrap 32 (+ ,lu p)))
+                         (hi (wrap 32 (+ (rsp-pack16 ,hu ,mu) (ash lo -16))))))
+                  (:dm `((p (wrap 32 (* ,ss ,tu)))
+                         (lo (wrap 32 (+ ,lu (logand p #xFFFF))))
+                         (hi (wrap 32 (+ (wrap 32 (+ (rsp-pack16 ,hu ,mu) (wrap 32 (ash (sext 32 p) -16)))) (ash lo -16))))))
+                  (:dn `((p (wrap 32 (* ,su ,ts)))
+                         (lo (wrap 32 (+ ,lu (logand p #xFFFF))))
+                         (hi (wrap 32 (+ (wrap 32 (+ (rsp-pack16 ,hu ,mu) (wrap 32 (ash (sext 32 p) -16)))) (ash lo -16))))))
+                  ((:f :u) `((p (wrap 32 (* ,ss ,ts)))
+                             (lo (wrap 32 (+ ,lu (logand (wrap 32 (ash p 1)) #xFFFF))))
+                             (hi (wrap 32 (+ (wrap 32 (+ (rsp-pack16 ,hu ,mu) (wrap 32 (ash (sext 32 p) -15)))) (ash lo -16))))))))))
+       (let ((eb (lane-acc :e)) (ob (lane-acc :o))
+             (vd-expr (ecase kind
+                        ((:f :dm) '(rsp-clamp-s hi))
+                        (:u '(rsp-clamp-u hi))
+                        ((:dl :dn) '(rsp-clamp-l hi lo)))))
+         `(rsp-with-vte-mul (t-v (reg rspvr vt) e)
+            (let ((s-v (reg rspvr vs)) (ah (reg rspacch)) (am (reg rspaccm)) (al (reg rspaccl)))
+              (declare (type (unsigned-byte 128) s-v ah am al))
+              (set-reg rspacch (vmap 32 (lambda (s tv h m l)
+                                          (logior (logand (let* ,eb hi) #xFFFF0000)
+                                                  (ash (let* ,ob hi) -16)))
+                                     s-v t-v ah am al))
+              (set-reg rspaccm (vmap 32 (lambda (s tv h m l)
+                                          (rsp-pack16 (let* ,eb hi)
+                                                      (let* ,ob hi)))
+                                     s-v t-v ah am al))
+              (set-reg rspaccl (vmap 32 (lambda (s tv h m l)
+                                          (rsp-pack16 (let* ,eb lo)
+                                                      (let* ,ob lo)))
+                                     s-v t-v ah am al))
+              (set-reg rspvr vd (vmap 32 (lambda (s tv h m l)
+                                           (rsp-pack16 (let* ,eb ,vd-expr)
+                                                       (let* ,ob ,vd-expr)))
+                                      s-v t-v ah am al)))))))))
 
 (defmips vmulf (:only :rsp) (:asm "vmulf" vd vs vt e) (:doc "Vector Multiply Signed Fractions")
   (rsp-vmul :f nil t))
@@ -157,15 +362,30 @@
 (defmips vmadh (:only :rsp) (:asm "vmadh" vd vs vt e) (:doc "Vector Multiply-Accumulate High Partial Products")
   (rsp-vmul :dh t nil))
 
+;; per-lane accumulator helpers for VRNDP/VRNDN/VMULQ/VMACQ (defun keeps symexec O(1))
+(defun rsp-vrnd-step (a tv vs neg)
+  (declare (type (signed-byte 64) a) (type (unsigned-byte 16) tv) (type (unsigned-byte 8) vs neg))
+  (if (if (= neg 1) (< a 0) (>= a 0))
+      (sext 48 (+ a (if (= (wrap 1 vs) 1) (* (sext 16 tv) 65536) (sext 16 tv))))
+      a))
+(defun rsp-vmulq-step (s tv)
+  (declare (type (unsigned-byte 16) s tv))
+  (let ((a (* (sext 16 s) (sext 16 tv) 65536)))
+    (declare (type (signed-byte 64) a))
+    (sext 48 (if (< a 0) (+ a (* 31 65536)) a))))
+(defun rsp-vmacq-step (a)
+  (declare (type (signed-byte 64) a))
+  (sext 48 (cond ((and (< a 0) (= (bit-at a 21) 0)) (+ a (* 32 65536)))
+                 ((and (>= a (* 32 65536)) (= (bit-at a 21) 0)) (- a (* 32 65536)))
+                 (t a))))
+
 ;; VRNDP, VRNDN: "value = (i16)t[n]; if (vs & 1) value *= 65536; apply =
 ;; funct == VRNDP ? a >= 0 : a < 0; if (apply) a = sext48(a + value),
 ;; acc_set; res[n] = clamp_signed(a)"; vs is the instruction's field
 (defmacro rsp-vrnd (when-negative)
   `(rsp-vop (n s tv)
-     (let ((a (acc n)))
-       (when ,(if when-negative '(< a 0) '(>= a 0))
-         (setq a (sext 48 (+ a (if (= (wrap 1 vs) 1) (* (sext 16 tv) 65536) (sext 16 tv)))))
-         (set-acc n a))
+     (let ((a (rsp-vrnd-step (acc n) tv vs ,(if when-negative 1 0))))
+       (set-acc n a)
        (clamp-signed a))))
 
 (defmips vrndp (:only :rsp) (:asm "vrndp" vd vs vt e) (:doc "Vector Round (when the accumulator is not negative)")
@@ -177,9 +397,7 @@
 ;; sext48(a); acc_set; res[n] = clamp_signed(a >> 1) & 0xFFF0"
 (defmips vmulq (:only :rsp) (:asm "vmulq" vd vs vt e) (:doc "Vector Multiply Integer (MPEG quantization)")
   (rsp-vop (n s tv)
-    (let ((a (* (sext 16 s) (sext 16 tv) 65536)))
-      (when (< a 0) (setq a (+ a (* 31 65536))))
-      (setq a (sext 48 a))
+    (let ((a (rsp-vmulq-step s tv)))
       (set-acc n a)
       (logand (clamp-signed (ash a -1)) #xFFF0))))
 
@@ -188,10 +406,7 @@
 ;; res[n] = clamp_signed(a >> 1) & 0xFFF0"
 (defmips vmacq (:only :rsp) (:asm "vmacq" vd vs vt e) (:doc "Vector Accumulator Oddification (MPEG)")
   (rsp-vop (n s tv)
-    (let ((a (acc n)))
-      (cond ((and (< a 0) (= (bit-at a 21) 0)) (setq a (+ a (* 32 65536))))
-            ((and (>= a (* 32 65536)) (= (bit-at a 21) 0)) (setq a (- a (* 32 65536)))))
-      (setq a (sext 48 a))
+    (let ((a (rsp-vmacq-step (acc n))))
       (set-acc n a)
       (logand (clamp-signed (ash a -1)) #xFFF0))))
 
@@ -200,12 +415,16 @@
 ;; VADD, VSUB: "carry = vco_carry[n]; r = (i16)s + (i16)t + carry" (or "s -
 ;; t - carry"); "acc_lo = (u16)r; res[n] = clamp16(r)"; then VCO is cleared
 (defmacro rsp-vaddsub (sub)
-  `(progn
-     (rsp-vop (n s tv)
-       (let ((r (,(if sub '- '+) (sext 16 s) (sext 16 tv) (flag rspvco n))))
-         (set-acc-lo n (wrap 16 r))
-         (wrap 16 (saturate -32768 32767 r))))
-     (set-reg rspvco 0)))
+  (let ((op (if sub '- '+)))
+    `(let ((s-v (reg rspvr vs)) (t-v (rsp-vte (reg rspvr vt) e))
+           (c-v (rsp-flag-vec rspvco 1)))
+       (declare (type (unsigned-byte 128) s-v t-v c-v))
+       (set-reg rspaccl (vmap 16 (lambda (s tv c) (wrap 16 (,op (wrap 16 (,op s tv)) c))) s-v t-v c-v))
+       (set-reg rspvr vd (vmap 32 (lambda (s tv c)
+                                    (rsp-pack16 (rsp-clamp-s (wrap 32 (,op (wrap 32 (,op (rsp-es16 s) (rsp-es16 tv))) (rsp-eu16 c))))
+                                                (rsp-clamp-s (wrap 32 (,op (wrap 32 (,op (rsp-os16 s) (rsp-os16 tv))) (rsp-ou16 c))))))
+                               s-v t-v c-v))
+       (set-reg rspvco 0))))
 
 (defmips vadd (:only :rsp) (:asm "vadd" vd vs vt e) (:doc "Vector Add (with VCO's carry, saturated)")
   (rsp-vaddsub nil))
@@ -215,14 +434,10 @@
 ;; VABS: "if (sv < 0) { acc = -t; res = t == INT16_MIN ? 0x7FFF : acc } else
 ;; { acc = sv == 0 ? 0 : t; res = acc }; acc_lo = acc"
 (defmips vabs (:only :rsp) (:asm "vabs" vd vs vt e) (:doc "Vector Absolute Value (vt times the sign of vs)")
-  (rsp-vop (n s tv)
-    (if (< (sext 16 s) 0)
-        (let ((a (wrap 16 (- tv))))
-          (set-acc-lo n a)
-          (if (= tv #x8000) #x7FFF a))
-        (let ((a (if (= s 0) 0 tv)))
-          (set-acc-lo n a)
-          a))))
+  (let ((s-v (reg rspvr vs)) (t-v (rsp-vte (reg rspvr vt) e)))
+    (declare (type (unsigned-byte 128) s-v t-v))
+    (set-reg rspaccl (vmap 16 (lambda (s tv) (if (< (sext 16 s) 0) (wrap 16 (- tv)) (if (= s 0) 0 tv))) s-v t-v))
+    (set-reg rspvr vd (vmap 16 (lambda (s tv) (if (< (sext 16 s) 0) (if (= tv #x8000) #x7FFF (wrap 16 (- tv))) (if (= s 0) 0 tv))) s-v t-v))))
 
 ;; VADDC: "r = (u32)s + t; res = (u16)r; acc_lo = res; vco_carry = r >>
 ;; 16", VCO's not-equal cleared
@@ -248,12 +463,11 @@
 ;; VSAR: "res[n] = e == 8 ? acc_hi[n] : e == 9 ? acc_mid[n] : e == 10 ?
 ;; acc_lo[n] : 0"; the accumulator is left as it is
 (defmips vsar (:only :rsp) (:asm "vsar" vd vs vt e) (:doc "Vector Accumulator Read (a slice)")
-  (rsp-vop (n s tv)
-    (case e
-      (8 (bit-field (reg rspacc n) 32 16))
-      (9 (bit-field (reg rspacc n) 16 16))
-      (10 (bit-field (reg rspacc n) 0 16))
-      (t 0))))
+  (set-reg rspvr vd (case e
+                      (8 (reg rspacch))
+                      (9 (reg rspaccm))
+                      (10 (reg rspaccl))
+                      (t 0))))
 
 ;;; ---- selects and compares --------------------------------------------------------
 ;;; COMPARE: "res[n] = cond ? s : t; vcc_lo = cond; acc_lo = res", then
@@ -287,11 +501,13 @@
 
 ;; VMRG: "res[n] = vcc_lo[n] ? s[n] : t[n]; acc_lo = res", VCO cleared
 (defmips vmrg (:only :rsp) (:asm "vmrg" vd vs vt e) (:doc "Vector Select Merge (by VCC)")
-  (rsp-vop (n s tv)
-    (let ((r (if (= (flag rspvcc n) 1) s tv)))
-      (set-acc-lo n r)
-      r))
-  (set-reg rspvco 0))
+  (let* ((s-v (reg rspvr vs)) (t-v (rsp-vte (reg rspvr vt) e))
+         (m-v (rsp-flag-vec rspvcc #xFFFF))
+         (r (vmap 16 (lambda (m s tv) (if (= m 0) tv s)) m-v s-v t-v)))
+    (declare (type (unsigned-byte 128) s-v t-v m-v r))
+    (set-reg rspaccl r)
+    (set-reg rspvr vd r)
+    (set-reg rspvco 0)))
 
 ;;; ---- clip tests (VCH, VCL, VCR: "clip tests used for frustum clipping") ---------------
 
@@ -367,10 +583,10 @@
 ;;; "res[n] = v; acc_lo = v"
 
 (defmacro rsp-vlogic (form)
-  `(rsp-vop (n s tv)
-     (let ((v (wrap 16 ,form)))
-       (set-acc-lo n v)
-       v)))
+  `(let* ((s (reg rspvr vs)) (tv (rsp-vte (reg rspvr vt) e)) (v (wrap 128 ,form)))
+     (declare (type (unsigned-byte 128) s tv v))
+     (set-reg rspaccl v)
+     (set-reg rspvr vd v)))
 
 (defmips vand (:only :rsp) (:asm "vand" vd vs vt e) (:doc "Vector AND")
   (rsp-vlogic (logand s tv)))
@@ -394,9 +610,10 @@
      ,@(loop for name in names
              collect `(defmips ,name (:only :rsp) (:asm ,(string-downcase (symbol-name name)) vd vs vt e)
                         (:doc "a function the vector unit lacks: vs + vt to the accumulator, 0 to vd")
-                        (rsp-vop (n s tv)
-                          (set-acc-lo n (wrap 16 (+ s tv)))
-                          0)))))
+                        (let ((s-v (reg rspvr vs)) (t-v (rsp-vte (reg rspvr vt) e)))
+                          (declare (type (unsigned-byte 128) s-v t-v))
+                          (set-reg rspaccl (vmap 16 (lambda (s tv) (wrap 16 (+ s tv))) s-v t-v))
+                          (set-reg rspvr vd 0))))))
 
 (defrsp-reserved vsut vaddb vsubb vaccb vsucb vsad vsac vsum v30 v31 v46 v47
                  v70 v71 v72 v73 v74 v75 v76)
@@ -460,12 +677,12 @@
 ;; 7]", the destination lane "de = vs & 7"; "memcpy(vu->acc_lo, vte,
 ;; ...)": every lane's low slice is vt through e; "vu->vr[vd][de] = out"
 (defmacro rsp-single-lane (&body out)
-  `(let* ((vte (rsp-vte (reg rspvr vt) e))
+  `(let* ((vte (rsp-vte-fn (reg rspvr vt) e))
           (src (vlane vt (wrap 3 e)))
           (de (wrap 3 vs))
           (out (progn ,@out)))
      (declare (ignorable src))
-     (dotimes (n 8) (set-acc-lo n (lane-be 16 vte n)))
+     (set-reg rspaccl vte)
      (set-reg rspvr vd (set-lane-be 16 (reg rspvr vd) de out))))
 
 ;; VRCP, VRSQ: "r = vu_rcp((i16)src); out = (u16)r; div_out = r >> 16; dph = false"

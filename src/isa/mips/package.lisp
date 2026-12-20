@@ -44,7 +44,7 @@
     ;; exec.lisp's rsp-step, rsp-run
     #:rsp #:rsp-step #:rsp-run #:rsp-set-pc #:rsp-cop0-read #:rsp-cop0-write #:+rsp-halt+
     #:+rsp-dmem+ #:+rsp-imem+ #:rsp-load-program
-    #:mips-rspvr #:mips-rspacc #:mips-rspvco #:mips-rspvcc #:mips-rspvce
+    #:mips-rspvr #:mips-rspacch #:mips-rspaccm #:mips-rspaccl #:mips-rspvco #:mips-rspvcc #:mips-rspvce
     #:mips-rspdivin #:mips-rspdivout #:mips-rspdph #:rsp-recip
     ;; the VR4300's (mmu4k.lisp, cop0r4k.lisp, cache4k.lisp, fpu4k.lisp)
     #:vr4300-reset #:vr4300-step #:vr4300-run #:vr4300-take-exception #:vr4300-exc-code #:vr4300-interrupt-p

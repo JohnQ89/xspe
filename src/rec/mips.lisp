@@ -211,6 +211,12 @@
     "((name variant ...) ...): the auto pair's plans of ISA onto host KEY, nil when the build has none"
     (isel:auto-pair-plans-for isa key))
 
+  (defun mips-static-expr-p (x)
+    "is X a compile-time expression (no runtime state keywords like :rf/:slot/:reg)?"
+    (cond ((atom x) t)
+          ((keywordp (car x)) nil)
+          (t (every #'mips-static-expr-p (cdr x)))))
+
   (defun mips-plan-leaves-ok-p (plan)
     "does every leaf of PLAN read a place the block's state names: a GPR, a register of a MIPS file, a
      state slot (MIPS-SLOT-KNOWN-P) or a value of the fields?"
@@ -221,7 +227,8 @@
                  (eq (car x) :reg)
                  (and (eq (car x) :slot) (mips-slot-known-p (second x)))
                  ;; a register of a file of the state, or of a :join view (gprq: gen.lisp's GEN-JOIN)
-                 (and (eq (car x) :rf) (cddr x) (core::regs-file 'isa.mips::mips (second x) nil) t))))
+                 (and (eq (car x) :rf) (cddr x) (mips-static-expr-p (third x))
+                      (core::regs-file 'isa.mips::mips (second x) nil) t))))
           (t (every #'mips-plan-leaves-ok-p (cdr plan)))))
 
   (defun mips-auto-native-variants (row)
@@ -622,16 +629,20 @@
   (defun mips-emitter-rows (isa key access)
     "(name variants traps) of each instruction of ISA with a native emitter: the auto pair's variants
      (MIPS-AUTO-NATIVE-VARIANTS, their trap conditions a (:trap) write of their own, so no TRAPS) where the
-     build has an auto pair onto KEY, the CPU's accesses are the machine's (ACCESS :memory) and they cost no more,
-     else the hand pair's (MIPS-REC-VARIANTS); a load, a store or a branch the block's glue runs is never the
-     auto pair's"
+     build has an auto pair onto KEY, the CPU's accesses are the machine's or a window's (ACCESS :memory
+     or :window) and they cost no more, else the hand pair's (MIPS-REC-VARIANTS); a load, a store or a
+     branch the block's glue runs is never the auto pair's"
     (mapcar (lambda (r) (subseq r 0 3))
             (isel:mips-rec-rows key isa :fits #'variant-fits-p
                                         :take (lambda (r)
                                                 (let ((i (find-insn isa (first r))))
-                                                  (and (eq access :memory) (not (isel:mips-load-info i))
-                                                       (not (isel:mips-store-info i)) (not (mips-branch-info i))
-                                                       (mips-auto-native-variants r))))))))
+                                                  (and (member access '(:memory :window))
+                                                       (if (eq access :window)
+                                                           (and (not (isel:window-load-info i)) (not (isel:window-store-info i)))
+                                                           (and (not (isel:mips-load-info i)) (not (isel:mips-store-info i))))
+                                                       (not (mips-branch-info i))
+                                                       (let ((raw (mips-auto-native-variants r)))
+                                                         (and raw (variants-static-split raw))))))))))
 
 ;; The emitters of a guest of the model whose ISA is ISA (the build's CPU
 ;; when absent) from its pair KEY's plans (the host's), named from PREFIX
@@ -1051,7 +1062,8 @@
               *rec-gpr-bytes* ,(floor (or (second (assoc :gpr-bits m)) 64) 8)
               *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 64) 8)
               *rec-nalias* ,(length aliases)
-              *rec-pc-mask* ,(or mask #xFFFFFFFFFFFFFFFF))
+              *rec-pc-mask* ,(or mask #xFFFFFFFFFFFFFFFF)
+              *rec-spill-base* (slot-offset isa.mips::mips isa.mips::rec-spill))
         ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))))))
 
 ;; A guest's branches with their delay slots, its emitters and its accesses

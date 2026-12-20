@@ -142,7 +142,7 @@
   (setf (aref (isa.mips::mips-gpr cpu) 0) 0
         (aref (isa.mips::mips-gpr cpu) 29) #xFF0)
   (dotimes (i 32) (setf (aref (isa.mips::mips-rspvr cpu) i) 0))
-  (dotimes (i 8) (setf (aref (isa.mips::mips-rspacc cpu) i) 0))
+  (setf (isa.mips::mips-rspacch cpu) 0 (isa.mips::mips-rspaccm cpu) 0 (isa.mips::mips-rspaccl cpu) 0)
   (setf (isa.mips::mips-rspvco cpu) 0 (isa.mips::mips-rspvcc cpu) 0 (isa.mips::mips-rspvce cpu) 0
         (isa.mips::mips-rspdivin cpu) 0 (isa.mips::mips-rspdivout cpu) 0 (isa.mips::mips-rspdph cpu) 0)
   (dotimes (i 16) (setf (aref isa.mips::*rsp-cop0* i) (wrap 32 (* (+ i 1) #x01000193))))
@@ -166,7 +166,13 @@
     (dotimes (i 32)
       (let ((v (aref (isa.mips::mips-rspvr cpu) i)))
         (setq h (mix (mix h (wrap 64 v)) (wrap 64 (ash v -64))))))
-    (dotimes (i 8) (setq h (mix h (aref (isa.mips::mips-rspacc cpu) i))))
+    (let ((ah (isa.mips::mips-rspacch cpu))
+          (am (isa.mips::mips-rspaccm cpu))
+          (al (isa.mips::mips-rspaccl cpu)))
+      (dotimes (i 8)
+        (setq h (mix h (logior (ash (lane-be 16 ah i) 32)
+                               (ash (lane-be 16 am i) 16)
+                               (lane-be 16 al i))))))
     (setq h (mix h (isa.mips::mips-rspvco cpu)))
     (setq h (mix h (isa.mips::mips-rspvcc cpu)))
     (setq h (mix h (isa.mips::mips-rspvce cpu)))

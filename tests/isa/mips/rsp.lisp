@@ -41,7 +41,8 @@
   (loop for n below 8 collect (ldb (byte 16 (* 16 (- 7 n))) (aref (mips-rspvr *cpu*) r))))
 (defun accs (slice)
   "every lane's accumulator slice: 0 high, 1 middle, 2 low"
-  (loop for n below 8 collect (ldb (byte 16 (* 16 (- 2 slice))) (aref (mips-rspacc *cpu*) n))))
+  (let ((v (ecase slice (0 (mips-rspacch *cpu*)) (1 (mips-rspaccm *cpu*)) (2 (mips-rspaccl *cpu*)))))
+    (loop for n below 8 collect (ldb (byte 16 (* 16 (- 7 n))) v))))
 
 (defun dmem-set (a bytes)
   (loop for b in bytes for i from 0 do (mem-write 8 (+ +rsp-dmem+ (logand (+ a i) #xFFF)) b)))
