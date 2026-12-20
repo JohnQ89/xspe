@@ -79,6 +79,9 @@
     ;; arch-neutral loop-idiom recognizer and portcost/uarch strategy selector (idiom.lisp)
     #:*idiom-strategies* #:idiom-recognize #:idiom-verify-soundness #:idiom-infer-caps
     #:idiom-cost-strategy #:idiom-select-strategy #:idiom-plan-loop
+    ;; arch-neutral loop-nesting residency planner and compare-branch algebra (loopres.lisp)
+    #:loopres-depth-weight #:loopres-add-sat #:loopres-cmp-branch-cond
+    #:loopres-select-regs #:loopres-plan-alist
     ;; symbolic lane-permutation tracking, fusion and synthesis (lperm.lisp)
     #:lperm #:make-lperm #:lperm-p #:copy-lperm #:lp-lane-bits #:lp-lanes
     #:lperm-make #:lperm-lane-bits #:lperm-count #:lperm-vec-bits #:lperm-ref

@@ -120,6 +120,35 @@
 (declaim (type u8 *rec-aot-ended*))
 (defparameter *rec-aot-ended* 0
   "1: an instruction the object writes itself (aot.lisp, rec-aot-own) ended the block with its own jumps")
+(declaim (type u8 *rec-aot-extra-n* *rec-aot-extra-suspended* *rec-aot-fused* *rec-aot-in-frame-store*)
+         (type u32 *rec-aot-block-n*)
+         (type (simple-array u8 (8)) *rec-aot-extra-reg* *rec-aot-extra-idx*)
+         (type (simple-array u16 (8)) *rec-aot-extra-gpr*))
+(defparameter *rec-aot-extra-n* 0
+  "extra function-frame GPR aliases borrowed from the tail of *rec-scratch* (0 outside AOT frames)")
+(defparameter *rec-aot-extra-suspended* 0
+  "1 while extra GPR aliases are temporarily spilled to context for a high-temp instruction")
+(defparameter *rec-aot-fused* 0
+  "extra instructions consumed by rec-aot-own in this step (1 for cmp+br, 2 for li+cmp+br)")
+(defparameter *rec-aot-in-frame-store* 0
+  "1 while aot-frame-store is flushing selective live aliases (avoids redundant full FP flush in rec-flush-dirty)")
+(defparameter *rec-aot-block-n* 0
+  "instruction count of the current AOT block in pass 2 (for safe intra-block lookahead/fusion)")
+(defparameter *rec-aot-extra-reg* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 255)
+  "extra AOT alias slot -> host GPR number")
+(defparameter *rec-aot-extra-idx* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 255)
+  "extra AOT alias slot -> index in *rec-scratch*")
+(defparameter *rec-aot-extra-gpr* (make-array 8 :element-type '(unsigned-byte 16) :initial-element 65535)
+  "extra AOT alias slot -> guest GPR number, 65535 none")
+(declaim (notinline rec-aot-fp-load-frame rec-aot-fp-flush-frame rec-aot-fp-flush-local
+                    rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn))
+(defun rec-aot-fp-load-frame () nil)
+(defun rec-aot-fp-flush-frame (mask) (declare (type u32 mask) (ignore mask)) nil)
+(defun rec-aot-fp-flush-local () nil)
+(defun rec-aot-fp-flush-all () nil)
+(defun rec-aot-fp-reset-local () nil)
+(defun rec-aot-pre-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
+(defun rec-aot-post-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
 (declaim (type u64 *rec-host-features*))
 (defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
   "runtime bitmask of optional host CPU features allowed in emitted code (all bits set = build CPU default; C7)")
@@ -431,7 +460,7 @@
 
 (defun rec-temp-p (r)
   (declare (type u8 r))
-  (and (< r 16) (logbitp r +rec-scratch-mask+) (not (rec-alias-scratch-p r))))
+  (and (< r 32) (logbitp r +rec-scratch-mask+) (not (rec-alias-scratch-p r))))
 
 (defun rec-alias-scratch-p (r)
   "is R a scratch register this block holds a guest register in?"
@@ -513,12 +542,14 @@
     nil))
 
 (defun rec-alias-slot (r)
-  "alias register R's place in *rec-alias-regs*: its bit in *rec-dirty*, which a guest of more than 64 GPRs
-   (the C bitcode's 256) could not give each of them"
+  "alias register R's place in *rec-alias-regs* (or *rec-nalias* + e for extra AOT aliases): its bit in *rec-dirty*,
+   which a guest of more than 64 GPRs (the C bitcode's 256) could not give each of them"
   (declare (type u8 r))
   (let ((k 0))
     (declare (type u8 k))
     (dotimes (i *rec-nalias*) (when (= (aref *rec-alias-regs* i) r) (setq k i)))
+    (dotimes (e *rec-aot-extra-n*)
+      (when (= (aref *rec-aot-extra-reg* e) r) (setq k (+ *rec-nalias* e))))
     k))
 
 ;;; ---- hot registers ---------------------------------------------------------------------------------
@@ -537,6 +568,13 @@
       (let ((g (aref *rec-aot-plan* k)))
         (when (< g *rec-gprs-held*)
           (setf (aref *rec-alias* g) (aref *rec-alias-regs* k)))))
+    (dotimes (e *rec-aot-extra-n*)
+      (let ((g (aref *rec-aot-extra-gpr* e))
+            (r (aref *rec-aot-extra-reg* e))
+            (idx (aref *rec-aot-extra-idx* e)))
+        (when (and (< g *rec-gprs-held*) (/= r +no-reg+) (< idx +rec-nscratch+))
+          (setf (aref *rec-alias* g) r)
+          (setq *rec-alias-scratch* (logior *rec-alias-scratch* (ash 1 idx))))))
     (rec-choose-vhot)
     (return-from rec-choose-hot nil))
   (dotimes (k *rec-nalias*)
@@ -559,6 +597,7 @@
   (dotimes (g *rec-gprs-held*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
+  (when (= *rec-aot-frame* 1) (rec-aot-fp-load-frame))
   (rec-vload-hot)
   nil)
 
@@ -566,6 +605,7 @@
   (dotimes (g *rec-gprs-held*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
+  (when (= *rec-aot-frame* 1) (rec-aot-fp-load-frame))
   (rec-vload-entry)
   nil)
 
@@ -576,6 +616,8 @@
       (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) *rec-dirty*))
         (rec-store-gpr g a))))
   (setq *rec-dirty* 0)
+  (when (and (= *rec-aot-frame* 1) (= *rec-aot-in-frame-store* 0))
+    (rec-aot-fp-flush-all))
   (rec-vflush-dirty)
   nil)
 
@@ -832,7 +874,7 @@
   ;; a block of an ahead-of-time function's frame is entered here from the function's other blocks, which
   ;; may have written any alias: each is stored at an exit (aot.lisp)
   (when (= *rec-aot-frame* 1)
-    (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 *rec-nalias*))))
+    (setq *rec-aot-inner* *rec-pos* *rec-dirty* (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*)))))
   entry)
 
 (defun rec-sched-exit (n)

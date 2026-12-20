@@ -308,6 +308,17 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DDATAPAGE=${cc_t}/datapage.c -DPOSIX=${cc_t}/process.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_exec -P ${cc_t}/exec.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(cc_fpres_cross)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_fpres_cross "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            if(TARGET cbcaot_rv64)
+                list(APPEND cc_fpres_cross "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
+            endif()
+            add_test(NAME xcc_fp_loop_res
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_fpres_cross}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/fp_loop_res.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_fp_loop_res -P ${cc_t}/fp_loop_res.cmake)
             set(cc_idiom_a64)
             if(TARGET cbcaot_a64)
                 list(APPEND cc_idiom_a64 "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")

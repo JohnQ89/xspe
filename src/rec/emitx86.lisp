@@ -995,7 +995,7 @@
   (when (= *rec-aot-internal* 1)
     (let ((entry (rec-prologue-begin)))
       (declare (type u32 entry))
-      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 *rec-nalias*)))
+      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*))))
       (return-from rec-emit-prologue entry)))
   (let ((entry (rec-prologue-begin)) (pad (rec-stack-pad)))
     (declare (type u32 entry) (type u8 pad))
