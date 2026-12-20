@@ -58,3 +58,23 @@
     (format t "  symexec: writes ~S, ~:[over~;at most~] 400 conses~%" (mapcar #'car writes) (<= (chn-dag-size writes) 400))
     (format t "  static-fold: ~:[over~;at most~] 400 conses~%"
             (<= (chn-dag-size (static-fold (cdr (first writes)))) 400)))))
+
+;; DAG-COVER (core's dag.lisp, #2949): the chain of CHS's values, each read twice, covered by a cover that
+;; reads its expression as a tree (TOY-COVER: a leaf, or a host op of the operator over its operands' plans).
+;; Its shared forms are temporaries: the cover is called once for each, and the plan as SSA (WRITES-SSA) has
+;; one host op for each form of the DAG, none twice.
+(let* ((calls 0)
+       (x (let ((v '(:reg ra))) (dotimes (i 24 v) (setq v (list 'logand v (list 'logior 3 v))))))
+       (toy-cover (lambda (e k)
+                    (incf calls)
+                    (labels ((cv (y) (if (or (atom y) (keywordp (car y)))
+                                         (list :leaf y)
+                                         (list* :op (car y) k (mapcar (lambda (z) (declare (ignore z)) k) (cdr y))
+                                                (mapcar #'cv (cdr y))))))
+                      (values 1 (cv e))))))
+  (multiple-value-bind (c plan how)
+      (dag-cover x :i64 toy-cover (lambda (y) (not (keywordp (car y))))
+                 (lambda (y k) (declare (ignore y)) (list :call-result (list '%dag k) 64)))
+    (let ((ssa (plan-ssa plan)))
+      (format t "dag-cover: tree ~:[at most~;over~] 50000 forms, ~:[no plan~;a plan~] (~S), ~D covers, ~D host ops~%"
+              (> (dag-tree-size x 50001) 50000) c how calls (count-if (lambda (i) (member (second i) '(logand logior))) ssa)))))

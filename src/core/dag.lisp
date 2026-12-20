@@ -1,0 +1,110 @@
+;;;; dag.lisp - an expression's shared forms as temporaries, so that a cover plans each one once.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A guest's expression is a DAG: a value read twice is one form (symexec, LET-INLINE, HASH-CONS). A
+;;;; series of operations (the VU's EFU, src/isa/vu/micro.lisp) reads each step's value many times, so the
+;;;; expression read as a tree is exponential in the number of steps. A cover that reads it as a tree (each
+;;;; choice's branch under its own facts and memo) then covers each shared form once per path to it.
+;;;;
+;;;; DAG-COVER covers such an expression by its shared forms instead [CSE as in RVSDG20, hash-consed as in
+;;;; EGG21]: each form read two or more times that the caller takes as a temporary (KEEP-P) is written as a
+;;;; leaf, its NAME (a register value: the host reads it as it reads any other), the expression is covered
+;;;; with those leaves, and each leaf of the plan is then the temporary's own plan at the kind the plan
+;;;; reads it at, covered once for each kind. The plan is the whole instruction again: a later pass
+;;;; (isel's WRITES-SSA) computes a subplan read twice once, and the prover and the samples check the
+;;;; whole plan against the guest's semantics, as they check any other.
+;;;;
+;;;; A plan here is isel's (src/isel/tile.lisp): (:leaf x), (:call f), (:static test a b), or
+;;;; (:op form kind (operand-kind ...) operand ...).
+
+(in-package :core)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun dag-tree-size (x &optional (limit most-positive-fixnum))
+    "the number of forms of X read as a tree (a form read twice counted twice), at most LIMIT"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((size (y)
+                 (cond ((atom y) 0)
+                       ((eq (car y) 'quote) 1)
+                       ((gethash y memo))
+                       (t (setf (gethash y memo)
+                                (min limit (1+ (loop for z in (cdr y) sum (size z)))))))))
+        (size x))))
+
+  (defun dag-hoist (x keep-p name)
+    "-> X with each form read two or more times in it that KEEP-P takes written as (NAME form k), k its
+     number, and the bindings ((leaf . form) ...) of those forms, each written so too, an inner form
+     before the forms that read it"
+    (let ((refs (make-hash-table :test 'eq)) (order nil) (k 0))
+      (labels ((count-refs (y)
+                 (unless (or (atom y) (eq (car y) 'quote))
+                   (when (= (incf (gethash y refs 0)) 1)
+                     (mapc #'count-refs (cdr y))
+                     (push y order)))))
+        (count-refs x))
+      (let ((leaves (make-hash-table :test 'eq)) (memo (make-hash-table :test 'eq)) (bindings nil))
+        (dolist (y (reverse order))
+          (when (and (not (eq y x)) (>= (gethash y refs) 2) (funcall keep-p y))
+            (setf (gethash y leaves) (funcall name y (incf k)))))
+        (labels ((rep (y top)
+                   (cond ((or (atom y) (eq (car y) 'quote)) y)
+                         ((and (not top) (gethash y leaves)))
+                         ((gethash y memo))
+                         (t (setf (gethash y memo)
+                                  (let ((ops (mapcar (lambda (z) (rep z nil)) (cdr y))))
+                                    (if (every #'eq ops (cdr y)) y (cons (car y) ops))))))))
+          (dolist (y (reverse order))
+            (let ((leaf (gethash y leaves)))
+              (when leaf (push (cons leaf (rep y t)) bindings))))
+          (values (rep x t) (nreverse bindings))))))
+
+  (defun dag-plan-fill (plan kind fill)
+    "PLAN, read at KIND, with each (:leaf x) whose plan at the kind it is read at FILL gives that plan; nil
+     when FILL gives :fail for one"
+    (catch 'dag-fail
+      (labels ((walk (p k)
+                 (cond ((null p) p)
+                       ((eq (car p) :leaf)
+                        (let ((q (funcall fill (second p) k)))
+                          (cond ((eq q :fail) (throw 'dag-fail nil)) (q q) (t p))))
+                       ((eq (car p) :call) p)
+                       ((eq (car p) :static) (list :static (second p) (walk (third p) k) (walk (fourth p) k)))
+                       (t (list* (first p) (second p) (third p) (fourth p)
+                                  (loop for c in (cddddr p) for i from 0
+                                        collect (walk c (or (and (listp (fourth p)) (nth i (fourth p))) k))))))))
+        (walk plan kind))))
+
+  (defun dag-mentions-p (x forms)
+    "does X hold one of FORMS (EQUAL)?"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (y)
+                 (cond ((member y forms :test #'equal) t)
+                       ((or (atom y) (gethash y seen)) nil)
+                       (t (setf (gethash y seen) t) (some #'walk y)))))
+        (walk x))))
+
+  (defun dag-cover (x kind cover keep-p name &optional (limit 50000))
+    "-> X's plan at KIND as COVER (x kind -> cost, plan) gives it, with each shared form KEEP-P takes a
+     temporary (DAG-HOIST, DAG-PLAN-FILL) when X read as a tree has more than LIMIT forms; nil, nil when a
+     temporary has no plan at a kind it is read at, or a leaf of a plan holds one. The cost is the parts'
+     sum. A third value :tree when X is smaller, or has no such form: the caller covers it as it is"
+    (if (< (dag-tree-size x (1+ limit)) (1+ limit))
+        (values nil nil :tree)
+      (multiple-value-bind (top bindings) (dag-hoist x keep-p name)
+        (if (null bindings)
+            (values nil nil :tree)
+          (let ((plans (make-hash-table :test 'equal)) (total 0) (names (mapcar #'car bindings)))
+            (labels ((fill (leaf k)
+                       (let ((b (assoc leaf bindings :test #'equal)))
+                         (cond ((null b) (if (dag-mentions-p leaf names) :fail nil))
+                               (t (let ((key (cons leaf k)))
+                                    (multiple-value-bind (hit found) (gethash key plans)
+                                      (if found hit
+                                          (setf (gethash key plans)
+                                                (multiple-value-bind (c p) (funcall cover (cdr b) k)
+                                                  (if (null c) :fail
+                                                      (progn (incf total c)
+                                                             (or (dag-plan-fill p k #'fill) :fail)))))))))))))
+              (multiple-value-bind (c p) (funcall cover top kind)
+                (let ((whole (and c (dag-plan-fill p kind #'fill))))
+                  (if whole (values (+ c total) whole) (values nil nil)))))))))))

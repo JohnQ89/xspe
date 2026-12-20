@@ -487,6 +487,7 @@
     #:rtcache-slot-matches-p #:rtcache-count-stale-rows #:do-rtcache-stale-rows #:rtcache-bind-box
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
+    #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover
     #:guest-proof-guard-implied-p #:same-plans-p #:search-cache-text #:search-cache-plans
     #:keyed-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form

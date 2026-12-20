@@ -61,11 +61,6 @@
       "MULH" "AS-INT")
     "core forms CANON expands (those that depend on it, for the ISA in scope)")
 
-  (defun core-form-p (form name)
-    (and (consp form) (symbolp (car form))
-         (eq (symbol-package (car form)) (find-package :core))
-         (string= (symbol-name (car form)) name)))
-
   (defun canon-file (file)
     "the register file FILE of the ISA in scope, or nil without one"
     (and *isa-context* (regs-file *isa-context* file nil)))
@@ -1470,22 +1465,4 @@
       (let ((lam (cond ((eq (car form) 'vmap) (third form))
                        ((string= (symbol-name (car form)) "SPV-VMAP") (fifth form)))))
         (when (and (consp lam) (eq (car lam) 'lambda) (= (length (cddr lam)) 1))
-          (values (second lam) (third lam))))))
-
-  (defun match-vmap (pattern subject)
-    "operands of the host operation PATTERN, (lambda ops (vmap w (lambda ops
-     body) ops...)), that compute the guest vmap SUBJECT, or :FAIL"
-    (let ((p (vmap-parts (car (last (cddr pattern)))))
-          (s (vmap-parts subject)))
-      (if (not (and p s (= (first p) (first s))))
-          :fail
-          (destructuring-bind (pw pparams pbody pargs) p
-            (declare (ignore pw pargs))
-            (destructuring-bind (sw sparams sbody sargs) s
-              (declare (ignore sw))
-              (let ((b (unify pbody sbody pparams nil)))
-                (if (or (eq b :fail)
-                        (some (lambda (pp) (not (member (cdr (assoc pp b)) sparams))) pparams))
-                    :fail
-                    (mapcar (lambda (pp) (nth (position (cdr (assoc pp b)) sparams) sargs))
-                            pparams)))))))))
+          (values (second lam) (third lam)))))))

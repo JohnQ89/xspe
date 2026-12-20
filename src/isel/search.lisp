@@ -268,6 +268,17 @@
                      (t (every #'ok (cdr x))))))
       (ok expr)))
 
+  (defun cover-shared (expr kind memo)
+    "COVER-WHOLE of EXPR, its forms read two or more times each a temporary where it is large (core's
+     DAG-COVER, #2949): a value of at most 64 bits that is no test, no place and not static, read as a
+     register (:call-result (%dag k) w), w its width"
+    (multiple-value-bind (c p how)
+        (dag-cover expr kind (lambda (x k) (cover-whole x k nil memo))
+                   (lambda (y) (and (not (keywordp (car y))) (not (member (car y) '(= /= < <= > >= and or not if)))
+                                    (not (static-p y)) (let ((w (uwidth y))) (or (null w) (<= w 64)))))
+                   (lambda (y k) (list :call-result (list '%dag k) (or (uwidth y) 64))))
+      (if (eq how :tree) (cover-whole expr kind nil memo) (values c p))))
+
   (defun cover-strategy (memo &optional slots (reg-width 64))
     "the tree cover as a strategy: a write's expression (wrapped to 64 or 128
      bits by target kind, its static choices lifted) covered with the memo
@@ -294,7 +305,7 @@
                    (expr (static-split (or (and guards (lane-index-fields raw) (static-split-lanes raw (funcall guards) t)) raw))))
               (multiple-value-bind (best-c best-p)
                   (multiple-value-bind (c p)
-                      (multiple-value-bind (c p) (cover-whole expr kind nil memo)
+                      (multiple-value-bind (c p) (cover-shared expr kind memo)
                         ;; no cover: try substituting guard-fixed fields first (avoids splitting
                         ;; remaining lane index fields when the host takes them directly), then
                         ;; STATIC-SPLIT-LANES over any remaining small lane-index fields
