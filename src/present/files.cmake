@@ -94,7 +94,11 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/i9clear.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
 # Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
 # N-in-flight ring (../core/gfx/gputrack.lisp), software vertex/setup front-end (core/codec/bc.lisp, swshade.lisp, swraster.lisp),
@@ -162,6 +166,7 @@ elseif(XSPE_GPU STREQUAL "i915")
         list(APPEND XSPE_LISP
             ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
             ${CMAKE_CURRENT_LIST_DIR}/i9raster.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/i9fragment.lisp
             ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp)
         if("gs" IN_LIST XSPE_GUESTS AND XSPE_GS_RASTER)
             list(APPEND XSPE_LISP ${XSPE_GS_RASTER})
@@ -201,13 +206,13 @@ set(XSPE_PRESENT_SWRASTER OFF)
 set(XSPE_PRESENT_GRV_FP OFF)
 set(XSPE_PRESENT_CLEARS_ONLY OFF)
 set(XSPE_PRESENT_GUEST_MEMORY OFF)
-if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno)$")
+if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915)$")
     set(XSPE_PRESENT_SWRASTER ON)
 endif()
-if(XSPE_GPU MATCHES "^(amdgpu|adreno)$")
+if(XSPE_GPU MATCHES "^(amdgpu|adreno)$" OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
     set(XSPE_PRESENT_GRV_FP ON)
 endif()
-if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv|i915)$")
+if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv)$")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
 if(XSPE_GPU MATCHES "^(adreno|i915)$")

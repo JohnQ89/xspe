@@ -9,7 +9,7 @@ ioctl DRM_IOCTL_I915_GEM_CREATE (C010645B) on fd 3: size=10000 handle=0 pad=0
 ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=2 pad=0 offset=0 flags=1 extensions=0
 ioctl DRM_IOCTL_I915_GEM_CREATE (C010645B) on fd 3: size=40000 handle=0 pad=0
 ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=3 pad=0 offset=0 flags=1 extensions=0
-BC1: kernel instructions 255
+BC1: kernel instructions 165
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -24,13 +24,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000002 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 2 threads, 510 instructions, 0 data port faults
+  the EU guest ran 2 threads, 330 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC1 texels 32 differ 0
-BC2: kernel instructions 244
+BC2: kernel instructions 179
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -45,13 +45,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000002 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 2 threads, 488 instructions, 0 data port faults
+  the EU guest ran 2 threads, 358 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC2 texels 32 differ 0
-BC3: kernel instructions 296
+BC3: kernel instructions 234
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -66,13 +66,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000002 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 2 threads, 566 instructions, 0 data port faults
+  the EU guest ran 2 threads, 468 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC3 texels 32 differ 0
-BC4-UNORM-R16: kernel instructions 235
+BC4-UNORM-R16: kernel instructions 247
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -87,13 +87,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 235 instructions, 0 data port faults
+  the EU guest ran 1 threads, 247 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC4-UNORM-R16 texels 15 differ 0
-BC4-SNORM-R16: kernel instructions 363
+BC4-SNORM-R16: kernel instructions 317
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -108,13 +108,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 315 instructions, 0 data port faults
+  the EU guest ran 1 threads, 275 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC4-SNORM-R16 texels 15 differ 0
-BC4-UNORM-F32: kernel instructions 236
+BC4-UNORM-F32: kernel instructions 242
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -129,13 +129,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 236 instructions, 0 data port faults
+  the EU guest ran 1 threads, 242 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC4-UNORM-F32 texels 2 differ 0
-BC4-SNORM-F32: kernel instructions 304
+BC4-SNORM-F32: kernel instructions 281
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -150,13 +150,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 248 instructions, 0 data port faults
+  the EU guest ran 1 threads, 231 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC4-SNORM-F32 texels 2 differ 0
-BC5-UNORM: kernel instructions 193
+BC5-UNORM: kernel instructions 210
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -171,13 +171,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 193 instructions, 0 data port faults
+  the EU guest ran 1 threads, 210 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC5-UNORM texels 16 differ 0
-BC5-SNORM: kernel instructions 321
+BC5-SNORM: kernel instructions 280
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -192,13 +192,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 277 instructions, 0 data port faults
+  the EU guest ran 1 threads, 242 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC5-SNORM texels 16 differ 0
-BC5-UNORM-F32: kernel instructions 429
+BC5-UNORM-F32: kernel instructions 446
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -213,13 +213,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 429 instructions, 0 data port faults
+  the EU guest ran 1 threads, 446 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC5-UNORM-F32 texels 1 differ 0
-BC6H-UF16: kernel instructions 804
+BC6H-UF16: kernel instructions 723
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -234,13 +234,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000002 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 2 threads, 7540 instructions, 0 data port faults
+  the EU guest ran 2 threads, 7004 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC6H-UF16 texels 32 differ 0
-BC6H-SF16: kernel instructions 851
+BC6H-SF16: kernel instructions 770
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -255,13 +255,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000002 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 2 threads, 7680 instructions, 0 data port faults
+  the EU guest ran 2 threads, 7144 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC6H-SF16 texels 32 differ 0
-BC7: kernel instructions 938
+BC7: kernel instructions 1170
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -276,13 +276,13 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000003 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 3 threads, 5952 instructions, 0 data port faults
+  the EU guest ran 3 threads, 3267 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END
 ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
 BC7 texels 48 differ 0
-E5B9G9R9: kernel instructions 177
+E5B9G9R9: kernel instructions 181
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
   object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
@@ -297,7 +297,7 @@ ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F000000010
   MEDIA_CURBE_LOAD (4 dwords)
   MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
   GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000001 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
-  the EU guest ran 1 threads, 221 instructions, 0 data port faults
+  the EU guest ran 1 threads, 214 instructions, 0 data port faults
   MEDIA_STATE_FLUSH (2 dwords)
   PIPE_CONTROL (6 dwords)
   MI_BATCH_BUFFER_END

@@ -68,6 +68,11 @@ ok no job grabbed
 ok descriptor size neither 64 nor a multiple of 128
 ok job manager revision 1
 ok attribute
+ok halt on error NID
+ok halt on error null
+ok halt on error alignment
+ok halt on error flag
+ok halt on error flag
 ok chain: its PC the entry, the next workload, the instance
 ok guard
 ok run

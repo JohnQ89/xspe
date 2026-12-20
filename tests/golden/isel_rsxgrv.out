@@ -56,7 +56,7 @@ pk16: 80 nodes live, 2310 match, 0 differ
 up16: 73 nodes live, 2310 match, 0 differ
 bem: 71 nodes live, 2310 match, 0 differ
 pkg: 109 nodes live, 2310 match, 0 differ
-upg: 106 nodes live, 2310 match, 0 differ
+upg: 109 nodes live, 2310 match, 0 differ
 dp2a: 66 nodes live, 2310 match, 0 differ
 refl: 82 nodes live, 2310 match, 0 differ
 dp2: 65 nodes live, 2310 match, 0 differ
@@ -94,9 +94,9 @@ random 26: 192 nodes live, 770 match, 0 differ
 random 27: 236 nodes live, 786 match, 0 differ
 random 28: 115 nodes live, 770 match, 0 differ
 random 29: 186 nodes live, 786 match, 0 differ
-random 30: 326 nodes live, 770 match, 0 differ
+random 30: 327 nodes live, 770 match, 0 differ
 random 31: 311 nodes live, 786 match, 0 differ
-random 32: 234 nodes live, 786 match, 0 differ
+random 32: 236 nodes live, 786 match, 0 differ
 random 33: 171 nodes live, 770 match, 0 differ
 random 34: 251 nodes live, 770 match, 0 differ
 random 35: 471 nodes live, 786 match, 0 differ

@@ -67,7 +67,7 @@
           (host-write-hex (drm-chip d) 4)
           (host-write-string ", context ")
           (host-write-udec (drm-ctx d))
-          (host-write-string "; the RSX's clears filled by the GPU, its draws not yet")
+          (host-write-string "; GPU clears, shared rasterizer with grv shading on Gen9")
           (host-newline)
           1)
         (progn

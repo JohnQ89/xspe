@@ -975,7 +975,7 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
             ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/ps3am.lisp)
+            ${present_t}/rsxscene.lisp ${present_t}/ps3am.lisp)
         # RDNA 3D presenter (am3d.lisp) wired to core:gpustate (:rdna state-shadow, PM4/GTT dedup,
         # disjoint-bbox parallelism, fast-clear gpumeta, single fused IB, 0-pixel-diff parity)
         xspe_eval_test(present_am3d_gpustate ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
@@ -1034,6 +1034,19 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
         ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1i9.lisp)
+    if(present_rsx)
+        # The shared scene includes both interpolated colour and unsupported texture draws.
+        xspe_eval_test(present_ps3i9 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_I915_CFL}
+            ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
+            ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
+            ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp ${XSPE_PRESENT_I9}
+            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
+            ${PROJECT_SOURCE_DIR}/src/present/i9fragment.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+            ${present_t}/rsxscene.lisp ${present_t}/ps3i9.lisp)
+    endif()
     # i9raster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, 4 KiB dirty coalescing, and dispatch cap (no GPU needed)
     xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
         ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp

@@ -7,7 +7,7 @@ if(XSPE_MODE STREQUAL "lle")
 endif()
 if(XSPE_PRESENT_SWRASTER)
     # the software rasterizer's state, vertices and triangles (raster.lisp): on the CPU, or drawn by an AMD GPU's
-    # RDNA wave32 compute (am3d.lisp) or an Adreno (a8raster.lisp)
+    # RDNA wave32 compute (am3d.lisp), Adreno (a8raster.lisp) or Gen9 (i9fragment.lisp)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/raster.lisp)
     # its programs as grv graphs (rsxgrv.lisp, the hooks rastergrv.lisp) where the host compiles them: the GPU's
     # fragment programs, or the CPU's vector code on the rasterizer's lanes (src/present/swlanes.lisp) where the build
@@ -20,7 +20,7 @@ if(XSPE_PRESENT_SWRASTER)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/rastergrv.lisp)
     endif()
 elseif(XSPE_PRESENT_CLEARS_ONLY)
-    # the neutral interface's clears and pictures, draws counted (presentgen.lisp): Metal, D3DKMT, the i915's fills
+    # the neutral interface's clears and pictures, draws counted (presentgen.lisp): Metal, D3DKMT
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)
 else()
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/present.lisp)

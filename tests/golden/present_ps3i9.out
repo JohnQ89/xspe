@@ -1,0 +1,5 @@
+open /dev/dri/renderD128: fd 3
+present: on the i915 (freebsd-drm): device 3E98, context 1; GPU clears, shared rasterizer with grv shading on Gen9
+pipelines 1, submissions 6, hash 6B429DFE
+768 pixels match
+[exit 0]

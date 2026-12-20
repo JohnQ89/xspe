@@ -419,6 +419,17 @@
   (check "job manager revision 1" (r3 cpu) cell_spurs_job_error_inval)
   (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr l #x80 4 prio 1 0 0 0 0 #x100 1)
   (check "attribute" (r3 cpu) cell_ok)
+  (let ((id (nid "cellSpursJobChainAttributeSetHaltOnError")))
+    (check "halt on error NID" id #xBB68D76E)
+    (call cpu sp id 0 1)
+    (check "halt on error null" (r3 cpu) cell_spurs_job_error_null_pointer)
+    (call cpu sp id (+ attr 4) 1)
+    (check "halt on error alignment" (r3 cpu) cell_spurs_job_error_align)
+    (dolist (flag '(1 0))
+      (call cpu sp id attr flag)
+      (check "halt on error flag"
+             (list (r3 cpu) (guest-ref cell-spurs-job-chain-attribute halt-on-error attr))
+             (list cell_ok flag))))
   (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain attr)
   (check "chain: its PC the entry, the next workload, the instance"
          (list (r3 cpu) (hexs (mem-read 32 (+ chain 4))) (mem-read 32 (+ chain jc-workload-id))

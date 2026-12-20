@@ -160,6 +160,12 @@
                (guest-set cell-spurs-job-chain-attribute init-spu-count attr init-spu))
              r))))
 
+(defhle "cellSpurs" "cellSpursJobChainAttributeSetHaltOnError" ((attr u32) (halt u8))
+  (cond ((= attr 0) cell_spurs_job_error_null_pointer)
+        ((/= (logand attr 7) 0) cell_spurs_job_error_align)
+        (t (guest-set cell-spurs-job-chain-attribute halt-on-error attr (if (= halt 0) 0 1))
+           cell_ok)))
+
 (defhle "cellSpurs" "cellSpursJobChainAttributeSetName" ((attr u32) (name u32))
   (cond ((or (= attr 0) (= name 0)) cell_spurs_job_error_null_pointer)
         ((/= (logand attr 7) 0) cell_spurs_job_error_align)
