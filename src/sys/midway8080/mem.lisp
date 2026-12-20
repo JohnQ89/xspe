@@ -107,3 +107,11 @@
     (6 (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1))))
     (t nil))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (< (logand addr #xFFFF) #x2000))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (mem-read 8 (+ +rom+ (logand addr #x1FFF))))

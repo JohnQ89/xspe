@@ -53,10 +53,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(state-width target-width prove-write prove-writes guest-accesses verify-plans))
 
-  (defun gpr-file (isa)
+  (defun gpr-file (isa &optional (errorp t))
     "ISA's GPR file (DEFREGS :role :gpr)"
     (or (find :gpr (core::find-regs isa) :key #'core::rf-role)
-        (error "~S declares no file with :role :gpr (DEFREGS)" isa)))
+        (and errorp (error "~S declares no file with :role :gpr (DEFREGS)" isa))))
 
   (defun state-width (isa name)
     "the width of ISA's register NAME (any package): its DEFREGS file's, for
@@ -73,7 +73,7 @@
   (defun target-width (isa target)
     "the width of the place TARGET (header) names in ISA's state"
     (ecase (car target)
-      ((:gpr :reg :gpr-then :gpr-seq) (state-width isa (core::rf-name (gpr-file isa))))
+      ((:gpr :reg :gpr-then :gpr-seq) (let ((f (gpr-file isa nil))) (if f (state-width isa (core::rf-name f)) 64)))
       (:rf (state-width isa (second target)))
       (:fpr (state-width isa :fpr))
       (:slot (third target))
@@ -311,7 +311,7 @@
      reader %STATE; a read of the pc (DEFCONTROL's :pc place, which a
      guest's address can read: AArch32's literal loads) the variable PC,
      the sample's pc, preserving eq-sharing across the DAG"
-    (let ((gpr (core::rf-name (gpr-file isa)))
+    (let ((gpr (let ((f (gpr-file isa nil))) (and f (core::rf-name f))))
           (pc-place (getf (find-control isa nil) :pc))
           (memo (make-hash-table :test 'eq)))
       (labels ((walk (y)
@@ -475,14 +475,12 @@
      VALUES ((target . expression) ...): a target no place of the state holds (a branch goal's condition,
      frontflow.lisp), its plan's value held to the expression's, in the guest's terms, on the sample"
     (let* ((isa (insn-isa insn))
-           (gpr (gpr-file isa)) (gname (core::rf-name gpr)) (gw (state-width isa gname))
-           ;; an ISA without register fields (the 6502's A, X, Y): its whole file
-           ;; at most the file's last register: the 680x0's 7 register field names and its 8 data registers
-           (nregs (or registers
-                      (if (register-field-names isa)
-                          (min (1+ (length (register-field-names isa))) (1- (core::rf-count gpr)))
-                          (1- (core::rf-count gpr)))))
-           (zero (core::rf-zero gpr))
+           (gpr (gpr-file isa nil)) (gname (and gpr (core::rf-name gpr))) (gsym (and gname (symbol-name gname)))
+           (gw (if gpr (state-width isa gname) 0))
+           (nregs (cond ((null gpr) 0) (registers)
+                        ((register-field-names isa) (min (1+ (length (register-field-names isa))) (1- (core::rf-count gpr))))
+                        (t (1- (core::rf-count gpr)))))
+           (zero (and gpr (core::rf-zero gpr)))
            (fixed-gprs (loop for (target . nil) in plans
                              for x = (and (member (car target) '(:gpr :reg)) (second target))
                              when (integerp x) collect x
@@ -545,7 +543,7 @@
            (pc-bits (state-width isa 'pc))
            (make (symbol-function (find-symbol (concatenate 'string "MAKE-" (symbol-name (core::isa-key isa)))
                                                (symbol-package (core::isa-key isa)))))
-           (gpr-ref (state-access isa gname))
+           (gpr-set (and gpr (nth-value 1 (state-access isa gname))))
            (ok 0) (applied 0))
       (multiple-value-bind (pc-ref pc-set) (state-access isa 'pc)
         (declare (ignore pc-ref))
@@ -592,7 +590,7 @@
                            (let ((v (cdr (assoc (first src) regs))))
                              (mapcar (lambda (r) (if (= (car r) (second src)) (cons (car r) v) r)) regs))
                            regs))
-                 (regs (if zero (cons (cons zero 0) regs) (cons (cons 0 (rnd gw)) regs)))
+                 (regs (and gpr (if zero (cons (cons zero 0) regs) (cons (cons 0 (rnd gw)) regs))))
                  (sl (mapcar (lambda (x)
                                (let ((v (if (string= (symbol-name (car x)) "NPC") (+ pc bytes) (rnd (cdr x)))))
                                  (cons (car x) (if slot-value (funcall slot-value (car x) v) v))))
@@ -611,7 +609,7 @@
                                     (loop for r below (or (core::rf-count f) 1)
                                           collect (cons (cons name r) (if (eql r z) 0 (rnd w)))))))
                  ;; every sampled register: ((name . n) . value), names as strings
-                 (state (append (mapcar (lambda (r) (cons (cons (symbol-name gname) (car r)) (cdr r))) regs)
+                 (state (append (and gsym (mapcar (lambda (r) (cons (cons gsym (car r)) (cdr r))) regs))
                                 (mapcar (lambda (x) (cons (cons (symbol-name (car x)) 0) (cdr x))) sl)
                                 (mapcar (lambda (x) (cons (cons (symbol-name (caar x)) (cdar x)) (cdr x))) fl)))
                  ;; the guest's CPU once its registers are set: a register drawn after it is set in it too
@@ -620,11 +618,10 @@
                                (let ((hit (assoc (cons (symbol-name name) n) state :test #'equal)))
                                  ;; a GPR past the sampled ones (a register of a group, Rd + k: SM53's LDG
                                  ;; and ALD): random, drawn when first read, and the guest's CPU holds it
-                                 (when (and (not hit) (string= (symbol-name name) (symbol-name gname)))
-                                   (setq hit (cons (cons (symbol-name name) n) (rnd gw)))
+                                 (when (and gsym (not hit) (string= (symbol-name name) gsym))
+                                   (setq hit (cons (cons gsym n) (rnd gw)))
                                    (push hit state)
-                                   (when (car cpu-cell)
-                                     (funcall (nth-value 1 (state-access isa gname)) (car cpu-cell) n (cdr hit))))
+                                   (when (car cpu-cell) (funcall gpr-set (car cpu-cell) n (cdr hit))))
                                  (unless hit (error "~A ~D is read but not sampled (VERIFY-PLANS's SLOTS, FILES)" name n))
                                  (cdr hit))))
                  (call-entry (find :call plans :key #'caar))
@@ -635,7 +632,7 @@
                               (if (eq name :call-result)
                                   (car call-res-box)
                                   (let ((v (funcall guest-view name n)))
-                                    (if (string= (symbol-name name) (symbol-name gname)) (funcall image v) v)))))
+                                    (if (and gsym (string= (symbol-name name) gsym)) (funcall image v) v)))))
                  (spans (mapcar (lambda (sp) (cons (ldb (byte addr-bits 0) (apply (car sp) guest-view vals)) (cdr sp)))
                                 span-fns))
                  (cpu (funcall make)))
@@ -654,16 +651,14 @@
                              do (loop for b in bs for i from 0 do (write-byte-at (+ (car sp) i) b))))
                      (actual (key)
                        (let ((name (car key)) (n (cdr key)))
-                         (if (and (string= name (symbol-name gname)) ld-reg (eql (funcall ld-reg cpu) n))
+                         (if (and gsym (string= name gsym) ld-reg (eql (funcall ld-reg cpu) n))
                              (funcall ld-val cpu)
                              (funcall (state-access isa (intern name :keyword)) cpu n)))))
               (dolist (sp spans)
                 (dotimes (i (cdr sp)) (write-byte-at (+ (car sp) i) (rnd 8))))
-              (dolist (r regs) (unless (eql (car r) zero) (funcall (nth-value 1 (state-access isa gname)) cpu (car r) (cdr r))))
-              ;; the registers drawn before (a span's address) and after (a plan's read) are the CPU's too
-              (dolist (x state)
-                (when (and (string= (caar x) (symbol-name gname)) (not (assoc (cdar x) regs)))
-                  (funcall (nth-value 1 (state-access isa gname)) cpu (cdar x) (cdr x))))
+              (when gpr-set
+                (dolist (r regs) (unless (eql (car r) zero) (funcall gpr-set cpu (car r) (cdr r))))
+                (dolist (x state) (when (and (string= (caar x) gsym) (not (assoc (cdar x) regs))) (funcall gpr-set cpu (cdar x) (cdr x)))))
               (setf (car cpu-cell) cpu)
               (dolist (x sl) (funcall (nth-value 1 (state-access isa (car x))) cpu 0 (cdr x)))
               (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu (cdar x) (cdr x)))
@@ -674,12 +669,9 @@
                     (let ((b (read-byte-at (+ (car sp) i))))
                       (when mem-slot-fn
                         (setf (aref (funcall mem-slot-fn cpu-call) (ldb (byte addr-bits 0) (+ (car sp) i))) b)))))
-                (dolist (r regs)
-                  (unless (eql (car r) zero)
-                    (funcall (nth-value 1 (state-access isa gname)) cpu-call (car r) (cdr r))))
-                (dolist (x state)
-                  (when (and (string= (caar x) (symbol-name gname)) (not (assoc (cdar x) regs)))
-                    (funcall (nth-value 1 (state-access isa gname)) cpu-call (cdar x) (cdr x))))
+                (when gpr-set
+                  (dolist (r regs) (unless (eql (car r) zero) (funcall gpr-set cpu-call (car r) (cdr r))))
+                  (dolist (x state) (when (and (string= (caar x) gsym) (not (assoc (cdar x) regs))) (funcall gpr-set cpu-call (cdar x) (cdr x)))))
                 (dolist (x sl) (funcall (nth-value 1 (state-access isa (car x))) cpu-call 0 (cdr x)))
                 (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu-call (cdar x) (cdr x)))
                 (funcall pc-set cpu-call 0 pc))
@@ -816,7 +808,7 @@
                                              (setq good nil))))))))
                                (dolist (e expect)
                                  (unless (assoc (car e) state :test #'equal)
-                                   (if (string= (car (car e)) (symbol-name gname))
+                                   (if (and gsym (string= (car (car e)) gsym))
                                        ;; An implicit GPR (BL writes X30) starts at 0.
                                        (push (cons (car e) 0) state)
                                        (error "~A writes ~A ~D, which the samples do not hold (VERIFY-PLANS's SLOTS, FILES)"
@@ -838,7 +830,7 @@
                                                                          :test (lambda (a b) (string= a (symbol-name b))))))))
                                                t
                                                (if e
-                                               (= (if (string= (car (car x)) (symbol-name gname))
+                                               (= (if (and gsym (string= (car (car x)) gsym))
                                                       (ldb (byte (max 64 gw) 0) (funcall image got))
                                                       got)
                                                   ev)

@@ -514,6 +514,16 @@
       (declare (type u32 dt))
       (if (< dt min-cycles) min-cycles dt))))
 
+(declaim (type u32 *z80-last-ran*)
+         (notinline z80-step-block-dt))
+(defparameter *z80-last-ran* 1 "guest instructions run by the last Z80-STEP-BLOCK-DT")
+
+(defun z80-step-block-dt (cpu budget room &optional (min-cycles 0))
+  "execute one Z80 step (redefined by src/rec/z80.lisp to run a recompiled block) -> elapsed T-states"
+  (declare (type z80 cpu) (type u32 budget room min-cycles) (ignore budget room))
+  (setq *z80-last-ran* 1)
+  (z80-step-dt cpu min-cycles))
+
 (defun z80-report-stop (cpu)
   "log why CPU stopped on a non-zero Z80-EXC"
   (declare (type z80 cpu))

@@ -76,10 +76,10 @@
     ((>= addr #xC000)
      (mem-write 8 (+ +ram+ (logand addr #x1FFF)) v)
      (case addr
-       (#xFFFC (setq *ram-ctrl* v))
-       (#xFFFD (setq *bank0* v))
-       (#xFFFE (setq *bank1* v))
-       (#xFFFF (setq *bank2* v)))))
+       (#xFFFC (setq *ram-ctrl* v) (isa.z80::z80-rec-invalidate))
+       (#xFFFD (setq *bank0* v) (isa.z80::z80-rec-invalidate))
+       (#xFFFE (setq *bank1* v) (isa.z80::z80-rec-invalidate))
+       (#xFFFF (setq *bank2* v) (isa.z80::z80-rec-invalidate)))))
   nil)
 
 (defun sms-update-irq ()
@@ -130,3 +130,15 @@
            (vdp-write-data v)))
       (t nil)))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (let ((a (logand addr #xFFFF)))
+    (declare (type u16 a))
+    (and (> *cart-size* 0)
+         (or (< a #x8000)
+             (and (< a #xC000) (not (logbitp 3 *ram-ctrl*)))))))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (sms-read8 (logand addr #xFFFF)))

@@ -48,3 +48,15 @@
 (defun isa.z80::z80-io-write8 (port v)
   (declare (type u32 port) (type u8 v) (ignore port v))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (and (> *zrom-size* 0) (< (logand addr #xFFFF) #x4000)))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (let ((a (logand addr #x3FFF)))
+    (declare (type u16 a))
+    (if (> *zrom-size* 0)
+        (mem-read 8 (+ +zrom+ (mod a *zrom-size*)))
+        #xFF)))

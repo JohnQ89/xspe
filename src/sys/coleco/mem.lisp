@@ -130,3 +130,13 @@
       ((= grp #xE0) (sn-write v))
       (t nil)))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (let ((a (logand addr #xFFFF)))
+    (declare (type u16 a))
+    (or (< a #x2000) (and (>= a #x8000) (> *cart-size* 0)))))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (coleco-peek8 (logand addr #xFFFF)))

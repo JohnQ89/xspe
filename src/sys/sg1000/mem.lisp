@@ -111,3 +111,11 @@
        (ppi-write (logand p 3) v))
       (t nil)))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (and (> *cart-size* 0) (< (logand addr #xFFFF) #xC000)))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (sg1000-read8 (logand addr #xFFFF)))

@@ -258,6 +258,26 @@ if(XSPE_MACHINE STREQUAL "ps1" AND XSPE_HAVE_I486)
     set_tests_properties(rec_r3000a_i386 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r3000a_i386 OPTS --workers ${xspe_rec_workers})
 endif()
+# The Z80 recompiled onto x86-64 (zero-file z80x86 auto-pair, src/rec/z80.lisp) against its interpreter:
+# all 131 single-byte 4 T-state opcodes, mixed native/fallback blocks, prefix-exit cuts, and cache invalidation
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(rec_z80_x86_lisp ${XSPE_CORE} ${XSPE_Z80} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_Z80X86})
+    foreach(f package regmap)
+        list(APPEND rec_z80_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_z80_x86_lisp "${rec_auto_gen}" z80 x86)
+    foreach(f hosts emit emitx86 vec space gen genx86 block guest z80)
+        list(APPEND rec_z80_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_z80_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_z80_x86.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_z80_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/z80diff.lisp" -DNAME=rec_z80_x86
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_z80_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_z80_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_z80_x86 OPTS --workers ${xspe_rec_workers})
+endif()
 # The Mega Drive's 68000 recompiled onto x86-64 (src/rec/m68kx86m.lisp, m68kx86.lisp, md.lisp) against its
 # interpreter on the Mega Drive machine itself (src/sys/md), in an MD build on an x86-64 host: random programs
 # and Work RAM self-modifying code run with *REC-ENABLED* 0 and 1 must end in the exact same state and cycle

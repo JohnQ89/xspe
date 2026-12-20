@@ -90,3 +90,15 @@
     (setq *irq-vec* v)
     (setf (z80-ivec *cpu*) v))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (and (> *prom-size* 0) (< (logand addr #x7FFF) #x4000)))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (let ((a (logand addr #x3FFF)))
+    (declare (type u16 a))
+    (if (> *prom-size* 0)
+        (mem-read 8 (+ +prom+ (mod a *prom-size*)))
+        #xFF)))

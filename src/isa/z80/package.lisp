@@ -12,5 +12,7 @@
     #:z80-cycles #:z80-exc #:z80-refused
     ;; the bus interface (bus.lisp), defined again by the machine
     #:z80-bus-read8 #:z80-bus-write8 #:z80-io-read8 #:z80-io-write8
-    ;; the guest role (exec.lisp)
+    #:z80-rec-code-p #:z80-rec-peek8 #:z80-rec-invalidate
+    ;; the guest role (exec.lisp, ops.lisp)
+    #:*z80-last-ran* #:z80-step-block-dt #:z80-decode
     #:z80-reset #:z80-step #:z80-run #:z80-step-dt #:z80-report-stop #:z80-step-or-fault))

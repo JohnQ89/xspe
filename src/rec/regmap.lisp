@@ -375,15 +375,16 @@
 
   (defun regmap-guest-gpr-bits (state &optional isa)
     "the width of the GPR file (DEFREGS :role :gpr) of the guest state STATE (under ISA when its width
-     depends on the model), nil when STATE is nil"
+     depends on the model), 0 when STATE has no :gpr file, nil when STATE is nil"
     (and state
          (let ((g (find :gpr (find-regs state) :key #'rf-role)))
-           (unless g (error "~S declares no register file of role :gpr (DEFREGS)" state))
-           (let ((w (rf-width g)))
-             (if (integerp w)
-                 w
-                 (let ((core::*isa-context* (or isa state)))
-                   (core::static-value w nil)))))))
+           (if g
+               (let ((w (rf-width g)))
+                 (if (integerp w)
+                     w
+                     (let ((core::*isa-context* (or isa state)))
+                       (core::static-value w nil))))
+               0))))
 
   (defun guest-regmap (guest)
     (or (cdr (assoc guest *rec-regmaps*)) (error "no register map for the guest ~S (define-regmap)" guest)))
@@ -407,9 +408,8 @@
      bits) and its map's aliases"
     (let* ((state (or (cdr (assoc guest *rec-guest-states*))
                       (error "the guest ~S has no :state (define-regmap)" guest)))
-           (gpr (or (find :gpr (find-regs state) :key #'rf-role)
-                    (error "~S declares no register file of role :gpr (DEFREGS)" state)))
-           (width (rf-width gpr))
+           (gpr (find :gpr (find-regs state) :key #'rf-role))
+           (width (if gpr (rf-width gpr) 8))
            (fpr (regs-file state 'fpr nil))
            (c (find-control state))
            (aw (getf c :addr-width))
@@ -418,18 +418,18 @@
            (mgprs (second (assoc :gprs map)))
            (mheld (second (assoc :held map)))
            (mbits (second (assoc :gpr-bits map)))
-           (gprs (cond (mgprs) ((<= width 64) (rf-count gpr)) (t 0))))
+           (gprs (cond ((null gpr) 0) (mgprs) ((<= width 64) (rf-count gpr)) (t 0))))
       (unless (integerp width) (error "~S's GPR file has a width of the model's (~S): not yet" state width))
       (when (and mheld (not (and (integerp mheld) (<= 0 mheld gprs))))
         (error "the map of ~S gives :held ~S: host registers hold at most its ~D GPRs" guest mheld gprs))
       (list :state state
             :gprs gprs
-            :gpr-count (rf-count gpr)
+            :gpr-count (if gpr (rf-count gpr) 0)
             :gpr-slot-bytes (floor width 8)
             :held (or mheld gprs)
-            :vgprs (if (= (or mbits width) 128) (rf-count gpr) 0)
+            :vgprs (if (and gpr (= (or mbits width) 128)) (rf-count gpr) 0)
             :gpr-bytes (floor (or mbits width) 8)
-            :gpr-slot (state-slot state (rf-slot gpr))
+            :gpr-slot (and gpr (state-slot state (rf-slot gpr)))
             :fpr-slot (and fpr (state-slot state (rf-slot fpr)))
             :pc-slot (state-slot state (car (getf c :pc)))
             :npc-slot (state-slot state (car (getf c :npc)))
@@ -620,13 +620,12 @@
 
   (defun rec-derived-keys (isa state &optional host)
     "derived regmap :keys for GUEST from ISA, STATE, and HOST layer declarations"
-    (let* ((gpr (or (find :gpr (find-regs state) :key #'rf-role)
-                    (error "~S declares no register file of role :gpr (DEFREGS)" state)))
-           (bits (regmap-guest-gpr-bits state isa))
+    (let* ((gpr (find :gpr (find-regs state) :key #'rf-role))
+           (bits (if gpr (regmap-guest-gpr-bits state isa) 0))
            (hbits (or (and host (host-layer host :word-bits)) 64))
-           (split (and (<= bits 64) (> bits hbits)))
-           (eff-bits (if split hbits bits))
-           (eff-gprs (if split (* (rf-count gpr) (floor bits hbits)) (rf-count gpr)))
+           (split (and gpr (<= bits 64) (> bits hbits)))
+           (eff-bits (cond ((null gpr) 8) (split hbits) (t bits)))
+           (eff-gprs (cond ((null gpr) 0) (split (* (rf-count gpr) (floor bits hbits))) (t (rf-count gpr))))
            (ctrl (find-control state))
            (aw (getf ctrl :addr-width 64))
            (pc-bits (cond ((<= aw 8) 8) ((<= aw 16) 16) ((<= aw 32) 32) (t 64)))
@@ -653,7 +652,7 @@
     (let* ((hkey (rec-host-by-tag host))
            (gpr (find :gpr (find-regs state) :key #'rf-role))
            (bits (regmap-guest-gpr-bits state isa))
-           (use-alias (if (eq gpr-alias :auto) (not (> bits 64)) gpr-alias))
+           (use-alias (if (eq gpr-alias :auto) (and gpr (not (> bits 64))) gpr-alias))
            (use-stack (if (eq stack-host :auto) (regmap-stack-host hkey) (and stack-host (regmap-stack-host hkey))))
            (dkeys (or keys (rec-derived-keys isa state hkey)))
            (table (regmap-derive hkey :gpr-alias use-alias
@@ -662,7 +661,7 @@
                                       :wide-vectors (host-wide-vectors-p hkey)
                                       :pins pins
                                       :keys dkeys)))
-      `(define-regmap ,(or key dkey) ,table :state ,(and (integerp (rf-width gpr)) state)))))
+      `(define-regmap ,(or key dkey) ,table :state ,(if gpr (and (integerp (rf-width gpr)) state) state)))))
 
 (defmacro define-regmap-tables ()
   (let ((scratch (regmap-numbers :scratch)))

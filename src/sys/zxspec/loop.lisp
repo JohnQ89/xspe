@@ -54,11 +54,19 @@
   nil)
 
 (defun zx-step (cpu)
-  "execute one Z80 instruction and advance ULA audio, IRQ pulse and PAL scanlines"
+  "execute one Z80 instruction (or a recompiled block) and advance ULA audio, IRQ pulse and PAL scanlines"
   (declare (type z80 cpu))
-  (let ((dt (z80-step-dt cpu)))
-    (declare (type u32 dt))
-    (setq *insns* (wrap 64 (+ *insns* 1))
+  (let* ((lbudget (if (> +cycles-per-line+ *line-cycles*) (- +cycles-per-line+ *line-cycles*) 0))
+         (budget (if (and (> *int-rem* 0) (< *int-rem* lbudget)) *int-rem* lbudget))
+         (room (cond ((= *insn-limit* 0) 0)
+                     ((> *insn-limit* *insns*)
+                      (let ((left (- *insn-limit* *insns*)))
+                        (declare (type u64 left))
+                        (if (> left 64) 64 (wrap 32 left))))
+                     (t 1)))
+         (dt (z80-step-block-dt cpu budget room)))
+    (declare (type u32 lbudget budget room dt))
+    (setq *insns* (wrap 64 (+ *insns* *z80-last-ran*))
           *cycles* (wrap 64 (+ *cycles* dt))
           *line-cycles* (wrap 16 (+ *line-cycles* dt)))
     (when (> *int-rem* 0)

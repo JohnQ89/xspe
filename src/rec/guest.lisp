@@ -140,9 +140,9 @@
      guest with words, including 16-bit sub-ISAs, and for instructions of varying size such as the 68000's,
      whose decoder takes their first two 16-bit words), u64 for 8 (the C bitcode's)"
     (case ib
-      ((2 4 :variable) 'u32)
+      ((1 2 4 :variable) 'u32)
       (8 'u64)
-      (t (error "the recompiler takes instruction words of 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
+      (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib))))
 
   (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
@@ -447,7 +447,7 @@
                      *rec-vgprs* ,(getf c :vgprs)
                      *rec-gpr-bytes* ,(getf c :gpr-bytes)
                      *rec-gpr-stride* ,(getf c :gpr-slot-bytes)
-                     *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
+                     *rec-gpr-base* ,(if (getf c :gpr-slot) `(slot-offset ,state ,(getf c :gpr-slot)) 0)
                      *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
                      *rec-spill-base* ,(if (> (rec-spill-slots state) 0) `(slot-offset ,state ,(rec-spill-slot state)) 0)
                      *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))

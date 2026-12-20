@@ -100,3 +100,11 @@
           *ula-mic* (if (logbitp 3 v) 1 0)
           *ula-ear* (if (logbitp 4 v) 1 0)))
   nil)
+
+(defun isa.z80::z80-rec-code-p (addr)
+  (declare (type u32 addr))
+  (< (logand addr #xFFFF) #x4000))
+
+(defun isa.z80::z80-rec-peek8 (addr)
+  (declare (type u32 addr))
+  (zx-peek8 (logand addr #xFFFF)))
