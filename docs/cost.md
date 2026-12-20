@@ -6,6 +6,7 @@
 * [The generic models](#the-generic-models)
 * [The build CPU](#the-build-cpu)
 * [Where the numbers come from](#where-the-numbers-come-from)
+* [Measuring your host (one command)](#measuring-your-host-one-command)
 * [The interface](#the-interface)
 * [Coverage (x86v4, generic GPU; printed by the tests `x86_cost` and `spirv_cost`)](#coverage-x86v4-generic-gpu-printed-by-the-tests-x86_cost-and-spirv_cost)
 * [Known gaps (ucas data as it is)](#known-gaps-ucas-data-as-it-is)
@@ -421,6 +422,33 @@ Regenerate with
 (it writes `src/isa/x86/cost`, `src/isa/spirv/cost` and `src/core/cost`).
 In that mode the test `cost_regen` requires the committed files to match a
 fresh run.
+
+## Measuring your host (one command)
+
+To measure all missing cost rows for your machine in one command (thread pool
+costs via `tools/ctil/tests/poolbench.c`, `N` shuffled `tools/vkcost` runs +
+`aggregate.py` + `fit.py`, POSIX platform thread/wait costs via
+`tests/hostisa/platprobe.c`, and `tools/isameas` when your CPU model is not yet
+committed), run:
+
+```sh
+python3 tools/measure-host.py --out measure-host-out
+```
+
+Preview the detected host, planned steps, and exact commands without running
+any measurements using `--dry-run`, or select specific steps with `--only` /
+`--skip`:
+
+```sh
+python3 tools/measure-host.py --dry-run
+python3 tools/measure-host.py --only pool,platform --out /tmp/host-cost
+python3 tools/measure-host.py --only vkcost --seeds 5 --device 0000:0c:00.0
+```
+
+When finished, `measure-host-out/SUMMARY.md` collects every ready-to-paste
+S-expression row (`src/core/cost/pool.lisp`, `src/hostisa/platform/`), the
+suggested `tools/vkcost/results/.../reference` folder path, and the exact
+`cost_gen` regeneration and verification commands.
 
 ## The interface
 

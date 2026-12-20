@@ -1990,6 +1990,8 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ci_check_ctil_cache COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-ctil-cache.py)
     # pull request sign-off contract checker (tools/ci/check-pr-contract.py, .github/PULL_REQUEST_TEMPLATE.md)
     add_test(NAME ci_check_pr_contract COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-pr-contract.py)
+    # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
+    add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
     # tools/vkcost's scripts: aggregate.py joins runs of one case set, device and driver and refuses the rest;
     # fit.py and summarize.py take a partial run
     add_test(NAME vkcost_scripts COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/vkcost/test_scripts.py)
