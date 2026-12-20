@@ -15,10 +15,14 @@
 
 (in-package :lib)
 
-(declaim (type u32 *dhw-fails* *dhw-bp* *dhw-ep*))
+(declaim (type u32 *dhw-fails* *dhw-bp* *dhw-ep*)
+         (type (simple-array u32 (21)) *dhw-xxh-lens*))
 (defparameter *dhw-fails* 0)
 (defparameter *dhw-bp* 0)
 (defparameter *dhw-ep* 0)
+(defparameter *dhw-xxh-lens*
+  (make-array 21 :element-type 'u32
+                 :initial-contents '(0 1 3 4 7 8 15 31 32 33 63 64 65 95 96 127 128 255 257 1024 65537)))
 
 (defun dhw-emit-b (blk b)
   (declare (type u32 blk b))
@@ -135,6 +139,37 @@
         (setq ok 0)))
     ok))
 
+(defun dhw-xxh64-ref (ea n)
+  "Independent pure-Lisp flat-memory XXH64 (seed 0) reference for verifying native XXH64."
+  (declare (type u32 ea n))
+  (let ((h 0) (p ea) (end (wrap 32 (+ ea n))))
+    (declare (type u64 h) (type u32 p end))
+    (if (>= n 32)
+        (let ((v1 (wrap 64 (+ xxh-p1 xxh-p2))) (v2 xxh-p2) (v3 0) (v4 (wrap 64 (- 0 xxh-p1))))
+          (declare (type u64 v1 v2 v3 v4))
+          (loop while (<= (wrap 32 (+ p 32)) end) do
+            (setq v1 (xxh-round v1 (mem-read 64 p :le))
+                  v2 (xxh-round v2 (mem-read 64 (wrap 32 (+ p 8)) :le))
+                  v3 (xxh-round v3 (mem-read 64 (wrap 32 (+ p 16)) :le))
+                  v4 (xxh-round v4 (mem-read 64 (wrap 32 (+ p 24)) :le))
+                  p (wrap 32 (+ p 32))))
+          (setq h (wrap 64 (+ (rotl64 v1 1) (rotl64 v2 7) (rotl64 v3 12) (rotl64 v4 18))))
+          (setq h (xxh-merge h v1) h (xxh-merge h v2) h (xxh-merge h v3) h (xxh-merge h v4)))
+        (setq h xxh-p5))
+    (setq h (wrap 64 (+ h (the u64 n))))
+    (loop while (<= (wrap 32 (+ p 8)) end) do
+      (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (xxh-round 0 (mem-read 64 p :le))) 27) xxh-p1)) xxh-p4))
+            p (wrap 32 (+ p 8))))
+    (when (<= (wrap 32 (+ p 4)) end)
+      (setq h (wrap 64 (+ (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (the u64 (mem-read 32 p :le)) xxh-p1))) 23) xxh-p2)) xxh-p3))
+            p (wrap 32 (+ p 4))))
+    (loop while (< p end) do
+      (setq h (wrap 64 (* (rotl64 (logxor h (wrap 64 (* (the u64 (mem-read 8 p)) xxh-p5))) 11) xxh-p1))
+            p (wrap 32 (+ p 1))))
+    (setq h (wrap 64 (* (logxor h (ash h -33)) xxh-p2)))
+    (setq h (wrap 64 (* (logxor h (ash h -29)) xxh-p3)))
+    (logxor h (ash h -32))))
+
 (defun dhw-check-canary (ea n)
   (declare (type u32 ea n))
   (let ((ok 1))
@@ -152,15 +187,18 @@
         (zbuf (stage-alloc #x120000)))
     (declare (type u32 blk exp out zbuf))
 
-    ;; 1. Native SIMD LZ4 & Inflate kernels active check
+    ;; 1. Native SIMD LZ4, Inflate & Zstd kernels active check
     (let ((ok (if (and (> *decomp-hw-kind* 0)
                        (> *decomp-lz4-hw-len* 0)
-                       (> *decomp-inf-hw-len* 0))
+                       (> *decomp-inf-hw-len* 0)
+                       (> *decomp-xxh64-hw-len* 0)
+                       (> *decomp-zst-huf4x-hw-len* 0)
+                       (> *decomp-zst-seq-hw-len* 0))
                   1 0)))
       (declare (type u32 ok))
       (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
-      (host-write-string (if (= ok 1) "Native SIMD LZ4 & Inflate kernels active: ok"
-                             "Native SIMD LZ4 & Inflate kernels active: FAIL"))
+      (host-write-string (if (= ok 1) "Native SIMD LZ4, Inflate & Zstd kernels active: ok"
+                             "Native SIMD LZ4, Inflate & Zstd kernels active: FAIL"))
       (host-newline))
 
     ;; 2. LZ4 exhaustive offsets 1..64 x varying lengths + long literals (>300B) + long matches (>300B)
@@ -313,13 +351,156 @@
                              "Multi-MiB (1 MiB) zlib round-trip + canary: FAIL"))
       (host-newline))
 
-    ;; 7. Dynamic capability probe sanity
+    ;; 7. Native XXH64 across boundary lengths 0..65537 & unaligned offsets vs SW reference
+    (let ((ok 1))
+      (declare (type u32 ok))
+      (dotimes (i 65545)
+        (mem-write 8 (wrap 32 (+ exp i)) (logand (wrap 32 (+ (* i 131) 17)) #xFF)))
+      (dotimes (li 21)
+        (let ((len (aref *dhw-xxh-lens* li)))
+          (declare (type u32 len))
+          (dotimes (mis 4)
+            (let* ((ea (wrap 32 (+ exp mis)))
+                   (hw (xxh64 ea len))
+                   (sw (dhw-xxh64-ref ea len)))
+              (declare (type u32 ea) (type u64 hw sw))
+              (when (/= hw sw) (setq ok 0))))))
+      (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
+      (host-write-string (if (= ok 1) "Native XXH64 lengths 0..65537 + unaligned vs SW: ok"
+                             "Native XXH64 lengths 0..65537 + unaligned vs SW: FAIL"))
+      (host-newline))
+
+    ;; 8. Native Zstd 4-stream Huffman + FSE sequence decode + exact/padded canary + corrupt refusals
+    (let ((ok 1))
+      (declare (type u32 ok))
+      ;; Build a valid RFC 8878 Zstd frame with content checksum:
+      ;;   Header: magic FD2FB528, FHD=0x24 (single=1, checksum=1, fcs=1B -> 0xE6=230 bytes)
+      ;;   Compressed block (last=1, type=2):
+      ;;     - Compressed 4-stream Huffman literals: 16 direct 4-bit weights (all 1 -> 4-bit uniform codes)
+      ;;       Wait: 16 symbols with w=1 => sum=16, maxb=4, 15 explicit weights + 1 implicit = 16!
+      ;;       4 streams x 16 bytes each = 64 literals (16 bytes per stream -> exercises zs_huf4x!)
+      ;;     - Sequences: count=10, modes=0x54 (LL=RLE 4, OF=RLE 2, ML=RLE 16 -> 10 seqs x 23B = 230B!)
+      ;;       Wait: RLE LL=4 (4 lits), OF=2 (2 extra bits -> off 1..4), ML=16 (19B match).
+      ;;       10 seqs x 4 lits = 40 lits + 24 trailing lits = 64 lits -> total output = 230 + 24 = 254 bytes!
+      (let ((total-out 318))
+        (declare (type u32 total-out))
+        (setq *dhw-bp* 0)
+        ;; Frame magic + FHD (#x64: single=1, checksum=1, FCS=2B -> 318 - 256 = 62)
+        (dhw-emit-b zbuf #x28) (dhw-emit-b zbuf #xB5) (dhw-emit-b zbuf #x2F) (dhw-emit-b zbuf #xFD)
+        (dhw-emit-b zbuf #x64) (dhw-emit-b zbuf 62) (dhw-emit-b zbuf 0)
+        ;; Reserve 3B block header at zbuf+7
+        (let ((bh-at *dhw-bp*))
+          (declare (type u32 bh-at))
+          (dhw-emit-b zbuf 0) (dhw-emit-b zbuf 0) (dhw-emit-b zbuf 0)
+          (let ((body-start *dhw-bp*))
+            (declare (type u32 body-start))
+            ;; Literals header: type=2 (comp), form=1 (4 streams, regen=128, comp=83)
+            (let ((lh (logior 2 (ash 1 2) (ash 128 4) (ash 83 14))))
+              (declare (type u32 lh))
+              (dhw-emit-b zbuf (logand lh #xFF))
+              (dhw-emit-b zbuf (logand (ash lh -8) #xFF))
+              (dhw-emit-b zbuf (logand (ash lh -16) #xFF)))
+            ;; Direct Huffman weights: h = 127 + 15 = 142, 15 weights of 1 (8 bytes)
+            (dhw-emit-b zbuf 142) (dotimes (i 7) (dhw-emit-b zbuf #x11)) (dhw-emit-b zbuf #x10)
+            ;; 4-stream jump table: s1=17, s2=17, s3=17 (s4=17)
+            (dotimes (i 3) (dhw-emit-b zbuf 17) (dhw-emit-b zbuf 0))
+            ;; 4 streams x 17 bytes (16 data bytes + #x01 marker)
+            (dotimes (k 4)
+              (dotimes (j 16) (dhw-emit-b zbuf (logand (wrap 32 (+ (* k 29) (* j 17) 3)) #xFF)))
+              (dhw-emit-b zbuf #x01))
+            ;; Sequences section: count=10, modes=#x54 (LL=RLE 4, OF=RLE 2, ML=RLE 16), 20-bit stream
+            (dhw-emit-b zbuf 10) (dhw-emit-b zbuf #x54)
+            (dhw-emit-b zbuf 4) (dhw-emit-b zbuf 2) (dhw-emit-b zbuf 16)
+            (dhw-emit-b zbuf #xE4) (dhw-emit-b zbuf #xE4) (dhw-emit-b zbuf #x1B)
+            ;; Patch 3-byte block header: last=1, type=2, size=(*dhw-bp* - body-start)
+            (let* ((bsz (wrap 32 (- *dhw-bp* body-start)))
+                   (bh (logior 1 (ash 2 1) (ash bsz 3))))
+              (declare (type u32 bsz bh))
+              (mem-write 8 (wrap 32 (+ zbuf bh-at)) (logand bh #xFF))
+              (mem-write 8 (wrap 32 (+ zbuf bh-at 1)) (logand (ash bh -8) #xFF))
+              (mem-write 8 (wrap 32 (+ zbuf bh-at 2)) (logand (ash bh -16) #xFF))))
+          ;; Independently build the exact 318 expected output bytes in EXP:
+          ;;   4 Huffman streams x 16 bytes (each byte = 2 nibbles MSB-first from byte 15 down to byte 0 -> 32 symbols/stream)
+          ;;   10 sequences of (ll=4, ml=19, off from 2-bit pairs of 20-bit stream [#xE4, #xE4, #x1B]:
+          ;;     top-down pairs: byte2 low 4b = 10_11 -> 2,3 -> off=3,4; byte1 #xE4 = 11_10_01_00 -> off=4,3,2,1; byte0 #xE4 -> off=4,3,2,1)
+          ;;   plus 88 trailing literals!
+          (let ((lbuf (wrap 32 (+ exp 1024))) (ep 0) (lp 0))
+            (declare (type u32 lbuf ep lp))
+            (dotimes (k 4)
+              (dotimes (j 16)
+                (let* ((src-b (logand (wrap 32 (+ (* k 29) (* (- 15 j) 17) 3)) #xFF))
+                       (hi (ash src-b -4))
+                       (lo (logand src-b 15)))
+                  (declare (type u32 src-b hi lo))
+                  (mem-write 8 (wrap 32 (+ lbuf (* k 32) (* j 2))) hi)
+                  (mem-write 8 (wrap 32 (+ lbuf (* k 32) (* j 2) 1)) lo))))
+            ;; Sequence offsets for k=0..9: 3, 4, 4, 3, 2, 1, 4, 3, 2, 1
+            (dotimes (s 10)
+              (let ((off (case s ((0 3 7) 3) ((1 2 6) 4) ((4 8) 2) (t 1))))
+                (declare (type u32 off))
+                (dotimes (j 4)
+                  (mem-write 8 (wrap 32 (+ exp ep)) (mem-read 8 (wrap 32 (+ lbuf lp))))
+                  (setq ep (wrap 32 (+ ep 1)) lp (wrap 32 (+ lp 1))))
+                (dotimes (j 19)
+                  (mem-write 8 (wrap 32 (+ exp ep)) (mem-read 8 (wrap 32 (+ exp (- ep off)))))
+                  (setq ep (wrap 32 (+ ep 1))))))
+            (loop while (< lp 128) do
+              (mem-write 8 (wrap 32 (+ exp ep)) (mem-read 8 (wrap 32 (+ lbuf lp))))
+              (setq ep (wrap 32 (+ ep 1)) lp (wrap 32 (+ lp 1))))
+            (let ((chk (wrap 32 (dhw-xxh64-ref exp total-out))))
+              (declare (type u32 chk))
+              ;; Append 4-byte XXH64 low-32 LE checksum
+              (dhw-emit-b zbuf (logand chk #xFF))
+              (dhw-emit-b zbuf (logand (ash chk -8) #xFF))
+              (dhw-emit-b zbuf (logand (ash chk -16) #xFF))
+              (dhw-emit-b zbuf (logand (ash chk -24) #xFF))
+              (let ((flen *dhw-bp*))
+                (declare (type u32 flen))
+                ;; Exact-capacity decode + untouched canary
+                (dhw-fill-canary out (wrap 32 (+ total-out 64)))
+                (let ((g1 (zstd-frame zbuf flen out total-out)))
+                  (declare (type s32 g1))
+                  (when (or (/= g1 (the s32 total-out))
+                            (= (dhw-check-eq out exp total-out) 0)
+                            (= (dhw-check-canary (wrap 32 (+ out total-out)) 64) 0))
+                    (setq ok 0)))
+                ;; Padded-capacity decode + untouched canary
+                (dhw-fill-canary out (wrap 32 (+ total-out 64)))
+                (let ((g2 (zstd-frame zbuf flen out (wrap 32 (+ total-out 48)))))
+                  (declare (type s32 g2))
+                  (when (or (/= g2 (the s32 total-out))
+                            (= (dhw-check-eq out exp total-out) 0)
+                            (= (dhw-check-canary (wrap 32 (+ out total-out)) 64) 0))
+                    (setq ok 0)))
+                ;; Corrupt refusal 1: output 1 byte too small
+                (when (>= (zstd-frame zbuf flen out (wrap 32 (- total-out 1))) 0) (setq ok 0))
+                ;; Corrupt refusal 2: bad XXH64 checksum
+                (mem-write 8 (wrap 32 (+ zbuf (- flen 1)))
+                           (logxor (mem-read 8 (wrap 32 (+ zbuf (- flen 1)))) 1))
+                (when (/= (zstd-frame zbuf flen out total-out) zstd-e-check) (setq ok 0))
+                ;; Restore checksum; corrupt refusal 3: out-of-range RLE LL symbol (>35)
+                (mem-write 8 (wrap 32 (+ zbuf (- flen 1)))
+                           (logxor (mem-read 8 (wrap 32 (+ zbuf (- flen 1)))) 1))
+                (mem-write 8 (wrap 32 (+ zbuf (- flen 10))) 40)
+                (when (/= (zstd-frame zbuf flen out total-out) zstd-e-format) (setq ok 0)))))))
+      (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
+      (host-write-string (if (= ok 1) "Zstd 4-stream Huffman + FSE seq + XXH64 + canary + refusals: ok"
+                             "Zstd 4-stream Huffman + FSE seq + XXH64 + canary + refusals: FAIL"))
+      (host-newline))
+
+    ;; 9. Dynamic capability probe sanity
     (let ((caps (decomp-hw-probe-caps)) (ok 1))
       (declare (type u32 caps ok))
       (when (= (logand caps *decomp-lz4-hw-req*) *decomp-lz4-hw-req*)
         (when (= (decomp-hw-gate-ok *decomp-lz4-hw-req*) 0) (setq ok 0)))
       (when (= (logand caps *decomp-inf-hw-req*) *decomp-inf-hw-req*)
         (when (= (decomp-hw-gate-ok *decomp-inf-hw-req*) 0) (setq ok 0)))
+      (when (= (logand caps *decomp-xxh64-hw-req*) *decomp-xxh64-hw-req*)
+        (when (= (decomp-hw-gate-ok *decomp-xxh64-hw-req*) 0) (setq ok 0)))
+      (when (= (logand caps *decomp-zst-huf4x-hw-req*) *decomp-zst-huf4x-hw-req*)
+        (when (= (decomp-hw-gate-ok *decomp-zst-huf4x-hw-req*) 0) (setq ok 0)))
+      (when (= (logand caps *decomp-zst-seq-hw-req*) *decomp-zst-seq-hw-req*)
+        (when (= (decomp-hw-gate-ok *decomp-zst-seq-hw-req*) 0) (setq ok 0)))
       (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
       (host-write-string (if (= ok 1) "Dynamic capability probe: ok"
                              "Dynamic capability probe: FAIL"))

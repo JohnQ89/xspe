@@ -13,7 +13,9 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         else()
             set(_decomphw_isa ${XSPE_X86})
         endif()
-        set(_decomphw_in ${XSPE_CORE} ${_decomphw_isa} ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp)
+        set(_decomphw_in ${XSPE_CORE} ${_decomphw_isa}
+            ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp
+            ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp)
     else()
         set(_decomphw_isa ${XSPE_A64})
         if(NOT "${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp" IN_LIST _decomphw_isa
@@ -21,7 +23,9 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
                 AND NOT "${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp" IN_LIST _decomphw_isa)
             list(APPEND _decomphw_isa ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp)
         endif()
-        set(_decomphw_in ${XSPE_CORE} ${_decomphw_isa} ${PROJECT_SOURCE_DIR}/src/isa/a64/decomphw.lisp)
+        set(_decomphw_in ${XSPE_CORE} ${_decomphw_isa}
+            ${PROJECT_SOURCE_DIR}/src/isa/a64/decomphw.lisp
+            ${PROJECT_SOURCE_DIR}/src/isa/a64/zstdhw.lisp)
     endif()
     add_custom_command(OUTPUT ${XSPE_DECOMPHW_PLANS}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${_decomphw_in}"

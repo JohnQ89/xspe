@@ -978,7 +978,8 @@ xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78
     ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/decomphw.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/a64/zstdhw.lisp
     ${xspe_tests}/core/decomphw.lisp)
 # native SHA-256 and SHA-1 kernels emitted from core:sha256-block-plan / sha1-block-plan
 # (src/core/crypto/shaplan.lisp + src/isa/{x86,a64}/shahw.lisp): x86-64 bytes decoded end-to-end by
