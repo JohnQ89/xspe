@@ -33,6 +33,7 @@ results being apart already.
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 1 | 2026-12-05 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v1` | `reference`, `cold` | `navi22` |
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 2 | 2026-12-05 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v2` | `dispatch-barrier` | |
 | amd | RDNA2 | RAPHAEL_MENDOCINO | AMD Radeon 610M (Ryzen 9 9950X3D) | 1002:13c0:c9 | 2 | 2026-12-11 | radv Mesa 26.3.1 | `amd/rdna2/raphael_mendocino/13c0-c9/radv/v2` | `reference` | `raphael` |
+| amd | RDNA3 | NAVI32 | AMD Radeon RX 7800 XT | 1002:747e:c8 | 2 | 2026-12-20 | radv Mesa 26.3.1 | `amd/rdna3/navi32/747e-c8/radv/v2` | `reference` | `navi32` |
 | amd | RDNA4 | GFX1201 | AMD Radeon RX 9070 XT | 1002:7550:c0 | 2 | 2026-12-05 | radv Mesa 26.3.1 | `amd/rdna4/gfx1201/7550-c0/radv/v2` | `reference` | |
 | amd | RDNA4 | GFX1200 | AMD Radeon RX 9060 XT | 1002:7590:c0 | 2 | 2026-12-06 | radv Mesa 26.3.1 | `amd/rdna4/gfx1200/7590-c0/radv/v2` | `reference` | |
 | nvidia | Ada | AD102 | NVIDIA GeForce RTX 4090 | 10de:2684:a1 | 1 | 2026-12-05 | NVIDIA 621.01 | `nvidia/ada/ad102/2684-a1/nvidia/v1` | `reference` | |
