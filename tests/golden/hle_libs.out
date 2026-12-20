@@ -53,6 +53,8 @@ ok rename to no mount
 ok null fd
 ok mkdir
 ok mkdir again
+ok utime existing
+ok utime missing
 ok gcm init
 ok gcm context
 ok gcm config
@@ -69,6 +71,7 @@ ok pad init twice
 ok pad data
 ok pad 1 absent
 ok pad info
+ok pad info v1
 ok press mode on
 ok pad 0: press and sensor modes on, a standard pad's capabilities
 ok press mode off, sensor mode kept

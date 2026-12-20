@@ -37,6 +37,10 @@
 (define-guest-struct cell-pad-data
   (len s32) (button u16 64))
 
+(define-guest-struct cell-pad-info
+  (max-connect u32) (now-connect u32) (system-info u32)
+  (vendor-id u16 127) (product-id u16 127) (status u8 127))
+
 (define-guest-struct cell-pad-info2
   (max-connect u32) (now-connect u32) (system-info u32)
   (port-status u32 7) (port-setting u32 7) (device-capability u32 7) (device-type u32 7))
@@ -161,6 +165,23 @@
                  (pad-read port-no data s)
                  (progn (setf (aref *pad-report* port-no) 0) cell_pad_error_no_device))))))
 
+(defhle "sys_io" "cellPadGetInfo" ((info u32))
+  (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
+        ((= info 0) cell_pad_error_invalid_parameter)
+        (t
+         (let ((now 0))
+           (declare (type (unsigned-byte 32) now))
+           (guest-fill info (guest-sizeof cell-pad-info) 0)
+           (guest-set cell-pad-info max-connect info *pad-max-connect*)
+           (dotimes (p cell_pad_max_port_num)
+             (when (and (< p *pad-max-connect*) (pad-connected p))
+               (setq now (+ now 1))
+               (guest-set cell-pad-info vendor-id info p #x054C)
+               (guest-set cell-pad-info product-id info p #x0268)
+               (guest-set cell-pad-info status info p cell_pad_status_connected)))
+           (guest-set cell-pad-info now-connect info now)
+           cell_ok))))
+
 (defhle "sys_io" "cellPadGetInfo2" ((info u32))
   (cond ((= *pad-max-connect* 0) cell_pad_error_uninitialized)
         ((= info 0) cell_pad_error_invalid_parameter)
@@ -223,4 +244,4 @@
   (pad-info-mode port-no cell_pad_capability_sensor_mode))
 
 (defhle-todo "sys_io"
-  "cellPadGetInfo" "cellPadGetCapabilityInfo" "cellPadGetDataExtra" "cellPadGetRawData")
+  "cellPadGetCapabilityInfo" "cellPadGetDataExtra" "cellPadGetRawData")

@@ -734,10 +734,11 @@
 (defhle "sys_fs" "cellFsStat" ((path u32) (sb u32)) (call-lv2 "sys_fs_stat" cpu path sb))
 (defhle "sys_fs" "cellFsFstat" ((fd u32) (sb u32)) (call-lv2 "sys_fs_fstat" cpu fd sb))
 (defhle "sys_fs" "cellFsMkdir" ((path u32) (mode s32)) (call-lv2 "sys_fs_mkdir" cpu path mode))
+(defhle "sys_fs" "cellFsUtime" ((path u32) (timep u32)) (call-lv2 "sys_fs_utime" cpu path timep))
 
 (defhle-todo "sys_fs"
   "cellFsOpendir" "cellFsReaddir" "cellFsClosedir" "cellFsRename" "cellFsRmdir" "cellFsUnlink"
-  "cellFsTruncate" "cellFsFtruncate" "cellFsUtime" "cellFsChmod"
+  "cellFsTruncate" "cellFsFtruncate" "cellFsChmod"
   "cellFsGetBlockSize" "cellFsFGetBlockSize"
   "cellFsReadWithOffset" "cellFsWriteWithOffset" "cellFsGetDirectoryEntries")
 
