@@ -590,6 +590,98 @@ static int result_there(const char *dir, const char *name)
 	return 1;
 }
 
+static void put_le64(unsigned char *d, uint64_t v)
+{
+	int i;
+	for (i = 0; i < 8; i++)
+		d[i] = (unsigned char)((v >> (i * 8)) & 0xffu);
+}
+
+static uint64_t get_le64(const unsigned char *s)
+{
+	uint64_t v = 0;
+	int i;
+	for (i = 0; i < 8; i++)
+		v |= (uint64_t)s[i] << (i * 8);
+	return v;
+}
+
+static unsigned char *pack_emitted(const char *out, size_t *out_len)
+{
+	int nparts = (int)ctil_opt.emit_parts;
+	int nfiles, i;
+	unsigned char **bufs, *res, *w;
+	size_t *lens, total = 8;
+	char pbuf[4096];
+	if (nparts <= 1)
+		return ctil_read_whole(out, out_len);
+	nfiles = nparts + 1; /* shared header (-1), part 0 (out), parts 1..nparts-1 */
+	bufs = calloc((size_t)nfiles, sizeof *bufs);
+	lens = calloc((size_t)nfiles, sizeof *lens);
+	if (!bufs || !lens)
+		die("--cache %s: no memory to pack %s", rc.dir, out);
+	for (i = 0; i < nfiles; i++) {
+		int part = i - 1;
+		ctil_part_path(out, part, pbuf, sizeof pbuf);
+		bufs[i] = ctil_read_whole(pbuf, &lens[i]);
+		if (!bufs[i])
+			die("--cache %s: cannot read %s back to keep it", rc.dir, pbuf);
+		total += 8 + lens[i];
+	}
+	res = malloc(total);
+	if (!res)
+		die("--cache %s: no memory to pack %s", rc.dir, out);
+	put_le64(res, (uint64_t)nfiles);
+	w = res + 8;
+	for (i = 0; i < nfiles; i++) {
+		put_le64(w, (uint64_t)lens[i]);
+		w += 8;
+		if (lens[i])
+			memcpy(w, bufs[i], lens[i]);
+		w += lens[i];
+		free(bufs[i]);
+	}
+	free(bufs);
+	free(lens);
+	*out_len = total;
+	return res;
+}
+
+static void unpack_emitted(const char *out, const unsigned char *p, size_t n, const char *run_path)
+{
+	int nparts = (int)ctil_opt.emit_parts;
+	if (nparts <= 1) {
+		FILE *f = fopen(out, "wb");
+		if (!f || fwrite(p, 1, n, f) != n || fclose(f) != 0)
+			die("cannot write %s as the run cache's %s has it", out, run_path);
+		return;
+	}
+	{
+		int nfiles = nparts + 1, i;
+		size_t off = 8;
+		char pbuf[4096];
+		if (n < 8 || get_le64(p) != (uint64_t)nfiles)
+			die("the run cache's %s does not match --emit-parts: remove it%s", run_path, "");
+		for (i = 0; i < nfiles; i++) {
+			uint64_t flen;
+			FILE *f;
+			if (off + 8 > n)
+				die("the run cache's %s is truncated: remove it%s", run_path, "");
+			flen = get_le64(p + off);
+			off += 8;
+			if (flen > (uint64_t)(n - off))
+				die("the run cache's %s is truncated: remove it%s", run_path, "");
+			ctil_part_path(out, i - 1, pbuf, sizeof pbuf);
+			f = fopen(pbuf, "wb");
+			if (!f || (flen && fwrite(p + off, 1, (size_t)flen, f) != (size_t)flen) || fclose(f) != 0)
+				die("cannot write %s as the run cache's %s has it", pbuf, run_path);
+			off += (size_t)flen;
+		}
+		if (off != n)
+			die("the run cache's %s has trailing bytes: remove it%s", run_path, "");
+	}
+}
+
 /* the kept result NAME, when the cache still has it, as this run's: 1, else 0 */
 static int take_result(const char *dir, const char *name, const char *mode, const char *out, const char *inputs)
 {
@@ -605,9 +697,7 @@ static int take_result(const char *dir, const char *name, const char *mode, cons
 	if ((no >= 0) != (out != NULL))
 		die("the run cache's %s is not the result of a run of --%s: remove it", path, mode);
 	if (out) {
-		FILE *f = fopen(out, "wb");
-		if (!f || fwrite(p + at, 1, (size_t)no, f) != (size_t)no || fclose(f) != 0)
-			die("cannot write %s as the run cache's %s has it", out, path);
+		unpack_emitted(out, p + at, (size_t)no, path);
 		at += (size_t)no;
 	}
 	write_stream(1, stdout, p + at, ns, "stdout", path);
@@ -958,6 +1048,16 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	 * --independent, --indep-debug, --plan-debug and any option added later); --workers is none, the output is the
 	 * same with any count. The --set values are keyed by the Lisp's reads of them (%SETTING: ctil_note_setting) */
 	add_bytes(&s, ctil_opt.keyed ? ctil_opt.keyed : "", ctil_opt.keyed ? strlen(ctil_opt.keyed) : 0);
+	if (out && ctil_opt.emit_parts > 1) {
+		char sh[4096];
+		const char *base = sh;
+		size_t j;
+		ctil_part_path(out, -1, sh, sizeof sh);
+		for (j = 0; sh[j]; j++)
+			if (sh[j] == '/' || sh[j] == '\\')
+				base = sh + j + 1;
+		add_bytes(&s, base, strlen(base));
+	}
 	rc.loaded = s;
 	ctil_sha_init(&paths);
 	rc.files = malloc((size_t)nfiles * sizeof *rc.files);
@@ -1315,7 +1415,7 @@ void runcache_keep(void)
 		unkept("a file ctil was started with changed while it ran, or was loaded another number of times%s", "");
 		return;
 	}
-	if (rc.out && !(emitted = ctil_read_whole(rc.out, &no)))
+	if (rc.out && !(emitted = pack_emitted(rc.out, &no)))
 		die("--cache %s: cannot read %s back to keep it", rc.dir, rc.out);
 	sout = ctil_read_whole(rc.stdout_path, &ns);
 	serr = ctil_read_whole(rc.stderr_path, &ne);

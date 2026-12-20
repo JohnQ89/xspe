@@ -410,6 +410,8 @@ static void take_options(int *argc, char **argv)
 			ctil_opt.profile_us = opt_count(a, v, 100, 1000000), i++;
 		else if (v && !strcmp(a, "--workers"))
 			ctil_opt.workers = opt_count(a, v, 1, 256), i++;
+		else if (v && !strcmp(a, "--emit-parts"))
+			ctil_opt.emit_parts = opt_count(a, v, 1, 64), i++;
 		else if (v && !strcmp(a, "--gc-stress"))
 			ctil_opt.gc_stress = opt_count(a, v, 0, 0x7FFFFFFFL), i++;
 		else if (v && !strcmp(a, "--independent")) {
@@ -572,6 +574,10 @@ static int run(int argc, char **argv)
 		}
 		if (!res)
 			res = engine ? "" : "unix"; /* an engine runs inside ctil: no resolute */
+		if (engine && ctil_opt.emit_parts > 1) {
+			fprintf(stderr, "ctil: --emit-parts %ld cannot be used with --engine %s\n", ctil_opt.emit_parts, engine);
+			return 2;
+		}
 		{
 			/* the engine lowered is part of the run's key: the same files give another C for another */
 			char mode[96];
@@ -606,7 +612,9 @@ static int run(int argc, char **argv)
 		}
 		{
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
+			ctil_opt.emit_out_path = worker_is_child() ? NULL : outp;
 			lower_program(out, res, engine);
+			ctil_opt.emit_out_path = NULL;
 			if (ctil_time_on)
 				ctil_time_note("lower", outp, ctil_now_us() - t0);
 		}

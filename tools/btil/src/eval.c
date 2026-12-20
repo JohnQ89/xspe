@@ -22,6 +22,7 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
 
 static uint32_t vm_vsp, vm_csp;
 static int bc_apply_lisp(L fn, L args, L call_form, L *out_r);
+static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r);
 static void bc_init(void);
 
 int mv_set;
@@ -1322,6 +1323,50 @@ L apply_fn(L fn, L args)
 	return r;
 }
 
+L apply_fn1(L fn, L a)
+{
+	L f = fn, r;
+	if (SYMBOLP(f)) {
+		if (!(SYM_FLAGS(f) & SF_FBOUND) || (SYM_FLAGS(f) & SF_MACRO))
+			ctil_error(f, "undefined function");
+		f = SYM_FN(f);
+	}
+	if (!prof_on && KIND(f) == K_FN &&
+	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
+		L av[1] = {a};
+		if (bc_call_vec(f, 1u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
+			return r;
+	}
+	{
+		L stk = estk_top;
+		r = apply_fn(fn, estk_cons(a, NIL));
+		estk_release(stk);
+		return r;
+	}
+}
+
+L apply_fn2(L fn, L a, L b)
+{
+	L f = fn, r;
+	if (SYMBOLP(f)) {
+		if (!(SYM_FLAGS(f) & SF_FBOUND) || (SYM_FLAGS(f) & SF_MACRO))
+			ctil_error(f, "undefined function");
+		f = SYM_FN(f);
+	}
+	if (!prof_on && KIND(f) == K_FN &&
+	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
+		L av[2] = {a, b};
+		if (bc_call_vec(f, 2u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
+			return r;
+	}
+	{
+		L stk = estk_top;
+		r = apply_fn(fn, estk_cons(a, estk_cons(b, NIL)));
+		estk_release(stk);
+		return r;
+	}
+}
+
 static L apply_fn_(L fn, L args)
 {
 	if (SYMBOLP(fn)) {
@@ -2075,10 +2120,10 @@ L eval(L form, L env, L fenv)
 			ctil_form_def(name);
 			clo = mk_closure(name, car(CDR(CDR(form))), fbody,
 					   closure_env(env, form, car(CDR(CDR(form))), fbody, fenv, NIL), fenv);
-			if (SYM_FLAGS(name) & SF_BUILTIN)
+			if (SYM_FLAGS(name) & (SF_BUILTIN | SF_PRELUDE))
 				g_eval_epoch++;
 			SYM_FN(name) = clo;
-			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND) & ~(SF_MACRO | SF_BUILTIN);
+			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND) & ~(SF_MACRO | SF_BUILTIN | SF_PRELUDE);
 			r = name;
 		} else if (op == S_DEFMACRO_) {
 			L name = car(CDR(form));
@@ -2094,10 +2139,10 @@ L eval(L form, L env, L fenv)
 			clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))),
 					 closure_env(env, form, car(CDR(CDR(form))), CDR(CDR(CDR(form))), fenv, NIL),
 					 fenv);
-			if (SYM_FLAGS(name) & (SF_CALLED_FN | SF_MACRO | SF_BUILTIN))
+			if (SYM_FLAGS(name) & (SF_CALLED_FN | SF_MACRO | SF_BUILTIN | SF_PRELUDE))
 				g_eval_epoch++;
 			SYM_FN(name) = clo;
-			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND | SF_MACRO) & ~SF_BUILTIN;
+			SYM_FLAGS(name) = (SYM_FLAGS(name) | SF_FBOUND | SF_MACRO) & ~(SF_BUILTIN | SF_PRELUDE);
 			if (file)
 				site_set(name, S_MACRO_SITE, file, line);
 			r = name;

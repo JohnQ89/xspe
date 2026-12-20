@@ -597,25 +597,41 @@ DEF(p_logxor)
 	return mk_int(r);
 }
 
-DEF(p_lognot)
+L btil_lognot(L a, L form)
 {
-	L a = A0;
 	if (IMMP(a))
 		return mk_int64(~ctil_imm_decode(a));
 	return mk_int(iv_not(int_arg(a, form)));
 }
 
+DEF(p_lognot) { return btil_lognot(A0, form); }
+
 DEF(p_ash) { return btil_ash2(A0, A1, form); }
 
-DEF(p_logbitp)
+L btil_logbitp(L ni, L x, L form)
 {
-	int n = small_int(A0, form);
-	L x = A1;
+	int n = small_int(ni, form);
 	if (n < 0)
 		n = 0;
 	if (IMMP(x))
 		return BOOL(n < 31 && (((x & CTIL_HANDLE_MASK) >> n) & 1u));
 	return BOOL(iv_bit(int_arg(x, form), n));
+}
+
+DEF(p_logbitp) { return btil_logbitp(A0, A1, form); }
+
+L btil_min2(L a, L b, L form)
+{
+	if (IMMP(a) && IMMP(b))
+		return a <= b ? a : b;
+	return num_cmp(a, b, form) <= 0 ? a : b;
+}
+
+L btil_max2(L a, L b, L form)
+{
+	if (IMMP(a) && IMMP(b))
+		return a >= b ? a : b;
+	return num_cmp(a, b, form) >= 0 ? a : b;
 }
 
 DEF(p_logcount)
@@ -953,9 +969,10 @@ static L copy_list(L x)
 	return head;
 }
 
-DEF(p_reverse)
+L btil_reverse(L x, L form)
 {
-	L r = NIL, x = A0;
+	L r = NIL;
+	(void)form;
 	if (STRP(x)) {
 		L s = mk_str(STR_P(x), STR_N(x));
 		size_t i, n = STR_N(x);
@@ -982,16 +999,19 @@ DEF(p_reverse)
 	return r;
 }
 
-DEF(p_nreverse)
+DEF(p_reverse) { return btil_reverse(A0, form); }
+
+L btil_nreverse(L x, L form)
 {
-	if (CONSP(A0) || A0 == NIL)
-		return nreverse(A0);
-	return p_reverse(args, form);
+	if (CONSP(x) || x == NIL)
+		return nreverse(x);
+	return btil_reverse(x, form);
 }
 
-DEF(p_length)
+DEF(p_nreverse) { return btil_nreverse(A0, form); }
+
+L btil_length(L x, L form)
 {
-	L x = A0;
 	if (STRP(x))
 		return mk_int64((int64_t)STR_N(x));
 	if (arrp(x))
@@ -1004,7 +1024,11 @@ DEF(p_length)
 	}
 }
 
-DEF(p_nth) { return nth(small_int(A0, form), A1); }
+DEF(p_length) { return btil_length(A0, form); }
+
+L btil_nth(L idx, L list, L form) { return nth(small_int(idx, form), list); }
+
+DEF(p_nth) { return btil_nth(A0, A1, form); }
 
 DEF(p_nthcdr)
 {
@@ -1100,19 +1124,9 @@ static int native_keys_syms(L args, const L *kws, L *vals, int n)
 
 /* FN applied to (A) and to (A B), the argument list on the evaluator's stack as eval_args makes a call's:
  * the call returns before it goes back, and a function that keeps its arguments copies them */
-static L call1(L fn, L a)
-{
-	L stk = estk_top, r = apply_fn(fn, estk_cons(a, NIL));
-	estk_release(stk);
-	return r;
-}
+static L call1(L fn, L a) { return apply_fn1(fn, a); }
 
-static L call2(L fn, L a, L b)
-{
-	L stk = estk_top, r = apply_fn(fn, estk_cons(a, estk_cons(b, NIL)));
-	estk_release(stk);
-	return r;
-}
+static L call2(L fn, L a, L b) { return apply_fn2(fn, a, b); }
 
 /* the test of TEST and TEST-NOT (the prelude's %TEST-FN) applied to A and B */
 static int native_test(L test, L test_not, L a, L b)
@@ -1245,17 +1259,34 @@ static L native_find_if(L fn, L args, L form)
 static size_t native_seq_n(L x) { return STRP(x) ? STR_N(x) : arr_n(x); }
 static L native_seq_ref(L x, size_t i) { return STRP(x) ? mk_chr((unsigned char)STR_P(x)[i]) : arr_ref(x, i); }
 
-/* (some pred seq) and (every pred seq), one sequence: PRED of each element in order, as the prelude's DOLIST over
- * it (a string or a vector by its index, not copied into a list first: CLHS 3.6 leaves a PRED that changes the
- * sequence undefined); more than one sequence runs the Lisp definition */
+/* (some pred seq1 [seq2]), one or two sequences: PRED of each element in order */
 static L native_some(L fn, L args, L form)
 {
 	L pred, l;
 	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || CDR(CDR(args)) != NIL)
+	if (!CONSP(args) || !CONSP(CDR(args)))
 		return apply_lisp(fn, args);
 	pred = CAR(args);
 	l = CAR(CDR(args));
+	if (CDR(CDR(args)) != NIL) {
+		L l2;
+		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
+			return apply_lisp(fn, args);
+		l2 = CAR(CDR(CDR(args)));
+		if (LISTP(l) && LISTP(l2)) {
+			for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2)) {
+				L v = call2(pred, CAR(l), CAR(l2));
+				if (v != NIL)
+					return v;
+			}
+			if (l != NIL && !CONSP(l))
+				return native_not_list(l);
+			if (l2 != NIL && !CONSP(l2))
+				return native_not_list(l2);
+			return NIL;
+		}
+		return apply_lisp(fn, args);
+	}
 	if (STRP(l) || arrp(l)) {
 		size_t i;
 		for (i = 0; i < native_seq_n(l); i++) {
@@ -1277,10 +1308,27 @@ static L native_every(L fn, L args, L form)
 {
 	L pred, l;
 	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || CDR(CDR(args)) != NIL)
+	if (!CONSP(args) || !CONSP(CDR(args)))
 		return apply_lisp(fn, args);
 	pred = CAR(args);
 	l = CAR(CDR(args));
+	if (CDR(CDR(args)) != NIL) {
+		L l2;
+		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
+			return apply_lisp(fn, args);
+		l2 = CAR(CDR(CDR(args)));
+		if (LISTP(l) && LISTP(l2)) {
+			for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2))
+				if (call2(pred, CAR(l), CAR(l2)) == NIL)
+					return NIL;
+			if (l != NIL && !CONSP(l))
+				return native_not_list(l);
+			if (l2 != NIL && !CONSP(l2))
+				return native_not_list(l2);
+			return T;
+		}
+		return apply_lisp(fn, args);
+	}
 	if (STRP(l) || arrp(l)) {
 		size_t i;
 		for (i = 0; i < native_seq_n(l); i++)
@@ -1294,16 +1342,35 @@ static L native_every(L fn, L args, L form)
 	return l == NIL ? T : native_not_list(l);
 }
 
-/* (mapcar fn list), one list: FN of each element in order, the results a new list in that order (the C stack
- * keeps the list made so far, ctil's GC scans it); more lists run the Lisp definition */
+/* (mapcar fn list [list2]), one or two lists: FN of each element in order */
 static L native_mapcar(L fn, L args, L form)
 {
 	L f, l, head = NIL, tail = NIL;
 	(void)form;
-	if (!CONSP(args) || !CONSP(CDR(args)) || CDR(CDR(args)) != NIL)
+	if (!CONSP(args) || !CONSP(CDR(args)))
 		return apply_lisp(fn, args);
 	f = CAR(args);
-	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+	l = CAR(CDR(args));
+	if (CDR(CDR(args)) != NIL) {
+		L l2;
+		if (!CONSP(CDR(CDR(args))) || CDR(CDR(CDR(args))) != NIL)
+			return apply_lisp(fn, args);
+		l2 = CAR(CDR(CDR(args)));
+		for (; CONSP(l) && CONSP(l2); l = CDR(l), l2 = CDR(l2)) {
+			L c = cons(call2(f, CAR(l), CAR(l2)), NIL);
+			if (tail == NIL)
+				head = c;
+			else
+				CDR(tail) = c;
+			tail = c;
+		}
+		if (l != NIL && !CONSP(l))
+			return native_not_list(l);
+		if (l2 != NIL && !CONSP(l2))
+			return native_not_list(l2);
+		return head;
+	}
+	for (; CONSP(l); l = CDR(l)) {
 		L c = cons(call1(f, CAR(l)), NIL);
 		if (tail == NIL)
 			head = c;
@@ -1312,6 +1379,156 @@ static L native_mapcar(L fn, L args, L form)
 		tail = c;
 	}
 	return l == NIL ? head : native_not_list(l);
+}
+
+static L native_remove_if_gen(L fn, L args, int invert)
+{
+	L kws[1] = {S_KW_KEY};
+	L kv[1], pred, l, head = NIL, tail = NIL;
+	if (!CONSP(args) || !CONSP(CDR(args)) || !LISTP(CAR(CDR(args))))
+		return apply_lisp(fn, args);
+	if (CDR(CDR(args)) != NIL) {
+		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 1))
+			return apply_lisp(fn, args);
+	} else {
+		kv[0] = NIL;
+	}
+	pred = CAR(args);
+	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+		L x = CAR(l);
+		int hit = call1(pred, native_key(kv[0], x)) != NIL;
+		if (invert ? hit : !hit) {
+			L c = cons(x, NIL);
+			if (tail == NIL)
+				head = c;
+			else
+				CDR(tail) = c;
+			tail = c;
+		}
+	}
+	return l == NIL ? head : native_not_list(l);
+}
+
+static L native_remove_if(L fn, L args, L form)
+{
+	(void)form;
+	return native_remove_if_gen(fn, args, 0);
+}
+
+static L native_remove_if_not(L fn, L args, L form)
+{
+	(void)form;
+	return native_remove_if_gen(fn, args, 1);
+}
+
+static L native_position_if(L fn, L args, L form)
+{
+	L kws[4] = {S_KW_KEY, S_KW_START, S_KW_END, S_KW_FROM_END};
+	L kv[4], pred, seq;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)))
+		return apply_lisp(fn, args);
+	if (CDR(CDR(args)) != NIL) {
+		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 4) ||
+		    (kv[1] != NIL && !(INTP(kv[1]) && (IMMP(kv[1]) ? kv[1] == ctil_imm_encode(0) : iv_sign(INT_IV(kv[1])) == 0))) ||
+		    kv[2] != NIL || kv[3] != NIL)
+			return apply_lisp(fn, args);
+	} else {
+		kv[0] = NIL;
+	}
+	pred = CAR(args);
+	seq = CAR(CDR(args));
+	if (STRP(seq) || arrp(seq)) {
+		size_t i, n = native_seq_n(seq);
+		for (i = 0; i < n; i++)
+			if (call1(pred, native_key(kv[0], native_seq_ref(seq, i))) != NIL)
+				return mk_int64((int64_t)i);
+		return NIL;
+	}
+	if (LISTP(seq)) {
+		size_t i = 0;
+		for (; CONSP(seq); seq = CDR(seq), i++)
+			if (call1(pred, native_key(kv[0], CAR(seq))) != NIL)
+				return mk_int64((int64_t)i);
+		return seq == NIL ? NIL : native_not_list(seq);
+	}
+	return apply_lisp(fn, args);
+}
+
+static L native_position(L fn, L args, L form)
+{
+	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
+	L kv[3], item, seq;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)))
+		return apply_lisp(fn, args);
+	if (CDR(CDR(args)) != NIL) {
+		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
+			return apply_lisp(fn, args);
+	} else {
+		kv[0] = kv[1] = kv[2] = NIL;
+	}
+	item = CAR(args);
+	seq = CAR(CDR(args));
+	if (STRP(seq) || arrp(seq)) {
+		size_t i, n = native_seq_n(seq);
+		for (i = 0; i < n; i++)
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], native_seq_ref(seq, i))))
+				return mk_int64((int64_t)i);
+		return NIL;
+	}
+	if (LISTP(seq)) {
+		size_t i = 0;
+		for (; CONSP(seq); seq = CDR(seq), i++)
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(seq))))
+				return mk_int64((int64_t)i);
+		return seq == NIL ? NIL : native_not_list(seq);
+	}
+	return apply_lisp(fn, args);
+}
+
+static L native_find(L fn, L args, L form)
+{
+	L kws[3] = {S_KW_KEY, S_KW_TEST, S_KW_TEST_NOT};
+	L kv[3], item, seq;
+	(void)form;
+	if (!CONSP(args) || !CONSP(CDR(args)))
+		return apply_lisp(fn, args);
+	if (CDR(CDR(args)) != NIL) {
+		if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
+			return apply_lisp(fn, args);
+	} else {
+		kv[0] = kv[1] = kv[2] = NIL;
+	}
+	item = CAR(args);
+	seq = CAR(CDR(args));
+	if (STRP(seq) || arrp(seq)) {
+		size_t i, n = native_seq_n(seq);
+		for (i = 0; i < n; i++) {
+			L el = native_seq_ref(seq, i);
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
+				return el;
+		}
+		return NIL;
+	}
+	if (LISTP(seq)) {
+		for (; CONSP(seq); seq = CDR(seq)) {
+			L el = CAR(seq);
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
+				return el;
+		}
+		return seq == NIL ? NIL : native_not_list(seq);
+	}
+	return apply_lisp(fn, args);
+}
+
+static L native_make_hash_table(L fn, L args, L form)
+{
+	if (args == NIL)
+		return mk_hash(1);
+	if (CONSP(args) && CONSP(CDR(args)) && CDR(CDR(args)) == NIL && CAR(args) == S_KW_TEST)
+		return btil_make_hash_test(CAR(CDR(args)), form);
+	return apply_lisp(fn, args);
 }
 
 /* (string= a b), no bounds, each a string or a symbol: %STRING='s compare; bounds, or another designator (whose
@@ -1362,18 +1579,48 @@ static struct native {
 	       {"SOME", native_some, 0, ABSENT},
 	       {"EVERY", native_every, 0, ABSENT},
 	       {"MAPCAR", native_mapcar, 0, ABSENT},
+	       {"REMOVE-IF", native_remove_if, 0, ABSENT},
+	       {"REMOVE-IF-NOT", native_remove_if_not, 0, ABSENT},
+	       {"POSITION-IF", native_position_if, 0, ABSENT},
+	       {"POSITION", native_position, 0, ABSENT},
+	       {"FIND", native_find, 0, ABSENT},
+	       {"MAKE-HASH-TABLE", native_make_hash_table, 0, ABSENT},
 	       {"STRING=", native_string_eq, 0, ABSENT},
 	       {"SEARCH", native_search, 0, ABSENT}};
 
-static int natives_on = 1;
+int btil_natives_on = 1;
+
+/* O(1) cache for native_of(fn): avoids linear scan of engine_native() + natives[] on every SF_NATIVE call */
+#define NATIVE_HT_SZ 1024u
+static struct {
+	L key; /* ABSENT = empty */
+	native_fn fn;
+	int values;
+} native_ht[NATIVE_HT_SZ];
+static int native_ht_inited;
+
+static void native_ht_clear(void)
+{
+	size_t i;
+	for (i = 0; i < NATIVE_HT_SZ; i++)
+		native_ht[i].key = ABSENT;
+	native_ht_inited = 1;
+}
 
 native_fn native_of(L fn, int *values)
 {
-	size_t i;
+	size_t i, s;
 	native_fn nf;
-	if (!natives_on)
+	if (!btil_natives_on)
 		return NULL;
-	nf = engine_native(fn); /* an engine's entry run as its C (engine.c) */
+	if (!native_ht_inited)
+		native_ht_clear();
+	s = (size_t)(((uint32_t)fn * 2654435761u) >> 22) & (NATIVE_HT_SZ - 1u);
+	if (native_ht[s].key == fn) {
+		*values = native_ht[s].values;
+		return native_ht[s].fn;
+	}
+	nf = engine_native(fn); /* an engine's entry run as its C (engine.c, sets engine's `found` slot) */
 	if (nf) {
 		*values = 0;
 		return nf;
@@ -1381,6 +1628,9 @@ native_fn native_of(L fn, int *values)
 	for (i = 0; i < sizeof natives / sizeof natives[0]; i++)
 		if (natives[i].def == fn) {
 			*values = natives[i].values;
+			native_ht[s].key = fn;
+			native_ht[s].fn = natives[i].fn;
+			native_ht[s].values = natives[i].values;
 			return natives[i].fn;
 		}
 	return NULL;
@@ -1400,6 +1650,7 @@ DEF(p_native_eval)
 				gc_root(&natives[i].def); /* kept, so that its address names no other function */
 			natives[i].def = SYM_FN(sym);
 			SYM_FLAGS(sym) |= SF_NATIVE;
+			native_ht_clear();
 			return sym;
 		}
 	ctil_error(form, "%%NATIVE-EVAL: no native for %s (builtin.c's natives[] names them)", SYM_NAME(sym));
@@ -1410,8 +1661,12 @@ DEF(p_native_eval)
  * computation both ways and compare (tests/isel/egnative.lisp) */
 DEF(p_natives)
 {
-	L was = BOOL(natives_on);
-	natives_on = A0 != NIL;
+	L was = BOOL(btil_natives_on);
+	int want = A0 != NIL;
+	if (btil_natives_on != want) {
+		btil_natives_on = want;
+		g_eval_epoch++;
+	}
 	return was;
 }
 
@@ -1436,10 +1691,11 @@ DEF(p_set_fdefinition)
 	/* (%set-fdefinition name fn) */
 	L s = fn_name_sym(A0);
 	ctil_form_def(s);
-	if (SYM_FLAGS(s) & SF_BUILTIN)
+	if (SYM_FLAGS(s) & (SF_BUILTIN | SF_PRELUDE))
 		g_eval_epoch++;
 	SYM_FN(s) = A1;
-	SYM_FLAGS(s) = (SYM_FLAGS(s) | SF_FBOUND) & ~(SF_MACRO | SF_BUILTIN);
+	SYM_FLAGS(s) = (SYM_FLAGS(s) | SF_FBOUND) & ~(SF_MACRO | SF_BUILTIN | SF_PRELUDE);
+	native_ht_clear();
 	return A1;
 }
 
@@ -1599,7 +1855,20 @@ DEF(p_use_package)
 
 DEF(p_cl_seal)
 {
+	static const char *const prelude_syms[] = {
+	    "FIRST", "REST", "SECOND", "THIRD", "FOURTH",
+	    "CAAR", "CADR", "CDAR", "CDDR", "CADDR", "CDDDR",
+	    "ENDP", "MEMBER", "ASSOC", "GETF", "(SETF GETHASH)",
+	    "(SETF CAR)", "(SETF CDR)", "(SETF SVREF)", "MAKE-HASH-TABLE"
+	};
+	size_t i;
 	pkg_seal_cl(args);
+	for (i = 0; i < sizeof prelude_syms / sizeof prelude_syms[0]; i++) {
+		int st;
+		L s = pkg_find_symbol(pkg_cl, prelude_syms[i], strlen(prelude_syms[i]), &st);
+		if (s != ABSENT && (SYM_FLAGS(s) & SF_FBOUND) && !(SYM_FLAGS(s) & SF_MACRO))
+			SYM_FLAGS(s) |= SF_PRELUDE;
+	}
 	return T;
 }
 
@@ -2353,7 +2622,7 @@ static size_t hash_slot(L h, L key, int *found)
 			if (k == TOMB) {
 				if (tomb == (size_t)-1)
 					tomb = i;
-			} else if (hash_test(k, key, test)) {
+			} else if (k == key || hash_test(k, key, test)) {
 				*found = 1;
 				return i;
 			}
@@ -2377,16 +2646,33 @@ void hash_put(L h, L key, L val)
 	   need it */
 	if ((HASH_COUNT(h) + HASH_TOMBS(h) + 1) * 2 > HASH_CAP(h)) {
 		L *ok = HASH_KEYS(h), *ov = HASH_VALS(h);
-		size_t oc = HASH_CAP(h), j;
+		size_t oc = HASH_CAP(h), j, mask;
+		int test = HASH_TEST(h);
+		L *nk, *nv;
 		if ((HASH_COUNT(h) + 1) * 4 > HASH_CAP(h))
 			HASH_CAP(h) *= 2;
-		HASH_KEYS(h) = absent_slots(HASH_CAP(h));
-		HASH_VALS(h) = calloc(HASH_CAP(h), sizeof(L));
+		nk = absent_slots(HASH_CAP(h));
+		nv = calloc(HASH_CAP(h), sizeof(L));
+		HASH_KEYS(h) = nk;
+		HASH_VALS(h) = nv;
 		HASH_COUNT(h) = 0;
 		HASH_TOMBS(h) = 0;
-		for (j = 0; j < oc; j++)
-			if (ok[j] != ABSENT && ok[j] != TOMB)
-				hash_put(h, ok[j], ov[j]);
+		mask = HASH_CAP(h) - 1;
+		for (j = 0; j < oc; j++) {
+			L k = ok[j];
+			if (k != ABSENT && k != TOMB) {
+				size_t s;
+				if (test <= 1 && (IMMP(k) || (KIND(k) != K_INT && KIND(k) != K_FLT && KIND(k) != K_CHR)))
+					s = hash_spread(IMMP(k) ? (uint64_t)ctil_imm_decode(k) : (uint64_t)k) & mask;
+				else
+					s = hash_spread(hash_obj(k, test)) & mask;
+				while (nk[s] != ABSENT)
+					s = (s + 1) & mask;
+				nk[s] = k;
+				nv[s] = ov[j];
+				HASH_COUNT(h)++;
+			}
+		}
 		free(ok);
 		free(ov);
 	}
@@ -2412,6 +2698,21 @@ int hash_rem(L h, L key)
 	return found;
 }
 
+L btil_make_hash_test(L t, L form)
+{
+	int test = 1;
+	(void)form;
+	if (SYMBOLP(t)) {
+		nview nv = SYM_NV(t);
+		test = NV_EQ(nv, NV(EQ)) ? 0 : NV_EQ(nv, NV(EQUAL)) ? 2 : NV_EQ(nv, NV(EQUALP)) ? 3 : 1;
+	} else if (KIND(t) == K_PRIM) {
+		if (PRIM_FN(t) == p_eq) test = 0;
+		else if (PRIM_FN(t) == p_equal) test = 2;
+		else if (PRIM_FN(t) == p_equalp) test = 3;
+	}
+	return mk_hash(test);
+}
+
 DEF(p_make_hash_table)
 {
 	/* (%make-hash-table test-symbol) */
@@ -2431,6 +2732,16 @@ L btil_gethash(L key, L h, L def, L form)
 	if (!found)
 		v = def;
 	return call_values(list2(v, BOOL(found)));
+}
+
+L btil_gethash_one(L key, L h, L def, L form)
+{
+	int found;
+	L v;
+	if (KIND(h) != K_HASH)
+		type_err(h, "a hash table", form);
+	v = hash_get(h, key, &found);
+	return found ? v : def;
 }
 
 L btil_puthash(L key, L h, L val, L form)

@@ -439,12 +439,42 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     set(kit_rsp ${XSPE_GEN_DIR}/kit.rsp)
     include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
     xspe_write_rsp(${kit_rsp} ${kit_lisp} ${XSPE_MAIN})
+    set(XSPE_KIT_PARTS 0 CACHE STRING
+        "parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS when cc; 1: single kit.c)")
+    set(kit_parts_n 1)
+    if(XSPE_KIT_CC STREQUAL "cc" AND NOT XSPE_PLATFORM STREQUAL "dos")
+        if(XSPE_KIT_PARTS EQUAL 0)
+            set(kit_parts_n ${XSPE_CTIL_WORKERS})
+            if(kit_parts_n GREATER 8)
+                set(kit_parts_n 8)
+            endif()
+        elseif(XSPE_KIT_PARTS GREATER 1)
+            set(kit_parts_n ${XSPE_KIT_PARTS})
+        endif()
+    endif()
     add_custom_command(OUTPUT ${kit_c}
         COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${kit_c} ${xspe_ctil_cache_args} -R ${xspe_resolutes}
             --prefix ${XSPE_PREFIX} @${kit_rsp}
         DEPENDS ctil ${xspe_gpu_limits_target} ${xspe_ctilw_rsp} ${kit_rsp} ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "ctil: the ${XSPE_MACHINE_PATH} machine to C"
         VERBATIM)
+    if(kit_parts_n GREATER 1)
+        set(kit_shared_h ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}_shared.h)
+        set(kit_c_srcs)
+        math(EXPR kit_parts_last "${kit_parts_n} - 1")
+        foreach(_kp RANGE 0 ${kit_parts_last})
+            list(APPEND kit_c_srcs ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}_p${_kp}.c)
+        endforeach()
+        list(GET kit_c_srcs 0 kit_part0)
+        add_custom_command(OUTPUT ${kit_c_srcs} ${kit_shared_h}
+            COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${kit_part0} --emit-parts ${kit_parts_n}
+                ${xspe_ctil_cache_args} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} @${kit_rsp}
+            DEPENDS ctil ${xspe_gpu_limits_target} ${xspe_ctilw_rsp} ${kit_rsp} ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            COMMENT "ctil: the ${XSPE_MACHINE_PATH} machine to C (${kit_parts_n} parts)"
+            VERBATIM)
+    else()
+        set(kit_c_srcs ${kit_c})
+    endif()
     if(XSPE_PLATFORM STREQUAL "dos")
         dos_kit_target(${kit_c})
         return()
@@ -533,10 +563,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_link_libraries(${XSPE_PREFIX} PRIVATE cbcaot_lib)
     elseif(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
         # an app: the kit is the activity's library (cmake/android.cmake), lib<name>.so in the APK
-        add_library(${XSPE_PREFIX} SHARED ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
+        add_library(${XSPE_PREFIX} SHARED ${kit_c_srcs} ${xspe_os_rt} ${xspe_gpu_rt})
         target_link_libraries(${XSPE_PREFIX} PRIVATE android log)   # app.c: the activity, __android_log_print
     else()
-        add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
+        add_executable(${XSPE_PREFIX} ${kit_c_srcs} ${xspe_os_rt} ${xspe_gpu_rt})
     endif()
     # Serialize shared generated Lisp files (cmake/texdec.cmake) across targets so Unix Makefiles
     # never runs the grvspvpl.lisp / texdecspv.lisp custom commands concurrently for texdec_spv and kit
@@ -576,7 +606,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     target_compile_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_C_FLAGS})
     target_link_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_LINK_FLAGS})
     # the generated C: functions and variables it does not use are normal
-    set_source_files_properties(${kit_c} PROPERTIES COMPILE_OPTIONS
+    set_source_files_properties(${kit_c_srcs} PROPERTIES COMPILE_OPTIONS
         "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
@@ -789,8 +819,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # dependency the kit's own; xcc_kit_twin runs both and wants the same answers
     if(kit_twin)
         get_target_property(kit_srcs ${XSPE_PREFIX} SOURCES)
-        list(FIND kit_srcs ${kit_c} at)
-        list(REMOVE_AT kit_srcs ${at})
+        foreach(_kp IN LISTS kit_c_srcs)
+            list(REMOVE_ITEM kit_srcs ${_kp})
+        endforeach()
         add_executable(${XSPE_PREFIX}_xcc ${kit_aot} ${kit_srcs})
         set_target_properties(${XSPE_PREFIX}_xcc PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME}.xcc)
         foreach(p COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_OPTIONS LINK_LIBRARIES

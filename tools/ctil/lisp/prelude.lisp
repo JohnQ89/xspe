@@ -1663,3 +1663,10 @@
 ;;; long float: its value is the double nearest to pi.
 
 (defconstant pi 3.141592653589793d0)
+
+(%native-eval 'find)
+(%native-eval 'position-if)
+(%native-eval 'position)
+(%native-eval 'remove-if)
+(%native-eval 'remove-if-not)
+(%native-eval 'make-hash-table)

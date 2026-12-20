@@ -821,7 +821,26 @@ static sym_specs *specs_of(L sym, int make)
 static gvar *gvars;
 static sdef *sdefs;
 static sbuf structs_out;
+static sbuf part0_defs; /* definitions for split-TU mode (--emit-parts > 1): ctil_ep_*, pgo_*, pgg_*, pgtab */
+static const char *lowering_engine;
 static int spec_counter;
+
+void ctil_part_path(const char *out, int part, char *buf, size_t cap)
+{
+	size_t len = strlen(out), stem = len;
+	if (part == 0) {
+		snprintf(buf, cap, "%s", out);
+		return;
+	}
+	if (len >= 5 && !strcmp(out + len - 5, "_p0.c"))
+		stem = len - 5;
+	else if (len >= 2 && !strcmp(out + len - 2, ".c"))
+		stem = len - 2;
+	if (part < 0)
+		snprintf(buf, cap, "%.*s_shared.h", (int)stem, out);
+	else
+		snprintf(buf, cap, "%.*s_p%d.c", (int)stem, out, part);
+}
 
 /* ---- function context ----------------------------------------------------------- */
 
@@ -889,21 +908,32 @@ static void emit(fctx *c, const char *f, ...)
 
 static void emit(fctx *c, const char *f, ...)
 {
+	static const char tabs[] = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
+	char buf[4096];
 	va_list ap;
-	int i, n;
-	char *tmp;
-	for (i = 0; i < c->ind; i++)
-		sb_add(c->out, "\t");
+	int ind = c->ind, n;
+	while (ind > 0) {
+		int chunk = ind > 32 ? 32 : ind;
+		sb_addn(c->out, tabs, (size_t)chunk);
+		ind -= chunk;
+	}
 	va_start(ap, f);
-	n = vsnprintf(NULL, 0, f, ap);
+	n = vsnprintf(buf, sizeof buf - 1, f, ap);
 	va_end(ap);
-	tmp = malloc((size_t)n + 1);
-	va_start(ap, f);
-	vsnprintf(tmp, (size_t)n + 1, f, ap);
-	va_end(ap);
-	sb_addn(c->out, tmp, (size_t)n);
-	free(tmp);
-	sb_add(c->out, "\n");
+	if (n < (int)(sizeof buf - 1)) {
+		buf[n] = '\n';
+		sb_addn(c->out, buf, (size_t)n + 1);
+		return;
+	}
+	{
+		char *tmp = malloc((size_t)n + 2);
+		va_start(ap, f);
+		vsnprintf(tmp, (size_t)n + 1, f, ap);
+		va_end(ap);
+		tmp[n] = '\n';
+		sb_addn(c->out, tmp, (size_t)n + 1);
+		free(tmp);
+	}
 }
 
 /* the condition of an if: redundant outer parentheses removed, so that
@@ -2616,7 +2646,12 @@ static const char *gpu_epoch_for(L sym, int slot, L form)
 	e->cname = cn;
 	e->next = gpu_epochs;
 	gpu_epochs = e;
-	sb_printf(&structs_out, "static uint64_t %s = UINT64_C(1);\n", cn);
+	if (ctil_opt.emit_parts > 1 && !lowering_engine) {
+		sb_printf(&structs_out, "extern CTIL_PART_VIS uint64_t %s;\n", cn);
+		sb_printf(&part0_defs, "CTIL_PART_VIS uint64_t %s = UINT64_C(1);\n", cn);
+	} else {
+		sb_printf(&structs_out, "static uint64_t %s = UINT64_C(1);\n", cn);
+	}
 	return cn;
 }
 
@@ -3956,8 +3991,20 @@ static void pg_declare(L fsym)
 	if (found)
 		return;
 	hash_put(pg_seen, fsym, T);
-	sb_printf(&structs_out, "static __thread int %s __attribute__((unused));\nstatic __thread uint64_t %s __attribute__((unused));\n\n",
-		  mangle("pgo_", fsym), mangle("pgg_", fsym));
+	if (ctil_opt.emit_parts > 1 && !lowering_engine) {
+		const char *pgo = mangle("pgo_", fsym), *pgg = mangle("pgg_", fsym);
+		sb_printf(&structs_out,
+			  "extern __thread CTIL_PART_VIS int %s __attribute__((unused));\n"
+			  "extern __thread CTIL_PART_VIS uint64_t %s __attribute__((unused));\n\n",
+			  pgo, pgg);
+		sb_printf(&part0_defs,
+			  "__thread CTIL_PART_VIS int %s __attribute__((unused));\n"
+			  "__thread CTIL_PART_VIS uint64_t %s __attribute__((unused));\n\n",
+			  pgo, pgg);
+	} else {
+		sb_printf(&structs_out, "static __thread int %s __attribute__((unused));\nstatic __thread uint64_t %s __attribute__((unused));\n\n",
+			  mangle("pgo_", fsym), mangle("pgg_", fsym));
+	}
 }
 
 static cv lw_call(fctx *c, L fsym, L argforms, L form)
@@ -4168,7 +4215,12 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 					for (i = 0; i < n; i++)
 						if (i != pa)
 							sb_printf(&structs_out, "\t%s a%d;\n", lt_ctype(plt[i]), i);
-					sb_printf(&structs_out, "};\nstatic __thread struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+					if (ctil_opt.emit_parts > 1 && !lowering_engine) {
+						sb_printf(&structs_out, "};\nextern __thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+						sb_printf(&part0_defs, "__thread CTIL_PART_VIS struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+					} else {
+						sb_printf(&structs_out, "};\nstatic __thread struct %s_e %s[1024] __attribute__((unused));\n\n", tab, tab);
+					}
 				}
 				an = ctil_alloc(sizeof(char *) * (size_t)n);
 				emit(c, "%s %s;", rt, t);
@@ -6942,7 +6994,7 @@ static int plan_gpu_measured;
 
 /* the engine being lowered (--engine), and its loops' tables when the calibration (--gpu-cal) has an effort step's
  * price: plancore's table of each independent loop, for the Lisp to pick a count with (engine.h, %LOOP-PRICES) */
-static const char *lowering_engine;
+/* lowering_engine is declared near structs_out */
 static sbuf loop_prices_c;
 static int loop_prices_n;
 
@@ -11217,6 +11269,138 @@ static const char *spec_sec_attr(const spec *s)
 	return "";
 }
 
+static void emit_pfx_copy(FILE *src, FILE *dst)
+{
+	unsigned char buf[65536];
+	size_t plen = strlen(ctil_prefix);
+	size_t got;
+	rewind(src);
+	while ((got = fread(buf, 1, sizeof buf, src)) > 0) {
+		unsigned char *p = buf, *end = buf + got, *hit;
+		while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
+			if (hit > p)
+				fwrite(p, 1, (size_t)(hit - p), dst);
+			fwrite(ctil_prefix, 1, plen, dst);
+			fputc('_', dst);
+			p = hit + 1;
+		}
+		if (p < end)
+			fwrite(p, 1, (size_t)(end - p), dst);
+	}
+}
+
+static void emit_preamble(FILE *out, const char *resolutes, const char *engine)
+{
+	fprintf(out, "/* Generated by ctil from the description. Do not edit. */\n");
+	fprintf(out, "#define CTIL_PREFIX %s\n#define CTIL_ENV_PREFIX \"", ctil_prefix);
+	{
+		const char *p;
+		for (p = ctil_prefix; *p; p++)
+			putc(toupper((unsigned char)*p), out);
+	}
+	fprintf(out, "_\"\n");
+	fprintf(out, "#include <stddef.h>\n#include <stdint.h>\n#include <math.h>\n#include \"ctilrt.h\"\n");
+	if (engine)
+		fprintf(out, "#include \"engine.h\"\n");
+	{
+		char buf[256], *tok;
+		snprintf(buf, sizeof buf, "%s", resolutes);
+		for (tok = strtok(buf, ","); tok; tok = strtok(NULL, ","))
+			fprintf(out, "#include \"%s.h\"\n", tok);
+	}
+	fprintf(out, "\n");
+	/* independent loops' workers and GPU dispatch (lw_independent): a resolute with workers/GPU defines them;
+	 * else CPU fallback / plain C loop */
+	fprintf(out, "#ifndef CTIL_PAR_FOR\n#define CTIL_PAR_FOR(fn, ctx, n) do { uint32_t ctil_i_; "
+		     "for (ctil_i_ = 0; ctil_i_ < (n); ctil_i_++) (fn)((ctx), ctil_i_); } while (0)\n#endif\n"
+		     "#ifndef CTIL_GPU_FOR\n#define CTIL_GPU_FOR(fn, ctx, n, gl, gp, cp) do { (void)(gl); "
+		     "(void)(gp); (void)(cp); CTIL_PAR_FOR((fn), (ctx), (n)); } while (0)\n#endif\n"
+		     "#ifndef CTIL_GPU_FOR_KERNEL\n"
+		     "#ifndef CTIL_GPUDISP_H\n"
+		     "struct ctil_gpu_buf_desc { void *host_ptr; uint32_t len; uint8_t elem_bytes; uint8_t signed_elem; uint8_t flags; uint8_t is_float; const uint64_t *epoch_ptr; };\n"
+		     "struct ctil_gpu_scalar_desc { uint32_t ctx_off; uint8_t size_bytes; uint8_t signed_val; uint8_t is_bool; uint8_t is_float; const void *addr; };\n"
+		     "struct ctil_gpu_kernel_blob { const char *backend; const void *code; uint32_t code_bytes; uint8_t needs_int64; uint8_t ban_opsrem_ok; uint8_t max_u0_params; };\n"
+		     "struct ctil_gpu_kernel_desc { const struct ctil_gpu_buf_desc *bufs; uint32_t nbufs; const struct ctil_gpu_scalar_desc *scalars; uint32_t nscalars; uint64_t ops_per_item; uint8_t has_exec_counter; uint8_t needs_int64; uint8_t ban_opsrem_ok; const struct ctil_gpu_kernel_blob *blobs; uint32_t nblobs; uint64_t cal_lat_fs; };\n"
+		     "#endif\n"
+		     "#define CTIL_GPU_FOR_KERNEL(fn, ctx, n, kdesc, gl, gp, cp) do { (void)(kdesc); (void)(gl); "
+		     "(void)(gp); (void)(cp); CTIL_PAR_FOR((fn), (ctx), (n)); } while (0)\n#endif\n"
+		     "#ifndef CTIL_PASSPLAN_PICK\n"
+		     "static inline int ctil_passplan_pick_cpu_(uint32_t n, const void *kd, uint64_t cs, uint64_t ws, uint64_t wp, uint32_t wa) {\n"
+		     "\t(void)kd; if (!wa || n <= 1u) return 0;\n"
+		     "\treturn ((uint64_t)n * wp + ws < (uint64_t)n * cs) ? 1 : 0;\n}\n"
+		     "#define CTIL_PASSPLAN_PICK(n, kdesc, cs, ws, wp, wa) ctil_passplan_pick_cpu_((n), (kdesc), (cs), (ws), (wp), (wa))\n"
+		     "#endif\n"
+		     "#ifndef CTIL_PAR_WORKER\n#define CTIL_PAR_WORKER() 0u\n#endif\n"
+		     "#ifndef CTIL_MEMO_LOAD\n"
+		     "#if defined(__GNUC__) || defined(__clang__)\n"
+		     "#define CTIL_MEMO_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)\n"
+		     "#define CTIL_MEMO_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)\n"
+		     "#else\n"
+		     "#define CTIL_MEMO_LOAD(p) (*(p))\n"
+		     "#define CTIL_MEMO_STORE(p, v) (*(p) = (v))\n"
+		     "#endif\n#endif\n\n");
+}
+
+static const char *spec_proto_nostatic(const spec *s)
+{
+	return !strncmp(s->proto, "static ", 7) ? s->proto + 7 : s->proto;
+}
+
+static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage)
+{
+	gvar *g;
+	for (g = gvars; g; g = g->next) {
+		sbuf b = {0, 0, 0};
+		uint32_t galign = 0;
+		char abuf[32];
+		const char *apfx = "";
+		if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
+		    galign >= 8u && (galign & (galign - 1u)) == 0u) {
+			snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
+			apfx = abuf;
+		}
+		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
+			sbuf z = {0, 0, 0};
+			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
+					 g->t, ABSENT, 0, g->sym) >= 0) {
+				if (g->t->k == LT_STRUCT)
+					fprintf(out, "%s%sstruct %s %s;\n", apfx, storage, mangle("s_", g->t->sname), g->cname);
+				else
+					fprintf(out, "%s%s%s %s[%ld];\n", apfx, storage,
+						g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
+									   : lt_ctype(g->t->elem),
+						g->cname, g->t->n);
+				sb_add(ginit, z.p ? z.p : "");
+				free(z.p);
+				continue;
+			}
+			free(z.p);
+		}
+		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
+			/* one {0}: no compiler asks for more braces around an all-zero aggregate */
+			if (g->t->k == LT_STRUCT)
+				fprintf(out, "%s%sstruct %s %s = {0};\n", apfx, storage, mangle("s_", g->t->sname), g->cname);
+			else
+				fprintf(out, "%s%s%s %s[%ld] = {0};\n", apfx, storage,
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->cname, g->t->n);
+			continue;
+		}
+		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
+		if (g->t->k == LT_STRUCT)
+			fprintf(out, "%s%sstruct %s %s = %s;\n", apfx, storage, mangle("s_", g->t->sname), g->cname, b.p);
+		else if (g->t->k == LT_ARRAY)
+			fprintf(out, "%s%s%s %s[%ld] = %s;\n", apfx, storage,
+				g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
+							   : lt_ctype(g->t->elem),
+				g->cname, g->t->n, b.p);
+		else
+			fprintf(out, "%s%s%s %s = %s;\n", apfx, storage, lt_ctype(g->t), g->cname, b.p);
+		free(b.p);
+	}
+}
+
 void lower_program(FILE *out, const char *resolutes, const char *engine)
 {
 	lower_syms_init();
@@ -11307,58 +11491,162 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	}
 	addr_entries = NIL;
 	all_memo_arrs = NIL;
+	/* Multi-TU split emission (--emit-parts N, N > 1): emit <stem>_shared.h, part 0 (out), and <stem>_p1..p{N-1}.c */
+	if (ctil_opt.emit_parts > 1 && !engine && ctil_opt.emit_out_path) {
+		int nparts = (int)ctil_opt.emit_parts;
+		char sh_path[4096], part_path[4096];
+		const char *sh_base;
+		FILE *tmp, *shf;
+		size_t nspecs = 0, total_bytes = 0, i;
+		spec **sarr;
+		size_t *sbytes;
+		size_t pstart[64], pend[64];
+		int p;
+		ctil_part_path(ctil_opt.emit_out_path, -1, sh_path, sizeof sh_path);
+		sh_base = sh_path;
+		for (i = 0; sh_path[i]; i++)
+			if (sh_path[i] == '/' || sh_path[i] == '\\')
+				sh_base = sh_path + i + 1;
+		/* 1. Shared header: preamble, CTIL_PART_VIS, structs, wprotos, extern spec protos, extern gvars */
+		tmp = tmpfile();
+		if (!tmp)
+			ctil_error(ABSENT, "cannot make a temporary file");
+		emit_preamble(tmp, resolutes, NULL);
+		fprintf(tmp, "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__CYGWIN__)\n"
+			     "#define CTIL_PART_VIS __attribute__((visibility(\"hidden\")))\n"
+			     "#else\n#define CTIL_PART_VIS\n#endif\n\n");
+		fputs(structs_out.p ? structs_out.p : "", tmp);
+		fputs(wprotos.p ? wprotos.p : "", tmp);
+		free(wprotos.p);
+		for (s = specs; s; s = s->next)
+			fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+		fprintf(tmp, "\n");
+		for (g = gvars; g; g = g->next) {
+			uint32_t galign = 0;
+			char abuf[32];
+			const char *apfx = "";
+			if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
+			    galign >= 8u && (galign & (galign - 1u)) == 0u) {
+				snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
+				apfx = abuf;
+			}
+			if (g->t->k == LT_STRUCT)
+				fprintf(tmp, "%sextern CTIL_PART_VIS struct %s %s;\n", apfx, mangle("s_", g->t->sname), g->cname);
+			else if (g->t->k == LT_ARRAY)
+				fprintf(tmp, "%sextern CTIL_PART_VIS %s %s[%ld];\n", apfx,
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->cname, g->t->n);
+			else
+				fprintf(tmp, "%sextern CTIL_PART_VIS %s %s;\n", apfx, lt_ctype(g->t), g->cname);
+		}
+		shf = fopen(sh_path, "wb");
+		if (!shf) {
+			fclose(tmp);
+			ctil_error(ABSENT, "cannot write %s", sh_path);
+		}
+		emit_pfx_copy(tmp, shf);
+		fclose(tmp);
+		if (fclose(shf) != 0)
+			ctil_error(ABSENT, "cannot write %s", sh_path);
+		/* 2. Partition specs into N contiguous byte-balanced slices (preserving DFS call locality) */
+		for (s = specs; s; s = s->next)
+			nspecs++;
+		sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
+		sbytes = malloc((nspecs ? nspecs : 1) * sizeof(size_t));
+		for (i = 0, s = specs; s; s = s->next, i++) {
+			sarr[i] = s;
+			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
+			total_bytes += sbytes[i];
+		}
+		{
+			size_t cur = 0, rem_bytes = total_bytes;
+			for (p = 0; p < nparts; p++) {
+				pstart[p] = cur;
+				if (p == nparts - 1) {
+					cur = nspecs;
+				} else if (cur < nspecs) {
+					size_t target = rem_bytes / (size_t)(nparts - p);
+					size_t acc = 0;
+					while (cur < nspecs) {
+						size_t sz = sbytes[cur];
+						if (acc > 0 && acc + sz > target &&
+						    (acc + sz - target) > (target - acc))
+							break;
+						acc += sz;
+						cur++;
+						if (acc >= target)
+							break;
+					}
+					rem_bytes = acc < rem_bytes ? rem_bytes - acc : 0;
+				}
+				pend[p] = cur;
+			}
+		}
+		/* 3. Part 0 (out): gvars, part0_defs, ctil_globals_init, emit_state, slice 0 of specs, wrappers */
+		tmp = tmpfile();
+		if (!tmp)
+			ctil_error(ABSENT, "cannot make a temporary file");
+		fprintf(tmp, "/* Generated by ctil from the description (part 0 of %d). Do not edit. */\n", nparts);
+		fprintf(tmp, "#include \"%s\"\n\n", sh_base);
+		if (part0_defs.p)
+			fputs(part0_defs.p, tmp);
+		emit_gvars_block(tmp, &ginit, "CTIL_PART_VIS ");
+		if (ginit.p) {
+			fprintf(tmp, "\n__attribute__((constructor)) static void ctil_globals_init(void)\n{\n"
+				     "\t__asm__ __volatile__(\"\");\n%s}\n", ginit.p);
+			free(ginit.p);
+		}
+		fprintf(tmp, "\n");
+		emit_state(tmp);
+		for (i = pstart[0]; i < pend[0]; i++) {
+			spec *sp = sarr[i];
+			if (sp->par)
+				fputs(sp->par, tmp);
+			fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", spec_sec_attr(sp), spec_proto_nostatic(sp), sp->code);
+		}
+		fputs(wrappers.p ? wrappers.p : "", tmp);
+		free(wrappers.p);
+		emit_pfx_copy(tmp, out);
+		fclose(tmp);
+		/* 4. Parts 1..N-1: <stem>_p<p>.c */
+		for (p = 1; p < nparts; p++) {
+			FILE *pf;
+			ctil_part_path(ctil_opt.emit_out_path, p, part_path, sizeof part_path);
+			tmp = tmpfile();
+			if (!tmp)
+				ctil_error(ABSENT, "cannot make a temporary file");
+			fprintf(tmp, "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n", p, nparts);
+			fprintf(tmp, "#include \"%s\"\n\n", sh_base);
+			if (pstart[p] == pend[p]) {
+				fprintf(tmp, "typedef int ctil_empty_part_%d_;\n", p);
+			} else {
+				for (i = pstart[p]; i < pend[p]; i++) {
+					spec *sp = sarr[i];
+					if (sp->par)
+						fputs(sp->par, tmp);
+					fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", spec_sec_attr(sp), spec_proto_nostatic(sp), sp->code);
+				}
+			}
+			pf = fopen(part_path, "wb");
+			if (!pf) {
+				fclose(tmp);
+				ctil_error(ABSENT, "cannot write %s", part_path);
+			}
+			emit_pfx_copy(tmp, pf);
+			fclose(tmp);
+			if (fclose(pf) != 0)
+				ctil_error(ABSENT, "cannot write %s", part_path);
+		}
+		free(sarr);
+		free(sbytes);
+		return;
+	}
 	FILE *final = out;
 	out = tmpfile();
 	if (!out)
 		ctil_error(ABSENT, "cannot make a temporary file");
-	fprintf(out, "/* Generated by ctil from the description. Do not edit. */\n");
-	fprintf(out, "#define CTIL_PREFIX %s\n#define CTIL_ENV_PREFIX \"", ctil_prefix);
-	{
-		const char *p;
-		for (p = ctil_prefix; *p; p++)
-			putc(toupper((unsigned char)*p), out);
-	}
-	fprintf(out, "_\"\n");
-	fprintf(out, "#include <stddef.h>\n#include <stdint.h>\n#include <math.h>\n#include \"ctilrt.h\"\n");
-	if (engine)
-		fprintf(out, "#include \"engine.h\"\n");
-	{
-		char buf[256], *tok;
-		snprintf(buf, sizeof buf, "%s", resolutes);
-		for (tok = strtok(buf, ","); tok; tok = strtok(NULL, ","))
-			fprintf(out, "#include \"%s.h\"\n", tok);
-	}
-	fprintf(out, "\n");
-	/* independent loops' workers and GPU dispatch (lw_independent): a resolute with workers/GPU defines them;
-	 * else CPU fallback / plain C loop */
-	fprintf(out, "#ifndef CTIL_PAR_FOR\n#define CTIL_PAR_FOR(fn, ctx, n) do { uint32_t ctil_i_; "
-		     "for (ctil_i_ = 0; ctil_i_ < (n); ctil_i_++) (fn)((ctx), ctil_i_); } while (0)\n#endif\n"
-		     "#ifndef CTIL_GPU_FOR\n#define CTIL_GPU_FOR(fn, ctx, n, gl, gp, cp) do { (void)(gl); "
-		     "(void)(gp); (void)(cp); CTIL_PAR_FOR((fn), (ctx), (n)); } while (0)\n#endif\n"
-		     "#ifndef CTIL_GPU_FOR_KERNEL\n"
-		     "#ifndef CTIL_GPUDISP_H\n"
-		     "struct ctil_gpu_buf_desc { void *host_ptr; uint32_t len; uint8_t elem_bytes; uint8_t signed_elem; uint8_t flags; uint8_t is_float; const uint64_t *epoch_ptr; };\n"
-		     "struct ctil_gpu_scalar_desc { uint32_t ctx_off; uint8_t size_bytes; uint8_t signed_val; uint8_t is_bool; uint8_t is_float; const void *addr; };\n"
-		     "struct ctil_gpu_kernel_blob { const char *backend; const void *code; uint32_t code_bytes; uint8_t needs_int64; uint8_t ban_opsrem_ok; uint8_t max_u0_params; };\n"
-		     "struct ctil_gpu_kernel_desc { const struct ctil_gpu_buf_desc *bufs; uint32_t nbufs; const struct ctil_gpu_scalar_desc *scalars; uint32_t nscalars; uint64_t ops_per_item; uint8_t has_exec_counter; uint8_t needs_int64; uint8_t ban_opsrem_ok; const struct ctil_gpu_kernel_blob *blobs; uint32_t nblobs; uint64_t cal_lat_fs; };\n"
-		     "#endif\n"
-		     "#define CTIL_GPU_FOR_KERNEL(fn, ctx, n, kdesc, gl, gp, cp) do { (void)(kdesc); (void)(gl); "
-		     "(void)(gp); (void)(cp); CTIL_PAR_FOR((fn), (ctx), (n)); } while (0)\n#endif\n"
-		     "#ifndef CTIL_PASSPLAN_PICK\n"
-		     "static inline int ctil_passplan_pick_cpu_(uint32_t n, const void *kd, uint64_t cs, uint64_t ws, uint64_t wp, uint32_t wa) {\n"
-		     "\t(void)kd; if (!wa || n <= 1u) return 0;\n"
-		     "\treturn ((uint64_t)n * wp + ws < (uint64_t)n * cs) ? 1 : 0;\n}\n"
-		     "#define CTIL_PASSPLAN_PICK(n, kdesc, cs, ws, wp, wa) ctil_passplan_pick_cpu_((n), (kdesc), (cs), (ws), (wp), (wa))\n"
-		     "#endif\n"
-		     "#ifndef CTIL_PAR_WORKER\n#define CTIL_PAR_WORKER() 0u\n#endif\n"
-		     "#ifndef CTIL_MEMO_LOAD\n"
-		     "#if defined(__GNUC__) || defined(__clang__)\n"
-		     "#define CTIL_MEMO_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)\n"
-		     "#define CTIL_MEMO_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELAXED)\n"
-		     "#else\n"
-		     "#define CTIL_MEMO_LOAD(p) (*(p))\n"
-		     "#define CTIL_MEMO_STORE(p, v) (*(p) = (v))\n"
-		     "#endif\n#endif\n\n");
+	emit_preamble(out, resolutes, engine);
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */
 	fputs(wprotos.p ? wprotos.p : "", out);
@@ -11366,56 +11654,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	for (s = specs; s; s = s->next)
 		fprintf(out, "%s%s;\n", spec_sec_attr(s), s->proto);
 	fprintf(out, "\n");
-	for (g = gvars; g; g = g->next) {
-		sbuf b = {0, 0, 0};
-		uint32_t galign = 0;
-		char abuf[32];
-		const char *apfx = "";
-		if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
-		    galign >= 8u && (galign & (galign - 1u)) == 0u) {
-			snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
-			apfx = abuf;
-		}
-		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
-			sbuf z = {0, 0, 0};
-			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
-					 g->t, ABSENT, 0, g->sym) >= 0) {
-				if (g->t->k == LT_STRUCT)
-					fprintf(out, "%sstatic struct %s %s;\n", apfx, mangle("s_", g->t->sname), g->cname);
-				else
-					fprintf(out, "%sstatic %s %s[%ld];\n", apfx,
-						g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
-									   : lt_ctype(g->t->elem),
-						g->cname, g->t->n);
-				sb_add(&ginit, z.p ? z.p : "");
-				free(z.p);
-				continue;
-			}
-			free(z.p);
-		}
-		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
-			/* one {0}: no compiler asks for more braces around an all-zero aggregate */
-			if (g->t->k == LT_STRUCT)
-				fprintf(out, "%sstatic struct %s %s = {0};\n", apfx, mangle("s_", g->t->sname), g->cname);
-			else
-				fprintf(out, "%sstatic %s %s[%ld] = {0};\n", apfx,
-					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
-								   : lt_ctype(g->t->elem),
-					g->cname, g->t->n);
-			continue;
-		}
-		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
-		if (g->t->k == LT_STRUCT)
-			fprintf(out, "%sstatic struct %s %s = %s;\n", apfx, mangle("s_", g->t->sname), g->cname, b.p);
-		else if (g->t->k == LT_ARRAY)
-			fprintf(out, "%sstatic %s %s[%ld] = %s;\n", apfx,
-				g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
-							   : lt_ctype(g->t->elem),
-				g->cname, g->t->n, b.p);
-		else
-			fprintf(out, "%sstatic %s %s = %s;\n", apfx, lt_ctype(g->t), g->cname, b.p);
-		free(b.p);
-	}
+	emit_gvars_block(out, &ginit, "static ");
 	if (ginit.p) {
 		/* the nonzero leaves of the large globals (before main: ELF .init_array). The empty asm
 		 * keeps LLVM's GlobalOpt from running the constructor at compile time, which would put
@@ -11436,23 +11675,6 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	if (engine)
 		emit_engine(out, engine, esyms, ecnames, esps, eplts, k);
 	/* PFX -> "<prefix>_" */
-	rewind(out);
-	{
-		unsigned char buf[65536];
-		size_t plen = strlen(ctil_prefix);
-		size_t got;
-		while ((got = fread(buf, 1, sizeof buf, out)) > 0) {
-			unsigned char *p = buf, *end = buf + got, *hit;
-			while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
-				if (hit > p)
-					fwrite(p, 1, (size_t)(hit - p), final);
-				fwrite(ctil_prefix, 1, plen, final);
-				fputc('_', final);
-				p = hit + 1;
-			}
-			if (p < end)
-				fwrite(p, 1, (size_t)(end - p), final);
-		}
-	}
+	emit_pfx_copy(out, final);
 	fclose(out);
 }

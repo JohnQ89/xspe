@@ -101,6 +101,7 @@ typedef struct pkg pkg;
 #define SF_BUILTIN 512u   /* SYM_FN is a pristine C primitive from defprim (not redefined) */
 #define SF_LEX_BOUND 1024u /* symbol was ever bound lexically by the bytecode compiler */
 #define SF_CALLED_FN 2048u /* symbol was ever compiled as a global call or macro by the bytecode compiler */
+#define SF_PRELUDE 4096u   /* SYM_FN is a pristine prelude CL definition eligible for VM inline */
 
 /* the objects' fields, by kind: index H_IDX(x) of each array of x's kind. Every array is static, sized at
  * its kind's bound (config.h): its address is fixed when ctil is linked, so an access loads no base, and the
@@ -545,7 +546,18 @@ L btil_struct_set(L o, L type, L idx, L val, L form);
 L btil_struct_typep(L o, L type);
 L btil_string_eq(L a, L b, L form);
 L btil_gethash(L key, L h, L def, L form);
+L btil_gethash_one(L key, L h, L def, L form);
 L btil_puthash(L key, L h, L val, L form);
+L btil_make_hash_test(L test, L form);
+L btil_nth(L idx, L list, L form);
+L btil_length(L seq, L form);
+L btil_reverse(L seq, L form);
+L btil_nreverse(L seq, L form);
+L btil_lognot(L x, L form);
+L btil_logbitp(L n, L x, L form);
+L btil_min2(L a, L b, L form);
+L btil_max2(L a, L b, L form);
+extern int btil_natives_on;
 L mk_string_stream(int input, const char *s, size_t n);
 void stream_write(L s, const char *p, size_t n);
 L stream_string(L s); /* string output stream contents */
@@ -629,6 +641,8 @@ L eval(L form, L env, L fenv);
 L eval_toplevel(L form);
 L eval_null_env(L form);
 L apply_fn(L fn, L args);
+L apply_fn1(L fn, L a);
+L apply_fn2(L fn, L a, L b);
 /* the C versions of a few prelude functions the evaluator runs instead of their Lisp
  * definitions, which the lowering keeps using (builtin.c's natives) */
 typedef L (*native_fn)(L fn, L args, L form);
@@ -665,6 +679,8 @@ struct ctil_opts {
 	const char *gpu_cal;     /* --gpu-cal FILE: plancore's GPU slots and kernels from ctil --gpu-calibrate's FILE */
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
+	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
+	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	int nsets;               /* --set NAME=VALUE: the settings the Lisp reads with %SETTING */
 	const char *set_name[CTIL_SETS_MAX], *set_value[CTIL_SETS_MAX];
 	size_t set_name_len[CTIL_SETS_MAX];
@@ -696,5 +712,7 @@ int truthy(L x);
 /* emission hooks (lower.c) */
 void lower_init(void);
 void lower_note_toplevel(L form);
+/* path for --emit-parts sibling file: part < 0 -> <stem>_shared.h, 0 -> out, >0 -> <stem>_p<part>.c */
+void ctil_part_path(const char *out, int part, char *buf, size_t cap);
 
 #endif
