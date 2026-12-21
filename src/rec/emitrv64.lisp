@@ -295,10 +295,15 @@
       (setq *rec-aot-save-k* (- *rec-pos* entry)))
     (rec-prologue-finish entry)))
 
+(defun rec-cell-repatch-at (imm-pos cell)
+  "RV64 currently exits to the run loop rather than embedding a link cell address"
+  (declare (type u32 imm-pos cell) (ignore imm-pos cell))
+  nil)
+
 (defun rec-cell-repatch (cell)
   "RV64 currently exits to the run loop rather than embedding a link cell address"
-  (declare (type u32 cell) (ignore cell))
-  nil)
+  (declare (type u32 cell))
+  (rec-cell-repatch-at *rec-cell-imm* cell))
 
 (defun rec-emit-link (n cost)
   (declare (type u32 n cost) (ignore cost))

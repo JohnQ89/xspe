@@ -231,6 +231,7 @@
         (defparameter %r-vt-nslots (make-array ,vtables :element-type '(unsigned-byte 32) :initial-element 0))
         (defparameter %r-tiv (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
           "Itanium: the address points of the vtables of __class (1), __si (2) and __vmi (3) type_info")
+        (define-tls %r-target %r-guard %r-toc %r-why)
         (defparameter %r-target 0) (defparameter %r-guard 0) (defparameter %r-toc 0) (defparameter %r-why 0)
         (defparameter %r-nsites 0)
         (defparameter %r-sites (make-array ,sites :element-type '(unsigned-byte 64) :initial-element 0))

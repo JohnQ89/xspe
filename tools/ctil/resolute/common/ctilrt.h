@@ -81,6 +81,15 @@
 #define XSPE_ALIGN(n) CTIL_ALIGN(n)
 #endif
 
+/* Thread-local storage for per-thread lowered globals (core:define-tls). */
+#ifndef CTIL_TLS
+#if defined(CTIL_ONE_THREAD) || defined(__DJGPP__) || defined(__MSDOS__)
+#define CTIL_TLS
+#else
+#define CTIL_TLS __thread
+#endif
+#endif
+
 /* The IEEE primitives lower to C float operations (below): each must be one
  * IEEE operation, rounded once to its own type in the default rounding mode.
  * No contraction of a*b+c into a fused multiply-add (also -ffp-contract=off

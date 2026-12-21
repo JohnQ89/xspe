@@ -586,7 +586,10 @@
 (defparameter *rp-tier-lpu* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 1))
 (defparameter *rp-tier-cost* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 
-;; Per-block input & scratch arrays
+;; Per-block input & scratch arrays (thread-local for concurrent JIT block compilation)
+(define-tls *rp-nregs* *rp-npairs* *rp-cap* *rp-uses* *rp-writes*
+            *rp-pair-role* *rp-pair-a* *rp-pair-b* *rp-pair-w*
+            *rp-ucost* *rp-assign* *rp-used* *rp-tier-of* *rp-chosen* *rp-order*)
 (defparameter *rp-nregs* 0)
 (defparameter *rp-npairs* 0)
 (defparameter *rp-cap* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))

@@ -128,6 +128,9 @@
 (defvar *ctil-aligned-globals* nil
   "Globals declared with explicit cache-line alignment: ((sym . align-bytes) ...).")
 
+(defvar *ctil-tls-globals* nil
+  "Globals declared thread-local (each host thread gets its own copy in lowered C).")
+
 (defmacro define-hot (name &key (align 64))
   "Mark NAME hot for L1i .stext placement with ALIGN-byte entry alignment (checked against L1i budget)."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -147,6 +150,12 @@
      (setq *ctil-aligned-globals* (cons (cons ',name ,align)
                                         (remove ',name *ctil-aligned-globals* :key #'car)))
      ',name))
+
+(defmacro define-tls (&rest names)
+  "Mark global NAMES thread-local in lowered C (CTIL_TLS); each host thread owns its copy."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (n ',names) (pushnew n *ctil-tls-globals*))
+     nil))
 
 ;; Declarative platform settings: each subsystem declares the settings its resolute reads, right beside its
 ;; defhosts, optionally gated by :when against defmodel build (host-setting-active-p in model.lisp). Each is an

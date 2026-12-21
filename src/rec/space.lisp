@@ -85,6 +85,9 @@
          (type (simple-array u32 (64)) *rec-scold-jmp* *rec-scold-ret* *rec-scold-idx* *rec-scold-vdirty*)
          (type (simple-array u8 (64)) *rec-scold-reg* *rec-scold-bytes*)
          (type (simple-array u64 (64)) *rec-scold-next* *rec-scold-dirty*))
+(define-tls *rec-store-reg* *rec-store-bytes* *rec-store-pending*
+            *rec-scold-jmp* *rec-scold-ret* *rec-scold-idx* *rec-scold-vdirty*
+            *rec-scold-reg* *rec-scold-bytes* *rec-scold-next* *rec-scold-dirty*)
 (defparameter *rec-store-reg* 0 "the register holding the address of the instruction's store into the space")
 (defparameter *rec-store-bytes* 0 "its size")
 (defparameter *rec-store-pending* 0 "1: the instruction stored into the space, the hook has not heard yet")

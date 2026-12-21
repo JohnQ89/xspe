@@ -24,6 +24,7 @@
 (declaim (type (simple-array u32 (256)) *bytes-at*)
          (type (simple-array u8 (256)) *bytes-len*)
          (type u32 *bytes-notes*))
+(define-tls *bytes-at* *bytes-len* *bytes-notes* *bytes-lost*)
 (defparameter *bytes-at* (make-array 256 :element-type 'u32 :initial-element 0)
   "where each noted host address starts in *rec-code*")
 (defparameter *bytes-len* (make-array 256 :element-type 'u8 :initial-element 0)

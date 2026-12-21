@@ -1,0 +1,3 @@
+phase1: ok, ppu blocks 260, spu blocks 9
+phase2: ok, new ppu blocks 138, new spu blocks 3, linked yes, probed yes
+phase3: ok, new ppu blocks 264, new spu blocks 3

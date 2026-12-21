@@ -635,6 +635,10 @@
 (defconstant +jid-fill+ 2)
 (defconstant +jid-scan-zero+ 3)
 
+(define-tls *jid-op* *jid-dst* *jid-src* *jid-val* *jid-cnt* *jid-tmp*
+            *jid-has-tmp* *jid-has-val* *jid-pre-dst* *jid-pre-src*
+            *jid-flags-written* *jid-insns* *jid-loop-pc* *jid-exit-pc*)
+
 (defparameter *jid-op* 0)
 (defparameter *jid-dst* 0)
 (defparameter *jid-src* 0)
@@ -916,6 +920,12 @@
          (type u32 *rjid-ld-dst* *rjid-ld-base* *rjid-st-base* *rjid-st-val* *rjid-br-reg*)
          (type u8 *rjid-ld-pre* *rjid-st-pre*)
          (type u64 *rjid-br-target*))
+
+(define-tls *rjid-nloads* *rjid-nstores* *rjid-naddis* *rjid-has-br*
+            *rjid-ld-dst* *rjid-ld-base* *rjid-ld-pre*
+            *rjid-st-base* *rjid-st-val* *rjid-st-pre*
+            *rjid-br-reg* *rjid-br-target*
+            *rjid-addi-reg* *rjid-addi-step* *rjid-words*)
 
 (defparameter *rjid-nloads* 0)
 (defparameter *rjid-nstores* 0)

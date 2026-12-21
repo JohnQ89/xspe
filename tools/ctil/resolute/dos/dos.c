@@ -1941,9 +1941,16 @@ int32_t CTIL_N(host_media_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32
 
 #define CODE_FULL 0xFFFFFFFFu
 static uint32_t code_used;
+static uint32_t code_resets;
 static uint8_t code_ready;
 
-void CTIL_N(host_code_reset)(void) { code_used = 0; }
+void CTIL_N(host_code_reset)(void)
+{
+	code_used = 0;
+	code_resets++;
+}
+
+uint32_t CTIL_N(host_code_resets)(void) { return code_resets; }
 
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 {

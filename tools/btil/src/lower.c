@@ -11132,6 +11132,8 @@ static int in_state(L sym, L parts)
 	return 0;
 }
 
+static int core_list_has(const char *varname, L sym);
+
 static void emit_state(FILE *out)
 {
 	L st = sym_in("CORE", "*CTIL-STATE*"), ex = sym_in("CORE", "*CTIL-STATE-EXCEPT*");
@@ -11140,8 +11142,11 @@ static void emit_state(FILE *out)
 	gvar *g;
 	fprintf(out, "const struct ctil_state_var " PFX "state[] = {\n");
 	for (g = gvars; g; g = g->next)
-		if (in_state(g->sym, parts) && !in_state(g->sym, except))
+		if (in_state(g->sym, parts) && !in_state(g->sym, except)) {
+			if (core_list_has("*CTIL-TLS-GLOBALS*", g->sym))
+				ctil_error(g->sym, "thread-local global %s cannot be in define-state", SYM_NAME(g->sym));
 			fprintf(out, "\t{\"%s\", &%s, sizeof %s},\n", g->cname, g->cname, g->cname);
+		}
 	fprintf(out, "\t{0, 0, 0}\n};\n\n");
 }
 
@@ -11561,21 +11566,30 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage)
 	for (g = gvars; g; g = g->next) {
 		sbuf b = {0, 0, 0};
 		uint32_t galign = 0;
-		char abuf[32];
+		int is_tls = core_list_has("*CTIL-TLS-GLOBALS*", g->sym);
+		char abuf[32], sbuf_st[64];
 		const char *apfx = "";
 		if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
 		    galign >= 8u && (galign & (galign - 1u)) == 0u) {
 			snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
 			apfx = abuf;
 		}
-		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
+		if (is_tls) {
+			if (!strcmp(storage, "static "))
+				snprintf(sbuf_st, sizeof sbuf_st, "static CTIL_TLS ");
+			else
+				snprintf(sbuf_st, sizeof sbuf_st, "CTIL_TLS %s", storage);
+		} else {
+			snprintf(sbuf_st, sizeof sbuf_st, "%s", storage);
+		}
+		if (!is_tls && (g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && leaves_of(g->t, GZERO_MIN) >= GZERO_MIN) {
 			sbuf z = {0, 0, 0};
 			if (gzero_stores(&z, g->t->k == LT_ARRAY ? fmt("(%s)", g->cname) : g->cname, SYM_VALUE(g->sym),
 					 g->t, ABSENT, 0, g->sym) >= 0) {
 				if (g->t->k == LT_STRUCT)
-					fprintf(out, "%s%sstruct %s %s;\n", apfx, storage, mangle("s_", g->t->sname), g->cname);
+					fprintf(out, "%s%sstruct %s %s;\n", apfx, sbuf_st, mangle("s_", g->t->sname), g->cname);
 				else
-					fprintf(out, "%s%s%s %s[%ld];\n", apfx, storage,
+					fprintf(out, "%s%s%s %s[%ld];\n", apfx, sbuf_st,
 						g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 									   : lt_ctype(g->t->elem),
 						g->cname, g->t->n);
@@ -11588,9 +11602,9 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage)
 		if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
 			/* one {0}: no compiler asks for more braces around an all-zero aggregate */
 			if (g->t->k == LT_STRUCT)
-				fprintf(out, "%s%sstruct %s %s = {0};\n", apfx, storage, mangle("s_", g->t->sname), g->cname);
+				fprintf(out, "%s%sstruct %s %s = {0};\n", sbuf_st, apfx, mangle("s_", g->t->sname), g->cname);
 			else
-				fprintf(out, "%s%s%s %s[%ld] = {0};\n", apfx, storage,
+				fprintf(out, "%s%s%s %s[%ld] = {0};\n", sbuf_st, apfx,
 					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 								   : lt_ctype(g->t->elem),
 					g->cname, g->t->n);
@@ -11598,14 +11612,14 @@ static void emit_gvars_block(FILE *out, sbuf *ginit, const char *storage)
 		}
 		emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
 		if (g->t->k == LT_STRUCT)
-			fprintf(out, "%s%sstruct %s %s = %s;\n", apfx, storage, mangle("s_", g->t->sname), g->cname, b.p);
+			fprintf(out, "%s%sstruct %s %s = %s;\n", sbuf_st, apfx, mangle("s_", g->t->sname), g->cname, b.p);
 		else if (g->t->k == LT_ARRAY)
-			fprintf(out, "%s%s%s %s[%ld] = %s;\n", apfx, storage,
+			fprintf(out, "%s%s%s %s[%ld] = %s;\n", sbuf_st, apfx,
 				g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 							   : lt_ctype(g->t->elem),
 				g->cname, g->t->n, b.p);
 		else
-			fprintf(out, "%s%s%s %s = %s;\n", apfx, storage, lt_ctype(g->t), g->cname, b.p);
+			fprintf(out, "%s%s%s %s = %s;\n", sbuf_st, apfx, lt_ctype(g->t), g->cname, b.p);
 		free(b.p);
 	}
 }
@@ -11732,22 +11746,24 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		fprintf(tmp, "\n");
 		for (g = gvars; g; g = g->next) {
 			uint32_t galign = 0;
+			int is_tls = core_list_has("*CTIL-TLS-GLOBALS*", g->sym);
 			char abuf[32];
 			const char *apfx = "";
+			const char *tpfx = is_tls ? "CTIL_TLS " : "";
 			if (core_alist_u32("*CTIL-ALIGNED-GLOBALS*", g->sym, &galign) &&
 			    galign >= 8u && (galign & (galign - 1u)) == 0u) {
 				snprintf(abuf, sizeof abuf, "CTIL_ALIGN(%u) ", galign);
 				apfx = abuf;
 			}
 			if (g->t->k == LT_STRUCT)
-				fprintf(tmp, "%sextern CTIL_PART_VIS struct %s %s;\n", apfx, mangle("s_", g->t->sname), g->cname);
+				fprintf(tmp, "extern %sCTIL_PART_VIS %sstruct %s %s;\n", tpfx, apfx, mangle("s_", g->t->sname), g->cname);
 			else if (g->t->k == LT_ARRAY)
-				fprintf(tmp, "%sextern CTIL_PART_VIS %s %s[%ld];\n", apfx,
+				fprintf(tmp, "extern %sCTIL_PART_VIS %s%s %s[%ld];\n", tpfx, apfx,
 					g->t->elem->k == LT_STRUCT ? fmt("struct %s", mangle("s_", g->t->elem->sname))
 								   : lt_ctype(g->t->elem),
 					g->cname, g->t->n);
 			else
-				fprintf(tmp, "%sextern CTIL_PART_VIS %s %s;\n", apfx, lt_ctype(g->t), g->cname);
+				fprintf(tmp, "extern %sCTIL_PART_VIS %s%s %s;\n", tpfx, apfx, lt_ctype(g->t), g->cname);
 		}
 		shf = fopen(sh_path, "wb");
 		if (!shf) {

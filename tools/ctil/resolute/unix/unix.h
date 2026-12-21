@@ -209,6 +209,7 @@ uint32_t CTIL_N(host_media_pitch)(uint32_t h, uint32_t p);
 /* the recompiler's code cache (src/rec/hosts.lisp): an executable region,
  * written through a read-write view, run from a read-execute one */
 void CTIL_N(host_code_reset)(void);
+uint32_t CTIL_N(host_code_resets)(void);
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_used)(void);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);

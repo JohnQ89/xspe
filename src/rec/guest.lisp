@@ -332,6 +332,7 @@
              (wt (rec-word-type state (or (isel::guest-insn-bytes isa) 4))))
         `(,@(when emit-vars
               `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
+                (define-tls ,pred-state ,pred-now ,pred-slot)
                 (defparameter ,pred-state 0)
                 (defparameter ,pred-now 0)
                 (defparameter ,pred-slot 0)))
@@ -447,6 +448,7 @@
           `(progn
              ,@(when pred
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
+                   (define-tls ,pred-state ,pred-now ,pred-slot)
                    (defparameter ,pred-state 0)
                    (defparameter ,pred-now 0)
                    (defparameter ,pred-slot 0)))
@@ -543,9 +545,10 @@
         (when (and plain guarded (< guarded plain))
           (destructuring-bind (fold rtti pc-bytes) devirt
             (declare (ignore pc-bytes))
-            (list (intern (format nil "~A-BEGIN" (symbol-name fold)) :rec)
+            (list (intern (format nil "~A-BEGIN-DEFERRED" (symbol-name fold)) :rec)
                   (intern (format nil "~A-STEP" (symbol-name fold)) :rec)
-                  (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))))))))
+                  (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))
+                  (intern (format nil "~A-FLUSH-COUNTS" (symbol-name fold)) :rec)))))))
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
@@ -578,27 +581,29 @@
            (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a))))
            (dv (rec-devirt-plan devirt local explore))
            (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec)))
+           (compile (and (not explore) (intern (format nil "~A-COMPILE" (symbol-name translate)) :rec)))
+           (commit (and (not explore) (intern (format nil "~A-COMMIT" (symbol-name translate)) :rec)))
            (id-emit (and idiom (not local) (not explore)
                          (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec))))
       `(,@(when dv-exit
             `((defun ,dv-exit (target n cell)
                 "the guarded call's direct exit, before the block's plain one (the section's header): the aliases
-                 stored, npc compared with TARGET, pc TARGET and N run through CELL, its own; where npc differs the
-                 compare's jump lands after it"
+                 stored, npc compared with TARGET, pc TARGET and N run through placeholder CELL (repatched to its
+                 own cell under rec-lock at commit); where npc differs the compare's jump lands after it"
                 (declare (type u64 target) (type u32 n cell))
                 (rec-flush-dirty)
                 (let ((other (rec-emit-pc-guard target)) (plain *rec-cell-now*))
                   (declare (type u32 other plain))
-                  ;; its cell, given out once, takes no key test: no cell is given out again until the next drop
-                  (unless (or (= cell 0) (= cell +code-full+)) (setq *rec-cells-once* 1))
                   (setq *rec-npc-set* 0 *rec-cell-now* cell *rec-link-known* 1)
                   (rec-emit-end target n t)
-                  (setq *rec-npc-set* 1 *rec-cell-now* plain *rec-link-known* 0
-                        *rec-devirt-exits* (+ *rec-devirt-exits* 1))
+                  (setq *rec-dv-cell-imm* *rec-cell-imm*
+                        *rec-npc-set* 1 *rec-cell-now* plain *rec-link-known* 0)
                   (rec-patch-rel32 other))
                 nil)))
-        (defun ,translate ,args
-          "translate the block at PC -> its slot"
+        (defun ,(if explore translate compile) ,args
+          ,(if explore
+               "translate the block at PC for the explorer"
+               "compile the block at PC into thread-local *rec-code* without holding rec-lock")
           ,decl
           (,begin)
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
@@ -615,7 +620,8 @@
                                      (if call-hook-if
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
-                                     0))
+                                     0)
+                *rec-blk-devirt* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0)
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
@@ -668,9 +674,9 @@
             (when (= *rec-aot* 1)
               (setq *rec-aot-block-n* n *rec-aot-fused* 0)
               (rec-aot-fp-reset-local))
-            (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
-              (declare (type u64 mask) (type u32 i))
-              ,@(when id-emit `((,id-emit pc n)))
+            (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
+              (declare (type u64 mask) (type u32 i bnat bfall))
+              ,@(when id-emit `((when (,id-emit pc n) (setq *rec-blk-idiom* 1))))
               (loop
                 (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
                 (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
@@ -690,11 +696,11 @@
                       (progn
                         ,(if local
                              '(setq mask (logior mask (ash 1 i)))
-                             '(setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i))))
+                             '(setq bnat (+ bnat 1) mask (logior mask (ash 1 i))))
                         ,@(when p-done `((,p-done insn 0))))
                       (progn ,@(when p-sync `((,p-sync)))
                              (rec-emit-fallback at i insn (,step-address insn))
-                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1))))
+                             ,@(unless local '((setq bfall (+ bfall 1))))
                              ,@(when p-done `((,p-done insn 1)))))
                   (when (= *rec-aot* 1)
                     (rec-aot-post-insn insn)
@@ -717,61 +723,126 @@
                           (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
                           (rec-emit-end ,(funcall at 'n) n nil)
                           (rec-explore-block n entry mask npool)))
-                    (if local
-                        `((let ((cell ,(if chain
-                                           `(if ,no-link +code-full+
-                                                ,(if (rec-i386-p) '(rec-new-cells +lcode-instances+) '(rec-new-cells (* 2 +lcode-instances+))))
-                                           0)))
-                            (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
-                            (rec-emit-end ,(funcall at 'n) n nil)
-                            (lcode-commit inst mem pc n entry mask cell)))
-                        `((let ((cell ,(if chain
-                                           `(if (or ,no-link (= *rec-aot* 1)) +code-full+
-                                                ,(if (rec-i386-p) '(rec-new-cell) '(rec-new-cell-pair)))
-                                           0)))
-                            (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
-                            ;; the guarded call: the block whole, its last instruction the branch the fold decided,
-                            ;; written natively
-                            ,@(when dv-exit
-                                `((when (and (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask) (= *rec-npc-set* 1)
-                                             (= *rec-aot-frame* 0) (rec-room-p) (< *rec-cells* +code-links+))
-                                    (,dv-exit dvt n (if (and (= *rec-chain* 1) (/= cell +code-full+)) (rec-new-cell) cell)))))
-                            (rec-emit-end ,(funcall at 'n) n nil)
-                            (rec-commit-block pc n entry mask cell first-hook)))))))))
+                      `((let ((need-cell ,(if chain
+                                              (if local
+                                                  `(if ,no-link 0 1)
+                                                  `(if (or ,no-link (= *rec-aot* 1)) 0 1))
+                                              0)))
+                          (declare (type u8 need-cell))
+                          (setq *rec-blk-need-cell* need-cell
+                                *rec-cell-now* ,(if chain '(if (= need-cell 1) 0 +code-full+) 0)
+                                *rec-native-before* (logcount mask))
+                          ;; the guarded call: the block whole, its last instruction the branch the fold decided,
+                          ;; written natively (placeholder cell 0, repatched under rec-lock at commit)
+                          ,@(when dv-exit
+                              `((when (and (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask) (= *rec-npc-set* 1)
+                                           (= *rec-aot-frame* 0) (rec-room-p))
+                                  (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1)) 0 +code-full+))
+                                  (setq *rec-blk-devirt* 1))))
+                          (rec-emit-end ,(funcall at 'n) n nil)
+                          (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
+                                *rec-blk-hook* first-hook *rec-blk-native* bnat *rec-blk-fallback* bfall)
+                          nil)))))))
+        ,@(unless explore
+            `((defun ,commit ,args
+                "allocate link cells, repatch *rec-code*, and publish the compiled block under rec-lock -> slot"
+                ,decl
+                (let ((cell ,(if chain
+                                 (if local
+                                     `(if (= *rec-blk-need-cell* 1)
+                                          ,(if (rec-i386-p) '(rec-new-cells +lcode-instances+) '(rec-new-cells (* 2 +lcode-instances+)))
+                                          +code-full+)
+                                     `(if (= *rec-blk-need-cell* 1)
+                                          ,(if (rec-i386-p) '(rec-new-cell) '(rec-new-cell-pair))
+                                          +code-full+))
+                                 0))
+                      ,@(when dv-exit '((dv-cell +code-full+))))
+                  (declare (type u32 cell ,@(when dv-exit '(dv-cell))))
+                  ,@(when dv-exit
+                      `((when (= *rec-blk-devirt* 1)
+                          (when (and (= *rec-chain* 1) (= *rec-blk-need-cell* 1))
+                            (setq dv-cell (rec-new-cell)
+                                  *rec-cells-once* 1)))
+                        (,(fourth dv))))
+                  (when (= *rec-blk-need-cell* 1)
+                    (rec-cell-repatch cell)
+                    ,@(unless local '((host-code-link-probe-set cell *rec-exit-probes*)))
+                    ,@(when dv-exit
+                        '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1))
+                            (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell)))))
+                  (let ((slot ,(if local
+                                   '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell)
+                                   '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
+                    (declare (type u32 slot))
+                    ,@(unless local
+                        '((setq *rec-native* (+ *rec-native* *rec-blk-native*)
+                                *rec-fallback* (+ *rec-fallback* *rec-blk-fallback*))))
+                    ,@(when dv-exit
+                        '((when (and (/= slot +rec-no-room+) (= *rec-blk-devirt* 1))
+                            (setq *rec-devirt-exits* (+ *rec-devirt-exits* 1)))))
+                    ,@(when id-emit
+                        '((when (and (/= slot +rec-no-room+) (= *rec-blk-idiom* 1))
+                            (setq *rec-idiom-blocks* (+ *rec-idiom-blocks* 1)))))
+                    slot)))
+              (defun ,translate ,args
+                "translate the block at PC -> its slot"
+                ,decl
+                (,compile ,@args)
+                ,(if local
+                     `(,commit inst mem pc)
+                     `(if (= *rec-aot* 1)
+                          (rec-aot-commit pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask*)
+                          (,commit pc))))))
         ,@(cond
            (explore nil)
            (local
              `((defun ,lookup (inst mem pc)
-                "the slot of INST's block at PC of its memory MEM, translated if
-                 need be: by one thread at a time, which looks again first"
+                "the slot of INST's block at PC of its memory MEM: compiled lock-free in
+                 parallel outside rec-lock, then deduplicated and published under rec-lock"
                 (declare (type u32 inst pc) (type ,*lcode-mem-type* mem))
                 (let ((slot (lcode-find inst mem pc)))
                   (if (= slot +lcode-none+)
                       (loop
-                        (rec-lock)
-                        (let* ((s (lcode-find inst mem pc))
-                               (r (if (= s +lcode-none+) (,translate inst mem pc) s))
-                               (gen *rec-gen*) (cause *rec-room-cause*))
-                          (declare (type u32 s r gen) (type u8 cause))
-                          (host-rec-unlock)
-                          (if (= r +rec-no-room+) (rec-room gen cause) (return r))))
+                        (let ((gen0 (host-code-resets)))
+                          (declare (type u32 gen0))
+                          (,compile inst mem pc)
+                          (rec-lock)
+                          (let* ((stale (/= (host-code-resets) gen0))
+                                 (s (if stale +lcode-none+ (lcode-find inst mem pc)))
+                                 (r (cond (stale +rec-no-room+)
+                                          ((/= s +lcode-none+) s)
+                                          (t (,commit inst mem pc))))
+                                 (gen *rec-gen*) (cause *rec-room-cause*))
+                            (declare (type u32 s r gen) (type u8 cause))
+                            (host-rec-unlock)
+                            (cond (stale nil)
+                                  ((= r +rec-no-room+) (rec-room gen cause))
+                                  (t (return r))))))
                       slot)))))
            (t
              `((defun ,lookup (pc)
-                "the slot of the block at PC, translated if need be: by one thread
-                 at a time, which looks again first (block.lisp)"
+                "the slot of the block at PC: compiled lock-free in parallel outside
+                 rec-lock, then deduplicated and published under rec-lock (block.lisp)"
                 (declare (type u64 pc))
                 (let ((slot (rec-slot pc)) (key (wrap 64 (+ pc 1))))
                   (if (= (host-rec-tag *rec-tag* slot) key)
                       slot
                       (loop
-                        (rec-lock)
-                        (let* ((s (rec-slot pc))
-                               (r (if (= (host-rec-tag *rec-tag* s) key) s (,translate pc)))
-                               (gen *rec-gen*) (cause *rec-room-cause*))
-                          (declare (type u32 s r gen) (type u8 cause))
-                          (host-rec-unlock)
-                          (if (= r +rec-no-room+) (rec-room gen cause) (return r))))))))))))))
+                        (let ((gen0 (host-code-resets)))
+                          (declare (type u32 gen0))
+                          (,compile pc)
+                          (rec-lock)
+                          (let* ((stale (/= (host-code-resets) gen0))
+                                 (s (if stale 0 (rec-slot pc)))
+                                 (r (cond (stale +rec-no-room+)
+                                          ((= (host-rec-tag *rec-tag* s) key) s)
+                                          (t (,commit pc))))
+                                 (gen *rec-gen*) (cause *rec-room-cause*))
+                            (declare (type u32 s r gen) (type u8 cause))
+                            (host-rec-unlock)
+                            (cond (stale nil)
+                                  ((= r +rec-no-room+) (rec-room gen cause))
+                                  (t (return r))))))))))))))))
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm

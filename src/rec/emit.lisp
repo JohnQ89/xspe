@@ -47,6 +47,11 @@
                 (type u16 *rec-gprs-held*)
                 (type u8 *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride* *rec-pc-bytes* *rec-nalias*)
                 (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at* *rec-spill-base*))
+       (define-tls *rec-alias* *rec-uses* *rec-alias-regs*
+                   *rec-nalias* *rec-gprs* *rec-gpr-count* *rec-gprs-held*
+                   *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride*
+                   *rec-gpr-base* *rec-fpr-base* *rec-spill-base*
+                   *rec-pc-at* *rec-npc-at* *rec-pc-bytes* *rec-pc-mask*)
        (defparameter *rec-alias* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 255)
          "guest GPR -> its host alias in this block, or 255")
        (defparameter *rec-uses* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 0)
@@ -80,6 +85,28 @@
          (type u32 *rec-pos* *rec-exit*)
          (type u64 *rec-dirty*)
          (type u8 *rec-ntemp* *rec-nvtemp*))
+
+(define-tls *rec-code* *rec-pos* *rec-exit* *rec-dirty* *rec-ntemp* *rec-nvtemp*
+            *rec-aot-frame* *rec-aot-internal* *rec-aot-save-k*
+            *rec-aot-stub-slowret* *rec-aot-stub-indjump* *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*
+            *rec-aot-plan* *rec-aot-inner* *rec-aot-ended*
+            *rec-aot-extra-n* *rec-aot-extra-suspended* *rec-aot-fused* *rec-aot-in-frame-store*
+            *rec-aot-block-n* *rec-aot-extra-reg* *rec-aot-extra-idx* *rec-aot-extra-gpr*
+            *rec-temps-max* *rec-push* *rec-npush*
+            *rec-chain* *rec-link-ways* *rec-cell-now* *rec-space-cold-on* *rec-scold-n*
+            *rec-chain-guard* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
+            *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub*
+            *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
+            *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
+            *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact*
+            *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
+            *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
+            *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
+            *rec-call-result* *rec-insn-bytes* *rec-counting* *rec-held-host*
+            *rec-aot-nrel* *rec-aot-rel-pos* *rec-aot-rel-addr* *rec-aot-rel-kind* *rec-aot-ipos*
+            *rec-two-ways*
+            *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
+            *rec-blk-native* *rec-blk-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*)
 
 (defparameter *rec-code* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written")
@@ -192,10 +219,11 @@
 (defparameter *rec-chain-guard* -1
   "the offset in the guest's state of a byte that must be 0 for a normal exit to follow its link (the SPU's
    interrupt enable: an interrupt is taken between two blocks, in the run loop), or -1 for none")
-(declaim (type u32 *rec-guard-jump* *rec-guard-own* *rec-cell-imm*))
+(declaim (type u32 *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*))
 (defparameter *rec-guard-jump* 0 "where the guard's jump of the exit being written ends (rec-emit-link)")
 (defparameter *rec-guard-own* 0 "where the jump of the guest's own test of that exit ends, 0 none (rec-emit-link-guard)")
 (defparameter *rec-cell-imm* 0 "where the immediate/words of the cell's address in the block's link end (rec-emit-link)")
+(defparameter *rec-dv-cell-imm* 0 "where the immediate/words of the guarded direct exit's cell address ends (guest.lisp)")
 (declaim (type u8 *rec-link-known*))
 (defparameter *rec-link-known* 0
   "1: the exit being written goes to a known pc in a cell of its own, which names no other block: rec-emit-link
@@ -204,13 +232,32 @@
 (defparameter *rec-link-probe* 0
   "1: the guest's linked exits whose next pc a native branch wrote probe block.lisp's table when their cells name
    other blocks (DEFINE-REC-GUEST :probe; the table probe, hosts.lisp), on a host whose link writes one")
-(declaim (type u8 *rec-probe-room*) (type u64 *rec-probe-stub*))
+(declaim (type u8 *rec-probe-room*) (type u64 *rec-probe-stub* *rec-probe-stub-global*))
 (defparameter *rec-probe-room* 0
   "1: the block being written may end in an exit with the table probe (its first pass ended at a branch, in a guest
    that probes): REC-ROOM-P keeps room for the probe's call")
-(defparameter *rec-probe-stub* 0 "the host address of the table probe's stub, 0 before it is written (emitx86.lisp, emita64.lisp)")
+(defparameter *rec-probe-stub* 0 "thread-local cache of the table probe's stub address, 0 before this thread fetched it")
+(defparameter *rec-probe-stub-global* 0 "shared table probe stub address, initialized once under rec-lock")
 
-(declaim (notinline rec-probe-stub-ensure))
+;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
+(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-blk-native* *rec-blk-fallback*)
+         (type u64 *rec-blk-mask*)
+         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*))
+(defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
+(defparameter *rec-blk-entry* 0 "entry offset in *rec-code* of the compiled block")
+(defparameter *rec-blk-mask* 0 "native instruction bitmask of the compiled block")
+(defparameter *rec-blk-hook* 0 "1 when the compiled block starts with a hook")
+(defparameter *rec-blk-native* 0 "native instructions emitted in the compiled block")
+(defparameter *rec-blk-fallback* 0 "fallback instructions emitted in the compiled block")
+(defparameter *rec-blk-need-cell* 0 "1 when the compiled block's link exit needs a real cell allocated and repatched")
+(defparameter *rec-blk-devirt* 0 "1 when the compiled block emitted a guarded devirt exit needing a cell repatch")
+(defparameter *rec-blk-idiom* 0 "1 when the compiled block emitted a guarded loop-idiom vector fast path")
+
+(declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked))
+(defun rec-probe-stub-ensure-locked ()
+  "the table probe's stub written once per run (caller already holds rec-lock)"
+  nil)
+
 (defun rec-probe-stub-ensure ()
   "the table probe's stub written, once per run, before a block that may call it (a host that writes one redefines
    it: emitx86.lisp, emita64.lisp); *rec-code* is free here"
@@ -997,7 +1044,6 @@
                           (= *rec-cell-per-inst* 0))
                  (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
                  (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
-                 (host-code-link-probe-set *rec-cell-now* 1)
                  (setq *rec-exit-probes* 1)
                  ,probe)))
          (rec-patch-rel32 none0)
@@ -1338,6 +1384,7 @@
 
     (declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty*)
              (type u8 *rec-valias-n*))
+    (define-tls *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-n*)
     (defparameter *rec-npool* 0 "the block's 128-bit constants (none)")
     (defparameter *rec-nfix* 0 "their reads (none)")
     (defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")

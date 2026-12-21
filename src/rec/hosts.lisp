@@ -50,10 +50,14 @@
 (defconstant +code-block-max+ 65536)
 
 (defvar *ref-code-used* 0 "reference only: bytes of the region in use")
+(defvar *ref-code-resets* 0 "reference only: times the region was reset")
 
 (defhost host-code-reset () nil
-  (setq *ref-code-used* 0)
+  (setq *ref-code-used* 0 *ref-code-resets* (wrap 32 (+ *ref-code-resets* 1)))
   nil)
+
+(defhost host-code-resets () u32
+  *ref-code-resets*)
 
 (defhost host-code-used () u32
   *ref-code-used*)

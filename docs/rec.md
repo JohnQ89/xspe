@@ -682,14 +682,23 @@ against (golden output, and ECL under `XSPE_ECL_ORACLE`).
 The host mode of the thread machinery (`src/core/sched`) runs guest threads on
 host threads, so blocks are looked up, translated and run by several at once:
 
-* A lookup reads the table with no lock. A miss takes the translation lock
-  (`rec-lock`; the waits are counted in `*rec-lock-waits*`, in the run's
-  summary when there are any), looks again, since another thread may have
-  just made the block, and translates: the emitter's state and the region are
-  the lock's.
+* A lookup reads the table with no lock. On a miss, the calling thread
+  compiles the block into its own thread-local emitter state (`core:define-tls`
+  for `*rec-code*`, scratch/alias/pool arrays, vector placement scratch, and
+  devirt/idiom fold state) **without holding `rec-lock`**, emitting link exits
+  with placeholder cell 0.
+* Once compilation finishes, the thread takes `rec-lock` briefly (`*rec-lock-waits*`
+  counts waits), verifies the code-cache reset epoch (`host-code-resets`) has
+  not advanced, re-checks the table (discarding its local buffer if another
+  thread already published the block), allocates real link cell(s), repatches
+  the cell address(es) in `*rec-code*`, copies the code into the region, and
+  publishes the slot.
 * A block goes in with its tag stored last (`host-rec-tag-set`, a release)
   and is found by its tag read first (`host-rec-tag`, an acquire), so a thread
   that finds a tag finds the block's entry, length and mask whole.
+* Once more than one host thread runs linked blocks (`code_runners > 1`),
+  `host-code-link` claims empty link cells lock-free via atomic CAS on
+  `taken` (`0 -> 1`), avoiding `code_link_lock` contention.
 * The run counters (`rec-entered`, `rec-ran`, `rec-ran-native`) are each host
   thread's own (`host-rec-count-add`) and summed when read, exact once the
   threads stopped.
@@ -699,6 +708,10 @@ host threads, so blocks are looked up, translated and run by several at once:
 `rec_threads` runs one program of 200 blocks on four host threads at once
 (`tests/rec/threads.lisp`, its threads in `threads.c`): each ends as the
 interpreter does, every block is translated once, and the counters add up.
+`rec_parcompile` (`tests/rec/parcompile.lisp`) stresses 8 concurrent host
+threads (4 PPU + 4 SPU) across disjoint parallel compilation, shared-block
+deduplication, lock-free link patching with the table probe, and `rec-reset`
+plus code rewrite.
 
 ## Links between blocks
 

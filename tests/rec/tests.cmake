@@ -943,10 +943,13 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_spupagelinks rec_spupagelinks ${rec_lisp_build} ${rec_t}/spupagelinks.lisp)
     # four SPUs' blocks run, translated and found by content on four host threads at once
     xspe_lower_run(rec_sputhreads rec_sputhreads ${rec_lisp_build} ${rec_t}/sputhreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
+    # 8 host threads (4 PPU + 4 SPU) stress-testing lock-free parallel compilation, deduplication,
+    # lock-free link patching, table probe, and rec-reset + code rewrite
+    xspe_lower_run(rec_parcompile rec_parcompile ${rec_lisp_build} ${rec_t}/parcompile.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile)
     if(XSPE_ISEL_RECPLANS)
         xspe_search_fixture(rec_search TESTS rec_recplans ${rec_search_tests} INPUT ${rec_isel})
     else()

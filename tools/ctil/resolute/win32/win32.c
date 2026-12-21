@@ -4006,13 +4006,43 @@ uint32_t CTIL_N(host_code_used)(void)
 	return (uint32_t)code_used;
 }
 
-static void code_map(void)
+uint32_t CTIL_N(host_code_resets)(void)
 {
-	void *p = VirtualAlloc(NULL, CODE_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+	return __atomic_load_n(&code_resets, __ATOMIC_ACQUIRE);
+}
+
+#ifndef CTIL_WIN32_9X
+static INIT_ONCE code_map_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK code_map_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	void *p;
+	(void)once;
+	(void)param;
+	(void)ctx;
+	p = VirtualAlloc(NULL, CODE_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
 	if (!p)
 		CTIL_N(trap)("VirtualAlloc of the code cache failed", "code_map");
-	code_base = (uint8_t *)p;
+	__atomic_store_n(&code_base, (uint8_t *)p, __ATOMIC_RELEASE);
+	return TRUE;
 }
+
+static void code_map(void)
+{
+	if (!__atomic_load_n(&code_base, __ATOMIC_ACQUIRE))
+		InitOnceExecuteOnce(&code_map_once, code_map_cb, NULL, NULL);
+}
+#else
+static void code_map(void)
+{
+	if (!code_base) {
+		void *p = VirtualAlloc(NULL, CODE_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+		if (!p)
+			CTIL_N(trap)("VirtualAlloc of the code cache failed", "code_map");
+		code_base = (uint8_t *)p;
+	}
+}
+#endif
 
 /* the stubs blocks call (src/rec/hosts.lisp, the table probe's): one small memory, written once per process under
  * the translation lock and never reset */
@@ -4423,9 +4453,30 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	e = (uint64_t)(uintptr_t)(code_base + entry);
 	if (__atomic_load_n(&l->entry, __ATOMIC_ACQUIRE) == e)
 		return;
+	if (__atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) > 1) {
+		uint32_t expected = 0;
+		if (__atomic_load_n(&l->taken, __ATOMIC_ACQUIRE))
+			return;
+		if (!__atomic_compare_exchange_n(&l->taken, &expected, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return;
+		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		return;
+	}
 	if (__atomic_load_n(&l->taken, __ATOMIC_ACQUIRE) && __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) > 1)
 		return;
 	AcquireSRWLockExclusive(&code_link_lock);
+	if (code_runners > 1) {
+		uint32_t expected = 0;
+		ReleaseSRWLockExclusive(&code_link_lock);
+		if (!__atomic_compare_exchange_n(&l->taken, &expected, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return;
+		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
+		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		return;
+	}
 	if (!(l->taken && code_runners > 1)) {
 		__atomic_store_n(&l->taken, 1, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);

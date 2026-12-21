@@ -49,6 +49,7 @@
          (defparameter *rec-valias-extra*
            (make-array ,(length alias-slots) :element-type '(unsigned-byte 8) :initial-contents ',alias-slots)
            "extra vector registers reserved for block-hot 128-bit vector aliases")
+         (define-tls *rec-pool-fix*)
          (defparameter *rec-pool-fix*
            (make-array ,(* 2 pool-loads) :element-type '(unsigned-byte 32) :initial-element 0)
            "each pool load: where its fixup is in the block, and its constant index + metadata")))))
@@ -71,6 +72,15 @@
          (type (simple-array u32 (8)) *rec-vslot-off*)
          (type (simple-array u8 (8)) *rec-vslot-uses* *rec-vslot-first* *rec-vslot-ban* *rec-vslot-reg* *rec-vslot-slot*)
          (type (simple-array u64 (1024)) *rec-pool*))
+(define-tls *rec-vfree* *rec-kfree* *rec-kpinned* *rec-vtemps-max*
+            *rec-vuses* *rec-vfirst* *rec-vreads* *rec-vwrites*
+            *rec-vloop-scale* *rec-vcalls* *rec-vuclobs* *rec-vrp-gpr* *rec-vrp-n*
+            *rec-valias* *rec-valias-slot* *rec-valias-gpr* *rec-valias-xmm*
+            *rec-valias-off* *rec-valias-first*
+            *rec-vslot-n* *rec-vslot-off* *rec-vslot-uses* *rec-vslot-first*
+            *rec-vslot-ban* *rec-vslot-reg* *rec-vslot-slot*
+            *rec-valias-n* *rec-valias-slots* *rec-valias-mask* *rec-vdirty*
+            *rec-pool* *rec-npool* *rec-nfix* *rec-insn-index*)
 (defparameter *rec-vfree* 0 "bitmask of free *rec-vscratch* indices for the current instruction")
 (defparameter *rec-kfree* #xFE "bitmask of predicate/mask registers k1..k7 that are free (unused on hosts without them)")
 (defparameter *rec-kpinned* 0 "bitmask of predicate/mask registers k1..k7 pinned by shared values")

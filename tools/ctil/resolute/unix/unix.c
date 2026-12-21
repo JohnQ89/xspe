@@ -5046,6 +5046,7 @@ void CTIL_N(host_code_reset)(void)
 }
 
 uint32_t CTIL_N(host_code_used)(void) { return (uint32_t)code_used; }
+uint32_t CTIL_N(host_code_resets)(void) { return __atomic_load_n(&code_resets, __ATOMIC_ACQUIRE); }
 
 static int anon_fd(const char *tag)
 {
@@ -5073,7 +5074,9 @@ static int anon_fd(const char *tag)
 /* one memory with no file behind it, mapped twice: a page of code is never
  * writable where it runs, and writing a block never takes the execute right
  * from a page another thread runs (as an mprotect of it would) */
-static void code_map(void)
+static pthread_once_t code_map_once = PTHREAD_ONCE_INIT;
+
+static void code_map_do(void)
 {
 	int fd = anon_fd("xspe-code");
 	void *rw, *rx;
@@ -5087,7 +5090,13 @@ static void code_map(void)
 		CTIL_N(trap)("mmap of the code cache failed", "code_map");
 	close(fd);
 	code_view = rw;
-	code_base = rx;
+	__atomic_store_n(&code_base, (uint8_t *)rx, __ATOMIC_RELEASE);
+}
+
+static void code_map(void)
+{
+	if (!__atomic_load_n(&code_base, __ATOMIC_ACQUIRE))
+		pthread_once(&code_map_once, code_map_do);
 }
 
 /* the stubs blocks call (src/rec/hosts.lisp, the table probe's): one small memory mapped twice as the region is,
@@ -5457,7 +5466,9 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 
 /* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions.
  * The exit reads the entry first: emptied, it goes first; filled, it goes last, after the pc and
- * length it vouches for. Once another host thread runs blocks, a filled cell keeps its block (code_runners). */
+ * length it vouches for. Once another host thread runs blocks (code_runners > 1), a filled cell
+ * keeps its block until rec-reset, so the 0 -> 1 transition claims l->taken lock-free via CAS
+ * without taking code_link_lock. */
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
 {
 	struct code_link *l;
@@ -5475,9 +5486,34 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	e = (uint64_t)(uintptr_t)(code_base + entry);
 	if (REC_ATOMIC_LOAD(&l->entry, __ATOMIC_ACQUIRE) == e)
 		return;
+#if UINTPTR_MAX > 0xFFFFFFFFu
+	if (REC_ATOMIC_LOAD(&code_runners, __ATOMIC_ACQUIRE) > 1) {
+		uint32_t expected = 0;
+		if (REC_ATOMIC_LOAD(&l->taken, __ATOMIC_ACQUIRE))
+			return;
+		if (!__atomic_compare_exchange_n(&l->taken, &expected, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return;
+		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
+		return;
+	}
+#endif
 	if (REC_ATOMIC_LOAD(&l->taken, __ATOMIC_ACQUIRE) && REC_ATOMIC_LOAD(&code_runners, __ATOMIC_ACQUIRE) > 1)
 		return;
 	pthread_mutex_lock(&code_link_lock);
+#if UINTPTR_MAX > 0xFFFFFFFFu
+	if (code_runners > 1) {
+		uint32_t expected = 0;
+		pthread_mutex_unlock(&code_link_lock);
+		if (!__atomic_compare_exchange_n(&l->taken, &expected, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return;
+		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
+		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
+		return;
+	}
+#endif
 	if (!(l->taken && code_runners > 1)) {
 		REC_ATOMIC_STORE(&l->taken, 1, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);

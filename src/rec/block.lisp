@@ -577,6 +577,7 @@
 
 (declaim (type (simple-array u32 (#.+rec-max-insns+)) *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-vdirty*)
          (type (simple-array u64 (#.+rec-max-insns+)) *rec-prefix-pc* *rec-prefix-dirty*))
+(define-tls *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-pc* *rec-prefix-dirty* *rec-prefix-vdirty*)
 (defparameter *rec-prefix-jump* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
   "each prefix exit's test: where its jump's displacement ends")
 (defparameter *rec-prefix-ran* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
@@ -680,7 +681,8 @@
           *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
           *rec-prefix-exit* (if (rec-prefix-exit-p) 1 0) *rec-prefix-n* 0)
     (when (and (= *rec-prefix-exit* 1) (= *rec-chain* 1)) (rec-prefix-links pc))
-    (when (= *rec-link-probe* 1) (rec-probe-stub-ensure))
+    (when (= *rec-link-probe* 1)
+      (if (= drop 0) (rec-probe-stub-ensure-locked) (rec-probe-stub-ensure)))
     (let ((entry (rec-emit-prologue)) (mask 0) (cell 0) (i 0))
       (declare (type u64 mask) (type u32 cell i))
       (setq at pc)
@@ -704,6 +706,8 @@
         (setq cell (if (= *rec-link-ways* 2) (rec-new-cell-pair) (rec-new-cell))))
       (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
       (rec-emit-end at n (rec-block-end-pc at) (rec-chain-cost pc n))
+      (when (= *rec-chain* 1)
+        (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
       ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
       ;; the drop giving the one its code names to the next block
@@ -1104,6 +1108,7 @@
   (setq *rec-fields-elided* t)
   `(progn
      (declaim (type (simple-array u32 (,+rec-max-insns+)) *rec-dead-fields-at*))
+     (define-tls *rec-dead-fields-at*)
      (defparameter *rec-dead-fields-at* (make-array ,+rec-max-insns+ :element-type 'u32 :initial-element 0)
        "the followed fields dead after each instruction of the block (REC-FIELDS-BACKWARD)")
      (defun rec-fields-backward (n)

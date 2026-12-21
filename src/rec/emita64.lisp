@@ -540,20 +540,25 @@
   (rec-a64 (a64-wide-word :zero r 0 (ldb (byte 16 0) v)))
   (dotimes (k 3) (rec-a64 (a64-wide-word :keep r (+ k 1) (ldb (byte 16 (* 16 (+ k 1))) v)))))
 
-(defun rec-cell-repatch (cell)
-  "the block being written names cell CELL in place of the one it was written with (block.lisp): the imm16 of
-   the four words before *REC-CELL-IMM*"
-  (declare (type u32 cell))
+(defun rec-cell-repatch-at (imm-pos cell)
+  "rewrite the four MOVZ/MOVK words ending at IMM-POS in *rec-code* to CELL's host address"
+  (declare (type u32 imm-pos cell))
   (let ((a (host-code-link-at cell)))
     (declare (type u64 a))
     (dotimes (k 4)
-      (let* ((p (+ (- *rec-cell-imm* 16) (* 4 k)))
+      (let* ((p (+ (- imm-pos 16) (* 4 k)))
              (w (logior (aref *rec-code* p) (ash (aref *rec-code* (+ p 1)) 8) (ash (aref *rec-code* (+ p 2)) 16)
                         (ash (aref *rec-code* (+ p 3)) 24))))
         (declare (type u32 p) (type u64 w))
         (setq w (logior (logand w #xFFE0001F) (ash (ldb (byte 16 (* 16 k)) a) 5)))
         (dotimes (j 4) (setf (aref *rec-code* (+ p j)) (ldb (byte 8 (* 8 j)) w))))))
   nil)
+
+(defun rec-cell-repatch (cell)
+  "the block being written names cell CELL in place of the one it was written with (block.lisp): the imm16 of
+   the four words before *REC-CELL-IMM*"
+  (declare (type u32 cell))
+  (rec-cell-repatch-at *rec-cell-imm* cell))
 
 (defun rec-a64-record-add (off v sub)
   "the chain record's u32 at OFF (X15) plus V, or minus it when SUB is 1"
@@ -797,10 +802,20 @@
                            (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
                            (rec-slot-shift) +rec-slot-bits+))
 
-(defun rec-probe-stub-ensure ()
-  "the table probe's stub written once per run (*rec-code* free, the translation lock held)"
+(defun rec-probe-stub-ensure-locked ()
+  "the table probe's stub written once per run (*rec-code* free, caller holds rec-lock)"
   (when (= *rec-probe-stub* 0)
-    (setq *rec-probe-stub* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
+    (when (= *rec-probe-stub-global* 0)
+      (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
+    (setq *rec-probe-stub* *rec-probe-stub-global*))
+  nil)
+
+(defun rec-probe-stub-ensure ()
+  "the table probe's stub written once per run (*rec-code* free, takes rec-lock at most once per thread)"
+  (when (= *rec-probe-stub* 0)
+    (rec-lock)
+    (rec-probe-stub-ensure-locked)
+    (host-rec-unlock))
   nil)
 
 (defun rec-emit-link-probe (hit)

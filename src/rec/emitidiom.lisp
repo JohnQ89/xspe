@@ -195,7 +195,6 @@
                  (rec-patch-rel32 fb5)
                  (rec-patch-rel32 fb6))
                (rec-load-hot)
-               (setq *rec-idiom-blocks* (+ *rec-idiom-blocks* 1))
                t))))
       `(defun rec-jit-emit-idiom-fastpath () nil)))
 
