@@ -272,7 +272,7 @@
 (defconstant +rsx-event-sync+ 4)     ; BACK_END_WRITE_SEMAPHORE_RELEASE: active colour target visible to CPU/SPU
 (defconstant +rsx-event-vblank+ 5)   ; the display's vblank: a flip it took (RSX-FLIP-LATCH) is done there
 
-;; a machine defines it again (src/sys/ps3/presentrsx.lisp): no direct calls
+;; a machine defines it again (src/sys/ps3/present.lisp): no direct calls
 (declaim (notinline rsx-event))
 
 (defun rsx-event (rsx kind)

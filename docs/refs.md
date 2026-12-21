@@ -9157,6 +9157,14 @@ code is never translated or copied. Cite the file and the commit.
   correctly rounded value; the same results out of the ranges and the
   same PE; from the Intel core's it differs by one unit in the last place
   at times, and in C1.
+- **[HWTEST-RPCS3-19251]** RPCS3 pull request #19251, "rsx: Implement flat
+  shading semantics", https://github.com/RPCS3/rpcs3/pull/19251, merged
+  2026-08-21 as `b97f4bd8da001396e62b5990b6563c929ec4aaa5`, with the
+  `HWTEST` label (RPCS3 is GPL-2.0-only, facts only, no code ported). A
+  hardware test on a real PS3 shows flat-shaded triangles ABC, CAB and BCA
+  give the whole triangle the colour of the last submitted vertex. Used by
+  `rsx-reset-clip` (`src/isa/rsx/nv4097.lisp`) and checked in
+  `tests/isa/rsx/viewportz.lisp`.
 - **[PS3CON]** Measured on a PS3 console, system software 4.92 with
   PS3HEN, 2026-12-04, by homebrew built with PSL1GHT (ps3dev's nightly of
   2026-11-16), each launched from the home menu. The main thread's stack

@@ -317,6 +317,7 @@ NV3089; 45 vertex program opcodes including `PSH`/`POP`; 67 fragment program opc
 | Test | What |
 |---|---|
 | `rsx_fifo` | a hand-built command buffer in steps of PUT: state, draws and clears, a call, labels, a blocking acquire, a flip, a copy, an error |
+| `rsx_viewportz` | the RSX viewport's Z range (plain, offset and reflected depth-negative-one) and default last-vertex provoking vertex |
 | `rsx_bidir` | bidirectional RSX guest/host round-trips: all 10 enumerations (`rsx->gfx` <-> `gfx->rsx`), explicit `:gddr3`/`:xdr`/`:label`/`:report` memory spaces and `rsx-ea-to-io`, FIFO assemble/disassemble, runtime `rsx-emit-*` executed by `rsx-run`, VP/FP 4-word encode/decode, `rsx-state-change-plan`/`rsx-op-plan`, and `passplan-solve`/`:rsx` |
 | `rsx_cost` | declarative RSX (`rsx-nv47`) and Cell heterogeneous topology cost composition (`cell-topology-cost`, `cell-bus`, `cell-best-domain`): PPU vs SPU vs RSX placement, 256 KiB LS residency/tiling, and asymmetric GDDR3 readback penalty |
 | `rsx_frames` | what makes a frame with no presenter: copies, an upload, a scaled blit, a draw, a clear, and the flips showing bytes the CPU wrote |
