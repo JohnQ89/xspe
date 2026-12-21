@@ -37,7 +37,12 @@
    :type (simple-array (unsigned-byte 64) (256)))
   (pc 0 :type (unsigned-byte 64))       ; the instruction being executed
   (npc 0 :type (unsigned-byte 64))      ; the next one (a taken branch writes it)
-  (exc 0 :type (unsigned-byte 8)))      ; a pending exception, polled by the run loop
+  (exc 0 :type (unsigned-byte 8))       ; a pending exception, polled by the run loop
+  ;; Thread-local AOT runtime scratch (offsets 0x818..0x830, fits inside 2112-byte allocation)
+  (callr-pc 0 :type (unsigned-byte 64))
+  (callr-host 0 :type (unsigned-byte 64))
+  (rsp-base 0 :type (unsigned-byte 64))
+  (rsp-lim 0 :type (unsigned-byte 64)))
 
 ;;; pending exceptions (cbc-exc)
 (defconstant +exc-none+ 0)

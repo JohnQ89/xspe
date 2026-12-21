@@ -1134,12 +1134,14 @@
 
 (defun rec-aot-emit-unwind-pops () (rec-emit-pops))
 
+(defun rec-aot-emit-leaf-marker () nil)
 (defun rec-aot-emit-call-direct (target ret-pc) (declare (type u64 target ret-pc) (ignore target ret-pc)) nil)
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc save-k)
+(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc save-k &optional (ra-hreg 0) (fast-ret 0))
   (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym save-k)
-           (ignore base ncode table-sym text-sym ret-pc save-k))
+           (type u8 ra-hreg fast-ret)
+           (ignore base ncode table-sym text-sym ret-pc save-k ra-hreg fast-ret))
   nil)
-(defun rec-aot-emit-ret-fast () nil)
+(defun rec-aot-emit-ret-fast (&optional (leaf-lr 0)) (declare (ignore leaf-lr)) nil)
 (defun rec-aot-emit-jr-check (fn-lo fn-size) (declare (type u64 fn-lo fn-size) (ignore fn-lo fn-size)) nil)
 
 (defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)

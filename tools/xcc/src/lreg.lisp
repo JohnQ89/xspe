@@ -52,6 +52,20 @@
   (declare (type (unsigned-byte 32) depth))
   (ash 1 (* 3 (min depth 6))))
 
+(defun stmt-exits-p (n)
+  "true if statement N unconditionally ends with a return statement (cold loop-exit branch)"
+  (declare (type (unsigned-byte 32) n))
+  (when (= n 0) (return-from stmt-exits-p nil))
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (cond
+      ((= k +ca-return+) t)
+      ((= k +ca-block+)
+       (let ((cnt (ca b n)))
+         (declare (type (unsigned-byte 32) cnt))
+         (and (> cnt 0) (stmt-exits-p (ca lst (+ (ca a n) (- cnt 1)))))))
+      (t nil))))
+
 (defun an-walk (n depth)
   (declare (type (unsigned-byte 32) n depth))
   (when (= n 0) (return-from an-walk 0))
@@ -120,8 +134,12 @@
              (declare (type (unsigned-byte 32) s))
              (when (and (>= (lw shi s) st) (< (lw sdecl s) st))
                (setf (lw shi s) (an counter)))))))
-      ((or (= k +ca-cond+) (= k +ca-if+))
+      ((= k +ca-cond+)
        (an-walk (ca a n) depth) (an-walk (ca b n) depth) (an-walk (ca c n) depth))
+      ((= k +ca-if+)
+       (an-walk (ca a n) depth)
+       (an-walk (ca b n) (if (stmt-exits-p (ca b n)) 0 depth))
+       (an-walk (ca c n) (if (stmt-exits-p (ca c n)) 0 depth)))
       ((= k +ca-index+)
        ;; as addr does: the pointer first, also in i[p]
        (if (not (isptr (ca ty (ca a n))))
@@ -216,7 +234,10 @@
   (when (>= (+ (lw fi) 2) (+ +funcs-cap+ 2)) (lw-full) (return-from analyse 0))
   (setf (lw fregs (lw fi)) (lw nregsym))
   ;; the gain: the uses, less a store and a load at each call it is live at; the calls' positions rise, so
-  ;; the ones in a range are a difference of sums
+  ;; the ones in a range are a difference of sums.
+  ;; First tier: hot call-spanning locals get callee-saved registers r244..r251 (0 per-call save/reload cost,
+  ;; only 2 words once in function prologue/epilogue!).
+  ;; Second tier: remaining locals get caller-saved r80..r243 when sweight > call_cost.
   (setf (an pre 0) 0)
   (dotimes (j (an ncall)) (setf (an pre (+ j 1)) (+ (an pre j) (* 2 (an cw j)))))
   (dotimes (i (an n))
@@ -224,17 +245,41 @@
            (cost (- (an pre (above-calls (lw shi s))) (an pre (above-calls (lw sdecl s))))))
       (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) cost))
       (setf (lw symreg s) 0
-            (lw sweight s) (if (> (lw sweight s) cost) (- (lw sweight s) cost) 0)
-            (an rgain i) (lw sweight s) (an rat i) i)))
+            (an rgain i) (if (and (>= cost 16) (> (lw sweight s) 2)) (lw sweight s) 0)
+            (an rat i) i)))
   (rank-sort (an n))
   (setf (an ritop) 0)
   (dotimes (r +nobj+) (setf (an ri-n r) 0 (an ri-cap r) 0 (an ri-start r) 0))
-  ;; each in turn the lowest register none of whose ranges meets its own
+  ;; Pass A: pack top call-spanning locals into callee-saved r244..r251 (slots 164..171)
   (dotimes (i (an n))
-    (let ((s (an sym (an rat i))) (k 0) (r 0) (found 0))
-      (declare (type (unsigned-byte 32) s k r found))
-      (when (/= (lw sweight s) 0)
+    (when (/= (an rgain i) 0)
+      (let ((s (an sym (an rat i))) (k 0) (r 164) (found 0))
+        (declare (type (unsigned-byte 32) s k r found))
         (loop while (and (= found 0) (< r +nobj+))
+              do (setq k (above-ri r (lw shi s)))
+                 (if (or (= k 0) (< (an ri-hi (+ (an ri-start r) k -1)) (lw sdecl s)))
+                     (setq found 1)
+                     (setq r (+ r 1))))
+        (when (= found 1)
+          (when (>= (lw nregsym) +syms-cap+) (lw-full) (return-from analyse 0))
+          (ri-insert r k (lw sdecl s) (lw shi s) (lw nregsym))
+          (setf (lw symreg s) (+ r +r-obj+)
+                (lw regsym (lw nregsym)) s (lw nregsym) (+ (lw nregsym) 1))))))
+  ;; Pass B: pack remaining locals into caller-saved r80..r243 (slots 0..163)
+  (dotimes (i (an n))
+    (let* ((s (an sym i))
+           (cost (- (an pre (above-calls (lw shi s))) (an pre (above-calls (lw sdecl s))))))
+      (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) cost))
+      (if (/= (lw symreg s) 0)
+          (setf (an rgain i) 0 (an rat i) i)
+          (setf (lw sweight s) (if (> (lw sweight s) cost) (- (lw sweight s) cost) 0)
+                (an rgain i) (lw sweight s) (an rat i) i))))
+  (rank-sort (an n))
+  (dotimes (i (an n))
+    (when (/= (an rgain i) 0)
+      (let ((s (an sym (an rat i))) (k 0) (r 0) (found 0))
+        (declare (type (unsigned-byte 32) s k r found))
+        (loop while (and (= found 0) (< r 164))
               do (setq k (above-ri r (lw shi s)))
                  (if (or (= k 0) (< (an ri-hi (+ (an ri-start r) k -1)) (lw sdecl s)))
                      (setq found 1)
@@ -259,15 +304,17 @@
 
 (defun keep-one (s op)
   "the function's object S, in its register, to its frame slot (op st) or back (ld): its own, where a body of
-   the function in place has bound S again (inl-own)"
+   the function in place has bound S again (inl-own). Skips callee-saved r244..r251."
   (declare (type (unsigned-byte 32) s op))
   (inl-own s)
+  (when (>= *own-reg* 244) (return-from keep-one 0))
   (let ((now (lw symoff s)) (at 0))
     (declare (type (unsigned-byte 32) now) (type (signed-byte 64) at))
     (setf (lw symoff s) *own-off*)
     (setq at (local-off s))
     (setf (lw symoff s) now)
-    (lmem op (tw (sy ty s)) *own-reg* +r-sp+ at)))
+    (lmem op (tw (sy ty s)) *own-reg* +r-sp+ at)
+    (opt-mark-last (logior +of-save+ +of-keep+))))
 
 (defun keep (n op)
   "the objects in registers that are live at the call N: kept in their frame slots while the callee runs"

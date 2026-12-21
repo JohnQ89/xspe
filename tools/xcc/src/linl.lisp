@@ -138,7 +138,7 @@
     (declare (type (unsigned-byte 32) callee s fn ft np rt mark regs self ngoto gfirst db xunit saved-cur dk))
     (when (or (/= (ca kind callee) +ca-id+) (/= (sy kind (ca iv callee)) +cs-func+)) (return-from inl-call 0))
     (setq s (ca iv callee) fn (sy decl s))
-    (when (and (= (lw no-opt) 0) (= (lw host) 0) (= (logand (sy attr s) +cs-attr-weak+) 0)
+    (when (and (= (lw no-opt) 0) (= (logand (sy attr s) +cs-attr-weak+) 0)
                (or (= fn 0) (/= (ca kind fn) +ca-func+)))
       (setq dk (lw def s))
       (when (and (/= dk 0) (= (logand (sy attr (lw def-sym dk)) +cs-attr-weak+) 0))

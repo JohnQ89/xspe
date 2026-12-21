@@ -447,6 +447,11 @@
          (lmem +o-st+ pw +r-sp+ (rr d) 0)
          (address (rr (+ d 1)) (+ (lw base) (* 8 (lw lab back))))
          (lmem +o-st+ pw (rr (+ d 1)) (rr d) (tg-size-ptr (lw tg)))
+         ;; Save callee-saved local registers r244..r251 into jmp_buf[2..9]
+         (let ((cs-base (* 2 (tg-size-ptr (lw tg)))))
+           (declare (type (unsigned-byte 32) cs-base))
+           (dotimes (k 8)
+             (lmem +o-st+ 3 (+ 244 k) (rr d) (+ cs-base (* 8 k)))))
          (imm32 +o-li+ 0 0)
          (setlab back)
          (opt-mark-pinned-lab back)
@@ -469,6 +474,11 @@
          (branch +o-bnz+ 0 one)
          (imm32 +o-li+ 0 1)
          (setlab one)
+         ;; Restore callee-saved local registers r244..r251 from jmp_buf[2..9]
+         (let ((cs-base (* 2 (tg-size-ptr (lw tg)))))
+           (declare (type (unsigned-byte 32) cs-base))
+           (dotimes (k 8)
+             (lmem +o-ld+ 3 (+ 244 k) (rr d) (+ cs-base (* 8 k)))))
          (lmem +o-ld+ pw (rr (+ d 2)) (rr d) (tg-size-ptr (lw tg)))
          (lmem +o-ld+ pw +r-sp+ (rr d) 0)
          (word +o-jr+ 0 0 (rr (+ d 2)) 0)

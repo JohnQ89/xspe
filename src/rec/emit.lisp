@@ -140,15 +140,21 @@
   "extra AOT alias slot -> index in *rec-scratch*")
 (defparameter *rec-aot-extra-gpr* (make-array 8 :element-type '(unsigned-byte 16) :initial-element 65535)
   "extra AOT alias slot -> guest GPR number, 65535 none")
-(declaim (notinline rec-aot-fp-load-frame rec-aot-fp-flush-frame rec-aot-fp-flush-local
-                    rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn))
+(declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
+                    rec-aot-fp-flush-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
+                    rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post))
 (defun rec-aot-fp-load-frame () nil)
+(defun rec-aot-fp-load-frame-live (pc) (declare (type u64 pc) (ignore pc)) (rec-aot-fp-load-frame))
 (defun rec-aot-fp-flush-frame (mask) (declare (type u32 mask) (ignore mask)) nil)
 (defun rec-aot-fp-flush-local () nil)
+(defun rec-aot-fp-flush-live (pc1 pc2) (declare (type u64 pc1 pc2) (ignore pc1 pc2)) (rec-aot-fp-flush-local))
 (defun rec-aot-fp-flush-all () nil)
 (defun rec-aot-fp-reset-local () nil)
 (defun rec-aot-pre-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
 (defun rec-aot-post-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
+(defun rec-aot-load-hot-entry () (rec-load-hot))
+(defun rec-aot-callr-flush-csave () nil)
+(defun rec-aot-callr-reload-post (ret-pc) (declare (type u64 ret-pc) (ignore ret-pc)) nil)
 (declaim (type u64 *rec-host-features*))
 (defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
   "runtime bitmask of optional host CPU features allowed in emitted code (all bits set = build CPU default; C7)")
@@ -911,7 +917,7 @@
 (defun rec-prologue-finish (entry)
   "load hot aliases, emit entry facts, mark the AOT inner entry when in a function frame -> ENTRY"
   (declare (type u32 entry))
-  (if (= *rec-aot-frame* 1) (rec-load-hot) (rec-load-hot-entry))
+  (if (= *rec-aot-frame* 1) (rec-aot-load-hot-entry) (rec-load-hot-entry))
   (rec-emit-entry-facts)
   ;; a block of an ahead-of-time function's frame is entered here from the function's other blocks, which
   ;; may have written any alias: each is stored at an exit (aot.lisp)

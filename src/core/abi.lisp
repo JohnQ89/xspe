@@ -336,7 +336,7 @@
   :struct-result "R8"
   :stack-args "R9"
   :results (:int ("R0"))
-  :callee-saved ("R255")
+  :callee-saved ("R244" "R245" "R246" "R247" "R248" "R249" "R250" "R251" "R255")
   :reserved ((:tls "R252") (:assembler "R253")))
 
 ;; System V AMD64: the PS4/PS5 (orbis) guest, and the x86-64 host on unix

@@ -76,6 +76,7 @@
 (defconstant +of-save+ 2 "call-temp save/restore slot: never forward or alias local slots")
 (defconstant +of-vol+  4 "volatile load/store: never forward, CSE, or eliminate")
 (defconstant +of-dead+ 8 "instruction marked dead for compaction")
+(defconstant +of-keep+ 16 "keep-one object-reg call-save/reload: distinct from temp +of-save+")
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 
