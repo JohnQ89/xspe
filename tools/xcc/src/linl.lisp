@@ -86,6 +86,28 @@
       (setq m (max m (+ i (inl-scan (case i (0 k0) (1 k1) (t k2)))))))
     (+ 4 m)))
 
+(defun inl-scan-once (n)
+  "Peak value depth of a single-use body. LSTMT lowers a block and both arms of an IF
+   in source order. A later declaration cannot raise the depth of an earlier expression.
+   Keep the cumulative declaration count across scopes, just as DECL advances DB."
+  (declare (type (unsigned-byte 32) n))
+  (when (= n 0) (return-from inl-scan-once *sc-decls*))
+  (let ((k (ca kind n)) (peak *sc-decls*))
+    (declare (type (unsigned-byte 32) k peak))
+    (cond ((= k +ca-block+)
+           (dotimes (i (ca b n))
+             (setq peak (max peak (inl-scan-once (ca lst (+ (ca a n) i))))))
+           peak)
+          ((= k +ca-if+)
+           (setq *sc-nodes* (+ *sc-nodes* 1))
+           (setq peak (+ *sc-decls* (max 2 (inl-scan (ca a n)))))
+           (setq peak (max peak (inl-scan-once (ca b n))))
+           (max peak (inl-scan-once (ca c n))))
+          (t
+           ;; Loops can lower the test after the body. Charge all their declarations.
+           (setq peak (inl-scan n))
+           (+ *sc-decls* peak)))))
+
 (defun inl-bind (s r off)
   "S's register R and frame place OFF for as long as the body in place is lowered; inl-unbind gives back each
    register and place changed since a mark. A body of the function itself (INL_SELF) binds the function's
@@ -169,6 +191,7 @@
     (setq ft (ct-unqual (sy ty s)) np (ca d fn) rt (ct base ft))
     (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
     (setq regs (inl-scan (ca a fn)))
+    (setq regs (+ regs *sc-decls*))
     (when (and (/= xunit 0) (or (/= *sc-xbad* 0) (> *sc-nodes* 16)))
       (return-from inl-call 0))
     (let ((lim (cond ((and (= (lw no-opt) 0) (= (lw callcnt s) 1)) +inl-once+)
@@ -193,10 +216,16 @@
             (progn (lerr-lit "bodies in place are ") (lerr-udec +inl-nest+)))
         (lerr-lit " deep"))
       (return-from inl-call 0))
-    (when (> (+ d np *sc-decls* regs 5) +maxd+)
+    ;; Revisit only single-use statics that already fit at depth zero. The same body
+    ;; may be lowered again inside an inlined caller, above its live arguments.
+    (when (and (> (+ d np regs 5) +maxd+) (<= (+ np regs 5) +maxd+)
+               (= xunit 0) (= (lw no-opt) 0) (= (lw callcnt s) 1) (= (sy stclass s) +st-static+))
+      (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
+      (setq regs (inl-scan-once (ca a fn))))
+    (when (> (+ d np regs 5) +maxd+)
       (when (= (inl-note-head s) 1)
         (lerr-lit "its body would take value registers to ")
-        (lerr-udec (+ d np *sc-decls* regs))
+        (lerr-udec (+ d np regs))
         (lerr-lit ", past ")
         (lerr-udec (- +maxd+ 5)))
       (return-from inl-call 0))
