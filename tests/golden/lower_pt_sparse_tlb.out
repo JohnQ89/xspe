@@ -1,42 +1,64 @@
 ok initial tlb empty: 00000000
 ok map page: 00000001
-ok tlb empty before lookup: 00000000
+ok tlb slot 256 empty before lookup: 00000000
 ok miss populates tlb: 02000123
-ok tlb key populated: 00000101
+ok tlb slot 256 tag matches gen: 00000008
 ok tlb hit same page: 02000456
 ok tlb hit kind: 00000007
+ok span max=1 hits tlb: 02000800
+ok span max=1 len: 00000001
+ok map +256K page: 00000001
+ok small map kept slot 256 live: 00000001
+ok lookup +256K page: 03000020
+ok both 256K-strided pages live: 00000002
 ok map colliding page: 00000001
-ok map flushed tlb: 00000000
+ok colliding map cleared slot 256: 00000000
 ok lookup page A: 02000010
-ok lookup colliding page B: 03000020
-ok slot 0 holds B: 00000141
+ok lookup colliding page B: 03500020
+ok slot 256 holds B tag: 00000009
 ok refill page A: 02000030
-ok slot 0 holds A: 00000101
-ok put cleared slot 0: 00000000
+ok slot 256 holds A tag: 00000008
+ok put cleared slot 256: 00000000
 ok after put translate: 04000040
 ok after put kind: 00000005
-ok drop cleared slot 0: 00000000
+ok drop cleared slot 256: 00000000
 ok after drop miss: 0000BEEF
-ok remap page: 00000001
-ok warm before protect: 00000002
-ok protect flushed tlb: 00000000
+ok remap page A: 00000001
+ok warm page A before protect: 00000002
+ok protect cleared slot 256: 00000000
+ok protect preserved unrelated slot 320: 00000001
 ok after protect kind: 0000000B
-ok unmap flushed tlb: 00000000
+ok unmap cleared slot 256: 00000000
+ok unmap preserved unrelated slot 320: 00000001
 ok after unmap miss: 0000BEEF
-ok map 2 pages: 00000001
-ok warm page 1: 06000000
-ok warm page 2: 06001000
-ok tlb has 2 entries: 00000002
+ok bulk map 257 pages: 00000001
+ok bulk map bumped gen: 00000001
+ok bulk map invalidated live entries: 00000000
+ok warm at gen limit: 07000000
+ok 1 entry live at gen limit: 00000001
+ok wraparound reset gen to 4: 00000004
+ok wraparound cleared array: 00000000
+ok map 45-bit PA: 00000001
+ok 45-bit PA exact translate: 0000100000000123
+ok 45-bit PA skipped packed tlb: 00000000
+ok warm page 1: 07000000
+ok warm page 2: 07001000
+ok tlb has 2 live entries: 00000002
 ok reset flushed tlb: 00000000
 ok after reset miss: 0000BEEF
 ok bus fill page 0x20: 00080010
+ok bus fill populated slot 32: 00000400
 ok bus warm tlb 0x20: 00080020
-ok bus tlb slot 32: 00000021
 ok bus cached before inv: 00080030
 ok bus single inv cleared slot: 00000000
 ok bus after single inv: 00090030
 ok bus fill page 0x21: 00081000
-ok bus warm tlb 0x21: 00081004
-ok bus tlb slot 33: 00000022
+ok bus tlb slot 33 populated: 00000400
 ok bus full inv flushed tlb: 00000000
 ok bus after full inv: 00091004
+ok wide map: 00000001
+ok wide miss translate: 0000200000000456
+ok wide hit translate: 0000200000000789
+ok wide hit kind: 00000013
+ok wide after protect kind: 00000017
+ok wide after unmap miss: 0000BEEF
