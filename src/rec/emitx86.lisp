@@ -230,9 +230,31 @@
   (rec-emit-m form 0 (rec-reg :context) (rec-no-index) 1 disp 0 imm)
   nil)
 
+;; A full-width context store preserves its source. Within one AOT block the
+;; next instruction can read that source until the emitter advances again.
+(declaim (type u32 *rec-store-start* *rec-store-end* *rec-store-off* *rec-store-index*)
+         (type u8 *rec-store-src* *rec-store-dead*))
+(defparameter *rec-store-start* 0)
+(defparameter *rec-store-dead* 0)
+(defparameter *rec-store-end* 0)
+(defparameter *rec-store-off* 0)
+(defparameter *rec-store-index* 0)
+(defparameter *rec-store-src* 0)
+
 (defun rec-x86-ctx-access (size load r off)
   "load (LOAD 1, zero-extended) or store SIZE bytes (1, 2, 4, 8) between register R and [context + OFF]"
   (declare (type u8 size load r) (type u32 off))
+  (when (and (= *rec-aot-frame* 1) (= size 8) (= load 1)
+             (/= *rec-store-end* 0) (= *rec-pos* *rec-store-end*)
+             (= off *rec-store-off*) (= *rec-insn-index* (+ *rec-store-index* 1)))
+    ;; Only the consumer knows whether this is the last read. No code
+    ;; follows the store yet, so just move the current source line back.
+    (when (= *rec-store-dead* 1)
+      (setq *rec-pos* *rec-store-start* *rec-store-end* 0)
+      (when (< *rec-insn-index* 64)
+        (setf (aref *rec-aot-ipos* *rec-insn-index*) *rec-pos*)))
+    (rec-mov r *rec-store-src*)
+    (return-from rec-x86-ctx-access nil))
   (if (= load 1)
       (rec-x86-ctx (case size
                      (1 (rec-glue :load 8))
@@ -251,7 +273,11 @@
                                (rec-x86 (rec-form xchg.r/m64.r64) 0 r 0 0))))))
         (2 (rec-x86-ctx (rec-glue :store 16) r off))
         (4 (rec-x86-ctx (rec-glue :store 32) r off))
-        (t (rec-x86-ctx (rec-glue :store 64) r off))))
+        (t (when (= *rec-aot-frame* 1) (setq *rec-store-start* *rec-pos*))
+           (rec-x86-ctx (rec-glue :store 64) r off))))
+  (when (and (= *rec-aot-frame* 1) (= size 8) (= load 0))
+    (setq *rec-store-end* *rec-pos* *rec-store-off* off
+          *rec-store-src* r *rec-store-index* *rec-insn-index*))
   nil)
 
 (defmacro x86-narrow-mem (store off mask)

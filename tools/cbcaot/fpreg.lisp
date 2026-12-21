@@ -148,6 +148,7 @@
     :rv64 (8)))
 
 (defun rec-aot-fp-reset-local ()
+  (fp-host-case :x86 ((setq *rec-store-end* 0)))
   (dotimes (s +fp-lmax+)
     (setf (aref *fp-loc-gpr* s) 65535
           (aref *fp-loc-w* s) 64
@@ -593,11 +594,36 @@
             (and (>= op #x10) (<= op #x15) (< wc 2))
             (= op #x4F) (= op #x50)))))
 
+(defun fp-last-gpr-read-p (pc w off)
+  "A single read of the stored slot with no live successor. Restrict
+   arithmetic to distinct inputs so a second load cannot need the slot."
+  (declare (type u64 pc w) (type u32 off))
+  (let ((op (ldb (byte 8 56) w)) (a (ldb (byte 8 16) w))
+        (b (ldb (byte 8 0) w)) (d (ldb (byte 8 32) w)))
+    (declare (type u8 op a b d))
+    (cond ((or (= op #x31) (= op #x32))
+           (and (= off (rec-gpr-off d))
+                (not (aot-live-at-p (+ pc 8) d))
+                (not (aot-live-at-p (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) w)))) d))))
+          ((and (/= a b) (>= (ldb (byte 4 52) w) 2)
+                (or (and (>= op #x01) (<= op #x03))
+                    (and (>= op #x08) (<= op #x0D))
+                    (/= (fp-int-cmp-kind op) 255)))
+           (and (= off (rec-gpr-off a))
+                (or (= d a) (not (aot-live-at-p (+ pc 8) a)))))
+          (t nil))))
+
 (defun rec-aot-pre-insn (insn)
   "enforce FP<->INT coherency and suspend extra GPR aliases for high-temp instructions"
   (declare (type u64 insn))
   (when (= *rec-aot-frame* 0)
     (return-from rec-aot-pre-insn nil))
+  (fp-host-case
+    :x86 ((setq *rec-store-dead*
+                (if (and (/= *rec-store-end* 0) (= *rec-pos* *rec-store-end*)
+                         (= *rec-insn-index* (+ *rec-store-index* 1))
+                         (fp-last-gpr-read-p *rec-insn-pc* insn *rec-store-off*))
+                    1 0))))
   (let ((own (rec-aot-own-p insn)))
     ;; If this instruction is NOT handled by rec-aot-own, sync any block-local FP cache entries
     ;; and Frame-FP aliases read or written by it (derived declaratively from DEFINSN via aot-lv-uses / aot-lv-defs).
