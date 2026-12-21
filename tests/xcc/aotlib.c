@@ -53,6 +53,13 @@ int aot_tls_bump(void) { return ++tls_count; }
 
 static long added, swapped;
 static unsigned bits;
+static int ctor_ran;
+
+__attribute__((constructor)) static void
+aot_ctor_init(void)
+{
+	ctor_ran = 42;
+}
 
 /* N steps of each atomic, from host threads at once: fetch_add, a compare-and-swap loop, fetch_or */
 void
@@ -97,6 +104,8 @@ unsigned aot_bits(void) { return bits; }
 void
 kit_main(void)
 {
+	if (ctor_ran != 42)
+		host_say("ctor-missing", ctor_ran);
 	host_say("twice", host_twice(21));
 	host_say("scale x1000", (long)(host_scale(1.5, 2.0f) * 1000));
 	host_say("callback", host_call_back(7));

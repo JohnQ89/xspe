@@ -909,11 +909,58 @@ int cbc_aot_shared_main(int argc, char **argv, char **envp, const struct cbc_aot
 
 static void ensure_dispatched(void);
 
+#if defined(CTIL_NO_MAIN) && !defined(CBCAOT_EXEC) && !defined(CBCAOT_SHARED) && !defined(_WIN32)
+/* A library image (kit_xcc, xcc_aotlib) is entered through host thunks rather than tools/xcc/libc/start.c,
+ * so run its __attribute__((constructor)) table (__xcc_ctors, e.g. ctil_globals_init) once after load. */
+extern const uint64_t __xcc_ctors[] __attribute__((weak));
+static int ctors_state; /* 0: unrun, 1: running, 2: done */
+static __thread int ctors_in_thread;
+
+static void ensure_ctors(void)
+{
+	int st = __atomic_load_n(&ctors_state, __ATOMIC_ACQUIRE);
+
+	if (st == 2 || ctors_in_thread)
+		return;
+	if (st == 0) {
+		int expected = 0;
+
+		if (__atomic_compare_exchange_n(&ctors_state, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+			ctors_in_thread = 1;
+			if (__xcc_ctors) {
+				uint32_t slot = CTIL_N(host_aot_slot)();
+				static const char letters[] = "v:";
+				uint64_t regs[14] = {0};
+
+				if (slot >= CBC_AOT_THREADS)
+					exit(3);
+				for (size_t i = 0; __xcc_ctors[i] != 0; i++) {
+					uint64_t fault = 0;
+
+					(void)CTIL_N(aot_call)(slot, __xcc_ctors[i], (uint64_t)(uintptr_t)letters,
+							       (uint64_t)(uintptr_t)regs, (uint64_t)(uintptr_t)&fault);
+					call_end(fault);
+				}
+			}
+			ctors_in_thread = 0;
+			__atomic_store_n(&ctors_state, 2, __ATOMIC_RELEASE);
+			return;
+		}
+	}
+	while (__atomic_load_n(&ctors_state, __ATOMIC_ACQUIRE) != 2)
+		sched_yield();
+}
+#else
+static void ensure_ctors(void) {}
+#endif
+
 int32_t CTIL_N(host_aot_load)(void)
 {
 	ensure_loaded();
-	if (load_status == 0)
+	if (load_status == 0) {
 		ensure_dispatched();
+		ensure_ctors();
+	}
 	return load_status;
 }
 
