@@ -90,6 +90,11 @@
 ;; banks at 16 and 17 (src/isa/air/shade.lisp's +air-param-bank-base+).
 (defconstant +air-data-buffer-slot+ 30)
 
+;; The compute dispatch's two input texture argument-table slots: the presenter binds a compute
+;; kernel's textures at these slots (src/present/mtlframe.lisp's present-dispatch).
+(defconstant +air-dispatch-tex0-slot+ 0)
+(defconstant +air-dispatch-tex1-slot+ 2)
+
 ;; Constant kinds
 (defconstant +ac-i32+ 0)
 (defconstant +ac-i64+ 1)

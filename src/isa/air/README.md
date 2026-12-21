@@ -56,6 +56,13 @@ Strict mode (`*air-strict-fenv*`, default) matches Metal 4 compiled with
   subnormals matching `src/core/float.lisp`) and `*air-fast-fenv*`
   (`:nan :fast`) for bidirectional matching.
 
+## Direction
+
+The AIR bitcode emitter (`emit.lisp`, `shade.lisp`) and its type and metadata
+tables are written by hand today, as SPIR-V's builder is. Folding the encoding
+into the AIR description and the solver is direction, not done: the builder is
+a fold candidate.
+
 ## Validation (`tests/isa/air/`)
 
 - `air_sem`: verifies every `defair` semantics definition on scalar and
@@ -64,6 +71,10 @@ Strict mode (`*air-strict-fenv*`, default) matches Metal 4 compiled with
   `air-generic-gpu` and `air-apple-m5`.
 - `air_emit`: emits reference vertex, fragment (with `[[color(0)]]`),
   and compute `.metallib` buffers and checks `MTLB` structure.
+- `air_private`: emits a module with a private alloca, load and store and
+  checks its type block and instructions.
+- `air_sample`: emits a module with a 2D texture sample and checks the
+  texture read ABI and its type block.
 - `air_bidir`: proves bidirectional generic matching (`SPIR-V -> AIR`
   and `AIR -> SPIR-V`, 4-lane vector and scalar) via `src/isel/cover`
   with differential bit-for-bit evaluation.

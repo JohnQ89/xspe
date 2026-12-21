@@ -959,9 +959,6 @@
 
 ;;; ---- compute ------------------------------------------------------------------------------------
 
-(defconstant +mtlp-dispatch-tex0-slot+ 0 "the first input texture's compute argument table slot")
-(defconstant +mtlp-dispatch-tex1-slot+ 2 "the second input texture's compute argument table slot")
-
 (defun present-dispatch-address (p pipeline table addr tex0 tex1 buffer-slot gx gy gz)
   "PIPELINE over the grid GX x GY x GZ threadgroups, whose buffer at device address ADDR is bound at
    BUFFER-SLOT and the texture handles TEX0 and TEX1 when they are not 0 -> nil"
@@ -969,8 +966,8 @@
            (type u32 buffer-slot gx gy gz))
   (host-mtlp-compute-begin pipeline table)
   (host-mtlp-compute-address table buffer-slot addr)
-  (when (/= tex0 0) (host-mtlp-compute-texture table +mtlp-dispatch-tex0-slot+ tex0))
-  (when (/= tex1 0) (host-mtlp-compute-texture table +mtlp-dispatch-tex1-slot+ tex1))
+  (when (/= tex0 0) (host-mtlp-compute-texture table isa.air::+air-dispatch-tex0-slot+ tex0))
+  (when (/= tex1 0) (host-mtlp-compute-texture table isa.air::+air-dispatch-tex1-slot+ tex1))
   (host-mtlp-compute-dispatch gx gy gz)
   (maybe-prof-dispatch)
   (host-mtlp-compute-end)
