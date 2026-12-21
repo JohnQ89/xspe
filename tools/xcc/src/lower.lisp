@@ -59,8 +59,9 @@
   (if (= (lw tg) +tg-x86-64+) +host-maxarg+ +maxarg+))
 (defconstant +nooff+ #xFFFFFFFF)
 (defconstant +bss-align+ 64 "the alignment of the zeroed data after the image, the largest an object there takes")
-(defconstant +inl-small+ 40 "the nodes of a static inline body lowered in place")
-(defconstant +inl-static+ 40 "of a static function's not declared inline")
+(defconstant +inl-small+ 80 "the nodes of a static inline body lowered in place")
+(defconstant +inl-static+ 60 "of a static function's not declared inline")
+(defconstant +inl-once+ 250 "of a single-caller static function")
 (defconstant +inl-nest+ 8 "bodies in place within one another")
 (defconstant +inl-self+ 2 "of one function, its own recursion")
 
@@ -116,6 +117,7 @@
   ;; is in the zeroed data, whether the program reaches it; its live range and weight; its definition
   (symoff +syms-cap+) (fnlab +syms-cap+) (symreg +syms-cap+ (unsigned-byte 8))
   (hasinit +syms-cap+ (unsigned-byte 8)) (inbss +syms-cap+ (unsigned-byte 8)) (live +syms-cap+ (unsigned-byte 8))
+  (callcnt +syms-cap+ (unsigned-byte 16))
   (sdecl +syms-cap+) (shi +syms-cap+) (sweight +syms-cap+ (unsigned-byte 64)) (def +syms-cap+) (cinit +syms-cap+)
   ;; a case/default node's label or a string node's place in the data (mutually exclusive by kind), and a node's position in its function
   (nodeaux +nodes-cap+) (npos +nodes-cap+)
