@@ -29,4 +29,18 @@ ok pack rejects cap too small
 ok disk-load reference miss
 ok disk-save reference no-op
 ok disk miss counter incremented
+ok vkgfx limits deterministic
+ok vkgfx limits varies with path-tag
+ok vkgfx limits varies with sb layout
+ok vkgfx limits varies with lds-dwords
+ok vkgfx limits varies with local size
+ok vkgfx limits varies with allow-fpow
+ok vkgfx spv-to-payload bytes
+ok vkgfx payload-to-spv word count
+ok vkgfx spv round-trip word-for-word
+ok vkgfx payload-to-spv rejects bad magic
+ok vkgfx payload-to-spv rejects unaligned bytes
+ok vkgfx payload-to-spv rejects short header
+ok vkgfx spv-to-payload rejects zero words
+ok vkgfx spv-to-payload rejects >65536 words
 [exit 0]

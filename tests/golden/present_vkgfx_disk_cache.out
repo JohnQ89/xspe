@@ -1,0 +1,6 @@
+cold hits=0 misses=2 saves=2 made=2 grv=1 tri=FF00FFFF clr=204080FF
+warm hits=2 misses=0 saves=0 made=2 grv=0 tri=FF00FFFF clr=204080FF
+spv-match 1
+pixel-match 1
+invalidated hits=1 misses=1 saves=1 made=2 grv=1 tri=FF0000FF clr=204080FF
+disabled hits=0 misses=2 saves=0 made=2 grv=1 tri=FF00FFFF clr=204080FF

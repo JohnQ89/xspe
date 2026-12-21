@@ -207,6 +207,8 @@
     #:present-vkgfx-transfer-surface #:present-vkgfx-color-format-ok-p
     #:present-vkgfx-stage-draw-data #:present-vkgfx-draw #:present-vkgfx-draw-vb #:present-vkgfx-dispatch
     #:present-vkgfx-topology #:present-vkgfx-upload-indices #:present-vkgfx-compile-stage-cache
+    #:present-vkgfx-disk-backend #:present-vkgfx-disk-limits #:present-vkgfx-spv-to-payload
+    #:present-vkgfx-payload-to-spv #:present-vkgfx-disk-load-spv #:present-vkgfx-stage-cache-load
     #:present-vkgfx-viewport-params #:present-vkgfx-put-constants #:present-vkgfx-bind-programs
     #:present-vkgfx-put32 #:present-vkgfx-shade-debug #:present-vkgfx-convert-be #:present-vkgfx-host-block-bytes
     #:present-vkgfx-vertex-format-ok-p #:present-vkgfx-upload-const4 #:present-vkgfx-upload-imm4

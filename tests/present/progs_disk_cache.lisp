@@ -99,6 +99,48 @@
     ;; 5. Reference evaluator defhost returns 0 cleanly (disabled/miss zero-overhead path)
     (check "disk-load reference miss" (progs-disk-load 1 2 dst-payload (+progs-disk-payload-cap+)) 0)
     (check "disk-save reference no-op" (progs-disk-save 1 2 0 0 0 0 units bindless src-payload plen) 0)
-    (check "disk miss counter incremented" (pdk-misses *progs-disk-meta*) 1)))
+    (check "disk miss counter incremented" (pdk-misses *progs-disk-meta*) 1)
+
+    ;; 6. vkgfx guest-agnostic SPIR-V disk limits hash & word<->payload round-trip
+    (let* ((l1 (present-vkgfx-disk-limits 1 0 0 1 0 20 0 0 0 0 1))
+           (l2 (present-vkgfx-disk-limits 1 0 0 1 0 20 0 0 0 0 1))
+           (l-path (present-vkgfx-disk-limits 2 0 0 1 0 20 0 0 0 0 1))
+           (l-sb (present-vkgfx-disk-limits 1 1 2 0 0 20 0 0 0 0 1))
+           (l-lds (present-vkgfx-disk-limits 1 0 0 1 0 20 64 0 0 0 1))
+           (l-wg (present-vkgfx-disk-limits 1 0 0 1 0 20 0 8 8 1 1))
+           (l-fpow (present-vkgfx-disk-limits 1 0 0 1 0 20 0 0 0 0 0)))
+      (check "vkgfx limits deterministic" (= l1 l2) t)
+      (check "vkgfx limits varies with path-tag" (/= l1 l-path) t)
+      (check "vkgfx limits varies with sb layout" (/= l1 l-sb) t)
+      (check "vkgfx limits varies with lds-dwords" (/= l1 l-lds) t)
+      (check "vkgfx limits varies with local size" (/= l1 l-wg) t)
+      (check "vkgfx limits varies with allow-fpow" (/= l1 l-fpow) t))
+
+    (let ((spv-src isel:*gs-words*)
+          (spv-dst (isa.spirv::make-spv-words))
+          (nw 12))
+      (setf (aref spv-src 0) #x07230203
+            (aref spv-src 1) #x00010300
+            (aref spv-src 2) 0
+            (aref spv-src 3) 42
+            (aref spv-src 4) 0)
+      (loop for i from 5 below nw do (setf (aref spv-src i) (logior #xA5000000 (* i #x10203))))
+      (let ((nbytes (present-vkgfx-spv-to-payload spv-src nw)))
+        (check "vkgfx spv-to-payload bytes" nbytes (* 4 nw))
+        (let ((got-nw (present-vkgfx-payload-to-spv spv-dst nbytes))
+              (words-ok t))
+          (check "vkgfx payload-to-spv word count" got-nw nw)
+          (dotimes (i nw)
+            (unless (= (aref spv-dst i) (aref spv-src i))
+              (setq words-ok nil)))
+          (check "vkgfx spv round-trip word-for-word" words-ok t))
+        ;; Reject bad SPIR-V magic, unaligned length, short length, oversized length
+        (setf (aref *progs-disk-payload* 0) #x00)
+        (check "vkgfx payload-to-spv rejects bad magic" (present-vkgfx-payload-to-spv spv-dst nbytes) 0)
+        (setf (aref *progs-disk-payload* 0) #x03)
+        (check "vkgfx payload-to-spv rejects unaligned bytes" (present-vkgfx-payload-to-spv spv-dst (- nbytes 1)) 0)
+        (check "vkgfx payload-to-spv rejects short header" (present-vkgfx-payload-to-spv spv-dst 16) 0)
+        (check "vkgfx spv-to-payload rejects zero words" (present-vkgfx-spv-to-payload spv-src 0) 0)
+        (check "vkgfx spv-to-payload rejects >65536 words" (present-vkgfx-spv-to-payload spv-src 65537) 0)))))
 
 (progs-disk-cache-main)
