@@ -27,6 +27,7 @@ MTL4RenderCommandEncoder.setArgumentTable:atStages: 721554505728 2
 MTL4RenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance: 3 0 3 1 0
 vertex: f32x4-le as 31 (MTLVertexFormatFloat4 31), f32x4-be drawn 0, skipped for vertex input 1
 MTL4CommandEncoder.endEncoding
+guest-import: copy-addr=0 imported=1 window=1 window-over-limit=1 range-over-limit=1
 open=0 vs-ok=1 fs-ok=1 pipe-hit=1 gfx-unmutated=1 frames=2 clears=2 draws=1 skipped=1
 mtlp: "open" 64 64 2
 mtlp: "library-function" 350845143213 "vs_main"

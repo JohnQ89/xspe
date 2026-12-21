@@ -333,6 +333,7 @@
     #:bufplan-count #:bufplan-sample #:bufplan-counter-report #:bufplan-counters-reset
     #:bufplan-unread-buffers #:bufplan-table #:bufplan-copy-table #:bufplan-reads-table
     #:bufplan-copy-obliged #:bufplan-buffer-obliged #:bufplan-imported
+    #:bufplan-memory-align #:bufplan-memory-limit
     #:bufplan-barrier #:bufplan-barrier-table #:bufplan-invalidates #:bufplan-always-valid #:bufplan-residency-table
     #:bufplan-ring-case #:bufplan-ring-size #:bufplan-ring-fences #:bufplan-ring-table
     #:bufplan-dram-layout-advice #:bufplan-dram-padded-stride

@@ -119,13 +119,28 @@
   (declare (ignore k))
   #x80000000)
 
-;; guest memory imported in place as an MTLBuffer: the reference host has no flat guest mapping
-(defhost host-mtlp-guest-pinned () u32 0)
-(defhost host-mtlp-guest-page () u32 4096)
-(defhost host-mtlp-guest-flat ((ea u32) (bytes u32)) u64 0)
-(defhost host-mtlp-guest-size () u32 0)
-(defhost host-mtlp-guest-gen () u32 0)
-(defhost host-mtlp-guest-import ((ptr u64) (bytes u32) (offset u32) (gen u32)) u64 0)
+;; guest memory imported in place as an MTLBuffer: the reference host's flat mapping is off by default
+(defparameter *ref-guest-pinned* 0 "reference host: 1 for a flat, pinned guest mapping")
+(defparameter *ref-guest-page* 4096 "reference host: the guest mapping's page size")
+(defparameter *ref-guest-size* 0 "reference host: the guest mapping's bytes")
+(defparameter *ref-guest-flat-base* 0 "reference host: the guest mapping's host address")
+(defparameter *ref-guest-gpu-base* 0 "reference host: the imported buffer's GPU address")
+(defparameter *ref-guest-gen* 0 "reference host: the guest mapping's generation")
+(defhost host-mtlp-guest-pinned () u32 *ref-guest-pinned*)
+(defhost host-mtlp-guest-page () u32 *ref-guest-page*)
+(defhost host-mtlp-guest-flat ((ea u32) (bytes u32)) u64
+  (if (and (/= *ref-guest-flat-base* 0) (> bytes 0)
+           (<= (+ (wrap 64 ea) (wrap 64 bytes)) (wrap 64 *ref-guest-size*)))
+      (+ (wrap 64 *ref-guest-flat-base*) (wrap 64 ea))
+      0))
+(defhost host-mtlp-guest-size () u32 *ref-guest-size*)
+(defhost host-mtlp-guest-gen () u32 *ref-guest-gen*)
+(defhost host-mtlp-guest-import ((ptr u64) (bytes u32) (offset u32) (gen u32)) u64
+  (declare (ignore gen))
+  (if (and (/= ptr 0) (> bytes 0) (/= *ref-guest-gpu-base* 0)
+           (<= (+ (wrap 64 bytes) (wrap 64 offset)) (wrap 64 *ref-guest-size*)))
+      (+ (wrap 64 *ref-guest-gpu-base*) (wrap 64 offset))
+      0))
 
 (defhost host-mtlp-upload-size () u32 (* 16 1024 1024))
 (defhost host-mtlp-upload-chunk () u32 (* 16 1024 1024))

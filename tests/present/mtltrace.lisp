@@ -83,6 +83,22 @@
         (when (= (present-picture 16 16) 1)
           (dotimes (i 256) (present-picture-put i #xFF00FF00))
           (present-show))
+        ;; guest-import plan: the class picks the branch, and the declared limit caps the window and range
+        (let ((copy-addr (present-guest-import-address 0 4096))
+              (window 0))
+          (setq *ref-guest-pinned* 1 *ref-guest-size* 1048576 *ref-guest-flat-base* #x100000
+                *ref-guest-gpu-base* #x200000)
+          (present-guest-pinned)
+          (setq window (present-guest-window-address))
+          (let* ((imported (present-guest-import-address 0 4096))
+                 (over-window (progn (setq *ref-guest-size* 536870912)
+                                     (present-guest-window-address)))
+                 (over-range (present-guest-import-address 0 268435457)))
+            (setq *ref-guest-pinned* 0)
+            (present-guest-pinned)
+            (format t "guest-import: copy-addr=~D imported=~D window=~D window-over-limit=~D range-over-limit=~D~%"
+                    copy-addr (if (/= imported 0) 1 0) (if (/= window 0) 1 0)
+                    (if (= over-window 0) 1 0) (if (= over-range 0) 1 0))))
         (present-close)
         (format t "open=~D vs-ok=~D fs-ok=~D pipe-hit=~D gfx-unmutated=~D frames=~D clears=~D draws=~D skipped=~D~%"
                 rc

@@ -223,6 +223,8 @@
 ;;;;   carries OBLIGATION, else nil: where the CPU writes the source, it waits on the range's fence under it.
 ;;;; (bufplan-imported (HOST BUFFER))     t when a copy's plan in the run's class may reach BUFFER through its
 ;;;;   memory's import: the backend imports it at open.
+;;;; (bufplan-memory-align (HOST MEMORY))  the declared byte alignment of MEMORY, a constant
+;;;; (bufplan-memory-limit (HOST MEMORY))  the declared byte limit of MEMORY, a constant or nil
 ;;;; (bufplan-runs-case (HOST COPY SPAN DIRTY RUNS) (OPTION form ...) ...)   the option for a run of SPAN bytes
 ;;;;   first to last, DIRTY bytes in RUNS runs: one clause, or a comparison of the measured lines at run time.
 ;;;; (bufplan-barrier (HOST A B))           the barrier pass B needs after pass A (:none :wait :visible :host)
@@ -1765,6 +1767,14 @@
   (let* ((h (bufplan-host host)) (n (ash 1 (length (getf h :classes)))))
     (bufplan-class-switch h (loop for c below n collect (bufplan-imported-key host buffer c))
                           (lambda (k) (eq k :yes)))))
+
+(defmacro bufplan-memory-align ((host memory))
+  "MEMORY's declared byte alignment of HOST, a constant (the file's header)"
+  (getf (bufplan-memory host memory) :align))
+
+(defmacro bufplan-memory-limit ((host memory))
+  "MEMORY's declared byte limit of HOST, a constant or nil (the file's header)"
+  (getf (bufplan-memory host memory) :limit))
 
 (defmacro bufplan-ring-case ((host buffer) &body clauses)
   "the clause of the way the plan takes ring buffer BUFFER: (:slots form ...) or (:bytes form ...) (the file's
