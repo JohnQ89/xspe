@@ -217,7 +217,7 @@
 (defgrv-kind "u2f" (a) :u32 :float t (int-to-f :f32 :rne a))
 ;; binary16: A's f16 bits (low 16), the f32 of A's low 16 bits, and A through f16 (the RSX's H registers);
 ;; packHalf2x16 and its unpacking are these and integer shifts (shade.lisp's SHADE-PACK-HALF)
-(defgrv-kind "f2h" (a) :u32 :float t (fcvt :f16 :f32 :rne a))
+(defgrv-kind "f2h" (a) :u32 :float t :approx-ok t (fcvt :f16 :f32 :rne a))
 (defgrv-kind "h2f" (a) :u32 :float t (fcvt :f32 :f16 :rne (logand a #xFFFF)))
 (defgrv-kind "fquant16" (a) :u32 :float t (fcvt :f32 :f16 :rne (fcvt :f16 :f32 :rne a)))
 ;; one channel of packUnorm4x8 and unpackUnorm4x8 (shade.lisp's): round(clamp(A, 0, 1) * 255), A's low

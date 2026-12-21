@@ -47,7 +47,7 @@
                    (prove-same `(wrap ,w ,a) `(wrap ,w ,b) :fields fields :assume assume))
                   ((and (consp ca) (consp cb) (eq (car ca) (car cb)) (= (length ca) (length cb))
                         (member (car ca) '(fadd fsub fmul fdiv ffma fsqrt fminnum fmaxnum
-                                           fexp2 flog2 fsin fcos fpow fround-int flt fle feq))
+                                           fexp2 flog2 fsin fcos fpow fround-int fcvt flt fle feq))
                         (every (lambda (x y) (eq (car (op-prove-plan-eq x y fields assume)) :proved))
                                (cdr ca) (cdr cb)))
                    '(:proved))
