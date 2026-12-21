@@ -142,7 +142,7 @@
   "extra AOT alias slot -> guest GPR number, 65535 none")
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
                     rec-aot-fp-flush-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
-                    rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post))
+                    rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p))
 (defun rec-aot-fp-load-frame () nil)
 (defun rec-aot-fp-load-frame-live (pc) (declare (type u64 pc) (ignore pc)) (rec-aot-fp-load-frame))
 (defun rec-aot-fp-flush-frame (mask) (declare (type u32 mask) (ignore mask)) nil)
@@ -155,6 +155,7 @@
 (defun rec-aot-load-hot-entry () (rec-load-hot))
 (defun rec-aot-callr-flush-csave () nil)
 (defun rec-aot-callr-reload-post (ret-pc) (declare (type u64 ret-pc) (ignore ret-pc)) nil)
+(defun rec-aot-split-p (pc) (declare (type u64 pc) (ignore pc)) nil)
 (declaim (type u64 *rec-host-features*))
 (defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
   "runtime bitmask of optional host CPU features allowed in emitted code (all bits set = build CPU default; C7)")

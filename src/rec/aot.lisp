@@ -461,6 +461,11 @@
   (declare (type u64 addr))
   (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 2) 0)))
 
+(defun rec-aot-split-p (addr)
+  "true if ADDR is a clean zero-temp AOT block split point (bit 6 of +aot-mark+)"
+  (declare (type u64 addr))
+  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 64) 0)))
+
 (defun aot-sym-next (at)
   "the symbol table's entry after the one at AT: its value, flags, name length, signature length, then the
    name and the signature, each to a multiple of 8 (tools/xcc/main.c)"
@@ -2145,11 +2150,13 @@
   nil)
 
 (declaim (type (simple-array u32 (256)) *aot-fp-wts* *aot-int-wts* *aot-mem-wts* *aot-hdr-wts*)
+         (type (simple-array u8 (256)) *aot-fp-loop-wr*)
          (type (simple-array u16 (16)) *aot-fp-plan* *aot-gpr-plan*))
 (defparameter *aot-fp-wts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *aot-int-wts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *aot-mem-wts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *aot-hdr-wts* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *aot-fp-loop-wr* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *aot-fp-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535))
 (defparameter *aot-gpr-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535))
 
@@ -2225,9 +2232,33 @@
                             (or (and (>= op #x01) (<= op #x20)) (= op #x22)))))
           (setq *aot-fn-pure-leaf* 0))))
     (aot-live-fn i j)
+    ;; Cleanly split any straight-line >64-word basic block at a zero-live-temp boundary in [40..60]
+    ;; so guest.lisp's 64-word block cap never chops mid-expression and forces temp spills!
+    (let ((run 0) (blk-lo i))
+      (declare (type u64 run blk-lo))
+      (dotimes (q len)
+        (let* ((idx (+ i q))
+               (m (mem-read 8 (+ +aot-mark+ idx))))
+          (declare (type u64 idx) (type u8 m))
+          (if (and (> q 0) (/= (logand m 1) 0))
+              (setq run 1 blk-lo idx)
+              (progn
+                (setq run (+ run 1))
+                (when (> run 64)
+                  (let ((cut 0))
+                    (declare (type u64 cut))
+                    (loop for s from (+ blk-lo 60) downto (+ blk-lo 40)
+                          do (when (and (>= s *aot-live-lo*) (< s *aot-live-hi*)
+                                        (= (logand (aot-live-in s 0) #xFFFFFFFFFFFF0000) 0)
+                                        (= (logand (aot-live-in s 1) #xFFFF) 0))
+                               (setq cut s) (return)))
+                    (when (/= cut 0)
+                      (mem-write 8 (+ +aot-mark+ cut) (logior (mem-read 8 (+ +aot-mark+ cut)) 65))
+                      (setq blk-lo cut run (+ (- idx cut) 1))))))))))
     (dotimes (r 256)
       (setf (aref *aot-fp-wts* r) 0 (aref *aot-int-wts* r) 0
-            (aref *aot-mem-wts* r) 0 (aref *aot-hdr-wts* r) 0))
+            (aref *aot-mem-wts* r) 0 (aref *aot-hdr-wts* r) 0
+            (aref *aot-fp-loop-wr* r) 0))
     ;; Compute O(len) loop nesting depth via difference array in +aot-out+ (free during codegen)
     (when (= use-diff 1)
       (dotimes (q (+ len 1)) (mem-write 32 (+ +aot-out+ (* 4 q)) 0))
@@ -2251,17 +2282,19 @@
       (dotimes (q len)
         (when (= use-diff 1)
           (setq depth (+ depth (sext 32 (mem-read 32 (+ +aot-out+ (* 4 q)))))))
-        ;; Loop-carried tie-breaker: record live-in registers at loop headers (bit 5 of +aot-mark+)
-        ;; with weight 1 (never overpowering actual inner-loop uses!).
+        ;; Loop-carried priority: record live-in registers at loop headers (bit 5 of +aot-mark+)
+        ;; weighted by nesting depth so inner-loop live-in values beat outer-loop / non-header temps.
         (when (and (> depth 0) (/= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 32) 0)
                    (>= (+ i q) *aot-live-lo*) (< (+ i q) *aot-live-hi*))
-          (dotimes (k 4)
-            (let ((bits (aot-live-in (+ i q) k)))
-              (declare (type u64 bits))
-              (when (/= bits 0)
-                (dotimes (b 64)
-                  (when (logbitp b bits)
-                    (aot-wt-add *aot-hdr-wts* (+ (* 64 k) b) 1)))))))
+          (let ((hwt (core:loopres-depth-weight depth)))
+            (declare (type u32 hwt))
+            (dotimes (k 4)
+              (let ((bits (aot-live-in (+ i q) k)))
+                (declare (type u64 bits))
+                (when (/= bits 0)
+                  (dotimes (b 64)
+                    (when (logbitp b bits)
+                      (aot-wt-add *aot-hdr-wts* (+ (* 64 k) b) hwt))))))))
         (let ((cur-skip-b skip-b))
           (declare (type u32 cur-skip-b))
           (setq skip-b 256)
@@ -2274,8 +2307,10 @@
               (cond
                 ;; Scalar FP arithmetic: all operands FP
                 ((and (>= op #x40) (<= op #x43))
+                 (when (> depth 0) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
                  (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt) (aot-wt-add *aot-fp-wts* b wt))
                 ((or (= op #x44) (= op #x4C))
+                 (when (> depth 0) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
                  (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt))
                 ;; Scalar FP compare: a, b FP; d integer result
                 ((and (>= op #x48) (<= op #x4B))
@@ -2315,7 +2350,7 @@
                             (rb1 (ldb (byte 8 0) w1)))
                        (declare (type u64 w1) (type u8 op1 wc1 rb1))
                        (when (and (= rb1 d)
-                                  (or (and (>= wc1 2) (or (= op1 #x01) (= op1 #x02) (and (>= op1 #x08) (<= op1 #x0D))
+                                  (or (and (>= wc1 2) (or (= op1 #x01) (= op1 #x02) (= op1 #x03) (and (>= op1 #x08) (<= op1 #x0D))
                                                           (and (>= op1 #x10) (<= op1 #x15))))
                                       (and (= op1 #x21) (or (= wc1 0) (= wc1 2)))))
                          (setq fused 1 skip-b d))))
@@ -2333,16 +2368,21 @@
       (let* ((fw (aref *aot-fp-wts* r)) (iw (aref *aot-int-wts* r)) (mw (aref *aot-mem-wts* r))
              (used (or (> fw 0) (> iw 0) (> mw 0)))
              (hb (if (and used (or (and (>= r 16) (< r 254)) (= r 255))) (aref *aot-hdr-wts* r) 0))
-             (extra (core:loopres-add-sat mw hb)))
+             (extra (core:loopres-add-sat mw (if (> hb 0) 1 0))))
         (declare (type u32 fw iw mw hb extra))
-        (if (and (>= r 16) (< r 254) (> fw 0) (= iw 0))
-            (let ((tot (core:loopres-add-sat fw extra)))
+        (if (and (>= r 16) (< r 254) (> fw 0) (or (= iw 0) (>= fw (* 4 iw))))
+            (let ((tot (core:loopres-add-sat fw mw)))
               (declare (type u32 tot))
-              ;; Demote non-loop-carried FP values (hb == 0) so loop-live FP locals (like b[i].z)
-              ;; get Frame-FP slots while block-local FP temps use xmm2..xmm4 / v18..v20
-              (when (= hb 0)
-                (setq tot (max 1 (ash tot -3))))
-              (setf (aref *aot-fp-wts* r) tot))
+              ;; Strongly prioritize loop-header live-in FP locals by nesting depth (hb > 0,
+              ;; e.g. depth-2 b[i].x/y/z/vx/vy/vz/m, dt), then intra-block FP object locals (r80..r253,
+              ;; e.g. dx/dy/dz/mag), over ephemeral intra-block FP temps (r16..r79, which fit in xmm2..xmm4)!
+              (if (> hb 0)
+                  (let ((hboost (if (> hb #xFFFF) #x40000000 (* hb #x1000))))
+                    (declare (type u32 hboost))
+                    (setq tot (core:loopres-add-sat tot (core:loopres-add-sat hboost #x10000))))
+                  (setq tot (max 1 (ash tot (if (< r 80) -6 -3)))))
+              (setf (aref *aot-fp-wts* r) tot
+                    (aref *aot-int-wts* r) 0))
             (progn
               (when (or (< r 16) (>= r 254))
                 (setf (aref *aot-int-wts* r) (core:loopres-add-sat iw fw)
@@ -2359,11 +2399,19 @@
     (let* ((max-fp (rec-aot-fp-max))
            (ecap (min (aot-extra-alias-cap) (if (> +rec-nscratch+ 4) (- +rec-nscratch+ 4) 0)))
            (max-gpr (min 16 (+ *rec-nalias* ecap)))
-           (packed (core:loopres-select-regs 256 *aot-fp-wts* *aot-int-wts* max-fp max-gpr 2
-                                             *aot-fp-plan* *aot-gpr-plan*))
-           (nfp (logand packed #xFFFF))
-           (ngpr (ash packed -16)))
-      (declare (type u32 max-fp ecap max-gpr packed nfp ngpr))
+           (packed-fp (core:loopres-select-regs 256 *aot-fp-wts* *aot-int-wts* max-fp 0 2
+                                                *aot-fp-plan* *aot-gpr-plan*))
+           (nfp (logand packed-fp #xFFFF))
+           (ngpr 0))
+      (declare (type u32 max-fp ecap max-gpr packed-fp nfp ngpr))
+      ;; Do not let overflowing intra-block pure-FP temps (hb == 0, handled by block-local FP cache)
+      ;; steal host integer GPR aliases from real integer loop variables.
+      (dotimes (r 256)
+        (when (and (> (aref *aot-fp-wts* r) 0) (= (aref *aot-int-wts* r) 0)
+                   (= (aref *aot-hdr-wts* r) 0))
+          (setf (aref *aot-fp-wts* r) 0)))
+      (setq ngpr (ash (core:loopres-select-regs 256 *aot-fp-wts* *aot-int-wts* 0 max-gpr 2
+                                                *aot-fp-plan* *aot-gpr-plan*) -16))
       (dotimes (k 16) (setf (aref *rec-aot-plan* k) 65535))
       (dotimes (e 8) (setf (aref *rec-aot-extra-gpr* e) 65535
                            (aref *rec-aot-extra-reg* e) +no-reg+

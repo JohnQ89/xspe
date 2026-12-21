@@ -650,7 +650,9 @@
                       ,@(when p-done `((,p-done insn 0)))
                       (setq n (+ n 1))
                       ;; STOP-P (a guest's, of an address): no block holds the code there
-                      ,@(when stop-p `((when (,stop-p ,(funcall at 'n)) (setq end t))))))))
+                      ,@(when stop-p `((when (,stop-p ,(funcall at 'n)) (setq end t))))
+                      ;; Clean AOT zero-temp split boundary (bit 6 of +aot-mark+) for >64-word straight-line blocks
+                      (when (and (= *rec-aot* 1) (rec-aot-split-p ,(funcall at 'n))) (setq end t))))))
             (rec-choose-hot)
             ;; a block whose first pass ended at a branch may end in an exit with the table probe: room for its
             ;; call, and its stub written while *rec-code* is free
