@@ -144,6 +144,8 @@
   (nbrk) (ncnt) (brk +loops-cap+) (cnt +loops-cap+)
   ;; inlining: the depth statements work at, the bodies in place, the symbols they bound again
   (db) (ninl) (inl-sym +inl-nest+) (inl-fty +inl-nest+) (inl-lab +inl-nest+) (inl-res +inl-nest+)
+  ;; Known frame copies of aggregate arguments, indexed by expression depth.
+  (arg-copy +maxd+)
   (inl-pos +inl-nest+) (inl-d +inl-nest+)
   (nisym) (isym +syms-cap+) (ireg +syms-cap+ (unsigned-byte 8)) (ioff +syms-cap+)
   ;; where each function starts, for the listing (lower.c's "%s:" lines of the second pass)

@@ -48,6 +48,16 @@
     (when (/= off 0) (lmem +o-addi+ 0 (rr d) (rr d) off)))
   0)
 
+(defun inline-copy-offset (s)
+  "The callee-owned copy of a by-value parameter, or zero for a pointer binding."
+  (declare (type (unsigned-byte 32) s))
+  (when (> (lw ninl) 0)
+    (let* ((k (- (lw ninl) 1)) (fn (sy decl (lw inl-sym k))))
+      (dotimes (i (ca d fn))
+        (when (= s (ca lst (+ (ca c fn) i)))
+          (return-from inline-copy-offset (lw arg-copy (+ (lw inl-d k) i)))))))
+  0)
+
 (defun addr-off (n d)
   "the address of an lvalue as R(d) plus a constant from -32768 to 32767, which a load or a store takes as its
    offset -> that constant: a member's offset and a constant index are not added by words of their own"
@@ -63,7 +73,10 @@
          (cond
            ((or (= (sy kind s) +cs-local+) (= (sy kind s) +cs-param+))
             (if (byref s)
-                (lmem +o-ld+ (ptrw) (rr d) +r-sp+ (local-off s))
+                (let ((off (inline-copy-offset s)))
+                  (if (= off 0)
+                      (lmem +o-ld+ (ptrw) (rr d) +r-sp+ (local-off s))
+                      (lmem +o-addi+ 0 (rr d) +r-sp+ off)))
                 (lmem +o-addi+ 0 (rr d) +r-sp+ (local-off s)))
             (return-from addr-off 0))
            ((= (sy kind s) +cs-global+)
@@ -407,11 +420,22 @@
           (declare (type (unsigned-byte 32) t1))
           (gen a d)
           (unless (lw-ok) (return-from argument 0))
+          ;; The inliner reserves D until the body ends. Record the copy
+          ;; after GEN, which can itself lower a nested call at this depth.
+          (setf (lw arg-copy d) 0)
+          (when (and (= (ca kind a) +ca-call+) (> (lw nw) 0) (= (lw big (lw fi)) 0))
+            ;; An inlined aggregate return ends by naming its result slot.
+            (let* ((v (lw w (- (lw nw) 1))) (off (ldb (byte 16 0) v)))
+              (declare (type (unsigned-byte 64) v))
+              (when (and (< off 32768) (= v (opt-pack +o-addi+ 0 (rr d) +r-sp+ off)))
+                (setf (lw arg-copy d) off))))
           (when (and (/= (ca kind a) +ca-call+) (/= (ca kind a) +ca-compound+))
             (let ((off (frame-off (frame-alloc (ct size t1) (ct align t1)))))
               (declare (type (signed-byte 64) off))
               (lmem +o-addi+ 0 (rr (+ d 1)) +r-sp+ off)
               (copy (rr (+ d 1)) (rr d) (ct size t1) (ct align t1) (+ d 2))
+              (when (and (< off 32768) (= (lw big (lw fi)) 0))
+                (setf (lw arg-copy d) off))
               (move (rr d) (rr (+ d 1))))))
         (progn
           (need pt "an argument")

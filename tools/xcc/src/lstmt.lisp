@@ -54,6 +54,20 @@
         (setf (tx nscr) mark)
         (return-from init-local 0)))
     (when (and (isagg t1) (isagg (ca ty n)) (= (ct-unqual (ca ty n)) t1))
+      ;; Copy a small conditional value on each incoming edge. Joining
+      ;; addresses hides both source slots from forwarding and frame DSE.
+      (when (and (= (lw no-opt) 0) (= (ca kind n) +ca-cond+) (<= (ct size t1) 16)
+                 (= (ct-unqual (ca ty (ca b n))) t1) (= (ct-unqual (ca ty (ca c n))) t1))
+        (let ((other (newlab)) (done (newlab)))
+          (declare (type (unsigned-byte 32) other done))
+          (jump-false (ca a n) other d)
+          (init-local t0 (ca b n) off d)
+          (unless (lw-ok) (return-from init-local 0))
+          (branch +o-br+ 0 done)
+          (setlab other)
+          (init-local t0 (ca c n) off d)
+          (setlab done)
+          (return-from init-local 0)))
       ;; a struct or union from an expression of its type
       (gen n d)
       (unless (lw-ok) (return-from init-local 0))
@@ -214,6 +228,24 @@
       (progn (truth n (lw db)) (rr (lw db)))
       (val n (lw db))))
 
+(defun discard-inline-pointers (n)
+  "At inline body entry the argument bindings are the last stores emitted.
+   A direct copy has no use for its private pointer slot, even across branches."
+  (declare (type (unsigned-byte 32) n))
+  (let* ((k (- (lw ninl) 1)) (fn (sy decl (lw inl-sym k))) (end (lw nw)))
+    (declare (type (unsigned-byte 32) k fn end))
+    (when (and (= n (ca a fn)) (= (lw big (lw fi)) 0) (= (opt active) 1) (= (opt ovf) 0))
+      (dotimes (j (ca d fn))
+        (let* ((i (- (ca d fn) j 1)) (s (ca lst (+ (ca c fn) i))) (d (+ (lw inl-d k) i)))
+          (declare (type (unsigned-byte 32) i s d))
+          (when (= (lw symreg s) 0)
+            (when (<= end (opt fn-start)) (return-from discard-inline-pointers 0))
+            (setq end (- end 1))
+            (when (and (byref s) (/= (lw arg-copy d) 0)
+                       (= (lw w end) (opt-pack +o-st+ (ptrw) (local-off s) +r-sp+ (rr d))))
+              (setf (opt wflag (- end (opt fn-start))) +of-dead+)))))))
+  0)
+
 (defun lstmt (n)
   "a statement (lower.c's stmt)"
   (declare (type (unsigned-byte 32) n))
@@ -228,6 +260,7 @@
         (dbg-note n 0))
       (cond
         ((= k +ca-block+)
+         (when (> (lw ninl) 0) (discard-inline-pointers n))
          ;; a compound statement's objects end with it: a sibling block after it takes their frame places again
          ;; (the frame is the function's deepest FLOC, FHIGH); a declaration of several names is a block too,
          ;; transparent (CA IV 1: pdecl's), whose objects live on
