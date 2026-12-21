@@ -273,6 +273,8 @@
                (setq d (+ d 1)))
              (an-walk it d)))))
       ((= k +ca-call+)
+       ;; NODEAUX on a call records the loop depth, including back edges to labels.
+       (setf (lw nodeaux n) depth)
        ;; in the order call works them out: the arguments, then the callee
        (dotimes (i (ca c n)) (an-walk (ca lst (+ (ca b n) i)) depth))
        (an-walk (ca a n) depth)
