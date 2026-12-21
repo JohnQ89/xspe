@@ -22,6 +22,7 @@
 (defconstant +opt-lab-cap+ (cap "opt-lab" 65536) "maximum labels defined in one optimized function")
 (defconstant +opt-blk-cap+ 8192 "maximum basic blocks for exact CFG liveness")
 (defconstant +opt-blk4-cap+ (* 4 +opt-blk-cap+))
+(defconstant +opt-stack-words+ 4096 "eight-byte words at nonnegative signed-16 offsets")
 (defconstant +opt-slot-cap+ 32 "local load/store forwarding slots per basic block")
 (defconstant +opt-cse-cap+ 32 "local CSE entries per basic block")
 (defconstant +opt-lvn-cap+ 128 "local value-numbering entries per basic block")
@@ -67,6 +68,8 @@
   (rcmpz-inv +opt-regs+ (unsigned-byte 8))     ; 0 = ne(src,0), 1 = eq(src,0)
   (dep-m0 nil (unsigned-byte 64)) (dep-m1 nil (unsigned-byte 64))
   (dep-m2 nil (unsigned-byte 64)) (dep-m3 nil (unsigned-byte 64))
+  ;; One entry per eight bytes in the nonnegative signed-16 frame range.
+  (stack-store +opt-stack-words+) (stack-read +opt-stack-words+ (unsigned-byte 8))
   ;; local load/store forwarding slots
   (nslot)
   (sbase +opt-slot-cap+ (unsigned-byte 16))
@@ -458,11 +461,13 @@
   0)
 
 (defun opt-slots-kill-reg (r)
-  "Invalidate any forwarding slot whose base or value register is R."
+  "Keep a stored constant independently of the register that supplied it."
   (declare (type (unsigned-byte 32) r))
   (let ((n (opt nslot)) (dst 0))
     (declare (type (unsigned-byte 32) n dst))
     (dotimes (i n)
+      (when (and (= (opt sval i) (+ r 1)) (= (opt sk-ok i) 1))
+        (setf (opt sval i) 0))
       (when (and (/= (opt sbase i) r) (/= (opt sval i) (+ r 1)))
         (when (/= dst i)
           (setf (opt sbase dst) (opt sbase i) (opt soff dst) (opt soff i) (opt sw dst) (opt sw i)
@@ -5333,6 +5338,68 @@
                (when (= jumped 0) (setq k (- k 1)))))
     n))
 
+(defun opt-pass-stack-stores (n)
+  "Drop overwritten local words. If no frame address escapes, also drop words never read."
+  (declare (type (unsigned-byte 32) n))
+  (when (/= (lw big (lw fi)) 0) (return-from opt-pass-stack-stores 0))
+  (let ((fs (opt fn-start)) (start 0) (escaped 0) (changed 0))
+    (declare (type (unsigned-byte 32) fs start escaped changed))
+    (dotimes (i +opt-stack-words+)
+      (setf (opt stack-store i) 0 (opt stack-read i) 0))
+    (dotimes (k n)
+      (when (/= (opt is-tgt k) 0) (setq start k))
+      (let ((fl (opt wflag k)))
+        ;; Save slots are disjoint from locals, even when pass 1 assigns
+        ;; both the same provisional offset. Never use them as evidence.
+        (when (= (logand fl (logior +of-dead+ +of-save+)) 0)
+          (let* ((v (lw w (+ fs k))) (op (ldb (byte 8 56) v)) (w (ldb (byte 4 52) v))
+                 (d (ldb (byte 16 32) v)) (a (ldb (byte 16 16) v)) (b (ldb (byte 16 0) v)))
+            (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op w d a b))
+            (cond
+              ((= op +o-st+)
+               (when (= b +r-sp+) (setq escaped 1))
+               (when (and (= a +r-sp+) (= w 3) (>= d 8) (< d 32768) (= (logand d 7) 0)
+                          (= (logand fl (logior +of-vol+ +of-keep+)) 0))
+                 (let* ((slot (ash d -3)) (prev (opt stack-store slot)))
+                   (when (> prev start)
+                     (setf (opt wflag (- prev 1)) (logior (opt wflag (- prev 1)) +of-dead+))
+                     (setq changed 1))
+                   (setf (opt stack-store slot) (+ k 1)))))
+              ((and (= op +o-ld+) (= a +r-sp+) (< b 32768))
+               ;; Even a partial or unaligned read observes each touched word.
+               (let ((lo (ash b -3)) (hi (min (- +opt-stack-words+ 1) (ash (+ b (- (ash 1 w) 1)) -3))))
+                 (setf (opt stack-read lo) 1 (opt stack-read hi) 1
+                       (opt stack-store lo) 0 (opt stack-store hi) 0)))
+              (t
+               ;; Keep the whole-frame proof conservative around synchronization
+               ;; and instructions that materialize or restore stack pointers.
+               (when (or (= op +o-lda+) (= op +o-stl+) (= op +o-cas+)
+                         (and (>= op +o-amoadd+) (<= op +o-fence+))
+                         (and (opt-insn-reads-p op d a b +r-sp+)
+                              (not (and (= op +o-addi+) (= d +r-sp+)))))
+                 (setq escaped 1))
+               ;; Only register operations can be crossed without an alias
+               ;; check. Calls, indirect reads, atomics and branches end the window.
+               (unless (and (opt-coalesce-def-p op) (/= op +o-ld+) (/= d +r-sp+))
+                 (setq start (+ k 1)))))
+            (when (and (opt-insn-writes-p op d +r-sp+)
+                       (not (and (= op +o-addi+) (= a +r-sp+))))
+              (setq escaped 1))
+            (when (or (/= (logand fl +of-vol+) 0) (opt-insn-writes-p op d +r-sp+))
+              (setq start (+ k 1)))))))
+    (when (= escaped 0)
+      (dotimes (k n)
+        (let ((fl (opt wflag k)) (v (lw w (+ fs k))))
+          (declare (type (unsigned-byte 64) v))
+          (when (and (= fl 0) (= (ldb (byte 8 56) v) +o-st+)
+                     (= (ldb (byte 16 16) v) +r-sp+))
+            (let ((d (ldb (byte 16 32) v)) (w (ldb (byte 4 52) v)))
+              (when (and (>= d 8) (< d 32768) (<= (+ (logand d 7) (ash 1 w)) 8)
+                         (= (opt stack-read (ash d -3)) 0))
+                (setf (opt wflag k) +of-dead+)
+                (setq changed 1)))))))
+    changed))
+
 ;;; ---- Pass 4: compaction, label remapping, branch patching, debug-word remapping -------------------------
 
 (defun opt-fn-end (dbg0)
@@ -5398,6 +5465,9 @@
       (opt-pass-forward n)
       (opt-pass-backward n)
       (opt-pass-cfg n))
+    (opt-mark-targets n)
+    (when (= (opt-pass-stack-stores n) 1)
+      (opt-pass-backward n))
     (opt-pass-postinc n)
     (opt-pass-ld-sink n)
     (opt-pass-leaf n)
