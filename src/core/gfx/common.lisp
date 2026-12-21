@@ -17,7 +17,8 @@
   (gfx-mix h v))
 
 (defun present-texture-hash (address bytes)
-  "the content hash of BYTES of guest memory: all of it up to 64 KiB, else 256 bytes per 4 KiB"
+  "a change-detection hash of BYTES of guest memory: all of it up to 64 KiB, else 256 bytes per 4 KiB
+   (not a content identity above 64 KiB)"
   (declare (type u32 address bytes))
   (if (<= bytes #x10000)
       (host-mem-hash address bytes)

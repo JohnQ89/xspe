@@ -23,7 +23,6 @@
      (upload-buffer 0 :type u64)
      (upload-size 0 :type u32)
      (upload 0 :type u32)                 ; the next free byte of the upload space in this frame
-     (vertices-converted 0 :type u1)      ; the caller put host-formatted vertex data: no guest transform to check
      (in-flight 1 :type u8)               ; frames in flight (upload & command buffer slots), 1 headless
      (slot 0 :type u8)                    ; active frame-in-flight slot
      (cb 0 :type u64)                     ; the frame's command buffer, 0 between frames

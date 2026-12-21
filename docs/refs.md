@@ -769,6 +769,7 @@ they belong to.
   `MTLResource.h`, `MTLCommandBuffer.h`, `MTLResidencySet.h`,
   `MTLBinaryArchive.h`, `MTLCaptureManager.h`, `MTL4CommandQueue.h`,
   `MTL4CommandAllocator.h`, `MTL4CommandBuffer.h`, `MTL4CommandEncoder.h`,
+  `MTL4Compiler.h`, `MTL4ComputePipeline.h`, `MTL4LibraryFunctionDescriptor.h`,
   `MTL4ArgumentTable.h`, `MTL4ComputeCommandEncoder.h`,
   `MTL4RenderCommandEncoder.h`, `MTL4RenderPass.h`,
   `MTL4CommitFeedback.h`, `QuartzCore/CAMetalLayer.h`).

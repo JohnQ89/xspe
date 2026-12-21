@@ -82,6 +82,7 @@
     (when (= lib 0)
       (return-from present-mtl-program 0))
     ;; a kernel's entry is cs_main: the name belongs to the stage, so a compute pair finds its own
-    (host-mtlp-library-function lib (if (= stage (gfx-code shade-stage vertex)) "vs_main"
-                                        (if (= stage (gfx-code shade-stage fragment)) "fs_main"
-                                            "cs_main")))))
+    (host-mtlp-library-function lib
+      (cond ((= stage (gfx-code shade-stage vertex)) "vs_main")
+            ((= stage (gfx-code shade-stage fragment)) "fs_main")
+            (t "cs_main")))))

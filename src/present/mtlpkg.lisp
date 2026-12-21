@@ -21,7 +21,7 @@
     ;; state accessors
     #:pr-open #:pr-quit #:pr-device #:pr-queue #:pr-residency-set #:pr-arg-table #:pr-arg-table-vs #:pr-cb #:pr-enc
     #:pr-vs-lib #:pr-fs-lib #:pr-vs-fn #:pr-fs-fn #:pr-vs-len #:pr-fs-len
-    #:pr-upload #:pr-upload-buffer #:pr-upload-size #:pr-vertices-converted
+    #:pr-upload #:pr-upload-buffer #:pr-upload-size
     #:present-upload-buffer-of #:present-upload-local #:present-upload-room
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height
     #:pr-pipeline #:pr-depth-stencil #:pr-sampled #:pr-retired-released #:pr-images-released
@@ -31,17 +31,16 @@
     ;; pictures a machine makes itself (mtlframe.lisp)
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-shot
-    ;; a rasterizer's primitives drawn exactly by compute shaders (mtlraster.lisp, sxspr.lisp, sxair.lisp)
+    ;; a rasterizer's primitives (raster.lisp, sxspr.lisp and the host rasterisers)
     #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
-    #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster* #:rs-open #:rs-draws
+    #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster*
     #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
     #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
     #:present-raster-want-x #:present-raster-want-y
     #:present-raster-want-w #:present-raster-want-h
-    #:rs-skipped #:rs-dispatches
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
     #:present-raster-module-failed #:present-raster-block #:present-raster-block-data
-    #:present-raster-data-word #:present-raster-dispatch #:rs-bits #:present-raster-output
+    #:present-raster-data-word #:present-raster-dispatch #:present-raster-output
     #:present-raster-hash-rgb #:present-raster-hash-later #:present-raster-hashes
     #:present-raster-hash-take #:present-raster-hashes-settle
     ;; the compute bridge (mtlhosts.lisp, present.m)

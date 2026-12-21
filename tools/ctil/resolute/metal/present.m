@@ -46,6 +46,11 @@ static void win_pixel_size(uint32_t *width, uint32_t *height)
 #define MTLP_IN_FLIGHT 3u
 #define MTLP_MAX_IMAGES 256u
 #define MTLP_MAX_IMPORTS 64u
+/* the compute rasteriser's threadgroup: 8 x 8 lanes, one slice */
+#define MTLP_RASTER_TG_W 8u
+#define MTLP_RASTER_TG_H 8u
+#define MTLP_RASTER_TG_D 1u
+#define MTLP_RASTER_TG_THREADS (MTLP_RASTER_TG_W * MTLP_RASTER_TG_H * MTLP_RASTER_TG_D)
 #define MTLP_UPLOAD_DEFAULT (16u * 1024u * 1024u)
 #define MTLP_UPLOAD_MIN (1u * 1024u * 1024u)
 
@@ -624,8 +629,7 @@ uint32_t CTIL_N(host_mtlp_texture)(uint32_t width, uint32_t height, uint32_t dep
 		usage |= MTLTextureUsageRenderTarget;
 	if (flags & 2u)
 		usage |= MTLTextureUsageShaderWrite;
-	uint32_t id = make_texture_2d(width, height, depth, layers, levels, format, MTLStorageModePrivate, usage, 0);
-	return id;
+	return make_texture_2d(width, height, depth, layers, levels, format, MTLStorageModePrivate, usage, 0);
 }
 
 uint64_t CTIL_N(host_mtlp_image_handle)(uint32_t image)
@@ -702,6 +706,8 @@ const uint8_t *CTIL_N(host_mtlp_upload_ptr)(void)
 	return P.upload_ptr;
 }
 
+static int import_full_said = 0;
+
 uint64_t CTIL_N(host_mtlp_guest_import)(uint64_t ptr, uint32_t bytes, uint32_t offset, uint32_t gen)
 {
 	uint32_t i;
@@ -718,8 +724,14 @@ uint64_t CTIL_N(host_mtlp_guest_import)(uint64_t ptr, uint32_t bytes, uint32_t o
 		if (P.imports[i].ptr == ptr && P.imports[i].bytes == bytes)
 			return P.imports[i].gpu + offset;
 	}
-	if (P.nimports >= MTLP_MAX_IMPORTS)
+	if (P.nimports >= MTLP_MAX_IMPORTS) {
+		if (!import_full_said) {
+			import_full_said = 1;
+			fprintf(stderr, CTIL_NAME ": guest import slots full (%u); the guest bridge falls back to copies\n",
+				(unsigned)MTLP_MAX_IMPORTS);
+		}
 		return 0;
+	}
 	b = [P.dev newBufferWithBytesNoCopy:(void *)(uintptr_t)ptr
 				     length:(NSUInteger)bytes
 				    options:MTLResourceStorageModeShared
@@ -1064,7 +1076,7 @@ uint64_t CTIL_N(host_mtlp_compute_pipeline)(uint64_t library, const char *name)
 			fd.library = lib;
 			fd.name = [NSString stringWithUTF8String:name];
 			pd.computeFunctionDescriptor = fd;
-			pd.maxTotalThreadsPerThreadgroup = 64;
+			pd.maxTotalThreadsPerThreadgroup = MTLP_RASTER_TG_THREADS;
 			pd.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
 			ps = [P.comp newComputePipelineStateWithDescriptor:pd compilerTaskOptions:nil error:&err];
 		}
@@ -1141,7 +1153,7 @@ void CTIL_N(host_mtlp_compute_dispatch)(uint32_t gx, uint32_t gy, uint32_t gz)
 	if (!g_raster_comp)
 		return;
 	[g_raster_comp dispatchThreadgroups:MTLSizeMake((NSUInteger)gx, (NSUInteger)gy, (NSUInteger)gz)
-	       threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+	       threadsPerThreadgroup:MTLSizeMake(MTLP_RASTER_TG_W, MTLP_RASTER_TG_H, MTLP_RASTER_TG_D)];
 }
 
 void CTIL_N(host_mtlp_compute_end)(void)

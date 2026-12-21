@@ -71,7 +71,7 @@ areas, before `src/isel` (whose pairs use it).
 | `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
 
 The PS3 machine defines `rsx-event` again over `present-clear`,
-`present-draw` and `present-flip` (`src/sys/ps3/presentrsx.lisp`); the PS1
+`present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1
 and the PS2 show the pictures their display circuits make
 (`src/sys/ps1/show.lisp`, `src/sys/ps2/show.lisp`).
 
