@@ -46,6 +46,9 @@
   (is-tgt +opt-fn-cap+ (unsigned-byte 8))
   (remap +opt-fn-cap1+)
   ;; per-register forward state (256 CBC registers)
+  ;; One source generation per permutation. A zero byte denotes a zero lane.
+  ;; An entirely empty map means the register is its own (opaque) source.
+  (rgen +opt-regs+) (rsource +opt-regs+) (rlanes +opt-regs+ (unsigned-byte 64))
   (rcopy +opt-regs+ (unsigned-byte 16))        ; s + 1 if reg r holds exact 64-bit value of reg s, else 0
   (rkonst-ok +opt-regs+ (unsigned-byte 8))     ; 1 if reg r holds known non-addr 64-bit constant
   (rkonst-v +opt-regs+ (unsigned-byte 64))
@@ -395,7 +398,8 @@
 
 (defun opt-fwd-reset ()
   (dotimes (r 256)
-    (setf (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rbase r) 0
+    (setf (opt rgen r) r (opt rlanes r) 0
+          (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rbase r) 0
           (opt rtrunc-src r) 0 (opt rcmpz-src r) 0))
   (setf (opt copy-m0) 0 (opt copy-m1) 0 (opt copy-m2) 0 (opt copy-m3) 0
         (opt base-m0) 0 (opt base-m1) 0 (opt base-m2) 0 (opt base-m3) 0
@@ -718,6 +722,55 @@
                  (declare (type (signed-byte 64) delta canon))
                  (and (>= canon -32000) (<= canon 32000) (<= delta 767)))))))
 
+(defun opt-range-cmp (op w z c left)
+  "Compare a zero-extended operand with C. LEFT selects C on the left. Return 2 if unknown."
+  (declare (type (unsigned-byte 32) op w z left) (type (unsigned-byte 64) c))
+  (when (>= z w) (return-from opt-range-cmp 2))
+  (let ((hi (opt-wmask z))
+        (strict (or (= op +o-ltu+) (= op +o-lts+))))
+    (declare (type (unsigned-byte 64) hi))
+    ;; At equality with an endpoint, only one of < and <= is invariant.
+    (cond ((and (or (= op +o-lts+) (= op +o-les+)) (> c (ash (opt-wmask w) -1))) left)
+          ((> c hi) (- 1 left))
+          ((and (= c 0) (if (= left 1) (not strict) strict)) left)
+          ((and (= c hi) (if (= left 1) strict (not strict))) (- 1 left))
+          (t 2))))
+
+(defconstant +opt-byte-ids+ #x0807060504030201)
+
+(defun opt-lane-source (r)
+  (declare (type (unsigned-byte 32) r))
+  (if (= (opt rlanes r) 0) (opt rgen r) (opt rsource r)))
+
+(defun opt-lanes (r)
+  (declare (type (unsigned-byte 32) r))
+  (if (= (opt rlanes r) 0) +opt-byte-ids+ (opt rlanes r)))
+
+(defun opt-byte-op (op w a b)
+  "Propagate whole bytes only. An unknown result starts a fresh identity at its definition."
+  (declare (type (unsigned-byte 32) op w a b))
+  (let ((x (opt-lanes a)) (y (opt-lanes b)) (m (opt-wmask w)))
+    (declare (type (unsigned-byte 64) x y m))
+    (cond
+      ((= op +o-zext+) (logand x m))
+      ((and (= op +o-and+) (= (opt rkonst-ok b) 1))
+       (let ((mask (logand m (opt rkonst-v b))))
+         (declare (type (unsigned-byte 64) mask))
+         (if (= mask (* #xff (logand mask #x0101010101010101))) (logand x mask) 0)))
+      ((and (or (= op +o-shl+) (= op +o-shru+)) (= (opt rkonst-ok b) 1))
+       (let ((sh (logand (opt rkonst-v b) (- (opt-wbits w) 1))))
+         (declare (type (unsigned-byte 32) sh))
+         (cond ((/= (logand sh 7) 0) 0)
+               ((= op +o-shru+) (ash (logand x m) (- sh)))
+               (t (logand m (ash x sh))))))
+      ((and (= op +o-or+) (= (opt-lane-source a) (opt-lane-source b)))
+       ;; Disjoint bits in the IDs alone do not imply disjoint bytes.
+       (dotimes (i 8)
+         (when (and (/= (ldb (byte 8 (* i 8)) x) 0) (/= (ldb (byte 8 (* i 8)) y) 0))
+           (return-from opt-byte-op 0)))
+       (logand m (logior x y)))
+      (t 0))))
+
 (defun opt-pass-forward (n)
   (declare (type (unsigned-byte 32) n))
   (let ((fs (opt fn-start))
@@ -734,8 +787,9 @@
                (d  (ldb (byte 16 32) v))
                (a  (ldb (byte 16 16) v))
                (b  (ldb (byte 16 0) v))
-               (fl (opt wflag k)))
-          (declare (type (unsigned-byte 32) idx op w d a b fl) (type (unsigned-byte 64) v))
+               (fl (opt wflag k))
+               (lanes 0) (source 0))
+          (declare (type (unsigned-byte 64) lanes) (type (unsigned-byte 32) idx op w d a b fl source) (type (unsigned-byte 64) v))
           ;; Step 1a: source copy propagation
           (cond
             ((or (opt-alu-dab-p op) (opt-fp-dab-p op)
@@ -752,6 +806,16 @@
                (setq b (opt-resolve-copy b))))
             ((or (= op +o-bnz+) (= op +o-bz+))
              (setq d (opt-resolve-copy d))))
+
+          ;; Snapshot before destructive operations. The low byte of a generation
+          ;; names the register, the remaining bits identify its defining word.
+          (when (or (= op +o-zext+) (= op +o-and+) (= op +o-or+) (= op +o-shru+) (= op +o-shl+))
+            (when (and (= op +o-and+) (= (opt rkonst-ok a) 1)) (rotatef a b))
+            (setq lanes (opt-byte-op op w a b) source (opt-lane-source a))
+            (when (and (= op +o-or+) (/= lanes 0) (= source (opt rgen (logand source 255))))
+              (let ((zw (opt-zwidth-of lanes)))
+                (when (= lanes (logand +opt-byte-ids+ (opt-wmask zw)))
+                  (setq op +o-zext+ w zw a (logand source 255) b 0)))))
 
           ;; Step 1b/1c/1d: per-opcode simplification, folding, and state update
           (cond
@@ -931,6 +995,15 @@
                            (opt rzero-w d) (opt-zwidth-of res)
                            (opt rsext-w d) (opt-swidth-of res))
                      (setq done 1))))
+               (when (and (= done 0) (or (= op +o-ltu+) (= op +o-leu+) (= op +o-lts+) (= op +o-les+)))
+                 (let ((res (cond ((= kb 1) (opt-range-cmp op w (opt rzero-w a) (logand vb wm) 0))
+                                  ((= ka 1) (opt-range-cmp op w (opt rzero-w b) (logand va wm) 1))
+                                  (t 2))))
+                   (when (< res 2)
+                     (setf (lw w idx) (opt-pack-imm32 +o-li+ d res))
+                     (opt-kill-reg d)
+                     (setf (opt rkonst-ok d) 1 (opt rkonst-v d) res (opt rzero-w d) 0 (opt rsext-w d) 0)
+                     (setq done 1))))
                ;; Case 2: algebraic identities with 1 constant or identical operands (a == b)
                (when (= done 0)
                  (let ((ua (logand va wm)) (ub (logand vb wm)))
@@ -1060,7 +1133,15 @@
                                     (opt-kill-reg d)
                                     (opt-set-copy d hr))))
                        (progn
-                         (let ((cmpsrc 0) (cmpinv 0))
+                         (let ((cmpsrc 0) (cmpinv 0)
+                               (zw (cond ((and (>= op +o-eq+) (<= op +o-les+)) 0)
+                                         ((= op +o-and+)
+                                          (min w (min (opt rzero-w a) (opt rzero-w b))))
+                                         ((and (= op +o-shru+) (= kb 1))
+                                          (opt-zwidth-of
+                                           (ash (opt-wmask (min w (opt rzero-w a)))
+                                                (- (logand vb (- bits 1))))))
+                                         (t w))))
                            (declare (type (unsigned-byte 32) cmpsrc cmpinv))
                            ;; Track eq/ne against 0 when operand fits in <= w bits -> fold into bnz/bz!
                            (when (or (= op +o-eq+) (= op +o-ne+))
@@ -1071,8 +1152,7 @@
                                 (setq cmpsrc (+ b 1) cmpinv (if (= op +o-eq+) 1 0)))))
                            (setf (lw w idx) (opt-pack op w d a b))
                            (opt-kill-reg d)
-                           (setf (opt rzero-w d)
-                                 (if (and (>= op +o-eq+) (<= op +o-les+)) 0 w))
+                           (setf (opt rzero-w d) zw)
                            (when (and (/= cmpsrc 0) (/= d (- cmpsrc 1)))
                              (setf (opt rcmpz-src d) cmpsrc (opt rcmpz-inv d) cmpinv)
                              (opt-dep-mask-set d))
@@ -1202,7 +1282,11 @@
                    ((= op +o-stl+) (setf (lw w idx) (opt-pack +o-stl+ w 0 a b)))
                    ((or (= op +o-cas+) (and (>= op +o-amoadd+) (<= op +o-amoxchg+)))
                     (setf (lw w idx) (opt-pack op w d a b))))
-             (opt-fwd-reset)))))))
+             (opt-fwd-reset)))
+          (when (and (or (opt-coalesce-def-p op) (= op +o-lih+))
+                     (= (logand (opt wflag k) +of-dead+) 0))
+            (setf (opt rgen d) (+ (ash (+ k 1) 8) d)
+                  (opt rsource d) source (opt rlanes d) lanes))))))
   0)
 
 ;;; ---- Pass 2: exact CFG liveness + backward DCE, dest-coalescing, power-of-two strength reduction --------
@@ -1392,6 +1476,8 @@
                      (cond
                        ;; ---- Step 2a: pure dead-instruction elimination (+ dead call-save reload) ----
                        ((and (or (opt-pure-def-p op)
+                                 ;; LIH reads the old low half only when its result is live.
+                                 (= op +o-lih+)
                                  (and (= op +o-ld+) (/= (logand fl +of-save+) 0)))
                              (/= d +r-sp+)
                              (= (opt-bit-get larr 0 d) 0))
