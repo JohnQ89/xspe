@@ -5410,7 +5410,24 @@ struct code_link {
 };
 /* a block's cells, one per instance, are 32 bytes apart (emit.lisp, rec-emit-link) */
 typedef char code_link_is_32_bytes[sizeof(struct code_link) == 32 ? 1 : -1];
-static struct code_link code_links[CODE_LINKS];
+static struct code_link *code_links_mem;
+static struct code_link *code_links_get(void)
+{
+	struct code_link *t = __atomic_load_n(&code_links_mem, __ATOMIC_ACQUIRE);
+	if (!t) {
+		void *m = mmap(NULL, (size_t)CODE_LINKS * sizeof(struct code_link), PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (m == MAP_FAILED)
+			CTIL_N(trap)("the code link table has no room (mmap)", "code_links_get");
+		struct code_link *n = (struct code_link *)m;
+		if (__atomic_compare_exchange_n(&code_links_mem, &t, n, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			t = n;
+		else
+			munmap(m, (size_t)CODE_LINKS * sizeof(struct code_link));
+	}
+	return t;
+}
+#define code_links (code_links_get())
 /* the host threads that ran blocks: with more than one, a filled cell names its block until it is emptied (a
  * thread could read an exit's new pc with its old entry); with one, an exit whose next pc varies is filled again
  * (code_link_lock: a thread counts itself under it, and a refill happens under it) */

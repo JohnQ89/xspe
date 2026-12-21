@@ -108,7 +108,7 @@
   ;; lower.c's L
   (tg) (pass) (cur) (keep-going nil (unsigned-byte 8)) (host nil (unsigned-byte 8)) (code-page nil (unsigned-byte 8))
   (debug nil (unsigned-byte 8)) (gc-whole nil (unsigned-byte 8)) (no-opt nil (unsigned-byte 8))
-  (bad nil (unsigned-byte 8)) (nerr) (err +lerr-cap+ (unsigned-byte 8))
+  (bad nil (unsigned-byte 8)) (full-kind nil (unsigned-byte 8)) (nerr) (err +lerr-cap+ (unsigned-byte 8))
   (base nil (unsigned-byte 64))
   (nw) (codewords) (w +words-cap+ (unsigned-byte 64))
   (nlab) (lab +labels-cap+)
@@ -117,8 +117,8 @@
   (symoff +syms-cap+) (fnlab +syms-cap+) (symreg +syms-cap+ (unsigned-byte 8))
   (hasinit +syms-cap+ (unsigned-byte 8)) (inbss +syms-cap+ (unsigned-byte 8)) (live +syms-cap+ (unsigned-byte 8))
   (sdecl +syms-cap+) (shi +syms-cap+) (sweight +syms-cap+ (unsigned-byte 64)) (def +syms-cap+) (cinit +syms-cap+)
-  ;; a case node's label, a string node's place in the data, a node's position in its function
-  (caselab +nodes-cap+) (stroff +nodes-cap+) (npos +nodes-cap+)
+  ;; a case/default node's label or a string node's place in the data (mutually exclusive by kind), and a node's position in its function
+  (nodeaux +nodes-cap+) (npos +nodes-cap+)
   ;; scratch for constant-table-to-bit-hack lowering in lexpr.lisp (up to 64 integer entries)
   (ctab-v +ctab-cap+ (signed-byte 64))
   ;; the definitions with external linkage: entry 0 none
@@ -164,10 +164,16 @@
 
 (defmacro lw-ok () `(= (lw bad) 0))
 
-(defun lw-full ()
-  "a table of the lowering is full: the run stops, as at a refusal"
+(defun lw-full-k (k)
+  "a table of the lowering is full (kind K): the run stops, as at a refusal"
+  (declare (type (unsigned-byte 32) k))
+  (when (= (tx full) 0) (setf (lw full-kind) (logand k 255)))
   (xcc-full +full-lower+)
   (setf (lw bad) 1))
+
+(defun lw-full ()
+  "a table of the lowering is full: the run stops, as at a refusal"
+  (lw-full-k 0))
 
 (defun enter (k)
   "unit K as the current one (lower.c's enter): its tokens' texts, the path a refusal names"
@@ -251,7 +257,7 @@
   (declare (type (unsigned-byte 32) op) (type (signed-byte 32) w) (type (signed-byte 64) d a b))
   (when (lw-ok)
     (if (>= (lw nw) +words-cap+)
-        (lw-full)
+        (lw-full-k 1)
         (progn
           (opt-note-word)
           (setf (lw w (lw nw)) (logior (ash (logand op #xFF) 56) (ash (logand w 15) 52) (ash (logand d #xFFFF) 32)
@@ -289,7 +295,7 @@
 
 (defun newlab ()
   (if (>= (+ (lw nlab) 1) +labels-cap+)
-      (progn (lw-full) 0)
+      (progn (lw-full-k 2) 0)
       (progn (setf (lw nlab) (+ (lw nlab) 1)) (lw nlab))))
 
 (defun setlab (l)

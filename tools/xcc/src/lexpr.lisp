@@ -1793,7 +1793,7 @@
         ((= k +ca-fnum+)
          (need t0 "a constant")
          (bail)
-         (konst (rr d) (fbits t0 (ca fv n))))
+         (konst (rr d) (fbits t0 (ca-fv n))))
         (t (lrefuse "this kind of expression (" (:udec k) ")")))))
   0)
 

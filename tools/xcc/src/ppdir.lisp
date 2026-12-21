@@ -687,7 +687,7 @@
 (defun pp-reset ()
   "pp.c's memset of PP: no macro, no frame, no #if, no group"
   (dotimes (j +macro-ht+) (setf (pp mac-ht j) 0))
-  (setf (pp nm) 0 (pp nf) 0 (pp nconds) 0 (pp ngrp) 0 (pp depth) 0 (pp known-hdr) 0 (pp nl-made) 0 (pp nnl) 0
+  (setf (pp nm) 0 (pp nf) 0 (pp nconds) 0 (pp depth) 0 (pp known-hdr) 0
         (pp mark) 0 (pp ndep) 0 (pp err) 0 (pp nperr) 0 (pp ntt) 0 (pp c23) 0)
   (setf (tk atop) +a0+ (tk btop) +b0+ (tk mtop) +m0+)
   ;; region T keeps every unit's tokens: it starts once
@@ -712,7 +712,6 @@
     (file-add-scr s 0 (fname-from-scr s 7) 7)
     (setf (tx nscr) s))
   (target-predefines tg)
-  (new-grp)
   (let ((s (tx nscr)))
     (declare (type (unsigned-byte 32) s))
     (scr-lit "<builtins>")

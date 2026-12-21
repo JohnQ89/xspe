@@ -79,7 +79,7 @@
           (return-from data-room 0))
         (when (> al (lw dataalign)) (setf (lw dataalign) al))
         (if (> (+ at size) +data-cap+)
-            (progn (lw-full) 0)
+            (progn (lw-full-k 3) 0)
             (progn (setf (lw ndata) (+ at size)) at)))))
 
 (defun data-alloc (s)
@@ -117,17 +117,17 @@
 (defun string-addr (n)
   "a string literal is an object of its own in the data"
   (declare (type (unsigned-byte 32) n))
-  (when (and (= (lw stroff n) +nooff+) (lw-ok))
+  (when (and (= (lw nodeaux n) +nooff+) (lw-ok))
     (let* ((mark (tx nscr)) (len (lstring n)))
       (declare (type (unsigned-byte 32) mark len))
       (when (lw-ok)
         (let ((at (data-room len 1)))
           (declare (type (unsigned-byte 32) at))
           (when (lw-ok)
-            (setf (lw stroff n) at)
+            (setf (lw nodeaux n) at)
             (dotimes (i len) (setf (lw data (+ at i)) (tx scr (+ mark i)))))))
       (setf (tx nscr) mark)))
-  (if (lw-ok) (+ (lw base) (* 8 (lw codewords)) (lw stroff n)) 0))
+  (if (lw-ok) (+ (lw base) (* 8 (lw codewords)) (lw nodeaux n)) 0))
 
 (defun string-init (t0 n)
   "an array of characters from a string literal: its bytes after the scratch's, to at most the array's size
@@ -581,7 +581,7 @@
       (setq *fv* (if (ct-is-signed t1) (float *cv* 1d0) (float (u64 *cv*) 1d0)))
       (return-from const-flt 1))
     (cond
-      ((= k +ca-fnum+) (setq x (ca fv n)))
+      ((= k +ca-fnum+) (setq x (ca-fv n)))
       ((or (= k +ca-cast+) (= k +ca-plus+))
        (if (and (ct-is-int (ct-unqual (ca ty a))) (= (const-int a) 1))
            ;; an integer converted once, not through a double
@@ -664,7 +664,7 @@
   (declare (type (unsigned-byte 32) t0 n off local) (type (signed-byte 32) d))
   (let ((fr (lw nls)) (depth 1) (st 0) (to 0))
     (declare (type (unsigned-byte 32) fr depth st to))
-    (when (> (+ fr (* 3 +deep+)) +ls-cap+) (lw-full) (return-from init-list 0))
+    (when (> (+ fr (* 3 +deep+)) +ls-cap+) (lw-full-k 9) (return-from init-list 0))
     (setf (lw nls) (+ fr (* 3 +deep+)))
     (macrolet ((ty (i) `(lw ls (+ fr ,i))) (nx (i) `(lw ls (+ fr +deep+ ,i))) (at (i) `(lw ls (+ fr (* 2 +deep+) ,i))))
       (setf (ty 0) (ct-unqual t0) (nx 0) 0 (at 0) off)

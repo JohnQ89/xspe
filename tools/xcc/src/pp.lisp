@@ -49,7 +49,7 @@
 (defstore tk *tk*
   (atop) (btop) (mtop) (ttop) (full-region)
   (kind +tk-cap+ (unsigned-byte 8)) (fl +tk-cap+ (unsigned-byte 8)) (file +tk-cap+ (unsigned-byte 16))
-  (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+) (sym +tk-cap+)
+  (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+ (unsigned-byte 16)) (sym +tk-cap+)
   ;; macro-expansion provenance is only read while preprocessing (regions A, B, M; indices < +t0+)
   (o0 +t0+) (grp +t0+))
 (defaccess tk *tk*)
@@ -103,8 +103,6 @@
 (defconstant +params-cap+ (* +macros-cap+ 32) "32 parameters a macro, as pp.c's")
 (defconstant +frames-cap+ 65536 "the frames of every reader, 256 each")
 (defconstant +conds-cap+ (* 256 70) "the #if stack of each file being read, 256 each")
-(defconstant +groups-cap+ (cap "groups" 1048576) "the invocations of macros in the main file")
-(defconstant +lines-cap+ (cap "lines" 1048576) "the newlines of the main file")
 (defconstant +deps-cap+ 4096 "the files of a unit read from the disk")
 (defconstant +lmh-cap+ (cap "lmh" 65536) "#line and preprocessor line-marker records across all units")
 (defconstant +perr-cap+ 512)
@@ -137,12 +135,8 @@
   (f-builtin +frames-cap+ (unsigned-byte 8))
   ;; the #if stacks
   (nconds) (live +conds-cap+ (unsigned-byte 8)) (taken +conds-cap+ (unsigned-byte 8))
-  ;; the invocations of the main file: 1 for one whose tokens cannot be mapped back
-  (ngrp) (grpbad +groups-cap+ (unsigned-byte 8))
   (depth)
   (known-hdr nil (unsigned-byte 64))
-  ;; the main file's newlines (made at the first __LINE__ in a macro)
-  (nl-made) (nnl) (nl +lines-cap+)
   ;; each file's #line: what __LINE__ adds to its lines, and the name __FILE__ gives
   (lm-delta +files-cap+ (signed-byte 64)) (lm-nstart +files-cap+) (lm-nlen +files-cap+)
   (lm-has +files-cap+ (unsigned-byte 8))
@@ -358,12 +352,7 @@
     (macrolet ((raw (idx) `(if (= stream 1) (tx sbuf (- ,idx spos)) (tx text ,idx)))
                (ch (k) `(if (= stream 1)
                             (if (< (+ p ,k) send) (tx sbuf (- (+ p ,k) spos)) 0)
-                            (if (< (+ p ,k) end) (tx text (+ p ,k)) 0)))
-               (rec-nl (pos)
-                 `(when (and (= stream 1) (= f 0))
-                    (if (< (pp nnl) +lines-cap+)
-                        (setf (pp nl (pp nnl)) ,pos (pp nnl) (+ (pp nnl) 1))
-                        (xcc-full +full-tokens+)))))
+                            (if (< (+ p ,k) end) (tx text (+ p ,k)) 0))))
       (loop while (and (< p end) (< cnt cap)
                        (not (and (= bol 1) (>= cnt soft)))
                        (not (and (= stream 1) (= bol 1) (>= p sstop)))
@@ -372,23 +361,23 @@
             do (let ((c (ch 0)))
                  (declare (type (unsigned-byte 32) c))
                  (cond
-                   ((= c 10) (rec-nl p) (setq p (+ p 1) line (+ line 1) lstart p bol 1 space 0))
-                   ((and (= c 92) (= (ch 1) 10)) (rec-nl (+ p 1)) (setq p (+ p 2) line (+ line 1) lstart p))
+                   ((= c 10) (setq p (+ p 1) line (+ line 1) lstart p bol 1 space 0))
+                   ((and (= c 92) (= (ch 1) 10)) (setq p (+ p 2) line (+ line 1) lstart p))
                    ((and (= c 92) (= (ch 1) 13) (= (ch 2) 10))
-                    (rec-nl (+ p 2)) (setq p (+ p 3) line (+ line 1) lstart p))
+                    (setq p (+ p 3) line (+ line 1) lstart p))
                    ((c-space-p c) (setq p (+ p 1) space 1))
                    ((and (= c 47) (= (ch 1) 47))
                     (loop while (and (< p end) (/= (ch 0) 10))
                           do (cond ((and (= (ch 0) 92) (= (ch 1) 10))
-                                    (rec-nl (+ p 1)) (setq p (+ p 2) line (+ line 1) lstart p))
+                                    (setq p (+ p 2) line (+ line 1) lstart p))
                                    ((and (= (ch 0) 92) (= (ch 1) 13) (= (ch 2) 10))
-                                    (rec-nl (+ p 2)) (setq p (+ p 3) line (+ line 1) lstart p))
+                                    (setq p (+ p 3) line (+ line 1) lstart p))
                                    (t (setq p (+ p 1)))))
                     (setq space 1))
                    ((and (= c 47) (= (ch 1) 42))
                     (setq p (+ p 2))
                     (loop while (and (< p end) (not (and (= (ch 0) 42) (= (ch 1) 47))))
-                          do (when (= (ch 0) 10) (rec-nl p) (setq line (+ line 1) lstart (+ p 1)))
+                          do (when (= (ch 0) 10) (setq line (+ line 1) lstart (+ p 1)))
                              (setq p (+ p 1)))
                     (when (< p end) (setq p (+ p 2)))
                     (setq space 1))
@@ -399,7 +388,7 @@
                       (setf (tk kind i) 0 (tk fl i) 0 (tk file i) 0 (tk off i) 0 (tk len i) 0
                             (tk line i) 0 (tk col i) 0 (tk sym i) 0)
                       (when (< i +t0+) (setf (tk o0 i) 0 (tk grp i) 0))
-                      (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (+ (- p lstart) 1)
+                      (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (min 65535 (+ (- p lstart) 1))
                             (tk fl i) (logior (if (= bol 1) +ctf-bol+ 0) (if (= space 1) +ctf-space+ 0)
                                               (if (= builtin 1) +ctf-builtin+ 0)))
                       (let ((quoted (or (and (or (= c 76) (= c 117) (= c 85)) (or (= (ch 1) 39) (= (ch 1) 34)))
@@ -442,11 +431,10 @@
                         (dotimes (k (- p st)) (scr-byte (raw (+ st k))))
                         (setf (tk sym i) (sym-intern-scr s (- p st))
                               (tx nscr) s)
-                        (when (< i +t0+) (setf (tk o0 i) (tk off i))))
+                        (when (< i +t0+) (setf (tk o0 i) (tk line i))))
                       (setq bol 0 space 0)))))))
     (when (= stream 1)
-      (setf (pp f-end fr) end)
-      (when (and (= f 0) (>= p end)) (setf (pp nl-made) 1)))
+      (setf (pp f-end fr) end))
     (setf (pp f-n fr) cnt (pp f-i fr) 0 (pp f-p fr) p (pp f-line fr) line (pp f-lstart fr) lstart
           (pp f-bol fr) bol (pp f-space fr) space)))
 
@@ -483,7 +471,7 @@
                    (t
                     (let ((st p) (kind +ck-punct+) (i (tk-new reg)))
                       (declare (type (unsigned-byte 32) st kind i))
-                      (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (+ (- p lstart) 1)
+                      (setf (tk file i) f (tk off i) (- p base) (tk line i) line (tk col i) (min 65535 (+ (- p lstart) 1))
                             (tk fl i) (logior (if (= bol 1) +ctf-bol+ 0) (if (= space 1) +ctf-space+ 0)))
                       (let ((quoted (or (and (or (= c 76) (= c 117) (= c 85)) (or (= (ch 1) 39) (= (ch 1) 34)))
                                         (and (= c 117) (= (ch 1) 56) (or (= (ch 2) 39) (= (ch 2) 34))))))
@@ -527,7 +515,7 @@
                         (dotimes (k (- p st)) (scr-byte (tx text (+ st k))))
                         (setf (tk sym i) (sym-intern-scr s (- p st))
                               (tx nscr) s)
-                        (when (< i +t0+) (setf (tk o0 i) (tk off i))))
+                        (when (< i +t0+) (setf (tk o0 i) (tk line i))))
                       (setq bol 0 space 0)))))))
     first))
 
@@ -608,27 +596,7 @@
      (synth ,dst ,like s ,(length text))
      (setf (tx nscr) s)))
 
-;;; ---- the main file's lines ---------------------------------------------------------------------------
-
-(defun line-at (off)
-  "the line of byte OFF of the main file: 1 + the newlines before it (pp.c's line_at)"
-  (declare (type (unsigned-byte 32) off))
-  (when (and (= (pp nl-made) 0) (not (file-stream-p 0)))
-    (let ((s (file-start 0)) (n (file-len 0)))
-      (declare (type (unsigned-byte 32) s n))
-      (dotimes (k n)
-        (when (= (tx text (+ s k)) 10)
-          (if (< (pp nnl) +lines-cap+)
-              (setf (pp nl (pp nnl)) k (pp nnl) (+ (pp nnl) 1))
-              (xcc-full +full-tokens+)))))
-    (setf (pp nl-made) 1))
-  (let ((lo 0) (hi (pp nnl)))
-    (declare (type (unsigned-byte 32) lo hi))
-    (loop while (< lo hi)
-          do (let ((mid (+ lo (floor (- hi lo) 2))))
-               (declare (type (unsigned-byte 32) mid))
-               (if (< (pp nl mid) off) (setq lo (+ mid 1)) (setq hi mid))))
-    (+ 1 lo)))
+;;; ---- dynamic macros ----------------------------------------------------------------------------------
 
 (defun dyn-macro (i reg)
   "__LINE__ or __FILE__ at token I: their token at the top of region REG -> 1, or 0 for another token
@@ -642,7 +610,7 @@
              (s (tx nscr)))
         (declare (type (unsigned-byte 32) fi s) (type (signed-byte 64) delta))
         (if (= (tk sym i) (pp s-curline))
-            (scr-udec (ldb (byte 32 0) (+ (if invoked (line-at (tk o0 i)) (tk line i)) delta)))
+            (scr-udec (ldb (byte 32 0) (+ (if invoked (tk o0 i) (tk line i)) delta)))
             ;; "\"%s\"" in pp.c's buffer of 512 bytes: 511 at most, the closing quote cut too
             (let ((n (if (= (pp lm-has fi) 1) (pp lm-nlen fi) (file-nlen fi))))
               (declare (type (unsigned-byte 32) n))
@@ -747,10 +715,6 @@
         (when (and (< s +b0+) (> end e)) (setq e end))))
     (when (< e (tk atop)) (setf (tk atop) e))))
 
-(defun new-grp ()
-  (cond ((>= (+ (pp ngrp) 1) +groups-cap+) (xcc-full +full-tokens+) (pp ngrp))
-        (t (setf (pp ngrp) (+ (pp ngrp) 1) (pp grpbad (pp ngrp)) 0) (pp ngrp))))
-
 ;;; ---- expansion -----------------------------------------------------------------------------------------
 
 (defun stringize (dst start n like)
@@ -784,11 +748,11 @@
   (declare (type (unsigned-byte 32) rb m nt0))
   (let* ((nt (tk-push +reg-a+ nt0))
          (argstart (make-array 34 :element-type '(unsigned-byte 32) :initial-element 0))
-         (nargs 0) (grp 0) (o0 0) (bad 0) (body 0) (fnm (pp mac-fn m)) (np (pp mac-nparam m))
+         (nargs 0) (grp 0) (o0 0) (body 0) (fnm (pp mac-fn m)) (np (pp mac-nparam m))
          (var (pp mac-variadic m)))
-    (declare (type (unsigned-byte 32) nt nargs grp o0 body np) (type (unsigned-byte 8) bad fnm var))
+    (declare (type (unsigned-byte 32) nt nargs grp o0 body np) (type (unsigned-byte 8) fnm var))
     (cond ((and (< nt +t0+) (/= (tk grp nt) 0)) (setq grp (tk grp nt) o0 (tk o0 nt)))
-          (t (setq grp (if (= (tk file nt) 0) (new-grp) 0) o0 (tk off nt))))
+          (t (setq grp (if (= (tk file nt) 0) 1 0) o0 (tk line nt))))
     (when (= fnm 1)
       ;; the arguments: each a range of region A, argument K from ARGSTART[K] to ARGSTART[K+1]
       (let ((depth 0) (more 1))
@@ -809,9 +773,7 @@
                         (cond ((= sym (pp s-lp)) (setq depth (+ depth 1)))
                               ((= sym (pp s-rp))
                                (if (= depth 0)
-                                   (progn
-                                     (when (and (< t1 +t0+) (< nt +t0+) (/= (tk grp t1) (tk grp nt))) (setq bad 1))
-                                     (setq more 0 take 0))
+                                   (setq more 0 take 0)
                                    (setq depth (- depth 1))))
                               ((and (= sym (pp s-comma)) (= depth 0)
                                     (not (and (= var 1) (>= (+ nargs 1) np))))
@@ -820,7 +782,6 @@
                                  (setf (aref argstart nargs) (tk atop)))
                                (setq take 0)))
                         (when (= take 1)
-                          (when (and (< t1 +t0+) (< nt +t0+) (/= (tk grp t1) (tk grp nt))) (setq bad 1))
                           (body-push t1))))))))
       (setq nargs (+ nargs 1))
       (setf (aref argstart nargs) (tk atop))
@@ -828,7 +789,6 @@
         (setq nargs 0))
       (when (and (/= nargs np) (not (and (= var 1) (= (+ nargs 1) np))))
         (pp-error nt "macro " (:name (pp mac-name m)) ": wrong number of arguments")))
-    (when (and (= bad 1) (< nt +t0+) (/= (tk grp nt) 0)) (setf (pp grpbad (tk grp nt)) 1))
     ;; substitute: the body at the top of region A
     (setq body (tk atop))
     (let ((mb (pp mac-body m)) (mn (pp mac-nbody m)) (i 0))

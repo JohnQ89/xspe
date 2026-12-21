@@ -55,9 +55,19 @@
 (defstore ca *ca*
   (n) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
   (d +nodes-cap+) (t0 +nodes-cap+) (t1 +nodes-cap+) (iv +nodes-cap+ (signed-byte 64))
-  (fv +nodes-cap+ double-float)
   (nlst) (lst +lst-cap+))
 (defaccess ca *ca*)
+
+(defun ca-fv (n)
+  "the double-float value of a +ca-fnum+ node, stored as IEEE bits in (ca iv n)"
+  (declare (type (unsigned-byte 32) n))
+  (bits-f64 (u64 (ca iv n))))
+
+(defun ca-set-fv (n v)
+  "store double-float V as IEEE bits in (ca iv n)"
+  (declare (type (unsigned-byte 32) n) (type double-float v))
+  (setf (ca iv n) (s64 (f64-bits v)))
+  v)
 
 (defstore sy *sy*
   (n) (name +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
@@ -95,7 +105,7 @@
       (let ((i (ca n)))
         (declare (type (unsigned-byte 32) i))
         (setf (ca n) (+ i 1) (ca kind i) kind (ca ty i) (ct-basic +ct-void+) (ca a i) 0 (ca b i) 0 (ca c i) 0
-              (ca d i) 0 (ca t0 i) 0 (ca t1 i) 0 (ca iv i) 0 (ca fv i) 0d0)
+              (ca d i) 0 (ca t0 i) 0 (ca t1 i) 0 (ca iv i) 0)
         i)))
 
 (defun sym-new (name ty kind depth)
