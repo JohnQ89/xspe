@@ -45,6 +45,7 @@ static void win_pixel_size(uint32_t *width, uint32_t *height)
 
 #define MTLP_IN_FLIGHT 3u
 #define MTLP_MAX_IMAGES 256u
+#define MTLP_MAX_IMPORTS 64u
 #define MTLP_UPLOAD_DEFAULT (16u * 1024u * 1024u)
 #define MTLP_UPLOAD_MIN (1u * 1024u * 1024u)
 
@@ -59,6 +60,15 @@ struct mtlp_target {
 	int memoryless;
 };
 
+/* guest memory imported with no copy: an MTLBuffer over the host pointer of one page-aligned range */
+struct mtlp_import {
+	id<MTLBuffer> buf;
+	uint64_t ptr;
+	uint32_t bytes;
+	uint32_t gen;
+	uint64_t gpu;
+};
+
 static struct {
 	int open;
 	uint32_t width;
@@ -67,6 +77,7 @@ static struct {
 	int follow;
 	int window;
 	id<MTLDevice> dev;
+	id<MTL4Compiler> comp;   /* the Metal 4 compiler, made with the first compute pipeline */
 	id<MTL4CommandQueue> queue;
 	id<MTLResidencySet> residency_set;
 	id<MTLBinaryArchive> binary_archive;
@@ -83,6 +94,9 @@ static struct {
 	uint8_t *upload_ptr;
 	uint32_t upload_size;
 	uint32_t upload_chunk;
+	struct mtlp_import imports[MTLP_MAX_IMPORTS];
+	uint32_t nimports;
+	uint32_t import_gen;
 	id<MTLBuffer> read_buf;
 	uint8_t *read_ptr;
 	uint32_t read_cap;
@@ -136,6 +150,20 @@ static void residency_remove(id<MTLAllocation> alloc)
 		[P.residency_set removeAllocation:alloc];
 		[P.residency_set commit];
 	}
+}
+
+static void imports_clear(void)
+{
+	uint32_t i;
+	for (i = 0; i < P.nimports; i++) {
+		if (P.imports[i].buf) {
+			residency_remove(P.imports[i].buf);
+			[P.imports[i].buf release];
+			P.imports[i].buf = nil;
+		}
+		memset(&P.imports[i], 0, sizeof P.imports[i]);
+	}
+	P.nimports = 0;
 }
 
 static int ensure_read_buffer(uint32_t bytes)
@@ -374,6 +402,7 @@ void CTIL_N(host_mtlp_close)(void)
 		P.upload_buf = nil;
 		P.upload_ptr = NULL;
 	}
+	imports_clear();
 	if (P.residency_set) {
 		if (P.queue)
 			[P.queue removeResidencySet:P.residency_set];
@@ -409,6 +438,10 @@ void CTIL_N(host_mtlp_close)(void)
 	if (P.queue) {
 		[P.queue release];
 		P.queue = nil;
+	}
+	if (P.comp) {
+		[P.comp release];
+		P.comp = nil;
 	}
 	if (P.dev) {
 		[P.dev release];
@@ -591,7 +624,8 @@ uint32_t CTIL_N(host_mtlp_texture)(uint32_t width, uint32_t height, uint32_t dep
 		usage |= MTLTextureUsageRenderTarget;
 	if (flags & 2u)
 		usage |= MTLTextureUsageShaderWrite;
-	return make_texture_2d(width, height, depth, layers, levels, format, MTLStorageModePrivate, usage, 0);
+	uint32_t id = make_texture_2d(width, height, depth, layers, levels, format, MTLStorageModePrivate, usage, 0);
+	return id;
 }
 
 uint64_t CTIL_N(host_mtlp_image_handle)(uint32_t image)
@@ -613,8 +647,16 @@ void CTIL_N(host_mtlp_image_free)(uint32_t image)
 	memset(t, 0, sizeof *t);
 }
 
+static void pass_barrier_cb(id<MTL4CommandBuffer> cb)
+{
+	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
+	MTLStages stages = MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch | MTLStageBlit;
+	[comp barrierAfterStages:stages beforeQueueStages:stages visibilityOptions:MTL4VisibilityOptionDevice];
+	[comp endEncoding];
+}
+
 void CTIL_N(host_mtlp_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
-	uint32_t depth, uint32_t offset)
+	uint32_t depth, uint32_t row_bytes, uint32_t offset)
 {
 	if (!P.open || !P.upload_buf || image == 0 || image > P.nimg || !P.img[image - 1].tex)
 		return;
@@ -623,7 +665,7 @@ void CTIL_N(host_mtlp_texture_copy)(uint32_t image, uint32_t level, uint32_t lay
 	id<MTL4CommandBuffer> cb = P.cb[P.slot];
 	id<MTLTexture> dst = P.img[image - 1].tex;
 	uint32_t d = depth ? depth : 1;
-	NSUInteger bpr = (NSUInteger)width * 4u;
+	NSUInteger bpr = (NSUInteger)row_bytes;
 	NSUInteger bpi = bpr * (NSUInteger)height;
 	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
 	[comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
@@ -640,6 +682,8 @@ void CTIL_N(host_mtlp_texture_copy)(uint32_t image, uint32_t level, uint32_t lay
 		   destinationLevel:(NSUInteger)level
 		  destinationOrigin:MTLOriginMake(0, 0, 0)];
 	[comp endEncoding];
+	/* the fragment stage samples what this copy wrote: order it after the blit */
+	pass_barrier_cb(cb);
 }
 
 uint64_t CTIL_N(host_mtlp_upload_buffer)(uint32_t k)
@@ -651,6 +695,45 @@ uint64_t CTIL_N(host_mtlp_upload_buffer)(uint32_t k)
 uint32_t CTIL_N(host_mtlp_upload_size)(void)
 {
 	return P.upload_size;
+}
+
+const uint8_t *CTIL_N(host_mtlp_upload_ptr)(void)
+{
+	return P.upload_ptr;
+}
+
+uint64_t CTIL_N(host_mtlp_guest_import)(uint64_t ptr, uint32_t bytes, uint32_t offset, uint32_t gen)
+{
+	uint32_t i;
+	id<MTLBuffer> b;
+	if (!P.open || !P.dev || ptr == 0 || bytes == 0)
+		return 0;
+	if (gen != P.import_gen) {
+		if (P.nimports)
+			CTIL_N(host_mtlp_wait)();
+		imports_clear();
+		P.import_gen = gen;
+	}
+	for (i = 0; i < P.nimports; i++) {
+		if (P.imports[i].ptr == ptr && P.imports[i].bytes == bytes)
+			return P.imports[i].gpu + offset;
+	}
+	if (P.nimports >= MTLP_MAX_IMPORTS)
+		return 0;
+	b = [P.dev newBufferWithBytesNoCopy:(void *)(uintptr_t)ptr
+				     length:(NSUInteger)bytes
+				    options:MTLResourceStorageModeShared
+				deallocator:nil];
+	if (!b)
+		return 0;
+	residency_add(b);
+	i = P.nimports++;
+	P.imports[i].buf = b;
+	P.imports[i].ptr = ptr;
+	P.imports[i].bytes = bytes;
+	P.imports[i].gen = gen;
+	P.imports[i].gpu = (uint64_t)[b gpuAddress];
+	return P.imports[i].gpu + offset;
 }
 
 uint32_t CTIL_N(host_mtlp_upload_chunk)(void)
@@ -736,10 +819,7 @@ void CTIL_N(host_mtlp_pass_barrier)(void)
 		return;
 	if (!P.frame_recording)
 		CTIL_N(host_mtlp_frame_begin)();
-	id<MTL4ComputeCommandEncoder> comp = [P.cb[P.slot] computeCommandEncoder];
-	MTLStages stages = MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch | MTLStageBlit;
-	[comp barrierAfterStages:stages beforeQueueStages:stages visibilityOptions:MTL4VisibilityOptionDevice];
-	[comp endEncoding];
+	pass_barrier_cb(P.cb[P.slot]);
 }
 
 int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
@@ -953,4 +1033,175 @@ void CTIL_N(host_mtlp_release)(uint64_t handle)
 		id obj = (id)(uintptr_t)handle;
 		[obj release];
 	}
+}
+
+/* ---- the compute rasteriser: pipeline, argument table, dispatch and readback ------------------- */
+
+static id<MTL4ComputeCommandEncoder> g_raster_comp = nil;
+
+uint64_t CTIL_N(host_mtlp_compute_pipeline)(uint64_t library, const char *name)
+{
+	id<MTLLibrary> lib = (id<MTLLibrary>)(uintptr_t)library;
+	if (!P.open || !P.dev || !lib || !name)
+		return 0;
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	NSError *err = nil;
+	/* the encoder is Metal 4's, so the pipeline must be too: a Metal 3 pipeline state passed to
+	 * setComputePipelineState: on an MTL4ComputeCommandEncoder dispatches nothing, silently. The
+	 * compiler compiles the library's function (the AIR MTLB loaded as an MTLLibrary). */
+	if (!P.comp) {
+		MTL4CompilerDescriptor *cd = [[MTL4CompilerDescriptor alloc] init];
+		if (cd) {
+			P.comp = [P.dev newCompilerWithDescriptor:cd error:&err];
+			[cd release];
+		}
+	}
+	id<MTLComputePipelineState> ps = nil;
+	if (P.comp) {
+		MTL4LibraryFunctionDescriptor *fd = [[MTL4LibraryFunctionDescriptor alloc] init];
+		MTL4ComputePipelineDescriptor *pd = [[MTL4ComputePipelineDescriptor alloc] init];
+		if (fd && pd) {
+			fd.library = lib;
+			fd.name = [NSString stringWithUTF8String:name];
+			pd.computeFunctionDescriptor = fd;
+			pd.maxTotalThreadsPerThreadgroup = 64;
+			pd.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+			ps = [P.comp newComputePipelineStateWithDescriptor:pd compilerTaskOptions:nil error:&err];
+		}
+		if (fd) [fd release];
+		if (pd) [pd release];
+	}
+	if (!ps)
+		fprintf(stderr, CTIL_NAME ": compute pipeline failed: %s\n",
+			err ? [[err localizedDescription] UTF8String] : "unknown error");
+	[pool drain];
+	return ps ? (uint64_t)(uintptr_t)ps : 0;
+}
+
+uint64_t CTIL_N(host_mtlp_argument_table)(uint32_t buffers, uint32_t textures, uint32_t samplers)
+{
+	if (!P.open || !P.dev)
+		return 0;
+	MTL4ArgumentTableDescriptor *d = [[MTL4ArgumentTableDescriptor alloc] init];
+	d.maxBufferBindCount = buffers;
+	d.maxTextureBindCount = textures;
+	d.maxSamplerStateBindCount = samplers;
+	NSError *err = nil;
+	id<MTL4ArgumentTable> t = [P.dev newArgumentTableWithDescriptor:d error:&err];
+	[d release];
+	return t ? (uint64_t)(uintptr_t)t : 0;
+}
+
+void CTIL_N(host_mtlp_compute_begin)(uint64_t pipeline, uint64_t table)
+{
+	if (!P.open)
+		return;
+	if (!P.frame_recording)
+		CTIL_N(host_mtlp_frame_begin)();
+	g_raster_comp = [P.cb[P.slot] computeCommandEncoder];
+	/* the dispatches and the upload's blit share the VRAM: order all prior work
+	   before this dispatch, or the same seed gives two different pictures. */
+	[g_raster_comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
+					       MTLStageBlit)
+			   beforeStages:MTLStageDispatch
+		      visibilityOptions:MTL4VisibilityOptionDevice];
+	[g_raster_comp setComputePipelineState:(id<MTLComputePipelineState>)(uintptr_t)pipeline];
+	if (table)
+		[g_raster_comp setArgumentTable:(id<MTL4ArgumentTable>)(uintptr_t)table];
+}
+
+void CTIL_N(host_mtlp_compute_texture)(uint64_t table, uint32_t slot, uint64_t texture)
+{
+	if (!table)
+		return;
+	id<MTL4ArgumentTable> t = (id<MTL4ArgumentTable>)(uintptr_t)table;
+	id<MTLTexture> tex = (id<MTLTexture>)(uintptr_t)texture;
+	[t setTexture:tex.gpuResourceID atIndex:(NSUInteger)slot];
+}
+
+void CTIL_N(host_mtlp_compute_sampler)(uint64_t table, uint32_t slot, uint64_t sampler)
+{
+	if (!table)
+		return;
+	id<MTL4ArgumentTable> t = (id<MTL4ArgumentTable>)(uintptr_t)table;
+	id<MTLSamplerState> smp = (id<MTLSamplerState>)(uintptr_t)sampler;
+	[t setSamplerState:smp.gpuResourceID atIndex:(NSUInteger)slot];
+}
+
+void CTIL_N(host_mtlp_compute_address)(uint64_t table, uint32_t slot, uint64_t address)
+{
+	if (!table)
+		return;
+	id<MTL4ArgumentTable> t = (id<MTL4ArgumentTable>)(uintptr_t)table;
+	[t setAddress:(uint64_t)address atIndex:(NSUInteger)slot];
+}
+
+void CTIL_N(host_mtlp_compute_dispatch)(uint32_t gx, uint32_t gy, uint32_t gz)
+{
+	if (!g_raster_comp)
+		return;
+	[g_raster_comp dispatchThreadgroups:MTLSizeMake((NSUInteger)gx, (NSUInteger)gy, (NSUInteger)gz)
+	       threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+}
+
+void CTIL_N(host_mtlp_compute_end)(void)
+{
+	if (!g_raster_comp)
+		return;
+	[g_raster_comp endEncoding];
+	g_raster_comp = nil;
+}
+
+int32_t CTIL_N(host_mtlp_read_texture)(uint32_t image, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+	uint32_t offset, uint32_t texel_bytes)
+{
+	if (!P.open || !P.upload_buf || image == 0 || image > P.nimg || !P.img[image - 1].tex)
+		return -1;
+	uint32_t bytes = w * h * texel_bytes;
+	if (offset + bytes > P.upload_size)
+		return -1;
+	if (!P.frame_recording)
+		CTIL_N(host_mtlp_frame_begin)();
+	id<MTL4CommandBuffer> cb = P.cb[P.slot];
+	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
+	[comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
+				       MTLStageBlit)
+			 beforeStages:MTLStageBlit
+		    visibilityOptions:MTL4VisibilityOptionDevice];
+	[comp copyFromTexture:P.img[image - 1].tex
+		  sourceSlice:0
+		  sourceLevel:0
+		 sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
+		   sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1)
+		     toBuffer:P.upload_buf
+	    destinationOffset:(NSUInteger)offset
+       destinationBytesPerRow:(NSUInteger)w * texel_bytes
+     destinationBytesPerImage:(NSUInteger)w * (NSUInteger)h * texel_bytes];
+	[comp endEncoding];
+	return CTIL_N(host_mtlp_frame_end)(0);
+}
+
+void CTIL_N(host_mtlp_upload_texture)(uint32_t image, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+	uint32_t offset, uint32_t texel_bytes)
+{
+	if (!P.open || !P.upload_buf || image == 0 || image > P.nimg || !P.img[image - 1].tex)
+		return;
+	if (!P.frame_recording)
+		CTIL_N(host_mtlp_frame_begin)();
+	id<MTL4CommandBuffer> cb = P.cb[P.slot];
+	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
+	[comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
+				       MTLStageBlit)
+			 beforeStages:MTLStageBlit
+		    visibilityOptions:MTL4VisibilityOptionDevice];
+	[comp copyFromBuffer:P.upload_buf
+		       sourceOffset:(NSUInteger)offset
+		  sourceBytesPerRow:(NSUInteger)w * texel_bytes
+		sourceBytesPerImage:(NSUInteger)w * (NSUInteger)h * texel_bytes
+			 sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1)
+			  toTexture:P.img[image - 1].tex
+		   destinationSlice:0
+		   destinationLevel:0
+		  destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
+	[comp endEncoding];
 }

@@ -44,11 +44,16 @@
   (declare (type present p))
   (present-reset-common p)
   (setf (pr-device p) 0 (pr-queue p) 0 (pr-residency-set p) 0 (pr-arg-table p) 0
+        (pr-arg-table-vs p) 0
         (pr-enc p) 0 (pr-vs-lib p) 0 (pr-fs-lib p) 0 (pr-vs-fn p) 0 (pr-fs-fn p) 0
         (pr-vs-len p) 0 (pr-fs-len p) 0 (pr-ds-count p) 0 (pr-ds-next p) 0
-        (pr-depth-stencil p) 0 (pr-depth-clip p) 0 (pr-pipe-retired-2-count p) 0)
+        (pr-depth-stencil p) 0 (pr-depth-clip p) 0 (pr-pipe-retired-2-count p) 0
+        (pr-retired-released p) 0 (pr-img-retired-count p) 0 (pr-images-released p) 0)
   (dotimes (i 5)
     (setf (aref (pr-cfs-lib p) i) 0 (aref (pr-cfs-fn p) i) 0))
+  (setf (pr-tex-mask p) 0)
+  (dotimes (i 20)
+    (setf (aref (pr-tex-views p) i) 0 (aref (pr-tex-samplers p) i) 0))
   nil)
 
 (defun present-open (width height mode)
@@ -61,6 +66,9 @@
     (let ((r (host-mtlp-open width height mode)))
       (declare (type s32 r))
       (unless (= r 0)
+        (host-write-string "present: the Metal device open refused with ")
+        (host-write-udec (if (< r 0) (- 0 r) r))
+        (host-newline)
         (return-from present-open r)))
     (mtla-init a)
     (let* ((total (host-mtlp-upload-size))
@@ -83,6 +91,8 @@
                 0)))
     (present-upload-chunk-at p 0)
     (setf (pr-arg-table p)
+          (isa.mtl::host-mtl-device-new-argument-table-with-descriptor-error (pr-device p) 0 0)
+          (pr-arg-table-vs p)
           (isa.mtl::host-mtl-device-new-argument-table-with-descriptor-error (pr-device p) 0 0))
     (let ((vlib (present-mtl-build-vs a (pr-device p)))
           (vlen (air-mtlb-length (isa.air::ash-mtlb *mtl-air-shader*))))
@@ -96,23 +106,62 @@
               (pr-fs-len p) flen
               (pr-vs-fn p) (if (/= vlib 0) (host-mtlp-library-function vlib "vs_main") 0)
               (pr-fs-fn p) (if (/= flib 0) (host-mtlp-library-function flib "fs_main") 0))))
-    (when (or (= (pr-arg-table p) 0) (= (pr-vs-fn p) 0) (= (pr-fs-fn p) 0))
+    (when (or (= (pr-arg-table p) 0) (= (pr-arg-table-vs p) 0)
+              (= (pr-vs-fn p) 0) (= (pr-fs-fn p) 0))
+      (host-write-string "present: mtl open: arg-table ") (host-write-udec (pr-arg-table p))
+      (host-write-string " vs-fn ") (host-write-udec (pr-vs-fn p))
+      (host-write-string " fs-fn ") (host-write-udec (pr-fs-fn p)) (host-newline)
       (unless (= (pr-vs-fn p) 0) (host-mtlp-release (pr-vs-fn p)))
       (unless (= (pr-fs-fn p) 0) (host-mtlp-release (pr-fs-fn p)))
       (unless (= (pr-vs-lib p) 0) (host-mtlp-release (pr-vs-lib p)))
       (unless (= (pr-fs-lib p) 0) (host-mtlp-release (pr-fs-lib p)))
       (unless (= (pr-arg-table p) 0) (host-mtlp-release (pr-arg-table p)))
+      (unless (= (pr-arg-table-vs p) 0) (host-mtlp-release (pr-arg-table-vs p)))
       (host-mtlp-close)
       (return-from present-open -3))
     (setf (pr-open p) 1)
     (present-gpu-open p)
+    (present-guest-pinned)
     0))
+
+(defun present-release-retired (p handle)
+  "release one retired Metal object and count it in PR-RETIRED-RELEASED"
+  (declare (type present p) (type (unsigned-byte 64) handle))
+  (when (/= handle 0)
+    (host-mtlp-release handle)
+    (setf (pr-retired-released p) (+ (pr-retired-released p) 1)))
+  nil)
+
+(defun present-retire-object (p handle)
+  "retire a Metal object HANDLE from a cache: PRESENT-DESTROY-RETIRED releases it after the frames
+   in flight -> 1 when queued, 0 when the retirement ring is full"
+  (declare (type present p) (type (unsigned-byte 64) handle))
+  (when (or (= handle 0) (>= (pr-pipe-retired-count p) (present-pipelines)))
+    (return-from present-retire-object 0))
+  (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) handle
+        (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1))
+  1)
+
+(defun present-retire-image (p image)
+  "retire a Metal texture image IMAGE from a cache: PRESENT-DESTROY-RETIRED frees it once the
+   frames in flight are done -> 1 when queued, 0 when the retirement list is full"
+  (declare (type present p) (type u32 image))
+  (when (or (= image 0) (>= (pr-img-retired-count p) (present-retired-images)))
+    (return-from present-retire-image 0))
+  (setf (aref (pr-img-retired p) (pr-img-retired-count p)) image
+        (pr-img-retired-count p) (+ (pr-img-retired-count p) 1))
+  1)
 
 (defun present-destroy-retired (p)
   (declare (type present p))
+  ;; HOST-MTLP-IMAGE-FREE waits for the last submitted frame, so the images need no generations
+  (dotimes (i (pr-img-retired-count p))
+    (host-mtlp-image-free (aref (pr-img-retired p) i))
+    (setf (pr-images-released p) (+ (pr-images-released p) 1)))
+  (setf (pr-img-retired-count p) 0)
   (cond ((>= (pr-in-flight p) 3)
          (dotimes (i (pr-pipe-retired-2-count p))
-           (host-mtlp-release (aref (pr-pipe-retired-2 p) i)))
+           (present-release-retired p (aref (pr-pipe-retired-2 p) i)))
          (dotimes (i (pr-pipe-retired-prev-count p))
            (setf (aref (pr-pipe-retired-2 p) i) (aref (pr-pipe-retired-prev p) i)))
          (setf (pr-pipe-retired-2-count p) (pr-pipe-retired-prev-count p))
@@ -122,14 +171,14 @@
                (pr-pipe-retired-count p) 0))
         ((= (pr-in-flight p) 2)
          (dotimes (i (pr-pipe-retired-prev-count p))
-           (host-mtlp-release (aref (pr-pipe-retired-prev p) i)))
+           (present-release-retired p (aref (pr-pipe-retired-prev p) i)))
          (dotimes (i (pr-pipe-retired-count p))
            (setf (aref (pr-pipe-retired-prev p) i) (aref (pr-pipe-retired p) i)))
          (setf (pr-pipe-retired-prev-count p) (pr-pipe-retired-count p)
                (pr-pipe-retired-count p) 0))
         (t
          (dotimes (i (pr-pipe-retired-count p))
-           (host-mtlp-release (aref (pr-pipe-retired p) i)))
+           (present-release-retired p (aref (pr-pipe-retired p) i)))
          (setf (pr-pipe-retired-count p) 0)))
   nil)
 
@@ -172,6 +221,9 @@
       (unless (= (pr-arg-table p) 0)
         (host-mtlp-release (pr-arg-table p))
         (setf (pr-arg-table p) 0))
+      (unless (= (pr-arg-table-vs p) 0)
+        (host-mtlp-release (pr-arg-table-vs p))
+        (setf (pr-arg-table-vs p) 0))
       (host-mtlp-close)
       (setf (pr-open p) 0 (pr-cb p) 0 (pr-enc p) 0))
     nil))
@@ -361,7 +413,14 @@
               (pr-pass-height p) h
               (pr-pipeline p) 0
               (pr-depth-stencil p) 0
-              (pr-depth-clip p) 0)))
+              (pr-depth-clip p) 0
+              (pr-scissor-set p) 0
+              (pr-viewport-set p) 0
+              (pr-raster-set p) 0
+              (pr-fill-set p) 0
+              (pr-stencil-ref-set p) 0
+              (pr-blend-const-set p) 0
+              (pr-bias-set p) 0)))
     1))
 
 (defun present-pass (p g)
@@ -399,6 +458,73 @@
         (setf (aref (pr-cfs-lib p) n) lib
               (aref (pr-cfs-fn p) n) f)
         f))))
+
+(defun present-set-viewport (p a enc x y w h near far)
+  "Set the encoder's viewport when it differs from the last one this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc)
+           (type single-float x y w h near far))
+  (unless (and (= (pr-viewport-set p) 1) (= x (pr-viewport-x p)) (= y (pr-viewport-y p))
+               (= w (pr-viewport-w p)) (= h (pr-viewport-h p))
+               (= near (pr-viewport-near p)) (= far (pr-viewport-far p)))
+    (mtl-emit-viewport a enc x y w h near far)
+    (setf (pr-viewport-x p) x (pr-viewport-y p) y (pr-viewport-w p) w (pr-viewport-h p) h
+          (pr-viewport-near p) near (pr-viewport-far p) far (pr-viewport-set p) 1))
+  nil)
+
+(defun present-set-scissor (p a enc x y w h)
+  "Set the encoder's scissor when it differs from the last one this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type u32 x y w h))
+  (unless (and (= (pr-scissor-set p) 1) (= x (pr-scissor-x p)) (= y (pr-scissor-y p))
+               (= w (pr-scissor-w p)) (= h (pr-scissor-h p)))
+    (mtl-emit-scissor a enc x y w h)
+    (setf (pr-scissor-x p) x (pr-scissor-y p) y (pr-scissor-w p) w (pr-scissor-h p) h
+          (pr-scissor-set p) 1))
+  nil)
+
+(defun present-set-raster (p a enc cull front)
+  "Set the cull mode and front face when they differ from the last set this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type u8 cull front))
+  (unless (and (= (pr-raster-set p) 1) (= cull (pr-raster-cull p)) (= front (pr-raster-front p)))
+    (mtl-emit-raster a enc cull front)
+    (setf (pr-raster-cull p) cull (pr-raster-front p) front (pr-raster-set p) 1))
+  nil)
+
+(defun present-set-fill-mode (p a enc mode)
+  "Set the fill mode when it differs from the last set this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type u8 mode))
+  (unless (and (= (pr-fill-set p) 1) (= mode (pr-fill-mode p)))
+    (mtl-emit-fill-mode a enc mode)
+    (setf (pr-fill-mode p) mode (pr-fill-set p) 1))
+  nil)
+
+(defun present-set-stencil-reference (p a enc r0 r1)
+  "Set the stencil reference values when they differ from the last set this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type u32 r0 r1))
+  (unless (and (= (pr-stencil-ref-set p) 1) (= r0 (pr-stencil-ref-0 p)) (= r1 (pr-stencil-ref-1 p)))
+    (mtl-emit-stencil-reference a enc r0 r1)
+    (setf (pr-stencil-ref-0 p) r0 (pr-stencil-ref-1 p) r1 (pr-stencil-ref-set p) 1))
+  nil)
+
+(defun present-set-blend-constants (p a enc r g b al)
+  "Set the blend constants when they differ from the last set this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type single-float r g b al))
+  (let ((bc (pr-blend-const p)))
+    (unless (and (= (pr-blend-const-set p) 1) (= r (aref bc 0)) (= g (aref bc 1))
+                 (= b (aref bc 2)) (= al (aref bc 3)))
+      (mtl-emit-blend-constants a enc r g b al)
+      (setf (aref bc 0) r (aref bc 1) g (aref bc 2) b (aref bc 3) al (pr-blend-const-set p) 1)))
+  nil)
+
+(defun present-set-depth-bias (p a enc constant slope clamp)
+  "Set the depth bias when it differs from the last set this pass."
+  (declare (type present p) (type mtl-arena a) (type u64 enc)
+           (type single-float constant slope clamp))
+  (unless (and (= (pr-bias-set p) 1) (= constant (pr-bias-constant p))
+               (= slope (pr-bias-slope p)) (= clamp (pr-bias-clamp p)))
+    (mtl-emit-depth-bias a enc constant slope clamp)
+    (setf (pr-bias-constant p) constant (pr-bias-slope p) slope
+          (pr-bias-clamp p) clamp (pr-bias-set p) 1))
+  nil)
 
 (defun present-clear-draw (p g att mask fs x y w h)
   "Draw a masked clear quad on colour attachment ATT using FS and write mask MASK"
@@ -457,14 +583,16 @@
       (unless (= ds (pr-depth-stencil p))
         (mtl-emit-bind-depth-stencil a enc ds)
         (setf (pr-depth-stencil p) ds))
-      (mtl-emit-viewport a enc 0.0 0.0 pw ph 0.0 1.0)
-      (mtl-emit-scissor a enc x y w h)
-      (mtl-emit-raster a enc (gfx-code cull-mode none) (gfx-code front-face counter-clockwise))
-      (mtl-emit-stencil-reference a enc 0 0)
-      (mtl-emit-blend-constants a enc 0.0 0.0 0.0 0.0)
-      (mtl-emit-vertex-buffer a (pr-arg-table p) 0 (+ (pr-upload-buffer p) at) 32)
+      (present-set-viewport p a enc 0.0 0.0 pw ph 0.0 1.0)
+      (present-set-scissor p a enc x y w h)
+      (present-set-raster p a enc (gfx-code cull-mode none) (gfx-code front-face counter-clockwise))
+      (present-set-stencil-reference p a enc 0 0)
+      (present-set-blend-constants p a enc 0.0 0.0 0.0 0.0)
+      (mtl-emit-vertex-buffer a (pr-arg-table-vs p) 0 (+ (pr-upload-buffer p) at) 32)
       (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
-       enc (pr-arg-table p) (mtl-value MTLRenderStageVertex MTLRenderStageFragment))
+       enc (pr-arg-table-vs p) (mtl-value MTLRenderStageVertex))
+      (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
+       enc (pr-arg-table p) (mtl-value MTLRenderStageFragment))
       (mtl-emit-draw a enc (gfx-code topology triangle-list) 0 6 1 0)
       (mtla-reset a)
       (setf (pr-clears p) (+ (pr-clears p) 1))))
@@ -594,7 +722,9 @@
         (let* ((code (gfx-ref g vertex-attribute i format))
                (v (mtl-vertex-format-of (mtl-format-of code :vertex))))
           (declare (type u32 code v))
-          (when (or (= v 0) (/= (mtl-format-transform code :vertex) 0))
+          (when (or (= v 0)
+                    (and (/= (pr-vertices-converted p) 1)
+                         (/= (mtl-format-transform code :vertex) 0)))
             (present-skip p 3)
             (return-from present-draw 0))
           (setf (gfx-ref cg vertex-attribute i format) v))))
@@ -614,7 +744,7 @@
         (mtl-emit-bind-depth-stencil a enc ds)
         (setf (pr-depth-stencil p) ds))
       (when (> (gfx-ref g viewport count) 0)
-        (mtl-emit-viewport a enc
+        (present-set-viewport p a enc
                            (gfx-ref g viewport 0 x) (gfx-ref g viewport 0 y)
                            (gfx-ref g viewport 0 width) (gfx-ref g viewport 0 height)
                            ;; Metal has no z in [-w, w] (DEPTH-NEGATIVE-ONE): z in [0, w] to the upper half of
@@ -624,35 +754,74 @@
                                (gfx-ref g viewport 0 min-depth))
                            (gfx-ref g viewport 0 max-depth)))
       (when (> (gfx-ref g scissor count) 0)
-        (mtl-emit-scissor a enc
+        (present-set-scissor p a enc
                           (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 y)
                           (gfx-ref g scissor 0 width) (gfx-ref g scissor 0 height)))
-      (mtl-emit-raster a enc (gfx-ref g raster cull-mode) (gfx-ref g raster front-face))
-      (mtl-emit-fill-mode a enc (gfx-ref g raster polygon-mode-front))
+      (present-set-raster p a enc (gfx-ref g raster cull-mode) (gfx-ref g raster front-face))
+      (present-set-fill-mode p a enc (gfx-ref g raster polygon-mode-front))
       (let ((clamp (- 1 (gfx-ref g raster depth-clip))))
         (unless (= clamp (pr-depth-clip p))
           (mtl-emit-depth-clip a enc clamp)
           (setf (pr-depth-clip p) clamp)))
       (when (= (gfx-ref g depth-bias enable) 1)
-        (mtl-emit-depth-bias a enc (gfx-ref g depth-bias constant)
-                             (gfx-ref g depth-bias slope) (gfx-ref g depth-bias clamp)))
-      (mtl-emit-stencil-reference a enc (gfx-ref g stencil-face 0 reference)
-                                  (gfx-ref g stencil-face 1 reference))
-      (mtl-emit-blend-constants a enc (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
-                                (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
+        (present-set-depth-bias p a enc (gfx-ref g depth-bias constant)
+                                (gfx-ref g depth-bias slope) (gfx-ref g depth-bias clamp)))
+      (present-set-stencil-reference p a enc (gfx-ref g stencil-face 0 reference)
+                                     (gfx-ref g stencil-face 1 reference))
+      (present-set-blend-constants p a enc (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
+                                   (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
       (dotimes (b (min 16 (gfx-ref g vertex-binding count)))
         (let ((addr (gfx-ref g vertex-buffer b buffer)))
           (unless (= addr 0)
-            (mtl-emit-vertex-buffer a (pr-arg-table p) b addr (gfx-ref g vertex-binding b stride)))))
+            (mtl-emit-vertex-buffer a (pr-arg-table p) b addr (gfx-ref g vertex-binding b stride))
+            (mtl-emit-vertex-buffer a (pr-arg-table-vs p) b addr (gfx-ref g vertex-binding b stride)))))
+      (let ((databuf (pr-data-buffer p)))
+        (when (/= databuf 0)
+          (mtl-emit-argument-buffer a (pr-arg-table p) isa.air::+air-data-buffer-slot+ databuf)
+          (mtl-emit-argument-buffer a (pr-arg-table-vs p) isa.air::+air-data-buffer-slot+ databuf)))
+      (let ((texmask (pr-tex-mask p)))
+        (when (/= texmask 0)
+          (mtl-emit-argument-table-entries a (pr-arg-table p) (logand texmask #xFFFF)
+                                           (pr-tex-views p) (pr-tex-samplers p))))
       (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
-       enc (pr-arg-table p) (mtl-value MTLRenderStageVertex MTLRenderStageFragment))
+       enc (pr-arg-table-vs p) (mtl-value MTLRenderStageVertex))
+      (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
+       enc (pr-arg-table p) (mtl-value MTLRenderStageFragment))
       (if (= indexed 0)
           (mtl-emit-draw a enc (gfx-ref g primitive topology) firstv vcount icount base-inst)
           (mtl-emit-draw-indexed a enc (gfx-ref g primitive topology) idx-count itype
                                  ibuf ilen icount base-v base-inst))
       (mtla-reset a)
-      (setf (pr-draws p) (+ (pr-draws p) 1))
+      (setf (pr-draws p) (+ (pr-draws p) 1)
+            (pr-tex-mask p) 0)
       1)))
+
+;;; ---- compute ------------------------------------------------------------------------------------
+
+(defun present-dispatch-address (p pipeline table addr tex0 tex1 buffer-slot gx gy gz)
+  "PIPELINE over the grid GX x GY x GZ threadgroups, whose buffer at device address ADDR is bound at
+   BUFFER-SLOT and the texture handles TEX0 and TEX1 when they are not 0 -> nil"
+  (declare (type present p) (type u64 pipeline table addr tex0 tex1)
+           (type u32 buffer-slot gx gy gz))
+  (host-mtlp-compute-begin pipeline table)
+  (host-mtlp-compute-address table buffer-slot addr)
+  (when (/= tex0 0) (host-mtlp-compute-texture table 0 tex0))
+  (when (/= tex1 0) (host-mtlp-compute-texture table 2 tex1))
+  (host-mtlp-compute-dispatch gx gy gz)
+  (host-mtlp-compute-end)
+  (host-mtlp-pass-barrier)
+  nil)
+
+(defun present-dispatch (p pipeline table at tex0 tex1 buffer-slot gx gy gz)
+  "PIPELINE over the grid GX x GY x GZ threadgroups, whose upload-buffer block at AT is bound at
+   BUFFER-SLOT by its device address and the texture handles TEX0 and TEX1 when they are not 0. The
+   rasteriser's and a guest kernel's compute run, as the resolute's compute encoder takes it -> nil"
+  (declare (type present p) (type u64 pipeline table tex0 tex1)
+           (type u32 at buffer-slot gx gy gz))
+  (let ((addr (+ (present-upload-buffer-of p at) (present-upload-local p at))))
+    (declare (type u64 addr))
+    (present-dispatch-address p pipeline table addr tex0 tex1 buffer-slot gx gy gz))
+  nil)
 
 ;;; ---- CPU-drawn pictures --------------------------------------------------------------------------
 
@@ -692,7 +861,8 @@
          (off (pr-upload p))
          (bytes (* 4 (pr-pic-width p) (pr-pic-height p))))
     (setf (pr-upload p) (+ off bytes))
-    (host-mtlp-texture-copy (pr-pic-image p) 0 0 (pr-pic-width p) (pr-pic-height p) 1 off)
+    (host-mtlp-texture-copy (pr-pic-image p) 0 0 (pr-pic-width p) (pr-pic-height p) 1
+                            (* 4 (pr-pic-width p)) off)
     (present-frame-end p (pr-pic-image p)))
   nil)
 

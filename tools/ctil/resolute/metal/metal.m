@@ -535,8 +535,10 @@ uint64_t CTIL_N(host_mtl_device_new_render_pipeline_state_with_descriptor_error)
 	NSError *err = nil;
 	id<MTLRenderPipelineState> pso = [dev newRenderPipelineStateWithDescriptor:rp error:&err];
 	if (!pso && err)
-		fprintf(stderr, CTIL_NAME ": newRenderPipelineStateWithDescriptor failed: %s\n",
-			[[err localizedDescription] UTF8String]);
+		fprintf(stderr, CTIL_NAME ": newRenderPipelineStateWithDescriptor failed: %s (%s) %s\n",
+			[[err localizedDescription] UTF8String],
+			[[err localizedFailureReason] UTF8String] ?: "",
+			[[[err userInfo] description] UTF8String]);
 	if (error_out) {
 		uint64_t *out = (uint64_t *)(uintptr_t)error_out;
 		*out = err ? (uint64_t)(uintptr_t)[err retain] : 0;

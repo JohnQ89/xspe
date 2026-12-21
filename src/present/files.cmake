@@ -146,12 +146,14 @@ set(XSPE_PRESENT_SW
 set(XSPE_PRESENT_SWLANES ${CMAKE_CURRENT_LIST_DIR}/swlanes.lisp)
 # on Metal 4 (XSPE_GPU=mtl): Metal presenter over mtl/air and tools/ctil/resolute/metal, sharing ../core/gfx/common.lisp
 set(XSPE_PRESENT_MTL
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mtlplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
 # on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/{d3dkmt,d3dkmt_nv}

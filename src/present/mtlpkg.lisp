@@ -7,28 +7,47 @@
     ;; the presenter (mtlframe.lisp, common.lisp): open it, render the state's targets, clears, pipelines, show
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-clear-masked
-    #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw
-    #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-surface-mtl-format
+    #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw #:present-dispatch
+    #:present-dispatch-address #:present-guest-pinned #:present-guest-address #:present-guest-import-address
+    #:present-guest-window-address #:pr-data-buffer
+    #:pr-tex-mask #:pr-tex-views #:pr-tex-samplers
+    #:present-retire-object #:present-retire-image
+    #:present-mtl-compute-program #:present-mtl-program
+    #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash
+    #:present-sampler-key #:present-surface-mtl-format
     #:present-target #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
     #:present-flush
     ;; state accessors
-    #:pr-open #:pr-quit #:pr-device #:pr-queue #:pr-residency-set #:pr-arg-table #:pr-cb #:pr-enc
+    #:pr-open #:pr-quit #:pr-device #:pr-queue #:pr-residency-set #:pr-arg-table #:pr-arg-table-vs #:pr-cb #:pr-enc
     #:pr-vs-lib #:pr-fs-lib #:pr-vs-fn #:pr-fs-fn #:pr-vs-len #:pr-fs-len
-    #:pr-upload #:pr-upload-buffer #:pr-upload-size
+    #:pr-upload #:pr-upload-buffer #:pr-upload-size #:pr-vertices-converted
     #:present-upload-buffer-of #:present-upload-local #:present-upload-room
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height
-    #:pr-pipeline #:pr-depth-stencil #:pr-sampled
+    #:pr-pipeline #:pr-depth-stencil #:pr-sampled #:pr-retired-released #:pr-images-released
     #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
     #:pr-target-image #:pr-pipe-key #:pr-pipe-handle #:pr-pipe-count #:pr-pipe-retired #:pr-pipe-retired-count
     #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     ;; pictures a machine makes itself (mtlframe.lisp)
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-shot
-    ;; rasterizer stubs (until backend-neutral rasterizer lands in #183)
-    #:present-raster-open #:present-raster-draw #:present-raster-upload-begin #:present-raster-upload
-    #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get
-    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
+    ;; a rasterizer's primitives drawn exactly by compute shaders (mtlraster.lisp, sxspr.lisp, sxair.lisp)
+    #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
+    #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster* #:rs-open #:rs-draws
+    #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
+    #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
+    #:present-raster-want-x #:present-raster-want-y
+    #:present-raster-want-w #:present-raster-want-h
+    #:rs-skipped #:rs-dispatches
+    #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
+    #:present-raster-module-failed #:present-raster-block #:present-raster-block-data
+    #:present-raster-data-word #:present-raster-dispatch #:rs-bits #:present-raster-output
+    #:present-raster-hash-rgb #:present-raster-hash-later #:present-raster-hashes
+    #:present-raster-hash-take #:present-raster-hashes-settle
+    ;; the compute bridge (mtlhosts.lisp, present.m)
+    #:host-mtlp-compute-pipeline #:host-mtlp-argument-table #:host-mtlp-compute-begin
+    #:host-mtlp-compute-texture #:host-mtlp-compute-sampler #:host-mtlp-compute-address #:host-mtlp-compute-dispatch
+    #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture
     ;; texture cache (texcache.lisp)
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find
     #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say #:*texcache-fresh* #:*texcache-evicted*
@@ -40,8 +59,10 @@
     #:host-mtlp-image #:host-mtlp-image-memoryless #:host-mtlp-texture #:host-mtlp-image-handle
     #:host-mtlp-image-free #:host-mtlp-texture-copy
     #:host-mtlp-upload-buffer #:host-mtlp-upload-size #:host-mtlp-upload-chunk #:host-mtlp-in-flight
+    #:host-mtlp-guest-pinned #:host-mtlp-guest-page #:host-mtlp-guest-flat #:host-mtlp-guest-size
+    #:host-mtlp-guest-gen #:host-mtlp-guest-import
     #:host-mtlp-put8 #:host-mtlp-put16 #:host-mtlp-put32 #:host-mtlp-get #:host-mtlp-put-constants
-    #:host-mtlp-put-guest #:host-mtlp-library-function
+    #:host-mtlp-put-guest #:host-mtlp-get-guest-rect #:host-mtlp-library-function
     #:host-mtlp-frame-begin #:host-mtlp-pass-barrier #:host-mtlp-frame-end #:host-mtlp-wait #:host-mtlp-flush
     #:host-mtlp-read-image #:host-mtlp-pixel #:host-mtlp-dump #:host-mtlp-say #:host-mtlp-release
     #:host-vkp-title #:host-vkp-title-fact

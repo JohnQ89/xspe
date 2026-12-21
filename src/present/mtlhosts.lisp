@@ -74,6 +74,20 @@
   (mtlp-trace "show-rect" x y w h)
   nil)
 
+;; the compute rasteriser: the reference bodies answer nothing, the compiled
+;; build binds these names to present.m's host_mtlp_* ([MTLSDK], MTL4)
+(defhost host-mtlp-compute-pipeline ((library u64) (name string)) u64 0
+  "a Metal 4 compute pipeline of LIBRARY's function NAME")
+(defhost host-mtlp-argument-table ((buffers u32) (textures u32) (samplers u32)) u64 0)
+(defhost host-mtlp-compute-begin ((pipeline u64) (table u64)) nil nil)
+(defhost host-mtlp-compute-texture ((table u64) (slot u32) (texture u64)) nil nil)
+(defhost host-mtlp-compute-sampler ((table u64) (slot u32) (sampler u64)) nil nil)
+(defhost host-mtlp-compute-address ((table u64) (slot u32) (address u64)) nil nil)
+(defhost host-mtlp-compute-dispatch ((gx u32) (gy u32) (gz u32)) nil nil)
+(defhost host-mtlp-compute-end () nil nil)
+(defhost host-mtlp-read-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) s32 0)
+(defhost host-mtlp-upload-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) nil nil)
+
 (defhost host-mtlp-image ((width u32) (height u32) (format u32)) u32
   (setq *ref-images* (+ *ref-images* 1))
   (mtlp-trace "image" width height format)
@@ -96,13 +110,22 @@
   (mtlp-trace "image-free" image)
   nil)
 
-(defhost host-mtlp-texture-copy ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32) (offset u32)) nil
-  (mtlp-trace "texture-copy" image level layer width height depth offset)
+(defhost host-mtlp-texture-copy ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32)
+                                 (row-bytes u32) (offset u32)) nil
+  (mtlp-trace "texture-copy" image level layer width height depth row-bytes offset)
   nil)
 
 (defhost host-mtlp-upload-buffer ((k u32)) u64
   (declare (ignore k))
   #x80000000)
+
+;; guest memory imported in place as an MTLBuffer: the reference host has no flat guest mapping
+(defhost host-mtlp-guest-pinned () u32 0)
+(defhost host-mtlp-guest-page () u32 4096)
+(defhost host-mtlp-guest-flat ((ea u32) (bytes u32)) u64 0)
+(defhost host-mtlp-guest-size () u32 0)
+(defhost host-mtlp-guest-gen () u32 0)
+(defhost host-mtlp-guest-import ((ptr u64) (bytes u32) (offset u32) (gen u32)) u64 0)
 
 (defhost host-mtlp-upload-size () u32 (* 16 1024 1024))
 (defhost host-mtlp-upload-chunk () u32 (* 16 1024 1024))
@@ -141,6 +164,10 @@
 
 (defhost host-mtlp-put-guest ((offset u32) (ea u32) (bytes u32) (swap u32)) nil
   (mtlp-trace "put-guest" offset ea bytes swap)
+  nil)
+
+(defhost host-mtlp-get-guest-rect ((ea u32) (offset u32) (row-bytes u32) (height u32) (dst-pitch u32) (swap u32)) nil
+  (mtlp-trace "get-guest-rect" ea offset row-bytes height dst-pitch swap)
   nil)
 
 (defhost host-mtlp-library-function ((lib u64) (name string)) u64

@@ -5,8 +5,8 @@ vdhosts.lisp, vdframe.lisp and vdraster.lisp: src/isa/voodoo/README.md,
 "The GPU host". On Direct3D 12, `-DXSPE_GPU=dx12`, it is dx12pkg.lisp,
 dx12hosts.lisp, dx12shader.lisp and dx12frame.lisp. On Metal 4,
 `-DXSPE_GPU=mtl`, it is
-mtlpkg.lisp, mtlhosts.lisp, mtlshade.lisp, state.lisp, mtlstate.lisp, common.lisp
-and mtlframe.lisp. On the CPU, `-DXSPE_GPU=sw`, it is swpkg.lisp, vdhosts.lisp,
+mtlpkg.lisp, mtlhosts.lisp, mtlshade.lisp, state.lisp, mtlstate.lisp, common.lisp,
+mtlplan.lisp and mtlframe.lisp. On the CPU, `-DXSPE_GPU=sw`, it is swpkg.lisp, vdhosts.lisp,
 swframe.lisp, swshade.lisp and swraster.lisp: "On the CPU" below. On an Adreno,
 `-DXSPE_GPU=adreno`, the same with a8hosts.lisp in vdhosts.lisp's place: the
 pictures through KGSL, src/isa/adreno/README.md, "The Adreno screen".)
@@ -32,9 +32,9 @@ areas, before `src/isel` (whose pairs use it).
 | `shader.lisp` | the placeholder SPIR-V vertex and fragment shaders, built at run time (kept as a fallback and for tests) |
 | `state.lisp` | the `define-present-state` macro defining the 54 shared `present` slots across GPU hosts |
 | `vkstate.lisp` | the Vulkan `present` state struct and scratch objects |
-| `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `define-present-key-fn`, `present-copy-gfx`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`) |
+| `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `present-texture-hash`, `present-sampler-key`, `define-present-key-fn`, `define-present-sampler-key`, `present-copy-gfx`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`) |
 | `frame.lisp` | the Vulkan presenter: frames, renderings to the state's targets, clears, pipelines (`present-pass`, `present-clear`, `present-pipeline`, `present-frame-end`); `present-gpu-open`/`-close`, which a GPU's pair defines again |
-| `mtlpkg.lisp`, `mtlhosts.lisp`, `mtlshade.lisp`, `mtlstate.lisp`, `mtlframe.lisp` | the Metal 4 presenter (`XSPE_GPU=mtl`) over `ISA.MTL`, binary AIR 2.9 (`ISA.AIR`), and `tools/ctil/resolute/metal`, sharing `state.lisp`, `common.lisp`, and `texcache.lisp` |
+| `mtlpkg.lisp`, `mtlhosts.lisp`, `mtlshade.lisp`, `mtlstate.lisp`, `mtlplan.lisp`, `mtlframe.lisp` | the Metal 4 presenter (`XSPE_GPU=mtl`) over `ISA.MTL`, binary AIR 2.9 (`ISA.AIR`), and `tools/ctil/resolute/metal`, sharing `state.lisp`, `common.lisp`, and `texcache.lisp`; `mtlplan.lisp` declares the `:mtl` buffer plan for guest-memory import in place (`guest-up`, class `:guest-import`, with the host's flat/pinned fact) |
 | `picture.lisp` | pictures a machine makes itself (a display area read on the CPU), uploaded and shown (`present-picture`, `present-show`) |
 | `sxgrv.lisp` | integer shader expressions (`sx`, `define-sx`, `define-sx-params`, `deflane`): builds shader forms as `core:grv` RVSDG nodes (`src/core/grv.lisp`), lowered to SPIR-V by `grvspv.lisp` on Vulkan and to native shaders on raw GPU / CPU hosts (`amdgpu`, `i915`, `sw`, `adreno`) |
 | `texcache.lisp` | the generic texture cache, for every GPU and both hosts: entries by key (address, format, size, levels, layout, tile mode, pitch), a fixed bound of 256 taken over in turn, and page buckets whose write serials make an entry invalid, skipping bumps on unread buckets (`texcache-find`, `-uploaded`, `-wrote`, `-range-now`) |
@@ -71,7 +71,7 @@ areas, before `src/isel` (whose pairs use it).
 | `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
 
 The PS3 machine defines `rsx-event` again over `present-clear`,
-`present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1
+`present-draw` and `present-flip` (`src/sys/ps3/presentrsx.lisp`); the PS1
 and the PS2 show the pictures their display circuits make
 (`src/sys/ps1/show.lisp`, `src/sys/ps2/show.lisp`).
 

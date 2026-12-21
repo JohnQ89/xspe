@@ -19,3 +19,8 @@
 
 (defhostcmd metal next-drawable :kind :sync :on :display :writes (layer) :gives drawable)
 (defhostcmd metal presented-handler :kind :wait :takes shown :on :vblank)
+;; MTLCommandBuffer commit: the queue is handed the frame's commands; the layer
+;; reports when it was shown through presented-handler above.
+(defhostcmd metal commit :kind :issue :writes (queue))
+;; presentDrawable:atTime: hands the drawable to the layer at a host time.
+(defhostcmd metal |presentDrawable:atTime:| :kind :issue :reads (drawable))

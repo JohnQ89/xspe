@@ -145,7 +145,7 @@ if("dx12" IN_LIST XSPE_GPU_ISAS)
 else()
     set(XSPE_GPU_HAS_DX12 OFF)
 endif()
-if(XSPE_GPU MATCHES "^(vk|vk-cuda|cuda|vk-cuda-rop|vk-rocm|rocm|amdgpu|sw|adreno)$"
+if(XSPE_GPU MATCHES "^(vk|vk-cuda|cuda|vk-cuda-rop|vk-rocm|rocm|amdgpu|sw|adreno|mtl)$"
    OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
     set(XSPE_GPU_HAS_RASTER ON)
 else()

@@ -10,6 +10,10 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+/* the Metal 4 compiler and its pipeline descriptors: a compute pipeline is made through them */
+#import <Metal/MTL4Compiler.h>
+#import <Metal/MTL4ComputePipeline.h>
+#import <Metal/MTL4LibraryFunctionDescriptor.h>
 #import <QuartzCore/QuartzCore.h>
 #include <dispatch/dispatch.h>
 #include <stddef.h>

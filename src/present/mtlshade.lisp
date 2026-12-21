@@ -66,3 +66,22 @@
       (dotimes (i n)
         (ais-out sh i col)))
     (mtl-load-air-library a device sh)))
+
+(defun present-mtl-compute-program (a device sh)
+  "Load the finished AIR module SH as a Metal 4 compute pipeline -> it, or 0"
+  (declare (type mtl-arena a) (type (unsigned-byte 64) device) (type air-shader sh))
+  (let ((lib (mtl-load-air-library a device sh)))
+    (mtla-reset a)
+    (if (= lib 0) 0 (host-mtlp-compute-pipeline lib "cs_main"))))
+
+(defun present-mtl-program (a device stage sh)
+  "Load the finished AIR module SH as STAGE's program -> its function handle, or 0"
+  (declare (type mtl-arena a) (type (unsigned-byte 64) device) (type u8 stage) (type air-shader sh))
+  (let ((lib (mtl-load-air-library a device sh)))
+    (mtla-reset a)
+    (when (= lib 0)
+      (return-from present-mtl-program 0))
+    ;; a kernel's entry is cs_main: the name belongs to the stage, so a compute pair finds its own
+    (host-mtlp-library-function lib (if (= stage (gfx-code shade-stage vertex)) "vs_main"
+                                        (if (= stage (gfx-code shade-stage fragment)) "fs_main"
+                                            "cs_main")))))
