@@ -3,6 +3,8 @@
 # abstract graphics state, and their Vulkan plans (ctil --eval, golden output).
 set(rsx_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(rsx_fifo ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/fifo.lisp)
+# the viewport's Z range: the host depth range the presenter reads (scale, offset, reflection)
+xspe_eval_test(rsx_viewportz ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/viewportz.lisp)
 # what makes the frames, with no presenter: copies, blits, draws, clears, the CPU's frames
 xspe_eval_test(rsx_frames ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/frames.lisp)
 # immediate vertex data: the SET_VERTEX_DATA*_M methods' current values and the vertices they make

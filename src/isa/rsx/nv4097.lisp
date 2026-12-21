@@ -222,6 +222,9 @@
   ;; z clipped to [-w, w], as OpenGL's (RSX-DERIVE-VIEWPORT)
   (let ((gfx (rsx-gfx rsx)))
     (setf (gs raster depth-negative-one) 1
+          ;; the hardware's flat shading takes the LAST submitted vertex of a primitive
+          ;; ([HWTEST-RPCS3-19251]: a real PS3, triangles ABC/CAB/BCA)
+          (gs raster provoking-vertex) (gfx-code provoking-vertex last-vertex)
           ;; the depth mask on, as OpenGL's (RPCS3's rsx_state::init): a program that enables the
           ;; test alone writes depth (rsx/primitives: its first primitive at a pixel stays on top)
           (gs depth write) 1))

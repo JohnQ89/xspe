@@ -194,6 +194,36 @@
           (gs sampler u border-b) (rsx-unorm8 border 0) (gs sampler u border-a) (rsx-unorm8 border 24))
     (rsx-min-filter rsx u (ldb (byte 3 16) filter))))
 
+(defconstant +rsx-tex-snorm-scale+ 255.0)     ; signed: b = v * 255
+(defconstant +rsx-tex-snorm-half+ 127.5)      ; b >= 127.5 is negative
+(defconstant +rsx-tex-snorm-bias+ 256.0)      ; b - 256
+(defconstant +rsx-tex-snorm-max+ 127.0)       ; / 127, clamped at -1
+(defconstant +rsx-tex-snorm-floor+ -1.0)
+(defconstant +rsx-tex-srgb-scale+ 12.92)      ; sRGB: the low segment
+(defconstant +rsx-tex-srgb-offset+ 0.055)     ; (v + 0.055)
+(defconstant +rsx-tex-srgb-gain+ 1.055)       ; / 1.055
+(defconstant +rsx-tex-srgb-power+ 2.4)        ; ^ 2.4
+(defconstant +rsx-tex-srgb-threshold+ 0.04045) ; the segment boundary
+(defconstant +rsx-tex-expand-scale+ 2.0)      ; expand: v * 2 - 1
+(defconstant +rsx-tex-expand-bias+ 1.0)
+(defconstant +rsx-tex-kill-component+ 3)      ; alpha kill: the alpha component
+(defconstant +rsx-tex-kill-value+ 0.0)        ; discarded when it is 0
+
+(defun rsx-sample-ops (control bx2)
+  "the shader's share of a texture unit's format as ordered operations: up to three bytes, the
+   operation in 0..3 (1 signed, 2 sRGB, 3 expand) and its channel mask in 4..7; 0 is none. The
+   order is the one the shader applies: signed, then sRGB, then expand."
+  (declare (type u32 control) (type u1 bx2))
+  (let ((ops 0)
+        (signed (ldb (byte 4 4) control))
+        (srgb (ldb (byte 4 8) control))
+        (x (logior (ldb (byte 4 0) control) (if (= bx2 1) 15 0))))
+    (declare (type u32 ops signed srgb x))
+    (when (/= signed 0) (setq ops (logior ops (logior 1 (ash signed 4)))))
+    (when (/= srgb 0) (setq ops (logior ops (ash (logior 2 (ash srgb 4)) 8))))
+    (when (/= x 0) (setq ops (logior ops (ash (logior 3 (ash x 4)) 16))))
+    ops))
+
 (defun rsx-derive-texture (rsx i)
   "fragment texture unit I (0..15)"
   (declare (type rsx rsx) (type u16 i))

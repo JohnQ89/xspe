@@ -136,3 +136,15 @@
   (shade-set-temp sh 5 (vec4 3.0 3.0 3.0 3.0))
   (format t "bem/cal: ~D instructions~%" (fp-run sh a 100))
   (show-regs sh))
+
+;; POW's log2 of -0 is -inf, which taints a lane even when 2^(y*log2) is a finite 0
+(let ((sh (make-shade)) (a #x6000))
+  (store-program a (fp-memory-words
+                    (list (fp-assemble 'pow :dst 1
+                                       :src0 (fp-src-bits :input 0 :swz "xxxx")
+                                       :src1 (fp-src-bits :input 0 :swz "yyyy")
+                                       :end t))))
+  (shade-reset sh)
+  (shade-set-in sh 0 (vec4 -0.0 2.0 0.0 0.0))
+  (fp-run sh a 100)
+  (check "POW's non-finite log2 taints the lane" (= (aref (sh-taint sh) 1) #xF)))

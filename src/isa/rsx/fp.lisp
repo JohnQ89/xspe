@@ -286,6 +286,18 @@
   (shade-write-merge old v (ldb (byte 4 105) insn) (shade-cc sh (ldb (byte 1 95) insn)) (ldb (byte 8 85) insn)
                      (ldb (byte 3 82) insn) 1))
 
+(defun fp-pow-taint (x y)
+  "the lanes of X^Y whose log2 or product is a NaN or an infinity"
+  (declare (type vec4 x y))
+  (let ((m 0))
+    (declare (type (unsigned-byte 4) m))
+    (dotimes (k 4 m)
+      (let* ((a (vec4-ref x k)) (b (vec4-ref y k))
+             (l (flog2 :f32 a)) (e (fmul :f32 :rne b l)))
+        (declare (type u32 a b l e))
+        (when (or (fnan-p :f32 l) (finf-p :f32 l) (fnan-p :f32 e) (finf-p :f32 e))
+          (setq m (logior m (ash 1 k))))))))
+
 (defun fp-write-result (sh insn v)
   "the result V: scaled, to the destination register (R or H, masked, under
    the condition) with its precision, and to a condition register (setcc)"
@@ -299,15 +311,22 @@
            (mask (logand cond (ldb (byte 4 105) insn)))
            (ccm (ldb (byte 1 94) insn)) (setcc (ldb (byte 1 104) insn))
            ;; the lanes that went through a NaN or an infinity: all written ones when a tainted
-           ;; value was read, else those holding one now; with a tainted condition every lane
-           ;; of the write mask, written or kept (which one it is depends on the condition)
+           ;; value was read, else those holding one now; POW's log2 and product can be non-finite
+           ;; while the final 2^x is finite; with a tainted condition every lane of the write mask,
+           ;; written or kept (which one it is depends on the condition)
            (cond-taint (if (logbitp (ldb (byte 1 95) insn) (sh-cc-taint sh)) (ldb (byte 4 105) insn) 0))
-           (taint (if (= (sh-src-taint sh) 1)
-                      #xF
-                      (let ((m 0))
-                        (dotimes (k 4 m)
-                          (let ((x (vec4-ref v k)))
-                            (when (or (fnan-p :f32 x) (finf-p :f32 x)) (setq m (logior m (ash 1 k))))))))))
+           (extra-taint (if (= (fp-opcode insn) #x26)
+                            (fp-pow-taint (vec4-swizzle (fp-operand sh insn 0) 0)
+                                          (vec4-swizzle (fp-operand sh insn 1) 0))
+                            0))
+           (taint (logior extra-taint
+                          (if (= (sh-src-taint sh) 1)
+                              #xF
+                              (let ((m 0))
+                                (dotimes (k 4 m)
+                                  (let ((x (vec4-ref v k)))
+                                    (when (or (fnan-p :f32 x) (finf-p :f32 x))
+                                      (setq m (logior m (ash 1 k)))))))))))
       (when (= setcc 1)
         (setf (sh-cc-taint sh) (if (= (logior (logand taint mask) cond-taint) 0)
                                    (logand (sh-cc-taint sh) (lognot (ash 1 ccm)))

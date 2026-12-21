@@ -1,0 +1,5 @@
+full: 00000000 3F800000
+offset: 3F000000 3F400000
+negative: 3E800000 3F400000
+provoking: 00000001
+[exit 0]
