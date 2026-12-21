@@ -14,6 +14,7 @@ Revision 1.3, December 2013 [AMDCI] (pinned in `cpmfile.json` as
 | `gen/enc.lisp` | 18 formats (SOP2 SOPK SOP1 SOPC SOPP SMRD VOP2 VOP1 VOPC VOP3a VOP3b VINTRP DS MUBUF MTBUF MIMG EXP FLAT): fields and ENCODING; 790 opcodes with the guide's description (generated) |
 | `gen/unread.lisp` | `*gcn-unread*`: what is not read, with why (generated) |
 | `sem.lisp` | `defgcnsem` / `defgcnsem-hand`, lane and wave/memory/DS/image/interp primitives, and hand-written semantics completing all 879 opcodes (100%) |
+| `fpmode.lisp` | GCN's float mode declared (`src/core/fmode.lisp`): the canonical NaN `:nan-rule :default`, `:default-nan :core` |
 | `gen/sem.lisp` | 279 opcodes' semantics read from the guide's descriptions by `tools/gcngen/sem.c` (generated) |
 | `decode.lisp` | `gcn-decode`, `gcn-insn-size`, `gcn-say-op`: formats by their ENCODING, the widest first |
 
@@ -38,7 +39,8 @@ the checks above.
 
 The VOPC compares (and VOP3's copies, 0..255) are read from the families'
 table (`V_CMP_{OP16}_F32 0x00 ...`) and the OP16/OP8 tables: 196 opcodes
-each (`add_family`). Semantics errata (`tools/gcngen/sem.c`, `k_sem_errata`):
+each (`add_family`). Semantics errata (`tools/gcngen/sem.c`, `k_sem_errata`, and `src/isa/gcn/errata.lisp`
+for a generated body corrected after it loads):
 
 | # | Opcode | The guide says | Read as |
 |---|---|---|---|
@@ -50,6 +52,7 @@ each (`add_family`). Semantics errata (`tools/gcngen/sem.c`, `k_sem_errata`):
 | G-12 | v_floor/ceil/trunc_f32 | an implementation in statements | floor, ceil, trunc |
 | G-13 | s_cmpk_* | a parenthesis left open | closed |
 | G-14 | v_bfe_i32, s_bfe_i32 | the field not sign-extended | hand-written in `sem.lisp` (LLVM, shadPS4) |
+| G-15 | s_cmpk_le_u32 | `D.u = SCC = (D.u <= SIMM16)` | `SCC = (D.u <= SIMM16)`, no D write. Hand-written in `errata.lisp` after `gen/sem.lisp` |
 | (U) | v_cmp_u_* | `!isNaN(S0) \|\| !isNaN(S1)` | `isNaN(S0) \|\| isNaN(S1)` |
 
 All 879 unique opcodes in `gen/enc.lisp` have declarative semantics (279
