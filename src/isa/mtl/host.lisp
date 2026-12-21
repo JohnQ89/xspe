@@ -193,3 +193,7 @@
 (defhost host-mtl-on ((key (unsigned-byte 32))) (unsigned-byte 32)
   "1 when the Metal target enables KEY, else 0; the reference enables all except *MTL-REFERENCE-OFF*"
   (if (member key *mtl-reference-off*) 0 1))
+
+(defhost host-mtl-resource-gpu-id ((object (unsigned-byte 64))) (unsigned-byte 64)
+  "the MTLResourceID that an MTL4 argument table binds for OBJECT (a texture or a sampler)"
+  (if (= object 0) 0 (logior #x7D000000 (logand object #xFFFFFF))))

@@ -455,7 +455,8 @@
 
 (define-mtl-enum-map input-rate
   (vertex "MTLVertexStepFunctionPerVertex")
-  (instance "MTLVertexStepFunctionPerInstance"))
+  (instance "MTLVertexStepFunctionPerInstance")
+  (constant "MTLVertexStepFunctionConstant"))
 
 (define-mtl-enum-map address-mode
   (repeat "MTLSamplerAddressModeRepeat")

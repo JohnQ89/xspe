@@ -37,7 +37,7 @@
     #:mtl-format-op-plan #:mtl-on #:mtl-op-case #:mtl-key-hash #:host-mtl-on
     ;; pixel and vertex formats (format.lisp)
     #:mtl-format-of #:mtl-format-transform #:mtl-format-host-bytes
-    #:mtl-texture-channel #:mtl-repack #:mtl-srgb-format #:mtl-depth-format-p
+    #:mtl-texture-channel #:mtl-texture-channel-use #:mtl-repack #:mtl-srgb-format #:mtl-depth-format-p
     #:mtl-vertex-format-of #:mtl-format-report #:mtl-plan #:mtl-guest-formats
     ;; host interface, reference trace, and run-time emitters (host.lisp, emit.lisp, sampler.lisp)
     #:*mtl-trace* #:*mtl-reference-model* #:*mtl-reference-off* #:*mtl-hosts*
@@ -46,9 +46,10 @@
     #:mtl-emit-depth-clip #:mtl-emit-depth-bias #:mtl-emit-depth-bounds
     #:mtl-emit-stencil-reference #:mtl-emit-blend-constants
     #:mtl-emit-bind-pipeline #:mtl-emit-bind-depth-stencil #:mtl-emit-vertex-buffer
+    #:mtl-emit-argument-buffer
     #:mtl-emit-begin-rendering #:mtl-emit-end-rendering
     #:mtl-emit-draw #:mtl-emit-draw-indexed
     #:mtl-emit-render-pipeline #:mtl-emit-depth-stencil
     #:mtl-emit-library #:mtl-emit-residency-set
     #:mtl-address-mode #:mtl-border-color #:mtl-filter
-    #:mtl-emit-sampler #:mtl-emit-texture-view #:mtl-emit-argument-table))
+    #:mtl-emit-sampler #:mtl-emit-texture-view #:mtl-emit-argument-table #:mtl-emit-argument-table-entries))

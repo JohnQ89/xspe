@@ -266,7 +266,8 @@
                    (reverse *texfmts*)))
 
   (defparameter *mtl-use-features*
-    '((:texture . :sampled) (:shadow . :compare) (:vertex . :vertex) (:color . :color) (:depth . :depth)))
+    '((:texture . :sampled) (:texture-srgb . :sampled) (:shadow . :compare) (:vertex . :vertex)
+      (:color . :color) (:depth . :depth)))
 
   (defvar *mtl-plans* (make-hash-table :test 'equal) "(code . use) -> plan or :none")
 
@@ -292,9 +293,10 @@
             best))))
 
   (defun mtl-guest-formats (use)
-    "the guest formats that declare USE"
-    (remove-if-not (lambda (f) (and (not (tf-host f)) (member use (tf-usage f))))
-                   (reverse *texfmts*)))
+    "the guest formats that declare USE (:texture-srgb declares :texture)"
+    (let ((declared (if (eq use :texture-srgb) :texture use)))
+      (remove-if-not (lambda (f) (and (not (tf-host f)) (member declared (tf-usage f))))
+                     (reverse *texfmts*))))
 
   (defun mtl-plan-transform (plan)
     (let ((tr (getf plan :transform)))
@@ -341,12 +343,16 @@
   "the bytes of a host block of guest format CODE's plan for USE"
   `(mtl-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (texfmt-block-bytes (getf p :host)))))
 
-(defmacro mtl-texture-channel (code c)
-  "the canonical component swizzle of the Metal texture view reading channel C (0..3 = r g b a)"
-  `(mtl-plan-case ,code :texture
+(defmacro mtl-texture-channel-use (code use c)
+  "the canonical component swizzle of the Metal texture view reading channel C (0..3 = r g b a) for USE"
+  `(mtl-plan-case ,code ,use
                   ,(lambda (g p)
                      (let ((s (mapcar #'mtl-swizzle-code (texfmt-swizzle g p))))
                        `(case ,c (0 ,(first s)) (1 ,(second s)) (2 ,(third s)) (otherwise ,(fourth s)))))))
+
+(defmacro mtl-texture-channel (code c)
+  "the canonical component swizzle of the Metal texture view reading channel C (0..3 = r g b a)"
+  `(mtl-texture-channel-use ,code :texture ,c))
 
 (defmacro mtl-repack (code use reader writer)
   "one block of guest format CODE converted for USE into its Metal host format (repack plans only)"
@@ -361,9 +367,9 @@
 (defmacro mtl-srgb-format (mtlformat)
   "the sampled _sRGB sibling of MTLFORMAT, 0 for none"
   `(case ,mtlformat
-     ,@(loop for f in *texfmts*
-             for name = (and (tf-host f) (tf-name f))
-             for srgb = (and name
+     ,@(loop for f in *mtl-formats*
+             for name = (first f)
+             for srgb = (and (stringp name)
                              (or (let ((p (search "Unorm" name)))
                                    (and p (= (+ p 5) (length name))
                                         (concatenate 'string name "_sRGB")))
@@ -373,9 +379,10 @@
                                  (let ((p (search "_RGBA" name)))
                                    (and p (= (+ p 5) (length name))
                                         (concatenate 'string name "_sRGB")))))
-             for sf = (and srgb (texfmt-find srgb nil))
-             when (and sf (member :sampled (getf (tf-props sf) :features)))
-               collect `(,(tf-code f) ,(tf-code sf)))
+             for base = (and srgb (multiple-value-list (mtl-find-value name nil)))
+             for sib = (and srgb (multiple-value-list (mtl-find-value srgb nil)))
+             when (and base (first base) sib (first sib))
+               collect `(,(first base) ,(first sib)))
      (otherwise 0)))
 
 (defmacro mtl-depth-format-p (mtlformat)

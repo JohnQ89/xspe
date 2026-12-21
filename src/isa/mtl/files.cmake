@@ -13,7 +13,7 @@ if(NOT XSPE_MTL_MODEL IN_LIST xspe_mtl_models)
     message(FATAL_ERROR "XSPE_MTL_MODEL=${XSPE_MTL_MODEL}: no such model (${xspe_mtl_models})")
 endif()
 
-list(APPEND XSPE_LISP
+set(XSPE_MTL
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_MTL_MODEL}.lisp
     ${CMAKE_CURRENT_LIST_DIR}/registry.lisp
@@ -42,3 +42,4 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sampler.lisp)
+list(APPEND XSPE_LISP ${XSPE_MTL})

@@ -21,6 +21,9 @@ uint64_t CTIL_N(host_mtl_arena_base)(uint8_t *bytes);
 /* runtime plan switch (src/isa/mtl/host.lisp) */
 uint32_t CTIL_N(host_mtl_on)(uint32_t key);
 
+/* the MTLResourceID of a texture or sampler object (src/isa/mtl/host.lisp) */
+uint64_t CTIL_N(host_mtl_resource_gpu_id)(uint64_t object);
+
 /* Metal 4 commands (src/isa/mtl/host.lisp) */
 void CTIL_N(host_mtl_4_render_command_encoder_set_viewports_count)(uint64_t enc, uint64_t viewports, uint64_t count);
 void CTIL_N(host_mtl_4_render_command_encoder_set_scissor_rects_count)(uint64_t enc, uint64_t scissor_rects,

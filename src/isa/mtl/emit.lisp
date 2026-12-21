@@ -74,6 +74,11 @@
            (type (unsigned-byte 32) index) (ignorable a))
   (host-mtl-4-argument-table-set-address-attribute-stride-at-index table addr stride index))
 
+(defun mtl-emit-argument-buffer (a table index addr)
+  (declare (type mtl-arena a) (type (unsigned-byte 64) table addr)
+           (type (unsigned-byte 32) index) (ignorable a))
+  (host-mtl-4-argument-table-set-address-at-index table addr index))
+
 (defun mtl-emit-begin-rendering (a cb gfx clear)
   "Begin a Metal 4 render pass from GFX, with TBDR load/store actions and storage modes"
   (declare (type mtl-arena a) (type (unsigned-byte 64) cb) (type gfx gfx)
@@ -155,16 +160,26 @@
     (declare (type (unsigned-byte 32) nlay nattr))
     (when (= (mtla-overflow a) 1)
       (return-from mtl-emit-render-pipeline 0))
-    (dotimes (b (gs vertex-binding count))
-      (mtl-set a MtlVertexLayoutDesc (mtl-elt MtlVertexLayoutDesc layouts nlay)
-               :binding b
-               :stride (gs vertex-binding b stride)
-               :step-function (gfx->mtl input-rate (gs vertex-binding b input-rate)
-                                        (mtl-value MTLVertexStepFunctionPerVertex))
-               :step-rate (gs vertex-binding b divisor))
-      (setq nlay (+ nlay 1)))
     (dotimes (l 16)
       (when (= (gs vertex-attribute l enable) 1)
+        (let* ((b (gs vertex-attribute l binding)) (seen 0))
+          (declare (type u32 b seen))
+          (dotimes (k l)
+            (when (and (= (gs vertex-attribute k enable) 1)
+                       (= (gs vertex-attribute k binding) b))
+              (setq seen 1)))
+          (when (= seen 0)
+            (let ((step (gfx->mtl input-rate (gs vertex-binding b input-rate)
+                                  (mtl-value MTLVertexStepFunctionPerVertex))))
+              (mtl-set a MtlVertexLayoutDesc (mtl-elt MtlVertexLayoutDesc layouts nlay)
+                       :binding b
+                       :stride (gs vertex-binding b stride)
+                       :step-function step
+                       ;; Metal requires a constant step function to have step rate 0
+                       :step-rate (if (= step (mtl-value MTLVertexStepFunctionConstant))
+                                      0
+                                      (gs vertex-binding b divisor))))
+            (setq nlay (+ nlay 1))))
         (mtl-set a MtlVertexAttrDesc (mtl-elt MtlVertexAttrDesc attrs nattr)
                  :location l
                  :buffer-index (gs vertex-attribute l binding)
@@ -198,7 +213,9 @@
              :rasterization-enabled (- 1 (gs raster discard))
              :color-attachment-count (gs color-target count) :color-attachments atts
              :depth-attachment-pixel-format (gs depth-target format)
-             :stencil-attachment-pixel-format (gs depth-target stencil-format))
+             :stencil-attachment-pixel-format (if (= (gs depth-attachment stencil-view) 0)
+                                                   0
+                                                   (gs depth-target stencil-format)))
     (host-mtl-device-new-render-pipeline-state-with-descriptor-error device desc 0)))
 
 (defun mtl-emit-depth-stencil (a device gfx)

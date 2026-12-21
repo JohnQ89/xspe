@@ -197,7 +197,7 @@
 (defgfxenum logic-op clear and and-reverse copy and-inverted no-op xor or nor equivalent invert
   or-reverse copy-inverted or-inverted nand set)
 (defgfxenum index-type uint16 uint32 uint8)
-(defgfxenum input-rate vertex instance)
+(defgfxenum input-rate vertex instance constant)
 ;; what a descriptor holds (Vulkan's order)
 (defgfxenum descriptor-type sampler combined-image-sampler sampled-image storage-image uniform-texel-buffer
   storage-texel-buffer uniform-buffer storage-buffer uniform-buffer-dynamic storage-buffer-dynamic input-attachment)
