@@ -228,7 +228,13 @@
         (dbg-note n 0))
       (cond
         ((= k +ca-block+)
-         (dotimes (i b) (lstmt (ca lst (+ a i))) (bail)))
+         ;; a compound statement's objects end with it: a sibling block after it takes their frame places again
+         ;; (the frame is the function's deepest FLOC, FHIGH); a declaration of several names is a block too,
+         ;; transparent (CA IV 1: pdecl's), whose objects live on
+         (let ((floc (lw floc)))
+           (declare (type (unsigned-byte 32) floc))
+           (dotimes (i b) (lstmt (ca lst (+ a i))) (bail))
+           (when (/= (ca iv n) 1) (setf (lw floc) floc))))
         ((= k +ca-expr+) (when (/= a 0) (gen a (lw db))))
         ((or (= k +ca-empty+) (= k +ca-typedef+)) 0)
         ((or (= k +ca-decl+) (= k +ca-gdecl+)) (decl n))
@@ -360,7 +366,7 @@
       ;; a refusal (-k) may have left a body in place
       (setf (lw ninl) 0 (lw db) 0)
       (inl-unbind 0)
-      (setf (lw fty) (ct-unqual (ca ty fn)) (lw floc) 0 (lw fsave) 0 (lw nbrk) 0 (lw ncnt) 0)
+      (setf (lw fty) (ct-unqual (ca ty fn)) (lw floc) 0 (lw fhigh) 0 (lw fsave) 0 (lw nbrk) 0 (lw ncnt) 0)
       (setq rt (ct base (lw fty)))
       (when (and (/= (ct kind (ct-unqual rt)) +ct-void+) (not (isagg rt)))
         (need rt "a function's result")
@@ -434,8 +440,8 @@
       (bail)
       (opt-fn-end dbg0)
       (when (= (lw pass) 1)
-        (setf (lw locs fi) (lw floc) (lw saves fi) (lw fsave))
-        (when (and (> (frame-bytes (lw fsave) (lw floc)) 32752) (= (lw big fi) 0))
+        (setf (lw locs fi) (lw fhigh) (lw saves fi) (lw fsave))
+        (when (and (> (frame-bytes (lw fsave) (lw fhigh)) 32752) (= (lw big fi) 0))
           (setf (lw big fi) 1 (lw big-new) 1)))
       (setf (lw fi) (+ fi 1) (lw fname) 0)))
   0)

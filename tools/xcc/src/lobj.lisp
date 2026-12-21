@@ -41,6 +41,7 @@
   (let ((at (round-up (lw floc) (if (= align 0) 1 align))))
     (declare (type (unsigned-byte 32) at))
     (setf (lw floc) (+ at size))
+    (when (> (lw floc) (lw fhigh)) (setf (lw fhigh) (lw floc)))
     at))
 
 (defun local-off (s)

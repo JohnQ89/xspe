@@ -133,7 +133,7 @@
   (host-const) (tls-const)
   (nctor) (ctoroff) (ctor-unit +ctors-cap+) (ctor-sym +ctors-cap+)
   ;; the function being lowered (FI its index), each function's frame, saved values and big flag
-  (nfn) (fi) (floc) (fsave) (fty) (retlab) (fres) (fva) (fname) (big-new)
+  (nfn) (fi) (floc) (fhigh) (fsave) (fty) (retlab) (fres) (fva) (fname) (big-new)
   (locs +funcs-cap+) (saves +funcs-cap+) (big +funcs-cap+ (unsigned-byte 8))
   ;; objects in registers: the symbols with one, each function's first, by register (keep)
   (nregsym) (regsym +syms-cap+) (fregs +fregs-cap+) (nkept) (kept +syms-cap+) (kfirst +kfirst-cap+)
