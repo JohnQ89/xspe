@@ -77,7 +77,7 @@
 
 ;; Texture sampling, derivatives, barriers (default hooks return 0)
 (show "sample2d" (air-eval (air.sample_texture_2d float4 :ops (u32 float2)) 0 0))
-(show "read2d" (air-eval (air.read_texture_2d float4 :ops (u32 int2 u32)) 0 0 0))
+(show "read2d" (air-eval (air.read_texture_2d float4 :ops (u32 u32 int2 int2 u32 u32)) 0 0 0 0 0 0))
 (show "gather2d" (air-eval (air.gather_texture_2d float4 :ops (u32 float2 u32)) 0 0 0))
 (show "wg-barrier" (air-eval (air.wg.barrier void :ops (u32 u32)) 2 5))
 (show "sg-barrier" (air-eval (air.simdgroup.barrier void :ops (u32 u32)) 0 5))

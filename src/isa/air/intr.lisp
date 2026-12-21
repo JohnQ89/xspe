@@ -73,10 +73,10 @@
                          (gfx-code shade-lod implicit) +shade-sample-shadow+
                          (lane 32 ,c 0) (lane 32 ,c 1) 0 ,r 0))))
 
-(defair air.read_texture_2d (handle coord lod)
+(defair air.read_texture_2d (handle sampler coord offset lod access)
   (:expand (vals rtype otypes lits)
     (declare (ignore rtype otypes lits))
-    (let ((h (first vals)) (c (second vals)) (l (third vals)))
+    (let ((h (first vals)) (c (third vals)) (l (fifth vals)))
       `(vlanes 32 (k) (shade-tex-fetch k ,h (gfx-code shade-dim dim-2d) 0
                                        (lane 32 ,c 0) (lane 32 ,c 1) 0 ,l)))))
 

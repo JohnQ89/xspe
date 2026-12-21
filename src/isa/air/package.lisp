@@ -21,11 +21,13 @@
     #:air-mtlb-bytes #:air-mtlb-length #:air-sha256-bytes
     ;; shade.lisp realisation (shade.lisp)
     #:air-shader #:make-air-shader #:ais-reset #:ais-begin-vertex #:ais-begin-fragment
-    #:ais-begin-compute #:ais-finish #:ais-failed
+    #:ais-begin-compute #:ais-begin-compute-harness #:ais-declare-banks
+    #:ais-harness-load #:ais-harness-store #:ais-harness-kill #:ais-finish #:ais-failed
     #:ais-in #:ais-out #:ais-const #:ais-temp #:ais-set-temp #:ais-kill
     #:ais-binop #:ais-fop #:ais-unop #:ais-cast #:ais-icmp #:ais-fcmp #:ais-select
     #:ais-swizzle #:ais-merge #:ais-splat #:ais-sample #:ais-dfdx #:ais-dfdy #:ais-barrier
     #:ais-buffer-load #:ais-buffer-store
+    #:+air-data-buffer-slot+
     ;; cost model (cost.lisp)
     #:air-op-class #:air-op-cost #:air-op-cost-units #:air-cost-coverage
     #:air-generic-gpu #:air-apple-m5))

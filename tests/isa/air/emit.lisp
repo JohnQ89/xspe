@@ -73,6 +73,24 @@
     (ais-ret sh 0))
   (ais-finish sh))
 
+(defun build-ref-tex-write (sh)
+  ;; Compute kernel: write uint4(1,1,1,1) at (3,5) to a 2D texture
+  (ais-begin-compute sh)
+  (let* ((tex (ais-add-param sh +ap-tex2d-rw+ +aty-ptr-i32-dev+ 0 0))
+         (zero (ais-const-i32 sh 0))
+         (one (ais-const-i32 sh 1))
+         (v0 (ais-undef sh +aty-v2i32+))
+         (v1 (ais-insertelt sh +aty-v2i32+ v0 (ais-const-i32 sh 3) zero))
+         (coord (ais-insertelt sh +aty-v2i32+ v1 (ais-const-i32 sh 5) one))
+         (t0 (ais-undef sh +aty-v4i32+))
+         (t1 (ais-insertelt sh +aty-v4i32+ t0 one zero))
+         (t2 (ais-insertelt sh +aty-v4i32+ t1 one one))
+         (t3 (ais-insertelt sh +aty-v4i32+ t2 one (ais-const-i32 sh 2)))
+         (texel (ais-insertelt sh +aty-v4i32+ t3 one (ais-const-i32 sh 3))))
+    (ais-call sh +ax-write-tex2d-u+ +aty-void+ 5 tex coord texel zero (ais-const-i32 sh 2))
+    (ais-ret sh 0))
+  (ais-finish sh))
+
 (let ((sh (make-air-shader)))
   (let ((vs-len (build-ref-vertex sh)))
     (show-mtlb "vs" sh vs-len)
@@ -85,4 +103,8 @@
   (let ((cs-len (build-ref-compute sh)))
     (show-mtlb "cs" sh cs-len)
     (when *air-out-dir*
-      (write-metallib-file (format nil "~A/cs.metallib" *air-out-dir*) (ash-mtlb sh) cs-len))))
+      (write-metallib-file (format nil "~A/cs.metallib" *air-out-dir*) (ash-mtlb sh) cs-len)))
+  (let ((tw-len (build-ref-tex-write sh)))
+    (show-mtlb "tw" sh tw-len)
+    (when *air-out-dir*
+      (write-metallib-file (format nil "~A/tw.metallib" *air-out-dir*) (ash-mtlb sh) tw-len))))

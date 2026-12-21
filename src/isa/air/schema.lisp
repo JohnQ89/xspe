@@ -61,6 +61,11 @@
 (defconstant +ty-code-label+ 5)
 (defconstant +ty-code-integer+ 7)
 (defconstant +ty-code-pointer+ 8)
+;; LLVM TYPE_CODE_OPAQUE: the type of a texture or sampler in the TYPE block
+;; ([AIRSPEC]: Apple's own AIR emits `<OPAQUE op0=0/>`).  Metal reads the
+;; parameter's metadata to know it is a texture, not this type, but the type
+;; must exist for the module to match what the toolchain produces.
+(defconstant +ty-code-opaque+ 9)
 (defconstant +ty-code-half+ 10)
 (defconstant +ty-code-array+ 11)
 (defconstant +ty-code-vector+ 12)
