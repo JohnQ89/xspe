@@ -117,12 +117,6 @@
     (host-fs-guest-time (floor (+ *clock-epoch* (clock-now)) 1000000)))
   nil)
 
-;; the modification time of PATH in seconds since the Unix epoch, or an
-;; error. Reference: every entry was modified at the same instant.
-(defhost host-fs-mtime ((path u32) (len u32)) s64
-  (let ((p (ref-guest-string path len)))
-    (if (or (gethash p *ref-fs-files*) (gethash p *ref-fs-dirs*)) 1700000000 host-fs-enoent)))
-
 ;;; ---- guest path scratch -----------------------------------------------------------
 ;;;; HLE libraries build guest paths (save data, game data) in a scratch
 ;;;; area of the HLE arena before handing them to the host.
@@ -227,18 +221,29 @@
 (define-guest-struct cell-fs-dirent
   (d-type u8) (d-namlen u8) (d-name u8 256))
 
-(declaim (type (simple-array (unsigned-byte 32) (8)) *fs-dir-path* *fs-dir-len* *fs-dir-next*)
-         (type (simple-array (unsigned-byte 8) (8)) *fs-dir-open*))
+;; CellFsDirectoryEntry: CellFsStat (52 bytes) + CellFsDirent (258 bytes) + 2 bytes pad = 312 bytes
+;; ([RPCS3] Emu/Cell/Modules/cellFs.cpp, lv2/sys_fs.h, facts only).
+(define-guest-struct cell-fs-dir-entry (:pack 4)
+  (mode s32) (uid s32) (gid s32) (atime s64) (mtime s64) (ctime s64) (size u64) (blksize u64)
+  (d-type u8) (d-namlen u8) (d-name u8 256) (pad u16))
+
+(declaim (type (simple-array (unsigned-byte 32) (8)) *fs-dir-path* *fs-dir-len* *fs-dir-next*
+               *fs-dir-lba* *fs-dir-size*)
+         (type (simple-array (unsigned-byte 8) (8)) *fs-dir-open* *fs-dir-disc*))
 (defparameter *fs-dir-path* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fs-dir-len* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fs-dir-next* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fs-dir-lba* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *fs-dir-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fs-dir-open* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *fs-dir-disc* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun fsdir-reset ()
   (setq *fs-scratch* 0)
   (dotimes (i fs-dir-max)
     (setf (aref *fs-dir-path* i) 0 (aref *fs-dir-len* i) 0
-          (aref *fs-dir-next* i) 0 (aref *fs-dir-open* i) 0)))
+          (aref *fs-dir-next* i) 0 (aref *fs-dir-lba* i) 0 (aref *fs-dir-size* i) 0
+          (aref *fs-dir-open* i) 0 (aref *fs-dir-disc* i) 0)))
 
 (defun fs-dir-slot (fd)
   "the slot of directory descriptor FD, or -1"
@@ -252,22 +257,32 @@
   (when (or (= path 0) (= fd 0)) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
     (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
-    (let ((st (host-fs-stat path len)))
-      (when (/= st host-fs-eisdir)
-        (return-from hle (if (< st 0) (fs-host-error st) cell_enotdir))))
-    (let ((slot fs-dir-max))
-      (dotimes (i fs-dir-max)
-        (when (and (= slot fs-dir-max) (= (aref *fs-dir-open* i) 0)) (setq slot i)))
-      (when (= slot fs-dir-max) (return-from hle cell_emfile))
-      (when (= (aref *fs-dir-path* slot) 0)
-        (setf (aref *fs-dir-path* slot) (hle-alloc cell_fs_max_fs_path_length 16)))
-      (guest-copy (aref *fs-dir-path* slot) path len)
-      (setf (aref *fs-dir-len* slot) len
-            (aref *fs-dir-next* slot) 0
-            (aref *fs-dir-open* slot) 1
-            (aref *fs-dir-raw-pos* slot) 0)
-      (mem-write 32 fd (+ fs-dir-base slot))
-      cell_ok)))
+    (let ((disc 0) (dlba 0) (dsize 0))
+      (declare (type (unsigned-byte 8) disc) (type (unsigned-byte 32) dlba dsize))
+      (let ((d (fs-disc-path path len)))
+        (cond ((= d disc-not-found) (return-from hle cell_enoent))
+              ((= d 0)
+               (when (= *disc-dir* 0) (return-from hle cell_enotdir))
+               (setq disc 1 dlba *disc-lba* dsize (wrap 32 *disc-size*)))
+              (t (let ((st (host-fs-stat path len)))
+                   (when (/= st host-fs-eisdir)
+                     (return-from hle (if (< st 0) (fs-host-error st) cell_enotdir)))))))
+      (let ((slot fs-dir-max))
+        (dotimes (i fs-dir-max)
+          (when (and (= slot fs-dir-max) (= (aref *fs-dir-open* i) 0)) (setq slot i)))
+        (when (= slot fs-dir-max) (return-from hle cell_emfile))
+        (when (= (aref *fs-dir-path* slot) 0)
+          (setf (aref *fs-dir-path* slot) (hle-alloc cell_fs_max_fs_path_length 16)))
+        (guest-copy (aref *fs-dir-path* slot) path len)
+        (setf (aref *fs-dir-len* slot) len
+              (aref *fs-dir-next* slot) 0
+              (aref *fs-dir-open* slot) 1
+              (aref *fs-dir-disc* slot) disc
+              (aref *fs-dir-lba* slot) dlba
+              (aref *fs-dir-size* slot) dsize
+              (aref *fs-dir-raw-pos* slot) 0)
+        (mem-write 32 fd (+ fs-dir-base slot))
+        cell_ok))))
 
 (deflv2 806 "sys_fs_readdir" ((fd u32) (dir u32) (nread u32))
   (let ((slot (fs-dir-slot fd)))
@@ -287,9 +302,13 @@
             (mem-write 64 nread (guest-sizeof cell-fs-dirent))
             cell_ok)
            (t
-            (let ((r (host-fs-dirent (aref *fs-dir-path* slot) (aref *fs-dir-len* slot) (- i 2)
-                                     (+ dir (guest-offset cell-fs-dirent d-name))
-                                     cell_fs_max_fs_file_name_length)))
+            (let ((r (if (= (aref *fs-dir-disc* slot) 1)
+                         (disc-dirent (aref *fs-dir-lba* slot) (aref *fs-dir-size* slot) (- i 2)
+                                      (+ dir (guest-offset cell-fs-dirent d-name))
+                                      cell_fs_max_fs_file_name_length)
+                         (host-fs-dirent (aref *fs-dir-path* slot) (aref *fs-dir-len* slot) (- i 2)
+                                         (+ dir (guest-offset cell-fs-dirent d-name))
+                                         cell_fs_max_fs_file_name_length))))
               (cond
                 ((< r 0) (mem-write 64 nread 0) cell_ok)   ; the end
                 (t
@@ -318,3 +337,87 @@
 (defhle "sys_fs" "cellFsReaddir" ((fd u32) (dir u32) (nread u32))
   (call-lv2 "sys_fs_readdir" cpu fd dir nread))
 (defhle "sys_fs" "cellFsClosedir" ((fd u32)) (call-lv2 "sys_fs_closedir" cpu fd))
+
+(defun fs-dir-fill-entry-stat (ea path len is-dir disc)
+  "fill the CellFsStat prefix of CellFsDirectoryEntry at EA for PATH (LEN bytes)"
+  (declare (type (unsigned-byte 32) ea path len) (type (unsigned-byte 8) is-dir disc))
+  (let ((ro (or (= disc 1) (fs-on-flash path len)))
+        (size 0) (mt 0))
+    (declare (type (unsigned-byte 64) size) (type (signed-byte 64) mt))
+    (cond ((= disc 1)
+           (when (= (fs-disc-path path len) 0)
+             (when (= is-dir 0) (setq size *disc-size*))
+             (setq mt *disc-mtime*)))
+          (t
+           (let ((st (host-fs-stat path len))
+                 (tm (host-fs-mtime path len)))
+             (when (and (= is-dir 0) (>= st 0)) (setq size st))
+             (when (>= tm 0) (setq mt tm)))))
+    (guest-set cell-fs-dir-entry mode ea
+               (if (= is-dir 1)
+                   (logior cell_fs_s_ifdir (if ro #o555 #o777))
+                   (logior cell_fs_s_ifreg (if ro #o444 #o666))))
+    (guest-set cell-fs-dir-entry atime ea mt)
+    (guest-set cell-fs-dir-entry mtime ea mt)
+    (guest-set cell-fs-dir-entry ctime ea mt)
+    (guest-set cell-fs-dir-entry size ea size)
+    (guest-set cell-fs-dir-entry blksize ea 4096)
+    nil))
+
+(defhle "sys_fs" "cellFsGetDirectoryEntries" ((fd u32) (entries u32) (entries-size u32) (data-count u32))
+  (let ((slot (fs-dir-slot fd)))
+    (cond
+      ((< slot 0) cell_ebadf)
+      ((or (= entries 0) (= data-count 0)) cell_efault)
+      (t
+       (let* ((stride (guest-sizeof cell-fs-dir-entry))
+              (cap (floor entries-size stride))
+              (dpath (aref *fs-dir-path* slot))
+              (dlen (aref *fs-dir-len* slot))
+              (disc (aref *fs-dir-disc* slot))
+              (got 0))
+         (declare (type (unsigned-byte 32) stride cap dpath dlen got) (type (unsigned-byte 8) disc))
+         (dotimes (k cap)
+           (let ((ea (wrap 32 (+ entries (* k stride))))
+                 (i (aref *fs-dir-next* slot)))
+             (declare (type (unsigned-byte 32) ea i))
+             (guest-fill ea stride 0)
+             (cond
+               ((< i 2)
+                (guest-set cell-fs-dir-entry d-type ea cell_fs_type_directory)
+                (guest-set cell-fs-dir-entry d-namlen ea (+ i 1))
+                (guest-set cell-fs-dir-entry d-name ea 0 ascii-dot)
+                (when (= i 1) (guest-set cell-fs-dir-entry d-name ea 1 ascii-dot))
+                (fs-dir-fill-entry-stat ea dpath dlen 1 disc)
+                (setf (aref *fs-dir-next* slot) (+ i 1))
+                (setq got (+ got 1)))
+               (t
+                (let* ((name-ea (wrap 32 (+ ea (guest-offset cell-fs-dir-entry d-name))))
+                       (r (if (= disc 1)
+                              (disc-dirent (aref *fs-dir-lba* slot) (aref *fs-dir-size* slot) (- i 2)
+                                           name-ea cell_fs_max_fs_file_name_length)
+                              (host-fs-dirent dpath dlen (- i 2) name-ea cell_fs_max_fs_file_name_length))))
+                  (when (< r 0) (return))
+                  (let ((is-dir (if (logtest r host-fs-dirent-dir) 1 0))
+                        (nlen (logand r #xFF))
+                        (child (fs-scratch)))
+                    (declare (type (unsigned-byte 8) is-dir) (type (unsigned-byte 32) nlen child))
+                    (guest-set cell-fs-dir-entry d-type ea
+                               (if (= is-dir 1) cell_fs_type_directory cell_fs_type_regular))
+                    (guest-set cell-fs-dir-entry d-namlen ea nlen)
+                    (let ((pos 0))
+                      (declare (type (unsigned-byte 32) pos))
+                      (guest-copy child dpath dlen)
+                      (setq pos dlen)
+                      (when (and (> pos 0) (/= (mem-read 8 (+ child pos -1)) ascii-slash))
+                        (mem-write 8 (+ child pos) ascii-slash)
+                        (setq pos (+ pos 1)))
+                      (when (< (+ pos nlen) cell_fs_max_fs_path_length)
+                        (guest-copy (+ child pos) name-ea nlen)
+                        (setq pos (+ pos nlen))
+                        (mem-write 8 (+ child pos) 0)
+                        (fs-dir-fill-entry-stat ea child pos is-dir disc)))
+                    (setf (aref *fs-dir-next* slot) (+ i 1))
+                    (setq got (+ got 1))))))))
+         (mem-write 32 data-count got)
+         cell_ok)))))

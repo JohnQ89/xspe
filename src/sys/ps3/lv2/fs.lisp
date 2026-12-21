@@ -46,7 +46,8 @@
 (declaim (type (simple-array (signed-byte 32) (64)) *fs-fd-host*)
          (type (simple-array (unsigned-byte 8) (64)) *fs-fd-disc*)
          (type (simple-array (unsigned-byte 32) (64)) *fs-fd-lba* *fs-fd-flags*)
-         (type (simple-array (unsigned-byte 64) (64)) *fs-fd-size* *fs-fd-pos*))
+         (type (simple-array (unsigned-byte 64) (64)) *fs-fd-size* *fs-fd-pos*)
+         (type (simple-array (signed-byte 64) (64)) *fs-fd-mtime*))
 (defparameter *fs-fd-host* (make-array 64 :element-type '(signed-byte 32) :initial-element -1))
 ;; the flags a descriptor was opened with (CELL_FS_O_...)
 (defparameter *fs-fd-flags* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -57,6 +58,7 @@
 (defparameter *fs-fd-lba* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fs-fd-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *fs-fd-pos* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *fs-fd-mtime* (make-array 64 :element-type '(signed-byte 64) :initial-element 0))
 (defconstant fs-disc-handle #x7FFFFFFF)
 
 ;; active mount table (up to 16 entries): seeded with boot mounts (/dev_hdd0, /dev_flash, /app_home)
@@ -214,7 +216,7 @@
   (dotimes (i (* fs-simplefs-max fs-simplefs-sector))
     (setf (aref *fs-sfs-data* i) 0))
   (dotimes (i fs-fd-max)
-    (setf (aref *fs-fd-host* i) -1 (aref *fs-fd-disc* i) 0)))
+    (setf (aref *fs-fd-host* i) -1 (aref *fs-fd-disc* i) 0 (aref *fs-fd-mtime* i) 0)))
 
 ;;; ---- paths -----------------------------------------------------------------------
 
@@ -341,15 +343,16 @@
 
 ;; redefined in another file: calls from this one must go through the
 ;; symbol (a compiler may call a function of the same file directly)
-(declaim (notinline disc-lookup disc-read))
+(declaim (notinline disc-lookup disc-read disc-dirent))
 
 (defconstant disc-none -2)            ; no disc image: use the host
 (defconstant disc-not-found -1)
 
 (declaim (type (unsigned-byte 32) *disc-lba*) (type (unsigned-byte 64) *disc-size*)
-         (type (unsigned-byte 1) *disc-dir*))
+         (type (signed-byte 64) *disc-mtime*) (type (unsigned-byte 1) *disc-dir*))
 (defparameter *disc-lba* 0)           ; what DISC-LOOKUP found
 (defparameter *disc-size* 0)
+(defparameter *disc-mtime* 0)
 (defparameter *disc-dir* 0)
 
 (defun disc-lookup (path len)
@@ -362,6 +365,12 @@
   "read N bytes at byte OFF of the file starting at sector LBA to EA -> the
    bytes read, or negative"
   (declare (type (unsigned-byte 32) lba ea) (type (unsigned-byte 64) off n) (ignore lba off n ea))
+  -1)
+
+(defun disc-dirent (lba size index name max)
+  "entry INDEX of the disc directory at sector LBA (SIZE bytes) -> its name's
+   length at NAME (at most MAX bytes), plus #x10000 for a directory; -1 past the end"
+  (declare (type (unsigned-byte 32) lba size index name max) (ignore lba size index name max))
   -1)
 
 (defconstant fs-bdvd-len 9)           ; "/dev_bdvd"
@@ -502,7 +511,8 @@
           ((/= (logand flags cell_fs_o_accmode) cell_fs_o_rdonly) cell_erofs)
           (t (setf (aref *fs-fd-host* slot) fs-disc-handle (aref *fs-fd-disc* slot) kind
                    (aref *fs-fd-flags* slot) flags
-                   (aref *fs-fd-lba* slot) which (aref *fs-fd-size* slot) size (aref *fs-fd-pos* slot) 0)
+                   (aref *fs-fd-lba* slot) which (aref *fs-fd-size* slot) size
+                   (aref *fs-fd-pos* slot) 0 (aref *fs-fd-mtime* slot) 0)
              (mem-write 32 fd (+ fs-fd-base slot))
              cell_ok))))
 
@@ -547,7 +557,7 @@
                (setf (aref *fs-fd-host* slot) fs-disc-handle (aref *fs-fd-disc* slot) 1
                      (aref *fs-fd-flags* slot) (wrap 32 flags)
                      (aref *fs-fd-lba* slot) *disc-lba* (aref *fs-fd-size* slot) *disc-size*
-                     (aref *fs-fd-pos* slot) 0)
+                     (aref *fs-fd-pos* slot) 0 (aref *fs-fd-mtime* slot) *disc-mtime*)
                (mem-write 32 fd (+ fs-fd-base slot))
                (return-from fs-open cell_ok))))
       (let ((sfs (fs-simplefs-find path len)))
@@ -555,7 +565,7 @@
           (setf (aref *fs-fd-host* slot) fs-disc-handle (aref *fs-fd-disc* slot) fs-fd-simplefs
                 (aref *fs-fd-flags* slot) (wrap 32 flags)
                 (aref *fs-fd-lba* slot) sfs (aref *fs-fd-size* slot) fs-simplefs-sector
-                (aref *fs-fd-pos* slot) 0)
+                (aref *fs-fd-pos* slot) 0 (aref *fs-fd-mtime* slot) 0)
           (mem-write 32 fd (+ fs-fd-base slot))
           (return-from fs-open cell_ok)))
       ;; the flash's dump is read-only: nothing is opened there for writing, made or emptied
@@ -565,8 +575,10 @@
         (return-from fs-open cell_erofs))
       (let ((h (host-fs-open path len (wrap 32 flags))))
         (when (< h 0) (return-from fs-open (fs-host-error h)))
-        (setf (aref *fs-fd-host* slot) h (aref *fs-fd-flags* slot) (wrap 32 flags)
-              (aref *fs-fd-disc* slot) (if (fs-on-flash path len) fs-fd-host-ro 0))
+        (let ((mt (host-fs-mtime path len)))
+          (setf (aref *fs-fd-host* slot) h (aref *fs-fd-flags* slot) (wrap 32 flags)
+                (aref *fs-fd-disc* slot) (if (fs-on-flash path len) fs-fd-host-ro 0)
+                (aref *fs-fd-mtime* slot) (if (>= mt 0) mt 0)))
         (unless (= kind 0)
           (let ((plain (edat-open slot h (if (= kind 2) 1 0))))
             (cond ((= plain edat-not-npd) nil)
@@ -658,11 +670,14 @@
                (cond ((< p 0) (fs-host-error p))
                      (t (mem-write 64 pos p) cell_ok)))))))
 
-(defun fs-write-stat (sb mode size)
-  (declare (type (unsigned-byte 32) sb mode) (type (unsigned-byte 64) size))
+(defun fs-write-stat (sb mode size mtime)
+  (declare (type (unsigned-byte 32) sb mode) (type (unsigned-byte 64) size)
+           (type (signed-byte 64) mtime))
   (guest-fill sb (guest-sizeof cell-fs-stat) 0)
-  ;; TODO: owner and times from the host
   (guest-set cell-fs-stat mode sb mode)
+  (guest-set cell-fs-stat atime sb mtime)
+  (guest-set cell-fs-stat mtime sb mtime)
+  (guest-set cell-fs-stat ctime sb mtime)
   (guest-set cell-fs-stat size sb size)
   (guest-set cell-fs-stat blksize sb 4096))
 
@@ -670,41 +685,44 @@
   (when (or (= path 0) (= sb 0)) (return-from hle cell_efault))
   (fs-with-path (path len err) path 0
     (unless (= (codec-flash-path path len) 0)
-      (fs-write-stat sb (logior cell_fs_s_ifreg #o444) codec-image-size)
+      (fs-write-stat sb (logior cell_fs_s_ifreg #o444) codec-image-size 0)
       (return-from hle cell_ok))
     (let ((font (flash-font path len)))
       (unless (or (= font 0) (flash-dump-has path len))
         (let ((size (flash-font-size (- font 1))))
           (when (< size 0) (return-from hle (flash-font-missing path len)))
-          (fs-write-stat sb (logior cell_fs_s_ifreg #o444) size)
+          (fs-write-stat sb (logior cell_fs_s_ifreg #o444) size 0)
           (return-from hle cell_ok))))
     (when (/= err cell_ok) (return-from hle (fs-refusal err path len)))
     (let ((d (fs-disc-path path len)))
       (cond ((= d disc-not-found) (return-from hle cell_enoent))
             ((= d 0)
              (if (= *disc-dir* 1)
-                 (fs-write-stat sb (logior cell_fs_s_ifdir #o555) 0)
-                 (fs-write-stat sb (logior cell_fs_s_ifreg #o444) *disc-size*))
+                 (fs-write-stat sb (logior cell_fs_s_ifdir #o555) 0 *disc-mtime*)
+                 (fs-write-stat sb (logior cell_fs_s_ifreg #o444) *disc-size* *disc-mtime*))
              (return-from hle cell_ok))))
     (when (< (fs-simplefs-find path len) fs-simplefs-max)
-      (fs-write-stat sb (logior cell_fs_s_ifreg #o666) fs-simplefs-sector)
+      (fs-write-stat sb (logior cell_fs_s_ifreg #o666) fs-simplefs-sector 0)
       (return-from hle cell_ok))
-    (let ((r (host-fs-stat path len)) (ro (fs-on-flash path len)))
-      (cond ((= r host-fs-eisdir) (fs-write-stat sb (logior cell_fs_s_ifdir (if ro #o555 #o777)) 0) cell_ok)
+    (let* ((r (host-fs-stat path len)) (ro (fs-on-flash path len))
+           (tm (host-fs-mtime path len)) (mt (if (>= tm 0) tm 0)))
+      (cond ((= r host-fs-eisdir) (fs-write-stat sb (logior cell_fs_s_ifdir (if ro #o555 #o777)) 0 mt) cell_ok)
             ((< r 0) (fs-host-error r))
-            (t (fs-write-stat sb (logior cell_fs_s_ifreg (if ro #o444 #o666)) r) cell_ok)))))
+            (t (fs-write-stat sb (logior cell_fs_s_ifreg (if ro #o444 #o666)) r mt) cell_ok)))))
 
 (deflv2 809 "sys_fs_fstat" ((fd u32) (sb u32))
   (let ((h (fs-host fd)))
     (cond ((< h 0) cell_ebadf)
           ((= sb 0) cell_efault)
           ((fs-disc-fd-p fd)
-           (fs-write-stat sb (logior cell_fs_s_ifreg (if (fs-read-only-fd-p fd) #o444 #o666))
-                          (aref *fs-fd-size* (- fd fs-fd-base)))
+           (let ((i (- fd fs-fd-base)))
+             (fs-write-stat sb (logior cell_fs_s_ifreg (if (fs-read-only-fd-p fd) #o444 #o666))
+                            (aref *fs-fd-size* i) (aref *fs-fd-mtime* i)))
            cell_ok)
           (t (let ((r (host-fs-size h)))
                (cond ((< r 0) (fs-host-error r))
-                     (t (fs-write-stat sb (logior cell_fs_s_ifreg (if (fs-read-only-fd-p fd) #o444 #o666)) r)
+                     (t (fs-write-stat sb (logior cell_fs_s_ifreg (if (fs-read-only-fd-p fd) #o444 #o666))
+                                       r (aref *fs-fd-mtime* (- fd fs-fd-base)))
                         cell_ok)))))))
 
 (deflv2 811 "sys_fs_mkdir" ((path u32) (mode s32))
@@ -740,7 +758,7 @@
   "cellFsOpendir" "cellFsReaddir" "cellFsClosedir" "cellFsRename" "cellFsRmdir" "cellFsUnlink"
   "cellFsTruncate" "cellFsFtruncate" "cellFsChmod"
   "cellFsGetBlockSize" "cellFsFGetBlockSize"
-  "cellFsReadWithOffset" "cellFsWriteWithOffset" "cellFsGetDirectoryEntries")
+  "cellFsReadWithOffset" "cellFsWriteWithOffset")
 
 ;;; ---- asynchronous I/O ----------------------------------------------------------------------
 ;;;; cellFsAioRead and cellFsAioWrite queue a request, CellFsAio {u32 fd; u64 offset; u32 buf; u64 size;

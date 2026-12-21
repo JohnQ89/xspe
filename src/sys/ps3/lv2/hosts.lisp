@@ -178,6 +178,12 @@
           ((gethash p *ref-fs-dirs*) host-fs-eisdir)
           (t host-fs-enoent))))
 
+;; the modification time of PATH in seconds since the Unix epoch, or an
+;; error. Reference: every entry was modified at the same instant.
+(defhost host-fs-mtime ((path u32) (len u32)) s64
+  (let ((p (ref-guest-string path len)))
+    (if (or (gethash p *ref-fs-files*) (gethash p *ref-fs-dirs*)) 1700000000 host-fs-enoent)))
+
 (defhost host-fs-mkdir ((path u32) (len u32)) s32
   (let ((p (ref-guest-string path len)))
     (cond ((or (gethash p *ref-fs-files*) (gethash p *ref-fs-dirs*)) host-fs-eexist)

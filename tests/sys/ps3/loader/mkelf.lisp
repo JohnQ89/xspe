@@ -213,23 +213,24 @@
   '(("APP_VER" . "01.00") ("ATTRIBUTE" . #x12) ("CATEGORY" . "DG")
     ("PS3_SYSTEM_VER" . "04.2000") ("TITLE" . "Loader Test") ("TITLE_ID" . "BLES99999")))
 
-(defun put-dirent (ea lba size dirp name &optional more-extents)
+(defun put-dirent (ea lba size dirp name &optional more-extents mtime)
   "an ISO 9660 directory record at EA (MORE-EXTENTS: flag bit 7, the file
-   goes on in the next record) -> its length"
+   goes on in the next record; MTIME: optional 7-byte list (yr-1900 mo dy hh mm ss tz)) -> its length"
   (let ((len (align (+ 33 (length name)) 2)))
     (loop for i below len do (w8 (+ ea i) 0))
     (w8 ea len)
     (dotimes (i 4) (w8 (+ ea 2 i) (ldb (byte 8 (* 8 i)) lba)) (w8 (+ ea 10 i) (ldb (byte 8 (* 8 i)) size)))
     (w32 (+ ea 6) lba) (w32 (+ ea 14) size)
+    (when mtime (loop for b in mtime for i from 18 do (w8 (+ ea i) (ldb (byte 8 0) b))))
     (w8 (+ ea 25) (logior (if dirp 2 0) (if more-extents #x80 0))) (w8 (+ ea 32) (length name))
     (poke-string (+ ea 33) name)
     len))
 
 (defun put-dir (ea self parent entries)
-  "a directory sector at EA: . and .., then ENTRIES ((name lba size dirp) ...)"
+  "a directory sector at EA: . and .., then ENTRIES ((name lba size dirp [more [mtime]]) ...)"
   (let ((p (+ ea (put-dirent ea self 2048 t (string (code-char 0))))))
     (incf p (put-dirent p parent 2048 t (string (code-char 1))))
-    (loop for (name lba size dirp more) in entries do (incf p (put-dirent p lba size dirp name more)))))
+    (loop for (name lba size dirp more mtime) in entries do (incf p (put-dirent p lba size dirp name more mtime)))))
 
 (defun make-test-iso (ea self-ea self-size &key key)
   "a 28-sector PS3 disc image at EA holding the SELF (at most a sector) at

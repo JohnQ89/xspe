@@ -254,8 +254,8 @@
     ;; ISO 9660 (iso.lisp)
     #:iso-sector #:*iso-raw-size* #:*iso-raw-skip* #:*iso-chd* #:*iso-chd-stride* #:*iso-handle* #:*iso-sectors* #:*iso-buf* #:*iso-root-lba* #:*iso-root-size*
     #:*iso-joliet-wanted* #:*iso-joliet*
-    #:*iso-file-lba* #:*iso-file-size* #:*iso-file-dir* #:*iso-rec-size*
-    #:iso-read-raw #:iso-read #:iso-next-record #:iso-extents-size #:iso-find-in-dir #:iso-lookup
+    #:*iso-file-lba* #:*iso-file-size* #:*iso-file-mtime* #:*iso-file-dir* #:*iso-rec-size* #:*iso-rec-mtime*
+    #:iso-read-raw #:iso-read #:iso-next-record #:iso-extents-size #:iso-find-in-dir #:iso-dirent #:iso-lookup
     #:iso-lookup-literal #:iso-attach #:iso-attach-chd #:iso-read-volume #:iso-volume-name-length
     ;; XDVDFS, the Xbox's discs (xdvdfs.lisp)
     #:xdvd-sector #:xdvd-attr-dir #:*xdvd-handle* #:*xdvd-root-lba* #:*xdvd-root-size* #:*xdvd-file-lba*

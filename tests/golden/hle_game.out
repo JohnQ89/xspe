@@ -42,6 +42,10 @@ ok opendir
 ok readdir
 ok closedir
 ok closedir twice
+ok getdirents bad fd
+ok getdirents null buf
+ok getdirents zero cap
+ok getdirents entries
 ok game is a directory
 ok opendir on a file
 ok rename

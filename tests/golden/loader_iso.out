@@ -104,4 +104,18 @@ ok joliet name without its empty extension
 ok joliet name with its empty extension
 ok joliet name without its empty extension or a version
 ok joliet prefix of a name without an extension
+ok dirent primary open
+ok dirent primary root
+ok mtime UTC 2011-04-26
+ok mtime leap GMT-5
+ok mtime out of range -> 0
+ok dirent joliet open
+ok dirent joliet root
+ok mtime joliet GMT+2
+ok bdvd opendir
+ok bdvd readdir
+ok bdvd getdirents count
+ok bdvd getdirents entry
+ok bdvd stat mtime
+ok bdvd fstat mtime
 [exit 0]

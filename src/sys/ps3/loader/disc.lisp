@@ -126,7 +126,8 @@
           (setq *stage-top* mark)
           (if (< r 0)
               disc-not-found
-              (progn (setq *disc-lba* *iso-file-lba* *disc-size* *iso-file-size* *disc-dir* *iso-file-dir*)
+              (progn (setq *disc-lba* *iso-file-lba* *disc-size* *iso-file-size*
+                           *disc-mtime* *iso-file-mtime* *disc-dir* *iso-file-dir*)
                      0))))))
 
 (defun disc-read (lba off n ea)
@@ -149,3 +150,16 @@
               (guest-move (+ ea done) (+ *iso-buf* in) k)
               (setq done (+ done k))))))
     done))
+
+(defun disc-dirent (lba size index name max)
+  "entry INDEX of the disc directory at LBA (SIZE bytes) -> its name's length
+   at NAME (at most MAX bytes), plus #x10000 for a directory; -1 past the end"
+  (declare (type u32 lba size index name max))
+  (if (< *iso-handle* 0)
+      -1
+      (let ((mark *stage-top*))
+        (let ((r (iso-dirent lba size index name max)))
+          (setq *stage-top* mark)
+          (if (< r 0)
+              -1
+              (+ r (if (= *iso-file-dir* 1) #x10000 0)))))))

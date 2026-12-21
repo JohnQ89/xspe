@@ -30,16 +30,20 @@
 (declaim (type (signed-byte 32) *iso-handle*)
          (type u32 *iso-sectors* *iso-root-lba* *iso-root-size*
                *iso-file-lba* *iso-file-size* *iso-buf* *iso-rec-size*)
+         (type s64 *iso-root-mtime* *iso-file-mtime* *iso-rec-mtime*)
          (type (unsigned-byte 1) *iso-file-dir* *iso-joliet* *iso-joliet-wanted*))
 (defparameter *iso-handle* -1)
 (defparameter *iso-sectors* 0)
 (defparameter *iso-buf* 0)             ; a 4 KiB staging buffer
 (defparameter *iso-root-lba* 0)
 (defparameter *iso-root-size* 0)
+(defparameter *iso-root-mtime* 0)
 (defparameter *iso-file-lba* 0)
 (defparameter *iso-file-size* 0)
+(defparameter *iso-file-mtime* 0)
 (defparameter *iso-file-dir* 0)        ; 1: what ISO-LOOKUP found is a directory
 (defparameter *iso-rec-size* 0)        ; the size ISO-FIND-IN-DIR found (TODO: files of 4 GiB and more)
+(defparameter *iso-rec-mtime* 0)       ; the recording time ISO-FIND-IN-DIR found (seconds since Unix epoch)
 (defparameter *iso-joliet-wanted* 0)   ; 1: the machine reads discs by their Joliet tree when there is one
 (defparameter *iso-joliet* 0)          ; 1: the directories read are Joliet's (UCS-2 names)
 
@@ -154,10 +158,35 @@
                (return nil)))
            (iso-name-end-p n nlen (* 2 len) 2))))
 
+(defun iso-record-mtime (rec)
+  "the recording date and time at bytes 18..24 of directory record REC [ECMA119] 9.1.5
+   -> seconds since the Unix epoch (UTC), or 0 when the fields are out of range"
+  (declare (type u32 rec))
+  (let ((y (+ 1900 (mem-read 8 (+ rec 18))))
+        (m (mem-read 8 (+ rec 19)))
+        (d (mem-read 8 (+ rec 20)))
+        (hh (mem-read 8 (+ rec 21)))
+        (mm (mem-read 8 (+ rec 22)))
+        (ss (mem-read 8 (+ rec 23)))
+        (tz (sext 8 (mem-read 8 (+ rec 24)))))
+    (declare (type s64 y m d hh mm ss tz))
+    (if (or (< m 1) (> m 12) (< d 1) (> d 31) (> hh 23) (> mm 59) (> ss 59))
+        0
+        (let* ((y0 (if (<= m 2) (- y 1) y))
+               (era (floor y0 400))
+               (yoe (- y0 (* era 400)))
+               (mp (if (> m 2) (- m 3) (+ m 9)))
+               (doy (+ (floor (+ (* 153 mp) 2) 5) d -1))
+               (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy))
+               (days (- (+ (* era 146097) doe) 719468)))
+          (declare (type s64 y0 era yoe mp doy doe days))
+          (+ (* days 86400) (* hh 3600) (* mm 60) ss (- (* tz 900)))))))
+
 (defun iso-find-in-dir (lba size name len)
   "the directory record of the LEN-byte NAME in the directory at LBA ->
    the record's guest address, or 0, with the file's size (all its
-   extents) in *ISO-REC-SIZE*; the directory is read to staging"
+   extents) in *ISO-REC-SIZE* and recording time in *ISO-REC-MTIME*;
+   the directory is read to staging"
   (declare (type u32 lba size name len))
   (let ((dir (stage-alloc (* iso-sector (ceiling size iso-sector)))) (off 0))
     (declare (type u32 off))
@@ -168,29 +197,76 @@
         (when (iso-name-equal n nlen name len)
           (setq *iso-rec-size* (if (logbitp 7 (mem-read 8 (+ rec 25)))
                                    (iso-extents-size dir off size rec)
-                                   (mem-read 32 (+ rec 14))))
+                                   (mem-read 32 (+ rec 14)))
+                *iso-rec-mtime* (iso-record-mtime rec))
           (return-from iso-find-in-dir rec))
         (setq off (iso-next-record dir off size))))
     0))
 
+(defun iso-record-name-len (n nlen unit)
+  "the length in characters of the record name at N (NLEN bytes; UNIT 1 bytes, UNIT 2 UCS-2),
+   stopping before a version (\";1\") or the dot of an empty extension"
+  (declare (type u32 n nlen unit))
+  (let ((at 0) (count 0))
+    (declare (type u32 at count))
+    (loop while (< at nlen) do
+      (when (iso-name-end-p n nlen at unit) (return))
+      (setq at (+ at unit) count (+ count 1)))
+    count))
+
+(defun iso-dirent (lba size index name max)
+  "entry INDEX of the directory at LBA (SIZE bytes), skipping '.' and '..' and coalescing
+   multi-extent records: writes its name at guest NAME (at most MAX bytes, no NUL) -> its
+   written length with *ISO-FILE-DIR* set (1 directory, 0 file), or FMT-E-NOTFOUND past the end"
+  (declare (type u32 lba size index name max))
+  (let ((dir (stage-alloc (* iso-sector (ceiling size iso-sector))))
+        (off 0) (seen 0) (unit (if (= *iso-joliet* 0) 1 2)))
+    (declare (type u32 dir off seen unit))
+    (when (or (= dir 0) (< (iso-read lba size dir) 0))
+      (return-from iso-dirent fmt-e-notfound))
+    (when (= (mem-read 8 dir) 0) (setq off (iso-next-record dir 0 size)))
+    (loop while (< off size) do
+      (let* ((rec (+ dir off))
+             (flags (mem-read 8 (+ rec 25)))
+             (nlen (mem-read 8 (+ rec 32)))
+             (n (+ rec 33))
+             (dot (and (= nlen 1) (<= (mem-read 8 n) 1))))
+        (unless dot
+          (when (= seen index)
+            (let* ((chars (iso-record-name-len n nlen unit))
+                   (k (min max chars)))
+              (declare (type u32 chars k))
+              (dotimes (i k)
+                (let ((c (iso-name-char n (* i unit) unit)))
+                  (mem-write 8 (+ name i) (if (<= c #xFF) c 63))))
+              (setq *iso-file-dir* (if (logbitp 1 flags) 1 0))
+              (return-from iso-dirent (the s32 k))))
+          (setq seen (+ seen 1)))
+        (loop while (and (logbitp 7 (mem-read 8 (+ dir off 25)))
+                         (< (setq off (iso-next-record dir off size)) size)))
+        (when (< off size)
+          (setq off (iso-next-record dir off size)))))
+    fmt-e-notfound))
+
 (defun iso-lookup (path len)
   "find the file whose '/'-separated PATH is LEN guest bytes -> 0, with
-   *ISO-FILE-LBA* and *ISO-FILE-SIZE*, or LDR-E-NOTFOUND"
+   *ISO-FILE-LBA*, *ISO-FILE-SIZE*, *ISO-FILE-MTIME* and *ISO-FILE-DIR*,
+   or LDR-E-NOTFOUND"
   (declare (type u32 path len))
-  (let ((lba *iso-root-lba*) (size *iso-root-size*) (start 0) (dir 1))
-    (declare (type u32 lba size start) (type (unsigned-byte 1) dir))
+  (let ((lba *iso-root-lba*) (size *iso-root-size*) (mtime *iso-root-mtime*) (start 0) (dir 1))
+    (declare (type u32 lba size start) (type s64 mtime) (type (unsigned-byte 1) dir))
     (loop while (< start len) do
       (let ((end start))
         (declare (type u32 end))
         (loop while (and (< end len) (/= (mem-read 8 (+ path end)) 47)) do (setq end (+ end 1)))
         (let ((rec (iso-find-in-dir lba size (+ path start) (- end start))))
           (when (= rec 0) (return-from iso-lookup fmt-e-notfound))
-          (setq lba (mem-read 32 (+ rec 6)) size *iso-rec-size*
+          (setq lba (mem-read 32 (+ rec 6)) size *iso-rec-size* mtime *iso-rec-mtime*
                 dir (if (logbitp 1 (mem-read 8 (+ rec 25))) 1 0))
           (when (and (< end len) (not (logbitp 1 (mem-read 8 (+ rec 25)))))
             (return-from iso-lookup fmt-e-notfound)))
         (setq start (+ end 1))))
-    (setq *iso-file-lba* lba *iso-file-size* size *iso-file-dir* dir)
+    (setq *iso-file-lba* lba *iso-file-size* size *iso-file-mtime* mtime *iso-file-dir* dir)
     0))
 
 ;; (iso-lookup-literal "PS3_GAME/PARAM.SFO")
@@ -232,6 +308,7 @@
     (return-from iso-read-volume fmt-e-format))
   (setq *iso-root-lba* (mem-read 32 (+ *iso-buf* 156 6))
         *iso-root-size* (mem-read 32 (+ *iso-buf* 156 14))
+        *iso-root-mtime* (iso-record-mtime (+ *iso-buf* 156))
         *iso-joliet* 0)
   (when (= *iso-joliet-wanted* 1)
     ;; the descriptors after the primary one, up to the set terminator (255)
@@ -245,6 +322,7 @@
                    (let ((e (mem-read 8 (+ d 90)))) (or (= e 64) (= e 67) (= e 69))))
           (setq *iso-root-lba* (mem-read 32 (+ d 156 6))
                 *iso-root-size* (mem-read 32 (+ d 156 14))
+                *iso-root-mtime* (iso-record-mtime (+ d 156))
                 *iso-joliet* 1)
           (return))
         (setq s (+ s 1)))))
