@@ -543,6 +543,14 @@
     (rec-mov-imm r v)
     r))
 
+(defun rec-const-in-want (v want)
+  "a register holding constant V: WANT directly when given (+no-reg+: a fresh temporary)"
+  (declare (type u64 v) (type u8 want))
+  (let ((r (if (/= want +no-reg+) want (rec-temp))))
+    (declare (type u8 r))
+    (rec-mov-imm r v)
+    r))
+
 
 (defun rec-gpr-want (g)
   "where the result for guest GPR G is best computed: its alias, or +no-reg+"
@@ -1299,7 +1307,7 @@
                      ,(loop for (b . v) in (getf tile :bits) sum (ash v b)))
             word))))
 
-  (defun rec-scalar-leaf (x kind)
+  (defun rec-scalar-leaf (x kind &optional (want 255))
     "the form and its type for a scalar plan leaf"
     (when (eq kind :v128) (error "no vector register for ~S" x))
     (values
@@ -1313,7 +1321,9 @@
        (:call-result '(rec-call-result-in))
        (t (when (and (consp x) (keywordp (car x))) (error "no scalar emitter for ~S" x))
           (unless (eq kind :i64) (return-from rec-scalar-leaf (values `(wrap 64 ,x) 'u64)))
-          `(rec-const-in (wrap 64 ,x))))
+          (if (eql want 255)
+              `(rec-const-in (wrap 64 ,x))
+              `(rec-const-in-want (wrap 64 ,x) ,want))))
      'u8)))
 
 (defmacro define-rec-scalar-host ()

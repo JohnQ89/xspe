@@ -507,6 +507,33 @@
                ,(gen-x86-form-call sse (list dst src)))
           (gen-x86-form-call sse (list dst src)))))
 
+  (defun commutative-2-expr-p (expr a b)
+    "true when a 2-operand scalar tile body EXPR is symmetric in parameters A and B"
+    (cond ((not (consp expr)) nil)
+          ((and (member (car expr) '(core:wrap core:sext)) (= (length expr) 3))
+           (commutative-2-expr-p (third expr) a b))
+          ((and (= (length expr) 3)
+                (member (car expr) '(+ * logand logior logxor)))
+           (or (and (equal (second expr) a) (equal (third expr) b))
+               (and (equal (second expr) b) (equal (third expr) a))))
+          (t nil)))
+
+  (defvar *commutative-2-i64* (make-hash-table :test 'eq) "x86 op -> T/NIL commutative 2-reg :i64")
+  (defun commutative-2-i64-op-p (op)
+    "declarative commutativity check for 2-operand :i64 x86 tile OP"
+    (if (not (symbolp op))
+        nil
+        (multiple-value-bind (v hit) (gethash op *commutative-2-i64*)
+          (if hit
+              v
+              (setf (gethash op *commutative-2-i64*)
+                    (let* ((tile (isel::x86-tile-of op))
+                           (params (and tile (eq (getf tile :rkind) :i64) (not (getf tile :mem))
+                                        (equal (getf tile :okinds) '(:i64 :i64))
+                                        (getf tile :params))))
+                      (and (= (length params) 2)
+                           (commutative-2-expr-p (getf tile :body) (first params) (second params)))))))))
+
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
     (declare (ignore kind))
@@ -601,6 +628,11 @@
                                  collect a))
                 (rwin (let ((i (position (first dest) params)))
                         (if i (nth i call-args) 255)))
+                (comm (and (not store) (not mem) (not pool) (eq rkind :i64)
+                           (= (length regargs) 1) (not (eql rwin 255))
+                           (commutative-2-i64-op-p op)))
+                (sw-rw (if comm (funcall new-var 'u8) rwin))
+                (sw-o1 (if comm (funcall new-var 'u8) (or (first regargs) 255)))
                 (r (if store nil (funcall new-var 'u8)))
                 (spilled-pool (and pool (funcall const-slot (second (second pool)))))
                 (c (and pool (not spilled-pool) (funcall new-var '(unsigned-byte 128)))))
@@ -611,15 +643,25 @@
                    when (and a (eq k :v128))
                      do (funcall emit `(setq ,ca (rec-vlow ,a)))))
            (when c (funcall emit `(setq ,c (wrap 128 ,(second (second pool))))))
+           (when comm
+             (let ((o1 (first regargs)))
+               (funcall emit
+                        `(if (and (/= ,rwin ,want)
+                                  (or (= ,o1 ,want)
+                                      (and (rec-temp-p ,o1) (not (rec-pinned-p ,o1))
+                                           (or (not (rec-temp-p ,rwin)) (rec-pinned-p ,rwin)))))
+                             (setq ,sw-rw ,o1 ,sw-o1 ,rwin)
+                             (setq ,sw-rw ,rwin ,sw-o1 ,o1)))))
            (unless store
              (funcall emit `(setq ,r (,(cond (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
                                       ,(if (and bounce vec) `(rec-vlow-want ,want) want)
-                                      ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))))
+                                      ,sw-rw ,sw-o1 ,(or (second regargs) 255)))))
            (flet ((role (role)
                     (let ((o (or (find role ops :key #'second)
                                  (and (eq role :rm) (find :opreg ops :key #'second)))))
                       (cond ((null o) 0)
                             ((eq o dest) (or r 0))
+                            (comm sw-o1)
                             (t (let ((i (position (first o) params)))
                                  (if i (nth i call-args) 0)))))))
              (funcall emit

@@ -1834,7 +1834,7 @@
                          (setf (nth i out) w))))
                    (when stored (decf (getf (cdr share) :opnext) (length stored)))
                    out))
-               (leaf (x kind)
+               (leaf (x kind &optional (want 255))
                  (cond
                    ((eq kind :space)
                     (let ((v (new-var 'u64)))
@@ -1874,7 +1874,7 @@
                             (t (push `(setq ,v (rec-fconst-in ,fw (wrap ,fw ,x))) forms)))
                       v))
                    (t
-                    (multiple-value-bind (expr type) (rec-scalar-leaf x kind)
+                    (multiple-value-bind (expr type) (rec-scalar-leaf x kind want)
                       (let ((v (new-var type)))
                         (push `(setq ,v ,expr) forms)
                         v)))))
@@ -1947,7 +1947,7 @@
                             r)))))
                (node-1 (p kind want)
                  (cond
-                   ((eq (car p) :leaf) (leaf (second p) kind))
+                   ((eq (car p) :leaf) (leaf (second p) kind want))
                    ((eq (car p) :static)
                     (let ((r (and (not (eq kind :effect)) (new-var 'u8))) (outer path))
                       (multiple-value-bind (fa ra) (progn (setq path (cons (list p 1) outer)) (branch (third p) kind want))
