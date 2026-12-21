@@ -35,8 +35,11 @@ file(WRITE ${OUT}/mtl_sdl3_test.c
 #include \"metal.h\"
 #include \"sdl3.h\"
 #include \"window.h\"
+#include \"setting.h\"
 
 uint64_t CTIL_N(host_real_usec)(void) { return 1; }
+const char *CTIL_N(setting)(const char *name) { (void)name; return NULL; }
+const char *CTIL_N(setting_said)(const char *name) { return name; }
 
 int main(void)
 {
