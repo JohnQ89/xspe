@@ -39,7 +39,7 @@
   ;; active = 1 while lowering a function body with optimization enabled; ovf = 1 if function exceeded cap
   (active nil (unsigned-byte 8)) (ovf nil (unsigned-byte 8))
   (fn-start) (nflab) (flab +opt-lab-cap+) (flab-pin +opt-lab-cap+ (unsigned-byte 8))
-  (fn-p1-n +funcs-cap+)
+  (fn-p1-n +funcs-cap+) (cs-mask)
   ;; per-word metadata for current function (index k = word - fn-start)
   (wflag +opt-fn-cap+ (unsigned-byte 8))
   (br-lab +opt-fn-cap+)
@@ -1459,12 +1459,13 @@
   0)
 
 (defun opt-pass-backward (n)
-  "Backward DCE, destination coalescing, and single-use power-of-two strength reduction."
+  "Backward DCE, destination coalescing, and single-use power-of-two strength reduction.
+   Return the mask of callee-saved registers never live across a call."
   (declare (type (unsigned-byte 32) n))
   (let ((exact (opt-build-liveness n))
-        (fs (opt fn-start))
+        (fs (opt fn-start)) (cross 0)
         (larr (opt-live *opt*)))
-    (declare (type (unsigned-byte 32) exact fs))
+    (declare (type (unsigned-byte 32) exact fs cross))
     (when (= exact 0) (return-from opt-pass-backward 0))
     (dotimes (bi (opt nb))
       (let ((st (opt b-start bi)) (en (opt b-end bi)) (ub (* 4 bi)))
@@ -1628,6 +1629,7 @@
                                  (setf (opt sred-k d) 0 (opt ztest-k d) 0)))
                               ((or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+))
                                (opt-bwd-clear-pending)
+                               (setq cross (logior cross (ldb (byte 8 52) (opt live 3))))
                                ;; Preserve callee-saved r244..r251 (bits 52..59 of word 3) across calls
                                (setf (opt live 0) 0 (opt live 1) 0 (opt live 2) 0
                                      (opt live 3) (logand (opt live 3) #x0FF0000000000000))
@@ -1689,8 +1691,8 @@
                                (mark-rd +r-sp+) (mark-rd +r-tp+))
                               ((= op +o-hcall+)
                                (dotimes (r +host-maxarg+) (mark-rd r))
-                               (mark-rd +r-sp+) (mark-rd +r-tp+)))))))))))))
-  0)
+                               (mark-rd +r-sp+) (mark-rd +r-tp+))))))))))))
+    (logxor cross 255)))
 
 ;;; ---- Pass 3: control-flow cleanup (threading, fallthrough br, branch-over-br, unreachable) --------------
 
@@ -1915,7 +1917,7 @@
          (b  (ldb (byte 16 0) v)))
     (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op w d a b))
     (cond
-      ((or (opt-alu-dab-p op) (opt-fp-dab-p op)
+      ((or (opt-alu-dab-p op) (opt-fp-dab-p op) (= op +o-cas+)
            (and (>= op +o-amoadd+) (<= op +o-amoxchg+)))
        (when (= a old-r) (setq a new-r))
        (when (= b old-r) (setq b new-r))
@@ -5404,6 +5406,40 @@
                 (setq changed 1)))))))
     changed))
 
+(defun opt-trim-callee-saves (n local)
+  "Move locals that never survive a call to unused caller-clobbered registers.
+   The first backward pass returns zero if exact liveness was unavailable."
+  (declare (type (unsigned-byte 32) n local))
+  (let ((mask (opt cs-mask)) (fs (opt fn-start)) (count 0) (j 0))
+    (declare (type (unsigned-byte 32) mask fs count j))
+    (when (or (= (logand mask local) 0) (/= (lw big (lw fi)) 0) (= (opt-has-pinned-lab-p) 1))
+      (return-from opt-trim-callee-saves 0))
+    (dotimes (i 8) (when (/= (logand mask (ash 1 i)) 0) (setq count (+ count 1))))
+    (when (< n (+ 5 (* 2 count))) (return-from opt-trim-callee-saves 0))
+    (opt-mark-used-regs n)
+    (dotimes (i 8)
+      (when (/= (logand mask (ash 1 i)) 0)
+        ;; Before compaction the prologue and common epilogue have matching
+        ;; runs in mask order. Do not remove a pair rewritten by forwarding.
+        (let* ((r (+ 244 i)) (st (+ 2 j)) (ld (+ (- n 3 count) j))
+               (off (frame-off (* 8 j))))
+          (declare (type (unsigned-byte 32) r st ld off))
+          (when (and (/= (logand local (ash 1 i)) 0) (= (opt wflag st) 0) (= (opt wflag ld) 0)
+                     (= (lw w (+ fs st)) (opt-pack +o-st+ 3 off +r-sp+ r))
+                     (= (lw w (+ fs ld)) (opt-pack +o-ld+ 3 r +r-sp+ off)))
+            (let ((to (opt-alloc-obj)))
+              (when (= to 0) (return-from opt-trim-callee-saves 0))
+              (setf (opt wflag st) +of-dead+ (opt wflag ld) +of-dead+)
+              (dotimes (k n)
+                (when (= (logand (opt wflag k) +of-dead+) 0)
+                  (let* ((idx (+ fs k)) (v (lw w idx)) (op (ldb (byte 8 56) v))
+                         (d (ldb (byte 16 32) v)))
+                    (declare (type (unsigned-byte 64) v))
+                    (opt-rewrite-src idx r to)
+                    (when (opt-insn-writes-p op d r) (opt-rewrite-dst idx to))))))))
+        (setq j (+ j 1)))))
+  0)
+
 ;;; ---- Pass 4: compaction, label remapping, branch patching, debug-word remapping -------------------------
 
 (defun opt-fn-end (dbg0)
@@ -5422,7 +5458,7 @@
     (opt-pass-cfg n)
     (opt-mark-targets n)
     (opt-pass-forward n)
-    (opt-pass-backward n)
+    (opt-trim-callee-saves n (opt-pass-backward n))
     (when (= (opt-pass-dead-saves n) 1)
       (opt-pass-backward n))
     (opt-pass-cfg n)

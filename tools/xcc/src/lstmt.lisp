@@ -428,6 +428,7 @@
                      (when (= (logand csmask (ash 1 (- sr 244))) 0)
                        (setq csmask (logior csmask (ash 1 (- sr 244)))
                              ncs (+ ncs 1))))))
+        (setf (opt cs-mask) csmask)
         (when (> ncs 0)
           (setq cs-base (frame-alloc (* 8 ncs) 8))
           (let ((j 0))
