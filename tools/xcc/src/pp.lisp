@@ -572,13 +572,17 @@
    file (pp.c's synth, LIKE and DST may be one token)"
   (declare (type (unsigned-byte 32) dst like off n))
   (tk-copy dst like)
-  (let ((at (tx nsyn)))
-    (declare (type (unsigned-byte 32) at))
-    (cond ((> (+ at n 1) +syn-cap+) (xcc-full +full-syn+))
+  (let* ((id (sym-intern-scr off n))
+         (had (if (< id +names-cap+) (tx syn-at id) 0))
+         (at (if (and (> had 0) (>= (- had 1) (tx syn-base))) (- had 1) (tx nsyn))))
+    (declare (type (unsigned-byte 32) id had at))
+    (cond ((< at (tx nsyn)))            ; the same text is a piece of this unit already
+          ((> (+ at n 1) +syn-cap+) (xcc-full +full-syn+))
           (t (dotimes (k n) (setf (tx syn (+ at k)) (tx scr (+ off k))))
-             (setf (tx syn (+ at n)) 0 (tx nsyn) (+ at n 1))))
+             (setf (tx syn (+ at n)) 0 (tx nsyn) (+ at n 1))
+             (when (< id +names-cap+) (setf (tx syn-at id) (+ at 1)))))
     (setf (tk file dst) (pp synfile) (tk off dst) (- at (tx syn-base)) (tk len dst) n
-          (tk sym dst) (sym-intern-scr off n))
+          (tk sym dst) id)
     (let ((c (if (> n 0) (tx scr off) 0)))
       (declare (type (unsigned-byte 32) c))
       (setf (tk kind dst)

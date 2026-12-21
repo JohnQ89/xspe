@@ -67,8 +67,10 @@
   (sbuf +sbuf-cap+ (unsigned-byte 8))
   ;; their names (pp.c's strdup'd fname, not interned: the names' ids stay the C xcc's): in FNB
   (f-nstart +files-cap+) (f-nlen +files-cap+) (nfnb) (fnb +fname-bytes-cap+ (unsigned-byte 8))
-  ;; the synthetic text of the current unit (pp.c's PP.syntext): from SYN-BASE on, a 0 after each piece
-  (nsyn) (syn-base) (syn +syn-cap+ (unsigned-byte 8))
+  ;; the synthetic text of the current unit (pp.c's PP.syntext): from SYN-BASE on, a 0 after each piece;
+  ;; SYN-AT: by name id, where (+ 1) the unit's piece of that text is, so a text pasted again (UINT64_C(...)
+  ;; by the million in a kit's tables) is the piece already there, not a new one
+  (nsyn) (syn-base) (syn +syn-cap+ (unsigned-byte 8)) (syn-at +names-cap+)
   ;; the interned names
   (nnames) (nname-bytes)
   (nm-start +names-cap+) (nm-len +names-cap+) (nm-ht +name-ht+)
