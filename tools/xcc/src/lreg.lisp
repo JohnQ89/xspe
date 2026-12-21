@@ -225,6 +225,12 @@
            (an-add s pos))
          (an-walk a depth)
          (when (and (/= (lw symreg s) 0) (/= a 0))
+           ;; Unless S was referenced inside its own initializer A (sweight > 0), S is not live
+           ;; until the store of A into S after A finishes: calls inside A do not clobber S.
+           (when (= (lw sweight s) 0)
+             (let ((dpos (+ (an counter) 1)))
+               (declare (type (unsigned-byte 32) dpos))
+               (setf (an counter) dpos (lw sdecl s) dpos (lw shi s) dpos)))
            (setf (lw sweight s) (+ (lw sweight s) (weight depth))))))
       ((or (= k +ca-block+) (= k +ca-init+))
        ;; ctil's loops are a label and a goto back to it: after such a label the rest of the block is the
@@ -363,7 +369,9 @@
   (dotimes (i (ca d fn))
     (let ((ps (ca lst (+ (ca c fn) i))))
       (declare (type (unsigned-byte 32) ps))
-      (when (candidate ps) (an-add ps 0))))
+      (when (candidate ps)
+        (an-add ps 0)
+        (setf (lw sweight ps) 1))))
   (an-walk (ca a fn) 0)
   (when (>= (+ (lw fi) 2) (+ +funcs-cap+ 2)) (lw-full-k 6) (return-from analyse 0))
   (setf (lw fregs (lw fi)) (lw nregsym))
