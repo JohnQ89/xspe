@@ -373,9 +373,6 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp)
 set(kernplan_spv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl.lisp)
-set(kernplan_spv_plans_in ${kernplan_lisp_base}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp)
 set(kernplan_isplans_args)
 if(DEFINED xspe_isplans_cache)
     list(APPEND kernplan_isplans_args ${xspe_isplans_cache})
@@ -383,15 +380,6 @@ endif()
 if(DEFINED XSPE_CTIL_WORKERS)
     list(APPEND kernplan_isplans_args -DWORKERS=${XSPE_CTIL_WORKERS})
 endif()
-add_custom_command(OUTPUT ${kernplan_spv_plans}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil2> "-DINPUT=${kernplan_spv_plans_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp -DOUT=${kernplan_spv_plans}
-        ${kernplan_isplans_args} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil2 ${kernplan_spv_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    COMMENT "ctil: grvspv plans for kernplan (ctil2)"
-    VERBATIM)
-set(kernplan_unsafe_base ${kernplan_lisp_base})
-list(TRANSFORM kernplan_unsafe_base REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
 set(kernplan_rdna_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/model/gfx1036.lisp
@@ -402,7 +390,7 @@ set(kernplan_rdna_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp)
 set(kernplan_rdna_plans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
-set(kernplan_rdna_plans_in ${kernplan_unsafe_base}
+set(kernplan_rdna_extra
     ${kernplan_rdna_rt}
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/decode.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/sem.lisp
@@ -411,15 +399,7 @@ set(kernplan_rdna_plans_in ${kernplan_unsafe_base}
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna2/navi22.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-add_custom_command(OUTPUT ${kernplan_rdna_plans}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil2> "-DINPUT=${kernplan_rdna_plans_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp -DOUT=${kernplan_rdna_plans}
-        ${kernplan_isplans_args} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil2 ${kernplan_rdna_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    COMMENT "ctil: grvrdna plans for kernplan (ctil2)"
-    VERBATIM)
+    ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp)
 set(kernplan_sm89_rt
     ${PROJECT_SOURCE_DIR}/src/isa/nvsass/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/nvsass/model/sm89.lisp
@@ -435,20 +415,12 @@ set(kernplan_adreno_rt
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/gen/ir3.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3.lisp)
 set(kernplan_adreno_plans ${CMAKE_CURRENT_BINARY_DIR}/grvadrenopl.lisp)
-set(kernplan_adreno_plans_in ${kernplan_unsafe_base}
+set(kernplan_adreno_extra
     ${kernplan_adreno_rt}
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/alu.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3sem.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-add_custom_command(OUTPUT ${kernplan_adreno_plans}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil2> "-DINPUT=${kernplan_adreno_plans_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${kernplan_adreno_plans}
-        ${kernplan_isplans_args} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil2 ${kernplan_adreno_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    COMMENT "ctil: grvadreno plans for kernplan (ctil2)"
-    VERBATIM)
+    ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp)
 set(kernplan_i915_rt
     ${PROJECT_SOURCE_DIR}/src/isa/i915/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/i915/devinfo.lisp
@@ -459,16 +431,59 @@ set(kernplan_i915_rt
     ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp)
 set(kernplan_i915_plans ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
-set(kernplan_i915_plans_in ${kernplan_lisp_base}
+set(kernplan_i915_extra
     ${kernplan_i915_rt}
-    ${PROJECT_SOURCE_DIR}/src/isel/i915.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-add_custom_command(OUTPUT ${kernplan_i915_plans}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil2> "-DINPUT=${kernplan_i915_plans_in}"
-        -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp -DOUT=${kernplan_i915_plans}
-        ${kernplan_isplans_args} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil2 ${kernplan_i915_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    COMMENT "ctil: grvi915 plans for kernplan (ctil2)"
+    ${PROJECT_SOURCE_DIR}/src/isel/i915.lisp)
+# Generate all four kernplan grv back-end plan files in a single bulk ctil2 invocation:
+# exact-float targets (SPIR-V, i915) first, then switch *grv-float-model* to :unsafe for RDNA and Adreno.
+set(kernplan_bulk_base ${kernplan_lisp_base} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+set(kernplan_bulk_manifest ${CMAKE_CURRENT_BINARY_DIR}/kernplan-plans.bulk)
+set(_kp_m "")
+string(APPEND _kp_m "OUT|${kernplan_spv_plans}\n")
+string(APPEND _kp_m "LOAD|${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp\n")
+string(APPEND _kp_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp\n")
+string(APPEND _kp_m "END\n")
+string(APPEND _kp_m "OUT|${kernplan_i915_plans}\n")
+foreach(_f IN LISTS kernplan_i915_extra)
+    string(APPEND _kp_m "LOAD|${_f}\n")
+endforeach()
+string(APPEND _kp_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp\n")
+string(APPEND _kp_m "END\n")
+string(APPEND _kp_m "OUT|${kernplan_rdna_plans}\n")
+string(APPEND _kp_m "RELOAD|${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp\n")
+foreach(_f IN LISTS kernplan_rdna_extra)
+    string(APPEND _kp_m "LOAD|${_f}\n")
+endforeach()
+string(APPEND _kp_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp\n")
+string(APPEND _kp_m "END\n")
+string(APPEND _kp_m "OUT|${kernplan_adreno_plans}\n")
+foreach(_f IN LISTS kernplan_adreno_extra)
+    string(APPEND _kp_m "LOAD|${_f}\n")
+endforeach()
+string(APPEND _kp_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp\n")
+string(APPEND _kp_m "END\n")
+set(_kp_prev "")
+if(EXISTS "${kernplan_bulk_manifest}")
+    file(READ "${kernplan_bulk_manifest}" _kp_prev)
+endif()
+if(NOT _kp_prev STREQUAL "${_kp_m}")
+    file(WRITE "${kernplan_bulk_manifest}" "${_kp_m}")
+endif()
+add_custom_command(
+    OUTPUT ${kernplan_spv_plans} ${kernplan_i915_plans} ${kernplan_rdna_plans} ${kernplan_adreno_plans}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil2> "-DBASE=${kernplan_bulk_base}"
+        -DBULK=${kernplan_bulk_manifest} ${kernplan_isplans_args}
+        -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil2 ${kernplan_bulk_base}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
+        ${kernplan_i915_extra} ${kernplan_rdna_extra} ${kernplan_adreno_extra}
+        ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
+        ${PROJECT_SOURCE_DIR}/cmake/grvspv.lisp ${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp
+        ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp
+        ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
+        ${kernplan_bulk_manifest}
+    COMMENT "ctil: grv plans for kernplan (spv, i915, rdna, adreno; bulk ctil2)"
+    JOB_POOL isel_plan
     VERBATIM)
 set(ctil_engine_lisp_kernplan
     ${kernplan_lisp_base}

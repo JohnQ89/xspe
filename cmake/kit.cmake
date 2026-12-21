@@ -183,15 +183,19 @@ if(XSPE_HOST_MISSING)
 elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915" OR XSPE_GPU STREQUAL "amdgpu" OR XSPE_GPU STREQUAL "d3dkmt_nv" OR XSPE_GPU STREQUAL "nvrm" OR XSPE_GPU STREQUAL "sw" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "dx12" OR (XSPE_GPU STREQUAL "mtl" AND (APPLE OR NOT XSPE_WITH_METAL)) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
     set(kit_c ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.c)
     set(kit_lisp ${XSPE_LISP})
-    # the plans of each pair onto the CPU host that declares them ahead (DEFINE-PAIR-PLANS, src/isel/pair.lisp), one
-    # rule for every pair (cmake/pairplans.cmake): searched once per change of what they depend on, with the host's
-    # tiles file when the host declares one (DEFINE-HOST-TILES), and loaded right before src/isel/recplans.lisp,
-    # which keeps the recompiler's plans before the machine's own areas. kit_plans_<pair>: a pair's files
+    # All of the kit's build-time plans (host tiles, every pair onto the CPU host, kit grv back-end plans,
+    # and the Voodoo2 combiner table) run inside a single bulk ctil invocation sharing startup, loaded base
+    # files, workers, and GPU state (cmake/isplans.cmake -DBULK=..., cmake/pairplans.cmake).
     include(${PROJECT_SOURCE_DIR}/cmake/pairplans.cmake)
-    xspe_host_tiles(kit_tiles ${XSPE_HOST})
+    set(kit_bulk_base ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START})
+    set(kit_bulk_manifest_exact "")
+    set(kit_bulk_manifest_unsafe "")
+    set(kit_bulk_outs)
+    set(kit_bulk_deps)
+    xspe_host_tiles_bulk(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps kit_tiles ${XSPE_HOST})
     set(kit_pair_plans)
     foreach(pair ${xspe_isel_host_pairs})
-        xspe_pair_plans(kit_plans_${pair} ${pair} "${kit_tiles}")
+        xspe_pair_plans_bulk(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps kit_plans_${pair} ${pair})
         list(APPEND kit_pair_plans ${kit_plans_${pair}})
     endforeach()
     if(kit_pair_plans)
@@ -201,19 +205,13 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
         list(INSERT kit_lisp ${at} ${kit_pair_plans})
     endif()
-    # grv's plans on gen 9's EU (src/isel/grvrules.lisp, cmake/grvi915.lisp), proved once per change of what
-    # they depend on and loaded right after the back end that turns them into its switches
+    # grv's plans on gen 9's EU (src/isel/grvrules.lisp, cmake/grvi915.lisp)
     if(XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90)
         set(kit_grvplans ${XSPE_GEN_DIR}/grvi915pl.lisp)
-        set(kit_grvplans_in ${XSPE_CORE} ${XSPE_I915} ${XSPE_ISEL_CORE} ${XSPE_ISEL_I915} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-        add_custom_command(OUTPUT ${kit_grvplans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvplans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp -DOUT=${kit_grvplans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_grvplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            COMMENT "isel: grv's plans on gen 9's EU"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvplans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp"
+            LOAD ${XSPE_I915} ${XSPE_ISEL_CORE} ${XSPE_ISEL_I915} ${XSPE_ISEL_GRV}
+                 ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp at)
         if(at LESS 0)
             message(FATAL_ERROR "kit.cmake: no src/isel/grvi915.lisp in XSPE_LISP")
@@ -221,19 +219,14 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvplans})
     endif()
-    # grv's plans on AVX2's lanes (src/isel/x86lanes.lisp, cmake/grvx64.lisp), the same way, after grvx64.lisp
+    # grv's plans on AVX2's lanes (src/isel/x86lanes.lisp, cmake/grvx64.lisp), after grvx64.lisp
     if(XSPE_GRVX64)
         set(kit_grvx64plans ${XSPE_GEN_DIR}/grvx64pl.lisp)
-        set(kit_grvx64plans_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/x86lanes.lisp)
-        add_custom_command(OUTPUT ${kit_grvx64plans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvx64plans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvx64.lisp -DOUT=${kit_grvx64plans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_grvx64plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvx64.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            COMMENT "isel: grv's plans on AVX2's lanes"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvx64plans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvx64.lisp"
+            LOAD ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_GRV}
+                 ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
+                 ${PROJECT_SOURCE_DIR}/src/isel/x86lanes.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp at)
         if(at LESS 0)
             message(FATAL_ERROR "kit.cmake: no src/isel/grvx64.lisp in XSPE_LISP")
@@ -241,8 +234,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvx64plans})
     endif()
-    # grv's plans on the Adreno's ir3 (src/isel/grvrules.lisp, cmake/grvadreno.lisp), the same way, after grvadreno.lisp:
-    # searched with the model's own files (the kit's src/isa/adreno ones)
+    # grv's plans on the Adreno's ir3 (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "adreno")
         set(kit_grvadrenoplans ${XSPE_GEN_DIR}/grvadrenopl.lisp)
         set(kit_adreno_files)
@@ -251,18 +243,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
                 list(APPEND kit_adreno_files ${f})
             endif()
         endforeach()
-        set(kit_grvadrenoplans_in ${XSPE_CORE} ${kit_adreno_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-        # the GPU's draws native (DraVee, 09/12: "Tudo nativo, de preferencia pra GPU"): its plans under the unsafe float
-        # model whatever XSPE_FLOAT_MODEL is, so the SFU's approximate functions serve; the CPU keeps the build's
-        list(TRANSFORM kit_grvadrenoplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
-        add_custom_command(OUTPUT ${kit_grvadrenoplans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvadrenoplans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp -DOUT=${kit_grvadrenoplans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_grvadrenoplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            COMMENT "isel: grv's plans on the Adreno's ir3"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvadrenoplans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp"
+            RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
+            LOAD ${kit_adreno_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+                 ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV}
+                 ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp at)
         if(at LESS 0)
             message(FATAL_ERROR "kit.cmake: no src/isel/grvadreno.lisp in XSPE_LISP")
@@ -270,8 +256,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvadrenoplans})
     endif()
-    # grv's plans on RDNA (src/isel/grvrules.lisp, cmake/grvrdna.lisp), the same way, after grvrdna.lisp:
-    # searched with the model's own files (the kit's src/isa/rdna ones)
+    # grv's plans on RDNA (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "amdgpu")
         set(kit_grvrdnaplans ${XSPE_GEN_DIR}/grvrdnapl.lisp)
         set(kit_rdna_files)
@@ -280,16 +265,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
                 list(APPEND kit_rdna_files ${f})
             endif()
         endforeach()
-        set(kit_grvrdnaplans_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
-        list(TRANSFORM kit_grvrdnaplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
-        add_custom_command(OUTPUT ${kit_grvrdnaplans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvrdnaplans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp -DOUT=${kit_grvrdnaplans}
-                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_grvrdnaplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            COMMENT "isel: grv's plans on RDNA"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrdnaplans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp"
+            RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
+            LOAD ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE}
+                 ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
+                 ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp at)
         if(at LESS 0)
             message(FATAL_ERROR "kit.cmake: no src/isel/grvrdna.lisp in XSPE_LISP")
@@ -308,15 +289,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp at)
     if(at GREATER_EQUAL 0)
         set(kit_grvdxilplans ${XSPE_GEN_DIR}/grvdxilpl.lisp)
-        set(kit_grvdxilplans_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp)
-        add_custom_command(OUTPUT ${kit_grvdxilplans}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_grvdxilplans_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp -DOUT=${kit_grvdxilplans}
-                ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_grvdxilplans_in} ${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            COMMENT "isel: grv's plans on DXIL"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_grvdxilplans}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp"
+            LOAD ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
+                 ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp)
         math(EXPR at "${at} + 1")
         list(INSERT kit_lisp ${at} ${kit_grvdxilplans})
     endif()
@@ -416,21 +392,38 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             list(INSERT kit_lisp ${_gcm_at} ${XSPE_AESGCM_PLANS})
         endif()
     endif()
-    # the Voodoo2 combiner table (src/present/vdgfx.lisp), made once per change of what it
-    # depends on (cmake/vdgfxkeys.lisp) and loaded before vdgfx.lisp
+    # the Voodoo2 combiner table (src/present/vdgfx.lisp), queued in the same bulk ctil invocation
     list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/present/vdgfx.lisp at)
     if(at GREATER_EQUAL 0)
         set(kit_keys ${XSPE_GEN_DIR}/vdgfxkeys.lisp)
-        set(kit_keys_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_VOODOO} ${PROJECT_SOURCE_DIR}/src/present/vdgfx.lisp)
-        add_custom_command(OUTPUT ${kit_keys}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${kit_keys_in}"
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/vdgfxkeys.lisp -DOUT=${kit_keys}
-                ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${kit_keys_in} ${PROJECT_SOURCE_DIR}/cmake/vdgfxkeys.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-                ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
-            COMMENT "present: the Voodoo2 combiner table"
-            VERBATIM)
+        xspe_bulk_append_section(kit_bulk_manifest_exact kit_bulk_outs kit_bulk_deps "${kit_keys}"
+            SCRIPT "${PROJECT_SOURCE_DIR}/cmake/vdgfxkeys.lisp"
+            LOAD ${XSPE_VOODOO} ${PROJECT_SOURCE_DIR}/src/present/vdgfx.lisp)
         list(INSERT kit_lisp ${at} ${kit_keys})
+    endif()
+    # Emit the single bulk ctil invocation producing every kit plan file (tiles, pairs, grv*, vdgfxkeys)
+    if(kit_bulk_outs)
+        set(kit_bulk_manifest "${XSPE_GEN_DIR}/${XSPE_PREFIX}-plans.bulk")
+        set(_kit_bm "${kit_bulk_manifest_exact}${kit_bulk_manifest_unsafe}")
+        set(_kit_bm_prev "")
+        if(EXISTS "${kit_bulk_manifest}")
+            file(READ "${kit_bulk_manifest}" _kit_bm_prev)
+        endif()
+        if(NOT _kit_bm_prev STREQUAL "${_kit_bm}")
+            file(MAKE_DIRECTORY "${XSPE_GEN_DIR}")
+            file(WRITE "${kit_bulk_manifest}" "${_kit_bm}")
+        endif()
+        list(REMOVE_DUPLICATES kit_bulk_deps)
+        add_custom_command(OUTPUT ${kit_bulk_outs}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp}
+                "-DBASE=${kit_bulk_base}" -DBULK=${kit_bulk_manifest}
+                -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache}
+                -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${kit_bulk_base} ${kit_bulk_deps} ${xspe_ctil_rsp} ${kit_bulk_manifest}
+                ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            COMMENT "isel: bulk plans for ${XSPE_MACHINE_PATH} (${XSPE_HOST})"
+            JOB_POOL isel_plan
+            VERBATIM)
     endif()
     # the Voodoo's PCI and window (src/isa/voodoo/host.lisp): the dos resolute has them, on unix
     # the voodoo resolute
