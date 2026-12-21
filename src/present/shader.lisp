@@ -290,14 +290,3 @@
                     (vk-texture-channel code (- s (gfx-code component-swizzle r))))))
         (setq w (logior w (ash v (* 8 o))))))
     w))
-
-(defun present-vk-mem-hash (address bytes)
-  "content hash of BYTES of guest memory at ADDRESS: all bytes up to 64 KiB, else 256 bytes per 4 KiB"
-  (declare (type u32 address bytes))
-  (if (<= bytes #x10000)
-      (host-mem-hash address bytes)
-      (let ((h #xCBF29CE484222325))
-        (declare (type u64 h))
-        (loop for o of-type u32 from 0 below bytes by #x1000
-              do (setq h (present-mix h (host-mem-hash (wrap 32 (+ address o)) (min 256 (- bytes o))))))
-        (present-mix h bytes))))

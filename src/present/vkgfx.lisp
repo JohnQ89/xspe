@@ -289,7 +289,7 @@
          (pair-texture-ensure
            (,pc ,pv ,addr ,shape-key (+ (pr-frames ,pv) 1) ,img ,slot
             :check-once ,check-once :return-slot t :vkfmt ,vk :w ,wv :h ,hv :d ,dv :flags ,flags
-            :hash-form (present-vk-mem-hash (wrap 32 ,addr) ,hash-bytes)
+            :hash-form (present-texture-hash (wrap 32 ,addr) ,hash-bytes)
             ,@(when track-stats `(:on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))))
             :on-upload-hit ,up :on-upload-new ,up))))))
 
@@ -939,7 +939,7 @@
            (,pc ,pv ,av ,kv (+ (pr-frames ,pv) 1) ,image-var ,sl
             :return-slot t :vkfmt ,vk :w (gfx-ref ,gv texture ,uv width) :h (gfx-ref ,gv texture ,uv height)
             :layers (if ,cube 6 1) :levels (gfx-ref ,gv texture ,uv levels) :flags ,fl
-            :hash-form (let ((,h (present-vk-mem-hash ,av ,hb)))
+            :hash-form (let ((,h (present-texture-hash ,av ,hb)))
                          (declare (type u64 ,h))
                          (if (= ,ca 0) ,h (present-mix ,h (host-mem-hash ,ca ,clut-bytes))))
             :on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))
@@ -1336,27 +1336,13 @@
   (setf (vgx-tex-decoded ctx) (+ (vgx-tex-decoded ctx) 1))
   (present-vkgfx-texture-say-once ctx code 0 "; its blocks are decoded on the GPU"))
 
-(defmacro define-present-vkgfx-sampler-key ()
-  (let ((fields (remove-if-not (lambda (f) (string= (symbol-name (gff-group f)) "SAMPLER")) *gfx-fields*)))
-    `(defun present-vkgfx-sampler-key (g u)
-       (declare (type gfx g) (type u8 u))
-       (let ((h #xCBF29CE484222325))
-         (declare (type u64 h))
-         ,@(mapcar (lambda (f)
-                     (let ((form `(aref (,(gfx-sym 'gfx (gff-slot f)) g) u)))
-                       `(setq h (present-mix h ,(if (eq (gfx-lisp-type (gff-type f)) 'single-float)
-                                                    `(f32-bits ,form) form)))))
-                   fields)
-         h))))
-(define-present-vkgfx-sampler-key)
-
 (defun present-vkgfx-sampler-normalized (ctx p g u)
   "cached VkSampler for unit U forcing normalised coordinates while preserving G's unnormalized flag"
   (declare (type vkgfx ctx) (type present p) (type gfx g) (type u8 u))
   (let ((unnorm (gfx-ref g texture u unnormalized)))
     (declare (type u8 unnorm))
     (setf (gfx-ref g texture u unnormalized) 0)
-    (prog1 (pair-sampler-key (vgx-pc ctx) p g u (present-vkgfx-sampler-key g u))
+    (prog1 (pair-sampler-key (vgx-pc ctx) p g u (present-sampler-key g u))
       (setf (gfx-ref g texture u unnormalized) unnorm))))
 
 (defun present-vkgfx-dummy (ctx p kind)
@@ -1502,7 +1488,7 @@
            (,pc ,pv ,addr (present-vkgfx-texture-key ,gv ,uv) (+ (pr-frames ,pv) 1) ,img ,sl
             :return-slot t :vkfmt ,vk :w (gfx-ref ,gv texture ,uv width) :h (gfx-ref ,gv texture ,uv height)
             :d (gfx-ref ,gv texture ,uv depth) :layers ,faces :levels (gfx-ref ,gv texture ,uv levels) :flags ,flags
-            :hash-form (present-vk-mem-hash (wrap 32 ,addr) ,bytes)
+            :hash-form (present-texture-hash (wrap 32 ,addr) ,bytes)
             :on-hit (setf (pc-tex-hits ,pc) (+ (pc-tex-hits ,pc) 1))
             :on-upload-hit (progn (present-end-pass ,pv)
                                   (unless (= (,upload-fn ,pv ,gv ,uv ,usv (aref (pc-tex-image ,pc) ,sl)) 0)
