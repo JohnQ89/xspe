@@ -135,6 +135,8 @@ static void win_pixel_size(uint32_t i, uint32_t *w, uint32_t *h)
 #endif
 
 extern VkDevice CTIL_N(vk_device);    /* vulkan.c: extension commands are looked up through it */
+extern VkPipelineCache CTIL_N(vk_pipeline_cache);
+extern uint32_t CTIL_N(vk_pipeline_cache_used);
 extern void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 extern void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
 
@@ -162,6 +164,7 @@ struct target {
 #define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 #define QUERY_POOL_CAP 256 /* occlusion queries per frame-in-flight slot */
+#define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
    its submits, presents and waits one at a time: each takes this lock for the call alone. */
@@ -200,6 +203,9 @@ static struct {
 	VkInstance inst;
 	VkPhysicalDevice pd;
 	VkDevice dev;
+	VkPipelineCache pipe_cache;
+	uint64_t pipe_cache_key_lo, pipe_cache_key_hi, pipe_cache_init_hash;
+	size_t pipe_cache_init_size;
 	VkQueue queue;
 	uint32_t family;
 	VkCommandPool pool;
@@ -1193,6 +1199,147 @@ uint32_t CTIL_N(host_vk_on)(uint32_t key)
 	return 1;
 }
 
+static uint64_t pipe_cache_fnv1a(uint64_t h, const uint8_t *data, size_t n)
+{
+	size_t i;
+	for (i = 0; i < n; i++)
+		h = (h ^ (uint64_t)data[i]) * 0x100000001B3ull;
+	return h;
+}
+
+/* deterministic 128-bit blobcache key for this device's VkPipelineCache:
+   vendorID, deviceID, driverVersion, pipelineCacheUUID, and domain tag "vk-pipe-cache-v1" */
+static void pipe_cache_key(const VkPhysicalDeviceProperties *pp, uint64_t *lo, uint64_t *hi)
+{
+	static const char domain[] = "vk-pipe-cache-v1";
+	static const uint8_t tag_lo[4] = { 'l', 'o', 0, 1 };
+	static const uint8_t tag_hi[4] = { 'h', 'i', 0, 2 };
+	uint8_t buf[12 + VK_UUID_SIZE + (sizeof domain - 1u)];
+	uint32_t v = pp->vendorID, d = pp->deviceID, drv = pp->driverVersion;
+	buf[0] = (uint8_t)(v & 0xFFu);
+	buf[1] = (uint8_t)((v >> 8) & 0xFFu);
+	buf[2] = (uint8_t)((v >> 16) & 0xFFu);
+	buf[3] = (uint8_t)((v >> 24) & 0xFFu);
+	buf[4] = (uint8_t)(d & 0xFFu);
+	buf[5] = (uint8_t)((d >> 8) & 0xFFu);
+	buf[6] = (uint8_t)((d >> 16) & 0xFFu);
+	buf[7] = (uint8_t)((d >> 24) & 0xFFu);
+	buf[8] = (uint8_t)(drv & 0xFFu);
+	buf[9] = (uint8_t)((drv >> 8) & 0xFFu);
+	buf[10] = (uint8_t)((drv >> 16) & 0xFFu);
+	buf[11] = (uint8_t)((drv >> 24) & 0xFFu);
+	memcpy(buf + 12, pp->pipelineCacheUUID, VK_UUID_SIZE);
+	memcpy(buf + 12 + VK_UUID_SIZE, domain, sizeof domain - 1u);
+	*lo = pipe_cache_fnv1a(pipe_cache_fnv1a(0xCBF29CE484222325ull, tag_lo, sizeof tag_lo), buf, sizeof buf);
+	*hi = pipe_cache_fnv1a(pipe_cache_fnv1a(0x84222325CBF29CE4ull, tag_hi, sizeof tag_hi), buf, sizeof buf);
+}
+
+/* validate VkPipelineCacheHeaderVersionOne fields before handing a cached blob to the driver */
+static int pipe_cache_blob_matches(const uint8_t *data, size_t n, const VkPhysicalDeviceProperties *pp)
+{
+	uint32_t hdr_size, hdr_ver, vendor_id, device_id;
+	if (!data || n < 16u + VK_UUID_SIZE)
+		return 0;
+	memcpy(&hdr_size, data + 0, 4);
+	memcpy(&hdr_ver, data + 4, 4);
+	memcpy(&vendor_id, data + 8, 4);
+	memcpy(&device_id, data + 12, 4);
+	if (hdr_ver != (uint32_t)VK_PIPELINE_CACHE_HEADER_VERSION_ONE)
+		return 0;
+	if (hdr_size < 16u + VK_UUID_SIZE || (size_t)hdr_size > n)
+		return 0;
+	if (vendor_id != pp->vendorID || device_id != pp->deviceID)
+		return 0;
+	if (memcmp(data + 16, pp->pipelineCacheUUID, VK_UUID_SIZE) != 0)
+		return 0;
+	return 1;
+}
+
+/* open and seed P.pipe_cache from host_blobcache_get; fall back to an empty cache on miss or corrupt data */
+static void pipe_cache_open(void)
+{
+	VkPhysicalDeviceProperties pp;
+	VkPipelineCacheCreateInfo ci;
+	uint8_t *buf = NULL;
+	uint32_t cap = PIPE_CACHE_MAX_BYTES;
+	int32_t got = 0;
+	VkResult r;
+
+	P.pipe_cache = VK_NULL_HANDLE;
+	P.pipe_cache_init_size = 0;
+	P.pipe_cache_init_hash = 0;
+	CTIL_N(vk_pipeline_cache) = VK_NULL_HANDLE;
+	CTIL_N(vk_pipeline_cache_used) = 0;
+
+	vkGetPhysicalDeviceProperties(P.pd, &pp);
+	pipe_cache_key(&pp, &P.pipe_cache_key_lo, &P.pipe_cache_key_hi);
+
+	while (cap >= (2u << 20)) {
+		buf = (uint8_t *)malloc(cap);
+		if (buf)
+			break;
+		cap >>= 1;
+	}
+	if (buf) {
+		got = CTIL_N(host_blobcache_get)(P.pipe_cache_key_lo, P.pipe_cache_key_hi, buf, cap);
+		if (got <= 0 || !pipe_cache_blob_matches(buf, (size_t)got, &pp))
+			got = 0;
+	}
+
+	memset(&ci, 0, sizeof ci);
+	ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+	if (got > 0) {
+		ci.initialDataSize = (size_t)got;
+		ci.pInitialData = buf;
+	}
+	r = vkCreatePipelineCache(P.dev, &ci, NULL, &P.pipe_cache);
+	if (r != VK_SUCCESS && got > 0) {
+		got = 0;
+		ci.initialDataSize = 0;
+		ci.pInitialData = NULL;
+		P.pipe_cache = VK_NULL_HANDLE;
+		r = vkCreatePipelineCache(P.dev, &ci, NULL, &P.pipe_cache);
+	}
+	if (r == VK_SUCCESS) {
+		if (got > 0) {
+			P.pipe_cache_init_size = (size_t)got;
+			P.pipe_cache_init_hash = pipe_cache_fnv1a(0xCBF29CE484222325ull, buf, (size_t)got);
+		}
+		CTIL_N(vk_pipeline_cache) = P.pipe_cache;
+	} else {
+		P.pipe_cache = VK_NULL_HANDLE;
+	}
+	free(buf);
+}
+
+/* serialize P.pipe_cache back to host_blobcache_put if pipelines were created and the blob changed, then destroy it */
+static void pipe_cache_close(void)
+{
+	if (P.pipe_cache == VK_NULL_HANDLE)
+		return;
+	if (CTIL_N(vk_pipeline_cache_used)) {
+		size_t sz = 0;
+		if (vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, NULL) == VK_SUCCESS &&
+		    sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
+			uint8_t *buf = (uint8_t *)malloc(sz);
+			if (buf) {
+				VkResult r = vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, buf);
+				if (r == VK_SUCCESS && sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
+					uint64_t h = pipe_cache_fnv1a(0xCBF29CE484222325ull, buf, sz);
+					if (sz != P.pipe_cache_init_size || h != P.pipe_cache_init_hash)
+						CTIL_N(host_blobcache_put)(P.pipe_cache_key_lo, P.pipe_cache_key_hi,
+							buf, (uint32_t)sz);
+				}
+				free(buf);
+			}
+		}
+	}
+	vkDestroyPipelineCache(P.dev, P.pipe_cache, NULL);
+	P.pipe_cache = VK_NULL_HANDLE;
+	CTIL_N(vk_pipeline_cache) = VK_NULL_HANDLE;
+	CTIL_N(vk_pipeline_cache_used) = 0;
+}
+
 static int make_device(void)
 {
 	VkQueueFamilyProperties qf[16];
@@ -1492,6 +1639,7 @@ static int make_device(void)
 #endif
 	vkGetDeviceQueue(P.dev, P.family, 0, &P.queue);
 	CTIL_N(vk_device) = P.dev;
+	pipe_cache_open();
 	P.cmd_bind_vb2 = NULL;
 	if (!key_off("vkCmdBindVertexBuffers2")) {
 		P.cmd_bind_vb2 = (PFN_vkCmdBindVertexBuffers2)vkGetDeviceProcAddr(P.dev, "vkCmdBindVertexBuffers2");
@@ -2161,6 +2309,7 @@ void CTIL_N(host_vkp_close)(void)
 		}
 	}
 #endif
+	pipe_cache_close();
 	vkDestroyDevice(P.dev, NULL);
 	CTIL_N(vk_record_stop)();
 	CTIL_N(vk_device) = VK_NULL_HANDLE;
@@ -4732,12 +4881,14 @@ uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 	ci.stage.module = (VkShaderModule)(uintptr_t)module;
 	ci.stage.pName = "main";
 	ci.layout = P.raster_layout;
-	r = vkCreateComputePipelines(P.dev, VK_NULL_HANDLE, 1, &ci, NULL, &pipe);
+	r = vkCreateComputePipelines(P.dev, P.pipe_cache, 1, &ci, NULL, &pipe);
 	vkDestroyShaderModule(P.dev, ci.stage.module, NULL);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateComputePipelines", r);
 		return 0;
 	}
+	if (P.pipe_cache != VK_NULL_HANDLE)
+		CTIL_N(vk_pipeline_cache_used) = 1u;
 	P.raster_pipes[P.nraster_pipes++] = pipe;
 	return (uint64_t)(uintptr_t)pipe;
 }
@@ -5044,11 +5195,13 @@ uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module)
 	ci.stage.module = (VkShaderModule)(uintptr_t)module;
 	ci.stage.pName = "main";
 	ci.layout = P.comp_layout;
-	r = vkCreateComputePipelines(P.dev, VK_NULL_HANDLE, 1, &ci, NULL, &pipe);
+	r = vkCreateComputePipelines(P.dev, P.pipe_cache, 1, &ci, NULL, &pipe);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateComputePipelines", r);
 		return 0;
 	}
+	if (P.pipe_cache != VK_NULL_HANDLE)
+		CTIL_N(vk_pipeline_cache_used) = 1u;
 	return (uint64_t)(uintptr_t)pipe;
 }
 

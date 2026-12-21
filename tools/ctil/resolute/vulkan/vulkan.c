@@ -23,6 +23,9 @@
 
 /* the device extension commands are looked up through (present.c sets it) */
 VkDevice CTIL_N(vk_device);
+/* persistent pipeline cache owned by present.c (used when pipeline_cache == 0 on vk_device) */
+VkPipelineCache CTIL_N(vk_pipeline_cache);
+uint32_t CTIL_N(vk_pipeline_cache_used);
 /* optional retirement hooks registered by present.c while a frame is recording or in flight */
 void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
@@ -186,17 +189,24 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 int32_t CTIL_N(host_vk_create_graphics_pipelines)(uint64_t device, uint64_t pipeline_cache,
 	uint32_t create_info_count, uint64_t p_create_infos, uint64_t p_allocator, uint64_t p_pipelines)
 {
-	if (!device || create_info_count == 0 || !p_create_infos || !p_pipelines)
+	VkDevice dev = (VkDevice)(uintptr_t)device;
+	VkPipelineCache cache = (VkPipelineCache)(uintptr_t)pipeline_cache;
+	VkResult r;
+	if (!dev || create_info_count == 0 || !p_create_infos || !p_pipelines)
 		return (int32_t)VK_ERROR_INITIALIZATION_FAILED;
+	if (cache == VK_NULL_HANDLE && dev == CTIL_N(vk_device) && CTIL_N(vk_pipeline_cache) != VK_NULL_HANDLE)
+		cache = CTIL_N(vk_pipeline_cache);
 	if (!g_pipeline_record.on && !g_pipeline_record.inner)
-		return (int32_t)vkCreateGraphicsPipelines((VkDevice)(uintptr_t)device,
-			(VkPipelineCache)(uintptr_t)pipeline_cache, create_info_count,
+		r = vkCreateGraphicsPipelines(dev, cache, create_info_count,
 			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
 			(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
-	return (int32_t)vk_record_graphics_pipelines((VkDevice)(uintptr_t)device,
-		(VkPipelineCache)(uintptr_t)pipeline_cache, create_info_count,
-		(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
+	else
+		r = vk_record_graphics_pipelines(dev, cache, create_info_count,
+			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
+			(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
+	if (r == VK_SUCCESS && cache != VK_NULL_HANDLE && cache == CTIL_N(vk_pipeline_cache))
+		CTIL_N(vk_pipeline_cache_used) = 1u;
+	return (int32_t)r;
 }
 
 void CTIL_N(host_vk_cmd_clear_attachments)(uint64_t command_buffer, uint32_t attachment_count,

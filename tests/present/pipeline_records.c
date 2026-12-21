@@ -30,6 +30,16 @@ void CTIL_N(mem_copy_from)(void *dst, uint32_t ea, uint32_t bytes) { (void)dst; 
 void CTIL_N(mem_copy_to)(uint32_t ea, const void *src, uint32_t bytes) { (void)ea; (void)src; (void)bytes; }
 uint16_t CTIL_N(host_mem_read16)(uint32_t ea) { (void)ea; return 0; }
 uint32_t CTIL_N(host_mem_read32)(uint32_t ea) { (void)ea; return 0; }
+int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
+{
+	(void)key_lo; (void)key_hi; (void)dst; (void)cap;
+	return 0;
+}
+int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	(void)key_lo; (void)key_hi; (void)src; (void)len;
+	return 0;
+}
 
 #define CHECK(cond) do { \
 	if (!(cond)) { \
