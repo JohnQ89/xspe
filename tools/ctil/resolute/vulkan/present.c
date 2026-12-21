@@ -211,6 +211,7 @@ static struct {
 	VkCommandPool pool;
 	VkCommandBuffer cb[FRAMES_IN_FLIGHT];
 	VkFence fence[FRAMES_IN_FLIGHT];
+	VkFence one_shot_fence;
 	int recording, submitted[FRAMES_IN_FLIGHT];
 	uint32_t in_flight, slot, last_submit_slot;
 	uint32_t width, height, frames;
@@ -617,13 +618,130 @@ static VkImageAspectFlags aspects(uint32_t format)
 	return VK_IMAGE_ASPECT_DEPTH_BIT | (has_stencil(format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
 }
 
+static void layout_sync_src(VkImageLayout layout, uint32_t format,
+	VkPipelineStageFlags *stage, VkAccessFlags *access)
+{
+	switch (layout) {
+	case VK_IMAGE_LAYOUT_UNDEFINED:
+		*stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		*access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+		*access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = VK_ACCESS_TRANSFER_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+		*stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_GENERAL:
+		/* GENERAL is shared by compute storage, transfer, sampled reads, and local-read attachments */
+		*stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+			| VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_TRANSFER_WRITE_BIT;
+		if (is_depth(format)) {
+			*stage |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			*access |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		}
+		break;
+	default:
+		*stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+		*access = VK_ACCESS_MEMORY_WRITE_BIT;
+		break;
+	}
+}
+
+static void layout_sync_dst(VkImageLayout layout, uint32_t format,
+	VkPipelineStageFlags *stage, VkAccessFlags *access)
+{
+	switch (layout) {
+	case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		*access = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+		*access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+		*access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+		*access = VK_ACCESS_SHADER_READ_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = VK_ACCESS_TRANSFER_READ_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+		*stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = VK_ACCESS_TRANSFER_WRITE_BIT;
+		break;
+	case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+		*stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+		*access = 0;
+		break;
+	case VK_IMAGE_LAYOUT_GENERAL:
+		*stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+			| VK_PIPELINE_STAGE_TRANSFER_BIT;
+		*access = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+			| VK_ACCESS_INPUT_ATTACHMENT_READ_BIT
+			| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		if (is_depth(format)) {
+			*stage |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+			*access |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+				| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		}
+		break;
+	default:
+		*stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+		*access = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+		break;
+	}
+}
+
 static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageLayout from, VkImageLayout to)
 {
 	VkImageMemoryBarrier b;
+	VkPipelineStageFlags src_stage, dst_stage;
 	memset(&b, 0, sizeof b);
 	b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-	b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-	b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+	layout_sync_src(from, format, &src_stage, &b.srcAccessMask);
+	layout_sync_dst(to, format, &dst_stage, &b.dstAccessMask);
 	b.oldLayout = from;
 	b.newLayout = to;
 	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -632,9 +750,30 @@ static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageL
 	b.subresourceRange.aspectMask = aspects(format);
 	b.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
 	b.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
-	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
-		NULL, 0, NULL, 1, &b);
+	vkCmdPipelineBarrier(cb, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
+
+#ifdef PRESENT_WINDOW
+/* direct present: the acquire semaphore wait is at TRANSFER_BIT, so chain UNDEFINED -> TRANSFER_DST on TRANSFER_BIT */
+static void barrier_swapchain_acquire(VkCommandBuffer cb, VkImage image, uint32_t format)
+{
+	VkImageMemoryBarrier b;
+	memset(&b, 0, sizeof b);
+	b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+	b.srcAccessMask = 0;
+	b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.image = image;
+	b.subresourceRange.aspectMask = aspects(format);
+	b.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
+	b.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
+		1, &b);
+}
+#endif
 
 static int make_layered_image(struct target *t, uint32_t width, uint32_t height, uint32_t format,
 	uint32_t layers, VkImageUsageFlags usage)
@@ -860,15 +999,21 @@ static VkCommandBuffer one_shot_begin(void)
 static void one_shot_end(VkCommandBuffer cb)
 {
 	VkSubmitInfo si;
+	VkResult r;
 	vkEndCommandBuffer(cb);
 	memset(&si, 0, sizeof si);
 	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	si.commandBufferCount = 1;
 	si.pCommandBuffers = &cb;
 	pthread_mutex_lock(&queue_lock);
-	vkQueueSubmit(P.queue, 1, &si, VK_NULL_HANDLE);
-	vkQueueWaitIdle(P.queue);
+	r = vkQueueSubmit(P.queue, 1, &si, P.one_shot_fence);
 	pthread_mutex_unlock(&queue_lock);
+	if (r == VK_SUCCESS) {
+		vkWaitForFences(P.dev, 1, &P.one_shot_fence, VK_TRUE, UINT64_MAX);
+		vkResetFences(P.dev, 1, &P.one_shot_fence);
+	} else {
+		fail("vkQueueSubmit (one_shot)", r);
+	}
 	vkFreeCommandBuffers(P.dev, P.pool, 1, &cb);
 }
 
@@ -2139,6 +2284,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
 				P.q_dirty[s] = 1;
 		}
+		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
 	}
 	if (make_upload())
 		return -1;
@@ -2179,7 +2325,6 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	} else
 #endif
 	{
-		VkCommandBuffer cb;
 		if (make_image(&P.out, width, height, VK_FORMAT_R8G8B8A8_UNORM,
 			    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
 			return -1;
@@ -2187,13 +2332,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			    &P.read_mem, &P.read_ptr))
 			return -1;
 		memset(P.read_ptr, 0, (size_t)width * height * 4);
-		cb = one_shot_begin();
-		if (!cb)
-			return -1;
-		barrier(cb, P.out.image, P.out.format, VK_IMAGE_LAYOUT_UNDEFINED,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		one_shot_end(cb);
-		P.out.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		P.out.layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		P.frame_dump = CTIL_N(setting)("PRESENT_DUMP") != NULL ? 1u : 0u;
 	}
 	P.open = 1;
@@ -2279,6 +2418,8 @@ void CTIL_N(host_vkp_close)(void)
 		if (P.fence[i])
 			vkDestroyFence(P.dev, P.fence[i], NULL);
 	}
+	if (P.one_shot_fence)
+		vkDestroyFence(P.dev, P.one_shot_fence, NULL);
 	vkDestroyCommandPool(P.dev, P.pool, NULL);
 #ifdef PRESENT_WINDOW
 	if (P.window) {
@@ -2479,7 +2620,7 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 		range.aspectMask = aspects(format);
 		range.levelCount = 1;
 		range.layerCount = layers;
-		cb = P.recording ? P.cb[P.slot] : one_shot_begin();
+		cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
 		if (!cb) {
 			destroy_image(t);
 			return 0;
@@ -2496,8 +2637,6 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 			vkCmdClearColorImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
 		}
 		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment_layout(format));
-		if (!P.recording)
-			one_shot_end(cb);
 	}
 	t->layout = attachment_layout(format);
 	t->levels = t->extent = 1;
@@ -2800,12 +2939,25 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 			P.q_dirty[s] = 0;
 		}
 	}
-	memset(&mb, 0, sizeof mb);
-	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-	mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-	vkCmdPipelineBarrier(P.cb[s], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
-		VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	{
+		VkPipelineStageFlags src_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+			| VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+			| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+			| VK_PIPELINE_STAGE_TRANSFER_BIT;
+		VkPipelineStageFlags dst_stage = src_stage | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+		memset(&mb, 0, sizeof mb);
+		mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		mb.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+			| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+			| VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+		vkCmdPipelineBarrier(P.cb[s], src_stage, dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
+	}
 	P.recording = 1;
 	return (uint64_t)(uintptr_t)P.cb[s];
 }
@@ -2813,14 +2965,25 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 void CTIL_N(host_vkp_pass_barrier)(void)
 {
 	VkMemoryBarrier mb;
+	VkPipelineStageFlags src_stage, dst_stage;
 	if (!P.recording)
 		return;
+	src_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+		| VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+		| VK_PIPELINE_STAGE_TRANSFER_BIT;
+	dst_stage = src_stage | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-	mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
-		&mb, 0, NULL, 0, NULL);
+	mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+		| VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], src_stage, dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 
 void CTIL_N(host_vkp_pass_barrier_domains)(uint32_t domains)
@@ -2913,10 +3076,12 @@ static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, uint32_t d
 			transfer_barrier(cb);
 		}
 	}
-	barrier(cb, src->image, src->format, src->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+		barrier(cb, src->image, src->format, src->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 	blit_rect(cb, src, dst, 0, 0, (int32_t)src->width, (int32_t)src->height, (int32_t)x, (int32_t)y, (int32_t)w,
 		  (int32_t)h, VK_FILTER_LINEAR);
-	barrier(cb, src->image, src->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, src->layout);
+	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+		barrier(cb, src->image, src->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, src->layout);
 }
 
 /* the windows' shows (a build with a window: PRESENT_WINDOW) */
@@ -2963,7 +3128,8 @@ static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkI
 	}
 	clear_black(cb, dst);
 	transfer_barrier(cb);
-	barrier(cb, src->image, src->format, src->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+		barrier(cb, src->image, src->format, src->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 	for (k = k0; k < k1; k++) {
 		const struct ctil_win_rect *r = &CTIL_N(win_screens)[k];
 		uint32_t ox = (dw - tw) / 2, oy = (dh - th) / 2;
@@ -2972,7 +3138,8 @@ static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkI
 			  (int32_t)(ox + (uint64_t)at[k].x * tw / lw), (int32_t)(oy + (uint64_t)at[k].y * th / lh),
 			  (int32_t)((uint64_t)at[k].w * tw / lw), (int32_t)((uint64_t)at[k].h * th / lh), filter);
 	}
-	barrier(cb, src->image, src->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, src->layout);
+	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+		barrier(cb, src->image, src->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, src->layout);
 }
 #endif
 
@@ -3598,7 +3765,7 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 			P.skipped++;
 			continue;
 		}
-		barrier(cb, sw->images[i], sw->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		barrier_swapchain_acquire(cb, sw->images[i], sw->format);
 		show_into(cb, src, w, sw->images[i], sw->extent.width, sw->extent.height);
 		barrier(cb, sw->images[i], sw->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 		waits[n] = sw->acquired_sem[s];
@@ -3705,6 +3872,10 @@ static void materialize_headless_readback(void)
 	cb = one_shot_begin();
 	if (!cb)
 		return;
+	if (P.out.layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+		barrier(cb, P.out.image, P.out.format, P.out.layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		P.out.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	}
 	if (src)
 		blit(cb, src, P.out.image, P.width, P.height);
 	else
@@ -3801,6 +3972,11 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 		{
 			if (P.frame_dump) {
 				VkBufferImageCopy c;
+				if (P.out.layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+					barrier(cb, P.out.image, P.out.format, P.out.layout,
+						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+					P.out.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+				}
 				if (src)
 					blit(cb, src, P.out.image, P.width, P.height);
 				else
@@ -4282,8 +4458,10 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	c.imageExtent.height = height;
 	c.imageExtent.depth = 1;
 	vkCmdCopyImageToBuffer(P.cb[P.slot], t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.wb_buf, 1, &c);
-	barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
-	t->layout = was;
+	if (was != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && was != VK_IMAGE_LAYOUT_UNDEFINED) {
+		barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
+		t->layout = was;
+	}
 	return 0;
 }
 
@@ -5079,17 +5257,8 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
 		return 0;
 	}
 	t->layers = t->levels = t->extent = 1;
-	if (P.recording) {
-		barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-	} else {
-		VkCommandBuffer cb = one_shot_begin();
-		if (!cb) {
-			destroy_image(t);
-			return 0;
-		}
-		barrier(cb, t->image, t->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-		one_shot_end(cb);
-	}
+	CTIL_N(host_vkp_frame_begin)();
+	barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
 	t->layout = VK_IMAGE_LAYOUT_GENERAL;
 	memset(&ii, 0, sizeof ii);
 	ii.imageView = t->view;
@@ -5248,9 +5417,18 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+	mb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
+		| VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
 	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+		VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+		| VK_PIPELINE_STAGE_HOST_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
 }
 
 /* BYTES of the upload buffer at OFFSET into guest memory at EA (after host_vkp_wait); nothing when it is device memory
