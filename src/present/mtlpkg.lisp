@@ -38,18 +38,10 @@
     ;; pictures a machine makes itself (mtlframe.lisp)
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-shot
-    ;; a rasterizer's primitives (raster.lisp, sxspr.lisp and the host rasterisers)
-    #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
-    #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster*
-    #:present-raster-put16 #:present-raster-put32 #:present-raster-put-words
-    #:present-raster-put-span #:present-raster-put-span64 #:present-raster-get
-    #:present-raster-want-x #:present-raster-want-y
-    #:present-raster-want-w #:present-raster-want-h
-    #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline
-    #:present-raster-module-failed #:present-raster-block #:present-raster-block-data
-    #:present-raster-data-word #:present-raster-dispatch #:present-raster-output
-    #:present-raster-hash-rgb #:present-raster-hash-later #:present-raster-hashes
-    #:present-raster-hash-take #:present-raster-hashes-settle
+    ;; rasterizer stubs (until backend-neutral rasterizer lands in #183)
+    #:present-raster-open #:present-raster-draw #:present-raster-upload-begin #:present-raster-upload
+    #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get
+    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
     ;; the compute bridge (mtlhosts.lisp, present.m)
     #:host-mtlp-compute-pipeline #:host-mtlp-argument-table #:host-mtlp-compute-begin
     #:host-mtlp-compute-texture #:host-mtlp-compute-sampler #:host-mtlp-compute-address #:host-mtlp-compute-dispatch
