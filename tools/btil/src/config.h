@@ -34,7 +34,7 @@
 #define CTIL_MAX_FRAME_SLOTS (1u << 21)
 #endif
 #ifndef CTIL_MAX_SYMBOLS
-#define CTIL_MAX_SYMBOLS (1u << 20)
+#define CTIL_MAX_SYMBOLS (1u << 21)
 #endif
 #ifndef CTIL_MAX_BIGNUMS
 #define CTIL_MAX_BIGNUMS (1u << 21)
