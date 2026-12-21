@@ -82,6 +82,21 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
    Remaining: device runs of full kits (rooted headless via `adb push`/`adb shell`, and APK runs with the raw
    Adreno presenter: [#574](https://github.com/scarletnx/xspe/issues/574), [#1022](https://github.com/scarletnx/xspe/issues/1022)).
 
+## PS3 as a host
+
+[docs/ps3-host.md](../ps3-host.md).
+
+1. **Phase 1 (LV2 platform resolute + big-endian audit + SW bring-up):** add `cmake/lv2plat.cmake` (auto
+   `XSPE_HOST=ppc`, freestanding Clang + `ld.lld`, zero mandatory PSL1GHT), `tools/ctil/resolute/lv2/` (direct
+   `sc` LV2 syscalls reusing `src/sys/ps3/lv2/`, RSX framebuffer, pad, audio, filesystem), and audit
+   `tools/ctil/resolute/common/ctilrt.h` for `ppc64be` host endianness; bring up interpreted `ps1`/`gba` kits
+   with `XSPE_GPU=sw`.
+2. **Phase 2 (declarative PPC64 host, JIT & `xcc`/`cbcaot_ppc64`):** enable `XSPE_CPU_HOST_REC_FAMILY_ppc ppc`
+   in `src/isa/ppc/cpuhost.cmake`, add `:ppc64` to `src/rec/regmap.lisp`, implement `src/rec/emitppc.lisp` and
+   `src/rec/genppc.lisp` (derived from `src/isa/ppc`), add `cbcaot_ppc64` + `xcc` PPC64 target to retire the
+   Clang bootstrap dependency, and verify against `qemu-ppc64`.
+3. **Phase 3 (raw RSX presenter & SPU offload):** `src/present/rsx*.lisp` (`XSPE_GPU=rsx`) and SPU worker offload.
+
 ## a32 host
 
 Branch `a32host` (worktree ~/lisp-ps3-a32host, scratch ~/.cache/a32host, build ~/.cache/a32host/build:

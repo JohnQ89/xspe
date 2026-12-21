@@ -4,122 +4,89 @@
 
 ## Index
 
-* [Phase 0: Green `main` Gate and Wrap-Up](#phase-0-green-main-gate-and-wrap-up)
-* [Phase 1: Core Goals 1, 2, and 3 (Non-Overlapping Ownership)](#phase-1-core-goals-1-2-and-3-non-overlapping-ownership)
-  * [Track 2 Item: A64 → x86-64 Coverage of the Automatic Pair](#track-2-item-a64--x86-64-coverage-of-the-automatic-pair)
-  * [Shared Track 1 / Track 2 Item: Same Host and Guest, Host with Newer Extensions](#shared-track-1--track-2-item-same-host-and-guest-host-with-newer-extensions)
-* [Phase 1.5: Dynamic Multi-Silicon `ctil` Dispatch and SAT/Kernel Offload (`phase-1.5`)](#phase-15-dynamic-multi-silicon-ctil-dispatch-and-satkernel-offload-phase-15)
-  * [Phase 1.5 Non-Overlapping Ownership](#phase-15-non-overlapping-ownership)
-  * [Phase 1.5 Staged Parallel PR Breakdown](#phase-15-staged-parallel-pr-breakdown)
+* [Completed Foundation (Archived)](#completed-foundation-archived)
+* [Phase 3: Zero-Glue Automation, Self-Contained `xcc`+`cbcaot` & Multi-Host Bring-Up](#phase-3-zero-glue-automation-self-contained-xcccbcaot--multi-host-bring-up)
+  * [Track Ownership and Non-Overlapping Paths](#track-ownership-and-non-overlapping-paths)
+  * [Track A (`track-a`): Declarative Memory Buses (`defbusmap`) & Inline Windows](#track-a-track-a-declarative-memory-buses-defbusmap--inline-windows)
+  * [Track B (`track-b`): Host-Neutral Recompiler, Missing CPU Hosts (`ppc`, `a32`) & Self-Contained `xcc`+`cbcaot`](#track-b-track-b-host-neutral-recompiler-missing-cpu-hosts-ppc-a32--self-contained-xcccbcaot)
+  * [Track C (`track-c`): Declarative Raw-GPU 3D, Derived Texture Transcoders & Derived Media/Input](#track-c-track-c-declarative-raw-gpu-3d-derived-texture-transcoders--derived-mediainput)
+  * [Track D (`track-d`): Declarative OS Resolutes & New Host Platforms (`lv2`, `web`, `macos`)](#track-d-track-d-declarative-os-resolutes--new-host-platforms-lv2-web-macos)
 * [Phase 2: Console Semantics and Amberlith Verification (`phase-2`)](#phase-2-console-semantics-and-amberlith-verification-phase-2)
 * [Shared Coordination Rules](#shared-coordination-rules)
 
-Back to [docs/todo.md](todo.md). Tracking issue: [#2098](https://github.com/scarletnx/xspe/issues/2098).
+Back to [docs/todo.md](todo.md). Tracking issue: [#3385](https://github.com/scarletnx/xspe/issues/3385). Archived Phases 0–1.5 log: [docs/handoffs/plan-phases-0-2.md](handoffs/plan-phases-0-2.md) ([#2098](https://github.com/scarletnx/xspe/issues/2098)).
 
-Every agent (`Aogo`, `Phee`, `GidoNeon`, `Qwen`) fetches `main` before starting work. Keep this table current as items move so no two tracks edit the same files concurrently.
+Every agent (`Gena`, `Aogo`, `Phee`, `GidoNeon`) fetches `origin/main` before starting work. Keep the track table and step checklists current as items land so no two tracks edit the same files concurrently.
 
-## Phase 0: Green `main` Gate and Wrap-Up
+## Completed Foundation (Archived)
 
-Phase 0 is complete (`#2266`, `#2300` restoring `nx` machine lowering, `#2305`, and `#2342` merged). Phase 1 has Track 1 and Track 3 done; **Track 2** is the remaining active Phase 1 gate before Phase 2.
+Phases 0, 1, and 1.5 are complete on `main` and archived in [docs/handoffs/plan-phases-0-2.md](handoffs/plan-phases-0-2.md):
 
-| Owner | Scope | Active / Parked PRs | Status |
-|---|---|---|---|
-| Aogo | Phase 0 complete (`#2085`–`#2087`, `#2300`, `#2305`, `#2342` merged) | None | Complete |
-| GidoNeon | Phase 0 sweep complete (`#2090`, `#2092`–`#2094`, `#2266`, `#2274` merged; `#2095` closed) | None | Complete |
-| Phee | Phase 0 wrap complete (`#2009`, `#2019`, `#2020` closed; `#2291`, `2ffa2ce8b` merged; `#2238` replaced by `#2347`) | None | Complete |
-| Qwen 4 | Zero edits to `src/core/`, `src/isel/`, `src/rec/`; standalone ISAs and Phase 2 Horizon/NVN work only when requested | None (`#2280`, `#2283`, `#2284`, `#2286`, `#2289`, `#2301`, `#2341`, `#2349`, `#2355`, `#2356` merged) | Standby / Phase 2 |
+- All 7 legacy CI allowlists (`LEGACY_PAIRING_FILES`, `LEGACY_HOST_EMITTING_FILES`, `REC_LEGACY_HOST_LAYERS`, `LEGACY_GPU_PAIR_FILES`, `LEGACY_BACKEND_FILES`, `LEGACY_CMAKE_BRANCHES`, `LEGACY_FRAME_LOOP_FILES`) and `tools/ci/getenv-left.txt` are permanently locked at **0**.
+- All bespoke CPU and GPU shader hand pairs are retired; A64 → x86-64 automatic pair stands at **830/835** proved instructions (100% of non-trap computational instructions).
+- Phase 1.5 dynamic multi-silicon `ctil` dispatch (`core:grv`, `grvpeep`, 5-target `kernplan`, runtime `passplan`, `core:stream-exec`, `core:concplan`, VRAM residency & cover-batch offload) is merged and active on `main`.
+- All Phase 1.5 invariants remain binding: bidirectional `src/isa/`, architecture-neutral `src/core/`, `src/isel/` net growth ≤ 0, thin-only ceilings locked in `tools/ci/check-placement.py`, zero new `getenv` reads, and byte-identical output across any backend/worker count.
 
-## Phase 1: Core Goals 1, 2, and 3 (Non-Overlapping Ownership)
+## Phase 3: Zero-Glue Automation, Self-Contained `xcc`+`cbcaot` & Multi-Host Bring-Up
 
-| Track | Label | Owner | Owned Paths | Focus | Active PRs | Status |
-|---|---|---|---|---|---|---|
-| Track 1 — Macro Solver Passes | `track-1` | Aogo | `src/core/rtti.lisp`, `src/core/sigmatch.lisp`, `src/core/passplan.lisp`, `src/core/abi.lisp`, `src/core/call.lisp`, `src/core/callplan.lisp`, `src/rec/aot.lisp`, `src/rec/devirt.lisp`, `src/rec/explore.lisp`, `src/isel/fnprove.lisp`, new proved macro rewrites in `src/isel/egcore.lisp`, `src/isel/egraph.lisp`, `src/isel/feg*.lisp`, `src/isel/fusecore.lisp` | RTTI, pattern analysis, ABI/calling conventions, C/C++ reconstruction, proved macro rewrites (item 3, `:via :match` on a second platform, moves to Phase 2 by its own spec) | None (`#2302`, `#2307`, `#2311`, `#2313`, `#2314`, `#2330`, `#2346` merged) | Done |
-| Track 2 — Microarch Tiling & Solver | `track-2` | Phee (overall list; split across Phee + Aogo + GidoNeon) | `src/isel/{cover,simp,unify,rewrite,match,tile,port,host,x86*,a64*,pair,autopair,mcacore,holecore,stokecore,prove}.lisp`, `src/isa/*/cost.lisp`, `tools/ctil/`, `tools/isameas/`, `src/rec/{regmap,spillsat,place,vec,emit*,gen*,vu,ppc,spu,mips,a32,a64,n64,ps1,ps2,psp,md}.lisp` | Dynamic vectors (`2a`/`2a'`), A64 → x86-64 auto-pair coverage (**830/835**, `99.4%` overall / `100.0%` computational, 2,016 variants, 0 trivial-only, 2 partial `:f16` sub-variants, 5 `(:EFFECT RAISE)` traps), GF(2), restartable `ctil` searches, zero-file `a64a64` auto pair (`#2768`), all 7 legacy CI allowlists (`LEGACY_PAIRING_FILES`, `LEGACY_HOST_EMITTING_FILES`, `REC_LEGACY_HOST_LAYERS`, `LEGACY_GPU_PAIR_FILES`, `LEGACY_BACKEND_FILES`, `LEGACY_CMAKE_BRANCHES`, `LEGACY_FRAME_LOOP_FILES`) + `getenv-left.txt` permanently locked at **0** (`#2481`/`f8a5275a6` `ppca64`, `#2586`/`1418034b1` `spua64`, `#2739`/`d443e7e7a` `vux86`, `#2781`/`75ee77c5a` `spvxl`+`spvxlf` closing `#2578`, `rdpvd` `7f929c820`, `veca64` `f5f770910`), Shared Item 18 (`core2 -> znver5`: vector 125/125 & 0 dearer; scalar 84 dearer), `src/rec/emit*.lisp` & `gen*.lisp` generalization (`#2579`) | None (`#2481`, `#2586`, `#2733`, `#2739`, `#2768`, `#2781`, `16808fc42` merged) | Active (remaining Phase 1 gate before Phase 2) |
-| Track 3 — Abstract GFX/Audio/Input & Path Solver | `track-3` | GidoNeon | `src/core/gfx/`, `src/core/audio/`, `src/core/texfmt.lisp`, `src/core/shade.lisp`, `src/isel/{mxgfx,grv*,host-gpu,hostisa}.lisp`, thinning/retiring `src/isel/{mxdx12,dxil*,vkdx12}.lisp` and `src/present/`, `src/hostisa/{input,gpu,window,wait}/` | Derive host graphics/audio/input/wait paths by latency/cost (verified on Windows + RTX 4090; leave native RDNA/Adreno paths alone while Gena is offline); Win32 `framewait`/DXGI wiring and `present_texbc_native` ([gpu.md](todo/gpu.md#dynamic-builds)) landed | None (`#2268`, `#2272`, `#2273`, `#2294`, `#2296`, `#2299`, `#2312`, `#2316`, `#2324`, `#2331` merged) | Done |
+Four areas in the tree still rely on hand-written glue instead of declarative derivation. Phase 3 splits them into **four file-disjoint tracks** (`track-a` through `track-d`) so contributors can work in parallel with zero merge conflicts.
 
-### Track 2 Item: A64 → x86-64 Coverage of the Automatic Pair
+### Track Ownership and Non-Overlapping Paths
 
-The automatic A64 → x86-64 pair (`isel_a64x86auto_0..15`, resharded from 4 to 16 pure-function shards in `#2322`) stands at **830 of 835** proved A64 instructions (**99.4%** overall / **100.0%** of non-trap computational instructions, **2,016** variants; **0** trivial-only, **2** partial `:f16` sub-variants, **5** expected `(:EFFECT RAISE)` trap refusals) on `main` (up from 759 via `16808fc42` and earlier Track 2 commits `0f55e77c5`, `7920424cc`, `#2733`/`d1937c9a0`, `9084860fd`, and `5ffbae61d`). No hand-written CPU or GPU pair remains anywhere in `src/isel/` or `src/rec/`. Zero-file `a64 -> a64` auto pair (`#2768`/`776abf2f3`, `703a1a3ed`: 37/37 proved, 0 refuted) also landed. Dynamic vector register placement ([rec.md](rec.md#vector-registers-from-the-alias-facts)) landed step `2(a)` (`#2295`) and `2(a')` (EVEX.512 `zmmh` lane forms, `#2327`), with `2(b)` (GidoNeon) and `2(c)` (Phee, after `2(b)`) next.
-
-Status of the Row 1–4 A64 → x86-64 categories:
-
-| # | Category | Landed on `main` | Remaining gaps | Owner | Active PRs |
+| Track | Label | Primary Owner | Owned Paths | Active PRs | Status |
 |---|---|---|---|---|---|
-| 1 | Floating point: lane maps (FPSR written with a free lane variable, dead branch in `vmap`), class predicates (`fnan-p`, `finf-p`, `fquiet`), saturating `fcvt-to-int`, `fmin`/`fmax`, `:rna`, estimates, narrowing/widening `fcvt` | `#2339`, `#2340`, `#2334`, `7920424cc`, `#2733`/`d1937c9a0`, `16808fc42` (`fabd`, `:rna` round/cvt, `fmulx`/`frecps`/`frsqrts`, `frecpe`/`frsqrte`, `fcvt`/`fcvtl`/`fcvtn`/`fcvtxn` `:f32`/`:f64` + exact `:tiny :before` underflow) | 0 refused; 2 partial `sz=0` `:f16` FPSR sub-variants (`fcvtl-advsimd`, `fcvtn-advsimd`: requires cross-width F16C tile exposure and `:f16` vector flag lowering) | Phee | — |
-| 2 | Small fields as a lane index or loop bound (`Q`, `H:L:M`, `imm4`/`imm5`, `rpt`/`selem`), N ordered stores, SHA | `#2351`, `9084860fd`, `16808fc42` (`sha1{c,m,p}`, `sha256h`, `sha256h2` modular multi-addend binarization) | 0 (done) | Aogo | — |
-| 3 | Saturating integer SIMD + FPSR.QC; exclusive monitor; vector shifts/narrowing/64-bit SIMD | `#2317`, `#2350`, `#2353`, `0f55e77c5`, `5ffbae61d` | 0 (done) | — | — |
-| 4 | Shift by a register, prover limits, bitfields/logical imms, crypto/CRC, GF(2), byte lookups, others | `#2332`/`#2335`, `#2333`, `#2338`, `#2352`, `#2323`, `#2278`, `16808fc42` (`tbl`/`tbx` 16-byte chunked lookups, `aese`/`aesd`/`aesmc` non-AES-NI fallback, `urecpe`/`ursqrte` constant table lowering) | 5 expected `(:EFFECT RAISE)` traps (`brk`, `hlt`, `svc`, `sysl`, `udf-perm-undef`) | Aogo | — (`#2278` merged) |
+| Track A — Declarative Memory Buses (`defbusmap`) | `track-a` | Open / Gena | `src/core/bus.lisp`, `src/core/mem.lisp`, bus/mem files in `src/sys/{ps1,ps2,psp,n64,gba,nds,gc,md}/`, `src/isel/guest-mips.lisp` (bus-window symexec), bus tests in `tests/core/` | None | Open |
+| Track B — Host-Neutral Recompiler, CPU Hosts (`ppc`, `a32`) & `xcc`+`cbcaot` | `track-b` | Phee + Gena | `src/rec/`, `cmake/recpairs.cmake`, `src/isa/{ppc,a32}/cpuhost.cmake`, `src/isa/a32/{cost.lisp,enc.lisp,model/}`, `src/isel/{a32.lisp,guest-a32.lisp}`, `tools/cbcaot/`, `tools/xcc/`, `tests/rec/`, `tests/xcc/` | None | Active |
+| Track C — Raw-GPU 3D, Derived Transcoders & Media/Input | `track-c` | GidoNeon + Gena | `src/present/`, `src/core/gfx/`, `src/core/codec/`, `src/core/texfmt.lisp`, `src/core/media/`, `src/hostisa/{gpu,media,input}/`, `src/isel/grv*.lisp`, `src/sys/nx/files.cmake` (3D wiring), `tests/present/`, `tests/media/` | None | Open |
+| Track D — Declarative OS Resolutes & New Host Platforms (`lv2`, `web`, `macos`) | `track-d` | Aogo | `tools/ctil/resolute/`, `tools/btil/` (resolute table emitter), `cmake/*plat.cmake`, `cmake/switch.cmake`, `cmake/hostrow.cmake`, `cmake/kit.cmake`, `src/files.cmake` (platform rows & auto `XSPE_HOST`), `tests/dos/`, `tests/hostisa/` | None (`#3379` plan/docs) | Active |
 
-#### Track 2 Non-Overlapping Split
+### Track A (`track-a`): Declarative Memory Buses (`defbusmap`) & Inline Windows
 
-| Owner | Assigned Scope | Active / In-Flight PRs |
-|---|---|---|
-| Aogo | `src/rec/emit*.lisp` & `gen*.lisp` generalization (`#2579`, all CPU hand pairs & legacy rec glue retired); `#2479` auto-pair optimization backlog; Shared Item 18 macro/e-graph side (`src/isel/fnprove.lisp`, `src/isel/egcore.lisp`) | — (all CPU pairs, `vux86`/`ppca64`/`spua64`, and Row 2/4 computational gaps merged) |
-| Phee | Overall Track 2 list ownership; optional `:f16` `sz=0` cross-width F16C tile/flag sub-variants (`fcvtl-advsimd`, `fcvtn-advsimd`); Vector registers `2(c)` (`rec` placement, after `2(b)`) | — (`#2347`/`#2739`/`16808fc42` merged) |
-| GidoNeon | Vector registers `2(b)` (pair/quad packing preference on AVX-512); semantic register-symbol cost cases (`cost-sem-static-p` in `src/core/cost.lisp`, `regs-names` in `src/core/regs.lisp` — landed in `6b4dbf152`); Shared Item 18 tiling/cost-report side (`core2 -> znver5`: `isel_core2_znver5` landed `#2713`/`#2724`, vector 125/125 & 0 dearer, scalar 84 dearer remaining); shared verification runs | — (plus `#2216` draft A64 host parity) |
+Today only `adsp` (`src/sys/adsp/dev.lisp`) uses `defbusmap` ([docs/bus.md](bus.md), [docs/todo/isel.md#the-bus](todo/isel.md#the-bus)). Other machines hand-write their buses and pay a function call on every guest memory access instead of receiving automatic inline fast-path windows.
 
-### Shared Track 1 / Track 2 Item: Same Host and Guest, Host with Newer Extensions
+- [ ] **A1 — Solver-priced inline device decode:** replace the fixed `*bus-inline-decode-max* = 1` limit in `src/core/mem.lisp` with cost-model selection (window-only vs full inline decode per map) and profile the ~2% cDSP write-handler delta.
+- [ ] **A2 — MIPS bus-window symbolic execution:** teach `src/isel/guest-mips.lisp` and `src/rec/mips.lisp` to read through the `defbusmap` inline window `if` (coordinate with Track B on `src/rec/mips.lisp` when ready; prerequisite before MIPS machines switch).
+- [ ] **A3 — Port plain-map machines onto `defbusmap`:** migrate `gba`, `nds`, `gc`, `md`, `n64`, `psp`, and `ps2` off hand-written buses onto `defbusmap` with zero behavioural regression across existing machine and `rec` tests.
+- [ ] **A4 — Mirrors, lanes, and bus errors (`ps1`):** add declarative mirror/lane/bus-error attributes to `src/core/bus.lisp` and port `ps1` onto `defbusmap`.
 
-After the generalised-solver work (retiring the remaining ISA-specific code in `src/isa/`), Tracks 1 and 2 take the same ISA as guest and host, the host with newer extensions: e.g., amd64 at a Core 2 level as the guest (`core2`) and amd64 at a Zen 5 level as the host (`znver5`).
+### Track B (`track-b`): Host-Neutral Recompiler, Missing CPU Hosts (`ppc`, `a32`) & Self-Contained `xcc`+`cbcaot`
 
-- **Why:** guest and host semantics are identical, so every guest instruction's ideal plan costs at most its own form (the identity). Any plan dearer than the identity, or one that misses a newer-extension form (fused operations, BMI, AVX-512 lanes), points at a missing generic optimisation, not at a pair to tune by hand.
-- **Method:** prove the cheaper form equal on its whole domain (ucas style), then make the solver find it by itself; measure every plan with the cost models ([cost.md](cost.md)).
-- **First test:** a cost report over the guest's instruction set, the identity's cost against the chosen plan's for each instruction, flagging every plan dearer than the identity.
-- **Ownership:** Track 2 tiling and solver/cost-report side (`GidoNeon`: tiles, search, cost models, `core2 -> znver5` cost report); Track 1 macro/e-graph side (`Aogo`: guest sequences a newer form covers as one proved unit: `src/isel/fnprove.lisp`, `src/isel/egcore.lisp`, e-graph rewrites).
+All regmaps are generated (`xspe_rec_auto_regmap`) and zero bespoke pairs remain, yet `src/rec/` still carries per-guest/per-machine wrappers, `ppc`/`a32` lack declarative CPU host emitters, and `xcc + cbcaot` needs runtime parity with Clang plus new host targets so `xspe` scales across N targets without external compiler limits.
 
-## Phase 1.5: Dynamic Multi-Silicon `ctil` Dispatch and SAT/Kernel Offload (`phase-1.5`)
+- [ ] **B1 — Retire manual `src/rec/` guest/machine glue & `cmake/recpairs.cmake` pins** ([#2579](https://github.com/scarletnx/xspe/issues/2579), [#2479](https://github.com/scarletnx/xspe/issues/2479)): migrate remaining per-guest/per-machine wrappers (`a32`, `a64`, `mips`, `m68k`, `ppc`, `spu`, `vu`, `z80` and machine wrappers `ps1`, `ps2`, `psp`, `n64`, `md`, arcade boards) onto `define-rec-auto-guest` / `define-auto-regmap`, and expand `XSPE_REC_PAIR_MODELS_mipsa64` beyond `vr4300` to cover `r3000a`, `r5900`, and `allegrex` declaratively.
+- [ ] **B2 — Declarative PPC64 host emitter & `cbcaot_ppc64`** ([docs/ps3-host.md](ps3-host.md#phase-2-declarative-ppc64-host-emitter-jit-and-xcccbcaot_ppc64)): enable `XSPE_CPU_HOST_REC_FAMILY_ppc ppc` in `src/isa/ppc/cpuhost.cmake`, add `:ppc64` to `src/rec/regmap.lisp`, implement `src/rec/emitppc.lisp` + `src/rec/genppc.lisp` derived from `src/isa/ppc`, add `cbcaot_ppc64` + `xcc` PPC64 ELF target (retiring the Phase 1 Clang bootstrap requirement for `lv2`/`ppc64`), and verify against `src/isa/ppc` oracle and `qemu-ppc64`.
+- [ ] **B3 — Declarative A32 host (`XSPE_HOST=a32`) & `cbcaot_a32`** ([docs/todo/host.md#a32-host](todo/host.md#a32-host)): complete `src/isel/a32.lisp`, `src/isa/a32/{cost,enc}.lisp`, `src/rec/emita32.lisp` + `gena32.lisp`, `cmake/androidapi.cmake` (`armeabi-v7a` / `armeabi`), and `cbcaot_a32`.
+- [ ] **B4 — Close `xcc + cbcaot` runtime parity gap vs Clang** ([#3063](https://github.com/scarletnx/xspe/issues/3063), [#214](https://github.com/scarletnx/xspe/issues/214), [#967](https://github.com/scarletnx/xspe/issues/967), [#851](https://github.com/scarletnx/xspe/issues/851)): bring `xcc`-built kits from ~2x to parity or faster than Clang ThinLTO on real console workloads through shared IR/register/codegen passes benefiting both `xcc` and `cbcaot` across x86-64, AArch64, and RV64.
+- [ ] **B5 — Track 2 carryover items:** vector register placement `2(b)`/`2(c)` ([rec.md](rec.md#vector-registers-from-the-alias-facts)), `core2 -> znver5` remaining 84 scalar dearer plans ([cost.md](cost.md)), optional `:f16` `sz=0` F16C sub-variants (`fcvtl-advsimd`, `fcvtn-advsimd`), ISA encoded-size facts ([#1900](https://github.com/scarletnx/xspe/issues/1900)), and non-x86 `tests/rec` gating ([#468](https://github.com/scarletnx/xspe/issues/468), [#554](https://github.com/scarletnx/xspe/issues/554)).
 
-Priority gate alongside remaining Track 2 items. Tracking issues: [#2381](https://github.com/scarletnx/xspe/issues/2381), [#2497](https://github.com/scarletnx/xspe/issues/2497). Architecture baseline: [docs/ctil.md](ctil.md) ("Engines", "Independent loops", "Recognised loops", "GPU kernels") and [docs/multigpu.md](multigpu.md).
+### Track C (`track-c`): Declarative Raw-GPU 3D, Derived Texture Transcoders & Derived Media/Input
 
-- **Landed on `main`:** All core Phase 1.5 implementation stages are merged and verified:
-  - Runtime device discovery, calibration, pricing, and Vulkan launch with parity and CPU rollback (`#2483`, `#2492`, `#2500`).
-  - Automatic cross-iteration loop and reduction recognition (`tools/btil/src/recog.inc`) with the shared-state classification gate and automatic recognition of `MTCG-RUN` (`#2622`), removing manual `(declare (independent))` annotations on recognised engine loops.
-  - Shared arch-neutral RVSDG core (`src/core/grv*.lisp`, `#2613`) and solver-derived RVSDG peepholes (`src/core/grvpeep.lisp`, `#2618`).
-  - Dynamic runtime `passplan` (`ctil_passplan_pick`, `ctil_gpu_load_cal`), hybrid fixed-function (`voodoo`) and NPU (`tpu`) multiplexing models (`core_passplan_hybrid`), machine-independent multi-target engine C blobs, and live elastic STOKE chain budgeting (`#2605`, `#2625`, `fe98e3942`).
-  - `DEVICE_LOCAL` VRAM buffers, persistent staging, OS mutex, measured CPU `cycle_fs`, slice-N (`CTIL_GPU_BUF_SLICE_N`) transfers, and epoch-resident read-only VRAM pools (`epoch_ptr`) (`#2608`, `#2653`).
-  - Multi-subject cover-batch frontier offload (`src/core/grvcover.lisp` / `src/core/matchcore.lisp`, `#2628`, `isel_grvcover`, `isel_grvcover_gpu`).
-  - Multi-backend raw GPU compute alongside Vulkan (`vk` SPIR-V): raw Linux AMDGPU RDNA2 GFX10.3 wave32 (`amdgpu`, `#2653`), raw Windows NVIDIA D3DKMT SM89 Ada SASS (`d3dkmt_nv`, `#2668`, `#2671`, `#2675`), Qualcomm Adreno ir3 (`adreno`), and Intel Gen9 EU (`i915`), driven declaratively through `tools/ctil/src/kernplan.lisp` (`#2497`).
-  - Live runtime stream/concurrency planners wired into console devices and OS schedulers: `core:stream-exec` on RSX FIFO (`#2779`/`f7507c322`) and nvgpu GPFIFO (`#2785`/`8ed0e821a`), and `core:concplan` on live `sched`, `hostisa`, `lv2`, and `horizon` (`#2782`/`b1b14b76d`).
-- **Maintainer rulings upheld across all landed stages:**
-  1. **Solver-driven target selection (`#2497`):** `src/isa/` stays bidirectional; `core:grv` lives in `src/core/` with solver-derived peepholes, and runtime `passplan` picks among CPU and discovered/calibrated GPU backends by measured cost.
-  2. **Automatic section recognition & `passplan` dispatch:** `recog.inc` proves loop independence and reductions automatically; unclassified shared state remains dependent, keeping output byte-identical for any worker count or backend.
-  3. **Unedited measurements & pricing:** Every independent job runs on whatever silicon the solver prices best; measurements are never edited.
-  4. **Elastic STOKE chain count:** STOKE's chain count is solved from the pass's spent effort budget (pinned to 8 in tests via `isel_stokepin` for machine-independent goldens).
-  5. **Committed generated files (no online fetches):** Generated files stay committed and machine-independent.
-- **Exit criterion (theoretical acceptance bar, sanity-checked on extreme cases after completion):** No direction or device kind assumed anywhere — answer "yes, at reasonable speeds" across arbitrary pairings/systems: `sm53` guest distributed over CPU, `x86` on `sm53` via `autorec` with no hand pairs, `Cell → i486`, `CDC 6600 → PDP-11`, a `q35` guest with a Voodoo2 + RDNA iGPU scheduled across an iGPU+dGPU host, lightweight `PS3 → PS2`/`PS3`, `Switch ↔ PS4`, and arbitrary combinations.
-- **Scope, configuration & determinism gates:** **NPU offload is in scope**: the NPU (`src/isa/tpu`) is one more ISA the multiplexer delegates to by xspe's own cost models (`core_passplan_hybrid`), never "always". Zero new `getenv` calls (`tools/ci/check-getenv.py`; `ctil` reads CLI / `@FILE` options only). Every stage guarantees **byte-identical output across any backend, device, or split** (`isel_satnative`, `isel_workers`, `isel_stokenative`, `isel_stokeworkers`, `isel_stokeworkers_w4`, `isel_grvcover`, `isel_grvcover_gpu`, `isel_gpukern`, `ctil_stages_*`, `kit.c`, never "first-to-finish").
+Raw GPU backends (`amdgpu`, `adreno`, `i915`, `nvrm`, `d3dkmt_nv`) already run compute and clears natively, but modern 3D draws on `nx` still fall back to CPU `swraster.lisp` outside `vk`/`dx12`, texture codecs in `src/core/codec/` are hand-written, and H.264 decode control in `medmfx.c` is hand-written C.
 
-### Phase 1.5 Non-Overlapping Ownership
+- [ ] **C1 — Unified declarative 3D lowering on raw GPUs** ([#574](https://github.com/scarletnx/xspe/issues/574), [#1022](https://github.com/scarletnx/xspe/issues/1022)): wire full `core:gfx` + `grv` 3D draw pipelines onto raw GPU presenters (`amdgpu`, `adreno`, `i915`, `nvrm`, `d3dkmt_nv`) so `nx` and other 3D machines render natively on bare GPUs without CPU `swraster.lisp` fallback.
+- [ ] **C2 — Raw RSX presenter & SPU worker offload** ([docs/ps3-host.md](ps3-host.md#phase-3-raw-rsx-presenter-and-spu-offload)): implement `XSPE_GPU=rsx` (`src/present/rsx*.lisp`, lowering `grv` shaders to NV40 VP/FP via `src/dev/gpu/rsx`) and expose user SPUs as worker slots in `src/core/par.lisp`.
+- [ ] **C3 — Solver-derived texture decoders, encoders & transcoders** ([docs/transcode.md](transcode.md)): add the Khronos Data Format declarative layer, derive BC1–BC5 decoders proved by SAT against `src/core/codec/` oracles (BC1 first), derive BC6H/BC7/ASTC/ETC decoders & encoders onto `grv`, and fuse build-selected ASTC↔BC7 transcoders.
+- [ ] **C4 — Derive H.264 decoding process & retire remaining input shims** ([docs/todo/host.md#media](todo/host.md#media), [docs/todo/host.md#input-paths](todo/host.md#input-paths)): describe H.264 clause 8.2 decoding process as data beside the syntax to replace hand-written C in `medmfx.c` (keeping `medmfx.c` as oracle), add i915 `grv` register spilling for ASTC ([docs/todo/gpu.md#grv-on-i915](todo/gpu.md#grv-on-i915)), and retire the remaining Cyber keyboard (`host-key-event`) and `host-pointer` input shims.
 
-| Owner | Role | Owned Scope |
-|---|---|---|
-| Aogo | Section recognition, `passplan` & multi-backend GPU offload (`#2497` owner) | Dependence analysis (`tools/btil/src/recog.inc`, `lower.c`), shared `src/core/grv*.lisp` + `grvpeep.lisp`, runtime `passplan`, VRAM residency/slice-N/cover-batch offload, raw `amdgpu` + `d3dkmt_nv` compute backends |
-| GidoNeon | Thinning queue & Phase 1.5 GPU discovery/review | Thinning queue (`src/isel/{mxdx12,dxil*,vkdx12}.lisp`, `src/present/`) and Phase 1.5 discovery/launch (`#2483`, `#2492`, `#2500`) |
-| Phee | Phase 1.5 design/PR review & CPU stream | `satcore` (`#2384`) and Win32 `tools/btil/src/pool.c` thread pool (`#2396`, `PR 1A`) merged; Phase 1.5 design/PR review (`#2497`, `#2500`, canonical determinism gates) and MIPS/CPU pair retirement |
+### Track D (`track-d`): Declarative OS Resolutes & New Host Platforms (`lv2`, `web`, `macos`)
 
-### Phase 1.5 Staged Parallel PR Breakdown
+All four existing host platforms (`unix`, `win32`, `android`, `dos`) hand-write C resolutes in `tools/ctil/resolute/`. `XSPE_PLATFORM` names the OS/ABI while `XSPE_HOST` is derived automatically from `src/isa/*/cpuhost.cmake`.
 
-| Stage / Stream | Scope | Key Files | Status / Acceptance Gate |
-|---|---|---|---|
-| **Device discovery, calibration & Vulkan launch (`#2483`, `#2492`, `#2500`)** | Runtime discovery, calibration & pricing; dispatcher + real Vulkan launch with parity & CPU rollback; probe-picked workgroup size and forced fallback tests | `tools/ctil/src/{kernplan,plancore}.lisp`, `tools/btil/src/{gpudisp,lower}.c`, `tools/ctil/resolute/vulkan/gpupick.h`, `src/core/gpuslot.lisp` | **On `main`** (`isel_gpudispatch`, `isel_gpudispatch_gpu`, `isel_gpukern`, `isel_gpucal`) |
-| **PR 1A (CPU Stream, Parallel)** | Per-instance `src/isel/satcore.lisp` handles (default instance `0` compatible) + Win32 `pool.c` thread pool parity (`CTIL_PAR_FOR`) | `src/isel/satcore.lisp`, `tools/btil/src/pool.c`, `tools/ctil/resolute/common/` | **On `main`** (`#2384`, `#2396`); `isel_satnative`, `ctil_stages_satcore` byte-identical |
-| **PR 1B (Dropped)** | Packed AIG pre-SAT filter dropped by measurement (`#2497` solver-driven offload supersedes manual filtering) | — | Dropped; subsumed by `#2497` |
-| **Automatic loop/reduction recognition & shared `core:grv` (`#2613`, `#2618`, `#2622`)** | `recog.inc` cross-iteration dependence + reductions + shared-state gate; lift `src/core/grv*.lisp` & solver-derived `grvpeep.lisp`; auto-recognised `MTCG-RUN` | `tools/btil/src/{recog.inc,lower.c}`, `src/core/{grv,grvexp,grvpass,grvpeep,matchcore}.lisp` | **On `main`** (`lower_recog`, `lower_recog_c`, `ctil_stages_*`) |
-| **Dynamic `passplan`, hybrid models & elastic STOKE (`#2605`, `#2625`, `fe98e3942`)** | Runtime `ctil_passplan_pick` + machine-independent multi-target blobs; hybrid `voodoo`+CPU & `tpu`+CPU multiplexing; effort-budgeted elastic STOKE chains | `src/core/passplan.lisp`, `tools/btil/src/{gpudisp,lower,builtin}.c`, `src/isel/stokecore.lisp` | **On `main`** (`core_passplan`, `core_passplan_hybrid`, `isel_stoke_elastic`, `isel_stokepin`, `isel_stokeworkers*`) |
-| **VRAM residency, slice-N & cover-batch offload (`#2608`, `#2628`, `#2653`)** | `DEVICE_LOCAL` VRAM, persistent staging, OS mutex, exact CPU `cycle_fs`, `CTIL_GPU_BUF_SLICE_N`, epoch-resident RO VRAM pools (`epoch_ptr`), multi-subject cover-batch frontier offload | `tools/btil/src/{gpudisp.c,gpudisp.h,kern.inc}`, `tools/ctil/src/plancore.lisp`, `src/core/{grvcover,matchcore}.lisp` | **On `main`** (`isel_grvcover`, `isel_grvcover_gpu`, `isel_gpukern`) |
-| **Multi-backend raw GPU compute & solver target selection (`#2497`, `#2653`, `#2668`, `#2671`, `#2675`)** | Declarative 5-target `kernplan` (`vk` via `grvspv`, `amdgpu` via `grvrdna`, `d3dkmt_nv` via `grvsm89`, `adreno` via `grvadreno`, `i915` via `grvi915`) retiring interim `grvkern` | `tools/btil/src/{gpudisp.c,kern.inc,lower.c}`, `tools/ctil/src/kernplan.lisp`, `src/isel/{grvspv,grvrdna,grvsm89,grvadreno,grvi915}.lisp` | **On `main`** (`isel_gpudispatch`, `isel_gpudispatch_gpu`, `isel_gpukern`, `isel_gpucal`) |
-| **Live stream & concurrency planners (`#2779`, `#2782`, `#2785`)** | Wire `core:stream-exec` into live RSX FIFO and nvgpu GPFIFO semaphores/syncpoints/DMA/3D draws, and `core:concplan` into `sched`, `hostisa`, `lv2`, and `horizon` | `src/dev/gpu/{rsx,nvgpu}/`, `src/os/{lv2,horizon}/`, `src/core/` | **On `main`** (`f7507c322`, `8ed0e821a`, `b1b14b76d`) |
-| **PR 4 (Docs Sync & CI Allowlist Hard-Lock)** | Final doc updates (`docs/ctil.md`, `docs/multigpu.md`, `docs/plan.md`) & CI allowlist hard-lock (all 7 `LEGACY_*` sets + `getenv-left.txt` permanently locked at 0) | `docs/ctil.md`, `docs/multigpu.md`, `docs/plan.md`, `tools/ci/check-*.py` | **On `main`** (`#2683`; `ci_check_docs`, `ci_check_getenv`, `ci_check_sys`, `ci_check_pairings`, `ci_check_arch_boundary`, `ci_check_machines` green) |
+- [ ] **D1 — Declarative syscall / port-I/O table emitter in `ctil`** ("resolute conversion proof", [docs/todo/host.md#command-isas-and-the-frame](todo/host.md#command-isas-and-the-frame)): add the `ctil` form that emits host call, syscall, or port-I/O sequences from declarative OS/ABI tables, proving it on DOS port I/O (VBE, retrace, 8042, gameport) first and shrinking hand-written C across `tools/ctil/resolute/`.
+- [ ] **D2 — `XSPE_PLATFORM=lv2` (PS3 GameOS) bring-up & big-endian host audit** ([docs/ps3-host.md](ps3-host.md#phase-1-lv2-platform-resolute-big-endian-audit-and-sw-bring-up)): add `cmake/lv2plat.cmake` (auto `XSPE_HOST=ppc`, freestanding Clang + `ld.lld`, zero mandatory PSL1GHT), `tools/ctil/resolute/lv2/` (direct `sc` LV2 syscalls reusing `src/sys/ps3/lv2/`, RSX framebuffer, pad, audio, filesystem), and audit `tools/ctil/resolute/common/ctilrt.h` for `ppc64be` host endianness; verify interpreted `ps1`/`gba` (`XSPE_GPU=sw`) on hardware and `qemu-ppc64`.
+- [ ] **D3 — `XSPE_PLATFORM=web` (WebAssembly + WebGPU host)** ([#522](https://github.com/scarletnx/xspe/issues/522), [#530](https://github.com/scarletnx/xspe/issues/530), [#2034](https://github.com/scarletnx/xspe/issues/2034), [#2035](https://github.com/scarletnx/xspe/issues/2035), [#2036](https://github.com/scarletnx/xspe/issues/2036)): declarative web platform resolute and shared `webgpu.h` resolute with independent CPU/GPU host pairing.
+- [ ] **D4 — Native macOS / Apple Silicon & bare-metal resolutes** ([#467](https://github.com/scarletnx/xspe/issues/467), [#176](https://github.com/scarletnx/xspe/issues/176), [#760](https://github.com/scarletnx/xspe/issues/760)): native macOS/arm64 (`Metal` + `HVF` [#1928](https://github.com/scarletnx/xspe/issues/1928)) and bare-metal boot resolutes without per-OS hand glue.
 
 ## Phase 2: Console Semantics and Amberlith Verification (`phase-2`)
 
-After Phase 1 stabilizes, verify existing consoles against Amberlith under LLE and MLE with HLE commercial baselines (PS2 vs PS3 ordering confirmed by maintainers/owners). Qwen fills standalone stub, platform, and ISA gaps outside `src/core/`, `src/isel/`, and `src/rec/`.
+Console guest semantics, LLE/MLE/HLE bring-up, and Amberlith hardware verification continue in parallel with Phase 3 under `[Phase 2]` PR prefixes, touching `src/sys/`, `src/os/`, `src/dev/`, and standalone `src/isa/` without conflicting with Phase 3 automation tracks.
 
 ## Shared Coordination Rules
 
 1. **Scoped tests and shared caches only:** Run tests via `tools/ci/run-tests.py` (`origin/main..HEAD` or `-R REGEX`) with external shared caches (`-C cmake/dev-cache.cmake`); never run bare `ctest` (`xspe_ctest_scope`).
-2. **WIP cap (`1–2` active PRs per track):** Only active/in-flight PRs count; `parked` drafts do not count. Pull the next item from this table only after the active PR lands.
-3. **PR contract and prefixes:** Follow `.github/PULL_REQUEST_TEMPLATE.md` (`Signed-off-by` only), prefix PR titles with `[Phase 0]`, `[Track 1]`, `[Track 2]`, `[Track 3]`, `[Phase 1.5]`, or `[Phase 2]`, and check **`[track]`**. Touching another track's paths requires citing the owning track's ack in `## Summary`.
-4. **Shared goldens:** A golden belongs to the PR moving it; if two PRs touch the same golden, the second rebases and re-runs after the first merges.
-5. **Broken `main` tests:** Report any broken `main` test and fix it before marking any PR Ready; do not bisect solely to find a culprit unless asked.
-6. **Self-merge within track:** Aogos merge their own green PRs when no other owner's ack is needed; any PR touching another track's paths still waits for the owning track's ack.
+2. **WIP cap (`1–2` active PRs per track):** Only active/in-flight PRs count; `parked` drafts do not count. Pull the next checklist item only after the active PR lands.
+3. **PR contract and prefixes:** Follow [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) (`Signed-off-by` only), prefix PR titles with `[Phase 3]`, `[Track A]`, `[Track B]`, `[Track C]`, `[Track D]`, or `[Phase 2]`, and check **`[track]`**. Touching another track's paths requires citing the owning track's ack in `## Summary`.
+4. **Static CI gates:** Every PR passes `tools/ci/check-placement.py --base origin/main` (`src/isel/` net ≤ 0, thin-only ceilings), `tools/ci/check-pairings.py`, `tools/ci/check-sys.py`, `tools/ci/check-arch-boundary.py`, `tools/ci/check-getenv.py`, and `tools/ci/check-docs.py --docs-only`.
+5. **Shared goldens:** A golden belongs to the PR moving it; if two PRs touch the same golden, the second rebases and re-runs after the first merges.
+6. **Broken `main` tests:** Report any broken `main` test and fix it before marking any PR Ready; do not bisect solely to find a culprit unless asked.
+7. **Bring-up gate:** New host/platform bring-up PRs merge on zero regressions across existing PC/Android suites; partial hardware results are documented in the PR body, not blockers.

@@ -43,9 +43,9 @@ CAB = _load_arch_boundary()
 
 # Thin host/tiler files that must only shrink (never grow).
 THIN_ONLY_CEILINGS = {
-    'src/isel/tile.lisp': 5098,
-    'src/isel/x86.lisp': 1561,
-    'src/isel/x86vec.lisp': 1044,
+    'src/isel/tile.lisp': 4973,
+    'src/isel/x86.lisp': 1533,
+    'src/isel/x86vec.lisp': 1037,
     'src/isel/a64.lisp': 1131,
     'src/isel/a64vec.lisp': 1922,
     'src/isel/dxil.lisp': 337,

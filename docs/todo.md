@@ -5,7 +5,7 @@ Items that are known and not done yet, each with what to do and why, split by ar
 remove it from its area file and say so in the commit that does it. `tools/ci/todo-sync.py` cross-checks
 and syncs these pages against GitHub or Forgejo (`git.scarletnx.dev`) issues and local links.
 
-For active phase ordering, non-overlapping file ownership, and active/parked PR tracking, see [docs/plan.md](plan.md) and [#2098](https://github.com/scarletnx/xspe/issues/2098).
+For active phase ordering, non-overlapping file ownership, and active/parked PR tracking, see [docs/plan.md](plan.md) and [#3385](https://github.com/scarletnx/xspe/issues/3385) (completed Phases 0–1.5 archived in [docs/handoffs/plan-phases-0-2.md](handoffs/plan-phases-0-2.md)).
 
 | Area | File | Sections covered |
 |---|---|---|
