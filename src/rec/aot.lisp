@@ -41,7 +41,8 @@
 (defconstant +aot-inner+ #xA4000000)     ; a 32-bit inner-entry .text offset + 1 per code word (intra-function kind 5)
 (defconstant +aot-mark+ #xB0000000)      ; a byte per code word: bit 0 block start, bit 1 address-taken,
                                         ; bit 2 function entry, bit 3 emptied by aotopt,
-                                        ; bit 4 external entry, bit 5 loop header (backward branch target)
+                                        ; bit 4 external entry, bit 5 loop header (backward branch target),
+                                        ; bit 6 clean split point, bit 7 CBCDISP1 dispatch target
 (defconstant +aot-live+ #xB8000000)     ; the live-in registers of each code word of one function (aot-live-fn),
                                         ; 32 bytes a word: past the marks of the most code words an image holds
 (defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
@@ -461,6 +462,20 @@
   (declare (type u64 addr))
   (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 2) 0)))
 
+(defun aot-mark-dispatched (addr)
+  "a block at ADDR is target_fn of a CBCDISP1 dispatch descriptor, patched at ext+0 at startup (bit 0|1|4|7)"
+  (declare (type u64 addr))
+  (when (aot-code-p addr)
+    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
+      (declare (type u64 m))
+      (mem-write 8 m (logior (mem-read 8 m) 147))))
+  nil)
+
+(defun aot-dispatched-p (addr)
+  "true if ADDR is a CBCDISP1 dispatch target whose ext+0 entry may be patched at load time (bit 7)"
+  (declare (type u64 addr))
+  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 128) 0)))
+
 (defun rec-aot-split-p (addr)
   "true if ADDR is a clean zero-temp AOT block split point (bit 6 of +aot-mark+)"
   (declare (type u64 addr))
@@ -518,6 +533,19 @@
                        (host-write-string ": an image the host enters calls the host's functions instead") (host-newline)))
                     ((= op #x1A) (aot-mark-taken imm)))) ; li of an address in the code
             (aot-mark-taken w)))))
+  ;; Scan .data for CBCDISP1 load-time dispatch descriptors (struct cbc_dispatch_desc: 11 u64 words):
+  ;; only those target_fn entries are patched at ext+0 at startup and require the ext+0 unwind jump.
+  (let ((i *aot-ncode*))
+    (declare (type u64 i))
+    (loop while (<= (+ i 11) *aot-words*)
+          do (if (and (= (aot-word (+ +aot-load+ (* 8 i))) #x3150534944434243)
+                      (= (aot-word (+ +aot-load+ (* 8 (+ i 1)))) #x5245564C4F534552)
+                      (= (logand (aot-word (+ +aot-load+ (* 8 (+ i 2)))) #xFFFFFFFF) 1)
+                      (= (aot-word (+ +aot-load+ (* 8 (+ i 10)))) 0))
+                 (progn
+                   (aot-mark-dispatched (aot-word (+ +aot-load+ (* 8 (+ i 3)))))
+                   (setq i (+ i 11)))
+                 (setq i (+ i 1)))))
   nil)
 
 ;;; ---- the blocks --------------------------------------------------------------------------------
@@ -749,9 +777,9 @@
   nil)
 
 (defun aot-link (pc)
-  "the jump to the block at PC: within the function's frame to its inner entry (kind 5); to a non-taken
-   external block past its host callee-saved prologue (kind 3, keeping the outer host frame!); to an
-   address-taken block (which runtime dispatch may patch at ext+0) via full unwind to ext+0 (kind 8)"
+  "the jump to the block at PC: within the function's frame to its inner entry (kind 5); to a non-dispatched
+   external block past its host callee-saved prologue (kind 3, keeping the outer host frame!); to a
+   CBCDISP1 dispatch target (which runtime dispatch patches at ext+0) via full unwind to ext+0 (kind 8)"
   (declare (type u64 pc))
   (when (aot-frame-p pc)
     (rec-aot-fp-flush-live pc 0)
@@ -759,7 +787,7 @@
     (setq *aot-last-j5-pos* *rec-pos*)
     (return-from aot-link nil))
   (aot-frame-store)
-  (if (aot-taken-p pc)
+  (if (aot-dispatched-p pc)
       (progn
         (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
         (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
@@ -846,10 +874,10 @@
     (declare (type u64 target ret-pc) (type u32 n))
     (aot-frame-store)
     (rec-store-u64 (rec-gpr-off 254) ret-pc)
-    (cond ((and (rec-aot-native-call-p) (aot-code-p target) (aot-code-p ret-pc) (not (aot-taken-p target)))
+    (cond ((and (rec-aot-native-call-p) (aot-code-p target) (aot-code-p ret-pc) (not (aot-dispatched-p target)))
            (rec-aot-emit-call-direct target ret-pc))
           ((aot-code-p target)
-           (if (aot-taken-p target)
+           (if (aot-dispatched-p target)
                (progn (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
                       (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
                       (rec-aot-emit-unwind-pops)
