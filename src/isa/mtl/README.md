@@ -37,6 +37,9 @@ baseline (`Apple7` and later, `[MTLFST]` Footnote 1).
 - `host.lisp`, `emit.lisp`, `sampler.lisp`: `defhost` declarations,
   reference trace (`*mtl-trace*`), and static-Lisp run-time emitters
   (including binary Metal IR library loading via `newLibraryWithData:error:`).
+- `wait.lisp`: `DEFAPICALL` declarations of the Metal commands that block
+  or present (`commit`, `presentDrawable:atTime:`, `waitUntilCompleted`),
+  loaded through `:api :mtl` by the host schedule (`cmake/hostisa.cmake`).
 
 ## Generation (`tools/mtlgen/`) and limits (`cmake/mtllimits.cmake`)
 

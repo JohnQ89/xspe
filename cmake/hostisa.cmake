@@ -87,8 +87,9 @@ function(xspe_hostisa_table target)
 (defparameter *kit-facts* '((\"XSPE_WINDOW_HOST\" . ${XSPE_WINDOW_FACTS}) (\"XSPE_GPU\" . ${XSPE_GPU_FACTS})))
 ")
     set(out ${XSPE_GEN_DIR}/hostisa_kit.h)
-    # a present path that is an ISA of src/isa (Vulkan): its commands and their waits (src/isa/vk/wait.lisp), and
-    # the measured CPU prices of those commands (lavapipe's: the only device measured)
+    # a present path that is an ISA of src/isa (Vulkan, Metal): its commands and their waits
+    # (src/isa/vk/wait.lisp, src/isa/mtl/wait.lisp), and for Vulkan the measured CPU prices of those
+    # commands (lavapipe's: the only device measured)
     set(api)
     if(XSPE_GPU MATCHES "^vk")
         set(api ${XSPE_VK} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/mesa/lavapipe.lisp)
