@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Runs per-function at the end of lfunction (identical in pass 1 and pass 2, skipped under -O0):
-;;;;   1. Forward pass (per basic block): copy propagation, integer/bitwise/shift/compare/ext
+;;;;   1. Forward pass (per extended basic block): copy propagation, integer/bitwise/shift/compare/ext
 ;;;;      constant folding, algebraic identities, 64-bit add/sub->addi, address-offset folding
 ;;;;      into ld/st/addi, constant-condition branch folding, and alias-safe local load/store
 ;;;;      forwarding (strictly preserving volatile, atomics, calls, and call-save slots).
@@ -23,8 +23,8 @@
 (defconstant +opt-blk-cap+ 8192 "maximum basic blocks for exact CFG liveness")
 (defconstant +opt-blk4-cap+ (* 4 +opt-blk-cap+))
 (defconstant +opt-stack-words+ 4096 "eight-byte words at nonnegative signed-16 offsets")
-(defconstant +opt-slot-cap+ 32 "local load/store forwarding slots per basic block")
-(defconstant +opt-cse-cap+ 32 "local CSE entries per basic block")
+(defconstant +opt-slot-cap+ 32 "local load/store forwarding slots per extended basic block")
+(defconstant +opt-cse-cap+ 32 "local CSE entries per extended basic block")
 (defconstant +opt-lvn-cap+ 128 "local value-numbering entries per basic block")
 (defconstant +opt-pin-cap+ 4 "maximum spare registers pinned per basic block for address reuse")
 (defconstant +opt-regs+ 256 "CBC register count")
@@ -78,7 +78,7 @@
   (sval +opt-slot-cap+ (unsigned-byte 16)) ; reg + 1, or 0 if const-only
   (sk-ok +opt-slot-cap+ (unsigned-byte 8))
   (sk-v +opt-slot-cap+ (unsigned-byte 64))
-  ;; local CSE table (per basic block)
+  ;; local CSE table (per extended basic block)
   (ncse)
   (cse-op +opt-cse-cap+ (unsigned-byte 8))
   (cse-w  +opt-cse-cap+ (unsigned-byte 8))
@@ -1271,7 +1271,11 @@
                   (setf (lw w idx) (opt-pack nop 0 src a b))))
                (t
                 (setf (lw w idx) (opt-pack op 0 d a b))))
-             (opt-fwd-reset))
+             ;; The fallthrough edge carries the same registers and memory.
+             ;; A second entry (including a backedge or pinned label) resets
+             ;; all facts at is-tgt before the next live word is processed.
+             (when (= (ldb (byte 8 56) (lw w idx)) +o-br+)
+               (opt-fwd-reset)))
 
             ;; ---- unconditional branch / jump / halt ----
             ((or (= op +o-br+) (= op +o-jr+) (= op +o-halt+))
