@@ -218,7 +218,7 @@ uint64_t CTIL_N(host_tsc)(void)
 {
 #if defined(__x86_64__)
 	return __rdtsc();
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && !defined(__xspe_cc__)
 	uint64_t v;
 	__asm__ volatile("mrs %0, cntvct_el0" : "=r"(v));
 	return v;

@@ -32,6 +32,7 @@
 #define CBCAOT_EXPORT __declspec(dllexport)
 #else
 #include <pthread.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #define CBCAOT_EXPORT
@@ -909,9 +910,11 @@ int cbc_aot_shared_main(int argc, char **argv, char **envp, const struct cbc_aot
 
 static void ensure_dispatched(void);
 
-#if defined(CTIL_NO_MAIN) && !defined(CBCAOT_EXEC) && !defined(CBCAOT_SHARED) && !defined(_WIN32)
+#if defined(CTIL_NO_MAIN) && !defined(CBCAOT_EXEC) && !defined(CBCAOT_SHARED) && !defined(_WIN32) && !defined(__xspe_cc__)
 /* A library image (kit_xcc, xcc_aotlib) is entered through host thunks rather than tools/xcc/libc/start.c,
- * so run its __attribute__((constructor)) table (__xcc_ctors, e.g. ctil_globals_init) once after load. */
+ * so run its __attribute__((constructor)) table (__xcc_ctors, e.g. ctil_globals_init) once after load.
+ * Built by xcc itself, this runtime is part of an xcc program whose own __xcc_ctors (host addresses, which
+ * start.c runs) is the one the name reaches, not the image's: none is run here. */
 extern const uint64_t __xcc_ctors[] __attribute__((weak));
 static int ctors_state; /* 0: unrun, 1: running, 2: done */
 static __thread int ctors_in_thread;
