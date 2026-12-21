@@ -417,7 +417,7 @@ void CTIL_N(host_mtl_4_argument_table_set_address_attribute_stride_at_index)(uin
 			atIndex:(NSUInteger)binding_index];
 }
 
-/* An MTL4 argument table binds a resource id, which an object yields ([MTL4]). */
+/* An MTL4 argument table binds a resource id, which an object yields ([MTLSDK]). */
 uint64_t CTIL_N(host_mtl_resource_gpu_id)(uint64_t object)
 {
 	if (!object)
