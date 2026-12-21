@@ -318,6 +318,10 @@
 (defmacro +progs-disk-hdr-bytes+ () 272)
 (defmacro +progs-disk-hdr-version+ () 1)
 
+(define-host-setting "SHADER_CACHE" "DIR"
+  "persistent on-disk shader cache directory, or 0/off/false/none to disable (default <fs-root>/shader-cache)"
+  :when (:os :unix :win32))
+
 (defhost host-blobcache-get ((key-lo u64) (key-hi u64)
                              (dst (simple-array (unsigned-byte 8) (524288)))
                              (cap u32)) s32

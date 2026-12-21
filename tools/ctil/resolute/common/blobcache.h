@@ -12,15 +12,17 @@
  *   [16..23] checksum    = FNV-1a 64-bit over [0..15] followed by payload[0..N-1]
  *   [24..24+N-1] payload
  *
- * Cache directory resolution:
- *   1. Programmatic override via host_blobcache_set_dir(dir) (for tests/embedding).
- *   2. XSPE_SHADER_CACHE environment variable ("0"/"off"/"false"/"none" disables).
- *   3. Platform default:
- *      - Win32: %LOCALAPPDATA%/xspe/shader-cache (fallback %TEMP%/xspe/shader-cache)
- *      - POSIX: $XDG_CACHE_HOME/xspe/shader-cache (fallback $HOME/.cache/xspe/shader-cache,
- *               $TMPDIR/xspe/shader-cache, or /tmp/xspe/shader-cache)
+ * Cache directory resolution (zero getenv() calls; CLAUDE.md, "No getenv"):
+ *   1. Programmatic override via host_blobcache_set_dir(dir) (for tests/embedding;
+ *      NULL, "", "0", "off", "false", or "none" disables).
+ *   2. When setting.h (CTIL_SETTING_H) is active:
+ *      - SHADER_CACHE setting (--shader-cache DIR; "0"/"off"/"false"/"none" disables).
+ *      - Otherwise <FS_ROOT>/shader-cache when FS_ROOT (--fs-root DIR, or
+ *        --deterministic's temporary root) is set.
+ *   3. Default: <CTIL_NAME>-fs/shader-cache ("kit-fs/shader-cache").
  *
- * Atomic writes write to <dir>/<key_hi_hex>_<key_lo_hex>.bin.tmp and replace .bin.
+ * Atomic writes write to <dir>/<key_hi_hex>_<key_lo_hex>.<pid>.<tid>.bin.tmp
+ * and atomically replace <dir>/<key_hi_hex>_<key_lo_hex>.bin.
  */
 #ifndef CTIL_COMMON_BLOBCACHE_H
 #define CTIL_COMMON_BLOBCACHE_H
@@ -36,6 +38,10 @@
 static inline void host_blobcache_set_dir(const char *dir)
 {
 	(void)dir;
+}
+
+static inline void host_blobcache_clear_override(void)
+{
 }
 
 int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
@@ -70,6 +76,7 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 #include <windows.h>
 #else
 #include <errno.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -129,9 +136,9 @@ static inline int blobcache_is_disabled_str(const char *s)
 		return 1;
 	if (strcmp(s, "off") == 0 || strcmp(s, "OFF") == 0 || strcmp(s, "Off") == 0)
 		return 1;
-	if (strcmp(s, "false") == 0 || strcmp(s, "FALSE") == 0)
+	if (strcmp(s, "false") == 0 || strcmp(s, "FALSE") == 0 || strcmp(s, "False") == 0)
 		return 1;
-	if (strcmp(s, "none") == 0 || strcmp(s, "NONE") == 0)
+	if (strcmp(s, "none") == 0 || strcmp(s, "NONE") == 0 || strcmp(s, "None") == 0)
 		return 1;
 	return 0;
 }
@@ -147,9 +154,19 @@ static inline void host_blobcache_set_dir(const char *dir)
 	snprintf(blobcache_override_dir, sizeof blobcache_override_dir, "%s", dir);
 }
 
+static inline void host_blobcache_clear_override(void)
+{
+	blobcache_override_set = 0;
+	blobcache_override_dir[0] = '\0';
+}
+
 static inline int blobcache_resolve_dir(char *out, size_t cap)
 {
 	int n;
+#ifdef CTIL_SETTING_H
+	const char *cfg;
+	const char *root;
+#endif
 
 	if (blobcache_override_set) {
 		if (blobcache_is_disabled_str(blobcache_override_dir))
@@ -158,8 +175,48 @@ static inline int blobcache_resolve_dir(char *out, size_t cap)
 		return n > 0 && (size_t)n < cap;
 	}
 
+#ifdef CTIL_SETTING_H
+	cfg = CTIL_N(setting)("SHADER_CACHE");
+	if (cfg) {
+		if (blobcache_is_disabled_str(cfg))
+			return 0;
+		n = snprintf(out, cap, "%s", cfg);
+		return n > 0 && (size_t)n < cap;
+	}
+	root = CTIL_N(setting)("FS_ROOT");
+	if (root && root[0]) {
+		size_t rlen = strlen(root);
+		int need_sep = root[rlen - 1] != '/' && root[rlen - 1] != '\\';
+		n = snprintf(out, cap, "%s%sshader-cache", root, need_sep ? "/" : "");
+		return n > 0 && (size_t)n < cap;
+	}
+#endif
+
+#ifdef CTIL_NAME
+	n = snprintf(out, cap, "%s-fs/shader-cache", CTIL_NAME);
+#else
 	n = snprintf(out, cap, "kit-fs/shader-cache");
+#endif
 	return n > 0 && (size_t)n < cap;
+}
+
+static inline uint64_t blobcache_pid_u64(void)
+{
+#ifdef _WIN32
+	return (uint64_t)GetCurrentProcessId();
+#else
+	return (uint64_t)(unsigned long)getpid();
+#endif
+}
+
+static inline uint64_t blobcache_tid_u64(void)
+{
+#ifdef _WIN32
+	return (uint64_t)GetCurrentThreadId();
+#else
+	pthread_t self = pthread_self();
+	return blobcache_fnv1a(BLOBCACHE_FNV_BASIS, (const uint8_t *)&self, sizeof self);
+#endif
 }
 
 static inline int blobcache_is_dir(const char *path)
@@ -286,9 +343,11 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 	char dir[BLOBCACHE_PATH_CAP];
 	char path[BLOBCACHE_PATH_CAP];
 	char tmp[BLOBCACHE_PATH_CAP];
+	char tmp_suffix[64];
 	uint8_t hdr[BLOBCACHE_HDR_BYTES];
 	uint64_t crc;
 	FILE *f;
+	int sn;
 
 	if (!src || len == 0 || len > BLOBCACHE_MAX_LEN)
 		return 0;
@@ -298,7 +357,12 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 		return 0;
 	if (!blobcache_format_path(path, sizeof path, dir, key_lo, key_hi, ".bin"))
 		return 0;
-	if (!blobcache_format_path(tmp, sizeof tmp, dir, key_lo, key_hi, ".bin.tmp"))
+	sn = snprintf(tmp_suffix, sizeof tmp_suffix, ".%llu.%016llx.bin.tmp",
+	              (unsigned long long)blobcache_pid_u64(),
+	              (unsigned long long)blobcache_tid_u64());
+	if (sn <= 0 || (size_t)sn >= sizeof tmp_suffix)
+		return 0;
+	if (!blobcache_format_path(tmp, sizeof tmp, dir, key_lo, key_hi, tmp_suffix))
 		return 0;
 
 	blobcache_put_u32(hdr + 0, BLOBCACHE_MAGIC);

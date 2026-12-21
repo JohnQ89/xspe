@@ -35,9 +35,9 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "win32.h"
+#include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "utf8argv.h"
-#include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "../dirent_cache.h"
 #ifdef CTIL_HAVE_SDL3
 #include "sdl3.h"
