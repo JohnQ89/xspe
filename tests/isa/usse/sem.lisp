@@ -332,6 +332,11 @@
 (run-prog (list (usse-assemble 'i8mad2 :dest-n 0 :src0-n 1 :src1-n 2 :src2-n 3 :cmod0 1 :amod0 1)) :reset nil)
 (check "i8mad2 compl" (aref (usse-temp *cpu*) 0) #x40C040C0)  ; (192, 64, 192, 64)
 
+;; I8MAD2's guard is its two bits after the opcode: cmod1 is not part of the predicate
+(check "i8mad2 guard" (list (usse-predicate (usse-assemble 'i8mad2 :cmod1 1))
+                            (usse-predicate (usse-assemble 'i8mad2 :cmod1 0 :pred 1)))
+       '(0 1))
+
 (check "an unused opcode" (run-prog (list (ash #b10110 59))) +exc-illegal+)
 
 (format t "~D checks~%PASS~%" *checks*)

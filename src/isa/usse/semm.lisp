@@ -87,15 +87,22 @@
   (declare (type usse-ops o) (type (unsigned-byte 1) primattr))
   (cond ((= (uo-secondary o) 1) +b-sa+) ((= primattr 1) +b-pa+) (t +b-temp+)))
 
-(defusse vldst "111 op:2 pred:3 skipinv:1 nosched:1 moe-expand:1 syncstart:1 cache-ext:1 src0-ext:1 src1-ext:1 src2-ext:1 mask-count:4 addr-mode:2 mode:2 primattr:1 range-enable:1 data-type:2 inc-or-dec:1 src0-bank:1 cache-bypass:1 drc-sel:1 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
-  (:doc "op 1: words from guest memory at src0 + src1 + src2 into registers from dest-n; op 2: src2's words to it")
-  (let* ((o (usse-ops cpu)) (size (case data-type (0 4) (1 2) (otherwise 1))))
-    (usse-src0 o 1 src0-n src0-bank src0-ext 0 7)
-    (usse-src12 o 2 src1-n src1-bank src1-ext 0 7)
-    (usse-src12 o 3 src2-n src2-bank src2-ext 0 7)
+(defun ops-vldst (o insn)
+  "decode VLDST's operands into O -> the data size in bytes"
+  (declare (type usse-ops o) (type (unsigned-byte 64) insn))
+  (let ((size (case (ldb (byte 2 36) insn) (0 4) (1 2) (otherwise 1))))
+    (usse-src0 o 1 (ldb (byte 7 14) insn) (ldb (byte 1 34) insn) (ldb (byte 1 50) insn) 0 7)
+    (usse-src12 o 2 (ldb (byte 7 7) insn) (ldb (byte 2 30) insn) (ldb (byte 1 49) insn) 0 7)
+    (usse-src12 o 3 (ldb (byte 7 0) insn) (ldb (byte 2 28) insn) (ldb (byte 1 48) insn) 0 7)
     (usse-ops-begin o 1)
     (dotimes (k 3) (set-type o (+ k 1) +t-i32+))
-    (when (= (aref (uo-bank o) 2) +b-imm+) (setf (aref (uo-num o) 2) (* (aref (uo-num o) 2) size)))
+    (when (= (aref (uo-bank o) 2) +b-imm+)
+      (setf (aref (uo-num o) 2) (* (aref (uo-num o) 2) size)))
+    size))
+
+(defusse vldst "111 op:2 pred:3 skipinv:1 nosched:1 moe-expand:1 syncstart:1 cache-ext:1 src0-ext:1 src1-ext:1 src2-ext:1 mask-count:4 addr-mode:2 mode:2 primattr:1 range-enable:1 data-type:2 inc-or-dec:1 src0-bank:1 cache-bypass:1 drc-sel:1 src1-bank:2 src2-bank:2 dest-n:7 src0-n:7 src1-n:7 src2-n:7"
+  (:doc "op 1: words from guest memory at src0 + src1 + src2 into registers from dest-n; op 2: src2's words to it")
+  (let* ((o (usse-ops cpu)) (size (ops-vldst o insn)))
     (if (or (= op 0) (= op 3) (= data-type 3))
         (usse-unsupported cpu +why-encoding+)
         (let* ((a (lane 32 (usse-load cpu 1 1 0) 0))

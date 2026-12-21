@@ -136,13 +136,15 @@
   (:doc "the dot product of src1 and GPI0 (three components, four with vec4) into the component the mask names,
          the mask turned left each repeat; the destination at offset 0 (ScarletNX)")
   (ops-vdp (usse-ops cpu) insn)
-  (let ((o (usse-ops cpu)))
+  (let ((o (usse-ops cpu)) (mask (uo-mask (usse-ops cpu))))
+    ;; the write mask turns left after each repeat, but the instruction's own mask stays in O
+    ;; for a translator that reads it after the body has run
     (dotimes (%r (+ 1 (uo-count o)))
       (when (= (usse-exc cpu) 0)
         (let* ((n (if (= (uo-smask o) 15) 4 3))
                (dot (vec4-dot n (usse-src 2) (usse-src 3))))
-          (usse-store cpu 0 (vec4-splat dot) (uo-mask o) 0 1)
-          (setf (uo-mask o) (logand (logior (ash (uo-mask o) 1) (ash (uo-mask o) -3)) 15)))))))
+          (usse-store cpu 0 (vec4-splat dot) mask 0 1)
+          (setq mask (logand (logior (ash mask 1) (ash mask -3)) 15)))))))
 
 ;;; ---- VCOMP: the complex unit's RCP, RSQ, LOG, EXP of one component ---------------------------------
 
