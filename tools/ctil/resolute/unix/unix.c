@@ -811,6 +811,8 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 	uint32_t m;
 	ssize_t n;
 	int r;
+	(void)a4;
+	(void)a5;
 
 	switch (k) {
 	case 33: /* pread (fd, buf, n, off) */
@@ -1063,6 +1065,7 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			hf |= 1u; /* MFD_CLOEXEC */
 		if (a1 & 2)
 			hf |= 2u; /* MFD_ALLOW_SEALING */
+		(void)hf;
 #if defined(__linux__) && defined(SYS_memfd_create)
 		r = (int)syscall(SYS_memfd_create, p0, hf);
 		return r < 0 ? cbc_err(errno) : r;
@@ -2557,6 +2560,7 @@ int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 	const char *name = which == 0 ? "prod.keys" : "title.keys";
 	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_HOME");
 	char path[4096];
+	(void)xdg;
 	struct stat st;
 	int k;
 	for (k = 0; k < 2; k++) {
@@ -2668,6 +2672,7 @@ int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32
 	char name[4096], dir[4096], path[4096];
 	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_HOME");
 	struct stat st;
+	(void)xdg;
 	int has_dir, k;
 	if (rlen == 0 || !guest_string(rel, rlen, name, sizeof name))
 		return -1;
