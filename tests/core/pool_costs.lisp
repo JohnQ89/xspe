@@ -13,11 +13,13 @@
           (z1 (pool-costs 'znver1))
           (z2 (pool-costs 'znver2))
           (z4 (pool-costs "znver4"))
+          (z5 (pool-costs "znver5"))
           (none (pool-costs "UNKNOWN-UARCH")))
       (chk "1-arg SKL found" (and skl (= (getf skl :threads) 6)))
       (chk "1-arg ZNVER1 symbol found" (and z1 (= (getf z1 :threads) 8)))
       (chk "1-arg ZNVER2 symbol found" (and z2 (= (getf z2 :threads) 16)))
       (chk "1-arg znver4 lowercase found" (and z4 (= (getf z4 :threads) 12)))
+      (chk "1-arg znver5 lowercase found" (and z5 (= (getf z5 :threads) 32)))
       (chk "1-arg unknown returns nil" (null none))
       (let ((z1-8 (pool-costs "ZNVER1" 8))
             (z1-4 (pool-costs "ZNVER1" 4)))
@@ -44,6 +46,16 @@
                   (= (getf z2-16 :start) 78808)))
         (chk "2-arg committed ZNVER2 14T tie prefers fewer (12T)"
              (and z2-14 (= (getf z2-14 :threads) 12))))
+      (let ((z5-32 (pool-costs "ZNVER5" 32))
+            (z5-16 (pool-costs 'znver5 16)))
+        (chk "2-arg committed ZNVER5 32T exact"
+             (and z5-32
+                  (= (getf z5-32 :threads) 32)
+                  (= (getf z5-32 :start) 189511)
+                  (= (getf z5-32 :item) 53)
+                  (= (getf z5-32 :call) 6)))
+        (chk "2-arg committed ZNVER5 16T falls back to 32T"
+             (and z5-16 (= (getf z5-16 :threads) 32))))
       (let ((g0 (pool-costs "GENERIC-CPU"))
             (g8 (pool-costs "GENERIC-CPU" 8))
             (gs (pool-costs 'generic-cpu 16)))

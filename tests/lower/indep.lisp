@@ -1,6 +1,6 @@
 ;;;; indep.lisp - independent loops: a tile loop on the workers, a row loop in lanes, the same sums as ECL
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;; ID-PICTURE draws a 96 x 80 picture of 16 x 16 tiles: the tile loop is independent and calls a
+;; ID-PICTURE draws a 256 x 256 picture of 16 x 16 tiles: the tile loop is independent and calls a
 ;; function (ctil's workers), each tile's rows have an independent leaf loop over x (the lanes), which
 ;; reads the outer variables SCALE and BIAS and writes a row of the worker's own scratch (PAR-WORKER),
 ;; then the row is copied to the picture. ID-SAXPY is a leaf loop alone (lanes). ID-SPLIT's count is
@@ -9,12 +9,12 @@
 ;; are ECL's (lower_indep); the C has the plans (lower_indep_c). tests/CMakeLists.txt.
 (in-package :core)
 
-(defconstant +id-w+ 96)
-(defconstant +id-h+ 80)
-(declaim (type (simple-array (unsigned-byte 32) (7680)) *id-pic*)
+(defconstant +id-w+ 256)
+(defconstant +id-h+ 256)
+(declaim (type (simple-array (unsigned-byte 32) (65536)) *id-pic*)
          (type (simple-array (signed-byte 32) (1024)) *id-row*)
          (type (simple-array single-float (256)) *id-x* *id-y*))
-(defvar *id-pic* (make-array 7680 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *id-pic* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *id-row* (make-array 1024 :element-type '(signed-byte 32) :initial-element 0)) ; 16 a worker
 (defvar *id-x* (make-array 256 :element-type 'single-float :initial-element 0.0))
 (defvar *id-y* (make-array 256 :element-type 'single-float :initial-element 0.0))
@@ -23,7 +23,7 @@
   "tile TILE of the picture: each pixel an edge function's value, through the worker's row. The
    types bound every value and index, so ctil checks nothing in the lanes (docs/ctil.md)"
   (declare (type (unsigned-byte 8) tile) (type (signed-byte 8) scale bias))
-  (let* ((tx (* 16 (mod tile 6))) (ty (* 16 (floor tile 6))) (base (* 16 (par-worker))))
+  (let* ((tx (* 16 (mod tile 16))) (ty (* 16 (floor tile 16))) (base (* 16 (par-worker))))
     (declare (type (unsigned-byte 8) tx ty) (type (unsigned-byte 16) base))
     (dotimes (j 16)
       (let ((y (+ ty j)))
@@ -39,12 +39,12 @@
 
 (defun id-picture (scale bias)
   (declare (type (signed-byte 8) scale bias))
-  (dotimes (tile 30)
+  (dotimes (tile 256)
     (declare (independent))
     (id-tile tile scale bias))
   (let ((s 0))
     (declare (type (unsigned-byte 64) s))
-    (dotimes (i 7680) (setq s (logand (+ (* s 31) (aref *id-pic* i)) #xFFFFFFFFFFFF)))
+    (dotimes (i 65536) (setq s (logand (+ (* s 31) (aref *id-pic* i)) #xFFFFFFFFFFFF)))
     s))
 
 (defun id-saxpy (a n)
