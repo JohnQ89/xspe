@@ -15,6 +15,14 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(__FreeBSD__)
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 #if defined(_MSC_VER) && !defined(__clang__) && !defined(__GNUC__)
 #include <intrin.h>
 #endif
@@ -3198,14 +3206,102 @@ struct vk_session {
 	VkInstance inst;
 	VkPhysicalDevice pds[CTIL_GPU_SLOTS_MAX];
 	uint32_t ndevs;
+#ifdef __FreeBSD__
+	int fbsd_locked;
+#endif
 };
+
+#ifdef __FreeBSD__
+/* FreeBSD drm-kmod (i915kms) can triple-fault when multiple concurrent processes
+ * open/submit/tear down GPU contexts simultaneously or get killed mid-batch.
+ * Serialize GPU sessions across concurrent ctil planners and defer SIGINT/SIGTERM
+ * until the active batch and Vulkan device teardown complete cleanly. */
+static int g_fbsd_gpu_lock_fd = -1;
+static int g_fbsd_gpu_lock_depth = 0;
+static volatile sig_atomic_t g_fbsd_gpu_sig = 0;
+static struct sigaction g_fbsd_old_int;
+static struct sigaction g_fbsd_old_term;
+static int g_fbsd_sig_installed = 0;
+
+static void fbsd_gpu_sig_handler(int sig)
+{
+	if (g_fbsd_gpu_sig == 0)
+		g_fbsd_gpu_sig = sig;
+}
+
+static int fbsd_gpu_lock_acquire(void)
+{
+	int fd;
+	struct sigaction sa;
+	if (g_fbsd_gpu_lock_depth > 0) {
+		g_fbsd_gpu_lock_depth++;
+		return 1;
+	}
+	fd = open("/tmp/xspe-fbsd-gpu.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0666);
+	if (fd < 0)
+		return 0;
+	while (flock(fd, LOCK_EX) < 0) {
+		if (errno != EINTR) {
+			close(fd);
+			return 0;
+		}
+	}
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = fbsd_gpu_sig_handler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	if (!g_fbsd_sig_installed) {
+		sigaction(SIGINT, &sa, &g_fbsd_old_int);
+		sigaction(SIGTERM, &sa, &g_fbsd_old_term);
+		g_fbsd_sig_installed = 1;
+	}
+	g_fbsd_gpu_lock_fd = fd;
+	g_fbsd_gpu_lock_depth = 1;
+	return 1;
+}
+
+static void fbsd_gpu_lock_release(void)
+{
+	if (g_fbsd_gpu_lock_depth <= 0)
+		return;
+	g_fbsd_gpu_lock_depth--;
+	if (g_fbsd_gpu_lock_depth > 0)
+		return;
+	if (g_fbsd_gpu_lock_fd >= 0) {
+		(void)flock(g_fbsd_gpu_lock_fd, LOCK_UN);
+		close(g_fbsd_gpu_lock_fd);
+		g_fbsd_gpu_lock_fd = -1;
+	}
+	if (g_fbsd_sig_installed) {
+		sigaction(SIGINT, &g_fbsd_old_int, NULL);
+		sigaction(SIGTERM, &g_fbsd_old_term, NULL);
+		g_fbsd_sig_installed = 0;
+	}
+}
+
+static void fbsd_gpu_raise_if_signaled(void)
+{
+	int sig = (int)g_fbsd_gpu_sig;
+	if (sig != 0) {
+		g_fbsd_gpu_sig = 0;
+		raise(sig);
+	}
+}
+#endif
 
 static void vk_session_close(struct vk_session *s)
 {
+#ifdef __FreeBSD__
+	int locked = s->fbsd_locked;
+#endif
 	if (s->destroy && s->inst)
 		s->destroy(s->inst, NULL);
 	vk_dlclose(s->lib);
 	memset(s, 0, sizeof *s);
+#ifdef __FreeBSD__
+	if (locked)
+		fbsd_gpu_lock_release();
+#endif
 }
 
 static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t max_slots)
@@ -3215,6 +3311,9 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	VkInstanceCreateInfo ici;
 
 	memset(s, 0, sizeof *s);
+#ifdef __FreeBSD__
+	s->fbsd_locked = fbsd_gpu_lock_acquire();
+#endif
 	s->lib = vk_dlopen();
 	if (!s->lib || max_slots == 0)
 		goto fail;
@@ -5218,6 +5317,12 @@ out:
 		ro_arena_reset_locked(slot_index, 0);
 	}
 	gpu_unlock();
+#ifdef __FreeBSD__
+	if (g_fbsd_gpu_sig != 0) {
+		vk_global_atexit();
+		fbsd_gpu_raise_if_signaled();
+	}
+#endif
 	return ok;
 }
 

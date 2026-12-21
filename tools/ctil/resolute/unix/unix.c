@@ -51,6 +51,7 @@
 #if defined(__FreeBSD__)
 #include <sys/param.h>
 #include <sys/cpuset.h>
+#include <sys/file.h>
 #endif
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
@@ -7211,24 +7212,165 @@ uint64_t CTIL_N(host_dev_now_ns)(void)
 }
 void CTIL_N(host_dev_say_errno)(int32_t e) { CTIL_N(host_write_string)(strerror(e)); }
 
+#if defined(__FreeBSD__)
+/* FreeBSD drm-kmod (i915kms) can triple-fault when multiple concurrent processes
+ * open/submit/close /dev/dri/renderD* simultaneously or are interrupted mid-ioctl.
+ * Serialize render-node access per node via flock, mask SIGINT/SIGTERM during ioctl,
+ * and release flock strictly after close(fd). Zero effect on other OSes. */
+#define FBSD_DRI_MAX 8
+static struct {
+    int fd;
+    int lock_fd;
+} fbsd_dri_tab[FBSD_DRI_MAX] = {
+    {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}
+};
+static int fbsd_dri_open_count = 0;
+static int fbsd_dri_atexit_reg = 0;
+static volatile sig_atomic_t fbsd_dri_sig = 0;
+static struct sigaction fbsd_dri_old_int;
+static struct sigaction fbsd_dri_old_term;
+
+static void fbsd_dri_sig_handler(int sig)
+{
+    if (fbsd_dri_sig == 0)
+        fbsd_dri_sig = sig;
+}
+
+static void fbsd_dri_atexit(void)
+{
+    for (int i = 0; i < FBSD_DRI_MAX; i++) {
+        if (fbsd_dri_tab[i].fd >= 0) {
+            close(fbsd_dri_tab[i].fd);
+            fbsd_dri_tab[i].fd = -1;
+        }
+        if (fbsd_dri_tab[i].lock_fd >= 0) {
+            (void)flock(fbsd_dri_tab[i].lock_fd, LOCK_UN);
+            close(fbsd_dri_tab[i].lock_fd);
+            fbsd_dri_tab[i].lock_fd = -1;
+        }
+    }
+    fbsd_dri_open_count = 0;
+}
+
+static int fbsd_dri_find(int fd)
+{
+    for (int i = 0; i < FBSD_DRI_MAX; i++)
+        if (fbsd_dri_tab[i].fd == fd)
+            return i;
+    return -1;
+}
+
+static int fbsd_dri_lock_node(const char *name)
+{
+    char lpath[128];
+    int lfd;
+    if (strncmp(name, "/dev/dri/renderD", 16) != 0)
+        return -1;
+    snprintf(lpath, sizeof lpath, "/tmp/xspe-fbsd-dri-renderD%s.lock", name + 16);
+    lfd = open(lpath, O_CREAT | O_RDWR | O_CLOEXEC, 0666);
+    if (lfd < 0)
+        return -1;
+    while (flock(lfd, LOCK_EX) < 0) {
+        if (errno != EINTR) {
+            close(lfd);
+            return -1;
+        }
+    }
+    return lfd;
+}
+
+static void fbsd_dri_track(int fd, int lfd)
+{
+    if (lfd < 0)
+        return;
+    for (int i = 0; i < FBSD_DRI_MAX; i++) {
+        if (fbsd_dri_tab[i].fd < 0) {
+            fbsd_dri_tab[i].fd = fd;
+            fbsd_dri_tab[i].lock_fd = lfd;
+            if (fbsd_dri_open_count == 0) {
+                struct sigaction sa;
+                memset(&sa, 0, sizeof sa);
+                sa.sa_handler = fbsd_dri_sig_handler;
+                sigemptyset(&sa.sa_mask);
+                sa.sa_flags = 0;
+                sigaction(SIGINT, &sa, &fbsd_dri_old_int);
+                sigaction(SIGTERM, &sa, &fbsd_dri_old_term);
+                if (!fbsd_dri_atexit_reg) {
+                    atexit(fbsd_dri_atexit);
+                    fbsd_dri_atexit_reg = 1;
+                }
+            }
+            fbsd_dri_open_count++;
+            return;
+        }
+    }
+    (void)flock(lfd, LOCK_UN);
+    close(lfd);
+}
+
+static void fbsd_dri_release(int fd)
+{
+    int idx = fbsd_dri_find(fd);
+    if (idx < 0)
+        return;
+    fbsd_dri_tab[idx].fd = -1;
+    if (fbsd_dri_tab[idx].lock_fd >= 0) {
+        (void)flock(fbsd_dri_tab[idx].lock_fd, LOCK_UN);
+        close(fbsd_dri_tab[idx].lock_fd);
+        fbsd_dri_tab[idx].lock_fd = -1;
+    }
+    if (fbsd_dri_open_count > 0)
+        fbsd_dri_open_count--;
+    if (fbsd_dri_open_count == 0) {
+        int sig = (int)fbsd_dri_sig;
+        fbsd_dri_sig = 0;
+        sigaction(SIGINT, &fbsd_dri_old_int, NULL);
+        sigaction(SIGTERM, &fbsd_dri_old_term, NULL);
+        if (sig != 0)
+            raise(sig);
+    }
+}
+#endif
+
 int32_t CTIL_N(host_dev_open)(const char *path, int32_t n)
 {
     char name[256];
     int fd;
+#if defined(__FreeBSD__)
+    int lfd = -1;
+#endif
     if (n >= 0)
         snprintf(name, sizeof name, "%s%d", path, (int)n);
     else
         snprintf(name, sizeof name, "%s", path);
+#if defined(__FreeBSD__)
+    lfd = fbsd_dri_lock_node(name);
+#endif
     fd = open(name, O_RDWR);
     if (fd < 0) {
         dev_last_errno = errno;
+#if defined(__FreeBSD__)
+        if (lfd >= 0) {
+            (void)flock(lfd, LOCK_UN);
+            close(lfd);
+        }
+#endif
         return -errno;
     }
     fcntl(fd, F_SETFD, FD_CLOEXEC);
+#if defined(__FreeBSD__)
+    fbsd_dri_track(fd, lfd);
+#endif
     return fd;
 }
 
-void CTIL_N(host_dev_close)(int32_t fd) { close(fd); }
+void CTIL_N(host_dev_close)(int32_t fd)
+{
+    close(fd);
+#if defined(__FreeBSD__)
+    fbsd_dri_release(fd);
+#endif
+}
 
 int32_t CTIL_N(host_dev_ioctl)(int32_t fd, uint64_t request)
 {
@@ -7248,6 +7390,19 @@ int32_t CTIL_N(host_dev_ioctl)(int32_t fd, uint64_t request)
         dev_last_errno = rc;
         return -rc;
     }
+#if defined(__FreeBSD__)
+    if (fbsd_dri_find(fd) >= 0) {
+        sigset_t mask, oldmask;
+        sigemptyset(&mask);
+        sigaddset(&mask, SIGINT);
+        sigaddset(&mask, SIGTERM);
+        sigprocmask(SIG_BLOCK, &mask, &oldmask);
+        do
+            rc = ioctl(fd, req, dev_block.b);
+        while (rc == -1 && (errno == EINTR || errno == EAGAIN));
+        sigprocmask(SIG_SETMASK, &oldmask, NULL);
+    } else
+#endif
     do
         rc = ioctl(fd, req, dev_block.b);
     while (rc == -1 && (errno == EINTR || errno == EAGAIN));
