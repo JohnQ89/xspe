@@ -23,6 +23,8 @@
   ;; lower.c's AN: the candidates of the function, each call's position and weight, the labels seen so far
   (n) (sym +syms-cap+) (ncall) (cpos +calls-cap+) (cw +calls-cap+ (unsigned-byte 64)) (counter)
   (nlab) (lname +gotos-cap+) (lpos +gotos-cap+)
+  ;; the labels a later goto goes back to (an-loops): the rest of the block after one is a loop's body
+  (nloop) (loopname +gotos-cap+)
   ;; the calls' costs, summed up to each; the candidates' ranks
   (pre +pre-cap+ (unsigned-byte 64)) (rgain +syms-cap+ (unsigned-byte 64)) (rat +syms-cap+)
   ;; RI: each object register's live ranges, disjoint, in the order of their starts
@@ -66,6 +68,14 @@
          (and (> cnt 0) (stmt-exits-p (ca lst (+ (ca a n) (- cnt 1)))))))
       (t nil))))
 
+(defun noreturn-call-p (n)
+  "true if N calls a function declared noreturn: its sad path, which never comes back"
+  (declare (type (unsigned-byte 32) n))
+  (let ((f (ca a n)))
+    (declare (type (unsigned-byte 32) f))
+    (and (= (ca kind n) +ca-call+) (= (ca kind f) +ca-id+) (= (sy kind (ca iv f)) +cs-func+)
+         (/= (logand (sy attr (ca iv f)) +cs-attr-noreturn+) 0))))
+
 (defun an-leaf-node-p (n cnt-limit)
   "true if AST subtree N has no real calls (only __xcc_sqrt), no loops, no globals/strings/gotos,
    matching linl.lisp's cross-TU/call-free inlineability; returns remaining budget or 0 on failure"
@@ -75,6 +85,9 @@
   (let ((rem (- cnt-limit 1)) (k (ca kind n)))
     (declare (type (unsigned-byte 32) rem k))
     (cond
+      ;; a cast is no work of its own; a call that never comes back (a check's trap) costs no clobber
+      ((= k +ca-cast+) (an-leaf-node-p (ca a n) cnt-limit))
+      ((noreturn-call-p n) rem)
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-sizeof-t+)
            (= k +ca-break+) (= k +ca-continue+) (= k +ca-empty+) (= k +ca-typedef+))
        rem)
@@ -148,6 +161,33 @@
                (<= (ca d fn) +maxarg+)
                (> (an-leaf-node-p (ca a fn) 17) 0)))))))
 
+(defun loop-label-p (name)
+  (declare (type (unsigned-byte 32) name))
+  (dotimes (i (an nloop) nil) (when (= (an loopname i) name) (return-from loop-label-p t))))
+
+(defun an-loops (n)
+  "the labels of the statement N's tree that a goto after them goes back to, into LOOPNAME (NLAB and LNAME
+   keep the labels seen so far; analyse clears them for an-walk after)"
+  (declare (type (unsigned-byte 32) n))
+  (when (= n 0) (return-from an-loops 0))
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (cond
+      ((= k +ca-label+)
+       (when (< (an nlab) +gotos-cap+)
+         (setf (an lname (an nlab)) (ca iv n) (an nlab) (+ (an nlab) 1)))
+       (an-loops (ca a n)))
+      ((= k +ca-goto+)
+       (dotimes (i (an nlab))
+         (when (and (= (an lname i) (ca iv n)) (not (loop-label-p (ca iv n))) (< (an nloop) +gotos-cap+))
+           (setf (an loopname (an nloop)) (ca iv n) (an nloop) (+ (an nloop) 1)))))
+      ((= k +ca-block+) (dotimes (i (ca b n)) (an-loops (ca lst (+ (ca a n) i)))))
+      ((= k +ca-if+) (an-loops (ca b n)) (an-loops (ca c n)))
+      ((or (= k +ca-while+) (= k +ca-switch+)) (an-loops (ca b n)))
+      ((= k +ca-do+) (an-loops (ca a n)))
+      ((= k +ca-for+) (an-loops (ca d n)))))
+  0)
+
 (defun an-walk (n depth)
   (declare (type (unsigned-byte 32) n depth))
   (when (= n 0) (return-from an-walk 0))
@@ -187,14 +227,23 @@
          (when (and (/= (lw symreg s) 0) (/= a 0))
            (setf (lw sweight s) (+ (lw sweight s) (weight depth))))))
       ((or (= k +ca-block+) (= k +ca-init+))
-       (dotimes (i (ca b n)) (an-walk (ca lst (+ (ca a n) i)) depth)))
+       ;; ctil's loops are a label and a goto back to it: after such a label the rest of the block is the
+       ;; loop's body, one deeper
+       (let ((d depth))
+         (declare (type (unsigned-byte 32) d))
+         (dotimes (i (ca b n))
+           (let ((it (ca lst (+ (ca a n) i))))
+             (declare (type (unsigned-byte 32) it))
+             (when (and (= k +ca-block+) (/= it 0) (= (ca kind it) +ca-label+) (loop-label-p (ca iv it)))
+               (setq d (+ d 1)))
+             (an-walk it d)))))
       ((= k +ca-call+)
        ;; in the order call works them out: the arguments, then the callee
        (dotimes (i (ca c n)) (an-walk (ca lst (+ (ca b n) i)) depth))
        (an-walk (ca a n) depth)
        ;; the call itself comes after its arguments (skip clobber cost for call-free inline builtins/wrappers like sqrt)
        (setf (an counter) (+ (an counter) 1) (lw npos n) (an counter))
-       (unless (an-call-no-clobber-p n)
+       (unless (or (noreturn-call-p n) (an-call-no-clobber-p n))
          (if (>= (an ncall) +calls-cap+)
              (lw-full)
              (setf (an cpos (an ncall)) (lw npos n) (an cw (an ncall)) (weight depth) (an ncall) (+ (an ncall) 1)))))
@@ -308,7 +357,9 @@
 (defun analyse (fn)
   "the registers of the function FN's objects"
   (declare (type (unsigned-byte 32) fn))
-  (setf (an n) 0 (an ncall) 0 (an counter) 0 (an nlab) 0)
+  (setf (an n) 0 (an ncall) 0 (an counter) 0 (an nlab) 0 (an nloop) 0)
+  (an-loops (ca a fn))
+  (setf (an nlab) 0)
   (dotimes (i (ca d fn))
     (let ((ps (ca lst (+ (ca c fn) i))))
       (declare (type (unsigned-byte 32) ps))

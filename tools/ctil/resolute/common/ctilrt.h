@@ -158,6 +158,9 @@
 
 #if defined(__GNUC__) || defined(__clang__)
 CTIL_COLD __attribute__((noreturn))
+#elif defined(__xspe_cc__)
+/* xcc's register choice costs no call at a check whose sad path never comes back */
+__attribute__((noreturn))
 #endif
 void CTIL_N(trap)(const char *what, const char *where);
 
