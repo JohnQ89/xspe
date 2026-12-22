@@ -26,5 +26,16 @@ ok linear nan 10101010
 ok fifo nearest 1e19 FF878787
 ok fifo linear -1e19 FF101010
 ok fifo linear nan FF101010
+ok round8 nan 0
+ok round8 -inf 0
+ok round8 +inf FF
+ok round8 1e19 FF
+ok round24 nan 0
+ok round24 -inf 0
+ok round24 +inf FFFFFF
+ok round24 1e19 FFFFFF
+gx: a triangle with a vertex behind the eye is not drawn: clipping is not described yet
+ok w-nan clip gaps 3
+ok w-nan triangles drawn 0
 all as wanted
 [exit 0]

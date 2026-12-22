@@ -54,9 +54,32 @@
   (cond ((< v 0) 0) ((> v 255) 255) (t v)))
 
 (defun round8 (f)
-  "a colour channel as a single float, rounded to the nearest of 0-255"
+  "a colour channel as a single float, rounded to the nearest of 0-255 (NaN gives 0)"
   (declare (type single-float f))
-  (cond ((< f 0.0) 0) ((> f 255.0) 255) (t (the (unsigned-byte 8) (floor (+ f 0.5))))))
+  (let ((bits (f32-bits f)))
+    (declare (type u32 bits))
+    (cond ((and (= (ldb (byte 8 23) bits) #xFF) (/= (ldb (byte 23 0) bits) 0)) 0)
+          ((<= f 0.0) 0)
+          ((>= f 255.0) 255)
+          (t (the (unsigned-byte 8) (floor (+ f 0.5)))))))
+
+(defun round24 (f)
+  "a 24-bit depth value as a single float, rounded to 0-#xFFFFFF (NaN gives 0)"
+  (declare (type single-float f))
+  (let ((bits (f32-bits f)))
+    (declare (type u32 bits))
+    (cond ((and (= (ldb (byte 8 23) bits) #xFF) (/= (ldb (byte 23 0) bits) 0)) 0)
+          ((<= f 0.0) 0)
+          ((>= f 16777215.0) #xFFFFFF)
+          (t (the u32 (floor (+ f 0.5)))))))
+
+(defun w-behind-p (w)
+  "T when clip W is non-positive or NaN (behind the eye or invalid)"
+  (declare (type single-float w))
+  (let ((bits (f32-bits w)))
+    (declare (type u32 bits))
+    (or (and (= (ldb (byte 8 23) bits) #xFF) (/= (ldb (byte 23 0) bits) 0))
+        (<= w 0.0))))
 
 ;;; ---- the TEV ---------------------------------------------------------------------------------
 
@@ -348,7 +371,7 @@
   (declare (type flipper g) (type u32 x y) (type single-float la lb lc) (type (unsigned-byte 2) ia ib ic))
   (let* ((i (+ (* y +efb-width+) x))
          (zf (+ (* la (aref (fl-vz g) ia)) (* lb (aref (fl-vz g) ib)) (* lc (aref (fl-vz g) ic))))
-         (z (cond ((< zf 0.0) 0) ((> zf 16777215.0) #xFFFFFF) (t (the u32 (floor (+ zf 0.5))))))
+         (z (round24 zf))
          (early (= (gx-get g PE_CONTROL early) 1)))
     (declare (type u32 i z) (type single-float zf))
     (when (or (not early) (depth-test g i z))
@@ -410,7 +433,7 @@
 (defun gx-triangle (g ia ib ic)
   "the triangle of vertex slots IA IB IC into the EFB"
   (declare (type flipper g) (type (unsigned-byte 2) ia ib ic))
-  (when (or (<= (aref (fl-vw g) ia) 0.0) (<= (aref (fl-vw g) ib) 0.0) (<= (aref (fl-vw g) ic) 0.0))
+  (when (or (w-behind-p (aref (fl-vw g) ia)) (w-behind-p (aref (fl-vw g) ib)) (w-behind-p (aref (fl-vw g) ic)))
     (gx-gap g +gap-clip+)
     (return-from gx-triangle nil))
   (let* ((ax (fix4 (aref (fl-vx g) ia))) (ay (fix4 (aref (fl-vy g) ia)))
@@ -473,7 +496,7 @@
          (bc0 (aref (fl-vc0 g) ib)) (bc1 (aref (fl-vc1 g) ib))
          (lsize (gx-get g LINE_POINT line)))
     (declare (type single-float ax ay az aw bx by bz bw) (type u32 ac0 ac1 bc0 bc1) (type u8 lsize))
-    (when (or (<= aw 0.0) (<= bw 0.0))
+    (when (or (w-behind-p aw) (w-behind-p bw))
       (gx-gap g +gap-clip+)
       (return-from gx-line nil))
     (when (= lsize 0) (return-from gx-line nil))
@@ -522,7 +545,7 @@
          (c0 (aref (fl-vc0 g) ia)) (c1 (aref (fl-vc1 g) ia))
          (psize (gx-get g LINE_POINT point)))
     (declare (type single-float px py pz pw) (type u32 c0 c1) (type u8 psize))
-    (when (<= pw 0.0)
+    (when (w-behind-p pw)
       (gx-gap g +gap-clip+)
       (return-from gx-point nil))
     (when (= psize 0) (return-from gx-point nil))
