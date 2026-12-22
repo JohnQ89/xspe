@@ -10,4 +10,6 @@ feg congruence xor-cancel: 0 (cost 0)
 feg const-fold-64: 100 (cost 0)
 feg scale-10k: ok (T)
 feg saturate memo: ok (T)
+feg full: NIL; the next question: 101
+<src>/src/isel/feg.lisp:<line>: warning: feg: the e-graph's rules are full (+FEG-RULES+, fegcore.lisp): no answer
 [exit 0]

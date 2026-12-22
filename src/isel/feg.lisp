@@ -281,11 +281,11 @@
     "true, with a line on stderr, when a capacity of fegcore.lisp's store is full: no answer then"
     (let ((why (fegc-failed)))
       (unless (= why 0)
-        (format *error-output* "feg: the e-graph's ~A are full (~A, fegcore.lisp): no answer~%"
-                (case why (1 "nodes") (2 "table slots") (3 "pattern nodes") (4 "rules") (5 "goals of a match")
-                      (t "terms"))
-                (case why (1 "+FEG-NODES+") (2 "+FEG-TABLE+") (3 "+FEG-PATTERNS+") (4 "+FEG-RULES+")
-                      (5 "+FEG-GOALS+") (t "+FEG-TERMS+")))
+        (warn "feg: the e-graph's ~A are full (~A, fegcore.lisp): no answer"
+              (case why (1 "nodes") (2 "table slots") (3 "pattern nodes") (4 "rules") (5 "goals of a match")
+                    (t "terms"))
+              (case why (1 "+FEG-NODES+") (2 "+FEG-TABLE+") (3 "+FEG-PATTERNS+") (4 "+FEG-RULES+")
+                    (5 "+FEG-GOALS+") (t "+FEG-TERMS+")))
         t)))
 
   (defvar *feg-sat-memo* (make-hash-table :test 'equal))

@@ -51,3 +51,7 @@
        (r3 (let ((*feg-inferred-rules* (cons '((:and (:var 0) (:var 0)) (:var 0) nil) *feg-inferred-rules*)))
              (feg-saturate fe :width 64 :rounds 4 :max-nodes 4096 :max-alts 4))))
   (format t "feg saturate memo: ok (~A)~%" (and (eq r1 r2) (equal r1 r3) (not (eq r1 r3)))))
+;; A full store (300 rules, the e-graph keeps 256): no answer and a line on stderr, and the next question is answered
+(let* ((full (feg-saturate '(:add (:var 0) 1) :rules (loop repeat 300 collect '((:pvar 0) (:pvar 0) nil))))
+       (next (feg-saturate '(:add (:mul 17 3) (:sub 100 50)))))
+  (format t "feg full: ~S; the next question: ~S~%" full (first next)))
