@@ -11,7 +11,8 @@
 ;;;; three frames; a key KEYCNT does not name and an interrupt IE has not,
 ;;;; which leave it asleep; the key KEYCNT names, which wakes it. Then asleep
 ;;;; again with the RTC's 1 Hz interrupt alone, which wakes it a guest second
-;;;; after the boot: in the 60th frame slept, of both sleeps.
+;;;; after the boot: in the 60th frame slept, of both sleeps. Last, the serial
+;;;; port's registers, and HALTCNT's GBA mode, which ends the run.
 
 (in-package :sys.nds)
 
@@ -88,4 +89,19 @@
   (t-write7 16 #x04000132 #x0001)
   (t-write7 8 #x04000301 #xC0)
   (t-run "nothing to wake it" 1)
+  (t-keys "A let go" #x3FD)
+  (t-write7 16 #x04000132 #x4001)
+  (t-keys "A again" #x3FC)
+  ;; the serial port keeps what is written, a byte alone too, and starts nothing; BIOSPROT's high half is no
+  ;; register left out
+  (t-write7 32 #x04000120 #x12345678)
+  (t-write7 16 #x04000128 #x4003)
+  (t-write7 8 #x04000129 #x20)
+  (t-write7 16 #x0400030A 0)
+  (board-cpu-switch 1)
+  (say 0 "serial port: " (hex (bus7-read 32 #x04000120) 8) " " (hex (bus7-read 16 #x04000128) 4) ", not described "
+       (udec *io7-unknown*))
+  (board-cpu-switch 0)
+  (t-write7 8 #x04000301 #x40)                  ; the GBA mode: the DS ends
+  (say 0 "HALTCNT 40h: stop " (udec *board-stop*) ", not described " (udec *io7-unknown*))
   0)

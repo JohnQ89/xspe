@@ -12,6 +12,9 @@
 ;;;;                   running CPU's, the board's second)
 ;;;;   130h KEYINPUT   the keys (io.lisp's), 132h KEYCNT its own, 134h RCNT
 ;;;;                   kept (it lets the RTC's interrupt through), 136h EXTKEYIN X, Y, the pen, the hinge (io.lisp's)
+;;;;   120h-12Bh       the serial port's data and SIOCNT (128h): kept, nothing is
+;;;;                   connected and no transfer runs, as the GBA's
+;;;;                   (src/sys/gba/io.lisp) *(unverified)*
 ;;;;   138h RTC        the RTC chip's serial port (rtc.lisp)
 ;;;;   180h-188h       the IPC port's ARM7 side (ipc.lisp), 04100000h its
 ;;;;                   receive FIFO
@@ -25,17 +28,21 @@
 ;;;;                   running CPU's *IME*, *IE*, *IF*)
 ;;;;   240h VRAMSTAT  which of the VRAM banks C and D it has (vram.lisp)
 ;;;;   241h WRAMSTAT   WRAMCNT, as the ARM9 set it
-;;;;   300h POSTFLG, 301h HALTCNT (2 halts it, 3 is sleep), 304h POWCNT2,
+;;;;   300h POSTFLG, 301h HALTCNT (1 is the GBA mode, 2 halts it, 3 is
+;;;;                   sleep), 304h POWCNT2,
 ;;;;                   308h BIOSPROT
 ;;;;   400h-51Fh       the sound (spu.lisp)
 ;;;;   04800000h-0480FFFFh  the Wi-Fi's registers and RAM (wifi.lisp)
 ;;;;   04FFFA1Ch       no$gba's debug port, the ARM7's own line (io.lisp)
 ;;;;
-;;;; The high halves of IME, IPCFIFOCNT and POWCNT2 read 0 and keep nothing
+;;;; The high halves of IME, IPCFIFOCNT, BIOSPROT and POWCNT2 read 0 and keep nothing
 ;;;; (a word's access reaches them). Every other register reads 0 and keeps
 ;;;; nothing: counted, its offset said
-;;;; the first time (*IO7-UNKNOWN*), and each one at --log 2. So does
-;;;; HALTCNT's GBA mode.
+;;;; the first time (*IO7-UNKNOWN*), and each one at --log 2.
+;;;;
+;;;; HALTCNT's GBA mode turns the console into a GBA until its power goes off:
+;;;; the DS ends there, which is said, and so does the run. No GBA is in this
+;;;; build to go on with.
 ;;;;
 ;;;; Sleep stops the whole board (arm7cpu.lisp). What wakes it is an interrupt
 ;;;; raised that the ARM7's IE has. Asleep, two are raised: the keypad's, by
@@ -51,9 +58,12 @@
 (defparameter *biosprot* 0)
 (defparameter *postflg7* 1)
 (defparameter *io7-unknown* 0)
+(declaim (type (simple-array u16 (6)) *sio7*))
+(defparameter *sio7* (make-array 6 :element-type 'u16 :initial-element 0))   ; 120h-12Bh, the serial port's
 
 (defun io7-reset ()
   (setq *keycnt7* 0 *rcnt7* #x8000 *powcnt2* 0 *biosprot* 0 *postflg7* 1 *io7-unknown* 0)
+  (dotimes (i 6) (setf (aref *sio7* i) 0))
   (dma7-reset)
   (spi-reset)
   (rtc-reset)
@@ -73,8 +83,8 @@
 (defmacro irq7-ie () "the ARM7's IE, whichever CPU runs" '(if (= *running-cpu* 1) *ie* (aref *irq-bank* 4)))
 
 (defun haltcnt-write (mode)
-  "HALTCNT's bits 6-7: 2 halts the ARM7 until IE AND IF; 3 is sleep (arm7cpu.lisp); 1 (the GBA mode) is not
-   described"
+  "HALTCNT's bits 6-7: 2 halts the ARM7 until IE AND IF; 3 is sleep (arm7cpu.lisp); 1 is the GBA mode,
+   where the DS ends"
   (declare (type u32 mode))
   (cond ((= mode 2) (setq *arm7-halted* 1))
         ((= mode 3)
@@ -85,11 +95,9 @@
            (when (once 61)
              (say 0 "nds: the ARM7 sleeps with neither the keypad's nor the RTC's interrupt on (IE " (hex (irq7-ie) 8)
                   ", KEYCNT " (hex *keycnt7* 4) ", RCNT " (hex *rcnt7* 4) "): nothing here wakes it"))))
-        ((/= mode 0)
-         (setq *io7-unknown* (+ *io7-unknown* 1))
-         (when (once 14)
-           (say 0 "nds: the ARM7 writes HALTCNT's mode " (udec mode)
-                " (the GBA mode), not described: it runs on"))))
+        ((= mode 1)
+         (say 0 "nds: the ARM7 starts the GBA mode (HALTCNT's mode 1): the DS ends here, and this build has no GBA")
+         (setq *board-stop* 2)))
   nil)
 
 (defun read7-16 (off)
@@ -99,6 +107,7 @@
         ((= off #x006) *vcount*)
         ((and (>= off #xB0) (< off #xE0)) (dma7-read (- off #xB0)))
         ((and (>= off #x100) (< off #x110)) (timer-read off))
+        ((and (>= off #x120) (< off #x12C)) (aref *sio7* (ash (- off #x120) -1)))
         ((= off #x130) *keyinput*)
         ((= off #x132) *keycnt7*)
         ((= off #x134) *rcnt7*)
@@ -109,7 +118,7 @@
         ((= off #x1C0) (spicnt-read))
         ((= off #x1C2) (spidata-read))
         ((= off #x206) (if (logbitp 1 *powcnt2*) *wifi-waitcnt* 0))
-        ((or (= off #x186) (= off #x20A) (= off #x306) (key2-seed-p off)) 0)
+        ((or (= off #x186) (= off #x20A) (= off #x306) (= off #x30A) (key2-seed-p off)) 0)
         ((card-reg-p off) (if (logbitp 11 *exmemcnt*) (read16 off) 0))
         ((= off #x204) (logior (logand *exmemcnt* #xFF80) *exmemcnt7*))
         ((= off #x208) *ime*)
@@ -146,6 +155,8 @@
           ((= off #x006) nil)
           ((and (>= off #xB0) (< off #xE0)) (dma7-write (- off #xB0) v mask))
           ((and (>= off #x100) (< off #x110)) (timer-write off (merged (timer-written off))))
+          ((and (>= off #x120) (< off #x12C))
+           (let ((i (ash (- off #x120) -1))) (setf (aref *sio7* i) (merged (aref *sio7* i)))))
           ((= off #x130) nil)
           ((= off #x132) (setq *keycnt7* (merged *keycnt7*)))
           ((= off #x134) (setq *rcnt7* (merged *rcnt7*)))
@@ -157,7 +168,7 @@
           ((= off #x184) (ipc2-cnt-write 1 (logior (logand (aref *ipc2-cnt* 1) #xBFFF (lognot mask)) (logand v mask))))
           ((= off #x1C0) (spicnt-write (merged (logand *spicnt* #xCF03))))
           ((= off #x1C2) (when (/= (logand mask #xFF) 0) (spidata-write (logand v #xFF))))
-          ((or (= off #x186) (= off #x20A) (= off #x306) (key2-seed-p off)) nil)
+          ((or (= off #x186) (= off #x20A) (= off #x306) (= off #x30A) (key2-seed-p off)) nil)
           ((card-reg-p off) (when (logbitp 11 *exmemcnt*) (write16 off v mask)))
           ((= off #x204) (setq *exmemcnt7* (logand (merged *exmemcnt7*) #x7F)))   ; the rest the ARM9's to write
           ((= off #x206) (when (logbitp 1 *powcnt2*) (setq *wifi-waitcnt* (logand (merged *wifi-waitcnt*) #x3F))))

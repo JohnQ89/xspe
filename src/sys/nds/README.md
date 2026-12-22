@@ -74,7 +74,8 @@ The maintainer chose:
 - In `lle`: the firmware file is never written, and what the firmware writes of its flash below 3FA00h lasts for the
   run only; a page write's wrap at 256 bytes and its time. Both CPUs share one ROMCTRL, AUXSPICNT and card command,
   where the console has each its own; a card's block is there at once.
-- HALTCNT's GBA mode: counted with the ARM7's other registers not described, each said once.
+- HALTCNT's GBA mode: the DS ends there, as the console's does until its power goes off; this is said and the run
+  ends. No GBA is in this build to go on with. The serial port's transfers: its registers only keep what is written.
 - The Wi-Fi's radio: reception, a network, melonDS's access point and multiplayer, and WEP (a WEP frame sent gets
   melonDS's fixed check word). A CMD frame's clients never reply. melonDS's 8 microsecond step is not kept: what it
   does at a step happens at its own microsecond.
