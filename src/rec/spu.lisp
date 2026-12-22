@@ -86,9 +86,9 @@
 
   (defun spu-no-chain-p (insn)
     "does INSN disable chaining out of its block? Channels that alter the decrementer,
-     unmask/acknowledge/read events, read the decrementer, or drain the MFC queue; bisled;
-     and indirect branches with E=1, D=0 (bits 18=1, 19=0) that enable interrupts so
-     spu-rec-run checks spu-take-interrupt before running the target"
+     unmask/acknowledge/read events, read the decrementer, or drain the MFC queue; and bisled.
+     E=1, D=0 indirect branches chain through rec-emit-link-guard (leaving only when spu-ie is 1
+     and event-mask is nonzero)"
     (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
            (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
            (has-effect (lambda (name)
@@ -96,11 +96,7 @@
                                  (let ((k (car p)))
                                    (and (consp k) (eq (car k) :effect) (symbolp (second k))
                                         (string= (symbol-name (second k)) name))))
-                               writes)))
-           (writes-ie (some (lambda (p)
-                              (and (consp (car p)) (eq (caar p) :place)
-                                   (equal (second (car p)) '(isa.spu:spu-ie cpu))))
-                            writes)))
+                               writes))))
       (cond
         ((funcall has-effect "SPU-CHAN-WRITE")
          `(case (ldb (byte 7 7) insn)
@@ -114,8 +110,17 @@
         ((funcall has-effect "SPU-CHAN-COUNT")
          `(= (ldb (byte 7 7) insn) ,isa.spu::+spu-rdeventstat+))
         ((funcall has-effect "SPU-EVENT-PENDING") t)
-        (writes-ie `(and (logbitp 18 insn) (not (logbitp 19 insn))))
         (t nil))))
+
+  (defun spu-ie-enable-p (insn)
+    "does INSN write spu-ie (an indirect branch with D/E bits)?"
+    (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
+           (writes (isel::guest-writes insn (isel::guest-assumptions insn))))
+      (and (some (lambda (p)
+                   (and (consp (car p)) (eq (caar p) :place)
+                        (equal (second (car p)) '(isa.spu:spu-ie cpu))))
+                 writes)
+           t)))
 
   (defun spu-timebase-read-p (insn)
     "does INSN read spu-timebase (decrementer or event status read/write/ack, or bisled)?"
@@ -155,6 +160,19 @@
        (or ,@(nreverse clauses)))))
 
 (define-spu-timebase-p)
+
+(defmacro define-spu-ie-branch-p ()
+  (let ((clauses nil))
+    (dolist (i (isa-insn-list 'isa.spu::spu))
+      (when (spu-ie-enable-p i)
+        (push `(= (logand insn ,(insn-mask i)) ,(insn-match i)) clauses)))
+    `(defun spu-rec-ie-branch-p (insn)
+       "T when SPU instruction word INSN is an indirect branch with E=1, D=0 (bits 18=1, 19=0)"
+       (declare (type u32 insn))
+       (and (logbitp 18 insn) (not (logbitp 19 insn))
+            (or ,@(nreverse clauses))))))
+
+(define-spu-ie-branch-p)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -293,6 +311,16 @@
              (setf (isa.spu:spu-npc *spu-rec-pre*) (isa.spu:spu-pc *spu-rec-pre*))
              (setq *spu-rec-pre-taken* 1 *spu-rec-pre-word* insn *spu-rec-pre-index* (isa.spu:spu-decode insn)))
            nil)
+         (defun rec-emit-link-guard ()
+           "on SPU E=1, D=0 indirect branches, leave the chain when spu-ie is 1 and
+            (event-mask & (event-stat | +spu-event-tm+)) != 0 so spu-rec-run takes any pending
+            interrupt or caps the budget for an unmasked decrementer"
+           (if (and (= *rec-cell-per-inst* 1) (spu-rec-ie-branch-p *rec-insn-word*))
+               (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
+                                            (slot-offset isa.spu::spu isa.spu::event-mask)
+                                            (slot-offset isa.spu::spu isa.spu::event-stat)
+                                            isa.spu:+spu-event-tm+)
+               0))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
            :fetch spu-rec-fetch :plans (spu-rec-plans) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
@@ -300,6 +328,16 @@
            :no-chain-p spu-no-chain-p :no-probe-in-p spu-rec-timebase-p
            :call-hook spu-rec-pre-call :call-hook-if (/= *spu-rec-lockstep* 0)))
       '(progn
+         (defun rec-emit-link-guard ()
+           "on SPU E=1, D=0 indirect branches, leave the chain when spu-ie is 1 and
+            (event-mask & (event-stat | +spu-event-tm+)) != 0 so spu-rec-run takes any pending
+            interrupt or caps the budget for an unmasked decrementer"
+           (if (and (= *rec-cell-per-inst* 1) (spu-rec-ie-branch-p *rec-insn-word*))
+               (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
+                                            (slot-offset isa.spu::spu isa.spu::event-mask)
+                                            (slot-offset isa.spu::spu isa.spu::event-stat)
+                                            isa.spu:+spu-event-tm+)
+               0))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
            :fetch spu-rec-fetch :plans (spu-rec-plans) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
@@ -348,14 +386,25 @@
              (unless (= (aref *lcode-entry* slot) entry)
                (error "no SPU block at ~X has entry ~D" (isa.spu:spu-pc cpu) entry))
              (loop
-               (let* ((mask (aref *lcode-mask* slot)) (n (spu-rec-reference-block slot cpu))
+               (let* ((bpc (isa.spu:spu-pc cpu))
+                      (blen (aref *lcode-len* slot))
+                      (last-word (if (> blen 0)
+                                     (spu-rec-fetch ls (logand (+ bpc (* +lcode-insn-bytes+ (- blen 1)))
+                                                               +lcode-addr-mask+))
+                                     0))
+                      (mask (aref *lcode-mask* slot)) (n (spu-rec-reference-block slot cpu))
                       (native (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1))))))
                  (when (= *spu-ref-normal* 0)
                    (setq *ref-chain-native* (+ *ref-chain-native* native))
                    (return (+ *ref-chain-total* n)))
                  (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
                        *ref-chain-native* (+ *ref-chain-native* native))
-                 (if (= (aref *lcode-cell* slot) +code-full+)
+                 (if (or (= (aref *lcode-cell* slot) +code-full+)
+                         (and (spu-rec-ie-branch-p last-word)
+                              (/= (isa.spu:spu-ie cpu) 0)
+                              (/= (logand (isa.spu:spu-event-mask cpu)
+                                          (logior (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-tm+))
+                                  0)))
                      (return *ref-chain-total*)
                      (let* ((base-cell (aref *lcode-cell* slot))
                             (cell (+ base-cell (* 2 *ref-chain-inst*)))

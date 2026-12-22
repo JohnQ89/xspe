@@ -871,6 +871,23 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
+  "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
+   (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends
+   (uses RAX and R8; preserves RCX and RDX)"
+  (declare (type u32 off8 off-mask off-stat imm) (ignorable off8 off-mask off-stat imm))
+  (rec-host-case
+    :x86-64 ((rec-x86-ctx (rec-form movzx.r32.r/m8) 0 off8)
+             (rec-x86 (rec-form neg.r/m32) 0 0 0 0)
+             (rec-x86-ctx (rec-form and.r32.r/m32) 0 off-mask)
+             (rec-x86-ctx (rec-form mov.r32.r/m32) 8 off-stat)
+             (when (/= imm 0)
+               (rec-x86 (rec-form or.r/m32.imm32) 0 8 0 imm))
+             (rec-x86 (rec-form test.r/m32.r32) 8 0 0 0)
+             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+             *rec-pos*)
+    :i386 (0)))
+
 (defun rec-emit-link-guard-call (fn-addr)
   "link guard that calls C predicate FN-ADDR(context, cell-index), preserving membase, context, chain record
    and cell registers, and branches out when the returned C bool is nonzero -> where that branch ends"

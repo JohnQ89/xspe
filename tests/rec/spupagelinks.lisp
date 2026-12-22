@@ -112,6 +112,44 @@
   (brnz 3 #x194)
   (stop #x16))
 
+;; E=1, D=0 indirect branches (bihze untaken + bie taken) with a non-TM event mask (#x2, not pending):
+;; stays in one chain because neither TM nor any pending event can fire mid-chain
+(defprogram *bie-nomask* #x500
+  (il 1 #x2) (wrch 1 1)
+  (il 1 1) (ila 2 bntgt) (il 3 4) (il 4 0)
+  bnloop
+  (bihz 1 2 :rb 16)
+  (ai 4 4 1)
+  (bi 2 :rb 16)
+  bntgt
+  (ai 4 4 10)
+  (ai 3 3 -1)
+  (brnz 3 bnloop)
+  (stop #x17))
+
+;; bie with ONLY SPU_EVENT_TM (#x20) unmasked and decrementer due 51 insns later:
+;; the chain started with spu-ie = 0 (full turn budget), so bie must exit via its link guard
+;; so spu-rec-run caps the budget at the decrementer deadline and fires at the exact boundary
+(defprogram *bie-handler* 0
+  (rdch 11 0)
+  (wrch 2 11)
+  (ai 4 4 100)
+  (stop #x18))
+
+(defprogram *bie-dec50* #x600
+  (ila 6 bdstart) (bi 6 :rb 32)
+  bdstart
+  (il 1 #x20) (wrch 1 1) (wrch 2 1)
+  (il 2 52) (br bdset)
+  bdset (wrch 7 2)
+  (il 4 0) (il 3 100) (ila 6 bdloop)
+  (bi 6 :rb 16)
+  bdloop
+  (ai 4 4 1)
+  (ai 3 3 -1)
+  (brnz 3 bdloop)
+  (stop #x19))
+
 (declaim (type isa.spu:spu *ref* *rec* *zero*))
 (defparameter *ref* (isa.spu:make-spu))
 (defparameter *rec* (isa.spu:make-spu))
@@ -221,6 +259,15 @@
   (put-words #x180 *tbpoly*)
   (put-words #x400 *tb-ret*)
   (run-probe-case "tbprobe warm" #x180)
-  (run-probe-case "tbprobe steady" #x180))
+  (run-probe-case "tbprobe steady" #x180)
+  ;; bihze untaken + bie taken with event-mask = 0: chains in 1 entry after warm
+  (put-words #x500 *bie-nomask*)
+  (run-probe-case "bie nomask warm" #x500)
+  (run-probe-case "bie nomask steady" #x500)
+  ;; bie with only SPU_EVENT_TM (#x20) unmasked, decrementer due 50 insns later: must exit and fire exact
+  (put-words 0 *bie-handler*)
+  (put-words #x600 *bie-dec50*)
+  (run-probe-case "bie dec50 warm" #x600)
+  (run-probe-case "bie dec50 steady" #x600))
 
 #-ctil (main)

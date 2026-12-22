@@ -1110,9 +1110,9 @@
          (when (>= *rec-chain-guard* 0)
            (setq *rec-guard-jump* ,guard-byte
                  guard *rec-guard-jump*))
-         (setq *rec-guard-own* (rec-emit-link-guard))
          (when (= *rec-cell-per-inst* 1)
            ,step-inst)
+         (setq *rec-guard-own* (rec-emit-link-guard))
          ,@(when load-pc
              `((unless (= *rec-link-known* 1)
                  ,load-pc)))

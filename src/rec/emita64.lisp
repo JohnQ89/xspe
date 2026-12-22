@@ -608,6 +608,22 @@
   (rec-a64 (a64w cbnz-64 :rt 10 :imm19 0))
   *rec-pos*)
 
+(defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
+  "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
+   (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends
+   (uses X10, X11 and X12; preserves X9 and X15)"
+  (declare (type u32 off8 off-mask off-stat imm))
+  (rec-a64-ctx 1 1 10 off8)
+  (rec-a64 (a64w sub-addsub-shift-32 :rd 10 :rn +a64-zr+ :rm 10 :shift 0 :imm6 0))
+  (rec-a64-ctx 4 1 11 off-mask)
+  (rec-a64 (a64w and-log-shift-32 :rd 10 :rn 10 :rm 11 :shift 0 :imm6 0))
+  (rec-a64-ctx 4 1 11 off-stat)
+  (when (/= imm 0)
+    (rec-mov-imm 12 imm)
+    (rec-a64 (a64w orr-log-shift-32 :rd 11 :rn 11 :rm 12 :shift 0 :imm6 0)))
+  (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn 10 :rm 11 :shift 0 :imm6 0))
+  (rec-a64-bcond 1))
+
 (defun rec-emit-link-guard-call (fn-addr)
   "link guard that calls C predicate FN-ADDR(context, cell-index), preserving X9 (cell) and X15 (chain record),
    and branches out when the returned C bool (W0 low byte) is nonzero -> where that branch ends"
