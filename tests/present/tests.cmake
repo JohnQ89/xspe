@@ -1035,106 +1035,104 @@ xspe_eval_test(sw_raster_ring ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/packag
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
     ${present_t}/swring.lisp)
 # Step 6: full PS2 GS compute rasterizer (guest-gs.lisp + src/sys/ps2/gsqueue.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
-if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
-    xspe_eval_test(present_gsam ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+xspe_eval_test(present_gsam ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${XSPE_GS_RASTER} ${present_t}/gsam.lisp)
+# host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
+xspe_eval_test(present_ps1am ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_RDNA_GFX1036}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1am.lisp)
+# amraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
+xspe_eval_test(am_raster_ring ${XSPE_CORE} ${XSPE_RDNA_GFX1036}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${present_t}/amring.lisp)
+# PS3 RSX 3D draws on XSPE_GPU=amdgpu: raster + rsxgrv + rastergrv + grvrdna + am3d + rdnaexec (no GPU needed)
+if(present_rsx)
+    xspe_eval_test(present_ps3am ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
         ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-        ${XSPE_GS_RASTER} ${present_t}/gsam.lisp)
-    # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvrdna + amraster + rdnaexec (no GPU needed)
-    xspe_eval_test(present_ps1am ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_RDNA_GFX1036}
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/rsxscene.lisp ${present_t}/ps3am.lisp)
+    # RDNA 3D presenter (am3d.lisp) wired to core:gpustate (:rdna state-shadow, PM4/GTT dedup,
+    # disjoint-bbox parallelism, fast-clear gpumeta, single fused IB, 0-pixel-diff parity)
+    xspe_eval_test(present_am3d_gpustate ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
         ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1am.lisp)
-    # amraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
-    xspe_eval_test(am_raster_ring ${XSPE_CORE} ${XSPE_RDNA_GFX1036}
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/am3d_gpustate.lisp)
+    # Native RDNA GFX10.3 hardware 3D pipeline (grvrdna VS/PS FP16_ABGR RB+ lowering, GFX PM4 packets,
+    # core:gpustate context-roll elimination, gpumeta fast-clear elision, deferred stencil, 3-slot async ring)
+    xspe_eval_test(present_am3d_gfx ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
         ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-        ${present_t}/amring.lisp)
-    # PS3 RSX 3D draws on XSPE_GPU=amdgpu: raster + rsxgrv + rastergrv + grvrdna + am3d + rdnaexec (no GPU needed)
-    if(present_rsx)
-        xspe_eval_test(present_ps3am ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/rsxscene.lisp ${present_t}/ps3am.lisp)
-        # RDNA 3D presenter (am3d.lisp) wired to core:gpustate (:rdna state-shadow, PM4/GTT dedup,
-        # disjoint-bbox parallelism, fast-clear gpumeta, single fused IB, 0-pixel-diff parity)
-        xspe_eval_test(present_am3d_gpustate ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/am3d_gpustate.lisp)
-        # Native RDNA GFX10.3 hardware 3D pipeline (grvrdna VS/PS FP16_ABGR RB+ lowering, GFX PM4 packets,
-        # core:gpustate context-roll elimination, gpumeta fast-clear elision, deferred stencil, 3-slot async ring)
-        xspe_eval_test(present_am3d_gfx ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/am3d_gfx.lisp)
-        # Native RDNA 3 (GFX11 / gfx1103) hardware 3D pipeline (NGG HW_GS + Attribute Ring, WQM lds_param_load +
-        # VINTERP/DPP PS, GFX11 MIMG/CB/DB/PM4 without PKT3_CLEAR_STATE or MISSING_IN_GFX11 registers)
-        xspe_eval_test(present_am3d_gfx11 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX}
-            ${XSPE_RDNA_GFX1103_COMPUTE}
-            ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
-            ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna3/phoenix.lisp
-            ${PROJECT_SOURCE_DIR}/src/isa/rdna/rop.lisp
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/am3d_gfx11.lisp)
-        # Solver-driven GPU VP+FP placement (core:passplan :shade-vp -> :shade-fp), DRAW_INDEX_2 topologies,
-        # hardware culling, and inline compute SH register deduplication on RDNA
-        xspe_eval_test(present_am3d_vp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-            ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/am3d_vp.lisp)
-    endif()
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/am3d_gfx.lisp)
+    # Native RDNA 3 (GFX11 / gfx1103) hardware 3D pipeline (NGG HW_GS + Attribute Ring, WQM lds_param_load +
+    # VINTERP/DPP PS, GFX11 MIMG/CB/DB/PM4 without PKT3_CLEAR_STATE or MISSING_IN_GFX11 registers)
+    xspe_eval_test(present_am3d_gfx11 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX}
+        ${XSPE_RDNA_GFX1103_COMPUTE}
+        ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna3/phoenix.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/rdna/rop.lisp
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/am3d_gfx11.lisp)
+    # Solver-driven GPU VP+FP placement (core:passplan :shade-vp -> :shade-fp), DRAW_INDEX_2 topologies,
+    # hardware culling, and inline compute SH register deduplication on RDNA
+    xspe_eval_test(present_am3d_vp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/am3d_vp.lisp)
 endif()
 # Adreno raw 3D presenter (a8raster.lisp) wired to core:gpustate (:adreno state-shadow, 9-dword zero-roll
 # fast-path draws, fast-clear gpumeta, batched KGSL IB submission) on both A610 and A830 (no GPU needed)
@@ -1166,39 +1164,37 @@ xspe_eval_test(present_gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/
 xspe_lower_test(gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp
     ${present_t}/gputrack.lisp)
 # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvi915 + i9raster + euexec (no GPU needed)
-if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
-    xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_I915_CFL}
+xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_I915_CFL}
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1i9.lisp)
+if(present_rsx)
+    # The shared scene includes both interpolated colour and unsupported texture draws.
+    xspe_eval_test(present_ps3i9 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_I915_CFL}
         ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
         ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
-        ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${present_t}/ps1i9.lisp)
-    if(present_rsx)
-        # The shared scene includes both interpolated colour and unsupported texture draws.
-        xspe_eval_test(present_ps3i9 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_I915_CFL}
-            ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
-            ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
-            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
-            ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp ${XSPE_PRESENT_I9}
-            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/i9fragment.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-            ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
-            ${present_t}/rsxscene.lisp ${present_t}/ps3i9.lisp)
-    endif()
-    # i9raster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, 4 KiB dirty coalescing, and dispatch cap (no GPU needed)
-    xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
-        ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
-        ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
-        ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
-        ${present_t}/i9ring.lisp)
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp ${XSPE_PRESENT_I9}
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/i9fragment.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/rastergrv.lisp
+        ${present_t}/rsxscene.lisp ${present_t}/ps3i9.lisp)
 endif()
+# i9raster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, 4 KiB dirty coalescing, and dispatch cap (no GPU needed)
+xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
+    ${present_t}/i9ring.lisp)

@@ -129,34 +129,32 @@ foreach(m a610 a830)
         ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}}
         ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
-    # registered once the plans exist (a build that made them, then cmake again), as i915's
-    if(EXISTS ${adreno_grvplans_${m}})
-        xspe_eval_test(adreno_grv_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvk.lisp)
-        xspe_eval_test(adreno_grvtheta_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvtheta.lisp)
-        # the float kernels, judged by the flushed meaning (fkref.lisp)
-        xspe_eval_test(adreno_grvfk_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
-            ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/fkref.lisp
-            ${adreno_t}/grvfk.lisp)
-        # the fragment stage (grvadreno-compile-fs): graphics graphs on the guest's quads against grvrun.lisp
-        xspe_eval_test(adreno_grvfs_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
-            ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${adreno_t}/fsgraphs.lisp
-            ${adreno_t}/grvfs.lisp)
-        # newly unlocked grv ops (f2i/f2u/i2f/u2f/fpow/fsub/clz/unorm8/atomic-and/or), cbank folding, 4-MRT, sync
-        xspe_eval_test(adreno_grvops_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
-            ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
-            ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${adreno_t}/grvops.lisp)
-    endif()
+    # they read the plans adreno_grvplans_${m} writes: tools/ci/run-tests.py builds what a selected test reads
+    xspe_eval_test(adreno_grv_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvk.lisp)
+    xspe_eval_test(adreno_grvtheta_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/grvtheta.lisp)
+    # the float kernels, judged by the flushed meaning (fkref.lisp)
+    xspe_eval_test(adreno_grvfk_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${adreno_t}/fkref.lisp
+        ${adreno_t}/grvfk.lisp)
+    # the fragment stage (grvadreno-compile-fs): graphics graphs on the guest's quads against grvrun.lisp
+    xspe_eval_test(adreno_grvfs_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
+        ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${adreno_t}/fsgraphs.lisp
+        ${adreno_t}/grvfs.lisp)
+    # newly unlocked grv ops (f2i/f2u/i2f/u2f/fpow/fsub/clz/unorm8/atomic-and/or), cbank folding, 4-MRT, sync
+    xspe_eval_test(adreno_grvops_${m} ${XSPE_CORE} ${XSPE_ADRENO_${M}} ${adreno_src}/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
+        ${adreno_grvplans_${m}} ${PROJECT_SOURCE_DIR}/src/present/a8pkg.lisp ${adreno_t}/grvops.lisp)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c
         COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/adreno_grvkdev_${m}.c --prefix ${XSPE_PREFIX} -R unix,adreno
             ${adreno_grv_${m}} ${adreno_t}/fkref.lisp ${adreno_t}/grvkdev.lisp
