@@ -98,6 +98,26 @@
   (agb-or (ash (bit-field cnt 8 5) 11)
           (+ (ash (bit-field cnt 8 5) 11) (if (= (e2d-id e) 0) (ash (bit-field (e2d-dispcnt e) 27 3) 16) 0))))
 
+(defun bg-tiles16-line (e bg tiles map wide hofs yo)
+  "a text background's line of 16-colour tiles without mosaic, a tile's row at a time: TILES the tiles' base, MAP the
+   map's row's, WIDE 1 a map of 64 columns, HOFS and YO the first pixel's place in it"
+  (declare (type e2d e) (type u32 bg tiles map wide hofs yo))
+  (let ((px 0) (xo (logand hofs #x1FF)))
+    (declare (type u32 px xo))
+    (loop while (< px (e2d-width))
+          do (let* ((entry (bg16 e (+ map (ash (logand xo #xF8) -2) (if (= wide 1) (ash (logand xo #x100) 3) 0))))
+                    (at (+ tiles (* (logand entry #x3FF) 32)
+                           (* 4 (if (= (bit-at entry 11) 1) (- 7 (logand yo 7)) (logand yo 7)))))
+                    (row (logior (bg16 e at) (ash (bg16 e (+ at 2)) 16))) (flip (if (= (bit-at entry 10) 1) 7 0))
+                    (colours (* (ash entry -12) 16)) (tx (logand xo 7)) (n (min (- 8 tx) (- (e2d-width) px))))
+               (declare (type u32 entry at row flip colours tx n))
+               (dotimes (i n)
+                 (let ((index (logand (ash row (- (* 4 (logxor (logand (+ tx i) 7) flip)))) 15)))
+                   (declare (type u32 index))
+                   (setf (bgl bg (logand (+ px i) #xFF)) (if (= index 0) 0 (bg-pal e (+ colours index))))))
+               (setq px (+ px n) xo (logand (+ xo n) #x1FF)))))
+  nil)
+
 (defun bg-text-line (e bg py)
   "a text background's line PY: its map's entry read once a tile"
   (declare (type e2d e) (type u32 bg py))
@@ -113,6 +133,9 @@
         (progn (setq map (+ map (ash (logand yo #x1F8) 3)))
                (when (= wide 1) (setq map (+ map (ash (logand yo #x100) 3)))))
         (setq map (+ map (ash (logand yo #xF8) 3))))
+    (when (and (= mosaic 0) (= (bit-at cnt 7) 0))
+      (bg-tiles16-line e bg tiles map wide hofs yo)
+      (return-from bg-text-line nil))
     (dotimes (px (e2d-width))
       (let* ((x (if (= mosaic 1) (- px (mod px mw)) px)) (xo (logand (+ x hofs) #x1FF)) (tx 0) (ty 0) (index 0))
         (declare (type u32 x xo tx ty index))
