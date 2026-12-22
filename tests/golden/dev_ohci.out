@@ -141,4 +141,12 @@ ok an ED that is its own NextED: the frame's service is refused once after 16384
 ok and the next frame's the same way, said once
 ok a late isochronous TD that is its own NextTD, a queue that never empties: its retirements end with the frame's visits
 ok a hardware reset: USBRESET, the registers and the root hub at their reset values, no frame due
+ok hid-kbd attached on port 0: CCS|PPS|CSC on port 0, PPS only on port 1
+ok hid-kbd port 0 reset: CCS|PES|PPS|PRSC
+ok hid-kbd GET_DESCRIPTOR(Device): done queue retired with CC=0, WDH set, device descriptor bytes
+usb: HID boot keyboard configured (addr 2)
+ok hid-kbd SET_ADDRESS(2) + SET_CONFIGURATION(1): addr=2, cfg=1
+ok hid-kbd EP1 IN initial report: retired with CC=0 and 8 zero bytes
+ok hid-kbd EP1 IN unchanged input: NAK leaves TD on ED
+ok hid-kbd EP1 IN D-pad Up: retired with HID key 0x52 in byte 2
 [exit 0]

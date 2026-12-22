@@ -169,8 +169,13 @@
 (defconstant +rha-nps+ #x200)
 (defconstant +rha-writable+ #xFF001B00)
 ;; HcRhPortStatus
+(defconstant +p-ccs+ #x01)
+(defconstant +p-pes+ #x02)
+(defconstant +p-pss+ #x04)
+(defconstant +p-prs+ #x10)
 (defconstant +p-pps+ #x100)
 (defconstant +p-csc+ #x10000)
+(defconstant +p-prsc+ #x100000)
 (defconstant +p-changes+ #x1F0000)       ; CSC, PESC, PSSC, OCIC, PRSC
 ;; condition codes ([OHCI] table 4-7)
 (defconstant +cc-not-responding+ 5)
@@ -180,7 +185,9 @@
   (ports 1 :type u32)                     ; NDP, the root hub's downstream ports
   (done-count 7 :type u32)                ; the done queue's interrupt counter
   (ratio 1 :type u32)                     ; control EDs still to get a transaction before a bulk ED
-  (fno 0 :type u32))                      ; 1: FrameNumber's bit 15 changed since HccaFrameNumber was written
+  (fno 0 :type u32)                       ; 1: FrameNumber's bit 15 changed since HccaFrameNumber was written
+  (kbd-port 15 :type u32)                 ; root-hub port carrying a USB HID boot keyboard (15: none)
+  (kbd (make-usb-hid-kbd) :type usb-hid-kbd))
 
 (defmacro ohci-r (o off) `(dev-reg ,o ,off))
 
@@ -197,6 +204,12 @@
   (setf (ohci-ports o) n)
   nil)
 
+(defun ohci-attach-hid-kbd (o port)
+  "attach a USB 1.1 HID Boot Keyboard to root-hub PORT (0..NDP-1, or 15 to detach); effective on next OHCI-RESET"
+  (declare (type ohci o) (type u32 port))
+  (setf (ohci-kbd-port o) port)
+  nil)
+
 ;;; ---- memory, as the controller masters it: little-endian words ------------------------------
 
 (defun ohci-set-memory (o flat mask limit)
@@ -204,8 +217,15 @@
   (declare (type ohci o) (type u32 flat mask) (type u64 limit))
   (usb-hc-set-memory o flat mask limit))
 
+(defun ohci-set-wide-memory (o bus-base limit)
+  "the controller's memory in the wide space: bus address A in [BUS-BASE, BUS-BASE + LIMIT) -> A - BUS-BASE"
+  (declare (type ohci o) (type u64 bus-base limit))
+  (usb-hc-set-wide-memory o bus-base limit))
+
 (defmacro rd32 (o a) `(usb-hc-rd32 ,o ,a))
 (defmacro wr32 (o a v) `(usb-hc-wr32 ,o ,a ,v))
+(defmacro rd8 (o a) `(usb-hc-rd8 ,o ,a))
+(defmacro wr8 (o a v) `(usb-hc-wr8 ,o ,a ,v))
 
 ;;; ---- the interrupt ----------------------------------------------------------------------------
 
@@ -232,10 +252,13 @@
 ;;; ---- the resets -----------------------------------------------------------------------------
 
 (defun hub-reset (o)
-  "the root hub at its reset values: NoPowerSwitching with NDP ports, nothing else"
+  "the root hub at its reset values: NoPowerSwitching with NDP ports, plus any attached device"
   (declare (type ohci o))
   (setf (ohci-r o +r-rha+) (logior +rha-nps+ (ohci-ports o)) (ohci-r o +r-rhb+) 0 (ohci-r o +r-rhs+) 0)
   (dotimes (i 15) (setf (ohci-r o (+ +r-port+ (* 4 i))) 0))
+  (when (< (ohci-kbd-port o) (ohci-ports o))
+    (usb-hid-kbd-reset (ohci-kbd o))
+    (setf (ohci-r o (+ +r-port+ (* 4 (ohci-kbd-port o)))) (logior +p-ccs+ +p-csc+)))
   nil)
 
 (defun soft-reset (o)
@@ -305,8 +328,18 @@
   (declare (type ohci o) (type u32 i v))
   (let* ((off (+ +r-port+ (* 4 i))) (old (ohci-r o off)) (p (logand old (lognot (logand v +p-changes+)))))
     (declare (type u32 off old p))
-    ;; SetPortEnable, SetPortSuspend, SetPortReset: nothing is connected
-    (unless (= (logand v #x16) 0) (setq p (logior p +p-csc+)))
+    (if (= i (ohci-kbd-port o))
+        (progn
+          (when (logbitp 0 v) (setq p (logand p (lognot +p-pes+))))        ; ClearPortEnable
+          (when (logbitp 1 v) (setq p (logior p +p-pes+)))                 ; SetPortEnable
+          (when (logbitp 2 v) (setq p (logior p +p-pss+)))                 ; SetPortSuspend
+          (when (logbitp 3 v) (setq p (logand p (lognot +p-pss+))))        ; ClearSuspendStatus
+          (when (logbitp 4 v)                                              ; SetPortReset
+            (usb-hid-kbd-reset (ohci-kbd o))
+            (setq p (logior (logand p (lognot +p-prs+)) +p-ccs+ +p-pes+ +p-prsc+)))
+          (setq p (logior p +p-ccs+)))
+        ;; SetPortEnable, SetPortSuspend, SetPortReset: nothing is connected
+        (unless (= (logand v #x16) 0) (setq p (logior p +p-csc+))))
     (when (and (= (logand (ohci-r o +r-rha+) +rha-nps+) 0) (not (port-global-p o i)))
       (when (logbitp 8 v) (setq p (logior p +p-pps+)))                    ; SetPortPower
       (when (logbitp 9 v) (setq p (logand p (lognot +p-pps+)))))          ; ClearPortPower
@@ -389,19 +422,109 @@
     (when (and (/= di 7) (< di (ohci-done-count o))) (setf (ohci-done-count o) di)))
   nil)
 
-(defun service-general (o ed head)
-  "the transaction of ED's first general TD, which no device answers ([OHCI] 4.3.1.3.6.1): the error counted, the
-   third one retiring the TD and halting the ED"
-  (declare (type ohci o) (type u32 ed head))
-  (let* ((td (logand head #xFFFFFFF0)) (w (rd32 o td)) (ec (ldb (byte 2 26) w)))
-    (declare (type u32 td w ec))
-    (if (< ec 2)
-        (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb (+ ec 1) (byte 2 26) w)))
-        (progn
-          (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb 3 (byte 2 26) w)))
-          ;; halted, the carry the TD's own toggle or as it was
-          (retire o ed td (logior 1 (if (logbitp 25 w) (ash (ldb (byte 1 24) w) 1) (logand head 2))) 1))))
-  nil)
+(defun td-len (cbp be)
+  "byte length of a general TD buffer [CBP..BE] spanning at most two 4 KiB pages ([OHCI] 4.3.1.2)"
+  (declare (type u32 cbp be))
+  (cond ((= cbp 0) 0)
+        ((= (logand cbp #xFFFFF000) (logand be #xFFFFF000)) (+ (- be cbp) 1))
+        (t (+ (- 4096 (logand cbp #xFFF)) (+ (logand be #xFFF) 1)))))
+
+(defun td-addr (cbp be off)
+  "DMA bus address of byte OFF inside general TD buffer [CBP..BE]"
+  (declare (type u32 cbp be off))
+  (let ((n0 (- 4096 (logand cbp #xFFF))))
+    (declare (type u32 n0))
+    (if (or (= (logand cbp #xFFFFF000) (logand be #xFFFFF000)) (< off n0))
+        (wrap 32 (+ cbp off))
+        (wrap 32 (+ (logand be #xFFFFF000) (- off n0))))))
+
+(defun retire-ok (o ed td w ncbp next-tog)
+  "complete and retire TD with CC=NOERROR, updating CurrentBufferPointer and data toggle"
+  (declare (type ohci o) (type u32 ed td w ncbp next-tog))
+  (wr32 o td (dpb 0 (byte 4 28) (dpb 0 (byte 2 26) (dpb (logior 2 (logand next-tog 1)) (byte 2 24) w))))
+  (wr32 o (+ td 4) ncbp)
+  (retire o ed td (ash (logand next-tog 1) 1) 0))
+
+(defun service-hid-kbd (o ed flags head periodic)
+  "attempt to serve ED's first TD on the attached HID boot keyboard -> 0 NAK, 1 retired, 2 no matching device"
+  (declare (type ohci o) (type u32 ed flags head periodic))
+  (let ((kp (ohci-kbd-port o)) (k (ohci-kbd o)))
+    (declare (type u32 kp) (type usb-hid-kbd k))
+    (if (or (>= kp (ohci-ports o))
+            (not (logbitp 1 (ohci-r o (+ +r-port+ (* 4 kp)))))
+            (/= (logand flags #x7F) (usb-hid-kbd-addr k)))
+        2
+        (let* ((td (logand head #xFFFFFFF0)) (w (rd32 o td))
+               (cbp (rd32 o (+ td 4))) (be (rd32 o (+ td 12)))
+               (en (ldb (byte 4 7) flags)) (edir (ldb (byte 2 11) flags))
+               (dp (if (or (= edir 1) (= edir 2)) edir (ldb (byte 2 19) w)))
+               (tlen (td-len cbp be))
+               (td-t (ldb (byte 2 24) w))
+               (cur-tog (if (>= td-t 2) (logand td-t 1) (ldb (byte 1 1) head))))
+          (declare (type u32 td w cbp be en edir dp tlen td-t cur-tog))
+          (cond
+            ;; Control endpoint 0
+            ((= en 0)
+             (cond
+               ((= dp 0)                                                  ; SETUP
+                (when (>= tlen 8)
+                  (let ((lo (logior (rd8 o (td-addr cbp be 0))
+                                    (ash (rd8 o (td-addr cbp be 1)) 8)
+                                    (ash (rd8 o (td-addr cbp be 2)) 16)
+                                    (ash (rd8 o (td-addr cbp be 3)) 24)))
+                        (hi (logior (rd8 o (td-addr cbp be 4))
+                                    (ash (rd8 o (td-addr cbp be 5)) 8)
+                                    (ash (rd8 o (td-addr cbp be 6)) 16)
+                                    (ash (rd8 o (td-addr cbp be 7)) 24))))
+                    (declare (type u32 lo hi))
+                    (usb-hid-kbd-setup k lo hi)))
+                (retire-ok o ed td w 0 1)
+                1)
+               ((= dp 2)                                                  ; IN (data or status stage)
+                (let ((rem (usb-hid-kbd-ep0-rem k)))
+                  (declare (type u32 rem))
+                  (if (and (> tlen 0) (> rem 0))
+                      (let* ((n (min tlen rem))
+                             (ncbp (if (< n tlen) (td-addr cbp be n) 0)))
+                        (declare (type u32 n ncbp))
+                        (dotimes (i n) (wr8 o (td-addr cbp be i) (usb-hid-kbd-ep0-take k)))
+                        (retire-ok o ed td w ncbp (logxor cur-tog 1)))
+                      (progn
+                        (usb-hid-kbd-ep0-status-in k)
+                        (retire-ok o ed td w (if (> tlen 0) cbp 0) (logxor cur-tog 1)))))
+                1)
+               (t                                                         ; OUT (data or status stage)
+                (retire-ok o ed td w 0 (logxor cur-tog 1))
+                1)))
+            ;; Interrupt IN endpoint 1 (8-byte HID Boot Keyboard report)
+            ((and (= en 1) (= dp 2) (= periodic 1))
+             (if (and (/= (usb-hid-kbd-cfg k) 0) (= (usb-hid-kbd-poll k) 1))
+                 (let* ((n (min tlen 8))
+                        (ncbp (if (< n tlen) (td-addr cbp be n) 0)))
+                   (declare (type u32 n ncbp))
+                   (dotimes (i n) (wr8 o (td-addr cbp be i) (usb-hid-kbd-report-byte k i)))
+                   (retire-ok o ed td w ncbp (logxor cur-tog 1))
+                   1)
+                 0))
+            ((= periodic 1) 0)
+            (t 2))))))
+
+(defun service-general (o ed flags head periodic)
+  "the transaction of ED's first general TD: routed to any attached device, else DEVICENOTRESPONDING ([OHCI] 4.3.1.3.6.1)"
+  (declare (type ohci o) (type u32 ed flags head periodic))
+  (let ((r (service-hid-kbd o ed flags head periodic)))
+    (declare (type u32 r))
+    (if (/= r 2)
+        r
+        (let* ((td (logand head #xFFFFFFF0)) (w (rd32 o td)) (ec (ldb (byte 2 26) w)))
+          (declare (type u32 td w ec))
+          (if (< ec 2)
+              (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb (+ ec 1) (byte 2 26) w)))
+              (progn
+                (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb 3 (byte 2 26) w)))
+                ;; halted, the carry the TD's own toggle or as it was
+                (retire o ed td (logior 1 (if (logbitp 25 w) (ash (ldb (byte 1 24) w) 1) (logand head 2))) 1)))
+          1))))
 
 (defun service-iso (o ed flags head tail)
   "ED's isochronous TDs in this frame ([OHCI] 4.3.2.3): the late ones retired, then the frame's packet of the first
@@ -454,10 +577,13 @@
           ((and (not (logbitp 15 flags)) (reserved-pid-p o flags head))
            (dev-refuse o 0 "ohci: a general TD with the reserved PID (DP 11b) is refused: left on its queue, its ED as one with no TD")
            0)
-          (t (dev-set-bits o +r-status+ filled)
-             (if (logbitp 15 flags)
-                 (service-iso o ed flags head tail)
-                 (progn (service-general o ed head) 1))))))
+          (t (if (logbitp 15 flags)
+                 (progn (dev-set-bits o +r-status+ filled)
+                        (service-iso o ed flags head tail))
+                 (let ((r (service-general o ed flags head (if (= filled 0) 1 0))))
+                   (declare (type u32 r))
+                   (unless (= r 0) (dev-set-bits o +r-status+ filled))
+                   r))))))
 
 (defun visit-p (o)
   "the frame's service may visit another ED; refused once when it may not"

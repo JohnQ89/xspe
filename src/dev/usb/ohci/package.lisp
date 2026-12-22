@@ -5,5 +5,6 @@
   (:use :cl :core :lib :dev :dev.usb.core)
   (:export
     #:ohci #:make-ohci #:+ohci-never+
-    #:ohci-set-ports #:ohci-set-memory #:ohci-reset #:ohci-read #:ohci-write
+    #:ohci-set-ports #:ohci-set-memory #:ohci-set-wide-memory #:ohci-attach-hid-kbd #:ohci-kbd
+    #:ohci-reset #:ohci-read #:ohci-write
     #:ohci-advance #:ohci-to-event #:ohci-line))

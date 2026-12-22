@@ -45,29 +45,69 @@
   (fault 0 :type u32)                     ; 0: ok, 1: memory fault noted, 2: signalled
   (mem 0 :type u32)                       ; flat address of bus address 0
   (mask 0 :type u32)                      ; bus address bits selecting a byte of memory
-  (limit 0 :type u64))                    ; bus addresses below this are valid memory
+  (wide 0 :type u32)                      ; 0: flat mem window, 1: wide-memory window (host-wmem-*)
+  (wide-base 0 :type u64)                 ; bus address mapped to wide-memory physical address 0
+  (limit 0 :type u64))                    ; valid byte range of memory
 
-;;; ---- Bus-master DMA memory window (little-endian words) -------------------------------------
+;;; ---- Bus-master DMA memory window (little-endian words and bytes) ---------------------------
 
 (defun usb-hc-set-memory (hc flat mask limit)
-  "set HC's bus-master memory window: bus address A below LIMIT maps to FLAT + (A & MASK)"
+  "set HC's flat bus-master memory window: bus address A below LIMIT maps to FLAT + (A & MASK)"
   (declare (type usb-hc hc) (type u32 flat mask) (type u64 limit))
-  (setf (usb-hc-mem hc) flat (usb-hc-mask hc) mask (usb-hc-limit hc) limit)
+  (setf (usb-hc-wide hc) 0 (usb-hc-wide-base hc) 0
+        (usb-hc-mem hc) flat (usb-hc-mask hc) mask (usb-hc-limit hc) limit)
+  nil)
+
+(defun usb-hc-set-wide-memory (hc bus-base limit)
+  "set HC's wide-memory DMA window: bus address A in [BUS-BASE, BUS-BASE + LIMIT) maps to wide memory A - BUS-BASE"
+  (declare (type usb-hc hc) (type u64 bus-base limit))
+  (setf (usb-hc-wide hc) 1 (usb-hc-wide-base hc) bus-base (usb-hc-limit hc) limit)
+  nil)
+
+(defun usb-hc-rd8 (hc a)
+  "read byte at bus address A, or 0 and note fault when outside memory"
+  (declare (type usb-hc hc) (type u64 a))
+  (if (= (usb-hc-wide hc) 1)
+      (if (and (>= a (usb-hc-wide-base hc)) (< (- a (usb-hc-wide-base hc)) (usb-hc-limit hc)))
+          (host-wmem-read8 (- a (usb-hc-wide-base hc)))
+          (progn (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)) 0))
+      (if (< a (usb-hc-limit hc))
+          (mem-read 8 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) :le)
+          (progn (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)) 0))))
+
+(defun usb-hc-wr8 (hc a v)
+  "write byte V at bus address A, or note fault when outside memory"
+  (declare (type usb-hc hc) (type u64 a) (type u32 v))
+  (if (= (usb-hc-wide hc) 1)
+      (if (and (>= a (usb-hc-wide-base hc)) (< (- a (usb-hc-wide-base hc)) (usb-hc-limit hc)))
+          (host-wmem-write8 (- a (usb-hc-wide-base hc)) (logand v #xFF))
+          (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)))
+      (if (< a (usb-hc-limit hc))
+          (mem-write 8 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) (logand v #xFF) :le)
+          (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1))))
   nil)
 
 (defun usb-hc-rd32 (hc a)
   "read 32-bit little-endian word at bus address A, or 0 and note fault when outside memory"
   (declare (type usb-hc hc) (type u64 a))
-  (if (and (< a #xFFFFFFF0) (<= (+ a 4) (usb-hc-limit hc)))
-      (mem-read 32 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) :le)
-      (progn (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)) 0)))
+  (if (= (usb-hc-wide hc) 1)
+      (if (and (>= a (usb-hc-wide-base hc)) (<= (+ (- a (usb-hc-wide-base hc)) 4) (usb-hc-limit hc)))
+          (host-wmem-read32 (- a (usb-hc-wide-base hc)))
+          (progn (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)) 0))
+      (if (and (< a #xFFFFFFF0) (<= (+ a 4) (usb-hc-limit hc)))
+          (mem-read 32 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) :le)
+          (progn (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)) 0))))
 
 (defun usb-hc-wr32 (hc a v)
   "write 32-bit little-endian word V at bus address A, or note fault when outside memory"
   (declare (type usb-hc hc) (type u64 a) (type u32 v))
-  (if (and (< a #xFFFFFFF0) (<= (+ a 4) (usb-hc-limit hc)))
-      (mem-write 32 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) v :le)
-      (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)))
+  (if (= (usb-hc-wide hc) 1)
+      (if (and (>= a (usb-hc-wide-base hc)) (<= (+ (- a (usb-hc-wide-base hc)) 4) (usb-hc-limit hc)))
+          (host-wmem-write32 (- a (usb-hc-wide-base hc)) v)
+          (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)))
+      (if (and (< a #xFFFFFFF0) (<= (+ a 4) (usb-hc-limit hc)))
+          (mem-write 32 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) v :le)
+          (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1))))
   nil)
 
 (defun usb-hc-rd64 (hc a)

@@ -553,6 +553,65 @@
   (check "a hardware reset: USBRESET, the registers and the root hub at their reset values, no frame due"
          (list (r #x04) (r #x0C) (r #x18) (r #x20) (r #x24) (r #x3C) (r #x48) (r #x54) (ohci-line *o*) (ohci-to-event *o*))
          (list 0 0 0 0 0 0 #x202 #x100 0 +ohci-never+))
+  ;; ---- attached USB HID boot keyboard on port 0 (ohci-attach-hid-kbd)
+  (ohci-attach-hid-kbd *o* 0)
+  (start #x94)                            ; USBOPERATIONAL, CLE + PLE
+  (check "hid-kbd attached on port 0: CCS|PPS|CSC on port 0, PPS only on port 1"
+         (list (r #x54) (r #x58)) '(#x10101 #x100))
+  (w #x54 #x10010)                        ; clear CSC, SetPortReset
+  (check "hid-kbd port 0 reset: CCS|PES|PPS|PRSC" (r #x54) #x100103)
+  ;; Control GET_DESCRIPTOR(Device, 18) on addr 0 ep 0 (SETUP + DATA IN + STATUS OUT)
+  (put #x4000 #x01000680 #x00120000)      ; SETUP packet: 80 06 00 01 00 00 12 00
+  (put #x4100 0 0 0 0 0)                  ; 18-byte IN buffer
+  (put #x3000 #xF2E00000 #x4000 #x3010 #x4007) ; TD0: SETUP, DATA0, DI=7
+  (put #x3010 #xF3F00000 #x4100 #x3020 #x4111) ; TD1: IN, DATA1, DI=7, 18 bytes
+  (put #x3020 #xF3080000 0 #x3030 0)           ; TD2: OUT, DATA1, DI=0, 0 bytes
+  (put #x2000 #x00080000 #x3030 #x3000 0)      ; ED: FA=0, EN=0, D=0, MPS=8
+  (w #x20 #x2000) (w #x08 #x2)
+  (frames 2)
+  (check "hid-kbd GET_DESCRIPTOR(Device): done queue retired with CC=0, WDH set, device descriptor bytes"
+         (list (ldb (byte 4 28) (m #x3000)) (ldb (byte 4 28) (m #x3010)) (ldb (byte 4 28) (m #x3020))
+               (logand (r #x0C) #x2) (logand (m #x4100) #xFFFF))
+         '(0 0 0 2 #x0112))
+  (w #x0C #x2)
+  ;; SET_ADDRESS(2) + SET_CONFIGURATION(1)
+  (put #x4000 #x00020500 0)               ; SETUP: SET_ADDRESS(2)
+  (put #x3000 #xF2E00000 #x4000 #x3010 #x4007)
+  (put #x3010 #xF3100000 0 #x3020 0)      ; STATUS IN, DI=0
+  (put #x2000 #x00080000 #x3020 #x3000 0)
+  (w #x20 #x2000) (w #x08 #x2)
+  (frames 2)
+  (w #x0C #x2)
+  (put #x4000 #x00010900 0)               ; SETUP: SET_CONFIGURATION(1)
+  (put #x3000 #xF2E00000 #x4000 #x3010 #x4007)
+  (put #x3010 #xF3100000 0 #x3020 0)
+  (put #x2000 #x00080002 #x3020 #x3000 0) ; ED: FA=2, EN=0
+  (w #x20 #x2000) (w #x08 #x2)
+  (frames 2)
+  (w #x0C #x2)
+  (check "hid-kbd SET_ADDRESS(2) + SET_CONFIGURATION(1): addr=2, cfg=1"
+         (list (usb-hid-kbd-addr (ohci-kbd *o*)) (usb-hid-kbd-cfg (ohci-kbd *o*))) '(2 1))
+  ;; Periodic EP1 IN interrupt report: initial idle report, NAK when unchanged, Up key (#x52) on change
+  (ref-hid-set 0 0)
+  (put #x4200 #xFFFFFFFF #xFFFFFFFF)
+  (put #x3100 #xF2100000 #x4200 #x3110 #x4207) ; IN, 8 bytes, DI=0
+  (put #x2100 #x00081082 #x3110 #x3100 0)      ; ED: FA=2, EN=1, D=IN(2), MPS=8
+  (table #x2100)
+  (frames 2)
+  (check "hid-kbd EP1 IN initial report: retired with CC=0 and 8 zero bytes"
+         (list (ldb (byte 4 28) (m #x3100)) (m #x4200) (m #x4204)) '(0 0 0))
+  (w #x0C #x2)
+  (put #x3100 #xF2100000 #x4200 #x3110 #x4207)
+  (put #x2100 #x00081082 #x3110 #x3100 0)
+  (frame)
+  (check "hid-kbd EP1 IN unchanged input: NAK leaves TD on ED" (logand (m #x2108) #xFFFFFFF0) #x3100)
+  (ref-hid-set 0 (ash 1 4))
+  (frames 2)
+  (check "hid-kbd EP1 IN D-pad Up: retired with HID key 0x52 in byte 2"
+         (list (ldb (byte 4 28) (m #x3100)) (ldb (byte 8 16) (m #x4200))) '(0 #x52))
+  (ref-hid-set 0 0)
+  (ohci-attach-hid-kbd *o* 15)
+  (ohci-reset *o*)
   nil)
 
 (ohci-main)

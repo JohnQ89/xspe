@@ -17,8 +17,16 @@
     #:usb-setup-windex #:usb-setup-wlength
     ;; Shared host controller base struct & accessors
     #:usb-hc #:usb-hc-fault #:usb-hc-mem #:usb-hc-mask #:usb-hc-limit
+    #:usb-hc-wide #:usb-hc-wide-base
     #:usb-hc-visits #:usb-hc-frame-left
     ;; Shared DMA, interrupt, root-hub port, visit-budget & periodic-timer helpers
-    #:usb-hc-set-memory #:usb-hc-rd32 #:usb-hc-wr32 #:usb-hc-rd64 #:usb-hc-reg64
+    #:usb-hc-set-memory #:usb-hc-set-wide-memory
+    #:usb-hc-rd8 #:usb-hc-wr8 #:usb-hc-rd32 #:usb-hc-wr32 #:usb-hc-rd64 #:usb-hc-reg64
     #:usb-hc-line #:usb-port-index #:usb-hc-visit-p
-    #:usb-hc-to-event #:usb-hc-advance-loop))
+    #:usb-hc-to-event #:usb-hc-advance-loop
+    ;; Shared USB 1.1 HID Boot Keyboard device (hidkbd.lisp)
+    #:usb-hid-kbd #:make-usb-hid-kbd
+    #:usb-hid-kbd-addr #:usb-hid-kbd-cfg #:usb-hid-kbd-reports
+    #:usb-hid-kbd-reset #:usb-hid-kbd-setup
+    #:usb-hid-kbd-ep0-rem #:usb-hid-kbd-ep0-take #:usb-hid-kbd-ep0-status-in
+    #:usb-hid-kbd-poll #:usb-hid-kbd-report-byte))

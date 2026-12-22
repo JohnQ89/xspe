@@ -1,2 +1,3 @@
+usb: HID boot keyboard configured (addr 2)
 dev_usb_core: 0 failures
 [exit 0]
