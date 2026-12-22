@@ -89,6 +89,27 @@
 (declaim (type (simple-array u8 (256)) *lv1-unimp-said*))
 (defparameter *lv1-unimp-said* (make-array 256 :element-type 'u8 :initial-element 0))
 
+;; what a described hypercall is asked for and answers without describing it (a device, an attribute, a command), said
+;; once each: the call's number and the value it was asked for
+(declaim (type u32 *lv1-asked-n*) (type (simple-array u8 (64)) *lv1-asked-call*)
+         (type (simple-array u64 (64)) *lv1-asked*))
+(defparameter *lv1-asked-n* 0)
+(defparameter *lv1-asked-call* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *lv1-asked* (make-array 64 :element-type 'u64 :initial-element 0))
+
+(defun lv1-first-p (call v)
+  "does hypercall CALL meet V for the first time? (64 are kept; past them nothing is new, which is said)"
+  (declare (type u8 call) (type u64 v))
+  (dotimes (i *lv1-asked-n*)
+    (when (and (= (aref *lv1-asked-call* i) call) (= (aref *lv1-asked* i) v)) (return-from lv1-first-p nil)))
+  (cond ((< *lv1-asked-n* 64)
+         (setf (aref *lv1-asked-call* *lv1-asked-n*) call (aref *lv1-asked* *lv1-asked-n*) v)
+         (setq *lv1-asked-n* (+ *lv1-asked-n* 1))
+         (when (= *lv1-asked-n* 64)
+           (say 1 "ps3: lv1: 64 things not described were asked for: later ones are not named"))
+         t)
+        (t nil)))
+
 ;; dynamic repository nodes (created by guest via lv1_create_repository_node, e.g., kexec)
 (defconstant +lv1-repo-max+ 64)
 (declaim (type u32 *lv1-repo-n* *lv1-repo-miss*)
@@ -231,7 +252,12 @@
       (declare (type u32 p) (type s32 n))
       (if (and (> n 0) (= (dev.storage.blk:blk-open *lv1-hdd* p (wrap 32 n) 512) 1))
           (progn (setq *lv1-hdd-open* 1)
-                 (dev.storage.blk:blk-set-overlay *lv1-hdd* (ash 1 38))
+                 ;; where its writes go, as for the disk of patac.lisp: IMAGE.xov, or the image itself with --hdd-rw
+                 (when (<= (dev.storage.blk:blk-bytes *lv1-hdd*) dev.storage.blk:+blk-overlay-max+)
+                   (dev.storage.blk:blk-set-overlay *lv1-hdd* (ash 1 38)))
+                 (dev.storage.blk:blk-disk-store *lv1-hdd* 0 p (wrap 32 n) *opt-hdd-rw*)
+                 (unless (dev.storage.blk:blk-writable-p *lv1-hdd*)
+                   (say 0 "ps3: lv1: --hdd takes no writes: they are refused (LV1_DENIED_BY_POLICY)"))
                  (say 1 "ps3: lv1: HDD opened (" (udec (floor (dev.storage.blk:blk-bytes *lv1-hdd*) 512)) " sectors)"))
           (say 0 "ps3: lv1: --hdd could not be opened"))))
   nil)
@@ -242,7 +268,7 @@
         *lv1-vblank-count* 0 *lv1-repo-n* 0 *lv1-repo-miss* 0 *lv1-outlet-next* 1
         *lv1-bd-outlet* 0 *lv1-hdd-outlet* 0 *lv1-notify-outlet* 0 *lv1-notify-idx* 0
         *lv1-vuart-outlet* 0 *lv1-gpu-outlet* 0 *lv1-ohci-outlet* 0
-        *lv1-atapi-said* 0 *lv1-stor-tag* 1 *lv1-bd-last-tag* 0 *lv1-bd-last-st* 0
+        *lv1-atapi-said* 0 *lv1-asked-n* 0 *lv1-stor-tag* 1 *lv1-bd-last-tag* 0 *lv1-bd-last-st* 0
         *lv1-hdd-last-tag* 0 *lv1-hdd-last-st* 0 *lv1-notify-last-tag* 0 *lv1-notify-last-st* 0 *lv1-vuart-bmp* 0
         *lv1-gpu-open* 0 *lv1-fb-w* 1280 *lv1-fb-h* 720 *lv1-fb-stride* 5120 *lv1-fb-dirty* 0
         *lv1-blit-said* 0 *lv1-fb-xdr* 0 *lv1-fb-ioif* #x0D000000 *lv1-fb-src-off* #x10000)
@@ -418,6 +444,8 @@
            (dotimes (i 192) (vuart-rx-push 0 0))))
         ;; all other AV commands (INIT, FIN, VIDEO_INIT, VIDEO_MODE, MUTE, AUDIO_INIT, etc.): status 0
         (t
+         (when (lv1-first-p 163 cid)
+           (say 1 "ps3: lv1: AV command " (hex cid 8) " has no effect described: status 0"))
          (vuart-av-reply (wrap 32 ver) (wrap 32 cid) 0 4)))
       (vuart-update-bmp)))
   nil)
@@ -633,6 +661,13 @@
 
 ;;; ---- storage (BD-ROM & HDD, [LINUX37] drivers/scsi/ps3rom.c, drivers/ps3/ps3stor_lib.c) ------------
 
+(defun lv1-blocks-p (m bs start count)
+  "are the COUNT blocks of BS bytes from START on the medium M? (BLK-READ gives zeros past its end)"
+  (declare (type dev.storage.blk:blk m) (type u32 bs) (type u64 start count))
+  (let ((n (floor (+ (dev.storage.blk:blk-bytes m) (- bs 1)) bs)))
+    (declare (type u64 n))
+    (and (<= count n) (<= start (- n count)))))
+
 (defun lv1-bd-read-sectors (start count dst)
   (declare (type u64 start count dst))
   (dotimes (s count)
@@ -656,6 +691,19 @@
       (mem-write 8 (+ *lv1-sec-buf* i) (wrap 8 (phys-read (+ src (* s 512) i) 1))))
     (dev.storage.blk:blk-write *lv1-hdd* (+ start s) *lv1-sec-buf*))
   nil)
+
+;; the status of a command that ends in CHECK CONDITION, as ps3rom.c reads it (decode_lv1_status): the SCSI status 02h,
+;; the sense key 5 (ILLEGAL REQUEST), ASC and ASCQ
+(defconstant +atapi-bad-opcode+ #x02052000)
+(defconstant +atapi-bad-lba+ #x02052100)
+(defconstant +atapi-bad-field+ #x02052400)
+
+(defun lv1-atapi-read (lba count dst dlen)
+  "READ of COUNT sectors to the DLEN bytes at DST -> the command's status"
+  (declare (type u64 lba count dst dlen))
+  (cond ((not (lv1-blocks-p *lv1-bd* 2048 lba count)) +atapi-bad-lba+)
+        ((> (* count 2048) dlen) +atapi-bad-field+)
+        (t (lv1-bd-read-sectors lba count dst) 0)))
 
 (defmacro lv1-atapi-put-str (dst off s)
   `(progn ,@(loop for i from 0 below (length s)
@@ -706,14 +754,12 @@
       ((= op #x28)
        (let ((lba (phys-read (+ in-lpar 2) 4)) (cnt (phys-read (+ in-lpar 7) 2)))
          (declare (type u64 lba cnt))
-         (lv1-bd-read-sectors lba cnt dst))
-       0)
+         (lv1-atapi-read lba cnt dst dlen)))
       ;; 0xA8 READ (12)
       ((= op #xA8)
        (let ((lba (phys-read (+ in-lpar 2) 4)) (cnt (phys-read (+ in-lpar 6) 4)))
          (declare (type u64 lba cnt))
-         (lv1-bd-read-sectors lba cnt dst))
-       0)
+         (lv1-atapi-read lba cnt dst dlen)))
       ;; 0x43 READ TOC (single data track 1 + leadout 0xAA)
       ((= op #x43)
        (when (>= dlen 12)
@@ -760,10 +806,9 @@
          (phys-write dst 2 6) (phys-write (+ dst 2) 1 #x70))
        0)
       (t
-       (when (< *lv1-atapi-said* 16)
-         (setq *lv1-atapi-said* (+ *lv1-atapi-said* 1))
-         (say 2 "ps3: lv1: ATAPI opcode " (hex op 2) " (len " (udec dlen) ") not described: returning empty ok"))
-       0))))
+       (when (lv1-first-p 248 op)
+         (say 1 "ps3: lv1: ATAPI opcode " (hex op 2) " (len " (udec dlen) ") is not described: ILLEGAL REQUEST"))
+       +atapi-bad-opcode+))))
 
 ;;; ---- GPU / ps3fb ([LINUX37] drivers/video/ps3fb.c) -------------------------------------------------
 
@@ -779,11 +824,8 @@
   (phys-write (+ +lv1-dinfo-pa+ 12) 4 1)
   (phys-write (+ +lv1-dinfo-pa+ 16) 4 500000000)
   (phys-write (+ +lv1-dinfo-pa+ 20) 4 650000000)
-  ;; irq struct offset: 24 + 1063*4 + 8*64 = 4276 + 512 = 4788 (0x12B4)
-  ;; wait: check alignment of u64 inside display_head[8] (size 64 each, offset 4280 = 0x10B8 -> irq at 0x12B8)
-  ;; exact offset in 64-bit PPC ABI:
-  ;;   6 u32s (24) + reserved[1063] (4252) = 4276 -> padded to 8-byte alignment for display_head[0].be_time_stamp = 4280 (0x10B8)
-  ;;   sizeof(display_head) = 8+4+4+4+4+4+4 + 8+4+(4 pad)+8+4+4 = 64 bytes -> 8*64 = 512 -> irq at 4792 (0x12B8)
+  ;; irq (its first word the outlet) in the 64-bit ABI: 6 u32s and reserved[1063] end at 4276, padded to 8 for
+  ;; display_head[0].be_time_stamp at 4280 (0x10B8); 8 display_heads of 64 bytes, so irq is at 4792 (0x12B8)
   (phys-write (+ +lv1-dinfo-pa+ #x12B8) 4 *lv1-gpu-outlet*)
   nil)
 
@@ -815,6 +857,18 @@
   nil)
 
 ;;; ---- hypercall dispatch (sc 1) ---------------------------------------------------------------------
+
+(defun lv1-device-asked (call bus dev)
+  "hypercall CALL is for device DEV of bus BUS: said once when the repository names no such device (the storage bus's
+   device ~0 is its notifier)"
+  (declare (type u8 call) (type u64 bus dev))
+  (unless (or (and (= bus 1) (= dev 1))
+              (and (= bus 4) (or (and (= dev 1) (= *lv1-bd-open* 1)) (and (= dev 2) (= *lv1-hdd-open* 1))
+                                 (= dev #xFFFFFFFFFFFFFFFF))))
+    (when (lv1-first-p call (logxor (wrap 64 (ash bus 48)) dev))
+      (say 1 "ps3: lv1: hcall " (udec call) " for device " (hex dev 1) " of bus " (hex bus 1)
+           ", which is not there: answered as if it were")))
+  nil)
 
 (defun lv1-hcall (k cpu)
   "dispatch LV1 hypercall r11 on thread K: inputs r3..r10, status in r3, outputs in r4..r10; advance PC"
@@ -867,8 +921,6 @@
            (setq *lv1-vas-next* (+ vid 1))
            (setf (aref (ppu-gpr cpu) 4) vid (aref (ppu-gpr cpu) 5) (ash 1 ord))
            (say 2 "ps3: lv1: construct_vas id " (udec vid) " htab_size " (hex (ash 1 ord) 6)))))
-      ;; 3: lv1_invalidate_htab_entries(vas_id, va, mask, ...)
-      (3 (htab-clear) (lv1-tlb-flush-all))
       ;; 4: lv1_get_virtual_address_space_id_of_ppe() -> vas_id
       (4 (setf (aref (ppu-gpr cpu) 4) *lv1-vas-id*))
       ;; 6: lv1_query_logical_partition_address_region_info(lpar_addr) -> start, size, access, max_psize, flags
@@ -1015,7 +1067,10 @@
          (if (= o 0)
              (setq res +lv1-resource-shortage+)
              (progn
-               (when (= a0 +lv1-ohci-irq-id+) (setq *lv1-ohci-outlet* o))
+               (if (= a0 +lv1-ohci-irq-id+)
+                   (setq *lv1-ohci-outlet* o)
+                   (when (lv1-first-p 120 a0)
+                     (say 1 "ps3: lv1: construct_io_irq_outlet of interrupt " (udec a0) ", which nothing raises")))
                (setf (aref (ppu-gpr cpu) 4) o)))))
       ;; 121: lv1_destruct_io_irq_outlet(outlet)
       (121
@@ -1052,7 +1107,8 @@
                (0 (setf (aref *vuart-txtrig* p) (wrap 32 a2)))
                (1 (setf (aref *vuart-rxtrig* p) (wrap 32 a2)))
                (2 (setf (aref *vuart-imask* p) (wrap 32 a2)) (vuart-update-bmp))
-               (t nil)))))
+               (t (when (lv1-first-p 164 a1)
+                    (say 1 "ps3: lv1: set_virtual_uart_param " (udec a1) " is not described: nothing set")))))))
       ;; 165: lv1_get_virtual_uart_param(port, param) -> value
       (165
        (if (>= a0 3)
@@ -1079,21 +1135,38 @@
        (setf (aref (ppu-gpr cpu) 4) *lv1-vuart-outlet*)
        (vuart-update-bmp))
       ;; 170: lv1_open_device / 171: lv1_close_device
-      ((170 171) nil)
+      ((170 171) (lv1-device-asked (wrap 8 num) a0 a1))
       ;; 172: lv1_map_device_mmio_region(bus_id, dev_id, bus_addr, size, page_size) -> lpar_addr
-      (172 (setf (aref (ppu-gpr cpu) 4) a2))
+      (172
+       (lv1-device-asked (wrap 8 num) a0 a1)
+       (setf (aref (ppu-gpr cpu) 4) a2))
       ;; 173: lv1_unmap_device_mmio_region
       (173 nil)
       ;; 174: lv1_allocate_device_dma_region(bus_id, dev_id, size, page_size, type) -> bus_addr
-      (174 (setf (aref (ppu-gpr cpu) 4) #x80000000))
-      ;; 175..177: free/map/unmap_device_dma_region
-      ((175 176 177) nil)
+      (174
+       (lv1-device-asked (wrap 8 num) a0 a1)
+       (setf (aref (ppu-gpr cpu) 4) #x80000000))
+      ;; 176: lv1_map_device_dma_region(bus_id, dev_id, lpar_addr, bus_addr, len, flags). The OHCI (bus 1's device 1)
+      ;; alone masters memory here, through the one mapping of usb.lisp; a storage device's region is the driver's
+      ;; bounce buffer at bus 80000000h, and its calls name the buffer by its LPAR address
+      (176
+       (lv1-device-asked (wrap 8 num) a0 a1)
+       (when (and (= a0 1) (= a1 1) (/= a3 (wrap 64 (+ a2 #x80000000))))
+         (say 1 "ps3: lv1: map_device_dma_region " (hex a2 8) " at bus " (hex a3 8)
+              ": only 80000000 + address is described")
+         (setq res +lv1-illegal-param+)))
+      ;; 175, 177: free/unmap_device_dma_region
+      ((175 177) nil)
       ;; 197: lv1_connect_interrupt_event_receive_port(bus_id, dev_id, outlet, interrupt_id)
       (197
        (when (= a0 4)
          (cond ((= a1 1) (setq *lv1-bd-outlet* (wrap 32 a2) *lv1-atapi-said* 0))
                ((= a1 2) (setq *lv1-hdd-outlet* (wrap 32 a2)))
-               ((= a1 #xFFFFFFFFFFFFFFFF) (setq *lv1-notify-outlet* (wrap 32 a2))))))
+               ((= a1 #xFFFFFFFFFFFFFFFF) (setq *lv1-notify-outlet* (wrap 32 a2)))))
+       (when (or (/= a0 4) (and (/= a1 1) (/= a1 2) (/= a1 #xFFFFFFFFFFFFFFFF)))
+         (when (lv1-first-p 197 (logxor (wrap 64 (ash a0 48)) a1))
+           (say 1 "ps3: lv1: connect_interrupt_event_receive_port for device " (hex a1 1) " of bus " (hex a0 1)
+                ": nothing raises it"))))
       ;; 198: lv1_disconnect_interrupt_event_receive_port
       (198
        (when (= a0 4)
@@ -1152,7 +1225,8 @@
          ;; 0x102: L1GPU_CONTEXT_ATTRIBUTE_DISPLAY_FLIP
          ((= a1 #x102)
           (setq *lv1-fb-dirty* 1))
-         (t nil)))
+         (t (when (lv1-first-p 225 a1)
+              (say 1 "ps3: lv1: gpu_context_attribute " (hex a1 3) " is not described: answered 0")))))
       ;; 227: lv1_gpu_context_intr -> cause (read & clear gpu_driver_info.irq.status)
       (227
        (let ((st (phys-read (+ +lv1-dinfo-pa+ #x12BC) 4)))
@@ -1165,7 +1239,8 @@
       (232
        (let ((tb (ppu-timebase)))
          (declare (type u64 tb))
-         (setf (aref (ppu-gpr cpu) 4) (+ 1356998400 (floor tb +tb-hz+))
+         ;; seconds since 2000-01-01 ([LINUX37] ps3/os-area.c), 410313600 = 2013-01-01
+         (setf (aref (ppu-gpr cpu) 4) (+ 410313600 (floor tb +tb-hz+))
                (aref (ppu-gpr cpu) 5) tb)))
       ;; 245: lv1_storage_read(dev_id, region_id, start, count, flags, lpar_buf) -> tag
       (245
@@ -1186,6 +1261,10 @@
                        (setq *lv1-notify-idx* 2 *lv1-notify-last-tag* tag *lv1-notify-last-st* 0)
                        (lv1-raise-outlet *lv1-notify-outlet*))
                       (t (setq *lv1-notify-idx* 2))))
+               ((or (and (= a0 1) (= *lv1-bd-open* 1) (not (lv1-blocks-p *lv1-bd* 2048 a2 a3)))
+                    (and (= a0 2) (= *lv1-hdd-open* 1) (not (lv1-blocks-p *lv1-hdd* 512 a2 a3))))
+                (say 1 "ps3: lv1: storage_read dev " (udec a0) " block " (udec a2) " count " (udec a3) ": past its end")
+                (setq res +lv1-illegal-param+))
                ((and (= a0 1) (= *lv1-bd-open* 1))
                 (when (<= tag 32)
                   (say 2 "ps3: lv1: BD read lba " (udec a2) " count " (udec a3) " -> " (hex a5 8)))
@@ -1208,7 +1287,10 @@
                 (setq *lv1-notify-idx* 0 *lv1-notify-last-tag* tag *lv1-notify-last-st* 0)
                 (setf (aref (ppu-gpr cpu) 4) tag)
                 (lv1-raise-outlet *lv1-notify-outlet*))
-               ((and (= a0 2) (= *lv1-hdd-open* 1))
+               ((and (= a0 2) (= *lv1-hdd-open* 1) (not (lv1-blocks-p *lv1-hdd* 512 a2 a3)))
+                (say 1 "ps3: lv1: storage_write dev 2 block " (udec a2) " count " (udec a3) ": past its end")
+                (setq res +lv1-illegal-param+))
+               ((and (= a0 2) (= *lv1-hdd-open* 1) (dev.storage.blk:blk-writable-p *lv1-hdd*))
                 (lv1-hdd-write-sectors a2 a3 a5)
                 (setq *lv1-hdd-last-tag* tag *lv1-hdd-last-st* 0)
                 (setf (aref (ppu-gpr cpu) 4) tag)
@@ -1234,7 +1316,9 @@
               (setf (aref (ppu-gpr cpu) 4) *lv1-notify-last-tag* (aref (ppu-gpr cpu) 5) *lv1-notify-last-st*))
              (t (setq res +lv1-no-entry+))))
       ;; 254: lv1_storage_check_async_status(dev_id, tag) -> status
-      (254 (setf (aref (ppu-gpr cpu) 4) 0))
+      (254
+       (when (lv1-first-p 254 0) (say 1 "ps3: lv1: storage_check_async_status always answers 0"))
+       (setf (aref (ppu-gpr cpu) 4) 0))
       ;; 255: lv1_panic(reboot)
       (255
        (say 0 "ps3: lv1: panic (reboot=" (udec a0) ") at pc " (hex (ppu-pc cpu) 16))

@@ -178,5 +178,44 @@ lv1_allocate_memory 16 MiB: status, base: 0 8000000
 lv1_release_memory: status, next reset: 0 8000000
 lv1_gpu FB_BLIT after second iomap: xdr, src-off, w, h: 2700000 10000 464 284
 lv1 OHCI MMIO: HcRevision, HcRhDescriptorA, HcRhPortStatus[0]: 10 202 10101
+ps3: lv1: BD-ROM opened (10 sectors)
+storage_read of the disc's last sector: status (expect 0), its first byte (expect A): 0 A
+ps3: lv1: storage_read dev 1 block 10 count 1: past its end
+ps3: lv1: storage_read dev 1 block 0 count 11: past its end
+storage_read past the disc's end, from 10 and 11 from 0: LV1_ILLEGAL_PARAMETER_VALUE twice (expect -11): -11 -11
+READ(10) of the last sector (expect 0), past the end (expect 2052100), of 2 sectors into 2 KiB (expect 2052400): 0 2052100 2052400
+ps3: lv1: ATAPI opcode BE (len 8) is not described: ILLEGAL REQUEST
+opcode BE, not described, twice: ILLEGAL REQUEST, invalid command (expect 2052000): 2052000 2052000
+blk: lv1-a.img: its writes go to lv1-a.img.xov
+ps3: lv1: HDD opened (4 sectors)
+--hdd: a write's status (expect 0), the image's byte (expect 2), its overlay there (expect 1): 0 2 1
+read back (expect AA): AA
+ps3: lv1: storage_write dev 2 block 4 count 1: past its end
+storage_write past the disk's end (expect -11): -11
+blk: lv1-b.img is written in place
+ps3: lv1: HDD opened (4 sectors)
+--hdd-rw: a write's status (expect 0), the image's byte (expect AA): 0 AA
+blk: lv1-a.img has an overlay that is not committed (lv1-a.img.xov): written in place, its blocks would hide the new ones. No writes; --commit commits it first
+ps3: lv1: --hdd takes no writes: they are refused (LV1_DENIED_BY_POLICY)
+ps3: lv1: HDD opened (4 sectors)
+--hdd-rw over an overlay not committed: LV1_DENIED_BY_POLICY (expect -4), the image's byte (expect 2), guest memory (expect 5A): -4 2 5A
+get_rtc: days since 2000-01-01 ([LINUX37] os-area.c; expect 4749 = 128D, 2013-01-01): 128D
+ps3: lv1: hcall 3 (r3=0000000000000000 r4=0000000000000000 r5=0000000000000000) is not described: returning LV1_NOT_IMPLEMENTED (-20)
+invalidate_htab_entries is not described (expect -14), the page table as it was (expect 11): -14 11
+ps3: lv1: map_device_dma_region 00001000 at bus 80002000: only 80000000 + address is described
+map_device_dma_region, the OHCI's: linear (expect 0), not (expect -11); a disc's bounce buffer (expect 0): 0 -11 0
+ps3: lv1: hcall 170 for device 7 of bus 1, which is not there: answered as if it were
+ps3: lv1: hcall 171 for device 7 of bus 1, which is not there: answered as if it were
+ps3: lv1: hcall 172 for device 7 of bus 1, which is not there: answered as if it were
+ps3: lv1: hcall 174 for device 7 of bus 1, which is not there: answered as if it were
+ps3: lv1: connect_interrupt_event_receive_port for device 7 of bus 1: nothing raises it
+ps3: lv1: construct_io_irq_outlet of interrupt 5, which nothing raises
+ps3: lv1: gpu_context_attribute 777 is not described: answered 0
+ps3: lv1: set_virtual_uart_param 9 is not described: nothing set
+ps3: lv1: storage_check_async_status always answers 0
+not described: 170 171 172 174 197 of bus 1's device 7, outlet 5, attribute 777, parameter 9, 254 (expect 0s): 0 0 0 0 0 0 0 0 0
+ps3: lv1: AV command 00000001 has no effect described: status 0
+not described: 170 171 172 174 197 of bus 1's device 7, outlet 5, attribute 777, parameter 9, 254 (expect 0s): 0 0 0 0 0 0 0 0 0
+devices that are there: no line (expect 0s): 0 0 0 0
 accesses no unit answered: 3
 [exit 0]

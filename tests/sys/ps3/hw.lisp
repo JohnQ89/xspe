@@ -715,6 +715,89 @@
          e (page-word 0) (page-word 1)))
   (cpu-reset))
 
+;;; ---- LV1's hypercalls (lv1.lisp): storage, the clock, DMA, what is not described
+
+(defun hcall (n &rest args)
+  "hypercall N with ARGS from r3 on, by thread 0 -> its status, signed"
+  (let ((c (aref *threads* 0)))
+    (dotimes (i 6) (setf (aref (ppu-gpr c) (+ 3 i)) (wrap 64 (or (nth i args) 0))))
+    (setf (aref (ppu-gpr c) 11) n)
+    (lv1-hcall 0 c)
+    (sext 64 (aref (ppu-gpr c) 3))))
+
+(defun hcall-r (n) "output N (4 on) of the last hypercall" (aref (ppu-gpr (aref *threads* 0)) n))
+
+(defun atapi (len &rest cdb)
+  "the ATAPI command CDB with a buffer of LEN bytes at 0x100000 ([LINUX37] ps3rom.c, lv1_atapi_cmnd_block) -> its status"
+  (dotimes (i 72) (phys-write (+ #x3000 i) 1 0))
+  (loop for b in cdb for i from 0 do (phys-write (+ #x3000 i) 1 b))
+  (phys-write #x3038 8 #x100000)
+  (phys-write #x3040 4 len)
+  (hcall 248 1 1 #x3000 72 #x100000 len)
+  (hcall 249 1)
+  (hcall-r 5))
+
+(defun image (name sectors size)
+  "the host file NAME: SECTORS of SIZE bytes, each byte its sector's number + 1"
+  (let ((v (make-array (* sectors size) :element-type '(unsigned-byte 8))))
+    (dotimes (i (length v)) (setf (aref v i) (+ (floor i size) 1)))
+    (ref-host-file-put name v)))
+
+(defun file-byte (name at) (let ((f (gethash name *ref-host-files*))) (if f (aref f at) :no-file)))
+
+(defun otheros-disk (name rw)
+  "OtherOS starts with --hdd NAME, and --hdd-rw when RW is 1; its sector 1 is written with AAh -> the write's status"
+  (setq *ref-host-args* (list name) *opt-hdd* 0 *opt-hdd-rw* rw
+        *lv1-hdd-open* 0 *lv1-hdd* (dev.storage.blk:make-blk))
+  (lv1-reset)
+  (dotimes (i 512) (phys-write (+ #x100000 i) 1 #xAA))
+  (phys-write #x200 1 #x5A)                              ; guest memory where a disk with no overlay's sector 1 would be
+  (hcall 246 2 0 1 1 0 #x100000))
+
+(defun otheros-cases ()
+  (setq *lv1-active* 1 *ref-host-args* (list "lv1-disc.iso") *opt-bd* 0 *lv1-bd-open* 0)
+  (image "lv1-disc.iso" 10 2048)
+  (lv1-reset)
+  ;; the disc: 10 sectors
+  (out "storage_read of the disc's last sector: status (expect 0), its first byte (expect A)"
+       (hcall 245 1 0 9 1 0 #x100000) (phys-read #x100000 1))
+  (out "storage_read past the disc's end, from 10 and 11 from 0: LV1_ILLEGAL_PARAMETER_VALUE twice (expect -11)"
+       (hcall 245 1 0 10 1 0 #x100000) (hcall 245 1 0 0 11 0 #x100000))
+  (out "READ(10) of the last sector (expect 0), past the end (expect 2052100), of 2 sectors into 2 KiB (expect 2052400)"
+       (atapi 2048 #x28 0 0 0 0 9 0 0 1) (atapi 2048 #x28 0 0 0 0 10 0 0 1) (atapi 2048 #x28 0 0 0 0 0 0 0 2))
+  (out "opcode BE, not described, twice: ILLEGAL REQUEST, invalid command (expect 2052000)" (atapi 8 #xBE) (atapi 8 #xBE))
+  ;; the disk: 4 sectors
+  (image "lv1-a.img" 4 512)
+  (image "lv1-b.img" 4 512)
+  (out "--hdd: a write's status (expect 0), the image's byte (expect 2), its overlay there (expect 1)"
+       (otheros-disk "lv1-a.img" 0) (file-byte "lv1-a.img" 512) (if (gethash "lv1-a.img.xov" *ref-host-files*) 1 0))
+  (hcall 245 2 0 1 1 0 #x101000)
+  (out "read back (expect AA)" (phys-read #x101000 1))
+  (out "storage_write past the disk's end (expect -11)" (hcall 246 2 0 4 1 0 #x100000))
+  (out "--hdd-rw: a write's status (expect 0), the image's byte (expect AA)"
+       (otheros-disk "lv1-b.img" 1) (file-byte "lv1-b.img" 512))
+  (out "--hdd-rw over an overlay not committed: LV1_DENIED_BY_POLICY (expect -4), the image's byte (expect 2), guest memory (expect 5A)"
+       (otheros-disk "lv1-a.img" 1) (file-byte "lv1-a.img" 512) (phys-read #x200 1))
+  ;; the clock, the page table, DMA
+  (hcall 232)
+  (out "get_rtc: days since 2000-01-01 ([LINUX37] os-area.c; expect 4749 = 128D, 2013-01-01)" (floor (hcall-r 4) 86400))
+  (phys-write +lv1-htab-pa+ 8 #x11)                      ; a bolted entry
+  (out "invalidate_htab_entries is not described (expect -14), the page table as it was (expect 11)"
+       (hcall 3 0 0 0 0) (phys-read +lv1-htab-pa+ 8))
+  (out "map_device_dma_region, the OHCI's: linear (expect 0), not (expect -11); a disc's bounce buffer (expect 0)"
+       (hcall 176 1 1 #x1000 #x80001000 4096 0) (hcall 176 1 1 #x1000 #x80002000 4096 0)
+       (hcall 176 4 1 #x123000 #x80000000 4096 0))
+  ;; what is answered without being described: a line once each, the answer as it was
+  (dotimes (i 2)
+    (out "not described: 170 171 172 174 197 of bus 1's device 7, outlet 5, attribute 777, parameter 9, 254 (expect 0s)"
+         (hcall 170 1 7) (hcall 171 1 7) (hcall 172 1 7 #x5000 4096 12) (hcall 174 1 7) (hcall 197 1 7 3 0)
+         (hcall 120 5) (hcall 225 1 #x777) (hcall 164 0 9 1) (hcall 254 1 1))
+    (phys-write #x3000 8 #x0205000400000001)             ; an AV packet: AV_INIT
+    (hcall 163 0 #x3000 8))
+  (out "devices that are there: no line (expect 0s)" (hcall 170 1 1) (hcall 170 4 1) (hcall 174 4 2) (hcall 197 4 1 3 2))
+  (setq *lv1-active* 0 *opt-bd* +patac-no-arg+ *opt-hdd* +patac-no-arg+ *opt-hdd-rw* 0)
+  (cpu-reset))
+
 (defun lv1-cases ()
   ;; Cross-page translated 64-bit load/store across two non-adjacent physical pages (0x30000 and 0x50000)
   ;; mapped to adjacent virtual pages (0x1000 and 0x2000), plus 128-bit load/store with bit 63 set
@@ -784,6 +867,7 @@
   (encdec-cases)
   (tlb-cases)
   (lv1-cases)
+  (otheros-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

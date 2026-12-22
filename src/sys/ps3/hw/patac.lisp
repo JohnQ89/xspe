@@ -464,8 +464,9 @@
   nil)
 
 (defun patac-reset ()
-  "the images opened once (at the first reset); both channels reset; the registers 0; the engines stopped"
-  (when (= *patac-opened* 0)
+  "the images opened once (at the first reset; with --otheros they are lv1.lisp's); both channels reset; the
+   registers 0; the engines stopped"
+  (when (and (= *patac-opened* 0) (= *lv1-active* 0))
     (setq *patac-opened* 1)
     (patac-open))
   (dev.storage.ata:ata-reset *pa-ata0*)
