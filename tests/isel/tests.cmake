@@ -1385,7 +1385,8 @@ set_tests_properties(isel_sm53rdna_bench PROPERTIES SKIP_REGULAR_EXPRESSION "SKI
 xspe_eval_test(isel_sm86uni ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/sm86uni.lisp)
 # SM86 integer, uniform and float instructions solved onto SPIR-V scalar/float tiles, plus spirv-val and Vulkan GPU differential tests
 set(sm86spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
-xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86spv.lisp)
+xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/gpuxl.lisp ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86spv.lisp)
 xspe_ctil_opts(TESTS isel_sm86spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # SM86 binary64 (FP64) SPIR-V coverage and Wave 2 module emission
