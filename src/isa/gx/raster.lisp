@@ -71,7 +71,7 @@
     (cond ((and (= (ldb (byte 8 23) bits) #xFF) (/= (ldb (byte 23 0) bits) 0)) 0)
           ((<= f 0.0) 0)
           ((>= f 16777215.0) #xFFFFFF)
-          (t (the u32 (floor (+ f 0.5)))))))
+          (t (f32-round-half-up f)))))
 
 (defun w-behind-p (w)
   "T when clip W is non-positive or NaN (behind the eye or invalid)"

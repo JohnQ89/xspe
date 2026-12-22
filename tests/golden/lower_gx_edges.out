@@ -34,6 +34,7 @@ ok round24 nan 0
 ok round24 -inf 0
 ok round24 +inf FFFFFF
 ok round24 1e19 FFFFFF
+ok round24 2^23 + 1 800001
 gx: a triangle with a vertex behind the eye is not drawn: clipping is not described yet
 ok w-nan clip gaps 3
 ok w-nan triangles drawn 0

@@ -513,6 +513,9 @@ xspe_eval_test(isel_rsxgrv ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISE
 # NV4097_SET_SHADER_PACKER linear-to-sRGB fragment output (isa.rsx, rsxgrv, grvspv)
 xspe_eval_test(isel_rsxsrgb ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsxsrgb.lisp)
+# a depth texture read as colour bytes: the 24 bits of the depth, 1.0 all ones
+xspe_eval_test(isel_rsxdepthtex ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rsxdepthtex.lisp)
 # the CPU back end (src/isel/grvx64.lisp) lowered with the build's own x86 selection and run: its AVX2 code
 # node by node against GRV-FOLD, and graphs with regions against grvrun.lisp; its plans proved as a kit's are
 # (cmake/grvx64.lisp), made by the target grvx64_plans

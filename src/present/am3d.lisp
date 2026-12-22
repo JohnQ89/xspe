@@ -3536,7 +3536,7 @@
                (apass (isel::grv "bor" (isel::grv "bnot" a-test) (am3d-grv-cmp-f32 a-cmp sa alpha-ref)))
                (ok1 (isel::grv "band" alive apass))
                ;; Depth quantization & test
-               ;; SW-UNORM-INT's rounding: a product of 2^23 or more is whole, and takes no 0.5
+               ;; core's F32-ROUND-HALF-UP, as SW-UNORM-INT has it: a product of 2^23 or more is whole, and takes no 0.5
                (z-prod (isel::grv "fmul" (am3d-grv-clamp01 zf) z-scale))
                (z-unorm (isel::grv "f2u" (isel::grv "ffloor" (isel::grv "select" (isel::grv "flt" z-prod (am3d-fc 8388608.0))
                                                                         (isel::grv "fadd" z-prod (am3d-fc 0.5)) z-prod))))

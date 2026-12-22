@@ -93,6 +93,8 @@
 (d3-c-clear-dsv *cm-list* *cm-dsv* 1 0.5 0 0 0)
 (d3-c-clear-dsv *cm-list* *cm-dsv* 1 0.25 0 1 #x9700)
 (cm-check "the depth is not written before the execute" (mem-read 32 *cm-dmem2* :le) 0)
+(cm-check "a D24_UNORM_S8_UINT texel's depth at 1.0" (d3-depth-enc 45 1.0) #xFFFFFF)
+(cm-check "a D16_UNORM texel's depth at 1.0" (d3-depth-enc 55 1.0) #xFFFF)
 
 ;; 4. the state calls are recorded, and the list is closed and run
 (d3-c-topology *cm-list* 4)

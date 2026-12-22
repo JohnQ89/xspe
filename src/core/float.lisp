@@ -43,6 +43,12 @@
   #+ctil (%bits-float (ldb (byte 64 0) u) t)
   #-ctil (si:bits-double-float (ldb (byte 64 0) u)))
 
+(defun f32-round-half-up (x)
+  "the whole number nearest to the single X, 0 to under 2^32, a half upward. From 2^23 on X is whole already, and
+   X + 0.5 is no single: it would round to an even number, 2^24 - 1 to 2^24"
+  (declare (type single-float x))
+  (the (unsigned-byte 32) (floor (if (< x 8388608.0) (+ x 0.5) x))))
+
 ;;; Half precision (IEEE binary16), as bits: Common Lisp has no half floats.
 
 (defun f16-bits (x)

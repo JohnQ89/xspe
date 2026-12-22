@@ -1,0 +1,10 @@
+ok    depth 00000000: bytes 000000
+ok    depth 3E800000: bytes 400000
+ok    depth 3F000000: bytes 800000
+ok    depth 3F000001: bytes 800000
+ok    depth 3F400000: bytes BFFFFF
+ok    depth 3F7FFFFF: bytes FFFFFE
+ok    depth 3F800000: bytes FFFFFF
+ok    depth 40000000: bytes FFFFFF
+0 wrong
+[exit 0]

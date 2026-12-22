@@ -211,6 +211,7 @@
   (want "round24 -inf" (round24 (bits-f32 #xFF800000)) 0)
   (want "round24 +inf" (round24 (bits-f32 #x7F800000)) #xFFFFFF)
   (want "round24 1e19" (round24 (bits-f32 #x5F0AC723)) #xFFFFFF)
+  (want "round24 2^23 + 1" (round24 8388609.0) #x800001)
   (let ((c0 (gx-gap-count *g* +gap-clip+))
         (t0 (fl-triangles *g*)))
     (declare (type u64 c0 t0))

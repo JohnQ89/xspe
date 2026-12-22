@@ -450,7 +450,7 @@
   (declare (type single-float d scale))
   (let ((c (cond ((> d 1.0) 1.0) ((> d 0.0) d) (t 0.0))))
     (declare (type single-float c))
-    (floor (+ (* c scale) 0.5))))
+    (f32-round-half-up (* c scale))))
 
 ; xspe's own: the value a depth takes in its texel
 (defun d3-depth-enc (fmt depth)
