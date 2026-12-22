@@ -235,10 +235,11 @@
         (return-from host-scr-show -1)))
     (if (= (a8-present-src (aref (isa.adreno::kmd-iova *a8-k*) 1) *a8-pitch* w h 0) 0) 0 -1)))
 
-(defun host-scr-show-guest (ea pitch w h)
-  "show W x H guest A8R8G8B8 surface at EA (PITCH bytes/row) directly via 2D blit into the scanout buffer ->
+(defun host-scr-show-guest (ea pitch w h cpu)
+  "show W x H guest A8R8G8B8 surface at EA (PITCH bytes/row) directly via 2D blit into the scanout buffer; CPU 1:
+   the CPU wrote it, so its caches are cleaned for the GPU first ->
    0 shown, -2 no window/surface lost (skip CPU fallback), -1 unsupported (caller falls back)"
-  (declare (type u32 ea pitch w h))
+  (declare (type u32 ea pitch w h cpu))
   (when (or (= *a8-on* 0) (= *a8-guest-ok* 0) (= w 0) (= h 0) (> w 1920) (> h +a8-h-max+)
             (/= (logand pitch 63) 0) (/= (logand ea 63) 0))
     (return-from host-scr-show-guest -1))
@@ -247,7 +248,10 @@
       (return-from host-scr-show-guest -2)))
   (let ((win (a8-guest-window ea pitch h)))
     (declare (type u32 win))
-    (when (= win 8)
+    (when (or (= win 8)
+              (and (= cpu 1) (= (isa.adreno::kmd-sync-cache *a8-k* (+ 5 win) (- ea (aref *a8-win-ea* win))
+                                                            (* pitch h) 1)
+                                0)))
       (return-from host-scr-show-guest -1))
     (let ((src-iova (+ (aref (isa.adreno::kmd-iova *a8-k*) (+ 5 win)) (- ea (aref *a8-win-ea* win)))))
       (declare (type u64 src-iova))

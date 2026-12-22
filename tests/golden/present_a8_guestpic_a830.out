@@ -1,0 +1,32 @@
+== the screen is not open
+-> 0, shown 0, from guest memory 0
+== a picture at C0001040, rows of 256 bytes
+ioctl IOCTL_KGSL_GPUOBJ_IMPORT (C0200948) on fd 3: priv=7F0000000100 priv_len=3000 flags=C000000 type=2 id=0
+ioctl IOCTL_KGSL_GPUOBJ_INFO (C0300947) on fd 3: gpuaddr=0 flags=0 size=0 va_len=0 va_addr=0 id=15
+ioctl IOCTL_KGSL_GPUMEM_SYNC_CACHE (40200937) on fd 3: gpuaddr=201500000 id=0 op=1 offset=40 length=2000
+ioctl IOCTL_KGSL_GPU_COMMAND (C040094A) on fd 3: flags=4 cmdlist=7F0000000100 cmdsize=20 numcmds=1 objlist=0 objsize=0 numobjs=0 synclist=0 syncsize=0 numsyncs=0 context_id=3 timestamp=0
+  cmdlist[0]: offset=0 gpuaddr=100100000 size=15C flags=1 id=1
+ioctl IOCTL_KGSL_TIMESTAMP_EVENT (C0200933) on fd 3: type=2 timestamp=5 context_id=3 priv=7F0000000100 len=4
+ioctl IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID (400C0907) on fd 3: context_id=3 timestamp=5 timeout=7D0
+-> 1, shown 1, from guest memory 1
+== the same again
+ioctl IOCTL_KGSL_GPUMEM_SYNC_CACHE (40200937) on fd 3: gpuaddr=201500000 id=0 op=1 offset=40 length=2000
+ioctl IOCTL_KGSL_GPU_COMMAND (C040094A) on fd 3: flags=4 cmdlist=7F0000000100 cmdsize=20 numcmds=1 objlist=0 objsize=0 numobjs=0 synclist=0 syncsize=0 numsyncs=0 context_id=3 timestamp=0
+  cmdlist[0]: offset=0 gpuaddr=100100000 size=15C flags=1 id=1
+ioctl IOCTL_KGSL_TIMESTAMP_EVENT (C0200933) on fd 3: type=2 timestamp=6 context_id=3 priv=7F0000000100 len=4
+ioctl IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID (400C0907) on fd 3: context_id=3 timestamp=6 timeout=7D0
+-> 1, shown 2, from guest memory 2
+== at C0003000, in the last page of that window and past its end: a window of its own
+ioctl IOCTL_KGSL_GPUOBJ_IMPORT (C0200948) on fd 3: priv=7F0000000100 priv_len=2000 flags=C000000 type=2 id=0
+ioctl IOCTL_KGSL_GPUOBJ_INFO (C0300947) on fd 3: gpuaddr=0 flags=0 size=0 va_len=0 va_addr=0 id=15
+ioctl IOCTL_KGSL_GPUMEM_SYNC_CACHE (40200937) on fd 3: gpuaddr=201500000 id=0 op=1 offset=0 length=2000
+ioctl IOCTL_KGSL_GPU_COMMAND (C040094A) on fd 3: flags=4 cmdlist=7F0000000100 cmdsize=20 numcmds=1 objlist=0 objsize=0 numobjs=0 synclist=0 syncsize=0 numsyncs=0 context_id=3 timestamp=0
+  cmdlist[0]: offset=0 gpuaddr=100100000 size=15C flags=1 id=1
+ioctl IOCTL_KGSL_TIMESTAMP_EVENT (C0200933) on fd 3: type=2 timestamp=7 context_id=3 priv=7F0000000100 len=4
+ioctl IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID (400C0907) on fd 3: context_id=3 timestamp=7 timeout=7D0
+-> 1, shown 3, from guest memory 3
+== rows of 260 bytes
+-> 0, shown 3, from guest memory 3
+== at C0001010
+-> 0, shown 3, from guest memory 3
+[exit 0]

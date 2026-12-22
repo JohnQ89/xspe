@@ -1049,7 +1049,8 @@
 ;; a GPU host that mirrors the surfaces (the Adreno build's: a8raster.lisp; the AMD GPU build's: am3d.lisp):
 ;; their copies brought back before the CPU reads or writes them, its depth told of a clear
 (declaim (notinline present-sw-gpu-sync present-sw-gpu-sync-slot present-sw-gpu-cleared present-sw-gpu-clear
-                    present-sw-gpu-write-back present-sw-gpu-flip present-sw-gpu-summary))
+                    present-sw-gpu-write-back present-sw-gpu-flip present-sw-gpu-show-guest
+                    present-sw-gpu-summary))
 (defun present-sw-gpu-summary () "the GPU host's counts, when the presenter closes" nil)
 (defun present-sw-gpu-sync () "the surfaces a GPU host holds, brought back to the CPU's memory" nil)
 (defun present-sw-gpu-sync-slot (slot depth)
@@ -1068,6 +1069,11 @@
 (defun present-sw-gpu-flip (address width height)
   "a flip taken by the GPU host (direct 2D scanout from GPU/guest memory) -> 1, or 0 for the CPU"
   (declare (type u64 address) (type u32 width height) (ignorable address width height))
+  0)
+(defun present-sw-gpu-show-guest (ea width height pitch)
+  "a picture the machine's CPU wrote in guest memory at EA (bytes A R G B, rows of PITCH bytes), shown by the GPU
+   host from there -> 1, or 0: the machine makes it with PRESENT-PICTURE"
+  (declare (type u32 ea width height pitch) (ignorable ea width height pitch))
   0)
 
 (defun present-sw-clear (gfx)

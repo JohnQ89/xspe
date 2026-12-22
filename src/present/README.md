@@ -477,6 +477,11 @@ A machine joins with the hooks every rasterizer host takes (`swshade.lisp`'s `pr
 In place, the machine names its guest memory (`present-guest-base`, `present-guest-size`, `present-guest-argb`: the
 PS3's `src/sys/ps3/localmem.lisp`, after LV2).
 
+A picture the machine's CPU wrote (no surface of the rasterizer's at the display buffer) goes to the screen from guest
+memory too: `present-sw-gpu-show-guest` cleans the CPU's caches over it and the 2D engine copies it into the scanout
+buffer. Its rows and its place are multiples of 64 bytes; another picture, or one the touch controls are drawn over, is
+made pixel by pixel (`present-picture-put`).
+
 A machine whose shading is fixed function builds the graph from its state (as `sxgrv.lisp` builds SX's forms); the
 graph, its kinds and the rest are shared with the CPU's lanes (`swlanes.lisp`) and the AMD GPU's kernels
 (`am3d.lisp`), so a pair's table of inputs (the PS3's `ps3sw-attr-varying`) serves every path.

@@ -1241,6 +1241,24 @@ the kernel maps none (the copies from then on, said)"
             (return-from a8r-blit-scanout 1))))))
   0)
 
+(defun a8r-shown (rc w h)
+  "a W x H picture the screen took from guest memory with RC (HOST-SCR-SHOW-GUEST), counted -> 1; 0 when the
+   caller is to make it"
+  (declare (type s32 rc) (type u32 w h))
+  (cond ((or (= rc 0) (= rc -2))
+         (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
+         (setf (pr-frames *present*) *sw-frames*)
+         1)
+        (t 0)))
+
+(defun present-sw-gpu-show-guest (ea width height pitch)
+  "a picture the CPU wrote in guest memory, copied from there by the 2D engine -> 1, or 0: no screen, a pitch or a
+   place the engine does not take, or the touch controls to draw over it, which the machine's own picture carries"
+  (declare (type u32 ea width height pitch))
+  (if (and (= *sw-open* 1) (= *sw-screen* 1) (= (maybe-touch-visible-sw) 0))
+      (a8r-shown (host-scr-show-guest ea pitch width height 1) width height)
+      0))
+
 (defun present-sw-gpu-flip (address width height)
   "show a GPU colour surface at guest ADDRESS via bufplan (:scanout-linear direct target or :blit-2d 2D copy) -> 1, or 0"
   (declare (type u64 address) (type u32 width height))
@@ -1263,11 +1281,9 @@ the kernel maps none (the copies from then on, said)"
                    (a8r-wait-all)
                    (when (= (aref *a8r-sf-cclear* i) 1) (a8r-flush-color-clear i))
                    (let* ((ea (ldb (byte 32 0) (aref *sw-sf-address* i))) (pitch (a8r-gpitch i))
-                          (rc (host-scr-show-guest ea pitch w h)))
+                          (rc (host-scr-show-guest ea pitch w h 0)))
                      (declare (type u32 ea pitch) (type s32 rc))
-                     (when (or (= rc 0) (= rc -2))
-                       (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
-                       (setf (pr-frames *present*) *sw-frames*)
+                     (when (= (a8r-shown rc w h) 1)
                        (return-from present-sw-gpu-flip 1))))
                  (when (= (a8r-blit-scanout i w h) 1)
                    (return-from present-sw-gpu-flip 1))))
