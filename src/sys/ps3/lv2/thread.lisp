@@ -55,22 +55,30 @@
 (defconstant join-interrupt 2)            ; an interrupt thread (never started here)
 
 ;; what a waiting thread waits for (*THR-WAIT*), and on what (*THR-WOBJ*)
-(defconstant wait-sleep 1)                ; sys_timer_usleep: the deadline
-(defconstant wait-join 2)                 ; thread slot WOBJ to exit; WARG0 = vptr
-(defconstant wait-mutex 3)                ; mutex object; WARG1 lock count, WARG2 result
-(defconstant wait-lwmutex 4)              ; lwmutex object; WARG0 1 = sysPrxForUser
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *wait-kinds* nil "((name . number) ...): the kinds DEFINE-WAIT defined"))
+(defmacro define-wait (name n)
+  "wait kind NAME, its number N: one that another kind has is refused (two branches can each take the next one free)"
+  (let ((had (find-if (lambda (w) (and (= (cdr w) n) (not (eq (car w) name)))) *wait-kinds*)))
+    (when had (error "define-wait ~A: number ~D is ~A's already" name n (car had)))
+    (push (cons name n) *wait-kinds*)
+    `(defconstant ,name ,n)))
+(define-wait wait-sleep 1)                ; sys_timer_usleep: the deadline
+(define-wait wait-join 2)                 ; thread slot WOBJ to exit; WARG0 = vptr
+(define-wait wait-mutex 3)                ; mutex object; WARG1 lock count, WARG2 result
+(define-wait wait-lwmutex 4)              ; lwmutex object; WARG0 1 = sysPrxForUser
                                           ; (owner set on wake), WARG1/2 as mutex
-(defconstant wait-cond 5)                 ; cond object; WARG1 lock count to restore
-(defconstant wait-lwcond 6)               ; lwcond object; WARG1 as cond
-(defconstant wait-sema 7)
-(defconstant wait-rlock 8)                ; rwlock object, as a reader
-(defconstant wait-wlock 9)                ; as a writer
-(defconstant wait-eflag 10)               ; WARG0 bit pattern, WARG1 mode, WARG2 result ptr
-(defconstant wait-equeue 11)
-(defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
-(defconstant wait-page-fault 15)           ; in the middle of an access to guest address WOBJ (pgfault.lisp)
-(defconstant wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
-(defconstant wait-once 14)                 ; sys_ppu_thread_once (prx4user.lisp): guest once_ctrl address WOBJ
+(define-wait wait-cond 5)                 ; cond object; WARG1 lock count to restore
+(define-wait wait-lwcond 6)               ; lwcond object; WARG1 as cond
+(define-wait wait-sema 7)
+(define-wait wait-rlock 8)                ; rwlock object, as a reader
+(define-wait wait-wlock 9)                ; as a writer
+(define-wait wait-eflag 10)               ; WARG0 bit pattern, WARG1 mode, WARG2 result ptr
+(define-wait wait-equeue 11)
+(define-wait wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
+(define-wait wait-page-fault 15)           ; in the middle of an access to guest address WOBJ (pgfault.lisp)
+(define-wait wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
+(define-wait wait-once 14)                 ; sys_ppu_thread_once (prx4user.lisp): guest once_ctrl address WOBJ
 
 ;; LV2's own arrays by slot, beside the machinery's (src/core/sched/table.lisp)
 (declaim (type (simple-array ppu (128)) *thr-cpu*)
