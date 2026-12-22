@@ -6,6 +6,8 @@
 #   cross                no stage; ctil_host (the external project) is made before the step, which runs its ctil
 #   cross, XSPE_HOST_CTIL no stage and no ctil_host; the step runs the given program
 #   cross, XSPE_BUILD_CC  a value of two words is a program and its argument, as CC_FOR_BUILD's is
+#   android              ctil's own objects take no header of the kit's: cmake/android.cmake leaves the NDK's folder
+#                        in XSPE_VULKAN_INCLUDE, which the second configure of a tree finds in its cache
 cmake_minimum_required(VERSION 3.28)
 find_program(NINJA ninja REQUIRED)
 function(configure dir)
@@ -31,7 +33,7 @@ function(expect what)
     endif()
     message("ok ${what}")
 endfunction()
-file(REMOVE_RECURSE ${BIN}/native ${BIN}/cross ${BIN}/given ${BIN}/split)
+file(REMOVE_RECURSE ${BIN}/native ${BIN}/cross ${BIN}/given ${BIN}/split ${BIN}/android)
 
 configure(${BIN}/native)
 dry(${BIN}/native o)
@@ -65,3 +67,9 @@ string(FIND "${configured}" "C compiler is ${ENV_PROGRAM} cc (XSPE_BUILD_CC)" sa
 file(READ ${BIN}/split/build.ninja ninja)
 string(FIND "${ninja}" "CMAKE_C_COMPILER=${ENV_PROGRAM};cc" split)
 expect("cross, XSPE_BUILD_CC of two words: split as CC_FOR_BUILD is" ${said} GREATER -1 AND ${split} GREATER -1)
+
+configure(${BIN}/android -DXSPE_PLATFORM=android -DXSPE_VULKAN_INCLUDE=${BIN}/ndk-sysroot/usr/include)
+dry(${BIN}/android o)
+string(FIND "${o}" "engine-egcore-2.c" stage2)
+string(FIND "${o}" "${BIN}/ndk-sysroot" ndk)
+expect("android: the build's ctil compiled without the kit's XSPE_VULKAN_INCLUDE" ${stage2} GREATER -1 AND ${ndk} EQUAL -1)

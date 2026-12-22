@@ -36,9 +36,16 @@ target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
 if(NOT XSPE_TOOLS_CC STREQUAL "xcc")
-    find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
-    if(XSPE_VULKAN_INCLUDE AND (NOT DEFINED CACHE{XSPE_WITH_VULKAN} OR XSPE_WITH_VULKAN))
-        target_include_directories(ctil_objs PRIVATE ${XSPE_VULKAN_INCLUDE})
+    # ctil runs on the building system and takes its headers. In a build for Android XSPE_VULKAN_INCLUDE is the kit's,
+    # the NDK's sysroot (cmake/android.cmake), in the cache from the second configure on: its libc headers refuse the
+    # building system's compiler
+    set(ctil_vk XSPE_VULKAN_INCLUDE)
+    if(XSPE_PLATFORM STREQUAL "android")
+        set(ctil_vk XSPE_CTIL_VULKAN_INCLUDE)
+    endif()
+    find_path(${ctil_vk} vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
+    if(${ctil_vk} AND (NOT DEFINED CACHE{XSPE_WITH_VULKAN} OR XSPE_WITH_VULKAN))
+        target_include_directories(ctil_objs PRIVATE ${${ctil_vk}})
         target_compile_definitions(ctil_objs PRIVATE CTIL_HAVE_VULKAN_H=1)
     endif()
 endif()
