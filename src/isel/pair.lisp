@@ -223,8 +223,7 @@
       (declare (ignore cost))
       (let ((insn (find-insn guest name))
             (writes (if (eq dest :writes) (cdr plan) (list (cons dest plan)))))
-        ;; by each write's own plan: PLAN-TILE-OPS does not see the first tile of a (target . plan)
-        (when (some (lambda (w) (intersection (plan-tile-ops (cdr w)) trap-ops :test #'equal)) writes)
+        (when (intersection (plan-tile-ops writes) trap-ops :test #'equal)
           (prove-no-host-traps writes host
                                `(and ,@(loop for (f . v) in (guest-assumptions insn) collect `(= ,f ,v))
                                      ,@guards ,@(mapcar (lambda (tr) `(= ,tr 0)) traps))
@@ -285,21 +284,11 @@
   ;; without the host's tiles of the refuted plans (RECOVER), else the instruction has no plan. A proof that
   ;; is :unknown or :unsupported keeps the covering as before (on its samples), and PRINT-PROVE-GATE tells it.
 
-  (defun plan-tile-ops (plan)
-    "the :op of each host tile in PLAN (a cover's plan)"
-    (let ((ops nil))
-      (labels ((walk (p)
-                 (when (consp p)
-                   (when (and (eq (car p) :op) (consp (cdr p)))
-                     (pushnew (second p) ops :test #'equal))
-                   (loop for x on p while (consp x) do (walk (car x))))))
-        (walk plan)
-        (nreverse ops))))
-
   (defun host-without-tiles (host ops)
-    "HOST (a table) with no tile whose :op is one of OPS"
-    (let ((tiles (host-entry host :tiles)))
-      (list* :tiles (lambda () (remove-if (lambda (tl) (member (getf tl :op) ops :test #'equal)) (funcall tiles)))
+    "HOST (a table) with no tile whose :op is one of OPS, nor a projection (a tile of one of several results)"
+    (flet ((left (tiles)
+             (lambda () (remove-if (lambda (tl) (member (getf tl :op) ops :test #'equal)) (funcall tiles)))))
+      (list* :tiles (left (host-entry host :tiles)) :projections (left (host-entry host :projections (lambda () nil)))
              host)))
 
   (defun prove-gate-row (row)

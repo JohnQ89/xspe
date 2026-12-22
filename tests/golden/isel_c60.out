@@ -228,4 +228,6 @@ not covered: ps rj fx fxs dx dxs rx rxs fm rm dm sa-ak sa-bk sa-xk sa-xb sa-ab s
 fd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
 rd: that its tiles trap only where the guest does: unsupported "an operation the prover does not know: ISA.CDC60:CDC60-FDIV"
 cdc6600 -> cyber865: 4 plans with a tile that can trap, 2 proved to trap only where the guest does
+gate: sa-ak with sa-bk's plan of two results, tiles (isa.cdc60::sa-bk . 0) (isa.cdc60::sa-bk . 1): refuted proved; its plan now, tiles (isa.cdc60::sa-ak . 0) (isa.cdc60::sa-ak . 1)
+  sa-bk on the host the gate asked: no plan
 [exit 0]

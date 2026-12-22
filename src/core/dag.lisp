@@ -83,6 +83,17 @@
                                          collect (walk c (or (and (listp (fourth p)) (nth i (fourth p))) k))))))))
           (walk plan kind)))))
 
+  (defun plan-tile-ops (plan)
+    "the :op of each host tile in PLAN, a cover's plan or the (:writes (target . plan) ...) of several results"
+    (let ((ops nil))
+      (labels ((walk (p)
+                 ;; a write (target . plan) is a list whose tail is the plan: each tail is read
+                 (loop for x on p while (consp x)
+                       do (when (and (eq (car x) :op) (consp (cdr x))) (pushnew (second x) ops :test #'equal))
+                          (when (consp (car x)) (walk (car x))))))
+        (walk plan)
+        (nreverse ops))))
+
   (defun dag-mentions-p (x forms)
     "does X hold a form that FORMS (an EQUAL hash table) holds?"
     (let ((seen (make-hash-table :test 'eq)))

@@ -24,3 +24,18 @@
   (run-pair 'isa.cdc60::cdc6600 'isa.cdc60::cdc6600)
   (run-pair 'isa.cdc60::cyber865 'isa.cdc60::cyber865)
   (run-pair 'isa.cdc60::cdc6600 'isa.cdc60::cyber865))
+
+;; the gate on a plan of two results (PROVE-GATE-TILINGS): SA-AK given SA-BK's plan is refuted, and the instruction is
+;; covered again on a host with neither tile of that plan, where SA-BK itself has another plan or none
+(let* ((*sx-state-view* t) (*print-pretty* nil) (guest 'isa.cdc60::cdc6600) (host (c60-host guest)) (asked nil))
+  (flet ((tiling (name h) (first (insn-pair-tilings guest h :uwidth t :names (list name)))))
+    (let* ((ak (tiling 'isa.cdc60::sa-ak host)) (bk (tiling 'isa.cdc60::sa-bk host)) (ops (plan-tile-ops (third bk))))
+      (multiple-value-bind (gated rows)
+          (prove-gate-tilings guest host (list (list* (first ak) (second bk) (third bk) (cdddr ak)))
+                              :recover (lambda (names h) (setq asked h) (list (tiling (first names) h))))
+        (format t "gate: sa-ak with sa-bk's plan of two results, tiles~{ ~(~S~)~}:~{ ~(~A~)~}; its plan now, tiles~{ ~(~S~)~}~%"
+                ops (mapcar #'caadr rows) (plan-tile-ops (third (first gated))))
+        (let ((again (plan-tile-ops (third (tiling 'isa.cdc60::sa-bk asked)))))
+          (format t "  sa-bk on the host the gate asked: ~:[no plan~;tiles~:*~{ ~(~S~)~}~]~%" again)
+          (when (or (null ops) (intersection ops again :test #'equal))
+            (error "isel_c60 FAILED: the gate left out ~S, and the cover took ~S again" ops again)))))))
