@@ -1733,8 +1733,8 @@
   (rlo) (rhi) (slo +rng-regs+) (shi +rng-regs+)
   ;; the registers the function's words name, the only ones followed
   (nr) (regs +rng-regs+) (used +rng-regs+ (unsigned-byte 8))
-  ;; the calls of opt-pass-cfg seen for one function in one pass
-  (fn) (pass) (calls))
+  ;; the calls of opt-pass-cfg seen since opt-fn-end began
+  (calls))
 (defaccess rng *rng*)
 
 (defun opt-rng-result (lo hi)
@@ -2036,8 +2036,6 @@
     (declare (type (unsigned-byte 32) fs branches))
     ;; at the second and third calls of opt-pass-cfg for a function: the forward pass has forwarded the locals by
     ;; then, and the calls after find next to nothing at the same price
-    (unless (and (= (rng fn) fs) (= (rng pass) (lw pass)))
-      (setf (rng fn) fs (rng pass) (lw pass) (rng calls) 0))
     (setf (rng calls) (+ (rng calls) 1))
     (unless (and (>= (rng calls) 2) (<= (rng calls) 3)) (return-from opt-pass-ranges 0))
     (dotimes (k n)
@@ -6029,7 +6027,8 @@
     (declare (type (unsigned-byte 32) fs n))
     (when (or (= n 0) (> n +opt-fn-cap+)) (return-from opt-fn-end 0))
     ;; Mark label targets and run fast O(N) rounds + LVN load/address pinning + loop opts + constant sinking + local coloring
-    (setf (opt pin-mask) 0)
+    ;; both passes over a function count the range pass's calls from 0: their words must be as many
+    (setf (opt pin-mask) 0 (rng calls) 0)
     (opt-mark-targets n)
     (opt-pass-cfg n)
     (opt-mark-targets n)

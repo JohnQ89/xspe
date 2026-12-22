@@ -39,3 +39,6 @@ foreach(fn proved masked)
         message(FATAL_ERROR "${fn}() keeps a check that cannot fail:\n${body}")
     endif()
 endforeach()
+
+# a frame over 32752 bytes has pass 1 lower the function a second time: the range pass must do the same there
+run(ignored "${XCC}" --bitcode "${FRAME}")

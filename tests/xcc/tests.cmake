@@ -390,6 +390,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_local_color -P ${cc_t}/local_color.cmake)
         add_test(NAME xcc_range
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/range.c
+                -DFRAME=${cc_t}/range_frame.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_range -P ${cc_t}/range.cmake)
         add_test(NAME xcc_switch
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/switch.c
