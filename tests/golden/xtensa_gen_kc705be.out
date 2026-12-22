@@ -220,9 +220,10 @@ ldpte, ring 0: EXCCAUSE (FF none)                00000000
 wsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
 xsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
 wsr.mmid, ring 0: EXCCAUSE (FF none)             00000000
+wsr.configid0, ring 0: EXCCAUSE (FF none)        00000000
 rsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
 wsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
 xsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
 simcall, ring 0: EXCCAUSE (FF none)              000000FF
-77 checks, 0 wrong
+78 checks, 0 wrong
 [exit 0]

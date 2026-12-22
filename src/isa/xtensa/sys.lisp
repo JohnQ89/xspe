@@ -93,7 +93,7 @@
 (defsr dbreaka1 :read (reg dbreaka 1) :write (set-reg dbreaka 1 v))
 (defsr dbreakc0 :read (reg dbreakc 0) :write (set-reg dbreakc 0 v))
 (defsr dbreakc1 :read (reg dbreakc 1) :write (set-reg dbreakc 1 v))
-(defsr configid0 :xsr nil)
+(defsr configid0 :wsr nil :xsr nil)
 (defsr epc1 :read (reg epc 1) :write (set-reg epc 1 v))
 (defsr depc)
 (defsr configid1 :wsr nil :xsr nil)
@@ -320,7 +320,7 @@
 (defxt* (hwwitlba hwwdtlba ldpte) () (:doc "HWWITLBA HWWDTLBA LDPTE: illegal in a program") (raise :illegal))
 ;; "XSR legal? No", the WSR reserved [XTISA] table 5-159; [QEMUXT] XTENSA_OP_ILL
 (defxt* (wsr.debugcause xsr.debugcause) (tt) (:doc "DEBUGCAUSE is read alone") (raise :illegal))
-(defxt* (wsr.176) (tt) (:doc "CONFIGID0 is read alone ([QEMUXT] XTENSA_OP_ILL)") (raise :illegal))
+(defxt* (wsr.configid0 wsr.176) (tt) (:doc "CONFIGID0 is read alone ([QEMUXT] XTENSA_OP_ILL)") (raise :illegal))
 ;; the Trace Port Option's [XTISA] table 5-182, which no configuration has ([QEMUXT] test_exceptions_sr)
 (defxt* (wsr.mmid) (tt) (:doc "WSR.MMID at: the trace port's memory map") (raise :illegal))
 ;; "SIMCALL is not implemented by any Xtensa processor. Processors raise an

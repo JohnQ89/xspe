@@ -118,7 +118,7 @@ Not in a table, thus illegal: the MPU and the options of LX7 that no configurati
 - `xtensa_sem`: 149 checks on values worked by hand from the manual's operations (101 in `lx106`).
 - `xtensa_gen`: each form of the table is an instruction, its word with each field 0 and with each field all ones
   decodes to it, and the assembler takes as many operands as the table names. Then the results of the forms that
-  the other tests do not run (82 checks in `de233`, 77 in `kc705be`, 20 in `lx106`), and the refused forms.
+  the other tests do not run (83 checks in `de233`, 78 in `kc705be`, 20 in `lx106`), and the refused forms.
 - `xtensa_bundle`: a word of HiFi2's bundle stops the run with its name.
 - `xtensa_regen` (`-DXSPE_REGEN=ON`): `gen/opcodes.lisp` against a new run of the generator.
 - `xtensa_enc`: 189 forms and a program of 143 bytes with labels against llvm-mc-22 [LLVMMC-XT]

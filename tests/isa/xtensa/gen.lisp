@@ -135,7 +135,7 @@
 
 ;; the encodings that are illegal instructions, in every ring
 (dolist (n '(rfdo rfdd hwwitlba hwwdtlba ldpte)) (check-cause (list n) 0))
-(dolist (n '(wsr.debugcause xsr.debugcause wsr.mmid wsr.176)) (check-cause (list n 'a3) 0))
+(dolist (n '(wsr.debugcause xsr.debugcause wsr.mmid wsr.configid0 wsr.176)) (check-cause (list n 'a3) 0))
 (on :extended-l32r (check-a3 "litbase" '((wsr.litbase a4) (rsr.litbase a3)) '((4 #x12345FFF)) #x12345001))
 (unless (xt-model-has :extended-l32r)
   (dolist (n '(rsr.litbase wsr.litbase xsr.litbase)) (check-cause (list n 'a3) 0)))
