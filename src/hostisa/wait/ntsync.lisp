@@ -20,8 +20,9 @@
 ;;;; Ordering against futex/pthread_cond depends on the host (e.g., on a 2-core Linux i3-5005U,
 ;;;; 2026-12-21: futex_nosleep 80 ns, wait_any_1_nosleep 1556 ns, wait_all_4_nosleep 2057 ns,
 ;;;; pthread_cond_xcore 5256 ns / p99 3.3 ms, wait_any_1_xcore 6118 ns / p99 7.6 us,
-;;;; wait_any_4_xcore 6636 ns, wait_all_4_xcore 7038 ns). Live sched-conc-calibrate keeps ntsync at 0
-;;;; until a live wait path dispatches to ntsync with host-measured costs.
+;;;; wait_any_4_xcore 6636 ns, wait_all_4_xcore 7038 ns). When built with XSPE_SYNC_HOST=ntsync
+;;;; (:sync-ntsync), sched-conc-calibrate measures both pthread_cond and /dev/ntsync wakes on one
+;;;; shared two-thread probe and feeds those measured wakes into *sched-conc-table*.
 
 (in-package :isel)
 

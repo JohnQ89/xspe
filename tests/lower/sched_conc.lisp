@@ -63,14 +63,17 @@
   (sc-check (= *sched-conc-lock-mode* +cc-lock-weak-cas+) 103)
   (sc-check (= (sched-conc-try-weak-p 0) 1) 104)
   (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
-  (sched-conc-calibrate)
-  (sc-check (= *sched-conc-calibrated* 1) 105)
   ;; Live sched-conc-calibrate runs one shared two-thread real-wake probe for pthread_cond and
-  ;; (when built with :sync-ntsync and /dev/ntsync is available) /dev/ntsync.
-  (sc-check (and (> (ccrt-handoff-ns *sched-conc-table*) 0)
-                 (>= (ccrt-handoff-p99-ns *sched-conc-table*) (ccrt-handoff-ns *sched-conc-table*))
-                 (> (ccrt-kernel-wait-ns *sched-conc-table*) 0))
-            107)
+  ;; (when built with :sync-ntsync and /dev/ntsync is available) /dev/ntsync, without overwriting
+  ;; ccrt-kernel-wait-ns from the build table.
+  (let ((kw-before (ccrt-kernel-wait-ns *sched-conc-table*)))
+    (declare (type (unsigned-byte 64) kw-before))
+    (sched-conc-calibrate)
+    (sc-check (= *sched-conc-calibrated* 1) 105)
+    (sc-check (and (= (ccrt-kernel-wait-ns *sched-conc-table*) kw-before)
+                   (> (ccrt-handoff-ns *sched-conc-table*) 0)
+                   (>= (ccrt-handoff-p99-ns *sched-conc-table*) (ccrt-handoff-ns *sched-conc-table*)))
+              107))
   (sc-check (if (/= (host-ntsync-avail) 0)
                 (and (> (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0)
                      (> (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
@@ -410,6 +413,13 @@
         (host-sched-lock)
         ;; Single-object call (count < 2) is refused (-2) so single-object waits stay on futex
         (sc-check (= (sched-host-wait-multi 0 0 h0 -1 -1 -1 1 0) -2) 741)
+        ;; Timed multi-object wait takes microseconds (1000 us = 1 ms), timing out well under 100 ms
+        (let* ((t0 (host-sched-usec))
+               (r-to (sched-host-wait-multi 0 0 h0 h1 -1 -1 2 1000))
+               (t1 (host-sched-usec))
+               (dt (if (> t1 t0) (- t1 t0) 0)))
+          (declare (type (unsigned-byte 64) t0 t1 dt) (type (signed-byte 32) r-to))
+          (sc-check (and (= r-to -1) (< dt 100000)) 749))
         (setq *sched-stop* sched-stop-running
               *sched-world-stop* 0
               *sc-nt-h0* h0
@@ -437,7 +447,7 @@
             (loop while (/= (aref *thr-host* 1) 0) do
               (host-sched-wait thread-max 100))
             (sc-check (= *sc-nt-stage* 4) 745)
-            (sc-check (= (- *sched-conc-ntsync-sleeps* before-sleeps) 2) 746)))
+            (sc-check (= (- *sched-conc-ntsync-sleeps* before-sleeps) 3) 746)))
         (host-sched-unlock)
         (sc-check (= (host-ntsync-close h0) 0) 747)
         (sc-check (= (host-ntsync-close h1) 0) 748))))

@@ -333,23 +333,14 @@
 (defun sched-conc-probe-wakes ()
   "Run one shared two-thread cross-thread real-wake probe for both pthread_cond and (when built
    with :sync-ntsync and /dev/ntsync is present) /dev/ntsync under the identical lock/sleep/wake
-   protocol, folding median and tail (max of 16 batches) per-wake latency into *SCHED-CONC-TABLE*."
-  (let ((fx-entry 0) (fx-med 0) (fx-p99 0)
+   protocol, folding median and tail (max of 16 batches) per-wake latency into *SCHED-CONC-TABLE*.
+   Leaves ccrt-kernel-wait-ns untouched so lock-policy thresholds in futex-only builds stay intact."
+  (let ((fx-med 0) (fx-p99 0)
         (nt-nosleep 0) (nt-med 0) (nt-p99 0)
         (ev-w -1) (ev-m -1) (in-nt 0))
-    (declare (type (unsigned-byte 64) fx-entry fx-med fx-p99 nt-nosleep nt-med nt-p99)
+    (declare (type (unsigned-byte 64) fx-med fx-p99 nt-nosleep nt-med nt-p99)
              (type (signed-byte 32) ev-w ev-m)
              (type (unsigned-byte 8) in-nt))
-    ;; Uncontended lock/unlock entry cost (ns)
-    (let ((t0 (host-sched-usec)))
-      (declare (type (unsigned-byte 64) t0))
-      (dotimes (_ 256)
-        (host-sched-lock)
-        (host-sched-unlock))
-      (let* ((t1 (host-sched-usec))
-             (dt (if (> t1 t0) (- t1 t0) 1)))
-        (declare (type (unsigned-byte 64) t1 dt))
-        (setq fx-entry (max 50 (floor (* dt 1000) 256)))))
     ;; Spawn one temporary worker thread for both real-wake legs
     (host-sched-lock)
     (setq *sched-probe-active* 1 *sched-probe-cmd* 1 *sched-probe-turn* 0
@@ -447,8 +438,7 @@
       (when (>= ev-m 0) (host-ntsync-close ev-m)))
     ;; Fold apples-to-apples real-wake measurements into *SCHED-CONC-TABLE*
     (when (> fx-med 0)
-      (setf (ccrt-kernel-wait-ns *sched-conc-table*) fx-entry
-            (ccrt-handoff-ns *sched-conc-table*) fx-med
+      (setf (ccrt-handoff-ns *sched-conc-table*) fx-med
             (ccrt-handoff-p99-ns *sched-conc-table*) (max fx-med fx-p99)))
     (if (and (build-has :sync-ntsync) (> nt-med 0))
         (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) nt-nosleep
@@ -602,21 +592,30 @@
 
 (defun sched-conc-use-ntsync-multi-p (kind nobj)
   "1 when a multi-object syncpoint wait (NOBJ > 1) of wait KIND should use /dev/ntsync in a build
-   with :sync-ntsync, per CORE:CONCPLAN's cost comparison between +CC-SYNC-NTSYNC+ and +CC-SYNC-FUTEX+.
-   Single-object waits (NOBJ <= 1) always stay on futex/condvar -> 0."
+   with :sync-ntsync: compares the two measured real wakes (handoff vs ntsync-wait, each weighted
+   by KIND's latency weight and tail p99, without double-counting entry syscall costs).
+   Single-object waits (NOBJ <= 1) and fd-mux kinds always return 0."
   (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) nobj) (ignorable kind nobj))
   (if (not (build-has :sync-ntsync))
       0
       (if (or (<= nobj 1)
               (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+              (>= (ccrt-handoff-ns *sched-conc-table*) 100000000)
               (= (host-ntsync-avail) 0))
           0
           (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
-                 (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0))
-                 (c-nt (cc-rt-sync-cost *sched-conc-table* +cc-sync-ntsync+ 0 0 0 1 lw mux))
-                 (c-fx (cc-rt-sync-cost *sched-conc-table* +cc-sync-futex+ 0 0 0 1 lw mux)))
-            (declare (type (unsigned-byte 32) lw mux) (type (unsigned-byte 64) c-nt c-fx))
-            (if (and (< c-nt #xFFFFFFFFFFFFFFFF) (< c-nt c-fx)) 1 0)))))
+                 (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0)))
+            (declare (type (unsigned-byte 32) lw mux))
+            (if (/= mux 0)
+                0
+                (let* ((nt-w (ccrt-ntsync-wait-ns *sched-conc-table*))
+                       (nt-p (ccrt-ntsync-p99-ns *sched-conc-table*))
+                       (fx-w (ccrt-handoff-ns *sched-conc-table*))
+                       (fx-p (ccrt-handoff-p99-ns *sched-conc-table*))
+                       (c-nt (cc-rt-sat-add nt-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor nt-w 2) (floor nt-p 8)))))
+                       (c-fx (cc-rt-sat-add fx-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor fx-w 2) (floor fx-p 8))))))
+                  (declare (type (unsigned-byte 64) nt-w nt-p fx-w fx-p c-nt c-fx))
+                  (if (< c-nt c-fx) 1 0)))))))
 
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 

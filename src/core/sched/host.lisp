@@ -380,23 +380,24 @@
       (host-sched-wait slot 0)))
   nil)
 
-(defun sched-host-wait-multi (slot wait-all h0 h1 h2 h3 count timeout-ns)
+(defun sched-host-wait-multi (slot wait-all h0 h1 h2 h3 count timeout-us)
   "Host mode (machine lock held): release the machine lock, perform an atomic multi-object
-   /dev/ntsync WAIT_ANY (WAIT-ALL 0) or WAIT_ALL (WAIT-ALL 1) over COUNT handles (2..4),
+   /dev/ntsync WAIT_ANY (WAIT-ALL 0) or WAIT_ALL (WAIT-ALL 1) over COUNT handles (2..4) for at most
+   TIMEOUT-US microseconds (0: poll, #xFFFFFFFFFFFFFFFF: forever; matching host-ntsync-wait),
    re-acquire the machine lock, and restore *THR-CURRENT* -> ready index (>= 0), -1 on timeout,
    or -2 when built without :sync-ntsync or with COUNT < 2."
   (declare (type (unsigned-byte 32) slot count)
            (type (unsigned-byte 8) wait-all)
            (type (signed-byte 32) h0 h1 h2 h3)
-           (type (unsigned-byte 64) timeout-ns)
-           (ignorable slot wait-all h0 h1 h2 h3 count timeout-ns))
+           (type (unsigned-byte 64) timeout-us)
+           (ignorable slot wait-all h0 h1 h2 h3 count timeout-us))
   (if (build-has :sync-ntsync)
       (if (< count 2)
           -2
           (progn
             (setq *sched-conc-ntsync-sleeps* (+ *sched-conc-ntsync-sleeps* 1))
             (host-sched-unlock)
-            (let ((r (host-ntsync-wait wait-all h0 h1 h2 h3 count timeout-ns)))
+            (let ((r (host-ntsync-wait wait-all h0 h1 h2 h3 count timeout-us)))
               (declare (type (signed-byte 32) r))
               (host-sched-lock)
               (setq *thr-current* slot)

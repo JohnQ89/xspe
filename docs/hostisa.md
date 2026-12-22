@@ -851,21 +851,6 @@ A refused ring or unsupported export leaves the original syncobj wait
 available with its original absolute deadline. Command submission and
 plain sequence waits stay on the driver's ioctls.
 
-## Syncpoint hosts (XSPE_SYNC_HOST)
-
-One a build (`cmake/switch.cmake`), chosen at configure time alongside
-the futex/condvar wait path (`futex` always keeps single-object waits;
-`core:concplan` decides where multi-object waits use `ntsync`). `auto`
-picks `ntsync` on native Linux (with `<linux/ntsync.h>` and
-`/dev/ntsync`) and FreeBSD (with `<dev/ntsync/ntsync.h>` and
-`/dev/ntsync`) when `XSPE_THREADS_HOST` is on, and `futex` elsewhere;
-`-DXSPE_SYNC_HOST=ntsync` builds it explicitly where the headers and
-host threads are present, setting the `:sync-ntsync` build switch and
-loading `src/hostisa/wait/ntsync.lisp` into the build's concurrency
-profile. At startup in host mode, `sched-conc-calibrate` runs one shared
-two-thread cross-thread wake probe for both `pthread_cond` and (when
-built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
-
 | Wait | Late median | p99 | Wake by an fd | Where |
 |---|---|---|---|---|
 | kevent (asked 1/16 short) | 3.6 us | 28 us | | fbsd-srv, load 20 |
@@ -880,6 +865,21 @@ built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
 (`tests/hostisa/waitlate.c` on fbsd-srv; `waitlinux.c` on the Linux
 launchpad, 500 waits of 4.7 ms each. Linux's 50 us timer slack is fixed,
 not a share; FreeBSD's is 5 %.)
+
+## Syncpoint hosts (XSPE_SYNC_HOST)
+
+One a build (`cmake/switch.cmake`), chosen at configure time alongside
+the futex/condvar wait path (`futex` always keeps single-object waits;
+`core:concplan` decides where multi-object waits use `ntsync`). `auto`
+picks `ntsync` on native Linux (with `<linux/ntsync.h>` and
+`/dev/ntsync`) and FreeBSD (with `<dev/ntsync/ntsync.h>` and
+`/dev/ntsync`) when `XSPE_THREADS_HOST` is on, and `futex` elsewhere;
+`-DXSPE_SYNC_HOST=ntsync` builds it explicitly where the headers and
+host threads are present, setting the `:sync-ntsync` build switch and
+loading `src/hostisa/wait/ntsync.lisp` into the build's concurrency
+profile. At startup in host mode, `sched-conc-calibrate` runs one shared
+two-thread cross-thread wake probe for both `pthread_cond` and (when
+built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
 
 ## Measured in kits (tests/hostisa/kitrun.sh)
 
