@@ -172,6 +172,10 @@
     (host-newline)
     (return-from i915-cs-run-2d 0))
   (i915-cs-state d state data ninstr curbe)
+  ;; the kernel writes the data buffer and nothing else
+  (i915-drm-uses-none d)
+  (i915-drm-uses d state +drm-read+)
+  (i915-drm-uses d data +drm-written+)
   (let ((n (i915-cs-batch-2d d batch state data gx gy simd16 right)))
     (declare (type u32 n))
     (if (and (= (i915-drm-exec d batch n (i915-kmd-const "I915_EXEC_RENDER")) 1) (= (i915-drm-wait d batch) 1))

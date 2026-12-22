@@ -22,4 +22,5 @@
     #:i915-drm #:make-i915-drm #:i915-drm-open #:i915-drm-check-chip #:i915-drm-context #:i915-drm-alloc
     #:i915-drm-alloc-wb #:i915-drm-sync-cache
     #:i915-drm-exec #:i915-drm-wait #:i915-drm-close #:drm-map #:drm-gpu #:drm-handle #:drm-nbos #:drm-fd #:drm-ctx #:drm-chip
-    #:drm-subslices #:drm-eus))
+    #:drm-subslices #:drm-eus #:drm-llc
+    #:i915-drm-uses-none #:i915-drm-uses #:+drm-unused+ #:+drm-read+ #:+drm-written+))

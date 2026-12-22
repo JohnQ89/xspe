@@ -9,7 +9,8 @@
 ;;;;     genxml's opcode and mask (i915-cmd-opcode); any other command is refused, MI_BATCH_BUFFER_START
 ;;;;     (a jump to another batch) among them, and the privileged MI commands;
 ;;;;   * its length (genxml's "DWord Length" plus the bias, or its fixed length) stays in the batch;
-;;;;   * each field of type "address" is 0 (not used) or inside one of the buffers (drm-gpu, drm-bytes);
+;;;;   * each field of type "address" is 0 (not used) or inside one of the buffers the batch is given (drm-gpu,
+;;;;     drm-bytes, drm-use): in another the GPU would find no page;
 ;;;;   * the fields of *I915-BATCH-ZERO* are 0: no write through the global GTT, no MMIO write after a
 ;;;;     PIPE_CONTROL;
 ;;;;   * MI_LOAD_REGISTER_IMM writes only the registers of *I915-LRI-ALLOWED*;
@@ -114,12 +115,13 @@
   0)
 
 (defun i915-check-in (d a n)
-  "1 when the N bytes at GPU address A are inside one buffer of D, else 0"
+  "1 when the N bytes at GPU address A are inside one buffer of D that the batch uses, else 0"
   (declare (type i915-drm d) (type u64 a n))
   (let ((r 0))
     (declare (type u8 r))
     (dotimes (i (drm-nbos d))
-      (when (and (>= a (aref (drm-gpu d) i)) (<= (+ a n) (+ (aref (drm-gpu d) i) (aref (drm-bytes d) i))))
+      (when (and (/= (aref (drm-use d) i) +drm-unused+) (>= a (aref (drm-gpu d) i))
+                 (<= (+ a n) (+ (aref (drm-gpu d) i) (aref (drm-bytes d) i))))
         (setq r 1)))
     r))
 
@@ -198,7 +200,8 @@
   (let ((r 255))
     (declare (type u32 r))
     (dotimes (i (drm-nbos d))
-      (when (and (>= a (aref (drm-gpu d) i)) (<= (+ a n) (+ (aref (drm-gpu d) i) (aref (drm-bytes d) i))))
+      (when (and (/= (aref (drm-use d) i) +drm-unused+) (>= a (aref (drm-gpu d) i))
+                 (<= (+ a n) (+ (aref (drm-gpu d) i) (aref (drm-bytes d) i))))
         (setq r i)))
     r))
 

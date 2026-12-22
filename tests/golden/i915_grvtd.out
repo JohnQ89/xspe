@@ -12,7 +12,7 @@ ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=3 pad=0 offset=0
 BC1: kernel instructions 165
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -33,7 +33,7 @@ BC1 texels 32 differ 0
 BC2: kernel instructions 179
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -54,7 +54,7 @@ BC2 texels 32 differ 0
 BC3: kernel instructions 234
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -75,7 +75,7 @@ BC3 texels 32 differ 0
 BC4-UNORM-R16: kernel instructions 247
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -96,7 +96,7 @@ BC4-UNORM-R16 texels 15 differ 0
 BC4-SNORM-R16: kernel instructions 317
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -117,7 +117,7 @@ BC4-SNORM-R16 texels 15 differ 0
 BC4-UNORM-F32: kernel instructions 242
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -138,7 +138,7 @@ BC4-UNORM-F32 texels 2 differ 0
 BC4-SNORM-F32: kernel instructions 281
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -159,7 +159,7 @@ BC4-SNORM-F32 texels 2 differ 0
 BC5-UNORM: kernel instructions 210
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -180,7 +180,7 @@ BC5-UNORM texels 16 differ 0
 BC5-SNORM: kernel instructions 280
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -201,7 +201,7 @@ BC5-SNORM texels 16 differ 0
 BC5-UNORM-F32: kernel instructions 446
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -222,7 +222,7 @@ BC5-UNORM-F32 texels 1 differ 0
 BC6H-UF16: kernel instructions 723
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -243,7 +243,7 @@ BC6H-UF16 texels 32 differ 0
 BC6H-SF16: kernel instructions 770
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -264,7 +264,7 @@ BC6H-SF16 texels 32 differ 0
 BC7: kernel instructions 1170
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)
@@ -285,7 +285,7 @@ BC7 texels 48 differ 0
 E5B9G9R9: kernel instructions 181
 ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (40406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
   object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
-  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=10 rsvd1=0 rsvd2=0
   object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
   PIPE_CONTROL (6 dwords)
   PIPELINE_SELECT (1 dwords)

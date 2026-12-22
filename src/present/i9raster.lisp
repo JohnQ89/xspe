@@ -619,8 +619,8 @@
             *i9r-barriers-visible* 0 *i9r-barriers-wait* 0 *i9r-barriers-elided* 0
             *i9r-cache-cleans* 0 *i9r-cache-invs* 0
             *i9r-open* 1)
-      ;; Gen 9 Core (cfl) and xe have snooped LLC; non-LLC hosts set :llc-coherent 0 to enable GEM_SET_DOMAIN cache ops
-      (bufplan-set-class :i915 :llc-coherent 1)
+      ;; the kernel's answer: without a shared last-level cache the plan takes the GEM_SET_DOMAIN cache ops
+      (bufplan-set-class :i915 :llc-coherent (drm-llc *i9*))
       (i9r-param-shadow-clear)
       (setf (aref isel::*be-binding-off* 0) 0
             (aref isel::*be-binding-off* 1) up-off
@@ -768,6 +768,9 @@
          (ndw (i9r-batch-finish)))
     (declare (type u32 s ndw))
     (i9r-sync-data-for-gpu)
+    (i915-drm-uses-none *i9*)
+    (i915-drm-uses *i9* (wrap 8 *i9r-bo-state*) +drm-read+)
+    (i915-drm-uses *i9* (wrap 8 *i9r-bo-data*) +drm-written+)
     (i9r-on-submit ndw)
     (setq *i9r-submits* (+ *i9r-submits* 1)
           *i9r-pending* 0

@@ -131,6 +131,8 @@
     (return-from present-i9-fill-guest 0))
   (when (> width *i9-batch-pixels*)
     (return-from present-i9-fill-guest 0))
+  (i915-drm-uses-none *i9*)
+  (i915-drm-uses *i9* 1 +drm-written+)
   (let ((rows (floor *i9-batch-pixels* width)) (y 0))
     (declare (type u32 rows y))
     (loop while (< y height)

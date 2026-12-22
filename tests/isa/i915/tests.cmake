@@ -77,6 +77,8 @@ xspe_eval_test(i915_euexec ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euenc.lisp 
     ${i915_src}/euexec.lisp ${i915_src}/gpgpu.lisp ${i915_t}/csfill.lisp ${i915_t}/csflow.lisp ${i915_t}/euexec.lisp)
 # the batch check (src/isa/i915/bcheck.lisp): good batches pass, a bad one for each rule is refused and not submitted
 xspe_eval_test(i915_bcheck ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bcheck.lisp)
+# the buffers a batch is given and which it writes, an address in another refused, their number and size
+xspe_eval_test(i915_bufs ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bufs.lisp)
 # the presenter's fill (src/present/i9frame.lisp) against the reference kernel: its batches checked and run
 xspe_eval_test(i915_fill ${XSPE_CORE} ${XSPE_I915_CFL} ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${i915_t}/fill.lisp)

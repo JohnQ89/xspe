@@ -23,15 +23,19 @@
 ;;;;   (i915-drm-alloc d size)     a buffer (GEM_CREATE), mapped write-combined (GEM_MMAP_OFFSET, mmap), at a
 ;;;;                               GPU address of its own (xe: VM_BIND there, the model's :pat-wc, waited for):
 ;;;;                               its number from 0, or -1
+;;;;   (i915-drm-uses-none d) (i915-drm-uses d bo mode)   what the next batches do with each buffer: +DRM-UNUSED+
+;;;;                               (not given to them: an address in it is refused), +DRM-READ+ or +DRM-WRITTEN+, a
+;;;;                               new buffer's. The driver orders two batches only where one writes what the
+;;;;                               other uses
 ;;;;   (i915-drm-exec d bo dwords engine)  the DWORDS of buffer BO, checked (bcheck.lisp), run as a batch on ENGINE (i915:
-;;;;                               I915_EXEC_RENDER, _BLT; xe: the queue's, the render engine), every buffer
-;;;;                               given to it (xe: all bound in the VM), written: 1, or 0
+;;;;                               I915_EXEC_RENDER, _BLT; xe: the queue's, the render engine), the buffers it
+;;;;                               uses given to it (xe: all are bound in the VM): 1, or 0
 ;;;;   (i915-drm-wait d bo)        i915: GEM_WAIT on BO; xe: SYNCOBJ_WAIT on the batch's syncobj; one second at
 ;;;;                               most: 1, or 0
 ;;;;   (i915-drm-close d)
 ;;;;
 ;;;; Every buffer is pinned at the address the steps give it (EXEC_OBJECT_PINNED, "softpin": buffer i at
-;;;; (i + 1) MiB... each buffer's slot 16 MiB, below 4 GiB), so a batch names its addresses itself and no
+;;;; the next free 16 MiB slot from 16 MiB on, below 4 GiB), so a batch names its addresses itself and no
 ;;;; relocation is made (I915_EXEC_NO_RELOC). The batch is the first object (I915_EXEC_BATCH_FIRST).
 ;;;; Sources ([MESAINTEL], MIT): include/drm-uapi/i915_drm.h (the structs, the flags; the context id in
 ;;;; execbuffer2's rsvd1, i915_execbuffer2_set_context_id), xe_drm.h (a batch ends at its
@@ -52,8 +56,12 @@
 (defconstant +drm-i915+ 1 "DRM-DRIVER of the i915 driver")
 (defconstant +drm-xe+ 2 "DRM-DRIVER of the xe driver")
 (defconstant +drm-aux+ 1024 "the argument block's second struct (an xe query's data, an engine, a sync)")
-(defconstant +drm-bos+ 8)
-(defconstant +drm-slot+ #x1000000 "the GPU address space of one buffer: buffer i at (i + 1) * 16 MiB")
+(defconstant +drm-bos+ 32 "the buffers a device has at most: as many maps as the unix resolute keeps (DEV_MAPS)")
+(defconstant +drm-slot+ #x1000000 "the GPU address space is given in slots of 16 MiB, the first left free")
+(defconstant +drm-space+ #x100000000 "the end of the addresses given: 4 GiB (a base with an A32 offset reaches them)")
+(defconstant +drm-unused+ 0 "DRM-USE: the batch is not given the buffer")
+(defconstant +drm-read+ 1 "DRM-USE: the batch reads the buffer")
+(defconstant +drm-written+ 2 "DRM-USE: the batch writes the buffer")
 
 (defmacro drm-ioctl (name) (i915-ioctl-number name :linux))
 
@@ -88,10 +96,15 @@
   (subslices +drm-model-subslices+ :type (unsigned-byte 32))
   (eus +drm-model-eus+ :type (unsigned-byte 32))
   (nbos 0 :type (unsigned-byte 8))
-  (handle (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
-  (gpu (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
-  (bytes (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
-  (map (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8))))
+  ;; the kernel's answer (DRM-FACTS): 1 where the GPU's writes go through the CPU's last-level cache
+  (llc 0 :type (unsigned-byte 8))
+  (next +drm-slot+ :type (unsigned-byte 64))   ; the next buffer's address
+  (use (make-array 32 :element-type '(unsigned-byte 8) :initial-element +drm-written+)
+   :type (simple-array (unsigned-byte 8) (32)))
+  (handle (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
+  (gpu (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
+  (bytes (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
+  (map (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32))))
 
 (defun drm-say-failed (what e)
   "\"i915: WHAT: <strerror> (errno E)\""
@@ -178,6 +191,20 @@
              (host-newline)
              model))))
 
+(defun drm-facts (d)
+  "what the kernel says of the memory: DRM-LLC (i915: I915_PARAM_HAS_LLC, 0 when it is refused, said: the cache is then
+   cleaned and invalidated; xe keeps the caches coherent itself: 1)"
+  (declare (type i915-drm d))
+  (if (= (drm-driver d) +drm-xe+)
+      (setf (drm-llc d) 1)
+      (let ((rc (drm-param d (i915-kmd-const "I915_PARAM_HAS_LLC"))))
+        (declare (type (signed-byte 32) rc))
+        (if (< rc 0)
+            (progn (drm-say-failed "whether the GPU shares the last-level cache (taken: it does not)" (- rc))
+                   (setf (drm-llc d) 0))
+            (setf (drm-llc d) (if (= (host-dev-arg-get32 256) 0) 0 1)))))
+  nil)
+
 (defun drm-topology (d)
   "the chip's own subslices and EUs in DRM-SUBSLICES and DRM-EUS (i915; the xe driver gives masks, not
    described here: the model's stay)"
@@ -217,7 +244,7 @@
            (host-write-hex +drm-device-id+ 4)
            (host-newline)
            0)
-          (t (drm-topology d) 1))))
+          (t (drm-topology d) (drm-facts d) 1))))
 
 (defun drm-xe-sysmem (d)
   "the placement bit of the system memory (MEM_REGIONS' first region of class SYSMEM) in DRM-PLACEMENT: 1, or
@@ -333,8 +360,20 @@
   (declare (type i915-drm d) (type (unsigned-byte 64) size) (type (unsigned-byte 8) wb))
   (let ((i (drm-nbos d)) (rc 0) (offset 0))
     (declare (type (signed-byte 32) rc) (type (unsigned-byte 64) offset))
-    (cond ((>= i +drm-bos+) (host-write-string "i915: more than 8 buffers") (host-newline) -1)
-          ((> size +drm-slot+) (host-write-string "i915: a buffer over 16 MiB") (host-newline) -1)
+    (cond ((>= i +drm-bos+)
+           (host-write-string "i915: a buffer refused: the device has ")
+           (host-write-udec i)
+           (host-write-string ", the most it takes")
+           (host-newline)
+           -1)
+          ((> size (- +drm-space+ (drm-next d)))
+           (host-write-string "i915: a buffer refused: ")
+           (host-write-udec size)
+           (host-write-string " bytes, the addresses below 4 GiB have ")
+           (host-write-udec (- +drm-space+ (drm-next d)))
+           (host-write-string " left")
+           (host-newline)
+           -1)
           (t
            (host-dev-arg-clear)
            (if (= (drm-driver d) +drm-xe+)
@@ -370,7 +409,9 @@
                  (if (= m 0)
                      (progn (drm-say-failed "its mapping" (host-dev-errno)) -1)
                      (progn (setf (aref (drm-bytes d) i) size (aref (drm-map d) i) m
-                                  (aref (drm-gpu d) i) (* (1+ i) +drm-slot+) (drm-nbos d) (1+ i))
+                                  (aref (drm-gpu d) i) (drm-next d) (aref (drm-use d) i) +drm-written+
+                                  (drm-nbos d) (1+ i)
+                                  (drm-next d) (+ (drm-next d) (* +drm-slot+ (ceiling size +drm-slot+))))
                             (if (and (= (drm-driver d) +drm-xe+) (= (drm-xe-bind d i) 0)) -1 i)))))))))
 
 (defun i915-drm-alloc (d size)
@@ -402,6 +443,18 @@
     (declare (type (signed-byte 32) rc))
     (if (< rc 0) (progn (drm-say-failed "cache domain sync" (- rc)) 0) 1)))
 
+(defun i915-drm-uses-none (d)
+  "no buffer is given to the next batches, until I915-DRM-USES says so"
+  (declare (type i915-drm d))
+  (dotimes (i +drm-bos+) (setf (aref (drm-use d) i) +drm-unused+))
+  nil)
+
+(defun i915-drm-uses (d bo mode)
+  "the next batches do MODE with buffer BO: +DRM-UNUSED+, +DRM-READ+ or +DRM-WRITTEN+"
+  (declare (type i915-drm d) (type (unsigned-byte 8) bo mode))
+  (setf (aref (drm-use d) bo) mode)
+  nil)
+
 (defun drm-object (d i k flags)
   "object K of the block's list at 256 (56 bytes each): buffer I, pinned at its address, with FLAGS"
   (declare (type i915-drm d) (type (unsigned-byte 8) i) (type (unsigned-byte 32) k) (type (unsigned-byte 64) flags))
@@ -427,8 +480,8 @@
     (if (< rc 0) (progn (drm-say-failed "the batch" (- rc)) 0) 1)))
 
 (defun i915-drm-exec (d bo dwords engine)
-  "DWORDS of buffer BO run as a batch on ENGINE, every buffer pinned and written: 1, or 0 and why. The
-   objects at 256 of the block (56 bytes each), BO first; execbuffer2 at 0. On xe, the queue's engine"
+  "DWORDS of buffer BO run as a batch on ENGINE, with the buffers it uses (I915-DRM-USES) pinned: 1, or 0 and
+   why. The objects at 256 of the block (56 bytes each), BO first; execbuffer2 at 0. On xe, the queue's engine"
   (declare (type i915-drm d) (type (unsigned-byte 8) bo) (type (unsigned-byte 32) dwords engine))
   ;; no batch reaches the driver unchecked (bcheck.lisp)
   (when (= (i915-batch-check d bo dwords) 0)
@@ -440,8 +493,8 @@
   (let ((k 1))
     (declare (type (unsigned-byte 32) k))
     (dotimes (i (drm-nbos d))
-      (when (/= i bo)
-        (drm-object d i k (i915-kmd-const "EXEC_OBJECT_WRITE"))
+      (when (and (/= i bo) (/= (aref (drm-use d) i) +drm-unused+))
+        (drm-object d i k (if (= (aref (drm-use d) i) +drm-written+) (i915-kmd-const "EXEC_OBJECT_WRITE") 0))
         (setq k (1+ k))))
     (drm-put 0 "drm_i915_gem_execbuffer2" "buffers_ptr" (host-dev-arg-addr 256))
     (drm-put 0 "drm_i915_gem_execbuffer2" "buffer_count" k)
@@ -473,7 +526,7 @@
     (host-dev-arg-clear)
     (drm-put 0 "drm_gem_close" "handle" (aref (drm-handle d) i))
     (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_GEM_CLOSE")))
-  (setf (drm-nbos d) 0)
+  (setf (drm-nbos d) 0 (drm-next d) +drm-slot+)
   (when (and (= (drm-driver d) +drm-xe+) (>= (drm-fd d) 0))
     (host-dev-arg-clear)
     (drm-put 0 "drm_syncobj_destroy" "handle" (drm-sync d))
@@ -507,6 +560,8 @@
 (defvar *drm-ref-chip* 0 "the device id the reference node reports: 0 the model's own, else another device's")
 (defvar *drm-ref-subslices* nil "the subslices the reference i915 node reports: nil the model's, a negative number a refusal's errno")
 (defvar *drm-ref-eus* nil "its EUs, the same")
+(defvar *drm-ref-llc* nil "1 or 0, whether it shares the CPU's last-level cache, the same")
+(defvar *drm-ref-objects* nil "the last batch's buffers: ((handle . flags) ...), the batch first")
 (defvar *drm-ref-binds* nil "xe: ((address . handle) ...), the VM's binds")
 (defvar *drm-ref-state* '("PIPE_CONTROL" "PIPELINE_SELECT" "STATE_BASE_ADDRESS" "MEDIA_VFE_STATE" "MEDIA_CURBE_LOAD"
                           "MEDIA_INTERFACE_DESCRIPTOR_LOAD" "GPGPU_WALKER" "MEDIA_STATE_FLUSH")
@@ -592,6 +647,8 @@
                     (v (cond ((= p (i915-kmd-constant "I915_PARAM_CHIPSET_ID")) (drm-ref-chip))
                              ((= p (i915-kmd-constant "I915_PARAM_SUBSLICE_TOTAL")) (or *drm-ref-subslices* +drm-model-subslices+))
                              ((= p (i915-kmd-constant "I915_PARAM_EU_TOTAL")) (or *drm-ref-eus* +drm-model-eus+))
+                             ((= p (i915-kmd-constant "I915_PARAM_HAS_LLC"))
+                              (or *drm-ref-llc* (if (getf (find-model (i915-model)) :has-llc) 1 0)))
                              (t (error "the reference has no answer to GETPARAM ~D" p)))))
                (when (< v 0) (return-from dev-ref-ioctl v))
                (dev-ref-set (- (dev-ref-get 8 8) +dev-arg-base+) 4 v)))
@@ -616,6 +673,10 @@
                                             (terpri))
                                           (cons (dev-ref-get (+ at 24) 8)
                                                 (cddr (drm-ref-map-of (dev-ref-get at 4))))))))
+               (setq *drm-ref-objects*
+                     (loop for k below n for at = (+ base (* k (kmd-sizeof "drm_i915_gem_exec_object2")))
+                           collect (cons (dev-ref-get at 4)
+                                         (dev-ref-get (+ at (first (kmd-field "drm_i915_gem_exec_object2" "flags"))) 8))))
                (drm-ref-run (cdr (first objs)) objs)))
             ((string= name "DRM_IOCTL_XE_DEVICE_QUERY")
              (let* ((q (dev-ref-get 8 4)) (data (dev-ref-get 16 8))

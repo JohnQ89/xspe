@@ -1,0 +1,24 @@
+open /dev/dri/renderD128: fd 3
+the last-level cache is shared: 1
+every buffer, as a new one is
+  batch 0, a store to buffer 2: 1, given 0 1 written 2 written 3 written
+batch 0 writes 2; batch 1 writes 3 and reads 2
+  batch 0, a store to buffer 2: 1, given 0 2 written
+  batch 1, a store to buffer 3: 1, given 1 2 3 written
+buffers 2 and 3 hold 11 22
+a store to a buffer the batch is not given
+i915: the batch is refused: dword 0 (10000002): MI_STORE_DATA_IMM's Address is in no buffer of ours
+  batch 0, a store to buffer 3: 0, given
+a buffer of 40 MiB, then one of 4 KiB
+  4 5 at 5000000 and 8000000
+what does not fit
+i915: a buffer refused: 4294967296 bytes, the addresses below 4 GiB have 4143972352 left
+  -1
+i915: a buffer refused: the device has 32, the most it takes
+  -1
+open /dev/dri/renderD128: fd 3
+answer 0: the last-level cache is shared: 0
+open /dev/dri/renderD128: fd 3
+i915: whether the GPU shares the last-level cache (taken: it does not): error (errno 22)
+answer -22: the last-level cache is shared: 0
+[exit 0]
