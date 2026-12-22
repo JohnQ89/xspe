@@ -415,6 +415,29 @@
             ((or (rdna-str-suffix-p s "_f32") (search "_f32_" s)) 32)
             (t 0))))
 
+  (defun rdna-exec-types (name)
+    "the types that NAME ends in, as widths, a float's positive and an integer's 0: v_cvt_f16_f32 -> (16 32)"
+    (let ((s (string-downcase (symbol-name name))) (out nil) (at 0))
+      (loop
+        (let* ((end (or (position #\_ s :start at) (length s))) (tok (subseq s at end)))
+          (when (and (> (length tok) 1) (find (char tok 0) "fiub") (or (digit-char-p (char tok 1)) (eql 0 (search "ubyte" tok))))
+            (push (if (char= (char tok 0) #\f) (parse-integer tok :start 1) 0) out))
+          (when (= end (length s)) (return (nreverse out)))
+          (setq at (+ end 1))))))
+
+  (defun rdna-exec-src-fwidth (name i)
+    "the width of the float that instruction NAME reads as its source I, 0 for bits or an integer: a conversion's source
+     is its last type; an exponent, a class mask, a segment and V_CVT_PK_U8_F32's byte and dword are integers"
+    (let ((s (string-downcase (symbol-name name))))
+      (if (or (and (= i 1) (or (search "ldexp" s) (search "_class_" s) (search "trig_preop" s)))
+              (and (> i 0) (search "cvt_pk_u8_" s)))
+          0
+          (or (car (last (rdna-exec-types name))) 0))))
+
+  (defun rdna-exec-dst-fwidth (name)
+    "the width of the float that instruction NAME writes, 0 for bits or an integer: a conversion's result is its first type"
+    (or (first (rdna-exec-types name)) 0))
+
   (defun rdna-exec-vop3b-p (name)
     (let ((e (assoc name (rdna-encodings) :test #'string=)))
       (and e (string= (second e) 'vop3b))))
@@ -614,7 +637,7 @@
                           (s1-64 (rdna-exec-salu-src64-p name w 1))
                           (writes-d (not (string= fmt 'sopc)))
                           (writes-exec (search "exec" (string-downcase (symbol-name name))))
-                          (flt16 (if (= fw 16) 1 0))
+                          (flt16 (if (= (rdna-exec-src-fwidth name 0) 16) 1 0))
                           (kind (rdna-exec-src64-kind name fw)))
                       (push
                        `(,idx
@@ -659,9 +682,16 @@
                                            (search "_co_" (string-downcase (symbol-name name)))
                                            (string-equal (symbol-name name) "v_div_scale_f32")
                                            (string-equal (symbol-name name) "v_div_scale_f64")))
-                           (flt16 (if (= fw 16) 1 0))
-                           ;; VOP3B has no ABS: SDST has those bits ([RDNA2ISA] 13.3.5)
-                           (abs-bits (loop for i below 3 collect (if (string= fmt 'vop3b) 0 `(bit-at abs-m ,i))))
+                           (widths (loop for i below 3 collect (rdna-exec-src-fwidth name i)))
+                           (flt16 (mapcar (lambda (w) (if (= w 16) 1 0)) widths))
+                           ;; ABS and NEG of a source that is a float. VOP3B has no ABS: SDST has those bits
+                           ;; ([RDNA2ISA] 13.3.5)
+                           (mods (loop for i below 3 for w in widths for raw in '(raw0 raw1 raw2)
+                                       collect (if (= w 0)
+                                                   raw
+                                                   `(rdna-apply-src-mod ,raw ,w ,(if (string= fmt 'vop3b) 0 `(bit-at abs-m ,i))
+                                                                        (bit-at neg-m ,i)))))
+                           (dw (rdna-exec-dst-fwidth name))
                            (kind (rdna-exec-src64-kind name fw)))
                       (push
                        `(,idx
@@ -683,14 +713,14 @@
                            (dotimes (l lanes)
                              (when (/= (bit-at emask l) 0)
                                (let* ((raw0 ,(if s0-64 `(rdna-read-src64 wave c0 l lit ,kind)
-                                                       `(rdna-read-src32 wave c0 l lit ,flt16)))
+                                                       `(rdna-read-src32 wave c0 l lit ,(nth 0 flt16))))
                                       (raw1 ,(if s1-64 `(rdna-read-src64 wave c1 l lit ,kind)
-                                                       `(rdna-read-src32 wave c1 l lit ,flt16)))
+                                                       `(rdna-read-src32 wave c1 l lit ,(nth 1 flt16))))
                                       (raw2 ,(if s2-64 `(rdna-read-src64 wave c2 l lit ,kind)
-                                                       `(rdna-read-src32 wave c2 l lit ,flt16)))
-                                      (s0 ,(if (> fw 0) `(rdna-apply-src-mod raw0 ,fw ,(nth 0 abs-bits) (bit-at neg-m 0)) 'raw0))
-                                      (s1 ,(if (> fw 0) `(rdna-apply-src-mod raw1 ,fw ,(nth 1 abs-bits) (bit-at neg-m 1)) 'raw1))
-                                      (s2 ,(if (> fw 0) `(rdna-apply-src-mod raw2 ,fw ,(nth 2 abs-bits) (bit-at neg-m 2)) 'raw2))
+                                                       `(rdna-read-src32 wave c2 l lit ,(nth 2 flt16))))
+                                      (s0 ,(nth 0 mods))
+                                      (s1 ,(nth 1 mods))
+                                      (s2 ,(nth 2 mods))
                                       (d-in ,(if is-cmp 0
                                                  (if d64 `(rdna-vgpr-get64 wave vdst l)
                                                          `(rdna-vgpr-get32 wave vdst l))))
@@ -711,7 +741,7 @@
                                      (is-cmp
                                       `((when (/= nd 0) (setq out-mask (logior out-mask (ash 1 l))))))
                                      (t
-                                      (let ((res (if (> fw 0) `(rdna-apply-dst-mod nd ,fw omod clmp) 'nd)))
+                                      (let ((res (if (> dw 0) `(rdna-apply-dst-mod nd ,dw omod clmp) 'nd)))
                                         `((let ((r ,res))
                                             (setf (aref *rdna-tmp-lo* l) (wrap 32 r)
                                                   (aref *rdna-tmp-hi* l) (bit-field r 32 32)))
