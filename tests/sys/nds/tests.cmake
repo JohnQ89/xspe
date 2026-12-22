@@ -198,6 +198,13 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             --frames 10 --peek 0x02300000 ${nds_out}/wifi.nds)
         set_tests_properties(nds_arm7_wifi PROPERTIES FIXTURES_REQUIRED nds_card TIMEOUT 60
             PASS_REGULAR_EXPRESSION "peek 02300000 14400000\npeek 02300004 08000302\npeek 02300008 12345678\npeek 0230000C 00005678\npeek 02300010 005A006D\npeek 02300014 00070003\npeek 02300018 01040104\npeek 0230001C 22221111\npeek 02300020 00004000\npeek 02300024 00000001\npeek 02300028 00000001\npeek 0230002C 00000082\npeek 02300030 00000001\npeek 02300034 01000000\npeek 02300038 00000001\npeek 0230003C 0000000F\npeek 02300040 600D600D\npeek 02300044 00840001\npeek 02300048 0000FFFF\npeek 0230004C 00000001\npeek 02300050 00020005\npeek 02300054 00000100\npeek 02300058 00001000\npeek 0230005C 00010000\npeek 02300060 00010000")
+        # nds_state: show.nds saved, loaded in another process and run on, and states of other versions (state.cmake)
+        find_program(XSPE_PYTHON3 python3)
+        if(XSPE_PYTHON3)
+            add_test(NAME nds_state COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DIMAGE=${nds_out}/show.nds -DPYTHON=${XSPE_PYTHON3} -DOUT=${nds_out}/state -P ${nds_t}/state.cmake)
+            set_tests_properties(nds_state PROPERTIES FIXTURES_REQUIRED nds_card)
+        endif()
         # nds_save_file: save.nds (save7.s), its save memory kept from one run to the next (savefile.cmake)
         add_test(NAME nds_save_file COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
             -DCARDS=${nds_out} -DFS=${nds_out}/savefs -P ${nds_t}/savefile.cmake)

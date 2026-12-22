@@ -17,7 +17,8 @@ a line, BG modes 0-5 (3-5 BG2 a bitmap through its affine transform), its
 colour effects at 5 bits with no rounding, the objects' 1D mapping at
 DISPCNT bit 6 and tiles 0-511 hidden in the bitmap modes, none of the
 DS's additions (`AGB-OR` in the files; a line's functions are compiled for each
-kind, `DEFUN-KINDS`, so one build holds both and no pixel tests it). It is not an ISA (no
+kind the machine has, `DEFUN-KINDS`, so one build can hold both, no pixel
+tests it, and a machine of one kind has no code of the other). It is not an ISA (no
 commands, only registers): a machine as psxgpu's state is.
 
 Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.

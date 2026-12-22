@@ -51,8 +51,11 @@
              (setq a (+ a 8)))
     h))
 
-;; the options are the run's, not the machine's state
-(define-state :packages (:sys.gbads :sys.nds) :except (*opt-hashes* *opt-state-hash* *trail-said*))
+;; the options are the run's, not the machine's state. Version 1 has the 2D engines' AGB (src/isa/nds2d/state.lisp),
+;; which took a byte that was free: a state from before it would be read one byte off
+(define-state :packages (:sys.gbads :sys.nds) :variables (*state-version*)
+              :except (*opt-hashes* *opt-state-hash* *trail-said*))
+(define-state-version 1)
 
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))

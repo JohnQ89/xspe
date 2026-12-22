@@ -66,12 +66,16 @@
   (lines 0 :type u64) (captured 0 :type u64))
 
 ;; What an engine is, the DS's or the GBA's display, is its own value (E2D-AGB), not the build's: the DS has the GBA in
-;; it, so one build holds both. What makes a line is written once and compiled for each kind (DEFUN-KINDS), and E2D-LINE
-;; picks the kind once a line: no pixel tests it. In such a function (AGB-OR agb ds) is AGB in the GBA's and DS in the
-;; DS's, (E2D-WIDTH) a line's dots, 240 or 256, (CH-MAX) a channel's largest value in the engine, 31 or 63, and a call
-;; of another one goes to the same kind's: NAME is the DS's function, NAME-AGB the GBA's.
+;; it, so one build can hold both. What makes a line is written once and compiled for each kind the build's machine
+;; has (DEFUN-KINDS), and E2D-LINE picks the kind once a line: no pixel tests it. In such a function (AGB-OR agb ds) is
+;; AGB in the GBA's and DS in the DS's, (E2D-WIDTH) a line's dots, 240 or 256, (CH-MAX) a channel's largest value in
+;; the engine, 31 or 63, and a call of another one goes to the same kind's: NAME is the DS's function, NAME-AGB the
+;; GBA's. Where the machine has one kind (BUILD-KINDS), the other is not in the build.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *kind-names* nil "the functions DEFUN-KINDS defined")
+  (defun build-kinds ()
+    "the kinds of engine the build's machine has; a build of no machine (the tests) has both"
+    (case (getf (core::find-model 'build nil) :machine) (:gba '(:agb)) (:nds '(:ds)) (t '(:ds :agb))))
   (defun agb-name (name) (intern (concatenate 'string (symbol-name name) "-AGB") :isa.nds2d))
   (defun kind-form (x agb)
     "the form X in a function of the GBA's kind (AGB true) or of the DS's"
@@ -82,17 +86,22 @@
           ((equal x '(ch-max)) (if agb 31 63))
           (t (cons (kind-form (car x) agb) (kind-form (cdr x) agb))))))
 (defmacro defun-kinds (name args &body body)
-  "the function NAME for the DS's engines and NAME-AGB for the GBA's display"
+  "the function NAME for the DS's engines and NAME-AGB for the GBA's display, those of the two the build has"
   (pushnew name *kind-names*)
-  `(progn (defun ,name ,args ,@(kind-form body nil))
-          (defun ,(agb-name name) ,args ,@(kind-form body t))))
+  `(progn ,@(when (member :ds (build-kinds)) `((defun ,name ,args ,@(kind-form body nil))))
+          ,@(when (member :agb (build-kinds)) `((defun ,(agb-name name) ,args ,@(kind-form body t))))))
+(defmacro kind-case (e agb ds)
+  "AGB when the engine E is the GBA's display, else DS: outside DEFUN-KINDS, a test only where the build has both"
+  (cond ((not (member :ds (build-kinds))) agb)
+        ((not (member :agb (build-kinds))) ds)
+        (t `(if (= (e2d-agb ,e) 1) ,agb ,ds))))
 
 (defmacro reg8 (e at) `(aref (e2d-regs ,e) ,at))
 (defmacro reg16 (e at) `(logior (aref (e2d-regs ,e) ,at) (ash (aref (e2d-regs ,e) (+ ,at 1)) 8)))
 (defmacro reg32 (e at) `(logior (reg16 ,e ,at) (ash (reg16 ,e (+ ,at 2)) 16)))
 
 ;; DISPCNT: 32 bits on the DS; the GBA's is 16 (its next halfword is the green swap, which no rule here reads)
-(defun e2d-dispcnt (e) (declare (type e2d e)) (if (= (e2d-agb e) 1) (reg16 e #x00) (reg32 e #x00)))
+(defun e2d-dispcnt (e) (declare (type e2d e)) (kind-case e (reg16 e #x00) (reg32 e #x00)))
 (defun e2d-capcnt (e) (declare (type e2d e)) (reg32 e #x64))
 (defun bgcnt (e bg) (declare (type e2d e) (type u8 bg)) (reg16 e (+ 8 (* 2 bg))))
 

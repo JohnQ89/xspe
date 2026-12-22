@@ -456,5 +456,5 @@
 (defun e2d-line (e line)
   "the engine's line LINE made (MAKE-LINE), as the DS's engines do or as the GBA's display"
   (declare (type e2d e) (type u32 line))
-  (if (= (e2d-agb e) 1) (make-line-agb e line) (make-line e line))
+  (kind-case e (make-line-agb e line) (make-line e line))
   nil)
