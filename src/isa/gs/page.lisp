@@ -65,9 +65,10 @@
 
 (defun gs-xfer-alone-p (bb pos reg)
   (declare (type u64 bb pos reg))
-  (let ((dx (gsf pos 32 11)) (dy (gsf pos 48 11)) (w (gsf reg 0 12)) (h (gsf reg 32 12)))
+  (let ((dx (gs-field TRXPOS dsax pos)) (dy (gs-field TRXPOS dsay pos)) (w (gs-field TRXREG rrw reg))
+        (h (gs-field TRXREG rrh reg)))
     (and (<= (+ dx w) 2048) (<= (+ dy h) 2048) (> w 0) (> h 0)
-         (gs-span-alone-p (gsf bb 48 6) (gsf bb 56 6) dx dy (+ dx w -1) (+ dy h -1)))))
+         (gs-span-alone-p (gs-field BITBLTBUF dbw bb) (gs-field BITBLTBUF dpsm bb) dx dy (+ dx w -1) (+ dy h -1)))))
 
 (defun gs-batch-key (bp bw psm)
   (declare (type u32 bp bw) (type u8 psm))
