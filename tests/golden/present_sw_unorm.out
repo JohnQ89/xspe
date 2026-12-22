@@ -1,0 +1,5 @@
+8 bits: 0 of 4352 values wrong; 1.0 is 255 of 255
+16 bits: 0 of 4352 values wrong; 1.0 is 65535 of 65535
+24 bits: 0 of 4352 values wrong; 1.0 is 16777215 of 16777215
+0 wrong
+[exit 0]

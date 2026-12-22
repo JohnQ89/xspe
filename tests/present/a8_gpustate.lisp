@@ -131,6 +131,10 @@
   (unless (and (= (present::present-sw-gpu-clear gfx) 1)
                (= (present::present-sw-gpu-clear gfx) 1))
     (error "present_a8_gpustate: clears failed"))
+  ;; the depth the clear's rectangle is drawn at: past 1.0 the far plane clips it, and the colour clear with it
+  (let ((z (f32-bits (aref present::*a8r-sf-zval* 1))))
+    (format t "a 24-bit depth cleared to 1.0: ~8,'0X~%" z)
+    (unless (= z #x3F800000) (error "present_a8_gpustate: the depth clear is at ~8,'0X" z)))
   ;; Draw 1..8 with identical render state: draw 1 fuses clear + full adreno-draw; draws 2..8 hit 9-dw fast path
   (dotimes (i 8)
     (setq present::*sw-ntri* 1)

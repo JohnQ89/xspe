@@ -1029,6 +1029,8 @@ xspe_eval_test(present_mxgen_i9 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)
+# a value from 0 to 1 as an unorm: to nearest, 1.0 never past the format (no GPU needed)
+xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
 xspe_eval_test(sw_raster_ring ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}

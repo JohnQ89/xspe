@@ -78,5 +78,9 @@
   (want "colour bytes FFFF8005 read as Z24S8" (let ((at (aref *sw-sf-base* *sw-dslot*)))
                                                 (format nil "depth ~6,'0X stencil ~2,'0X" (aref *sw-depth* at) (aref *sw-stencil* at)))
         "depth FFFF80 stencil 05"))
+;; 5: the far plane in guest memory: 1.0 in 24 bits is all ones, not 2^24 with its top bit lost
+(setf (aref *sw-depth* 0) (sw-unorm-int 1.0 24) (aref *sw-stencil* 0) 5)
+(sw-store-depth-pixel +z24s8+ #x50000 0)
+(want "a depth of 1.0 with stencil 5 stored as Z24S8" (format nil "~8,'0X" (mem-read 32 #x50000)) "FFFFFF05")
 (format t "~D wrong~%" *bad*)
 (when (> *bad* 0) (error "present_sw_alias: ~D wrong" *bad*))

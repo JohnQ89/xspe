@@ -11,5 +11,6 @@ ok    a draw, the depth's test on, there: DEPTH
 ok    a draw, the depth's write on, there: DEPTH
 ok    a draw, the depth's stencil on, there: DEPTH
 ok    colour bytes FFFF8005 read as Z24S8: depth FFFF80 stencil 05
+ok    a depth of 1.0 with stencil 5 stored as Z24S8: FFFFFF05
 0 wrong
 [exit 0]

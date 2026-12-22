@@ -652,8 +652,12 @@
     (otherwise 1.0)))
 
 (defun sw-unorm-int (c bits)
+  "C, taken into 0 to 1, as an unorm of BITS bits (24 at most), to nearest. A product of 2^23 or more is a whole
+   number already: 0.5 more would round it to the next even one, 1.0 in 24 bits to 2^24, past the format"
   (declare (type single-float c) (type u8 bits))
-  (floor (+ (* (if (> c 0.0) (min c 1.0) 0.0) (float (- (ash 1 (min bits 24)) 1) 1.0)) 0.5)))
+  (let ((p (* (if (> c 0.0) (min c 1.0) 0.0) (float (- (ash 1 (min bits 24)) 1) 1.0))))
+    (declare (type single-float p))
+    (floor (if (< p 8388608.0) (+ p 0.5) p))))
 
 (defun sw-logic (op s d)
   (declare (type u8 op) (type u32 s d))
