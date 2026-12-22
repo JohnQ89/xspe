@@ -83,8 +83,8 @@
   (w16 #x027FFC40 1)
   (user-settings)
   ;; the Wi-Fi MAC address, from the firmware's header (36h), at 027FFCF4h *(unverified)*: never all zero on a
-  ;; DS; Golden Sun: Dark Dawn ends itself at its second frame when it is (its check at 021F7F1Ch)
-  ;; (Nintendo's OUI 0009BFh, then "xsp")
+  ;; DS, and a commercial card ends itself at its second frame when it is
+  ;; (the console maker's OUI 0009BFh, then "xsp")
   (w16 #x027FFCF4 #x0900) (w16 #x027FFCF6 #x78BF) (w16 #x027FFCF8 #x7073)
   ;; CP15 and the registers
   (nds-gpu-io-write 16 #x04000304 #x820F)
