@@ -91,8 +91,9 @@ if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_START)
     set(XSPE_PPC_BUS ON)
     # the PPU's two threads on two host threads (hw/cpu.lisp, CPU-RUN-SMP), unless a run is --deterministic: on x86-64
-    # alone. lwsync, eieio and isync are no host barrier, and what the two owe each other in our own code (hw/params.lisp)
-    # is written in plain loads and stores: x86's memory order makes both good. Elsewhere one host thread runs both
+    # alone. The guest's barriers are the host's (src/core/order.lisp), but what the two owe each other in our own code
+    # (hw/params.lisp) is written in plain loads and stores, which x86's memory order makes good. Elsewhere one host
+    # thread runs both
     set(XSPE_MACHINE_THREADS_ORDER strong)
     set(XSPE_BOOT_DIRECT ON)
     set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
