@@ -378,6 +378,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_mainret
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/mainret.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_mainret -P ${cc_t}/mainret.cmake)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME xcc_randprog
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
+                    -DPYTHON=${Python3_EXECUTABLE} -DGEN=${cc_t}/randprog.py
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_randprog -P ${cc_t}/randprog.cmake)
+        endif()
         add_test(NAME xcc_local_color
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/local_color.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_local_color -P ${cc_t}/local_color.cmake)
