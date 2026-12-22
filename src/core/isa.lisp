@@ -151,6 +151,20 @@
         (error "encoding ~S has ~D bits, the ISA ~D" string (- width pos) width))
       (values mask match (nreverse fields) (nreverse excludes))))
 
+  (defun fields-encoding (bits fields)
+    "the encoding string of BITS bits that holds FIELDS ((name lsb width) ...), as a register's layout gives
+     them, and decodes no other bit"
+    (let ((pos bits) (out nil))
+      (dolist (f (sort (copy-list fields) #'> :key #'second))
+        (destructuring-bind (name lsb width) f
+          (let ((gap (- pos lsb width)))
+            (when (< gap 0) (error "field ~S of ~S lies over another, or past bit ~D" f fields (1- bits)))
+            (when (> gap 0) (push (make-string gap :initial-element #\-) out))
+            (push (format nil "~(~A~):~D" name width) out)
+            (setq pos lsb))))
+      (when (> pos 0) (push (make-string pos :initial-element #\-) out))
+      (format nil "~{~A~^ ~}" (nreverse out))))
+
   (defun insn-excluded-p (insn word)
     "is WORD one of the values INSN's encoding leaves to another (PARSE-ENCODING's excluded values)?"
     (some (lambda (x) (= (logand word (car x)) (cdr x))) (insn-excludes insn)))
@@ -158,6 +172,13 @@
   (defun insn-word-p (insn word)
     "is WORD an encoding of INSN: its fixed bits match, and it is none of the values the encoding excludes?"
     (and (= (logand word (insn-mask insn)) (insn-match insn)) (not (insn-excluded-p insn word))))
+
+  (defun insn-field-byte (isa name field)
+    "(byte WIDTH LSB) of FIELD in the word of ISA's instruction NAME: what reads the field of a register that holds
+     the word's value"
+    (let ((f (find field (insn-fields (find-insn isa name)) :key #'first :test #'string=)))
+      (unless f (error "~S of ~S has no field ~S" name isa field))
+      `(byte ,(third f) ,(second f))))
 
   (defun insn-fn-name (isa name)
     (intern (concatenate 'string (symbol-name isa) "/" (symbol-name name))))
@@ -472,6 +493,22 @@
                     (ignorable cpu insn))
            ,(insn-semantics isa name fields body))
          ',fn))))
+
+(defmacro defsemantics (isa name (&rest params) &body body)
+  "a part of ISA's semantics that several of its instructions share: the function (NAME cpu arg ...), PARAMS each
+   (arg type). The interpreter calls it; a tool reads a body's call as BODY on the arguments, through NAME's
+   :EXPANSION, the macro NAME-FORM (isel's *CANON-EXPAND-CALLS*), so that a body hides nothing it writes"
+  (let ((doc (and (stringp (car body)) (cdr body) (pop body)))
+        (form (intern (concatenate 'string (symbol-name name) "-FORM") (symbol-package name))))
+    `(progn
+       (defmacro ,form (&rest args) (list* 'let (mapcar #'list ',(mapcar #'first params) args) ',body))
+       (defun ,name (cpu ,@(mapcar #'first params))
+         ,@(and doc (list doc))
+         (declare (type ,(isa-state (find-isa isa)) cpu)
+                  ,@(mapcar (lambda (p) `(type ,(second p) ,(first p))) params))
+         (with-isa (,isa) ,@body))
+       (setf (get ',name :expansion) ',form)
+       ',name)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun word-part (parts width pos who)

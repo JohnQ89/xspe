@@ -6,4 +6,8 @@
 05 0000000000000020 own: 7 + #x20
 1F 0000000000000100 excluded: #x100 xor #x1F
 81 0000000000000001 no encoding: 1 xor #x81
+encoding: top:4 ---------------------------------------- lo:12 --------
+encoding: -- b:1 -- a:3
+CUT's fields: hi (BYTE 4 60) lo (BYTE 3 0), of #xA000000000000005 10 and 5
+shared: -1 + 3 = 2; read as (let ((to 1) (v 3)) (set-reg r to (wrap 64 (+ (reg r to) v))) nil)
 [exit 0]

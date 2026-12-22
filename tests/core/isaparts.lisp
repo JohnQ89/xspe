@@ -6,6 +6,10 @@
 ;;;; read whole, an address its encoding excludes, one that no encoding has. The executor of the whole word
 ;;;; (DEFINE-EXECUTOR without :PARTS) runs the same words and must leave the same states. What the parts cannot
 ;;;; give is refused: tests/reject/partwhole.lisp, partfield.lisp.
+;;;;
+;;;; Then what a table of registers is written with: an encoding from a layout (FIELDS-ENCODING), a field of a
+;;;; register's value by its name (INSN-FIELD-BYTE), and semantics that instructions share (DEFSEMANTICS), which a
+;;;; tool reads in the body's place.
 
 (in-package :core)
 
@@ -59,3 +63,20 @@
       (vc-execute b (logior (ash addr 64) value))
       (format t "~2,'0X ~16,'0X ~A~:[: parts WRONG, ~S~;~*~]~:[: whole WRONG, ~S~;~*~]~%" addr value text
               (equal (vc-state a) want) (vc-state a) (equal (vc-state b) want) (vc-state b)))))
+
+;; KEEP's encoding by hand: 64 - 4 - 60 = 0 bits left at the top, 60 - 8 - 12 = 40 between, 8 at the bottom
+(format t "encoding: ~A~%" (fields-encoding 64 '((lo 8 12) (top 60 4))))
+(format t "encoding: ~A~%" (fields-encoding 8 '((a 0 3) (b 5 1))))
+(format t "CUT's fields: hi ~A lo ~A, of #xA000000000000005 ~D and ~D~%"
+        (insn-field-byte 'vc 'cut 'hi) (insn-field-byte 'vc 'cut 'lo)
+        (ldb (byte 4 60) #xA000000000000005) (ldb (byte 3 0) #xA000000000000005))
+
+(defsemantics vc vc-add ((to (unsigned-byte 2)) (v (unsigned-byte 64)))
+  "register TO plus V, in 64 bits"
+  (set-reg r to (wrap 64 (+ (reg r to) v)))
+  nil)
+(let ((c (make-vc)))
+  (vc-add c 1 #xFFFFFFFFFFFFFFFF)
+  (vc-add c 1 3)
+  (format t "shared: -1 + 3 = ~D; read as ~(~S~)~%" (aref (vc-r c) 1)
+          (macroexpand-1 (list (get 'vc-add :expansion) 1 3))))
