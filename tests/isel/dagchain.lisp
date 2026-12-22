@@ -85,3 +85,13 @@
   (dotimes (i 24) (setq p (list :op 'logand :i64 '(:i64 :i64) p p)))
   (format t "dag-plan-fill: a shared plan ~:[unfolds~;stays shared~]~%"
           (<= (chn-dag-size (dag-plan-fill p :i64 (lambda (x k) (declare (ignore x k)) nil))) 400)))
+
+;; DAG-REPLACE writes a form anew wherever a chain of 24 values holds it, each read twice, and leaves the chain a DAG;
+;; FN is asked once for each form up to the one it takes.
+(let ((x '(mark (:reg ra))) (asked 0))
+  (dotimes (i 24) (setq x (list 'logand (list 'logior 3 x) x)))
+  (multiple-value-bind (new more) (dag-replace (lambda (y) (incf asked) (and (eq (car y) 'mark) (list '(taken) 'more))) x)
+    (format t "dag-replace: ~:[over~;at most~] 400 conses, ~:[the form is left~;the form is gone~], more ~S, ~D forms asked~%"
+            (<= (chn-dag-size new) 400) (not (dag-mentions-p new (let ((h (make-hash-table :test 'equal))) (setf (gethash '(mark (:reg ra)) h) t) h)))
+            more asked)
+    (format t "  a form not there: ~S~%" (dag-replace (lambda (y) (and (eq (car y) 'none) (list '(taken)))) new))))

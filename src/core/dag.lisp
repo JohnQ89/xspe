@@ -106,14 +106,23 @@
 
   (defun dag-replace (fn x)
     "X with the first form that FN takes, (FN form) -> (NEW . MORE), written NEW wherever X holds it, and MORE;
-     nil when FN takes none. FN is asked once for each shared form"
-    (let ((seen (make-hash-table :test 'eq)) (taken nil))
+     nil when FN takes none. FN is asked once for each shared form, and a form met again is written once: X's
+     sharing stays (SUBST would write it as a tree)"
+    (let ((seen (make-hash-table :test 'eq)) (taken nil) (written (make-hash-table :test 'eq)))
       (labels ((walk (y)
                  (cond ((or (atom y) (eq (car y) 'quote) (gethash y seen)) nil)
                        ((setq taken (funcall fn y)) y)
-                       (t (setf (gethash y seen) t) (some #'walk (cdr y))))))
+                       (t (setf (gethash y seen) t) (some #'walk (cdr y)))))
+               (put (z old)
+                 (cond ((atom z) z)
+                       ((gethash z written))
+                       (t (setf (gethash z written)
+                                (if (equal z old)
+                                    (car taken)
+                                    (let ((a (put (car z) old)) (d (put (cdr z) old)))
+                                      (if (and (eq a (car z)) (eq d (cdr z))) z (cons a d)))))))))
         (let ((y (walk x)))
-          (and y (values (subst (car taken) y x :test #'equal) (cdr taken)))))))
+          (and y (values (put x y) (cdr taken)))))))
 
   (defun dag-cover-steps (top bindings kind cover)
     "-> cost and plan at KIND of TOP, a form over the temporaries of BINDINGS ((leaf . form) ...), each covered
