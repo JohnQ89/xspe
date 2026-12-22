@@ -640,6 +640,12 @@
 (defconstant cell_net_ctl_error_handler_max #x80130103)
 (defconstant cell_net_ctl_state_disconnected 0)
 (defconstant cell_net_ctl_error_not_connected #x80130108)
+(defconstant cell_net_ctl_error_id_not_found #x80130104)
+(defconstant cell_net_ctl_error_invalid_id #x80130105)
+(defconstant cell_net_ctl_error_invalid_type #x8013010A)
+(defconstant cell_net_ctl_error_invalid_size #x8013010B)
+(defconstant cell_net_ctl_error_net_disabled #x80130181)
+(defconstant cell_net_ctl_error_net_not_connected #x80130182)
 (defconstant cell_net_ctl_info_ether_addr 2)
 (defconstant net-ctl-handler-max 4)            ; handler ids are 0..3
 
@@ -649,8 +655,12 @@
 ;; the handlers' OPDs, 0 for a free id: kept, never called with no network
 (defparameter *netctl-handler* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(declaim (type (unsigned-byte 32) *netctl-dialog* *netctl-dialog-result*))
+(defparameter *netctl-dialog* 0)               ; 1 while a network start dialog is loaded
+(defparameter *netctl-dialog-result* 0)        ; what the last one ended with
+
 (defun netctl-reset ()
-  (setq *netctl-init* 0)
+  (setq *netctl-init* 0 *netctl-dialog* 0 *netctl-dialog-result* 0)
   (dotimes (i net-ctl-handler-max) (setf (aref *netctl-handler* i) 0)))
 
 (defun net-reset ()
@@ -680,6 +690,12 @@
                (mem-write 32 hid i)
                (return cell_ok))))))
 
+(defhle "cellNetCtl" "cellNetCtlDelHandler" ((hid s32))
+  (cond ((= *netctl-init* 0) cell_net_ctl_error_not_initialized)
+        ((or (< hid 0) (>= hid net-ctl-handler-max)) cell_net_ctl_error_invalid_id)
+        ((= (aref *netctl-handler* hid) 0) cell_net_ctl_error_id_not_found)
+        (t (setf (aref *netctl-handler* hid) 0) cell_ok)))
+
 ;; With the cable out, every piece of information but the console's ethernet address is
 ;; CELL_NET_CTL_ERROR_NOT_CONNECTED, as RPCS3's cellNetCtlGetInfo answers a disconnected console (facts only).
 ;; There is no console's address to read: the answer is a made-up 02:00:00:00:00:01 (a locally
@@ -696,6 +712,59 @@
          (mem-write 8 (+ info 5) 1)
          cell_ok)
         (t cell_net_ctl_error_not_connected)))
+
+;;;; The network start dialog: the system's, over the game, which connects the console (type 0) or signs it in to
+;;;; PSN too (type 1). The game asks for it, hears by sysutil events that it is there (LOADED) and that it ended
+;;;; (FINISHED), reads its result as it unloads it, and hears that it is gone (UNLOADED); a game that waits for one
+;;;; of the events and gets none stays on its connecting screen. The checks are the firmware's libnetctl.sprx's, in
+;;;; its order; what the system does is its vsh.self's ([PS3NETCTL]): a second dialog over the first
+;;;; is CELL_SYSUTIL_ERROR_STATUS, and with the console's Internet connection disabled in its settings, as here where
+;;;; there is no network, the dialog says so, ends when the user leaves it and gives NET_DISABLED, or
+;;;; NET_NOT_CONNECTED to a program of an SDK before 2.00. No screen shows it here: it is there and ends at once.
+
+(defconstant cell_sysutil_net_ctl_netstart_loaded #x0801)
+(defconstant cell_sysutil_net_ctl_netstart_finished #x0802)
+(defconstant cell_sysutil_net_ctl_netstart_unloaded #x0803)
+(defconstant cell_net_ctl_netstart_type_np 1)
+
+(define-guest-struct net-start-param (:pack 4) (size u32) (type s32) (cid u32))
+(define-guest-struct net-start-result (:pack 4) (size u32) (result u32))
+
+(defun netctl-post (status)
+  "a sysutil event of the dialog; one the full queue loses is said"
+  (declare (type (unsigned-byte 64) status))
+  (when (= (sysutil-post-event status 0) 0)
+    (lib:say 0 "ps3: cellNetCtl: the sysutil event " (hex status 4) " is lost: the event queue is full"))
+  nil)
+
+(defhle "cellNetCtl" "cellNetCtlNetStartDialogLoadAsync" ((param u32))
+  (cond ((= *netctl-init* 0) cell_net_ctl_error_not_initialized)
+        ((= param 0) cell_net_ctl_error_invalid_addr)
+        ((> (guest-ref net-start-param type param) cell_net_ctl_netstart_type_np) cell_net_ctl_error_invalid_type)
+        ((/= (guest-ref net-start-param size param) (guest-sizeof net-start-param)) cell_net_ctl_error_invalid_size)
+        ((= *netctl-dialog* 1) cell_sysutil_error_status)
+        (t (setq *netctl-dialog* 1
+                 *netctl-dialog-result* (if (> *process-sdk-version* #x1FFFFF)
+                                            cell_net_ctl_error_net_disabled
+                                            cell_net_ctl_error_net_not_connected))
+           (lib:say 1 "ps3: the network start dialog ends at once: no network to connect")
+           (netctl-post cell_sysutil_net_ctl_netstart_loaded)
+           (netctl-post cell_sysutil_net_ctl_netstart_finished)
+           cell_ok)))
+
+;; the dialog has ended by the time a game can abort it
+(defhle "cellNetCtl" "cellNetCtlNetStartDialogAbortAsync" ()
+  (if (= *netctl-init* 0) cell_net_ctl_error_not_initialized cell_ok))
+
+(defhle "cellNetCtl" "cellNetCtlNetStartDialogUnloadAsync" ((result u32))
+  (cond ((= *netctl-init* 0) cell_net_ctl_error_not_initialized)
+        ((= result 0) cell_net_ctl_error_invalid_addr)
+        ((/= (guest-ref net-start-result size result) (guest-sizeof net-start-result))
+         cell_net_ctl_error_invalid_size)
+        (t (guest-set net-start-result result result *netctl-dialog-result*)
+           (setq *netctl-dialog* 0)
+           (netctl-post cell_sysutil_net_ctl_netstart_unloaded)
+           cell_ok)))
 
 ;;; ---- LV2 sys_net_bnet_* & control syscalls (700..726) ----------------------------
 

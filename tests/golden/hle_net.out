@@ -12,6 +12,25 @@ ok state, no address
 ok four handlers
 ok a fifth handler
 ok handler, no id address
+ok delete a handler, no such id
+ok delete a handler, an id below 0
+ok delete a handler
+ok delete it again
+ok its id is free
+ok network start dialog, no parameters
+ok network start dialog, no such type
+ok network start dialog, a wrong size
+ok no event for a refused one
+ps3: the network start dialog ends at once: no network to connect
+ok network start dialog
+ok it loads and ends
+ok a second one over it
+ok abort it: it has ended
+ok unload it, a wrong size
+ok unload it: the connection is disabled
+ok it is gone
+ps3: the network start dialog ends at once: no network to connect
+ok the result an older SDK gets
 ok netctl term
 ok netctl term twice
 ok a stream socket, the first descriptor 24

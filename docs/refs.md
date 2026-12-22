@@ -8746,6 +8746,18 @@ code is never translated or copied. Cite the file and the commit.
   and the buffer), and an index not queued is `CELL_GCM_ERROR_FAILURE`;
   `cellGcmGetDisplayBufferByFlipIndex` is the same lookup, nothing taken, -1 when the
   index is not queued.
+- **[PS3NETCTL]** The PS3 system software's `libnetctl.sprx` (`dev_flash/sys/external`,
+  system software 4.93, SHA-256 `d5102f0b2700602fddb9ea3c519c2a8de30a8d66e92ae3a2a71e8e202f4ace18`)
+  and `vsh.self` (`dev_flash/vsh/module`, the same, SHA-256
+  `1a25157ad4cfd9e480f427e9bfa27b60bd784e1f2c08c387061fd9edc1b5dfa1`), decrypted with
+  RPCS3's `--decrypt` ([RPCS3]) and their machine code read for facts only, no code
+  taken (src/sys/ps3/lv2/net.lisp): the checks of `cellNetCtlDelHandler` and of the
+  network start dialog's three calls and their order; the dialog's sysutil events
+  (`0x801` once it is there, `0x802` once it ended, `0x803` once it is unloaded), its
+  one state (a load over one there answers `0x8002B106`), and its result: `0x80130190`
+  when the user cancels it, `0x80130191` when the game aborts it, else what the
+  connection's check gave, `0x80130181` with `/setting/net/enable` 0 (`0x80130182` for a
+  program whose SDK version is `0x1FFFFF` or lower).
 - **[UCAS-CFRONT]** ucas's cfront, https://github.com/scarletnx/ucas, commit
   `6371648fe1c6258e526a9ee7076be9fa1e2f7b3d` (GPL-3.0-or-later): its C preprocessor and
   lexer (`src/cf_pp.c`), its parser and type checker (`src/cf_parse.c`), their
