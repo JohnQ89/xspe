@@ -19,4 +19,80 @@ ok tryacquire short
 ok count
 ok acquire waits
 ok semaphore finalize
+ok cond attribute
+ok cond buffer size
+ok cond init null cond
+ok cond init null mutex
+ok cond init null attr
+ok cond init null buffer
+ok cond init align cond
+ok cond init align mutex
+ok cond init bad mutex
+ok cond mutex init
+ok cond init max waiters
+ok cond init
+ok cond wait unlocked
+ok cond wait wrong owner
+ok cond recursive lock depth
+ok cond wait releases mutex and retries
+ok cond wait spurious retry
+ok cond finalize busy waiting
+ok cond signaler locks mutex
+ok cond signal wakes waiter
+ok cond signaled waits for mutex
+ok cond finalize busy signaled
+ok cond mutex unlock wakes waiter
+ok cond wait completes with recursive depth
+ok cond depth still held after 1 unlock
+ok cond mutex released after 2nd unlock
+ok cond signal fifo second stays waiting
+ok cond signal fifo first wakes
+ok cond signal fifo second wakes next
+ok cond two waiters queued
+ok cond signal all wakes both
+ok cond signal all waiter 1 acquires
+ok cond signal all waiter 2 retries on mutex
+ok cond signal all waiter 2 acquires
+ok cond finalize
+ok cond wait finalized
+ok cond signal finalized
+ok cond signal all finalized
+ok cond finalize twice
+ok cond mutex finalize
+ok queue attribute
+ok queue buffer size default
+ok queue buffer size rounded
+ok queue init null queue
+ok queue init null buffer
+ok queue init null attr
+ok queue init align queue
+ok queue init align buffer
+ok queue init bad element size
+ok queue init bad depth
+ok queue init
+ok queue get depth
+ok queue get size empty
+ok queue trypop empty
+ok queue pop empty retries
+ok queue push 1 wakes popper
+ok queue trypush 2
+ok queue push 3 full size
+ok queue trypush full
+ok queue push full retries
+ok queue pop 1 payload and wakes pusher
+ok queue push 4 after wake
+ok queue trypop 2 payload
+ok queue push 5 wrap
+ok queue pop 3 payload
+ok queue trypop 4 wrapped payload
+ok queue pop 5 wrapped payload
+ok queue drained size 0
+ok queue push null data
+ok queue pop null data
+ok queue finalize
+ok queue push finalized
+ok queue pop finalized
+ok queue size finalized
+ok queue depth finalized
+ok queue finalize twice
 [exit 0]
