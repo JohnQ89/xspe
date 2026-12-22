@@ -1519,7 +1519,7 @@ static kval kn_symbol(kctx *k, L sym, L form)
 	if (SYM_FLAGS(sym) & SF_SPECIAL) {
 		gvar *g = get_gvar(sym, form);
 		if (g->t->k == LT_ARRAY) {
-			int b = kn_buffer(k, KB_GLOBAL, sym, NIL, -1, g->t, g->cname, form);
+			int b = kn_buffer(k, KB_GLOBAL, sym, NIL, -1, g->t, g->expr, form);
 			return b < 0 ? kv_mk(KV_NIL) : kn_arr(k, b, g->t);
 		}
 		if (g->t->k == LT_STRUCT) {
@@ -1528,7 +1528,7 @@ static kval kn_symbol(kctx *k, L sym, L form)
 			r.t = g->t;
 			return r;
 		}
-		i = kn_scalar(k, KS_GLOBAL, sym, NIL, -1, g->t, NULL, fmt("&%s", g->cname), form);
+		i = kn_scalar(k, KS_GLOBAL, sym, NIL, -1, g->t, NULL, fmt("&%s", g->expr), form);
 		return i < 0 ? kv_mk(KV_NIL) : kn_scalar_val(k, i);
 	}
 	return kn_fail(k, form, "a variable out of the kernel's scope", 0);
@@ -1742,7 +1742,7 @@ static kval kn_struct_ref(kctx *k, L form)
 		return kn_fail(k, form, "a slot of another struct", PLNK_FLAG_STRUCT);
 	g = get_gvar(obj.obj, form);
 	st = slot_type(sname, idx, form);
-	e = fmt("(&%s)", g->cname);
+	e = fmt("(&%s)", g->expr);
 	{
 		L s = obj.t->sname;
 		while (s != sname) {

@@ -685,8 +685,10 @@ host threads, so blocks are looked up, translated and run by several at once:
 * A lookup reads the table with no lock. On a miss, the calling thread
   compiles the block into its own thread-local emitter state (`core:define-tls`
   for `*rec-code*`, scratch/alias/pool arrays, vector placement scratch, and
-  devirt/idiom fold state) **without holding `rec-lock`**, emitting link exits
-  with placeholder cell 0.
+  devirt/idiom fold state, lowered by `ctil` into a single `CTIL_TLS` struct
+  `ctil_tls` of type `ctil_tls_state_t` so the compiled module uses one TLS
+  slot) **without holding `rec-lock`**, emitting link exits with placeholder
+  cell 0.
 * Once compilation finishes, the thread takes `rec-lock` briefly (`*rec-lock-waits*`
   counts waits), verifies the code-cache reset epoch (`host-code-resets`) has
   not advanced, re-checks the table (discarding its local buffer if another
