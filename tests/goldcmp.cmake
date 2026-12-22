@@ -2,7 +2,8 @@
 # The golden-file check the test scripts share (included, not run).
 #
 # golden_check(<text> <expected>) compares <text> with the file <expected>,
-# or, when the script runs with -DACCEPT=ON, writes it there instead.
+# or, when the script runs with -DACCEPT=ON, writes it there instead: but not
+# the output of a run that stopped (another end than [exit 0]) over one that ended well.
 # Before either, the host-specific parts of <text> are normalised: the
 # build directory (-DBIN=...) becomes <bin>, then the source tree
 # (-DSRC=...) becomes <src>, so that golden files do not depend on where
@@ -45,11 +46,6 @@ function(golden_check text expected)
         message(FATAL_ERROR "this run holds part of ${expected} (KEEP ${KEEP}): accept it in a build "
             "with all of it")
     endif()
-    if(ACCEPT)
-        file(WRITE "${expected}" "${text}")
-        message("accepted ${expected}")
-        return()
-    endif()
     get_filename_component(gname "${expected}" NAME)
     if(GOT)
         set(gname "${GOT}")
@@ -58,6 +54,21 @@ function(golden_check text expected)
         set(got "${BIN}/tests/golden/${gname}.got")
     else()
         set(got "${expected}.got")
+    endif()
+    if(ACCEPT)
+        set(was "")
+        if(EXISTS "${expected}")
+            file(READ "${expected}" was)
+        endif()
+        if(was MATCHES "\\[exit 0\\]\n*$" AND NOT text MATCHES "\\[exit 0\\]\n*$")
+            file(WRITE "${got}" "${text}")
+            string(REGEX MATCH "([^\n]*\n)?[^\n]*\n*$" last "${text}")
+            message(FATAL_ERROR "not accepted: ${expected} ends with [exit 0], and this run with:\n${last}"
+                "  got: ${got}\n  a test that is meant to end so now: remove its golden file, then accept")
+        endif()
+        file(WRITE "${expected}" "${text}")
+        message("accepted ${expected}")
+        return()
     endif()
     if(NOT EXISTS "${expected}")
         file(WRITE "${got}" "${text}")

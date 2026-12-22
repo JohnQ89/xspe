@@ -205,6 +205,19 @@ rc, out, _ = golden_check(d, g, BASE.replace('slw [6540]', 'slw [7000]'), accept
 with open(g) as f:
     if rc != 0 or 'slw [7000]' not in f.read():
         bad.append('goldcmp -DACCEPT=ON: exit %d, the file not written, output:\n%s' % (rc, out))
+# nor over a golden that ended well the output of a run that stopped; a refusal's golden ([exit 1]) and a test with no
+# golden yet are written
+stopped = 'ctil: gen.lisp:1: no guest ISA is bound\n[exit 1]\n'
+for label, was, text, written in (('a stopped run', 'a\n[exit 0]\n', 'a\n' + stopped, False),
+                                  ('a run cut short', 'a\n[exit 0]\n', 'a\n', False),
+                                  ('a run that ended well', 'a\n[exit 0]\n', 'b\n[exit 0]\n', True),
+                                  ('a refusal', 'a\n[exit 1]\n', stopped, True), ('no golden yet', None, stopped, True)):
+    d = tempfile.mkdtemp(prefix='goldplan-')
+    g = os.path.join(d, 'rec_fake.out') if was is None else write(d, 'rec_fake.out', was)
+    rc, out, _ = golden_check(d, g, text, accept=True)
+    now = open(g).read() if os.path.exists(g) else None
+    if (rc == 0) != written or now != (text if written else was) or (not written and 'not accepted' not in out):
+        bad.append('goldcmp -DACCEPT=ON, %s: exit %d, output:\n%s' % (label, rc, out))
 
 if bad:
     print('\n'.join(bad))
