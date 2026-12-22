@@ -1670,6 +1670,11 @@
 ;;; A call pushes the host's return address alone. Where the frames above the base are dropped (the native stack
 ;;; past its limit, a longjmp) a frame is made again of two words, the return stub's address and the pc it goes to.
 
+;; a run's native stack: to the limit the calls that test it keep to, then what those without a test take under it
+;; (aot.lisp, +aot-need-max+ words and the two of the call itself)
+(defconstant +aot-native-room+ 32768)
+(defconstant +aot-native-free+ 8192)
+
 (defconstant +aot-no-pc+ #x80000001 "no code word's address (they are multiples of 8), an imm32 the host sign-extends")
 
 (defun rec-aot-emit-unwind-pops ()
@@ -1729,20 +1734,21 @@
       (rec-patch-rel32 over)))
   nil)
 
-(defun rec-aot-emit-call-direct (target ret-pc kind)
+(defun rec-aot-emit-call-direct (target ret-pc kind test)
   "a native call of TARGET's code (KIND 3 its entry for direct calls, 8 its first byte) that comes back to RET-PC
-   right after it"
-  (declare (type u64 target ret-pc) (type u8 kind) (ignorable target ret-pc kind))
+   right after it, with TEST 1 after a test of the native stack's limit"
+  (declare (type u64 target ret-pc) (type u8 kind test) (ignorable target ret-pc kind test))
   (x86-64-only
-    (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
-    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-    (let ((over *rec-pos*))
-      (declare (type u32 over))
-      (rec-mov-imm 0 ret-pc)
-      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-      (rec-aot-note target kind)
-      (rec-aot-emit-jump 0 12)
-      (rec-patch-rel32 over))
+    (when (= test 1)
+      (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
+      (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+      (let ((over *rec-pos*))
+        (declare (type u32 over))
+        (rec-mov-imm 0 ret-pc)
+        (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+        (rec-aot-note target kind)
+        (rec-aot-emit-jump 0 12)
+        (rec-patch-rel32 over)))
     (rec-x86 (rec-form call.rel32) 0 0 0 0)
     (rec-aot-note target kind))
   nil)
@@ -1899,7 +1905,7 @@
       (rec-x86-ctx (rec-glue :load 64) 0 #x830)
       (rec-x86-at (rec-glue :store 64) 0 4 24 0)
       (rec-x86-ctx (rec-glue :store 64) 4 #x828)
-      (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 -32768 0 0)
+      (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 (- +aot-native-free+ +aot-native-room+) 0 0)
       (rec-x86-ctx (rec-glue :store 64) 0 #x830)
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
       (setq enter *rec-pos*)

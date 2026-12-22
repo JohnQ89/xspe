@@ -588,7 +588,9 @@
 
 ;; what the calls know of the function whose first word is at ADDR: bit 0 kept, bit 1 its first two words are
 ;; the frame's, bit 2 control may come back into it (it makes calls, or bit 3), bit 3 its code holds an address
-;; inside itself (setjmp); from bit 8 FRAME (16 bits); from bit 24 the bytes from its first to its entry for direct calls (8 bits)
+;; inside itself (setjmp), bit 4 aot-calls-order's; from bit 8 FRAME (16 bits); from bit 24 the bytes from its first
+;; to its entry for direct calls (8 bits); from bit 32 its NEED (12 bits), the native stack its calls without a test
+;; take, in 8 bytes; from bit 44 its ORDER (20 bits), 0 none
 (defun aot-fn-word (addr)
   (declare (type u64 addr))
   (aot-word (+ +aot-fn+ (- addr *aot-base*))))
@@ -729,6 +731,67 @@
         (aot-put-word at (logandc2 (aot-word at) 1)))))
   nil)
 
+;;; A native call takes 8 bytes of the host's stack, 8 more where the callee pushes its link, and the stack a run may
+;;; take ends at a limit the enter stub sets. A call need not test it where the calls below it are bounded: one that
+;;; goes to a function whose own calls were all numbered before it (ORDER: a depth-first walk of the calls numbers
+;;; each function after those it calls, but for the calls back to one the walk is still in, which every cycle has)
+;;; and that takes no more than +aot-need-max+ without a test (NEED). The limit leaves that room under it
+;;; (emitx86.lisp, +aot-native-room+). Every other call tests: the calls back, those through a pointer.
+
+(defconstant +aot-need-max+ #x3FF "the most 8-byte words of native stack calls without a test take below one that has it")
+(defconstant +aot-order-max+ #xFFFFF)
+
+(defun aot-call-free-p (from to)
+  "true when a call by the function of word FROM (aot-fn-word) to that of word TO needs no test of the native stack"
+  (declare (type u64 from to))
+  (let ((n (ldb (byte 20 44) to)))
+    (declare (type u64 n))
+    (and (/= n 0) (< n (ldb (byte 20 44) from)) (< (+ (ldb (byte 12 32) to) 2) +aot-need-max+))))
+
+(defun aot-calls-order ()
+  "each function's ORDER and NEED: the walk's path is at +aot-out+, a function's first code word and the word its
+   walk is at, 16 bytes each"
+  (let ((order 0) (top 0) (room (floor (- +aot-fn+ +aot-out+) 16)))
+    (declare (type u64 order top room))
+    (dotimes (s *aot-ncode*)
+      (when (and (/= (logand (mem-read 8 (+ +aot-mark+ s)) 4) 0)
+                 (= (logand (aot-word (+ +aot-fn+ (* 8 s))) 16) 0))
+        (setq top 1)
+        (aot-put-word +aot-out+ s) (aot-put-word (+ +aot-out+ 8) s)
+        (aot-put-word (+ +aot-fn+ (* 8 s)) (logior (aot-word (+ +aot-fn+ (* 8 s))) 16))
+        (loop while (> top 0) do
+          (let* ((e (+ +aot-out+ (* 16 (- top 1)))) (f (aot-word e)) (i (aot-word (+ e 8)))
+                 (at (+ +aot-fn+ (* 8 f))) (w (aot-word (+ +aot-load+ (* 8 i)))) (go 1))
+            (declare (type u64 e f i at w) (type u8 go))
+            (when (and (= (ldb (byte 8 56) w) #x33) (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0))
+              (let ((to (wrap 64 (+ *aot-base* (* 8 i) (sext 32 (ldb (byte 32 0) w))))))
+                (declare (type u64 to))
+                (when (aot-fn-start-p to)
+                  (let ((tw (aot-fn-word to)))
+                    (declare (type u64 tw))
+                    (cond ((and (= (logand tw 16) 0) (< top room))
+                           ;; not walked yet: first, then this call again
+                           (aot-put-word (+ +aot-fn+ (- to *aot-base*)) (logior tw 16))
+                           (aot-put-word (+ e 16) (floor (- to *aot-base*) 8))
+                           (aot-put-word (+ e 24) (floor (- to *aot-base*) 8))
+                           (setq top (+ top 1) go 0))
+                          ((and (/= (ldb (byte 20 44) tw) 0) (< (+ (ldb (byte 12 32) tw) 2) +aot-need-max+))
+                           (let ((need (+ (ldb (byte 12 32) tw) (if (= (logand tw 1) 1) 1 2)))
+                                 (fw (aot-word at)))
+                             (declare (type u64 need fw))
+                             (when (> need (ldb (byte 12 32) fw))
+                               (aot-put-word at (logior (logandc2 fw (ash #xFFF 32)) (ash need 32)))))))))))
+            (when (= go 1)
+              (if (and (< (+ i 1) *aot-ncode*) (= (logand (mem-read 8 (+ +aot-mark+ i 1)) 4) 0))
+                  (aot-put-word (+ e 8) (+ i 1))
+                  (progn
+                    ;; past ORDER's room a function stays without one: its callers test
+                    (when (< order +aot-order-max+)
+                      (setq order (+ order 1))
+                      (aot-put-word at (logior (aot-word at) (ash order 44))))
+                    (setq top (- top 1))))))))))
+  nil)
+
 (defun aot-calls-plan ()
   "each function's word (aot-fn-word), and the words of the link emptied where the native frame holds it"
   (aot-calls-targets)
@@ -763,6 +826,7 @@
                 (when (or (= w +aot-w-get-lr+) (= w +aot-w-put-lr+))
                   (mem-write 8 (+ +aot-mark+ i) (logior m 8)))))))))
   (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
+  (aot-calls-order)
   nil)
 
 ;;; ---- the blocks --------------------------------------------------------------------------------
@@ -1146,7 +1210,10 @@
         (aot-far-link target)
         (progn
           ;; a dispatch target's first byte is what the runtime patches; its winner takes r254 from the state
-          (rec-aot-emit-call-direct target ret-pc (if (= known 1) 3 8))
+          (rec-aot-emit-call-direct target ret-pc (if (= known 1) 3 8)
+                                    (if (and (= *rec-aot-frame* 1) (not (aot-dispatched-p target))
+                                             (aot-call-free-p (aot-fn-word *aot-fn-lo*) word))
+                                        0 1))
           (aot-call-returns ret-pc))))
   nil)
 

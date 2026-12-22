@@ -2,7 +2,10 @@
 # The calls' native frames of an ahead-of-time object (src/rec/aot.lisp): callframe.c run at -O0 and -O2, and with -O2
 # through the other hosts' cbcaot where they are built (their objects are written, not run). On x86-64 the object
 # holds the host's frame (`sub rsp, 40`) once, in the stub C enters by, not at each place control may reach, and no
-# return that reads a pc back from the native stack (`mov rcx, [rsp + 8]`) to compare with r254.
+# return that reads a pc back from the native stack (`mov rcx, [rsp + 8]`) to compare with r254; the calls that test the
+# native stack's limit (`cmp rsp, [r10 + 0x830]`) are those of a cycle of calls and those through a pointer. chain.c is
+# 1500 functions in a row, no cycle but the recursion that calls the first at every depth to the limit and past it:
+# more than calls without a test may take.
 # cmake -DXCC=... -DCBCAOT=... [-DCBCAOT_A64=...] [-DCBCAOT_RV64=...] -DLIBC=... -DSRC=callframe.c -DOUT=... -P callframe.cmake
 cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE "${OUT}")
@@ -18,6 +21,24 @@ foreach(o -O0 -O2)
         message(FATAL_ERROR "callframe${o} ended with ${rc}:\n${out}${err}")
     endif()
 endforeach()
+
+set(chain "#include <stdio.h>\n__attribute__((noinline)) static int f0(int a) { return a + 1; }\n")
+foreach(k RANGE 1 1500)
+    math(EXPR j "${k} - 1")
+    string(APPEND chain "__attribute__((noinline)) static int f${k}(int a) { return f${j}(a) + 1; }\n")
+endforeach()
+string(APPEND chain "__attribute__((noinline)) static long down(int n)\n{\n\tlong r = n % 97 == 0 ? f1500(n) - n : 1501;\n\n"
+    "\treturn n == 0 ? r - 1501 : (r != 1501) + down(n - 1);\n}\n"
+    "int main(void) { long bad = down(9000); printf(\"chain %ld\\n\", bad); return bad != 0; }\n")
+file(WRITE "${OUT}/chain.c" "${chain}")
+execute_process(COMMAND "${XCC}" -O2 -o "${OUT}/chain" "${OUT}/chain.c" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc chain.c failed (${rc}):\n${out}${err}")
+endif()
+execute_process(COMMAND "${OUT}/chain" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+if(NOT rc EQUAL 0 OR NOT out STREQUAL "chain 0\n")
+    message(FATAL_ERROR "chain ended with ${rc}:\n${out}${err}")
+endif()
 
 set(lib)
 foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
@@ -45,4 +66,10 @@ list(LENGTH pcs npcs)
 if(NOT nframes EQUAL 1 OR NOT npcs EQUAL 0)
     message(FATAL_ERROR "the object holds the host's frame ${nframes} times (1 expected) and reads a return's pc from "
         "the native stack at ${npcs} places (0 expected)")
+endif()
+string(REGEX MATCHALL "493ba230080000" tests "${hex}")
+list(LENGTH tests ntests)
+if(ntests EQUAL 0 OR ntests GREATER 100)
+    message(FATAL_ERROR "${ntests} calls test the native stack's limit (1 to 100 expected: 39 are recursive or through "
+        "a pointer, of 227)")
 endif()
