@@ -254,6 +254,8 @@ static int kb_raw_claimed;
 
 uint32_t CTIL_N(host_kbd_byte)(void)
 {
+	if (CTIL_N(hid).devices_off)
+		return 0x100;
 	if (kb_raw_at == kb_raw_n) {
 		if (!hid_dos_opened)
 			hid_dos_open();

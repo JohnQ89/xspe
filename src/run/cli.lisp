@@ -97,6 +97,12 @@
                     collect `(= (host-arg-byte ,v ,k) ,(char-code c)))
             (= (host-arg-byte ,v ,(length literal)) -1)))))
 
+(defmacro setting-is (name literal)
+  "T when the platform setting NAME was given the value LITERAL"
+  `(and ,@(loop for c across literal for k from 0
+                collect `(= (host-setting-byte ,name ,k) ,(char-code c)))
+        (= (host-setting-byte ,name ,(length literal)) -1)))
+
 (defun arg-length (i)
   "the length of command-line argument I, or -1 when there is none"
   (declare (type u32 i))

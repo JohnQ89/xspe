@@ -33,7 +33,7 @@ if(AUDIO)
     set(audio --audio-out ${OUT}/audio.raw ${AUDIO})
     file(REMOVE ${OUT}/audio.raw)
 endif()
-execute_process(COMMAND ${KIT} ${gpu} --deterministic --frames ${FRAMES} --frame-hash ${EVERY} ${pad} ${audio} "${DISC}"
+execute_process(COMMAND ${KIT} ${gpu} --deterministic --input-dev none --frames ${FRAMES} --frame-hash ${EVERY} ${pad} ${audio} "${DISC}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 500)
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(NOT rc EQUAL 0)

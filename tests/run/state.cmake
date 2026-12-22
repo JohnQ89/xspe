@@ -24,7 +24,7 @@ execute_process(COMMAND ${PYTHON} -c "import sys; open(sys.argv[1], 'wb').write(
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "writing ${OUT}/JvmTest.class failed (${rc})")
 endif()
-set(run --no-gpu --deterministic --log 0)
+set(run --no-gpu --deterministic --input-dev none --log 0)
 set(failed "")
 # run(VAR KIT ARGS...): KIT ARGS... JvmTest.class in OUT, its stdout and stderr in VAR, a status other than 0
 # noted in failed

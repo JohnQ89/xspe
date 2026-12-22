@@ -53,7 +53,7 @@ set(cards)
 if(CARDS)
     set(cards --cards)
 endif()
-execute_process(COMMAND ${KIT} --no-gpu --deterministic ${bound} --fs-root ${OUT}/fs ${tty_args} ${cards} "${IMAGE}"
+execute_process(COMMAND ${KIT} --no-gpu --deterministic --input-dev none ${bound} --fs-root ${OUT}/fs ${tty_args} ${cards} "${IMAGE}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT ${TIMEOUT})
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(NOT rc EQUAL 0)

@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 file(WRITE ${OUT}/cmds "run 30\nsave q.st\nrun 30\nstatus\nload q.st\nrun 30\nstatus\nquit\n")
-execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --control --bios ${BIOS}
+execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --input-dev none --control --bios ${BIOS}
     INPUT_FILE ${OUT}/cmds WORKING_DIRECTORY ${OUT}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 240)
 string(REGEX MATCHALL "ok frame [0-9]+ insns [0-9]+" st "${out}${err}")

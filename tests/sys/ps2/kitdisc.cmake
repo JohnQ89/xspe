@@ -21,7 +21,7 @@ foreach(l ${lines})
         list(APPEND hashes ${CMAKE_MATCH_1})
     endif()
 endforeach()
-execute_process(COMMAND ${KIT} --no-gpu --deterministic --frames ${frames} --frame-hashes ${pad} ${DISC}
+execute_process(COMMAND ${KIT} --no-gpu --deterministic --input-dev none --frames ${frames} --frame-hashes ${pad} ${DISC}
     OUTPUT_FILE ${OUT}/log.txt ERROR_FILE ${OUT}/err.txt RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "the binary exited with ${rc}: ${OUT}/log.txt")

@@ -67,7 +67,7 @@ def inner(a):
         k, v = e.split('=', 1)
         env[k] = v
     log = open(os.path.join(a.out, 'run.log'), 'w')
-    p = subprocess.Popen([a.kit, '--deterministic', '--frames', '100000', a.card], cwd=a.out, env=env,
+    p = subprocess.Popen([a.kit, '--deterministic', '--input-dev', 'none', '--frames', '100000', a.card], cwd=a.out, env=env,
                          stdout=log, stderr=subprocess.STDOUT)
     try:
         t0 = time.time()
@@ -158,7 +158,7 @@ def main():
             os.unlink(os.path.join(a.out, f))
     env = dict(os.environ)
     env.pop('DISPLAY', None)
-    r = subprocess.run([a.kit, '--headless', '--deterministic', '--frames', str(a.frames), '--shot', a.card],
+    r = subprocess.run([a.kit, '--headless', '--deterministic', '--input-dev', 'none', '--frames', str(a.frames), '--shot', a.card],
                        cwd=a.out, env=env, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(os.path.join(a.out, 'kit-shot.ppm')):
         sys.exit('screens: the headless run failed (%d): %s' % (r.returncode, r.stdout[-1000:] + r.stderr[-1000:]))

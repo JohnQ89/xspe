@@ -80,6 +80,39 @@ void CTIL_N(host_kbd_feed)(uint32_t b)
 }
 #endif
 
+/* ---- the back end as the rest of this file asks it. With the host's devices off (host_hid_devices 0:
+   --input-dev none) it is not asked: what the none back end gives, slot 0 a pad at rest, comes back ---- */
+void CTIL_N(host_hid_devices)(uint32_t on)
+{
+	CTIL_N(hid).devices_off = on == 0;
+}
+
+static int dev_pad(uint32_t slot, uint32_t *buttons, int16_t axis[6])
+{
+	int i;
+	if (!CTIL_N(hid).devices_off) {
+		CTIL_N(hidb_pump)();
+		return CTIL_N(hidb_pad)(slot, buttons, axis);
+	}
+	*buttons = 0;
+	for (i = 0; i < 6; i++)
+		axis[i] = 0;
+	return slot == 0 ? 0 : -1;
+}
+
+static int dev_key_event(uint32_t *event)
+{
+	return CTIL_N(hid).devices_off ? -1 : CTIL_N(hidb_key_event)(event);
+}
+
+static int dev_pointer(uint32_t panel, uint32_t *x, uint32_t *y)
+{
+	if (CTIL_N(hid).devices_off)
+		return -1;
+	CTIL_N(hidb_pump)();
+	return CTIL_N(hidb_pointer)(panel, x, y);
+}
+
 /* a stick's byte, centred at 0x80 (host_pad_axes', the script's), as the state's s16: the byte is its high byte
    less 0x80, so that the byte comes back exactly */
 static int16_t hid_s16_of_byte(uint32_t b)
@@ -273,7 +306,7 @@ uint32_t CTIL_N(host_key_event)(void)
 		key_n--;
 		return e;
 	}
-	if (CTIL_N(hidb_key_event)(&e) == 0)
+	if (dev_key_event(&e) == 0)
 		return e;
 	return 0;
 }
@@ -478,8 +511,7 @@ static void pad_merge(uint64_t frame)
 	{
 		uint32_t d, a;
 		int16_t ax[6];
-		CTIL_N(hidb_pump)();
-		if (CTIL_N(hidb_pad)(0, &d, ax) == 0) {
+		if (dev_pad(0, &d, ax) == 0) {
 			a = hid_axes_bytes(ax);
 			hand |= d;
 			if (stick_moved(a, 0))
@@ -553,7 +585,7 @@ static int stick_moved(uint32_t axes, int right)
 uint32_t CTIL_N(host_key_event)(void)
 {
 	uint32_t e;
-	return CTIL_N(hidb_key_event)(&e) == 0 ? e : 0;
+	return dev_key_event(&e) == 0 ? e : 0;
 }
 
 void CTIL_N(host_pad_script_step)(uint64_t frame)
@@ -576,8 +608,7 @@ uint64_t CTIL_N(host_hid_sample)(uint32_t slot)
 	uint64_t now, st;
 	if (slot >= CTIL_HID_SLOTS)
 		return 0;
-	CTIL_N(hidb_pump)();
-	on = CTIL_N(hidb_pad)(slot, &b, ax) == 0;
+	on = dev_pad(slot, &b, ax) == 0;
 	if (pad_scripted && slot == 0) {
 		uint32_t a = hid_axes_bytes(ax), sa = pad_axes;
 		if (stick_moved(live_axes, 0))
@@ -606,9 +637,9 @@ uint64_t CTIL_N(host_hid_sample)(uint32_t slot)
 	h->connected[slot] = (uint8_t)on;
 	for (i = 0; i < 6; i++)
 		h->axis[i][slot] = ax[i];
-	h->keys = CTIL_N(hidb_keys)();
+	h->keys = h->devices_off ? NULL : CTIL_N(hidb_keys)();
 	now = CTIL_N(hidb_now)();
-	st = CTIL_N(hidb_stamp)(slot);
+	st = h->devices_off ? 0 : CTIL_N(hidb_stamp)(slot);
 	if (st > h->stamp_ns[slot] && now >= st) {
 		struct ctil_hid_latency *l = &CTIL_N(hid_latency);
 		uint64_t d = now - st;
@@ -653,8 +684,7 @@ uint64_t CTIL_N(host_pointer)(uint32_t panel)
 		return 0;
 	if (pad_scripted)
 		return panel < 2 ? pad_touch[panel] : 0;
-	CTIL_N(hidb_pump)();
-	if (CTIL_N(hidb_pointer)(panel, &x, &y) == 0)
+	if (dev_pointer(panel, &x, &y) == 0)
 		return (uint64_t)1 << 32 | (uint64_t)x << 16 | y;
 	return 0;
 }

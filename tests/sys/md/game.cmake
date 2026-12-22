@@ -12,7 +12,7 @@ if(NOT EXISTS "${ROM}")
     message(FATAL_ERROR "no cartridge image at ${ROM}")
 endif()
 file(MAKE_DIRECTORY ${OUT})
-execute_process(COMMAND ${KIT} --no-gpu --deterministic --frames ${FRAMES} --frame-hash ${EVERY} "${ROM}"
+execute_process(COMMAND ${KIT} --no-gpu --deterministic --input-dev none --frames ${FRAMES} --frame-hash ${EVERY} "${ROM}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 300)
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(NOT rc EQUAL 0)

@@ -30,9 +30,9 @@
           (check-build-settings "linux-pipewire-x11"
             '(:platform :unix :os :unix :features (:window-x11-raw :input-x11-raw-xi2 :audio-pipewire))
             '("PAR_WORKERS" "VK_DEVICE" "VK_UPLOAD_HOST" "SHADE_DEBUG" "AUDIO_OUT" "AUDIO" "AUDIO_DEV"
-              "AUDIO_MIX" "AUDIO_STRETCH" "PAD_LIVE" "FRAME_TABLE" "FRAME_CRTC" "FRAME_STATS")
+              "AUDIO_MIX" "AUDIO_STRETCH" "PAD_LIVE" "INPUT_DEV" "FRAME_TABLE" "FRAME_CRTC" "FRAME_STATS")
             '("INPUT" "DX12_ADAPTER" "MTL_DEVICE" "AMDGPU_DEVICE" "HSA_RUNTIME" "D3DKMT_ADAPTER"
-              "WL_LEASE" "DRM_DEV" "FB_DEV" "ASIO_DRIVER" "AUDIO_QUEUE" "INPUT_DEV" "INPUT_GRAB"
+              "WL_LEASE" "DRM_DEV" "FB_DEV" "ASIO_DRIVER" "AUDIO_QUEUE" "INPUT_GRAB"
               "JOY" "JOY_MS" "JOY_CAL"))
           (check-build-settings "linux-wl-lease-evdev-sdl3"
             '(:platform :unix :os :unix :features (:window-wayland-lease :input-evdev :audio-sdl3))
@@ -44,13 +44,13 @@
             '("INPUT" "FB_DEV" "WL_LEASE" "ASIO_DRIVER" "AUDIO_QUEUE" "JOY"))
           (check-build-settings "win32-asio"
             '(:platform :unix :os :win32 :features (:window-win-raw :input-rawinput :audio-asio))
-            '("PAR_WORKERS" "AUDIO_OUT" "AUDIO" "AUDIO_RATE" "AUDIO_PERIOD" "ASIO_DRIVER" "PAD_LIVE"
+            '("PAR_WORKERS" "AUDIO_OUT" "AUDIO" "AUDIO_RATE" "AUDIO_PERIOD" "ASIO_DRIVER" "PAD_LIVE" "INPUT_DEV"
               "FRAME_TABLE" "FRAME_CRTC" "FRAME_STATS")
             '("INPUT" "AUDIO_DEV" "AUDIO_QUEUE" "AUDIO_STRETCH"
               "AUDIO_RESAMPLE" "WL_LEASE" "DRM_DEV" "JOY"))
           (check-build-settings "dos-gameport"
             '(:platform :dos :os :dos :features (:window-none :input-dos))
-            '("JOY" "JOY_MS" "JOY_CAL")
+            '("JOY" "JOY_MS" "JOY_CAL" "INPUT_DEV")
             '("INPUT" "PAR_WORKERS" "AUDIO_OUT" "AUDIO" "PAD_LIVE" "FRAME_TABLE" "WL_LEASE")))
       (when saved
         (core::register-model 'core::build saved)))))

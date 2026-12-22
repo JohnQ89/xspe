@@ -38,6 +38,15 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/padlive.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/padlive -P ${CMAKE_CURRENT_LIST_DIR}/padlive.cmake)
     set_tests_properties(run_padlive PROPERTIES TIMEOUT 300)
+    # --input-dev none with a hand on the host's devices (handdev.c, an input back end never twice the same): the same
+    # instructions and state every time, as with no device at all; without it the hand reaches the guest
+    add_test(NAME run_hand
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/run_hand.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/hand.lisp"
+            "-DEVDEV_INPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${CMAKE_CURRENT_LIST_DIR}/handev.lisp;${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/hand.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hand -P ${CMAKE_CURRENT_LIST_DIR}/hand.cmake)
+    set_tests_properties(run_hand PROPERTIES TIMEOUT 300)
     # the control mode: an answer on a line of its own after the guest's partial console line; a close of the window
     # while it waits for a command, and during a run, ends the run
     add_test(NAME run_control

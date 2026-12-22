@@ -19,7 +19,8 @@ if(NOT EXISTS "${KIT}" OR IS_DIRECTORY "${KIT}")
     message(FATAL_ERROR "same.cmake: the kit ${KIT} is not there")
 endif()
 function(run_kit out rom)
-    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --frames ${FRAMES} --log 1 ${ARGS}
+    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --input-dev none --frames ${FRAMES}
+        --log 1 ${ARGS}
         ${ARGN} ${rom} OUTPUT_VARIABLE text ERROR_VARIABLE text RESULT_VARIABLE rc)
     if(NOT rc STREQUAL "0")
         set(how recompiled)

@@ -107,7 +107,7 @@
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
       (:flag "--interp" *opt-interp* "interpret every guest instruction (default: recompiled where the machine has a recompiler onto this host, as a run's first line says)")
-      (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time (default: time paced)")
+      (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input (default: time paced)")
       (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time pacing (as fast as the host goes)")
       (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")
       (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE, the keyboard and the first gamepad merged over it (docs/run.md, \"Scripted input\"; default: the keyboard and the first gamepad)")
@@ -419,6 +419,17 @@
                        (t "run: network loop, the console's loopback alone")))
   (host-write-string (if (build-has :net-host) " (--net: loop, off, lan, host)" " (--net: loop, off)"))
   (host-newline)
+  nil)
+
+(defun say-input-mode ()
+  "a run's third line: that the host's input devices are not read (--input-dev none), or that a deterministic run
+   reads them"
+  (cond ((setting-is "INPUT_DEV" "none")
+         (host-write-string "run: the host's keyboard, pads and pointer are not read (--input-dev none): input is a script's, or none")
+         (host-newline))
+        ((and (= *opt-deterministic* 1) (not (build-has :input-none)))
+         (host-write-string "run: the host's keyboard, pads and pointer are read: a key or a button pressed changes this --deterministic run (--input-dev none: not read)")
+         (host-newline)))
   nil)
 
 (defun say-run-mode ()
@@ -906,6 +917,10 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
   (explore-refusal)
   2)
 
+(defmacro input-host-word ()
+  "the build's input back end (XSPE_INPUT_HOST), as configure names it"
+  (substitute #\_ #\- (string-downcase (symbol-name (hid-input-host)))))
+
 (defun shared-options-check ()
   "the shared options that are given for nothing -> 0, or -1 after saying which"
   (cond ((and (= *opt-no-gpu* 1) (= (host-setting-given "PRESENT_DUMP") 1))
@@ -931,6 +946,12 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
          (option-error
            (host-write-string (if (= *opt-net* 2) "--net lan" "--net host"))
            (host-write-string " is the host's network, and this build has none (-DXSPE_NET_HOST=auto puts it in a build): loop or off"))
+         -1)
+        ((and (= (host-setting-given "INPUT_DEV") 1) (not (setting-is "INPUT_DEV" "none")) (not (build-has :input-evdev)))
+         (option-error
+           (host-write-string "--input-dev takes device paths from the evdev input back end alone, and this build's is ")
+           (host-write-string (input-host-word))
+           (host-write-string ": none, the devices not read, is the one value it has here"))
          -1)
         ((and (= *opt-control* 0) (= (host-setting-given "CONTROL_LOG") 1))
          (option-error
@@ -976,11 +997,15 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
     (unless (= (host-setting-fresh-dir "FS_ROOT") 0)
       (option-error (host-write-string "--deterministic: no fresh file system root could be made: give one with --fs-root"))
       (return-from run-main 2)))
+  ;; the host's input devices are read unless the run says none: a deterministic run too, which may be played
+  (when (setting-is "INPUT_DEV" "none")
+    (host-hid-devices 0))
   (rec-set-enabled)
   (setq *net-mode* (net-mode-of-word *opt-net*))
   (when (>= *opt-log* 1)
     (say-run-mode)
-    (say-net-mode))
+    (say-net-mode)
+    (say-input-mode))
   (let ((r (machine-boot)))
     (unless (= r 0)
       (say-boot-error r)

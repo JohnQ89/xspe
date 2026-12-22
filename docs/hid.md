@@ -492,6 +492,12 @@ script's. A script's stick byte b is the axis `b*256 - 32768`, so a guest
 reading 8 bits gets b back. Key commands set `script_keys` and queue key
 events.
 
+`--input-dev none` turns the host's devices off for a run
+(`(host-hid-devices 0)`, src/run/machine.lisp): hid.c then never asks the
+back end, whichever is built, and the state is what the back end `none`
+gives with the script's layer over it. Test: `run_hand` (an input back end
+that answers something else at every read, tests/run/handdev.c).
+
 ## The keyboard as a pad
 
 The sdl3 and dos back ends serve slot 0 from the keyboard with one table

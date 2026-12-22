@@ -60,7 +60,7 @@ if(GPU)
 else()
     set(present --no-gpu)
 endif()
-execute_process(COMMAND ${KIT} ${present} --deterministic ${bound} --fs-root ${OUT}/fs "${IMAGE}"
+execute_process(COMMAND ${KIT} ${present} --deterministic --input-dev none ${bound} --fs-root ${OUT}/fs "${IMAGE}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT ${TIMEOUT})
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(GPU AND "${out}${err}" MATCHES "run: no presenter[^\n]*")

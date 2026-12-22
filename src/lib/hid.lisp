@@ -79,6 +79,13 @@
       (logior (aref *ref-hid-buttons* slot) (ash (aref *ref-hid-connected* slot) 32))
       0))
 
+;; ON 0: from here on the host's input devices are not read, whichever back end the build has: every read of the
+;; state is what the back end `none' gives (slot 0 a pad at rest, no key, no pointer) and the pad script's layer.
+;; --input-dev none (src/run/machine.lisp): for a run that must be the same as another, since a key typed on the host
+;; would take it another way. The references have no devices, only what a test set
+(defhost host-hid-devices ((on u32)) nil
+  nil)
+
 ;; SLOT's AXIS as its last sample left it: -32768..32767 (a stick, y down positive), 0..32767 (a trigger)
 (defhost host-hid-axis ((slot u32) (axis u32)) s32
   (if (and (< slot 8) (< axis 8)) (aref *ref-hid-axis* (+ (* slot 8) axis)) 0))
@@ -360,9 +367,8 @@
 (define-host-setting "PAD_LIVE" "FILE"
   "a pad script read as live input, merged over a scripted run's script as the keyboard and the gamepad are (the tests' hand; default: none)"
   :when (:not (:os :dos)))
-(define-host-setting "INPUT_DEV" "PATHS"
-  "evdev input device paths, comma separated (default: every /dev/input/event0 to event31 that opens)"
-  :when :input-evdev)
+(define-host-setting "INPUT_DEV" "DEVICES"
+  "none: the host's keyboard, pads and pointer are not read, whichever the input back end; for evdev also device paths, comma separated (default: every device; evdev: /dev/input/event0 to event31, those that open)")
 (define-host-setting "INPUT_GRAB" "1"
   "take each evdev device exclusively with EVIOCGRAB (default 0: shared)"
   :when :input-evdev)

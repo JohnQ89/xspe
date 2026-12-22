@@ -361,7 +361,7 @@ machine's own are in its page ("Each machine's page").
 | `--insns N` | 0: no limit | stop after N guest instructions |
 | `--dump-frames DIR` | none written | headless: write each frame shown as `DIR/frame-NNNNN.ppm`; refused with `--no-gpu` |
 | `--interp` | off: recompiled where the machine has a recompiler onto the host | interpret every guest instruction: the CPU part of the run's first line says which runs ("Mode, time and guest threads") |
-| `--deterministic` | off: time paced | time deterministic: the virtual clock alone, as fast as the host goes, the same run every time; the guest threads on the deterministic scheduler |
+| `--deterministic` | off: time paced | time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input; the guest threads on the deterministic scheduler. The host's keyboard and pads are read: `--input-dev none` for two runs to compare ("Time") |
 | `--unpaced` | off: time paced | time unpaced: keep host threads, disable real-time frame pacing (run as fast as the host goes) |
 | `--log N` | 1 | 0 quiet, 1 boot and summary, more: the machine's |
 | `--pad-script FILE` | the keyboard and the first gamepad | pad 0 from a script ("Scripted input") |
@@ -616,9 +616,14 @@ deterministic`:
   as the host goes. The same image and options give the same instructions,
   flips and frames every time; the tests use it. The option also puts the
   guest threads on the deterministic scheduler ("Mode, time and guest
-  threads"). On the PS3 the guest's date and the PPU's time base (`mftb`)
-  are the host's on host threads, and a fixed date and the virtual clock's
-  on the deterministic scheduler (`src/sys/ps3/main.lisp`).
+  threads"). A deterministic run can be played, so the host's keyboard, pads
+  and pointer are read, and the run says so: with the `evdev` back end a key
+  typed in another program is the guest's too. Two runs that are to be
+  compared take `--input-dev none`: their input is then a script's or the
+  control mode's ("Scripted input"), or none. On the PS3 the guest's date and
+  the PPU's time base (`mftb`) are the host's on host threads, and a fixed
+  date and the virtual clock's on the deterministic scheduler
+  (`src/sys/ps3/main.lisp`).
 
 ### The files a mode needs
 
@@ -669,7 +674,7 @@ own are in its page ("Each machine's page").
 | `KIT_PAD_SCRIPT` | `--pad-script` | a pad script ("Scripted input"; default: none) |
 | `KIT_PAD_ROUTE` | `--pad-route` | where a scripted run's input is written as a pad script ("Scripted input"; default: none written) |
 | `KIT_PAD_LIVE` | `--pad-live` | a pad script read as live input, merged over a scripted run's script as the keyboard and the gamepad are, its line `close` the window's close button: the tests' hand (default: none) |
-| `KIT_INPUT_DEV` | `--input-dev` | a build with the `evdev` input host: input device paths, comma separated (default: every `/dev/input/event0` to `event31` that opens) |
+| `KIT_INPUT_DEV` | `--input-dev` | `none`: the host's keyboard, pads and pointer are not read, whichever the input host; in a build with the `evdev` one also input device paths, comma separated (default: every device; `evdev`: `/dev/input/event0` to `event31`, those that open). A path in another build is refused |
 | `KIT_INPUT_GRAB` | `--input-grab` | a build with the `evdev` input host: `1` takes each device exclusively with `EVIOCGRAB` (default `0`: shared) |
 | `KIT_JOY` | `--joy` | MS-DOS, the dos input back end: the gameport's form, `2x2` (two joysticks, A pad 0 and B pad 1, two axes and two buttons each), `4axis` (one stick of four axes and four buttons, as the CH Flightstick and ThrustMaster FCS) or `none` (the port not read) (default `2x2`; no card or no stick: not read) ([hid.md](hid.md), "The dos back end") |
 | `KIT_JOY_MS` | `--joy-ms` | MS-DOS: the axes are timed at most every this many milliseconds (a measure takes up to 1.2 ms; the buttons are read at every poll) (default 8) |
@@ -959,10 +964,11 @@ fails. The Windows forms are built with mingw-w64 alone: UNVERIFIED, as no run o
 
 Pad 0 can be driven by text, in two ways that share one format. When either
 is used, the keyboard and the first gamepad still reach pad 0 (unless the
-kit's input back end is `none`), merged over the script each frame: a live press holds
-its button whatever the script says, and a live stick off its centre wins for
-that stick. Each live press is said on the error stream (`pad: live press
-cross at frame 412`) and the run ends with `run: touched by hand: N presses`.
+kit's input back end is `none`, or the run has `--input-dev none`), merged over
+the script each frame: a live press holds its button whatever the script
+says, and a live stick off its centre wins for that stick. Each live press
+is said on the error stream (`pad: live press cross at frame 412`) and the
+run ends with `run: touched by hand: N presses`.
 `--pad-route FILE` (setting `PAD_ROUTE`) writes the input as the guest got
 it, script and live presses merged, as a pad script: a route played by hand
 over a script replays from it. `--pad-live FILE`, a pad script read as live

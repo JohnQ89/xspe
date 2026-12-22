@@ -26,8 +26,12 @@ struct ctil_hid_state {
 	uint64_t read_ns[CTIL_HID_SLOTS];               /* the guest's last sample */
 	const unsigned char *keys;                      /* the back end's keys down by usage, CTIL_HID_KEYS of them */
 	unsigned char script_keys[CTIL_HID_KEYS];       /* the script's keys down */
+	uint8_t devices_off;                            /* 1: the host's devices are not read (host_hid_devices) */
 };
 extern struct ctil_hid_state CTIL_N(hid);
+
+/* ON 0: the back end is never asked from here on (src/lib/hid.lisp HOST-HID-DEVICES) */
+void CTIL_N(host_hid_devices)(uint32_t on);
 
 /* sample SLOT now (src/lib/hid.lisp HOST-HID-SAMPLE) -> its buttons, bit 32 when it is connected */
 uint64_t CTIL_N(host_hid_sample)(uint32_t slot);
