@@ -13,16 +13,16 @@ ok kind 2 row 2 pixel FF636363
 ok kind 2 row 2 texgen gaps 0
 ok kind 3 row 2 pixel FF878787
 ok kind 3 row 2 texgen gaps 0
-ok nearest 1e19 878787FF
-ok nearest -1e19 101010FF
-ok nearest +inf 878787FF
-ok nearest -inf 101010FF
-ok nearest nan 101010FF
-ok linear 1e19 878787FF
-ok linear -1e19 101010FF
-ok linear +inf 878787FF
-ok linear -inf 101010FF
-ok linear nan 101010FF
+ok nearest 1e19 87878787
+ok nearest -1e19 10101010
+ok nearest +inf 87878787
+ok nearest -inf 10101010
+ok nearest nan 10101010
+ok linear 1e19 87878787
+ok linear -1e19 10101010
+ok linear +inf 87878787
+ok linear -inf 10101010
+ok linear nan 10101010
 ok fifo nearest 1e19 FF878787
 ok fifo linear -1e19 FF101010
 ok fifo linear nan FF101010

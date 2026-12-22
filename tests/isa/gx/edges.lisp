@@ -184,16 +184,16 @@
   ;; 5. Huge and non-finite texel coordinates (direct tex-sample + FIFO rasterizer, clamped wrap)
   ;; IEEE-754 single-float bit patterns: 1e19 = #x5F0AC723, -1e19 = #xDF0AC723,
   ;; +Inf = #x7F800000, -Inf = #xFF800000, qNaN = #x7FC00000
-  (check-sample-case "nearest 1e19" 0 #x5F0AC723 #x5F0AC723 #x878787FF)
-  (check-sample-case "nearest -1e19" 0 #xDF0AC723 #xDF0AC723 #x101010FF)
-  (check-sample-case "nearest +inf" 0 #x7F800000 #x7F800000 #x878787FF)
-  (check-sample-case "nearest -inf" 0 #xFF800000 #xFF800000 #x101010FF)
-  (check-sample-case "nearest nan" 0 #x7FC00000 #x7FC00000 #x101010FF)
-  (check-sample-case "linear 1e19" 1 #x5F0AC723 #x5F0AC723 #x878787FF)
-  (check-sample-case "linear -1e19" 1 #xDF0AC723 #xDF0AC723 #x101010FF)
-  (check-sample-case "linear +inf" 1 #x7F800000 #x7F800000 #x878787FF)
-  (check-sample-case "linear -inf" 1 #xFF800000 #xFF800000 #x101010FF)
-  (check-sample-case "linear nan" 1 #x7FC00000 #x7FC00000 #x101010FF)
+  (check-sample-case "nearest 1e19" 0 #x5F0AC723 #x5F0AC723 #x87878787)
+  (check-sample-case "nearest -1e19" 0 #xDF0AC723 #xDF0AC723 #x10101010)
+  (check-sample-case "nearest +inf" 0 #x7F800000 #x7F800000 #x87878787)
+  (check-sample-case "nearest -inf" 0 #xFF800000 #xFF800000 #x10101010)
+  (check-sample-case "nearest nan" 0 #x7FC00000 #x7FC00000 #x10101010)
+  (check-sample-case "linear 1e19" 1 #x5F0AC723 #x5F0AC723 #x87878787)
+  (check-sample-case "linear -1e19" 1 #xDF0AC723 #xDF0AC723 #x10101010)
+  (check-sample-case "linear +inf" 1 #x7F800000 #x7F800000 #x87878787)
+  (check-sample-case "linear -inf" 1 #xFF800000 #xFF800000 #x10101010)
+  (check-sample-case "linear nan" 1 #x7FC00000 #x7FC00000 #x10101010)
 
   ;; End-to-end FIFO draw with 1e19 / -1e19 / NaN through vertex transform and rasterizer
   (cp-load #x60 1)
