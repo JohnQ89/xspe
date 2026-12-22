@@ -415,13 +415,15 @@
          (type u32 *am3d-vp-n* *am3d-vp-draws* *am3d-vp-compiled* *am3d-vp-refused*
                *am3d-pp-vp-gpu-routed* *am3d-pp-vp-cpu-routed*
                *am3d-vp-cur-inmask* *am3d-vp-cur-cbmax*
-               *am3d-vp-last-cb-at* *am3d-vp-last-cb-len* *am3d-sp-param0*
+               *am3d-vp-last-cb-at* *am3d-vp-last-cb-len* *am3d-vp-last-xf-at* *am3d-sp-param0*
                *am3d-vp-cs-init* *am3d-vp-last-rsrc1*
+               *am3d-sh-fixed* *am3d-sh-gen* *am3d-sh-warned*
                *am3d-vp-dedup-saved* *am3d-depth-rtt-tmu-hits*)
          (type u64 *am3d-vp-last-va* *am3d-zf-sampled*)
          (type (simple-array u64 (1024)) *am3d-vp-hash* *am3d-vp-outsig* *am3d-vp-va*)
          (type (simple-array u32 (1024)) *am3d-vp-vgprs* *am3d-vp-inmask* *am3d-vp-nin* *am3d-vp-nv* *am3d-vp-cbmax*)
          (type (simple-array u32 (2048)) *am3d-vp-ht* *am3d-vp-last-cb-words*)
+         (type (simple-array u32 (4)) *am3d-vp-last-xf-words*)
          (type (simple-array u8 (16)) *am3d-vp-act-attrs*)
          (type gpustate-profile-rt *am3d-gs-prof*)
          (type gpustate-shadow *am3d-gs-sh*)
@@ -548,13 +550,18 @@
 (defparameter *am3d-vp-cur-cbmax* 0)
 (defparameter *am3d-vp-last-cb-at* #xFFFFFFFF)
 (defparameter *am3d-vp-last-cb-len* 0)
+(defparameter *am3d-vp-last-xf-at* #xFFFFFFFF)
 (defparameter *am3d-vp-cs-init* 0)
 (defparameter *am3d-vp-last-va* 0)
 (defparameter *am3d-vp-last-rsrc1* #xFFFFFFFF)
+(defparameter *am3d-sh-fixed* 0)
+(defparameter *am3d-sh-gen* 0)
+(defparameter *am3d-sh-warned* 0)
 (defparameter *am3d-sp-param0* #xFFFFFFFF)
 (defparameter *am3d-vp-dedup-saved* 0 "redundant vertex shadings eliminated by indexed vertex deduplication")
 (defparameter *am3d-zf-sampled* 0 "depth surfaces that a draw samples in place, a bit each, not written since")
 (defparameter *am3d-depth-rtt-tmu-hits* 0 "zero-readback GPU-direct SW_64KB_Z_X depth RTT TMU texture binds")
+(defvar *am3d-vp-last-xf-words* (make-array 4 :element-type 'u32 :initial-element 0))
 (defvar *am3d-vp-hash* (make-array +am3d-vp-max+ :element-type 'u64 :initial-element 0))
 (defvar *am3d-vp-outsig* (make-array +am3d-vp-max+ :element-type 'u64 :initial-element 0))
 (defvar *am3d-vp-va* (make-array +am3d-vp-max+ :element-type 'u64 :initial-element 0))
@@ -1190,12 +1197,12 @@
           (aref *am3d-zf-sclear* i) 0))
   (am3d-tc-clear)
   (am3d-programs-clear)
-  (setq *am3d-sh-next* 0 *am3d-ka-pos* 0 *am3d-up-pos* 0 *am3d-pending* 0
+  (setq *am3d-sh-next* 0 *am3d-sh-fixed* 0 *am3d-sh-warned* 0 *am3d-ka-pos* 0 *am3d-up-pos* 0 *am3d-pending* 0
         *am3d-color-next* 0 *am3d-depth-next* 0 *am3d-tex-next* 0
         *am3d-nprogs* 0 *am3d-act-n* 0
         *am3d-rb-valid* 0 *am3d-rb-slot* +sw-surfaces+
         *am3d-last-tex-at* #xFFFFFFFF *am3d-last-cb-at* #xFFFFFFFF *am3d-last-cb-len* 0
-        *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0
+        *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0 *am3d-vp-last-xf-at* #xFFFFFFFF
         *am3d-vp-cs-init* 0 *am3d-vp-last-va* 0 *am3d-vp-last-rsrc1* #xFFFFFFFF)
   nil)
 
@@ -1233,7 +1240,7 @@
         *am3d-gs-pm4-dw-saved* 0 *am3d-gs-up-bytes-saved* 0
         *am3d-gs-barriers-saved* 0 *am3d-gm-clears-elided* 0
         *am3d-last-tex-at* #xFFFFFFFF *am3d-last-cb-at* #xFFFFFFFF *am3d-last-cb-len* 0
-        *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0
+        *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0 *am3d-vp-last-xf-at* #xFFFFFFFF
         *am3d-vp-cs-init* 0 *am3d-vp-last-va* 0 *am3d-vp-last-rsrc1* #xFFFFFFFF
         *am3d-act-n* 0)
   (am3d-init-passplan-rt *am3d-pp-rt*)
@@ -1281,6 +1288,9 @@
               *am3d-ring-ib-slot* (logand (floor *am3d-ib-bytes* +am3d-ring-n+) #xFFFFFF00)
               *am3d-ring-up-slot* (logand (floor *am3d-up-bytes* +am3d-ring-n+) #xFFFFFF00)
               *am3d-ring-ka-slot* (logand (floor *am3d-ka-bytes* +am3d-ring-n+) #xFFFFFF00)))))
+  (setq *am3d-sh-fixed* *am3d-sh-next*
+        *am3d-sh-gen* (+ *am3d-sh-gen* 1)
+        *am3d-sh-warned* 0)
   (rdna-ib-reset *am3d-ib* (aref (amdgpu-bo-map *am*) *am3d-bo-ib*))
   (setq *am3d-state* 1)
   1)
@@ -1371,7 +1381,7 @@
     (gpustate-reset-ib *am3d-gs-sh* *am3d-gs-prof*)
     (setq *am3d-ka-pos* 0 *am3d-up-pos* 0
           *am3d-last-tex-at* #xFFFFFFFF *am3d-last-cb-at* #xFFFFFFFF *am3d-last-cb-len* 0
-          *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0
+          *am3d-vp-last-cb-at* #xFFFFFFFF *am3d-vp-last-cb-len* 0 *am3d-vp-last-xf-at* #xFFFFFFFF
           *am3d-vp-cs-init* 0 *am3d-vp-last-va* 0 *am3d-vp-last-rsrc1* #xFFFFFFFF)
     1))
 
@@ -3952,6 +3962,34 @@
           (setq out (logior out (ash enc (* 2 u)))))))
     out))
 
+(defun am3d-reset-shader-pool ()
+  "flush all in-flight GPU work and reclaim the dynamic shader region above *AM3D-SH-FIXED*,
+   clearing cached FP/PS/VP entries while keeping fixed utility and passthrough VS shaders intact"
+  (am3d-flush)
+  (when (= *am3d-gfx-on* 1) (am3d-gfx-wait-all))
+  (am3d-programs-clear)
+  (setq *am3d-nprogs* 0
+        *am3d-sh-next* *am3d-sh-fixed*
+        *am3d-icache-dirty* 1
+        *am3d-vp-last-va* 0
+        *am3d-vp-last-rsrc1* #xFFFFFFFF
+        *am3d-sh-gen* (+ *am3d-sh-gen* 1))
+  nil)
+
+(defun am3d-upload-dynamic-shader (ndw)
+  "upload dynamic shader *RD-CODE*[0..NDW-1], reclaiming the dynamic shader region once if full;
+   logs a one-time notice if the shader still does not fit -> GPU VA, or 0"
+  (declare (type u32 ndw))
+  (let ((va (am3d-upload-shader ndw)))
+    (declare (type u64 va))
+    (when (/= va 0) (return-from am3d-upload-dynamic-shader va))
+    (am3d-reset-shader-pool)
+    (setq va (am3d-upload-shader ndw))
+    (when (and (= va 0) (> ndw 0) (= *am3d-sh-warned* 0))
+      (setq *am3d-sh-warned* 1)
+      (format t "present: am3d: dynamic shader buffer full; falling back to CPU~%"))
+    va))
+
 (defun am3d-program (gfx &optional (rt-key 1) (tdim-key 0))
   "find or compile the draw's fused wave32 FP+rasterizer kernel for RT-KEY and TDIM-KEY -> index, or #xFFFFFFFF"
   (declare (type gfx gfx) (type u32 rt-key tdim-key) (ignorable gfx))
@@ -3966,24 +4004,16 @@
         (when (and (= (aref *am3d-p-hash* i) h)
                    (= (aref *am3d-p-tdim* i) (am3d-tdim-mask tdim-key (aref *am3d-p-texmask* i))))
           (return-from am3d-program (if (= (aref *am3d-p-ndw* i) 0) #xFFFFFFFF i))))
+      (when (>= *am3d-nprogs* +am3d-max-progs+)
+        (am3d-reset-shader-pool))
       (let ((ndw 0) (va 0) (tdim-m 0))
         (declare (type u32 ndw tdim-m) (type u64 va))
         (when (and (= (am3d-fp-graph) 1) (= (am3d-snapshot-fp) 1))
           (setq tdim-m (am3d-tdim-mask tdim-key *am3d-fp-texmask*))
           (setq ndw (am3d-build-draw-kernel rt-key tdim-m))
           (when (> ndw 0)
-            (setq va (am3d-upload-shader ndw))
-            (when (= va 0) (setq ndw 0))))
-        (when (>= *am3d-nprogs* +am3d-max-progs+)
-          (am3d-flush)
-          (setq *am3d-nprogs* 0 *am3d-sh-next* 0)
-          (am3d-build-clear-kernel)
-          (am3d-build-clear-wide-kernel)
-          (am3d-build-copy-kernel)
-          (am3d-build-rtt2tex-kernel)
-          (when (> ndw 0)
-            (setq va (am3d-upload-shader ndw))
-            (when (= va 0) (setq ndw 0))))
+            (setq va (am3d-upload-dynamic-shader ndw))
+            (when (= va 0) (return-from am3d-program #xFFFFFFFF))))
         (let ((idx *am3d-nprogs*))
           (declare (type u32 idx))
           (setf (aref *am3d-p-hash* idx) h
@@ -5258,6 +5288,7 @@
               *am3d-last-cb-len* 0
               *am3d-vp-last-cb-at* #xFFFFFFFF
               *am3d-vp-last-cb-len* 0
+              *am3d-vp-last-xf-at* #xFFFFFFFF
               *am3d-vp-cs-init* 0
               *am3d-vp-last-va* 0
               *am3d-vp-last-rsrc1* #xFFFFFFFF)
@@ -5972,7 +6003,9 @@
                   (return-from am3d-gfx-program (if (= (aref *am3d-gp-va* c) 0) #xFFFFFFFF c)))
                 (setq b (logand (+ b 1) ht-mask)))))))
       ;; Cache miss: build & snapshot FP graph, compute exact key2, compile PS
-      (when (>= *am3d-gp-n* +am3d-gp-max+) (return-from am3d-gfx-program #xFFFFFFFF))
+      (when (>= *am3d-gp-n* +am3d-gp-max+)
+        (am3d-reset-shader-pool)
+        (setq base-idx #xFFFFFFFF bb (am3d-gp-base-bucket h)))
       (when (or (= (am3d-fp-graph) 0) (= (am3d-snapshot-fp) 0))
         ;; Record negative graph refusal once so subsequent draws with hash H skip re-translation
         (when (= base-idx #xFFFFFFFF)
@@ -6008,39 +6041,46 @@
                            (ash (logand exp32-mask 15) 45)
                            (ash (logand want-tmu 1) 49)))
         (let* ((ndw (am3d-gfx-build-ps flat-m nop-m n-rt exp32-mask amode-packed atest acmp want-tmu tdim))
-               (va (if (> ndw 0) (am3d-upload-shader ndw) 0))
-               (idx *am3d-gp-n*)
-               (ins (am3d-gp-hash-bucket h key2 tdim)))
-          (declare (type u32 ndw idx ins) (type u64 va))
-          (loop while (/= (aref *am3d-gp-ht* ins) #xFFFFFFFF)
-                do (setq ins (logand (+ ins 1) ht-mask)))
-          (setf (aref *am3d-gp-ht* ins) idx
-                (aref *am3d-gp-hash* idx) h
-                (aref *am3d-gp-key2* idx) key2
-                (aref *am3d-gp-tdim* idx) tdim
-                (aref *am3d-gp-va* idx) va
-                (aref *am3d-gp-vgprs* idx) isel::*grvrdna-vgprs*
-                (aref *am3d-gp-usgpr* idx) isel::*grvrdna-ps-user-sgprs*
-                (aref *am3d-gp-ena* idx) isel::*grvrdna-ps-input-ena*
-                (aref *am3d-gp-nv* idx) *am3d-fp-nv*
-                (aref *am3d-gp-texmask* idx) *am3d-fp-texmask*
-                (aref *am3d-gp-cbmax* idx) *am3d-fp-cbmax*
-                (aref *am3d-gp-flags* idx) (logior (logand isel::*grvrdna-ps-has-kill* 1)
-                                                   (ash (logand isel::*grvrdna-ps-writes-z* 1) 1)
-                                                   (ash (logand isel::*grvrdna-ps-uses-tmu* 1) 2)))
-          (dotimes (s *am3d-fp-nv*)
-            (setf (aref *am3d-gp-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
-          (when (= base-idx #xFFFFFFFF)
-            (setf (aref *am3d-gp-base-ht* bb) idx))
-          (setq *am3d-gp-n* (+ idx 1))
-          (if (= va 0)
-              (progn
-                (when (= ndw 0) (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1)))
-                #xFFFFFFFF)
-              (progn
-                (setq *am3d-progs-compiled* (+ *am3d-progs-compiled* 1)
-                      *am3d-gfx-progs-compiled* (+ *am3d-gfx-progs-compiled* 1))
-                idx)))))))
+               (gen0 *am3d-sh-gen*)
+               (va (if (> ndw 0) (am3d-upload-dynamic-shader ndw) 0)))
+          (declare (type u32 ndw gen0) (type u64 va))
+          ;; Shader BO overflow after reset: fall back to CPU without caching a permanent refusal
+          (when (and (> ndw 0) (= va 0))
+            (return-from am3d-gfx-program #xFFFFFFFF))
+          (when (/= *am3d-sh-gen* gen0)
+            (setq base-idx #xFFFFFFFF bb (am3d-gp-base-bucket h)))
+          (let ((idx *am3d-gp-n*)
+                (ins (am3d-gp-hash-bucket h key2 tdim)))
+            (declare (type u32 idx ins))
+            (loop while (/= (aref *am3d-gp-ht* ins) #xFFFFFFFF)
+                  do (setq ins (logand (+ ins 1) ht-mask)))
+            (setf (aref *am3d-gp-ht* ins) idx
+                  (aref *am3d-gp-hash* idx) h
+                  (aref *am3d-gp-key2* idx) key2
+                  (aref *am3d-gp-tdim* idx) tdim
+                  (aref *am3d-gp-va* idx) va
+                  (aref *am3d-gp-vgprs* idx) isel::*grvrdna-vgprs*
+                  (aref *am3d-gp-usgpr* idx) isel::*grvrdna-ps-user-sgprs*
+                  (aref *am3d-gp-ena* idx) isel::*grvrdna-ps-input-ena*
+                  (aref *am3d-gp-nv* idx) *am3d-fp-nv*
+                  (aref *am3d-gp-texmask* idx) *am3d-fp-texmask*
+                  (aref *am3d-gp-cbmax* idx) *am3d-fp-cbmax*
+                  (aref *am3d-gp-flags* idx) (logior (logand isel::*grvrdna-ps-has-kill* 1)
+                                                     (ash (logand isel::*grvrdna-ps-writes-z* 1) 1)
+                                                     (ash (logand isel::*grvrdna-ps-uses-tmu* 1) 2)))
+            (dotimes (s *am3d-fp-nv*)
+              (setf (aref *am3d-gp-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
+            (when (= base-idx #xFFFFFFFF)
+              (setf (aref *am3d-gp-base-ht* bb) idx))
+            (setq *am3d-gp-n* (+ idx 1))
+            (if (= va 0)
+                (progn
+                  (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1))
+                  #xFFFFFFFF)
+                (progn
+                  (setq *am3d-progs-compiled* (+ *am3d-progs-compiled* 1)
+                        *am3d-gfx-progs-compiled* (+ *am3d-gfx-progs-compiled* 1))
+                  idx))))))))
 
 ;;; ---- GPU Vertex Program compiler, cache & compute dispatch (solver-placed :shade-vp) -------------
 
@@ -6102,8 +6142,9 @@
 
 (defun am3d-compile-vp (nv inmask)
   "splice snapshotted VP into a wave32 RDNA compute kernel reading NIN packed active attributes
-   (binding 2, param 3), bank-0 constants (binding 3, param 2), and branch bits (param 1), writing
-   POS0 + NV active FP varyings (*AM3D-VTX-ATTR-VAR*[0..NV-1]) to binding 0 (param 4) -> dwords, or 0"
+   (binding 2, param 3), bank-0 constants (binding 3, param 2), pass-normalised clip transform
+   (ax, ay, bx, by at binding 3, param 5), and branch bits (param 1), writing POS0 + NV active FP
+   varyings (*AM3D-VTX-ATTR-VAR*[0..NV-1]) to binding 0 (param 4) -> dwords, or 0"
   (declare (type u32 nv inmask))
   (let ((nin 0))
     (declare (type u32 nin))
@@ -6118,12 +6159,13 @@
            (cb-byte (isel::grv "param" :imm 2))
            (vin-byte (isel::grv "param" :imm 3))
            (vout-byte (isel::grv "param" :imm 4))
+           (xf-byte (isel::grv "param" :imm 5))
            (tid (isel::grv "add" (isel::grv "shl" (isel::grv "group-id" :imm 0) (am3d-c 5))
                            (isel::grv "local-id" :imm 0)))
            (inb (isel::grv "ult" tid nverts))
            (r-inb (isel::grv-region-open))
            (ns0 s0))
-      (declare (type u32 s0 s2 s3 nverts branch cb-byte vin-byte vout-byte tid inb r-inb ns0))
+      (declare (type u32 s0 s2 s3 nverts branch cb-byte vin-byte vout-byte xf-byte tid inb r-inb ns0))
       (setq *am3d-sp-cb-byte* cb-byte *am3d-sp-s2* s2 *am3d-sp-s3* s3
             *am3d-sp-param0* branch *am3d-sp-tmu-mode* 0 *am3d-sp-nsmp* 0 *am3d-sp-killed* 0)
       (dotimes (i 64) (setf (aref *am3d-sp-in* i) (am3d-c 0)))
@@ -6149,14 +6191,24 @@
       ;; Replay snapshotted VP graph
       (am3d-splice-region 0 0 *am3d-fp-n*)
       (setq *am3d-sp-param0* isel::+grv-none+)
-      ;; Store POS0 + NV active varyings interleaved to binding 0 (matches rdna-build-gfx-vs layout)
+      ;; Apply pass-normalised clip transform (ax, ay, bx, by) to POS0.xy and store POS0 + NV active varyings
       (let* ((ostride (* 16 (+ 1 nv)))
-             (obase (isel::grv "add" vout-byte (isel::grv "mul" tid (am3d-c ostride)))))
-        (declare (type u32 ostride obase))
-        (dotimes (c 4)
-          (let ((off (if (= c 0) obase (isel::grv "add" obase (am3d-c (* 4 c))))))
-            (declare (type u32 off))
-            (setq ns0 (am3d-st 0 ns0 off (aref *am3d-sp-out* c)))))
+             (obase (isel::grv "add" vout-byte (isel::grv "mul" tid (am3d-c ostride))))
+             (px (aref *am3d-sp-out* 0))
+             (py (aref *am3d-sp-out* 1))
+             (pz (aref *am3d-sp-out* 2))
+             (pw (aref *am3d-sp-out* 3))
+             (ax (am3d-ld 3 s3 xf-byte))
+             (ay (am3d-ld 3 s3 (isel::grv "add" xf-byte (am3d-c 4))))
+             (bx (am3d-ld 3 s3 (isel::grv "add" xf-byte (am3d-c 8))))
+             (by (am3d-ld 3 s3 (isel::grv "add" xf-byte (am3d-c 12))))
+             (nx (isel::grv "fadd" (isel::grv "fmul" px ax) (isel::grv "fmul" pw bx)))
+             (ny (isel::grv "fadd" (isel::grv "fmul" py ay) (isel::grv "fmul" pw by))))
+        (declare (type u32 ostride obase px py pz pw ax ay bx by nx ny))
+        (setq ns0 (am3d-st 0 ns0 obase nx))
+        (setq ns0 (am3d-st 0 ns0 (isel::grv "add" obase (am3d-c 4)) ny))
+        (setq ns0 (am3d-st 0 ns0 (isel::grv "add" obase (am3d-c 8)) pz))
+        (setq ns0 (am3d-st 0 ns0 (isel::grv "add" obase (am3d-c 12)) pw))
         (dotimes (s nv)
           (let ((v (aref *am3d-vtx-attr-var* s))
                 (sb (* 16 (+ 1 s))))
@@ -6206,34 +6258,41 @@
           (when (and (= (aref *am3d-vp-hash* i) h) (= (aref *am3d-vp-outsig* i) outsig))
             (return-from am3d-vp-program (if (= (aref *am3d-vp-va* i) 0) #xFFFFFFFF i)))
           (setq b (logand (+ b 1) ht-mask))))
-      (when (>= *am3d-vp-n* +am3d-vp-max+) (return-from am3d-vp-program #xFFFFFFFF))
-      (let ((idx *am3d-vp-n*) (va 0) (vgprs 0) (inmask 0) (nin 0) (cbmax 0))
-        (declare (type u32 idx vgprs inmask nin cbmax) (type u64 va))
+      (when (>= *am3d-vp-n* +am3d-vp-max+)
+        (am3d-reset-shader-pool)
+        (setq b (am3d-vp-hash-bucket h outsig)))
+      (let ((va 0) (ndw 0) (vgprs 0) (inmask 0) (nin 0) (cbmax 0) (gen0 *am3d-sh-gen*))
+        (declare (type u32 ndw vgprs inmask nin cbmax gen0) (type u64 va))
         (when (and (= (present-grv-vp-graph) 1) (= (am3d-snapshot-vp) 1))
           (setq inmask *am3d-vp-cur-inmask* cbmax *am3d-vp-cur-cbmax*)
           (dotimes (a 16) (when (logbitp a inmask) (setq nin (+ nin 1))))
-          (let ((ndw (am3d-compile-vp nv inmask)))
-            (declare (type u32 ndw))
-            (when (> ndw 0)
-              (setq va (am3d-upload-shader ndw) vgprs isel::*grvrdna-vgprs*))))
-        (setf (aref *am3d-vp-ht* b) idx
-              (aref *am3d-vp-hash* idx) h
-              (aref *am3d-vp-outsig* idx) outsig
-              (aref *am3d-vp-va* idx) va
-              (aref *am3d-vp-vgprs* idx) vgprs
-              (aref *am3d-vp-inmask* idx) inmask
-              (aref *am3d-vp-nin* idx) nin
-              (aref *am3d-vp-nv* idx) nv
-              (aref *am3d-vp-cbmax* idx) cbmax
-              *am3d-vp-n* (+ idx 1))
-        (if (= va 0)
-            (progn (setq *am3d-vp-refused* (+ *am3d-vp-refused* 1)) #xFFFFFFFF)
-            (progn (setq *am3d-vp-compiled* (+ *am3d-vp-compiled* 1)) idx))))))
+          (setq ndw (am3d-compile-vp nv inmask))
+          (when (> ndw 0)
+            (setq va (am3d-upload-dynamic-shader ndw) vgprs isel::*grvrdna-vgprs*)
+            ;; Shader BO overflow after reset: fall back to CPU without caching a permanent refusal
+            (when (= va 0) (return-from am3d-vp-program #xFFFFFFFF))))
+        (when (/= *am3d-sh-gen* gen0)
+          (setq b (am3d-vp-hash-bucket h outsig)))
+        (let ((idx *am3d-vp-n*))
+          (declare (type u32 idx))
+          (setf (aref *am3d-vp-ht* b) idx
+                (aref *am3d-vp-hash* idx) h
+                (aref *am3d-vp-outsig* idx) outsig
+                (aref *am3d-vp-va* idx) va
+                (aref *am3d-vp-vgprs* idx) vgprs
+                (aref *am3d-vp-inmask* idx) inmask
+                (aref *am3d-vp-nin* idx) nin
+                (aref *am3d-vp-nv* idx) nv
+                (aref *am3d-vp-cbmax* idx) cbmax
+                *am3d-vp-n* (+ idx 1))
+          (if (= va 0)
+              (progn (setq *am3d-vp-refused* (+ *am3d-vp-refused* 1)) #xFFFFFFFF)
+              (progn (setq *am3d-vp-compiled* (+ *am3d-vp-compiled* 1)) idx)))))))
 
-(defun am3d-gfx-dispatch-cs (sh-va vgprs gx gy b0 b1 b2 b3 p0 p1 p2 p3 p4)
+(defun am3d-gfx-dispatch-cs (sh-va vgprs gx gy b0 b1 b2 b3 p0 p1 p2 p3 p4 &optional (p5 0))
   "emit one inline 2D wave32 compute dispatch + CS_PARTIAL_FLUSH + GL2/VTX acquire inside the
    active GFX async ring IB without perturbing GFX gpustate-shadow slots"
-  (declare (type u64 sh-va b0 b1 b2 b3) (type u32 vgprs gx gy p0 p1 p2 p3 p4))
+  (declare (type u64 sh-va b0 b1 b2 b3) (type u32 vgprs gx gy p0 p1 p2 p3 p4 p5))
   (let* ((g *am*)
          (ib *am3d-ib*)
          (ka-m (aref (amdgpu-bo-map g) *am3d-bo-ka*))
@@ -6257,7 +6316,7 @@
     (host-amdgpu-map-write32 ka-m (+ ka-off 72) p2)
     (host-amdgpu-map-write32 ka-m (+ ka-off 76) p3)
     (host-amdgpu-map-write32 ka-m (+ ka-off 80) p4)
-    (host-amdgpu-map-write32 ka-m (+ ka-off 84) 0)
+    (host-amdgpu-map-write32 ka-m (+ ka-off 84) p5)
     (host-amdgpu-map-write32 ka-m (+ ka-off 88) 0)
     (host-amdgpu-map-write32 ka-m (+ ka-off 92) 0)
     (setq *am3d-ka-pos* (+ *am3d-ka-pos* +am3d-ka-stride+))
@@ -6286,10 +6345,10 @@
     (setq *am3d-dispatches* (+ *am3d-dispatches* 1)))
   nil)
 
-(defun am3d-gfx-dispatch-vp (sh-va vgprs gx b0 b2 b3 p0 p1 p2 p3 p4)
+(defun am3d-gfx-dispatch-vp (sh-va vgprs gx b0 b2 b3 p0 p1 p2 p3 p4 p5)
   "emit one inline wave32 compute VP dispatch inside the active GFX async ring IB"
-  (declare (type u64 sh-va b0 b2 b3) (type u32 vgprs gx p0 p1 p2 p3 p4))
-  (am3d-gfx-dispatch-cs sh-va vgprs gx 1 b0 0 b2 b3 p0 p1 p2 p3 p4))
+  (declare (type u64 sh-va b0 b2 b3) (type u32 vgprs gx p0 p1 p2 p3 p4 p5))
+  (am3d-gfx-dispatch-cs sh-va vgprs gx 1 b0 0 b2 b3 p0 p1 p2 p3 p4 p5))
 
 (defun am3d-gfx-draw (gfx nmrt zon son zslot)
   "execute assembled primitives (triangles, points, lines) directly on RDNA GFX10.3 / GFX11 hardware 3D
@@ -6375,6 +6434,30 @@
                                      (= top (gfx-code topology line-strip))
                                      (= top (gfx-code topology line-loop))) 2)
                                 (t 0)))
+              ;; Compile/lookup VP before sw-vp-prepare-draw so refused VPs skip index numbering
+              (let ((sh-gen *am3d-sh-gen*))
+                (declare (type u32 sh-gen))
+                (setq vp-prog (am3d-vp-program nv))
+                (when (= vp-prog #xFFFFFFFF) (return-from am3d-gfx-draw-core 0))
+                ;; If VP upload reclaimed the dynamic shader pool, re-upload PS into the fresh pool too
+                (when (/= *am3d-sh-gen* sh-gen)
+                  (let ((sh-gen2 *am3d-sh-gen*))
+                    (declare (type u32 sh-gen2))
+                    (setq prog (am3d-gfx-program gfx (max 1 nmrt) exp32-mask amode-packed atest acmp))
+                    (when (or (= prog #xFFFFFFFF) (/= *am3d-sh-gen* sh-gen2))
+                      (return-from am3d-gfx-draw-core 0))
+                    (setq nv (aref *am3d-gp-nv* prog)
+                          tmask (aref *am3d-gp-texmask* prog)
+                          cbmax (aref *am3d-gp-cbmax* prog)
+                          usgpr (aref *am3d-gp-usgpr* prog)
+                          pflags (aref *am3d-gp-flags* prog)
+                          uses-tmu (logand (ash pflags -2) 1)
+                          flat-m (wrap 32 (logand (aref *am3d-gp-key2* prog) #x7FFF)))
+                    (dotimes (s nv)
+                      (let ((attr (aref *am3d-gp-attr* (+ (* 16 prog) s))))
+                        (declare (type u32 attr))
+                        (setf (aref *am3d-vtx-attr-var* s) (present-grv-fp-input attr 0)
+                              (aref *am3d-vtx-attr-var* (+ 16 s)) (present-grv-fp-input attr 1)))))))
               (let ((ds-before *sw-vp-dedup-saved*))
                 (declare (type u32 ds-before))
                 (when (= (sw-vp-prepare-draw gfx top vp-count) 0)
@@ -6383,8 +6466,6 @@
               (setq nidx *sw-vp-nidx*
                     nverts *sw-vp-nverts*)
               (when (= nverts 0) (return-from am3d-gfx-draw-core 1))
-              (setq vp-prog (am3d-vp-program nv))
-              (when (= vp-prog #xFFFFFFFF) (return-from am3d-gfx-draw-core 0))
               (setq vp-inmask (aref *am3d-vp-inmask* vp-prog)
                     vp-nin (aref *am3d-vp-nin* vp-prog)
                     vp-cbmax (aref *am3d-vp-cbmax* vp-prog)))
@@ -6458,8 +6539,8 @@
                  (tex-va-base (aref (amdgpu-bo-va g) *am3d-bo-tex*))
                  (slot-up-base (* *am3d-ring-cur* *am3d-ring-up-slot*))
                  (cur (am3d-align *am3d-up-pos* 64))
-                 (tex-at 0) (cb-at 0) (vp-cb-at 0) (vin-at 0) (idx-at 0) (vtx-at 0))
-            (declare (type u32 up-m slot-up-base cur tex-at cb-at vp-cb-at vin-at idx-at vtx-at)
+                 (tex-at 0) (cb-at 0) (vp-cb-at 0) (vp-xf-at 0) (vin-at 0) (idx-at 0) (vtx-at 0))
+            (declare (type u32 up-m slot-up-base cur tex-at cb-at vp-cb-at vp-xf-at vin-at idx-at vtx-at)
                      (type u64 up-va-base tex-va-base))
             ;; Texture descriptors (deduplicated within current IB; 16x64B TMU T#/S# or 16x32B software)
             (when (/= tmask 0)
@@ -6630,6 +6711,26 @@
                                       (aref *am3d-vp-last-cb-words* j) wv)))
                             (host-amdgpu-map-put-span up-m vp-cb-at *am3d-vtx-buf* 0 vp-cbmax)
                             (setq *am3d-vp-last-cb-at* vp-cb-at *am3d-vp-last-cb-len* vp-cbmax)))))
+                  ;; VP pass-normalised clip transform (ax, ay, bx, by; deduplicated within current IB)
+                  (let ((w0 (f32-bits *sw-vp-ax*)) (w1 (f32-bits *sw-vp-ay*))
+                        (w2 (f32-bits *sw-vp-bx*)) (w3 (f32-bits *sw-vp-by*)))
+                    (declare (type u32 w0 w1 w2 w3))
+                    (if (and (/= *am3d-vp-last-xf-at* #xFFFFFFFF)
+                             (= w0 (aref *am3d-vp-last-xf-words* 0)) (= w1 (aref *am3d-vp-last-xf-words* 1))
+                             (= w2 (aref *am3d-vp-last-xf-words* 2)) (= w3 (aref *am3d-vp-last-xf-words* 3)))
+                        (setq vp-xf-at *am3d-vp-last-xf-at*
+                              *am3d-gs-up-bytes-saved* (+ *am3d-gs-up-bytes-saved* 16))
+                        (progn
+                          (setq cur (am3d-align cur 16)
+                                vp-xf-at (+ slot-up-base cur)
+                                cur (+ cur 16))
+                          (host-amdgpu-map-write32 up-m (+ vp-xf-at 0) w0)
+                          (host-amdgpu-map-write32 up-m (+ vp-xf-at 4) w1)
+                          (host-amdgpu-map-write32 up-m (+ vp-xf-at 8) w2)
+                          (host-amdgpu-map-write32 up-m (+ vp-xf-at 12) w3)
+                          (setf (aref *am3d-vp-last-xf-words* 0) w0 (aref *am3d-vp-last-xf-words* 1) w1
+                                (aref *am3d-vp-last-xf-words* 2) w2 (aref *am3d-vp-last-xf-words* 3) w3)
+                          (setq *am3d-vp-last-xf-at* vp-xf-at))))
                   ;; Pack only active vertex input attributes (VP-NIN vec4s per unique vertex)
                   (when (> vp-nin 0)
                     (setq cur (am3d-align cur 16)
@@ -6707,7 +6808,7 @@
                   (am3d-gfx-dispatch-vp (aref *am3d-vp-va* vp-prog) (aref *am3d-vp-vgprs* vp-prog)
                                         (ash (+ nverts 31) -5)
                                         up-va-base up-va-base up-va-base
-                                        nverts (present-grv-vp-param) vp-cb-at vin-at vtx-at))
+                                        nverts (present-grv-vp-param) vp-cb-at vin-at vtx-at vp-xf-at))
                 (progn
                   ;; Pack interleaved CPU-assembled vertices (pos0 + nv varyings per vertex) in bulk
                   (setq cur (am3d-align cur 16)

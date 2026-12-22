@@ -90,10 +90,12 @@
           *ps3sw-vp-start* (ldb (byte 16 0) (gs program (gfx-code shade-stage vertex) identity))
           *ps3sw-fp* (wrap 32 (gs program (gfx-code shade-stage fragment) identity)))
     (when (= *ps3sw-fp* 0) (return-from present:present-sw-program-begin 0))
-    ;; o1..o15 as varyings 0..14; the colours (o1..o4) flat with flat shading
+    ;; o1..o15 as varyings 0..14; the colours (o1..o4) flat with flat shading; RSX clips x/y to the
+    ;; viewport clip rectangle (folded into scissor 0), not [-w, w], matching present/vkgfx.lisp
     (setq present:*sw-varying-mask* #x7FFF
           present:*sw-fs-kills* 1
-          present:*sw-fs-writes-depth* (if (logtest *ps3sw-control* #x0E) 1 0))
+          present:*sw-fs-writes-depth* (if (logtest *ps3sw-control* #x0E) 1 0)
+          present:*sw-vp-pass-clip* 1)
     (let ((flat (= (gs raster shade-model) (gfx-code shade-model flat))))
       (dotimes (k 16)
         (setf (aref present:*sw-varying-interp* k)

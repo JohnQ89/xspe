@@ -131,11 +131,12 @@
 (defmacro sw-fs-out (w tg c) `(aref *sw-fso* (+ (* 16 ,w) (* 4 ,tg) ,c)))
 (defmacro sw-fs-set-depth (w z) `(setf (aref *sw-fsd* ,w) ,z (aref *sw-fsdw* ,w) 1))
 
-(declaim (type u32 *sw-varying-mask*) (type u1 *sw-fs-kills* *sw-fs-writes-depth*)
+(declaim (type u32 *sw-varying-mask*) (type u1 *sw-fs-kills* *sw-fs-writes-depth* *sw-vp-pass-clip*)
          (type (simple-array u8 (16)) *sw-varying-interp*))
 (defparameter *sw-varying-mask* 0)
 (defparameter *sw-fs-kills* 1)
 (defparameter *sw-fs-writes-depth* 1)
+(defparameter *sw-vp-pass-clip* 0) ; 1 when x/y clip against the pass rather than viewport (RSX)
 (defvar *sw-varying-interp* (make-array 16 :element-type 'u8 :initial-element 0))
 
 ;;; ---- the hooks: a machine's pair defines them again --------------------------------------------------
