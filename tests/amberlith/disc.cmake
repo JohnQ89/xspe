@@ -15,8 +15,12 @@
 # CARDS=1 the run has the binary's memory cards (--cards), made blank under OUT/fs (the PS1's
 # ps1/card1.mcd, the PS2's ps2/mcard0.bin), which each run starts empty: a case that writes a card
 # writes the test's own, never a person's.
+# PAD, when given, is a pad script's lines joined by commas (the DS's start screen waits for a button). On the DS
+# the report's lines are on no$gba's debug port (the "nds: debug: " lines); with SAVE, a file under OUT/fs, the run
+# keeps its saves (--saves) and the report is in that one: the GBA's, in its SRAM after a head of 16 bytes.
 # cmake -DKIT=... -DIMAGE=... "-DFILES=name=sha256;..." -DEXPECTED=... -DOUT=... -DFRAMES=N
-#       -DTIMEOUT=S [-DINSNS=N] [-DSUMMARY=1] [-DTTY=1] [-DMODE=words] [-DPIECES=1] [-DCARDS=1] -P disc.cmake
+#       -DTIMEOUT=S [-DINSNS=N] [-DSUMMARY=1] [-DTTY=1] [-DMODE=words] [-DPIECES=1] [-DCARDS=1]
+#       [-DPAD=lines] [-DSAVE=file] -P disc.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../goldcmp.cmake)
 get_filename_component(dir "${IMAGE}" DIRECTORY)
@@ -53,7 +57,17 @@ set(cards)
 if(CARDS)
     set(cards --cards)
 endif()
-execute_process(COMMAND ${KIT} --no-gpu --deterministic --input-dev none ${bound} --fs-root ${OUT}/fs ${tty_args} ${cards} "${IMAGE}"
+set(more_args)
+if(PAD)
+    string(REPLACE "," "\n" pad "${PAD}")
+    file(WRITE ${OUT}/pad "${pad}\n")
+    list(APPEND more_args --pad-script ${OUT}/pad)
+endif()
+if(SAVE)
+    list(APPEND more_args --saves)
+endif()
+execute_process(COMMAND ${KIT} --no-gpu --deterministic --input-dev none ${bound} --fs-root ${OUT}/fs ${tty_args}
+        ${cards} ${more_args} "${IMAGE}"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT ${TIMEOUT})
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(NOT rc EQUAL 0)
@@ -69,6 +83,14 @@ if(EXISTS ${tty})
     file(READ ${tty} more)
     string(APPEND text "\n${more}")
 endif()
+if(SAVE)
+    if(NOT EXISTS ${OUT}/fs/${SAVE})
+        message(FATAL_ERROR "the run left no ${OUT}/fs/${SAVE}; see ${OUT}/log.txt")
+    endif()
+    file(READ ${OUT}/fs/${SAVE} more OFFSET 16)
+    string(APPEND text "\n${more}")
+endif()
+string(REGEX REPLACE "(^|\n)nds: debug: " "\\1" text "${text}")
 # The program's lines: on the PS2 each after the "tty: " the binary puts before the serial port's lines,
 # sent in pieces of 254 bytes and a shorter last one (Amberlith's ps2/platform_ps2.c), so a piece of 254
 # joins the next. A semicolon and the square brackets are kept apart from CMake's lists while the lines

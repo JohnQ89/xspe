@@ -326,6 +326,11 @@ boots it headless and deterministic, and compares Amberlith's report with its fi
   cases reported by then are compared; its golden file names the last.
   `amberlith_ps3_disc_full` runs it to its summary (`-DXSPE_TEST_AMBERLITH_PS3_FULL=ON`), with
   the mode file `quick` under `--fs-root` (`dev_hdd0/game/AMBR00001/USRDIR/mode`).
+* `amberlith_nds_card` (nds, `hle` and `mle`; `XSPE_TEST_AMBERLITH_NDS`, the release's `amberlith-1.30.0.nds`):
+  the run to its summary, begun by a scripted press, its report on no$gba's debug port. Its one failed case wants a
+  card that homebrew can write to (DLDI), which the machine does not have.
+* `amberlith_gba_rom` (gba; `XSPE_TEST_AMBERLITH_GBA`, the release's `amberlith-1.30.0.gba`): the run to its
+  summary, its report in the cartridge's save file.
 
 On the Switch's machines Amberlith is a Switch program, pinned by the same release in that
 file, and its report is a file on the SD card (`tests/amberlith/card.cmake`). The test writes the

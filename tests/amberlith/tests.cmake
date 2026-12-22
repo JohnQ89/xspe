@@ -17,6 +17,11 @@
 #    and every case it reported by then is checked; the golden file says which is the last.
 #    amberlith_ps3_disc_full runs it to its summary in a quick mode file, hours long: registered only with
 #    -DXSPE_TEST_AMBERLITH_PS3_FULL=ON, and configure says when it is not.
+#  - amberlith_nds_card (nds; XSPE_TEST_AMBERLITH_NDS, the release's amberlith-1.30.0.nds): its run to the summary,
+#    begun by a scripted press at its start screen, the report on no$gba's debug port. hle and mle, against one
+#    golden file; lle needs a console's BIOSes and firmware.
+#  - amberlith_gba_rom (gba; XSPE_TEST_AMBERLITH_GBA, the release's amberlith-1.30.0.gba): its run to the summary,
+#    the report in the cartridge's SRAM, kept with --saves in the test's folder.
 # On the Switch's machines the program is no disc but a Switch program, its report a file on the SD card
 # (tests/amberlith/card.cmake), run with the families of XSPE_AMBERLITH_SWITCH_MODE in its mode file;
 # each mode of the build (XSPE_MODE) has its own golden file, <name>_<mode>.out:
@@ -96,6 +101,24 @@ elseif(XSPE_MACHINE STREQUAL "ps3")
         else()
             message(STATUS "amberlith_ps3_disc_full: not registered, XSPE_TEST_AMBERLITH_PS3_FULL is OFF (hours long)")
         endif()
+    endif()
+elseif(XSPE_MACHINE STREQUAL "nds")
+    if(XSPE_SERVICES)
+        xspe_test_input(XSPE_TEST_AMBERLITH_NDS FILEPATH
+            "Amberlith's DS card image, amberlith-1.30.0.nds from ${XSPE_AMBERLITH_RELEASE}" amberlith_nds_card)
+        if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_NDS_GIVEN)
+            amberlith_disc_test(amberlith_nds_card ${XSPE_TEST_AMBERLITH_NDS} "${XSPE_AMBERLITH_NDS}"
+                -DFRAMES=1500 -DTIMEOUT=300 -DSUMMARY=1 "-DPAD=200 press circle,210 release circle")
+            set_tests_properties(amberlith_nds_card PROPERTIES TIMEOUT 400 LABELS amberlith)
+        endif()
+    endif()
+elseif(XSPE_MACHINE STREQUAL "gba")
+    xspe_test_input(XSPE_TEST_AMBERLITH_GBA FILEPATH
+        "Amberlith's GBA ROM, amberlith-1.30.0.gba from ${XSPE_AMBERLITH_RELEASE}" amberlith_gba_rom)
+    if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_GBA_GIVEN)
+        amberlith_disc_test(amberlith_gba_rom ${XSPE_TEST_AMBERLITH_GBA} "${XSPE_AMBERLITH_GBA}"
+            -DFRAMES=12000 -DTIMEOUT=300 -DSUMMARY=1 -DSAVE=gba/AMBR.sav)
+        set_tests_properties(amberlith_gba_rom PROPERTIES TIMEOUT 400 LABELS amberlith)
     endif()
 elseif(XSPE_MACHINE STREQUAL "nx")
     xspe_test_input(XSPE_TEST_AMBERLITH_NRO FILEPATH
