@@ -231,9 +231,9 @@
 (defrdnasem v_subrev_f32 32
   (rdna-d (fsub :f32 :rne (rdna-s 1) (rdna-s 0))))
 (defrdnasem v_fmac_legacy_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-s 1)) (rdna-s 2))))
+  (rdna-d (if (/= (logior (feq :f32 (rdna-s 0) (fconst :f32 0.0)) (feq :f32 (rdna-s 1) (fconst :f32 0.0))) 0) (fadd :f32 :rne (fconst :f32 0.0) (rdna-d)) (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-d)))))
 (defrdnasem v_mul_legacy_f32 32
-  (rdna-d (fmul :f32 :rne (rdna-s 0) (rdna-s 1))))
+  (rdna-d (if (/= (logior (feq :f32 (rdna-s 0) (fconst :f32 0.0)) (feq :f32 (rdna-s 1) (fconst :f32 0.0))) 0) (fconst :f32 0.0) (fmul :f32 :rne (rdna-s 0) (rdna-s 1)))))
 (defrdnasem v_mul_f32 32
   (rdna-d (fmul :f32 :rne (rdna-s 0) (rdna-s 1))))
 (defrdnasem v_mul_i32_i24 32
@@ -279,11 +279,11 @@
 (defrdnasem v_subrev_co_ci_u32 32
   (rdna-d (wrap 32 (- (wrap 32 (- (rdna-s 1) (rdna-s 0))) (rdna-vcc)))) (rdna-set-vcc (borrow-out 32 (rdna-s 1) (rdna-s 0) (rdna-vcc))))
 (defrdnasem v_fmac_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-s 1)) (rdna-d))))
+  (rdna-d (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-d))))
 (defrdnasem v_fmamk_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-k)) (rdna-s 1))))
+  (rdna-d (ffma :f32 :rne (rdna-s 0) (rdna-k) (rdna-s 1))))
 (defrdnasem v_fmaak_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-s 1)) (rdna-k))))
+  (rdna-d (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-k))))
 (defrdnasem v_add_f16 16
   (rdna-d (fadd :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1)))))
 (defrdnasem v_sub_f16 16
@@ -293,11 +293,11 @@
 (defrdnasem v_mul_f16 16
   (rdna-d (fmul :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1)))))
 (defrdnasem v_fmac_f16 16
-  (rdna-d (fadd :f16 :rne (fmul :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1))) (ldb (byte 16 0) (rdna-d)))))
+  (rdna-d (ffma :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1)) (ldb (byte 16 0) (rdna-d)))))
 (defrdnasem v_fmamk_f16 16
-  (rdna-d (fadd :f16 :rne (fmul :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-k))) (ldb (byte 16 0) (rdna-s 1)))))
+  (rdna-d (ffma :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-k)) (ldb (byte 16 0) (rdna-s 1)))))
 (defrdnasem v_fmaak_f16 16
-  (rdna-d (fadd :f16 :rne (fmul :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1))) (ldb (byte 16 0) (rdna-k)))))
+  (rdna-d (ffma :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1)) (ldb (byte 16 0) (rdna-k)))))
 (defrdnasem v_ldexp_f16 16
   (rdna-d (rdna-ldexp (ldb (byte 16 0) (rdna-s 0)) (sext 16 (ldb (byte 16 0) (rdna-s 1))))))
 (defrdnasem v_mov_b32 32
@@ -315,7 +315,7 @@
 (defrdnasem v_cvt_i32_f32 32
   (rdna-d (wrap 32 (fcvt-to-int :f32 :rtz (rdna-s 0) -2147483648 2147483647))))
 (defrdnasem v_cvt_f16_f32 32
-  (rdna-d (fcvt :f16 :f32 :rtz (rdna-s 0))))
+  (rdna-d (fcvt :f16 :f32 :rne (rdna-s 0))))
 (defrdnasem v_cvt_f32_f16 32
   (rdna-d (fcvt :f32 :f16 :rne (ldb (byte 16 0) (rdna-s 0)))))
 (defrdnasem v_cvt_rpi_i32_f32 32
@@ -749,7 +749,7 @@
 (defrdnasem v_cmpx_tru_f16 16
   (rdna-set-exec 1))
 (defrdnasem v_fma_legacy_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-s 1)) (rdna-s 2))))
+  (rdna-d (if (/= (logior (feq :f32 (rdna-s 0) (fconst :f32 0.0)) (feq :f32 (rdna-s 1) (fconst :f32 0.0))) 0) (fadd :f32 :rne (fconst :f32 0.0) (rdna-s 2)) (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2)))))
 (defrdnasem v_mad_i32_i24 32
   (rdna-d (wrap 32 (+ (wrap 32 (* (sext 32 (sext 24 (ldb (byte 24 0) (rdna-s 0)))) (sext 32 (sext 24 (ldb (byte 24 0) (rdna-s 1)))))) (rdna-s 2)))))
 (defrdnasem v_mad_u32_u24 32
@@ -759,15 +759,15 @@
 (defrdnasem v_bfi_b32 32
   (rdna-d (logior (logand (rdna-s 0) (rdna-s 1)) (logand (wrap 32 (lognot (rdna-s 0))) (rdna-s 2)))))
 (defrdnasem v_fma_f32 32
-  (rdna-d (fadd :f32 :rne (fmul :f32 :rne (rdna-s 0) (rdna-s 1)) (rdna-s 2))))
+  (rdna-d (ffma :f32 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2))))
 (defrdnasem v_fma_f64 64
-  (rdna-d (fadd :f64 :rne (fmul :f64 :rne (rdna-s 0) (rdna-s 1)) (rdna-s 2))))
+  (rdna-d (ffma :f64 :rne (rdna-s 0) (rdna-s 1) (rdna-s 2))))
 (defrdnasem v_alignbit_b32 32
   (rdna-d (logand (ash (logior (ash (rdna-s 0) 32) (rdna-s 1)) (- (ldb (byte 5 0) (rdna-s 2)))) 4294967295)))
 (defrdnasem v_alignbyte_b32 32
   (rdna-d (logand (ash (logior (ash (rdna-s 0) 32) (rdna-s 1)) (- (wrap 32 (* 8 (ldb (byte 2 0) (rdna-s 2)))))) 4294967295)))
 (defrdnasem v_mullit_f32 32
-  (rdna-d (fmul :f32 :rne (rdna-s 0) (rdna-s 1))))
+  (rdna-d (if (/= (logior (feq :f32 (rdna-s 0) (fconst :f32 0.0)) (feq :f32 (rdna-s 1) (fconst :f32 0.0))) 0) (fconst :f32 0.0) (fmul :f32 :rne (rdna-s 0) (rdna-s 1)))))
 (defrdnasem v_add_f64 64
   (rdna-d (fadd :f64 :rne (rdna-s 0) (rdna-s 1))))
 (defrdnasem v_mul_f64 64
@@ -827,7 +827,7 @@
 (defrdnasem v_add_lshl_u32 32
   (rdna-d (wrap 32 (ash (wrap 32 (+ (rdna-s 0) (rdna-s 1))) (ldb (byte 5 0) (rdna-s 2))))))
 (defrdnasem v_fma_f16 16
-  (rdna-d (fadd :f16 :rne (fmul :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1))) (ldb (byte 16 0) (rdna-s 2)))))
+  (rdna-d (ffma :f16 :rne (ldb (byte 16 0) (rdna-s 0)) (ldb (byte 16 0) (rdna-s 1)) (ldb (byte 16 0) (rdna-s 2)))))
 (defrdnasem v_mad_i16 16
   (rdna-d (wrap 16 (+ (wrap 16 (* (sext 16 (ldb (byte 16 0) (rdna-s 0))) (sext 16 (ldb (byte 16 0) (rdna-s 1))))) (ldb (byte 16 0) (rdna-s 2))))))
 (defrdnasem v_ldexp_f32 32

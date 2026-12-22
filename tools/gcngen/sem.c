@@ -60,8 +60,8 @@ static const SemErratum k_sem_errata[] = {
     {"v_fma_f32", "D.f = fma(S0.f, S1.f, S2.f).", "G-22: printed as V_MAD_F32's sum; chapter 12: fused, one rounding"},
     {NULL, NULL, NULL}};
 
-/* the RDNA 2 guide's errata (src/isa/rdna/README.md, "Errata"), each found by tests/isa/rdna/semgpu.lisp on the
-   device */
+/* the RDNA guides' and the Vega guide's errata (src/isa/rdna/README.md, "Errata"): R-4 found by
+   tests/isa/rdna/semgpu.lisp on the device, the others by the guides' own prose */
 static const SemErratum k_sem_errata_rdna[] = {
     {"v_alignbyte_b32", "D.u = ({S0,S1} >> (8*S2.u[1:0])) & 0xffffffff.",
      "R-4: printed 8*S2.u[4:0]; the device shifts by S2's low two bits' bytes (rdna_sem_gpu)"},
@@ -74,6 +74,15 @@ static const SemErratum k_sem_errata_rdna[] = {
     {"v_subbrev_co_u32",
      "D.u = S1.u - S0.u - VCC[threadId]; VCC[threadId] = (S0.u + VCC[threadId] > S1.u ? 1 : 0).",
      "V-2: [VEGAISA] 12.7 prints S1.u + VCC[threadId] > S0.u, reversed from S1 - S0 - VCC"},
+    {"v_mul_legacy_f32", "D.f = (S0.f == 0.0 || S1.f == 0.0) ? 0.0 : S0.f * S1.f.", "R-5: 'DX9 rules, 0.0*x = 0.0'"},
+    {"v_mullit_f32", "D.f = (S0.f == 0.0 || S1.f == 0.0) ? 0.0 : S0.f * S1.f.",
+     "R-5: '0.0 * x = 0.0; Specific INF, NaN, overflow rules', the last not given"},
+    {"v_mac_legacy_f32", "D.f = ((S0.f == 0.0 || S1.f == 0.0) ? 0.0 : S0.f * S1.f) + D.f.",
+     "R-5; R-6: printed + S2.f, a VOP2 has none ('accumulate the result with the destination')"},
+    {"v_mad_legacy_f32", "D.f = ((S0.f == 0.0 || S1.f == 0.0) ? 0.0 : S0.f * S1.f) + S2.f.", "R-5"},
+    {"v_fma_legacy_f32", "D.f = (S0.f == 0.0 || S1.f == 0.0) ? 0.0 + S2.f : fma(S0.f, S1.f, S2.f).", "R-5"},
+    {"v_fmac_legacy_f32", "D.f = (S0.f == 0.0 || S1.f == 0.0) ? 0.0 + D.f : fma(S0.f, S1.f, D.f).", "R-5, R-6"},
+    {"v_madak_f32", "D.f = S0.f * S1.f + K.f.", "V-3: [VEGAISA] prints K without its type"},
     {NULL, NULL, NULL}};
 
 /* the compare family's U: the guide prints D.u = (!isNaN(S0) || !isNaN(S1)), O's negation is meant */
@@ -102,6 +111,8 @@ static int rdna;    /* sem_family("rdna"): the RDNA guide's spelling, the rdna- 
 static int wide;
 /* the description says "with round-toward-zero" */
 static int rtz;
+/* an RDNA V_FMA*: "fused multiply-add" is in the prose, the formula is the unfused one's */
+static int fused;
 /* a sentence after the result that reads D: D is the result's form (SCC = (D.u != 0)) */
 static int dsubst;
 void sem_family(const char* f) { rdna = !strcmp(f, "rdna"); }
@@ -544,7 +555,8 @@ static void lisp(Node* n, int want) {
         return;
     case '{':
         if (rdna) { /* RDNA's {S0, S1}: 64-bit concat, or {S1[15:0], S0[15:0]} 32-bit pack */
-            int sh = (n->b->kind == 'o' && n->b->hi >= 0) ? (n->b->hi - n->b->lo + 1) : 32;
+            int half = n->b->kind == 'f' && !strcmp(n->b->op, "flt32_to_flt16");
+            int sh = half ? 16 : (n->b->kind == 'o' && n->b->hi >= 0) ? (n->b->hi - n->b->lo + 1) : 32;
             put("(logior (ash "), lisp(n->a, T_U), put(" %d) ", sh), lisp(n->b, T_U), put(")");
         } else if (n->a->kind == 'o' && n->a->hi < 0)
             fail("a pair {S0,S1} of whole operands: 64 bits (hand-written)");
@@ -636,7 +648,7 @@ static void lisp(Node* n, int want) {
             put("(ffma %s :rne ", flt_fmt(ft)), lisp(n->a, ft), put(" "), lisp(n->b, ft), put(" "), lisp(n->c, ft), put(")");
         else if (!strcmp(f, "flt32_to_flt16"))
             /* toward zero where the description says so (v_cvt_pkrtz_f16_f32), else by the mode: to nearest */
-            put("(fcvt :f16 :f32 %s ", rdna || rtz ? ":rtz" : ":rne"), lisp(n->a, T_F), put(")");
+            put("(fcvt :f16 :f32 %s ", rtz ? ":rtz" : ":rne"), lisp(n->a, T_F), put(")");
         else if (!strcmp(f, "flt16_to_flt32")) {
             if (rdna && n->a->type == T_H)
                 put("(fcvt :f32 :f16 :rne "), lisp(n->a, T_H), put(")");
@@ -693,7 +705,9 @@ static void lisp(Node* n, int want) {
                 lisp_int2("(ash %s (- %s))", n->a, n->b, 0);
         } else if (is_float_t(t)) {
             const char* ff = flt_fmt(t);
-            if (!strcmp(op, "+")) put("(fadd %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
+            if (fused && !strcmp(op, "+") && n->a->kind == 'b' && !strcmp(n->a->op, "*"))
+                put("(ffma %s :rne ", ff), lisp(n->a->a, t), put(" "), lisp(n->a->b, t), put(" "), lisp(n->b, t), put(")");
+            else if (!strcmp(op, "+")) put("(fadd %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
             else if (!strcmp(op, "-")) put("(fsub %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
             else if (!strcmp(op, "*")) put("(fmul %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
             else if (!strcmp(op, "/")) put("(fdiv %s :rne ", ff), lisp(n->a, t), put(" "), lisp(n->b, t), put(")");
@@ -780,7 +794,8 @@ int sem_read(FILE* o, const char* name, const char* fmt, const char* desc_in) {
     while (*d == ' ' || *d == '=') ++d;
     snprintf(desc, sizeof desc, "%s", d);
     wide = ends_with(name, "_b64") || (rdna && (ends_with(name, "_u64") || ends_with(name, "_i64")));
-    rtz = strstr(desc, "round-toward-zero") != NULL;
+    rtz = strstr(desc, "round-toward-zero") != NULL || strstr(name, "rtz") != NULL;
+    fused = rdna && !strncmp(name, "v_fma", 5);
     dsubst = 0;
     /* what the guide adds after a description: a page footer, prose */
     if ((p = strstr(desc, "Vector ALU instructions"))) *p = 0;

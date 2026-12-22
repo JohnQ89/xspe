@@ -66,6 +66,14 @@ xspe_eval_test(rdna_decode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/dectable.
 xspe_eval_test(rdna_sem ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${rdna_t}/sem.lisp)
 # expanded RDNA 2/3/4 ALU semantics (f64, f16, carry/borrow, bitops, packed, dot, dual) on concrete spec vectors
 xspe_eval_test(rdna_sem_ext ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/semext.lisp)
+# the lane semantics of RDNA 1, RDNA 2 and Vega against the guide's worked examples, a second reading of the opcodes
+# GCN has too (tests/isa/gcn), and values worked out by hand
+foreach(m GFX1013 GFX1030 GFX90C)
+    string(TOLOWER ${m} n)
+    xspe_eval_test(rdna_bodies_${n} ${XSPE_CORE} ${XSPE_RDNA_${m}} ${PROJECT_SOURCE_DIR}/src/isa/gcn/package.lisp
+        ${PROJECT_SOURCE_DIR}/tests/isa/gcn/vectors.lisp ${PROJECT_SOURCE_DIR}/tests/isa/gcn/examples.lisp
+        ${rdna_t}/bodies.lisp)
+endforeach()
 # RDNA 2 wave32 executor (rdnaexec.lisp): deckrun, amframe fill/copy, EXEC-mask control flow, i64/f64, atomics
 xspe_eval_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/exec.lisp)
 xspe_lower_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/execlow.lisp)

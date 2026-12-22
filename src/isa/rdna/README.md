@@ -313,7 +313,18 @@ a device loads one (LLVM sets the XNACK flag with their machine).
 | R-2 | 12.11.1 (both guides) | VINTRP's VOP3 opcode is "VOP2 opcode + 0x270" | + 200h: v_interp_p1_f32_e64 is 200h, v_interp_mov_f32_e64 202h | llvm-mc [LLVMMC-AMDGPU]; 270h-272h are no instruction's in Table 83; [AMDMRISA] gives 200h-202h |
 | R-3 | Table 94 (DS; RDNA 1's Table 91) | GDS [16], OP [24:17] | GDS [17], OP [25:18], as GCN's DS | `rdna_llvm`: every DS opcode disassembled as another; `ds_add_u32 v1, v2 gds` is D8020000h; [AMDMRISA]'s ENC_DS has GDS at 17 and OP at 18 |
 | R-4 | 12.12, V_ALIGNBYTE_B32 | `D.u = ({S0,S1} >> (8*S2.u[4:0])) & 0xffffffff` | `8*S2.u[1:0]`: the byte position is S2's low two bits | `rdna_sem_gpu` (S2 6 shifts by 16 bits on the device); `tools/gcngen/sem.c`'s `k_sem_errata_rdna` |
+| R-5 | V_MUL_LEGACY_F32, V_MULLIT_F32, V_MAC_LEGACY_F32, V_MAD_LEGACY_F32, V_FMA_LEGACY_F32, V_FMAC_LEGACY_F32 (also [VEGAISA]) | the plain formula, then "DX9 rules, 0.0 * x = 0.0" | the zero rule in the formula; V_MULLIT's "Specific INF, NaN, overflow rules" are not given | the guides' prose |
+| R-6 | V_MAC_LEGACY_F32 (RDNA 1), V_FMAC_LEGACY_F32 (RDNA 2) | `... + S2.f32` | `+ D.f32`: a VOP2 has no S2 | the prose: "accumulate the result with the destination" |
+| V-3 | [VEGAISA] V_MADAK_F32 | `S0.f * S1.f + K` | `+ K.f` | "K is a 32-bit literal constant" |
 | G-14 | 12.12, V_BFE_I32 | the field not sign-extended (as GCN's guide) | sign-extended; a field past bit 31 (offset + width > 32) is bits 31..offset, sign-extended from bit 31 | LLVM's BFE_I32; the device (`rdna_sem_gpu`: S0 80000001h, offset 24, width 22 gives FFFFFF80h); hand-written in `sem.lisp` |
+
+Every V_FMA*, V_FMAC*, V_FMAMK and V_FMAAK is "fused" in the prose and an unfused sum in the formula; the reader makes
+them one rounding (`tools/gcngen/sem.c`).
+
+V_CVT_F16_F32 rounds by MODE.FP_ROUND ("respects the current rounding mode", under V_CVT_PKRTZ_F16_F32), as every
+binary16 and binary64 operation does. The bodies are static: to nearest even, FP_ROUND's 0. For a shader that asks for
+another rounding they are wrong. The shader translator refuses S_SETREG by name, but it passes over S_ROUND_MODE, and
+nothing reads the FLOAT_MODE a program starts with, so those two go unnoticed today.
 
 ## Tests
 
@@ -328,6 +339,7 @@ a device loads one (LLVM sets the XNACK flag with their machine).
 | `rdna_encode`, `rdna_encode_refuse` | the encoder's instructions (every integer VALU opcode's VOP3 form, one-dword forms, constants, a literal, the kernels' loads, stores and waits), and a value its field cannot hold refused with both named |
 | `rdna_encode_llvm`, `rdna_encode_llvm_gfx1201` | the encoder's bytes through llvm-mc's disassembler for gfx1030 (81 instructions) and gfx1201 (31 instructions): each must read back as its text |
 | `rdna_sem`, `rdna_sem_ext` | the semantics registry and 105 concrete lane execution vectors across the generated and hand-written 16/32/64-bit SALU, VALU and VOPD bodies |
+| `rdna_bodies_gfx1013`, `rdna_bodies_gfx1030`, `rdna_bodies_gfx90c` | the lane semantics of RDNA 1, RDNA 2 and Vega: the 100 worked examples of [RDNA1ISA], the opcodes GCN has too on `tests/isa/gcn/vectors.lisp`, and the fused and legacy multiply-adds on values worked out by hand. The golden names the opcodes that still differ: 11, all hand-written in `sem.lisp` |
 | `rdna_elf`, `rdna_elf_refuse` | the code object writer: a file's header, segments, sections, symbols, descriptor and note read back out of its bytes, the VGPR granules of 1 to 256 VGPRs (as LLVM's assembler writes them); a processor with no machine flag refused with its name |
 | `rdna_elf_llvm` | with an `llvm-readelf` beside the compiler (else SKIP): its reading of the same file, which must name gfx1030, both symbols in both tables and the metadata's values, and warn of nothing |
 | `lower_rdna_elf` | the writer lowered to C (`elflow.lisp`): five kernels' files (two names, five processors, 1 to 15 arguments, 2 to 16384 dwords), each its size and hash, and seven values it refuses with their reason; evaluated, the same file prints the same |
