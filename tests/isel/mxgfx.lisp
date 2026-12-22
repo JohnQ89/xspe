@@ -645,7 +645,14 @@
   (chk "tex-2d-msaa" (and (= (mxgfx-sync-texture +ch+ *g* 3 (logior 5 (ash 5 20))) 1)
                           (= dev.gpu.nvgpu::*mx-tex-refused* ref-before)
                           (= (gfx-ref *g* texture 3 kind) (gfx-code texture-kind d2))
-                          (= (gfx-ref *g* texture 3 samples) 4))))
+                          (= (gfx-ref *g* texture 3 samples) 4)))
+  ;; BORDER_SIZE 0..3 is a border of 1 to 8 texels in the image; 7 takes the sampler's colour
+  (chk "tex-border-texels" (= (gfx-ref *g* texture 3 border) 1))
+  (setf (dev.gpu.nvgpu::mxt :tic-bl tw dev.gpu.nvgpu::border-size)
+        (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::border-size dev.gpu.nvgpu::border-sampler-color))
+  (dotimes (i 8) (gput (+ +tic-pool+ (* 5 32) (* i 4)) (aref tw i)))
+  (chk "tex-border-sampler-colour" (and (= (mxgfx-sync-texture +ch+ *g* 3 (logior 5 (ash 5 20))) 1)
+                                        (= (gfx-ref *g* texture 3 border) 0))))
 
 ;;; ---- 9. Regression tests for #1999: 40-bit VA bounds, reset defaults, pushbuffer header, NaN ----
 

@@ -476,8 +476,8 @@
             (gfx-ref gfx texture u samples) ms
             (gfx-ref gfx texture u srgb) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::s-r-g-b-conversion) 1) 7 0)
             (gfx-ref gfx texture u unnormalized) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::normalized-coords) 0) 1 0)
-            (gfx-ref gfx texture u border) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::border-size)
-                                                  (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::border-size dev.gpu.nvgpu::border-sampler-color))
+            (gfx-ref gfx texture u border) (if (/= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::border-size)
+                                                   (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::border-size dev.gpu.nvgpu::border-sampler-color))
                                                1 0)
             (gfx-ref gfx texture u swizzle-r) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::x-source))
             (gfx-ref gfx texture u swizzle-g) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::y-source))
