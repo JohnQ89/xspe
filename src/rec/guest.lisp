@@ -557,7 +557,7 @@
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1))
+                                 probe keyed step-pos (link-ctx -1) emit-mem)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -658,7 +658,9 @@
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn)))
                            `(progn
-                              (,native insn nil)
+                              ,(if emit-mem
+                                   `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
+                                   `(,native insn nil))
                               ,@(when dv-exit
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn))))
@@ -700,7 +702,11 @@
                   ;; summary line); a local table counts its runs (lcode-count-run)
                   ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
                   (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
-                           ,(if p-guarded `(,p-guarded at insn t) `(,native insn t)))
+                           ,(if p-guarded
+                                `(,p-guarded at insn t)
+                                (if emit-mem
+                                    `(or (,native insn t) (,emit-mem at i insn (,step-address insn) t))
+                                    `(,native insn t))))
                       (progn
                         ,(if local
                              '(setq mask (logior mask (ash 1 i)))
@@ -889,7 +895,7 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx)
+                                       probe keyed step-pos link-ctx emit-mem)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
@@ -991,7 +997,8 @@
                                  pred-hooks
                                  (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))
                                  probe keyed step-pos
-                                 (if link-ctx `(slot-offset ,state ,link-ctx) -1))
+                                 (if link-ctx `(slot-offset ,state ,link-ctx) -1)
+                                 emit-mem)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

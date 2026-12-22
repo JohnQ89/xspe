@@ -172,6 +172,71 @@
 
 (rec-ppu-step-entry)
 
+(defmacro define-hw-mem-emitter ()
+  "inline native TLB-checked XDR RAM load/store emitter for PS3 LLE (cellhv), following the
+   define-rec-ram-read / define-rec-ram-write pattern in mips.lisp"
+  (when (rec-hw "HW-CPU-BLOCK")
+    (let* ((specs '((lbz    0  8 0 0 0 :d)  (lbzu   0  8 0 0 1 :d)  (lbzx   0  8 0 0 0 :x)  (lbzux  0  8 0 0 1 :x)
+                    (lhz    0 16 0 1 0 :d)  (lhzu   0 16 0 1 1 :d)  (lhzx   0 16 0 1 0 :x)  (lhzux  0 16 0 1 1 :x)
+                    (lha    0 16 1 1 0 :d)  (lhau   0 16 1 1 1 :d)  (lhax   0 16 1 1 0 :x)  (lhaux  0 16 1 1 1 :x)
+                    (lwz    0 32 0 1 0 :d)  (lwzu   0 32 0 1 1 :d)  (lwzx   0 32 0 1 0 :x)  (lwzux  0 32 0 1 1 :x)
+                    (lwa    0 32 1 1 0 :ds) (lwax   0 32 1 1 0 :x)  (lwaux  0 32 1 1 1 :x)
+                    (ld     0 64 0 1 0 :ds) (ldu    0 64 0 1 1 :ds) (ldx    0 64 0 1 0 :x)  (ldux   0 64 0 1 1 :x)
+                    (lhbrx  0 16 0 0 0 :x)  (lwbrx  0 32 0 0 0 :x)  (ldbrx  0 64 0 0 0 :x)
+                    (stb    1  8 0 0 0 :d)  (stbu   1  8 0 0 1 :d)  (stbx   1  8 0 0 0 :x)  (stbux  1  8 0 0 1 :x)
+                    (sth    1 16 0 1 0 :d)  (sthu   1 16 0 1 1 :d)  (sthx   1 16 0 1 0 :x)  (sthux  1 16 0 1 1 :x)
+                    (stw    1 32 0 1 0 :d)  (stwu   1 32 0 1 1 :d)  (stwx   1 32 0 1 0 :x)  (stwux  1 32 0 1 1 :x)
+                    (std    1 64 0 1 0 :ds) (stdu   1 64 0 1 1 :ds) (stdx   1 64 0 1 0 :x)  (stdux  1 64 0 1 1 :x)
+                    (sthbrx 1 16 0 0 0 :x)  (stwbrx 1 32 0 0 0 :x)  (stdbrx 1 64 0 0 0 :x)))
+           (lines (rec-hw "*HW-CODE-LINES*"))
+           (cases
+             (loop for (name st w sgn swp upd form) in specs
+                   for insn = (find-insn 'ppu (find-symbol (symbol-name name) :isa.ppc))
+                   when insn
+                   collect `(,(insn-index insn)
+                             (setq ok 1 is-store ,st width ,w sign ,sgn swap ,swp upd ,upd
+                                   ra-zero ,(if (= upd 0) 1 0)
+                                   has-rb ,(if (eq form :x) 1 0)
+                                   disp ,(ecase form
+                                           (:d  '(wrap 32 (sext 16 (ldb (byte 16 0) insn))))
+                                           (:ds '(wrap 32 (sext 16 (logand insn #xFFFC))))
+                                           (:x  0)))))))
+      `(progn
+         (defhost host-rec-lines-at ((lines (simple-array u8 (#x100000)))) u64
+           (declare (ignore lines))
+           0)
+         (defun rec-hw-mem (at i insn step-addr emit)
+           (declare (type u64 at step-addr) (type u32 i insn))
+           (if (not (rec-emit-tlb-mem-p))
+               nil
+               (let ((ok 0) (is-store 0) (width 0) (sign 0) (swap 0) (upd 0) (ra-zero 0) (has-rb 0) (disp 0))
+                 (declare (type u8 ok is-store sign swap upd ra-zero has-rb) (type u32 width disp))
+                 (case (ppu-decode insn)
+                   ,@cases
+                   (t nil))
+                 (if (= ok 0)
+                     nil
+                     (let ((rt (ldb (byte 5 21) insn))
+                           (ra (ldb (byte 5 16) insn))
+                           (rb (ldb (byte 5 11) insn)))
+                       (declare (type u8 rt ra rb))
+                       (if emit
+                           (rec-emit-tlb-mem at i insn step-addr is-store width sign swap upd ra-zero ra rb
+                                             has-rb disp rt
+                                             (slot-offset isa.ppc::ppu isa.ppc::msr)
+                                             (slot-offset isa.ppc::ppu isa.ppc::tlb-ea)
+                                             (slot-offset isa.ppc::ppu isa.ppc::tlb-pa)
+                                             #x10000000
+                                             (host-rec-lines-at ,lines))
+                           (progn
+                             (unless (and (= ra-zero 1) (= ra 0)) (rec-count ra))
+                             (when (= has-rb 1) (rec-count rb))
+                             (rec-count rt)
+                             (rec-need-temps 5)
+                             t)))))))))))
+
+(define-hw-mem-emitter)
+
 (defmacro rec-ppu-guest (plans &key (chain t))
   "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3 HLE/MLE blocks linked (CHAIN nil:
    a host whose links are not written yet, A64's), the GameCube's not; PS3 LLE keys blocks on (pc, pa) and
@@ -191,6 +256,7 @@
          :keyed ,(and hw t)
          :step-pos ,(and hw t)
          :link-ctx ,(and hw 'isa.ppc::link-ctx)
+         :emit-mem ,(and hw 'rec-hw-mem)
          ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
          :asm (isa.ppc::ppu-explore-asm-entries)))))
 
@@ -354,6 +420,11 @@
       (let ((n (ash 1 (rec-slot-bits)))
             (chain-ok (not (rec-i386-p))))
         `(progn
+           (defhost host-code-run-wide ((entry u32) (cpu ppu)) u32
+             (rec-reference-run entry cpu))
+           (defhost host-code-run-chain-wide ((entry u32) (cpu ppu) (left u32)) u32
+             (rec-reference-chain entry cpu left))
+
            (declaim (type (simple-array u64 (,n)) *rec-hw-pc* *rec-hw-pa* *rec-hw-key*)
                     (type (simple-array u32 (,n)) *rec-hw-pg-next*)
                     (type (simple-array u32 (65536)) *rec-hw-pg-head*)
@@ -549,7 +620,7 @@
                                            (setq ,(h "*HW-MMIO-WRITTEN*") 0
                                                  *rec-hw-base-i* ,(h "*SLICE-I*"))
                                            (let* ((msr0 (ppu-msr cpu))
-                                                  (ran (host-code-run-chain (aref *rec-entry* slot) cpu budget)))
+                                                  (ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu budget)))
                                              (declare (type u64 msr0) (type u32 ran))
                                              (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
                                                (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
@@ -575,7 +646,7 @@
                                            (setq ,(h "*HW-MMIO-WRITTEN*") 0
                                                  *rec-hw-base-i* ,(h "*SLICE-I*")
                                                  *rec-entered* (+ *rec-entered* 1))
-                                           (let ((ran (host-code-run (aref *rec-entry* slot) cpu)))
+                                           (let ((ran (host-code-run-wide (aref *rec-entry* slot) cpu)))
                                              (declare (type u32 ran))
                                              (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
                                                (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))

@@ -335,6 +335,19 @@
   "whether the build's host layer emits inline bulk memory plans (REC-EMIT-BULK-MEM)"
   (if (host-layer (rec-host-key) :bulk-mem) t nil))
 
+(declaim (notinline rec-emit-tlb-mem-p rec-emit-tlb-mem))
+(defun rec-emit-tlb-mem-p ()
+  "does this host layer implement inline TLB-checked RAM load/store emission (rec-emit-tlb-mem)?"
+  nil)
+
+(defun rec-emit-tlb-mem (at i insn step-addr is-store width sign swap upd ra-zero ra rb has-rb disp rt
+                         msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr)
+  (declare (type u64 at step-addr lines-addr) (type u32 i insn width disp msr-off tlb-ea-off tlb-pa-off ram-lim)
+           (type u8 is-store sign swap upd ra-zero ra rb has-rb rt)
+           (ignore at i insn step-addr is-store width sign swap upd ra-zero ra rb has-rb disp rt
+                   msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
+  nil)
+
 (declaim (notinline rec-link-guard-regs rec-emit-link-guard))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;
