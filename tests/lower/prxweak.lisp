@@ -25,6 +25,7 @@
     (show-word "spinlock retried" (if (prxweak-spinlock-retried-p n) 1 0))
     (show-word "once" (mem-read 32 (+ prog-data #x310)))
     (show-word "once inner" (mem-read 32 (+ prog-data #x36C)))
+    (show-word "once word during init" (mem-read 32 (+ prog-data #x484)))
     (show-word "once seen ok" (mem-read 32 (+ prog-data #x364)))
     (show-word "libc ok" (mem-read 32 (+ prog-data #x314)))
     (show-word "is_stack yes" (mem-read 32 (+ prog-data #x318)))

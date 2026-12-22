@@ -23,8 +23,11 @@
     (flet ((label (name) (intern (format nil "~A-~A" who name) :sys.ps3.lv2))
            (inc () '((lwz 5 #x304 30) (addi 5 5 1) (stw 5 #x304 30)))
            (unlock () `((addi 3 30 #x300) ,@(hcall "sys_spinlock_unlock"))))
-      `(;; all four threads race on slow sys_ppu_thread_once and check the sentinel written at the end
+      `(;; inline guard check (if (word == 0) sys_ppu_thread_once(...)): word stays 0
+        ;; while init runs, so concurrent threads enter sys_ppu_thread_once and wait
+        (lwz 5 #x30C 30) (cmpwi 5 0) (bne ,(label "ONCE-GUARDED"))
         (addi 3 30 #x30C) (addi 4 30 #x350) ,@(hcall "sys_ppu_thread_once")
+        ,(label "ONCE-GUARDED")
         (lwz 5 #x480 30)
         (lis 6 #x5A5A) (ori 6 6 #xCAFE)
         (cmpw 5 6) (bne ,(label "ONCE-SKIP"))
@@ -109,6 +112,8 @@
       (mflr 0) (addi 1 1 -128) (std 0 112 1)
       ;; delay so concurrent callers must wait for completion before returning
       (li 3 3000) ,@(syscall 141)
+      ;; verify guest control word stayed 0 while init was running
+      (lis 5 4) (lwz 6 #x30C 5) (stw 6 #x484 5)
       ;; nested sys_ppu_thread_once inside the outer init routine
       (lis 5 4) (addi 3 5 #x368) (addi 4 5 #x488) ,@(hcall "sys_ppu_thread_once")
       (lis 5 4)
@@ -160,6 +165,7 @@
   (mem-write 32 (+ prog-data #x378) 0)
   (mem-write 32 (+ prog-data #x37C) 0)
   (mem-write 32 (+ prog-data #x480) 0)
+  (mem-write 32 (+ prog-data #x484) #xFF)
   (mem-write 32 (+ prog-data #x488) (prxweak-label inner-once-init-pw))
   (mem-write 32 (+ prog-data #x48C) 0)
   (sched-run cpu max)

@@ -8,6 +8,7 @@ spinlock contended 00000001
 spinlock retried 00000001
 once 00000001
 once inner 00000001
+once word during init 00000000
 once seen ok 00000004
 libc ok 00000004
 is_stack yes 00000001
