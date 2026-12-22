@@ -2,7 +2,8 @@
 # ctil_bulkcache: a bulk plan run (cmake/isplans.cmake -DBULK=...) of a tree serves another tree of the same
 # sources: with one run cache, the second takes the first's run; with none, both ask the search cache for the
 # same names (%INPUT-DIGEST, printed here by each section). A changed file of any section is another run. A
-# file two sections LOAD is loaded once, a RELOAD one again, and each section's output is its own.
+# file two sections LOAD is loaded once, a RELOAD one again, and each section's output is its own. The run of one
+# FORM (-DFORM=... -DOUT=...) serves the next one the same way, in the same tree and in another.
 # cmake -DCTIL=<ctil> -DRUN_CACHE=OFF -DISPLANS=<cmake/isplans.cmake> -DOUT=<dir> -P bulkcache.cmake
 # (RUN_CACHE=OFF: the test keeps its runs in a cache of its own, <dir>/cache, not in the tests')
 cmake_minimum_required(VERSION 3.28)
@@ -84,4 +85,24 @@ if(NOT two_a STREQUAL ran_a OR NOT two_b STREQUAL ran_b)
     message(FATAL_ERROR "the run taken gives\n${two_a}${two_b}and the run gave\n${ran_a}${ran_b}")
 endif()
 bulk(changed KEPT ${cache})
+
+# one form's run: the first is kept, the same tree's next and another tree's are taken
+function(form name how)
+    set(t ${OUT}/${name})
+    execute_process(COMMAND ${CMAKE_COMMAND} "-DCTIL=${CTIL}" "-DINPUT=${t}/src/base.lisp;${t}/src/value.lisp"
+            "-DFORM=(format t \"one ~D~%\" *value*)" -DOUT=${t}/gen/form.lisp ${cache} -P ${ISPLANS}
+        OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
+    file(READ ${t}/gen/form.lisp text)
+    if(NOT rc EQUAL 0 OR NOT out MATCHES "${how}" OR NOT text STREQUAL "${ARGN}")
+        message(FATAL_ERROR "${name}: one form's run (exit ${rc}) gave '${text}' and does not say '${how}':\n${out}")
+    endif()
+    file(GLOB left ${t}/gen/form.lisp.*)
+    if(left)
+        message(FATAL_ERROR "${name}: one form's run left ${left}")
+    endif()
+endfunction()
+form(one "this run is kept in the run cache" "one 7\n")
+form(one "the run cache had this run" "one 7\n")
+form(two "the run cache had this run" "one 7\n")
+form(changed "this run is kept in the run cache" "one 8\n")
 message(STATUS "ctil_bulkcache: PASS")
