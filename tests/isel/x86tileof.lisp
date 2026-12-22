@@ -4,8 +4,9 @@
 ;;;; X86-TILE-OF finds an operation's tile in X86-SCALAR-TILES, then in X86-TILES, through a table per
 ;;;; list (each operation's first tile), made when it meets a list it has no table of: the tile a search
 ;;;; of those lists finds, for every operation, as a copy (EQUAL, not the same object) too; NIL for an
-;;;; operation no tile has; the same table while the list is the same, a new one for a list made again;
-;;;; the first of two tiles with one operation. The flag pairs' samples keep core's *UNDEFINED* as it was.
+;;;; operation no tile has; the same table while the list is the same, a new one for a list made again, and
+;;;; no tile of the old list, from X86-TILE-OF-OP either; the first of two tiles with one operation. The flag
+;;;; pairs' samples keep core's *UNDEFINED* as it was.
 (in-package :isel)
 (defun search-tile (op)
   (or (find op (x86-scalar-tiles) :key (lambda (x) (getf x :op)) :test #'equal)
@@ -31,6 +32,14 @@
     (format t "a list made again with a second tile of one operation: a new table: ~:[no~;yes~], the first tile found: ~:[no~;yes~]~%"
             (progn (x86-tile-of vop) (not (eq old (cdr *x86-tiles-by-op*))))
             (eq (x86-tile-of vop) (search-tile vop)))))
+;; a tile made again in a list made again: asked before or not, each lookup answers from the list that is there now
+(dolist (op '(isa.x86::add.r/m64.r64 (:mem isa.x86::add.r64.r/m64) isa.x86::vpaddd.xmm.xmm.xmm/m128))
+  (let* ((*x86-plan-tiles* nil) (old (search-tile op)) (new (list* :params '(made-again) old)))
+    (x86-tile-of op) (x86-tile-of-op op)
+    (let ((*x86-scalar-tiles* (substitute new old (x86-scalar-tiles) :test #'equal))
+          (*x86-tiles* (substitute new old (x86-tiles) :test #'equal)))
+      (format t "~(~S~) with its tile made again: ~{~:[the one before~;the new one~]~^, ~}~%" op
+              (list (eq (x86-tile-of op) new) (eq (x86-tile-of-op op) new))))))
 ;; a float tile's operands are those its body reads, as its lane tiles read them: a plan made through the lane
 ;; tiles has one operand each, and the emitter finds each of the form's operands by its place among them (an EVEX
 ;; form writes its lanes into its write-only destination one by one, which is no read of it)

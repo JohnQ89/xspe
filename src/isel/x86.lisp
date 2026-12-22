@@ -499,10 +499,10 @@
   (defvar *x86-tiles-by-op* nil "(tiles . table) of X86-TILES by op")
 
   (defun x86-tile-of (op)
-    "the tile named OP: *X86-PLAN-TILES*, single-form X86-TILE, X86-SCALAR-TILES, then X86-TILES (EQUAL)"
+    "the tile named OP: *X86-PLAN-TILES*, its form's X86-TILE while no list is made, X86-SCALAR-TILES, X86-TILES"
     (let ((hit (assoc op *x86-plan-tiles* :test #'equal))) (when hit (return-from x86-tile-of (cdr hit))))
     (let* ((fn (cond ((and (symbolp op) (not (keywordp op))) op) ((and (consp op) (member (car op) '(:mem :smem :xmm :fpflags)) (symbolp (second op))) (second op))))
-           (f (and fn (isa.x86::x86-form-named fn)))
+           (f (and fn (null *x86-tiles*) (isa.x86::x86-form-named fn)))
            (tl (and f (find op (x86-tile f) :key (lambda (ti) (getf ti :op)) :test #'equal))))
       (when tl (push (cons op tl) *x86-plan-tiles*) (return-from x86-tile-of tl)))
     (or (values (gethash op (cdr (setq *x86-scalar-tiles-by-op* (tiles-by-op (x86-scalar-tiles) *x86-scalar-tiles-by-op*)))))
