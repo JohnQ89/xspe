@@ -21,18 +21,26 @@
         (setq *ppc-tile-table* ht)))
     (gethash op *ppc-tile-table*))
 
-  (define-rec-gen-defaults)
+  (define-rec-gen-defaults :tied t)
   (defun copy-units (kind) (if (eq kind :i64) 1 0))
 
   (defparameter *ppc-mem-insns*
     '("LBZ" "LHZ" "LHA" "LWZ" "LWA" "LD"
       "LBZX" "LHZX" "LHAX" "LWZX" "LWAX" "LDX" "LHBRX" "LWBRX" "LDBRX"
       "STB" "STH" "STW" "STD"
-      "STBX" "STHX" "STWX" "STDX" "STHBRX" "STWBRX" "STDBRX")
-    "PPC64 load/store instructions whose ra operand addresses guest memory ([membase + ra ...])")
+      "STBX" "STHX" "STWX" "STDX" "STHBRX" "STWBRX" "STDBRX"
+      "DCBZ")
+    "PPC64 memory instructions whose ra operand addresses guest memory ([membase + ra ...])")
 
-  (defun ppc-mem-insn-p (insn-name)
-    (and (symbolp insn-name) (member (symbol-name insn-name) *ppc-mem-insns* :test #'string=)))
+  (defun ppc-tree-uses-mem-p (x)
+    "t when IR expression X reads or writes guest memory (mem-read / mem-write)"
+    (cond ((atom x) nil)
+          ((member (car x) '(mem-read mem-write)) t)
+          (t (some #'ppc-tree-uses-mem-p (cdr x)))))
+
+  (defun ppc-mem-tile-p (tile insn-name)
+    (or (and (symbolp insn-name) (member (symbol-name insn-name) *ppc-mem-insns* :test #'string=))
+        (ppc-tree-uses-mem-p (getf tile :body))))
 
   (defun ppc-dest-field (insn-name)
     "the destination GPR field keyword (:rt or :ra) of PPU instruction INSN-NAME"
@@ -42,8 +50,24 @@
             ((member "RA" fnames :test #'string=) :ra)
             (t (error "genppc: ~S has neither RT nor RA destination field (~S)" insn-name fnames)))))
 
-  (defun ppc-emit-insn-form (tile rd vals)
-    "build the runtime form(s) emitting PPC64 tile TILE into RD (nil for a store) with operand VALS"
+  (defun ppc-tied-index (tile)
+    "0-based operand index when TILE's destination GPR field also appears in :params (e.g. rlwimi, rldimi), else nil"
+    (let* ((op (getf tile :op))
+           (insn-name (or (getf tile :insn) op))
+           (params (getf tile :params)))
+      (when (and (symbolp op) (not (eq (getf tile :rkind) :effect)))
+        (position (ppc-dest-field insn-name) params :key #'rec-field-key))))
+
+  (defun result-in-operand-p (plan)
+    "does PLAN's form write its result over one of its read operands (rlwimi, rldimi)?"
+    (and (eq (car plan) :op) (let ((tl (tile-of (second plan)))) (and tl (ppc-tied-index tl) t))))
+
+  (defun tied-operand (plan)
+    "operand index written over by PLAN's form (rlwimi, rldimi), else nil"
+    (and (eq (car plan) :op) (let ((tl (tile-of (second plan)))) (and tl (ppc-tied-index tl)))))
+
+  (defun ppc-emit-insn-form (tile rd vals &optional tied-copied-p)
+    "build the runtime form(s) emitting PPC64 tile TILE into RD (nil for a store/effect) with operand VALS"
     (let* ((op (getf tile :op))
            (insn-name (or (getf tile :insn) op))
            (params (getf tile :params))
@@ -82,21 +106,29 @@
                   `((rec-ppc (ppcw xori :rs ,rd :ra ,rd :ui 1)))))))
         ;; base DEFPPU, :clrlwi, and :ra0 memory tiles
         (t
-         (let ((mem-p (ppc-mem-insn-p insn-name))
-               (pre nil)
-               (fields nil))
-           (when rd (setq fields (list (ppc-dest-field insn-name) rd)))
+         (let* ((mem-p (ppc-mem-tile-p tile insn-name))
+                (dest-f (and rd (ppc-dest-field insn-name)))
+                (pre nil)
+                (fields nil))
+           (when rd (setq fields (list dest-f rd)))
            (dolist (fv fixed)
              (let ((fname (symbol-name (car fv))) (val (cdr fv)))
                (if (and mem-p (string= fname "RA") (eql val 0))
                    (setq fields (append fields (list :ra '(rec-reg :membase))))
                    (setq fields (append fields (list (rec-field-key (car fv)) val))))))
            (loop for p in params for v in vals
-                 do (if (and mem-p (string= (symbol-name p) "RA"))
-                        (progn
-                          (push `(rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ,v)) pre)
-                          (setq fields (append fields (list :ra '+ppc-ip0+))))
-                        (setq fields (append fields (list (rec-field-key p) v)))))
+                 for pk = (rec-field-key p)
+                 do (cond
+                      ;; Tied destination operand (rlwimi / rldimi :ra): copy into rd unless rec-dest already did,
+                      ;; and emit the destination field only once so ppcw never ORs two register numbers together.
+                      ((and rd (eq pk dest-f))
+                       (unless tied-copied-p
+                         (push `(when (/= ,rd ,v) (rec-mov ,rd ,v)) pre)))
+                      ((and mem-p (eq pk :ra))
+                       (push `(rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ,v)) pre)
+                       (setq fields (append fields (list :ra '+ppc-ip0+))))
+                      (t
+                       (setq fields (append fields (list pk v))))))
            (if pre
                `(progn ,@(nreverse pre) (rec-ppc (ppcw ,insn-name ,@fields)))
                `(rec-ppc (ppcw ,insn-name ,@fields))))))))
@@ -135,9 +167,15 @@
                        (funcall emit (ppc-emit-insn-form tile nil args))
                        (free-operands args okinds 255)
                        nil)
-                     (let ((r (funcall new-var 'u8)))
-                       (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                       (funcall emit (ppc-emit-insn-form tile r args))
+                     (let* ((tidx (ppc-tied-index tile))
+                            (rwin (if tidx (nth tidx args) 255))
+                            (others (loop for a in args for k in okinds for idx from 0
+                                          when (and (eq k :i64) (not (eql idx tidx))) collect a))
+                            (r (funcall new-var 'u8)))
+                       (funcall emit `(setq ,r (rec-dest ,want ,rwin
+                                                         ,(or (first others) 255)
+                                                         ,(or (second others) 255))))
+                       (funcall emit (ppc-emit-insn-form tile r args (not (null tidx))))
                        (free-operands args okinds r)
                        r)))))
       (cond
