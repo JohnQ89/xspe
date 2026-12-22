@@ -36,6 +36,8 @@ ALLOWED = {
     ('src/isel/guest-mips.lisp', 'mips-writes'): 'the MIPS guest reader (a MIPS host tile reads through '
                                                  'MIPS-BUILD-TILE, which uses TILE-WRITES)',
     ('src/rec/devirt.lisp', 'dv-writes'): 'the recompiler folds a guest instruction (devirtualization)',
+    ('src/rec/aot.lisp', 'aot-lv-reading'): 'the liveness of a guest instruction: what it writes where no trap '
+                                            'condition holds, and what the conditions read',
 }
 
 DEFINERS = ('defun', 'defmacro', 'defmethod', 'defgeneric')
