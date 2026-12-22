@@ -130,7 +130,7 @@ struct ctil_win_rect {
  * in it; SCALE the largest whole scale it takes on the display (0: less than 1, or the display unknown). With the
  * multiplexer the windows are placed so (when no window manager places them); without it, or where the window
  * system honours none (one framebuffer: MS-DOS VBE), one picture stitches the screens so. */
-enum { CTIL_LAYOUT_NATIVE = 0, CTIL_LAYOUT_ROW = 1, CTIL_LAYOUT_COLUMN = 2 };
+enum { CTIL_LAYOUT_NATIVE = 0, CTIL_LAYOUT_ROW = 1, CTIL_LAYOUT_COLUMN = 2, CTIL_LAYOUT_COUNT = 3 };
 struct ctil_win_layout {
 	uint32_t kind, w, h, scale;
 	struct ctil_win_rect at[CTIL_SCREENS];
@@ -299,6 +299,9 @@ void CTIL_N(win_native_size)(uint32_t *w, uint32_t *h);
  * centred across the other axis), the one with the largest whole scale on the display, the native one on a tie;
  * when none takes scale 1, the largest fraction; written to *OUT and kept as the run's (win_layout_now) */
 void CTIL_N(win_layout_pick)(uint32_t dw, uint32_t dh, struct ctil_win_layout *out);
+/* the layout win_layout_pick takes from now on, by its name (native, row, column); NULL: the one that fits best -> 0;
+ * -1: NAME is none of them, and the pick is free */
+int CTIL_N(win_layout_ask)(const char *name);
 /* the layout of KIND (CTIL_LAYOUT_*) to *OUT, kept as the run's: a platform that picks its own (MS-DOS's VBE: the
  * arrangement whose smallest mode it fills most) */
 void CTIL_N(win_layout_set)(uint32_t kind, struct ctil_win_layout *out);

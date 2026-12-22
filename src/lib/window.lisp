@@ -359,3 +359,6 @@
 (define-host-setting "X11_ERRORS" "1"
   "say each error the X server sends, with its request and sequence (default: none said)"
   :when (:any :window-x11-raw :window-x11-raw-iouring))
+(define-host-setting "SCREENS" "LAYOUT"
+  "the two screens' layout: native, row (side by side) or column (default: the one that fits the display best)"
+  :when (:machine :nds :ctr))

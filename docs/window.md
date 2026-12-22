@@ -271,6 +271,7 @@ bounds, Win32's work area, X11's primary RandR CRTC, the loader's VBE modes on M
   (stacked, centred horizontally).
 - **The pick**: the arrangement with the largest integer scale that fits on the display. When no arrangement fits
   at scale 1, the largest fractional scale wins. On a tie, native wins. With the display unknown, native.
+- **Asked for**: `--screens native`, `row` or `column` takes that arrangement on every display.
 - **Where it is used**: a multiplexer's windows are placed by it (`win_place`, centred on the display) when no
   window manager places them. With one picture (mux off, or a host without windows: MS-DOS VBE, UEFI GOP later),
   the screens are stitched into that picture by it. On MS-DOS each arrangement is tried against its smallest VBE

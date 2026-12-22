@@ -38,6 +38,9 @@ if(XSPE_MACHINE STREQUAL "nds")
         xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
         xspe_lower_test(nds_arm7 ${nds_arm7})
     endif()
+    # the option of the machine's two screens (window_layout tests what it does) is in the command line
+    add_test(NAME nds_screens_option COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --help)
+    set_tests_properties(nds_screens_option PROPERTIES PASS_REGULAR_EXPRESSION "--screens LAYOUT")
     # the card's save chip, each kind (savechip.lisp)
     set(nds_save_chip ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/savechip.lisp)

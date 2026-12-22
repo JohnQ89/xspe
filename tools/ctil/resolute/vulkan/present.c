@@ -2359,6 +2359,10 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			   so, or the one window's picture arranged so */
 			uint32_t d = CTIL_N(win_display_now)();
 			struct ctil_win_layout l;
+			const char *ask = CTIL_N(setting)("SCREENS");
+			if (CTIL_N(win_layout_ask)(ask))
+				fprintf(stderr, "window: --screens %s is none of native, row and column: the layout that "
+					"fits the display best is taken\n", ask);
 			CTIL_N(win_layout_pick)(d & 0xFFFF, d >> 16, &l);
 			CTIL_N(win_layout_say)();
 		}

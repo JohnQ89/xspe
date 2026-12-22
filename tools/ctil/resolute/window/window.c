@@ -104,6 +104,7 @@ static void layout_make(uint32_t kind, struct ctil_win_layout *l)
 
 static struct ctil_win_layout layout_now;
 static int layout_picked;
+static uint32_t layout_asked = CTIL_LAYOUT_COUNT; /* win_layout_ask: one of the three, else the pick is free */
 
 /* how well a W x H arrangement fits DW x DH: the whole scale, and the fraction (q16) */
 static void layout_fit(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, uint32_t *scale, uint64_t *q16)
@@ -116,14 +117,14 @@ static void layout_fit(uint32_t w, uint32_t h, uint32_t dw, uint32_t dh, uint32_
 void CTIL_N(win_layout_pick)(uint32_t dw, uint32_t dh, struct ctil_win_layout *out)
 {
 	struct ctil_win_layout c;
-	uint32_t kind, best_s = 0;
+	uint32_t kind, best_s = 0, free = layout_asked >= CTIL_LAYOUT_COUNT;
 	uint64_t best_q = 0;
-	layout_make(CTIL_LAYOUT_NATIVE, out);
+	layout_make(free ? CTIL_LAYOUT_NATIVE : layout_asked, out);
 	out->scale = 0;
 	if (dw && dh) {
 		layout_fit(out->w, out->h, dw, dh, &best_s, &best_q);
 		out->scale = best_s;
-		for (kind = CTIL_LAYOUT_ROW; kind <= CTIL_LAYOUT_COLUMN; kind++) {
+		for (kind = CTIL_LAYOUT_ROW; free && kind <= CTIL_LAYOUT_COLUMN; kind++) {
 			uint32_t s;
 			uint64_t q;
 			layout_make(kind, &c);
@@ -139,6 +140,25 @@ void CTIL_N(win_layout_pick)(uint32_t dw, uint32_t dh, struct ctil_win_layout *o
 	}
 	layout_now = *out;
 	layout_picked = 1;
+}
+
+static const char *const layout_kinds[CTIL_LAYOUT_COUNT] = { "native", "row", "column" };
+
+int CTIL_N(win_layout_ask)(const char *name)
+{
+	uint32_t k, i;
+	layout_asked = CTIL_LAYOUT_COUNT;
+	if (!name)
+		return 0;
+	for (k = 0; k < CTIL_LAYOUT_COUNT; k++) {
+		for (i = 0; name[i] && name[i] == layout_kinds[k][i]; i++)
+			;
+		if (name[i] == layout_kinds[k][i]) {
+			layout_asked = k;
+			return 0;
+		}
+	}
+	return -1;
 }
 
 void CTIL_N(win_layout_set)(uint32_t kind, struct ctil_win_layout *out)
@@ -160,11 +180,10 @@ const struct ctil_win_layout *CTIL_N(win_layout_now)(void)
 #include <stdio.h>
 void CTIL_N(win_layout_say)(void)
 {
-	static const char *const kinds[3] = { "native", "row", "column" };
 	const struct ctil_win_layout *l = CTIL_N(win_layout_now)();
 	uint32_t k, d = CTIL_N(win).display;
 	fprintf(stderr, "window: %u screens in %u window%s, layout %s %ux%u (display %ux%u, scale %u):", CTIL_SCREENS,
-		CTIL_WIN_N, CTIL_WIN_N > 1 ? "s" : "", kinds[l->kind], l->w, l->h, d & 0xFFFF, d >> 16, l->scale);
+		CTIL_WIN_N, CTIL_WIN_N > 1 ? "s" : "", layout_kinds[l->kind], l->w, l->h, d & 0xFFFF, d >> 16, l->scale);
 	for (k = 0; k < CTIL_SCREENS; k++)
 		fprintf(stderr, " %u at %u,%u %ux%u", k, l->at[k].x, l->at[k].y, l->at[k].w, l->at[k].h);
 	fputc('\n', stderr);

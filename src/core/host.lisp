@@ -181,7 +181,7 @@
   "Declare a platform setting NAME, its value META (\"N\", \"FILE\"), WHAT it does (its default in it), owned by the
    loaded subsystem: the option OPTION sets it (default HOST-SETTING-OPTION's, --name).
    WHEN gates it against defmodel build: NIL (always active when this file is loaded), a feature keyword,
-   (:any s...), (:all s...), (:not s), (:platform p...), or (:os o...)."
+   (:any s...), (:all s...), (:not s), (:machine m...), (:platform p...), or (:os o...)."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-host-setting ,name ,meta ,what ',when ,option)))
 

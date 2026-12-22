@@ -229,7 +229,7 @@
   (defun host-setting-active-p (when)
     "T when WHEN matches the current build model (defmodel build).
      WHEN is NIL (always active), a feature keyword, (:any s...), (:all s...), (:not s),
-     (:platform p...), or (:os o...)."
+     (:machine m...), (:platform p...), or (:os o...)."
     (cond ((null when) t)
           ((keywordp when) (and (member when (build-features)) t))
           ((consp when)
@@ -237,6 +237,7 @@
              (:any (some #'host-setting-active-p (rest when)))
              (:all (every #'host-setting-active-p (rest when)))
              (:not (not (host-setting-active-p (second when))))
+             (:machine (and (member (getf (find-model 'build nil) :machine) (rest when)) t))
              (:platform (and (member (getf (find-model 'build nil) :platform :unix) (rest when)) t))
              (:os (and (member (getf (find-model 'build nil) :os :unix) (rest when)) t))))
           (t (error "define-host-setting: bad :when spec ~S" when))))

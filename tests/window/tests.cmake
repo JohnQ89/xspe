@@ -11,6 +11,12 @@ target_include_directories(window_winfit PRIVATE ${window_rt})
 add_test(NAME window_winfit COMMAND window_winfit)
 # a machine's screens as definitions (cmake/window.cmake) come through the shell as they are (screendefs.cmake)
 add_test(NAME window_screen_defs COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${window_t}/screendefs.cmake)
+# a machine of two screens: the layout that fits a display, and the one asked for (--screens; layout.c)
+add_executable(window_layout ${window_t}/layout.c ${window_rt}/window.c)
+target_include_directories(window_layout PRIVATE ${window_rt} ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+target_compile_definitions(window_layout PRIVATE CTIL_PREFIX=t_ CTIL_WINDOW_HOST="none" CTIL_WIN_N=1 CTIL_SCREENS=2
+    CTIL_SCREEN_RECTS=0,0,256,192,0,192,256,192)
+add_test(NAME window_layout COMMAND window_layout)
 # the back ends against real window systems (backend.c): the X11 ones (x11_raw, x11_xcb, x11_xlib) on an Xvfb of
 # their own, sdl3 on SDL's offscreen driver; one window, and two as a multiplexing build has them. Vulkan's surface
 # on lavapipe only. Each says "skipped" without its window system (no Xvfb, no SDL 3). The X11 ones run with the
