@@ -80,7 +80,8 @@
                     (,(a32-model-name 'a32-uncond-execute model) cpu insn)
                     (,(a32-model-name 'a32-execute model) cpu insn))
                 (when (= (arm-exc cpu) 0) (step-end))))
-          (let* ((hw (mem 16 pc)) (it (itstate)) (in-block (/= (logand it 15) 0)))
+          ;; no IT block on a model with no Thumb-2: those CPSR bits are no ITSTATE there
+          (let* ((hw (mem 16 pc)) (it (feature-case (:thumb2 (itstate)) (t 0))) (in-block (/= (logand it 15) 0)))
             (if (thumb32-first-p hw)
                 (let ((insn (logior (ash hw 16) (mem 16 (wrap 32 (+ pc 2))))))
                   (step-begin 4)
