@@ -54,6 +54,10 @@ xspe_eval_test(present_prof ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${
 xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_unread.lisp)
 # persistent progs disk shader cache keys, pack/unpack round-trip, and corruption rejection (progs.lisp)
 xspe_eval_test(present_progs_disk_cache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/progs_disk_cache.lisp)
+# the key of a kept shader changes with anything that makes it, read after the cache itself too (shader_cache_id.cmake)
+add_test(NAME present_shader_cache_id
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT}"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/shader_cache_id -P ${present_t}/shader_cache_id.cmake)
 # dirty byte-range to 2D Y-row band conversion, clamping, and full-upload fallback (texcache.lisp)
 xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_dirty_band.lisp)
 # Vulkan present-tex-cache-sync partial dirty-band upload parity (texup.lisp)

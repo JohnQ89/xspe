@@ -373,6 +373,22 @@
     (setq x (logxor x (ash x -31)))
     (wrap 64 (* (logxor h x) #x100000001B3))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *progs-disk-digest* nil "the digest PROGS-DISK-BACKEND-ID folds in, once it was asked for")
+  (defun progs-disk-backend-id (tag)
+    "at build time, the id of the back end whose TAG (its name and its blobs' format) this is: TAG, the machine's name
+     and the digest of ctil and of every file it read (%INPUT-DIGEST), folded. The lowerings, the plans and the tables
+     that make a host shader are among them, so a kit never finds a shader that another translator kept. ctil expands
+     what asks for it after the kit's last file is read; one digest serves the run, for its loads and its saves are
+     to agree"
+    (let ((h tag))
+      (flet ((fold (text)
+               (dotimes (i (length text))
+                 (setq h (logand (* (logxor h (char-code (char text i))) #x100000001B3) #xFFFFFFFFFFFFFFFF)))))
+        (fold (symbol-name (or (getf (core:find-model 'core::build nil) :machine) :generic)))
+        (fold (or *progs-disk-digest* (setq *progs-disk-digest* (%input-digest "shader-cache")))))
+      h)))
+
 (defun progs-disk-key-lo (backend-id limits-hash stage state-key guest-hash guest-bytes)
   "Low 64 bits of the guest-address-independent 128-bit persistent program cache key."
   (declare (type u64 backend-id limits-hash state-key guest-hash guest-bytes) (type u8 stage))

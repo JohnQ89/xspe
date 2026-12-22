@@ -76,17 +76,7 @@
 
 ;;;; Persistent on-disk DXBC/DXIL shader cache (mirrors src/present/vkgfx.lisp)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun dx12gfx-disk-backend-id ()
-    "Compile-time 64-bit backend + machine + format-version tag for dx12gfx DXIL disk cache blobs."
-    (let* ((m (core:find-model 'core::build nil))
-           (mach (or (getf m :machine) :generic))
-           (name (symbol-name mach))
-           (h #x4458313200000001))
-      (dotimes (i (length name) h)
-        (setq h (logand (* (logxor h (char-code (char name i))) #x100000001B3) #xFFFFFFFFFFFFFFFF))))))
-
-(defmacro present-dx12gfx-disk-backend () (dx12gfx-disk-backend-id))
+(defmacro present-dx12gfx-disk-backend () (progs-disk-backend-id #x4458313200000001))  ; DX12, format 1
 
 (defun present-dx12gfx-disk-limits (path-tag relaxed cbank-range)
   "Deterministic 64-bit hash of DX12/grvdxil compile knobs affecting DXIL container output."
