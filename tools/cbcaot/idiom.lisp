@@ -367,7 +367,8 @@
 (defun idiom-match-cbc (hdr-pc)
   "Attempt to formally recognize a copy/fill/scan idiom at loop header HDR-PC. Returns 1 on match, 0 otherwise."
   (declare (type u64 hdr-pc))
-  (setq *id-kind* 0)
+  ;; a register the idiom has none of is r0, which no float register holds (aot-frame-begin)
+  (setq *id-kind* 0 *id-rd* 0 *id-rs* 0 *id-ri* 0 *id-rn* 0 *id-rv* 0 *id-racc* 0)
   (when (or (= *rec-aot-frame* 0) (= (logand *aot-flags* 1) 0)
             (< hdr-pc *aot-fn-lo*) (>= hdr-pc *aot-fn-hi*))
     (return-from idiom-match-cbc 0))
@@ -649,25 +650,34 @@
                   (ash 1 (rec-x86-feature-bit :avx512bw)))
           0))))
 
+(defmacro idiom-each-reg ((r) &body body)
+  "BODY for each guest register R the matched idiom reads or writes"
+  `(progn ,@(loop for g in '(*id-rd* *id-rs* *id-ri* *id-rn* *id-rv* *id-racc*)
+                  collect `(let ((,r ,g)) (declare (type u8 ,r)) ,@body))))
+
 (defun idiom-flush-live (pc)
-  "Flush all active GPR aliases that are live-in at PC to [context + 8*g] before idiom-emit-host."
+  "Flush all active GPR aliases that are live-in at PC to [context + 8*g] before idiom-emit-host, and the idiom's own
+   registers from the host float registers that hold them for the function (fpreg.lisp): the idiom reads the context."
   (declare (type u64 pc))
   (dotimes (g *rec-gprs-held*)
     (let ((a (aref *rec-alias* g)))
       (declare (type u8 a))
       (when (and (/= a +no-reg+) (aot-live-at-p pc g))
         (rec-store-gpr g a))))
+  (idiom-each-reg (r) (rec-aot-fp-int-in r))
   (setq *rec-dirty* 0)
   nil)
 
 (defun idiom-reload-live (pc)
-  "Reload all active GPR aliases that are live-in at PC from [context + 8*g] after idiom-emit-host."
+  "Reload all active GPR aliases that are live-in at PC from [context + 8*g] after idiom-emit-host, and the host float
+   registers of the idiom's own registers; the others' hold what they did (the idiom's vector registers are no home)."
   (declare (type u64 pc))
   (dotimes (g *rec-gprs-held*)
     (let ((a (aref *rec-alias* g)))
       (declare (type u8 a))
       (when (and (/= a +no-reg+) (aot-live-at-p pc g))
         (rec-load-gpr a g))))
+  (idiom-each-reg (r) (when (aot-live-at-p pc r) (rec-aot-fp-int-out r)))
   nil)
 
 (defmacro define-idiom-emitters ()
@@ -1117,7 +1127,7 @@
                  (rec-load-gpr 1 *id-rn*)
                  (rec-store-gpr *id-ri* 1)     ; i = n
                  (rec-patch-rel32 done))
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 2: copy-ptr (while (n--) *d++ = *s++)
@@ -1134,7 +1144,7 @@
                  (rec-patch-rel32 zero))
                (rec-mov-imm 1 #xFFFFFFFFFFFFFFFF)
                (rec-store-gpr *id-rn* 1)       ; post-dec n-- exits at -1
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 3: fill-idx (for (i < n) d[i] = v)
@@ -1154,7 +1164,7 @@
                  (rec-load-gpr 1 *id-rn*)
                  (rec-store-gpr *id-ri* 1)
                  (rec-patch-rel32 done))
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 4: fill-ptr (while (n--) *d++ = v)
@@ -1172,7 +1182,7 @@
                  (rec-patch-rel32 zero))
                (rec-mov-imm 1 #xFFFFFFFFFFFFFFFF)
                (rec-store-gpr *id-rn* 1)
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 5: scan-zero-idx (while (s[i] != 0) i++)
@@ -1185,7 +1195,7 @@
                (rec-x86 (rec-form sub.r/m64.r64) 2 0 0 0)  ; rax = delta
                (rec-x86 (rec-form add.r/m64.r64) 0 11 0 0) ; r11 = i + delta
                (rec-store-gpr *id-ri* 11)
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 6: scan-zero-ptr (while (*p) p++)
@@ -1193,7 +1203,7 @@
                (rec-load-gpr 0 *id-rs*)
                (id-x86-scanz-core)
                (rec-store-gpr *id-rs* 0)
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1))
 
               ;; 7: scan-byte-idx (for (i < n) if (s[i] == c) goto found-pc; else exit-pc)
@@ -1258,7 +1268,7 @@
                    (rec-load-gpr 11 *id-rn*)
                    (rec-x86 (rec-form sub.r/m64.r64) 1 11 0 0) ; r11 = n - rem
                    (rec-store-gpr *id-ri* 11)
-                   (rec-load-hot)
+                   (idiom-reload-live *id-found-pc*)
                    (aot-go *id-found-pc* 1)
                    ;; Scalar byte tail
                    (rec-patch-rel32 skip-vec)
@@ -1277,7 +1287,7 @@
                    (rec-load-gpr 11 *id-rn*)
                    (rec-store-gpr *id-ri* 11)
                    (rec-patch-rel32 nf-early)
-                   (rec-load-hot)
+                   (idiom-reload-live *id-exit-pc*)
                    (aot-go *id-exit-pc* 1)
                    ;; Scalar match found: i = n - rem
                    (rec-patch-rel32 sfound)
@@ -1601,7 +1611,7 @@
                (rec-load-gpr 2 *id-rn*)
                (rec-store-gpr *id-ri* 2)
                (id-a64-patch-bcond done 2))
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 2: copy-ptr
@@ -1616,7 +1626,7 @@
                (id-a64-patch-cbz zero 2 0))
              (rec-mov-imm 2 #xFFFFFFFFFFFFFFFF)
              (rec-store-gpr *id-rn* 2)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 3: fill-idx
@@ -1636,7 +1646,7 @@
                (rec-load-gpr 2 *id-rn*)
                (rec-store-gpr *id-ri* 2)
                (id-a64-patch-bcond done 2))
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 4: fill-ptr
@@ -1654,7 +1664,7 @@
                (id-a64-patch-cbz zero 2 0))
              (rec-mov-imm 2 #xFFFFFFFFFFFFFFFF)
              (rec-store-gpr *id-rn* 2)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 5: scan-zero-idx
@@ -1666,7 +1676,7 @@
              (rec-a64 (a64w sub-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 1 :rd 0))
              (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 4 :rm 0 :rd 4))
              (rec-store-gpr *id-ri* 4)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 6: scan-zero-ptr
@@ -1674,7 +1684,7 @@
              (rec-load-gpr 0 *id-rs*)
              (id-a64-scanz-core)
              (rec-store-gpr *id-rs* 0)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 7: scan-byte-idx
@@ -1727,7 +1737,7 @@
                  (rec-load-gpr 4 *id-rn*)
                  (rec-store-gpr *id-ri* 4)
                  (id-a64-patch-bcond nf-early 2)
-                 (rec-load-hot)
+                 (idiom-reload-live *id-exit-pc*)
                  (aot-go *id-exit-pc* 1)
                  ;; Found: i = n - rem
                  (id-a64-patch-bcond sfound 0)
@@ -2025,7 +2035,7 @@
                (rec-load-gpr 12 *id-rn*)
                (rec-store-gpr *id-ri* 12)
                (id-rv64-patch-bgeu done 17 12))
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 2: copy-ptr
@@ -2040,7 +2050,7 @@
                (id-rv64-patch-beq zero 12 0))
              (rec-mov-imm 12 #xFFFFFFFFFFFFFFFF)
              (rec-store-gpr *id-rn* 12)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 3: fill-idx
@@ -2059,7 +2069,7 @@
                (rec-load-gpr 12 *id-rn*)
                (rec-store-gpr *id-ri* 12)
                (id-rv64-patch-bgeu done 17 12))
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 4: fill-ptr
@@ -2077,7 +2087,7 @@
                (id-rv64-patch-beq zero 12 0))
              (rec-mov-imm 12 #xFFFFFFFFFFFFFFFF)
              (rec-store-gpr *id-rn* 12)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 5: scan-zero-idx
@@ -2089,7 +2099,7 @@
              (rec-rv64 (rv64w sub :rd 10 :rs1 10 :rs2 11))
              (rec-rv64 (rv64w add :rd 17 :rs1 17 :rs2 10))
              (rec-store-gpr *id-ri* 17)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 6: scan-zero-ptr
@@ -2097,7 +2107,7 @@
              (rec-load-gpr 10 *id-rs*)
              (id-rv64-scanz-core)
              (rec-store-gpr *id-rs* 10)
-             (rec-load-hot)
+             (idiom-reload-live *id-exit-pc*)
              (aot-go *id-exit-pc* 1))
 
             ;; 7: scan-byte-idx (SWAR 8-byte bounded search + scalar tail)
@@ -2166,7 +2176,7 @@
                (rec-load-gpr 17 *id-rn*)
                (rec-store-gpr *id-ri* 17)
                (id-rv64-patch-bgeu nf-early 17 12)
-               (rec-load-hot)
+               (idiom-reload-live *id-exit-pc*)
                (aot-go *id-exit-pc* 1)
                ;; Found: i = n - rem
                (id-rv64-patch-beq afound 13 11)
