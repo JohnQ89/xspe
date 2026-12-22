@@ -329,7 +329,22 @@
          (list "200000001" #x7000))
   (setf (ppu-lr cpu) (hle-thunk-address (hle-index "cellSail" "cellSailPlayerBoot")))
   (call cpu sl (nid "cellSailPlayerBoot"))
-  (check "boot returns CELL_OK to the game" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok #x5000)))
+  (check "boot returns CELL_OK to the game" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok #x5000))
+  ;; two threads start a player each: the second's call comes while the first is inside its callback
+  (let ((other (make-cpu :lr #x6000 :sp #xD0030000)) (second (+ *m* #xD80)))
+    (setf (ppu-lr cpu) #x5000)
+    (call cpu sl (nid "cellSailPlayerBoot") player 0)
+    (call other sl (nid "cellSailPlayerInitialize2") second alloc opd #xDEF attr 0)
+    (check "a second thread's player is told of its own" (list (ppu-npc other) (hexs (aref (ppu-gpr other) 3)))
+           (list #x7000 "00000DEF"))
+    (call cpu sl (nid "cellSailPlayerBoot"))
+    (check "the first thread's boot goes on" (list (ppu-npc cpu) (hexs (aref (ppu-gpr cpu) 3)) (aref (ppu-gpr cpu) 4))
+           (list #x7000 "00000ABC" (sail-event cell_sail_event_player_call_completed cell_sail_player_call_boot)))
+    (call other sl (nid "cellSailPlayerInitialize2"))
+    (call cpu sl (nid "cellSailPlayerBoot"))
+    (check "each returns to its own caller"
+           (list (ppu-npc other) (aref (ppu-gpr other) 1) (ppu-npc cpu) (aref (ppu-gpr cpu) 1))
+           (list #x6000 #xD0030000 #x5000 #xD0010000))))
 
 ;;; cellFont: the configuration's file cache checked, a library given and taken back
 (let ((cpu (make-cpu)) (fo (hle-module "cellFont")) (ft (hle-module "cellFontFT"))

@@ -286,7 +286,10 @@ callback with its own thunk as the return address (`hle-tail-call`), records
 its stage and the caller's LR, and returns; the callback's `blr` lands on
 the thunk, which calls the same function again, now at the next stage. The
 operation ends by setting NPC to the saved LR and r3 to its result. A call
-from anywhere else meanwhile is told it is busy.
+from anywhere else meanwhile is told it is busy. cellSysutilCheckCallback and
+cellSail's calls refuse nobody: several threads can be in one at a time, so
+what the call has to remember is in a frame on its thread's stack
+(`hle-frame-push`, `abi.lisp`).
 
 **Audio.** A period is 256 samples at 48 kHz (16000/3 us). `audio-update`
 runs the periods due by the clock (`clock-now`). On the deterministic

@@ -11,7 +11,9 @@
 ;;;; here, by address, not written into them. The game's callback f(pArg, event, arg0, arg1)
 ;;;; gets the event (major in the high word, minor in the low) by a tail call whose return
 ;;;; address is the calling function's own thunk, so its return re-enters that function, which
-;;;; sends the next event or returns CELL_OK to the game (as cellSysutilCheckCallback does).
+;;;; sends the next event or returns CELL_OK to the game. Which player and how many events it was
+;;;; told are in the call's frame on its thread's stack (hle-frame-push), as cellSysutilCheckCallback
+;;;; keeps what it delivers: two threads can each start a player.
 
 (in-package :sys.ps3.lv2)
 
@@ -39,23 +41,11 @@
 (defparameter *sail-sound* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))    ; initialized adapters
 (defparameter *sail-graphics* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
-;; the events being told: (event, arg0, arg1), to the callback of player slot *SAIL-TO*
-(declaim (type (simple-array (unsigned-byte 64) (2)) *sail-ev* *sail-ev-arg0*)
-         (type (unsigned-byte 32) *sail-ev-count* *sail-ev-next* *sail-to* *sail-in-call*)
-         (type (unsigned-byte 64) *sail-ret-lr*))
-(defparameter *sail-ev* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *sail-ev-arg0* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *sail-ev-count* 0)
-(defparameter *sail-ev-next* 0)
-(defparameter *sail-to* 0)
-(defparameter *sail-in-call* 0)
-(defparameter *sail-ret-lr* 0)
-
 (defun sail-reset ()
   (dotimes (i sail-max)
     (setf (aref *sail-player* i) 0 (aref *sail-callback* i) 0 (aref *sail-arg* i) 0 (aref *sail-max-audio* i) 0
           (aref *sail-max-video* i) 0 (aref *sail-sound* i) 0 (aref *sail-graphics* i) 0))
-  (setq *sail-ev-count* 0 *sail-ev-next* 0 *sail-to* 0 *sail-in-call* 0 *sail-ret-lr* 0))
+  nil)
 
 (defun sail-find (table ea)
   "the slot of EA in TABLE, SAIL-MAX when it has none"
@@ -77,29 +67,22 @@
   (declare (type (unsigned-byte 32) major minor))
   (logior (ash major 32) minor))
 
-(defun sail-tell (cpu index)
-  "the next event to the player's callback, by a tail call back to the thunk of HLE function INDEX
-   -> T; NIL when all were told (the call is over)"
-  (declare (type ppu cpu) (type (unsigned-byte 32) index))
-  (if (>= *sail-ev-next* *sail-ev-count*)
-      nil
-      (let ((k *sail-ev-next*))
-        (setq *sail-ev-next* (+ k 1))
-        (hle-tail-call cpu (aref *sail-callback* *sail-to*) (hle-thunk-address index)
-                       (aref *sail-arg* *sail-to*) (aref *sail-ev* k) (aref *sail-ev-arg0* k) 0)
-        t)))
+;; the words of the frame of a call that tells events: the player's slot, the events told
+(defun sail-tell (cpu index slot told event arg0)
+  "EVENT to the callback of player SLOT, by a tail call back to the thunk of HLE function INDEX, whose call has
+   told TOLD events with it"
+  (declare (type ppu cpu) (type (unsigned-byte 32) index slot told) (type (unsigned-byte 64) event arg0))
+  (hle-frame-word-set cpu 0 slot)
+  (hle-frame-word-set cpu 1 told)
+  (hle-tail-call cpu (aref *sail-callback* slot) (hle-thunk-address index) (aref *sail-arg* slot) event arg0 0)
+  nil)
 
 (defun sail-done (cpu)
   "the call that told the events returns CELL_OK to the game"
   (declare (type ppu cpu))
-  (setq *sail-in-call* 0)
-  (setf (ppu-npc cpu) *sail-ret-lr* (hle-gpr cpu 3) cell_ok)
+  (hle-frame-return cpu)
+  (setf (hle-gpr cpu 3) cell_ok)
   nil)
-
-(defun sail-begin (cpu slot)
-  "the events queued for player SLOT start to be told, from the call now made"
-  (declare (type ppu cpu) (type (unsigned-byte 32) slot))
-  (setq *sail-in-call* 1 *sail-ret-lr* (ppu-lr cpu) *sail-to* slot *sail-ev-next* 0))
 
 (defhle "cellSail" "cellSailMemAllocatorInitialize" ((self u32) (callbacks u32))
   (mem-write 32 self callbacks)                        ; CellSailMemAllocator: its callbacks, then pArg
@@ -127,8 +110,8 @@
 (defhle "cellSail" "cellSailPlayerInitialize2"
     ((self u32) (allocator u32) (callback u32) (callback-arg u32) (attribute u32) (resource u32))
   (:returns void)
-  (if (= *sail-in-call* 1)
-      (unless (sail-tell cpu (hle-index "cellSail" "cellSailPlayerInitialize2")) (sail-done cpu))
+  (if (= (ppu-npc cpu) (hle-thunk-address (hle-index "cellSail" "cellSailPlayerInitialize2")))
+      (sail-done cpu)                                  ; the callback returned
       (let ((s (sail-keep *sail-player* self)))
         (if (= s sail-max)
             (progn
@@ -139,11 +122,9 @@
               (setf (aref *sail-callback* s) callback (aref *sail-arg* s) callback-arg
                     (aref *sail-max-audio* s) (guest-ref cell-sail-player-attribute max-audio-stream-num attribute)
                     (aref *sail-max-video* s) (guest-ref cell-sail-player-attribute max-video-stream-num attribute))
-              (setf (aref *sail-ev* 0) (sail-event cell_sail_event_player_state_changed 0)
-                    (aref *sail-ev-arg0* 0) cell_sail_player_state_initialized)
-              (setq *sail-ev-count* 1)
-              (sail-begin cpu s)
-              (sail-tell cpu (hle-index "cellSail" "cellSailPlayerInitialize2")))))))
+              (hle-frame-push cpu)
+              (sail-tell cpu (hle-index "cellSail" "cellSailPlayerInitialize2") s 1
+                         (sail-event cell_sail_event_player_state_changed 0) cell_sail_player_state_initialized))))))
 
 (defhle "cellSail" "cellSailPlayerSetSoundAdapter" ((self u32) (index u32) (adapter u32))
   (let ((s (sail-find *sail-player* self)))
@@ -159,19 +140,19 @@
 
 (defhle "cellSail" "cellSailPlayerBoot" ((self u32) (user-param u64))
   (:returns void)
-  (if (= *sail-in-call* 1)
-      (unless (sail-tell cpu (hle-index "cellSail" "cellSailPlayerBoot")) (sail-done cpu))
-      (let ((s (sail-find *sail-player* self)))
-        (if (= s sail-max)
-            (setf (ppu-npc cpu) (ppu-lr cpu) (hle-gpr cpu 3) cell_sail_error_invalid_state)
-            (progn
-              (setf (aref *sail-ev* 0) (sail-event cell_sail_event_player_state_changed 0)
-                    (aref *sail-ev-arg0* 0) cell_sail_player_state_boot_transition
-                    (aref *sail-ev* 1) (sail-event cell_sail_event_player_call_completed cell_sail_player_call_boot)
-                    (aref *sail-ev-arg0* 1) 0)
-              (setq *sail-ev-count* 2)
-              (sail-begin cpu s)
-              (sail-tell cpu (hle-index "cellSail" "cellSailPlayerBoot")))))))
+  (let ((index (hle-index "cellSail" "cellSailPlayerBoot")))
+    (cond ((/= (ppu-npc cpu) (hle-thunk-address index))
+           (let ((s (sail-find *sail-player* self)))
+             (cond ((= s sail-max)
+                    (setf (ppu-npc cpu) (ppu-lr cpu) (hle-gpr cpu 3) cell_sail_error_invalid_state))
+                   (t (hle-frame-push cpu)
+                      (sail-tell cpu index s 1 (sail-event cell_sail_event_player_state_changed 0)
+                                 cell_sail_player_state_boot_transition)))))
+          ;; the callback returned
+          ((= (hle-frame-word cpu 1) 1)
+           (sail-tell cpu index (wrap 32 (hle-frame-word cpu 0)) 2
+                      (sail-event cell_sail_event_player_call_completed cell_sail_player_call_boot) 0))
+          (t (sail-done cpu)))))
 
 ;; RPCS3 has these without a body, or not at all, as here
 (defhle-todo "cellSail"

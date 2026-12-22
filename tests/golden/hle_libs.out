@@ -120,6 +120,9 @@ ok the graphics adapter set
 ok boot: BOOT_TRANSITION told
 ok boot: then the boot call completed
 ok boot returns CELL_OK to the game
+ok a second thread's player is told of its own
+ok the first thread's boot goes on
+ok each returns to its own caller
 ok a file cache of 16 bytes
 ok a file cache of 1024 bytes
 ok no configuration: no library
