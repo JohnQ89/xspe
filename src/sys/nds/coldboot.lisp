@@ -82,7 +82,7 @@
           (setq *gamecode* (hdr32 #x0C) *chip-id* (chip-id-of *card-size*))
           (when (and (>= off #x4000) (< off #x8000) (<= (+ off #x800) *card-size*)
                      (= (secure-insert (+ +card-base+ off)) 2))
-            (say 0 "card: its secure area is neither encrypted nor decrypted (no ID in it): the firmware does not start"
+            (say 0 "card: its secure area is neither encrypted nor decrypted (no ID in it): the firmware may not start"
                  " this card"))
           0))))
 
