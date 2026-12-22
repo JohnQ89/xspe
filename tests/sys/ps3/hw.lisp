@@ -844,6 +844,32 @@
       (out "lv1 OHCI MMIO: HcRevision, HcRhDescriptorA, HcRhPortStatus[0]"
            (phys-read +lv1-ohci-pa+ 4) (phys-read (+ +lv1-ohci-pa+ #x48) 4)
            (phys-read (+ +lv1-ohci-pa+ #x54) 4)))
+    ;; Targeted slbia: preserve SLB entry 0's TLB entry while clearing SLB entry 1's TLB entry
+    (setf (aref (ppu-slb-e c) 1) (logior #x10000000 (ash 1 27))
+          (aref (ppu-slb-v c) 1) (ash 2 12)
+          (aref (ppu-tlb-ea c) 1) (logior #x1000 1)
+          (aref (ppu-tlb-ea c) 2) (logior #x10002000 1))
+    (isa.ppc::slb64-invalidate-all c)
+    (out "slbia preserves SLB 0 TLB and clears SLB 1 TLB (expect 1001 0)"
+         (aref (ppu-tlb-ea c) 1) (aref (ppu-tlb-ea c) 2))
+    ;; DEC/HDEC tb-to-tick exact inverse: floor(T * 798 / 32000) >= due and < due at T - 1
+    (flet ((tb-at (tick) (floor (* tick 798) 32000)))
+      (let ((t1 (tb-to-tick 1)) (t2 (tb-to-tick 798)) (t3 (tb-to-tick 79800)))
+        (out "tb-to-tick exact inverse (expect 1 0 31E 31D 137B8 137B7)"
+             (tb-at t1) (tb-at (- t1 1))
+             (tb-at t2) (tb-at (- t2 1))
+             (tb-at t3) (tb-at (- t3 1)))))
+    ;; Atomic ppc-bus-cas32 / ppc-bus-cas64 over translated XDR address
+    (isa.ppc::ppc-bus-write32 #x1100 #xCAFEBABE)
+    (let ((ok1 (isa.ppc::ppc-bus-cas32 #x1100 #xCAFEBABE #xDEADBEEF))
+          (bad1 (isa.ppc::ppc-bus-cas32 #x1100 #xCAFEBABE #x12345678))
+          (v32 (isa.ppc::ppc-bus-read32 #x1100)))
+      (out "ppc-bus-cas32 match/mismatch/read (expect 1 0 DEADBEEF)" ok1 bad1 v32))
+    (isa.ppc::ppc-bus-write64 #x1108 #x0102030405060708)
+    (let ((ok2 (isa.ppc::ppc-bus-cas64 #x1108 #x0102030405060708 #x1122334455667788))
+          (bad2 (isa.ppc::ppc-bus-cas64 #x1108 #x0102030405060708 #x9999999999999999))
+          (v64 (isa.ppc::ppc-bus-read64 #x1108)))
+      (out "ppc-bus-cas64 match/mismatch/read (expect 1 0 1122334455667788)" ok2 bad2 v64))
     (setq *lv1-active* 0)
     (cpu-reset))
   nil)
