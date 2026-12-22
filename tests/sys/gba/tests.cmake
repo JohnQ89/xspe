@@ -25,6 +25,8 @@
 # - gba_rtc: rtc.s, the clock on the GPIO port (its tag in the ROM) read bit by bit with --deterministic: the date
 #   2026-01-01, a Thursday, 00:00:00 in BCD, the status register's 24-hour mode, the port's control read back.
 # - gba_mirror: mirror.s, an image of 1 MiB: its mirrors up to 4 MiB, and what the bus gives past them
+# - gba_waits: waits.s, the cycles of accesses in each region under eight values of WAITCNT, as waits.py works them out
+#   (it prints the lines wanted here)
 # - gba_rec: rec.s, code the recompiler runs a block at a time (the file's header lists it): MOVS's flags from a
 #   rotated immediate in the middle of a block, a Thumb function in IWRAM changed by a store and by DMA3 between its
 #   runs, loads in the middle of blocks (VCOUNT polled, words summed); a flag's commit left out where a later
@@ -74,7 +76,7 @@ endif()
 set(gba_out ${CMAKE_CURRENT_BINARY_DIR}/gba)
 add_test(NAME gba_roms
     COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DSRC=${gba_t} -DOUT=${gba_out}
-        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror" -P ${gba_t}/mkrom.cmake)
+        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror;waits" -P ${gba_t}/mkrom.cmake)
 set_tests_properties(gba_roms PROPERTIES FIXTURES_SETUP gba_rom)
 add_test(NAME gba_boot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
     --peek 0x03000000 ${gba_out}/boot.gba)
@@ -115,6 +117,10 @@ add_test(NAME gba_mirror COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-g
     --peek 0x03000000 ${gba_out}/mirror.gba)
 set_tests_properties(gba_mirror PROPERTIES FIXTURES_REQUIRED gba_rom
     PASS_REGULAR_EXPRESSION "peek 03000000 4D495252\npeek 03000004 4D495252\npeek 03000008 4D495252\npeek 0300000C 00000000\npeek 03000010 00000080\npeek 03000014 600D600D")
+add_test(NAME gba_waits COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 3
+    --peek 0x03000000 ${gba_out}/waits.gba)
+set_tests_properties(gba_waits PROPERTIES FIXTURES_REQUIRED gba_rom
+    PASS_REGULAR_EXPRESSION "peek 03000000 E9409B18\npeek 03000004 F44F405C\npeek 03000008 6EEB1238\npeek 0300000C 79F98A58\npeek 03000010 E93B269E\npeek 03000014 E93FF5E0\npeek 03000018 57F57848\npeek 0300001C 57F4A610\npeek 03000020 00000040\npeek 03000024 00000025\npeek 03000028 0000002A\npeek 0300002C 00000046\npeek 03000030 00000056\npeek 03000034 00000076\npeek 03000038 00000046\npeek 0300003C 0000003D\npeek 03000040 600D600D")
 add_test(NAME gba_rec COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
     --peek 0x03000000 ${gba_out}/rec.gba)
 set_tests_properties(gba_rec PROPERTIES FIXTURES_REQUIRED gba_rom
