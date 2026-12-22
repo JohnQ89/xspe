@@ -538,6 +538,39 @@
                       (and (= (length params) 2)
                            (commutative-2-expr-p (getf tile :body) (first params) (second params)))))))))
 
+  (defvar *imm0-identity-i64* (make-hash-table :test 'eq)
+    "x86 op -> immediate width N when plain 2-operand :i64 reg-imm tile is identity at (ldb (byte N 0) imm) == 0, else nil")
+  (defun imm0-identity-i64-width (op)
+    "declarative check: for a plain 2-operand :i64 register-immediate tile OP whose :rw destination is the
+     full-width register input (no zero-extension lost), return the immediate bit width N when substituting 0
+     for the immediate simplifies the tile body to that register input, else nil"
+    (if (not (symbolp op))
+        nil
+        (multiple-value-bind (v hit) (gethash op *imm0-identity-i64*)
+          (if hit
+              v
+              (setf (gethash op *imm0-identity-i64*)
+                    (let* ((tile (tile-lookup op))
+                           (okinds (and tile (getf tile :okinds)))
+                           (params (and tile (getf tile :params)))
+                           (form (and tile (not (getf tile :mem)) (eq (getf tile :rkind) :i64)
+                                      (= (length params) 2)
+                                      (eq (first okinds) :i64)
+                                      (consp (second okinds)) (eq (car (second okinds)) :imm)
+                                      (rec-find-form op)))
+                           (ops (and form (x86f-operands form)))
+                           (dest (and ops (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops)))
+                           (imm-op (and ops (find :imm ops :key #'second)))
+                           (imm-w (and imm-op (fourth imm-op)))
+                           (w (if (rec-i386-p) 32 64)))
+                      (when (and dest (eq (fifth dest) :rw) (eq (first dest) (first params))
+                                 (integerp imm-w) (> imm-w 0)
+                                 (eql (fourth dest) w))
+                        (let ((s (isel::simp (subst 0 (second params) (getf tile :body)))))
+                          (when (or (equal s (first params))
+                                    (equal s `(core:wrap ,w ,(first params))))
+                            imm-w)))))))))
+
   (defun gen-x86-op (p kind want new-var emit operands node const-slot)
     "x86-64/IA-32 :op emitter callback for GEN-PLAN-CORE"
     (declare (ignore kind))
@@ -689,8 +722,17 @@
                              `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm)
                                             ,(role :vvvv) ,(role :imm) ,(byte-operands ops nil) 0 0))
                             (t
-                             `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
-                                       ,(role :vvvv) ,(role :imm))))))
+                             (let ((id-w (and (not store) (not mem) (not pool) (not space) (not bounce)
+                                              (imm0-identity-i64-width op))))
+                               (if id-w
+                                   (let ((iv (funcall new-var 'u64)))
+                                     `(progn
+                                        (setq ,iv (wrap 64 ,(role :imm)))
+                                        (unless (= (ldb (byte ,id-w 0) ,iv) 0)
+                                          (rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                                   ,(role :vvvv) ,iv))))
+                                   `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm)
+                                             ,(role :vvvv) ,(role :imm))))))))
            (when (and space store)
              (funcall emit `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8))))
            (loop for a in args for ca in call-args for k in okinds

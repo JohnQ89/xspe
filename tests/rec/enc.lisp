@@ -124,6 +124,11 @@
     (loop for g in got
           do (cond ((and want (eq g (car want))) (pop want))
                    ((member g *moves*))
+                   ((and want (imm0-identity-i64-width (car want))
+                         (let ((rest (member g want)))
+                           (and rest (loop for x on want until (eq x rest)
+                                           always (imm0-identity-i64-width (car x))))))
+                    (setq want (cdr (member g want))))
                    ((and static (member g want)) (setq want (cdr (member g want))))
                    ((and seeded (null want) (member g *seed-forms*)))
                    ((and trap (member g *trap-forms*)))
@@ -131,7 +136,7 @@
                    ((and trap (member g *seed-forms*)))
                    ((and div (member g *div-forms*)))
                    (t (return-from check-plan nil))))
-    (or static (null want))))
+    (or static (every #'imm0-identity-i64-width want))))
 
 (defun enc (name &rest fields)
   "a PPU instruction word; NAME read in any package"

@@ -108,12 +108,17 @@
     (loop for g in got
           do (cond ((and want (eq g (car want))) (pop want))
                    ((member g *moves*))
+                   ((and want (imm0-identity-i64-width (car want))
+                         (let ((rest (member g want)))
+                           (and rest (loop for x on want until (eq x rest)
+                                           always (imm0-identity-i64-width (car x))))))
+                    (setq want (cdr (member g want))))
                    ((and has-call (member g *call-seq*)))
                    ((and (null want) (member g *hook-call*)))
                    ((and static (member g want)) (setq want (cdr (member g want))))
                    ((and seeded (null want) (member g *seed-forms*)))
                    (t (return-from check-plan nil))))
-    (or static (null want))))
+    (or static (every #'imm0-identity-i64-width want))))
 
 (defun sample (name)
   (isa-encode 'spu name :rt 3 :ra 4 :rb 5 :rc 6 :i7 5 :i8 9 :i10 7 :i16 #x1234 :i18 #x2345 :ca 1 :sa 2))
