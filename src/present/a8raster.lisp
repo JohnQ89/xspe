@@ -541,6 +541,16 @@ the kernel maps none (the copies from then on, said)"
       (incf *a8r-nwin*)
       (1- *a8r-nwin*))))
 
+(defun a8r-targets-mapped ()
+  "a window for each colour target of a draw that is drawn in place, before any of the draw is written: with none left
+A8R-WINDOW submits the open batch, and the draw's vertices and descriptors belong to the batch it goes into. A second
+time round, as the table may have been given back between two targets of one draw"
+  (dotimes (try 2)
+    (dotimes (i *sw-ncolor*)
+      (when (= (a8r-inplace-ok (aref *sw-cslot* i)) 1)
+        (a8r-window (aref *sw-cslot* i)))))
+  nil)
+
 (defun a8r-target-iova (slot)
   "colour surface SLOT's first byte for the GPU, through its window"
   (declare (type u32 slot))
@@ -1672,6 +1682,14 @@ the kernel maps none (the copies from then on, said)"
   "units 0 .. 7 that are on into bo 6 (cached by key + guest content hash), as A8R-TEX-PLAN's format or as RGBA8, and their
    descriptors into bo 3 at DESC-OFF -> 1, or 0"
   (declare (type u32 desc-off))
+  ;; a target this draw samples ends the open batch: before the draw's first descriptor, which belongs to the segment
+  ;; of the ring its own batch has (the one just submitted is given away while the GPU may still read it)
+  (dotimes (v 8)
+    (when (and (= (aref *sw-tx-on* v) 1) (<= (aref *sw-tx-width* v) 4096) (<= (aref *sw-tx-height* v) 4096))
+      (a8r-tex-sync-overlap (aref *sw-tx-address* v)
+                            (a8r-tex-raw-bytes v (max 1 (aref *sw-tx-width* v)) (max 1 (aref *sw-tx-height* v))))))
+  (when (= *a8r-pending* 0)
+    (setq desc-off (* *a8r-ring-cur* +a8r-desc-slot-bytes+)))
   (setq *a8r-cur-doff* desc-off)
   (let ((tm (aref (isa.adreno::kmd-map *a8r-k*) 6)) (dm (aref (isa.adreno::kmd-map *a8r-k*) 3))
         (iova6 (aref (isa.adreno::kmd-iova *a8r-k*) 6)) (restarted 0) (u 0))
@@ -1680,7 +1698,8 @@ the kernel maps none (the copies from then on, said)"
       (when (>= u 8) (return 1))
       (if (= (aref *sw-tx-on* u) 1)
           (let* ((w (max 1 (aref *sw-tx-width* u))) (h (max 1 (aref *sw-tx-height* u)))
-                 (raw (a8r-tex-raw-bytes u w h))
+                 ;; past 4096 the unit is refused below; its bytes might not fit 32 bits
+                 (raw (if (or (> w 4096) (> h 4096)) 0 (a8r-tex-raw-bytes u w h)))
                  (plan (if (and (= (aref *sw-tx-edge* u) 0)
                                 ;; rows that go round the top of guest memory are read a texel at a time
                                 (<= (+ (aref *sw-tx-address* u) raw) #x100000000))
@@ -1702,7 +1721,6 @@ the kernel maps none (the copies from then on, said)"
                    (chash 0) (hit +a8r-tc-max+) (off 0) (need-decode 1))
               (declare (type u32 addr fmt dim gpitch meta border edge hit off need-decode)
                        (type u64 chash))
-              (a8r-tex-sync-overlap addr raw)
               (bufplan-copy-case (:adreno tex-up (wrap 64 raw))
                 (:decode nil)
                 (:reuse
@@ -2010,6 +2028,7 @@ the kernel maps none (the copies from then on, said)"
     (let ((any-tx 0) (doff 0))
       (declare (type u8 any-tx) (type u32 doff))
       (when (= r #xFF)
+        (a8r-targets-mapped)
         (setq prog (a8r-program gfx))
         (dotimes (u 8) (when (= (aref *sw-tx-on* u) 1) (setq any-tx 1)))
         (let ((dslot-base (* *a8r-ring-cur* +a8r-desc-slot-bytes+))

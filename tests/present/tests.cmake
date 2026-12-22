@@ -1178,6 +1178,13 @@ foreach(m a610 a830)
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
         ${XSPE_PRESENT_A8} ${present_t}/a8_guestpic.lisp)
+    # drawing in place, in guest memory (a8_inplace.lisp): each draw's descriptors in its own batch's segment of the ring
+    set(present_a8_inplace ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp
+        ${XSPE_PRESENT_A8} ${present_t}/a8_inplace.lisp)
+    xspe_eval_test(present_a8_ring_${m} ${present_a8_inplace} ${present_t}/a8_ring.lisp)
     # the PS3's texture formats as the chip samples them, against the software path's texels
     xspe_eval_test(present_a8_texplan_${m} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}}
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

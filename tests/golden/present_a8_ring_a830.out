@@ -1,0 +1,7 @@
+present: the Adreno draws in place, in guest memory at C0000000 (64 MiB), shared with the CPU: each target's rows mapped as it is drawn
+ok    a draw that samples the target before it: taken: 1
+ok    its descriptors in its own batch's segment, draws in that: (T 1)
+ok    a textured draw to two targets, no window left for the second: taken: 1
+ok    its descriptors in its own batch's segment: T
+0 wrong
+[exit 0]
