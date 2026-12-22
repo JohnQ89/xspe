@@ -15,6 +15,7 @@
 #         [-DWIN32=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
 # xspe_kit_cc_aot(OUT PROCESSOR PLATFORM WIN32): OUT true where tools/cbcaot/CMakeLists.txt builds it,
 # x86-64, AArch64, or RISC-V 64 with the unix resolute, or x86-64/AArch64 on Windows
+cmake_minimum_required(VERSION 3.28)
 function(xspe_kit_cc_aot out processor platform win32)
     if((processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$" AND platform STREQUAL "unix" AND NOT win32) OR (processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$" AND (win32 OR platform STREQUAL "win32")))
         set(${out} ON PARENT_SCOPE)

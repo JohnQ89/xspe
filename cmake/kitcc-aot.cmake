@@ -4,6 +4,7 @@
 # in kit.c's place. Each step that fails stops the build with what it said.
 # cmake -DXCC=... -DCBCAOT=... -DKITC=kit.c -DIMAGE=kit.img -DOUT=kit.aot.o -DDEFS="A|B=1|..." -DINCS="dir|..."
 #       -P kitcc-aot.cmake
+cmake_minimum_required(VERSION 3.28)
 string(REPLACE "|" ";" defs "${DEFS}")
 string(REPLACE "|" ";" incs "${INCS}")
 set(args)

@@ -4,6 +4,7 @@
 # commit needs no configure; the file is written only when the commit changed, so nothing is compiled again
 # otherwise. A tree with changes not committed says so with a + after it; no git, or no checkout: "no commit".
 # cmake -DSRC=<checkout> -DOUT=<file> -P commit.cmake
+cmake_minimum_required(VERSION 3.28)
 find_package(Git QUIET)
 set(commit "no commit")
 if(GIT_FOUND)

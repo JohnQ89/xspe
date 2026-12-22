@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Verify P1 (native Linux syscall lowering) + R3 (zero-runtime pure-Lisp static ELF)
 # under PATH=/nonexistent (zero system compiler, linker, or cbcaot_exe runtime).
+cmake_minimum_required(VERSION 3.28)
 
 file(MAKE_DIRECTORY "${OUT}")
 set(ENV{PATH} "/nonexistent")

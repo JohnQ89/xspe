@@ -3,6 +3,7 @@
 # generate a >100 KiB C source exceeding +lex-chunk-cap+ tokens (65536) with
 # #define, #include, __LINE__ checks, and function-like macro lookahead across
 # chunk boundaries, compile with xcc -E and xcc -o, and run the result.
+cmake_minimum_required(VERSION 3.28)
 if(NOT XCC OR NOT OUT)
     message(FATAL_ERROR "stream_lex.cmake: -DXCC and -DOUT are required")
 endif()

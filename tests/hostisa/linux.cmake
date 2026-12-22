@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/linux.cmake)
 function(check_version arg expected)
     xspe_linux_version("${arg}")

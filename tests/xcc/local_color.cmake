@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Verify opt.lisp local register coloring, sequential-cut constant-init sinking, LVN load pinning,
 # and Pass 1 == Pass 2 consistency (-O2, -O2 -g, -O0 parity + local register reduction check).
+cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 
 set(exe_o0 "${OUT}/local_color_o0")

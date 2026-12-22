@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Link and execute through the system ELF interpreter. Only the fixture uses the build compiler.
+cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 find_program(READELF readelf REQUIRED)
 if(MODE STREQUAL "custom")
