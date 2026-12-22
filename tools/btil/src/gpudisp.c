@@ -34,6 +34,25 @@ void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n);
 static pthread_mutex_t g_gpu_mu = PTHREAD_MUTEX_INITIALIZER;
 static void gpu_lock(void) { pthread_mutex_lock(&g_gpu_mu); }
 static void gpu_unlock(void) { pthread_mutex_unlock(&g_gpu_mu); }
+
+/* A fork copies an open device: the child would have the parent's file, context and mapped command buffer, and two
+ * processes would write one command buffer, each under a lock of its own (WORKER-MAP's workers). So every device is
+ * closed before a fork; what the probes measured stays, and each process opens its own at its next dispatch. */
+#define GPU_FORKS 1
+static void gpu_devs_close_locked(void);
+static void gpu_before_fork(void)
+{
+	gpu_lock();
+	gpu_devs_close_locked();
+}
+/* asked before a device is opened to be kept -> 0 when the system cannot call it before a fork: none is opened */
+static int gpu_fork_guard_locked(void)
+{
+	static int on;
+	if (!on)
+		on = pthread_atfork(gpu_before_fork, gpu_unlock, gpu_unlock) == 0;
+	return on;
+}
 #elif defined(_WIN32) && !defined(CTIL_NO_POOL) && !defined(__xspe_cc__)
 typedef struct {
 	void *Ptr;
@@ -46,6 +65,9 @@ static void gpu_unlock(void) { ReleaseSRWLockExclusive(&g_gpu_mu); }
 #else
 static void gpu_lock(void) {}
 static void gpu_unlock(void) {}
+#endif
+#ifndef GPU_FORKS
+#define gpu_fork_guard_locked() 1
 #endif
 
 #if defined(_WIN32) && !defined(__xspe_cc__)
@@ -783,13 +805,17 @@ static void amd_slot_dev_destroy(struct amd_slot_dev *ad)
 	ad->fd = -1;
 }
 
-static void amd_global_shutdown_locked(void)
+static void amd_devs_close_locked(void)
 {
 	uint32_t i;
-	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
+	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++)
 		amd_slot_dev_destroy(&g_amd_devs[i]);
-		g_amd_slot_node[i] = 0;
-	}
+}
+
+static void amd_global_shutdown_locked(void)
+{
+	amd_devs_close_locked();
+	memset(g_amd_slot_node, 0, sizeof g_amd_slot_node);
 }
 
 static void nv_global_shutdown_locked(void);
@@ -1069,7 +1095,7 @@ static struct amd_slot_dev *amd_get_slot_dev_locked(uint32_t slot_index)
 	if (ad->ready)
 		return ad;
 	node = g_amd_slot_node[slot_index];
-	if (node <= 0)
+	if (node <= 0 || !gpu_fork_guard_locked())
 		return NULL;
 
 	fd = amd_open_render_node(node, &di, &hip, &mi, &gfx_gen);
@@ -1663,6 +1689,9 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 	return 0;
 }
 static void amd_global_shutdown_locked(void) {}
+#ifdef GPU_FORKS
+static void amd_devs_close_locked(void) {}
+#endif
 #endif
 
 /* ---- Raw Windows NVIDIA D3DKMT compute backend (SM89 Ada NVC9C0, zero CUDA/Vulkan/DX12 deps) ---- */
@@ -4685,20 +4714,33 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 	memset(sd, 0, sizeof *sd);
 }
 
-static void vk_global_atexit(void)
+static void vk_devs_close_locked(void)
 {
 	uint32_t i;
-	gpu_lock();
 	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 		vk_slot_dev_destroy(&g_vk.devs[i]);
 		ro_arena_reset_locked(i, 0);
 	}
-	amd_global_shutdown_locked();
-	nv_global_shutdown_locked();
 	if (g_vk.vs_open) {
 		vk_session_close(&g_vk.vs);
 		g_vk.vs_open = 0;
 	}
+}
+
+#ifdef GPU_FORKS
+static void gpu_devs_close_locked(void)
+{
+	vk_devs_close_locked();
+	amd_devs_close_locked();
+}
+#endif
+
+static void vk_global_atexit(void)
+{
+	gpu_lock();
+	vk_devs_close_locked();
+	amd_global_shutdown_locked();
+	nv_global_shutdown_locked();
 	g_vk.probed = 0;
 	gpu_unlock();
 }
@@ -4710,7 +4752,7 @@ static int vk_ensure_session_locked(void)
 		g_vk.atexit_reg = 1;
 	}
 	if (!g_vk.vs_open) {
-		if (!vk_session_open(&g_vk.vs, "xspe-ctil-rt", CTIL_GPU_SLOTS_MAX))
+		if (!gpu_fork_guard_locked() || !vk_session_open(&g_vk.vs, "xspe-ctil-rt", CTIL_GPU_SLOTS_MAX))
 			return 0;
 		g_vk.vs_open = 1;
 	}
@@ -5559,6 +5601,16 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 		memset(cpu_out, 0, sizeof *cpu_out);
 	return 0;
 }
+
+#ifdef GPU_FORKS
+static void gpu_devs_close_locked(void)
+{
+	uint32_t i;
+	amd_devs_close_locked();
+	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++)
+		ro_arena_reset_locked(i, 0);
+}
+#endif
 
 static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, uint32_t code_word_count,
                                uint32_t wg_size, const uint32_t *u0_words, uint32_t u0_word_count,

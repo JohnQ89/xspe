@@ -871,8 +871,12 @@ places that open one), so it has no slot and shadows none: with `vk` alone, a de
 runs through its Vulkan driver. A ctil probes at run time with no option given (a loop priced past the probe's floor,
 STOKE's chains with no pin), so on a machine whose GPU also draws a desktop and must take no command buffer of
 ctil's own, configure with `-DXSPE_CTIL_GPU_BACKENDS=vk` or `none`. The list is part of ctil's digest. A
-calibration names slots by their number: make it and plan from it with one list. The test `ctil_gpubackends` runs
-`gpudisp.c` on a machine of its own, with no GPU.
+calibration names slots by their number: make it and plan from it with one list.
+
+A device is one process's. `gpudisp.c` closes each before a `fork` (`pthread_atfork`), so ctil and its workers each open
+their own at their next dispatch, from the prices probed once: a copied one would be one mapped command buffer that
+two processes write. The test `ctil_gpubackends` runs `gpudisp.c` on a machine of its own, with no GPU: the lists, and a
+fork.
 
 The price, plancore's and the dispatcher's again with the running machine's probe: a kernel runs an iteration in
 one lane, its operations one after another. The probe (`ctil_gpu_probe`) discovers available `"vk"`, `"amdgpu"`,

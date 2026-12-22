@@ -1,7 +1,8 @@
 /* The back ends that may open a GPU (ctil --gpu-backends, tools/btil/src/gpudisp.c's ctil_gpu_backends): one that is
  * left out opens no device and loads no library, whatever asks: a discovery, a probe, a price, a dispatch. gpudisp.c is
- * compiled in here with open, ioctl and dlopen of the test's own, a machine with one RDNA2 GPU at renderD128 that
- * refuses all but the questions of a discovery, so the test needs no GPU and touches none.
+ * compiled in here with open, ioctl, mmap and dlopen of the test's own, a machine with one RDNA2 GPU at renderD128
+ * that gives contexts and buffers and refuses each command buffer, so the test needs no GPU and touches none. And a
+ * fork: no process has a device that another opened.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #define _POSIX_C_SOURCE 200809L
@@ -13,10 +14,14 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static unsigned opens, ioctls, libs;
+static int held; /* the render node's files that this process has open */
 static int test_open(const char *path, int flags, ...);
+static int test_close(int fd);
+static void *test_mmap(void *at, size_t n, int prot, int flags, int fd, off_t off);
 static int test_ioctl(int fd, unsigned long req, ...);
 #ifdef CTIL_HAVE_VULKAN_H
 static void *test_dlopen(const char *path, int flags);
@@ -24,12 +29,16 @@ static void *test_dlopen(const char *path, int flags);
 #define open test_open
 #define ioctl test_ioctl
 #define dlopen test_dlopen
+#define close test_close
+#define mmap test_mmap
 #include "gpudisp.c"
 #undef open
 #undef ioctl
 #undef dlopen
+#undef close
+#undef mmap
 
-#define FD 1000 /* no file of this process: gpudisp.c's close of it does nothing */
+#define FD 1000 /* the render node: no file of this process */
 
 void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
 {
@@ -42,10 +51,25 @@ static int test_open(const char *path, int flags, ...)
 {
 	(void)flags;
 	opens++;
-	if (!strcmp(path, "/dev/dri/renderD128"))
+	if (!strcmp(path, "/dev/dri/renderD128")) {
+		held++;
 		return FD;
+	}
 	errno = ENOENT;
 	return -1;
+}
+
+static int test_close(int fd)
+{
+	if (fd == FD)
+		held--;
+	return fd == FD ? 0 : close(fd);
+}
+
+static void *test_mmap(void *at, size_t n, int prot, int flags, int fd, off_t off)
+{
+	(void)off;
+	return fd == FD ? mmap(at, n, prot, flags | MAP_ANONYMOUS, -1, 0) : mmap(at, n, prot, flags, fd, off);
 }
 
 #ifdef CTIL_HAVE_VULKAN_H
@@ -94,11 +118,14 @@ static int test_ioctl(int fd, unsigned long req, ...)
 		}
 		return q->query == AMDGPU_INFO_MEMORY ? 0 : -1;
 	}
+	if (req == DRM_IOCTL_AMDGPU_CTX || req == DRM_IOCTL_AMDGPU_GEM_CREATE || req == DRM_IOCTL_AMDGPU_GEM_MMAP ||
+	    req == DRM_IOCTL_AMDGPU_GEM_VA || req == DRM_IOCTL_GEM_CLOSE)
+		return 0;
 #else
 	(void)arg;
 	(void)req;
 #endif
-	return -1; /* a context, a buffer, a command buffer: refused */
+	return -1; /* a command buffer: refused */
 }
 
 static int failed;
@@ -109,6 +136,16 @@ static void check(const char *list, const char *what, unsigned got, unsigned wan
 		return;
 	printf("%s: %s: %u, not %u\n", list, what, got, want);
 	failed++;
+}
+
+/* the devices closed and the slots still known, as when a list is taken before the first device is opened */
+static void closed(void)
+{
+#ifdef CTIL_HAVE_AMDGPU_DRM
+	gpu_lock();
+	amd_devs_close_locked();
+	gpu_unlock();
+#endif
 }
 
 /* LIST taken, all that may open a device asked: RAW slots found; the node and the library asked for or not */
@@ -126,6 +163,7 @@ static void with(const char *list, unsigned raw, int node, int lib)
 #ifndef CTIL_HAVE_VULKAN_H
 	lib = 0;
 #endif
+	closed();
 	opens = ioctls = libs = 0;
 	check(list, "taken", (unsigned)ctil_gpu_backends(list, bad, sizeof bad), 1);
 	n = ctil_gpu_discover(slots, CTIL_GPU_SLOTS_MAX);
@@ -154,6 +192,34 @@ static void unknown(const char *list, const char *name)
 	check(list, "the list before it stands", g_gpu_be_on == before, 1);
 }
 
+#ifdef CTIL_HAVE_AMDGPU_DRM
+/* 0 when this process has no device open, and opens one of its own; else what is wrong */
+static int own_device(void)
+{
+	struct amd_slot_dev *ad;
+	if (g_amd_devs[0].ready || held)
+		return 1;
+	gpu_lock();
+	ad = amd_get_slot_dev_locked(0);
+	gpu_unlock();
+	return !ad ? 2 : held != 1 ? 3 : 0;
+}
+
+static void forked(void)
+{
+	int st = -1;
+	pid_t pid;
+	check("fork", "a device of the parent's own", (unsigned)own_device(), 0);
+	pid = fork();
+	if (pid == 0)
+		_exit(own_device());
+	if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+		check("fork", "the child ran", 0, 1);
+	check("fork", "a device of the child's own", (unsigned)WEXITSTATUS(st), 0);
+	check("fork", "one of the parent's own again", (unsigned)own_device(), 0);
+}
+#endif
+
 int main(void)
 {
 	/* all first: the raw slot it found is still known when the lists without it probe */
@@ -163,6 +229,11 @@ int main(void)
 	with("amdgpu", 1, 1, 0);
 	with("amdgpu_gfx9", 0, 1, 0);
 	with("vk,d3dkmt_nv", 0, 0, 1);
+#ifdef CTIL_HAVE_AMDGPU_DRM
+	with("all", 1, 1, 1);
+	closed();
+	forked();
+#endif
 	unknown("glide", "glide");
 	unknown("vk,glide", "glide");
 	unknown("vk,", "");
