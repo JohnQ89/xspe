@@ -189,7 +189,8 @@
   (grv-stage 0 u) (grv-stage 1 z) (grv-stage 2 z) (grv-stage 3 z) (grv-stage 4 z)
   (let ((sb (grv-sample 0 (gfx-code shade-dim dim-2d) (gfx-code shade-lod bias) 0 5)))
     (grv-root (gsg "output" s (grv-out sb 0 +grv-u32+) :imm 0))))
-(gsg-expect-refuse "refuse_bias_in_vs" (gfx-code shade-stage vertex) 2)
+;; outside a fragment shader the level is 0 before the bias, so the bias is the level: an explicit one
+(gsg-emit "vs_bias_level" (gfx-code shade-stage vertex))
 
 ;; 7. Compute LDS + WorkgroupMemory barrier + 4-component typed storage images + 3D LocalSize
 (grv-reset)

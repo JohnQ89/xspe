@@ -8,6 +8,6 @@ fs_dims_mrt: 936 words, hash 6866505C
 refuse_input_in_compute: refused why 2 (ok)
 refuse_kill_in_vs: refused why 2 (ok)
 refuse_ddx_in_vs: refused why 2 (ok)
-refuse_bias_in_vs: refused why 2 (ok)
+vs_bias_level: 197 words, hash 83D86709
 cs_lds_img4: 383 words, hash 9EF20BF1
 refuse_lds_in_vs: refused why 2 (ok)
