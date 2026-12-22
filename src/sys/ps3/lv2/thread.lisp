@@ -68,6 +68,7 @@
 (defconstant wait-eflag 10)               ; WARG0 bit pattern, WARG1 mode, WARG2 result ptr
 (defconstant wait-equeue 11)
 (defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
+(defconstant wait-page-fault 15)           ; in the middle of an access to guest address WOBJ (pgfault.lisp)
 (defconstant wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
 (defconstant wait-once 14)                 ; sys_ppu_thread_once (prx4user.lisp): guest once_ctrl address WOBJ
 
@@ -435,6 +436,4 @@
 
 (deflv2-todo
   (50 "sys_ppu_thread_stop")
-  (51 "sys_ppu_thread_restart")
-  (57 "sys_ppu_thread_recover_page_fault")
-  (58 "sys_ppu_thread_get_page_fault_context"))
+  (51 "sys_ppu_thread_restart"))

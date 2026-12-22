@@ -1880,6 +1880,13 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 	alias_unmap_chunks(CTIL_N(mem), to, size, "CTIL_N(host_fmem_unalias)");
 }
 
+/* guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD): not written for Win32 (VirtualProtect and the vectored handler could do it) */
+int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
+{
+	(void)ea, (void)size, (void)on;
+	return -1;
+}
+
 /* ---- atomics ---- */
 
 static SRWLOCK cas_lock = SRWLOCK_INIT;

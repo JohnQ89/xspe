@@ -1,0 +1,8 @@
+mmapper: the page faults of the area at 50000000 are not watched (CELL_ENOSYS): the deterministic scheduler has one host thread, which cannot wait in an access
+area 00000000
+memory 00000000
+queue 00000000
+watch, not an area's start 80010002
+watch, no queue 80010005
+watch 80010003
+stop 6

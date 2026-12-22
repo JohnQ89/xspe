@@ -48,7 +48,7 @@
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     #:sched-host-wait-multi
     ;; the host's threads (hosts.lisp)
-    #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
+    #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-wait #:host-sched-self #:host-sched-held
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
     #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)

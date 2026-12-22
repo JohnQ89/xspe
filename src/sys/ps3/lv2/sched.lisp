@@ -392,6 +392,7 @@
                            ((= w wait-sema) "semaphore") ((= w wait-rlock) "rwlock read") ((= w wait-wlock) "rwlock write")
                            ((= w wait-eflag) "event flag") ((= w wait-equeue) "event queue") ((= w wait-retry) "a retried call")
                            ((= w wait-spu-group) "SPU thread group") ((= w wait-once) "once")
+                           ((= w wait-page-fault) "a page fault at")
                            (t "?"))))
 
 (defun lv2-stall-body ()

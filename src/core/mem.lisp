@@ -208,6 +208,28 @@
     (remhash (+ (ash to -12) i) *guest-memory*))
   nil)
 
+;;; ---- guest memory with nothing behind it ------------------------------------------
+;;;
+;;; (host-mem-guard ea size on): with ON 1 the guest's threads can neither
+;;; read nor write the SIZE bytes of the flat memory at EA, whole host pages
+;;; (64 KiB always are); with ON 0 they can again, and the bytes are those of
+;;; before. 0, or -1 where the host cannot: nothing changed then. No access
+;;; pays for it: the pages' rights are the host's, and an access there is a
+;;; host fault. Its handler calls the program's entry "mem_fault" with the
+;;; address, on the host thread that made the access and in the middle of it:
+;;;
+;;;   * 1: the access is made again, so the entry first gives the page back,
+;;;     or waits until somebody did;
+;;;   * 0: the fault is the host's to report, as without a guard.
+;;;
+;;; A run on one host thread has nobody else to give the page back: only a
+;;; run on host threads (src/core/sched/host.lisp) guards memory. The unix
+;;; resolute does it with mprotect and a handler of SIGSEGV and SIGBUS;
+;;; MS-DOS's and Win32's answer -1, and so does the reference.
+
+(defhost host-mem-guard ((ea (unsigned-byte 32)) (size (unsigned-byte 32)) (on (unsigned-byte 8))) (signed-byte 32)
+  -1)
+
 ;;; ---- byte order (docs/norm.md, topic 8) ----------------------------------------
 ;;;
 ;;; The order in which an n-bit HOST-MEM-READ assembles bytes is the core

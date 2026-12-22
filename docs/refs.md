@@ -8635,6 +8635,11 @@ code is never translated or copied. Cite the file and the commit.
     (`rpcs3/Emu/Memory/vm.cpp`, `_find_map`), the IPC key rules
     (`lv2/sys_sync.h`, `lv2_obj::create`), sysPrxForUser's wrappers
     (`Modules/sys_mmapper_.cpp`);
+  * LV2's page faults (src/sys/ps3/lv2/pgfault.lisp): syscalls 327, 57 and
+    58 (`lv2/sys_mmapper.cpp`, `lv2/sys_mmapper.h`, `lv2/sys_ppu_thread.cpp`,
+    `lv2/sys_ppu_thread.h`'s `sys_ppu_thread_icontext_t`), the event's words
+    and when the thread goes on (`Utilities/Thread.cpp`,
+    `handle_access_violation`);
   * cellFs's fsync and free space (src/sys/ps3/lv2/fs.lisp):
     `lv2/sys_fs.cpp` (`sys_fs_fsync`, `sys_fs_disk_free`, fcntl
     0xC0000002, the mount points' block sizes), `Modules/cellFs.cpp`;

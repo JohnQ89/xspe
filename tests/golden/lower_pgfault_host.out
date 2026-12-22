@@ -1,0 +1,25 @@
+area 00000000
+memory 00000000
+queue 00000000
+watch, not an area's start 80010002
+watch, no queue 80010005
+watch 00000000
+watch again 8001000A
+recover, no fault 80010002
+receive 00000000
+source, high FFFE0000
+source, low 00000000
+address in the area 00123458
+the thread's 00000001
+cause 00000002
+context 00000000
+context pc in the thread's code 00000001
+context r3 in the area 00123458
+map 00000000
+recover 00000000
+the storer's value 00000078
+unmap 00000000
+receive again 00000000
+address in the area 00123458
+the loader's value 00000077
+stop 6

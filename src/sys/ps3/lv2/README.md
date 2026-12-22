@@ -25,6 +25,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `event.lisp` | event queues and ports |
 | `timer.lisp` | current time, `sys_timer_usleep`/`sleep`, timers |
 | `mmapper.lisp` | the mmapper: address areas, memory objects mapped into them (syscalls and sysPrxForUser's wrappers) |
+| `pgfault.lisp` | page faults (`sys_mmapper_enable_page_fault_notification`, 327): on host threads, a PPU thread at an address of a watched area where nothing is mapped waits in the host's fault handler, its event in the queue, until `sys_ppu_thread_recover_page_fault` (57); `sys_ppu_thread_get_page_fault_context` (58) gives its registers. No access pays for it: the pages lose their rights (core's `host-mem-guard`). The deterministic scheduler answers 327 `CELL_ENOSYS`, said |
 | `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit(spawn), libc bits |
 | `timeline.lisp` | the kit's `--flip-log`: a line per flip, its times and the RSX's counts |
 | `linelog.lisp` | the kit's `--line-log`: the last 64 stores into each reservation line and signals to each SPU thread, and each SPU's last getllar, printed by the watchdog's dump |
@@ -229,7 +230,7 @@ run-loop globals becoming thread-local.
 
 Working: SHA-1/NIDs; dispatch, binding, trap; syscalls 1, 14 (where an SPU
 may take a lock line reservation), 22, 41, 43-49,
-52, 53, 56 (threads), 70-76 (timers), 82, 83, 85-87, 118, 132, 139 (event
+52, 53, 56 (threads), 57, 58, 327 (page faults, on host threads), 70-76 (timers), 82, 83, 85-87, 118, 132, 139 (event
 flags), 90-94, 114 (semaphores), 95-99, 111-113, 115, 116 (lwmutex, lwcond; the raw lwcond calls are
 liblv2's, `sync.lisp` says how they hand the lwmutex over),
 100-110 (mutex, cond), 120-127 (rwlock), 128-131, 133-138, 140 (event

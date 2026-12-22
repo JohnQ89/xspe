@@ -712,6 +712,11 @@ int CTIL_N(host_fmem_dmabuf)(uint32_t ea, uint32_t size, uint32_t *offset, uint8
 uint32_t CTIL_N(host_fmem_gen)(void);
 void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size);
 void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size);
+/* guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD): with ON the SIZE bytes at EA, whole host
+ * pages, lose their rights, and an access there runs the description's entry (define-entry ... "mem_fault" ...) in the
+ * fault's handler, on the thread that made it: 1, the access is made again; 0, the fault is reported as any other.
+ * -> 0, or -1 with nothing changed */
+int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on);
 
 CTIL_INLINE uint8_t CTIL_N(host_mem_read8)(uint32_t ea) { return *CTIL_N(mem_at)(ea); }
 CTIL_INLINE void CTIL_N(host_mem_write8)(uint32_t ea, uint8_t v) { *CTIL_N(mem_at)(ea) = v; }

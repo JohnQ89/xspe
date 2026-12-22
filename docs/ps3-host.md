@@ -240,8 +240,8 @@ The XMB starts a program with no options, and a console shows nobody its TTY. So
 
 A GBA kit (`XSPE_GPU=sw`, interpreted, no window, audio or input host) asks its host for 62 functions. The core
 answers those that are not the screen's with these syscalls. The last column says what is known of each on a console:
-**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **?**, nothing. All but 58 have run
-in the PS3's kit, in hle and mle.
+**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **?**, nothing. All have run in
+the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 
 | For | Syscalls | Console |
 |---|---|---|
@@ -250,7 +250,7 @@ in the PS3's kit, in hle and mle.
 | | 335, 329, 331 (all given back before a second try with 64 KiB pages), 352 `sys_memory_get_user_memory_size` | ? |
 | memory of the resolute's own | 348 `sys_memory_allocate` | ? |
 | an access where guest memory has no part: its last words | 128 `sys_event_queue_create`, 130 `sys_event_queue_receive` | C |
-| | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context`. If LV2 refuses 327, the run goes on without the watch. The PS3's kit answers 327 and sends no event yet, so this path has not run | ? |
+| | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context`. If LV2 refuses 327, the run goes on without the watch. The PS3's kit refuses 327 with `--deterministic`, which has no watch | ? |
 | the clock | `mftb`, 147 `sys_time_get_timebase_frequency`, 145 `sys_time_get_current_time`, 141 `sys_timer_usleep` | C |
 | the TTY | 403 `sys_tty_write` | C |
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |

@@ -19,6 +19,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/event.lisp
     ${CMAKE_CURRENT_LIST_DIR}/timer.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mmapper.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pgfault.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prx4user.lisp
     ${CMAKE_CURRENT_LIST_DIR}/timeline.lisp
     ${CMAKE_CURRENT_LIST_DIR}/watch.lisp

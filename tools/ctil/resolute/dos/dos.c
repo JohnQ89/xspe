@@ -2298,6 +2298,13 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 		dos_fatal("an unalias the loader refused (X_UNALIAS)", "CTIL_N(host_fmem_unalias)");
 }
 
+/* guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD): one host thread: nobody could give the page back */
+int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
+{
+	(void)ea, (void)size, (void)on;
+	return -1;
+}
+
 void CTIL_N(host_cas_lock)(void) {}
 void CTIL_N(host_cas_unlock)(void) {}
 void CTIL_N(host_line_lock)(uint64_t ea) { (void)ea; }

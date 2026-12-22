@@ -1959,6 +1959,13 @@ foreach(v "" host weak)
             ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_${pw_name} PROPERTIES LABELS golden TIMEOUT 300)
 endforeach()
+# LV2's page faults (tests/sys/ps3/lv2/pgfprg.lisp): a thread at an address with nothing mapped waits, in the host's
+# fault handler, until another maps memory there and lets it go on; and the deterministic scheduler's refusal
+set(xspe_pgf_test ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/pgfprg.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/pgfault.lisp)
+xspe_lower_test(pgfault ${XSPE_CORE} ${xspe_pgf_test})
+xspe_lower_run(lower_pgfault_host pgfault_host NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${xspe_pgf_test})
+set_tests_properties(lower_pgfault_host PROPERTIES TIMEOUT 300)
 # a producer and a consumer hand items over under a mutex and a condition variable on host threads, the run in
 # short slices whose starts wake every thread (tests/sys/ps3/lv2/condwake.lisp), each timed wait planned as a
 # sleep then a spin (tests/sched/spinpriced.lisp): each still sees its own wake at once, not at its deadline

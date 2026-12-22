@@ -6871,6 +6871,68 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 		CTIL_N(trap)("mmap of an unalias failed", "CTIL_N(host_fmem_unalias)");
 }
 
+/* ---- guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD) ---- */
+
+/* the entry that an access to a guarded page runs; weak: a program that guards nothing has none */
+#if defined(__APPLE__)
+__attribute__((weak)) uint32_t CTIL_N(mem_fault)(uint32_t ea) { (void)ea; return 0; }
+#elif defined(__GNUC__) || defined(__xspe_cc__)
+__attribute__((weak))
+uint32_t CTIL_N(mem_fault)(uint32_t ea);
+#else
+uint32_t CTIL_N(mem_fault)(uint32_t ea);
+#endif
+
+static struct sigaction guard_old_segv, guard_old_bus;
+static int guard_on; /* the handlers are there: set once, under the machine lock */
+
+/* A synchronous fault of guest code, or of a call the guest made: no lock of this process is held in the middle of
+ * the access but, in a call, the machine's (the entry answers 0 then), so the entry may lock and wait. Any other
+ * fault goes to the handler there was; with none, the default comes back and the access faults again, for good */
+static void guard_fault(int sig, siginfo_t *si, void *uc)
+{
+	struct sigaction *old = sig == SIGBUS ? &guard_old_bus : &guard_old_segv;
+	uintptr_t off = (uintptr_t)si->si_addr - (uintptr_t)CTIL_N(mem);
+	int e = errno;
+	if (off <= (uintptr_t)CTIL_MEM_TOP && CTIL_N(mem_fault)((uint32_t)off)) {
+		errno = e;
+		return;
+	}
+	errno = e;
+	if (old->sa_flags & SA_SIGINFO)
+		old->sa_sigaction(sig, si, uc);
+	else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN)
+		old->sa_handler(sig);
+	else {
+		fflush(stdout); /* what the entry said of it */
+		signal(sig, SIG_DFL);
+	}
+}
+
+int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
+{
+	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	if (size == 0)
+		return 0;
+	if (!CTIL_N(mem_fault) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
+		return -1;
+	if (on && !guard_on) {
+		struct sigaction sa;
+		memset(&sa, 0, sizeof sa);
+		sa.sa_sigaction = guard_fault;
+		sigemptyset(&sa.sa_mask);
+		sa.sa_flags = SA_SIGINFO | SA_NODEFER; /* a wait in the handler is long, and a fault in it is not ours */
+		if (sigaction(SIGSEGV, &sa, &guard_old_segv) != 0)
+			return -1;
+		if (sigaction(SIGBUS, &sa, &guard_old_bus) != 0) {
+			(void)sigaction(SIGSEGV, &guard_old_segv, NULL);
+			return -1;
+		}
+		guard_on = 1;
+	}
+	return mprotect(CTIL_N(mem) + ea, size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
+}
+
 /* guest memory is mapped again (a state load): no range is shared, and no alias is left */
 static void fmem_forget(void)
 {

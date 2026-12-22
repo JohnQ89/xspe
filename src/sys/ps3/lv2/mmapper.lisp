@@ -16,7 +16,8 @@
 ;;;; The platform maps all of guest memory, so mapping is bookkeeping, with
 ;;;; what the guest can see of physical memory kept: a memory object is
 ;;;; zero when first mapped, and its contents follow it when it is mapped
-;;;; again elsewhere. One mapping of an object at a time: a second one
+;;;; again elsewhere. An access where nothing is mapped reaches that
+;;;; memory too, unless the process asked to hear of it (pgfault.lisp). One mapping of an object at a time: a second one
 ;;;; (LV2 would alias the pages) is refused with CELL_EBUSY and said.
 ;;;;
 ;;;; Areas are searched from 0x10000000 up, as LV2 does, past what this
@@ -40,12 +41,15 @@
 (defconstant vm-max 8)
 (defconstant sys_vm_policy_auto_recommended 1)
 
-(declaim (type (simple-array (unsigned-byte 32) (16)) *mm-area-base* *mm-area-size* *mm-area-flags*)
+(declaim (type (simple-array (unsigned-byte 32) (16)) *mm-area-base* *mm-area-size* *mm-area-flags* *mm-area-watch*)
          (type (simple-array (unsigned-byte 32) (8)) *vm-addr* *vm-vsize* *vm-psize* *vm-cid*)
          (type (unsigned-byte 64) *vm-total-vsize*))
 (defparameter *mm-area-base* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mm-area-size* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mm-area-flags* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+;; a watched area: the id of the event queue that hears of the accesses where nothing is mapped, 0 for none
+;; (sys_mmapper_enable_page_fault_notification, pgfault.lisp)
+(defparameter *mm-area-watch* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vm-addr* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vm-vsize* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vm-psize* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -65,6 +69,9 @@
 (defun mm-reset ()
   (setq *mm-used* 0 *vm-total-vsize* 0)
   (dotimes (i mm-area-max)
+    (when (/= (aref *mm-area-watch* i) 0)
+      (host-mem-guard (aref *mm-area-base* i) (aref *mm-area-size* i) 0)
+      (setf (aref *mm-area-watch* i) 0))
     (setf (aref *mm-area-base* i) 0 (aref *mm-area-size* i) 0 (aref *mm-area-flags* i) 0))
   (dotimes (i vm-max)
     (setf (aref *vm-addr* i) 0 (aref *vm-vsize* i) 0 (aref *vm-psize* i) 0 (aref *vm-cid* i) 0)))
@@ -135,14 +142,27 @@
         (setq free 0)))
     (= free 1)))
 
+(defun mm-guard (addr size on)
+  "take (ON 1) or give back (ON 0) the guest's rights to the SIZE bytes at ADDR, when their area is watched"
+  (declare (type (unsigned-byte 32) addr size) (type (unsigned-byte 8) on))
+  (let ((a (mm-area-of addr)))
+    (when (and (< a mm-area-max) (/= (aref *mm-area-watch* a) 0))
+      (host-mem-guard addr size on)))
+  nil)
+
 (defun mm-place (s addr)
   "map memory object S at ADDR: zero the first time, its contents moved after"
   (declare (type (unsigned-byte 32) s addr))
   (let ((last (mem-last s)) (n (ash (mem-size s) -3)))
+    (mm-guard addr (mem-size s) 0)
     (if (= last 0)
         (dotimes (i n) (mem-write 64 (+ addr (* 8 i)) 0))
         (when (/= last addr)
-          (dotimes (i n) (mem-write 64 (+ addr (* 8 i)) (mem-read 64 (+ last (* 8 i)))))))
+          (let ((bare (mm-range-free-p last (mem-size s))))
+            ;; the bytes of its last place, which a watched area may have closed since
+            (when bare (mm-guard last (mem-size s) 0))
+            (dotimes (i n) (mem-write 64 (+ addr (* 8 i)) (mem-read 64 (+ last (* 8 i)))))
+            (when bare (mm-guard last (mem-size s) 1)))))
     (setf (mem-mapped s) addr (mem-last s) addr)))
 
 ;;; ---- address areas ---------------------------------------------------------------
@@ -182,7 +202,9 @@
   (let ((a (mm-area-of addr)))
     (cond ((or (= a mm-area-max) (/= (aref *mm-area-base* a) addr)) cell_einval)
           ((not (mm-range-free-p addr (aref *mm-area-size* a))) cell_ebusy)
-          (t (setf (aref *mm-area-base* a) 0 (aref *mm-area-size* a) 0 (aref *mm-area-flags* a) 0)
+          (t (mm-guard addr (aref *mm-area-size* a) 0)
+             (setf (aref *mm-area-watch* a) 0)
+             (setf (aref *mm-area-base* a) 0 (aref *mm-area-size* a) 0 (aref *mm-area-flags* a) 0)
              cell_ok))))
 
 (deflv2 326 "sys_mmapper_allocate_fixed_address" ()
@@ -196,11 +218,6 @@
                    (aref *mm-area-size* slot) mm-area-unit
                    (aref *mm-area-flags* slot) sys_memory_page_size_1m)
              cell_ok))))
-
-(deflv2 327 "sys_mmapper_enable_page_fault_notification" ((start-addr u32) (event-queue-id u32))
-  (cond ((= (mm-area-of start-addr) mm-area-max) cell_einval)
-        ((= (obj-find event-queue-id obj-equeue) obj-max) cell_esrch)
-        (t cell_ok)))
 
 (deflv2 336 "sys_mmapper_change_address_access_right" ((addr u32) (flags u64))
   (if (= (mm-area-of addr) mm-area-max) cell_einval cell_ok))
@@ -355,6 +372,7 @@
     (cond ((or (= (mm-area-of addr) mm-area-max) (= found obj-max)) cell_einval)
           ((= mem-id 0) cell_efault)
           (t (setf (mem-mapped found) 0)
+             (mm-guard addr (mem-size found) 1)
              (mem-write 32 mem-id (obj-id found))
              cell_ok))))
 
