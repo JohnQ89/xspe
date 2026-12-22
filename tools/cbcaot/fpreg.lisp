@@ -1186,7 +1186,8 @@
            (or (= rd1 rd) (not (aot-live-at-p (+ pc1 8) rd)))))))
 
 (defun fp-can-fuse-ld-int-alu-at-p (ld-pc ld-idx ld-w)
-  "true on x86-64 native if ld32/ld64 LD-W at LD-PC is followed by int add/sub/and/or/xor consuming its dead result"
+  "true on x86-64 native if ld32/ld64 LD-W at LD-PC is followed by int add/sub/and/or/xor consuming its dead result,
+   and by no access that the sum is the address of"
   (declare (type u64 ld-pc ld-w) (type u32 ld-idx))
   (when (or (not (aot-host-is :x86-64))
             (not (fp-native-p))
@@ -1205,7 +1206,9 @@
            (>= (aref *fp-fn-map* rd) +fp-fmax+)
            (or (and (= rb1 rd) (/= ra1 rd) (not (fp-k-elided-p ra1)))
                (and (/= op1 #x02) (= ra1 rd) (/= rb1 rd) (not (fp-k-elided-p rb1))))
-           (or (= rd1 rd) (not (aot-live-at-p (+ pc1 8) rd)))))))
+           (or (= rd1 rd) (not (aot-live-at-p (+ pc1 8) rd)))
+           ;; a sum that is the next access's address is that access's base and index: the load stays one
+           (not (fp-can-fuse-add-mem-p pc1 (+ ld-idx 1) w1))))))
 
 (defun fp-can-fuse-add-li-st-p (pc idx insn)
   "true on x86-64 native if add64 r_a, b, i; li r_v, imm; st8/st32 r_v, disp(r_a) with dead temps"

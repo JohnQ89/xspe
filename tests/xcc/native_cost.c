@@ -133,6 +133,19 @@ eq(const char *what, int64_t got, int64_t want)
 	}
 }
 
+/* memory whose base another word holds, as an emulator's RAM: each access is that base plus the index. The sum of a
+ * loaded value and another is a value, and there the load may be the addition's own operand */
+struct machine {
+	uint8_t *ram;
+	uint64_t count;
+};
+static uint8_t ram[64];
+static struct machine box = { ram, 5 };
+NOINLINE uint32_t base_read(struct machine *m, uint32_t i) { return m->ram[i]; }
+NOINLINE uint32_t base_read_wide(struct machine *m, uint32_t i) { return *(uint32_t *)(m->ram + i); }
+NOINLINE void base_write(struct machine *m, uint32_t i, uint32_t v) { m->ram[i] = (uint8_t)v; }
+NOINLINE uint64_t loaded_sum(struct machine *m, uint64_t i) { return m->count + i; }
+
 int
 main(void)
 {
@@ -209,6 +222,11 @@ main(void)
 	}
 	if (g8 == 1)
 		addr_farthest();
+	base_write(&box, 7, 0x1A5);
+	base_write(&box, 8, 0x3C);
+	eq("a byte through the base", base_read(&box, 7), 0xA5);
+	eq("a word through the base", base_read_wide(&box, 7), 0x3CA5);
+	eq("a loaded value and another", (int64_t)loaded_sum(&box, 37), 42);
 	if (!bad)
 		printf("native_cost ok\n");
 	return bad;

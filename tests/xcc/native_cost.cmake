@@ -3,6 +3,8 @@
 # objdump, the cost each group of functions is about, read in the x86-64 disassembly:
 # - const_*: a constant is an immediate in every block that reads it, never a register's
 # - addr_*: a global's address is a displacement, never a register's
+# - base_*: an access to memory whose base a word holds is that base plus the index, with no addition before it;
+#   loaded_sum, whose sum is no address, still adds the word from memory
 # cmake -DXCC=... -DCBCAOT=... -DLIBC=... [-DOBJDUMP=...] -DSRC=... -DOUT=... -P native_cost.cmake
 cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
@@ -98,4 +100,15 @@ endfunction()
 far_address(addr_far 0x80000008 "(-0x7ffffff8|0xffffffff80000008)")
 far_address(addr_far_store 0x80000008 "(-0x7ffffff8|0xffffffff80000008)")
 far_address(addr_farthest -0x8000000000000000 0x0)
+# FN's access has a base and an index, and nothing is added
+foreach(fn base_read base_read_wide base_write)
+    body(${fn} text)
+    if(text MATCHES "[ \t]add" OR NOT text MATCHES "\\(%r[a-z0-9]+, ?%r[a-z0-9]+")
+        message(FATAL_ERROR "${fn}: an access at a base plus an index wanted, and no addition:\n${text}")
+    endif()
+endforeach()
+body(loaded_sum text)
+if(NOT text MATCHES "[ \t]addq?[ \t]+0x8\\(%r")
+    message(FATAL_ERROR "loaded_sum: an addition from memory wanted:\n${text}")
+endif()
 # addr_float is held to its answers only:a floating load or store takes its address from a register still (fpreg.lisp)
