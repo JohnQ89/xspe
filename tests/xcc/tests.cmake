@@ -375,6 +375,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_ldsink
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ldsink -P ${cc_t}/ldsink.cmake)
+        add_test(NAME xcc_mainret
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/mainret.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_mainret -P ${cc_t}/mainret.cmake)
         add_test(NAME xcc_local_color
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/local_color.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_local_color -P ${cc_t}/local_color.cmake)

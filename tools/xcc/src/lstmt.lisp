@@ -590,6 +590,8 @@
           (lmem +o-st+ 3 +r-va+ +r-sp+ (frame-off (lw fva))))
         (lstmt (ca a fn))
         (bail)
+        ;; main that ends without a return gives 0 (C99 5.1.2.2.3); a return jumps past this
+        (when (name-is (sy name s) "main") (konst 0 0))
         (setlab (lw retlab))
         (when (> ncs 0)
           (let ((j 0))
