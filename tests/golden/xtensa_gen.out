@@ -23,7 +23,8 @@ wrmsk_expstate                                   00000030
 read_impwire                                     00000000
 ritlb0: page and ASID                            00010001
 ritlb1: translation                              00050007
-pitlb: hit                                       00000012
+pitlb: the page, hit, the way                    0001000A
+pdtlb: the page, hit, the way                    00010012
 iitlb, pitlb: miss                               00000000
 witlb leaves the data TLB                        00000000
 diwbui.p: the next line                          00002020
@@ -88,5 +89,5 @@ xsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
 wsr.mmid, ring 0: EXCCAUSE (FF none)             00000000
 wsr.configid0, ring 0: EXCCAUSE (FF none)        00000000
 simcall, ring 0: EXCCAUSE (FF none)              000000FF
-83 checks, 0 wrong
+84 checks, 0 wrong
 [exit 0]

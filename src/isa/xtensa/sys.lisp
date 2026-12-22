@@ -251,8 +251,10 @@
 (defmacro tlb-region (as) `(bit-field ,as 29 3))
 (defmacro tlb-page (as) `(logand ,as #xE0000000))
 
-;; the five instructions of the TLB SIDE (I or D), whose entries are in V and P
-(defmacro deftlb (side v p)
+;; the five instructions of the TLB SIDE (I or D), whose entries are in V and
+;; P. PxTLB gives the page, the hit bit and, below it, the WAY-BITS of the
+;; way ([XTISA] figures 4-39 and 4-40), or 0 on a miss ([QEMUXT] ptlb)
+(defmacro deftlb (side v p way-bits)
   (flet ((name (fmt) (intern (format nil fmt side) :isa.xtensa)))
     `(progn
        (defxt* (,(name "R~ATLB0")) (tt ss) (:doc "RITLB0, RDTLB0 at, as: an entry's page and ASID") (:privileged)
@@ -271,7 +273,7 @@
                    (dotimes (k 64)
                      (let ((e (reg ,v k)))
                        (when (and (/= (logand e #xFF) 0) (= (logand e #xFFFFF000) vpn))
-                         (setq hit (logior #x10 (bit-field k 0 4))))))
+                         (setq hit (logior vpn ,(ash 1 way-bits) (bit-field k 0 ,way-bits))))))
                    (set-reg ar tt hit)))
            (:region-protection (set-reg ar tt (logior (tlb-page (reg ar ss)) 1)))))
        (defxt* (,(name "I~ATLB")) (ss) (:doc "IITLB, IDTLB as: invalidate an entry") (:privileged)
@@ -284,8 +286,8 @@
                    (set-reg ,v idx (logior (logand (reg ar ss) #xFFFFF000) (logand (reg rasid) #xFF)))
                    (set-reg ,p idx (reg ar tt))))
            (:region-protection (set-reg ,p (tlb-region (reg ar ss)) (wrap 4 (reg ar tt)))))))))
-(deftlb "I" itlb-v itlb-p)
-(deftlb "D" dtlb-v dtlb-p)
+(deftlb "I" itlb-v itlb-p 3)
+(deftlb "D" dtlb-v dtlb-p 4)
 
 ;;; ---- the caches [XTISA] 4.5 ------------------------------------------------------------
 ;;;

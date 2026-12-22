@@ -101,7 +101,8 @@
 (on :mmu
   (check-a3 "ritlb0: page and ASID" '((witlb a5 a4) (ritlb0 a3 a4)) '((4 #x10002) (5 #x50007)) #x10001)
   (check-a3 "ritlb1: translation" '((witlb a5 a4) (ritlb1 a3 a4)) '((4 #x10002) (5 #x50007)) #x50007)
-  (check-a3 "pitlb: hit" '((witlb a5 a4) (pitlb a3 a4)) '((4 #x10002) (5 #x50007)) #x12)
+  (check-a3 "pitlb: the page, hit, the way" '((witlb a5 a4) (pitlb a3 a4)) '((4 #x10002) (5 #x50007)) #x1000A)
+  (check-a3 "pdtlb: the page, hit, the way" '((wdtlb a5 a4) (pdtlb a3 a4)) '((4 #x10002) (5 #x50007)) #x10012)
   (check-a3 "iitlb, pitlb: miss" '((witlb a5 a4) (iitlb a4) (pitlb a3 a4)) '((4 #x10002) (5 #x50007)) 0)
   (check-a3 "witlb leaves the data TLB" '((witlb a5 a4) (pdtlb a3 a4)) '((4 #x10002) (5 #x50007)) 0))
 (on :region-protection

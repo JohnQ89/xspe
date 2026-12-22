@@ -81,7 +81,7 @@
              (list (rrr 5 0 14 2 3)      ; wdtlb a3, a2 (vaddr=a2, paddr=a3)
                    (rrr 5 0 11 2 4)      ; rdtlb0 a4, a2
                    (rrr 5 0 15 2 5)      ; rdtlb1 a5, a2
-                   (rrr 5 0 13 2 6)      ; pdtlb a6, a2 -> hit (#x10 | way)
+                   (rrr 5 0 13 2 6)      ; pdtlb a6, a2 -> hit (the page | #x10 | way)
                    (rrr 5 0 12 2 0)      ; idtlb a2
                    (rrr 5 0 13 2 7))     ; pdtlb a7, a2 -> miss (0)
              :steps 6
@@ -90,7 +90,7 @@
                             (aref (xtensa-ar c) 3) #x00050007)))))
   (opt-check "wdtlb+rdtlb0" (aref (xtensa-ar cpu) 4) #x00010001)
   (opt-check "wdtlb+rdtlb1" (aref (xtensa-ar cpu) 5) #x00050007)
-  (opt-check "pdtlb hit" (aref (xtensa-ar cpu) 6) #x12)
+  (opt-check "pdtlb hit" (aref (xtensa-ar cpu) 6) #x10012)
   (opt-check "idtlb+pdtlb miss" (aref (xtensa-ar cpu) 7) 0))
 
 ;; 4. BREAK sets DEBUGCAUSE.BI (#x04) and jumps to debug vector (level 6)
