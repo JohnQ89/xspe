@@ -1847,21 +1847,6 @@
      (rec-x86 (rec-form je.rel32) 0 0 0 0)
      (setq ,none *rec-pos*)))
 
-(defmacro x86-aot-push-ret-stub (at)
-  "push the address of the return stub, at AT of this code (through rcx)"
-  `(progn
-     (rec-emit-m (rec-form lea.r64.m) 1 16 (rec-no-index) 1 0 0 0)
-     (rec-patch-rel32-to *rec-pos* ,at)
-     (rec-x86 (rec-glue :push) 0 1 0 0)))
-
-(defun rec-patch-rel32-to (at target)
-  "the rel32 ending at AT goes to TARGET of this code"
-  (declare (type u32 at target))
-  (let ((d (wrap 32 (- target at))))
-    (declare (type u32 d))
-    (dotimes (i 4) (setf (aref *rec-code* (+ (- at 4) i)) (ldb (byte 8 (* 8 i)) d))))
-  nil)
-
 (defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
   "the object's shared stubs into *rec-code*, the enter stub first: C calls it at .text's first byte
    (host_aot_run). The others by the kind of the jumps to them (aot.lisp, rec-aot-commit)"
@@ -1869,9 +1854,9 @@
            (ignorable base ncode table-sym text-sym save-k))
   (rec-prologue-begin)
   (x86-64-only
-    (let ((ret-stub 0) (go 0) (enter 0) (past 0) (odd 0) (none 0) (past2 0) (odd2 0) (none2 0) (past3 0) (odd3 0) (none3 0)
+    (let ((frame 0) (go 0) (enter 0) (past 0) (odd 0) (none 0) (past2 0) (odd2 0) (none2 0) (past3 0) (odd3 0) (none3 0)
           (far-in 0) (far-refuse 0))
-      (declare (type u32 ret-stub go enter past odd none past2 odd2 none2 past3 odd3 none3 far-in far-refuse))
+      (declare (type u32 frame go enter past odd none past2 odd2 none2 past3 odd3 none3 far-in far-refuse))
       ;; enter: the callee-saved registers and the run's base, then GO with edx
       (dotimes (i *rec-npush*)
         (rec-x86 (rec-glue :push) 0 (aref *rec-push* i) 0 0))
@@ -1889,8 +1874,12 @@
       (rec-load-gpr (rec-aot-sp-reg) 255)
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
       (setq enter *rec-pos*)
-      ;; the return stub: a frame made again returns here, the pc it goes to under it
-      (setq ret-stub *rec-pos*)
+      ;; FRAME: the code at rax run in a frame made again, the pc it goes to pushed before. A call, not a push of
+      ;; the address after it and a jump: the host pairs each return with a call, and one without puts every return
+      ;; after it off by one
+      (setq frame *rec-pos*)
+      (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+      ;; the frame's return comes here
       (rec-x86 (rec-glue :pop) 0 0 0 0)
       ;; slow return (kind 9): the native frames dropped, the block of the pc in rax; r254 is in the state
       (setq *rec-aot-stub-slowret* *rec-pos*)
@@ -1910,12 +1899,10 @@
       (rec-x86 (rec-form add.r/m64.r64) 1 0 0 0)
       (rec-x86 (rec-form test.r/m32.r32) 2 2 0 0)
       (rec-x86 (rec-form js.rel32) 0 0 0 0)
-      (let ((inside *rec-pos*) (frame 0) (bare 0))
-        (declare (type u32 inside frame bare))
+      (let ((inside *rec-pos*) (bare 0))
+        (declare (type u32 inside bare))
         (rec-x86-ctx (rec-form push.r/m64) 0 (rec-gpr-off 254))
-        (setq frame *rec-pos*)
-        (x86-aot-push-ret-stub ret-stub)
-        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0)
+        (rec-emit-jmp frame)
         (rec-patch-rel32 inside)
         (rec-x86 (rec-form test.r/m32.imm32) 0 2 0 +aot-has-slot+)
         (rec-x86 (rec-form je.rel32) 0 0 0 0)
@@ -1951,8 +1938,8 @@
       (setq *rec-aot-stub-limit* *rec-pos*)
       (rec-x86-ctx (rec-glue :load 64) 4 #x828)
       (rec-x86 (rec-glue :push) 0 0 0 0)
-      (x86-aot-push-ret-stub ret-stub)
-      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
+      (rec-mov 0 2)
+      (rec-emit-jmp frame)
       ;; aot_indmiss (kind 7): store r255 and pc=npc=rax, eax=1, fall into shared aot_epilogue
       (rec-patch-rel32 past) (rec-patch-rel32 odd) (rec-patch-rel32 none)
       (rec-patch-rel32 past2) (rec-patch-rel32 odd2) (rec-patch-rel32 none2)

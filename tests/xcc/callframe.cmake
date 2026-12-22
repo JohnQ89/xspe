@@ -67,6 +67,13 @@ if(NOT nframes EQUAL 1 OR NOT npcs EQUAL 0)
     message(FATAL_ERROR "the object holds the host's frame ${nframes} times (1 expected) and reads a return's pc from "
         "the native stack at ${npcs} places (0 expected)")
 endif()
+# C's way in, and a frame made again, run the code at rax by a call whose return comes right after it (call rax; pop rax),
+# so that each return of the object has its call
+string(REGEX MATCHALL "ffd058" ways "${hex}")
+list(LENGTH ways nways)
+if(NOT nways EQUAL 1)
+    message(FATAL_ERROR "the object calls a frame's code from ${nways} places (1 expected)")
+endif()
 # r255 stays in one host register over calls and returns: the state has it only around the calls into C and in the stubs
 string(REGEX MATCHALL "4[9d]8[9b][89ab][2a]f8070000" sps "${hex}")
 list(LENGTH sps nsps)
