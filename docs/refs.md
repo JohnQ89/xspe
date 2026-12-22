@@ -37,6 +37,7 @@
   * [Motorola 680x0 (src/isa/m68k: the 68000 to the 68060, the CPU32, the SCC68070)](#motorola-680x0-srcisam68k-the-68000-to-the-68060-the-cpu32-the-scc68070)
   * [The 6502 family (src/isa/m6502)](#the-6502-family-srcisam6502)
   * [Hitachi/Renesas SuperH (src/isa/sh: the SH-1, SH-2, SH-3, SH-4)](#hitachirenesas-superh-srcisash-the-sh-1-sh-2-sh-3-sh-4)
+  * [Sega Dreamcast (src/sys/dreamcast)](#sega-dreamcast-srcsysdreamcast)
   * [The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)](#the-nintendo-dss-display-srcisandsgx-srcisands2d-srcsysndsgpulisp)
   * [Hitachi/Renesas H8/300 family (src/isa/h8300: H8/300, H8/300H, H8S, H8SX)](#hitachirenesas-h8300-family-srcisah8300-h8300-h8300h-h8s-h8sx)
   * [National Semiconductor NS32000 family (src/isa/ns32k: NS32032, NS32532)](#national-semiconductor-ns32000-family-srcisans32k-ns32032-ns32532)
@@ -3388,6 +3389,21 @@ they belong to.
   flush (PREFM). src/isa/sh/fpu.lisp translates `sh4fpu.cpp`'s FIPR, FTRV,
   FSCA and FSRRA bit for bit (its tables included) under its MIT license,
   with its copyright lines. Its cycle comments are the cost model's.
+
+### Sega Dreamcast (src/sys/dreamcast)
+
+- **[KOS-PVR]** KallistiOS, https://github.com/KallistiOS/KallistiOS, commit
+  `06c34108e124cef903dc05419463dbcc386196e9` (2026-12-20), BSD-style
+  licence: `kernel/arch/dreamcast/include/dc/pvr/pvr_regs.h`, the PowerVR2's
+  registers by offset from 5F8000h (0CCh the VBlank interrupt's lines, 0D8h
+  the lines and clocks of a frame, 10Ch the sync status), and
+  `include/dc/asic.h`, the system bus's interrupt bits. Facts only.
+- **[MAME-PVR2]** MAME (the commit of [MAME]), BSD-3-Clause,
+  `src/mame/sega/powervr2.cpp`: the same offsets by the maker's names
+  (SPG_VBLANK_INT 0CCh, SPG_LOAD 0D8h), and the PVR DMA's registers from
+  5F7C00h: SB_PDSTAP (video memory) at 00h, SB_PDSTAR (main memory) at 04h;
+  `dc.h` there: the interrupt bits of SB_ISTNRM (IST_DMA_PVR, bit 11). Facts
+  only.
 
 ### The Nintendo DS's display (src/isa/ndsgx, src/isa/nds2d, src/sys/nds/gpu*.lisp)
 

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Sega Dreamcast machine (src/sys/dreamcast), in a build of it (XSPE_MACHINE=dreamcast):
 # - dreamcast_dev: RAM/VRAM mirrors, Holly IRQs/DMAs, PVR2 TA 3D rasterization & scanout, AICA PCM + ARM7DI, Maple DMA, GD-ROM SPI/DMA, Store Queues, TMU/SCIF;
+# - dreamcast_loader: an SH-4 ELF32 it loads, and each image it refuses, by name;
 # - dreamcast_low / lower_dreamcast_low: real assembled SH-4 1ST_READ.BIN rendering RGB565 bars + Holly VBlank IRQs;
 # - dreamcast_kit_bin / dreamcast_kit_elf: runs generated 1ST_READ.BIN and SH-4 ELF32 images through the dreamcast binary.
 if(XSPE_MACHINE STREQUAL "dreamcast")
     set(dreamcast_t ${CMAKE_CURRENT_LIST_DIR})
     set(dreamcast_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SH_MACHINE} ${XSPE_A32} ${XSPE_DREAMCAST})
     xspe_eval_test(dreamcast_dev ${dreamcast_lisp} ${dreamcast_t}/dev.lisp)
+    xspe_eval_test(dreamcast_loader ${dreamcast_lisp} ${dreamcast_t}/loader.lisp)
     xspe_eval_test(dreamcast_low ${dreamcast_lisp} ${dreamcast_t}/low.lisp ${dreamcast_t}/run.lisp)
     xspe_lower_test(dreamcast_low ${dreamcast_lisp} ${dreamcast_t}/low.lisp)
 endif()

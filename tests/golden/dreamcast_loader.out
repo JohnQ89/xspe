@@ -1,0 +1,29 @@
+an ELF of one segment:
+dreamcast: ELF32 (SH-4) loaded, 1 program headers, entry 8C010000
+  -> loaded
+  its bytes 13121110 17161514, the rest of the segment 0
+a 64-bit ELF:
+dreamcast: the ELF is not little-endian 32-bit SH (class 2, data 1, machine 42)
+  -> refused
+a big-endian ELF:
+dreamcast: the ELF is not little-endian 32-bit SH (class 1, data 2, machine 42)
+  -> refused
+an ELF of another CPU:
+dreamcast: the ELF is not little-endian 32-bit SH (class 1, data 1, machine 40)
+  -> refused
+a program header past the file:
+dreamcast: ELF program header 0 is past the file's end (92 bytes)
+  -> refused
+a segment past the file:
+dreamcast: ELF segment 0 (9 bytes at 84) is past the file's end (92 bytes)
+  -> refused
+a segment larger than the RAM:
+dreamcast: ELF segment 0 (0D000000, 16777217 bytes) falls outside the 16 MiB of Main RAM
+  -> refused
+a segment outside the RAM:
+dreamcast: ELF segment 0 (04000000, 16 bytes) falls outside the 16 MiB of Main RAM
+  -> refused
+a raw 1ST_READ.BIN larger than the RAM:
+dreamcast: 1ST_READ.BIN (16777216 bytes) does not fit in the 16 MiB of Main RAM from 0C010000
+  -> refused
+[exit 0]

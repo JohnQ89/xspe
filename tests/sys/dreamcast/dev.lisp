@@ -22,6 +22,9 @@
 ;; 2. Holly SB_SBREV, PVR_ID, and interrupt routing (IML6 -> IRL 6, INTEVT 320h)
 (check "holly sbrev" (dc-read32 #xA05F689C) #x0000000B)
 (check "pvr id" (dc-read32 #xA05F8000) #x17FD11DB)
+;; the sync generator's registers [KOS-PVR] [MAME-PVR2]: 0CCh VBlank interrupt lines, 0D8h lines and clocks
+(check "spg vblank int at 0CCh" (dc-read32 #xA05F80CC) (logior (ash 21 16) 480))
+(check "spg load at 0D8h" (dc-read32 #xA05F80D8) (logior (ash 524 16) 857))
 (dc-write32 #xA05F6930 +ist-vblank-in+)
 (holly-raise-nrm +ist-vblank-in+)
 (check "holly irq level 6" (sh-irq *cpu*) 6)
