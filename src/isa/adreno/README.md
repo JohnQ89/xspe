@@ -560,7 +560,8 @@ the set's slot u, its sampler slot 8 + u; a projected one's s and t times `rcp` 
 computed index (why 7), another sample (why 8: 1D, 3D, cube, shadow, layers, units past 7) and an input, output, kill
 or derivative in a compute program (why 6) are refused, each with its kind named.
 
-`tex.lisp` writes a texture's and a sampler's descriptors (a linear 2D RGBA8 texture, nearest or linear, the wraps)
+`tex.lisp` writes a texture's and a sampler's descriptors (a linear 2D texture of a format of `format.lisp`, its swap and
+the component each of r g b a reads; nearest or linear, the wraps)
 in the a6xx's and the a8xx's layouts, as Mesa's `fd6_view.cc`; `adreno_tex_<model>` reads them back field by field.
 
 What the device showed (the M3, 09/12):

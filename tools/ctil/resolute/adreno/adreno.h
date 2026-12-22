@@ -35,6 +35,8 @@ uint32_t CTIL_N(host_adreno_map)(int32_t fd, uint64_t offset, uint64_t size);
 void CTIL_N(host_adreno_unmap)(uint32_t map);
 void CTIL_N(host_adreno_map_write32)(uint32_t map, uint64_t off, uint32_t v);
 uint32_t CTIL_N(host_adreno_map_read32)(uint32_t map, uint64_t off);
+/* N bytes of guest memory from EA to OFF of the map, each group of SWAP bytes (1, 2, 4, 8 or 16) reversed */
+void CTIL_N(host_adreno_map_from_guest)(uint32_t map, uint64_t off, uint32_t ea, uint32_t n, uint32_t swap);
 /* the last failure's errno, and an errno's text printed (strerror) */
 int32_t CTIL_N(host_adreno_errno)(void);
 void CTIL_N(host_adreno_say_errno)(int32_t e);

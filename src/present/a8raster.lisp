@@ -6,9 +6,10 @@
 ;;;; (PRESENT-SW-GPU-DRAW): the pair's fragment program (swshade.lisp's PRESENT-GRV-FP-* hooks: its identity,
 ;;;; grv graph, constants and inputs) compiled to ir3 by grvadreno.lisp, its inputs at the draw's varyings (those
 ;;;; the pair reads on a front face, then the clip w for the window position's w), the draw's state as the draw's ST
-;;;; (depth test and writes, blending, viewport, scissor), its textures decoded by the CPU (SW-TEXEL: every format
-;;;; the software path reads) into RGBA8 with their samplers (tex.lisp). The Adreno's rules are Vulkan's, as the
-;;;; software rasterizer's.
+;;;; (depth test and writes, blending, viewport, scissor), its textures copied in the chip's format core's texel
+;;;; plan finds for the guest's (A8R-TEX-PLAN: the bytes as they are or reversed in groups, the components by the
+;;;; descriptor), those with none decoded by the CPU into RGBA8 (SW-TEXEL: every format the software path reads),
+;;;; with their samplers (tex.lisp). The Adreno's rules are Vulkan's, as the software rasterizer's.
 ;;;;
 ;;;; In place, where the GPU shares the CPU's memory: the machine names the guest memory its surfaces live in
 ;;;; (PRESENT-GUEST-BASE, -SIZE) and which colour formats are 32-bit A R G B bytes there (PRESENT-GUEST-BYTE-ORDER 1). A target in that memory, of such a format, is drawn where the guest has it: its pages
@@ -195,11 +196,14 @@
 (declaim (type (simple-array u32 (256)) *a8r-tc-addr* *a8r-tc-fmt* *a8r-tc-dim* *a8r-tc-pitch* *a8r-tc-meta*
                *a8r-tc-border* *a8r-tc-off* *a8r-tc-dpitch*)
          (type (simple-array u64 (256)) *a8r-tc-hash*)
-         (type u32 *a8r-tc-n* *a8r-tc-next* *a8r-tc-hits* *a8r-tc-misses* *a8r-cur-doff*))
+         (type u32 *a8r-tc-n* *a8r-tc-next* *a8r-tc-hits* *a8r-tc-misses* *a8r-tc-changed* *a8r-tc-decoded*
+               *a8r-cur-doff*))
 (defparameter *a8r-tc-n* 0)
 (defparameter *a8r-tc-next* 0)
 (defparameter *a8r-tc-hits* 0)
 (defparameter *a8r-tc-misses* 0)
+(defparameter *a8r-tc-changed* 0 "of the misses, a texture kept already whose guest bytes changed")
+(defparameter *a8r-tc-decoded* 0 "of the misses, a texture decoded texel by texel: no plan onto the chip's formats")
 (defparameter *a8r-cur-doff* 0)
 
 ;; the fragment programs uploaded: hash, byte offset, instructions, registers, stack, whole quads, constants
@@ -1524,7 +1528,75 @@ the kernel maps none (the copies from then on, said)"
                (unless (= (aref *sw-tkind* i) k0) (setq r +a8r-r-kind+))))
            r))))
 
-;;; ---- textures: each unit on, decoded at level 0 into RGBA8, with its sampler
+;;; ---- textures: each unit on, its level 0 in the chip's own format where it has one, else decoded into RGBA8, with
+;;; its sampler
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun a8r-tex-hosts ()
+    "the chip's formats a texture may be sampled through, filtered: of normalized fields and half floats, no codec (which
+     ones each model samples is not described yet)"
+    (remove-if-not
+     (lambda (f)
+       (and (tf-host f) (null (tf-codec f)) (<= #x1A000 (tf-code f) #x1A3FF)
+            (every (lambda (x) (let ((k (symbol-name (third x))))
+                                 (or (string= k "UNORM") (string= k "SNORM") (and (string= k "SFLOAT") (= (second x) 16)))))
+                   (texfmt-fields f))))
+     (reverse *texfmts*)))
+
+  (defun a8r-tex-plan-word (guest hosts)
+    "core's plan of the guest texture format GUEST over HOSTS (TEXFMT-SELECT) as a word: the descriptor's format and swap
+     in bits 0 to 9, the bytes the upload reverses in 10 to 14 (1 none), the host component of the format's R G B A in 16
+     to 27 (3 bits each: 0 to 3, 4 zero, 5 one), bit 31; 0 where the texels are decoded: a codec, a repack, no host"
+    (let* ((p (and (null (tf-codec guest)) (texfmt-select guest hosts))) (tr (getf p :transform)))
+      (if (or (null p) (eq tr :repack))
+          0
+          (logior (ash 1 31) (logand (tf-code (getf p :host)) #x3FF) (ash (if (consp tr) (second tr) 1) 10)
+                  (loop for c in (texfmt-swizzle guest p) for i from 0
+                        sum (ash (position c '(:r :g :b :a :zero :one)) (+ 16 (* 3 i)))))))))
+
+(defmacro define-a8r-tex-plan ()
+  (let ((hosts (a8r-tex-hosts)))
+    `(defun a8r-tex-plan (code)
+       "the guest texture format CODE's plan onto the chip's formats (A8R-TEX-PLAN-WORD), or 0"
+       (declare (type u32 code))
+       (case code
+         ,@(loop for f in *texfmts*
+                 for w = (if (and (not (tf-host f)) (member :texture (tf-usage f))) (a8r-tex-plan-word f hosts) 0)
+                 unless (= w 0) collect `(,(tf-code f) ,w))
+         (otherwise 0)))))
+(define-a8r-tex-plan)
+
+(defun a8r-tex-swizzle (plan guest)
+  "the descriptor's swizzle: the state's GUEST (each output's channel of the format, 4 zero, 5 one) through PLAN's"
+  (declare (type u32 plan guest))
+  (let ((r 0))
+    (declare (type u32 r))
+    (dotimes (k 4 r)
+      (let ((c (ldb (byte 3 (* 3 k)) guest)))
+        (declare (type u32 c))
+        (setq r (logior r (ash (if (< c 4) (ldb (byte 3 (+ 16 (* 3 c))) plan) c) (* 3 k))))))))
+
+(defun a8r-tex-copy (u w h off pitch plan)
+  "unit U's level 0, W x H, into bo 6 at OFF, rows of PITCH bytes, its texels as guest memory holds them but for the
+   bytes PLAN reverses: a linear level's rows in bulk, another layout's texels where the machine says each lies"
+  (declare (type u32 u w h off pitch plan))
+  (let* ((tm (aref (isa.adreno::kmd-map *a8r-k*) 6)) (bytes (aref *sw-tx-bytes* u)) (swap (ldb (byte 5 10) plan))
+         (addr (aref *sw-tx-address* u)) (fmt (aref *sw-tx-format* u)) (row (* w bytes))
+         (src (if (> (aref *sw-tx-pitch* u) 0) (aref *sw-tx-pitch* u) row)))
+    (declare (type u32 tm bytes swap addr fmt row src))
+    (if (= (aref *sw-tx-layout* u) (gfx-code texture-layout linear))
+        (if (= src pitch)
+            (isa.adreno::host-adreno-map-from-guest tm off addr (+ (* pitch (- h 1)) row) swap)
+            (dotimes (y h)
+              (isa.adreno::host-adreno-map-from-guest tm (+ off (* y pitch)) (wrap 32 (+ addr (* y src))) row swap)))
+        (dotimes (y h)
+          (dotimes (x w)
+            (let ((at (present-sw-texel-offset fmt (aref *sw-tx-layout* u) (aref *sw-tx-width* u) (aref *sw-tx-height* u)
+                                               (aref *sw-tx-pitch* u) 0 0 x y)))
+              (declare (type u64 at))
+              (isa.adreno::host-adreno-map-from-guest tm (+ off (* y pitch) (* x bytes))
+                                                      (wrap 32 (+ addr (if (= at +sw-no-offset+) 0 at))) bytes swap))))))
+  nil)
 
 (defun a8r-wrap (a)
   "a gfx address mode as the a6xx's clamp"
@@ -1572,7 +1644,8 @@ the kernel maps none (the copies from then on, said)"
     h))
 
 (defun a8r-textures (desc-off)
-  "units 0 .. 7 that are on into bo 6 (cached by key + guest content hash) and their descriptors into bo 3 at DESC-OFF -> 1, or 0"
+  "units 0 .. 7 that are on into bo 6 (cached by key + guest content hash), as A8R-TEX-PLAN's format or as RGBA8, and their
+   descriptors into bo 3 at DESC-OFF -> 1, or 0"
   (declare (type u32 desc-off))
   (setq *a8r-cur-doff* desc-off)
   (let ((tm (aref (isa.adreno::kmd-map *a8r-k*) 6)) (dm (aref (isa.adreno::kmd-map *a8r-k*) 3))
@@ -1582,9 +1655,15 @@ the kernel maps none (the copies from then on, said)"
       (when (>= u 8) (return 1))
       (if (= (aref *sw-tx-on* u) 1)
           (let* ((w (max 1 (aref *sw-tx-width* u))) (h (max 1 (aref *sw-tx-height* u)))
-                 (pitch (logand (+ (* 4 w) 63) (lognot 63)))
-                 (dbytes (logand (+ (* pitch h) 63) (lognot 63))))
-            (declare (type u32 w h pitch dbytes))
+                 (plan (if (and (= (aref *sw-tx-edge* u) 0)
+                                ;; rows that go round the top of guest memory are read a texel at a time
+                                (<= (+ (aref *sw-tx-address* u) (* h (max (aref *sw-tx-pitch* u) (* w (aref *sw-tx-bytes* u)))))
+                                    #x100000000))
+                           (a8r-tex-plan (aref *sw-tx-format* u)) 0))
+                 (tbytes (if (= plan 0) 4 (aref *sw-tx-bytes* u)))
+                 (pitch (logand (+ (* tbytes w) 63) (lognot 63)))
+                 (dbytes (* pitch h)))
+            (declare (type u32 w h plan tbytes pitch dbytes))
             (when (or (/= (aref *sw-tx-kind* u) (gfx-code shade-dim dim-2d)) (= (aref *sw-tx-unnorm* u) 1)
                       (> dbytes +a8r-tex-bytes+) (> w 4096) (> h 4096))
               (return 0))
@@ -1619,7 +1698,7 @@ the kernel maps none (the copies from then on, said)"
                 ;; same key but content changed: allocate fresh bo 6 slice so in-flight draws keep old texels
                 ((and (< hit +a8r-tc-max+) (<= (+ *a8r-tc-next* dbytes) +a8r-tex-bytes+))
                  (setq off *a8r-tc-next* *a8r-tc-next* (+ *a8r-tc-next* dbytes)
-                       *a8r-tc-misses* (+ *a8r-tc-misses* 1))
+                       *a8r-tc-misses* (+ *a8r-tc-misses* 1) *a8r-tc-changed* (+ *a8r-tc-changed* 1))
                  (setf (aref *a8r-tc-off* hit) off (aref *a8r-tc-hash* hit) chash))
                 ;; bo 6 or entry table full: drain GPU before resetting bo 6 so in-flight draws finish cleanly
                 ((or (>= *a8r-tc-n* +a8r-tc-max+) (> (+ *a8r-tc-next* dbytes) +a8r-tex-bytes+))
@@ -1642,7 +1721,10 @@ the kernel maps none (the copies from then on, said)"
                          (aref *a8r-tc-hash* idx) chash (aref *a8r-tc-off* idx) off
                          (aref *a8r-tc-dpitch* idx) pitch))))
               (when (/= need-decode 2)
-                (when (= need-decode 1)
+                (when (and (= need-decode 1) (/= plan 0))
+                  (a8r-tex-copy u w h off pitch plan))
+                (when (and (= need-decode 1) (= plan 0))
+                  (incf *a8r-tc-decoded*)
                   (dotimes (y h)
                     (dotimes (x w)
                       (let ((v (sw-texel u 0 w h x y)))
@@ -1652,13 +1734,21 @@ the kernel maps none (the copies from then on, said)"
                          (logior (sw-unorm-int (bits-f32 (vec4-ref v 0)) 8)
                                  (ash (sw-unorm-int (bits-f32 (vec4-ref v 1)) 8) 8)
                                  (ash (sw-unorm-int (bits-f32 (vec4-ref v 2)) 8) 16)
-                                 (ash (sw-unorm-int (bits-f32 (vec4-ref v 3)) 8) 24))))))
+                                 (ash (sw-unorm-int (bits-f32 (vec4-ref v 3)) 8) 24)))))))
+                (when (= need-decode 1)
                   ;; PR 9: clean BO 6 only when bufplan places tex in non-coherent :host-wb (nil on :host-wc)
                   (when (bufplan-buffer-obliged (:adreno tex) :clean-before-gpu-read)
                     (setq *a8r-cache-cleans* (+ *a8r-cache-cleans* 1))
                     (isa.adreno::kmd-sync-cache *a8r-k* 6 off dbytes
                                                 (isa.adreno::kmd-const "KGSL_GPUMEM_CACHE_CLEAN"))))
-                (unless (and (= (isa.adreno::adreno-texture-descriptor dm (+ desc-off (* 64 u)) (+ iova6 off) w h pitch) 1)
+                (unless (and (= (if (= plan 0)
+                                    (isa.adreno::adreno-texture-descriptor
+                                     dm (+ desc-off (* 64 u)) (+ iova6 off) w h pitch 4
+                                     isa.adreno::+adreno-tex-rgba8+ isa.adreno::+adreno-tex-xyzw+)
+                                    (isa.adreno::adreno-texture-descriptor
+                                     dm (+ desc-off (* 64 u)) (+ iova6 off) w h pitch tbytes (ldb (byte 10 0) plan)
+                                     (a8r-tex-swizzle plan (aref *sw-tx-swizzle* u))))
+                                1)
                              (= (isa.adreno::adreno-sampler-descriptor dm (+ desc-off (* 64 (+ 8 u)))
                                                                        (if (= (aref *sw-tx-mag* u) (gfx-code filter nearest)) 0 1)
                                                                        (a8r-wrap (aref *sw-tx-addr-u* u))
@@ -2166,7 +2256,9 @@ the kernel maps none (the copies from then on, said)"
   (host-write-string " draws, cleared ") (host-write-udec *a8r-clears*)
   (host-write-string " clears, textures ") (host-write-udec *a8r-tc-hits*)
   (host-write-string " hits / ") (host-write-udec *a8r-tc-misses*)
-  (host-write-string " misses; the CPU:")
+  (host-write-string " misses (") (host-write-udec *a8r-tc-changed*)
+  (host-write-string " of changed contents, ") (host-write-udec *a8r-tc-decoded*)
+  (host-write-string " decoded texel by texel); the CPU:")
   (dotimes (r 9)
     (unless (= (aref *a8r-why* r) 0)
       (host-write-string " ")

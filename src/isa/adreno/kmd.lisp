@@ -262,6 +262,11 @@
   (let ((m (cdr (assoc map *kmd-maps*)))) (dotimes (i 4) (setf (aref m (+ off i)) (ldb (byte 8 (* 8 i)) v)))) nil)
 (defhost host-adreno-map-read32 ((map u32) (off u64)) u32
   (let ((m (cdr (assoc map *kmd-maps*))) (v 0)) (dotimes (i 4 v) (setq v (logior v (ash (aref m (+ off i)) (* 8 i)))))))
+;; N bytes of guest memory from EA to byte OFF of map MAP, the bytes of each group of SWAP reversed (1 as they are; 2,
+;; 4, 8 or 16, of which N is a multiple): core's texel plans' :COPY and (:SWAP n) in bulk
+(defhost host-adreno-map-from-guest ((map u32) (off u64) (ea u32) (n u32) (swap u32)) nil
+  (let ((m (cdr (assoc map *kmd-maps*))))
+    (dotimes (i n) (setf (aref m (+ off (logxor i (- swap 1)))) (mem-read 8 (wrap 32 (+ ea i)))))) nil)
 (defhost host-adreno-errno () s32 *kmd-errno*)
 (defhost host-adreno-say-errno ((e s32)) nil
   (host-write-string (if (= e 2) "No such file or directory" "an error")) nil)

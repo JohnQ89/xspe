@@ -460,9 +460,12 @@ one the Adreno takes, `a8raster.lisp` draws those triangles through KGSL (`src/i
 the CPU's tiles (`present-sw-gpu-draw`). It knows no machine: the surfaces are the software path's, mirrored in GPU
 memory (RGBA8 copies of the 8-bit colour formats, D32 depth buffers) and brought back whenever the CPU reads or writes
 them (`present-sw-gpu-sync`: its tiles, a clear, a write-back, a flip, a pixel asked); the draw's state (depth,
-blending, viewport, scissor) is the software path's; the textures are its units' texels (`sw-texel`: every format it
-reads) uploaded as RGBA8 with their samplers (`src/isa/adreno/tex.lisp`). What it does not take (each reason counted in
-the closing summary) the CPU draws.
+blending, viewport, scissor) is the software path's; the hardware samples the textures (`src/isa/adreno/tex.lisp`), each uploaded in the chip's format `core`'s texel plan
+finds for the guest's (`a8r-tex-plan`, made at build time from the two descriptions, docs/texfmt.md): a linear level's
+rows copied in bulk, their bytes as they are or reversed in groups, the components put right by the descriptor. A format
+with no such plan (a repack, 32-bit floats, a codec) is decoded into RGBA8 texel by texel (`sw-texel`: every format the
+software path reads); the closing summary counts those, and the textures whose contents changed. What it does not take
+(each reason counted in the closing summary) the CPU draws.
 
 A machine joins with the hooks every rasterizer host takes (`swshade.lisp`'s `present-grv-fp-*`; the PS3's:
 `src/sys/ps3/rastergrv.lisp`), and `a8raster.lisp` does the rest:

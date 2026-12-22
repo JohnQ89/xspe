@@ -1,12 +1,15 @@
-;;;; tex.lisp - a texture's and a sampler's descriptors for the raw draw: a linear 2D RGBA8 texture, its sampler, as Mesa's fd6_view.cc and turnip lay them out on the a6xx and the a8xx.
+;;;; tex.lisp - a texture's and a sampler's descriptors for the raw draw: a linear 2D texture, its sampler, as Mesa's fd6_view.cc and turnip lay them out on the a6xx and the a8xx.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A descriptor is a bindless set's 64-byte slot (16 dwords; a sampler takes the first 4, the rest 0), the slot a
 ;;;; fragment program's sam names by its immediate texture and sampler indices (grvadreno.lisp).
 ;;;;
-;;;;   (adreno-texture-descriptor m off addr width height pitch) -> 1, or 0 and why
-;;;;       the texture at ADDR (64-byte aligned): WIDTH x HEIGHT RGBA8 unorm texels, linear, PITCH bytes a row (a
-;;;;       multiple of 64), one level, read as written (red the first byte)
+;;;;   (adreno-texture-descriptor m off addr width height pitch bytes format swizzle) -> 1, or 0 and why
+;;;;       the texture at ADDR (64-byte aligned): WIDTH x HEIGHT texels of BYTES bytes, linear, PITCH bytes a row (a
+;;;;       multiple of 64), one level. FORMAT is the a6xx_format and, from bit 8, the a3xx_color_swap (format.lisp's
+;;;;       code without its base); SWIZZLE the component each of R G B A reads, 3 bits each from bit 0: 0 to 3 the
+;;;;       format's red, green, blue and alpha, 4 zero, 5 one
+;;;;   +ADRENO-TEX-RGBA8+, +ADRENO-TEX-XYZW+: RGBA8 unorm with red the first byte, and read as written
 ;;;;   (adreno-sampler-descriptor m off filter wrap-s wrap-t) -> 1, or 0 and why
 ;;;;       FILTER 0 nearest, 1 linear (magnifying and minifying, one level); WRAP-S, WRAP-T a6xx_tex_clamp's codes
 ;;;;       (0 repeat, 1 clamp to edge, 2 mirrored repeat, 3 clamp to border, 4 mirror clamp)
@@ -18,12 +21,21 @@
   (declare (type (unsigned-byte 32) m off from))
   (loop for i from from below 16 do (host-adreno-map-write32 m (+ off (* 4 i)) 0)))
 
-(defun adreno-texture-descriptor (m off addr width height pitch)
-  (declare (type (unsigned-byte 32) m off width height pitch) (type (unsigned-byte 64) addr))
+(defconstant +adreno-tex-rgba8+ (adreno-enum-value-of "a6xx_format" "FMT6_8_8_8_8_UNORM"))
+(defconstant +adreno-tex-xyzw+ #o3210)
+
+(defmacro adr-swiz (swizzle k)
+  "output K's component of SWIZZLE as the chip numbers it (a6xx_tex_swiz: X 0 .. W 3, zero 4, one 5; the a8xx's: zero 1, one
+   2, X 3 .. W 6)"
+  (let ((c `(ldb (byte 3 ,(* 3 k)) ,swizzle)))
+    `(apr-chip-case (6 ,c) (8 (if (< ,c 4) (+ ,c 3) (- ,c 3))))))
+
+(defun adreno-texture-descriptor (m off addr width height pitch bytes format swizzle)
+  (declare (type (unsigned-byte 32) m off width height pitch bytes format swizzle) (type (unsigned-byte 64) addr))
   (cond
     ;; the a8xx's pitch field holds 8 pitch in 24 bits: 8 p fits n bits for p under 2^(n - 3) alone (ucas: wrap of
     ;; 8 p over every u21 is exact for 0 .. 2^18 - 1), so a pitch under 2^21; the a6xx's holds 22 bits
-    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (* 4 width))
+    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (* bytes width))
          (>= pitch 2097152) (/= (logand addr 63) 0))
      (host-write-string "adreno: a texture of ") (host-write-udec width) (host-write-string "x") (host-write-udec height)
      (host-write-string ", ") (host-write-udec pitch) (host-write-string " bytes a row at ") (host-write-hex addr 16)
@@ -35,9 +47,10 @@
     (t
      (apr-chip-case
       (6 (host-adreno-map-write32 m off (adreno-reg-value (:packet "A6XX_TEX_MEMOBJ" "0")
-                                                          :tile_mode "TILE6_LINEAR" :swiz_x "A6XX_TEX_X"
-                                                          :swiz_y "A6XX_TEX_Y" :swiz_z "A6XX_TEX_Z" :swiz_w "A6XX_TEX_W"
-                                                          :fmt "FMT6_8_8_8_8_UNORM" :swap "WZYX"))
+                                                          :tile_mode "TILE6_LINEAR" :swiz_x (adr-swiz swizzle 0)
+                                                          :swiz_y (adr-swiz swizzle 1) :swiz_z (adr-swiz swizzle 2)
+                                                          :swiz_w (adr-swiz swizzle 3)
+                                                          :fmt (ldb (byte 8 0) format) :swap (ldb (byte 2 8) format)))
          (host-adreno-map-write32 m (+ off 4) (adreno-reg-value (:packet "A6XX_TEX_MEMOBJ" "1") :width width :height height))
          ;; the pitch in bytes; PITCHALIGN log2 of the rows' alignment less 6 (64 bytes: 0)
          (host-adreno-map-write32 m (+ off 8) (adreno-reg-value (:packet "A6XX_TEX_MEMOBJ" "2") :pitch pitch
@@ -55,9 +68,9 @@
                                                                 :depth 1))
          (host-adreno-map-write32 m (+ off 8) (adreno-reg-value (:packet "A8XX_TEX_MEMOBJ" "2") :width width :height height))
          (host-adreno-map-write32 m (+ off 12) (adreno-reg-value (:packet "A8XX_TEX_MEMOBJ" "3")
-                                                                 :fmt "FMT6_8_8_8_8_UNORM" :swap "WZYX"
-                                                                 :swiz_x "A8XX_SWIZ_X" :swiz_y "A8XX_SWIZ_Y"
-                                                                 :swiz_z "A8XX_SWIZ_Z" :swiz_w "A8XX_SWIZ_W"))
+                                                                 :fmt (ldb (byte 8 0) format) :swap (ldb (byte 2 8) format)
+                                                                 :swiz_x (adr-swiz swizzle 0) :swiz_y (adr-swiz swizzle 1)
+                                                                 :swiz_z (adr-swiz swizzle 2) :swiz_w (adr-swiz swizzle 3)))
          (host-adreno-map-write32 m (+ off 16) (adreno-reg-value (:packet "A8XX_TEX_MEMOBJ" "4") :tile_mode "TILE6_LINEAR"))
          (host-adreno-map-write32 m (+ off 20) 0)
          ;; the pitch in bits
