@@ -316,6 +316,14 @@ before them, so put them in a file after all the semantics
 (`exec.lisp`). The decoder's index is the definition order (`insn-index`),
 which recompilers dispatch on (`rec-native`, [rec.md](rec.md)).
 
+A device's command is a register write: its word is the address above the
+value, so that each field of the value is a field of the encoding. The
+executor of such an ISA takes the two apart and never puts the word
+together: `(define-executor vc-write vc :parts ((addr 8) (value 64)))`
+defines `(vc-write cpu addr value)`, each semantics in line on the parts. A
+body reads the value whole as `(ldb (byte 64 0) insn)`, which isel reads as
+the encoding's fields.
+
 ### Emitter (host role)
 
 A host writes instruction words at run time, from the same encodings:

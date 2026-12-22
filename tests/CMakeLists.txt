@@ -411,6 +411,12 @@ xspe_eval_test(ctil_ival ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_S
 xspe_eval_test(core_isa ${XSPE_CORE} ${xspe_tests}/core/isa.lisp)
 # a variable-length ISA on DEFINSN: a normalised word, units by its encoder (src/core/isa.lisp)
 xspe_eval_test(core_isaword ${XSPE_CORE} ${xspe_tests}/core/isaword.lisp)
+# an ISA of register writes: the executor that takes its word in parts (DEFINE-EXECUTOR's :parts)
+xspe_eval_test(core_isaparts ${XSPE_CORE} ${xspe_tests}/core/isaparts.lisp)
+add_test(NAME core_partstop
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_partstop.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/partstop.lisp)
+set_tests_properties(core_partstop PROPERTIES
+    PASS_REGULAR_EXPRESSION "vc gone: unsourced: .KEY.: its address alone" FAIL_REGULAR_EXPRESSION "past it")
 xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
 # a pattern in an ISA's own terms (SIGMATCH-INSNS) refuses a value its field cannot hold (the A64 one: core_sigisa)

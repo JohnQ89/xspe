@@ -1,0 +1,2 @@
+ctil: <src>/src/core/isa.lisp:<line>: VC LOW: INSN is read whole, but the word comes in the parts ((ADDR 8) (VALUE 64)): (ERROR "~A: INSN is read whole, but the word comes in the parts ~A" WHO PARTS)
+[exit 1]

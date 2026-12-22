@@ -64,6 +64,11 @@
 ;;;; (ppu-execute cpu insn), which decodes insn and runs its semantics; and
 ;;;; (define-decoder ppu-decode ppu) defines (ppu-decode insn) -> the insn's
 ;;;; index in definition order, or -1. Both are generated decision trees.
+;;;;
+;;;; A command of a device is a register write, an address and a value: its
+;;;; word is the address above the value, and each field of the value a field
+;;;; of the encoding. (define-executor vc-write vc :parts ((addr 8) (value 64)))
+;;;; takes the two as they come, (vc-write cpu addr value).
 
 (in-package :core)
 
@@ -426,6 +431,14 @@
                           :fixed-bytes ,insn-bytes :sizer ',sizer :word ,word :encoder ',encoder :definer ',definer))
      ',name))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun insn-semantics (isa name fields body)
+    "BODY, that of ISA's instruction NAME, with its FIELDS bound to their bits of INSN, the ISA and NAME in scope"
+    `(let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields)
+       (declare ,@(mapcar (lambda (f) `(type (unsigned-byte ,(third f)) ,(first f))) fields)
+                (ignorable ,@(mapcar #'first fields)))
+       (macrolet ((%insn () '',name)) (with-isa (,isa) ,@body)))))
+
 (defmacro definsn (isa name encoding &rest options-and-body)
   ;; an ISA with a :definer: its DEFINSN is the definer's expansion of the options (the leading keyword lists)
   ;; and the body
@@ -457,22 +470,72 @@
            (declare (type ,(isa-state info) cpu)
                     (type (unsigned-byte ,(isa-word-bits info)) insn)
                     (ignorable cpu insn))
-           (let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields)
-             (declare ,@(mapcar (lambda (f) `(type (unsigned-byte ,(third f)) ,(first f))) fields)
-                      (ignorable ,@(mapcar #'first fields)))
-             (macrolet ((%insn () '',name)) (with-isa (,isa) ,@body))))
+           ,(insn-semantics isa name fields body))
          ',fn))))
 
-(defmacro define-executor (name isa &key illegal)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun word-part (parts width pos who)
+    "the one of PARTS ((variable width) ..., a word's pieces from its top bits down) that holds the WIDTH bits from
+     POS, and their place in it"
+    (let ((at (reduce #'+ parts :key #'second)))
+      (dolist (p parts (error "~A: bits ~D to ~D of the word lie in no one of its parts ~A"
+                                who (+ pos width -1) pos parts))
+        (decf at (second p))
+        (when (<= at pos (+ pos width) (+ at (second p))) (return (values p (- pos at)))))))
+
+  (defun on-word-parts (form parts who)
+    "FORM with each (ldb (byte W P) insn) read from the one of PARTS that holds those bits; INSN whole is an error"
+    (cond ((eq form 'insn) (error "~A: INSN is read whole, but the word comes in the parts ~A" who parts))
+          ((atom form) form)
+          ((and (eq (car form) 'ldb) (eq (third form) 'insn))
+           (destructuring-bind (w p) (cdr (second form))
+             (multiple-value-bind (part at) (word-part parts w p who)
+               (if (= w (second part)) (first part) `(ldb (byte ,w ,at) ,(first part))))))
+          (t (cons (on-word-parts (car form) parts who) (on-word-parts (cdr form) parts who)))))
+
+  (defun parts-executor-body (isa parts illegal)
+    "DEFINE-EXECUTOR's decision tree of ISA on a word in PARTS, each instruction's semantics in its leaf"
+    (let* ((insns (isa-insn-list isa))
+           (bits (reduce #'logior (mapcar #'insn-decoded-bits insns))) (low (ctz-int bits)))
+      (multiple-value-bind (part at) (word-part parts (- (integer-length bits) low) low (format nil "~S's decode" isa))
+        (let ((down (- at low)))                ; the decode reads PART alone: the encodings, moved down to it
+          (labels ((moved (i)
+                     (let ((c (copy-insn-info i)))
+                       (setf (insn-mask c) (ash (insn-mask i) down) (insn-match c) (ash (insn-match i) down)
+                             (insn-excludes c) (mapcar (lambda (x) (cons (ash (car x) down) (ash (cdr x) down)))
+                                                       (insn-excludes i)))
+                       c))
+                   (put (x)                     ; the tree's INSN is PART, a leaf's the word
+                     (cond ((eq x 'insn) (first part))
+                           ((atom x) x)
+                           ((eq (car x) '%leaf)
+                            (let ((i (second x)))
+                              (on-word-parts (insn-semantics isa (insn-name i) (insn-fields i) (insn-body i)) parts
+                                             (format nil "~S ~S" isa (insn-name i)))))
+                           (t (cons (put (car x)) (put (cdr x)))))))
+            (put (decode-tree (mapcar #'moved insns) 0 (lambda (i) `(%leaf ,i))
+                              (and illegal `(,illegal cpu ,@(mapcar #'first parts)))))))))))
+
+(defmacro define-executor (name isa &key illegal parts)
   "(NAME cpu insn): decode INSN and run its semantics. ILLEGAL names a
-   function (cpu insn) called for an undefined encoding."
-  (let ((info (find-isa isa)))
-    `(defun ,name (cpu insn)
+   function (cpu insn) called for an undefined encoding.
+   With PARTS ((part width) ...), from the top bits down, the word comes in pieces (a register write's address
+   and value) and is never put together: (NAME cpu part ...), each semantics in line on the pieces, ILLEGAL a
+   function of them too. One piece holds all that the decode reads, and each field lies in one."
+  (let* ((info (find-isa isa)) (bits (isa-word-bits info))
+         ;; variables of no name a body could bind: its own ADDR or VALUE stays its own
+         (parts (mapcar (lambda (p) (list (make-symbol (string (first p))) (second p))) parts)))
+    (when (and parts (/= bits (reduce #'+ parts :key #'second)))
+      (error "DEFINE-EXECUTOR ~S: the parts ~A are ~D bits, ~S's word ~D"
+             name parts (reduce #'+ parts :key #'second) isa bits))
+    `(defun ,name (cpu ,@(if parts (mapcar #'first parts) '(insn)))
        (declare (type ,(isa-state info) cpu)
-                (type (unsigned-byte ,(isa-word-bits info)) insn))
-       ,(decode-tree (isa-insn-list isa) 0
-                     (lambda (i) `(,(insn-fn i) cpu insn))
-                     (if illegal `(,illegal cpu insn) nil)))))
+                ,@(loop for (p w) in (or parts `((insn ,bits))) collect `(type (unsigned-byte ,w) ,p)))
+       ,(if parts
+            (parts-executor-body isa parts illegal)
+            (decode-tree (isa-insn-list isa) 0
+                         (lambda (i) `(,(insn-fn i) cpu insn))
+                         (if illegal `(,illegal cpu insn) nil))))))
 
 (defmacro define-index-executor (name isa &key illegal)
   "(NAME cpu index insn): run INSN's semantics as the instruction INDEX (DEFINE-DECODER's index, which a
