@@ -1,8 +1,9 @@
-;;;; a8_programs.lisp - GPU-free test (present_a8_programs_{a610,a830}): where the fragment programs lie.
+;;;; a8_programs.lisp - GPU-free test (present_a8_programs_{a610,a830}): where the fragment programs lie, and when their store starts over.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A program begins at a multiple of 128 bytes. On an Adreno 830 a draw whose program began 64 bytes beside one had every
-;;;; pixel wrong; the Adreno 610 runs both. Programs of several lengths, each draw's SP_PS_BASE as its commands have it.
+;;;; pixel wrong; the Adreno 610 runs both. Programs of several lengths, each draw's SP_PS_BASE as its commands have it. Then a
+;;;; full store: it starts over once no draw of the ring can still read what lies there.
 
 (in-package :present-a8-inplace-test)
 
@@ -30,6 +31,8 @@
                (setq at (+ at n 1))))
     (- value (ldb (byte 32 0) (aref (isa.adreno::kmd-iova present::*a8r-k*) 1)))))
 
+(defun in-flight () (count-if #'plusp present::*a8r-ring-ts*))
+
 (let ((gfx (make-gfx)) (seen nil))
   (begin gfx)
   (loop for n in '(2 10 17 2 26 3) for p from 1
@@ -40,5 +43,12 @@
            (push (program-address) seen))
   (setq *program* 1)
   (draw gfx 0)
-  (want "the first again: at its place" (program-address) (car (last seen))))
+  (want "the first again: at its place" (program-address) (car (last seen)))
+  ;; the store full, a batch in the ring and one open
+  (present::a8r-flush-batch)
+  (draw gfx 0)
+  (want "one batch with the GPU, one open" (list (in-flight) present::*a8r-pending*) '(1 1))
+  (setf present::*a8r-nprog* present::+a8r-programs+ *program* 7)
+  (want "a program more than the store holds: taken" (draw gfx 0) 1)
+  (want "at the store's start, no draw before it still in the ring" (list (program-address) (in-flight) present::*a8r-pending*) '(4096 0 1)))
 (done "present_a8_programs")

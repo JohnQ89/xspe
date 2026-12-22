@@ -1849,6 +1849,8 @@ round, as the table may have been given back between two targets of one draw"
         ;; a refusal is kept too: the same program is not compiled again
         (setq n 0))
       (when (or (>= *a8r-nprog* +a8r-programs+) (> (+ *a8r-prog-next* (* 8 (+ n 64))) +a8r-prog-bytes+))
+        ;; the store starts over: the draws of the ring may still read what lies there
+        (when (or (= (a8r-flush-batch) 0) (= (a8r-wait-all) 0)) (return-from a8r-program #xFFFFFFFF))
         (setq *a8r-nprog* 0 *a8r-prog-next* 4096))
       (let ((i *a8r-nprog*) (pm (aref (isa.adreno::kmd-map *a8r-k*) 1)) (at *a8r-prog-next*))
         (declare (type u32 i pm at))

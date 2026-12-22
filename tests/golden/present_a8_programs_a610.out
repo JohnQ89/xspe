@@ -12,5 +12,8 @@ ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
 ok    a program of 3 instructions: taken: 1
 ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
 ok    the first again: at its place: 4096
+ok    one batch with the GPU, one open: (1 1)
+ok    a program more than the store holds: taken: 1
+ok    at the store's start, no draw before it still in the ring: (4096 0 1)
 0 wrong
 [exit 0]
