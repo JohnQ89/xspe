@@ -499,6 +499,33 @@
 (defun rec-emit-tlb-mem-p ()
   (rec-host-case :x86-64 (t) :i386 (nil)))
 
+(defun rec-emit-tlb-ea (ea k ra-zero ra rb has-rb disp)
+  "EA the 64-bit sum of RA (0 for r0 with RA-ZERO) and RB or DISP, K a scratch register"
+  (declare (type u8 ea k ra-zero ra rb has-rb) (type u32 disp) (ignorable ea k ra-zero ra rb has-rb disp))
+  (rec-host-case
+    :i386 (nil)
+    :x86-64 (
+      (if (and (= ra-zero 1) (= ra 0))
+          (if (= has-rb 1)
+              (let ((arb (aref *rec-alias* rb)))
+                (declare (type u8 arb))
+                (if (/= arb +no-reg+) (rec-mov ea arb) (rec-load-gpr ea rb)))
+              (rec-mov-imm ea (wrap 64 (sext 32 disp))))
+          (progn
+            (let ((ara (aref *rec-alias* ra)))
+              (declare (type u8 ara))
+              (if (/= ara +no-reg+) (rec-mov ea ara) (rec-load-gpr ea ra)))
+            (if (= has-rb 1)
+                (let ((arb (aref *rec-alias* rb)))
+                  (declare (type u8 arb))
+                  (if (/= arb +no-reg+)
+                      (rec-x86 (rec-form add.r64.r/m64) ea arb 0 0)
+                      (progn (rec-load-gpr k rb)
+                             (rec-x86 (rec-form add.r64.r/m64) ea k 0 0))))
+                (unless (= disp 0)
+                  (rec-x86 (rec-form add.r/m64.imm32) 0 ea 0 (wrap 32 disp))))))
+      nil)))
+
 (defun rec-emit-tlb-mem (at i insn step-addr is-store width sign swap upd ra-zero ra rb has-rb disp rt
                          msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr)
   "inline x86-64 TLB-checked wide-RAM load/store for 64-bit PowerPC OEA (cellhv); falls back to STEP-ADDR on
@@ -516,25 +543,7 @@
         (declare (type u64 dirty0) (type u8 ea t1 t2 t3 pa)
                  (type u32 o-dr o-cross o-tlb o-lim o-code))
         ;; 1. Compute EA in ea
-        (if (and (= ra-zero 1) (= ra 0))
-            (if (= has-rb 1)
-                (let ((arb (aref *rec-alias* rb)))
-                  (declare (type u8 arb))
-                  (if (/= arb +no-reg+) (rec-mov ea arb) (rec-load-gpr ea rb)))
-                (rec-mov-imm ea (wrap 64 (sext 32 disp))))
-            (progn
-              (let ((ara (aref *rec-alias* ra)))
-                (declare (type u8 ara))
-                (if (/= ara +no-reg+) (rec-mov ea ara) (rec-load-gpr ea ra)))
-              (if (= has-rb 1)
-                  (let ((arb (aref *rec-alias* rb)))
-                    (declare (type u8 arb))
-                    (if (/= arb +no-reg+)
-                        (rec-x86 (rec-form add.r64.r/m64) ea arb 0 0)
-                        (progn (rec-load-gpr t1 rb)
-                               (rec-x86 (rec-form add.r64.r/m64) ea t1 0 0))))
-                  (unless (= disp 0)
-                    (rec-x86 (rec-form add.r/m64.imm32) 0 ea 0 (wrap 32 disp))))))
+        (rec-emit-tlb-ea ea t1 ra-zero ra rb has-rb disp)
         ;; 2. Load MSR into t2; mask EA to 32 bits when MSR[SF] = 0 (bit 63)
         (rec-mov-u32 t1 ea)
         (rec-x86-ctx (rec-glue :load 64) t2 msr-off)
@@ -586,6 +595,8 @@
                 (case width
                   (16 (rec-x86 (rec-form movsx.r64.r/m16) t3 t3 0 0))
                   (32 (rec-x86 (rec-form movsxd.r64.r/m32) t3 t3 0 0))))
+              ;; RA takes the whole sum, as the interpreter's: in 32-bit mode EA has lost its high half
+              (when (= upd 1) (rec-emit-tlb-ea ea t1 ra-zero ra rb has-rb disp))
               (rec-gpr-out rt t3)
               (when (= upd 1) (rec-gpr-out ra ea)))
             (progn
@@ -598,7 +609,9 @@
                   (32 (rec-x86 (rec-form bswap.r32) 0 t3 0 0))
                   (64 (rec-x86 (rec-form bswap.r64) 0 t3 0 0))))
               (rec-emit-ram-write width t3 pa 0)
-              (when (= upd 1) (rec-gpr-out ra ea))))
+              (when (= upd 1)
+                (rec-emit-tlb-ea ea t1 ra-zero ra rb has-rb disp)
+                (rec-gpr-out ra ea))))
         ;; 9. Skip slow path, then emit fallback for any guard miss
         (let ((dirty-fast *rec-dirty*)
               (done (rec-emit-skip)))

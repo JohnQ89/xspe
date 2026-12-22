@@ -30,6 +30,11 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
             ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp
             ${CMAKE_CURRENT_LIST_DIR}/hwrecplans.lisp ${xspe_ps3_dev} ${XSPE_HW} ${XSPE_REC}
             ${CMAKE_CURRENT_LIST_DIR}/hwrec.lisp)
+        # and its inline loads and stores as the machine code they are (hwmem.lisp)
+        xspe_lower_run(ps3_hwmem ps3_hwmem NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE}
+            ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/hwrecplans.lisp ${xspe_ps3_dev} ${XSPE_HW} ${XSPE_REC}
+            ${CMAKE_CURRENT_LIST_DIR}/hwmem.lisp)
     endif()
 endif()
 if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
