@@ -26,7 +26,8 @@
   (vp-const-gen 0 :type u32) (vp-ptsize 0 :type u32) (vp-branch 0 :type u32)
   (vp-pw 0 :type u32) (vp-ph 0 :type u32) (vp-vx 0 :type u32) (vp-vy 0 :type u32) (vp-vw 0 :type u32) (vp-vh 0 :type u32)
   (fp-entry 0 :type u32) (fp-addr 0 :type u32) (fp-aref 0 :type u32) (fp-win 0 :type u32)
-  (fp-run 0 :type u32) (fp-writes 0 :type u32) (fp-has-const 0 :type u32))
+  (fp-run 0 :type u32) (fp-writes 0 :type u32) (fp-has-const 0 :type u32)
+  (noted 0 :type u64))                  ; the targets, run and transfers of the last RSX-NOTE-TARGETS
 
 (declaim (type rsx-shaders *rsx-shaders*) (type u8 *present-write-back*) (type gfx *present-display-gfx*))
 (defvar *rsx-shaders* (make-rsx-shaders))
@@ -348,10 +349,47 @@
     (present-replay-note-main-targets (p g (rsx-local-base rsx) c) (rsx-format-bytes c)))
   nil)
 
+(defun rsx-note-targets (p rsx clear)
+  "the RSX wrote the state's surfaces (a CLEAR's own, else those the draw's masks let it write): from now on
+   they are newer than the memory under them. Nothing to add when the last to be noted were the same, in the
+   same run of the FIFO, with no transfer between"
+  (declare (type present p) (type rsx rsx) (type u1 clear))
+  (let* ((g (rsx-gfx rsx)) (ps *rsx-shaders*) (format (mreg NV4097_SET_SURFACE_FORMAT))
+         (swizzled (= (ldb (byte 4 8) format) 2)) (aspects (gfx-ref g clear aspects))
+         (w (gfx-ref g pass width)) (h (gfx-ref g pass height)) (z (gfx-ref g depth-attachment address))
+         (writes 0) (key #xCBF29CE484222325))     ; WRITES: bit i colour surface i, bit 4 depth and stencil
+    (declare (type u32 format aspects w h writes) (type u64 z key))
+    (if (= clear 1)
+        (setq writes (logior (if (logbitp 0 aspects) (ash 1 (logand (gfx-ref g clear attachment) 3)) 0)
+                             (if (= (logand aspects 6) 0) 0 16)))
+        (progn
+          (dotimes (i (min 4 (gfx-ref g color-target count)))
+            (unless (= (gfx-ref g blend i write-mask) 0) (setq writes (logior writes (ash 1 i)))))
+          (when (or (= (gfx-ref g stencil test) 1) (and (= (gfx-ref g depth test) 1) (= (gfx-ref g depth write) 1)))
+            (setq writes (logior writes 16)))))
+    (setq key (isel:rsx-mix key (logior (rsx-runs rsx) (ash w 32) (ash h 48)))
+          key (isel:rsx-mix key (logior (wrap 32 (+ (rsx-transfers rsx) (rsx-blits rsx) (present-replay-overwritten)))
+                                        (ash z 32)))
+          key (isel:rsx-mix key (logior format (ash writes 32))))
+    (dotimes (i 4) (setq key (isel:rsx-mix key (gfx-ref g attachment i address))))
+    (when (= key (rsh-noted ps)) (return-from rsx-note-targets nil))
+    (setf (rsh-noted ps) key)
+    (dotimes (i 4)
+      (when (logbitp i writes)
+        (present-replay-mark-target p (gfx-ref g attachment i address) (if swizzled 0 (gfx-ref g attachment i pitch))
+                                    (* w (rsx-format-bytes (gfx-ref g color-target i format))) h)))
+    (when (logbitp 4 writes)
+      (present-replay-mark-target p z (if swizzled 0 (gfx-ref g depth-attachment pitch))
+                                  (* w (rsx-format-bytes (gfx-ref g depth-target format))) h)))
+  nil)
+
 (defun rsx-display-target (p rsx)
+  "slot + 1 of the target at the display buffer, 0 when there is none or its memory was written since"
   (declare (type present p) (type rsx rsx))
-  (let ((b (ldb (byte 3 0) (rsx-flip-buffer rsx))))
-    (present-color-target-at p (wrap 32 (+ (rsx-local-base rsx) (aref (rsx-display-offset rsx) b))))))
+  (let* ((b (ldb (byte 3 0) (rsx-flip-buffer rsx)))
+         (address (wrap 32 (+ (rsx-local-base rsx) (aref (rsx-display-offset rsx) b)))))
+    (declare (type u32 b address))
+    (if (= (present-replay-target-current-p address) 0) 0 (present-color-target-at p address))))
 
 (defun rsx-cpu-display-image (p rsx)
   (declare (type present p) (type rsx rsx))
@@ -368,12 +406,16 @@
       (if (= entry 0) 0 (present-replay-tex-image (- entry 1))))))
 
 (defun rsx-write-back-slot (p rsx slot pitch)
+  "the target SLOT - 1 into guest memory -> 1; 0 when it cannot be, or the memory was written since it was drawn"
   (declare (type present p) (type rsx rsx) (type u32 slot pitch))
+  (when (= (present-replay-target-current-p (aref (pr-target-address p) (- slot 1))) 0)
+    (return-from rsx-write-back-slot 0))
   (let* ((i (- slot 1)) (code (aref (pr-target-format p) i))
          (wrote (present-writeback-slot p slot (rsx-format-bytes code) pitch)))
     (declare (type u32 i code wrote))
     (when (= wrote 0) (return-from rsx-write-back-slot 0))
     (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)
+    (present-replay-mark-target p (aref (pr-target-address p) i) 0 0 0)
     1))
 
 (defun rsx-present-sync (p rsx)
@@ -420,7 +462,8 @@
                (b (ldb (byte 3 0) (rsx-flip-buffer rsx)))
                (wrote (present-writeback-display p wb-slot (rsx-format-bytes code) (aref (rsx-display-pitch rsx) b)
                                                  *present-write-back* (/= written 0))))
-          (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)))))
+          (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)
+          (present-replay-mark-target p (aref (pr-target-address p) i) 0 0 0)))))
   nil)
 
 (defun rsx-event (rsx kind)
@@ -432,8 +475,9 @@
   (let ((p *present*) (skipped (pr-skipped *present*)))
     (declare (type u32 skipped))
     (when (= (pr-open p) 1)
-      (cond ((= kind +rsx-event-clear+) (present-clear p (rsx-gfx rsx)))
-            ((= kind +rsx-event-draw+) (rsx-present-draw p rsx))
+      (cond ((= kind +rsx-event-clear+) (present-clear p (rsx-gfx rsx)) (rsx-note-targets p rsx 1))
+            ((= kind +rsx-event-draw+) (rsx-present-draw p rsx)
+             (when (= skipped (pr-skipped p)) (rsx-note-targets p rsx 0)))
             ((= kind +rsx-event-flip+) (rsx-present-flip p rsx))
             ((= kind +rsx-event-sync+) (rsx-present-sync p rsx))))
     (when (and (= kind +rsx-event-draw+) (< (rsx-flips rsx) *trace-until*))
@@ -693,7 +737,8 @@
                 " textures " (udec (pc-tex-uploads pc))
                 " without a format " (udec (present-replay-no-format))
                 " decoded " (udec (present-replay-tex-decoded))
-                " full " (udec (pc-tex-full pc)))))
+                " full " (udec (pc-tex-full pc))
+                " overwritten targets " (udec (present-replay-overwritten)))))
 
 (defun ps3-present-forget-uploads ()
   "a state was loaded: the arrays the presenter keeps in the upload space for a draw to take again are forgotten"

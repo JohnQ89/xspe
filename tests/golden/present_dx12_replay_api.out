@@ -13,6 +13,9 @@ ok topology matches triangle-list
 ok vertex-format-ok-p returns bool
 ok target-at-for defaults to 0
 ok depth-target-at-p defaults to nil
+ok mark-target defaults to nil
+ok target-current-p defaults to 1
+ok overwritten defaults to 0
 ok record-readback defaults to 0
 ok progs-async enqueues slot
 ok progs-async pending count

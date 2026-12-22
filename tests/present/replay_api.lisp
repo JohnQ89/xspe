@@ -65,6 +65,8 @@
     (check "depth-target-at-p delegates"
            (present-replay-depth-target-at-p p #x1000 64 64)
            (present-vkgfx-depth-target-at-p p #x1000 64 64))
+    (check "target-current-p: 1 while the machine notes no target" (present-replay-target-current-p #x1000) 1)
+    (check "overwritten delegates" (present-replay-overwritten) (vgx-overwritten vx))
     (present-vkgfx-reset vx 0))
   nil)
 

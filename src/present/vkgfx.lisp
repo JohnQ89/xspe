@@ -56,7 +56,15 @@
   (direct-pass-open 0 :type u1) (direct-img 0 :type u32) (direct-w 0 :type u32) (direct-h 0 :type u32)
   (efb-dirty 0 :type u32) (efb-cpu-newer 1 :type u32) (efb-zdirty 0 :type u32) (efb-zcpu-newer 1 :type u32)
   (batch-count 0 :type u32)
-  (kept-used (make-array 32 :element-type 'u8 :initial-element 0) :type (simple-array u8 (32))))
+  (kept-used (make-array 32 :element-type 'u8 :initial-element 0) :type (simple-array u8 (32)))
+  ;; the guest memory under each target when the GPU last wrote the target (PRESENT-VKGFX-MARK-TARGET)
+  (mark-address (make-array 128 :element-type 'u64 :initial-element 0) :type (simple-array u64 (128)))
+  (mark-hash (make-array 128 :element-type 'u64 :initial-element 0) :type (simple-array u64 (128)))
+  (mark-pitch (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
+  (mark-row (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
+  (mark-rows (make-array 128 :element-type 'u32 :initial-element 0) :type (simple-array u32 (128)))
+  (marks 0 :type u1)                    ; the machine notes its targets
+  (overwritten 0 :type u32))
 
 (declaim (type vkgfx *vkgfx*))
 (defparameter *vkgfx* (make-vkgfx))
@@ -75,6 +83,8 @@
   (dotimes (i 10) (setf (aref (vgx-dummy c) i) 0))
   (dotimes (i 8) (setf (aref (vgx-no-format-codes c) i) 0))
   (dotimes (i 32) (setf (aref (vgx-kept-used c) i) 0))
+  (dotimes (i 128) (setf (aref (vgx-mark-address c) i) 0))
+  (setf (vgx-marks c) 0 (vgx-overwritten c) 0)
   nil)
 
 (defun present-gpu-open (p)
@@ -1191,13 +1201,100 @@
     (setf (pr-draws p) (+ (pr-draws p) 1))
     1))
 
-(defun present-vkgfx-target-at-for (p address want-depth &optional (want-w 0) (want-h 0))
-  "render target slot + 1 at ADDRESS preferring matching WANT-W x WANT-H and WANT-DEPTH, breaking ties by recency"
-  (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h))
+;;; ---- a target and the guest memory under it ----
+;;; A console's targets are its memory: what wrote an address last is what a texture there reads. Here a
+;;; target is an image of its own, so the presenter must know which is newer. The GPU's writes are seen
+;;; (a machine calls PRESENT-VKGFX-MARK-TARGET after a clear or a draw); the CPU's are not, so a few lines
+;;; of the memory under the target are hashed when the GPU writes the target and again when something
+;;; would read it: a difference says that something else wrote the memory since. The memory is then what
+;;; is read, until the GPU writes the target again.
+
+(defun present-vkgfx-memory-mark (address pitch row-bytes rows)
+  "a hash of at most 33 lines of 64 bytes among ROWS rows of ROW-BYTES bytes, PITCH apart (0: packed), from
+   guest ADDRESS: the first, then two in each halving of the size, so that a small texture in a large
+   target's place is seen too"
+  (declare (type u32 address pitch row-bytes rows))
+  (let ((h (host-mem-hash address (min 64 row-bytes))) (stride (if (= pitch 0) row-bytes pitch))
+        (half (ash (* (wrap 64 row-bytes) rows) -1)) (at #x9E3779B9))
+    (declare (type u64 h half) (type u32 stride at))
+    (dotimes (k 32 h)
+      (when (< half 64) (return h))
+      (let* ((q (+ half (ash (* half (ash at -8)) -24)))
+             (row (wrap 32 (floor q row-bytes))) (x (logand (wrap 32 (mod q row-bytes)) #xFFFFFFC0)))
+        (declare (type u64 q) (type u32 row x))
+        (setq h (present-mix h (host-mem-hash (wrap 32 (+ address (* row stride) x)) (min 64 (- row-bytes x))))
+              at (wrap 32 (+ at #x9E3779B9)))
+        (when (= (logand k 1) 1) (setq half (ash half -1)))))))
+
+(defun present-vkgfx-mark-of (ctx address)
+  "the entry that holds the mark of the target at ADDRESS, 128 for none"
+  (declare (type vkgfx ctx) (type u64 address))
+  (dotimes (i 128 128)
+    (when (= (aref (vgx-mark-address ctx) i) address) (return i))))
+
+(defun present-vkgfx-mark-new (ctx p)
+  "an entry for a new mark: a free one, else one whose target is gone (at most 128 targets live)"
+  (declare (type vkgfx ctx) (type present p))
+  (let ((free (present-vkgfx-mark-of ctx 0)))
+    (declare (type u32 free))
+    (when (< free 128) (return-from present-vkgfx-mark-new free))
+    (dotimes (i 128 0)
+      (when (= (present-target-at p (aref (vgx-mark-address ctx) i)) 0) (return i)))))
+
+(defun present-vkgfx-mark-target (ctx p address pitch row-bytes rows)
+  "the GPU wrote the target at ADDRESS (ROWS rows of ROW-BYTES bytes, PITCH apart, 0: packed), or, with
+   ROWS 0, the target noted there went to memory: the target is what the memory should hold from now on"
+  (declare (type vkgfx ctx) (type present p) (type u64 address) (type u32 pitch row-bytes rows))
+  (let ((i (present-vkgfx-mark-of ctx address)))
+    (declare (type u32 i))
+    (when (or (= address 0) (and (= rows 0) (= i 128)) (and (/= rows 0) (= row-bytes 0)))
+      (return-from present-vkgfx-mark-target nil))
+    (when (= i 128)
+      (setq i (present-vkgfx-mark-new ctx p))
+      (setf (aref (vgx-mark-address ctx) i) address))
+    (unless (= rows 0)
+      (setf (aref (vgx-mark-pitch ctx) i) pitch (aref (vgx-mark-row ctx) i) row-bytes
+            (aref (vgx-mark-rows ctx) i) rows))
+    (setf (vgx-marks ctx) 1
+          (aref (vgx-mark-hash ctx) i)
+          (present-vkgfx-memory-mark (wrap 32 address) (aref (vgx-mark-pitch ctx) i) (aref (vgx-mark-row ctx) i)
+                                     (aref (vgx-mark-rows ctx) i))))
+  nil)
+
+(defun present-vkgfx-target-current-p (ctx address)
+  "1 while the target at ADDRESS is newer than the memory under it; 0 when something wrote the memory since the
+   GPU wrote the target, or the GPU never did. Always 1 for a machine that notes no target"
+  (declare (type vkgfx ctx) (type u64 address))
+  (when (= (vgx-marks ctx) 0) (return-from present-vkgfx-target-current-p 1))
+  (let ((i (if (= address 0) 128 (present-vkgfx-mark-of ctx address))))
+    (declare (type u32 i))
+    (cond ((= i 128) 0)
+          ((= (aref (vgx-mark-hash ctx) i)
+              (present-vkgfx-memory-mark (wrap 32 address) (aref (vgx-mark-pitch ctx) i)
+                                         (aref (vgx-mark-row ctx) i) (aref (vgx-mark-rows ctx) i)))
+           1)
+          (t (setf (aref (vgx-mark-address ctx) i) 0 (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
+             0))))
+
+(defmacro define-present-vkgfx-texel-bytes ()
+  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (not (tf-codec f))
+                                            (intersection '(:texture :color :depth) (tf-usage f))))
+                           *texfmts*)))
+    `(defun present-vkgfx-texel-bytes (code)
+       "the guest bytes of a texel of format CODE, 0 for a block format or none"
+       (declare (type u32 code) (ignorable code))
+       (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(texfmt-block-bytes f))) fs) (otherwise 0)))))
+(define-present-vkgfx-texel-bytes)
+
+(defun present-vkgfx-target-at-for (p address want-depth &optional (want-w 0) (want-h 0) (want-bytes 0))
+  "render target slot + 1 at ADDRESS preferring matching WANT-W x WANT-H and WANT-DEPTH, breaking ties by recency;
+   with WANT-BYTES, only a target whose texels have that many bytes"
+  (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h want-bytes))
   (let ((best 0) (best-score 0) (best-use 0))
     (declare (type u32 best best-score best-use))
     (dotimes (i (pr-target-count p) best)
-      (when (= (aref (pr-target-address p) i) address)
+      (when (and (= (aref (pr-target-address p) i) address)
+                 (or (= want-bytes 0) (= (present-vkgfx-texel-bytes (aref (pr-target-format p) i)) want-bytes)))
         (let* ((is-d (if (vk-depth-format-p (present-surface-vk-format (aref (pr-target-format p) i))) 1 0))
                (size-ok (and (> want-w 0) (= (aref (pr-target-width p) i) want-w) (= (aref (pr-target-height p) i) want-h)))
                (score (+ 1 (if (= is-d want-depth) 2 0) (if size-ok 4 0)))
@@ -1205,11 +1302,25 @@
           (when (or (> score best-score) (and (= score best-score) (>= use best-use)))
             (setq best (+ i 1) best-score score best-use use)))))))
 
+(defun present-vkgfx-texture-target (ctx p g u want-depth)
+  "slot + 1 of the target that texture unit U reads, 0 when it reads memory: the target at its address, while
+   nothing wrote the memory since, if its texels are the texture's size (a block format's never are)"
+  (declare (type vkgfx ctx) (type present p) (type gfx g) (type u8 u) (type u1 want-depth))
+  (let* ((address (gfx-ref g texture u address)) (bytes (present-vkgfx-texel-bytes (gfx-ref g texture u format)))
+         (slot (if (or (= (gfx-ref g texture u enable) 0) (= bytes 0))
+                   0
+                   (present-vkgfx-target-at-for p address want-depth (gfx-ref g texture u width)
+                                                (gfx-ref g texture u height) bytes))))
+    (declare (type u64 address) (type u32 bytes slot))
+    (if (or (= slot 0) (= (present-vkgfx-target-current-p ctx address) 0)) 0 slot)))
+
 (defun present-vkgfx-depth-target-at-p (p address want-w want-h)
-  "T when ADDRESS matches a depth render target in P"
+  "T when ADDRESS matches a depth render target in P that is newer than the memory under it"
   (declare (type present p) (type u64 address) (type u32 want-w want-h))
   (let ((slot (present-vkgfx-target-at-for p address 0 want-w want-h)))
-    (and (/= slot 0) (vk-depth-format-p (present-surface-vk-format (aref (pr-target-format p) (- slot 1)))))))
+    (declare (type u32 slot))
+    (and (/= slot 0) (vk-depth-format-p (present-surface-vk-format (aref (pr-target-format p) (- slot 1))))
+         (= (present-vkgfx-target-current-p *vkgfx* address) 1))))
 
 (defun present-vkgfx-record-readback (p slot bpp write-back)
   "record an eager readback of colour target SLOT when synchronous write-back is forced -> SLOT or 0"
@@ -1538,10 +1649,7 @@
             (,kind (gfx-ref ,gv texture ,uv kind)) (,shadow (present-vkgfx-texture-shadow-p ,gv ,uv))
             (,tcode (gfx-ref ,gv texture ,uv format))
             (,wd (if (or ,shadow ,depth-fmt-form) 1 0))
-            (,tgt (if (= (gfx-ref ,gv texture ,uv enable) 1)
-                      (present-vkgfx-target-at-for ,pv (gfx-ref ,gv texture ,uv address) ,wd
-                                                   (gfx-ref ,gv texture ,uv width) (gfx-ref ,gv texture ,uv height))
-                      0)))
+            (,tgt (present-vkgfx-texture-target ,cv ,pv ,gv ,uv ,wd)))
        (cond ((or (= (gfx-ref ,gv texture ,uv enable) 0) (= ,kind (gfx-code texture-kind none)))
               (setf (aref (pc-views ,pc) ,uv) (present-vkgfx-dummy ,cv ,pv ,kind)
                     (aref (pc-layouts ,pc) ,uv) (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)))
@@ -2169,6 +2277,16 @@
 (defun present-replay-target-at-for (p address want-depth &optional (want-w 0) (want-h 0))
   (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h))
   (present-vkgfx-target-at-for p address want-depth want-w want-h))
+
+(defun present-replay-mark-target (p address pitch row-bytes rows)
+  (declare (type present p) (type u64 address) (type u32 pitch row-bytes rows))
+  (present-vkgfx-mark-target *vkgfx* p address pitch row-bytes rows))
+
+(defun present-replay-target-current-p (address)
+  (declare (type u64 address))
+  (present-vkgfx-target-current-p *vkgfx* address))
+
+(defun present-replay-overwritten () (vgx-overwritten *vkgfx*))
 
 (defun present-replay-record-readback (p slot bpp write-back)
   (declare (type present p) (type u32 slot bpp) (type u8 write-back))

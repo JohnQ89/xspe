@@ -1,0 +1,11 @@
+cleared, sampled: (4,4) 112233FF, the target
+the CPU's bytes, as B8: (4,4) 5A5A5AFF, memory
+cleared again: (4,4) 445566FF, the target
+the CPU's picture, same format and size: (4,4) C08040FF, memory
+drawn again: (4,4) AABBCCFF, the target
+sampled again: (4,4) AABBCCFF, the target
+the RSX's copy: (4,4) 20E0A0FF, memory
+the CPU's 8 x 8 bytes in a 64 x 64 target: (4,4) 3C3C3CFF, memory
+the CPU's picture under an unused depth surface: (4,4) 99AA77FF, memory
+the CPU's display buffer, flipped: (4,4) 0A0B0CFF, memory
+overwritten targets 5, skipped 0

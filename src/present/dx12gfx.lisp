@@ -724,6 +724,17 @@
            (ignore p address want-depth want-w want-h))
   0)
 
+(defun present-replay-mark-target (p address pitch row-bytes rows)
+  (declare (type present p) (type u64 address) (type u32 pitch row-bytes rows)
+           (ignore p address pitch row-bytes rows))
+  nil)
+
+(defun present-replay-target-current-p (address)
+  (declare (type u64 address) (ignore address))
+  1)
+
+(defun present-replay-overwritten () 0)
+
 (defun present-replay-record-readback (p slot bpp write-back)
   (declare (type present p) (type u32 slot bpp) (type u8 write-back)
            (ignore p slot bpp write-back))

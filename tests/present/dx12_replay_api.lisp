@@ -55,6 +55,9 @@
            (/= (dx12-format-of 0 :vertex) 0))
     (check "target-at-for defaults to 0" (present-replay-target-at-for p #x1000 0 64 64) 0)
     (check "depth-target-at-p defaults to nil" (present-replay-depth-target-at-p p #x1000 64 64) nil)
+    (check "mark-target defaults to nil" (present-replay-mark-target p #x1000 64 64 16) nil)
+    (check "target-current-p defaults to 1" (present-replay-target-current-p #x1000) 1)
+    (check "overwritten defaults to 0" (present-replay-overwritten) 0)
     (check "record-readback defaults to 0" (present-replay-record-readback p 0 4 0) 0)
     ;; progs-async-* coexistence with present-dx12gfx-reset
     (let ((*progs-async-enabled* 1))

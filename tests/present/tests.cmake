@@ -99,6 +99,9 @@ if(present_rsx)
     xspe_eval_test(present_interleave ${present_lisp_pinned} ${present_t}/interleave.lisp ${present_t}/trace.lisp)
     # an array drawn again in the same RSX run is not copied again; in the next run it is (reuse.lisp)
     xspe_eval_test(present_reuse ${present_lisp_pinned} ${present_t}/reuse.lisp ${present_t}/trace.lisp)
+    # a target's memory written by the CPU or a copy after it, and the other way round: a texture there reads what
+    # was written last (rttreuse.lisp)
+    xspe_eval_test(present_rttreuse ${present_lisp_pinned} ${present_t}/rttreuse.lisp ${present_t}/rttreusetrace.lisp)
     # each draw puts the RSX's constant bank in one call, the constants it had then (consts.lisp)
     xspe_eval_test(present_consts ${present_lisp_pinned} ${present_t}/consts.lisp ${present_t}/trace.lisp)
     # index arrays in one call each, the largest index found there, the restart index not counted (indices.lisp)
@@ -199,6 +202,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/reuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_reusegpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/reusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_reusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # a target and the memory under it, the newer sampled: the pixels (rttreuse.lisp)
+    add_test(NAME present_rttreusegpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_rttreusegpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/rttreuse.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_rttreusegpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rttreusegpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_rttreusegpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the colours of the constants each draw had, the bank put in one call (consts.lisp)
     add_test(NAME present_constsgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_constsgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}

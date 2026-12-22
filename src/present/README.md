@@ -129,6 +129,19 @@ device (default: the first discrete GPU).
   cache). Colour images stay in `COLOR_ATTACHMENT_OPTIMAL`, depth images
   in `DEPTH_(STENCIL_)ATTACHMENT_OPTIMAL`. The guest memory behind a
   surface is not read or written yet: a frame the CPU draws shows black.
+* **A target or its memory.** A console's targets are its memory, so a texture at a target's address reads what
+  was written there last. The replay layer (`vkgfx.lisp`, `present-vkgfx-texture-target`) must know which of the
+  two is newer: at most 33 lines of 64 bytes of the memory under a target are hashed when the GPU clears or draws
+  it (`present-replay-mark-target`) and again when a texture, a flip or a write-back would read it. When the hashes
+  differ, something else wrote the memory since: it is counted (`overwritten targets` of the PS3's status line) and
+  the memory is read until the GPU writes the target again. So is a target the GPU never wrote (a depth surface
+  bound with its test off). A block format, or a texel of another size than the target's, is never read from the
+  target. Only a machine that prepares its units with `present-replay-prepare-gfx-unit` (the PS3) goes through
+  this. On Direct3D 12 the replay API's three functions for it (`dx12gfx.lisp`) answer constants: a target is always
+  taken as the newer, as before. Not seen: a write that leaves every hashed line as it was; a write by the CPU
+  between two draws to the same surfaces in one run of the FIFO; and, as the hash is taken when a clear or a draw is
+  carried out and not when the program queued it, a write the program makes before that without waiting for the GPU.
+  Tests: `present_rttreuse`, `present_rttreusegpu`.
 * **Pipelines.** The RSX state is copied to a scratch state and adjusted:
   the placeholder shaders, one viewport and scissor, Vulkan's topology,
   one sample, arrays 0 and 3 only (each its own binding), the formats of

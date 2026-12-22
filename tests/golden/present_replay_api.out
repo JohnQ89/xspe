@@ -16,4 +16,6 @@ ok topology delegates
 ok vertex-format-ok-p delegates
 ok target-at-for delegates
 ok depth-target-at-p delegates
+ok target-current-p: 1 while the machine notes no target
+ok overwritten delegates
 [exit 0]
