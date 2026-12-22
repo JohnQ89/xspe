@@ -17,7 +17,7 @@
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
-    #:*thr-wait-buckets*
+    #:*thr-wait-buckets* #:*thr-nt-ev* #:*thr-nt-wait*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
@@ -34,6 +34,7 @@
     #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
     #:sched-ready-bit-set #:sched-ready-bit-clear #:sched-ready-bits-sync
     #:sched-mark-bit-set #:sched-mark-bit-clear #:sched-mark-set
+    #:sched-signal-slot #:sched-broadcast-all
     #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
     #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
     ;; the run (run.lisp, host.lisp)
@@ -57,12 +58,12 @@
     #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated*
     #:*sched-conc-exec-packed* #:*sched-conc-lock-mode*
     #:*sched-conc-slot-lock-mode* #:*sched-conc-slot-weak-probe*
-    #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps*
+    #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps* #:*sched-conc-ntsync-sleeps*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
     #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology
     #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-thread
-    #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
+    #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget #:sched-conc-use-ntsync-p
     #:sched-conc-lock-slot #:sched-conc-lock-mode
     #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn))

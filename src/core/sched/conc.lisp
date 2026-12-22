@@ -26,7 +26,7 @@
          (type conc-rt-state *sched-conc-state*)
          (type (unsigned-byte 8) *sched-conc-calibrated*)
          (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
-         (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps*
+         (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
                *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*)
          (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
          (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
@@ -41,6 +41,7 @@
 (defparameter *sched-conc-weak-probe* 0)
 (defparameter *sched-conc-spin-hits* 0)
 (defparameter *sched-conc-futex-sleeps* 0)
+(defparameter *sched-conc-ntsync-sleeps* 0)
 (defparameter *sched-conc-weak-hits* 0)
 (defparameter *sched-conc-weak-upgrades* 0)
 (defparameter *sched-conc-weak-bypasses* 0)
@@ -184,6 +185,7 @@
           *sched-conc-weak-probe* 0
           *sched-conc-spin-hits* 0
           *sched-conc-futex-sleeps* 0
+          *sched-conc-ntsync-sleeps* 0
           *sched-conc-weak-hits* 0
           *sched-conc-weak-upgrades* 0
           *sched-conc-weak-bypasses* 0
@@ -256,9 +258,31 @@
                              (lib:host-cputopo-field i 0) (lib:host-cputopo-field i 1)))))
   nil)
 
+(defun sched-conc-probe-ntsync ()
+  "Measure /dev/ntsync uncontended event-set + wait(0) round-trip latency on the running host (ns),
+   closing the probe handle cleanly -> measured ns (at least 100), or 0 if unavailable."
+  (let ((h (host-ntsync-event-create 0 0)))
+    (declare (type (signed-byte 32) h))
+    (when (< h 0)
+      (return-from sched-conc-probe-ntsync 0))
+    (dotimes (_ 8)
+      (host-ntsync-event-set h)
+      (host-ntsync-wait 0 h -1 -1 -1 1 0))
+    (let ((t0 (host-sched-usec)))
+      (declare (type (unsigned-byte 64) t0))
+      (dotimes (_ 256)
+        (host-ntsync-event-set h)
+        (host-ntsync-wait 0 h -1 -1 -1 1 0))
+      (let* ((t1 (host-sched-usec))
+             (dt (if (> t1 t0) (- t1 t0) 1))
+             (ns (max 100 (floor (* dt 1000) 256))))
+        (declare (type (unsigned-byte 64) t1 dt ns))
+        (host-ntsync-close h)
+        ns))))
+
 (defun sched-conc-calibrate ()
-  "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), and the measured OS sleep
-   lateness (HOST-WAIT-LATE) folded into *SCHED-CONC-TABLE*."
+  "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), the measured OS sleep
+   lateness (HOST-WAIT-LATE), and host-probed /dev/ntsync untimed syncpoint pricing folded into *SCHED-CONC-TABLE*."
   (when (and (sched-host-mode-p) (= *sched-conc-calibrated* 0))
     (setq *sched-conc-calibrated* 1)
     (sched-conc-topology)
@@ -272,7 +296,32 @@
         (let ((p99 (cc-rt-sat-mul 2 late)))
           (declare (type (unsigned-byte 64) p99))
           (when (> p99 (ccrt-handoff-p99-ns *sched-conc-table*))
-            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99))))))
+            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99)))))
+    ;; Probe /dev/ntsync untimed syncpoint cost on the running host when available;
+    ;; timed waits stay on sched-host-wait-own and never claim timed deadlines are punctual via ntsync.
+    (if (/= (host-ntsync-avail) 0)
+        (let ((rt-ns (sched-conc-probe-ntsync)))
+          (declare (type (unsigned-byte 64) rt-ns))
+          (when (> rt-ns 0)
+            (let ((nosleep (max 100 (ash rt-ns -1)))
+                  (wait-ns (cc-rt-sat-mul 2 rt-ns))
+                  (p99-ns (cc-rt-sat-mul 3 rt-ns)))
+              (declare (type (unsigned-byte 64) nosleep wait-ns p99-ns))
+              (when (or (= (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0)
+                        (> nosleep (ccrt-ntsync-nosleep-ns *sched-conc-table*)))
+                (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) nosleep))
+              (when (or (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+                        (> wait-ns (ccrt-ntsync-wait-ns *sched-conc-table*)))
+                (setf (ccrt-ntsync-wait-ns *sched-conc-table*) wait-ns))
+              (when (or (= (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
+                        (> p99-ns (ccrt-ntsync-p99-ns *sched-conc-table*)))
+                (setf (ccrt-ntsync-p99-ns *sched-conc-table*) p99-ns))))
+          nil)
+        (progn
+          (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
+                (ccrt-ntsync-wait-ns *sched-conc-table*) 0
+                (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
+          nil)))
   nil)
 
 (defun sched-conc-set-kind-hint (kind late-weight fd-mux-p)
@@ -396,6 +445,20 @@
                                 (aref *sched-conc-kind-lw* kind))))
       (declare (type (unsigned-byte 64) b))
       (min b +sched-conc-max-spin-ns+))))
+
+(defun sched-conc-use-ntsync-p (kind)
+  "1 when untimed syncpoint sleeps of wait KIND should park on /dev/ntsync rather than pthread_cond,
+   matching CORE:CONCPLAN's cost comparison between +CC-SYNC-NTSYNC+ and +CC-SYNC-FUTEX+."
+  (declare (type (unsigned-byte 8) kind))
+  (when (or (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+            (= (host-ntsync-avail) 0))
+    (return-from sched-conc-use-ntsync-p 0))
+  (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
+         (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0))
+         (c-nt (cc-rt-sync-cost *sched-conc-table* +cc-sync-ntsync+ 0 0 0 1 lw mux))
+         (c-fx (cc-rt-sync-cost *sched-conc-table* +cc-sync-futex+ 0 0 0 1 lw mux)))
+    (declare (type (unsigned-byte 32) lw mux) (type (unsigned-byte 64) c-nt c-fx))
+    (if (and (< c-nt #xFFFFFFFFFFFFFFFF) (< c-nt c-fx)) 1 0)))
 
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 

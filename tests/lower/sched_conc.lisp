@@ -15,6 +15,26 @@
 
 (in-package :sched)
 
+(declaim (type (unsigned-byte 32) *sc-nt-rounds* *sc-nt-target*))
+(defparameter *sc-nt-rounds* 0)
+(defparameter *sc-nt-target* 0)
+
+(defun os-call-p (slot)
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  t)
+
+(defun os-call (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (when (> *sc-nt-target* 0)
+    (setq *sc-nt-rounds* (+ *sc-nt-rounds* 1))
+    (if (< *sc-nt-rounds* *sc-nt-target*)
+        (sched-block slot 12 #xAA55 0)
+        (progn
+          (setf (aref *thr-state* slot) thread-free)
+          nil))
+    (host-sched-signal thread-max))
+  0)
+
 (defun sc-fail (code)
   (declare (type (unsigned-byte 32) code))
   (host-write-string "FAIL ")
@@ -39,9 +59,12 @@
   (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
   (sched-conc-calibrate)
   (sc-check (= *sched-conc-calibrated* 1) 105)
-  ;; Live sched-conc-calibrate must leave ntsync prices at 0 until a live wait path really uses ntsync
-  ;; (so live spin-before-futex budgets on condvar/futex are never turned off on /dev/ntsync hosts).
-  (sc-check (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0) 107)
+  ;; Live sched-conc-calibrate populates ntsync prices when /dev/ntsync is available, else 0.
+  (sc-check (if (/= (host-ntsync-avail) 0)
+                (and (> (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+                     (> (ccrt-ntsync-p99-ns *sched-conc-table*) 0))
+                (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0))
+            107)
 
   ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
   (host-sched-lock)
@@ -61,12 +84,15 @@
   (host-sched-unlock)
 
   ;; Pin deterministic desktop-like kernel/handoff prices after calibration check so policy assertions
-  ;; are host-jitter-independent across machines
+  ;; are host-jitter-independent across machines (and disable ntsync for checks 201..209)
   (setf (ccrt-handoff-ns *sched-conc-table*) 2700
         (ccrt-handoff-p99-ns *sched-conc-table*) 11600
         (ccrt-kernel-wait-ns *sched-conc-table*) 1500
         (ccrt-mux-late-ns *sched-conc-table*) 5600
         (ccrt-mux-p99-ns *sched-conc-table*) 31100
+        (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
+        (ccrt-ntsync-wait-ns *sched-conc-table*) 0
+        (ccrt-ntsync-p99-ns *sched-conc-table*) 0
         (ccrt-fiber-switch-ns *sched-conc-table*) 15
         (ccrt-weak-cas-ns *sched-conc-table*) 15
         (ccrt-futex-wake-ns *sched-conc-table*) 1500)
@@ -288,13 +314,39 @@
         (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
         (ccrt-ntsync-p99-ns *sched-conc-table*) 2610
         (ccrt-mwait-turn-ns *sched-conc-table*) 0)
+  (sched-conc-set-kind-hint 11 2 1)
   (sched-conc-set-kind-hint 12 1 0)
+  (sched-conc-set-kind-hint 13 4 0)
   (let ((m12 0))
     (declare (type (unsigned-byte 32) m12))
     (dotimes (_ 4)
       (setq m12 (sched-conc-observe-wait 12 500000 4)))
     (sc-check (= m12 +cc-sync-ntsync+) 701)
     (sc-check (= (sched-conc-sync-spin-budget 12) 0) 702))
+
+  ;; sched-conc-use-ntsync-p follows concplan pricing strictly (cheaper than handoff -> 1 when avail;
+  ;; fd-mux kind -> 0; pricier than handoff -> 0).
+  (let ((want (if (/= (host-ntsync-avail) 0) 1 0)))
+    (declare (type (unsigned-byte 32) want))
+    (sc-check (= (sched-conc-use-ntsync-p 12) want) 703)
+    (sc-check (= (sched-conc-use-ntsync-p 9) want) 704)
+    (sc-check (= (sched-conc-use-ntsync-p 11) 0) 705))
+  (setf (ccrt-ntsync-wait-ns *sched-conc-table*) 50000
+        (ccrt-ntsync-p99-ns *sched-conc-table*) 100000)
+  (sc-check (= (sched-conc-use-ntsync-p 12) 0) 706)
+  (sc-check (= (sched-conc-use-ntsync-p 9) 0) 707)
+  (setf (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
+        (ccrt-ntsync-p99-ns *sched-conc-table*) 2610)
+
+  ;; Short waits (400 ns) still select spin with a positive budget even with ntsync priced
+  (let ((m13 0))
+    (declare (type (unsigned-byte 32) m13))
+    (dotimes (_ 8)
+      (setq m13 (sched-conc-observe-wait 13 400 1)))
+    (sc-check (or (= m13 +cc-sync-spin+) (= m13 +cc-sync-timed-wait+)) 708)
+    (let ((b13 (sched-conc-sync-spin-budget 13)))
+      (declare (type (unsigned-byte 64) b13))
+      (sc-check (and (> b13 0) (<= b13 4000)) 709)))
 
   (when (= (host-ntsync-avail) 1)
     (let ((e0 (host-ntsync-event-create 0 0))
@@ -332,7 +384,59 @@
       (sc-check (= (host-ntsync-close e1) 0) 730)
       (sc-check (= (host-ntsync-close e2) 0) 731)
       (sc-check (= (host-ntsync-close e3) 0) 732)
-      (sc-check (= (host-ntsync-close s0) 0) 733)))
+      (sc-check (= (host-ntsync-close s0) 0) 733))
+
+    ;; Live two-thread wakeup through sched-host-wait-sync + sched-signal-slot + sched-broadcast-all
+    (sched-threads-reset)
+    (let ((before-sleeps *sched-conc-ntsync-sleeps*)
+          (rounds 6)
+          (ev-before -1))
+      (declare (type (unsigned-byte 64) before-sleeps)
+               (type (unsigned-byte 32) rounds)
+               (type (signed-byte 32) ev-before))
+      (host-sched-lock)
+      (setq *sched-stop* sched-stop-running
+            *sched-world-stop* 0
+            *sc-nt-rounds* 0
+            *sc-nt-target* rounds)
+      (sched-block 1 12 #xAA55 0)
+      (let ((started (host-sched-start 1)))
+        (declare (type (signed-byte 32) started))
+        (sc-check (= started 0) 740)
+        (when (= started 0)
+          (setf (aref *thr-host* 1) 1)
+          (dotimes (r rounds)
+            (loop while (= (aref *thr-nt-wait* 1) 0) do
+              (host-sched-wait thread-max 100))
+            (sc-check (>= (aref *thr-nt-ev* 1) 0) 741)
+            (cond
+              ((< r 2) (sched-wake 1 0))
+              ((< r 4) (sched-resume 1))
+              (t
+               (setf (aref *thr-state* 1) thread-ready
+                     (aref *thr-wait* 1) wait-none
+                     (aref *thr-deadline* 1) no-deadline)
+               (sched-wait-bit-clear 1)
+               (sched-wait-bucket-clear 1 12 #xAA55)
+               (sched-ready-bit-set 1)
+               (sched-broadcast-all)))
+            (loop while (< *sc-nt-rounds* (+ r 1)) do
+              (host-sched-wait thread-max 100)))
+          (loop while (/= (aref *thr-host* 1) 0) do
+            (host-sched-wait thread-max 100))
+          (setq *sc-nt-target* 0
+                ev-before (aref *thr-nt-ev* 1))
+          (sc-check (= *sc-nt-rounds* rounds) 742)
+          (sc-check (>= (- *sched-conc-ntsync-sleeps* before-sleeps) rounds) 743)
+          (sc-check (= (aref *thr-nt-wait* 1) 0) 744)
+          (sc-check (>= ev-before 0) 745)))
+      (host-sched-unlock)
+      ;; sched-threads-reset closes every cached *thr-nt-ev* handle cleanly back to -1
+      (sched-threads-reset)
+      (sc-check (= (aref *thr-nt-ev* 1) -1) 746)
+      (sc-check (= (aref *thr-nt-wait* 1) 0) 747)
+      (when (>= ev-before 0)
+        (sc-check (= (host-ntsync-close ev-before) -1) 748))))
 
   (host-write-string "lower_sched_conc: PASS")
   (host-newline)
