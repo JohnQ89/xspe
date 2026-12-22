@@ -1,0 +1,12 @@
+no file: 32768
+the memory's size: 32768
+a shorter file: 32768
+16 bytes more: 32784
+1 MiB: 1048576
+1 MiB and a byte: 0
+its size not told: 0
+not to be opened: 0
+the seek fails: 0
+the read fails: 0
+half of it read: 0
+[exit 0]

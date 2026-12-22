@@ -104,19 +104,20 @@
 
 (defun save-file-tail (path len ea n max)
   "what the save file named by the LEN bytes at PATH has past the save memory's N bytes at EA, read to EA + N ->
-   the bytes of the whole file to write, N when it has no more; 0 when the rest cannot be read or the file has more
-   than MAX"
+   the bytes of the whole file to write, N when it has no more; 0 when its size cannot be told, the rest cannot be
+   read, or it has more than MAX"
   (declare (type u32 path len ea) (type u64 n max))
   (let ((h (host-fs-open path len 0)) (all n))
     (declare (type s32 h) (type u64 all))
     (cond ((>= h 0)
-           (let ((more (- (host-fs-size h) (the s64 n))))
-             (declare (type s64 more))
-             (when (> more 0)
-               (setq all (if (and (<= (+ n more) max) (= (host-fs-seek h n 0) n)
-                                  (= (host-fs-read h (wrap 32 (+ ea n)) more) more))
-                             (+ n more)
-                             0))))
+           (let* ((size (host-fs-size h)) (more (- size (the s64 n))))
+             (declare (type s64 size more))
+             (cond ((< size 0) (setq all 0))
+                   ((> more 0)
+                    (setq all (if (and (<= size (the s64 max)) (= (host-fs-seek h n 0) n)
+                                       (= (host-fs-read h (wrap 32 (+ ea n)) more) more))
+                                  (wrap 64 size)
+                                  0)))))
            (host-fs-close h))
           ((< h -1) (setq all 0)))
     all))

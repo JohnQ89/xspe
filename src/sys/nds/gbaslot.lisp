@@ -15,8 +15,9 @@
 ;;;; past the end (the address, not 0), the flash's ID exit, chip erase, sector alignment and program.
 ;;;;
 ;;;; The memory reads FFh until written. With --saves it is
-;;;; FS-ROOT/nds/<GBA game code>.gba.sav (save.lisp's way): a file longer
-;;;; than the memory stops the run, and stays as it is.
+;;;; FS-ROOT/nds/<GBA game code>.gba.sav (save.lisp's way): what a file
+;;;; longer than the memory has past it stays there; one of more than 1 MiB
+;;;; stops the run, and stays as it is.
 ;;;;
 ;;;; Not described: the EEPROM and the GPIO port, both in the ROM's space.
 
