@@ -363,6 +363,23 @@
   0)
 (defun hw-cpu-block-say () nil)
 
+(defun hw-block-fits-p (c n)
+  "may thread C run N instructions from *SLICE-I* on with no look at its interrupts between them: neither decrementer
+   comes due, its interrupt enabled as PPC-INTERRUPT asks, before the last? A block is left after any instruction that
+   changes what enables them or their counts, so one test at its start gives each interrupt at the interpreter's
+   instruction"
+  (declare (type ppu c) (type u32 n))
+  (let* ((at *slice-i*) (msr (ppu-msr c)) (ee (ldb (byte 1 isa.ppc::+msr-ee+) msr)) (due 0))
+    (declare (type u64 at msr) (type u32 ee due))
+    (setq *slice-i* (+ at (- n 1)))
+    (when (and (= ee 1) (= (isa.ppc::ppc64-dec-pending c) 1)) (setq due 1))
+    (when (and (logbitp isa.ppc::+lpcr-hdice+ (aref (ppu-spr c) isa.ppc::+spr-lpcr+))
+               (or (= ee 1) (not (logbitp isa.ppc::+msr-hv+ msr)) (logbitp isa.ppc::+msr-pr+ msr))
+               (= (isa.ppc::ppc64-hdec-pending c) 1))
+      (setq due 1))
+    (setq *slice-i* at)
+    (= due 0)))
+
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u32 k) (type u64 n))
@@ -391,11 +408,12 @@
           (when (<= *hv-exits* 8)
             (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
                  (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16))))
-        (setq i (+ i ran) *insns* (+ *insns* ran)))
-      ;; a sample every 2^24 instructions at --log 3: where the threads run when nothing else is said
-      (when (= (logand *insns* #xFFFFFF) 0)
-        (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
-             (hex (ppu-msr c) 16)))
+        (setq i (+ i ran) *insns* (+ *insns* ran))
+        ;; a sample every 2^24 instructions (a block may pass the multiple) at --log 3: where the threads run when
+        ;; nothing else is said
+        (when (/= (ash *insns* -24) (ash (- *insns* ran) -24))
+          (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
+               (hex (ppu-msr c) 16))))
       ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
       ;; instruction after its mtctrl
       (when (= (aref *running* k) 0) (return +cpu-go+))

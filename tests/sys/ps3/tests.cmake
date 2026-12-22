@@ -23,6 +23,14 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
     set(XSPE_LISP ${xspe_ps3_saved})
     xspe_eval_test(ps3_hw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${xspe_ps3_dev} ${XSPE_HW}
         ${CMAKE_CURRENT_LIST_DIR}/hw.lisp)
+    # the PPU's blocks on that hardware against the interpreter, to the instruction: interrupts, faults, pages, code
+    # written over (hwrec.lisp). With no plan and no machine code run, so no search: hwrecplans.lisp
+    if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
+        xspe_eval_test(ps3_hwrec ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_X86_BUILD}
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/hwrecplans.lisp ${xspe_ps3_dev} ${XSPE_HW} ${XSPE_REC}
+            ${CMAKE_CURRENT_LIST_DIR}/hwrec.lisp)
+    endif()
 endif()
 if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp); it loads LV2's libraries,

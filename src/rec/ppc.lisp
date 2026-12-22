@@ -141,13 +141,18 @@
   (defun ppu-ends-block-p (insn)
     "does INSN (may) change the flow of control: write npc, or call the HLE?
      Ending blocks there only avoids translating dead code: any instruction
-     that branches leaves the block at run time"
-    (and (or (ppu-hook-p insn)
-             (some (lambda (w)
-                     (let ((k (car w)))
-                       (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
-                   (ppu-writes insn)))
-         t)))
+     that branches leaves the block at run time. On PS3 LLE one that writes
+     the MSR (mtmsr, mtmsrd) ends it for a reason of its own: the run loop has
+     to see the interrupt it enabled and the fetch translation it turned on
+     or off before the next instruction, and MSR is a declared register, so a
+     plan may come to run it as native code, which leaves no block"
+    (let ((places (if (rec-hw "HW-CPU-BLOCK") '(ppu-npc ppu-msr) '(ppu-npc))))
+      (and (or (ppu-hook-p insn)
+               (some (lambda (w)
+                       (let ((k (car w)))
+                         (and (consp k) (eq (car k) :place) (consp (second k)) (member (car (second k)) places))))
+                     (ppu-writes insn)))
+           t))))
 
 (defmacro ppu-step-body (fn)
   "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left
@@ -341,11 +346,12 @@
            (defparameter *rec-hw-pa-miss* 0)
 
            (defun rec-hw-before (cpu)
-             "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a block so mftb is exact"
+             "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a block so mftb is exact, and
+              *pc-now*, the pc a device's messages name"
              (declare (type ppu cpu))
              (let ((off (ash (wrap 64 (- (ppu-pc cpu) *rec-hw-pc*)) -2)))
                (declare (type u64 off))
-               (setq ,(h "*SLICE-I*") (+ *rec-hw-base-i* off)))
+               (setq ,(h "*SLICE-I*") (+ *rec-hw-base-i* off) ,(h "*PC-NOW*") (ppu-pc cpu)))
              nil)
 
            (defun ,(h "HW-CPU-BLOCK") (k cpu left)
@@ -377,7 +383,7 @@
                              (setf (aref *rec-hw-pa* slot) tag-pa)
                              (let ((n (aref *rec-len* slot)))
                                (declare (type u32 n))
-                               (if (and (> n 0) (<= n left))
+                               (if (and (> n 0) (<= n left) (,(h "HW-BLOCK-FITS-P") cpu n))
                                    (progn
                                      (setq ,(h "*HW-MMIO-WRITTEN*") 0
                                            *rec-hw-cur-pg* pg *rec-hw-cur-gen* gen

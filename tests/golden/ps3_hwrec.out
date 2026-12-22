@@ -1,0 +1,25 @@
+the decrementer at 0, EE set: srr0 4028 r3 28
+the decrementer at 1, EE set: srr0 404C r3 4F
+the decrementer at 2, EE set: srr0 4070 r3 76
+the decrementer at 3, EE set: srr0 4018 r3 9C
+the decrementer at 9, EE set: srr0 4078 r3 186
+the decrementer at 2, EE clear: pc 402C r3 245 interrupts 0
+the hypervisor's at 3, HDICE 1, problem state, EE clear: pc 980 hsrr0 980 r3 9C interrupts 1B7
+the hypervisor's at 3, HDICE 0, problem state, EE clear: pc 402C hsrr0 980 r3 245 interrupts 0
+a waiting decrementer, mtmsrd sets EE and clears it 3 on: srr0 4014 r3 4 interrupts 1
+the same by mtmsr: srr0 4014 r3 4 interrupts 1
+mftb 46 instructions into a run: r4 0 r5 1
+a load that faults 5 into a run: srr0 4014 dar 123456789000 r3 5 insns 8
+a word that is no instruction 5 into a run: srr0 4014 r3 5 insns 14 faults 1
+ps3: no unit at 2F000000000: read32 pc 00004010
+a device's read 4 into a run: the pc its message names: named 4010
+a device was reached, a read, and the block is left after it: 1
+a run over a page's end: pc 5024 r3 C
+its longest block, of the 13 instructions from 4FF4h: A
+ps3: sample: thread 0 pc 0000000000004000 lr 0000000000000000 msr 9000000000000000
+a store over its own block: r3 101
+a block run again: r3: 1
+a store elsewhere in its page: r3, lines dropped: 1 0
+written over by a store: r3: 2
+by the other thread: r3: 3
+[exit 0]
