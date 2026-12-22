@@ -5,8 +5,16 @@
 # 3. Compile kit.c + unix.c + media.c + net.c + screen.c and link standalone kit.subleq with PATH=/nonexistent ${XCC}.
 # 4. Run kit.subleq on cat.num, mul.num, and an address-fault program and check exact outputs.
 # 5. Also verify XSPE_KIT_CC=xcc's AOT object path (cmake/kitcc-aot.cmake: kit.c -> kit.img -> kit.aot.o).
-# cmake -DXCC=... -DCBCAOT=... -DCTIL=... -DSRC=... -DOUT=... -P kit_subleq.cmake
+# cmake -DXCC=... -DCBCAOT=... -DCTIL=... -DRUN_CACHE=... [-DRUN_CACHE_MAX=...] -DSRC=... -DOUT=... -P kit_subleq.cmake
+# The inner tree keeps ctil's runs where the outer one does (tests/caches.cmake): OUT is removed at each start, so a
+# cache of its own would always be empty.
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
+if(ctil_cache_args)
+    set(inner_ctil_cache -DXSPE_CTIL_CACHE=${RUN_CACHE} -DXSPE_CTIL_CACHE_MAX=${RUN_CACHE_MAX})
+else()
+    set(inner_ctil_cache -DXSPE_CTIL_CACHE=OFF)
+endif()
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 
@@ -22,6 +30,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -S ${SRC} -B ${OUT}/cfg -G Ninja
     -DXSPE_ISEL_SUPEROPT=OFF
     -DXSPE_ENABLE_TESTING=OFF
     -DXSPE_CCACHE=OFF
+    ${inner_ctil_cache}
     OUTPUT_VARIABLE cfg_out ERROR_VARIABLE cfg_err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cmake configure with CMAKE_C_COMPILER=xcc failed (${rc}):\n${cfg_out}${cfg_err}")
