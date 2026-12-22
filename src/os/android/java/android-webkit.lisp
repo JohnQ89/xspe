@@ -126,8 +126,9 @@
               (dex-if-nez (dex-invoke-virtual m "Ljava/util/LinkedHashMap;" "isEmpty" "()Z")))
         (java-return 0))
       (let ((b (java-new "Ljava/lang/StringBuilder;" "()V")))
-        (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual m "Ljava/util/LinkedHashMap;" "entrySet"
-                                              "()Ljava/util/Set;"))
+        (java-for-each (e "Ljava/util/Set;"
+                         (dex-invoke-virtual m "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;")
+                         :as "Ljava/util/Map$Entry;")
           (when (dex-if-gtz (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "length" "()I"))
             (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
               "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string "; ")))
@@ -262,9 +263,9 @@
     (java-return (b2i (dex-if-nez (dex-invoke-virtual this :self "getMimeTypeFromExtension"
                                     "(Ljava/lang/String;)Ljava/lang/String;" extension)))))
   (:method "getExtensionFromMimeType" "(Ljava/lang/String;)Ljava/lang/String;" (mime-type) (:public)
-    (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface
-                                          (dex-sget-object :self "TYPES" "Ljava/util/Map;") "Ljava/util/Map;"
-                                          "entrySet" "()Ljava/util/Set;"))
+    (java-for-each (e "Ljava/util/Set;"
+                     (dex-invoke-interface (dex-sget-object :self "TYPES" "Ljava/util/Map;") "Ljava/util/Map;"
+                       "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-check-cast "Ljava/lang/String;"
                             (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue" "()Ljava/lang/Object;"))

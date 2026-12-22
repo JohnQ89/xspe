@@ -293,7 +293,8 @@
                                     "(I)Ljava/lang/Object;"
                                     (let* ((%old-7 i) (%new-8 (dex-sub-int %old-7 1))) (setq i %new-8) %old-7))))))))
                       (dex-monitor-exit %monitor-4)))
-                  (java-for-each (c "Ljava/util/ArrayList;" due dex-invoke-virtual)
+                  (java-for-each (c "Ljava/util/ArrayList;" due :as "Landroid/view/Choreographer$Callback;"
+                                   :by dex-invoke-virtual)
                     (if (java-instance f "Landroid/view/Choreographer$FrameCallback;"
                           (dex-iget-object c "Landroid/view/Choreographer$Callback;" "action"
                             "Ljava/lang/Object;"))
@@ -837,7 +838,7 @@
         direction)
       (let ((best 0))
         (let ((best-score (dex-sget-wide "Ljava/lang/Long;" "MAX_VALUE" "J")))
-          (java-for-each (v "Ljava/util/ArrayList;" all dex-invoke-virtual)
+          (java-for-each (v "Ljava/util/ArrayList;" all :as "Landroid/view/View;" :by dex-invoke-virtual)
             (let ((r (dex-invoke-static :self "rect" "(Landroid/view/View;)Landroid/graphics/Rect;" v)))
               (let ((dx (dex-sub-int (dex-invoke-virtual r "Landroid/graphics/Rect;" "centerX" "()I")
                           (dex-invoke-virtual focused-rect "Landroid/graphics/Rect;" "centerX" "()I"))))
@@ -1706,12 +1707,16 @@
             (dex-int-to-float 0)))
         (java-return ranges))))
   (:method "getMotionRange" "(I)Landroid/view/InputDevice$MotionRange;" (axis) (:public)
-    (java-for-each (r "Ljava/util/List;" (dex-invoke-virtual this :self "getMotionRanges" "()Ljava/util/List;"))
+    (java-for-each (r "Ljava/util/List;"
+                     (dex-invoke-virtual this :self "getMotionRanges" "()Ljava/util/List;")
+                     :as "Landroid/view/InputDevice$MotionRange;")
       (when (dex-if-eq (dex-invoke-virtual r "Landroid/view/InputDevice$MotionRange;" "getAxis" "()I") axis)
         (java-return r)))
     (java-return 0))
   (:method "getMotionRange" "(II)Landroid/view/InputDevice$MotionRange;" (axis source) (:public)
-    (java-for-each (r "Ljava/util/List;" (dex-invoke-virtual this :self "getMotionRanges" "()Ljava/util/List;"))
+    (java-for-each (r "Ljava/util/List;"
+                     (dex-invoke-virtual this :self "getMotionRanges" "()Ljava/util/List;")
+                     :as "Landroid/view/InputDevice$MotionRange;")
       (when (and
               (dex-if-eq (dex-invoke-virtual r "Landroid/view/InputDevice$MotionRange;" "getAxis" "()I") axis)
               (dex-if-nez (dex-invoke-virtual r "Landroid/view/InputDevice$MotionRange;" "isFromSource" "(I)Z"
@@ -4720,8 +4725,9 @@
       (dex-sget "Ljava/lang/Float;" "MAX_VALUE" "F")))
   (:method "computeCurrentVelocity" "(IF)V" (units max-velocity) (:public)
     (dex-invoke-virtual (java-field "velocities" "Ljava/util/HashMap;") "Ljava/util/HashMap;" "clear" "()V")
-    (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual (java-field "samples" "Ljava/util/HashMap;")
-                                          "Ljava/util/HashMap;" "entrySet" "()Ljava/util/Set;"))
+    (java-for-each (e "Ljava/util/Set;"
+                     (dex-invoke-virtual (java-field "samples" "Ljava/util/HashMap;") "Ljava/util/HashMap;"
+                       "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
       (let ((s (dex-check-cast "Ljava/util/ArrayList;"
                  (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue" "()Ljava/lang/Object;"))))
         (let ((vx (dex-mul-float (dex-invoke-static :self "slope" "(Ljava/util/ArrayList;I)F" s 1)
@@ -4746,14 +4752,14 @@
       (when (dex-if-lt n 2) (java-return (dex-int-to-float 0)))
       (let ((mt (dex-int-to-double 0)))
         (let ((mv (dex-int-to-double 0)))
-          (java-for-each (p "Ljava/util/ArrayList;" s dex-invoke-virtual)
+          (java-for-each (p "Ljava/util/ArrayList;" s :as "[F" :by dex-invoke-virtual)
             (setq mt (dex-add-double mt (dex-float-to-double (dex-aget p 0))))
             (setq mv (dex-add-double mv (dex-float-to-double (dex-aget p axis)))))
           (setq mt (dex-div-double mt (dex-int-to-double n)))
           (setq mv (dex-div-double mv (dex-int-to-double n)))
           (let ((num (dex-int-to-double 0)))
             (let ((den (dex-int-to-double 0)))
-              (java-for-each (p-2 "Ljava/util/ArrayList;" s dex-invoke-virtual)
+              (java-for-each (p-2 "Ljava/util/ArrayList;" s :as "[F" :by dex-invoke-virtual)
                 (setq num (dex-add-double num (dex-mul-double
                                                 (dex-sub-double (dex-float-to-double (dex-aget p-2 0)) mt)
                                                 (dex-sub-double (dex-float-to-double (dex-aget p-2 axis)) mv))))
@@ -5477,7 +5483,7 @@
         (dex-invoke-virtual this :self "onAttachedToWindow" "()V")
         (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
                          (java-field "mAttachListeners" "Ljava/util/concurrent/CopyOnWriteArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/view/View$OnAttachStateChangeListener;" :by dex-invoke-virtual)
           (dex-invoke-interface l "Landroid/view/View$OnAttachStateChangeListener;" "onViewAttachedToWindow"
             "(Landroid/view/View;)V" this))
         (dex-invoke-virtual this :self "onWindowVisibilityChanged" "(I)V"
@@ -5492,7 +5498,7 @@
     (dex-invoke-virtual this :self "onDetachedFromWindow" "()V")
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
                      (java-field "mAttachListeners" "Ljava/util/concurrent/CopyOnWriteArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View$OnAttachStateChangeListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/View$OnAttachStateChangeListener;" "onViewDetachedFromWindow"
         "(Landroid/view/View;)V" this))
     (java-set-field "mAttachInfo" "Landroid/view/View$AttachInfo;" 0))
@@ -6637,7 +6643,9 @@
                         (java-set-field "mLayoutRequested" "Z" 0)
                         (java-for-each (li "Ljava/util/concurrent/CopyOnWriteArrayList;"
                                          (java-field "mLayoutListeners"
-                                           "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                                           "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                                         :as "Landroid/view/View$OnLayoutChangeListener;"
+                                         :by dex-invoke-virtual)
                           (dex-invoke-interface li "Landroid/view/View$OnLayoutChangeListener;"
                             "onLayoutChange" "(Landroid/view/View;IIIIIIII)V" this l t% r b ol ot or ob))))
                     (java-set-field "mForceLayout" "Z" 0)
@@ -7088,7 +7096,7 @@
   (:method "dispatchUnhandledKey" "(Landroid/view/KeyEvent;)Z" (event) ()
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
                      (java-field "mUnhandledKeyListeners" "Ljava/util/concurrent/CopyOnWriteArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View$OnUnhandledKeyEventListener;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-interface l "Landroid/view/View$OnUnhandledKeyEventListener;"
                           "onUnhandledKeyEvent" "(Landroid/view/View;Landroid/view/KeyEvent;)Z" this event))
         (java-return 1)))
@@ -8446,7 +8454,7 @@
     (let ((v (dex-invoke-super this "Landroid/view/View;" "findViewTraversal" "(I)Landroid/view/View;" id)))
       (when (dex-if-nez v) (java-return v))
       (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/View;" :by dex-invoke-virtual)
         (setq v (dex-invoke-virtual c "Landroid/view/View;" "findViewTraversal" "(I)Landroid/view/View;" id))
         (when (dex-if-nez v) (java-return v)))
       (java-return 0)))
@@ -8455,7 +8463,7 @@
                "(Ljava/lang/Object;)Landroid/view/View;" tag)))
       (when (dex-if-nez v) (java-return v))
       (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/View;" :by dex-invoke-virtual)
         (setq v (dex-invoke-virtual c "Landroid/view/View;" "findViewWithTagTraversal"
                   "(Ljava/lang/Object;)Landroid/view/View;" tag))
         (when (dex-if-nez v) (java-return v)))
@@ -8465,33 +8473,38 @@
       "(Landroid/view/View$AttachInfo;I)V" info visibility)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchAttachedToWindow"
         "(Landroid/view/View$AttachInfo;I)V" info visibility)))
   (:method "dispatchDetachedFromWindow" "()V" () ()
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchDetachedFromWindow" "()V"))
     (dex-invoke-super this "Landroid/view/View;" "dispatchDetachedFromWindow" "()V"))
   (:method "dispatchWindowFocusChanged" "(Z)V" (has-focus) (:public)
     (dex-invoke-super this "Landroid/view/View;" "dispatchWindowFocusChanged" "(Z)V" has-focus)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchWindowFocusChanged" "(Z)V" has-focus)))
   (:method "dispatchWindowVisibilityChanged" "(I)V" (visibility) (:public)
     (dex-invoke-super this "Landroid/view/View;" "dispatchWindowVisibilityChanged" "(I)V" visibility)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchWindowVisibilityChanged" "(I)V" visibility)))
   (:method "dispatchConfigurationChanged" "(Landroid/content/res/Configuration;)V" (new-config) (:public)
     (dex-invoke-super this "Landroid/view/View;" "dispatchConfigurationChanged"
       "(Landroid/content/res/Configuration;)V" new-config)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchConfigurationChanged"
         "(Landroid/content/res/Configuration;)V" new-config)))
   (:method "dispatchVisibilityChanged" "(Landroid/view/View;I)V" (changed-view visibility) ()
@@ -8499,13 +8512,14 @@
       changed-view visibility)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "children" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "children" "Ljava/util/ArrayList;")) :as "Landroid/view/View;"
+                     :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchVisibilityChanged" "(Landroid/view/View;I)V"
         changed-view visibility)))
   (:method "onChildVisibilityChanged" "(Landroid/view/View;I)V" (child visibility) ())
   (:method "measureChildren" "(II)V" (width-measure-spec height-measure-spec) (:protected)
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (when (dex-if-ne (dex-invoke-virtual c "Landroid/view/View;" "getVisibility" "()I")
               (dex-sget "Landroid/view/View;" "GONE" "I"))
         (dex-invoke-virtual this :self "measureChild" "(Landroid/view/View;II)V" c width-measure-spec
@@ -8662,7 +8676,7 @@
           (dex-invoke-virtual order "Ljava/util/ArrayList;" "sort" "(Ljava/util/Comparator;)V"
             (dex-invoke-custom "Ljava/util/Comparator;" "compare" "(Ljava/lang/Object;Ljava/lang/Object;)I"
               (:invoke-static :self "lambda$dispatchDraw$0" "(Landroid/view/View;Landroid/view/View;)I")))
-          (java-for-each (c "Ljava/util/ArrayList;" order dex-invoke-virtual)
+          (java-for-each (c "Ljava/util/ArrayList;" order :as "Landroid/view/View;" :by dex-invoke-virtual)
             (when (or
                     (dex-if-eq (dex-invoke-virtual c "Landroid/view/View;" "getVisibility" "()I")
                       (dex-sget "Landroid/view/View;" "VISIBLE" "I"))
@@ -8689,7 +8703,7 @@
           (java-return 0)))))
   (:method "updateChildren" "()V" () ()
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (when (dex-if-eq (dex-invoke-virtual c "Landroid/view/View;" "getVisibility" "()I")
               (dex-sget "Landroid/view/View;" "VISIBLE" "I"))
         (dex-invoke-virtual c "Landroid/view/View;" "updateDisplayListIfDirty"
@@ -8971,13 +8985,13 @@
       (java-return 0))
     (when (dex-if-nez (dex-invoke-virtual this :self "isFocusable" "()Z")) (java-return 1))
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual c "Landroid/view/View;" "hasFocusable" "()Z")) (java-return 1)))
     (java-return 0))
   (:method "addFocusables" "(Ljava/util/ArrayList;II)V" (views direction focusable-mode) (:public)
     (when (dex-if-ne (java-field "descendantFocusability" "I") (dex-sget :self "FOCUS_BLOCK_DESCENDANTS" "I"))
       (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/View;" :by dex-invoke-virtual)
         (when (dex-if-eq (dex-invoke-virtual c "Landroid/view/View;" "getVisibility" "()I")
                 (dex-sget "Landroid/view/View;" "VISIBLE" "I"))
           (dex-invoke-virtual c "Landroid/view/View;" "addFocusables" "(Ljava/util/ArrayList;II)V" views
@@ -9100,7 +9114,7 @@
     (when (dex-if-nez (dex-invoke-virtual insets "Landroid/view/WindowInsets;" "isConsumed" "()Z"))
       (java-return insets))
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "dispatchApplyWindowInsets"
         "(Landroid/view/WindowInsets;)Landroid/view/WindowInsets;" insets))
     (java-return insets))
@@ -9108,7 +9122,7 @@
     (dex-invoke-super this "Landroid/view/View;" "dispatchSaveInstanceState" "(Landroid/util/SparseArray;)V"
       container)
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual c "Landroid/view/View;" "isSaveFromParentEnabled" "()Z"))
         (dex-invoke-virtual c "Landroid/view/View;" "dispatchSaveInstanceState"
           "(Landroid/util/SparseArray;)V" container))))
@@ -9116,7 +9130,7 @@
     (dex-invoke-super this "Landroid/view/View;" "dispatchRestoreInstanceState"
       "(Landroid/util/SparseArray;)V" container)
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual c "Landroid/view/View;" "isSaveFromParentEnabled" "()Z"))
         (dex-invoke-virtual c "Landroid/view/View;" "dispatchRestoreInstanceState"
           "(Landroid/util/SparseArray;)V" container))))
@@ -9129,7 +9143,7 @@
   (:method "jumpDrawablesToCurrentState" "()V" () (:public)
     (dex-invoke-super this "Landroid/view/View;" "jumpDrawablesToCurrentState" "()V")
     (java-for-each (c "Ljava/util/ArrayList;" (java-field "children" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/view/View;" "jumpDrawablesToCurrentState" "()V")))
   (:method "lambda$dispatchDraw$0" "(Landroid/view/View;Landroid/view/View;)I" (a b)
       (:private :static :synthetic)
@@ -9320,7 +9334,8 @@
     (dex-invoke-super this "Landroid/view/ViewOverlay;" "clear" "()V"))
   (:method "draw" "(Landroid/graphics/Canvas;)V" (canvas) ()
     (dex-invoke-super this "Landroid/view/ViewOverlay;" "draw" "(Landroid/graphics/Canvas;)V" canvas)
-    (java-for-each (v "Ljava/util/ArrayList;" (java-field "views" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (v "Ljava/util/ArrayList;" (java-field "views" "Ljava/util/ArrayList;")
+                     :as "Landroid/view/View;" :by dex-invoke-virtual)
       (let ((save (dex-invoke-virtual canvas "Landroid/graphics/Canvas;" "save" "()I")))
         (dex-invoke-virtual canvas "Landroid/graphics/Canvas;" "translate" "(FF)V"
           (dex-int-to-float (dex-invoke-virtual v "Landroid/view/View;" "getLeft" "()I"))
@@ -9413,14 +9428,14 @@
         (dex-invoke-virtual (java-field "host" "Landroid/view/View;") "Landroid/view/View;" "invalidate" "()V"))))
   (:method "clear" "()V" () (:public)
     (java-for-each (d "Ljava/util/ArrayList;" (java-field "drawables" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/graphics/drawable/Drawable;" :by dex-invoke-virtual)
       (dex-invoke-virtual d "Landroid/graphics/drawable/Drawable;" "setCallback"
         "(Landroid/graphics/drawable/Drawable$Callback;)V" 0))
     (dex-invoke-virtual (java-field "drawables" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear" "()V")
     (dex-invoke-virtual (java-field "host" "Landroid/view/View;") "Landroid/view/View;" "invalidate" "()V"))
   (:method "draw" "(Landroid/graphics/Canvas;)V" (canvas) ()
     (java-for-each (d "Ljava/util/ArrayList;" (java-field "drawables" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/graphics/drawable/Drawable;" :by dex-invoke-virtual)
       (dex-invoke-virtual d "Landroid/graphics/drawable/Drawable;" "draw" "(Landroid/graphics/Canvas;)V"
         canvas))))
 (java-class "Landroid/view/ViewParent;"
@@ -10413,39 +10428,45 @@
   (:method "unregisterFrameCommitCallback" "(Ljava/lang/Runnable;)Z" (callback) (:public) (java-return 0))
   (:method "dispatchOnGlobalLayout" "()V" () (:public)
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "layout" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "layout" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;" "onGlobalLayout" "()V")))
   (:method "dispatchOnPreDraw" "()Z" () (:public)
     (let ((cancel 0))
       (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                       (java-field "preDraw" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                       (java-field "preDraw" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                       :as "Landroid/view/ViewTreeObserver$OnPreDrawListener;" :by dex-invoke-virtual)
         (setq cancel (dex-or-int cancel (b2i (not (dex-if-nez (dex-invoke-interface l
                                                                 "Landroid/view/ViewTreeObserver$OnPreDrawListener;"
                                                                 "onPreDraw" "()Z")))))))
       (java-return cancel)))
   (:method "dispatchOnDraw" "()V" () (:public)
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "draw" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "draw" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/view/ViewTreeObserver$OnDrawListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnDrawListener;" "onDraw" "()V")))
   (:method "dispatchOnGlobalFocusChange" "(Landroid/view/View;Landroid/view/View;)V" (old-focus new-focus) ()
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "focus" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "focus" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/view/ViewTreeObserver$OnGlobalFocusChangeListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnGlobalFocusChangeListener;"
         "onGlobalFocusChanged" "(Landroid/view/View;Landroid/view/View;)V" old-focus new-focus)))
   (:method "dispatchOnScrollChanged" "()V" () ()
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "scroll" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "scroll" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/view/ViewTreeObserver$OnScrollChangedListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnScrollChangedListener;" "onScrollChanged"
         "()V")))
   (:method "dispatchOnWindowFocusChange" "(Z)V" (has-focus) ()
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
                      (java-field "windowFocus" "Ljava/util/concurrent/CopyOnWriteArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/ViewTreeObserver$OnWindowFocusChangeListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnWindowFocusChangeListener;"
         "onWindowFocusChanged" "(Z)V" has-focus)))
   (:method "dispatchOnWindowAttachedChange" "(Z)V" (attached) ()
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "attach" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "attach" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/view/ViewTreeObserver$OnWindowAttachListener;" :by dex-invoke-virtual)
       (if (dex-if-nez attached)
         (dex-invoke-interface l "Landroid/view/ViewTreeObserver$OnWindowAttachListener;" "onWindowAttached"
           "()V")
@@ -11895,7 +11916,8 @@
   (:method "getActions" "()I" () (:public)
     (let ((a 0))
       (java-for-each (x "Ljava/util/ArrayList;" (java-field "actions" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/accessibility/AccessibilityNodeInfo$AccessibilityAction;"
+                       :by dex-invoke-virtual)
         (when (dex-if-lt
                 (dex-invoke-virtual x "Landroid/view/accessibility/AccessibilityNodeInfo$AccessibilityAction;"
                   "getId" "()I") (dex-mul-int 2097152 2))
@@ -12438,8 +12460,9 @@
     (when (dex-if-nez (dex-invoke-interface target-map "Ljava/util/Map;" "isEmpty" "()Z"))
       (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
                    (dex-const-string "targetMap must not be empty"))))
-    (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface target-map "Ljava/util/Map;" "entrySet"
-                                          "()Ljava/util/Set;"))
+    (java-for-each (e "Ljava/util/Set;"
+                     (dex-invoke-interface target-map "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;")
+                     :as "Ljava/util/Map$Entry;")
       (dex-invoke-virtual (java-field "regions" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
         "(Ljava/lang/Object;)Z"
         (dex-check-cast "Landroid/graphics/Region;"
@@ -13137,13 +13160,13 @@
   (:method "setStartTime" "(J)V" (start-time-millis) (:public)
     (dex-invoke-super this "Landroid/view/animation/Animation;" "setStartTime" "(J)V" start-time-millis)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/view/animation/Animation;" "setStartTime" "(J)V" start-time-millis))
     (java-set-field "setStarted" "Z" (let ((%value-4 0)) (java-set-field "setEnded" "Z" %value-4) %value-4)))
   (:method "getStartTime" "()J" () (:public)
     (let ((t% (dex-sget-wide "Ljava/lang/Long;" "MAX_VALUE" "J")))
       (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
         (setq t% (dex-invoke-static "Ljava/lang/Math;" "min" "(JJ)J" t%
                    (dex-invoke-virtual a "Landroid/view/animation/Animation;" "getStartTime" "()J"))))
       (java-return (if (dex-if-nez (dex-invoke-virtual (java-field "animations" "Ljava/util/ArrayList;")
@@ -13155,14 +13178,14 @@
       (java-return (dex-iget-wide this "Landroid/view/animation/Animation;" "duration" "J")))
     (let ((d (dex-int-to-long 0)))
       (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
         (setq d (dex-invoke-static "Ljava/lang/Math;" "max" "(JJ)J" d
                   (dex-invoke-virtual a "Landroid/view/animation/Animation;" "getDuration" "()J"))))
       (java-return d)))
   (:method "computeDurationHint" "()J" () (:public)
     (let ((d (dex-int-to-long 0)))
       (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
         (setq d (dex-invoke-static "Ljava/lang/Math;" "max" "(JJ)J" d
                   (dex-invoke-virtual a "Landroid/view/animation/Animation;" "computeDurationHint" "()J"))))
       (java-return d)))
@@ -13172,22 +13195,22 @@
   (:method "restrictDuration" "(J)V" (duration-millis) (:public)
     (dex-invoke-super this "Landroid/view/animation/Animation;" "restrictDuration" "(J)V" duration-millis)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/view/animation/Animation;" "restrictDuration" "(J)V" duration-millis)))
   (:method "scaleCurrentDuration" "(F)V" (scale) (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/view/animation/Animation;" "scaleCurrentDuration" "(F)V" scale)))
   (:method "willChangeTransformationMatrix" "()Z" () (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual a "Landroid/view/animation/Animation;"
                           "willChangeTransformationMatrix" "()Z"))
         (java-return 1)))
     (java-return 0))
   (:method "willChangeBounds" "()Z" () (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual a "Landroid/view/animation/Animation;" "willChangeBounds" "()Z"))
         (java-return 1)))
     (java-return 0))
@@ -13195,7 +13218,7 @@
     (dex-invoke-super this "Landroid/view/animation/Animation;" "initialize" "(IIII)V" width height
       parent-width parent-height)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (when (dex-if-nez (java-field "durationSet" "Z"))
         (dex-invoke-virtual a "Landroid/view/animation/Animation;" "setDuration" "(J)V"
           (dex-iget-wide this "Landroid/view/animation/Animation;" "duration" "J")))
@@ -13267,7 +13290,7 @@
   (:method "hasEnded" "()Z" () (:public) (java-return (java-field "setEnded" "Z")))
   (:method "cancel" "()V" () (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/view/animation/Animation;" "cancel" "()V"))
     (when (and (dex-if-nez (java-field "setStarted" "Z")) (not (dex-if-nez (java-field "setEnded" "Z"))))
       (progn
@@ -13283,7 +13306,7 @@
                        "()Landroid/view/animation/Animation;"))))
       (dex-iput-object s :self "animations" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
       (java-for-each (a "Ljava/util/ArrayList;" (java-field "animations" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/view/animation/Animation;" :by dex-invoke-virtual)
         (dex-invoke-virtual (dex-iget-object s :self "animations" "Ljava/util/ArrayList;")
           "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
           (dex-invoke-virtual a "Landroid/view/animation/Animation;" "clone"

@@ -771,7 +771,7 @@
     (let ((charset (if (dex-if-nez encoding) encoding (dex-const-string "ISO-8859-1"))))
       (let ((result (java-new "Ljava/lang/StringBuilder;" "()V")))
         (dex-try
-          (java-for-each (p "Ljava/util/List;" parameters)
+          (java-for-each (p "Ljava/util/List;" parameters :as "Lorg/apache/http/NameValuePair;")
             (when (dex-if-gtz (dex-invoke-virtual result "Ljava/lang/StringBuilder;" "length" "()I"))
               (dex-invoke-virtual result "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;"
                 38))
@@ -1074,7 +1074,8 @@
                                 "getSubjectAlternativeNames" "()Ljava/util/Collection;"))
               (java-for-each (alt "Ljava/util/Collection;"
                                (dex-invoke-virtual cert "Ljava/security/cert/X509Certificate;"
-                                 "getSubjectAlternativeNames" "()Ljava/util/Collection;"))
+                                 "getSubjectAlternativeNames" "()Ljava/util/Collection;")
+                               :as "Ljava/util/List;")
                 (when (and
                         (dex-if-ge (dex-invoke-interface alt "Ljava/util/List;" "size" "()I") 2)
                         (java-instance s "Ljava/lang/String;"
@@ -1118,7 +1119,7 @@
                  (dex-invoke-virtual host "Ljava/lang/String;" "trim" "()Ljava/lang/String;")
                  "Ljava/lang/String;" "toLowerCase" "(Ljava/util/Locale;)Ljava/lang/String;"
                  (dex-sget-object "Ljava/util/Locale;" "ENGLISH" "Ljava/util/Locale;"))))
-        (java-for-each (name "Ljava/util/ArrayList;" names dex-invoke-virtual)
+        (java-for-each (name "Ljava/util/ArrayList;" names :as "Ljava/lang/String;" :by dex-invoke-virtual)
           (let ((n (dex-invoke-virtual name "Ljava/lang/String;" "toLowerCase"
                      "(Ljava/util/Locale;)Ljava/lang/String;"
                      (dex-sget-object "Ljava/util/Locale;" "ENGLISH" "Ljava/util/Locale;"))))
@@ -1873,7 +1874,7 @@
                                        (java-field "responseInterceptors" "Ljava/util/ArrayList;"))))
               (dex-monitor-exit %monitor-1)))
           (dex-try
-            (java-for-each (i "Ljava/util/List;" request-itcps)
+            (java-for-each (i "Ljava/util/List;" request-itcps :as "Lorg/apache/http/HttpRequestInterceptor;")
               (dex-invoke-interface i "Lorg/apache/http/HttpRequestInterceptor;" "process"
                 "(Lorg/apache/http/HttpRequest;Lorg/apache/http/protocol/HttpContext;)V" request ctx))
             (:catch ("Lorg/apache/http/HttpException;") e
@@ -1896,7 +1897,8 @@
                           "(Ljava/lang/String;Ljava/lang/Object;)V" (dex-const-string "http.response")
                           response)
                         (dex-try
-                          (java-for-each (i-2 "Ljava/util/List;" response-itcps)
+                          (java-for-each (i-2 "Ljava/util/List;" response-itcps
+                                           :as "Lorg/apache/http/HttpResponseInterceptor;")
                             (dex-invoke-interface i-2 "Lorg/apache/http/HttpResponseInterceptor;" "process"
                               "(Lorg/apache/http/HttpResponse;Lorg/apache/http/protocol/HttpContext;)V"
                               response ctx))
@@ -2046,12 +2048,12 @@
                                                    (dex-const-string "Cookie"))))
                             (let ((matched (java-new "Ljava/util/ArrayList;" "()V")))
                               (let ((now (java-new "Ljava/util/Date;" "()V")))
-                                (java-for-each (c "Ljava/util/List;" (dex-invoke-interface
-                                                                       (dex-invoke-virtual this
-                                                                         :self "getCookieStore"
-                                                                         "()Lorg/apache/http/client/CookieStore;")
-                                                                       "Lorg/apache/http/client/CookieStore;"
-                                                                       "getCookies" "()Ljava/util/List;"))
+                                (java-for-each (c "Ljava/util/List;"
+                                                 (dex-invoke-interface
+                                                   (dex-invoke-virtual this :self "getCookieStore"
+                                                     "()Lorg/apache/http/client/CookieStore;")
+                                                   "Lorg/apache/http/client/CookieStore;" "getCookies"
+                                                   "()Ljava/util/List;") :as "Lorg/apache/http/cookie/Cookie;")
                                   (when (and
                                           (not (dex-if-nez (dex-invoke-interface c
                                                              "Lorg/apache/http/cookie/Cookie;" "isExpired"
@@ -2064,11 +2066,11 @@
                                       "(Ljava/lang/Object;)Z" c)))
                                 (when (not (dex-if-nez (dex-invoke-virtual matched "Ljava/util/ArrayList;"
                                                          "isEmpty" "()Z")))
-                                  (java-for-each (h-2 "Ljava/util/List;" (dex-invoke-interface spec
-                                                                           "Lorg/apache/http/cookie/CookieSpec;"
-                                                                           "formatCookies"
-                                                                           "(Ljava/util/List;)Ljava/util/List;"
-                                                                           matched))
+                                  (java-for-each (h-2 "Ljava/util/List;"
+                                                   (dex-invoke-interface spec
+                                                     "Lorg/apache/http/cookie/CookieSpec;" "formatCookies"
+                                                     "(Ljava/util/List;)Ljava/util/List;" matched)
+                                                   :as "Lorg/apache/http/Header;")
                                     (dex-invoke-virtual connection "Ljava/net/HttpURLConnection;"
                                       "addRequestProperty" "(Ljava/lang/String;Ljava/lang/String;)V"
                                       (dex-invoke-interface h-2 "Lorg/apache/http/Header;" "getName"
@@ -2138,20 +2140,19 @@
                                                 "Lorg/apache/http/HttpVersion;") code
                                               (dex-invoke-virtual connection "Ljava/net/HttpURLConnection;"
                                                 "getResponseMessage" "()Ljava/lang/String;"))))
-                              (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface
-                                                                    (dex-invoke-virtual connection
-                                                                      "Ljava/net/HttpURLConnection;"
-                                                                      "getHeaderFields" "()Ljava/util/Map;")
-                                                                    "Ljava/util/Map;" "entrySet"
-                                                                    "()Ljava/util/Set;"))
+                              (java-for-each (e "Ljava/util/Set;"
+                                               (dex-invoke-interface
+                                                 (dex-invoke-virtual connection "Ljava/net/HttpURLConnection;"
+                                                   "getHeaderFields" "()Ljava/util/Map;") "Ljava/util/Map;"
+                                                 "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
                                 (when (dex-if-eqz (dex-check-cast "Ljava/lang/String;"
                                                     (dex-invoke-interface e "Ljava/util/Map$Entry;" "getKey"
                                                       "()Ljava/lang/Object;")))
                                   (return-from continue))
-                                (java-for-each (v "Ljava/util/List;" (dex-check-cast "Ljava/util/List;"
-                                                                       (dex-invoke-interface e
-                                                                         "Ljava/util/Map$Entry;" "getValue"
-                                                                         "()Ljava/lang/Object;")))
+                                (java-for-each (v "Ljava/util/List;"
+                                                 (dex-check-cast "Ljava/util/List;"
+                                                   (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue"
+                                                     "()Ljava/lang/Object;")) :as "Ljava/lang/String;")
                                   (let ((h-3 (java-new "Lorg/apache/http/message/BasicHeader;"
                                                "(Ljava/lang/String;Ljava/lang/String;)V"
                                                (dex-check-cast "Ljava/lang/String;"
@@ -2167,11 +2168,11 @@
                                                         "(Ljava/lang/String;)Z"
                                                         (dex-const-string "Set-Cookie")))
                                       (dex-try
-                                        (java-for-each (c-2 "Ljava/util/List;" (dex-invoke-interface spec
-                                                                                 "Lorg/apache/http/cookie/CookieSpec;"
-                                                                                 "parse"
-                                                                                 "(Lorg/apache/http/Header;Lorg/apache/http/cookie/CookieOrigin;)Ljava/util/List;"
-                                                                                 h-3 origin))
+                                        (java-for-each (c-2 "Ljava/util/List;"
+                                                         (dex-invoke-interface spec
+                                                           "Lorg/apache/http/cookie/CookieSpec;" "parse"
+                                                           "(Lorg/apache/http/Header;Lorg/apache/http/cookie/CookieOrigin;)Ljava/util/List;"
+                                                           h-3 origin) :as "Lorg/apache/http/cookie/Cookie;")
                                           (dex-invoke-interface
                                             (dex-invoke-virtual this :self "getCookieStore"
                                               "()Lorg/apache/http/client/CookieStore;")
@@ -2308,8 +2309,9 @@
                     "(Ljava/lang/Object;)Ljava/lang/Object;" authscope))))
       (let ((best-match -1))
         (when (dex-if-eqz best)
-          (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual (java-field "credMap" "Ljava/util/HashMap;")
-                                                "Ljava/util/HashMap;" "entrySet" "()Ljava/util/Set;"))
+          (java-for-each (e "Ljava/util/Set;"
+                           (dex-invoke-virtual (java-field "credMap" "Ljava/util/HashMap;")
+                             "Ljava/util/HashMap;" "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
             (let ((m (dex-invoke-virtual authscope "Lorg/apache/http/auth/AuthScope;" "match"
                        "(Lorg/apache/http/auth/AuthScope;)I"
                        (dex-check-cast "Lorg/apache/http/auth/AuthScope;"
@@ -2741,7 +2743,7 @@
                                             "isSecure" "()Z")))))))))
   (:method "formatCookies" "(Ljava/util/List;)Ljava/util/List;" (cookies) (:public)
     (let ((b (java-new "Ljava/lang/StringBuilder;" "()V")))
-      (java-for-each (c "Ljava/util/List;" cookies)
+      (java-for-each (c "Ljava/util/List;" cookies :as "Lorg/apache/http/cookie/Cookie;")
         (when (dex-if-gtz (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "length" "()I"))
           (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
             "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string "; ")))
@@ -2857,7 +2859,7 @@
   (:method "getHeaders" "(Ljava/lang/String;)[Lorg/apache/http/Header;" (name) (:public)
     (let ((out (java-new "Ljava/util/ArrayList;" "()V")))
       (java-for-each (h "Ljava/util/ArrayList;" (java-field "headergroup" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Lorg/apache/http/Header;" :by dex-invoke-virtual)
         (when (dex-if-nez (dex-invoke-virtual
                             (dex-invoke-interface h "Lorg/apache/http/Header;" "getName"
                               "()Ljava/lang/String;") "Ljava/lang/String;" "equalsIgnoreCase"
@@ -2869,7 +2871,7 @@
                        (dex-new-array "[Lorg/apache/http/Header;" 0))))))
   (:method "getFirstHeader" "(Ljava/lang/String;)Lorg/apache/http/Header;" (name) (:public)
     (java-for-each (h "Ljava/util/ArrayList;" (java-field "headergroup" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Lorg/apache/http/Header;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-invoke-interface h "Lorg/apache/http/Header;" "getName" "()Ljava/lang/String;")
                           "Ljava/lang/String;" "equalsIgnoreCase" "(Ljava/lang/String;)Z" name))

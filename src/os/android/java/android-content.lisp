@@ -397,7 +397,9 @@
   (:method "setPrimaryClip" "(Landroid/content/ClipData;)V" (clip) (:public)
     (java-set-field "primary" "Landroid/content/ClipData;" clip)
     (java-for-each (l "Ljava/util/concurrent/CopyOnWriteArrayList;"
-                     (java-field "listeners" "Ljava/util/concurrent/CopyOnWriteArrayList;") dex-invoke-virtual)
+                     (java-field "listeners" "Ljava/util/concurrent/CopyOnWriteArrayList;")
+                     :as "Landroid/content/ClipboardManager$OnPrimaryClipChangedListener;"
+                     :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/content/ClipboardManager$OnPrimaryClipChangedListener;"
         "onPrimaryClipChanged" "()V")))
   (:method "clearPrimaryClip" "()V" () (:public)
@@ -1121,7 +1123,8 @@
           (dex-monitor-enter %monitor-1)
           (unwind-protect
             (java-for-each (o "Ljava/util/ArrayList;"
-                             (dex-sget-object :self "observers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+                             (dex-sget-object :self "observers" "Ljava/util/ArrayList;")
+                             :as "[Ljava/lang/Object;" :by dex-invoke-virtual)
               (let ((r (dex-invoke-virtual (dex-aget-object o 0) "Ljava/lang/Object;" "toString"
                          "()Ljava/lang/String;")))
                 (let ((match (b2i (or
@@ -1155,20 +1158,22 @@
                     (dex-invoke-virtual to "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
                       (dex-check-cast "Landroid/database/ContentObserver;" (dex-aget-object o 2)))))))
             (dex-monitor-exit %monitor-1)))
-        (java-for-each (o-2 "Ljava/util/ArrayList;" to dex-invoke-virtual)
+        (java-for-each (o-2 "Ljava/util/ArrayList;" to :as "Landroid/database/ContentObserver;"
+                         :by dex-invoke-virtual)
           (dex-invoke-virtual o-2 "Landroid/database/ContentObserver;" "dispatchChange"
             "(ZLandroid/net/Uri;)V" 0 uri)))))
   (:method "notifyChange" "(Ljava/util/Collection;Landroid/database/ContentObserver;I)V" (uris observer flags)
       (:public)
-    (java-for-each (u "Ljava/util/Collection;" uris)
+    (java-for-each (u "Ljava/util/Collection;" uris :as "Landroid/net/Uri;")
       (dex-invoke-virtual this :self "notifyChange" "(Landroid/net/Uri;Landroid/database/ContentObserver;I)V"
         u observer flags)))
   (:method "requestSync" "(Landroid/accounts/Account;Ljava/lang/String;Landroid/os/Bundle;)V"
       (account authority extras) (:public :static))
   (:method "getMasterSyncAutomatically" "()Z" () (:public :static) (java-return 1))
   (:method "validateSyncExtrasBundle" "(Landroid/os/Bundle;)V" (extras) (:public :static)
-    (java-for-each (key "Ljava/util/Set;" (dex-invoke-virtual extras "Landroid/os/Bundle;" "keySet"
-                                            "()Ljava/util/Set;"))
+    (java-for-each (key "Ljava/util/Set;"
+                     (dex-invoke-virtual extras "Landroid/os/Bundle;" "keySet" "()Ljava/util/Set;")
+                     :as "Ljava/lang/String;")
       (let ((v (dex-invoke-virtual extras "Landroid/os/Bundle;" "get" "(Ljava/lang/String;)Ljava/lang/Object;"
                  key)))
         (when (or
@@ -3259,8 +3264,8 @@
                            (dex-invoke-virtual tokens "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;" i))))
               (let ((next 0))
                 (java-for-each (c "Ljava/util/ArrayList;"
-                                 (dex-iget-object node :self "children" "Ljava/util/ArrayList;")
-                                 dex-invoke-virtual)
+                                 (dex-iget-object node :self "children" "Ljava/util/ArrayList;") :as :self
+                                 :by dex-invoke-virtual)
                   (when (dex-if-nez (dex-invoke-virtual (dex-iget-object c :self "text" "Ljava/lang/String;")
                                       "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z" token))
                     (progn (setq next c) (return-from break))))
@@ -3290,8 +3295,8 @@
                   (let ((number 0))
                     (let ((any 0))
                       (java-for-each (c "Ljava/util/ArrayList;"
-                                       (dex-iget-object node :self "children" "Ljava/util/ArrayList;")
-                                       dex-invoke-virtual)
+                                       (dex-iget-object node :self "children" "Ljava/util/ArrayList;") :as
+                                       :self :by dex-invoke-virtual)
                         (if (dex-if-nez (dex-invoke-virtual
                                           (dex-iget-object c :self "text" "Ljava/lang/String;")
                                           "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z" s))
@@ -4020,8 +4025,10 @@
                   (return-from continue))
                 (dex-iput r "Landroid/content/pm/ResolveInfo;" "specificIndex" "I" i)
                 (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" r)))))
-        (java-for-each (r-2 "Ljava/util/List;" (dex-invoke-virtual this :self "queryIntentActivities"
-                                                 "(Landroid/content/Intent;I)Ljava/util/List;" intent flags))
+        (java-for-each (r-2 "Ljava/util/List;"
+                         (dex-invoke-virtual this :self "queryIntentActivities"
+                           "(Landroid/content/Intent;I)Ljava/util/List;" intent flags)
+                         :as "Landroid/content/pm/ResolveInfo;")
           (when (or
                   (dex-if-eqz (dex-iget-object r-2 "Landroid/content/pm/ResolveInfo;" "activityInfo"
                                 "Landroid/content/pm/ActivityInfo;"))
@@ -4434,7 +4441,7 @@
                      (java-field "dynamic" "Ljava/util/ArrayList;"))
                    (java-new "Ljava/util/ArrayList;" "()V"))))
   (:method "addDynamicShortcuts" "(Ljava/util/List;)Z" (shortcuts) (:public :synchronized)
-    (java-for-each (s "Ljava/util/List;" shortcuts)
+    (java-for-each (s "Ljava/util/List;" shortcuts :as "Landroid/content/pm/ShortcutInfo;")
       (dex-invoke-virtual (java-field "dynamic" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "removeIf"
         "(Ljava/util/function/Predicate;)Z"
         (dex-invoke-custom "Ljava/util/function/Predicate;" "test" "(Ljava/lang/Object;)Z"
@@ -4468,7 +4475,7 @@
   (:method "removeLongLivedShortcuts" "(Ljava/util/List;)V" (ids) (:public :synchronized)
     (dex-invoke-virtual this :self "removeDynamicShortcuts" "(Ljava/util/List;)V" ids))
   (:method "updateShortcuts" "(Ljava/util/List;)Z" (shortcuts) (:public :synchronized)
-    (java-for-each (s "Ljava/util/List;" shortcuts)
+    (java-for-each (s "Ljava/util/List;" shortcuts :as "Landroid/content/pm/ShortcutInfo;")
       (let* ((i 0))
         (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "dynamic" "Ljava/util/ArrayList;")
                                    "Ljava/util/ArrayList;" "size" "()I"))
@@ -4487,7 +4494,7 @@
     (java-return 1))
   (:method "disableShortcuts" "(Ljava/util/List;)V" (ids) (:public :synchronized)
     (java-for-each (d "Ljava/util/ArrayList;" (java-field "dynamic" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ShortcutInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-interface ids "Ljava/util/List;" "contains" "(Ljava/lang/Object;)Z"
                           (dex-iget-object d "Landroid/content/pm/ShortcutInfo;" "id" "Ljava/lang/String;")))
         (dex-iput-boolean d "Landroid/content/pm/ShortcutInfo;" "enabled" "Z" 0))))
@@ -4495,7 +4502,7 @@
     (dex-invoke-virtual this :self "disableShortcuts" "(Ljava/util/List;)V" ids))
   (:method "enableShortcuts" "(Ljava/util/List;)V" (ids) (:public :synchronized)
     (java-for-each (d "Ljava/util/ArrayList;" (java-field "dynamic" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ShortcutInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-interface ids "Ljava/util/List;" "contains" "(Ljava/lang/Object;)Z"
                           (dex-iget-object d "Landroid/content/pm/ShortcutInfo;" "id" "Ljava/lang/String;")))
         (dex-iput-boolean d "Landroid/content/pm/ShortcutInfo;" "enabled" "Z" 1))))

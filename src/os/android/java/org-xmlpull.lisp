@@ -162,8 +162,9 @@
       (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "setFeature" "(Ljava/lang/String;Z)V"
         (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;")
         (dex-invoke-virtual this :self "isNamespaceAware" "()Z"))
-      (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface (java-field "features" "Ljava/util/Map;")
-                                            "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;"))
+      (java-for-each (e "Ljava/util/Set;"
+                       (dex-invoke-interface (java-field "features" "Ljava/util/Map;") "Ljava/util/Map;"
+                         "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
         (when (and
                 (dex-if-nez (dex-check-cast "Ljava/lang/Boolean;"
                               (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue"

@@ -273,12 +273,13 @@
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
     (java-set-field "dnsServers" "Ljava/util/List;" (java-new "Ljava/util/ArrayList;" "()V"))
     (dex-try
-      (java-for-each (line "Ljava/util/List;" (dex-invoke-static "Ljava/nio/file/Files;" "readAllLines"
-                                                "(Ljava/nio/file/Path;)Ljava/util/List;"
-                                                (dex-invoke-static "Ljava/nio/file/Path;" "of"
-                                                  "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;"
-                                                  (dex-const-string "/etc/resolv.conf")
-                                                  (java-array "[Ljava/lang/String;"))))
+      (java-for-each (line "Ljava/util/List;"
+                       (dex-invoke-static "Ljava/nio/file/Files;" "readAllLines"
+                         "(Ljava/nio/file/Path;)Ljava/util/List;"
+                         (dex-invoke-static "Ljava/nio/file/Path;" "of"
+                           "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;"
+                           (dex-const-string "/etc/resolv.conf") (java-array "[Ljava/lang/String;")))
+                       :as "Ljava/lang/String;")
         (let ((f (dex-invoke-virtual
                    (dex-invoke-virtual line "Ljava/lang/String;" "trim" "()Ljava/lang/String;")
                    "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;"

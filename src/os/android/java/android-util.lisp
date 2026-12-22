@@ -3543,7 +3543,7 @@
                      (java-string ("Ljava/lang/String;" p) ":" ("Ljava/lang/String;" name))))))
   (:method "writeBindings" "()V" () (:private)
     (java-for-each (b "Ljava/util/ArrayList;" (java-field "pending" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "[Ljava/lang/String;" :by dex-invoke-virtual)
       (dex-invoke-virtual (java-field "out" "Ljava/io/Writer;") "Ljava/io/Writer;" "write"
         "(Ljava/lang/String;)V"
         (java-string " xmlns"

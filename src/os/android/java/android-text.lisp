@@ -2513,7 +2513,7 @@
     (dex-invoke-virtual (java-field "spans" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "addAll"
       "(Ljava/util/Collection;)Z" (dex-iget-object o :self "spans" "Ljava/util/ArrayList;"))
     (java-for-each (r "Ljava/util/ArrayList;" (dex-iget-object o :self "ranges" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "[I" :by dex-invoke-virtual)
       (dex-invoke-virtual (java-field "ranges" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
         "(Ljava/lang/Object;)Z"
         (dex-check-cast "[I" (dex-invoke-virtual r "[I" "clone" "()Ljava/lang/Object;")))))

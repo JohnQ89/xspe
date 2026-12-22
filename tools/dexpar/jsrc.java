@@ -908,19 +908,41 @@ class JSrc {
             foreignMethod(owner, "iterator", "()Ljava/util/Iterator;");
             foreignMethod(itd, "hasNext", "()Z");
             foreignMethod(itd, "next", "()Ljava/lang/Object;");
-            if (!l.far) {
+            // next()'s Object is cast to the variable's class, or, for a primitive one, to the elements' box, as
+            // javac does [JLS21] 14.14.2
+            boolean prim = vd.length() == 1;
+            String ed = prim ? desc(elementType(et)) : vd;
+            if (!l.far && !prim) {
                 List<Object> each = L(v, q(owner), value(t.getExpression(), null));
-                if (!inv.equals("dex-invoke-interface")) each.add(inv);
+                if (!ed.equals("Ljava/lang/Object;")) each.addAll(List.of(":as", q(ed)));
+                if (!inv.equals("dex-invoke-interface")) each.addAll(List.of(":by", inv));
                 return shape(l, L("java-for-each", each), b == null ? "nil" : b);
             }
+            Object next = L("dex-invoke-interface", it, q(itd), q("next"), q("()Ljava/lang/Object;"));
+            if (!ed.equals("Ljava/lang/Object;")) next = L("dex-check-cast", q(ed), next);
             return L("let", L(L(it, L(inv, value(t.getExpression(), null), q(owner), q("iterator"), q("()Ljava/util/Iterator;"))),
                              L(v, "0")),
                      L("block", brk,
                        L("loop", L("unless", L("dex-if-nez", L("dex-invoke-interface", it, q(itd), q("hasNext"), q("()Z"))),
                                    L("return-from", brk)),
-                         L("setq", v, coerce(L("dex-invoke-interface", it, q(itd), q("next"), q("()Ljava/lang/Object;")),
-                                             "Ljava/lang/Object;", vd)),
+                         L("setq", v, coerce(next, ed, vd)),
                          L("block", cont, b == null ? "nil" : b))));
+        }
+
+        // the element type of an Iterable, by its type argument; Object for a raw one
+        TypeMirror elementType(TypeMirror t) {
+            TypeElement iterable = els.getTypeElement("java.lang.Iterable");
+            Deque<TypeMirror> up = new ArrayDeque<>(List.of(t));
+            while (!up.isEmpty()) {
+                TypeMirror x = up.poll();
+                if (x instanceof DeclaredType d && d.asElement().equals(iterable)) {
+                    TypeMirror e = d.getTypeArguments().isEmpty() ? null : d.getTypeArguments().get(0);
+                    if (e instanceof WildcardType w) e = w.getExtendsBound();
+                    return e == null ? els.getTypeElement("java.lang.Object").asType() : e;
+                }
+                up.addAll(types.directSupertypes(x));
+            }
+            throw new IllegalStateException("not an Iterable: " + t);
         }
 
         Object tryStmt(TryTree t) {

@@ -769,8 +769,9 @@
       (java-return (dex-invoke-virtual stringer "Lorg/json/JSONStringer;" "toString" "()Ljava/lang/String;"))))
   (:method "writeTo" "(Lorg/json/JSONStringer;)V" (stringer) ()
     (dex-invoke-virtual stringer "Lorg/json/JSONStringer;" "object" "()Lorg/json/JSONStringer;")
-    (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual (java-field "values" "Ljava/util/LinkedHashMap;")
-                                          "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;"))
+    (java-for-each (e "Ljava/util/Set;"
+                     (dex-invoke-virtual (java-field "values" "Ljava/util/LinkedHashMap;")
+                       "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
       (dex-invoke-virtual
         (dex-invoke-virtual stringer "Lorg/json/JSONStringer;" "key"
           "(Ljava/lang/String;)Lorg/json/JSONStringer;"

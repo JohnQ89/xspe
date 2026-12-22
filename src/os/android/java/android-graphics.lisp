@@ -8721,7 +8721,8 @@
     (java-set-field "running" "Z" 1)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "callbacks" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "callbacks" "Ljava/util/ArrayList;"))
+                     :as "Landroid/graphics/drawable/Animatable2$AnimationCallback;" :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/graphics/drawable/Animatable2$AnimationCallback;" "onAnimationStart"
         "(Landroid/graphics/drawable/Drawable;)V" this)))
   (:method "stop" "()V" () (:public)
@@ -8729,7 +8730,8 @@
     (java-set-field "running" "Z" 0)
     (java-for-each (c "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "callbacks" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "callbacks" "Ljava/util/ArrayList;"))
+                     :as "Landroid/graphics/drawable/Animatable2$AnimationCallback;" :by dex-invoke-virtual)
       (dex-invoke-virtual c "Landroid/graphics/drawable/Animatable2$AnimationCallback;" "onAnimationEnd"
         "(Landroid/graphics/drawable/Drawable;)V" this)))
   (:method "reset" "()V" () (:public) (java-set-field "running" "Z" 0))
@@ -12016,13 +12018,15 @@
                   (dex-invoke-virtual d "Landroid/graphics/drawable/Drawable;" "setBounds"
                     "(Landroid/graphics/Rect;)V" (java-field "tmp" "Landroid/graphics/Rect;"))))))))))
   (:method "onBoundsChange" "(Landroid/graphics/Rect;)V" (bounds) (:protected)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-direct this :self "updateBounds"
           "(Landroid/graphics/drawable/LayerDrawable$Layer;Landroid/graphics/Rect;)V" l bounds))))
   (:method "draw" "(Landroid/graphics/Canvas;)V" (canvas) (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12031,7 +12035,8 @@
           "(Landroid/graphics/Canvas;)V" canvas))))
   (:method "setAlpha" "(I)V" (alpha) (:public)
     (java-set-field "alpha" "I" alpha)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12040,7 +12045,8 @@
           alpha))))
   (:method "getAlpha" "()I" () (:public) (java-return (java-field "alpha" "I")))
   (:method "setColorFilter" "(Landroid/graphics/ColorFilter;)V" (color-filter) (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12051,7 +12057,7 @@
     (let ((op (dex-sget "Landroid/graphics/PixelFormat;" "TRANSPARENT" "I")))
       (let ((first 1))
         (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
           (when (dex-if-eqz (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                               "Landroid/graphics/drawable/Drawable;"))
             (return-from continue))
@@ -12068,7 +12074,8 @@
           (setq first 0))
         (java-return op))))
   (:method "isStateful" "()Z" () (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (and
               (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                             "Landroid/graphics/drawable/Drawable;"))
@@ -12081,7 +12088,7 @@
   (:method "onStateChange" "([I)Z" (state) (:protected)
     (let ((changed 0))
       (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
         (when (and
                 (and
                   (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
@@ -12102,7 +12109,7 @@
   (:method "onLevelChange" "(I)Z" (level) (:protected)
     (let ((changed 0))
       (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
         (when (and
                 (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                               "Landroid/graphics/drawable/Drawable;"))
@@ -12119,7 +12126,7 @@
     (let ((changed (dex-invoke-super this "Landroid/graphics/drawable/Drawable;" "setVisible" "(ZZ)Z" visible
                      restart)))
       (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
         (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                             "Landroid/graphics/drawable/Drawable;"))
           (dex-invoke-virtual
@@ -12128,7 +12135,8 @@
             "(ZZ)Z" visible restart)))
       (java-return changed)))
   (:method "jumpToCurrentState" "()V" () (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12136,7 +12144,8 @@
             "Landroid/graphics/drawable/Drawable;") "Landroid/graphics/drawable/Drawable;"
           "jumpToCurrentState" "()V"))))
   (:method "setHotspot" "(FF)V" (x y) (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12144,7 +12153,8 @@
             "Landroid/graphics/drawable/Drawable;") "Landroid/graphics/drawable/Drawable;" "setHotspot"
           "(FF)V" x y))))
   (:method "onLayoutDirectionChanged" "(I)Z" (layout-direction) (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12157,7 +12167,7 @@
   (:method "getIntrinsicWidth" "()I" () (:public)
     (let ((w -1))
       (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
         (when (dex-if-eqz (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                             "Landroid/graphics/drawable/Drawable;"))
           (return-from continue))
@@ -12183,7 +12193,7 @@
   (:method "getIntrinsicHeight" "()I" () (:public)
     (let ((h -1))
       (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
         (when (dex-if-eqz (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                             "Landroid/graphics/drawable/Drawable;"))
           (return-from continue))
@@ -12201,7 +12211,8 @@
                         (dex-iget l "Landroid/graphics/drawable/LayerDrawable$Layer;" "bottom" "I")))))))
       (java-return h)))
   (:method "mutate" "()Landroid/graphics/drawable/Drawable;" () (:public)
-    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
+                     :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;" "drawable"
                           "Landroid/graphics/drawable/Drawable;"))
         (dex-invoke-virtual
@@ -12216,7 +12227,7 @@
     (let ((copy (java-new "Ljava/util/ArrayList;" "()V")))
       (let ((states (java-new "Ljava/util/ArrayList;" "()V")))
         (java-for-each (l "Ljava/util/ArrayList;" (java-field "layers" "Ljava/util/ArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/graphics/drawable/LayerDrawable$Layer;" :by dex-invoke-virtual)
           (let ((cs (if (dex-if-nez (dex-iget-object l "Landroid/graphics/drawable/LayerDrawable$Layer;"
                                       "drawable" "Landroid/graphics/drawable/Drawable;"))
                       (dex-invoke-virtual
@@ -13792,7 +13803,7 @@
         (let ((changed 0))
           (java-for-each (o "Ljava/util/ArrayList;"
                            (dex-iget-object g "Landroid/graphics/drawable/VectorDrawable$Group;" "children"
-                             "Ljava/util/ArrayList;") dex-invoke-virtual)
+                             "Ljava/util/ArrayList;") :by dex-invoke-virtual)
             (if (java-instance c "Landroid/graphics/drawable/VectorDrawable$Group;" o)
               (setq changed (dex-or-int changed (dex-invoke-static :self "updateColors"
                                                   "(Landroid/graphics/drawable/VectorDrawable$Group;[I)Z" c
@@ -13871,7 +13882,7 @@
       (block method
         (java-for-each (o "Ljava/util/ArrayList;"
                          (dex-iget-object g "Landroid/graphics/drawable/VectorDrawable$Group;" "children"
-                           "Ljava/util/ArrayList;") dex-invoke-virtual)
+                           "Ljava/util/ArrayList;") :by dex-invoke-virtual)
           (when (and
                   (java-instance c "Landroid/graphics/drawable/VectorDrawable$Group;" o)
                   (dex-if-nez (dex-invoke-static :self "stateful"
@@ -13965,7 +13976,7 @@
             (dex-neg-float (dex-iget g "Landroid/graphics/drawable/VectorDrawable$Group;" "pivotY" "F")))
           (java-for-each (o "Ljava/util/ArrayList;"
                            (dex-iget-object g "Landroid/graphics/drawable/VectorDrawable$Group;" "children"
-                             "Ljava/util/ArrayList;") dex-invoke-virtual)
+                             "Ljava/util/ArrayList;") :by dex-invoke-virtual)
             (when (java-instance c "Landroid/graphics/drawable/VectorDrawable$Group;" o)
               (progn
                 (dex-invoke-direct this :self "drawGroup"

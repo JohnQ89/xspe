@@ -469,7 +469,7 @@
     (java-for-each (a "[Landroid/animation/Animator;" items)
       (dex-invoke-direct this :self "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V" a 0)))
   (:method "playTogether" "(Ljava/util/Collection;)V" (items) (:public)
-    (java-for-each (a "Ljava/util/Collection;" items)
+    (java-for-each (a "Ljava/util/Collection;" items :as "Landroid/animation/Animator;")
       (dex-invoke-direct this :self "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V" a 0)))
   (:method "playSequentially" "([Landroid/animation/Animator;)V" (items) (:public :varargs)
     (let* ((i 0))
@@ -498,11 +498,13 @@
   (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public)
     (java-return (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
   (:method "setTarget" "(Ljava/lang/Object;)V" (target) (:public)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/animation/Animator;" "setTarget" "(Ljava/lang/Object;)V" target)))
   (:method "isStarted" "()Z" () (:public) (java-return (java-field "started" "Z")))
   (:method "isRunning" "()Z" () (:public)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
         (java-return 1)))
     (java-return 0))
@@ -510,7 +512,8 @@
     (when (dex-if-nez (java-field "started" "Z")) (java-return))
     (java-set-field "started" "Z" 1)
     (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear" "()V")
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (when (dex-if-gez (dex-cmp-long (java-field "duration" "J") (dex-int-to-long 0)))
         (dex-invoke-virtual a "Landroid/animation/Animator;" "setDuration" "(J)Landroid/animation/Animator;"
           (java-field "duration" "J")))
@@ -528,7 +531,8 @@
       (java-for-each (l "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationStart"
           "(Landroid/animation/Animator;)V" this)))
     (if (dex-if-gtz (dex-cmp-long (java-field "startDelay" "J") (dex-int-to-long 0)))
@@ -586,7 +590,8 @@
       (dex-invoke-direct this :self "finish" "()V")))
   (:method "finish" "()V" () (:private)
     (java-set-field "started" "Z" 0)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (dex-invoke-virtual a "Landroid/animation/Animator;" "removeListener"
         "(Landroid/animation/Animator$AnimatorListener;)V"
         (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;")))
@@ -594,17 +599,19 @@
       (java-for-each (l "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
           "(Landroid/animation/Animator;)V" this))))
   (:method "cancel" "()V" () (:public)
     (when (not (dex-if-nez (java-field "started" "Z"))) (java-return))
     (java-set-field "started" "Z" 0)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;") dex-invoke-virtual)
+    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
         (dex-invoke-virtual a "Landroid/animation/Animator;" "cancel" "()V")))
     (java-for-each (a-2 "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (dex-invoke-virtual a-2 "Landroid/animation/Animator;" "removeListener"
         "(Landroid/animation/Animator$AnimatorListener;)V"
         (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;")))
@@ -612,7 +619,8 @@
       (java-for-each (l "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationCancel"
           "(Landroid/animation/Animator;)V" this)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
@@ -621,7 +629,8 @@
     (when (not (dex-if-nez (java-field "started" "Z"))) (dex-invoke-virtual this :self "start" "()V"))
     (java-for-each (a "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "nodes" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "nodes" "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator;"
+                     :by dex-invoke-virtual)
       (when (not (dex-if-nez (java-field "started" "Z"))) (return-from break))
       (when (dex-if-nez (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;")
                           "Ljava/util/ArrayList;" "contains" "(Ljava/lang/Object;)Z" a))
@@ -649,7 +658,7 @@
         (java-new "Landroid/animation/AnimatorSet$2;"
           "(Landroid/animation/AnimatorSet;Landroid/animation/AnimatorSet;)V" this s))
       (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
         (let ((c (dex-invoke-virtual a "Landroid/animation/Animator;" "clone" "()Landroid/animation/Animator;")))
           (dex-invoke-virtual c "Landroid/animation/Animator;" "removeListener"
             "(Landroid/animation/Animator$AnimatorListener;)V"
@@ -657,7 +666,7 @@
           (dex-invoke-virtual (dex-iget-object s :self "nodes" "Ljava/util/ArrayList;")
             "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" c)))
       (java-for-each (d "Ljava/util/ArrayList;" (java-field "after" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
         (dex-invoke-virtual (dex-iget-object s :self "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
           "add" "(Ljava/lang/Object;)Z"
           (if (dex-if-nez d)
@@ -1747,7 +1756,7 @@
       "(Ljava/lang/Object;)Z" animator))
   (:method "jumpToCurrentState" "()V" () (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "animators" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
         (dex-invoke-virtual a "Landroid/animation/Animator;" "end" "()V"))))
   (:method "clone" "()Landroid/animation/StateListAnimator;" () (:public)
@@ -1974,7 +1983,8 @@
       (java-for-each (l "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationStart"
           "(Landroid/animation/Animator;)V" this)))
     (dex-invoke-virtual
@@ -1998,7 +2008,8 @@
         (dex-invoke-virtual this :self "animateValue" "(F)V" (java-field "fraction" "F"))
         (java-for-each (l "Ljava/util/ArrayList;"
                          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                           (java-field "updateListeners" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           (java-field "updateListeners" "Ljava/util/ArrayList;"))
+                         :as "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
           (dex-invoke-interface l "Landroid/animation/ValueAnimator$AnimatorUpdateListener;"
             "onAnimationUpdate" "(Landroid/animation/ValueAnimator;)V" this))
         (if (dex-if-gez (dex-cmpl-float (java-field "fraction" "F") (dex-int-to-float 1)))
@@ -2014,7 +2025,8 @@
       (java-for-each (l "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationCancel"
           "(Landroid/animation/Animator;)V" this)
         (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
@@ -2026,14 +2038,16 @@
     (dex-invoke-virtual this :self "animateValue" "(F)V" (java-field "fraction" "F"))
     (java-for-each (l "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "updateListeners" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "updateListeners" "Ljava/util/ArrayList;"))
+                     :as "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
       (dex-invoke-interface l "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" "onAnimationUpdate"
         "(Landroid/animation/ValueAnimator;)V" this))
     (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
       (java-for-each (l-2 "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                          (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l-2 "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
           "(Landroid/animation/Animator;)V" this))))
   (:method "reverse" "()V" () (:public) (dex-invoke-virtual this :self "start" "()V"))

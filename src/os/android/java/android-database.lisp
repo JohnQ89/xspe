@@ -139,7 +139,8 @@
   (:method "onChange" "(Z)V" (self-change) (:protected)
     (java-for-each (o "Ljava/util/ArrayList;"
                      (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "contentObservers" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                       (java-field "contentObservers" "Ljava/util/ArrayList;"))
+                     :as "Landroid/database/ContentObserver;" :by dex-invoke-virtual)
       (dex-invoke-virtual o "Landroid/database/ContentObserver;" "dispatchChange" "(ZLandroid/net/Uri;)V"
         self-change 0)))
   (:method "setNotificationUri" "(Landroid/content/ContentResolver;Landroid/net/Uri;)V" (cr notify-uri)
@@ -321,7 +322,7 @@
   (:method "onChange" "(ZLandroid/net/Uri;I)V" (self-change uri flags) (:public)
     (dex-invoke-virtual this :self "onChange" "(ZLandroid/net/Uri;)V" self-change uri))
   (:method "onChange" "(ZLjava/util/Collection;I)V" (self-change uris flags) (:public)
-    (java-for-each (u "Ljava/util/Collection;" uris)
+    (java-for-each (u "Ljava/util/Collection;" uris :as "Landroid/net/Uri;")
       (dex-invoke-virtual this :self "onChange" "(ZLandroid/net/Uri;I)V" self-change u flags)))
   (:method "dispatchChange" "(Z)V" (self-change) (:public :final)
     (dex-invoke-virtual this :self "dispatchChange" "(ZLandroid/net/Uri;)V" self-change 0))
@@ -2114,9 +2115,9 @@
             (progn
               (setq args (dex-new-array "[Ljava/lang/Object;" size))
               (let ((i 0))
-                (java-for-each (col "Ljava/util/Set;" (dex-invoke-virtual initial-values
-                                                        "Landroid/content/ContentValues;" "keySet"
-                                                        "()Ljava/util/Set;"))
+                (java-for-each (col "Ljava/util/Set;"
+                                 (dex-invoke-virtual initial-values "Landroid/content/ContentValues;" "keySet"
+                                   "()Ljava/util/Set;") :as "Ljava/lang/String;")
                   (dex-invoke-virtual
                     (dex-invoke-virtual sql "Ljava/lang/StringBuilder;" "append"
                       "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
@@ -2194,9 +2195,9 @@
                                 (dex-add-int set-values-size (dex-array-length where-args)))))
           (let ((args (dex-new-array "[Ljava/lang/Object;" bind-args-size)))
             (let ((i 0))
-              (java-for-each (col "Ljava/util/Set;" (dex-invoke-virtual values
-                                                      "Landroid/content/ContentValues;" "keySet"
-                                                      "()Ljava/util/Set;"))
+              (java-for-each (col "Ljava/util/Set;"
+                               (dex-invoke-virtual values "Landroid/content/ContentValues;" "keySet"
+                                 "()Ljava/util/Set;") :as "Ljava/lang/String;")
                 (dex-invoke-virtual
                   (dex-invoke-virtual sql "Ljava/lang/StringBuilder;" "append"
                     "(Ljava/lang/String;)Ljava/lang/StringBuilder;"

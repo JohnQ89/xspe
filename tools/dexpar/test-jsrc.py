@@ -48,6 +48,12 @@ public class Shapes {
         if (o instanceof String t) return String.format("%s", t, new byte[] {1, 2});
         return s;
     }
+    long total(java.util.Collection<? extends Integer> c, java.util.List<Object> l) {
+        long t = 0;
+        for (long x : c) t += x;
+        for (Object o : l) t++;
+        return t;
+    }
 }
 """
 
@@ -82,10 +88,15 @@ EXPECT = [
     '(let* ((i-2 0)) (block break-5 (loop (unless (dex-if-lt i-2 n) (return-from break-5)) (block continue-6 '
     '(java-loop ((dex-if-gt k i-2)) (when (dex-if-eq k 9) (return-from continue-6)) (setq k (dex-sub-int k 1))))',
     '(java-string "n=" ("I" (java-field "count" "I")) ("C" 46))',
-    '(java-for-each (x "Ljava/util/ArrayList;" names dex-invoke-virtual) '
+    '(java-for-each (x "Ljava/util/ArrayList;" names :as "Ljava/lang/String;" :by dex-invoke-virtual) '
     '(setq s (java-string ("Ljava/lang/String;" s) ("Ljava/lang/String;" x))))',
     '(java-array "[Ljava/lang/Object;" t% (java-array "[B" 1 2))',
     '(names o) () :form (let ((t% 0)) (block method ',
+    # an element is cast to the variable's class; for a primitive one to its box, then unboxed and widened
+    '(setq x (dex-int-to-long (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" '
+    '(dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;")) '
+    '"Ljava/lang/Integer;" "intValue" "()I")))',
+    '(java-for-each (o "Ljava/util/List;" l) (setq t%',
     '(when (java-instance t% "Ljava/lang/String;" o) (java-return (dex-invoke-static "Ljava/lang/String;" "format"',
 ]
 

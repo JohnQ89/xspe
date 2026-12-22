@@ -79,7 +79,8 @@ the made names bound here, innermost first: a name must be bound by the same bin
     (setq *java-short-fail* (+ *java-short-fail* 1))
     (format t "FAIL ~A: no difference found~%" what)))
 
-;;; Classes of src/os/android/java, short as the tool writes them now and long as it wrote them before.
+;;; Classes of src/os/android/java, short as the tool writes them now and long as it wrote them before, with the cast of
+;;; a for-each's element (it had none).
 
 (java-check
   '(java-class "Ljava/io/FilterOutputStream;"
@@ -127,7 +128,7 @@ the made names bound here, innermost first: a name must be bound by the same bin
        :source "android/location/LocationListener.java")
      (:method "onLocationChanged" "(Landroid/location/Location;)V" (location) (:public :abstract))
      (:method "onLocationChanged" "(Ljava/util/List;)V" (locations) (:public)
-       (java-for-each (l "Ljava/util/List;" locations)
+       (java-for-each (l "Ljava/util/List;" locations :as "Landroid/location/Location;")
          (dex-invoke-interface this :self "onLocationChanged" "(Landroid/location/Location;)V" l)))
      (:method "onFlushComplete" "(I)V" (request-code) (:public))
      (:method "onStatusChanged" "(Ljava/lang/String;ILandroid/os/Bundle;)V" (provider status extras) (:public))
@@ -151,7 +152,8 @@ the made names bound here, innermost first: a name must be bound by the same bin
              (unless
                (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
                (return-from break-1))
-             (setq l (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
+             (setq l (dex-check-cast "Landroid/location/Location;"
+                       (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;")))
              (block continue-2
                (dex-invoke-interface this "Landroid/location/LocationListener;" "onLocationChanged"
                  "(Landroid/location/Location;)V"
@@ -703,7 +705,7 @@ the made names bound here, innermost first: a name must be bound by the same bin
      (:super "Ljava/lang/Object;")
      (:field "next" "Lp/C;")
      (:method "f" "(Ljava/util/ArrayList;)Lp/C;" (l) (:static)
-       (java-for-each (c "Ljava/util/ArrayList;" l dex-invoke-virtual) (f (java-array "[B" 1 2)) (f (java-array "[J")))
+       (java-for-each (c "Ljava/util/ArrayList;" l :by dex-invoke-virtual) (f (java-array "[B" 1 2)) (f (java-array "[J")))
        (block break-1
          (loop (block continue-2 (java-loop (t) (return-from break-1)))))
        (java-return (java-field "next" :self)))

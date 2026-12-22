@@ -2568,7 +2568,8 @@
         (unwind-protect
           (java-for-each (row "Ljava/util/Collection;"
                            (dex-invoke-virtual (dex-sget-object :self "downloads" "Ljava/util/LinkedHashMap;")
-                             "Ljava/util/LinkedHashMap;" "values" "()Ljava/util/Collection;"))
+                             "Ljava/util/LinkedHashMap;" "values" "()Ljava/util/Collection;")
+                           :as "[Ljava/lang/Object;")
             (when (dex-if-nez (dex-invoke-virtual query "Landroid/app/DownloadManager$Query;" "matches"
                                 "([Ljava/lang/Object;)Z" row))
               (dex-invoke-virtual c "Landroid/database/MatrixCursor;" "addRow" "([Ljava/lang/Object;)V" row)))
@@ -2958,7 +2959,7 @@
                              (dex-invoke-virtual (java-field "pending" "Ljava/util/ArrayList;")
                                "Ljava/util/ArrayList;" "remove" "(I)Ljava/lang/Object;" 0))
                            "Landroid/app/FragmentTransaction;" "added" "Ljava/util/ArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/app/Fragment;" :by dex-invoke-virtual)
           (dex-invoke-virtual (java-field "fragments" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
             "(Ljava/lang/Object;)Z" f)
           (dex-iput-object f "Landroid/app/Fragment;" "parent" "Landroid/app/Fragment;"
@@ -2983,17 +2984,17 @@
     (dex-invoke-virtual f "Landroid/app/Fragment;" "performDestroy" "()V"))
   (:method "findFragmentByTag" "(Ljava/lang/String;)Landroid/app/Fragment;" (tag) (:public)
     (java-for-each (f "Ljava/util/ArrayList;" (java-field "fragments" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/app/Fragment;" :by dex-invoke-virtual)
       (when (and
               (dex-if-nez tag)
               (dex-if-nez (dex-invoke-virtual tag "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
                             (dex-iget-object f "Landroid/app/Fragment;" "tag" "Ljava/lang/String;"))))
         (java-return f)))
     (java-for-each (t% "Ljava/util/ArrayList;" (java-field "pending" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/app/FragmentTransaction;" :by dex-invoke-virtual)
       (java-for-each (f-2 "Ljava/util/ArrayList;"
                        (dex-iget-object t% "Landroid/app/FragmentTransaction;" "added" "Ljava/util/ArrayList;")
-                       dex-invoke-virtual)
+                       :as "Landroid/app/Fragment;" :by dex-invoke-virtual)
         (when (and
                 (dex-if-nez tag)
                 (dex-if-nez (dex-invoke-virtual tag "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -3002,7 +3003,7 @@
     (java-return 0))
   (:method "findFragmentById" "(I)Landroid/app/Fragment;" (id) (:public)
     (java-for-each (f "Ljava/util/ArrayList;" (java-field "fragments" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/app/Fragment;" :by dex-invoke-virtual)
       (when (and (dex-if-nez id) (dex-if-eq (dex-iget f "Landroid/app/Fragment;" "id" "I") id))
         (java-return f)))
     (java-return 0))
@@ -4657,7 +4658,7 @@
             channel))
         (dex-monitor-exit %monitor-1))))
   (:method "createNotificationChannels" "(Ljava/util/List;)V" (list) (:public)
-    (java-for-each (c "Ljava/util/List;" list)
+    (java-for-each (c "Ljava/util/List;" list :as "Landroid/app/NotificationChannel;")
       (dex-invoke-virtual this :self "createNotificationChannel" "(Landroid/app/NotificationChannel;)V" c)))
   (:method "getNotificationChannel" "(Ljava/lang/String;)Landroid/app/NotificationChannel;" (channel-id)
       (:public)
@@ -4676,7 +4677,8 @@
         (progn
           (java-for-each (c "Ljava/util/Collection;"
                            (dex-invoke-virtual (java-field "channels" "Ljava/util/HashMap;")
-                             "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;"))
+                             "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;")
+                           :as "Landroid/app/NotificationChannel;")
             (when (and
                     (and
                       (dex-if-nez (dex-invoke-virtual channel-id "Ljava/lang/String;" "equals"
@@ -4720,7 +4722,7 @@
             group))
         (dex-monitor-exit %monitor-1))))
   (:method "createNotificationChannelGroups" "(Ljava/util/List;)V" (list) (:public)
-    (java-for-each (g "Ljava/util/List;" list)
+    (java-for-each (g "Ljava/util/List;" list :as "Landroid/app/NotificationChannelGroup;")
       (dex-invoke-virtual this :self "createNotificationChannelGroup"
         "(Landroid/app/NotificationChannelGroup;)V" g)))
   (:method "deleteNotificationChannelGroup" "(Ljava/lang/String;)V" (group-id) (:public)
@@ -4757,7 +4759,8 @@
         (let ((list (java-new "Ljava/util/ArrayList;" "()V")))
           (java-for-each (g "Ljava/util/Collection;"
                            (dex-invoke-virtual (java-field "groups" "Ljava/util/HashMap;")
-                             "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;"))
+                             "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;")
+                           :as "Landroid/app/NotificationChannelGroup;")
             (dex-invoke-virtual list "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
               (dex-invoke-direct this :self "filled"
                 "(Landroid/app/NotificationChannelGroup;)Landroid/app/NotificationChannelGroup;" g)))
@@ -4777,7 +4780,7 @@
         (dex-invoke-virtual g "Landroid/app/NotificationChannelGroup;" "getDescription" "()Ljava/lang/String;"))
       (java-for-each (c "Ljava/util/Collection;"
                        (dex-invoke-virtual (java-field "channels" "Ljava/util/HashMap;") "Ljava/util/HashMap;"
-                         "values" "()Ljava/util/Collection;"))
+                         "values" "()Ljava/util/Collection;") :as "Landroid/app/NotificationChannel;")
         (when (dex-if-nez (dex-invoke-virtual
                             (dex-invoke-virtual g "Landroid/app/NotificationChannelGroup;" "getId"
                               "()Ljava/lang/String;") "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -5311,10 +5314,11 @@
               (dex-if-eqz (dex-invoke-virtual c "Landroid/content/Intent;" "getExtras" "()Landroid/os/Bundle;")))
         (java-return 0))
       (let ((results (java-new "Ljava/util/HashMap;" "()V")))
-        (java-for-each (key "Ljava/util/Set;" (dex-invoke-virtual
-                                                (dex-invoke-virtual c "Landroid/content/Intent;" "getExtras"
-                                                  "()Landroid/os/Bundle;") "Landroid/os/Bundle;" "keySet"
-                                                "()Ljava/util/Set;"))
+        (java-for-each (key "Ljava/util/Set;"
+                         (dex-invoke-virtual
+                           (dex-invoke-virtual c "Landroid/content/Intent;" "getExtras"
+                             "()Landroid/os/Bundle;") "Landroid/os/Bundle;" "keySet" "()Ljava/util/Set;")
+                         :as "Ljava/lang/String;")
           (when (not (dex-if-nez (dex-invoke-virtual key "Ljava/lang/String;" "startsWith"
                                    "(Ljava/lang/String;)Z"
                                    (dex-sget-object :self "EXTRA_DATA_TYPE_RESULTS_DATA" "Ljava/lang/String;"))))
@@ -5363,8 +5367,9 @@
       (remote-input intent results) (:public :static)
     (let ((c (dex-invoke-static :self "ensureClipIntent" "(Landroid/content/Intent;)Landroid/content/Intent;"
                intent)))
-      (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface results "Ljava/util/Map;" "entrySet"
-                                            "()Ljava/util/Set;"))
+      (java-for-each (e "Ljava/util/Set;"
+                       (dex-invoke-interface results "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;")
+                       :as "Ljava/util/Map$Entry;")
         (let ((key (java-string
                      ("Ljava/lang/String;" (dex-sget-object :self "EXTRA_DATA_TYPE_RESULTS_DATA"
                                              "Ljava/lang/String;"))
@@ -6278,7 +6283,7 @@
         (let ((out (java-new "Ljava/util/ArrayList;" "()V")))
           (java-for-each (j "Ljava/util/ArrayList;"
                            (dex-sget-object "Landroid/app/job/JobScheduler;" "pending" "Ljava/util/ArrayList;")
-                           dex-invoke-virtual)
+                           :as "Landroid/app/job/JobInfo;" :by dex-invoke-virtual)
             (when (dex-if-nez (dex-invoke-direct this :self "mine" "(Landroid/app/job/JobInfo;)Z" j))
               (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" j)))
           (java-return out))
@@ -6289,7 +6294,7 @@
       (unwind-protect
         (java-for-each (j "Ljava/util/ArrayList;"
                          (dex-sget-object "Landroid/app/job/JobScheduler;" "pending" "Ljava/util/ArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/app/job/JobInfo;" :by dex-invoke-virtual)
           (when (and
                   (dex-if-eq (dex-iget j "Landroid/app/job/JobInfo;" "id" "I") job-id)
                   (dex-if-nez (dex-invoke-direct this :self "mine" "(Landroid/app/job/JobInfo;)Z" j)))

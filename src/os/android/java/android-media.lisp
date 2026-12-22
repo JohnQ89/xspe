@@ -2197,7 +2197,8 @@
                 (dex-if-ne (dex-invoke-virtual m :self "size" "()I")
                   (dex-invoke-virtual this :self "size" "()I")))
           (java-return 0))
-        (java-for-each (k "Ljava/util/Set;" (dex-invoke-virtual this :self "keySet" "()Ljava/util/Set;"))
+        (java-for-each (k "Ljava/util/Set;" (dex-invoke-virtual this :self "keySet" "()Ljava/util/Set;")
+                         :as "Ljava/lang/String;")
           (when (not (dex-if-nez (dex-invoke-static "Ljava/util/Objects;" "equals"
                                    "(Ljava/lang/Object;Ljava/lang/Object;)Z"
                                    (dex-invoke-virtual (java-field "bundle" "Landroid/os/Bundle;")
@@ -3250,22 +3251,42 @@
     (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" stream-id
       (dex-sget "Lsnx/android/media/Audio;" "RESUME" "I")))
   (:method "autoPause" "()V" () (:public :synchronized)
-    (java-for-each (s "Ljava/util/ArrayList;" (java-field "streams" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
-      (when (dex-if-gez (dex-cmp-long
-                          (dex-invoke-static "Lsnx/android/media/Audio;" "nativePosition" "(I[Z)J" s 0)
-                          (dex-int-to-long 0)))
-        (progn
-          (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
-            (dex-sget "Lsnx/android/media/Audio;" "PAUSE" "I"))
-          (dex-invoke-virtual (java-field "autoPaused" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-            "(Ljava/lang/Object;)Z"
-            (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" s))))))
+    (let ((%iterator-3 (dex-invoke-virtual (java-field "streams" "Ljava/util/ArrayList;")
+                         "Ljava/util/ArrayList;" "iterator" "()Ljava/util/Iterator;"))
+          (s 0))
+      (block break-1
+        (loop
+          (unless (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
+            (return-from break-1))
+          (setq s (dex-invoke-virtual
+                    (dex-check-cast "Ljava/lang/Integer;"
+                      (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
+                    "Ljava/lang/Integer;" "intValue" "()I"))
+          (block continue-2
+            (when (dex-if-gez (dex-cmp-long
+                                (dex-invoke-static "Lsnx/android/media/Audio;" "nativePosition" "(I[Z)J" s 0)
+                                (dex-int-to-long 0)))
+              (progn
+                (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
+                  (dex-sget "Lsnx/android/media/Audio;" "PAUSE" "I"))
+                (dex-invoke-virtual (java-field "autoPaused" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
+                  "add" "(Ljava/lang/Object;)Z"
+                  (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" s)))))))))
   (:method "autoResume" "()V" () (:public :synchronized)
-    (java-for-each (s "Ljava/util/ArrayList;" (java-field "autoPaused" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
-      (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
-        (dex-sget "Lsnx/android/media/Audio;" "RESUME" "I")))
+    (let ((%iterator-3 (dex-invoke-virtual (java-field "autoPaused" "Ljava/util/ArrayList;")
+                         "Ljava/util/ArrayList;" "iterator" "()Ljava/util/Iterator;"))
+          (s 0))
+      (block break-1
+        (loop
+          (unless (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
+            (return-from break-1))
+          (setq s (dex-invoke-virtual
+                    (dex-check-cast "Ljava/lang/Integer;"
+                      (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
+                    "Ljava/lang/Integer;" "intValue" "()I"))
+          (block continue-2
+            (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
+              (dex-sget "Lsnx/android/media/Audio;" "RESUME" "I"))))))
     (dex-invoke-virtual (java-field "autoPaused" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear"
       "()V"))
   (:method "stop" "(I)V" (stream-id) (:public :synchronized)
@@ -3293,15 +3314,35 @@
                                rate))) (dex-int-to-double 0)))
   (:method "release" "()V" () (:public :synchronized)
     (java-set-field "released" "Z" 1)
-    (java-for-each (s "Ljava/util/ArrayList;" (java-field "streams" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
-      (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
-        (dex-sget "Lsnx/android/media/Audio;" "STOP" "I")))
+    (let ((%iterator-3 (dex-invoke-virtual (java-field "streams" "Ljava/util/ArrayList;")
+                         "Ljava/util/ArrayList;" "iterator" "()Ljava/util/Iterator;"))
+          (s 0))
+      (block break-1
+        (loop
+          (unless (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
+            (return-from break-1))
+          (setq s (dex-invoke-virtual
+                    (dex-check-cast "Ljava/lang/Integer;"
+                      (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
+                    "Ljava/lang/Integer;" "intValue" "()I"))
+          (block continue-2
+            (dex-invoke-static "Lsnx/android/media/Audio;" "set" "(II)V" s
+              (dex-sget "Lsnx/android/media/Audio;" "STOP" "I"))))))
     (dex-invoke-virtual (java-field "streams" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear" "()V")
-    (java-for-each (sound "Ljava/util/Collection;"
-                     (dex-invoke-virtual (java-field "sounds" "Ljava/util/HashMap;") "Ljava/util/HashMap;"
-                       "values" "()Ljava/util/Collection;"))
-      (dex-invoke-static "Lsnx/android/media/Audio;" "nativeUnload" "(J)V" sound))
+    (let ((%iterator-6 (dex-invoke-interface
+                         (dex-invoke-virtual (java-field "sounds" "Ljava/util/HashMap;") "Ljava/util/HashMap;"
+                           "values" "()Ljava/util/Collection;") "Ljava/util/Collection;" "iterator"
+                         "()Ljava/util/Iterator;"))
+          (sound 0))
+      (block break-4
+        (loop
+          (unless (dex-if-nez (dex-invoke-interface %iterator-6 "Ljava/util/Iterator;" "hasNext" "()Z"))
+            (return-from break-4))
+          (setq sound (dex-invoke-virtual
+                        (dex-check-cast "Ljava/lang/Long;"
+                          (dex-invoke-interface %iterator-6 "Ljava/util/Iterator;" "next"
+                            "()Ljava/lang/Object;")) "Ljava/lang/Long;" "longValue" "()J"))
+          (block continue-5 (dex-invoke-static "Lsnx/android/media/Audio;" "nativeUnload" "(J)V" sound)))))
     (dex-invoke-virtual (java-field "sounds" "Ljava/util/HashMap;") "Ljava/util/HashMap;" "clear" "()V")
     (dex-invoke-interface (java-field "loader" "Ljava/util/concurrent/ExecutorService;")
       "Ljava/util/concurrent/ExecutorService;" "shutdown" "()V"))
@@ -3825,7 +3866,7 @@
               (java-for-each (e "Ljava/util/ArrayList;"
                                (dex-iget-object (java-field "session" "Landroid/media/session/MediaSession;")
                                  "Landroid/media/session/MediaSession;" "controllerCallbacks"
-                                 "Ljava/util/ArrayList;") dex-invoke-virtual)
+                                 "Ljava/util/ArrayList;") :as "[Ljava/lang/Object;" :by dex-invoke-virtual)
                 (when (dex-if-eq (dex-aget-object e 0) callback) (java-return)))
               (dex-invoke-virtual
                 (dex-iget-object (java-field "session" "Landroid/media/session/MediaSession;")
@@ -4259,7 +4300,7 @@
           (setq snapshot (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                            (java-field "controllerCallbacks" "Ljava/util/ArrayList;")))
           (dex-monitor-exit %monitor-1)))
-      (java-for-each (e "Ljava/util/List;" snapshot)
+      (java-for-each (e "Ljava/util/List;" snapshot :as "[Ljava/lang/Object;")
         (let ((cb (dex-check-cast "Landroid/media/session/MediaController$Callback;" (dex-aget-object e 0))))
           (dex-invoke-virtual (dex-check-cast "Landroid/os/Handler;" (dex-aget-object e 1))
             "Landroid/os/Handler;" "post" "(Ljava/lang/Runnable;)Z"

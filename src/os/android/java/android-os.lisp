@@ -1253,8 +1253,9 @@
           (java-loop (t)
             (let ((key (dex-invoke-interface w "Ljava/nio/file/WatchService;" "take"
                          "()Ljava/nio/file/WatchKey;")))
-              (java-for-each (e "Ljava/util/List;" (dex-invoke-interface key "Ljava/nio/file/WatchKey;"
-                                                     "pollEvents" "()Ljava/util/List;"))
+              (java-for-each (e "Ljava/util/List;"
+                               (dex-invoke-interface key "Ljava/nio/file/WatchKey;" "pollEvents"
+                                 "()Ljava/util/List;") :as "Ljava/nio/file/WatchEvent;")
                 (when (not (java-instance p "Ljava/nio/file/Path;"
                              (dex-invoke-interface e "Ljava/nio/file/WatchEvent;" "context"
                                "()Ljava/lang/Object;")))
@@ -2203,7 +2204,8 @@
                             (setq idle (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
                                          (java-field "idleHandlers" "Ljava/util/ArrayList;")))))))
                     (dex-monitor-exit %monitor-3)))
-                (java-for-each (h "Ljava/util/ArrayList;" idle dex-invoke-virtual)
+                (java-for-each (h "Ljava/util/ArrayList;" idle :as "Landroid/os/MessageQueue$IdleHandler;"
+                                 :by dex-invoke-virtual)
                   (let ((keep 0))
                     (dex-try
                       (setq keep (dex-invoke-interface h "Landroid/os/MessageQueue$IdleHandler;" "queueIdle"
@@ -2850,7 +2852,7 @@
     (when (dex-if-eqz list) (progn (dex-invoke-virtual this :self "writeInt" "(I)V" -1) (java-return)))
     (dex-invoke-virtual this :self "writeInt" "(I)V"
       (dex-invoke-interface list "Ljava/util/List;" "size" "()I"))
-    (java-for-each (v "Ljava/util/List;" list)
+    (java-for-each (v "Ljava/util/List;" list :as "Ljava/lang/String;")
       (dex-invoke-virtual this :self "writeString" "(Ljava/lang/String;)V" v)))
   (:method "writeObject" "(Ljava/lang/Object;)V" (o) (:private)
     (when (dex-if-eqz o) (progn (dex-invoke-virtual this :self "writeInt" "(I)V" -1) (java-return)))
@@ -3123,7 +3125,7 @@
   (:method "writeBinderList" "(Ljava/util/List;)V" (l) (:public)
     (when (dex-if-eqz l) (progn (dex-invoke-virtual this :self "writeInt" "(I)V" -1) (java-return)))
     (dex-invoke-virtual this :self "writeInt" "(I)V" (dex-invoke-interface l "Ljava/util/List;" "size" "()I"))
-    (java-for-each (v "Ljava/util/List;" l)
+    (java-for-each (v "Ljava/util/List;" l :as "Landroid/os/IBinder;")
       (dex-invoke-virtual this :self "writeStrongBinder" "(Landroid/os/IBinder;)V" v)))
   (:method "writeSparseBooleanArray" "(Landroid/util/SparseBooleanArray;)V" (a) (:public)
     (when (dex-if-eqz a) (progn (dex-invoke-virtual this :self "writeInt" "(I)V" -1) (java-return)))
@@ -3882,9 +3884,10 @@
       (dex-monitor-enter %monitor-1)
       (unwind-protect
         (let ((i 0))
-          (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual
-                                                (java-field "callbacks" "Ljava/util/LinkedHashMap;")
-                                                "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;"))
+          (java-for-each (e "Ljava/util/Set;"
+                           (dex-invoke-virtual (java-field "callbacks" "Ljava/util/LinkedHashMap;")
+                             "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;")
+                           :as "Ljava/util/Map$Entry;")
             (when (dex-if-eq (let* ((%old-4 i) (%new-5 (dex-add-int %old-4 1))) (setq i %new-5) %old-4) index)
               (java-return (dex-check-cast "Landroid/os/IInterface;"
                              (dex-aget-object

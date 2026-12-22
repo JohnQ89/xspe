@@ -1355,7 +1355,7 @@
                    "Ljava/lang/String;" "toLowerCase" "(Ljava/util/Locale;)Ljava/lang/String;"
                    (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;"))))
           (let ((kept (java-new "Ljava/util/ArrayList;" "()V")))
-            (java-for-each (v "Ljava/util/ArrayList;" values dex-invoke-virtual)
+            (java-for-each (v "Ljava/util/ArrayList;" values :by dex-invoke-virtual)
               (let ((text (dex-invoke-virtual
                             (dex-invoke-static "Ljava/lang/String;" "valueOf"
                               "(Ljava/lang/Object;)Ljava/lang/String;" v) "Ljava/lang/String;" "toLowerCase"
@@ -3107,11 +3107,11 @@
                      "size" "()I"))))
   (:method "areAllItemsEnabled" "()Z" () (:public)
     (java-for-each (i "Ljava/util/ArrayList;" (java-field "headers" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/widget/ListView$FixedViewInfo;" :by dex-invoke-virtual)
       (when (not (dex-if-nez (dex-iget-boolean i "Landroid/widget/ListView$FixedViewInfo;" "isSelectable" "Z")))
         (java-return 0)))
     (java-for-each (i-2 "Ljava/util/ArrayList;" (java-field "footers" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/widget/ListView$FixedViewInfo;" :by dex-invoke-virtual)
       (when (not (dex-if-nez (dex-iget-boolean i-2 "Landroid/widget/ListView$FixedViewInfo;" "isSelectable"
                                "Z")))
         (java-return 0)))
@@ -7070,7 +7070,8 @@
                       (let ((id (dex-invoke-virtual lp "Landroid/widget/RelativeLayout$LayoutParams;" "rule"
                                   "(I)I" verb)))
                         (when (dex-if-lez id) (return-from continue))
-                        (java-for-each (p "Ljava/util/ArrayList;" pending dex-invoke-virtual)
+                        (java-for-each (p "Ljava/util/ArrayList;" pending :as "Landroid/view/View;"
+                                         :by dex-invoke-virtual)
                           (when (and
                                   (dex-if-eq (dex-invoke-virtual p "Landroid/view/View;" "getId" "()I") id)
                                   (dex-if-ne p (dex-check-cast "Landroid/view/View;"
@@ -7135,7 +7136,7 @@
           (let ((pb (dex-invoke-virtual this :self "getPaddingBottom" "()I")))
             (java-for-each (c "Ljava/util/ArrayList;"
                              (dex-invoke-direct this :self "sorted" "()Ljava/util/ArrayList;")
-                             dex-invoke-virtual)
+                             :as "Landroid/view/View;" :by dex-invoke-virtual)
               (let ((lp (dex-check-cast "Landroid/widget/RelativeLayout$LayoutParams;"
                           (dex-invoke-virtual c "Landroid/view/View;" "getLayoutParams"
                             "()Landroid/view/ViewGroup$LayoutParams;"))))
@@ -7739,7 +7740,7 @@
       (java-return v)))
   (:method "reapply" "(Landroid/content/Context;Landroid/view/View;)V" (context v) (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "actions" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/widget/RemoteViews$Action;" :by dex-invoke-virtual)
       (dex-invoke-interface a "Landroid/widget/RemoteViews$Action;" "apply"
         "(Landroid/view/View;Landroid/content/Context;)V" v context)))
   (:method "onLoadClass" "(Ljava/lang/Class;)Z" (clazz) (:public) (java-return 1))

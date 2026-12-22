@@ -481,7 +481,7 @@
                            "Ljava/util/ArrayList;" "size" "()I") 1))))))
   (:method "record" "(Landroid/app/Activity;)Lsnx/android/app/Activities$Record;" (a) (:private :static)
     (java-for-each (r "Ljava/util/ArrayList;" (dex-sget-object :self "stack" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Lsnx/android/app/Activities$Record;" :by dex-invoke-virtual)
       (when (dex-if-eq
               (dex-invoke-virtual r "Lsnx/android/app/Activities$Record;" "activity"
                 "()Landroid/app/Activity;") a)
@@ -824,7 +824,8 @@
           (java-new "Landroid/content/res/Configuration;" "(Landroid/content/res/Configuration;)V" config)))
       (java-for-each (r "Ljava/util/ArrayList;"
                        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-sget-object :self "stack" "Ljava/util/ArrayList;")) dex-invoke-virtual)
+                         (dex-sget-object :self "stack" "Ljava/util/ArrayList;"))
+                       :as "Lsnx/android/app/Activities$Record;" :by dex-invoke-virtual)
         (let ((a (dex-invoke-virtual r "Lsnx/android/app/Activities$Record;" "activity"
                    "()Landroid/app/Activity;")))
           (when (dex-if-nez (dex-invoke-virtual a "Landroid/app/Activity;" "isFinishing" "()Z"))
@@ -1022,8 +1023,9 @@
       (java-return 0))
     (when (dex-if-nez (dex-invoke-virtual intent "Landroid/content/Intent;" "getCategories"
                         "()Ljava/util/Set;"))
-      (java-for-each (c "Ljava/util/Set;" (dex-invoke-virtual intent "Landroid/content/Intent;"
-                                            "getCategories" "()Ljava/util/Set;"))
+      (java-for-each (c "Ljava/util/Set;"
+                       (dex-invoke-virtual intent "Landroid/content/Intent;" "getCategories"
+                         "()Ljava/util/Set;") :as "Ljava/lang/String;")
         (when (not (dex-if-nez (dex-invoke-virtual f "Landroid/content/IntentFilter;" "hasCategory"
                                  "(Ljava/lang/String;)Z" c)))
           (java-return 0))))
@@ -1034,7 +1036,8 @@
         (dex-monitor-enter %monitor-1)
         (unwind-protect
           (java-for-each (r "Ljava/util/ArrayList;"
-                           (dex-sget-object :self "registered" "Ljava/util/ArrayList;") dex-invoke-virtual)
+                           (dex-sget-object :self "registered" "Ljava/util/ArrayList;")
+                           :as "Lsnx/android/app/Broadcasts$Registered;" :by dex-invoke-virtual)
             (when (and
                     (dex-if-eqz (dex-invoke-virtual intent "Landroid/content/Intent;" "getComponent"
                                   "()Landroid/content/ComponentName;"))
@@ -1044,7 +1047,8 @@
                                     "()Landroid/content/IntentFilter;") intent)))
               (dex-invoke-virtual targets "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" r)))
           (dex-monitor-exit %monitor-1)))
-      (java-for-each (r-2 "Ljava/util/ArrayList;" targets dex-invoke-virtual)
+      (java-for-each (r-2 "Ljava/util/ArrayList;" targets :as "Lsnx/android/app/Broadcasts$Registered;"
+                       :by dex-invoke-virtual)
         (dex-invoke-virtual
           (dex-invoke-virtual r-2 "Lsnx/android/app/Broadcasts$Registered;" "handler" "()Landroid/os/Handler;")
           "Landroid/os/Handler;" "post" "(Ljava/lang/Runnable;)Z"
@@ -1053,12 +1057,12 @@
               "(Lsnx/android/app/Broadcasts$Registered;Landroid/content/Intent;)V") r-2 intent)))
       (let ((main (java-new "Landroid/os/Handler;" "(Landroid/os/Looper;)V"
                     (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))))
-        (java-for-each (ri "Ljava/util/List;" (dex-invoke-virtual
-                                                (dex-invoke-static "Lsnx/android/app/PackageManagerImpl;"
-                                                  "get" "()Lsnx/android/app/PackageManagerImpl;")
-                                                "Lsnx/android/app/PackageManagerImpl;"
-                                                "queryBroadcastReceivers"
-                                                "(Landroid/content/Intent;I)Ljava/util/List;" intent 0))
+        (java-for-each (ri "Ljava/util/List;"
+                         (dex-invoke-virtual
+                           (dex-invoke-static "Lsnx/android/app/PackageManagerImpl;" "get"
+                             "()Lsnx/android/app/PackageManagerImpl;") "Lsnx/android/app/PackageManagerImpl;"
+                           "queryBroadcastReceivers" "(Landroid/content/Intent;I)Ljava/util/List;" intent 0)
+                         :as "Landroid/content/pm/ResolveInfo;")
           (let ((info (dex-iget-object ri "Landroid/content/pm/ResolveInfo;" "activityInfo"
                         "Landroid/content/pm/ActivityInfo;")))
             (dex-invoke-virtual main "Landroid/os/Handler;" "post" "(Ljava/lang/Runnable;)Z"
@@ -2237,7 +2241,7 @@
                           "(I)Ljava/lang/String;" i))))))))))))
   (:method "activity" "(Ljava/lang/String;)Landroid/content/pm/ActivityInfo;" (class-name) (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "activities" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ActivityInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-iget-object a "Landroid/content/pm/PackageItemInfo;" "name"
                             "Ljava/lang/String;") "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -2246,7 +2250,7 @@
     (java-return 0))
   (:method "service" "(Ljava/lang/String;)Landroid/content/pm/ServiceInfo;" (class-name) (:public)
     (java-for-each (s "Ljava/util/ArrayList;" (java-field "services" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ServiceInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-iget-object s "Landroid/content/pm/PackageItemInfo;" "name"
                             "Ljava/lang/String;") "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -2255,7 +2259,7 @@
     (java-return 0))
   (:method "receiver" "(Ljava/lang/String;)Landroid/content/pm/ActivityInfo;" (class-name) (:public)
     (java-for-each (r "Ljava/util/ArrayList;" (java-field "receivers" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ActivityInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-iget-object r "Landroid/content/pm/PackageItemInfo;" "name"
                             "Ljava/lang/String;") "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -2264,7 +2268,7 @@
     (java-return 0))
   (:method "provider" "(Ljava/lang/String;)Landroid/content/pm/ProviderInfo;" (authority) (:public)
     (java-for-each (p "Ljava/util/ArrayList;" (java-field "providers" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ProviderInfo;" :by dex-invoke-virtual)
       (when (dex-if-eqz (dex-iget-object p "Landroid/content/pm/ProviderInfo;" "authority"
                           "Ljava/lang/String;"))
         (return-from continue))
@@ -2279,7 +2283,7 @@
     (java-return 0))
   (:method "providerByClass" "(Ljava/lang/String;)Landroid/content/pm/ProviderInfo;" (class-name) (:public)
     (java-for-each (p "Ljava/util/ArrayList;" (java-field "providers" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ProviderInfo;" :by dex-invoke-virtual)
       (when (dex-if-nez (dex-invoke-virtual
                           (dex-iget-object p "Landroid/content/pm/PackageItemInfo;" "name"
                             "Ljava/lang/String;") "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
@@ -2288,7 +2292,7 @@
     (java-return 0))
   (:method "launcher" "()Ljava/lang/String;" () (:public)
     (java-for-each (a "Ljava/util/ArrayList;" (java-field "activities" "Ljava/util/ArrayList;")
-                     dex-invoke-virtual)
+                     :as "Landroid/content/pm/ActivityInfo;" :by dex-invoke-virtual)
       (let ((act (dex-check-cast "Ljava/util/ArrayList;"
                    (dex-invoke-virtual (java-field "actions" "Ljava/util/HashMap;") "Ljava/util/HashMap;"
                      "get" "(Ljava/lang/Object;)Ljava/lang/Object;"
@@ -2481,7 +2485,7 @@
                               "()Ljava/util/Set;"))
             (java-for-each (category "Ljava/util/Set;"
                              (dex-invoke-virtual intent "Landroid/content/Intent;" "getCategories"
-                               "()Ljava/util/Set;"))
+                               "()Ljava/util/Set;") :as "Ljava/lang/String;")
               (when (or
                       (dex-if-eqz categories)
                       (not (dex-if-nez (dex-invoke-interface categories "Ljava/util/List;" "contains"
@@ -2492,7 +2496,7 @@
       "(Ljava/util/List;Landroid/content/Intent;ILjava/util/function/BiConsumer;)Ljava/util/List;"
       (components intent flags set) (:private)
     (let ((out (java-new "Ljava/util/ArrayList;" "()V")))
-      (java-for-each (c "Ljava/util/List;" components)
+      (java-for-each (c "Ljava/util/List;" components :as "Landroid/content/pm/ComponentInfo;")
         (when (or
                 (not (dex-if-nez (dex-invoke-direct this :self "matches"
                                    "(Landroid/content/pm/ComponentInfo;Landroid/content/Intent;)Z" c intent)))
@@ -2735,7 +2739,8 @@
         (dex-invoke-custom "Ljava/util/Comparator;" "compare" "(Ljava/lang/Object;Ljava/lang/Object;)I"
           (:invoke-static :self "lambda$install$0"
             "(Landroid/content/pm/ProviderInfo;Landroid/content/pm/ProviderInfo;)I")))
-      (java-for-each (info "Ljava/util/ArrayList;" providers dex-invoke-virtual)
+      (java-for-each (info "Ljava/util/ArrayList;" providers :as "Landroid/content/pm/ProviderInfo;"
+                       :by dex-invoke-virtual)
         (when (and
                 (not (dex-if-nez (dex-iget-boolean info "Landroid/content/pm/ComponentInfo;" "enabled" "Z")))
                 (dex-if-ne
@@ -3006,7 +3011,8 @@
             (setq r 0)
             (java-for-each (x "Ljava/util/Collection;"
                              (dex-invoke-virtual (dex-sget-object :self "running" "Ljava/util/HashMap;")
-                               "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;"))
+                               "Ljava/util/HashMap;" "values" "()Ljava/util/Collection;")
+                             :as "Lsnx/android/app/Services$Running;")
               (when (dex-if-eq
                       (dex-iget-object x "Lsnx/android/app/Services$Running;" "service"
                         "Landroid/app/Service;") service)
@@ -3263,8 +3269,9 @@
                                           46 48 39 32 101 110 99 111 100 105 110 103 61 39 117 116 102 45 56
                                           39 32 115 116 97 110 100 97 108 111 110 101 61 39 121 101 115 39 32
                                           63 62 10 60 109 97 112 62 10)))
-                    (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface values "Ljava/util/Map;"
-                                                          "entrySet" "()Ljava/util/Set;"))
+                    (java-for-each (e "Ljava/util/Set;"
+                                     (dex-invoke-interface values "Ljava/util/Map;" "entrySet"
+                                       "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
                       (let ((v (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue"
                                  "()Ljava/lang/Object;")))
                         (let ((tag (if (dex-if-nez (dex-instance-of v "Ljava/lang/String;"))
@@ -3486,10 +3493,10 @@
                             (dex-iget-object (java-field "this$0" "Lsnx/android/app/SharedPreferencesImpl;")
                               "Lsnx/android/app/SharedPreferencesImpl;" "map" "Ljava/util/HashMap;")
                             "Ljava/util/HashMap;" "clear" "()V"))
-                        (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual
-                                                              (java-field "changes" "Ljava/util/HashMap;")
-                                                              "Ljava/util/HashMap;" "entrySet"
-                                                              "()Ljava/util/Set;"))
+                        (java-for-each (e "Ljava/util/Set;"
+                                         (dex-invoke-virtual (java-field "changes" "Ljava/util/HashMap;")
+                                           "Ljava/util/HashMap;" "entrySet" "()Ljava/util/Set;")
+                                         :as "Ljava/util/Map$Entry;")
                           (let ((v (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue"
                                      "()Ljava/lang/Object;")))
                             (when (dex-if-nez (if (dex-if-eq v (dex-sget-object
@@ -3590,8 +3597,10 @@
       (dex-invoke-direct this :self "notifyListeners" "(Lsnx/android/app/SharedPreferencesImpl$Commit;)V" m)))
   (:method "lambda$notifyListeners$0" "(Ljava/util/ArrayList;Ljava/util/ArrayList;)V" (keys notify)
       (:private :static :synthetic)
-    (java-for-each (k "Ljava/util/ArrayList;" keys dex-invoke-virtual)
-      (java-for-each (l "Ljava/util/ArrayList;" notify dex-invoke-virtual)
+    (java-for-each (k "Ljava/util/ArrayList;" keys :as "Ljava/lang/String;" :by dex-invoke-virtual)
+      (java-for-each (l "Ljava/util/ArrayList;" notify
+                       :as "Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;"
+                       :by dex-invoke-virtual)
         (dex-invoke-interface l "Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;"
           "onSharedPreferenceChanged" "(Landroid/content/SharedPreferences;Ljava/lang/String;)V"
           (java-field "this$0" "Lsnx/android/app/SharedPreferencesImpl;") k))))
@@ -3622,9 +3631,9 @@
                        "(Ljava/lang/Object;)Ljava/lang/Object;" context)
                      0))))
   (:method "name" "(Ljava/lang/Class;)Ljava/lang/String;" (type) (:static)
-    (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface
-                                          (dex-sget-object :self "services" "Ljava/util/Map;")
-                                          "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;"))
+    (java-for-each (e "Ljava/util/Set;"
+                     (dex-invoke-interface (dex-sget-object :self "services" "Ljava/util/Map;")
+                       "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
       (when (dex-if-eq
               (dex-invoke-virtual
                 (dex-check-cast "Lsnx/android/app/SystemServices$Entry;"
@@ -5143,9 +5152,10 @@
                   (progn
                     (dex-invoke-virtual resources "Ljava/lang/StringBuilder;" "append"
                       "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string " /ExtGState <<"))
-                    (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual
-                                                          (java-field "alphas" "Ljava/util/TreeMap;")
-                                                          "Ljava/util/TreeMap;" "entrySet" "()Ljava/util/Set;"))
+                    (java-for-each (e "Ljava/util/Set;"
+                                     (dex-invoke-virtual (java-field "alphas" "Ljava/util/TreeMap;")
+                                       "Ljava/util/TreeMap;" "entrySet" "()Ljava/util/Set;")
+                                     :as "Ljava/util/Map$Entry;")
                       (let ((a (dex-invoke-static :self "n" "(F)Ljava/lang/String;"
                                  (dex-div-float
                                    (dex-int-to-float (dex-invoke-static "Ljava/lang/Math;" "max" "(II)I" 0
@@ -5190,7 +5200,8 @@
                 (dex-invoke-virtual resources "Ljava/lang/StringBuilder;" "append"
                   "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string " >>"))
                 (let ((kids (java-new "Ljava/lang/StringBuilder;" "()V")))
-                  (java-for-each (p "Ljava/util/List;" (java-field "pages" "Ljava/util/List;"))
+                  (java-for-each (p "Ljava/util/List;" (java-field "pages" "Ljava/util/List;")
+                                   :as "Lsnx/android/hwui/Pdf$Page;")
                     (let ((content (dex-invoke-virtual o "Lsnx/android/hwui/Pdf$Objects;" "stream"
                                      "(Ljava/lang/String;[B)I" (dex-const-string "")
                                      (dex-iget-object p "Lsnx/android/hwui/Pdf$Page;" "content" "[B"))))
@@ -5215,7 +5226,8 @@
                   (let ((i-5 0))
                     (java-for-each (f "Ljava/util/Collection;"
                                      (dex-invoke-interface (java-field "fonts" "Ljava/util/Map;")
-                                       "Ljava/util/Map;" "values" "()Ljava/util/Collection;"))
+                                       "Ljava/util/Map;" "values" "()Ljava/util/Collection;")
+                                     :as "Lsnx/android/hwui/Pdf$Font;")
                       (dex-invoke-static :self "font"
                         "(Lsnx/android/hwui/Pdf$Objects;ILsnx/android/hwui/Pdf$Font;)V" o
                         (dex-aget font-refs (let* ((%old-25 i-5) (%new-26 (dex-add-int %old-25 1)))
@@ -5421,8 +5433,9 @@
                    (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "ISO_8859_1"
                      "Ljava/nio/charset/Charset;"))))
   (:method "list" "(Lsnx/android/hwui/DisplayList;)V" (list) ()
-    (java-for-each (b "Ljava/util/List;" (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "bitmaps"
-                                           "()Ljava/util/List;"))
+    (java-for-each (b "Ljava/util/List;"
+                     (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "bitmaps" "()Ljava/util/List;")
+                     :as "Landroid/graphics/Bitmap;")
       (dex-check-cast "Landroid/graphics/Bitmap;"
         (dex-invoke-interface (java-field "bitmaps" "Ljava/util/Map;") "Ljava/util/Map;" "put"
           "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
@@ -6774,7 +6787,8 @@
       (let ((log (dex-sub-int 31 (dex-invoke-static "Ljava/lang/Integer;" "numberOfLeadingZeros" "(I)I" count))))
         (let ((size (dex-add-int 12 (dex-mul-int 16 count))))
           (java-for-each (t% "Ljava/util/Collection;"
-                           (dex-invoke-interface tables "Ljava/util/Map;" "values" "()Ljava/util/Collection;"))
+                           (dex-invoke-interface tables "Ljava/util/Map;" "values" "()Ljava/util/Collection;")
+                           :as "[B")
             (setq size (dex-add-int size (dex-and-int (dex-add-int (dex-array-length t%) 3) (dex-not-int 3)))))
           (let ((f (dex-invoke-static "Ljava/nio/ByteBuffer;" "allocate" "(I)Ljava/nio/ByteBuffer;" size)))
             (dex-invoke-virtual
@@ -6791,8 +6805,9 @@
             (let ((offset (dex-add-int 12 (dex-mul-int 16 count))))
               (let ((at 12))
                 (let ((head 0))
-                  (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface tables "Ljava/util/Map;"
-                                                        "entrySet" "()Ljava/util/Set;"))
+                  (java-for-each (e "Ljava/util/Set;"
+                                   (dex-invoke-interface tables "Ljava/util/Map;" "entrySet"
+                                     "()Ljava/util/Set;") :as "Ljava/util/Map$Entry;")
                     (let ((t%-2 (dex-check-cast "[B" (dex-invoke-interface e "Ljava/util/Map$Entry;"
                                                        "getValue" "()Ljava/lang/Object;"))))
                       (when (dex-if-nez (dex-invoke-virtual
@@ -7164,8 +7179,9 @@
               (setq now (java-new "Ljava/util/HashMap;" "(Ljava/util/Map;)V"
                           (dex-sget-object :self "watched" "Ljava/util/Map;")))
               (dex-monitor-exit %monitor-3)))
-          (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface now "Ljava/util/Map;" "entrySet"
-                                                "()Ljava/util/Set;"))
+          (java-for-each (e "Ljava/util/Set;"
+                           (dex-invoke-interface now "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;")
+                           :as "Ljava/util/Map$Entry;")
             (let* ((%array-6 completed) (%index-7 0)) (dex-aput-boolean %array-6 %index-7 0))
             (let ((position (dex-invoke-static :self "nativePosition" "(I[Z)J"
                               (dex-invoke-virtual
@@ -8300,7 +8316,7 @@
       (java-return f)))
   (:method "flatten" "(Ljava/util/List;II)Lsnx/android/ui/Frame;" (roots width height) (:public :static)
     (let ((f (java-new :self "(II)V" width height)))
-      (java-for-each (root "Ljava/util/List;" roots)
+      (java-for-each (root "Ljava/util/List;" roots :as "Landroid/graphics/RenderNode;")
         (dex-invoke-direct f :self "node" "(Landroid/graphics/RenderNode;)V" root))
       (java-return f)))
   (:method "size" "()I" () (:public)
@@ -8416,8 +8432,9 @@
                                       "()Landroid/graphics/Rect;") "Landroid/graphics/Rect;" "bottom" "I"))))
             (dex-invoke-virtual (java-field "w" "Lsnx/android/hwui/DisplayList$Writer;")
               "Lsnx/android/hwui/DisplayList$Writer;" "u8" "(I)V" 0))
-          (java-for-each (b "Ljava/util/List;" (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;"
-                                                 "bitmaps" "()Ljava/util/List;"))
+          (java-for-each (b "Ljava/util/List;"
+                           (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "bitmaps"
+                             "()Ljava/util/List;") :as "Landroid/graphics/Bitmap;")
             (dex-invoke-direct this :self "bitmap" "(Landroid/graphics/Bitmap;)V" b))
           (let ((segments (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "segmentCount" "()I")))
             (let* ((i 0))
@@ -8447,7 +8464,7 @@
             (dex-invoke-virtual d "Lsnx/android/hwui/DisplayList;" "finish" "()V")
             (java-for-each (inner "Ljava/util/List;"
                              (dex-invoke-virtual d "Lsnx/android/hwui/DisplayList;" "bitmaps"
-                               "()Ljava/util/List;"))
+                               "()Ljava/util/List;") :as "Landroid/graphics/Bitmap;")
               (dex-invoke-direct this :self "bitmap" "(Landroid/graphics/Bitmap;)V" inner))
             (let ((f (java-new :self "(II)V"
                        (dex-invoke-virtual b "Landroid/graphics/Bitmap;" "getWidth" "()I")
@@ -8495,8 +8512,9 @@
         (dex-invoke-virtual (java-field "uploads" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
           "(Ljava/lang/Object;)Z" (dex-invoke-virtual b "Landroid/graphics/Bitmap;" "takePixels" "()[I")))))
   (:method "list" "(Lsnx/android/hwui/DisplayList;)V" (list) (:private)
-    (java-for-each (b "Ljava/util/List;" (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "bitmaps"
-                                           "()Ljava/util/List;"))
+    (java-for-each (b "Ljava/util/List;"
+                     (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "bitmaps" "()Ljava/util/List;")
+                     :as "Landroid/graphics/Bitmap;")
       (dex-invoke-direct this :self "bitmap" "(Landroid/graphics/Bitmap;)V" b))
     (let ((segments (dex-invoke-virtual list "Lsnx/android/hwui/DisplayList;" "segmentCount" "()I")))
       (let* ((i 0))
@@ -8702,7 +8720,8 @@
                     (dex-invoke-virtual e "Landroid/view/MotionEvent;" "getX" "()F")
                     (dex-invoke-virtual e "Landroid/view/MotionEvent;" "getY" "()F")
                     (dex-invoke-virtual e "Landroid/view/MotionEvent;" "getActionMasked" "()I") outside)))
-        (java-for-each (r "Ljava/util/ArrayList;" outside dex-invoke-virtual)
+        (java-for-each (r "Ljava/util/ArrayList;" outside :as "Landroid/view/ViewRootImpl;"
+                         :by dex-invoke-virtual)
           (let ((o (dex-invoke-static "Landroid/view/MotionEvent;" "obtain"
                      "(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;" e)))
             (dex-invoke-virtual o "Landroid/view/MotionEvent;" "setAction" "(I)V"
@@ -8732,7 +8751,8 @@
             (let ((width 0))
               (let ((height 0))
                 (java-for-each (r "Ljava/util/ArrayList;"
-                                 (dex-sget-object :self "roots" "Ljava/util/ArrayList;") dex-invoke-virtual)
+                                 (dex-sget-object :self "roots" "Ljava/util/ArrayList;")
+                                 :as "Landroid/view/ViewRootImpl;" :by dex-invoke-virtual)
                   (let ((n (dex-check-cast "Landroid/graphics/RenderNode;"
                              (dex-invoke-virtual (dex-sget-object :self "nodes" "Ljava/util/HashMap;")
                                "Ljava/util/HashMap;" "get" "(Ljava/lang/Object;)Ljava/lang/Object;" r))))
@@ -9309,7 +9329,7 @@
             (when (dex-if-nez splits)
               (dex-invoke-static "Ljava/util/Collections;" "addAll"
                 "(Ljava/util/Collection;[Ljava/lang/Object;)Z" paths splits))
-            (java-for-each (path "Ljava/util/List;" paths)
+            (java-for-each (path "Ljava/util/List;" paths :as "Ljava/lang/String;")
               (dex-try
                 (when (dex-if-nez path)
                   (dex-invoke-interface (dex-sget-object :self "apks" "Ljava/util/List;") "Ljava/util/List;"
@@ -9334,7 +9354,8 @@
                      "Ljava/net/URI;" "toURL" "()Ljava/net/URL;"))
       (:catch ("Ljava/net/URISyntaxException;" "Ljava/net/MalformedURLException;") e (java-return 0))))
   (:method "findResource" "(Ljava/lang/String;)Ljava/net/URL;" (name) (:protected)
-    (java-for-each (apk "Ljava/util/List;" (dex-invoke-static :self "apks" "()Ljava/util/List;"))
+    (java-for-each (apk "Ljava/util/List;" (dex-invoke-static :self "apks" "()Ljava/util/List;")
+                     :as "Ljava/util/zip/ZipFile;")
       (let ((e (dex-invoke-virtual apk "Ljava/util/zip/ZipFile;" "getEntry"
                  "(Ljava/lang/String;)Ljava/util/zip/ZipEntry;" name)))
         (when (and
@@ -9345,7 +9366,8 @@
     (java-return 0))
   (:method "findResources" "(Ljava/lang/String;)Ljava/util/Enumeration;" (name) (:protected)
     (let ((found (java-new "Ljava/util/ArrayList;" "()V")))
-      (java-for-each (apk "Ljava/util/List;" (dex-invoke-static :self "apks" "()Ljava/util/List;"))
+      (java-for-each (apk "Ljava/util/List;" (dex-invoke-static :self "apks" "()Ljava/util/List;")
+                       :as "Ljava/util/zip/ZipFile;")
         (let ((e (dex-invoke-virtual apk "Ljava/util/zip/ZipFile;" "getEntry"
                    "(Ljava/lang/String;)Ljava/util/zip/ZipEntry;" name)))
           (let ((u (if (and

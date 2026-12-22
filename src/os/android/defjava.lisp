@@ -147,8 +147,9 @@ one form, not the statements of the block METHOD."
            (block continue ,(java-progn body))
            ,@update)))
 
-(defjava-shape java-for-each ((var type value &optional (iterator 'dex-invoke-interface)) &rest body)
-  "BODY for each element VAR of VALUE: an array, or what its class TYPE gives an iterator of by the call ITERATOR."
+(defjava-shape java-for-each ((var type value &key as (by 'dex-invoke-interface)) &rest body)
+  "BODY for each element VAR of VALUE: an array, or what its class TYPE gives an iterator of by the call BY, each
+element cast to the class AS (none: Object)."
   (if (char= (char type 0) #\[)
       `(let ((%array ,value) (%i 0) (,var 0))
          (block break
@@ -156,9 +157,11 @@ one form, not the statements of the block METHOD."
                  (setq ,var (,(java-op 'dex-aget (subseq type 1)) %array %i))
                  (block continue ,(java-progn body))
                  (setq %i (dex-add-int %i 1)))))
-      `(let ((%iterator (,iterator ,value ,type "iterator" "()Ljava/util/Iterator;")) (,var 0))
+      `(let ((%iterator (,by ,value ,type "iterator" "()Ljava/util/Iterator;")) (,var 0))
          (block break
            (loop (unless (dex-if-nez (dex-invoke-interface %iterator "Ljava/util/Iterator;" "hasNext" "()Z"))
                    (return-from break))
-                 (setq ,var (dex-invoke-interface %iterator "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
+                 (setq ,var ,(let ((next '(dex-invoke-interface %iterator "Ljava/util/Iterator;" "next"
+                                                                "()Ljava/lang/Object;")))
+                               (if as `(dex-check-cast ,as ,next) next)))
                  (block continue ,(java-progn body)))))))

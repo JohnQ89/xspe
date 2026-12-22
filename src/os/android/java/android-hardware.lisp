@@ -81,8 +81,10 @@
     (java-set-field "map" "Ljava/util/LinkedHashMap;" (java-new "Ljava/util/LinkedHashMap;" "()V")))
   (:method "flatten" "()Ljava/lang/String;" () (:public)
     (let ((b (java-new "Ljava/lang/StringBuilder;" "()V")))
-      (java-for-each (e "Ljava/util/Set;" (dex-invoke-virtual (java-field "map" "Ljava/util/LinkedHashMap;")
-                                            "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;"))
+      (java-for-each (e "Ljava/util/Set;"
+                       (dex-invoke-virtual (java-field "map" "Ljava/util/LinkedHashMap;")
+                         "Ljava/util/LinkedHashMap;" "entrySet" "()Ljava/util/Set;")
+                       :as "Ljava/util/Map$Entry;")
         (when (dex-if-gtz (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "length" "()I"))
           (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;" 59))
         (dex-invoke-virtual
@@ -706,7 +708,7 @@
       (dex-monitor-enter %monitor-1)
       (unwind-protect
         (java-for-each (d "Ljava/util/ArrayList;" (dex-sget-object :self "virtuals" "Ljava/util/ArrayList;")
-                         dex-invoke-virtual)
+                         :as "Landroid/view/Display;" :by dex-invoke-virtual)
           (when (dex-if-eq (dex-invoke-virtual d "Landroid/view/Display;" "getDisplayId" "()I") display-id)
             (java-return d)))
         (dex-monitor-exit %monitor-1)))
@@ -736,7 +738,7 @@
         (dex-monitor-enter %monitor-1)
         (unwind-protect
           (java-for-each (d "Ljava/util/ArrayList;" (dex-sget-object :self "virtuals" "Ljava/util/ArrayList;")
-                           dex-invoke-virtual)
+                           :as "Landroid/view/Display;" :by dex-invoke-virtual)
             (when (dex-if-nez (dex-and-int (dex-invoke-virtual d "Landroid/view/Display;" "getFlags" "()I")
                                 (dex-sget "Landroid/view/Display;" "FLAG_PRESENTATION" "I")))
               (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" d)))
@@ -755,7 +757,8 @@
       (unwind-protect
         (progn
           (java-for-each (l "Ljava/util/ArrayList;"
-                           (dex-sget-object :self "listeners" "Ljava/util/ArrayList;") dex-invoke-virtual)
+                           (dex-sget-object :self "listeners" "Ljava/util/ArrayList;")
+                           :as "[Ljava/lang/Object;" :by dex-invoke-virtual)
             (when (dex-if-eq (dex-aget-object l 0) listener) (java-return)))
           (dex-invoke-virtual (dex-sget-object :self "listeners" "Ljava/util/ArrayList;")
             "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"

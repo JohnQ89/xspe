@@ -467,7 +467,7 @@
     :source "android/location/LocationListener.java")
   (:method "onLocationChanged" "(Landroid/location/Location;)V" (location) (:public :abstract))
   (:method "onLocationChanged" "(Ljava/util/List;)V" (locations) (:public)
-    (java-for-each (l "Ljava/util/List;" locations)
+    (java-for-each (l "Ljava/util/List;" locations :as "Landroid/location/Location;")
       (dex-invoke-interface this :self "onLocationChanged" "(Landroid/location/Location;)V" l)))
   (:method "onFlushComplete" "(I)V" (request-code) (:public))
   (:method "onStatusChanged" "(Ljava/lang/String;ILandroid/os/Bundle;)V" (provider status extras) (:public))

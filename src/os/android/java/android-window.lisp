@@ -78,7 +78,7 @@
           (dex-monitor-enter %monitor-1)
           (unwind-protect
             (java-for-each (c "Ljava/util/ArrayList;" (java-field "callbacks" "Ljava/util/ArrayList;")
-                             dex-invoke-virtual)
+                             :as "[Ljava/lang/Object;" :by dex-invoke-virtual)
               (when (and
                       (dex-if-ge
                         (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" (dex-aget-object c 0))
