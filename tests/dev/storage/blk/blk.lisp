@@ -15,12 +15,15 @@
 ;;;;     with both files byte for byte as they were; else the writes go to this run's files, and the overlay's file
 ;;;;     keeps what was written after the state was made;
 ;;;;  8. an overlay's file with no map, only its header: left as it is, the writes last the run;
-;;;;  9. an empty image named before the disk: not opened, and a state is loaded beside it.
+;;;;  9. an empty image named before the disk: not opened, and a state is loaded beside it;
+;;;; 10. a write that the overlay's file does not take: the block is not marked as written;
+;;;; 11. a commit of an overlay's file cut before a block that its map names, and of one with no map: the blocks that
+;;;;     are there go into the image, the others stay the image's, and the file is kept.
 ;;;; The files are removed at the start and at the end.
 
 (in-package :dev.storage.blk)
 
-(declaim (type blk *m*) (type u32 *fails* *nm* *nm2* *nx* *nx2* *buf* *long*))
+(declaim (type blk *m*) (type u32 *fails* *nm* *nm2* *nx* *nx2* *buf* *long* *big*))
 (defparameter *m* (make-blk))
 (defparameter *fails* 0)
 (defparameter *nm* 0)     ; "blk-t.img"
@@ -28,6 +31,7 @@
 (defparameter *nm2* 0)    ; "blk-u.img"
 (defparameter *nx2* 0)    ; "blk-u.img.xov"
 (defparameter *long* 0)   ; a name of 70 letters
+(defparameter *big* 0)    ; 8 KiB: an overlay's file of 8 blocks
 (defparameter *buf* 0)    ; 4096 flat bytes
 
 (defconstant +base+ #x1000000000)          ; the overlay's base in the wide space
@@ -175,6 +179,48 @@
     (chk "7. the image as it was" (if (= (file-sum *nm* 9) image) 1 0) 1)
     (chk "7. the overlay's file as it was" (if (= (file-sum *nx* 13) overlay) 1 0) 1)))
 
+(defun cut-overlay (n)
+  "the overlay's file *NX* cut to its first N bytes"
+  (declare (type u32 n))
+  (let ((h (host-file-open *nx* 13)))
+    (declare (type (signed-byte 32) h))
+    (host-file-read (wrap 32 h) 0 *big* n)
+    (host-file-close (wrap 32 h))
+    (setq h (host-file-create *nx* 13))
+    (host-file-write (wrap 32 h) 0 *big* n)
+    (host-file-close (wrap 32 h)))
+  nil)
+
+(defun short-cases (m)
+  (declare (type blk m))
+  (host-file-remove *nx* 13)
+  (make-image *nm* 9 8)
+  ;; the overlay's file takes no write
+  (run-start m *nm* 9 0 0)
+  (host-file-close (wrap 32 (blk-ovf m)))
+  (write-block m 3 70)
+  (chk "10. a write that failed: no block written" (blk-written m) 0)
+  (chk "10. block 3 the image's (4)" (read-block m 3) 52)
+  (process-end m)
+  ;; the file ends before block 5, which its map names
+  (run-start m *nm* 9 0 0)
+  (write-block m 2 90)
+  (write-block m 5 89)
+  (process-end m)
+  (cut-overlay (+ 4096 (* 3 512)))
+  (run-start m *nm* 9 0 0)
+  (chk "11. block 5, not in the file: zeros" (read-block m 5) 0)
+  (process-end m)
+  (chk "11. committed in part: the overlay's file kept" (run-start m *nm* 9 0 1) +blk-store-loaded+)
+  (chk "11. the image's block 2 committed (Z)" (image-block *nm* 9 2) 90)
+  (chk "11. the image's block 5 kept (6)" (image-block *nm* 9 5) 54)
+  (process-end m)
+  (cut-overlay 64)
+  (chk "11. no map: not committed, the run's" (run-start m *nm* 9 0 1) +blk-store-run+)
+  (chk "11. the overlay's file kept" (exists *nx* 13) 1)
+  (process-end m)
+  nil)
+
 (defun state-cases (m)
   (declare (type blk m))
   (clean)
@@ -285,12 +331,7 @@
   ;; an overlay's file cut after its header
   (run-start m *nm* 9 0 0)
   (process-end m)
-  (let ((h (host-file-open *nx* 13)))
-    (host-file-read (wrap 32 h) 0 *buf* 64)
-    (host-file-close (wrap 32 h))
-    (setq h (host-file-create *nx* 13))
-    (host-file-write (wrap 32 h) 0 *buf* 64)
-    (host-file-close (wrap 32 h)))
+  (cut-overlay 64)
   (let ((overlay (file-sum *nx* 13)))
     (chk "8. an overlay's file with no map: the run's" (run-start m *nm* 9 0 0) +blk-store-run+)
     (write-block m 0 81)
@@ -320,7 +361,7 @@
 (define-entry main "main" ()
   (host-wmem-reserve 40)
   (setq *nm* (stage-alloc 16) *nx* (stage-alloc 16) *nm2* (stage-alloc 16) *nx2* (stage-alloc 16)
-        *buf* (stage-alloc 4096) *long* (stage-alloc 80))
+        *buf* (stage-alloc 4096) *long* (stage-alloc 80) *big* (stage-alloc 8192))
   (put-literal *nm* "blk-t.img") (put-literal *nx* "blk-t.img.xov")
   (put-literal *nm2* "blk-u.img") (put-literal *nx2* "blk-u.img.xov")
   (clean)
@@ -368,7 +409,8 @@
     (chk "6. block 0 as written in the run (Q)" (read-block m 0) 81)
     (blk-close m)
     (chk "6. blk-u.img.xov left" (exists *nx2* 13) 1)
-    (state-cases m))
+    (state-cases m)
+    (short-cases m))
   (clean)
   (host-write-string "failures: ") (host-write-udec *fails*) (host-newline))
 

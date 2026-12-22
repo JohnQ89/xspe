@@ -300,10 +300,11 @@
 
 (defun blk-read (m n ea)
   "block N (BS bytes) to the flat space at EA: the overlay's when written there, else the image's (zeros past a
-   raw image's end and where a sparse image has no data)"
+   raw image's end, where a sparse image has no data, and for what the overlay's file does not have)"
   (declare (type blk m) (type u64 n) (type u32 ea))
   (let* ((bs (blk-bs m)) (off (* n bs)))
     (cond ((and (blk-written-p m n) (>= (blk-ovf m) 0))
+           (dotimes (i bs) (mem-write 8 (+ ea i) 0))
            (host-file-read (blk-ovf m) (+ (blk-ovdata m) off) ea bs))
           ((blk-written-p m n)
            (dotimes (i bs) (mem-write 8 (+ ea i) (wmem-read 8 (+ (blk-overlay m) off i)))))
@@ -314,26 +315,29 @@
                (host-file-read (blk-file m) off ea (min bs (- (blk-bytes m) off)))))))
   nil)
 
-(defun blk-wrote (m k)
-  "a host write's answer K: a failure said once (the guest's data is then lost)"
-  (declare (type blk m) (type (signed-byte 64) k))
-  (when (and (< k 0) (= (blk-wfail m) 0))
+(defun blk-wrote (m k n)
+  "a host write of N bytes answered K -> 1; 0 when it did not write them all, said once (the guest's data is then lost)"
+  (declare (type blk m) (type (signed-byte 64) k n))
+  (when (and (/= k n) (= (blk-wfail m) 0))
     (setf (blk-wfail m) 1)
-    (say 0 "blk: a write to the host's file failed (" (dec k) "): the guest's write is lost, later ones are not said"))
-  nil)
+    (say 0 "blk: a write of " (dec n) " bytes to the host's file failed (" (dec k)
+         "): the guest's write is lost, later ones are not said"))
+  (if (= k n) 1 0))
 
 (defun blk-write (m n ea)
   "BS bytes at flat EA to block N: in place, else in the overlay, its file or the wide space (the device checked
-   BLK-WRITABLE-P)"
+   BLK-WRITABLE-P). A block whose bytes the file did not take is not marked as written: the map would name bytes that
+   are not there"
   (declare (type blk m) (type u64 n) (type u32 ea))
   (let* ((bs (blk-bs m)) (base (blk-overlay m)) (off (* n bs)) (f (blk-ovf m)))
     (cond ((= (blk-rw m) 1)
            (when (< off (blk-bytes m))
-             (blk-wrote m (host-file-write (blk-file m) off ea (min bs (- (blk-bytes m) off))))))
+             (let ((k (min bs (- (blk-bytes m) off))))
+               (blk-wrote m (host-file-write (blk-file m) off ea k) k))))
+          ((and (>= f 0) (= (blk-wrote m (host-file-write f (+ (blk-ovdata m) off) ea bs) bs) 0)))
           (t
-           (if (>= f 0)
-               (blk-wrote m (host-file-write f (+ (blk-ovdata m) off) ea bs))
-               (dotimes (i bs) (wmem-write 8 (+ base off i) (mem-read 8 (+ ea i)))))
+           (when (< f 0)
+             (dotimes (i bs) (wmem-write 8 (+ base off i) (mem-read 8 (+ ea i)))))
            (unless (blk-written-p m n)
              (setf (blk-written m) (+ (blk-written m) 1))
              (let ((mp (+ base +blk-overlay-map+ (ash n -3))))
@@ -341,9 +345,9 @@
                (when (>= f 0)                   ; the file's map byte and count: the file is whole after each write
                  (let ((b (blk-scratch m)))
                    (mem-write 8 b (wmem-read 8 mp :le))
-                   (blk-wrote m (host-file-write f (+ +xov-head+ (ash n -3)) b 1))
+                   (blk-wrote m (host-file-write f (+ +xov-head+ (ash n -3)) b 1) 1)
                    (mem-write 64 b (blk-written m) :le)
-                   (blk-wrote m (host-file-write f 32 b 8)))))))))
+                   (blk-wrote m (host-file-write f 32 b 8) 8))))))))
   nil)
 
 ;;; ---- where the writes go: the overlay's file, in place, a commit (BLK-STORE) --------------------
@@ -387,12 +391,13 @@
         (let ((at +xov-head+))
           (declare (type u64 at))
           (loop while (< at data)
-                do (blk-wrote m (host-file-write (wrap 32 h) at b (min +xov-chunk+ (- data at))))
+                do (let ((n (min +xov-chunk+ (- data at))))
+                     (blk-wrote m (host-file-write (wrap 32 h) at b n) n))
                    (setq at (+ at +xov-chunk+))))
         (mem-write 32 b +xov-magic-lo+ :le) (mem-write 32 (+ b 4) +xov-magic-hi+ :le)
         (mem-write 32 (+ b 8) (blk-bs m) :le) (mem-write 64 (+ b 16) (blk-bytes m) :le)
         (mem-write 64 (+ b 24) blocks :le)
-        (blk-wrote m (host-file-write (wrap 32 h) 0 b +xov-head+))))
+        (blk-wrote m (host-file-write (wrap 32 h) 0 b +xov-head+) +xov-head+)))
     h))
 
 (defun xov-map (base bytes h b)
@@ -431,7 +436,7 @@
 (defun blk-commit (m path len)
   "the overlay's file of the raw image named by the LEN bytes at flat PATH (the medium's: its block size and
    bytes) written into the image, then removed -> the blocks written, or -1 (said): no file that fits, a sparse
-   image, an image that cannot be written"
+   image, an image that cannot be written, or an overlay not read or not written whole, which is kept"
   (declare (type blk m) (type u32 path len))
   (let* ((name (xov-name path len)) (h (host-file-open name (+ len 4))))
     (declare (type (signed-byte 32) h))
@@ -458,8 +463,9 @@
                    (loop while (< (* at 8) blocks)
                          do (let ((n (min +xov-chunk+ (- (floor (+ blocks 7) 8) at))))
                               (declare (type u64 n))
-                              (dotimes (i +xov-chunk+) (mem-write 8 (+ b i) 0))
-                              (host-file-read (wrap 32 h) (+ +xov-head+ at) b (wrap 32 n))
+                              (when (/= (host-file-read (wrap 32 h) (+ +xov-head+ at) b (wrap 32 n)) n)
+                                (setq bad (+ bad 1))
+                                (dotimes (i n) (mem-write 8 (+ b i) 0)))
                               (dotimes (i n)
                                 (let ((v (mem-read 8 (+ b i))))
                                   (unless (= v 0)
@@ -468,16 +474,17 @@
                                         (let* ((blkn (+ (* 8 (+ at i)) k)) (off (* blkn bs)))
                                           (declare (type u64 blkn off))
                                           (when (< off (blk-bytes m))
-                                            (host-file-read (wrap 32 h) (+ data off) blkb bs)
-                                            (when (< (host-file-write (wrap 32 img) off blkb (min bs (- (blk-bytes m) off))) 0)
-                                              (setq bad (+ bad 1)))
-                                            (setq done (+ done 1)))))))))
+                                            (let ((len (min bs (- (blk-bytes m) off))))
+                                              (if (and (= (host-file-read (wrap 32 h) (+ data off) blkb bs) bs)
+                                                       (= (host-file-write (wrap 32 img) off blkb len) len))
+                                                  (setq done (+ done 1))
+                                                  (setq bad (+ bad 1)))))))))))
                               (setq at (+ at n))))
                    (host-file-close (wrap 32 img))
                    (host-file-close (wrap 32 h))
                    (if (> bad 0)
-                       (progn (say 0 "blk: " (text path len) ": " (udec bad) " blocks of its overlay could not be written"
-                                   " into it: the overlay is kept")
+                       (progn (say 0 "blk: " (text path len) ": " (udec bad) " parts of its overlay could not be"
+                                   " read or written into it: the overlay is kept")
                               -1)
                        (progn (host-file-remove name (+ len 4)) done)))))))))
 
