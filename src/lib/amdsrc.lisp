@@ -22,7 +22,7 @@
 
 (defpackage :lib.amdsrc
   (:use :cl :core)
-  (:export #:amd-src-const-p #:amd-src-const #:amd-src-known-p #:amd-src-name #:amd-src64-p #:amd-src-kind
+  (:export #:amd-src-const-p #:amd-src-const #:amd-src-known-p #:amd-src-name #:amd-src64-p #:amd-src-kind #:amd-src-kinds
            #:amd-src-fwidth #:amd-dst-fwidth
            #:+amd-src-32+ #:+amd-src-16+))
 
@@ -86,7 +86,11 @@
                                                       '("v_ldexp_f16" "v_cmp_class_f16" "v_cmpx_class_f16")
                                                       :test #'string=))))
              +amd-src-16+)
-            (t +amd-src-32+)))))
+            (t +amd-src-32+))))
+
+  (defun amd-src-kinds (name width gfx7)
+    "(kind binary16-p) of each source of opcode NAME: what it reads its operand as, and whether ABS and NEG are a binary16's"
+    (loop for i below 3 collect (list (amd-src-kind name width i gfx7) (= (amd-src-fwidth name i) 16)))))
 
 (defun amd-src-const-p (code)
   "1 when a source operand's CODE names a constant or the literal, else 0"

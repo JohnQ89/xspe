@@ -1,4 +1,4 @@
-;;;; guest-rdna.lisp - RDNA (gfx10) guest decoder, descriptor fields, SDWA, NGG, and scalar-walk semantics for core:grv.
+;;;; guest-rdna.lisp - RDNA (gfx10) guest decoder, descriptor fields, NGG, and scalar-walk semantics for core:grv.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; RDNA (gfx10, src/isa/rdna, the PS5's shader ISA) as amdgrv.lisp reads an
@@ -7,10 +7,12 @@
 
 (in-package :isel)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)  ; amdgrv.lisp names them as a build without RDNA reads them too
+  (import '(isa.rdna:*rdna-amd-families* isa.rdna:rdna-gfmt isa.rdna:rdna-sdwa-p isa.rdna:rdna-dpp-p isa.rdna:rdna-opsel-p
+            isa.rdna:rdna-sdwa-src isa.rdna:rdna-sdwa-mods isa.rdna:rdna-sdwa-sdst isa.rdna:rdna-sdwa-ok)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *guest-rdna-loaded* t)
-  (defparameter *rdna-amd-families*
-    '(sop2 sopk sop1 sopc sopp smem vop2 vop1 vopc vop3a vop3b vintrp exp mubuf mtbuf mimg ds))
   (defun rdna-grv-sem-ops (fmts)
     "(index name width body) of every RDNA opcode with semantics in a family of FMTS (lower-case strings)"
     (loop for e in (isa.rdna::rdna-encodings) for i from 0
@@ -21,11 +23,6 @@
     (cond ((symbolp form) (string= (symbol-name form) name))
           ((consp form) (or (rdna-grv-mentions (car form) name) (rdna-grv-mentions (cdr form) name)))
           (t nil))))
-
-(defmacro rdna-gfmt (name)
-  (or (position (if (string= (symbol-name name) "SMRD") "SMEM" (symbol-name name)) *rdna-amd-families*
-                :key #'symbol-name :test #'string=)
-      (error "no AMD family ~A" name)))
 
 (defmacro define-rdna-afmt ()
   (let ((b (loop for e in (isa.rdna::rdna-encodings) for i from 0
@@ -94,55 +91,6 @@
                (+ 1 (- (ldb (byte 13 0) t4) (if (= ty 10) 0 (min (ldb (byte 13 0) t4) (ldb (byte 13 16) t4)))))
                1))
         (otherwise (+ 1 (- (ldb (byte 4 16) t3) (min (ldb (byte 4 16) t3) (ldb (byte 4 12) t3)))))))))
-
-;;; ---- SDWA ------------------------------------------------------------------------------------------
-
-(defun rdna-sdwa-p (f lo)
-  "1 when the instruction (family F, first dword LO) is VOP1/VOP2/VOPC with SDWA's word"
-  (declare (type u32 f lo))
-  (if (and (or (= f (rdna-gfmt vop1)) (= f (rdna-gfmt vop2)) (= f (rdna-gfmt vopc))) (= (ldb (byte 9 0) lo) isa.rdna:+src-sdwa+)) 1 0))
-
-(defun rdna-dpp-p (f lo)
-  "1 when the instruction is VOP1/VOP2/VOPC with a DPP word (not translated)"
-  (declare (type u32 f lo))
-  (let ((s (ldb (byte 9 0) lo)))
-    (if (and (or (= f (rdna-gfmt vop1)) (= f (rdna-gfmt vop2)) (= f (rdna-gfmt vopc)))
-             (or (= s isa.rdna:+src-dpp16+) (= s isa.rdna:+src-dpp8+) (= s isa.rdna:+src-dpp8fi+)))
-        1 0)))
-
-(defun rdna-opsel-p (f lo)
-  "1 when a VOP3A instruction selects the high half of a 16-bit operand, OP_SEL (not translated)"
-  (declare (type u32 f lo))
-  (if (and (= f (rdna-gfmt vop3a)) (/= (ldb (byte 4 11) lo) 0)) 1 0))
-
-(defun rdna-sdwa-src (f lo sd i)
-  "source I's operand number (9 bits, 256 + a VGPR) of the instruction whose SDWA word is SD, #xFFFF for none"
-  (declare (type u32 f lo sd i))
-  (cond ((= (rdna-sdwa-p f lo) 0) #xFFFF)
-        ((= i 0) (if (logbitp 23 sd) (ldb (byte 8 0) sd) (+ 256 (ldb (byte 8 0) sd))))
-        ((= i 1) (if (logbitp 31 sd) (ldb (byte 8 9) lo) (+ 256 (ldb (byte 8 9) lo))))
-        (t #xFFFF)))
-
-(defun rdna-sdwa-mods (f lo sd i)
-  "source I's modifiers in SDWA's word SD: 1 ABS, 2 NEG; #xFFFF without SDWA"
-  (declare (type u32 f lo sd i))
-  (cond ((= (rdna-sdwa-p f lo) 0) #xFFFF)
-        ((= i 0) (logior (ldb (byte 1 21) sd) (ash (ldb (byte 1 20) sd) 1)))
-        (t (logior (ldb (byte 1 29) sd) (ash (ldb (byte 1 28) sd) 1)))))
-
-(defun rdna-sdwa-sdst (f lo sd)
-  "VOPC's destination pair with SDWA (SDST with SD, else VCC, 106); #xFFFF without SDWA"
-  (declare (type u32 f lo sd))
-  (if (= (rdna-sdwa-p f lo) 0) #xFFFF (if (logbitp 15 sd) (ldb (byte 7 8) sd) 106)))
-
-(defun rdna-sdwa-ok (f lo sd)
-  "1 when the SDWA word SD selects whole dwords only, or there is none"
-  (declare (type u32 f lo sd))
-  (cond ((= (rdna-sdwa-p f lo) 0) 1)
-        ((or (/= (ldb (byte 3 16) sd) 6) (logbitp 19 sd)) 0)
-        ((and (/= f (rdna-gfmt vop1)) (or (/= (ldb (byte 3 24) sd) 6) (logbitp 27 sd))) 0)
-        ((and (/= f (rdna-gfmt vopc)) (or (/= (ldb (byte 3 8) sd) 6) (/= (ldb (byte 3 13) sd) 0))) 0)
-        (t 1)))
 
 ;;; ---- walk helpers and NGG start --------------------------------------------------------------------
 

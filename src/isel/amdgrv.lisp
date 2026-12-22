@@ -175,7 +175,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *amdgrv-uncovered* nil)
-  (defvar *ag-kinds* nil "AG-KINDS of the opcode whose body is lowered")
+  (defvar *ag-kinds* nil "AMD-SRC-KINDS of the opcode whose body is lowered")
 
   (defun gw-bound-shifts (f)
     (cond ((atom f) f)
@@ -201,11 +201,6 @@
 
   (defmacro ag-one-of (f names) "is F's operator one of NAMES?" `(and (member (ag-name ,f) ,names :test #'equal) t))
 
-  (defun ag-src-form (i half)
-    "the form of dword HALF of source I of the opcode that *AG-KINDS* is of"
-    (destructuring-bind (&optional kind half-p) (nth i *ag-kinds*)
-      (if half-p `(ag-srch x ,i ,kind) `(ag-src x ,i ,half ,kind))))
-
   (defun ag-below (n f &optional leaves)
     "is F's value surely one of N bits, LEAVES' ones of their kinds'?"
     (let* ((*uwidth-leaf* (lambda (x) (let ((l (find x leaves :key #'first))) (and l (op-kind-width (second l))))))
@@ -220,6 +215,9 @@
      dword the state is read from, or :both: 64 bits. WHOLE is the statement F is from"
     (let ((leaves nil))
       (labels ((leaf (p kind form) (pushnew (list p kind form) leaves :key #'first) p)
+               (source (i h)             ; the form of dword H of source I
+                 (destructuring-bind (&optional kind half-p) (nth i *ag-kinds*)
+                   (if half-p `(ag-srch x ,i ,kind) `(ag-src x ,i ,h ,kind))))
                (word (p form) (if (eq part :both) (leaf p :u64 `(grv "pack64" ,(funcall form 0) ,(funcall form 1)))
                                   (leaf p :u32 (funcall form part))))
                (floats (f i)             ; does F read source I as a binary32 (abs and neg then apply to it)?
@@ -256,7 +254,7 @@
                           (let ((i (second f)))
                             (word (nth i '(s0 s1 s2))
                                   (if (floats whole i) (lambda (h) (declare (ignore h)) `(ag-srcf x ,i))
-                                      (lambda (h) (ag-src-form i h))))))
+                                      (lambda (h) (source i h))))))
                          ((string= n "GCN-D") (word 'd (lambda (h) `(ag-dold x ,h))))
                          ((string= n "GCN-EXEC") (word 'exec (lambda (h) `(aref *ag-sgpr* ,(+ 126 h)))))
                          ((string= n "GCN-SCC") `(if (= ,(leaf 'scc :bool '*ag-scc*) 1) 1 0))
@@ -278,7 +276,7 @@
                          ((and (string= n "LDB") (eq part :both) (ag-one-of (third f) '("GCN-S")) (integerp (third (second f)))
                                (<= (+ (second (second f)) (third (second f))) 32))
                           (let ((i (second (third f))))
-                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 (ag-src-form i 0))
+                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 (source i 0))
                             (walk (sublis `((,(third f) . ,(nth i '(s0-low s1-low s2-low)))) f :test #'equal))))
                          ;; a product's high dword
                          ((and (string= n "WRAP") (eql (second f) 32) (ag-one-of (third f) '("ASH"))
@@ -414,10 +412,6 @@
                   (uses body '("GCN-EXP2" "GCN-LOG2" "GCN-SIN" "GCN-COS" "GCN-LDEXP")))
              (list :fwidth (if (= width 64) :f64 :f16))))))
 
-  (defun ag-kinds (name width gfx7)
-    "(kind binary16-p) of each source of opcode NAME: what it reads its operand as (src/lib/amdsrc.lisp)"
-    (loop for i below 3 collect (list (lib.amdsrc:amd-src-kind name width i gfx7) (= (lib.amdsrc:amd-src-fwidth name i) 16))))
-
   (defun ag-body (name width body)
     "the form emitting NAME's semantics BODY for the instruction in X, every value made before a write; nil, and NAME
      in *AMDGRV-UNCOVERED*, where a part has no plan"
@@ -452,7 +446,7 @@
       (dolist (o (amdgrv-sem-ops isa '("sop2" "sop1" "sopk" "sopc" "vop2" "vop1" "vopc" "vop3a" "vop3b")))
         (destructuring-bind (op-index op-name width body) o
           (let* (;; what AG-BODY's form follows from: opcodes with one key have one form
-                 (*ag-kinds* (ag-kinds op-name width (if (eq isa :gcn) 1 0)))
+                 (*ag-kinds* (lib.amdsrc:amd-src-kinds op-name width (if (eq isa :gcn) 1 0)))
                  (key (list width (and (amd-word-result-p op-name) t) (ag-refusal op-name width body) *ag-kinds* body))
                  (k (gethash key codes)))
             (unless k
