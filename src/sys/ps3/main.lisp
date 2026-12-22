@@ -69,6 +69,7 @@
   (:word "--video-refresh" *opt-video-refresh* "HZ" "the output's refresh rate: 59.94 or 50 (default 59.94, 50 at 576)" ("59.94" "50") :default "59.94, 50 at 576")
   (:setting "--bdvd" "BDVD" "DIR" "/dev_bdvd as a host directory, when IMAGE is an executable (default: the image's disc)")
   (:setting "--rap-dir" "RAP_DIR" "DIR" "where an NPDRM content's <content id>.rap is looked for (default: none)")
+  (:setting "--swkbd-text" "SWKBD_TEXT" "TEXT" "the text the on-screen keyboard answers in the player's place, UTF-8 (default: none: the game's own text, else the user name)")
   (:setting "--klicensee" "KLICENSEE" "HEX" "an NPDRM klicensee, 32 hex digits (default: none)")
   (:setting "--pkg" "PKG_INSTALL" "FILE" "unpack a companion PS3 .pkg (PS3HEN debug or retail: DLC, update, homebrew data) into FS-ROOT before booting IMAGE")
   (:path "--watch" *opt-watch* "ADDR[,LEN]" "log each write to LEN bytes (4; 1 to 64) from ADDR, its writer and pc; the PPU runs interpreted"))

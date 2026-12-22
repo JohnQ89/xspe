@@ -50,6 +50,7 @@ says which libraries stay xspe's.
 | `--watch ADDR[,LEN]` | none | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory); needs the deterministic scheduler, so it is refused without `--deterministic` in a build with host threads |
 | `--bdvd DIR` | the image's disc | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
 | `--rap-dir DIR` | none | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |
+| `--swkbd-text TEXT` | none: the game's own text, else the user name | the text the on-screen keyboard answers in the player's place, UTF-8 |
 | `--klicensee HEX` | none | an NPDRM klicensee, 32 hex digits (`src/sys/ps3/loader/README.md`) |
 | `--pkg FILE` | none | a companion .pkg (PS3HEN debug or retail: DLC, an update, homebrew data), unpacked into `FS-ROOT` before `IMAGE` boots |
 
@@ -66,5 +67,6 @@ Its own settings (environment variables; the Option cell has the option that set
 | `KIT_TTY_OUT` | `--tty` | a file the TTY is appended to (default: stdout) |
 | `KIT_BDVD` | `--bdvd` | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
 | `KIT_RAP_DIR` | `--rap-dir` | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |
+| `KIT_SWKBD_TEXT` | `--swkbd-text` | the text the on-screen keyboard answers in the player's place, UTF-8 (default: none) |
 | `KIT_KLICENSEE` | `--klicensee` | an NPDRM klicensee, 32 hex digits (`src/sys/ps3/loader/README.md`) |
 | `KIT_PKG_INSTALL` | `--pkg` | a companion .pkg, unpacked into `FS-ROOT` before `IMAGE` boots |

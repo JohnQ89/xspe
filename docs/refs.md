@@ -8774,6 +8774,15 @@ code is never translated or copied. Cite the file and the commit.
   questions about the account (`0x8002AA06`) and answers `0x8002AA0C`; the library
   returns it with the output untouched, and zeroes the region and language, the content
   rating's flag and age, the account's age and the chat restriction on every error.
+- **[PS3OSK]** The PS3 system software's `libsysutil.sprx` (`dev_flash/sys/external`,
+  system software 4.93, SHA-256 `98525857ef6d7392a11a5bc1cd7c2689b7eab084b6a8b477763e3a6813138109`)
+  and the `vsh.self` of [PS3NETCTL], which answers it, read the same way
+  (src/sys/ps3/lv2/osk.lisp): the checks of `cellOskDialog`'s calls and their order
+  (`cellOskDialogSetInitialKeyLayout` refused until both panels are allowed, and again after
+  an unload), the keyboard's one state (a load over one there, and an unload or an abort of
+  none, answer `0x8002B106`), its sysutil events (`0x502` once it is there, `0x503` once the
+  user is done, `0x504` once it is gone), the text an unload copies (as many characters as
+  the game has room for, then a 0), and its width and height by type and by the TV's lines.
 - **[UCAS-CFRONT]** ucas's cfront, https://github.com/scarletnx/ucas, commit
   `6371648fe1c6258e526a9ee7076be9fa1e2f7b3d` (GPL-3.0-or-later): its C preprocessor and
   lexer (`src/cf_pp.c`), its parser and type checker (`src/cf_parse.c`), their

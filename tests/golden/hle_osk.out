@@ -1,0 +1,45 @@
+ok load, no field
+ok load, no text to start from
+ok load, 513 characters
+ok load, a prohibit flag unknown to it
+ok load, two first panels
+ok no event for those
+ok abort, none there
+ok unload, none there
+osk: nobody typed: the on-screen keyboard answers the game's own text
+ok load
+ok it is there, and the user is done
+ok a second one over it
+ok abort: it has ended
+ok unload, room below 0
+ok unload: OK
+ok the game's own text, then a 0
+ok it is gone
+osk: nobody typed: the on-screen keyboard answers the game's own text
+ok the room is 2
+osk: nobody typed: the on-screen keyboard answers the game's own text
+osk: that text is cut from 3 characters to the game's 1
+ok the most characters are 1
+osk: nobody typed: the on-screen keyboard answers the console's user name
+ok no text of the game's: the user name
+osk: nobody typed: the on-screen keyboard answers the --swkbd-text text
+ok --swkbd-text
+osk: nobody typed: the on-screen keyboard answers the --swkbd-text text
+osk: that text is cut from 4 characters to the game's 3
+ok --swkbd-text, 3 characters at most
+osk: nobody typed: the on-screen keyboard answers the game's own text
+ok a prohibit flag unknown to an older SDK
+ok an initial panel before both are allowed
+ok no panel allowed
+ok both panels
+ok an initial panel
+ok no such panel
+ok a device mask
+ok a device mask past it
+ok a layout
+ok the size on 1080 lines
+ok a full keyboard
+ok a type past them
+ok the size on 720 lines
+ok the size on 480 lines
+[exit 0]

@@ -232,11 +232,10 @@
            (mem-write 8 status cell_sysutil_bgmplayback_status_stop)
            cell_ok)))
 
-;; cellSysCache: game.lisp; cellSaveData: savedata.lisp; cellAudioOut: avconf.lisp; cellMsgDialog: msgdlg.lisp
+;; cellSysCache: game.lisp; cellSaveData: savedata.lisp; cellAudioOut: avconf.lisp; cellMsgDialog: msgdlg.lisp; cellOskDialog: osk.lisp
 (defhle-todo "cellSysutil"
   "cellSysutilEnableBgmPlaybackEx" "cellSysutilDisableBgmPlaybackEx"
-  "cellSysutilSetBgmPlaybackExtraParam"
-  "cellOskDialogLoadAsync" "cellOskDialogUnloadAsync")
+  "cellSysutilSetBgmPlaybackExtraParam")
 
 ;;; ---- cellSysmodule: track loaded module IDs in HLE (mle runs libsysmodule.sprx) ------------
 

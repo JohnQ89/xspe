@@ -331,6 +331,7 @@
   (sysutil-reset)
   (video-reset)
   (msgdlg-reset)
+  (osk-reset)
   (gcm-reset)
   (plat-reset)
   (fs-reset)
