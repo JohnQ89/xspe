@@ -214,16 +214,15 @@
 ;;; synchronization and cache hints: no architectural effect on one thread
 ;;; with coherent memory (dcbz, which zeroes a line, is in ldst.lisp)
 
-;; The barriers and icbi do nothing for a thread that has memory to itself. On a model with :oea64 the core's two
-;; threads may run on two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
+;; sync and icbi do nothing for a thread that has memory to itself. On a model with :oea64 the core's two threads may
+;; run on two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
 (defmacro def-synchronizer (name pieces asm doc form)
   `(defppu ,name ,pieces (:asm ,@asm) (:doc ,doc) ,@(when (ppu-model-has :oea64) (list form))))
 (def-synchronizer sync ((31 6) "..... ..... ....." (598 10) ".") ("sync") "Synchronize"
   (ppc-sync (ldb (byte 2 21) insn)))
 (defppu eieio ((31 6) "..... ..... ....." (854 10) ".") (:asm "eieio")
   (:doc "Enforce In-order Execution of I/O"))
-(def-synchronizer isync ((19 6) "..... ..... ....." (150 10) ".") ("isync") "Instruction Synchronize"
-  (ppc-isync cpu))
+(defppu isync ((19 6) "..... ..... ....." (150 10) ".") (:asm "isync") (:doc "Instruction Synchronize"))
 (defppu dcbt ((31 6) "..... ra:5 rb:5" (278 10) ".") (:asm "dcbt" ra rb) (:doc "Data Cache Block Touch"))
 (defppu dcbtst ((31 6) "..... ra:5 rb:5" (246 10) ".") (:asm "dcbtst" ra rb)
   (:doc "Data Cache Block Touch for Store"))

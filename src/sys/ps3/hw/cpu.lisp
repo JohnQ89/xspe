@@ -224,8 +224,8 @@
 
 ;; what the two threads owe each other when each has a host thread (isa.ppc's hooks)
 (defun ppc-fence () (hw-fence) nil)
-;; isync leaves a run of blocks when code was written over since (src/rec/ppc.lisp, GC-STEP-LEAVE-P)
-(defun ppc-isync (cpu) (declare (type ppu cpu) (ignore cpu)) nil)
+;; A store into a line with a block's mark ends its thread's run, and the thread stops the other and drops the blocks
+;; before its next instruction (src/rec/ppc.lisp, REC-HW-CHECK-DIRTY), so isync has nothing to do.
 ;; icbi: a store that found its line without a block's mark may have passed the other thread, which marked the line and
 ;; read the old word for its block in that moment. By the program's icbi the mark is there to see
 (defun ppc-icbi (cpu ea)

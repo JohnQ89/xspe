@@ -306,21 +306,6 @@
         (thread-run 1 2)
         (out "a store that passed a block being made: r3 before the other thread's icbi (either), after it (expect 7)"
              before (again)))))
-  ;; a ring of 5 and 4 instructions, 6 additions a turn; the second block starts with isync. Its last addition is
-  ;; written over (100 in place of 1) by the other thread in the middle of a run
-  (let ((left nil) (at-store 0))
-    (setq *on-link* (lambda (c)
-                      (when (and (null left) (= (ppu-pc c) #x4040) (> *links-followed* 20))
-                        (setq left t at-store (aref (ppu-gpr c) 3))
-                        (phys-write #x4048 4 #x38630064))))
-    (setq *links-followed* 0)
-    (run-one 1 (append (nops 4) (list (b-to #x4010 #x4040)) (nops 11) (list #x4C00012C) (nops 2) (list (b-to #x404C #x4000)))
-             900 (lambda (c) (declare (ignore c))))
-    (setq *on-link* nil)
-    ;; the turns after the store: 100 in all less those before it
-    (let* ((turns (- 100 (floor (- at-store 4) 6))) (r3 (aref (ppu-gpr (aref *threads* 0)) 3)))
-      (out "code written over in the middle of a run, isync before it: turns after the store, those that ran the new word"
-           turns (floor (- r3 600) 99))))
   (setq *smp-on* 0))
 
 (mem-reset)

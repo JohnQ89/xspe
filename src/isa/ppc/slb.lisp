@@ -54,11 +54,10 @@
   nil)
 
 ;; What a machine that runs both threads at once has to do (its own definitions are the ones called):
-;; PPC-FENCE, this thread's stores are seen by the other before it loads anything after them; PPC-ISYNC, no instruction
-;; after this one is one fetched before it; PPC-ICBI, the block at EA is fetched again
-(declaim (notinline ppc-fence ppc-isync ppc-icbi))
+;; PPC-FENCE, this thread's stores are seen by the other before it loads anything after them; PPC-ICBI, the block at EA
+;; is fetched again
+(declaim (notinline ppc-fence ppc-icbi))
 (defun ppc-fence () nil)
-(defun ppc-isync (cpu) (declare (type ppu cpu) (ignore cpu)) nil)
 (defun ppc-icbi (cpu ea) (declare (type ppu cpu) (type (unsigned-byte 64) ea) (ignore cpu ea)) nil)
 (defun ppc-sync (l)
   "sync with L ([PPCISA] Book II 3.3.3): 0 sync and 2 ptesync order a store before a later load, 1 lwsync does not"

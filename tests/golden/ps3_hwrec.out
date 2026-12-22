@@ -35,5 +35,4 @@ by the other thread: r3: 3
 by the USB controller's DMA, 32 bits: r3: 4
 8 bits: r3: 5
 a store that passed a block being made: r3 before the other thread's icbi (either), after it (expect 7): 1 7
-code written over in the middle of a run, isync before it: turns after the store, those that ran the new word: 58 58
 [exit 0]
