@@ -1,0 +1,5 @@
+additions lost of 200000: 0
+turns of 50000 in which both threads found the old value: 0
+stores that came to a page after it was taken away, 20000 moves: 0
+calls of 2000 that got a function already written over: 0
+both threads ran at once: yes

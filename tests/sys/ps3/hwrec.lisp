@@ -24,6 +24,7 @@
 (defvar *blocks-run* 0)
 (defvar *longest* 0 "the instructions of the longest block run")
 (defvar *links-followed* 0)
+(defvar *runs* 0)
 (defvar *on-link* nil "called with the state at each link followed: the other host thread, in the middle of a run")
 
 (defvar *words* (make-hash-table :test 'equal) "(the drops of every block so far . a block's entry) -> its words")
@@ -62,7 +63,7 @@
   (let* ((pc (if (logbitp 63 (ppu-msr cpu)) (ppu-pc cpu) (wrap 32 (ppu-pc cpu)))) (total 0)
          (slot (rec::rec-slot (rec::rec-hw-key pc (hw-code-block-p cpu pc)))))
     (unless (= (aref rec::*rec-entry* slot) entry) (error "no block at ~X has the entry ~D" pc entry))
-    (setq rec::*ref-chain-last* rec::+code-full+ rec::*ref-chain-native* 0)
+    (setq rec::*ref-chain-last* rec::+code-full+ rec::*ref-chain-native* 0 *runs* (+ *runs* 1))
     (loop
       (multiple-value-bind (n normal) (block-run slot cpu total)
         (setq total (+ total n))
@@ -111,6 +112,7 @@
 
 (defun run-one (rec words n setup)
   (let ((c (aref *threads* 0)))
+    (hw-flush-counts)
     (cpu-reset)
     (setq rec::*rec-enabled* rec *ticks* 0 *slice-i* 0 *insns* 0)
     (place (list +b-self+) #x380)
@@ -153,7 +155,8 @@
     (dolist (hdice '(1 0))
       (both (format nil "the hypervisor's at 3, HDICE ~D, problem state, EE clear" hdice) words 600
             (lambda (c) (set-hdec c 3)
-              (setf (ppu-msr c) (logior +hv+ #x4000) (aref (ppu-spr c) isa.ppc::+spr-lpcr+) hdice)) :pc :hsrr0 :r3 :interrupts)))
+              (setf (ppu-msr c) (logior +hv+ #x4000) (aref (ppu-spr c) isa.ppc::+spr-lpcr+) hdice))
+            :pc :hsrr0 :r3 :interrupts)))
   ;; an interrupt that waits, EE set and cleared again by mtmsrd with L = 1 in one straight run
   (both "a waiting decrementer, mtmsrd sets EE and clears it 3 on"
         (append (nops 4) (list #x7C810164) (nops 2) (list #x7CA10164) (nops 4) (list +b-self+)) 60
@@ -214,7 +217,8 @@
   ;; the key an exit compares holds the address space in its bits 40 to 59: a cell that loses them links nothing, and
   ;; only the speed shows it
   (let ((filled (count-if-not #'zerop rec::*ref-link-entry* :end rec::*rec-cells*)))
-    (out "links filled, and followed" (if (> filled 5) "yes" filled) (if (> *links-followed* 100) "yes" *links-followed*))))
+    (out "links filled, and followed" (if (> filled 5) "yes" filled)
+         (if (> *links-followed* 100) "yes" *links-followed*))))
 
 ;;; ---- translated code: what a link may take for the same address
 
@@ -308,6 +312,62 @@
              before (again)))))
   (setq *smp-on* 0))
 
+(defun flush-cases ()
+  "a flush by the other thread: this one's run ends at its next link, nothing looked up before is entered after it, and
+   the thread that flushed waits for no more than that"
+  (setq *smp-on* 1)
+  (let ((ring (append (nops 4) (list (b-to #x4010 #x4040)) (nops 11) (nops 7) (list (b-to #x405C #x4000))))
+        (run 0) (after 0))
+    (setq *links-followed* 0
+          *on-link* (lambda (c)
+                      (declare (ignore c))
+                      (cond ((and (= run 0) (> *links-followed* 20)) (setq run *runs*) (hw-kick 0))
+                            ((= run *runs*) (setq after (+ after 1))))))
+    (both "a ring whose run the other thread ends" ring 900 (lambda (c) (declare (ignore c))) :pc :r3 :insns)
+    (setq *on-link* nil)
+    (out "links that run followed after it" after))
+  ;; the page of the code moves, with tlbie, after its block was looked up and before it is entered
+  (let ((c (aref *threads* 0)) (k #xC000000000001000) (look (symbol-function 'rec::rec-hw-lookup)) (armed nil))
+    (virtual-run 1 (lambda (c) c))
+    (place (list #x38C60001 +b-self+) #x10000)
+    (place (list #x38E70001 +b-self+) #x30000)
+    (setf (symbol-function 'rec::rec-hw-lookup)
+          (lambda (&rest a)
+            (let ((slot (apply look a)))
+              (when armed
+                (setq armed nil)
+                (loop for p from #x40000 below #x80000 by 16
+                      do (when (= (logand (phys-read (+ p 8) 8) #xFFFFF000) #x10000)
+                           (phys-write (+ p 8) 8 #x30192)))
+                (ppu-tlb-invalidated (aref *threads* 1)))
+              slot)))
+    (setf (ppu-pc c) k)
+    (thread-run 0 4)
+    (setf (ppu-pc c) k armed t (aref (ppu-gpr c) 6) 0 (aref (ppu-gpr c) 7) 0)
+    (thread-run 0 4)
+    (setf (symbol-function 'rec::rec-hw-lookup) look)
+    (out "a page moved between a block's lookup and its run: additions of the old page, of the new (expect 0 1)"
+         (aref (ppu-gpr c) 6) (aref (ppu-gpr c) 7)))
+  ;; the wait: thread 1 is inside, and comes out at the third look
+  (let ((pause (symbol-function 'hw-pause)) (looks 0) (w (aref *hw-flush-waits* 0)))
+    (setf (symbol-function 'hw-pause)
+          (lambda (n) (declare (ignore n)) (setq looks (+ looks 1)) (when (= looks 3) (hw-run-move 1))))
+    (hw-run-move 1)
+    (setf (ppu-link-ctx (aref *threads* 1)) 0)
+    (hw-flush-wait 0)
+    (out "a flush while the other thread is inside: looks, its links end (1), counted" looks
+         (if (= (ppu-link-ctx (aref *threads* 1)) +link-ctx-none+) 1 0) (- (aref *hw-flush-waits* 0) w))
+    (hw-flush-wait 0)
+    (out "and while it is outside: looks more, counted more" (- looks 3) (- (aref *hw-flush-waits* 0) w 1))
+    (setf (symbol-function 'hw-pause) pause))
+  ;; who has to wait: tlbie, and not slbie, which is the thread's own
+  (dolist (x '((#x7C001A64 "tlbie") (#x7C001B64 "slbie")))
+    (let ((n (+ (aref *hw-flushes* 0) (aref *hw-flushes* 1))))
+      (run-one 0 (list (first x) +b-self+) 4 (lambda (c) (declare (ignore c))))
+      (out (format nil "~A: flushes of both threads" (second x))
+           (- (+ (aref *hw-flushes* 0) (aref *hw-flushes* 1)) n))))
+  (setq *smp-on* 0))
+
 (mem-reset)
 (timer-cases)
 (edge-cases)
@@ -315,3 +375,4 @@
 (virtual-cases)
 (code-cases)
 (smp-code-cases)
+(flush-cases)

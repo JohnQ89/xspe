@@ -50,6 +50,66 @@
     (mem-cas 32 (+ *hw-fence-at* (if (= (host-sched-self) 1) 64 0)) 0 0 :le))
   nil)
 
+;;; A flush of both threads' translations, and the accesses of the other thread that are under way. After tlbie, tlbsync
+;;; and ptesync no access of any thread by a translation that went is still to come ([PPCISA] Book III, tlbsync). A
+;;; thread is among its accesses in a run of blocks and in an interpreted instruction, its count (HW-RUN-MOVE) odd. The
+;;; thread that flushed, between two of its own, waits until the other's count moved, if it was odd (HW-FLUSH-WAIT). It
+;;; ends the other's run at the next link: a linked exit compares its pc with a context of the thread's state, which no
+;;; cell holds after HW-KICK. A thread that waits for the lock in an instruction gets it, as the one that waits here
+;;; holds none; one that sleeps, or waits here too, has an even count.
+(defconstant +link-ctx-none+ (ash #xFFFFF 40))  ; a context the recompiler gives no address space
+
+(declaim (type u8 *hw-flush-due*) (type (simple-array u64 (2)) *hw-flushes* *hw-flush-waits*)
+         (notinline hw-pause))
+(define-tls *hw-flush-due*)
+(defparameter *hw-flush-due* 0 "1: this thread flushed both threads' translations and has not waited for the other yet")
+(defparameter *hw-flushes* (make-array 2 :element-type 'u64 :initial-element 0) "such flushes, by thread")
+(defparameter *hw-flush-waits* (make-array 2 :element-type 'u64 :initial-element 0) "those that found the other inside")
+
+(defun hw-run-word (k)
+  "where thread K's count is: beside its barrier's word, a line of its own"
+  (declare (type u32 k))
+  (wrap 32 (+ *hw-fence-at* (* 64 k) 8)))
+
+(defun hw-run-move (k)
+  "thread K goes in among its accesses, or out: its count moves by one, which is a full barrier too"
+  (declare (type u32 k))
+  (when (/= *smp-on* 0)
+    (let* ((a (hw-run-word k)) (n (mem-read 32 a :le)))
+      (declare (type u32 a n))
+      (mem-cas 32 a n (wrap 32 (+ n 1)) :le)))
+  nil)
+
+(defun hw-kick (k)
+  "thread K's run of linked blocks ends at its next link"
+  (declare (type u32 k))
+  (setf (ppu-link-ctx (aref *threads* k)) +link-ctx-none+)
+  nil)
+
+(defun hw-pause (tries)
+  "between two looks at the other thread's count: at first nothing, then a sleep (the host may have suspended it)"
+  (declare (type u32 tries))
+  (when (> tries 2000) (host-wait-run 20000 wait-way-sleep 1))
+  nil)
+
+(defun hw-flush-wait (k)
+  "thread K flushed both threads' translations: on return the other has no access by an old one under way"
+  (declare (type u32 k))
+  (setq *hw-flush-due* 0)
+  (setf (aref *hw-flushes* k) (+ (aref *hw-flushes* k) 1))
+  (when (/= *smp-on* 0)
+    (hw-fence)
+    (let* ((other (- 1 k)) (a (hw-run-word other)) (n (mem-read 32 a :le)) (tries 0))
+      (declare (type u32 other a n tries))
+      (when (logbitp 0 n)
+        (setf (aref *hw-flush-waits* k) (+ (aref *hw-flush-waits* k) 1))
+        (hw-kick other)
+        (loop
+          (when (= (mem-cas 32 a n n :le) 0) (return))
+          (hw-pause tries)
+          (when (< tries #xFFFFFFFF) (setq tries (+ tries 1)))))))
+  nil)
+
 (defmacro with-hw-lock (&body body)
   "run BODY under the shared hardware lock when SMP is active (re-entrant safe via TLS flag)"
   `(if (and (/= *smp-on* 0) (= *hw-lock-held* 0))

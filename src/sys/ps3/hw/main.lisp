@@ -41,7 +41,8 @@
   :except (sys.ps3.hw::*pc-now* sys.ps3.hw::*hw-lock-held* sys.ps3.hw::*now* sys.ps3.hw::*slice-i*
            sys.ps3.hw::*hw-mmio-written* sys.ps3.hw::*hw-rec-page-pa*
            sys.ps3.hw::*smp-on* sys.ps3.hw::*smp-started* sys.ps3.hw::*smp-done* sys.ps3.hw::*smp-stop-req*
-           sys.ps3.hw::*smp-parked* sys.ps3.hw::*smp-epoch* sys.ps3.hw::*smp-slice-n* sys.ps3.hw::*smp-rc*))
+           sys.ps3.hw::*smp-parked* sys.ps3.hw::*smp-epoch* sys.ps3.hw::*smp-slice-n* sys.ps3.hw::*smp-rc*
+           sys.ps3.hw::*hw-flush-due* sys.ps3.hw::*hw-fence-at*))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 

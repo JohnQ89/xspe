@@ -35,4 +35,11 @@ by the other thread: r3: 3
 by the USB controller's DMA, 32 bits: r3: 4
 8 bits: r3: 5
 a store that passed a block being made: r3 before the other thread's icbi (either), after it (expect 7): 1 7
+a ring whose run the other thread ends: pc 400C r3 2FA insns 384
+links that run followed after it: 0
+a page moved between a block's lookup and its run: additions of the old page, of the new (expect 0 1): 0 1
+a flush while the other thread is inside: looks, its links end (1), counted: 3 1 1
+and while it is outside: looks more, counted more: 0 0
+tlbie: flushes of both threads: 1
+slbie: flushes of both threads: 0
 [exit 0]

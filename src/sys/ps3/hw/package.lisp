@@ -30,6 +30,7 @@
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     #:hw-cpu-block #:hw-cpu-block-say #:*slice-i* #:*now*
     #:hw-smp-wanted-p #:hw-smp-stop-world #:hw-smp-resume-world #:hw-smp-check-stop #:hw-rec-sync-dirty
+    #:hw-run-move #:*smp-stop-req* #:*hw-flushes* #:*hw-flush-waits*
     ;; boot.lisp
     #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash #:load-otheros
     ;; spp.lisp

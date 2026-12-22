@@ -3,8 +3,8 @@
 ;;;;
 ;;;; Lowered to C the blocks are the host's own code. Each of the 45 integer loads and stores with an inline access runs
 ;;;; on random registers and displacements, in 64-bit and 32-bit mode with MSR[DR] set and in real mode, at addresses
-;;;; that end a page or a line of code, on pages that are writable, not contiguous, read-only, not yet changed (C clear),
-;;;; not mapped, and a block's own: through THREAD-RUN with the recompiler off, then on with an empty TLB, then on with
+;;;; that end a page or a line of code, on pages that are writable, not contiguous, read-only, not yet changed (C
+;;;; clear), not mapped, and a block's own: through THREAD-RUN with the recompiler off, then on with an empty TLB, then on with
 ;;;; the entries that run left. The three must leave the same registers, interrupt state and memory. With no plans
 ;;;; (hwrecplans.lisp) every other instruction is interpreted.
 

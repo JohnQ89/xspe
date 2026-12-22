@@ -602,6 +602,7 @@
 (defun lv1-tlb-flush-all ()
   (dotimes (k +threads+)
     (isa.ppc::ppc64-tlb-flush (aref *threads* k)))
+  (setq *hw-flush-due* 1)
   nil)
 
 (defun lv1-tlb-flush-pte (old-v)
@@ -618,6 +619,7 @@
         (lv1-tlb-flush-all)
         (dotimes (k +threads+)
           (isa.ppc::ppc64-tlb-flush-user (aref *threads* k)))))
+  (setq *hw-flush-due* 1)
   nil)
 
 (defun htab-set-sdr1 (on)

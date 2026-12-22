@@ -320,7 +320,9 @@
                    (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c))
                    (when (or (= n isa.ppc::+spr-rmor+) (= n isa.ppc::+spr-hrmor+))
                      (setf (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
-                           (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1))))))))))
+                           (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1)))))))))
+    (when (or (= n isa.ppc::+spr-lpcr+) (= n isa.ppc::+spr-sdr1+) (= n isa.ppc::+spr-rmor+) (= n isa.ppc::+spr-hrmor+))
+      (setq *hw-flush-due* 1)))
   nil)
 
 ;; the TLB is one for both threads (isa.ppc's ppu-tlb-invalidated)
@@ -328,6 +330,7 @@
   (declare (type ppu cpu) (ignore cpu))
   (with-hw-lock
     (dotimes (k +threads+) (isa.ppc::ppc64-tlb-flush (aref *threads* k))))
+  (setq *hw-flush-due* 1)
   nil)
 
 ;; TSRR: the other thread's SPR N (isa.ppc's ppu-other-spr)
@@ -509,6 +512,9 @@
         (host-sched-wait me-who 0)
         (setf (aref *smp-parked* me) 0))
       (setq *smp-stop-req* 1)
+      ;; at its next link, not at its slice's end
+      (hw-fence)
+      (hw-kick other)
       (setf (aref *smp-parked* me) 1)
       (host-sched-signal other-who)
       (loop
@@ -534,6 +540,14 @@
   (declare (type u64 due))
   (floor (+ (* due 16000) 398) 399))
 
+(defun hw-step (k c)
+  "one instruction of thread K by the interpreter"
+  (declare (type u32 k) (type ppu c))
+  (hw-run-move k)
+  (isa.ppc::ppu-step c)
+  (hw-run-move k)
+  nil)
+
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u32 k) (type u64 n))
@@ -543,6 +557,9 @@
     (declare (type u64 i dec-due-tb dec-tick hdec-due-tb hdec-tick) (type u32 t-intrs t-faults))
     (setq *now* k)
     (let ((rc (loop
+                ;; the last instruction flushed both threads' translations (tlbie, a hypercall): the next one runs when
+                ;; the other thread is done with the old ones
+                (when (/= *hw-flush-due* 0) (hw-flush-wait k))
                 (when (>= i n) (return +cpu-go+))
                 (setq *slice-i* i)
                 ;; refresh precomputed PPU-tick deadlines only when mtspr DEC/HDEC changed the timebase deadline
@@ -568,10 +585,10 @@
                   (unless (= t-intrs taken) (setq budget 1))
                   (setq *pc-now* (ppu-pc c))
                   (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
-                         (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
+                         (ran (build-case (:interp (progn (hw-step k c) 1))
                                           (t (let ((r (hw-cpu-block k c budget)))
                                                (declare (type u32 r))
-                                               (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
+                                               (if (> r 0) r (progn (hw-step k c) 1)))))))
                     (declare (type u32 ran))
                     ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
                     (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
