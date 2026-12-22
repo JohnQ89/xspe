@@ -42,5 +42,56 @@ mep-emit 16-bit advances by 2                    00000002
 mep-emit 32-bit advances by 4                    00000006
 mep-decode add3 roundtrip                        00000022
 mep-decode or3 roundtrip                         00000029
-44 checks, 0 wrong
+sadd encodes                                     F1210008
+sadd decodes                                     00000001
+saddu encodes                                    F1210009
+saddu decodes                                    00000001
+ssub encodes                                     F121000A
+ssub decodes                                     00000001
+ssubu encodes                                    F121000B
+ssubu decodes                                    00000001
+ave encodes                                      F1210002
+ave decodes                                      00000001
+min encodes                                      F1210004
+min decodes                                      00000001
+max encodes                                      F1210005
+max decodes                                      00000001
+minu encodes                                     F1210006
+minu decodes                                     00000001
+maxu encodes                                     F1210007
+maxu decodes                                     00000001
+madd encodes                                     F1213004
+madd decodes                                     00000001
+maddu encodes                                    F1213005
+maddu decodes                                    00000001
+maddr encodes                                    F1213006
+maddr decodes                                    00000001
+maddru encodes                                   F1213007
+maddru decodes                                   00000001
+clip encodes                                     F1011028
+clip decodes                                     00000001
+clipu encodes                                    F1011029
+clipu decodes                                    00000001
+dret encodes                                     70130000
+dret decodes                                     00000001
+dbreak encodes                                   70330000
+dbreak decodes                                   00000001
+cache encodes                                    73240000
+cache decodes                                    00000001
+sadd #x7FFFFFFF + 1 stays                        7FFFFFFF
+saddu #xFFFFFFFF + 1 stays                       FFFFFFFF
+ssub #x80000000 - 1 stays                        80000000
+ssubu 0 - 1 -> 0                                 00000000
+clip 100 to 5 bits -> 15                         0000000F
+clipu 100 to 5 bits -> 31                        0000001F
+madd -2*3 -> hi                                  FFFFFFFF
+madd -2*3 -> lo                                  FFFFFFFA
+maddu + #xFFFFFFFE*3 -> hi                       00000002
+maddu + #xFFFFFFFE*3 -> lo                       FFFFFFF4
+maddr + -2*3 -> hi                               00000002
+maddr + -2*3 -> r8                               FFFFFFEE
+maddru + 3*1 -> r9                               FFFFFFF1
+cache: no exception                              00000000
+dret to depc, dbreak there                       00000006
+95 checks, 0 wrong
 [exit 0]

@@ -88,6 +88,7 @@
   * [Axis CRIS (src/isa/cris, tools/isagen/cris.lisp)](#axis-cris-srcisacris-toolsisagencrislisp)
   * [Zilog eZ80 (src/isa/ez80, tools/isagen/ez80.lisp)](#zilog-ez80-srcisaez80-toolsisagenez80lisp)
   * [Analog Devices Blackfin (src/isa/bfin, tools/isagen/bfin.lisp)](#analog-devices-blackfin-srcisabfin-toolsisagenbfinlisp)
+  * [Toshiba MeP (src/isa/mep)](#toshiba-mep-srcisamep)
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
@@ -6132,6 +6133,12 @@ documents, read for facts.
 - **[BINUTILS]** (above) gives `include/opcode/bfin.h` and
   `opcodes/bfin-dis.c` (GPL-3.0-or-later): `tools/isagen/bfin.lisp`
   generates `src/isa/bfin/gen/opcodes.lisp` from those tables.
+
+### Toshiba MeP (src/isa/mep)
+
+- **[BINUTILS-MEP]** GNU binutils 2.47 (tag `binutils-2_47`), `cpu/mep-core.cpu` (GPL-3.0-or-later; contributed by Red
+  Hat), SHA-256 `5beb94e267d3b438ebf127a85b08d4122d4c4756cc843cdab2865d2fccfbed1c`: the fixed bits of all 126
+  instructions of `src/isa/mep`, and what `dret` and `dbreak` do to DBG. Facts only, nothing ported.
 
 ### Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)
 

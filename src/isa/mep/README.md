@@ -22,6 +22,10 @@ Every MeP instruction starts with a 16-bit little-endian halfword `hw`:
 * `maj = hw[15:12]` in `0xC..0xF`: 32-bit (4-byte) instruction followed by a
   second 16-bit little-endian halfword `ext`, decoded as `(hw << 16) | ext`.
 
+The fixed bits of all 126 instructions equal those of [BINUTILS-MEP]. Two
+effects of its debug instructions are not modelled: `dret` clears `$dbg`'s
+bit 15 (DM), and `dbreak` sets its bit 0 (DPB).
+
 ## Instruction coverage
 
 * **ALU & shifts (`alu.lisp`)**: `mov`, `mov_i8`, `mov_i16`, `movu_i16`, `movh`,
@@ -30,18 +34,18 @@ Every MeP instruction starts with a 16-bit little-endian halfword `hw`:
   `sll_i5`, `srl_i5`, `sra_i5`, `sll3_i5`, `sl1ad3`, `sl2ad3`, `slt3_r`,
   `sltu3_r`, `slt3_i5`, `sltu3_i5`, `slt3_i16`, `sltu3_i16`, `extb`, `exth`,
   `extub`, `extuh`, `ssarb`, `mul`, `mulu`, `mulr`, `mulru`, `div`, `divu`,
-  plus DSP/saturating/min/max/ave/madd/clip ops (marked `UNVERIFIED` pending
-  hardware verification).
+  plus the optional saturating, minimum and maximum, average,
+  multiply-accumulate and clip instructions.
 * **Memory & bit-memory (`mem.lisp`)**: `lb`, `lbu`, `lh`, `lhu`, `lw`, `sb`,
   `sh`, `sw` (register indirect `(rm)`, SP-relative, TP-relative, 16-bit
   displacement `disp16(rm)`, and 24-bit absolute), plus `bsetm`, `bclrm`,
   `bnotm`, `btstm`, `tas`.
 * **Control flow (`flow.lisp`)**: `bra`, `beqz`, `bnez`, `beqi`, `bnei`, `beq`,
   `bne`, `blti`, `bgei`, `bsr`, `bsr_24`, `jmp_r`, `jmp_24`, `jsr`, `ret`,
-  `reti`, `dret` (`UNVERIFIED`), `repeat`, `erepeat`.
+  `reti`, `dret`, `repeat`, `erepeat`.
 * **Control & system (`ctrl.lisp`)**: `ldc`, `stc`, `ldcb`, `stcb`, `di`, `ei`,
-  `swi`, `halt`, `brk` (`break`), `dbreak` (`UNVERIFIED`), `sleep`, `syncm`,
-  `cache` (`UNVERIFIED`).
+  `swi`, `halt`, `brk` (`break`), `dbreak`, `sleep`, `syncm`,
+  `cache`.
 
 ## Host role
 

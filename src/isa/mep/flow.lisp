@@ -28,9 +28,9 @@
   (:doc "Return from interrupt/exception: npc = epc & ~1")
   (branch-to (logand (aref (mep-cr cpu) +cr-epc+) #xFFFFFFFE)))
 
-(defmep dret 2 "0111 0000 0101 0010"
+(defmep dret 2 "0111 0000 0001 0011"
   (:asm "dret")
-  (:doc "Return from debug exception: npc = depc & ~1 (UNVERIFIED encoding)")
+  (:doc "Return from debug exception: npc = depc & ~1")
   (branch-to (logand (aref (mep-cr cpu) +cr-depc+) #xFFFFFFFE)))
 
 ;;; ---- Major A: 16-bit zero-test conditional branches ----

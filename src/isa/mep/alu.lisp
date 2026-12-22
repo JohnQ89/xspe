@@ -274,17 +274,17 @@
   (let ((d (- (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))))
     (set-reg gpr rn (wrap 32 (if (< d 0) (- d) d)))))
 
-(defmep sadd 4 "1111 rn:4 rm:4 0001 0000000000000000"
+(defmep sadd 4 "1111 rn:4 rm:4 0001 0000000000001000"
   (:asm "sadd" rn rm)
-  (:doc "Signed saturating add (UNVERIFIED encoding)")
+  (:doc "Signed saturating add")
   (let ((s (+ (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))))
     (set-reg gpr rn (wrap 32 (cond ((> s #x7FFFFFFF) #x7FFFFFFF)
                                    ((< s #x-80000000) #x-80000000)
                                    (t s))))))
 
-(defmep ssub 4 "1111 rn:4 rm:4 0001 0000000000000001"
+(defmep ssub 4 "1111 rn:4 rm:4 0001 0000000000001010"
   (:asm "ssub" rn rm)
-  (:doc "Signed saturating subtract (UNVERIFIED encoding)")
+  (:doc "Signed saturating subtract")
   (let ((s (- (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))))
     (set-reg gpr rn (wrap 32 (cond ((> s #x7FFFFFFF) #x7FFFFFFF)
                                    ((< s #x-80000000) #x-80000000)
@@ -292,64 +292,64 @@
 
 (defmep ave 4 "1111 rn:4 rm:4 0001 0000000000000010"
   (:asm "ave" rn rm)
-  (:doc "Signed average: rn = (sext32(rn) + sext32(rm) + 1) >> 1 (UNVERIFIED encoding)")
+  (:doc "Signed average: rn = (sext32(rn) + sext32(rm) + 1) >> 1")
   (set-reg gpr rn (wrap 32 (ash (+ (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)) 1) -1))))
 
 (defmep min 4 "1111 rn:4 rm:4 0001 0000000000000100"
   (:asm "min" rn rm)
-  (:doc "Signed minimum: rn = min(rn, rm) (UNVERIFIED encoding)")
+  (:doc "Signed minimum: rn = min(rn, rm)")
   (set-reg gpr rn (if (< (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))
                       (reg gpr rn) (reg gpr rm))))
 
 (defmep max 4 "1111 rn:4 rm:4 0001 0000000000000101"
   (:asm "max" rn rm)
-  (:doc "Signed maximum: rn = max(rn, rm) (UNVERIFIED encoding)")
+  (:doc "Signed maximum: rn = max(rn, rm)")
   (set-reg gpr rn (if (> (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))
                       (reg gpr rn) (reg gpr rm))))
 
 (defmep minu 4 "1111 rn:4 rm:4 0001 0000000000000110"
   (:asm "minu" rn rm)
-  (:doc "Unsigned minimum: rn = minu(rn, rm) (UNVERIFIED encoding)")
+  (:doc "Unsigned minimum: rn = minu(rn, rm)")
   (set-reg gpr rn (if (< (reg gpr rn) (reg gpr rm)) (reg gpr rn) (reg gpr rm))))
 
 (defmep maxu 4 "1111 rn:4 rm:4 0001 0000000000000111"
   (:asm "maxu" rn rm)
-  (:doc "Unsigned maximum: rn = maxu(rn, rm) (UNVERIFIED encoding)")
+  (:doc "Unsigned maximum: rn = maxu(rn, rm)")
   (set-reg gpr rn (if (> (reg gpr rn) (reg gpr rm)) (reg gpr rn) (reg gpr rm))))
 
-(defmep saddu 4 "1111 rn:4 rm:4 0001 0000000000001000"
+(defmep saddu 4 "1111 rn:4 rm:4 0001 0000000000001001"
   (:asm "saddu" rn rm)
-  (:doc "Unsigned saturating add (UNVERIFIED encoding)")
+  (:doc "Unsigned saturating add")
   (let ((s (+ (reg gpr rn) (reg gpr rm))))
     (set-reg gpr rn (if (> s #xFFFFFFFF) #xFFFFFFFF s))))
 
-(defmep ssubu 4 "1111 rn:4 rm:4 0001 0000000000001001"
+(defmep ssubu 4 "1111 rn:4 rm:4 0001 0000000000001011"
   (:asm "ssubu" rn rm)
-  (:doc "Unsigned saturating subtract (UNVERIFIED encoding)")
+  (:doc "Unsigned saturating subtract")
   (let ((a (reg gpr rn)) (b (reg gpr rm)))
     (set-reg gpr rn (if (< a b) 0 (- a b)))))
 
-(defmep madd 4 "1111 rn:4 rm:4 0001 0000000000010000"
+(defmep madd 4 "1111 rn:4 rm:4 0001 0011000000000100"
   (:asm "madd" rn rm)
-  (:doc "Signed multiply-accumulate into hi:lo (UNVERIFIED encoding)")
+  (:doc "Signed multiply-accumulate into hi:lo")
   (let* ((acc (logior (ash (sext 32 (aref (mep-cr cpu) +cr-hi+)) 32)
                       (aref (mep-cr cpu) +cr-lo+)))
          (res (+ acc (* (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm))))))
     (setf (aref (mep-cr cpu) +cr-lo+) (wrap 32 res)
           (aref (mep-cr cpu) +cr-hi+) (wrap 32 (ash res -32)))))
 
-(defmep maddu 4 "1111 rn:4 rm:4 0001 0000000000010001"
+(defmep maddu 4 "1111 rn:4 rm:4 0001 0011000000000101"
   (:asm "maddu" rn rm)
-  (:doc "Unsigned multiply-accumulate into hi:lo (UNVERIFIED encoding)")
+  (:doc "Unsigned multiply-accumulate into hi:lo")
   (let* ((acc (logior (ash (aref (mep-cr cpu) +cr-hi+) 32)
                       (aref (mep-cr cpu) +cr-lo+)))
          (res (+ acc (* (reg gpr rn) (reg gpr rm)))))
     (setf (aref (mep-cr cpu) +cr-lo+) (wrap 32 res)
           (aref (mep-cr cpu) +cr-hi+) (wrap 32 (ash res -32)))))
 
-(defmep maddr 4 "1111 rn:4 rm:4 0001 0000000000010010"
+(defmep maddr 4 "1111 rn:4 rm:4 0001 0011000000000110"
   (:asm "maddr" rn rm)
-  (:doc "Signed multiply-accumulate into hi:lo and rn (UNVERIFIED encoding)")
+  (:doc "Signed multiply-accumulate into hi:lo and rn")
   (let* ((acc (logior (ash (sext 32 (aref (mep-cr cpu) +cr-hi+)) 32)
                       (aref (mep-cr cpu) +cr-lo+)))
          (res (+ acc (* (sext 32 (reg gpr rn)) (sext 32 (reg gpr rm)))))
@@ -358,9 +358,9 @@
           (aref (mep-cr cpu) +cr-hi+) (wrap 32 (ash res -32)))
     (set-reg gpr rn lo)))
 
-(defmep maddru 4 "1111 rn:4 rm:4 0001 0000000000010011"
+(defmep maddru 4 "1111 rn:4 rm:4 0001 0011000000000111"
   (:asm "maddru" rn rm)
-  (:doc "Unsigned multiply-accumulate into hi:lo and rn (UNVERIFIED encoding)")
+  (:doc "Unsigned multiply-accumulate into hi:lo and rn")
   (let* ((acc (logior (ash (aref (mep-cr cpu) +cr-hi+) 32)
                       (aref (mep-cr cpu) +cr-lo+)))
          (res (+ acc (* (reg gpr rn) (reg gpr rm))))
@@ -369,17 +369,17 @@
           (aref (mep-cr cpu) +cr-hi+) (wrap 32 (ash res -32)))
     (set-reg gpr rn lo)))
 
-(defmep clip 4 "1111 rn:4 0000 0001 00010000000 imm5:5"
+(defmep clip 4 "1111 rn:4 0000 0001 00010000 imm5:5 000"
   (:asm "clip" rn imm5)
-  (:doc "Signed clip rn to [-2^(imm5-1), 2^(imm5-1)-1] (UNVERIFIED encoding)")
+  (:doc "Signed clip rn to [-2^(imm5-1), 2^(imm5-1)-1]")
   (let* ((v (sext 32 (reg gpr rn)))
          (hi (if (= imm5 0) 0 (- (ash 1 (- imm5 1)) 1)))
          (lo (if (= imm5 0) 0 (- (ash 1 (- imm5 1))))))
     (set-reg gpr rn (wrap 32 (cond ((> v hi) hi) ((< v lo) lo) (t v))))))
 
-(defmep clipu 4 "1111 rn:4 0000 0001 00010000001 imm5:5"
+(defmep clipu 4 "1111 rn:4 0000 0001 00010000 imm5:5 001"
   (:asm "clipu" rn imm5)
-  (:doc "Unsigned clip signed rn to [0, 2^imm5 - 1] (UNVERIFIED encoding)")
+  (:doc "Unsigned clip signed rn to [0, 2^imm5 - 1]")
   (let* ((v (sext 32 (reg gpr rn)))
          (hi (- (ash 1 imm5) 1)))
     (set-reg gpr rn (wrap 32 (cond ((< v 0) 0) ((> v hi) hi) (t v))))))

@@ -33,9 +33,9 @@
   (:doc "Software breakpoint")
   (raise :break))
 
-(defmep dbreak 2 "0111 0000 0100 0010"
+(defmep dbreak 2 "0111 0000 0011 0011"
   (:asm "dbreak")
-  (:doc "Debug breakpoint (UNVERIFIED encoding)")
+  (:doc "Debug breakpoint")
   (raise :dbreak))
 
 (defmep sleep 2 "0111 0000 0110 0010"
@@ -61,9 +61,9 @@
   (:doc "Load control register (crhi<<4)|crlo into GPR rn")
   (set-reg gpr rn (mep-read-cr cpu (logior (ash crhi 4) crlo))))
 
-(defmep cache 2 "0111 imm4:4 rm:4 0111"
+(defmep cache 2 "0111 imm4:4 rm:4 0100"
   (:asm "cache" imm4 rm)
-  (:doc "Cache maintenance operation (architectural no-op in interpreter; UNVERIFIED encoding)")
+  (:doc "Cache maintenance operation (architectural no-op in interpreter)")
   (progn imm4 rm nil))
 
 ;;; ---- Major F: 32-bit control bus load and store ----

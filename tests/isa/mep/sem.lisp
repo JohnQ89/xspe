@@ -160,4 +160,68 @@
   (want "mep-decode add3 roundtrip"      (mep-decode w16) (insn-index (find-insn 'mep 'add3)))
   (want "mep-decode or3 roundtrip"       (mep-decode w32) (insn-index (find-insn 'mep 'or3))))
 
+;;; 7. The optional instructions' words, each written out from binutils' cpu/mep-core.cpu ([BINUTILS-MEP]):
+;;; the encoder makes it, and the decoder reads it as that instruction
+(defun want-word (name got word)
+  (want (format nil "~(~A~) encodes" name) got word)
+  (want (format nil "~(~A~) decodes" name) (if (= (mep-decode word) (insn-index (find-insn 'mep name))) 1 0) 1))
+(want-word 'sadd   (mep-enc/sadd 1 2)   #xF1210008)
+(want-word 'saddu  (mep-enc/saddu 1 2)  #xF1210009)
+(want-word 'ssub   (mep-enc/ssub 1 2)   #xF121000A)
+(want-word 'ssubu  (mep-enc/ssubu 1 2)  #xF121000B)
+(want-word 'ave    (mep-enc/ave 1 2)    #xF1210002)
+(want-word 'min    (mep-enc/min 1 2)    #xF1210004)
+(want-word 'max    (mep-enc/max 1 2)    #xF1210005)
+(want-word 'minu   (mep-enc/minu 1 2)   #xF1210006)
+(want-word 'maxu   (mep-enc/maxu 1 2)   #xF1210007)
+(want-word 'madd   (mep-enc/madd 1 2)   #xF1213004)
+(want-word 'maddu  (mep-enc/maddu 1 2)  #xF1213005)
+(want-word 'maddr  (mep-enc/maddr 1 2)  #xF1213006)
+(want-word 'maddru (mep-enc/maddru 1 2) #xF1213007)
+(want-word 'clip   (mep-enc/clip 1 5)   #xF1011028)
+(want-word 'clipu  (mep-enc/clipu 1 5)  #xF1011029)
+(want-word 'dret   (mep-enc/dret)       #x70130000)
+(want-word 'dbreak (mep-enc/dbreak)     #x70330000)
+(want-word 'cache  (mep-enc/cache 3 2)  #x73240000)
+
+;;; 8. The same words run as a program's halfwords, each with operands that tell it from the others
+(let ((cpu (setup '((.half #xF121 #x0008)          ; sadd   r1, r2
+                    (.half #xF321 #x0009)          ; saddu  r3, r2
+                    (.half #xF421 #x000A)          ; ssub   r4, r2
+                    (.half #xF521 #x000B)          ; ssubu  r5, r2
+                    (.half #xF601 #x1028)          ; clip   r6, 5
+                    (.half #xF701 #x1029)          ; clipu  r7, 5
+                    (.half #xF891 #x3004)          ; madd   r8, r9
+                    (.half #xF891 #x3005)          ; maddu  r8, r9
+                    (.half #xF891 #x3006)          ; maddr  r8, r9
+                    (.half #xF921 #x3007)          ; maddru r9, r2
+                    (.half #x7324)                 ; cache  3, (r2)
+                    (.half #x7013)                 ; dret
+                    (.half #x7033)))))             ; dbreak
+  (loop for (r v) in '((1 #x7FFFFFFF) (2 1) (3 #xFFFFFFFF) (4 #x80000000) (5 0) (6 100) (7 100) (8 #xFFFFFFFE) (9 3))
+        do (setf (aref (mep-r cpu) r) v))
+  (steps cpu 6)
+  (want "sadd #x7FFFFFFF + 1 stays"        (aref (mep-r cpu) 1) #x7FFFFFFF)
+  (want "saddu #xFFFFFFFF + 1 stays"       (aref (mep-r cpu) 3) #xFFFFFFFF)
+  (want "ssub #x80000000 - 1 stays"        (aref (mep-r cpu) 4) #x80000000)
+  (want "ssubu 0 - 1 -> 0"                 (aref (mep-r cpu) 5) 0)
+  (want "clip 100 to 5 bits -> 15"         (aref (mep-r cpu) 6) 15)
+  (want "clipu 100 to 5 bits -> 31"        (aref (mep-r cpu) 7) 31)
+  (steps cpu 1)
+  (want "madd -2*3 -> hi"                  (aref (mep-cr cpu) +cr-hi+) #xFFFFFFFF)
+  (want "madd -2*3 -> lo"                  (aref (mep-cr cpu) +cr-lo+) #xFFFFFFFA)
+  (steps cpu 1)
+  (want "maddu + #xFFFFFFFE*3 -> hi"       (aref (mep-cr cpu) +cr-hi+) 2)
+  (want "maddu + #xFFFFFFFE*3 -> lo"       (aref (mep-cr cpu) +cr-lo+) #xFFFFFFF4)
+  (steps cpu 1)
+  (want "maddr + -2*3 -> hi"               (aref (mep-cr cpu) +cr-hi+) 2)
+  (want "maddr + -2*3 -> r8"               (aref (mep-r cpu) 8) #xFFFFFFEE)
+  (steps cpu 1)
+  (want "maddru + 3*1 -> r9"               (aref (mep-r cpu) 9) #xFFFFFFF1)
+  (setf (aref (mep-cr cpu) +cr-depc+) (wrap 32 (+ (mep-npc cpu) 4)))
+  (steps cpu 1)
+  (want "cache: no exception"              (mep-exc cpu) +exc-none+)
+  (steps cpu 2)
+  (want "dret to depc, dbreak there"       (mep-exc cpu) +exc-dbreak+))
+
 (summary)
