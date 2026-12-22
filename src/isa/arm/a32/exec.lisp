@@ -105,9 +105,11 @@
      (with-isa (,(a32-isa 'a32 m))
        (feature-case
          (:privileged
-          (unless (and (= (arm-halted cpu) 1) (= (logior (arm-irq-line cpu) (arm-fiq-line cpu)) 0))
-            (setf (arm-halted cpu) 0)
-            (when (= (arm-take-interrupt cpu) 0) (arm-step-insn ,m))))
+          ;; both lines 0, as before nearly every instruction: no interrupt to look for, and a halted CPU stays so
+          (when (if (= (logior (arm-irq-line cpu) (arm-fiq-line cpu)) 0)
+                    (= (arm-halted cpu) 0)
+                    (progn (setf (arm-halted cpu) 0) (= (arm-take-interrupt cpu) 0)))
+            (arm-step-insn ,m)))
          (t (arm-step-insn ,m))))))
 
 ;; (arm-step-of model cpu): one step of CPU on MODEL, one of the build's AArch32 models
