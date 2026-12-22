@@ -68,4 +68,41 @@ ok refusals counted: 00000002
 ok the hooks' calls: 00000002
 ok after a reset, nothing: 00000000
 ok and nothing refused: 00000000
+fine-tlb
+ok fine tlb map small: 00000001
+ok fine tlb slot 256 empty before lookup: 00000000
+ok fine tlb miss populates: 02000123
+ok fine tlb slot 256 tag matches gen: 00000001
+ok fine tlb slot 256 deny mask: 0000000A
+ok fine tlb hit read: 02000456
+  fault at 100456 access 2 level 1 reason 2
+ok fine tlb warm write denied: 0000DEAD
+  fault at 100456 access 9 level 1 reason 2
+ok fine tlb warm user denied: 0000DEAD
+ok fine tlb span1 pa: 02000200
+ok fine tlb span1 len: 00000001
+ok fine tlb span64 pa: 02000300
+ok fine tlb span64 len: 00000040
+ok fine tlb span64 write denied: 00000000
+ok fine tlb span dyn edge8 len: 00000008
+ok fine tlb span dyn cross9 len: 00000009
+ok fine tlb map big: 00000001
+ok fine tlb big slot 522 empty: 00000000
+ok fine tlb big miss: 0300A100
+ok fine tlb big slot 522 live: 00000001
+ok fine tlb big slot 522 deny 0: 00000000
+ok fine tlb big hit: 0300A200
+ok fine tlb map small over big: 00000001
+ok fine tlb sibling slot 522 kept: 00000001
+ok fine tlb small over big translate: 05000010
+ok fine tlb protect cleared slot 256: 00000000
+ok fine tlb after protect write ok: 02000456
+ok fine tlb after protect deny 0: 00000000
+ok fine tlb unmap cleared slot 256: 00000000
+  fault at 100456 access 1 level 1 reason 1
+ok fine tlb after unmap fault: 0000DEAD
+ok fine tlb reset bumped gen: 00000001
+  fault at 20A100 access 1 level 0 reason 1
+ok fine tlb after reset fault: 0000DEAD
+ok fine tlb fault count: 00000004
 [exit 0]

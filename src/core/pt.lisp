@@ -70,10 +70,19 @@
 ;;;; permission checked, the :hw bits set, the FAULT hook called with
 ;;;; (va access level reason) when the walk fails. On an arena, a :next
 ;;;; field holds the table's place in the arena of its page size, at a
-;;;; multiple of the table's bytes. The sparse form is an index by the
-;;;; small page's number (a u32: a key of more bits is refused): a
-;;;; directory of u16 (0 none, else 1 + a chunk) over chunks of
-;;;; 2^leaf-bits u64 entries, from a fixed arena with a free list. An
+;;;; multiple of the table's bytes. Eligible fine arena tables (uniform
+;;;; small-page size >= 16 B, key <= 32 bits, no :perm-rule, no :hw
+;;;; writeback fields, and packed entry fitting in 64 bits) also carry a
+;;;; packed 1024-entry (clamped to 2^kb) single-word L1 software TLB
+;;;; caching generation, high VA tag, in-place physical small-page base,
+;;;; and the 4-bit effective deny mask (root OR leaf), with inline fast
+;;;; paths on PT-TRANSLATE, PT-READ, PT-WRITE and single-page PT-SPAN,
+;;;; falling back to the full walk on miss or denial so FAULT hooks see
+;;;; the exact level and reason, with selective per-slot invalidation and
+;;;; O(1) generation-tagged flushes on mutations. The sparse form is an
+;;;; index by the small page's number (a u32: a key of more bits is
+;;;; refused): a directory of u16 (0 none, else 1 + a chunk) over chunks
+;;;; of 2^leaf-bits u64 entries, from a fixed arena with a free list. An
 ;;;; entry: bit 0 present, the bits up to the small page's a run hint (how
 ;;;; many entries after it in its chunk are present and contiguous in the
 ;;;; target, saturating), the target page up to bit 55, and bits 56 to 63
@@ -83,7 +92,7 @@
 ;;;; contiguous regions and power-of-2 strides conflict-free, generation-
 ;;;; tagged O(1) full flushes, selective per-slot invalidation for small
 ;;;; range updates, and an inline fast path with out-of-line miss handling
-;;;; (also used by single-page PT-SPAN). Whenever the tag, target PFN,
+;;;; (also used inline by single-page PT-SPAN and warm-filled by SPAN). Whenever the tag, target PFN,
 ;;;; sparse-attrs and at least one generation bit fit in 64 bits (every
 ;;;; 32..44-bit format), each TLB slot is a single packed u64 word, so
 ;;;; concurrent readers and miss fills never observe torn tag/target pairs.
@@ -363,8 +372,9 @@
               (push `(if (= ,(pt-get g (car x)) ,(getf g :when 1)) ,m 0) terms)))))
       (if terms `(logior ,@terms) 0)))
 
-  (defun pt-walk-form (tb f va access ok fail &key (checks t))
-    "the fine walk of format F: OK (pa e page) and FAIL (level reason) give the forms of the results"
+  (defun pt-walk-form (tb f va access ok fail &key (checks t) tlb-fill)
+    "the fine walk of format F: OK (pa e page) and FAIL (level reason) give the forms of the results;
+     when TLB-FILL (pa-var deny-var) is given, computes the full 4-bit deny mask and calls TLB-FILL on hit"
     (let* ((blk (gensym "WALK")) (r (gensym "R")) (e (gensym "E")) (i0 (gensym "I")) (i1 (gensym "J"))
            (u (pt-utype f)) (pages (getf f :walk-order)) (leaf (pt-leaf f))
            (pres (pt-find leaf :present)) (tgt (pt-find leaf :target))
@@ -375,7 +385,9 @@
            (declare (type u32 ,i0) (type ,u ,r))
            ,@(loop for p in pages
                    collect
-                   (let* ((deny (if checks (pt-deny-form f p r e access) 0))
+                   (let* ((deny (if checks (pt-deny-form f p r e (if tlb-fill nil access)) 0))
+                          (dv (and tlb-fill (not (eql deny 0)) (gensym "DENY")))
+                          (pav (and tlb-fill (gensym "PA")))
                           (walk-hw (and checks (append (pt-find-all (pt-top f) :hw p))))
                           (leaf-hw (and checks (pt-find-all leaf :hw)))
                           (pa `(+ (ash ,(pt-get tgt e) ,(getf tgt :shift 0))
@@ -389,23 +401,37 @@
                                 (when rv
                                   `((when (or ,@(mapcar (lambda (g) `(/= ,(pt-get g (if (member g leaf) e r)) 0)) rv))
                                       (return-from ,blk ,(funcall fail 1 '+pt-reserved+))))))
-                            ,@(unless (eql deny 0)
-                                `((when ,(if (getf f :perm-rule)
-                                             `(,(getf f :perm-rule) ,access ,deny)
-                                             `(/= (logand ,access ,deny) 0))
-                                    (return-from ,blk ,(funcall fail 1 '+pt-denied+)))))
-                            ,@(when walk-hw
-                                (let ((m (reduce #'logior (mapcar #'pt-mask walk-hw) :initial-value 0)))
-                                  `((when (/= (logand ,r ,m) ,m)
-                                      ,(pt-store tb (pt-root-ref tb f i0) `(logior ,r ,m))))))
-                            ,@(when leaf-hw
-                                (let ((mw (reduce #'logior (mapcar #'pt-mask (remove-if-not (lambda (g) (eq (getf g :on) :walk)) leaf-hw)) :initial-value 0))
-                                      (mx (reduce #'logior (mapcar #'pt-mask (remove-if-not (lambda (g) (eq (getf g :on) :write)) leaf-hw)) :initial-value 0)))
-                                  `((let ((m (logior ,mw (if ,wr ,mx 0))))
-                                      (declare (type ,u m))
-                                      (when (/= (logand ,e m) m)
-                                        ,(pt-store tb (pt-leaf-ref tb f p r i1) `(logior ,e m)))))))
-                            (return-from ,blk ,(funcall ok pa e p)))))))
+                            ,@(if dv
+                                  `((let ((,dv ,deny))
+                                      (declare (type u8 ,dv))
+                                      (when (/= (logand ,access ,dv) 0)
+                                        (return-from ,blk ,(funcall fail 1 '+pt-denied+)))
+                                      (let ((,pav ,pa))
+                                        (declare (type u64 ,pav))
+                                        ,(funcall tlb-fill pav dv)
+                                        (return-from ,blk ,(funcall ok pav e p)))))
+                                  `(,@(unless (eql deny 0)
+                                        `((when ,(if (getf f :perm-rule)
+                                                     `(,(getf f :perm-rule) ,access ,deny)
+                                                     `(/= (logand ,access ,deny) 0))
+                                            (return-from ,blk ,(funcall fail 1 '+pt-denied+)))))
+                                    ,@(when walk-hw
+                                        (let ((m (reduce #'logior (mapcar #'pt-mask walk-hw) :initial-value 0)))
+                                          `((when (/= (logand ,r ,m) ,m)
+                                              ,(pt-store tb (pt-root-ref tb f i0) `(logior ,r ,m))))))
+                                    ,@(when leaf-hw
+                                        (let ((mw (reduce #'logior (mapcar #'pt-mask (remove-if-not (lambda (g) (eq (getf g :on) :walk)) leaf-hw)) :initial-value 0))
+                                              (mx (reduce #'logior (mapcar #'pt-mask (remove-if-not (lambda (g) (eq (getf g :on) :write)) leaf-hw)) :initial-value 0)))
+                                          `((let ((m (logior ,mw (if ,wr ,mx 0))))
+                                              (declare (type ,u m))
+                                              (when (/= (logand ,e m) m)
+                                                ,(pt-store tb (pt-leaf-ref tb f p r i1) `(logior ,e m)))))))
+                                    ,@(if tlb-fill
+                                          `((let ((,pav ,pa))
+                                              (declare (type u64 ,pav))
+                                              ,(funcall tlb-fill pav 0)
+                                              (return-from ,blk ,(funcall ok pav e p))))
+                                          `((return-from ,blk ,(funcall ok pa e p)))))))))))
            ,(funcall fail
                      (let ((ps (mapcar (lambda (p) `(/= ,(pt-get (pt-find (pt-top f) :present p) r) 0)) pages)))
                        `(if (or ,@ps) 1 0))
@@ -567,12 +593,146 @@
                    ,(funcall ok `(logior (logand ,e ,(pt-tmask tb)) (ldb (byte ,sb 0) ,va)) e)
                    ,miss))))))
 
+  (defun pt-fine-tlb-spec (tb)
+    "compile-time layout of TB's :fine :arena single-word packed L1 software TLB, or NIL when ineligible.
+     Eligible iff TB is :fine and :arena-backed, all formats share small-page size sb >= 4, 0 < kb <= 32,
+     no format has :perm-rule or :hw writeback fields, and the packed 64-bit entry fits:
+       bits [63 .. tag-shift + tag-bits]     generation counter (1 .. gen-max; 0 = empty slot)
+       bits [tag-shift + tag-bits - 1 .. ts] high virtual page tag (k >> T)
+       bits [tag-shift - 1 .. sb]            physical small-page base in place (zero shift on hit)
+       bits [3 .. 0]                         4-bit effective deny mask (root OR leaf)"
+    (when (and (eq (pt-form-of tb) :fine) (pt-arena-p tb))
+      (let* ((fs (pt-formats tb)) (f0 (first fs))
+             (sb (pt-page-bits f0 (pt-small f0)))
+             (kb (- (getf f0 :va-bits) sb)))
+        (when (and (>= sb 4) (> kb 0) (<= kb 32)
+                   (every (lambda (f)
+                            (and (= (pt-page-bits f (pt-small f)) sb)
+                                 (null (getf f :perm-rule))
+                                 (null (pt-find-all (pt-top f) :hw))
+                                 (null (pt-find-all (pt-leaf f) :hw))
+                                 (notany (lambda (g) (getf g :on)) (pt-top f))
+                                 (notany (lambda (g) (getf g :on)) (pt-leaf f))))
+                          fs))
+          (let* ((tbits (min +pt-tlb-max-bits+ kb))
+                 (size (ash 1 tbits))
+                 (mask (- size 1))
+                 (tag-bits (- kb tbits))
+                 (raw-pa-bits (reduce #'max
+                                      (mapcar (lambda (f)
+                                                (let ((tgt (pt-find (pt-leaf f) :target)))
+                                                  (+ (pt-width tgt) (getf tgt :shift 0))))
+                                              fs)))
+                 (pa-bits (min 56 raw-pa-bits))
+                 (tag-shift (max sb pa-bits))
+                 (free-top (- 64 (+ tag-shift tag-bits))))
+            (when (>= free-top 1)
+              (let* ((gen-bits (min free-top 32))
+                     (gen-max (- (ash 1 gen-bits) 1))
+                     (pa-mask (logand (- (ash 1 tag-shift) 1) (lognot (- (ash 1 sb) 1))))
+                     (overflow-mask (if (> raw-pa-bits tag-shift)
+                                        (logand (lognot (- (ash 1 tag-shift) 1)) (- (ash 1 64) 1))
+                                        0))
+                     (has-perm (some (lambda (f)
+                                       (or (pt-find-all (pt-top f) :perm)
+                                           (pt-find-all (pt-leaf f) :perm)))
+                                     fs)))
+                (list :bits tbits :size size :mask mask
+                      :tag-bits tag-bits :tag-shift tag-shift
+                      :gen-bits gen-bits :gen-max gen-max
+                      :pa-mask pa-mask :overflow-mask overflow-mask
+                      :has-perm (if has-perm t nil)))))))))
+
+  (defun pt-fine-tlb-store-form (spec tlb-arr idx-var want-var pa-var deny-var)
+    "store resolved small-page base PA-VAR and 4-bit DENY-VAR into fine TLB slot IDX-VAR under WANT-VAR"
+    (let* ((pa-mask (getf spec :pa-mask))
+           (overflow-mask (getf spec :overflow-mask))
+           (tag-shift (getf spec :tag-shift))
+           (val-expr `(logior (wrap 64 (ash ,want-var ,tag-shift))
+                              (logand ,pa-var ,pa-mask)
+                              ,@(unless (eql deny-var 0) `(,deny-var)))))
+      (if (= overflow-mask 0)
+          `(setf (aref ,tlb-arr ,idx-var) ,val-expr)
+          `(when (= (logand ,pa-var ,overflow-mask) 0)
+             (setf (aref ,tlb-arr ,idx-var) ,val-expr)))))
+
+  (defun pt-fine-tlb-lookup-form (tb spec va access ok miss)
+    "inline packed L1 software TLB probe for an eligible :fine :arena table;
+     calls OK (pa) on tag hit with zero permission denial, else MISS (idx want)"
+    (let* ((name (getf tb :name)) (sb (pt-sbits tb)) (kb (pt-kbits tb))
+           (tbits (getf spec :bits)) (tag-bits (getf spec :tag-bits))
+           (tag-shift (getf spec :tag-shift)) (pa-mask (getf spec :pa-mask))
+           (has-perm (getf spec :has-perm))
+           (k (gensym "KEY")) (idx (gensym "IDX")) (w (gensym "W")) (want (gensym "WANT"))
+           (tlb (pt-var name "TLB")) (tlb-gen (pt-var name "TLB-GEN")))
+      `(let* ((,k (ldb (byte ,kb ,sb) ,va))
+              (,idx ,(pt-tlb-idx-form spec k))
+              (,w (aref ,tlb ,idx))
+              (,want ,(if (> tag-bits 0)
+                          `(logior ,tlb-gen (ash ,k ,(- tbits)))
+                          tlb-gen)))
+         (declare (type u32 ,k ,idx) (type u64 ,w ,want))
+         (if ,(if has-perm
+                  `(and (= (ash ,w ,(- tag-shift)) ,want)
+                        (= (logand ,access (ldb (byte 4 0) ,w)) 0))
+                  `(= (ash ,w ,(- tag-shift)) ,want))
+             ,(funcall ok `(logior (logand ,w ,pa-mask) (ldb (byte ,sb 0) ,va)))
+             ,(funcall miss idx want)))))
+
+  (defun pt-sparse-tlb-hit-form (tb va ok miss)
+    "inline L1 software TLB probe for a :sparse table without calling TLB-MISS;
+     calls OK (pa) on hit, else MISS"
+    (let* ((name (getf tb :name)) (spec (pt-tlb-spec tb)) (sb (pt-sbits tb)) (kb (pt-kbits tb))
+           (k (gensym "KEY")) (idx (gensym "IDX")) (want (gensym "WANT"))
+           (tlb-gen (pt-var name "TLB-GEN")))
+      (if (getf spec :packed)
+          (let* ((w (gensym "W")) (tlb (pt-var name "TLB"))
+                 (tbits (getf spec :bits)) (tag-bits (getf spec :tag-bits))
+                 (tag-shift (getf spec :tag-shift)) (pa-mask (getf spec :pa-mask)))
+            `(let* ((,k (ldb (byte ,kb ,sb) ,va))
+                    (,idx ,(pt-tlb-idx-form spec k))
+                    (,w (aref ,tlb ,idx))
+                    (,want ,(if (> tag-bits 0)
+                                `(logior ,tlb-gen (ash ,k ,(- tbits)))
+                                tlb-gen)))
+               (declare (type u32 ,k ,idx) (type u64 ,w ,want))
+               (if (= (ash ,w ,(- tag-shift)) ,want)
+                   ,(funcall ok `(logior (logand ,w ,pa-mask) (ldb (byte ,sb 0) ,va)))
+                   ,miss)))
+          (let ((k1 (gensym "K1")) (v1 (gensym "V1"))
+                (tlb-key (pt-var name "TLB-KEY")) (tlb-val (pt-var name "TLB-VAL")))
+            `(let* ((,k (ldb (byte ,kb ,sb) ,va))
+                    (,idx ,(pt-tlb-idx-form spec k))
+                    (,want (logior ,tlb-gen ,k))
+                    (,k1 (aref ,tlb-key ,idx)))
+               (declare (type u32 ,k ,idx) (type u64 ,want ,k1))
+               (if (= ,k1 ,want)
+                   (let ((,v1 (aref ,tlb-val ,idx)))
+                     (declare (type u64 ,v1))
+                     (if (= (aref ,tlb-key ,idx) ,want)
+                         ,(funcall ok `(logior (logand ,v1 ,(pt-tmask tb)) (ldb (byte ,sb 0) ,va)))
+                         ,miss))
+                   ,miss))))))
+
   (defun pt-access-form (tb va access ok fail)
     "an access through table TB in its form: OK (pa e) gives the result, FAIL (level reason) the result of a
      fault (in the sparse form of a format whose faults are not recoverable, the MISS hook's value instead)"
     (let* ((name (getf tb :name)) (f0 (first (pt-formats tb))))
       (if (eq (pt-form-of tb) :fine)
-          (pt-layouts tb (lambda (f k) (declare (ignore k)) (pt-walk-form tb f va access (lambda (pa e p) (declare (ignore p)) (funcall ok pa e)) fail)))
+          (let ((spec (pt-fine-tlb-spec tb)))
+            (if spec
+                (pt-fine-tlb-lookup-form
+                 tb spec va access
+                 (lambda (pa) (funcall ok pa 0))
+                 (lambda (idx want)
+                   (pt-layouts tb (lambda (f k)
+                                    (declare (ignore k))
+                                    (pt-walk-form tb f va access
+                                                  (lambda (pa e p) (declare (ignore p)) (funcall ok pa e))
+                                                  fail
+                                                  :tlb-fill (lambda (pav dv)
+                                                              (pt-fine-tlb-store-form spec (pt-var name "TLB") idx want pav dv)))))))
+                (pt-layouts tb (lambda (f k) (declare (ignore k)) (pt-walk-form tb f va access (lambda (pa e p) (declare (ignore p)) (funcall ok pa e)) fail)))))
           (let ((miss (if (getf f0 :faults) (funcall fail 1 '+pt-not-present+) (funcall fail nil nil))))
             (if (pt-arena-p tb)
                 (pt-sparse-lookup-form tb va access ok miss)
@@ -635,27 +795,87 @@
        nil)))
 
 (defmacro pt-span (tbl va max access)
-  (let ((tb (pt-table tbl)))
-    (cond ((eq (pt-form-of tb) :fine)
-           `(,(pt-sym (getf tb :name) "SPAN") ,va ,max ,access))
-          ((eql (pt-const max) 1)
-           ;; single-byte span (e.g. gmmu-translate): always fits within one page -> inline L1 TLB fast path
-           (let ((v (gensym "VA")) (e2 (gensym "E")))
-             `(let ((,v ,va))
-                (declare (type u64 ,v))
-                (the (unsigned-byte 128)
-                     ,(pt-sparse-lookup-form
-                       tb v 0
-                       (lambda (pa e) (declare (ignore e)) `(logior ,(ash 1 64) ,pa))
-                       (if (pt-arena-p tb)
-                           0
-                           `(let ((,e2 (,(pt-sym (getf tb :name) "FILL") ,v)))
-                              (declare (type u64 ,e2))
-                              (if (/= (logand ,e2 1) 0)
-                                  (logior ,(ash 1 64)
-                                          (logior (logand ,e2 ,(pt-tmask tb)) (ldb (byte ,(pt-sbits tb) 0) ,v)))
-                                  0))))))))
-          (t `(,(pt-sym (getf tb :name) "SPAN") ,va ,max)))))
+  (let* ((tb (pt-table tbl)) (name (getf tb :name)) (cm (pt-const max))
+         (sb (pt-sbits tb)) (page (ash 1 sb)))
+    (if (eq (pt-form-of tb) :fine)
+        (let ((spec (pt-fine-tlb-spec tb)))
+          (cond ((or (null spec) (and cm (or (<= cm 0) (> cm page))))
+                 `(,(pt-sym name "SPAN") ,va ,max ,access))
+                ((eql cm 1)
+                 (let* ((v (gensym "VA")) (a (gensym "ACC")) (c (pt-access-arg access)) (ac (or c a)))
+                   `(let ((,v ,va) ,@(unless c `((,a ,access))))
+                      (declare (type u64 ,v) ,@(unless c `((type u8 ,a))))
+                      (the (unsigned-byte 128)
+                           ,(pt-fine-tlb-lookup-form
+                             tb spec v ac
+                             (lambda (pa) `(logior ,(ash 1 64) ,pa))
+                             (lambda (idx want) (declare (ignore idx want))
+                               `(,(pt-sym name "SPAN") ,v 1 ,ac)))))))
+                ((and cm (> cm 1))
+                 (let* ((v (gensym "VA")) (a (gensym "ACC")) (c (pt-access-arg access)) (ac (or c a)))
+                   `(let ((,v ,va) ,@(unless c `((,a ,access))))
+                      (declare (type u64 ,v) ,@(unless c `((type u8 ,a))))
+                      (the (unsigned-byte 128)
+                           (if (<= ,cm (- ,page (ldb (byte ,sb 0) ,v)))
+                               ,(pt-fine-tlb-lookup-form
+                                 tb spec v ac
+                                 (lambda (pa) `(logior ,(ash cm 64) ,pa))
+                                 (lambda (idx want) (declare (ignore idx want))
+                                   `(,(pt-sym name "SPAN") ,v ,cm ,ac)))
+                               (,(pt-sym name "SPAN") ,v ,cm ,ac))))))
+                (t
+                 (let* ((v (gensym "VA")) (m (gensym "MAX")) (a (gensym "ACC")) (c (pt-access-arg access)) (ac (or c a)))
+                   `(let ((,v ,va) (,m ,max) ,@(unless c `((,a ,access))))
+                      (declare (type u64 ,v ,m) ,@(unless c `((type u8 ,a))))
+                      (the (unsigned-byte 128)
+                           (if (and (> ,m 0) (<= ,m (- ,page (ldb (byte ,sb 0) ,v))))
+                               ,(pt-fine-tlb-lookup-form
+                                 tb spec v ac
+                                 (lambda (pa) `(logior (ash ,m 64) ,pa))
+                                 (lambda (idx want) (declare (ignore idx want))
+                                   `(,(pt-sym name "SPAN") ,v ,m ,ac)))
+                               (,(pt-sym name "SPAN") ,v ,m ,ac))))))))
+        (cond ((eql cm 1)
+               ;; single-byte span (e.g. gmmu-translate): always fits within one page -> inline L1 TLB fast path
+               (let ((v (gensym "VA")) (e2 (gensym "E")))
+                 `(let ((,v ,va))
+                    (declare (type u64 ,v))
+                    (the (unsigned-byte 128)
+                         ,(pt-sparse-lookup-form
+                           tb v 0
+                           (lambda (pa e) (declare (ignore e)) `(logior ,(ash 1 64) ,pa))
+                           (if (pt-arena-p tb)
+                               0
+                               `(let ((,e2 (,(pt-sym name "FILL") ,v)))
+                                  (declare (type u64 ,e2))
+                                  (if (/= (logand ,e2 1) 0)
+                                      (logior ,(ash 1 64)
+                                              (logior (logand ,e2 ,(pt-tmask tb)) (ldb (byte ,sb 0) ,v)))
+                                      0))))))))
+              ((and cm (or (<= cm 0) (> cm page)))
+               `(,(pt-sym name "SPAN") ,va ,max))
+              ((and cm (> cm 1))
+               (let ((v (gensym "VA")))
+                 `(let ((,v ,va))
+                    (declare (type u64 ,v))
+                    (the (unsigned-byte 128)
+                         (if (<= ,cm (- ,page (ldb (byte ,sb 0) ,v)))
+                             ,(pt-sparse-tlb-hit-form
+                               tb v
+                               (lambda (pa) `(logior ,(ash cm 64) ,pa))
+                               `(,(pt-sym name "SPAN") ,v ,cm))
+                             (,(pt-sym name "SPAN") ,v ,cm))))))
+              (t
+               (let ((v (gensym "VA")) (m (gensym "MAX")))
+                 `(let ((,v ,va) (,m ,max))
+                    (declare (type u64 ,v ,m))
+                    (the (unsigned-byte 128)
+                         (if (and (> ,m 0) (<= ,m (- ,page (ldb (byte ,sb 0) ,v))))
+                             ,(pt-sparse-tlb-hit-form
+                               tb v
+                               (lambda (pa) `(logior (ash ,m 64) ,pa))
+                               `(,(pt-sym name "SPAN") ,v ,m))
+                             (,(pt-sym name "SPAN") ,v ,m))))))))))
 
 (defmacro pt-entry (tbl va)
   (let* ((tb (pt-table tbl)) (name (getf tb :name)) (v (gensym "VA")))
@@ -799,6 +1019,7 @@
   (defun pt-fine-defs (tb)
     (let* ((name (getf tb :name)) (fs (pt-formats tb)) (f0 (first fs)) (u (pt-utype f0))
            (pages (mapcar #'first (getf f0 :pages)))
+           (fine-tlb (pt-fine-tlb-spec tb))
            (defs nil) (bytes 0) (eb (getf f0 :eb)))
       (let ((n (reduce #'max (mapcar (lambda (f) (ash 1 (pt-ix-bits f 0 (first pages)))) fs))))
         (dolist (d (pt-garray (pt-var name "ROOT") u n)) (push d defs))
@@ -824,6 +1045,43 @@
                                   (- ,(pt-var name "TOP" p) 1))
                            limit)))
                 defs)))
+      (when fine-tlb
+        (let* ((tlb-arr (pt-var name "TLB"))
+               (tlb-gen (pt-var name "TLB-GEN"))
+               (tlb-size (getf fine-tlb :size))
+               (gen-max (getf fine-tlb :gen-max))
+               (gen-shift (getf fine-tlb :tag-bits))
+               (gen-step (ash 1 gen-shift))
+               (gen-limit (ash gen-max gen-shift))
+               (flush-thresh (max 1 (ash tlb-size -2))))
+          (dolist (d (append (pt-garray tlb-arr 'u64 tlb-size)
+                             (pt-gvar tlb-gen 'u64 gen-step)))
+            (push d defs))
+          (incf bytes (* 8 tlb-size))
+          ;; O(1) generation-tagged flush of the fine L1 software TLB (zeroes array only on generation wraparound)
+          (push `(defun ,(pt-sym name "TLB-FLUSH") ()
+                   ,(if (> gen-max 1)
+                        `(if (= ,tlb-gen ,gen-limit)
+                             (progn
+                               (dotimes (i ,tlb-size) (setf (aref ,tlb-arr i) 0))
+                               (setq ,tlb-gen ,gen-step))
+                             (setq ,tlb-gen (+ ,tlb-gen ,gen-step)))
+                        `(dotimes (i ,tlb-size) (setf (aref ,tlb-arr i) 0)))
+                   nil)
+                defs)
+          ;; selective per-slot invalidation for small ranges, O(1) TLB-FLUSH for bulk ranges
+          (push `(defun ,(pt-sym name "TLB-INV-RANGE") (k0 kl)
+                   (declare (type u32 k0 kl))
+                   (if (> (- kl k0) ,(- flush-thresh 1))
+                       (,(pt-sym name "TLB-FLUSH"))
+                       (let ((kk k0))
+                         (declare (type u32 kk))
+                         (loop
+                           (setf (aref ,tlb-arr ,(pt-tlb-idx-form fine-tlb 'kk)) 0)
+                           (when (>= kk kl) (return))
+                           (setq kk (+ kk 1)))))
+                   nil)
+                defs)))
       (dolist (d (pt-gvar (pt-var name "FULL") 'u32)) (push d defs))
       (loop for f in fs for k from 0 do (dolist (d (pt-fine-format-defs tb f k)) (push d defs)))
       ;; the public functions: the layout chooses the format
@@ -842,10 +1100,19 @@
                        (declare (type u64 va size pa and-m or-m) (type u8 op only))
                        (when (> size 0)
                          ,(disp "CHANGE" '(va size op only pa and-m or-m))
+                         ,@(when fine-tlb
+                             (let ((sb (pt-sbits tb)) (kb (pt-kbits tb)))
+                               `((let ((k0 (ldb (byte ,kb ,sb) va))
+                                       (kl (ldb (byte ,kb ,sb) (- (+ va size) 1))))
+                                   (declare (type u32 k0 kl))
+                                   (if (<= k0 kl)
+                                       (,(pt-sym name "TLB-INV-RANGE") k0 kl)
+                                       (,(pt-sym name "TLB-FLUSH")))))))
                          ,@(pt-change-hook tb 'va 'size))
                        nil)
                      (defun ,(pt-sym name "RESET") ()
                        ,(disp "RESET" nil)
+                       ,@(when fine-tlb `((,(pt-sym name "TLB-FLUSH"))))
                        ,@(mapcar (lambda (p) `(setq ,(pt-var name "TOP" p) 0 ,(pt-var name "NFREE" p) 0)) pages)
                        (setq ,(pt-var name "FULL") 0)
                        nil)
@@ -857,7 +1124,8 @@
                        (cond ((>= k ,(length fs)) 0)
                              ((= k ,(pt-var name "LAYOUT")) 1)
                              ((or ,@(mapcar (lambda (p) `(/= ,(pt-var name "TOP" p) ,(pt-var name "NFREE" p))) pages)) 0)
-                             (t ,@(mapcar (lambda (p) `(setq ,(pt-var name "TOP" p) 0 ,(pt-var name "NFREE" p) 0)) pages)
+                             (t ,@(when fine-tlb `((,(pt-sym name "TLB-FLUSH"))))
+                                ,@(mapcar (lambda (p) `(setq ,(pt-var name "TOP" p) 0 ,(pt-var name "NFREE" p) 0)) pages)
                                 (setq ,(pt-var name "LAYOUT") k)
                                 1)))))
           (push d defs)))
@@ -867,6 +1135,7 @@
     "format F's functions of a fine arena table: map, change, reset, span, suffixed K"
     (let* ((name (getf tb :name)) (u (pt-utype f)) (top (pt-top f)) (leaf (pt-leaf f))
            (pages (mapcar #'first (getf f :pages))) (small (pt-small f)) (big (pt-big f))
+           (fine-tlb (pt-fine-tlb-spec tb))
            (pres (pt-find leaf :present)) (tgt (pt-find leaf :target)) (tsh (getf tgt :shift 0))
            (root-n (ash 1 (pt-ix-bits f 0 small))) (root-lo (second (pt-ix f 0 small)))
            (defs nil))
@@ -986,6 +1255,18 @@
                                                         (setq q (+ q 1)))))))
                                           (,(sym "PUT" p) ri j (logior word ,(pt-put tgt `(ash (+ src (- n first)) ,(- pb tsh))))))
                                         (setq n (+ n 1)))
+                                      ,@(when fine-tlb
+                                          (let* ((sb (pt-page-bits f small))
+                                                 (kb (- (getf f :va-bits) sb))
+                                                 (d (- pb sb)))
+                                            (if (= d 0)
+                                                `((,(pt-sym name "TLB-INV-RANGE")
+                                                   (ldb (byte ,kb 0) first)
+                                                   (ldb (byte ,kb 0) last)))
+                                                `((,(pt-sym name "TLB-INV-RANGE")
+                                                   (ash (ldb (byte ,(- kb d) 0) first) ,d)
+                                                   (logior (ash (ldb (byte ,(- kb d) 0) last) ,d)
+                                                           ,(- (ash 1 d) 1)))))))
                                       1)))))))))
         ;; CHANGE: unmap (OP 0) or protect (OP 1) the pages of [VA, VA + SIZE), with ONLY those that show PA + (page - VA)
         (setq defs
@@ -1052,11 +1333,23 @@
                         (defun ,(sym "SPAN") (va max access)
                           (declare (type u64 va max) (type u8 access))
                           (let* ((psz 0) (bad 0)
+                                 ,@(when fine-tlb
+                                     (let ((tbits (getf fine-tlb :bits))
+                                           (tag-bits (getf fine-tlb :tag-bits)))
+                                       `((tk (ldb (byte ,(pt-kbits tb) ,(pt-sbits tb)) va))
+                                         (tidx ,(pt-tlb-idx-form fine-tlb 'tk))
+                                         (twant ,(if (> tag-bits 0)
+                                                     `(logior ,(pt-var name "TLB-GEN") (ash tk ,(- tbits)))
+                                                     (pt-var name "TLB-GEN"))))))
                                  (pa0 ,(pt-walk-form tb f 'va 'access
                                                      (lambda (pa e p) (declare (ignore e)) `(progn (setq psz ,(ash 1 (pt-page-bits f p))) ,pa))
-                                                     (lambda (lv rs) (declare (ignore lv rs)) '(progn (setq bad 1) 0))))
+                                                     (lambda (lv rs) (declare (ignore lv rs)) '(progn (setq bad 1) 0))
+                                                     :tlb-fill (when fine-tlb
+                                                                 (lambda (pav dv)
+                                                                   (pt-fine-tlb-store-form fine-tlb (pt-var name "TLB") 'tidx 'twant pav dv)))))
                                  (len 0))
-                            (declare (type u64 psz pa0 len) (type u8 bad))
+                            (declare (type u64 psz pa0 len) (type u8 bad)
+                                     ,@(when fine-tlb `((type u32 tk tidx) (type u64 twant))))
                             (if (= bad 1)
                                 0
                                 (progn
@@ -1223,11 +1516,14 @@
                                (return-from ,(sym "SPAN")
                                  (logior (ash max 64) (logior (logand e2 ,tmask) off)))
                                (return-from ,(sym "SPAN") 0))))))
-                (let* ((key (ldb (byte ,kb ,sb) va)) (e (,(sym "GET") key)))
-                  (declare (type u32 key) (type u64 e))
+                (let* ((gen ,tlb-gen) (key (ldb (byte ,kb ,sb) va)) (e (,(sym "GET") key)))
+                  (declare (type u64 gen e) (type u32 key))
                   ,(if (pt-arena-p tb)
-                       nil
-                       `(when (= (logand e 1) 0) (setq e (,(sym "FILL") va))))
+                       `(when (/= (logand e 1) 0)
+                          ,(pt-tlb-store-form tb spec tlb-arr tlb-val 'gen 'key 'e))
+                       `(if (/= (logand e 1) 0)
+                            ,(pt-tlb-store-form tb spec tlb-arr tlb-val 'gen 'key 'e)
+                            (setq e (,(sym "FILL") va))))
                   (if (= (logand e 1) 0)
                       0
                       (let ((pa0 (logior (logand e ,tmask) off)) (len rem))
