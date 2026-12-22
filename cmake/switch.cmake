@@ -264,8 +264,9 @@ if(XSPE_MACHINE_THREADS_ORDER AND NOT "${XSPE_CPU_HOST_MEMORY_ORDER_${XSPE_HOST}
     if(DEFINED CACHE{XSPE_THREADS_HOST} AND "$CACHE{XSPE_THREADS_HOST}")
         message(FATAL_ERROR "XSPE_THREADS_HOST=$CACHE{XSPE_THREADS_HOST} with XSPE_MACHINE=${XSPE_MACHINE}, "
             "XSPE_MODE=${XSPE_MODE} and XSPE_HOST=${XSPE_HOST}: this machine's guest threads need a CPU host of "
-            "${XSPE_MACHINE_THREADS_ORDER} memory order (x86-64), as their plain loads and stores and light barriers rely "
-            "on it, and src/isa declares none for ${XSPE_HOST}; -DXSPE_THREADS_HOST=OFF or leave it out")
+            "${XSPE_MACHINE_THREADS_ORDER} memory order (x86-64), as the guest's light barriers and the threads' own "
+            "protocol are no host barriers, and src/isa declares none for ${XSPE_HOST}; -DXSPE_THREADS_HOST=OFF or "
+            "leave it out")
     endif()
     set(XSPE_THREADS_HOST OFF)
 endif()
