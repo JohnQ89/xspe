@@ -19,3 +19,9 @@
               ends))))
   (format t "~D of ~D SPU instructions end a block on IA-32~%" (length ends) (length (isa-insn-list 'isa.spu::spu)))
   (dolist (e (sort ends #'string<)) (format t "  ~A~%" e)))
+
+;; a guest's barrier (src/core/order.lisp), for each mask of pairs: a locked OR of 0 where a store and a later load stay in order
+(dotimes (m 15)
+  (setq *rec-pos* 0)
+  (rec-emit-order (+ m 1))
+  (format t "order ~D:~{ ~2,'0X~}~%" (+ m 1) (loop for p from 0 below *rec-pos* collect (aref *rec-code* p))))

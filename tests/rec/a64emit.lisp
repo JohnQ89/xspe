@@ -31,6 +31,13 @@
   (rec-emit-epilogue)
   (a64emit-words p))
 
+;; a guest's barrier (src/core/order.lisp), for each mask of pairs: DMB ISHLD, ISHST and ISH
+(dotimes (m 15)
+  (let ((p *rec-pos*))
+    (format t "order ~D: " (+ m 1))
+    (rec-emit-order (+ m 1))
+    (a64emit-words p)))
+
 ;; Expected words checked with llvm-mc -triple=aarch64 -show-encoding (23.1.6).
 ;; Check the actual generator path too. Give the two leaves known aliases, so only CMP and CSET remain.
 (defmacro a64emit-compare (name width)

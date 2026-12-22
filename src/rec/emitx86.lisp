@@ -518,7 +518,7 @@
                                     :x86-64 ((rec-x86 (rec-form mfence) 0 0 0 0))
                                     ;; no SSE2 is asked of an IA-32 host: a locked OR of 0 on the stack's top
                                     :i386 ((rec-x86 (rec-form lock) 0 0 0 0)
-                                           (rec-x86-at (rec-form or.r/m32.imm8) 1 4 0 0))))))
+                                           (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))))))
 
 (defun rec-emit-tlb-mem-p ()
   (rec-host-case :x86-64 (t) :i386 (nil)))

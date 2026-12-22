@@ -676,3 +676,9 @@
   (format t (if (ppc-host-call :descriptor)
                 "ppc elfv1-opd: 16-byte OPD {entry, toc} indirect call + 40(r1) r2 save/restore bit-exact~%"
                 "ppc elfv2: indirect call with the entry in r12 + 24(r1) r2 save/restore bit-exact~%")))
+
+;; a guest's barrier (src/core/order.lisp), for each mask of pairs: eieio, lwsync and sync
+(dotimes (m 15)
+  (setq *rec-pos* 0)
+  (rec-emit-order (+ m 1))
+  (format t "order ~D:~{ ~8,'0X~}~%" (+ m 1) (loop for p from 0 below *rec-pos* by 4 collect (ppcemit-word p))))

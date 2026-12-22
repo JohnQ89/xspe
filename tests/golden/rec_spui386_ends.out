@@ -33,4 +33,19 @@ rec spu clgtb: covered by isel, no variant fits the map's 6 general scratch regi
   stop: status
   stopd: status
   wrch: a call into the machine
+order 1:
+order 2:
+order 3:
+order 4:
+order 5:
+order 6:
+order 7:
+order 8: F0 83 0C 24 00
+order 9: F0 83 0C 24 00
+order 10: F0 83 0C 24 00
+order 11: F0 83 0C 24 00
+order 12: F0 83 0C 24 00
+order 13: F0 83 0C 24 00
+order 14: F0 83 0C 24 00
+order 15: F0 83 0C 24 00
 [exit 0]

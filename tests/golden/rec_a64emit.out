@@ -52,6 +52,21 @@ A9425BF5
 A94153F3
 A8C77BFD
 D65F03C0
+order 1: D50339BF
+order 2: D50339BF
+order 3: D50339BF
+order 4: D5033ABF
+order 5: D5033BBF
+order 6: D5033BBF
+order 7: D5033BBF
+order 8: D5033BBF
+order 9: D5033BBF
+order 10: D5033BBF
+order 11: D5033BBF
+order 12: D5033BBF
+order 13: D5033BBF
+order 14: D5033BBF
+order 15: D5033BBF
 forms from V registers to a general one: 54, 0 whose emitter would not prepare them
 a new thread's first instruction, a constant through a V register
 92DFF010

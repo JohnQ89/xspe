@@ -163,3 +163,10 @@
 (rec-aot-hcall-ret-fp 0 0)
 (rec-aot-hcall-ret-fp 1 0)
 (format t "hcall-fp+extend: ~D bytes~%" *rec-pos*)
+
+;; a guest's barrier (src/core/order.lisp), for each mask of pairs: the words llvm-mc gives fence r,r r,rw w,w rw,w and
+;; rw,rw and fence.tso
+(dotimes (m 15)
+  (setq *rec-pos* 0)
+  (rec-emit-order (+ m 1))
+  (format t "order ~D:~{ ~8,'0X~}~%" (+ m 1) (loop for p from 0 below *rec-pos* by 4 collect (rv64emit-word p))))
