@@ -21,8 +21,6 @@ xspe_eval_test(air_sample ${XSPE_CORE} ${XSPE_AIR} ${air_dir}/sample.lisp)
 xspe_eval_test(air_bidir ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_AIR} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${air_dir}/bidir.lisp)
 
 if(APPLE)
-    find_program(XSPE_METAL_READOBJ metal-readobj)
-    find_program(XSPE_LLVM_DIS llvm-dis HINTS /opt/homebrew/opt/llvm/bin)
     set(air_val_live OFF)
     if(XSPE_WITH_METAL)
         set(air_val_live ON)
@@ -32,7 +30,6 @@ if(APPLE)
             "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_AIR}" -DGEN=${air_dir}/emit.lisp
             "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel"
             -DTESTSRC=${air_dir}/val_test.m -DOUT=${CMAKE_CURRENT_BINARY_DIR}/airval
-            -DREADOBJ=${XSPE_METAL_READOBJ} -DLLVMDIS=${XSPE_LLVM_DIS}
             -DLIVE=${air_val_live} -DRUN_SPECS=OFF "-DRUN_OK=air_val ok"
             "-DEXPECT=vs=air\\.invariant,fs=air\\.compile\\.framebuffer_fetch_enable"
             -P ${air_dir}/val.cmake)

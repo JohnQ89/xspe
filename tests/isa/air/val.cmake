@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Shared AIR metallib validation: GEN prints the MODULES as #xspe-file lines;
 # this script writes them with xspe_files_from_out, checks each module offline
-# (MTLB magic and header, bitcode wrapper, metal-readobj and llvm-dis when
-# found), and with LIVE on Apple Metal compiles TESTSRC and loads the modules
-# under MTL_DEBUG_LAYER=1. MTLB facts are [AIRSPEC], bitcode facts [LLVMBC]
-# (docs/refs.md).
+# (MTLB magic and header, bitcode wrapper, metal-readobj or metal-objdump
+# and llvm-dis when found), and with LIVE on Apple Metal compiles TESTSRC and
+# loads the modules under MTL_DEBUG_LAYER=1. MTLB facts are [AIRSPEC], bitcode
+# facts [LLVMBC] (docs/refs.md).
 # cmake -DCTIL=... "-DLISP=files" -DGEN=generator.lisp
 #       "-DMODULES=name=function=type;..." -DOUT=dir -DTESTSRC=runner.m -DCC=...
 #       [-DREADOBJ=... -DLLVMDIS=...] [-DLIVE=ON] [-DRUN_SPECS=ON]
@@ -44,9 +44,35 @@ list(LENGTH MODULES nmods)
 if(nmods EQUAL 0)
     message(FATAL_ERROR "val.cmake: no modules given")
 endif()
-set(has_readobj FALSE)
+if(NOT DEFINED READOBJ)
+    file(GLOB airval_metal_bins
+        "/private/var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-*/Metal.xctoolchain/usr/bin")
+    find_program(AIRVAL_METAL_READOBJ NAMES metal-readobj HINTS ${airval_metal_bins})
+    if(AIRVAL_METAL_READOBJ)
+        set(READOBJ "${AIRVAL_METAL_READOBJ}")
+        set(AIRVAL_READOBJ_KIND metal-readobj)
+    else()
+        find_program(AIRVAL_METAL_OBJDUMP NAMES metal-objdump HINTS ${airval_metal_bins})
+        if(AIRVAL_METAL_OBJDUMP)
+            set(READOBJ "${AIRVAL_METAL_OBJDUMP}")
+            set(AIRVAL_READOBJ_KIND metal-objdump)
+        endif()
+    endif()
+endif()
 if(READOBJ AND EXISTS "${READOBJ}")
     set(has_readobj TRUE)
+    if(NOT DEFINED AIRVAL_READOBJ_KIND)
+        get_filename_component(AIRVAL_READOBJ_KIND "${READOBJ}" NAME)
+    endif()
+else()
+    set(has_readobj FALSE)
+    set(AIRVAL_READOBJ_KIND none)
+endif()
+if(NOT DEFINED LLVMDIS)
+    find_program(AIRVAL_LLVMDIS NAMES llvm-dis HINTS /opt/homebrew/opt/llvm/bin /usr/lib/llvm/bin)
+    if(AIRVAL_LLVMDIS)
+        set(LLVMDIS "${AIRVAL_LLVMDIS}")
+    endif()
 endif()
 set(has_llvmdis FALSE)
 if(LLVMDIS AND EXISTS "${LLVMDIS}")
@@ -116,10 +142,15 @@ foreach(mod IN LISTS MODULES)
         message(FATAL_ERROR "${mlib} module does not start with the 0x0B17C0DE bitcode wrapper (got ${wrap_hex})")
     endif()
     if(has_readobj)
-        execute_process(COMMAND "${READOBJ}" --all "${mlib}"
+        if(AIRVAL_READOBJ_KIND STREQUAL "metal-objdump")
+            set(readobj_args -ml --disassemble)
+        else()
+            set(readobj_args --all)
+        endif()
+        execute_process(COMMAND "${READOBJ}" ${readobj_args} "${mlib}"
             OUTPUT_VARIABLE ro_out ERROR_VARIABLE ro_err RESULT_VARIABLE ro_rc)
         if(NOT ro_rc EQUAL 0)
-            message(FATAL_ERROR "metal-readobj rejected ${mlib} (${ro_rc}): ${ro_err}\n${ro_out}")
+            message(FATAL_ERROR "${AIRVAL_READOBJ_KIND} rejected ${mlib} (${ro_rc}): ${ro_err}\n${ro_out}")
         endif()
     endif()
     if(has_llvmdis)
@@ -180,7 +211,7 @@ foreach(mod IN LISTS MODULES)
             endforeach()
         endif()
     endif()
-    message(STATUS "airval: ${name} (${ftype} ${fn}) ok offline (metal-readobj=${has_readobj}, llvm-dis=${has_llvmdis})")
+    message(STATUS "airval: ${name} (${ftype} ${fn}) ok offline (${AIRVAL_READOBJ_KIND}=${has_readobj}, llvm-dis=${has_llvmdis})")
 endforeach()
 
 if(NOT LIVE)

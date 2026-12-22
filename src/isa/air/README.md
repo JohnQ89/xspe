@@ -79,7 +79,8 @@ a fold candidate.
   and `AIR -> SPIR-V`, 4-lane vector and scalar) via `src/isel/cover`
   with differential bit-for-bit evaluation.
 - `air_val` (macOS): validates emitted `.metallib` libraries offline
-  with `xcrun metal-readobj --all` and `llvm-dis`, then loads them via
+  with `metal-readobj --all` (or `metal-objdump -ml --disassemble` when
+  that is the found tool) and `llvm-dis`, then loads them via
   `MTLDevice.newLibraryWithData:error:` and builds Metal pipeline states
   under `MTL_DEBUG_LAYER=1`. Its `val.cmake` validator and `airlib.h` loader
   are shared with `isel_airval` and the guest AIR GPU tests.

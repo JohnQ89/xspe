@@ -1945,17 +1945,9 @@ set(isel_airgpu_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${
 set(isel_airgpu_modules "selftest=cs_main=kernel;selftest_vs=vs_main=vertex")
 set(isel_airval_live OFF)
 if(APPLE)
-    find_program(XSPE_ISEL_METAL_READOBJ metal-readobj)
     if(XSPE_WITH_METAL)
         set(isel_airval_live ON)
     endif()
-endif()
-find_program(XSPE_ISEL_LLVM_DIS llvm-dis HINTS /opt/homebrew/opt/llvm/bin /usr/lib/llvm/bin)
-if(NOT XSPE_ISEL_METAL_READOBJ)
-    set(XSPE_ISEL_METAL_READOBJ "")
-endif()
-if(NOT XSPE_ISEL_LLVM_DIS)
-    set(XSPE_ISEL_LLVM_DIS "")
 endif()
 add_test(NAME isel_airval
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
@@ -1963,7 +1955,6 @@ add_test(NAME isel_airval
         "-DLISP=${isel_airgpu_lisp}" -DGEN=${CMAKE_CURRENT_LIST_DIR}/airgpu_selftest.lisp
         "-DMODULES=${isel_airgpu_modules}" -DTESTSRC=${PROJECT_SOURCE_DIR}/tests/isa/air/airval.m
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airval
-        -DREADOBJ=${XSPE_ISEL_METAL_READOBJ} -DLLVMDIS=${XSPE_ISEL_LLVM_DIS}
         -DLIVE=${isel_airval_live} -DRUN_SPECS=ON "-DRUN_OK=air val ok"
         -P ${PROJECT_SOURCE_DIR}/tests/isa/air/val.cmake)
 set_tests_properties(isel_airval PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
