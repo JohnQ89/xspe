@@ -75,3 +75,31 @@
                     (third first) (fourth first)))))))
   (format t "~D bodies lowered: ~D differ; refused by name:~%~{~(~A~)~^ ~}~%" bodies bad
           (remove-duplicates (mapcar #'first (reverse *amdgrv-uncovered*)))))
+
+;; [RDNA2ISA] 12.2: S_CMPK compares the register that SDST names. Through the encoding: s5 and SIMM16 0xffff, where the
+;; first value compares true and the second false, each run with the other in s0; by the lane's nodes and by the walk
+(let ((wrong 0))
+  (loop for (name yes no) in '((isa.rdna::s_cmpk_eq_i32 #xFFFFFFFF 5) (isa.rdna::s_cmpk_lg_i32 5 #xFFFFFFFF)
+                               (isa.rdna::s_cmpk_gt_i32 1 #x80000000) (isa.rdna::s_cmpk_ge_i32 #xFFFFFFFF #x80000000)
+                               (isa.rdna::s_cmpk_lt_i32 #x80000000 1) (isa.rdna::s_cmpk_le_i32 #xFFFFFFFF 1)
+                               (isa.rdna::s_cmpk_eq_u32 #xFFFF 5) (isa.rdna::s_cmpk_lg_u32 #xFFFFFFFF #xFFFF)
+                               (isa.rdna::s_cmpk_gt_u32 #x80000000 1) (isa.rdna::s_cmpk_ge_u32 #xFFFF 1)
+                               (isa.rdna::s_cmpk_lt_u32 1 #x80000000) (isa.rdna::s_cmpk_le_u32 #xFFFF #x80000000))
+        for lo = (ldb (byte 32 0) (isa.rdna::rdna-encode name :sdst 5 :simm16 #xFFFF))
+        do (loop for (s5 s0 want) in (list (list yes no 1) (list no yes 0)) do
+             (let ((x (make-gcn-xl)) (w (make-gcn-walk)))
+               (grv-reset)
+               (setf (gx-isa x) +amd-gfx10+ (gx-lo x) lo (gx-hi x) 0 (gx-fmt x) (amd-afmt +amd-gfx10+ lo 0)
+                     (aref *ag-sgpr* 5) (rt-c s5) (aref *ag-sgpr* 0) (rt-c s0))
+               (setq *ag-scc* (ag-bconst (- 1 want)))
+               (rdnagrv-lane x (amd-decode +amd-gfx10+ lo 0))
+               (mem-write 32 #x1000 lo :le)
+               (mem-write 32 #x1004 (isa.rdna::rdna-encode 'isa.rdna::s_endpgm :simm16 0) :le)
+               (mem-write 32 #x1008 0 :le)
+               (setf (gw-isa w) +amd-gfx10+ (gw-vary-from w) 16 (aref (gw-sgpr w) 5) s5 (aref (gw-sgpr w) 0) s0)
+               (let ((walked (gcn-walk-program w #x1000)) (lane (rt-node *ag-scc*)))
+                 (unless (and (= walked 1) (eql lane want) (= (gw-scc w) want))
+                   (incf wrong)
+                   (format t "~(~A~) s5 ~X, s0 ~X: SCC ~D, the lane ~A, the walk ~D (walked ~D)~%" name s5 s0 want lane
+                           (gw-scc w) walked))))))
+  (format t "s_cmpk by its encoding, 12 opcodes: ~D wrong~%" wrong))

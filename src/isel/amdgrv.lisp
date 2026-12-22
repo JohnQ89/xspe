@@ -799,14 +799,15 @@
           ((or (= f (gfmt sop2)) (= f (gfmt sopc)) (= f (gfmt sopk)))
            (let* ((k (= f (gfmt sopk))) (c (= f (gfmt sopc)))
                   (d (if c 128 (ldb (byte 7 16) lo)))
-                  (s0 (ldb (byte 8 0) lo)) (s1 (ldb (byte 8 8) lo)))
+                  ;; SOPK: RDNA's S_CMPK has the register SDST names as S0
+                  (s0 (if k d (ldb (byte 8 0) lo))) (s1 (if k 128 (ldb (byte 8 8) lo))))
              (declare (type u32 d s0 s1))
              (gw-push w pc 0)
-             (let ((done (gw-salu-any w op lo (if k 0 (gw-src w s0 pc lo hi)) (if k 0 (gw-src w s1 pc lo hi))
-                                      (if k 0 (gw-src-hi w s0)) (if k 0 (gw-src-hi w s1)) d
+             (let ((done (gw-salu-any w op lo (gw-src w s0 pc lo hi) (gw-src w s1 pc lo hi)
+                                      (gw-src-hi w s0) (gw-src-hi w s1) d
                                       (if (< d 128) (aref (gw-sgpr w) d) 0) (if (< d 127) (aref (gw-sgpr w) (+ d 1)) 0))))
                (declare (type u32 done) (ignorable done))
-               (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) (if k (if c 128 d) s0) 251) (if k 128 s1) d pc)))
+               (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s0 251) s1 d pc)))
              (setq pc next)))
           ((or (= f (gfmt mubuf)) (= f (gfmt mtbuf)))
            (let* ((r (* 4 (ldb (byte 5 16) hi)))
@@ -920,6 +921,7 @@
            (case i (0 (ldb (byte 9 0) hi)) (1 (ldb (byte 9 9) hi)) (otherwise (ldb (byte 9 18) hi))))
           ((or (= f (gfmt sop2)) (= f (gfmt sopc))) (if (= i 0) (ldb (byte 8 0) lo) (ldb (byte 8 8) lo)))
           ((= f (gfmt sop1)) (ldb (byte 8 0) lo))
+          ((and (= f (gfmt sopk)) (= i 0)) (ldb (byte 7 16) lo))
           (t 128))))
 
 (defun ag-src (x i half)
