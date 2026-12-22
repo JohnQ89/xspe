@@ -130,10 +130,15 @@
       (error "cas.b mismatch: old=~X bytes=(~X ~X ~X)" old-b b4 b5 b6)))
   (format t "atomics-exec: fence + amoadd.d (100->107) + cas.b (#x55->#xAA, neighbors intact) bit-exact~%"))
 
-;; 5. Verify prologue/epilogue, AOT hooks (atomics, indirect link, thunk) word counts and encodings
+;; 5. Verify prologue/epilogue (JIT keeps 60-byte epilogue at 0; AOT shares one cold epilogue),
+;;    and AOT hooks (atomics, indirect link, thunk) word counts and encodings
+(setq *rec-pos* 0 *rec-aot* 0)
+(let ((entry (rec-emit-prologue)))
+  (format t "prologue (jit): entry=~D bytes, total=~D bytes~%" entry *rec-pos*))
+
 (setq *rec-pos* 0 *rec-aot* 1)
 (let ((entry (rec-emit-prologue)))
-  (format t "prologue: entry=~D bytes, total=~D bytes~%" entry *rec-pos*))
+  (format t "prologue (aot): entry=~D bytes, total=~D bytes~%" entry *rec-pos*))
 
 (setq *rec-pos* 0)
 (rec-aot-emit-thunk)
