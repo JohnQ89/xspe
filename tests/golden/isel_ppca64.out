@@ -1,4 +1,4 @@
-the PPU's instructions 377, with an A64 plan 296
+the PPU's instructions 378, with an A64 plan 306
 add addc adde addi addic addic. addis addme addze and andc andi.
 andis. b bc bcctr bclr cmp cmpi cmpl cmpli cntlzd cntlzw crand
 crandc creqv crnand crnor cror crorc crxor dcbf dcbst dcbt dcbtst dcbz
@@ -12,16 +12,17 @@ mulhwu mulld mulli mullw nand neg nor or orc ori oris rldcl
 rldcr rldic rldicl rldicr rldimi rlwimi rlwinm rlwnm sld slw srad sradi
 srawi srd srw stb stbu stbux stbx std stdbrx stdu stdux stdx
 stfd stfdu stfdux stfdx stfiwx stfs stfsu stfsux stfsx sth sthbrx sthu
-sthux sthx stvx stvxl stw stwbrx stwu stwux stwx subf subfc subfe
-subfic subfme subfze sync td tdi tw twi vaddcuw vaddsbs vaddshs vaddsws
-vaddubm vaddubs vadduhm vadduhs vadduwm vadduws vand vandc vavgsb vavgsh vavgsw vavgub
-vavguh vavguw vcfsx vcfux vcmpeqfp vcmpequb vcmpequh vcmpequw vcmpgefp vcmpgtfp vcmpgtsb vcmpgtsh
-vcmpgtsw vcmpgtub vcmpgtuh vcmpgtuw vmaxfp vmaxsb vmaxsh vmaxsw vmaxub vmaxuh vmaxuw vminfp
-vminsb vminsh vminsw vminub vminuh vminuw vmladduhm vmrghb vmrghh vmrghw vmrglb vmrglh
-vmrglw vmsummbm vmsumshm vmsumubm vmsumuhm vmulesb vmulesh vmuleub vmuleuh vmulosb vmulosh vmuloub
-vmulouh vnor vor vperm vpkuhum vpkuwum vrefp vrfim vrfin vrfip vrfiz vrlb
-vrlh vrlw vsel vsl vslb vsldoi vslh vslo vslw vspltb vsplth vspltisb
-vspltish vspltisw vspltw vsr vsrab vsrah vsraw vsrb vsrh vsro vsrw vsubcuw
-vsubsbs vsubshs vsubsws vsububm vsububs vsubuhm vsubuhs vsubuwm vsubuws vsum4ubs vupkhpx vupkhsb
-vupkhsh vupklpx vupklsb vupklsh vxor xor xori xoris
+sthux sthx stvebx stvehx stvewx stvlx stvlxl stvx stvxl stw stwbrx stwu
+stwux stwx subf subfc subfe subfic subfme subfze sync td tdi tw
+twi vaddcuw vaddfp vaddsbs vaddshs vaddsws vaddubm vaddubs vadduhm vadduhs vadduwm vadduws
+vand vandc vavgsb vavgsh vavgsw vavgub vavguh vavguw vcfsx vcfux vcmpbfp vcmpeqfp
+vcmpequb vcmpequh vcmpequw vcmpgefp vcmpgtfp vcmpgtsb vcmpgtsh vcmpgtsw vcmpgtub vcmpgtuh vcmpgtuw vmaddfp
+vmaxfp vmaxsb vmaxsh vmaxsw vmaxub vmaxuh vmaxuw vminfp vminsb vminsh vminsw vminub
+vminuh vminuw vmladduhm vmrghb vmrghh vmrghw vmrglb vmrglh vmrglw vmsummbm vmsumshm vmsumubm
+vmsumuhm vmulesb vmulesh vmuleub vmuleuh vmulosb vmulosh vmuloub vmulouh vnmsubfp vnor vor
+vperm vpkuhum vpkuwum vrefp vrfim vrfin vrfip vrfiz vrlb vrlh vrlw vsel
+vsl vslb vsldoi vslh vslo vslw vspltb vsplth vspltisb vspltish vspltisw vspltw
+vsr vsrab vsrah vsraw vsrb vsrh vsro vsrw vsubcuw vsubfp vsubsbs vsubshs
+vsubsws vsububm vsububs vsubuhm vsubuhs vsubuwm vsubuws vsum4ubs vupkhpx vupkhsb vupkhsh vupklpx
+vupklsb vupklsh vxor xor xori xoris
 [exit 0]

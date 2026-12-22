@@ -77,7 +77,7 @@ Q 0, lanes of 32 bits:
   smaxp: 8 forms, proved
 an index a register gives (a table lookup): NIL
 three registers: NIL
-the identity: NIL
+the identity: (WRAP 128 (:REG 1))
 a product of two lanes, not hoisted: NIL
 a product by one lane of a register (a splat), not hoisted: NIL
 [exit 0]
