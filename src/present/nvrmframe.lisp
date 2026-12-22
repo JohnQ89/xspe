@@ -24,7 +24,7 @@
 (defconstant +nvrm-buf-off+ #xC000 "GPU staging/upload buffer offset (#xC000..#x3FFFF)")
 (defconstant +nvrm-buf-cap+ #x34000 "GPU staging/upload buffer capacity in bytes (208 KiB)")
 
-(declaim (type u8 *nvrm-open* *nvrm-screen* *nvrm-gpu* *nvrm-exec-open*)
+(declaim (type u8 *nvrm-open* *nvrm-screen* *nvrm-gpu* *nvrm-exec-open* *nvrm-tex-said*)
          (type u32 *nvrm-pic-w* *nvrm-pic-h* *nvrm-shown-w* *nvrm-shown-h*
                *nvrm-video-w* *nvrm-video-h* *nvrm-aspect-w* *nvrm-aspect-h*
                *nvrm-clears* *nvrm-gpu-clears* *nvrm-fallback-clears*
@@ -36,6 +36,7 @@
 (defparameter *nvrm-screen* 0)
 (defparameter *nvrm-gpu* 0)
 (defparameter *nvrm-exec-open* 0)
+(defparameter *nvrm-tex-said* 0)       ; 1 once a refused textured draw has been named
 (defparameter *nvrm-pic-w* 0)
 (defparameter *nvrm-pic-h* 0)
 (defparameter *nvrm-shown-w* 640)
@@ -570,7 +571,7 @@ upload the kernels -> 1 or 0."
         *nvrm-clears* 0 *nvrm-gpu-clears* 0 *nvrm-fallback-clears* 0
         *nvrm-draws* 0 *nvrm-gpu-draws* 0 *nvrm-fallback-draws* 0
         *nvrm-slot* 0 *nvrm-pending* 0 *nvrm-sem-seq* 0
-        *nvrm-dispatches* 0 *nvrm-skipped* 0 *nvrm-uploads* 0)
+        *nvrm-dispatches* 0 *nvrm-skipped* 0 *nvrm-uploads* 0 *nvrm-tex-said* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0
         (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
   (setq *nvrm-gpu* (nvrm-gpu-open))
@@ -768,6 +769,20 @@ upload the kernels -> 1 or 0."
                 (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
                 (present-skip p 0)))
           (return-from present-draw nil)))
+      ;; the triangle kernel has no texture: drawn by it, a textured draw would show its vertex colours
+      (when (= tex-en 1)
+        (when (= *nvrm-tex-said* 0)
+          (setq *nvrm-tex-said* 1)
+          (host-write-string "present: nvrm: a textured draw refused: ")
+          (host-write-string "only a rectangle list with an untiled texture is drawn (topology ")
+          (host-write-udec topo)
+          (host-write-string ", texture layout ")
+          (host-write-udec (gfx-ref gfx texture 0 layout))
+          (host-write-string ")")
+          (host-newline))
+        (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
+        (present-skip p 0)
+        (return-from present-draw nil))
       (let ((min-x lim-x1) (min-y lim-y1) (max-x lim-x0) (max-y lim-y0) (vi 0))
         (declare (type s32 min-x min-y max-x max-y) (type u32 vi))
         (loop while (< vi imm-n) do
