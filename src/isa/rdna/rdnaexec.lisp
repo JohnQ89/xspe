@@ -502,6 +502,13 @@
         (string-equal (symbol-name name) "v_subbrev_co_u32")
         (search "_co_ci_" (string-downcase (symbol-name name)))))
 
+  (defun rdna-exec-writes-vcc-p (name)
+    "True when VALU instruction NAME writes a per-lane carry/scale bitmask to SDST (VOP3B) or VCC."
+    (or (rdna-exec-vop3b-p name)
+        (search "_co_" (string-downcase (symbol-name name)))
+        (string-equal (symbol-name name) "v_div_scale_f32")
+        (string-equal (symbol-name name) "v_div_scale_f64")))
+
   (defun rdna-exec-src64-kind (name fw)
     "RDNA-READ-SRC64's KIND for instruction NAME of float width FW: 1 a float's operands, 2 a signed integer's, else 0"
     (cond ((> fw 0) 1) ((search "_i64" (string-downcase (symbol-name name))) 2) (t 0)))
@@ -676,12 +683,8 @@
                            (s2-64 (rdna-exec-valu-src64-p name w 2))
                            (is-cmp (rdna-exec-cmp-p name))
                            (is-cmpx (rdna-exec-cmpx-p name))
-                           (is-v3b (rdna-exec-vop3b-p name))
                            (uses-vcc (rdna-exec-uses-vcc-p name))
-                           (writes-vcc (or is-v3b
-                                           (search "_co_" (string-downcase (symbol-name name)))
-                                           (string-equal (symbol-name name) "v_div_scale_f32")
-                                           (string-equal (symbol-name name) "v_div_scale_f64")))
+                           (writes-vcc (rdna-exec-writes-vcc-p name))
                            (widths (loop for i below 3 collect (rdna-exec-src-fwidth name i)))
                            (flt16 (mapcar (lambda (w) (if (= w 16) 1 0)) widths))
                            ;; ABS and NEG of a source that is a float. VOP3B has no ABS: SDST has those bits
