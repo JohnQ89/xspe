@@ -121,6 +121,12 @@
   (bp-load #xC1 (logior (ash 5 4) (ash 7 7) (ash 7 10) (ash 7 13) (ash 1 19)))
   nil)
 
+(defun check-sample-case (label mag sw tw expected)
+  (declare (type string label) (type u32 mag sw tw expected))
+  (bp-load #x80 (ash mag 4))
+  (want label (tex-sample *g* 0 0 (bits-f32 sw) (bits-f32 tw)) expected)
+  nil)
+
 (defun check-coord-case (label mag sw tw expected)
   (declare (type string label) (type u32 mag sw tw expected))
   (bp-load #x80 (ash mag 4))
@@ -175,21 +181,26 @@
     (want "kind 3 row 2 pixel" (pix 14 14) #xFF878787)
     (want "kind 3 row 2 texgen gaps" (- (gx-gap-count *g* +gap-texgen+) g0) 0))
 
-  ;; 5. Huge and non-finite texel coordinates (texcoord 0, row 5, clamped wrap)
-  (cp-load #x60 1)
-  (xf-load1 #x1040 (ash 5 7))
+  ;; 5. Huge and non-finite texel coordinates (direct tex-sample + FIFO rasterizer, clamped wrap)
   ;; IEEE-754 single-float bit patterns: 1e19 = #x5F0AC723, -1e19 = #xDF0AC723,
   ;; +Inf = #x7F800000, -Inf = #xFF800000, qNaN = #x7FC00000
-  (check-coord-case "nearest 1e19" 0 #x5F0AC723 #x5F0AC723 #xFF878787)
-  (check-coord-case "nearest -1e19" 0 #xDF0AC723 #xDF0AC723 #xFF101010)
-  (check-coord-case "nearest +inf" 0 #x7F800000 #x7F800000 #xFF878787)
-  (check-coord-case "nearest -inf" 0 #xFF800000 #xFF800000 #xFF101010)
-  (check-coord-case "nearest nan" 0 #x7FC00000 #x7FC00000 #xFF101010)
-  (check-coord-case "linear 1e19" 1 #x5F0AC723 #x5F0AC723 #xFF878787)
-  (check-coord-case "linear -1e19" 1 #xDF0AC723 #xDF0AC723 #xFF101010)
-  (check-coord-case "linear +inf" 1 #x7F800000 #x7F800000 #xFF878787)
-  (check-coord-case "linear -inf" 1 #xFF800000 #xFF800000 #xFF101010)
-  (check-coord-case "linear nan" 1 #x7FC00000 #x7FC00000 #xFF101010)
+  (check-sample-case "nearest 1e19" 0 #x5F0AC723 #x5F0AC723 #x878787FF)
+  (check-sample-case "nearest -1e19" 0 #xDF0AC723 #xDF0AC723 #x101010FF)
+  (check-sample-case "nearest +inf" 0 #x7F800000 #x7F800000 #x878787FF)
+  (check-sample-case "nearest -inf" 0 #xFF800000 #xFF800000 #x101010FF)
+  (check-sample-case "nearest nan" 0 #x7FC00000 #x7FC00000 #x101010FF)
+  (check-sample-case "linear 1e19" 1 #x5F0AC723 #x5F0AC723 #x878787FF)
+  (check-sample-case "linear -1e19" 1 #xDF0AC723 #xDF0AC723 #x101010FF)
+  (check-sample-case "linear +inf" 1 #x7F800000 #x7F800000 #x878787FF)
+  (check-sample-case "linear -inf" 1 #xFF800000 #xFF800000 #x101010FF)
+  (check-sample-case "linear nan" 1 #x7FC00000 #x7FC00000 #x101010FF)
+
+  ;; End-to-end FIFO draw with 1e19 / -1e19 / NaN through vertex transform and rasterizer
+  (cp-load #x60 1)
+  (xf-load1 #x1040 (ash 5 7))
+  (check-coord-case "fifo nearest 1e19" 0 #x5F0AC723 #x5F0AC723 #xFF878787)
+  (check-coord-case "fifo linear -1e19" 1 #xDF0AC723 #xDF0AC723 #xFF101010)
+  (check-coord-case "fifo linear nan" 1 #x7FC00000 #x7FC00000 #xFF101010)
 
   (if (= *bad* 0)
       (host-write-string "all as wanted")
