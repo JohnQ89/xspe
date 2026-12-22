@@ -12,5 +12,5 @@
     #:vu-run #:vu-step #:vu-xgkick #:vu-xtop #:vu-decode-upper #:vu-decode-lower
     ;; the VIF (vif.lisp)
     #:vif #:make-vif #:vif-id #:vif-regs #:vif-word #:vif-reset #:vif-reg-index
-    #:vif-direct-qword #:vif-start-micro #:vif-raise #:vif-mskpath3
+    #:vif-direct-qword #:vif-start-micro #:vif-raise #:vif-mskpath3 #:vif-flusha
     #:vif-codes #:vif-unpacks #:vif-unknown #:vif-stall #:vif-lost #:vif-cancel-stall))

@@ -38,7 +38,8 @@
 ;;;; The machine provides what a VIF reaches beyond its VU, by defining
 ;;;; again: VIF-DIRECT-QWORD (DIRECT's quadwords to the GIF's PATH2),
 ;;;; VIF-START-MICRO (MSCAL/MSCNT: run the micro program, by default to its
-;;;; end at once), VIF-RAISE (a code with the interrupt bit), VIF-MSKPATH3.
+;;;; end at once), VIF-RAISE (a code with the interrupt bit), VIF-MSKPATH3,
+;;;; VIF-FLUSHA (VIF1 waits for PATH3 too).
 
 (in-package :isa.vu)
 
@@ -68,7 +69,7 @@
 
 ;;; ---- the machine's hooks ------------------------------------------------------------------
 
-(declaim (notinline vif-direct-qword vif-start-micro vif-raise vif-mskpath3))
+(declaim (notinline vif-direct-qword vif-start-micro vif-raise vif-mskpath3 vif-flusha))
 (defun vif-direct-qword (v lo hi)
   "a quadword of DIRECT/DIRECTHL for the GIF (the machine's PATH2)"
   (declare (type vif v) (type (unsigned-byte 64) lo hi) (ignore v lo hi))
@@ -84,6 +85,10 @@
   nil)
 (defun vif-mskpath3 (v on)
   (declare (type vif v) (type (unsigned-byte 1) on) (ignore v on))
+  nil)
+(defun vif-flusha (v)
+  "FLUSHA: the codes after it wait for PATH3's transfers too"
+  (declare (type vif v) (ignore v))
   nil)
 
 ;;; ---- UNPACK -------------------------------------------------------------------------------
@@ -206,7 +211,8 @@
       ((= code #x05) (setf (vreg v +vif-mode+) (logand imm 3)))
       ((= code #x06) (vif-mskpath3 v (ldb (byte 1 15) imm)))
       ((= code #x07) (setf (vreg v +vif-mark+) imm (vreg v +vif-stat+) (logior (vreg v +vif-stat+) #x40)))
-      ((or (= code #x10) (= code #x11) (= code #x13)))
+      ((or (= code #x10) (= code #x11)))
+      ((= code #x13) (vif-flusha v))
       ((or (= code #x14) (= code #x15)) (vif-micro v u (* 8 imm)))
       ((= code #x17) (vif-micro v u (vu-tpc u)))
       ((= code #x20) (setf (vif-left v) 1))

@@ -62,9 +62,9 @@ nothing per element and cycle row. MSCAL on VIF1 swaps the double buffer
 (TOP <- TOPS, DBF flips, TOPS <- BASE (+ OFST)). A machine provides what
 the VIF reaches outside its VU by defining again `vif-direct-qword`
 (DIRECT's quadwords: the GIF's PATH2), `vif-start-micro`, `vif-raise`
-(the interrupt bit), `vif-mskpath3`, and for the VU `vu-xgkick` and
+(the interrupt bit), `vif-mskpath3`, `vif-flusha`, and for the VU `vu-xgkick` and
 `vu-xtop` (src/sys/ps2/vu.lisp). Not yet: the VIF's stall on the
-interrupt bit, FLUSH waits, STAT's busy bits (transfers end at once).
+interrupt bit, FLUSHE's and FLUSH's waits, STAT's busy bits (transfers end at once).
 
 ## Tests
 

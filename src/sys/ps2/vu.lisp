@@ -71,7 +71,8 @@
     (cond ((= i 1)
            (when (logbitp 0 v) (isa.vu:vif-reset vif))
            (when (and (logbitp 3 v) (= (isa.vu:vif-cancel-stall vif (if (= n 0) *vu0* *vu1*)) 1))
-             (dma-vif-resume n)))
+             (dma-vif-resume n))
+           (when (= n 1) (path3-flush)))
           ((= i 2) (setf (aref (isa.vu:vif-regs vif) i) (logand v 7)))
           ((or (= i 3) (>= i 16)) (setf (aref (isa.vu:vif-regs vif) i) v))
           (t nil)))
@@ -90,12 +91,17 @@
   nil)
 
 (defun isa.vu:vif-mskpath3 (v on)
-  "VIF1's MSKPATH3 masks PATH3 or lets it go: a GIF channel that waited for the mask starts at the code that takes
-   it away, before the codes after it (dmac.lisp); VIF0 has no such command"
+  "VIF1's MSKPATH3 masks PATH3 or lets it go: a GIF channel that waited for the mask sends a packet at the code that
+   takes it away, before the codes after it, and goes on beside them (dmac.lisp); VIF0 has no such command"
   (declare (type isa.vu:vif v) (type (unsigned-byte 1) on))
   (when (= (isa.vu:vif-id v) 1)
     (setq *m3p* on)
-    (when (= on 0) (path3-unmasked)))
+    (when (= on 0) (path3-beside-vif1)))
+  nil)
+
+(defun isa.vu:vif-flusha (v)
+  (declare (type isa.vu:vif v))
+  (when (= (isa.vu:vif-id v) 1) (path3-flush))
   nil)
 
 (defun isa.vu:vu-xtop (cpu which)

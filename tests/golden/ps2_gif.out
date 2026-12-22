@@ -7,6 +7,7 @@ ok MSKPATH3 0: GIF_STAT
 ok the channel ran: STR clear, TEST_1, CIS
 ok GIF_MODE M3R: GIF_STAT bit 0
 ok masked by GIF_MODE: the channel waits
+gif: GIF_MODE's M3R cleared with the GIF channel waiting: the channel runs to its end at once, so a mask set again holds none of its packets back (said once)
 ok M3R gone: it ran
 ok both masks: GIF_STAT, the channel waits
 ok M3R gone, M3P still on: still waits
@@ -30,4 +31,22 @@ gs prim frame 0 n 0 attr 00B | 160 320 z 5 c 80402010 stq 00000000 00000000 0000
 gs prim frame 0 n 1 attr 00B | 176 320 z 5 c 80402010 stq 00000000 00000000 00000000 uv 0 0 f 0 | 304 400 z 6 c 80402011 stq 00000000 00000000 00000000 uv 0 0 f 0 | 432 320 z 7 c 80402012 stq 00000000 00000000 00000000 uv 0 0 f 0
 ok two triangles traced, the third past the frame not
 vu1 program frame 0 pc 0000 vi 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000
+ok 13 packets over two buffers, a window of NOPs for each: every sprite its own texture
+ok   then both channels ended
+ok the draws beside the next packet: every sprite its own texture
+ok   then both channels ended
+ok windows of 256 NOPs: the same
+ok   then both channels ended
+ok a packet, then masked: STR, no CIS, M3P and P3Q, FQC 7 counted from inside the call
+ok FLUSHA while masked, packets left: VIF1 goes on, PATH3 waits
+ok FLUSH in a window waits for no more of PATH3
+ok GIF_MODE's M3R holds it when VIF1's mask goes
+ok and VIF1's when M3R goes
+ok a stop in the last tag's data
+ok the last packet, and the channel's end
+ok FLUSHA in a window waits for all PATH3 has
+ok a window with as much work as a packet: two go
+ok VIF1's transfer over, PATH3 unmasked: it ends
+gif: GIF_MODE's IMT: intermittent mode is not modelled, a PATH3 packet goes whole (said once)
+ok GIF_MODE's IMT in GIF_STAT
 [exit 0]

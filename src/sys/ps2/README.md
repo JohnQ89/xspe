@@ -15,7 +15,7 @@ needed or read.
 | `bus0.lisp` | loaded before the ISAs: the EE's loads, stores and fetches go through the bus (`src/isa/mips/state.lisp`, "A machine's bus") |
 | `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions; the 256-byte lines of RAM a recompiled block holds code of, unmarked by any write of the machine (its `mem-write`, `guest-move`, `guest-zero` and `iso-read-raw` shadow core's and lib's) |
 | `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |
-| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ; a VIF channel stopped by its VIF's stall goes on at STC), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it, GIF_STAT's P3Q and FQC say its FIFO); CPCOND0 (BC0T/BC0F) from D_STAT's CIS and D_PCR's CPC |
+| `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ; a VIF channel stopped by its VIF's stall goes on at STC), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel stops for it between packets, a packet goes at each MSKPATH3 0 and FLUSHA waits for the rest, GIF_STAT's P3Q and FQC say its FIFO); CPCOND0 (BC0T/BC0F) from D_STAT's CIS and D_PCR's CPC |
 | `ipu.lisp` | the IPU at 10002000h: IPU_CMD, IPU_CTRL, IPU_BP, IPU_TOP, the input FIFO fed by DMA channel 4 a quadword at a time, the bit stream, its ten commands (BCLR, IDEC, BDEC, VDEC, FDEC, SETIQ, SETVQ, CSC, PACK, SETTH), the output by DMA channel 3; a code that is no command is said and keeps the unit busy |
 | `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts (the VIF stalls at a code with the interrupt bit, STAT's INT and VIS, until FBRST's STC), VU0 shared with the EE's COP2 (VCALLMS) |
 | `kern.lisp` | the EE kernel: threads, the scheduler, semaphores, interrupt handlers and their dispatch, alarms |
@@ -143,7 +143,7 @@ the IPU's output FIFO (10007000h) and the time the IPU's commands take, the
 SPU2's effects (reverb) and its capture areas (its voices
 and dry mix are there, `spu2io.lisp`), the CDVD's
 timing, event flags, VU pipelines,
-the VIF's stalls other than the interrupt bit's (STOP, ForceBreak, errors), DMAC stall control and MFIFO, bus timing, the IOP in LLE,
+the VIF's stalls other than the interrupt bit's (STOP, ForceBreak, errors), DMAC stall control and MFIFO (said when a program sets it), the GIF's intermittent mode (said too), bus timing, the IOP in LLE,
 USB devices (the host controller is there with nothing on its ports,
 `usb.lisp`).
 

@@ -7,7 +7,9 @@
 ;;;; away, before the codes after it); GIF_STAT says the mask (M3R
 ;;;; bit 0, M3P bit 1) and, while the channel waits, its request (P3Q) and
 ;;;; the quadwords in the GIF's FIFO (FQC: what the channel has to send, up
-;;;; to 16) [EEUM] "GIF_STAT", "MSKPATH3". A VIF1 chain stopped by a code
+;;;; to 16) [EEUM] "GIF_STAT", "MSKPATH3". A mask set again holds PATH3 at
+;;;; the end of the packet in progress: textures sent in thirteen packets over
+;;;; two buffers in turn, each drawn with before the next covers it. A VIF1 chain stopped by a code
 ;;;; with the interrupt bit, and going on at FBRST's STC. Then the control mode's trace of
 ;;;; the GS's primitives (src/sys/ps2/present.lisp).
 
@@ -35,6 +37,151 @@
   (ldb (byte 1 8) (io-read32 #x1000A000)))
 
 (defun cis2 () (ldb (byte 1 2) (io-read32 #x1000E010)))
+
+;;; ---- PATH3 a packet at a time ---------------------------------------------------------------
+
+(defvar *at* 0)
+(defun q (lo &optional (hi 0))
+  "a quadword at *AT*, which moves on"
+  (ram-write64 *at* lo) (ram-write64 (+ *at* 8) hi)
+  (setq *at* (+ *at* 16)))
+(defun words (&rest w)
+  "32-bit words, four a quadword, zeros (VIF NOPs) to its end"
+  (loop while w do
+    (let ((a (or (pop w) 0)) (b (or (pop w) 0)) (c (or (pop w) 0)) (d (or (pop w) 0)))
+      (q (logior a (ash b 32)) (logior c (ash d 32))))))
+(defun dma-tag (id qwc &optional (addr 0)) (q (logior qwc (ash id 28) (ash addr 32))))
+(defun a+d-tag (nloop eop) (q (logior nloop (ash eop 15) (ash 1 60)) #xE))
+
+(defconstant +packets+ 13)
+(defun texel (n i) (logior #x80000000 (ash (+ n 1) 8) i))
+(defun half (n) (if (evenp n) #x400 #x420))         ; the two buffers' base blocks, in turn
+
+(defun textures-chain ()
+  "at #xA0000, the GIF channel's chain: packet N uploads an 8 x 8 PSMCT32 texture to its half; its last quadwords and
+   the first of packet N + 1 come with a call, so the channel stops inside it"
+  (setq *at* #xA8000)                               ; the routine: two A+D NOPs, ret
+  (dma-tag 6 2) (q 0 #x7F) (q 0 #x7F)
+  (dotimes (n +packets+)
+    (setq *at* (+ #xB0000 (* n #x200)))
+    (q (logior 16 (ash 2 58)))                      ; IMAGE, 16 quadwords
+    (dotimes (i 16)
+      (let ((k (* 4 i)))
+        (q (logior (texel n k) (ash (texel n (+ k 1)) 32)) (logior (texel n (+ k 2)) (ash (texel n (+ k 3)) 32))))))
+  (setq *at* #xA0000)
+  (dotimes (n +packets+)
+    (dma-tag 1 5)
+    (a+d-tag 4 0)
+    (q (logior (ash (half n) 32) (ash 1 48)) #x50)   ; BITBLTBUF: DBP, DBW 1, PSMCT32
+    (q 0 #x51) (q (logior 8 (ash 8 32)) #x52) (q 0 #x53)
+    (dma-tag 3 17 (+ #xB0000 (* n #x200)))
+    (if (= n (- +packets+ 1))
+        (progn (dma-tag 7 2) (a+d-tag 1 1) (q 0 #x7F))
+        (progn (dma-tag 5 3 #xA8000) (a+d-tag 1 1) (q 0 #x7F) (a+d-tag 2 0)))))
+
+(defun draws-chain (beside nops)
+  "at #xC0000, VIF1's chain: for each packet FLUSHA, MSKPATH3 0, NOPS NOPs, MSKPATH3 1, and a sprite with a packet's
+   texture at (8 N, 0): with BESIDE 0 this packet's, after another FLUSHA; with 1 the packet's before, in the other
+   buffer, and the last one's after all"
+  (setq *at* #xC0000)
+  (dotimes (w (+ +packets+ beside))
+    (let* ((tag *at*) (n (max 0 (- w beside))) (x (* 128 n)))
+      (dma-tag 1 0)
+      (when (< w +packets+)
+        (words #x13000000 0 0 #x06000000)
+        (apply #'words (make-list nops :initial-element 0))
+        (words #x06008000 0 0 0))
+      (words #x11000000 (if (and (= beside 1) (< 0 w +packets+)) 0 #x13000000) 0 (logior #x50000000 7))
+      (a+d-tag 6 1)
+      (q (logior (half n) (ash 1 14) (ash 3 26) (ash 3 30) (ash 1 34) (ash 1 35)) #x06)   ; TEX0_1: 8 x 8, RGBA, decal
+      (q (logior 6 (ash 1 4) (ash 1 8)) #x00)       ; PRIM: a sprite, TME, FST
+      (q 0 #x03) (q x #x05)
+      (q (logior 128 (ash 128 16)) #x03) (q (logior (+ x 128) (ash 128 16)) #x05)
+      (ram-write64 tag (logior (- (ash (- *at* tag) -4) 1) (ash 1 28)))))
+  (dma-tag 7 0))
+
+(defun start-chain (ch base)
+  (io-write32 (+ (dma-ch-base ch) #x30) base) (io-write32 (+ (dma-ch-base ch) #x20) 0)
+  (io-write32 (dma-ch-base ch) #x105))
+(defun str-of (ch) (ldb (byte 1 8) (io-read32 (dma-ch-base ch))))
+
+(defun drawn-right ()
+  "the packets whose sprite shows their texture whole"
+  (loop for n below +packets+
+        when (loop for i below 64
+                   always (= (isa.gs:gs-read-pixel *gsm* isa.gs:+psmct32+ 0 2 (+ (* 8 n) (logand i 7)) (ash i -3)) (texel n i)))
+          collect n))
+
+(defun screen-reset ()
+  (isa.gs:gs-reset *gsm*)
+  (loop for (reg value) in `((#x4C ,(ash 2 16)) (#x4E ,(ash 1 32)) (#x18 0) (#x40 ,(logior (ash 127 16) (ash 63 48)))
+                             (#x47 #x30000) (#x1A 1) (#x14 0) (#x08 0))
+        do (isa.gs:gs-write *gsm* reg value)))
+
+(defun path3-packets ()
+  "PATH3's packets one at a time through VIF1's windows"
+  (let ((all (loop for n below +packets+ collect n)))
+    ;; windows of 96 NOPs, 24 quadwords, and of 256, 64 quadwords; a packet has 27
+    (vif1-codes #x06008000 0 0 0)
+    (loop for (beside nops label) in '((0 96 "13 packets over two buffers, a window of NOPs for each: every sprite its own texture")
+                                       (1 96 "the draws beside the next packet: every sprite its own texture")
+                                       (1 256 "windows of 256 NOPs: the same"))
+          do (screen-reset)
+             (io-write32 #x1000E010 6)
+             (textures-chain)
+             (draws-chain beside nops)
+             (start-chain 2 #xA0000)
+             (start-chain 1 #xC0000)
+             (check label (drawn-right) all)
+             (check "  then both channels ended" (list (str-of 1) (str-of 2) (cis2)) '(0 0 1)))
+    (io-write32 #x1000E010 6))
+  ;; small packets, TEST_1 = 1, 2, ...: a chain that stops inside its call
+  (setq *at* #xA8000) (dma-tag 6 2) (q 2 #x47) (q 0 #x7F)
+  (setq *at* #xA0000)
+  (dma-tag 5 3 #xA8000) (a+d-tag 1 1) (q 1 #x47) (a+d-tag 2 1)
+  (dma-tag 7 4) (a+d-tag 1 1) (q 3 #x47) (a+d-tag 1 1) (q 4 #x47)
+  (flet ((window (&rest codes)
+           (setq *at* #xC0000) (apply #'words codes)
+           (io-write32 #x10009010 #xC0000) (io-write32 #x10009020 (ash (- *at* #xC0000) -4))
+           (io-write32 #x10009000 #x101))
+         (state () (list (test1) (str-of 2) (cis2) (ldb (byte 24 0) (io-read32 #x10003020))
+                         (ldb (byte 5 24) (io-read32 #x10003020)))))
+    (start-chain 2 #xA0000)
+    (window #x06000000 0 0 #x06008000)
+    (check "a packet, then masked: STR, no CIS, M3P and P3Q, FQC 7 counted from inside the call" (state) '(1 1 0 #x42 7))
+    (window #x13000000 0 0 0)
+    (check "FLUSHA while masked, packets left: VIF1 goes on, PATH3 waits" (cons (str-of 1) (state)) '(0 1 1 0 #x42 7))
+    (window #x06000000 #x11000000 #x06008000 0)
+    (check "FLUSH in a window waits for no more of PATH3" (state) '(2 1 0 #x42 4))
+    (io-write32 #x10003010 1)
+    (window #x06000000 #x13000000 0 0)
+    (check "GIF_MODE's M3R holds it when VIF1's mask goes" (state) '(2 1 0 #x41 4))
+    (window #x06008000 0 0 0)
+    (io-write32 #x10003010 0)
+    (check "and VIF1's when M3R goes" (state) '(2 1 0 #x42 4))
+    (window #x06000000 0 0 #x06008000)
+    (check "a stop in the last tag's data" (state) '(3 1 0 #x42 2))
+    (window #x06000000 0 0 #x06008000)
+    (check "the last packet, and the channel's end" (state) '(4 0 1 2 0))
+    (io-write32 #x1000E010 6)
+    ;; FLUSHA in a window: all of them go before the DIRECT's TEST_1 = 9
+    (start-chain 2 #xA0000)
+    (window #x06000000 #x13000000 #x06008000 #x50000002 (logior 1 (ash 1 15)) #x10000000 #xE 0 9 0 #x47 0)
+    (check "FLUSHA in a window waits for all PATH3 has" (state) '(9 0 1 2 0))
+    (io-write32 #x1000E010 6)
+    ;; work in a window: once VIF1 took as many quadwords as the first packet's two, the second goes
+    (start-chain 2 #xA0000)
+    (window #x06000000 #x03000001 0 0 #x03000002 0 0 0 #x06008000 0 0 0)
+    (check "a window with as much work as a packet: two go" (state) '(2 1 0 #x42 4))
+    ;; left unmasked at the end of VIF1's transfer: the rest goes
+    (window #x06000000 0 0 0)
+    (check "VIF1's transfer over, PATH3 unmasked: it ends" (state) '(4 0 1 0 0))
+    (io-write32 #x1000E010 6)
+    ;; intermittent mode is said, and read back in GIF_STAT
+    (io-write32 #x10003010 4)
+    (check "GIF_MODE's IMT in GIF_STAT" (io-read32 #x10003020) 4)
+    (io-write32 #x10003010 0))
+  nil)
 
 (defun gif-main ()
   (stage-reset)
@@ -99,7 +246,7 @@
   (dotimes (i 6) (ram-write64 (+ #x82010 (* 8 i)) 0))
   (ram-write64 #x82040 (logior 0 (ash 2 28) (ash #x83000 32))) (ram-write64 #x82048 0) ; next #x83000
   (ram-write64 #x83000 (logior 2 (ash 7 28))) (ram-write64 #x83008 0)       ; end, 2 quadwords
-  (dotimes (i 4) (ram-write64 (+ #x83010 (* 8 i)) 0))
+  (dotimes (i 4) (ram-write64 (+ #x83010 (* 8 i)) (if (= i 2) (ash 1 15) 0)))   ; the last a tag with EOP: the packet ends
   (io-write32 #x1000A030 #x82000) (io-write32 #x1000A020 0) (io-write32 #x1000A000 #x105)
   (check "a chain of cnt 3, next, end 2: FQC 5" (ldb (byte 5 24) (io-read32 #x10003020)) 5)
   (vif1-codes #x06000000 0 0 0)
@@ -192,6 +339,7 @@
   (mem-write 32 (+ +vu1-micro+ 8) (bswap 32 #x8000033C)) (mem-write 32 (+ +vu1-micro+ 12) (bswap 32 #x000002FF))
   (isa.vu:vif-start-micro *vif1* *vu1* 0)
   (setq *gs-trace-until* *vblanks*)
+  (path3-packets)
   nil)
 
 (gif-main)

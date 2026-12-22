@@ -280,7 +280,7 @@
   (declare (type (unsigned-byte 32) p) (type (unsigned-byte 64) lo hi))
   (case (logand p #xFFFFF000)
     (#x10004000 (vif-fifo-qword 0 lo hi))
-    (#x10005000 (vif-fifo-qword 1 lo hi))
+    (#x10005000 (vif-fifo-qword 1 lo hi) (path3-flush))
     (#x10006000 (gif-path-qword 3 lo hi))
     (#x10007000 (when (= (logand p #xFF0) #x010) (ipu-fifo-write lo hi)))
     (t (io-write32 p (ldb (byte 32 0) lo)) (io-write32 (+ p 4) (ldb (byte 32 32) lo))

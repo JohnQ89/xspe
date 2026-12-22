@@ -31,7 +31,7 @@
   (nreg 16 :type (unsigned-byte 8))
   (regs 0 :type (unsigned-byte 64))
   (ri 0 :type (unsigned-byte 8))          ; the next descriptor
-  (eop 0 :type (unsigned-byte 1))         ; the current tag's EOP
+  (eop 1 :type (unsigned-byte 1))         ; the last tag's EOP; 1 after a reset, no packet is open then
   (pre 0 :type (unsigned-byte 1))         ; 1: the current tag writes PRIM first
   (prim 0 :type (unsigned-byte 16))
   (tags 0 :type (unsigned-byte 64))       ; tags seen
@@ -39,7 +39,7 @@
 
 (defun gif-reset (f)
   (declare (type gif f))
-  (setf (gif-active f) 0 (gif-nloop f) 0 (gif-ri f) 0 (gif-eop f) 0)
+  (setf (gif-active f) 0 (gif-nloop f) 0 (gif-ri f) 0 (gif-eop f) 1)
   nil)
 
 (defun gif-idle-p (f)
