@@ -145,6 +145,9 @@
           (gpu-unit-fs (find-cost-model 'isa.spirv::navi22) (gpu-slot 0))
           (getf (costm-props (find-cost-model 'isa.spirv::navi22)) :fadd-from)
           (/ (* per 65536) 1d9)))
+;; with a unit time the card has a share of a dispatch, once its submit and wait are worth it
+(slots '(:host :sw :cost :cpu :clock-mhz 5240 :cores 6) '(:host :vk :cost navi22 :memory :local :link-mbps 31507))
+(show "a CPU of six cores beside the RX 6700 XT, no bytes moved" *kernel* '(65536 1048576 67108864) :gran 64)
 (slots '(:host :vk :cost navi44 :memory :local))
 (show "a dGPU whose link is not known" *reader* '(4096) :gran 64)
 

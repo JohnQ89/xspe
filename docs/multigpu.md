@@ -103,7 +103,7 @@ A GPU is near the CPU or far from it:
 A work item says how many bytes of the CPU's memory it reads and writes (`:bytes`). On a slot of the CPU's memory
 (`sw`, an integrated GPU) its model's `:load` and `:store` price them; on a slot of its own memory they also cross
 the link. The launch adds the CPU's round trip of a submit and its wait, measured by `tools/vkcost`
-(`vkWaitForFences`' "submit+wait round trip": 60.8 us on an RX 6700 XT). So a small dispatch, or one that reads
+(`vkWaitForFences`' "submit+wait round trip": 62.4 us on an RX 6700 XT). So a small dispatch, or one that reads
 the CPU's data, goes to the CPU or the iGPU, and a large one whose data is the dGPU's own goes to the dGPU.
 
 The gaps: a model's `:load` is a cache hit, not DRAM's bandwidth; the round trips of the 610M and the 9060 XT are
@@ -129,13 +129,13 @@ f64 factor is not applied to `:fdiv64` and `:fsqrt64`.
 * **work**: the item's operations priced by the slot's rows (in fadds), times the device's time of one fadd over
   the whole device, `:fadd-fs` (femtoseconds, the reference test of the model's run: 134 for the RX 9060 XT, 3526
   for the Radeon 610M). A card with no such run may have it derived, marked `:fadd-from` (152 for the RX 6700 XT: the
-  Radeon 610M's times the ratio of one kernel's time on the two, tools/costgen's `fadd_sources`). The processor's model is in cycles: a cycle is the slot's clock over its physical cores (an
-  SMT thread shares its core's vector units). A Voodoo's model is in clocks: its item is a pixel (`:pixel`), its launch a triangle's
+  Radeon 610M's times the ratio of one kernel's time on the two, tools/costgen's `fadd_sources`). The processor's model
+  is in cycles: a cycle is the slot's clock over its physical cores (an SMT thread shares its core's vector units). A Voodoo's model is in clocks: its item is a pixel (`:pixel`), its launch a triangle's
   setup (`:setup`), and a clock is `:clock-mhz`'s. A model without the time of its unit (the generic model) or
   without a class of the item cannot price the work: its slot takes no share, and the plan names why.
-* **launch**: the measured fit of the dispatch command (`vkCmdDispatch`'s `:a` and `:groups-of-64`,
-  `tools/vkcost`), plus the item list `:launch` in the model's classes. A model with neither is priced 0 and named
-  once: a cost in speed, never a wrong result.
+* **launch**: the fixed part of the dispatch command's measured fit (`vkCmdDispatch`'s `:a`, `tools/vkcost`; its price a
+  group is the time the measured kernels ran, which **work** prices for this one), plus the item list `:launch` in the
+  model's classes. A model with neither is priced 0 and named once: a cost in speed, never a wrong result.
 * **move** (step 2): the bytes that another slot owns, at the bus's measured rate (`vkCmdCopyBuffer`'s fit from
   host-visible memory).
 

@@ -76,6 +76,11 @@ the same kernel with its bytes in the dGPU's own memory (no move)
 navi22's submit and wait round trip, the CPU's: 62.4 us
 navi22: a dispatch, its submit and its wait 62.44 us whatever its groups
 navi22: a fadd 152 fs, from raphael; heavy.comp's 65536 invocations priced 16.5 us, measured 15.2
+a CPU of six cores beside the RX 6700 XT, no bytes moved
+  65536 items: slot 0 65536; ends at 9.4 us
+    slot 0: znver5 has no measured launch, priced 0
+  1048576 items: slot 0 492608, slot 1 555968; ends at 70.5 us
+  67108864 items: slot 0 6576704, slot 1 60532160; ends at 941.3 us
 a dGPU whose link is not known
   4096 items: slot 0 4096; ends at 0.1 us
     slot 0: navi44 has no measured launch, priced 0
