@@ -360,6 +360,19 @@
   (setf (aref *rec-code* (+ 65536 opc)) 0)
   nil)
 
+(defun rec-ppc-branch-ok-p (opc p target)
+  "1 when PPC64 B (opc 18, +/-32 MiB) or BC (opc 16, +/-32 KiB) at P reaches TARGET, else 0"
+  (declare (type u8 opc) (type u32 p target))
+  (let ((far (if (>= target p) (- target p) (- p target)))
+        (room (if (= opc 18) #x2000000 #x8000)))
+    (declare (type u64 far room))
+    (if (or (and (/= opc 18) (/= opc 16))
+            (/= (logand far 3) 0)
+            (> far room)
+            (and (= far room) (>= target p)))
+        0
+        1)))
+
 (defun rec-patch-rel32 (at)
   "patch the B (opcode 18, +/-32 MiB) or BC (opcode 16, +/-32 KiB) ending at AT to branch to *rec-pos*"
   (declare (type u32 at))
@@ -370,14 +383,9 @@
                     (ash (aref *rec-code* (+ p 2)) 8)
                     (aref *rec-code* (+ p 3))))
          (opc (ldb (byte 6 26) w))
-         (far (if (>= target p) (- target p) (- p target)))
-         (room (if (= opc 18) #x2000000 #x8000))
          (d (wrap 64 (- target p))))
-    (declare (type u32 p target) (type u64 w far room d) (type u8 opc))
-    (when (or (and (/= opc 18) (/= opc 16))
-              (/= (logand far 3) 0)
-              (> far room)
-              (and (= far room) (>= target p)))
+    (declare (type u32 p target) (type u64 w d) (type u8 opc))
+    (when (= (rec-ppc-branch-ok-p opc p target) 0)
       (rec-ppc-branch-overflow p target opc))
     (setq w (if (= opc 18)
                 (logior (logand w #xFC000003) (ash (ldb (byte 24 2) d) 2))
@@ -742,17 +750,11 @@
   "patch PPC64 B/BL (+/-32 MiB) or BC (+/-32 KiB) word W at AT to TARGET -> u64 (bit 32 = overflow)"
   (declare (type u64 w) (type u32 at target))
   (let* ((opc (ldb (byte 6 26) w))
-         (uncond (= opc 18))
-         (far (if (>= target at) (- target at) (- at target)))
-         (room (if uncond #x2000000 #x8000))
          (d (wrap 64 (- target at))))
-    (declare (type u8 opc) (type u64 far room d))
-    (if (or (and (/= opc 18) (/= opc 16))
-            (/= (logand far 3) 0)
-            (> far room)
-            (and (= far room) (>= target at)))
+    (declare (type u8 opc) (type u64 d))
+    (if (= (rec-ppc-branch-ok-p opc at target) 0)
         (ash 1 32)
-        (if uncond
+        (if (= opc 18)
             (logior (logand w #xFC000003) (ash (ldb (byte 24 2) d) 2))
             (logior (logand w #xFFFF0003) (ash (ldb (byte 14 2) d) 2))))))
 
