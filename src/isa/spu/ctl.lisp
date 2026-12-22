@@ -116,8 +116,13 @@
 
 (definsn spu lnop "00000000001 ---------------------" (:asm "lnop") nil)
 (defspu nop :rr #x201 () nil)
-(defspu sync :rr #x002 () nil)      ; the C bit (instruction cache sync) is a no-op too
-(defspu dsync :rr #x003 () nil)
+;; SYNC and DSYNC end every load, store and channel access before any after them ([CBEHB] 20.1.3.1, 20.1.3.2): an order
+;; for who else reads or writes this local store. SYNC's C bit (channels) and its fetch are no-ops; where the guest's
+;; threads never run at once both are
+(defmacro def-spu-barrier (name op)
+  `(defspu ,name :rr ,op () ,(and (build-has :threads-host) '(order-accesses :ll :ls :ss :sl))))
+(def-spu-barrier sync #x002)
+(def-spu-barrier dsync #x003)
 ;; the SPU has no readable SPRs in this model: mfspr reads 0, mtspr is ignored
 (defspu mfspr :rr #x00c (rt ra) (set-reg gpr rt 0))
 (defspu mtspr :rr #x10c (ra rt) nil)

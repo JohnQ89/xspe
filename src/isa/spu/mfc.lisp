@@ -20,6 +20,18 @@
 ;;;; behind it; the commands of other groups are performed. RPCS3's
 ;;;; SPUThread.cpp [RPCS3] (facts only).
 ;;;;
+;;;; What the other threads see of it ([CBEHB] 20.1.4, core's order.lisp). A
+;;;; transfer is plain loads or stores of main memory, in no order for another
+;;;; processor, as on the console. BARRIER, MFCSYNC and MFCEIEIO keep every
+;;;; access before them and after them in order: the architecture gives the
+;;;; last two less, the Cell treats the three alike (20.1.4.1, 20.1.4.2). A
+;;;; fence bit keeps the accesses before in front of this command's, and so does
+;;;; PUTQLLUC; a barrier bit keeps those after it behind it too. A GETLLAR, and
+;;;; a tag group's status, come before the accesses after them: the data is
+;;;; there. The status orders no PUT for another processor: it says that the
+;;;; local store may be used again, not that the data is in main memory
+;;;; (20.1.6.2).
+;;;;
 ;;;; A malformed command (bad size or alignment) records itself in mfc-error,
 ;;;; with its LSA, EA, size and the rule it breaks for the report
 ;;;; (MFC-ERROR-SAY), and halts the SPU (the hardware raises a DMA error
@@ -240,13 +252,25 @@
   (declare (type spu cpu) (ignorable cpu))
   t)
 
+;; What the bits of command CMD, BASE without them, ask of the other threads' view: its own accesses are loads of main
+;; memory for a get, stores for every other, a list's alike. Nothing where the guest's threads never run at once
+(defmacro mfc-order-before ()
+  (when (build-has :threads-host)
+    '(cond ((and (logtest cmd 3) (or (= base +mfc-get+) (= base +mfc-getl+))) (order-accesses :ll :sl))
+           ((or (= cmd +mfc-putqlluc+) (and (logtest cmd 3) (< base +mfc-putlluc+))) (order-accesses :ls :ss)))))
+(defmacro mfc-order-after ()
+  (when (build-has :threads-host)
+    '(when (and (logbitp 0 cmd) (< base +mfc-putlluc+))
+      (if (or (= base +mfc-get+) (= base +mfc-getl+)) (order-accesses :ll :ls) (order-accesses :ss :sl)))))
+
 (defun mfc-execute (cpu cmd tag size lsa ea q)
   "perform one MFC command, queue entry Q"
   (declare (type spu cpu) (type (unsigned-byte 8) cmd) (type (unsigned-byte 5) tag q)
            (type (unsigned-byte 32) size lsa ea))
   (let ((base (logand cmd #xF4)))       ; without the b, f and s bits
+    (mfc-order-before)
     (cond
-      ((or (= cmd +mfc-barrier+) (= cmd +mfc-eieio+) (= cmd +mfc-sync+)) nil)
+      ((or (= cmd +mfc-barrier+) (= cmd +mfc-eieio+) (= cmd +mfc-sync+)) (order-accesses :ll :ls :ss :sl))
       ;; no line of the SPUs' space can be reserved: it is no memory
       ((and (>= ea +mfc-spu-space+)
             (or (= cmd +mfc-getllar+) (= cmd +mfc-putllc+) (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+)))
@@ -261,6 +285,7 @@
            (dotimes (i 128) (setf (aref ls (+ to i)) (aref llr i)))
            (mfc-reserve cpu line)
            (mfc-line-note cpu line 128 0))
+         (order-accesses :ll :ls)
          (spu-mem-wrote cpu to 128)
          (setf (spu-llr-ea cpu) line (spu-llr-valid cpu) 1
                (spu-mfc-atomic-stat cpu) +mfc-getllar-success+ (spu-mfc-atomic-count cpu) 1)))
@@ -303,6 +328,7 @@
          (declare (type (unsigned-byte 8) why))
          (unless (= why 0) (mfc-fail cpu cmd lsa ea 4 why))))
       (t (mfc-fail cpu cmd lsa ea size 7)))
+    (mfc-order-after)
     nil))
 
 (defun mfc-enqueue (cpu cmd)

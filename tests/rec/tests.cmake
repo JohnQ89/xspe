@@ -954,6 +954,11 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
             ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
             ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/order.lisp ${rec_t}/threads.h
             ${rec_t}/threads.c)
+        # the same with an SPU's DMA for one of the two: the MFC's barriers, fence and barrier bits, GETLLAR
+        xspe_lower_run(rec_order_spu rec_order_spu NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
+            ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
+            ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/spuorder.lisp ${rec_t}/threads.h
+            ${rec_t}/threads.c)
     endif()
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
     # x86-64 table, emitted from its plan and run against the interpreter (the recompiler's core with the

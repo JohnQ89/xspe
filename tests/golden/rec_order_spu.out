@@ -1,0 +1,12 @@
+the PPU recompiled
+  put, barrier, get; store, sync, load: both found the old value: 0
+  put, mfcsync, get; store, sync, load: both found the old value: 0
+  put of a value, putf of its flag; flag, lwsync, value: a new flag and an old value: 0
+  putb of a value, put of its flag; flag, lwsync, value: a new flag and an old value: 0
+  value, lwsync, flag; getllar of the flag, get of the value: a new flag and an old value: 0
+the PPU interpreted
+  put, barrier, get; store, sync, load: both found the old value: 0
+  put, mfcsync, get; store, sync, load: both found the old value: 0
+  put of a value, putf of its flag; flag, lwsync, value: a new flag and an old value: 0
+  putb of a value, put of its flag; flag, lwsync, value: a new flag and an old value: 0
+  value, lwsync, flag; getllar of the flag, get of the value: a new flag and an old value: 0

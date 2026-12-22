@@ -128,6 +128,8 @@
         ((= ch +mfc-rdtagmask+) (spu-mfc-tag-mask cpu))
         ((= ch +spu-rdsrr0+) (spu-srr0 cpu))
         ((= ch +mfc-rdtagstat+)
+         ;; what a finished GET read comes before what follows; no PUT is ordered by it (mfc.lisp)
+         (order-accesses :ll :ls)
          (setf (spu-mfc-tag-req cpu) 0)
          (logand (spu-mfc-tag-mask cpu) (lognot (spu-mfc-tag-busy cpu))))
         ((= ch +mfc-rdliststallstat+)
