@@ -1,0 +1,128 @@
+ok RGBAQ colour 11223344
+ok RGBAQ Q of exponent 255 7F7FFFFF
+ok ST S BF800000
+ok ST T of exponent 255, negative FF7FFFFF
+ok UV U, 14 bits 3FFF
+ok UV V, 14 bits 3FFF
+ok UV kept whole FFFFFFFFFFFFFFFF
+ok FOG AB
+ok XYZF2 x less OFX FFFFFFFF
+ok XYZF2 y less OFY 5668
+ok XYZF2 z, 24 bits ABCDEF
+ok XYZF2 fog, the vertex's own 9A
+ok   FOG as it was AB
+ok XYZF2 queued 1
+ok XYZ2 z, 32 bits FEDCBA98
+ok XYZ2 fog, FOG's AB
+ok XYZ2 x 0 less OFX FFFFEDCB
+ok PRIM empties the queue 0
+ok context 2: OFX of XYOFFSET_2 34
+ok context 2: OFY of XYOFFSET_2 0
+ok PRMODE's context, PRIM's type 34
+ok   a vertex of three 1
+ok points of 3 vertices 3
+ok   left in the queue 0
+ok lines of 5 2
+ok   left in the queue 1
+ok a line strip of 4 3
+ok   left in the queue 1
+ok triangles of 7 2
+ok   left in the queue 1
+ok a triangle strip of 5 3
+ok   left in the queue 2
+ok   the strip keeps vertex 4 40
+ok   and vertex 5 50
+ok   of 5 5
+ok the strip, vertex 4 with no kick 2
+ok   left in the queue 2
+ok a triangle fan of 5 3
+ok   left in the queue 2
+ok   the fan keeps vertex 1 10
+ok   and vertex 5 A0
+ok sprites of 4 2
+ok   left in the queue 0
+ok a point by XYZF3: no kick 0
+ok a point by XYZF2 1
+ok the reserved type 7 0
+ok   left in the queue 0
+ok   takes no vertex 0
+ok TEX2_2 of 0 on TEX0_2 1FFC0FFFFF
+ok TEX2_1 of ones on TEX0_1 of 0 FFFFFFE003F00000
+ok CLD 0 0
+ok CLD 1 1
+ok   CBP0 as it was 0
+ok CLD 2 1
+ok   CBP0 123
+ok CLD 4 of the same CBP 0
+ok CLD 4 of another 1
+ok   CBP0 3FFF
+ok   CBP1 as it was 0
+ok CLD 3 1
+ok CLD 5 of the same CBP 0
+ok CLD 5 of another 1
+ok   CBP1 201
+ok CLD 6, reserved 0
+ok CLD 2 of a format with no CLUT 0
+ok   CBP0 all the same 77
+ok TRXDIR 0 begins, its other bits unread 1
+ok   the direction 0
+ok HWREG: two pixels 2
+ok   the second stored 22222222
+ok HWREG: the last two end it 3
+ok HWREG of no transfer 11111111
+ok TRXDIR again: from the corner 0
+ok TRXDIR 1: the source is read 1
+ok   the direction 1
+ok TRXDIR 2: made at once 3
+ok TRXDIR 3 3
+ok   transfers 6
+ok   begun 3
+ok SIGNAL: SIGID under the mask 111111112222FFFF
+ok LABEL: LBLID under the mask 11111112222FFFF
+ok SIGNAL's event 551B4001
+ok   is masked by IMR 0
+ok   is not, SIGMSK 0 1
+ok FINISH's event 551B4003
+ok   events 2
+ok CSR: 1 clears SIGNAL alone 551B4002
+ok CSR's upper half 551B4002
+ok CSR: all but RESET 551B4000
+ok CSR: 1 clears EDWINT alone 551B400F
+ok CSR: the other four 551B4000
+ok PMODE by halves 9ABCDEF012345678
+ok CSR's RESET: PMODE 0
+ok   IMR FF00
+ok   CSR 551B4000
+ok   PRIM 0
+ok a tag of NLOOP 0: PRE's PRIM 7FF
+ok   no data to come 0
+ok FLG 3: IMAGE 2
+ok   NREG 0: 16 10
+ok   PRE unread 7FF
+ok   EOP 1
+ok   its one quadword 0
+ok PACKED ST 4000000040800000
+ok PACKED RGBAQ, 8 bits of each word, Q of ST 3F00000044332211
+ok PACKED RGBAQ after a tag: Q 1.0 3F80000004030201
+ok PACKED UV, 14 bits of each 10002
+ok PACKED FOG 5A00000000000000
+ok PACKED XYZ2: z of 32 bits ABCDEFF56781234
+ok PACKED XYZF2 9AABCDEF56781234
+ok PACKED XYZ2 with ADC: XYZ3 300020001
+ok PACKED XYZF2 with ADC: XYZF3 400000300020001
+ok PACKED CLAMP_2 123456789ABCDEF
+ok descriptor 11, reserved: nothing 0
+ok A+D: the address's 8 bits 1122334455667788
+ok REGLIST: the second value 2
+ok   UV; the padding unread 50006
+ok   done 0
+ok an address of no register: kept 7
+ok   and counted 1
+all as wanted
+gs: 54 instructions, 864 words: the same states
+gif-packed: 15 instructions, 240 words: the same states
+gs-priv: 19 instructions, 304 words: the same states
+gif: 3 instructions, 48 words: the same states
+47000000000005000B test_1 ztst=2 zte=1 atst=5 ate=1
+100000000000000000 csr
+[exit 0]

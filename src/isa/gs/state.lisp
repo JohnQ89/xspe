@@ -104,6 +104,36 @@
   (events 0 :type (unsigned-byte 32))
   (unknown 0 :type (unsigned-byte 32)))
 
+;;; ---- the ISA and its registers ---------------------------------------------------------------------
+;;; A write of a general register is an instruction (regs.lisp): its word is the register's address (8 bits,
+;;; as the GIF's A+D descriptor carries it) above the 64-bit value.
+
+(defisa gs :width 8 :word 72 :endian :little :state gsm
+  :doc "the Graphics Synthesizer's general register writes, [GSUM] \"General Purpose Registers\"")
+
+;; the EE's writes of the privileged registers (priv.lisp): the register's number above the value
+(defisa gs-priv :width 8 :word 72 :endian :little :state gsm
+  :doc "the Graphics Synthesizer's privileged register writes, [GSUM] \"Privileged Registers\"")
+
+(defregs gsm
+  (gen :count 128 :width 64 :slot gsm-reg :doc "the general registers by address, as last written")
+  (priv :count 32 :width 64 :doc "the privileged registers: #x12000000 + 16 n, from 16 on #x12001000 + 16 (n - 16)")
+  ;; the vertex queue
+  (vx :count 4 :width 32) (vy :count 4 :width 32) (vz :count 4 :width 32) (vc :count 4 :width 32)
+  (vq :count 4 :width 32 :doc "Q, S, T: floats, as the host holds them (GS-FLOAT)") (vs :count 4 :width 32) (vt :count 4 :width 32)
+  (vu :count 4 :width 14 :storage 32) (vv :count 4 :width 14 :storage 32) (vf :count 4 :width 8)
+  (vn :width 8 :doc "vertices queued since the last primitive")
+  (vstrip :width 32 :doc "vertices of the strip or fan so far")
+  ;; what the next vertex takes
+  (cur-c :width 32) (cur-q :width 32) (cur-s :width 32) (cur-t :width 32)
+  (cur-u :width 14 :storage 32) (cur-v :width 14 :storage 32) (cur-f :width 8) (packed-q :width 32)
+  ;; the transfer under way
+  (xfer-dir :width 2 :storage 8) (xfer-x :width 32) (xfer-y :width 32) (xfer-acc :width 64) (xfer-bits :width 8)
+  (xfer-there :width 1 :storage 8)
+  (cbp0 :width 14 :storage 32) (cbp1 :width 14 :storage 32)
+  ;; counts
+  (xfers :width 64) (events :width 32))
+
 ;; CSR and IMR are the privileged registers 16 and 17
 (defmacro gsm-csr (g) `(aref (gsm-priv ,g) 16))
 (defmacro gsm-imr (g) `(aref (gsm-priv ,g) 17))

@@ -15,7 +15,7 @@
     #:gs-read-pixel #:gs-write-pixel #:gs-psm-bits
     #:gs-mem-read8 #:gs-mem-write8 #:gs-color32
     ;; registers (regs.lisp): the ISA
-    #:defgsreg #:gs-write #:gs-reg-name #:gs-reg-addresses #:gs-reg-fields
+    #:defgsreg #:gs-write #:gs-field
     ;; drawing (draw.lisp)
     #:gs-kick #:gs-draw-prim #:gs-top-left-p
     ;; transfers (xfer.lisp)

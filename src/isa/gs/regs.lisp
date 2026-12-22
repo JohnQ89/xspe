@@ -9,64 +9,78 @@
 ;;;;     "Pixel test control"
 ;;;;     body)
 ;;;;
-;;;; with its address (or one per drawing context, the _1 and _2 pair:
-;;;; CTX is bound to 0 or 1), its fields as (name lowest-bit size), and a
-;;;; body run after the value is stored in (gsm-reg g address), with G the
-;;;; GS, VALUE the 64-bit value and each field bound to its value. Most
-;;;; registers only configure the next primitives: they have no body, and
-;;;; drawing (draw.lisp) reads the stored values of the primitive's context
-;;;; and says them in the abstract graphics state (GS-STATE). GS-WRITE, generated from the
-;;;; table, stores and runs the body. Field layouts are the manual's, as
-;;;; PCSX2's GSRegs.h [PCSX2] gives them too.
+;;;; with its address (or one per drawing context, the _1 and _2 pair) and
+;;;; its fields as (name lowest-bit size). Each address is one DEFINSN of the
+;;;; ISA GS, TEST_1 and TEST_2 of a pair, whose word is the address above the
+;;;; value and whose fields are the value's. A write stores the value in its
+;;;; register (GEN); the body is what else it does, with the fields bound and
+;;;; CTX the context (0 or 1). Most registers only configure the next
+;;;; primitives and do no more: drawing (draw.lisp) reads the registers of
+;;;; the primitive's context and says them in the abstract graphics state
+;;;; (GS-STATE). What a write sets off beyond the registers is a call by
+;;;; name: GS-DRAW-PRIM (a primitive is complete), GS-CLUT-LOAD (a CLUT load
+;;;; begins), GS-TRANSFER-BEGUN, GS-LOCAL-TO-HOST, GS-LOCAL-TO-LOCAL and
+;;;; GS-HWREG (a transfer begins, is made, takes 64 bits).
+;;;;
+;;;; GS-WRITE is the ISA's executor on the address and the value.
+;;;; (gs-field TEST ate v) reads a field of a register's value by its name.
+;;;; Field layouts are the manual's, as PCSX2's GSRegs.h [PCSX2] gives them
+;;;; too.
+;;;;
+;;;; No instruction, for want of a source of what they do: the addresses with
+;;;; no register (GS-UNASSIGNED keeps the value and counts the write).
+;;;; TEXFLUSH invalidates the texture page buffer, which is no state here:
+;;;; texels are read from local memory.
 
 (in-package :isa.gs)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *gs-regs* nil "((name addresses fields doc body) ...), in definition order"))
+  (defun gs-context-name (name ctx) (intern (format nil "~A_~D" name (+ ctx 1)) :isa.gs))
 
-(defmacro defgsreg (name addresses fields &rest doc-and-body)
-  (let* ((addresses (if (listp addresses) addresses (list addresses)))
-         (doc (if (stringp (car doc-and-body)) (car doc-and-body) ""))
-         (body (if (stringp (car doc-and-body)) (cdr doc-and-body) doc-and-body)))
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *gs-regs* (append (remove ',name *gs-regs* :key #'car)
-                               (list '(,name ,addresses ,fields ,doc ,body))))
-       ',name)))
+  (defun gs-reg-insn (name)
+    "the instruction that writes the general or privileged register NAME, a pair's for the first context"
+    (or (loop for isa in '(gs gs-priv)
+              thereis (loop for n in (list (string name) (string (gs-context-name name 0)))
+                            thereis (find n (isa-insn-list isa) :key #'insn-name :test #'string=)))
+        (error "no GS register ~A" name)))
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun gs-reg-entry (addr)
-    (find-if (lambda (r) (member addr (second r))) *gs-regs*))
-  (defun gs-reg-name (addr)
-    "the register at ADDR (a symbol), or nil"
-    (car (gs-reg-entry addr)))
-  (defun gs-reg-addresses (name)
-    (second (find name *gs-regs* :key #'car :test #'string=)))
-  (defun gs-reg-fields (name)
-    (third (find name *gs-regs* :key #'car :test #'string=)))
-  (defun gs-reg-case-clause (r)
-    (destructuring-bind (name addresses fields doc body) r
-      (declare (ignore name doc))
-      (loop for a in addresses for ctx from 0
-            collect `(,a (let ((ctx ,ctx)
-                               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) value)))
-                                         fields))
-                           (declare (ignorable ctx ,@(mapcar #'first fields)))
-                           ,@body))))))
+  (defun gs-reg-value (name field-values)
+    "the value of register NAME whose fields are FIELD-VALUES (field form ...), as a form"
+    (let ((i (gs-reg-insn name)))
+      `(logior ,@(loop for (f v) on field-values by #'cddr
+                       for (nil nil lsb) = (insn-field-byte (insn-isa i) (insn-name i) f)
+                       collect (if (= lsb 0) v `(ash ,v ,lsb)))))))
 
-;; (greg name [ctx]): the stored value of register NAME (of context CTX)
+(defmacro defgsreg (name addresses fields doc &body body)
+  (let ((as (if (consp addresses) addresses (list addresses))))
+    `(progn
+       ,@(loop for a in as for ctx from 0
+               collect `(definsn gs ,(if (cdr as) (gs-context-name name ctx) name)
+                          ,(format nil "~8,'0B ~A" a (fields-encoding 64 fields))
+                          (:doc ,doc)
+                          (set-reg gen ,a (ldb (byte 64 0) insn))
+                          ,@(subst ctx 'ctx body))))))
+
+;; (gs-field name field v): FIELD of V, a value of register NAME
+(defmacro gs-field (name field v)
+  (let ((i (gs-reg-insn name))) `(ldb ,(insn-field-byte (insn-isa i) (insn-name i) field) ,v)))
+
+;; (greg name [ctx]): the stored value of general register NAME (of context CTX) of the GS G
 (defmacro greg (name &optional (ctx 0))
-  (let ((as (gs-reg-addresses name)))
-    (unless as (error "no GS register ~A" name))
-    (if (cdr as)
-        `(aref (gsm-reg g) (+ ,(first as) ,ctx))
-        `(aref (gsm-reg g) ,(first as)))))
+  (let* ((i (gs-reg-insn name)) (a (ash (insn-match i) -64)))
+    `(aref (gsm-reg g) ,(if (string= (insn-name i) name) a `(+ ,a ,ctx)))))
+
+;; (gs-put name field v ...): the write of general register NAME with these fields
+(defmacro gs-put (name &rest field-values)
+  `(gs-write cpu ,(ash (insn-match (gs-reg-insn name)) -64) ,(gs-reg-value name field-values)))
 
 ;;; ---- the registers -------------------------------------------------------------------------
 
 (defgsreg PRIM #x00 ((prim 0 3) (iip 3 1) (tme 4 1) (fge 5 1) (abe 6 1) (aa1 7 1) (fst 8 1)
                      (ctxt 9 1) (fix 10 1))
   "Drawing primitive setting: the type starts a new primitive (the queue is emptied)"
-  (setf (gsm-vn g) 0 (gsm-vstrip g) 0))
+  (set-reg vn 0)
+  (set-reg vstrip 0))
 
 (defun gs-float (bits)
   "the PS2 float of BITS as a host float: one of all exponent bits is a number there, past the host's range
@@ -76,54 +90,56 @@
 
 (defgsreg RGBAQ #x01 ((r 0 8) (gg 8 8) (b 16 8) (a 24 8) (q 32 32))
   "Vertex colour and Q"
-  (setf (gsm-cur-c g) (ldb (byte 32 0) value) (gsm-cur-q g) (gs-float q)))
+  (set-reg cur-c (ldb (byte 32 0) insn))
+  (set-reg cur-q (gs-float q)))
 
 (defgsreg ST #x02 ((s 0 32) (tt 32 32))
   "Vertex texture coordinates S, T (floats)"
-  (setf (gsm-cur-s g) (gs-float s) (gsm-cur-t g) (gs-float tt)))
+  (set-reg cur-s (gs-float s))
+  (set-reg cur-t (gs-float tt)))
 
 (defgsreg UV #x03 ((u 0 14) (v 16 14))
   "Vertex texel coordinates U, V (12.4 fixed point)"
-  (setf (gsm-cur-u g) u (gsm-cur-v g) v))
+  (set-reg cur-u u)
+  (set-reg cur-v v))
 
 (defgsreg XYZF2 #x04 ((x 0 16) (y 16 16) (z 32 24) (f 56 8))
   "Vertex position, depth and fog; a drawing kick"
-  (gs-kick g x y z f 1))
+  (gs-kick cpu x y z f 1))
 
 (defgsreg XYZ2 #x05 ((x 0 16) (y 16 16) (z 32 32))
   "Vertex position and depth; a drawing kick"
-  (gs-kick g x y z (gsm-cur-f g) 1))
+  (gs-kick cpu x y z (reg cur-f) 1))
 
 (defgsreg TEX0 (#x06 #x07) ((tbp0 0 14) (tbw 14 6) (psm 20 6) (tw 26 4) (th 30 4) (tcc 34 1) (tfx 35 2)
                             (cbp 37 14) (cpsm 51 4) (csm 55 1) (csa 56 5) (cld 61 3))
   "Texture: base, width, format, size, function, CLUT; loads the CLUT as CLD says"
-  (gs-clut-load g value))
+  (gs-clut-control cpu cld cbp (ldb (byte 64 0) insn)))
 
 (defgsreg CLAMP (#x08 #x09) ((wms 0 2) (wmt 2 2) (minu 4 10) (maxu 14 10) (minv 24 10) (maxv 34 10))
   "Texture wrap modes")
 
 (defgsreg FOG #x0A ((f 56 8))
   "Vertex fog coefficient"
-  (setf (gsm-cur-f g) f))
+  (set-reg cur-f f))
 
 (defgsreg XYZF3 #x0C ((x 0 16) (y 16 16) (z 32 24) (f 56 8))
   "Vertex position, depth and fog; no drawing kick"
-  (gs-kick g x y z f 0))
+  (gs-kick cpu x y z f 0))
 
 (defgsreg XYZ3 #x0D ((x 0 16) (y 16 16) (z 32 32))
   "Vertex position and depth; no drawing kick"
-  (gs-kick g x y z (gsm-cur-f g) 0))
+  (gs-kick cpu x y z (reg cur-f) 0))
 
 (defgsreg TEX1 (#x14 #x15) ((lcm 0 1) (mxl 2 3) (mmag 5 1) (mmin 6 3) (mtba 9 1) (l 19 2) (k 32 12))
   "Texture filtering and level of detail")
 
 (defgsreg TEX2 (#x16 #x17) ((psm 20 6) (cbp 37 14) (cpsm 51 4) (csm 55 1) (csa 56 5) (cld 61 3))
-  "TEX0's format and CLUT fields alone; loads the CLUT as CLD says"
-  (let* ((a (+ #x06 ctx))
-         (tex0 (dpb (ldb (byte 6 20) value) (byte 6 20) (aref (gsm-reg g) a))))
-    (setq tex0 (dpb (ldb (byte 27 37) value) (byte 27 37) tex0))
-    (setf (aref (gsm-reg g) a) tex0)
-    (gs-clut-load g tex0)))
+  "TEX0's format and CLUT fields alone (bits 20-25 and 37-63); loads the CLUT as CLD says"
+  (let ((tex0 (dpb psm (byte 6 20) (dpb (ldb (byte 27 37) insn) (byte 27 37) (reg gen (+ #x06 ctx))))))
+    (declare (type (unsigned-byte 64) tex0))
+    (set-reg gen (+ #x06 ctx) tex0)
+    (gs-clut-control cpu cld cbp tex0)))
 
 (defgsreg XYOFFSET (#x18 #x19) ((ofx 0 16) (ofy 32 16))
   "The offset of the primitive coordinate system (12.4)")
@@ -161,7 +177,8 @@
 (defgsreg ALPHA (#x42 #x43) ((a 0 2) (b 2 2) (c 4 2) (d 6 2) (fix 32 8))
   "Alpha blending: ((A - B) * C >> 7) + D; A B D: 0 Cs 1 Cd 2 zero, C: 0 As 1 Ad 2 FIX")
 
-(defgsreg DIMX #x44 ()
+(defgsreg DIMX #x44 ((dm00 0 3) (dm01 4 3) (dm02 8 3) (dm03 12 3) (dm10 16 3) (dm11 20 3) (dm12 24 3) (dm13 28 3)
+                     (dm20 32 3) (dm21 36 3) (dm22 40 3) (dm23 44 3) (dm30 48 3) (dm31 52 3) (dm32 56 3) (dm33 60 3))
   "The dither matrix: 4 x 4 signed 3-bit values, row-major, 4 bits apart")
 
 (defgsreg DTHE #x45 ((dthe 0 1))
@@ -197,48 +214,52 @@
 
 (defgsreg TRXDIR #x53 ((xdir 0 2))
   "Transfer activation: 0 host to local, 1 local to host, 2 local to local, 3 none"
-  (gs-xfer-start g xdir))
+  (set-reg xfer-dir xdir)
+  (set-reg xfer-x 0)
+  (set-reg xfer-y 0)
+  (set-reg xfer-acc 0)
+  (set-reg xfer-bits 0)
+  (set-reg xfer-there 0)
+  (set-reg xfers (wrap 64 (+ (reg xfers) 1)))
+  (case xdir
+    (0 (gs-transfer-begun cpu))
+    (1 (gs-local-to-host cpu))
+    (2 (gs-local-to-local cpu) (set-reg xfer-dir 3))))
 
-(defgsreg HWREG #x54 ()
-  "Transfer data, host to local"
-  (gs-hwreg g value))
+(defgsreg HWREG #x54 ((data 0 64))
+  "Transfer data, host to local: the next 64 bits of the transfer under way; none is, nothing"
+  (gs-hwreg cpu data))
 
 (defgsreg SIGNAL #x60 ((id 0 32) (idmsk 32 32))
   "SIGNAL event: SIGLBLID's signal id under the mask, CSR.SIGNAL"
-  (let* ((old (aref (gsm-priv g) 24))
-         (sig (logior (logand (ldb (byte 32 0) old) (wrap 32 (lognot idmsk))) (logand id idmsk))))
-    (setf (aref (gsm-priv g) 24) (logior (logand old #xFFFFFFFF00000000) sig)))
-  (gs-event g 0))
+  (let ((old (reg priv 24)))
+    (set-reg priv 24 (dpb (logior (logand (ldb (byte 32 0) old) (logxor idmsk #xFFFFFFFF)) (logand id idmsk))
+                          (byte 32 0) old)))
+  (gs-event cpu 0))
 
 (defgsreg FINISH #x61 ()
   "FINISH event: CSR.FINISH once drawing is done (at once here)"
-  (gs-event g 1))
+  (gs-event cpu 1))
 
 (defgsreg LABEL #x62 ((id 0 32) (idmsk 32 32))
   "SIGLBLID's label id under the mask"
-  (let ((old (aref (gsm-priv g) 24)))
-    (setf (aref (gsm-priv g) 24)
-          (logior (logand old #xFFFFFFFF)
-                  (ash (logior (logand (ash old -32) (wrap 32 (lognot idmsk))) (logand id idmsk)) 32)))))
+  (let ((old (reg priv 24)))
+    (set-reg priv 24 (dpb (logior (logand (ldb (byte 32 32) old) (logxor idmsk #xFFFFFFFF)) (logand id idmsk))
+                          (byte 32 32) old))))
 
 ;;; ---- the dispatcher ------------------------------------------------------------------------
 
-(declaim (notinline gs-event))
-(defun gs-event (g bit)
+(defsemantics gs gs-event ((bit (unsigned-byte 8)))
   "the SIGNAL (BIT 0) or FINISH (1) event: its CSR bit; a machine reads CSR and IMR for the interrupt"
-  (declare (type gsm g) (type (unsigned-byte 8) bit))
-  (setf (gsm-csr g) (logior (gsm-csr g) (ash 1 bit)))
-  (setf (gsm-events g) (wrap 32 (+ (gsm-events g) 1)))
+  (set-reg priv 16 (logior (reg priv 16) (ash 1 bit)))
+  (set-reg events (wrap 32 (+ (reg events) 1)))
   nil)
 
-(defmacro define-gs-write ()
-  `(defun gs-write (g addr value)
-     "write VALUE to the general register at ADDR: store it, then its semantics"
-     (declare (type gsm g) (type (unsigned-byte 8) addr) (type (unsigned-byte 64) value))
-     (setf (aref (gsm-reg g) (logand addr #x7F)) value)
-     (case addr
-       ,@(loop for r in *gs-regs* append (gs-reg-case-clause r))
-       (otherwise (setf (gsm-unknown g) (wrap 32 (+ (gsm-unknown g) 1)))))
-     nil))
+(defun gs-unassigned (g addr value)
+  "a write of an address with no register: kept, counted"
+  (declare (type gsm g) (type (unsigned-byte 8) addr) (type (unsigned-byte 64) value))
+  (setf (aref (gsm-reg g) (logand addr #x7F)) value
+        (gsm-unknown g) (wrap 32 (+ (gsm-unknown g) 1)))
+  nil)
 
-(define-gs-write)
+(define-executor gs-write gs :illegal gs-unassigned :parts ((addr 8) (value 64)))

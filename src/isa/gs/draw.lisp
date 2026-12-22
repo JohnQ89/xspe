@@ -31,50 +31,54 @@
 
 ;;; ---- the vertex kick ------------------------------------------------------------------------
 
-(defun gs-prim-attr (g)
+(defsemantics gs gs-prim-attr ()
   "the primitive's attributes: PRIM's word with PRMODE's bits 3-10 when PRMODECONT.AC is 0"
-  (declare (type gsm g))
-  (let ((prim (greg prim)))
-    (if (= (logand (greg prmodecont) 1) 1)
+  (let ((prim (reg gen #x00)))
+    (if (= (gs-field PRMODECONT ac (reg gen #x1A)) 1)
         (ldb (byte 11 0) prim)
-        (logior (logand prim 7) (logand (greg prmode) #x7F8)))))
+        (logior (logand prim 7) (logand (reg gen #x1B) #x7F8)))))
 
 (defun gs-prim-vertices (p)
   "the vertices a primitive of type P takes (0 for the reserved type 7)"
   (declare (type (unsigned-byte 8) p))
   (case p (0 1) ((1 2 6) 2) ((3 4 5) 3) (t 0)))
 
-(defun gs-vcopy (g to from)
-  (declare (type gsm g) (type (unsigned-byte 8) to from))
-  (setf (aref (gsm-vx g) to) (aref (gsm-vx g) from) (aref (gsm-vy g) to) (aref (gsm-vy g) from)
-        (aref (gsm-vz g) to) (aref (gsm-vz g) from) (aref (gsm-vc g) to) (aref (gsm-vc g) from)
-        (aref (gsm-vq g) to) (aref (gsm-vq g) from) (aref (gsm-vs g) to) (aref (gsm-vs g) from)
-        (aref (gsm-vt g) to) (aref (gsm-vt g) from) (aref (gsm-vu g) to) (aref (gsm-vu g) from)
-        (aref (gsm-vv g) to) (aref (gsm-vv g) from) (aref (gsm-vf g) to) (aref (gsm-vf g) from))
+(defsemantics gs gs-vcopy ((to (unsigned-byte 8)) (from (unsigned-byte 8)))
+  "queue entry FROM into entry TO"
+  (set-reg vx to (reg vx from)) (set-reg vy to (reg vy from)) (set-reg vz to (reg vz from))
+  (set-reg vc to (reg vc from)) (set-reg vq to (reg vq from)) (set-reg vs to (reg vs from))
+  (set-reg vt to (reg vt from)) (set-reg vu to (reg vu from)) (set-reg vv to (reg vv from))
+  (set-reg vf to (reg vf from))
   nil)
 
-(defun gs-kick (g x y z f kick)
-  "queue a vertex at (X, Y) (12.4) with depth Z and fog F, and draw when the primitive is
-   complete and KICK is 1"
-  (declare (type gsm g) (type (unsigned-byte 32) x y z) (type (unsigned-byte 8) f) (type (unsigned-byte 1) kick))
-  (let* ((attr (gs-prim-attr g)) (p (logand attr 7)) (ctx (ldb (byte 1 9) attr))
-         (off (greg xyoffset ctx)) (i (gsm-vn g)) (need (gs-prim-vertices p)))
-    (when (= need 0)
-      (return-from gs-kick nil))
-    (setf (aref (gsm-vx g) i) (- (logand x #xFFFF) (ldb (byte 16 0) off))
-          (aref (gsm-vy g) i) (- (logand y #xFFFF) (ldb (byte 16 32) off))
-          (aref (gsm-vz g) i) z (aref (gsm-vc g) i) (gsm-cur-c g) (aref (gsm-vq g) i) (gsm-cur-q g)
-          (aref (gsm-vs g) i) (gsm-cur-s g) (aref (gsm-vt g) i) (gsm-cur-t g)
-          (aref (gsm-vu g) i) (gsm-cur-u g) (aref (gsm-vv g) i) (gsm-cur-v g) (aref (gsm-vf g) i) f)
-    (setf (gsm-vn g) (+ i 1) (gsm-vstrip g) (wrap 32 (+ (gsm-vstrip g) 1)))
-    (when (>= (gsm-vn g) need)
-      (when (= kick 1)
-        (gs-draw-prim g attr))
-      (case p
-        (2 (gs-vcopy g 0 1) (setf (gsm-vn g) 1))
-        (4 (gs-vcopy g 0 1) (gs-vcopy g 1 2) (setf (gsm-vn g) 2))
-        (5 (gs-vcopy g 1 2) (setf (gsm-vn g) 2))
-        (t (setf (gsm-vn g) 0)))))
+(defsemantics gs gs-kick ((x (unsigned-byte 32)) (y (unsigned-byte 32)) (z (unsigned-byte 32)) (f (unsigned-byte 8))
+                          (kick (unsigned-byte 1)))
+  "queue a vertex at (X, Y) (12.4) with depth Z and fog F, and draw when the primitive is complete and KICK is 1:
+   the queue then keeps what the next primitive of a strip or fan shares. The reserved primitive type 7 takes no
+   vertex"
+  (let* ((attr (gs-prim-attr cpu)) (p (logand attr 7)) (off (reg gen (+ #x18 (ldb (byte 1 9) attr)))) (i (reg vn))
+         (need (gs-prim-vertices p)))
+    (unless (= need 0)
+      (set-reg vx i (- (logand x #xFFFF) (gs-field XYOFFSET ofx off)))
+      (set-reg vy i (- (logand y #xFFFF) (gs-field XYOFFSET ofy off)))
+      (set-reg vz i z)
+      (set-reg vc i (reg cur-c))
+      (set-reg vq i (reg cur-q))
+      (set-reg vs i (reg cur-s))
+      (set-reg vt i (reg cur-t))
+      (set-reg vu i (reg cur-u))
+      (set-reg vv i (reg cur-v))
+      (set-reg vf i f)
+      (set-reg vn (+ i 1))
+      (set-reg vstrip (wrap 32 (+ (reg vstrip) 1)))
+      (when (>= (reg vn) need)
+        (when (= kick 1)
+          (gs-draw-prim cpu attr))
+        (case p
+          (2 (gs-vcopy cpu 0 1) (set-reg vn 1))
+          (4 (gs-vcopy cpu 0 1) (gs-vcopy cpu 1 2) (set-reg vn 2))
+          (5 (gs-vcopy cpu 1 2) (set-reg vn 2))
+          (t (set-reg vn 0))))))
   nil)
 
 ;;; ---- the drawing state of a primitive ---------------------------------------------------------
@@ -662,23 +666,26 @@
   (declare (type (unsigned-byte 8) psm))
   (case psm ((#x13 #x14 #x1B #x24 #x2C) t) (t nil)))
 
-(defun gs-clut-load (g tex0)
+(defsemantics gs gs-clut-control ((cld (unsigned-byte 8)) (cbp (unsigned-byte 32)) (tex0 (unsigned-byte 64)))
   "TEX0's CLD [GSUM] \"TEX0\": 0 no load, 1 load, 2 load and CBP0 <- CBP, 3 load and CBP1 <-
-   CBP, 4 load if CBP0 /= CBP (and set it), 5 the same with CBP1. A load reads 16 entries (a
+   CBP, 4 load if CBP0 /= CBP (and set it), 5 the same with CBP1"
+  (case cld
+    (1 (gs-clut-load cpu tex0))
+    (2 (set-reg cbp0 cbp) (gs-clut-load cpu tex0))
+    (3 (set-reg cbp1 cbp) (gs-clut-load cpu tex0))
+    (4 (when (/= (reg cbp0) cbp) (set-reg cbp0 cbp) (gs-clut-load cpu tex0)))
+    (5 (when (/= (reg cbp1) cbp) (set-reg cbp1 cbp) (gs-clut-load cpu tex0))))
+  nil)
+
+(defun gs-clut-load (g tex0)
+  "a CLUT load for the texture of TEX0, when its format has a CLUT: 16 entries (a
    4-bit texture, at CSA * 16) or 256 (8-bit) of format CPSM from local memory: CSM1 as an
    8 x 2 or 16 x 16 block (8-bit indices with bits 3 and 4 exchanged), CSM2 from TEXCLUT's
    position, a row"
   (declare (type gsm g) (type (unsigned-byte 64) tex0))
-  (let* ((cld (gsf tex0 61 3)) (cbp (gsf tex0 37 14)) (psm (gsf tex0 20 6)) (cpsm (gsf tex0 51 4))
-         (csm (gsf tex0 55 1)) (csa (gsf tex0 56 5)) (cpsm-full (if (= cpsm 0) #x00 (if (= cpsm 2) #x02 #x0A)))
-         (load (case cld
-                 (0 nil) (1 t)
-                 (2 (setf (gsm-cbp0 g) cbp) t)
-                 (3 (setf (gsm-cbp1 g) cbp) t)
-                 (4 (if (/= (gsm-cbp0 g) cbp) (progn (setf (gsm-cbp0 g) cbp) t) nil))
-                 (5 (if (/= (gsm-cbp1 g) cbp) (progn (setf (gsm-cbp1 g) cbp) t) nil))
-                 (t nil))))
-    (when (and load (gs-indexed-p psm))
+  (let* ((cbp (gsf tex0 37 14)) (psm (gsf tex0 20 6)) (cpsm (gsf tex0 51 4))
+         (csm (gsf tex0 55 1)) (csa (gsf tex0 56 5)) (cpsm-full (if (= cpsm 0) #x00 (if (= cpsm 2) #x02 #x0A))))
+    (when (gs-indexed-p psm)
       (let* ((four (= (gs-psm-bits psm) 4)) (n (if four 16 256)) (base (if four (* 16 csa) 0))
              (tc (greg texclut)) (cbw (gsf tc 0 6)) (cou (gsf tc 6 6)) (cov (gsf tc 12 10)))
         (setf (gsm-clut-loads g) (wrap 32 (+ (gsm-clut-loads g) 1)))

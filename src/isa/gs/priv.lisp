@@ -1,18 +1,14 @@
 ;;;; priv.lisp - the GS's privileged registers: the display circuits, CSR, IMR, SIGLBLID; the picture shown.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; [GSUM] "Privileged Registers", mapped at #x12000000 for the EE:
-;;;;
-;;;;   #x0000 PMODE    EN1 0, EN2 1, CRTMD 2-4, MMOD 5, AMOD 6, SLBG 7, ALP 8-15
-;;;;   #x0010 SMODE1, #x0020 SMODE2 (INT 0, FFMD 1, DPMS 2-3), #x0030 SRFSH,
-;;;;   #x0040-60 SYNCH1, SYNCH2, SYNCV
-;;;;   #x0070 DISPFB1  FBP 0-8 (2048 words), FBW 9-14 (64 pixels), PSM 15-19, DBX 32-42, DBY 43-53
-;;;;   #x0080 DISPLAY1 DX 0-11, DY 12-22, MAGH 23-26, MAGV 27-28, DW 32-43, DH 44-54
-;;;;   #x0090 DISPFB2, #x00A0 DISPLAY2, #x00B0-D0 EXTBUF EXTDATA EXTWRITE, #x00E0 BGCOLOR
-;;;;   #x1000 CSR      SIGNAL 0, FINISH 1, HSINT 2, VSINT 3, EDWINT 4 (write 1: clear),
-;;;;                   FLUSH 8, RESET 9, NFIELD 12, FIELD 13, FIFO 14-15, REV 16-23, ID 24-31
-;;;;   #x1010 IMR      SIGMSK 8, FINISHMSK 9, HSMSK 10, VSMSK 11, EDWMSK 12 (1: masked)
-;;;;   #x1040 BUSDIR, #x1080 SIGLBLID (SIGID 0-31, LBLID 32-63)
+;;;; [GSUM] "Privileged Registers", mapped at #x12000000 for the EE: each a
+;;;; DEFINSN of the ISA GS-PRIV, whose word is the register's number (0-15 at
+;;;; #x12000000 + 16 n, 16-31 at #x12001000 + 16 (n - 16)) above the 64-bit
+;;;; value. A write stores the value, but for CSR's, whose event bits (0-4)
+;;;; clear where 1 is written and whose RESET resets the GS; the other bits of
+;;;; CSR are the GS's. A number with no register keeps what is written. The
+;;;; fields are PCSX2's GSRegs.h's too [PCSX2]; those of SRFSH, SYNCH1 and
+;;;; SYNCH2 have no source here.
 ;;;;
 ;;;; The picture: the read circuit 2 alone, circuit 1 alone, or circuit 1
 ;;;; over circuit 2 with the alpha MMOD chooses (circuit 1's pixels or
@@ -46,23 +42,64 @@
   (declare (type (unsigned-byte 32) addr))
   (if (< addr #x1000) (ldb (byte 4 4) addr) (+ 16 (ldb (byte 4 4) addr))))
 
+;; (defprivreg NAME n fields doc [body]): privileged register N; the BODY in the place of the value's store
+(defmacro defprivreg (name n fields doc &body body)
+  `(definsn gs-priv ,name ,(format nil "~8,'0B ~A" n (fields-encoding 64 fields))
+     (:doc ,doc)
+     ,@(or body `((set-reg priv ,n (ldb (byte 64 0) insn))))))
+
+(defprivreg PMODE 0 ((en1 0 1) (en2 1 1) (crtmd 2 3) (mmod 5 1) (amod 6 1) (slbg 7 1) (alp 8 8))
+  "Which read circuits are on, and how they merge")
+(defprivreg SMODE1 1 ((rc 0 3) (lc 3 7) (t1248 10 2) (slck 12 1) (cmod 13 2) (ex 15 1) (prst 16 1) (sint 17 1)
+                      (xpck 18 1) (pck2 19 2) (spml 21 4) (gcont 25 1) (phs 26 1) (pvs 27 1) (pehs 28 1) (pevs 29 1)
+                      (clksel 30 2) (nvck 32 1) (slck2 33 1) (vcksel 34 2) (vhp 36 1))
+  "The video clock and its synchronization")
+(defprivreg SMODE2 2 ((int 0 1) (ffmd 1 1) (dpms 2 2)) "Interlace, and whether a field reads every other line")
+(defprivreg SRFSH 3 () "The local memory's refresh")
+(defprivreg SYNCH1 4 () "The horizontal synchronization")
+(defprivreg SYNCH2 5 () "The horizontal synchronization")
+(defprivreg SYNCV 6 ((vfp 0 10) (vfpe 10 10) (vbp 20 12) (vbpe 32 10) (vdp 42 11) (vs 53 11))
+  "The vertical synchronization")
+(defprivreg DISPFB1 7 ((fbp 0 9) (fbw 9 6) (psm 15 5) (dbx 32 11) (dby 43 11))
+  "Circuit 1's frame buffer: base (2048-word pages), width (64 pixels), format, the picture's corner in it")
+(defprivreg DISPLAY1 8 ((dx 0 12) (dy 12 11) (magh 23 4) (magv 27 2) (dw 32 12) (dh 44 11))
+  "Circuit 1's place on the screen, magnification and size (each less 1)")
+(defprivreg DISPFB2 9 ((fbp 0 9) (fbw 9 6) (psm 15 5) (dbx 32 11) (dby 43 11)) "Circuit 2's frame buffer")
+(defprivreg DISPLAY2 10 ((dx 0 12) (dy 12 11) (magh 23 4) (magv 27 2) (dw 32 12) (dh 44 11)) "Circuit 2's place")
+(defprivreg EXTBUF 11 ((exbp 0 14) (exbw 14 6) (fbin 20 2) (wffmd 22 1) (emoda 23 2) (emodc 25 2) (wdx 32 11)
+                       (wdy 43 11))
+  "The feedback write's buffer")
+(defprivreg EXTDATA 12 ((sx 0 12) (sy 12 11) (smph 23 4) (smpv 27 2) (ww 32 12) (wh 44 11))
+  "The feedback write's rectangle")
+(defprivreg EXTWRITE 13 ((write 0 1)) "The feedback write on")
+(defprivreg BGCOLOR 14 ((r 0 8) (gg 8 8) (b 16 8)) "The background colour")
+(defprivreg CSR 16 ((signal 0 1) (finish 1 1) (hsint 2 1) (vsint 3 1) (edwint 4 1) (flush 8 1) (reset 9 1)
+                    (nfield 12 1) (field 13 1) (fifo 14 2) (rev 16 8) (id 24 8))
+  "The events (write 1: clear) and the status; RESET. FLUSH has no effect here: no drawing is pending"
+  (if (= reset 1)
+      (gs-reset cpu)
+      (set-reg priv 16 (logand (reg priv 16) (logxor (ldb (byte 5 0) insn) #xFFFFFFFFFFFFFFFF)))))
+(defprivreg IMR 17 ((sigmsk 8 1) (finishmsk 9 1) (hsmsk 10 1) (vsmsk 11 1) (edwmsk 12 1)) "The events masked (1)")
+(defprivreg BUSDIR 20 ((dir 0 1)) "The bus's direction: 1 local to host")
+(defprivreg SIGLBLID 24 ((sigid 0 32) (lblid 32 32)) "The ids SIGNAL and LABEL write")
+
+(defun gs-priv-unassigned (g n value)
+  "a write of a number with no register: kept"
+  (declare (type gsm g) (type (unsigned-byte 8) n) (type (unsigned-byte 64) value))
+  (setf (aref (gsm-priv g) (logand n 31)) value)
+  nil)
+
+(define-executor gs-priv-put gs-priv :illegal gs-priv-unassigned :parts ((n 8) (value 64)))
+
 (defun gs-priv-write (g addr value bits)
   "the EE writes BITS (32 or 64) of VALUE at ADDR (an offset from #x12000000; a 32-bit write
-   at +4 is the register's upper half)"
+   at +4 is the register's upper half: of CSR, nothing)"
   (declare (type gsm g) (type (unsigned-byte 32) addr) (type (unsigned-byte 64) value) (type (unsigned-byte 8) bits))
-  (let* ((i (gs-priv-index addr)) (old (aref (gsm-priv g) i))
-         (v (cond ((= bits 64) value)
-                  ((logbitp 2 addr) (logior (logand old #xFFFFFFFF) (ash (ldb (byte 32 0) value) 32)))
-                  (t (logior (logand old #xFFFFFFFF00000000) (ldb (byte 32 0) value))))))
-    (declare (type (unsigned-byte 64) v))
-    (cond ((= i 16)                         ; CSR
-           (unless (logbitp 2 addr)
-             (when (logbitp 9 value)
-               (gs-reset g)
-               (return-from gs-priv-write nil))
-             ;; the event bits clear where 1 is written; the rest is the GS's
-             (setf (gsm-csr g) (logand old (lognot (logand value #x1F)) #xFFFFFFFFFFFFFFFF))))
-          (t (setf (aref (gsm-priv g) i) v))))
+  (let ((i (gs-priv-index addr)) (high (logbitp 2 addr)))
+    (unless (and high (= i 16))
+      (gs-priv-put g i (cond ((= bits 64) value)
+                             (high (dpb value (byte 32 32) (aref (gsm-priv g) i)))
+                             (t (dpb value (byte 32 0) (aref (gsm-priv g) i)))))))
   nil)
 
 (defun gs-priv-read (g addr)

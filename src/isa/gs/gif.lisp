@@ -2,28 +2,25 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [GSUM] "GIF" / [EEUM] "GIF": the GS is fed 128-bit quadwords through
-;;;; the GIF; a packet is a GIFtag and its data. The tag:
+;;;; the GIF; a packet is a GIFtag and its data. Both are instructions here:
 ;;;;
-;;;;   NLOOP 0-14   loops of the register list (0: no data)
-;;;;   EOP   15     the packet's last tag
-;;;;   PRE   46     write PRIM's field to PRIM first (PACKED, REGLIST)
-;;;;   PRIM  47-57
-;;;;   FLG   58-59  0 PACKED, 1 REGLIST, 2 IMAGE (3 is IMAGE too)
-;;;;   NREG  60-63  registers in the list (0 means 16)
-;;;;   REGS  64-127 the register descriptors, 4 bits each, the first lowest
+;;;; GIF: a tag, a quadword, writes the GIF's own registers: NLOOP loops (0:
+;;;; no data) of a list of NREG registers (0 means 16), REGS their
+;;;; descriptors, 4 bits each, the first lowest; EOP the packet's last tag;
+;;;; PRE: PRIM's field goes to the GS's PRIM first (PACKED, REGLIST). FLG
+;;;; tells how the data come: PACKED, REGLIST, IMAGE (3 is IMAGE too).
 ;;;;
-;;;; PACKED: a quadword per descriptor, in a packed form for PRIM (0),
-;;;; RGBAQ (1: R G B A at bits 0, 32, 64, 96, Q from the last ST), ST (2:
-;;;; S T, and Q at 64 kept for RGBAQ), UV (3: U at 0, V at 32), XYZF2
-;;;; (4: X 0, Y 32, Z 68 (24 bits), F 100, ADC at 111: no kick), XYZ2 (5:
-;;;; X, Y, Z 64 (32 bits), ADC), FOG (10: F at 100), XYZF3 and XYZ3 (12,
-;;;; 13: as 4 and 5, never a kick), A+D (14: the 64-bit value at 0 to the
-;;;; register whose address is at 64), NOP (15); 6-9 (TEX0_1, TEX0_2,
-;;;; CLAMP_1, CLAMP_2) take the low 64 bits as they are. REGLIST: 64-bit
-;;;; values for the descriptors in turn, two a quadword (the last half is
-;;;; padding when NLOOP * NREG is odd); A+D is not allowed there. IMAGE:
-;;;; NLOOP quadwords for HWREG. The Q of a PACKED ST is 1.0 again at each
-;;;; tag (PCSX2's GSState [PCSX2]: m_q at a GIFtag).
+;;;; GIF-PACKED: a quadword of PACKED data under its descriptor, the word's
+;;;; top 8 bits: each writes a general register, its fields from their places
+;;;; in the quadword (GS-PUT). RGBAQ takes Q from the last ST, whose third
+;;;; word it is; ADC (XYZF2, XYZ2) is no drawing kick, the write of XYZF3 or
+;;;; XYZ3; A+D writes DATA to the register at ADDR. Descriptor 11 is reserved:
+;;;; no instruction, its quadword passed over.
+;;;;
+;;;; REGLIST: 64-bit values for the descriptors in turn, two a quadword (the
+;;;; last half is padding when NLOOP * NREG is odd); A+D is not allowed there.
+;;;; IMAGE: NLOOP quadwords for HWREG. The Q of a PACKED ST is 1.0 again at
+;;;; each tag (PCSX2's GSState [PCSX2]: m_q at a GIFtag).
 
 (in-package :isa.gs)
 
@@ -35,6 +32,8 @@
   (regs 0 :type (unsigned-byte 64))
   (ri 0 :type (unsigned-byte 8))          ; the next descriptor
   (eop 0 :type (unsigned-byte 1))         ; the current tag's EOP
+  (pre 0 :type (unsigned-byte 1))         ; 1: the current tag writes PRIM first
+  (prim 0 :type (unsigned-byte 16))
   (tags 0 :type (unsigned-byte 64))       ; tags seen
   (qwords 0 :type (unsigned-byte 64)))    ; quadwords seen
 
@@ -48,26 +47,87 @@
   (declare (type gif f))
   (and (= (gif-active f) 0) (= (gif-eop f) 1)))
 
-(defun gif-packed (g reg lo hi)
-  "one PACKED quadword for descriptor REG"
-  (declare (type gsm g) (type (unsigned-byte 8) reg) (type (unsigned-byte 64) lo hi))
-  (case reg
-    (0 (gs-write g #x00 (ldb (byte 11 0) lo)))
-    (1 (gs-write g #x01 (logior (ldb (byte 8 0) lo) (ash (ldb (byte 8 32) lo) 8) (ash (ldb (byte 8 0) hi) 16)
-                                (ash (ldb (byte 8 32) hi) 24) (ash (f32-bits (gsm-packed-q g)) 32))))
-    (2 (setf (gsm-packed-q g) (gs-float (ldb (byte 32 0) hi)))
-       (gs-write g #x02 lo))
-    (3 (gs-write g #x03 (logior (ldb (byte 14 0) lo) (ash (ldb (byte 14 32) lo) 16))))
-    ((4 12) (gs-write g (if (or (= reg 12) (logbitp 47 hi)) #x0C #x04)
-                      (logior (ldb (byte 16 0) lo) (ash (ldb (byte 16 32) lo) 16)
-                              (ash (ldb (byte 24 4) hi) 32) (ash (ldb (byte 8 36) hi) 56))))
-    ((5 13) (gs-write g (if (or (= reg 13) (logbitp 47 hi)) #x0D #x05)
-                      (logior (ldb (byte 16 0) lo) (ash (ldb (byte 16 32) lo) 16) (ash (ldb (byte 32 0) hi) 32))))
-    ((6 7 8 9) (gs-write g reg lo))
-    (10 (gs-write g #x0A (ash (ldb (byte 8 36) hi) 56)))
-    (14 (gs-write g (ldb (byte 8 0) hi) lo))
-    (t nil))
+;;; ---- the tag -------------------------------------------------------------------------------------
+
+(defisa gif :width 64 :word 128 :endian :little :state gif
+  :doc "GIFtags, [GSUM] \"GIF\", [EEUM] \"GIF\"")
+
+(defregs gif
+  (active :width 1) (nloop :width 15 :storage 32) (flg :width 2 :storage 8) (nreg :width 5 :storage 8)
+  (regs :width 64) (ri :width 4 :storage 8) (eop :width 1) (pre :width 1) (prim :width 11 :storage 16)
+  (tags :width 64))
+
+(defsemantics gif gif-tag-taken ((n (unsigned-byte 15)) (last (unsigned-byte 1)) (format (unsigned-byte 2))
+                                 (count (unsigned-byte 4)) (list (unsigned-byte 64)))
+  "a tag's N loops of the COUNT registers of LIST in FORMAT begin; LAST, its EOP"
+  (set-reg tags (wrap 64 (+ (reg tags) 1)))
+  (set-reg eop last)
+  (set-reg flg format)
+  (set-reg nreg (if (= count 0) 16 count))
+  (set-reg regs list)
+  (set-reg ri 0)
+  (set-reg nloop n)
+  (set-reg active (if (= n 0) 0 1))
   nil)
+
+(definsn gif packed "regs:64 nreg:4 00 prim:11 pre:1 ------------------------------ eop:1 nloop:15"
+  (:doc "PACKED: a quadword a register")
+  (set-reg pre pre)
+  (set-reg prim prim)
+  (gif-tag-taken cpu nloop eop 0 nreg regs))
+
+(definsn gif reglist "regs:64 nreg:4 01 prim:11 pre:1 ------------------------------ eop:1 nloop:15"
+  (:doc "REGLIST: 64 bits a register")
+  (set-reg pre pre)
+  (set-reg prim prim)
+  (gif-tag-taken cpu nloop eop 1 nreg regs))
+
+(definsn gif image "regs:64 nreg:4 1- ------------------------------------------ eop:1 nloop:15"
+  (:doc "IMAGE: quadwords for HWREG; PRE is not read")
+  (set-reg pre 0)
+  (gif-tag-taken cpu nloop eop 2 nreg regs))
+
+(define-executor gif-take-tag gif :parts ((hi 64) (lo 64)))
+
+;;; ---- PACKED data ---------------------------------------------------------------------------------
+
+(defisa gif-packed :width 8 :word 136 :endian :little :state gsm
+  :doc "PACKED quadwords under their descriptors, [GSUM] \"PACKED Mode\"")
+
+(defmacro defpacked (name descriptor fields doc &body body)
+  `(definsn gif-packed ,name ,(format nil "~8,'0B ~A" descriptor (fields-encoding 128 fields)) (:doc ,doc) ,@body))
+
+(defpacked prim 0 ((prim 0 11)) "PRIM"
+  (gs-write cpu #x00 prim))
+(defpacked rgbaq 1 ((r 0 8) (gg 32 8) (b 64 8) (a 96 8)) "RGBAQ, Q the last ST's"
+  (gs-put RGBAQ r r gg gg b b a a q (f32-bits (reg packed-q))))
+(defpacked st 2 ((s 0 32) (tt 32 32) (q 64 32)) "ST, and the Q of the next RGBAQ"
+  (set-reg packed-q (gs-float q))
+  (gs-put ST s s tt tt))
+(defpacked uv 3 ((u 0 14) (v 32 14)) "UV"
+  (gs-put UV u u v v))
+(defpacked xyzf2 4 ((x 0 16) (y 32 16) (z 68 24) (f 100 8) (adc 111 1)) "XYZF2; with ADC XYZF3"
+  (if (= adc 1) (gs-put XYZF3 x x y y z z f f) (gs-put XYZF2 x x y y z z f f)))
+(defpacked xyz2 5 ((x 0 16) (y 32 16) (z 64 32) (adc 111 1)) "XYZ2; with ADC XYZ3"
+  (if (= adc 1) (gs-put XYZ3 x x y y z z) (gs-put XYZ2 x x y y z z)))
+(defpacked tex0_1 6 ((data 0 64)) "TEX0_1" (gs-write cpu #x06 data))
+(defpacked tex0_2 7 ((data 0 64)) "TEX0_2" (gs-write cpu #x07 data))
+(defpacked clamp_1 8 ((data 0 64)) "CLAMP_1" (gs-write cpu #x08 data))
+(defpacked clamp_2 9 ((data 0 64)) "CLAMP_2" (gs-write cpu #x09 data))
+(defpacked fog 10 ((f 100 8)) "FOG"
+  (gs-put FOG f f))
+(defpacked xyzf3 12 ((x 0 16) (y 32 16) (z 68 24) (f 100 8)) "XYZF3"
+  (gs-put XYZF3 x x y y z z f f))
+(defpacked xyz3 13 ((x 0 16) (y 32 16) (z 64 32)) "XYZ3"
+  (gs-put XYZ3 x x y y z z))
+(defpacked a+d 14 ((data 0 64) (addr 64 8)) "A+D: the register at ADDR"
+  (gs-write cpu addr data))
+(defpacked nop 15 () "NOP: no output [GSUM]"
+  nil)
+
+(define-executor gif-packed gif-packed :parts ((reg 8) (hi 64) (lo 64)))
+
+;;; ---- the stream ----------------------------------------------------------------------------------
 
 (defun gif-reglist (g reg v)
   "one REGLIST value for descriptor REG"
@@ -91,16 +151,13 @@
   (declare (type gif f) (type gsm g) (type (unsigned-byte 64) lo hi))
   (setf (gif-qwords f) (wrap 64 (+ (gif-qwords f) 1)))
   (if (= (gif-active f) 0)
-      (let ((nloop (ldb (byte 15 0) lo)) (flg (ldb (byte 2 58) lo)) (nreg (ldb (byte 4 60) lo)))
-        (setf (gif-tags f) (wrap 64 (+ (gif-tags f) 1))
-              (gif-eop f) (ldb (byte 1 15) lo) (gif-flg f) (if (= flg 3) 2 flg)
-              (gif-nreg f) (if (= nreg 0) 16 nreg) (gif-regs f) hi (gif-ri f) 0 (gif-nloop f) nloop
-              (gsm-packed-q g) 1.0)
-        (when (and (logbitp 46 lo) (/= (gif-flg f) 2))
-          (gs-write g #x00 (ldb (byte 11 47) lo)))
-        (setf (gif-active f) (if (= nloop 0) 0 1)))
+      (progn
+        (gif-take-tag f hi lo)
+        (setf (gsm-packed-q g) 1.0)
+        (when (= (gif-pre f) 1)
+          (gs-write g #x00 (gif-prim f))))
       (case (gif-flg f)
-        (0 (gif-packed g (ldb (byte 4 (* 4 (gif-ri f))) (gif-regs f)) lo hi)
+        (0 (gif-packed g (ldb (byte 4 (* 4 (gif-ri f))) (gif-regs f)) hi lo)
            (gif-advance f))
         (1 (gif-reglist g (ldb (byte 4 (* 4 (gif-ri f))) (gif-regs f)) lo)
            (gif-advance f)

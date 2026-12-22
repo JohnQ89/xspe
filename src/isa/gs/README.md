@@ -8,31 +8,60 @@ instructions are those register writes, as the RSX's are method writes
 | File | Role |
 |---|---|
 | `package.lisp` | the package and its exports |
-| `state.lisp` | the machine (`gsm`): 4 MiB local memory, registers, the vertex queue, transfers, the CLUT, counters; `gs-reset`; the PSM codes |
+| `state.lisp` | the machine (`gsm`): 4 MiB local memory, registers, the vertex queue, transfers, the CLUT, counters; its ISAs (`defisa gs`, `gs-priv`) and register files (`defregs gsm`); `gs-reset`; the PSM codes |
 | `lmem.lisp` | local memory through the core's layouts (`texfmt-gs-addr32/16/8/4`): `gs-read-pixel`, `gs-write-pixel`, `gs-color32` |
-| `regs.lisp` | `defgsreg`: every general register's address(es), fields and semantics; `gs-write`, generated from the table |
+| `regs.lisp` | `defgsreg`: every general register's address(es), fields and semantics, one `definsn` an address; `gs-write`, the executor on an address and a value; `gs-field`, `gs-put` |
 | `draw.lisp` | the vertex kick, primitives as the abstract state (`gs-state`), the reference rasterizer and pixel pipeline, the CLUT load |
 | `xfer.lisp` | transfers: host to local (HWREG), local to host, local to local |
-| `gif.lisp` | GIF packets: GIFtags, PACKED, REGLIST, IMAGE (`gif-qword`) |
-| `priv.lisp` | privileged registers (PMODE ... BGCOLOR, CSR, IMR, SIGLBLID), VSYNC, the interrupt, the picture the display circuits read |
+| `gif.lisp` | GIF packets: GIFtags (`defisa gif`), PACKED data (`defisa gif-packed`), REGLIST, IMAGE (`gif-qword`) |
+| `priv.lisp` | privileged registers (`defprivreg`, of `gs-priv`: PMODE ... BGCOLOR, CSR, IMR, SIGLBLID), VSYNC, the interrupt, the picture the display circuits read |
 
 ## The register form
 
 ```lisp
 (defgsreg TEST (#x47 #x48) ((ate 0 1) (atst 1 3) (alpha-ref 4 8) (afail 12 2) ...)
   "Pixel tests: alpha, destination alpha, depth")
-(defgsreg TRXDIR #x53 ((xdir 0 2))
-  "Transfer activation: ..."
-  (gs-xfer-start g xdir))
+(defgsreg UV #x03 ((u 0 14) (v 16 14))
+  "Vertex texel coordinates U, V (12.4 fixed point)"
+  (set-reg cur-u u)
+  (set-reg cur-v v))
 ```
 
 A register has one address, or two for the drawing contexts' pairs
-(`_1`, `_2`: `ctx` is bound to 0 or 1); its fields are `(name lsb size)`
-and are bound in the body, with `g` the GS and `value` the 64 bits. The
-value is stored in `(gsm-reg g address)` before the body runs, so
-`(greg NAME [ctx])` reads any register's last value (drawing decodes the
-context's registers once per primitive, `gs-setup`). `gs-reg-name`,
-`gs-reg-fields` and `gs-reg-addresses` give the table at compile time.
+(`_1`, `_2`: `ctx` is 0 or 1 in the body); its fields are `(name lsb
+size)`. Each address is one `definsn` of the ISA `gs`, whose word is the
+address (8 bits) above the value (64): `TEST_1` and `TEST_2` here. A write
+stores the value in its register (`gen`, by address); the body is what else
+it does to the registers of `defregs gsm`, and what it sets off, a call by
+name:
+
+| Write | Sets off |
+|---|---|
+| XYZ2, XYZF2 (XYZ3, XYZF3 queue without it) | `gs-draw-prim`, when the vertex queue holds a primitive |
+| TEX0, TEX2 | `gs-clut-load`, as CLD and CBP0/CBP1 say |
+| TRXDIR | `gs-transfer-begun`, `gs-local-to-host`, `gs-local-to-local` |
+| HWREG | `gs-hwreg`: 64 bits of the transfer under way |
+| SIGNAL, FINISH | `gs-event`: CSR's bit, which the machine's interrupt reads |
+
+What several writes share (the vertex kick, CLD, the events) is a
+`defsemantics`: a function for the machine, the forms themselves for a tool
+that reads the body. `gs-write` is the ISA's executor on the address and the
+value apart (`define-executor`'s `:parts`), so no kit makes a 72-bit word.
+`(gs-field NAME field v)` reads a field of a register's value, `(greg NAME
+[ctx])` a register's last value (drawing decodes the context's registers
+once per primitive, `gs-setup`), `(gs-put NAME field v ...)` is a write.
+
+The GIF's commands are two ISAs more: `gif`, a GIFtag (PACKED, REGLIST,
+IMAGE), whose state is the GIF's own registers, and `gif-packed`, a PACKED
+quadword under its descriptor, which writes general registers. The EE's
+writes of the privileged registers are `gs-priv`, the register's number
+above the value.
+
+Not described, for want of a source: what a write of an address with no
+register does (`gs-unassigned` keeps the value and counts it), PACKED's
+descriptor 11, the fields of SRFSH, SYNCH1 and SYNCH2. Not done: a SIGNAL
+while CSR's SIGNAL is still set stalls the GIF ([PCSX2] `Gif_Unit.cpp`);
+here it takes effect at once.
 
 Each primitive drawn is said in the abstract graphics state
 ([docs/gfx.md](../../../docs/gfx.md)) from its context's registers
@@ -110,3 +139,9 @@ GIF PACKED, REGLIST and IMAGE packets; transfers each way; a sprite, two
 triangles sharing an edge (each pixel drawn once, counted by additive
 blending), a CLUT texture, alpha and depth tests; the display size and
 pixel, VSYNC and IMR.
+
+`gs_insns`, `lower_gs_insns` (`insns.lisp`): what each command writes,
+against values worked out by hand: masks and wraps, the queue of each
+primitive type, CLD, the transfers' start and end, events, CSR, the GIF's
+packed places. Evaluated, each `definsn`'s own function also runs against
+the executor (`run.lisp`).

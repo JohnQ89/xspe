@@ -17,21 +17,12 @@
 
 (in-package :isa.gs)
 
-(defun gs-xfer-start (g xdir)
-  "TRXDIR: activate a transfer"
-  (declare (type gsm g) (type (unsigned-byte 8) xdir))
-  (setf (gsm-xfer-dir g) xdir (gsm-xfer-x g) 0 (gsm-xfer-y g) 0 (gsm-xfer-acc g) 0 (gsm-xfer-bits g) 0
-        (gsm-xfer-there g) 0)
-  (setf (gsm-xfers g) (wrap 64 (+ (gsm-xfers g) 1)))
-  (when (= xdir 0)
-    (gs-transfer-begun g))
-  (when (= xdir 1)
-    (let ((bb (greg bitbltbuf)) (pos (greg trxpos)) (reg (greg trxreg)))
-      (gs-reading-rect g (gsf bb 0 14) (gsf bb 16 6) (gsf bb 24 6) (gsf pos 0 11) (gsf pos 16 11)
-                       (gsf reg 0 12) (gsf reg 32 12))))
-  (when (= xdir 2)
-    (gs-xfer-local g)
-    (setf (gsm-xfer-dir g) 3))
+(defun gs-local-to-host (g)
+  "a local to host transfer begins: its rectangle is about to be read"
+  (declare (type gsm g))
+  (let ((bb (greg bitbltbuf)) (pos (greg trxpos)) (reg (greg trxreg)))
+    (gs-reading-rect g (gsf bb 0 14) (gsf bb 16 6) (gsf bb 24 6) (gsf pos 0 11) (gsf pos 16 11)
+                     (gsf reg 0 12) (gsf reg 32 12)))
   nil)
 
 (defun gs-reading-rect (g bp bw psm x y w h)
@@ -45,7 +36,8 @@
       (when (and (> w1 0) (> h1 0)) (gs-reading g bp bw psm 0 0 (- w1 1) (- h1 1)))))
   nil)
 
-(defun gs-xfer-local (g)
+(defun gs-local-to-local (g)
+  "a local to local transfer, whole"
   (declare (type gsm g))
   (let* ((bb (greg bitbltbuf)) (pos (greg trxpos)) (reg (greg trxreg))
          (sbp (gsf bb 0 14)) (sbw (gsf bb 16 6)) (spsm (gsf bb 24 6))
