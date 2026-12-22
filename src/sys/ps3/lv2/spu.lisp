@@ -341,6 +341,7 @@
 (defun line-stored (ea)
   "A reservation store or possible HLE write touched EA."
   (declare (type (unsigned-byte 64) ea))
+  (ll-note-store ea)
   (unless (= *spu-line-watching* 0)
     (let ((line (logand ea (lognot 127))))
       (declare (type (unsigned-byte 64) line))

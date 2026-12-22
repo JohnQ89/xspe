@@ -78,6 +78,14 @@
   (declare (type (unsigned-byte 32) lsa ea size))
   (= (mfc-size-why lsa ea size) 0))
 
+;; what became of a reservation line, for a machine that keeps a log of it (the PS3's, sys/ps3/lv2/linelog.lisp)
+(declaim (notinline mfc-line-note))
+(defun mfc-line-note (cpu ea size op)
+  "a command of CPU's on the lines of SIZE bytes at EA is done: OP 0 a getllar, 1 a putllc that stored, 2 one that
+   failed, 3 a putlluc, each under its line's lock; 4 a put, with no lock"
+  (declare (type spu cpu) (type (unsigned-byte 32) ea size) (type (unsigned-byte 8) op) (ignorable cpu ea size op))
+  nil)
+
 ;; Addresses from here up are no memory: a system maps the SPUs there, their local stores and registers
 ;; (the PS3's SPU thread groups, src/sys/ps3/lv2/sputhr.lisp, which defines MFC-SPU-SPACE again).
 (defconstant +mfc-spu-space+ #xF0000000)
@@ -153,6 +161,7 @@
           (unless (= why 0)
             (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+) elsa ea esize why)
             (return-from mfc-list nil)))
+        (unless get (mfc-line-note cpu ea esize 4))
         (setq base (logand (+ base (logand (+ esize 15) (lognot 15))) +spu-lslr+))
         (when (and (logbitp 31 w0) (< (+ n 1) count))
           ;; the event is of a status that had no bit yet
@@ -228,7 +237,8 @@
              (let ((b (mem-read 8 (+ line i))))
                (setf (aref (spu-llr-data cpu) i) b
                      (ls-byte (+ to i)) b)))
-           (mfc-reserve cpu line))
+           (mfc-reserve cpu line)
+           (mfc-line-note cpu line 128 0))
          (spu-mem-wrote cpu to 128)
          (setf (spu-llr-ea cpu) line (spu-llr-valid cpu) 1
                (spu-mfc-atomic-stat cpu) +mfc-getllar-success+ (spu-mfc-atomic-count cpu) 1)))
@@ -239,15 +249,18 @@
                     (mfc-line-same cpu line))
                (progn (mfc-put-own cpu (logand lsa #x3FF80) line)
                       (core::line-committed line)
+                      (mfc-line-note cpu line 128 1)
                       (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-success+))
-               (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+)))
+               (progn (mfc-line-note cpu line 128 2)
+                      (setf (spu-mfc-atomic-stat cpu) +mfc-putllc-failure+))))
          (when (= (spu-mfc-atomic-stat cpu) +mfc-putllc-success+) (line-put line))
          (setf (spu-llr-valid cpu) 0 (spu-mfc-atomic-count cpu) 1)))
       ((or (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+))
        (let ((line (logand ea (lognot 127))))
          (in-line-lock line
            (mfc-transfer cpu nil (logand lsa #x3FF80) line 128)
-           (core::line-committed line))
+           (core::line-committed line)
+           (mfc-line-note cpu line 128 3))
          (line-put line)
          (when (= (spu-llr-ea cpu) line) (setf (spu-llr-valid cpu) 0))
          (when (= cmd +mfc-putlluc+)
@@ -256,7 +269,8 @@
        (let ((why (mfc-size-why lsa ea size)))
          (declare (type (unsigned-byte 8) why))
          (when (= why 0) (setq why (mfc-transfer cpu (= base +mfc-get+) (logand lsa +spu-lslr+) ea size)))
-         (unless (= why 0) (mfc-fail cpu cmd lsa ea size why))))
+         (cond ((/= why 0) (mfc-fail cpu cmd lsa ea size why))
+               ((/= base +mfc-get+) (mfc-line-note cpu ea size 4)))))
       ((or (= base +mfc-getl+) (= base +mfc-putl+) (= base +mfc-putrl+))
        (if (and (= (logand size 7) 0) (<= size 16384))
            (mfc-list cpu (= base +mfc-getl+) tag lsa (logand ea #x3FFF8) size q)

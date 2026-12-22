@@ -288,12 +288,13 @@
           (let ((t1 (+ (* g spug-thr-max) i)))
             (when (and (/= (aref *spt-state* t1) spt-none) (= (aref *spt-spunum* t1) n)) (return t1)))))))
 
-(defun spt-signal-from-spu (t1 k v)
-  "V to signal notification register K + 1 of thread T1, from another SPU's code: it takes the machine lock,
+(defun spt-signal-from-spu (t1 k v from)
+  "V to signal notification register K + 1 of thread T1, from the code of the SPU FROM: it takes the machine lock,
    which that SPU's host thread does not hold"
-  (declare (type (unsigned-byte 32) t1 k v))
+  (declare (type (unsigned-byte 32) t1 k v from))
   (let ((held (or (not (sched-host-mode-p)) (= (host-sched-held) 1))))
     (unless held (host-sched-lock))
+    (ll-note-signal t1 k v from)
     (spt-snr-keep t1 k v)
     (spt-sent-put t1)
     (unless held (host-sched-unlock)))
@@ -336,7 +337,7 @@
              (dotimes (i 4)
                (setq v (logior (wrap 32 (ash v 8))
                                (aref (isa.spu:spu-ls cpu) (logand (+ lsa i) (- spu-ls-size 1))))))
-             (spt-signal-from-spu t1 (- snr 1) v))
+             (spt-signal-from-spu t1 (- snr 1) v (spu-slot-of cpu)))
            0))))
 
 ;;; ---- images ----------------------------------------------------------------------------------
@@ -945,7 +946,7 @@
   (let ((t1 (spt-find id)))
     (cond ((> number 1) cell_einval)
           ((= t1 spt-max) cell_esrch)
-          (t (spt-snr-keep t1 number value) (spt-sent-put t1) cell_ok))))
+          (t (ll-note-signal t1 number value spu-max) (spt-snr-keep t1 number value) (spt-sent-put t1) cell_ok))))
 
 ;; value: bit 0 signal notification register 1 in OR mode, bit 1 register 2
 (deflv2 187 "sys_spu_thread_set_spu_cfg" ((id u32) (value u64))

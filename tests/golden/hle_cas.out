@@ -52,6 +52,18 @@ an sndsig from the last 2 bytes and the first 2: A1B2C3D4, error 0
 in OR mode 0: 12
 spu: a transfer to EA F0100000 from pc 0011C: that thread of the group is on no SPU, so it goes nowhere (said once)
 a thread that ended: a put 0, a signal 0, a get 6
+  line 00040380, 4 stores; now:
+    00000000 00000077 0000ABCD 00000000 00000055 00000077 0000ABCD 00000000
+    00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+    00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+    00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+    SPU 0: 1 getllars, the last at 0 us, pc 0011C
+    0 us SPU 0 pc 0000011C putllc +08 0000ABCD
+    0 us SPU 0 pc 0000011C putllc failed +08 0000ABCD
+    0 us SPU 0 pc 0000011C putlluc +04 00000077
+    0 us SPU 0 pc 0000011C put +10 00000055
+  SPU thread 1, 1 signals:
+    0 us the PPU pc 00000000 signal +04 00001234
 the events sent back 11, stop 6
 import 00000000
 start 00000000

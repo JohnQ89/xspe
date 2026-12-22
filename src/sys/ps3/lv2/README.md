@@ -27,6 +27,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `mmapper.lisp` | the mmapper: address areas, memory objects mapped into them (syscalls and sysPrxForUser's wrappers) |
 | `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit(spawn), libc bits |
 | `timeline.lisp` | the kit's `--flip-log`: a line per flip, its times and the RSX's counts |
+| `linelog.lisp` | the kit's `--line-log`: the last 64 stores into each reservation line and signals to each SPU thread, and each SPU's last getllar, printed by the watchdog's dump |
 | `watch.lisp` | the kit's `--watch`: each write to a few bytes of guest memory, its writer and pc |
 | `sched.lisp` | LV2's policy for the thread machinery (src/core/sched): the pick, the timeouts, the calls, the SPUs; `sched-run`; `os-code-gone`, code that went (PRX unload or patched relocations), which the recompiler defines again to drop its blocks; the watchdog's dump (each thread's state and wait, an lwmutex or lwcond with its struct's guest address) |
 | `sysutil.lisp` | cellSysutil callbacks + system params, cellSysmodule |

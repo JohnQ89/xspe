@@ -376,6 +376,7 @@
       (lib:say 0 "  equeue " (hex (obj-id i) 8) " (name " (hex (aref *obj-name* i) 16) ") holds " (udec (eq-count i))
                " events")))
   (spu-report)
+  (ll-report)
   (gcm-report))
 
 (defun lv2-write-state (s)
@@ -433,6 +434,7 @@
       (lib:say 0 "  equeue " (hex (obj-id i) 8) " (name " (hex (aref *obj-name* i) 16) ") holds " (udec (eq-count i))
                " events")))
   (spu-report)
+  (ll-report)
   (gcm-report)
   nil)
 

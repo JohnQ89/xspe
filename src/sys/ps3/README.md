@@ -43,6 +43,7 @@ says which libraries stay xspe's.
 | `--tty FILE` | stdout | append the guest's TTY to FILE |
 | `--profile` | off | at the end: HLE function and syscall call counts, and where threads spend their slices |
 | `--flip-log` | off | a line per flip: `flip N wall_us W virtual_us V draws D clears C transfers T blits B ppu_us P spu_us S plat_us R`, the host's and the virtual microseconds, the RSX's counts since the previous flip, and the host's microseconds since then in PPU slices, SPU runs and the platform's turns (the RSX and the presenter) |
+| `--line-log` | off | keep the last 64 stores into each 128-byte reservation line (an SPU's `putllc`, `putlluc` and puts, a PPU thread's `stwcx.` and `stdcx.`, the HLE's), each SPU's last `getllar` of it and the last 64 signals to each SPU thread; the dump of a run that hangs prints those of the lines the SPUs hold or held last, with the time, the pc and the first word changed |
 | `--video-aspect ASPECT` | 16:9 | the TV's shape the system tells the game (`cellVideoOut`) and the window's: `16:9` or `4:3` |
 | `--video-resolution R` | 1080 | the system's output resolution, the game choosing it or one under it: `1080`, `720`, `576` or `480` (`--video-out auto`: 1080) |
 | `--video-scan SCAN` | progressive | the output's scan: `progressive` or `interlaced` (1080i is 1080 interlaced; refused with 720, which has no interlaced mode) |

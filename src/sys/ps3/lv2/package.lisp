@@ -40,7 +40,7 @@
     #:disc-lookup #:disc-read #:disc-dirent #:*disc-lba* #:*disc-size* #:*disc-mtime* #:*disc-dir*
     #:disc-none #:disc-not-found
     ;; the scheduler
-    #:watch-start #:watch-check #:sched-usec #:time-start #:time-flip-line #:*time-log* #:*time-ppu* #:*time-spu* #:*time-plat* #:sched-run #:sched-current-cpu #:sched-stop-cpu #:ppu-say-gprs #:sched-stop-insn #:sched-stop-thread #:ppu-thread-id #:ppu-copy-state #:sched-report #:lv2-stall-report #:lv2-stall-pending #:*sched-until* #:*sched-profile* #:sched-profile-report #:hle-write-calls #:clock-now #:*sched-stop* #:*sched-insn* #:*sched-log* #:*sched-quantum* #:*clock-ipus* #:*thr-created*
+    #:watch-start #:watch-check #:sched-usec #:time-start #:time-flip-line #:*time-log* #:*line-log* #:*time-ppu* #:*time-spu* #:*time-plat* #:sched-run #:sched-current-cpu #:sched-stop-cpu #:ppu-say-gprs #:sched-stop-insn #:sched-stop-thread #:ppu-thread-id #:ppu-copy-state #:sched-report #:lv2-stall-report #:lv2-stall-pending #:*sched-until* #:*sched-profile* #:sched-profile-report #:hle-write-calls #:clock-now #:*sched-stop* #:*sched-insn* #:*sched-log* #:*sched-quantum* #:*clock-ipus* #:*thr-created*
     #:sched-stop-max-steps #:sched-stop-exception #:sched-stop-hle-todo #:sched-stop-hle-unknown
     #:sched-stop-syscall-todo #:sched-stop-syscall-unknown #:sched-stop-exit #:sched-stop-deadlock
     #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof

@@ -37,8 +37,9 @@
 (defparameter *opt-spu-interp* 0)
 (defparameter *opt-spu-lockstep* 0)
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
-(declaim (type u64 *opt-flip-log*))
+(declaim (type u64 *opt-flip-log* *opt-line-log*))
 (defparameter *opt-flip-log* 0)
+(defparameter *opt-line-log* 0)
 ;; the system's video setting (src/sys/ps3/lv2/vidout.lisp): --video-out auto's, or the one given
 (declaim (type u64 *opt-video-resolution* *opt-video-scan* *opt-video-refresh*))
 (defparameter *opt-video-resolution* 0)  ; 0 1080, 1 720, 2 576, 3 480
@@ -63,6 +64,7 @@
   (:setting "--tty" "TTY_OUT" "FILE" "append the guest's TTY to FILE (default: to stdout)")
   (:flag "--profile" *opt-profile* "at the end: HLE calls and where threads spend their slices")
   (:flag "--flip-log" *opt-flip-log* "a line per flip: wall and virtual time, the RSX's counts, PPU, SPU and platform time")
+  (:flag "--line-log" *opt-line-log* "keep the last 64 stores into each reservation line, for the dump of a run that hangs")
   (:video-aspect ("16:9" "4:3") "the TV's shape the system tells the game (cellVideoOut) and the window's: 16:9 or 4:3 (default 16:9)")
   (:word "--video-resolution" *opt-video-resolution* "R" "the system's output resolution, the game choosing it or one under it: 1080, 720, 576 or 480 (default 1080)" ("1080" "720" "576" "480"))
   (:word "--video-scan" *opt-video-scan* "SCAN" "the output's scan: progressive or interlaced (1080i is 1080 interlaced; 720 has no interlaced mode) (default progressive)" ("progressive" "interlaced"))
@@ -324,6 +326,7 @@
   (let ((r (ldr-boot-arg *cpu* *opt-image*)))
     (when (= r 0)
       (watch-begin)
+      (setq *line-log* (wrap 8 *opt-line-log*))
       (when (= *opt-flip-log* 1) (time-start *gcm-rsx*)))
     r))
 
@@ -382,7 +385,7 @@
   (setq *video-told* 0)
   (apply-options)
   (watch-begin)
-  (setq *time-log* 0)
+  (setq *time-log* 0 *line-log* (wrap 8 *opt-line-log*))
   (when (= *opt-flip-log* 1) (time-start *gcm-rsx*))
   nil)
 

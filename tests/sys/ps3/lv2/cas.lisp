@@ -102,6 +102,22 @@
   (format t "a thread that ended: a put ~D, a signal ~D, a get ~D~%" (space nil #xF0100000 16)
           (space nil #xF015400C 4) (space t #xF0100000 16)))
 (hle-reset)
+;; --line-log: one line through a getllar, a putllc that stores a word, a second putllc that fails for want of a
+;; reservation, a putlluc and a put of 16 bytes (one into a line without a log leaves none), then what the dump
+;; says of it, and of a signal
+(setq *line-log* 1)
+(let ((cpu (spu-cpu 0)))
+  (flet ((mfc (cmd ea size) (isa.spu::mfc-execute cpu cmd 0 size #x1000 ea 0))
+         (word (at v)
+           (dotimes (i 4) (setf (aref (isa.spu:spu-ls cpu) (+ #x1000 at i)) (ldb (byte 8 (- 24 (* 8 i))) v)))))
+    (setf (aref *spu-state* 0) spu-parked)
+    (mfc #xD0 #x40380 0) (word 8 #xABCD) (mfc #xB4 #x40380 0) (mfc #xB4 #x40380 0) (word 4 #x77) (mfc #xB0 #x40380 0)
+    (word 0 #x55) (mfc #x20 #x40390 16) (mfc #x20 #x40480 16)
+    (setf (aref *spu-owner* 0) spu-owner-thread (aref *spu-tag* 0) 1)
+    (ll-note-signal 1 1 #x1234 spu-max)
+    (ll-report)))
+(setq *line-log* 0)
+(hle-reset)
 ;; what a PPU thread sends an SPU thread (sputhrprg.lisp, M): sent back signal 1 0x222, signal 2 0x30
 ;; (OR), the words 1, 2, 3 and 5 (the fifth sent before the start takes the fourth's place, as on a
 ;; console), 6 to 9, then signal 1 0x333; the exit status their sum, 0x29
