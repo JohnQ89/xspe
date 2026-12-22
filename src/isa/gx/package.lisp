@@ -16,6 +16,8 @@
     #:fl-mem2-en #:gx-mem-valid-p
     #:gx-gap-count #:+gap-opcode+ #:+gap-lighting+ #:+gap-primitive+ #:+gap-clip+ #:+gap-indirect+
     #:+gap-fog+ #:+gap-format+ #:+gap-copy+ #:+gap-memory+ #:+gap-call+
+    ;; a register read by the names of the instruction that writes it (regs.lisp)
+    #:gx-reg #:gx-field #:gx-flag #:gx-get
     ;; the FIFO (cmd.lisp)
     #:gx-fifo-reset #:gx-fifo-push #:gx-fifo-byte #:gx-call
     ;; the EFB as the CPU reads and writes it (copy.lisp)
