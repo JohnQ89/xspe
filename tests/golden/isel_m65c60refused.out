@@ -1,0 +1,6 @@
+BRK and JAM -> cdc6600: 4 of 8 writes covered and proved, 0 refuted by the proof; 0 of 2 instructions with every write
+  2 no covering: the host's tiles cover none: brk-imp
+  1 a write it cannot take: (:PLACE (ISA.M6502:M6502-HALT CPU)): jam-imp
+  1 a write it cannot take: (:PLACE (ISA.M6502:M6502-NMI CPU)): brk-imp
+every write proved:
+[exit 0]

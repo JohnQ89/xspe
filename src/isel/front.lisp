@@ -449,7 +449,7 @@
   ;; file's), and the parts it reads that register too (core's JOIN-VIEW-WRITE, JOIN-VIEW-FOLD). The prover and the
   ;; sampler read it as its parts (PROVE-WRITE, VERIFY-PLANS); a recompiler writes them (src/rec/gen.lisp)
   (defun guest-join-writes (isa out)
-    "OUT, GUEST-EFFECTS's ((target . value) ...), with such a register's parts one write (:rf VIEW n)"
+    "OUT, GUEST-EFFECTS's ((target . value) ...) but none (:refused ...), with such a register's parts one write (:rf VIEW n)"
     (or (loop for lo in out
               for file = (case (car (car lo)) (:gpr (core::rf-name (gpr-file isa))) (:rf (second (car lo))))
               for n = (car (last (car lo)))
@@ -734,7 +734,7 @@
                                (push (list* :refused target "a value of state the pair does not name") out)
                                (return-from guest-effects (guest-effects-fail "a value of state the pair does not name")))
                            (push (cons target (funcall mmodel view)) out)))))))))
-      (setq out (guest-join-writes isa out))
+      (setq out (append (remove-if #'consp out :key #'car) (guest-join-writes isa (remove-if-not #'consp out :key #'car))))
       (when (and (not *guest-effects-each*) (rf-targets-alias-p out *field-widths*))
         (when *sx-alias-fail* (setf (car *sx-alias-fail*) t))
         (return-from guest-effects (guest-effects-fail "two writes to register file slots that may alias")))

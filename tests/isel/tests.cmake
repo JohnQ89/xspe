@@ -63,6 +63,9 @@ xspe_eval_test(isel_m65c60auto ${XSPE_CORE} ${isel_m65_l} ${isel_m65c60_l} ${XSP
     ${CMAKE_CURRENT_LIST_DIR}/m65c60au.lisp)
 set_tests_properties(isel_m65c60auto PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_m65c60auto OPTS --workers ${XSPE_CTIL_WORKERS})
+# an instruction with one write refused keeps its other writes' plans
+xspe_eval_test(isel_m65c60refused ${XSPE_CORE} ${isel_m65_l} ${isel_m65c60_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60}
+    ${CMAKE_CURRENT_LIST_DIR}/m65c60rf.lisp)
 # 6502 host tiles derived from src/isa/m6502 DEFOP/DEFINSNs (src/isel/m65.lisp): semantic soundness and encode/decode round-trip
 xspe_eval_test(isel_m65tiles ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65}
     ${CMAKE_CURRENT_LIST_DIR}/m65tiles.lisp)
