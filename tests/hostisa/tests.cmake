@@ -1,4 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# A DEFHOST answered in Lisp (src/hostisa/body.lisp): the values as the evaluator and ECL have them, and what the forms
+# refuse, each by its name
+set(hostisa_body ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/body.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/none.lisp ${CMAKE_CURRENT_LIST_DIR}/bodylayer.lisp)
+xspe_lower_run(hostisa_body body ${hostisa_body})
+foreach(t nohost twice count norule result)
+    ctil_golden(hostisa_body_${t} --eval ${CMAKE_CURRENT_LIST_DIR}/bodyerr/${t}.out
+        ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${CMAKE_CURRENT_LIST_DIR}/bodyerr/${t}.lisp)
+endforeach()
 # The kit's frame wait (tools/ctil/resolute/unix/framewait.h, docs/hostisa.md "Wait hosts") in each wait host this
 # host builds (XSPE_WAIT_HOST's rows, each available or not as configure found it), with a table of its own
 # (tests/hostisa/framekit.h): deadline waits never early, a watched fd's wake, and on io_uring an fd not open left out

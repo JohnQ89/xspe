@@ -18,6 +18,7 @@
 * [The documentation's check](#the-documentations-check)
 * [The sys/ boundary check](#the-sys-boundary-check)
 * [The core/ and present/ boundary check](#the-core-and-present-boundary-check)
+* [The host functions check](#the-host-functions-check)
 * [The src/hostisa/ boundary check](#the-srchostisa-boundary-check)
 
 The tests are configured only in a tree given `-DXSPE_ENABLE_TESTING=ON`: a new tree takes OFF, so a
@@ -549,6 +550,18 @@ character literals left out) for the packages it names:
 |---|---|
 | `arch_boundary_check` | the checkout |
 | `ci_check_arch_boundary` | the check itself (`tools/ci/test-check-arch-boundary.py`): a clean synthetic tree, names in comments, block comments, strings and character literals, each rule's failure, and stale entries |
+
+## The host functions check
+
+`tools/ci/check-hosts.py` keeps one implementation of a host function in a kit: the body that a host layer
+gives it in Lisp ([ctil.md](ctil.md#resolutes)) or a resolute's C function, not both. It reads each
+`DEFHOST-BODY` and `DEFHOST-BODIES` under `src/` and each definition under `tools/ctil/resolute/`. `REPLACES`
+names, for each layer, the resolutes that a kit has in its place; a layer with no row fails.
+
+| Test | |
+|---|---|
+| `hosts_check` | the checkout |
+| `ci_check_hosts` | the check itself (`tools/ci/test-check-hosts.py`): a clean tree, a body and a C function by name and by a rule, a layer with no row, and stale rows |
 
 ## The src/hostisa/ boundary check
 

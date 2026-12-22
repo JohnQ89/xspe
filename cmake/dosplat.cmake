@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dosplat.cmake: the emulator binary for MS-DOS (XSPE_PLATFORM=dos, XSPE_HOST=i386), included by
 # cmake/kit.cmake in place of the unix binary. The machine is lowered with the dos resolute
-# (tools/ctil/resolute/dos: ctil -R dos,vulkan, the vulkan declarations kept for the presenter's
-# calls, which nogpu.c answers), compiled freestanding for XSPE_I386_HOST_MARCH_IS and linked by ld.lld to
+# (tools/ctil/resolute/dos: ctil -R dos; the calls of Vulkan's presenter, in a build that has one, are answered by
+# src/hostisa/gpu/none.lisp), compiled freestanding for XSPE_I386_HOST_MARCH_IS and linked by ld.lld to
 # a static i386 ELF at 0x80400000: <build>/<prefix>.<console>.<model>.<mode> (cmake/kit.cmake), which the loader XSPE.COM runs
 # (tools/dosload/README.md). Guest memory is one window (XSPE_HOST_MEM=window, at most 1 GiB, at
 # 0x40000000), or the 256 MiB regions of XSPE_HOST_MEM_REGIONS each at its own address, guest = host
@@ -38,7 +38,7 @@ function(dos_kit_target kit_c)
     # the audio host's files (XSPE_AUDIO_HOST: tools/dosload/dosprog.cmake dos_audio)
     dos_audio("${XSPE_AUDIO_HOST_IS}" ${rt} audio_srcs audio_def)
     add_executable(${XSPE_PREFIX} ${kit_c} ${rt}/dos/dos.c ${rt}/dos/dosrt.c ${rt}/dos/vdpci.c ${rt}/dos/isa.c
-        ${rt}/dos/dosaud.c ${audio_srcs} ${rt}/nogpu/nogpu.c)
+        ${rt}/dos/dosaud.c ${audio_srcs})
     # the same name as on unix, kit.n64.vr4300.hle (cmake/kit.cmake), with no .elf: DOS sees its 8.3 part
     set_target_properties(${XSPE_PREFIX} PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME})
     set_source_files_properties(${kit_c} PROPERTIES COMPILE_OPTIONS

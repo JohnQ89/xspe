@@ -330,11 +330,11 @@ XSPE_WINDOW_MODEL:STRING
 XSPE_WINDOW_MUX:BOOL
 // a Wine checkout: with XSPE_REGEN, the input of src/os/win32/dll
 XSPE_WINE_DIR:PATH
-// the binary has the Metal presenter (OFF: tools/ctil/resolute/nogpu/nogpu_mtl.c, runs with --no-gpu only)
+// the binary has the Metal presenter (OFF: src/hostisa/gpu/none.lisp, runs with --no-gpu only)
 XSPE_WITH_METAL:BOOL
 // the binary opens a window, reads input and plays audio with SDL 3
 XSPE_WITH_SDL3:BOOL
-// the binary has the Vulkan presenter (OFF: tools/ctil/resolute/nogpu, runs with --no-gpu only)
+// the binary has the Vulkan presenter (OFF: src/hostisa/gpu/none.lisp, runs with --no-gpu only)
 XSPE_WITH_VULKAN:BOOL
 // the X server to probe (XSPE_WINDOW_MODEL=native): a DISPLAY; empty: DISPLAY's
 XSPE_X11_DISPLAY:STRING

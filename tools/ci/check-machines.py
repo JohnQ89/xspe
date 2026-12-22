@@ -13,7 +13,10 @@ runtime types (e.g. `(type i64 ...)`), and lowering/type-inference failures
 across machines and GPU configurations (both Vulkan `vk` and no-Vulkan `sw`)
 from any build tree. A GPU `sw+lv2` is the software rasterizer in a kit for
 another platform (XSPE_PLATFORM=lv2, the PS3's GameOS: a PowerPC host, a window
-of guest memory).
+of guest memory). vk+none is a kit with Vulkan's presenter and no Vulkan
+(XSPE_WITH_VULKAN=OFF): the layer src/hostisa/gpu/none.lisp answers the
+presenter's host functions, and the case also writes the C and refuses a call of
+a host function that the unix resolute's headers do not declare.
 
 --names asks another question of the same file lists: which names do the loaded
 functions call that nobody defines? It lowers nothing, so it also sees what no
@@ -75,7 +78,11 @@ DEFAULT_CASES = (
     ('android/arm64', 'sw', ()),
     ('adsp', 'vk', ()),
     ('gba', 'sw+lv2', ()),
+    ('ps2', 'vk+none', ()),
 )
+
+# the last files of a kit whose presenter's API has no driver (cmake/kit.cmake, xspe_gpu_none)
+NO_DRIVER = ('src/hostisa/body.lisp', 'src/hostisa/gpu/none.lisp')
 
 RESOLVE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
 set(CMAKE_SOURCE_DIR "${SRC}")
@@ -90,7 +97,11 @@ set(CMAKE_DISABLE_FIND_PACKAGE_PkgConfig TRUE)
 set(XSPE_GEN_DIR "${BIN}/gen")
 file(MAKE_DIRECTORY "${XSPE_GEN_DIR}")
 set(XSPE_MACHINE "${MACHINE}")
-if(GPU MATCHES "^(.+)[+](.+)$")
+set(no_driver)
+if(GPU MATCHES "^(.+)[+]none$")
+    set(GPU "${CMAKE_MATCH_1}")
+    set(no_driver ${NO_DRIVER})
+elseif(GPU MATCHES "^(.+)[+](.+)$")
     set(GPU "${CMAKE_MATCH_1}")
     set(XSPE_PLATFORM "${CMAKE_MATCH_2}")
 endif()
@@ -157,7 +168,7 @@ elseif(MACHINE STREQUAL "ctr")
 endif()
 
 include("${SRC}/src/files.cmake")
-set(all ${XSPE_LISP} ${XSPE_MAIN})
+set(all ${XSPE_LISP} ${no_driver} ${XSPE_MAIN})
 list(REMOVE_DUPLICATES all)
 
 # Supply empty grv plan-switch stubs when a kit loads a grv backend without build-time SAT plans
@@ -267,6 +278,26 @@ def names_of(ctil: Path, root: Path, mdir: Path, files, left_out, timeout: int):
             raise ValueError(f'a macro refuses its form in more than {NAMES_REFUSED} functions, the last {walked}: {why}')
 
 
+def hosts_undeclared(root: Path, kit_c: Path):
+    """the host functions that the C of KIT_C calls and no header the unix resolute includes declares"""
+    resolutes = root / 'tools/ctil/resolute'
+    todo, seen, declared = [resolutes / 'unix/unix.h', resolutes / 'common/ctilrt.h'], set(), set()
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        text = path.read_text(encoding='utf-8', errors='replace')
+        declared.update(re.findall(r'CTIL_N\((host_\w+)\)', text))
+        for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.M):
+            todo += [p for p in (path.parent / name, *sorted(resolutes.glob(f'*/{name}'))) if p.is_file()][:1]
+    called = set()
+    with kit_c.open(encoding='utf-8', errors='replace') as f:
+        for line in f:
+            called.update(re.findall(r'\bkit_(host_\w+)\(', line))
+    return sorted(called - declared)
+
+
 def run_case(
     *,
     root: Path,
@@ -296,6 +327,7 @@ def run_case(
             f'-DMACHINE={machine}',
             f'-DGPU={gpu}',
             f'-DOUT={files_out}',
+            f'-DNO_DRIVER={";".join(str(root / f) for f in NO_DRIVER)}',
             '-P',
             str(resolve_script),
         ],
@@ -329,7 +361,8 @@ def run_case(
     rsp = mdir / 'check.rsp'
     write_if_changed(rsp, '\n'.join(files) + '\n')
 
-    cmd = [str(ctil), '--check']
+    kit_c = mdir / 'kit.c' if gpu.endswith('+none') else None
+    cmd = [str(ctil), '--emit', str(kit_c), '-R', 'unix'] if kit_c else [str(ctil), '--check']
     if cache and cache.upper() != 'OFF':
         cmd.extend(['--cache', cache])
         if cache_max:
@@ -344,6 +377,12 @@ def run_case(
     if c.returncode != 0:
         msg = (c.stderr or c.stdout or '').strip()
         return (machine, gpu, False, len(files), t1 - t0, t2 - t1, msg)
+    if kit_c:
+        missing = hosts_undeclared(root, kit_c)
+        kit_c.unlink()
+        if missing:
+            msg = 'host functions with neither a body in a layer nor a C function: ' + ' '.join(missing)
+            return (machine, gpu, False, len(files), t1 - t0, t2 - t1, msg)
     return (machine, gpu, True, len(files), t1 - t0, t2 - t1, '')
 
 

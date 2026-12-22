@@ -1009,6 +1009,20 @@ plus, in their own sections, the host interfaces of the machines'
 firmware and loaders (`src/sys/ps3/lv2`, `src/sys/ps3/loader`). Nothing
 else in ctil or its resolutes knows a machine.
 
+A host function whose answer is no call of the system (a constant, a global,
+a field) can have a body in Lisp instead, in a **host layer**: a file that the
+kit alone loads, after the description and before its main.
+`(defhost-body name (params) body)` (`src/hostisa/body.lisp`) gives the
+`DEFHOST` NAME's function in this kit, with the types its declaration says, and
+`(defhost-bodies (starts of names) :signed -1 :unsigned 0)` one answer for a
+whole interface. ctil compiles such a function as any other of the description,
+so the C compiler sees through it, and so does each walk of ctil's that stops
+at a host function. `src/hostisa/gpu/none.lisp` answers the presenter's API in
+a kit with no driver behind it (`XSPE_WITH_VULKAN=OFF`, `XSPE_WITH_METAL=OFF`).
+What loads the description without a layer (the tests, a plan search) keeps the
+`DEFHOST`'s own body. A body and a C function in one kit are refused by
+`tools/ci/check-hosts.py`; neither, by the C compiler, at the function's name.
+
 The resolutes, each described in the comment at the top of its header:
 
 | Resolute | What it implements |
@@ -1019,7 +1033,6 @@ The resolutes, each described in the comment at the top of its header:
 | `dos` | the same interfaces on MS-DOS, under the loader `XSPE.COM` (`tools/dosload`), with guest memory as one window |
 | `lv2` | the same interfaces on the PS3's GameOS, by its syscalls and firmware modules with no SDK (`tools/lv2`, [ps3-host.md](ps3-host.md)), guest memory a window |
 | `vulkan` | Vulkan commands as host interfaces, the presenter's device layer and the driver table |
-| `nogpu` | the vulkan resolute's interfaces with no GPU: a binary that runs only with `--no-gpu` (`XSPE_WITH_VULKAN=OFF`) |
 | `metal` | Metal 4 commands and the presenter's device layer |
 | `dx12` | Direct3D 12 commands and the presenter's device layer |
 | `sdl3` | SDL 3's audio out, its event queue drained for the input back end (hidsdl.c), the icon |

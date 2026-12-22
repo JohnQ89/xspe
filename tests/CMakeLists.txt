@@ -2176,6 +2176,9 @@ if(Python3_Interpreter_FOUND)
         --cc ${CMAKE_C_COMPILER})
     # pull request sign-off contract checker (tools/ci/check-pr-contract.py, .github/PULL_REQUEST_TEMPLATE.md)
     add_test(NAME ci_check_pr_contract COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-pr-contract.py)
+    # one implementation of a host function in a kit, a layer's Lisp or a resolute's C (tools/ci/check-hosts.py)
+    add_test(NAME hosts_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-hosts.py)
+    add_test(NAME ci_check_hosts COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-hosts.py)
     # src/hostisa/ boundary guard (tools/ci/check-hostisa-boundary.py): no duplicate guest API command descriptions
     add_test(NAME hostisa_boundary_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-hostisa-boundary.py)
     add_test(NAME ci_check_hostisa_boundary COMMAND ${Python3_EXECUTABLE}

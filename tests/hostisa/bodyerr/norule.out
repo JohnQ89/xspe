@@ -1,0 +1,2 @@
+ctil: <src>/src/hostisa/body.lisp:<line>: defhost-bodies: no DEFHOST of this build has a name that starts with HOST-BODY-NONE: (ERROR "defhost-bodies: no DEFHOST of this build has a name that starts with ~{~A~^ or ~}" PREFIXES)
+[exit 1]

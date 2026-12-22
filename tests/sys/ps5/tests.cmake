@@ -79,7 +79,7 @@ endif()
 # and flipped (agc.lisp); the flip reaches the presenter, here the one of a build with no GPU
 if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")
     xspe_lower_run(ps5_agc agc NO_ECL ${XSPE_LISP} ${CMAKE_CURRENT_LIST_DIR}/agc.lisp
-        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/vulkan.h ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/nogpu/nogpu.c)
+        ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/none.lisp)
 endif()
 # the GPU's compute dispatches on the device, in submission order, and a label after them (cs.lisp): the
 # RDNA/SPIR-V pair and the PS5's command processor without the rest of the machine (gpustub.lisp)

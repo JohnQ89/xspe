@@ -36,7 +36,7 @@ cmake -S . -B build-nx -G Ninja -DXSPE_MACHINE=nx
 | `XSPE_MACHINE` | `ps3` | `src/sys/<machine>/machine.cmake`: `ps1`, `ps2`, `ps3`, `ps4`, `ps5`, `nx` |
 | `XSPE_HOST` | `x86` | the CPU host ISA, `src/isa/<host>` |
 | `XSPE_GPU` | `vk` | the GPU host: `vk` (Vulkan, SPIR-V), `mtl` (Metal 4, AIR), `dx12` (Direct3D 12, DXIL) or `voodoo` |
-| `XSPE_WITH_METAL` | `ON` | enable `Metal.framework` and `QuartzCore.framework` on macOS and iOS (`OFF`: `nogpu_mtl.c`, runs with `--no-gpu`) |
+| `XSPE_WITH_METAL` | `ON` | enable `Metal.framework` and `QuartzCore.framework` on macOS and iOS (`OFF`: `src/hostisa/gpu/none.lisp`, runs with `--no-gpu`) |
 | `XSPE_MTL_LIMITS` | `device` on Metal 4 Apple GPUs, else `spec` | where the Metal limits come from (`cmake/mtllimits.cmake`) |
 | `XSPE_MTL_FAMILY` | `apple7` | minimum Apple GPU family (`apple7` through `apple11`) |
 | `XSPE_MTL_GPU` | `0` | the Metal GPU index of a `device` build |

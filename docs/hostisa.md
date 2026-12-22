@@ -1013,7 +1013,7 @@ poll runs today, which is what the solver chose; the header is not read.
 | adreno, mali, amdgpu, hsa | ~1360 | ioctls' sequences | their `src/isa` | none much |
 | dos/*.c | ~4400 | port I/O (VGA, VBE, SB, GUS, OPL, 8042, gameport) | `platform/dos.lisp`, `audio/sb.lisp`... | IRQ handlers, the DPMI entry |
 | win32/*.c | ~4800 | Win32 calls, ASIO | `window/win_raw.lisp`, `audio/asio.lisp` | the pump thread, SEH |
-| screen, pica, voodoo, nogpu | ~1650 | small | `gpu/<host>.lisp` | the picture copies |
+| screen, pica, voodoo | ~990 | small | `gpu/<host>.lisp` | the picture copies |
 
 Recommended order: the DOS port I/O (VBE, retrace, 8042, gameport: pure
 `in`/`out` sequences), then OSS, then the X11 requests, then the audio

@@ -1,0 +1,2 @@
+ctil: <src>/src/hostisa/body.lisp:<line>: defhost-bodies: HOST-BODY-RATIO gives SINGLE-FLOAT, and the rule has a value for integers only: (ERROR "defhost-bodies: ~S gives ~S, and the rule has a value for integers only" NAME RESULT)
+[exit 1]

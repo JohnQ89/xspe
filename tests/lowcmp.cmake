@@ -8,9 +8,8 @@
 #       (-DEXPECTED=<golden> [-DSRC=...] [-DBIN=...] [-DACCEPT=ON] | -DECL=...) -P lowcmp.cmake
 # INPUT entries ending in .c are compiled with the generated C, those ending
 # in .h force-included into it (test-only host functions), their directories
-# searched for what the .c files include (a resolute's interface: the vulkan
-# resolute's vulkan.h with nogpu/nogpu.c, the presenter answering as with no
-# GPU); the rest is Lisp.
+# searched for what the .c files include; the rest is Lisp, a host layer's too
+# (src/hostisa/gpu/none.lisp: the presenter answering as with no GPU).
 # MEDIA, when given, is the media layer's FFmpeg: its define, include and
 # libraries (xspe_lower_media in tests/CMakeLists.txt). ARGS, when given, is
 # the program's command line (host-arg), for a test that reads host files.

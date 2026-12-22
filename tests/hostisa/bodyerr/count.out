@@ -1,0 +1,2 @@
+ctil: <src>/src/hostisa/body.lisp:<line>: defhost-body HOST-BODY-COUNT: 1 parameters, and its DEFHOST has 2: (ERROR "defhost-body ~S: ~D parameters, and its DEFHOST has ~D" NAME (LENGTH PARAMS) (LENGTH (SECOND HOST)))
+[exit 1]

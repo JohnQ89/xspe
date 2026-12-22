@@ -88,7 +88,7 @@ Goal: compile a standalone freestanding C99 kit (`ps1` / `gba`, interpreted with
      `src/sys/ps3/lv2/` — no external libc or PSL1GHT dependency:
      - `lv2.c` / `lv2.h`: guest memory arena (`sys_memory_allocate` / `sys_mmapper_*`), monotonic clock (`mftb` /
        `sys_time_get_current_time`), waits (`sys_timer_usleep`), filesystem (`/dev_hdd0`, `/dev_usb000` via
-       `sys_fs_*`), PPU threads/mutexes/condvars, and `nogpu.c` when `XSPE_GPU=sw`.
+       `sys_fs_*`), PPU threads/mutexes/condvars.
      - `winlv2.c`: RSX/GCM double-buffered framebuffer flip (via minimal LV2 RSX memory/context syscalls or thin
        display bring-up) presenting RGBA frames from `swraster.lisp`.
      - `padlv2.c` and `audlv2.c`: DualShock 3 polling into `host-hid-sample` and 48 kHz PCM output.

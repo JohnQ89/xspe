@@ -37,7 +37,7 @@ elseif(XSPE_HOST_MEM STREQUAL "regions")
         list(APPEND XSPE_HOST_C_FLAGS -DCTIL_MEM_PLACED)   # CTIL_MEM_PLACE in <build>/gen/memplace.h
     endif()
 endif()
-# no 32-bit Vulkan loader, SDL 3 or FFmpeg here: the binary runs with --no-gpu (resolute/nogpu); its media
+# no 32-bit Vulkan loader, SDL 3 or FFmpeg here: the binary runs with --no-gpu (src/hostisa/gpu/none.lisp); its media
 # host is none (cmake/switch.cmake)
-set(XSPE_WITH_VULKAN OFF CACHE BOOL "the binary has the Vulkan presenter (OFF: resolute/nogpu, --no-gpu only)" FORCE)
+set(XSPE_WITH_VULKAN OFF CACHE BOOL "the binary has the Vulkan presenter (OFF: src/hostisa/gpu/none.lisp, --no-gpu only)" FORCE)
 set(XSPE_WITH_SDL3 OFF CACHE BOOL "" FORCE)

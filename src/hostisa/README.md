@@ -13,5 +13,7 @@
 
 - **`cpu.lisp`:** Host CPU callee-saved register footprints and save costs for fiber switches (`defhostcpu` in `:isel`).
 - **`conc.lisp`:** Declarative bridge wiring `platform/*.lisp`, `wait/*.lisp`, `cpu.lisp`, and `src/core/cputopo.lisp` into `core:concplan` (`src/core/concplan.lisp`).
+- **`body.lisp`:** `DEFHOST-BODY` and `DEFHOST-BODIES`: a host function's Lisp body in a kit, in the place of a resolute's C ([docs/ctil.md](../../docs/ctil.md#resolutes)).
+- **`gpu/none.lisp`:** A host layer made of such bodies: the presenter's API with no driver behind it.
 - **`<option>/<host>.lisp`:** Per-back-end command ISA schedules (`defhostisa`, `defhostcmd` in `:isel`, loaded by `cmake/hostisa.cmake` for `platform`, `gpu`, `window`, `input`, `audio`, `wait`, `media`).
 - **`<binding>/` (`d3d8/`, `d3dkmt/`, `nvrm/`, [`sample/`](sample/README.md)):** Multi-file host-only wire-struct/thunk/planner packages (`package.lisp`, `files.cmake`, `*.lisp`) using `core` (`defkmd-struct`, `defhost`, `defcallapi`) without guest ISA state.
