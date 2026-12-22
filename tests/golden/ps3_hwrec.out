@@ -17,6 +17,13 @@ a device was reached, a read, and the block is left after it: 1
 a run over a page's end: pc 5024 r3 C
 its longest block, of the 13 instructions from 4FF4h: A
 ps3: sample: thread 0 pc 0000000000004000 lr 0000000000000000 msr 9000000000000000
+a ring of three blocks, the decrementer at 5: srr0 400C r3 C7 insns 384
+a ring of three blocks, the decrementer at 6: srr0 4050 r3 E8 insns 384
+a ring of three blocks, the decrementer at 7: srr0 4088 r3 109 insns 384
+a ring of three blocks, the decrementer at 8: srr0 4010 r3 12A insns 384
+mftb in the second block of a run: r5 18 r3 302
+a ring that opens EE for 3 instructions, the decrementer at 9: srr0 4014 r3 13A interrupts 1
+links filled, and followed: yes yes
 a store over its own block: r3 101
 a block run again: r3: 1
 a store elsewhere in its page: r3, lines dropped: 1 0

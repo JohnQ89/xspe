@@ -528,13 +528,17 @@
                 (let* ((now (+ *ticks* i))
                        (left (- n i))
                        (lim1 (if (< now hdec-tick) (min left (- hdec-tick now)) left))
-                       (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1)))
-                  (declare (type u64 now left lim1 budget))
+                       (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1))
+                       (taken t-intrs))
+                  (declare (type u64 now left lim1 budget) (type u32 taken))
                   (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq t-intrs (+ t-intrs 1)))
                   (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq t-intrs (+ t-intrs 1)))
                   ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
                   (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
                     (setq t-intrs (+ t-intrs 1)))
+                  ;; one that was delivered may still be there and enabled (the hypervisor decrementer's in problem
+                  ;; state): it is looked at again before the next instruction, not after a run of blocks
+                  (unless (= t-intrs taken) (setq budget 1))
                   (setq *pc-now* (ppu-pc c))
                   (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
                          (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))

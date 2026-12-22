@@ -138,6 +138,14 @@
                  (ppu-writes insn))
            t)))
 
+  (defun ppu-writes-msr-p (insn)
+    "does INSN write the MSR (mtmsr, mtmsrd, the returns from an interrupt)?"
+    (and (some (lambda (w)
+                 (let ((k (car w)))
+                   (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-msr))))
+               (ppu-writes insn))
+         t))
+
   (defun ppu-ends-block-p (insn)
     "does INSN (may) change the flow of control: write npc, or call the HLE?
      Ending blocks there only avoids translating dead code: any instruction
@@ -145,14 +153,15 @@
      the MSR (mtmsr, mtmsrd) ends it for a reason of its own: the run loop has
      to see the interrupt it enabled and the fetch translation it turned on
      or off before the next instruction, and MSR is a declared register, so a
-     plan may come to run it as native code, which leaves no block"
-    (let ((places (if (rec-hw "HW-CPU-BLOCK") '(ppu-npc ppu-msr) '(ppu-npc))))
-      (and (or (ppu-hook-p insn)
-               (some (lambda (w)
-                       (let ((k (car w)))
-                         (and (consp k) (eq (car k) :place) (consp (second k)) (member (car (second k)) places))))
-                     (ppu-writes insn)))
-           t))))
+     plan may come to run it as native code, which leaves no block; its exit
+     has no link either (REC-PPU-GUEST's :no-chain-p)"
+    (and (or (ppu-hook-p insn)
+             (and (rec-hw "HW-CPU-BLOCK") (ppu-writes-msr-p insn))
+             (some (lambda (w)
+                     (let ((k (car w)))
+                       (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
+                   (ppu-writes insn)))
+         t)))
 
 (defmacro ppu-step-body (fn)
   "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left
@@ -244,13 +253,14 @@
   (let ((gc (rec-gc "CPU-BLOCK"))
         (hw (rec-hw "HW-CPU-BLOCK")))
     `(progn
-       ,@(when hw '((defun rec-link-pc-only-p () nil)))
+       ,@(when hw '((defun rec-link-pc-only-p () nil) (defun rec-link-ctx-p () t)))
        (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
          :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
          :step ppu-step-body :step-default rec-step
          :chain ,(cond (gc nil)
                        (hw (and chain (not (rec-i386-p))))
                        (t chain))
+         :no-chain-p ,(and hw 'ppu-writes-msr-p)
          :probe ,(and chain (not gc) (not hw))
          :stop-p ,(and (or gc hw) 'rec-stop-p)
          :keyed ,(and hw t)

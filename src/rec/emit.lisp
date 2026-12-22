@@ -314,6 +314,12 @@
   "true when the active guest's block table key is its guest PC alone (so a single-target exit may elide the
    link cell's key comparison via *rec-link-known*); a mode-keyed guest (a32.lisp) redefines this to nil"
   t)
+(declaim (notinline rec-link-ctx-p))
+(defun rec-link-ctx-p ()
+  "true when the active guest's linked exits compare its pc XORed with a context of its state, 64 bits
+   (define-rec-guest's :link-ctx, *rec-link-ctx-off*): a cell then holds that whole value (rec-link-fill). The PS3's
+   lle redefines this (ppc.lisp)"
+  nil)
 (defparameter *rec-cell-per-inst* 0
   "1: a local table's block, whose cells are one per instance (the chain record's at 40) and hold the
    instance's epoch, which must be the record's (at 48) for the exit to follow")

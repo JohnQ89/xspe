@@ -3,10 +3,11 @@
 ;;;;
 ;;;; Each case runs one program twice from the same state through THREAD-RUN, the recompiler off and then on, and
 ;;;; prints what the interpreter left; the blocks must leave the same, to the instruction (a difference prints
-;;;; both). The run loop, the lookup, the invalidation and the translator are the machine's own. The blocks' machine
-;;;; code is not run: HOST-CODE-RUN is this file's, which does what that code does with the words it was made of
-;;;; (BLOCK-WORDS), an instruction isel plans (NATIVE-P) with no hook and no way out of the block, the others through
-;;;; their entries (REC-STEP/name).
+;;;; both). That is what --deterministic promises. The run loop, the lookup, the links' cells, the invalidation and the
+;;;; translator are the machine's own. The blocks' machine code is not run: HOST-CODE-RUN-CHAIN-WIDE is this file's,
+;;;; which does what that code does with the words it was made of (BLOCK-WORDS), an instruction with a plan or an inline
+;;;; access (NATIVE-P) with no hook and no way out of the run, the others through their entries (REC-STEP/name), and at
+;;;; a block's end goes on through its two cells as the exit's code does. The machine code itself is ps3_hwmem's.
 
 (in-package :sys.ps3.hw)
 
@@ -18,40 +19,70 @@
 (defun native-p (name)
   "is an instruction of NAME taken as native code here? Those of the programs below that have a plan on x86-64, and
    the MSR's, which have none yet and could: a block must end after them all the same"
-  (member name '("ADDI" "ORI" "B" "BC" "MTMSRD" "MTMSR" "MFMSR") :test #'string=))
+  (member name '("ADDI" "ORI" "B" "BC" "BCCTR" "MTCTR" "MTMSRD" "MTMSR" "MFMSR") :test #'string=))
 
 (defvar *blocks-run* 0)
 (defvar *longest* 0 "the instructions of the longest block run")
+(defvar *links-followed* 0)
 
 (defvar *words* (make-hash-table :test 'equal) "(the drops of every block so far . a block's entry) -> its words")
 
-(defun block-words (entry cpu len)
-  "the words the block at ENTRY was made of: memory's at its first run, which its translation comes right before"
-  (let ((key (cons rec::*rec-gen* entry)) (pa (hw-code-block-p cpu (ppu-pc cpu))))
+(defun block-words (slot cpu)
+  "the words the block in SLOT was made of: memory's at its first run, which its translation comes right before"
+  (let ((key (cons rec::*rec-gen* (aref rec::*rec-entry* slot))) (pa (logand (aref rec::*rec-hw-pa* slot) #xFFFFFFFF)))
+    (declare (ignorable cpu))
     (or (gethash key *words*)
-        (setf (gethash key *words*) (loop for i below len collect (phys-read (+ pa (* 4 i)) 4))))))
+        (setf (gethash key *words*)
+              (loop for i below (aref rec::*rec-len* slot) collect (phys-read (+ pa (* 4 i)) 4))))))
 
 (defun native-run (cpu w)
   "the instruction W at CPU's pc run as native code runs it, whatever memory holds there by now"
   (let* ((pa (hw-code-block-p cpu (ppu-pc cpu))) (now (host-wmem-read32 pa)))
     (host-wmem-write32 pa (bswap 32 w))
     (isa.ppc::ppu-step cpu)
-    (host-wmem-write32 pa now)))
+    (when (= (host-wmem-read32 pa) (bswap 32 w)) (host-wmem-write32 pa now))))
 
-(defun block-run (entry cpu)
-  (let* ((slot (rec::rec-slot (ppu-pc cpu))) (len (aref rec::*rec-len* slot)) (n 0))
-    (unless (= (aref rec::*rec-entry* slot) entry) (error "no block at ~X has the entry ~D" (ppu-pc cpu) entry))
-    (setq *blocks-run* (+ *blocks-run* 1) *longest* (max *longest* len))
-    (dolist (w (block-words entry cpu len) n)
+(defun block-run (slot cpu base)
+  "the block in SLOT, BASE instructions of its run before it -> its instructions, and t when it ended at its exit"
+  (setq *blocks-run* (+ *blocks-run* 1) *longest* (max *longest* (aref rec::*rec-len* slot)))
+  (let ((n 0))
+    (dolist (w (block-words slot cpu) (values n t))
       (let* ((insn (find (isa.ppc:ppu-decode w) (isa-insn-list 'isa.ppc::ppu) :key #'insn-index))
              (name (and insn (symbol-name (insn-name insn))))
-             (leave (cond ((null insn) (rec::rec-step cpu w))
+             (leave (cond ((null insn) (rec::rec-step cpu w (+ base n)))
                           ((native-p name) (native-run cpu w) nil)
                           (t (funcall (symbol-function (find-symbol (concatenate 'string "REC-STEP/" name) :rec))
-                                      cpu w)))))
+                                      cpu w (+ base n))))))
         (setq n (+ n 1))
-        (when leave (return n))))))
-(setf (symbol-function 'rec::host-code-run) #'block-run)
+        (when leave (return (values n nil)))))))
+
+(defun chain-run (entry cpu left)
+  "HOST-CODE-RUN-CHAIN-WIDE: the block at ENTRY and those its exits' cells name, within LEFT instructions"
+  (let* ((pc (if (logbitp 63 (ppu-msr cpu)) (ppu-pc cpu) (wrap 32 (ppu-pc cpu)))) (total 0)
+         (slot (rec::rec-slot (rec::rec-hw-key pc (hw-code-block-p cpu pc)))))
+    (unless (= (aref rec::*rec-entry* slot) entry) (error "no block at ~X has the entry ~D" pc entry))
+    (setq rec::*ref-chain-last* rec::+code-full+ rec::*ref-chain-native* 0)
+    (loop
+      (multiple-value-bind (n normal) (block-run slot cpu total)
+        (setq total (+ total n))
+        (unless normal (return total))
+        (let ((cell (aref rec::*rec-cell* slot)) (key (logxor (ppu-pc cpu) (ppu-link-ctx cpu))) (to nil))
+          (when (= cell rec::+code-full+) (return total))
+          ;; the two ways: the cell whose pc is the key's goes on where its length fits what is left; else the run
+          ;; loop is told which cell to fill
+          (dotimes (w 2)
+            (let ((c (+ cell w)))
+              (when (and (null to) (/= (aref rec::*ref-link-entry* c) 0) (= (aref rec::*ref-link-pc* c) key))
+                (setq to (if (<= (+ total (aref rec::*ref-link-len* c)) left) c :no-room)))))
+          (when (or (null to) (eq to :no-room))
+            (setq rec::*ref-chain-last*
+                  (cond ((eq to :no-room) rec::+code-full+)
+                        ((= (aref rec::*ref-link-entry* cell) 0) cell)
+                        (t (+ cell 1))))
+            (return total))
+          (setq *links-followed* (+ *links-followed* 1)
+                slot (- (aref rec::*rec-cell-to* to) 1)))))))
+(setf (symbol-function 'rec::host-code-run-chain-wide) #'chain-run)
 
 ;;; ---- a program run both ways
 
@@ -61,6 +92,13 @@
 
 (defun place (words &optional (at +at+))
   (loop for w in words for a from at by 4 do (phys-write a 4 w)))
+
+(defun set-dec (c v)
+  "the decrementer loaded with V at tick 0, as mtspr does it"
+  (setf (aref (ppu-spr c) isa.ppc::+spr-dec+) v (ppu-dec-tb c) 0 (ppu-dec-due c) (isa.ppc::ppc64-dec-deadline v 0)))
+(defun set-hdec (c v)
+  (setf (aref (ppu-spr c) isa.ppc::+spr-hdec+) v (ppu-hdec-tb c) 0
+        (ppu-hdec-due c) (isa.ppc::ppc64-dec-deadline v 0)))
 
 (defun left (c)
   "what a run leaves, for the comparison"
@@ -79,11 +117,12 @@
     (place (list +b-self+) #x980)
     (place words)
     (dotimes (r 32) (setf (aref (ppu-gpr c) r) 0))
-    (setf (ppu-pc c) +at+ (ppu-msr c) +hv+
-          (ppu-dec-tb c) 0 (ppu-hdec-tb c) 0
-          (aref (ppu-spr c) isa.ppc::+spr-dec+) #x7FFFFFFF (aref (ppu-spr c) isa.ppc::+spr-hdec+) #x7FFFFFFF)
+    (setf (ppu-pc c) +at+ (ppu-msr c) +hv+)
+    (set-dec c #x7FFFFFFF)
+    (set-hdec c #x7FFFFFFF)
     (funcall setup c)
     (thread-run 0 n)
+    (hw-flush-counts)
     (left c)))
 
 (defun both (what words n setup &rest shown)
@@ -106,21 +145,21 @@
   (let ((words (append (nops 30) (list #x4BFFFF88))))
     (dolist (v '(0 1 2 3 9))
       (both (format nil "the decrementer at ~D, EE set" v) words 600
-            (lambda (c) (setf (ppu-msr c) (logior +hv+ #x8000) (aref (ppu-spr c) isa.ppc::+spr-dec+) v)) :srr0 :r3))
+            (lambda (c) (setf (ppu-msr c) (logior +hv+ #x8000)) (set-dec c v)) :srr0 :r3))
     (both "the decrementer at 2, EE clear" words 600
-          (lambda (c) (setf (aref (ppu-spr c) isa.ppc::+spr-dec+) 2)) :pc :r3 :interrupts)
+          (lambda (c) (set-dec c 2)) :pc :r3 :interrupts)
     (dolist (hdice '(1 0))
       (both (format nil "the hypervisor's at 3, HDICE ~D, problem state, EE clear" hdice) words 600
-            (lambda (c) (setf (ppu-msr c) (logior +hv+ #x4000) (aref (ppu-spr c) isa.ppc::+spr-hdec+) 3
-                              (aref (ppu-spr c) isa.ppc::+spr-lpcr+) hdice)) :pc :hsrr0 :r3 :interrupts)))
+            (lambda (c) (set-hdec c 3)
+              (setf (ppu-msr c) (logior +hv+ #x4000) (aref (ppu-spr c) isa.ppc::+spr-lpcr+) hdice)) :pc :hsrr0 :r3 :interrupts)))
   ;; an interrupt that waits, EE set and cleared again by mtmsrd with L = 1 in one straight run
   (both "a waiting decrementer, mtmsrd sets EE and clears it 3 on"
         (append (nops 4) (list #x7C810164) (nops 2) (list #x7CA10164) (nops 4) (list +b-self+)) 60
-        (lambda (c) (gpr c 4 #x8002) (setf (aref (ppu-spr c) isa.ppc::+spr-dec+) #xFFFFFFFF)) :srr0 :r3 :interrupts)
+        (lambda (c) (gpr c 4 #x8002) (set-dec c #xFFFFFFFF)) :srr0 :r3 :interrupts)
   ;; the same bit by mtmsr
   (both "the same by mtmsr"
         (append (nops 4) (list #x7C810124) (nops 2) (list #x7CA10124) (nops 4) (list +b-self+)) 60
-        (lambda (c) (gpr c 4 #x8002) (setf (aref (ppu-spr c) isa.ppc::+spr-dec+) #xFFFFFFFF)) :srr0 :r3 :interrupts)
+        (lambda (c) (gpr c 4 #x8002) (set-dec c #xFFFFFFFF)) :srr0 :r3 :interrupts)
   ;; 45 loads and then mftb: 46 ticks on is 1 of the time base
   (both "mftb 46 instructions into a run"
         (append (list #x7C8C42E6) (loop repeat 45 collect #x80C70000) (list #x7CAC42E6 +b-self+)) 100
@@ -149,6 +188,31 @@
   (let ((*fmt-verbose* 3))
     (setq *insns* 0)
     (run-one 1 (append (nops 30) (list #x4BFFFF88)) 40 (lambda (c) (declare (ignore c)) (setq *insns* #xFFFFF5)))))
+
+;;; ---- runs of several blocks, linked
+
+(defun b-to (from to) (logior #x48000000 (logand (- to from) #x3FFFFFC)))
+
+(defun chain-cases ()
+  (setq *links-followed* 0)
+  ;; three blocks in a ring, 5 + 8 + 4 instructions, the decrementer due in each of them as V moves
+  (let ((ring (append (nops 4) (list (b-to #x4010 #x4040)) (nops 11) (nops 7) (list (b-to #x405C #x4080))
+                      (nops 8) (nops 3) (list (b-to #x408C #x4000)))))
+    (dolist (v '(5 6 7 8))
+      (both (format nil "a ring of three blocks, the decrementer at ~D" v) ring 900
+            (lambda (c) (setf (ppu-msr c) (logior +hv+ #x8000)) (set-dec c v)) :srr0 :r3 :insns)))
+  ;; the ring's middle block reads the time base
+  (both "mftb in the second block of a run"
+        (append (nops 4) (list (b-to #x4010 #x4040)) (nops 11) (nops 6) (list #x7CAC42E6 (b-to #x405C #x4000))) 1000
+        (lambda (c) (declare (ignore c))) :r5 :r3)
+  ;; MSR[EE] set for three instructions of each turn, by an instruction taken as native
+  (both "a ring that opens EE for 3 instructions, the decrementer at 9"
+        (append (nops 4) (list #x7C810164) (nops 2) (list #x7CA10164) (nops 4) (list (b-to #x4030 #x4000))) 900
+        (lambda (c) (gpr c 4 #x8002) (set-dec c 9)) :srr0 :r3 :interrupts)
+  ;; the key an exit compares holds the address space in its bits 40 to 59: a cell that loses them links nothing, and
+  ;; only the speed shows it
+  (let ((filled (count-if-not #'zerop rec::*ref-link-entry* :end rec::*rec-cells*)))
+    (out "links filled, and followed" (if (> filled 5) "yes" filled) (if (> *links-followed* 100) "yes" *links-followed*))))
 
 ;;; ---- code that is written over
 
@@ -179,4 +243,5 @@
 (mem-reset)
 (timer-cases)
 (edge-cases)
+(chain-cases)
 (code-cases)
