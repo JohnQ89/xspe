@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """test-jsrc: jsrc.java on Java sources this test writes (a field, a constant, a constructor, a for-each with continue,
-a compound assignment, a switch, a lambda, an inner class, an enum, a widening and a native method), its forms checked;
-then ctil reads every file it wrote.
+a compound assignment, a switch, a lambda, an inner class, an enum, a widening and a native method; loops, a jump out of
+two of them, arrays, variable arguments, string concatenation, a pattern variable and an abstract method), its forms
+checked; then ctil reads every file it wrote.
 
 Usage: test-jsrc.py JAVA [CTIL]   (JAVA: a JDK 21 or later's java; CTIL: ctil, for the read)"""
 import pathlib
@@ -31,30 +32,61 @@ public class Shapes {
     class Inner { int get() { return count; } }
     enum Mode { A, B }
     long widen(int a) { return a + 1L; }
+    Shapes next;
+    Shapes last() { return next == null ? this : next.last(); }
+    abstract static class Named { abstract String name(); void clear() { } }
+    int pairs(int n) {
+        int k = 0;
+        for (int i = 0; i < n; ++i) { if (i == 7) break; k++; }
+        outer:
+        for (int i = 0; i < n; ++i) { while (k > i) { if (k == 9) continue outer; k--; } }
+        return k;
+    }
+    String text(java.util.ArrayList<String> names, Object o) {
+        String s = "n=" + count + '.';
+        for (String x : names) s += x;
+        if (o instanceof String t) return String.format("%s", t, new byte[] {1, 2});
+        return s;
+    }
 }
 """
 
 EXPECT = [
-    '(defjava-class "Lp/Shapes;" :super "Ljava/lang/Object;" :access (:public) :source "p/Shapes.java")',
-    '(defjava-field "Lp/Shapes;" "K" "I" :type :jint :access (:static :final) :value 3)',
-    '(defjava-todo "Lp/Shapes;" "open" "(Ljava/lang/String;)J" :ret :jlong :args ((path :jstring)) '
-    ':access (:public :native))',
-    '(defjava "Lp/Shapes;" "<init>" "(I)V" :ret :void :args ((c :jint)) :access (:public :constructor) '
-    '(block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V") '
-    '(dex-iput this "Lp/Shapes;" "count" "I" c)))',
-    '(setq s (dex-add-int s x))',
-    '(unless (dex-if-lt %i-4 (dex-array-length %array-3)) (return-from break-1))',
-    '(when (dex-if-ltz x) (return-from continue-',
+    '(java-class "Lp/Shapes;" (:super "Ljava/lang/Object;" :access (:public) :source "p/Shapes.java") ',
+    '(:field "K" "I" (:static :final) 3)',
+    '(:field "count" "I")',
+    '(:todo "open" "(Ljava/lang/String;)J" (path) (:public :native))',
+    '(:method "<init>" "(I)V" (c) (:public :constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V") '
+    '(java-set-field "count" "I" c))',
+    '(java-for-each (x "[I" xs) (when (dex-if-ltz x) (return-from continue)) (setq s (dex-add-int s x)))',
     '(dex-sparse-switch %switch-2 ((1) case-3) ((2) case-4) (:default case-5))',
-    '(dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V" (:invoke-direct "Lp/Shapes;" "lambda$task$0" "(I)V") this n)',
-    '(defjava "Lp/Shapes;" "lambda$task$0" "(I)V" :ret :void :args ((n :jint)) :access (:private :synthetic)',
-    '(return-from method (dex-add-long (dex-int-to-long a) 1))',
-    '(defjava-field "Lp/Shapes$Inner;" "this$0" "Lp/Shapes;" :type :jobject :access (:final :synthetic))',
-    '(dex-iget (dex-iget-object this "Lp/Shapes$Inner;" "this$0" "Lp/Shapes;") "Lp/Shapes;" "count" "I")',
-    '"<init>" "(Lp/Shapes;)V"',
-    '(defjava "Lp/Shapes$Mode;" "values" "()[Lp/Shapes$Mode;"',
-    '"<init>" "(Ljava/lang/String;I)V"',
-    '(defjava-todo "Ljava/lang/Object;" "<init>" "()V" :ret :void :args ())',
+    '(java-return (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V" '
+    '(:invoke-direct :self "lambda$task$0" "(I)V") this n))',
+    '(:method "lambda$task$0" "(I)V" (n) (:private :synthetic)',
+    '(java-return (dex-add-long (dex-int-to-long a) 1))',
+    '(java-class "Lp/Shapes$Inner;" (:super "Ljava/lang/Object;" :source "p/Shapes.java" :outer "Lp/Shapes;") '
+    '(:field "this$0" "Lp/Shapes;" (:final :synthetic))',
+    '(:method "<init>" "(Lp/Shapes;)V" (%outer) (:constructor) (java-set-field "this$0" "Lp/Shapes;" %outer)',
+    '(dex-iget (java-field "this$0" "Lp/Shapes;") "Lp/Shapes;" "count" "I")',
+    '(:method "values" "()[Lp/Shapes$Mode;" () (:public :static) :form (dex-check-cast "[Lp/Shapes$Mode;"',
+    '(dex-sput-object :self "B" :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "B") 1))',
+    '(:method "<init>" "(Ljava/lang/String;I)V" (%name %ordinal)',
+    '(java-class "Ljava/lang/Object;" (:foreign 1) (:todo "<init>" "()V" () ()))',
+    '(if (dex-if-eqz (java-field "next" :self)) this '
+    '(dex-invoke-virtual (java-field "next" :self) :self "last" "()Lp/Shapes;"))',
+    '(:method "name" "()Ljava/lang/String;" () (:abstract))',
+    '(:method "clear" "()V" () ())',
+    # a loop's own jumps are to break and continue; the loop an inner one jumps out of keeps names of its own
+    '(let* ((i 0)) (java-loop ((dex-if-lt i n) (setq i (dex-add-int i 1))) '
+    '(when (dex-if-eq i 7) (return-from break)) (setq k (dex-add-int k 1))))',
+    '(let* ((i-2 0)) (block break-5 (loop (unless (dex-if-lt i-2 n) (return-from break-5)) (block continue-6 '
+    '(java-loop ((dex-if-gt k i-2)) (when (dex-if-eq k 9) (return-from continue-6)) (setq k (dex-sub-int k 1))))',
+    '(java-string "n=" ("I" (java-field "count" "I")) ("C" 46))',
+    '(java-for-each (x "Ljava/util/ArrayList;" names dex-invoke-virtual) '
+    '(setq s (java-string ("Ljava/lang/String;" s) ("Ljava/lang/String;" x))))',
+    '(java-array "[Ljava/lang/Object;" t% (java-array "[B" 1 2))',
+    '(names o) () :form (let ((t% 0)) (block method ',
+    '(when (java-instance t% "Ljava/lang/String;" o) (java-return (dex-invoke-static "Ljava/lang/String;" "format"',
 ]
 
 

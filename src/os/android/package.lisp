@@ -55,6 +55,8 @@
     #:dex-find-class-hash #:dex-find-class-wmem #:dex-find-method-hash #:dex-find-method-wmem
     #:dex-load-bytes #:dex-exec-method
     #:defjava-class #:defjava-field #:defjava #:defjava-todo
+    ;; a class of java/ as one form (defjava.lisp)
+    #:java-class
     ;; JNI JavaVM / JNIEnv vtables & HLE dispatch (jni.lisp)
     #:+jni-version-1-6+ #:+jni-ok+ #:+jni-hook-base+ #:+jni-hook-count+
     #:+jni-get-env+ #:+jni-get-version+ #:+jni-find-class+

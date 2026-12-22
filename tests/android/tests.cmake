@@ -29,8 +29,8 @@ add_test(NAME android_apk_refuse
 set_tests_properties(android_apk_refuse PROPERTIES LABELS android)
 
 # tools/dexpar/jsrc.java on Java sources the test writes (tools/dexpar/test-jsrc.py), with a JDK 21 or later's java
-# (XSPE_JAVA); and the Java classes it made from ScarletNX's Android framework (src/os/android/java) read by ctil: an
-# initial import, checked only to read as Lisp
+# (XSPE_JAVA); the Java classes it made from ScarletNX's Android framework (src/os/android/java) read by ctil; and the
+# short forms those are written in (src/os/android/defjava.lisp) expanded, some classes against their long forms
 find_program(XSPE_PYTHON3 python3)
 find_program(XSPE_JAVA java)
 if(XSPE_PYTHON3 AND XSPE_JAVA)
@@ -42,6 +42,9 @@ file(GLOB xspe_android_java CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/os/andro
 add_test(NAME android_java_read COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/android_java_read.rsp
     --read ${xspe_android_java})
 set_tests_properties(android_java_read PROPERTIES LABELS android)
+xspe_eval_test(android_java_short ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/os/android/package.lisp ${PROJECT_SOURCE_DIR}/src/os/android/defjava.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/java_short.lisp)
 
 set(XSPE_TEST_ANDROID_NDKS "" CACHE PATH "a folder holding ndk-r10e, ndk-r14b, ndk-r23c and ndk-r30, for the Android level tests")
 set(XSPE_TEST_ANDROID_LD_LIBRARY_PATH "" CACHE PATH "LD_LIBRARY_PATH for the old NDKs' clang (libncurses.so.5)")

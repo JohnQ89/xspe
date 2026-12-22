@@ -378,7 +378,8 @@ they belong to.
 - **[DEXFMT]** Android Open Source Project,
   [Dalvik executable format](https://source.android.com/docs/core/runtime/dex-format),
   edition of 2026-12-14. Apache-2.0. Type, field and method descriptors and the
-  access flags; facts only (tools/dexpar, src/os/android/java).
+  access flags; facts only (tools/dexpar, src/os/android/java,
+  src/os/android/defjava.lisp).
 - **[DEXLIB2]** Google Inc. and dexlib2 contributors. *smali* v2.5.2,
   [Opcode.java](https://github.com/JesusFreke/smali/blob/cbd41d36ccde221ccc4ec2aa0c15ca2fa4491a62/dexlib2/src/main/java/org/jf/dexlib2/Opcode.java),
   BSD-3-Clause. Opcode numbers, names, reference kinds and formats.

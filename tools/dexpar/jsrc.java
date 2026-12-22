@@ -8,18 +8,24 @@
 // each name resolves to its class and each type to its DEX descriptor [DEXFMT]. The output is one Lisp file for each
 // top-level library (javax, org-apache, snx, ...; android by its second package: android-app, android-view, ...):
 //
-//   (defjava-class "Lp/C;" :super "Lp/S;" :interfaces (...) :access (...) :source "p/C.java")
-//   (defjava-field "Lp/C;" "name" "I" :type :jint :access (...) [:value N])
-//   (defjava "Lp/C;" "name" "(I)V" :ret :void :args ((x :jint)) :access (...) BODY...)
-//   (defjava-todo "Lp/C;" "name" "(J)V" :ret :void :args ((a0 :jlong)) [:access (:native ...)])
+//   (java-class "Lp/C;" (:super "Lp/S;" :interfaces (...) :access (...) :source "p/C.java")
+//     (:field "name" "I" (...ACCESS) N)
+//     (:method "name" "(I)V" (x) (...ACCESS) BODY...)
+//     (:todo "name" "(J)V" (a0) (...ACCESS)))
 //
-// A defjava's BODY runs the method as the Dalvik instructions of its compiled form would [DEX039]: values are DEX
+// src/os/android/defjava.lisp has java-class and the java-* shapes of a body, each a macro for the several
+// instructions that javac or d8 makes of one Java construct: java-new, java-string (a concatenation), java-array,
+// java-field and java-set-field (a field of this), java-instance (instanceof with a variable), java-loop,
+// java-for-each, java-return. :self is the class's own descriptor. shapes.py counts the shapes of the output;
+// same.py compares two outputs with their macros expanded.
+//
+// A method's BODY runs it as the Dalvik instructions of its compiled form would [DEX039]: values are DEX
 // register values (an int, a long, the bits of a float or a double, a reference whose 0 is null, a boolean as 0 or
 // 1), and each operation is the instruction that javac and d8 make of it, written (dex-MNEMONIC ...): dex-add-int,
 // dex-iget-object, dex-invoke-virtual, dex-new-instance, dex-check-cast, dex-monitor-enter, dex-throw,
 // dex-invoke-custom (a lambda, made a synthetic method as javac makes it), and so on. Control flow is Lisp's
 // (if, loop, block, tagbody); a condition is a dex-if-* test. A method that the sources only call (the JDK's, a
-// library's) and a native one are defjava-todo stubs, left for the hooks. What this does not translate yet is a
+// library's) and a native one are :todo stubs, left for the hooks. What this does not translate yet is a
 // (dex-todo "WHAT") form, counted on stderr.
 import com.sun.source.tree.*;
 import com.sun.source.util.*;
@@ -58,28 +64,51 @@ class JSrc {
         return b.append(')').toString();
     }
 
-    static void print(Object x, int indent, StringBuilder out) {
+    // the arguments of a form that stay on its first line, before a body printed one form a line
+    static final Map<String, Integer> HEAD = Map.ofEntries(Map.entry("java-class", 1), Map.entry(":method", 4),
+            Map.entry("let", 1), Map.entry("let*", 1), Map.entry("block", 1), Map.entry("when", 1), Map.entry("unless", 1),
+            Map.entry("if", 1), Map.entry("java-loop", 1), Map.entry("java-for-each", 1), Map.entry("loop", 0),
+            Map.entry("progn", 0), Map.entry("tagbody", 0), Map.entry("and", 0), Map.entry("or", 0),
+            Map.entry("dex-try", 0), Map.entry("dex-try-with", 1), Map.entry("unwind-protect", 0), Map.entry(":catch", 2),
+            Map.entry(":finally", 0));
+    static final int WIDTH = 110;
+
+    static int column(StringBuilder out) { return out.length() - out.lastIndexOf("\n") - 1; }
+
+    static void newline(StringBuilder out, int indent) { out.append('\n').append(" ".repeat(indent)); }
+
+    // the columns element I of L needs: a keyword's with its value's
+    static int width(List<?> l, int i) {
+        int w = flat(l.get(i)).length();
+        boolean key = l.get(i) instanceof String s && s.startsWith(":") && i + 1 < l.size()
+                      && !(l.get(i + 1) instanceof String v && v.startsWith(":"));
+        return key ? w + 1 + flat(l.get(i + 1)).length() : w;
+    }
+
+    // X at the end of OUT: on one line if it fits, a body's forms one a line, and other arguments as many as fit
+    static void print(Object x, StringBuilder out) {
+        int at = column(out);
         String f = flat(x);
-        if (x instanceof String || f.length() + indent <= 110) { out.append(f); return; }
+        if (x instanceof String || f.length() + at <= WIDTH || f.equals("()")) { out.append(f); return; }
         List<?> l = (List<?>) x;
         out.append('(');
-        // the head and the atoms right after it stay on the first line
-        int i = 0, col = indent + 1;
-        for (; i < l.size(); i++) {
-            Object e = l.get(i);
-            if (i > 0 && (!(e instanceof String) || col + flat(e).length() > 110)) break;
-            if (i > 0) { out.append(' '); col++; }
-            String s = flat(e);
-            out.append(s);
-            col += s.length();
+        if (!(l.get(0) instanceof String h)) {
+            for (int i = 0; i < l.size(); i++) {
+                if (i > 0) newline(out, at + 1);
+                print(l.get(i), out);
+            }
+            out.append(')');
+            return;
         }
-        for (; i < l.size(); i++) {
-            out.append('\n').append(" ".repeat(indent + 2));
+        out.append(h);
+        Integer head = HEAD.get(h);
+        for (int i = 1; i < l.size(); i++) {
             Object e = l.get(i);
-            if (e instanceof String k && k.startsWith(":") && i + 1 < l.size()) {
-                out.append(k).append(' ');
-                print(l.get(++i), indent + 3 + k.length(), out);
-            } else print(e, indent + 2, out);
+            if (head != null && i > head) newline(out, at + 2);
+            else if (column(out) + 1 + width(l, i) <= WIDTH || (head != null && !h.equals(":method"))
+                     || (i == l.size() - 1 && e instanceof List && column(out) - at <= 24)) out.append(' ');
+            else newline(out, at + (head != null ? 4 : 2));
+            print(e, out);
         }
         out.append(')');
     }
@@ -93,7 +122,7 @@ class JSrc {
     final Map<TypeElement, String> sourceFile = new HashMap<>();
     final Map<TypeElement, ClassInfo> infos = new HashMap<>();
     final Map<String, List<Object>> libs = new TreeMap<>();       // library -> forms (class by class)
-    final Map<String, Map<String, Object>> foreign = new TreeMap<>(); // class desc -> member key -> form
+    final Map<String, Map<String, Object>> foreign = new TreeMap<>(); // class desc -> member key -> member
     final Map<String, Integer> todo = new TreeMap<>();
     int nMethods, nBodies;
 
@@ -174,8 +203,9 @@ class JSrc {
         Files.createDirectories(out);
         for (Map.Entry<String, Map<String, Object>> e : foreign.entrySet()) {
             List<Object> forms = libs.computeIfAbsent(library(e.getKey()), k -> new ArrayList<>());
-            forms.add(L("defjava-class", q(e.getKey()), ":foreign", "1"));
-            forms.addAll(e.getValue().values());
+            List<Object> cls = L("java-class", q(e.getKey()), L(":foreign", "1"));
+            cls.addAll(e.getValue().values());
+            forms.add(cls);
         }
         for (Map.Entry<String, List<Object>> e : libs.entrySet()) {
             StringBuilder b = new StringBuilder();
@@ -183,12 +213,11 @@ class JSrc {
              .append(", their methods' bodies in DEX constructs (tools/dexpar/jsrc.java).\n")
              .append(";;;; SPDX-License-Identifier: GPL-3.0-or-later\n;;;;\n")
              .append(";;;; From ").append(source).append(" [DEXFMT] [DEX039].\n")
-             .append(";;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial\n")
-             .append(";;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.\n\n")
+             .append(";;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.\n\n")
              .append("(in-package :os.android)\n");
             for (Object f : e.getValue()) {
                 b.append('\n');
-                print(f, 0, b);
+                print(f, b);
             }
             b.append('\n');
             Files.writeString(out.resolve(e.getKey() + ".lisp"), b.toString(), StandardCharsets.UTF_8);
@@ -226,15 +255,6 @@ class JSrc {
             case ARRAY -> "[" + desc(((ArrayType) t).getComponentType());
             case DECLARED -> "L" + binary((TypeElement) ((DeclaredType) t).asElement()) + ";";
             default -> "Ljava/lang/Object;";
-        };
-    }
-
-    static String jtype(String d) {
-        return switch (d.charAt(0)) {
-            case 'V' -> ":void"; case 'Z' -> ":jboolean"; case 'B' -> ":jbyte"; case 'C' -> ":jchar";
-            case 'S' -> ":jshort"; case 'I' -> ":jint"; case 'J' -> ":jlong"; case 'F' -> ":jfloat";
-            case 'D' -> ":jdouble"; case '[' -> ":jarray";
-            default -> d.equals("Ljava/lang/String;") ? ":jstring" : d.equals("Ljava/lang/Class;") ? ":jclass" : ":jobject";
         };
     }
 
@@ -349,8 +369,7 @@ class JSrc {
     void emitClass(TypeElement te) {
         ClassInfo ci = infos.get(te);
         ClassTree ct = sourceClasses.get(te);
-        List<Object> forms = libs.computeIfAbsent(library(ci.desc), k -> new ArrayList<>());
-        List<Object> cls = L("defjava-class", q(ci.desc));
+        List<Object> cls = L();
         TypeMirror sup = te.getSuperclass();
         if (sup.getKind() == TypeKind.DECLARED) cls.addAll(List.of(":super", q(desc(sup))));
         else if (te.getKind().isInterface()) cls.addAll(List.of(":super", q("Ljava/lang/Object;")));
@@ -369,28 +388,27 @@ class JSrc {
         if (!acc.isEmpty()) cls.addAll(List.of(":access", new ArrayList<Object>(acc)));
         cls.addAll(List.of(":source", q(sourceFile.get(te))));
         if (te.getEnclosingElement() instanceof TypeElement o) cls.addAll(List.of(":outer", q("L" + binary(o) + ";")));
-        forms.add(cls);
+        List<Object> forms = L("java-class", q(ci.desc), cls);
+        libs.computeIfAbsent(library(ci.desc), k -> new ArrayList<>()).add(forms);
         // fields
         List<Object> clinit = new ArrayList<>();
         List<Object> enumConsts = L();
         List<StatementTree> instanceInit = new ArrayList<>();
         if (ci.outer != null)
-            forms.add(L("defjava-field", q(ci.desc), q("this$0"), q("L" + binary(ci.outer) + ";"), ":type", ":jobject",
-                        ":access", L(":final", ":synthetic")));
+            forms.add(L(":field", q("this$0"), q("L" + binary(ci.outer) + ";"), L(":final", ":synthetic")));
         for (VariableElement cap : ci.captures)
-            forms.add(L("defjava-field", q(ci.desc), q("val$" + cap.getSimpleName()), q(desc(cap.asType())), ":type",
-                        jtype(desc(cap.asType())), ":access", L(":final", ":synthetic")));
+            forms.add(L(":field", q("val$" + cap.getSimpleName()), q(desc(cap.asType())), L(":final", ":synthetic")));
         for (Tree m : ct.getMembers()) {
             if (!(m instanceof VariableTree v)) continue;
             VariableElement ve = (VariableElement) trees.getElement(paths.get(v));
             String fd = desc(ve.asType());
-            List<Object> f = L("defjava-field", q(ci.desc), q(ve.getSimpleName().toString()), q(fd), ":type", jtype(fd));
+            List<Object> f = L(":field", q(ve.getSimpleName().toString()), q(fd));
             List<String> fa = access(ve.getModifiers(), false);
             if (ve.getKind() == ElementKind.ENUM_CONSTANT) fa.add(":enum");
-            if (!fa.isEmpty()) f.addAll(List.of(":access", new ArrayList<Object>(fa)));
+            if (!fa.isEmpty()) f.add(new ArrayList<Object>(fa));
             Object cv = ve.getConstantValue();
             boolean isStatic = ve.getModifiers().contains(Modifier.STATIC);
-            if (cv != null && isStatic) f.addAll(List.of(":value", constant(cv, fd)));
+            if (cv != null && isStatic) f.add(constant(cv, fd));
             forms.add(f);
             if (v.getInitializer() == null || (cv != null && isStatic)) continue;
             if (ve.getKind() == ElementKind.ENUM_CONSTANT) enumConsts.add(ve);
@@ -405,24 +423,21 @@ class JSrc {
         }
         boolean isEnum = te.getKind() == ElementKind.ENUM;
         if (isEnum)
-            forms.add(L("defjava-field", q(ci.desc), q("$VALUES"), q("[" + ci.desc), ":type", ":jarray", ":access",
-                        L(":private", ":static", ":final", ":synthetic")));
+            forms.add(L(":field", q("$VALUES"), q("[" + ci.desc), L(":private", ":static", ":final", ":synthetic")));
         // methods
         for (Tree m : ct.getMembers()) {
             if (m instanceof MethodTree mt) forms.add(method(ci, mt, instanceInit));
         }
         if (isEnum) {
-            forms.add(L("defjava", q(ci.desc), q("values"), q("()[" + ci.desc), ":ret", ":jarray", ":args", L(),
-                        ":access", L(":public", ":static"),
+            forms.add(L(":method", q("values"), q("()[" + ci.desc), L(), L(":public", ":static"), ":form",
                         L("dex-check-cast", q("[" + ci.desc),
-                          L("dex-invoke-virtual", L("dex-sget-object", q(ci.desc), q("$VALUES"), q("[" + ci.desc)),
+                          L("dex-invoke-virtual", L("dex-sget-object", ":self", q("$VALUES"), q("[" + ci.desc)),
                             q("[" + ci.desc), q("clone"), q("()Ljava/lang/Object;")))));
-            forms.add(L("defjava", q(ci.desc), q("valueOf"), q("(Ljava/lang/String;)" + ci.desc), ":ret", ":jobject",
-                        ":args", L(L("name", ":jstring")), ":access", L(":public", ":static"),
-                        L("dex-check-cast", q(ci.desc),
+            forms.add(L(":method", q("valueOf"), q("(Ljava/lang/String;)" + ci.desc), L("name"), L(":public", ":static"), ":form",
+                        L("dex-check-cast", ":self",
                           L("dex-invoke-static", q("Ljava/lang/Enum;"), q("valueOf"),
                             q("(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;"),
-                            L("dex-const-class", q(ci.desc)), "name"))));
+                            L("dex-const-class", ":self"), "name"))));
             foreignMethod("Ljava/lang/Enum;", "valueOf", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;");
             nMethods += 2;
         }
@@ -440,20 +455,19 @@ class JSrc {
                         value = b.enumConstant(ci, (NewClassTree) v.getInitializer(), ve.getSimpleName().toString(), ordinal++);
                         all.add(ve.getSimpleName().toString());
                     } else value = b.value(v.getInitializer(), ve.asType());
-                    body.add(L("dex-sput" + slot(fd), q(ci.desc), q(ve.getSimpleName().toString()), q(fd), value));
+                    body.add(L("dex-sput" + slot(fd), ":self", q(ve.getSimpleName().toString()), q(fd), value));
                 } else body.addAll(b.block(((BlockTree) o).getStatements()));
             }
             if (isEnum) {
                 List<Object> arr = L("let", L(L("%values", L("dex-new-array", q("[" + ci.desc), String.valueOf(all.size())))));
                 for (int i = 0; i < all.size(); i++)
                     arr.add(L("dex-aput-object", "%values", String.valueOf(i),
-                              L("dex-sget-object", q(ci.desc), q((String) all.get(i)), q(ci.desc))));
-                arr.add(L("dex-sput-object", q(ci.desc), q("$VALUES"), q("[" + ci.desc), "%values"));
+                              L("dex-sget-object", ":self", q((String) all.get(i)), ":self")));
+                arr.add(L("dex-sput-object", ":self", q("$VALUES"), q("[" + ci.desc), "%values"));
                 body.add(arr);
             }
-            List<Object> f = L("defjava", q(ci.desc), q("<clinit>"), q("()V"), ":ret", ":void", ":args", L(),
-                               ":access", L(":static", ":constructor"));
-            f.add(b.wrap(body));
+            List<Object> f = L(":method", q("<clinit>"), q("()V"), L(), L(":static", ":constructor"));
+            f.addAll(b.wrap(body));
             forms.add(f);
             nMethods++;
             nBodies++;
@@ -521,27 +535,27 @@ class JSrc {
         Body b = new Body(ci, me, me.getModifiers().contains(Modifier.STATIC));
         List<Object> args = L();
         if (ctor && ci.el.getKind() == ElementKind.ENUM) {
-            args.add(L("%name", ":jstring"));
-            args.add(L("%ordinal", ":jint"));
+            args.add("%name");
+            args.add("%ordinal");
         }
-        if (ctor && ci.outer != null) args.add(L("%outer", ":jobject"));
-        for (VariableElement p : me.getParameters()) args.add(L(b.name(p), jtype(desc(p.asType()))));
-        if (ctor) for (VariableElement c : ci.captures) args.add(L(b.name(c), jtype(desc(c.asType()))));
-        String ret = ctor ? "V" : desc(me.getReturnType());
+        if (ctor && ci.outer != null) args.add("%outer");
+        for (VariableElement p : me.getParameters()) args.add(b.name(p));
+        if (ctor) for (VariableElement c : ci.captures) args.add(b.name(c));
         boolean nativ = me.getModifiers().contains(Modifier.NATIVE);
-        List<Object> f = L(nativ ? "defjava-todo" : "defjava", q(ci.desc), q(name), q(md), ":ret", jtype(ret), ":args", args);
-        if (!acc.isEmpty()) f.addAll(List.of(":access", new ArrayList<Object>(acc)));
-        if (mt.getBody() == null || nativ) return f;
+        List<Object> f = L(nativ ? ":todo" : ":method", q(name), q(md), args, new ArrayList<Object>(acc));
+        if (mt.getBody() == null || nativ) {
+            if (!nativ && !acc.contains(":abstract")) throw new IllegalStateException("no body: " + ci.desc + name + md);
+            return f;
+        }
         nBodies++;
         List<Object> body = new ArrayList<>();
         List<? extends StatementTree> stmts = mt.getBody().getStatements();
         if (ctor) {
             // this$0 and the captures are stored before the super call, as javac does
             if (ci.outer != null)
-                body.add(L("dex-iput-object", "this", q(ci.desc), q("this$0"), q("L" + binary(ci.outer) + ";"), "%outer"));
+                body.add(b.iput("this", ci.desc, "this$0", "L" + binary(ci.outer) + ";", "%outer"));
             for (VariableElement c : ci.captures)
-                body.add(L("dex-iput" + slot(desc(c.asType())), "this", q(ci.desc), q("val$" + c.getSimpleName()),
-                           q(desc(c.asType())), b.name(c)));
+                body.add(b.iput("this", ci.desc, "val$" + c.getSimpleName(), desc(c.asType()), b.name(c)));
             boolean callsThis = false;
             int start = 0;
             if (!stmts.isEmpty() && stmts.get(0) instanceof ExpressionStatementTree es
@@ -567,14 +581,14 @@ class JSrc {
                     if (s instanceof VariableTree v) {
                         VariableElement ve = (VariableElement) trees.getElement(paths.get(v));
                         String fd = desc(ve.asType());
-                        body.add(L("dex-iput" + slot(fd), "this", q(ci.desc), q(ve.getSimpleName().toString()), q(fd),
-                                   b.value(v.getInitializer(), ve.asType())));
+                        body.add(b.iput("this", ci.desc, ve.getSimpleName().toString(), fd,
+                                        b.value(v.getInitializer(), ve.asType())));
                     } else body.addAll(b.block(((BlockTree) s).getStatements()));
                 }
             }
             body.addAll(b.block(stmts.subList(start, stmts.size())));
         } else body.addAll(b.block(stmts));
-        f.add(b.wrap(body));
+        f.addAll(b.wrap(body));
         return f;
     }
 
@@ -583,17 +597,15 @@ class JSrc {
         Map<String, Object> m = foreign.computeIfAbsent(cls, k -> new TreeMap<>());
         String key = "m " + name + md;
         if (m.containsKey(key)) return;
-        String ret = md.substring(md.indexOf(')') + 1);
         List<Object> args = L();
-        int i = 0;
-        for (String p : splitParams(md)) args.add(L("a" + i++, jtype(p)));
-        m.put(key, L("defjava-todo", q(cls), q(name), q(md), ":ret", jtype(ret), ":args", args));
+        for (int i = 0; i < splitParams(md).size(); i++) args.add("a" + i);
+        m.put(key, L(":todo", q(name), q(md), args, L()));
     }
 
     void foreignField(String cls, String name, String fd) {
         if (cls.startsWith("[")) return;
         Map<String, Object> m = foreign.computeIfAbsent(cls, k -> new TreeMap<>());
-        m.putIfAbsent("f " + name, L("defjava-field", q(cls), q(name), q(fd), ":type", jtype(fd)));
+        m.putIfAbsent("f " + name, L(":field", q(name), q(fd)));
     }
 
     static List<String> splitParams(String md) {
@@ -620,8 +632,7 @@ class JSrc {
         final Set<String> used = new HashSet<>();
         final Set<Element> locals = new HashSet<>();   // declared in this method (or lambda)
         final List<String> bindings = new ArrayList<>(); // pattern variables, declared at the top
-        final Deque<String[]> loops = new ArrayDeque<>(); // {label, break block, continue block}
-        String retBlock = "method";
+        final Deque<Loop> loops = new ArrayDeque<>();
         int n;
 
         Body(ClassInfo ci, ExecutableElement me, boolean isStatic) {
@@ -646,13 +657,53 @@ class JSrc {
 
         String fresh(String base) { return base + "-" + (++n); }
 
-        Object wrap(List<Object> body) {
-            List<Object> blk = L("block", retBlock);
-            blk.addAll(body);
-            if (bindings.isEmpty()) return blk;
+        // a statement a break or a continue ends: its label, and the blocks of each (CONT null: no loop). FAR: a jump
+        // to it leaves an inner loop too, whose blocks break and continue would hide its own.
+        class Loop {
+            final String label, brk, cont;
+            boolean far;
+            Loop(String label, String brk, String cont) { this.label = label; this.brk = brk; this.cont = cont; }
+        }
+
+        Object jump(java.util.function.Predicate<Loop> to, boolean cont) {
+            boolean far = false;
+            for (Loop l : loops) {
+                if (to.test(l)) { l.far |= far; return L("return-from", cont ? l.cont : l.brk); }
+                far |= l.cont != null;
+            }
+            return null;
+        }
+
+        // a loop's shape: its body's own jumps are to the blocks BREAK and CONTINUE
+        Object shape(Loop l, List<Object> head, Object body) {
+            body = substitute(substitute(body, l.brk, "break"), l.cont, "continue");
+            if (body instanceof List<?> b && b.get(0).equals("progn")) head.addAll(b.subList(1, b.size()));
+            else head.add(body);
+            return head;
+        }
+
+        // the member's last elements: the statements of the block METHOD, or :form and the whole body
+        List<Object> wrap(List<Object> body) {
+            List<Object> out = new ArrayList<>();
+            for (Object f : body) out.add(own(f));
+            if (bindings.isEmpty()) return out;
             List<Object> vars = L();
             for (String b : bindings) vars.add(L(b, "0"));
-            return L("let", vars, blk);
+            out.addAll(0, List.of("block", "method"));
+            return L(":form", L("let", vars, out));
+        }
+
+        // FORM with the class's own descriptor as :self
+        Object own(Object form) { return substitute(form, q(ci.desc), ":self"); }
+
+        Object iget(Object obj, String od, String name, String fd) {
+            if (obj.equals("this") && od.equals(ci.desc)) return L("java-field", q(name), q(fd));
+            return L("dex-iget" + slot(fd), obj, q(od), q(name), q(fd));
+        }
+
+        Object iput(Object obj, String od, String name, String fd, Object v) {
+            if (obj.equals("this") && od.equals(ci.desc)) return L("java-set-field", q(name), q(fd), v);
+            return L("dex-iput" + slot(fd), obj, q(od), q(name), q(fd), v);
         }
 
         // ---- statements ----
@@ -728,30 +779,27 @@ class JSrc {
                     if (inner instanceof ForLoopTree fl) return forLoop(label, fl);
                     if (inner instanceof EnhancedForLoopTree ef) return forEach(label, ef);
                     String blk = fresh("break");
-                    loops.push(new String[] {label, blk, null});
+                    loops.push(new Loop(label, blk, null));
                     Object body = stmt(inner);
                     loops.pop();
                     return L("block", blk, body == null ? "nil" : body);
                 }
                 case BREAK: {
                     BreakTree t = (BreakTree) s;
-                    for (String[] l : loops)
-                        if (t.getLabel() == null ? l[0] == null || l[2] != null || l[0].startsWith("%switch")
-                                                 : t.getLabel().contentEquals(l[0] == null ? "" : l[0]))
-                            return L("return-from", l[1]);
-                    return todoForm("break");
+                    Object f = jump(l -> t.getLabel() == null ? l.label == null || l.cont != null || l.label.startsWith("%switch")
+                                                              : t.getLabel().contentEquals(l.label == null ? "" : l.label), false);
+                    return f != null ? f : todoForm("break");
                 }
                 case CONTINUE: {
                     ContinueTree t = (ContinueTree) s;
-                    for (String[] l : loops)
-                        if (l[2] != null && (t.getLabel() == null || t.getLabel().contentEquals(l[0] == null ? "" : l[0])))
-                            return L("return-from", l[2]);
-                    return todoForm("continue");
+                    Object f = jump(l -> l.cont != null && (t.getLabel() == null
+                                                            || t.getLabel().contentEquals(l.label == null ? "" : l.label)), true);
+                    return f != null ? f : todoForm("continue");
                 }
                 case RETURN: {
                     ReturnTree t = (ReturnTree) s;
-                    if (t.getExpression() == null) return L("return-from", retBlock);
-                    return L("return-from", retBlock, value(t.getExpression(), returnType()));
+                    if (t.getExpression() == null) return L("java-return");
+                    return L("java-return", value(t.getExpression(), returnType()));
                 }
                 case THROW: return L("dex-throw", value(((ThrowTree) s).getExpression(), null));
                 case SYNCHRONIZED: {
@@ -770,8 +818,8 @@ class JSrc {
                 }
                 case YIELD: {
                     YieldTree t = (YieldTree) s;
-                    for (String[] l : loops)
-                        if (l[0] != null && l[0].startsWith("%switch-expr")) return L("return-from", l[1], value(t.getValue(), null));
+                    for (Loop l : loops)
+                        if (l.label != null && l.label.startsWith("%switch-expr")) return L("return-from", l.brk, value(t.getValue(), null));
                     return todoForm("yield");
                 }
                 case VARIABLE: return progn(block(List.of(s)));
@@ -789,9 +837,15 @@ class JSrc {
 
         Object loop(String label, ExpressionTree c, StatementTree body, List<? extends ExpressionStatementTree> update, boolean post) {
             String brk = fresh("break"), cont = fresh("continue");
-            loops.push(new String[] {label, brk, cont});
+            Loop l = new Loop(label, brk, cont);
+            loops.push(l);
             Object b = stmt(body);
             loops.pop();
+            if (c != null && !post && !l.far) {
+                List<Object> head = L(cond(c));
+                for (ExpressionStatementTree u : update) head.add(value(u.getExpression(), null));
+                return shape(l, L("java-loop", head), b == null ? "nil" : b);
+            }
             List<Object> lp = L("loop");
             Object test = c == null ? null : L("unless", cond(c), L("return-from", brk));
             if (test != null && !post) lp.add(test);
@@ -827,13 +881,16 @@ class JSrc {
             locals.add(ve);
             TypeMirror et = trees.getTypeMirror(paths.get(t.getExpression()));
             String brk = fresh("break"), cont = fresh("continue");
-            loops.push(new String[] {label, brk, cont});
+            Loop l = new Loop(label, brk, cont);
+            loops.push(l);
             Object b = stmt(t.getStatement());
             loops.pop();
             String v = name(ve);
             String vd = desc(ve.asType());
             if (et.getKind() == TypeKind.ARRAY) {
                 String ad = desc(et);
+                if (!l.far && ad.equals("[" + vd))
+                    return shape(l, L("java-for-each", L(v, q(ad), value(t.getExpression(), null))), b == null ? "nil" : b);
                 String arr = fresh("%array"), i = fresh("%i");
                 String cd = ad.substring(1);
                 return L("let", L(L(arr, value(t.getExpression(), null)), L(i, "0"), L(v, "0")),
@@ -851,6 +908,11 @@ class JSrc {
             foreignMethod(owner, "iterator", "()Ljava/util/Iterator;");
             foreignMethod(itd, "hasNext", "()Z");
             foreignMethod(itd, "next", "()Ljava/lang/Object;");
+            if (!l.far) {
+                List<Object> each = L(v, q(owner), value(t.getExpression(), null));
+                if (!inv.equals("dex-invoke-interface")) each.add(inv);
+                return shape(l, L("java-for-each", each), b == null ? "nil" : b);
+            }
             return L("let", L(L(it, L(inv, value(t.getExpression(), null), q(owner), q("iterator"), q("()Ljava/util/Iterator;"))),
                              L(v, "0")),
                      L("block", brk,
@@ -903,7 +965,7 @@ class JSrc {
 
         Object switchCommon(ExpressionTree sel, List<? extends CaseTree> cases, boolean isExpr) {
             String brk = fresh(isExpr ? "switch" : "break");
-            loops.push(new String[] {isExpr ? "%switch-expr" : "%switch", brk, null});
+            loops.push(new Loop(isExpr ? "%switch-expr" : "%switch", brk, null));
             TypeMirror st = trees.getTypeMirror(paths.get(sel));
             String sd = desc(st);
             boolean isString = sd.equals("Ljava/lang/String;");
@@ -1044,10 +1106,7 @@ class JSrc {
                 return todoForm("instanceof pattern");
             } else td = desc(trees.getTypeMirror(paths.get(t.getType())));
             if (bind == null) return L("dex-if-nez", L("dex-instance-of", value(t.getExpression(), null), q(td)));
-            String tmp = fresh("%object");
-            return L("let", L(L(tmp, value(t.getExpression(), null))),
-                     L("and", L("dex-if-nez", L("dex-instance-of", tmp, q(td))),
-                       L("progn", L("setq", bind, L("dex-check-cast", q(td), tmp)), "t")));
+            return L("java-instance", bind, q(td), value(t.getExpression(), null));
         }
 
         Object compare(BinaryTree b) {
@@ -1258,10 +1317,7 @@ class JSrc {
         Object concat(BinaryTree b) {
             List<ExpressionTree> parts = new ArrayList<>();
             flatten(b, parts);
-            String sb = fresh("%builder"), sbd = "Ljava/lang/StringBuilder;";
-            List<Object> let = L("let", L(L(sb, L("dex-new-instance", q(sbd)))));
-            let.add(L("dex-invoke-direct", sb, q(sbd), q("<init>"), q("()V")));
-            foreignMethod(sbd, "<init>", "()V");
+            List<Object> joined = L("java-string");
             for (ExpressionTree p : parts) {
                 String pd = desc(type(p));
                 String ad = switch (pd) {
@@ -1269,13 +1325,20 @@ class JSrc {
                     case "Ljava/lang/String;", "Ljava/lang/CharSequence;" -> pd;
                     default -> pd.startsWith("[C") ? "[C" : "Ljava/lang/Object;";
                 };
-                String md = "(" + ad + ")" + sbd;
-                foreignMethod(sbd, "append", md);
-                let.add(L("dex-invoke-virtual", sb, q(sbd), q("append"), q(md), value(p, null)));
+                joined.add(stringPart(ad, value(p, null)));
             }
+            return joined;
+        }
+
+        // a part of a java-string: a constant string as it is, another value with the type append takes it as
+        Object stringPart(String ad, Object v) {
+            String sbd = "Ljava/lang/StringBuilder;";
+            foreignMethod(sbd, "<init>", "()V");
+            foreignMethod(sbd, "append", "(" + ad + ")" + sbd);
             foreignMethod(sbd, "toString", "()Ljava/lang/String;");
-            let.add(L("dex-invoke-virtual", sb, q(sbd), q("toString"), q("()Ljava/lang/String;")));
-            return let;
+            if (ad.equals("Ljava/lang/String;") && v instanceof List<?> l && l.get(0).equals("dex-const-string")
+                && l.get(1) instanceof String s) return s;
+            return L(q(ad), v);
         }
 
         void flatten(ExpressionTree e, List<ExpressionTree> out) {
@@ -1335,10 +1398,10 @@ class JSrc {
             while (c != null) {
                 if (c.captures.contains(ve)) {
                     String fd = desc(ve.asType());
-                    return L("dex-iget" + slot(fd), obj, q(c.desc), q("val$" + ve.getSimpleName()), q(fd));
+                    return iget(obj, c.desc, "val$" + ve.getSimpleName(), fd);
                 }
                 if (c.outer == null) break;
-                obj = L("dex-iget-object", obj, q(c.desc), q("this$0"), q("L" + binary(c.outer) + ";"));
+                obj = iget(obj, c.desc, "this$0", "L" + binary(c.outer) + ";");
                 c = infos.get(c.outer);
             }
             return name(ve);
@@ -1351,7 +1414,7 @@ class JSrc {
             while (c != null) {
                 if (types.isSubtype(types.erasure(c.el.asType()), types.erasure(owner.asType()))) return obj;
                 if (c.outer == null) break;
-                obj = L("dex-iget-object", obj, q(c.desc), q("this$0"), q("L" + binary(c.outer) + ";"));
+                obj = iget(obj, c.desc, "this$0", "L" + binary(c.outer) + ";");
                 c = infos.get(c.outer);
             }
             return "this";
@@ -1375,7 +1438,7 @@ class JSrc {
             if (ve.getModifiers().contains(Modifier.STATIC))
                 return L("dex-sget" + slot(fd), q(od), q(ve.getSimpleName().toString()), q(fd));
             if (obj == null) obj = receiverFor(owner);
-            return L("dex-iget" + slot(fd), obj, q(od), q(ve.getSimpleName().toString()), q(fd));
+            return iget(obj, od, ve.getSimpleName().toString(), fd);
         }
 
         Object select(MemberSelectTree s) {
@@ -1431,8 +1494,8 @@ class JSrc {
                     obj = tmp;
                 }
                 Object o = obj;
-                p.get = L("dex-iget" + slot(fd), o, q(od), q(fn), q(fd));
-                p.set = v -> L("dex-iput" + slot(fd), o, q(od), q(fn), q(fd), v);
+                p.get = iget(o, od, fn, fd);
+                p.set = v -> iput(o, od, fn, fd, v);
                 return p;
             }
             if (t instanceof ArrayAccessTree a) {
@@ -1468,19 +1531,10 @@ class JSrc {
             String vd = desc(vt);
             Object result;
             if (c.getKind() == Tree.Kind.PLUS_ASSIGNMENT && vd.equals("Ljava/lang/String;")) {
-                String sbd = "Ljava/lang/StringBuilder;", sb = fresh("%builder");
                 String ad = desc(type(c.getExpression()));
                 ad = ad.length() == 1 ? (ad.equals("B") || ad.equals("S") ? "I" : ad)
                                       : ad.equals("Ljava/lang/String;") ? ad : "Ljava/lang/Object;";
-                foreignMethod(sbd, "<init>", "()V");
-                foreignMethod(sbd, "append", "(Ljava/lang/String;)" + sbd);
-                foreignMethod(sbd, "append", "(" + ad + ")" + sbd);
-                foreignMethod(sbd, "toString", "()Ljava/lang/String;");
-                result = L("let", L(L(sb, L("dex-new-instance", q(sbd)))),
-                           L("dex-invoke-direct", sb, q(sbd), q("<init>"), q("()V")),
-                           L("dex-invoke-virtual", sb, q(sbd), q("append"), q("(Ljava/lang/String;)" + sbd), p.get),
-                           L("dex-invoke-virtual", sb, q(sbd), q("append"), q("(" + ad + ")" + sbd), value(c.getExpression(), null)),
-                           L("dex-invoke-virtual", sb, q(sbd), q("toString"), q("()Ljava/lang/String;")));
+                result = L("java-string", stringPart("Ljava/lang/String;", p.get), stringPart(ad, value(c.getExpression(), null)));
             } else {
                 String op = switch (c.getKind()) {
                     case PLUS_ASSIGNMENT -> "add"; case MINUS_ASSIGNMENT -> "sub"; case MULTIPLY_ASSIGNMENT -> "mul";
@@ -1558,13 +1612,10 @@ class JSrc {
             for (int i = 0; i < fixed && i < args.size(); i++) out.add(value(args.get(i), ps.get(i).asType()));
             if (varargsCall) {
                 ArrayType at = (ArrayType) types.erasure(ps.get(ps.size() - 1).asType());
-                String ad = desc(at), cd = ad.substring(1);
-                String tmp = fresh("%varargs");
-                List<Object> let = L("let", L(L(tmp, L("dex-new-array", q(ad), String.valueOf(args.size() - fixed)))));
-                for (int i = fixed; i < args.size(); i++)
-                    let.add(L("dex-aput" + slot(cd), tmp, String.valueOf(i - fixed), value(args.get(i), at.getComponentType())));
-                let.add(tmp);
-                out.add(let);
+                String ad = desc(at);
+                List<Object> array = L("java-array", q(ad));
+                for (int i = fixed; i < args.size(); i++) array.add(value(args.get(i), at.getComponentType()));
+                out.add(array);
             }
             return out;
         }
@@ -1595,8 +1646,7 @@ class JSrc {
                                                               ? value(ms.getExpression(), null) : receiverFor(oi.outer));
                 } else if (oi == null && md.startsWith("(L") && owner.getNestingKind() == NestingKind.MEMBER
                            && !owner.getModifiers().contains(Modifier.STATIC)) {
-                    f.add(L("dex-iget-object", "this", q(ci.desc), q("this$0"), q(ci.outer == null ? "Ljava/lang/Object;"
-                                                                                       : "L" + binary(ci.outer) + ";")));
+                    f.add(iget("this", ci.desc, "this$0", ci.outer == null ? "Ljava/lang/Object;" : "L" + binary(ci.outer) + ";"));
                 }
                 f.addAll(args);
                 if (oi != null && !selName.equals("this")) for (VariableElement c : oi.captures) f.add(capturedLocal(c));
@@ -1685,26 +1735,19 @@ class JSrc {
                 if (ci2 != null) for (VariableElement c : ci2.captures) args.add(locals.contains(c) ? name(c) : capturedLocal(c));
             }
             if (!isSource(cls)) foreignMethod(cd, "<init>", md);
-            String o = fresh("%new");
-            List<Object> init = L("dex-invoke-direct", o, q(cd), q("<init>"), q(md));
-            init.addAll(args);
-            return L("let", L(L(o, L("dex-new-instance", q(cd)))), init, o);
+            List<Object> f = L("java-new", q(cd), q(md));
+            f.addAll(args);
+            return f;
         }
 
         Object newArray(NewArrayTree na, TypeMirror t) {
             String ad = desc(t);
             if (na.getInitializers() != null) {
-                String cd = ad.substring(1);
                 TypeMirror ct = ((ArrayType) types.erasure(t)).getComponentType();
-                String tmp = fresh("%array");
-                List<Object> let = L("let", L(L(tmp, L("dex-new-array", q(ad), String.valueOf(na.getInitializers().size())))));
-                int i = 0;
-                for (ExpressionTree e : na.getInitializers()) {
-                    Object v = e instanceof NewArrayTree inner ? newArray(inner, ct) : value(e, ct);
-                    let.add(L("dex-aput" + slot(cd), tmp, String.valueOf(i++), v));
-                }
-                let.add(tmp);
-                return let;
+                List<Object> array = L("java-array", q(ad));
+                for (ExpressionTree e : na.getInitializers())
+                    array.add(e instanceof NewArrayTree inner ? newArray(inner, ct) : value(e, ct));
+                return array;
             }
             List<? extends ExpressionTree> dims = na.getDimensions();
             if (dims.size() == 1) return L("dex-new-array", q(ad), numeric(dims.get(0), "int"));
@@ -1734,11 +1777,9 @@ class JSrc {
             StringBuilder md = new StringBuilder("(Ljava/lang/String;I");
             for (VariableElement p : ctor.getParameters()) md.append(desc(p.asType()));
             md.append(")V");
-            String o = fresh("%new");
-            List<Object> init = L("dex-invoke-direct", o, q(cd), q("<init>"), q(md.toString()),
-                                  L("dex-const-string", q(constName)), String.valueOf(ordinal));
-            init.addAll(arguments(ctor, nc.getArguments()));
-            return L("let", L(L(o, L("dex-new-instance", q(cd)))), init, o);
+            List<Object> f = L("java-new", q(cd), q(md.toString()), L("dex-const-string", q(constName)), String.valueOf(ordinal));
+            f.addAll(arguments(ctor, nc.getArguments()));
+            return f;
         }
 
         // ---- lambdas and method references: invoke-custom over a synthetic method, as javac makes them ----
@@ -1770,12 +1811,11 @@ class JSrc {
             String mname = "lambda$" + (me == null ? "static" : me.getKind() == ElementKind.CONSTRUCTOR ? "new"
                                                                 : me.getSimpleName().toString()) + "$" + ci.lambdas++;
             Body lb = new Body(ci, null, !usesThis);
-            lb.retBlock = "method";
             List<Object> args = L();
             StringBuilder md = new StringBuilder("(");
             List<Object> capVals = new ArrayList<>();
             for (VariableElement c : caps) {
-                args.add(L(lb.name(c), jtype(desc(c.asType()))));
+                args.add(lb.name(c));
                 lb.locals.add(c);
                 md.append(desc(c.asType()));
                 capVals.add(locals.contains(c) || names.containsKey(c) ? name(c) : capturedLocal(c));
@@ -1784,7 +1824,7 @@ class JSrc {
             for (VariableTree p : lt.getParameters()) {
                 VariableElement ve = (VariableElement) trees.getElement(paths.get(p));
                 lb.locals.add(ve);
-                args.add(L(lb.name(ve), jtype(desc(ve.asType()))));
+                args.add(lb.name(ve));
                 md.append(desc(ve.asType()));
             }
             TypeMirror ret = st.getReturnType();
@@ -1794,11 +1834,11 @@ class JSrc {
             if (lt.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION) {
                 ExpressionTree be = (ExpressionTree) lt.getBody();
                 if (ret.getKind() == TypeKind.VOID) body.add(lb.value(be, null));
-                else body.add(L("return-from", "method", lb.value(be, ret)));
+                else body.add(L("java-return", lb.value(be, ret)));
             } else body.addAll(lb.block(((BlockTree) lt.getBody()).getStatements()));
             List<Object> access = usesThis ? L(":private", ":synthetic") : L(":private", ":static", ":synthetic");
-            List<Object> f = L("defjava", q(ci.desc), q(mname), q(md.toString()), ":ret", jtype(desc(ret)), ":args", args,
-                               ":access", access, lb.wrap(body));
+            List<Object> f = L(":method", q(mname), q(md.toString()), args, access);
+            f.addAll(lb.wrap(body));
             ci.extraMethods.add(f);
             nMethods++;
             nBodies++;
