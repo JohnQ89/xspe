@@ -807,35 +807,6 @@
                                       :body (simp (sublis sub base)) :widths widths
                                       :rwidth (case rkind (:f64 64) (:f32 32) (t nil)) :exact t))))))
 
-  (defvar *a64-exact-fp-tables* (make-hash-table :test 'eq) "tile-list -> hash-table of (op fmt mode) -> (:params :body)")
-
-  (defun a64-exact-fp-inst (tiles op fmt mode args)
-    "Instantiate a derived exact A64 FP tile from TILES matching (OP FMT MODE) on ARGS, or nil."
-    (let ((ht (gethash tiles *a64-exact-fp-tables*)))
-      (unless ht
-        (setq ht (make-hash-table :test 'equal))
-        (labels ((leaf-fp (x)
-                   (cond ((atom x) nil)
-                         ((and (eq (car x) 'if) (= (length x) 4)) (leaf-fp (fourth x)))
-                         ((and (eq (car x) 'wrap) (= (length x) 3)) (leaf-fp (third x)))
-                         ((and (member (car x) '(fadd fsub fmul fdiv fsqrt ffma))
-                               (member (second x) '(:f32 :f64)) (keywordp (third x)))
-                          (list (car x) (second x) (third x) (cdddr x)))
-                         ((and (member (car x) '(fmax fmin)) (member (second x) '(:f32 :f64)))
-                          (list (car x) (second x) nil (cddr x)))
-                         (t nil))))
-          (dolist (tl tiles)
-            (when (getf tl :exact)
-              (let ((spec (leaf-fp (getf tl :body))) (params (getf tl :params)))
-                (when (and spec (every (lambda (a) (member a params)) (fourth spec))
-                           (= (length (remove-duplicates (fourth spec))) (length (fourth spec))))
-                  (let ((key (list (first spec) (second spec) (third spec))))
-                    (unless (gethash key ht)
-                      (setf (gethash key ht) (list :params (fourth spec) :body (getf tl :body))))))))))
-        (setf (gethash tiles *a64-exact-fp-tables*) ht))
-      (let ((e (gethash (list op fmt mode) ht)))
-        (when e (sublis (mapcar #'cons (getf e :params) args) (getf e :body))))))
-
   ;; ---- deriving 128-bit NEON (:v128) tiles directly from src/isa/a64 DEFINSNs ----------------------------
 
   (defparameter *a64-neon-fields*
@@ -1660,8 +1631,8 @@
           (t `(wrap ,w (- ,k)))))
 
   (defun a64-lane-host-alternatives (expr w)
-    "A64 NEON-specific lane spellings (USHL/SSHL/immediate shifts, NEG/MLA/UABD/BIC/ORN/BSL/carry,
-     and exact-FP bridges for SPU binary64 and VMX binary32) passed to tile.lisp's LANE-ALTERNATIVES."
+    "A64 NEON-specific lane spellings (USHL/SSHL/immediate shifts, NEG/MLA/UABD/BIC/ORN/BSL/carry, a NaN's
+     bits) passed to tile.lisp's LANE-ALTERNATIVES."
     (let ((out nil))
       (case (car expr)
         (wrap
@@ -1801,37 +1772,7 @@
          (when (and (eql (second expr) w) (= (length expr) 4)
                     (let ((u (uwidth (fourth expr)))) (or (null u) (> (ash 1 u) w))))
            (push `(rotl ,w ,(third expr) (logand ,(fourth expr) ,(1- w))) out)))
-        ;; SPU binary64 default-NaN ops (dfa..dfnma; an invalid one is the tile's own default NaN) & non-NaN
-        ;; binary32 VMX FMUL (vcfux/vcfsx) via derived exact NEON tiles
-        ((fadd fsub fmul fdiv ffma)
-         (cond
-           ((and (= w 64) (eq (second expr) :f64) (keywordp (third expr)))
-            (let* ((args (cdddr expr))
-                   (x (a64-exact-fp-inst (funcall *tile-source*) (car expr) :f64 (third expr) args)))
-              (when x
-                (push `(if (or ,@(mapcar (lambda (a) `(fnan-p :f64 ,a)) args)) #x7FF8000000000000 ,x) out))))
-           ((and (= w 32) (eq (car expr) 'fmul) (eq (second expr) :f32) (keywordp (third expr))
-                 (= (length expr) 5)
-                 (every (lambda (a)
-                          (or (and (integerp a) (<= (logand a #x7FFFFFFF) #x7F800000))
-                              (and (consp a) (eq (car a) 'int-to-f))
-                              (and (consp a) (eq (car a) 'ash) (= (length a) 3) (eql (third a) 23)
-                                   (multiple-value-bind (lo hi) (const-range (second a))
-                                     (and lo (>= lo 0) (< hi 255))))))
-                        (cdddr expr)))
-            (let ((x (a64-exact-fp-inst (funcall *tile-source*) 'fmul :f32 (third expr) (cdddr expr))))
-              (when x (push x out))))))
-        ;; Saturating float->int of binary32 FMUL (VMX vctsxs/vctuxs): FCVT-TO-INT maps every NaN to 0,
-        ;; so the scaled input FMUL can use A64's exact NEON FMUL directly
-        (fcvt-to-int
-         (when (and (= w 32) (= (length expr) 6) (eq (second expr) :f32)
-                    (consp (fourth expr)) (eq (car (fourth expr)) 'fmul)
-                    (eq (second (fourth expr)) :f32) (keywordp (third (fourth expr))))
-           (let ((x (a64-exact-fp-inst (funcall *tile-source*) 'fmul :f32 (third (fourth expr)) (cdddr (fourth expr)))))
-             (when x
-               (push `(fcvt-to-int :f32 ,(third expr) ,x ,(fifth expr) ,(sixth expr)) out)))))
-        ;; VMX binary32 FP NaN tests and NaN-guarded IEEE ops (inside REST no operand is NaN,
-        ;; so core IEEE op == A64's exact NEON FP lane body identically)
+        ;; a binary32 NaN test on the operand's bits
         (if
          (when (and (= w 32) (= (length expr) 4) (consp (second expr)))
            (let ((c (second expr)))
@@ -1841,46 +1782,16 @@
                ((and (eq (car c) 'fsnan-p) (eq (second c) :f32) (= (length c) 3))
                 (push `(if (and (> (logand ,(third c) #x7FFFFFFF) #x7F800000) (= (logand ,(third c) #x00400000) 0))
                            ,(third expr) ,(fourth expr))
-                      out))
-               ((and (eq (car c) 'or)
-                     (every (lambda (p) (and (consp p) (eq (car p) 'fnan-p) (eq (second p) :f32) (= (length p) 3)))
-                            (cdr c)))
-                (let* ((guarded (mapcar #'third (cdr c)))
-                       (rest (fourth expr))
-                       (u (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
-                       (flush (and (consp u) (eq (car u) 'fftz) (eq (second u) :f32)))
-                       (u1 (if flush (third u) u))
-                       (neg-nan (and (consp u1) (eq (car u1) 'if) (= (length u1) 4)
-                                     (consp (second u1)) (eq (car (second u1)) 'fnan-p) (eq (second (second u1)) :f32)
-                                     (equal (third (second u1)) (third u1))
-                                     (equal (fourth u1) `(logxor ,(third u1) #x80000000))))
-                       (op-form (if neg-nan (third u1) u1)))
-                  (when (consp op-form)
-                    (let* ((op (car op-form))
-                           (args (cond ((and (member op '(fadd fsub fmul fdiv ffma)) (eq (second op-form) :f32)
-                                             (keywordp (third op-form)))
-                                        (cdddr op-form))
-                                       ((and (member op '(fmax fmin)) (eq (second op-form) :f32))
-                                        (cddr op-form))
-                                       (t nil)))
-                           (mode (if (member op '(fmax fmin)) nil (third op-form))))
-                      (flet ((unneg (v)
-                               (if (and (consp v) (eq (car v) 'logxor) (= (length v) 3) (eql (third v) #x80000000))
-                                   (second v) v)))
-                        (when (and args (every (lambda (v) (member (unneg v) guarded :test #'equal)) args))
-                          (let ((x (a64-exact-fp-inst (funcall *tile-source*) op :f32 mode args)))
-                            (when (and x (not (equal x expr)))
-                              (let* ((x1 (if neg-nan `(if (fnan-p :f32 ,x) ,x (logxor ,x #x80000000)) x))
-                                     (x2 (if flush `(fftz :f32 ,x1) x1)))
-                                (push `(if ,c ,(third expr) ,x2) out)))))))))))))))
+                      out)))))))
       (nreverse out)))
 
   (defun a64-lane-alternatives (expr kind)
     "Other spellings of EXPR as a lane of KIND: tile.lisp's host-neutral LANE-ALTERNATIVES with
-     A64 NEON-specific spellings (A64-LANE-HOST-ALTERNATIVES)."
+     A64 NEON-specific spellings (A64-LANE-HOST-ALTERNATIVES), and an operation no reader tells a NaN of as
+     the exact lane tile (FEXACT-NAN-BLIND)."
     (let ((w (lane-kind-width kind)))
       (when (and w (consp expr))
-        (lane-alternatives expr w (a64-lane-host-alternatives expr w)))))
+        (append (lane-alternatives expr w (a64-lane-host-alternatives expr w)) (fexact-nan-blind expr w)))))
 
   (defun a64-vec-lane-cover (expr kind leaves memo)
     "A64 :lane-cover hook: 1-operand semantic TBL byte gathers and VMAP lane-body covering via

@@ -160,8 +160,9 @@
                  (fmt (and ops (second tail)))
                  (q (and fmt (= w (if (eq fmt :f32) 32 64)) (float-mode-default-nan isa fmt))))
             (cond ((and ops q (fp-snan-first-arm-p fmt test nan ops))
-                   (multiple-value-bind (x ind) (host-exact-lane-inst (car tail) fmt (third tail) ops)
-                     (when x
+                   (multiple-value-bind (x ind own) (host-exact-lane-inst (car tail) fmt (third tail) ops)
+                     ;; the repair is of a host that quiets its first NaN operand
+                     (when (and x (not own))
                        (list (fp-snan-first-repair-form fmt ops x ind q t)))))
                   ((and (consp tail) (eq (car tail) 'if))
                    (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)

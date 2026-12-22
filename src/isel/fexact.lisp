@@ -1344,20 +1344,25 @@
             (t (host-own-nan-entry b params)))))))
 
   (defun host-own-nan-entry (b params)
-    "HOST-EXACT-FP-ENTRY's (key . info) of a tile body B whose choice among NaN operands is the host's own
-     (A64's FPProcessNaNs: the first signalling one), read no further: two choices, the NaN operands' and the
-     constant of an invalid operation, then a binary64 operation on PARAMS (a third choice is another
-     operation: FMULX's 2.0). NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's
-     own test (FP-NAN-RULE-VALUE)"
+    "HOST-EXACT-FP-ENTRY's or HOST-EXACT-LANE-ENTRY's (key . info) of a tile body B whose choice among NaN
+     operands is the host's own (A64's FPProcessNaNs: the first signalling one), read no further: two choices,
+     the NaN operands' and the constant of an invalid operation, then a binary32 or binary64 operation on PARAMS
+     (a third choice is another operation: FMULX's 2.0); a minimum or a maximum has the first alone, its mode and
+     its IND nil. NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's own test
+     (FP-NAN-RULE-VALUE)"
     (let ((cur b) (ind nil) (n 0))
       (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
             do (setq ind (third cur) cur (fourth cur) n (1+ n)))
-      (when (and (= n 2) (integerp ind) (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
-                 (eq (second cur) :f64) (keywordp (third cur)))
-        (let ((args (cdddr cur)))
-          (when (and (= (length args) (length params) (case (car cur) (ffma 3) (fsqrt 1) (t 2)))
+      (when (and (consp cur) (member (second cur) '(:f32 :f64)))
+        (let* ((minmax (member (car cur) '(fmax fmin))) (args (if minmax (cddr cur) (cdddr cur))))
+          (when (and (if minmax
+                         (= n 1)
+                         (and (= n 2) (integerp ind) (keywordp (third cur))
+                              (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))))
+                     (= (length args) (length params) (case (car cur) (ffma 3) (fsqrt 1) (t 2)))
                      (subsetp params args))
-            (cons (subseq cur 0 3) (list :ind ind :params args :nan-order :own :body b)))))))
+            (cons (list (car cur) (second cur) (if minmax nil (third cur)))
+                  (list :ind (if minmax nil ind) :params args :nan-order :own :body b)))))))
 
   (defun host-exact-fp-table ()
     "hash table mapping (op fmt mode) or (fcvt to from mode) -> tile entry for *TILE-SOURCE*"
@@ -1613,7 +1618,7 @@
     "when TL is an exact lane tile (:exact, a lane kind) whose body is OP of fadd fsub fmul fdiv fsqrt ffma in FMT
      and MODE with the first NaN of its operands quieted and a constant IND where it is invalid: ((OP FMT
      MODE) :params P :order NANS :ind IND :body B), its operands P in OP's order, NANS in the order its NaN
-     rule tests them; else nil"
+     rule tests them; with another choice among NaN operands, HOST-OWN-NAN-ENTRY's; else nil"
     (let ((b (getf tl :body)) (params (getf tl :params)))
       (when (and (getf tl :exact) (not (member (getf tl :rkind) '(:i64 :v128 :effect))) (consp b))
         (labels ((nan-arm (x)
@@ -1628,7 +1633,8 @@
                   while (and arm (or (null fmt) (eq fmt (first arm))))
                   do (setq fmt (first arm)) (push (second arm) nans) (setq cur (third arm)))
             (setq nans (nreverse nans))
-            (when (and fmt (consp cur) (eq (car cur) 'if) (= (length cur) 4) (integerp (third cur)))
+            (unless fmt (return-from host-exact-lane-entry (host-own-nan-entry b params)))
+            (when (and (consp cur) (eq (car cur) 'if) (= (length cur) 4) (integerp (third cur)))
               (let ((prim (fourth cur)))
                 (when (and (consp prim) (member (car prim) '(fadd fsub fmul fdiv fsqrt ffma)) (eq (second prim) fmt)
                            (keywordp (third prim))
@@ -1652,11 +1658,12 @@
       (cdr *host-exact-lane-cache*)))
 
   (defun host-exact-lane-inst (op fmt mode args)
-    "the host's exact lane value of OP in FMT and MODE on ARGS (in OP's order), and its IND; nil when the host
-     has no exact lane tile of it"
+    "the host's exact lane value of OP in FMT and MODE on ARGS (in OP's order), its IND, and :own where the
+     choice among NaN operands is the host's (HOST-OWN-NAN-ENTRY); nil when the host has no exact lane tile of it"
     (let ((e (gethash (list op fmt mode) (host-exact-lane-table))))
       (when e
-        (values (simp (sublis (mapcar #'cons (getf e :params) args) (getf e :body))) (getf e :ind)))))
+        (values (simp (sublis (mapcar #'cons (getf e :params) args) (getf e :body)))
+                (getf e :ind) (getf e :nan-order)))))
 
   (defun fp-lane-flush-alternatives (expr w)
     "a binary32 or binary64 lane's flush of a denormal (fdaz, fftz: VMX's NJ, the SPU's double operands)
@@ -1677,41 +1684,48 @@
 
   (defun fp-lane-nan-rule-alternatives (expr w)
     "a guest's binary32 lane OP of A and B with VMX's NaN rule (the first NaN quieted, else the primitive,
-     whose invalid NaN is #x7FC00000), its result flushed or not, as the host's exact value X flushed, and
-     #x7FC00000 where X is the host's invalid NaN IND and neither operand is: the only place they differ"
+     whose invalid NaN is #x7FC00000, or a minimum or maximum, which has none), its result flushed or not, as the
+     host's exact value X flushed, and #x7FC00000 where X is the host's invalid NaN IND and neither operand is: the
+     only place they differ (on a host with its own choice among NaN operands, where A is a NaN)"
     (when (and (= w 32) (eq (car expr) 'if) (= (length expr) 4))
       (destructuring-bind (test nan rest) (cdr expr)
         (let* ((tail (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
                (flush (and (consp tail) (eq (car tail) 'fftz)))
-               (op-form (if flush (third tail) tail)))
-          (when (and (consp op-form) (member (car op-form) '(fadd fsub fmul fdiv)) (= (length op-form) 5)
-                     (eq (second op-form) :f32) (keywordp (third op-form))
-                     (consp test) (eq (car test) 'or) (= (length test) 3)
-                     (equal (second test) `(fnan-p :f32 ,(fourth op-form)))
-                     (equal (third test) `(fnan-p :f32 ,(fifth op-form)))
+               (op-form (if flush (third tail) tail))
+               (args (and (consp op-form) (eq (second op-form) :f32)
+                          (cond ((member (car op-form) '(fmax fmin)) (cddr op-form))
+                                ((member (car op-form) '(fadd fsub fmul fdiv)) (cdddr op-form))))))
+          (when (and (= (length args) 2) (consp test) (eq (car test) 'or) (= (length test) 3)
+                     (equal (second test) `(fnan-p :f32 ,(first args)))
+                     (equal (third test) `(fnan-p :f32 ,(second args)))
                      (consp nan) (eq (car nan) 'fquiet) (eq (second nan) :f32))
-            (destructuring-bind (op fmt mode a b) op-form
-              (declare (ignore fmt))
+            (destructuring-bind (a b) args
               ;; the NaN arm: the first NaN of A, B quieted, however its tests are written
               (let ((first-nan (simp (third nan))))
                 (when (equal (simp (static-fold (simp `(if (fnan-p :f32 ,a) ,a ,b))))
                              (simp (static-fold (simp (cond-as-if first-nan)))))
-                  (multiple-value-bind (x ind) (host-exact-lane-inst op :f32 mode (list a b))
+                  (multiple-value-bind (x ind own)
+                      (host-exact-lane-inst (car op-form) :f32 (and (= (length op-form) 5) (third op-form)) args)
                     (when x
                       (let ((out (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x)))
-                        (list `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000)) ,out)))))))))))))
+                        (cond ((not own)
+                               (list `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000)) ,out)))
+                              ;; A read here where it is a NaN; B's NaN alone and the invalid one are X's own
+                              ((member ind '(nil #x7FC00000))
+                               (list `(if (> (logand ,a #x7FFFFFFF) #x7F800000) (logior ,a #x00400000) ,out)))))))))))))))
 
   (defun fp-lane-default-nan-alternatives (expr w)
     "a guest's binary64 lane (OP :f64 MODE A B) of fadd fsub fmul fdiv, or (ffma :f64 MODE A B C), whose
      NaN results are the primitive's own, the kit's default NaN (the SPU's doubles), as the host's exact value
-     X where the result is no NaN, and that NaN where an operand is one or the operation is invalid: the two
-     differ only in which NaN a NaN result is. The test reads the operands, as X's own tests do, so the
-     prover never reads a host result where it is a NaN"
+     X where the result is no NaN, and that NaN where an operand is one or the operation is invalid (left to X
+     where its own invalid NaN is that one): the two differ only in which NaN a NaN result is. The test reads
+     the operands, as X's own tests do, so the prover never reads a host result where it is a NaN"
     (when (and (= w 64) (consp expr) (eq (second expr) :f64) (keywordp (third expr))
                (member (car expr) '(fadd fsub fmul fdiv ffma))
                (= (length (cdddr expr)) (if (eq (car expr) 'ffma) 3 2)))
       (let* ((ops (cdddr expr))
-             (x (host-exact-lane-inst (car expr) :f64 (third expr) ops))
+             (inst (multiple-value-list (host-exact-lane-inst (car expr) :f64 (third expr) ops)))
+             (x (first inst))
              ;; the invalid cases (IEEE 754's: an infinity less an infinity, a zero times an infinity, ...),
              ;; signs compared by their bits
              (sign-differs (lambda (&rest vs) `(/= (logand (logxor ,@vs) ,(ash 1 63)) 0)))
@@ -1725,7 +1739,9 @@
                                          (and (or (finf-p :f64 ,a) (finf-p :f64 ,b)) (finf-p :f64 ,c)
                                               ,(funcall sign-differs a b c)))))))))
         (when x
-          (list `(if (or ,@(mapcar (lambda (v) `(fnan-p :f64 ,v)) ops) ,invalid) #x7FF8000000000000 ,x))))))
+          (list `(if (or ,@(mapcar (lambda (v) `(fnan-p :f64 ,v)) ops)
+                         ,@(unless (eql (second inst) #x7FF8000000000000) (list invalid)))
+                     #x7FF8000000000000 ,x))))))
 
   (defun fexact-check ()
     "-> *FEXACT-CHECKED*, sampling each case once per run (the generator's

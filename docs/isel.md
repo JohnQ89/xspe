@@ -1143,6 +1143,10 @@ invalid operation's constant, then the operation), and `fp-nan-rule-value`
 tests each operand but the last for a NaN itself and leaves the host's value
 where the last alone may be one. The doubles take this path too: the host
 needs no list of its own.
+The lanes read A64's exact tiles the same way (`host-exact-lane-entry`), a
+minimum's and a maximum's too: VMX's floats test the operands before the
+last for a NaN, and the SPU's doubles leave an invalid operation to the
+host, whose default NaN is theirs.
 
 The lanes take the same rule (`x86-exact-lane-body`): a lane-map float
 form's `:v128` tile has each lane's exact value as its body, which the

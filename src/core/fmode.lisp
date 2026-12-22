@@ -850,7 +850,7 @@
 
   (defun fp-lane-fma-rule-form (expr w host-fn)
     "Arch-neutral 32-bit lane FMA / negated-FMA rule (first NaN of A, B, C quieted, default NaN #x7FC00000
-     on invalid, optional fftz) lowered via HOST-FN (op fmt mode args -> (values host-x ind)).
+     on invalid, optional fftz) lowered via HOST-FN (op fmt mode args -> (values host-x ind own)).
      Handles both (ffma :f32 M A C B) and (if (fnan-p :f32 R) R (logxor R #x80000000)) where
      R = (ffma :f32 M A C (logxor B #x80000000))."
     (when (and (= w 32) (consp expr) (eq (car expr) 'if) (= (length expr) 4))
@@ -879,19 +879,27 @@
                            raw-b)))
                 (when (and (equal test `(or (fnan-p :f32 ,a) (fnan-p :f32 ,b) (fnan-p :f32 ,c)))
                            (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
-                  (multiple-value-bind (x ind) (funcall host-fn 'ffma :f32 mode (list a c raw-b))
-                    (when x
+                  (multiple-value-bind (x ind own) (funcall host-fn 'ffma :f32 mode (list a c raw-b))
+                    ;; OWN: the host's own choice among NaN operands, taken where its invalid NaN is the rule's
+                    (when (and x (or (not own) (eql ind #x7FC00000)))
                       (let* ((nanp (lambda (v) `(> (logand ,v #x7FFFFFFF) #x7F800000)))
                              (out0 (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x))
                              (out (if negated `(logxor ,out0 #x80000000) out0)))
-                        (if negated
-                            (list `(if ,(funcall nanp a) (logior ,a #x00400000)
-                                       (if ,(funcall nanp b) (logior ,b #x00400000)
-                                           (if ,(funcall nanp c) (logior ,c #x00400000)
-                                               (if (= ,x ,ind) #x7FC00000 ,out)))))
-                            (let ((x1 `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,c ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000))) ,out)))
-                              (list `(if ,(funcall nanp a) ,x1
-                                         (if ,(funcall nanp b) (if ,(funcall nanp c) (logior ,b #x00400000) ,x1) ,x1))))))))))))))))
+                        (list
+                         (cond (negated
+                                `(if ,(funcall nanp a) (logior ,a #x00400000)
+                                     (if ,(funcall nanp b) (logior ,b #x00400000)
+                                         (if ,(funcall nanp c) (logior ,c #x00400000)
+                                             (if (= ,x ,ind) #x7FC00000 ,out)))))
+                               (own `(if ,(funcall nanp a) (logior ,a #x00400000)
+                                         (if ,(funcall nanp b) (logior ,b #x00400000) ,out)))
+                               (t (let ((x1 `(if (= ,x ,ind)
+                                                 (if (= ,a ,ind) ,x (if (= ,c ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000)))
+                                                 ,out)))
+                                    `(if ,(funcall nanp a) ,x1
+                                         (if ,(funcall nanp b)
+                                             (if ,(funcall nanp c) (logior ,b #x00400000) ,x1)
+                                             ,x1)))))))))))))))))
 
   (defun fp-directed-fadd64-p (x)
     "Does expression DAG X contain a direct (fadd :f64 :rup/:rtz ...)?"

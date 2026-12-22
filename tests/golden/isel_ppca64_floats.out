@@ -18,4 +18,22 @@ fmsubs: none, no covering: the host's tiles cover none of its cases
 fnmadds: none, no covering: the host's tiles cover none of its cases
 fnmsubs: none, no covering: the host's tiles cover none of its cases
 the PPU's scalar floats: 14 of 19 with a proved A64 plan
+vaddfp: proved
+vsubfp: proved
+vmaddfp: proved
+vnmsubfp: proved
+vmaxfp: proved
+vminfp: proved
+vrefp: proved
+vcfsx: proved
+vcfux: proved
+the PPU's VMX floats: 9 of 9 with a proved A64 plan
+dfa: proved
+dfs: proved
+dfm: proved
+dfma: proved
+dfms: proved
+dfnms: proved
+dfnma: proved
+the SPU's doubles: 7 of 7 with a proved A64 plan
 [exit 0]
