@@ -804,10 +804,11 @@
                (wrap 32 (min #xFFFFFFFF (- ,(g "*INSN-LIMIT*") ,(g "*INSNS*"))))))
 
          (defun ,(g "CPU-BLOCK") (c pc)
+           "the block of the code at PC run on C, the first CPU -> the instructions it ran, 0 when none"
            (declare (type arm c) (type u32 pc))
            (let ((thumb (ldb (byte 1 5) (arm-cpsr c))))
              (declare (type u32 thumb))
-             (if (or (= *rec-enabled* 0) (and (= thumb 0) (/= (logand pc 3) 0)) (not (,(g "CODE-BLOCK-P") pc)))
+             (if (or (and (= thumb 0) (/= (logand pc 3) 0)) (not (,(g "CODE-BLOCK-P") pc)))
                  0
                  (progn
                    (unless (= ,(g "*CODE-STORED*") 0) (rec-code-drops))
@@ -831,6 +832,14 @@
                              (,(g "CPU-EXCEPTION") c)
                              ran))
                          (progn (rec-link-forget) 0)))))))
+
+         ;; the loop's step again: a run with the recompiler off does not enter CPU-BLOCK at each instruction
+         (defun ,(g "CPU-STEPS") (c pc)
+           (declare (type arm c) (type u32 pc))
+           (if (= *rec-enabled* 0)
+               (,(g "CPU-STEP-ONE") c pc)
+               (when (= (,(g "CPU-BLOCK") c pc) 0) (,(g "CPU-STEP-ONE") c pc)))
+           nil)
 
          (defun ,(g "CPU-BLOCK-SAY") ()
            (when (>= ,(find-symbol "*FMT-VERBOSE*" :lib) 1)

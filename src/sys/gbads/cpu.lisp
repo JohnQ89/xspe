@@ -137,12 +137,12 @@
   (arm-step c)
   (cpu-exception c))
 
+(declaim (notinline cpu-steps))
 (defun cpu-steps (c pc)
-  "the instructions at PC (not the BIOS's code): a block of them, where the recompiler runs one (CPU-BLOCK),
-   else one interpreted"
+  "the instructions at PC (not the BIOS's code): one interpreted. The recompiler (src/rec/a32.lisp) defines it
+   again, to run a block of them where it has one (CPU-BLOCK)"
   (declare (type arm c) (type u32 pc))
-  (build-case (:interp (cpu-step-one c pc))
-              (t (when (= (cpu-block c pc) 0) (cpu-step-one c pc))))
+  (cpu-step-one c pc)
   nil)
 
 (defun cpu-step ()

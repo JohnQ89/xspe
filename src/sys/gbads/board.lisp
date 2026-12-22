@@ -145,7 +145,7 @@
 ;;; ---- the hooks ----------------------------------------------------------------------------------------------
 
 (declaim (notinline io-read io-write cpu-read cpu-write peek board-event bios-call bios-reset bios-say-summary
-                    timer-fifo board-run-others cpu-block cpu-block-say fetch-cycles fetch-take code-block-p code-line
+                    timer-fifo board-run-others cpu-block-say fetch-cycles fetch-take code-block-p code-line
                     code-line-address))
 (defun io-read (width a) "a register at 04000000h read (io.lisp)" (declare (type u8 width) (type u32 a) (ignore width a)) 0)
 (defun io-write (width a v) "a register written" (declare (type u8 width) (type u32 a v) (ignore width a v)) nil)
@@ -177,11 +177,6 @@
 ;;; CPU-STEPS): CPU-BLOCK is the recompiler's, the others the machine's bus.lisp's, which knows where code may
 ;;; be held in a block and what it costs to fetch it
 
-(defun cpu-block (c pc)
-  "the recompiler's block of the code at PC run on C, the first CPU -> the instructions it ran, 0 when none
-   (src/rec/a32x86.lisp)"
-  (declare (type arm c) (type u32 pc) (ignore c pc))
-  0)
 (defun cpu-block-say ()
   "at a run's end: the recompiler's counts of the board's own (src/rec/a32x86.lisp)"
   nil)
