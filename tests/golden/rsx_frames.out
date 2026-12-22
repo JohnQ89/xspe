@@ -9,7 +9,13 @@ a copy elsewhere, the PPU's pixel in buffer 1: flips 5 transfers 3 blits 0 draws
 ran 7 commands: idle, get 1124 put 1124
 an upload into buffer 0, a scaled blit: flips 7 transfers 3 blits 2 draws 1 clears 1 first draw 2 first content 2 cpu frames 2
 buffer 0 row 1: 11223344 55667788
+no unit set: texture formats 00000000
+86 in a unit that is off: texture formats 00000000
+85 with LN: texture formats 00000020
+88 in unit 3 too: texture formats 00000120
+85 again: texture formats 00000120
 after a reset: flips 0 transfers 0 blits 0 draws 0 clears 0 first draw 0 first content 0 cpu frames 0
+after a reset: texture formats 00000000
 at reset: scissor x 0 y 0 width 4096 height 4096
 the viewport clip alone: scissor x 0 y 0 width 1280 height 720
 the scissor alone: scissor x 16 y 8 width 100 height 50

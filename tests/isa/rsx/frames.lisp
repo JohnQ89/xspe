@@ -66,8 +66,21 @@
 (set-put (at 'done)) (run *rsx*)
 (counts "an upload into buffer 0, a scaled blit")
 (format t "buffer 0 row 1: ~8,'0X ~8,'0X~%" (mem-read 32 (+ +fb0+ 32 8)) (mem-read 32 (+ +fb0+ 32 12)))
+
+;; the texture formats the fragment units were on with, a bit each from #x80 up: a unit that is off counts none
+(defun formats (what) (format t "~A: texture formats ~8,'0X~%" what (rsx-texture-formats *rsx*)))
+(defun unit (rsx i format on)
+  (setf (mreg NV4097_SET_TEXTURE_FORMAT i) (logior (ash format 8) #x10022) (mreg NV4097_SET_TEXTURE_IMAGE_RECT i) #x00100010
+        (mreg NV4097_SET_TEXTURE_CONTROL0 i) (ash on 31))
+  (rsx-derive-texture rsx i))
+(formats "no unit set")
+(unit *rsx* 0 #x86 0) (formats "86 in a unit that is off")
+(unit *rsx* 0 #xA5 1) (formats "85 with LN")
+(unit *rsx* 3 #x88 1) (formats "88 in unit 3 too")
+(unit *rsx* 0 #x85 1) (formats "85 again")
 (rsx-reset *rsx*)
 (counts "after a reset")
+(formats "after a reset")
 
 ;;; the scissor at reset, and a game that sets only the viewport clip, or only the scissor
 (defun scissor (what)

@@ -104,7 +104,8 @@ that buffer's previous flip with no RSX write into it (`display-written`,
 which `rsx-display-wrote` sets for copies, uploads and the presenter's
 write-back). `transfers` counts NV0039 copies, `blits` NV308A uploads and
 NV3089 blits, `draws` and `clears` the 3D engine's, presenter or not, and
-`first-draw` the frame of the first draw. `GCM_SET_USER_COMMAND`
+`first-draw` the frame of the first draw. `texture-formats` keeps a bit
+for each texture format a fragment unit was on with. `GCM_SET_USER_COMMAND`
 raises the user interrupt: its cause joins `user-causes` (16 at most, the
 FIFO waits beyond), one user handler call owed for each
 (`rsx-take-user-cause` hands the oldest out).

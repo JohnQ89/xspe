@@ -231,7 +231,11 @@
                            (mreg NV4097_SET_TEXTURE_ADDRESS i) (mreg NV4097_SET_TEXTURE_CONTROL0 i)
                            (mreg NV4097_SET_TEXTURE_CONTROL1 i) (mreg NV4097_SET_TEXTURE_FILTER i)
                            (mreg NV4097_SET_TEXTURE_IMAGE_RECT i) (mreg NV4097_SET_TEXTURE_BORDER_COLOR i)
-                           (mreg NV4097_SET_TEXTURE_CONTROL3 i)))
+                           (mreg NV4097_SET_TEXTURE_CONTROL3 i))
+  (when (= (gfx-ref (rsx-gfx rsx) texture i enable) 1)
+    (setf (rsx-texture-formats rsx)
+          (logior (rsx-texture-formats rsx) (ash 1 (ldb (byte 5 8) (mreg NV4097_SET_TEXTURE_FORMAT i))))))
+  nil)
 
 (defun rsx-derive-vertex-texture (rsx i)
   "vertex texture unit I (0..3), abstract unit 16 + I: no remap, no gamma, no signed channels"
