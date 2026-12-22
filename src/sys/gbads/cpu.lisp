@@ -225,6 +225,15 @@
   (or (/= *frame-done* 0) (/= *board-stop* 0) (= *halted* 1) (/= *code-stored* 0)
       (and (irq-pending-p) (= (bit-at (arm-cpsr *cpu*) 7) 0))))
 
+(defun irq-taken-p (c)
+  "the running CPU C's interrupt line driven from IME, IE and IF (IRQ-PENDING-P), and its interrupt taken where the
+   line and the CPSR let it: T. With no interrupt in both IE and IF, as before nearly every instruction, the line is 0"
+  (declare (type arm c))
+  (if (= (logand *ie* *if* +irq-mask+) 0)
+      (progn (setf (arm-irq-line c) 0) nil)
+      (progn (setf (arm-irq-line c) (if (irq-pending-p) 1 0))
+             (= (arm-take-interrupt c) 1))))
+
 (defun board-run-frame ()
   "run the machine until its frame is whole (the vertical blank begins), a limit or a stop"
   (run-until-frame-end (*board-stop* *frame-done* *insns* *insn-limit* *frames* 0)
@@ -235,8 +244,6 @@
              (if (/= (logand *ie* *if* +irq-mask+) 0)
                  (setq *halted* 0)
                  (setq *cycles* (max (+ *cycles* 1) (next-due)))))
-            ((progn (setf (arm-irq-line *cpu*) (if (irq-pending-p) 1 0))
-                    (= (arm-take-interrupt *cpu*) 1))
-             (setq *irq-count* (+ *irq-count* 1)))
+            ((irq-taken-p *cpu*) (setq *irq-count* (+ *irq-count* 1)))
             (t (cpu-step)))))
   nil)

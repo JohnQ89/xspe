@@ -35,7 +35,7 @@
     #:timer-read #:timer-write #:timer-written #:timer-event #:timers-reset
     ;; the CPU and the run loop (cpu.lisp)
     #:cpu-mode-set #:cpu-cpsr-set #:cpu-spsr #:cpu-jump #:*cpu-trail* #:*trail-said* #:say-trail
-    #:*swi-count* #:*irq-count* #:say-regs #:say-stop #:*insn-limit* #:run-events #:cpu-step #:board-run-frame
+    #:*swi-count* #:*irq-count* #:say-regs #:say-stop #:*insn-limit* #:run-events #:cpu-step #:irq-taken-p #:board-run-frame
     #:cpu-step-one #:cpu-exception
     #:cpu-due #:cpu-block-fits #:cpu-block-ran #:cpu-loop-acts-p
     ;; the BIOS's calls (bios.lisp)

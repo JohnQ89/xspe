@@ -69,7 +69,7 @@
       (loop while (and (< *arm7-cycles* *cycles*) (= *board-stop* 0))
             do (cond ((= *arm7-halted* 1)
                       (if (/= (logand *ie* *if*) 0) (setq *arm7-halted* 0) (setq *arm7-cycles* *cycles*)))
-                     ((progn (setf (arm-irq-line c) (if (irq-pending-p) 1 0)) (= (arm-take-interrupt c) 1)) nil)
+                     ((irq-taken-p c) nil)
                      (t (arm7-step) (setq *arm7-cycles* (+ *arm7-cycles* 1)))))
       (setq *arm7-bus* 0)
       (board-cpu-switch 0)))
