@@ -93,7 +93,7 @@
   (if (ppu-model-has :oea64)
       (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
         `(let ((,x ,a) (,y ,b) (,c ,cin))
-           (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+           (if (= (reg-field msr sf) 0)
                (carry-out 32 (wrap 32 ,x) (wrap 32 ,y) ,c)
                (carry-out 64 ,x ,y ,c))))
       `(carry-out ,(env-xlen env) ,a ,b ,cin)))
@@ -101,7 +101,7 @@
   (if (ppu-model-has :oea64)
       (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
         `(let ((,x ,a) (,y ,b) (,c ,cin))
-           (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+           (if (= (reg-field msr sf) 0)
                (add-overflow 32 (wrap 32 ,x) (wrap 32 ,y) ,c)
                (add-overflow 64 ,x ,y ,c))))
       `(add-overflow ,(env-xlen env) ,a ,b ,cin)))
@@ -250,7 +250,7 @@
   (if (ppu-model-has :oea64)
       (let ((r (gensym "V")))
         `(let ((,r ,v))
-           (set-cr-cmps 0 (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (sext 32 ,r) (sext 64 ,r)) 0)))
+           (set-cr-cmps 0 (if (= (reg-field msr sf) 0) (sext 32 ,r) (sext 64 ,r)) 0)))
       `(set-cr-cmps 0 (xsext ,v) 0)))
 
 ;; the record-form tail every Rc instruction shares

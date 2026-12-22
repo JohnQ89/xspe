@@ -13,7 +13,7 @@
 (defmacro sf-addr (a)
   (if (ppu-model-has :oea64)
       (let ((x (gensym "A")))
-        `(let ((,x ,a)) (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (wrap 32 ,x) ,x)))
+        `(let ((,x ,a)) (if (= (reg-field msr sf) 0) (wrap 32 ,x) ,x)))
       a))
 
 (defmacro next-pc () `(sf-addr (xwrap (link-address))))
@@ -28,7 +28,7 @@
        (set-reg ctr (xwrap (- (reg ctr) 1))))
      (and (or (= (msb-bit 5 ,bo 2) 1)
               (/= (b2i (/= ,(if (ppu-model-has :oea64)
-                                '(if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (wrap 32 (reg ctr)) (reg ctr))
+                                '(if (= (reg-field msr sf) 0) (wrap 32 (reg ctr)) (reg ctr))
                                 '(reg ctr))
                             0))
                   (msb-bit 5 ,bo 3)))

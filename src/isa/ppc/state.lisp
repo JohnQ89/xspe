@@ -93,7 +93,13 @@
 ;; The registers as docs/norm.md declares them: the struct's slots, the CR's
 ;; fields (CR0 the most significant nibble; CRB the 32 bits in the manual's
 ;; MSB-0 numbering) and XER's and VSCR's, LSB-0
-(defregs ppu
+(defmacro define-ppu-regs (&rest regs)
+  `(defregs ppu
+     ,@regs
+     ,@(when (ppu-model-has :oea64)
+         '((msr :width 64 :fields ((sf 63) (hv 60) (vec 25) (ee 15) (pr 14) (fp 13) (ir 5) (dr 4)))))))
+
+(define-ppu-regs
   (gpr :count 32 :width 64 :role :gpr)
   (fpr :count 32 :width 64)
   (vr :count 32 :width 128)
