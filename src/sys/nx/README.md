@@ -223,8 +223,13 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--keys FILE` | hle, mle: ScarletNX's prod.keys; lle: none | a keys file (`name = hex`, as Lockpick_RCM writes prod.keys), read in place. In `hle` and `mle`: the keys of a dump's NCAs (`header_key`, `key_area_key_*`, `titlekek_*`, or the master keys and sources they are made from); without it, prod.keys in ScarletNX's data folder (`$XDG_DATA_HOME/scarletnx`, else `~/.local/share/scarletnx`), else in `~/.switch`. In `lle`: with `tsec_key` and `tsec_root_key_0N` the TSEC answers its keygen firmware as HLE; `secure_boot_key` is the SBK in key slot 14 (zeros without it: a console of its own) |
 | `--title-keys FILE` | title.keys found as prod.keys is | only in `hle` and `mle`: lines `<rights ID> = <title key>`, for an NCA whose ticket the dump lacks |
 | `--update FILE` | the update the dump holds, if any | only in `hle` and `mle`: an update's NSP or XCI, laid over IMAGE's game |
+| `--mod DIR` | none | only in `hle` and `mle`: a mod folder (`exefs/`, `romfs/`) laid over the game's ExeFS and RomFS; given again, the later one wins |
+| `--mods-dir DIR` | none | only in `hle` and `mle`: a folder of mod folders, applied in sorted order |
+| `--save DIR` | `/nx/save` | only in `hle` and `mle`: the root folder of the save data |
 | `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
 | `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
+| `--bootrom FILE` | none | only in an `lle` build: the T210's internal boot ROM (up to 96 KiB), mapped at 0010_0000h and at the vectors' alias 0; the BPMP starts there |
+| `--fuse FILE` | none | only in an `lle` build: a T210 fuse dump (a raw image of 1024 bytes, or lines `name = hex`), loaded at the cold boot |
 | `--watch VA` | 0: none | only in an `lle` build: each CPU write to the 64 bytes from virtual address VA, any process's, said with its pc (with `--log 1`) |
 | `--watch-pa PA` | 0: none | only in an `lle` build: each CPU write to the 64 bytes from physical address PA, at any EL, said |
 | `--ldn-addr WHERE` | iface | only in an `hle` or `mle` build: the address of local play (ldn) on `--net lan` and `host`: `iface`, the host's interface's (127.0.0.N when it has none); `loop`, 127.0.0.N with the first N that no other console on this host has, for several consoles on one host (`src/os/horizon/service/ldnlan.lisp`) |

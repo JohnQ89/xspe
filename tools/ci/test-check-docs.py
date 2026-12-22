@@ -279,6 +279,27 @@ CASES = [
         'src/sys/aa/main.lisp:4: the setting AA_RECORD is declared and no resolute reads it (CTIL_N(setting)("AA_RECORD")',
     ),
     (
+        'a setting only the Lisp reads',
+        {
+            'tools/ctil/resolute/unix/unix.c': ('const char *c = CTIL_N(setting)("AA_RECORD");\n', ''),
+            'src/lib/rec.lisp': '(defun rec-on () (host-setting-given "AA_RECORD"))\n',
+        },
+        '',
+    ),
+    (
+        'a setting that a comment of the Lisp names',
+        {
+            'tools/ctil/resolute/unix/unix.c': ('const char *c = CTIL_N(setting)("AA_RECORD");\n', ''),
+            'src/lib/rec.lisp': '; (host-setting-given "AA_RECORD")\n',
+        },
+        'src/sys/aa/main.lisp:4: the setting AA_RECORD is declared and no resolute reads it',
+    ),
+    (
+        'a setting the Lisp reads and none declares',
+        {'src/lib/rec.lisp': '(defun rec-on ()\n  (host-setting-byte "NEW_TWO" 0))\n'},
+        'src/lib/rec.lisp:2: KIT_NEW_TWO is read here and no machine declares it',
+    ),
+    (
         'a host setting declared in a subsystem file',
         {
             'src/present/hosts.lisp': '(define-host-setting "VK_TEST" "N" "a test setting")\n',

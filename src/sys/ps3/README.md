@@ -51,6 +51,7 @@ says which libraries stay xspe's.
 | `--bdvd DIR` | the image's disc | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
 | `--rap-dir DIR` | none | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |
 | `--klicensee HEX` | none | an NPDRM klicensee, 32 hex digits (`src/sys/ps3/loader/README.md`) |
+| `--pkg FILE` | none | a companion .pkg (PS3HEN debug or retail: DLC, an update, homebrew data), unpacked into `FS-ROOT` before `IMAGE` boots |
 
 Its own settings (environment variables; the Option cell has the option that sets one):
 
@@ -66,3 +67,4 @@ Its own settings (environment variables; the Option cell has the option that set
 | `KIT_BDVD` | `--bdvd` | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
 | `KIT_RAP_DIR` | `--rap-dir` | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |
 | `KIT_KLICENSEE` | `--klicensee` | an NPDRM klicensee, 32 hex digits (`src/sys/ps3/loader/README.md`) |
+| `KIT_PKG_INSTALL` | `--pkg` | a companion .pkg, unpacked into `FS-ROOT` before `IMAGE` boots |

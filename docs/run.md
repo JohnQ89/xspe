@@ -355,6 +355,7 @@ machine's own are in its page ("Each machine's page").
 | Option | Default | |
 |---|---|---|
 | `--headless` | off: a window when a display is there | render offscreen, no window |
+| `--touch-overlay` | off | draw the raw touch controller overlay and map touches to pad 0 |
 | `--no-gpu` | off | no presenter at all: the machine's GPU still runs, nothing is drawn or shown |
 | `--frames N` | 0: no limit | stop after N of the machine's frames (the PS3's flips, the Switch's frames that vi shows, the others' vertical blanks) |
 | `--insns N` | 0: no limit | stop after N guest instructions |
@@ -691,12 +692,14 @@ own are in its page ("Each machine's page").
 | `KIT_MTL_CAPTURE` | `--mtl-capture` | a Metal build: write a Metal GPU capture trace document to this path (requires `MTL_CAPTURE_ENABLED=1`; default: off) |
 | `KIT_DX12_ADAPTER` | `--dx12-adapter` | a build with the dx12 resolute: the DXGI adapter by index (default: the first hardware one that makes a Direct3D 12 device, else a software one); a value that is not a number is refused, `invalid KIT_DX12_ADAPTER=<value>` |
 | `KIT_DX12_OFF` | `--dx12-off` | a build with the dx12 resolute: features turned off, a comma list of names or of `0x` keys (default: none) |
-| `KIT_DX12_DEBUG` | `--dx12-debug` | a build with the dx12 resolute: `0`, `false` or `off` turns Direct3D 12's debug layer off (default: on where the SDK layers are installed) |
+| `KIT_DX12_DEBUG` | `--dx12-debug` | a build with the dx12 resolute: `1` turns Direct3D 12's debug layer on, where the SDK layers are installed (default: `0`, off) |
 | `KIT_DX12_DEBUG_INFO` | `--dx12-debug-info` | a build with the dx12 resolute: the debug layer's information messages are printed too (default: errors and warnings alone) |
+| `KIT_DX12_UPLOAD_HOST` | `--dx12-upload-host` | a build with the dx12 resolute: `1` keeps the upload ring in system memory (default: `0`, in the GPU's own memory where Direct3D 12 offers an upload heap there) |
 | `KIT_DXIL_DLL` | `--dxil-dll` | a build with the dx12 resolute: the `dxil.dll` that signs shaders (default: the newest under the Windows Kits' `bin`) |
 | `KIT_HSA_RUNTIME` | `--hsa-runtime` | a build with the hsa resolute: ROCm's HSA runtime library (default: `libhsa-runtime64.so.1`) |
 | `KIT_AMDGPU_DEVICE` | `--amdgpu-device` | a build with the amdgpu resolute: the amdgpu render node it opens (default: the first of `/dev/dri/renderD128` to `renderD191` whose driver is amdgpu); a node that does not open, or whose driver is not amdgpu, falls back to that search, and nothing says so yet |
 | `KIT_D3DKMT_ADAPTER` | `--d3dkmt-adapter` | a build with the `d3dkmt` resolute: the matching WDDM adapter by index (default: the first matching vendor adapter found via `D3DKMTEnumAdapters2`) |
+| `KIT_STATS` | `--stats` | the frame statistics (submits, dispatches, uploads, waits) printed every N presents (default `0`: none) |
 | `KIT_PAR_WORKERS` | `--par-workers` | the worker threads that run the description's independent loops ([docs/ctil.md](ctil.md#independent-loops): the software rasterizer's vertices and tiles, `XSPE_GPU=sw`); 1 runs them on the calling thread alone (default: the online CPUs, at most 32) |
 | `KIT_FRAME_TABLE` | `--frame-table` | on Unix and Win32: `0` disables the build's frame deadline wait table and keeps the 2 ms pace (default `1`: enabled) |
 | `KIT_FRAME_CRTC` | `--frame-crtc` | on Unix and Win32: frame deadline phase source, `real` (display vblank) or `fake` (synthetic) (default: automatic) |

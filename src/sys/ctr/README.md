@@ -142,6 +142,9 @@ Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
 | `--dlc FILE` | none | a DLC's CIA, the game's add-on content |
 | `--boot9 FILE` | none | the ARM9 boot ROM (64 KiB), LLE mode only |
 | `--boot11 FILE` | none | the ARM11 boot ROM (64 KiB), LLE mode only |
+| `--nand FILE` | none | the eMMC's NAND image, LLE mode only |
+| `--sd FILE` | no card | the SD card's image (raw), in the TMIO SD slot, LLE mode only |
+| `--otp FILE` | none | the OTP fuse memory (256 bytes), LLE mode only |
 | `--swkbd-text TEXT` | none: the game's own text, else the user name | the text the software keyboard answers in the player's place, UTF-8 |
 | `--state-hash` | off | at the end: a hash of the CPU's registers and of the code and heap |
 

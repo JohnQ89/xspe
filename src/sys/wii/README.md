@@ -50,4 +50,4 @@ In a `wii` build (`tests/sys/wii/tests.cmake`):
 Sources: `[DOLPHIN]` (`docs/refs.md`).
 
 <!-- modes -->
-Modes: `hle` (`-DXSPE_MODE`).
+Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).

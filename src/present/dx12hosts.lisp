@@ -350,6 +350,8 @@
   "1 turns the Direct3D 12 debug layer on (default: 0, off)")
 (define-host-setting "DX12_DEBUG_INFO" "1"
   "print the Direct3D 12 debug layer's information messages too (default: errors and warnings)")
+(define-host-setting "DX12_UPLOAD_HOST" "1"
+  "1 keeps the Direct3D 12 upload ring in system memory (default: 0, the GPU's own where there is an upload heap in it)")
 (define-host-setting "DXIL_DLL" "FILE"
   "the dxil.dll that signs shaders (default: the newest under the Windows Kits' bin)")
 (define-host-setting "SHADE_DEBUG" "N"
