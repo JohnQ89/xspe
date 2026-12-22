@@ -228,6 +228,10 @@
                                  (rv64w fld :fd v :rs1 +rv64-ip0+ :imm12 0))))))))
   nil)
 
+(defun fp-free-gpr ()
+  "x86: a GPR for one move on the way: RAX, or another where the word at hand has something in it already"
+  (if (rec-taken-p 0) (rec-temp) 0))
+
 (defun fp-emit-ctx-store (g v w)
   "store scalar FP host register V to [context + 8*G] (W = 32 guarantees zero upper 32 bits)"
   (declare (type u16 g) (type u8 v w))
@@ -235,11 +239,11 @@
     :x86 ((let ((off (rec-gpr-off g)))
             (declare (type u32 off))
             (if (= w 32)
-                (progn
-                  (if (rec-x86-has-feature-p :avx)
-                      (rec-x86 (rec-form vmovd.r32/m32.xmm) v 0 0 0)
-                      (rec-x86 (rec-form movd.r/m32.xmm) v 0 0 0))
-                  (rec-x86-ctx (rec-form mov.r/m64.r64) 0 off))
+                (let ((r (fp-free-gpr)))
+                  (declare (type u8 r))
+                  (fp-emit-f2g r v 32)
+                  (rec-x86-ctx (rec-form mov.r/m64.r64) r off)
+                  (rec-temp-free r +no-reg+))
                 (if (rec-x86-has-feature-p :avx)
                     (rec-x86-ctx (rec-form vmovsd.m64.xmm) v off)
                     (rec-x86-ctx (rec-form movsd.xmm/m64.xmm) v off)))))
