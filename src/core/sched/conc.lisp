@@ -27,6 +27,7 @@
          (type (unsigned-byte 8) *sched-conc-calibrated*)
          (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
          (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
+               *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
                *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*)
          (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
          (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
@@ -46,6 +47,9 @@
 (defparameter *sched-conc-spin-hits* 0)
 (defparameter *sched-conc-futex-sleeps* 0)
 (defparameter *sched-conc-ntsync-sleeps* 0)
+(defparameter *sched-conc-ntsync-nosleep-ns* 0)
+(defparameter *sched-conc-ntsync-wait-ns* 0)
+(defparameter *sched-conc-ntsync-p99-ns* 0)
 (defparameter *sched-conc-weak-hits* 0)
 (defparameter *sched-conc-weak-upgrades* 0)
 (defparameter *sched-conc-weak-bypasses* 0)
@@ -198,6 +202,9 @@
           *sched-conc-spin-hits* 0
           *sched-conc-futex-sleeps* 0
           *sched-conc-ntsync-sleeps* 0
+          *sched-conc-ntsync-nosleep-ns* 0
+          *sched-conc-ntsync-wait-ns* 0
+          *sched-conc-ntsync-p99-ns* 0
           *sched-conc-weak-hits* 0
           *sched-conc-weak-upgrades* 0
           *sched-conc-weak-bypasses* 0
@@ -436,17 +443,23 @@
     (when (build-has :sync-ntsync)
       (when (>= ev-w 0) (host-ntsync-close ev-w))
       (when (>= ev-m 0) (host-ntsync-close ev-m)))
-    ;; Fold apples-to-apples real-wake measurements into *SCHED-CONC-TABLE*
+    ;; Fold apples-to-apples real-wake measurements:
+    ;; *sched-conc-table*'s ntsync fields stay 0 so single-object waits (cc-rt-pick-sync /
+    ;; sched-conc-sync-spin-budget) keep their futex spin budgets intact; multi-object dispatch
+    ;; reads *sched-conc-ntsync-wait-ns* / *sched-conc-ntsync-p99-ns* directly.
     (when (> fx-med 0)
       (setf (ccrt-handoff-ns *sched-conc-table*) fx-med
             (ccrt-handoff-p99-ns *sched-conc-table*) (max fx-med fx-p99)))
+    (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
+          (ccrt-ntsync-wait-ns *sched-conc-table*) 0
+          (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
     (if (and (build-has :sync-ntsync) (> nt-med 0))
-        (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) nt-nosleep
-              (ccrt-ntsync-wait-ns *sched-conc-table*) nt-med
-              (ccrt-ntsync-p99-ns *sched-conc-table*) (max nt-med nt-p99))
-        (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
-              (ccrt-ntsync-wait-ns *sched-conc-table*) 0
-              (ccrt-ntsync-p99-ns *sched-conc-table*) 0)))
+        (setq *sched-conc-ntsync-nosleep-ns* nt-nosleep
+              *sched-conc-ntsync-wait-ns* nt-med
+              *sched-conc-ntsync-p99-ns* (max nt-med nt-p99))
+        (setq *sched-conc-ntsync-nosleep-ns* 0
+              *sched-conc-ntsync-wait-ns* 0
+              *sched-conc-ntsync-p99-ns* 0)))
   nil)
 
 (defun sched-conc-calibrate ()
@@ -592,14 +605,14 @@
 
 (defun sched-conc-use-ntsync-multi-p (kind nobj)
   "1 when a multi-object syncpoint wait (NOBJ > 1) of wait KIND should use /dev/ntsync in a build
-   with :sync-ntsync: compares the two measured real wakes (handoff vs ntsync-wait, each weighted
-   by KIND's latency weight and tail p99, without double-counting entry syscall costs).
-   Single-object waits (NOBJ <= 1) and fd-mux kinds always return 0."
+   with :sync-ntsync: compares the two measured real wakes (handoff in *sched-conc-table* vs
+   *sched-conc-ntsync-wait-ns* / *sched-conc-ntsync-p99-ns*, each weighted by KIND's latency
+   weight and tail p99). Single-object waits (NOBJ <= 1) and fd-mux kinds always return 0."
   (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) nobj) (ignorable kind nobj))
   (if (not (build-has :sync-ntsync))
       0
       (if (or (<= nobj 1)
-              (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+              (= *sched-conc-ntsync-wait-ns* 0)
               (>= (ccrt-handoff-ns *sched-conc-table*) 100000000)
               (= (host-ntsync-avail) 0))
           0
@@ -608,8 +621,8 @@
             (declare (type (unsigned-byte 32) lw mux))
             (if (/= mux 0)
                 0
-                (let* ((nt-w (ccrt-ntsync-wait-ns *sched-conc-table*))
-                       (nt-p (ccrt-ntsync-p99-ns *sched-conc-table*))
+                (let* ((nt-w *sched-conc-ntsync-wait-ns*)
+                       (nt-p *sched-conc-ntsync-p99-ns*)
                        (fx-w (ccrt-handoff-ns *sched-conc-table*))
                        (fx-p (ccrt-handoff-p99-ns *sched-conc-table*))
                        (c-nt (cc-rt-sat-add nt-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor nt-w 2) (floor nt-p 8)))))

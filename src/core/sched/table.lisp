@@ -217,6 +217,7 @@
                           *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*
                           *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*
                           *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
+                          *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
                           *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses*
                           *sched-conc-pinned* *sched-conc-kind-lw* *sched-conc-kind-mux*
                           *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*

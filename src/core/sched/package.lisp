@@ -59,6 +59,7 @@
     #:*sched-conc-exec-packed* #:*sched-conc-lock-mode*
     #:*sched-conc-slot-lock-mode* #:*sched-conc-slot-weak-probe*
     #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps* #:*sched-conc-ntsync-sleeps*
+    #:*sched-conc-ntsync-nosleep-ns* #:*sched-conc-ntsync-wait-ns* #:*sched-conc-ntsync-p99-ns*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
     #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology

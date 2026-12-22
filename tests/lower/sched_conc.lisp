@@ -64,21 +64,25 @@
   (sc-check (= (sched-conc-try-weak-p 0) 1) 104)
   (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
   ;; Live sched-conc-calibrate runs one shared two-thread real-wake probe for pthread_cond and
-  ;; (when built with :sync-ntsync and /dev/ntsync is available) /dev/ntsync, without overwriting
-  ;; ccrt-kernel-wait-ns from the build table.
+  ;; (when built with :sync-ntsync and /dev/ntsync is available) /dev/ntsync, preserving
+  ;; ccrt-kernel-wait-ns and keeping *sched-conc-table*'s ntsync fields at 0 so single-object
+  ;; waits keep their futex spin budgets intact.
   (let ((kw-before (ccrt-kernel-wait-ns *sched-conc-table*)))
     (declare (type (unsigned-byte 64) kw-before))
     (sched-conc-calibrate)
     (sc-check (= *sched-conc-calibrated* 1) 105)
     (sc-check (and (= (ccrt-kernel-wait-ns *sched-conc-table*) kw-before)
+                   (= (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0)
+                   (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+                   (= (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
                    (> (ccrt-handoff-ns *sched-conc-table*) 0)
                    (>= (ccrt-handoff-p99-ns *sched-conc-table*) (ccrt-handoff-ns *sched-conc-table*)))
               107))
   (sc-check (if (/= (host-ntsync-avail) 0)
-                (and (> (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0)
-                     (> (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
-                     (>= (ccrt-ntsync-p99-ns *sched-conc-table*) (ccrt-ntsync-wait-ns *sched-conc-table*)))
-                (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0))
+                (and (> *sched-conc-ntsync-nosleep-ns* 0)
+                     (> *sched-conc-ntsync-wait-ns* 0)
+                     (>= *sched-conc-ntsync-p99-ns* *sched-conc-ntsync-wait-ns*))
+                (= *sched-conc-ntsync-wait-ns* 0))
             108)
 
   ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
@@ -340,18 +344,21 @@
     (sc-check (= (sched-conc-sync-spin-budget 12) 0) 702))
 
   ;; sched-conc-use-ntsync-multi-p keeps single-object waits (nobj <= 1) on futex always,
-  ;; and follows concplan pricing strictly for multi-object waits (nobj > 1).
+  ;; and compares measured *sched-conc-ntsync-wait-ns* / p99 against handoff for multi-object waits.
+  (setq *sched-conc-ntsync-nosleep-ns* 490
+        *sched-conc-ntsync-wait-ns* 1510
+        *sched-conc-ntsync-p99-ns* 2610)
   (let ((want (if (/= (host-ntsync-avail) 0) 1 0)))
     (declare (type (unsigned-byte 32) want))
     (sc-check (= (sched-conc-use-ntsync-multi-p 12 1) 0) 703)
     (sc-check (= (sched-conc-use-ntsync-multi-p 12 2) want) 704)
     (sc-check (= (sched-conc-use-ntsync-multi-p 9 4) want) 705)
     (sc-check (= (sched-conc-use-ntsync-multi-p 11 4) 0) 706))
-  (setf (ccrt-ntsync-wait-ns *sched-conc-table*) 50000
-        (ccrt-ntsync-p99-ns *sched-conc-table*) 100000)
+  (setq *sched-conc-ntsync-wait-ns* 50000
+        *sched-conc-ntsync-p99-ns* 100000)
   (sc-check (= (sched-conc-use-ntsync-multi-p 12 2) 0) 707)
-  (setf (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
-        (ccrt-ntsync-p99-ns *sched-conc-table*) 2610)
+  (setq *sched-conc-ntsync-wait-ns* 1510
+        *sched-conc-ntsync-p99-ns* 2610)
 
   ;; Short waits (400 ns) still select spin with a positive budget even with ntsync priced
   (let ((m13 0))
