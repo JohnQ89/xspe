@@ -3,21 +3,21 @@ guest view shared with host-gpu: leaf-p operand write-kind
 window load spec==body: proved
 window store spec==body: proved
 window unaligned load (refuted): refuted
-iadd-r [4000] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
-iadd-r [43000] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 8/8
-iadd-r [6000] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
+iadd-r [4000] (:GPR ISA.NVSASS::RD): 27 steps when 3 guards verified 8/8
+iadd-r [43000] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 27 steps when 4 guards verified 8/8
+iadd-r [5000] (:GPR ISA.NVSASS::RD): 39 steps when 3 guards verified 8/8
 iadd-r [0] when 1 guards verified 8/8
-iadd-c [4000] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
-iadd-c [43000] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 8/8
-iadd-c [6000] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
+iadd-c [4000] (:GPR ISA.NVSASS::RD): 27 steps when 3 guards verified 8/8
+iadd-c [43000] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 27 steps when 4 guards verified 8/8
+iadd-c [5000] (:GPR ISA.NVSASS::RD): 39 steps when 3 guards verified 8/8
 iadd-c [0] when 1 guards verified 8/8
-iadd-i [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
-iadd-i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
-iadd-i [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
+iadd-i [3000] (:GPR ISA.NVSASS::RD): 25 steps when 3 guards verified 8/8
+iadd-i [36000] (:SLOT CC 4): 185 steps (:GPR ISA.NVSASS::RD): 25 steps when 4 guards verified 8/8
+iadd-i [5000] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
 iadd-i [0] when 1 guards verified 8/8
-iadd32i [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
-iadd32i [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
-iadd32i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
+iadd32i [3000] (:GPR ISA.NVSASS::RD): 25 steps when 3 guards verified 8/8
+iadd32i [5000] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
+iadd32i [36000] (:SLOT CC 4): 185 steps (:GPR ISA.NVSASS::RD): 25 steps when 4 guards verified 8/8
 iadd32i [0] when 1 guards verified 8/8
 iadd3-r [6000] (:GPR ISA.NVSASS::RD): 94 steps when 21 guards verified 8/8
 iadd3-r [7000] (:GPR ISA.NVSASS::RD): 110 steps when 21 guards verified 8/8
@@ -159,14 +159,14 @@ bfi-cr [0] when 2 guards verified 8/8
 bfi-i [4000] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [19000] (:SLOT CC 4): 31 steps (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [0] when 2 guards verified 8/8
-iscadd-r [5000] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
-iscadd-r [53000] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
+iscadd-r [5000] (:GPR ISA.NVSASS::RD): 35 steps when 2 guards verified 8/8
+iscadd-r [53000] (:SLOT CC 4): 250 steps (:GPR ISA.NVSASS::RD): 35 steps when 3 guards verified 8/8
 iscadd-r [0] when 1 guards verified 8/8
-iscadd-c [5000] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
-iscadd-c [53000] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
+iscadd-c [5000] (:GPR ISA.NVSASS::RD): 35 steps when 2 guards verified 8/8
+iscadd-c [53000] (:SLOT CC 4): 250 steps (:GPR ISA.NVSASS::RD): 35 steps when 3 guards verified 8/8
 iscadd-c [0] when 1 guards verified 8/8
-iscadd-i [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
-iscadd-i [46000] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 24 steps when 3 guards verified 8/8
+iscadd-i [4000] (:GPR ISA.NVSASS::RD): 33 steps when 2 guards verified 8/8
+iscadd-i [46000] (:SLOT CC 4): 239 steps (:GPR ISA.NVSASS::RD): 33 steps when 3 guards verified 8/8
 iscadd-i [0] when 1 guards verified 8/8
 iscadd32i [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 iscadd32i [34000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
@@ -693,7 +693,7 @@ dadd-r: 1 plans, verified 8/8
 :dxil-float no plan: dadd-r mufu
 == :dxil-float-any
 fadd-r: 8 plans, verified 64/64
-fadd-c: 8 plans, verified 64/64
+fadd-c: 8 plans, verified 63/64
 fadd-i: 8 plans, verified 64/64
 fadd32i: 7 plans, verified 56/56
 fmul-r: 4 plans, verified 32/32
@@ -705,7 +705,7 @@ fset-r: 9 plans, verified 72/72
 f2f-r: 25 plans, verified 200/200
 f2i-r: 31 plans, verified 248/248
 i2f-r: 19 plans, verified 152/152
-mufu: 5 plans, verified 36/40
+mufu: 5 plans, verified 35/40
 rro-r: 4 plans, verified 32/32
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8

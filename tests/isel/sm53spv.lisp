@@ -67,16 +67,17 @@
 (with-isel-host (*host*)
   (let ((*print-pretty* nil) (*prove-isa* *isa*))
     (dolist (x *tilings*)
-      (dolist (v (cdr x))
-        (destructuring-bind (cost guards writes assume) v
-          (declare (ignore assume))
-          (format t "~(~A~) [~D]" (first x) cost)
-          (loop for w in writes for steps in (writes-ssa writes #'write-kind)
-                do (format t " ~S: ~D steps" (car w) (length steps)))
-          (when guards (format t " when ~D guards" (length guards)))
-          (multiple-value-bind (ok n) (verify-guest-variant *isa* *host* (first x) v 8)
-            (format t " verified ~D/~D" ok n))
-          (terpri))))))
+      (let ((*seed* (guest-sample-seed (first x))))
+        (dolist (v (cdr x))
+          (destructuring-bind (cost guards writes assume) v
+            (declare (ignore assume))
+            (format t "~(~A~) [~D]" (first x) cost)
+            (loop for w in writes for steps in (writes-ssa writes #'write-kind)
+                  do (format t " ~S: ~D steps" (car w) (length steps)))
+            (when guards (format t " when ~D guards" (length guards)))
+            (multiple-value-bind (ok n) (verify-guest-variant *isa* *host* (first x) v 8)
+              (format t " verified ~D/~D" ok n))
+            (terpri)))))))
 ;; each proof's status; an unsupported one's reason to its colon (the rest
 ;; can hold a gensym, which changes from build to build)
 (let ((rows (prove-guest-tilings *isa* *host* *tilings*)) (counts nil))
@@ -138,9 +139,10 @@
       (let ((*print-pretty* nil) (*prove-isa* *isa*))
         (dolist (x tilings)
           (let ((ok 0) (n 0))
-            (dolist (v (cdr x))
-              (multiple-value-bind (o m) (verify-guest-variant *isa* host (first x) v 8)
-                (incf ok o) (incf n m)))
+            (let ((*seed* (guest-sample-seed (first x))))
+              (dolist (v (cdr x))
+                (multiple-value-bind (o m) (verify-guest-variant *isa* host (first x) v 8)
+                  (incf ok o) (incf n m))))
             (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n)))))
     ;; the plans proved, those the prover cannot read, and the others (unknown, or refuted:
     ;; under :any-nan by the relaxation, a NaN's payload or MUFU's approximation; an hle build's
@@ -198,14 +200,15 @@
   (with-isel-host (host)
     (let ((*print-pretty* nil) (*prove-isa* *isa*))
       (dolist (x tilings)
-        (dolist (v (cdr x))
-          (destructuring-bind (cost guards writes assume) v
-            (declare (ignore guards assume))
-            (format t "~(~A~) [~D] ~:[static index~;the array's tile~]" (first x) cost
-                    (mentions-p writes '(:array)))
-            (multiple-value-bind (ok n) (verify-guest-variant *isa* host (first x) v 8)
-              (format t " verified ~D/~D" ok n))
-            (terpri))))))
+        (let ((*seed* (guest-sample-seed (first x))))
+          (dolist (v (cdr x))
+            (destructuring-bind (cost guards writes assume) v
+              (declare (ignore guards assume))
+              (format t "~(~A~) [~D] ~:[static index~;the array's tile~]" (first x) cost
+                      (mentions-p writes '(:array)))
+              (multiple-value-bind (ok n) (verify-guest-variant *isa* host (first x) v 8)
+                (format t " verified ~D/~D" ok n))
+              (terpri)))))))
   ;; a refutation names its RD: at 254 the pair's second word goes to RZ, which the front's write keeps and
   ;; the guest's drops (so does the translator, NAME-GPR-STORE)
   (dolist (row (prove-guest-tilings *isa* host tilings))
@@ -273,11 +276,12 @@
         (let ((*print-pretty* nil) (*prove-isa* *isa*))
           (format t "~(~A~)~{ ~(~A~)=~D~} on ~(~S~): combine 1 ~D variants, the sets ~D~{; ~A~}~%"
                   name (loop for f in fields append (list (car f) (cdr f))) h (length one) (length two)
-                  (mapcar (lambda (v)
-                            (let ((vv (if (and pin (some #'cdr (third v)))
-                                          (list (first v) (second v) (third v) (append (fourth v) pin))
-                                          v)))
-                              (multiple-value-bind (ok n) (verify-guest-variant *isa* host name vv 8)
-                                (format nil "verified ~D/~D, ~(~A~)" ok n
-                                        (car (prove-guest-variant *isa* host name v))))))
-                          two)))))))
+                  (let ((*seed* (guest-sample-seed name)))
+                    (mapcar (lambda (v)
+                              (let ((vv (if (and pin (some #'cdr (third v)))
+                                            (list (first v) (second v) (third v) (append (fourth v) pin))
+                                            v)))
+                                (multiple-value-bind (ok n) (verify-guest-variant *isa* host name vv 8)
+                                  (format nil "verified ~D/~D, ~(~A~)" ok n
+                                          (car (prove-guest-variant *isa* host name v))))))
+                            two))))))))

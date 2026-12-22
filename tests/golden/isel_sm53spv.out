@@ -11,21 +11,21 @@ window OpStore :effect: (LE-STORE 32 (LOGAND (WRAP 32 ADDR) 4294967292) (WRAP 32
 the load's body is its composed meaning: proved
 the store's: proved
 a load at the byte address, not its word (false): refuted
-iadd-r [4050] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
-iadd-r [52074] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 8/8
-iadd-r [7079] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
+iadd-r [4050] (:GPR ISA.NVSASS::RD): 27 steps when 3 guards verified 8/8
+iadd-r [52074] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 27 steps when 4 guards verified 8/8
+iadd-r [6079] (:GPR ISA.NVSASS::RD): 39 steps when 3 guards verified 8/8
 iadd-r [0] when 1 guards verified 8/8
-iadd-c [4050] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
-iadd-c [52074] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 8/8
-iadd-c [7079] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
+iadd-c [4050] (:GPR ISA.NVSASS::RD): 27 steps when 3 guards verified 8/8
+iadd-c [52074] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 27 steps when 4 guards verified 8/8
+iadd-c [6079] (:GPR ISA.NVSASS::RD): 39 steps when 3 guards verified 8/8
 iadd-c [0] when 1 guards verified 8/8
-iadd-i [3050] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
-iadd-i [45099] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
-iadd-i [6079] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
+iadd-i [3050] (:GPR ISA.NVSASS::RD): 25 steps when 3 guards verified 8/8
+iadd-i [45099] (:SLOT CC 4): 185 steps (:GPR ISA.NVSASS::RD): 25 steps when 4 guards verified 8/8
+iadd-i [6079] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
 iadd-i [0] when 1 guards verified 8/8
-iadd32i [3050] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
-iadd32i [6079] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
-iadd32i [45099] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
+iadd32i [3050] (:GPR ISA.NVSASS::RD): 25 steps when 3 guards verified 8/8
+iadd32i [6079] (:GPR ISA.NVSASS::RD): 37 steps when 3 guards verified 8/8
+iadd32i [45099] (:SLOT CC 4): 185 steps (:GPR ISA.NVSASS::RD): 25 steps when 4 guards verified 8/8
 iadd32i [0] when 1 guards verified 8/8
 iadd3-r [7054] (:GPR ISA.NVSASS::RD): 94 steps when 21 guards verified 8/8
 iadd3-r [8079] (:GPR ISA.NVSASS::RD): 110 steps when 21 guards verified 8/8
@@ -235,14 +235,14 @@ bfi-i [5004] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [27957] (:SLOT CC 4): 31 steps (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [0] when 2 guards verified 8/8
 bfi-i [22953] (:SLOT CC 4): 31 steps when 2 guards verified 8/8
-iscadd-r [6054] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
-iscadd-r [72114] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
+iscadd-r [6054] (:GPR ISA.NVSASS::RD): 35 steps when 2 guards verified 8/8
+iscadd-r [72114] (:SLOT CC 4): 250 steps (:GPR ISA.NVSASS::RD): 35 steps when 3 guards verified 8/8
 iscadd-r [0] when 1 guards verified 8/8
-iscadd-c [6054] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
-iscadd-c [72114] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
+iscadd-c [6054] (:GPR ISA.NVSASS::RD): 35 steps when 2 guards verified 8/8
+iscadd-c [72114] (:SLOT CC 4): 250 steps (:GPR ISA.NVSASS::RD): 35 steps when 3 guards verified 8/8
 iscadd-c [0] when 1 guards verified 8/8
-iscadd-i [5054] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
-iscadd-i [65139] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 24 steps when 3 guards verified 8/8
+iscadd-i [5054] (:GPR ISA.NVSASS::RD): 33 steps when 2 guards verified 8/8
+iscadd-i [65139] (:SLOT CC 4): 239 steps (:GPR ISA.NVSASS::RD): 33 steps when 3 guards verified 8/8
 iscadd-i [0] when 1 guards verified 8/8
 iscadd32i [3029] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 iscadd32i [53039] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
@@ -971,17 +971,17 @@ dadd-r: 19 plans, verified 152/152
 :spv-float-flush proofs: proved 187, unsupported 0, not proved 14
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
-fadd-r: 33 plans, verified 262/264
+fadd-r: 33 plans, verified 264/264
 fadd-c: 33 plans, verified 263/264
-fadd-i: 33 plans, verified 262/264
+fadd-i: 33 plans, verified 264/264
 fadd32i: 22 plans, verified 176/176
 fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
-ffma-r: 9 plans, verified 72/72
+ffma-r: 9 plans, verified 71/72
 fmnmx-r: 22 plans, verified 176/176
 fsetp-r: 21 plans, verified 168/168
 fset-r: 31 plans, verified 248/248
-mufu: 9 plans, verified 64/72
+mufu: 9 plans, verified 62/72
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
