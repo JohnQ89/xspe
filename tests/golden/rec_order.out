@@ -3,10 +3,12 @@ recompiled
   value, lwsync, flag; flag, branch and isync, value: a new flag and an old value: 0
   value, lwsync, flag; flag, lwsync, value: a new flag and an old value: 0
   value, lwsync, flag; flag, its address, value: a new flag and an old value: 0
+  value, eieio, flag; flag, lwsync, value: a new flag and an old value: 0
   a lock with isync and lwsync: the two words different, or a turn lost: 0
 interpreted
   store, sync, load, both ways: both found the old value: 0
   value, lwsync, flag; flag, branch and isync, value: a new flag and an old value: 0
   value, lwsync, flag; flag, lwsync, value: a new flag and an old value: 0
   value, lwsync, flag; flag, its address, value: a new flag and an old value: 0
+  value, eieio, flag; flag, lwsync, value: a new flag and an old value: 0
   a lock with isync and lwsync: the two words different, or a turn lost: 0

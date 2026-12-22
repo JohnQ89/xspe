@@ -215,8 +215,10 @@
 ;;; with coherent memory (dcbz, which zeroes a line, is in ldst.lisp)
 
 ;; What each barrier orders for the other threads ([PPCISA] Book II 1.7.1 and 3.3.3, core's order.lisp). sync's L (the
-;; field RT's low two bits): 0 is sync, 2 ptesync, 1 lwsync, which leaves a store and a later load. eieio is for plain
-;; memory a barrier between stores. isync lets no later instruction start before the branch in front of it is decided,
+;; field RT's low two bits): 0 is sync, 2 ptesync, 1 lwsync, which leaves a store and a later load. eieio orders two sets of
+;; accesses, each in itself: the stores to plain memory, which is what stands here, and every pair of accesses to caching
+;; inhibited, guarded memory, a device's registers. Those the machine orders (the lle's under its lock); where an hle holds
+;; them in plain memory (the RSX's PUT and GET) they get the order of the stores alone. isync lets no later instruction start before the branch in front of it is decided,
 ;; so that a load the branch hangs on comes before what follows: the acquire of a lock. One thread alone needs none, and
 ;; in a build whose guest threads never run at once they are no instruction (ORDER-ACCESSES)
 (defmacro def-barrier (name pieces asm doc form)

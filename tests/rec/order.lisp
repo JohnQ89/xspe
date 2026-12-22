@@ -6,6 +6,7 @@
 ;;   lwsync    one writes a value, does lwsync and writes the flag; the other loads the flag, then the value, with
 ;;             a branch and isync, with lwsync, or with an address made of the flag between: never a new flag and an old
 ;;             value.
+;;   eieio     the same with eieio between the two stores.
 ;;   lock      lwarx and stwcx. take a lock, isync after it, lwsync before the store that lets it go: two words
 ;;             written inside are never seen different, and no turn is lost.
 ;;
@@ -25,7 +26,7 @@
 (defconstant +found+ #x100000)
 (defconstant +turns+ 50000)
 (defconstant +code+ #x10000)
-(defconstant +programs+ 5)
+(defconstant +programs+ 6)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun order-turn (mine other)
@@ -40,9 +41,10 @@
       fine (cmpw 21 28) (blt next)
       (stw 22 0 30)))
 
-  (defparameter *order-write*
-    '((li 20 0)
-      next (addi 20 20 1) (stw 20 #x100 29) (lwsync) (stw 20 #x180 29)
+  (defun order-write (barrier)
+    "the writer: the value, BARRIER, the flag"
+    `((li 20 0)
+      next (addi 20 20 1) (stw 20 #x100 29) ,barrier (stw 20 #x180 29)
       (li 24 20) spin (addi 24 24 -1) (cmpwi 24 0) (bne spin)
       (cmpw 20 28) (blt next)))
 
@@ -62,9 +64,10 @@
              (stwu 22 4 30) (cmpw 20 28) (blt next))
            `((li 20 0) next ,@(order-turn #x80 0) (stw 20 #x180 29) (sync) (lwz 22 #x100 29)
              (stwu 22 4 30) (cmpw 20 28) (blt next)))
-     (list *order-write* (order-read '((cmpw 21 21) (bne older) (isync) (lwz 23 #x100 29))))
-     (list *order-write* (order-read '((lwsync) (lwz 23 #x100 29))))
-     (list *order-write* (order-read '((xor 24 21 21) (addi 24 24 #x100) (lwzx 23 29 24))))
+     (list (order-write '(lwsync)) (order-read '((cmpw 21 21) (bne older) (isync) (lwz 23 #x100 29))))
+     (list (order-write '(lwsync)) (order-read '((lwsync) (lwz 23 #x100 29))))
+     (list (order-write '(lwsync)) (order-read '((xor 24 21 21) (addi 24 24 #x100) (lwzx 23 29 24))))
+     (list (order-write '(eieio)) (order-read '((lwsync) (lwz 23 #x100 29))))
      (list *order-lock* *order-lock*)))
 
   (defun order-words (program at)
@@ -140,7 +143,7 @@
                  do (when (and (< (mem-read 32 (+ +found+ (* 4 i))) i)
                                (< (mem-read 32 (+ +found+ #x100000 (* 4 i))) i))
                       (setq n (+ n 1)))))
-          ((< p 4) (setq n (mem-read 32 (+ +found+ #x100000))))
+          ((< p 5) (setq n (mem-read 32 (+ +found+ #x100000))))
           (t (setq n (wrap 32 (+ (mem-read 32 +found+) (mem-read 32 (+ +found+ #x100000))
                                  (- (* 2 turns) (mem-read 32 (+ +shared+ #x100))))))))
     n))
@@ -166,6 +169,7 @@
      (1 "value, lwsync, flag; flag, branch and isync, value: a new flag and an old value")
      (2 "value, lwsync, flag; flag, lwsync, value: a new flag and an old value")
      (3 "value, lwsync, flag; flag, its address, value: a new flag and an old value")
+     (4 "value, eieio, flag; flag, lwsync, value: a new flag and an old value")
      (t "a lock with isync and lwsync: the two words different, or a turn lost")))
   nil)
 
