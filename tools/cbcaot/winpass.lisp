@@ -270,8 +270,10 @@
 (defparameter *win-value* 0 "WIN-KNOWN-VALUE's value")
 
 ;; of the function's code words, in the room of the object, which is written last: the block that starts at each, + 1
-;; (0 none), and 1 for one the pass leaves as it is
-(defconstant +win-fixed+ (+ +aot-out+ #x10000000))
+;; (0 none), and 1 for one the pass leaves as it is. Both end below +aot-fn+, what the calls know of each function (8 bytes
+;; a code word of the whole image, read until the last function is written)
+(defconstant +win-words+ #x100000 "the most code words of a function the pass takes")
+(defconstant +win-fixed+ (- +aot-fn+ +win-words+))
 (defun win-block (i lo) (declare (type u64 i lo)) (mem-read 32 (+ +aot-out+ (* 4 (- i lo)))))
 (defun win-fixed (i lo) (declare (type u64 i lo)) (mem-read 8 (+ +win-fixed+ (- i lo))))
 
@@ -736,7 +738,7 @@
   "the pass (the file's comment) on the function from code word LO to HI, its liveness worked out before and after"
   (declare (type u64 lo hi))
   (when (= *win-ninto* #xFFFFFFFF) (win-find-into))
-  (when (or (> *win-ninto* 256) (> (- hi lo) #x100000) (= (win-blocks-of lo hi) 0))
+  (when (or (> *win-ninto* 256) (> (- hi lo) +win-words+) (= (win-blocks-of lo hi) 0))
     (return-from rec-aot-windows nil))
   (setq *id-live-fn-lo* (wrap 32 lo))
   (win-fix-idioms lo)
