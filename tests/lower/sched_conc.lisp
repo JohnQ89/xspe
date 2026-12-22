@@ -539,11 +539,14 @@
             (setf (aref *thr-host* 3) 1)
             (loop while (= *sched-conc-futex-sleeps* before-futex) do
               (sched-lock-wait thread-max 1000 +sched-lc-loop+))
-            ;; Signal slot 3 while holding sched_lock for 50 ms so it stalls on re-acquire
+            ;; Signal slot 3 while holding sched_lock for 50 ms, then send a late second signal
+            ;; at 45 ms so check 816 verifies the earliest signal timestamp is preserved (not overwritten).
             (setf (aref *thr-state* 3) thread-zombie)
             (sched-lock-signal 3)
             (let ((t0 (host-sched-usec)))
               (declare (type (unsigned-byte 64) t0))
+              (loop (when (>= (- (host-sched-usec) t0) 45000) (return)))
+              (sched-lock-signal 3)
               (loop (when (>= (- (host-sched-usec) t0) 50000) (return))))
             (sched-lock-leave)
             (sched-lock-enter +sched-lc-loop+)

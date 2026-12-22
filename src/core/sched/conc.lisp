@@ -33,12 +33,12 @@
 (defconstant +sched-lc-wait-own+   7 "sched-host-wait-own: timed wait sleep/spin")
 (defconstant +sched-lc-wait-sync+  8 "sched-host-wait-sync: syncpoint spin/futex wait")
 (defconstant +sched-lc-wait-multi+ 9 "sched-host-wait-multi: /dev/ntsync multi-object wait")
-(defconstant +sched-lc-ext+          10 "external machine callers")
-(defconstant +sched-lc-ps3-spu+      11 "PS3 LV2 SPU unlocked callbacks (line-stored, spt-signal-from-spu)")
-(defconstant +sched-lc-ps3-stall+    12 "PS3 LV2 stall dump (lv2-stall-pending)")
-(defconstant +sched-lc-horizon-tick+ 13 "Horizon kernel services-tick (horizon-run)")
-(defconstant +sched-lc-n64-rsp+      14 "N64 RSP host-thread sync (rsp-wait, rsp-edge, rsp-thread-start)")
-(defconstant +sched-lc-count+        15)
+(defconstant +sched-lc-ext+       10 "external machine callers")
+(defconstant +sched-lc-unit-wake+ 11 "unlocked unit wake or cross-unit signal callback")
+(defconstant +sched-lc-stall+     12 "watchdog or stall-report lock")
+(defconstant +sched-lc-tick+      13 "platform or services periodic tick")
+(defconstant +sched-lc-unit-sync+ 14 "host-CPU to unit synchronization")
+(defconstant +sched-lc-count+     15)
 
 (declaim (type conc-rt-table *sched-conc-table*)
          (type conc-rt-state *sched-conc-state*)
@@ -110,20 +110,21 @@
   nil)
 
 (defun sched-lock-signal (who)
-  "Signal WHO under sched_lock, stamping *SCHED-LOCK-SIG-US* when profiling so wake-to-reacquire delay is measured."
+  "Signal WHO under sched_lock, stamping *SCHED-LOCK-SIG-US* on the first signal when profiling."
   (declare (type (unsigned-byte 32) who))
-  (when (and (/= *sched-lock-prof* 0) (< who 288))
+  (when (and (/= *sched-lock-prof* 0) (< who 288) (= (aref *sched-lock-sig-us* who) 0))
     (setf (aref *sched-lock-sig-us* who) (host-sched-usec)))
   (host-sched-signal who)
   nil)
 
 (defun sched-lock-broadcast ()
-  "Broadcast under sched_lock, stamping *SCHED-LOCK-SIG-US* when profiling."
+  "Broadcast under sched_lock, stamping unstamped *SCHED-LOCK-SIG-US* slots when profiling."
   (when (/= *sched-lock-prof* 0)
     (let ((now (host-sched-usec)))
       (declare (type (unsigned-byte 64) now))
       (dotimes (i 288)
-        (setf (aref *sched-lock-sig-us* i) now))))
+        (when (= (aref *sched-lock-sig-us* i) 0)
+          (setf (aref *sched-lock-sig-us* i) now)))))
   (host-sched-broadcast)
   nil)
 
@@ -150,10 +151,10 @@
     (8 "wait-sync")
     (9 "wait-multi")
     (10 "ext")
-    (11 "ps3-spu")
-    (12 "ps3-stall")
-    (13 "horizon-tick")
-    (14 "n64-rsp")
+    (11 "unit-wake")
+    (12 "stall")
+    (13 "tick")
+    (14 "unit-sync")
     (t "other")))
 
 (defun sched-lock-prof-dump ()

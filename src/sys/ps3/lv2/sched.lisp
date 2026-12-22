@@ -459,7 +459,7 @@
   (unless (= *sched-dump* 0)
     (setq *sched-dump* 0)
     (lib:say 0 "run: watchdog: the run ended before its next turn; its threads as it ended, the units parked:")
-    (when (sched-host-mode-p) (sched-lock-enter +sched-lc-ps3-stall+))
+    (when (sched-host-mode-p) (sched-lock-enter +sched-lc-stall+))
     (lv2-stall-body)
     (when (sched-host-mode-p) (sched-lock-leave)))
   nil)
