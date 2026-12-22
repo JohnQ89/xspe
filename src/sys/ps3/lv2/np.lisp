@@ -12,6 +12,7 @@
 (defconstant sce_np_error_not_initialized #x8002AA01)
 (defconstant sce_np_error_already_initialized #x8002AA02)
 (defconstant sce_np_error_invalid_argument #x8002AA03)
+(defconstant sce_np_error_offline #x8002AA0C)
 (defconstant sce_np_error_insufficient_buffer #x8002AA0F)
 (defconstant sce_np_basic_error_not_initialized #x8002A662)
 (defconstant sce_np_basic_error_invalid_argument #x8002A665)
@@ -87,6 +88,29 @@
   (cond ((= *np-init* 0) sce_np_error_not_initialized)
         ((= status 0) sce_np_error_invalid_argument)
         (t (mem-write 32 status (wrap 32 sce_np_manager_status_offline)) cell_ok)))
+
+;; What a game asks about the signed-in account, its id, names, age and region. Signed out, the system knows no
+;; such user and the firmware's libsysutil_np.sprx gives OFFLINE ([PS3NP]) with the pointer left alone and not
+;; looked at, but for the numbers of :ZEROED, 0 after any error, NOT_INITIALIZED too.
+;; (define-np-account name out... [:zeroed]): NAME's function over its out pointers
+(defmacro define-np-account (name &rest outs)
+  (let* ((zeroed (member :zeroed outs)) (ptrs (remove :zeroed outs)))
+    `(defhle "sceNp" ,name ,(mapcar (lambda (o) `(,o u32)) ptrs)
+       ,@(if zeroed
+             (mapcar (lambda (o) `(mem-write 32 ,o 0)) ptrs)
+             `((declare (ignorable ,@ptrs))))
+       (if (= *np-init* 0) sce_np_error_not_initialized sce_np_error_offline))))
+
+(define-np-account "sceNpManagerGetNpId" np-id)
+(define-np-account "sceNpManagerGetOnlineId" online-id)
+(define-np-account "sceNpManagerGetOnlineName" online-name)
+(define-np-account "sceNpManagerGetAvatarUrl" url)
+(define-np-account "sceNpManagerGetMyLanguages" languages)
+(define-np-account "sceNpManagerGetNetworkTime" tick)
+(define-np-account "sceNpManagerGetAccountRegion" country language :zeroed)
+(define-np-account "sceNpManagerGetAccountAge" age :zeroed)
+(define-np-account "sceNpManagerGetContentRatingFlag" restricted age :zeroed)
+(define-np-account "sceNpManagerGetChatRestrictionFlag" restricted :zeroed)
 
 ;; The manager calls the game back when the connection to PSN changes its
 ;; state or a ticket comes. Signed out for good, neither happens: the

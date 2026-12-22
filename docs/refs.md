@@ -8758,6 +8758,13 @@ code is never translated or copied. Cite the file and the commit.
   when the user cancels it, `0x80130191` when the game aborts it, else what the
   connection's check gave, `0x80130181` with `/setting/net/enable` 0 (`0x80130182` for a
   program whose SDK version is `0x1FFFFF` or lower).
+- **[PS3NP]** The PS3 system software's `libsysutil_np.sprx` (`dev_flash/sys/external`,
+  system software 4.93, SHA-256 `6e7a7b6dad453e1bbf26d98a39ac6ae14fd39894bdadf54fc75fecc6e519f3f3`)
+  and the `vsh.self` of [PS3NETCTL], which answers it, read the same way
+  (src/sys/ps3/lv2/np.lisp): signed out, the system finds no user for the manager's
+  questions about the account (`0x8002AA06`) and answers `0x8002AA0C`; the library
+  returns it with the output untouched, and zeroes the region and language, the content
+  rating's flag and age, the account's age and the chat restriction on every error.
 - **[UCAS-CFRONT]** ucas's cfront, https://github.com/scarletnx/ucas, commit
   `6371648fe1c6258e526a9ee7076be9fa1e2f7b3d` (GPL-3.0-or-later): its C preprocessor and
   lexer (`src/cf_pp.c`), its parser and type checker (`src/cf_parse.c`), their
