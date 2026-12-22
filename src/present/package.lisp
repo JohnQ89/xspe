@@ -8,7 +8,7 @@
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-pipeline #:present-use-pipeline #:present-pipeline-key
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash
-    #:texrefusal #:make-texrefusal #:texrefusal-reset #:texrefusal-record #:texrefusal-count #:texrefusal-said
+    #:texrefusal-count #:texrefusal-said
     #:present-sampler-key #:present-surface-vk-format
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-target-forget
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
