@@ -178,6 +178,36 @@
   (a64emit-check p '(#x4ea51ca3 #x9e670124 #x1e26004a #x9e6600cb
                      #x3dc01282 #x3d801687 #x3cec4a61 #x3cac4a61)))
 
+;; A float value is in a V register, a constant on its way to a general one too (FMOV X, D of the wide space's mask):
+;; the emitter of such a plan prepares them (rec-vec-begin), or the first one a thread runs finds none free
+(let ((n 0) (bad 0))
+  (dolist (tl (isel::a64-all-tiles))
+    (let ((op (getf tl :op)) (kinds (getf tl :okinds)))
+      (when (and (eq (getf tl :rkind) :i64) kinds (every (lambda (k) (member k '(:f32 :f64))) kinds))
+        (incf n)
+        (unless (variant-vec-p (list 0 nil (list (cons '(:gpr isa.ppc::rt)
+                                                       (list* :op op :i64 kinds (mapcar (lambda (k) (declare (ignore k)) '(:leaf 5)) kinds))))))
+          (incf bad) (format t "  ~S~%" op)))))
+  (format t "forms from V registers to a general one: ~D, ~D whose emitter would not prepare them~%" n bad))
+;; and a thread's first instruction with one, its set of free V registers still what a new thread has: the mask in an
+;; address, as a load of the wide space takes it
+(defmacro a64emit-first ()
+  (let ((op (getf (or (find-if (lambda (tl) (and (stringp (getf tl :op)) (search "fmov" (getf tl :op))
+                                                 (eq (getf tl :rkind) :i64) (equal (getf tl :okinds) '(:f64))))
+                               (isel::a64-all-tiles))
+                      (error "no FMOV from a D register among the A64 tiles"))
+                  :op)))
+    `(progn
+       ,(gen-emitter 'a64emit-first-load (find-insn 'isa.ppc::ppu 'isa.ppc::lwz)
+                     (list (list 0 nil (list (cons '(:gpr isa.ppc::rt) (list :op op :i64 '(:f64) '(:leaf #x7FFFFFFFFF)))))))
+       (setq *rec-vfree* 0)
+       (let ((p *rec-pos*))
+         (rec-begin-insn)
+         (format t "a new thread's first instruction, a constant through a V register~%")
+         (a64emit-first-load ,(isa-encode 'isa.ppc::ppu 'isa.ppc::lwz :rt 3 :ra 4 :d 0) t)
+         (a64emit-words p)))))
+(a64emit-first)
+
 ;; Verify gen-plan on derived NEON 3-address, NEON tied (MLA), scalar FP, and scalar FP compare (:fcc).
 (defmacro a64emit-vec-plans ()
   (let* ((p-add '(:op "add-advsimd-single-simd/q1-s2" :v128 (:v128 :v128)

@@ -52,6 +52,13 @@ A9425BF5
 A94153F3
 A8C77BFD
 D65F03C0
+forms from V registers to a general one: 54, 0 whose emitter would not prepare them
+a new thread's first instruction, a constant through a V register
+92DFF010
+F2E00010
+9E670200
+9E660008
+F9000E88
 A64 tiles priced as written: 1700, not checked: 131
 A64 tied V tiles with the operand in a live alias, priced as written with one copy of 377 units: 87
 A64 vslot aliasing: read-first, write-first, and banned checks ok

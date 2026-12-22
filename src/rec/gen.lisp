@@ -2372,10 +2372,12 @@
          (= (length (fourth plan)) 2)))
 
   (defun variant-vec-p (variant)
-    "does the variant use XMM or opmask registers or a declared space (vec.lisp's state)?"
+    "does the variant use XMM or opmask registers or a declared space (vec.lisp's state)? A float value is in an XMM
+     register too, a constant on its way to a general one (A64's FMOV) among them"
     (let ((writes (writes-pool-operands (third variant))))
       (or (> (writes-temps writes :v128) 0)
           (> (writes-temps writes :k64) 0)
+          (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (member kind '(:f32 :f64)))) 0)) writes)
           (some (lambda (w) (> (plan-count (cdr w) #'pool-leaf-p) 0)) writes)
           (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes))))
 
