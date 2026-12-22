@@ -57,3 +57,13 @@
 (setq *amdgpu-ref-nodes* '((152 #x7590)))
 (run-ref :amdgpu)
 (setq *amdgpu-ref-nodes* '((144 #x1435)))
+;; a node given (--amdgpu-device) is the only one tried, though renderD128 is the model's: one that does not open, for
+;; two errors, and one of another family are refused by name; the model's own is taken
+(dolist (env '(("/dev/dri/renderD200" . -2) ("/dev/dri/renderD129" . -13)))
+  (setq *amdgpu-ref-env* env)
+  (run-ref :amdgpu))
+(setq *amdgpu-ref-nodes* '((144 #x1435) (152 #x7590)) *amdgpu-ref-env* '("/dev/dri/renderD129" . 5))
+(run-ref :amdgpu)
+(setq *amdgpu-ref-env* '("/dev/dri/renderD128" . 4))
+(run-ref :amdgpu)
+(setq *amdgpu-ref-nodes* '((144 #x1435)) *amdgpu-ref-env* nil)

@@ -10,6 +10,8 @@
 ;;;; calls over an 8 KiB argument block:
 ;;;;
 ;;;;   (host-amdgpu-open path n)          open PATH (and N when N >= 0): fd or -errno
+;;;;   (host-amdgpu-env-given)            1 when --amdgpu-device names a node
+;;;;   (host-amdgpu-say-env)              write that name
 ;;;;   (host-amdgpu-open-env)             open --amdgpu-device's node, or -ENOENT
 ;;;;   (host-amdgpu-close fd)
 ;;;;   (host-amdgpu-ioctl fd request)     ioctl(FD, REQUEST, block): 0 or -errno
@@ -454,7 +456,10 @@
   (if (and (member *amdgpu-ref-mode* '(:amdgpu :sgpu)) (<= 128 n) (< (- n 128) (length *amdgpu-ref-nodes*)))
       (+ 4 (- n 128))
       -2))
-(defhost host-amdgpu-open-env () s32 -2)
+(defvar *amdgpu-ref-env* nil "(node . what its open gives, an fd or -errno): --amdgpu-device in the reference kernel, nil: not given")
+(defhost host-amdgpu-env-given () u32 (if *amdgpu-ref-env* 1 0))
+(defhost host-amdgpu-say-env () nil (host-write-string (car *amdgpu-ref-env*)) nil)
+(defhost host-amdgpu-open-env () s32 (if *amdgpu-ref-env* (cdr *amdgpu-ref-env*) -2))
 (define-host-setting "AMDGPU_DEVICE" "FILE"
   "the amdgpu render node opened (default: the first of /dev/dri/renderD128 to renderD191 whose driver is amdgpu)"
   :when :gpu-amdgpu)
@@ -683,20 +688,36 @@
 
 (defun amdgpu-open (g)
   "open --amdgpu-device's node if given, else the first of /dev/dri/renderD128..191 owned by amdgpu whose family is the
-   model's (:amdgpu-family; any amdgpu node when the model names none) -> 1 or 0, with why. Only that node is
-   kept open: a GPU of another family (on a desktop, often the one the compositor draws with) is closed at once"
+   model's (:amdgpu-family; any amdgpu node when the model names none) -> 1 or 0, with why. A node given is the only
+   one tried: when it does not open, or is not the model's, it is refused by name and no other is searched. Only the
+   node taken is kept open: a GPU of another family (on a desktop, often the one the compositor draws with) is closed
+   at once"
   (declare (type amdgpu g))
-  (let ((fd (host-amdgpu-open-env)) (found 0))
+  (let ((fd -1) (found 0))
     (declare (type (signed-byte 32) fd) (type u8 found))
-    (when (>= fd 0)
-      (if (= (amdgpu-node-is-model fd) 1)
-          (setf (amdgpu-fd g) fd found 1)
+    (when (= (host-amdgpu-env-given) 1)
+      (setq fd (host-amdgpu-open-env))
+      (when (and (>= fd 0) (= (amdgpu-node-is-model fd) 1))
+        (setf (amdgpu-fd g) fd)
+        (return-from amdgpu-open 1))
+      (host-write-string "amdgpu: --amdgpu-device ")
+      (host-amdgpu-say-env)
+      (if (< fd 0)
+          (progn
+            (host-write-string " does not open: ")
+            (host-amdgpu-say-errno (- fd))
+            (host-write-string " (errno ")
+            (host-write-dec (- fd))
+            (host-write-string ")"))
           (progn
             (host-amdgpu-close fd)
-            (host-write-string "amdgpu: --amdgpu-device is not an amdgpu node of the model's family ")
-            (host-write-udec +amdgpu-model-family+)
-            (host-newline)
-            (return-from amdgpu-open 0))))
+            (host-write-string " is not an amdgpu node")
+            (when (/= +amdgpu-model-family+ 0)
+              (host-write-string " of the model's family ")
+              (host-write-udec +amdgpu-model-family+))))
+      (host-write-string "; no other node is tried")
+      (host-newline)
+      (return-from amdgpu-open 0))
     (dotimes (i 64)
       (when (= found 0)
         (setq fd (host-amdgpu-open "/dev/dri/renderD" (+ 128 i)))

@@ -84,6 +84,18 @@ int32_t CTIL_N(host_amdgpu_errno)(void) { return last_errno; }
 
 void CTIL_N(host_amdgpu_say_errno)(int32_t e) { CTIL_N(host_write_string)(strerror(e)); }
 
+uint32_t CTIL_N(host_amdgpu_env_given)(void)
+{
+    const char *p = CTIL_N(setting)("AMDGPU_DEVICE");
+    return p && *p;
+}
+
+void CTIL_N(host_amdgpu_say_env)(void)
+{
+    const char *p = CTIL_N(setting)("AMDGPU_DEVICE");
+    CTIL_N(host_write_string)(p ? p : "");
+}
+
 /* Availability is a property of the target, headers and runtime. Keep the
  * wait ring with the render node, separate from the frame pump's live CQEs. */
 #if defined(__linux__) && defined(CTIL_WAIT_IO_URING)

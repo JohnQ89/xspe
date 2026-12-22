@@ -57,7 +57,11 @@ int main(void)
         failures++;
     }
 
-    /* 4. open_env unset -> -ENOENT */
+    /* 4. no node given: env_given says so, and open_env -> -ENOENT */
+    if (kit_host_amdgpu_env_given() != 0u) {
+        fprintf(stderr, "FAIL: env_given != 0 with no setting\n");
+        failures++;
+    }
     int32_t env_rc = kit_host_amdgpu_open_env();
     if (env_rc != -ENOENT || kit_host_amdgpu_errno() != ENOENT) {
         fprintf(stderr, "FAIL: open_env expected -ENOENT (%d), got %d (errno=%d)\n",

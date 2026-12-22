@@ -15,7 +15,10 @@
 
 /* open PATH (followed by N in decimal when N >= 0) read-write, close-on-exec: an fd, or -errno */
 int32_t CTIL_N(host_amdgpu_open)(const char *path, int32_t n);
-/* open the device named by CTIL_ENV("AMDGPU_DEVICE"), or -ENOENT when unset */
+/* 1 when the setting AMDGPU_DEVICE names a node; say_env writes that name */
+uint32_t CTIL_N(host_amdgpu_env_given)(void);
+void CTIL_N(host_amdgpu_say_env)(void);
+/* open the node the setting AMDGPU_DEVICE names: an fd or -errno; -ENOENT when unset too (env_given tells them apart) */
 int32_t CTIL_N(host_amdgpu_open_env)(void);
 void CTIL_N(host_amdgpu_close)(int32_t fd);
 /* eventfd, -2 for sync_file only, or -1 to keep DRM_IOCTL_SYNCOBJ_WAIT */
