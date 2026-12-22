@@ -74,7 +74,7 @@
     #:+sched-lc-strengthen+ #:+sched-lc-step+ #:+sched-lc-unit-cb+
     #:+sched-lc-wait-own+ #:+sched-lc-wait-sync+ #:+sched-lc-wait-multi+
     #:+sched-lc-ext+ #:+sched-lc-count+
-    #:*sched-lock-prof* #:*sched-lock-calls* #:*sched-lock-hold-ns*
-    #:*sched-lock-max-ns* #:*sched-lock-wait-ns*
+    #:*sched-lock-prof* #:*sched-lock-calls* #:*sched-lock-hold-us*
+    #:*sched-lock-max-us* #:*sched-lock-wait-us*
     #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
     #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait))
