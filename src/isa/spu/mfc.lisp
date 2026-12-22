@@ -97,6 +97,16 @@
   (declare (type spu cpu) (type (unsigned-byte 32) lsa ea size) (ignorable cpu get lsa ea size))
   6)
 
+(defmacro mfc-arr-u32 (arr off)
+  "Read 4 big-endian bytes at 4-aligned OFF in byte array ARR."
+  (let ((a (gensym "A")) (o (gensym "O")))
+    `(let ((,a ,arr) (,o ,off))
+       (declare (type (unsigned-byte 32) ,o))
+       (logior (ash (aref ,a ,o) 24)
+               (ash (aref ,a (+ ,o 1)) 16)
+               (ash (aref ,a (+ ,o 2)) 8)
+               (aref ,a (+ ,o 3))))))
+
 (defun mfc-transfer (cpu get lsa ea size)
   "copy SIZE bytes between LS address LSA and main memory at EA, or another SPU -> why it is refused, 0 when done"
   (declare (type spu cpu) (type (unsigned-byte 32) lsa ea size))
@@ -146,11 +156,11 @@
    size rounded up to 16) with the low four bits of its EA. After an
    element with the flag that is not the last, the list stalls: entry Q
    becomes the rest of it"
-  (let ((base (logand lsa +spu-qmask+)) (count (floor size 8)))
+  (let ((base (logand lsa +spu-qmask+)) (count (floor size 8)) (ls (spu-ls cpu)))
     (dotimes (n count)
       (let* ((at (logand (+ list (* 8 n)) +spu-lslr+))
-             (w0 (ls-read 32 at))
-             (ea (ls-read 32 (+ at 4)))
+             (w0 (mfc-arr-u32 ls at))
+             (ea (mfc-arr-u32 ls (+ at 4)))
              (esize (bit-field w0 0 15))
              (elsa (logior base (logand ea 15))))
         (unless (mfc-size-ok elsa ea esize)
@@ -177,19 +187,23 @@
 
 (defun mfc-line-same (cpu ea)
   "the 128-byte line at EA still holds the reservation snapshot"
-  (dotimes (i 128 t)
-    (unless (= (aref (spu-llr-data cpu) i) (mem-read 8 (+ ea i)))
-      (return nil))))
+  (declare (type spu cpu) (type (unsigned-byte 32) ea))
+  (let ((llr (spu-llr-data cpu)))
+    (dotimes (i 128 t)
+      (unless (= (aref llr i) (mem-read 8 (+ ea i)))
+        (return nil)))))
 
 (defun mfc-put-own (cpu lsa line)
   "a putllc's copy: each byte of the line the SPU changed since its getllar (it differs from the snapshot) goes
    to LINE. A byte the SPU left as it read it is not stored: the compare found it in memory, and a plain store
    another thread makes there before the copy ends is not undone"
   (declare (type spu cpu) (type (unsigned-byte 32) lsa line))
-  (dotimes (i 128)
-    (let ((b (ls-byte (+ lsa i))))
-      (unless (= b (aref (spu-llr-data cpu) i))
-        (mem-write 8 (+ line i) b))))
+  (let ((ls (spu-ls cpu)) (llr (spu-llr-data cpu)))
+    (dotimes (i 128)
+      (let ((b (aref ls (+ lsa i))))
+        (declare (type (unsigned-byte 8) b))
+        (unless (= b (aref llr i))
+          (mem-write 8 (+ line i) b)))))
   nil)
 
 ;; (in-line-lock line body...): BODY, in the build with the spu-cas switch
@@ -231,12 +245,13 @@
             (or (= cmd +mfc-getllar+) (= cmd +mfc-putllc+) (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+)))
        (mfc-fail cpu cmd lsa ea 128 6))
       ((= cmd +mfc-getllar+)
-       (let ((line (logand ea (lognot 127))) (to (logand lsa #x3FF80)))
+       (let ((line (logand ea (lognot 127))) (to (logand lsa #x3FF80))
+             (ls (spu-ls cpu)) (llr (spu-llr-data cpu)))
          (in-line-lock line
-           (dotimes (i 128)
-             (let ((b (mem-read 8 (+ line i))))
-               (setf (aref (spu-llr-data cpu) i) b
-                     (ls-byte (+ to i)) b)))
+           ;; Separate the 128-byte memory read so ctil lowers it to mem_copy_from,
+           ;; then copy llr to ls so both hold the same snapshot under concurrent stores.
+           (dotimes (i 128) (setf (aref llr i) (mem-read 8 (+ line i))))
+           (dotimes (i 128) (setf (aref ls (+ to i)) (aref llr i)))
            (mfc-reserve cpu line)
            (mfc-line-note cpu line 128 0))
          (spu-mem-wrote cpu to 128)
