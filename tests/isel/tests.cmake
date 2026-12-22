@@ -1169,9 +1169,10 @@ xspe_ctil_opts(TESTS isel_a64tiles OPTS --workers ${XSPE_CTIL_WORKERS})
 # the PS3's pairs onto A64, the auto pairs "ppca64" and "spua64": their plans searched in parts ahead of isel_ppca64,
 # isel_spua64 and rec_spua64 by the fixtures rec_spua64_*_search (tests/rec/tests.cmake, tests/rec/spua64plans.lisp),
 # whose files these are, so that a test reading them first finds the parts' plans in the search cache
-set(isel_a64_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
+set(isel_a64_pair_lisp ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64}
     ${PROJECT_SOURCE_DIR}/tests/rec/spua64plans.lisp)
+set(isel_a64_search_lisp ${XSPE_CORE} ${isel_a64_pair_lisp})
 # SPU -> A64, the auto pair "spua64", through the generic front (front.lisp, a64vec.lisp), its plans searched in
 # parts by the fixture rec_spua64_spu_search (tests/rec/tests.cmake), search-pair loading that pair's parts alone:
 # 128-bit registers in derived NEON tiles, local store as a declared space, every covering
@@ -1184,6 +1185,11 @@ xspe_ctil_opts(TESTS isel_spua64 OPTS --workers ${XSPE_CTIL_WORKERS} --set searc
 xspe_eval_test(isel_ppca64 ${isel_a64_search_lisp} ${CMAKE_CURRENT_LIST_DIR}/ppca64.lisp)
 set_tests_properties(isel_ppca64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_ppca64 OPTS --workers ${XSPE_CTIL_WORKERS} --set search-pair=ppca64)
+# the PPU's floats onto A64 in an hle build, the kit's (isel_ppca64 has no build model: the FPSCR's flags are kept)
+xspe_eval_test(isel_ppca64_floats ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp
+    ${isel_a64_pair_lisp} ${CMAKE_CURRENT_LIST_DIR}/ppca64fp.lisp)
+set_tests_properties(isel_ppca64_floats PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_ppca64_floats OPTS --workers ${XSPE_CTIL_WORKERS} --set search-pair=ppca64)
 # the recompiler's glue as goals in the core vocabulary (src/isel/glue.lisp), covered on each host's own tiles
 # and proved: x86-64 (the tiles the build made once, its plans beside emitx86.lisp's forms), A64, RV64, PPC64
 # and the CDC 6600; IA-32 alone (its forms and x86-64's are not loaded together)

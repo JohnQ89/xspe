@@ -928,11 +928,9 @@
                          (wrap 64 (truncate (sext 64 ,a) (sext 64 ,b)))))))))))
 
   (defun a64-alternatives (expr kind)
-    "Sound scalar A64 identities (plus VOCABULARY-ALTERNATIVES and scalar exact-FP bridges) mapping
-     guest expressions onto derived A64 scalar tiles."
-    (let ((out (append (vocabulary-alternatives expr kind)
-                       (when (fboundp 'a64-scalar-fp-alternatives)
-                         (a64-scalar-fp-alternatives expr kind)))))
+    "Sound scalar A64 identities (plus VOCABULARY-ALTERNATIVES) mapping guest expressions onto derived A64
+     scalar tiles."
+    (let ((out (vocabulary-alternatives expr kind)))
       (when (consp expr)
         (case (car expr)
           (dpb

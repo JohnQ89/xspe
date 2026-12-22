@@ -1134,6 +1134,16 @@ fsubs, fmuls, fdivs and fsqrts are so native on x86-64-v3; the fused
 singles keep the interpreter there, since a fused multiply-add has no
 residual from one more operation.
 
+On A64 the same rule gives fadds, fsubs, fmuls and fdivs (fsqrts and the
+fused singles have no plan there). Its operations choose among NaN operands
+in an order of their own, a signalling one first, which is not the
+PowerPC's, so `host-exact-fp-table` keeps such a tile as `:nan-order :own`
+(`host-own-nan-entry`: a body of two choices, the NaN operands' and an
+invalid operation's constant, then the operation), and `fp-nan-rule-value`
+tests each operand but the last for a NaN itself and leaves the host's value
+where the last alone may be one. The doubles take this path too: the host
+needs no list of its own.
+
 The lanes take the same rule (`x86-exact-lane-body`): a lane-map float
 form's `:v128` tile has each lane's exact value as its body, which the
 prover and verify read (whole registers still refuse a `:finite` tile), and

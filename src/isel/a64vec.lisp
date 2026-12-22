@@ -836,28 +836,6 @@
       (let ((e (gethash (list op fmt mode) ht)))
         (when e (sublis (mapcar #'cons (getf e :params) args) (getf e :body))))))
 
-  (defun a64-scalar-fp-alternatives (expr kind)
-    "Bridge guest binary64 exact-NaN FP expressions (first-NaN-quieted + #x7FF8000000000000 on invalid)
-     to derived A64 (:xmm OP) exact scalar FP tiles."
-    (when (and (eq kind :i64) (consp expr))
-      (let ((parts (fp-guest-nan-form expr)))
-        (when parts
-          (destructuring-bind (test nan q tail) parts
-            (let ((ops (fp-guest-operands tail)))
-              (when (and ops (eql (fexact-constant q) #x7FF8000000000000) (fp-guest-nan-arm-p test nan ops nil))
-                (let ((x (a64-exact-fp-inst (a64-scalar-gpr-fp-tiles) (car tail) :f64 (third tail) (cdddr tail))))
-                  (when x
-                    (let ((val (case (car tail)
-                                 (fsqrt x)
-                                 ((fadd fsub fmul fdiv)
-                                  `(if ,(fp-nan-bits-p (first ops)) (logior ,(first ops) ,(ash 1 51)) ,x))
-                                 (ffma
-                                  `(if ,(fp-nan-bits-p (first ops)) (logior ,(first ops) ,(ash 1 51))
-                                       (if ,(fp-nan-bits-p (second ops)) (logior ,(second ops) ,(ash 1 51)) ,x))))))
-                      (when val
-                        (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail))
-                                  (simp val) val)))))))))))))
-
   ;; ---- deriving 128-bit NEON (:v128) tiles directly from src/isa/a64 DEFINSNs ----------------------------
 
   (defparameter *a64-neon-fields*

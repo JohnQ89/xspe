@@ -1340,7 +1340,24 @@
                                           (t nil))))
                         (when order
                           (cons (list 'ffma :f64 (third prim))
-                                (list :ind ind :params args :nan-order order :body b)))))))))))))))
+                                (list :ind ind :params args :nan-order order :body b))))))))))
+            (t (host-own-nan-entry b params)))))))
+
+  (defun host-own-nan-entry (b params)
+    "HOST-EXACT-FP-ENTRY's (key . info) of a tile body B whose choice among NaN operands is the host's own
+     (A64's FPProcessNaNs: the first signalling one), read no further: two choices, the NaN operands' and the
+     constant of an invalid operation, then a binary64 operation on PARAMS (a third choice is another
+     operation: FMULX's 2.0). NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's
+     own test (FP-NAN-RULE-VALUE)"
+    (let ((cur b) (ind nil) (n 0))
+      (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
+            do (setq ind (third cur) cur (fourth cur) n (1+ n)))
+      (when (and (= n 2) (integerp ind) (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
+                 (eq (second cur) :f64) (keywordp (third cur)))
+        (let ((args (cdddr cur)))
+          (when (and (= (length args) (length params) (case (car cur) (ffma 3) (fsqrt 1) (t 2)))
+                     (subsetp params args))
+            (cons (subseq cur 0 3) (list :ind ind :params args :nan-order :own :body b)))))))
 
   (defun host-exact-fp-table ()
     "hash table mapping (op fmt mode) or (fcvt to from mode) -> tile entry for *TILE-SOURCE*"
@@ -1367,7 +1384,7 @@
           (let* ((near (gethash (list (car form) :f64 :rne) (host-exact-fp-table)))
                  (d (and near (member mode '(:rtz :rup :rdn))
                          (host-directed-inst (list* (car form) :f64 mode (cdddr form))))))
-            (when d (values d (getf near :ind) :same))))))
+            (when d (values d (getf near :ind) (getf near :nan-order)))))))
 
   (defun host-exact-fcvt-inst (to from mode x)
     "instantiate the host's exact fcvt tile body for TO FROM MODE on X, or nil when absent"
@@ -1430,16 +1447,20 @@
   (defun fp-nan-rule-value (op ops x ind nan-order q mask)
     "the guest's value of OP on OPS (first NaN quieted, invalid giving Q) from a host's exact value X
      whose invalid result is IND (and NaN order NAN-ORDER for ffma), cut to MASK's bits when MASK is set"
-    (flet ((is-nan (v) (if mask (fp-nan-bits-p v) `(= ,v ,ind))))
-      (if (and (eq op 'ffma) (eq nan-order :abc))
-          (destructuring-bind (a b c) ops
-            `(if ,(fp-nan-bits-p a) ,x
-                 (if ,(fp-nan-bits-p b)
-                     ,(if mask `(logand (logior ,b ,(ash 1 51)) ,mask) `(logior ,b ,(ash 1 51)))
-                     (if (= ,x ,ind) (if ,(is-nan c) ,x ,q) ,x))))
-          `(if (= ,x ,ind)
-               ,(reduce (lambda (v rest) `(if ,(is-nan v) ,x ,rest)) ops :from-end t :initial-value q)
-               ,x))))
+    (flet ((is-nan (v) (if mask (fp-nan-bits-p v) `(= ,v ,ind)))
+           (quieted (v) (if mask `(logand (logior ,v ,(ash 1 51)) ,mask) `(logior ,v ,(ash 1 51)))))
+      (cond
+        ((and (eq op 'ffma) (eq nan-order :abc))
+         (destructuring-bind (a b c) ops
+           `(if ,(fp-nan-bits-p a) ,x
+                (if ,(fp-nan-bits-p b) ,(quieted b) (if (= ,x ,ind) (if ,(is-nan c) ,x ,q) ,x)))))
+        ;; the host's own choice: each NaN operand but the last read here, X the last's where it alone is one
+        ((eq nan-order :own)
+         (reduce (lambda (v rest) `(if ,(fp-nan-bits-p v) ,(quieted v) ,rest)) (butlast ops) :from-end t
+                 :initial-value (if (eql ind q) x `(if (= ,x ,ind) (if ,(is-nan (car (last ops))) ,x ,q) ,x))))
+        (t `(if (= ,x ,ind)
+                ,(reduce (lambda (v rest) `(if ,(is-nan v) ,x ,rest)) ops :from-end t :initial-value q)
+                ,x)))))
 
   (defun fp-nan-rule-alternatives (expr)
     "a guest's binary64 sum, difference, product, quotient, root or fused multiply-add with a NaN

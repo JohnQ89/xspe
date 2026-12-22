@@ -1,0 +1,21 @@
+fadd: proved
+fsub: proved
+fmul: proved
+fdiv: proved
+fsqrt: proved
+fmadd: proved
+fmsub: proved
+fnmadd: proved
+fnmsub: proved
+frsp: proved
+fadds: proved
+fsubs: proved
+fmuls: proved
+fdivs: proved
+fsqrts: none, no covering: the host's tiles cover none of its cases
+fmadds: none, no covering: the host's tiles cover none of its cases
+fmsubs: none, no covering: the host's tiles cover none of its cases
+fnmadds: none, no covering: the host's tiles cover none of its cases
+fnmsubs: none, no covering: the host's tiles cover none of its cases
+the PPU's scalar floats: 14 of 19 with a proved A64 plan
+[exit 0]
