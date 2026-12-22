@@ -1122,7 +1122,8 @@
 (defun dioph-xor-cancel (expr)
   "exact bitvector LOGXOR cancellation over arbitrary-width integers: flattens nested LOGXOR,
    XOR-folds integer constants, cancels duplicate equal operands pairwise (a ^ a = 0), and drops 0.
-   Returns rewritten IR only when strictly smaller than EXPR, else NIL."
+   Returns rewritten IR only when an operand went away, else NIL: a nest where nothing cancels stays as it
+   is, for a host's forms take two operands and the cover does not split a longer LOGXOR."
   (when (and (consp expr) (eq (car expr) 'logxor) (consp (cdr expr)) (consp (cddr expr)))
     (let ((a (cadr expr)) (b (caddr expr)))
       (when (and (null (cdddr expr))
@@ -1140,12 +1141,14 @@
     (let ((old-sz (dioph-expr-size expr 32)))
       (when old-sz
         (let ((const 0)
-              (terms nil))
+              (terms nil)
+              (operands 0))
           (labels ((collect (x)
-                     (cond ((integerp x) (setq const (logxor const x)))
+                     (cond ((integerp x) (incf operands) (setq const (logxor const x)))
                            ((and (consp x) (eq (car x) 'logxor))
                             (dolist (a (cdr x)) (collect a)))
                            (t
+                            (incf operands)
                             (let ((hit (member x terms :test #'equal)))
                               (if hit
                                   (setq terms (remove x terms :test #'equal :count 1))
@@ -1157,7 +1160,7 @@
                            ((null (cdr terms)) (car terms))
                            (t (cons 'logxor terms)))))
             (let ((new-sz (dioph-expr-size res old-sz)))
-              (when (and new-sz (< new-sz old-sz) (not (equal res expr)))
+              (when (and new-sz (< new-sz old-sz) (< (length terms) operands))
                 res))))))))
 
 (defun dioph-add-cancel (expr)

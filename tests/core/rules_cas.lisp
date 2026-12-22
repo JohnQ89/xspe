@@ -48,6 +48,9 @@
            (equal (identity-rewrite '(logxor (logxor x 5) 3)) '(logxor x 6)))
     (check "hook-xor-even-const-safe"
            (null (identity-rewrite '(logxor x 4))))
+    ;; a nest where nothing cancels stays: a host's form takes two operands
+    (check "hook-xor-nest-kept"
+           (null (identity-rewrite '(logxor (logxor a b) 1))))
 
     ;; Exact integer additive inverse cancellation
     (check "hook-add-neg-self"
