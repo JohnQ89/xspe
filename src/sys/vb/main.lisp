@@ -38,7 +38,7 @@
   (apply-options)
   (vb-reset)
   (let ((r (rom-load *opt-image*)))
-    (declare (type u32 r))
+    (declare (type s32 r))
     (when (= r 0) (vb-boot))
     r))
 
