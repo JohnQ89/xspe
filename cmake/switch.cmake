@@ -1484,6 +1484,52 @@ if(XSPE_PLATFORM STREQUAL "android" AND XSPE_WAIT_HOST STREQUAL "auto")
         "(XSPE_WAIT_HOST=io_uring builds it, and its run says a refusal)")
 endif()
 
+# The kernel multi-object syncpoint host (docs/hostisa.md, "Syncpoint hosts (XSPE_SYNC_HOST)"):
+# chosen at build time alongside futex/condvar, which always keeps single-object waits; the cost
+# model (core:concplan) decides where multi-object waits use it.
+set(xspe_sync_ntsync_why "")
+if(NOT XSPE_THREADS_HOST)
+    set(xspe_sync_ntsync_why "host threads (XSPE_THREADS_HOST=ON)")
+elseif(CMAKE_C_COMPILER_LOADED AND XSPE_PLATFORM STREQUAL "unix" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(CheckIncludeFile)
+    check_include_file("linux/ntsync.h" XSPE_HAVE_LINUX_NTSYNC_H)
+    if(NOT XSPE_HAVE_LINUX_NTSYNC_H)
+        set(xspe_sync_ntsync_why "<linux/ntsync.h> (Linux 6.14's headers)")
+    endif()
+elseif(CMAKE_C_COMPILER_LOADED AND XSPE_PLATFORM STREQUAL "unix" AND CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    include(CheckIncludeFile)
+    check_include_file("dev/ntsync/ntsync.h" XSPE_HAVE_FREEBSD_NTSYNC_H)
+    if(NOT XSPE_HAVE_FREEBSD_NTSYNC_H)
+        set(xspe_sync_ntsync_why "<dev/ntsync/ntsync.h> (FreeBSD ntsync.ko headers)")
+    endif()
+else()
+    set(xspe_sync_ntsync_why "Linux or FreeBSD host threads")
+endif()
+if(NOT xspe_sync_ntsync_why STREQUAL "")
+    set(XSPE_HOST_AVAIL_XSPE_SYNC_HOST_ntsync OFF)
+    set(XSPE_HOST_WHY_XSPE_SYNC_HOST_ntsync "${xspe_sync_ntsync_why}")
+endif()
+if(XSPE_THREADS_HOST AND xspe_host_native AND XSPE_PLATFORM STREQUAL "unix"
+        AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND EXISTS "/dev/ntsync"
+        AND xspe_sync_ntsync_why STREQUAL "")
+    set(xspe_sync_auto =ntsync,futex)
+else()
+    set(xspe_sync_auto =futex)
+endif()
+xspe_host_option(XSPE_SYNC_HOST auto
+    "the kernel multi-object syncpoint wait alongside futex (the default: auto, the platform's best)"
+    ROWS
+    "ntsync|unix:Linux,unix:FreeBSD|/dev/ntsync atomic multi-object wait-any and wait-all alongside futex"
+    "futex|unix,android,win32,dos|futex and condvar alone (no kernel multi-object syncpoint)"
+    "auto|${xspe_sync_auto}|the platform's best that builds")
+if(XSPE_SYNC_HOST_IS STREQUAL "ntsync" AND XSPE_THREADS_HOST)
+    set(XSPE_SYNC_NTSYNC ON)
+else()
+    set(XSPE_SYNC_NTSYNC OFF)
+endif()
+xspe_switch(sync-ntsync VAR XSPE_SYNC_NTSYNC
+    DOC "kernel multi-object syncpoint wait via /dev/ntsync alongside futex (XSPE_SYNC_HOST=ntsync)")
+
 # ---- <build>/gen/build.lisp ----
 
 # the host map: how a guest address becomes an offset in the flat 4 GiB (src/core/mem.lisp, HOST-EA):

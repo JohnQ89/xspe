@@ -171,9 +171,10 @@
                  (host-newline))))))
 
 ;; The build's concurrency & syncpoint profile (src/hostisa/conc.lisp -> core:concplan): emits HOSTISA_CONC_*
-;; constants derived from the active platform, wait-mux, host-CPU fiber switch price, and CPU cluster topology.
-(let ((plat (kit-isa "XSPE_PLATFORM")) (wait (kit-isa "XSPE_WAIT_HOST")))
+;; constants derived from the active platform, wait-mux, optional ntsync syncpoint host, host-CPU fiber switch
+;; price, and CPU cluster topology.
+(let ((plat (kit-isa "XSPE_PLATFORM")) (wait (kit-isa "XSPE_WAIT_HOST")) (sync (kit-isa "XSPE_SYNC_HOST")))
   (when plat
-    (hostisa-emit-conc-kit plat wait *kit-host-cpu*)))
+    (hostisa-emit-conc-kit plat wait *kit-host-cpu* sync)))
 
 (host-write-string "#endif") (host-newline)

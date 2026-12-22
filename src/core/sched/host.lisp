@@ -171,7 +171,7 @@
   "a host thread back from its code holds the lock again (a safe point): one fewer runs unlocked, and
    a thread that waits to run alone hears of it"
   (setq *sched-unlocked* (- *sched-unlocked* 1))
-  (when (= *sched-world-stop* 1) (sched-signal-slot *sched-world-who*))
+  (when (= *sched-world-stop* 1) (host-sched-signal *sched-world-who*))
   nil)
 
 (defun sched-stop-world ()
@@ -196,7 +196,7 @@
   (when (sched-host-mode-p)
     (host-sched-lock)
     (setq *sched-world-stop* 0 *sched-unlocked* (+ *sched-unlocked* 1))
-    (sched-broadcast-all)
+    (host-sched-broadcast)
     (host-sched-unlock))
   nil)
 
@@ -376,32 +376,32 @@
     (when (and (= (aref *thr-state* slot) thread-waiting)
                (= *sched-stop* sched-stop-running)
                (= *sched-world-stop* 0))
-      (if (= (sched-conc-use-ntsync-p (aref *thr-wait* slot)) 1)
-          (let ((h (aref *thr-nt-ev* slot)))
-            (declare (type (signed-byte 32) h))
-            (when (< h 0)
-              (setq h (host-ntsync-event-create 0 0))
-              (when (>= h 0)
-                (setf (aref *thr-nt-ev* slot) h)))
-            (if (>= h 0)
-                (progn
-                  (setq *sched-conc-ntsync-sleeps* (+ *sched-conc-ntsync-sleeps* 1))
-                  (setf (aref *thr-nt-wait* slot) 1)
-                  (host-sched-unlock)
-                  (host-ntsync-wait 0 h -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
-                  (host-sched-lock)
-                  (setq *thr-current* slot)
-                  (setf (aref *thr-nt-wait* slot) 0)
-                  nil)
-                (progn
-                  (setq *sched-conc-futex-sleeps* (+ *sched-conc-futex-sleeps* 1))
-                  (host-sched-wait slot 0)
-                  nil)))
-          (progn
-            (setq *sched-conc-futex-sleeps* (+ *sched-conc-futex-sleeps* 1))
-            (host-sched-wait slot 0)
-            nil))))
+      (setq *sched-conc-futex-sleeps* (+ *sched-conc-futex-sleeps* 1))
+      (host-sched-wait slot 0)))
   nil)
+
+(defun sched-host-wait-multi (slot wait-all h0 h1 h2 h3 count timeout-ns)
+  "Host mode (machine lock held): release the machine lock, perform an atomic multi-object
+   /dev/ntsync WAIT_ANY (WAIT-ALL 0) or WAIT_ALL (WAIT-ALL 1) over COUNT handles (2..4),
+   re-acquire the machine lock, and restore *THR-CURRENT* -> ready index (>= 0), -1 on timeout,
+   or -2 when built without :sync-ntsync or with COUNT < 2."
+  (declare (type (unsigned-byte 32) slot count)
+           (type (unsigned-byte 8) wait-all)
+           (type (signed-byte 32) h0 h1 h2 h3)
+           (type (unsigned-byte 64) timeout-ns)
+           (ignorable slot wait-all h0 h1 h2 h3 count timeout-ns))
+  (if (build-has :sync-ntsync)
+      (if (< count 2)
+          -2
+          (progn
+            (setq *sched-conc-ntsync-sleeps* (+ *sched-conc-ntsync-sleeps* 1))
+            (host-sched-unlock)
+            (let ((r (host-ntsync-wait wait-all h0 h1 h2 h3 count timeout-ns)))
+              (declare (type (signed-byte 32) r))
+              (host-sched-lock)
+              (setq *thr-current* slot)
+              r)))
+      -2))
 
 (defun sched-host-core-mask (slot lim)
   "Effective virtual-core mask of SLOT clamped to LIM cores (falls back to current core bit when mask is 0)."
@@ -494,7 +494,7 @@
                     ((= first-defer thread-max) (setq first-defer d)))))))
       (when (< chosen 0)
         (when (< first-defer thread-max)
-          (sched-signal-slot first-defer))
+          (host-sched-signal first-defer))
         (return-from sched-host-core-take -1))
       (setf (aref *thr-core* slot) chosen)
       (setq *sched-core-busy* (logior *sched-core-busy* (ash 1 chosen)))
@@ -513,7 +513,7 @@
       (let ((best (sched-host-core-waiter slot core lim)))
         (declare (type (unsigned-byte 32) best))
         (when (< best thread-max)
-          (sched-signal-slot best)))))
+          (host-sched-signal best)))))
   nil)
 
 (defun sched-host-need-yield-p ()
@@ -657,6 +657,9 @@
 ;; the C entry of a host thread: the resolute's host-sched-start runs it
 (define-entry sched-thread-entry "sched_thread" (slot)
   (declare (type (unsigned-byte 32) slot))
+  (when (= *sched-probe-active* 1)
+    (sched-conc-probe-worker)
+    (return-from sched-thread-entry nil))
   (if (> slot thread-max)
       (sched-host-unit (- slot thread-max 1))
       (sched-host-thread slot))
@@ -685,7 +688,7 @@
   (host-sched-lock)
   (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 1)
-  (sched-broadcast-all)                  ; the threads a previous stop put to sleep go on
+  (host-sched-broadcast)                  ; the threads a previous stop put to sleep go on
   (loop
     (when (os-exit-p)
       (sched-kill-all)

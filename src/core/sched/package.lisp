@@ -17,7 +17,7 @@
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
-    #:*thr-wait-buckets* #:*thr-nt-ev* #:*thr-nt-wait*
+    #:*thr-wait-buckets*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
@@ -34,7 +34,6 @@
     #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
     #:sched-ready-bit-set #:sched-ready-bit-clear #:sched-ready-bits-sync
     #:sched-mark-bit-set #:sched-mark-bit-clear #:sched-mark-set
-    #:sched-signal-slot #:sched-broadcast-all
     #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
     #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
     ;; the run (run.lisp, host.lisp)
@@ -47,6 +46,7 @@
     #:sched-resume-world #:*thr-held-core* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn
     #:*sched-spawn-pending* #:sched-spawn-arm #:sched-host-start-needed-p #:sched-ready-p
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
+    #:sched-host-wait-multi
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
@@ -64,6 +64,7 @@
     #:sched-conc-tier-add #:sched-conc-topology
     #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-thread
-    #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget #:sched-conc-use-ntsync-p
+    #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
+    #:sched-conc-use-ntsync-multi-p #:sched-conc-probe-wakes #:sched-conc-probe-worker
     #:sched-conc-lock-slot #:sched-conc-lock-mode
     #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn))

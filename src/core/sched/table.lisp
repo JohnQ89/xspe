@@ -75,8 +75,7 @@
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
          (type (simple-array (unsigned-byte 64) (256)) *thr-wait-buckets*)
-         (type (simple-array (signed-byte 32) (256)) *thr-held-core* *thr-nt-ev*)
-         (type (simple-array (unsigned-byte 8) (256)) *thr-nt-wait*))
+         (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
@@ -96,10 +95,6 @@
   "64-bucket x 4-word conservative bitmask index of waiting threads keyed by (sched-wait-bucket kind obj).")
 (defparameter *thr-held-core* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
   "Virtual guest core currently held by each slot in host mode (-1 when none).")
-(defparameter *thr-nt-ev* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
-  "Lazy per-slot auto-reset /dev/ntsync event handle (-1 when none), protected by host-sched-lock.")
-(defparameter *thr-nt-wait* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1 while the slot's host thread is parked inside host-ntsync-wait (strictly read/written under host-sched-lock).")
 
 ;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
 ;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
@@ -214,7 +209,7 @@
 (defmacro define-machine-state (&key packages variables except)
   `(define-state :packages (,@packages :sched) :variables ,variables
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
-                          *thr-wait-start* *thr-nt-ev* *thr-nt-wait* *unit-host* *unit-running* *unit-parked*
+                          *thr-wait-start* *unit-host* *unit-running* *unit-parked*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
@@ -225,6 +220,8 @@
                           *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses*
                           *sched-conc-pinned* *sched-conc-kind-lw* *sched-conc-kind-mux*
                           *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*
+                          *sched-probe-active* *sched-probe-cmd* *sched-probe-turn* *sched-probe-ready*
+                          *sched-probe-done* *sched-probe-ev-w* *sched-probe-ev-m* *sched-probe-samples*
                           *ref-sched-usec*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
@@ -239,16 +236,11 @@
   (dotimes (i (length *thr-wait-buckets*))
     (setf (aref *thr-wait-buckets* i) 0))
   (dotimes (i thread-max)
-    (let ((h (aref *thr-nt-ev* i)))
-      (declare (type (signed-byte 32) h))
-      (when (>= h 0)
-        (host-ntsync-close h)))
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1
-          (aref *thr-nt-ev* i) -1 (aref *thr-nt-wait* i) 0
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
   (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 0))

@@ -101,6 +101,7 @@ set(XSPE_MEDIA_HOST "none")
 set(XSPE_NET_HOST "none")
 set(XSPE_FILE_HOST "pread")
 set(XSPE_WAIT_HOST "poll")
+set(XSPE_SYNC_HOST "futex")
 
 function(_cm_write_if_changed path content)
     if(EXISTS "${path}")

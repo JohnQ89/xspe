@@ -31,7 +31,11 @@
          (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
          (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
          (type (simple-array (unsigned-byte 32) (64)) *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*)
-         (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*))
+         (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
+         (type (unsigned-byte 8) *sched-probe-active* *sched-probe-cmd* *sched-probe-turn*
+               *sched-probe-ready* *sched-probe-done*)
+         (type (signed-byte 32) *sched-probe-ev-w* *sched-probe-ev-m*)
+         (type (simple-array (unsigned-byte 64) (16)) *sched-probe-samples*))
 
 (defparameter *sched-conc-table* (make-conc-rt-table))
 (defparameter *sched-conc-state* (make-conc-rt-state))
@@ -52,6 +56,14 @@
 (defparameter *sched-conc-slot-weak-probe* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sched-conc-cl-mask-lo* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sched-conc-cl-mask-hi* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-probe-active* 0)
+(defparameter *sched-probe-cmd* 0)
+(defparameter *sched-probe-turn* 0)
+(defparameter *sched-probe-ready* 0)
+(defparameter *sched-probe-done* 0)
+(defparameter *sched-probe-ev-w* -1)
+(defparameter *sched-probe-ev-m* -1)
+(defparameter *sched-probe-samples* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 
 ;;; ---- Build-time table population (macroexpanded at compile/lower time; zero runtime allocation) ---------
 
@@ -258,70 +270,212 @@
                              (lib:host-cputopo-field i 0) (lib:host-cputopo-field i 1)))))
   nil)
 
-(defun sched-conc-probe-ntsync ()
-  "Measure /dev/ntsync uncontended event-set + wait(0) round-trip latency on the running host (ns),
-   closing the probe handle cleanly -> measured ns (at least 100), or 0 if unavailable."
-  (let ((h (host-ntsync-event-create 0 0)))
-    (declare (type (signed-byte 32) h))
-    (when (< h 0)
-      (return-from sched-conc-probe-ntsync 0))
-    (dotimes (_ 8)
-      (host-ntsync-event-set h)
-      (host-ntsync-wait 0 h -1 -1 -1 1 0))
+(defun sched-conc-probe-sort (n)
+  "Insertion-sort the first N entries of *SCHED-PROBE-SAMPLES* ascending."
+  (declare (type (unsigned-byte 32) n))
+  (let ((i 1))
+    (declare (type (unsigned-byte 32) i))
+    (loop while (< i n) do
+      (let ((v (aref *sched-probe-samples* i))
+            (j i))
+        (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) j))
+        (loop while (and (> j 0) (> (aref *sched-probe-samples* (- j 1)) v)) do
+          (setf (aref *sched-probe-samples* j) (aref *sched-probe-samples* (- j 1)))
+          (setq j (- j 1)))
+        (setf (aref *sched-probe-samples* j) v))
+      (setq i (+ i 1))))
+  nil)
+
+(defun sched-conc-probe-worker ()
+  "Temporary calibration worker spawned by SCHED-CONC-PROBE-WAKES: echoes cross-thread wakes
+   on pthread_cond (cmd=1) and /dev/ntsync (cmd=2, when built with :sync-ntsync) until cmd=3."
+  (host-sched-lock)
+  (loop
+    (let ((cmd *sched-probe-cmd*))
+      (declare (type (unsigned-byte 8) cmd))
+      (cond
+        ((= cmd 1)
+         (when (/= *sched-probe-ready* 1)
+           (setq *sched-probe-ready* 1)
+           (host-sched-signal thread-max))
+         (loop while (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 0)) do
+           (host-sched-wait 0 0))
+         (when (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 1))
+           (setq *sched-probe-turn* 0)
+           (host-sched-signal thread-max)))
+        ((= cmd 2)
+         (if (build-has :sync-ntsync)
+             (progn
+               (when (/= *sched-probe-ready* 2)
+                 (setq *sched-probe-ready* 2)
+                 (host-sched-signal thread-max))
+               (let ((ev-w *sched-probe-ev-w*)
+                     (ev-m *sched-probe-ev-m*))
+                 (declare (type (signed-byte 32) ev-w ev-m))
+                 (loop while (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 0)) do
+                   (host-sched-unlock)
+                   (host-ntsync-wait 0 ev-w -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
+                   (host-sched-lock))
+                 (when (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 1))
+                   (setq *sched-probe-turn* 0)
+                   (host-ntsync-event-set ev-m))))
+             (progn
+               (setq *sched-probe-done* 1)
+               (host-sched-signal thread-max)
+               (return))))
+        (t
+         (setq *sched-probe-done* 1)
+         (host-sched-signal thread-max)
+         (return)))))
+  (host-sched-unlock)
+  nil)
+
+(defun sched-conc-probe-wakes ()
+  "Run one shared two-thread cross-thread real-wake probe for both pthread_cond and (when built
+   with :sync-ntsync and /dev/ntsync is present) /dev/ntsync under the identical lock/sleep/wake
+   protocol, folding median and tail (max of 16 batches) per-wake latency into *SCHED-CONC-TABLE*."
+  (let ((fx-entry 0) (fx-med 0) (fx-p99 0)
+        (nt-nosleep 0) (nt-med 0) (nt-p99 0)
+        (ev-w -1) (ev-m -1) (in-nt 0))
+    (declare (type (unsigned-byte 64) fx-entry fx-med fx-p99 nt-nosleep nt-med nt-p99)
+             (type (signed-byte 32) ev-w ev-m)
+             (type (unsigned-byte 8) in-nt))
+    ;; Uncontended lock/unlock entry cost (ns)
     (let ((t0 (host-sched-usec)))
       (declare (type (unsigned-byte 64) t0))
       (dotimes (_ 256)
-        (host-ntsync-event-set h)
-        (host-ntsync-wait 0 h -1 -1 -1 1 0))
+        (host-sched-lock)
+        (host-sched-unlock))
       (let* ((t1 (host-sched-usec))
-             (dt (if (> t1 t0) (- t1 t0) 1))
-             (ns (max 100 (floor (* dt 1000) 256))))
-        (declare (type (unsigned-byte 64) t1 dt ns))
-        (host-ntsync-close h)
-        ns))))
+             (dt (if (> t1 t0) (- t1 t0) 1)))
+        (declare (type (unsigned-byte 64) t1 dt))
+        (setq fx-entry (max 50 (floor (* dt 1000) 256)))))
+    ;; Spawn one temporary worker thread for both real-wake legs
+    (host-sched-lock)
+    (setq *sched-probe-active* 1 *sched-probe-cmd* 1 *sched-probe-turn* 0
+          *sched-probe-ready* 0 *sched-probe-done* 0
+          *sched-probe-ev-w* -1 *sched-probe-ev-m* -1)
+    (if (< (host-sched-start 0) 0)
+        (progn
+          (setq *sched-probe-active* 0 *sched-probe-cmd* 0)
+          (host-sched-unlock)
+          (return-from sched-conc-probe-wakes nil))
+        (progn
+          (loop while (/= *sched-probe-ready* 1) do
+            (host-sched-wait thread-max 0))
+          ;; Leg 1: pthread_cond two-thread real sleeping wake (4 warmup + 16 batches x 8 round-trips = 16 wakes/batch)
+          (dotimes (_ 4)
+            (setq *sched-probe-turn* 1)
+            (host-sched-signal 0)
+            (loop while (= *sched-probe-turn* 1) do
+              (host-sched-wait thread-max 0)))
+          (dotimes (b 16)
+            (let ((t0 (host-sched-usec)))
+              (declare (type (unsigned-byte 64) t0))
+              (dotimes (_ 8)
+                (setq *sched-probe-turn* 1)
+                (host-sched-signal 0)
+                (loop while (= *sched-probe-turn* 1) do
+                  (host-sched-wait thread-max 0)))
+              (let* ((t1 (host-sched-usec))
+                     (dt (if (> t1 t0) (- t1 t0) 1)))
+                (declare (type (unsigned-byte 64) t1 dt))
+                (setf (aref *sched-probe-samples* b) (max 100 (floor (* dt 1000) 16))))))
+          (sched-conc-probe-sort 16)
+          (setq fx-med (aref *sched-probe-samples* 8)
+                fx-p99 (aref *sched-probe-samples* 15))
+          ;; Leg 2: /dev/ntsync two-thread real sleeping wake on the exact same two threads
+          (when (and (build-has :sync-ntsync) (/= (host-ntsync-avail) 0))
+            (setq ev-w (host-ntsync-event-create 0 0)
+                  ev-m (host-ntsync-event-create 0 0))
+            (when (and (>= ev-w 0) (>= ev-m 0))
+              ;; Uncontended event-set + wait(0) entry cost
+              (dotimes (_ 8)
+                (host-ntsync-event-set ev-m)
+                (host-ntsync-wait 0 ev-m -1 -1 -1 1 0))
+              (let ((t0 (host-sched-usec)))
+                (declare (type (unsigned-byte 64) t0))
+                (dotimes (_ 256)
+                  (host-ntsync-event-set ev-m)
+                  (host-ntsync-wait 0 ev-m -1 -1 -1 1 0))
+                (let* ((t1 (host-sched-usec))
+                       (dt (if (> t1 t0) (- t1 t0) 1)))
+                  (declare (type (unsigned-byte 64) t1 dt))
+                  (setq nt-nosleep (max 100 (floor (* dt 1000) 256)))))
+              ;; Switch worker cleanly to cmd=2 (ntsync leg)
+              (setq *sched-probe-ev-w* ev-w *sched-probe-ev-m* ev-m
+                    *sched-probe-cmd* 2 *sched-probe-turn* 0 in-nt 1)
+              (host-sched-signal 0)
+              (loop while (/= *sched-probe-ready* 2) do
+                (host-sched-wait thread-max 0))
+              (dotimes (_ 4)
+                (setq *sched-probe-turn* 1)
+                (host-ntsync-event-set ev-w)
+                (loop while (= *sched-probe-turn* 1) do
+                  (host-sched-unlock)
+                  (host-ntsync-wait 0 ev-m -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
+                  (host-sched-lock)))
+              (dotimes (b 16)
+                (let ((t0 (host-sched-usec)))
+                  (declare (type (unsigned-byte 64) t0))
+                  (dotimes (_ 8)
+                    (setq *sched-probe-turn* 1)
+                    (host-ntsync-event-set ev-w)
+                    (loop while (= *sched-probe-turn* 1) do
+                      (host-sched-unlock)
+                      (host-ntsync-wait 0 ev-m -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
+                      (host-sched-lock)))
+                  (let* ((t1 (host-sched-usec))
+                         (dt (if (> t1 t0) (- t1 t0) 1)))
+                    (declare (type (unsigned-byte 64) t1 dt))
+                    (setf (aref *sched-probe-samples* b) (max 100 (floor (* dt 1000) 16))))))
+              (sched-conc-probe-sort 16)
+              (setq nt-med (aref *sched-probe-samples* 8)
+                    nt-p99 (aref *sched-probe-samples* 15))))
+          ;; Shut down the probe worker cleanly
+          (setq *sched-probe-cmd* 3)
+          (if (and (= in-nt 1) (build-has :sync-ntsync))
+              (host-ntsync-event-set ev-w)
+              (host-sched-signal 0))
+          (loop while (= *sched-probe-done* 0) do
+            (host-sched-wait thread-max 0))
+          (setq *sched-probe-active* 0 *sched-probe-cmd* 0
+                *sched-probe-ev-w* -1 *sched-probe-ev-m* -1)
+          (host-sched-unlock)))
+    (when (build-has :sync-ntsync)
+      (when (>= ev-w 0) (host-ntsync-close ev-w))
+      (when (>= ev-m 0) (host-ntsync-close ev-m)))
+    ;; Fold apples-to-apples real-wake measurements into *SCHED-CONC-TABLE*
+    (when (> fx-med 0)
+      (setf (ccrt-kernel-wait-ns *sched-conc-table*) fx-entry
+            (ccrt-handoff-ns *sched-conc-table*) fx-med
+            (ccrt-handoff-p99-ns *sched-conc-table*) (max fx-med fx-p99)))
+    (if (and (build-has :sync-ntsync) (> nt-med 0))
+        (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) nt-nosleep
+              (ccrt-ntsync-wait-ns *sched-conc-table*) nt-med
+              (ccrt-ntsync-p99-ns *sched-conc-table*) (max nt-med nt-p99))
+        (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
+              (ccrt-ntsync-wait-ns *sched-conc-table*) 0
+              (ccrt-ntsync-p99-ns *sched-conc-table*) 0)))
+  nil)
 
 (defun sched-conc-calibrate ()
-  "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), the measured OS sleep
-   lateness (HOST-WAIT-LATE), and host-probed /dev/ntsync untimed syncpoint pricing folded into *SCHED-CONC-TABLE*."
+  "Host mode: once, lazily: the running CPU's core tiers (SCHED-CONC-TOPOLOGY), timed sleep lateness
+   (HOST-WAIT-LATE, for mux/timed waits), and one shared two-thread real-wake probe (SCHED-CONC-PROBE-WAKES)
+   for pthread_cond and (when built with :sync-ntsync) /dev/ntsync folded into *SCHED-CONC-TABLE*."
   (when (and (sched-host-mode-p) (= *sched-conc-calibrated* 0))
     (setq *sched-conc-calibrated* 1)
     (sched-conc-topology)
     (let ((late (host-wait-late)))
       (declare (type (unsigned-byte 64) late))
       (when (and (> late 0) (< late 50000000))
-        (when (> late (ccrt-kernel-wait-ns *sched-conc-table*))
-          (setf (ccrt-kernel-wait-ns *sched-conc-table*) late))
-        (when (> late (ccrt-handoff-ns *sched-conc-table*))
-          (setf (ccrt-handoff-ns *sched-conc-table*) late))
+        (when (> late (ccrt-mux-late-ns *sched-conc-table*))
+          (setf (ccrt-mux-late-ns *sched-conc-table*) late))
         (let ((p99 (cc-rt-sat-mul 2 late)))
           (declare (type (unsigned-byte 64) p99))
-          (when (> p99 (ccrt-handoff-p99-ns *sched-conc-table*))
-            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99)))))
-    ;; Probe /dev/ntsync untimed syncpoint cost on the running host when available;
-    ;; timed waits stay on sched-host-wait-own and never claim timed deadlines are punctual via ntsync.
-    (if (/= (host-ntsync-avail) 0)
-        (let ((rt-ns (sched-conc-probe-ntsync)))
-          (declare (type (unsigned-byte 64) rt-ns))
-          (when (> rt-ns 0)
-            (let ((nosleep (max 100 (ash rt-ns -1)))
-                  (wait-ns (cc-rt-sat-mul 2 rt-ns))
-                  (p99-ns (cc-rt-sat-mul 3 rt-ns)))
-              (declare (type (unsigned-byte 64) nosleep wait-ns p99-ns))
-              (when (or (= (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0)
-                        (> nosleep (ccrt-ntsync-nosleep-ns *sched-conc-table*)))
-                (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) nosleep))
-              (when (or (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
-                        (> wait-ns (ccrt-ntsync-wait-ns *sched-conc-table*)))
-                (setf (ccrt-ntsync-wait-ns *sched-conc-table*) wait-ns))
-              (when (or (= (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
-                        (> p99-ns (ccrt-ntsync-p99-ns *sched-conc-table*)))
-                (setf (ccrt-ntsync-p99-ns *sched-conc-table*) p99-ns))))
-          nil)
-        (progn
-          (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
-                (ccrt-ntsync-wait-ns *sched-conc-table*) 0
-                (ccrt-ntsync-p99-ns *sched-conc-table*) 0)
-          nil)))
+          (when (> p99 (ccrt-mux-p99-ns *sched-conc-table*))
+            (setf (ccrt-mux-p99-ns *sched-conc-table*) p99)))))
+    (sched-conc-probe-wakes))
   nil)
 
 (defun sched-conc-set-kind-hint (kind late-weight fd-mux-p)
@@ -446,19 +600,23 @@
       (declare (type (unsigned-byte 64) b))
       (min b +sched-conc-max-spin-ns+))))
 
-(defun sched-conc-use-ntsync-p (kind)
-  "1 when untimed syncpoint sleeps of wait KIND should park on /dev/ntsync rather than pthread_cond,
-   matching CORE:CONCPLAN's cost comparison between +CC-SYNC-NTSYNC+ and +CC-SYNC-FUTEX+."
-  (declare (type (unsigned-byte 8) kind))
-  (when (or (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
-            (= (host-ntsync-avail) 0))
-    (return-from sched-conc-use-ntsync-p 0))
-  (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
-         (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0))
-         (c-nt (cc-rt-sync-cost *sched-conc-table* +cc-sync-ntsync+ 0 0 0 1 lw mux))
-         (c-fx (cc-rt-sync-cost *sched-conc-table* +cc-sync-futex+ 0 0 0 1 lw mux)))
-    (declare (type (unsigned-byte 32) lw mux) (type (unsigned-byte 64) c-nt c-fx))
-    (if (and (< c-nt #xFFFFFFFFFFFFFFFF) (< c-nt c-fx)) 1 0)))
+(defun sched-conc-use-ntsync-multi-p (kind nobj)
+  "1 when a multi-object syncpoint wait (NOBJ > 1) of wait KIND should use /dev/ntsync in a build
+   with :sync-ntsync, per CORE:CONCPLAN's cost comparison between +CC-SYNC-NTSYNC+ and +CC-SYNC-FUTEX+.
+   Single-object waits (NOBJ <= 1) always stay on futex/condvar -> 0."
+  (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) nobj) (ignorable kind nobj))
+  (if (not (build-has :sync-ntsync))
+      0
+      (if (or (<= nobj 1)
+              (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0)
+              (= (host-ntsync-avail) 0))
+          0
+          (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
+                 (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0))
+                 (c-nt (cc-rt-sync-cost *sched-conc-table* +cc-sync-ntsync+ 0 0 0 1 lw mux))
+                 (c-fx (cc-rt-sync-cost *sched-conc-table* +cc-sync-futex+ 0 0 0 1 lw mux)))
+            (declare (type (unsigned-byte 32) lw mux) (type (unsigned-byte 64) c-nt c-fx))
+            (if (and (< c-nt #xFFFFFFFFFFFFFFFF) (< c-nt c-fx)) 1 0)))))
 
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 

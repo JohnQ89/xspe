@@ -35,6 +35,7 @@
   * [What the device's facts let the present aim at, and its paths](#what-the-devices-facts-let-the-present-aim-at-and-its-paths)
 * [The run time: one deadline wait a frame](#the-run-time-one-deadline-wait-a-frame)
 * [Wait hosts (XSPE_WAIT_HOST)](#wait-hosts-xspe_wait_host)
+* [Syncpoint hosts (XSPE_SYNC_HOST)](#syncpoint-hosts-xspe_sync_host)
 * [Measured in kits (tests/hostisa/kitrun.sh)](#measured-in-kits-testshostisakitrunsh)
 * [The back ends: measured, declared, missing](#the-back-ends-measured-declared-missing)
   * [What the android branch must expose](#what-the-android-branch-must-expose)
@@ -849,6 +850,21 @@ belongs to the render node, separate from the frame timer queue.
 A refused ring or unsupported export leaves the original syncobj wait
 available with its original absolute deadline. Command submission and
 plain sequence waits stay on the driver's ioctls.
+
+## Syncpoint hosts (XSPE_SYNC_HOST)
+
+One a build (`cmake/switch.cmake`), chosen at configure time alongside
+the futex/condvar wait path (`futex` always keeps single-object waits;
+`core:concplan` decides where multi-object waits use `ntsync`). `auto`
+picks `ntsync` on native Linux (with `<linux/ntsync.h>` and
+`/dev/ntsync`) and FreeBSD (with `<dev/ntsync/ntsync.h>` and
+`/dev/ntsync`) when `XSPE_THREADS_HOST` is on, and `futex` elsewhere;
+`-DXSPE_SYNC_HOST=ntsync` builds it explicitly where the headers and
+host threads are present, setting the `:sync-ntsync` build switch and
+loading `src/hostisa/wait/ntsync.lisp` into the build's concurrency
+profile. At startup in host mode, `sched-conc-calibrate` runs one shared
+two-thread cross-thread wake probe for both `pthread_cond` and (when
+built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
 
 | Wait | Late median | p99 | Wake by an fd | Where |
 |---|---|---|---|---|

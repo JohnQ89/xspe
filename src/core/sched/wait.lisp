@@ -132,38 +132,11 @@
   (when (= slot *thr-current*) (setq *sched-switch* 1))
   nil)
 
-(defun sched-signal-slot (slot)
-  "Wake SLOT (machine lock held): signal its /dev/ntsync event when parked in host-ntsync-wait,
-   else signal its pthread condition variable."
-  (declare (type (unsigned-byte 32) slot))
-  (if (and (< slot thread-max)
-           (= (aref *thr-nt-wait* slot) 1)
-           (>= (aref *thr-nt-ev* slot) 0))
-      (progn
-        (setf (aref *thr-nt-wait* slot) 0)
-        (host-ntsync-event-set (aref *thr-nt-ev* slot))
-        nil)
-      (progn
-        (host-sched-signal slot)
-        nil))
-  nil)
-
-(defun sched-broadcast-all ()
-  "Wake every host thread (machine lock held): signal any guest slot parked in host-ntsync-wait,
-   then broadcast on the pthread condition variables."
-  (dotimes (i thread-max)
-    (when (and (= (aref *thr-nt-wait* i) 1)
-               (>= (aref *thr-nt-ev* i) 0))
-      (setf (aref *thr-nt-wait* i) 0)
-      (host-ntsync-event-set (aref *thr-nt-ev* i))))
-  (host-sched-broadcast)
-  nil)
-
 (defun sched-signal (slot)
   "host mode: the host thread of SLOT looks at its state again"
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   (when (sched-host-mode-p)
-    (sched-signal-slot slot))
+    (host-sched-signal slot))
   nil)
 
 (defun sched-resume (slot)
@@ -335,7 +308,7 @@
     (unless (= (aref *thr-state* i) thread-free)
       (setf (aref *thr-state* i) thread-free (aref *thr-wait* i) wait-none)))
   (when (sched-host-mode-p)
-    (sched-broadcast-all))
+    (host-sched-broadcast))
   nil)
 
 (defun sched-runs-before (a b)
