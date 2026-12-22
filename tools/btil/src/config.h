@@ -42,8 +42,10 @@
 #ifndef CTIL_MAX_FLOATS
 #define CTIL_MAX_FLOATS (1u << 20)
 #endif
+/* a machine's descriptions keep some 550 thousand strings: with 2^20 they were over half, and each collection was for
+ * the strings alone, the conses at a fifth of their room */
 #ifndef CTIL_MAX_STRINGS
-#define CTIL_MAX_STRINGS (1u << 20)
+#define CTIL_MAX_STRINGS (1u << 21)
 #endif
 #ifndef CTIL_MAX_CHARS
 #define CTIL_MAX_CHARS (1u << 20)
