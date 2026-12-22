@@ -18,7 +18,7 @@
 
 (defpackage :sys.ps3.present
   (:use :cl :core :lib :isa.rsx)
-  (:export #:ps3-present-status #:ps3-present-forget-uploads #:ps3-trace-until))
+  (:export #:ps3-present-status #:ps3-present-summary #:ps3-present-forget-uploads #:ps3-trace-until))
 
 (in-package :sys.ps3.present)
 
@@ -253,6 +253,10 @@
     (declare (type u32 b base))
     (when (= (present:present-sw-write-back base) 1)
       (rsx-display-wrote rsx base (* (aref (rsx-display-pitch rsx) b) (aref (rsx-display-height rsx) b)))))
+  nil)
+
+(defun ps3-present-summary ()
+  "the presenter's line of the run's summary: none, no render target has an image of its own here"
   nil)
 
 (defun ps3-present-status ()

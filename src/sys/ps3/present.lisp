@@ -9,7 +9,7 @@
 
 (defpackage :sys.ps3.present
   (:use :cl :core :isa.rsx :present)
-  (:export #:ps3-present-status #:ps3-present-forget-uploads #:ps3-trace-until))
+  (:export #:ps3-present-status #:ps3-present-summary #:ps3-present-forget-uploads #:ps3-trace-until))
 
 (in-package :sys.ps3.present)
 
@@ -730,6 +730,15 @@
     (dump-textures rsx))))
 
 ;;; ---- the entry's view of the presenter (main.lisp) ------------------------------------------------
+
+(defun ps3-present-summary ()
+  "the presenter's line of the run's summary: every way a render target's image is freed while the run goes on"
+  (let ((p present:*present*))
+    (unless (= (present::pr-target-made p) 0)
+      (lib:say 0 "run: render targets made " (udec (present::pr-target-made p)) ", put out by another "
+           (udec (present::pr-target-evicted p)) ", forgotten " (udec (present::pr-target-forgotten p))
+           ", made again with more layers " (udec (present::pr-target-relayered p)))))
+  nil)
 
 (defun ps3-present-status ()
   "the presenter's part of the control mode's status line: draws, those skipped and why, the shaders, the textures"

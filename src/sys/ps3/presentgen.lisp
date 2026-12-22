@@ -10,7 +10,7 @@
 
 (defpackage :sys.ps3.present
   (:use :cl :core :isa.rsx)
-  (:export #:ps3-present-status #:ps3-present-forget-uploads #:ps3-trace-until))
+  (:export #:ps3-present-status #:ps3-present-summary #:ps3-present-forget-uploads #:ps3-trace-until))
 
 (in-package :sys.ps3.present)
 
@@ -54,6 +54,10 @@
              (setq *gen-flips* (wrap 32 (+ *gen-flips* 1)))
              (gen-show-display rsx))
             ((= kind +rsx-event-sync+) nil))))
+  nil)
+
+(defun ps3-present-summary ()
+  "the presenter's line of the run's summary: none, no render target has an image of its own here"
   nil)
 
 (defun ps3-present-status ()

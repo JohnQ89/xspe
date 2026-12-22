@@ -456,12 +456,7 @@
     (unless (= (isa.rsx:rsx-first-content *gcm-rsx*) 0)
       (say 0 "run: first flip showing more than one colour: " (udec (isa.rsx:rsx-first-content *gcm-rsx*))))
     (say 0 "run: todo calls " (udec *run-todo*) ", unknown calls " (udec *run-unknown*))
-    ;; every way a render target's image is freed while the run goes on
-    (let ((p present:*present*))
-      (unless (= (present::pr-target-made p) 0)
-        (say 0 "run: render targets made " (udec (present::pr-target-made p)) ", put out by another "
-             (udec (present::pr-target-evicted p)) ", forgotten " (udec (present::pr-target-forgotten p))
-             ", made again with more layers " (udec (present::pr-target-relayered p)))))
+    (ps3-present-summary)
     (audio-say-forgotten)
     (if (sched:sched-host-mode-p)
         (say 1 "run: the guest's date and the PPU's time base (mftb) are the host's (host threads)")
