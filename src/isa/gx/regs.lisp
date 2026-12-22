@@ -19,7 +19,7 @@
 ;;;; by the names here:
 ;;;;
 ;;;;   (gx-reg g TEV_ORDER n)            the value of the Nth register from TEV_ORDER's first
-;;;;   (gx-field Z_MODE func v)          field FUNC of V, a value of Z_MODE
+;;;;   (gx-field Z_MODE func v)          field FUNC of V, a value of Z_MODE; (gx-flag Z_MODE update v), a bit as a test
 ;;;;   (gx-get g Z_MODE func)            both
 ;;;;
 ;;;; What a write sets off beyond the registers is a call by name: GX-COPY (a
@@ -81,6 +81,12 @@
 
 ;; (gx-field name field v): FIELD of V, a value of register NAME
 (defmacro gx-field (name field v) `(ldb ,(gx-field-byte name field) ,v))
+
+;; (gx-flag name field v): is FIELD, one bit of V, set?
+(defmacro gx-flag (name field v)
+  (let ((b (gx-field-byte name field)))
+    (assert (= (second b) 1))
+    `(logbitp ,(third b) ,v)))
 
 ;; (gx-field2 name even odd which v): field EVEN of V where WHICH is 0, ODD, as wide, where it is 1: a register
 ;; that holds two stages'
@@ -274,7 +280,8 @@
 (defbpreg Z_TEXTURE #xF5 ((format 0 2) (op 2 2))
   "A depth texture's format, and whether it replaces the depth or adds to it")
 
-;; two registers a swap table and four stages, two stages each: no field of the address counts them from F6h on
+;; two registers a swap table, and one for each two stages, whose constants lie alike in both: no field of the address
+;; counts them from F6h on
 (defbpreg TEV_K_RG (#xF6 #xF8 #xFA #xFC) ((red 0 2) (green 2 2) (color0 4 5) (alpha0 9 5) (color1 14 5) (alpha1 19 5))
   "A swap table's red and green; two stages' constant colour and alpha")
 (defbpreg TEV_K_BA (#xF7 #xF9 #xFB #xFD) ((blue 0 2) (alpha 2 2) (color0 4 5) (alpha0 9 5) (color1 14 5) (alpha1 19 5))
