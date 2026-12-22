@@ -131,6 +131,16 @@ ok aio: no such descriptor
 ok aio: no request
 ok aio: cancel
 ok aio: after finish
+ok read 3 at 5
+ok read 8 at 8: the 2 there are
+ok read past the end
+ok write 2 at 4
+ok write from no address
+ok the position stayed at 2, the write is there
+ok read 1 at 0, no count wanted
+ok write to a file open read-only
+ok read, no such descriptor
+ok read, a descriptor under 3
 ok sysmodule init
 ok sysmodule unloaded before load
 ok sysmodule load

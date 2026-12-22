@@ -8731,6 +8731,13 @@ code is never translated or copied. Cite the file and the commit.
 - **[PS3AUTO]** RPCS3's PS3 autotests, https://github.com/RPCS3/ps3autotests,
   commit `b5cff063354cbfaa8027621f39561e4a2a1543dc` (2022-01-16). Expected
   outputs from real hardware (tests/sys/ps3/auto).
+- **[PS3FS]** The PS3 system software's `libfs.sprx` (`dev_flash/sys/external`, system
+  software 4.93, SHA-256 `5db0ad1219496d2bc14554159395812af5dc1c3c70cdea5c62916021689dcca1`),
+  decrypted with RPCS3's `--decrypt` ([RPCS3]) and its machine code read for facts only,
+  no code taken (src/sys/ps3/lv2/fs.lisp): `cellFsReadWithOffset` and
+  `cellFsWriteWithOffset` call `sys_fs_fcntl` with `0x8000000A` and `0x8000000B` and a
+  structure of `0x38` bytes, for a descriptor of 3 to 255 alone, and what each way out
+  returns and writes to the count.
 - **[PS3GCMSYS]** The PS3 system software's `libgcm_sys.sprx` (`dev_flash/sys/external`,
   system software 4.93, SHA-256 `4c05433837296eea947414d26634c5a4ad25d3c27420fc88d77370dd7684c5c7`),
   decrypted with RPCS3's `--decrypt` ([RPCS3]) and its machine code read for facts

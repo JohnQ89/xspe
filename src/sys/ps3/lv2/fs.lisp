@@ -757,8 +757,35 @@
 (defhle-todo "sys_fs"
   "cellFsOpendir" "cellFsReaddir" "cellFsClosedir" "cellFsRename" "cellFsRmdir" "cellFsUnlink"
   "cellFsTruncate" "cellFsFtruncate" "cellFsChmod"
-  "cellFsGetBlockSize" "cellFsFGetBlockSize"
-  "cellFsReadWithOffset" "cellFsWriteWithOffset")
+  "cellFsGetBlockSize" "cellFsFGetBlockSize")
+
+;;; ---- I/O at an offset ----------------------------------------------------------------------
+;;;; The file's own position is neither used nor moved: sys_fs_fcntl's 8000000A (read) and 8000000B (write), on a
+;;;; structure the library fills. Its checks and answers are the firmware's libfs.sprx's ([PS3FS]): a descriptor
+;;;; that is none is CELL_EBADF and a write from address 0 CELL_EFAULT, NDONE (when there is one) 0; an error of
+;;;; the system call gives NDONE 0; else the I/O's own code and the bytes it moved.
+
+(defun fs-at-offset (cpu op fd offset buf size ndone)
+  (declare (type ppu cpu) (type (unsigned-byte 32) op fd buf ndone) (type (unsigned-byte 64) offset size))
+  (let ((arg (+ (fs-scratch) #xB80)) (r cell_ebadf) (n 0))
+    (declare (type (unsigned-byte 32) arg r) (type (unsigned-byte 64) n))
+    (cond ((and (= op #x8000000B) (= buf 0)) (setq r cell_efault))
+          ((and (>= fd 3) (<= fd 255))
+           (guest-fill arg #x38 0)
+           (mem-write 32 (+ arg 4) op)
+           (mem-write 32 (+ arg #x10) fd)
+           (mem-write 32 (+ arg #x14) buf)
+           (mem-write 64 (+ arg #x18) offset)
+           (mem-write 64 (+ arg #x20) size)
+           (setq r (call-lv2 "sys_fs_fcntl" cpu fd op arg #x38))
+           (when (= r cell_ok) (setq r (mem-read 32 (+ arg #x28)) n (mem-read 64 (+ arg #x30))))))
+    (when (/= ndone 0) (mem-write 64 ndone n))
+    r))
+
+(defhle "sys_fs" "cellFsReadWithOffset" ((fd u32) (offset u64) (buf u32) (size u64) (nread u32))
+  (fs-at-offset cpu #x8000000A fd offset buf size nread))
+(defhle "sys_fs" "cellFsWriteWithOffset" ((fd u32) (offset u64) (buf u32) (size u64) (nwrite u32))
+  (fs-at-offset cpu #x8000000B fd offset buf size nwrite))
 
 ;;; ---- asynchronous I/O ----------------------------------------------------------------------
 ;;;; cellFsAioRead and cellFsAioWrite queue a request, CellFsAio {u32 fd; u64 offset; u32 buf; u64 size;
