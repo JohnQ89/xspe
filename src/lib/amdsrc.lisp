@@ -37,19 +37,25 @@
     (let ((s (string-downcase (string name))) (out nil) (at 0))
       (loop
         (let* ((end (or (position #\_ s :start at) (length s))) (tok (subseq s at end)))
-          (when (and (> (length tok) 1) (find (char tok 0) "fiub") (or (digit-char-p (char tok 1)) (eql 0 (search "ubyte" tok))))
+          (when (and (> (length tok) 1) (find (char tok 0) "fiub")
+                     (or (digit-char-p (char tok 1)) (eql 0 (search "ubyte" tok))))
             (push (if (char= (char tok 0) #\f) (parse-integer tok :start 1) 0) out))
           (when (= end (length s)) (return (nreverse out)))
           (setq at (+ end 1))))))
 
   (defun amd-src-fwidth (name i)
-    "the width of the float that instruction NAME reads as its source I, 0 for bits or an integer: a conversion's source
-     is its last type; an exponent, a class mask, a segment and V_CVT_PK_U8_F32's byte and dword are integers"
+    "the width of the float that instruction NAME reads as its source I, ABS and NEG applying to it; 0 for bits or an
+     integer: a conversion's source is its last type; an exponent, a class mask, a segment and V_CVT_PK_U8_F32's byte and
+     dword are integers; V_FMA_MIX's sources, V_DOT2_F32_F16's addend, and the coordinate and addend of a binary16
+     interpolation are binary32"
     (let ((s (string-downcase (string name))))
-      (if (or (and (= i 1) (or (search "ldexp" s) (search "_class_" s) (search "trig_preop" s)))
-              (and (> i 0) (or (search "cvt_pk_u8_" s) (search "cvt_pkaccum_" s))))
-          0
-          (or (car (last (amd-op-types name))) 0))))
+      (cond ((or (and (= i 1) (or (search "ldexp" s) (search "_class_" s) (search "trig_preop" s)))
+                 (and (> i 0) (or (search "cvt_pk_u8_" s) (search "cvt_pkaccum_" s))))
+             0)
+            ((or (search "v_fma_mix" s) (and (= i 1) (search "v_interp_p" s))
+                 (and (= i 2) (or (search "v_dot2_f32_f16" s) (search "v_interp_p2_f16" s))))
+             32)
+            (t (or (car (last (amd-op-types name))) 0)))))
 
   (defun amd-dst-fwidth (name)
     "the width of the float that instruction NAME writes, 0 for bits or an integer: a conversion's result is its first type"
@@ -72,9 +78,14 @@
     "the KIND of source I of opcode NAME, whose operation is WIDTH bits wide. GFX7: 1 for GCN's gfx7, whose inline floats
      are single or double alone ([AMDCI] Table 6.1)"
     (let ((float (amd-src-fwidth name i)))
-      (cond ((and (= width 64) (amd-src64-p name i))
+      (cond ((and (>= width 64) (amd-src64-p name i))
              (cond ((= float 64) 1) ((search "_i64" (string-downcase (string name))) 2) (t 0)))
-            ((and (= float 16) (= gfx7 0)) +amd-src-16+)
+            ;; AMD's files give a class mask and an exponent of 16 bits a binary16's constants too, though not its sign
+            ((and (= gfx7 0) (or (= float 16)
+                                 (and (= i 1) (member (string-downcase (string name))
+                                                      '("v_ldexp_f16" "v_cmp_class_f16" "v_cmpx_class_f16")
+                                                      :test #'string=))))
+             +amd-src-16+)
             (t +amd-src-32+)))))
 
 (defun amd-src-const-p (code)

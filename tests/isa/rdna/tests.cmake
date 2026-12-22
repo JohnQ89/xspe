@@ -76,6 +76,11 @@ foreach(m GFX1013 GFX1030 GFX90C)
         ${PROJECT_SOURCE_DIR}/tests/isa/gcn/vectors.lisp ${PROJECT_SOURCE_DIR}/tests/isa/gcn/examples.lisp
         ${rdna_t}/bodies.lisp)
 endforeach()
+# what each opcode's sources are, src/lib/amdsrc.lisp's word against AMD's machine-readable files (kinds.lisp, by kinds.py)
+foreach(m GFX1013 GFX1030)
+    string(TOLOWER ${m} n)
+    xspe_eval_test(rdna_kinds_${n} ${XSPE_CORE} ${XSPE_GCN} ${XSPE_RDNA_${m}} ${rdna_t}/kinds.lisp ${rdna_t}/kindcheck.lisp)
+endforeach()
 # RDNA 2 wave32 executor (rdnaexec.lisp): deckrun, amframe fill/copy, EXEC-mask control flow, i64/f64, atomics
 xspe_eval_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/exec.lisp)
 xspe_lower_test(rdna_exec ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/execlow.lisp)
