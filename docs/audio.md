@@ -250,6 +250,7 @@ table says the platforms each value builds on.
 | `pulse` | Linux, the BSDs | a PulseAudio stream (`pulse.c`), the asynchronous API; the stream's buffer the ring, kept by the host |
 | `pipewire` | Linux, FreeBSD, DragonFly | a PipeWire stream (`pipewire.c`); its queued buffers the ring, kept by the host |
 | `asio` | Windows | an ASIO driver (the win32 resolute's `asio.c`), its double buffers the ring, kept by the host ([ASIO](#asio)) |
+| `lv2_audio` | the PS3's GameOS | a stereo port of the firmware's `cellAudio` (the lv2 resolute's `audlv2.c`): 16 blocks of floats in the program's memory, which hold the ring of 8, kept by the host |
 | `sb`, `gus` | DOS | that card alone ([Synth hosts](#synth-hosts)) |
 | `opl2`, `opl3`, `speaker` | DOS | a sound chip playing the audio state as partials on its voices ([Synth hosts](#synth-hosts)) |
 | `aaudio` | Android 8.0 (API 26) and later, an app | an AAudio stream (`android/aaudio.c`), exclusive and low latency, MMAP NOIRQ where the HAL has it; its data callback reads the ring ([docs/android.md](android.md#audio)) |
@@ -275,7 +276,7 @@ build's host plays and writes the file both (a check); `--audio-dev`
 names the host's device. The switches `audio-sdl3`, `audio-oss`,
 `audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-asio` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (alsa, pulse, pipewire, asio), and `audio-free` in a build
+keep the ring (alsa, pulse, pipewire, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
 
 Every device host (OSS, ALSA, PulseAudio, PipeWire) paces the machine
@@ -467,6 +468,7 @@ listed apart.
 | ASIO | `WaitForSingleObject` on the event that the driver's `bufferSwitch` sets, 20 ms a call | none (the half the next switch plays) | inline store into the driver's buffers | `ASIOOutputReady` when the driver has it | the driver's: `bufferSwitch` counts the switch (an atomic store) and sets the event |
 | SDL 3 | never called (SDL does not pace) | none | a store into guest memory | `SDL_PutAudioStreamDataNoCopy` (the stream's lock) | SDL's device thread: its one pass into the device's buffer |
 | Sound Blaster, GUS (DOS) | polls the 8237's DMA count (with `X_IRQ`, the card's IRQ as the period's end, IF set) | none | a store into the DMA buffer | none | none: the card's DMA |
+| lv2_audio | `sys_timer_usleep` of 1 ms until the port's read index has moved far enough; a port that does not move for 200 ms is said and no longer waited for | the port's next block | two floats into it | nothing: the block counts | none (the system's audio server) |
 
 The position poll and the wait are separate calls of each device host
 (`pcmhost.h`): `taken` gives the frames given back now, with no wait;

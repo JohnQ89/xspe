@@ -206,8 +206,10 @@ writes its import and its stub from the PS3's own description (`tools/lv2/lv2imp
 
 ### Audio
 
-`XSPE_AUDIO_HOST=lv2_audio`: opens a 2-channel 48 kHz audio port and feeds periods from `src/lib/audout.lisp` (with
-big-endian sample conversion where required).
+`XSPE_AUDIO_HOST=lv2_audio` (`tools/ctil/resolute/lv2/audlv2.c`): a stereo port of the firmware's `cellAudio`, 48 kHz.
+The port is a circle of 16 blocks of 256 frames of floats in the program's memory; a period of `src/lib/audout.lisp`'s
+ring is a block, stored in place. The mixer runs 8 blocks (43 ms) ahead at most, and the port paces the machine. A port
+that does not move for 200 ms is said and no longer waited for.
 
 ### Input
 

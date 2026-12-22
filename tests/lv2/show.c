@@ -1,11 +1,12 @@
-/* show.c - a test picture for a kit's screen and pads on a PS3: the machine of a kit of its own (kit_main), linked
+/* show.c - a test picture for a kit's screen, pads and sound on a PS3: the machine of a kit of its own (kit_main), linked
  * with tools/ctil/resolute/lv2 and the window's files.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * 320 x 240: a bar of eight colours, a pixel at each corner of the picture, the count of the pictures shown, a light
  * for each of a pad's sixteen buttons, and a box. The box crosses the picture by itself until a pad is touched, then
- * follows the left stick and the arrows of any pad, in the colour of the last of its four buttons pressed. It ends
- * when the XMB ends it, or after SHOW_PICTURES pictures (0: never).
+ * follows the left stick and the arrows of any pad, in the colour of the last of its four buttons pressed. In a build
+ * with the sound a soft tone of 440 Hz, 880 Hz while one of the four is held. It ends when the XMB ends it, or after
+ * SHOW_PICTURES pictures (0: never).
  */
 #include "check.h"
 #include "../../tools/ctil/resolute/hid/hid.h"
@@ -78,6 +79,29 @@ static void move(uint32_t picture)
 	box.y = box.y < 48 ? 48 : box.y > H - 40 - BOX ? H - 40 - BOX : box.y;
 }
 
+/* the ring filled up with the tone: a sine's shape, near enough, a tenth of full scale */
+static void tone(void)
+{
+#ifdef CTIL_AUDIO_LV2_AUDIO
+	static uint32_t phase, open;
+	static uint64_t committed;
+	uint32_t ring = CTIL_N(host_audio_info)(1), period = CTIL_N(host_audio_info)(2), i;
+	uint32_t hz = box.buttons & (CTIL_HID_NORTH | CTIL_HID_EAST | CTIL_HID_SOUTH | CTIL_HID_WEST) ? 880 : 440;
+	if (!open)
+		open = 1 + CTIL_N(host_audio_open)(0, 48000);
+	while (open == 2 && committed + period <= CTIL_N(host_audio_played)() + ring) {
+		CTIL_N(host_audio_begin)(0, period);
+		for (i = 0; i < period; i++) {
+			int32_t t = (int32_t)phase >> 16, s = t * (32768 - (t < 0 ? -t : t)) >> 13;
+			CTIL_N(host_audio_store)(i, s / 10, s / 10);
+			phase += (uint32_t)(((uint64_t)hz << 32) / 48000);
+		}
+		committed += period;
+		CTIL_N(host_audio_commit)(0, period, committed);
+	}
+#endif
+}
+
 static void draw(uint32_t picture)
 {
 	static const uint32_t bar[8] = { RGB(255, 255, 255), RGB(255, 255, 0), RGB(0, 255, 255), RGB(0, 255, 0),
@@ -109,6 +133,7 @@ void CTIL_N(main)(void)
 		}
 		CTIL_N(host_scr_begin)(W, H);
 		move(picture);
+		tone();
 		draw(++picture);
 		r = CTIL_N(host_scr_show)(W, H);
 		CHECK(r == 0, picture);

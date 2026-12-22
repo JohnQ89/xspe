@@ -246,17 +246,6 @@ elseif(XSPE_PLATFORM STREQUAL "lv2")
 elseif(NOT XSPE_PLATFORM STREQUAL "unix")
     message(FATAL_ERROR "XSPE_PLATFORM=${XSPE_PLATFORM}: unix, dos, android, win32 or lv2")
 endif()
-# the lv2 hosts that are declared and not written yet, refused by name: a host's line goes when its file comes
-if(XSPE_PLATFORM STREQUAL "lv2")
-    foreach(xspe_v "AUDIO;lv2_audio;lv2/audlv2.c")
-        list(GET xspe_v 0 xspe_k)
-        list(GET xspe_v 1 xspe_n)
-        list(GET xspe_v 2 xspe_f)
-        set(XSPE_HOST_AVAIL_XSPE_${xspe_k}_HOST_${xspe_n} OFF)
-        set(XSPE_HOST_WHY_XSPE_${xspe_k}_HOST_${xspe_n}
-            "its back end, which is declared and not written yet (tools/ctil/resolute/${xspe_f})")
-    endforeach()
-endif()
 # the kit runs on Windows: a build by a Windows toolchain (WIN32), or the win32 platform's cross build
 if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
     set(XSPE_ON_WINDOWS ON)
@@ -626,6 +615,9 @@ if(XSPE_PLATFORM STREQUAL "dos")
 elseif(XSPE_PLATFORM STREQUAL "android")
     set(xspe_pcm_plats =aaudio,opensles,tinyalsa,none)
     set(xspe_audio_auto =aaudio,opensles,tinyalsa,none)
+elseif(XSPE_PLATFORM STREQUAL "lv2")
+    set(xspe_pcm_plats =lv2_audio,none)
+    set(xspe_audio_auto =lv2_audio,none)
 elseif(CMAKE_SYSTEM_NAME MATCHES "^(FreeBSD|DragonFly)$")
     set(xspe_pcm_plats =oss,pipewire,pulse,alsa,sdl3,none)
     if(xspe_host_native)
@@ -658,9 +650,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_pcm_plats =none)
     set(xspe_audio_auto =none)
-elseif(XSPE_PLATFORM STREQUAL "lv2")
-    set(xspe_pcm_plats =lv2_audio,none)
-    set(xspe_audio_auto =lv2_audio,none)
 elseif(WIN32)
     set(xspe_pcm_plats =sdl3,asio,none)
     set(xspe_audio_auto =sdl3,asio,none)
@@ -686,7 +675,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "aaudio|android>=26+app|ring|an AAudio stream, low latency and exclusive (MMAP NOIRQ where the HAL has it, API 27): its data callback reads the ring's period into AAudio's buffer (tools/ctil/resolute/android/aaudio.c)"
     "opensles|android+app|ring|an OpenSL ES buffer queue (Android 5.0 to 7.1 in an app, where AAudio is not): each period enqueued from the ring in place (android/opensles.c)"
     "tinyalsa|android+root,unix:Linux|ring|an ALSA PCM through the kernel's ioctls alone, no alsa-lib (tinyalsa's way): the hw device's buffer mapped as the ring, its position read from the mapped status page (unix/tinyalsa.c)"
-    "lv2_audio|lv2|ring|a port of the PS3's cellAudio, 48 kHz, its blocks filled from the ring (tools/ctil/resolute/lv2/audlv2.c)"
+    "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
     "none|unix,dos,android,win32,lv2|ring|no audio device: KIT_AUDIO_OUT's file alone")
 foreach(xspe_ah opl2 opl3 speaker sdl3 oss alsa pulse pipewire asio aaudio opensles tinyalsa none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)

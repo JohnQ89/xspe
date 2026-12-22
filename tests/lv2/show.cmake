@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# A PS3's window by one of its two ways, and its pad (show.c over tools/ctil/resolute), run headless in the PS3 kit of
+# A PS3's window by one of its two ways, its pad and its sound (show.c over tools/ctil/resolute), run headless in the PS3 kit of
 # this build with the pad of show.pad: each picture it shows is a frame of the kit, all different, and the last is the
 # one kept here, the box where the pad took it.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
@@ -14,9 +14,11 @@ set(rt ${SRC}/tools/ctil/resolute)
 file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS {0u,1u}\n")
 xspe_lv2_program(${OUT}/show.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
     -DCTIL_PREFIX=kit -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN
+    -DCTIL_AUDIO_LV2_AUDIO
     -DCTIL_MEM_WINDOW=0x100000u -DSHOW_PICTURES=${pictures} -fno-builtin -I${rt}/common -I${rt}/unix
     -isystem ${rt}/common/inc
-    -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/scrlv2.c ${rt}/lv2/padlv2.c ${rt}/window/winlv2.c ${rt}/window/lv2${WAY}.c
+    -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/scrlv2.c ${rt}/lv2/padlv2.c ${rt}/lv2/audlv2.c
+    ${rt}/window/winlv2.c ${rt}/window/lv2${WAY}.c
     ${CMAKE_CURRENT_LIST_DIR}/show.c)
 set(flash)
 if(FLASH)

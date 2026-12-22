@@ -18,6 +18,12 @@
 #undef CTIL_SOFT_ALIAS
 #define CTIL_SOFT_ALIAS 0
 
+/* the sound's frames are stored in the port's own blocks (unix.h has the stubs of a build that has none) */
+#ifdef CTIL_AUDIO_LV2_AUDIO
+#define CTIL_AUDIO_STORE 1
+#include "audlv2.h"
+#endif
+
 #include "unix.h"
 
 #include "lv2sc.h"
