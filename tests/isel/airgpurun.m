@@ -38,6 +38,11 @@ static void *slurp(const char *dir, const char *name, const char *ext, size_t *n
 	}
 	fseek(f, 0, SEEK_END);
 	len = ftell(f);
+	if (len < 0) {
+		fprintf(stderr, "airgpurun: cannot size %s\n", path);
+		fclose(f);
+		exit(2);
+	}
 	fseek(f, 0, SEEK_SET);
 	p = calloc(1, (size_t)len + 16);
 	if (!p || fread(p, 1, (size_t)len, f) != (size_t)len) {
@@ -65,10 +70,8 @@ static void *slurp_optional(const char *dir, const char *name, const char *ext, 
 
 static id<MTLBuffer> make_buffer(id<MTLDevice> dev, const void *bytes, size_t n)
 {
-	id<MTLBuffer> b;
-	if (n == 0)
-		n = 16;
-	b = [dev newBufferWithLength:n options:MTLResourceStorageModeShared];
+	size_t alloc = n == 0 ? 16 : n;
+	id<MTLBuffer> b = [dev newBufferWithLength:alloc options:MTLResourceStorageModeShared];
 	if (!b)
 		return nil;
 	if (bytes && n > 0)

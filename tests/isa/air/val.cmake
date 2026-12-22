@@ -184,30 +184,19 @@ foreach(mod IN LISTS MODULES)
         endif()
     endif()
     if(has_llvmdis)
-        # wrapped LLVM bitcode module: module-list offset at byte 72, inner
-        # bitcode offset and size at MOD+8 and MOD+12 [LLVMBC]
-        file(READ "${mlib}" hdr_hex OFFSET 72 LIMIT 16 HEX)
-        string(SUBSTRING "${hdr_hex}" 0 2 b0)
-        string(SUBSTRING "${hdr_hex}" 2 2 b1)
-        string(SUBSTRING "${hdr_hex}" 4 2 b2)
-        string(SUBSTRING "${hdr_hex}" 6 2 b3)
-        math(EXPR mod_off "0x${b3}${b2}${b1}${b0}")
+        # wrapped LLVM bitcode module: inner bitcode offset and size at MOD+8 and MOD+12 [LLVMBC]
         math(EXPR bc_hdr_off "${mod_off} + 8")
         file(READ "${mlib}" bc_hex OFFSET ${bc_hdr_off} LIMIT 8 HEX)
-        string(SUBSTRING "${bc_hex}" 0 2 o0)
-        string(SUBSTRING "${bc_hex}" 2 2 o1)
-        string(SUBSTRING "${bc_hex}" 4 2 o2)
-        string(SUBSTRING "${bc_hex}" 6 2 o3)
-        string(SUBSTRING "${bc_hex}" 8 2 s0)
-        string(SUBSTRING "${bc_hex}" 10 2 s1)
-        string(SUBSTRING "${bc_hex}" 12 2 s2)
-        string(SUBSTRING "${bc_hex}" 14 2 s3)
-        math(EXPR bc_off "0x${o3}${o2}${o1}${o0}")
-        math(EXPR bc_sz "0x${s3}${s2}${s1}${s0}")
+        string(TOLOWER "${bc_hex}" bc_hex)
+        airval_hex_u32("${bc_hex}" 0 bc_off)
+        airval_hex_u32("${bc_hex}" 4 bc_sz)
         math(EXPR total_bc "${bc_off} + ${bc_sz}")
+        if(bc_off LESS 20 OR bc_sz EQUAL 0 OR total_bc GREATER mod_size)
+            message(FATAL_ERROR "${mlib} has a bad bitcode wrapper (offset ${bc_off}, size ${bc_sz}, module ${mod_size})")
+        endif()
         execute_process(COMMAND "${AIRVAL_PYTHON}" -c
-            "import sys,struct; d=open(sys.argv[1],'rb').read(); mo=struct.unpack('<Q',d[72:80])[0]; off,sz=struct.unpack('<II',d[mo+8:mo+16]); open(sys.argv[2],'wb').write(d[mo:mo+off+sz])"
-            "${mlib}" "${OUT}/${name}_inner.air"
+            "import sys; mo,n=int(sys.argv[2]),int(sys.argv[3]); d=open(sys.argv[1],'rb').read(); open(sys.argv[4],'wb').write(d[mo:mo+n])"
+            "${mlib}" "${mod_off}" "${total_bc}" "${OUT}/${name}_inner.air"
             RESULT_VARIABLE py_rc)
         if(NOT py_rc EQUAL 0)
             message(FATAL_ERROR "extract inner bitcode failed for ${mlib}")
