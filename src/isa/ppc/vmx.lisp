@@ -21,9 +21,19 @@
 
 (in-package :isa.ppc)
 
-;; a VMX instruction: defined when the model has the feature :vmx
+;; a VMX instruction: defined when the model has the feature :vmx.
+;; On :oea64, raises :vmx-unusable (#xF20) when MSR[VEC] (bit 25 LSB-0) is clear.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vmx-guarded (options-and-body)
+    (if (ppu-model-has :oea64)
+        (let ((options (loop while (and (consp (car options-and-body)) (keywordp (caar options-and-body)))
+                             collect (pop options-and-body))))
+          (append options
+                  (list `(if (= (ldb (byte 1 25) (ppu-msr cpu)) 0) (raise :vmx-unusable) (progn ,@options-and-body)))))
+        options-and-body)))
+
 (defmacro defvmx (name pieces &rest options-and-body)
-  `(defppu ,name ,pieces (:feature :vmx) ,@options-and-body))
+  `(defppu ,name ,pieces (:feature :vmx) ,@(vmx-guarded options-and-body)))
 
 (defmacro vscr-nj () `(reg-field vscr nj))
 (defmacro set-sat () `(set-reg-field vscr sat 1))

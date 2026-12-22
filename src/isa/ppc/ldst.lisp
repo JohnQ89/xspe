@@ -185,8 +185,13 @@
                (ppc-reserve cpu (logand ,a (wrap 64 ,mask)))
                ,v)))
         `(let* ((,a ,ea) (,v (mem ,n ,a)))
-           (setf (ppu-reserve-addr cpu) ,a (ppu-reserve-data cpu) ,v (ppu-reserve-valid cpu) 1)
-           (ppc-reserve cpu (logand ,a (wrap 64 ,mask)))
+           ,(if (ppu-model-has :oea64)
+                `(when (= (ppu-exc cpu) 0)
+                   (setf (ppu-reserve-addr cpu) ,a (ppu-reserve-data cpu) ,v (ppu-reserve-valid cpu) 1)
+                   (ppc-reserve cpu (logand ,a (wrap 64 ,mask))))
+                `(progn
+                   (setf (ppu-reserve-addr cpu) ,a (ppu-reserve-data cpu) ,v (ppu-reserve-valid cpu) 1)
+                   (ppc-reserve cpu (logand ,a (wrap 64 ,mask)))))
            ,v))))
 
 ;; the store conditional of n bits: store if the reservation holds, CR0 <-
@@ -216,16 +221,30 @@
            (setf (ppu-reserve-valid cpu) 0)
            (when ,ok (line-stored ,a))
            (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))
-        `(let* ((,a ,ea)
-                (,ok (and (= (ppu-reserve-valid cpu) 1)
-                          (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
-                          (ppc-reserved-p cpu)
-                          (= (mem ,n ,a) (wrap ,n (ppu-reserve-data cpu))))))
-           (when ,ok
-             (set-mem ,n ,a ,value)
-             (core::line-committed ,a))
-           (setf (ppu-reserve-valid cpu) 0)
-           (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so)))))))
+        (if (ppu-model-has :oea64)
+            `(let* ((,a ,ea)
+                    (,ok (and (= (ppu-reserve-valid cpu) 1)
+                              (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
+                              (ppc-reserved-p cpu)
+                              (= (mem ,n ,a) (wrap ,n (ppu-reserve-data cpu)))
+                              (= (ppu-exc cpu) 0))))
+               (when (= (ppu-exc cpu) 0)
+                 (when ,ok
+                   (set-mem ,n ,a ,value)
+                   (when (= (ppu-exc cpu) 0) (core::line-committed ,a)))
+                 (when (= (ppu-exc cpu) 0)
+                   (setf (ppu-reserve-valid cpu) 0)
+                   (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))))
+            `(let* ((,a ,ea)
+                    (,ok (and (= (ppu-reserve-valid cpu) 1)
+                              (= (ash ,a ,shift) (ash (ppu-reserve-addr cpu) ,shift))
+                              (ppc-reserved-p cpu)
+                              (= (mem ,n ,a) (wrap ,n (ppu-reserve-data cpu))))))
+               (when ,ok
+                 (set-mem ,n ,a ,value)
+                 (core::line-committed ,a))
+               (setf (ppu-reserve-valid cpu) 0)
+               (set-cr-field 0 (logior (ash (b2i ,ok) 1) (xer-so))))))))
 
 (defppu lwarx ((31 6) "rt:5 ra:5 rb:5" (20 10) ".") (:asm "lwarx" rt ra rb)
   (:doc "Load Word And Reserve Indexed")
@@ -246,7 +265,9 @@
 (defppu dcbz ((31 6) "..... ra:5 rb:5" (1014 10) ".") (:asm "dcbz" ra rb)
   (:doc "Data Cache Block set to Zero")
   (let ((base (logand (ea-x ra rb) (wrap 64 (cache-line-mask)))))
-    (dotimes (i (cache-line-words)) (set-mem 64 (+ base (* 8 i)) 0))))
+    (dotimes (i (cache-line-words))
+      (feature-case (:oea64 (when (= (ppu-exc cpu) 0) (set-mem 64 (+ base (* 8 i)) 0)))
+                    (t (set-mem 64 (+ base (* 8 i)) 0))))))
 
 ;;; floating point: lfs/stfs convert between single and double formats;
 ;;; lfd/stfd move bits

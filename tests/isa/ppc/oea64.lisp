@@ -373,4 +373,46 @@
   (let ((cpu (run-hv '((mfspr 4 897)) nil)))
     (expect "TSRR: the other thread's TP bits (row 897)" (gr cpu 4) (ash 3 51))))
 
+;; 64 KiB large page translation (SLB_VSID_LP: L=1, LP=1 -> p=16, [PPCISA] Book III 4.11.3.1, [LINUX37] mmu-hash64.h)
+(let ((cpu (make-ppu)))
+  (setf (ppu-msr cpu) (logior *hv-msr* #x30)
+        (aref (ppu-spr cpu) +spr-sdr1+) #x40000)
+  (dotimes (i 16) (mem-write 64 (+ #x40000 (* i 8)) 0))
+  ;; SLB 0: ESID=0, V=1; VSID=1, L=1 (bit 8), LP=1 (bit 4) -> #x1110
+  (setf (aref (ppu-slb-e cpu) 0) (ash 1 27)
+        (aref (ppu-slb-v cpu) 0) #x1110)
+  ;; EA=#x00012345 -> page_idx=1, hash=(1 xor 1)=0 -> PTEG 0; AVPN=(1<<5)=#x20; RPN=#x50000 | LP(bit 12)=#x1000 | PP=2
+  (mem-write 64 #x40000 (logior (ash #x20 7) 5))
+  (mem-write 64 #x40008 (logior #x51000 2))
+  (expect "64 KiB large page (L=1, LP=1): translated PA"
+          (ppc64-translate cpu #x00012345 +acc-load+) #x00052345))
+
+;; 32-bit mode (MSR[SF]=0, [PPCISA] Book I 1.6.1): CR0 tests low 32 bits, XER[CA] tests 32-bit carry,
+;; bdnz tests low 32 bits of CTR, and real-mode EA is truncated to 32 bits
+(let ((cpu (run-hv '((add. 4 3 5) (addc 6 7 8) (bdnz -4)) nil
+                   (lambda (c)
+                     (setf (ppu-msr c) (ash 1 60) ; HV=1, SF=0
+                           (aref (ppu-gpr c) 3) #x100000000
+                           (aref (ppu-gpr c) 5) 0
+                           (aref (ppu-gpr c) 7) #xFFFFFFFF
+                           (aref (ppu-gpr c) 8) 1
+                           (ppu-ctr c) #x100000001)))))
+  (expect "MSR[SF]=0: add. sets CR0[EQ] from low 32 bits" (ldb (byte 4 28) (ppu-cr cpu)) 2)
+  (expect "MSR[SF]=0: addc sets XER[CA] on 32-bit carry" (ldb (byte 1 29) (ppu-xer cpu)) 1)
+  (expect "MSR[SF]=0: bdnz does not branch when low 32 bits of CTR become 0" (ppu-ctr cpu) #x100000000)
+  (expect "MSR[SF]=0: real-mode EA truncated to 32 bits"
+          (ppc64-translate cpu #xDEADBEEF00001234 +acc-load+) #x00001234))
+
+;; VMX unavailable ([PPCISA] Book III 5.5.14): vxor (0x100004C4) traps to #xF20 with MSR[VEC]=0, runs with MSR[VEC]=1
+(let ((cpu (make-ppu)))
+  (mem-write 32 *org* #x100004C4)
+  (setf (ppu-pc cpu) *org* (ppu-msr cpu) *hv-msr*)
+  (ppu-step cpu)
+  (expect "VMX with MSR[VEC]=0: raises +exc-vmx-unavailable+" (ppu-exc cpu) +exc-vmx-unavailable+)
+  (ppc-take-exception cpu)
+  (expect "VMX unavailable vector is #xF20" (ppu-pc cpu) #xF20)
+  (setf (ppu-pc cpu) *org* (ppu-msr cpu) (logior *hv-msr* (ash 1 +msr-vec+)) (ppu-exc cpu) 0)
+  (ppu-step cpu)
+  (expect "VMX with MSR[VEC]=1: executes without fault" (ppu-exc cpu) 0))
+
 (format t "failures: ~D~%" *fails*)

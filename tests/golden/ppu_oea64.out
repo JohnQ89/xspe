@@ -95,5 +95,13 @@ ok shared HID0: the other thread sees the write (row 1008)
 ok per-thread SPRG0: the other thread keeps its own (row 272)
 ok the writing thread keeps its SPRG0 (row 272)
 ok TSRR: the other thread's TP bits (row 897)
+ok 64 KiB large page (L=1, LP=1): translated PA
+ok MSR[SF]=0: add. sets CR0[EQ] from low 32 bits
+ok MSR[SF]=0: addc sets XER[CA] on 32-bit carry
+ok MSR[SF]=0: bdnz does not branch when low 32 bits of CTR become 0
+ok MSR[SF]=0: real-mode EA truncated to 32 bits
+ok VMX with MSR[VEC]=0: raises +exc-vmx-unavailable+
+ok VMX unavailable vector is #xF20
+ok VMX with MSR[VEC]=1: executes without fault
 failures: 0
 [exit 0]

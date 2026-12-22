@@ -88,8 +88,23 @@
 ;; a register value Book I leaves undefined
 (defmacro xundefined (&environment env) `(undefined ,(env-xlen env)))
 ;; the carry out of, and the signed overflow of, an XLEN-bit addition a + b [+ cin]
-(defmacro xcarry (&rest a-b-cin &environment env) `(carry-out ,(env-xlen env) ,@a-b-cin))
-(defmacro xoverflow (&rest a-b-cin &environment env) `(add-overflow ,(env-xlen env) ,@a-b-cin))
+;; On :oea64, 32-bit mode (MSR[SF] = 0) takes the carry/overflow out of bit 32 ([PPCISA] Book I 3.3.1).
+(defmacro xcarry (a b &optional (cin 0) &environment env)
+  (if (ppu-model-has :oea64)
+      (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
+        `(let ((,x ,a) (,y ,b) (,c ,cin))
+           (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+               (carry-out 32 (wrap 32 ,x) (wrap 32 ,y) ,c)
+               (carry-out 64 ,x ,y ,c))))
+      `(carry-out ,(env-xlen env) ,a ,b ,cin)))
+(defmacro xoverflow (a b &optional (cin 0) &environment env)
+  (if (ppu-model-has :oea64)
+      (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
+        `(let ((,x ,a) (,y ,b) (,c ,cin))
+           (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+               (add-overflow 32 (wrap 32 ,x) (wrap 32 ,y) ,c)
+               (add-overflow 64 ,x ,y ,c))))
+      `(add-overflow ,(env-xlen env) ,a ,b ,cin)))
 ;; v, which is a register value of a 64-bit model as it stands, cut to its low word on a 32-bit model
 (defmacro gpr-value (v &environment env) (if (= (env-xlen env) 64) v `(wrap 32 ,v)))
 ;; the word w as the result of a word instruction whose high word Book I leaves
@@ -230,8 +245,13 @@
   (let ((x (gensym "A")) (y (gensym "B")))
     `(let ((,x ,a) (,y ,b)) (set-cr-field ,bf (cmp-field (< ,x ,y) (> ,x ,y))))))
 
-;; CR0 <- the result v, signed XLEN bits, compared with 0 (record forms, Rc = 1)
-(defmacro update-cr0 (v) `(set-cr-cmps 0 (xsext ,v) 0))
+;; CR0 <- the result v, signed XLEN bits (32 bits in 32-bit mode on :oea64), compared with 0 (record forms, Rc = 1)
+(defmacro update-cr0 (v)
+  (if (ppu-model-has :oea64)
+      (let ((r (gensym "V")))
+        `(let ((,r ,v))
+           (set-cr-cmps 0 (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (sext 32 ,r) (sext 64 ,r)) 0)))
+      `(set-cr-cmps 0 (xsext ,v) 0)))
 
 ;; the record-form tail every Rc instruction shares
 (defmacro rc-cr0 (v) `(when (= rc 1) (update-cr0 ,v)))

@@ -38,7 +38,10 @@
       (step-begin)
       (ppu-exec-fetched cpu insn)
       (when (= (ppu-exc cpu) 0)
-        (step-end)))))
+        (step-end)
+        (feature-case (:oea64 (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+                                (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu)))))
+                      (t nil))))))
 
 ;; step until pc = stop, an exception is pending, or max steps ran;
 ;; returns the number of steps

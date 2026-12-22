@@ -63,15 +63,17 @@
 (defconstant +exc-dseg+ 11)              ; :segment of a load or a store (Data Segment, 5.5.4)
 (defconstant +exc-iseg+ 12)              ; :segment of a fetch (Instruction Segment, 5.5.6)
 (defconstant +exc-undescribed+ 13)       ; :undescribed, a case the local manual does not give
+(defconstant +exc-vmx-unavailable+ 14)   ; :vmx-unusable, a VMX instruction with MSR[VEC] clear (#xF20)
 (defexceptions ppu :place (ppu-exc cpu)
   :kinds ((:trap 1) (:illegal 2) (:privileged 3) (:syscall 4) (:cop-unusable 5) (:float 6) (:alignment 7)
           (:page-fault (:load 8) (:store 8) (:fetch 9)) (:hcall 10)
-          (:segment (:load 11) (:store 11) (:fetch 12)) (:undescribed 13)))
+          (:segment (:load 11) (:store 11) (:fetch 12)) (:undescribed 13) (:vmx-unusable 14)))
 
-;;; MSR bits, LSB-0 (Figure 8: manual bit 0 SF, 3 HV, 48 EE, 49 PR, 50 FP, 51 ME, 52 FE0, 53 SE,
+;;; MSR bits, LSB-0 (Figure 8: manual bit 0 SF, 3 HV, 38 VEC, 48 EE, 49 PR, 50 FP, 51 ME, 52 FE0, 53 SE,
 ;;; 54 BE, 55 FE1, 58 IR, 59 DR, 61 PMM, 62 RI, 63 LE)
 (defconstant +msr-sf+ 63)
 (defconstant +msr-hv+ 60)
+(defconstant +msr-vec+ 25)
 (defconstant +msr-ee+ 15)
 (defconstant +msr-pr+ 14)
 (defconstant +msr-fp+ 13)
@@ -108,9 +110,9 @@
 (defconstant +mtmsrd-l1-mask+ #x8002)
 (defconstant +rfid-mask+ #x6FFFFFFF87C06FCF)
 (defconstant +hrfid-mask+ #x7FFFFFFF87C07FCF)
-;; an interrupt clears (Figure 35) IR DR FE0 FE1 EE RI BE FP PMM PR SE and sets SF; the hypervisor
+;; an interrupt clears (Figure 35) VEC IR DR FE0 FE1 EE RI BE FP PMM PR SE and sets SF; the hypervisor
 ;; decrementer clears IR DR FE0 FE1 EE only
-(defconstant +msr-intr-clear+ #xEF36)
+(defconstant +msr-intr-clear+ #x0200EF36)
 (defconstant +msr-hdec-clear+ #x8930)
 ;; SRR1 on an interrupt: manual bits 33:36 and 42:47 are set to 0, the others come from the MSR
 (defconstant +srr1-intr-clear+ #x783F0000)
@@ -353,6 +355,7 @@
             (setf (ppu-tbo cpu) (wrap 64 (- (logior (ash (wrap 32 ,v) 32) (logand (oea64-timebase) #xFFFFFFFF))
                                             (ppu-timebase)))))
            ((= ,n +spr-ctrl-w+) (oea64-ctrl-write ,v))
+           ((= ,n +spr-sdr1+) (setf (spr-ref +spr-sdr1+) ,v) (ppc64-tlb-flush cpu))
            (t (setf (spr-ref ,n) (logand ,v (spr64-mask ,n)))))
      (when (spr64-shared-p ,n)
        (ppu-shared-spr-written cpu ,n (logand ,v (spr64-mask ,n))))))
@@ -491,11 +494,11 @@
 
 (defppu tlbie ((31 6) "...." "l:1" "....." "rb:5" (306 10) ".") (:asm "tlbie" rb l) (:feature :oea64)
   (:doc "TLB Invalidate Entry")
-  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) nil))
+  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppc64-tlb-flush cpu)))
 
 (defppu tlbiel ((31 6) "...." "l:1" "....." "rb:5" (274 10) ".") (:asm "tlbiel" rb l) (:feature :oea64)
   (:doc "TLB Invalidate Entry Local")
-  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) nil))
+  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppc64-tlb-flush cpu)))
 
 (defppu tlbsync ((31 6) "..... ..... ....." (566 10) ".") (:asm "tlbsync") (:feature :oea64)
   (:doc "TLB Synchronize")
@@ -555,6 +558,7 @@
             ((= code +exc-syscall+) (ppc64-deliver cpu #xC00 (+ pc 4) 0 +msr-intr-clear+ hvm 0))
             ((= code +exc-hcall+) (ppc64-deliver cpu #xC00 (+ pc 4) 0 +msr-intr-clear+ 1 0))
             ((= code +exc-fp-unavailable+) (ppc64-deliver cpu #x800 pc 0 +msr-intr-clear+ hvm 0))
+            ((= code +exc-vmx-unavailable+) (ppc64-deliver cpu #xF20 pc 0 +msr-intr-clear+ hvm 0))
             ((= code +exc-alignment+) (ppc64-deliver cpu #x600 pc 0 +msr-intr-clear+ hvm 0))
             ((= code +exc-dsi+) (ppc64-deliver cpu #x300 pc 0 +msr-intr-clear+ hvm 0))
             ((= code +exc-isi+) (ppc64-deliver cpu #x400 pc (ppu-fault-srr1 cpu) +msr-intr-clear+ hvm 0))

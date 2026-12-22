@@ -47,14 +47,23 @@
 
 ;;; the SLB instructions' values (4.11.3.1, Figures 32 to 34)
 
+;;; the TLB/ERAT cache (256-entry direct-mapped by 4 KiB page): caches resolved (EA, PR) -> (RA, wr, exec)
+;;; with exact invalidation on slbmte/slbie/slbia/tlbie/tlbiel/mtspr SDR1 and LV1 HTAB updates.
+(defun ppc64-tlb-flush (cpu)
+  (declare (type ppu cpu))
+  (let ((ta (ppu-tlb-ea cpu)))
+    (dotimes (i 256) (setf (aref ta i) 0)))
+  nil)
+
 ;; slbmte: the ESID word is RB's ESID and V (bits 0:36 of RB, LSB 63:27); the VSID word is RS's VSID,
-;; Ks, Kp, N, L, C (RS 0:56, LSB 63:7); the index is RB 52:63. An index past the 64 entries is
-;; masked to 6 bits (the manual says the high bits must be zero: a programming error, not checked).
+;; Ks, Kp, N, L, C, LP (RS 0:56 and 58:59, LSB 63:7 and 5:4); the index is RB 52:63. An index past the
+;; 64 entries is masked to 6 bits (the manual says the high bits must be zero: a programming error, not checked).
 (defun slb64-write (cpu rs rb)
   (declare (type ppu cpu) (type (unsigned-byte 64) rs rb))
   (let ((i (logand rb 63)))
     (setf (aref (ppu-slb-e cpu) i) (logand rb #xFFFFFFFFF8000000)
-          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFF80)))
+          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFFB0)))
+  (ppc64-tlb-flush cpu)
   nil)
 
 ;; slbie: the entry whose ESID (RB 0:35) and V are set loses its V (the class is not checked:
@@ -66,6 +75,7 @@
       (let ((e (aref (ppu-slb-e cpu) i)))
         (when (and (= (ldb (byte 1 27) e) 1) (= (logand e #xFFFFFFFFF0000000) esid))
           (setf (aref (ppu-slb-e cpu) i) (logand e (lognot (ash 1 27))))))))
+  (ppc64-tlb-flush cpu)
   nil)
 
 ;; slbia: every entry but entry 0 loses its V; its other fields are left as they are (the manual makes them
@@ -74,6 +84,7 @@
   (declare (type ppu cpu))
   (loop for i from 1 below 64
         do (setf (aref (ppu-slb-e cpu) i) (logand (aref (ppu-slb-e cpu) i) (lognot (ash 1 27)))))
+  (ppc64-tlb-flush cpu)
   nil)
 
 ;; slbmfee and slbmfev: the entry's ESID word and VSID word, RB's index
@@ -227,10 +238,16 @@
                       +ppc64-fault+)
                (ppc64-data-fault cpu ea access +dsisr-protect+)))
           (t
-           (let ((dw1b (logior dw1 (ash 1 8) (if store (ash 1 7) 0))))
+           (let* ((dw1b (logior dw1 (ash 1 8) (if store (ash 1 7) 0)))
+                  (ra (logior (logand dw1 (logandc2 #x3FFFFFFFFFFFF000 (1- (ash 1 p))))
+                              (logand ea (1- (ash 1 p)))))
+                  (idx (logand (ash ea -12) 255))
+                  (wr (if (and (= (ldb (byte 1 7) dw1b) 1) (ppc64-pp-write-p key pp)) 4 0))
+                  (ex (if (and (= n 0) (= g 0)) 8 0)))
              (when (/= dw1b dw1) (ppc64-phys-write64 (+ pte 8) dw1b))
-             (logior (logand dw1 (logandc2 #x3FFFFFFFFFFFF000 (1- (ash 1 p))))
-                     (logand ea (1- (ash 1 p)))))))))
+             (setf (aref (ppu-tlb-ea cpu) idx) (logior (logand ea #xFFFFFFFFFFFFF000) (ash pr 1) wr ex 1)
+                   (aref (ppu-tlb-pa cpu) idx) (logand ra #xFFFFFFFFFFFFF000))
+             ra)))))
 
 ;; the PTE of EA in the segment of the VSID word SLBW, pages of 2^P bytes, in the page table SDR1
 ;; names: the primary hash, then the secondary (4.5.2); the PTE's address, or +ppc64-fault+
@@ -256,6 +273,16 @@
 (defun ppc64-virtual (cpu ea access)
   "the real address of EA under the SLB and the page table (MSR[IR] or MSR[DR] set)"
   (declare (type ppu cpu) (type (unsigned-byte 64) ea) (type (unsigned-byte 2) access))
+  (let* ((idx (logand (ash ea -12) 255))
+         (tag (aref (ppu-tlb-ea cpu) idx))
+         (pr (ldb (byte 1 +msr-pr+) (ppu-msr cpu)))
+         (want (logior (logand ea #xFFFFFFFFFFFFF000) (ash pr 1) 1)))
+    (declare (type (unsigned-byte 8) idx) (type (unsigned-byte 64) tag want) (type (unsigned-byte 1) pr))
+    (when (and (= (logand tag #xFFFFFFFFFFFFF003) want)
+               (cond ((= access +acc-store+) (= (logand tag 4) 4))
+                     ((= access +acc-fetch+) (= (logand tag 8) 8))
+                     (t t)))
+      (return-from ppc64-virtual (logior (aref (ppu-tlb-pa cpu) idx) (logand ea #xFFF)))))
   (with-isa (ppu)
     (let ((slot (ppc64-slb-search cpu ea)))
       (declare (type (unsigned-byte 8) slot))
@@ -263,9 +290,12 @@
           (ppc64-segment-fault cpu ea access)
           (let* ((slbw (aref (ppu-slb-v cpu) slot))
                  (large (ldb (byte 1 8) slbw))
-                 (p (if (= large 1) (model-value :large-page-shift) 12))
+                 (lp (ldb (byte 2 4) slbw))
+                 (p (cond ((= large 0) 12)
+                          ((= lp 1) 16)
+                          (t (model-value :large-page-shift))))
                  (pte (ppc64-pte-search (aref (ppu-spr cpu) +spr-sdr1+) slbw ea p)))
-            (declare (type (unsigned-byte 64) slbw pte) (type (unsigned-byte 6) p))
+            (declare (type (unsigned-byte 64) slbw pte) (type (unsigned-byte 6) p) (type (unsigned-byte 2) lp))
             (if (= pte +ppc64-fault+)
                 (ppc64-not-found cpu ea access)
                 (ppc64-pte-use cpu ea access pte slbw p)))))))
@@ -275,9 +305,11 @@
 (defun ppc64-translate (cpu ea access)
   "the real address of EA for an access (+acc-load+, +acc-store+ or +acc-fetch+): EA's own in
    real addressing mode, else through the SLB and the page table; +ppc64-fault+ when it faults,
-   with the exception in ppu-exc"
+   with the exception in ppu-exc. In 32-bit mode (MSR[SF] = 0), the high 32 bits of EA are ignored."
   (declare (type ppu cpu) (type (unsigned-byte 64) ea) (type (unsigned-byte 2) access))
-  (let ((on (ldb (byte 1 (if (= access +acc-fetch+) +msr-ir+ +msr-dr+)) (ppu-msr cpu))))
+  (let* ((msr (ppu-msr cpu))
+         (a (if (= (ldb (byte 1 +msr-sf+) msr) 0) (logand ea #xFFFFFFFF) ea))
+         (on (ldb (byte 1 (if (= access +acc-fetch+) +msr-ir+ +msr-dr+)) msr)))
     (if (= on 0)
-        (ppc64-real cpu ea access)
-        (ppc64-virtual cpu ea access))))
+        (ppc64-real cpu a access)
+        (ppc64-virtual cpu a access))))

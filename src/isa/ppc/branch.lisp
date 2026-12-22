@@ -9,43 +9,53 @@
 
 (in-package :isa.ppc)
 
-;; the address after this instruction
+;; the address after this instruction (32-bit wrapped in 32-bit mode on :oea64)
+(defmacro sf-addr (a)
+  (if (ppu-model-has :oea64)
+      (let ((x (gensym "A")))
+        `(let ((,x ,a)) (if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (wrap 32 ,x) ,x)))
+      a))
 
-(defmacro next-pc () `(xwrap (link-address)))
+(defmacro next-pc () `(sf-addr (xwrap (link-address))))
 
 ;; BO, MSB-0: 0 ignore CR, 1 the CR value wanted, 2 do not decrement CTR,
 ;; 3 branch when CTR = 0 (else when CTR /= 0), 4 a prediction hint.
 ;; Decrements CTR when BO2 = 0 and yields the "condition met" test.
+;; On :oea64 in 32-bit mode (MSR[SF] = 0), CTR's low 32 bits are tested ([PPCISA] Book I).
 (defmacro bo-cond (bo bi)
   `(progn
      (when (= (msb-bit 5 ,bo 2) 0)
        (set-reg ctr (xwrap (- (reg ctr) 1))))
      (and (or (= (msb-bit 5 ,bo 2) 1)
-              (/= (b2i (/= (reg ctr) 0)) (msb-bit 5 ,bo 3)))
+              (/= (b2i (/= ,(if (ppu-model-has :oea64)
+                                '(if (= (ldb (byte 1 63) (ppu-msr cpu)) 0) (wrap 32 (reg ctr)) (reg ctr))
+                                '(reg ctr))
+                            0))
+                  (msb-bit 5 ,bo 3)))
           (or (= (msb-bit 5 ,bo 0) 1)
               (= (cr-bit ,bi) (msb-bit 5 ,bo 1))))))
 
 (defppu b ((18 6) "li:24 aa:1 lk:1") (:asm "b" (rel li)) (:doc "Branch")
   (let ((off (sext 26 (ash li 2))))
     (when (= lk 1) (set-reg lr (next-pc)))
-    (branch-to (if (= aa 1) off (pc-rel off)))))
+    (branch-to (sf-addr (if (= aa 1) off (pc-rel off))))))
 
 (defppu bc ((16 6) "bo:5 bi:5 bd:14 aa:1 lk:1") (:asm "bc" bo bi (rel bd))
   (:doc "Branch Conditional")
   (let ((off (sext 16 (ash bd 2))) (taken (bo-cond bo bi)))
     (when (= lk 1) (set-reg lr (next-pc)))
-    (when taken (branch-to (if (= aa 1) off (pc-rel off))))))
+    (when taken (branch-to (sf-addr (if (= aa 1) off (pc-rel off)))))))
 
 (defppu bclr ((19 6) "bo:5 bi:5 000 bh:2" (16 10) "lk:1") (:asm "bclr" bo bi bh)
   (:doc "Branch Conditional to Link Register")
-  (let ((target (logand (reg lr) (wrap 64 (lognot 3)))) (taken (bo-cond bo bi)))
+  (let ((target (sf-addr (logand (reg lr) (wrap 64 (lognot 3))))) (taken (bo-cond bo bi)))
     (when (= lk 1) (set-reg lr (next-pc)))
     (when taken (branch-to target))))
 
 ;; BO2 = 0 is an invalid form for bcctr: CTR is never decremented here
 (defppu bcctr ((19 6) "bo:5 bi:5 000 bh:2" (528 10) "lk:1") (:asm "bcctr" bo bi bh)
   (:doc "Branch Conditional to Count Register")
-  (let ((target (logand (reg ctr) (wrap 64 (lognot 3)))))
+  (let ((target (sf-addr (logand (reg ctr) (wrap 64 (lognot 3))))))
     (when (= lk 1) (set-reg lr (next-pc)))
     (when (or (= (msb-bit 5 bo 0) 1) (= (cr-bit bi) (msb-bit 5 bo 1)))
       (branch-to target))))
