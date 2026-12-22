@@ -66,6 +66,10 @@
                    (16 "the owner's priority after its sleep") (20 "the owner after its unlock: order")
                    (24 "  its priority") (28 "the second spinner saw the flag: order")
                    (32 "the asker got the mutex: order")))
+      ((= part 7)
+       (show-words (0 "worker 0 ok") (4 "worker 1 ok") (8 "worker 2 ok")
+                   (12 "main ok") (16 "real handle tid match"))
+       (show "weak svc kinds" (k-weak-svc-kinds)))
       (t
        (show-words (0 "CreateThread core 0") (4 "CreateThread core 1") (8 "CreateThread core 2")
                    (16 "the word"))

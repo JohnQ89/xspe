@@ -107,7 +107,7 @@
 (defparameter *thr-conc-weak* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 1))
 (defparameter *thr-weak-ok* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-wait-start* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*)
+(weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok* *thr-held-core*)
 ;; the mode of a run and its host clock epoch are set before its boot/reset
 (weak-globals :frozen *sched-host* *clock-host0*)
 

@@ -679,7 +679,7 @@
                      (setf (aref *thr-fresh* slot) 0)
                      (os-setup slot))
                    (setf (aref *thr-weak-ok* slot) 0
-                         (aref *thr-conc-weak* slot) (sched-conc-try-weak-p slot))
+                         (aref *thr-conc-weak* slot) (if (os-weak-allow-p slot) (sched-conc-try-weak-p slot) 0))
                    (setq *sched-unlocked* (+ *sched-unlocked* 1))
                    (sched-lock-leave)
                    (let ((n (sched-host-run slot)))

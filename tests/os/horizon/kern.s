@@ -40,6 +40,8 @@ start:  mov     w19, w1                 // the main thread's handle
         b.eq    t_sched
         cmp     x0, #6
         b.eq    t_stop
+        cmp     x0, #7
+        b.eq    t_weak_svcs
         svc     #0x7
 
 // ---- 1: threads ----------------------------------------------------------------------
@@ -786,6 +788,100 @@ query_loop:
         svc     #0x6
         ldar    w9, [x22]
         cbz     w9, 1b
+        ret
+
+// ---- 7: weak-lock pure/per-thread SVCs across four threads ------------------------------
+t_weak_svcs:
+        mov     w24, #0                 // three workers on cores 0, 1, 2
+        adrp    x23, hs
+        add     x23, x23, :lo12:hs
+        adrp    x25, stacks
+        add     x25, x25, :lo12:stacks
+ws_make:
+        adr     x1, weak_worker
+        mov     x2, x24
+        add     x25, x25, #0x4000
+        mov     x3, x25
+        mov     w4, #44
+        mov     w5, w24
+        svc     #0x8
+        str     w1, [x23, w24, uxtw #2]
+        mov     w0, w1
+        svc     #0x9
+        add     w24, w24, #1
+        cmp     w24, #3
+        b.ne    ws_make
+        mov     x0, #3
+        bl      weak_svc_loop
+        // compare GetThreadId(real handle w19, strong fallback) against weak pseudo-handle id in x0
+        mov     x26, x0
+        mov     w1, w19
+        svc     #0x25
+        mov     w9, #0
+        cbnz    w0, 1f
+        cmp     x1, x26
+        b.ne    1f
+        mov     w9, #1
+1:      str     w9, [x20, #16]
+        mov     w24, #0                 // join workers
+ws_join:
+        add     x1, x23, w24, uxtw #2
+        mov     w2, #1
+        mov     x3, #-1
+        svc     #0x18
+        add     w24, w24, #1
+        cmp     w24, #3
+        b.ne    ws_join
+        svc     #0x7
+
+weak_worker:
+        bl      weak_svc_loop
+        svc     #0xa
+
+// Exercise all 6 weak SVCs 200 times for thread index X0 (0..3); store 1 at res + 4*X0 if all pass,
+// and return the thread's GetThreadId(+pseudo-thread+) in X0.
+weak_svc_loop:
+        mov     x11, x0
+        mov     w12, #1                 // ok flag
+        mov     w13, #200               // rounds
+        mov     x14, #0                 // last tid
+1:      svc     #0x10                   // GetCurrentProcessorNumber -> 0..2
+        cmp     w0, #3
+        b.lo    2f
+        mov     w12, #0
+2:      mov     w1, #-32768             // +pseudo-thread+ = 0xFFFF8000
+        svc     #0x25                   // GetThreadId(self)
+        cbnz    w0, 3f
+        cbz     x1, 3f
+        mov     x14, x1
+        b       4f
+3:      mov     w12, #0
+4:      mrs     x9, tpidrro_el0
+        mov     w10, #0xbeef
+        strh    w10, [x9, #0x102]
+        svc     #0x36                   // SynchronizePreemptionState
+        ldrh    w10, [x9, #0x102]
+        cbz     w10, 5f
+        mov     w12, #0
+5:      mov     w0, #0
+        mov     x1, #0
+        mov     x2, #0
+        mov     x3, #0
+        svc     #0x3c                   // KernelDebug
+        mov     w0, #0
+        svc     #0x3d                   // ChangeKernelTraceState
+        mov     w0, #0
+        mov     x1, #0
+        mov     x2, #0
+        svc     #0x5d                   // InvalidateProcessDataCache
+        cbz     w0, 6f
+        mov     w12, #0
+6:      subs    w13, w13, #1
+        b.ne    1b
+        adrp    x9, res
+        add     x9, x9, :lo12:res
+        str     w12, [x9, w11, uxtw #2]
+        mov     x0, x14
         ret
 
         .section .rodata

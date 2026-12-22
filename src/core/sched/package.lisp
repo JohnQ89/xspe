@@ -15,7 +15,7 @@
     #:thread-max #:thread-free #:thread-created #:thread-ready #:thread-waiting #:thread-zombie
     #:wait-none #:no-deadline
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
-    #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
+    #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask* #:*thr-held-core*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
     #:*thr-wait-buckets*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset
@@ -25,7 +25,7 @@
     #:clock-advance-to #:clock-skip #:clock-deadline #:define-machine-state
     #:clock-reset
     ;; the hooks a system defines again (hooks.lisp)
-    #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
+    #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-weak-allow-p #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
     #:os-unit-end #:os-host-core-limit

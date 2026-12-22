@@ -594,6 +594,7 @@
           (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0
           (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
+  (dotimes (i (* thread-max +k-weak-svc-count+)) (setf (aref *k-weak-calls* i) 0))
   (event-reset)
   (vm-reset)
   (shm-reset)
@@ -675,6 +676,97 @@
   (declare (type (unsigned-byte 64) now) (ignorable now))
   nil)
 (defun nn-audio-next-deadline () no-deadline)
+
+(defconstant +tls-interrupt-flag+ #x102)
+(defconstant +k-weak-svc-count+ 6)
+(declaim (type (simple-array (unsigned-byte 64) (1536)) *k-weak-calls*))
+(defparameter *k-weak-calls* (make-array 1536 :element-type '(unsigned-byte 64) :initial-element 0))
+;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
+(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-weak-calls*)
+(weak-globals :frozen *npdm-is64* *horizon-trace*)
+
+(defun k-weak-svc-count (which)
+  "weak calls completed without the machine lock for Horizon weak SVC slot WHICH (0..5)"
+  (declare (type (unsigned-byte 32) which))
+  (let ((n 0))
+    (declare (type (unsigned-byte 64) n))
+    (dotimes (slot thread-max n)
+      (setq n (wrap 64 (+ n (aref *k-weak-calls* (+ (* slot +k-weak-svc-count+) which))))))))
+
+(defun k-weak-svc-kinds ()
+  "how many of the 6 weakened Horizon A64 SVCs ran at least once without the machine lock"
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (k +k-weak-svc-count+ n)
+      (when (> (k-weak-svc-count k) 0) (setq n (+ n 1))))))
+
+(defun os-weak-allow-p (slot)
+  "under sched_lock before an unlocked turn: disable weak dispatch when SetThreadActivity paused SLOT"
+  (declare (type (unsigned-byte 32) slot))
+  (= (aref *k-suspended* slot) 0))
+
+(defun os-call-weak (slot)
+  "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure and
+   per-thread SVCs (#x10 GetCurrentProcessorNumber, #x25 GetThreadId(self), #x36 SynchronizePreemptionState,
+   #x3C KernelDebug, #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) without taking
+   sched_lock -> 0, or OS-CALL-NOT-WEAK for every other SVC, nn hook, 32-bit process, or active trace."
+  (declare (type (unsigned-byte 32) slot))
+  (when (or (proc32-p) (/= *horizon-trace* 0))
+    (return-from os-call-weak os-call-not-weak))
+  (let* ((cpu (aref *k-cpu* slot))
+         (pc (a64-pc cpu))
+         (n (ldb (byte 16 5) (wr32 pc)))
+         (base (* slot +k-weak-svc-count+)))
+    (declare (type a64 cpu) (type (unsigned-byte 64) pc) (type (unsigned-byte 32) n base))
+    (case n
+      (#x10 ; svcGetCurrentProcessorNumber
+       (let ((core (aref *thr-held-core* slot)))
+         (declare (type (signed-byte 32) core))
+         (if (< core 0)
+             os-call-not-weak
+             (progn
+               (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+                     (aref *k-late* slot) 0
+                     (aref (a64-x cpu) 0) (wrap 64 core)
+                     (aref *k-weak-calls* base) (wrap 64 (+ (aref *k-weak-calls* base) 1)))
+               0))))
+      (#x25 ; svcGetThreadId(+pseudo-thread+)
+       (if (/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+)
+           os-call-not-weak
+           (progn
+             (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+                   (aref *k-late* slot) 0
+                   (aref (a64-x cpu) 0) rc-ok
+                   (aref (a64-x cpu) 1) (aref *k-id* slot)
+                   (aref *k-weak-calls* (+ base 1)) (wrap 64 (+ (aref *k-weak-calls* (+ base 1)) 1)))
+             0)))
+      (#x36 ; svcSynchronizePreemptionState
+       (let ((tls (aref *k-tls* slot)))
+         (declare (type (unsigned-byte 64) tls))
+         (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+               (aref *k-late* slot) 0)
+         (unless (= tls 0)
+           (ww8 (+ tls +tls-interrupt-flag+) 0)
+           (ww8 (+ tls +tls-interrupt-flag+ 1) 0))
+         (setf (aref *k-weak-calls* (+ base 2)) (wrap 64 (+ (aref *k-weak-calls* (+ base 2)) 1)))
+         0))
+      (#x3C ; svcKernelDebug
+       (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+             (aref *k-late* slot) 0
+             (aref *k-weak-calls* (+ base 3)) (wrap 64 (+ (aref *k-weak-calls* (+ base 3)) 1)))
+       0)
+      (#x3D ; svcChangeKernelTraceState
+       (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+             (aref *k-late* slot) 0
+             (aref *k-weak-calls* (+ base 4)) (wrap 64 (+ (aref *k-weak-calls* (+ base 4)) 1)))
+       0)
+      (#x5D ; svcInvalidateProcessDataCache
+       (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
+             (aref *k-late* slot) 0
+             (aref (a64-x cpu) 0) rc-ok
+             (aref *k-weak-calls* (+ base 5)) (wrap 64 (+ (aref *k-weak-calls* (+ base 5)) 1)))
+       0)
+      (otherwise os-call-not-weak))))
 
 (defun os-call (slot)
   "the SVC thread SLOT stopped on -> 0, or the SCHED-STOP- code that ends the run"
@@ -1068,7 +1160,6 @@
 
 ;; svcSynchronizePreemptionState (ScarletNX's core_synchronize): the interrupt flag in the caller's TLS (0x102, a
 ;; halfword), which the SDK found set, is 0 again
-(defconstant +tls-interrupt-flag+ #x102)
 (defsvc synchronize-preemption-state
   (let ((tls (aref *k-tls* *thr-current*)))
     (declare (type (unsigned-byte 64) tls))

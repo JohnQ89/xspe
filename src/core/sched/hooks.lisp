@@ -72,7 +72,7 @@
 
 (in-package :sched)
 
-(declaim (notinline os-setup os-call-p os-call os-call-weak os-step os-fault-p os-set-result os-timeout os-pick os-tick
+(declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end
                     os-stall-dump os-host-core-limit))
@@ -82,6 +82,7 @@
 (defun os-call (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) 0)
 (defconstant os-call-not-weak #x100)       ; os-call-weak ran nothing: the call takes the machine lock
 (defun os-call-weak (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) os-call-not-weak)
+(defun os-weak-allow-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) t)
 (defun os-step (slot max)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max) (ignorable slot max))
   1)
