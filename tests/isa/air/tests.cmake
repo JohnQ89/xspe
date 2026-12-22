@@ -20,21 +20,23 @@ xspe_eval_test(air_sample ${XSPE_CORE} ${XSPE_AIR} ${air_dir}/sample.lisp)
 # Bidirectional generic matching (SPIR-V -> AIR and AIR -> SPIR-V) via src/isel
 xspe_eval_test(air_bidir ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_AIR} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${air_dir}/bidir.lisp)
 
+set(air_val_live OFF)
 if(APPLE)
-    set(air_val_live OFF)
     if(XSPE_WITH_METAL)
         set(air_val_live ON)
     endif()
-    add_test(NAME air_val
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/air_val.rsp ${XSPE_CC_ARG}
-            "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_AIR}" -DGEN=${air_dir}/emit.lisp
-            "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel"
-            -DTESTSRC=${air_dir}/val_test.m -DOUT=${CMAKE_CURRENT_BINARY_DIR}/airval
-            -DLIVE=${air_val_live} -DRUN_SPECS=OFF "-DRUN_OK=air_val ok"
-            "-DEXPECT=vs=air\\.invariant,fs=air\\.compile\\.framebuffer_fetch_enable"
-            -P ${air_dir}/val.cmake)
-    set_tests_properties(air_val PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
+endif()
+add_test(NAME air_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/air_val.rsp ${XSPE_CC_ARG}
+        "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_AIR}" -DGEN=${air_dir}/emit.lisp
+        "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel"
+        -DTESTSRC=${air_dir}/val_test.m -DOUT=${CMAKE_CURRENT_BINARY_DIR}/airval
+        -DLIVE=${air_val_live} -DRUN_SPECS=OFF "-DRUN_OK=air_val ok"
+        "-DEXPECT=vs=air\\.invariant,fs=air\\.compile\\.framebuffer_fetch_enable"
+        -P ${air_dir}/val.cmake)
+set_tests_properties(air_val PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
 
+if(APPLE)
     add_test(NAME air_math_strict
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/air_math_strict.rsp ${XSPE_CC_ARG}
             "-DLISP=${XSPE_CORE};${XSPE_AIR}" -DGEN=${air_dir}/math_strict.lisp

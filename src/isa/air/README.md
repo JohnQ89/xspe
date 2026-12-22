@@ -78,9 +78,10 @@ a fold candidate.
 - `air_bidir`: proves bidirectional generic matching (`SPIR-V -> AIR`
   and `AIR -> SPIR-V`, 4-lane vector and scalar) via `src/isel/cover`
   with differential bit-for-bit evaluation.
-- `air_val` (macOS): validates emitted `.metallib` libraries offline
-  with `metal-readobj --all` or `metal-objdump -ml --disassemble` when
-  that is the found tool, and with `llvm-dis`, then loads them via
+- `air_val`: validates emitted `.metallib` libraries offline on every
+  platform with `metal-readobj --all` or `metal-objdump -ml
+  --disassemble` when found, and with `llvm-dis`. On macOS with
+  `XSPE_WITH_METAL=ON` it also loads them via
   `MTLDevice.newLibraryWithData:error:` and builds Metal pipeline states
   under `MTL_DEBUG_LAYER=1`. Its `val.cmake` validator and `airlib.h`
   loader are shared with `isel_airval`. `isel_airgpu` uses the
