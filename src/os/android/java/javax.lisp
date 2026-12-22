@@ -2,776 +2,337 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial
-;;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(defjava-class "Ljavax/microedition/khronos/egl/EGL;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "javax/microedition/khronos/egl/EGL.java")
-(defjava-class "Ljavax/microedition/khronos/egl/EGL10;" :super "Ljava/lang/Object;" :interfaces
-  ("Ljavax/microedition/khronos/egl/EGL;")
-  :access (:public :abstract :interface)
-  :source "javax/microedition/khronos/egl/EGL10.java")
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_DEFAULT_DISPLAY" "Ljava/lang/Object;" :type
-  :jobject :access
-  (:public :static :final))
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_CONTEXT"
-  "Ljavax/microedition/khronos/egl/EGLContext;"
-  :type :jobject
-  :access (:public :static :final))
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_DISPLAY"
-  "Ljavax/microedition/khronos/egl/EGLDisplay;"
-  :type :jobject
-  :access (:public :static :final))
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_SURFACE"
-  "Ljavax/microedition/khronos/egl/EGLSurface;"
-  :type :jobject
-  :access (:public :static :final))
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SUCCESS" "I" :type :jint :access
-  (:public :static :final)
-  :value 12288)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NOT_INITIALIZED" "I" :type :jint :access
-  (:public :static :final)
-  :value 12289)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_ACCESS" "I" :type :jint :access
-  (:public :static :final)
-  :value 12290)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_ALLOC" "I" :type :jint :access
-  (:public :static :final)
-  :value 12291)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_ATTRIBUTE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12292)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_CONFIG" "I" :type :jint :access
-  (:public :static :final)
-  :value 12293)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_CONTEXT" "I" :type :jint :access
-  (:public :static :final)
-  :value 12294)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_CURRENT_SURFACE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12295)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_DISPLAY" "I" :type :jint :access
-  (:public :static :final)
-  :value 12296)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_MATCH" "I" :type :jint :access
-  (:public :static :final)
-  :value 12297)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_NATIVE_PIXMAP" "I" :type :jint :access
-  (:public :static :final)
-  :value 12298)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_NATIVE_WINDOW" "I" :type :jint :access
-  (:public :static :final)
-  :value 12299)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_PARAMETER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12300)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BAD_SURFACE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12301)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BUFFER_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12320)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_ALPHA_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12321)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_BLUE_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12322)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_GREEN_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12323)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_RED_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12324)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_DEPTH_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12325)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_STENCIL_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12326)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_CONFIG_CAVEAT" "I" :type :jint :access
-  (:public :static :final)
-  :value 12327)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_CONFIG_ID" "I" :type :jint :access
-  (:public :static :final)
-  :value 12328)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_LEVEL" "I" :type :jint :access
-  (:public :static :final)
-  :value 12329)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_MAX_PBUFFER_HEIGHT" "I" :type :jint :access
-  (:public :static :final)
-  :value 12330)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_MAX_PBUFFER_PIXELS" "I" :type :jint :access
-  (:public :static :final)
-  :value 12331)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_MAX_PBUFFER_WIDTH" "I" :type :jint :access
-  (:public :static :final)
-  :value 12332)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NATIVE_RENDERABLE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12333)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NATIVE_VISUAL_ID" "I" :type :jint :access
-  (:public :static :final)
-  :value 12334)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NATIVE_VISUAL_TYPE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12335)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SAMPLES" "I" :type :jint :access
-  (:public :static :final)
-  :value 12337)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SAMPLE_BUFFERS" "I" :type :jint :access
-  (:public :static :final)
-  :value 12338)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SURFACE_TYPE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12339)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_TRANSPARENT_TYPE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12340)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_TRANSPARENT_BLUE_VALUE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12341)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_TRANSPARENT_GREEN_VALUE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12342)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_TRANSPARENT_RED_VALUE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12343)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NONE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12344)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_LUMINANCE_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12349)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_ALPHA_MASK_SIZE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12350)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_COLOR_BUFFER_TYPE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12351)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_RENDERABLE_TYPE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12352)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SLOW_CONFIG" "I" :type :jint :access
-  (:public :static :final)
-  :value 12368)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NON_CONFORMANT_CONFIG" "I" :type :jint :access
-  (:public :static :final)
-  :value 12369)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_TRANSPARENT_RGB" "I" :type :jint :access
-  (:public :static :final)
-  :value 12370)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_RGB_BUFFER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12430)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_LUMINANCE_BUFFER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12431)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_VENDOR" "I" :type :jint :access
-  (:public :static :final)
-  :value 12371)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_VERSION" "I" :type :jint :access
-  (:public :static :final)
-  :value 12372)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_EXTENSIONS" "I" :type :jint :access
-  (:public :static :final)
-  :value 12373)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_HEIGHT" "I" :type :jint :access
-  (:public :static :final)
-  :value 12374)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_WIDTH" "I" :type :jint :access
-  (:public :static :final)
-  :value 12375)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_LARGEST_PBUFFER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12376)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_RENDER_BUFFER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12422)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_COLORSPACE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12423)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_ALPHA_FORMAT" "I" :type :jint :access
-  (:public :static :final)
-  :value 12424)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_HORIZONTAL_RESOLUTION" "I" :type :jint :access
-  (:public :static :final)
-  :value 12432)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_VERTICAL_RESOLUTION" "I" :type :jint :access
-  (:public :static :final)
-  :value 12433)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_PIXEL_ASPECT_RATIO" "I" :type :jint :access
-  (:public :static :final)
-  :value 12434)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_SINGLE_BUFFER" "I" :type :jint :access
-  (:public :static :final)
-  :value 12421)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_CORE_NATIVE_ENGINE" "I" :type :jint :access
-  (:public :static :final)
-  :value 12379)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_DRAW" "I" :type :jint :access
-  (:public :static :final)
-  :value 12377)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_READ" "I" :type :jint :access
-  (:public :static :final)
-  :value 12378)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_DONT_CARE" "I" :type :jint :access
-  (:public :static :final)
-  :value -1)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_PBUFFER_BIT" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_PIXMAP_BIT" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Ljavax/microedition/khronos/egl/EGL10;" "EGL_WINDOW_BIT" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglChooseConfig"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;[I[Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (attrib_list :jarray) (configs :jarray) (config_size :jint) (num_config :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglCopyBuffers"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;Ljava/lang/Object;)Z"
-  :ret :jboolean
-  :args ((display :jobject) (surface :jobject) (native_pixmap :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglCreateContext"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljavax/microedition/khronos/egl/EGLContext;[I)Ljavax/microedition/khronos/egl/EGLContext;"
-  :ret :jobject
-  :args ((display :jobject) (config :jobject) (share_context :jobject) (attrib_list :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglCreatePbufferSurface"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
-  :ret :jobject
-  :args ((display :jobject) (config :jobject) (attrib_list :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglCreatePixmapSurface"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljava/lang/Object;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
-  :ret :jobject
-  :args ((display :jobject) (config :jobject) (native_pixmap :jobject) (attrib_list :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglCreateWindowSurface"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljava/lang/Object;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
-  :ret :jobject
-  :args ((display :jobject) (config :jobject) (native_window :jobject) (attrib_list :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglDestroyContext"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;)Z"
-  :ret :jboolean
-  :args ((display :jobject) (context :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglDestroySurface"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;)Z"
-  :ret :jboolean
-  :args ((display :jobject) (surface :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetConfigAttrib"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (config :jobject) (attribute :jint) (value :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetConfigs"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;[Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (configs :jarray) (config_size :jint) (num_config :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetCurrentContext"
-  "()Ljavax/microedition/khronos/egl/EGLContext;"
-  :ret :jobject
-  :args ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetCurrentDisplay"
-  "()Ljavax/microedition/khronos/egl/EGLDisplay;"
-  :ret :jobject
-  :args ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetCurrentSurface"
-  "(I)Ljavax/microedition/khronos/egl/EGLSurface;"
-  :ret :jobject
-  :args ((readdraw :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetDisplay"
-  "(Ljava/lang/Object;)Ljavax/microedition/khronos/egl/EGLDisplay;"
-  :ret :jobject
-  :args ((native_display :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglGetError" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglInitialize"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (major_minor :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglMakeCurrent"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;Ljavax/microedition/khronos/egl/EGLSurface;Ljavax/microedition/khronos/egl/EGLContext;)Z"
-  :ret :jboolean
-  :args ((display :jobject) (draw :jobject) (read :jobject) (context :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglQueryContext"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;I[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (context :jobject) (attribute :jint) (value :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglQueryString"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;I)Ljava/lang/String;"
-  :ret :jstring
-  :args ((display :jobject) (name :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglQuerySurface"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;I[I)Z"
-  :ret :jboolean
-  :args ((display :jobject) (surface :jobject) (attribute :jint) (value :jarray))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglSwapBuffers"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;)Z"
-  :ret :jboolean
-  :args ((display :jobject) (surface :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglTerminate"
-  "(Ljavax/microedition/khronos/egl/EGLDisplay;)Z"
-  :ret :jboolean
-  :args ((display :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglWaitGL" "()Z" :ret :jboolean :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "eglWaitNative" "(ILjava/lang/Object;)Z" :ret :jboolean :args
-  ((engine :jint) (bind-target :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGL10;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Ljavax/microedition/khronos/egl/EGL10;" "EGL_DEFAULT_DISPLAY" "Ljava/lang/Object;" 0)
-    (dex-sput-object "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_CONTEXT"
-      "Ljavax/microedition/khronos/egl/EGLContext;"
-      0)
-    (dex-sput-object "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_DISPLAY"
-      "Ljavax/microedition/khronos/egl/EGLDisplay;"
-      0)
-    (dex-sput-object "Ljavax/microedition/khronos/egl/EGL10;" "EGL_NO_SURFACE"
-      "Ljavax/microedition/khronos/egl/EGLSurface;"
-      0)))
-(defjava-class "Ljavax/microedition/khronos/egl/EGL11;" :super "Ljava/lang/Object;" :interfaces
-  ("Ljavax/microedition/khronos/egl/EGL10;")
-  :access (:public :abstract :interface)
-  :source "javax/microedition/khronos/egl/EGL11.java")
-(defjava-field "Ljavax/microedition/khronos/egl/EGL11;" "EGL_CONTEXT_LOST" "I" :type :jint :access
-  (:public :static :final)
-  :value 12302)
-(defjava-class "Ljavax/microedition/khronos/egl/EGLConfig;" :super "Ljava/lang/Object;" :access
-  (:public :abstract)
-  :source "javax/microedition/khronos/egl/EGLConfig.java")
-(defjava "Ljavax/microedition/khronos/egl/EGLConfig;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava-class "Ljavax/microedition/khronos/egl/EGLContext;" :super "Ljava/lang/Object;" :access
-  (:public :abstract)
-  :source "javax/microedition/khronos/egl/EGLContext.java")
-(defjava-field "Ljavax/microedition/khronos/egl/EGLContext;" "EGL_INSTANCE"
-  "Ljavax/microedition/khronos/egl/EGL;"
-  :type :jobject
-  :access (:private :static :final))
-(defjava "Ljavax/microedition/khronos/egl/EGLContext;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Ljavax/microedition/khronos/egl/EGLContext;" "getEGL" "()Ljavax/microedition/khronos/egl/EGL;" :ret
-  :jobject :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-sget-object "Ljavax/microedition/khronos/egl/EGLContext;" "EGL_INSTANCE"
-        "Ljavax/microedition/khronos/egl/EGL;"))))
-(defjava "Ljavax/microedition/khronos/egl/EGLContext;" "getGL" "()Ljavax/microedition/khronos/opengles/GL;"
-  :ret :jobject
-  :args ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/egl/EGLContext;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Ljavax/microedition/khronos/egl/EGLContext;" "EGL_INSTANCE"
-      "Ljavax/microedition/khronos/egl/EGL;"
-      (let
-        ((%new-1 (dex-new-instance "Lsnx/android/opengl/Egl10;")))
-        (dex-invoke-direct %new-1 "Lsnx/android/opengl/Egl10;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Ljavax/microedition/khronos/egl/EGLDisplay;" :super "Ljava/lang/Object;" :access
-  (:public :abstract)
-  :source "javax/microedition/khronos/egl/EGLDisplay.java")
-(defjava "Ljavax/microedition/khronos/egl/EGLDisplay;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava-class "Ljavax/microedition/khronos/egl/EGLSurface;" :super "Ljava/lang/Object;" :access
-  (:public :abstract)
-  :source "javax/microedition/khronos/egl/EGLSurface.java")
-(defjava "Ljavax/microedition/khronos/egl/EGLSurface;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava-class "Ljavax/microedition/khronos/opengles/GL;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "javax/microedition/khronos/opengles/GL.java")
-(defjava-class "Ljavax/microedition/khronos/opengles/GL10;" :super "Ljava/lang/Object;" :interfaces
-  ("Ljavax/microedition/khronos/opengles/GL;")
-  :access (:public :abstract :interface)
-  :source "javax/microedition/khronos/opengles/GL10.java")
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glActiveTexture" "(I)V" :ret :void :args
-  ((texture :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glAlphaFunc" "(IF)V" :ret :void :args
-  ((func :jint) (ref :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glBindTexture" "(II)V" :ret :void :args
-  ((target :jint) (texture :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glBlendFunc" "(II)V" :ret :void :args
-  ((sfactor :jint) (dfactor :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glClear" "(I)V" :ret :void :args
-  ((mask :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glClearColor" "(FFFF)V" :ret :void :args
-  ((red :jfloat) (green :jfloat) (blue :jfloat) (alpha :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glClientActiveTexture" "(I)V" :ret :void :args
-  ((texture :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glColor4f" "(FFFF)V" :ret :void :args
-  ((red :jfloat) (green :jfloat) (blue :jfloat) (alpha :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glColor4x" "(IIII)V" :ret :void :args
-  ((red :jint) (green :jint) (blue :jint) (alpha :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glColorMask" "(ZZZZ)V" :ret :void :args
-  ((red :jboolean) (green :jboolean) (blue :jboolean) (alpha :jboolean))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glColorPointer" "(IIILjava/nio/Buffer;)V" :ret :void
-  :args ((size :jint) (type :jint) (stride :jint) (pointer :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glCullFace" "(I)V" :ret :void :args
-  ((mode :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDeleteTextures" "(I[II)V" :ret :void :args
-  ((n :jint) (textures :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDeleteTextures" "(ILjava/nio/IntBuffer;)V" :ret :void
-  :args ((n :jint) (textures :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDepthFunc" "(I)V" :ret :void :args
-  ((func :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDepthMask" "(Z)V" :ret :void :args
-  ((flag :jboolean))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDisable" "(I)V" :ret :void :args
-  ((cap :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDisableClientState" "(I)V" :ret :void :args
-  ((array :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDrawArrays" "(III)V" :ret :void :args
-  ((mode :jint) (first :jint) (count :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glDrawElements" "(IIILjava/nio/Buffer;)V" :ret :void
-  :args ((mode :jint) (count :jint) (type :jint) (indices :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glEnable" "(I)V" :ret :void :args
-  ((cap :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glEnableClientState" "(I)V" :ret :void :args
-  ((array :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glFinish" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glFlush" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glFrontFace" "(I)V" :ret :void :args
-  ((mode :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGenTextures" "(I[II)V" :ret :void :args
-  ((n :jint) (textures :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGenTextures" "(ILjava/nio/IntBuffer;)V" :ret :void
-  :args ((n :jint) (textures :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGetError" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGetIntegerv" "(I[II)V" :ret :void :args
-  ((pname :jint) (params :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGetIntegerv" "(ILjava/nio/IntBuffer;)V" :ret :void
-  :args ((pname :jint) (params :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glGetString" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((name :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glHint" "(II)V" :ret :void :args
-  ((target :jint) (mode :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glLoadIdentity" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glLoadMatrixf" "([FI)V" :ret :void :args
-  ((m :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glLoadMatrixf" "(Ljava/nio/FloatBuffer;)V" :ret :void
-  :args ((m :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glMatrixMode" "(I)V" :ret :void :args
-  ((mode :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glMultMatrixf" "([FI)V" :ret :void :args
-  ((m :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glMultMatrixf" "(Ljava/nio/FloatBuffer;)V" :ret :void
-  :args ((m :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glOrthof" "(FFFFFF)V" :ret :void :args
-  ((left :jfloat) (right :jfloat) (bottom :jfloat) (top :jfloat) (z-near :jfloat) (z-far :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glOrthox" "(IIIIII)V" :ret :void :args
-  ((left :jint) (right :jint) (bottom :jint) (top :jint) (z-near :jint) (z-far :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glPixelStorei" "(II)V" :ret :void :args
-  ((pname :jint) (param :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glPopMatrix" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glPushMatrix" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glReadPixels" "(IIIIIILjava/nio/Buffer;)V" :ret :void
-  :args ((x :jint) (y :jint) (width :jint) (height :jint) (format :jint) (type :jint) (pixels :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glRotatef" "(FFFF)V" :ret :void :args
-  ((angle :jfloat) (x :jfloat) (y :jfloat) (z :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glScalef" "(FFF)V" :ret :void :args
-  ((x :jfloat) (y :jfloat) (z :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glScissor" "(IIII)V" :ret :void :args
-  ((x :jint) (y :jint) (width :jint) (height :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glShadeModel" "(I)V" :ret :void :args
-  ((mode :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTexCoordPointer" "(IIILjava/nio/Buffer;)V" :ret :void
-  :args ((size :jint) (type :jint) (stride :jint) (pointer :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTexEnvf" "(IIF)V" :ret :void :args
-  ((target :jint) (pname :jint) (param :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTexImage2D" "(IIIIIIIILjava/nio/Buffer;)V" :ret :void
-  :args ((target :jint)
-          (level :jint)
-          (internalformat :jint)
-          (width :jint)
-          (height :jint)
-          (border :jint)
-          (format :jint)
-          (type :jint)
-          (pixels :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTexParameterf" "(IIF)V" :ret :void :args
-  ((target :jint) (pname :jint) (param :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTexSubImage2D" "(IIIIIIIILjava/nio/Buffer;)V" :ret
-  :void :args
-  ((target :jint)
-    (level :jint)
-    (xoffset :jint)
-    (yoffset :jint)
-    (width :jint)
-    (height :jint)
-    (format :jint)
-    (type :jint)
-    (pixels :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glTranslatef" "(FFF)V" :ret :void :args
-  ((x :jfloat) (y :jfloat) (z :jfloat))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glVertexPointer" "(IIILjava/nio/Buffer;)V" :ret :void
-  :args ((size :jint) (type :jint) (stride :jint) (pointer :jobject))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL10;" "glViewport" "(IIII)V" :ret :void :args
-  ((x :jint) (y :jint) (width :jint) (height :jint))
-  :access (:public :abstract))
-(defjava-class "Ljavax/microedition/khronos/opengles/GL11;" :super "Ljava/lang/Object;" :interfaces
-  ("Ljavax/microedition/khronos/opengles/GL10;")
-  :access (:public :abstract :interface)
-  :source "javax/microedition/khronos/opengles/GL11.java")
-(defjava "Ljavax/microedition/khronos/opengles/GL11;" "glColor4ub" "(BBBB)V" :ret :void :args
-  ((red :jbyte) (green :jbyte) (blue :jbyte) (alpha :jbyte))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL11;" "glTexEnvi" "(III)V" :ret :void :args
-  ((target :jint) (pname :jint) (param :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL11;" "glTexParameteri" "(III)V" :ret :void :args
-  ((target :jint) (pname :jint) (param :jint))
-  :access (:public :abstract))
-(defjava "Ljavax/microedition/khronos/opengles/GL11;" "glTexParameteriv" "(II[II)V" :ret :void :args
-  ((target :jint) (pname :jint) (params :jarray) (offset :jint))
-  :access (:public :abstract))
-(defjava-class "Ljavax/net/ssl/HttpsURLConnection;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/HttpsURLConnection;" "setHostnameVerifier" "(Ljavax/net/ssl/HostnameVerifier;)V"
-  :ret :void
-  :args ((a0 :jobject)))
-(defjava-class "Ljavax/net/ssl/KeyManagerFactory;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/KeyManagerFactory;" "getDefaultAlgorithm" "()Ljava/lang/String;" :ret :jstring
-  :args ())
-(defjava-todo "Ljavax/net/ssl/KeyManagerFactory;" "getInstance"
-  "(Ljava/lang/String;)Ljavax/net/ssl/KeyManagerFactory;"
-  :ret :jobject
-  :args ((a0 :jstring)))
-(defjava-todo "Ljavax/net/ssl/KeyManagerFactory;" "getKeyManagers" "()[Ljavax/net/ssl/KeyManager;" :ret :jarray
-  :args ())
-(defjava-todo "Ljavax/net/ssl/KeyManagerFactory;" "init" "(Ljava/security/KeyStore;[C)V" :ret :void :args
-  ((a0 :jobject) (a1 :jarray)))
-(defjava-class "Ljavax/net/ssl/SSLContext;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/SSLContext;" "getInstance" "(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;" :ret
-  :jobject :args
-  ((a0 :jstring)))
-(defjava-todo "Ljavax/net/ssl/SSLContext;" "getSocketFactory" "()Ljavax/net/ssl/SSLSocketFactory;" :ret
-  :jobject :args
-  ())
-(defjava-todo "Ljavax/net/ssl/SSLContext;" "init"
-  "([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V"
-  :ret :void
-  :args ((a0 :jarray) (a1 :jarray) (a2 :jobject)))
-(defjava-class "Ljavax/net/ssl/SSLException;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/SSLException;" "<init>" "(Ljava/lang/String;)V" :ret :void :args
-  ((a0 :jstring)))
-(defjava-class "Ljavax/net/ssl/SSLSession;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/SSLSession;" "getPeerCertificates" "()[Ljava/security/cert/Certificate;" :ret
-  :jarray :args
-  ())
-(defjava-class "Ljavax/net/ssl/SSLSocket;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/SSLSocket;" "bind" "(Ljava/net/SocketAddress;)V" :ret :void :args
-  ((a0 :jobject)))
-(defjava-todo "Ljavax/net/ssl/SSLSocket;" "connect" "(Ljava/net/SocketAddress;I)V" :ret :void :args
-  ((a0 :jobject) (a1 :jint)))
-(defjava-todo "Ljavax/net/ssl/SSLSocket;" "getSession" "()Ljavax/net/ssl/SSLSession;" :ret :jobject :args ())
-(defjava-todo "Ljavax/net/ssl/SSLSocket;" "setSoTimeout" "(I)V" :ret :void :args ((a0 :jint)))
-(defjava-class "Ljavax/net/ssl/SSLSocketFactory;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/SSLSocketFactory;" "createSocket" "()Ljava/net/Socket;" :ret :jobject :args ())
-(defjava-todo "Ljavax/net/ssl/SSLSocketFactory;" "createSocket"
-  "(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;"
-  :ret :jobject
-  :args ((a0 :jobject) (a1 :jstring) (a2 :jint) (a3 :jboolean)))
-(defjava-todo "Ljavax/net/ssl/SSLSocketFactory;" "getDefault" "()Ljavax/net/SocketFactory;" :ret :jobject :args
-  ())
-(defjava-class "Ljavax/net/ssl/TrustManagerFactory;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/TrustManagerFactory;" "getDefaultAlgorithm" "()Ljava/lang/String;" :ret :jstring
-  :args ())
-(defjava-todo "Ljavax/net/ssl/TrustManagerFactory;" "getInstance"
-  "(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;"
-  :ret :jobject
-  :args ((a0 :jstring)))
-(defjava-todo "Ljavax/net/ssl/TrustManagerFactory;" "getTrustManagers" "()[Ljavax/net/ssl/TrustManager;" :ret
-  :jarray :args
-  ())
-(defjava-todo "Ljavax/net/ssl/TrustManagerFactory;" "init" "(Ljava/security/KeyStore;)V" :ret :void :args
-  ((a0 :jobject)))
-(defjava-class "Ljavax/net/ssl/X509TrustManager;" :foreign 1)
-(defjava-todo "Ljavax/net/ssl/X509TrustManager;" "checkServerTrusted"
-  "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V"
-  :ret :void
-  :args ((a0 :jarray) (a1 :jstring)))
-(defjava-class "Ljavax/security/auth/x500/X500Principal;" :foreign 1)
-(defjava-todo "Ljavax/security/auth/x500/X500Principal;" "<init>" "(Ljava/lang/String;)V" :ret :void :args
-  ((a0 :jstring)))
-(defjava-todo "Ljavax/security/auth/x500/X500Principal;" "getName" "()Ljava/lang/String;" :ret :jstring :args
-  ())
-(defjava-class "Ljavax/xml/parsers/DocumentBuilder;" :foreign 1)
-(defjava-todo "Ljavax/xml/parsers/DocumentBuilder;" "parse" "(Ljava/io/File;)Lorg/w3c/dom/Document;" :ret
-  :jobject :args
-  ((a0 :jobject)))
-(defjava-class "Ljavax/xml/parsers/DocumentBuilderFactory;" :foreign 1)
-(defjava-todo "Ljavax/xml/parsers/DocumentBuilderFactory;" "newDocumentBuilder"
-  "()Ljavax/xml/parsers/DocumentBuilder;"
-  :ret :jobject
-  :args ())
-(defjava-todo "Ljavax/xml/parsers/DocumentBuilderFactory;" "newInstance"
-  "()Ljavax/xml/parsers/DocumentBuilderFactory;"
-  :ret :jobject
-  :args ())
-(defjava-todo "Ljavax/xml/parsers/DocumentBuilderFactory;" "setExpandEntityReferences" "(Z)V" :ret :void :args
-  ((a0 :jboolean)))
-(defjava-class "Ljavax/xml/stream/Location;" :foreign 1)
-(defjava-todo "Ljavax/xml/stream/Location;" "getColumnNumber" "()I" :ret :jint :args ())
-(defjava-todo "Ljavax/xml/stream/Location;" "getLineNumber" "()I" :ret :jint :args ())
-(defjava-class "Ljavax/xml/stream/XMLInputFactory;" :foreign 1)
-(defjava-field "Ljavax/xml/stream/XMLInputFactory;" "IS_COALESCING" "Ljava/lang/String;" :type :jstring)
-(defjava-field "Ljavax/xml/stream/XMLInputFactory;" "IS_NAMESPACE_AWARE" "Ljava/lang/String;" :type :jstring)
-(defjava-field "Ljavax/xml/stream/XMLInputFactory;" "IS_REPLACING_ENTITY_REFERENCES" "Ljava/lang/String;" :type
-  :jstring)
-(defjava-field "Ljavax/xml/stream/XMLInputFactory;" "IS_SUPPORTING_EXTERNAL_ENTITIES" "Ljava/lang/String;"
-  :type :jstring)
-(defjava-todo "Ljavax/xml/stream/XMLInputFactory;" "createXMLStreamReader"
-  "(Ljava/io/InputStream;)Ljavax/xml/stream/XMLStreamReader;"
-  :ret :jobject
-  :args ((a0 :jobject)))
-(defjava-todo "Ljavax/xml/stream/XMLInputFactory;" "createXMLStreamReader"
-  "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/xml/stream/XMLStreamReader;"
-  :ret :jobject
-  :args ((a0 :jobject) (a1 :jstring)))
-(defjava-todo "Ljavax/xml/stream/XMLInputFactory;" "createXMLStreamReader"
-  "(Ljava/io/Reader;)Ljavax/xml/stream/XMLStreamReader;"
-  :ret :jobject
-  :args ((a0 :jobject)))
-(defjava-todo "Ljavax/xml/stream/XMLInputFactory;" "newFactory" "()Ljavax/xml/stream/XMLInputFactory;" :ret
-  :jobject :args
-  ())
-(defjava-todo "Ljavax/xml/stream/XMLInputFactory;" "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" :ret
-  :void :args
-  ((a0 :jstring) (a1 :jobject)))
-(defjava-class "Ljavax/xml/stream/XMLStreamException;" :foreign 1)
-(defjava-todo "Ljavax/xml/stream/XMLStreamException;" "getMessage" "()Ljava/lang/String;" :ret :jstring :args
-  ())
-(defjava-class "Ljavax/xml/stream/XMLStreamReader;" :foreign 1)
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getAttributeCount" "()I" :ret :jint :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getAttributeLocalName" "(I)Ljava/lang/String;" :ret
-  :jstring :args
-  ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getAttributeNamespace" "(I)Ljava/lang/String;" :ret
-  :jstring :args
-  ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getAttributePrefix" "(I)Ljava/lang/String;" :ret :jstring
-  :args ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getAttributeValue" "(I)Ljava/lang/String;" :ret :jstring
-  :args ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getEncoding" "()Ljava/lang/String;" :ret :jstring :args
-  ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getLocalName" "()Ljava/lang/String;" :ret :jstring :args
-  ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getLocation" "()Ljavax/xml/stream/Location;" :ret :jobject
-  :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getNamespaceCount" "()I" :ret :jint :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getNamespacePrefix" "(I)Ljava/lang/String;" :ret :jstring
-  :args ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getNamespaceURI" "()Ljava/lang/String;" :ret :jstring :args
-  ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getNamespaceURI" "(I)Ljava/lang/String;" :ret :jstring
-  :args ((a0 :jint)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getNamespaceURI" "(Ljava/lang/String;)Ljava/lang/String;"
-  :ret :jstring
-  :args ((a0 :jstring)))
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getPrefix" "()Ljava/lang/String;" :ret :jstring :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "getText" "()Ljava/lang/String;" :ret :jstring :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "hasNext" "()Z" :ret :jboolean :args ())
-(defjava-todo "Ljavax/xml/stream/XMLStreamReader;" "next" "()I" :ret :jint :args ())
+(java-class "Ljavax/microedition/khronos/egl/EGL;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "javax/microedition/khronos/egl/EGL.java"))
+(java-class "Ljavax/microedition/khronos/egl/EGL10;"
+  (:super "Ljava/lang/Object;" :interfaces ("Ljavax/microedition/khronos/egl/EGL;")
+    :access (:public :abstract :interface) :source "javax/microedition/khronos/egl/EGL10.java")
+  (:field "EGL_DEFAULT_DISPLAY" "Ljava/lang/Object;" (:public :static :final))
+  (:field "EGL_NO_CONTEXT" "Ljavax/microedition/khronos/egl/EGLContext;" (:public :static :final))
+  (:field "EGL_NO_DISPLAY" "Ljavax/microedition/khronos/egl/EGLDisplay;" (:public :static :final))
+  (:field "EGL_NO_SURFACE" "Ljavax/microedition/khronos/egl/EGLSurface;" (:public :static :final))
+  (:field "EGL_SUCCESS" "I" (:public :static :final) 12288)
+  (:field "EGL_NOT_INITIALIZED" "I" (:public :static :final) 12289)
+  (:field "EGL_BAD_ACCESS" "I" (:public :static :final) 12290)
+  (:field "EGL_BAD_ALLOC" "I" (:public :static :final) 12291)
+  (:field "EGL_BAD_ATTRIBUTE" "I" (:public :static :final) 12292)
+  (:field "EGL_BAD_CONFIG" "I" (:public :static :final) 12293)
+  (:field "EGL_BAD_CONTEXT" "I" (:public :static :final) 12294)
+  (:field "EGL_BAD_CURRENT_SURFACE" "I" (:public :static :final) 12295)
+  (:field "EGL_BAD_DISPLAY" "I" (:public :static :final) 12296)
+  (:field "EGL_BAD_MATCH" "I" (:public :static :final) 12297)
+  (:field "EGL_BAD_NATIVE_PIXMAP" "I" (:public :static :final) 12298)
+  (:field "EGL_BAD_NATIVE_WINDOW" "I" (:public :static :final) 12299)
+  (:field "EGL_BAD_PARAMETER" "I" (:public :static :final) 12300)
+  (:field "EGL_BAD_SURFACE" "I" (:public :static :final) 12301)
+  (:field "EGL_BUFFER_SIZE" "I" (:public :static :final) 12320)
+  (:field "EGL_ALPHA_SIZE" "I" (:public :static :final) 12321)
+  (:field "EGL_BLUE_SIZE" "I" (:public :static :final) 12322)
+  (:field "EGL_GREEN_SIZE" "I" (:public :static :final) 12323)
+  (:field "EGL_RED_SIZE" "I" (:public :static :final) 12324)
+  (:field "EGL_DEPTH_SIZE" "I" (:public :static :final) 12325)
+  (:field "EGL_STENCIL_SIZE" "I" (:public :static :final) 12326)
+  (:field "EGL_CONFIG_CAVEAT" "I" (:public :static :final) 12327)
+  (:field "EGL_CONFIG_ID" "I" (:public :static :final) 12328)
+  (:field "EGL_LEVEL" "I" (:public :static :final) 12329)
+  (:field "EGL_MAX_PBUFFER_HEIGHT" "I" (:public :static :final) 12330)
+  (:field "EGL_MAX_PBUFFER_PIXELS" "I" (:public :static :final) 12331)
+  (:field "EGL_MAX_PBUFFER_WIDTH" "I" (:public :static :final) 12332)
+  (:field "EGL_NATIVE_RENDERABLE" "I" (:public :static :final) 12333)
+  (:field "EGL_NATIVE_VISUAL_ID" "I" (:public :static :final) 12334)
+  (:field "EGL_NATIVE_VISUAL_TYPE" "I" (:public :static :final) 12335)
+  (:field "EGL_SAMPLES" "I" (:public :static :final) 12337)
+  (:field "EGL_SAMPLE_BUFFERS" "I" (:public :static :final) 12338)
+  (:field "EGL_SURFACE_TYPE" "I" (:public :static :final) 12339)
+  (:field "EGL_TRANSPARENT_TYPE" "I" (:public :static :final) 12340)
+  (:field "EGL_TRANSPARENT_BLUE_VALUE" "I" (:public :static :final) 12341)
+  (:field "EGL_TRANSPARENT_GREEN_VALUE" "I" (:public :static :final) 12342)
+  (:field "EGL_TRANSPARENT_RED_VALUE" "I" (:public :static :final) 12343)
+  (:field "EGL_NONE" "I" (:public :static :final) 12344)
+  (:field "EGL_LUMINANCE_SIZE" "I" (:public :static :final) 12349)
+  (:field "EGL_ALPHA_MASK_SIZE" "I" (:public :static :final) 12350)
+  (:field "EGL_COLOR_BUFFER_TYPE" "I" (:public :static :final) 12351)
+  (:field "EGL_RENDERABLE_TYPE" "I" (:public :static :final) 12352)
+  (:field "EGL_SLOW_CONFIG" "I" (:public :static :final) 12368)
+  (:field "EGL_NON_CONFORMANT_CONFIG" "I" (:public :static :final) 12369)
+  (:field "EGL_TRANSPARENT_RGB" "I" (:public :static :final) 12370)
+  (:field "EGL_RGB_BUFFER" "I" (:public :static :final) 12430)
+  (:field "EGL_LUMINANCE_BUFFER" "I" (:public :static :final) 12431)
+  (:field "EGL_VENDOR" "I" (:public :static :final) 12371)
+  (:field "EGL_VERSION" "I" (:public :static :final) 12372)
+  (:field "EGL_EXTENSIONS" "I" (:public :static :final) 12373)
+  (:field "EGL_HEIGHT" "I" (:public :static :final) 12374)
+  (:field "EGL_WIDTH" "I" (:public :static :final) 12375)
+  (:field "EGL_LARGEST_PBUFFER" "I" (:public :static :final) 12376)
+  (:field "EGL_RENDER_BUFFER" "I" (:public :static :final) 12422)
+  (:field "EGL_COLORSPACE" "I" (:public :static :final) 12423)
+  (:field "EGL_ALPHA_FORMAT" "I" (:public :static :final) 12424)
+  (:field "EGL_HORIZONTAL_RESOLUTION" "I" (:public :static :final) 12432)
+  (:field "EGL_VERTICAL_RESOLUTION" "I" (:public :static :final) 12433)
+  (:field "EGL_PIXEL_ASPECT_RATIO" "I" (:public :static :final) 12434)
+  (:field "EGL_SINGLE_BUFFER" "I" (:public :static :final) 12421)
+  (:field "EGL_CORE_NATIVE_ENGINE" "I" (:public :static :final) 12379)
+  (:field "EGL_DRAW" "I" (:public :static :final) 12377)
+  (:field "EGL_READ" "I" (:public :static :final) 12378)
+  (:field "EGL_DONT_CARE" "I" (:public :static :final) -1)
+  (:field "EGL_PBUFFER_BIT" "I" (:public :static :final) 1)
+  (:field "EGL_PIXMAP_BIT" "I" (:public :static :final) 2)
+  (:field "EGL_WINDOW_BIT" "I" (:public :static :final) 4)
+  (:method "eglChooseConfig"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;[I[Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
+      (display attrib_list configs config_size num_config) (:public :abstract))
+  (:method "eglCopyBuffers"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;Ljava/lang/Object;)Z"
+      (display surface native_pixmap) (:public :abstract))
+  (:method "eglCreateContext"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljavax/microedition/khronos/egl/EGLContext;[I)Ljavax/microedition/khronos/egl/EGLContext;"
+      (display config share_context attrib_list) (:public :abstract))
+  (:method "eglCreatePbufferSurface"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
+      (display config attrib_list) (:public :abstract))
+  (:method "eglCreatePixmapSurface"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljava/lang/Object;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
+      (display config native_pixmap attrib_list) (:public :abstract))
+  (:method "eglCreateWindowSurface"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljava/lang/Object;[I)Ljavax/microedition/khronos/egl/EGLSurface;"
+      (display config native_window attrib_list) (:public :abstract))
+  (:method "eglDestroyContext"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;)Z"
+      (display context) (:public :abstract))
+  (:method "eglDestroySurface"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;)Z"
+      (display surface) (:public :abstract))
+  (:method "eglGetConfigAttrib"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
+      (display config attribute value) (:public :abstract))
+  (:method "eglGetConfigs"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;[Ljavax/microedition/khronos/egl/EGLConfig;I[I)Z"
+      (display configs config_size num_config) (:public :abstract))
+  (:method "eglGetCurrentContext" "()Ljavax/microedition/khronos/egl/EGLContext;" () (:public :abstract))
+  (:method "eglGetCurrentDisplay" "()Ljavax/microedition/khronos/egl/EGLDisplay;" () (:public :abstract))
+  (:method "eglGetCurrentSurface" "(I)Ljavax/microedition/khronos/egl/EGLSurface;" (readdraw)
+      (:public :abstract))
+  (:method "eglGetDisplay" "(Ljava/lang/Object;)Ljavax/microedition/khronos/egl/EGLDisplay;" (native_display)
+      (:public :abstract))
+  (:method "eglGetError" "()I" () (:public :abstract))
+  (:method "eglInitialize" "(Ljavax/microedition/khronos/egl/EGLDisplay;[I)Z" (display major_minor)
+      (:public :abstract))
+  (:method "eglMakeCurrent"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;Ljavax/microedition/khronos/egl/EGLSurface;Ljavax/microedition/khronos/egl/EGLContext;)Z"
+      (display draw read context) (:public :abstract))
+  (:method "eglQueryContext"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;I[I)Z"
+      (display context attribute value) (:public :abstract))
+  (:method "eglQueryString" "(Ljavax/microedition/khronos/egl/EGLDisplay;I)Ljava/lang/String;" (display name)
+      (:public :abstract))
+  (:method "eglQuerySurface"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;I[I)Z"
+      (display surface attribute value) (:public :abstract))
+  (:method "eglSwapBuffers"
+      "(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLSurface;)Z"
+      (display surface) (:public :abstract))
+  (:method "eglTerminate" "(Ljavax/microedition/khronos/egl/EGLDisplay;)Z" (display) (:public :abstract))
+  (:method "eglWaitGL" "()Z" () (:public :abstract))
+  (:method "eglWaitNative" "(ILjava/lang/Object;)Z" (engine bind-target) (:public :abstract))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "EGL_DEFAULT_DISPLAY" "Ljava/lang/Object;" 0)
+    (dex-sput-object :self "EGL_NO_CONTEXT" "Ljavax/microedition/khronos/egl/EGLContext;" 0)
+    (dex-sput-object :self "EGL_NO_DISPLAY" "Ljavax/microedition/khronos/egl/EGLDisplay;" 0)
+    (dex-sput-object :self "EGL_NO_SURFACE" "Ljavax/microedition/khronos/egl/EGLSurface;" 0)))
+(java-class "Ljavax/microedition/khronos/egl/EGL11;"
+  (:super "Ljava/lang/Object;" :interfaces ("Ljavax/microedition/khronos/egl/EGL10;")
+    :access (:public :abstract :interface) :source "javax/microedition/khronos/egl/EGL11.java")
+  (:field "EGL_CONTEXT_LOST" "I" (:public :static :final) 12302))
+(java-class "Ljavax/microedition/khronos/egl/EGLConfig;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract)
+    :source "javax/microedition/khronos/egl/EGLConfig.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
+(java-class "Ljavax/microedition/khronos/egl/EGLContext;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract)
+    :source "javax/microedition/khronos/egl/EGLContext.java")
+  (:field "EGL_INSTANCE" "Ljavax/microedition/khronos/egl/EGL;" (:private :static :final))
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "getEGL" "()Ljavax/microedition/khronos/egl/EGL;" () (:public :static)
+    (java-return (dex-sget-object :self "EGL_INSTANCE" "Ljavax/microedition/khronos/egl/EGL;")))
+  (:method "getGL" "()Ljavax/microedition/khronos/opengles/GL;" () (:public :abstract))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "EGL_INSTANCE" "Ljavax/microedition/khronos/egl/EGL;"
+      (java-new "Lsnx/android/opengl/Egl10;" "()V"))))
+(java-class "Ljavax/microedition/khronos/egl/EGLDisplay;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract)
+    :source "javax/microedition/khronos/egl/EGLDisplay.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
+(java-class "Ljavax/microedition/khronos/egl/EGLSurface;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract)
+    :source "javax/microedition/khronos/egl/EGLSurface.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
+(java-class "Ljavax/microedition/khronos/opengles/GL;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "javax/microedition/khronos/opengles/GL.java"))
+(java-class "Ljavax/microedition/khronos/opengles/GL10;"
+  (:super "Ljava/lang/Object;" :interfaces ("Ljavax/microedition/khronos/opengles/GL;")
+    :access (:public :abstract :interface) :source "javax/microedition/khronos/opengles/GL10.java")
+  (:method "glActiveTexture" "(I)V" (texture) (:public :abstract))
+  (:method "glAlphaFunc" "(IF)V" (func ref) (:public :abstract))
+  (:method "glBindTexture" "(II)V" (target texture) (:public :abstract))
+  (:method "glBlendFunc" "(II)V" (sfactor dfactor) (:public :abstract))
+  (:method "glClear" "(I)V" (mask) (:public :abstract))
+  (:method "glClearColor" "(FFFF)V" (red green blue alpha) (:public :abstract))
+  (:method "glClientActiveTexture" "(I)V" (texture) (:public :abstract))
+  (:method "glColor4f" "(FFFF)V" (red green blue alpha) (:public :abstract))
+  (:method "glColor4x" "(IIII)V" (red green blue alpha) (:public :abstract))
+  (:method "glColorMask" "(ZZZZ)V" (red green blue alpha) (:public :abstract))
+  (:method "glColorPointer" "(IIILjava/nio/Buffer;)V" (size type stride pointer) (:public :abstract))
+  (:method "glCullFace" "(I)V" (mode) (:public :abstract))
+  (:method "glDeleteTextures" "(I[II)V" (n textures offset) (:public :abstract))
+  (:method "glDeleteTextures" "(ILjava/nio/IntBuffer;)V" (n textures) (:public :abstract))
+  (:method "glDepthFunc" "(I)V" (func) (:public :abstract))
+  (:method "glDepthMask" "(Z)V" (flag) (:public :abstract))
+  (:method "glDisable" "(I)V" (cap) (:public :abstract))
+  (:method "glDisableClientState" "(I)V" (array) (:public :abstract))
+  (:method "glDrawArrays" "(III)V" (mode first count) (:public :abstract))
+  (:method "glDrawElements" "(IIILjava/nio/Buffer;)V" (mode count type indices) (:public :abstract))
+  (:method "glEnable" "(I)V" (cap) (:public :abstract))
+  (:method "glEnableClientState" "(I)V" (array) (:public :abstract))
+  (:method "glFinish" "()V" () (:public :abstract))
+  (:method "glFlush" "()V" () (:public :abstract))
+  (:method "glFrontFace" "(I)V" (mode) (:public :abstract))
+  (:method "glGenTextures" "(I[II)V" (n textures offset) (:public :abstract))
+  (:method "glGenTextures" "(ILjava/nio/IntBuffer;)V" (n textures) (:public :abstract))
+  (:method "glGetError" "()I" () (:public :abstract))
+  (:method "glGetIntegerv" "(I[II)V" (pname params offset) (:public :abstract))
+  (:method "glGetIntegerv" "(ILjava/nio/IntBuffer;)V" (pname params) (:public :abstract))
+  (:method "glGetString" "(I)Ljava/lang/String;" (name) (:public :abstract))
+  (:method "glHint" "(II)V" (target mode) (:public :abstract))
+  (:method "glLoadIdentity" "()V" () (:public :abstract))
+  (:method "glLoadMatrixf" "([FI)V" (m offset) (:public :abstract))
+  (:method "glLoadMatrixf" "(Ljava/nio/FloatBuffer;)V" (m) (:public :abstract))
+  (:method "glMatrixMode" "(I)V" (mode) (:public :abstract))
+  (:method "glMultMatrixf" "([FI)V" (m offset) (:public :abstract))
+  (:method "glMultMatrixf" "(Ljava/nio/FloatBuffer;)V" (m) (:public :abstract))
+  (:method "glOrthof" "(FFFFFF)V" (left right bottom top z-near z-far) (:public :abstract))
+  (:method "glOrthox" "(IIIIII)V" (left right bottom top z-near z-far) (:public :abstract))
+  (:method "glPixelStorei" "(II)V" (pname param) (:public :abstract))
+  (:method "glPopMatrix" "()V" () (:public :abstract))
+  (:method "glPushMatrix" "()V" () (:public :abstract))
+  (:method "glReadPixels" "(IIIIIILjava/nio/Buffer;)V" (x y width height format type pixels)
+      (:public :abstract))
+  (:method "glRotatef" "(FFFF)V" (angle x y z) (:public :abstract))
+  (:method "glScalef" "(FFF)V" (x y z) (:public :abstract))
+  (:method "glScissor" "(IIII)V" (x y width height) (:public :abstract))
+  (:method "glShadeModel" "(I)V" (mode) (:public :abstract))
+  (:method "glTexCoordPointer" "(IIILjava/nio/Buffer;)V" (size type stride pointer) (:public :abstract))
+  (:method "glTexEnvf" "(IIF)V" (target pname param) (:public :abstract))
+  (:method "glTexImage2D" "(IIIIIIIILjava/nio/Buffer;)V"
+      (target level internalformat width height border format type pixels) (:public :abstract))
+  (:method "glTexParameterf" "(IIF)V" (target pname param) (:public :abstract))
+  (:method "glTexSubImage2D" "(IIIIIIIILjava/nio/Buffer;)V"
+      (target level xoffset yoffset width height format type pixels) (:public :abstract))
+  (:method "glTranslatef" "(FFF)V" (x y z) (:public :abstract))
+  (:method "glVertexPointer" "(IIILjava/nio/Buffer;)V" (size type stride pointer) (:public :abstract))
+  (:method "glViewport" "(IIII)V" (x y width height) (:public :abstract)))
+(java-class "Ljavax/microedition/khronos/opengles/GL11;"
+  (:super "Ljava/lang/Object;" :interfaces ("Ljavax/microedition/khronos/opengles/GL10;")
+    :access (:public :abstract :interface) :source "javax/microedition/khronos/opengles/GL11.java")
+  (:method "glColor4ub" "(BBBB)V" (red green blue alpha) (:public :abstract))
+  (:method "glTexEnvi" "(III)V" (target pname param) (:public :abstract))
+  (:method "glTexParameteri" "(III)V" (target pname param) (:public :abstract))
+  (:method "glTexParameteriv" "(II[II)V" (target pname params offset) (:public :abstract)))
+(java-class "Ljavax/net/ssl/HttpsURLConnection;"
+  (:foreign 1)
+  (:todo "setHostnameVerifier" "(Ljavax/net/ssl/HostnameVerifier;)V" (a0) ()))
+(java-class "Ljavax/net/ssl/KeyManagerFactory;"
+  (:foreign 1)
+  (:todo "getDefaultAlgorithm" "()Ljava/lang/String;" () ())
+  (:todo "getInstance" "(Ljava/lang/String;)Ljavax/net/ssl/KeyManagerFactory;" (a0) ())
+  (:todo "getKeyManagers" "()[Ljavax/net/ssl/KeyManager;" () ())
+  (:todo "init" "(Ljava/security/KeyStore;[C)V" (a0 a1) ()))
+(java-class "Ljavax/net/ssl/SSLContext;"
+  (:foreign 1)
+  (:todo "getInstance" "(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;" (a0) ())
+  (:todo "getSocketFactory" "()Ljavax/net/ssl/SSLSocketFactory;" () ())
+  (:todo "init" "([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V"
+    (a0 a1 a2) ()))
+(java-class "Ljavax/net/ssl/SSLException;" (:foreign 1) (:todo "<init>" "(Ljava/lang/String;)V" (a0) ()))
+(java-class "Ljavax/net/ssl/SSLSession;"
+  (:foreign 1)
+  (:todo "getPeerCertificates" "()[Ljava/security/cert/Certificate;" () ()))
+(java-class "Ljavax/net/ssl/SSLSocket;"
+  (:foreign 1)
+  (:todo "bind" "(Ljava/net/SocketAddress;)V" (a0) ())
+  (:todo "connect" "(Ljava/net/SocketAddress;I)V" (a0 a1) ())
+  (:todo "getSession" "()Ljavax/net/ssl/SSLSession;" () ())
+  (:todo "setSoTimeout" "(I)V" (a0) ()))
+(java-class "Ljavax/net/ssl/SSLSocketFactory;"
+  (:foreign 1)
+  (:todo "createSocket" "()Ljava/net/Socket;" () ())
+  (:todo "createSocket" "(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;" (a0 a1 a2 a3) ())
+  (:todo "getDefault" "()Ljavax/net/SocketFactory;" () ()))
+(java-class "Ljavax/net/ssl/TrustManagerFactory;"
+  (:foreign 1)
+  (:todo "getDefaultAlgorithm" "()Ljava/lang/String;" () ())
+  (:todo "getInstance" "(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;" (a0) ())
+  (:todo "getTrustManagers" "()[Ljavax/net/ssl/TrustManager;" () ())
+  (:todo "init" "(Ljava/security/KeyStore;)V" (a0) ()))
+(java-class "Ljavax/net/ssl/X509TrustManager;"
+  (:foreign 1)
+  (:todo "checkServerTrusted" "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V" (a0 a1) ()))
+(java-class "Ljavax/security/auth/x500/X500Principal;"
+  (:foreign 1)
+  (:todo "<init>" "(Ljava/lang/String;)V" (a0) ())
+  (:todo "getName" "()Ljava/lang/String;" () ()))
+(java-class "Ljavax/xml/parsers/DocumentBuilder;"
+  (:foreign 1)
+  (:todo "parse" "(Ljava/io/File;)Lorg/w3c/dom/Document;" (a0) ()))
+(java-class "Ljavax/xml/parsers/DocumentBuilderFactory;"
+  (:foreign 1)
+  (:todo "newDocumentBuilder" "()Ljavax/xml/parsers/DocumentBuilder;" () ())
+  (:todo "newInstance" "()Ljavax/xml/parsers/DocumentBuilderFactory;" () ())
+  (:todo "setExpandEntityReferences" "(Z)V" (a0) ()))
+(java-class "Ljavax/xml/stream/Location;"
+  (:foreign 1)
+  (:todo "getColumnNumber" "()I" () ())
+  (:todo "getLineNumber" "()I" () ()))
+(java-class "Ljavax/xml/stream/XMLInputFactory;"
+  (:foreign 1)
+  (:field "IS_COALESCING" "Ljava/lang/String;")
+  (:field "IS_NAMESPACE_AWARE" "Ljava/lang/String;")
+  (:field "IS_REPLACING_ENTITY_REFERENCES" "Ljava/lang/String;")
+  (:field "IS_SUPPORTING_EXTERNAL_ENTITIES" "Ljava/lang/String;")
+  (:todo "createXMLStreamReader" "(Ljava/io/InputStream;)Ljavax/xml/stream/XMLStreamReader;" (a0) ())
+  (:todo "createXMLStreamReader" "(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/xml/stream/XMLStreamReader;"
+    (a0 a1) ())
+  (:todo "createXMLStreamReader" "(Ljava/io/Reader;)Ljavax/xml/stream/XMLStreamReader;" (a0) ())
+  (:todo "newFactory" "()Ljavax/xml/stream/XMLInputFactory;" () ())
+  (:todo "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" (a0 a1) ()))
+(java-class "Ljavax/xml/stream/XMLStreamException;"
+  (:foreign 1)
+  (:todo "getMessage" "()Ljava/lang/String;" () ()))
+(java-class "Ljavax/xml/stream/XMLStreamReader;"
+  (:foreign 1)
+  (:todo "getAttributeCount" "()I" () ())
+  (:todo "getAttributeLocalName" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getAttributeNamespace" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getAttributePrefix" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getAttributeValue" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getEncoding" "()Ljava/lang/String;" () ())
+  (:todo "getLocalName" "()Ljava/lang/String;" () ())
+  (:todo "getLocation" "()Ljavax/xml/stream/Location;" () ())
+  (:todo "getNamespaceCount" "()I" () ())
+  (:todo "getNamespacePrefix" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getNamespaceURI" "()Ljava/lang/String;" () ())
+  (:todo "getNamespaceURI" "(I)Ljava/lang/String;" (a0) ())
+  (:todo "getNamespaceURI" "(Ljava/lang/String;)Ljava/lang/String;" (a0) ())
+  (:todo "getPrefix" "()Ljava/lang/String;" () ())
+  (:todo "getText" "()Ljava/lang/String;" () ())
+  (:todo "hasNext" "()Z" () ())
+  (:todo "next" "()I" () ()))

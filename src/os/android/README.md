@@ -30,15 +30,20 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
 - **Java classes (`java/`):** ScarletNX's Android framework ([SCARLETNX-ANDROID]: its `android.*`,
   `org.*` and `snx.*`, 1044 Java files) translated by `tools/dexpar/jsrc.java`, one file a
   top-level library (`snx.lisp`, `org-apache.lisp`, ...), `android.*` one file a second package
-  (`android-app.lisp`, `android-view.lisp`, ...). Each class, field and
-  method is a `defjava-class`, `defjava-field` and `defjava` form with its DEX descriptor and its
-  types (`:jint`, `:jstring`, `:jobject`, `:jarray`, ...); a method's body runs it in the Dalvik
+  (`android-app.lisp`, `android-view.lisp`, ...). Each class is one `java-class` form
+  (`defjava.lisp`): its fields and methods by name and DEX descriptor, a method's body in the Dalvik
   instructions its compiled form has ([DEX039]: `dex-iget`, `dex-invoke-virtual`,
-  `dex-new-instance`, `dex-check-cast`, `dex-invoke-custom` for a lambda made a synthetic method),
-  over DEX values (a reference's 0 is null, a boolean is 0 or 1, a float is its bits). The
-  methods the framework only calls (the JDK's) and its native ones are `defjava-todo` stubs, for
-  the hooks. An initial import: no build loads these files yet; the test `android_java_read`
-  reads them.
+  `dex-check-cast`, `dex-invoke-custom` for a lambda made a synthetic method), over DEX values (a
+  reference's 0 is null, a boolean is 0 or 1, a float is its bits). What javac or d8 makes several
+  instructions of is one `java-*` macro: `java-new`, `java-string`, `java-array`, `java-field` and
+  `java-set-field` (a field of this), `java-instance`, `java-loop`, `java-for-each`, `java-return`;
+  `:self` is the class's own descriptor. A `java-class` expands to a `defjava-class`,
+  `defjava-field`s, `defjava`s and `defjava-todo`s (`dex.lisp`); the last are stubs for the hooks:
+  the native methods, and those the framework only calls (the JDK's). No kit loads these files yet:
+  the test `android_java_read` reads them, `android_java_load` registers their classes, and
+  `android_java_short` compares short forms with their long ones. Written again by
+  `java tools/dexpar/jsrc.java --out src/os/android/java --source TEXT SCARLETNX/src/android/framework`,
+  never by hand.
 
 ## Supported guest ISAs and composition interface
 

@@ -2,447 +2,155 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial
-;;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(defjava-class "Landroid/telephony/PhoneStateListener;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/PhoneStateListener.java")
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_NONE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_SERVICE_STATE" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_SIGNAL_STRENGTH" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_CALL_STATE" "I" :type :jint :access
-  (:public :static :final)
-  :value 32)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_DATA_CONNECTION_STATE" "I" :type :jint :access
-  (:public :static :final)
-  :value 64)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_DATA_ACTIVITY" "I" :type :jint :access
-  (:public :static :final)
-  :value 128)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_SIGNAL_STRENGTHS" "I" :type :jint :access
-  (:public :static :final)
-  :value 256)
-(defjava-field "Landroid/telephony/PhoneStateListener;" "LISTEN_CELL_INFO" "I" :type :jint :access
-  (:public :static :final)
-  :value 1024)
-(defjava "Landroid/telephony/PhoneStateListener;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/PhoneStateListener;" "<init>" "(Ljava/util/concurrent/Executor;)V" :ret :void
-  :args ((executor :jobject))
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/PhoneStateListener;" "onCallStateChanged" "(ILjava/lang/String;)V" :ret :void
-  :args ((state :jint) (phone-number :jstring))
-  :access (:public)
-  (block method))
-(defjava "Landroid/telephony/PhoneStateListener;" "onSignalStrengthsChanged"
-  "(Landroid/telephony/SignalStrength;)V"
-  :ret :void
-  :args ((signal-strength :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/telephony/PhoneStateListener;" "onDataConnectionStateChanged" "(I)V" :ret :void :args
-  ((state :jint))
-  :access (:public)
-  (block method))
-(defjava "Landroid/telephony/PhoneStateListener;" "onDataActivity" "(I)V" :ret :void :args
-  ((direction :jint))
-  :access (:public)
-  (block method))
-(defjava "Landroid/telephony/PhoneStateListener;" "onServiceStateChanged" "(Ljava/lang/Object;)V" :ret :void
-  :args ((service-state :jobject))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/telephony/SignalStrength;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/SignalStrength.java")
-(defjava-field "Landroid/telephony/SignalStrength;" "SIGNAL_STRENGTH_NONE_OR_UNKNOWN" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava "Landroid/telephony/SignalStrength;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/SignalStrength;" "getLevel" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/SignalStrength;" "SIGNAL_STRENGTH_NONE_OR_UNKNOWN" "I"))))
-(defjava "Landroid/telephony/SignalStrength;" "isGsm" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava-class "Landroid/telephony/SubscriptionManager;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/SubscriptionManager.java")
-(defjava-field "Landroid/telephony/SubscriptionManager;" "INVALID_SUBSCRIPTION_ID" "I" :type :jint :access
-  (:public :static :final)
-  :value -1)
-(defjava-field "Landroid/telephony/SubscriptionManager;" "INVALID_SIM_SLOT_INDEX" "I" :type :jint :access
-  (:public :static :final)
-  :value -1)
-(defjava-field "Landroid/telephony/SubscriptionManager;" "DEFAULT_SUBSCRIPTION_ID" "I" :type :jint :access
-  (:public :static :final)
-  :value 2147483647)
-(defjava "Landroid/telephony/SubscriptionManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/SubscriptionManager;" "getSlotIndex" "(I)I" :ret :jint :args
-  ((subscription-id :jint))
-  :access (:public :static)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/SubscriptionManager;" "INVALID_SIM_SLOT_INDEX" "I"))))
-(defjava "Landroid/telephony/SubscriptionManager;" "getDefaultSubscriptionId" "()I" :ret :jint :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/SubscriptionManager;" "INVALID_SUBSCRIPTION_ID" "I"))))
-(defjava "Landroid/telephony/SubscriptionManager;" "getDefaultDataSubscriptionId" "()I" :ret :jint :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/SubscriptionManager;" "INVALID_SUBSCRIPTION_ID" "I"))))
-(defjava "Landroid/telephony/SubscriptionManager;" "isValidSubscriptionId" "(I)Z" :ret :jboolean :args
-  ((subscription-id :jint))
-  :access (:public :static)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/SubscriptionManager;" "getActiveSubscriptionInfoList" "()Ljava/util/List;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/SubscriptionManager;" "getActiveSubscriptionInfoCount" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava-class "Landroid/telephony/TelephonyManager;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/TelephonyManager.java")
-(defjava-field "Landroid/telephony/TelephonyManager;" "PHONE_TYPE_NONE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/TelephonyManager;" "PHONE_TYPE_GSM" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/telephony/TelephonyManager;" "PHONE_TYPE_CDMA" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/telephony/TelephonyManager;" "PHONE_TYPE_SIP" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/telephony/TelephonyManager;" "SIM_STATE_UNKNOWN" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/TelephonyManager;" "SIM_STATE_ABSENT" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/telephony/TelephonyManager;" "SIM_STATE_READY" "I" :type :jint :access
-  (:public :static :final)
-  :value 5)
-(defjava-field "Landroid/telephony/TelephonyManager;" "NETWORK_TYPE_UNKNOWN" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/TelephonyManager;" "DATA_ACTIVITY_NONE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/TelephonyManager;" "DATA_DISCONNECTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/telephony/TelephonyManager;" "CALL_STATE_IDLE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava "Landroid/telephony/TelephonyManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/TelephonyManager;" "noPermission" "()Ljava/lang/SecurityException;" :ret :jobject
-  :args ()
-  :access (:private :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-2 (dex-new-instance "Ljava/lang/SecurityException;")))
-        (dex-invoke-direct %new-2 "Ljava/lang/SecurityException;" "<init>" "(Ljava/lang/String;)V"
-          (let
-            ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-const-string "getDeviceId: The user "))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-              (dex-invoke-static "Landroid/os/Process;" "myUid" "()I"))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-const-string " does not meet the requirements to access device identifiers."))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-        %new-2))))
-(defjava "Landroid/telephony/TelephonyManager;" "getDeviceId" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (dex-throw
-      (dex-invoke-static "Landroid/telephony/TelephonyManager;" "noPermission"
-        "()Ljava/lang/SecurityException;"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getDeviceId" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((slot-index :jint))
-  :access (:public)
-  (block method
-    (dex-throw
-      (dex-invoke-static "Landroid/telephony/TelephonyManager;" "noPermission"
-        "()Ljava/lang/SecurityException;"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getImei" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (dex-throw
-      (dex-invoke-static "Landroid/telephony/TelephonyManager;" "noPermission"
-        "()Ljava/lang/SecurityException;"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getImei" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((slot-index :jint))
-  :access (:public)
-  (block method
-    (dex-throw
-      (dex-invoke-static "Landroid/telephony/TelephonyManager;" "noPermission"
-        "()Ljava/lang/SecurityException;"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSubscriberId" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (dex-throw
-      (dex-invoke-static "Landroid/telephony/TelephonyManager;" "noPermission"
-        "()Ljava/lang/SecurityException;"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getLine1Number" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "getPhoneType" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "PHONE_TYPE_NONE" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSimState" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "SIM_STATE_ABSENT" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSimState" "(I)I" :ret :jint :args
-  ((slot-index :jint))
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "SIM_STATE_ABSENT" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSimOperator" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSimOperatorName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSimCountryIso" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getNetworkOperator" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getNetworkOperatorName" "()Ljava/lang/String;" :ret :jstring
-  :args ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getNetworkCountryIso" "()Ljava/lang/String;" :ret :jstring
-  :args ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/telephony/TelephonyManager;" "getNetworkType" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "NETWORK_TYPE_UNKNOWN" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getDataNetworkType" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "NETWORK_TYPE_UNKNOWN" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getDataActivity" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "DATA_ACTIVITY_NONE" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getDataState" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "DATA_DISCONNECTED" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getCallState" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/telephony/TelephonyManager;" "CALL_STATE_IDLE" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getSubscriptionId" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-sget "Landroid/telephony/SubscriptionManager;" "INVALID_SUBSCRIPTION_ID" "I"))))
-(defjava "Landroid/telephony/TelephonyManager;" "getPhoneCount" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "isNetworkRoaming" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "hasIccCard" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "isVoiceCapable" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "isSmsCapable" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "getSignalStrength" "()Landroid/telephony/SignalStrength;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/telephony/TelephonyManager;" "createForSubscriptionId"
-  "(I)Landroid/telephony/TelephonyManager;"
-  :ret :jobject
-  :args ((sub-id :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/telephony/TelephonyManager;" "listen" "(Landroid/telephony/PhoneStateListener;I)V" :ret
-  :void :args
-  ((listener :jobject) (events :jint))
-  :access (:public)
-  (block method))
-(defjava "Landroid/telephony/TelephonyManager;" "requestCellInfoUpdate"
-  "(Ljava/util/concurrent/Executor;Landroid/telephony/TelephonyManager$CellInfoCallback;)V"
-  :ret :void
-  :args ((executor :jobject) (callback :jobject))
-  :access (:public)
-  (block method
+(java-class "Landroid/telephony/PhoneStateListener;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/PhoneStateListener.java")
+  (:field "LISTEN_NONE" "I" (:public :static :final) 0)
+  (:field "LISTEN_SERVICE_STATE" "I" (:public :static :final) 1)
+  (:field "LISTEN_SIGNAL_STRENGTH" "I" (:public :static :final) 2)
+  (:field "LISTEN_CALL_STATE" "I" (:public :static :final) 32)
+  (:field "LISTEN_DATA_CONNECTION_STATE" "I" (:public :static :final) 64)
+  (:field "LISTEN_DATA_ACTIVITY" "I" (:public :static :final) 128)
+  (:field "LISTEN_SIGNAL_STRENGTHS" "I" (:public :static :final) 256)
+  (:field "LISTEN_CELL_INFO" "I" (:public :static :final) 1024)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "<init>" "(Ljava/util/concurrent/Executor;)V" (executor) (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "onCallStateChanged" "(ILjava/lang/String;)V" (state phone-number) (:public))
+  (:method "onSignalStrengthsChanged" "(Landroid/telephony/SignalStrength;)V" (signal-strength) (:public))
+  (:method "onDataConnectionStateChanged" "(I)V" (state) (:public))
+  (:method "onDataActivity" "(I)V" (direction) (:public))
+  (:method "onServiceStateChanged" "(Ljava/lang/Object;)V" (service-state) (:public)))
+(java-class "Landroid/telephony/SignalStrength;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/SignalStrength.java")
+  (:field "SIGNAL_STRENGTH_NONE_OR_UNKNOWN" "I" (:public :static :final) 0)
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "getLevel" "()I" () (:public) (java-return (dex-sget :self "SIGNAL_STRENGTH_NONE_OR_UNKNOWN" "I")))
+  (:method "isGsm" "()Z" () (:public) (java-return 0)))
+(java-class "Landroid/telephony/SubscriptionManager;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/SubscriptionManager.java")
+  (:field "INVALID_SUBSCRIPTION_ID" "I" (:public :static :final) -1)
+  (:field "INVALID_SIM_SLOT_INDEX" "I" (:public :static :final) -1)
+  (:field "DEFAULT_SUBSCRIPTION_ID" "I" (:public :static :final) 2147483647)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "getSlotIndex" "(I)I" (subscription-id) (:public :static)
+    (java-return (dex-sget :self "INVALID_SIM_SLOT_INDEX" "I")))
+  (:method "getDefaultSubscriptionId" "()I" () (:public :static)
+    (java-return (dex-sget :self "INVALID_SUBSCRIPTION_ID" "I")))
+  (:method "getDefaultDataSubscriptionId" "()I" () (:public :static)
+    (java-return (dex-sget :self "INVALID_SUBSCRIPTION_ID" "I")))
+  (:method "isValidSubscriptionId" "(I)Z" (subscription-id) (:public :static) (java-return 0))
+  (:method "getActiveSubscriptionInfoList" "()Ljava/util/List;" () (:public) (java-return 0))
+  (:method "getActiveSubscriptionInfoCount" "()I" () (:public) (java-return 0)))
+(java-class "Landroid/telephony/TelephonyManager;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/TelephonyManager.java")
+  (:field "PHONE_TYPE_NONE" "I" (:public :static :final) 0)
+  (:field "PHONE_TYPE_GSM" "I" (:public :static :final) 1)
+  (:field "PHONE_TYPE_CDMA" "I" (:public :static :final) 2)
+  (:field "PHONE_TYPE_SIP" "I" (:public :static :final) 3)
+  (:field "SIM_STATE_UNKNOWN" "I" (:public :static :final) 0)
+  (:field "SIM_STATE_ABSENT" "I" (:public :static :final) 1)
+  (:field "SIM_STATE_READY" "I" (:public :static :final) 5)
+  (:field "NETWORK_TYPE_UNKNOWN" "I" (:public :static :final) 0)
+  (:field "DATA_ACTIVITY_NONE" "I" (:public :static :final) 0)
+  (:field "DATA_DISCONNECTED" "I" (:public :static :final) 0)
+  (:field "CALL_STATE_IDLE" "I" (:public :static :final) 0)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "noPermission" "()Ljava/lang/SecurityException;" () (:private :static)
+    (java-return (java-new "Ljava/lang/SecurityException;" "(Ljava/lang/String;)V"
+                   (java-string "getDeviceId: The user "
+                     ("I" (dex-invoke-static "Landroid/os/Process;" "myUid" "()I"))
+                     " does not meet the requirements to access device identifiers."))))
+  (:method "getDeviceId" "()Ljava/lang/String;" () (:public)
+    (dex-throw (dex-invoke-static :self "noPermission" "()Ljava/lang/SecurityException;")))
+  (:method "getDeviceId" "(I)Ljava/lang/String;" (slot-index) (:public)
+    (dex-throw (dex-invoke-static :self "noPermission" "()Ljava/lang/SecurityException;")))
+  (:method "getImei" "()Ljava/lang/String;" () (:public)
+    (dex-throw (dex-invoke-static :self "noPermission" "()Ljava/lang/SecurityException;")))
+  (:method "getImei" "(I)Ljava/lang/String;" (slot-index) (:public)
+    (dex-throw (dex-invoke-static :self "noPermission" "()Ljava/lang/SecurityException;")))
+  (:method "getSubscriberId" "()Ljava/lang/String;" () (:public)
+    (dex-throw (dex-invoke-static :self "noPermission" "()Ljava/lang/SecurityException;")))
+  (:method "getLine1Number" "()Ljava/lang/String;" () (:public) (java-return 0))
+  (:method "getPhoneType" "()I" () (:public) (java-return (dex-sget :self "PHONE_TYPE_NONE" "I")))
+  (:method "getSimState" "()I" () (:public) (java-return (dex-sget :self "SIM_STATE_ABSENT" "I")))
+  (:method "getSimState" "(I)I" (slot-index) (:public) (java-return (dex-sget :self "SIM_STATE_ABSENT" "I")))
+  (:method "getSimOperator" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getSimOperatorName" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getSimCountryIso" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getNetworkOperator" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getNetworkOperatorName" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getNetworkCountryIso" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getNetworkType" "()I" () (:public) (java-return (dex-sget :self "NETWORK_TYPE_UNKNOWN" "I")))
+  (:method "getDataNetworkType" "()I" () (:public) (java-return (dex-sget :self "NETWORK_TYPE_UNKNOWN" "I")))
+  (:method "getDataActivity" "()I" () (:public) (java-return (dex-sget :self "DATA_ACTIVITY_NONE" "I")))
+  (:method "getDataState" "()I" () (:public) (java-return (dex-sget :self "DATA_DISCONNECTED" "I")))
+  (:method "getCallState" "()I" () (:public) (java-return (dex-sget :self "CALL_STATE_IDLE" "I")))
+  (:method "getSubscriptionId" "()I" () (:public)
+    (java-return (dex-sget "Landroid/telephony/SubscriptionManager;" "INVALID_SUBSCRIPTION_ID" "I")))
+  (:method "getPhoneCount" "()I" () (:public) (java-return 0))
+  (:method "isNetworkRoaming" "()Z" () (:public) (java-return 0))
+  (:method "hasIccCard" "()Z" () (:public) (java-return 0))
+  (:method "isVoiceCapable" "()Z" () (:public) (java-return 0))
+  (:method "isSmsCapable" "()Z" () (:public) (java-return 0))
+  (:method "getSignalStrength" "()Landroid/telephony/SignalStrength;" () (:public) (java-return 0))
+  (:method "createForSubscriptionId" "(I)Landroid/telephony/TelephonyManager;" (sub-id) (:public)
+    (java-return this))
+  (:method "listen" "(Landroid/telephony/PhoneStateListener;I)V" (listener events) (:public))
+  (:method "requestCellInfoUpdate"
+      "(Ljava/util/concurrent/Executor;Landroid/telephony/TelephonyManager$CellInfoCallback;)V"
+      (executor callback) (:public)
     (dex-invoke-interface executor "Ljava/util/concurrent/Executor;" "execute" "(Ljava/lang/Runnable;)V"
       (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-        (:invoke-static "Landroid/telephony/TelephonyManager;" "lambda$requestCellInfoUpdate$0"
-          "(Landroid/telephony/TelephonyManager$CellInfoCallback;)V")
-        callback))))
-(defjava "Landroid/telephony/TelephonyManager;" "lambda$requestCellInfoUpdate$0"
-  "(Landroid/telephony/TelephonyManager$CellInfoCallback;)V"
-  :ret :void
-  :args ((callback :jobject))
-  :access (:private :static :synthetic)
-  (block method
+        (:invoke-static :self "lambda$requestCellInfoUpdate$0"
+          "(Landroid/telephony/TelephonyManager$CellInfoCallback;)V") callback)))
+  (:method "lambda$requestCellInfoUpdate$0" "(Landroid/telephony/TelephonyManager$CellInfoCallback;)V"
+      (callback) (:private :static :synthetic)
     (dex-invoke-virtual callback "Landroid/telephony/TelephonyManager$CellInfoCallback;" "onCellInfo"
-      "(Ljava/util/List;)V"
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/telephony/TelephonyManager$CellInfoCallback;" :super "Ljava/lang/Object;" :access
-  (:public :static :abstract)
-  :source "android/telephony/TelephonyManager.java"
-  :outer "Landroid/telephony/TelephonyManager;")
-(defjava-field "Landroid/telephony/TelephonyManager$CellInfoCallback;" "ERROR_TIMEOUT" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/telephony/TelephonyManager$CellInfoCallback;" "ERROR_MODEM_ERROR" "I" :type :jint
-  :access (:public :static :final)
-  :value 2)
-(defjava "Landroid/telephony/TelephonyManager$CellInfoCallback;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/TelephonyManager$CellInfoCallback;" "onCellInfo" "(Ljava/util/List;)V" :ret :void
-  :args ((cell-info :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/telephony/TelephonyManager$CellInfoCallback;" "onError" "(ILjava/lang/Throwable;)V" :ret
-  :void :args
-  ((error-code :jint) (detail :jobject))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/telephony/cdma/CdmaCellLocation;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/cdma/CdmaCellLocation.java")
-(defjava "Landroid/telephony/cdma/CdmaCellLocation;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/telephony/cdma/CdmaCellLocation;" "convertQuartSecToDecDegrees" "(I)D" :ret :jdouble :args
-  ((quart-sec :jint))
-  :access (:public :static)
-  (block method
-    (when
-      (or
-        (or
-          (dex-if-nez (dex-invoke-static "Ljava/lang/Double;" "isNaN" "(D)Z" (dex-int-to-double quart-sec)))
-          (dex-if-lt quart-sec -2592000))
-        (dex-if-gt quart-sec 2592000))
-      (dex-throw
-        (let
-          ((%new-2 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-2 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (let
-              ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "Invalid coordiante value:"))
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(I)Ljava/lang/StringBuilder;"
-                quart-sec)
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-          %new-2)))
-    (return-from method
-      (dex-div-double (dex-int-to-double quart-sec) (dex-int-to-double (dex-mul-int 3600 4))))))
-(defjava-class "Landroid/telephony/mbms/ServiceInfo;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/telephony/mbms/ServiceInfo.java")
-(defjava-field "Landroid/telephony/mbms/ServiceInfo;" "names" "Ljava/util/Map;" :type :jobject :access
-  (:private :final))
-(defjava "Landroid/telephony/mbms/ServiceInfo;" "<init>" "(Ljava/util/Map;)V" :ret :void :args
-  ((names :jobject))
-  :access (:constructor)
-  (block method
+      "(Ljava/util/List;)V" (java-new "Ljava/util/ArrayList;" "()V"))))
+(java-class "Landroid/telephony/TelephonyManager$CellInfoCallback;"
+  (:super "Ljava/lang/Object;" :access (:public :static :abstract)
+    :source "android/telephony/TelephonyManager.java" :outer "Landroid/telephony/TelephonyManager;")
+  (:field "ERROR_TIMEOUT" "I" (:public :static :final) 1)
+  (:field "ERROR_MODEM_ERROR" "I" (:public :static :final) 2)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "onCellInfo" "(Ljava/util/List;)V" (cell-info) (:public :abstract))
+  (:method "onError" "(ILjava/lang/Throwable;)V" (error-code detail) (:public)))
+(java-class "Landroid/telephony/cdma/CdmaCellLocation;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/cdma/CdmaCellLocation.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "convertQuartSecToDecDegrees" "(I)D" (quart-sec) (:public :static)
+    (when (or
+            (or
+              (dex-if-nez (dex-invoke-static "Ljava/lang/Double;" "isNaN" "(D)Z" (dex-int-to-double quart-sec)))
+              (dex-if-lt quart-sec -2592000))
+            (dex-if-gt quart-sec 2592000))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (java-string "Invalid coordiante value:" ("I" quart-sec)))))
+    (java-return (dex-div-double (dex-int-to-double quart-sec) (dex-int-to-double (dex-mul-int 3600 4))))))
+(java-class "Landroid/telephony/mbms/ServiceInfo;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/telephony/mbms/ServiceInfo.java")
+  (:field "names" "Ljava/util/Map;" (:private :final))
+  (:method "<init>" "(Ljava/util/Map;)V" (names) (:constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/telephony/mbms/ServiceInfo;" "names" "Ljava/util/Map;"
-      (dex-invoke-static "Ljava/util/Map;" "copyOf" "(Ljava/util/Map;)Ljava/util/Map;" names))))
-(defjava "Landroid/telephony/mbms/ServiceInfo;" "getNamedContentLocales" "()Ljava/util/Set;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-interface
-        (dex-iget-object this "Landroid/telephony/mbms/ServiceInfo;" "names" "Ljava/util/Map;")
-        "Ljava/util/Map;"
-        "keySet"
-        "()Ljava/util/Set;"))))
-(defjava "Landroid/telephony/mbms/ServiceInfo;" "getNameForLocale"
-  "(Ljava/util/Locale;)Ljava/lang/CharSequence;"
-  :ret :jobject
-  :args ((locale :jobject))
-  :access (:public)
-  (block method
-    (let
-      ((name (dex-check-cast "Ljava/lang/String;" (dex-invoke-interface (dex-iget-object this "Landroid/telephony/mbms/ServiceInfo;" "names" "Ljava/util/Map;") "Ljava/util/Map;" "get" "(Ljava/lang/Object;)Ljava/lang/Object;" locale))))
-      (when
-        (dex-if-eqz name)
-        (dex-throw
-          (let
-            ((%new-1 (dex-new-instance "Ljava/util/NoSuchElementException;")))
-            (dex-invoke-direct %new-1 "Ljava/util/NoSuchElementException;" "<init>" "(Ljava/lang/String;)V"
-              (dex-const-string "Locale not supported"))
-            %new-1)))
-      (return-from method name))))
+    (java-set-field "names" "Ljava/util/Map;"
+      (dex-invoke-static "Ljava/util/Map;" "copyOf" "(Ljava/util/Map;)Ljava/util/Map;" names)))
+  (:method "getNamedContentLocales" "()Ljava/util/Set;" () (:public)
+    (java-return (dex-invoke-interface (java-field "names" "Ljava/util/Map;") "Ljava/util/Map;" "keySet"
+                   "()Ljava/util/Set;")))
+  (:method "getNameForLocale" "(Ljava/util/Locale;)Ljava/lang/CharSequence;" (locale) (:public)
+    (let ((name (dex-check-cast "Ljava/lang/String;"
+                  (dex-invoke-interface (java-field "names" "Ljava/util/Map;") "Ljava/util/Map;" "get"
+                    "(Ljava/lang/Object;)Ljava/lang/Object;" locale))))
+      (when (dex-if-eqz name)
+        (dex-throw (java-new "Ljava/util/NoSuchElementException;" "(Ljava/lang/String;)V"
+                     (dex-const-string "Locale not supported"))))
+      (java-return name))))

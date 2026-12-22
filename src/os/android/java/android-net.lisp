@@ -2,4281 +2,1790 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial
-;;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(defjava-class "Landroid/net/ConnectivityManager;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/ConnectivityManager.java")
-(defjava-field "Landroid/net/ConnectivityManager;" "TYPE_MOBILE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/ConnectivityManager;" "TYPE_WIFI" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/ConnectivityManager;" "TYPE_ETHERNET" "I" :type :jint :access
-  (:public :static :final)
-  :value 9)
-(defjava-field "Landroid/net/ConnectivityManager;" "CONNECTIVITY_ACTION" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "android.net.conn.CONNECTIVITY_CHANGE"))
-(defjava-field "Landroid/net/ConnectivityManager;" "RESTRICT_BACKGROUND_STATUS_DISABLED" "I" :type :jint
-  :access (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/ConnectivityManager;" "handler" "Landroid/os/Handler;" :type :jobject :access
-  (:private :final))
-(defjava "Landroid/net/ConnectivityManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method
+(java-class "Landroid/net/ConnectivityManager;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/ConnectivityManager.java")
+  (:field "TYPE_MOBILE" "I" (:public :static :final) 0)
+  (:field "TYPE_WIFI" "I" (:public :static :final) 1)
+  (:field "TYPE_ETHERNET" "I" (:public :static :final) 9)
+  (:field "CONNECTIVITY_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.conn.CONNECTIVITY_CHANGE"))
+  (:field "RESTRICT_BACKGROUND_STATUS_DISABLED" "I" (:public :static :final) 1)
+  (:field "handler" "Landroid/os/Handler;" (:private :final))
+  (:method "<init>" "()V" () (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/ConnectivityManager;" "handler" "Landroid/os/Handler;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/os/Handler;")))
-        (dex-invoke-direct %new-1 "Landroid/os/Handler;" "<init>" "(Landroid/os/Looper;)V"
-          (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))
-        %new-1))))
-(defjava "Landroid/net/ConnectivityManager;" "online" "()Z" :ret :jboolean :args
-  ()
-  :access (:private :static)
-  (block method (return-from method (dex-invoke-static "Lsnx/android/Network;" "online" "()Z"))))
-(defjava "Landroid/net/ConnectivityManager;" "getActiveNetwork" "()Landroid/net/Network;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-        (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;")
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "getActiveNetworkInfo" "()Landroid/net/NetworkInfo;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-        (let
-          ((%new-1 (dex-new-instance "Landroid/net/NetworkInfo;")))
-          (dex-invoke-direct %new-1 "Landroid/net/NetworkInfo;" "<init>" "()V")
-          %new-1)
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "getNetworkInfo"
-  "(Landroid/net/Network;)Landroid/net/NetworkInfo;"
-  :ret :jobject
-  :args ((network :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-        (let
-          ((%new-1 (dex-new-instance "Landroid/net/NetworkInfo;")))
-          (dex-invoke-direct %new-1 "Landroid/net/NetworkInfo;" "<init>" "()V")
-          %new-1)
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "getNetworkInfo" "(I)Landroid/net/NetworkInfo;" :ret :jobject
-  :args ((network-type :jint))
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (and
-          (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-          (dex-if-eq network-type (dex-sget "Landroid/net/ConnectivityManager;" "TYPE_ETHERNET" "I")))
-        (let
-          ((%new-1 (dex-new-instance "Landroid/net/NetworkInfo;")))
-          (dex-invoke-direct %new-1 "Landroid/net/NetworkInfo;" "<init>" "()V")
-          %new-1)
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "getAllNetworkInfo" "()[Landroid/net/NetworkInfo;" :ret :jarray
-  :args ()
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-        (let
-          ((%array-1 (dex-new-array "[Landroid/net/NetworkInfo;" 1)))
-          (dex-aput-object %array-1 0
-            (let
-              ((%new-2 (dex-new-instance "Landroid/net/NetworkInfo;")))
-              (dex-invoke-direct %new-2 "Landroid/net/NetworkInfo;" "<init>" "()V")
-              %new-2))
-          %array-1)
-        (dex-new-array "[Landroid/net/NetworkInfo;" 0)))))
-(defjava "Landroid/net/ConnectivityManager;" "getAllNetworks" "()[Landroid/net/Network;" :ret :jarray :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-        (let
-          ((%array-1 (dex-new-array "[Landroid/net/Network;" 1)))
-          (dex-aput-object %array-1 0
-            (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;"))
-          %array-1)
-        (dex-new-array "[Landroid/net/Network;" 0)))))
-(defjava "Landroid/net/ConnectivityManager;" "getNetworkCapabilities"
-  "(Landroid/net/Network;)Landroid/net/NetworkCapabilities;"
-  :ret :jobject
-  :args ((network :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (and
-          (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-          (dex-if-nez network))
-        (let
-          ((%new-1 (dex-new-instance "Landroid/net/NetworkCapabilities;")))
-          (dex-invoke-direct %new-1 "Landroid/net/NetworkCapabilities;" "<init>" "()V")
-          %new-1)
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "getLinkProperties"
-  "(Landroid/net/Network;)Landroid/net/LinkProperties;"
-  :ret :jobject
-  :args ((network :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (if
-        (and
-          (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z"))
-          (dex-if-nez network))
-        (let
-          ((%new-1 (dex-new-instance "Landroid/net/LinkProperties;")))
-          (dex-invoke-direct %new-1 "Landroid/net/LinkProperties;" "<init>" "()V")
-          %new-1)
-        0))))
-(defjava "Landroid/net/ConnectivityManager;" "reportNetworkConnectivity" "(Landroid/net/Network;Z)V" :ret :void
-  :args ((network :jobject) (has-connectivity :jboolean))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager;" "isActiveNetworkMetered" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/ConnectivityManager;" "getRestrictBackgroundStatus" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-sget "Landroid/net/ConnectivityManager;" "RESTRICT_BACKGROUND_STATUS_DISABLED" "I"))))
-(defjava "Landroid/net/ConnectivityManager;" "bindProcessToNetwork" "(Landroid/net/Network;)Z" :ret :jboolean
-  :args ((network :jobject))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/ConnectivityManager;" "getBoundNetworkForProcess" "()Landroid/net/Network;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/ConnectivityManager;" "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((cb :jobject))
-  :access (:private)
-  (block method
-    (when
-      (not (dex-if-nez (dex-invoke-static "Landroid/net/ConnectivityManager;" "online" "()Z")))
-      (return-from method))
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/ConnectivityManager;" "handler" "Landroid/os/Handler;")
-      "Landroid/os/Handler;"
-      "post"
+    (java-set-field "handler" "Landroid/os/Handler;"
+      (java-new "Landroid/os/Handler;" "(Landroid/os/Looper;)V"
+        (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))))
+  (:method "online" "()Z" () (:private :static)
+    (java-return (dex-invoke-static "Lsnx/android/Network;" "online" "()Z")))
+  (:method "getActiveNetwork" "()Landroid/net/Network;" () (:public)
+    (java-return (if (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                   (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;")
+                   0)))
+  (:method "getActiveNetworkInfo" "()Landroid/net/NetworkInfo;" () (:public)
+    (java-return (if (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                   (java-new "Landroid/net/NetworkInfo;" "()V")
+                   0)))
+  (:method "getNetworkInfo" "(Landroid/net/Network;)Landroid/net/NetworkInfo;" (network) (:public)
+    (java-return (if (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                   (java-new "Landroid/net/NetworkInfo;" "()V")
+                   0)))
+  (:method "getNetworkInfo" "(I)Landroid/net/NetworkInfo;" (network-type) (:public)
+    (java-return (if (and
+                       (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                       (dex-if-eq network-type (dex-sget :self "TYPE_ETHERNET" "I")))
+                   (java-new "Landroid/net/NetworkInfo;" "()V")
+                   0)))
+  (:method "getAllNetworkInfo" "()[Landroid/net/NetworkInfo;" () (:public)
+    (java-return (if (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                   (java-array "[Landroid/net/NetworkInfo;" (java-new "Landroid/net/NetworkInfo;" "()V"))
+                   (dex-new-array "[Landroid/net/NetworkInfo;" 0))))
+  (:method "getAllNetworks" "()[Landroid/net/Network;" () (:public)
+    (java-return (if (dex-if-nez (dex-invoke-static :self "online" "()Z"))
+                   (java-array "[Landroid/net/Network;"
+                     (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;"))
+                   (dex-new-array "[Landroid/net/Network;" 0))))
+  (:method "getNetworkCapabilities" "(Landroid/net/Network;)Landroid/net/NetworkCapabilities;" (network)
+      (:public)
+    (java-return (if (and (dex-if-nez (dex-invoke-static :self "online" "()Z")) (dex-if-nez network))
+                   (java-new "Landroid/net/NetworkCapabilities;" "()V")
+                   0)))
+  (:method "getLinkProperties" "(Landroid/net/Network;)Landroid/net/LinkProperties;" (network) (:public)
+    (java-return (if (and (dex-if-nez (dex-invoke-static :self "online" "()Z")) (dex-if-nez network))
+                   (java-new "Landroid/net/LinkProperties;" "()V")
+                   0)))
+  (:method "reportNetworkConnectivity" "(Landroid/net/Network;Z)V" (network has-connectivity) (:public))
+  (:method "isActiveNetworkMetered" "()Z" () (:public) (java-return 0))
+  (:method "getRestrictBackgroundStatus" "()I" () (:public)
+    (java-return (dex-sget :self "RESTRICT_BACKGROUND_STATUS_DISABLED" "I")))
+  (:method "bindProcessToNetwork" "(Landroid/net/Network;)Z" (network) (:public) (java-return 1))
+  (:method "getBoundNetworkForProcess" "()Landroid/net/Network;" () (:public) (java-return 0))
+  (:method "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V" (cb) (:private)
+    (when (not (dex-if-nez (dex-invoke-static :self "online" "()Z"))) (java-return))
+    (dex-invoke-virtual (java-field "handler" "Landroid/os/Handler;") "Landroid/os/Handler;" "post"
       "(Ljava/lang/Runnable;)Z"
       (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-        (:invoke-static "Landroid/net/ConnectivityManager;" "lambda$available$0"
-          "(Landroid/net/ConnectivityManager$NetworkCallback;)V")
-        cb))))
-(defjava "Landroid/net/ConnectivityManager;" "registerNetworkCallback"
-  "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((request :jobject) (network-callback :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-direct this "Landroid/net/ConnectivityManager;" "available"
-      "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-      network-callback)))
-(defjava "Landroid/net/ConnectivityManager;" "registerNetworkCallback"
-  "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;Landroid/os/Handler;)V"
-  :ret :void
-  :args ((request :jobject) (network-callback :jobject) (handler :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-direct this "Landroid/net/ConnectivityManager;" "available"
-      "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-      network-callback)))
-(defjava "Landroid/net/ConnectivityManager;" "registerDefaultNetworkCallback"
-  "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((network-callback :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-direct this "Landroid/net/ConnectivityManager;" "available"
-      "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-      network-callback)))
-(defjava "Landroid/net/ConnectivityManager;" "registerDefaultNetworkCallback"
-  "(Landroid/net/ConnectivityManager$NetworkCallback;Landroid/os/Handler;)V"
-  :ret :void
-  :args ((network-callback :jobject) (handler :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-direct this "Landroid/net/ConnectivityManager;" "available"
-      "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-      network-callback)))
-(defjava "Landroid/net/ConnectivityManager;" "requestNetwork"
-  "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((request :jobject) (network-callback :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-direct this "Landroid/net/ConnectivityManager;" "available"
-      "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-      network-callback)))
-(defjava "Landroid/net/ConnectivityManager;" "unregisterNetworkCallback"
-  "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((network-callback :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager;" "lambda$available$0"
-  "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
-  :ret :void
-  :args ((cb :jobject))
-  :access (:private :static :synthetic)
-  (block method
+        (:invoke-static :self "lambda$available$0" "(Landroid/net/ConnectivityManager$NetworkCallback;)V") cb)))
+  (:method "registerNetworkCallback"
+      "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      (request network-callback) (:public)
+    (dex-invoke-direct this :self "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      network-callback))
+  (:method "registerNetworkCallback"
+      "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;Landroid/os/Handler;)V"
+      (request network-callback handler) (:public)
+    (dex-invoke-direct this :self "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      network-callback))
+  (:method "registerDefaultNetworkCallback" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      (network-callback) (:public)
+    (dex-invoke-direct this :self "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      network-callback))
+  (:method "registerDefaultNetworkCallback"
+      "(Landroid/net/ConnectivityManager$NetworkCallback;Landroid/os/Handler;)V" (network-callback handler)
+      (:public)
+    (dex-invoke-direct this :self "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      network-callback))
+  (:method "requestNetwork" "(Landroid/net/NetworkRequest;Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      (request network-callback) (:public)
+    (dex-invoke-direct this :self "available" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      network-callback))
+  (:method "unregisterNetworkCallback" "(Landroid/net/ConnectivityManager$NetworkCallback;)V"
+      (network-callback) (:public))
+  (:method "lambda$available$0" "(Landroid/net/ConnectivityManager$NetworkCallback;)V" (cb)
+      (:private :static :synthetic)
     (dex-invoke-virtual cb "Landroid/net/ConnectivityManager$NetworkCallback;" "onAvailable"
-      "(Landroid/net/Network;)V"
-      (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;"))
+      "(Landroid/net/Network;)V" (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;"))
     (dex-invoke-virtual cb "Landroid/net/ConnectivityManager$NetworkCallback;" "onCapabilitiesChanged"
       "(Landroid/net/Network;Landroid/net/NetworkCapabilities;)V"
       (dex-sget-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;")
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/NetworkCapabilities;")))
-        (dex-invoke-direct %new-1 "Landroid/net/NetworkCapabilities;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/net/ConnectivityManager$NetworkCallback;" :super "Ljava/lang/Object;" :access
-  (:public :static)
-  :source "android/net/ConnectivityManager.java"
-  :outer "Landroid/net/ConnectivityManager;")
-(defjava-field "Landroid/net/ConnectivityManager$NetworkCallback;" "FLAG_INCLUDE_LOCATION_INFO" "I" :type :jint
-  :access (:public :static :final)
-  :value 1)
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "<init>" "(I)V" :ret :void :args
-  ((flags :jint))
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onPreCheck" "(Landroid/net/Network;)V" :ret :void
-  :args ((network :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onAvailable" "(Landroid/net/Network;)V" :ret
-  :void :args
-  ((network :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onLosing" "(Landroid/net/Network;I)V" :ret :void
-  :args ((network :jobject) (max-ms-to-live :jint))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onLost" "(Landroid/net/Network;)V" :ret :void
-  :args ((network :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onUnavailable" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onCapabilitiesChanged"
-  "(Landroid/net/Network;Landroid/net/NetworkCapabilities;)V"
-  :ret :void
-  :args ((network :jobject) (network-capabilities :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onLinkPropertiesChanged"
-  "(Landroid/net/Network;Landroid/net/LinkProperties;)V"
-  :ret :void
-  :args ((network :jobject) (link-properties :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/ConnectivityManager$NetworkCallback;" "onBlockedStatusChanged"
-  "(Landroid/net/Network;Z)V"
-  :ret :void
-  :args ((network :jobject) (blocked :jboolean))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/net/DnsResolver;" :super "Ljava/lang/Object;" :access
-  (:public :final)
-  :source "android/net/DnsResolver.java")
-(defjava-field "Landroid/net/DnsResolver;" "CLASS_IN" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/DnsResolver;" "TYPE_A" "I" :type :jint :access (:public :static :final) :value 1)
-(defjava-field "Landroid/net/DnsResolver;" "TYPE_AAAA" "I" :type :jint :access
-  (:public :static :final)
-  :value 28)
-(defjava-field "Landroid/net/DnsResolver;" "FLAG_EMPTY" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/DnsResolver;" "FLAG_NO_RETRY" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/DnsResolver;" "FLAG_NO_CACHE_STORE" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/DnsResolver;" "FLAG_NO_CACHE_LOOKUP" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Landroid/net/DnsResolver;" "ERROR_PARSE" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/DnsResolver;" "ERROR_SYSTEM" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/DnsResolver;" "INSTANCE" "Landroid/net/DnsResolver;" :type :jobject :access
-  (:private :static :final))
-(defjava "Landroid/net/DnsResolver;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:private :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/DnsResolver;" "getInstance" "()Landroid/net/DnsResolver;" :ret :jobject :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method (dex-sget-object "Landroid/net/DnsResolver;" "INSTANCE" "Landroid/net/DnsResolver;"))))
-(defjava "Landroid/net/DnsResolver;" "query"
-  "(Landroid/net/Network;Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/os/CancellationSignal;Landroid/net/DnsResolver$Callback;)V"
-  :ret :void
-  :args ((network :jobject)
-          (domain :jstring)
-          (flags :jint)
-          (executor :jobject)
-          (cancellation-signal :jobject)
-          (callback :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-static "Landroid/net/DnsResolver;" "lookup"
-      "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
-      domain
-      -1
-      executor
-      callback)))
-(defjava "Landroid/net/DnsResolver;" "query"
-  "(Landroid/net/Network;Ljava/lang/String;IILjava/util/concurrent/Executor;Landroid/os/CancellationSignal;Landroid/net/DnsResolver$Callback;)V"
-  :ret :void
-  :args ((network :jobject)
-          (domain :jstring)
-          (ns-type :jint)
-          (flags :jint)
-          (executor :jobject)
-          (cancellation-signal :jobject)
-          (callback :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-static "Landroid/net/DnsResolver;" "lookup"
-      "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
-      domain
-      ns-type
-      executor
-      callback)))
-(defjava "Landroid/net/DnsResolver;" "lookup"
-  "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
-  :ret :void
-  :args ((domain :jstring) (type :jint) (executor :jobject) (callback :jobject))
-  :access (:private :static)
-  (block method
+      (java-new "Landroid/net/NetworkCapabilities;" "()V"))))
+(java-class "Landroid/net/ConnectivityManager$NetworkCallback;"
+  (:super "Ljava/lang/Object;" :access (:public :static) :source "android/net/ConnectivityManager.java"
+    :outer "Landroid/net/ConnectivityManager;")
+  (:field "FLAG_INCLUDE_LOCATION_INFO" "I" (:public :static :final) 1)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "<init>" "(I)V" (flags) (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "onPreCheck" "(Landroid/net/Network;)V" (network) (:public))
+  (:method "onAvailable" "(Landroid/net/Network;)V" (network) (:public))
+  (:method "onLosing" "(Landroid/net/Network;I)V" (network max-ms-to-live) (:public))
+  (:method "onLost" "(Landroid/net/Network;)V" (network) (:public))
+  (:method "onUnavailable" "()V" () (:public))
+  (:method "onCapabilitiesChanged" "(Landroid/net/Network;Landroid/net/NetworkCapabilities;)V"
+      (network network-capabilities) (:public))
+  (:method "onLinkPropertiesChanged" "(Landroid/net/Network;Landroid/net/LinkProperties;)V"
+      (network link-properties) (:public))
+  (:method "onBlockedStatusChanged" "(Landroid/net/Network;Z)V" (network blocked) (:public)))
+(java-class "Landroid/net/DnsResolver;"
+  (:super "Ljava/lang/Object;" :access (:public :final) :source "android/net/DnsResolver.java")
+  (:field "CLASS_IN" "I" (:public :static :final) 1)
+  (:field "TYPE_A" "I" (:public :static :final) 1)
+  (:field "TYPE_AAAA" "I" (:public :static :final) 28)
+  (:field "FLAG_EMPTY" "I" (:public :static :final) 0)
+  (:field "FLAG_NO_RETRY" "I" (:public :static :final) 1)
+  (:field "FLAG_NO_CACHE_STORE" "I" (:public :static :final) 2)
+  (:field "FLAG_NO_CACHE_LOOKUP" "I" (:public :static :final) 4)
+  (:field "ERROR_PARSE" "I" (:public :static :final) 0)
+  (:field "ERROR_SYSTEM" "I" (:public :static :final) 1)
+  (:field "INSTANCE" "Landroid/net/DnsResolver;" (:private :static :final))
+  (:method "<init>" "()V" () (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "getInstance" "()Landroid/net/DnsResolver;" () (:public :static)
+    (java-return (dex-sget-object :self "INSTANCE" :self)))
+  (:method "query"
+      "(Landroid/net/Network;Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/os/CancellationSignal;Landroid/net/DnsResolver$Callback;)V"
+      (network domain flags executor cancellation-signal callback) (:public)
+    (dex-invoke-static :self "lookup"
+      "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V" domain -1
+      executor callback))
+  (:method "query"
+      "(Landroid/net/Network;Ljava/lang/String;IILjava/util/concurrent/Executor;Landroid/os/CancellationSignal;Landroid/net/DnsResolver$Callback;)V"
+      (network domain ns-type flags executor cancellation-signal callback) (:public)
+    (dex-invoke-static :self "lookup"
+      "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V" domain ns-type
+      executor callback))
+  (:method "lookup" "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
+      (domain type executor callback) (:private :static)
     (dex-invoke-virtual
-      (let
-        ((%new-1 (dex-new-instance "Ljava/lang/Thread;")))
-        (dex-invoke-direct %new-1 "Ljava/lang/Thread;" "<init>" "(Ljava/lang/Runnable;Ljava/lang/String;)V"
-          (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-            (:invoke-static "Landroid/net/DnsResolver;" "lambda$lookup$0"
-              "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V")
-            domain
-            type
-            executor
-            callback)
-          (dex-const-string "DnsResolver"))
-        %new-1)
-      "Ljava/lang/Thread;"
-      "start"
-      "()V")))
-(defjava "Landroid/net/DnsResolver;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/DnsResolver;" "INSTANCE" "Landroid/net/DnsResolver;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/DnsResolver;")))
-        (dex-invoke-direct %new-1 "Landroid/net/DnsResolver;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/net/DnsResolver;" "lambda$static$1"
-  "(Landroid/net/DnsResolver$Callback;Ljava/util/ArrayList;)V"
-  :ret :void
-  :args ((callback :jobject) (out :jobject))
-  :access (:private :static :synthetic)
-  (block method
-    (dex-invoke-interface callback "Landroid/net/DnsResolver$Callback;" "onAnswer" "(Ljava/lang/Object;I)V" out
-      0)))
-(defjava "Landroid/net/DnsResolver;" "lambda$static$2"
-  "(Landroid/net/DnsResolver$Callback;Ljava/io/IOException;)V"
-  :ret :void
-  :args ((callback :jobject) (e :jobject))
-  :access (:private :static :synthetic)
-  (block method
+      (java-new "Ljava/lang/Thread;" "(Ljava/lang/Runnable;Ljava/lang/String;)V"
+        (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
+          (:invoke-static :self "lambda$lookup$0"
+            "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V") domain
+          type executor callback) (dex-const-string "DnsResolver")) "Ljava/lang/Thread;" "start" "()V"))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "INSTANCE" :self (java-new :self "()V")))
+  (:method "lambda$static$1" "(Landroid/net/DnsResolver$Callback;Ljava/util/ArrayList;)V" (callback out)
+      (:private :static :synthetic)
+    (dex-invoke-interface callback "Landroid/net/DnsResolver$Callback;" "onAnswer" "(Ljava/lang/Object;I)V"
+      out 0))
+  (:method "lambda$static$2" "(Landroid/net/DnsResolver$Callback;Ljava/io/IOException;)V" (callback e)
+      (:private :static :synthetic)
     (dex-invoke-interface callback "Landroid/net/DnsResolver$Callback;" "onError"
       "(Landroid/net/DnsResolver$DnsException;)V"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/DnsResolver$DnsException;")))
-        (dex-invoke-direct %new-1 "Landroid/net/DnsResolver$DnsException;" "<init>" "(ILjava/lang/Throwable;)V"
-          (dex-sget "Landroid/net/DnsResolver;" "ERROR_SYSTEM" "I")
-          e)
-        %new-1))))
-(defjava "Landroid/net/DnsResolver;" "lambda$lookup$0"
-  "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
-  :ret :void
-  :args ((domain :jstring) (type :jint) (executor :jobject) (callback :jobject))
-  :access (:private :static :synthetic)
-  (block method
+      (java-new "Landroid/net/DnsResolver$DnsException;" "(ILjava/lang/Throwable;)V"
+        (dex-sget :self "ERROR_SYSTEM" "I") e)))
+  (:method "lambda$lookup$0"
+      "(Ljava/lang/String;ILjava/util/concurrent/Executor;Landroid/net/DnsResolver$Callback;)V"
+      (domain type executor callback) (:private :static :synthetic)
     (dex-try
-      (let
-        ((out (let ((%new-1 (dex-new-instance "Ljava/util/ArrayList;"))) (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V") %new-1)))
-        (let
-          ((%array-4 (dex-invoke-static "Ljava/net/InetAddress;" "getAllByName" "(Ljava/lang/String;)[Ljava/net/InetAddress;" domain))
-            (%i-5 0)
-            (a 0))
-          (block break-2
-            (loop
-              (unless (dex-if-lt %i-5 (dex-array-length %array-4)) (return-from break-2))
-              (setq a (dex-aget-object %array-4 %i-5))
-              (block continue-3
-                (let
-                  ((v6 (b2i (dex-if-nez (dex-instance-of a "Ljava/net/Inet6Address;")))))
-                  (when
-                    (or
-                      (dex-if-eq type -1)
-                      (dex-if-eq
-                        (b2i (dex-if-eq type (dex-sget "Landroid/net/DnsResolver;" "TYPE_AAAA" "I")))
-                        v6))
-                    (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" a))))
-              (setq %i-5 (dex-add-int %i-5 1)))))
+      (let ((out (java-new "Ljava/util/ArrayList;" "()V")))
+        (java-for-each (a "[Ljava/net/InetAddress;"
+                         (dex-invoke-static "Ljava/net/InetAddress;" "getAllByName"
+                           "(Ljava/lang/String;)[Ljava/net/InetAddress;" domain))
+          (let ((v6 (b2i (dex-if-nez (dex-instance-of a "Ljava/net/Inet6Address;")))))
+            (when (or
+                    (dex-if-eq type -1)
+                    (dex-if-eq (b2i (dex-if-eq type (dex-sget :self "TYPE_AAAA" "I"))) v6))
+              (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" a))))
         (dex-invoke-interface executor "Ljava/util/concurrent/Executor;" "execute" "(Ljava/lang/Runnable;)V"
           (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-            (:invoke-static "Landroid/net/DnsResolver;" "lambda$static$1"
-              "(Landroid/net/DnsResolver$Callback;Ljava/util/ArrayList;)V")
-            callback
-            out)))
-      (:catch
-        ("Ljava/io/IOException;")
-        e
+            (:invoke-static :self "lambda$static$1"
+              "(Landroid/net/DnsResolver$Callback;Ljava/util/ArrayList;)V") callback out)))
+      (:catch ("Ljava/io/IOException;") e
         (dex-invoke-interface executor "Ljava/util/concurrent/Executor;" "execute" "(Ljava/lang/Runnable;)V"
           (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-            (:invoke-static "Landroid/net/DnsResolver;" "lambda$static$2"
-              "(Landroid/net/DnsResolver$Callback;Ljava/io/IOException;)V")
-            callback
-            e))))))
-(defjava-class "Landroid/net/DnsResolver$Callback;" :super "Ljava/lang/Object;" :access
-  (:public :static :abstract :interface)
-  :source "android/net/DnsResolver.java"
-  :outer "Landroid/net/DnsResolver;")
-(defjava "Landroid/net/DnsResolver$Callback;" "onAnswer" "(Ljava/lang/Object;I)V" :ret :void :args
-  ((answer :jobject) (rcode :jint))
-  :access (:public :abstract))
-(defjava "Landroid/net/DnsResolver$Callback;" "onError" "(Landroid/net/DnsResolver$DnsException;)V" :ret :void
-  :args ((error :jobject))
-  :access (:public :abstract))
-(defjava-class "Landroid/net/DnsResolver$DnsException;" :super "Ljava/lang/Exception;" :access
-  (:public :static)
-  :source "android/net/DnsResolver.java"
-  :outer "Landroid/net/DnsResolver;")
-(defjava-field "Landroid/net/DnsResolver$DnsException;" "code" "I" :type :jint :access (:public :final))
-(defjava "Landroid/net/DnsResolver$DnsException;" "<init>" "(ILjava/lang/Throwable;)V" :ret :void :args
-  ((code :jint) (cause :jobject))
-  :access (:public :constructor)
-  (block method
+            (:invoke-static :self "lambda$static$2"
+              "(Landroid/net/DnsResolver$Callback;Ljava/io/IOException;)V") callback e))))))
+(java-class "Landroid/net/DnsResolver$Callback;"
+  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
+    :source "android/net/DnsResolver.java" :outer "Landroid/net/DnsResolver;")
+  (:method "onAnswer" "(Ljava/lang/Object;I)V" (answer rcode) (:public :abstract))
+  (:method "onError" "(Landroid/net/DnsResolver$DnsException;)V" (error) (:public :abstract)))
+(java-class "Landroid/net/DnsResolver$DnsException;"
+  (:super "Ljava/lang/Exception;" :access (:public :static) :source "android/net/DnsResolver.java"
+    :outer "Landroid/net/DnsResolver;")
+  (:field "code" "I" (:public :final))
+  (:method "<init>" "(ILjava/lang/Throwable;)V" (code cause) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Exception;" "<init>" "(Ljava/lang/Throwable;)V" cause)
-    (dex-iput this "Landroid/net/DnsResolver$DnsException;" "code" "I" code)))
-(defjava-class "Landroid/net/InetAddresses;" :super "Ljava/lang/Object;" :access
-  (:public :final)
-  :source "android/net/InetAddresses.java")
-(defjava "Landroid/net/InetAddresses;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:private :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/InetAddresses;" "isNumericAddress" "(Ljava/lang/String;)Z" :ret :jboolean :args
-  ((address :jstring))
-  :access (:public :static)
-  (block method
-    (when
-      (or (dex-if-eqz address) (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "isEmpty" "()Z")))
-      (return-from method 0))
-    (when
-      (dex-if-gez (dex-invoke-virtual address "Ljava/lang/String;" "indexOf" "(I)I" 58))
-      (let
-        ((a (if (and (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z" (dex-const-string "["))) (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "endsWith" "(Ljava/lang/String;)Z" (dex-const-string "]")))) (dex-invoke-virtual address "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 1 (dex-sub-int (dex-invoke-virtual address "Ljava/lang/String;" "length" "()I") 1)) address)))
-        (when
-          (not
-            (dex-if-nez
-              (dex-invoke-virtual a "Ljava/lang/String;" "matches" "(Ljava/lang/String;)Z"
-                (dex-const-string "[0-9A-Fa-f:.%a-zA-Z_]+"))))
-          (return-from method 0))
+    (java-set-field "code" "I" code)))
+(java-class "Landroid/net/InetAddresses;"
+  (:super "Ljava/lang/Object;" :access (:public :final) :source "android/net/InetAddresses.java")
+  (:method "<init>" "()V" () (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "isNumericAddress" "(Ljava/lang/String;)Z" (address) (:public :static)
+    (when (or
+            (dex-if-eqz address)
+            (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "isEmpty" "()Z")))
+      (java-return 0))
+    (when (dex-if-gez (dex-invoke-virtual address "Ljava/lang/String;" "indexOf" "(I)I" 58))
+      (let ((a (if (and
+                     (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "startsWith"
+                                   "(Ljava/lang/String;)Z" (dex-const-string "[")))
+                     (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "endsWith"
+                                   "(Ljava/lang/String;)Z" (dex-const-string "]"))))
+                 (dex-invoke-virtual address "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 1
+                   (dex-sub-int (dex-invoke-virtual address "Ljava/lang/String;" "length" "()I") 1))
+                 address)))
+        (when (not (dex-if-nez (dex-invoke-virtual a "Ljava/lang/String;" "matches" "(Ljava/lang/String;)Z"
+                                 (dex-const-string "[0-9A-Fa-f:.%a-zA-Z_]+"))))
+          (java-return 0))
         (dex-try
-          (return-from method
-            (b2i
-              (dex-if-nez
-                (dex-instance-of
-                  (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
-                    "(Ljava/lang/String;)Ljava/net/InetAddress;"
-                    a)
-                  "Ljava/net/Inet6Address;"))))
-          (:catch ("Ljava/net/UnknownHostException;") e (return-from method 0)))))
-    (let
-      ((parts (dex-invoke-virtual address "Ljava/lang/String;" "split" "(Ljava/lang/String;I)[Ljava/lang/String;" (dex-const-string "\\.") -1)))
-      (when (dex-if-ne (dex-array-length parts) 4) (return-from method 0))
-      (let
-        ((%array-3 parts) (%i-4 0) (p 0))
-        (block break-1
-          (loop
-            (unless (dex-if-lt %i-4 (dex-array-length %array-3)) (return-from break-1))
-            (setq p (dex-aget-object %array-3 %i-4))
-            (block continue-2
-              (when
+          (java-return (b2i (dex-if-nez (dex-instance-of
+                                          (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
+                                            "(Ljava/lang/String;)Ljava/net/InetAddress;" a)
+                                          "Ljava/net/Inet6Address;"))))
+          (:catch ("Ljava/net/UnknownHostException;") e (java-return 0)))))
+    (let ((parts (dex-invoke-virtual address "Ljava/lang/String;" "split"
+                   "(Ljava/lang/String;I)[Ljava/lang/String;" (dex-const-string "\\.") -1)))
+      (when (dex-if-ne (dex-array-length parts) 4) (java-return 0))
+      (java-for-each (p "[Ljava/lang/String;" parts)
+        (when (or
                 (or
                   (or
-                    (or
-                      (dex-if-nez (dex-invoke-virtual p "Ljava/lang/String;" "isEmpty" "()Z"))
-                      (dex-if-gt (dex-invoke-virtual p "Ljava/lang/String;" "length" "()I") 3))
-                    (not
-                      (dex-if-nez
-                        (dex-invoke-interface
-                          (dex-invoke-virtual p "Ljava/lang/String;" "chars" "()Ljava/util/stream/IntStream;")
-                          "Ljava/util/stream/IntStream;"
-                          "allMatch"
-                          "(Ljava/util/function/IntPredicate;)Z"
-                          (dex-invoke-custom "Ljava/util/function/IntPredicate;" "test" "(I)Z"
-                            (:invoke-static "Ljava/lang/Character;" "isDigit" "(I)Z"))))))
-                  (dex-if-gt
-                    (dex-invoke-static "Ljava/lang/Integer;" "parseInt" "(Ljava/lang/String;)I" p)
-                    255))
-                (return-from method 0)))
-            (setq %i-4 (dex-add-int %i-4 1)))))
-      (return-from method 1))))
-(defjava "Landroid/net/InetAddresses;" "parseNumericAddress" "(Ljava/lang/String;)Ljava/net/InetAddress;" :ret
-  :jobject :args
-  ((address :jstring))
-  :access (:public :static)
-  (block method
-    (when
-      (not
-        (dex-if-nez
-          (dex-invoke-static "Landroid/net/InetAddresses;" "isNumericAddress" "(Ljava/lang/String;)Z" address)))
-      (dex-throw
-        (let
-          ((%new-2 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-2 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (let
-              ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "Not a numeric address: "))
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                address)
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-          %new-2)))
+                    (dex-if-nez (dex-invoke-virtual p "Ljava/lang/String;" "isEmpty" "()Z"))
+                    (dex-if-gt (dex-invoke-virtual p "Ljava/lang/String;" "length" "()I") 3))
+                  (not (dex-if-nez (dex-invoke-interface
+                                     (dex-invoke-virtual p "Ljava/lang/String;" "chars"
+                                       "()Ljava/util/stream/IntStream;") "Ljava/util/stream/IntStream;"
+                                     "allMatch" "(Ljava/util/function/IntPredicate;)Z"
+                                     (dex-invoke-custom "Ljava/util/function/IntPredicate;" "test" "(I)Z"
+                                       (:invoke-static "Ljava/lang/Character;" "isDigit" "(I)Z"))))))
+                (dex-if-gt (dex-invoke-static "Ljava/lang/Integer;" "parseInt" "(Ljava/lang/String;)I" p) 255))
+          (java-return 0)))
+      (java-return 1)))
+  (:method "parseNumericAddress" "(Ljava/lang/String;)Ljava/net/InetAddress;" (address) (:public :static)
+    (when (not (dex-if-nez (dex-invoke-static :self "isNumericAddress" "(Ljava/lang/String;)Z" address)))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (java-string "Not a numeric address: " ("Ljava/lang/String;" address)))))
     (dex-try
-      (let
-        ((a (if (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z" (dex-const-string "["))) (dex-invoke-virtual address "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 1 (dex-sub-int (dex-invoke-virtual address "Ljava/lang/String;" "length" "()I") 1)) address)))
-        (return-from method
-          (dex-invoke-static "Ljava/net/InetAddress;" "getByName" "(Ljava/lang/String;)Ljava/net/InetAddress;"
-            a)))
-      (:catch
-        ("Ljava/net/UnknownHostException;")
-        e
-        (dex-throw
-          (let
-            ((%new-4 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-            (dex-invoke-direct %new-4 "Ljava/lang/IllegalArgumentException;" "<init>"
-              "(Ljava/lang/String;Ljava/lang/Throwable;)V"
-              (let
-                ((%builder-3 (dex-new-instance "Ljava/lang/StringBuilder;")))
-                (dex-invoke-direct %builder-3 "Ljava/lang/StringBuilder;" "<init>" "()V")
-                (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-                  "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                  (dex-const-string "Not a numeric address: "))
-                (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-                  "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                  address)
-                (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))
-              e)
-            %new-4))))))
-(defjava-class "Landroid/net/LinkProperties;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public :final)
-  :source "android/net/LinkProperties.java")
-(defjava-field "Landroid/net/LinkProperties;" "dnsServers" "Ljava/util/List;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/LinkProperties;" "CREATOR" "Landroid/os/Parcelable$Creator;" :type :jobject
-  :access (:public :static :final))
-(defjava "Landroid/net/LinkProperties;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method
+      (let ((a (if (dex-if-nez (dex-invoke-virtual address "Ljava/lang/String;" "startsWith"
+                                 "(Ljava/lang/String;)Z" (dex-const-string "[")))
+                 (dex-invoke-virtual address "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 1
+                   (dex-sub-int (dex-invoke-virtual address "Ljava/lang/String;" "length" "()I") 1))
+                 address)))
+        (java-return (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
+                       "(Ljava/lang/String;)Ljava/net/InetAddress;" a)))
+      (:catch ("Ljava/net/UnknownHostException;") e
+        (dex-throw (java-new "Ljava/lang/IllegalArgumentException;"
+                     "(Ljava/lang/String;Ljava/lang/Throwable;)V"
+                     (java-string "Not a numeric address: " ("Ljava/lang/String;" address)) e))))))
+(java-class "Landroid/net/LinkProperties;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public :final)
+    :source "android/net/LinkProperties.java")
+  (:field "dnsServers" "Ljava/util/List;" (:private :final))
+  (:field "CREATOR" "Landroid/os/Parcelable$Creator;" (:public :static :final))
+  (:method "<init>" "()V" () (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/LinkProperties;" "dnsServers" "Ljava/util/List;"
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-1))
+    (java-set-field "dnsServers" "Ljava/util/List;" (java-new "Ljava/util/ArrayList;" "()V"))
     (dex-try
-      (let
-        ((%iterator-4 (dex-invoke-interface (dex-invoke-static "Ljava/nio/file/Files;" "readAllLines" "(Ljava/nio/file/Path;)Ljava/util/List;" (dex-invoke-static "Ljava/nio/file/Path;" "of" "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;" (dex-const-string "/etc/resolv.conf") (let ((%varargs-5 (dex-new-array "[Ljava/lang/String;" 0))) %varargs-5))) "Ljava/util/List;" "iterator" "()Ljava/util/Iterator;"))
-          (line 0))
-        (block break-2
-          (loop
-            (unless
-              (dex-if-nez (dex-invoke-interface %iterator-4 "Ljava/util/Iterator;" "hasNext" "()Z"))
-              (return-from break-2))
-            (setq line
-              (dex-invoke-interface %iterator-4 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
-            (block continue-3
-              (let
-                ((f (dex-invoke-virtual (dex-invoke-virtual line "Ljava/lang/String;" "trim" "()Ljava/lang/String;") "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "\\s+"))))
-                (when
+      (java-for-each (line "Ljava/util/List;" (dex-invoke-static "Ljava/nio/file/Files;" "readAllLines"
+                                                "(Ljava/nio/file/Path;)Ljava/util/List;"
+                                                (dex-invoke-static "Ljava/nio/file/Path;" "of"
+                                                  "(Ljava/lang/String;[Ljava/lang/String;)Ljava/nio/file/Path;"
+                                                  (dex-const-string "/etc/resolv.conf")
+                                                  (java-array "[Ljava/lang/String;"))))
+        (let ((f (dex-invoke-virtual
+                   (dex-invoke-virtual line "Ljava/lang/String;" "trim" "()Ljava/lang/String;")
+                   "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;"
+                   (dex-const-string "\\s+"))))
+          (when (and
                   (and
-                    (and
-                      (dex-if-ge (dex-array-length f) 2)
-                      (dex-if-nez
-                        (dex-invoke-virtual
-                          (dex-aget-object f 0)
-                          "Ljava/lang/String;"
-                          "equals"
-                          "(Ljava/lang/Object;)Z"
-                          (dex-const-string "nameserver"))))
-                    (dex-if-nez
-                      (dex-invoke-virtual
-                        (dex-aget-object f 1)
-                        "Ljava/lang/String;"
-                        "matches"
-                        "(Ljava/lang/String;)Z"
-                        (dex-const-string "[0-9a-fA-F.:]+"))))
-                  (dex-invoke-interface
-                    (dex-iget-object this "Landroid/net/LinkProperties;" "dnsServers" "Ljava/util/List;")
-                    "Ljava/util/List;"
-                    "add"
-                    "(Ljava/lang/Object;)Z"
-                    (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
-                      "(Ljava/lang/String;)Ljava/net/InetAddress;"
-                      (dex-aget-object f 1)))))))))
-      (:catch ("Ljava/io/IOException;" "Ljava/lang/RuntimeException;") e))))
-(defjava "Landroid/net/LinkProperties;" "getInterfaceName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string "eth0"))))
-(defjava "Landroid/net/LinkProperties;" "getDnsServers" "()Ljava/util/List;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "(Ljava/util/Collection;)V"
-          (dex-iget-object this "Landroid/net/LinkProperties;" "dnsServers" "Ljava/util/List;"))
-        %new-1))))
-(defjava "Landroid/net/LinkProperties;" "isPrivateDnsActive" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "getPrivateDnsServerName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "getDomains" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "getMtu" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "getDhcpServerAddress" "()Ljava/net/Inet4Address;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "isWakeOnLanSupported" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/LinkProperties;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this)))
-(defjava "Landroid/net/LinkProperties;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/LinkProperties;" "CREATOR" "Landroid/os/Parcelable$Creator;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/LinkProperties$1;")))
-        (dex-invoke-direct %new-1 "Landroid/net/LinkProperties$1;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/net/LinkProperties$1;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable$Creator;")
-  :source "android/net/LinkProperties.java")
-(defjava "Landroid/net/LinkProperties$1;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/LinkProperties$1;" "createFromParcel"
-  "(Landroid/os/Parcel;)Landroid/net/LinkProperties;"
-  :ret :jobject
-  :args ((in :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-check-cast "Landroid/net/LinkProperties;"
-        (dex-invoke-virtual in "Landroid/os/Parcel;" "readValue" "(Ljava/lang/ClassLoader;)Ljava/lang/Object;"
-          0)))))
-(defjava "Landroid/net/LinkProperties$1;" "newArray" "(I)[Landroid/net/LinkProperties;" :ret :jarray :args
-  ((size :jint))
-  :access (:public)
-  (block method (return-from method (dex-new-array "[Landroid/net/LinkProperties;" size))))
-(defjava-class "Landroid/net/Network;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public)
-  :source "android/net/Network.java")
-(defjava-field "Landroid/net/Network;" "HOST" "Landroid/net/Network;" :type :jobject :access
-  (:public :static :final))
-(defjava-field "Landroid/net/Network;" "netId" "I" :type :jint :access (:private :final))
-(defjava "Landroid/net/Network;" "<init>" "(I)V" :ret :void :args
-  ((net-id :jint))
-  :access (:public :constructor)
-  (block method
+                    (dex-if-ge (dex-array-length f) 2)
+                    (dex-if-nez (dex-invoke-virtual (dex-aget-object f 0) "Ljava/lang/String;" "equals"
+                                  "(Ljava/lang/Object;)Z" (dex-const-string "nameserver"))))
+                  (dex-if-nez (dex-invoke-virtual (dex-aget-object f 1) "Ljava/lang/String;" "matches"
+                                "(Ljava/lang/String;)Z" (dex-const-string "[0-9a-fA-F.:]+"))))
+            (dex-invoke-interface (java-field "dnsServers" "Ljava/util/List;") "Ljava/util/List;" "add"
+              "(Ljava/lang/Object;)Z"
+              (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
+                "(Ljava/lang/String;)Ljava/net/InetAddress;" (dex-aget-object f 1))))))
+      (:catch ("Ljava/io/IOException;" "Ljava/lang/RuntimeException;") e)))
+  (:method "getInterfaceName" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "eth0")))
+  (:method "getDnsServers" "()Ljava/util/List;" () (:public)
+    (java-return (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
+                   (java-field "dnsServers" "Ljava/util/List;"))))
+  (:method "isPrivateDnsActive" "()Z" () (:public) (java-return 0))
+  (:method "getPrivateDnsServerName" "()Ljava/lang/String;" () (:public) (java-return 0))
+  (:method "getDomains" "()Ljava/lang/String;" () (:public) (java-return 0))
+  (:method "getMtu" "()I" () (:public) (java-return 0))
+  (:method "getDhcpServerAddress" "()Ljava/net/Inet4Address;" () (:public) (java-return 0))
+  (:method "isWakeOnLanSupported" "()Z" () (:public) (java-return 0))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)
+    (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "CREATOR" "Landroid/os/Parcelable$Creator;"
+      (java-new "Landroid/net/LinkProperties$1;" "()V"))))
+(java-class "Landroid/net/LinkProperties$1;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable$Creator;")
+    :source "android/net/LinkProperties.java")
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/LinkProperties;" (in) (:public)
+    (java-return (dex-check-cast "Landroid/net/LinkProperties;"
+                   (dex-invoke-virtual in "Landroid/os/Parcel;" "readValue"
+                     "(Ljava/lang/ClassLoader;)Ljava/lang/Object;" 0))))
+  (:method "newArray" "(I)[Landroid/net/LinkProperties;" (size) (:public)
+    (java-return (dex-new-array "[Landroid/net/LinkProperties;" size))))
+(java-class "Landroid/net/Network;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public)
+    :source "android/net/Network.java")
+  (:field "HOST" "Landroid/net/Network;" (:public :static :final))
+  (:field "netId" "I" (:private :final))
+  (:method "<init>" "(I)V" (net-id) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput this "Landroid/net/Network;" "netId" "I" net-id)))
-(defjava "Landroid/net/Network;" "getAllByName" "(Ljava/lang/String;)[Ljava/net/InetAddress;" :ret :jarray
-  :args ((host :jstring))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Ljava/net/InetAddress;" "getAllByName" "(Ljava/lang/String;)[Ljava/net/InetAddress;"
-        host))))
-(defjava "Landroid/net/Network;" "getByName" "(Ljava/lang/String;)Ljava/net/InetAddress;" :ret :jobject :args
-  ((host :jstring))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Ljava/net/InetAddress;" "getByName" "(Ljava/lang/String;)Ljava/net/InetAddress;" host))))
-(defjava "Landroid/net/Network;" "openConnection" "(Ljava/net/URL;)Ljava/net/URLConnection;" :ret :jobject
-  :args ((url :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual url "Ljava/net/URL;" "openConnection" "()Ljava/net/URLConnection;"))))
-(defjava "Landroid/net/Network;" "getNetworkHandle" "()J" :ret :jlong :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-int-to-long (dex-iget this "Landroid/net/Network;" "netId" "I")))))
-(defjava "Landroid/net/Network;" "equals" "(Ljava/lang/Object;)Z" :ret :jboolean :args
-  ((o :jobject))
-  :access (:public)
-  (let
-    ((n 0))
-    (block method
-      (return-from method
-        (b2i
-          (and
-            (let
-              ((%object-1 o))
-              (and
-                (dex-if-nez (dex-instance-of %object-1 "Landroid/net/Network;"))
-                (progn (setq n (dex-check-cast "Landroid/net/Network;" %object-1)) t)))
-            (dex-if-eq
-              (dex-iget n "Landroid/net/Network;" "netId" "I")
-              (dex-iget this "Landroid/net/Network;" "netId" "I"))))))))
-(defjava "Landroid/net/Network;" "hashCode" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-iget this "Landroid/net/Network;" "netId" "I"))))
-(defjava "Landroid/net/Network;" "toString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Ljava/lang/Integer;" "toString" "(I)Ljava/lang/String;"
-        (dex-iget this "Landroid/net/Network;" "netId" "I")))))
-(defjava "Landroid/net/Network;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/Network;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeInt" "(I)V"
-      (dex-iget this "Landroid/net/Network;" "netId" "I"))))
-(defjava "Landroid/net/Network;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/Network;" "HOST" "Landroid/net/Network;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/Network;")))
-        (dex-invoke-direct %new-1 "Landroid/net/Network;" "<init>" "(I)V" 100)
-        %new-1))))
-(defjava-class "Landroid/net/NetworkCapabilities;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public :final)
-  :source "android/net/NetworkCapabilities.java")
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_MMS" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_METERED" "I" :type :jint :access
-  (:public :static :final)
-  :value 11)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_INTERNET" "I" :type :jint :access
-  (:public :static :final)
-  :value 12)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_RESTRICTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 13)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_TRUSTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 14)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_VPN" "I" :type :jint :access
-  (:public :static :final)
-  :value 15)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_VALIDATED" "I" :type :jint :access
-  (:public :static :final)
-  :value 16)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_CAPTIVE_PORTAL" "I" :type :jint :access
-  (:public :static :final)
-  :value 17)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_ROAMING" "I" :type :jint :access
-  (:public :static :final)
-  :value 18)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_FOREGROUND" "I" :type :jint :access
-  (:public :static :final)
-  :value 19)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_CONGESTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 20)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_SUSPENDED" "I" :type :jint :access
-  (:public :static :final)
-  :value 21)
-(defjava-field "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_TEMPORARILY_NOT_METERED" "I" :type :jint
-  :access (:public :static :final)
-  :value 25)
-(defjava-field "Landroid/net/NetworkCapabilities;" "TRANSPORT_CELLULAR" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/NetworkCapabilities;" "TRANSPORT_WIFI" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/NetworkCapabilities;" "TRANSPORT_BLUETOOTH" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/NetworkCapabilities;" "TRANSPORT_ETHERNET" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/net/NetworkCapabilities;" "TRANSPORT_VPN" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava "Landroid/net/NetworkCapabilities;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/NetworkCapabilities;" "<init>" "(Landroid/net/NetworkCapabilities;)V" :ret :void :args
-  ((nc :jobject))
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/NetworkCapabilities;" "hasCapability" "(I)Z" :ret :jboolean :args
-  ((capability :jint))
-  :access (:public)
-  (block method
-    (return-from method
-      (b2i
-        (or
-          (or
-            (or
-              (or
-                (or
-                  (or
-                    (or
-                      (or
+    (java-set-field "netId" "I" net-id))
+  (:method "getAllByName" "(Ljava/lang/String;)[Ljava/net/InetAddress;" (host) (:public)
+    (java-return (dex-invoke-static "Ljava/net/InetAddress;" "getAllByName"
+                   "(Ljava/lang/String;)[Ljava/net/InetAddress;" host)))
+  (:method "getByName" "(Ljava/lang/String;)Ljava/net/InetAddress;" (host) (:public)
+    (java-return (dex-invoke-static "Ljava/net/InetAddress;" "getByName"
+                   "(Ljava/lang/String;)Ljava/net/InetAddress;" host)))
+  (:method "openConnection" "(Ljava/net/URL;)Ljava/net/URLConnection;" (url) (:public)
+    (java-return (dex-invoke-virtual url "Ljava/net/URL;" "openConnection" "()Ljava/net/URLConnection;")))
+  (:method "getNetworkHandle" "()J" () (:public) (java-return (dex-int-to-long (java-field "netId" "I"))))
+  (:method "equals" "(Ljava/lang/Object;)Z" (o) (:public)
+    :form
+    (let ((n 0))
+      (block method
+        (java-return (b2i (and
+                            (java-instance n :self o)
+                            (dex-if-eq (dex-iget n :self "netId" "I") (java-field "netId" "I"))))))))
+  (:method "hashCode" "()I" () (:public) (java-return (java-field "netId" "I")))
+  (:method "toString" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Ljava/lang/Integer;" "toString" "(I)Ljava/lang/String;"
+                   (java-field "netId" "I"))))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)
+    (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeInt" "(I)V" (java-field "netId" "I")))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "HOST" :self (java-new :self "(I)V" 100))))
+(java-class "Landroid/net/NetworkCapabilities;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public :final)
+    :source "android/net/NetworkCapabilities.java")
+  (:field "NET_CAPABILITY_MMS" "I" (:public :static :final) 0)
+  (:field "NET_CAPABILITY_NOT_METERED" "I" (:public :static :final) 11)
+  (:field "NET_CAPABILITY_INTERNET" "I" (:public :static :final) 12)
+  (:field "NET_CAPABILITY_NOT_RESTRICTED" "I" (:public :static :final) 13)
+  (:field "NET_CAPABILITY_TRUSTED" "I" (:public :static :final) 14)
+  (:field "NET_CAPABILITY_NOT_VPN" "I" (:public :static :final) 15)
+  (:field "NET_CAPABILITY_VALIDATED" "I" (:public :static :final) 16)
+  (:field "NET_CAPABILITY_CAPTIVE_PORTAL" "I" (:public :static :final) 17)
+  (:field "NET_CAPABILITY_NOT_ROAMING" "I" (:public :static :final) 18)
+  (:field "NET_CAPABILITY_FOREGROUND" "I" (:public :static :final) 19)
+  (:field "NET_CAPABILITY_NOT_CONGESTED" "I" (:public :static :final) 20)
+  (:field "NET_CAPABILITY_NOT_SUSPENDED" "I" (:public :static :final) 21)
+  (:field "NET_CAPABILITY_TEMPORARILY_NOT_METERED" "I" (:public :static :final) 25)
+  (:field "TRANSPORT_CELLULAR" "I" (:public :static :final) 0)
+  (:field "TRANSPORT_WIFI" "I" (:public :static :final) 1)
+  (:field "TRANSPORT_BLUETOOTH" "I" (:public :static :final) 2)
+  (:field "TRANSPORT_ETHERNET" "I" (:public :static :final) 3)
+  (:field "TRANSPORT_VPN" "I" (:public :static :final) 4)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "<init>" "(Landroid/net/NetworkCapabilities;)V" (nc) (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "hasCapability" "(I)Z" (capability) (:public)
+    (java-return (b2i (or
                         (or
-                          (dex-if-eq capability
-                            (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_INTERNET" "I"))
-                          (dex-if-eq capability
-                            (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_VALIDATED" "I")))
-                        (dex-if-eq capability
-                          (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_METERED" "I")))
-                      (dex-if-eq capability
-                        (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_RESTRICTED" "I")))
-                    (dex-if-eq capability
-                      (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_TRUSTED" "I")))
-                  (dex-if-eq capability
-                    (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_VPN" "I")))
-                (dex-if-eq capability
-                  (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_ROAMING" "I")))
-              (dex-if-eq capability
-                (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_FOREGROUND" "I")))
-            (dex-if-eq capability
-              (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_CONGESTED" "I")))
-          (dex-if-eq capability
-            (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_SUSPENDED" "I")))))))
-(defjava "Landroid/net/NetworkCapabilities;" "hasTransport" "(I)Z" :ret :jboolean :args
-  ((transport-type :jint))
-  :access (:public)
-  (block method
-    (return-from method
-      (b2i (dex-if-eq transport-type (dex-sget "Landroid/net/NetworkCapabilities;" "TRANSPORT_ETHERNET" "I"))))))
-(defjava "Landroid/net/NetworkCapabilities;" "getCapabilities" "()[I" :ret :jarray :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%array-1 (dex-new-array "[I" 3)))
-        (dex-aput %array-1 0 (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_INTERNET" "I"))
-        (dex-aput %array-1 1 (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_VALIDATED" "I"))
-        (dex-aput %array-1 2 (dex-sget "Landroid/net/NetworkCapabilities;" "NET_CAPABILITY_NOT_METERED" "I"))
-        %array-1))))
-(defjava "Landroid/net/NetworkCapabilities;" "getTransportInfo" "()Landroid/net/TransportInfo;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkCapabilities;" "getLinkDownstreamBandwidthKbps" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 1000000)))
-(defjava "Landroid/net/NetworkCapabilities;" "getLinkUpstreamBandwidthKbps" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 1000000)))
-(defjava "Landroid/net/NetworkCapabilities;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkCapabilities;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/net/NetworkInfo;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public)
-  :source "android/net/NetworkInfo.java")
-(defjava "Landroid/net/NetworkInfo;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/NetworkInfo;" "isConnected" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/NetworkInfo;" "isConnectedOrConnecting" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/NetworkInfo;" "isAvailable" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/NetworkInfo;" "isRoaming" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkInfo;" "getType" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/net/ConnectivityManager;" "TYPE_ETHERNET" "I"))))
-(defjava "Landroid/net/NetworkInfo;" "getSubtype" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkInfo;" "getSubtypeName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string ""))))
-(defjava "Landroid/net/NetworkInfo;" "getExtraInfo" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkInfo;" "isFailover" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkInfo;" "getDetailedState" "()Landroid/net/NetworkInfo$DetailedState;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTED"
-        "Landroid/net/NetworkInfo$DetailedState;"))))
-(defjava "Landroid/net/NetworkInfo;" "getTypeName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string "ETHERNET"))))
-(defjava "Landroid/net/NetworkInfo;" "getState" "()Landroid/net/NetworkInfo$State;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-sget-object "Landroid/net/NetworkInfo$State;" "CONNECTED" "Landroid/net/NetworkInfo$State;"))))
-(defjava "Landroid/net/NetworkInfo;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkInfo;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/net/NetworkInfo$State;" :super "Ljava/lang/Enum;" :access
-  (:public :static :final :enum)
-  :source "android/net/NetworkInfo.java"
-  :outer "Landroid/net/NetworkInfo;")
-(defjava-field "Landroid/net/NetworkInfo$State;" "CONNECTING" "Landroid/net/NetworkInfo$State;" :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "CONNECTED" "Landroid/net/NetworkInfo$State;" :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "SUSPENDED" "Landroid/net/NetworkInfo$State;" :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "DISCONNECTING" "Landroid/net/NetworkInfo$State;" :type
-  :jobject :access
-  (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "DISCONNECTED" "Landroid/net/NetworkInfo$State;" :type
-  :jobject :access
-  (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "UNKNOWN" "Landroid/net/NetworkInfo$State;" :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$State;" "$VALUES" "[Landroid/net/NetworkInfo$State;" :type :jarray
-  :access (:private :static :final :synthetic))
-(defjava "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V" :ret :void :args
-  ((%name :jstring) (%ordinal :jint))
-  :access (:private :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V")))
-(defjava "Landroid/net/NetworkInfo$State;" "values" "()[Landroid/net/NetworkInfo$State;" :ret :jarray :args
-  ()
-  :access (:public :static)
-  (dex-check-cast "[Landroid/net/NetworkInfo$State;"
-    (dex-invoke-virtual
-      (dex-sget-object "Landroid/net/NetworkInfo$State;" "$VALUES" "[Landroid/net/NetworkInfo$State;")
-      "[Landroid/net/NetworkInfo$State;"
-      "clone"
-      "()Ljava/lang/Object;")))
-(defjava "Landroid/net/NetworkInfo$State;" "valueOf" "(Ljava/lang/String;)Landroid/net/NetworkInfo$State;" :ret
-  :jobject :args
-  ((name :jstring))
-  :access (:public :static)
-  (dex-check-cast "Landroid/net/NetworkInfo$State;"
-    (dex-invoke-static "Ljava/lang/Enum;" "valueOf" "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;"
-      (dex-const-class "Landroid/net/NetworkInfo$State;")
-      name)))
-(defjava "Landroid/net/NetworkInfo$State;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "CONNECTING" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-1 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "CONNECTING")
-          0)
-        %new-1))
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "CONNECTED" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-2 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-2 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "CONNECTED")
-          1)
-        %new-2))
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "SUSPENDED" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-3 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-3 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "SUSPENDED")
-          2)
-        %new-3))
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "DISCONNECTING" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-4 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-4 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "DISCONNECTING")
-          3)
-        %new-4))
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "DISCONNECTED" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-5 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-5 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "DISCONNECTED")
-          4)
-        %new-5))
-    (dex-sput-object "Landroid/net/NetworkInfo$State;" "UNKNOWN" "Landroid/net/NetworkInfo$State;"
-      (let
-        ((%new-6 (dex-new-instance "Landroid/net/NetworkInfo$State;")))
-        (dex-invoke-direct %new-6 "Landroid/net/NetworkInfo$State;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "UNKNOWN")
-          5)
-        %new-6))
-    (let
-      ((%values (dex-new-array "[Landroid/net/NetworkInfo$State;" 6)))
-      (dex-aput-object %values 0
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "CONNECTING" "Landroid/net/NetworkInfo$State;"))
-      (dex-aput-object %values 1
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "CONNECTED" "Landroid/net/NetworkInfo$State;"))
-      (dex-aput-object %values 2
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "SUSPENDED" "Landroid/net/NetworkInfo$State;"))
-      (dex-aput-object %values 3
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "DISCONNECTING" "Landroid/net/NetworkInfo$State;"))
-      (dex-aput-object %values 4
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "DISCONNECTED" "Landroid/net/NetworkInfo$State;"))
-      (dex-aput-object %values 5
-        (dex-sget-object "Landroid/net/NetworkInfo$State;" "UNKNOWN" "Landroid/net/NetworkInfo$State;"))
-      (dex-sput-object "Landroid/net/NetworkInfo$State;" "$VALUES" "[Landroid/net/NetworkInfo$State;" %values))))
-(defjava-class "Landroid/net/NetworkInfo$DetailedState;" :super "Ljava/lang/Enum;" :access
-  (:public :static :final :enum)
-  :source "android/net/NetworkInfo.java"
-  :outer "Landroid/net/NetworkInfo;")
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "IDLE" "Landroid/net/NetworkInfo$DetailedState;" :type
-  :jobject :access
-  (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "SCANNING" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "CONNECTING" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "AUTHENTICATING"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "OBTAINING_IPADDR"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "CONNECTED" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "SUSPENDED" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTING"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTED"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "FAILED" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "BLOCKED" "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "VERIFYING_POOR_LINK"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "CAPTIVE_PORTAL_CHECK"
-  "Landroid/net/NetworkInfo$DetailedState;"
-  :type :jobject
-  :access (:public :static :final :enum))
-(defjava-field "Landroid/net/NetworkInfo$DetailedState;" "$VALUES" "[Landroid/net/NetworkInfo$DetailedState;"
-  :type :jarray
-  :access (:private :static :final :synthetic))
-(defjava "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V" :ret :void :args
-  ((%name :jstring) (%ordinal :jint))
-  :access (:private :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V")))
-(defjava "Landroid/net/NetworkInfo$DetailedState;" "values" "()[Landroid/net/NetworkInfo$DetailedState;" :ret
-  :jarray :args
-  ()
-  :access (:public :static)
-  (dex-check-cast "[Landroid/net/NetworkInfo$DetailedState;"
-    (dex-invoke-virtual
-      (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "$VALUES"
-        "[Landroid/net/NetworkInfo$DetailedState;")
-      "[Landroid/net/NetworkInfo$DetailedState;"
-      "clone"
-      "()Ljava/lang/Object;")))
-(defjava "Landroid/net/NetworkInfo$DetailedState;" "valueOf"
-  "(Ljava/lang/String;)Landroid/net/NetworkInfo$DetailedState;"
-  :ret :jobject
-  :args ((name :jstring))
-  :access (:public :static)
-  (dex-check-cast "Landroid/net/NetworkInfo$DetailedState;"
-    (dex-invoke-static "Ljava/lang/Enum;" "valueOf" "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;"
-      (dex-const-class "Landroid/net/NetworkInfo$DetailedState;")
-      name)))
-(defjava "Landroid/net/NetworkInfo$DetailedState;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "IDLE" "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-1 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "IDLE")
-          0)
-        %new-1))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "SCANNING"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-2 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-2 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "SCANNING")
-          1)
-        %new-2))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTING"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-3 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-3 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "CONNECTING")
-          2)
-        %new-3))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "AUTHENTICATING"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-4 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-4 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "AUTHENTICATING")
-          3)
-        %new-4))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "OBTAINING_IPADDR"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-5 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-5 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "OBTAINING_IPADDR")
-          4)
-        %new-5))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTED"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-6 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-6 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "CONNECTED")
-          5)
-        %new-6))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "SUSPENDED"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-7 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-7 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "SUSPENDED")
-          6)
-        %new-7))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTING"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-8 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-8 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "DISCONNECTING")
-          7)
-        %new-8))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTED"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-9 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-9 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "DISCONNECTED")
-          8)
-        %new-9))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "FAILED"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-10 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-10 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "FAILED")
-          9)
-        %new-10))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "BLOCKED"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-11 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-11 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "BLOCKED")
-          10)
-        %new-11))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "VERIFYING_POOR_LINK"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-12 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-12 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "VERIFYING_POOR_LINK")
-          11)
-        %new-12))
-    (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "CAPTIVE_PORTAL_CHECK"
-      "Landroid/net/NetworkInfo$DetailedState;"
-      (let
-        ((%new-13 (dex-new-instance "Landroid/net/NetworkInfo$DetailedState;")))
-        (dex-invoke-direct %new-13 "Landroid/net/NetworkInfo$DetailedState;" "<init>" "(Ljava/lang/String;I)V"
-          (dex-const-string "CAPTIVE_PORTAL_CHECK")
-          12)
-        %new-13))
-    (let
-      ((%values (dex-new-array "[Landroid/net/NetworkInfo$DetailedState;" 13)))
-      (dex-aput-object %values 0
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "IDLE"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 1
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "SCANNING"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 2
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTING"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 3
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "AUTHENTICATING"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 4
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "OBTAINING_IPADDR"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 5
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTED"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 6
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "SUSPENDED"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 7
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTING"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 8
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "DISCONNECTED"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 9
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "FAILED"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 10
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "BLOCKED"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 11
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "VERIFYING_POOR_LINK"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-aput-object %values 12
-        (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "CAPTIVE_PORTAL_CHECK"
-          "Landroid/net/NetworkInfo$DetailedState;"))
-      (dex-sput-object "Landroid/net/NetworkInfo$DetailedState;" "$VALUES"
-        "[Landroid/net/NetworkInfo$DetailedState;"
-        %values))))
-(defjava-class "Landroid/net/NetworkRequest;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public)
-  :source "android/net/NetworkRequest.java")
-(defjava "Landroid/net/NetworkRequest;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/NetworkRequest;" "hasCapability" "(I)Z" :ret :jboolean :args
-  ((capability :jint))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/NetworkRequest;" "hasTransport" "(I)Z" :ret :jboolean :args
-  ((transport-type :jint))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkRequest;" "getCapabilities" "()[I" :ret :jarray :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-new-array "[I" 0))))
-(defjava "Landroid/net/NetworkRequest;" "getTransportTypes" "()[I" :ret :jarray :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-new-array "[I" 0))))
-(defjava "Landroid/net/NetworkRequest;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/NetworkRequest;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/net/NetworkRequest$Builder;" :super "Ljava/lang/Object;" :access
-  (:public :static)
-  :source "android/net/NetworkRequest.java"
-  :outer "Landroid/net/NetworkRequest;")
-(defjava "Landroid/net/NetworkRequest$Builder;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/NetworkRequest$Builder;" "addCapability" "(I)Landroid/net/NetworkRequest$Builder;" :ret
-  :jobject :args
-  ((capability :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "removeCapability" "(I)Landroid/net/NetworkRequest$Builder;"
-  :ret :jobject
-  :args ((capability :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "addTransportType" "(I)Landroid/net/NetworkRequest$Builder;"
-  :ret :jobject
-  :args ((transport-type :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "removeTransportType" "(I)Landroid/net/NetworkRequest$Builder;"
-  :ret :jobject
-  :args ((transport-type :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "clearCapabilities" "()Landroid/net/NetworkRequest$Builder;"
-  :ret :jobject
-  :args ()
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "setIncludeOtherUidNetworks"
-  "(Z)Landroid/net/NetworkRequest$Builder;"
-  :ret :jobject
-  :args ((include :jboolean))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/NetworkRequest$Builder;" "build" "()Landroid/net/NetworkRequest;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/NetworkRequest;")))
-        (dex-invoke-direct %new-1 "Landroid/net/NetworkRequest;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/net/TrafficStats;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/TrafficStats.java")
-(defjava-field "Landroid/net/TrafficStats;" "UNSUPPORTED" "J" :type :jlong :access
-  (:public :static :final)
-  :value -1)
-(defjava-field "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;" :type :jobject :access
-  (:private :static :final))
-(defjava "Landroid/net/TrafficStats;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/TrafficStats;" "setThreadStatsTag" "(I)V" :ret :void :args
-  ((t% :jint))
-  :access (:public :static)
-  (block method
-    (dex-invoke-virtual
-      (dex-sget-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;")
-      "Ljava/lang/ThreadLocal;"
-      "set"
-      "(Ljava/lang/Object;)V"
-      (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" t%))))
-(defjava "Landroid/net/TrafficStats;" "getAndSetThreadStatsTag" "(I)I" :ret :jint :args
-  ((t% :jint))
-  :access (:public :static)
-  (block method
-    (let
-      ((old (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" (dex-invoke-virtual (dex-sget-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;") "Ljava/lang/ThreadLocal;" "get" "()Ljava/lang/Object;")) "Ljava/lang/Integer;" "intValue" "()I")))
-      (dex-invoke-virtual
-        (dex-sget-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;")
-        "Ljava/lang/ThreadLocal;"
-        "set"
-        "(Ljava/lang/Object;)V"
+                          (or
+                            (or
+                              (or
+                                (or
+                                  (or
+                                    (or
+                                      (or
+                                        (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_INTERNET" "I"))
+                                        (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_VALIDATED" "I")))
+                                      (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_METERED" "I")))
+                                    (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_RESTRICTED" "I")))
+                                  (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_TRUSTED" "I")))
+                                (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_VPN" "I")))
+                              (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_ROAMING" "I")))
+                            (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_FOREGROUND" "I")))
+                          (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_CONGESTED" "I")))
+                        (dex-if-eq capability (dex-sget :self "NET_CAPABILITY_NOT_SUSPENDED" "I"))))))
+  (:method "hasTransport" "(I)Z" (transport-type) (:public)
+    (java-return (b2i (dex-if-eq transport-type (dex-sget :self "TRANSPORT_ETHERNET" "I")))))
+  (:method "getCapabilities" "()[I" () (:public)
+    (java-return (java-array "[I" (dex-sget :self "NET_CAPABILITY_INTERNET" "I")
+                   (dex-sget :self "NET_CAPABILITY_VALIDATED" "I")
+                   (dex-sget :self "NET_CAPABILITY_NOT_METERED" "I"))))
+  (:method "getTransportInfo" "()Landroid/net/TransportInfo;" () (:public) (java-return 0))
+  (:method "getLinkDownstreamBandwidthKbps" "()I" () (:public) (java-return 1000000))
+  (:method "getLinkUpstreamBandwidthKbps" "()I" () (:public) (java-return 1000000))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)))
+(java-class "Landroid/net/NetworkInfo;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public)
+    :source "android/net/NetworkInfo.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "isConnected" "()Z" () (:public) (java-return 1))
+  (:method "isConnectedOrConnecting" "()Z" () (:public) (java-return 1))
+  (:method "isAvailable" "()Z" () (:public) (java-return 1))
+  (:method "isRoaming" "()Z" () (:public) (java-return 0))
+  (:method "getType" "()I" () (:public)
+    (java-return (dex-sget "Landroid/net/ConnectivityManager;" "TYPE_ETHERNET" "I")))
+  (:method "getSubtype" "()I" () (:public) (java-return 0))
+  (:method "getSubtypeName" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "")))
+  (:method "getExtraInfo" "()Ljava/lang/String;" () (:public) (java-return 0))
+  (:method "isFailover" "()Z" () (:public) (java-return 0))
+  (:method "getDetailedState" "()Landroid/net/NetworkInfo$DetailedState;" () (:public)
+    (java-return (dex-sget-object "Landroid/net/NetworkInfo$DetailedState;" "CONNECTED"
+                   "Landroid/net/NetworkInfo$DetailedState;")))
+  (:method "getTypeName" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "ETHERNET")))
+  (:method "getState" "()Landroid/net/NetworkInfo$State;" () (:public)
+    (java-return (dex-sget-object "Landroid/net/NetworkInfo$State;" "CONNECTED"
+                   "Landroid/net/NetworkInfo$State;")))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)))
+(java-class "Landroid/net/NetworkInfo$State;"
+  (:super "Ljava/lang/Enum;" :access (:public :static :final :enum) :source "android/net/NetworkInfo.java"
+    :outer "Landroid/net/NetworkInfo;")
+  (:field "CONNECTING" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "CONNECTED" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "SUSPENDED" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "DISCONNECTING" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "DISCONNECTED" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "UNKNOWN" "Landroid/net/NetworkInfo$State;" (:public :static :final :enum))
+  (:field "$VALUES" "[Landroid/net/NetworkInfo$State;" (:private :static :final :synthetic))
+  (:method "<init>" "(Ljava/lang/String;I)V" (%name %ordinal) (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V"))
+  (:method "values" "()[Landroid/net/NetworkInfo$State;" () (:public :static)
+    :form
+    (dex-check-cast "[Landroid/net/NetworkInfo$State;"
+      (dex-invoke-virtual (dex-sget-object :self "$VALUES" "[Landroid/net/NetworkInfo$State;")
+        "[Landroid/net/NetworkInfo$State;" "clone" "()Ljava/lang/Object;")))
+  (:method "valueOf" "(Ljava/lang/String;)Landroid/net/NetworkInfo$State;" (name) (:public :static)
+    :form
+    (dex-check-cast
+      :self (dex-invoke-static "Ljava/lang/Enum;" "valueOf"
+              "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" (dex-const-class :self) name)))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "CONNECTING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "CONNECTING") 0))
+    (dex-sput-object :self "CONNECTED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "CONNECTED") 1))
+    (dex-sput-object :self "SUSPENDED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "SUSPENDED") 2))
+    (dex-sput-object :self "DISCONNECTING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "DISCONNECTING") 3))
+    (dex-sput-object :self "DISCONNECTED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "DISCONNECTED") 4))
+    (dex-sput-object :self "UNKNOWN"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "UNKNOWN") 5))
+    (let ((%values (dex-new-array "[Landroid/net/NetworkInfo$State;" 6)))
+      (dex-aput-object %values 0 (dex-sget-object :self "CONNECTING" :self))
+      (dex-aput-object %values 1 (dex-sget-object :self "CONNECTED" :self))
+      (dex-aput-object %values 2 (dex-sget-object :self "SUSPENDED" :self))
+      (dex-aput-object %values 3 (dex-sget-object :self "DISCONNECTING" :self))
+      (dex-aput-object %values 4 (dex-sget-object :self "DISCONNECTED" :self))
+      (dex-aput-object %values 5 (dex-sget-object :self "UNKNOWN" :self))
+      (dex-sput-object :self "$VALUES" "[Landroid/net/NetworkInfo$State;" %values))))
+(java-class "Landroid/net/NetworkInfo$DetailedState;"
+  (:super "Ljava/lang/Enum;" :access (:public :static :final :enum) :source "android/net/NetworkInfo.java"
+    :outer "Landroid/net/NetworkInfo;")
+  (:field "IDLE" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "SCANNING" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "CONNECTING" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "AUTHENTICATING" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "OBTAINING_IPADDR" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "CONNECTED" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "SUSPENDED" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "DISCONNECTING" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "DISCONNECTED" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "FAILED" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "BLOCKED" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "VERIFYING_POOR_LINK" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "CAPTIVE_PORTAL_CHECK" "Landroid/net/NetworkInfo$DetailedState;" (:public :static :final :enum))
+  (:field "$VALUES" "[Landroid/net/NetworkInfo$DetailedState;" (:private :static :final :synthetic))
+  (:method "<init>" "(Ljava/lang/String;I)V" (%name %ordinal) (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V"))
+  (:method "values" "()[Landroid/net/NetworkInfo$DetailedState;" () (:public :static)
+    :form
+    (dex-check-cast "[Landroid/net/NetworkInfo$DetailedState;"
+      (dex-invoke-virtual (dex-sget-object :self "$VALUES" "[Landroid/net/NetworkInfo$DetailedState;")
+        "[Landroid/net/NetworkInfo$DetailedState;" "clone" "()Ljava/lang/Object;")))
+  (:method "valueOf" "(Ljava/lang/String;)Landroid/net/NetworkInfo$DetailedState;" (name) (:public :static)
+    :form
+    (dex-check-cast
+      :self (dex-invoke-static "Ljava/lang/Enum;" "valueOf"
+              "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" (dex-const-class :self) name)))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "IDLE" :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "IDLE") 0))
+    (dex-sput-object :self "SCANNING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "SCANNING") 1))
+    (dex-sput-object :self "CONNECTING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "CONNECTING") 2))
+    (dex-sput-object :self "AUTHENTICATING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "AUTHENTICATING") 3))
+    (dex-sput-object :self "OBTAINING_IPADDR"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "OBTAINING_IPADDR") 4))
+    (dex-sput-object :self "CONNECTED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "CONNECTED") 5))
+    (dex-sput-object :self "SUSPENDED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "SUSPENDED") 6))
+    (dex-sput-object :self "DISCONNECTING"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "DISCONNECTING") 7))
+    (dex-sput-object :self "DISCONNECTED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "DISCONNECTED") 8))
+    (dex-sput-object :self "FAILED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "FAILED") 9))
+    (dex-sput-object :self "BLOCKED"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "BLOCKED") 10))
+    (dex-sput-object :self "VERIFYING_POOR_LINK"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "VERIFYING_POOR_LINK") 11))
+    (dex-sput-object :self "CAPTIVE_PORTAL_CHECK"
+      :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "CAPTIVE_PORTAL_CHECK") 12))
+    (let ((%values (dex-new-array "[Landroid/net/NetworkInfo$DetailedState;" 13)))
+      (dex-aput-object %values 0 (dex-sget-object :self "IDLE" :self))
+      (dex-aput-object %values 1 (dex-sget-object :self "SCANNING" :self))
+      (dex-aput-object %values 2 (dex-sget-object :self "CONNECTING" :self))
+      (dex-aput-object %values 3 (dex-sget-object :self "AUTHENTICATING" :self))
+      (dex-aput-object %values 4 (dex-sget-object :self "OBTAINING_IPADDR" :self))
+      (dex-aput-object %values 5 (dex-sget-object :self "CONNECTED" :self))
+      (dex-aput-object %values 6 (dex-sget-object :self "SUSPENDED" :self))
+      (dex-aput-object %values 7 (dex-sget-object :self "DISCONNECTING" :self))
+      (dex-aput-object %values 8 (dex-sget-object :self "DISCONNECTED" :self))
+      (dex-aput-object %values 9 (dex-sget-object :self "FAILED" :self))
+      (dex-aput-object %values 10 (dex-sget-object :self "BLOCKED" :self))
+      (dex-aput-object %values 11 (dex-sget-object :self "VERIFYING_POOR_LINK" :self))
+      (dex-aput-object %values 12 (dex-sget-object :self "CAPTIVE_PORTAL_CHECK" :self))
+      (dex-sput-object :self "$VALUES" "[Landroid/net/NetworkInfo$DetailedState;" %values))))
+(java-class "Landroid/net/NetworkRequest;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public)
+    :source "android/net/NetworkRequest.java")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "hasCapability" "(I)Z" (capability) (:public) (java-return 1))
+  (:method "hasTransport" "(I)Z" (transport-type) (:public) (java-return 0))
+  (:method "getCapabilities" "()[I" () (:public) (java-return (dex-new-array "[I" 0)))
+  (:method "getTransportTypes" "()[I" () (:public) (java-return (dex-new-array "[I" 0)))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)))
+(java-class "Landroid/net/NetworkRequest$Builder;"
+  (:super "Ljava/lang/Object;" :access (:public :static) :source "android/net/NetworkRequest.java"
+    :outer "Landroid/net/NetworkRequest;")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "addCapability" "(I)Landroid/net/NetworkRequest$Builder;" (capability) (:public)
+    (java-return this))
+  (:method "removeCapability" "(I)Landroid/net/NetworkRequest$Builder;" (capability) (:public)
+    (java-return this))
+  (:method "addTransportType" "(I)Landroid/net/NetworkRequest$Builder;" (transport-type) (:public)
+    (java-return this))
+  (:method "removeTransportType" "(I)Landroid/net/NetworkRequest$Builder;" (transport-type) (:public)
+    (java-return this))
+  (:method "clearCapabilities" "()Landroid/net/NetworkRequest$Builder;" () (:public) (java-return this))
+  (:method "setIncludeOtherUidNetworks" "(Z)Landroid/net/NetworkRequest$Builder;" (include) (:public)
+    (java-return this))
+  (:method "build" "()Landroid/net/NetworkRequest;" () (:public)
+    (java-return (java-new "Landroid/net/NetworkRequest;" "()V"))))
+(java-class "Landroid/net/TrafficStats;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/TrafficStats.java")
+  (:field "UNSUPPORTED" "J" (:public :static :final) -1)
+  (:field "tag" "Ljava/lang/ThreadLocal;" (:private :static :final))
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "setThreadStatsTag" "(I)V" (t%) (:public :static)
+    (dex-invoke-virtual (dex-sget-object :self "tag" "Ljava/lang/ThreadLocal;") "Ljava/lang/ThreadLocal;"
+      "set" "(Ljava/lang/Object;)V"
+      (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" t%)))
+  (:method "getAndSetThreadStatsTag" "(I)I" (t%) (:public :static)
+    (let ((old (dex-invoke-virtual
+                 (dex-check-cast "Ljava/lang/Integer;"
+                   (dex-invoke-virtual (dex-sget-object :self "tag" "Ljava/lang/ThreadLocal;")
+                     "Ljava/lang/ThreadLocal;" "get" "()Ljava/lang/Object;")) "Ljava/lang/Integer;" "intValue"
+                 "()I")))
+      (dex-invoke-virtual (dex-sget-object :self "tag" "Ljava/lang/ThreadLocal;") "Ljava/lang/ThreadLocal;"
+        "set" "(Ljava/lang/Object;)V"
         (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" t%))
-      (return-from method old))))
-(defjava "Landroid/net/TrafficStats;" "getThreadStatsTag" "()I" :ret :jint :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-check-cast "Ljava/lang/Integer;"
-          (dex-invoke-virtual
-            (dex-sget-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;")
-            "Ljava/lang/ThreadLocal;"
-            "get"
-            "()Ljava/lang/Object;"))
-        "Ljava/lang/Integer;"
-        "intValue"
-        "()I"))))
-(defjava "Landroid/net/TrafficStats;" "clearThreadStatsTag" "()V" :ret :void :args
-  ()
-  :access (:public :static)
-  (block method
-    (dex-invoke-virtual
-      (dex-sget-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;")
-      "Ljava/lang/ThreadLocal;"
-      "set"
-      "(Ljava/lang/Object;)V"
-      (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" -1))))
-(defjava "Landroid/net/TrafficStats;" "tagSocket" "(Ljava/net/Socket;)V" :ret :void :args
-  ((socket :jobject))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "untagSocket" "(Ljava/net/Socket;)V" :ret :void :args
-  ((socket :jobject))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "tagDatagramSocket" "(Ljava/net/DatagramSocket;)V" :ret :void :args
-  ((socket :jobject))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "untagDatagramSocket" "(Ljava/net/DatagramSocket;)V" :ret :void :args
-  ((socket :jobject))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "incrementOperationCount" "(I)V" :ret :void :args
-  ((operation-count :jint))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "incrementOperationCount" "(II)V" :ret :void :args
-  ((tag :jint) (operation-count :jint))
-  :access (:public :static)
-  (block method))
-(defjava "Landroid/net/TrafficStats;" "getMobileRxBytes" "()J" :ret :jlong :args
-  ()
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "getMobileTxBytes" "()J" :ret :jlong :args
-  ()
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "getTotalRxBytes" "()J" :ret :jlong :args
-  ()
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "getTotalTxBytes" "()J" :ret :jlong :args
-  ()
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "getUidRxBytes" "(I)J" :ret :jlong :args
-  ((uid :jint))
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "getUidTxBytes" "(I)J" :ret :jlong :args
-  ((uid :jint))
-  :access (:public :static)
-  (block method (return-from method (dex-sget-wide "Landroid/net/TrafficStats;" "UNSUPPORTED" "J"))))
-(defjava "Landroid/net/TrafficStats;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/TrafficStats;" "tag" "Ljava/lang/ThreadLocal;"
+      (java-return old)))
+  (:method "getThreadStatsTag" "()I" () (:public :static)
+    (java-return (dex-invoke-virtual
+                   (dex-check-cast "Ljava/lang/Integer;"
+                     (dex-invoke-virtual (dex-sget-object :self "tag" "Ljava/lang/ThreadLocal;")
+                       "Ljava/lang/ThreadLocal;" "get" "()Ljava/lang/Object;")) "Ljava/lang/Integer;"
+                   "intValue" "()I")))
+  (:method "clearThreadStatsTag" "()V" () (:public :static)
+    (dex-invoke-virtual (dex-sget-object :self "tag" "Ljava/lang/ThreadLocal;") "Ljava/lang/ThreadLocal;"
+      "set" "(Ljava/lang/Object;)V"
+      (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" -1)))
+  (:method "tagSocket" "(Ljava/net/Socket;)V" (socket) (:public :static))
+  (:method "untagSocket" "(Ljava/net/Socket;)V" (socket) (:public :static))
+  (:method "tagDatagramSocket" "(Ljava/net/DatagramSocket;)V" (socket) (:public :static))
+  (:method "untagDatagramSocket" "(Ljava/net/DatagramSocket;)V" (socket) (:public :static))
+  (:method "incrementOperationCount" "(I)V" (operation-count) (:public :static))
+  (:method "incrementOperationCount" "(II)V" (tag operation-count) (:public :static))
+  (:method "getMobileRxBytes" "()J" () (:public :static)
+    (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "getMobileTxBytes" "()J" () (:public :static)
+    (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "getTotalRxBytes" "()J" () (:public :static) (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "getTotalTxBytes" "()J" () (:public :static) (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "getUidRxBytes" "(I)J" (uid) (:public :static)
+    (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "getUidTxBytes" "(I)J" (uid) (:public :static)
+    (java-return (dex-sget-wide :self "UNSUPPORTED" "J")))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "tag" "Ljava/lang/ThreadLocal;"
       (dex-invoke-static "Ljava/lang/ThreadLocal;" "withInitial"
         "(Ljava/util/function/Supplier;)Ljava/lang/ThreadLocal;"
         (dex-invoke-custom "Ljava/util/function/Supplier;" "get" "()Ljava/lang/Object;"
-          (:invoke-static "Landroid/net/TrafficStats;" "lambda$static$0" "()Ljava/lang/Integer;"))))))
-(defjava "Landroid/net/TrafficStats;" "lambda$static$0" "()Ljava/lang/Integer;" :ret :jobject :args
-  ()
-  :access (:private :static :synthetic)
-  (block method
-    (return-from method (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" -1))))
-(defjava-class "Landroid/net/TransportInfo;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "android/net/TransportInfo.java")
-(defjava-class "Landroid/net/Uri;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;" "Ljava/lang/Comparable;")
-  :access (:public :abstract)
-  :source "android/net/Uri.java")
-(defjava-field "Landroid/net/Uri;" "EMPTY" "Landroid/net/Uri;" :type :jobject :access
-  (:public :static :final))
-(defjava-field "Landroid/net/Uri;" "HEX" "Ljava/lang/String;" :type :jstring :access
-  (:private :static :final)
-  :value (dex-const-string "0123456789ABCDEF"))
-(defjava-field "Landroid/net/Uri;" "CREATOR" "Landroid/os/Parcelable$Creator;" :type :jobject :access
-  (:public :static :final))
-(defjava "Landroid/net/Uri;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/Uri;" "parse" "(Ljava/lang/String;)Landroid/net/Uri;" :ret :jobject :args
-  ((uri-string :jstring))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/Uri$StringUri;")))
-        (dex-invoke-direct %new-1 "Landroid/net/Uri$StringUri;" "<init>" "(Ljava/lang/String;)V" uri-string)
-        %new-1))))
-(defjava "Landroid/net/Uri;" "fromFile" "(Ljava/io/File;)Landroid/net/Uri;" :ret :jobject :args
-  ((file :jobject))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-invoke-virtual
-          (dex-invoke-virtual
-            (dex-invoke-virtual
-              (let
-                ((%new-1 (dex-new-instance "Landroid/net/Uri$Builder;")))
-                (dex-invoke-direct %new-1 "Landroid/net/Uri$Builder;" "<init>" "()V")
-                %new-1)
-              "Landroid/net/Uri$Builder;"
-              "scheme"
-              "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-              (dex-const-string "file"))
-            "Landroid/net/Uri$Builder;"
-            "authority"
-            "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-            (dex-const-string ""))
-          "Landroid/net/Uri$Builder;"
-          "path"
-          "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-          (dex-invoke-virtual file "Ljava/io/File;" "getAbsolutePath" "()Ljava/lang/String;"))
-        "Landroid/net/Uri$Builder;"
-        "build"
-        "()Landroid/net/Uri;"))))
-(defjava "Landroid/net/Uri;" "fromParts"
-  "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;"
-  :ret :jobject
-  :args ((scheme :jstring) (ssp :jstring) (fragment :jstring))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-3 (dex-new-instance "Landroid/net/Uri$StringUri;")))
-        (dex-invoke-direct %new-3 "Landroid/net/Uri$StringUri;" "<init>" "(Ljava/lang/String;)V"
-          (let
-            ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              scheme)
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-const-string ":"))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-invoke-static "Landroid/net/Uri;" "encode"
-                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-                ssp
-                (dex-const-string "/@:?")))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (if
-                (dex-if-nez fragment)
-                (let
-                  ((%builder-2 (dex-new-instance "Ljava/lang/StringBuilder;")))
-                  (dex-invoke-direct %builder-2 "Ljava/lang/StringBuilder;" "<init>" "()V")
-                  (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-                    "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                    (dex-const-string "#"))
-                  (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-                    "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                    (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;"
-                      fragment))
-                  (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))
-                (dex-const-string "")))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-        %new-3))))
-(defjava "Landroid/net/Uri;" "withAppendedPath" "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;" :ret
-  :jobject :args
-  ((base-uri :jobject) (path-segment :jstring))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-invoke-virtual
-          (dex-invoke-virtual base-uri "Landroid/net/Uri;" "buildUpon" "()Landroid/net/Uri$Builder;")
-          "Landroid/net/Uri$Builder;"
-          "appendEncodedPath"
-          "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-          path-segment)
-        "Landroid/net/Uri$Builder;"
-        "build"
-        "()Landroid/net/Uri;"))))
-(defjava "Landroid/net/Uri;" "isHierarchical" "()Z" :ret :jboolean :args () :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "isOpaque" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (b2i (not (dex-if-nez (dex-invoke-virtual this "Landroid/net/Uri;" "isHierarchical" "()Z")))))))
-(defjava "Landroid/net/Uri;" "isRelative" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (b2i (dex-if-eqz (dex-invoke-virtual this "Landroid/net/Uri;" "getScheme" "()Ljava/lang/String;"))))))
-(defjava "Landroid/net/Uri;" "isAbsolute" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (b2i (not (dex-if-nez (dex-invoke-virtual this "Landroid/net/Uri;" "isRelative" "()Z")))))))
-(defjava "Landroid/net/Uri;" "getScheme" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getSchemeSpecificPart" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedSchemeSpecificPart" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getAuthority" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedAuthority" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getUserInfo" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedUserInfo" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getHost" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getPort" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getPath" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedPath" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getQuery" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedQuery" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getFragment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getEncodedFragment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getPathSegments" "()Ljava/util/List;" :ret :jobject :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getLastPathSegment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "buildUpon" "()Landroid/net/Uri$Builder;" :ret :jobject :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/net/Uri;" "getQueryParameterNames" "()Ljava/util/Set;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((q (dex-invoke-virtual this "Landroid/net/Uri;" "getEncodedQuery" "()Ljava/lang/String;")))
-      (when
-        (dex-if-eqz q)
-        (return-from method (dex-invoke-static "Ljava/util/Collections;" "emptySet" "()Ljava/util/Set;")))
-      (let
-        ((names (let ((%new-1 (dex-new-instance "Ljava/util/LinkedHashSet;"))) (dex-invoke-direct %new-1 "Ljava/util/LinkedHashSet;" "<init>" "()V") %new-1)))
-        (let
-          ((%array-4 (dex-invoke-virtual q "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "&")))
-            (%i-5 0)
-            (part 0))
-          (block break-2
-            (loop
-              (unless (dex-if-lt %i-5 (dex-array-length %array-4)) (return-from break-2))
-              (setq part (dex-aget-object %array-4 %i-5))
-              (block continue-3
-                (let
-                  ((eq (dex-invoke-virtual part "Ljava/lang/String;" "indexOf" "(I)I" 61)))
-                  (dex-invoke-virtual names "Ljava/util/LinkedHashSet;" "add" "(Ljava/lang/Object;)Z"
-                    (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-                      (if
-                        (dex-if-gez eq)
-                        (dex-invoke-virtual part "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 0 eq)
-                        part)))))
-              (setq %i-5 (dex-add-int %i-5 1)))))
-        (return-from method
-          (dex-invoke-static "Ljava/util/Collections;" "unmodifiableSet" "(Ljava/util/Set;)Ljava/util/Set;"
-            names))))))
-(defjava "Landroid/net/Uri;" "getQueryParameters" "(Ljava/lang/String;)Ljava/util/List;" :ret :jobject :args
-  ((key :jstring))
-  :access (:public)
-  (block method
-    (let
-      ((q (dex-invoke-virtual this "Landroid/net/Uri;" "getEncodedQuery" "()Ljava/lang/String;")))
-      (when
-        (dex-if-eqz q)
-        (return-from method (dex-invoke-static "Ljava/util/Collections;" "emptyList" "()Ljava/util/List;")))
-      (let
-        ((values (let ((%new-1 (dex-new-instance "Ljava/util/ArrayList;"))) (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V") %new-1)))
-        (let
-          ((%array-4 (dex-invoke-virtual q "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "&")))
-            (%i-5 0)
-            (part 0))
-          (block break-2
-            (loop
-              (unless (dex-if-lt %i-5 (dex-array-length %array-4)) (return-from break-2))
-              (setq part (dex-aget-object %array-4 %i-5))
-              (block continue-3
-                (let
-                  ((eq (dex-invoke-virtual part "Ljava/lang/String;" "indexOf" "(I)I" 61)))
-                  (when
-                    (dex-if-nez
-                      (dex-invoke-virtual
-                        (dex-invoke-static "Landroid/net/Uri;" "decode"
-                          "(Ljava/lang/String;)Ljava/lang/String;"
-                          (if
-                            (dex-if-gez eq)
-                            (dex-invoke-virtual part "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;"
-                              0
-                              eq)
-                            part))
-                        "Ljava/lang/String;"
-                        "equals"
-                        "(Ljava/lang/Object;)Z"
-                        key))
-                    (dex-invoke-virtual values "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                      (if
-                        (dex-if-gez eq)
-                        (dex-invoke-static "Landroid/net/Uri;" "decode"
-                          "(Ljava/lang/String;)Ljava/lang/String;"
-                          (dex-invoke-virtual
-                            (dex-invoke-virtual part "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
-                              (dex-add-int eq 1))
-                            "Ljava/lang/String;"
-                            "replace"
-                            "(CC)Ljava/lang/String;"
-                            43
-                            32))
-                        (dex-const-string ""))))))
-              (setq %i-5 (dex-add-int %i-5 1)))))
-        (return-from method values)))))
-(defjava "Landroid/net/Uri;" "getQueryParameter" "(Ljava/lang/String;)Ljava/lang/String;" :ret :jstring :args
-  ((key :jstring))
-  :access (:public)
-  (block method
-    (let
-      ((v (dex-invoke-virtual this "Landroid/net/Uri;" "getQueryParameters" "(Ljava/lang/String;)Ljava/util/List;" key)))
-      (return-from method
-        (if
-          (dex-if-nez (dex-invoke-interface v "Ljava/util/List;" "isEmpty" "()Z"))
-          0
-          (dex-check-cast "Ljava/lang/String;"
-            (dex-invoke-interface v "Ljava/util/List;" "get" "(I)Ljava/lang/Object;" 0)))))))
-(defjava "Landroid/net/Uri;" "getBooleanQueryParameter" "(Ljava/lang/String;Z)Z" :ret :jboolean :args
-  ((key :jstring) (default-value :jboolean))
-  :access (:public)
-  (block method
-    (let
-      ((v (dex-invoke-virtual this "Landroid/net/Uri;" "getQueryParameter" "(Ljava/lang/String;)Ljava/lang/String;" key)))
-      (when (dex-if-eqz v) (return-from method default-value))
-      (setq v
-        (dex-invoke-virtual v "Ljava/lang/String;" "toLowerCase" "(Ljava/util/Locale;)Ljava/lang/String;"
-          (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;")))
-      (return-from method
-        (b2i
-          (and
-            (not
-              (dex-if-nez
-                (dex-invoke-virtual
-                  (dex-const-string "false")
-                  "Ljava/lang/String;"
-                  "equals"
-                  "(Ljava/lang/Object;)Z"
-                  v)))
-            (not
-              (dex-if-nez
-                (dex-invoke-virtual
-                  (dex-const-string "0")
-                  "Ljava/lang/String;"
-                  "equals"
-                  "(Ljava/lang/Object;)Z"
-                  v)))))))))
-(defjava "Landroid/net/Uri;" "normalizeScheme" "()Landroid/net/Uri;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((s (dex-invoke-virtual this "Landroid/net/Uri;" "getScheme" "()Ljava/lang/String;")))
-      (return-from method
-        (if
-          (or
-            (dex-if-eqz s)
-            (dex-if-nez
-              (dex-invoke-virtual s "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
-                (dex-invoke-virtual s "Ljava/lang/String;" "toLowerCase"
-                  "(Ljava/util/Locale;)Ljava/lang/String;"
-                  (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;")))))
-          this
-          (dex-invoke-virtual
-            (dex-invoke-virtual
-              (dex-invoke-virtual this "Landroid/net/Uri;" "buildUpon" "()Landroid/net/Uri$Builder;")
-              "Landroid/net/Uri$Builder;"
-              "scheme"
-              "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-              (dex-invoke-virtual s "Ljava/lang/String;" "toLowerCase" "(Ljava/util/Locale;)Ljava/lang/String;"
+          (:invoke-static :self "lambda$static$0" "()Ljava/lang/Integer;")))))
+  (:method "lambda$static$0" "()Ljava/lang/Integer;" () (:private :static :synthetic)
+    (java-return (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" -1))))
+(java-class "Landroid/net/TransportInfo;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface) :source "android/net/TransportInfo.java"))
+(java-class "Landroid/net/Uri;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;" "Ljava/lang/Comparable;")
+    :access (:public :abstract) :source "android/net/Uri.java")
+  (:field "EMPTY" "Landroid/net/Uri;" (:public :static :final))
+  (:field "HEX" "Ljava/lang/String;" (:private :static :final) (dex-const-string "0123456789ABCDEF"))
+  (:field "CREATOR" "Landroid/os/Parcelable$Creator;" (:public :static :final))
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "parse" "(Ljava/lang/String;)Landroid/net/Uri;" (uri-string) (:public :static)
+    (java-return (java-new "Landroid/net/Uri$StringUri;" "(Ljava/lang/String;)V" uri-string)))
+  (:method "fromFile" "(Ljava/io/File;)Landroid/net/Uri;" (file) (:public :static)
+    (java-return (dex-invoke-virtual
+                   (dex-invoke-virtual
+                     (dex-invoke-virtual
+                       (dex-invoke-virtual (java-new "Landroid/net/Uri$Builder;" "()V")
+                         "Landroid/net/Uri$Builder;" "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+                         (dex-const-string "file")) "Landroid/net/Uri$Builder;" "authority"
+                       "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (dex-const-string ""))
+                     "Landroid/net/Uri$Builder;" "path" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+                     (dex-invoke-virtual file "Ljava/io/File;" "getAbsolutePath" "()Ljava/lang/String;"))
+                   "Landroid/net/Uri$Builder;" "build" "()Landroid/net/Uri;")))
+  (:method "fromParts" "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri;"
+      (scheme ssp fragment) (:public :static)
+    (java-return (java-new "Landroid/net/Uri$StringUri;" "(Ljava/lang/String;)V"
+                   (java-string ("Ljava/lang/String;" scheme) ":"
+                     ("Ljava/lang/String;" (dex-invoke-static :self "encode"
+                                             "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" ssp
+                                             (dex-const-string "/@:?")))
+                     ("Ljava/lang/String;" (if (dex-if-nez fragment)
+                                             (java-string "#" ("Ljava/lang/String;" (dex-invoke-static
+                                                                                      :self "encode"
+                                                                                      "(Ljava/lang/String;)Ljava/lang/String;"
+                                                                                      fragment)))
+                                             (dex-const-string "")))))))
+  (:method "withAppendedPath" "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;" (base-uri path-segment)
+      (:public :static)
+    (java-return (dex-invoke-virtual
+                   (dex-invoke-virtual
+                     (dex-invoke-virtual base-uri :self "buildUpon" "()Landroid/net/Uri$Builder;")
+                     "Landroid/net/Uri$Builder;" "appendEncodedPath"
+                     "(Ljava/lang/String;)Landroid/net/Uri$Builder;" path-segment) "Landroid/net/Uri$Builder;"
+                   "build" "()Landroid/net/Uri;")))
+  (:method "isHierarchical" "()Z" () (:public :abstract))
+  (:method "isOpaque" "()Z" () (:public)
+    (java-return (b2i (not (dex-if-nez (dex-invoke-virtual this :self "isHierarchical" "()Z"))))))
+  (:method "isRelative" "()Z" () (:public)
+    (java-return (b2i (dex-if-eqz (dex-invoke-virtual this :self "getScheme" "()Ljava/lang/String;")))))
+  (:method "isAbsolute" "()Z" () (:public)
+    (java-return (b2i (not (dex-if-nez (dex-invoke-virtual this :self "isRelative" "()Z"))))))
+  (:method "getScheme" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getSchemeSpecificPart" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedSchemeSpecificPart" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getAuthority" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedAuthority" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getUserInfo" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedUserInfo" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getHost" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getPort" "()I" () (:public :abstract))
+  (:method "getPath" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedPath" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getQuery" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedQuery" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getFragment" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getEncodedFragment" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getPathSegments" "()Ljava/util/List;" () (:public :abstract))
+  (:method "getLastPathSegment" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "buildUpon" "()Landroid/net/Uri$Builder;" () (:public :abstract))
+  (:method "getQueryParameterNames" "()Ljava/util/Set;" () (:public)
+    (let ((q (dex-invoke-virtual this :self "getEncodedQuery" "()Ljava/lang/String;")))
+      (when (dex-if-eqz q)
+        (java-return (dex-invoke-static "Ljava/util/Collections;" "emptySet" "()Ljava/util/Set;")))
+      (let ((names (java-new "Ljava/util/LinkedHashSet;" "()V")))
+        (java-for-each (part "[Ljava/lang/String;"
+                         (dex-invoke-virtual q "Ljava/lang/String;" "split"
+                           "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "&")))
+          (let ((eq (dex-invoke-virtual part "Ljava/lang/String;" "indexOf" "(I)I" 61)))
+            (dex-invoke-virtual names "Ljava/util/LinkedHashSet;" "add" "(Ljava/lang/Object;)Z"
+              (dex-invoke-static :self "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                (if (dex-if-gez eq)
+                  (dex-invoke-virtual part "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 0 eq)
+                  part)))))
+        (java-return (dex-invoke-static "Ljava/util/Collections;" "unmodifiableSet"
+                       "(Ljava/util/Set;)Ljava/util/Set;" names)))))
+  (:method "getQueryParameters" "(Ljava/lang/String;)Ljava/util/List;" (key) (:public)
+    (let ((q (dex-invoke-virtual this :self "getEncodedQuery" "()Ljava/lang/String;")))
+      (when (dex-if-eqz q)
+        (java-return (dex-invoke-static "Ljava/util/Collections;" "emptyList" "()Ljava/util/List;")))
+      (let ((values (java-new "Ljava/util/ArrayList;" "()V")))
+        (java-for-each (part "[Ljava/lang/String;"
+                         (dex-invoke-virtual q "Ljava/lang/String;" "split"
+                           "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "&")))
+          (let ((eq (dex-invoke-virtual part "Ljava/lang/String;" "indexOf" "(I)I" 61)))
+            (when (dex-if-nez (dex-invoke-virtual
+                                (dex-invoke-static :self "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                                  (if (dex-if-gez eq)
+                                    (dex-invoke-virtual part "Ljava/lang/String;" "substring"
+                                      "(II)Ljava/lang/String;" 0 eq)
+                                    part)) "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z" key))
+              (dex-invoke-virtual values "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
+                (if (dex-if-gez eq)
+                  (dex-invoke-static :self "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                    (dex-invoke-virtual
+                      (dex-invoke-virtual part "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
+                        (dex-add-int eq 1)) "Ljava/lang/String;" "replace" "(CC)Ljava/lang/String;" 43 32))
+                  (dex-const-string ""))))))
+        (java-return values))))
+  (:method "getQueryParameter" "(Ljava/lang/String;)Ljava/lang/String;" (key) (:public)
+    (let ((v (dex-invoke-virtual this :self "getQueryParameters" "(Ljava/lang/String;)Ljava/util/List;" key)))
+      (java-return (if (dex-if-nez (dex-invoke-interface v "Ljava/util/List;" "isEmpty" "()Z"))
+                     0
+                     (dex-check-cast "Ljava/lang/String;"
+                       (dex-invoke-interface v "Ljava/util/List;" "get" "(I)Ljava/lang/Object;" 0))))))
+  (:method "getBooleanQueryParameter" "(Ljava/lang/String;Z)Z" (key default-value) (:public)
+    (let ((v (dex-invoke-virtual this :self "getQueryParameter" "(Ljava/lang/String;)Ljava/lang/String;" key)))
+      (when (dex-if-eqz v) (java-return default-value))
+      (setq v (dex-invoke-virtual v "Ljava/lang/String;" "toLowerCase"
+                "(Ljava/util/Locale;)Ljava/lang/String;"
                 (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;")))
-            "Landroid/net/Uri$Builder;"
-            "build"
-            "()Landroid/net/Uri;"))))))
-(defjava "Landroid/net/Uri;" "equals" "(Ljava/lang/Object;)Z" :ret :jboolean :args
-  ((o :jobject))
-  :access (:public)
-  (let
-    ((u 0))
-    (block method
-      (return-from method
-        (b2i
-          (and
-            (let
-              ((%object-1 o))
-              (and
-                (dex-if-nez (dex-instance-of %object-1 "Landroid/net/Uri;"))
-                (progn (setq u (dex-check-cast "Landroid/net/Uri;" %object-1)) t)))
-            (dex-if-nez
-              (dex-invoke-virtual
-                (dex-invoke-virtual this "Landroid/net/Uri;" "toString" "()Ljava/lang/String;")
-                "Ljava/lang/String;"
-                "equals"
-                "(Ljava/lang/Object;)Z"
-                (dex-invoke-virtual u "Landroid/net/Uri;" "toString" "()Ljava/lang/String;")))))))))
-(defjava "Landroid/net/Uri;" "hashCode" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-invoke-virtual this "Landroid/net/Uri;" "toString" "()Ljava/lang/String;")
-        "Ljava/lang/String;"
-        "hashCode"
-        "()I"))))
-(defjava "Landroid/net/Uri;" "compareTo" "(Landroid/net/Uri;)I" :ret :jint :args
-  ((other :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-invoke-virtual this "Landroid/net/Uri;" "toString" "()Ljava/lang/String;")
-        "Ljava/lang/String;"
-        "compareTo"
-        "(Ljava/lang/String;)I"
-        (dex-invoke-virtual other "Landroid/net/Uri;" "toString" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri;" "toSafeString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-invoke-virtual this "Landroid/net/Uri;" "toString" "()Ljava/lang/String;"))))
-(defjava "Landroid/net/Uri;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/Uri;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((out :jobject) (flags :jint))
-  :access (:public)
-  (block method
+      (java-return (b2i (and
+                          (not (dex-if-nez (dex-invoke-virtual (dex-const-string "false") "Ljava/lang/String;"
+                                             "equals" "(Ljava/lang/Object;)Z" v)))
+                          (not (dex-if-nez (dex-invoke-virtual (dex-const-string "0") "Ljava/lang/String;"
+                                             "equals" "(Ljava/lang/Object;)Z" v))))))))
+  (:method "normalizeScheme" "()Landroid/net/Uri;" () (:public)
+    (let ((s (dex-invoke-virtual this :self "getScheme" "()Ljava/lang/String;")))
+      (java-return (if (or
+                         (dex-if-eqz s)
+                         (dex-if-nez (dex-invoke-virtual s "Ljava/lang/String;" "equals"
+                                       "(Ljava/lang/Object;)Z"
+                                       (dex-invoke-virtual s "Ljava/lang/String;" "toLowerCase"
+                                         "(Ljava/util/Locale;)Ljava/lang/String;"
+                                         (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;")))))
+                     this
+                     (dex-invoke-virtual
+                       (dex-invoke-virtual
+                         (dex-invoke-virtual this :self "buildUpon" "()Landroid/net/Uri$Builder;")
+                         "Landroid/net/Uri$Builder;" "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+                         (dex-invoke-virtual s "Ljava/lang/String;" "toLowerCase"
+                           "(Ljava/util/Locale;)Ljava/lang/String;"
+                           (dex-sget-object "Ljava/util/Locale;" "ROOT" "Ljava/util/Locale;")))
+                       "Landroid/net/Uri$Builder;" "build" "()Landroid/net/Uri;")))))
+  (:method "equals" "(Ljava/lang/Object;)Z" (o) (:public)
+    :form
+    (let ((u 0))
+      (block method
+        (java-return (b2i (and
+                            (java-instance u :self o)
+                            (dex-if-nez (dex-invoke-virtual
+                                          (dex-invoke-virtual this :self "toString" "()Ljava/lang/String;")
+                                          "Ljava/lang/String;" "equals" "(Ljava/lang/Object;)Z"
+                                          (dex-invoke-virtual u :self "toString" "()Ljava/lang/String;")))))))))
+  (:method "hashCode" "()I" () (:public)
+    (java-return (dex-invoke-virtual (dex-invoke-virtual this :self "toString" "()Ljava/lang/String;")
+                   "Ljava/lang/String;" "hashCode" "()I")))
+  (:method "compareTo" "(Landroid/net/Uri;)I" (other) (:public)
+    (java-return (dex-invoke-virtual (dex-invoke-virtual this :self "toString" "()Ljava/lang/String;")
+                   "Ljava/lang/String;" "compareTo" "(Ljava/lang/String;)I"
+                   (dex-invoke-virtual other :self "toString" "()Ljava/lang/String;"))))
+  (:method "toSafeString" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-virtual this :self "toString" "()Ljava/lang/String;")))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (out flags) (:public)
     (dex-invoke-virtual out "Landroid/os/Parcel;" "writeString" "(Ljava/lang/String;)V"
-      (dex-invoke-virtual this "Landroid/net/Uri;" "toString" "()Ljava/lang/String;"))))
-(defjava "Landroid/net/Uri;" "writeToParcel" "(Landroid/os/Parcel;Landroid/net/Uri;)V" :ret :void :args
-  ((out :jobject) (uri :jobject))
-  :access (:public :static)
-  (block method
+      (dex-invoke-virtual this :self "toString" "()Ljava/lang/String;")))
+  (:method "writeToParcel" "(Landroid/os/Parcel;Landroid/net/Uri;)V" (out uri) (:public :static)
     (dex-invoke-virtual out "Landroid/os/Parcel;" "writeString" "(Ljava/lang/String;)V"
-      (if (dex-if-nez uri) (dex-invoke-virtual uri "Landroid/net/Uri;" "toString" "()Ljava/lang/String;") 0))))
-(defjava "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;" :ret :jstring :args
-  ((s :jstring))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "encode"
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-        s
-        0))))
-(defjava "Landroid/net/Uri;" "encode" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" :ret :jstring
-  :args ((s :jstring) (allow :jstring))
-  :access (:public :static)
-  (block method
-    (when (dex-if-eqz s) (return-from method 0))
-    (let
-      ((b 0))
-      (let
-        ((bytes (dex-invoke-virtual s "Ljava/lang/String;" "getBytes" "(Ljava/nio/charset/Charset;)[B" (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8" "Ljava/nio/charset/Charset;"))))
-        (let*
-          ((i 0))
-          (block break-1
-            (loop
-              (unless (dex-if-lt i (dex-array-length bytes)) (return-from break-1))
-              (block continue-2
-                (let
-                  ((c (dex-and-int (dex-aget-byte bytes i) 255)))
-                  (let
-                    ((ok (b2i (and (dex-if-lt c 128) (or (or (dex-if-nez (dex-invoke-static "Ljava/lang/Character;" "isLetterOrDigit" "(I)Z" c)) (dex-if-gez (dex-invoke-virtual (dex-const-string "_-!.~'()*") "Ljava/lang/String;" "indexOf" "(I)I" c))) (and (dex-if-nez allow) (dex-if-gez (dex-invoke-virtual allow "Ljava/lang/String;" "indexOf" "(I)I" c))))))))
-                    (if
-                      (dex-if-nez ok)
-                      (when
-                        (dex-if-nez b)
+      (if (dex-if-nez uri) (dex-invoke-virtual uri :self "toString" "()Ljava/lang/String;") 0)))
+  (:method "encode" "(Ljava/lang/String;)Ljava/lang/String;" (s) (:public :static)
+    (java-return (dex-invoke-static :self "encode" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+                   s 0)))
+  (:method "encode" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" (s allow) (:public :static)
+    (when (dex-if-eqz s) (java-return 0))
+    (let ((b 0))
+      (let ((bytes (dex-invoke-virtual s "Ljava/lang/String;" "getBytes" "(Ljava/nio/charset/Charset;)[B"
+                     (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
+                       "Ljava/nio/charset/Charset;"))))
+        (let* ((i 0))
+          (java-loop ((dex-if-lt i (dex-array-length bytes)) (setq i (dex-add-int i 1)))
+            (let ((c (dex-and-int (dex-aget-byte bytes i) 255)))
+              (let ((ok (b2i (and
+                               (dex-if-lt c 128)
+                               (or
+                                 (or
+                                   (dex-if-nez (dex-invoke-static "Ljava/lang/Character;" "isLetterOrDigit"
+                                                 "(I)Z" c))
+                                   (dex-if-gez (dex-invoke-virtual (dex-const-string "_-!.~'()*")
+                                                 "Ljava/lang/String;" "indexOf" "(I)I" c)))
+                                 (and
+                                   (dex-if-nez allow)
+                                   (dex-if-gez (dex-invoke-virtual allow "Ljava/lang/String;" "indexOf" "(I)I"
+                                                 c))))))))
+                (if (dex-if-nez ok)
+                  (when (dex-if-nez b)
+                    (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;"
+                      (dex-int-to-char c)))
+                  (progn
+                    (when (dex-if-eqz b)
+                      (setq b (java-new "Ljava/lang/StringBuilder;" "(Ljava/lang/String;)V"
+                                (java-new "Ljava/lang/String;" "([BIILjava/nio/charset/Charset;)V" bytes 0 i
+                                  (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
+                                    "Ljava/nio/charset/Charset;")))))
+                    (dex-invoke-virtual
+                      (dex-invoke-virtual
                         (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-                          "(C)Ljava/lang/StringBuilder;"
-                          (dex-int-to-char c)))
-                      (progn
-                        (when
-                          (dex-if-eqz b)
-                          (setq b
-                            (let
-                              ((%new-4 (dex-new-instance "Ljava/lang/StringBuilder;")))
-                              (dex-invoke-direct %new-4 "Ljava/lang/StringBuilder;" "<init>"
-                                "(Ljava/lang/String;)V"
-                                (let
-                                  ((%new-3 (dex-new-instance "Ljava/lang/String;")))
-                                  (dex-invoke-direct %new-3 "Ljava/lang/String;" "<init>"
-                                    "([BIILjava/nio/charset/Charset;)V"
-                                    bytes
-                                    0
-                                    i
-                                    (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
-                                      "Ljava/nio/charset/Charset;"))
-                                  %new-3))
-                              %new-4)))
-                        (dex-invoke-virtual
-                          (dex-invoke-virtual
-                            (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-                              "(C)Ljava/lang/StringBuilder;"
-                              37)
-                            "Ljava/lang/StringBuilder;"
-                            "append"
-                            "(C)Ljava/lang/StringBuilder;"
-                            (dex-invoke-virtual
-                              (dex-sget-object "Landroid/net/Uri;" "HEX" "Ljava/lang/String;")
-                              "Ljava/lang/String;"
-                              "charAt"
-                              "(I)C"
-                              (dex-shr-int c 4)))
-                          "Ljava/lang/StringBuilder;"
-                          "append"
-                          "(C)Ljava/lang/StringBuilder;"
-                          (dex-invoke-virtual
-                            (dex-sget-object "Landroid/net/Uri;" "HEX" "Ljava/lang/String;")
-                            "Ljava/lang/String;"
-                            "charAt"
-                            "(I)C"
-                            (dex-and-int c 15))))))))
-              (setq i (dex-add-int i 1)))))
-        (return-from method
-          (if
-            (dex-if-nez b)
-            (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")
-            s))))))
-(defjava "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;" :ret :jstring :args
-  ((s :jstring))
-  :access (:public :static)
-  (block method
-    (when (dex-if-eqz s) (return-from method 0))
-    (when (dex-if-ltz (dex-invoke-virtual s "Ljava/lang/String;" "indexOf" "(I)I" 37)) (return-from method s))
-    (let
-      ((out (let ((%new-1 (dex-new-instance "Ljava/io/ByteArrayOutputStream;"))) (dex-invoke-direct %new-1 "Ljava/io/ByteArrayOutputStream;" "<init>" "()V") %new-1)))
-      (let*
-        ((i 0))
-        (block break-2
-          (loop
-            (unless
-              (dex-if-lt i (dex-invoke-virtual s "Ljava/lang/String;" "length" "()I"))
-              (return-from break-2))
-            (block continue-3
-              (let
-                ((c (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" i)))
-                (when
-                  (and
+                          "(C)Ljava/lang/StringBuilder;" 37) "Ljava/lang/StringBuilder;" "append"
+                        "(C)Ljava/lang/StringBuilder;"
+                        (dex-invoke-virtual (dex-sget-object :self "HEX" "Ljava/lang/String;")
+                          "Ljava/lang/String;" "charAt" "(I)C" (dex-shr-int c 4))) "Ljava/lang/StringBuilder;"
+                      "append" "(C)Ljava/lang/StringBuilder;"
+                      (dex-invoke-virtual (dex-sget-object :self "HEX" "Ljava/lang/String;")
+                        "Ljava/lang/String;" "charAt" "(I)C" (dex-and-int c 15)))))))))
+        (java-return (if (dex-if-nez b)
+                       (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")
+                       s)))))
+  (:method "decode" "(Ljava/lang/String;)Ljava/lang/String;" (s) (:public :static)
+    (when (dex-if-eqz s) (java-return 0))
+    (when (dex-if-ltz (dex-invoke-virtual s "Ljava/lang/String;" "indexOf" "(I)I" 37)) (java-return s))
+    (let ((out (java-new "Ljava/io/ByteArrayOutputStream;" "()V")))
+      (let* ((i 0))
+        (java-loop ((dex-if-lt i (dex-invoke-virtual s "Ljava/lang/String;" "length" "()I"))
+                    (setq i (dex-add-int i 1)))
+          (let ((c (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" i)))
+            (when (and
                     (dex-if-eq c 37)
                     (dex-if-lt (dex-add-int i 2) (dex-invoke-virtual s "Ljava/lang/String;" "length" "()I")))
-                  (let
-                    ((h (dex-invoke-static "Ljava/lang/Character;" "digit" "(CI)I" (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" (dex-add-int i 1)) 16)))
-                    (let
-                      ((l (dex-invoke-static "Ljava/lang/Character;" "digit" "(CI)I" (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" (dex-add-int i 2)) 16)))
-                      (when
-                        (and (dex-if-gez h) (dex-if-gez l))
-                        (progn
-                          (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "write" "(I)V"
-                            (dex-or-int (dex-shl-int h 4) l))
-                          (setq i (dex-add-int i 2))
-                          (return-from continue-3))))))
-                (let
-                  ((b (dex-invoke-virtual (dex-invoke-static "Ljava/lang/String;" "valueOf" "(C)Ljava/lang/String;" c) "Ljava/lang/String;" "getBytes" "(Ljava/nio/charset/Charset;)[B" (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8" "Ljava/nio/charset/Charset;"))))
-                  (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "write" "([BII)V" b 0
-                    (dex-array-length b)))))
-            (setq i (dex-add-int i 1)))))
-      (return-from method
-        (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "toString"
-          "(Ljava/nio/charset/Charset;)Ljava/lang/String;"
-          (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8" "Ljava/nio/charset/Charset;"))))))
-(defjava "Landroid/net/Uri;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/Uri;" "EMPTY" "Landroid/net/Uri;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/Uri$StringUri;")))
-        (dex-invoke-direct %new-1 "Landroid/net/Uri$StringUri;" "<init>" "(Ljava/lang/String;)V"
-          (dex-const-string ""))
-        %new-1))
-    (dex-sput-object "Landroid/net/Uri;" "CREATOR" "Landroid/os/Parcelable$Creator;"
-      (let
-        ((%new-2 (dex-new-instance "Landroid/net/Uri$1;")))
-        (dex-invoke-direct %new-2 "Landroid/net/Uri$1;" "<init>" "()V")
-        %new-2))))
-(defjava-class "Landroid/net/Uri$1;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable$Creator;")
-  :source "android/net/Uri.java")
-(defjava "Landroid/net/Uri$1;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/Uri$1;" "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/Uri;" :ret :jobject :args
-  ((in :jobject))
-  :access (:public)
-  (block method
-    (let
-      ((s (dex-invoke-virtual in "Landroid/os/Parcel;" "readString" "()Ljava/lang/String;")))
-      (return-from method
-        (if
-          (dex-if-nez s)
-          (dex-invoke-static "Landroid/net/Uri;" "parse" "(Ljava/lang/String;)Landroid/net/Uri;" s)
-          0)))))
-(defjava "Landroid/net/Uri$1;" "newArray" "(I)[Landroid/net/Uri;" :ret :jarray :args
-  ((size :jint))
-  :access (:public)
-  (block method (return-from method (dex-new-array "[Landroid/net/Uri;" size))))
-(defjava-class "Landroid/net/Uri$StringUri;" :super "Landroid/net/Uri;" :access
-  (:private :static :final)
-  :source "android/net/Uri.java"
-  :outer "Landroid/net/Uri;")
-(defjava-field "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava "Landroid/net/Uri$StringUri;" "<init>" "(Ljava/lang/String;)V" :ret :void :args
-  ((s :jstring))
-  :access (:constructor)
-  (block method
+              (let ((h (dex-invoke-static "Ljava/lang/Character;" "digit" "(CI)I"
+                         (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" (dex-add-int i 1)) 16)))
+                (let ((l (dex-invoke-static "Ljava/lang/Character;" "digit" "(CI)I"
+                           (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" (dex-add-int i 2)) 16)))
+                  (when (and (dex-if-gez h) (dex-if-gez l))
+                    (progn
+                      (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "write" "(I)V"
+                        (dex-or-int (dex-shl-int h 4) l))
+                      (setq i (dex-add-int i 2))
+                      (return-from continue))))))
+            (let ((b (dex-invoke-virtual
+                       (dex-invoke-static "Ljava/lang/String;" "valueOf" "(C)Ljava/lang/String;" c)
+                       "Ljava/lang/String;" "getBytes" "(Ljava/nio/charset/Charset;)[B"
+                       (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
+                         "Ljava/nio/charset/Charset;"))))
+              (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "write" "([BII)V" b 0
+                (dex-array-length b))))))
+      (java-return (dex-invoke-virtual out "Ljava/io/ByteArrayOutputStream;" "toString"
+                     "(Ljava/nio/charset/Charset;)Ljava/lang/String;"
+                     (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
+                       "Ljava/nio/charset/Charset;")))))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "EMPTY"
+      :self (java-new "Landroid/net/Uri$StringUri;" "(Ljava/lang/String;)V" (dex-const-string "")))
+    (dex-sput-object :self "CREATOR" "Landroid/os/Parcelable$Creator;" (java-new "Landroid/net/Uri$1;" "()V"))))
+(java-class "Landroid/net/Uri$1;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable$Creator;") :source "android/net/Uri.java")
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/Uri;" (in) (:public)
+    (let ((s (dex-invoke-virtual in "Landroid/os/Parcel;" "readString" "()Ljava/lang/String;")))
+      (java-return (if (dex-if-nez s)
+                     (dex-invoke-static "Landroid/net/Uri;" "parse" "(Ljava/lang/String;)Landroid/net/Uri;" s)
+                     0))))
+  (:method "newArray" "(I)[Landroid/net/Uri;" (size) (:public)
+    (java-return (dex-new-array "[Landroid/net/Uri;" size))))
+(java-class "Landroid/net/Uri$StringUri;"
+  (:super "Landroid/net/Uri;" :access (:private :static :final) :source "android/net/Uri.java"
+    :outer "Landroid/net/Uri;")
+  (:field "s" "Ljava/lang/String;" (:private :final))
+  (:method "<init>" "(Ljava/lang/String;)V" (s) (:constructor)
     (dex-invoke-direct this "Landroid/net/Uri;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;" s)))
-(defjava "Landroid/net/Uri$StringUri;" "schemeEnd" "()I" :ret :jint :args
-  ()
-  :access (:private)
-  (block method
-    (let
-      ((ssi (dex-invoke-virtual (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;") "Ljava/lang/String;" "indexOf" "(I)I" 58)))
-      (when (dex-if-ltz ssi) (return-from method -1))
-      (let*
-        ((i 0))
-        (block break-1
-          (loop
-            (unless (dex-if-lt i ssi) (return-from break-1))
-            (block continue-2
-              (let
-                ((c (dex-invoke-virtual (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;") "Ljava/lang/String;" "charAt" "(I)C" i)))
-                (when (or (or (dex-if-eq c 47) (dex-if-eq c 63)) (dex-if-eq c 35)) (return-from method -1))))
-            (setq i (dex-add-int i 1)))))
-      (return-from method ssi))))
-(defjava "Landroid/net/Uri$StringUri;" "fragmentStart" "()I" :ret :jint :args
-  ()
-  :access (:private)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-        "Ljava/lang/String;"
-        "indexOf"
-        "(II)I"
-        35
-        (dex-invoke-static "Ljava/lang/Math;" "max" "(II)I" 0
-          (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "schemeEnd" "()I"))))))
-(defjava "Landroid/net/Uri$StringUri;" "getScheme" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((e (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "schemeEnd" "()I")))
-      (return-from method
-        (if
-          (dex-if-ltz e)
-          0
-          (dex-invoke-virtual
-            (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-            "Ljava/lang/String;"
-            "substring"
-            "(II)Ljava/lang/String;"
-            0
-            e))))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart" "()Ljava/lang/String;" :ret :jstring
-  :args ()
-  :access (:public)
-  (block method
-    (let
-      ((start (dex-add-int (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "schemeEnd" "()I") 1)))
-      (let
-        ((f (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "fragmentStart" "()I")))
-        (return-from method
-          (if
-            (dex-if-ltz f)
-            (dex-invoke-virtual
-              (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-              "Ljava/lang/String;"
-              "substring"
-              "(I)Ljava/lang/String;"
-              start)
-            (dex-invoke-virtual
-              (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-              "Ljava/lang/String;"
-              "substring"
-              "(II)Ljava/lang/String;"
-              start
-              f)))))))
-(defjava "Landroid/net/Uri$StringUri;" "getSchemeSpecificPart" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart"
-          "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "isHierarchical" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((e (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "schemeEnd" "()I")))
-      (when (dex-if-ltz e) (return-from method 1))
-      (return-from method
-        (b2i
-          (and
-            (dex-if-gt
-              (dex-invoke-virtual
-                (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-                "Ljava/lang/String;"
-                "length"
-                "()I")
-              (dex-add-int e 1))
-            (dex-if-eq
-              (dex-invoke-virtual
-                (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-                "Ljava/lang/String;"
-                "charAt"
-                "(I)C"
-                (dex-add-int e 1))
-              47)))))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedAuthority" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((ssp (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
-      (when
-        (not
-          (dex-if-nez
-            (dex-invoke-virtual ssp "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-              (dex-const-string "//"))))
-        (return-from method 0))
-      (let
-        ((end 2))
-        (block break-1
-          (loop
-            (unless
-              (and
-                (dex-if-lt end (dex-invoke-virtual ssp "Ljava/lang/String;" "length" "()I"))
-                (dex-if-ltz
-                  (dex-invoke-virtual
-                    (dex-const-string "/?#")
-                    "Ljava/lang/String;"
-                    "indexOf"
-                    "(I)I"
-                    (dex-invoke-virtual ssp "Ljava/lang/String;" "charAt" "(I)C" end))))
-              (return-from break-1))
-            (block continue-2 (setq end (dex-add-int end 1)))))
-        (return-from method
-          (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 2 end))))))
-(defjava "Landroid/net/Uri$StringUri;" "getAuthority" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedAuthority" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedUserInfo" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((a (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedAuthority" "()Ljava/lang/String;")))
-      (when (dex-if-eqz a) (return-from method 0))
-      (let
-        ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
-        (return-from method
-          (if
-            (dex-if-ltz at)
-            0
-            (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 0 at)))))))
-(defjava "Landroid/net/Uri$StringUri;" "getUserInfo" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedUserInfo" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "getHost" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((a (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedAuthority" "()Ljava/lang/String;")))
-      (when (dex-if-eqz a) (return-from method 0))
-      (let
-        ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
-        (let
-          ((colon (dex-invoke-virtual a "Ljava/lang/String;" "indexOf" "(II)I" 58 (dex-add-int at 1))))
-          (return-from method
-            (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-              (if
-                (dex-if-gez colon)
-                (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;"
-                  (dex-add-int at 1)
-                  colon)
-                (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
-                  (dex-add-int at 1))))))))))
-(defjava "Landroid/net/Uri$StringUri;" "getPort" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((a (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedAuthority" "()Ljava/lang/String;")))
-      (when (dex-if-eqz a) (return-from method -1))
-      (let
-        ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
-        (let
-          ((colon (dex-invoke-virtual a "Ljava/lang/String;" "indexOf" "(II)I" 58 (dex-add-int at 1))))
+    (java-set-field "s" "Ljava/lang/String;" s))
+  (:method "schemeEnd" "()I" () (:private)
+    (let ((ssi (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;" "indexOf" "(I)I"
+                 58)))
+      (when (dex-if-ltz ssi) (java-return -1))
+      (let* ((i 0))
+        (java-loop ((dex-if-lt i ssi) (setq i (dex-add-int i 1)))
+          (let ((c (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;" "charAt"
+                     "(I)C" i)))
+            (when (or (or (dex-if-eq c 47) (dex-if-eq c 63)) (dex-if-eq c 35)) (java-return -1)))))
+      (java-return ssi)))
+  (:method "fragmentStart" "()I" () (:private)
+    (java-return (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;" "indexOf"
+                   "(II)I" 35 (dex-invoke-static "Ljava/lang/Math;" "max" "(II)I" 0
+                                (dex-invoke-direct this :self "schemeEnd" "()I")))))
+  (:method "getScheme" "()Ljava/lang/String;" () (:public)
+    (let ((e (dex-invoke-direct this :self "schemeEnd" "()I")))
+      (java-return (if (dex-if-ltz e)
+                     0
+                     (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                       "substring" "(II)Ljava/lang/String;" 0 e)))))
+  (:method "getEncodedSchemeSpecificPart" "()Ljava/lang/String;" () (:public)
+    (let ((start (dex-add-int (dex-invoke-direct this :self "schemeEnd" "()I") 1)))
+      (let ((f (dex-invoke-direct this :self "fragmentStart" "()I")))
+        (java-return (if (dex-if-ltz f)
+                       (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                         "substring" "(I)Ljava/lang/String;" start)
+                       (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                         "substring" "(II)Ljava/lang/String;" start f))))))
+  (:method "getSchemeSpecificPart" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedSchemeSpecificPart" "()Ljava/lang/String;"))))
+  (:method "isHierarchical" "()Z" () (:public)
+    (let ((e (dex-invoke-direct this :self "schemeEnd" "()I")))
+      (when (dex-if-ltz e) (java-return 1))
+      (java-return (b2i (and
+                          (dex-if-gt
+                            (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                              "length" "()I") (dex-add-int e 1))
+                          (dex-if-eq
+                            (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                              "charAt" "(I)C" (dex-add-int e 1)) 47))))))
+  (:method "getEncodedAuthority" "()Ljava/lang/String;" () (:public)
+    (let ((ssp (dex-invoke-virtual this :self "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
+      (when (not (dex-if-nez (dex-invoke-virtual ssp "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
+                               (dex-const-string "//"))))
+        (java-return 0))
+      (let ((end 2))
+        (java-loop ((and
+                      (dex-if-lt end (dex-invoke-virtual ssp "Ljava/lang/String;" "length" "()I"))
+                      (dex-if-ltz (dex-invoke-virtual (dex-const-string "/?#") "Ljava/lang/String;" "indexOf"
+                                    "(I)I" (dex-invoke-virtual ssp "Ljava/lang/String;" "charAt" "(I)C" end)))))
+          (setq end (dex-add-int end 1)))
+        (java-return (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 2 end)))))
+  (:method "getAuthority" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedAuthority" "()Ljava/lang/String;"))))
+  (:method "getEncodedUserInfo" "()Ljava/lang/String;" () (:public)
+    (let ((a (dex-invoke-virtual this :self "getEncodedAuthority" "()Ljava/lang/String;")))
+      (when (dex-if-eqz a) (java-return 0))
+      (let ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
+        (java-return (if (dex-if-ltz at)
+                       0
+                       (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 0 at))))))
+  (:method "getUserInfo" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedUserInfo" "()Ljava/lang/String;"))))
+  (:method "getHost" "()Ljava/lang/String;" () (:public)
+    (let ((a (dex-invoke-virtual this :self "getEncodedAuthority" "()Ljava/lang/String;")))
+      (when (dex-if-eqz a) (java-return 0))
+      (let ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
+        (let ((colon (dex-invoke-virtual a "Ljava/lang/String;" "indexOf" "(II)I" 58 (dex-add-int at 1))))
+          (java-return (dex-invoke-static "Landroid/net/Uri;" "decode"
+                         "(Ljava/lang/String;)Ljava/lang/String;"
+                         (if (dex-if-gez colon)
+                           (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;"
+                             (dex-add-int at 1) colon)
+                           (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
+                             (dex-add-int at 1)))))))))
+  (:method "getPort" "()I" () (:public)
+    (let ((a (dex-invoke-virtual this :self "getEncodedAuthority" "()Ljava/lang/String;")))
+      (when (dex-if-eqz a) (java-return -1))
+      (let ((at (dex-invoke-virtual a "Ljava/lang/String;" "lastIndexOf" "(I)I" 64)))
+        (let ((colon (dex-invoke-virtual a "Ljava/lang/String;" "indexOf" "(II)I" 58 (dex-add-int at 1))))
           (dex-try
-            (return-from method
-              (if
-                (dex-if-gez colon)
-                (dex-invoke-static "Ljava/lang/Integer;" "parseInt" "(Ljava/lang/String;)I"
-                  (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
-                    (dex-add-int colon 1)))
-                -1))
-            (:catch ("Ljava/lang/NumberFormatException;") e (return-from method -1))))))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedPath" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (when
-      (not (dex-if-nez (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "isHierarchical" "()Z")))
-      (return-from method 0))
-    (let
-      ((ssp (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
-      (let
-        ((start 0))
-        (when
-          (dex-if-nez
-            (dex-invoke-virtual ssp "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-              (dex-const-string "//")))
+            (java-return (if (dex-if-gez colon)
+                           (dex-invoke-static "Ljava/lang/Integer;" "parseInt" "(Ljava/lang/String;)I"
+                             (dex-invoke-virtual a "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
+                               (dex-add-int colon 1)))
+                           -1))
+            (:catch ("Ljava/lang/NumberFormatException;") e (java-return -1)))))))
+  (:method "getEncodedPath" "()Ljava/lang/String;" () (:public)
+    (when (not (dex-if-nez (dex-invoke-virtual this :self "isHierarchical" "()Z"))) (java-return 0))
+    (let ((ssp (dex-invoke-virtual this :self "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
+      (let ((start 0))
+        (when (dex-if-nez (dex-invoke-virtual ssp "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
+                            (dex-const-string "//")))
           (progn
             (setq start 2)
-            (block break-1
-              (loop
-                (unless
-                  (and
-                    (dex-if-lt start (dex-invoke-virtual ssp "Ljava/lang/String;" "length" "()I"))
-                    (dex-if-ltz
-                      (dex-invoke-virtual
-                        (dex-const-string "/?#")
-                        "Ljava/lang/String;"
-                        "indexOf"
-                        "(I)I"
-                        (dex-invoke-virtual ssp "Ljava/lang/String;" "charAt" "(I)C" start))))
-                  (return-from break-1))
-                (block continue-2 (setq start (dex-add-int start 1)))))))
-        (let
-          ((end (dex-invoke-virtual ssp "Ljava/lang/String;" "indexOf" "(II)I" 63 start)))
-          (return-from method
-            (if
-              (dex-if-ltz end)
-              (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;" start)
-              (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" start end))))))))
-(defjava "Landroid/net/Uri$StringUri;" "getPath" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedPath" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedQuery" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (when
-      (not (dex-if-nez (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "isHierarchical" "()Z")))
-      (return-from method 0))
-    (let
-      ((ssp (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
-      (let
-        ((q (dex-invoke-virtual ssp "Ljava/lang/String;" "indexOf" "(I)I" 63)))
-        (return-from method
-          (if
-            (dex-if-ltz q)
-            0
-            (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
-              (dex-add-int q 1))))))))
-(defjava "Landroid/net/Uri$StringUri;" "getQuery" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedQuery" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "getEncodedFragment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((f (dex-invoke-direct this "Landroid/net/Uri$StringUri;" "fragmentStart" "()I")))
-      (return-from method
-        (if
-          (dex-if-ltz f)
-          0
-          (dex-invoke-virtual
-            (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;")
-            "Ljava/lang/String;"
-            "substring"
-            "(I)Ljava/lang/String;"
-            (dex-add-int f 1)))))))
-(defjava "Landroid/net/Uri$StringUri;" "getFragment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-        (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedFragment" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/Uri$StringUri;" "getPathSegments" "()Ljava/util/List;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((p (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedPath" "()Ljava/lang/String;")))
-      (when
-        (dex-if-eqz p)
-        (return-from method (dex-invoke-static "Ljava/util/Collections;" "emptyList" "()Ljava/util/List;")))
-      (let
-        ((out (let ((%new-1 (dex-new-instance "Ljava/util/ArrayList;"))) (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V") %new-1)))
-        (let
-          ((%array-4 (dex-invoke-virtual p "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "/")))
-            (%i-5 0)
-            (seg 0))
-          (block break-2
-            (loop
-              (unless (dex-if-lt %i-5 (dex-array-length %array-4)) (return-from break-2))
-              (setq seg (dex-aget-object %array-4 %i-5))
-              (block continue-3
-                (when
-                  (not (dex-if-nez (dex-invoke-virtual seg "Ljava/lang/String;" "isEmpty" "()Z")))
-                  (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                    (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
-                      seg))))
-              (setq %i-5 (dex-add-int %i-5 1)))))
-        (return-from method
-          (dex-invoke-static "Ljava/util/Collections;" "unmodifiableList" "(Ljava/util/List;)Ljava/util/List;"
-            out))))))
-(defjava "Landroid/net/Uri$StringUri;" "getLastPathSegment" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((seg (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getPathSegments" "()Ljava/util/List;")))
-      (return-from method
-        (if
-          (dex-if-nez (dex-invoke-interface seg "Ljava/util/List;" "isEmpty" "()Z"))
-          0
-          (dex-check-cast "Ljava/lang/String;"
-            (dex-invoke-interface seg "Ljava/util/List;" "get" "(I)Ljava/lang/Object;"
-              (dex-sub-int (dex-invoke-interface seg "Ljava/util/List;" "size" "()I") 1))))))))
-(defjava "Landroid/net/Uri$StringUri;" "buildUpon" "()Landroid/net/Uri$Builder;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((b (dex-invoke-virtual (let ((%new-1 (dex-new-instance "Landroid/net/Uri$Builder;"))) (dex-invoke-direct %new-1 "Landroid/net/Uri$Builder;" "<init>" "()V") %new-1) "Landroid/net/Uri$Builder;" "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getScheme" "()Ljava/lang/String;"))))
-      (if
-        (dex-if-nez (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "isHierarchical" "()Z"))
+            (java-loop ((and
+                          (dex-if-lt start (dex-invoke-virtual ssp "Ljava/lang/String;" "length" "()I"))
+                          (dex-if-ltz (dex-invoke-virtual (dex-const-string "/?#") "Ljava/lang/String;"
+                                        "indexOf" "(I)I" (dex-invoke-virtual ssp "Ljava/lang/String;" "charAt"
+                                                           "(I)C" start)))))
+              (setq start (dex-add-int start 1)))))
+        (let ((end (dex-invoke-virtual ssp "Ljava/lang/String;" "indexOf" "(II)I" 63 start)))
+          (java-return (if (dex-if-ltz end)
+                         (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
+                           start)
+                         (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;"
+                           start end)))))))
+  (:method "getPath" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedPath" "()Ljava/lang/String;"))))
+  (:method "getEncodedQuery" "()Ljava/lang/String;" () (:public)
+    (when (not (dex-if-nez (dex-invoke-virtual this :self "isHierarchical" "()Z"))) (java-return 0))
+    (let ((ssp (dex-invoke-virtual this :self "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
+      (let ((q (dex-invoke-virtual ssp "Ljava/lang/String;" "indexOf" "(I)I" 63)))
+        (java-return (if (dex-if-ltz q)
+                       0
+                       (dex-invoke-virtual ssp "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;"
+                         (dex-add-int q 1)))))))
+  (:method "getQuery" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedQuery" "()Ljava/lang/String;"))))
+  (:method "getEncodedFragment" "()Ljava/lang/String;" () (:public)
+    (let ((f (dex-invoke-direct this :self "fragmentStart" "()I")))
+      (java-return (if (dex-if-ltz f)
+                     0
+                     (dex-invoke-virtual (java-field "s" "Ljava/lang/String;") "Ljava/lang/String;"
+                       "substring" "(I)Ljava/lang/String;" (dex-add-int f 1))))))
+  (:method "getFragment" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;"
+                   (dex-invoke-virtual this :self "getEncodedFragment" "()Ljava/lang/String;"))))
+  (:method "getPathSegments" "()Ljava/util/List;" () (:public)
+    (let ((p (dex-invoke-virtual this :self "getEncodedPath" "()Ljava/lang/String;")))
+      (when (dex-if-eqz p)
+        (java-return (dex-invoke-static "Ljava/util/Collections;" "emptyList" "()Ljava/util/List;")))
+      (let ((out (java-new "Ljava/util/ArrayList;" "()V")))
+        (java-for-each (seg "[Ljava/lang/String;"
+                         (dex-invoke-virtual p "Ljava/lang/String;" "split"
+                           "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string "/")))
+          (when (not (dex-if-nez (dex-invoke-virtual seg "Ljava/lang/String;" "isEmpty" "()Z")))
+            (dex-invoke-virtual out "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
+              (dex-invoke-static "Landroid/net/Uri;" "decode" "(Ljava/lang/String;)Ljava/lang/String;" seg))))
+        (java-return (dex-invoke-static "Ljava/util/Collections;" "unmodifiableList"
+                       "(Ljava/util/List;)Ljava/util/List;" out)))))
+  (:method "getLastPathSegment" "()Ljava/lang/String;" () (:public)
+    (let ((seg (dex-invoke-virtual this :self "getPathSegments" "()Ljava/util/List;")))
+      (java-return (if (dex-if-nez (dex-invoke-interface seg "Ljava/util/List;" "isEmpty" "()Z"))
+                     0
+                     (dex-check-cast "Ljava/lang/String;"
+                       (dex-invoke-interface seg "Ljava/util/List;" "get" "(I)Ljava/lang/Object;"
+                         (dex-sub-int (dex-invoke-interface seg "Ljava/util/List;" "size" "()I") 1)))))))
+  (:method "buildUpon" "()Landroid/net/Uri$Builder;" () (:public)
+    (let ((b (dex-invoke-virtual (java-new "Landroid/net/Uri$Builder;" "()V") "Landroid/net/Uri$Builder;"
+               "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+               (dex-invoke-virtual this :self "getScheme" "()Ljava/lang/String;"))))
+      (if (dex-if-nez (dex-invoke-virtual this :self "isHierarchical" "()Z"))
         (dex-invoke-virtual
           (dex-invoke-virtual
             (dex-invoke-virtual b "Landroid/net/Uri$Builder;" "encodedAuthority"
               "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-              (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedAuthority"
-                "()Ljava/lang/String;"))
-            "Landroid/net/Uri$Builder;"
-            "encodedPath"
-            "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-            (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedPath" "()Ljava/lang/String;"))
-          "Landroid/net/Uri$Builder;"
-          "encodedQuery"
-          "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-          (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedQuery" "()Ljava/lang/String;"))
+              (dex-invoke-virtual this :self "getEncodedAuthority" "()Ljava/lang/String;"))
+            "Landroid/net/Uri$Builder;" "encodedPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+            (dex-invoke-virtual this :self "getEncodedPath" "()Ljava/lang/String;"))
+          "Landroid/net/Uri$Builder;" "encodedQuery" "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+          (dex-invoke-virtual this :self "getEncodedQuery" "()Ljava/lang/String;"))
         (dex-invoke-virtual b "Landroid/net/Uri$Builder;" "encodedOpaquePart"
           "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-          (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedSchemeSpecificPart"
-            "()Ljava/lang/String;")))
-      (return-from method
-        (dex-invoke-virtual b "Landroid/net/Uri$Builder;" "encodedFragment"
-          "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-          (dex-invoke-virtual this "Landroid/net/Uri$StringUri;" "getEncodedFragment" "()Ljava/lang/String;"))))))
-(defjava "Landroid/net/Uri$StringUri;" "toString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-iget-object this "Landroid/net/Uri$StringUri;" "s" "Ljava/lang/String;"))))
-(defjava-class "Landroid/net/Uri$Builder;" :super "Ljava/lang/Object;" :access
-  (:public :static :final)
-  :source "android/net/Uri.java"
-  :outer "Landroid/net/Uri;")
-(defjava-field "Landroid/net/Uri$Builder;" "scheme" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava-field "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava-field "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava-field "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava-field "Landroid/net/Uri$Builder;" "fragment" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava-field "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" :type :jstring :access (:private))
-(defjava "Landroid/net/Uri$Builder;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/Uri$Builder;" "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((scheme :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "scheme" "Ljava/lang/String;" scheme)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "opaquePart" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((opaque-part :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;"
+          (dex-invoke-virtual this :self "getEncodedSchemeSpecificPart" "()Ljava/lang/String;")))
+      (java-return (dex-invoke-virtual b "Landroid/net/Uri$Builder;" "encodedFragment"
+                     "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+                     (dex-invoke-virtual this :self "getEncodedFragment" "()Ljava/lang/String;")))))
+  (:method "toString" "()Ljava/lang/String;" () (:public) (java-return (java-field "s" "Ljava/lang/String;"))))
+(java-class "Landroid/net/Uri$Builder;"
+  (:super "Ljava/lang/Object;" :access (:public :static :final) :source "android/net/Uri.java"
+    :outer "Landroid/net/Uri;")
+  (:field "scheme" "Ljava/lang/String;" (:private))
+  (:field "authority" "Ljava/lang/String;" (:private))
+  (:field "path" "Ljava/lang/String;" (:private))
+  (:field "query" "Ljava/lang/String;" (:private))
+  (:field "fragment" "Ljava/lang/String;" (:private))
+  (:field "opaque" "Ljava/lang/String;" (:private))
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "scheme" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (scheme) (:public)
+    (java-set-field "scheme" "Ljava/lang/String;" scheme)
+    (java-return this))
+  (:method "opaquePart" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (opaque-part) (:public)
+    (java-set-field "opaque" "Ljava/lang/String;"
       (dex-invoke-static "Landroid/net/Uri;" "encode"
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-        opaque-part
-        (dex-const-string "/@:?=&")))
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "encodedOpaquePart" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((opaque-part :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" opaque-part)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "authority" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((authority :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;"
+        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" opaque-part (dex-const-string "/@:?=&")))
+    (java-return this))
+  (:method "encodedOpaquePart" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (opaque-part) (:public)
+    (java-set-field "opaque" "Ljava/lang/String;" opaque-part)
+    (java-return this))
+  (:method "authority" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (authority) (:public)
+    (java-set-field "authority" "Ljava/lang/String;"
       (dex-invoke-static "Landroid/net/Uri;" "encode"
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-        authority
-        (dex-const-string "@:")))
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" 0)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "encodedAuthority" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((authority :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;" authority)
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" 0)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "path" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject :args
-  ((path :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"
+        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" authority (dex-const-string "@:")))
+    (java-set-field "opaque" "Ljava/lang/String;" 0)
+    (java-return this))
+  (:method "encodedAuthority" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (authority) (:public)
+    (java-set-field "authority" "Ljava/lang/String;" authority)
+    (java-set-field "opaque" "Ljava/lang/String;" 0)
+    (java-return this))
+  (:method "path" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (path) (:public)
+    (java-set-field "path" "Ljava/lang/String;"
       (dex-invoke-static "Landroid/net/Uri;" "encode"
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-        path
-        (dex-const-string "/")))
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" 0)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "encodedPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((path :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;" path)
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" 0)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "appendPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((new-segment :jstring))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual this "Landroid/net/Uri$Builder;" "appendEncodedPath"
-        "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
-        (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;" new-segment)))))
-(defjava "Landroid/net/Uri$Builder;" "appendEncodedPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((new-segment :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;" 0)
-    (if
-      (or
-        (dex-if-eqz (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"))
-        (dex-if-nez
-          (dex-invoke-virtual
-            (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;")
-            "Ljava/lang/String;"
-            "isEmpty"
-            "()Z")))
-      (dex-iput-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"
-        (if
-          (dex-if-nez
-            (dex-invoke-virtual new-segment "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-              (dex-const-string "/")))
+        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" path (dex-const-string "/")))
+    (java-set-field "opaque" "Ljava/lang/String;" 0)
+    (java-return this))
+  (:method "encodedPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (path) (:public)
+    (java-set-field "path" "Ljava/lang/String;" path)
+    (java-set-field "opaque" "Ljava/lang/String;" 0)
+    (java-return this))
+  (:method "appendPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (new-segment) (:public)
+    (java-return (dex-invoke-virtual this :self "appendEncodedPath"
+                   "(Ljava/lang/String;)Landroid/net/Uri$Builder;"
+                   (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;"
+                     new-segment))))
+  (:method "appendEncodedPath" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (new-segment) (:public)
+    (java-set-field "opaque" "Ljava/lang/String;" 0)
+    (if (or
+          (dex-if-eqz (java-field "path" "Ljava/lang/String;"))
+          (dex-if-nez (dex-invoke-virtual (java-field "path" "Ljava/lang/String;") "Ljava/lang/String;"
+                        "isEmpty" "()Z")))
+      (java-set-field "path" "Ljava/lang/String;"
+        (if (dex-if-nez (dex-invoke-virtual new-segment "Ljava/lang/String;" "startsWith"
+                          "(Ljava/lang/String;)Z" (dex-const-string "/")))
           new-segment
-          (let
-            ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-const-string "/"))
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              new-segment)
-            (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-      (dex-iput-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"
-        (if
-          (dex-if-nez
-            (dex-invoke-virtual
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;")
-              "Ljava/lang/String;"
-              "endsWith"
-              "(Ljava/lang/String;)Z"
-              (dex-const-string "/")))
-          (let
-            ((%builder-2 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-2 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"))
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (if
-                (dex-if-nez
-                  (dex-invoke-virtual new-segment "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-                    (dex-const-string "/")))
-                (dex-invoke-virtual new-segment "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;" 1)
-                new-segment))
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))
-          (let
-            ((%builder-3 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-3 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"))
-            (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (if
-                (dex-if-nez
-                  (dex-invoke-virtual new-segment "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-                    (dex-const-string "/")))
-                new-segment
-                (let
-                  ((%builder-4 (dex-new-instance "Ljava/lang/StringBuilder;")))
-                  (dex-invoke-direct %builder-4 "Ljava/lang/StringBuilder;" "<init>" "()V")
-                  (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "append"
-                    "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                    (dex-const-string "/"))
-                  (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "append"
-                    "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                    new-segment)
-                  (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-            (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))))
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "query" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((query :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;"
+          (java-string "/" ("Ljava/lang/String;" new-segment))))
+      (java-set-field "path" "Ljava/lang/String;"
+        (if (dex-if-nez (dex-invoke-virtual (java-field "path" "Ljava/lang/String;") "Ljava/lang/String;"
+                          "endsWith" "(Ljava/lang/String;)Z" (dex-const-string "/")))
+          (java-string ("Ljava/lang/String;" (java-field "path" "Ljava/lang/String;"))
+            ("Ljava/lang/String;" (if (dex-if-nez (dex-invoke-virtual new-segment "Ljava/lang/String;"
+                                                    "startsWith" "(Ljava/lang/String;)Z"
+                                                    (dex-const-string "/")))
+                                    (dex-invoke-virtual new-segment "Ljava/lang/String;" "substring"
+                                      "(I)Ljava/lang/String;" 1)
+                                    new-segment)))
+          (java-string ("Ljava/lang/String;" (java-field "path" "Ljava/lang/String;"))
+            ("Ljava/lang/String;" (if (dex-if-nez (dex-invoke-virtual new-segment "Ljava/lang/String;"
+                                                    "startsWith" "(Ljava/lang/String;)Z"
+                                                    (dex-const-string "/")))
+                                    new-segment
+                                    (java-string "/" ("Ljava/lang/String;" new-segment))))))))
+    (java-return this))
+  (:method "query" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (query) (:public)
+    (java-set-field "query" "Ljava/lang/String;"
       (dex-invoke-static "Landroid/net/Uri;" "encode"
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-        query
-        (dex-const-string "=&")))
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "encodedQuery" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((query :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;" query)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "fragment" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret :jobject
-  :args ((fragment :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "fragment" "Ljava/lang/String;"
+        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" query (dex-const-string "=&")))
+    (java-return this))
+  (:method "encodedQuery" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (query) (:public)
+    (java-set-field "query" "Ljava/lang/String;" query)
+    (java-return this))
+  (:method "fragment" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (fragment) (:public)
+    (java-set-field "fragment" "Ljava/lang/String;"
       (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;" fragment))
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "encodedFragment" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" :ret
-  :jobject :args
-  ((fragment :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "fragment" "Ljava/lang/String;" fragment)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "appendQueryParameter"
-  "(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri$Builder;"
-  :ret :jobject
-  :args ((key :jstring) (value :jstring))
-  :access (:public)
-  (block method
-    (let
-      ((p (let ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;"))) (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V") (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;" key)) (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string "=")) (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-invoke-static "Landroid/net/Uri;" "encode" "(Ljava/lang/String;)Ljava/lang/String;" value)) (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-      (dex-iput-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;"
-        (if
-          (or
-            (dex-if-eqz (dex-iget-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;"))
-            (dex-if-nez
-              (dex-invoke-virtual
-                (dex-iget-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;")
-                "Ljava/lang/String;"
-                "isEmpty"
-                "()Z")))
+    (java-return this))
+  (:method "encodedFragment" "(Ljava/lang/String;)Landroid/net/Uri$Builder;" (fragment) (:public)
+    (java-set-field "fragment" "Ljava/lang/String;" fragment)
+    (java-return this))
+  (:method "appendQueryParameter" "(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri$Builder;"
+      (key value) (:public)
+    (let ((p (java-string
+               ("Ljava/lang/String;" (dex-invoke-static "Landroid/net/Uri;" "encode"
+                                       "(Ljava/lang/String;)Ljava/lang/String;" key)) "="
+               ("Ljava/lang/String;" (dex-invoke-static "Landroid/net/Uri;" "encode"
+                                       "(Ljava/lang/String;)Ljava/lang/String;" value)))))
+      (java-set-field "query" "Ljava/lang/String;"
+        (if (or
+              (dex-if-eqz (java-field "query" "Ljava/lang/String;"))
+              (dex-if-nez (dex-invoke-virtual (java-field "query" "Ljava/lang/String;") "Ljava/lang/String;"
+                            "isEmpty" "()Z")))
           p
-          (let
-            ((%builder-2 (dex-new-instance "Ljava/lang/StringBuilder;")))
-            (dex-invoke-direct %builder-2 "Ljava/lang/StringBuilder;" "<init>" "()V")
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;"))
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-const-string "&"))
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              p)
-            (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-      (return-from method this))))
-(defjava "Landroid/net/Uri$Builder;" "clearQuery" "()Landroid/net/Uri$Builder;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;" 0)
-    (return-from method this)))
-(defjava "Landroid/net/Uri$Builder;" "build" "()Landroid/net/Uri;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((b (let ((%new-1 (dex-new-instance "Ljava/lang/StringBuilder;"))) (dex-invoke-direct %new-1 "Ljava/lang/StringBuilder;" "<init>" "()V") %new-1)))
-      (when
-        (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "scheme" "Ljava/lang/String;"))
+          (java-string ("Ljava/lang/String;" (java-field "query" "Ljava/lang/String;")) "&"
+            ("Ljava/lang/String;" p))))
+      (java-return this)))
+  (:method "clearQuery" "()Landroid/net/Uri$Builder;" () (:public)
+    (java-set-field "query" "Ljava/lang/String;" 0)
+    (java-return this))
+  (:method "build" "()Landroid/net/Uri;" () (:public)
+    (let ((b (java-new "Ljava/lang/StringBuilder;" "()V")))
+      (when (dex-if-nez (java-field "scheme" "Ljava/lang/String;"))
         (dex-invoke-virtual
           (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-            "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-            (dex-iget-object this "Landroid/net/Uri$Builder;" "scheme" "Ljava/lang/String;"))
-          "Ljava/lang/StringBuilder;"
-          "append"
-          "(C)Ljava/lang/StringBuilder;"
-          58))
-      (if
-        (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;"))
+            "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (java-field "scheme" "Ljava/lang/String;"))
+          "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;" 58))
+      (if (dex-if-nez (java-field "opaque" "Ljava/lang/String;"))
         (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-iget-object this "Landroid/net/Uri$Builder;" "opaque" "Ljava/lang/String;"))
+          "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (java-field "opaque" "Ljava/lang/String;"))
         (progn
-          (when
-            (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;"))
+          (when (dex-if-nez (java-field "authority" "Ljava/lang/String;"))
             (dex-invoke-virtual
               (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "//"))
-              "Ljava/lang/StringBuilder;"
-              "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;")))
-          (when
-            (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"))
+                "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (dex-const-string "//"))
+              "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
+              (java-field "authority" "Ljava/lang/String;")))
+          (when (dex-if-nez (java-field "path" "Ljava/lang/String;"))
             (progn
-              (when
-                (and
-                  (and
-                    (dex-if-nez
-                      (dex-iget-object this "Landroid/net/Uri$Builder;" "authority" "Ljava/lang/String;"))
-                    (not
-                      (dex-if-nez
-                        (dex-invoke-virtual
-                          (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;")
-                          "Ljava/lang/String;"
-                          "isEmpty"
-                          "()Z"))))
-                  (not
-                    (dex-if-nez
-                      (dex-invoke-virtual
-                        (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;")
-                        "Ljava/lang/String;"
-                        "startsWith"
-                        "(Ljava/lang/String;)Z"
-                        (dex-const-string "/")))))
+              (when (and
+                      (and
+                        (dex-if-nez (java-field "authority" "Ljava/lang/String;"))
+                        (not (dex-if-nez (dex-invoke-virtual (java-field "path" "Ljava/lang/String;")
+                                           "Ljava/lang/String;" "isEmpty" "()Z"))))
+                      (not (dex-if-nez (dex-invoke-virtual (java-field "path" "Ljava/lang/String;")
+                                         "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
+                                         (dex-const-string "/")))))
                 (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;" 47))
               (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-iget-object this "Landroid/net/Uri$Builder;" "path" "Ljava/lang/String;"))))
-          (when
-            (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;"))
+                "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (java-field "path" "Ljava/lang/String;"))))
+          (when (dex-if-nez (java-field "query" "Ljava/lang/String;"))
             (dex-invoke-virtual
               (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;" 63)
-              "Ljava/lang/StringBuilder;"
-              "append"
-              "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              (dex-iget-object this "Landroid/net/Uri$Builder;" "query" "Ljava/lang/String;")))))
-      (when
-        (dex-if-nez (dex-iget-object this "Landroid/net/Uri$Builder;" "fragment" "Ljava/lang/String;"))
+              "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
+              (java-field "query" "Ljava/lang/String;")))))
+      (when (dex-if-nez (java-field "fragment" "Ljava/lang/String;"))
         (dex-invoke-virtual
           (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append" "(C)Ljava/lang/StringBuilder;" 35)
-          "Ljava/lang/StringBuilder;"
-          "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-iget-object this "Landroid/net/Uri$Builder;" "fragment" "Ljava/lang/String;")))
-      (return-from method
-        (let
-          ((%new-2 (dex-new-instance "Landroid/net/Uri$StringUri;")))
-          (dex-invoke-direct %new-2 "Landroid/net/Uri$StringUri;" "<init>" "(Ljava/lang/String;)V"
-            (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))
-          %new-2)))))
-(defjava "Landroid/net/Uri$Builder;" "toString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual
-        (dex-invoke-virtual this "Landroid/net/Uri$Builder;" "build" "()Landroid/net/Uri;")
-        "Landroid/net/Uri;"
-        "toString"
-        "()Ljava/lang/String;"))))
-(defjava-class "Landroid/net/VpnService;" :super "Landroid/app/Service;" :access
-  (:public)
-  :source "android/net/VpnService.java")
-(defjava-field "Landroid/net/VpnService;" "SERVICE_INTERFACE" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "android.net.VpnService"))
-(defjava-field "Landroid/net/VpnService;" "SERVICE_META_DATA_SUPPORTS_ALWAYS_ON" "Ljava/lang/String;" :type
-  :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "android.net.VpnService.SUPPORTS_ALWAYS_ON"))
-(defjava "Landroid/net/VpnService;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Landroid/app/Service;" "<init>" "()V")))
-(defjava "Landroid/net/VpnService;" "prepare" "(Landroid/content/Context;)Landroid/content/Intent;" :ret
-  :jobject :args
-  ((context :jobject))
-  :access (:public :static)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "protect" "(I)Z" :ret :jboolean :args
-  ((socket :jint))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/VpnService;" "protect" "(Ljava/net/Socket;)Z" :ret :jboolean :args
-  ((socket :jobject))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/VpnService;" "protect" "(Ljava/net/DatagramSocket;)Z" :ret :jboolean :args
-  ((socket :jobject))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/VpnService;" "addAddress" "(Ljava/net/InetAddress;I)Z" :ret :jboolean :args
-  ((address :jobject) (prefix-length :jint))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "removeAddress" "(Ljava/net/InetAddress;I)Z" :ret :jboolean :args
-  ((address :jobject) (prefix-length :jint))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "setUnderlyingNetworks" "([Landroid/net/Network;)Z" :ret :jboolean :args
-  ((networks :jarray))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava "Landroid/net/VpnService;" "isAlwaysOn" "()Z" :ret :jboolean :args
-  ()
-  :access (:public :final)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "isLockdownEnabled" "()Z" :ret :jboolean :args
-  ()
-  :access (:public :final)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "onBind" "(Landroid/content/Intent;)Landroid/os/IBinder;" :ret :jobject
-  :args ((intent :jobject))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/VpnService;" "onRevoke" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method (dex-invoke-virtual this "Landroid/net/VpnService;" "stopSelf" "()V")))
-(defjava-class "Landroid/net/VpnService$Builder;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/VpnService.java"
-  :outer "Landroid/net/VpnService;")
-(defjava-field "Landroid/net/VpnService$Builder;" "this$0" "Landroid/net/VpnService;" :type :jobject :access
-  (:final :synthetic))
-(defjava-field "Landroid/net/VpnService$Builder;" "session" "Ljava/lang/String;" :type :jstring :access
-  (:private))
-(defjava-field "Landroid/net/VpnService$Builder;" "mtu" "I" :type :jint :access (:private))
-(defjava-field "Landroid/net/VpnService$Builder;" "blocking" "Z" :type :jboolean :access (:private))
-(defjava-field "Landroid/net/VpnService$Builder;" "metered" "Z" :type :jboolean :access (:private))
-(defjava-field "Landroid/net/VpnService$Builder;" "addresses" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/VpnService$Builder;" "routes" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/VpnService$Builder;" "dns" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/VpnService$Builder;" "domains" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/VpnService$Builder;" "allowed" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/VpnService$Builder;" "disallowed" "Ljava/util/ArrayList;" :type :jobject :access
-  (:private :final))
-(defjava "Landroid/net/VpnService$Builder;" "<init>" "(Landroid/net/VpnService;)V" :ret :void :args
-  ((%outer :jobject))
-  :access (:public :constructor)
-  (block method
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "this$0" "Landroid/net/VpnService;" %outer)
+          "Ljava/lang/StringBuilder;" "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
+          (java-field "fragment" "Ljava/lang/String;")))
+      (java-return (java-new "Landroid/net/Uri$StringUri;" "(Ljava/lang/String;)V"
+                     (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))))
+  (:method "toString" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-invoke-virtual (dex-invoke-virtual this :self "build" "()Landroid/net/Uri;")
+                   "Landroid/net/Uri;" "toString" "()Ljava/lang/String;"))))
+(java-class "Landroid/net/VpnService;"
+  (:super "Landroid/app/Service;" :access (:public) :source "android/net/VpnService.java")
+  (:field "SERVICE_INTERFACE" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.VpnService"))
+  (:field "SERVICE_META_DATA_SUPPORTS_ALWAYS_ON" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.VpnService.SUPPORTS_ALWAYS_ON"))
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Landroid/app/Service;" "<init>" "()V"))
+  (:method "prepare" "(Landroid/content/Context;)Landroid/content/Intent;" (context) (:public :static)
+    (java-return 0))
+  (:method "protect" "(I)Z" (socket) (:public) (java-return 1))
+  (:method "protect" "(Ljava/net/Socket;)Z" (socket) (:public) (java-return 1))
+  (:method "protect" "(Ljava/net/DatagramSocket;)Z" (socket) (:public) (java-return 1))
+  (:method "addAddress" "(Ljava/net/InetAddress;I)Z" (address prefix-length) (:public) (java-return 0))
+  (:method "removeAddress" "(Ljava/net/InetAddress;I)Z" (address prefix-length) (:public) (java-return 0))
+  (:method "setUnderlyingNetworks" "([Landroid/net/Network;)Z" (networks) (:public) (java-return 1))
+  (:method "isAlwaysOn" "()Z" () (:public :final) (java-return 0))
+  (:method "isLockdownEnabled" "()Z" () (:public :final) (java-return 0))
+  (:method "onBind" "(Landroid/content/Intent;)Landroid/os/IBinder;" (intent) (:public) (java-return 0))
+  (:method "onRevoke" "()V" () (:public) (dex-invoke-virtual this :self "stopSelf" "()V")))
+(java-class "Landroid/net/VpnService$Builder;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/VpnService.java"
+    :outer "Landroid/net/VpnService;")
+  (:field "this$0" "Landroid/net/VpnService;" (:final :synthetic))
+  (:field "session" "Ljava/lang/String;" (:private))
+  (:field "mtu" "I" (:private))
+  (:field "blocking" "Z" (:private))
+  (:field "metered" "Z" (:private))
+  (:field "addresses" "Ljava/util/ArrayList;" (:private :final))
+  (:field "routes" "Ljava/util/ArrayList;" (:private :final))
+  (:field "dns" "Ljava/util/ArrayList;" (:private :final))
+  (:field "domains" "Ljava/util/ArrayList;" (:private :final))
+  (:field "allowed" "Ljava/util/ArrayList;" (:private :final))
+  (:field "disallowed" "Ljava/util/ArrayList;" (:private :final))
+  (:method "<init>" "(Landroid/net/VpnService;)V" (%outer) (:public :constructor)
+    (java-set-field "this$0" "Landroid/net/VpnService;" %outer)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput this "Landroid/net/VpnService$Builder;" "mtu" "I" 1500)
-    (dex-iput-boolean this "Landroid/net/VpnService$Builder;" "metered" "Z" 1)
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "addresses" "Ljava/util/ArrayList;"
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-1 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-1))
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "routes" "Ljava/util/ArrayList;"
-      (let
-        ((%new-2 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-2 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-2))
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "dns" "Ljava/util/ArrayList;"
-      (let
-        ((%new-3 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-3 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-3))
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "domains" "Ljava/util/ArrayList;"
-      (let
-        ((%new-4 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-4 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-4))
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "allowed" "Ljava/util/ArrayList;"
-      (let
-        ((%new-5 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-5 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-5))
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "disallowed" "Ljava/util/ArrayList;"
-      (let
-        ((%new-6 (dex-new-instance "Ljava/util/ArrayList;")))
-        (dex-invoke-direct %new-6 "Ljava/util/ArrayList;" "<init>" "()V")
-        %new-6))))
-(defjava "Landroid/net/VpnService$Builder;" "setSession" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((session :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/VpnService$Builder;" "session" "Ljava/lang/String;" session)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "setConfigureIntent"
-  "(Landroid/app/PendingIntent;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((intent :jobject))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "setMtu" "(I)Landroid/net/VpnService$Builder;" :ret :jobject :args
-  ((mtu :jint))
-  :access (:public)
-  (block method
-    (when
-      (dex-if-lez mtu)
-      (dex-throw
-        (let
-          ((%new-1 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-1 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Bad mtu"))
-          %new-1)))
-    (dex-iput this "Landroid/net/VpnService$Builder;" "mtu" "I" mtu)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addAddress"
-  "(Ljava/net/InetAddress;I)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jobject) (prefix-length :jint))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "addresses" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
+    (java-set-field "mtu" "I" 1500)
+    (java-set-field "metered" "Z" 1)
+    (java-set-field "addresses" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+    (java-set-field "routes" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+    (java-set-field "dns" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+    (java-set-field "domains" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+    (java-set-field "allowed" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+    (java-set-field "disallowed" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
+  (:method "setSession" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;" (session) (:public)
+    (java-set-field "session" "Ljava/lang/String;" session)
+    (java-return this))
+  (:method "setConfigureIntent" "(Landroid/app/PendingIntent;)Landroid/net/VpnService$Builder;" (intent)
+      (:public)
+    (java-return this))
+  (:method "setMtu" "(I)Landroid/net/VpnService$Builder;" (mtu) (:public)
+    (when (dex-if-lez mtu)
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Bad mtu"))))
+    (java-set-field "mtu" "I" mtu)
+    (java-return this))
+  (:method "addAddress" "(Ljava/net/InetAddress;I)Landroid/net/VpnService$Builder;" (address prefix-length)
+      (:public)
+    (dex-invoke-virtual (java-field "addresses" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
       "(Ljava/lang/Object;)Z"
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-invoke-virtual address "Ljava/net/InetAddress;" "getHostAddress" "()Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "/"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-          prefix-length)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addAddress"
-  "(Ljava/lang/String;I)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jstring) (prefix-length :jint))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "addresses" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
+      (java-string
+        ("Ljava/lang/String;" (dex-invoke-virtual address "Ljava/net/InetAddress;" "getHostAddress"
+                                "()Ljava/lang/String;")) "/" ("I" prefix-length)))
+    (java-return this))
+  (:method "addAddress" "(Ljava/lang/String;I)Landroid/net/VpnService$Builder;" (address prefix-length)
+      (:public)
+    (dex-invoke-virtual (java-field "addresses" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" (java-string ("Ljava/lang/String;" address) "/" ("I" prefix-length)))
+    (java-return this))
+  (:method "addRoute" "(Ljava/net/InetAddress;I)Landroid/net/VpnService$Builder;" (address prefix-length)
+      (:public)
+    (dex-invoke-virtual (java-field "routes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
       "(Ljava/lang/Object;)Z"
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          address)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "/"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-          prefix-length)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addRoute"
-  "(Ljava/net/InetAddress;I)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jobject) (prefix-length :jint))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "routes" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-invoke-virtual address "Ljava/net/InetAddress;" "getHostAddress" "()Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "/"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-          prefix-length)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addRoute" "(Ljava/lang/String;I)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jstring) (prefix-length :jint))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "routes" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          address)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "/"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-          prefix-length)
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addDnsServer"
-  "(Ljava/net/InetAddress;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jobject))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "dns" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
+      (java-string
+        ("Ljava/lang/String;" (dex-invoke-virtual address "Ljava/net/InetAddress;" "getHostAddress"
+                                "()Ljava/lang/String;")) "/" ("I" prefix-length)))
+    (java-return this))
+  (:method "addRoute" "(Ljava/lang/String;I)Landroid/net/VpnService$Builder;" (address prefix-length)
+      (:public)
+    (dex-invoke-virtual (java-field "routes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" (java-string ("Ljava/lang/String;" address) "/" ("I" prefix-length)))
+    (java-return this))
+  (:method "addDnsServer" "(Ljava/net/InetAddress;)Landroid/net/VpnService$Builder;" (address) (:public)
+    (dex-invoke-virtual (java-field "dns" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
       "(Ljava/lang/Object;)Z"
       (dex-invoke-virtual address "Ljava/net/InetAddress;" "getHostAddress" "()Ljava/lang/String;"))
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addDnsServer"
-  "(Ljava/lang/String;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((address :jstring))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "dns" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      address)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addSearchDomain"
-  "(Ljava/lang/String;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((domain :jstring))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "domains" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      domain)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "allowFamily" "(I)Landroid/net/VpnService$Builder;" :ret :jobject
-  :args ((family :jint))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "allowBypass" "()Landroid/net/VpnService$Builder;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "setBlocking" "(Z)Landroid/net/VpnService$Builder;" :ret :jobject
-  :args ((blocking :jboolean))
-  :access (:public)
-  (block method
-    (dex-iput-boolean this "Landroid/net/VpnService$Builder;" "blocking" "Z" blocking)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "setUnderlyingNetworks"
-  "([Landroid/net/Network;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((networks :jarray))
-  :access (:public)
-  (block method (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "setMetered" "(Z)Landroid/net/VpnService$Builder;" :ret :jobject
-  :args ((is-metered :jboolean))
-  :access (:public)
-  (block method
-    (dex-iput-boolean this "Landroid/net/VpnService$Builder;" "metered" "Z" is-metered)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addAllowedApplication"
-  "(Ljava/lang/String;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((package-name :jstring))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "allowed" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      package-name)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "addDisallowedApplication"
-  "(Ljava/lang/String;)Landroid/net/VpnService$Builder;"
-  :ret :jobject
-  :args ((package-name :jstring))
-  :access (:public)
-  (block method
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/VpnService$Builder;" "disallowed" "Ljava/util/ArrayList;")
-      "Ljava/util/ArrayList;"
-      "add"
-      "(Ljava/lang/Object;)Z"
-      package-name)
-    (return-from method this)))
-(defjava "Landroid/net/VpnService$Builder;" "establish" "()Landroid/os/ParcelFileDescriptor;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava-class "Landroid/net/http/HttpResponseCache;" :super "Ljava/net/ResponseCache;" :interfaces
-  ("Ljava/io/Closeable;")
-  :access (:public :final)
-  :source "android/net/http/HttpResponseCache.java")
-(defjava-field "Landroid/net/http/HttpResponseCache;" "directory" "Ljava/io/File;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/http/HttpResponseCache;" "maxSize" "J" :type :jlong :access (:private :final))
-(defjava-field "Landroid/net/http/HttpResponseCache;" "requestCount" "I" :type :jint :access (:private))
-(defjava-field "Landroid/net/http/HttpResponseCache;" "networkCount" "I" :type :jint :access (:private))
-(defjava "Landroid/net/http/HttpResponseCache;" "<init>" "(Ljava/io/File;J)V" :ret :void :args
-  ((directory :jobject) (max-size :jlong))
-  :access (:private :constructor)
-  (block method
+    (java-return this))
+  (:method "addDnsServer" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;" (address) (:public)
+    (dex-invoke-virtual (java-field "dns" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" address)
+    (java-return this))
+  (:method "addSearchDomain" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;" (domain) (:public)
+    (dex-invoke-virtual (java-field "domains" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" domain)
+    (java-return this))
+  (:method "allowFamily" "(I)Landroid/net/VpnService$Builder;" (family) (:public) (java-return this))
+  (:method "allowBypass" "()Landroid/net/VpnService$Builder;" () (:public) (java-return this))
+  (:method "setBlocking" "(Z)Landroid/net/VpnService$Builder;" (blocking) (:public)
+    (java-set-field "blocking" "Z" blocking)
+    (java-return this))
+  (:method "setUnderlyingNetworks" "([Landroid/net/Network;)Landroid/net/VpnService$Builder;" (networks)
+      (:public)
+    (java-return this))
+  (:method "setMetered" "(Z)Landroid/net/VpnService$Builder;" (is-metered) (:public)
+    (java-set-field "metered" "Z" is-metered)
+    (java-return this))
+  (:method "addAllowedApplication" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;" (package-name)
+      (:public)
+    (dex-invoke-virtual (java-field "allowed" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" package-name)
+    (java-return this))
+  (:method "addDisallowedApplication" "(Ljava/lang/String;)Landroid/net/VpnService$Builder;" (package-name)
+      (:public)
+    (dex-invoke-virtual (java-field "disallowed" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+      "(Ljava/lang/Object;)Z" package-name)
+    (java-return this))
+  (:method "establish" "()Landroid/os/ParcelFileDescriptor;" () (:public) (java-return 0)))
+(java-class "Landroid/net/http/HttpResponseCache;"
+  (:super "Ljava/net/ResponseCache;" :interfaces ("Ljava/io/Closeable;") :access (:public :final)
+    :source "android/net/http/HttpResponseCache.java")
+  (:field "directory" "Ljava/io/File;" (:private :final))
+  (:field "maxSize" "J" (:private :final))
+  (:field "requestCount" "I" (:private))
+  (:field "networkCount" "I" (:private))
+  (:method "<init>" "(Ljava/io/File;J)V" (directory max-size) (:private :constructor)
     (dex-invoke-direct this "Ljava/net/ResponseCache;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/http/HttpResponseCache;" "directory" "Ljava/io/File;" directory)
-    (dex-iput-wide this "Landroid/net/http/HttpResponseCache;" "maxSize" "J" max-size)))
-(defjava "Landroid/net/http/HttpResponseCache;" "getInstalled" "()Landroid/net/http/HttpResponseCache;" :ret
-  :jobject :args
-  ()
-  :access (:public :static)
-  (let
-    ((c 0))
-    (block method
-      (return-from method
-        (if
-          (let
-            ((%object-1 (dex-invoke-static "Ljava/net/ResponseCache;" "getDefault" "()Ljava/net/ResponseCache;")))
-            (and
-              (dex-if-nez (dex-instance-of %object-1 "Landroid/net/http/HttpResponseCache;"))
-              (progn (setq c (dex-check-cast "Landroid/net/http/HttpResponseCache;" %object-1)) t)))
-          c
-          0)))))
-(defjava "Landroid/net/http/HttpResponseCache;" "install"
-  "(Ljava/io/File;J)Landroid/net/http/HttpResponseCache;"
-  :ret :jobject
-  :args ((directory :jobject) (max-size :jlong))
-  :access (:public :static :synchronized)
-  (block method
-    (let
-      ((installed (dex-invoke-static "Landroid/net/http/HttpResponseCache;" "getInstalled" "()Landroid/net/http/HttpResponseCache;")))
-      (when
-        (and
-          (and
-            (dex-if-nez installed)
-            (dex-if-nez
-              (dex-invoke-virtual
-                (dex-iget-object installed "Landroid/net/http/HttpResponseCache;" "directory" "Ljava/io/File;")
-                "Ljava/io/File;"
-                "equals"
-                "(Ljava/lang/Object;)Z"
-                directory)))
-          (dex-if-eqz
-            (dex-cmp-long
-              (dex-iget-wide installed "Landroid/net/http/HttpResponseCache;" "maxSize" "J")
-              max-size)))
-        (return-from method installed))
-      (when
-        (and
-          (not (dex-if-nez (dex-invoke-virtual directory "Ljava/io/File;" "isDirectory" "()Z")))
-          (not (dex-if-nez (dex-invoke-virtual directory "Ljava/io/File;" "mkdirs" "()Z"))))
-        (dex-throw
-          (let
-            ((%new-2 (dex-new-instance "Ljava/io/IOException;")))
-            (dex-invoke-direct %new-2 "Ljava/io/IOException;" "<init>" "(Ljava/lang/String;)V"
-              (let
-                ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-                (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-                (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                  "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                  (dex-const-string "cannot create "))
-                (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                  "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
-                  directory)
-                (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-            %new-2)))
-      (let
-        ((cache (let ((%new-3 (dex-new-instance "Landroid/net/http/HttpResponseCache;"))) (dex-invoke-direct %new-3 "Landroid/net/http/HttpResponseCache;" "<init>" "(Ljava/io/File;J)V" directory max-size) %new-3)))
+    (java-set-field "directory" "Ljava/io/File;" directory)
+    (java-set-field "maxSize" "J" max-size))
+  (:method "getInstalled" "()Landroid/net/http/HttpResponseCache;" () (:public :static)
+    :form
+    (let ((c 0))
+      (block method
+        (java-return (if (java-instance c
+                           :self (dex-invoke-static "Ljava/net/ResponseCache;" "getDefault"
+                                   "()Ljava/net/ResponseCache;"))
+                       c
+                       0)))))
+  (:method "install" "(Ljava/io/File;J)Landroid/net/http/HttpResponseCache;" (directory max-size)
+      (:public :static :synchronized)
+    (let ((installed (dex-invoke-static :self "getInstalled" "()Landroid/net/http/HttpResponseCache;")))
+      (when (and
+              (and
+                (dex-if-nez installed)
+                (dex-if-nez (dex-invoke-virtual (dex-iget-object installed :self "directory" "Ljava/io/File;")
+                              "Ljava/io/File;" "equals" "(Ljava/lang/Object;)Z" directory)))
+              (dex-if-eqz (dex-cmp-long (dex-iget-wide installed :self "maxSize" "J") max-size)))
+        (java-return installed))
+      (when (and
+              (not (dex-if-nez (dex-invoke-virtual directory "Ljava/io/File;" "isDirectory" "()Z")))
+              (not (dex-if-nez (dex-invoke-virtual directory "Ljava/io/File;" "mkdirs" "()Z"))))
+        (dex-throw (java-new "Ljava/io/IOException;" "(Ljava/lang/String;)V"
+                     (java-string "cannot create " ("Ljava/lang/Object;" directory)))))
+      (let ((cache (java-new :self "(Ljava/io/File;J)V" directory max-size)))
         (dex-invoke-static "Ljava/net/ResponseCache;" "setDefault" "(Ljava/net/ResponseCache;)V" cache)
-        (return-from method cache)))))
-(defjava "Landroid/net/http/HttpResponseCache;" "get"
-  "(Ljava/net/URI;Ljava/lang/String;Ljava/util/Map;)Ljava/net/CacheResponse;"
-  :ret :jobject
-  :args ((uri :jobject) (request-method :jstring) (request-headers :jobject))
-  :access (:public :synchronized)
-  (block method
-    (dex-iput this "Landroid/net/http/HttpResponseCache;" "requestCount" "I"
-      (dex-add-int (dex-iget this "Landroid/net/http/HttpResponseCache;" "requestCount" "I") 1))
-    (dex-iput this "Landroid/net/http/HttpResponseCache;" "networkCount" "I"
-      (dex-add-int (dex-iget this "Landroid/net/http/HttpResponseCache;" "networkCount" "I") 1))
-    (return-from method 0)))
-(defjava "Landroid/net/http/HttpResponseCache;" "put"
-  "(Ljava/net/URI;Ljava/net/URLConnection;)Ljava/net/CacheRequest;"
-  :ret :jobject
-  :args ((uri :jobject) (url-connection :jobject))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/http/HttpResponseCache;" "size" "()J" :ret :jlong :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-int-to-long 0))))
-(defjava "Landroid/net/http/HttpResponseCache;" "maxSize" "()J" :ret :jlong :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-iget-wide this "Landroid/net/http/HttpResponseCache;" "maxSize" "J"))))
-(defjava "Landroid/net/http/HttpResponseCache;" "flush" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/http/HttpResponseCache;" "getNetworkCount" "()I" :ret :jint :args
-  ()
-  :access (:public :synchronized)
-  (block method
-    (return-from method (dex-iget this "Landroid/net/http/HttpResponseCache;" "networkCount" "I"))))
-(defjava "Landroid/net/http/HttpResponseCache;" "getHitCount" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/http/HttpResponseCache;" "getRequestCount" "()I" :ret :jint :args
-  ()
-  :access (:public :synchronized)
-  (block method
-    (return-from method (dex-iget this "Landroid/net/http/HttpResponseCache;" "requestCount" "I"))))
-(defjava "Landroid/net/http/HttpResponseCache;" "close" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method
-    (when
-      (dex-if-eq
-        (dex-invoke-static "Ljava/net/ResponseCache;" "getDefault" "()Ljava/net/ResponseCache;")
-        this)
-      (dex-invoke-static "Ljava/net/ResponseCache;" "setDefault" "(Ljava/net/ResponseCache;)V" 0))))
-(defjava "Landroid/net/http/HttpResponseCache;" "delete" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method (dex-invoke-virtual this "Landroid/net/http/HttpResponseCache;" "close" "()V")))
-(defjava-class "Landroid/net/http/SslCertificate;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/http/SslCertificate.java")
-(defjava-field "Landroid/net/http/SslCertificate;" "issuedTo" "Landroid/net/http/SslCertificate$DName;" :type
-  :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate;" "issuedBy" "Landroid/net/http/SslCertificate$DName;" :type
-  :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate;" "notBefore" "Ljava/util/Date;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate;" "notAfter" "Ljava/util/Date;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate;" "certificate" "Ljava/security/cert/X509Certificate;" :type
-  :jobject :access
-  (:private :final))
-(defjava "Landroid/net/http/SslCertificate;" "<init>" "(Ljava/security/cert/X509Certificate;)V" :ret :void
-  :args ((certificate :jobject))
-  :access (:public :constructor)
-  (block method
+        (java-return cache))))
+  (:method "get" "(Ljava/net/URI;Ljava/lang/String;Ljava/util/Map;)Ljava/net/CacheResponse;"
+      (uri request-method request-headers) (:public :synchronized)
+    (java-set-field "requestCount" "I" (dex-add-int (java-field "requestCount" "I") 1))
+    (java-set-field "networkCount" "I" (dex-add-int (java-field "networkCount" "I") 1))
+    (java-return 0))
+  (:method "put" "(Ljava/net/URI;Ljava/net/URLConnection;)Ljava/net/CacheRequest;" (uri url-connection)
+      (:public)
+    (java-return 0))
+  (:method "size" "()J" () (:public) (java-return (dex-int-to-long 0)))
+  (:method "maxSize" "()J" () (:public) (java-return (java-field "maxSize" "J")))
+  (:method "flush" "()V" () (:public))
+  (:method "getNetworkCount" "()I" () (:public :synchronized) (java-return (java-field "networkCount" "I")))
+  (:method "getHitCount" "()I" () (:public) (java-return 0))
+  (:method "getRequestCount" "()I" () (:public :synchronized) (java-return (java-field "requestCount" "I")))
+  (:method "close" "()V" () (:public)
+    (when (dex-if-eq (dex-invoke-static "Ljava/net/ResponseCache;" "getDefault" "()Ljava/net/ResponseCache;")
+            this)
+      (dex-invoke-static "Ljava/net/ResponseCache;" "setDefault" "(Ljava/net/ResponseCache;)V" 0)))
+  (:method "delete" "()V" () (:public) (dex-invoke-virtual this :self "close" "()V")))
+(java-class "Landroid/net/http/SslCertificate;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/http/SslCertificate.java")
+  (:field "issuedTo" "Landroid/net/http/SslCertificate$DName;" (:private :final))
+  (:field "issuedBy" "Landroid/net/http/SslCertificate$DName;" (:private :final))
+  (:field "notBefore" "Ljava/util/Date;" (:private :final))
+  (:field "notAfter" "Ljava/util/Date;" (:private :final))
+  (:field "certificate" "Ljava/security/cert/X509Certificate;" (:private :final))
+  (:method "<init>" "(Ljava/security/cert/X509Certificate;)V" (certificate) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "certificate"
-      "Ljava/security/cert/X509Certificate;"
-      certificate)
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "issuedTo"
-      "Landroid/net/http/SslCertificate$DName;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/http/SslCertificate$DName;")))
-        (dex-invoke-direct %new-1 "Landroid/net/http/SslCertificate$DName;" "<init>"
-          "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V"
-          this
-          (dex-invoke-virtual
-            (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getSubjectX500Principal"
-              "()Ljavax/security/auth/x500/X500Principal;")
-            "Ljavax/security/auth/x500/X500Principal;"
-            "getName"
-            "()Ljava/lang/String;"))
-        %new-1))
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "issuedBy"
-      "Landroid/net/http/SslCertificate$DName;"
-      (let
-        ((%new-2 (dex-new-instance "Landroid/net/http/SslCertificate$DName;")))
-        (dex-invoke-direct %new-2 "Landroid/net/http/SslCertificate$DName;" "<init>"
-          "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V"
-          this
-          (dex-invoke-virtual
-            (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getIssuerX500Principal"
-              "()Ljavax/security/auth/x500/X500Principal;")
-            "Ljavax/security/auth/x500/X500Principal;"
-            "getName"
-            "()Ljava/lang/String;"))
-        %new-2))
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "notBefore" "Ljava/util/Date;"
+    (java-set-field "certificate" "Ljava/security/cert/X509Certificate;" certificate)
+    (java-set-field "issuedTo" "Landroid/net/http/SslCertificate$DName;"
+      (java-new "Landroid/net/http/SslCertificate$DName;"
+        "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V" this
+        (dex-invoke-virtual
+          (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getSubjectX500Principal"
+            "()Ljavax/security/auth/x500/X500Principal;") "Ljavax/security/auth/x500/X500Principal;" "getName"
+          "()Ljava/lang/String;")))
+    (java-set-field "issuedBy" "Landroid/net/http/SslCertificate$DName;"
+      (java-new "Landroid/net/http/SslCertificate$DName;"
+        "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V" this
+        (dex-invoke-virtual
+          (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getIssuerX500Principal"
+            "()Ljavax/security/auth/x500/X500Principal;") "Ljavax/security/auth/x500/X500Principal;" "getName"
+          "()Ljava/lang/String;")))
+    (java-set-field "notBefore" "Ljava/util/Date;"
       (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getNotBefore"
         "()Ljava/util/Date;"))
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "notAfter" "Ljava/util/Date;"
-      (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getNotAfter" "()Ljava/util/Date;"))))
-(defjava "Landroid/net/http/SslCertificate;" "<init>"
-  "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
-  :ret :void
-  :args ((issued-to :jstring) (issued-by :jstring) (valid-not-before :jstring) (valid-not-after :jstring))
-  :access (:public :constructor)
-  (block method
+    (java-set-field "notAfter" "Ljava/util/Date;"
+      (dex-invoke-virtual certificate "Ljava/security/cert/X509Certificate;" "getNotAfter"
+        "()Ljava/util/Date;")))
+  (:method "<init>" "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
+      (issued-to issued-by valid-not-before valid-not-after) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "certificate"
-      "Ljava/security/cert/X509Certificate;"
-      0)
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "issuedTo"
-      "Landroid/net/http/SslCertificate$DName;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/http/SslCertificate$DName;")))
-        (dex-invoke-direct %new-1 "Landroid/net/http/SslCertificate$DName;" "<init>"
-          "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V"
-          this
-          issued-to)
-        %new-1))
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "issuedBy"
-      "Landroid/net/http/SslCertificate$DName;"
-      (let
-        ((%new-2 (dex-new-instance "Landroid/net/http/SslCertificate$DName;")))
-        (dex-invoke-direct %new-2 "Landroid/net/http/SslCertificate$DName;" "<init>"
-          "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V"
-          this
-          issued-by)
-        %new-2))
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "notBefore" "Ljava/util/Date;" 0)
-    (dex-iput-object this "Landroid/net/http/SslCertificate;" "notAfter" "Ljava/util/Date;" 0)))
-(defjava "Landroid/net/http/SslCertificate;" "getValidNotBeforeDate" "()Ljava/util/Date;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate;" "notBefore" "Ljava/util/Date;"))))
-(defjava "Landroid/net/http/SslCertificate;" "getValidNotAfterDate" "()Ljava/util/Date;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate;" "notAfter" "Ljava/util/Date;"))))
-(defjava "Landroid/net/http/SslCertificate;" "getIssuedTo" "()Landroid/net/http/SslCertificate$DName;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate;" "issuedTo"
-        "Landroid/net/http/SslCertificate$DName;"))))
-(defjava "Landroid/net/http/SslCertificate;" "getIssuedBy" "()Landroid/net/http/SslCertificate$DName;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate;" "issuedBy"
-        "Landroid/net/http/SslCertificate$DName;"))))
-(defjava "Landroid/net/http/SslCertificate;" "getX509Certificate" "()Ljava/security/cert/X509Certificate;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate;" "certificate"
-        "Ljava/security/cert/X509Certificate;"))))
-(defjava "Landroid/net/http/SslCertificate;" "toString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "Issued to: "))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-invoke-virtual
-            (dex-iget-object this "Landroid/net/http/SslCertificate;" "issuedTo"
-              "Landroid/net/http/SslCertificate$DName;")
-            "Landroid/net/http/SslCertificate$DName;"
-            "getDName"
-            "()Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string (dex-utf16 59 10 73 115 115 117 101 100 32 98 121 58 32)))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-invoke-virtual
-            (dex-iget-object this "Landroid/net/http/SslCertificate;" "issuedBy"
-              "Landroid/net/http/SslCertificate$DName;")
-            "Landroid/net/http/SslCertificate$DName;"
-            "getDName"
-            "()Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string (dex-utf16 59 10)))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))))
-(defjava-class "Landroid/net/http/SslCertificate$DName;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/http/SslCertificate.java"
-  :outer "Landroid/net/http/SslCertificate;")
-(defjava-field "Landroid/net/http/SslCertificate$DName;" "this$0" "Landroid/net/http/SslCertificate;" :type
-  :jobject :access
-  (:final :synthetic))
-(defjava-field "Landroid/net/http/SslCertificate$DName;" "dn" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate$DName;" "cn" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate$DName;" "o" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava-field "Landroid/net/http/SslCertificate$DName;" "u" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava "Landroid/net/http/SslCertificate$DName;" "<init>"
-  "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V"
-  :ret :void
-  :args ((%outer :jobject) (d-name :jstring))
-  :access (:public :constructor)
-  (block method
-    (dex-iput-object this "Landroid/net/http/SslCertificate$DName;" "this$0"
-      "Landroid/net/http/SslCertificate;"
-      %outer)
+    (java-set-field "certificate" "Ljava/security/cert/X509Certificate;" 0)
+    (java-set-field "issuedTo" "Landroid/net/http/SslCertificate$DName;"
+      (java-new "Landroid/net/http/SslCertificate$DName;"
+        "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V" this issued-to))
+    (java-set-field "issuedBy" "Landroid/net/http/SslCertificate$DName;"
+      (java-new "Landroid/net/http/SslCertificate$DName;"
+        "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V" this issued-by))
+    (java-set-field "notBefore" "Ljava/util/Date;" 0)
+    (java-set-field "notAfter" "Ljava/util/Date;" 0))
+  (:method "getValidNotBeforeDate" "()Ljava/util/Date;" () (:public)
+    (java-return (java-field "notBefore" "Ljava/util/Date;")))
+  (:method "getValidNotAfterDate" "()Ljava/util/Date;" () (:public)
+    (java-return (java-field "notAfter" "Ljava/util/Date;")))
+  (:method "getIssuedTo" "()Landroid/net/http/SslCertificate$DName;" () (:public)
+    (java-return (java-field "issuedTo" "Landroid/net/http/SslCertificate$DName;")))
+  (:method "getIssuedBy" "()Landroid/net/http/SslCertificate$DName;" () (:public)
+    (java-return (java-field "issuedBy" "Landroid/net/http/SslCertificate$DName;")))
+  (:method "getX509Certificate" "()Ljava/security/cert/X509Certificate;" () (:public)
+    (java-return (java-field "certificate" "Ljava/security/cert/X509Certificate;")))
+  (:method "toString" "()Ljava/lang/String;" () (:public)
+    (java-return (java-string "Issued to: "
+                   ("Ljava/lang/String;" (dex-invoke-virtual
+                                           (java-field "issuedTo" "Landroid/net/http/SslCertificate$DName;")
+                                           "Landroid/net/http/SslCertificate$DName;" "getDName"
+                                           "()Ljava/lang/String;"))
+                   ("Ljava/lang/String;" (dex-const-string (dex-utf16 59 10 73 115 115 117 101 100 32 98 121
+                                                             58 32)))
+                   ("Ljava/lang/String;" (dex-invoke-virtual
+                                           (java-field "issuedBy" "Landroid/net/http/SslCertificate$DName;")
+                                           "Landroid/net/http/SslCertificate$DName;" "getDName"
+                                           "()Ljava/lang/String;"))
+                   ("Ljava/lang/String;" (dex-const-string (dex-utf16 59 10)))))))
+(java-class "Landroid/net/http/SslCertificate$DName;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/http/SslCertificate.java"
+    :outer "Landroid/net/http/SslCertificate;")
+  (:field "this$0" "Landroid/net/http/SslCertificate;" (:final :synthetic))
+  (:field "dn" "Ljava/lang/String;" (:private :final))
+  (:field "cn" "Ljava/lang/String;" (:private :final))
+  (:field "o" "Ljava/lang/String;" (:private :final))
+  (:field "u" "Ljava/lang/String;" (:private :final))
+  (:method "<init>" "(Landroid/net/http/SslCertificate;Ljava/lang/String;)V" (%outer d-name)
+      (:public :constructor)
+    (java-set-field "this$0" "Landroid/net/http/SslCertificate;" %outer)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/http/SslCertificate$DName;" "dn" "Ljava/lang/String;"
-      (if (dex-if-nez d-name) d-name (dex-const-string "")))
-    (let
-      ((c (dex-const-string "")))
-      (let
-        ((org (dex-const-string "")))
-        (let
-          ((unit (dex-const-string "")))
-          (let
-            ((%array-9 (dex-invoke-virtual (dex-iget-object this "Landroid/net/http/SslCertificate$DName;" "dn" "Ljava/lang/String;") "Ljava/lang/String;" "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string ",")))
-              (%i-10 0)
-              (part 0))
-            (block break-1
-              (loop
-                (unless (dex-if-lt %i-10 (dex-array-length %array-9)) (return-from break-1))
-                (setq part (dex-aget-object %array-9 %i-10))
-                (block continue-2
-                  (let
-                    ((kv (dex-invoke-virtual (dex-invoke-virtual part "Ljava/lang/String;" "trim" "()Ljava/lang/String;") "Ljava/lang/String;" "split" "(Ljava/lang/String;I)[Ljava/lang/String;" (dex-const-string "=") 2)))
-                    (when (dex-if-ne (dex-array-length kv) 2) (return-from continue-2))
-                    (block break-3
-                      (let
-                        ((%switch-4 (dex-invoke-virtual (dex-invoke-virtual (dex-aget-object kv 0) "Ljava/lang/String;" "trim" "()Ljava/lang/String;") "Ljava/lang/String;" "toUpperCase" "()Ljava/lang/String;")))
-                        (tagbody
-                          (dex-string-switch %switch-4
-                            (("CN") case-5)
-                            (("O") case-6)
-                            (("OU") case-7)
-                            (:default case-8))
-                          case-5
-                          (setq c
-                            (dex-invoke-virtual
-                              (dex-aget-object kv 1)
-                              "Ljava/lang/String;"
-                              "trim"
+    (java-set-field "dn" "Ljava/lang/String;" (if (dex-if-nez d-name) d-name (dex-const-string "")))
+    (let ((c (dex-const-string "")))
+      (let ((org (dex-const-string "")))
+        (let ((unit (dex-const-string "")))
+          (java-for-each (part "[Ljava/lang/String;"
+                           (dex-invoke-virtual (java-field "dn" "Ljava/lang/String;") "Ljava/lang/String;"
+                             "split" "(Ljava/lang/String;)[Ljava/lang/String;" (dex-const-string ",")))
+            (let ((kv (dex-invoke-virtual
+                        (dex-invoke-virtual part "Ljava/lang/String;" "trim" "()Ljava/lang/String;")
+                        "Ljava/lang/String;" "split" "(Ljava/lang/String;I)[Ljava/lang/String;"
+                        (dex-const-string "=") 2)))
+              (when (dex-if-ne (dex-array-length kv) 2) (return-from continue))
+              (block break-3
+                (let ((%switch-4 (dex-invoke-virtual
+                                   (dex-invoke-virtual (dex-aget-object kv 0) "Ljava/lang/String;" "trim"
+                                     "()Ljava/lang/String;") "Ljava/lang/String;" "toUpperCase"
+                                   "()Ljava/lang/String;")))
+                  (tagbody
+                    (dex-string-switch %switch-4 (("CN") case-5) (("O") case-6) (("OU") case-7)
+                      (:default case-8))
+                    case-5
+                    (setq c (dex-invoke-virtual (dex-aget-object kv 1) "Ljava/lang/String;" "trim"
                               "()Ljava/lang/String;"))
-                          (return-from break-3)
-                          case-6
-                          (setq org
-                            (dex-invoke-virtual
-                              (dex-aget-object kv 1)
-                              "Ljava/lang/String;"
-                              "trim"
-                              "()Ljava/lang/String;"))
-                          (return-from break-3)
-                          case-7
-                          (setq unit
-                            (dex-invoke-virtual
-                              (dex-aget-object kv 1)
-                              "Ljava/lang/String;"
-                              "trim"
-                              "()Ljava/lang/String;"))
-                          (return-from break-3)
-                          case-8
-                          (return-from break-3))))))
-                (setq %i-10 (dex-add-int %i-10 1)))))
-          (dex-iput-object this "Landroid/net/http/SslCertificate$DName;" "cn" "Ljava/lang/String;" c)
-          (dex-iput-object this "Landroid/net/http/SslCertificate$DName;" "o" "Ljava/lang/String;" org)
-          (dex-iput-object this "Landroid/net/http/SslCertificate$DName;" "u" "Ljava/lang/String;" unit))))))
-(defjava "Landroid/net/http/SslCertificate$DName;" "getDName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate$DName;" "dn" "Ljava/lang/String;"))))
-(defjava "Landroid/net/http/SslCertificate$DName;" "getCName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate$DName;" "cn" "Ljava/lang/String;"))))
-(defjava "Landroid/net/http/SslCertificate$DName;" "getOName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate$DName;" "o" "Ljava/lang/String;"))))
-(defjava "Landroid/net/http/SslCertificate$DName;" "getUName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/http/SslCertificate$DName;" "u" "Ljava/lang/String;"))))
-(defjava-class "Landroid/net/http/SslError;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/http/SslError.java")
-(defjava-field "Landroid/net/http/SslError;" "SSL_NOTYETVALID" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/http/SslError;" "SSL_EXPIRED" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/http/SslError;" "SSL_IDMISMATCH" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/http/SslError;" "SSL_UNTRUSTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/net/http/SslError;" "SSL_DATE_INVALID" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Landroid/net/http/SslError;" "SSL_INVALID" "I" :type :jint :access
-  (:public :static :final)
-  :value 5)
-(defjava-field "Landroid/net/http/SslError;" "error" "I" :type :jint :access (:private :final))
-(defjava-field "Landroid/net/http/SslError;" "url" "Ljava/lang/String;" :type :jstring :access
-  (:private :final))
-(defjava "Landroid/net/http/SslError;" "<init>" "(ILjava/security/cert/X509Certificate;Ljava/lang/String;)V"
-  :ret :void
-  :args ((error :jint) (certificate :jobject) (url :jstring))
-  :access (:public :constructor)
-  (block method
+                    (return-from break-3)
+                    case-6
+                    (setq org (dex-invoke-virtual (dex-aget-object kv 1) "Ljava/lang/String;" "trim"
+                                "()Ljava/lang/String;"))
+                    (return-from break-3)
+                    case-7
+                    (setq unit (dex-invoke-virtual (dex-aget-object kv 1) "Ljava/lang/String;" "trim"
+                                 "()Ljava/lang/String;"))
+                    (return-from break-3)
+                    case-8
+                    (return-from break-3))))))
+          (java-set-field "cn" "Ljava/lang/String;" c)
+          (java-set-field "o" "Ljava/lang/String;" org)
+          (java-set-field "u" "Ljava/lang/String;" unit)))))
+  (:method "getDName" "()Ljava/lang/String;" () (:public)
+    (java-return (java-field "dn" "Ljava/lang/String;")))
+  (:method "getCName" "()Ljava/lang/String;" () (:public)
+    (java-return (java-field "cn" "Ljava/lang/String;")))
+  (:method "getOName" "()Ljava/lang/String;" () (:public) (java-return (java-field "o" "Ljava/lang/String;")))
+  (:method "getUName" "()Ljava/lang/String;" () (:public) (java-return (java-field "u" "Ljava/lang/String;"))))
+(java-class "Landroid/net/http/SslError;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/http/SslError.java")
+  (:field "SSL_NOTYETVALID" "I" (:public :static :final) 0)
+  (:field "SSL_EXPIRED" "I" (:public :static :final) 1)
+  (:field "SSL_IDMISMATCH" "I" (:public :static :final) 2)
+  (:field "SSL_UNTRUSTED" "I" (:public :static :final) 3)
+  (:field "SSL_DATE_INVALID" "I" (:public :static :final) 4)
+  (:field "SSL_INVALID" "I" (:public :static :final) 5)
+  (:field "error" "I" (:private :final))
+  (:field "url" "Ljava/lang/String;" (:private :final))
+  (:method "<init>" "(ILjava/security/cert/X509Certificate;Ljava/lang/String;)V" (error certificate url)
+      (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput this "Landroid/net/http/SslError;" "error" "I" error)
-    (dex-iput-object this "Landroid/net/http/SslError;" "url" "Ljava/lang/String;" url)))
-(defjava "Landroid/net/http/SslError;" "getPrimaryError" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-iget this "Landroid/net/http/SslError;" "error" "I"))))
-(defjava "Landroid/net/http/SslError;" "getUrl" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method (dex-iget-object this "Landroid/net/http/SslError;" "url" "Ljava/lang/String;"))))
-(defjava "Landroid/net/http/SslError;" "hasError" "(I)Z" :ret :jboolean :args
-  ((error :jint))
-  :access (:public)
-  (block method
-    (return-from method (b2i (dex-if-eq (dex-iget this "Landroid/net/http/SslError;" "error" "I") error)))))
-(defjava-class "Landroid/net/http/X509TrustManagerExtensions;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/http/X509TrustManagerExtensions.java")
-(defjava-field "Landroid/net/http/X509TrustManagerExtensions;" "tm" "Ljavax/net/ssl/X509TrustManager;" :type
-  :jobject :access
-  (:private :final))
-(defjava "Landroid/net/http/X509TrustManagerExtensions;" "<init>" "(Ljavax/net/ssl/X509TrustManager;)V" :ret
-  :void :args
-  ((tm :jobject))
-  :access (:public :constructor)
-  (block method
+    (java-set-field "error" "I" error)
+    (java-set-field "url" "Ljava/lang/String;" url))
+  (:method "getPrimaryError" "()I" () (:public) (java-return (java-field "error" "I")))
+  (:method "getUrl" "()Ljava/lang/String;" () (:public) (java-return (java-field "url" "Ljava/lang/String;")))
+  (:method "hasError" "(I)Z" (error) (:public) (java-return (b2i (dex-if-eq (java-field "error" "I") error)))))
+(java-class "Landroid/net/http/X509TrustManagerExtensions;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/http/X509TrustManagerExtensions.java")
+  (:field "tm" "Ljavax/net/ssl/X509TrustManager;" (:private :final))
+  (:method "<init>" "(Ljavax/net/ssl/X509TrustManager;)V" (tm) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (when
-      (dex-if-eqz tm)
-      (dex-throw
-        (let
-          ((%new-1 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-1 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "tm cannot be null"))
-          %new-1)))
-    (dex-iput-object this "Landroid/net/http/X509TrustManagerExtensions;" "tm"
-      "Ljavax/net/ssl/X509TrustManager;"
-      tm)))
-(defjava "Landroid/net/http/X509TrustManagerExtensions;" "checkServerTrusted"
-  "([Ljava/security/cert/X509Certificate;Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;"
-  :ret :jobject
-  :args ((chain :jarray) (auth-type :jstring) (host :jstring))
-  :access (:public)
-  (block method
-    (dex-invoke-interface
-      (dex-iget-object this "Landroid/net/http/X509TrustManagerExtensions;" "tm"
-        "Ljavax/net/ssl/X509TrustManager;")
-      "Ljavax/net/ssl/X509TrustManager;"
-      "checkServerTrusted"
-      "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V"
-      chain
-      auth-type)
-    (return-from method
-      (dex-invoke-static "Ljava/util/Arrays;" "asList" "([Ljava/lang/Object;)Ljava/util/List;" chain))))
-(defjava "Landroid/net/http/X509TrustManagerExtensions;" "isUserAddedCertificate"
-  "(Ljava/security/cert/X509Certificate;)Z"
-  :ret :jboolean
-  :args ((cert :jobject))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/http/X509TrustManagerExtensions;" "isSameTrustConfiguration"
-  "(Ljava/lang/String;Ljava/lang/String;)Z"
-  :ret :jboolean
-  :args ((hostname1 :jstring) (hostname2 :jstring))
-  :access (:public)
-  (block method (return-from method 1)))
-(defjava-class "Landroid/net/nsd/NsdManager;" :super "Ljava/lang/Object;" :access
-  (:public :final)
-  :source "android/net/nsd/NsdManager.java")
-(defjava-field "Landroid/net/nsd/NsdManager;" "PROTOCOL_DNS_SD" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/nsd/NsdManager;" "FAILURE_INTERNAL_ERROR" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/nsd/NsdManager;" "FAILURE_ALREADY_ACTIVE" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/net/nsd/NsdManager;" "FAILURE_MAX_LIMIT" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Landroid/net/nsd/NsdManager;" "FAILURE_OPERATION_NOT_RUNNING" "I" :type :jint :access
-  (:public :static :final)
-  :value 5)
-(defjava-field "Landroid/net/nsd/NsdManager;" "FAILURE_BAD_PARAMETERS" "I" :type :jint :access
-  (:public :static :final)
-  :value 6)
-(defjava-field "Landroid/net/nsd/NsdManager;" "ACTION_NSD_STATE_CHANGED" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "android.net.nsd.STATE_CHANGED"))
-(defjava-field "Landroid/net/nsd/NsdManager;" "EXTRA_NSD_STATE" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "nsd_state"))
-(defjava-field "Landroid/net/nsd/NsdManager;" "NSD_STATE_DISABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/nsd/NsdManager;" "NSD_STATE_ENABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/nsd/NsdManager;" "handler" "Landroid/os/Handler;" :type :jobject :access
-  (:private :final))
-(defjava "Landroid/net/nsd/NsdManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method
+    (when (dex-if-eqz tm)
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "tm cannot be null"))))
+    (java-set-field "tm" "Ljavax/net/ssl/X509TrustManager;" tm))
+  (:method "checkServerTrusted"
+      "([Ljava/security/cert/X509Certificate;Ljava/lang/String;Ljava/lang/String;)Ljava/util/List;"
+      (chain auth-type host) (:public)
+    (dex-invoke-interface (java-field "tm" "Ljavax/net/ssl/X509TrustManager;")
+      "Ljavax/net/ssl/X509TrustManager;" "checkServerTrusted"
+      "([Ljava/security/cert/X509Certificate;Ljava/lang/String;)V" chain auth-type)
+    (java-return (dex-invoke-static "Ljava/util/Arrays;" "asList" "([Ljava/lang/Object;)Ljava/util/List;"
+                   chain)))
+  (:method "isUserAddedCertificate" "(Ljava/security/cert/X509Certificate;)Z" (cert) (:public)
+    (java-return 0))
+  (:method "isSameTrustConfiguration" "(Ljava/lang/String;Ljava/lang/String;)Z" (hostname1 hostname2)
+      (:public)
+    (java-return 1)))
+(java-class "Landroid/net/nsd/NsdManager;"
+  (:super "Ljava/lang/Object;" :access (:public :final) :source "android/net/nsd/NsdManager.java")
+  (:field "PROTOCOL_DNS_SD" "I" (:public :static :final) 1)
+  (:field "FAILURE_INTERNAL_ERROR" "I" (:public :static :final) 0)
+  (:field "FAILURE_ALREADY_ACTIVE" "I" (:public :static :final) 3)
+  (:field "FAILURE_MAX_LIMIT" "I" (:public :static :final) 4)
+  (:field "FAILURE_OPERATION_NOT_RUNNING" "I" (:public :static :final) 5)
+  (:field "FAILURE_BAD_PARAMETERS" "I" (:public :static :final) 6)
+  (:field "ACTION_NSD_STATE_CHANGED" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.nsd.STATE_CHANGED"))
+  (:field "EXTRA_NSD_STATE" "Ljava/lang/String;" (:public :static :final) (dex-const-string "nsd_state"))
+  (:field "NSD_STATE_DISABLED" "I" (:public :static :final) 1)
+  (:field "NSD_STATE_ENABLED" "I" (:public :static :final) 2)
+  (:field "handler" "Landroid/os/Handler;" (:private :final))
+  (:method "<init>" "()V" () (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/nsd/NsdManager;" "handler" "Landroid/os/Handler;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/os/Handler;")))
-        (dex-invoke-direct %new-1 "Landroid/os/Handler;" "<init>" "(Landroid/os/Looper;)V"
-          (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))
-        %new-1))))
-(defjava "Landroid/net/nsd/NsdManager;" "registerService"
-  "(Landroid/net/nsd/NsdServiceInfo;ILandroid/net/nsd/NsdManager$RegistrationListener;)V"
-  :ret :void
-  :args ((service-info :jobject) (protocol-type :jint) (listener :jobject))
-  :access (:public)
-  (block method
-    (when
-      (or
-        (dex-if-eqz
-          (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceName"
-            "()Ljava/lang/String;"))
-        (dex-if-nez
-          (dex-invoke-virtual
-            (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceName"
-              "()Ljava/lang/String;")
-            "Ljava/lang/String;"
-            "isEmpty"
-            "()Z")))
-      (dex-throw
-        (let
-          ((%new-1 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-1 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Service name cannot be empty"))
-          %new-1)))
-    (when
-      (or
-        (dex-if-eqz
-          (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceType"
-            "()Ljava/lang/String;"))
-        (dex-if-nez
-          (dex-invoke-virtual
-            (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceType"
-              "()Ljava/lang/String;")
-            "Ljava/lang/String;"
-            "isEmpty"
-            "()Z")))
-      (dex-throw
-        (let
-          ((%new-2 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-2 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Service type cannot be empty"))
-          %new-2)))
-    (when
-      (dex-if-lez (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getPort" "()I"))
-      (dex-throw
-        (let
-          ((%new-3 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-3 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Invalid port number"))
-          %new-3)))
-    (when
-      (dex-if-ne protocol-type (dex-sget "Landroid/net/nsd/NsdManager;" "PROTOCOL_DNS_SD" "I"))
-      (dex-throw
-        (let
-          ((%new-4 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-4 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Unsupported protocol"))
-          %new-4)))
-    (when
-      (dex-if-eqz listener)
-      (dex-throw
-        (let
-          ((%new-5 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-5 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "listener cannot be null"))
-          %new-5)))
-    (dex-invoke-virtual
-      (dex-iget-object this "Landroid/net/nsd/NsdManager;" "handler" "Landroid/os/Handler;")
-      "Landroid/os/Handler;"
-      "post"
+    (java-set-field "handler" "Landroid/os/Handler;"
+      (java-new "Landroid/os/Handler;" "(Landroid/os/Looper;)V"
+        (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))))
+  (:method "registerService"
+      "(Landroid/net/nsd/NsdServiceInfo;ILandroid/net/nsd/NsdManager$RegistrationListener;)V"
+      (service-info protocol-type listener) (:public)
+    (when (or
+            (dex-if-eqz (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceName"
+                          "()Ljava/lang/String;"))
+            (dex-if-nez (dex-invoke-virtual
+                          (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceName"
+                            "()Ljava/lang/String;") "Ljava/lang/String;" "isEmpty" "()Z")))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Service name cannot be empty"))))
+    (when (or
+            (dex-if-eqz (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceType"
+                          "()Ljava/lang/String;"))
+            (dex-if-nez (dex-invoke-virtual
+                          (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getServiceType"
+                            "()Ljava/lang/String;") "Ljava/lang/String;" "isEmpty" "()Z")))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Service type cannot be empty"))))
+    (when (dex-if-lez (dex-invoke-virtual service-info "Landroid/net/nsd/NsdServiceInfo;" "getPort" "()I"))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Invalid port number"))))
+    (when (dex-if-ne protocol-type (dex-sget :self "PROTOCOL_DNS_SD" "I"))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Unsupported protocol"))))
+    (when (dex-if-eqz listener)
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "listener cannot be null"))))
+    (dex-invoke-virtual (java-field "handler" "Landroid/os/Handler;") "Landroid/os/Handler;" "post"
       "(Ljava/lang/Runnable;)Z"
       (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-        (:invoke-static "Landroid/net/nsd/NsdManager;" "lambda$registerService$0"
-          "(Landroid/net/nsd/NsdManager$RegistrationListener;Landroid/net/nsd/NsdServiceInfo;)V")
-        listener
-        service-info))))
-(defjava "Landroid/net/nsd/NsdManager;" "unregisterService"
-  "(Landroid/net/nsd/NsdManager$RegistrationListener;)V"
-  :ret :void
-  :args ((listener :jobject))
-  :access (:public)
-  (block method
-    (when
-      (dex-if-eqz listener)
-      (dex-throw
-        (let
-          ((%new-1 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-1 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "listener cannot be null"))
-          %new-1)))
-    (dex-throw
-      (let
-        ((%new-2 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-        (dex-invoke-direct %new-2 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-          (dex-const-string "listener not registered"))
-        %new-2))))
-(defjava "Landroid/net/nsd/NsdManager;" "lambda$registerService$0"
-  "(Landroid/net/nsd/NsdManager$RegistrationListener;Landroid/net/nsd/NsdServiceInfo;)V"
-  :ret :void
-  :args ((listener :jobject) (service-info :jobject))
-  :access (:private :static :synthetic)
-  (block method
+        (:invoke-static :self "lambda$registerService$0"
+          "(Landroid/net/nsd/NsdManager$RegistrationListener;Landroid/net/nsd/NsdServiceInfo;)V") listener
+        service-info)))
+  (:method "unregisterService" "(Landroid/net/nsd/NsdManager$RegistrationListener;)V" (listener) (:public)
+    (when (dex-if-eqz listener)
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "listener cannot be null"))))
+    (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                 (dex-const-string "listener not registered"))))
+  (:method "lambda$registerService$0"
+      "(Landroid/net/nsd/NsdManager$RegistrationListener;Landroid/net/nsd/NsdServiceInfo;)V"
+      (listener service-info) (:private :static :synthetic)
     (dex-invoke-interface listener "Landroid/net/nsd/NsdManager$RegistrationListener;" "onRegistrationFailed"
-      "(Landroid/net/nsd/NsdServiceInfo;I)V"
-      service-info
-      (dex-sget "Landroid/net/nsd/NsdManager;" "FAILURE_INTERNAL_ERROR" "I"))))
-(defjava-class "Landroid/net/nsd/NsdManager$RegistrationListener;" :super "Ljava/lang/Object;" :access
-  (:public :static :abstract :interface)
-  :source "android/net/nsd/NsdManager.java"
-  :outer "Landroid/net/nsd/NsdManager;")
-(defjava "Landroid/net/nsd/NsdManager$RegistrationListener;" "onRegistrationFailed"
-  "(Landroid/net/nsd/NsdServiceInfo;I)V"
-  :ret :void
-  :args ((service-info :jobject) (error-code :jint))
-  :access (:public :abstract))
-(defjava "Landroid/net/nsd/NsdManager$RegistrationListener;" "onUnregistrationFailed"
-  "(Landroid/net/nsd/NsdServiceInfo;I)V"
-  :ret :void
-  :args ((service-info :jobject) (error-code :jint))
-  :access (:public :abstract))
-(defjava "Landroid/net/nsd/NsdManager$RegistrationListener;" "onServiceRegistered"
-  "(Landroid/net/nsd/NsdServiceInfo;)V"
-  :ret :void
-  :args ((service-info :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/net/nsd/NsdManager$RegistrationListener;" "onServiceUnregistered"
-  "(Landroid/net/nsd/NsdServiceInfo;)V"
-  :ret :void
-  :args ((service-info :jobject))
-  :access (:public :abstract))
-(defjava-class "Landroid/net/nsd/NsdServiceInfo;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public :final)
-  :source "android/net/nsd/NsdServiceInfo.java")
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "serviceName" "Ljava/lang/String;" :type :jstring :access
-  (:private))
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "serviceType" "Ljava/lang/String;" :type :jstring :access
-  (:private))
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "host" "Ljava/net/InetAddress;" :type :jobject :access
-  (:private))
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "port" "I" :type :jint :access (:private))
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "attributes" "Ljava/util/HashMap;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/net/nsd/NsdServiceInfo;" "CREATOR" "Landroid/os/Parcelable$Creator;" :type :jobject
-  :access (:public :static :final))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method
+      "(Landroid/net/nsd/NsdServiceInfo;I)V" service-info (dex-sget :self "FAILURE_INTERNAL_ERROR" "I"))))
+(java-class "Landroid/net/nsd/NsdManager$RegistrationListener;"
+  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
+    :source "android/net/nsd/NsdManager.java" :outer "Landroid/net/nsd/NsdManager;")
+  (:method "onRegistrationFailed" "(Landroid/net/nsd/NsdServiceInfo;I)V" (service-info error-code)
+      (:public :abstract))
+  (:method "onUnregistrationFailed" "(Landroid/net/nsd/NsdServiceInfo;I)V" (service-info error-code)
+      (:public :abstract))
+  (:method "onServiceRegistered" "(Landroid/net/nsd/NsdServiceInfo;)V" (service-info) (:public :abstract))
+  (:method "onServiceUnregistered" "(Landroid/net/nsd/NsdServiceInfo;)V" (service-info) (:public :abstract)))
+(java-class "Landroid/net/nsd/NsdServiceInfo;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public :final)
+    :source "android/net/nsd/NsdServiceInfo.java")
+  (:field "serviceName" "Ljava/lang/String;" (:private))
+  (:field "serviceType" "Ljava/lang/String;" (:private))
+  (:field "host" "Ljava/net/InetAddress;" (:private))
+  (:field "port" "I" (:private))
+  (:field "attributes" "Ljava/util/HashMap;" (:private :final))
+  (:field "CREATOR" "Landroid/os/Parcelable$Creator;" (:public :static :final))
+  (:method "<init>" "()V" () (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/net/nsd/NsdServiceInfo;" "attributes" "Ljava/util/HashMap;"
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/HashMap;")))
-        (dex-invoke-direct %new-1 "Ljava/util/HashMap;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "getServiceName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceName" "Ljava/lang/String;"))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "setServiceName" "(Ljava/lang/String;)V" :ret :void :args
-  ((s :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceName" "Ljava/lang/String;" s)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "getServiceType" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceType" "Ljava/lang/String;"))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "setServiceType" "(Ljava/lang/String;)V" :ret :void :args
-  ((s :jstring))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceType" "Ljava/lang/String;" s)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "getHost" "()Ljava/net/InetAddress;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "host" "Ljava/net/InetAddress;"))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "setHost" "(Ljava/net/InetAddress;)V" :ret :void :args
-  ((s :jobject))
-  :access (:public)
-  (block method (dex-iput-object this "Landroid/net/nsd/NsdServiceInfo;" "host" "Ljava/net/InetAddress;" s)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "getPort" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-iget this "Landroid/net/nsd/NsdServiceInfo;" "port" "I"))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "setPort" "(I)V" :ret :void :args
-  ((p :jint))
-  :access (:public)
-  (block method (dex-iput this "Landroid/net/nsd/NsdServiceInfo;" "port" "I" p)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "setAttribute" "(Ljava/lang/String;Ljava/lang/String;)V" :ret :void
-  :args ((key :jstring) (value :jstring))
-  :access (:public)
-  (block method
-    (when
-      (or
-        (or (dex-if-eqz key) (dex-if-nez (dex-invoke-virtual key "Ljava/lang/String;" "isEmpty" "()Z")))
-        (dex-if-nez
-          (dex-invoke-virtual key "Ljava/lang/String;" "contains" "(Ljava/lang/CharSequence;)Z"
-            (dex-const-string "="))))
-      (dex-throw
-        (let
-          ((%new-2 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-2 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (let
-              ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "Invalid attribute key "))
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                key)
-              (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))
-          %new-2)))
-    (dex-check-cast "[B"
-      (dex-invoke-virtual
-        (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "attributes" "Ljava/util/HashMap;")
-        "Ljava/util/HashMap;"
-        "put"
-        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
-        key
-        (if
-          (dex-if-nez value)
-          (dex-invoke-virtual value "Ljava/lang/String;" "getBytes" "(Ljava/nio/charset/Charset;)[B"
-            (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8" "Ljava/nio/charset/Charset;"))
-          0)))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "removeAttribute" "(Ljava/lang/String;)V" :ret :void :args
-  ((key :jstring))
-  :access (:public)
-  (block method
-    (dex-check-cast "[B"
-      (dex-invoke-virtual
-        (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "attributes" "Ljava/util/HashMap;")
-        "Ljava/util/HashMap;"
-        "remove"
-        "(Ljava/lang/Object;)Ljava/lang/Object;"
-        key))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "getAttributes" "()Ljava/util/Map;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Ljava/util/Collections;" "unmodifiableMap" "(Ljava/util/Map;)Ljava/util/Map;"
-        (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "attributes" "Ljava/util/HashMap;")))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "toString" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string "name: "))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceName" "Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string ", type: "))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "serviceType" "Ljava/lang/String;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string ", host: "))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
-          (dex-iget-object this "Landroid/net/nsd/NsdServiceInfo;" "host" "Ljava/net/InetAddress;"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-const-string ", port: "))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append" "(I)Ljava/lang/StringBuilder;"
-          (dex-iget this "Landroid/net/nsd/NsdServiceInfo;" "port" "I"))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;")))))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this)))
-(defjava "Landroid/net/nsd/NsdServiceInfo;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/nsd/NsdServiceInfo;" "CREATOR" "Landroid/os/Parcelable$Creator;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/nsd/NsdServiceInfo$1;")))
-        (dex-invoke-direct %new-1 "Landroid/net/nsd/NsdServiceInfo$1;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/net/nsd/NsdServiceInfo$1;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable$Creator;")
-  :source "android/net/nsd/NsdServiceInfo.java")
-(defjava "Landroid/net/nsd/NsdServiceInfo$1;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/nsd/NsdServiceInfo$1;" "createFromParcel"
-  "(Landroid/os/Parcel;)Landroid/net/nsd/NsdServiceInfo;"
-  :ret :jobject
-  :args ((in :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-check-cast "Landroid/net/nsd/NsdServiceInfo;"
-        (dex-invoke-virtual in "Landroid/os/Parcel;" "readValue" "(Ljava/lang/ClassLoader;)Ljava/lang/Object;"
-          0)))))
-(defjava "Landroid/net/nsd/NsdServiceInfo$1;" "newArray" "(I)[Landroid/net/nsd/NsdServiceInfo;" :ret :jarray
-  :args ((size :jint))
-  :access (:public)
-  (block method (return-from method (dex-new-array "[Landroid/net/nsd/NsdServiceInfo;" size))))
-(defjava-class "Landroid/net/ssl/SSLSockets;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/ssl/SSLSockets.java")
-(defjava "Landroid/net/ssl/SSLSockets;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:private :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/ssl/SSLSockets;" "isSupportedSocket" "(Ljavax/net/ssl/SSLSocket;)Z" :ret :jboolean :args
-  ((socket :jobject))
-  :access (:public :static)
-  (block method (return-from method (b2i (dex-if-nez socket)))))
-(defjava "Landroid/net/ssl/SSLSockets;" "setUseSessionTickets" "(Ljavax/net/ssl/SSLSocket;Z)V" :ret :void :args
-  ((socket :jobject) (use-session-tickets :jboolean))
-  :access (:public :static)
-  (block method
-    (when
-      (not
-        (dex-if-nez
-          (dex-invoke-static "Landroid/net/ssl/SSLSockets;" "isSupportedSocket" "(Ljavax/net/ssl/SSLSocket;)Z"
-            socket)))
-      (dex-throw
-        (let
-          ((%new-1 (dex-new-instance "Ljava/lang/IllegalArgumentException;")))
-          (dex-invoke-direct %new-1 "Ljava/lang/IllegalArgumentException;" "<init>" "(Ljava/lang/String;)V"
-            (dex-const-string "Socket is not a supported socket."))
-          %new-1)))))
-(defjava-class "Landroid/net/wifi/WifiInfo;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/net/TransportInfo;" "Landroid/os/Parcelable;")
-  :access (:public)
-  :source "android/net/wifi/WifiInfo.java")
-(defjava-field "Landroid/net/wifi/WifiInfo;" "LINK_SPEED_UNITS" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "Mbps"))
-(defjava-field "Landroid/net/wifi/WifiInfo;" "FREQUENCY_UNITS" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "MHz"))
-(defjava-field "Landroid/net/wifi/WifiInfo;" "LINK_SPEED_UNKNOWN" "I" :type :jint :access
-  (:public :static :final)
-  :value -1)
-(defjava-field "Landroid/net/wifi/WifiInfo;" "INVALID_RSSI" "I" :type :jint :access
-  (:static :final)
-  :value -127)
-(defjava-field "Landroid/net/wifi/WifiInfo;" "CREATOR" "Landroid/os/Parcelable$Creator;" :type :jobject :access
-  (:public :static :final))
-(defjava "Landroid/net/wifi/WifiInfo;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/wifi/WifiInfo;" "getSSID" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string "<unknown ssid>"))))
-(defjava "Landroid/net/wifi/WifiInfo;" "getBSSID" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiInfo;" "getRssi" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/net/wifi/WifiInfo;" "INVALID_RSSI" "I"))))
-(defjava "Landroid/net/wifi/WifiInfo;" "getLinkSpeed" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/net/wifi/WifiInfo;" "LINK_SPEED_UNKNOWN" "I"))))
-(defjava "Landroid/net/wifi/WifiInfo;" "getFrequency" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method -1)))
-(defjava "Landroid/net/wifi/WifiInfo;" "getMacAddress" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-const-string "02:00:00:00:00:00"))))
-(defjava "Landroid/net/wifi/WifiInfo;" "getIpAddress" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiInfo;" "getNetworkId" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method -1)))
-(defjava "Landroid/net/wifi/WifiInfo;" "getHiddenSSID" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiInfo;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiInfo;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method))
-(defjava "Landroid/net/wifi/WifiInfo;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Landroid/net/wifi/WifiInfo;" "CREATOR" "Landroid/os/Parcelable$Creator;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/wifi/WifiInfo$1;")))
-        (dex-invoke-direct %new-1 "Landroid/net/wifi/WifiInfo$1;" "<init>" "()V")
-        %new-1))))
-(defjava-class "Landroid/net/wifi/WifiInfo$1;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable$Creator;")
-  :source "android/net/wifi/WifiInfo.java")
-(defjava "Landroid/net/wifi/WifiInfo$1;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/wifi/WifiInfo$1;" "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/wifi/WifiInfo;"
-  :ret :jobject
-  :args ((in :jobject))
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/wifi/WifiInfo;")))
-        (dex-invoke-direct %new-1 "Landroid/net/wifi/WifiInfo;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/net/wifi/WifiInfo$1;" "newArray" "(I)[Landroid/net/wifi/WifiInfo;" :ret :jarray :args
-  ((size :jint))
-  :access (:public)
-  (block method (return-from method (dex-new-array "[Landroid/net/wifi/WifiInfo;" size))))
-(defjava-class "Landroid/net/wifi/WifiManager;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/wifi/WifiManager.java")
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_DISABLING" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_DISABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_ENABLING" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_ENABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_UNKNOWN" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Landroid/net/wifi/WifiManager;" "WIFI_STATE_CHANGED_ACTION" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "android.net.wifi.WIFI_STATE_CHANGED"))
-(defjava-field "Landroid/net/wifi/WifiManager;" "NETWORK_STATE_CHANGED_ACTION" "Ljava/lang/String;" :type
-  :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "android.net.wifi.STATE_CHANGE"))
-(defjava-field "Landroid/net/wifi/WifiManager;" "RSSI_CHANGED_ACTION" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "android.net.wifi.RSSI_CHANGED"))
-(defjava-field "Landroid/net/wifi/WifiManager;" "SCAN_RESULTS_AVAILABLE_ACTION" "Ljava/lang/String;" :type
-  :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "android.net.wifi.SCAN_RESULTS"))
-(defjava-field "Landroid/net/wifi/WifiManager;" "EXTRA_WIFI_STATE" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "wifi_state"))
-(defjava "Landroid/net/wifi/WifiManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
-(defjava "Landroid/net/wifi/WifiManager;" "isWifiEnabled" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiManager;" "getWifiState" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-sget "Landroid/net/wifi/WifiManager;" "WIFI_STATE_DISABLED" "I"))))
-(defjava "Landroid/net/wifi/WifiManager;" "setWifiEnabled" "(Z)Z" :ret :jboolean :args
-  ((enabled :jboolean))
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiManager;" "getConnectionInfo" "()Landroid/net/wifi/WifiInfo;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/net/wifi/WifiInfo;")))
-        (dex-invoke-direct %new-1 "Landroid/net/wifi/WifiInfo;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/net/wifi/WifiManager;" "startScan" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiManager;" "is5GHzBandSupported" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/net/wifi/WifiManager;" "calculateSignalLevel" "(II)I" :ret :jint :args
-  ((rssi :jint) (num-levels :jint))
-  :access (:public :static)
-  (block method
-    (when (dex-if-le rssi -100) (return-from method 0))
-    (when (dex-if-ge rssi -55) (return-from method (dex-sub-int num-levels 1)))
-    (return-from method
-      (dex-float-to-int
-        (dex-div-float
-          (dex-mul-float
-            (dex-int-to-float (dex-add-int rssi 100))
-            (dex-int-to-float (dex-sub-int num-levels 1)))
-          (dex-int-to-float 45))))))
-(defjava-class "Landroid/net/wifi/p2p/WifiP2pManager;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/net/wifi/p2p/WifiP2pManager.java")
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "WIFI_P2P_STATE_CHANGED_ACTION" "Ljava/lang/String;"
-  :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "android.net.wifi.p2p.STATE_CHANGED"))
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "EXTRA_WIFI_STATE" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "wifi_p2p_state"))
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "WIFI_P2P_STATE_DISABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "WIFI_P2P_STATE_ENABLED" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "ERROR" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "P2P_UNSUPPORTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/net/wifi/p2p/WifiP2pManager;" "BUSY" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava "Landroid/net/wifi/p2p/WifiP2pManager;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:public :constructor)
-  (block method (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))
+    (java-set-field "attributes" "Ljava/util/HashMap;" (java-new "Ljava/util/HashMap;" "()V")))
+  (:method "getServiceName" "()Ljava/lang/String;" () (:public)
+    (java-return (java-field "serviceName" "Ljava/lang/String;")))
+  (:method "setServiceName" "(Ljava/lang/String;)V" (s) (:public)
+    (java-set-field "serviceName" "Ljava/lang/String;" s))
+  (:method "getServiceType" "()Ljava/lang/String;" () (:public)
+    (java-return (java-field "serviceType" "Ljava/lang/String;")))
+  (:method "setServiceType" "(Ljava/lang/String;)V" (s) (:public)
+    (java-set-field "serviceType" "Ljava/lang/String;" s))
+  (:method "getHost" "()Ljava/net/InetAddress;" () (:public)
+    (java-return (java-field "host" "Ljava/net/InetAddress;")))
+  (:method "setHost" "(Ljava/net/InetAddress;)V" (s) (:public)
+    (java-set-field "host" "Ljava/net/InetAddress;" s))
+  (:method "getPort" "()I" () (:public) (java-return (java-field "port" "I")))
+  (:method "setPort" "(I)V" (p) (:public) (java-set-field "port" "I" p))
+  (:method "setAttribute" "(Ljava/lang/String;Ljava/lang/String;)V" (key value) (:public)
+    (when (or
+            (or (dex-if-eqz key) (dex-if-nez (dex-invoke-virtual key "Ljava/lang/String;" "isEmpty" "()Z")))
+            (dex-if-nez (dex-invoke-virtual key "Ljava/lang/String;" "contains" "(Ljava/lang/CharSequence;)Z"
+                          (dex-const-string "="))))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (java-string "Invalid attribute key " ("Ljava/lang/String;" key)))))
+    (dex-check-cast "[B" (dex-invoke-virtual (java-field "attributes" "Ljava/util/HashMap;")
+                           "Ljava/util/HashMap;" "put"
+                           "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" key
+                           (if (dex-if-nez value)
+                             (dex-invoke-virtual value "Ljava/lang/String;" "getBytes"
+                               "(Ljava/nio/charset/Charset;)[B"
+                               (dex-sget-object "Ljava/nio/charset/StandardCharsets;" "UTF_8"
+                                 "Ljava/nio/charset/Charset;"))
+                             0))))
+  (:method "removeAttribute" "(Ljava/lang/String;)V" (key) (:public)
+    (dex-check-cast "[B" (dex-invoke-virtual (java-field "attributes" "Ljava/util/HashMap;")
+                           "Ljava/util/HashMap;" "remove" "(Ljava/lang/Object;)Ljava/lang/Object;" key)))
+  (:method "getAttributes" "()Ljava/util/Map;" () (:public)
+    (java-return (dex-invoke-static "Ljava/util/Collections;" "unmodifiableMap"
+                   "(Ljava/util/Map;)Ljava/util/Map;" (java-field "attributes" "Ljava/util/HashMap;"))))
+  (:method "toString" "()Ljava/lang/String;" () (:public)
+    (java-return (java-string "name: " ("Ljava/lang/String;" (java-field "serviceName" "Ljava/lang/String;"))
+                   ", type: " ("Ljava/lang/String;" (java-field "serviceType" "Ljava/lang/String;"))
+                   ", host: " ("Ljava/lang/Object;" (java-field "host" "Ljava/net/InetAddress;")) ", port: "
+                   ("I" (java-field "port" "I")))))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)
+    (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "CREATOR" "Landroid/os/Parcelable$Creator;"
+      (java-new "Landroid/net/nsd/NsdServiceInfo$1;" "()V"))))
+(java-class "Landroid/net/nsd/NsdServiceInfo$1;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable$Creator;")
+    :source "android/net/nsd/NsdServiceInfo.java")
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/nsd/NsdServiceInfo;" (in) (:public)
+    (java-return (dex-check-cast "Landroid/net/nsd/NsdServiceInfo;"
+                   (dex-invoke-virtual in "Landroid/os/Parcel;" "readValue"
+                     "(Ljava/lang/ClassLoader;)Ljava/lang/Object;" 0))))
+  (:method "newArray" "(I)[Landroid/net/nsd/NsdServiceInfo;" (size) (:public)
+    (java-return (dex-new-array "[Landroid/net/nsd/NsdServiceInfo;" size))))
+(java-class "Landroid/net/ssl/SSLSockets;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/ssl/SSLSockets.java")
+  (:method "<init>" "()V" () (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "isSupportedSocket" "(Ljavax/net/ssl/SSLSocket;)Z" (socket) (:public :static)
+    (java-return (b2i (dex-if-nez socket))))
+  (:method "setUseSessionTickets" "(Ljavax/net/ssl/SSLSocket;Z)V" (socket use-session-tickets)
+      (:public :static)
+    (when (not (dex-if-nez (dex-invoke-static :self "isSupportedSocket" "(Ljavax/net/ssl/SSLSocket;)Z" socket)))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+                   (dex-const-string "Socket is not a supported socket."))))))
+(java-class "Landroid/net/wifi/WifiInfo;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/net/TransportInfo;" "Landroid/os/Parcelable;")
+    :access (:public) :source "android/net/wifi/WifiInfo.java")
+  (:field "LINK_SPEED_UNITS" "Ljava/lang/String;" (:public :static :final) (dex-const-string "Mbps"))
+  (:field "FREQUENCY_UNITS" "Ljava/lang/String;" (:public :static :final) (dex-const-string "MHz"))
+  (:field "LINK_SPEED_UNKNOWN" "I" (:public :static :final) -1)
+  (:field "INVALID_RSSI" "I" (:static :final) -127)
+  (:field "CREATOR" "Landroid/os/Parcelable$Creator;" (:public :static :final))
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "getSSID" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "<unknown ssid>")))
+  (:method "getBSSID" "()Ljava/lang/String;" () (:public) (java-return 0))
+  (:method "getRssi" "()I" () (:public) (java-return (dex-sget :self "INVALID_RSSI" "I")))
+  (:method "getLinkSpeed" "()I" () (:public) (java-return (dex-sget :self "LINK_SPEED_UNKNOWN" "I")))
+  (:method "getFrequency" "()I" () (:public) (java-return -1))
+  (:method "getMacAddress" "()Ljava/lang/String;" () (:public)
+    (java-return (dex-const-string "02:00:00:00:00:00")))
+  (:method "getIpAddress" "()I" () (:public) (java-return 0))
+  (:method "getNetworkId" "()I" () (:public) (java-return -1))
+  (:method "getHiddenSSID" "()Z" () (:public) (java-return 0))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "CREATOR" "Landroid/os/Parcelable$Creator;"
+      (java-new "Landroid/net/wifi/WifiInfo$1;" "()V"))))
+(java-class "Landroid/net/wifi/WifiInfo$1;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable$Creator;")
+    :source "android/net/wifi/WifiInfo.java")
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "createFromParcel" "(Landroid/os/Parcel;)Landroid/net/wifi/WifiInfo;" (in) (:public)
+    (java-return (java-new "Landroid/net/wifi/WifiInfo;" "()V")))
+  (:method "newArray" "(I)[Landroid/net/wifi/WifiInfo;" (size) (:public)
+    (java-return (dex-new-array "[Landroid/net/wifi/WifiInfo;" size))))
+(java-class "Landroid/net/wifi/WifiManager;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/wifi/WifiManager.java")
+  (:field "WIFI_STATE_DISABLING" "I" (:public :static :final) 0)
+  (:field "WIFI_STATE_DISABLED" "I" (:public :static :final) 1)
+  (:field "WIFI_STATE_ENABLING" "I" (:public :static :final) 2)
+  (:field "WIFI_STATE_ENABLED" "I" (:public :static :final) 3)
+  (:field "WIFI_STATE_UNKNOWN" "I" (:public :static :final) 4)
+  (:field "WIFI_STATE_CHANGED_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.wifi.WIFI_STATE_CHANGED"))
+  (:field "NETWORK_STATE_CHANGED_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.wifi.STATE_CHANGE"))
+  (:field "RSSI_CHANGED_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.wifi.RSSI_CHANGED"))
+  (:field "SCAN_RESULTS_AVAILABLE_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.wifi.SCAN_RESULTS"))
+  (:field "EXTRA_WIFI_STATE" "Ljava/lang/String;" (:public :static :final) (dex-const-string "wifi_state"))
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "isWifiEnabled" "()Z" () (:public) (java-return 0))
+  (:method "getWifiState" "()I" () (:public) (java-return (dex-sget :self "WIFI_STATE_DISABLED" "I")))
+  (:method "setWifiEnabled" "(Z)Z" (enabled) (:public) (java-return 0))
+  (:method "getConnectionInfo" "()Landroid/net/wifi/WifiInfo;" () (:public)
+    (java-return (java-new "Landroid/net/wifi/WifiInfo;" "()V")))
+  (:method "startScan" "()Z" () (:public) (java-return 0))
+  (:method "is5GHzBandSupported" "()Z" () (:public) (java-return 0))
+  (:method "calculateSignalLevel" "(II)I" (rssi num-levels) (:public :static)
+    (when (dex-if-le rssi -100) (java-return 0))
+    (when (dex-if-ge rssi -55) (java-return (dex-sub-int num-levels 1)))
+    (java-return (dex-float-to-int (dex-div-float
+                                     (dex-mul-float (dex-int-to-float (dex-add-int rssi 100))
+                                       (dex-int-to-float (dex-sub-int num-levels 1))) (dex-int-to-float 45))))))
+(java-class "Landroid/net/wifi/p2p/WifiP2pManager;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/net/wifi/p2p/WifiP2pManager.java")
+  (:field "WIFI_P2P_STATE_CHANGED_ACTION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "android.net.wifi.p2p.STATE_CHANGED"))
+  (:field "EXTRA_WIFI_STATE" "Ljava/lang/String;" (:public :static :final) (dex-const-string "wifi_p2p_state"))
+  (:field "WIFI_P2P_STATE_DISABLED" "I" (:public :static :final) 1)
+  (:field "WIFI_P2P_STATE_ENABLED" "I" (:public :static :final) 2)
+  (:field "ERROR" "I" (:public :static :final) 0)
+  (:field "P2P_UNSUPPORTED" "I" (:public :static :final) 1)
+  (:field "BUSY" "I" (:public :static :final) 2)
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")))

@@ -2,297 +2,122 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial
-;;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(defjava-class "Landroid/speech/RecognitionListener;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "android/speech/RecognitionListener.java")
-(defjava "Landroid/speech/RecognitionListener;" "onReadyForSpeech" "(Landroid/os/Bundle;)V" :ret :void :args
-  ((params :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onBeginningOfSpeech" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onRmsChanged" "(F)V" :ret :void :args
-  ((rmsd-b :jfloat))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onBufferReceived" "([B)V" :ret :void :args
-  ((buffer :jarray))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onEndOfSpeech" "()V" :ret :void :args
-  ()
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onError" "(I)V" :ret :void :args
-  ((error :jint))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onResults" "(Landroid/os/Bundle;)V" :ret :void :args
-  ((results :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onPartialResults" "(Landroid/os/Bundle;)V" :ret :void :args
-  ((partial-results :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onEvent" "(ILandroid/os/Bundle;)V" :ret :void :args
-  ((event-type :jint) (params :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionListener;" "onSegmentResults" "(Landroid/os/Bundle;)V" :ret :void :args
-  ((segment-results :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/speech/RecognitionListener;" "onEndOfSegmentedSession" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method))
-(defjava "Landroid/speech/RecognitionListener;" "onLanguageDetection" "(Landroid/os/Bundle;)V" :ret :void :args
-  ((results :jobject))
-  :access (:public)
-  (block method))
-(defjava-class "Landroid/speech/RecognitionSupport;" :super "Ljava/lang/Object;" :interfaces
-  ("Landroid/os/Parcelable;")
-  :access (:public :final)
-  :source "android/speech/RecognitionSupport.java")
-(defjava-field "Landroid/speech/RecognitionSupport;" "installed" "Ljava/util/List;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/speech/RecognitionSupport;" "pending" "Ljava/util/List;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/speech/RecognitionSupport;" "supported" "Ljava/util/List;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/speech/RecognitionSupport;" "online" "Ljava/util/List;" :type :jobject :access
-  (:private :final))
-(defjava "Landroid/speech/RecognitionSupport;" "<init>"
-  "(Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V"
-  :ret :void
-  :args ((installed :jobject) (pending :jobject) (supported :jobject) (online :jobject))
-  :access (:constructor)
-  (block method
+(java-class "Landroid/speech/RecognitionListener;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "android/speech/RecognitionListener.java")
+  (:method "onReadyForSpeech" "(Landroid/os/Bundle;)V" (params) (:public :abstract))
+  (:method "onBeginningOfSpeech" "()V" () (:public :abstract))
+  (:method "onRmsChanged" "(F)V" (rmsd-b) (:public :abstract))
+  (:method "onBufferReceived" "([B)V" (buffer) (:public :abstract))
+  (:method "onEndOfSpeech" "()V" () (:public :abstract))
+  (:method "onError" "(I)V" (error) (:public :abstract))
+  (:method "onResults" "(Landroid/os/Bundle;)V" (results) (:public :abstract))
+  (:method "onPartialResults" "(Landroid/os/Bundle;)V" (partial-results) (:public :abstract))
+  (:method "onEvent" "(ILandroid/os/Bundle;)V" (event-type params) (:public :abstract))
+  (:method "onSegmentResults" "(Landroid/os/Bundle;)V" (segment-results) (:public))
+  (:method "onEndOfSegmentedSession" "()V" () (:public))
+  (:method "onLanguageDetection" "(Landroid/os/Bundle;)V" (results) (:public)))
+(java-class "Landroid/speech/RecognitionSupport;"
+  (:super "Ljava/lang/Object;" :interfaces ("Landroid/os/Parcelable;") :access (:public :final)
+    :source "android/speech/RecognitionSupport.java")
+  (:field "installed" "Ljava/util/List;" (:private :final))
+  (:field "pending" "Ljava/util/List;" (:private :final))
+  (:field "supported" "Ljava/util/List;" (:private :final))
+  (:field "online" "Ljava/util/List;" (:private :final))
+  (:method "<init>" "(Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V"
+      (installed pending supported online) (:constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/speech/RecognitionSupport;" "installed" "Ljava/util/List;" installed)
-    (dex-iput-object this "Landroid/speech/RecognitionSupport;" "pending" "Ljava/util/List;" pending)
-    (dex-iput-object this "Landroid/speech/RecognitionSupport;" "supported" "Ljava/util/List;" supported)
-    (dex-iput-object this "Landroid/speech/RecognitionSupport;" "online" "Ljava/util/List;" online)))
-(defjava "Landroid/speech/RecognitionSupport;" "getInstalledOnDeviceLanguages" "()Ljava/util/List;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/speech/RecognitionSupport;" "installed" "Ljava/util/List;"))))
-(defjava "Landroid/speech/RecognitionSupport;" "getPendingOnDeviceLanguages" "()Ljava/util/List;" :ret :jobject
-  :args ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/speech/RecognitionSupport;" "pending" "Ljava/util/List;"))))
-(defjava "Landroid/speech/RecognitionSupport;" "getSupportedOnDeviceLanguages" "()Ljava/util/List;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/speech/RecognitionSupport;" "supported" "Ljava/util/List;"))))
-(defjava "Landroid/speech/RecognitionSupport;" "getOnlineLanguages" "()Ljava/util/List;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Landroid/speech/RecognitionSupport;" "online" "Ljava/util/List;"))))
-(defjava "Landroid/speech/RecognitionSupport;" "describeContents" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method 0)))
-(defjava "Landroid/speech/RecognitionSupport;" "writeToParcel" "(Landroid/os/Parcel;I)V" :ret :void :args
-  ((dest :jobject) (flags :jint))
-  :access (:public)
-  (block method (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this)))
-(defjava-class "Landroid/speech/RecognitionSupportCallback;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "android/speech/RecognitionSupportCallback.java")
-(defjava "Landroid/speech/RecognitionSupportCallback;" "onSupportResult"
-  "(Landroid/speech/RecognitionSupport;)V"
-  :ret :void
-  :args ((recognition-support :jobject))
-  :access (:public :abstract))
-(defjava "Landroid/speech/RecognitionSupportCallback;" "onError" "(I)V" :ret :void :args
-  ((error :jint))
-  :access (:public :abstract))
-(defjava-class "Landroid/speech/SpeechRecognizer;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "android/speech/SpeechRecognizer.java")
-(defjava-field "Landroid/speech/SpeechRecognizer;" "RESULTS_RECOGNITION" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "results_recognition"))
-(defjava-field "Landroid/speech/SpeechRecognizer;" "CONFIDENCE_SCORES" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "confidence_scores"))
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_NETWORK_TIMEOUT" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_NETWORK" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_AUDIO" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_SERVER" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_CLIENT" "I" :type :jint :access
-  (:public :static :final)
-  :value 5)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_SPEECH_TIMEOUT" "I" :type :jint :access
-  (:public :static :final)
-  :value 6)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_NO_MATCH" "I" :type :jint :access
-  (:public :static :final)
-  :value 7)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_RECOGNIZER_BUSY" "I" :type :jint :access
-  (:public :static :final)
-  :value 8)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_INSUFFICIENT_PERMISSIONS" "I" :type :jint :access
-  (:public :static :final)
-  :value 9)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_TOO_MANY_REQUESTS" "I" :type :jint :access
-  (:public :static :final)
-  :value 10)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_SERVER_DISCONNECTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 11)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_LANGUAGE_NOT_SUPPORTED" "I" :type :jint :access
-  (:public :static :final)
-  :value 12)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_LANGUAGE_UNAVAILABLE" "I" :type :jint :access
-  (:public :static :final)
-  :value 13)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "ERROR_CANNOT_CHECK_SUPPORT" "I" :type :jint :access
-  (:public :static :final)
-  :value 14)
-(defjava-field "Landroid/speech/SpeechRecognizer;" "main" "Landroid/os/Handler;" :type :jobject :access
-  (:private :final))
-(defjava-field "Landroid/speech/SpeechRecognizer;" "listener" "Landroid/speech/RecognitionListener;" :type
-  :jobject :access
-  (:private))
-(defjava "Landroid/speech/SpeechRecognizer;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:private :constructor)
-  (block method
+    (java-set-field "installed" "Ljava/util/List;" installed)
+    (java-set-field "pending" "Ljava/util/List;" pending)
+    (java-set-field "supported" "Ljava/util/List;" supported)
+    (java-set-field "online" "Ljava/util/List;" online))
+  (:method "getInstalledOnDeviceLanguages" "()Ljava/util/List;" () (:public)
+    (java-return (java-field "installed" "Ljava/util/List;")))
+  (:method "getPendingOnDeviceLanguages" "()Ljava/util/List;" () (:public)
+    (java-return (java-field "pending" "Ljava/util/List;")))
+  (:method "getSupportedOnDeviceLanguages" "()Ljava/util/List;" () (:public)
+    (java-return (java-field "supported" "Ljava/util/List;")))
+  (:method "getOnlineLanguages" "()Ljava/util/List;" () (:public)
+    (java-return (java-field "online" "Ljava/util/List;")))
+  (:method "describeContents" "()I" () (:public) (java-return 0))
+  (:method "writeToParcel" "(Landroid/os/Parcel;I)V" (dest flags) (:public)
+    (dex-invoke-virtual dest "Landroid/os/Parcel;" "writeValue" "(Ljava/lang/Object;)V" this)))
+(java-class "Landroid/speech/RecognitionSupportCallback;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "android/speech/RecognitionSupportCallback.java")
+  (:method "onSupportResult" "(Landroid/speech/RecognitionSupport;)V" (recognition-support)
+      (:public :abstract))
+  (:method "onError" "(I)V" (error) (:public :abstract)))
+(java-class "Landroid/speech/SpeechRecognizer;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "android/speech/SpeechRecognizer.java")
+  (:field "RESULTS_RECOGNITION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "results_recognition"))
+  (:field "CONFIDENCE_SCORES" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "confidence_scores"))
+  (:field "ERROR_NETWORK_TIMEOUT" "I" (:public :static :final) 1)
+  (:field "ERROR_NETWORK" "I" (:public :static :final) 2)
+  (:field "ERROR_AUDIO" "I" (:public :static :final) 3)
+  (:field "ERROR_SERVER" "I" (:public :static :final) 4)
+  (:field "ERROR_CLIENT" "I" (:public :static :final) 5)
+  (:field "ERROR_SPEECH_TIMEOUT" "I" (:public :static :final) 6)
+  (:field "ERROR_NO_MATCH" "I" (:public :static :final) 7)
+  (:field "ERROR_RECOGNIZER_BUSY" "I" (:public :static :final) 8)
+  (:field "ERROR_INSUFFICIENT_PERMISSIONS" "I" (:public :static :final) 9)
+  (:field "ERROR_TOO_MANY_REQUESTS" "I" (:public :static :final) 10)
+  (:field "ERROR_SERVER_DISCONNECTED" "I" (:public :static :final) 11)
+  (:field "ERROR_LANGUAGE_NOT_SUPPORTED" "I" (:public :static :final) 12)
+  (:field "ERROR_LANGUAGE_UNAVAILABLE" "I" (:public :static :final) 13)
+  (:field "ERROR_CANNOT_CHECK_SUPPORT" "I" (:public :static :final) 14)
+  (:field "main" "Landroid/os/Handler;" (:private :final))
+  (:field "listener" "Landroid/speech/RecognitionListener;" (:private))
+  (:method "<init>" "()V" () (:private :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Landroid/speech/SpeechRecognizer;" "main" "Landroid/os/Handler;"
-      (let
-        ((%new-1 (dex-new-instance "Landroid/os/Handler;")))
-        (dex-invoke-direct %new-1 "Landroid/os/Handler;" "<init>" "(Landroid/os/Looper;)V"
-          (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))
-        %new-1))))
-(defjava "Landroid/speech/SpeechRecognizer;" "isRecognitionAvailable" "(Landroid/content/Context;)Z" :ret
-  :jboolean :args
-  ((context :jobject))
-  :access (:public :static)
-  (block method (return-from method 0)))
-(defjava "Landroid/speech/SpeechRecognizer;" "isOnDeviceRecognitionAvailable" "(Landroid/content/Context;)Z"
-  :ret :jboolean
-  :args ((context :jobject))
-  :access (:public :static)
-  (block method (return-from method 0)))
-(defjava "Landroid/speech/SpeechRecognizer;" "createSpeechRecognizer"
-  "(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;"
-  :ret :jobject
-  :args ((context :jobject))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/speech/SpeechRecognizer;")))
-        (dex-invoke-direct %new-1 "Landroid/speech/SpeechRecognizer;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/speech/SpeechRecognizer;" "createSpeechRecognizer"
-  "(Landroid/content/Context;Landroid/content/ComponentName;)Landroid/speech/SpeechRecognizer;"
-  :ret :jobject
-  :args ((context :jobject) (service-component :jobject))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/speech/SpeechRecognizer;")))
-        (dex-invoke-direct %new-1 "Landroid/speech/SpeechRecognizer;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/speech/SpeechRecognizer;" "createOnDeviceSpeechRecognizer"
-  "(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;"
-  :ret :jobject
-  :args ((context :jobject))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Landroid/speech/SpeechRecognizer;")))
-        (dex-invoke-direct %new-1 "Landroid/speech/SpeechRecognizer;" "<init>" "()V")
-        %new-1))))
-(defjava "Landroid/speech/SpeechRecognizer;" "setRecognitionListener" "(Landroid/speech/RecognitionListener;)V"
-  :ret :void
-  :args ((listener :jobject))
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/speech/SpeechRecognizer;" "listener" "Landroid/speech/RecognitionListener;"
-      listener)))
-(defjava "Landroid/speech/SpeechRecognizer;" "startListening" "(Landroid/content/Intent;)V" :ret :void :args
-  ((recognizer-intent :jobject))
-  :access (:public)
-  (block method
-    (let
-      ((l (dex-iget-object this "Landroid/speech/SpeechRecognizer;" "listener" "Landroid/speech/RecognitionListener;")))
-      (when
-        (dex-if-nez l)
-        (dex-invoke-virtual
-          (dex-iget-object this "Landroid/speech/SpeechRecognizer;" "main" "Landroid/os/Handler;")
-          "Landroid/os/Handler;"
-          "post"
+    (java-set-field "main" "Landroid/os/Handler;"
+      (java-new "Landroid/os/Handler;" "(Landroid/os/Looper;)V"
+        (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))))
+  (:method "isRecognitionAvailable" "(Landroid/content/Context;)Z" (context) (:public :static)
+    (java-return 0))
+  (:method "isOnDeviceRecognitionAvailable" "(Landroid/content/Context;)Z" (context) (:public :static)
+    (java-return 0))
+  (:method "createSpeechRecognizer" "(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;" (context)
+      (:public :static)
+    (java-return (java-new :self "()V")))
+  (:method "createSpeechRecognizer"
+      "(Landroid/content/Context;Landroid/content/ComponentName;)Landroid/speech/SpeechRecognizer;"
+      (context service-component) (:public :static)
+    (java-return (java-new :self "()V")))
+  (:method "createOnDeviceSpeechRecognizer" "(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;"
+      (context) (:public :static)
+    (java-return (java-new :self "()V")))
+  (:method "setRecognitionListener" "(Landroid/speech/RecognitionListener;)V" (listener) (:public)
+    (java-set-field "listener" "Landroid/speech/RecognitionListener;" listener))
+  (:method "startListening" "(Landroid/content/Intent;)V" (recognizer-intent) (:public)
+    (let ((l (java-field "listener" "Landroid/speech/RecognitionListener;")))
+      (when (dex-if-nez l)
+        (dex-invoke-virtual (java-field "main" "Landroid/os/Handler;") "Landroid/os/Handler;" "post"
           "(Ljava/lang/Runnable;)Z"
           (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-            (:invoke-static "Landroid/speech/SpeechRecognizer;" "lambda$startListening$0"
-              "(Landroid/speech/RecognitionListener;)V")
-            l))))))
-(defjava "Landroid/speech/SpeechRecognizer;" "stopListening" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method))
-(defjava "Landroid/speech/SpeechRecognizer;" "cancel" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method))
-(defjava "Landroid/speech/SpeechRecognizer;" "destroy" "()V" :ret :void :args
-  ()
-  :access (:public)
-  (block method
-    (dex-iput-object this "Landroid/speech/SpeechRecognizer;" "listener" "Landroid/speech/RecognitionListener;"
-      0)))
-(defjava "Landroid/speech/SpeechRecognizer;" "checkRecognitionSupport"
-  "(Landroid/content/Intent;Ljava/util/concurrent/Executor;Landroid/speech/RecognitionSupportCallback;)V"
-  :ret :void
-  :args ((recognizer-intent :jobject) (executor :jobject) (support-listener :jobject))
-  :access (:public)
-  (block method
+            (:invoke-static :self "lambda$startListening$0" "(Landroid/speech/RecognitionListener;)V") l)))))
+  (:method "stopListening" "()V" () (:public))
+  (:method "cancel" "()V" () (:public))
+  (:method "destroy" "()V" () (:public) (java-set-field "listener" "Landroid/speech/RecognitionListener;" 0))
+  (:method "checkRecognitionSupport"
+      "(Landroid/content/Intent;Ljava/util/concurrent/Executor;Landroid/speech/RecognitionSupportCallback;)V"
+      (recognizer-intent executor support-listener) (:public)
     (dex-invoke-interface executor "Ljava/util/concurrent/Executor;" "execute" "(Ljava/lang/Runnable;)V"
       (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-        (:invoke-static "Landroid/speech/SpeechRecognizer;" "lambda$checkRecognitionSupport$1"
-          "(Landroid/speech/RecognitionSupportCallback;)V")
-        support-listener))))
-(defjava "Landroid/speech/SpeechRecognizer;" "triggerModelDownload" "(Landroid/content/Intent;)V" :ret :void
-  :args ((recognizer-intent :jobject))
-  :access (:public)
-  (block method))
-(defjava "Landroid/speech/SpeechRecognizer;" "lambda$startListening$0"
-  "(Landroid/speech/RecognitionListener;)V"
-  :ret :void
-  :args ((l :jobject))
-  :access (:private :static :synthetic)
-  (block method
+        (:invoke-static :self "lambda$checkRecognitionSupport$1"
+          "(Landroid/speech/RecognitionSupportCallback;)V") support-listener)))
+  (:method "triggerModelDownload" "(Landroid/content/Intent;)V" (recognizer-intent) (:public))
+  (:method "lambda$startListening$0" "(Landroid/speech/RecognitionListener;)V" (l)
+      (:private :static :synthetic)
     (dex-invoke-interface l "Landroid/speech/RecognitionListener;" "onError" "(I)V"
-      (dex-sget "Landroid/speech/SpeechRecognizer;" "ERROR_CLIENT" "I"))))
-(defjava "Landroid/speech/SpeechRecognizer;" "lambda$checkRecognitionSupport$1"
-  "(Landroid/speech/RecognitionSupportCallback;)V"
-  :ret :void
-  :args ((support-listener :jobject))
-  :access (:private :static :synthetic)
-  (block method
+      (dex-sget :self "ERROR_CLIENT" "I")))
+  (:method "lambda$checkRecognitionSupport$1" "(Landroid/speech/RecognitionSupportCallback;)V"
+      (support-listener) (:private :static :synthetic)
     (dex-invoke-interface support-listener "Landroid/speech/RecognitionSupportCallback;" "onError" "(I)V"
-      (dex-sget "Landroid/speech/SpeechRecognizer;" "ERROR_CANNOT_CHECK_SUPPORT" "I"))))
+      (dex-sget :self "ERROR_CANNOT_CHECK_SUPPORT" "I"))))

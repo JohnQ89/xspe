@@ -2,509 +2,216 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
-;;;; The forms are tools/dexpar's; dex-* names the Dalvik instruction each operation is. An initial
-;;;; import: nothing reads these forms yet; the test android_java_read reads them as Lisp.
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(defjava-class "Lorg/xmlpull/v1/XmlPullParser;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "org/xmlpull/v1/XmlPullParser.java")
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "NO_NAMESPACE" "Ljava/lang/String;" :type :jstring :access
-  (:public :static :final)
-  :value (dex-const-string ""))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "START_DOCUMENT" "I" :type :jint :access
-  (:public :static :final)
-  :value 0)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "END_DOCUMENT" "I" :type :jint :access
-  (:public :static :final)
-  :value 1)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I" :type :jint :access
-  (:public :static :final)
-  :value 2)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "END_TAG" "I" :type :jint :access
-  (:public :static :final)
-  :value 3)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "TEXT" "I" :type :jint :access
-  (:public :static :final)
-  :value 4)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "CDSECT" "I" :type :jint :access
-  (:public :static :final)
-  :value 5)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "ENTITY_REF" "I" :type :jint :access
-  (:public :static :final)
-  :value 6)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "IGNORABLE_WHITESPACE" "I" :type :jint :access
-  (:public :static :final)
-  :value 7)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "PROCESSING_INSTRUCTION" "I" :type :jint :access
-  (:public :static :final)
-  :value 8)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "COMMENT" "I" :type :jint :access
-  (:public :static :final)
-  :value 9)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "DOCDECL" "I" :type :jint :access
-  (:public :static :final)
-  :value 10)
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "TYPES" "[Ljava/lang/String;" :type :jarray :access
-  (:public :static :final))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;" :type
-  :jstring :access
-  (:public :static :final)
-  :value (dex-const-string "http://xmlpull.org/v1/doc/features.html#process-namespaces"))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_REPORT_NAMESPACE_ATTRIBUTES" "Ljava/lang/String;"
-  :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "http://xmlpull.org/v1/doc/features.html#report-namespace-prefixes"))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_DOCDECL" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "http://xmlpull.org/v1/doc/features.html#process-docdecl"))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_VALIDATION" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "http://xmlpull.org/v1/doc/features.html#validation"))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "setFeature" "(Ljava/lang/String;Z)V" :ret :void :args
-  ((name :jstring) (state :jboolean))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getFeature" "(Ljava/lang/String;)Z" :ret :jboolean :args
-  ((name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" :ret :void
-  :args ((name :jstring) (value :jobject))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getProperty" "(Ljava/lang/String;)Ljava/lang/Object;" :ret :jobject
-  :args ((name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "setInput" "(Ljava/io/Reader;)V" :ret :void :args
-  ((in :jobject))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "setInput" "(Ljava/io/InputStream;Ljava/lang/String;)V" :ret :void
-  :args ((input-stream :jobject) (input-encoding :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getInputEncoding" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "defineEntityReplacementText"
-  "(Ljava/lang/String;Ljava/lang/String;)V"
-  :ret :void
-  :args ((entity-name :jstring) (replacement-text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getNamespaceCount" "(I)I" :ret :jint :args
-  ((depth :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getNamespacePrefix" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((pos :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getNamespaceUri" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((pos :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getNamespace" "(Ljava/lang/String;)Ljava/lang/String;" :ret :jstring
-  :args ((prefix :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getDepth" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getPositionDescription" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getLineNumber" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getColumnNumber" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "isWhitespace" "()Z" :ret :jboolean :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getText" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getTextCharacters" "([I)[C" :ret :jarray :args
-  ((holder-for-start-and-length :jarray))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getNamespace" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getPrefix" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "isEmptyElementTag" "()Z" :ret :jboolean :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeCount" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeNamespace" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeName" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributePrefix" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeType" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "isAttributeDefault" "(I)Z" :ret :jboolean :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeValue" "(I)Ljava/lang/String;" :ret :jstring :args
-  ((index :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getAttributeValue"
-  "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-  :ret :jstring
-  :args ((namespace :jstring) (name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "getEventType" "()I" :ret :jint :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "next" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "nextToken" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "require" "(ILjava/lang/String;Ljava/lang/String;)V" :ret :void :args
-  ((type :jint) (namespace :jstring) (name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "nextText" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "nextTag" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlPullParser;" "<clinit>" "()V" :ret :void :args
-  ()
-  :access (:static :constructor)
-  (block method
-    (dex-sput-object "Lorg/xmlpull/v1/XmlPullParser;" "TYPES" "[Ljava/lang/String;"
-      (let
-        ((%array-1 (dex-new-array "[Ljava/lang/String;" 11)))
-        (dex-aput-object %array-1 0 (dex-const-string "START_DOCUMENT"))
-        (dex-aput-object %array-1 1 (dex-const-string "END_DOCUMENT"))
-        (dex-aput-object %array-1 2 (dex-const-string "START_TAG"))
-        (dex-aput-object %array-1 3 (dex-const-string "END_TAG"))
-        (dex-aput-object %array-1 4 (dex-const-string "TEXT"))
-        (dex-aput-object %array-1 5 (dex-const-string "CDSECT"))
-        (dex-aput-object %array-1 6 (dex-const-string "ENTITY_REF"))
-        (dex-aput-object %array-1 7 (dex-const-string "IGNORABLE_WHITESPACE"))
-        (dex-aput-object %array-1 8 (dex-const-string "PROCESSING_INSTRUCTION"))
-        (dex-aput-object %array-1 9 (dex-const-string "COMMENT"))
-        (dex-aput-object %array-1 10 (dex-const-string "DOCDECL"))
-        %array-1))))
-(defjava-class "Lorg/xmlpull/v1/XmlPullParserException;" :super "Ljava/lang/Exception;" :access
-  (:public)
-  :source "org/xmlpull/v1/XmlPullParserException.java")
-(defjava-field "Lorg/xmlpull/v1/XmlPullParserException;" "detail" "Ljava/lang/Throwable;" :type :jobject
-  :access (:protected))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParserException;" "row" "I" :type :jint :access (:protected))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParserException;" "column" "I" :type :jint :access (:protected))
-(defjava "Lorg/xmlpull/v1/XmlPullParserException;" "<init>" "(Ljava/lang/String;)V" :ret :void :args
-  ((s :jstring))
-  :access (:public :constructor)
-  (block method
+(java-class "Lorg/xmlpull/v1/XmlPullParser;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "org/xmlpull/v1/XmlPullParser.java")
+  (:field "NO_NAMESPACE" "Ljava/lang/String;" (:public :static :final) (dex-const-string ""))
+  (:field "START_DOCUMENT" "I" (:public :static :final) 0)
+  (:field "END_DOCUMENT" "I" (:public :static :final) 1)
+  (:field "START_TAG" "I" (:public :static :final) 2)
+  (:field "END_TAG" "I" (:public :static :final) 3)
+  (:field "TEXT" "I" (:public :static :final) 4)
+  (:field "CDSECT" "I" (:public :static :final) 5)
+  (:field "ENTITY_REF" "I" (:public :static :final) 6)
+  (:field "IGNORABLE_WHITESPACE" "I" (:public :static :final) 7)
+  (:field "PROCESSING_INSTRUCTION" "I" (:public :static :final) 8)
+  (:field "COMMENT" "I" (:public :static :final) 9)
+  (:field "DOCDECL" "I" (:public :static :final) 10)
+  (:field "TYPES" "[Ljava/lang/String;" (:public :static :final))
+  (:field "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "http://xmlpull.org/v1/doc/features.html#process-namespaces"))
+  (:field "FEATURE_REPORT_NAMESPACE_ATTRIBUTES" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "http://xmlpull.org/v1/doc/features.html#report-namespace-prefixes"))
+  (:field "FEATURE_PROCESS_DOCDECL" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "http://xmlpull.org/v1/doc/features.html#process-docdecl"))
+  (:field "FEATURE_VALIDATION" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "http://xmlpull.org/v1/doc/features.html#validation"))
+  (:method "setFeature" "(Ljava/lang/String;Z)V" (name state) (:public :abstract))
+  (:method "getFeature" "(Ljava/lang/String;)Z" (name) (:public :abstract))
+  (:method "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" (name value) (:public :abstract))
+  (:method "getProperty" "(Ljava/lang/String;)Ljava/lang/Object;" (name) (:public :abstract))
+  (:method "setInput" "(Ljava/io/Reader;)V" (in) (:public :abstract))
+  (:method "setInput" "(Ljava/io/InputStream;Ljava/lang/String;)V" (input-stream input-encoding)
+      (:public :abstract))
+  (:method "getInputEncoding" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "defineEntityReplacementText" "(Ljava/lang/String;Ljava/lang/String;)V"
+      (entity-name replacement-text) (:public :abstract))
+  (:method "getNamespaceCount" "(I)I" (depth) (:public :abstract))
+  (:method "getNamespacePrefix" "(I)Ljava/lang/String;" (pos) (:public :abstract))
+  (:method "getNamespaceUri" "(I)Ljava/lang/String;" (pos) (:public :abstract))
+  (:method "getNamespace" "(Ljava/lang/String;)Ljava/lang/String;" (prefix) (:public :abstract))
+  (:method "getDepth" "()I" () (:public :abstract))
+  (:method "getPositionDescription" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getLineNumber" "()I" () (:public :abstract))
+  (:method "getColumnNumber" "()I" () (:public :abstract))
+  (:method "isWhitespace" "()Z" () (:public :abstract))
+  (:method "getText" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getTextCharacters" "([I)[C" (holder-for-start-and-length) (:public :abstract))
+  (:method "getNamespace" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getName" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getPrefix" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "isEmptyElementTag" "()Z" () (:public :abstract))
+  (:method "getAttributeCount" "()I" () (:public :abstract))
+  (:method "getAttributeNamespace" "(I)Ljava/lang/String;" (index) (:public :abstract))
+  (:method "getAttributeName" "(I)Ljava/lang/String;" (index) (:public :abstract))
+  (:method "getAttributePrefix" "(I)Ljava/lang/String;" (index) (:public :abstract))
+  (:method "getAttributeType" "(I)Ljava/lang/String;" (index) (:public :abstract))
+  (:method "isAttributeDefault" "(I)Z" (index) (:public :abstract))
+  (:method "getAttributeValue" "(I)Ljava/lang/String;" (index) (:public :abstract))
+  (:method "getAttributeValue" "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" (namespace name)
+      (:public :abstract))
+  (:method "getEventType" "()I" () (:public :abstract))
+  (:method "next" "()I" () (:public :abstract))
+  (:method "nextToken" "()I" () (:public :abstract))
+  (:method "require" "(ILjava/lang/String;Ljava/lang/String;)V" (type namespace name) (:public :abstract))
+  (:method "nextText" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "nextTag" "()I" () (:public :abstract))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "TYPES" "[Ljava/lang/String;"
+      (java-array "[Ljava/lang/String;" (dex-const-string "START_DOCUMENT") (dex-const-string "END_DOCUMENT")
+        (dex-const-string "START_TAG") (dex-const-string "END_TAG") (dex-const-string "TEXT")
+        (dex-const-string "CDSECT") (dex-const-string "ENTITY_REF") (dex-const-string "IGNORABLE_WHITESPACE")
+        (dex-const-string "PROCESSING_INSTRUCTION") (dex-const-string "COMMENT") (dex-const-string "DOCDECL")))))
+(java-class "Lorg/xmlpull/v1/XmlPullParserException;"
+  (:super "Ljava/lang/Exception;" :access (:public) :source "org/xmlpull/v1/XmlPullParserException.java")
+  (:field "detail" "Ljava/lang/Throwable;" (:protected))
+  (:field "row" "I" (:protected))
+  (:field "column" "I" (:protected))
+  (:method "<init>" "(Ljava/lang/String;)V" (s) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Exception;" "<init>" "(Ljava/lang/String;)V" s)
-    (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "row" "I" -1)
-    (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "column" "I" -1)))
-(defjava "Lorg/xmlpull/v1/XmlPullParserException;" "<init>"
-  "(Ljava/lang/String;Lorg/xmlpull/v1/XmlPullParser;Ljava/lang/Throwable;)V"
-  :ret :void
-  :args ((msg :jstring) (parser :jobject) (chain :jobject))
-  :access (:public :constructor)
-  (block method
+    (java-set-field "row" "I" -1)
+    (java-set-field "column" "I" -1))
+  (:method "<init>" "(Ljava/lang/String;Lorg/xmlpull/v1/XmlPullParser;Ljava/lang/Throwable;)V"
+      (msg parser chain) (:public :constructor)
     (dex-invoke-direct this "Ljava/lang/Exception;" "<init>" "(Ljava/lang/String;Ljava/lang/Throwable;)V"
-      (let
-        ((%builder-1 (dex-new-instance "Ljava/lang/StringBuilder;")))
-        (dex-invoke-direct %builder-1 "Ljava/lang/StringBuilder;" "<init>" "()V")
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (if
-            (dex-if-eqz msg)
-            (dex-const-string "")
-            (let
-              ((%builder-2 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-2 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                msg)
-              (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string " "))
-              (dex-invoke-virtual %builder-2 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (if
-            (dex-if-eqz parser)
-            (dex-const-string "")
-            (let
-              ((%builder-3 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-3 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "(position:"))
-              (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "getPositionDescription"
-                  "()Ljava/lang/String;"))
-              (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string ") "))
-              (dex-invoke-virtual %builder-3 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (if
-            (dex-if-eqz chain)
-            (dex-const-string "")
-            (let
-              ((%builder-4 (dex-new-instance "Ljava/lang/StringBuilder;")))
-              (dex-invoke-direct %builder-4 "Ljava/lang/StringBuilder;" "<init>" "()V")
-              (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-                (dex-const-string "caused by: "))
-              (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "append"
-                "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
-                chain)
-              (dex-invoke-virtual %builder-4 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
-        (dex-invoke-virtual %builder-1 "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))
-      chain)
-    (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "row" "I" -1)
-    (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "column" "I" -1)
-    (when
-      (dex-if-nez parser)
+      (java-string
+        ("Ljava/lang/String;" (if (dex-if-eqz msg)
+                                (dex-const-string "")
+                                (java-string ("Ljava/lang/String;" msg) " ")))
+        ("Ljava/lang/String;" (if (dex-if-eqz parser)
+                                (dex-const-string "")
+                                (java-string "(position:"
+                                  ("Ljava/lang/String;" (dex-invoke-interface parser
+                                                          "Lorg/xmlpull/v1/XmlPullParser;"
+                                                          "getPositionDescription" "()Ljava/lang/String;"))
+                                  ") ")))
+        ("Ljava/lang/String;" (if (dex-if-eqz chain)
+                                (dex-const-string "")
+                                (java-string "caused by: " ("Ljava/lang/Object;" chain))))) chain)
+    (java-set-field "row" "I" -1)
+    (java-set-field "column" "I" -1)
+    (when (dex-if-nez parser)
       (progn
-        (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "row" "I"
+        (java-set-field "row" "I"
           (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "getLineNumber" "()I"))
-        (dex-iput this "Lorg/xmlpull/v1/XmlPullParserException;" "column" "I"
+        (java-set-field "column" "I"
           (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "getColumnNumber" "()I"))))
-    (dex-iput-object this "Lorg/xmlpull/v1/XmlPullParserException;" "detail" "Ljava/lang/Throwable;" chain)))
-(defjava "Lorg/xmlpull/v1/XmlPullParserException;" "getDetail" "()Ljava/lang/Throwable;" :ret :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserException;" "detail" "Ljava/lang/Throwable;"))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserException;" "getLineNumber" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-iget this "Lorg/xmlpull/v1/XmlPullParserException;" "row" "I"))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserException;" "getColumnNumber" "()I" :ret :jint :args
-  ()
-  :access (:public)
-  (block method (return-from method (dex-iget this "Lorg/xmlpull/v1/XmlPullParserException;" "column" "I"))))
-(defjava-class "Lorg/xmlpull/v1/XmlPullParserFactory;" :super "Ljava/lang/Object;" :access
-  (:public)
-  :source "org/xmlpull/v1/XmlPullParserFactory.java")
-(defjava-field "Lorg/xmlpull/v1/XmlPullParserFactory;" "PROPERTY_NAME" "Ljava/lang/String;" :type :jstring
-  :access (:public :static :final)
-  :value (dex-const-string "org.xmlpull.v1.XmlPullParserFactory"))
-(defjava-field "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;" :type :jobject :access
-  (:protected :final))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "<init>" "()V" :ret :void :args
-  ()
-  :access (:protected :constructor)
-  (block method
+    (java-set-field "detail" "Ljava/lang/Throwable;" chain))
+  (:method "getDetail" "()Ljava/lang/Throwable;" () (:public)
+    (java-return (java-field "detail" "Ljava/lang/Throwable;")))
+  (:method "getLineNumber" "()I" () (:public) (java-return (java-field "row" "I")))
+  (:method "getColumnNumber" "()I" () (:public) (java-return (java-field "column" "I"))))
+(java-class "Lorg/xmlpull/v1/XmlPullParserFactory;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "org/xmlpull/v1/XmlPullParserFactory.java")
+  (:field "PROPERTY_NAME" "Ljava/lang/String;" (:public :static :final)
+    (dex-const-string "org.xmlpull.v1.XmlPullParserFactory"))
+  (:field "features" "Ljava/util/Map;" (:protected :final))
+  (:method "<init>" "()V" () (:protected :constructor)
     (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (dex-iput-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;"
-      (let
-        ((%new-1 (dex-new-instance "Ljava/util/HashMap;")))
-        (dex-invoke-direct %new-1 "Ljava/util/HashMap;" "<init>" "()V")
-        %new-1))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "newInstance" "()Lorg/xmlpull/v1/XmlPullParserFactory;" :ret
-  :jobject :args
-  ()
-  :access (:public :static)
-  (block method
-    (return-from method
-      (let
-        ((%new-1 (dex-new-instance "Lorg/xmlpull/v1/XmlPullParserFactory;")))
-        (dex-invoke-direct %new-1 "Lorg/xmlpull/v1/XmlPullParserFactory;" "<init>" "()V")
-        %new-1))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "newInstance"
-  "(Ljava/lang/String;Ljava/lang/Class;)Lorg/xmlpull/v1/XmlPullParserFactory;"
-  :ret :jobject
-  :args ((class-names :jstring) (context :jclass))
-  :access (:public :static)
-  (block method
-    (return-from method
-      (dex-invoke-static "Lorg/xmlpull/v1/XmlPullParserFactory;" "newInstance"
-        "()Lorg/xmlpull/v1/XmlPullParserFactory;"))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "setFeature" "(Ljava/lang/String;Z)V" :ret :void :args
-  ((name :jstring) (state :jboolean))
-  :access (:public)
-  (block method
+    (java-set-field "features" "Ljava/util/Map;" (java-new "Ljava/util/HashMap;" "()V")))
+  (:method "newInstance" "()Lorg/xmlpull/v1/XmlPullParserFactory;" () (:public :static)
+    (java-return (java-new :self "()V")))
+  (:method "newInstance" "(Ljava/lang/String;Ljava/lang/Class;)Lorg/xmlpull/v1/XmlPullParserFactory;"
+      (class-names context) (:public :static)
+    (java-return (dex-invoke-static :self "newInstance" "()Lorg/xmlpull/v1/XmlPullParserFactory;")))
+  (:method "setFeature" "(Ljava/lang/String;Z)V" (name state) (:public)
     (dex-check-cast "Ljava/lang/Boolean;"
-      (dex-invoke-interface
-        (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;")
-        "Ljava/util/Map;"
-        "put"
-        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
-        name
-        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" state)))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "getFeature" "(Ljava/lang/String;)Z" :ret :jboolean :args
-  ((name :jstring))
-  :access (:public)
-  (block method
-    (let
-      ((value (dex-check-cast "Ljava/lang/Boolean;" (dex-invoke-interface (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;") "Ljava/util/Map;" "get" "(Ljava/lang/Object;)Ljava/lang/Object;" name))))
-      (return-from method (b2i (and (dex-if-nez value) (dex-if-nez value)))))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "setNamespaceAware" "(Z)V" :ret :void :args
-  ((awareness :jboolean))
-  :access (:public)
-  (block method
+      (dex-invoke-interface (java-field "features" "Ljava/util/Map;") "Ljava/util/Map;" "put"
+        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" name
+        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" state))))
+  (:method "getFeature" "(Ljava/lang/String;)Z" (name) (:public)
+    (let ((value (dex-check-cast "Ljava/lang/Boolean;"
+                   (dex-invoke-interface (java-field "features" "Ljava/util/Map;") "Ljava/util/Map;" "get"
+                     "(Ljava/lang/Object;)Ljava/lang/Object;" name))))
+      (java-return (b2i (and (dex-if-nez value) (dex-if-nez value))))))
+  (:method "setNamespaceAware" "(Z)V" (awareness) (:public)
     (dex-check-cast "Ljava/lang/Boolean;"
-      (dex-invoke-interface
-        (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;")
-        "Ljava/util/Map;"
-        "put"
+      (dex-invoke-interface (java-field "features" "Ljava/util/Map;") "Ljava/util/Map;" "put"
         "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
         (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;")
-        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" awareness)))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "isNamespaceAware" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual this "Lorg/xmlpull/v1/XmlPullParserFactory;" "getFeature" "(Ljava/lang/String;)Z"
-        (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;")))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "setValidating" "(Z)V" :ret :void :args
-  ((validating :jboolean))
-  :access (:public)
-  (block method
+        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" awareness))))
+  (:method "isNamespaceAware" "()Z" () (:public)
+    (java-return (dex-invoke-virtual this :self "getFeature" "(Ljava/lang/String;)Z"
+                   (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES"
+                     "Ljava/lang/String;"))))
+  (:method "setValidating" "(Z)V" (validating) (:public)
     (dex-check-cast "Ljava/lang/Boolean;"
-      (dex-invoke-interface
-        (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;")
-        "Ljava/util/Map;"
-        "put"
+      (dex-invoke-interface (java-field "features" "Ljava/util/Map;") "Ljava/util/Map;" "put"
         "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
         (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_VALIDATION" "Ljava/lang/String;")
-        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" validating)))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "isValidating" "()Z" :ret :jboolean :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-virtual this "Lorg/xmlpull/v1/XmlPullParserFactory;" "getFeature" "(Ljava/lang/String;)Z"
-        (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_VALIDATION" "Ljava/lang/String;")))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "newPullParser" "()Lorg/xmlpull/v1/XmlPullParser;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (let
-      ((parser (dex-invoke-static "Landroid/util/Xml;" "newPullParser" "()Lorg/xmlpull/v1/XmlPullParser;")))
+        (dex-invoke-static "Ljava/lang/Boolean;" "valueOf" "(Z)Ljava/lang/Boolean;" validating))))
+  (:method "isValidating" "()Z" () (:public)
+    (java-return (dex-invoke-virtual this :self "getFeature" "(Ljava/lang/String;)Z"
+                   (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_VALIDATION" "Ljava/lang/String;"))))
+  (:method "newPullParser" "()Lorg/xmlpull/v1/XmlPullParser;" () (:public)
+    (let ((parser (dex-invoke-static "Landroid/util/Xml;" "newPullParser" "()Lorg/xmlpull/v1/XmlPullParser;")))
       (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "setFeature" "(Ljava/lang/String;Z)V"
         (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;")
-        (dex-invoke-virtual this "Lorg/xmlpull/v1/XmlPullParserFactory;" "isNamespaceAware" "()Z"))
-      (let
-        ((%iterator-3 (dex-invoke-interface (dex-invoke-interface (dex-iget-object this "Lorg/xmlpull/v1/XmlPullParserFactory;" "features" "Ljava/util/Map;") "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;") "Ljava/util/Set;" "iterator" "()Ljava/util/Iterator;"))
-          (e 0))
-        (block break-1
-          (loop
-            (unless
-              (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
-              (return-from break-1))
-            (setq e (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;"))
-            (block continue-2
-              (when
-                (and
-                  (dex-if-nez
-                    (dex-check-cast "Ljava/lang/Boolean;"
-                      (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue" "()Ljava/lang/Object;")))
-                  (not
-                    (dex-if-nez
-                      (dex-invoke-virtual
-                        (dex-check-cast "Ljava/lang/String;"
-                          (dex-invoke-interface e "Ljava/util/Map$Entry;" "getKey" "()Ljava/lang/Object;"))
-                        "Ljava/lang/String;"
-                        "equals"
-                        "(Ljava/lang/Object;)Z"
-                        (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;" "FEATURE_PROCESS_NAMESPACES"
-                          "Ljava/lang/String;")))))
-                (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "setFeature"
-                  "(Ljava/lang/String;Z)V"
-                  (dex-check-cast "Ljava/lang/String;"
-                    (dex-invoke-interface e "Ljava/util/Map$Entry;" "getKey" "()Ljava/lang/Object;"))
-                  1))))))
-      (return-from method parser))))
-(defjava "Lorg/xmlpull/v1/XmlPullParserFactory;" "newSerializer" "()Lorg/xmlpull/v1/XmlSerializer;" :ret
-  :jobject :args
-  ()
-  :access (:public)
-  (block method
-    (return-from method
-      (dex-invoke-static "Landroid/util/Xml;" "newSerializer" "()Lorg/xmlpull/v1/XmlSerializer;"))))
-(defjava-class "Lorg/xmlpull/v1/XmlSerializer;" :super "Ljava/lang/Object;" :access
-  (:public :abstract :interface)
-  :source "org/xmlpull/v1/XmlSerializer.java")
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "setFeature" "(Ljava/lang/String;Z)V" :ret :void :args
-  ((name :jstring) (state :jboolean))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getFeature" "(Ljava/lang/String;)Z" :ret :jboolean :args
-  ((name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" :ret :void
-  :args ((name :jstring) (value :jobject))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getProperty" "(Ljava/lang/String;)Ljava/lang/Object;" :ret :jobject
-  :args ((name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "setOutput" "(Ljava/io/OutputStream;Ljava/lang/String;)V" :ret :void
-  :args ((os :jobject) (encoding :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "setOutput" "(Ljava/io/Writer;)V" :ret :void :args
-  ((writer :jobject))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "startDocument" "(Ljava/lang/String;Ljava/lang/Boolean;)V" :ret :void
-  :args ((encoding :jstring) (standalone :jobject))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "endDocument" "()V" :ret :void :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "setPrefix" "(Ljava/lang/String;Ljava/lang/String;)V" :ret :void
-  :args ((prefix :jstring) (namespace :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getPrefix" "(Ljava/lang/String;Z)Ljava/lang/String;" :ret :jstring
-  :args ((namespace :jstring) (generate-prefix :jboolean))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getDepth" "()I" :ret :jint :args () :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getNamespace" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "getName" "()Ljava/lang/String;" :ret :jstring :args
-  ()
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "startTag"
-  "(Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;"
-  :ret :jobject
-  :args ((namespace :jstring) (name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "attribute"
-  "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;"
-  :ret :jobject
-  :args ((namespace :jstring) (name :jstring) (value :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "endTag"
-  "(Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;"
-  :ret :jobject
-  :args ((namespace :jstring) (name :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "text" "(Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;" :ret
-  :jobject :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "text" "([CII)Lorg/xmlpull/v1/XmlSerializer;" :ret :jobject :args
-  ((buf :jarray) (start :jint) (len :jint))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "cdsect" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "entityRef" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "processingInstruction" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "comment" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "docdecl" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "ignorableWhitespace" "(Ljava/lang/String;)V" :ret :void :args
-  ((text :jstring))
-  :access (:public :abstract))
-(defjava "Lorg/xmlpull/v1/XmlSerializer;" "flush" "()V" :ret :void :args () :access (:public :abstract))
+        (dex-invoke-virtual this :self "isNamespaceAware" "()Z"))
+      (java-for-each (e "Ljava/util/Set;" (dex-invoke-interface (java-field "features" "Ljava/util/Map;")
+                                            "Ljava/util/Map;" "entrySet" "()Ljava/util/Set;"))
+        (when (and
+                (dex-if-nez (dex-check-cast "Ljava/lang/Boolean;"
+                              (dex-invoke-interface e "Ljava/util/Map$Entry;" "getValue"
+                                "()Ljava/lang/Object;")))
+                (not (dex-if-nez (dex-invoke-virtual
+                                   (dex-check-cast "Ljava/lang/String;"
+                                     (dex-invoke-interface e "Ljava/util/Map$Entry;" "getKey"
+                                       "()Ljava/lang/Object;")) "Ljava/lang/String;" "equals"
+                                   "(Ljava/lang/Object;)Z"
+                                   (dex-sget-object "Lorg/xmlpull/v1/XmlPullParser;"
+                                     "FEATURE_PROCESS_NAMESPACES" "Ljava/lang/String;")))))
+          (dex-invoke-interface parser "Lorg/xmlpull/v1/XmlPullParser;" "setFeature" "(Ljava/lang/String;Z)V"
+            (dex-check-cast "Ljava/lang/String;"
+              (dex-invoke-interface e "Ljava/util/Map$Entry;" "getKey" "()Ljava/lang/Object;")) 1)))
+      (java-return parser)))
+  (:method "newSerializer" "()Lorg/xmlpull/v1/XmlSerializer;" () (:public)
+    (java-return (dex-invoke-static "Landroid/util/Xml;" "newSerializer" "()Lorg/xmlpull/v1/XmlSerializer;"))))
+(java-class "Lorg/xmlpull/v1/XmlSerializer;"
+  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
+    :source "org/xmlpull/v1/XmlSerializer.java")
+  (:method "setFeature" "(Ljava/lang/String;Z)V" (name state) (:public :abstract))
+  (:method "getFeature" "(Ljava/lang/String;)Z" (name) (:public :abstract))
+  (:method "setProperty" "(Ljava/lang/String;Ljava/lang/Object;)V" (name value) (:public :abstract))
+  (:method "getProperty" "(Ljava/lang/String;)Ljava/lang/Object;" (name) (:public :abstract))
+  (:method "setOutput" "(Ljava/io/OutputStream;Ljava/lang/String;)V" (os encoding) (:public :abstract))
+  (:method "setOutput" "(Ljava/io/Writer;)V" (writer) (:public :abstract))
+  (:method "startDocument" "(Ljava/lang/String;Ljava/lang/Boolean;)V" (encoding standalone)
+      (:public :abstract))
+  (:method "endDocument" "()V" () (:public :abstract))
+  (:method "setPrefix" "(Ljava/lang/String;Ljava/lang/String;)V" (prefix namespace) (:public :abstract))
+  (:method "getPrefix" "(Ljava/lang/String;Z)Ljava/lang/String;" (namespace generate-prefix)
+      (:public :abstract))
+  (:method "getDepth" "()I" () (:public :abstract))
+  (:method "getNamespace" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "getName" "()Ljava/lang/String;" () (:public :abstract))
+  (:method "startTag" "(Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;" (namespace name)
+      (:public :abstract))
+  (:method "attribute"
+      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;"
+      (namespace name value) (:public :abstract))
+  (:method "endTag" "(Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;" (namespace name)
+      (:public :abstract))
+  (:method "text" "(Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;" (text) (:public :abstract))
+  (:method "text" "([CII)Lorg/xmlpull/v1/XmlSerializer;" (buf start len) (:public :abstract))
+  (:method "cdsect" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "entityRef" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "processingInstruction" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "comment" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "docdecl" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "ignorableWhitespace" "(Ljava/lang/String;)V" (text) (:public :abstract))
+  (:method "flush" "()V" () (:public :abstract)))
