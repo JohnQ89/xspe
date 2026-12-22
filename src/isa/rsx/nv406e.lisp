@@ -192,9 +192,10 @@
 ;; those after the flip too.
 ;;
 ;; A flip method while one waits takes its place: the later picture is shown, and the two have one end at the vblank,
-;; with one call of the flip handler. What a console does then is not measured. A FIFO that held at the second flip
-;; would lose no picture, but it would stop such a program for good at that flip, the way it did at the first: one
-;; that waits for no flip in its lists and goes by its label alone. RPCS3 lets the later flip take the place too
+;; with one call of the flip handler.
+;;
+;; A PS3 does the same (README.md, "Flips on a console"): the FIFO passes the flip 14 ms before its end, and two flips
+;; in a row have one end and one call. Which of the two pictures it shows was not looked at; RPCS3 shows the later one
 ;; (RSXDisplayEngine.cpp [RPCS3], facts only).
 (defun rsx-flip-synced (rsx buffer)
   "a flip method of display buffer BUFFER: the picture is the buffer's as the FIFO passes the method. With

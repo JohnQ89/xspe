@@ -559,8 +559,8 @@
     (check "three flips done, the FIFO at its end"
            (list (- (rsx-flips *gcm-rsx*) flips) (flip-label) (control 1) (rsx-status *gcm-rsx*))
            (list 3 "00000000" (+ (segment 3) 4) +rsx-idle+))
-    ;; two flips with no wait between them: the second takes the first one's place, one end at the vblank (not
-    ;; measured on a console)
+    ;; two flips with no wait between them: the second takes the first one's place, one end at the vblank and one
+    ;; handler call, as on a console (src/isa/rsx/README.md, "Flips on a console")
     (let ((handlers (rsx-flip-handlers *gcm-rsx*)))
       (run-words '((GCM_FLIP_COMMAND 0) (GCM_FLIP_COMMAND 1) (NV406E_SEMAPHORE_OFFSET #x420) (NV406E_SEMAPHORE_RELEASE 9)))
       (check "a second flip does not hold the FIFO" (list (done) (rsx-status *gcm-rsx*) (flip-label))

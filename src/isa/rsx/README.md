@@ -99,9 +99,9 @@ FIFO passes the flip method with, but the flip is done, label, status and
 handler, only at the display's next vertical blank, when the HLE calls
 `rsx-vblank`. Meanwhile (`flip-wait` 1) label 1 holds -1 and the FIFO goes
 on: a command list waits for the flip only where it waits for label 1. A
-second flip method in that time takes the first one's place (not measured
-on a console). `shown-buffer` is the buffer of the last flip that is done. Before the event the
-buffer's bytes are hashed: `first-content` keeps the first flip showing more
+second flip method in that time takes the first one's place ("Flips on a
+console", below). `shown-buffer` is the buffer of the last flip that is
+done. Before the event the buffer's bytes are hashed: `first-content` keeps the first flip showing more
 than one colour, and `cpu-frames` counts the flips whose bytes changed since
 that buffer's previous flip with no RSX write into it (`display-written`,
 which `rsx-display-wrote` sets for copies, uploads and the presenter's
@@ -130,6 +130,34 @@ address`, `index address`); a run-time cache turns them into host
 objects. `rsx-host-fields` maps a changed memory field to the host fields
 it resolves to (`vertex-buffer address` to `buffer` and `offset`), which
 is what `vk-state-change-plan` takes.
+
+### Flips on a console
+
+Measured on a PS3 with system software 4.92, in the VSYNC flip mode at
+1920x1080: 40 rounds, each begun 2 ms after a vertical blank, of label 100,
+`cellGcmSetFlip` once or twice with no wait between, and label 101. Times in
+us from the flush, least / middle / most; "here" is the middle of an mle kit
+on a PC.
+
+| | One flip | here | Two flips | here |
+|---|---|---|---|---|
+| label 100 | 6.6 / 6.7 / 7.2 | 4.2 | 6.5 / 6.7 / 8.8 | 4.3 |
+| label 1 becomes -1 | 162 / 292 / 5419 | 4.2 | 268 / 297 / 553 | 4.3 |
+| label 101 | 193 / 325 / 5459 | 8.0 | 970 / 1147 / 1333 | 8.9 |
+| label 1 is 0 again | 14551 / 14606 / 14664 | 14865 | 14563 / 14608 / 14660 | 14285 |
+| flip handler calls | 1 in each round | 1 | 1 in each round | 1 |
+
+So the FIFO goes on past a flip that waits for the vblank, and past a second
+one too, and two flips have one end and one handler call. Which of the two
+pictures is shown was not looked at, nor more than two flips.
+
+The library writes the queue method (`#xE940`), label 1 and the flip method
+(`#xE920`), in that order ([PS3GCMSYS]). By the differences of the middles
+the queue method then takes the FIFO about 285 us and the flip method about
+33 us. The second pair takes about 820 us, more than the first; which of its
+two methods, is not known. Here they take no time. That is not modelled: the
+order of what a program sees is the same, and no program is known to count
+on the delay.
 
 ## The command processor (`fifo.lisp`)
 
