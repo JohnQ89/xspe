@@ -126,6 +126,14 @@
     (put-hex "  2D: blue, tile 33 (3E0000) " (out 20))
     (e2d-line g 12)
     (put-hex "  its first tile (line 12): white (3E3E3E) " (out 20))
+    ;; in 256 colours the 2D mapping ignores the tile number's bit 0: tile 5 is tile 4 (80h, colour 2), where the DS
+    ;; reads from A0h (colour 1, white; line.lisp)
+    (dotimes (i 32) (setf (aref *vr* (+ #x10000 128 i)) 2 (aref *vr* (+ #x10000 160 i)) 1))
+    (oam16 0 (logior 10 (ash 1 13) (ash 2 14))) (oam16 4 5)
+    (e2d-line g 12)
+    (put-hex "256 colours, odd tile, 2D: green, tile 4 (3E00) " (out 20))
+    (dotimes (i 64) (setf (aref *vr* (+ #x10000 128 i)) 0))
+    (oam16 0 (logior 10 (ash 2 14))) (oam16 4 1)
     ;; in a bitmap mode tiles 0-511 show nothing; tile 512 does
     (w #x00 (logior 3 (ash 1 12) #x40))
     (e2d-line g 12)

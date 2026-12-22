@@ -5,6 +5,7 @@ scrolled 4: x 124 (3E00) x 123 (3E) 00003E00
   x 123 0000003E
 object at 20..27: x 20 yellow (3E3E), x 28 red (3E) 00003E3E
   x 28 0000003E
+256 colours, odd tile, 2D: x 20 yellow (3E3E) 00003E3E
 window 0 x 0-9 objects only: x 5 backdrop (40404), x 10 red (3E) 00040404
   x 10 0000003E
 BG0 blended 8:8 over the backdrop (20221) 00020221
@@ -26,4 +27,4 @@ DISPCAPCNT bit 31 at line 192 (0) 00000000
 DISPCAPCNT bit 31 set in the frame, at its line 192 (1) 00000001
 shown while captured: the last capture's red (13E) 0000013E
   the capture's blue (FC00) 0000FC00
-frame hash 8C2DB0CF64AD4E11 lines 396 captures 1
+frame hash 8C2DB0CF64AD4E11 lines 397 captures 1

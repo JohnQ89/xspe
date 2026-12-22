@@ -38,6 +38,9 @@
     (agb-or (when (and (>= (logand cnt 7) 3) (< tile 512)) (return-from obj-texel 0)) nil)
     (if (= (bit-at a0 13) 1)
         (progn
+          ;; the GBA ignores bit 0 of a 256-colour object's tile number in the 2D mapping ([GBATEK] "OBJ Tile
+          ;; Number"); the DS keeps it here, as [SCARLETNX-NDSGPU] does *(unverified on a console)*
+          (agb-or (when (= d1 0) (setq address (logand address (lognot 32)))) nil)
           (setq address (+ address (* (ash y -3) (if (= d1 1) (ash w 3) #x400)) (* (logand y 7) 8)))
           (setq index (e2d-vram e 8 +sp-obj+ (+ address (* (ash x -3) 64) (logand x 7))))
           (if (= index 0)

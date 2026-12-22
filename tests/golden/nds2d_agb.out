@@ -12,7 +12,8 @@ forced blank: white (3E3E3E) 003E3E3E
 1D object's second tile (line 20): green, tile 2 (3E00) 00003E00
   2D: blue, tile 33 (3E0000) 003E0000
   its first tile (line 12): white (3E3E3E) 003E3E3E
+256 colours, odd tile, 2D: green, tile 4 (3E00) 00003E00
 mode 3, object tile 1: hidden, the backdrop (14) 00000014
   tile 512: white (3E3E3E) 003E3E3E
-frame hash 42337D68038DAE35 lines 183
+frame hash 42337D68038DAE35 lines 184
 [exit 0]
