@@ -30,8 +30,9 @@
            (let ((p (second (first (prove-insn-pair 'isa.mips::r3000a h
                                                     (list (list 'isa.mips::addu 1 plan dest)) :image image))))
                  (n (verify-insn-pair 'isa.mips::r3000a h 'isa.mips::addu plan dest nil 64 :image image)))
-             (format t "~A: proof ~(~A~), samples ~D/64, ~:[disagree~;agree~]~%"
-                     label (car p) n (eq (eq (car p) :proved) (= n 64))))))
+             ;; how many of a refuted plan's samples happen to agree is chance's: not said
+             (format t "~A: proof ~(~A~), samples ~:[not all~;all~] of 64, ~:[disagree~;agree~]~%"
+                     label (car p) (= n 64) (eq (eq (car p) :proved) (= n 64))))))
     (format t "addu's plan: ~S~%" (third row))
     (check "addu, the pair's plan" (third row) nil)
     (check "addu, the add alone (junk in bits 32 to 63)" junk nil)
