@@ -13,6 +13,9 @@
 ;;;; 3D picture (engine A's BG0 on the DS) is a hash of the pixel and the
 ;;;; frame. Each frame prints the hash of its lines (what the engine shows,
 ;;;; e2d-out, and its graphics before the master brightness, e2d-shown).
+;;;; Frames 0-63 take any registers. In the 32 after them no window is on and BLDCNT has no second target, so
+;;;; that the front layer alone shows in three of four (no effect, a blend with nothing behind it, a brightness
+;;;; with no first target), which random registers hardly ever give; the fourth darkens its first targets.
 ;;;; Built as the DS's engine (nds2d_random: engines A and B, frames in
 ;;;; turn) or the GBA's (nds2d_agb_random, agbbuild.lisp first: engine A).
 
@@ -102,6 +105,15 @@
   (e2d-io-write e 16 #x6C (rnd-below 65536))
   nil)
 
+;; a frame from 64: its windows off, and one of four BLDCNTs with no second target
+(defun front-registers (e frame)
+  (declare (type e2d e) (type u32 frame))
+  (let ((first (rnd-below 64)))
+    (declare (type u32 first))
+    (e2d-io-write e 32 0 (logand (e2d-dispcnt e) (lognot #xE000)))
+    (e2d-io-write e 16 #x50 (case (mod (ash frame -1) 4) (0 first) (1 (logior #x40 first)) (2 #x80) (t (logior #xC0 first)))))
+  nil)
+
 ;; between lines: a register of 08h-55h written again, at about one line in four
 (defun random-line-write (e)
   (declare (type e2d e))
@@ -121,12 +133,13 @@
     (declare (type u64 all))
     (e2d-reset *a* 0) (e2d-reset *b* 1)
     (dotimes (i 655360) (setf (aref *vr* i) (logand (rnd) #xFF)))
-    (dotimes (frame 64)
+    (dotimes (frame 96)
       (let ((e (agb-or *a* (if (= (logand frame 1) 0) *a* *b*))) (h 14695981039346656037))
         (declare (type e2d e) (type u64 h))
         (dotimes (i 2048) (setf (aref *pr* i) (logand (rnd) #xFF) (aref *or* i) (logand (rnd) #xFF)))
         (setq *pic* (rnd))
         (random-registers e frame)
+        (when (>= frame 64) (front-registers e frame))
         (e2d-frame-start e)
         (dotimes (y (agb-or 160 192))
           (e2d-line e y)
