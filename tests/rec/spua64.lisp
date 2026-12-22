@@ -55,6 +55,8 @@
                              (let* ((fn (symbol-name (first fi)))
                                     (v (cond ((and (eq name 'isa.spu::bisled) (string= fn "RB")) 3)
                                              ((member fn '("RT" "RA" "RB" "RC") :test #'string=) 3)
+                                             ;; a scale the manual defines for each conversion: 173 - i8, up to 126, and 155 - i8
+                                             ((string= fn "I8") 150)
                                              (t 1))))
                                (setq w (logior w (ash (logand v (1- (ash 1 (third fi)))) (second fi))))))
                            w))))

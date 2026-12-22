@@ -20,7 +20,8 @@
 ;; each SPU instruction emitted alone (spuglue.lisp's emitters, as rec_spuenc and rec_bytes_spu write them):
 ;; the scratch registers it takes are at most what gen.lisp counts for it, the spill's chosen sets included
 (defun spill-sample (name)
-  (isa-encode 'spu name :rt 3 :ra 4 :rb 5 :rc 6 :i7 5 :i8 9 :i10 7 :i16 #x1234 :i18 #x2345 :ca 1 :sa 2))
+  ;; i8: a scale the manual defines for each conversion (cflts, cfltu: 173 - i8, up to 126; csflt, cuflt: 155 - i8)
+  (isa-encode 'spu name :rt 3 :ra 4 :rb 5 :rc 6 :i7 5 :i8 150 :i10 7 :i16 #x1234 :i18 #x2345 :ca 1 :sa 2))
 (destructuring-bind (n eq below above spilling spilling-above)
     (spill-peak-check (remove 'isa.spu::stqd *spu-plans* :key #'car) 'isa.spu::spu
                       (lambda (name)
