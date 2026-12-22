@@ -12,7 +12,7 @@
 ;;;; effects, mosaic, the display modes (off, graphics, VRAM, main memory)
 ;;;; and the master brightness.
 ;;;;
-;;;; The GBA's display is this engine's ancestor (the agb-2d switch, AGB-OR):
+;;;; The GBA's display is this engine's ancestor (E2D-AGB, AGB-OR):
 ;;;; 240 dots a line, BG modes 0-5 (3-5 BG2 a bitmap through its affine
 ;;;; transform, BG-AGB-BITMAP), its colour effects at 5 bits, none of the DS's
 ;;;; additions (the extended palettes, the 3D BG0, the display modes, the
@@ -25,23 +25,27 @@
 
 (in-package :isa.nds2d)
 
-;; The GBA's display (the agb-2d switch, AGB-OR) works at 5 bits a channel: its colour effects take
+;; The GBA's display (E2D-AGB, AGB-OR) works at 5 bits a channel: its colour effects take
 ;; no rounding and saturate at 31 ([NBA] Sources/HW/PPU/Merge.cc); the line goes out at 6 bits (each
 ;; channel doubled), as the DS's does. Its forced blank is white too.
-(defun e2d-rgb6 (c)
-  "a 15-bit colour at the engine's bits a channel (#x00BBGGRR): the DS's 6, green's low bit the colour's
-   bit 15; the GBA's 5"
-  (declare (type u32 c))
-  (agb-or (logior (logand c #x1F) (ash (logand (ash c -5) #x1F) 8) (ash (logand (ash c -10) #x1F) 16))
-          (logior (ash (logand c #x1F) 1)
-                  (ash (logior (logand (ash c -4) #x3E) (bit-at c 15)) 8)
-                  (ash (logand (ash c -9) #x3E) 16))))
-
-(defmacro ch-max () (if (build-has :agb-2d) 31 63))
+;; The smallest helpers of a pixel are macros: with each line's function there twice, a C compiler leaves them as calls
+(defmacro rgb6 (c)
+  "a 15-bit colour at the DS's 6 bits a channel (#x00BBGGRR), green's low bit the colour's bit 15"
+  `(let ((c15 ,c))
+     (declare (type u32 c15))
+     (logior (ash (logand c15 #x1F) 1) (ash (logior (logand (ash c15 -4) #x3E) (bit-at c15 15)) 8)
+             (ash (logand (ash c15 -9) #x3E) 16))))
+(defmacro rgb6-agb (c)
+  "a 15-bit colour at the GBA's 5 bits a channel"
+  `(let ((c15 ,c))
+     (declare (type u32 c15))
+     (logior (logand c15 #x1F) (ash (logand (ash c15 -5) #x1F) 8) (ash (logand (ash c15 -10) #x1F) 16))))
+(eval-when (:compile-toplevel :load-toplevel :execute) (pushnew 'rgb6 *kind-names*))
+(defun e2d-rgb6 (c) "RGB6 for who shows the DS's colours" (declare (type u32 c)) (rgb6 c))
 
 (defmacro ch (c i) `(bit-field ,c (* 8 ,i) 8))
 
-(defun mix (a b ea eb sh rnd)
+(defun-kinds mix (a b ea eb sh rnd)
   "each channel min((a * ea + b * eb + rnd) >> sh, 63)"
   (declare (type u32 a b ea eb sh rnd))
   (let ((r 0))
@@ -50,7 +54,7 @@
       (setq r (logior r (ash (min (ch-max) (ash (+ (* (ch a i) ea) (* (ch b i) eb) rnd) (- sh))) (* 8 i)))))
     r))
 
-(defun brighter (a f rnd)
+(defun-kinds brighter (a f rnd)
   (declare (type u32 a f rnd))
   (let ((r 0))
     (declare (type u32 r))
@@ -58,7 +62,7 @@
       (setq r (logior r (ash (+ (ch a i) (ash (+ (* (- (ch-max) (ch a i)) f) rnd) -4)) (* 8 i)))))
     r))
 
-(defun darker (a f rnd)
+(defun-kinds darker (a f rnd)
   (declare (type u32 a f rnd))
   (let ((r 0))
     (declare (type u32 r))
@@ -79,26 +83,23 @@
 
 (defmacro bgl (bg x) `(aref *bgl* (+ (* ,bg 256) ,x)))
 
-(defun bg-pal (e index)
-  (declare (type e2d e) (type u32 index))
-  (logior #x10000 (e2d-pal e 16 (+ (* (e2d-id e) #x400) (* index 2)))))
+(defmacro bg-pal (e index) `(logior #x10000 (e2d-pal ,e 16 (+ (* (e2d-id ,e) #x400) (* ,index 2)))))
+(defmacro bg8 (e at) `(e2d-vram ,e 8 +sp-bg+ ,at))
+(defmacro bg16 (e at) `(e2d-vram ,e 16 +sp-bg+ (logand ,at (lognot 1))))
 
-(defun bg8 (e at) (declare (type e2d e) (type u32 at)) (e2d-vram e 8 +sp-bg+ at))
-(defun bg16 (e at) (declare (type e2d e) (type u32 at)) (e2d-vram e 16 +sp-bg+ (logand at (lognot 1))))
-
-(defun bg-tiles (e cnt)
+(defun-kinds bg-tiles (e cnt)
   "a background's tiles' base (engine A adds DISPCNT bits 24-26 x 64 KiB; the GBA's BGxCNT has 2 bits)"
   (declare (type e2d e) (type u32 cnt))
   (agb-or (ash (bit-field cnt 2 2) 14)
           (+ (ash (bit-field cnt 2 4) 14) (if (= (e2d-id e) 0) (ash (bit-field (e2d-dispcnt e) 24 3) 16) 0))))
 
-(defun bg-map (e cnt)
+(defun-kinds bg-map (e cnt)
   "a background's map's base (engine A adds DISPCNT bits 27-29 x 64 KiB)"
   (declare (type e2d e) (type u32 cnt))
   (agb-or (ash (bit-field cnt 8 5) 11)
           (+ (ash (bit-field cnt 8 5) 11) (if (= (e2d-id e) 0) (ash (bit-field (e2d-dispcnt e) 27 3) 16) 0))))
 
-(defun bg-tiles16-line (e bg tiles map wide hofs yo)
+(defun-kinds bg-tiles16-line (e bg tiles map wide hofs yo)
   "a text background's line of 16-colour tiles without mosaic, a tile's row at a time: TILES the tiles' base, MAP the
    map's row's, WIDE 1 a map of 64 columns, HOFS and YO the first pixel's place in it"
   (declare (type e2d e) (type u32 bg tiles map wide hofs yo))
@@ -118,7 +119,7 @@
                (setq px (+ px n) xo (logand (+ xo n) #x1FF)))))
   nil)
 
-(defun bg-text-line (e bg py)
+(defun-kinds bg-text-line (e bg py)
   "a text background's line PY: its map's entry read once a tile"
   (declare (type e2d e) (type u32 bg py))
   (let* ((cnt (bgcnt e bg)) (mos (reg16 e #x4C)) (mosaic (bit-at cnt 6)) (mw (+ 1 (bit-field mos 0 4)))
@@ -159,7 +160,7 @@
                     (if (= index 0) 0 (bg-pal e (+ (* (ash entry -12) 16) index))))))))
     nil))
 
-(defun affine-texel (e bg cnt extended tiles map ext x y)
+(defun-kinds affine-texel (e bg cnt extended tiles map ext x y)
   "BG2's or BG3's pixel at its texel X Y: an affine map of 8-bit entries (EXTENDED 0), or the DS's extended
    background: a map of 16-bit entries, or a bitmap (BGxCNT bit 7) of 128 x 128, 256 x 256, 512 x 256 or
    512 x 512; TILES, MAP and EXT (DISPCNT bit 30) as the line has them"
@@ -197,7 +198,7 @@
                  (logior #x10000 (e2d-vram e 16 +sp-bgext+ (+ (* bg #x2000) (* (ash entry -12) 512) (* index 2)))))
                 (t (bg-pal e index)))))))
 
-(defun large-texel (e cnt x y)
+(defun-kinds large-texel (e cnt x y)
   "mode 6's BG2 at its texel X Y: a 256-colour bitmap of 512 x 1024 or 1024 x 512"
   (declare (type e2d e) (type u32 cnt) (type s32 x y))
   (let ((w (if (= (bit-at cnt 14) 1) 1024 512)) (h (if (= (bit-at cnt 14) 1) 512 1024)) (c 0))
@@ -208,7 +209,7 @@
     (setq c (bg8 e (+ (* y w) x)))
     (if (= c 0) 0 (bg-pal e c))))
 
-(defun agb-bitmap-texel (e mode frame x y)
+(defun-kinds agb-bitmap-texel (e mode frame x y)
   "the GBA's BG2 in its bitmap mode MODE at its texel X Y: mode 3 240 x 160 of 15-bit colours, mode 4 240 x 160
    of palette indices (0 transparent), mode 5 160 x 128 of 15-bit colours; FRAME (0 or A000h) the one DISPCNT
    bit 4 picks in modes 4 and 5; outside it, nothing ([NBA] Sources/HW/PPU/Background.cc)"
@@ -219,7 +220,7 @@
           ((= mode 4) (let ((c (bg8 e (+ frame (* y w) x)))) (declare (type u32 c)) (if (= c 0) 0 (bg-pal e c))))
           (t (logior #x10000 (logand (bg16 e (+ frame (* 2 (+ (* y w) x)))) #x7FFF))))))
 
-(defun bg-rotated-line (e bg kind mode)
+(defun-kinds bg-rotated-line (e bg kind mode)
   "BG2's or BG3's line through its affine transform: each pixel's texel the internal reference point (the
    mosaic block's first line's, under mosaic) moved by PA and PC a dot; KIND 0 an affine map, 1 the DS's
    extended background, 2 mode 6's large bitmap, 3 the GBA's bitmap mode MODE"
@@ -241,7 +242,7 @@
                     (t (agb-bitmap-texel e mode frame x y))))))
     nil))
 
-(defun bg-3d-line (e py)
+(defun-kinds bg-3d-line (e py)
   "engine A's BG0 as the 3D picture's line PY, moved by BG0's horizontal scroll"
   (declare (type e2d e) (type u32 py))
   (let ((hofs (sext 9 (logand (reg16 e #x10) #x1FF))))
@@ -255,7 +256,7 @@
                   0))))
     nil))
 
-(defun bg-line (e bg mode py)
+(defun-kinds bg-line (e bg mode py)
   "background BG's line PY in BG mode MODE: the GBA's modes 0-5 (0 four text BGs, 1 two and BG2 affine, 2 BG2
    and BG3 affine, 3-5 BG2 a bitmap), or the DS's 0-6; nothing where the mode has no such background"
   (declare (type e2d e) (type u32 bg mode py))
@@ -275,11 +276,11 @@
 
 ;;; ---- windows ----
 
-(defun in-span (v lo hi)
+(defun-kinds in-span (v lo hi)
   (declare (type u32 v lo hi))
   (if (<= lo hi) (and (>= v lo) (< v hi)) (or (>= v lo) (< v hi))))
 
-(defun window-line (e py)
+(defun-kinds window-line (e py)
   "the layers each pixel of line PY may show, into *WMASK*: bits 0-3 the backgrounds, 4 the objects, 5 the
    colour effects; window 0 over window 1 over the objects' window over the outside, everything without one"
   (declare (type e2d e) (type u32 py))
@@ -302,7 +303,7 @@
 
 ;;; ---- the composition ----
 
-(defun front-layers (e px mask order count)
+(defun-kinds front-layers (e px mask order count)
   "the two front layers that show a pixel at PX: 0-3 a background, 4 the objects, 5 the backdrop (behind them
    all); the front one in bits 0-3, the one behind it in bits 4-7. ORDER holds the COUNT backgrounds DISPCNT
    shows, front to back (by priority, then by number), 4 bits each: the number, then the priority; the objects
@@ -324,15 +325,15 @@
       (setq first 4))
     (logior first (ash 5 4))))
 
-(defun layer-rgb (e layer px three-d backdrop)
+(defun-kinds layer-rgb (e layer px three-d backdrop)
   "the colour (the engine's bits a channel) layer LAYER (as FRONT-LAYERS numbers them) shows at PX"
   (declare (type e2d e) (type u32 layer px three-d backdrop))
   (cond ((= layer 5) backdrop)
-        ((= layer 4) (e2d-rgb6 (aref (e2d-o-col e) px)))
+        ((= layer 4) (rgb6 (aref (e2d-o-col e) px)))
         ((and (= layer 0) (= three-d 1)) (logand (bgl 0 px) #xFFFFFF))
-        (t (e2d-rgb6 (logand (bgl layer px) #xFFFF)))))
+        (t (rgb6 (logand (bgl layer px) #xFFFF)))))
 
-(defun front-layer-line (e order count three-d backdrop)
+(defun-kinds front-layer-line (e order count three-d backdrop)
   "a line on which no window is on and no colour effect can show, into e2d-shown: painted from the back, the backdrop,
    then for each priority its backgrounds (ORDER and COUNT as FRONT-LAYERS takes them) and the objects over them"
   (declare (type e2d e) (type u32 order three-d backdrop) (type (integer 0 4) count))
@@ -354,14 +355,14 @@
                   (dotimes (px (e2d-width))
                     (let ((c (bgl n px)))
                       (setf (aref (e2d-shown e) px)
-                            (if (= c 0) (aref (e2d-shown e) px) (e2d-rgb6 (logand c #xFFFF))))))))))
+                            (if (= c 0) (aref (e2d-shown e) px) (rgb6 (logand c #xFFFF))))))))))
         (when (<= objects p)
           (dotimes (px (e2d-width))
             (setf (aref (e2d-shown e) px)
-                  (if (= (aref (e2d-o-prio e) px) p) (e2d-rgb6 (aref (e2d-o-col e) px)) (aref (e2d-shown e) px))))))))
+                  (if (= (aref (e2d-o-prio e) px) p) (rgb6 (aref (e2d-o-col e) px)) (aref (e2d-shown e) px))))))))
   nil)
 
-(defun compose-line (e py)
+(defun-kinds compose-line (e py)
   "the engine's backgrounds and objects composed on line PY into e2d-shown (the engine's bits a channel): each
    shown background's line made, then at each pixel the two front layers through the windows and BLDCNT's
    colour effects, or the front one alone where neither can show (FRONT-LAYER-LINE)"
@@ -371,7 +372,7 @@
          (bld (reg16 e #x50)) (ab (reg16 e #x52))
          (eva (min 16 (bit-field ab 0 5))) (evb (min 16 (bit-field ab 8 5)))
          (evy (min 16 (bit-field (reg16 e #x54) 0 5)))
-         (backdrop (e2d-rgb6 (e2d-pal e 16 (* (e2d-id e) #x400)))) (order 0) (count 0))
+         (backdrop (rgb6 (e2d-pal e 16 (* (e2d-id e) #x400)))) (order 0) (count 0))
     (declare (type u32 cnt mode bgs three-d bld ab eva evb evy backdrop order) (type u3 count))
     (when (= (bit-at cnt 7) 1)
       ;; forced blank: white
@@ -418,7 +419,7 @@
                                (t t-rgb))))))))
     nil))
 
-(defun e2d-line (e line)
+(defun-kinds make-line (e line)
   "the engine's line LINE (0-191) into e2d-out; engine A's capture of it; the affine points moved on"
   (declare (type e2d e) (type u32 line))
   (let* ((cnt (e2d-dispcnt e)) (display (agb-or 1 (logand (ash cnt -16) (if (= (e2d-id e) 0) 3 1))))
@@ -436,8 +437,8 @@
       (setq c (cond ((= (e2d-on e) 0) (if (= (e2d-id e) 0) 0 #x3F3F3F))
                     ((= display 0) #x3F3F3F)
                     ((= display 1) (aref (e2d-shown e) x))
-                    ((= display 2) (e2d-rgb6 (e2d-vram e 16 +sp-lcdc+ (+ (* (bit-field cnt 18 2) #x20000) (* 2 (+ (* line 256) x))))))
-                    (t (e2d-rgb6 (aref (e2d-mmem e) (+ (* line 256) x))))))
+                    ((= display 2) (rgb6 (e2d-vram e 16 +sp-lcdc+ (+ (* (bit-field cnt 18 2) #x20000) (* 2 (+ (* line 256) x))))))
+                    (t (rgb6 (aref (e2d-mmem e) (+ (* line 256) x))))))
       ;; the master brightness: toward white (1) or black (2); the GBA's line out at 6 bits a channel
       (setf (aref (e2d-out e) x)
             (agb-or (wrap 32 (ash c 1)) (cond ((= bm 1) (brighter c f 0)) ((= bm 2) (darker c f 0)) (t c)))))
@@ -450,4 +451,10 @@
         (setf (aref (e2d-ref-x e) k) (sext 32 (wrap 32 (+ (aref (e2d-ref-x e) k) (sext 16 (reg16 e (+ at 2))))))
               (aref (e2d-ref-y e) k) (sext 32 (wrap 32 (+ (aref (e2d-ref-y e) k) (sext 16 (reg16 e (+ at 6)))))))))
     (setf (e2d-lines e) (+ (e2d-lines e) 1)))
+  nil)
+
+(defun e2d-line (e line)
+  "the engine's line LINE made (MAKE-LINE), as the DS's engines do or as the GBA's display"
+  (declare (type e2d e) (type u32 line))
+  (if (= (e2d-agb e) 1) (make-line-agb e line) (make-line e line))
   nil)

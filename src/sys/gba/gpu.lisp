@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The glue between the board and src/isa/nds2d, the DS's 2D engine, which
-;;;; grew from the GBA's display and is built as it with the agb-2d switch
-;;;; (src/sys/gba/machine.cmake): 240 dots a line, BG modes 0-5, the colour
+;;;; grew from the GBA's display and is it in an engine made with AGB 1
+;;;; (*GBA-2D*): 240 dots a line, BG modes 0-5, the colour
 ;;;; effects at 5 bits ([NBA] Sources/HW/PPU). The board calls:
 ;;;;
 ;;;;   (gba-gpu-io-read byte), (gba-gpu-io-write byte v mask)   the display's
@@ -23,7 +23,7 @@
 
 (declaim (type isa.nds2d:e2d *gba-2d*) (type (simple-array (unsigned-byte 32) (38400)) *gba-frame*)
          (type u64 *gpu-frames*))
-(defvar *gba-2d* (isa.nds2d:make-e2d))
+(defvar *gba-2d* (isa.nds2d:make-e2d :agb 1))
 (defvar *gba-frame* (make-array 38400 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *gpu-frames* 0)
 

@@ -16,8 +16,9 @@
 ;;;; Frames 0-63 take any registers. In the 32 after them no window is on and BLDCNT has no second target, so
 ;;;; that the front layer alone shows in three of four (no effect, a blend with nothing behind it, a brightness
 ;;;; with no first target), which random registers hardly ever give; the fourth darkens its first targets.
-;;;; Built as the DS's engine (nds2d_random: engines A and B, frames in
-;;;; turn) or the GBA's (nds2d_agb_random, agbbuild.lisp first: engine A).
+;;;; The DS's engines A and B first, frames in turn, then the GBA's display
+;;;; from the same sequence's start: both kinds in one program, as the DS
+;;;; with the GBA in it has them.
 
 (in-package :isa.nds2d)
 
@@ -46,21 +47,22 @@
 
 ;; the DS: five spaces of 128 KiB (+sp-...+); the GBA: the backgrounds' VRAM from 0, the objects' 32 KiB from
 ;; 10000h, as agb.lisp's
-(defun vat (space offset)
-  (declare (type u8 space) (type u32 offset))
-  (agb-or (if (= space +sp-obj+) (+ #x10000 (logand offset #x7FFF)) (logand offset #x1FFFF))
-          (+ (* space 131072) (logand offset #x1FFFF))))
+(defun vat (e space offset)
+  (declare (type e2d e) (type u8 space) (type u32 offset))
+  (if (= (e2d-agb e) 1)
+      (if (= space +sp-obj+) (+ #x10000 (logand offset #x7FFF)) (logand offset #x1FFFF))
+      (+ (* space 131072) (logand offset #x1FFFF))))
 
 (defun e2d-vram (e width space offset)
-  (declare (type e2d e) (type u8 width space) (type u32 offset) (ignore e))
+  (declare (type e2d e) (type u8 width space) (type u32 offset))
   (if (= width 8)
-      (aref *vr* (vat space offset))
-      (logior (aref *vr* (vat space offset)) (ash (aref *vr* (vat space (+ offset 1))) 8))))
+      (aref *vr* (vat e space offset))
+      (logior (aref *vr* (vat e space offset)) (ash (aref *vr* (vat e space (+ offset 1))) 8))))
 
 (defun e2d-vram-write (e width space offset value)
-  (declare (type e2d e) (type u8 width space) (type u32 offset value) (ignore e width))
-  (setf (aref *vr* (vat space offset)) (logand value #xFF)
-        (aref *vr* (vat space (+ offset 1))) (bit-field value 8 8))
+  (declare (type e2d e) (type u8 width space) (type u32 offset value) (ignore width))
+  (setf (aref *vr* (vat e space offset)) (logand value #xFF)
+        (aref *vr* (vat e space (+ offset 1))) (bit-field value 8 8))
   nil)
 
 (defun e2d-pal (e width offset)
@@ -78,9 +80,10 @@
     (declare (type u64 h))
     (logand (ash h -32) (if (= (logand (ash h -24) 3) 0) #x003F3F3F #x1F3F3F3F))))
 
-(declaim (type e2d *a* *b*))
+(declaim (type e2d *a* *b* *g*))
 (defvar *a* (make-e2d))
 (defvar *b* (make-e2d))
+(defvar *g* (make-e2d :agb 1))
 
 ;; the registers a frame takes: every byte from 08h to 5Fh, DISPCNT's, DISPCAPCNT's off, MASTER_BRIGHT's
 (defun random-registers (e frame)
@@ -123,25 +126,28 @@
 
 (defun hash-line (h e)
   (declare (type u64 h) (type e2d e))
-  (dotimes (x (e2d-width))
+  (dotimes (x (if (= (e2d-agb e) 1) 240 256))
     (setq h (wrap 64 (* (logxor h (aref (e2d-out e) x)) 1099511628211)))
     (setq h (wrap 64 (* (logxor h (aref (e2d-shown e) x)) 1099511628211))))
   h)
 
-(define-entry main "main" ()
+(defun run-frames (agb)
+  "96 frames of the DS's engines, or of the GBA's display (AGB 1), from the sequence's start"
+  (declare (type u32 agb))
+  (setq *seed* #x9E3779B97F4A7C15)
   (let ((all 14695981039346656037))
     (declare (type u64 all))
-    (e2d-reset *a* 0) (e2d-reset *b* 1)
+    (e2d-reset *a* 0) (e2d-reset *b* 1) (e2d-reset *g* 0)
     (dotimes (i 655360) (setf (aref *vr* i) (logand (rnd) #xFF)))
     (dotimes (frame 96)
-      (let ((e (agb-or *a* (if (= (logand frame 1) 0) *a* *b*))) (h 14695981039346656037))
+      (let ((e (if (= agb 1) *g* (if (= (logand frame 1) 0) *a* *b*))) (h 14695981039346656037))
         (declare (type e2d e) (type u64 h))
         (dotimes (i 2048) (setf (aref *pr* i) (logand (rnd) #xFF) (aref *or* i) (logand (rnd) #xFF)))
         (setq *pic* (rnd))
         (random-registers e frame)
         (when (>= frame 64) (front-registers e frame))
         (e2d-frame-start e)
-        (dotimes (y (agb-or 160 192))
+        (dotimes (y (if (= agb 1) 160 192))
           (e2d-line e y)
           (setq h (hash-line h e))
           (random-line-write e))
@@ -152,6 +158,12 @@
         (host-write-string " hash ") (host-write-hex h 16)
         (host-newline)))
     (host-write-string "all frames ") (host-write-hex all 16)
-    (host-newline)))
+    (host-newline))
+  nil)
+
+(define-entry main "main" ()
+  (run-frames 0)
+  (run-frames 1)
+  0)
 
 #-ctil (main)

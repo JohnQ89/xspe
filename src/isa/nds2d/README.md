@@ -12,11 +12,12 @@ An area of its own, not machine glue: the PS1's display control and
 display reading are in its GPU area too (src/isa/psxgpu, GP1 and
 display-rgb), the 2D engine is the GBA's as well, and it is tested
 without the nds machine. The GBA's display, which the DS's engines grew
-from, is this engine built with the agb-2d switch (src/sys/gba): 240 dots
+from, is this engine made with `:agb 1` (src/sys/gba): 240 dots
 a line, BG modes 0-5 (3-5 BG2 a bitmap through its affine transform), its
 colour effects at 5 bits with no rounding, the objects' 1D mapping at
 DISPCNT bit 6 and tiles 0-511 hidden in the bitmap modes, none of the
-DS's additions (`AGB-OR` in the files, a constant of the build). It is not an ISA (no
+DS's additions (`AGB-OR` in the files; a line's functions are compiled for each
+kind, `DEFUN-KINDS`, so one build holds both and no pixel tests it). It is not an ISA (no
 commands, only registers): a machine as psxgpu's state is.
 
 Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
@@ -54,7 +55,7 @@ picture's anti-aliased edges (src/isa/ndsgx's gap).
 
 ## Tests (`tests/isa/nds2d`)
 
-`nds2d_agb`, `lower_nds2d_agb` (agbbuild.lisp, agb.lisp): the GBA's
+`nds2d_agb`, `lower_nds2d_agb` (agb.lisp): the GBA's
 display, lines whose labels hold the value worked out by hand (the
 bitmap modes, a frame of mode 4, mode 5's size, the 240th dot, alpha,
 brighten and darken at 5 bits, forced blank, an object's 1D and 2D
@@ -68,8 +69,8 @@ display modes, engine B, a capture into bank B), then a frame of every part (a r
 bitmap, an affine BG, an affine object, mosaic, both windows, darken)
 hashed; evaluated and lowered, the same output.
 
-`lower_nds2d_random`, `lower_nds2d_agb_random` (random.lisp, as the DS's
-engines and as the GBA's): 64 frames of pseudo-random registers, palette,
+`lower_nds2d_random` (random.lisp, the DS's engines and then the GBA's
+display, in one program): 64 frames of pseudo-random registers, palette,
 OAM and VRAM, some registers written again between lines, each frame's
 hash of what the engine shows and of its graphics before the master
 brightness. No label is worked out by hand: they hold the engine's

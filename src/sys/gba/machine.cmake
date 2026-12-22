@@ -16,8 +16,6 @@ set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
 set(XSPE_A32_BUS ON)
-# the display: the DS's 2D engine, which grew from the GBA's, as the GBA's (src/isa/nds2d, the agb-2d switch)
-set(XSPE_NDS2D_AGB ON)
 # the GBA's CPU: ARMv4T, the ARM7TDMI (src/isa/a32/model/arm7tdmi.lisp), unless the user's -DXSPE_A32_MODELS says
 # otherwise
 if(NOT DEFINED CACHE{XSPE_A32_MODELS})

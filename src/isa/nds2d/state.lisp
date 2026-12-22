@@ -43,6 +43,7 @@
 
 (defstruct (e2d (:conc-name e2d-))
   (id 0 :type u8)                        ; 0 engine A, 1 engine B
+  (agb 0 :type u8)                       ; 1: the GBA's display, set as it is made; 0: the DS's engine
   (on 1 :type u8)                        ; POWCNT1's bit for the engine (1 A, 9 B): the machine's
   (regs (make-array 112 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (112)))
   (ref-x (make-array 2 :element-type '(signed-byte 32) :initial-element 0) :type (simple-array (signed-byte 32) (2)))
@@ -64,17 +65,34 @@
   (capturing 0 :type u8)
   (lines 0 :type u64) (captured 0 :type u64))
 
-;; (agb-or agb ds): AGB in a build of the GBA's display (the agb-2d switch), else DS: a constant of the build
-(defmacro agb-or (agb ds) (if (build-has :agb-2d) agb ds))
-;; a line's dots: 240 on the GBA, 256 on the DS
-(defmacro e2d-width () (if (build-has :agb-2d) 240 256))
+;; What an engine is, the DS's or the GBA's display, is its own value (E2D-AGB), not the build's: the DS has the GBA in
+;; it, so one build holds both. What makes a line is written once and compiled for each kind (DEFUN-KINDS), and E2D-LINE
+;; picks the kind once a line: no pixel tests it. In such a function (AGB-OR agb ds) is AGB in the GBA's and DS in the
+;; DS's, (E2D-WIDTH) a line's dots, 240 or 256, (CH-MAX) a channel's largest value in the engine, 31 or 63, and a call
+;; of another one goes to the same kind's: NAME is the DS's function, NAME-AGB the GBA's.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *kind-names* nil "the functions DEFUN-KINDS defined")
+  (defun agb-name (name) (intern (concatenate 'string (symbol-name name) "-AGB") :isa.nds2d))
+  (defun kind-form (x agb)
+    "the form X in a function of the GBA's kind (AGB true) or of the DS's"
+    (cond ((and agb (symbolp x) (member x *kind-names*)) (agb-name x))
+          ((atom x) x)
+          ((eq (car x) 'agb-or) (kind-form (if agb (second x) (third x)) agb))
+          ((equal x '(e2d-width)) (if agb 240 256))
+          ((equal x '(ch-max)) (if agb 31 63))
+          (t (cons (kind-form (car x) agb) (kind-form (cdr x) agb))))))
+(defmacro defun-kinds (name args &body body)
+  "the function NAME for the DS's engines and NAME-AGB for the GBA's display"
+  (pushnew name *kind-names*)
+  `(progn (defun ,name ,args ,@(kind-form body nil))
+          (defun ,(agb-name name) ,args ,@(kind-form body t))))
 
 (defmacro reg8 (e at) `(aref (e2d-regs ,e) ,at))
 (defmacro reg16 (e at) `(logior (aref (e2d-regs ,e) ,at) (ash (aref (e2d-regs ,e) (+ ,at 1)) 8)))
 (defmacro reg32 (e at) `(logior (reg16 ,e ,at) (ash (reg16 ,e (+ ,at 2)) 16)))
 
 ;; DISPCNT: 32 bits on the DS; the GBA's is 16 (its next halfword is the green swap, which no rule here reads)
-(defun e2d-dispcnt (e) (declare (type e2d e)) (agb-or (reg16 e #x00) (reg32 e #x00)))
+(defun e2d-dispcnt (e) (declare (type e2d e)) (if (= (e2d-agb e) 1) (reg16 e #x00) (reg32 e #x00)))
 (defun e2d-capcnt (e) (declare (type e2d e)) (reg32 e #x64))
 (defun bgcnt (e bg) (declare (type e2d e) (type u8 bg)) (reg16 e (+ 8 (* 2 bg))))
 

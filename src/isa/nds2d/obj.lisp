@@ -8,7 +8,7 @@
 ;;;; GPU2D_Soft.cpp). The result is a line of o-col (15-bit colour),
 ;;;; o-prio (0-3, 4 none), o-kind (0 plain, 1 semi-transparent, 2 bitmap,
 ;;;; whose alpha + 1 is in o-alpha) and o-win (the object window covers the
-;;;; pixel). On the GBA (the agb-2d switch): the 1D mapping is DISPCNT bit 6
+;;;; pixel). On the GBA (E2D-AGB): the 1D mapping is DISPCNT bit 6
 ;;;; at 32 bytes a tile, there are no extended palettes and no bitmap objects
 ;;;; (attribute 0's mode 3 shows nothing), and in the bitmap modes tiles
 ;;;; 0-511 show nothing ([NBA] Sources/HW/PPU/Sprite.cc).
@@ -24,11 +24,11 @@
 (defvar +obj-h+ (make-array 16 :element-type '(unsigned-byte 8)
                                :initial-contents '(8 8 16 8 16 8 32 8 32 16 32 8 64 32 64 8)))
 
-(defun obj16 (e at)
+(defun-kinds obj16 (e at)
   (declare (type e2d e) (type u32 at))
   (e2d-vram e 16 +sp-obj+ (logand at (lognot 1))))
 
-(defun obj-texel (e cnt a0 a2 w x y)
+(defun-kinds obj-texel (e cnt a0 a2 w x y)
   "the colour of an object's texel X Y (of width W), bit 16 set when it is not transparent; CNT is DISPCNT"
   (declare (type e2d e) (type u32 cnt a0 a2 w x y))
   (let* ((tile (logand a2 #x3FF)) (d1 (agb-or (bit-at cnt 6) (bit-at cnt 4)))
@@ -55,7 +55,7 @@
               0
               (logior #x10000 (e2d-pal e 16 (+ (* (e2d-id e) #x400) #x200 (* (+ (* (ash a2 -12) 16) index) 2)))))))))
 
-(defun obj-bitmap (e cnt a2 w x y)
+(defun-kinds obj-bitmap (e cnt a2 w x y)
   "a bitmap object's pixel, bit 16 set when its bit 15 is; CNT is DISPCNT"
   (declare (type e2d e) (type u32 cnt a2 w x y))
   (let ((tile (logand a2 #x3FF)) (address 0) (c 0))
@@ -69,7 +69,7 @@
     (setq c (obj16 e address))
     (if (= (bit-at c 15) 1) (logior #x10000 c) 0)))
 
-(defun obj-pixel (e cnt a0 a1 a2 kind w h pa pb pc pd dx dy)
+(defun-kinds obj-pixel (e cnt a0 a1 a2 kind w h pa pb pc pd dx dy)
   "an object's pixel at DX DY of its bounds: the colour with bit 16 set, or 0; W x H its size, PA-PD its matrix
    (an affine object's), CNT DISPCNT, all read once for the object's line"
   (declare (type e2d e) (type u32 cnt a0 a1 a2 kind w h) (type s32 pa pb pc pd dx dy))
@@ -88,7 +88,7 @@
         (obj-bitmap e cnt a2 w x y)
         (obj-texel e cnt a0 a2 w x y))))
 
-(defun e2d-objects (e line)
+(defun-kinds e2d-objects (e line)
   "the objects' line LINE into o-col, o-prio, o-kind, o-alpha, o-win"
   (declare (type e2d e) (type u32 line))
   (dotimes (i 256)

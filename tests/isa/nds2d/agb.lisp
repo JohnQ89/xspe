@@ -1,7 +1,7 @@
-;;;; agb.lisp - the 2D engine as the GBA's display (the agb-2d switch) on hand-made lines: bitmap modes, effects, objects.
+;;;; agb.lisp - the 2D engine as the GBA's display (E2D-AGB 1) on hand-made lines: bitmap modes, effects, objects.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded after agbbuild.lisp and src/isa/nds2d. The memories are the
+;;;; Loaded after src/isa/nds2d. The memories are the
 ;;;; test's own (the hooks defined again over arrays, as src/sys/gba/gpu.lisp
 ;;;; does over the GBA's VRAM, palette and OAM). Each label holds the value
 ;;;; worked out by hand from the GBA's rules (GBATEK "LCD I/O Color Special
@@ -44,7 +44,7 @@
 (defun v16 (at c) (declare (type u32 at c)) (setf (aref *vr* at) (logand c #xFF) (aref *vr* (+ at 1)) (ash c -8)) nil)
 
 (declaim (type e2d *g*))
-(defvar *g* (make-e2d))
+(defvar *g* (make-e2d :agb 1))
 
 (defun w (at v) (declare (type u32 at v)) (e2d-io-write *g* 16 at v))
 (defun out (x) (declare (type u32 x)) (aref (e2d-out *g*) x))
