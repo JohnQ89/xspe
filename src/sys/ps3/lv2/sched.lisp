@@ -133,7 +133,8 @@
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))
-  (setf (aref *thr-last-call* slot) no-call)
+  (setf (aref *thr-last-call* slot) no-call
+        (aref *prx-once-depth* slot) 0)
   (ppu-thread-setup-cpu (thr-cpu slot) slot (thread-exit-lr)))
 
 (defun os-call-p (slot)
@@ -390,7 +391,7 @@
                            ((= w wait-lwmutex) "lwmutex") ((= w wait-cond) "cond") ((= w wait-lwcond) "lwcond")
                            ((= w wait-sema) "semaphore") ((= w wait-rlock) "rwlock read") ((= w wait-wlock) "rwlock write")
                            ((= w wait-eflag) "event flag") ((= w wait-equeue) "event queue") ((= w wait-retry) "a retried call")
-                           ((= w wait-spu-group) "SPU thread group")
+                           ((= w wait-spu-group) "SPU thread group") ((= w wait-once) "once")
                            (t "?"))))
 
 (defun lv2-stall-body ()

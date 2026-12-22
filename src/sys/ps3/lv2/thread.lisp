@@ -69,6 +69,7 @@
 (defconstant wait-equeue 11)
 (defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
 (defconstant wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
+(defconstant wait-once 14)                 ; sys_ppu_thread_once (prx4user.lisp): guest once_ctrl address WOBJ
 
 ;; LV2's own arrays by slot, beside the machinery's (src/core/sched/table.lisp)
 (declaim (type (simple-array ppu (128)) *thr-cpu*)

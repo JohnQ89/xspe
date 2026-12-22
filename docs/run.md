@@ -1122,9 +1122,9 @@ pad already), the rest as usual.
   `calls N module::function (weak W strong S)`: W calls done without the
   lock, S that took it.
   On host threads, `--profile` also prints per-caller machine-lock hold, wait,
-  and wake-to-reacquire times (`sched-lock: ...`), and `run: spu sleeps for a
-  lost reservation that a store ended N` counts the SPUs woken at the store
-  that took their reservation.
+  and wake-to-reacquire times (`sched_lock <caller>: calls=...`), and `run: spu
+  sleeps for a lost reservation that a store ended N` counts the SPUs woken at
+  the store that took their reservation.
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 * `--log 4` on Horizon (the Switch and the Switch 2, a build with the
   kernel: the `hle` and `mle` modes): the IPC trace. One line for each

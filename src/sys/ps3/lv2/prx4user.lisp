@@ -345,7 +345,8 @@
 
 (defun prx-thread-reset ()
   (setq *prx-scratch* 0)
-  (dotimes (i 8) (setf (aref *ppu-atexit* i) 0)))
+  (dotimes (i 8) (setf (aref *ppu-atexit* i) 0))
+  (dotimes (i 128) (setf (aref *prx-once-depth* i) 0)))
 
 (defhle "sysPrxForUser" "sys_ppu_thread_create"
     ((thread-id u32) (entry u32) (arg u64) (prio s32) (stacksize u32) (flags u64) (threadname u32))
@@ -407,15 +408,94 @@
 
 (defconstant sys_ppu_thread_once_init 0)
 (defconstant sys_ppu_thread_done_init 1)
+(defconstant sys_ppu_thread_running_init 2)  ; init routine running, no waiters yet
+(defconstant sys_ppu_thread_wait_init 3)     ; init routine running, waiters sleeping on wait-once
+(defconstant prx-once-depth-max 8)
 
-;; The first caller runs INIT (a tail call returning to its caller). The
-;; control word says done before INIT has run: a thread calling meanwhile
-;; does not wait for it (LV2 makes it wait on a mutex).
+(declaim (type (simple-array (unsigned-byte 8) (128)) *prx-once-depth*)
+         (type (simple-array (unsigned-byte 32) (1024)) *prx-once-ctrl*)
+         (type (simple-array (unsigned-byte 64) (1024)) *prx-once-lr* *prx-once-toc*))
+(defparameter *prx-once-depth* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *prx-once-ctrl* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *prx-once-lr* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *prx-once-toc* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+
+;; Internal completion thunk for sys_ppu_thread_once: INIT returns here so
+;; once_ctrl moves to DONE only after INIT has finished, then wakes every
+;; waiter sleeping on wait-once.
+(defhle "sysPrxForUser" "_xspe_ppu_thread_once_done" ()
+  (:returns void)
+  (let* ((slot *thr-current*)
+         (d (aref *prx-once-depth* slot)))
+    (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) d))
+    (when (> d 0)
+      (let* ((nd (- d 1))
+             (idx (+ (* slot prx-once-depth-max) nd))
+             (once-ctrl (aref *prx-once-ctrl* idx)))
+        (declare (type (unsigned-byte 8) nd) (type (unsigned-byte 32) idx once-ctrl))
+        (setf (aref *prx-once-depth* slot) nd
+              (ppu-npc cpu) (aref *prx-once-lr* idx)
+              (ppu-lr cpu) (aref *prx-once-lr* idx)
+              (aref (ppu-gpr cpu) *hle-toc-reg*) (aref *prx-once-toc* idx))
+        (loop
+          (let ((cur (mem-read 32 once-ctrl)))
+            (declare (type (unsigned-byte 32) cur))
+            (when (or (= cur sys_ppu_thread_done_init)
+                      (prx-cas32 once-ctrl cur sys_ppu_thread_done_init))
+              (return))))
+        (loop
+          (let ((w (sched-waiter wait-once once-ctrl sys_sync_fifo)))
+            (declare (type (unsigned-byte 32) w))
+            (when (>= w ppu-thread-max) (return))
+            (sched-resume w)))))))
+
+(defun prx-once-slow (cpu once-ctrl init)
+  "Under the machine lock: start INIT (returning to _xspe_ppu_thread_once_done)
+   on 0 -> 2, or block on wait-once while another thread runs INIT."
+  (declare (type ppu cpu) (type (unsigned-byte 32) once-ctrl init))
+  (loop
+    (let ((cur (mem-read 32 once-ctrl)))
+      (declare (type (unsigned-byte 32) cur))
+      (cond
+        ((= cur sys_ppu_thread_done_init)
+         (return nil))
+        ((= cur sys_ppu_thread_once_init)
+         (when (prx-cas32 once-ctrl sys_ppu_thread_once_init sys_ppu_thread_running_init)
+           (let* ((slot *thr-current*)
+                  (d (aref *prx-once-depth* slot)))
+             (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) d))
+             (if (< d prx-once-depth-max)
+                 (let ((idx (+ (* slot prx-once-depth-max) d)))
+                   (declare (type (unsigned-byte 32) idx))
+                   (setf (aref *prx-once-ctrl* idx) once-ctrl
+                         (aref *prx-once-lr* idx) (ppu-lr cpu)
+                         (aref *prx-once-toc* idx) (aref (ppu-gpr cpu) *hle-toc-reg*)
+                         (aref *prx-once-depth* slot) (+ d 1))
+                   (hle-tail-call cpu init (hle-thunk-address (hle-index "sysPrxForUser" "_xspe_ppu_thread_once_done"))))
+                 (progn
+                   (prx-cas32 once-ctrl sys_ppu_thread_running_init sys_ppu_thread_done_init)
+                   (hle-tail-call cpu init (ppu-lr cpu)))))
+           (return nil)))
+        ((= cur sys_ppu_thread_running_init)
+         (when (prx-cas32 once-ctrl sys_ppu_thread_running_init sys_ppu_thread_wait_init)
+           (sched-block *thr-current* wait-once once-ctrl 0)
+           (return nil)))
+        ((= cur sys_ppu_thread_wait_init)
+         (sched-block *thr-current* wait-once once-ctrl 0)
+         (return nil))
+        (t
+         (return nil))))))
+
+;; Already-done callers return without taking the machine lock (via an atomic
+;; CAS check so INIT's writes are visible on weakly ordered hosts). The first
+;; caller transitions 0 -> 2 and tail-calls INIT with LR pointed at
+;; _xspe_ppu_thread_once_done; concurrent callers block on wait-once until INIT
+;; completes and publishes DONE.
 (defhle "sysPrxForUser" "sys_ppu_thread_once" ((once-ctrl u32) (init u32))
   (:returns void)
   (:lock :weak)
-  (when (prx-cas32 once-ctrl sys_ppu_thread_once_init sys_ppu_thread_done_init)
-    (hle-tail-call cpu init (ppu-lr cpu))))
+  (unless (prx-cas32 once-ctrl sys_ppu_thread_done_init sys_ppu_thread_done_init)
+    (strongly (machine) (prx-once-slow cpu once-ctrl init))))
 
 ;;; ---- libc pieces -------------------------------------------------------------------------
 

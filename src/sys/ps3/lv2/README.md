@@ -129,8 +129,11 @@ the thread is `(ppu-thread-self-id)`, never `*thr-current*`; it never asks
 to be called again (`hle-retry`). What needs the kernel (the object table,
 a wait, a wake) goes inside the `strongly`, which checks again what was
 read before it. ctil refuses the build otherwise. `sys_lwmutex_lock`,
-`_trylock`, `_unlock` and `sys_ppu_thread_get_id` are such functions; a
-`deflv2` refuses the option: a syscall is the kernel.
+`_trylock`, `_unlock`, `sys_ppu_thread_get_id`, `sys_time_get_system_time`,
+`sys_process_is_stack`, `sys_spinlock_initialize`, `_trylock`, `_lock`,
+`_unlock`, `sys_ppu_thread_once`, `_sys_memset`, `_sys_memcpy`, and
+`_sys_strlen` are such functions; a `deflv2` refuses the option: a syscall is
+the kernel.
 
 ## Binding imports
 

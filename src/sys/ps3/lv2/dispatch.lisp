@@ -327,6 +327,7 @@
   (sched-conc-set-kind-hint wait-eflag 2 0)
   (sched-conc-set-kind-hint wait-equeue 2 1)
   (sched-conc-set-kind-hint wait-spu-group 2 0)
+  (sched-conc-set-kind-hint wait-once 2 0)
   (setq *sched-insn* 0)
   (prx-thread-reset)
   (tls-reset)
