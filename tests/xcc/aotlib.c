@@ -95,6 +95,31 @@ aot_div_loop(unsigned long n, unsigned long d)
 	return n;
 }
 
+static __attribute__((noinline)) long
+aot_place(void)
+{
+	volatile char here = 0;
+
+	return (long)&here;
+}
+
+/* the host calls it back from within itself, N deep: a callback's frames go below those of the function that called
+ * the host, whose words stay as they were, and the stack comes back to where it was; the wrong ones counted */
+static long
+aot_under(long n)
+{
+	volatile long t[32];
+	long k, at = aot_place(), bad = 0;
+
+	for (k = 0; k < 32; k++)
+		t[k] = n * 100 + k;
+	if (n > 0)
+		bad = host_apply(aot_under, n - 1) - 1;
+	for (k = 0; k < 32; k++)
+		bad += t[k] != n * 100 + k;
+	return bad + (aot_place() != at);
+}
+
 static void aot_last(void);
 
 long aot_added(void) { return added; }
@@ -131,6 +156,7 @@ kit_main(void)
 	host_say("two pointers equal here", aot_table[1] == aot_triple);
 	host_say("two pointers equal there", host_same(aot_table[1], aot_triple));
 	host_say("pointer to a loop", (long)host_apply_div(aot_div_loop, 100, 3));
+	host_say("wrong words over callbacks", aot_under(30));
 	host_say("pointer to one word", host_call_void(aot_last));
 #ifdef AOT_NO_WAY
 	host_say("pointer of seven", host_apply7(aot_sum7));

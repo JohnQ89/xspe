@@ -738,8 +738,8 @@
 (defun rec-aot-emit-unwind-pops () (rec-emit-pops))
 
 (defun rec-aot-emit-leaf-marker () nil)
-(defun rec-aot-emit-slot-store (sp frame pc)
-  (declare (type u8 sp) (type u32 frame) (type u64 pc) (ignore sp frame pc)) nil)
+(defun rec-aot-emit-slot-store (frame pc)
+  (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
 (defun rec-aot-emit-slot-in (frame) (declare (type u32 frame) (ignore frame)) nil)
 (defun rec-aot-emit-link-push () nil)
 (defun rec-aot-emit-call-direct (target ret-pc kind test)

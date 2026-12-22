@@ -21,6 +21,15 @@ want(const char *what, long got, long expected)
 	}
 }
 
+/* where the stack is: the same before and after whatever comes back to one function */
+static NI unsigned long
+place(void)
+{
+	volatile char here = 0;
+
+	return (unsigned long)&here;
+}
+
 /* a leaf without a frame, a leaf with one, a function that calls */
 static NI int leaf(int a, int b) { return a * 3 + b; }
 
@@ -74,10 +83,13 @@ throw_from(int n)
 static NI int
 catch_at(int n)
 {
+	volatile unsigned long at = place();
 	int r = setjmp(env);
 
-	if (r != 0)
+	if (r != 0) {
+		want("the stack after a longjmp", place() == at, 1);
 		return r + leaf(n, 1);
+	}
 	throw_from(n);
 	return -1;
 }
@@ -144,6 +156,23 @@ typedef int (*fn)(int, int);
 static NI int deep_fn(int a, int b) { return (int)deep(a) + b; }
 static NI int catch_fn(int a, int b) { return catch_at(a) + b; }
 
+/* a frame's own words after F has come back to it, whatever way */
+static NI int
+held(fn f, int a)
+{
+	volatile int t[24];
+	unsigned long at = place();
+	int k, r;
+
+	for (k = 0; k < 24; k++)
+		t[k] = a * 100 + k;
+	r = f(a, 3);
+	for (k = 0; k < 24; k++)
+		want("a word of the frame", t[k], a * 100 + k);
+	want("the stack after a pointer's call", place() == at, 1);
+	return r;
+}
+
 static NI int
 through(const fn *f, int n)
 {
@@ -178,6 +207,7 @@ int
 main(void)
 {
 	static const fn table[5] = {leaf, leaf_frame, calls, deep_fn, catch_fn};
+	unsigned long at = place();
 	int k, s, v[200];
 
 	want("calls", calls(5, 9), 24 + 28);
@@ -194,6 +224,10 @@ main(void)
 	for (k = 0, s = 0; k < 300; k++)
 		s = s * 3 + plain(k, s);
 	want("through", through(table, 300), s);
+	want("held leaf", held(leaf, 20), 63);
+	want("held calls", held(calls, 5), 18 + 16);
+	want("held past the limit", held(deep_fn, 20000), 20003);
+	want("held over a longjmp", held(catch_fn, 6000), 7 + 18000 + 1 + 3);
 	for (k = 0; k < 200; k++)
 		v[k] = k * 7919 % 211;
 	qsort(v, 200, sizeof v[0], by_value);
@@ -203,6 +237,7 @@ main(void)
 	for (k = 0, s = 0; k < 200000; k++)
 		s += catch_at(k & 3);
 	want("many", s, 200000L * 8 + 50000L * 18);
+	want("the stack at the end", place() == at, 1);
 	puts(bad ? "callframe: wrong" : "callframe ok");
 	return bad;
 }

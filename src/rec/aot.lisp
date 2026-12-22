@@ -1010,6 +1010,12 @@
   (declare (type u64 pc))
   (and (= *rec-aot-frame* 1) (>= pc *aot-fn-lo*) (< pc *aot-fn-hi*)))
 
+(defun aot-sp-kept-p (g)
+  "true when guest register G is r255 on a host with native calls: its host register holds it across a call and a
+   return (emitx86.lisp, REC-AOT-SP-REG)"
+  (declare (type u32 g))
+  (and (rec-aot-native-call-p) (= g 255)))
+
 (defun aot-frame-store (&optional (skip-csave 0))
   "before an exit from a function's frame: each alias stored (another block of the frame may have written it)
    that the exit leaves live: at a call or a return of the convention (the block's last word, aot-lv-exit) those
@@ -1043,6 +1049,7 @@
                  (declare (type u32 g))
                  (when (and (< g 256)
                             (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6)))
+                            (not (aot-sp-kept-p g))
                             (not (and (= skip-csave 1) (>= g 244) (< g 252))))
                    (setq m (logior m (ash 1 j))))))
              (dotimes (e *rec-aot-extra-n*)
@@ -1086,6 +1093,7 @@
         (declare (type u32 g))
         (when (and (< g 256)
                    (not (and (>= g 244) (< g 252)))
+                   (not (aot-sp-kept-p g))
                    (aot-live-at-p ret-pc g))
           (rec-load-gpr (aref *rec-alias* g) g))))
     (dotimes (e *rec-aot-extra-n*)
@@ -1116,10 +1124,18 @@
         (t (rec-aot-emit-jump pc 3)))
   nil)
 
+(defun aot-sp-held ()
+  "before the stubs, from a block of no function, whose aliases are its own: r255 from the state to the host
+   register every function's plan holds it in"
+  (when (and (rec-aot-native-call-p) (= *rec-aot-frame* 0))
+    (rec-load-gpr (aref *rec-alias-regs* 0) 255))
+  nil)
+
 (defun aot-far-link (pc)
   "on a host with native calls, to the block at PC of another function, or of none, everything stored: the
    native frames dropped, by cbc_aot_table (only a function that is not KEPT goes so)"
   (declare (type u64 pc))
+  (aot-sp-held)
   (rec-mov-imm (aot-ret-reg) pc)
   (rec-aot-emit-jump 0 9)
   nil)
@@ -1149,6 +1165,7 @@
           (aot-link-if (+ at 8)))
         (when (or (= op #x34) (= op #x35))
           (aot-frame-store)
+          (aot-sp-held)
           (rec-aot-emit-jump 0 (if (rec-aot-native-call-p) 9 10)))
         (aot-frame-store)
         (rec-mov-imm (aot-ret-reg) n)
@@ -1205,7 +1222,7 @@
     (when (or (= known 0) (= *aot-fn-kept* 0))
       (rec-store-u64 (rec-gpr-off 254) ret-pc))
     (when (and (= known 1) (/= (aot-fn-slot word) 0))
-      (rec-aot-emit-slot-store (aref *rec-alias* 255) (aot-fn-slot word) ret-pc))
+      (rec-aot-emit-slot-store (aot-fn-slot word) ret-pc))
     (if (= start 0)
         (aot-far-link target)
         (progn
@@ -2607,6 +2624,7 @@
       (rec-aot-emit-link-push)))
   (dotimes (g *rec-gprs-held*)
     (when (and (/= (aref *rec-alias* g) +no-reg+)
+               (not (aot-sp-kept-p g))
                (aot-live-at-p *aot-blk-pc* g))
       (rec-load-gpr (aref *rec-alias* g) g)))
   (when (= *rec-aot-frame* 1)
@@ -2825,12 +2843,14 @@
                 (setf (aref *aot-int-wts* r) tot))))))
     (let* ((max-fp (rec-aot-fp-max))
            (ecap (min (aot-extra-alias-cap) (if (> +rec-nscratch+ 4) (- +rec-nscratch+ 4) 0)))
-           (max-gpr (min 16 (+ *rec-nalias* ecap)))
+           ;; r255 is no candidate with native calls: the first alias register is its own in every function
+           (sp-slot (if (rec-aot-native-call-p) (progn (setf (aref *aot-int-wts* 255) 0) 1) 0))
+           (max-gpr (min 16 (- (+ *rec-nalias* ecap) sp-slot)))
            (packed-fp (core:loopres-select-regs 256 *aot-fp-wts* *aot-int-wts* max-fp 0 2
                                                 *aot-fp-plan* *aot-gpr-plan*))
            (nfp (logand packed-fp #xFFFF))
            (ngpr 0))
-      (declare (type u32 max-fp ecap max-gpr packed-fp nfp ngpr))
+      (declare (type u32 max-fp ecap sp-slot max-gpr packed-fp nfp ngpr))
       ;; Do not let overflowing intra-block pure-FP temps (hb == 0, handled by block-local FP cache)
       ;; steal host integer GPR aliases from real integer loop variables.
       (dotimes (r 256)
@@ -2843,6 +2863,7 @@
       (dotimes (e 8) (setf (aref *rec-aot-extra-gpr* e) 65535
                            (aref *rec-aot-extra-reg* e) +no-reg+
                            (aref *rec-aot-extra-idx* e) 255))
+      (when (= sp-slot 1) (setf (aref *rec-aot-plan* 0) 255))
       (when (/= nfp 0) (setq *aot-fn-pure-leaf* 0))
       (if (and (= *aot-fn-pure-leaf* 1) (> ecap 0))
           ;; Tiny pure-leaf x86-64 function: assign ONLY host caller-saved extra aliases ({r11,r8,rdi,rsi})!
@@ -2860,7 +2881,7 @@
               ;; Host native-call partitioning: place callee-saved guest regs r244..r251 FIRST into host
               ;; callee-saved *rec-aot-plan* ({rbx,rbp,r12..r15}), and caller-saved guest regs into
               ;; host caller-saved *rec-aot-extra-gpr* ({r11,r8,rdi,rsi}) first (overflowing into plan)!
-              (let ((np 0) (ne 0))
+              (let ((np sp-slot) (ne 0))
                 (declare (type u32 np ne))
                 (dotimes (k ngpr)
                   (let ((g (aref *aot-gpr-plan* k)))

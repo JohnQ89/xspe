@@ -1667,6 +1667,11 @@
 ;;;   [base]       no pc (+aot-no-pc+), what a function that keeps its link in the state finds there
 ;;;   [base + 16]  the enclosing run's base and limit ([state + 0x828], [state + 0x830]), put back by the epilogue
 ;;;
+;;; The bitcode's stack pointer, r255, is in one register all through a run (REC-AOT-SP-REG, the first alias
+;;; register, r255's in every function's plan): the enter stub loads it, no call or return stores it, and the stubs
+;;; that leave for the table or for C put it in the state. C may change the register: each call into C stores r255
+;;; before (rec-flush-dirty; a callback runs below it) and loads it after (rec-load-hot), as every alias.
+;;;
 ;;; A call pushes the host's return address alone. Where the frames above the base are dropped (the native stack
 ;;; past its limit, a longjmp) a frame is made again of two words, the return stub's address and the pc it goes to.
 
@@ -1676,6 +1681,8 @@
 (defconstant +aot-native-free+ 8192)
 
 (defconstant +aot-no-pc+ #x80000001 "no code word's address (they are multiples of 8), an imm32 the host sign-extends")
+
+(defmacro rec-aot-sp-reg () "the host register that holds r255" '(aref *rec-alias-regs* 0))
 
 (defun rec-aot-emit-unwind-pops ()
   "drop the native frames down to the run's base, put back the enclosing run's base and limit, and pop the
@@ -1692,17 +1699,12 @@
       (rec-x86 (rec-glue :pop) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0)))
   nil)
 
-(defun rec-aot-emit-slot-store (sp frame pc)
-  "the return address PC into its place in the frame of FRAME bytes the callee will take: [r255 - FRAME], r255 in
-   host register SP, or in the state where SP is none (through rcx)"
-  (declare (type u8 sp) (type u32 frame) (type u64 pc) (ignorable sp frame pc))
+(defun rec-aot-emit-slot-store (frame pc)
+  "the return address PC into its place in the frame of FRAME bytes the callee will take: [r255 - FRAME]"
+  (declare (type u32 frame) (type u64 pc) (ignorable frame pc))
   (x86-64-only
-    (let ((r sp))
-      (declare (type u8 r))
-      (when (= r +no-reg+)
-        (setq r 1)
-        (rec-load-gpr 1 255))
-      (rec-emit-m (rec-form mov.r/m64.imm32) 0 (rec-reg :membase) r 1 (- (the (signed-byte 32) frame)) 0 pc)))
+    (rec-emit-m (rec-form mov.r/m64.imm32) 0 (rec-reg :membase) (rec-aot-sp-reg) 1
+                (- (the (signed-byte 32) frame)) 0 pc))
   nil)
 
 (defun rec-aot-emit-slot-in (frame)
@@ -1710,9 +1712,9 @@
    r254 in the state into its place, [r255 - FRAME]"
   (declare (type u32 frame) (ignorable frame))
   (x86-64-only
-    (rec-load-gpr 1 255)
     (rec-load-gpr 0 254)
-    (rec-emit-m (rec-form mov.r/m64.r64) 0 (rec-reg :membase) 1 1 (- (the (signed-byte 32) frame)) 0 0))
+    (rec-emit-m (rec-form mov.r/m64.r64) 0 (rec-reg :membase) (rec-aot-sp-reg) 1
+                (- (the (signed-byte 32) frame)) 0 0))
   nil)
 
 (defun rec-aot-emit-link-push ()
@@ -1907,6 +1909,7 @@
       (rec-x86-ctx (rec-glue :store 64) 4 #x828)
       (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 (- +aot-native-free+ +aot-native-room+) 0 0)
       (rec-x86-ctx (rec-glue :store 64) 0 #x830)
+      (rec-load-gpr (rec-aot-sp-reg) 255)
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
       (setq enter *rec-pos*)
       ;; the return stub: a frame made again returns here, the pc it goes to under it
@@ -1914,6 +1917,7 @@
       (rec-x86 (rec-glue :pop) 0 0 0 0)
       ;; slow return (kind 9): the native frames dropped, the block of the pc in rax; r254 is in the state
       (setq *rec-aot-stub-slowret* *rec-pos*)
+      (rec-store-gpr 255 (rec-aot-sp-reg))
       (rec-x86-ctx (rec-glue :load 64) 4 #x828)
       (x86-aot-lookup base ncode table-sym past odd none)
       (rec-x86 (rec-form sub.r/m32.imm8) 0 2 0 1)
@@ -1939,14 +1943,14 @@
         (rec-x86 (rec-form test.r/m32.imm32) 0 2 0 +aot-has-slot+)
         (rec-x86 (rec-form je.rel32) 0 0 0 0)
         (setq bare *rec-pos*)
-        (rec-load-gpr 1 255)
-        (rec-emit-m (rec-form push.r/m64) 0 (rec-reg :membase) 1 1 0 0 0)
+        (rec-emit-m (rec-form push.r/m64) 0 (rec-reg :membase) (rec-aot-sp-reg) 1 0 0 0)
         (rec-emit-jmp frame)
         (rec-patch-rel32 bare)
         (rec-x86 (rec-form jmp.r/m64) 0 0 0 0))
       ;; far jump (kind 11): the same from a function whose r254 is not in the state: a block inside a function
       ;; (a longjmp) does not read it; a function's first block would, so that jump is an illegal word's exception
       (setq *rec-aot-stub-farjump* *rec-pos*)
+      (rec-store-gpr 255 (rec-aot-sp-reg))
       (rec-x86-ctx (rec-glue :load 64) 4 #x828)
       (x86-aot-lookup base ncode table-sym past2 odd2 none2)
       (rec-x86 (rec-form jns.rel32) 0 0 0 0)
@@ -1972,12 +1976,13 @@
       (rec-x86 (rec-glue :push) 0 0 0 0)
       (x86-aot-push-ret-stub ret-stub)
       (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
-      ;; aot_indmiss (kind 7): store pc=npc=rax, eax=1, fall into shared aot_epilogue
+      ;; aot_indmiss (kind 7): store r255 and pc=npc=rax, eax=1, fall into shared aot_epilogue
       (rec-patch-rel32 past) (rec-patch-rel32 odd) (rec-patch-rel32 none)
       (rec-patch-rel32 past2) (rec-patch-rel32 odd2) (rec-patch-rel32 none2)
       (rec-patch-rel32 past3) (rec-patch-rel32 odd3) (rec-patch-rel32 none3)
       (rec-patch-rel32 far-refuse)
       (setq *rec-aot-stub-indmiss* *rec-pos*)
+      (rec-store-gpr 255 (rec-aot-sp-reg))
       (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off))
       (rec-x86-ctx (rec-glue :store 64) 0 (rec-npc-off))
       (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
