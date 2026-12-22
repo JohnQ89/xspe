@@ -136,7 +136,9 @@
    an item changes from run to run, so the error names the item"
   (error "~A: ~:[a worker of ~D~;~:*~(~A~), in one of ~D workers,~] failed: ~A"
          what (and item (nth item names)) n
-         (cond ((minusp status) (format nil "signal ~D" (- status)))
+         (cond ((minusp status)
+                (format nil "signal ~D~:[~; (killed: where memory ran out, fewer workers help, ctil --workers N)~]"
+                        (- status) (= status -9)))
                ((plusp (length text)) text)
                (t (format nil "exit status ~D" status)))))
 
@@ -151,7 +153,10 @@
    (an error in FN, a full container of ctil, LIMIT) has (FUNCALL FAILED
    item message) as its result, and the map goes on: the other workers go
    on with the items left, and the items the failed worker had done are
-   done again (it sends its results at its end). LIMIT: the seconds an item
+   done again (it sends its results at its end). A worker that a signal
+   kills fails no item: its items are done again too, and a round that ends
+   none is an error. An error in WITH-RUN-ERRORS is the map's all the same.
+   LIMIT: the seconds an item
    may run by the clock (not on Win32: worker.c). In ECL, inside a worker
    and where ctil cannot start workers, an error in FN is still an error: only a
    worker isolates an item"
@@ -214,14 +219,15 @@
                        when (aref done k) do (setf (aref out i) (cons :done (aref done k))))
                  (dolist (b bad)
                    (destructuring-bind (status item . text) b
+                     (when (eql status 4)       ; the run's error, not the item's (WITH-RUN-ERRORS)
+                       (worker-failure what (mapcar name sub) (min (worker-count) (length sub)) status item text))
                      (if item
                          (let ((i (nth item todo)))
                            (setf (aref out i)
                                  (cons :failed (funcall failed (nth i items)
-                                                        (cond ((minusp status) (format nil "signal ~D" (- status)))
-                                                              ((plusp (length text)) text)
-                                                              (t (format nil "exit status ~D" status)))))))
-                         ;; a worker that failed on no item (its end): the round's items are done again
+                                                        (if (plusp (length text)) text (format nil "exit status ~D" status))))))
+                         ;; a worker that failed on no item (its end), or that a signal killed, which cannot say on
+                         ;; which: the round's items are done again
                          (unless (some (lambda (i) (aref out i)) todo)
                            (worker-failure what (mapcar name sub) (min (worker-count) (length sub))
                                            status item text)))))

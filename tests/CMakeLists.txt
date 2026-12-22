@@ -545,6 +545,9 @@ ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out ${XSPE_CORE}
 ctil_golden(core_workesc --eval ${XSPE_GOLDEN_DIR}/core_workesc.out ${XSPE_CORE} ${xspe_tests}/core/workesc.lisp)
 ctil_golden(core_workone --eval ${XSPE_GOLDEN_DIR}/core_workone.out ${XSPE_CORE} ${xspe_tests}/core/workone.lisp)
 xspe_ctil_opts(TESTS core_workone OPTS --workers 2)
+# an error that is not the item's (WITH-RUN-ERRORS): it ends the run, with :failed too
+ctil_golden(core_workrun --eval ${XSPE_GOLDEN_DIR}/core_workrun.out ${XSPE_CORE} ${xspe_tests}/core/workrun.lisp)
+xspe_ctil_opts(TESTS core_workrun OPTS --workers 1)
 # a result that does not read back (a struct in it): an error with the item, not a read error in ctil
 ctil_golden(core_workunr --eval ${XSPE_GOLDEN_DIR}/core_workunr.out ${XSPE_CORE} ${xspe_tests}/core/workunr.lisp)
 xspe_ctil_opts(TESTS core_worker core_workerr core_workesc core_workunr OPTS --workers 3)
@@ -556,6 +559,9 @@ if(NOT WIN32)
 endif()
 # ctil killed while its workers run: they stop at the item under way, they do not search the rest
 if(UNIX)
+    # a worker that the system kills: no item's failure
+    add_test(NAME core_worksig
+        COMMAND sh ${xspe_tests}/core/worksig.sh $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/worksig.lisp)
     add_test(NAME core_workkill
         COMMAND sh ${xspe_tests}/core/workkill.sh $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
     set_tests_properties(core_workkill PROPERTIES TIMEOUT 120)

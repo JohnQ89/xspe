@@ -26,6 +26,9 @@
  *                           stopped it; ITEM is the item it was on (NIL: none). NIL: ctil stopped the
  *                           worker, because another worker failed. ON true: a worker that fails stops no
  *                           other, which take the items left (WORKER-MAP's :failed).
+ *   (%WORKER-RUN-ERRORS ON) while ON is true an error in this worker is not its item's but the run's: it exits
+ *                           with 4 in place of 1, and WORKER-MAP stops there though it was given :failed
+ *                           (WITH-RUN-ERRORS). Returns what it was; each item starts with it off
  *
  * An error in a worker comes to main.c's handler, which calls worker_fail: the item and the message go to
  * the pipe (the item's number, a newline, the message), not to the terminal, and the worker ends.
@@ -66,6 +69,8 @@
 #endif
 
 #define DEF(name) static L name(L args, L form)
+
+static int run_errors; /* in a worker: an error now is the run's, not its item's (%WORKER-RUN-ERRORS) */
 #define CTIL_MAX_WORKERS 256
 
 #ifdef CTIL_HAVE_FORK
@@ -326,7 +331,7 @@ static L failure(int status, const char *p, size_t n)
 {
 	const char *nl = memchr(p, '\n', n);
 	long item = -1;
-	if (nl && status == 1) {
+	if (nl && (status == 1 || status == 4)) {
 		item = strtol(p, NULL, 10);
 		n -= (size_t)(nl + 1 - p);
 		p = nl + 1;
@@ -372,7 +377,7 @@ void worker_fail(const char *msg)
 	snprintf(head, sizeof head, "%ld\n", worker_item);
 	if (write_all(worker_fd, head, strlen(head)) < 0)
 		_exit(2);
-	worker_end(msg, 1);
+	worker_end(msg, run_errors ? 4 : 1);
 }
 
 /* SIGALRM in a worker: the item under way ran past %WORKER-NEXT's limit. Its failure as worker_fail
@@ -556,6 +561,7 @@ DEF(p_worker_next)
 	}
 	if (got != 4)
 		ctil_error(form, "%%worker-next: the items' pipe gave %ld bytes", (long)got);
+	run_errors = 0;
 	worker_item = (long)b[0] | (long)b[1] << 8 | (long)b[2] << 16 | (long)b[3] << 24;
 	if (limit > 0) {
 		worker_limit = limit;
@@ -718,7 +724,7 @@ void worker_fail(const char *msg)
 	snprintf(head, sizeof head, "%ld\n", worker_item);
 	if (win_write_all(win_out_h, head, strlen(head)) < 0)
 		_exit(2);
-	worker_end(msg, 1);
+	worker_end(msg, run_errors ? 4 : 1);
 }
 
 static void win_stop_all(void)
@@ -1004,6 +1010,7 @@ DEF(p_worker_next)
 	}
 	if (got != 4)
 		ctil_error(form, "%%worker-next: the items' pipe gave %lu bytes", (unsigned long)got);
+	run_errors = 0;
 	worker_item = (long)b[0] | (long)b[1] << 8 | (long)b[2] << 16 | (long)b[3] << 24;
 	return mk_int64(worker_item);
 }
@@ -1226,6 +1233,13 @@ DEF(p_worker_results) { ctil_error(form, "%%worker-results: this ctil has no for
 
 #endif
 
+DEF(p_worker_run_errors)
+{
+	L was = BOOL(run_errors);
+	run_errors = car(args) != NIL;
+	return was;
+}
+
 void worker_init(void)
 {
 	defprim("%WORKER-COUNT", p_worker_count, 0, 0);
@@ -1233,4 +1247,5 @@ void worker_init(void)
 	defprim("%WORKER-NEXT", p_worker_next, 0, 1);
 	defprim("%WORKER-DONE", p_worker_done, 1, 1);
 	defprim("%WORKER-RESULTS", p_worker_results, 0, 1);
+	defprim("%WORKER-RUN-ERRORS", p_worker_run_errors, 1, 1);
 }

@@ -405,6 +405,17 @@
   (defvar *keyed-plans-kept* 0 "how many names KEYED-PLANS took from the search cache")
   (defvar *keyed-plans-searched* nil "the names KEYED-PLANS searched, the last first")
 
+  ;; here, before what keeps the plans, and not in worker.lisp, which core loads after this file
+  (defmacro with-run-errors (&body body)
+    "BODY's first value. An error in it ends the run, also in an item of a WORKER-MAP with FAILED, which would
+     have the item failed: for work that says nothing of the item, as keeping its result in a cache"
+    (let ((was (gensym "WAS")) (r (gensym "R")))
+      `(let* ((,was #+ctil (%worker-run-errors t) #-ctil nil)
+              (,r (progn ,@body)))
+         (declare (ignorable ,was))
+         #+ctil (%worker-run-errors ,was)
+         ,r)))
+
   (defun keyed-plans (names file-of search)
     "(plans . refusals) of NAMES, their entries (name ...) in NAMES's order: a name's from its file of the
      build's search cache (FILE-OF a name, nil when the build keeps none) when it is there, the others' from

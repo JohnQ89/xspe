@@ -140,7 +140,7 @@
     #:pt-full-count #:pt-form #:+pt-read+ #:+pt-write+ #:+pt-exec+ #:+pt-user+ #:+pt-not-present+ #:+pt-denied+
     #:+pt-reserved+ #:+pt-size+
     ;; worker processes for a long search at build time (worker.lisp)
-    #:worker-map #:worker-count #:*workers* #:*worker-counts*
+    #:worker-map #:with-run-errors #:worker-count #:*workers* #:*worker-counts*
     #:*effort-limit* #:*effort-used* #:*effort-base* #:effort-spent #:effort-check #:with-effort
     ;; independent loops: lanes and workers at run time (par.lisp)
     #:independent #:par-worker #:+par-workers-max+

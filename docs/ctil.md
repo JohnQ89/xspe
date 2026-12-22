@@ -134,7 +134,10 @@ stderr.
 
 * `ctil --workers N` (1 to 256) gives the count. The default is 1. With one
   worker, a map with `:failed` starts a worker to isolate errors and give
-  each failed item its own result. Other maps run in ctil itself.
+  each failed item its own result. An error in `with-run-errors` ends the
+  run all the same: a search's error is a refusal, which the search cache
+  keeps, and one of the cache itself must not be. Other maps run in ctil
+  itself.
   Where there is no `fork` or Win32 worker spawning
   (MS-DOS), the count is always 1. It is 1 in a worker too: a map inside a
   map runs in the worker that meets it. The build's searches take
