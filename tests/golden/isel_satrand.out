@@ -1,0 +1,9 @@
+circuits: unsat 333, sat 194, out of budget 0, out of room 0; reduced 10; at most 20 conflicts
+clauses of 3: unsat 206, sat 313, out of budget 8, out of room 0; reduced 13; at most 24 conflicts
+clauses of 2: unsat 157, sat 251, out of budget 2, out of room 0; reduced 0; at most 3 conflicts
+parities: unsat 401, sat 122, out of budget 4, out of room 0; reduced 3; at most 23 conflicts
+factorisations: unsat 322, sat 181, out of budget 17, out of room 6; reduced 74; at most 241 conflicts
+adders: unsat 265, sat 89, out of budget 38, out of room 16; reduced 115; at most 860 conflicts
+pigeonholes: unsat 65, sat 0, out of budget 7, out of room 3; reduced 32; at most 3308 conflicts
+3000 questions, each answer as the table has it; the steps' checksum 619067116173217358
+[exit 0]
