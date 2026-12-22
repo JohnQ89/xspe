@@ -49,6 +49,35 @@ called(const float *p, int n, float y, int k)
 	return op[k & 1](s * 0.0f + y);
 }
 
+/* a constant past 32 bits in a temporary that is a float elsewhere in the loop: the compare reads it as an integer */
+struct box { unsigned long a; double c; };
+static unsigned long one = 1;
+static int side;
+
+NOINLINE void
+choose(int a, int b, int c, int d, int e, int f, int g, int h, int v, float x)
+{
+	side = v;
+}
+
+NOINLINE void
+boxes(int a, int b, int c, int d, int e, int f, int g, int h, int i, struct box p, struct box q)
+{
+}
+
+NOINLINE int
+below(unsigned long i)
+{
+	for (int k = 0; k < 2; k++) {
+		choose(0, 0, 0, 0, 0, 0, 0, 0, i < 1099511627783ul ? 1 : 99, (float)99 * 0.5f);
+		boxes(0, 0, 0, 0, 0, 0, 0, 0, 0, (struct box){255, (double)255 * 0.25},
+			(struct box){one, (double)(int)one * 0.25});
+		boxes(0, 0, 0, 0, 0, 0, 0, 0, 0, (struct box){99, (double)99 * 0.25},
+			(struct box){one, (double)(int)one * 0.25});
+	}
+	return side;
+}
+
 static const float data[8] = { 0.5f, 0.25f, 0.125f, 0.0625f, 0.5f, 0.25f, 0.125f, 0.0625f };
 static int bad;
 
@@ -72,6 +101,9 @@ main(void)
 	check("-(1.5f)", negated(data, 4, 1.5f) == -1.5f);
 	check("twice by its address", called(data, 4, 1.5f, 0) == 3.0f);
 	check("half by its address", called(data, 4, 1.5f, 1) == 0.75f);
+	check("0 below 2^40 + 7", below(0) == 1);
+	check("2^40 + 6 below 2^40 + 7", below(1099511627782ul) == 1);
+	check("2^40 + 7 below 2^40 + 7", below(1099511627783ul) == 99);
 	if (!bad)
 		printf("float_home ok\n");
 	return bad;
