@@ -19,8 +19,8 @@
                      (string-downcase (symbol-name var)) (string-downcase (symbol-name fn)))))
 
 (dolist (p (rec-auto-pairs))
-  (destructuring-bind (guest host fn name) p
-    (declare (ignore name))
+  (destructuring-bind (guest host fn &rest more) p         ; its name and the refusals it states
+    (declare (ignore more))
     (when (gethash guest core::*isas*)
       (let ((kept (funcall fn)))
         (unless (and (consp kept) (eq kept (auto-pair-plans-for guest host)))
