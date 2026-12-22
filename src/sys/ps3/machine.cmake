@@ -90,7 +90,9 @@ if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_SERVICE_AREAS)
     set(XSPE_MACHINE_START)
     set(XSPE_PPC_BUS ON)
-    set(XSPE_THREADS_HOST ON)
+    # the PPU's two threads on two host threads (hw/cpu.lisp, CPU-RUN-SMP), unless a run is --deterministic: on x86-64
+    # alone, as plain loads and stores and lwsync rely on x86's memory order. Elsewhere one host thread runs both
+    set(XSPE_MACHINE_THREADS_ORDER strong)
     set(XSPE_BOOT_DIRECT ON)
     set(XSPE_MACHINE_IMAGE_OPTIONAL ON)
     set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
