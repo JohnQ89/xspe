@@ -774,6 +774,34 @@ the kernel maps none (the copies from then on, said)"
        (case code (,(sort codes #'<) 1) (otherwise 0)))))
 (define-a8r-format-ok)
 
+(defmacro define-a8r-format-say ()
+  `(defun a8r-format-say (code)
+     "the guest colour format CODE by its name"
+     (declare (type u32 code))
+     (host-write-string
+      (case code
+        ,@(loop for f in *texfmts* when (and (member :color (tf-usage f)) (not (tf-host f)))
+                collect (list (tf-code f) (string-downcase (symbol-name (tf-name f)))))
+        (otherwise "of no known name")))
+     nil))
+(define-a8r-format-say)
+
+(declaim (type (simple-array u32 (8)) *a8r-refused-formats*) (type u32 *a8r-nrefused-formats*))
+(defvar *a8r-refused-formats* (make-array 8 :element-type 'u32 :initial-element 0) "the colour formats said once already")
+(defvar *a8r-nrefused-formats* 0)
+
+(defun a8r-refuse-format (code)
+  "a draw into colour format CODE is the CPU's: said once for each of the first 8 formats"
+  (declare (type u32 code))
+  (dotimes (i *a8r-nrefused-formats*)
+    (when (= (aref *a8r-refused-formats* i) code) (return-from a8r-refuse-format nil)))
+  (when (< *a8r-nrefused-formats* 8)
+    (setf (aref *a8r-refused-formats* *a8r-nrefused-formats*) code)
+    (incf *a8r-nrefused-formats*)
+    (host-write-string "present: draws into colour format ") (host-write-hex code 5) (host-write-string " (")
+    (a8r-format-say code) (host-write-string ") are the CPU's: an RGBA8 copy does not hold it") (host-newline))
+  nil)
+
 (defun a8r-colour-ok (slot)
   "1 when colour surface SLOT's format is one an RGBA8 copy holds exactly"
   (declare (type u32 slot))
@@ -1518,6 +1546,7 @@ the kernel maps none (the copies from then on, said)"
            (declare (type u32 r k0))
            (dotimes (i *sw-ncolor*)
              (when (and (= r #xFF) (= (a8r-colour-ok (aref *sw-cslot* i)) 0))
+               (a8r-refuse-format (aref *sw-sf-format* (aref *sw-cslot* i)))
                (setq r +a8r-r-format+))
              (when (and (= r #xFF) (= (a8r-blend-for i) #xFFFFFFFF))
                (setq r +a8r-r-blend+)))
