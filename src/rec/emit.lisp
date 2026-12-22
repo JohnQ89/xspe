@@ -176,13 +176,20 @@
 (defparameter *rec-aot-extra-gpr* (make-array 8 :element-type '(unsigned-byte 16) :initial-element 65535)
   "extra AOT alias slot -> guest GPR number, 65535 none")
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
-                    rec-aot-fp-flush-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
-                    rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p))
+                    rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
+                    rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
+                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry))
+;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
+(defun rec-aot-switch-p () nil)
+(defun rec-aot-emit-switch (x wide low n out)
+  (declare (type u8 x wide) (type u64 low out) (type u32 n) (ignore x wide low n out)) nil)
+(defun rec-aot-switch-entry (v) (declare (type u32 v) (ignore v)) nil)
 (defun rec-aot-fp-load-frame () nil)
 (defun rec-aot-fp-load-frame-live (pc) (declare (type u64 pc) (ignore pc)) (rec-aot-fp-load-frame))
 (defun rec-aot-fp-flush-frame (mask) (declare (type u32 mask) (ignore mask)) nil)
 (defun rec-aot-fp-flush-local () nil)
 (defun rec-aot-fp-flush-live (pc1 pc2) (declare (type u64 pc1 pc2) (ignore pc1 pc2)) (rec-aot-fp-flush-local))
+(defun rec-aot-fp-store-live (pc) (declare (type u64 pc) (ignore pc)) nil)
 (defun rec-aot-fp-flush-all () nil)
 (defun rec-aot-fp-reset-local () nil)
 (defun rec-aot-pre-insn (insn) (declare (type u64 insn) (ignore insn)) nil)
@@ -862,15 +869,15 @@
 
 ;; the ahead-of-time output's state (aot.lisp, rec-aot-note below)
 (declaim (type u8 *rec-aot*) (type u32 *rec-aot-nrel*)
-         (type (simple-array u32 (256)) *rec-aot-rel-pos*) (type (simple-array u64 (256)) *rec-aot-rel-addr*)
-         (type (simple-array u8 (256)) *rec-aot-rel-kind*))
+         (type (simple-array u32 (512)) *rec-aot-rel-pos*) (type (simple-array u64 (512)) *rec-aot-rel-addr*)
+         (type (simple-array u8 (512)) *rec-aot-rel-kind*))
 (defparameter *rec-aot* 0 "1: blocks go to the ahead-of-time object (aot.lisp)")
 (defparameter *rec-aot-nrel* 0 "the entry addresses the block being written holds")
-(defparameter *rec-aot-rel-pos* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-  "each one's place in *rec-code*")
-(defparameter *rec-aot-rel-addr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+(defparameter *rec-aot-rel-pos* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+  "each one's place in *rec-code*: 256 for a block's own words, 256 for a table at its end (tools/cbcaot/switch.lisp)")
+(defparameter *rec-aot-rel-addr* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
   "the entry it is (its address in this program: aot.lisp names it)")
-(defparameter *rec-aot-rel-kind* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *rec-aot-rel-kind* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
   "0 the interpreter's step for an instruction, 1 a call effect's entry (rec-emit-call)")
 ;; 1 while an object ahead of time is written whose guest memory's base is 0 (an image of the native memory mode, on a
 ;; host with native calls): its addresses go without the base, whose register is one more alias (guest.lisp's begin)
@@ -929,8 +936,8 @@
 (defun rec-aot-note (addr kind)
   "the 4 bytes before *rec-pos* are a call's rel32 to ADDR, of KIND (*rec-aot-rel-kind*)"
   (declare (type u64 addr) (type u8 kind))
-  (if (>= *rec-aot-nrel* 256)
-      (setq *rec-aot-nrel* 257)         ; aot.lisp refuses the block, saying so
+  (if (>= *rec-aot-nrel* 512)
+      (setq *rec-aot-nrel* 513)         ; aot.lisp refuses the block, saying so
       (progn (setf (aref *rec-aot-rel-pos* *rec-aot-nrel*) (- *rec-pos* 4)
                    (aref *rec-aot-rel-addr* *rec-aot-nrel*) addr
                    (aref *rec-aot-rel-kind* *rec-aot-nrel*) kind)
