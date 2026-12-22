@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cmake -DKIT=<kit> "-DROMS=<rom>;..." -DFRAMES=<n> ["-DARGS=<option>;..."] -P same.cmake: each cartridge (the
-# GBA's, the DS's cards nds_rec_same gives, the GameCube's DOL gc_rec_same gives) run headless and deterministic,
+# GBA's, the DS's cards nds_rec_same gives, the GameCube's DOL gc_rec_same gives) run headless, deterministic and
+# with no sound device (a busy host's sound server that does not answer in time is a line of one run alone),
 # interpreted (--interp) and recompiled, with ARGS (by default each frame's hash and the state's hash at the end:
 # --frame-hashes --state-hash): every line the two runs say must be the same, but the first (which says what runs
 # the CPU), the recompiler's counts and the real time. A difference names the cartridge and the first lines that
@@ -19,7 +20,7 @@ if(NOT EXISTS "${KIT}" OR IS_DIRECTORY "${KIT}")
     message(FATAL_ERROR "same.cmake: the kit ${KIT} is not there")
 endif()
 function(run_kit out rom)
-    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --input-dev none --frames ${FRAMES}
+    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --input-dev none --audio none --frames ${FRAMES}
         --log 1 ${ARGS}
         ${ARGN} ${rom} OUTPUT_VARIABLE text ERROR_VARIABLE text RESULT_VARIABLE rc)
     if(NOT rc STREQUAL "0")
