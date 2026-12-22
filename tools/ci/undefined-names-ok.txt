@@ -5,9 +5,13 @@ START-STATE-VALUE ISEL::SEED-START-VALUE right: called where SEED-START-STATE sa
 ISEL::FLOAT-RELAX-ROUNDING ISEL:PROVE-WRITES right: called where GPU-ROUNDING-RELAXED-P is there, and one file defines both (src/isel/host-gpu.lisp)
 ISEL::RDNA-GRV-SEM-OPS ISEL::AMDGRV-SEM-OPS right: for the guest ISA rdna, whose file a machine with a GCN chip does not load
 ISEL::GCN-GRV-SEM-OPS ISEL::AMDGRV-SEM-OPS right: for the guest ISA gcn, whose file a machine with an RDNA chip does not load
+ISEL::FREE-FLAGS-P ISEL:X86-MODE-CARRY-CHAINS right: called for an x86 host alone, whose file (src/isel/host-x86.lisp) a kit for another host, gba on the PS3, does not load
+ISEL::FREE-FLAGS-P ISEL:X86-MODE-CARRY-TILES right: called for an x86 host alone, whose file (src/isel/host-x86.lisp) a kit for another host, gba on the PS3, does not load
+ISEL::X86-FLAG-VALUES ISEL:X86-MODE-CARRY-TILES right: called for an x86 host alone, whose file (src/isel/host-x86.lisp) a kit for another host, gba on the PS3, does not load
+ISEL::X86-PLAN-TILES ISEL:DUMP-GUEST-TILINGS right: called for an x86 host alone, whose file (src/isel/x86.lisp) a kit for another host, gba on the PS3, does not load
+ISA.PPC:LV2-SYSCALL ISA.PPC::PPU/SC right: the system of a PowerPC guest defines it (src/sys/ps3/lv2), and gba on the PS3 has a PowerPC as its host alone
+ISA.PPC:HLE-TRAP ISA.PPC::PPU/HLETRAP right: the system of a PowerPC guest defines it (src/sys/ps3/lv2), and gba on the PS3 has a PowerPC as its host alone
 SYS.NX:NX-BOOT-IROM SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
 SYS.NX:NX-BOOT-DIRECT SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
 SYS.NX:NX-CPU-DIRECT-RESET SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
 - PRESENT:PRESENT-VKGFX-CONVERT-BE right: no entry of ctr reaches it (ctil --check passes), and a 24-bit format of ctr has no big-endian form
-- ISA.VK::VK-APPLY-DEPENDENCY-INFO wrong: VK-READ takes the arena as a variable and gets a form (src/isa/vk/sem-cmd.lisp:26); rewritten in 28dbdede2
-ISEL::BIND-REG ISEL:ALLOCATE-REGCLASSES wrong: step 6 calls it after the LABELS that defines it has closed (src/isel/regclass.lisp:783, 791); only tests call the function
