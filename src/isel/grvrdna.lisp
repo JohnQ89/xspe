@@ -217,7 +217,7 @@
 (defparameter *rd-pc* 0 "next dword offset in *RD-CODE*")
 (defparameter *rd-nvact* 0)
 (defparameter *rd-nsact* 0)
-(defparameter *rd-why* 0 "0 ok; 1 unsupported kind; 2 registers; 3 code size; 4 capacity; 5 unsupported node/arity")
+(defparameter *rd-why* 0 "0 ok; 1 unsupported kind; 2 registers; 3 code size; 4 capacity; 5 unsupported node/arity; 6 no fragment back end on this generation (RDNA 4)")
 (defparameter *rd-depth* 0)
 (defparameter *rd-maxv* 1)
 (defparameter *rd-maxs* 24)
@@ -347,8 +347,12 @@
   nil)
 
 (defmacro rd-emit-ps-interp (mode d attr chan vi)
-  "emit GFX10 VINTRP or GFX11 LDSDIR+VINTERP attribute interpolation (mode: 0 flat, 1 smooth/nopersp)"
-  (if (>= (isa.rdna:rdna-gfx) 11)
+  "emit GFX10 VINTRP or GFX11 LDSDIR+VINTERP attribute interpolation (mode: 0 flat, 1 smooth/nopersp);
+   refused on GFX12, whose words (VDSDIR, its VINTERP, s_wait_expcnt) are not described here"
+  (cond
+    ((>= (isa.rdna:rdna-gfx) 12)
+     `(progn ,mode ,d ,attr ,chan ,vi (rd-refuse 6)))
+    ((= (isa.rdna:rdna-gfx) 11)
       `(progn
          ;; GFX11 lds_param_load populates p0/p10/p20 across lanes 0..2 of each 2x2 quad in WQM [MESADEV]
          (rd-note-s-bool +rd-s-tmp0+)
@@ -366,12 +370,13 @@
                (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w0 1 7 ,d))
                (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w1 (+ 256 +rd-v-tmp0+) (+ 256 ,vi 1) (+ 256 ,d)))))
          (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-exec+ +rd-s-tmp0+)
-         (rd-note-v +rd-v-tmp0+))
+         (rd-note-v +rd-v-tmp0+)))
+    (t
       `(if (= ,mode 0)
            (rd-put32 (isa.rdna:rdna-gfx10-vintrp 2 ,d ,attr ,chan 2))
            (progn
              (rd-put32 (isa.rdna:rdna-gfx10-vintrp 0 ,d ,attr ,chan ,vi))
-             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 1 ,d ,attr ,chan (+ ,vi 1)))))))
+             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 1 ,d ,attr ,chan (+ ,vi 1))))))))
 
 (defun rd-emit-mimg-sample-2d (vdst vaddr srsrc ssamp)
   "emit GFX10/GFX11 64-bit MIMG image_sample_lz dmask:0xf dim:SQ_RSRC_IMG_2D"
@@ -1751,6 +1756,11 @@
           *grvrdna-why-kind* 0
           *rd-need-hi-binds* 0)
     (dotimes (i 17) (setf (aref *rd-ps-out-node* i) +grv-none+))
+    ;; GFX12's export and image words differ too: the whole stage is refused, not the interpolation alone
+    (when (>= +rd-gfx+ 12)
+      (rd-refuse 6)
+      (setq *grvrdna-why* *rd-why*)
+      (return-from grvrdna-compile-ps 0))
     (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+)
     (when (/= *grv-full* 0)
       (rd-refuse 4)
