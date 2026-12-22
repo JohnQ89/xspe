@@ -43,6 +43,7 @@
     (assert (= *test-wb-count* 0))
     (mx-flush-targets)
     (mx-flush-all-targets)
+    (format t "no dirty target: ~D written back~%" *test-wb-count*)
 
     ;; 2. Register GPU-resident pool and dirty target inside it
     (mx-gpu-resident-add res-addr #x100000)
@@ -58,24 +59,28 @@
     (assert (= *test-wb-count* 0))
     ;; Real mx-flush-targets must also skip slot 0 and avoid present-flush (safe with no live D3D12 device)
     (mx-flush-targets)
+    (format t "a target in the resident pool, the pool left out: ~D written back~%" *test-wb-count*)
 
     ;; Include-resident path (mx-flush-all-targets) must sync slot 0 and return 1
     (test-reset-counters)
     (assert (= (present:present-dx12gfx-sync-targets p 0 0 test-wb-slot) 1))
     (assert (= *test-wb-count* 1))
     (assert (= *test-wb-last* 0))
+    (format t "the pool taken in: ~D written back, slot ~D~%" *test-wb-count* *test-wb-last*)
 
     ;; Range read non-overlapping -> 0 synced
     (test-reset-counters)
     (assert (= (present:present-dx12gfx-sync-targets p #x30000000 #x1000 test-wb-slot) 0))
     (assert (= *test-wb-count* 0))
     (mx-before-read #x30000000 #x1000)
+    (format t "a read beside it: ~D written back~%" *test-wb-count*)
 
     ;; Range read overlapping resident target -> 1 synced
     (test-reset-counters)
     (assert (= (present:present-dx12gfx-sync-targets p (+ res-addr #x1000) #x1000 test-wb-slot) 1))
     (assert (= *test-wb-count* 1))
     (assert (= *test-wb-last* 0))
+    (format t "a read inside it: ~D written back, slot ~D~%" *test-wb-count* *test-wb-last*)
 
     ;; 3. Add a dirty non-resident target: non-resident flush writes back ONLY slot 1
     (test-put-dirty-target 1 nonres-addr span)
@@ -83,6 +88,8 @@
     (assert (= (present:present-dx12gfx-sync-targets p 0 0 test-wb-slot mxdx12::mx-dx12-non-resident-p) 1))
     (assert (= *test-wb-count* 1))
     (assert (= *test-wb-last* 1))
+    (format t "a second target outside the pool, the pool left out: ~D written back, slot ~D~%"
+            *test-wb-count* *test-wb-last*)
 
     ;; 4. Remove resident range: non-resident flush now writes back both dirty targets
     (mx-gpu-resident-remove res-addr #x100000)
@@ -90,6 +97,7 @@
     (test-reset-counters)
     (assert (= (present:present-dx12gfx-sync-targets p 0 0 test-wb-slot mxdx12::mx-dx12-non-resident-p) 2))
     (assert (= *test-wb-count* 2))
+    (format t "the pool's range taken away: ~D written back~%" *test-wb-count*)
 
     ;; 5. Shared writeback tile sizing avoids 512x512 splitting for surfaces <= 16 MiB
     (assert (= (core:gfx-readback-tile-w 1920 1080 4) 1920))
@@ -100,6 +108,8 @@
           (th (core:gfx-readback-tile-h 4096 4096 4)))
       (assert (and (>= tw 1) (<= tw 4096) (>= th 1) (<= th 4096)))
       (assert (<= (* tw th 4) core:+gfx-writeback-limit+)))
+    (format t "a 1920x1080 write-back's tile: ~Dx~D~%" (core:gfx-readback-tile-w 1920 1080 4)
+            (core:gfx-readback-tile-h 1920 1080 4))
 
     (test-clear-targets)
     (mx-gpu-resident-reset)
