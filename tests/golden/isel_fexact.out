@@ -80,14 +80,15 @@ named parts of a pattern: low zero bits 29, width 61, an exponent's range (896 1
   the quotient to nearest even, no step toward zero: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float results no nan")
   its field from bit 28, of the quotient to nearest even (no such reader): (:unknown "the counterexample is the model's: both sides")
   the square root's quotient for it (wrong): :refuted
-an unsigned word converted and narrowed, the word named = written in place: (:proved :exact ("exact integer conversion" "sign-bit spelling" "finite results by the operands' facts") :lemma "host float results no nan")
+an unsigned word converted and narrowed, the word named = written in place: (:proved :exact ("exact integer conversion" "sign-bit spelling" "finite results by the operands' facts" "a product by a power of two") :lemma "host float results no nan")
   the signed conversion for it (wrong): :refuted
 1/x toward zero narrowed as written (fabs), its double named = written in place: (:proved :exact ("quotient to nearest even under a reader of single precision" "sign-bit spelling" "results no nan by the operands' facts") :lemma "host float results no nan")
   the root's quotient for it (wrong): :refuted
 this build answers as lle
 as an hle build:
   a double times 2 against its sum with itself: unknown "the counterexample is the model's: both sides"
-  a double against 1, its product by 2 assumed 2: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
+  a double against 1, its product by 2 assumed 2: proved
+  a double against 1, its product by 3 assumed 3: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
   a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
   a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
   a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
@@ -96,7 +97,8 @@ as an hle build:
   one product against itself, any operands (a NaN, zero times an infinity): refuted, values differ T, 1 host form fed operands whose result is a NaN (the sides agree with the primitive's value there)
 as an lle build:
   a double times 2 against its sum with itself: unknown "the counterexample is the model's: both sides"
-  a double against 1, its product by 2 assumed 2: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
+  a double against 1, its product by 2 assumed 2: proved
+  a double against 1, its product by 3 assumed 3: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
   a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
   a product toward zero against to nearest even, plain doubles (wrong): unknown "the counterexample is the model's: both sides"
   a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
@@ -106,7 +108,7 @@ as an lle build:
 the reason's end, hle: an hle build: 32 sampled inputs that hold the assumption run the same on both sides
 the reason's end, lle: an lle build: no sampled input is run
 a doubling against the sum beside an undefined value: refuted, not run: an undefined value
-  unpaired (1 1 1 1 1 0)
+  unpaired (1 1 1 1 1 1)
 a product against its operands swapped: proved
 the model's: unknown "the counterexample is the model's: both sides give #x1 when run at ((d . 1) (e . 2)); it reads float applications the other side has no pair for, free values in the prover's model: 1 of the guest's 1 (1 not the IEEE value), 0 of the host's 0; an lle build: no sampled input is run"
 wrong: refuted ((D . 1) (E . 2)), run there the guest gives #x5 and the plan #x6
@@ -184,4 +186,20 @@ the step of the wrong mode (toward +inf for toward zero): 1673 differ
 a host that gives the operands' NaN, the last first: an entry, a plan's form; the rule on it: proved
 a host that gives one constant: no entry, no plan's form; the rule on it: refuted
 a host that gives never the second factor's: no entry, no plan's form; the rule on it: refuted
+an IEEE single, signed, scales 0 to 126: proved
+  an indefinite value of 0 (wrong): refuted
+an extended single, signed, scales 0 to 126: proved
+  an indefinite value of 0 (wrong): refuted
+  a NaN not told apart (wrong): refuted
+an IEEE single, unsigned, scales 0 to 126: proved
+  by the signed conversion alone: proved
+  an indefinite value of 0 (wrong): refuted
+an extended single, unsigned, scales 0 to 126: proved
+  by the signed conversion alone: proved
+  an indefinite value of 0 (wrong): refuted
+  a NaN not told apart (wrong): refuted
+scales it takes: 2^-96 T, 2^-97 NIL, 2^126 T, 2^127 NIL, a pattern with a fraction NIL
+an extended single to [-2147483648, 2147483647], against its double: 0 of 2000 differ
+an extended single to [0, 4294967295], against its double: 0 of 2000 differ
+a product by a power of two, sampled by the run: 0 of 800 differ
 [exit 0]
