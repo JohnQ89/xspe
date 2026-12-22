@@ -29,7 +29,7 @@ vectors at 0 and 4.
 | `psg.lisp` | the SN76489 PSG: 3 tone channels and 1 LFSR noise channel |
 | `ym.lisp` | the YM2612: status register, timers A and B, 6-channel 4-op FM synthesis (with DT1, KSR, SSG-EG, Channel 3 special mode and LFO AM/PM), DAC, and the 48 kHz stereo mixer |
 | `mem.lisp` | the 68000's memory map, mirrors, Z80 window and control registers, TMSS, SRAM, the bus functions and interrupt acknowledge |
-| `z80bus.lisp` | the Z80's memory map, 9-bit serial bank register, VBlank IRQ, and catch-up loop |
+| `z80bus.lisp` | the Z80's memory map (`defbusmap`), 9-bit serial bank register, VBlank IRQ, and catch-up loop |
 | `boot.lisp` | power on and 68000/Z80 reset |
 | `loop.lisp` | the run loop |
 | `show.lisp` | the screen through the presenter (the binary's) |

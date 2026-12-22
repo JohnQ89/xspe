@@ -13,6 +13,11 @@
       (progn (setq *fails* (+ *fails* 1))
              (format t "~A: BAD, got ~X expected ~X~%" what got expected))))
 
+(defun check-quiet (what got expected)
+  (unless (eql got expected)
+    (setq *fails* (+ *fails* 1))
+    (format t "~A: BAD, got ~X expected ~X~%" what got expected)))
+
 (defun fresh ()
   (setq *rom-size* #x1000 *sram-kind* 0 *sram-on* 0 *sram-wp* 0 *pal* 0 *overseas* 1 *fmt-verbose* 0 *audio-on* 0)
   (dotimes (k #x1000) (mem-write 8 (+ +rom+ k) 0))
@@ -338,6 +343,35 @@
 (md-cycles 2000)
 (md-write16 #xA11100 #x0100)            ; request bus to read Z80 RAM
 (check "Z80 read 68k ROM via bank window and wrote Z80 RAM" (md-read8 #xA01000) #x5C)
+;; Direct Z80 defbusmap region checks (quiet on pass so md_dev golden output stays unchanged):
+;; RAM mirror + 16-bit address masking, YM2612, bank register, PSG odd-byte mask, unmapped #xFF,
+;; and 68000 bank window (including self-window blocking at A00000h-A0FFFFh).
+(z80-bus-write8 #x0042 #xA7)
+(check-quiet "Z80 RAM mirror 2042h reads 0042h" (z80-bus-read8 #x2042) #xA7)
+(check-quiet "Z80 high-bit wrap 12042h reads 0042h" (z80-bus-read8 #x12042) #xA7)
+(check-quiet "Z80 unmapped 6100h reads #xFF" (z80-bus-read8 #x6100) #xFF)
+(check-quiet "Z80 unmapped 7EFFh reads #xFF" (z80-bus-read8 #x7EFF) #xFF)
+(z80-bus-write8 #x6500 #x12)
+(check-quiet "Z80 unmapped write ignored" (z80-bus-read8 #x6500) #xFF)
+(check-quiet "Z80 bank reg read returns #xFF" (z80-bus-read8 #x6000) #xFF)
+(check-quiet "Z80 PSG read returns #xFF" (z80-bus-read8 #x7F11) #xFF)
+(let ((pw *psg-writes*))
+  (z80-bus-write8 #x7F10 #x9F)
+  (z80-bus-write8 #x7F18 #x9F)
+  (check-quiet "Z80 non-PSG offsets do not write PSG" *psg-writes* pw)
+  (z80-bus-write8 #x7F11 #x9F)
+  (z80-bus-write8 #x7F17 #x9F)
+  (check-quiet "Z80 PSG odd offsets write PSG" *psg-writes* (+ pw 2)))
+(setq *z80-bank* 0)
+(dolist (b '(0 0 0 0 0 0 1 0 1)) (z80-bus-write8 #x6000 b))
+(check-quiet "Z80 bank register holds #x140" *z80-bank* #x140)
+(check-quiet "Z80 bank self-window A00000h reads #xFF" (z80-bus-read8 #x8042) #xFF)
+(z80-bus-write8 #x8042 #x00)
+(check-quiet "Z80 bank self-window write blocked" (z80-bus-read8 #x0042) #xA7)
+(setq *z80-bank* #x1FE)
+(z80-bus-write8 #x8010 #x3D)
+(check-quiet "Z80 bank window writes 68000 Work RAM" (md-read8 #xFF0010) #x3D)
+(check-quiet "Z80 bank window reads 68000 Work RAM" (z80-bus-read8 #x8010) #x3D)
 
 ;;; ---- SN76489 PSG and YM2612 FM/DAC synthesis ------------------------------------------------------
 
