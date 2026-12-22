@@ -1,4 +1,4 @@
-harness words 9056 why 0 hash 35EA656A77238582
+harness words 6052 why 0 hash 1937C95408D0122D
 vertex words 1435 why 0 hash 541DE9836BAE2773
 fragment words 357 why 0 hash 1069903347E7701D
 stage-check: vertex words 1435, fragment as vertex words 0 why 6; inputs 00000001 outputs 00003FFF

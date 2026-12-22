@@ -34,7 +34,7 @@
                         (or (member expr leaves) (ussegrv-const-p expr))
                         (and (eq kind :bool) (integerp expr) (<= 0 expr 1))))
           :cost (lambda (op kind) (declare (ignore op kind)) 1)
-          :unify-hook #'grv-op-unify-hook
+          :unify-hook #'grv-op-unify-hook :alternatives #'grv-op-alternatives
           :operand (lambda (kind x) (if (eq kind :u32) `(wrap 32 ,x) x))))
 
   (defun ussegrv-ssa (plan)
