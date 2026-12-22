@@ -63,6 +63,7 @@ xspe_cc_build(${OUT}/vk/vk${host_exe}
     FLAGS ${flags} ${host_inc} -I${RT}/vulkan -I${VKINC}
     SOURCES ${OUT}/vk/vk.c ${host_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c
     LINK ${VKLIB} ${host_libs})
+xspe_drop_shader_cache(${OUT}/vk)
 # the loader sees the named ICD only, and its first device
 execute_process(COMMAND ${CMAKE_COMMAND} -E env VK_DRIVER_FILES=${VK_ICD} VK_ICD_FILENAMES=${VK_ICD}
         ${OUT}/vk/vk${host_exe} --vk-device 0

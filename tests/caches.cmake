@@ -22,6 +22,10 @@
 #                               that opens a file for writing, and keeps one that prints its files
 #   xspe_printed_text(<file> <var>)
 #                               <var>: what a run printed in <file> but the files (a failure's message)
+#   xspe_drop_shader_cache(<dir>)
+#                               the shaders and pipelines an earlier run in <dir> kept (<kit>-fs/shader-cache,
+#                               tools/ctil/resolute/common/blobcache.h) removed, so that a presenter run there again
+#                               translates its shaders with the translator under test
 # tools/ci/check-ctil-cache.py holds the tests to it: each test whose command runs ctil gives -DRUN_CACHE.
 set(ctil_cache_args)
 if(RUN_CACHE AND NOT RUN_CACHE STREQUAL "OFF")
@@ -94,6 +98,13 @@ function(xspe_files_from_out file dir)
     execute_process(COMMAND ${tool} ${file} ${dir} ${fo_REST} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${tool} ${file} ${dir} ${fo_REST} failed (${rc}): ${err}${out}")
+    endif()
+endfunction()
+
+function(xspe_drop_shader_cache dir)
+    file(GLOB kept LIST_DIRECTORIES true "${dir}/*-fs/shader-cache")
+    if(kept)
+        file(REMOVE_RECURSE ${kept})
     endif()
 endfunction()
 

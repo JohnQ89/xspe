@@ -318,6 +318,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkgfx_disk_cache -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_vkgfx_disk_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+# gpu.cmake starts the presenter with no shader an earlier run kept in its folder (gpu_shader_cache.cmake; no device)
+add_test(NAME present_gpu_shader_cache
+    COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpu_shader_cache -P ${present_t}/gpu_shader_cache.cmake)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # pipeline records and standalone replay (tools/ctil/resolute/vulkan/pipeline_record.*)
     add_test(NAME present_pipeline_records

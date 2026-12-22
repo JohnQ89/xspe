@@ -132,11 +132,12 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun vkgfx-disk-backend-id ()
-    "Compile-time 64-bit backend + machine + format-version tag for vkgfx SPIR-V disk cache blobs."
+    "Compile-time 64-bit backend + machine + version tag for vkgfx SPIR-V disk cache blobs. The version (its low 32
+     bits) goes up with each change to what the same guest shader becomes: a kit reads what older ones kept."
     (let* ((m (core:find-model 'core::build nil))
            (mach (or (getf m :machine) :generic))
            (name (symbol-name mach))
-           (h #x564B475800000001))
+           (h #x564B475800000002))
       (dotimes (i (length name) h)
         (setq h (logand (* (logxor h (char-code (char name i))) #x100000001B3) #xFFFFFFFFFFFFFFFF))))))
 

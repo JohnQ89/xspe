@@ -27,7 +27,8 @@ xspe_cc_build("${OUT}/dx12_gpu.exe"
     SOURCES "${OUT}/dx12_gpu.c" "${RT}/win32/win32.c" "${RT}/dx12/dx12.c" "${RT}/dx12/present.c"
     LINK -ld3d12 -ldxgi -ldxguid)
 
-execute_process(COMMAND "${OUT}/dx12_gpu.exe" --dx12-debug 1
+# no shader or pipeline kept by an earlier run: the translator under test makes them
+execute_process(COMMAND "${OUT}/dx12_gpu.exe" --dx12-debug 1 --shader-cache off
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "dx12_gpu.exe failed (${rc}): ${out}\n${err}")
