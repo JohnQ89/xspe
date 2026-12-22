@@ -1141,6 +1141,9 @@ next block (no event or the other CPU's turn due, no interrupt to take, no
 halt, stop or frame whole, no store to code), the cell names a block of
 the CPU's key (its address and set) and that block's first run of native
 instructions starts before the next thing the loop does (`cpu-block-fits`).
+The cell itself holds the block's address without the key's T bit and ITSTATE
+(`rec-link-fill`, where `rec-link-pc-only-p` is nil), as the exit compares it
+with the pc once the board has compared the whole key.
 A run that returns counts its last block when it left early. A block
 dropped for a store to its code empties the cells that name it
 (`rec-unlink-dropped`).

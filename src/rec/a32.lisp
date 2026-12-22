@@ -898,7 +898,7 @@
                          *ref-chain-total* (+ *ref-chain-total* k) *ref-chain-left* (- *ref-chain-left* k)))
                (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell)))
                  (declare (type u32 cell e))
-                 (if (and (not (rec-board-link cpu cell)) (/= e 0) (= (aref *ref-link-pc* cell) (rec-key cpu))
+                 (if (and (not (rec-board-link cpu cell)) (/= e 0) (= (aref *ref-link-pc* cell) (arm-pc cpu))
                           (<= (aref *ref-link-len* cell) *ref-chain-left*))
                      (setq slot (rec-slot (rec-key cpu)))
                      (progn (setq *ref-chain-last* cell)

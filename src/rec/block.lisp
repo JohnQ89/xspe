@@ -791,13 +791,17 @@
   n)
 
 (defun rec-link-fill (cell slot pc need)
-  "cell CELL, an exit's, names the block in SLOT at guest address PC (or the key a guest's link test compares:
-   emit.lisp's rec-emit-link-key-test), which a run goes on into when NEED is at most what is left of its budget
+  "cell CELL, an exit's, names the block in SLOT at guest address PC (or its key), which a run goes on into when
+   NEED is at most what is left of its budget
    (hosts.lisp); never a block of no instructions, whose exit would go on
    into itself with nothing run. One host thread runs the guest's blocks and reads their cells, so a cell that
    names another block is emptied first: once another host thread runs blocks of its own, host-code-link keeps
-   a filled cell's block, and *rec-cell-to*, which rec-unlink-dropped reads, must name what the cell names"
+   a filled cell's block, and *rec-cell-to*, which rec-unlink-dropped reads, must name what the cell names.
+   The exit compares the cell's address with the guest's pc. Where a key is more than the address
+   (rec-link-pc-only-p nil: A32's T bit), the guest's own link guard has compared the whole key, and the cell
+   holds the address alone: with the mode's bits it would equal no pc, and no exit into that mode would link"
   (declare (type u32 cell slot need) (type u64 pc))
+  (unless (rec-link-pc-only-p) (setq pc (wrap 32 pc)))
   (unless (= (aref *rec-len* slot) 0)
     (let ((to (aref *rec-cell-to* cell)))
       (declare (type u32 to))
