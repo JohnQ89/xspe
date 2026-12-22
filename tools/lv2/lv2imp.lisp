@@ -63,7 +63,7 @@
   (format t "	.section .data.sceFStub,\"aw\",@progbits~%	.balign 4~%.Lslots_~A:~%" library)
   (dolist (n names)
     (format t ".Lslot_~A:~%	.long 0~%" n))
-  (format t "	.section .rodata,\"a\",@progbits~%.Lname_~A:~%	.asciz \"~A\"~%" library library)
+  (format t "	.section .rodata,\"a\",@progbits~%	.balign 4~%.Lname_~A:~%	.asciz \"~A\"~%" library library)
   (format t "	.section .lib.stub,\"a\",@progbits~%	.balign 4~%")
   (format t "	.byte 0x2C, 0~%	.short 1, 9, ~D, 0, 0~%	.long 0~%" (length names))
   (format t "	.long .Lname_~A, .Lnids_~A, .Lslots_~A, 0, 0, 0, 0~%" library library library)

@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """lv2pack.py: a program for the PS3's GameOS (a kit of XSPE_PLATFORM=lv2) as the files a console takes.
 
+  lv2pack.py check PROGRAM.elf
   lv2pack.py self PROGRAM.elf OUT.self
   lv2pack.py pkg --id XSPE00001 --title TITLE [--icon ICON0.PNG] [--file NAME=PATH]... PROGRAM.elf OUT.pkg
 
+check: says nothing of a program that a console takes, and why not of another; self and pkg refuse the same ones.
 self: a debug SELF, the ELF in the clear behind a header that says so (revision bit 0x8000). It is not signed and
 needs no key; there is none here. pkg: the package that installs the program on the home menu as TITLE, its folder
 /dev_hdd0/game/ID, with PARAM.SFO, the icon and each --file as USRDIR/NAME. Its EBOOT.BIN is a debug SELF of the kind
@@ -21,11 +23,17 @@ import re
 import struct
 import sys
 
-PT_LOAD, PT_PROC_PARAM, PT_PRX_PARAM = 1, 0x60000001, 0x60000002
+PT_NULL, PT_LOAD, PT_PROC_PARAM, PT_PRX_PARAM = 0, 1, 0x60000001, 0x60000002
 AUTH_ID = 0x1010000001000003        # a program of the user's
 VENDOR_ID = 0x01000002
 APP, NPDRM_APP = 4, 8               # the program types: started by itself, installed by a package
 NPD_FREE = 3
+# What a console with PS3HEN 3.4.0 asks of a program ([PS3HEN] payload/modulespatch.c, facts only). It takes its patches
+# out of LV2 while a SELF is decrypted only when the 64-bit word at 0x48 of the SELF's header, the place of its segment
+# table, is 0x200 or more, or 0x130 (post_lv1_call_99_wrapper); the table comes after the program headers, so that is
+# six of them or more. One went off as it loaded a program of five. And it reads 0x400 bytes of a segment, whatever its
+# size (modules_patching).
+SEGMENTS_AT_LEAST, SEGMENTS_AT_ALSO, SEGMENT_LEAST = 0x200, 0x130, 0x400
 # the first digest of a SELF's file digest header, the same for every program ([PSL1GHT] tools/fself)
 DIGEST_CONSTANT = bytes.fromhex('627cb1808ab938e32c8c091708726a579e2586e4')
 
@@ -40,6 +48,11 @@ def align(n, to):
 
 def padded(b, to):
     return b + bytes(align(len(b), to) - len(b))
+
+
+def segments_at(count):
+    """where a SELF has its segment table when the program has COUNT program headers"""
+    return align(0x90 + 0x40 + 56 * count, 16)
 
 
 def program(elf):
@@ -61,11 +74,22 @@ def program(elf):
     for t, _, off, vaddr, _, filesz, memsz, _ in heads:
         if off + filesz > len(elf) or vaddr + memsz > 1 << 32:
             raise Refused(f'a segment of type {t:#x} past the end of the file or of 4 GiB')
+        if t == PT_LOAD and memsz and filesz < SEGMENT_LEAST:
+            raise Refused(f'the loaded segment at {vaddr:#x} has {filesz:#x} bytes in the file, and {SEGMENT_LEAST:#x} '
+                          'is the least: PS3HEN reads that much of each')
+    at = segments_at(count)
+    if at < SEGMENTS_AT_LEAST and at != SEGMENTS_AT_ALSO:
+        raise Refused(f'{count} program headers put the segment table at {at:#x} of the SELF, and {SEGMENTS_AT_LEAST:#x} '
+                      'is the least: under it PS3HEN leaves its patches in LV2 while the program loads')
     if not any(h[0] == PT_LOAD and h[3] <= entry <= h[3] + h[5] - 8 for h in heads):
         raise Refused(f'the entry {entry:#x} is no descriptor in a loaded segment')
     out = bytearray(elf)
     out[7] = 0x66                                   # the OS/ABI: LV2
     struct.pack_into('>I', out, 0x30, 1)            # the entry is a descriptor, whatever ABI is behind it
+    for i, h in enumerate(heads):
+        if h[0] == PT_NULL and h[1]:                # the empty segment, which the linker does not make (lv2.ld)
+            heads[i] = (PT_LOAD, h[1], 0, 0, 0, 0, 0, 0x10000)
+            struct.pack_into('>IIQQQQQQ', out, phoff + size * i, *heads[i])
     return bytes(out), heads
 
 
@@ -75,7 +99,7 @@ def debug_self(elf, content_id=None):
     n = len(heads)
     shoff, = struct.unpack_from('>Q', elf, 0x28)
     at_prog, at_elf = 0x70, 0x90
-    at_segs = align(at_elf + 0x40 + 56 * n, 16)
+    at_segs = segments_at(n)
     at_version = at_segs + 32 * n
     at_control = at_version + 0x30
     digest = hashlib.sha1(elf).digest()
@@ -176,6 +200,8 @@ def read(path):
 def main(argv):
     ap = argparse.ArgumentParser(prog='lv2pack.py', description="a program for the PS3's GameOS, packed")
     sub = ap.add_subparsers(dest='what', required=True)
+    p = sub.add_parser('check', help='whether a console takes it')
+    p.add_argument('elf')
     p = sub.add_parser('self', help='a debug SELF')
     p.add_argument('elf')
     p.add_argument('out')
@@ -188,6 +214,9 @@ def main(argv):
     p.add_argument('out')
     a = ap.parse_args(argv)
     try:
+        if a.what == 'check':
+            program(read(a.elf))
+            return 0
         if a.what == 'self':
             out = debug_self(read(a.elf))
         else:

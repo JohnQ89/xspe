@@ -95,7 +95,7 @@ struct lv2_opd {
 		".L" #opd "_code:\n"                                                                             \
 		"b " #fn "\n"                                                                                    \
 		".popsection\n"                                                                                  \
-		".pushsection .data.lv2opd,\"aw\",@progbits\n"                                                   \
+		".pushsection .rodata.lv2opd,\"a\",@progbits\n"                                                  \
 		".balign 8\n"                                                                                    \
 		".globl " #opd "\n"                                                                              \
 		".type " #opd ",@object\n"                                                                       \

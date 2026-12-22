@@ -12,6 +12,7 @@
 .Lslot_cellVideoOutGetState:
 	.long 0
 	.section .rodata,"a",@progbits
+	.balign 4
 .Lname_cellSysutil:
 	.asciz "cellSysutil"
 	.section .lib.stub,"a",@progbits
@@ -57,6 +58,7 @@ cellVideoOutGetState:
 .Lslot_cellPadEnd:
 	.long 0
 	.section .rodata,"a",@progbits
+	.balign 4
 .Lname_sys_io:
 	.asciz "sys_io"
 	.section .lib.stub,"a",@progbits

@@ -26,11 +26,17 @@ __attribute__((used, aligned(8), section(".sys_proc_param"))) static const struc
 /* the module parameters: where the tables of what the kit exports (nothing) and imports are (lv2.ld collects the
  * imports' entries in .lib.stub). In assembly: C has no 32-bit address constant on a 64-bit machine */
 __asm__(".pushsection .sys_proc_prx_param,\"a\",@progbits\n"
-	".balign 8\n"
 	".long 0x28, 0x1B434CEC, 2, 0\n"
 	".long __libentstart, __libentend, __libstubstart, __libstubend\n"
 	".short 0x0101, 0\n"
 	".long 0\n"
+	".popsection\n");
+
+/* thread-local storage, of 8 bytes that nobody uses: in a program that has none of its own the TLS header would be all
+ * zeros, which no program that is known to run on a console has */
+__asm__(".pushsection .tbss,\"awT\",@nobits\n"
+	".balign 8\n"
+	".skip 8\n"
 	".popsection\n");
 
 /* the end is liblv2's, which runs what its modules registered for it. So every program imports a function of liblv2:

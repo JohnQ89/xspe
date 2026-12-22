@@ -128,4 +128,12 @@ function(lv2_kit_target kit_c)
     target_link_options(${XSPE_PREFIX} PRIVATE --target=powerpc64-unknown-linux-gnu -mabi=elfv2 -nostdlib -static
         --ld-path=${XSPE_LLD} "-Wl,${ld}")
     set_property(TARGET ${XSPE_PREFIX} APPEND PROPERTY LINK_DEPENDS ${rt}/lv2/lv2.ld)
+    # whether a console takes the program: the packer's question, asked of each link
+    find_program(XSPE_PYTHON3 python3)
+    if(XSPE_PYTHON3)
+        add_custom_command(TARGET ${XSPE_PREFIX} POST_BUILD VERBATIM
+            COMMAND ${XSPE_PYTHON3} ${PROJECT_SOURCE_DIR}/tools/lv2/lv2pack.py check $<TARGET_FILE:${XSPE_PREFIX}>)
+    else()
+        message(WARNING "LV2: no python3, so nobody asks whether a console takes the program (tools/lv2/lv2pack.py)")
+    endif()
 endfunction()

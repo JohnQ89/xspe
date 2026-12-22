@@ -26,6 +26,14 @@ if(XSPE_PYTHON3)
     # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused
     add_test(NAME lv2_pack COMMAND ${XSPE_PYTHON3} ${CMAKE_CURRENT_LIST_DIR}/pack.py
         ${PROJECT_SOURCE_DIR}/tools/lv2/lv2pack.py ${CMAKE_CURRENT_BINARY_DIR}/lv2_pack)
+    # lv2_shape: what the linker script makes has the headers of a program that a console is known to run
+    find_program(XSPE_LLD NAMES ld.lld ld.lld-23)
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND XSPE_LLD)
+        add_test(NAME lv2_shape COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+            -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_shape.rsp -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
+            -DPYTHON=${XSPE_PYTHON3} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_shape
+            -P ${CMAKE_CURRENT_LIST_DIR}/shape.cmake)
+    endif()
 endif()
 
 # lv2_first: the smallest program, made as the kit for LV2 is and run in this build's PS3 kit (first.cmake):
