@@ -67,10 +67,12 @@
 
 (defun gpu-line (line)
   "line LINE (0-159) made into the frame"
-  (declare (type u32 line))
+  (declare (type (integer 0 159) line))
   (isa.nds2d:e2d-line *gba-2d* line)
-  (dotimes (x 240)
-    (setf (aref *gba-frame* (+ (* line 240) x)) (aref (isa.nds2d:e2d-out *gba-2d*) x)))
+  (let ((at (* line 240)))
+    (declare (type (integer 0 38160) at))
+    (dotimes (x 240)
+      (setf (aref *gba-frame* (+ at x)) (aref (isa.nds2d:e2d-out *gba-2d*) x))))
   nil)
 
 (defun gpu-frame-start ()

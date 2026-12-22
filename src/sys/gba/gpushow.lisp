@@ -9,16 +9,17 @@
 
 (in-package :sys.gba)
 
-(defun c6to8 (c) (declare (type u32 c)) (logior (ash c 2) (ash c -4)))
+(defun frame-rgba (c)
+  "the frame's colour C (6 bits in each of its three low bytes) at 8 bits a channel, opaque: each channel's two top
+   bits again under it, the three together"
+  (declare (type u32 c))
+  (logior #xFF000000 (ash (logand c #x3F3F3F) 2) (logand (ash c -4) #x030303)))
 
 (defun gba-gpu-show ()
   (if (/= (present:present-picture 240 160) 1)
       (present:present-show-black)
       (progn
         (dotimes (i 38400)
-          (let ((c (aref *gba-frame* i)))
-            (declare (type u32 c))
-            (present:present-picture-put i (logior #xFF000000 (c6to8 (bit-field c 0 8)) (ash (c6to8 (bit-field c 8 8)) 8)
-                                                   (ash (c6to8 (bit-field c 16 8)) 16)))))
+          (present:present-picture-put i (frame-rgba (aref *gba-frame* i))))
         (present:present-show)))
   nil)

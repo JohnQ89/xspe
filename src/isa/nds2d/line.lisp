@@ -417,7 +417,7 @@
                     (t (e2d-rgb6 (aref (e2d-mmem e) (+ (* line 256) x))))))
       ;; the master brightness: toward white (1) or black (2); the GBA's line out at 6 bits a channel
       (setf (aref (e2d-out e) x)
-            (agb-or (ash c 1) (cond ((= bm 1) (brighter c f 0)) ((= bm 2) (darker c f 0)) (t c)))))
+            (agb-or (wrap 32 (ash c 1)) (cond ((= bm 1) (brighter c f 0)) ((= bm 2) (darker c f 0)) (t c)))))
     ;; the capture after the line is shown: display mode 2 reads a bank the capture may be writing, and shows
     ;; what it held (the last frame's capture), as games that draw 3D on both screens need
     (agb-or nil (when (and (= (e2d-on e) 1) (= capturing 1)) (e2d-capture-line e line)))
