@@ -111,7 +111,8 @@
 (declaim (notinline syslin-reset rec-aot-sys-native idiom-reset rec-aot-try-idiom
                     rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set rec-aot-fp-widths
                     rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out
-                    rec-aot-recolour))
+                    rec-aot-recolour
+                    rec-aot-windows rec-aot-window-weight))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -126,6 +127,9 @@
 (defun rec-aot-fp-int-in (g) "guest register G is read as an integer" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-fp-int-out (g) "guest register G was written in the context" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-recolour (i j) (declare (type u64 i j) (ignore i j)) 0)
+;; tools/cbcaot/winpass.lisp: the function's known constants and windows, and a window's weight in the frame's plan
+(defun rec-aot-windows (lo hi) (declare (type u64 lo hi) (ignore lo hi)) nil)
+(defun rec-aot-window-weight (w wt) (declare (type u64 w) (type u32 wt) (ignore w wt)) nil)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -2743,7 +2747,8 @@
       ((or (= op #x31) (= op #x32))
        (aot-wt-add *aot-int-wts* d wt))
       ((or (= op #x34) (= op #x35))
-       (aot-wt-add *aot-int-wts* a wt)))
+       (aot-wt-add *aot-int-wts* a wt))
+      ((>= op #x60) (rec-aot-window-weight w wt)))
     next))
 
 (defun aot-frame-begin (i)
@@ -2791,6 +2796,7 @@
                             (or (and (>= op #x01) (<= op #x20)) (= op #x22)))))
           (setq *aot-fn-pure-leaf* 0))))
     (aot-live-fn i j)
+    (rec-aot-windows i j)
     ;; Cleanly split any straight-line >64-word basic block at a zero-live-temp boundary in [40..60]
     ;; so guest.lisp's 64-word block cap never chops mid-expression and forces temp spills!
     (let ((run 0) (blk-lo i))

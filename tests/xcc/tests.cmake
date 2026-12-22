@@ -448,6 +448,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_local_color
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/local_color.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_local_color -P ${cc_t}/local_color.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+            set(cc_cost_extra)
+            if(XSPE_LLVM_OBJDUMP)
+                list(APPEND cc_cost_extra "-DOBJDUMP=${XSPE_LLVM_OBJDUMP}")
+            endif()
+            add_test(NAME xcc_native_cost
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_cost_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/native_cost.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_native_cost -P ${cc_t}/native_cost.cmake)
+        endif()
         add_test(NAME xcc_range
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/range.c
                 -DFRAME=${cc_t}/range_frame.c

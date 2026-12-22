@@ -38,7 +38,15 @@ configure_file(exepath.lisp.in ${cbcaot_gen}/exepath.lisp @ONLY)
 set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_CBC})
-set(cbcaot_lisp ${cbcaot_base} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86})
+# the translators' own: the windows (window.lisp) are instructions to their decoder and their search, so they come before
+# the bitcode's executor; the runtimes have none
+set(cbcaot_tool_base ${cbcaot_base})
+list(FIND cbcaot_tool_base ${PROJECT_SOURCE_DIR}/src/isa/cbc/exec.lisp cbcaot_exec_at)
+if(cbcaot_exec_at EQUAL -1)
+    message(FATAL_ERROR "tools/cbcaot: src/isa/cbc/exec.lisp is not among the bitcode's files (XSPE_CBC)")
+endif()
+list(INSERT cbcaot_tool_base ${cbcaot_exec_at} ${CMAKE_CURRENT_SOURCE_DIR}/window.lisp)
+set(cbcaot_lisp ${cbcaot_tool_base} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86})
 foreach(f package regmap)
     list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
@@ -58,6 +66,7 @@ list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_a64: the A64 host's layer in the x86 one's place (src/rec/files.cmake's order for XSPE_HOST=a64)
 if(cbcaot_host_a64)
@@ -67,7 +76,7 @@ else()
 endif()
 configure_file(exepath.lisp.in ${cbcaot_gen}/exepath-a64.lisp @ONLY)
 # the plans: the cbc guest layer for any host (src/isel/guest-cbc.lisp; src/rec/guest.lisp's REC-HOST-TILINGS), no pair file
-set(cbcaot_a64_lisp ${cbcaot_base} ${XSPE_A64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
+set(cbcaot_a64_lisp ${cbcaot_tool_base} ${XSPE_A64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
 foreach(f package regmap)
     list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
@@ -86,6 +95,7 @@ list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SO
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-a64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_rv64: the RV64G host's layer (src/rec/files.cmake's order for XSPE_HOST=rv64), zero pair file
 if(cbcaot_host_rv64)
@@ -95,7 +105,7 @@ else()
 endif()
 configure_file(exepath.lisp.in ${cbcaot_gen}/exepath-rv64.lisp @ONLY)
 xspe_rv64_files(cbcaot_rv64_isa rv64g)
-set(cbcaot_rv64_lisp ${cbcaot_base} ${cbcaot_rv64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
+set(cbcaot_rv64_lisp ${cbcaot_tool_base} ${cbcaot_rv64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
 foreach(f package regmap)
     list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -115,6 +125,7 @@ list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_S
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-rv64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)

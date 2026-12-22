@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# What cbcaot spends on native code (native_cost.c): the program's answers from the executable, then, with an
+# objdump, the cost each group of functions is about, read in the x86-64 disassembly:
+# - const_*: a constant is an immediate in every block that reads it, never a register's
+# cmake -DXCC=... -DCBCAOT=... -DLIBC=... [-DOBJDUMP=...] -DSRC=... -DOUT=... -P native_cost.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+
+foreach(opt -O0 -O2)
+    execute_process(COMMAND ${XCC} ${opt} --standalone ${SRC} -o ${OUT}/native_cost${opt}
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc ${opt} --standalone native_cost.c failed (${rc}):\n${o}${e}")
+    endif()
+    execute_process(COMMAND ${OUT}/native_cost${opt} OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0 OR NOT "${o}" STREQUAL "native_cost ok\n")
+        message(FATAL_ERROR "native_cost ${opt} (${rc}):\n${o}${e}")
+    endif()
+endforeach()
+
+if(NOT OBJDUMP)
+    message(STATUS "native_cost: no llvm-objdump, the disassembly is not checked")
+    return()
+endif()
+set(lib)
+foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+    list(APPEND lib ${LIBC}/${f})
+endforeach()
+execute_process(COMMAND ${XCC} -O2 --native --exe ${OUT}/native_cost.cbc ${SRC} ${lib}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --native --exe native_cost.c failed (${rc}):\n${o}${e}")
+endif()
+execute_process(COMMAND ${CBCAOT} ${OUT}/native_cost.cbc
+    OUTPUT_FILE ${OUT}/native_cost.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "cbcaot native_cost.cbc failed (${rc}):\n${e}")
+endif()
+execute_process(COMMAND ${OBJDUMP} -d --no-show-raw-insn ${OUT}/native_cost.o
+    OUTPUT_VARIABLE dis ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "${OBJDUMP} native_cost.o failed (${rc}):\n${e}")
+endif()
+
+# the listing of function NAME, up to the next symbol, into OUT_VAR
+function(body name out_var)
+    string(FIND "${dis}" "<${name}.cbc>:\n" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "no ${name}.cbc in the disassembly")
+    endif()
+    string(SUBSTRING "${dis}" ${at} -1 tail)
+    string(FIND "${tail}" "\n\n" end)
+    string(SUBSTRING "${tail}" 0 ${end} text)
+    set(${out_var} "${text}" PARENT_SCOPE)
+endfunction()
+
+# FN's code has COUNT or more immediates VALUE, none of them moved into a register
+function(immediates fn value count)
+    body(${fn} text)
+    string(REGEX MATCHALL "[$]${value}," found "${text}")
+    list(LENGTH found n)
+    if(n LESS count OR text MATCHES "mov[lq]*[ \t]+[$]${value}, %[a-z0-9]+[ \t]*[#\n]")
+        message(FATAL_ERROR "${fn}: ${n} immediates ${value}, ${count} wanted, and none moved into a register:\n${text}")
+    endif()
+endfunction()
+immediates(const_far 0x12345 4)
+immediates(const_meet 0x34567 3)
+immediates(const_store 0x23456 2)

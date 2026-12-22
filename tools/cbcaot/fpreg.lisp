@@ -755,7 +755,7 @@
                     (/= (fp-int-cmp-kind op) 255)))
            (and (= off (rec-gpr-off a))
                 (or (= d a) (not (aot-live-at-p (+ pc 8) a)))))
-          (t nil))))
+          (t (rec-aot-win-last-read-p pc w off)))))
 
 (defun rec-aot-pre-insn (insn)
   "enforce FP<->INT coherency and suspend extra GPR aliases for high-temp instructions"
@@ -1427,7 +1427,7 @@
           (let* ((w (rec-fetch spc))
                  (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
                  (rd (ldb (byte 8 32) w)) (ra (ldb (byte 8 16) w)) (rb (ldb (byte 8 0) w))
-                 (nb (ash 1 wc))
+                 (nb (ash 1 (logand wc 7)))   ; a size where OP has one; a window's field may hold any bits there
                  (nsrc 256) (nlanes 0) (nkval 0))
             (declare (type u64 w nlanes nkval) (type u8 op wc rd ra rb nb) (type u16 nsrc))
             (when (= (fp-bs-record-wr rd) 0) (return))
@@ -1701,6 +1701,8 @@
   (let ((op (ldb (byte 8 56) insn)) (wc (ldb (byte 4 52) insn)))
     (declare (type u8 op wc))
     (cond
+      ;; a window (window.lisp): its plan's emitter writes it, but a comparison's with its branch
+      ((>= op #x60) (rec-aot-win-own-p *rec-insn-pc* *rec-insn-index* insn))
       ;; Scalar FP arithmetic, compare, fcvt, itof/utof (f32 / f64)
       ((and (>= wc 2)
             (or (and (>= op #x40) (<= op #x44))
@@ -2965,6 +2967,7 @@
         (rb (ldb (byte 8 0) insn)))
     (declare (type u8 op wc rd ra rb))
     (cond
+      ((>= op #x60) (rec-aot-win-own pc i insn))
       ;; Scalar FP arithmetic (#x40..#x44), with AVX 2-wide packed f64 pair RMW fusion
       ((and (>= op #x40) (<= op #x44))
        (if (fp-can-fuse-pd-mul2-rmw-p pc i insn)
