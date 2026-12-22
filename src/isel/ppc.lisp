@@ -584,6 +584,6 @@
     :leaf-p ppc-leaf-p
     :cost ppc-default-cost
     :leaf-cost ppc-leaf-cost
-    :bind-target ppc-default-bind-target
+    :bind-target ppc-default-bind-target :unify-hook insn-unify-hook-64
     :operand insn-operand-value
     :memory (:order :be :read mem-read :write mem-write :address-width 64)))

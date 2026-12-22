@@ -1277,8 +1277,8 @@
      negated immediate fields ((- imm) vs -n), sign-extended immediate fields
      ((sext k imm) and (wrap vw (sext k imm)) vs integer constants), and narrow
      wraps/masks ((wrap k v) and (logand v (2^k - 1)))"
-    (lambda (pattern subject vars bindings)
-      (insn-unify-hook-apply w pattern subject vars bindings)))
+    (lambda (pattern subject vars bindings) (insn-unify-hook-apply w pattern subject vars bindings)))
+  (defun insn-unify-hook-64 (pattern subject vars bindings) (insn-unify-hook-apply 64 pattern subject vars bindings))
 
   (defun insn-alternatives (w)
     "host-width-parameterized alternatives for a DEFINSN host whose :i64

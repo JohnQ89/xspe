@@ -16,13 +16,13 @@ r3000a -> ppu: 29 one-result instructions, 27 covered
   xori cost 1 (:OP ISA.PPC::XORI :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM))
   lui cost 2 (:LEAF (ASH ISA.MIPS::IMM 16))
   sll cost 1 (:OP (:SLWI) :I64 (:I64 (:FIELD 5)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA))
-  srl cost 1 (:OP (:SRDI) :I64 (:I64 (:FIELD 6)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA))
+  srl cost 1 (:OP (:SRWI) :I64 (:I64 (:FIELD 5)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA))
   sra cost 2 (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::SRAWI :I64 (:I64 (:FIELD 5)) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF ISA.MIPS::SA)))
   sllv cost 2 (:OP (:SHIFT5 ISA.PPC::SLW) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
-  srlv cost 2 (:OP (:SHIFT5 ISA.PPC::SRD) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
+  srlv cost 2 (:OP (:SHIFT5 ISA.PPC::SRW) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS)))
   srav cost 3 (:OP (:CLRLWI 32) :I64 (:I64) (:OP (:SHIFT5 ISA.PPC::SRAW) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG ISA.MIPS::RS))))
   slt cost 3 (:OP (:CC ISA.PPC::CMP 32 :LT) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
-  sltu cost 3 (:OP (:CC ISA.PPC::CMPL 64 :LT) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  sltu cost 3 (:OP (:CC ISA.PPC::CMPL 32 :LT) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
   slti cost 3 (:OP (:CC ISA.PPC::CMPI 32 :LT) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM))
   sltiu cost 5 (:OP (:CC ISA.PPC::CMPL 64 :LT) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (WRAP 32 (SEXT 16 ISA.MIPS::IMM))))
   sb cost 3 (:OP (:RA0 ISA.PPC::STBX) :EFFECT (:I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADDI :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM))))
@@ -70,8 +70,8 @@ r3000a -> ppu memory (:base membase :offset-width 32):
   sw cost 3 proved (:OP ISA.PPC::STWBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG ISA.MIPS::RT)) (:LEAF (:REG MEMBASE)) (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADDI :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM))))
 r3000a -> ppu memory: 8 of 8 covered, 8 proved
 r3000a -> ppu branches:
-  beq cost 3 proved (:OP (:CC ISA.PPC::CMP 64 :EQ) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
-  bne cost 4 proved (:OP (:CC ISA.PPC::CMP 64 :NE) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  beq cost 3 proved (:OP (:CC ISA.PPC::CMP 32 :EQ) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
+  bne cost 4 proved (:OP (:CC ISA.PPC::CMP 32 :NE) :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT)))
   blez cost 4 proved (:OP (:CC ISA.PPC::CMPI 32 :LE) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
   bgtz cost 3 proved (:OP (:CC ISA.PPC::CMPI 32 :GT) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
   bltz cost 3 proved (:OP (:CC ISA.PPC::CMPI 32 :LT) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
@@ -79,5 +79,5 @@ r3000a -> ppu branches:
   bltzal cost 3 proved (:OP (:CC ISA.PPC::CMPI 32 :LT) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
   bgezal cost 4 proved (:OP (:CC ISA.PPC::CMPI 32 :GE) :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF 0))
 r3000a -> ppu branches: 8 of 8 covered, 8 proved
-ppc64 encoder check: 36 distinct tile ops, 58 instruction words encoded and decoded
+ppc64 encoder check: 37 distinct tile ops, 61 instruction words encoded and decoded
 [exit 0]
