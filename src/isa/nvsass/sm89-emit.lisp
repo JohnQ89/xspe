@@ -31,13 +31,15 @@
                  ,stall ,wr ,rd ,wt))
 
 (defun sass-emit-reg (rd lo hi stall wide-d r1 r2 r3 r1-w r2-w r3-w bar-p)
-  "Append HI:LO, which writes RD from R1, R2 and R3, under barrier 0 when BAR-P."
+  "Append HI:LO, which writes RD from R1, R2 and R3; with BAR-P it does both late, under barriers 0 and 1."
   (declare (type u32 rd stall wide-d r1 r2 r3 r1-w r2-w r3-w bar-p) (type u64 lo hi))
-  (let ((wt (sass-wait-regs r1 r2 r3 r1-w r2-w r3-w 1 rd wide-d 7 7)))
-    (declare (type u32 wt))
+  (let ((wt (sass-wait-regs r1 r2 r3 r1-w r2-w r3-w 1 rd wide-d 7 7))
+        (late-rd (if (and (/= bar-p 0) (or (/= r1 +sass-rz+) (/= r2 +sass-rz+) (/= r3 +sass-rz+))) 1 0)))
+    (declare (type u32 wt late-rd))
     (sass-touch-gpr rd wide-d)
-    (sass-emit128 lo hi stall (if (/= bar-p 0) 0 7) 7 wt)
-    (when (/= bar-p 0) (sass-note-wr rd wide-d)))
+    (sass-emit128 lo hi stall (if (/= bar-p 0) 0 7) (if (/= late-rd 0) 1 7) wt)
+    (when (/= bar-p 0) (sass-note-wr rd wide-d))
+    (when (/= late-rd 0) (sass-note-rd)))
   1)
 
 (defmacro sm89-reg-op (rd op args &key (stall 6) (wide-d 0) (r1 +sass-rz+) (r2 +sass-rz+) (r3 +sass-rz+)
@@ -173,8 +175,9 @@
 (defun sass-dsetp (pd cmp ra rb)
   (declare (type u32 pd cmp ra rb))
   (let ((wt (sass-wait-regs ra rb +sass-rz+ 1 1 0 0 +sass-rz+ 0 7 pd)))
-    (sm89-op dsetp-rr (0 7 7 pd cmp 0 0 0 0 0 rb ra 0 +sass-pt+) 15 0 7 wt)
-    (sass-note-pred pd)))
+    (sm89-op dsetp-rr (0 7 7 pd cmp 0 0 0 0 0 rb ra 0 +sass-pt+) 15 0 1 wt)
+    (sass-note-pred pd)
+    (sass-note-rd)))
 
 (defun sass-mufu (op rd rb)
   "RD = function OP of RB (0 COS, 1 SIN, 2 EX2, 3 LG2, 4 RCP, 5 RSQ, 8 SQRT), its argument in MUFU's own form"
@@ -249,7 +252,7 @@
 (defun sass-stg (ra rb)
   (declare (type u32 ra rb))
   (let ((wt (sass-wait-regs ra rb +sass-rz+ 1 0 0 1 +sass-rz+ 0 7 7)))
-    (sm89-op stg (1 1 #xA 0 4 1 63 0 rb ra 0 +sass-pt+) 15 7 0 wt)
+    (sm89-op stg (1 1 #xA 0 4 1 63 0 rb ra 0 +sass-pt+) 15 7 1 wt)
     (sass-note-rd)))
 
 (defun sass-atomg (how rd ra rb)

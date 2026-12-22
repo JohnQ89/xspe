@@ -48,6 +48,25 @@
       (chk "ctrl-c2-wait" (sm89-ctrl-wait-mask c2) #x03)
       (chk "ctrl-c2-reuse" (sm89-ctrl-reuse c2) #xC))
 
+    ;; The run-time emitter's scoreboard: a load reads its address late, so the next write of a register waits for
+    ;; that (barrier 1) but not for the loaded word (barrier 0), which its first reader waits for
+    (flet ((word (i) (logior (aref *sass-code-lo* i) (ash (aref *sass-code-hi* i) 64))))
+      (sass-reset)
+      (sass-ldg 11 0)
+      (sass-iadd3 0 6 10)
+      (sass-iadd3 1 7 10)
+      (sass-iadd3 12 11 10)
+      (sass-stg 0 12)
+      (sass-mov-i 12 5)
+      (chk "sched-ldg-wr-bar" (sm89-ctrl-wr-bar (word 0)) 0)
+      (chk "sched-ldg-rd-bar" (sm89-ctrl-rd-bar (word 0)) 1)
+      (chk "sched-address-overwritten-waits" (sm89-ctrl-wait-mask (word 1)) 2)
+      (chk "sched-waited-once" (sm89-ctrl-wait-mask (word 2)) 0)
+      (chk "sched-loaded-word-waits" (sm89-ctrl-wait-mask (word 3)) 3)
+      (chk "sched-stg-rd-bar" (sm89-ctrl-rd-bar (word 4)) 1)
+      (chk "sched-stored-word-overwritten-waits" (sm89-ctrl-wait-mask (word 5)) 2)
+      (sass-reset))
+
     ;; Static-subset sm89-module + sm89-emit128 little-endian byte emission
     (let ((m (make-sm89-module))
           (buf (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)))

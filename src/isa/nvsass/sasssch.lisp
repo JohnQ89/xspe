@@ -5,8 +5,9 @@
 ;;;; bundles) give the same SASS-* instruction functions over this state, so one compiler
 ;;;; (src/isel/grvnv.lisp) drives both. The build's nvsass model selects the emitter file.
 ;;;;
-;;;; An instruction of variable latency writes its result under barrier 0. A barrier is waited for once,
-;;;; before the next instruction that reads or writes one of its registers, and the wait clears them all.
+;;;; An instruction of variable latency writes its result under barrier 0 and reads its sources, late too,
+;;;; under barrier 1. A result is waited for once, before the next instruction that reads or writes its
+;;;; register, and that wait clears them all. A write of any other register waits for the sources alone.
 
 (in-package :isa.nvsass)
 
@@ -28,9 +29,8 @@
 (defconstant +sass-p0+ 0 "the scratch predicate: a carry, a compare on its way to a register, a branch")
 (defconstant +sass-max-regs+ 254 "R0..R253 allocate: R254 has no pair, R255 is RZ")
 (defconstant +sass-max-code+ 32768)
-;; SM89 puts a store's register read under barrier 0 too. Pascal reads the sources of each variable-latency
-;; instruction late, under barrier 1, so its wait names both.
-(defconstant +sass-wait-mask+ (nvsass-model-case ((:sm60 :sm61) 3) (t 1)))
+(defconstant +sass-wait-mask+ 3 "barriers 0 and 1")
+(defconstant +sass-wait-rd-mask+ 2 "barrier 1 alone")
 
 (declaim (type (simple-array (unsigned-byte 64) (32768)) *sass-code-lo* *sass-code-hi*)
          (type (simple-array (unsigned-byte 8) (256)) *sass-reg-bar*)
@@ -86,12 +86,16 @@
 (defun sass-wait-regs (r1 r2 r3 r1-w r2-w r3-w writes-p rd rd-w ps pdest)
   "Return the barrier wait mask if any source or destination awaits a barrier, else 0."
   (declare (type u32 r1 r2 r3 r1-w r2-w r3-w writes-p rd rd-w ps pdest))
-  (if (or (and (/= writes-p 0) (/= *sass-rd-pending* 0))
-          (= (sass-pred-waits-p ps) 1) (= (sass-pred-waits-p pdest) 1)
-          (= (sass-reg-waits-p rd rd-w) 1) (= (sass-reg-waits-p r1 r1-w) 1)
-          (= (sass-reg-waits-p r2 r2-w) 1) (= (sass-reg-waits-p r3 r3-w) 1))
-      (progn (sass-clear-bar) +sass-wait-mask+)
-      0))
+  (cond
+    ((or (= (sass-pred-waits-p ps) 1) (= (sass-pred-waits-p pdest) 1)
+         (= (sass-reg-waits-p rd rd-w) 1) (= (sass-reg-waits-p r1 r1-w) 1)
+         (= (sass-reg-waits-p r2 r2-w) 1) (= (sass-reg-waits-p r3 r3-w) 1))
+     (sass-clear-bar)
+     +sass-wait-mask+)
+    ((and (/= writes-p 0) (/= *sass-rd-pending* 0))
+     (setq *sass-rd-pending* 0)
+     +sass-wait-rd-mask+)
+    (t 0)))
 
 (defun sass-note-wr (rd wide-p)
   "RD (and RD + 1 when WIDE-P) is written under barrier 0."
