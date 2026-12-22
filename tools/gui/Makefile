@@ -40,8 +40,8 @@ XMBFOBJS = xmbflat.o ui.o uihost.o xargs.o $(CORE) $(CLIOBJS) draw.o metro.o ftl
 # with this cc, lowers it to ui.c with the prefix gui; its host calls are in ui/xmbhost.h, its trap in uihost.c
 BTIL = ../btil/src
 BTILSRCS = $(BTIL)/main.c $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL)/print.c \
-	$(BTIL)/eval.c $(BTIL)/builtin.c $(BTIL)/lower.c $(BTIL)/engine.c $(BTIL)/worker.c $(BTIL)/pool.c \
-	$(BTIL)/gpudisp.c $(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
+	$(BTIL)/eval.c $(BTIL)/builtin.c $(BTIL)/lower.c $(BTIL)/lower_cbc.c $(BTIL)/engine.c $(BTIL)/worker.c \
+	$(BTIL)/pool.c $(BTIL)/gpudisp.c $(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
 	ui/package.lisp ui/edit.lisp
