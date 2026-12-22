@@ -29,6 +29,8 @@ ok cond init align cond
 ok cond init align mutex
 ok cond init bad mutex
 ok cond mutex init
+ok cond estimate zero waiters
+ok cond init zero waiters
 ok cond init max waiters
 ok cond init
 ok cond wait unlocked
@@ -62,6 +64,9 @@ ok cond mutex finalize
 ok queue attribute
 ok queue buffer size default
 ok queue buffer size rounded
+ok queue buffer size large depth and waiters
+ok queue buffer size u32 overflow
+ok queue buffer size depth past max
 ok queue init null queue
 ok queue init null buffer
 ok queue init null attr
@@ -75,11 +80,15 @@ ok queue get size empty
 ok queue trypop empty
 ok queue pop empty retries
 ok queue push 1 wakes popper
-ok queue trypush 2
+ok queue trypush batch 2
 ok queue push 3 full size
 ok queue trypush full
 ok queue push full retries
 ok queue pop 1 payload and wakes pusher
+ok queue trypush partial fit busy
+ok queue trypush null array
+ok queue trypush null elem
+ok queue trypush zero count
 ok queue push 4 after wake
 ok queue trypop 2 payload
 ok queue push 5 wrap

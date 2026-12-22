@@ -119,6 +119,11 @@
   (check "cond mutex init" (r3 (thr-cpu 0)) cell_ok)
 
   (call (as-thread 0) sy (nid "_cellSync2CondAttributeInitialize") attr #x00475001)
+  (guest-set cell-sync2-cond-attribute max-waiters attr 0)
+  (call (as-thread 0) sy (nid "cellSync2CondEstimateBufferSize") attr out)
+  (check "cond estimate zero waiters" (r3 (thr-cpu 0)) cell_sync2_error_inval)
+  (call (as-thread 0) sy (nid "cellSync2CondInitialize") cv cmutex cbuf attr)
+  (check "cond init zero waiters" (r3 (thr-cpu 0)) cell_sync2_error_inval)
   (guest-set cell-sync2-cond-attribute max-waiters attr #x8001)
   (call (as-thread 0) sy (nid "cellSync2CondInitialize") cv cmutex cbuf attr)
   (check "cond init max waiters" (r3 (thr-cpu 0)) cell_sync2_error_inval)
@@ -278,6 +283,26 @@
   (call (as-thread 0) sy (nid "cellSync2QueueEstimateBufferSize") attr out)
   (check "queue buffer size rounded" (list (r3 (thr-cpu 0)) (mem-read 32 out)) (list cell_ok 512))
 
+  ;; depth > 32768 and separate 32768 push/pop waiter caps allowed; 32-bit overflow and > #xFFFFFFFC refused
+  (guest-set cell-sync2-queue-attribute depth attr 40000)
+  (guest-set cell-sync2-queue-attribute max-push-waiters attr #x8000)
+  (guest-set cell-sync2-queue-attribute max-pop-waiters attr #x8000)
+  (call (as-thread 0) sy (nid "cellSync2QueueEstimateBufferSize") attr out)
+  (check "queue buffer size large depth and waiters"
+         (list (r3 (thr-cpu 0)) (mem-read 32 out))
+         (list cell_ok (+ (* 16 40000) (* #x10000 128))))
+  (guest-set cell-sync2-queue-attribute element-size attr 32)
+  (guest-set cell-sync2-queue-attribute depth attr #x10000000)
+  (call (as-thread 0) sy (nid "cellSync2QueueEstimateBufferSize") attr out)
+  (check "queue buffer size u32 overflow" (r3 (thr-cpu 0)) cell_sync2_error_inval)
+  (guest-set cell-sync2-queue-attribute element-size attr 16)
+  (guest-set cell-sync2-queue-attribute depth attr #xFFFFFFFD)
+  (call (as-thread 0) sy (nid "cellSync2QueueEstimateBufferSize") attr out)
+  (check "queue buffer size depth past max" (r3 (thr-cpu 0)) cell_sync2_error_inval)
+  (guest-set cell-sync2-queue-attribute depth attr 3)
+  (guest-set cell-sync2-queue-attribute max-push-waiters attr 2)
+  (guest-set cell-sync2-queue-attribute max-pop-waiters attr 1)
+
   ;; init error checks
   (call (as-thread 0) sy (nid "cellSync2QueueInitialize") 0 qbuf attr)
   (check "queue init null queue" (r3 (thr-cpu 0)) cell_sync2_error_null_pointer)
@@ -316,36 +341,51 @@
          (list (retrying 1 queue) (r3 (thr-cpu 1)) (ppu-npc (thr-cpu 1)))
          (list t queue #x10000))
 
-  ;; Push / TryPush up to depth 3; first push wakes thread 1
-  (poke-u32x4 qin #x11111111 #x22222222 #x33333333 #x44444444)
-  (call (as-thread 0) sy (nid "cellSync2QueuePush") queue qin 0)
-  (check "queue push 1 wakes popper"
-         (list (r3 (thr-cpu 0)) (aref *thr-state* 1))
-         (list cell_ok thread-ready))
-  (poke-u32x4 qin #x55555555 #x66666666 #x77777777 #x88888888)
-  (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qin 0)
-  (check "queue trypush 2" (r3 (thr-cpu 0)) cell_ok)
-  (poke-u32x4 qin #x99999999 #xAAAAAAAA #xBBBBBBBB #xCCCCCCCC)
-  (call (as-thread 0) sy (nid "cellSync2QueuePush") queue qin 0)
-  (call (as-thread 0) sy (nid "cellSync2QueueGetSize") queue out)
-  (check "queue push 3 full size" (list (r3 (thr-cpu 0)) (mem-read 32 out)) (list cell_ok 3))
+  ;; Push / TryPush(queue, data[], numData, config) up to depth 3; first push wakes thread 1
+  (let ((qptrs (+ *m* #x7200)) (qin2 (+ *m* #x7020)))
+    (poke-u32x4 qin #x11111111 #x22222222 #x33333333 #x44444444)
+    (call (as-thread 0) sy (nid "cellSync2QueuePush") queue qin 0)
+    (check "queue push 1 wakes popper"
+           (list (r3 (thr-cpu 0)) (aref *thr-state* 1))
+           (list cell_ok thread-ready))
+    (poke-u32x4 qin #x55555555 #x66666666 #x77777777 #x88888888)
+    (poke-u32x4 qin2 #x99999999 #xAAAAAAAA #xBBBBBBBB #xCCCCCCCC)
+    (mem-write 32 qptrs qin)
+    (mem-write 32 (+ qptrs 4) qin2)
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qptrs 2 0)
+    (check "queue trypush batch 2" (r3 (thr-cpu 0)) cell_ok)
+    (call (as-thread 0) sy (nid "cellSync2QueueGetSize") queue out)
+    (check "queue push 3 full size" (list (r3 (thr-cpu 0)) (mem-read 32 out)) (list cell_ok 3))
 
-  ;; full queue: TryPush -> busy, Push -> hle-retry on (+ queue 4)
-  (poke-u32x4 qin #xDDDDDDDD #xEEEEEEEE #xF0F0F0F0 #x12345678)
-  (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qin 0)
-  (check "queue trypush full" (r3 (thr-cpu 0)) cell_sync2_error_busy)
-  (call (as-thread 2) sy (nid "cellSync2QueuePush") queue qin 0)
-  (check "queue push full retries"
-         (list (retrying 2 (+ queue 4)) (r3 (thr-cpu 2)) (ppu-npc (thr-cpu 2)))
-         (list t queue #x10000))
+    ;; full queue: TryPush -> busy, Push -> hle-retry on (+ queue 4)
+    (poke-u32x4 qin #xDDDDDDDD #xEEEEEEEE #xF0F0F0F0 #x12345678)
+    (mem-write 32 qptrs qin)
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qptrs 1 0)
+    (check "queue trypush full" (r3 (thr-cpu 0)) cell_sync2_error_busy)
+    (call (as-thread 2) sy (nid "cellSync2QueuePush") queue qin 0)
+    (check "queue push full retries"
+           (list (retrying 2 (+ queue 4)) (r3 (thr-cpu 2)) (ppu-npc (thr-cpu 2)))
+           (list t queue #x10000))
 
-  ;; Pop item 1 wakes pusher thread 2; pusher retries and wraps tail
-  (call (as-thread 1) sy (nid "cellSync2QueuePop") queue qout 0)
-  (check "queue pop 1 payload and wakes pusher"
-         (list (r3 (thr-cpu 1)) (aref *thr-state* 2) (peek-u32x4 qout))
-         (list cell_ok thread-ready (list #x11111111 #x22222222 #x33333333 #x44444444)))
-  (call (as-thread 2) sy (nid "cellSync2QueuePush") queue qin 0)
-  (check "queue push 4 after wake" (r3 (thr-cpu 2)) cell_ok)
+    ;; Pop item 1 wakes pusher thread 2; verify partial-fit TryPush returns busy without partial push
+    (call (as-thread 1) sy (nid "cellSync2QueuePop") queue qout 0)
+    (check "queue pop 1 payload and wakes pusher"
+           (list (r3 (thr-cpu 1)) (aref *thr-state* 2) (peek-u32x4 qout))
+           (list cell_ok thread-ready (list #x11111111 #x22222222 #x33333333 #x44444444)))
+    (mem-write 32 qptrs qin)
+    (mem-write 32 (+ qptrs 4) qin2)
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qptrs 2 0)
+    (call (as-thread 0) sy (nid "cellSync2QueueGetSize") queue out)
+    (check "queue trypush partial fit busy" (list (r3 (thr-cpu 0)) (mem-read 32 out)) (list cell_sync2_error_busy 2))
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue 0 1 0)
+    (check "queue trypush null array" (r3 (thr-cpu 0)) cell_sync2_error_null_pointer)
+    (mem-write 32 qptrs 0)
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qptrs 1 0)
+    (check "queue trypush null elem" (r3 (thr-cpu 0)) cell_sync2_error_null_pointer)
+    (call (as-thread 0) sy (nid "cellSync2QueueTryPush") queue qptrs 0 0)
+    (check "queue trypush zero count" (r3 (thr-cpu 0)) cell_ok)
+    (call (as-thread 2) sy (nid "cellSync2QueuePush") queue qin 0)
+    (check "queue push 4 after wake" (r3 (thr-cpu 2)) cell_ok))
 
   ;; Pop item 2, push item 5 (ring wrap-around), then pop items 3, 4, 5 in FIFO order
   (call (as-thread 0) sy (nid "cellSync2QueueTryPop") queue qout 0)
