@@ -872,6 +872,11 @@
 ;; the block just written (*rec-code*, *rec-pos* bytes, ENTRY its entry) for KEY, its address: its bytes
 ;; at the end of .text, its noted entries the object's relocations, its place in cbc_aot_table (external blocks)
 ;; and +aot-inner+ (all blocks). Eliminates fallthrough jumps into immediately following internal blocks.
+(declaim (type u32 *aot-place*))
+(defparameter *aot-place* 0
+  "0, or a draw of other places for the functions (--place=N): the same code elsewhere in the text, to measure how
+   much of a program's time is the caches' luck with where its functions lie")
+
 (defun rec-aot-commit (key n entry mask)
   (declare (type u64 key mask) (type u32 n entry) (ignore mask))
   (when (> *rec-aot-nrel* 256)
@@ -908,6 +913,10 @@
            (aot-text-align 16))
           ((/= (logand m 32) 0)
            (if (= fall 1) (aot-text-nop-align 16) (aot-text-align 16))))
+    ;; --place=N: a function 0 to 7 cache lines further on, by draw N of its address
+    (when (and (/= *aot-place* 0) (/= (logand m 4) 0) (= *aot-ret-pc* 0))
+      (dotimes (i (* 64 (ldb (byte 3 40) (wrap 64 (* (+ (ash key -3) (* *aot-place* #x10001)) #x9E3779B97F4A7C15)))))
+        (elfout:elf-text-byte (aot-pad-byte))))
     (setq *aot-ret-pc* 0)
     (let ((at elfout:*elf-ntext*) (nfix-before *aot-nfix*))
       (declare (type u32 at nfix-before))

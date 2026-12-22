@@ -22,6 +22,9 @@
 ;;;; and falls back to baseline SSE2 forms or the interpreter step when a requested feature is absent. With neither,
 ;;;; what is written runs on any x86-64, as xcc's own default does; native is the CPU cbcaot was built for
 ;;;; (gen/hostcpu.lisp), as a kit is.
+;;;;
+;;;; --place=N (0, the default, to 65535) moves each function by 0 to 7 cache lines, another draw for each N: the
+;;;; same code at other places. A program's time moves with it, so a change of cbcaot is measured at several places.
 
 (in-package :rec)
 
@@ -337,13 +340,24 @@
                (if (= n 8)
                    (progn (host-write-string "cbcaot: --march= requires a CPU name") (host-newline) (setq bad 1))
                    (aot-parse-march (+ +aot-names+ 8) (wrap 32 (- n 8)))))
+              ((aot-arg-is n "--place=" 1)
+               (let ((v 0))
+                 (declare (type u64 v))
+                 (when (or (= n 8) (> n 13)) (setq v #x10000))
+                 (loop for k from 8 below (min n 13)
+                       do (let ((c (mem-read 8 (+ +aot-names+ k))))
+                            (declare (type u8 c))
+                            (setq v (if (and (>= c 48) (<= c 57)) (+ (* v 10) (- c 48)) #x10000))))
+                 (when (> v 65535)
+                   (host-write-string "cbcaot: --place= takes a number from 0 to 65535") (host-newline) (setq bad 1))
+                 (setq *aot-place* (wrap 32 v))))
               ((aot-arg-is n "--mtune=" 1)
                (when (= n 8)
                  (host-write-string "cbcaot: --mtune= requires a core name") (host-newline) (setq bad 1)))
               ((and (> n 0) (= (mem-read 8 +aot-names+) (aot-ch #\-)))
                (host-write-string "cbcaot: the option ")
                (dotimes (k (min n 200)) (host-write-char (mem-read 8 (+ +aot-names+ k))))
-               (host-write-string " is not one of --exec, --shared, --dos, --macho, --standalone, --runtime, --needed, --format=elf|coff|macho|dos, --abi=sysv|win64, --march=, --features= and --mtune=")
+               (host-write-string " is not one of --exec, --shared, --dos, --macho, --standalone, --runtime, --needed, --format=elf|coff|macho|dos, --abi=sysv|win64, --march=, --features=, --mtune= and --place=")
                (host-newline) (setq bad 1))
               ((= image #xFFFFFFFF) (setq image i))
               (t (host-write-string "cbcaot: one image only") (host-newline) (setq bad 1)))
