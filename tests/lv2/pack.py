@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The packer tools/lv2/lv2pack.py on a program made here, of 8 bytes of code: the SELF and the package are the bytes
+they were when our PS3 kit (hle and mle) started both forms of the first program and ps3dev's pkg listed the package;
+their parts are where the headers say; what is no program for LV2 is refused, and by what.
+usage: pack.py LV2PACK.py OUTDIR"""
+import hashlib
+import os
+import struct
+import subprocess
+import sys
+
+SELF = 'a2de70ec9005f750b51e56328737cc885fdbdc898ea0df03993141ccb50d870c'
+PKG = '391bf0e1d3563e22bcd5da155ec8884f590fdd7f7b60e5f26685a88a7fe9c1c4'
+
+
+def elf(kinds=(1, 1, 0x60000001, 0x60000002), machine=21, entry=0x10000000):
+    """a program with a code segment, a data segment that starts with the entry's descriptor, the two parameters"""
+    code = struct.pack('>II', 0x38600000, 0x4E800020)       # li r3,0; blr
+    data = struct.pack('>II', 0x10200, 0x10008000)
+    params = struct.pack('>IIIIiIII', 0x20, 0x13BCC5F6, 0x9000, 0x192001, 1001, 0x100000, 0x100000, 0)
+    prx = struct.pack('>IIIIIIIIHHI', 0x28, 0x1B434CEC, 2, 0, 0, 0, 0, 0, 0x101, 0, 0)
+    place = {0x60000001: (0x220, 0x10220, 0x20), 0x60000002: (0x240, 0x10240, 0x28)}
+    heads = b''
+    for i, k in enumerate(kinds):
+        off, at, size = place.get(k) or ((0, 0x10000, 0x268) if i == 0 else (0x10000, 0x10000000, 8))
+        heads += struct.pack('>IIQQQQQQ', k, 5 if i == 0 else 6, off, at, at, size, size, 0x10000)
+    head = b'\x7fELF\x02\x02\x01' + bytes(9)
+    head += struct.pack('>HHIQQQIHHHHHH', 2, machine, 1, entry, 0x40, 0, 2, 0x40, 56, len(kinds), 0x40, 0, 0)
+    text = (head + heads).ljust(0x200, b'\0') + code
+    text = text.ljust(0x220, b'\0') + params + prx
+    return text.ljust(0x10000, b'\0') + data
+
+
+def main(pack, out):
+    os.makedirs(out, exist_ok=True)
+    bad = []
+
+    def run(name, data, *args):
+        src, dst = os.path.join(out, name + '.elf'), os.path.join(out, name + '.out')
+        with open(src, 'wb') as f:
+            f.write(data)
+        if os.path.exists(dst):
+            os.remove(dst)
+        r = subprocess.run([sys.executable, pack, *args, src, dst], capture_output=True, text=True)
+        made = None
+        if os.path.exists(dst):
+            with open(dst, 'rb') as f:
+                made = f.read()
+        return r.returncode, r.stderr, made
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    pkg = ('pkg', '--id', 'XSPE00001', '--title', 'A test')
+    rc, err, s = run('self', elf(), 'self')
+    check(rc == 0, f'self: {err}')
+    if rc == 0:
+        revision, kind = struct.unpack_from('>HH', s, 8)
+        data, = struct.unpack_from('>Q', s, 0x10)
+        check((s[:4], revision, kind) == (b'SCE\0', 0x8000, 1), 'self: not the header of a debug SELF')
+        want = bytearray(elf())
+        want[7], want[0x33] = 0x66, 1
+        check(s[data:] == bytes(want), 'self: the ELF in it is not the program with the OS/ABI and flags of LV2')
+        got = hashlib.sha256(s).hexdigest()
+        check(got == SELF, f'self: other bytes, sha256 {got}')
+    rc, err, p = run('pkg', elf(), *pkg)
+    check(rc == 0, f'pkg: {err}')
+    if rc == 0:
+        size, = struct.unpack_from('>Q', p, 0x18)
+        check(p[:4] == b'\x7fPKG' and size == len(p), f'pkg: its header says {size} bytes, it has {len(p)}')
+        got = hashlib.sha256(p).hexdigest()
+        check(got == PKG, f'pkg: other bytes, sha256 {got}')
+    for name, data, args, why in (
+            ('noelf', b'MZ' + bytes(100), ('self',), 'no 64-bit big-endian ELF'),
+            ('x86', elf(machine=62), ('self',), 'machine 62'),
+            ('noparam', elf(kinds=(1, 1, 0x60000002)), ('self',), 'no process parameters'),
+            ('noprx', elf(kinds=(1, 1, 0x60000001)), ('self',), 'no module parameters'),
+            ('noentry', elf(entry=0x20000000), ('self',), 'the entry 0x20000000'),
+            ('badid', elf(), ('pkg', '--id', 'xspe1', '--title', 'A test'), '--id xspe1'),
+            ('longtitle', elf(), ('pkg', '--id', 'XSPE00001', '--title', 'x' * 128), 'room for 128'),
+            ('badfile', elf(), (*pkg, '--file', '../up=/dev/null'), '--file ../up')):
+        rc, err, made = run(name, data, *args)
+        check(rc == 1 and why in err and made is None, f'{name}: status {rc}, "{err.strip()}", where "{why}" was due')
+    for b in bad:
+        print(b)
+    print('FAIL' if bad else 'PASS')
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(*sys.argv[1:]))

@@ -14,6 +14,13 @@ foreach(t imports unknown)
     xspe_ctil_opts(TESTS ${name} OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/${t}.c)
 endforeach()
 
+find_program(XSPE_PYTHON3 python3)
+if(XSPE_PYTHON3)
+    # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused
+    add_test(NAME lv2_pack COMMAND ${XSPE_PYTHON3} ${CMAKE_CURRENT_LIST_DIR}/pack.py
+        ${PROJECT_SOURCE_DIR}/tools/lv2/lv2pack.py ${CMAKE_CURRENT_BINARY_DIR}/lv2_pack)
+endif()
+
 # lv2_first: the smallest program, made as the kit for LV2 is and run in this build's PS3 kit (first.cmake):
 # registered in a build of the PS3 whose kit runs here, with clang and ld.lld.
 include(${xspe_tests}/input.cmake)
@@ -30,7 +37,8 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         add_test(NAME lv2_first
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_first.rsp
                 -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
-                -DFLASH=${XSPE_TEST_PS3_FLASH} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_first -P ${xspe_tests}/lv2/first.cmake)
+                -DFLASH=${XSPE_TEST_PS3_FLASH} -DPYTHON=${XSPE_PYTHON3}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_first -P ${xspe_tests}/lv2/first.cmake)
         set_tests_properties(lv2_first PROPERTIES TIMEOUT 200)
     endif()
 endif()
