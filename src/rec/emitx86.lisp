@@ -2112,22 +2112,22 @@
 
   (defun rec-space-access-forms (state slot)
     "the access to the space of STATE held at SLOT"
-    `(defun rec-x86-space (form reg addr vvvv imm disp)
-       "form FORM with the memory operand [context + the space + ADDR + DISP] (DISP 0: no tile of a
-        space narrower than 64 bits has one)"
-       (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm) (type (signed-byte 64) disp))
-       (rec-emit-m form reg (rec-reg :context) addr 1 (+ (slot-offset ,state ,slot) disp) vvvv imm)
+    `(defun rec-x86-space (form reg addr vvvv imm disp &optional (scale 1))
+       "form FORM with the memory operand [context + the space + ADDR + DISP] (DISP 0, SCALE 1: no tile of a
+        space narrower than 64 bits has another)"
+       (declare (type u32 form) (type u8 reg addr vvvv scale) (type u64 imm) (type (signed-byte 64) disp))
+       (rec-emit-m form reg (rec-reg :context) addr scale (+ (slot-offset ,state ,slot) disp) vvvv imm)
        nil))
 
   (defun rec-space-wide-access-forms ()
     "the access to the wide space"
-    '(defun rec-x86-space (form reg addr vvvv imm disp)
-       "form FORM with the memory operand [membase + ADDR + DISP]: the wide space's byte at the address
-        in register ADDR, which the plan masked to the space's bits, plus a 32-bit displacement (a
-        64-bit space's base and offset, isel's (:smem name :disp))"
-       (declare (type u32 form) (type u8 reg addr vvvv) (type u64 imm) (type (signed-byte 64) disp))
+    '(defun rec-x86-space (form reg addr vvvv imm disp &optional (scale 1))
+       "form FORM with the memory operand [membase + ADDR * SCALE + DISP]: the wide space's byte at the address
+        in register ADDR (or none, REC-NO-INDEX), which the plan masked to the space's bits, scaled and
+        plus a 32-bit displacement in a 64-bit space (isel's (:smem name :disp), :abs and :index)"
+       (declare (type u32 form) (type u8 reg addr vvvv scale) (type u64 imm) (type (signed-byte 64) disp))
        (rec-host-case
-         :x86-64 ((rec-emit-m form reg (rec-reg :membase) addr 1 disp vvvv imm))
+         :x86-64 ((rec-emit-m form reg (rec-reg :membase) addr scale disp vvvv imm))
          :i386 ((error "rec-x86-space: no base of the wide space on IA-32 (host-code-run-wide is x86-64's)")))
        nil))
 

@@ -614,7 +614,8 @@
                 (form (rec-find-form name))
                 (ops (x86f-operands form))
                 (mem (getf tile :mem))
-                (addr (and mem (nth (position 'isel::addr params) args)))
+                (addr (and mem (let ((i (position 'isel::addr params))) (if i (nth i args) '(rec-no-index)))))
+                (scale (let ((i (position 'isel::scale params))) (if i `(ash 1 ,(nth i args)) 1)))
                 (disp (let ((i (position 'isel::disp params))) (if i `(sext 64 ,(nth i args)) 0)))
                 (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                 (store (and mem (eq mem (first dest))))
@@ -677,7 +678,7 @@
                                             ,(role :imm) ,(form-imm-bytes form)))
                             (space
                              `(rec-x86-space (rec-form-exact ,name) ,(role :reg) ,addr
-                                             ,(role :vvvv) ,(role :imm) ,disp))
+                                             ,(role :vvvv) ,(role :imm) ,disp ,scale))
                             ((and mem (/= (byte-operands ops t) 0))
                              `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) 0 ,(role :vvvv) ,(role :imm)
                                             ,(byte-operands ops t) 1 ,addr))

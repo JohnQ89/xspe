@@ -12,7 +12,8 @@
 ;;;;   2. each block again, with what it knows: a value of known operands becomes a li of it, worked out by its description
 ;;;;      (AOT-WIN-VALUE); an operation or a store with one known operand becomes its window, where the host's proved plan for
 ;;;;      the window costs no more than the instruction's own (WIN-WORTH). A constant the block itself loads is left to
-;;;;      fpreg.lisp, whose fusions start from the li. A store's is folded wherever it was loaded;
+;;;;      fpreg.lisp, whose fusions start from the li. A load or a store at a known address, or at a register scaled plus a
+;;;;      constant (WIN-NOTE), becomes its window whoever loaded the constant;
 ;;;;   3. a value no path reads now is dropped, as aotopt drops one.
 ;;;;
 ;;;; It is sound because each word is rewritten as another of the same meaning in the state the block is entered in, and the
@@ -64,6 +65,31 @@
                                        (reduce #'max (mapcar (lambda (y) (width y w)) (cdr x)) :initial-value 0))))))
         (width (isa.cbc::window-open (first (insn-body (find-insn 'isa.cbc::cbc base)))) 64))))
 
+  (defun win-source (insn reading kind)
+    "the places of the sources of value INSN (READING, AOT-VN-READING's) that it is, with every other thing it reads held:
+     KIND :sum, itself plus what the value is with a 0 there; :product, itself times what the value is with a 1 there. Each
+     is proved for every value of the registers and the immediate (isel's PROVE-SAME), modulo 2^64"
+    (let* ((x (fifth reading)) (isa (insn-isa insn)) (regs (third reading)) (imm (fourth reading))
+           (samples '(0 1 3 8 63 200 #x8000 #x80000000 #x9ABCDEF0 #xFFFFFFFFFFFFFFF8)))
+      (labels ((number (e) (sublis (append (loop for f in regs for v in '(a b) collect (cons (list :reg f) v))
+                                           (and imm (list (cons imm 'i))))
+                                   e :test #'equal))
+               ;; what differs on a sample is not worth a proof
+               (agree (y) (let ((fn (eval `(function (lambda (a b i) (declare (ignorable a b i))
+                                                       (= (wrap 64 ,(number x)) ,(number y)))))))
+                            (every (lambda (a) (every (lambda (b) (every (lambda (i) (funcall fn a b i))
+                                                                         (if imm '(0 5 #xFFF8) '(0))))
+                                                      (if (cdr regs) samples '(0))))
+                                   samples))))
+        (loop for f in regs for j from 0
+              for with = (subst (if (eq kind :sum) 0 1) (list :reg f) x :test #'equal)
+              for y = `(wrap 64 (,(if (eq kind :sum) '+ '*) (:reg ,f) ,with))
+              when (and (agree y)
+                        (eq (first (isel::prove-same x y :fields (isel::guest-field-widths isa insn)
+                                                         :slots (isel::guest-slots isa) :isa isa :reg-width 64))
+                            :proved))
+                collect j))))
+
   (defvar *win-list* nil "WIN-LIST's answer, once made")
   (defun win-list ()
     "the windows worth their word here, each its number's place + 1"
@@ -83,6 +109,14 @@
                      when (and (eq (first (second e)) :value) (<= (length (third (second e))) 2)
                                (null (sixth (second e))) (win-integer-p (fifth (second e))))
                        collect (cons k e)))
+         ;; the loads and stores with an address window here, each its number, instruction, reading and windows' numbers
+         (accesses (loop for base in (remove-duplicates (loop for w in ws when (keywordp (third w)) collect (second w)))
+                         for k = (win-entry base) for e = (nth (1- k) entries)
+                         collect (list k (first e) (second e)
+                                       (loop for op in '(:ak :ax :av)
+                                             collect (or (loop for w in ws for n from 1
+                                                               when (and (eq (second w) base) (eq (third w) op)) return n)
+                                                         0)))))
          (li (or (find-if (lambda (v) (null (third (second (cdr v))))) vals)
                  (error "winpass: the bitcode has no instruction that loads a constant"))))
     (labels ((field (i name) (find name (insn-fields i) :key #'first))
@@ -113,11 +147,11 @@
          (defun aot-win-of (k j)
            "the window of instruction K with source J a constant, 0 none" (declare (type u32 k j) (ignorable j))
            (case k
-             ,@(loop for base in (remove-duplicates (mapcar #'second ws))
+             ,@(loop for base in (remove-duplicates (mapcar #'second (remove-if #'keywordp ws :key #'third)))
                      collect `(,(win-entry base)
                                (case j
                                  ,@(loop for w in ws for n from 1
-                                         when (eq (second w) base)
+                                         when (and (eq (second w) base) (not (keywordp (third w))))
                                            collect `(,(position (third w) (third (second (nth (1- (win-entry base)) entries))))
                                                      ,n))
                                  (t 0))))
@@ -125,9 +159,36 @@
          (defun aot-win-branch-only (n) "1 for a window worth its word with its branch only" (declare (type u32 n))
            ,(let ((ns (loop for w in ws for n from 1 when (eq (win-worth w) :branch) collect n)))
               (if ns `(case n (,ns 1) (t 0)) '(progn n 0))))
-         (defun aot-win-word (n w v)
-           "window N of word W with the constant V, or 0 where the window cannot hold V"
-           (declare (type u32 n) (type u64 w v))
+         (defun aot-win-source (k kind)
+           "a bit for each source J that instruction K's value is a sum of (KIND 0) or a product of (1) (WIN-SOURCE)"
+           (declare (type u32 k) (type u8 kind))
+           (let ((v (case k
+                      ,@(loop for (k insn reading) in (mapcar (lambda (v) (list (first v) (first (cdr v)) (second (cdr v)))) vals)
+                              for m = (loop for kind in '(:sum :product) for at in '(0 2)
+                                            sum (ash (loop for j in (win-source insn reading kind) sum (ash 1 j)) at))
+                              unless (= m 0) collect `(,k ,m))
+                      (t 0))))
+             (declare (type u8 v))
+             (ldb (byte 2 0) (ash v (* -2 kind)))))
+         (defun aot-win-access (k op)
+           "the window of load or store K at a known address (OP 0), at a scaled register plus a constant (1), or of a store of
+            a constant at a known address (2); 0 none"
+           (declare (type u32 k) (type u8 op))
+           (case k ,@(loop for (k nil nil ns) in accesses collect `(,k (case op (0 ,(first ns)) (1 ,(second ns)) (t ,(third ns))))) (t 0)))
+         (defun aot-win-address (k w a)
+           "the address of load or store W, instruction K, whose address register holds A"
+           (declare (type u32 k) (type u64 w a) (ignorable w a))
+           (case k
+             ,@(loop for (k insn reading) in accesses
+                     for load = (eq (first reading) :value)
+                     for address = (if load (third (sixth reading)) (fifth reading))
+                     collect `(,k (wrap 64 ,(subst (get insn (fourth reading) 'w) (fourth reading)
+                                                   (subst 'a (list :reg (first (third reading))) address :test #'equal)))))
+             (t 0)))
+         (defun aot-win-word (n w v &optional (x 0) (s 0))
+           "window N of word W with the constant V (an access's: at V, or at X * 2^S + V; or a store's of X at V), or 0 where
+            the window cannot hold V, or X"
+           (declare (type u32 n) (type u64 w v x s))
            (let ((made (case n
                       ,@(loop for (name base operand) in ws for n from 1
                               collect (let* ((i (find-insn 'isa.cbc::cbc name)) (b (find-insn 'isa.cbc::cbc base))
@@ -136,15 +197,26 @@
                                         `(,n (logior ,(insn-match i) ,(put i 'isa.cbc::k 'v)
                                                      ,@(loop for (f) in (insn-fields i)
                                                              unless (eq f 'isa.cbc::k)
-                                                               collect (put i f (get b (if (eq f 'isa.cbc::ra) other f) 'w)))))))
+                                                               collect (put i f
+                                                                            (cond ((eq f 'isa.cbc::s) 's)
+                                                                                  ((eq f 'isa.cbc::v) 'x)
+                                                                                  ((and (keywordp operand) (eq f 'isa.cbc::ra)) 'x)
+                                                                                  ((eq f 'isa.cbc::ra) (get b other 'w))
+                                                                                  (t (get b f 'w)))))))))
                       (t 0))))
              (declare (type u64 made))
              ;; the constant's bits that the instruction reads are what the window's field gives
-             (let ((bits (case n ,@(loop for (nil base operand) in ws for n from 1 for b = (win-operand-width base operand)
-                                         unless (= b 64) collect `(,n ,b))
-                           (t 64))))
-               (declare (type u32 bits))
-               (if (= (logand (logxor (wrap 64 (sext 32 (ldb (byte 32 0) v))) v) (win-low-bits bits)) 0) made 0))))
+             (let ((vw (case n ,@(loop for (nil base operand) in ws for n from 1
+                                       for bits = (if (keywordp operand) 64 (win-operand-width base operand))
+                                       unless (= bits 64) collect `(,n ,bits))
+                         (t 64)))
+                   (xw (case n ,@(loop for (nil base operand) in ws for n from 1
+                                       when (eq operand :av) collect `(,n ,(win-operand-width base 'isa.cbc::rb)))
+                         (t 0))))
+               (declare (type u32 vw xw))
+               (if (and (= (logand (logxor (wrap 64 (sext 32 (ldb (byte 32 0) v))) v) (win-low-bits vw)) 0)
+                        (= (logand (logxor (wrap 64 (sext 24 (ldb (byte 24 0) x))) x) (win-low-bits xw)) 0))
+                   made 0))))
          (defun aot-win-nreg (w)
            "how many register operands window W reads; 0 no window" (declare (type u64 w))
            (case (ldb (byte 8 56) w)
@@ -344,6 +416,156 @@
   (win-push b)
   nil)
 
+;;; ---- a register that is another scaled, plus a constant ------------------------------------------------------------------
+
+(declaim (type (simple-array u16 (256)) *win-of*) (type (simple-array u8 (256)) *win-of-s* *win-of-address*)
+         (type (simple-array u64 (256)) *win-of-c*))
+(defparameter *win-of* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 256)
+  "in the block being rewritten, the register each one is made of (*win-of-s*, *win-of-c*), 256 none")
+(defparameter *win-of-address* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: only addresses are read of it (WIN-READ-ONLY-P), so it goes when each is a window")
+(defparameter *win-of-s* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0) "its shift, 0 to 3")
+(declaim (type (simple-array u8 (256)) *win-float*))
+(defparameter *win-float* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "1: the block's last write of the register is a floating value (WIN-FLOAT-P)")
+(defparameter *win-of-c* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0) "the constant added")
+
+(defun win-float-p (w)
+  "is W a value of the description's that AOT-WIN-VALUE has no way to work out, and no load: a floating one?"
+  (declare (type u64 w))
+  (let ((k (aot-vn-insn w)))
+    (declare (type u32 k))
+    (and (/= k 0) (= (aot-vn-kind k) 1) (= (aot-vn-load k) 0) (= (aot-win-value-p k) 0))))
+
+(defun win-read-only-p (i end d x constant)
+  "is register D, written at code word I of a block that ends before END, read in this block only: with CONSTANT 0 as the
+   address of loads and stores, while register X (256 none) keeps its value; with 1 where a window takes a constant?"
+  (declare (type u64 i end d x) (type u8 constant))
+  (loop for j from (+ i 1) below end
+        do (when (= (logand (mem-read 8 (+ +aot-mark+ j)) 8) 0)
+             (let* ((w (aot-word (+ +aot-load+ (* 8 j)))) (k (aot-vn-insn w)) (l (aot-lv-insn w)))
+               (declare (type u64 w) (type u32 k l))
+               (when (= l 0) (return-from win-read-only-p nil))
+               (aot-lv-uses l w)
+               (when (win-bit *aot-lv-bits* d)
+                 (when (= k 0) (return-from win-read-only-p nil))
+                 (let ((first (= (aot-vn-src k 0 w) d))
+                       (second (and (> (aot-vn-nsrc k) 1) (= (aot-vn-src k 1 w) d))))
+                   (when (and first second) (return-from win-read-only-p nil))
+                   (if (= constant 0)
+                       (when (or second (= (aot-win-access k 1) 0)) (return-from win-read-only-p nil))
+                       (let ((win (aot-win-of k (if first 0 1))))
+                         (declare (type u32 win))
+                         (when (or (= win 0)
+                                   (and (= (aot-win-branch-only win) 1) (not (win-branch-p j (aot-vn-dst k w)))))
+                           (return-from win-read-only-p nil))))))
+               (when (/= (aot-lv-flow l) 0)
+                 ;; the block's last word: D is dead past it. What a call or a return passes on is live-in at the word
+                 (return-from win-read-only-p
+                   (if (= (aot-lv-flow l) 3)
+                       (not (aot-live-at-p (+ *aot-base* (* 8 j)) (wrap 32 d)))
+                       (and (not (aot-live-at-p (aot-lv-target l (+ *aot-base* (* 8 j)) w) (wrap 32 d)))
+                            (or (= (aot-lv-flow l) 1)
+                                (not (aot-live-at-p (+ *aot-base* (* 8 (+ j 1))) (wrap 32 d))))))))
+               (aot-lv-defs l w)
+               (when (win-bit *aot-lv-bits* d) (return-from win-read-only-p t))
+               (when (and (< x 256) (win-bit *aot-lv-bits* x)) (return-from win-read-only-p nil)))))
+  (not (aot-live-at-p (+ *aot-base* (* 8 end)) (wrap 32 d))))
+
+(defun rec-aot-li-gone-p (i)
+  "for the frame's plan (aot-frame-begin), past this pass: is code word I a constant's load that makes no host code? This
+   pass dropped it (its mark's bit 3), or each word that reads it takes the constant as an immediate, which fpreg.lisp folds"
+  (declare (type u64 i))
+  (let* ((m (mem-read 8 (+ +aot-mark+ i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (k (aot-vn-insn w)) (end (+ i 1)))
+    (declare (type u8 m) (type u64 w end) (type u32 k))
+    (when (or (= k 0) (= (aot-win-li-p k) 0)) (return-from rec-aot-li-gone-p nil))
+    (when (/= (logand m 8) 0) (return-from rec-aot-li-gone-p t))
+    (unless (aot-host-is :x86-64) (return-from rec-aot-li-gone-p nil))
+    (loop while (and (< (+ *aot-base* (* 8 end)) *aot-fn-hi*) (= (logand (mem-read 8 (+ +aot-mark+ end)) 1) 0))
+          do (setq end (+ end 1)))
+    (win-read-only-p i end (aot-vn-dst k w) 256 1)))
+
+(defun win-forget (d)
+  "register D is written: what it was made of, and what was made of it, is not so any more"
+  (declare (type u32 d))
+  (dotimes (r 256) (when (= (aref *win-of* r) d) (setf (aref *win-of* r) 256)))
+  (setf (aref *win-of* (logand d 255)) 256)
+  nil)
+
+(defun win-note (i end w)
+  "at code word I, W, in the state before it (its result often goes where its constant was): what the register it writes
+   is made of (*win-of*)"
+  (declare (type u64 i end w))
+  (let ((k (aot-vn-insn w)))
+    (declare (type u32 k))
+    (when (or (= k 0) (/= (aot-vn-kind k) 1))
+      ;; no value: what it writes, or everything past a call or a word the liveness does not know
+      (let ((l (aot-lv-insn w)))
+        (declare (type u32 l))
+        (if (or (= l 0) (= (aot-lv-flow l) 3))
+            (dotimes (r 256) (setf (aref *win-of* r) 256))
+            (progn (aot-lv-defs l w)
+                   (dotimes (d 256) (when (win-bit *aot-lv-bits* d) (win-forget d))))))
+      (return-from win-note nil))
+    (let* ((d (logand (aot-vn-dst k w) 255)) (n (aot-vn-nsrc k)) (x 256) (s 0) (c 0))
+      (declare (type u32 d n x) (type u64 s c))
+      (when (= (aot-win-value-p k) 1)
+        (dotimes (j n)
+          (let* ((r (aot-vn-src k j w)) (o (if (= n 2) (aot-vn-src k (- 1 j) w) r)))
+            (declare (type u64 r o))
+            (when (and (= x 256) (or (= n 1) (win-bit *win-k* o)) (not (win-bit *win-k* r)))
+              (let ((other (if (= n 2) (aref *win-v* (logand o 255)) 0))
+                    (y (aref *win-of* (logand r 255))) (ys (aref *win-of-s* (logand r 255))) (yc (aref *win-of-c* (logand r 255))))
+                (declare (type u64 other yc) (type u16 y) (type u8 ys))
+                (when (= y 256) (setq y (wrap 16 r) ys 0 yc 0))
+                (cond ((logbitp j (aot-win-source k 0))
+                       (setq x y s ys
+                             c (wrap 64 (+ yc (if (= j 0) (aot-win-value k w 0 other) (aot-win-value k w other 0))))))
+                      ((logbitp j (aot-win-source k 1))
+                       (let ((m (if (= j 0) (aot-win-value k w 1 other) (aot-win-value k w other 1))))
+                         (declare (type u64 m))
+                         (when (and (or (= m 1) (= m 2) (= m 4) (= m 8)) (<= (* (ash 1 ys) m) 8))
+                           (setq x y s (+ ys (case m (1 0) (2 1) (4 2) (t 3))) c (wrap 64 (* yc m))))))))))))
+      (win-forget d)
+      (when (and (< x 256) (/= x d))
+        (setf (aref *win-of* d) (wrap 16 x) (aref *win-of-s* d) (wrap 8 s) (aref *win-of-c* d) c
+              (aref *win-of-address* d) (if (win-read-only-p i end d x 0) 1 0)))))
+  nil)
+
+(defun win-access (i end w)
+  "code word I, W, a load or a store, as its window at the address known, or W"
+  (declare (type u64 i end w))
+  (let ((k (aot-vn-insn w)))
+    (declare (type u32 k))
+    (when (or (= k 0) (= (aot-win-access k 0) 0)) (return-from win-access w))
+    ;; a value of the floating registers' keeps the instruction fpreg.lisp gives one
+    (let ((v (if (= (aot-vn-kind k) 1) (aot-vn-dst k w) (aot-vn-src k 1 w))))
+      (declare (type u64 v))
+      (if (= (aot-vn-kind k) 1)
+          (loop for j from (+ i 1) below end
+                do (let ((l (aot-lv-insn (aot-word (+ +aot-load+ (* 8 j))))))
+                     (declare (type u32 l))
+                     (when (= (logand (mem-read 8 (+ +aot-mark+ j)) 8) 0)
+                       (when (= l 0) (return))
+                       (aot-lv-uses l (aot-word (+ +aot-load+ (* 8 j))))
+                       (when (win-bit *aot-lv-bits* v)
+                         (when (win-float-p (aot-word (+ +aot-load+ (* 8 j)))) (return-from win-access w))
+                         (return)))))
+          (when (/= (aref *win-float* (logand v 255)) 0) (return-from win-access w))))
+    (let* ((a (logand (aot-vn-src k 0 w) 255)) (x (if (= (aref *win-of-address* a) 1) (aref *win-of* a) 256))
+           (made (cond ((win-bit *win-k* a) (aot-win-word (aot-win-access k 0) w (aot-win-address k w (aref *win-v* a))))
+                       ((< x 256) (aot-win-word (aot-win-access k 1) w (aot-win-address k w (aref *win-of-c* a)) x
+                                                (aref *win-of-s* a)))
+                       (t 0))))
+      (declare (type u32 a) (type u16 x) (type u64 made))
+      ;; a constant stored at a known address
+      (when (and (win-bit *win-k* a) (/= (aot-win-access k 2) 0) (win-bit *win-k* (aot-vn-src k 1 w)))
+        (let ((both (aot-win-word (aot-win-access k 2) w (aot-win-address k w (aref *win-v* a))
+                                  (aref *win-v* (logand (aot-vn-src k 1 w) 255)))))
+          (declare (type u64 both))
+          (when (and (/= both 0) (rec-native both nil)) (return-from win-access both))))
+      (if (and (/= made 0) (rec-native made nil)) made w))))
+
 ;;; ---- the jumps of one function into another --------------------------------------------------------------------------
 
 (declaim (type (simple-array u64 (256)) *win-into*) (type u32 *win-ninto*))
@@ -472,17 +694,21 @@
     (dotimes (b *win-n*)
       (win-enter b)
       (dotimes (q 4) (setf (aref *win-here* q) 0))
+      (dotimes (r 256) (setf (aref *win-of* r) 256 (aref *win-float* r) 0))
       (let ((end (if (< (+ b 1) *win-n*) (aref *win-at* (+ b 1)) hi)))
         (declare (type u64 end))
         (loop for i from (aref *win-at* b) below end
               do (when (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)
                    (let* ((at (+ +aot-load+ (* 8 i))) (w (aot-word at))
-                          (x (if (= (win-fixed i lo) 1) w (win-rewrite i w)))
+                          (y (if (= (win-fixed i lo) 1) w (win-access i end w)))
+                          (x (if (and (= y w) (= (win-fixed i lo) 0)) (win-rewrite i w) y))
                           (k (aot-vn-insn x)) (l (aot-lv-insn x)))
-                     (declare (type u64 at w x) (type u32 k l))
+                     (declare (type u64 at w y x) (type u32 k l))
                      (when (/= x w) (aot-put-word at x) (setq n (+ n 1)))
+                     (win-note i end x)
                      (win-step x)
                      (when (and (/= k 0) (= (aot-vn-kind k) 1))
+                       (setf (aref *win-float* (logand (aot-vn-dst k x) 255)) (if (win-float-p x) 1 0))
                        (win-bit-set *win-here* (aot-vn-dst k x) (aot-win-li-p k)))
                      ;; the translator's block ends at a branch: fpreg.lisp knows no constant past it
                      (when (or (= l 0) (/= (aot-lv-flow (aot-lv-insn w)) 0))

@@ -16,6 +16,10 @@
 ;;;;   OP:8 0:8 ra:8 rd:8 k:32      an operation, the constant K (signed, 32 bits) its second operand (NAME-KB) or its
 ;;;;                                first (NAME-KA, where the operands do not commute): ra is the other one
 ;;;;   OP:8 imm:16 ra:8 k:32        a store of the constant K at ra + imm (NAME-KV)
+;;;;   OP:8 rb:8 0:8 rd:8 k:32      a load into rd, or a store of rb, at the address K (NAME-AK)
+;;;;   OP:8 v:24 k:32               a store of the constant V (signed) at the address K (NAME-AV)
+;;;;   OP:8 0:6 s:2 ra:8 rd:8 k:32  a load into rd at ra * 2^s + K (NAME-AX)
+;;;;   OP:8 rb:8 ra:8 0:6 s:2 k:32  a store of rb there (NAME-AX)
 ;;;;
 ;;;; rd is where the bitcode's own instructions have it, so what reads that field alone reads a window right.
 ;;;; Loaded before the executor (src/isa/cbc/exec.lisp), whose decoder and semantics then hold the windows too.
@@ -24,8 +28,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *cbc-windows* nil
-    "((NAME BASE OPERAND) ...): each window, the instruction it is made from and the operand it holds the constant of:
-     a register field of BASE")
+    "((NAME BASE OPERAND) ...): each window, the instruction it is made from and what it holds in the place of an operand: a
+     register field of BASE its constant is for, or an address, :AK a constant, :AV one with a constant stored and :AX a scaled register and a constant")
 
   (defparameter *window-operators*
     '(+ - * logand logior logxor lognot ash wrap sext if = /= < <= > >= reg)
@@ -50,6 +54,13 @@
       (and (consp x) (eq (first x) 'set-reg) (equal (mapcar #'first (insn-fields insn)) '(rd ra rb))
            (window-integer-p (fourth x))
            (fourth x))))
+
+  (defun window-address (x)
+    "the address of the one access of X, an instruction's form, when it is ra and an immediate; else nil"
+    (labels ((find-in (y) (cond ((atom y) nil)
+                                ((member (car y) '(mem set-mem)) (third y))
+                                (t (some #'find-in (cdr y))))))
+      (let ((a (find-in x))) (and (consp a) (equal a '(+ (reg gpr ra) (sext 16 imm))) a))))
 
   (defun window-commutes-p (value)
     "does VALUE keep on samples when ra and rb change places? (It says which windows are worth a name, no more)"
@@ -101,7 +112,17 @@
               ;; a store, but one another thread orders (atomic.lisp)
               ((and (consp b) (eq (first b) 'set-mem) (find 'imm (insn-fields i) :key #'first)
                     (find 'rb (insn-fields i) :key #'first))
-               (win i 'rb "KV" "imm:16 ra:8 k:32" (subst k '(reg gpr rb) b :test #'equal)))))))))
+               (win i 'rb "KV" "imm:16 ra:8 k:32" (subst k '(reg gpr rb) b :test #'equal))))
+            ;; an access at a known address, or at a scaled register and a constant
+            (let ((a (and (consp b) (window-address b))) (load (find 'rd (insn-fields i) :key #'first)))
+              (when a
+                (win i :ak "AK" (if load "00000000 00000000 rd:8 k:32" "rb:8 00000000 00000000 k:32")
+                     (subst '(sext 32 k) a b :test #'equal))
+                (unless load
+                  (win i :av "AV" "v:24 k:32" (subst '(wrap 64 (sext 24 v)) '(reg gpr rb) (subst '(sext 32 k) a b :test #'equal)
+                                                     :test #'equal)))
+                (win i :ax "AX" (if load "000000 s:2 ra:8 rd:8 k:32" "rb:8 ra:8 000000 s:2 k:32")
+                     (subst '(+ (ash (reg gpr ra) s) (sext 32 k)) a b :test #'equal)))))))))
 
   (defconstant +window-op+ #x60 "the first window's opcode"))
 

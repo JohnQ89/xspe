@@ -48,7 +48,8 @@
 ;;;;                       committed the space's write hook hears of it
 ;;;;                       (rec-space-store-check). (:smem form :disp): the
 ;;;;                       wide space at a register plus a 32-bit
-;;;;                       displacement, the instruction's offset
+;;;;                       displacement, the instruction's offset (:abs no
+;;;;                       register, :index one scaled: space.lisp)
 ;;;;   static choice       (if test ...): decided when the instruction is
 ;;;;                       translated (its fields, its address PC)
 ;;;;

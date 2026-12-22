@@ -75,7 +75,8 @@
 ;;;; bits, and the host reserves a page past the space's end for an access
 ;;;; at its top. A 64-bit space (the C bitcode's native memory) masks
 ;;;; nothing, so a base plus an offset is (:smem form :disp), the r/m
-;;;; [membase + addr + disp32]. A store there calls nothing: the wide space's write hook is
+;;;; [membase + addr + disp32]; a known address is :abs, with no ADDR, and an
+;;;; index :index, ADDR scaled by 1, 2, 4 or 8. A store there calls nothing: the wide space's write hook is
 ;;;; DEFMEM's own, which does nothing, and no table keeps code by content in
 ;;;; the wide space (its blocks are found by address, as the PPU's are).
 

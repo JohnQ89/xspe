@@ -289,30 +289,26 @@
             :mem (getf mem-tile :mem)
             :body (x86-smem-body (getf mem-tile :body)))))
 
-  (defun x86-smem-disp-body (e)
-    "E with (le-mem w addr) -> (x86-smem w (wrap 64 (+ addr (sext 32 disp))) :wide), and le-store likewise"
-    (cond ((atom e) e)
-          ((eq (car e) 'quote) e)
-          ((member (car e) '(le-mem le-store))
-           (list* (if (eq (car e) 'le-mem) 'x86-smem 'x86-sstore) (second e)
-                  `(wrap 64 (+ ,(x86-smem-disp-body (third e)) (sext 32 disp)))
-                  (append (mapcar #'x86-smem-disp-body (cdddr e)) '(:wide))))
-          (t (cons (car e) (mapcar #'x86-smem-disp-body (cdr e))))))
+  ;; The wide space's addresses wrap at 64 bits, as an x86-64 effective address does ([SDM] vol. 1, 3.7.5: base +
+  ;; index * scale + displacement), so its operand takes a guest's address whole: [membase + addr + disp32] a base plus an
+  ;; offset, the add that would put it in a register first not made; [membase + disp32] one the translator knows; and
+  ;; [membase + addr * 2^scale + disp32] an index. A space narrower than 64 bits masks the sum, which no operand can do: its
+  ;; tiles stay X86-SMEM-TILE's.
+  (defparameter *x86-smem-addresses*
+    '((:disp (+ addr (sext 32 disp))) (:abs (sext 32 disp)) (:index (+ (ash addr scale) (sext 32 disp)) (:imm 2 :zext)))
+    "((name address [the kind of its SCALE]) ...)")
 
-  ;; The wide space's addresses wrap at 64 bits, as an x86-64 effective address does, so its
-  ;; [membase + addr + disp32] takes a guest's base-plus-offset address whole: the add that
-  ;; would put it in a register first is not made. A space narrower than 64 bits masks the sum,
-  ;; which no displacement can do: its tiles stay X86-SMEM-TILE's.
-  (defun x86-smem-disp-tile (mem-tile)
-    "the wide space's counterpart (:smem name :disp) of a flat memory tile (:mem name) whose
-     operand is [membase + addr + disp32]"
-    (when (and mem-tile (mentions-p (getf mem-tile :body) '(le-mem le-store)))
-      (list :op (list :smem (second (getf mem-tile :op)) :disp)
-            :rkind (getf mem-tile :rkind)
-            :params (append (getf mem-tile :params) '(disp))
-            :okinds (append (getf mem-tile :okinds) '((:imm 32 :sext)))
-            :mem (getf mem-tile :mem)
-            :body (x86-smem-disp-body (getf mem-tile :body)))))
+  (defun x86-smem-wide-tiles (mem-tile)
+    "the wide space's counterparts (:smem name :disp), :abs and :index of a flat memory tile (:mem name)"
+    (let ((flat (x86-smem-tile mem-tile)))
+      (loop for (name address scale) in (and flat *x86-smem-addresses*) for abs = (eq name :abs)
+            collect (list :op (list :smem (second (getf mem-tile :op)) name) :rkind (getf mem-tile :rkind)
+                          :params (append (remove (if abs 'addr nil) (getf mem-tile :params)) '(disp) (and scale '(scale)))
+                          :okinds (append (loop for p in (getf mem-tile :params) for k in (getf mem-tile :okinds)
+                                                unless (and abs (eq p 'addr)) collect k)
+                                          '((:imm 32 :sext)) (and scale (list scale)))
+                          :mem (getf mem-tile :mem)
+                          :body (subst :wide 'space (subst `(wrap 64 ,address) 'addr (getf flat :body)))))))
 
   ;; ---- operand constraints: what a form asks of the registers around it -------------
   ;; A form's operand list names the registers its encoding holds; its body names the rest. Read

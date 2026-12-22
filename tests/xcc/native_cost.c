@@ -1,14 +1,39 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* What cbcaot (tools/cbcaot, src/rec/aot.lisp) spends on a function's native code, one kind of cost a function:
  * native_cost.cmake counts it in the disassembly, and main checks every answer, the edge values too (a constant
- * that sign-extends). */
+ * that sign-extends, an address stored at itself, an element before the array's first). */
 #include <stdint.h>
 #include <stdio.h>
 
 #define NOINLINE __attribute__((noinline))
 
+struct pair { int32_t lo, hi; int64_t wide; };
+
+uint8_t g8 = 200;
+uint16_t g16 = 60000;
+uint32_t g32 = 4000000000u;
+int64_t g64 = -5;
+int64_t other64 = 7;
+double gd = 1.5, ge = 0.25;
+float gf = 3.0f;
+void *self;
+struct pair gp = { 3, -4, 1ll << 40 };
+int64_t table[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
+uint8_t bytes[16] = { 9, 8, 7, 6, 5, 4, 3, 2, 1 };
+
 /* the function at the start of the code has no symbol of its own in the object */
 NOINLINE int first(void) { return 1; }
+
+/* a global's address is known: each access is one operand, with no register for the address */
+NOINLINE uint64_t addr_load(void) { return g8 + (uint64_t)g16 + g32 + (uint64_t)g64; }
+NOINLINE void addr_store(uint64_t v) { g8 = (uint8_t)v; g16 = (uint16_t)v; g32 = (uint32_t)v; g64 = (int64_t)v; }
+NOINLINE void addr_const(void) { g8 = 0xAB; g16 = 0xCDEF; g32 = 0x89ABCDEFu; g64 = -2; other64 = 0x7FFFFFFF; }
+NOINLINE void addr_bump(void) { g32 += 3; g64 ^= other64; gp.hi -= 9; gp.wide += gp.lo; }
+NOINLINE int addr_test(void) { return g8 == 200 ? 1 : g32 > 5 ? 2 : g64 < other64 ? 3 : 4; }
+NOINLINE int64_t addr_index(int64_t i) { return table[i] + bytes[i]; }
+NOINLINE void addr_index_store(int64_t i, int64_t v) { table[i] = v; bytes[i] = 0x81; }
+NOINLINE double addr_float(double x) { gd = gd * x + ge; return gd - gf; }
+NOINLINE void addr_self(void) { self = &self; }
 
 /* a constant several blocks read is known in each: every reader takes it as an immediate, and no register holds it */
 NOINLINE uint64_t
@@ -107,6 +132,35 @@ int
 main(void)
 {
 	eq("first", first(), 1);
+	eq("load", (int64_t)addr_load(), 200 + 60000 + 4000000000ll - 5);
+	eq("test 1", addr_test(), 1);
+	addr_store(0x123456789ABCDEF0ull);
+	eq("store 8", g8, 0xF0);
+	eq("store 16", g16, 0xDEF0);
+	eq("store 32", g32, 0x9ABCDEF0ll);
+	eq("store 64", g64, 0x123456789ABCDEF0ll);
+	eq("test 2", addr_test(), 2);
+	addr_const();
+	eq("const 8", g8, 0xAB);
+	eq("const 16", g16, 0xCDEF);
+	eq("const 32", g32, 0x89ABCDEFll);
+	eq("const 64", g64, -2);
+	eq("const 64 positive", other64, 0x7FFFFFFF);
+	addr_bump();
+	eq("bump 32", g32, 0x89ABCDF2ll);
+	eq("bump 64", g64, -2ll ^ 0x7FFFFFFF);
+	eq("bump field", gp.hi, -13);
+	eq("bump wide", gp.wide, (1ll << 40) + 3);
+	g32 = 5;
+	eq("test 3", addr_test(), 3);
+	g64 = other64;
+	eq("test 4", addr_test(), 4);
+	eq("index", addr_index(3), 8 + 6);
+	addr_index_store(7, -9);
+	eq("index store", addr_index(7), -9 + 0x81);
+	eq("float", (int64_t)(addr_float(2.0) * 100), 25);
+	addr_self();
+	eq("self", self == (void *)&self, 1);
 	{
 		static const uint64_t in[5] = { 0x12345, 0x12344, 0x12346, 7, 0xFFFFFFFFFFFFFFFEull };
 		uint64_t out[4] = { 1, 2, 3, 4 };
