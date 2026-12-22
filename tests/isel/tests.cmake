@@ -593,7 +593,7 @@ target_compile_options(grv_bench PRIVATE -w -O2)
 target_link_libraries(grv_bench PRIVATE m pthread)
 # WORKER-MAP has no per-item clock on Win32.
 if(NOT WIN32)
-    add_test(NAME isel_effort COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_effort.rsp --eval
+    add_test(NAME isel_effort COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_effort.rsp --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/effort.lisp)
     set_tests_properties(isel_effort PROPERTIES TIMEOUT 30
         PASS_REGULAR_EXPRESSION "isel: probe: the search ran past 1 s on this machine")
@@ -1406,7 +1406,7 @@ add_test(NAME isel_spucache
 # an auto pair's plans kept per instruction (KEYED-PLANS, ctil's %FORM-DIGEST): an edit of one DEFINSN searches
 # that one again, an edit of a helper or of a solver file every one (tests/isel/keyplans.cmake)
 add_test(NAME isel_keyplans
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_keyplans.rsp
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_keyplans.rsp
         "-DHEAD=${XSPE_CORE};${XSPE_X86};${XSPE_ISEL_CORE};${XSPE_ISEL_X86}" -DGUEST=${CMAKE_CURRENT_LIST_DIR}/keyguest.lisp
         -DMAIN=${CMAKE_CURRENT_LIST_DIR}/keyplans.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/keyplans
         -P ${CMAKE_CURRENT_LIST_DIR}/keyplans.cmake)

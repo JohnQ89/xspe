@@ -3,6 +3,7 @@
 # gives the same vendor, family, model, features and -march=native core as hardware host-cpuid (xcc --host-cpu).
 # cmake -DCTIL=... -DXCC=... -DCC=... -DSRC=... -DGEN=... -DOUT=... -P proccpu.cmake
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 
@@ -18,7 +19,7 @@ set(srcs
     ${GEN}/cpumodel.lisp ${SRC}/tools/xcc/src/cpu.lisp
     ${SRC}/tests/xcc/proccpu.lisp)
 
-execute_process(COMMAND ${CTIL} --set xcc-no-cpuid=1 --emit ${OUT}/proccpu.c --prefix proccpu ${srcs}
+execute_process(COMMAND ${CTIL} --set xcc-no-cpuid=1 --emit ${OUT}/proccpu.c ${ctil_cache_args} --prefix proccpu ${srcs}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --set xcc-no-cpuid=1 failed (${rc}):\n${o}${e}")

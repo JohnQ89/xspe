@@ -11,7 +11,7 @@ xspe_eval_test(cbc_prog ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/prog.lisp ${cbc_is
 xspe_lower_test(cbc ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/prog.lisp)
 add_test(NAME cbc_direct
     COMMAND ${CMAKE_COMMAND}
-        -DCTIL=$<TARGET_FILE:ctil>
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_test.cbc
         "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
         -DPROG=${cbc_isa_t}/direct_prog.lisp
@@ -20,7 +20,7 @@ add_test(NAME cbc_direct
         -P ${cbc_isa_t}/direct_test.cmake)
 add_test(NAME cbc_direct_s2
     COMMAND ${CMAKE_COMMAND}
-        -DCTIL=$<TARGET_FILE:ctil>
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s2_test.cbc
         "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
         -DPROG=${cbc_isa_t}/direct_s2_prog.lisp
@@ -36,7 +36,7 @@ if(TARGET cbcaot_exe)
 endif()
 add_test(NAME cbc_direct_s3
     COMMAND ${CMAKE_COMMAND}
-        -DCTIL=$<TARGET_FILE:ctil>
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s3_test.cbc
         -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s3_native.cbc
         ${_cbc_s3_aot_args}
@@ -47,7 +47,7 @@ add_test(NAME cbc_direct_s3
         -P ${cbc_isa_t}/direct_s3_test.cmake)
 add_test(NAME cbc_direct_s4
     COMMAND ${CMAKE_COMMAND}
-        -DCTIL=$<TARGET_FILE:ctil>
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s4_test.cbc
         -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s4_native.cbc
         ${_cbc_s3_aot_args}

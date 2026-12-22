@@ -4,6 +4,7 @@
 # plus real ALSA header compilation (tools/ctil/resolute/unix/alsa.c) when <alsa/asoundlib.h> is installed.
 # cmake -DXCC=... -DCTIL=... -DCC=... -DSRC=... -DOUT=... -P packed.cmake
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 set(t ${SRC}/tests/xcc)
@@ -40,7 +41,7 @@ execute_process(COMMAND ${XCC} --lisp -o ${OUT}/packed.lisp ${t}/packed.c
 if(NOT rc EQUAL 0)
     string(APPEND bad "xcc --lisp packed.c failed (${rc}):\n${o}${e}\n")
 else()
-    execute_process(COMMAND ${CTIL} --eval ${CORE} ${CBC} ${OUT}/packed.lisp ${t}/packed_run.lisp
+    execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${CORE} ${CBC} ${OUT}/packed.lisp ${t}/packed_run.lisp
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0 OR NOT o STREQUAL "packed-ok\n")
         string(APPEND bad "cbc eval of packed.c (${rc}) gave:\n${o}${e}\n")

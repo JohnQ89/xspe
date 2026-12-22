@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Direct ctil --cbc emission & isa.cbc execution test driver (Slice 2).
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
 
 if(NOT CTIL OR NOT OUT_CBC OR NOT PROG OR NOT RUNNER)
     message(FATAL_ERROR "direct_s2_test.cmake: missing required -D arguments")
@@ -21,7 +22,7 @@ endif()
 
 # 2. Validate CBCEXE04 header (including TLS) and execute through isa.cbc interpreter
 execute_process(
-    COMMAND ${CTIL} --set "CBC_BIN=${OUT_CBC}" --eval ${EVAL_INPUT} "${RUNNER}"
+    COMMAND ${CTIL} --set "CBC_BIN=${OUT_CBC}" --eval ${ctil_cache_args} ${EVAL_INPUT} "${RUNNER}"
     OUTPUT_VARIABLE run_out
     ERROR_VARIABLE run_err
     RESULT_VARIABLE run_rc)

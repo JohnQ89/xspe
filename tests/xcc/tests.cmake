@@ -23,7 +23,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_posix_resolute -P ${cc_t}/posix_resolute.cmake)
     add_test(NAME xcc_packed
-        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil> -DCC=${CMAKE_C_COMPILER}
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCC=${CMAKE_C_COMPILER}
             "-DCORE=${XSPE_CORE}" "-DCBC=${XSPE_CBC}" -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_packed -P ${cc_t}/packed.cmake)
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs i386-sysv)
@@ -370,7 +370,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_itimer_stat_dir -P ${cc_t}/itimer_stat_dir.cmake)
         add_test(NAME xcc_kit_subleq
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
-                -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
+                -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DSRC=${PROJECT_SOURCE_DIR}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_subleq -P ${cc_t}/kit_subleq.cmake)
         add_test(NAME xcc_ldsink
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}
@@ -604,7 +604,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # Q1: /proc/cpuinfo fallback when host-cpuid-ok is 0 (simulated with --set xcc-no-cpuid=1)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         add_test(NAME xcc_proccpu
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DXCC=$<TARGET_FILE:xcc>
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DXCC=$<TARGET_FILE:xcc>
                 -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
                 -DGEN=${PROJECT_BINARY_DIR}/tools/xcc/gen
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_proccpu -P ${cc_t}/proccpu.cmake)
