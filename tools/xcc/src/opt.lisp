@@ -1717,7 +1717,9 @@
 ;; whose address is taken (setjmp), where all registers are unknown; a call, sys or hcall makes all unknown; a
 ;; load is as wide as its access, whatever the memory holds (volatile too); an address constant is unknown. A
 ;; bnz or bz on a compare of its own block narrows the compared values on each edge, and the copies of them. A
-;; loop's head widens a growing bound to the next 2^k - 1, so the fixed point is reached; a function that does
+;; value plus or minus a constant, where the range shows that it does not wrap, is known as just that in its block:
+;; a compare of the two (a sum's test for a carry, i + 1 < i) is their constants'. A loop's head widens a growing
+;; bound to the next 2^k - 1, a falling one to 1 and then to 0, so the fixed point is reached; a function that does
 ;; not reach it keeps its branches.
 (defconstant +rng-top+ #xFFFFFFFF)
 (defconstant +rng-blk-cap+ 4096 "blocks of a function whose ranges are followed")
@@ -1731,6 +1733,8 @@
   (head +rng-blk-cap+ (unsigned-byte 8))
   ;; the state at a word: each register's range and value number (copies share one)
   (lo +rng-regs+) (hi +rng-regs+) (vn +rng-regs+) (nvn)
+  ;; and what it is of another: the value numbered BASE, plus OFF
+  (base +rng-regs+) (off +rng-regs+ (signed-byte 64))
   ;; the block's last compare: its result's value number (NOT: of its negation), and its operands'
   (cvn) (cnot) (cop) (cw) (avn) (bvn) (alo) (ahi) (blo) (bhi)
   ;; the range a transfer found, the operands' ranges, and an edge's saved state
@@ -1827,8 +1831,37 @@
 (defun opt-rng-new (r lo hi)
   "R takes a new value in [LO, HI]"
   (declare (type (unsigned-byte 32) r lo hi))
-  (setf (rng nvn) (+ (rng nvn) 1) (rng vn r) (rng nvn) (rng lo r) lo (rng hi r) hi)
+  (setf (rng nvn) (+ (rng nvn) 1) (rng vn r) (rng nvn) (rng lo r) lo (rng hi r) hi (rng base r) (rng nvn) (rng off r) 0)
   0)
+
+(defun opt-rng-copy (d a)
+  "D takes A's value"
+  (declare (type (unsigned-byte 32) d a))
+  (setf (rng vn d) (rng vn a) (rng lo d) (rng lo a) (rng hi d) (rng hi a) (rng base d) (rng base a) (rng off d) (rng off a))
+  0)
+
+(defun opt-rng-sum (d a c lo hi)
+  "D takes A's value plus C, which is in [LO, HI] and has not wrapped"
+  (declare (type (unsigned-byte 32) d a lo hi) (type (signed-byte 64) c))
+  (let ((base (rng base a)) (off (+ (rng off a) c)))
+    (declare (type (unsigned-byte 32) base) (type (signed-byte 64) off))
+    (opt-rng-new d lo hi)
+    (setf (rng base d) base (rng off d) off))
+  0)
+
+(defun opt-rng-apart (op w a b)
+  "a compare of A and B, one a constant away from the other: 0, 1, or 2 when it is no such, or not of the values whole"
+  (declare (type (unsigned-byte 32) op w a b))
+  (let ((ahi (rng hi a)) (bhi (rng hi b)) (d (- (rng off a) (rng off b))))
+    (declare (type (unsigned-byte 32) ahi bhi) (type (signed-byte 64) d))
+    (if (or (/= (rng base a) (rng base b)) (< op +o-eq+) (> op +o-les+)
+            (= (if (opt-rng-signed-p op) (opt-rng-nonneg ahi w) (opt-rng-fits ahi w)) 0)
+            (= (if (opt-rng-signed-p op) (opt-rng-nonneg bhi w) (opt-rng-fits bhi w)) 0))
+        2
+        (cond ((= op +o-eq+) (if (= d 0) 1 0))
+              ((= op +o-ne+) (if (= d 0) 0 1))
+              ((or (= op +o-ltu+) (= op +o-lts+)) (if (< d 0) 1 0))
+              (t (if (<= d 0) 1 0))))))
 
 (defun opt-rng-forget ()
   (dotimes (i (rng nr)) (opt-rng-new (rng regs i) 0 +rng-top+))
@@ -1873,23 +1906,17 @@
              (opt-rng-new d imm imm)
              (opt-rng-new d 0 +rng-top+))))
       ((and (= op +o-zext+) (= (opt-rng-fits (rng hi a) w) 1) (< w 3))
-       (let ((id (rng vn a)) (lo (rng lo a)) (hi (rng hi a)))
-         (declare (type (unsigned-byte 32) id lo hi))
-         (setf (rng vn d) id (rng lo d) lo (rng hi d) hi)))
+       (opt-rng-copy d a))
       ((or (and (= op +o-zext+) (= w 3)) (and (= op +o-addi+) (= b 0)))
-       (let ((id (rng vn a)) (lo (rng lo a)) (hi (rng hi a)))
-         (declare (type (unsigned-byte 32) id lo hi))
-         (setf (rng vn d) id (rng lo d) lo (rng hi d) hi)))
+       (opt-rng-copy d a))
       ((= op +o-zext+) (opt-rng-new d 0 (if (< w 2) (opt-wmask w) +rng-top+)))
       ((and (= op +o-sext+) (= (opt-rng-nonneg (rng hi a) w) 1))
-       (let ((id (rng vn a)) (lo (rng lo a)) (hi (rng hi a)))
-         (declare (type (unsigned-byte 32) id lo hi))
-         (setf (rng vn d) id (rng lo d) lo (rng hi d) hi)))
+       (opt-rng-copy d a))
       ((= op +o-addi+)
        (let ((imm (opt-s16 b)) (lo (rng lo a)) (hi (rng hi a)))
          (declare (type (signed-byte 64) imm) (type (unsigned-byte 32) lo hi))
          (if (and (< hi +rng-top+) (>= (+ lo imm) 0))
-             (progn (opt-rng-result (+ lo imm) (+ hi imm)) (opt-rng-new d (rng rlo) (rng rhi)))
+             (progn (opt-rng-result (+ lo imm) (+ hi imm)) (opt-rng-sum d a imm (rng rlo) (rng rhi)))
              (opt-rng-new d 0 +rng-top+))))
       ((= op +o-ld+) (opt-rng-new d 0 (if (< w 2) (opt-wmask w) +rng-top+)))
       ((opt-alu-dab-p op)
@@ -1900,7 +1927,13 @@
               (negated (and zero (= avn (rng cnot)))))
          (declare (type (unsigned-byte 32) alo ahi blo bhi avn bvn))
          (opt-rng-binary op w alo ahi blo bhi)
-         (opt-rng-new d (rng rlo) (rng rhi))
+         (let ((apart (opt-rng-apart op w a b)) (both (and (< ahi +rng-top+) (< bhi +rng-top+))) (m (opt-wmask w)))
+           (declare (type (unsigned-byte 32) apart) (type (unsigned-byte 64) m))
+           (cond ((< apart 2) (opt-rng-new d apart apart))
+                 ((and (= op +o-add+) both (= blo bhi) (<= (+ ahi bhi) m)) (opt-rng-sum d a blo (rng rlo) (rng rhi)))
+                 ((and (= op +o-add+) both (= alo ahi) (<= (+ ahi bhi) m)) (opt-rng-sum d b alo (rng rlo) (rng rhi)))
+                 ((and (= op +o-sub+) both (= blo bhi) (>= alo bhi) (<= ahi m)) (opt-rng-sum d a (- blo) (rng rlo) (rng rhi)))
+                 (t (opt-rng-new d (rng rlo) (rng rhi)))))
          (cond
            (same (if (= op +o-ne+) (setf (rng cvn) (rng vn d)) (setf (rng cnot) (rng vn d))))
            (negated (if (= op +o-ne+) (setf (rng cnot) (rng vn d)) (setf (rng cvn) (rng vn d))))
@@ -1974,7 +2007,7 @@
             (setf (rng ilo (+ base r)) lo (rng ihi (+ base r)) hi)
             (progn
               (when (< lo olo)
-                (setf (rng ilo (+ base r)) (if (= head 1) 0 lo) changed 1))
+                (setf (rng ilo (+ base r)) (if (= head 1) (min lo 1) lo) changed 1))
               (when (> hi ohi)
                 (setf (rng ihi (+ base r))
                       (if (= head 1) (min (opt-rng-ones hi) +rng-top+) hi)

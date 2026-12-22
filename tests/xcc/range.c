@@ -8,7 +8,7 @@
 
 static unsigned bad;
 #ifdef LISTING
-void miss(void);
+__attribute__((noinline)) void miss(void);
 #else
 static void miss(void) { bad++; }
 #endif
@@ -23,6 +23,21 @@ static inline unsigned fit(unsigned long v, unsigned bits)
 {
 	if (!(v >> bits == 0)) { miss(); return 0; }
 	return (unsigned)v;
+}
+
+/* a sum and a difference, checked for what they lose: ctil's u64 arithmetic */
+static inline unsigned long sum(unsigned long x, unsigned long y)
+{
+	unsigned long r = x + y;
+	if (r < x) { miss(); return 0; }
+	return r;
+}
+
+static inline unsigned long less(unsigned long x, unsigned long y)
+{
+	unsigned long r = x - y;
+	if (r > x) { miss(); return 0; }
+	return r;
 }
 
 static unsigned char a[512], b[512];
@@ -40,6 +55,36 @@ void proved(void)
 unsigned masked(unsigned x)
 {
 	return t[idx(x & 31, 32)] + u[idx((unsigned char)x, 256)] + t[idx(x >> 27, 32)] + u[idx(x % 256, 256)];
+}
+
+/* i + 1 is not below i where i has a bound, nor i - 1 above it where i is not 0 */
+unsigned long carried(void)
+{
+	unsigned long i, s = 0;
+	for (i = 0; i < 128; i = sum(i, 1))
+		s += t[i & 31];
+	for (i = 128; i > 0 && i < 200; i = less(i, 1))
+		s += u[i & 255];
+	return s;
+}
+
+/* here it may be: no bound, or one that the sum passes */
+static unsigned long carries(unsigned long from, unsigned long step)
+{
+	unsigned long i = from, n = 0;
+	while (n < 6) {
+		i = sum(i, step);
+		i = less(i, 2 * (n & 1));
+		n = sum(n, 1);
+	}
+	return i;
+}
+
+static unsigned narrow_sum(unsigned x)
+{
+	unsigned r = x + 1;
+	if (r < x) { miss(); return 0; }
+	return r;
 }
 
 /* each of these has indices outside the bound */
@@ -130,6 +175,16 @@ int main(void)
 	int i;
 	proved();
 	printf("proved %u %u %u\n", bad, a[511], b[511]);
+	printf("carried %lu %u\n", carried(), bad);
+	printf("carries %lu", carries(~0ul - 2, 1));
+	printf(" %u\n", bad);
+	printf("carries %lu", carries(1, 0));
+	printf(" %u\n", bad);
+	printf("carries %lu", carries(~0ul - 9, ~0ul >> 1));
+	printf(" %u\n", bad);
+	printf("narrow %u", narrow_sum(7));
+	printf(" %u", narrow_sum(~0u));
+	printf(" %u\n", bad);
 	past_the_end();
 	printf("past %u\n", bad);
 	from_below(-3);

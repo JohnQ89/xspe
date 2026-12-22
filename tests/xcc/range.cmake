@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Branches decided by ranges (tools/xcc/src/opt.lisp): range.c prints the same at -O0, at -O2 and built by the
-# host's compiler, so no check that can fail is gone; and proved() and masked() keep none.
+# host's compiler, so no check that can fail is gone; and proved(), masked() and carried() keep none.
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 
@@ -25,17 +25,17 @@ endforeach()
 file(WRITE "${OUT}/stub.c"
     "int printf(const char *f, ...) { (void)f; return 0; }\n"
     "int setjmp(void *b) { (void)b; return 0; }\nvoid longjmp(void *b, int v) { (void)b; (void)v; }\n"
-    "void miss(void) {}\n")
+    "__attribute__((noinline)) void miss(void) {}\n")
 run(listing "${XCC}" -DLISTING --bitcode "${SRC}" "${OUT}/stub.c")
-foreach(fn proved masked)
+foreach(fn proved masked carried)
     string(REGEX MATCH "\n${fn}:\n.*" body "\n${listing}")
     string(FIND "${body}" "jr r254" end)
     if(end LESS 0)
         message(FATAL_ERROR "no listing of ${fn}():\n${listing}")
     endif()
     string(SUBSTRING "${body}" 0 ${end} body)
-    # the index check's first compare, 0 <= i
-    if(body MATCHES " les64 ")
+    # the index check's first compare, 0 <= i; and the way out of any check
+    if(body MATCHES " les64 " OR body MATCHES " call ")
         message(FATAL_ERROR "${fn}() keeps a check that cannot fail:\n${body}")
     endif()
 endforeach()
