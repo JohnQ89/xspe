@@ -1,38 +1,131 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Emit vertex, fragment ([[color(0)]]), and compute .metallib libraries from
-# src/isa/air, validate offline with metal-readobj and llvm-dis, and run
-# val_test.m on Apple Metal 4 hardware under strict MTL_DEBUG_LAYER=1.
+# Shared AIR metallib validation: GEN prints the MODULES as #xspe-file lines;
+# this script writes them with xspe_files_from_out, checks each module offline
+# (MTLB magic and header, bitcode wrapper, metal-readobj and llvm-dis when
+# found), and with LIVE on Apple Metal compiles TESTSRC and loads the modules
+# under MTL_DEBUG_LAYER=1. MTLB facts are [AIRSPEC], bitcode facts [LLVMBC]
+# (docs/refs.md).
+# cmake -DCTIL=... "-DLISP=files" -DGEN=generator.lisp
+#       "-DMODULES=name=function=type;..." -DOUT=dir -DTESTSRC=runner.m -DCC=...
+#       [-DREADOBJ=... -DLLVMDIS=...] [-DLIVE=ON] [-DRUN_SPECS=ON]
+#       [-DRUN_OK=air_val ok] [-DEXPECT=name=regex,...] [-DCTIL_OPTS=@<file>]
+#       [-DRUN_CACHE=... -DRUN_CACHE_MAX=...] -P val.cmake
+# LISP must load src/isel/package.lisp before the generator; the generator
+# prints files through tests/isel/fileout.lisp, which this script loads.
 cmake_minimum_required(VERSION 3.28)
-# ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
-file(MAKE_DIRECTORY ${OUT})
-file(WRITE ${OUT}/set-outdir.lisp "(setf (symbol-value (quote isa.air::*air-out-dir*)) \"${OUT}\")\n")
-
-execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${LISP} ${OUT}/set-outdir.lisp ${EMIT}
-    OUTPUT_VARIABLE emit_out ERROR_VARIABLE emit_err RESULT_VARIABLE emit_rc)
-if(NOT emit_rc EQUAL 0)
-    message(FATAL_ERROR "air emit failed (${emit_rc}): ${emit_err}\n${emit_out}")
+if(NOT DEFINED RUN_SPECS)
+    set(RUN_SPECS ON)
 endif()
+if(NOT DEFINED RUN_OK)
+    set(RUN_OK "air val ok")
+endif()
+set(airfileout ${CMAKE_CURRENT_LIST_DIR}/../../isel/fileout.lisp)
+if(NOT EXISTS "${airfileout}")
+    message(FATAL_ERROR "airval: missing ${airfileout}")
+endif()
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/set-outdir.lisp
+    "(setf (symbol-value (quote isa.air::*air-out-dir*)) t)\n")
+execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${LISP} ${OUT}/set-outdir.lisp
+        ${airfileout} ${GEN}
+    OUTPUT_FILE ${OUT}/ctil.out ERROR_VARIABLE gen_err RESULT_VARIABLE gen_rc)
+if(NOT gen_rc EQUAL 0)
+    xspe_printed_text(${OUT}/ctil.out gen_out)
+    message(FATAL_ERROR "AIR module generation failed (${gen_rc}): ${gen_err}\n${gen_out}")
+endif()
+xspe_files_from_out(${OUT}/ctil.out ${OUT})
 
-foreach(mod vs fs cs)
-    set(mlib "${OUT}/${mod}.metallib")
+list(LENGTH MODULES nmods)
+if(nmods EQUAL 0)
+    message(FATAL_ERROR "val.cmake: no modules given")
+endif()
+set(has_readobj FALSE)
+if(READOBJ AND EXISTS "${READOBJ}")
+    set(has_readobj TRUE)
+endif()
+set(has_llvmdis FALSE)
+if(LLVMDIS AND EXISTS "${LLVMDIS}")
+    find_program(AIRVAL_PYTHON NAMES python3 python)
+    if(AIRVAL_PYTHON)
+        set(has_llvmdis TRUE)
+    else()
+        message(STATUS "airval: llvm-dis found but no python3/python for inner bitcode extraction")
+    endif()
+endif()
+function(airval_hex_u32 hex off out)
+    math(EXPR p "${off} * 2")
+    string(SUBSTRING "${hex}" ${p} 8 chunk)
+    string(SUBSTRING "${chunk}" 0 2 b0)
+    string(SUBSTRING "${chunk}" 2 2 b1)
+    string(SUBSTRING "${chunk}" 4 2 b2)
+    string(SUBSTRING "${chunk}" 6 2 b3)
+    math(EXPR value "0x${b3}${b2}${b1}${b0}" OUTPUT_FORMAT DECIMAL)
+    set(${out} "${value}" PARENT_SCOPE)
+endfunction()
+foreach(mod IN LISTS MODULES)
+    string(REPLACE "=" ";" parts "${mod}")
+    list(LENGTH parts nparts)
+    if(NOT nparts EQUAL 3)
+        message(FATAL_ERROR "val.cmake: module spec '${mod}' is not <name>=<function>=<type>")
+    endif()
+    list(GET parts 0 name)
+    list(GET parts 1 fn)
+    list(GET parts 2 ftype)
+    if(NOT ftype MATCHES "^(vertex|fragment|kernel)$")
+        message(FATAL_ERROR "val.cmake: module ${name} has unknown function type '${ftype}'")
+    endif()
+    set(mlib "${OUT}/${name}.metallib")
     if(NOT EXISTS "${mlib}")
         message(FATAL_ERROR "missing emitted metallib: ${mlib}")
     endif()
-    if(READOBJ)
-        execute_process(COMMAND ${READOBJ} --all "${mlib}"
+    file(SIZE "${mlib}" msize)
+    if(msize EQUAL 0)
+        message(FATAL_ERROR "empty emitted metallib: ${mlib}")
+    endif()
+    file(READ "${mlib}" magic OFFSET 0 LIMIT 4 HEX)
+    string(TOLOWER "${magic}" magic)
+    if(NOT magic STREQUAL "4d544c42")
+        message(FATAL_ERROR "${mlib} does not start with the MTLB magic (got ${magic})")
+    endif()
+    # MTLB v1.2.9 header and section list: version, target and offsets [AIRSPEC]
+    file(READ "${mlib}" hdr_hex LIMIT 88 HEX)
+    string(TOLOWER "${hdr_hex}" hdr_hex)
+    file(READ "${mlib}" ver_hex OFFSET 4 LIMIT 12 HEX)
+    string(TOLOWER "${ver_hex}" ver_hex)
+    if(NOT ver_hex STREQUAL "01800200090000811b000200")
+        message(FATAL_ERROR "${mlib} is not an MTLB 1.2.9 macOS 27.2 arm64 module (version bytes ${ver_hex})")
+    endif()
+    airval_hex_u32("${hdr_hex}" 16 total_size)
+    airval_hex_u32("${hdr_hex}" 72 mod_off)
+    airval_hex_u32("${hdr_hex}" 80 mod_size)
+    if(NOT total_size EQUAL msize)
+        message(FATAL_ERROR "${mlib} header size ${total_size} differs from its ${msize} bytes")
+    endif()
+    math(EXPR mod_end "${mod_off} + ${mod_size}")
+    if(mod_off LESS 88 OR mod_size LESS 28 OR mod_end GREATER total_size)
+        message(FATAL_ERROR "${mlib} has a bad module list (offset ${mod_off}, size ${mod_size}, total ${total_size})")
+    endif()
+    file(READ "${mlib}" wrap_hex OFFSET ${mod_off} LIMIT 4 HEX)
+    string(TOLOWER "${wrap_hex}" wrap_hex)
+    if(NOT wrap_hex STREQUAL "dec0170b")
+        message(FATAL_ERROR "${mlib} module does not start with the 0x0B17C0DE bitcode wrapper (got ${wrap_hex})")
+    endif()
+    if(has_readobj)
+        execute_process(COMMAND "${READOBJ}" --all "${mlib}"
             OUTPUT_VARIABLE ro_out ERROR_VARIABLE ro_err RESULT_VARIABLE ro_rc)
         if(NOT ro_rc EQUAL 0)
             message(FATAL_ERROR "metal-readobj rejected ${mlib} (${ro_rc}): ${ro_err}\n${ro_out}")
         endif()
     endif()
-    if(LLVMDIS)
-        # Extract wrapped 0x0B17C0DE bitcode module from MTLB ModuleListOffset (u64 at byte 72)
+    if(has_llvmdis)
+        # wrapped LLVM bitcode module: module-list offset at byte 72, inner
+        # bitcode offset and size at MOD+8 and MOD+12 [LLVMBC]
         file(READ "${mlib}" hdr_hex OFFSET 72 LIMIT 16 HEX)
-        # Parse little-endian ModuleListOffset (bytes 0..7) and ModuleListSize (bytes 8..15)
         string(SUBSTRING "${hdr_hex}" 0 2 b0)
         string(SUBSTRING "${hdr_hex}" 2 2 b1)
         string(SUBSTRING "${hdr_hex}" 4 2 b2)
@@ -51,40 +144,59 @@ foreach(mod vs fs cs)
         math(EXPR bc_off "0x${o3}${o2}${o1}${o0}")
         math(EXPR bc_sz "0x${s3}${s2}${s1}${s0}")
         math(EXPR total_bc "${bc_off} + ${bc_sz}")
-        file(READ "${mlib}" mod_bytes OFFSET ${mod_off} LIMIT ${total_bc} HEX)
-        # Write raw wrapped bitcode via python3 or check directly with llvm-dis
-        execute_process(COMMAND python3 -c
+        execute_process(COMMAND "${AIRVAL_PYTHON}" -c
             "import sys,struct; d=open(sys.argv[1],'rb').read(); mo=struct.unpack('<Q',d[72:80])[0]; off,sz=struct.unpack('<II',d[mo+8:mo+16]); open(sys.argv[2],'wb').write(d[mo:mo+off+sz])"
-            "${mlib}" "${OUT}/${mod}_inner.air"
+            "${mlib}" "${OUT}/${name}_inner.air"
             RESULT_VARIABLE py_rc)
         if(NOT py_rc EQUAL 0)
             message(FATAL_ERROR "extract inner bitcode failed for ${mlib}")
         endif()
-        execute_process(COMMAND ${LLVMDIS} "${OUT}/${mod}_inner.air" -o "${OUT}/${mod}.ll"
+        execute_process(COMMAND "${LLVMDIS}" "${OUT}/${name}_inner.air" -o "${OUT}/${name}.ll"
             ERROR_VARIABLE dis_err RESULT_VARIABLE dis_rc)
         if(NOT dis_rc EQUAL 0)
-            message(FATAL_ERROR "llvm-dis rejected ${mod}_inner.air (${dis_rc}): ${dis_err}")
+            message(FATAL_ERROR "llvm-dis rejected ${name}_inner.air (${dis_rc}): ${dis_err}")
         endif()
-        file(READ "${OUT}/${mod}.ll" ll_txt)
+        file(READ "${OUT}/${name}.ll" ll_txt)
+        # AIR compile metadata [AIRSPEC]
         if(NOT ll_txt MATCHES "air\\.compile\\.fast_math_disable")
-            message(FATAL_ERROR "${mod}.ll missing air.compile.fast_math_disable")
+            message(FATAL_ERROR "${name}.ll missing air.compile.fast_math_disable")
         endif()
-        if(mod STREQUAL "vs" AND NOT ll_txt MATCHES "air\\.invariant")
-            message(FATAL_ERROR "vs.ll missing air.invariant on position")
+        if(NOT ll_txt MATCHES "air\\.compile_options")
+            message(FATAL_ERROR "${name}.ll missing air.compile_options metadata")
         endif()
-        if(mod STREQUAL "fs" AND NOT ll_txt MATCHES "air\\.compile\\.framebuffer_fetch_enable")
-            message(FATAL_ERROR "fs.ll missing air.compile.framebuffer_fetch_enable")
+        if(EXPECT)
+            string(REPLACE "," ";" expect_items "${EXPECT}")
+            foreach(exp IN LISTS expect_items)
+                string(FIND "${exp}" "=" eq)
+                if(eq LESS 0)
+                    message(FATAL_ERROR "val.cmake: EXPECT '${exp}' is not <module>=<regex>")
+                endif()
+                string(SUBSTRING "${exp}" 0 ${eq} expect_name)
+                math(EXPR pos "${eq} + 1")
+                string(SUBSTRING "${exp}" ${pos} -1 expect_pat)
+                if(expect_name STREQUAL name AND NOT ll_txt MATCHES "${expect_pat}")
+                    message(FATAL_ERROR "${name}.ll lacks ${expect_pat}")
+                endif()
+            endforeach()
         endif()
     endif()
+    message(STATUS "airval: ${name} (${ftype} ${fn}) ok offline (metal-readobj=${has_readobj}, llvm-dis=${has_llvmdis})")
 endforeach()
 
-execute_process(COMMAND ${CC} -fno-objc-arc -Wall -Wextra -Werror
-        ${TESTSRC} -framework Metal -framework Foundation -o ${OUT}/val_test
-    ERROR_VARIABLE cc_err RESULT_VARIABLE cc_rc)
-if(NOT cc_rc EQUAL 0)
-    message(FATAL_ERROR "val_test compile failed: ${cc_err}")
+if(NOT LIVE)
+    message(STATUS "airval: offline only (LIVE is not set)")
+    return()
 endif()
-
+xspe_cc_build(${OUT}/air_val
+    FLAGS -fno-objc-arc -O2 -Wall -Wextra -Werror
+    SOURCES ${TESTSRC}
+    LINK -framework Metal -framework Foundation)
+set(run_args)
+if(RUN_SPECS)
+    foreach(mod IN LISTS MODULES)
+        list(APPEND run_args "${mod}")
+    endforeach()
+endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -E env
         MTL_DEBUG_LAYER=1
         MTL_DEBUG_LAYER_ERROR_MODE=assert
@@ -93,8 +205,16 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E env
         MTL_DEBUG_LAYER_VALIDATE_STORE_ACTIONS=1
         MTL_SHADER_VALIDATION=1
         MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1
-        ${OUT}/val_test ${OUT}
+        ${OUT}/air_val ${OUT} ${run_args}
     OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err RESULT_VARIABLE run_rc)
-if(NOT run_rc EQUAL 0 OR NOT run_out MATCHES "air_val ok")
-    message(FATAL_ERROR "val_test failed (${run_rc}): ${run_out}\n${run_err}")
+if(run_out MATCHES "SKIP: ")
+    message("${run_out}${run_err}")
+    return()
 endif()
+if(NOT run_rc EQUAL 0 OR NOT run_out MATCHES "${RUN_OK}")
+    message(FATAL_ERROR "air_val failed (${run_rc}): ${run_out}\n${run_err}")
+endif()
+if(run_err MATCHES "validation|MTLDebug|error:|warning:")
+    message(FATAL_ERROR "Metal validation output on stderr: ${run_err}")
+endif()
+message(STATUS "${run_out}")

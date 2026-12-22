@@ -1934,3 +1934,45 @@ xspe_eval_test(isel_provesplit ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 # DXIL VS ISG1 live-mask filtering (gd-setup-gfx-sigs-iface) and :dxil-float-*any relax-ffma parity
 xspe_eval_test(isel_grvdxil_isg1 ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/grvdxil_isg1.lisp)
+# Shared AIR GPU validation harness: the generator prints AIR MTLB libraries
+# and differential cases as #xspe-file lines; tests/isa/air/val.cmake writes
+# and checks the emitted modules offline (and loads them under
+# MTL_DEBUG_LAYER=1 on Metal), and airgpu.cmake runs the compute cases on the
+# Metal device against the integer reference words. Offline checks run with
+# XSPE_WITH_METAL=OFF too.
+set(isel_airgpu_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_AIR}
+    ${CMAKE_CURRENT_LIST_DIR}/airgpu_util.lisp)
+set(isel_airgpu_modules "selftest=cs_main=kernel;selftest_vs=vs_main=vertex")
+set(isel_airval_live OFF)
+if(APPLE)
+    find_program(XSPE_ISEL_METAL_READOBJ metal-readobj)
+    if(XSPE_WITH_METAL)
+        set(isel_airval_live ON)
+    endif()
+endif()
+find_program(XSPE_ISEL_LLVM_DIS llvm-dis HINTS /opt/homebrew/opt/llvm/bin /usr/lib/llvm/bin)
+if(NOT XSPE_ISEL_METAL_READOBJ)
+    set(XSPE_ISEL_METAL_READOBJ "")
+endif()
+if(NOT XSPE_ISEL_LLVM_DIS)
+    set(XSPE_ISEL_LLVM_DIS "")
+endif()
+add_test(NAME isel_airval
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_airval.rsp ${XSPE_CC_ARG}
+        "-DLISP=${isel_airgpu_lisp}" -DGEN=${CMAKE_CURRENT_LIST_DIR}/airgpu_selftest.lisp
+        "-DMODULES=${isel_airgpu_modules}" -DTESTSRC=${PROJECT_SOURCE_DIR}/tests/isa/air/airval.m
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airval
+        -DREADOBJ=${XSPE_ISEL_METAL_READOBJ} -DLLVMDIS=${XSPE_ISEL_LLVM_DIS}
+        -DLIVE=${isel_airval_live} -DRUN_SPECS=ON "-DRUN_OK=air val ok"
+        -P ${PROJECT_SOURCE_DIR}/tests/isa/air/val.cmake)
+set_tests_properties(isel_airval PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
+add_test(NAME isel_airgpu
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_airgpu.rsp ${XSPE_CC_ARG}
+        "-DINPUT=${isel_airgpu_lisp};${CMAKE_CURRENT_LIST_DIR}/airgpu_selftest.lisp"
+        -DTESTSRC=${CMAKE_CURRENT_LIST_DIR}/airgpurun.m
+        -DLIVE=${isel_airval_live}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airgpu
+        -P ${CMAKE_CURRENT_LIST_DIR}/airgpu.cmake)
+set_tests_properties(isel_airgpu PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")

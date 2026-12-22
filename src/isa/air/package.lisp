@@ -23,6 +23,7 @@
     #:air-shader #:make-air-shader #:ais-reset #:ais-begin-vertex #:ais-begin-fragment
     #:ais-begin-compute #:ais-begin-compute-harness #:ais-declare-banks
     #:ais-harness-load #:ais-harness-store #:ais-harness-kill #:ais-finish #:ais-failed
+    #:air-shader-mtlb-bytes
     #:ais-in #:ais-out #:ais-const #:ais-temp #:ais-set-temp #:ais-kill
     #:ais-binop #:ais-fop #:ais-unop #:ais-cast #:ais-icmp #:ais-fcmp #:ais-select
     #:ais-swizzle #:ais-merge #:ais-splat #:ais-sample #:ais-dfdx #:ais-dfdy #:ais-barrier

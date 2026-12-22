@@ -1,26 +1,9 @@
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* val_test.m - execute the emitted vs/fs/cs metallib modules on Apple Metal. */
+#import "airlib.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-
-static id<MTLLibrary> load_lib(id<MTLDevice> dev, NSString *path) {
-    NSError *err = nil;
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data) {
-        fprintf(stderr, "missing file: %s\n", path.UTF8String);
-        return nil;
-    }
-    dispatch_data_t d = dispatch_data_create(data.bytes, data.length, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-    id<MTLLibrary> lib = [dev newLibraryWithData:d error:&err];
-    dispatch_release(d);
-    if (!lib) {
-        fprintf(stderr, "newLibraryWithData failed for %s: %s\n",
-                path.UTF8String, err.localizedDescription.UTF8String);
-        return nil;
-    }
-    return lib;
-}
 
 int main(int argc, const char **argv) {
     if (argc < 2) {
@@ -30,8 +13,8 @@ int main(int argc, const char **argv) {
     NSString *dir = [NSString stringWithUTF8String:argv[1]];
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
     if (!dev) {
-        fprintf(stderr, "no Metal device\n");
-        return 1;
+        printf("SKIP: no Metal device\n");
+        return 77;
     }
     id<MTLLibrary> vs_lib = load_lib(dev, [dir stringByAppendingPathComponent:@"vs.metallib"]);
     id<MTLLibrary> fs_lib = load_lib(dev, [dir stringByAppendingPathComponent:@"fs.metallib"]);

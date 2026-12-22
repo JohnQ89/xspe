@@ -11,13 +11,13 @@
   (fresh-line)
   (format t "#xspe-file ~A " name))
 
-(defun file-out-words (name words)
-  "the file NAME: WORDS (a sequence of 32-bit words), each little-endian"
+(defun file-out-words (name words &optional (end (length words)))
+  "the file NAME: the first END of WORDS (a sequence of 32-bit words), each little-endian"
   (file-out-start name)
-  (map nil (lambda (w)
-             (format t "~2,'0X~2,'0X~2,'0X~2,'0X" (ldb (byte 8 0) w) (ldb (byte 8 8) w) (ldb (byte 8 16) w)
-                     (ldb (byte 8 24) w)))
-       words)
+  (dotimes (i end)
+    (let ((w (elt words i)))
+      (format t "~2,'0X~2,'0X~2,'0X~2,'0X" (ldb (byte 8 0) w) (ldb (byte 8 8) w) (ldb (byte 8 16) w)
+              (ldb (byte 8 24) w))))
   (terpri))
 
 (defun file-out-bytes (name bytes &optional (end (length bytes)))

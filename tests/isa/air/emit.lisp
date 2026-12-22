@@ -3,14 +3,11 @@
 
 (in-package :isa.air)
 
-(defvar *air-out-dir* nil "When bound to a directory path, write vs/fs/cs.metallib there.")
+(defvar *air-out-dir* nil
+  "When true, print vs/fs/cs/tw.metallib with tests/isel/fileout.lisp for the script to write.")
 
-(defun write-metallib-file (path lib len)
-  (with-open-file (f path :direction :output :if-exists :supersede
-                     :element-type '(unsigned-byte 8))
-    (let ((buf (air-mtlb-bytes lib)))
-      (dotimes (i len)
-        (write-byte (aref buf i) f)))))
+(defun write-metallib-file (name lib len)
+  (isel::file-out-bytes name (air-mtlb-bytes lib) len))
 
 (defun show-mtlb (label sh len)
   (let* ((lib (ash-mtlb sh))
@@ -95,16 +92,16 @@
   (let ((vs-len (build-ref-vertex sh)))
     (show-mtlb "vs" sh vs-len)
     (when *air-out-dir*
-      (write-metallib-file (format nil "~A/vs.metallib" *air-out-dir*) (ash-mtlb sh) vs-len)))
+      (write-metallib-file "vs.metallib" (ash-mtlb sh) vs-len)))
   (let ((fs-len (build-ref-fragment sh)))
     (show-mtlb "fs" sh fs-len)
     (when *air-out-dir*
-      (write-metallib-file (format nil "~A/fs.metallib" *air-out-dir*) (ash-mtlb sh) fs-len)))
+      (write-metallib-file "fs.metallib" (ash-mtlb sh) fs-len)))
   (let ((cs-len (build-ref-compute sh)))
     (show-mtlb "cs" sh cs-len)
     (when *air-out-dir*
-      (write-metallib-file (format nil "~A/cs.metallib" *air-out-dir*) (ash-mtlb sh) cs-len)))
+      (write-metallib-file "cs.metallib" (ash-mtlb sh) cs-len)))
   (let ((tw-len (build-ref-tex-write sh)))
     (show-mtlb "tw" sh tw-len)
     (when *air-out-dir*
-      (write-metallib-file (format nil "~A/tw.metallib" *air-out-dir*) (ash-mtlb sh) tw-len))))
+      (write-metallib-file "tw.metallib" (ash-mtlb sh) tw-len))))

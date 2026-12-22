@@ -81,7 +81,8 @@ a fold candidate.
 - `air_val` (macOS): validates emitted `.metallib` libraries offline
   with `xcrun metal-readobj --all` and `llvm-dis`, then loads them via
   `MTLDevice.newLibraryWithData:error:` and builds Metal pipeline states
-  under `MTL_DEBUG_LAYER=1`.
+  under `MTL_DEBUG_LAYER=1`. Its `val.cmake` validator and `airlib.h` loader
+  are shared with `isel_airval` and the guest AIR GPU tests.
 - `air_math_strict` (macOS): executes emitted strict-IEEE AIR shaders
   on real Apple Silicon GPU hardware and asserts exact bit-for-bit
   results for NaN, Inf, signed zero, uncontracted `a * b + c`, `f32`

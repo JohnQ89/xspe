@@ -1840,3 +1840,8 @@
     (air-mtlb-reset (ash-mtlb sh))
     (air-mtlb-add-func (ash-mtlb sh) (ash-name sh) 0 (ash-name-len sh) (ash-stage sh) bc)
     (air-mtlb-finish (ash-mtlb sh))))
+
+(defun air-shader-mtlb-bytes (sh)
+  "The MTLB bytes of air shader SH after AIS-FINISH."
+  (declare (type air-shader sh))
+  (air-mtlb-bytes (ash-mtlb sh)))
