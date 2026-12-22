@@ -1973,6 +1973,56 @@
                 (- (the (signed-byte 32) frame)) 0 0))
   nil)
 
+(defun rec-aot-emit-slot-load (frame)
+  "rax, the return address from its place, [r255 - FRAME]"
+  (declare (type u32 frame) (ignorable frame))
+  (x86-64-only
+    (rec-emit-m (rec-form mov.r64.r/m64) 0 (rec-reg :membase) (rec-aot-sp-reg) 1 (- (the (signed-byte 32) frame)) 0 0))
+  nil)
+
+(defun rec-aot-emit-slot-put (frame)
+  "the return address in rax into its place in a frame of FRAME bytes, [r255 - FRAME]"
+  (declare (type u32 frame) (ignorable frame))
+  (x86-64-only
+    (rec-emit-m (rec-form mov.r/m64.r64) 0 (rec-reg :membase) (rec-aot-sp-reg) 1 (- (the (signed-byte 32) frame)) 0 0))
+  nil)
+
+(defun rec-aot-emit-tail-unlink (target)
+  "a tail to TARGET in a function that keeps its link in the state: r254 to rax, and the link pushed at the entry
+   gone. Where the two differ the native frames are not the caller's: they are dropped, and TARGET's block, which
+   returns to r254, comes next"
+  (declare (type u64 target) (ignorable target))
+  (x86-64-only
+    (rec-load-gpr 0 254)
+    (rec-x86-at (rec-form cmp.r64.r/m64) 0 4 0 0)
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (let ((same *rec-pos*))
+      (declare (type u32 same))
+      (rec-mov-imm 0 target)
+      (rec-aot-emit-jump 0 9)
+      (rec-patch-rel32 same))
+    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8))
+  nil)
+
+(defun rec-aot-emit-tail-direct (target kind test late)
+  "a jump to TARGET's code (KIND as rec-aot-emit-call-direct's), with TEST 1 after a test of the native stack's limit:
+   past it the frames are dropped, and one that returns to the pc in rax is made for TARGET. LATE not 0: that pc is at
+   [r255 - LATE] still"
+  (declare (type u64 target) (type u8 kind test) (type u32 late) (ignorable target kind test late))
+  (x86-64-only
+    (when (= test 1)
+      (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
+      (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+      (let ((over *rec-pos*))
+        (declare (type u32 over))
+        (when (/= late 0) (rec-aot-emit-slot-load late))
+        (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+        (rec-aot-note target kind)
+        (rec-aot-emit-jump 0 12)
+        (rec-patch-rel32 over)))
+    (rec-aot-emit-jump target kind))
+  nil)
+
 (defun rec-aot-emit-link-push ()
   "the entry of a function that keeps its link in the state: r254 pushed, for its return to compare"
   (x86-64-only (rec-x86-ctx (rec-form push.r/m64) 0 (rec-gpr-off 254)))
