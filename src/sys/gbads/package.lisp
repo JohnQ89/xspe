@@ -45,7 +45,7 @@
     #:cpu-due #:cpu-block-fits #:cpu-block-ran #:cpu-loop-acts-p
     ;; the BIOS's calls (bios.lisp)
     #:cr8 #:cr16 #:cr32 #:cw8 #:cw16 #:cw32 #:s32 #:bios-div #:bios-sqrt #:bios-cpu-set #:bios-bit-unpack
-    #:out-start #:out-put #:out-end #:bios-lz77 #:bios-huffman #:bios-run-length #:bios-unfilter
+    #:out-start #:out-put #:bios-lz77 #:bios-huffman #:bios-run-length #:bios-unfilter
     #:*bios-src-end* #:*bios-dst-end*
     ;; the BIOS's interrupt entry, its waits' frames, IntrWait's check, and the machine's hooks for them (bios.lisp)
     #:*bios-calls* #:*bios-unknown* #:*bios-unknown-last* #:*bios-irqs* #:+bios-left-irq+ #:+bios-left-irq-return+

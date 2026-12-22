@@ -175,24 +175,26 @@
 
 ;;; ---- MidiKey2Freq ------------------------------------------------------------------------------------------
 
-;; 2^(-i / 3072) times 2^32, for i a 3072th of an octave (the 256 steps of a semitone): made when the table expands
+;; 2^(i / 12) times 2^31, for i a semitone of the octave: made when the table expands
 (defmacro define-pitch-table ()
   `(progn
-     (declaim (type (simple-array (unsigned-byte 64) (3072)) *bios-pitch*))
+     (declaim (type (simple-array u32 (12)) *bios-pitch*))
      (defparameter *bios-pitch*
-       (make-array 3072 :element-type '(unsigned-byte 64)
-                        :initial-contents ',(loop for i below 3072
-                                                  collect (round (* (expt 2d0 (- (/ i 3072d0))) 4294967296d0)))))))
+       (make-array 12 :element-type 'u32
+                      :initial-contents ',(loop for i below 12
+                                                collect (round (* (expt 2d0 (/ i 12d0)) 2147483648d0)))))))
 (define-pitch-table)
+
+(defun bios-pitch (key)
+  "2^((KEY - 180) / 12) times 2^32, KEY 0 to 179"
+  (declare (type u32 key))
+  (ash (aref *bios-pitch* (mod key 12)) (- (floor key 12) 14)))
 
 (defun bios-midi-key-2-freq (wave key fine)
   "the wave's sample rate (its word at WAVE + 4) at the MIDI key KEY and the fraction FINE / 256 of a semitone:
-   rate / 2^((180 - key - fine / 256) / 12), rounded down *(unverified: mGBA computes it in floats)*"
+   rate / 2^((180 - key) / 12), on a straight line from the key to the next one; a key past 178 is 178 and 255 / 256"
   (declare (type u32 wave key fine))
-  (let* ((rate (cr32 (+ wave 4))) (down (- (* 180 256) (+ (* key 256) (logand fine #xFF)))))
-    (declare (type u32 rate) (type s64 down))
-    (if (< down 0)
-        (wrap 32 (* rate (ash 1 (min 31 (floor (- 0 down) 3072)))))
-        (let ((octaves (floor down 3072)) (step (mod down 3072)))
-          (declare (type s64 octaves step))
-          (if (>= octaves 32) 0 (wrap 32 (ash (* rate (aref *bios-pitch* step)) (- 0 32 octaves))))))))
+  (let* ((rate (cr32 (+ wave 4))) (k (min key 178)) (f (if (> key 178) 255 (logand fine #xFF)))
+         (at (bios-pitch k)) (step (- (bios-pitch (+ k 1)) at)))
+    (declare (type u32 rate k f at step))
+    (wrap 32 (ash (* rate (+ at (ash (* step (ash f 24)) -32))) -32))))

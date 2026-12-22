@@ -7,8 +7,10 @@
 ;;;; the registers and gives the results back. The numbers and arguments are
 ;;;; GBATEK's "BIOS Functions" *(unverified)*. The behaviours where a game can
 ;;;; tell are those the GBA shows in mGBA's test suite, as [SCARLETNX-AGB]
-;;;; bios/bios.c gives them (read for facts: that file is MPL-2.0); the DS's
-;;;; BIOS is taken to do the same, which no test on a DS has checked:
+;;;; bios/bios.c gives them (read for facts: that file is MPL-2.0). What the
+;;;; calls that copy, unpack and decompress leave in memory was compared with
+;;;; the code of a GBA's BIOS and of a DS's two, on the same random inputs
+;;;; (aligned ones, but for the bytes' streams); where they differ is said:
 ;;;;
 ;;;; - Div: the quotient, the remainder, the quotient's magnitude in R0, R1,
 ;;;;   R3; a zero denominator gives R0 1 (-1 for a negative numerator), R1
@@ -21,12 +23,14 @@
 ;;;;   Halfwords from an odd address are the CPU's LDRH's: on the ARM7TDMI
 ;;;;   (the model's :half-rotate) the high byte alone, else the halfword.
 ;;;; - BitUnPack: input widths 1, 2, 4, 8; output 1-32 no narrower; the
-;;;;   offset added to units not zero (to all with its bit 31); a last
-;;;;   partial word written as a byte, halfword or word.
+;;;;   offset added to units not zero (to all with its bit 31), a sum past
+;;;;   the output width going on into the units above; whole words are
+;;;;   written, a last partial one is not.
 ;;;; - LZ77, Huffman, RL, the difference unfilters: their streams. The calls
 ;;;;   that write halfwords (the GBA's "Vram" ones, the DS's "Write16bit")
 ;;;;   hold a byte until its pair: a back reference to it reads what memory
-;;;;   holds. A header read as an LDR rotates for an unaligned source;
+;;;;   holds, and a last one without a pair is not written. LZ77 and RL end
+;;;;   at the size after a whole copy or run, which may go past it. A header read as an LDR rotates for an unaligned source;
 ;;;;   Huffman's width 0 is 8, and one that does not divide 32 (or 1) decodes
 ;;;;   nothing. Huffman and the unfilters leave where their streams ended in
 ;;;;   *BIOS-SRC-END* and *BIOS-DST-END* (the GBA's BIOS leaves them in R0 and
@@ -107,22 +111,18 @@
                (or (= out-w 1) (= out-w 2) (= out-w 4) (= out-w 8) (= out-w 16) (= out-w 32))
                (>= out-w in-w))
       (let ((zeros (logbitp 31 offset)) (off (logand offset #x7FFFFFFF)) (word 0) (held 0) (d dst)
-            (in-mask (- (ash 1 in-w) 1)) (out-mask (if (= out-w 32) #xFFFFFFFF (- (ash 1 out-w) 1))))
-        (declare (type u32 off word held d in-mask out-mask))
+            (in-mask (- (ash 1 in-w) 1)))
+        (declare (type u32 off word held d in-mask))
         (dotimes (i len)
           (let ((byte (cr8 (wrap 32 (+ src i)))) (bit 0))
             (declare (type u32 byte bit))
             (loop while (< bit 8)
                   do (let ((v (logand (ash byte (- bit)) in-mask)))
                        (declare (type u32 v))
-                       (when (or (/= v 0) zeros) (setq v (logand (+ v off) out-mask)))
+                       (when (or (/= v 0) zeros) (setq v (wrap 32 (+ v off))))
                        (setq word (logior word (wrap 32 (ash v held))) held (+ held out-w))
                        (when (= held 32) (cw32 d word) (setq d (wrap 32 (+ d 4)) word 0 held 0)))
-                     (setq bit (+ bit in-w)))))
-        (cond ((= held 0) nil)
-              ((<= held 8) (cw8 d word))
-              ((<= held 16) (cw16 d word))
-              (t (cw32 d word))))))
+                     (setq bit (+ bit in-w))))))))
   nil)
 
 ;; the writer of decompressed bytes: one at a time, or two at a time as a halfword (the calls that write halfwords)
@@ -142,11 +142,6 @@
   (setq *out-at* (wrap 32 (+ *out-at* 1)))
   nil)
 
-(defun out-end ()
-  "a byte the halfwords' writer still holds, written alone in its halfword"
-  (when (and (= *out-half* 1) (= *out-held* 1)) (cw16 (logand *out-at* (lognot 1)) *out-low*) (setq *out-held* 0))
-  nil)
-
 (defun bios-lz77 (source dst half)
   (declare (type u32 source dst) (type u8 half))
   (let* ((turn (* 8 (logand source 3))) (header (rotr 32 (cr32 source) turn))
@@ -164,11 +159,10 @@
                                    (dist (+ (logior (ash (logand first 15) 8) second) 1)) (i 0))
                               (declare (type u32 first second len dist i))
                               (setq src (wrap 32 (+ src 2)))
-                              (loop while (and (< i len) (< made size))
+                              (loop while (< i len)
                                     do (out-put (cr8 (wrap 32 (- *out-at* dist))))
                                        (setq i (+ i 1) made (+ made 1)))))
-                        (setq flags (wrap 8 (ash flags 1)) bit (+ bit 1)))))
-    (out-end))
+                        (setq flags (wrap 8 (ash flags 1)) bit (+ bit 1))))))
   nil)
 
 (defun bios-huffman (source dst)
@@ -214,16 +208,16 @@
                    (let ((byte (cr8 src)) (n (+ (logand flag #x7F) 3)))
                      (declare (type u32 byte n))
                      (setq src (wrap 32 (+ src 1)))
-                     (loop while (and (> n 0) (< made size)) do (out-put byte) (setq n (- n 1) made (+ made 1))))
+                     (loop while (> n 0) do (out-put byte) (setq n (- n 1) made (+ made 1))))
                    (let ((n (+ (logand flag #x7F) 1)))
                      (declare (type u32 n))
-                     (loop while (and (> n 0) (< made size))
-                           do (out-put (cr8 src)) (setq src (wrap 32 (+ src 1)) n (- n 1) made (+ made 1)))))))
-    (out-end))
+                     (loop while (> n 0)
+                           do (out-put (cr8 src)) (setq src (wrap 32 (+ src 1)) n (- n 1) made (+ made 1))))))))
   nil)
 
 (defun bios-unfilter (source dst in-w out-w)
-  "the difference unfilters: IN-W bytes a unit in, OUT-W out (8-bit units paired into halfwords for 1 and 2)"
+  "the difference unfilters: IN-W bytes a unit in, OUT-W out (8-bit units paired into halfwords for 1 and 2: one without
+   a pair is not written)"
   (declare (type u32 source dst) (type u8 in-w out-w))
   (let* ((src (logand source (lognot 3))) (remaining (s32 (ash (cr32 src) -8))) (prev 0) (d dst) (held 0) (pair 0))
     (declare (type u32 src prev d held pair) (type s64 remaining))
@@ -233,10 +227,10 @@
                (declare (type u32 v))
                (setq prev v src (wrap 32 (+ src in-w)))
                (cond ((and (= out-w 2) (= in-w 1))
-                      (setq held (logior held (ash v (* 8 pair))) pair (+ pair 1))
+                      (setq held (logior held (ash v (* 8 pair))) pair (+ pair 1) remaining (- remaining 1))
                       (when (= pair 2)
                         (cw16 d held)
-                        (setq d (wrap 32 (+ d 2)) remaining (- remaining 2) pair 0 held 0)))
+                        (setq d (wrap 32 (+ d 2)) pair 0 held 0)))
                      ((= out-w 1) (cw8 d v) (setq d (wrap 32 (+ d 1)) remaining (- remaining 1)))
                      (t (cw16 d v) (setq d (wrap 32 (+ d 2)) remaining (- remaining 2))))))
     (setq *bios-src-end* src *bios-dst-end* d))

@@ -16,6 +16,16 @@
 @   58h      MidiKey2Freq of a 10000h rate at key 168 (an octave below 180): 8000h
 @   5Ch      RegisterRamReset(1) over an EWRAM word: 0
 @   7Ch      600D600Dh at the end
+@ and at 03000090h, where the calls' edges are (each target A5h bytes before its call):
+@   00h      BitUnPack of FFFFFFFFh from 4 bits to 4, the offset 1: each 10h goes on into the unit above, 11111110h
+@   04h      BitUnPack of one byte from 8 bits to 8: no whole word, nothing written
+@   08h-0Ch  LZ77UnCompWram of 4 bytes, "A" and a copy of 6: the copy ends whole, 7 bytes
+@   10h      LZ77UnCompVram of 3 bytes, "ABC": C has no pair, "AB" alone
+@   18h-1Ch  RLUnCompWram of 2 bytes, a run of 5 "Z": 5 bytes
+@   20h      RLUnCompVram of 3 bytes, a run of 3 "Z": 2 bytes
+@   28h      Diff8bitUnFilterVram of 1, 1, 1: 1, 2
+@   30h      MidiKey2Freq of a 1000000h rate at key 60 and 128 / 256: between key 60's 4000h and key 61's 43CEh (2^14
+@            times 2^(1/12)), halfway 41E7h (on the curve it is 41E0h)
         .syntax unified
         .arm
         .text
@@ -93,9 +103,72 @@ main:
         ldr     r0, =0x02000000
         ldr     r0, [r0]
         str     r0, [r11, #0x5C]
+        add     r11, r11, #0x90
+        ldr     r0, =0xA5A5A5A5
+        mov     r1, #0x30
+2:      subs    r1, r1, #4
+        str     r0, [r11, r1]
+        bne     2b
+        adr     r0, edge_ones
+        mov     r1, r11
+        adr     r2, edge_carry
+        swi     0x100000                @ BitUnPack
+        adr     r0, edge_ones
+        add     r1, r11, #0x04
+        adr     r2, edge_part
+        swi     0x100000
+        adr     r0, edge_lz
+        add     r1, r11, #0x08
+        swi     0x110000                @ LZ77UnCompWram
+        adr     r0, edge_lz3
+        add     r1, r11, #0x10
+        swi     0x120000                @ LZ77UnCompVram
+        adr     r0, edge_rl
+        add     r1, r11, #0x18
+        swi     0x140000                @ RLUnCompWram
+        adr     r0, edge_rl3
+        add     r1, r11, #0x20
+        swi     0x150000                @ RLUnCompVram
+        adr     r0, edge_diff
+        add     r1, r11, #0x28
+        swi     0x170000                @ Diff8bitUnFilterVram
+        adr     r0, edge_wave
+        mov     r1, #60
+        mov     r2, #128
+        swi     0x1F0000                @ MidiKey2Freq
+        str     r0, [r11, #0x30]
+        sub     r11, r11, #0x90
         ldr     r0, =0x600D600D
         str     r0, [r11, #0x7C]
 1:      b       1b
+        .balign 4
+edge_ones:
+        .word   0xFFFFFFFF
+edge_carry:                             @ 4 bytes, widths 4 and 4, the offset 1
+        .hword  4
+        .byte   4, 4
+        .word   1
+edge_part:                              @ 1 byte, widths 8 and 8
+        .hword  1
+        .byte   8, 8
+        .word   0
+edge_lz:                                @ 4 bytes: A, then 6 from 1 back
+        .word   0x00000410
+        .byte   0x40, 0x41, 0x30, 0x00
+edge_lz3:                               @ 3 bytes: A B C
+        .word   0x00000310
+        .byte   0x00, 0x41, 0x42, 0x43
+edge_rl:                                @ 2 bytes: a run of 5 Z
+        .word   0x00000230
+        .byte   0x82, 0x5A, 0, 0
+edge_rl3:                               @ 3 bytes: a run of 3 Z
+        .word   0x00000330
+        .byte   0x80, 0x5A, 0, 0
+edge_diff:
+        .word   0x00000381
+        .byte   1, 1, 1, 0
+edge_wave:
+        .word   0, 0x1000000
 unpack_src:
         .word   0x08000000 + (unpack_data - start)
 unpack_info:
