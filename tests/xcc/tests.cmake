@@ -437,6 +437,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_frame
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/frame.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame -P ${cc_t}/frame.cmake)
+        if(XSPE_LLVM_OBJDUMP AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+            add_test(NAME xcc_coldblocks
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> -DOBJDUMP=${XSPE_LLVM_OBJDUMP}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/coldblocks.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_coldblocks -P ${cc_t}/coldblocks.cmake)
+        endif()
         add_test(NAME xcc_frame_values
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/frame_values.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame_values -P ${cc_t}/frame_values.cmake)

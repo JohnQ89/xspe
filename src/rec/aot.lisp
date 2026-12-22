@@ -877,6 +877,14 @@
   "0, or a draw of other places for the functions (--place=N): the same code elsewhere in the text, to measure how
    much of a program's time is the caches' luck with where its functions lie")
 
+(defun aot-goes-on-p (i)
+  "control can go on from code word I to the next: I is no jump, no halt and no jump through a register. What stands
+   after one of those, and nothing else leads to, never runs and is not written"
+  (declare (type u64 i))
+  (let* ((w (aot-raw-word i)) (k (if (= w 0) 0 (aot-lv-insn w))) (flow (if (= k 0) 0 (aot-lv-flow k))))
+    (declare (type u64 w) (type u32 k flow))
+    (not (or (= flow 1) (= flow 4) (= (ldb (byte 8 56) w) #x35)))))
+
 (defun rec-aot-commit (key n entry mask)
   (declare (type u64 key mask) (type u32 n entry) (ignore mask))
   (when (> *rec-aot-nrel* 256)
@@ -969,7 +977,8 @@
           (aot-fn-head-set key *rec-aot-save-k*)))
       (elfout:dwarf-record-block (wrap 32 (floor (- key *aot-base*) 8)) n at *rec-pos* *rec-aot-ipos*)
       ;; the word after it starts a block too: a conditional branch's fallthrough, a block cut at its length
-      (aot-mark (+ key (* 8 n)))
+      (when (aot-goes-on-p (+ (floor (- key *aot-base*) 8) (- n 1)))
+        (aot-mark (+ key (* 8 n))))
       (setq *aot-blocks* (+ *aot-blocks* 1))
       1)))
 
@@ -1192,6 +1201,72 @@
         (rec-aot-emit-jump 0 6)))
   nil)
 
+;;; A function's blocks are written in the order of its words, but for the cold ones, which come after the others: those
+;;; from which every way leads to the program's end, or to a call that never returns (xcc writes a halt after it). So
+;;; the code that runs lies closer together. Bit 5 of a word's place at +aot-fn+ says that it is cold, bit 6 that its
+;;; block is written; both are a function's own while it is written.
+
+(declaim (type u8 *aot-cold-now*))
+(defparameter *aot-cold-now* 0 "1 while the cold blocks of the function are written")
+
+(defun aot-cold-words (lo hi)
+  "bit 5 at +aot-fn+ of each code word from LO to HI, a function's, by its flow, until none changes; bit 6 cleared"
+  (declare (type u64 lo hi))
+  (loop for i from lo below hi
+        do (aot-put-word (+ +aot-fn+ (* 8 i)) (logandc2 (aot-word (+ +aot-fn+ (* 8 i))) 96)))
+  (let ((changed 1))
+    (declare (type u8 changed))
+    (loop while (= changed 1)
+          do (setq changed 0)
+             (dotimes (q (- hi lo))
+               (let* ((i (- hi 1 q)) (at (+ +aot-fn+ (* 8 i))) (own (aot-word at))
+                      (w (aot-raw-word i)) (k (if (= w 0) 0 (aot-lv-insn w))) (flow (if (= k 0) 0 (aot-lv-flow k)))
+                      (next (if (and (< (+ i 1) hi) (/= (logand (aot-word (+ at 8)) 32) 0)) 1 0)) (to 0))
+                 (declare (type u64 i at own w) (type u32 k flow) (type u8 next to))
+                 (when (= (logand own 32) 0)
+                   (when (or (= flow 1) (= flow 2))
+                     (let ((x (aot-lv-target k (+ *aot-base* (* 8 i)) w)))
+                       (declare (type u64 x))
+                       (when (and (aot-frame-p x) (/= (logand (aot-word (+ +aot-fn+ (- x *aot-base*))) 32) 0))
+                         (setq to 1))))
+                   (when (= 1 (cond ((= flow 0) next)
+                                    ((= flow 1) to)
+                                    ((= flow 2) (logand to next))
+                                    ((= flow 4) 1)
+                                    ;; a return, a switch: elsewhere; a call, a host call, a division: the next word
+                                    ((or (= (aot-lv-exit k w) 2) (= (ldb (byte 8 56) w) #x35)) 0)
+                                    (t next)))
+                     (aot-put-word at (logior own 32))
+                     (setq changed 1)))))))
+  nil)
+
+(defun aot-due-p (i)
+  "a block starts at code word I of the frame's function and is to be written now"
+  (declare (type u64 i))
+  (let ((own (aot-word (+ +aot-fn+ (* 8 i)))))
+    (declare (type u64 own))
+    (and (/= (logand (mem-read 8 (+ +aot-mark+ i)) 1) 0) (= (logand own 64) 0)
+         (or (= *aot-cold-now* 1) (= (logand own 32) 0)))))
+
+(defun aot-next-p (to fall)
+  "the block at TO is the next one written after this one, which ends in a branch to it or on to FALL: the branch is
+   turned round, so that the likelier way needs no jump"
+  (declare (type u64 to fall))
+  (let ((i (+ (floor (- *aot-blk-pc* *aot-base*) 8) 1)) (j (floor (- to *aot-base*) 8)))
+    (declare (type u64 i j))
+    (when (or (not (aot-frame-p to)) (not (aot-frame-p fall)) (<= to *aot-blk-pc*) (not (aot-due-p j)))
+      (return-from aot-next-p nil))
+    ;; FALL's block may not be marked yet
+    (when (< fall to)
+      (let ((own (aot-word (+ +aot-fn+ (- fall *aot-base*)))))
+        (declare (type u64 own))
+        (when (and (= (logand own 64) 0) (or (= *aot-cold-now* 1) (= (logand own 32) 0)))
+          (return-from aot-next-p nil))))
+    (loop while (< i j)
+          do (when (aot-due-p i) (return-from aot-next-p nil))
+             (setq i (+ i 1)))
+    t))
+
 (defun aot-go (pc n)
   "on to the block at PC from the end of a block cbcaot writes itself, N instructions run: a block of the
    code by aot-link; out of the code, back to the runtime via the shared cold epilogue"
@@ -1220,6 +1295,12 @@
           (rec-aot-fp-flush-live target fall)
           (let ((x (rec-gpr-in rcond)))
             (declare (type u8 x))
+            (when (aot-next-p target fall)
+              (rec-aot-emit-branch-z x (- 1 nz) fall 5)
+              (rec-temp-free x +no-reg+)
+              (aot-go target n)
+              (setq *rec-aot-ended* 1)
+              (return-from rec-aot-branch nil))
             (if (aot-frame-p target)
                 (rec-aot-emit-branch-z x nz target 5)
                 (let ((over (rec-aot-emit-branch-z-skip x (- 1 nz))))
@@ -1472,6 +1553,28 @@
           *aot-limit-off* (+ at *rec-aot-stub-limit*)
           *aot-indmiss-off* (+ at *rec-aot-stub-indmiss*)
           *aot-epilogue-off* (+ at *rec-aot-stub-epilogue*)))
+  nil)
+
+(defun aot-write-block (i m)
+  "the block at code word I, its mark M, into .text"
+  (declare (type u64 i) (type u8 m))
+  (let ((bpc (+ *aot-base* (* 8 i))))
+    (declare (type u64 bpc))
+    (setq *rec-aot-internal* (if (and (= *rec-aot-frame* 1) (= (logand m 16) 0)) 1 0)
+          *aot-blk-pc* bpc)
+    (unless (rec-aot-try-idiom bpc)
+      (rec-translate bpc)))
+  nil)
+
+(defun aot-write-blocks (lo hi)
+  "the function's blocks from code word LO to HI that are due now (AOT-DUE-P); one written marks the start of the next"
+  (declare (type u64 lo hi))
+  (loop for i from lo below hi
+        do (when (aot-due-p i)
+             (let ((at (+ +aot-fn+ (* 8 i))))
+               (declare (type u64 at))
+               (aot-put-word at (logior (aot-word at) 64)))
+             (aot-write-block i (mem-read 8 (+ +aot-mark+ i)))))
   nil)
 
 (defun aot-link-all ()
@@ -3100,18 +3203,21 @@
     (setq *rec-aot-frame* 1)
     (aot-emit-cold-stubs)
     (setq *rec-aot-frame* 0))
-  (dotimes (i *aot-ncode*)
-    (let ((m (mem-read 8 (+ +aot-mark+ i))))
-      (declare (type u8 m))
-      (when (/= (logand m 4) 0)
-        (aot-frame-begin i))
-      (when (/= (logand m 1) 0)
-        (let ((bpc (+ *aot-base* (* 8 i))))
-          (declare (type u64 bpc))
-          (setq *rec-aot-internal* (if (and (= *rec-aot-frame* 1) (= (logand m 16) 0)) 1 0)
-                *aot-blk-pc* bpc)
-          (unless (rec-aot-try-idiom bpc)
-            (rec-translate bpc))))))
+  (let ((past 0))                       ; the end of the last function written
+    (declare (type u64 past))
+    (dotimes (i *aot-ncode*)
+      (let ((m (mem-read 8 (+ +aot-mark+ i))))
+        (declare (type u8 m))
+        (cond ((/= (logand m 4) 0)
+               (aot-frame-begin i)
+               (setq past (aot-fn-end i))
+               (aot-cold-words i past)
+               (setq *aot-cold-now* 0)
+               (aot-write-blocks i past)
+               (setq *aot-cold-now* 1)
+               (aot-write-blocks i past))
+              ((and (>= i past) (/= (logand m 1) 0))
+               (aot-write-block i m))))))
   (unless (rec-aot-native-call-p)
     (aot-emit-cold-stubs))
   (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)

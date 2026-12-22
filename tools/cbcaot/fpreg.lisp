@@ -2194,34 +2194,19 @@
               ;; When TGT is the immediately next block in .text (e.g. peeled loop header -> loop body),
               ;; invert the branch (j!cc fall; aot-go tgt) so rec-aot-commit elides the trailing jmp!
               (t
-               (let ((flip-to-fall 0))
-                 (declare (type u8 flip-to-fall))
-                 (when (and (< pred 10) in-frame (aot-frame-p fall)
-                            (> tgt *aot-blk-pc*) (< tgt fall))
-                   (let ((i0 (+ (floor (- *aot-blk-pc* *aot-base*) 8) 1))
-                         (i1 (floor (- tgt *aot-base*) 8))
-                         (clean 1))
-                     (declare (type u64 i0 i1) (type u8 clean))
-                     (when (/= (logand (mem-read 8 (+ +aot-mark+ i1)) 1) 0)
-                       (loop while (< i0 i1)
-                             do (when (/= (logand (mem-read 8 (+ +aot-mark+ i0)) 1) 0)
-                                  (setq clean 0)
-                                  (return))
-                                (setq i0 (+ i0 1)))
-                       (when (= clean 1) (setq flip-to-fall 1)))))
-                 (if (= flip-to-fall 1)
-                     (progn
-                       (rec-x86 (fp-x86-jcc-form (logxor pred 1)) 0 0 0 0)
-                       (rec-aot-note fall 5)
-                       (aot-go tgt n)
-                       (return-from fp-emit-branch-cond nil))
-                     (if in-frame
-                         (progn (rec-x86 (fp-x86-jcc-form pred) 0 0 0 0) (rec-aot-note tgt 5))
-                         (progn (rec-x86 (fp-x86-jcc-form (logxor pred 1)) 0 0 0 0)
-                                (let ((skip *rec-pos*))
-                                  (declare (type u32 skip))
-                                  (aot-go tgt n)
-                                  (rec-patch-rel32 skip))))))))
+               (cond
+                 ((and (< pred 10) (aot-next-p tgt fall))
+                  (rec-x86 (fp-x86-jcc-form (logxor pred 1)) 0 0 0 0)
+                  (rec-aot-note fall 5)
+                  (aot-go tgt n)
+                  (return-from fp-emit-branch-cond nil))
+                 (in-frame
+                  (rec-x86 (fp-x86-jcc-form pred) 0 0 0 0) (rec-aot-note tgt 5))
+                 (t (rec-x86 (fp-x86-jcc-form (logxor pred 1)) 0 0 0 0)
+                    (let ((skip *rec-pos*))
+                      (declare (type u32 skip))
+                      (aot-go tgt n)
+                      (rec-patch-rel32 skip))))))
             (aot-go fall n)))
     :a64 ((let ((cc (case pred
                       (0 0) (1 1) (2 11) (3 10) (4 13) (5 12)
