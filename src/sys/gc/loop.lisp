@@ -127,6 +127,15 @@
   (and (or (= *insn-limit* 0) (<= (+ *insns* n) *insn-limit*))
        (< (+ *now* (* (- n 1) *cpi*)) *next-event*)))
 
+(defun cpu-block-budget ()
+  "how many instructions may run before an event comes due or the instruction limit is reached (CPU-BLOCK-FITS)"
+  (let ((ev (if (>= *now* *next-event*) 0 (+ 1 (floor (- *next-event* *now* 1) *cpi*)))))
+    (declare (type u64 ev))
+    (let ((n (if (= *insn-limit* 0) ev
+                 (min ev (if (> *insn-limit* *insns*) (- *insn-limit* *insns*) 0)))))
+      (declare (type u64 n))
+      (if (> n #xFFFFFFFF) #xFFFFFFFF (wrap 32 n)))))
+
 (defun cpu-block-clock (n)
   "N instructions of a block ran: their count and cycles"
   (declare (type u32 n))

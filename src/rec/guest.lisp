@@ -598,7 +598,7 @@
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -843,7 +843,8 @@
                     ,@(when (and chain probe (not local))
                         `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
                             (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
-                                                ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2)) 0))))
+                                                ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2))
+                                                ,(if prelink-attach 1 0)))))
                     ,@(when dv-exit
                         '((when (and (/= slot +rec-no-room+) (= *rec-blk-devirt* 1))
                             (setq *rec-devirt-exits* (+ *rec-devirt-exits* 1)))))
@@ -939,7 +940,7 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p)
+                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
@@ -1042,7 +1043,7 @@
                                  (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
-                                 emit-mem no-probe-in-p)
+                                 emit-mem no-probe-in-p prelink-attach)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
