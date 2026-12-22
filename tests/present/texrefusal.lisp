@@ -30,7 +30,7 @@
 ;; the shared render-target accounting says one format once and counts every refusal
 (let ((p (make-present)))
   (present-reset-common p)
-  (show "note-new" (present-note-no-format p 64 64 #x12008 "host"))
-  (show "note-same" (present-note-no-format p 64 64 #x12008 "host"))
+  (show "note-new" (present-note-no-format p 64 64 #x1F2A0 "host"))
+  (show "note-same" (present-note-no-format p 64 64 #x1F2A0 "host"))
   (show "note-count" (texrefusal-count (pr-refusal p)))
   (show "note-said" (texrefusal-said (pr-refusal p))))

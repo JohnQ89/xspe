@@ -85,6 +85,10 @@ xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PR
 xspe_eval_test(present_replay_api ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_api.lisp)
 # backend-neutral present-replay-async-* facade checks (enable, sync bypass, dedup, pump, poll, stats, reset)
 xspe_eval_test(present_replay_async ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_async.lisp)
+# the shared refusal accounting on a synthetic guest format: a format is said once, eight fit, a reset clears
+# (texrefusal.lisp). The synthetic format does not depend on the machine's format tables.
+xspe_eval_test(present_texrefusal ${XSPE_CORE} ${present_t}/texrefmt.lisp
+    ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texrefusal.lisp)
 # the RSX frame tests load the PS3 machine's Vulkan glue (src/sys/ps3/present.lisp): in a PS3 build only; src/lib
 # before them, whose SAY-ON says the glue's status line
 if(XSPE_MACHINE STREQUAL "ps3")
@@ -124,8 +128,6 @@ if(present_rsx)
     xspe_eval_test(present_cleartrace ${present_lisp_pinned} ${present_t}/clearmask.lisp ${present_t}/clearmasktrace.lisp)
     # a texture whose format has no Vulkan format: drawn without it, counted, said once (notexformat.lisp)
     xspe_eval_test(present_notexformat ${present_lisp_pinned} ${present_t}/notexformat.lisp)
-    # the shared refusal accounting: a format is said once, eight fit, a reset clears (texrefusal.lisp)
-    xspe_eval_test(present_texrefusal ${present_lisp_pinned} ${present_t}/texrefusal.lisp)
     # a depth format of the spec's "one of", the device's picked at open (depthpick.lisp)
     xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
     # the pipeline cache: retired pipelines destroyed when the next frame begins

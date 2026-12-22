@@ -1957,7 +1957,10 @@ add_test(NAME isel_airval
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airval
         -DLIVE=${isel_airval_live} -DRUN_SPECS=ON "-DRUN_OK=air val ok"
         -P ${PROJECT_SOURCE_DIR}/tests/isa/air/val.cmake)
-set_tests_properties(isel_airval PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
+set_tests_properties(isel_airval PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+if(isel_airval_live)
+    set_tests_properties(isel_airval PROPERTIES RUN_SERIAL TRUE)
+endif()
 add_test(NAME isel_airgpu
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_airgpu.rsp ${XSPE_CC_ARG}
@@ -1966,4 +1969,7 @@ add_test(NAME isel_airgpu
         -DLIVE=${isel_airval_live}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airgpu
         -P ${CMAKE_CURRENT_LIST_DIR}/airgpu.cmake)
-set_tests_properties(isel_airgpu PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
+set_tests_properties(isel_airgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+if(isel_airval_live)
+    set_tests_properties(isel_airgpu PROPERTIES RUN_SERIAL TRUE)
+endif()

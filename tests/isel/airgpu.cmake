@@ -8,6 +8,9 @@
 # xspe_files_from_out writes the printed files, so ctil's run cache keeps the
 # run (docs/tests.md). LIVE OFF checks the modules and cases offline.
 cmake_minimum_required(VERSION 3.28)
+if(NOT OUT)
+    message(FATAL_ERROR "airgpu.cmake: OUT is not set")
+endif()
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()

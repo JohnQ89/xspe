@@ -286,9 +286,10 @@ cmake -B build "-DXSPE_BE_CC=clang;--target=powerpc64-linux-musl;--sysroot=<root
   files as `#xspe-file` lines on every platform. Offline `val.cmake` checks the MTLB header,
   wrapper and metadata with `metal-readobj` or `metal-objdump` when one is found, and with
   `llvm-dis` when it and Python for inner bitcode extraction are found. On Apple with
-  `XSPE_WITH_METAL=ON`, `air_val` and `isel_airval` also load libraries and build pipeline states
-  under `MTL_DEBUG_LAYER=1`, and `isel_airgpu` runs the compute cases on the Metal device.
-  Elsewhere the offline checks still run.
+  `XSPE_WITH_METAL=ON`, `air_val` loads libraries and builds pipeline states, `isel_airval`
+  loads libraries and checks their entry-point types, and `isel_airgpu` runs the compute
+  cases, all on the Metal device under `MTL_DEBUG_LAYER=1`. Elsewhere the offline checks
+  still run.
 * **Input** (`hid_win32_rawinput`, `hid_win32_xinput`, `hid_win32_xinput_dll` on Windows): tests Win32 rawinput
   alone, direct-linked `rawinput_xinput`, and dynamically loaded `rawinput_xinput_dll` XInput polling,
   button/stick/trigger mapping, slot 0 keyboard-as-pad merging, and per-slot `dwPacketNumber` timestamp
