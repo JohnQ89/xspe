@@ -78,6 +78,8 @@
   (apply-options)
   (rec-reset-if-any)
   (setq sys.ps2::*video-told* 0)
+  ;; the key the last picture was made for came with the state: a still screen would be shown nothing
+  (setq sys.ps2::*pic-key* #xFFFFFFFFFFFFFFFF)
   (sys.ps2::gs-loaded)
   nil)
 

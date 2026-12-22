@@ -98,6 +98,20 @@ xspe_eval_test(ps2_ilink ${ps2_files} ${ps2_t}/ilink.lisp)
 xspe_eval_test(ps2_iopk2 ${ps2_files} ${ps2_t}/irx.lisp ${ps2_t}/iopk2.lisp)
 # PS2 disc loader over DVD CHD v5 (zlib) and CD CHD v5 (cdzl Mode 2 Form 1)
 xspe_eval_test(ps2_chd ${ps2_files} ${ps2_t}/chd.lisp)
+# a save state with a picture the GS's memory on the device holds alone (tests/run/gpustate.cmake)
+if(TARGET ${XSPE_PREFIX} AND XSPE_GPU_HAS_VK)
+    find_program(XSPE_LLVM_MC llvm-mc)
+    find_program(XSPE_LLVM_OBJCOPY llvm-objcopy)
+    if(NOT XSPE_LLVM_MC OR NOT XSPE_LLVM_OBJCOPY)
+        message(STATUS "ps2_gpu_state: not registered, it needs llvm-mc and llvm-objcopy")
+    else()
+        add_test(NAME ps2_gpu_state COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+            -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DASM=${ps2_t}/gpustate.s
+            -DTRIPLE=mipsel-unknown-unknown -DMCPU=mips3 "-DDREW=gs on the GPU: [1-9]"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps2_gpustate -P ${PROJECT_SOURCE_DIR}/tests/run/gpustate.cmake)
+        set_tests_properties(ps2_gpu_state PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 600)
+    endif()
+endif()
 
 # Vib-Ripple (or another PS2 disc) in the binary, headless and deterministic:
 # kitdisc.cmake checks the boot and the pictures' hashes (tests/sys/ps2/disc.txt)

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A save state of a picture that is on the GPU alone (docs/run.md "Save states"): ASM, our own program, draws once
+# through the machine's graphics processor and loops; a run with the GPU presenter shows it and saves a state
+# (--control), a run from the state (--load-state) shows the same picture. What the save leaves on the device
+# is lost at the load. DREW is a line of the first run's summary that says the device held it. Prints "SKIP: ..."
+# without a Vulkan device.
+# cmake -DKIT=<kit> -DMC=<llvm-mc> -DOBJCOPY=<llvm-objcopy> -DASM=<file.s> -DTRIPLE=<triple> [-DMCPU=<cpu>]
+#       -DDREW=<regex> -DOUT=dir -P gpustate.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT}/data)
+set(ENV{XDG_DATA_HOME} ${OUT}/data)
+function(run)
+    execute_process(COMMAND ${ARGN} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${ARGN}: ${rc}\n${out}${err}")
+    endif()
+endfunction()
+if(MCPU)
+    set(mcpu -mcpu=${MCPU})
+endif()
+run(${MC} --triple=${TRIPLE} ${mcpu} -filetype=obj -o ${OUT}/image.o ${ASM})
+run(${OBJCOPY} -O binary --only-section=.text ${OUT}/image.o ${OUT}/image)
+# session(NAME COMMANDS ARGS...): KIT ARGS... image in the control mode, its output in NAME
+function(session name commands)
+    file(WRITE ${OUT}/${name}.txt "${commands}")
+    execute_process(COMMAND ${KIT} --headless --deterministic --input-dev none --control ${ARGN} image
+        WORKING_DIRECTORY ${OUT} INPUT_FILE ${OUT}/${name}.txt OUTPUT_VARIABLE out ERROR_VARIABLE err
+        RESULT_VARIABLE rc TIMEOUT 300)
+    if(NOT rc EQUAL 0 OR NOT EXISTS ${OUT}/kit-shot.ppm)
+        message(FATAL_ERROR "${KIT} ${ARGN} (${name}): ${rc}\n${out}${err}")
+    endif()
+    file(RENAME ${OUT}/kit-shot.ppm ${OUT}/${name}.ppm)
+    set(${name} "${out}${err}" PARENT_SCOPE)
+endfunction()
+session(before "run 4\nshot\nsave a.state\nquit\n")
+if(NOT before MATCHES "present: Vulkan device")
+    message("SKIP: no Vulkan device:\n${before}")
+    return()
+endif()
+if(NOT before MATCHES "${DREW}")
+    message(FATAL_ERROR "the device did not hold the picture (no line \"${DREW}\"):\n${before}")
+endif()
+session(after "run 1\nshot\nquit\n" --load-state a.state)
+execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/before.ppm ${OUT}/after.ppm RESULT_VARIABLE differ)
+if(differ)
+    message(FATAL_ERROR "the picture after the load is not the one before the save: ${OUT}/before.ppm, after.ppm\n"
+        "${before}\n${after}")
+endif()
+message(STATUS "the same picture before the save and after the load")

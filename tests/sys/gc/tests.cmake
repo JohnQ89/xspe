@@ -54,6 +54,14 @@ if(XSPE_MACHINE STREQUAL "gc" AND TARGET ${XSPE_PREFIX})
         add_test(NAME gc_dol COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY}
             -DSRC=${CMAKE_CURRENT_LIST_DIR} -DOUT=${gc_out} -P ${CMAKE_CURRENT_LIST_DIR}/mkdol.cmake)
         set_tests_properties(gc_dol PROPERTIES FIXTURES_SETUP gc_dol)
+        # a save state with a display copy that GX keeps on the GPU alone (tests/run/gpustate.cmake)
+        if(XSPE_GPU_HAS_VK)
+            add_test(NAME gc_gpu_state COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DASM=${CMAKE_CURRENT_LIST_DIR}/gpustate.s
+                -DTRIPLE=powerpc-unknown-unknown "-DDREW=copies kept on the GPU [1-9]" -DOUT=${gc_out}/gpustate
+                -P ${PROJECT_SOURCE_DIR}/tests/run/gpustate.cmake)
+            set_tests_properties(gc_gpu_state PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 600)
+        endif()
         add_test(NAME gc_rec COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 5
             --peek 0x00200000 ${gc_out}/rec.dol)
         set_tests_properties(gc_rec PROPERTIES FIXTURES_REQUIRED gc_dol
