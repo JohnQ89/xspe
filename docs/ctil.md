@@ -252,6 +252,10 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
     seeds.
   * The host's CPU reaches ctil as a file (`gen/hostcpu.lisp`), and ctil
     compiled for it is another binary: both in the key.
+* A file that the build generates holds no path of its tree, for its bytes are
+  in both digests: a driver of `(load "/a/tree/...")` forms makes its run and
+  each plan search in it that tree's alone. The files of a run are its
+  arguments, in order (`cmake/isplans.cmake`; `ctil_bulkcache`).
 * The folder of the search cache is in the list of a run that searches
   (the setting `search-cache`, which the Lisp reads): trees that
   share the run cache share the search cache too, or the runs that search
