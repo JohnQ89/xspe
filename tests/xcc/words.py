@@ -105,9 +105,6 @@ class Skip(Exception):
 
 def leave_out(name, w, a, b):
     """faults of the compiler that this test does not ask for yet"""
-    mask = (1 << w) - 1
-    if name != "fsqrt" and is_nan(a & mask, w) and is_nan(b & mask, w):
-        raise Skip  # a load folded into the word swaps its sources, and with them which NaN is the result
     if w == 32 and (name == "fsqrt" or (a | b) >> 32):
         raise Skip  # a single's upper half is that of its first source, or what the register had before
 

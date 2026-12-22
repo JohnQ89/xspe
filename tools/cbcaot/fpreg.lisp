@@ -1057,8 +1057,8 @@
            (rd1 (ldb (byte 8 32) w1)) (ra1 (ldb (byte 8 16) w1)) (rb1 (ldb (byte 8 0) w1)))
       (declare (type u64 w1) (type u8 op1 wc1 rd1 ra1 rb1))
       (and (>= op1 #x40) (<= op1 #x43) (= wc1 wc)
-           (or (and (= rb1 rd) (/= ra1 rd))
-               (and (or (= op1 #x40) (= op1 #x42)) (= ra1 rd) (/= rb1 rd)))
+           ;; the second source alone: of two NaNs the first is the result (float.lisp), and memory is x86's second
+           (= rb1 rd) (/= ra1 rd)
            (or (= rd1 rd) (not (aot-live-at-p (+ pc1 8) rd)))))))
 
 (defun fp-can-fuse-ld-int-alu-at-p (ld-pc ld-idx ld-w)
