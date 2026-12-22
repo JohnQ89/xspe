@@ -471,49 +471,51 @@
   ;; Enabled: measures a single held interval accurately (busy-wait ~200 us under lock)
   (sched-lock-prof-reset)
   (sched-lock-prof-set 1)
-  (let ((mhz (max 1000 (wait-price (guest-timeout) :mhz))))
-    (declare (type (unsigned-byte 32) mhz))
-    (sched-lock-enter +sched-lc-ext+)
-    (host-wait-run 200000 wait-way-spin-pause mhz)
-    (sched-lock-leave)
-    (sc-check (= (aref *sched-lock-calls* +sched-lc-ext+) 1) 803)
-    (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-ext+) 100) 804)
-    (sc-check (= (aref *sched-lock-max-us* +sched-lc-ext+)
-                 (aref *sched-lock-hold-us* +sched-lc-ext+)) 805)
+  (sched-lock-enter +sched-lc-ext+)
+  (let ((t0 (host-sched-usec)))
+    (declare (type (unsigned-byte 64) t0))
+    (loop while (< (- (host-sched-usec) t0) 200) do nil))
+  (sched-lock-leave)
+  (sc-check (= (aref *sched-lock-calls* +sched-lc-ext+) 1) 803)
+  (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-ext+) 150) 804)
+  (sc-check (= (aref *sched-lock-max-us* +sched-lc-ext+)
+               (aref *sched-lock-hold-us* +sched-lc-ext+)) 805)
 
-    ;; Sleep exclusion: sched-lock-wait closes the hold interval before sleeping 5 ms,
-    ;; so the sleep duration is never misattributed as lock hold time.
-    (sched-lock-enter +sched-lc-loop+)
-    (sched-lock-wait thread-max 5000 +sched-lc-loop+)
-    (sched-lock-leave)
-    (sc-check (= (aref *sched-lock-calls* +sched-lc-loop+) 2) 806)
-    (sc-check (< (aref *sched-lock-hold-us* +sched-lc-loop+) 4000) 807)
+  ;; Sleep exclusion: sched-lock-wait closes the hold interval before sleeping 5 ms,
+  ;; so the sleep duration is never misattributed as lock hold time.
+  (sched-lock-enter +sched-lc-loop+)
+  (sched-lock-wait thread-max 5000 +sched-lc-loop+)
+  (sched-lock-leave)
+  (sc-check (= (aref *sched-lock-calls* +sched-lc-loop+) 2) 806)
+  (sc-check (< (aref *sched-lock-hold-us* +sched-lc-loop+) 4000) 807)
 
-    ;; Live two-thread contention: hold lock for ~2 ms while slot 2 starts and blocks
-    ;; in sched-lock-enter (+sched-lc-thread+), verifying both hold_us and wait_us.
-    (sched-lock-prof-reset)
-    (setq *sched-stop* sched-stop-running *sched-world-stop* 0 *sc-nt-stage* 0)
-    (setf (aref *thr-state* 2) thread-zombie)
-    (sched-lock-enter +sched-lc-loop+)
-    (let ((started (host-sched-start 2)))
-      (declare (type (signed-byte 32) started))
-      (sc-check (= started 0) 808)
-      (if (= started 0)
-          (progn
-            (setf (aref *thr-host* 2) 1)
-            (host-wait-run 2000000 wait-way-spin-pause mhz)
-            (sched-lock-leave)
-            ;; Wait for slot 2 to acquire, exit immediately (zombie), and clear *thr-host*
-            (sched-lock-enter +sched-lc-loop+)
-            (loop while (/= (aref *thr-host* 2) 0) do
-              (sched-lock-wait thread-max 100 +sched-lc-loop+))
-            (sched-lock-leave)
-            (sc-check (>= (aref *sched-lock-calls* +sched-lc-loop+) 2) 809)
-            (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-loop+) 1000) 810)
-            (sc-check (>= (aref *sched-lock-max-us* +sched-lc-loop+) 1000) 811)
-            (sc-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 1) 812)
-            (sc-check (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 200) 813))
-          (sched-lock-leave))))
+  ;; Live two-thread contention: hold lock for ~2 ms while slot 2 starts and blocks
+  ;; in sched-lock-enter (+sched-lc-thread+), verifying both hold_us and wait_us.
+  (sched-lock-prof-reset)
+  (setq *sched-stop* sched-stop-running *sched-world-stop* 0 *sc-nt-stage* 0)
+  (setf (aref *thr-state* 2) thread-zombie)
+  (sched-lock-enter +sched-lc-loop+)
+  (let ((started (host-sched-start 2)))
+    (declare (type (signed-byte 32) started))
+    (sc-check (= started 0) 808)
+    (if (= started 0)
+        (progn
+          (setf (aref *thr-host* 2) 1)
+          (let ((t0 (host-sched-usec)))
+            (declare (type (unsigned-byte 64) t0))
+            (loop while (< (- (host-sched-usec) t0) 2000) do nil))
+          (sched-lock-leave)
+          ;; Wait for slot 2 to acquire, exit immediately (zombie), and clear *thr-host*
+          (sched-lock-enter +sched-lc-loop+)
+          (loop while (/= (aref *thr-host* 2) 0) do
+            (sched-lock-wait thread-max 100 +sched-lc-loop+))
+          (sched-lock-leave)
+          (sc-check (>= (aref *sched-lock-calls* +sched-lc-loop+) 2) 809)
+          (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-loop+) 1000) 810)
+          (sc-check (>= (aref *sched-lock-max-us* +sched-lc-loop+) 1000) 811)
+          (sc-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 1) 812)
+          (sc-check (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 200) 813))
+        (sched-lock-leave)))
   (sched-lock-prof-set 0)
   (sched-lock-prof-reset)
 
