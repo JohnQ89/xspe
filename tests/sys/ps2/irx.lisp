@@ -138,7 +138,7 @@
 
 ;;; ---- a disc with IRX files -------------------------------------------------------------------
 
-(defun iso-dirent (v at lba size dirp name)
+(defun put-dirent (v at lba size dirp name)
   "an ISO 9660 directory record at AT of the vector V -> its length"
   (let ((len (* 2 (ceiling (+ 33 (length name)) 2))))
     (setf (aref v at) len (aref v (+ at 25)) (if dirp 2 0) (aref v (+ at 32)) (length name))
@@ -155,17 +155,17 @@
          (v (make-array (* lba 2048) :element-type '(unsigned-byte 8) :initial-element 0)))
     (setf (aref v (* 16 2048)) 1 (aref v (+ (* 16 2048) 6)) 1)
     (dotimes (i 5) (setf (aref v (+ (* 16 2048) 1 i)) (char-code (char "CD001" i))))
-    (iso-dirent v (+ (* 16 2048) 156) 18 2048 t (string (code-char 0)))
+    (put-dirent v (+ (* 16 2048) 156) 18 2048 t (string (code-char 0)))
     (setf (aref v (* 17 2048)) 255)
     (dotimes (i 5) (setf (aref v (+ (* 17 2048) 1 i)) (char-code (char "CD001" i))))
     (let ((p (* 18 2048)))
-      (incf p (iso-dirent v p 18 2048 t (string (code-char 0))))
-      (incf p (iso-dirent v p 18 2048 t (string (code-char 1))))
-      (iso-dirent v p 19 2048 t "IOP"))
+      (incf p (put-dirent v p 18 2048 t (string (code-char 0))))
+      (incf p (put-dirent v p 18 2048 t (string (code-char 1))))
+      (put-dirent v p 19 2048 t "IOP"))
     (let ((p (* 19 2048)))
-      (incf p (iso-dirent v p 19 2048 t (string (code-char 0))))
-      (incf p (iso-dirent v p 18 2048 t (string (code-char 1))))
+      (incf p (put-dirent v p 19 2048 t (string (code-char 0))))
+      (incf p (put-dirent v p 18 2048 t (string (code-char 1))))
       (loop for (name l b) in places
-            do (incf p (iso-dirent v p l (length b) nil (concatenate 'string name ";1")))
+            do (incf p (put-dirent v p l (length b) nil (concatenate 'string name ";1")))
                (dotimes (i (length b)) (setf (aref v (+ (* l 2048) i)) (aref b i)))))
     (ref-host-file-put path v)))
