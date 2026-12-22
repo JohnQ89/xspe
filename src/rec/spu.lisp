@@ -85,19 +85,74 @@
          t))
 
   (defun spu-no-chain-p (insn)
-    "does INSN write a channel (spu-chan-write)? Only channels that can alter the decrementer,
-     unmask or raise an event, or drain the MFC queue (0, 1, 2, 7, 21, 26) disable chaining;
-     pure state-slot writes (MFC_LSA..TagID, WrTagMask, WrTagUpdate, WrSRR0, mailboxes) chain"
-    (let ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu)))
-      (when (some (lambda (p)
-                    (let ((k (car p)))
-                      (and (consp k) (eq (car k) :effect) (symbolp (second k))
-                           (string= (symbol-name (second k)) "SPU-CHAN-WRITE"))))
-                  (isel::guest-writes insn (isel::guest-assumptions insn)))
-        `(case (ldb (byte 7 7) insn)
-           ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-wreventmask+ ,isa.spu::+spu-wreventack+
-             ,isa.spu::+spu-wrdec+ ,isa.spu::+mfc-cmd+ ,isa.spu::+mfc-wrliststallack+) t)
-           (t nil)))))
+    "does INSN disable chaining out of its block? Channels that alter the decrementer,
+     unmask/acknowledge/read events, read the decrementer, or drain the MFC queue; bisled;
+     and indirect branches with E=1, D=0 (bits 18=1, 19=0) that enable interrupts so
+     spu-rec-run checks spu-take-interrupt before running the target"
+    (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
+           (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
+           (has-effect (lambda (name)
+                         (some (lambda (p)
+                                 (let ((k (car p)))
+                                   (and (consp k) (eq (car k) :effect) (symbolp (second k))
+                                        (string= (symbol-name (second k)) name))))
+                               writes)))
+           (writes-ie (some (lambda (p)
+                              (and (consp (car p)) (eq (caar p) :place)
+                                   (equal (second (car p)) '(isa.spu:spu-ie cpu))))
+                            writes)))
+      (cond
+        ((funcall has-effect "SPU-CHAN-WRITE")
+         `(case (ldb (byte 7 7) insn)
+            ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-wreventmask+ ,isa.spu::+spu-wreventack+
+              ,isa.spu::+spu-wrdec+ ,isa.spu::+mfc-cmd+ ,isa.spu::+mfc-wrliststallack+) t)
+            (t nil)))
+        ((funcall has-effect "SPU-CHAN-READ")
+         `(case (ldb (byte 7 7) insn)
+            ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-rddec+) t)
+            (t nil)))
+        ((funcall has-effect "SPU-CHAN-COUNT")
+         `(= (ldb (byte 7 7) insn) ,isa.spu::+spu-rdeventstat+))
+        ((funcall has-effect "SPU-EVENT-PENDING") t)
+        (writes-ie `(and (logbitp 18 insn) (not (logbitp 19 insn))))
+        (t nil))))
+
+  (defun spu-timebase-read-p (insn)
+    "does INSN read the decrementer or event status (which reads spu-timebase)?"
+    (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
+           (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
+           (has-effect (lambda (name)
+                         (some (lambda (p)
+                                 (let ((k (car p)))
+                                   (and (consp k) (eq (car k) :effect) (symbolp (second k))
+                                        (string= (symbol-name (second k)) name))))
+                               writes))))
+      (cond
+        ((funcall has-effect "SPU-CHAN-READ")
+         `(case (ldb (byte 7 7) insn)
+            ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-rddec+) t)
+            (t nil)))
+        ((funcall has-effect "SPU-CHAN-COUNT")
+         `(= (ldb (byte 7 7) insn) ,isa.spu::+spu-rdeventstat+))
+        ((funcall has-effect "SPU-EVENT-PENDING") t)
+        (t nil)))))
+
+(defmacro define-spu-timebase-p ()
+  (let ((clauses nil))
+    (dolist (i (isa-insn-list 'isa.spu::spu))
+      (let ((r (spu-timebase-read-p i)))
+        (when r
+          (push `(and (= (logand insn ,(insn-mask i)) ,(insn-match i))
+                      ,(if (eq r t) t r))
+                clauses))))
+    `(defun spu-rec-timebase-p (insn)
+       "T when SPU instruction word INSN reads the decrementer or event status"
+       (declare (type u32 insn))
+       (or ,@(nreverse clauses)))))
+
+(define-spu-timebase-p)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun spu-hook-p (insn)
     "no SPU instruction calls the HLE's hooks"
@@ -320,41 +375,51 @@
                            (progn (setq *ref-chain-last* c)
                                   (return *ref-chain-total*)))))))))
 
-         (defun spu-rec-link-pending (inst pc slot)
+         (defun spu-rec-link-pending (inst ls pc slot)
            "the run at PC (its block in SLOT) follows the exit the last run returned from: that exit's cell,
             the instance's own, names this block with the instance's epoch now, unless a drop came in between
-            (host-rec-pending-cell, this host thread's; SPU has no HLE hooks)"
-           (declare (type u32 inst pc slot))
+            or this block ends in a timebase/event-polling instruction (so spu-insn-count stays exact before
+            rdch/rchcnt/bisled in standalone SPU)"
+           (declare (type u32 inst pc slot) (type (simple-array (unsigned-byte 8) (262144)) ls))
            (let ((cell (host-rec-pending-cell)))
              (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*))
                (let* ((len (aref *lcode-len* slot))
-                      (end (+ pc (- (* +lcode-insn-bytes+ len) 1)))
-                      (p0 (ash (logand pc +lcode-addr-mask+) (- +lcode-page-shift+)))
-                      (p1 (ash (logand end +lcode-addr-mask+) (- +lcode-page-shift+))))
-                 (declare (type u32 len end p0 p1))
-                 (host-code-link-own cell (aref *lcode-entry* slot) pc len (aref *lcode-epoch* inst)
-                                     (logior p0 (ash p1 8))))))
+                      (last-pc (logand (+ pc (* +lcode-insn-bytes+ (- len 1))) +lcode-addr-mask+)))
+                 (declare (type u32 len last-pc))
+                 (unless (and (> len 0) (spu-rec-timebase-p (spu-rec-fetch ls last-pc)))
+                   (let* ((end (+ pc (- (* +lcode-insn-bytes+ len) 1)))
+                          (p0 (ash (logand pc +lcode-addr-mask+) (- +lcode-page-shift+)))
+                          (p1 (ash (logand end +lcode-addr-mask+) (- +lcode-page-shift+))))
+                     (declare (type u32 end p0 p1))
+                     (host-code-link-own cell (aref *lcode-entry* slot) pc len (aref *lcode-epoch* inst)
+                                         (logior p0 (ash p1 8))))))))
            (host-rec-pending-set +code-full+ 0 0)
            nil)
 
          (defun spu-rec-chain-budget (cpu len avail)
-           "instruction budget for a chain starting with a block of LEN instructions within AVAIL"
+           "instruction budget for a chain starting with a block of LEN instructions within AVAIL:
+            when interrupts are disabled (spu-ie = 0), no interrupt can fire mid-chain (an E-bit
+            indirect branch disables chaining in spu-no-chain-p and polling blocks are never linked
+            across), so the chain gets the full turn budget without reading spu-timebase"
            (declare (type isa.spu:spu cpu) (type u32 len) (type u64 avail))
-           (let ((cap (min avail #xFFFFFFFF))
-                 (mask (isa.spu:spu-event-mask cpu)))
-             (declare (type u32 cap mask))
-             (cond
-               ((/= (logand (isa.spu:spu-event-stat cpu) mask) 0) len)
-               ((and (logtest mask isa.spu:+spu-event-tm+) (= (isa.spu:spu-dec-frozen cpu) 0))
-                (let ((rem (wrap 64 (- (isa.spu:spu-dec cpu)
-                                       (wrap 64 (- (isa.spu:spu-timebase cpu) (isa.spu:spu-dec-tb cpu)))))))
-                  (declare (type u64 rem))
-                  (if (/= (ash rem -32) 0)
-                      len
-                      (let ((until (if (>= rem #xFFFFFFFE) #xFFFFFFFF (+ (wrap 32 rem) 1))))
-                        (declare (type u32 until))
-                        (min cap (max len until))))))
-               (t cap)))))
+           (let ((cap (min avail #xFFFFFFFF)))
+             (declare (type u32 cap))
+             (if (= (isa.spu:spu-ie cpu) 0)
+                 cap
+                 (let ((mask (isa.spu:spu-event-mask cpu)))
+                   (declare (type u32 mask))
+                   (cond
+                     ((/= (logand (isa.spu:spu-event-stat cpu) mask) 0) len)
+                     ((and (logtest mask isa.spu:+spu-event-tm+) (= (isa.spu:spu-dec-frozen cpu) 0))
+                      (let ((rem (wrap 64 (- (isa.spu:spu-dec cpu)
+                                             (wrap 64 (- (isa.spu:spu-timebase cpu) (isa.spu:spu-dec-tb cpu)))))))
+                        (declare (type u64 rem))
+                        (if (/= (ash rem -32) 0)
+                            len
+                            (let ((until (if (>= rem #xFFFFFFFE) #xFFFFFFFF (+ (wrap 32 rem) 1))))
+                              (declare (type u32 until))
+                              (min cap (max len until))))))
+                     (t cap)))))))
       '(defun spu-rec-native-of (slot k)
          "of the first K instructions of the block in SLOT, the native ones"
          (declare (type u32 slot k))
@@ -430,8 +495,8 @@
      ,@(when (host-layer (rec-host-key) :lcode-chain)
          ;; a link is filled by the thread that runs its instance: none carries over from another slice
          '((host-rec-pending-set +code-full+ 0 0)))
-     (let ((ran 0) (ls (isa.spu:spu-ls cpu)))
-       (declare (type u64 ran))
+     (let ((ran 0) (ent 0) (blk-ran 0) (ran-nat 0) (lnk 0) (ls (isa.spu:spu-ls cpu)))
+       (declare (type u64 ran ent blk-ran ran-nat lnk))
        (loop while (and (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+) (< ran limit)) do
          ;; an interrupt is taken between two blocks: every branch and every
          ;; channel instruction ends one (spu-ends-block-p)
@@ -446,18 +511,18 @@
                (progn
                  (when (= *spu-rec-lockstep* 1) (spu-mirror-copy *spu-rec-ref* cpu))
                  ,@(if (host-layer (rec-host-key) :lcode-chain)
-                       '((spu-rec-link-pending inst pc slot)
+                       '((spu-rec-link-pending inst ls pc slot)
                          (host-code-chain-ctx inst *lcode-stamp*)
                          ;; the block and those its exits link to (hosts.lisp), counted as one entry:
-                         ;; spu-rec-chain-budget allows chaining even with interrupts enabled when no event
-                         ;; is pending (capping at decrementer underflow when TM is unmasked)
+                         ;; spu-rec-chain-budget gives full turn budget when spu-ie = 0, and caps at
+                         ;; pending events / decrementer underflow when spu-ie = 1
                          (let ((k (host-code-run-chain-spu (aref *lcode-entry* slot) cpu
                                                            (spu-rec-chain-budget cpu len (- limit ran)))))
                            (declare (type u32 k))
-                           (host-rec-count-add +lcode-count-entered+ 1)
-                           (host-rec-count-add +lcode-count-ran+ k)
-                           (host-rec-count-add +lcode-count-ran-native+ (host-code-chain-native))
-                           (when (> k len) (host-rec-count-add +lcode-count-linked+ 1))
+                           (setq ent (+ ent 1)
+                                 blk-ran (+ blk-ran k)
+                                 ran-nat (+ ran-nat (host-code-chain-native)))
+                           (when (> k len) (setq lnk (+ lnk 1)))
                            ;; in lockstep, do not link past a block that ran a machine call: spu-rec-check checks up to the
                            ;; call and must not re-run an earlier call through a chain
                            (host-rec-pending-set (if (and (= *spu-rec-lockstep* 1) (= *spu-rec-pre-taken* 1))
@@ -469,9 +534,9 @@
                            (setq ran (+ ran k))))
                        '((let ((k (host-code-run-spu (aref *lcode-entry* slot) cpu)))
                            (declare (type u32 k))
-                           (host-rec-count-add +lcode-count-entered+ 1)
-                           (host-rec-count-add +lcode-count-ran+ k)
-                           (host-rec-count-add +lcode-count-ran-native+ (spu-rec-native-of slot k))
+                           (setq ent (+ ent 1)
+                                 blk-ran (+ blk-ran k)
+                                 ran-nat (+ ran-nat (spu-rec-native-of slot k)))
                            (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k)))
                            (host-lcode-leave-set 0)
                            (when (= *spu-rec-lockstep* 1) (spu-rec-check cpu k))
@@ -489,6 +554,11 @@
                                (/= (isa.spu:spu-pc cpu) (logand (+ p0 +lcode-insn-bytes+) +lcode-addr-mask+)))
                        (return))))
                  (host-lcode-leave-set 0)))))
+       (when (/= ent 0)
+         (host-rec-count-add +lcode-count-entered+ ent)
+         (host-rec-count-add +lcode-count-ran+ blk-ran)
+         (host-rec-count-add +lcode-count-ran-native+ ran-nat)
+         (when (/= lnk 0) (host-rec-count-add +lcode-count-linked+ lnk)))
        ;; the pages the stores wrote go back to the table's (place.lisp prices them)
        (setf (aref *lcode-touched* inst) (logior (aref *lcode-touched* inst) (isa.spu:spu-written-pages cpu))
              (isa.spu:spu-written-pages cpu) 0)

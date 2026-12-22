@@ -223,6 +223,27 @@
   top (bisled 5 2) (br top)
   seen (rdch 11 0) (stop #x53))
 
+;; decrementer polling with interrupts off (spu-ie = 0): first waits on
+;; SPU_EVENT_TM via rchcnt/rdch SPU_RdEventStat, then polls SPU_RdDec until
+;; it reaches or passes 0
+(defprogram *dec-poll* 0
+  (il 1 #x20) (il 2 20) (wrch 1 1) (wrch 7 2) (wrch 2 1)
+  poll (rchcnt 4 0) (brz 4 poll)
+  (rdch 11 0) (il 2 12) (wrch 2 11) (wrch 7 2)
+  dloop (rdch 5 8) (cgti 6 5 0) (brnz 6 dloop)
+  (stop #x54))
+
+;; chaining with spu-ie = 0 while an unmasked mailbox event is already pending:
+;; the 10-lap loop chains (linked > 0) and matches the interpreter, then bie
+;; (E=1, D=0) exits to take the pending interrupt immediately at SRR0 = target
+(defprogram *chain-ie0* 0
+  (br handler)
+  (il 1 #x10) (wrch 1 1) (il 3 0)
+  loop (ai 3 3 1) (ceqi 5 3 10) (brz 5 loop)
+  (ila 2 target) (bi 2 :rb 16)
+  target (il 9 #x99) (stop #x55)
+  handler (rdch 11 0) (rdch 12 29) (wrch 2 11) (rdch 14 15) (ai 4 4 1) (iret))
+
 (declaim (type (simple-array isa.spu:spu (2)) *ref* *rec*))
 (defparameter *ref* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
 (defparameter *rec* (let ((v (make-array 2))) (dotimes (i 2 v) (setf (aref v i) (isa.spu:make-spu)))))
@@ -380,6 +401,20 @@
   (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
   (host-write-string ", events ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 11)) 2)
   (host-write-string ", link ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 5)) 5) (host-newline)
+  (host-write-string "decrementer poll with interrupts off:") (fresh 0) (program 0 *dec-poll*) (run-both 0 0 1000)
+  (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+  (host-write-string ", events ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 11)) 2) (host-newline)
+  (host-write-string "chaining with spu-ie 0 and pending event:") (fresh 0) (program 0 *chain-ie0*)
+  (isa.spu::spu-write-in-mbox (aref *ref* 0) #xCAFE)
+  (isa.spu::spu-write-in-mbox (aref *rec* 0) #xCAFE)
+  (let ((linked (lcode-linked)))
+    (run-both 0 4 1000)
+    (host-write-string "  stop ") (host-write-hex (isa.spu:spu-stop-code (aref *rec* 0)) 4)
+    (host-write-string ", r3 ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 3)))
+    (host-write-string ", handler runs ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 4)))
+    (host-write-string ", SRR0 ") (host-write-hex (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *rec* 0)) 14)) 5)
+    (host-write-string ", runs that went on through a link ") (host-write-udec (- (lcode-linked) linked))
+    (host-newline))
   (host-write-string "lockstep: blocks ") (host-write-udec *spu-rec-checked*)
   (host-write-string ", of them up to a call into the machine ") (host-write-udec *spu-rec-calls*)
   (host-write-string ", mismatches ") (host-write-udec *spu-rec-mismatches*)
