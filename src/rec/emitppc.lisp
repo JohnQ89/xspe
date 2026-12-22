@@ -8,6 +8,8 @@
 ;;;;
 ;;;; A block is a function uint32_t block(state *cpu, uint8_t *mem[, chain *c]), PPC64 ELFv1:
 ;;;;
+;;;;   frame (272 bytes, 16-byte aligned; 0..47 linkage area with 40(r1) TOC save, 48..111
+;;;;          parameter save area, 112(r1) chain record, 120..256(r1) r14..r31, 288(r1) caller LR):
 ;;;;   exit:   ld r14..r31, 120..256(r1); ld r0, 288(r1); mtlr r0; addi r1, r1, 272; blr
 ;;;;   entry:  mflr r0; std r0, 16(r1); stdu r1, -272(r1)
 ;;;;           std r14..r31, 120..256(r1) [; std r5, 112(r1) when chained]
@@ -16,6 +18,20 @@
 ;;;;           ... one guest instruction after the other ...
 ;;;;           std alias, off(context)    (each one written)
 ;;;;           pc = npc = the next guest address; r3 = instructions run; b exit
+;;;;
+;;;; PPC64 ELFv1 Official Procedure Descriptor (OPD: 16-byte {u64 entry, u64 toc}) contract:
+;;;;   (a) JIT -> C calls (rec-emit-entry-call, used by fallbacks and runtime helpers):
+;;;;       On PPC64 ELFv1 (PS3 GameOS LV2 and big-endian ppc64), a C function pointer is the
+;;;;       address of its 16-byte OPD (+0: code entry, +8: callee TOC). rec-emit-entry-call
+;;;;       saves caller's r2 into the ELFv1 TOC save slot 40(r1), loads entry into r0 and
+;;;;       callee TOC into r2 from the OPD, calls via mtctr/bctrl, and restores r2 from 40(r1).
+;;;;       (AOT mode emits bl + nop so the ELF linker can insert a TOC stub rewriting nop to ld r2, 40(r1).)
+;;;;   (b) C -> JIT entry vs JIT -> JIT transfers:
+;;;;       JIT-to-JIT jumps (inline link cells, table probe stub calls/hits, post-prologue chain
+;;;;       jumps) branch directly to raw JIT code entry addresses without an OPD. When C code
+;;;;       (tools/ctil/resolute/lv2/ or tools/cbcaot/) invokes a JIT block through a C function
+;;;;       pointer on ELFv1, a 16-byte OPD {block_entry, toc} is required (wired in the platform
+;;;;       resolute / Slice 2 cbcaot_ppc64).
 ;;;;
 ;;;; Context (r23) and membase (r22) live in callee-saved registers (by regmap-derive),
 ;;;; so calls into the interpreter or host functions preserve them without save/restore.
@@ -77,6 +93,7 @@
 
 (defconstant +ppc-frame-size+     272 "PPC64 ELFv1 block stack frame size (16-byte aligned)")
 (defconstant +ppc-frame-neg-ds+   16316 "14-bit signed DS encoding of -272 (-68 & 0x3FFF)")
+(defconstant +ppc-toc-save-slot+  40 "ELFv1 linkage area TOC save doubleword offset (std/ld r2, 40(r1))")
 (defconstant +ppc-lr-restore-ds+  72 "DS offset of caller LR save slot (+272 + 16 = 288 -> 72)")
 (defconstant +ppc-chain-slot+     112 "frame byte offset of saved chain-record pointer")
 (defconstant +ppc-save-base+      120 "frame byte offset of saved r14..r31 (18 * 8 = 144 bytes)")
@@ -124,17 +141,26 @@
   (rec-ppc (ppcw bc :bo bo :bi bi :bd (ldb (byte 14 2) d) :aa 0 :lk 0))
   nil)
 
+(defun rec-ppc-bc-long (bo bi)
+  "emit a +/-32 MiB conditional branch (bc <inverted>, +8; b 0) -> patch pos for rec-patch-rel32"
+  (declare (type u8 bo bi))
+  (rec-ppc-bc (if (= bo +ppc-bo-true+) +ppc-bo-false+ +ppc-bo-true+) bi 8)
+  (rec-ppc-b 0 0)
+  *rec-pos*)
+
 (defun rec-ppc-lwsync ()
   "emit lwsync (sync L=1, acquire/release memory barrier)"
   (rec-ppc (logior (ppcw sync) (ash 1 21)))
   nil)
 
 (defun rec-ppc-emit-icache-sync (addr-reg)
-  "emit PowerPC Book II self-modifying code cache-line sync for ADDR-REG: dcbst 0, r; sync; icbi 0, r; isync"
+  "emit PowerISA Book II Section 1.8 cross-thread cache-line sync for ADDR-REG:
+   dcbst 0, r; sync; icbi 0, r; sync; isync (20 bytes; safe across both Cell PPU SMT threads)"
   (declare (type u8 addr-reg))
   (rec-ppc (ppcw dcbst :ra 0 :rb addr-reg))
   (rec-ppc (ppcw sync))
   (rec-ppc (ppcw icbi :ra 0 :rb addr-reg))
+  (rec-ppc (ppcw sync))
   (rec-ppc (ppcw isync))
   nil)
 
@@ -319,17 +345,40 @@
   (declare (type u32 target))
   (rec-ppc-b (wrap 64 (- target *rec-pos*)) 0))
 
+(defun rec-ppc-branch-overflow (p target opc)
+  "say that a PPC64 branch displacement in REC-PATCH-REL32 is out of range (or not B/BC) and stop
+   the run (an index past *rec-code*'s end: lowered code has no other error)"
+  (declare (type u32 p target) (type u8 opc))
+  (host-write-string "rec: PPC64 branch (opc ")
+  (host-write-udec opc)
+  (host-write-string ") at ")
+  (host-write-hex p 8)
+  (host-write-string " to ")
+  (host-write-hex target 8)
+  (host-write-string " is out of range")
+  (host-newline)
+  (setf (aref *rec-code* (+ 65536 opc)) 0)
+  nil)
+
 (defun rec-patch-rel32 (at)
-  "patch the B (opcode 18) or BC (opcode 16) ending at AT to branch to *rec-pos*"
+  "patch the B (opcode 18, +/-32 MiB) or BC (opcode 16, +/-32 KiB) ending at AT to branch to *rec-pos*"
   (declare (type u32 at))
   (let* ((p (- at 4))
+         (target *rec-pos*)
          (w (logior (ash (aref *rec-code* p) 24)
                     (ash (aref *rec-code* (+ p 1)) 16)
                     (ash (aref *rec-code* (+ p 2)) 8)
                     (aref *rec-code* (+ p 3))))
-         (d (wrap 64 (- *rec-pos* p)))
-         (opc (ldb (byte 6 26) w)))
-    (declare (type u32 p) (type u64 w d) (type u8 opc))
+         (opc (ldb (byte 6 26) w))
+         (far (if (>= target p) (- target p) (- p target)))
+         (room (if (= opc 18) #x2000000 #x8000))
+         (d (wrap 64 (- target p))))
+    (declare (type u32 p target) (type u64 w far room d) (type u8 opc))
+    (when (or (and (/= opc 18) (/= opc 16))
+              (/= (logand far 3) 0)
+              (> far room)
+              (and (= far room) (>= target p)))
+      (rec-ppc-branch-overflow p target opc))
     (setq w (if (= opc 18)
                 (logior (logand w #xFC000003) (ash (ldb (byte 24 2) d) 2))
                 (logior (logand w #xFFFF0003) (ash (ldb (byte 14 2) d) 2))))
@@ -603,7 +652,8 @@
 (define-rec-block-exit 3 ppc-skip)
 
 (defun rec-seed-check (off mask set)
-  "test masked field at [context + OFF]; branch if not equal to seed (SET 1: all ones, SET 0: all zeros) -> patch pos"
+  "test masked field at [context + OFF]; branch (+/-32 MiB via branch-around-B) if not equal to seed
+   (SET 1: all ones, SET 0: all zeros) -> patch pos"
   (declare (type u32 off mask) (type u8 set))
   (rec-flush-dirty)
   (rec-ppc-ctx 4 1 +ppc-ip1+ off)
@@ -612,22 +662,19 @@
   (if (= set 1)
       (rec-ppc (ppcw cmp :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-ip0+))
       (rec-ppc (ppcw cmpi :bf 0 :l 0 :ra +ppc-ip1+ :si 0)))
-  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
-  *rec-pos*)
+  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
 
 (defun rec-trap-check (r)
-  "branch to fallback when low 32 bits of R /= 0 -> patch pos"
+  "branch (+/-32 MiB via branch-around-B) to fallback when low 32 bits of R /= 0 -> patch pos"
   (declare (type u8 r))
   (rec-ppc (ppcw cmpi :bf 0 :l 0 :ra r :si 0))
-  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
-  *rec-pos*)
+  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
 
 (defun rec-cond-skip (r)
-  "branch past instruction body when low 32 bits of R = 0 -> patch pos"
+  "branch (+/-32 MiB via branch-around-B) past instruction body when low 32 bits of R = 0 -> patch pos"
   (declare (type u8 r))
   (rec-ppc (ppcw cmpi :bf 0 :l 0 :ra r :si 0))
-  (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
-  *rec-pos*)
+  (rec-ppc-bc-long +ppc-bo-true+ +ppc-bi-eq+))
 
 (defun rec-slot-mask-update (off clear-mask or-val)
   "update 32-bit state slot at OFF: clear CLEAR-MASK and OR in OR-VAL"
@@ -642,15 +689,20 @@
   nil)
 
 (defun rec-emit-entry-call (addr kind)
-  "call runtime entry ADDR: BL + NOP TOC slot in AOT mode, else imm64 + MTCTR + BCTRL"
+  "call C runtime entry ADDR: BL + NOP TOC slot in AOT mode, else PPC64 ELFv1 OPD indirect call
+   (save r2 at 40(r1), load entry from 0(opd) and callee TOC from 8(opd), MTCTR + BCTRL, restore r2)"
   (declare (type u64 addr) (type u8 kind))
   (if (= *rec-aot* 1)
       (progn (rec-ppc-b 0 1)
              (rec-aot-note addr kind)
              (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
-      (progn (rec-mov-imm +ppc-ip0+ addr)
-             (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
-             (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))))
+      (progn (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+             (rec-mov-imm +ppc-ip1+ addr)
+             (rec-ppc (ppcw ld :rt +ppc-r0+  :ra +ppc-ip1+ :ds 0))
+             (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-ip1+ :ds 2))
+             (rec-ppc (ppcw mtspr :rs +ppc-r0+ :spr +ppc-spr-ctr+))
+             (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+             (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
   nil)
 
 (defun rec-ppc-save-args (nargs a0 a1 a2 a3 a4)
@@ -695,7 +747,10 @@
          (room (if uncond #x2000000 #x8000))
          (d (wrap 64 (- target at))))
     (declare (type u8 opc) (type u64 far room d))
-    (if (or (> far room) (and (= far room) (>= target at)))
+    (if (or (and (/= opc 18) (/= opc 16))
+            (/= (logand far 3) 0)
+            (> far room)
+            (and (= far room) (>= target at)))
         (ash 1 32)
         (if uncond
             (logior (logand w #xFC000003) (ash (ldb (byte 24 2) d) 2))

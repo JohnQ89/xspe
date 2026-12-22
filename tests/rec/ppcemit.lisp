@@ -8,14 +8,17 @@
 ;;;;   3. Fixed 5-word (20-byte) patchable rec-ppc-imm64-fixed across 13 edge cases.
 ;;;;   4. State/memory loads and stores (near, far > 32 KiB, unaligned 8-byte,
 ;;;;      big-endian and byte-reversed LE) plus rec-state-field-out insertion.
-;;;;   5. Forward/backward branch patching (rec-emit-jmp, rec-patch-rel32, conditional skip, loop).
-;;;;   6. PPU Book II icache sync sequence (dcbst/sync/icbi/isync) bit-exact decode and execution.
+;;;;   5. Forward/backward branch patching (rec-emit-jmp, rec-patch-rel32, conditional skip, loop,
+;;;;      >32 KiB far conditional skip across 36 KiB, trap/seed polarity, and 14-bit bc overflow guard).
+;;;;   6. PowerISA Book II Section 1.8 cross-thread icache sync (dcbst/sync/icbi/sync/isync, 20 bytes)
+;;;;      bit-exact decode and execution.
 ;;;;   7. gen-plan on automatic DEFPPU tiles from src/isel/ppc.lisp (add, subf, mulld, xor,
 ;;;;      clrlwi, sldi, srdi, cmpl/cmp :cc).
 ;;;;   8. PPC64 ELFv1 prologue/epilogue, 2-way inline link cache, direct post-prologue
 ;;;;      chain-entry jump (+rec-chain-entry-off+), cell repatch, and r14..r31/sp/lr preservation.
 ;;;;   9. PPC64 table probe stub (with lwsync acquire fence) and rec-emit-link-probe.
 ;;;;  10. PPC64 LL/SC atomics (sync, ldarx/stdcx. 64-bit amoadd, lwarx/stwcx. 8-bit BE CAS).
+;;;;  11. PPC64 ELFv1 16-byte OPD {entry, toc} indirect call (rec-emit-entry-call) + 40(r1) r2 restore.
 
 (in-package :rec)
 
@@ -43,7 +46,7 @@
   (loop for p from from below to
         do (mem-write 8 (+ base (- p from)) (aref *rec-code* p))))
 
-(defun ppcemit-exec (from to &optional init-regs)
+(defun ppcemit-exec (from to &optional init-regs (max-steps 500))
   "execute emitted PPC64 big-endian instructions in *rec-code*[FROM..TO) on isa.ppc's interpreter"
   (let ((cpu (isa.ppc::make-ppu))
         (base #x10000))
@@ -52,7 +55,7 @@
       (setf (aref (isa.ppc::ppu-gpr cpu) (car kv)) (wrap 64 (cdr kv))))
     (setf (isa.ppc::ppu-pc cpu) base)
     (let ((end (+ base (- to from))))
-      (isa.ppc::ppu-run cpu end 500)
+      (isa.ppc::ppu-run cpu end max-steps)
       (when (/= (isa.ppc::ppu-exc cpu) 0)
         (error "ppcemit-exec: exception ~D at pc=~X" (isa.ppc::ppu-exc cpu) (isa.ppc::ppu-pc cpu)))
       (unless (= (isa.ppc::ppu-pc cpu) end)
@@ -164,17 +167,84 @@
     (format t "ppc branch-patch: forward skip + backward loop executed bit-exact (r7=~D r8=~D sum=~D)~%"
             r7 r8 r10)))
 
-;; 6. Verify PPU Book II icache sync sequence (dcbst, sync, icbi, isync) bit-exact decode and execution
+;; 5b. Verify >32 KiB forward conditional skip (rec-cond-skip + rec-patch-rel32) across 36 KiB (9216 NOPs)
+;;     on both taken (r6 = 0) and not-taken (r6 = 1) paths, plus rec-trap-check / rec-seed-check long encoding
+;;     and out-of-range 14-bit bc rejection in rec-patch-rel32
+(setq *rec-pos* 0)
+(rec-mov-imm 7 0)
+(rec-mov-imm 8 0)
+(let ((skip (rec-cond-skip 6)))
+  (unless (= (ldb (byte 6 26) (ppcemit-word (- skip 4))) 18)
+    (error "rec-cond-skip did not end with 26-bit B (word=~8,'0X)" (ppcemit-word (- skip 4))))
+  (rec-mov-imm 7 11)
+  (dotimes (k 9216)
+    (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
+  (rec-patch-rel32 skip)
+  (rec-mov-imm 8 22))
+(let* ((cpu-taken (ppcemit-exec 0 *rec-pos* '((6 . 0)) 20000))
+       (r7-t (aref (isa.ppc::ppu-gpr cpu-taken) 7))
+       (r8-t (aref (isa.ppc::ppu-gpr cpu-taken) 8))
+       (cpu-fall (ppcemit-exec 0 *rec-pos* '((6 . 1)) 20000))
+       (r7-f (aref (isa.ppc::ppu-gpr cpu-fall) 7))
+       (r8-f (aref (isa.ppc::ppu-gpr cpu-fall) 8)))
+  (unless (and (= r7-t 0) (= r8-t 22) (= r7-f 11) (= r8-f 22))
+    (error "ppc far-skip (>32 KiB) mismatch: taken=(~D,~D) fall=(~D,~D)" r7-t r8-t r7-f r8-f)))
+(let ((ctx #x20000))
+  ;; rec-trap-check: branches via 26-bit B when low 32 bits of r6 /= 0
+  (setq *rec-pos* 0)
+  (rec-mov-imm 7 0)
+  (let ((trap (rec-trap-check 6)))
+    (unless (= (ldb (byte 6 26) (ppcemit-word (- trap 4))) 18)
+      (error "rec-trap-check did not end with 26-bit B"))
+    (rec-mov-imm 7 1)
+    (rec-patch-rel32 trap))
+  (unless (and (= (aref (isa.ppc::ppu-gpr (ppcemit-exec 0 *rec-pos* '((6 . 0)))) 7) 1)
+               (= (aref (isa.ppc::ppu-gpr (ppcemit-exec 0 *rec-pos* '((6 . 5)))) 7) 0))
+    (error "rec-trap-check polarity mismatch"))
+  ;; rec-seed-check: branches via 26-bit B when ([ctx + 0] & #xF) /= #xF
+  (setq *rec-pos* 0 *rec-dirty* 0)
+  (rec-mov-imm 7 0)
+  (let ((miss (rec-seed-check 0 #xF 1)))
+    (unless (= (ldb (byte 6 26) (ppcemit-word (- miss 4))) 18)
+      (error "rec-seed-check did not end with 26-bit B"))
+    (rec-mov-imm 7 1)
+    (rec-patch-rel32 miss))
+  (ppcemit-poke ctx 32 #xF)
+  (let ((ok-hit (aref (isa.ppc::ppu-gpr (ppcemit-exec 0 *rec-pos* `((,(rec-reg :context) . ,ctx)))) 7)))
+    (ppcemit-poke ctx 32 #x3)
+    (let ((ok-miss (aref (isa.ppc::ppu-gpr (ppcemit-exec 0 *rec-pos* `((,(rec-reg :context) . ,ctx)))) 7)))
+      (unless (and (= ok-hit 1) (= ok-miss 0))
+        (error "rec-seed-check polarity mismatch: hit=~D miss=~D" ok-hit ok-miss)))))
+;; Out-of-range 14-bit BC (+32768 bytes) must signal overflow rather than silently wrapping
+(let ((overflowed nil))
+  (setq *rec-pos* 0)
+  (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
+  (let ((at *rec-pos*))
+    (setq *rec-pos* #x8000)
+    (with-output-to-string (*standard-output*)
+      (handler-case (rec-patch-rel32 at)
+        (error () (setq overflowed t)))))
+  (unless overflowed
+    (error "rec-patch-rel32 failed to reject +32 KiB 14-bit BC overflow")))
+(format t "ppc far-skip: >32 KiB (36 KiB) cond-skip taken/not-taken + trap/seed + bc overflow guard ok~%")
+
+;; 6. Verify PowerISA Book II Section 1.8 cross-thread icache sync sequence (dcbst, sync, icbi, sync, isync)
 (setq *rec-pos* 0)
 (rec-ppc-emit-icache-sync 3)
-(unless (= *rec-pos* 16)
-  (error "ppc icache-sync length ~D /= 16" *rec-pos*))
-(let ((got (list (ppcemit-word 0) (ppcemit-word 4) (ppcemit-word 8) (ppcemit-word 12)))
-      (want (isel:ppc-encode-icache-flush)))
+(unless (= *rec-pos* 20)
+  (error "ppc icache-sync length ~D /= 20" *rec-pos*))
+(let ((got (list (ppcemit-word 0) (ppcemit-word 4) (ppcemit-word 8) (ppcemit-word 12) (ppcemit-word 16)))
+      (want (isa.ppc::ppu-assemble '((dcbst 0 3) (sync) (icbi 0 3) (sync) (isync))))
+      (insns '(isa.ppc::dcbst isa.ppc::sync isa.ppc::icbi isa.ppc::sync isa.ppc::isync)))
   (unless (equal got want)
     (error "ppc icache-sync words mismatch: got ~{~8,'0X ~} want ~{~8,'0X ~}" got want))
-  (ppcemit-exec 0 16 '((3 . #x10000)))
-  (format t "ppc icache-sync: dcbst/sync/icbi/isync (16 bytes) bit-exact decode+exec~%"))
+  (loop for w in got for name in insns
+        for idx = (insn-index (find-insn 'isa.ppc::ppu name))
+        unless (= (isa.ppc::ppu-decode w) idx)
+          do (error "ppc icache-sync decode mismatch for ~S: word=~8,'0X decoded=~D want=~D"
+                    name w (isa.ppc::ppu-decode w) idx))
+  (ppcemit-exec 0 20 '((3 . #x10000)))
+  (format t "ppc icache-sync: dcbst/sync/icbi/sync/isync (20 bytes) bit-exact decode+exec~%"))
 
 ;; 7. Verify gen-plan on automatic PPC64 DEFPPU tiles from src/isel/ppc.lisp on isa.ppc
 (defmacro ppcemit-run-plan (plan reg-init)
@@ -427,3 +497,51 @@
     (unless (and (= old-b #x55) (= b4 #x10) (= b5 #xAA) (= b6 #x12))
       (error "ppc cas.b mismatch: old=~X bytes=(~X ~X ~X)" old-b b4 b5 b6)))
   (format t "ppc atomics-exec: sync + ldarx/stdcx. (100->107) + lwarx/stwcx. cas.b (#x55->#xAA) bit-exact~%"))
+
+;; 11. Verify PPC64 ELFv1 16-byte OPD {entry, toc} indirect call (rec-emit-entry-call) + 40(r1) r2 save/restore
+(let* ((caller-at #x130000) (callee-at #x131000) (opd-at #x132000)
+       (sp-base #x134000) (ret-pc #x138000)
+       (caller-toc #x0000112233445566)
+       (callee-toc #x0000AABBCCDDEEFF))
+  ;; Write 16-byte big-endian ELFv1 OPD: +0 = code entry, +8 = callee TOC
+  (ppcemit-poke opd-at 64 callee-at)
+  (ppcemit-poke (+ opd-at 8) 64 callee-toc)
+  ;; Callee: return observed r2 in r3 (+ppc-a0+), then clobber r2 before returning
+  (setq *rec-pos* 0)
+  (rec-mov +ppc-a0+ +ppc-toc+)
+  (rec-mov-imm +ppc-toc+ #xDEAD)
+  (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+  (ppcemit-load-code callee-at)
+  ;; Caller: standard 272-byte ELFv1 block frame invoking rec-emit-entry-call through opd-at
+  (setq *rec-aot* 0 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0)
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
+  (let ((entry (rec-emit-prologue)))
+    (rec-emit-entry-call opd-at 1)
+    (rec-emit-jmp *rec-exit*)
+    (ppcemit-load-code caller-at)
+    (let ((cpu (isa.ppc::make-ppu)))
+      (setf (aref (isa.ppc::ppu-gpr cpu) 1) sp-base
+            (aref (isa.ppc::ppu-gpr cpu) 2) caller-toc
+            (aref (isa.ppc::ppu-gpr cpu) 3) #x40000
+            (aref (isa.ppc::ppu-gpr cpu) 4) #x50000
+            (isa.ppc::ppu-lr cpu) ret-pc
+            (isa.ppc::ppu-pc cpu) (+ caller-at entry))
+      (dotimes (k 18) (setf (aref (isa.ppc::ppu-gpr cpu) (+ 14 k)) (+ #xCC00 k)))
+      (isa.ppc::ppu-run cpu ret-pc 1000)
+      (unless (and (= (isa.ppc::ppu-pc cpu) ret-pc)
+                   (= (isa.ppc::ppu-exc cpu) 0)
+                   (= (aref (isa.ppc::ppu-gpr cpu) 1) sp-base)
+                   (= (isa.ppc::ppu-lr cpu) ret-pc)
+                   (= (aref (isa.ppc::ppu-gpr cpu) +ppc-a0+) callee-toc)
+                   (= (aref (isa.ppc::ppu-gpr cpu) +ppc-toc+) caller-toc)
+                   (= (ppcemit-peek (+ (- sp-base +ppc-frame-size+) +ppc-toc-save-slot+) 64) caller-toc))
+        (error "PPC64 ELFv1 OPD call mismatch: pc=~X exc=~D sp=~X callee-toc=~16,'0X restored-toc=~16,'0X slot=~16,'0X"
+               (isa.ppc::ppu-pc cpu) (isa.ppc::ppu-exc cpu)
+               (aref (isa.ppc::ppu-gpr cpu) 1)
+               (aref (isa.ppc::ppu-gpr cpu) +ppc-a0+)
+               (aref (isa.ppc::ppu-gpr cpu) +ppc-toc+)
+               (ppcemit-peek (+ (- sp-base +ppc-frame-size+) +ppc-toc-save-slot+) 64)))
+      (dotimes (k 18)
+        (unless (= (aref (isa.ppc::ppu-gpr cpu) (+ 14 k)) (+ #xCC00 k))
+          (error "PPC64 ELFv1 OPD call clobbered callee-saved r~D" (+ 14 k))))))
+  (format t "ppc elfv1-opd: 16-byte OPD {entry, toc} indirect call + 40(r1) r2 save/restore bit-exact~%"))
