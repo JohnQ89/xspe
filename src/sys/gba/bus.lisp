@@ -68,37 +68,19 @@
 
 ;;; ---- the wait states (WAITCNT, io.lisp) ------------------------------------------------------------
 
-;; the cartridge's wait states 0, 1, 2 and the save memory's (3): a first access's and a sequential one's
-(declaim (type (simple-array u8 (4)) *ws-first* *ws-second*) (type u32 *bus-next*))
-(defparameter *ws-first* (make-array 4 :element-type 'u8 :initial-element 4))
-(defparameter *ws-second* (make-array 4 :element-type 'u8 :initial-element 2))
+;; WAITCNT: bits 0-1 the save memory's waits, 2-3 and 4 the cartridge's first window's, 5-6 and 7 the second's, 8-9
+;; and 10 the third's. The save memory's bus is 8 bits wide, and a wider access of it moves one byte, once
+(define-access-costs (waitcnt-set v)
+  ((0 1 3 4 7 16) :bus 32 :first 0                 :next 0)
+  ((2)            :bus 16 :first 2                 :next 2)
+  ((5 6)          :bus 16 :first 0                 :next 0)
+  ((8 9)          :bus 16 :first (2 2 (4 3 2 8))   :next (4 1 (2 1))  :window #x20000)
+  ((10 11)        :bus 16 :first (5 2 (4 3 2 8))   :next (7 1 (4 1))  :window #x20000)
+  ((12 13)        :bus 16 :first (8 2 (4 3 2 8))   :next (10 1 (8 1)) :window #x20000)
+  ((14 15)        :bus 32 :first (0 2 (4 3 2 8))   :next (0 2 (4 3 2 8))))
+
+(declaim (type u32 *bus-next*))
 (defparameter *bus-next* 0)              ; the address after the last access: the next one there is sequential
-
-(defun ws-first (bits) (declare (type u32 bits)) (case bits (0 4) (1 3) (2 2) (t 8)))
-
-(defun waitcnt-set (v)
-  "the wait states WAITCNT V sets: the save memory's (bits 0-1), WS0's (2-3, 4), WS1's (5-6, 7), WS2's (8-9, 10)"
-  (declare (type u32 v))
-  (setf (aref *ws-first* 0) (ws-first (bit-field v 2 2)) (aref *ws-second* 0) (if (= (bit-at v 4) 1) 1 2)
-        (aref *ws-first* 1) (ws-first (bit-field v 5 2)) (aref *ws-second* 1) (if (= (bit-at v 7) 1) 1 4)
-        (aref *ws-first* 2) (ws-first (bit-field v 8 2)) (aref *ws-second* 2) (if (= (bit-at v 10) 1) 1 8)
-        (aref *ws-first* 3) (ws-first (bit-field v 0 2)) (aref *ws-second* 3) (ws-first (bit-field v 0 2)))
-  nil)
-
-(defun access-cycles (page width a seq)
-  "the cycles of an access of WIDTH bits at A, in the region PAGE (A's bits 27-24, 16 above them), sequential
-   when SEQ is 1 (the cartridge's: not at a 128 KiB boundary)"
-  (declare (type u32 page width a) (type u8 seq))
-  (case page
-    (2 (if (= width 32) 6 3))
-    ((5 6) (if (= width 32) 2 1))
-    ((8 9 10 11 12 13)
-     (let* ((ws (ash (- page 8) -1))
-            (first (+ 1 (if (and (= seq 1) (/= (logand a #x1FFFF) 0)) (aref *ws-second* ws) (aref *ws-first* ws)))))
-       (declare (type u32 ws first))
-       (if (= width 32) (+ first 1 (aref *ws-second* ws)) first)))
-    ((14 15) (+ 1 (aref *ws-first* 3)))
-    (t 1)))
 
 (defmacro page-of (a) `(if (>= ,a #x10000000) 16 (ash ,a -24)))
 
@@ -109,14 +91,14 @@
         *bus-next* (wrap 32 (+ al (ash width -3))))
   nil)
 
-(defun fetch-cycles (pc n bytes)
+(defun fetches-cycles (pc n bytes seq)
   "the cycles of a recompiled block's N fetches of BYTES (2 or 4) from PC (aligned), as CHARGE counts each: the
-   first sequential after the access before it, each other after the one before it; nothing counted. Fetches
-   within one 128 KiB window (a region's page holds whole ones) cost the first's and then the second's cycles
-   each; one that crosses into another is counted a fetch at a time"
-  (declare (type u32 pc n bytes))
-  (let ((width (* 8 bytes)) (seq (if (= pc *bus-next*) 1 0)) (last (wrap 32 (+ pc (* (- n 1) bytes)))))
-    (declare (type u32 width last) (type u8 seq))
+   first sequential when SEQ is 1, each other after the one before it. Fetches within one 128 KiB window (a
+   region's page holds whole ones) cost the first's and then the second's cycles each; one that crosses into
+   another is counted a fetch at a time"
+  (declare (type u32 pc n bytes) (type u8 seq))
+  (let ((width (* 8 bytes)) (last (wrap 32 (+ pc (* (- n 1) bytes)))))
+    (declare (type u32 width last))
     (cond ((= n 0) 0)
           ((= (ash pc -17) (ash last -17))
            (let ((page (page-of pc)))
@@ -127,6 +109,21 @@
                (dotimes (i n)
                  (setq c (+ c (access-cycles (page-of a) width a seq)) a (wrap 32 (+ a bytes)) seq 1))
                c)))))
+
+(defun fetch-follows-p (pc) (declare (type u32 pc)) (= pc *bus-next*))
+(defun fetch-cycles (pc n bytes)
+  "FETCHES-CYCLES now, the first after the access before it; nothing counted"
+  (declare (type u32 pc n bytes))
+  (fetches-cycles pc n bytes (if (= pc *bus-next*) 1 0)))
+(defun fetch-costs (pc m bytes)
+  ;; a block's 64 fetches of a word at the slowest waits take 1152 cycles
+  (declare (type u32 pc m bytes))
+  (logior (fetches-cycles pc m bytes 0) (ash (fetches-cycles pc m bytes 1) 16)
+          (ash (fetches-cycles pc (+ m 1) bytes 0) 32) (ash (fetches-cycles pc (+ m 1) bytes 1) 48)))
+(defun fetch-took (cycles next)
+  (declare (type u32 cycles next))
+  (setq *cycles* (+ *cycles* cycles) *bus-next* next)
+  nil)
 
 (defun fetch-take (pc n bytes)
   "the N fetches of FETCH-CYCLES counted"

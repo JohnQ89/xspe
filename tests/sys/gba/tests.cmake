@@ -40,6 +40,8 @@
 #   writes Z; and the count of instructions emitted without their dead flags (isel's variants under a contract).
 # - gba_rec_same (a build whose CPU is recompiled): every cartridge here run interpreted and recompiled, 10 frames
 #   each (same.cmake): the same lines, frame hashes and state hash.
+# - gba_rec_refill (the same builds): refill.s, code written over more lines than the board keeps: every block dropped,
+#   and other code run at the same address. gba_rec_same compares its cycles, those of the new code.
 # - gba_rec_trail (the same builds): the same at --log 2, which says the last 16 addresses run (SAY-TRAIL).
 # - gba_rec_lines (the same builds): recdata.s, stores to the word after a function in IWRAM between its calls: one
 #   line of code stored to (the function's own), none for the 60 stores beside it.
@@ -84,7 +86,7 @@ endif()
 set(gba_out ${CMAKE_CURRENT_BINARY_DIR}/gba)
 add_test(NAME gba_roms
     COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DSRC=${gba_t} -DOUT=${gba_out}
-        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror;waits;links;irqline;bxpc" -P ${gba_t}/mkrom.cmake)
+        "-DROMS=boot;devices;eeprom;bioscalls;sound;state;rtc;rec;recdata;mirror;waits;links;irqline;bxpc;refill" -P ${gba_t}/mkrom.cmake)
 set_tests_properties(gba_roms PROPERTIES FIXTURES_SETUP gba_rom)
 add_test(NAME gba_boot COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 10
     --peek 0x03000000 ${gba_out}/boot.gba)
@@ -143,12 +145,16 @@ set_tests_properties(gba_rec PROPERTIES FIXTURES_REQUIRED gba_rom
     PASS_REGULAR_EXPRESSION "run: flag commits made [0-9]+, left out \\(overwritten later in their block\\) [1-9][0-9]*\nrun: instructions emitted without their dead flags [1-9].*peek 03000000 A000001F\npeek 03000004 0000001F\npeek 03000008 00000000\npeek 0300000C 00000001\npeek 03000010 00000002\npeek 03000014 00000003\npeek 03000018 00000064\npeek 0300001C 00001356\npeek 03000020 600D600D\npeek 03000024 [0-9A-F]+\npeek 03000028 00000001\npeek 0300002C FFFFFFFC\npeek 03000030 00000001\npeek 03000034 00000078\npeek 03000038 00000001\npeek 0300003C 00000001")
 if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
     set(gba_same_roms)
-    foreach(rom boot devices eeprom bioscalls sound rtc rec recdata links)
+    foreach(rom boot devices eeprom bioscalls sound rtc rec recdata mirror waits links refill)
         list(APPEND gba_same_roms ${gba_out}/${rom}.gba)
     endforeach()
     add_test(NAME gba_rec_same COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROMS=${gba_same_roms}"
         -DFRAMES=10 -P ${gba_t}/same.cmake)
     set_tests_properties(gba_rec_same PROPERTIES FIXTURES_REQUIRED gba_rom)
+    add_test(NAME gba_rec_refill COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
+        --log 1 --peek 0x03000000 ${gba_out}/refill.gba)
+    set_tests_properties(gba_rec_refill PROPERTIES FIXTURES_REQUIRED gba_rom
+        PASS_REGULAR_EXPRESSION "every block dropped for a store [1-9].*peek 03000000 00000050\npeek 03000004 600D6011")
     add_test(NAME gba_rec_trail COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROMS=${gba_same_roms}"
         -DFRAMES=1 "-DARGS=--log;2" -P ${gba_t}/same.cmake)
     set_tests_properties(gba_rec_trail PROPERTIES FIXTURES_REQUIRED gba_rom)

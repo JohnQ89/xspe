@@ -27,7 +27,8 @@
     #:io-read #:io-write #:cpu-read #:cpu-write #:peek #:board-event #:bios-call #:bios-reset #:bios-say-summary
     #:timer-fifo
     ;; the recompiler's hooks (board.lisp): CPU-BLOCK its own, the others the machine's bus's
-    #:cpu-block #:cpu-block-say #:fetch-cycles #:fetch-take #:code-block-p #:code-line #:code-line-address
+    #:cpu-block #:cpu-block-say #:fetch-cycles #:fetch-take #:fetch-costs #:fetch-costs-gone #:fetch-follows-p
+    #:fetch-took #:define-access-costs #:access-cycles #:*access-costs* #:code-block-p #:code-line #:code-line-address
     ;; the recompiler's lines of code (board.lisp)
     #:+code-lines+ #:+code-line-shift+ #:code-mark #:code-store #:code-all-changed #:code-dirty-next #:+code-none+ #:+code-all+
     #:*code-stored*

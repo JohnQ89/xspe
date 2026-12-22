@@ -198,13 +198,13 @@
   "the cycle of the next thing the loop does between instructions (NEXT-DUE)"
   (next-due))
 
-(defun cpu-block-fits (pc m bytes n)
-  "may a block of the recompiler of N instructions of BYTES bytes at PC run, its first M fetched before the last of
-   its first run of native instructions starts (or its first interpreted one)? Before the run's instruction limit,
-   and that start before the next thing the loop does (CPU-DUE)"
-  (declare (type u32 pc m bytes n))
+(defun cpu-block-fits (cycles n)
+  "may a block of the recompiler of N instructions run, CYCLES the fetches before the last of its first run of
+   native instructions starts (or its first interpreted one)? Before the run's instruction limit, and that start
+   before the next thing the loop does (CPU-DUE)"
+  (declare (type u32 cycles n))
   (and (or (= *insn-limit* 0) (<= (+ *insns* n) *insn-limit*))
-       (< (+ *cycles* (fetch-cycles pc m bytes)) (cpu-due))))
+       (< (+ *cycles* cycles) (cpu-due))))
 
 (defun cpu-block-ran (pc n bytes)
   "a block's N instructions of BYTES bytes from PC ran: their count and trail, as their steps (CPU-STEP-ONE) would

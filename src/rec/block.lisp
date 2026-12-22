@@ -493,6 +493,10 @@
   (declare (type u64 key mask) (type u32 n entry) (ignore key n entry mask))
   +rec-no-room+)
 
+;; a guest that keeps words of its own beside a block (a32.lisp's fetch costs) defines this again, to empty them
+(declaim (notinline rec-slot-filled))
+(defun rec-slot-filled (slot) "another block went into SLOT" (declare (type u32 slot) (ignore slot)) nil)
+
 (defun rec-commit-region (key n entry mask cell hook)
   "rec-commit-block's work in the code region"
   (declare (type u64 key mask) (type u32 n entry cell) (type u8 hook))
@@ -506,6 +510,7 @@
               (aref *rec-mask* slot) mask
               (aref *rec-cell* slot) cell)
         (setf (aref *rec-held-at* *rec-held*) slot)
+        (rec-slot-filled slot)
         (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
         (setq *rec-held* (+ *rec-held* 1) *rec-blocks* (+ *rec-blocks* 1))
         slot)))

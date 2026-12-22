@@ -82,6 +82,56 @@
     (setq *next-event* m))
   nil)
 
+;;; ---- the cycles of an access, as facts of the machine's regions -------------------------------------------
+;;; (define-access-costs (SET V) ((REGION ...) :bus BITS :first WAITS :next WAITS [:window BYTES]) ...)
+;;; A REGION is an address's bits 27-24, or 16 for every address above them. An access takes, for each part of its
+;;; region's bus width BITS, a cycle and the wait states: :next's where the part follows the access before it (the
+;;; second part of a wide access does; a first one at a multiple of :window never does), else :first's. WAITS is a
+;;; number, or (SHIFT SIZE (N ...)): the N that this field of the machine's wait state register selects.
+;;; It defines *ACCESS-COSTS*, (SET V), the register written with V, and (ACCESS-CYCLES REGION WIDTH A SEQ), which
+;;; the bus, the DMA and the sum of a recompiled block's fetches (FETCH-COSTS) all read.
+(defmacro define-access-costs ((set v) &rest regions)
+  (let ((window (reduce (lambda (a b) (if (or (null a) (null b) (= a b)) (or a b) (error "two windows: ~D, ~D" a b)))
+                        (mapcar (lambda (r) (getf (rest r) :window)) regions)))
+        (left (loop for i to 16 collect i)) (sets nil))
+    (labels ((waits (w)
+               (if (integerp w)
+                   w
+                   (destructuring-bind (shift size ns) w
+                     (unless (= (length ns) (ash 1 size))
+                       (error "~S names ~D waits, not ~D" w (length ns) (ash 1 size)))
+                     `(case (ldb (byte ,size ,shift) ,v)
+                        ,@(loop for (n . more) on ns for i from 0 collect (list (if more i t) n)))))))
+      (dolist (r regions)
+        (destructuring-bind (pages &key bus first next ((:window w))) r
+          (unless (or w (equal first next)) (error "~S: a region whose waits differ names its :window" pages))
+          (dolist (p pages)
+            (unless (member p left) (error "region ~D is declared twice, or is none of 0 to 16" p))
+            (setq left (remove p left))
+            (loop for width in '(16 32) for parts = (max 1 (floor width bus)) for at = (+ (* 4 p) (if (= width 32) 2 0))
+                  do (push `(setf (aref *access-costs* ,at) (+ first ,(* (- parts 1) 1) (* ,(- parts 1) next) 1)
+                                  (aref *access-costs* ,(+ at 1)) (* ,parts (+ next 1)))
+                           (getf (getf sets :by) (list first next)))))))
+      (when left (error "regions with no cost: ~S" left))
+      `(progn
+         (declaim (type (simple-array u8 (68)) *access-costs*))
+         (defparameter *access-costs* (make-array 68 :element-type 'u8 :initial-element 1)
+           "for each region a byte's or halfword's cycles, a sequential one's, a word's, a sequential one's")
+         (defun ,set (,v)
+           "the wait state register written with V: each access's cycles again, and a block's sums are to be made again"
+           (declare (type u32 ,v))
+           ,@(loop for ((first next) forms) on (getf sets :by) by #'cddr
+                   collect `(let ((first ,(waits first)) (next ,(waits next)))
+                              (declare (type u32 first next) (ignorable first))
+                              ,@(reverse forms)))
+           (fetch-costs-gone)
+           nil)
+         (defun access-cycles (region width a seq)
+           "the cycles of an access of WIDTH bits at A, in REGION, that follows the access before it when SEQ is 1"
+           (declare (type u32 region width a) (type u8 seq))
+           (aref *access-costs* (+ (* 4 region) (if (= width 32) 2 0)
+                                   (if (and (= seq 1) (/= (logand a ,(- (or window 1) 1)) 0)) 1 0))))))))
+
 ;;; ---- the CPU's interrupts --------------------------------------------------------------------------------
 
 (defconstant +irq-timer0+ 3)             ; to 6: the timers' interrupt bits, on both machines
@@ -145,8 +195,8 @@
 ;;; ---- the hooks ----------------------------------------------------------------------------------------------
 
 (declaim (notinline io-read io-write cpu-read cpu-write peek board-event bios-call bios-reset bios-say-summary
-                    timer-fifo board-run-others cpu-block-say fetch-cycles fetch-take code-block-p code-line
-                    code-line-address))
+                    timer-fifo board-run-others cpu-block-say fetch-cycles fetch-take fetch-costs
+                    fetch-costs-gone fetch-follows-p fetch-took code-block-p code-line code-line-address))
 (defun io-read (width a) "a register at 04000000h read (io.lisp)" (declare (type u8 width) (type u32 a) (ignore width a)) 0)
 (defun io-write (width a v) "a register written" (declare (type u8 width) (type u32 a v) (ignore width a v)) nil)
 (defun cpu-read (width a) "the CPU's read through the bus (bus.lisp)" (declare (type u8 width) (type u32 a) (ignore width a)) 0)
@@ -188,6 +238,22 @@
 (defun fetch-take (pc n bytes)
   "the N fetches of FETCH-CYCLES counted"
   (declare (type u32 pc n bytes) (ignore pc n bytes))
+  nil)
+;; A machine whose bus counts the fetches (+INSNS-PER-CYCLE+ 0) has a block's cost worked out once (FETCH-COSTS),
+;; and says when it changed (it calls FETCH-COSTS-GONE, which the recompiler defines again)
+(defun fetch-costs (pc m bytes)
+  "FETCH-CYCLES of M fetches from PC (bits 0-15; 16-31 when the first follows the access before it) and of M + 1
+   (bits 32-47, 48-63); never 0"
+  (declare (type u32 pc m bytes) (ignore pc m bytes))
+  1)
+(defun fetch-costs-gone () "what FETCH-COSTS says changed" nil)
+(defun fetch-follows-p (pc)
+  "is a fetch at PC sequential after the access before it?"
+  (declare (type u32 pc) (ignore pc))
+  nil)
+(defun fetch-took (cycles next)
+  "fetches of CYCLES cycles counted, the next sequential one at NEXT"
+  (declare (type u32 cycles next) (ignore cycles next))
   nil)
 (defun code-block-p (a)
   "may a block of the recompiler hold the instruction at A? Code whose words may change with no store the bus
