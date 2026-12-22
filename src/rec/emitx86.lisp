@@ -512,13 +512,13 @@
          :i386 (nil))))
   nil)
 
-;; x86 lets a store pass a later load and keeps every other pair ([SDM] volume 3, 9.2.2)
+;; x86 lets a store pass a later load and keeps every other pair ([SDM] volume 3, 9.2.2). No access passes a locked
+;; instruction: here an OR of 0 on the stack's top, 8 cycles where MFENCE takes 65 (Zen 4), and an IA-32 host without SSE2
+;; has it. It writes EFLAGS, which hold nothing between two guest instructions
 (define-rec-order :keeps (:ll :ls :ss)
-  :barriers (((:ll :ls :ss :sl) 1 (rec-host-case
-                                    :x86-64 ((rec-x86 (rec-form mfence) 0 0 0 0))
-                                    ;; no SSE2 is asked of an IA-32 host: a locked OR of 0 on the stack's top
-                                    :i386 ((rec-x86 (rec-form lock) 0 0 0 0)
-                                           (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))))))
+  :barriers (((:ll :ls :ss :sl) 1
+              (rec-x86 (rec-form lock) 0 0 0 0)
+              (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))))
 
 (defun rec-emit-tlb-mem-p ()
   (rec-host-case :x86-64 (t) :i386 (nil)))
