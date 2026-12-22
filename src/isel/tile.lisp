@@ -3382,7 +3382,7 @@
          ;; a narrow value as a mask (AND r/m64, r64 with the mask loaded, or PEXTRD on a shifted v128)
          (when (and (eq (car expr) 'wrap) (integerp (second expr)) (< 0 (second expr) 64)
                     (not (static-p (third expr)))
-                    (let ((u (uwidth (third expr)))) (and u (< (second expr) u 129)))
+                    (wrap-as-mask-p (second expr) (third expr) #'uwidth)
                     (not (and (consp (third expr)) (eq (car (third expr)) 'logand))))
            (push `(logand ,(third expr) ,(1- (ash 1 (second expr)))) out))
          ;; the low bits of a value of any width (an address of a declared space, taken to its

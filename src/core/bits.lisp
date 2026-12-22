@@ -1194,6 +1194,14 @@
            (if (<= (second x) w) x (list 'wrap w (third x))))
           (t (list 'wrap w x))))
 
+  (defun wrap-as-mask-p (w x uwidth-fn)
+    "is (logand X (2^W - 1)) a spelling to offer for (wrap W X), X of at most 128 bits: where the mask clears
+     bits of X; and where it clears none but X is a part shifted down out of a register wider than 64 bits,
+     its top lane, for a vector register's lane read has the mask in its body (x86's PEXTRD)"
+    (let ((u (funcall uwidth-fn x)))
+      (and u (or (< w u 129)
+                 (and (= u w) (consp x) (eq (car x) 'ash) (> (or (funcall uwidth-fn (second x)) 0) 64))))))
+
   (defun wrap-mask-redundant-p (expr w)
     "True when EXPR is a binary LOGAND with the all-ones W-bit mask (2^W - 1)."
     (and (consp expr) (eq (car expr) 'logand) (= (length expr) 3)
