@@ -23,7 +23,7 @@
             void dual trits quints (aref parts 1) (aref parts 2) (aref parts 3) (aref parts 4))))
 
 (loop for (kind blocks) in (list (list +texdec-bc1+ 8) (list +texdec-bc4-snorm+ 8) (list +texdec-bc7+ 8)
-                                 (list +texdec-e5b9g9r9+ 32) (list +texdec-astc+ 24)) do
+                                 (list +texdec-e5b9g9r9+ 32) (list +texdec-astc+ 32)) do
   (let* ((row (texdec-row kind)) (side (if (eql (texdec-opt row :block) 1) 1 4)))
     (multiple-value-bind (forms why) (texdec-work kind side side blocks 32)
       (format t "~(~A~): ~D blocks of ~D tried, operations a texel~@[ ~A~]~%" (first row) blocks *tdw-tried* why)
@@ -31,3 +31,13 @@
       (dolist (f forms)
         (format t "  ~(~A~) ~,1F:~{ ~{~(~A~) ~,1F~}~}~%" (first f) (grv-work-total (second f))
                 (mapcar (lambda (c) (list (car c) (cdr c))) (second f)))))))
+
+;; A codec that takes a block an invocation, on every block size: the row's own samples, a block of each kind the mode bits
+;; make, one that breaks the rules (its texels are the error's), in an image that ends inside the last blocks.
+(let ((row (texdec-row +texdec-astc+)))
+  (dolist (size '((4 4) (5 4) (5 5) (6 5) (6 6) (8 5) (8 6) (8 8) (10 5) (10 6) (10 8) (10 10) (12 10) (12 12)))
+    (let* ((bw (first size)) (bh (second size)) (bs (concatenate 'list (tdw-blocks row 5 bw bh) (list (vector 0 1 2 3)))))
+      (multiple-value-bind (differ why)
+          (texdec-run +texdec-astc+ bw bh (coerce bs 'vector) (- (* 6 bw) 1) (- bh 1) nil)
+        (format t "astc ~Dx~D: ~D of ~D texels are not core's~@[, ~A~]; the bad block's is ~8,'0X~%" bw bh differ
+                (* (- (* 6 bw) 1) (- bh 1)) why (aref *tdw-mem* (+ 16 24 (* 5 bw))))))))

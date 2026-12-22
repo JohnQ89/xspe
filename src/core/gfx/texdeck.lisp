@@ -15,6 +15,8 @@
 ;;;;              block's size in texels, SRGB 1 for an sRGB view, or a number
 ;;;;   :snorm t   its channels are signed
 ;;;;   :block 1   its block is one texel (else 4 x 4, or the format's when it takes BW and BH)
+;;;;   :split (P T)  the function in two, each with its arguments: P leaves in the codec's tables what the texels of a block
+;;;;              share, T gives a texel from them. A GPU then takes a block an invocation and not a texel
 ;;;;   :error V   the texel a block that breaks the codec's rules gives: no sample of its work (texdecw.lisp)
 ;;;;   :samples   blocks (four words each) of a rare form that the samples of its work start with (ASTC's void extent)
 
@@ -34,6 +36,7 @@
       (bc7 ("BC7") :rgba8 core::bc7-texel (w0 w1 w2 w3 x y))
       (e5b9g9r9 ("E5B9G9R9") :rgba16 core::e5b9g9r9-texel-words (w0) :block 1)
       (astc ("ASTC_*") :rgba8 core::astc-texel (w0 w1 w2 w3 bw bh x y srgb)
+            :split ((core::astc-prepare w0 w1 w2 w3 bw bh srgb) (core::astc-texel-of x y srgb))
             :error core::+astc-error-rgba+ :samples ((#xFFFFFDFC #xFFFFFFFF #x80004000 #xFFFFC000)))
       (etc2-rgb ("ETC1" "ETC2_RGB") :rgba8 core::etc2-rgb-texel (w0 w1 x y))
       (etc2-rgb-a1 ("ETC2_RGBA") :rgba8 core::etc2-rgb-a1-texel (w0 w1 x y))
@@ -49,16 +52,18 @@
   (defun texdec-fn (row) (fourth row))
   (defun texdec-args (row) (fifth row))
   (defun texdec-opt (row key) (getf (nthcdr 5 row) key))
+  (defun texdec-split (row) (texdec-opt row :split))
   (defun texdec-words (row)
     "the words of a block of ROW's"
     (count-if (lambda (a) (member a '(w0 w1 w2 w3))) (texdec-args row)))
   (defun texdec-kinds (what &rest values)
-    "the numbers of the rows whose WHAT is one of VALUES: :out, :words, :takes (an argument), or an option"
+    "the numbers of the rows whose WHAT is one of VALUES: :out, :words, :takes (an argument), :is (:split), or an option"
     (loop for row in *texdecs* for k from 1
           when (case what
                  (:out (member (texdec-out row) values))
                  (:words (member (texdec-words row) values))
                  (:takes (intersection (texdec-args row) values))
+                 (:is (and (member :split values) (texdec-split row)))
                  (t (member (texdec-opt row what) values)))
             collect k))
 
@@ -92,4 +97,5 @@
 (define-texdec-kind-p texdec-snorm-kind-p (:snorm t) "non-nil when codec KIND's channels are signed")
 (define-texdec-kind-p texdec-8byte-block-p (:words 2) "non-nil when codec KIND's block is two words")
 (define-texdec-kind-p texdec-sized-kind-p (:takes bw) "non-nil when codec KIND's block size is the format's")
+(define-texdec-kind-p texdec-split-kind-p (:is :split) "non-nil when codec KIND's decoder takes a block an invocation")
 (define-texdec-kind-p texdec-one-texel-p (:block 1) "non-nil when codec KIND's block is one texel")

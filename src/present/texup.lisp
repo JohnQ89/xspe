@@ -80,9 +80,9 @@
           #xFFFFFFFF
           (let* ((texels (* width height))
                  (blocks-x (floor (+ width (- bw 1)) bw))
-                 (invocs (if (and (texdec-r16-kind-p kind) (= (logand flags 2) 0))
-                             (floor (+ texels 1) 2)
-                             texels))
+                 (invocs (cond ((texdec-split-kind-p kind) (* blocks-x (floor (+ height (- bh 1)) bh)))
+                               ((and (texdec-r16-kind-p kind) (= (logand flags 2) 0)) (floor (+ texels 1) 2))
+                               (t texels)))
                  (groups (floor (+ (max 1 invocs) 63) 64))
                  (gx (min groups 32768))
                  (gy (floor (+ groups gx -1) gx)))

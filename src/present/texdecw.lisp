@@ -1,8 +1,8 @@
 ;;;; texdecw.lisp - the work of each texture codec's decoder an item (a texel), counted on sample blocks: what the planner prices.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; (texdec-work kind bw bh blocks wave) runs codec KIND's decoder graph (texdecg.lisp) on BLOCKS sample blocks, a texel an
-;;;; item, and gives its work in the three forms of core's GRV-TALLY-RUNS, a texel each: ((:lane work) (:wave work)
+;;;; (texdec-work kind bw bh blocks wave) runs codec KIND's decoder graph (texdecg.lisp) on BLOCKS sample blocks, an
+;;;; invocation an item (a texel, or a block where the row has a :split), and gives its work in the three forms of core's GRV-TALLY-RUNS, a texel each: ((:lane work) (:wave work)
 ;;;; (:shared work)), a list of (kind . count) that GPU-SLOT-PRICE prices on any unit. Nothing here names a codec: what a
 ;;;; row of *TEXDECS* says is enough.
 ;;;;
@@ -67,13 +67,14 @@
           (setq k (+ k 1)))))
     (coerce (nreverse out) 'vector)))
 
-(defun texdec-work (kind bw bh blocks wave)
-  "(values ((form work) ...) nil), the work a texel of codec KIND in blocks of BW x BH on BLOCKS samples in a row, in waves
-   of WAVE texels; (values nil why) when a texel differs from core's or a node has no known work"
-  (let* ((row (texdec-row kind)) (bs (tdw-blocks row blocks bw bh)) (words (texdec-words row))
-         (w (* blocks bw)) (texels (* w bh)) (r16 (texdec-r16-kind-p kind)) (items (if r16 (ceiling texels 2) texels))
-         (src 16) (out (+ src (* blocks words))) (tally nil) (old (symbol-function 'isel::gr-node))
-         (binding *sxg-cd-priv-binding*) (shift *sxg-cd-priv-shift*) (why nil))
+(defun texdec-run (kind bw bh bs w h tally)
+  "codec KIND's graph run over an image of W x H texels in a row of blocks BS (a vector), each node told to TALLY when
+   there is one -> (values differ why): the texels that are not core's, and why it did not run"
+  (let* ((row (texdec-row kind)) (blocks (length bs)) (words (texdec-words row)) (texels (* w h))
+         (r16 (texdec-r16-kind-p kind)) (split (texdec-split-kind-p kind))
+         (items (cond (split blocks) (r16 (ceiling texels 2)) (t texels)))
+         (src 16) (out (+ src (* blocks words))) (old (symbol-function 'isel::gr-node))
+         (binding *sxg-cd-priv-binding*) (shift *sxg-cd-priv-shift*) (why nil) (differ 0))
     (setq *sxg-cd-priv-binding* 3 *sxg-cd-priv-shift* 2)
     (texdecg-body kind 0)
     (setq *sxg-cd-priv-binding* binding *sxg-cd-priv-shift* shift)
@@ -84,15 +85,16 @@
     (setf (aref *tdw-frame* isel::+gf-ctl+) 1 (aref *tdw-frame* isel::+gf-param+) 0)
     (dotimes (k 7) (setf (aref *tdw-frame* (+ isel::+gf-param+ 1 k)) (aref *tdw-mem* k)))
     (isel::grvrun-prepare)
-    (setq tally (grv-tally-begin wave))
-    (setf (symbol-function 'isel::gr-node)
-          (lambda (x mask frame banks)
-            (grv-tally-node tally x (lambda (a) (aref isel::*gr-val* (* 8 a))))
-            (funcall old x mask frame banks)))
+    (when tally
+      (setq tally (funcall tally))
+      (setf (symbol-function 'isel::gr-node)
+            (lambda (x mask frame banks)
+              (grv-tally-node tally x (lambda (a) (aref isel::*gr-val* (* 8 a))))
+              (funcall old x mask frame banks))))
     (dotimes (i items)
       (fill *tdw-priv* 0)
       (unless (= (isel::grvrun-wave *tdw-frame* *tdw-banks* (floor i 16) 0 0 (mod i 16)) 0) (setq why "the graph did not run"))
-      (grv-tally-item tally (floor (mod (if r16 (* 2 i) i) w) bw)))
+      (when tally (grv-tally-item tally (if split i (floor (mod (if r16 (* 2 i) i) w) bw)))))
     (setf (symbol-function 'isel::gr-node) old)
     (dotimes (i texels)
       (let* ((x (mod i w)) (want (tdw-texel row (aref bs (floor x bw)) bw bh (mod x bw) (floor i w)))
@@ -100,10 +102,19 @@
                     (:r16 (ldb (byte 16 (* 16 (mod i 2))) (aref *tdw-mem* (+ out (floor i 2)))))
                     (:rgba16 (logior (aref *tdw-mem* (+ out (* 2 i))) (ash (aref *tdw-mem* (+ out (* 2 i) 1)) 32)))
                     (t (aref *tdw-mem* (+ out i))))))
-        (unless (= got want) (setq why (format nil "texel ~D is ~X, core's ~X" i got want)))))
-    (let ((forms (mapcar (lambda (form)
-                           (multiple-value-bind (work no) (grv-work (grv-tally-runs tally form) texels)
-                             (when no (setq why no))
-                             (list form work)))
-                         '(:lane :wave :shared))))
-      (if why (values nil why) (values forms nil)))))
+        (unless (= got want) (setq differ (+ differ 1)))))
+    (values differ why)))
+
+(defun texdec-work (kind bw bh blocks wave)
+  "(values ((form work) ...) nil), the work a texel of codec KIND in blocks of BW x BH on BLOCKS samples in a row, in waves
+   of WAVE items; (values nil why) when a texel differs from core's or a node has no known work"
+  (let ((bs (tdw-blocks (texdec-row kind) blocks bw bh)) (tally nil))
+    (multiple-value-bind (differ why)
+        (texdec-run kind bw bh bs (* blocks bw) bh (lambda () (setq tally (grv-tally-begin wave))))
+      (unless (= differ 0) (setq why (format nil "~D texels are not core's" differ)))
+      (let ((forms (mapcar (lambda (form)
+                             (multiple-value-bind (work no) (grv-work (grv-tally-runs tally form) (* blocks bw bh))
+                               (when no (setq why no))
+                               (list form work)))
+                           '(:lane :wave :shared))))
+        (if why (values nil why) (values forms nil))))))

@@ -6,7 +6,8 @@
 ;;;; more for the codecs' tables (sxgcd.lisp):
 ;;;;   10  the constant pool's byte offset (*SXG-CD-POOL-DATA*)
 ;;;;   11  the scratch's byte offset (TEXDECG-FRAME x 64 bytes a thread of 16 invocations)
-;;;; Invocation i is texel i (BC4 in R16: texels 2i and 2i + 1); a thread group is 16 invocations.
+;;;; Invocation i is texel i (BC4 in R16: texels 2i and 2i + 1; a codec whose row has a :split: block i); a thread group is
+;;;; 16 invocations. An invocation past the image does nothing.
 ;;;;
 ;;;;   (texdecg-body kind float)   the graph of decoder KIND (SXG-BEGIN to SXG-END) -> 1
 ;;;;   (texdecg-frame kind)        the words of its frame
@@ -45,17 +46,30 @@
                          (sxg-node "shl" (sxg-node "add" (sxg-param (sxg-const 2)) off) (sxg-const 2)))
              v))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun texdecg-call-form (fn args)
+    "the call of core's FN on the nodes that ARGS (a row's) name"
+    `(sxg-codec-call ,fn
+                     ,@(mapcar (lambda (a)
+                                 (cond ((integerp a) `(sxg-const ,a))
+                                       ((eq a 'srgb) '(sxg-node "and" (sxg-param (sxg-const 7)) (sxg-const 1)))
+                                       (t a)))
+                               args))))
+
 (defmacro texdecg-texel (kind outs)
   "codec KIND's texel (a node), of the rows whose texel is one of OUTS, on the nodes W0 .. W3, X, Y, BW, BH around it"
   `(case ,kind
      ,@(loop for row in *texdecs* for k from 1
              when (member (texdec-out row) outs)
-               collect `(,k (sxg-codec-call ,(texdec-fn row)
-                                            ,@(mapcar (lambda (a)
-                                                        (cond ((integerp a) `(sxg-const ,a))
-                                                              ((eq a 'srgb) '(sxg-node "and" (sxg-param (sxg-const 7)) (sxg-const 1)))
-                                                              (t a)))
-                                                      (texdec-args row)))))
+               collect `(,k ,(texdecg-call-form (texdec-fn row) (texdec-args row))))
+     (t 0)))
+
+(defmacro texdecg-split-call (kind part)
+  "part PART (0: the block's, 1: the texel's) of codec KIND's :split, on the nodes around it"
+  `(case ,kind
+     ,@(loop for row in *texdecs* for k from 1
+             when (texdec-split row)
+               collect `(,k ,(texdecg-call-form (first (nth part (texdec-split row))) (rest (nth part (texdec-split row))))))
      (t 0)))
 
 (defun texdecg-r16 (kind t4)
@@ -91,6 +105,43 @@
                   (t 0))))
     (frames)))
 
+(defun texdecg-blocks (kind tidx texels)
+  "decoder KIND's graph where its row has a :split: invocation TIDX is a block, prepared once, then a loop over its
+   texels that are in the image (a word a texel)"
+  (declare (type u32 kind tidx texels))
+  (let* ((w (sxg-param (sxg-const 3))) (nbx (sxg-param (sxg-const 4)))
+         (sized (if (texdec-sized-kind-p kind) 1 0))
+         (bw (if (= sized 1) (sxg-param (sxg-const 8)) (sxg-const 4)))
+         (bh (if (= sized 1) (sxg-param (sxg-const 9)) (sxg-const 4)))
+         (x0 (sxg-node "mul" (sxg-node "urem" tidx nbx) bw))
+         (row0 (sxg-node "mul" (sxg-node "mul" (sxg-node "udiv" tidx nbx) bh) w))
+         (m (sxg-when-begin (sxg-node "ult" (sxg-node "add" row0 x0) texels)))
+         (two (if (texdec-8byte-block-p kind) 1 0))
+         (wb (sxg-node "shl" tidx (sxg-const (if (= two 1) 1 2))))
+         (w0 (texdecg-src wb)) (w1 (texdecg-src (sxg-node "add" wb (sxg-const 1))))
+         (w2 (if (= two 1) 0 (texdecg-src (sxg-node "add" wb (sxg-const 2)))))
+         (w3 (if (= two 1) 0 (texdecg-src (sxg-node "add" wb (sxg-const 3))))))
+    (declare (type u32 w nbx sized bw bh x0 row0 m two wb w0 w1 w2 w3) (ignorable w2 w3))
+    (texdecg-split-call kind 0)
+    ;; the values carried: X, Y and the row's first texel
+    (setf (aref *sxg-vals* 0) (sxg-const 0) (aref *sxg-vals* 1) (sxg-const 0) (aref *sxg-vals* 2) row0)
+    (dotimes (k 3) (setf (aref *sxg-vtys* k) isel::+grv-u32+))
+    (let* ((lp (sxg-loop-begin 3)) (x (aref *sxg-vals* 0)) (y (aref *sxg-vals* 1)) (row (aref *sxg-vals* 2))
+           (px (sxg-node "add" x0 x)) (at (sxg-node "add" row px))
+           (in (sxg-when-begin (sxg-node "band" (sxg-node "ult" px w) (sxg-node "ult" at texels)))))
+      (declare (type u32 lp x y row px at in))
+      (texdecg-store at (texdecg-split-call kind 1))
+      (sxg-when-end in)
+      (let* ((x1 (sxg-node "add" x (sxg-const 1))) (end (sxg-node "eq" x1 bw))
+             (y1 (sxg-node "add" y (sxg-node "select" end (sxg-const 1) (sxg-const 0)))))
+        (declare (type u32 x1 end y1))
+        (setf (aref *sxg-vals* 0) (sxg-node "select" end (sxg-const 0) x1) (aref *sxg-vals* 1) y1
+              (aref *sxg-vals* 2) (sxg-node "add" row (sxg-node "select" end w (sxg-const 0))))
+        (dotimes (k 3) (setf (aref *sxg-vtys* k) isel::+grv-u32+))
+        (sxg-loop-end lp 3 (sxg-node "ult" y1 bh))))
+    (sxg-when-end m))
+  nil)
+
 (defun texdecg-body (kind float)
   "the graph of decoder KIND, its float output when FLOAT 1 -> 1, or 0 (*TEXDECG-WHY*)"
   (declare (type u32 kind float))
@@ -105,6 +156,10 @@
                  `(case kind
                     ,@(loop for row in *texdecs* for k from 1 collect `(,k (sxg-codec-zero ,(texdec-fn row)))))))
       (zeros))
+    (when (texdec-split-kind-p kind)
+      (texdecg-blocks kind tidx texels)
+      (sxg-end)
+      (return-from texdecg-body 1))
     (if (and (= float 0) (texdec-r16-kind-p kind))
         ;; R16, two texels an invocation: 2i, and 2i + 1 when there is one
         (let* ((t0 (sxg-node "shl" tidx (sxg-const 1))) (m (sxg-when-begin (sxg-node "ult" t0 texels))))

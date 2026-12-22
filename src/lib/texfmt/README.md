@@ -6,7 +6,7 @@ Block-compressed texture decoders in package `CORE` (defined with `DEFCODEC-FN`,
 | File | Role |
 |---|---|
 | [bc.lisp](bc.lisp) | BC1 to BC7 and `E5B9G9R9` block decoders ([KHDF13](../../../docs/refs.md), [SCARLETNX](../../../docs/refs.md)) |
-| [astc.lisp](astc.lisp) | ASTC LDR block decoder across all 14 2D footprints 4x4 to 12x12 ([KHDF13](../../../docs/refs.md), [ASTC](../../../docs/refs.md), [SCARLETNX](../../../docs/refs.md)) |
+| [astc.lisp](astc.lisp) | ASTC LDR decoder across all 14 2D footprints 4x4 to 12x12, in two: `astc-prepare` a block, `astc-texel-of` a texel ([KHDF13](../../../docs/refs.md), [ASTC](../../../docs/refs.md), [SCARLETNX](../../../docs/refs.md)) |
 | [etc.lisp](etc.lisp) | ETC2 and EAC block decoders ([KHDF13](../../../docs/refs.md), [SCARLETNX](../../../docs/refs.md)) |
 | [files.cmake](files.cmake) | Defines `XSPE_CORE_CODEC` (`bc.lisp`, `astc.lisp`, `etc.lisp`) |
 
