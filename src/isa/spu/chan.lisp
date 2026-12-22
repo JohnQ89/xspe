@@ -180,10 +180,13 @@
         ((= ch +mfc-tagid+) (setf (spu-mfc-tag cpu) (bit-field v 0 5)))
         ((= ch +mfc-cmd+)
          (when-writable cpu +mfc-cmd+
-           (mfc-enqueue cpu v) (mfc-drain cpu)))
+           (mfc-enqueue cpu v) (mfc-drain cpu)
+           (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1))))
         ((= ch +mfc-wrtagmask+) (setf (spu-mfc-tag-mask cpu) v))
         ((= ch +mfc-wrtagupdate+) (setf (spu-mfc-tag-update cpu) (bit-field v 0 2) (spu-mfc-tag-req cpu) 1))
-        ((= ch +mfc-wrliststallack+) (mfc-stall-ack cpu (bit-field v 0 5)))
+        ((= ch +mfc-wrliststallack+)
+         (mfc-stall-ack cpu (bit-field v 0 5))
+         (when (/= (spu-ie cpu) 0) (setf (spu-chain-leave cpu) 1)))
         ((= ch +spu-wroutmbox+)
          (when-writable cpu +spu-wroutmbox+
            (setf (spu-out-mbox cpu) v (spu-out-mbox-count cpu) 1)))
@@ -247,7 +250,7 @@
                       mfc-fail-ea mfc-fail-size mfc-fail-why
                       mfc-qcmd mfc-qtag mfc-qsize mfc-qlsa mfc-qea mfc-qcount
                       llr-ea llr-valid llr-monitor llr-data out-mbox out-mbox-count
-                      out-intr-mbox out-intr-mbox-count written-pages))
+                      out-intr-mbox out-intr-mbox-count written-pages chain-leave))
    :blocking (:stall t :halt t :yield nil :slots (npc wait-ch status mfc-error)
               :exit-mask (status (logior +spu-waiting+ +spu-halted+)))
    :registers nil

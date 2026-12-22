@@ -871,6 +871,16 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-guard-slot8 (off)
+  "link guard that branches out when the 8-bit slot at OFF is nonzero -> where that branch ends
+   (preserves all GPRs)"
+  (declare (type u32 off) (ignorable off))
+  (rec-host-case
+    :x86-64 ((rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) off 0)
+             (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+             *rec-pos*)
+    :i386 (0)))
+
 (defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
   "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
    (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends

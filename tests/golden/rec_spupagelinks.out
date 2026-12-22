@@ -15,12 +15,23 @@ write page2 bumps 1
 probe after page2 write: ran 48 r4 57 entered 1 linked 1 probed 3 same
 probe after swap: ran 48 r4 327 entered 11 linked 1 probed 2 same
 probe after swap steady: ran 48 r4 327 entered 1 linked 1 probed 3 same
+probe budgets 1..48: 48 same, 0 differ
+probe after rec-reset: ran 48 r4 57 entered 11 linked 1 probed 2 same
+probe after rec-reset steady: ran 48 r4 57 entered 1 linked 1 probed 3 same
 xprobe warm: ran 51 r4 117 entered 11 linked 1 probed 4 same
 xprobe steady: ran 51 r4 117 entered 1 linked 1 probed 6 same
 xprobe after page1 write: ran 51 r4 657 entered 4 linked 2 probed 6 same
 tbprobe warm: ran 54 r4 534 entered 18 linked 2 probed 0 same
 tbprobe steady: ran 54 r4 534 entered 9 linked 4 probed 0 same
+tbwrprobe warm: ran 55 r4 624 entered 19 linked 2 probed 0 same
+tbwrprobe steady: ran 55 r4 624 entered 10 linked 4 probed 0 same
 bie nomask warm: ran 31 r4 44 entered 7 linked 1 probed 0 same
 bie nomask steady: ran 31 r4 44 entered 2 linked 1 probed 0 same
 bie dec50 warm: ran 64 r4 116 entered 11 linked 1 probed 0 same
 bie dec50 steady: ran 64 r4 116 entered 9 linked 2 probed 0 same
+mfc putllc fail warm: ran 55 r4 2 entered 23 linked 2 probed 0 same
+mfc putllc fail steady: ran 55 r4 2 entered 1 linked 1 probed 0 same
+mfc dma code warm: ran 22 r4 101 entered 12 linked 0 probed 0 same
+mfc dma code steady: ran 22 r4 101 entered 12 linked 0 probed 0 same
+mfc dma code spu1: ran 17 r4 100 same
+mfc dma code spu0 after spu1: ran 17 r4 55 entered 9 linked 0 probed 0 same

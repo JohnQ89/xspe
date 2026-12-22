@@ -52,8 +52,10 @@
 ;; DMA), through the space's write hook (defmem spu): a write that hits a
 ;; block of the running instance makes the block leave after it
 (defun isa.spu::spu-mem-wrote (cpu addr nbytes)
-  (declare (type isa.spu:spu cpu) (type u32 addr nbytes) (ignore cpu))
-  (lcode-written addr nbytes))
+  (declare (type isa.spu:spu cpu) (type u32 addr nbytes))
+  (if (lcode-written addr nbytes)
+      (progn (setf (isa.spu::spu-chain-leave cpu) 1) t)
+      nil))
 
 ;;; ---- the guest ---------------------------------------------------------------------------------
 
@@ -86,9 +88,9 @@
 
   (defun spu-no-chain-p (insn)
     "does INSN disable chaining out of its block? Channels that alter the decrementer,
-     unmask/acknowledge/read events, read the decrementer, or drain the MFC queue; and bisled.
-     E=1, D=0 indirect branches chain through rec-emit-link-guard (leaving only when spu-ie is 1
-     and event-mask is nonzero)"
+     unmask/acknowledge/read events, or read the decrementer; and bisled.
+     E=1, D=0 indirect branches and wrch MFC_Cmd/MFC_WrListStallAck chain through
+     rec-emit-link-guard"
     (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
            (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
            (has-effect (lambda (name)
@@ -101,7 +103,7 @@
         ((funcall has-effect "SPU-CHAN-WRITE")
          `(case (ldb (byte 7 7) insn)
             ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-wreventmask+ ,isa.spu::+spu-wreventack+
-              ,isa.spu::+spu-wrdec+ ,isa.spu::+mfc-cmd+ ,isa.spu::+mfc-wrliststallack+) t)
+              ,isa.spu::+spu-wrdec+) t)
             (t nil)))
         ((funcall has-effect "SPU-CHAN-READ")
          `(case (ldb (byte 7 7) insn)
@@ -111,6 +113,17 @@
          `(= (ldb (byte 7 7) insn) ,isa.spu::+spu-rdeventstat+))
         ((funcall has-effect "SPU-EVENT-PENDING") t)
         (t nil))))
+
+  (defun spu-mfc-cmd-write-p (insn)
+    "does INSN write channels (wrch)?"
+    (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
+           (writes (isel::guest-writes insn (isel::guest-assumptions insn))))
+      (and (some (lambda (p)
+                   (let ((k (car p)))
+                     (and (consp k) (eq (car k) :effect) (symbolp (second k))
+                          (string= (symbol-name (second k)) "SPU-CHAN-WRITE"))))
+                 writes)
+           t)))
 
   (defun spu-ie-enable-p (insn)
     "does INSN write spu-ie (an indirect branch with D/E bits)?"
@@ -173,6 +186,20 @@
             (or ,@(nreverse clauses))))))
 
 (define-spu-ie-branch-p)
+
+(defmacro define-spu-mfc-cmd-p ()
+  (let ((clauses nil))
+    (dolist (i (isa-insn-list 'isa.spu::spu))
+      (when (spu-mfc-cmd-write-p i)
+        (push `(= (logand insn ,(insn-mask i)) ,(insn-match i)) clauses)))
+    `(defun spu-rec-mfc-cmd-p (insn)
+       "T when SPU instruction word INSN is wrch to MFC_Cmd or MFC_WrListStallAck"
+       (declare (type u32 insn))
+       (and (let ((ch (ldb (byte 7 7) insn)))
+              (or (= ch ,isa.spu::+mfc-cmd+) (= ch ,isa.spu::+mfc-wrliststallack+)))
+            (or ,@(nreverse clauses))))))
+
+(define-spu-mfc-cmd-p)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -264,9 +291,9 @@
 (defparameter *spu-rec-pre-index* 0 "the instruction whose entry the call was")
 
 (define-state-mirror spu-mirror-copy spu-mirror-same isa.spu:spu
-  ;; the write filter's pages (defmem spu): the run loop's, which an interpreter alone keeps none of; the
-  ;; recompiler's spill area
-  :unchecked (code-pages written-pages wanted-pages rec-spill))
+  ;; the write filter's pages (defmem spu): the run loop's, which an interpreter alone keeps none of;
+  ;; chain-leave and the recompiler's spill area
+  :unchecked (code-pages written-pages wanted-pages chain-leave rec-spill))
 
 (defmacro spu-step-body (fn)
   "one SPU instruction (its function FN) as spu-step runs it, the decoding
@@ -312,15 +339,25 @@
              (setq *spu-rec-pre-taken* 1 *spu-rec-pre-word* insn *spu-rec-pre-index* (isa.spu:spu-decode insn)))
            nil)
          (defun rec-emit-link-guard ()
-           "on SPU E=1, D=0 indirect branches, leave the chain when spu-ie is 1 and
-            (event-mask & (event-stat | +spu-event-tm+)) != 0 so spu-rec-run takes any pending
-            interrupt or caps the budget for an unmasked decrementer"
-           (if (and (= *rec-cell-per-inst* 1) (spu-rec-ie-branch-p *rec-insn-word*))
-               (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
-                                            (slot-offset isa.spu::spu isa.spu::event-mask)
-                                            (slot-offset isa.spu::spu isa.spu::event-stat)
-                                            isa.spu:+spu-event-tm+)
-               0))
+           "on SPU E=1, D=0 indirect branches, leave when spu-ie is 1 and
+            (event-mask & (event-stat | +spu-event-tm+)) != 0. Any event the SPU can raise
+            itself while interrupts are on is either the decrementer (+spu-event-tm+, which
+            leaves here so spu-rec-run caps the budget) or from its own MFC command (whose
+            guard below leaves whenever spu-ie is 1); changing event-mask already ends the
+            chain via spu-no-chain-p, and events raised by another thread have no fixed
+            instruction boundary and may be taken at the end of the turn. On wrch MFC_Cmd /
+            MFC_WrListStallAck, leave when chain-leave is set (DMA wrote a code page or
+            spu-ie is 1)"
+           (cond
+             ((/= *rec-cell-per-inst* 1) 0)
+             ((spu-rec-ie-branch-p *rec-insn-word*)
+              (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
+                                           (slot-offset isa.spu::spu isa.spu::event-mask)
+                                           (slot-offset isa.spu::spu isa.spu::event-stat)
+                                           isa.spu:+spu-event-tm+))
+             ((spu-rec-mfc-cmd-p *rec-insn-word*)
+              (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::chain-leave)))
+             (t 0)))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
            :fetch spu-rec-fetch :plans (spu-rec-plans) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
@@ -329,15 +366,25 @@
            :call-hook spu-rec-pre-call :call-hook-if (/= *spu-rec-lockstep* 0)))
       '(progn
          (defun rec-emit-link-guard ()
-           "on SPU E=1, D=0 indirect branches, leave the chain when spu-ie is 1 and
-            (event-mask & (event-stat | +spu-event-tm+)) != 0 so spu-rec-run takes any pending
-            interrupt or caps the budget for an unmasked decrementer"
-           (if (and (= *rec-cell-per-inst* 1) (spu-rec-ie-branch-p *rec-insn-word*))
-               (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
-                                            (slot-offset isa.spu::spu isa.spu::event-mask)
-                                            (slot-offset isa.spu::spu isa.spu::event-stat)
-                                            isa.spu:+spu-event-tm+)
-               0))
+           "on SPU E=1, D=0 indirect branches, leave when spu-ie is 1 and
+            (event-mask & (event-stat | +spu-event-tm+)) != 0. Any event the SPU can raise
+            itself while interrupts are on is either the decrementer (+spu-event-tm+, which
+            leaves here so spu-rec-run caps the budget) or from its own MFC command (whose
+            guard below leaves whenever spu-ie is 1); changing event-mask already ends the
+            chain via spu-no-chain-p, and events raised by another thread have no fixed
+            instruction boundary and may be taken at the end of the turn. On wrch MFC_Cmd /
+            MFC_WrListStallAck, leave when chain-leave is set (DMA wrote a code page or
+            spu-ie is 1)"
+           (cond
+             ((/= *rec-cell-per-inst* 1) 0)
+             ((spu-rec-ie-branch-p *rec-insn-word*)
+              (rec-guard-slot8-mask-or-imm (slot-offset isa.spu::spu isa.spu::ie)
+                                           (slot-offset isa.spu::spu isa.spu::event-mask)
+                                           (slot-offset isa.spu::spu isa.spu::event-stat)
+                                           isa.spu:+spu-event-tm+))
+             ((spu-rec-mfc-cmd-p *rec-insn-word*)
+              (rec-guard-slot8 (slot-offset isa.spu::spu isa.spu::chain-leave)))
+             (t 0)))
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
            :fetch spu-rec-fetch :plans (spu-rec-plans) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
@@ -404,7 +451,9 @@
                               (/= (isa.spu:spu-ie cpu) 0)
                               (/= (logand (isa.spu:spu-event-mask cpu)
                                           (logior (isa.spu:spu-event-stat cpu) isa.spu:+spu-event-tm+))
-                                  0)))
+                                  0))
+                         (and (spu-rec-mfc-cmd-p last-word)
+                              (/= (isa.spu::spu-chain-leave cpu) 0)))
                      (return *ref-chain-total*)
                      (let* ((base-cell (aref *lcode-cell* slot))
                             (cell (+ base-cell (* 2 *ref-chain-inst*)))
@@ -588,7 +637,8 @@
                            (host-rec-pending-set (if (and (= *spu-rec-lockstep* 1) (= *spu-rec-pre-taken* 1))
                                                      +code-full+ (host-code-last-cell))
                                                  (isa.spu:spu-pc cpu) *rec-gen*)
-                           (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k)))
+                           (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k))
+                                 (isa.spu::spu-chain-leave cpu) 0)
                            (host-lcode-leave-set 0)
                            (when (= *spu-rec-lockstep* 1) (spu-rec-check cpu k))
                            (setq ran (+ ran k))))
@@ -597,7 +647,8 @@
                            (setq ent (+ ent 1)
                                  blk-ran (+ blk-ran k)
                                  ran-nat (+ ran-nat (spu-rec-native-of slot k)))
-                           (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k)))
+                           (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k))
+                                 (isa.spu::spu-chain-leave cpu) 0)
                            (host-lcode-leave-set 0)
                            (when (= *spu-rec-lockstep* 1) (spu-rec-check cpu k))
                            (setq ran (+ ran k))))))

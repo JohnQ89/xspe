@@ -48,6 +48,43 @@
   (setf (aref (isa.spu:spu-gpr cpu) 5) (* (tturns i) #x00000001000000010000000100000001))
   (isa.spu:spu-start cpu +torg+))
 
+;; two-thread getllar wait test: thread 0 delays then writes #x12345678 to EA #x20000 via put;
+;; thread 1 spins in a chained getllar loop (wrch MFC_Cmd with spu-ie = 0) and must see the write
+;; within a single turn
+(defprogram *gll-writer* #x5000
+  (il 3 500)
+  wdelay (ai 3 3 -1) (brnz 3 wdelay)
+  (ila 10 #x10000) (ilhu 20 #x1234) (iohl 20 #x5678) (stqd 20 0 10)
+  (il 12 0) (ila 11 #x20000) (il 13 16) (il 14 0) (il 15 #x20)
+  (wrch 16 10) (wrch 17 12) (wrch 18 11) (wrch 19 13) (wrch 20 14) (wrch 21 15)
+  (stop #x21))
+
+(defprogram *gll-waiter* #x5100
+  (ila 10 #x10000) (il 12 0) (ila 11 #x20000) (il 15 #xD0)
+  (ilhu 21 #x1234) (iohl 21 #x5678)
+  gwait
+  (wrch 16 10) (wrch 17 12) (wrch 18 11) (wrch 21 15) (rdch 19 27)
+  (lqd 4 0 10)
+  (ceq 22 4 21)
+  (brz 22 gwait)
+  (stop #x22))
+
+(declaim (type u8 *tphase*))
+(defparameter *tphase* 0)
+
+(defun tload-gll (cpu i)
+  (declare (type isa.spu:spu cpu) (type u32 i))
+  (spu-mirror-copy cpu *zero-spu*)
+  (if (= i 0)
+      (progn
+        (dotimes (k (length *gll-writer*))
+          (isa.spu:spu-ls-store cpu (+ #x5000 (* 4 k)) 4 (aref *gll-writer* k)))
+        (isa.spu:spu-start cpu #x5000))
+      (progn
+        (dotimes (k (length *gll-waiter*))
+          (isa.spu:spu-ls-store cpu (+ #x5100 (* 4 k)) 4 (aref *gll-waiter* k)))
+        (isa.spu:spu-start cpu #x5100))))
+
 ;; thread I: its SPU, instance I, run to its stop
 (define-entry rec-thread-body "rec_thread_body" (i)
   (declare (type u32 i))
@@ -78,7 +115,18 @@
   (host-write-string ", new epochs ") (host-write-udec (lcode-bumps))
   (host-write-string ", run ") (host-write-udec (lcode-entered))
   (host-write-string ", instructions in them ") (host-write-udec (lcode-ran))
-  (host-newline))
+  (host-newline)
+  ;; phase 2: chained getllar wait loop seeing another thread's write within one turn
+  (dotimes (j 32) (mem-write 32 (+ #x20000 (* 4 j)) 0))
+  (dotimes (i 2)
+    (tload-gll (aref *trec* i) i)
+    (lcode-wrote i 0 #x40000))
+  (host-test-threads 2)
+  (let ((got (ldb (byte 32 96) (aref (isa.spu:spu-gpr (aref *trec* 1)) 4)))
+        (st (isa.spu:spu-status (aref *trec* 1))))
+    (host-write-string "getllar wait: saw ") (host-write-hex got 8)
+    (host-write-string (if (and (= got #x12345678) (logtest st isa.spu::+spu-stopped+)) " ok" " FAIL"))
+    (host-newline)))
 
 (declaim (type isa.spu:spu *zero-spu*))
 (defparameter *zero-spu* (isa.spu:make-spu) "a cleared SPU")

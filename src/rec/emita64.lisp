@@ -608,6 +608,14 @@
   (rec-a64 (a64w cbnz-64 :rt 10 :imm19 0))
   *rec-pos*)
 
+(defun rec-guard-slot8 (off)
+  "link guard that branches out when the 8-bit slot at OFF is nonzero -> where that branch ends
+   (uses X10 only; preserves X9 and X15)"
+  (declare (type u32 off))
+  (rec-a64-ctx 1 1 10 off)
+  (rec-a64 (a64w cbnz-32 :rt 10 :imm19 0))
+  *rec-pos*)
+
 (defun rec-guard-slot8-mask-or-imm (off8 off-mask off-stat imm)
   "link guard that branches out when the boolean (0/1) 8-bit slot at OFF8 is nonzero AND
    (slot32[OFF-MASK] & (slot32[OFF-STAT] | IMM)) != 0 -> where that branch ends

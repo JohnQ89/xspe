@@ -101,6 +101,8 @@
   (code-pages 0 :type (unsigned-byte 64))
   (written-pages 0 :type (unsigned-byte 64))
   (wanted-pages 0 :type (unsigned-byte 64))
+  ;; 1 when a chained MFC command wrote a code page or ran with spu-ie = 1 (rec/spu.lisp)
+  (chain-leave 0 :type (unsigned-byte 8))
   ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
   ;; registers, dead at the instruction's end; the interpreter never reads it
   (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
