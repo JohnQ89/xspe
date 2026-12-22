@@ -289,13 +289,13 @@ def check_file(path, changed=None):
 
 
 def in_scope(path):
-    """A Claude file: CLAUDE.md, Markdown under .claude/ (not other checkouts in .claude/worktrees), or a memory file"""
+    """An agent file: AGENTS.md, CLAUDE.md, Markdown under .claude/ (not other checkouts in .claude/worktrees), or a memory file"""
     p = os.path.abspath(path).replace('\\', '/')
     if not p.endswith('.md'):
         return False
     if '/.claude/worktrees/' in p or '/ste100/test/' in p:
         return False
-    if os.path.basename(p) == 'CLAUDE.md':
+    if os.path.basename(p) in ('AGENTS.md', 'CLAUDE.md'):
         return True
     if re.search(r'/\.claude/projects/[^/]+/memory/', p):
         return True
@@ -303,7 +303,10 @@ def in_scope(path):
 
 
 def repo_files():
-    files = [os.path.join(ROOT, 'CLAUDE.md')]
+    top = os.path.join(ROOT, 'AGENTS.md')
+    if not os.path.exists(top):
+        top = os.path.join(ROOT, 'CLAUDE.md')
+    files = [top]
     files += sorted(glob.glob(os.path.join(ROOT, '.claude', '**', '*.md'), recursive=True))
     return [f for f in files if os.path.exists(f) and in_scope(f)]
 

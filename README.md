@@ -69,6 +69,6 @@ repository, shows how much of each ISA and machine is described.
 | [src/sys/ps4/README.md](src/sys/ps4/README.md) | The PS4 machine (`-DXSPE_MACHINE=ps4`): x86-64 as a guest, its address space, the game |
 | [src/os/orbis/README.md](src/os/orbis/README.md) | The Orbis OS family's shared area (PS4, PS5): SELF/ELF and PRX loading, NIDs, the kernel HLE |
 | [src/sys/ps5/README.md](src/sys/ps5/README.md) | The PS5 machine (`-DXSPE_MACHINE=ps5`), a stub: its hardware, its system software and how it relates to the PS4's, what is stubbed, the plan |
-| [CLAUDE.md](CLAUDE.md), [.claude/](.claude/) | Claude Code: the rules sessions get wrong, the skills (building, testing, ctil, ISAs, the Sail, isel pairs, HLE, the PS3's LV2, PPU and RSX, ...), the experts and reviewers, and the hooks (the command guard, the ASD-STE100 checker) |
+| [AGENTS.md](AGENTS.md) (`CLAUDE.md` symlink), [.claude/](.claude/) | Agent policy: the rules sessions get wrong, the skills (building, testing, ctil, ISAs, the Sail, isel pairs, HLE, the PS3's LV2, PPU and RSX, ...), the experts and reviewers, and the hooks (the command guard, the ASD-STE100 checker) |
 
 Licence: GPL-3.0-or-later ([COPYING](COPYING)).
