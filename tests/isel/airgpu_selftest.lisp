@@ -49,11 +49,11 @@
 
 (defun airgpu-selftest-input-a (g c)
   (declare (type u32 g c))
-  (wrap 32 (+ (* g 13) (* c 3) 1)))
+  (if (and (= g 7) (= c 0)) #xAAAAAAAA (wrap 32 (+ (* g 13) (* c 3) 1))))
 
 (defun airgpu-selftest-input-b (g c)
   (declare (type u32 g c))
-  (wrap 32 (+ (* g 7) (* c 5) 2)))
+  (if (and (= g 7) (= c 0)) #x55555555 (wrap 32 (+ (* g 7) (* c 5) 2))))
 
 (defun write-airgpu-selftest-data ()
   "Write selftest and skipcase inputs, references, skips and cases."
@@ -79,16 +79,25 @@
         (skip (make-array +airgpu-selftest-skipwords+ :element-type '(unsigned-byte 32) :initial-element 0)))
     (dotimes (g +airgpu-selftest-n+)
       (let ((base (* g 256)))
-        ;; slot 0: the x reference is NaN (#x7FC00000), so the non-finite
-        ;; skip path counts it; skip word bit 1 marks lane y skipped.
+        ;; slot 0: kernel computes integer a + b.
+        ;; x: #x3FC00000 + #x40000000 = #x7FC00000 (NaN, tests float-mode non-finite skip).
+        ;; y: #x3F800000 + #x00800000 = #x40000000 (2.0f), reference set to 100.0f and
+        ;;    marked skipped (bit 1), so ignoring .skip fails this case.
+        ;; z: #x40000000 + #x00400000 = #x40400000 (3.0f).
+        ;; w: #x40400000 + #x00400000 = #x40800000 (4.0f).
         (setf (aref in base) #x3FC00000
               (aref in (+ base 4)) #x40000000
               (aref want (+ base 128)) #x7FC00000
-              (aref skip (+ (* g 64) 32)) 2) ; lane y of slot 0 is a skip-file lane
-        (dotimes (c 3)
-          (let ((cc (+ c 1)))
-            (setf (aref in (+ base 4 cc)) cc
-                  (aref want (+ base 128 cc)) cc)))))
+              (aref in (+ base 1)) #x3F800000
+              (aref in (+ base 5)) #x00800000
+              (aref want (+ base 129)) #x42C80000
+              (aref skip (+ (* g 64) 32)) 2
+              (aref in (+ base 2)) #x40000000
+              (aref in (+ base 6)) #x00400000
+              (aref want (+ base 130)) #x40400000
+              (aref in (+ base 3)) #x40400000
+              (aref in (+ base 7)) #x00400000
+              (aref want (+ base 131)) #x40800000)))
     (isel::gpu-air-write-u32s "skipcase" "in" in +airgpu-selftest-words+)
     (isel::gpu-air-write-u32s "skipcase" "want" want +airgpu-selftest-words+)
     (isel::gpu-air-write-u32s "skipcase" "skip" skip +airgpu-selftest-skipwords+))

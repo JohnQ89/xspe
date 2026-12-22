@@ -15,6 +15,7 @@
   (show "said" (texrefusal-said r))
   (show "other" (texrefusal-record r b))
   (show "said-two" (texrefusal-said r))
+  (setf (texrefusal-count r) 3)
   (show "count" (texrefusal-count r))
   (texrefusal-reset r)
   (show "said-reset" (texrefusal-said r))

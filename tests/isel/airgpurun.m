@@ -10,9 +10,11 @@
 // buffer(16) and buffer(17)), NAME.in (buffer(0): 64 vec4s per invocation,
 // inputs in slots 0..31) and NAME.want (the reference: 64 vec4s per
 // invocation). NAME.skip, when there is one (64 words per invocation, bit c
-// of word 32 + k: component c of slot 32 + k), names lanes to skip. Lanes
-// the reference marks non-finite are counted too, never compared. Prints one
-// line per case; exits 1 on a mismatch, 77 (SKIP) without a device.
+// of word 32 + k: component c of slot 32 + k), names lanes to skip. In float
+// mode, lanes the reference marks non-finite are counted too, never compared;
+// in bit mode every word not in .skip is compared. A case that compares no
+// lanes fails. Prints one line per case; exits 1 on a mismatch, 77 (SKIP)
+// without a device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
@@ -92,7 +94,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 	id<MTLCommandBuffer> cb = nil;
 	id<MTLComputeCommandEncoder> enc = nil;
 	NSError *err = nil;
-	uint32_t bad = 0, skipped_skip = 0, skipped_nonfinite = 0, g, k, c;
+	uint32_t bad = 0, compared = 0, skipped_skip = 0, skipped_nonfinite = 0, g, k, c;
 	const uint32_t *got, *wants, *skipw;
 	int rc = 1;
 
@@ -207,10 +209,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 					uint32_t wa, wb;
 					memcpy(&wa, &got[at], 4);
 					memcpy(&wb, &wants[at], 4);
-					if (!isfinite(b)) {
-						skipped_nonfinite++;
-						continue;
-					}
+					compared++;
 					if (wa != wb && bad++ < 4)
 						printf("%s: invocation %u word %u: got %08x, the interpreter %08x\n",
 						       name, g, (32 + k) * 4 + c, wa, wb);
@@ -223,6 +222,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 					skipped_nonfinite++;
 					continue;
 				}
+				compared++;
 				{
 					int ok = isfinite(a) &&
 						 fabs((double)a - (double)b) <= abs_tol + rel_tol * fabs((double)b);
@@ -234,7 +234,11 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 		}
 	if (bad)
 		rc = 1;
-	else {
+	else if (compared == 0) {
+		fprintf(stderr, "airgpurun: %s: no lanes compared (%u from the .skip file, %u non-finite)\n",
+			name, skipped_skip, skipped_nonfinite);
+		rc = 1;
+	} else {
 		printf("%s: %u invocations agree", name, invocations);
 		if (skipped_skip || skipped_nonfinite)
 			printf(", %u lanes not compared (%u from the .skip file, %u non-finite "

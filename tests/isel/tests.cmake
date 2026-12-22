@@ -1966,7 +1966,7 @@ add_test(NAME isel_airgpu
         -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_airgpu.rsp ${XSPE_CC_ARG}
         "-DINPUT=${isel_airgpu_lisp};${CMAKE_CURRENT_LIST_DIR}/airgpu_selftest.lisp"
         -DTESTSRC=${CMAKE_CURRENT_LIST_DIR}/airgpurun.m
-        -DLIVE=${isel_airval_live}
+        -DLIVE=${isel_airval_live} -DSELFTEST_NEG=ON
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_airgpu
         -P ${CMAKE_CURRENT_LIST_DIR}/airgpu.cmake)
 set_tests_properties(isel_airgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
