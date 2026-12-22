@@ -29,6 +29,7 @@
   * [Fiber switches' code forms](#fiber-switches-code-forms)
   * [Audio hosts' waits (the audio agent's question)](#audio-hosts-waits-the-audio-agents-question)
 * [The boundary: src/isa or src/hostisa](#the-boundary-srcisa-or-srchostisa)
+* [What raw means in a back end's name](#what-raw-means-in-a-back-ends-name)
 * [The kit's table (cmake/hostisa.cmake)](#the-kits-table-cmakehostisacmake)
   * [A back end's choices (`:choices`)](#a-back-ends-choices-choices)
   * [What the device's facts let the present aim at, and its paths](#what-the-devices-facts-let-the-present-aim-at-and-its-paths)
@@ -640,6 +641,22 @@ under the host ISA's API, plus a grv node kind (`defgrv-kind "isa.cmd"
 its CPU a cost model's measured `defvkcost` fit (lavapipe's:
 `src/isa/spirv/cost/mesa/lavapipe.lisp`, loaded by the solver alone).
 `hostcmd-cpu` reads `:cost`, else `:price`, else the sum of `:splits`.
+
+## What raw means in a back end's name
+
+A `raw` row (`x11_raw`, `wayland_raw`, `io_uring_raw`) has no library of
+the API it speaks between the kit and the other side. What it calls
+instead depends on the host:
+
+| Host | A raw row calls | Not |
+|---|---|---|
+| Windows | the Nt functions, by the names ntdll exports | the Win32 functions over them, nor `syscall` with a number of ours: the numbers change from one Windows to the next |
+| Linux, FreeBSD | the system calls | the library over them (liburing) |
+| A protocol (X11, Wayland) | the C library's `open`, `read`, `write` and sockets, with the protocol written by us | the protocol's library (Xlib, XCB, libwayland) |
+
+Three older names say something else: `win_raw` is a window by plain
+Win32 calls, `rawinput` is the name of a Win32 API, and `raw` of
+`XSPE_NET_HOST` means the console's layer 2 frames.
 
 ## The kit's table (cmake/hostisa.cmake)
 
