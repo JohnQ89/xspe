@@ -24,6 +24,13 @@ if(NOT WIN32)
 endif()
 add_test(NAME dos_plainc COMMAND dos_plainc)
 
+# The dos resolute, compiled as a kit's, asks for no function of a C library, which a kit does not have (nolibc.cmake)
+if(XSPE_HAVE_I486 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+    add_test(NAME dos_nolibc COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DNM=${CMAKE_NM}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dosnolibc
+        -P ${xspe_tests}/dos/nolibc.cmake)
+endif()
+
 # Programs for MS-DOS (the dos resolute under the loader XSPE.COM, tools/dosload), run in 86Box under
 # FreeDOS: what they write to port 0xE9 against golden files. Registered only when the loader is built
 # and the inputs are given: an 86Box with [OPTN64]'s dos/86box.patch (port 0xE9 to a file, the exit

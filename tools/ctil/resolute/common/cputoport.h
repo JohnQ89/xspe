@@ -246,7 +246,11 @@ static inline int ctil_apple_qos_tier_for_mask(uint64_t lo, uint64_t hi)
 	return 0;
 }
 
-#if defined(__linux__) || defined(__ANDROID__)
+#if !__STDC_HOSTED__
+/* a freestanding kit (MS-DOS, by a compiler of whatever system built it): no C library, and no system to ask */
+static uint32_t ctil_topo_probe_platform(void) { return 0; }
+
+#elif defined(__linux__) || defined(__ANDROID__)
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
