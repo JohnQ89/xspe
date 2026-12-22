@@ -68,7 +68,11 @@ Sources ([SCARLETNX], [EDEN], docs/refs.md): ScarletNX `src/nx/gpu/shader/sail/*
 encodings are Eden's `maxwell.inc`, GPL-2.0-or-later), and the translator
 functions the Sail calls (`emit_int.c`, `registers.c`, `emit_memory.c`).
 The Sail describes ScarletNX's translator, not the hardware: where they
-can differ, a body says so (IADD's carry in of 2).
+can differ, a body says so. One such place is known: with .X, a negation is
+the NOT of its operand and the carry in is CC.C alone, so IADD.CC and
+IADD.X subtract 64 bits (IADD and IADD32I, from [NAK]; the Sail adds 1
+more). Not known, and left as the Sail has them: .X with both negations
+(.PO), and a negation with .X in IADD3, IMAD and LEA.
 
 ### The normalized vocabulary (SM53)
 

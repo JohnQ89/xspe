@@ -10,6 +10,35 @@ iadd 5 + c[3][8]                 00000069
 iadd32i 5 + -2                   00000003
 iadd to RZ                       00000000
 iadd RZ + 5                      00000005
+9:5 - 4:3: high                  00000005
+9:5 - 4:3: low                   00000002
+9:3 - 4:5, a borrow: high        00000004
+9:3 - 4:5, a borrow: low         FFFFFFFE
+0:0 - 0:0: high                  00000000
+0:0 - 0:0: low                   00000000
+4:3 - 4:3: high                  00000000
+4:3 - 4:3: low                   00000000
+9:3 - 4:3, equal low: high       00000005
+9:3 - 4:3, equal low: low        00000000
+4:5 - 4:3, equal high: high      00000000
+4:5 - 4:3, equal high: low       00000002
+1:0 - 0:1: high                  00000000
+1:0 - 0:1: low                   FFFFFFFF
+0:0 - 0:1: high                  FFFFFFFF
+0:0 - 0:1: low                   FFFFFFFF
+-(4:3) + 9:5: high               00000005
+-(4:3) + 9:5: low                00000002
+-(4:5) + 9:3, a borrow: high     00000004
+-(4:5) + 9:3, a borrow: low      FFFFFFFE
+1:-1 + 2:1, no negation: high    00000004
+1:-1 + 2:1, no negation: low     00000000
+iadd32i.cc -3 + 5                00000002
+iadd32i.x -4 + 9, C 1            00000005
+iadd32i.cc -5 + 3                FFFFFFFE
+iadd32i.x -4 + 9, C 0            00000004
+1:0:0 - 0:0:1: low               FFFFFFFF
+1:0:0 - 0:0:1: middle            FFFFFFFF
+1:0:0 - 0:0:1: high              00000000
 iadd3 5 + 5 - 5                  00000005
 iadd3 hi(a) + lo(b)              00000004
 iadd3 (a << 16) + c              00010005

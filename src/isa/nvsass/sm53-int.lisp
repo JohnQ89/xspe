@@ -29,12 +29,16 @@
 
 ;; a + b as IADD makes it (emit_int.c shader_integer_add): avg 1 negates b, 2
 ;; a, 3 adds one; x adds CC.C; cc writes CC. A negation is the NOT of the
-;; operand and a carry in of 1, so that CC.C is the carry of that sum. With
-;; x the carry in can be 2: the carry out is then the carry of either of the
-;; two additions, as the translator makes it.
-;; HYPOTHESIS: O for a carry in of 2 is the signed overflow of the whole sum
-;; (ADD-OVERFLOW); the translator's formula ignores the carry in. Neither is
-;; checked against the hardware.
+;; operand and a carry in of 1, so that CC.C is the carry of that sum. With x
+;; the carry in is CC.C alone: the 1 went into the low word's sum, and CC.C is
+;; its carry, so IADD.CC and IADD.X with the same negation subtract 64 bits
+;; ([NAK] ir.rs OpIAdd2 and OpIAdd2X: INeg is !src + 1, .X takes the NOT and the
+;; carry, compared with a card by hw_tests.rs test_op_iadd2x; codegen's
+;; split64BitOpPostRA writes a 64-bit subtraction as that pair). The Sail and
+;; Ryujinx add both.
+;; HYPOTHESIS: avg 3 with x adds 1 and CC.C, as the Sail does: no other source
+;; has it. The carry in can then be 2, the carry out is the carry of either of
+;; the two additions, and O the signed overflow of the whole sum (ADD-OVERFLOW).
 (defmacro int-add (a-form b-form avg x cc)
   (let ((a (gensym "A")) (b (gensym "B")) (cin (gensym "CIN")) (s0 (gensym "S0")) (s (gensym "S")) (xc (gensym "XC")))
     `(let* ((,a (if (= ,avg 2) (not32 ,a-form) ,a-form))
@@ -42,7 +46,7 @@
             ;; the carry in as a choice on avg, so that each path's carry in
             ;; is a constant where x is 0 (a search splits on an IF's test)
             (,xc (if (= ,x 1) (reg-field cc cf) 0))
-            (,cin (if (= ,avg 0) ,xc (+ 1 ,xc)))
+            (,cin (cond ((= ,avg 0) ,xc) ((= ,avg 3) (+ 1 ,xc)) ((= ,x 1) ,xc) (t 1)))
             (,s0 (wrap 32 (+ ,a ,b)))
             (,s (wrap 32 (+ ,s0 ,cin))))
        (when (= ,cc 1)

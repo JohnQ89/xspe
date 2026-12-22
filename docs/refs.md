@@ -2319,6 +2319,10 @@ they belong to.
   and the header's size (SPHV4_SHADER_HEADER_SIZE, 32 words; version 4
   where sm >= 73). Checked by the test sm86_enc_nak (XSPE_REGEN,
   XSPE_MESA_DIR: a checkout of the fork at this commit).
+  For SM53, read at the tag `mesa-26.2.6`: `ir.rs` (OpIAdd2, OpIAdd2X), `sm50.rs` (their encoders), `builder.rs`
+  (`iadd64`) and `hw_tests.rs` (`test_op_iadd2x`, `test_iadd64`): IADD's negation with .X is the NOT of the operand,
+  with no 1 of its own (src/isa/nvsass/sm53-int.lisp, INT-ADD). [MESAGM107]'s tree at that tag agrees:
+  `nv50_ir_build_util.cpp`, `split64BitOpPostRA`.
 - **[MESAMME]** Mesa's macro unit of the Turing and later 3D engines,
   `src/nouveau/mme/`, MIT (copyright 2022 Collabora, Ltd.); read in the
   scarletnx/mesa fork at commit `ddccd84425715d8b60525627bcd526800b863235`.
