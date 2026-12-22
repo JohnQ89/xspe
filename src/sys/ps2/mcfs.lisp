@@ -699,19 +699,27 @@
     (setf (aref *fd-used* fd) 0)
     (mcfs-ioerr r)))
 
-(defun fio-mc-dread (fd buf)
-  "the next entry of the directory open as FD to the EE's io_dirent at flat BUF (its stat, 40 bytes, then its name
-   in 256) -> 1, 0 at the end, or -9 (FD no directory)"
-  (declare (type (unsigned-byte 32) fd buf))
-  (unless (= (aref *fd-used* fd) 5) (return-from fio-mc-dread -9))
+(defun fio-mc-dread-ex (fd buf stat-bytes)
+  "the next entry of the directory open as FD to guest BUF (0: nowhere): its stat (40 bytes zero-padded to
+   STAT-BYTES: 40 for old io_dirent, 64 for FILEIO 2200+ STATEX), then its name in 256 -> 1, 0 at the end, or
+   -9 (FD no directory)"
+  (declare (type (unsigned-byte 32) fd buf stat-bytes))
+  (unless (= (aref *fd-used* fd) 5) (return-from fio-mc-dread-ex -9))
   (let* ((h (aref *fd-lba* fd)) (slot (aref *mch-slot* h)) (e (mcfs-dread h)))
     (declare (type (unsigned-byte 32) h slot e))
     (if (>= e #xFFFFFFFE)
         0
         (progn (unless (= buf 0)
                  (mcfs-stat slot e buf)
-                 (dotimes (k 256) (ram-write8 (+ buf 40 k) (if (< k 32) (mcfs-r8 slot (+ e 64 k)) 0))))
+                 (loop for k from 40 below stat-bytes do (ram-write8 (+ buf k) 0))
+                 (dotimes (k 256) (ram-write8 (+ buf stat-bytes k) (if (< k 32) (mcfs-r8 slot (+ e 64 k)) 0))))
                1))))
+
+(defun fio-mc-dread (fd buf)
+  "the next entry of the directory open as FD to the EE's io_dirent at flat BUF (its stat, 40 bytes, then its name
+   in 256) -> 1, 0 at the end, or -9 (FD no directory)"
+  (declare (type (unsigned-byte 32) fd buf))
+  (fio-mc-dread-ex fd buf 40))
 
 ;;; ---- MCSERV's calls (iop.lisp's MCSERV calls these with a card in the port) ------------------------------
 ;;; [PS2SDK] ee/rpc/memorycard/src/libmc.c lays the arguments out: a name's call (open, getdir, delete) port,

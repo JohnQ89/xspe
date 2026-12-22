@@ -563,9 +563,10 @@
    then a SIF command #x80000011 (a header alone) tells the EE's library, which signals the semaphore. 0
    open(flags, ., name), 1 close(fd), 2 read(fd, ee buffer, size), 3 write, 4 lseek(fd, offset, whence), 12
    getstat(stat, name): its answer carries the stat buffer's address and the stat, which the EE's library copies
-   there; and for a memory card's paths (mc0:, mc1:: mcfs.lisp) 6 remove(name), 7 mkdir(name), 8 rmdir(name), 9
-   dopen(name), 10 dclose(fd), 11 dread(fd, ee io_dirent). Another command answers -1, said once and counted as a
-   call without HLE -> 1 (answered)"
+   there; and for a memory card's paths (mc0:, mc1:: mcfs.lisp) 6 remove(name), 7 mkdir(mode, name), 8
+   rmdir(name), 9 dopen(name), 10 dclose(fd), 11 dread(fd, ee dirent): its answer carries the dirent pointer at
+   +20, a 64-byte STATEX at +24 and the 256-byte name at +88 (0x158 bytes). Another command answers -1, said
+   once and counted as a call without HLE -> 1 (answered)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (let* ((reply *fio-reply*)
          (result
@@ -580,11 +581,12 @@
              (2 (fio-read (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
              (3 (fio-write (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
              (4 (fio-seek (logand (a32 3) 31) (sext 32 (a32 4)) (a32 5)))
-             ((6 7 8) (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-path (+ args 12) (- fn 6)) 0))
+             ((6 8) (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-path (+ args 12) (- fn 6)) 0))
+             (7 (if (< (fio-mc-slot (+ args 16)) 2) (fio-mc-path (+ args 16) 1) 0))
              (9 (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-open 0 (+ args 12) 1) -2))
              (10 (let ((fd (logand (a32 3) 31)))
                    (if (= (aref *fd-used* fd) 5) (fio-mc-close fd) -9)))
-             (11 (fio-mc-dread (logand (a32 3) 31) (ee-addr (a32 4))))
+             (11 (fio-mc-dread-ex (logand (a32 3) 31) (if (= reply 0) 0 (+ reply 24)) 64))
              (12 (let ((slot (fio-mc-slot (+ args 16))))
                    (declare (type (unsigned-byte 32) slot))
                    (if (< slot 2)
@@ -600,9 +602,9 @@
     (unless (= reply 0)
       (ram-write32 reply (a32 0)) (ram-write32 (+ reply 4) fn) (ram-write32 (+ reply 8) (a32 1))
       (ram-write32 (+ reply 12) (a32 2)) (ram-write32 (+ reply 16) (wrap 32 result))
-      (if (= fn 12)
-          (ram-write32 (+ reply 20) (a32 3))
-          (dotimes (i 3) (ram-write32 (+ reply 20 (* 4 i)) 0))))
+      (cond ((= fn 12) (ram-write32 (+ reply 20) (a32 3)))
+            ((= fn 11) (ram-write32 (+ reply 20) (a32 4)))
+            (t (dotimes (i 3) (ram-write32 (+ reply 20 (* 4 i)) 0)))))
     (let ((s *sifq-stage*))
       (setf (aref s 0) 16 (aref s 1) 0 (aref s 2) #x80000011 (aref s 3) 0)
       (sifq-push 4))

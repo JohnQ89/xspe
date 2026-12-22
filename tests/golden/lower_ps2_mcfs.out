@@ -116,12 +116,15 @@ ok   EE stat buffer untouched
 ok FILEIO 2800: getstat missing: ENOENT
 ok FILEIO 2800: dopen mc0:/F22
 ok FILEIO 2800: dread entry 1 (.)
-ok   . mode (#x27) and name
+ok   reply+20 carries EE dirent ptr
+ok   . mode (#x27) at reply+24 and name at reply+88
+ok   STATEX pad bytes zeroed (reply+64..87)
+ok   EE dirent buffer untouched
 ok FILEIO 2800: dread entry 2 (..)
-ok   .. name
+ok   .. name at reply+88
 ok FILEIO 2800: dread entry 3 (hi.bin)
-ok   hi.bin mode (#x17) and size 8
-ok   hi.bin name
+ok   hi.bin mode (#x17) and size 8 in reply+24
+ok   hi.bin name at reply+88
 ok FILEIO 2800: dread end: 0
 ok FILEIO 2800: dclose
 ok FILEIO 2800: dclose again: EBADF

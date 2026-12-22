@@ -44,7 +44,7 @@
 (defmacro each-f (form)
   `(progn ,@(loop for k below 4 collect (subst (format nil "/SAVE/f~D" k) :name form))))
 
-;; FILEIO 2200+ (version 2800) arguments, return word, 64-byte reply buffer, stat/dirent/data buffers
+;; FILEIO 2200+ (version 2800) arguments, return word, 0x158-byte reply buffer, stat/dirent/data buffers
 (defconstant +fio-args+ #x280000)
 (defconstant +fio-ret+ #x281000)
 (defconstant +fio-reply+ #x282000)
@@ -65,7 +65,7 @@
             (push `(ram-write32 (+ +fio-args+ ,off) (wrap 32 ,x)) forms)
             (setq off (+ off 4)))))
     `(progn
-       (dotimes (k 64) (ram-write8 (+ +fio-reply+ k) #xAA))
+       (dotimes (k #x158) (ram-write8 (+ +fio-reply+ k) #xAA))
        (ram-write32 +fio-args+ ,sema)
        (ram-write32 (+ +fio-args+ 4) #x286000)
        (ram-write32 (+ +fio-args+ 8) 4)
@@ -233,7 +233,7 @@
   (iop-fileio #xFF +fio-args+ +fio-ret+ 8)
   (check "FILEIO 2800: init sets reply buffer" *fio-reply* +fio-reply+)
   (check "FILEIO 2800: init answers 2800" (ram-read32 +fio-ret+) #x30303832)
-  (check "FILEIO 2800: mkdir mc0:/F22" (fio22 7 20 "mc0:/F22") 0)
+  (check "FILEIO 2800: mkdir mc0:/F22" (fio22 7 20 0 "mc0:/F22") 0)
   (check "  answers 1 at once" (ram-read32 +fio-ret+) 1)
   (check "  reply header: sema and fn" (logior (ram-read32 +fio-reply+) (ash (ram-read32 (+ +fio-reply+ 4)) 16))
          (logior 20 (ash 7 16)))
@@ -266,14 +266,22 @@
   (check "FILEIO 2800: getstat missing: ENOENT" (fio22 12 32 +fio-stat+ "mc0:/F22/nope.bin") -2)
   (let ((fd (fio22 9 33 "mc0:/F22")))
     (check "FILEIO 2800: dopen mc0:/F22" (if (and (>= fd 3) (< fd 32)) 1 0) 1)
+    (ram-write32 +fio-dirent+ #x66666666)
     (check "FILEIO 2800: dread entry 1 (.)" (fio22 11 34 fd +fio-dirent+) 1)
-    (check "  . mode (#x27) and name" (logior (ram-read32 +fio-dirent+) (ash (ram-read8 (+ +fio-dirent+ 40)) 8)
-                                              (ash (ram-read8 (+ +fio-dirent+ 41)) 16)) #x002E27)
+    (check "  reply+20 carries EE dirent ptr" (ram-read32 (+ +fio-reply+ 20)) +fio-dirent+)
+    (check "  . mode (#x27) at reply+24 and name at reply+88"
+           (logior (ram-read32 (+ +fio-reply+ 24)) (ash (ram-read8 (+ +fio-reply+ 88)) 8)
+                   (ash (ram-read8 (+ +fio-reply+ 89)) 16)) #x002E27)
+    (check "  STATEX pad bytes zeroed (reply+64..87)"
+           (logior (ram-read32 (+ +fio-reply+ 64)) (ram-read32 (+ +fio-reply+ 84))) 0)
+    (check "  EE dirent buffer untouched" (ram-read32 +fio-dirent+) #x66666666)
     (check "FILEIO 2800: dread entry 2 (..)" (fio22 11 35 fd +fio-dirent+) 1)
-    (check "  .. name" (logior (ram-read8 (+ +fio-dirent+ 40)) (ash (ram-read8 (+ +fio-dirent+ 41)) 8)) #x2E2E)
+    (check "  .. name at reply+88"
+           (logior (ram-read8 (+ +fio-reply+ 88)) (ash (ram-read8 (+ +fio-reply+ 89)) 8)) #x2E2E)
     (check "FILEIO 2800: dread entry 3 (hi.bin)" (fio22 11 36 fd +fio-dirent+) 1)
-    (check "  hi.bin mode (#x17) and size 8" (logior (ram-read32 +fio-dirent+) (ash (ram-read32 (+ +fio-dirent+ 8)) 8)) #x0817)
-    (check "  hi.bin name" (ram-read32 (+ +fio-dirent+ 40)) #x622E6968)
+    (check "  hi.bin mode (#x17) and size 8 in reply+24"
+           (logior (ram-read32 (+ +fio-reply+ 24)) (ash (ram-read32 (+ +fio-reply+ 32)) 8)) #x0817)
+    (check "  hi.bin name at reply+88" (ram-read32 (+ +fio-reply+ 88)) #x622E6968)
     (check "FILEIO 2800: dread end: 0" (fio22 11 37 fd +fio-dirent+) 0)
     (check "FILEIO 2800: dclose" (fio22 10 38 fd) 0)
     (check "FILEIO 2800: dclose again: EBADF" (fio22 10 39 fd) -9)
@@ -284,7 +292,7 @@
   (check "FILEIO 2800: rmdir mc0:/F22, empty" (fio22 8 44 "mc0:/F22") 0)
   (check "FILEIO 2800: getstat removed dir: ENOENT" (fio22 12 45 +fio-stat+ "mc0:/F22") -2)
   (check "FILEIO 2800: mc1: open: ENXIO" (fio22 0 46 1 0 "mc1:/x") -6)
-  (check "FILEIO 2800: mc1: mkdir: ENXIO" (fio22 7 47 "mc1:/d") -6)
+  (check "FILEIO 2800: mc1: mkdir: ENXIO" (fio22 7 47 0 "mc1:/d") -6)
   (check "FILEIO 2800: mc1: remove: ENXIO" (fio22 6 48 "mc1:/x") -6)
   (check "FILEIO 2800: mc1: rmdir: ENXIO" (fio22 8 49 "mc1:/d") -6)
   (check "FILEIO 2800: mc1: dopen: ENXIO" (fio22 9 50 "mc1:/") -6)
