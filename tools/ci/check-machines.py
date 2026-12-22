@@ -12,11 +12,30 @@ Catches reader/syntax errors, missing packages, bad macroexpansions, invalid
 runtime types (e.g. `(type i64 ...)`), and lowering/type-inference failures
 across machines and GPU configurations (both Vulkan `vk` and no-Vulkan `sw`)
 from any build tree.
+
+--names asks another question of the same file lists: which names do the loaded
+functions call that nobody defines? It lowers nothing, so it also sees what no
+entry reaches, and takes about as long as the load (tools/ci/undefined-names.lisp
+walks the functions). A name
+that is right all the same, or that waits for its repair, has a line with its
+reason in tools/ci/undefined-names-ok.txt. The list may only shrink: a run of every
+default case fails on a line that no case needed. What --names does not see:
+- a call in a function that a macro makes under a name no file writes, unless
+  a function it does walk calls that one;
+- a name that is defined with other arguments than the call gives;
+- the rest of a function in which a macro refuses its form: that is a failure
+  of its own, which names the function, and the walk goes on after it (at most
+  NAMES_REFUSED of them a machine);
+- the calls in a file that the case leaves out (the names it defines count as
+  defined);
+- a part of a machine: a test's own file list is not whole, and most of what it
+  misses is only in the files it does not load. Whole machines only.
 """
 
 import argparse
 import concurrent.futures
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -157,6 +176,77 @@ def write_if_changed(path: Path, text: str) -> None:
     path.write_text(text, encoding='utf-8')
 
 
+NAMES_LISP = 'tools/ci/undefined-names.lisp'
+NAMES_OK = 'tools/ci/undefined-names-ok.txt'
+NAMES_REFUSED = 8  # functions a macro refuses to expand in, a machine: each costs another load
+IN_PACKAGE = re.compile(r'\s*\(in-package\s+[:#"]*([^\s)"]+)', re.I)
+DEFINITION = re.compile(r'\s{0,4}\(def[a-z0-9-]*\s+([^\s()"\';`,]+)', re.I)
+
+
+def names_defined(files):
+    """(package, name) of each definition in the text of FILES, in order"""
+    seeds = {}
+    for f in files:
+        package = 'CL-USER'
+        for line in Path(f).read_text(encoding='utf-8', errors='replace').splitlines():
+            m = IN_PACKAGE.match(line)
+            if m:
+                package = m.group(1).upper()
+                continue
+            m = DEFINITION.match(line)
+            if m:
+                seeds[package, m.group(1).upper().replace('|', '').replace('\\', '')] = True
+    return list(seeds)
+
+
+def names_symbol(text: str):
+    """(package, name) of a symbol as ctil prints it in the package CORE"""
+    package, _, name = text.replace('::', ':').rpartition(':')
+    return package or 'CORE', name
+
+
+def names_ok(root: Path):
+    """{(name, function): reason} of NAMES_OK: NAME FUNCTION REASON a line, the name - for a macro's refusal"""
+    out = {}
+    path = root / NAMES_OK
+    if path.is_file():
+        for k, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            if line.strip() and not line.startswith('#'):
+                words = line.split(None, 2)
+                if len(words) < 3:
+                    raise ValueError(f'{NAMES_OK}:{k}: "{line}" is not NAME FUNCTION REASON')
+                out[words[0], words[1]] = words[2]
+    return out
+
+
+def names_of(ctil: Path, root: Path, mdir: Path, files, left_out, timeout: int):
+    """what the loaded functions of FILES call: [(name, function)] that neither they nor the files LEFT_OUT define, and
+    [(function, why)] in which a macro refused its form. ValueError when the files do not load"""
+    seeds = ''.join(f'(un-seed "{p}" "{n}")\n' for p, n in names_defined(files))
+    elsewhere, missed, refused = set(names_defined(left_out)), {}, []
+    while True:
+        skips = ''.join('(un-skip "%s" "%s")\n' % names_symbol(f) for f, _ in refused)
+        last = mdir / 'names.lisp'
+        write_if_changed(last, f'(in-package :core)\n{skips}{seeds}(un-run)\n')
+        rsp = mdir / 'names.rsp'
+        write_if_changed(rsp, '\n'.join([*map(str, files), str(root / NAMES_LISP), str(last)]) + '\n')
+        c = subprocess.run([str(ctil), '--eval', f'@{rsp}'], capture_output=True, text=True, timeout=timeout)
+        walked = None
+        for line in c.stdout.splitlines():
+            if line.startswith('@ '):
+                walked = line[2:]
+            elif line.startswith('? '):
+                missed[tuple(line[2:].split(' ', 1))] = True
+            elif line.startswith('= '):
+                return [m for m in missed if names_symbol(m[0]) not in elsewhere], refused
+        why = (c.stderr or c.stdout).strip()
+        if walked is None:
+            raise ValueError(why)
+        refused.append((walked, why.splitlines()[0] if why else f'ctil exited {c.returncode}'))
+        if len(refused) > NAMES_REFUSED:
+            raise ValueError(f'a macro refuses its form in more than {NAMES_REFUSED} functions, the last {walked}: {why}')
+
+
 def run_case(
     *,
     root: Path,
@@ -170,6 +260,7 @@ def run_case(
     cache: str | None,
     cache_max: str | None,
     timeout: int,
+    names=None,
 ):
     t0 = time.monotonic()
     tag = f'{machine.replace("/", "_")}_{gpu}'
@@ -199,8 +290,21 @@ def run_case(
         return (machine, gpu, False, 0, t1 - t0, 0.0, f'cmake -P resolve failed:\n{msg}')
 
     files = [line.strip() for line in files_out.read_text(encoding='utf-8').splitlines() if line.strip()]
-    if exclude:
-        files = [f for f in files if os.path.basename(f) not in exclude]
+    left_out = [f for f in files if os.path.basename(f) in exclude]
+    files = [f for f in files if f not in left_out]
+
+    if names is not None:
+        ok, needed = names
+        try:
+            missed, refused = names_of(ctil, root, mdir, files, left_out, timeout)
+        except subprocess.TimeoutExpired:
+            return (machine, gpu, False, len(files), t1 - t0, float(timeout), f'ctil --eval timed out after {timeout}s')
+        except ValueError as e:
+            return (machine, gpu, False, len(files), t1 - t0, time.monotonic() - t1, str(e))
+        needed.update(m for m in [*missed, *(('-', f) for f, _ in refused)] if m in ok)
+        bad = [f'{n} is called in {f}, and nobody defines it' for n, f in missed if (n, f) not in ok]
+        bad += [f'a macro refuses its form in {f}: {why}' for f, why in refused if ('-', f) not in ok]
+        return (machine, gpu, not bad, len(files), t1 - t0, time.monotonic() - t1, '\n'.join(bad))
 
     rsp = mdir / 'check.rsp'
     write_if_changed(rsp, '\n'.join(files) + '\n')
@@ -234,7 +338,7 @@ def parse_case_arg(spec: str):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Light multi-machine ctil syntax/type/lowering check')
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--ctil', required=True, type=Path, help='Path to existing ctil binary')
     ap.add_argument('--root', type=Path, default=ROOT, help='Repository source root')
     ap.add_argument('--cmake', default='cmake', help='Path to cmake executable')
@@ -242,6 +346,12 @@ def main() -> int:
     ap.add_argument('--cache-max', default=None, help='ctil run cache limit in MiB')
     ap.add_argument('--work-dir', type=Path, default=None, help='Persistent scratch dir for stable stub paths')
     ap.add_argument('--jobs', type=int, default=min(6, os.cpu_count() or 1), help='Parallel machine workers')
+    ap.add_argument(
+        '--names',
+        action='store_true',
+        help='say the names that loaded functions call and nobody defines, in place of ctil --check. '
+        'Not seen: a part of a machine, and the rest of a function whose macro refuses its form (above)',
+    )
     ap.add_argument('--timeout', type=int, default=90, help='Per-machine timeout in seconds')
     ap.add_argument('cases', nargs='*', help='Optional machine[:gpu] filters (default: representative matrix)')
     args = ap.parse_args()
@@ -251,6 +361,14 @@ def main() -> int:
     if not ctil.is_file():
         print(f'check-machines: ctil binary not found: {ctil}', file=sys.stderr)
         return 2
+
+    names = None
+    if args.names:
+        try:
+            names = (names_ok(root), set())
+        except ValueError as e:
+            print(f'check-machines: {e}', file=sys.stderr)
+            return 2
 
     cases = tuple(parse_case_arg(c) for c in args.cases) if args.cases else DEFAULT_CASES
     jobs = max(1, min(args.jobs, len(cases)))
@@ -284,6 +402,7 @@ def main() -> int:
                     cache=args.cache,
                     cache_max=args.cache_max,
                     timeout=args.timeout,
+                    names=names,
                 )
                 for m, g, ex in cases
             ]
@@ -302,7 +421,10 @@ def main() -> int:
         total = time.monotonic() - t_start
         passed = len(cases) - len(failures)
         print(f'check-machines: {passed}/{len(cases)} passed in {total:.2f}s (jobs={jobs})', flush=True)
-        return 1 if failures else 0
+        stale = sorted(set(names[0]) - names[1]) if names and not args.cases and not failures else []
+        for name, function in stale:
+            print(f'{NAMES_OK}: no machine needs the line of {name} in {function}: drop it', flush=True)
+        return 1 if failures or stale else 0
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()

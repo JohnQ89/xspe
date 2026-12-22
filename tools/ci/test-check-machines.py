@@ -3,6 +3,7 @@
 """Self-test for ctil --check and tools/ci/check-machines.py."""
 
 import argparse
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,61 @@ def run_check(ctil: Path, files: list[Path], cache: Path | None = None):
         cmd.extend(['--cache', str(cache)])
     cmd.extend(str(f) for f in files)
     return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+
+NAMES_LISP = """(in-package :core)
+(defmacro un-test-call (x) `(un-test-gone-in-macro ,x))
+(defmacro un-test-symbol-only (x) (if (symbolp x) x (error "UN-TEST-SYMBOL-ONLY wants a symbol")))
+(defun un-test-direct (x) (un-test-gone x))
+(defun un-test-by-macro (x) (un-test-call x))
+(defun un-test-by-name (xs) (mapcar #'un-test-gone-function xs))
+(defun un-test-refused (x) (un-test-symbol-only (car x)))
+(defun un-test-after-refused (x) (un-test-gone-after x))
+(defun un-test-listed (x) (un-test-gone-listed x))
+(defun un-test-guarded (x) (when (fboundp 'un-test-guarded-name) (un-test-guarded-name x)))
+(defun un-test-local (x) (labels ((a (y) (b y)) (b (y) (car y))) (a x)))
+(defun un-test-scope (x) (labels ((un-test-inner (y) (car y))) (un-test-inner x)) (un-test-inner x))
+(defun un-test-macrolet (x) (macrolet ((m (y) `(car ,y))) (m x)))
+(defun un-test-template (x) `(un-test-not-a-call ,(car x)))
+(defun un-test-dead (x) (cond (t (car x)) (0)))
+(defun un-test-left-out (x) (un-test-defined-elsewhere x))
+(defun un-test-long (x) (cond CLAUSES (t (un-test-gone-far x))))
+""".replace('CLAUSES', ' '.join(f'((eql x {k}) {k})' for k in range(4000)))
+NAMES_WANTED = {
+    ('UN-TEST-GONE', 'UN-TEST-DIRECT'),
+    ('UN-TEST-GONE-IN-MACRO', 'UN-TEST-BY-MACRO'),
+    ('UN-TEST-GONE-FUNCTION', 'UN-TEST-BY-NAME'),
+    ('UN-TEST-GONE-AFTER', 'UN-TEST-AFTER-REFUSED'),
+    ('UN-TEST-GONE-LISTED', 'UN-TEST-LISTED'),
+    ('UN-TEST-INNER', 'UN-TEST-SCOPE'),
+    ('UN-TEST-GONE-FAR', 'UN-TEST-LONG'),
+}
+
+
+def check_names(ctil: Path, core, td: Path) -> str:
+    """'' when check-machines.py's names_of says of NAMES_LISP what it should, else what differs"""
+    spec = importlib.util.spec_from_file_location('check_machines', ROOT / 'tools/ci/check-machines.py')
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    lisp, left_out = td / 'names-test.lisp', td / 'left-out.lisp'
+    lisp.write_text(NAMES_LISP, encoding='utf-8')
+    left_out.write_text('(in-package :core)\n(defun un-test-defined-elsewhere (x) x)\n', encoding='utf-8')
+    missed, refused = cm.names_of(ctil, ROOT, td, [*core, lisp], [left_out], 60)
+    ours = {m for m in missed if m[1].startswith('UN-TEST-')}
+    if ours != NAMES_WANTED:
+        return f'missing {sorted(NAMES_WANTED - ours)}, too many {sorted(ours - NAMES_WANTED)}'
+    if [f for f, _ in refused] != ['UN-TEST-REFUSED'] or 'wants a symbol' not in refused[0][1]:
+        return f'the refused forms are {refused}'
+    (td / 'tools/ci').mkdir(parents=True)
+    (td / cm.NAMES_OK).write_text('# why\nA B a reason of words\n', encoding='utf-8')
+    if cm.names_ok(td) != {('A', 'B'): 'a reason of words'}:
+        return f'the list reads as {cm.names_ok(td)}'
+    (td / cm.NAMES_OK).write_text('A B\n', encoding='utf-8')
+    try:
+        cm.names_ok(td)
+    except ValueError:
+        return ''
+    return 'a line of the list with no reason is taken'
 
 
 def main() -> int:
@@ -95,6 +151,13 @@ def main() -> int:
         r = run_check(ctil, core + [bad_syn], cache=cache)
         if r.returncode == 0:
             print('FAIL: syntax error not caught', file=sys.stderr)
+            return 1
+
+        # 4b. --names: a small tree with one name defined nowhere, one that a macro's expansion calls, a macro that
+        # refuses its form, and what is no miss: a guard, a local function, a local macro, a template, a dead branch.
+        err = check_names(ctil, core, td_path)
+        if err:
+            print(f'FAIL: --names: {err}', file=sys.stderr)
             return 1
 
         # 5. Parallel check-machines jobs isolate CMAKE_BINARY_DIR and never dirty CWD with gen/.

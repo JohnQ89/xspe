@@ -1,0 +1,13 @@
+# What tools/ci/check-machines.py --names finds and that is right all the same, or is being repaired: NAME FUNCTION REASON a
+# line, both names as the check prints them; the name - is for a function in which a macro refuses its form. The list may
+# only shrink: repair the call and drop its line. A line that no default machine needs is a failure.
+START-STATE-VALUE ISEL::SEED-START-VALUE right: called where SEED-START-STATE says that the machine has a start state (src/sys/ps3/start.lisp)
+ISEL::FLOAT-RELAX-ROUNDING ISEL:PROVE-WRITES right: called where GPU-ROUNDING-RELAXED-P is there, and one file defines both (src/isel/host-gpu.lisp)
+ISEL::RDNA-GRV-SEM-OPS ISEL::AMDGRV-SEM-OPS right: for the guest ISA rdna, whose file a machine with a GCN chip does not load
+ISEL::GCN-GRV-SEM-OPS ISEL::AMDGRV-SEM-OPS right: for the guest ISA gcn, whose file a machine with an RDNA chip does not load
+SYS.NX:NX-BOOT-IROM SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
+SYS.NX:NX-BOOT-DIRECT SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
+SYS.NX:NX-CPU-DIRECT-RESET SYS.NX.MAIN::MACHINE-BOOT-DIRECT right: called under the build switch boot-direct, which the mode lle alone turns on, and that mode loads the file
+- PRESENT:PRESENT-VKGFX-CONVERT-BE right: no entry of ctr reaches it (ctil --check passes), and a 24-bit format of ctr has no big-endian form
+- ISA.VK::VK-APPLY-DEPENDENCY-INFO wrong: VK-READ takes the arena as a variable and gets a form (src/isa/vk/sem-cmd.lisp:26); rewritten in 28dbdede2
+ISEL::BIND-REG ISEL:ALLOCATE-REGCLASSES wrong: step 6 calls it after the LABELS that defines it has closed (src/isel/regclass.lisp:783, 791); only tests call the function
