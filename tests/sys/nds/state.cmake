@@ -43,7 +43,7 @@ open('other.state', 'wb').write(b)" WORKING_DIRECTORY ${OUT} RESULT_VARIABLE rc 
         message(FATAL_ERROR "the version was not found in the state: ${err}")
     endif()
     control(other "run 3\nload other.state\n")
-    if(NOT other MATCHES "this is a state of version ${version}, and this kit loads version 1 only: refused")
+    if(NOT other MATCHES "is not loaded.*it is of version ${version}, this kit loads version 1\\)")
         message(FATAL_ERROR "a state of version ${version} was not refused by name:\n${other}")
     endif()
 endforeach()
