@@ -4,9 +4,9 @@
 ;;;; A descriptor is a bindless set's 64-byte slot (16 dwords; a sampler takes the first 4, the rest 0), the slot a
 ;;;; fragment program's sam names by its immediate texture and sampler indices (grvadreno.lisp).
 ;;;;
-;;;;   (adreno-texture-descriptor m off addr width height pitch bytes format swizzle) -> 1, or 0 and why
-;;;;       the texture at ADDR (64-byte aligned): WIDTH x HEIGHT texels of BYTES bytes, linear, PITCH bytes a row (a
-;;;;       multiple of 64), one level. FORMAT is the a6xx_format and, from bit 8, the a3xx_color_swap (format.lisp's
+;;;;   (adreno-texture-descriptor m off addr width height pitch format swizzle) -> 1, or 0 and why
+;;;;       the texture at ADDR (64-byte aligned): WIDTH x HEIGHT texels, linear, PITCH bytes a row of texels, or of a
+;;;;       codec's blocks (a multiple of 64), one level. FORMAT is the a6xx_format and, from bit 8, the a3xx_color_swap (format.lisp's
 ;;;;       code without its base); SWIZZLE the component each of R G B A reads, 3 bits each from bit 0: 0 to 3 the
 ;;;;       format's red, green, blue and alpha, 4 zero, 5 one
 ;;;;   +ADRENO-TEX-RGBA8+, +ADRENO-TEX-XYZW+: RGBA8 unorm with red the first byte, and read as written
@@ -30,12 +30,44 @@
   (let ((c `(ldb (byte 3 ,(* 3 k)) ,swizzle)))
     `(apr-chip-case (6 ,c) (8 (if (< ,c 4) (+ ,c 3) (- ,c 3))))))
 
-(defun adreno-texture-descriptor (m off addr width height pitch bytes format swizzle)
-  (declare (type (unsigned-byte 32) m off width height pitch bytes format swizzle) (type (unsigned-byte 64) addr))
+(defmacro adr-tex-block (format)
+  "the block of FORMAT by its description (format.lisp): its width and height in texels in bits 0 to 3 and 4 to 7 (1 and
+   1 with no codec), its bytes from bit 8; 0 where the chip has no such format"
+  (let ((groups nil))
+    (dolist (r (adreno-format-rows))
+      (when (and (= (third r) 0) (= (fourth r) 0))
+        (let* ((w (sixth r))
+               (b (if (eq (first w) :codec) (third w) (list 1 1 (floor (reduce #'+ (mapcar #'first w)) 8))))
+               (v (logior (first b) (ash (second b) 4) (ash (third b) 8)))
+               (g (or (assoc v groups) (first (push (list v) groups)))))
+          (pushnew (second r) (cdr g)))))
+    `(case (ldb (byte 8 0) ,format)
+       ,@(mapcar (lambda (g) (list (sort (copy-list (cdr g)) #'<) (car g))) (reverse groups))
+       (otherwise 0))))
+
+(defun adreno-texture-row-bytes (format width)
+  "the bytes of a row of WIDTH texels of FORMAT, or of its blocks; 0 where the chip has no such format"
+  (declare (type (unsigned-byte 32) format width))
+  (let ((b (adr-tex-block format)))
+    (declare (type (unsigned-byte 32) b))
+    (if (= b 0) 0 (* (ash b -8) (floor (+ width (ldb (byte 4 0) b) -1) (ldb (byte 4 0) b))))))
+
+(defun adreno-texture-rows (format height)
+  "the rows of HEIGHT texels of FORMAT, or of its blocks; 0 where the chip has no such format"
+  (declare (type (unsigned-byte 32) format height))
+  (let ((b (adr-tex-block format)))
+    (declare (type (unsigned-byte 32) b))
+    (if (= b 0) 0 (floor (+ height (ldb (byte 4 4) b) -1) (ldb (byte 4 4) b)))))
+
+(defun adreno-texture-descriptor (m off addr width height pitch format swizzle)
+  (declare (type (unsigned-byte 32) m off width height pitch format swizzle) (type (unsigned-byte 64) addr))
   (cond
+    ((= (adreno-texture-rows format 1) 0)
+     (host-write-string "adreno: a texture of format ") (host-write-hex (ldb (byte 8 0) format) 2)
+     (host-write-string " is refused: the chip has no such format") (host-newline) 0)
     ;; the a8xx's pitch field holds 8 pitch in 24 bits: 8 p fits n bits for p under 2^(n - 3) alone (ucas: wrap of
     ;; 8 p over every u21 is exact for 0 .. 2^18 - 1), so a pitch under 2^21; the a6xx's holds 22 bits
-    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (* bytes width))
+    ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0) (< pitch (adreno-texture-row-bytes format width))
          (>= pitch 2097152) (/= (logand addr 63) 0))
      (host-write-string "adreno: a texture of ") (host-write-udec width) (host-write-string "x") (host-write-udec height)
      (host-write-string ", ") (host-write-udec pitch) (host-write-string " bytes a row at ") (host-write-hex addr 16)
@@ -57,7 +89,7 @@
                                                                 :type "A6XX_TEX_2D"))
          ;; a layer's bytes in 4 KiB units, as Mesa writes it for a single layer too
          (host-adreno-map-write32 m (+ off 12) (adreno-reg-value (:packet "A6XX_TEX_MEMOBJ" "3")
-                                                                 :array_pitch (ash (* pitch height) -12)))
+                                                                 :array_pitch (ash (* pitch (adreno-texture-rows format height)) -12)))
          (host-adreno-map-write32 m (+ off 16) (ldb (byte 32 0) addr))
          (host-adreno-map-write32 m (+ off 20) (adreno-reg-value (:packet "A6XX_TEX_MEMOBJ" "5")
                                                                  :base_hi (ldb (byte 17 32) addr) :depth 1))

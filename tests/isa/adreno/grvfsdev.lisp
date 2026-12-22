@@ -230,7 +230,7 @@
                  (logior (gfd-texel-byte x y 0) (ash (gfd-texel-byte x y 1) 8) (ash (gfd-texel-byte x y 2) 16)
                          (ash (gfd-texel-byte x y 3) 24)))))
             (dotimes (u 2)
-              (unless (and (= (isa.adreno::adreno-texture-descriptor dm (* 64 u) (aref (isa.adreno::kmd-iova k) 4) 16 16 64 4
+              (unless (and (= (isa.adreno::adreno-texture-descriptor dm (* 64 u) (aref (isa.adreno::kmd-iova k) 4) 16 16 64
                                                                 isa.adreno::+adreno-tex-rgba8+ isa.adreno::+adreno-tex-xyzw+) 1)
                            (= (isa.adreno::adreno-sampler-descriptor dm (* 64 (+ 8 u)) 0 0 0) 1))
                 (setq fails (+ fails 1)))))

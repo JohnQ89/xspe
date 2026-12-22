@@ -5,7 +5,8 @@
 ;;;; with padded rows and Morton, uploaded by A8R-TEX-COPY and read back texel by texel the way the sampler is
 ;;;; told to (the descriptor's format, swap and swizzle, by that format's own description in
 ;;;; src/isa/adreno/format.lisp): every channel is SW-TEXEL's, the software path's, which reads guest memory.
-;;;; Under the format's own swizzle and one that permutes it with a zero and a one. A format with no plan is
+;;;; Under the format's own swizzle and one that permutes it with a zero and a one. A codec's blocks (padded rows and
+;;;; packed ones) are read back by the shared decoder of the codec the descriptor names. A format with no plan is
 ;;;; decoded texel by texel as before, and says so.
 
 (in-package :present)
@@ -25,12 +26,24 @@ float's bits"
                                     (cons (max (- top) (if (logbitp (1- n) v) (- v (ash 1 n)) v)) top)))
           (t v))))
 
-(defun texplan-sample (word swizzle off)
-  "the four channels the sampler gives: WORD the descriptor's format and swap, SWIZZLE its components"
-  (let ((f (texfmt-find (+ #x1A000 word))))
+(defun texplan-block-texel (codec off x y)
+  "texel X Y of the 4 x 4 block of CODEC at byte OFF of the texture's map: its four channels"
+  (let ((m (cdr (assoc (aref (isa.adreno::kmd-map *a8r-k*) 6) isa.adreno::*kmd-maps*))))
+    (flet ((w (k) (loop for i below 4 sum (ash (aref m (+ off (* 4 k) i)) (* 8 i)))))
+      (let ((v (cond ((string= codec "BC1_RGBA") (bc1-texel (w 0) (w 1) x y))
+                     ((string= codec "BC2") (bc2-texel-words (w 0) (w 1) (w 2) (w 3) x y))
+                     ((string= codec "BC3") (bc3-texel-words (w 0) (w 1) (w 2) (w 3) x y))
+                     (t (error "no reader of ~A" codec)))))
+        (loop for k below 4 collect (cons (ldb (byte 8 (* 8 k)) v) 255))))))
+
+(defun texplan-sample (word swizzle off x y)
+  "the four channels the sampler gives texel X Y, its texel or its block at OFF: WORD the descriptor's format and swap,
+SWIZZLE its components"
+  (let* ((f (texfmt-find (+ #x1A000 word))) (texel (and (tf-codec f) (texplan-block-texel (tf-codec f) off (logand x 3) (logand y 3)))))
     (loop for k below 4
           collect (let ((c (ldb (byte 3 (* 3 k)) swizzle)))
                     (cond ((= c 4) '(0 . 1)) ((= c 5) '(1 . 1))
+                          (texel (nth c texel))
                           (t (let ((ch (nth c (tf-channels f)))) (if (integerp ch) (cons ch 1) (texplan-field f ch off)))))))))
 
 (defun texplan-same-p (want bits)
@@ -42,18 +55,20 @@ is any NaN: which one the sampler returns is not described)"
 
 (defun texplan-check (code layout w h pitch swizzle)
   "the texels of a W x H texture that differ"
-  (let* ((plan (a8r-tex-plan code)) (bytes (texfmt-texel-bytes code)) (at #x20000)
-         (rows (logand (+ (* bytes w) 63) (lognot 63))) (bad 0))
+  (let* ((plan (a8r-tex-plan code)) (bytes (third (tf-block (texfmt-find code)))) (at #x20000)
+         (side (first (tf-block (texfmt-find code)))) (cols (ceiling w side))
+         (rows (logand (+ (* bytes cols) 63) (lognot 63))) (bad 0))
     (setf (aref *sw-tx-on* 0) 1 (aref *sw-tx-kind* 0) (gfx-code texture-kind d2) (aref *sw-tx-format* 0) code
           (aref *sw-tx-address* 0) at (aref *sw-tx-layout* 0) layout (aref *sw-tx-pitch* 0) pitch
           (aref *sw-tx-width* 0) w (aref *sw-tx-height* 0) h (aref *sw-tx-depth* 0) 1 (aref *sw-tx-levels* 0) 1
-          (aref *sw-tx-codec* 0) 0 (aref *sw-tx-bytes* 0) bytes (aref *sw-tx-edge* 0) 0
+          (aref *sw-tx-codec* 0) (sw-codec-of code) (aref *sw-tx-bytes* 0) bytes (aref *sw-tx-edge* 0) 0
           (aref *sw-tx-swizzle* 0) swizzle)
-    (a8r-tex-copy 0 w h 0 rows plan)
+    (a8r-tex-copy 0 cols (ceiling h side) 0 rows plan)
     (dotimes (y h bad)
       (dotimes (x w)
         (let ((v (sw-texel 0 0 w h x y))
-              (s (texplan-sample (ldb (byte 10 0) plan) (a8r-tex-swizzle plan swizzle) (+ (* y rows) (* x bytes)))))
+              (s (texplan-sample (ldb (byte 10 0) plan) (a8r-tex-swizzle plan swizzle) 
+                                (+ (* (floor y side) rows) (* (floor x side) bytes)) x y)))
           (unless (loop for k below 4 always (texplan-same-p (nth k s) (vec4-ref v k)))
             (incf bad)))))))
 
@@ -69,10 +84,12 @@ is any NaN: which one the sampler returns is not described)"
       (let ((plan (a8r-tex-plan (tf-code f))))
         (if (= plan 0)
             (format t "~(~A~): decoded~%" (tf-name f))
-            (let* ((bytes (texfmt-texel-bytes (tf-code f)))
+            (let* ((row (* (third (tf-block f)) (ceiling 13 (first (tf-block f)))))
                    (d (loop for swizzle in '(#o3210 #o5042)
-                            sum (+ (texplan-check (tf-code f) (gfx-code texture-layout linear) 13 5 (+ (* 13 bytes) 24) swizzle)
-                                   (texplan-check (tf-code f) (gfx-code texture-layout morton) 16 8 0 swizzle)))))
+                            sum (+ (texplan-check (tf-code f) (gfx-code texture-layout linear) 13 5 (+ row 24) swizzle)
+                                   ;; a codec's blocks lie in rows alone: packed ones
+                                   (texplan-check (tf-code f) (if (tf-codec f) (gfx-code texture-layout linear) (gfx-code texture-layout morton))
+                                                  16 8 0 swizzle)))))
               (incf planned) (incf bad d)
               (format t "~(~A~): ~A, ~D bytes reversed, r g b a read ~{~A~^ ~}: ~:[~D texels differ~;same~]~%" (tf-name f)
                       (tf-name (texfmt-find (+ #x1A000 (ldb (byte 10 0) plan)))) (ldb (byte 5 10) plan)

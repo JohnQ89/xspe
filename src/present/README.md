@@ -475,8 +475,8 @@ memory (RGBA8 copies of the 8-bit colour formats, D32 depth buffers) and brought
 them (`present-sw-gpu-sync`: its tiles, a clear, a write-back, a flip, a pixel asked); the draw's state (depth,
 blending, viewport, scissor) is the software path's; the hardware samples the textures (`src/isa/adreno/tex.lisp`), each uploaded in the chip's format `core`'s texel plan
 finds for the guest's (`a8r-tex-plan`, made at build time from the two descriptions, docs/texfmt.md): a linear level's
-rows copied in bulk, their bytes as they are or reversed in groups, the components put right by the descriptor. A format
-with no such plan (a repack, 32-bit floats, a codec) is decoded into RGBA8 texel by texel (`sw-texel`: every format the
+rows copied in bulk, their bytes as they are or reversed in groups, the components put right by the descriptor; BC1 to
+BC3 by rows of blocks, as they are. A format with no such plan (a repack, 32-bit floats) is decoded into RGBA8 texel by texel (`sw-texel`: every format the
 software path reads); the closing summary counts those, and the textures whose contents changed. What it does not take
 (each reason counted in the closing summary) the CPU draws.
 
