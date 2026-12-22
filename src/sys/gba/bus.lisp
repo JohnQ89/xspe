@@ -290,10 +290,16 @@
   nil)
 
 (defun bus-read (width a)
-  "WIDTH bits at A as the CPU reads them, their cycles counted"
+  "WIDTH bits at A as the CPU reads them, their cycles counted. A halfword or a word of the cartridge's image is read
+   here, most of the fetches: in the windows ROM-READ alone answers (08000000h-0CFFFFFFh), past the GPIO port's
+   registers (C4h-C9h) and below the image's end, as BUS-LOAD reads it"
   (declare (type u8 width) (type u32 a))
-  (charge width (aligned width a))
-  (bus-load width a))
+  (let* ((al (aligned width a)) (o (logand al (- +rom-max+ 1))))
+    (declare (type u32 al o))
+    (charge width al)
+    (if (and (/= width 8) (>= al #x08000000) (< al #x0D000000) (>= o #xCA) (< (+ o 2) *rom-size*))
+        (if (= width 16) (mem-read 16 (+ +rom-base+ o) :le) (mem-read 32 (+ +rom-base+ o) :le))
+        (bus-load width a))))
 
 (defun bus-write (width a v)
   "WIDTH bits of V at A as the CPU writes them, their cycles counted"
