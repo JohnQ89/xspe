@@ -31,7 +31,7 @@
       (#x25 "amoadd" :dab 1) (#x26 "amoand" :dab 1) (#x27 "amoor" :dab 1) (#x28 "amoxor" :dab 1)
       (#x29 "amoxchg" :dab 1) (#x2A "fence" :none 0)
       (#x30 "br" :i 0) (#x31 "bnz" :ai 0) (#x32 "bz" :ai 0) (#x33 "call" :i 0) (#x34 "callr" :a 0)
-      (#x35 "jr" :a 0) (#x36 "sys" :k 0) (#x37 "hcall" :k 0)
+      (#x35 "jr" :a 0) (#x36 "sys" :k 0) (#x37 "hcall" :k 0) (#x38 "tail" :i 0)
       (#x40 "fadd" :dab 1) (#x41 "fsub" :dab 1) (#x42 "fmul" :dab 1) (#x43 "fdiv" :dab 1) (#x44 "fsqrt" :da 1)
       (#x48 "feq" :dab 1) (#x49 "fne" :dab 1) (#x4A "flt" :dab 1) (#x4B "fle" :dab 1) (#x4C "fcvt" :da 1)
       (#x4D "itof" :da 1) (#x4E "utof" :da 1) (#x4F "ftoi" :da 1) (#x50 "ftou" :da 1))))
@@ -78,6 +78,7 @@
 (defconstant +of-vol+  4 "volatile load/store: never forward, CSE, or eliminate")
 (defconstant +of-dead+ 8 "instruction marked dead for compaction")
 (defconstant +of-keep+ 16 "keep-one object-reg call-save/reload: distinct from temp +of-save+")
+(defconstant +of-result+ 32 "a call's: times 1 + the width code (0 to 2) that its result is extended from; 0 not said")
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 

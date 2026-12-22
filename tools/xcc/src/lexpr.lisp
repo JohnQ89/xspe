@@ -1419,7 +1419,11 @@
     (when (< nreg na) (lmem +o-addi+ 0 +r-va+ +r-sp+ (frame-off area)))
     (when (isagg rt) (lmem +o-addi+ 0 +r-res+ +r-sp+ (frame-off res)))
     (cond (host-call (imm32 +o-hcall+ 0 hk))
-          (direct-call (branch +o-call+ 0 direct))
+          (direct-call
+           (branch +o-call+ 0 direct)
+           (let ((w (if (or (isagg rt) (= (ct kind (ct-unqual rt)) +ct-void+)) 3 (need rt "a call's result"))))
+             (declare (type (signed-byte 32) w))
+             (when (and (>= w 0) (< w 3)) (opt-mark-last (* +of-result+ (+ w 1))))))
           (t (word +o-callr+ 0 0 (rr (+ d nreg)) 0)))
     ;; no way on: what follows is reached by its labels alone (opt.lisp drops the rest), and no pass counts this way
     ;; into what is live or known there

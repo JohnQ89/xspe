@@ -11,7 +11,8 @@
 ;;;;      and single-use power-of-two strength reduction (mul -> shl, divu -> shru, remu -> and).
 ;;;;   3. Control-flow cleanup: jump-to-jump threading, fallthrough br elimination, branch-over-br
 ;;;;      inversion (bnz L1; br L2; L1: -> bz L2), and unreachable code elimination after br/jr/halt.
-;;;;   4. Exact in-place compaction + label, branch-offset, and -g debug-word remapping.
+;;;;   4. A call with nothing after it but the function's end is a tail (opttail.lisp).
+;;;;   5. Exact in-place compaction + label, branch-offset, and -g debug-word remapping.
 ;;;;
 ;;;; Strictly O(N) per function in the static subset of Lisp (zero heap allocation, fixed bounds).
 
@@ -2306,7 +2307,7 @@
             (setf (opt wflag k) (logior (opt wflag k) +of-dead+) (opt br-lab k) 0)
             (let ((op (ldb (byte 8 56) (lw w (+ fs k)))))
               (declare (type (unsigned-byte 32) op))
-              (when (or (= op +o-br+) (= op +o-jr+) (= op +o-halt+))
+              (when (or (= op +o-br+) (= op +o-jr+) (= op +o-halt+) (= op +o-tail+))
                 (setq unreach 1))))))
     (opt-pass-thread n)
     ;; 3b. Jump-to-jump threading, fallthrough br elimination, and branch-over-br inversion
@@ -6203,6 +6204,7 @@
       (opt-pass-backward n))
     (opt-pass-postinc n)
     (opt-pass-ld-sink n)
+    (setq n (opt-pass-tail n dbg0))
     (opt-pass-leaf n)
     ;; Compact live words in place
     (let ((new-n 0))
@@ -6246,7 +6248,7 @@
                      (rel (* 8 (- (lw lab bl) idx))))
                 (declare (type (unsigned-byte 32) idx op d) (type (unsigned-byte 64) v) (type (signed-byte 64) rel))
                 (setf (lw w idx)
-                      (if (or (= op +o-br+) (= op +o-call+))
+                      (if (or (= op +o-br+) (= op +o-call+) (= op +o-tail+))
                           (opt-pack-imm32 op 0 rel)
                           (opt-pack-imm32 op d rel)))))))
         (loop for j from dbg0 below (lw ndbg)

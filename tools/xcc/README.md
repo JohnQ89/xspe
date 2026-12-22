@@ -117,6 +117,11 @@ The convention is `lower.c`'s. The ISA knows only `r254`.
 | `r254` | The return address |
 | `r255` | The stack pointer. A frame is a multiple of 16 bytes: the return address, the kept values, then each parameter and local object. |
 
+A call with nothing after it but the function's end is a `tail` at `-O1` and
+`-O2` (`src/opttail.lisp`): the kept registers, `r254` and `r255` go back
+first, and the callee returns to this function's caller. Where an address of
+the frame is about, every call of the function stays a call.
+
 A scalar parameter or local object whose address is not taken can live in
 a register, `r80` to `r251`, for as long as it is live. The analysis is in
 `lower.c`, "objects in registers":
