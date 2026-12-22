@@ -112,7 +112,7 @@
                     rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set rec-aot-fp-widths
                     rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out
                     rec-aot-recolour
-                    rec-aot-windows rec-aot-window-weight rec-aot-li-gone-p))
+                    rec-aot-windows rec-aot-window-weight))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -127,10 +127,8 @@
 (defun rec-aot-fp-int-in (g) "guest register G is read as an integer" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-fp-int-out (g) "guest register G was written in the context" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-recolour (i j) (declare (type u64 i j) (ignore i j)) 0)
-;; tools/cbcaot/winpass.lisp: the function's known constants and windows, whether a code word is a li that makes no host
-;; code, and a window's weight in the frame's plan
+;; tools/cbcaot/winpass.lisp: the function's known constants and windows, and a window's weight in the frame's plan
 (defun rec-aot-windows (lo hi) (declare (type u64 lo hi) (ignore lo hi)) nil)
-(defun rec-aot-li-gone-p (i) (declare (type u64 i) (ignore i)) nil)
 (defun rec-aot-window-weight (w wt) (declare (type u64 w) (type u32 wt) (ignore w wt)) nil)
 
 (defun aot-word (a)

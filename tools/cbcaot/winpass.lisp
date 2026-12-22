@@ -439,10 +439,10 @@
     (declare (type u32 k))
     (and (/= k 0) (= (aot-vn-kind k) 1) (= (aot-vn-load k) 0) (= (aot-win-value-p k) 0))))
 
-(defun win-read-only-p (i end d x constant)
-  "is register D, written at code word I of a block that ends before END, read in this block only: with CONSTANT 0 as the
-   address of loads and stores, while register X (256 none) keeps its value; with 1 where a window takes a constant?"
-  (declare (type u64 i end d x) (type u8 constant))
+(defun win-read-only-p (i end d x)
+  "is register D, written at code word I of a block that ends before END, read in this block only, as the address of loads
+   and stores, while register X keeps its value?"
+  (declare (type u64 i end d x))
   (loop for j from (+ i 1) below end
         do (when (= (logand (mem-read 8 (+ +aot-mark+ j)) 8) 0)
              (let* ((w (aot-word (+ +aot-load+ (* 8 j)))) (k (aot-vn-insn w)) (l (aot-lv-insn w)))
@@ -451,16 +451,8 @@
                (aot-lv-uses l w)
                (when (win-bit *aot-lv-bits* d)
                  (when (= k 0) (return-from win-read-only-p nil))
-                 (let ((first (= (aot-vn-src k 0 w) d))
-                       (second (and (> (aot-vn-nsrc k) 1) (= (aot-vn-src k 1 w) d))))
-                   (when (and first second) (return-from win-read-only-p nil))
-                   (if (= constant 0)
-                       (when (or second (= (aot-win-access k 1) 0)) (return-from win-read-only-p nil))
-                       (let ((win (aot-win-of k (if first 0 1))))
-                         (declare (type u32 win))
-                         (when (or (= win 0)
-                                   (and (= (aot-win-branch-only win) 1) (not (win-branch-p j (aot-vn-dst k w)))))
-                           (return-from win-read-only-p nil))))))
+                 (when (or (and (> (aot-vn-nsrc k) 1) (= (aot-vn-src k 1 w) d)) (= (aot-win-access k 1) 0))
+                   (return-from win-read-only-p nil)))
                (when (/= (aot-lv-flow l) 0)
                  ;; the block's last word: D is dead past it. What a call or a return passes on is live-in at the word
                  (return-from win-read-only-p
@@ -471,21 +463,8 @@
                                 (not (aot-live-at-p (+ *aot-base* (* 8 (+ j 1))) (wrap 32 d))))))))
                (aot-lv-defs l w)
                (when (win-bit *aot-lv-bits* d) (return-from win-read-only-p t))
-               (when (and (< x 256) (win-bit *aot-lv-bits* x)) (return-from win-read-only-p nil)))))
+               (when (win-bit *aot-lv-bits* x) (return-from win-read-only-p nil)))))
   (not (aot-live-at-p (+ *aot-base* (* 8 end)) (wrap 32 d))))
-
-(defun rec-aot-li-gone-p (i)
-  "for the frame's plan (aot-frame-begin), past this pass: is code word I a constant's load that makes no host code? This
-   pass dropped it (its mark's bit 3), or each word that reads it takes the constant as an immediate, which fpreg.lisp folds"
-  (declare (type u64 i))
-  (let* ((m (mem-read 8 (+ +aot-mark+ i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (k (aot-vn-insn w)) (end (+ i 1)))
-    (declare (type u8 m) (type u64 w end) (type u32 k))
-    (when (or (= k 0) (= (aot-win-li-p k) 0)) (return-from rec-aot-li-gone-p nil))
-    (when (/= (logand m 8) 0) (return-from rec-aot-li-gone-p t))
-    (unless (aot-host-is :x86-64) (return-from rec-aot-li-gone-p nil))
-    (loop while (and (< (+ *aot-base* (* 8 end)) *aot-fn-hi*) (= (logand (mem-read 8 (+ +aot-mark+ end)) 1) 0))
-          do (setq end (+ end 1)))
-    (win-read-only-p i end (aot-vn-dst k w) 256 1)))
 
 (defun win-forget (d)
   "register D is written: what it was made of, and what was made of it, is not so any more"
@@ -531,7 +510,7 @@
       (win-forget d)
       (when (and (< x 256) (/= x d))
         (setf (aref *win-of* d) (wrap 16 x) (aref *win-of-s* d) (wrap 8 s) (aref *win-of-c* d) c
-              (aref *win-of-address* d) (if (win-read-only-p i end d x 0) 1 0)))))
+              (aref *win-of-address* d) (if (win-read-only-p i end d x) 1 0)))))
   nil)
 
 (defun win-access (i end w)
