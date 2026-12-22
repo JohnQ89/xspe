@@ -188,7 +188,8 @@
    the GPIO port's registers once it was written (gpio.lisp)"
   (declare (type u32 o))
   (cond ((and (= *gp-touched* 1) (>= o #xC4) (< o #xCA)) (logior (gpio-view o) (ash (gpio-view (+ o 1)) 8)))
-        ((< o *rom-extent*) (mem-read 16 (+ +rom-base+ (mod o *rom-size*)) :le))
+        ((< o *rom-size*) (mem-read 16 (+ +rom-base+ o) :le))
+        ((< o *rom-extent*) (mem-read 16 (+ +rom-base+ (mod o *rom-size*)) :le)) ; a 1 MiB image's mirrors
         (t (logand (ash o -1) #xFFFF))))
 
 (defun rom-read (width a)
