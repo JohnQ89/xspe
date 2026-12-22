@@ -686,11 +686,13 @@
    8 x 2 or 16 x 16 block (8-bit indices with bits 3 and 4 exchanged), CSM2 from TEXCLUT's
    position, a row"
   (declare (type gsm g) (type (unsigned-byte 64) tex0))
-  (let* ((cbp (gsf tex0 37 14)) (psm (gsf tex0 20 6)) (cpsm (gsf tex0 51 4))
-         (csm (gsf tex0 55 1)) (csa (gsf tex0 56 5)) (cpsm-full (if (= cpsm 0) #x00 (if (= cpsm 2) #x02 #x0A))))
+  (let* ((cbp (gs-field TEX0 cbp tex0)) (psm (gs-field TEX0 psm tex0)) (cpsm (gs-field TEX0 cpsm tex0))
+         (csm (gs-field TEX0 csm tex0)) (csa (gs-field TEX0 csa tex0))
+         (cpsm-full (if (= cpsm 0) #x00 (if (= cpsm 2) #x02 #x0A))))
     (when (gs-indexed-p psm)
       (let* ((four (= (gs-psm-bits psm) 4)) (n (if four 16 256)) (base (if four (* 16 csa) 0))
-             (tc (greg texclut)) (cbw (gsf tc 0 6)) (cou (gsf tc 6 6)) (cov (gsf tc 12 10)))
+             (tc (greg texclut)) (cbw (gs-field TEXCLUT cbw tc)) (cou (gs-field TEXCLUT cou tc))
+             (cov (gs-field TEXCLUT cov tc)))
         (setf (gsm-clut-loads g) (wrap 32 (+ (gsm-clut-loads g) 1)))
         ;; a presenter that keeps local memory may load it from its own copy, in its order
         (let ((elsewhere (gs-clut-loaded-elsewhere g csm cbp (if (= csm 0) 1 cbw) cpsm-full (if (= csm 0) 0 (* cou 16))
