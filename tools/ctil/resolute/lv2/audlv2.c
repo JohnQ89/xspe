@@ -15,9 +15,12 @@
  *
  * The structures and numbers: src/sys/ps3/lv2/audio.lisp; what the calls do: [PSL1GHT] (ppu/include/audio/audio.h).
  */
+#include <string.h>
+
 #include "lv2.h"
 #include "lv2core.h"
 #include "lv2prx.h"
+#include "setting.h"
 
 LV2_PRX(int32_t, cellAudioInit, void);
 LV2_PRX(int32_t, cellAudioPortOpen, uint32_t param, uint32_t port);
@@ -189,6 +192,87 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 		A.next++;
 	}
 	return CTIL_N(host_audio_played)();
+}
+
+/* ---- the machines that give their sound in blocks (src/lib/hosts.lisp, host-audio-block): 256 frames at 48 kHz, of
+ * floats, which is a block of the port's; one or more ports' are mixed until their period ends ---- */
+
+static float mix[2 * FRAMES];
+static int blocks_open; /* 1 once the port was asked for, by the first block */
+
+/* --audio: none, or this build's host by its name; no option is the host */
+static int wanted(void)
+{
+	const char *host = CTIL_N(setting)("AUDIO");
+	if (CTIL_N(setting)("AUDIO_OUT"))
+		lv2_puts("audio: --audio-out is not on the LV2 host: no file is written\n");
+	if (!host || !strcmp(host, "lv2_audio"))
+		return 1;
+	if (strcmp(host, "none")) {
+		lv2_puts("audio: --audio ");
+		lv2_puts(host);
+		lv2_puts(": this build has none and lv2_audio: no sound\n");
+	}
+	return 0;
+}
+
+static float sample(uint32_t ea)
+{
+	uint32_t u = CTIL_N(host_mem_read32)(ea);
+	float f;
+	memcpy(&f, &u, sizeof f);
+	return f;
+}
+
+void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uint32_t level)
+{
+	float scale;
+	uint32_t i;
+	(void)port;
+	if (!blocks_open) {
+		blocks_open = 1;
+		if (wanted())
+			CTIL_N(host_audio_open)(0, RATE);
+	}
+	if (!A.up || A.stalled)
+		return;
+	memcpy(&scale, &level, sizeof scale);
+	for (i = 0; i < FRAMES; i++) {
+		uint32_t s = ea + i * channels * 4;
+		float l = sample(s), r = channels > 1 ? sample(s + 4) : l;
+		if (channels >= 6) {
+			/* L R C LFE Ls Rs (Lb Rb): the centre and the surrounds folded in, as unix.c folds them */
+			float c = sample(s + 8) * 0.7071f;
+			l += c + sample(s + 16) * 0.7071f;
+			r += c + sample(s + 20) * 0.7071f;
+			if (channels >= 8) {
+				l += sample(s + 24) * 0.7071f;
+				r += sample(s + 28) * 0.7071f;
+			}
+		}
+		mix[2 * i] += l * scale;
+		mix[2 * i + 1] += r * scale;
+	}
+}
+
+/* the period's mix into the port's next block, once the ring has room for it: the port paces the run here too */
+void CTIL_N(host_audio_period)(uint64_t counter)
+{
+	uint32_t i;
+	(void)counter;
+	if (!A.up || A.stalled)
+		return;
+#ifndef CTIL_AUDIO_PACE_FREE
+	if (A.committed >= RING)
+		CTIL_N(host_audio_wait)((A.committed - RING + 1) * FRAMES);
+#endif
+	CTIL_N(host_audio_begin)(0, FRAMES);
+	for (i = 0; i < 2 * FRAMES; i++) {
+		float x = mix[i];
+		CTIL_N(lv2_block)[i] = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
+		mix[i] = 0;
+	}
+	CTIL_N(host_audio_commit)(0, FRAMES, 0);
 }
 
 /* no sound chip */

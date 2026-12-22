@@ -1327,12 +1327,14 @@ uint64_t CTIL_N(host_control_arg)(void) { return 0; }
 uint32_t CTIL_N(host_control_wait)(uint64_t frame, uint32_t usec) { (void)frame; (void)usec; return 1; }
 uint8_t CTIL_N(host_hand_close)(void) { return 0; }
 
-/* the PS3's own audio port (src/sys/ps3/lv2/audio.lisp), which another machine's kit names and does not use */
+#ifdef CTIL_AUDIO_NONE
+/* a build with no audio host drops the sound that a machine gives in blocks (audlv2.c plays it) */
 void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uint32_t level)
 {
 	(void)port, (void)ea, (void)channels, (void)level;
 }
 void CTIL_N(host_audio_period)(uint64_t counter) { (void)counter; }
+#endif
 
 /* the host network (src/lib/nethost.lisp): no sockets are opened yet, so none is left to close */
 void CTIL_N(host_net_reset)(void) {}
