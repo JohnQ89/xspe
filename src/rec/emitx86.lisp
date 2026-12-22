@@ -2242,11 +2242,13 @@
   (rec-host-case
     :x86-64 (
       (if (= op #x2A)
-          ;; a full barrier: `lock or dword [rsp], 0`, which orders as MFENCE does in an eighth of its time (Zen 4: 8
-          ;; cycles, not 65). What lies there is written back as it is
-          (progn
-            (rec-x86 (rec-form lock) 0 0 0 0)
-            (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))
+          ;; by kind (src/isa/cbc/atomic.lisp). The full one is `lock or dword [rsp], 0`, which orders as MFENCE does in
+          ;; an eighth of its time (Zen 4: 8 cycles, not 65); what lies there is written back as it is. x86-64 keeps
+          ;; the order of acquire and release by itself
+          (case wc
+            (0 (rec-x86 (rec-form lock) 0 0 0 0)
+               (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))
+            (2 (rec-x86 (rec-form lfence) 0 0 0 0)))
           (progn
             (rec-load-gpr 2 ra)
             (cond ((= op #x24)

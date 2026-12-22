@@ -1289,7 +1289,7 @@
   "emit ARMv8.0 LDAXR/STLXR atomic or DMB ISH fence with state already flushed"
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
-      (rec-a64 (a64w dmb :crm 11))
+      (when (/= wc 3) (rec-a64 (a64w dmb :crm 11)))   ; every kind but the compiler's own
       (progn
         (rec-load-gpr +a64-ip0+ ra)
         (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm +a64-ip0+ :shift 0 :imm6 0))

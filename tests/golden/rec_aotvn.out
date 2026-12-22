@@ -164,11 +164,14 @@ amoxchg16: neither: an atomic access, seq-cst
 amoxchg32: neither: an atomic access, seq-cst
 amoxchg64: neither: an atomic access, seq-cst
 fence: neither: an atomic access, seq-cst
+fencear: neither: an atomic access, acq-rel
+fenceld: neither: an atomic access, load
+fencesig: neither: an atomic access, compiler
 ld8 after st8: operation 61 of the stored register, zext8's
 ld16 after st16: operation 62 of the stored register, zext16's
 ld32 after st32: operation 63 of the stored register, zext32's
 ld64 after st64: a copy of the stored register
-101 operations; 107 instructions a value or a store, 59 neither
+101 operations; 107 instructions a value or a store, 62 neither
 a product twice: 1 copied, 0 dropped
   4230000300010002 fmul64 rd=3 ra=1 rb=2
   1830000400030000 zext64 rd=4 ra=3

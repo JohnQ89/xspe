@@ -896,7 +896,7 @@
   "emit PPC64 sequentially-consistent atomic (cas/amoadd/amoand/amoor/amoxor/amoxchg/fence) with state flushed"
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
-      (rec-ppc (ppcw sync))
+      (when (/= wc 3) (rec-ppc (ppcw sync)))          ; every kind but the compiler's own
       (progn
         (rec-load-gpr +ppc-ip0+ ra)
         (rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb +ppc-ip0+))

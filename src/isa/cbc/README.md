@@ -52,7 +52,7 @@ their low 8 bits, with the high 8 bits zero, or an immediate:
 | `:ai` | ra | signed 32 in a and b | | `bnz`, `bz` |
 | `:i` | 0 | signed 32 in a and b | | `br`, `call`, `tail` |
 | `:a` | 0 | ra | 0 | `callr`, `jr` |
-| `:none` | 0 | 0 | 0 | `halt`, `fence` |
+| `:none` | 0 | 0 | 0 | `halt`, the fences |
 
 A word that is no instruction raises `:illegal`. A register field with a bit
 set in its high 8 bits is such a word.
@@ -73,7 +73,7 @@ set in its high 8 bits is such a word.
 | `22` `23` | `lda` `stl` | W bits at `ra`: acquire, release (`atomic.lisp` below) |
 | `24` | `cas` | `[ra]` becomes `rb` when it holds `rd`; `rd` the old W bits: seq_cst |
 | `25` to `29` | `amoadd` `amoand` `amoor` `amoxor` `amoxchg` | `rd` the old W bits, `[ra]` the sum, AND, OR, XOR with `rb`, or `rb`: seq_cst |
-| `2A` | `fence` | a full barrier: seq_cst |
+| `2A` | `fence` `fencear` `fenceld` `fencesig` | a barrier, its kind in the width's place: full (seq_cst); acquire and release; loads done before what follows starts; for the compiler alone |
 | `30` to `32` | `br` `bnz` `bz` | to the instruction's address + a signed 32-bit offset in bytes |
 | `33` `34` | `call` `callr` | the address of the next instruction to `r254`, then the branch |
 | `35` | `jr` | a jump through a register: a return, a `switch` |

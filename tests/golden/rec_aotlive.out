@@ -164,6 +164,9 @@ amoxchg16: next; reads ra rb; writes rd
 amoxchg32: next; reads ra rb; writes rd
 amoxchg64: next; reads ra rb; writes rd
 fence: next; reads nothing; writes nothing
+fencear: next; reads nothing; writes nothing
+fenceld: next; reads nothing; writes nothing
+fencesig: next; reads nothing; writes nothing
 xcc: live at a call r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255; after a return r0 r244 r245 r246 r247 r248 r249 r250 r251 r252 r255
 a copy both arms overwrite: 0 copied, 1 dropped
   0130000300010002 add64 rd=3 ra=1 rb=2; live r1 r2 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255

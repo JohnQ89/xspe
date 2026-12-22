@@ -1007,7 +1007,7 @@
        (when (/= na 0)
          (lrefuse "_mm_lfence with " (:udec na) " arguments: it takes none")
          (return-from misc-builtin-call 1))
-       (word +o-fence+ 0 0 0 0)
+       (word +o-fence+ +fence-load+ 0 0 0)
        1)
       ((name-is nm "__rdtsc")
        (when (/= na 0)
@@ -1095,6 +1095,8 @@
 (defconstant +mo-relaxed+ 0) (defconstant +mo-consume+ 1) (defconstant +mo-acquire+ 2)
 (defconstant +mo-release+ 3) (defconstant +mo-acq-rel+ 4) (defconstant +mo-seq-cst+ 5)
 (defconstant +mo-any+ #x3F)
+;; the fences' kinds, in the place of the width (src/isa/cbc/atomic.lisp)
+(defconstant +fence-full+ 0) (defconstant +fence-acq-rel+ 1) (defconstant +fence-load+ 2) (defconstant +fence-signal+ 3)
 (defconstant +mo-load+ (logior 1 2 4 32))
 (defconstant +mo-store+ (logior 1 8 32))
 
@@ -1161,8 +1163,8 @@
    (src/isa/cbc). A load is ld when relaxed, else lda; a store st when relaxed, stl when release, stl then
    fence when seq_cst; an exchange, a fetch-and-op and a compare-and-exchange are amo* and cas, sequentially
    consistent whatever the order asks; nand and sub, which have no amo, are a cas loop and the add of the
-   negation; a thread fence is fence above relaxed. The order is a constant, one the operation takes; the
-   value is an integer or a pointer of 1 to 8 bytes."
+   negation; a thread fence above relaxed is fence when seq_cst, else fencear, and a signal fence fencesig.
+   The order is a constant, one the operation takes; the value is an integer or a pointer of 1 to 8 bytes."
   (declare (type (unsigned-byte 32) n d))
   (let ((nm (callee-builtin n)) (na (ca c n)) (arg (ca b n)) (p (rr d)) (v (rr (+ d 1))) (x (rr (+ d 2)))
         (y (rr (+ d 3))) (z (rr (+ d 4))) (t0 0) (w 0) (mo 0))
@@ -1182,7 +1184,11 @@
         (nargs 1)
         (setq mo (mo-arg n 0 nm +mo-any+))
         (bail)
-        (when (/= mo +mo-relaxed+) (word +o-fence+ 0 0 0 0))
+        (when (/= mo +mo-relaxed+)
+          (word +o-fence+ (cond ((op-is "signal_fence") +fence-signal+)
+                                ((= mo +mo-seq-cst+) +fence-full+)
+                                (t +fence-acq-rel+))
+                0 0 0))
         (return-from atomic-call 1))
       (when (or (op-is "always_lock_free") (op-is "is_lock_free"))
         (nargs 2)

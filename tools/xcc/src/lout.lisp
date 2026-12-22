@@ -117,6 +117,7 @@
       (return-from list-word 0))
     (insn-case op)
     (when (= wide 1) (out-udec (ash 8 w)))
+    (when (= op +o-fence+) (case w (1 (out-lit "ar")) (2 (out-lit "ld")) (3 (out-lit "sig"))))
     (case shape
       (1 (out-byte 32) (out-reg d) (out-lit ", ") (out-reg a) (out-lit ", ") (out-reg b))
       (2 (out-byte 32) (out-reg d) (out-lit ", ") (out-reg a))

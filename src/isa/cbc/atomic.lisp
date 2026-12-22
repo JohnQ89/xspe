@@ -13,6 +13,10 @@
 ;;;;   amoandW, amoorW, amoxorW: AND, OR, XOR in its place              seq_cst
 ;;;;   amoxchgW rd, ra, rb old = [ra]; [ra] = rb; rd = old              seq_cst
 ;;;;   fence              a full barrier                               seq_cst
+;;;;   fencear            loads before it, then all; all, then stores  acquire, release or both
+;;;;   fenceld            loads before it are done before what follows starts (x86's LFENCE)
+;;;;   fencesig           none for the machine: the compiler alone moves nothing over it (a signal's)
+;;;; The four are one opcode, the kind in the place of the width.
 ;;;;
 ;;;; Here the steps are the values a run sees with one guest thread, which is what the interpreter
 ;;;; runs (src/sys/cbc has one); a pair makes them atomic and ordered as +CBC-ORDERS+ says (on
@@ -23,7 +27,8 @@
 
 (defparameter +cbc-orders+
   '((lda . :acquire) (stl . :release) (cas . :seq-cst) (amoadd . :seq-cst) (amoand . :seq-cst)
-    (amoor . :seq-cst) (amoxor . :seq-cst) (amoxchg . :seq-cst) (fence . :seq-cst))
+    (amoor . :seq-cst) (amoxor . :seq-cst) (amoxchg . :seq-cst) (fence . :seq-cst) (fencear . :acq-rel)
+    (fenceld . :load) (fencesig . :compiler))
   "each atomic instruction's memory order (C11's), by its name without the width")
 
 ;; (amo NAME OP DOC): the read-modify-write NAME at each width: rd the old W bits at [ra], [ra] the low W
@@ -48,5 +53,11 @@
 (defcbcamo amoor logior #x27 "OR rb into [ra]; rd the old W bits")
 (defcbcamo amoxor logxor #x28 "XOR rb into [ra]; rd the old W bits")
 (defcbcamo amoxchg :xchg #x29 "Exchange [ra] and rb; rd the old W bits")
-(defcbc fence #x2A :none (:asm "fence") (:doc "A full barrier: every access before it before every one after")
-  nil)
+;; (defcbcfence NAME KIND DOC): the fence of KIND, 0 to 3; one guest thread sees nothing of any
+(defmacro defcbcfence (name kind doc)
+  `(definsn cbc ,name ,(cbc-shape :none #x2A kind) (:asm ,(string-downcase (symbol-name name))) (:doc ,doc)
+     nil))
+(defcbcfence fence 0 "A full barrier: every access before it before every one after")
+(defcbcfence fencear 1 "Loads before it before every access after; every access before it before stores after")
+(defcbcfence fenceld 2 "Loads before it are done before anything after it starts")
+(defcbcfence fencesig 3 "A barrier for the compiler alone")

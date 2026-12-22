@@ -804,7 +804,7 @@
   "emit RV64A sequentially-consistent atomic (cas/amoadd/amoand/amoor/amoxor/amoxchg/fence) with state flushed"
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
-      (rec-rv64 (rv64w fence :fm 0 :pred 3 :succ 3 :rs1 0 :rd 0))
+      (when (/= wc 3) (rec-rv64 (rv64w fence :fm 0 :pred 3 :succ 3 :rs1 0 :rd 0)))   ; every kind but the compiler's own
       (progn
         (rec-load-gpr +rv64-ip0+ ra)
         (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 (rec-reg :membase) :rs2 +rv64-ip0+))
