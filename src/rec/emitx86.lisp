@@ -978,6 +978,7 @@
    where it found a block; falls through where none may follow"
   (declare (type u32 hit))
   (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-probe-stub*)
+  (rec-bytes-address 8)
   (rec-x86 (rec-form call.r/m64) 0 0 0 0)
   (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
   (rec-x86 (rec-form jne.rel32) 0 0 0 (wrap 32 (- hit (+ *rec-pos* 6))))
