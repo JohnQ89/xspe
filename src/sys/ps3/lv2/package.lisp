@@ -15,7 +15,7 @@
                 #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*)
   (:export
     #:defhle #:defhle-todo #:deflv2 #:deflv2-todo #:call-hle #:call-lv2 #:hle-call #:hle-call-index
-    #:nid #:hle-module #:hle-index #:hle-trap-word #:hle-trap-index
+    #:nid #:hle-module #:hle-index #:hle-trap-word #:hle-trap-index #:hle-write-insn
     ;; what the loader binds and boots with
     #:hle-resolve #:hle-find-module #:hle-install-thunks #:hle-bind-unknown
     #:hle-opd-address #:hle-thunk-address #:hle-reset #:hle-init-main-thread

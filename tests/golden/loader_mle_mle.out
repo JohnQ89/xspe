@@ -19,7 +19,7 @@ prx: /dev_flash/sys/external/libsysutil_game.sprx stays xspe's (mle: the host an
 prx: module 23000002 starts, 0 import slots linked to it
 prx: /dev_flash/sys/external/libresc.sprx is not loaded: 80010006
 process exit 0
-run: 112 instructions, stop 6 at pc 00010274 insn 04000007 lr 00010274
+run: 112 instructions, stop 6 at pc 00010274 call sysPrxForUser::sys_process_exit lr 00010274
 ok runs to its exit
 ok sys_ppu_thread_get_id answers liblv2's 77 in mle, the HLE's CELL_OK in hle
 ok the host's module: mle gives module 2 with nothing in it, hle looks for its file (ENOENT)

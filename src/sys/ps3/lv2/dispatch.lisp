@@ -366,3 +366,15 @@
   (declare (type ppu cpu) (type (unsigned-byte 26) index))
   (hle-call-index cpu index)
   nil)
+
+(defun hle-write-insn (insn)
+  "the word INSN a run stopped at: a call of an HLE function by the function's name, or its NID where nothing answers
+   it, as the number in the trap word is its place in the table and moves with every function added; else the word"
+  (declare (type (unsigned-byte 32) insn))
+  (let ((k (hle-trap-index insn)))
+    (cond ((< k 0) (host-write-string "insn ") (host-write-hex insn 8))
+          ((< k hle-function-count)
+           (host-write-string "call ")
+           (hle-write-call-name (logior #x80000000 k)))
+          (t (host-write-string "call of unknown NID ")
+             (host-write-hex (aref *hle-unbound-nid* (- k hle-function-count)) 8)))))
