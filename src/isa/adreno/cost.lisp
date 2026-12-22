@@ -109,3 +109,9 @@
      (:kgsl-wait   (:x 108594 108594 1 "KGSL" :amberlith))
      (:vk-submit   (:x 114375 114375 1 "VK"   :amberlith))
      (:vk-dispatch (:x 106094 106094 1 "VK"   :amberlith)))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *adreno-grv-own-costs*
+    '(("f2h" . 1) ("h2f" . 1) ("fquant16" . 2) ("fdiv" . 5) ("fsub" . 1) ("fpow" . 9)
+      ("f2i" . 1) ("f2u" . 1) ("i2f" . 1) ("u2f" . 1) ("clz" . 2) ("funpack-unorm8" . 4))
+    "Costs of Adreno :own grv kinds in ir3-tile-cost units."))

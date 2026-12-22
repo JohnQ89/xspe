@@ -96,7 +96,7 @@
    kinds of no form that grvexp.lisp expands (per-backend :i915 table, set when the kit is built)"
   (declare (ignore host))
   `(progn
-     (grv-populate-expand-table *grvi915-expanded* :i915 ,@expand)
+     (grv-populate-backend-tables *grvi915-expanded* :i915 ,kinds ,expand)
      (defun grvi915-emit-kind (x)
        "node X by its kind's form -> 1, or 0: no form"
        (declare (type u32 x))

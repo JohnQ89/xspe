@@ -557,14 +557,16 @@
                         for cname = (grv-kind-prop name :contract)
                         for sib = (and cname (assoc cname resolved :test #'string=))
                         collect (if (and sib (< (third sib) price))
-                                    (list name (second sib))
-                                    (list name r)))
-                  (loop for (name r price) in resolved collect (list name r))))
+                                    (list name (second sib) (third sib))
+                                    (list name r price)))
+                  resolved))
          (resolved-fusions
           (loop for (pat cost plan) in fusions
                 for (r price) = (multiple-value-list (grvx64-resolve plan))
                 when r collect (list pat price r))))
     `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (grv-op-register-costs :x64 (grv-op-plan-costs nil ',(loop for (name r price) in all collect (cons name price)) nil)))
        (defun gx-has-plan (k)
          "1 when kind K has a plan here"
          (declare (type u32 k))

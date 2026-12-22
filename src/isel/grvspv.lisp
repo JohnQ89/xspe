@@ -278,20 +278,10 @@
                       (p (grvspv-plan-cost p lanes))
                       ((and (boundp '*grvspv-expanded*) (fboundp 'grv-expand-graph)
                             (let ((k (grv-kind-number name))) (and k (/= (aref *grvspv-expanded* k) 0))))
-                       (grv-reset)
-                       (let* ((nargs (length (grv-kind-prop name :params)))
-                              (args (loop for i below nargs collect (grv "param" :imm i))))
-                         (grv-root (grv "store" (grv "state0" :imm 0) (grv "const" :imm 0)
-                                        (grv-node (grv-kind-number name) (grv-type-number name) 0
-                                                  (or (first args) 0) (or (second args) 0) (or (third args) 0) nargs)
-                                        :imm 0))
-                         (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+)
-                         (when (fboundp 'grv-p-mark) (grv-p-mark))
-                         (let ((klist (grv-kind-list)))
-                           (loop for i below *grv-n* when (or (not (fboundp 'grv-p-mark)) (grv-live-p i))
-                                 sum (let ((kp (cdr (assoc (car (nth (aref *grv-kind* i) klist))
-                                                           *grvspv-kind-plans* :test #'string=))))
-                                       (if kp (grvspv-plan-cost kp lanes) 0)))))))))
+                       (grv-op-expand-cost name nil *grvspv-expanded*
+                                           (lambda (nm)
+                                             (let ((kp (cdr (assoc nm *grvspv-kind-plans* :test #'string=))))
+                                               (if kp (grvspv-plan-cost kp lanes) 0))))))))
             (push (cons key c) *grvspv-kind-cost-memo*)
             c)))))
 
@@ -303,7 +293,7 @@
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (setq *grvspv-kind-plans* ',(loop for (name cost plan) in kinds when plan collect (cons name plan))
              *grvspv-kind-cost-memo* nil))
-     (grv-populate-expand-table *grvspv-expanded* :spv ,@expand)
+     (grv-populate-backend-tables *grvspv-expanded* :spv ,kinds ,expand)
      (defun grvspv-emit-kind (x)
        "node X by its kind's plan -> 1, or 0: no plan"
        (declare (type u32 x))

@@ -27,7 +27,7 @@
     ;; the ROCm host's combinations (rop.lisp)
     #:*rocm-combinations* #:rocm-combination-roles #:rocm-rop-plan
     ;; the cost models (cost.lisp, cost/<vendor>/<family>/<chip>.lisp)
-    #:defrdnacost #:*rdna-cost* #:rdna-op-cost-units
+    #:defrdnacost #:*rdna-cost* #:rdna-op-cost-units #:*rdna-grv-own-costs* #:rdna-grv-leaf-cost
     #:rdna-cost-prop #:rdna-hazard-cycles #:rdna-occupancy-cycles #:rdna-memory-prop
     #:rdna-pm4-ns #:rdna-kmd-submit-us #:rdna-ib-amortized-ns
     #:rdna-ring-trap-prop #:rdna-ib-sg-prop #:rdna-big-wave-cache-prop

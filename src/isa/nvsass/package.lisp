@@ -19,6 +19,9 @@
    #:nvsass-insn-cost-units
    #:nvsass-pair-latency
    #:nvsass-pipeline-occupancy
+   #:nvsass-grv-kind-costs
+   #:nvsass-grv-leaf-cost
+   #:nvsass-grv-leaf-key
    ;; Cost model names
    #:nvsass-sm75
    #:nvsass-sm80

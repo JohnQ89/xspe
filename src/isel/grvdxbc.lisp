@@ -113,7 +113,7 @@
   "GRVDXBC-EMIT-KIND from the proved plans KINDS; the fusions are not used (a straight line of plans)"
   (declare (ignore host fusions))
   `(progn
-     (grv-populate-expand-table *grvdxbc-expanded* :dxbc ,@expand)
+     (grv-populate-backend-tables *grvdxbc-expanded* :dxbc ,kinds ,expand)
      (defun grvdxbc-emit-kind (x)
        "node X's value by its kind's plan -> 1, or 0 when the kind has none"
        (declare (type u32 x))

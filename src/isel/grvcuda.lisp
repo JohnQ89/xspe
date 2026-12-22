@@ -106,7 +106,7 @@
   "GRVCUDA-EMIT-KIND from the proved plans KINDS; the fusions are not used (a straight line of plans)"
   (declare (ignore host fusions))
   `(progn
-     (grv-populate-expand-table *grvcuda-expanded* :cuda ,@expand)
+     (grv-populate-backend-tables *grvcuda-expanded* :cuda ,kinds ,expand)
      (defun grvcuda-emit-kind (x)
        "node X's value by its kind's plan -> 1, or 0 when the kind has none"
        (declare (type u32 x))

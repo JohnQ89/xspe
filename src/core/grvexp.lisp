@@ -521,11 +521,142 @@
      (grv-register-expand-table ,backend (grv-make-expand-table ,@kinds))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *grv-op-cost-table* nil
+    "Active back end's GRV op cost plist (:name :id :costs :fallback :leaf-cost :leaf-key), or nil for unit cost.")
+  (defvar *grv-op-cost-tables* nil "((backend . cost-plist) ...): every loaded back end's GRV op cost table.")
+  (defvar *grv-op-cost-seq* 0 "Monotonic id for registered GRV op cost tables (keys *GRV-OP-PLANS*).")
+
+  (defparameter *grv-expansion-cost-spec*
+    '(("fmad" "fmul" "fadd")
+      ("fsub" "xor" "fadd")
+      ("fmin2" "flt" "select")
+      ("fmax2" "flt" "select")
+      ("fne" "flt" "flt" "bor")
+      ("ffract" "ffloor" "fsub")
+      ("fceil" "xor" "ffloor" "xor")
+      ("fquant16" "f2h" "h2f")
+      ("fmad64" "fmul64" "fadd64")
+      ("fsub64" "xor64" "fadd64")
+      ("fne64" "flt64" "flt64" "bor")
+      ("fmin" "and" "ult" "and" "ult" "and" "ne" "and" "ne" "bnot" "bnot" "band" "band" "band" "bor" "bor"
+       "flt" "feq" "and" "select" "select" "select" "select")
+      ("fmax" "and" "ult" "and" "ult" "and" "ne" "and" "ne" "bnot" "bnot" "band" "band" "band" "bor" "bor"
+       "flt" "feq" "or" "select" "select" "select" "select")
+      ("fmin64" "and64" "ult64" "and64" "ult64" "and64" "ne64" "and64" "ne64" "bnot" "bnot" "band" "band" "band"
+       "bor" "bor" "flt64" "feq64" "and64" "select64" "select64" "select64" "select64")
+      ("fmax64" "and64" "ult64" "and64" "ult64" "and64" "ne64" "and64" "ne64" "bnot" "bnot" "band" "band" "band"
+       "bor" "bor" "flt64" "feq64" "or64" "select64" "select64" "select64" "select64")
+      ("ubfe" "shr" "shl" "sub" "and" "eq" "select")
+      ("ibfe" "add" "sub" "shl" "sar" "eq" "select")
+      ("h2f" . 22) ("f2h" . 36) ("popcnt" . 12) ("clz" . 20) ("brev" . 20) ("fpack-unorm8" . 20)
+      ("udiv" . 160) ("urem" . 160) ("sdiv" . 170) ("srem" . 170)
+      ("udiv64" . 320) ("urem64" . 320) ("sdiv64" . 340) ("srem64" . 340)
+      ("fdiv" . 180) ("frcp" . 180) ("frsq" . 300) ("fsqrt" . 180) ("funpack-unorm8" . 185))
+    "Compile-time expansion breakdown (sub-kind list or scaled op count) for each kind in grvexp.lisp.")
+
+  (defun grv-op-expand-cost (name slot table kind-cost-fn)
+    "Sum KIND-COST-FN over live nodes produced by expanding a single NAME node under TABLE and SLOT."
+    (grv-reset)
+    (let* ((nargs (length (grv-kind-prop name :params)))
+           (args (loop for i below nargs collect (grv "param" :imm i))))
+      (grv-root (grv "store" (grv "state0" :imm 0) (grv "const" :imm 0)
+                     (grv-node (grv-kind-number name) (grv-type-number name) 0
+                               (or (first args) 0) (or (second args) 0) (or (third args) 0) nargs)
+                     :imm 0))
+      (grv-expand-graph table (or slot 0))
+      (when (fboundp 'grv-p-mark) (grv-p-mark))
+      (let ((klist (grv-kind-list)))
+        (loop for i below *grv-n* when (or (not (fboundp 'grv-p-mark)) (grv-live-p i))
+              sum (funcall kind-cost-fn (car (nth (aref *grv-kind* i) klist)))))))
+
+  (defun grv-op-plan-costs (kinds &optional extra expand)
+    "Build a (:costs ALIST :fallback N) spec from proved KINDS, EXTRA (kind . cost) overrides, and EXPAND list."
+    (let ((direct nil) (unit nil))
+      (dolist (k kinds)
+        (when (and (third k) (integerp (second k)) (> (second k) 0))
+          (push (cons (first k) (second k)) direct)))
+      (dolist (e extra)
+        (when (and (integerp (cdr e)) (> (cdr e) 0))
+          (let ((hit (assoc (car e) direct :test #'string=)))
+            (if hit (setf (cdr hit) (cdr e)) (push (cons (car e) (cdr e)) direct)))))
+      (dolist (e direct)
+        (when (or (null unit) (< (cdr e) unit)) (setq unit (cdr e))))
+      (unless unit (setq unit 1))
+      (let ((tbl (copy-list direct))
+            (fallback (* 256 unit)))
+        (labels ((resolve (name seen)
+                   (let ((hit (assoc name tbl :test #'string=)))
+                     (cond
+                       (hit (cdr hit))
+                       ((member name seen :test #'string=) (* 32 unit))
+                       (t (let ((spec (cdr (assoc name *grv-expansion-cost-spec* :test #'string=))))
+                            (cond
+                              ((integerp spec) (* spec unit))
+                              ((consp spec) (loop for sub in spec sum (resolve sub (cons name seen))))
+                              (t (* 32 unit)))))))))
+          (dolist (name expand)
+            (unless (assoc name tbl :test #'string=)
+              (push (cons name (resolve name nil)) tbl))))
+        (list :costs tbl :fallback fallback))))
+
+  (defun grv-op-register-costs (name spec &key leaf-cost leaf-key)
+    "Register BACKEND cost table SPEC ((:costs ... :fallback ...) or alist) and make it active."
+    (let* ((costs (if (and (consp spec) (eq (car spec) :costs)) (getf spec :costs) spec))
+           (fallback (if (and (consp spec) (eq (car spec) :costs)) (getf spec :fallback) 1000))
+           (entry (list :name name :id (incf *grv-op-cost-seq*) :costs costs :fallback fallback
+                        :leaf-cost leaf-cost :leaf-key leaf-key))
+           (hit (assoc name *grv-op-cost-tables* :test #'equal)))
+      (if hit (setf (cdr hit) entry) (push (cons name entry) *grv-op-cost-tables*))
+      (setq *grv-op-cost-table* entry)))
+
+  (defun grv-op-cost-key ()
+    "Cache key for *GRV-OP-PLANS* identifying the active cost table."
+    (if *grv-op-cost-table* (getf *grv-op-cost-table* :id) :unit))
+
+  (defun grv-op-cost (op kind)
+    "Cost of grvop kind OP (result KIND) under *GRV-OP-COST-TABLE* (1 when no back end registered a cost table).
+     Backend costs are shifted by 5 bits with +1 per GRV node so equal-cost ties prefer fewer GRV nodes."
+    (declare (ignore kind))
+    (if *grv-op-cost-table*
+        (let ((c (or (cdr (assoc op (getf *grv-op-cost-table* :costs) :test #'string=))
+                     (getf *grv-op-cost-table* :fallback) 1)))
+          (+ (ash c 5) 1))
+        1))
+
+  (defun grv-op-leaf-cost (expr kind)
+    "Scaled constant leaf cost under *GRV-OP-COST-TABLE* (0 when the back end has no leaf-cost hook)."
+    (let ((fn (and *grv-op-cost-table* (getf *grv-op-cost-table* :leaf-cost))))
+      (if fn (ash (funcall fn expr kind) 5) 0))))
+
+(defmacro with-grv-op-costs (backend &body body)
+  "Evaluate BODY with *GRV-OP-COST-TABLE* bound to BACKEND (nil for unit costs, a table plist, or a registered key)."
+  `(let ((*grv-op-cost-table*
+          (let ((b ,backend))
+            (cond ((null b) nil)
+                  ((consp b) b)
+                  (t (cdr (assoc b *grv-op-cost-tables* :test #'equal)))))))
+     ,@body))
+
+(defmacro grv-populate-backend-tables (var backend kinds expand &key extra-var leaf-fn leaf-key)
+  "Register BACKEND's GRV op cost table from KINDS/EXTRA-VAR/EXPAND and populate its expand table VAR."
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (grv-op-register-costs ,backend
+                              (grv-op-plan-costs ',kinds
+                                                 ,(when extra-var `(and (boundp ',extra-var) (symbol-value ',extra-var)))
+                                                 ',expand)
+                              ,@(when leaf-fn `(:leaf-cost (and (fboundp ',leaf-fn) (symbol-function ',leaf-fn))))
+                              ,@(when leaf-key `(:leaf-key ,leaf-key))))
+     (grv-populate-expand-table ,var ,backend ,@expand)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((syms '(*grv-expansions* grv-expansion-kinds defgrv-expand grvx-minmax grvx-minmax64 *grvx-q* grvx-udivrem
                 grvx-abs grvx-pow2-shift grvx-udivrem64 grvx-abs64 grvx-pow2-shift64 grvx-swap *grvx-e* *grvx-r*
                 grvx-sel grvx-norm grvx-div-step grvx-fdiv grvx-isqrt-step grvx-fsqrt grv-expand-case grv-expand
                 grv-build-expand-table grv-make-expand-table grv-register-expand grv-define-expand-table
-                grv-populate-expand-table grv-expand-set)))
+                grv-populate-expand-table grv-expand-set grv-populate-backend-tables
+                *grv-op-cost-table* *grv-op-cost-tables* grv-op-expand-cost grv-op-plan-costs
+                grv-op-register-costs grv-op-cost-key grv-op-cost grv-op-leaf-cost with-grv-op-costs)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))

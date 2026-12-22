@@ -114,7 +114,7 @@
    (the back end's own: mul; else refused)"
   (declare (ignore host))
   `(progn
-     (grv-populate-expand-table *grvadreno-expanded* :adreno ,@expand)
+     (grv-populate-backend-tables *grvadreno-expanded* :adreno ,kinds ,expand :extra-var isa.adreno:*adreno-grv-own-costs*)
      (defun grvadreno-emit-kind (x)
        "node X by its kind's form -> 1, or 0: no form"
        (declare (type u32 x))

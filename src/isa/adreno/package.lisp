@@ -5,7 +5,7 @@
   (:use :cl :core)
   (:export
     ;; the model (model/<name>.lisp)
-    #:adreno-model #:adreno-chip #:ir3-gen
+    #:adreno-model #:adreno-chip #:ir3-gen #:*adreno-grv-own-costs*
     ;; the register database (defregs.lisp, gen/regs.lisp)
     #:defadreno-enum #:defadreno-bitset #:defadreno-domain #:defadreno-reg #:defadreno-array
     #:adreno-reg-spec #:adreno-array-spec #:adreno-member-spec #:adreno-reg-fields #:adreno-field-spec

@@ -213,7 +213,7 @@
   "Generate GRVDXIL-EMIT-KIND and fusion switch functions from proved DXIL plans."
   (declare (ignore host))
   `(progn
-     (grv-populate-expand-table *grvdxil-expanded* :dxil ,@expand)
+     (grv-populate-backend-tables *grvdxil-expanded* :dxil ,kinds ,expand)
      (defun grvdxil-emit-kind (x)
        "Emit DXIL instructions for node X by its proved kind plan -> 1, or 0 if unmapped."
        (declare (type u32 x))

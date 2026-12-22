@@ -306,3 +306,14 @@
         (unless (and (= g0 113) (= g4 100) (= g12 17))
           (error "isel_cudasm89 ext exec FAILED: g0=~D g4=~D g12=~D" g0 g4 g12))
         (format t "cuda->grv->sm89 ext+ctrl+mem: ok (~D words, decode+exec verified)~%" cnt)))))
+
+;; Verify *grv-op-plans* keys plans by the active cost table (switching cost tables yields distinct plans).
+(let* ((lam (cuda-op-lambda "not.pred" :bool '(:bool)))
+       (p-sm89 (grv-op-plan lam :bool '(:bool)))
+       (p-unit (with-grv-op-costs nil (grv-op-plan lam :bool '(:bool))))
+       (p-sm89-again (grv-op-plan lam :bool '(:bool))))
+  (unless (and (equal (second p-sm89) "bnot")
+               (equal (second p-unit) "bxor")
+               (equal p-sm89 p-sm89-again))
+    (error "isel_cudasm89 cost-key cache check FAILED: sm89=~S unit=~S again=~S"
+           p-sm89 p-unit p-sm89-again)))

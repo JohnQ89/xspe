@@ -381,3 +381,24 @@
              (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
              (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
              (:rdna-wait-for-idle      :cost 140   :domains (:all))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rdna-grv-own-costs*
+    '(("popcnt" . 1) ("clz" . 2) ("fdiv" . 5) ("fmin2" . 2) ("fmax2" . 2)
+      ("fsin" . 5) ("fcos" . 5) ("ffract" . 2) ("fpow" . 9) ("fne" . 1)
+      ("f2h" . 3) ("h2f" . 1) ("fquant16" . 2) ("fpack-unorm8" . 6) ("funpack-unorm8" . 5)
+      ("zext64" . 2) ("sext64" . 2) ("trunc64" . 1) ("hi64" . 1) ("pack64" . 2)
+      ("add64" . 2) ("sub64" . 2) ("mul64" . 4)
+      ("and64" . 2) ("or64" . 2) ("xor64" . 2) ("not64" . 2)
+      ("shl64" . 2) ("shr64" . 2) ("asr64" . 2) ("select64" . 2)
+      ("eq64" . 1) ("ne64" . 1) ("ult64" . 1) ("ule64" . 1) ("slt64" . 1) ("sle64" . 1))
+    "Costs of RDNA :own and 64-bit grv kinds in rdna-grv-tile-cost units.")
+
+  (defun rdna-grv-leaf-cost (expr kind)
+    "Cost of materialising constant leaf EXPR of KIND in grvrdna.lisp (VOP3 inline [-16, 64] is free; else v_mov_b32)."
+    (if (integerp expr)
+        (case kind
+          (:u32 (if (or (<= 0 expr 64) (>= expr #xFFFFFFF0)) 0 1))
+          (:u64 (if (or (<= 0 expr 64) (>= expr #xFFFFFFFFFFFFFFF0)) 0 2))
+          (t 0))
+        0)))

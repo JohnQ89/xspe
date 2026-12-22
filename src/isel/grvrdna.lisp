@@ -140,7 +140,8 @@
 (defmacro define-grvrdna-plans (host kinds fusions &optional expand)
   (declare (ignore host))
   `(progn
-     (grv-populate-expand-table *grvrdna-expanded* :rdna ,@expand)
+     (grv-populate-backend-tables *grvrdna-expanded* :rdna ,kinds ,expand :extra-var isa.rdna:*rdna-grv-own-costs*
+                                  :leaf-fn isa.rdna:rdna-grv-leaf-cost :leaf-key :rdna-inline-u32)
      (defun grvrdna-emit-kind (x)
        "node X by its proved RDNA plan -> 1, or 0: handled by back end's own emitters"
        (declare (type u32 x))

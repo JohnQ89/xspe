@@ -7,7 +7,7 @@
 ;;;; this one cover, where it had a pair a host. All of it at build time (a macro's expansion), never at run time:
 ;;;;
 ;;;;   - the tiles: grv's kinds of the sets :base and :lift that have a meaning on u32 and bool operands (a float
-;;;;     is its bits), each priced 1;
+;;;;     is its bits), priced from *GRV-OP-COST-TABLE* (1 per kind when no back end registered one);
 ;;;;   - an operation is matched by OP-MATCH-ON (opmatch.lisp): the cover, else the cheapest single kind, its plan
 ;;;;     proved equal by SAT under the operation's definedness. The cover also reads the identities of
 ;;;;     *GRV-OP-REWRITES*, core's forms that no kind spells (a find-first-set, a bit field of a variable count,
@@ -69,9 +69,11 @@
       (list `(wrap 32 ,expr))))
 
   (defun grv-op-host ()
-    (list :tiles #'grv-op-tiles :leaf-p #'grv-op-leaf-p :cost (lambda (op kind) (declare (ignore op kind)) 1)
-          :unify-hook #'grv-op-unify-hook :alternatives #'grv-op-alternatives
-          :operand (lambda (kind x) (case kind (:u32 `(wrap 32 ,x)) (:u64 `(wrap 64 ,x)) (t x)))))
+    (append (list :tiles #'grv-op-tiles :leaf-p #'grv-op-leaf-p :cost #'grv-op-cost
+                  :unify-hook #'grv-op-unify-hook :alternatives #'grv-op-alternatives
+                  :operand (lambda (kind x) (case kind (:u32 `(wrap 32 ,x)) (:u64 `(wrap 64 ,x)) (t x))))
+            (and *grv-op-cost-table* (getf *grv-op-cost-table* :leaf-cost)
+                 (list :leaf-cost #'grv-op-leaf-cost))))
 
   ;; N low ones in the form the cover keeps.
   (defun grv-op-mask (n) `(wrap 32 (lognot (wrap 32 (ash #xFFFFFFFF ,n)))))
@@ -140,12 +142,12 @@
                    (t `(if ,(grv-op-ifs (first c)) ,(grv-op-ifs (second c)) ,(grv-op-ifs (cons 'cond (cddr x))))))))
           (t (mapcar #'grv-op-ifs x))))
 
-  (defvar *grv-op-plans* nil "(((lambda rkind okinds) . plan) ...): the plans found")
+  (defvar *grv-op-plans* nil "(((cost-key lambda rkind okinds) . plan) ...): the plans found")
 
   (defun grv-op-plan (lam rkind okinds)
     "the plan of the operation LAM (a lambda in core's vocabulary, its result RKIND, operands OKINDS: :u32 :f32
-     :bool) on grv's kinds, proved; nil when none"
-    (let* ((key (list lam rkind okinds)) (e (assoc key *grv-op-plans* :test #'equal)))
+     :bool) on grv's kinds, proved, priced by *GRV-OP-COST-TABLE*; nil when none"
+    (let* ((key (list (grv-op-cost-key) lam rkind okinds)) (e (assoc key *grv-op-plans* :test #'equal)))
       (if e
           (cdr e)
           (let* ((oks (mapcar #'grv-op-kind okinds))

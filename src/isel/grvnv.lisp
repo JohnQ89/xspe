@@ -35,10 +35,15 @@
 
 (defconstant +nvg-expand-slot+ (grv-reserve-expand-slot :sm89))
 (defmacro define-nvg-expanded ()
-  `(grv-define-expand-table ,(isa.nvsass:sass-symbol "*GRV~A-EXPANDED*" :isel) :sm89
-     "udiv" "urem" "sdiv" "srem" "udiv64" "urem64" "sdiv64" "srem64"
-     "fmin64" "fmax64" "funpack-unorm8" "fpack-unorm8"
-     "brev" "ubfe" "ibfe" "fceil"))
+  (let ((kinds '("udiv" "urem" "sdiv" "srem" "udiv64" "urem64" "sdiv64" "srem64"
+                 "fmin64" "fmax64" "funpack-unorm8" "fpack-unorm8"
+                 "brev" "ubfe" "ibfe" "fceil")))
+    `(progn
+       (grv-define-expand-table ,(isa.nvsass:sass-symbol "*GRV~A-EXPANDED*" :isel) :sm89 ,@kinds)
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (when (fboundp 'isa.nvsass:nvsass-grv-kind-costs)
+           (grv-op-register-costs (isa.nvsass:nvsass-model) (grv-op-plan-costs nil (isa.nvsass:nvsass-grv-kind-costs) ',kinds)
+                                  :leaf-cost #'isa.nvsass:nvsass-grv-leaf-cost :leaf-key (isa.nvsass:nvsass-grv-leaf-key)))))))
 (define-nvg-expanded)
 
 (defconstant +nvg-scratch-regs+ 6 "R0..R5 hold no value across nodes: an address, a cycle of moves, two constants")
