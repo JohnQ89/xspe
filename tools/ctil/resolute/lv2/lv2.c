@@ -1199,9 +1199,8 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	return r ? fs_error(r) : 0;
 }
 
-/* FROM takes the name TO, and the place of a file that has it. LV2 renames onto no file that is there [RPCS3]
- * (lv2/sys_fs.cpp, facts only; no console has said so yet): one that does has done it all at the first call. Else by
- * the steps of a close: FROM becomes TO.new, the old file is removed, TO.new takes its name. The power can go at any
+/* FROM takes the name TO, and the place of a file that has it. LV2 renames onto no file that is there (EEXIST, on a PS3 of
+ * 4.92): one that does has done it all at the first call. Else by the steps of a close: FROM becomes TO.new, the old file is removed, TO.new takes its name. The power can go at any
  * point: TO is the old file, or the next open finds TO.new. A folder takes no other folder's place */
 int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
 {
@@ -1241,13 +1240,22 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 				LV2_CALL(0, whole, sys_fs_rename, lv2_ptr(whole), lv2_ptr(f));
 			return fs_error(r);
 		}
-		r = LV2_CALL(0, whole, sys_fs_rename, lv2_ptr(whole), lv2_ptr(t));
+		/* from here on TO.new is the only one, and whole: an open of TO finds it, so this went, whatever LV2 says. An
+		 * error would have a caller remove the file it wrote, which may be that one (src/lib/savefile.lisp) */
+		LV2_CALL(0, whole, sys_fs_rename, lv2_ptr(whole), lv2_ptr(t));
+		r = 0;
 	}
 	if (r)
 		return fs_error(r);
 	/* nor is a file FROM found again (fs_recover) */
 	LV2_CALL(LV2_ENOENT, left, sys_fs_unlink, lv2_ptr(left));
 	return 0;
+}
+
+/* a save's new file FROM over the save TO: the same, as LV2 has no links that a user makes and that would have to stay */
+int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
+{
+	return CTIL_N(host_fs_rename)(from, flen, to, tlen);
 }
 
 /* -- listing: one folder's names kept, in order, so that a walk by index reads the folder once -- */

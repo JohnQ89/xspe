@@ -21,6 +21,13 @@ static int32_t rename_(const char *from, const char *to)
 	return CTIL_N(host_fs_rename)(NAME, n, NAME2, guest_put(NAME2, to));
 }
 
+/* the one that a save's writer calls, whose new file is <name>.new */
+static int32_t replace_(const char *from, const char *to)
+{
+	uint32_t n = guest_put(NAME, from);
+	return CTIL_N(host_fs_replace)(NAME, n, NAME2, guest_put(NAME2, to));
+}
+
 static void write_(const char *path, const char *text)
 {
 	int32_t h = open_(path, 01101), r;
@@ -54,37 +61,42 @@ static int holds(const char *path, const char *text)
 	} while (0)
 
 #ifdef LV2_RENAME_REFUSED
-/* a save written as FROM and renamed SAVE, the power gone after 0, 1, 2... steps of the rename until all are done */
-static void cuts(const char *from)
+/* a save written as FROM and renamed SAVE, the changes to the disk refused after 0, 1, 2... of them until all are made.
+ * REMOVES: the program goes on, and does what a save's writer does after an error: it removes the file that it wrote */
+static void cuts(const char *from, int removes)
 {
 	uint32_t old = 0, new = 0;
-	int32_t k, r;
+	int32_t k, r, left;
 	for (k = 0; k < 16; k++) {
 		write_("/s/save", "the old one");
 		write_(from, "the new one, longer");
 		cut_after = k;
-		r = rename_(from, "/s/save");
+		r = replace_(from, "/s/save");
+		left = cut_after;
 		cut_after = -1;
-		if (r == 0) {
-			CHECK(holds("/s/save", "the new one, longer"), k);
-			break;
-		}
-		if (holds("/s/save", "the old one"))
-			old++;
-		else if (holds("/s/save", "the new one, longer"))
+		if (r && removes)
+			CTIL_N(host_fs_unlink)(NAME, guest_put(NAME, from));
+		if (holds("/s/save", "the new one, longer"))
 			new++;
+		else if (holds("/s/save", "the old one"))
+			old++;
 		else
 			CHECK(!"a whole save", k);
+		if (left > 0) { /* it had all it wanted */
+			CHECK(r == 0 && holds("/s/save", "the new one, longer"), k);
+			break;
+		}
 	}
 	CHECK(k < 16, k);
-	/* the cut before the old file goes, and the one after it, were both among them */
+	/* a cut before the old file goes, and one after it, were both among them */
 	CHECK(old > 0, old);
-	CHECK(new > 0, new);
+	CHECK(new > 1, new);
 }
 #endif
 
 void CTIL_N(main)(void)
 {
+	int32_t h;
 	IS(CTIL_N(host_fs_mkdir)(NAME, guest_put(NAME, "/s")), 0);
 	/* a name nobody has */
 	write_("/s/a", "one");
@@ -108,6 +120,11 @@ void CTIL_N(main)(void)
 	IS(rename_("/s/b.part", "/s/b"), 0);
 	CHECK(holds("/s/b", "4"), 0);
 	IS(stat_("/s/b.part"), -1);
+	write_("/s/b.new", "the fifth");
+	IS(replace_("/s/b.new", "/s/b"), 0);
+	CHECK(holds("/s/b", "the fifth"), 0);
+	IS(replace_("/s/none", "/s/b"), -1);
+	write_("/s/b", "4");
 	IS(rename_("/s/b", "/s/b"), 0);
 	CHECK(holds("/s/b", "4"), 0);
 	/* a file that has gone is not found again by an older <name>.new */
@@ -115,6 +132,24 @@ void CTIL_N(main)(void)
 	IS(rename_("/s/b", "/s/c"), 0);
 	CHECK(holds("/s/c", "4"), 0);
 	IS(open_("/s/b", 0), -1);
+	/* what the power leaves when it goes in the middle of a save. The old file gone, the new one whole: it is the save */
+	write_("/s/p.new", "whole");
+	CHECK(holds("/s/p", "whole"), 0);
+	IS(stat_("/s/p.new"), -1);
+	/* both there: the old one is the save, whatever is in the other, and that one is not found later in its place */
+	write_("/s/p.new", "who");
+	CHECK(holds("/s/p", "whole"), 0);
+	IS(stat_("/s/p"), 5);
+	IS(CTIL_N(host_fs_unlink)(NAME, guest_put(NAME, "/s/p")), 0);
+	IS(stat_("/s/p"), -1);
+	/* the new one half written: it has not its name yet, so that no <name>.new is ever a part of a save */
+	h = open_("/s/p.new", 01101);
+	CHECK(h >= 0, h);
+	IS(CTIL_N(host_fs_write)((uint32_t)h, BUF, guest_put(BUF, "ha")), 2);
+	IS(stat_("/s/p.new"), -1);
+	IS(open_("/s/p", 0), -1);
+	IS(CTIL_N(host_fs_close)((uint32_t)h), 0);
+	IS(CTIL_N(host_fs_unlink)(NAME, guest_put(NAME, "/s/p.new")), 0);
 	/* folders: one moves with what it holds, and none takes a file's place or gives its own */
 	IS(CTIL_N(host_fs_mkdir)(NAME, guest_put(NAME, "/s/d")), 0);
 	write_("/s/d/in", "inside");
@@ -128,8 +163,10 @@ void CTIL_N(main)(void)
 	IS(rename_("/s/c", "/../out"), -7); /* a path that climbs out of the root */
 #ifdef LV2_RENAME_REFUSED
 	CHECK(refused > 0, refused);
-	cuts("/s/save.tmp");
-	cuts("/s/save.new");
+	cuts("/s/save.tmp", 0);
+	cuts("/s/save.new", 0);
+	cuts("/s/save.tmp", 1);
+	cuts("/s/save.new", 1);
 	check_end("rename, refused");
 #else
 	check_end("rename");

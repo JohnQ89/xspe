@@ -1,5 +1,5 @@
 /* refuse.h - LV2 as rename.c wants it, included before each file of its second build: a rename onto what is there is
- * refused, as [RPCS3] has it (lv2/sys_fs.cpp, facts only), and the power goes after a number of changes to the disk.
+ * refused, as a PS3 of 4.92 does, and the power goes after a number of changes to the disk.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #if !defined(XSPE_TESTS_LV2_REFUSE_H) && !defined(__ASSEMBLER__) /* (the program has an assembly file too) */
 #define XSPE_TESTS_LV2_REFUSE_H
