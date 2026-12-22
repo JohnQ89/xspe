@@ -14,7 +14,7 @@
     (a64 () (((:ll :ls) 2 ishld) ((:ss) 2 ishst) ((:ll :ls :ss :sl) 3 ish)))
     (ppc () (((:ss) 2 eieio) ((:ll :ls :ss) 3 lwsync) ((:ll :ls :ss :sl) 9 sync)))
     (rv64 () (((:ll) 2 r-r) ((:ll :ls) 2 r-rw) ((:ss) 2 w-w) ((:ls :ss) 2 rw-w)
-              ((:ll :ls :ss :sl) 3 rw-rw)))))
+              ((:ll :ls :ss) 2 tso) ((:ll :ls :ss :sl) 3 rw-rw)))))
 
 (dolist (h *hosts*)
   (format t "~(~A~):~%" (first h))

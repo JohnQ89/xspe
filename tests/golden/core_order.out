@@ -51,9 +51,9 @@ rv64:
   ls: r-rw
   ll ls: r-rw
   ss: w-w
-  ll ss: rw-rw
+  ll ss: tso
   ls ss: rw-w
-  ll ls ss: rw-rw
+  ll ls ss: tso
   sl: rw-rw
   ll sl: rw-rw
   ls sl: rw-rw

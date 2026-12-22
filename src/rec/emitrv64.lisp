@@ -790,12 +790,14 @@
     (rec-store-gpr rd +rv64-ip1+))
   nil)
 
-;; RVWMO keeps none; FENCE names the accesses before (PRED) and after (SUCC), R 2 and W 1
+;; RVWMO keeps none; FENCE names the accesses before (PRED) and after (SUCC), R 2 and W 1. FM 8 is FENCE.TSO, all but a
+;; store and a later load; a processor without it takes the word for the full one ([RVUNPRIV] 2.7)
 (define-rec-order :keeps ()
   :barriers (((:ll) 2 (rec-rv64 (rv64w fence :fm 0 :pred 2 :succ 2 :rs1 0 :rd 0)))
              ((:ll :ls) 2 (rec-rv64 (rv64w fence :fm 0 :pred 2 :succ 3 :rs1 0 :rd 0)))
              ((:ss) 2 (rec-rv64 (rv64w fence :fm 0 :pred 1 :succ 1 :rs1 0 :rd 0)))
              ((:ls :ss) 2 (rec-rv64 (rv64w fence :fm 0 :pred 3 :succ 1 :rs1 0 :rd 0)))
+             ((:ll :ls :ss) 2 (rec-rv64 (rv64w fence :fm 8 :pred 3 :succ 3 :rs1 0 :rd 0)))
              ((:ll :ls :ss :sl) 3 (rec-rv64 (rv64w fence :fm 0 :pred 3 :succ 3 :rs1 0 :rd 0)))))
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
