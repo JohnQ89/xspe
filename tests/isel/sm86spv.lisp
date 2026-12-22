@@ -96,11 +96,39 @@
               (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))))
 
 ;; 3. Wave 2: barriers, global memory and bound/bindless/uniform texture instructions
-(let* ((names '(isa.nvsass::bar isa.nvsass::membar isa.nvsass::ldg-nou isa.nvsass::stg-nou))
+;; A translator stores a variant's writes one after another (GPUXL-VARIANT-BODY), the verifier orders them
+;; by the guest's (CANON-WRITE-RANKS): the two agree only while no two stores name one register
+(defun sm86-emitted-stores (v)
+  "the register index expressions of V's emitted GPR stores, in the order emitted"
+  (let ((*gpuxl-emitter* (list :leaf-form (lambda (&rest r) (declare (ignore r)) 0)
+                               :bind (lambda (name) (declare (ignore name)) nil) :declare nil :bound nil
+                               :begin (lambda (name) (declare (ignore name)) nil)))
+        (out nil))
+    (labels ((walk (f)
+               (when (consp f)
+                 (if (eq (car f) (gpuxl-sym 'probe "GPR-STORE"))
+                     (push (third (third f)) out)         ; (NAME-GPR-STORE x (wrap 32 index) value)
+                     (loop for x on f while (consp x) do (walk (car x)))))))
+      (walk (gpuxl-variant-body 'probe v nil 'isa.nvsass::npc nil)))
+    (nreverse out)))
+
+(defun sm86-check-stores (tilings)
+  (dolist (x tilings)
+    (dolist (v (cdr x))
+      (let ((stores (and (third v) (sm86-emitted-stores v))))
+        (dotimes (rd 255)
+          (let ((regs (remove 255 (mapcar (lambda (e) (eval `(let ((isa.nvsass::rd ,rd)) ,(gpuxl-unquote e))))
+                                          stores))))
+            (unless (= (length regs) (length (remove-duplicates regs)))
+              (error "~(~A~): the emitter stores one register twice at rd ~D: ~(~S~)" (first x) rd stores))))))))
+
+(let* ((names '(isa.nvsass::bar isa.nvsass::membar isa.nvsass::ldg isa.nvsass::ldg-nou isa.nvsass::lds
+                isa.nvsass::ldl isa.nvsass::stg-nou))
        (tilings (let ((*seed* *seed*))
                   (pair-search "sm86spv wave2-mem" (lambda () (guest-search *isa* *host* :names names)))))
        (total 0) (proved 0))
   (format t "== wave2 memory and barriers~%")
+  (sm86-check-stores tilings)
   (dolist (x tilings)
     (let ((*print-pretty* nil) (*prove-isa* *isa*) (ok 0) (n 0))
       (dolist (v (cdr x))

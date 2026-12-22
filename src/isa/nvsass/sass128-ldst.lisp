@@ -104,6 +104,10 @@
 
 (defmacro sm86-mem-kind-words (kind) `(case ,kind (5 2) (6 4) (t 1)))
 (defmacro sm86-gpr-at (r k) `(if (>= (+ ,r ,k) 255) 255 (+ ,r ,k)))
+;; A load's register K: the first is R itself, not (+ R 0). Its narrow kinds write RD and its wide ones begin
+;; there, and the tiling front takes each spelling of a register as a target of its own, each keeping the old
+;; value outside its kinds: the second store of the two then undid the first
+(defmacro sm86-load-reg (r k) `(if (= ,k 0) ,r (sm86-gpr-at ,r ,k)))
 
 (defmacro sm86-subword-read (word a kind)
   `(case ,kind
@@ -146,7 +150,7 @@
            (3 (set-reg gpr rd (wrap 32 (sext 16 (mem 16 (logand ea (lognot 1)))))))
            (t (let ((base (logand ea (lognot 3))))
                 (dotimes (k (sm86-mem-kind-words kind))
-                  (set-reg gpr (sm86-gpr-at rd k) (mem 32 (wrap 64 (+ base (* 4 k))))))))))))
+                  (set-reg gpr (sm86-load-reg rd k) (mem 32 (wrap 64 (+ base (* 4 k))))))))))))
 
 (defmacro sm86-global-store (ea-form)
   `(if (> kind 6)
@@ -166,7 +170,7 @@
          (if (< kind 4)
              (set-reg gpr rd (sm86-subword-read (,word-place widx) a kind))
              (dotimes (k (sm86-mem-kind-words kind))
-               (set-reg gpr (sm86-gpr-at rd k) (,word-place (wrap 32 (+ widx k)))))))))
+               (set-reg gpr (sm86-load-reg rd k) (,word-place (wrap 32 (+ widx k)))))))))
 
 (defmacro sm86-stack-store (word-place a-form)
   `(if (> kind 6)
