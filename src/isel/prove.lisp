@@ -2010,6 +2010,10 @@
              (when (and (eq op 'fadd) (= (length operands) 2))
                (dolist (v operands)
                  (push (aig-or (aig-or other (logxor 1 (bv-finf v w))) (bv-eq (bv-low result w) v)) *prove-float-facts*)))
+             (loop for (x p) in (and (eq op 'fmul) (eq rm :rne) (list operands (reverse operands)))
+                   when (loop for i below (if (= w 64) 52 23) always (eql (bv-bit p i) 0)) ; perhaps a power of two
+                     do (pushnew core::*fscale-case* *prove-exact* :test #'string=)
+                        (push (blast-bool (core::fscale-fact fmt 'x 'p 'r) `((x . ,x) (p . ,p) (r . ,result))) *prove-float-facts*))
              (when (member op '(fadd fsub fmul fdiv fsqrt ffma fround-int))
                ;; and such an operation's NaN cases (BV-FNAN-RESULT: a NaN operand, an invalid one) give a
                ;; NaN (IEEE 754 6.2, 7.2)

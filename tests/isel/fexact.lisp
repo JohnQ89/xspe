@@ -417,9 +417,14 @@
         ;; single's order is no longer such a function: the prover reads it by its bits
         (show "  a double times 2 against its sum with itself"
               (prove-same `(fmul :f64 :rne d ,two) '(fadd :f64 :rne d d) :fields doubles :assume finite) nil)
-        ;; an assumption the model holds by a free value and the run does not
+        ;; a product by a power of two is no free value (core's FSCALE-FACT)
         (show "  a double against 1, its product by 2 assumed 2"
               (prove-same 'd one :fields doubles :assume `(and ,finite (= (fmul :f64 :rne d ,two) ,two))) nil)
+        ;; an assumption the model holds by a free value and the run does not
+        (show "  a double against 1, its product by 3 assumed 3"
+              (prove-same 'd one :fields doubles
+                                 :assume `(and ,finite (= (fmul :f64 :rne d #x4008000000000000) #x4008000000000000)))
+              nil)
         ;; truly wrong, and the model's counterexample sits where the sides agree: a sampled
         ;; input refutes in hle; unknown in lle; proved in neither
         (show "  a difference against the sum (wrong)"
@@ -747,3 +752,38 @@
              (format t "a host that gives ~A: ~:[no entry~;an entry~], ~:[no plan's form~;a plan's form~]; the rule on it: ~(~A~)~%"
                      what (host-exact-lane-entry (first tiles)) rule
                      (first (prove-same (sublis leaves guest) (sublis leaves by-hand)))))))
+
+;; saturating conversions of x * 2^k (core's SATURATING-FORM) by a conversion that gives the integer indefinite value
+;; past its range, as x86's: each proved for every 32-bit x and every scale, then with one thing wrong; and the
+;; extended single's form (FCVT-X32-FORM) against its value as a double, on the sampled singles
+(let ((fields '((x . 32) (k . 7))) (p '(ash (+ 127 k) 23)))
+  (flet ((conversion (lo hi ind)
+           (lambda (p) (let ((c `(fcvt-to-int :f32 :rtz (fmul :f32 :rne x ,p) ,(1- lo) ,(1+ hi))))
+                         `(if (fnan-p :f32 (fmul :f32 :rne x ,p)) ,ind (if (< ,c ,lo) ,ind (if (> ,c ,hi) ,ind (wrap 32 ,c)))))))
+         (prove (what guest form top)
+           ;; a host's product of a NaN is a NaN, its bits its own
+           (let ((*prove-host-ieee-nan* t))
+             (format t "~A: ~(~A~)~%" what (car (prove-same guest form :fields fields :assume `(<= k ,top)))))))
+    (let ((signed (conversion (- (ash 1 31)) (1- (ash 1 31)) (ash 1 31))) (unsigned (conversion 0 (1- (ash 1 32)) (1- (ash 1 32)))))
+      (loop for (name lo hi) in (list (list :signed (- (ash 1 31)) (1- (ash 1 31))) (list :unsigned 0 (1- (ash 1 32))))
+            do (let ((ieee `(wrap 32 (fcvt-to-int :f32 :rtz (fmul :f32 :rne x ,p) ,lo ,hi))) (x32 (core::fcvt-x32-form 'x 'k lo hi)))
+                 (loop for (kind guest e) in (list (list "an IEEE single" ieee nil) (list "an extended single" x32 t))
+                       do (prove (format nil "~A, ~(~A~), scales 0 to 126" kind name) guest
+                                 (core::saturating-form :f32 'x p name e signed unsigned) 126)
+                          (when (eq name :unsigned)
+                            (prove "  by the signed conversion alone" guest (core::saturating-form :f32 'x p name e signed nil) 126))
+                          (prove "  an indefinite value of 0 (wrong)" guest
+                                 (core::saturating-form :f32 'x p name e (conversion lo hi 0) (conversion lo hi 0)) 126))
+                 (prove "  a NaN not told apart (wrong)" ieee (core::saturating-form :f32 'x p name t signed unsigned) 126)))
+      (format t "scales it takes: 2^-96 ~A, 2^-97 ~A, 2^126 ~A, 2^127 ~A, a pattern with a fraction ~A~%"
+              (core::saturating-scale-p :f32 (ash 31 23) (ash 31 23) 23) (core::saturating-scale-p :f32 (ash 30 23) (ash 30 23) 23)
+              (core::saturating-scale-p :f32 (ash 253 23) (ash 253 23) 23) (core::saturating-scale-p :f32 (ash 254 23) (ash 254 23) 23)
+              (core::saturating-scale-p :f32 (ash 127 23) (ash 127 23) 22))))
+  (loop for (lo hi) in (list (list (- (ash 1 31)) (1- (ash 1 31))) (list 0 (1- (ash 1 32))))
+        do (let ((r (fexact-differences
+                     (loop for k in '(-82 -1 0 1 8 31 100 126 127 173)
+                           collect (list (core::fcvt-x32-form 'x k lo hi (> k 126))
+                                         `(wrap 32 (fcvt-to-int :f64 :rtz (fmul :f64 :rne ,(fexact-wide 'x) ,(ash (+ 1023 k) 52)) ,lo ,hi)))))))
+             (format t "an extended single to [~D, ~D], against its double: ~D of ~D differ~%" lo hi (car r) (cdr r))))
+  (let ((c (assoc core::*fscale-case* (fexact-check) :test #'string=)))
+    (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c))))

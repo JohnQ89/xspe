@@ -1930,5 +1930,7 @@
                                  (loop repeat 300
                                        collect (loop repeat 3 collect (logior (fcvt :f64 :f32 :rne (fexact-sample-single))
                                                                               (rnd 29)))))))
-                         (cons (length (car d)) (length (cdr d))))))))))
+                         (cons (length (car d)) (length (cdr d)))))
+                 ;; what a product by a power of two is, on patterns of every class at powers of every exponent
+                 (cons core::*fscale-case* (fexact-differences (core::fscale-fact-pairs 'x wx 'y))))))))
 )

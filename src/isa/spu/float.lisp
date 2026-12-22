@@ -258,10 +258,12 @@
 ;; 2^n as a double
 (defmacro f64-pow2 (n) `(ash (+ 1023 ,n) 52))
 
-;; the SPU single x times 2^scale, truncated to an integer in [lo, hi]: the
-;; scaling is exact in double precision. No flags (Table 9-2)
-(defmacro spu-f2i (x scale lo hi)
-  `(wrap 32 (fcvt-to-int :f64 :rtz (fmul :f64 :rne (spu-wide ,x) (f64-pow2 ,scale)) ,lo ,hi)))
+;; ra's singles times 2^scale, truncated to integers in [lo, hi] (core's FCVT-X32-FORM): scales of 127, the last, and
+;; more, which I8 can name but the manual leaves undefined, in two products. No flags (Table 9-2)
+(defmacro spu-f2i-insn (scale lo hi)
+  `(set-reg gpr rt (if (<= ,scale 126)
+                       (vmap 32 (lambda (x) ,(fcvt-x32-form 'x scale lo hi)) (reg gpr ra))
+                       (vmap 32 (lambda (x) ,(fcvt-x32-form 'x scale lo hi t)) (reg gpr ra)))))
 
 ;; the 32-bit integer v divided by 2^scale as a double: both steps exact
 (defmacro spu-i2f (v scale)
@@ -274,10 +276,8 @@
        (fpscr-or (vmap 32 (lambda (x) (spu-narrow-flags (spu-i2f ,v (- 155 i8)) nil)) (reg gpr ra)))
        (set-reg gpr rt (vmap 32 (lambda (x) (spu-narrow (spu-i2f ,v (- 155 i8)))) (reg gpr ra))))))
 
-(defspu cflts :ri8 #x1d8 (rt ra (rsub 173 i8))
-  (set-reg gpr rt (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) #x-80000000 #x7FFFFFFF)) (reg gpr ra))))
-(defspu cfltu :ri8 #x1d9 (rt ra (rsub 173 i8))
-  (set-reg gpr rt (vmap 32 (lambda (x) (spu-f2i x (- 173 i8) 0 #xFFFFFFFF)) (reg gpr ra))))
+(defspu cflts :ri8 #x1d8 (rt ra (rsub 173 i8)) (spu-f2i-insn (- 173 i8) #x-80000000 #x7FFFFFFF))
+(defspu cfltu :ri8 #x1d9 (rt ra (rsub 173 i8)) (spu-f2i-insn (- 173 i8) 0 #xFFFFFFFF))
 (defspu csflt :ri8 #x1da (rt ra (rsub 155 i8)) (spu-i2f-insn t))
 (defspu cuflt :ri8 #x1db (rt ra (rsub 155 i8)) (spu-i2f-insn nil))
 

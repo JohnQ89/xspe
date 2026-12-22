@@ -1228,6 +1228,110 @@
                                 `(wrap ,fw (+ ,f (ash (ash ,u -63) ,fb)))))))
                  (list (if wrapped `(wrap ,w-out ,res) res)))))))))))
 
+;;; ---- a product by a power of two ----------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fscale-case* "a product by a power of two" "FSCALE-FACT's name where a proof cites it")
+
+  (defun fscale-fact (fmt x p r)
+    "the test of what R, the product to nearest of the patterns X and P of FMT (:f32 or :f64), is when P is 2^K
+     (its sign and its fraction 0, its exponent a normal's): true of every X and such a P, and of any other P. A
+     normal X keeps its sign and its fraction and its exponent moves by K ([IEEE754] 5.4.1: an exact product), to
+     an infinity past the range, to at most the least normal below it; an infinity stays; a zero or a denormal
+     gives less than the least normal times 2^K. A NaN is any"
+    (destructuring-bind (we wm) (subseq (cdr (assoc fmt *float-formats*)) 0 2)
+      (let* ((top (+ we wm)) (ones (1- (ash 1 we))) (bias (ash ones -1)) (least (ash 1 wm)))
+        (flet ((ex (v) `(bit-field ,v ,wm ,we)) (frac (v) `(bit-field ,v 0 ,wm)) (mag (v) `(bit-field ,v 0 ,top)))
+          `(or (= (bit-at ,p ,top) 1) (= ,(ex p) 0) (= ,(ex p) ,ones) (/= ,(frac p) 0)
+               (if (= ,(ex x) ,ones)
+                   (or (/= ,(frac x) 0) (= ,r ,x))
+                   (and (= (bit-at ,r ,top) (bit-at ,x ,top))
+                        (if (= ,(ex x) 0)
+                            (or (< ,(mag r) ,least) (< ,(ex r) (- ,(ex p) ,(1- bias))))
+                            (if (< (+ ,(ex x) ,(ex p)) ,(1+ bias))
+                                (<= ,(mag r) ,least)
+                                (if (>= (+ ,(ex x) ,(ex p)) ,(+ ones bias))
+                                    (= ,(mag r) ,(ash ones wm))
+                                    (and (= ,(ex r) (- (+ ,(ex x) ,(ex p)) ,bias)) (= ,(frac r) ,(frac x)))))))))))))
+
+  (defun fscale-fact-pairs (single double y)
+    "((test 1) ...) for a sampler: FSCALE-FACT on the pattern SINGLE, on DOUBLE, a binary64 one, and on doubles under
+     the least normal, at powers of two of every exponent (the bits of Y, 32 of them) and about 2^0"
+    (loop for (fmt v p) in `((:f32 ,single (ash (bit-field ,y 23 8) 23)) (:f32 ,single (ash (+ 125 (bit-field ,y 0 3)) 23))
+                             (:f64 ,double (ash (bit-field ,y 12 11) 52)) (:f64 (ash ,single 21) (ash (bit-field ,y 12 11) 52)))
+          collect (list `(let* ((v ,v) (p ,p) (r (fmul ,fmt :rne v p))) (b2i ,(fscale-fact fmt 'v 'p 'r))) 1))))
+
+;;; ---- an extended single to an integer ---------------------------------------------------
+;;; A single with no infinity and no NaN (the SPU's, the EE's and the VUs'): exponent 255 is an ordinary
+;;; exponent, exponent 0 a zero. Under exponent 255 it is the IEEE single of the same bits but for a
+;;; denormal, which reads as zero there.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun x32-or-saturated (x lo hi form)
+    "FORM, an extended single X's conversion where its exponent is under 255; else LO or HI by its sign, 32 bits"
+    `(if (> (logand ,x #x7FFFFFFF) #x7F7FFFFF)
+         (if (< (sext 32 ,x) 0) ,(ldb (byte 32 0) lo) ,(ldb (byte 32 0) hi))
+         ,form))
+
+  (defun fcvt-x32-form (x k lo hi &optional large)
+    "the form of the 32 bits of the extended single X (a variable) times 2^K truncated to an integer in [LO, HI],
+     LO <= 0 <= HI constants of at most 32 bits, K a form in [-96, 126], for an ISA's macro to give. The product
+     is exact, or an infinity where the exact one is past the range too, or below 1 where X is a denormal: 0, as
+     its zero gives. From exponent 255 on, 2^128 times 2^-96 and more, it is past the range. LARGE: K in [127, 253],
+     in two products, a denormal X its zero first"
+    (flet ((times (v n) `(fmul :f32 :rne ,v (ash (+ 127 ,n) 23))))
+      (x32-or-saturated x lo hi
+                        `(wrap 32 (fcvt-to-int :f32 :rtz ,(cond (large (times (times `(if (= (bit-field ,x 23 8) 0) 0 ,x) 126) `(- ,k 126)))
+                                                                ((eql k 0) x)
+                                                                (t (times x k)))
+                                               ,lo ,hi))))))
+
+;;; ---- a saturating conversion by one that gives an indefinite value -------------------------
+;;; X times 2^K converted to an integer of W bits, W the format's width, in a mode RM and saturated: the bound is
+;;; X's own, compared as an integer, since the product keeps an order against a power of two (FSCALE-FACT) and a
+;;; value of the format near 2^(W-1) is whole in every mode. A host's conversion of the product that gives the
+;;; integer indefinite value past its range (x86's) gives the rest: a signed one's is LO, HI with its bits flipped;
+;;; an unsigned one's is HI.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun saturating-parts (expr w)
+    "FMT RM X P SIGNEDNESS X32 of EXPR, a lane of W bits: (fcvt-to-int FMT RM A LO HI) of the whole signed or
+     unsigned range of W bits, or its W-bit wrap, A the product to nearest of X by P or, P then 1, X itself. X32 t:
+     that of an extended single (X32-OR-SATURATED). nil for another EXPR"
+    (let* ((x32 (and (= w 32) (consp expr) (eq (car expr) 'if) (= (length expr) 4))) (e (if x32 (fourth expr) expr))
+           (c (if (and (consp e) (eq (car e) 'wrap) (eql (second e) w)) (third e) e)))
+      (when (and (consp c) (eq (car c) 'fcvt-to-int) (= (length c) 6) (keywordp (third c))
+                 (eq (second c) (case w (32 :f32) (64 :f64))))
+        (destructuring-bind (fmt rm a lo hi) (cdr c)
+          (let* ((top (ash 1 (1- w))) (product (and (consp a) (eq (car a) 'fmul) (eq (second a) fmt) (eq (third a) :rne)))
+                 (x (if product (fourth a) a))
+                 (signedness (cond ((and (eql lo (- top)) (eql hi (1- top))) :signed) ((and (eql lo 0) (eql hi (1- (* 2 top)))) :unsigned))))
+            (when (and signedness (or (not x32) (equal expr (x32-or-saturated x lo hi e))))
+              (values fmt rm x (if product (fifth a) (ieee-pow2-bits fmt 0)) signedness x32)))))))
+
+  (defun saturating-scale-p (fmt low high zeros)
+    "may P of FMT, from LOW to HIGH with its low ZEROS bits 0, scale a SATURATING-FORM? 2^K whose half is a normal and
+     whose bound 2^(W-K) is at most the infinity's bits, up to 2^126 (a double's 2^1022): past it a denormal reaches 1"
+    (destructuring-bind (we wm) (subseq (cdr (assoc fmt *float-formats*)) 0 2)
+      (let ((bias (1- (ash 1 (1- we)))))
+        (and (>= zeros wm)
+             (<= (ash (max 2 (- (+ 1 we wm (* 2 bias)) (1- (ash 1 we)))) wm) low high (ash (1- (* 2 bias)) wm))))))
+
+  (defun saturating-form (fmt x p signedness x32 signed unsigned)
+    "the conversion of SATURATING-PARTS by SIGNED or UNSIGNED, each a function of a scale's bits that gives the host's
+     conversion of X times it with its indefinite value, or nil where the host has none. An unsigned one without
+     UNSIGNED: from 2^(W-1) up twice the signed conversion of half the product, which is whole there. nil without either"
+    (destructuring-bind (we wm) (subseq (cdr (assoc fmt *float-formats*)) 0 2)
+      (let* ((w (+ 1 we wm)) (ones (1- (ash 1 w))) (bias (1- (ash 1 (1- we)))))
+        (flet ((past (n) `(> (sext ,w ,x) (sext ,w (- ,(1- (ash (+ n (* 2 bias)) wm)) ,p)))))      ; X >= 2^(N-K)
+          (let* ((v (and signed (funcall signed p))) (u (and unsigned (funcall unsigned p)))
+                 (half (and v (funcall signed `(- ,p ,(ash 1 wm)))))
+                 (r (cond ((eq signedness :signed) (and v `(logxor ,v (if ,(past (1- w)) ,ones 0))))
+                          (u `(if (< (sext ,w ,x) 0) 0 ,u))
+                          (half `(if (< (sext ,w ,x) 0) 0
+                                     (if ,(past w) ,ones (if ,(past (1- w)) (wrap ,w (ash ,half 1)) ,v)))))))
+            (and r (if x32 r `(if (fnan-p ,fmt ,x) 0 ,r)))))))))
+
 ;;; ---- reading a NaN: a conversion to an integer, and an operation of finite operands -----
 ;;; A conversion to an integer gives 0 and the invalid flag alone for every NaN, whatever its sign and
 ;;; payload (IEEE-TO-INT; [IEEE754] 5.8, 7.2), so it and its flags read no bit of a NaN operand. A sum,

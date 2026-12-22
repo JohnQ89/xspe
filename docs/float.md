@@ -354,6 +354,14 @@ operation.
   plan divides once, to nearest even, with no step toward zero. The bits
   agree down to bit 23 by the same count; the rule asks for no more than a
   single holds.
+* a product by a power of two (core's `fscale-fact`): one statement of what
+  it is, bit by bit, which the prover takes as a constraint on the product's
+  free value and `isel_fexact` samples. A saturating conversion of x * 2^k
+  rests on it (core's `saturating-form`): the bound is x's own, compared as
+  an integer, and past it the host's indefinite value gives the rest, so
+  `cvttps2dq` needs a compare and an exclusive or. It serves an IEEE operand
+  (0 for a NaN) and an extended single, whose exponent 255 is an ordinary
+  one (`fcvt-x32-form`: the SPU's cflts and cfltu, the VUs' FTOI)
 
 The facts carry through a sign operation (`fneg`, `fabs`: the same
 magnitude) and an exact product (significands of 53-za and 53-zb bits make

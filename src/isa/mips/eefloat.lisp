@@ -408,19 +408,13 @@
 
 ;; FTOIn: "ft <- int(fs * 2^n)", truncated, saturated to the signed 32-bit
 ;; range; ITOFn: "ft <- float(fs) / 2^n", fs a signed 32-bit integer,
-;; truncated [VUUM]. For 0 <= n <= 15 the scaling by 2^n is exact in binary64
-;; (an exponent shift of +-n, never overflowing or underflowing normal range).
+;; truncated [VUUM], 0 <= n <= 15. FTOIn scales in single precision (core's
+;; FCVT-X32-FORM); ITOFn's scaling is exact in binary64 (an exponent shift of
+;; -n, never out of the normal range).
 (defmacro ee-ftoi-form (x0 n0)
   "single X0 * 2^N0 as a 32-bit signed integer, truncated toward zero, saturated"
   (let ((x (gensym "X")) (n (gensym "N")))
-    `(let ((,x ,x0) (,n ,n0))
-       (wrap 32 (fcvt-to-int :f64 :rtz
-                             (if (ef-zero-p ,x)
-                                 (ash (ef-sign ,x) 63)
-                                 (logior (ash (ef-sign ,x) 63)
-                                         (ash (+ (ef-bexp ,x) 896 ,n) 52)
-                                         (ash (bit-field ,x 0 23) 29)))
-                             -2147483648 2147483647)))))
+    `(let ((,x ,x0) (,n ,n0)) ,(fcvt-x32-form x n -2147483648 2147483647))))
 
 (defmacro ee-itof-form (x0 n0)
   "signed 32-bit integer X0 / 2^N0 as an EE single, truncated"
