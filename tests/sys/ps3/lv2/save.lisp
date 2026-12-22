@@ -226,6 +226,39 @@
   (start cpu "cellSaveDataFixedLoad" 0 *set-list* *set-buf* 0 *f-stat* *f-file* 0)
   (check "no funcFixed is refused" (list (r3 cpu) (ppu-npc cpu)) (list cell_savedata_error_param *lr*)))
 
+;;; the same operations for a user the game names: the current one (0) and the console's own (1) are its one user,
+;;; whose saves they see; another is not there, and an id past 99999999 is none
+(let ((cpu (make-cpu)))
+  (dolist (user '(0 1))
+    (start9 cpu "cellSaveDataUserAutoLoad" #x55 0 user *dirname* 0 *set-buf* *f-stat* *f-file* 0)
+    (check "auto load for a user: the save's stat, userdata"
+           (list user (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 9)
+                 (mem-read 32 (+ (cb-result cpu) 16)))
+           (list user t 0 "GTASA0001" #x55))
+    (cb-return cpu 1)
+    (check "auto load for a user: done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
+  (start9 cpu "cellSaveDataUserAutoLoad" 0 0 2 *dirname* 0 *set-buf* *f-stat* *f-file* 0)
+  (check "a user who is not there: refused, said" (list (r3 cpu) (in-callback cpu *f-stat*))
+         (list cell_savedata_error_nouser nil))
+  (start9 cpu "cellSaveDataUserAutoSave" 0 0 100000000 *dirname* 0 *set-buf* *f-stat* *f-file* 0)
+  (check "a user id past the last: refused, said" (r3 cpu) cell_savedata_error_param)
+  (start9 cpu "cellSaveDataUserListLoad" #x66 0 1 *set-list* *set-buf* *f-list* *f-stat* *f-file* 0)
+  (check "list load for a user: funcList" (list (in-callback cpu *f-list*) (mem-read 32 (+ (cb-result cpu) 16)))
+         (list t #x66))
+  (cb-return cpu 1)
+  (check "list load for a user: done" (r3 cpu) cell_ok)
+  (setf (ppu-lr cpu) *lr*)
+  (call cpu (hle-module "cellSaveData") (nid "cellSaveDataUserListDelete") 1 *set-list* *set-buf* *f-list* *f-done*
+        0 #x44)
+  (check "list delete for a user: funcList" (list (in-callback cpu *f-list*) (mem-read 32 (+ (cb-result cpu) 16)))
+         (list t #x44))
+  (mem-write 32 (cb-result cpu) 1)
+  (hle-call cpu (hle-module "cellSaveData") (nid "cellSaveDataUserListDelete"))
+  (check "list delete for a user: done" (r3 cpu) cell_ok))
+
+;;; refusals with CELL_SAVEDATA_ERROR_PARAM: each says the check that failed and the values it read
+(defparameter *dir3* (+ *m* #x280))
+(poke-string *dir3* "SAVE0003")
 ;;; list delete
 (let ((cpu (make-cpu)))
   (setf (ppu-lr cpu) *lr*)
@@ -268,9 +301,6 @@
   (start cpu "cellSaveDataListLoad2" 0 *set-list* *set-buf* *f-list* 0 *f-file* 0 0)
   (check "no stat callback" (r3 cpu) cell_savedata_error_param))
 
-;;; refusals with CELL_SAVEDATA_ERROR_PARAM: each says the check that failed and the values it read
-(defparameter *dir3* (+ *m* #x280))
-(poke-string *dir3* "SAVE0003")
 (defun file-set (cpu op type name size bufsize buf)
   (let ((fs (cb-set cpu)))
     (mem-write 32 fs op) (mem-write 32 (+ fs 8) type) (mem-write 32 (+ fs 28) name)

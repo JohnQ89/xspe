@@ -33,6 +33,18 @@ savedata: the fixed save: dirName is 0: CELL_SAVEDATA_ERROR_PARAM
 ok fixedSet's dirName 0 is refused
 savedata: the fixed load: setList 00500140 and funcFixed 00000000 are both needed: CELL_SAVEDATA_ERROR_PARAM
 ok no funcFixed is refused
+ok auto load for a user: the save's stat, userdata
+ok auto load for a user: done
+ok auto load for a user: the save's stat, userdata
+ok auto load for a user: done
+savedata: the auto load: user 2 is not on this console, its one user is 1: CELL_SAVEDATA_ERROR_NOUSER
+ok a user who is not there: refused, said
+savedata: the auto save: userId 100000000 is past 99999999: CELL_SAVEDATA_ERROR_PARAM
+ok a user id past the last: refused, said
+ok list load for a user: funcList
+ok list load for a user: done
+ok list delete for a user: funcList
+ok list delete for a user: done
 ok delete: list
 ok delete: done callback
 ok delete done

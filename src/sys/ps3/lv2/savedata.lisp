@@ -17,6 +17,10 @@
 ;;;; callback's return enters the function again, which goes on from the
 ;;;; stage it recorded (SD-STAGE), as cellSysutilCheckCallback does.
 ;;;;
+;;;; The User calls (cellSaveDataUserAutoLoad and so on) are the same operations for a user the game names: 0, the
+;;;; current one, or an id. There is one user here, 1: another's id is CELL_SAVEDATA_ERROR_NOUSER, one past 99999999
+;;;; CELL_SAVEDATA_ERROR_PARAM (RPCS3's cellSaveData.cpp [RPCS3], facts only).
+;;;;
 ;;;; There is no dialog: where the PS3 lets the user pick from the list,
 ;;;; the focused entry is taken (the new-data entry when the focus is on
 ;;;; it); an empty choice is a cancel (CELL_CANCEL). Writes go to the host
@@ -36,6 +40,9 @@
 (defconstant cell_savedata_error_nouser #x8002B409)
 (defconstant cell_savedata_error_sizeover #x8002B40A)
 (defconstant cell_savedata_error_nodata #x8002B40B)
+(defconstant cell_sysutil_userid_current 0)
+(defconstant cell_sysutil_userid_max 99999999)
+(defconstant sd-user 1)                 ; the console's one user, whose directory SD-BASE-PATH names
 (defconstant cell_cancel 1)
 
 (defconstant cell_savedata_cbresult_ok_last_noconfirm 2)
@@ -818,10 +825,10 @@
     (5 (sd-after-fixed cpu))
     (t (sd-after-done cpu))))
 
-(defun sd-begin (cpu thunk op flag set-list set-buf func-list func-stat func-file func-done userdata func-fixed)
+(defun sd-begin (cpu thunk op flag user set-list set-buf func-list func-stat func-file func-done userdata func-fixed)
   "check the arguments and set the operation up -> CELL_OK, or an error to return"
   (declare (type ppu cpu)
-           (type (unsigned-byte 32) thunk op flag set-list set-buf func-list func-stat func-file
+           (type (unsigned-byte 32) thunk op flag user set-list set-buf func-list func-stat func-file
                  func-done userdata func-fixed))
   (cond
     ((= set-buf 0) (sd-param op "setBuf is 0"))
@@ -833,7 +840,13 @@
     ((and (/= op sd-op-auto-save) (/= op sd-op-auto-load) (not (sd-fixed-op-p op))
           (or (= set-list 0) (= func-list 0)))
      (sd-param op "setList " (hex set-list 8) " and funcList " (hex func-list 8) " are both needed"))
+    ((> user cell_sysutil_userid_max) (sd-param op "userId " (udec user) " is past " (udec cell_sysutil_userid_max)))
     ((/= *sd-stage* sd-stage-idle) cell_savedata_error_busy)
+    ((and (/= user cell_sysutil_userid_current) (/= user sd-user))
+     (sd-say-op op)
+     (lib:say 0 "user " (udec user) " is not on this console, its one user is " (udec sd-user)
+              ": CELL_SAVEDATA_ERROR_NOUSER")
+     cell_savedata_error_nouser)
     (t
      (when (= *sd-ctx* 0) (setq *sd-ctx* (hle-alloc sd-ctx-size 128)))
      (if (= *sd-ctx* 0)
@@ -846,50 +859,62 @@
            (guest-set sd-cb-result userdata (sd sd-result) userdata)
            cell_ok)))))
 
-;; (define-savedata-entry name op flag (params...) set-list set-buf func-list
-;;   func-stat func-file func-done userdata dir-name): an operation's function
-(defmacro define-savedata-entry (name op flag params &key (set-list 0) (set-buf 0) (func-list 0)
-                                                        (func-stat 0) (func-file 0) (func-done 0)
-                                                        (userdata 0) (dir-name 0) (func-fixed 0))
-  `(defhle "cellSysutil" ,name ,params
-     (:returns void)
-     (let ((thunk (hle-thunk-address (hle-index "cellSysutil" ,name))))
-       (if (/= *sd-stage* sd-stage-idle)
-           (if (= (ppu-npc cpu) thunk)
-               (sd-continue cpu)
-               (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_savedata_error_busy))))
-           (let ((e (sd-begin cpu thunk ,op ,flag ,set-list ,set-buf ,func-list ,func-stat ,func-file
-                              ,func-done ,userdata ,func-fixed)))
-             (cond
-               ((/= e cell_ok) (setf (hle-gpr cpu 3) (wrap 64 (sext 32 e))))
-               ((or (= ,op sd-op-auto-save) (= ,op sd-op-auto-load))
-                (if (or (= ,dir-name 0) (not (sd-dir-name-ok ,dir-name)))
-                    (setf (hle-gpr cpu 3) (wrap 64 (sext 32 (sd-dir-refused ,op 0 ,dir-name))))
-                    (progn
-                      (guest-fill (sd sd-dirname) cell_savedata_dirname_size 0)
-                      (guest-copy (sd sd-dirname) ,dir-name (guest-strnlen ,dir-name cell_savedata_dirname_size))
-                      (sd-stat cpu))))
-               ((sd-fixed-op-p ,op)
-                (sd-build-list)
-                (sd-clear-result)
-                (guest-fill (sd sd-fixed-set) (guest-sizeof sd-fixed-set) 0)
-                (setq *sd-stage* sd-stage-fixed)
-                (sd-callback cpu *sd-func-fixed* (sd sd-result) (sd sd-list-get) (sd sd-fixed-set)))
-               (t
-                (sd-build-list)
-                (sd-clear-result)
-                (setq *sd-stage* sd-stage-list)
-                (sd-callback cpu *sd-func-list* (sd sd-result) (sd sd-list-get) (sd sd-list-set)))))))))
+;; (define-savedata-entry name op flag (params...) [:user-name name] [:module name] [:user id] set-list set-buf
+;;   func-list func-stat func-file func-done userdata dir-name): an operation's function, and with :USER-NAME its
+;;   twin for a user the game names, whose id goes in after the version, or first where there is no version
+(defmacro define-savedata-entry (name op flag params &rest keys &key user-name (module "cellSysutil") (user 0)
+                                                        (set-list 0) (set-buf 0) (func-list 0) (func-stat 0)
+                                                        (func-file 0) (func-done 0) (userdata 0) (dir-name 0)
+                                                        (func-fixed 0))
+  `(progn
+     (defhle ,module ,name ,params
+       (:returns void)
+       (let ((thunk (hle-thunk-address (hle-index ,module ,name))))
+         (if (/= *sd-stage* sd-stage-idle)
+             (if (= (ppu-npc cpu) thunk)
+                 (sd-continue cpu)
+                 (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_savedata_error_busy))))
+             (let ((e (sd-begin cpu thunk ,op ,flag ,user ,set-list ,set-buf ,func-list ,func-stat ,func-file
+                                ,func-done ,userdata ,func-fixed)))
+               (cond
+                 ((/= e cell_ok) (setf (hle-gpr cpu 3) (wrap 64 (sext 32 e))))
+                 ((or (= ,op sd-op-auto-save) (= ,op sd-op-auto-load))
+                  (if (or (= ,dir-name 0) (not (sd-dir-name-ok ,dir-name)))
+                      (setf (hle-gpr cpu 3) (wrap 64 (sext 32 (sd-dir-refused ,op 0 ,dir-name))))
+                      (progn
+                        (guest-fill (sd sd-dirname) cell_savedata_dirname_size 0)
+                        (guest-copy (sd sd-dirname) ,dir-name (guest-strnlen ,dir-name cell_savedata_dirname_size))
+                        (sd-stat cpu))))
+                 ((sd-fixed-op-p ,op)
+                  (sd-build-list)
+                  (sd-clear-result)
+                  (guest-fill (sd sd-fixed-set) (guest-sizeof sd-fixed-set) 0)
+                  (setq *sd-stage* sd-stage-fixed)
+                  (sd-callback cpu *sd-func-fixed* (sd sd-result) (sd sd-list-get) (sd sd-fixed-set)))
+                 (t
+                  (sd-build-list)
+                  (sd-clear-result)
+                  (setq *sd-stage* sd-stage-list)
+                  (sd-callback cpu *sd-func-list* (sd sd-result) (sd sd-list-get) (sd sd-list-set))))))))
+     ,@(when user-name
+         (let ((version (and (eq (first (first params)) 'version) (list (first params)))))
+           (setq keys (copy-list keys))
+           (remf keys :user-name)
+           `((define-savedata-entry ,user-name ,op ,flag
+                 (,@version (user-id u32) ,@(if version (rest params) params))
+               :user user-id ,@keys))))))
 
 (define-savedata-entry "cellSaveDataListSave2" sd-op-list-save 1
     ((version u32) (set-list u32) (set-buf u32) (func-list u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserListSave"
   :set-list set-list :set-buf set-buf :func-list func-list :func-stat func-stat :func-file func-file
   :userdata userdata)
 
 (define-savedata-entry "cellSaveDataListLoad2" sd-op-list-load 1
     ((version u32) (set-list u32) (set-buf u32) (func-list u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserListLoad"
   :set-list set-list :set-buf set-buf :func-list func-list :func-stat func-stat :func-file func-file
   :userdata userdata)
 
@@ -906,11 +931,13 @@
 (define-savedata-entry "cellSaveDataAutoSave2" sd-op-auto-save 1
     ((version u32) (dir-name u32) (err-dialog u32) (set-buf u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserAutoSave"
   :dir-name dir-name :set-buf set-buf :func-stat func-stat :func-file func-file :userdata userdata)
 
 (define-savedata-entry "cellSaveDataAutoLoad2" sd-op-auto-load 1
     ((version u32) (dir-name u32) (err-dialog u32) (set-buf u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserAutoLoad"
   :dir-name dir-name :set-buf set-buf :func-stat func-stat :func-file func-file :userdata userdata)
 
 (define-savedata-entry "cellSaveDataAutoSave" sd-op-auto-save 0
@@ -927,12 +954,14 @@
 (define-savedata-entry "cellSaveDataFixedSave2" sd-op-fixed-save 1
     ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserFixedSave"
   :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
   :userdata userdata)
 
 (define-savedata-entry "cellSaveDataFixedLoad2" sd-op-fixed-load 1
     ((version u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32) (func-file u32)
      (container u32) (userdata u32))
+  :user-name "cellSaveDataUserFixedLoad"
   :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
   :userdata userdata)
 
@@ -949,45 +978,33 @@
 (define-savedata-entry "cellSaveDataListAutoSave" sd-op-list-auto-save 1
     ((version u32) (err-dialog u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32)
      (func-file u32) (container u32) (userdata u32))
+  :user-name "cellSaveDataUserListAutoSave"
   :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
   :userdata userdata)
 
 (define-savedata-entry "cellSaveDataListAutoLoad" sd-op-list-auto-load 1
     ((version u32) (err-dialog u32) (set-list u32) (set-buf u32) (func-fixed u32) (func-stat u32)
      (func-file u32) (container u32) (userdata u32))
+  :user-name "cellSaveDataUserListAutoLoad"
   :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-stat func-stat :func-file func-file
   :userdata userdata)
 
 (define-savedata-entry "cellSaveDataFixedDelete" sd-op-fixed-delete 1
     ((set-list u32) (set-buf u32) (func-fixed u32) (func-done u32) (container u32) (userdata u32))
+  :user-name "cellSaveDataUserFixedDelete"
   :set-list set-list :set-buf set-buf :func-fixed func-fixed :func-done func-done :userdata userdata)
 
 ;; exported by the cellSaveData library, not cellSysutil
-(defhle "cellSaveData" "cellSaveDataListDelete"
+(define-savedata-entry "cellSaveDataListDelete" sd-op-list-delete 1
     ((set-list u32) (set-buf u32) (func-list u32) (func-done u32) (container u32) (userdata u32))
-  (:returns void)
-  (let ((thunk (hle-thunk-address (hle-index "cellSaveData" "cellSaveDataListDelete"))))
-    (if (/= *sd-stage* sd-stage-idle)
-        (if (= (ppu-npc cpu) thunk)
-            (sd-continue cpu)
-            (setf (hle-gpr cpu 3) (wrap 64 (sext 32 cell_savedata_error_busy))))
-        (let ((e (sd-begin cpu thunk sd-op-list-delete 1 set-list set-buf func-list 0 0 func-done userdata 0)))
-          (if (/= e cell_ok)
-              (setf (hle-gpr cpu 3) (wrap 64 (sext 32 e)))
-              (progn
-                (sd-build-list)
-                (sd-clear-result)
-                (setq *sd-stage* sd-stage-list)
-                (sd-callback cpu *sd-func-list* (sd sd-result) (sd sd-list-get) (sd sd-list-set))))))))
+  :user-name "cellSaveDataUserListDelete" :module "cellSaveData"
+  :set-list set-list :set-buf set-buf :func-list func-list :func-done func-done :userdata userdata)
 
 (defhle-todo "cellSysutil"
-  "cellSaveDataDelete2" "cellSaveDataDelete" "cellSaveDataUserListSave" "cellSaveDataUserListLoad"
-  "cellSaveDataUserFixedSave" "cellSaveDataUserFixedLoad" "cellSaveDataUserAutoSave"
-  "cellSaveDataUserAutoLoad" "cellSaveDataUserListAutoSave" "cellSaveDataUserListAutoLoad"
-  "cellSaveDataUserFixedDelete" "cellSaveDataEnableOverlay" "cellSaveDataGetEnableOverlay")
+  "cellSaveDataDelete2" "cellSaveDataDelete" "cellSaveDataEnableOverlay" "cellSaveDataGetEnableOverlay")
 
 (defhle-todo "cellSaveData"
-  "cellSaveDataUserGetListItem" "cellSaveDataGetListItem" "cellSaveDataUserListDelete"
+  "cellSaveDataUserGetListItem" "cellSaveDataGetListItem"
   "cellSaveDataFixedExport" "cellSaveDataFixedImport" "cellSaveDataListExport"
   "cellSaveDataListImport" "cellSaveDataUserFixedExport" "cellSaveDataUserFixedImport"
   "cellSaveDataUserListExport" "cellSaveDataUserListImport")
