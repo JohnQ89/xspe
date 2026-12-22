@@ -886,6 +886,7 @@ function(xspe_lower_run test name)
                 "-DARGS=${run_ARGS}" -DEXPECTED=${run_GOLDEN} -DGOT=${test}_be -DSRC=${PROJECT_SOURCE_DIR}
                 -DBIN=${PROJECT_BINARY_DIR} ${keep} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
         set_tests_properties(${test}_be PROPERTIES LABELS bigendian)
+        set_property(GLOBAL APPEND PROPERTY xspe_be_tests ${test})
     endif()
 endfunction()
 function(xspe_lower_test name)
@@ -1834,9 +1835,6 @@ xspe_lower_test(localarr ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/localarr
 xspe_lower_test(text ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/text.lisp)
 xspe_lower_run(lower_ashovf ashovf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ashovf.lisp)
 set_tests_properties(lower_ashovf PROPERTIES PASS_REGULAR_EXPRESSION "integer overflow")
-if(TEST lower_ashovf_be)
-    set_tests_properties(lower_ashovf_be PROPERTIES PASS_REGULAR_EXPRESSION "integer overflow")
-endif()
 # a signed 64-bit quotient that needs 65 bits (-2^63 / -1, the JVM's ldiv) wraps, it does not trap
 xspe_lower_test(divovf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/divovf.lisp)
 # rotates by run-time counts lowered as one rotate (lw_rot), against the evaluator and an unmatched form
@@ -2066,6 +2064,17 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_NET_HOST_ON)
     set_tests_properties(net_refuse_lan PROPERTIES PASS_REGULAR_EXPRESSION
         "^kit: --net lan with --deterministic: the host's network is not deterministic [(]loop or off is[)]; kit --help lists the options\n$")
 endif()
+
+# a big-endian run (<name>_be) needs what its test needs and passes as it does: properties set after the test was added
+get_property(xspe_be_tests GLOBAL PROPERTY xspe_be_tests)
+foreach(t IN LISTS xspe_be_tests)
+    foreach(p PASS_REGULAR_EXPRESSION FIXTURES_REQUIRED TIMEOUT)
+        get_test_property(${t} ${p} v)
+        if(v)
+            set_tests_properties(${t}_be PROPERTIES ${p} "${v}")
+        endif()
+    endforeach()
+endforeach()
 
 # each test's ctil options (xspe_ctil_opts, above): the build's, then STOKE's chains pinned (8, whatever the build's
 # are: isel_stokepin checks it), then the test's own, one response file a test
