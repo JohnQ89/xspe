@@ -255,6 +255,23 @@
   (dotimes (i 8) (mem-write 32 (+ #x10000 (* 4 i)) (* #x01010101 (+ i 1))))
   (dotimes (i 12) (mem-write 32 (+ #x50000 (* 4 i)) (+ #x11110000 i))))
 
+(defun say-some (what bytes)
+  (declare (type string what) (type u32 bytes))
+  (host-write-string what)
+  (host-write-string (if (= bytes 0) "none" "some")))
+
+(defun say-code (at)
+  "which blocks' code the region holds and the run made, by how they are found. Not how much of it: that is the
+   host's selection, which another x86-64 processor makes otherwise"
+  (declare (type string at))
+  (host-write-string "code ") (host-write-string at)
+  (say-some ": held, by address " (aref *rec-used-by* +rec-by-address+))
+  (say-some ", by content " (aref *rec-used-by* +rec-by-content+))
+  (host-write-string "; blocks in the table ") (host-write-udec *rec-held*)
+  (say-some "; made, by address " (aref *rec-made-by* +rec-by-address+))
+  (say-some ", by content " (aref *rec-made-by* +rec-by-content+))
+  (host-newline))
+
 (defun compare (inst ran-ref ran-rec)
   "the two SPUs of instance INST after their runs: said, and whether they agree"
   (declare (type u32 inst) (type u64 ran-ref ran-rec))
@@ -439,9 +456,10 @@
   (host-write-string ", instructions in them ") (host-write-udec (lcode-ran))
   (host-write-string ", natively ") (host-write-udec (lcode-ran-native))
   (host-newline)
-  ;; the region holds the SPUs' blocks alone, found by content; none after a reset, the made count kept
-  (rec-say-cache)
+  ;; the region holds the SPUs' blocks, found by content, and the PPU's one, by address; none after a reset, the
+  ;; made counts kept
+  (say-code "at the end")
   (rec-reset)
-  (rec-say-cache))
+  (say-code "after a reset"))
 
 #-ctil (main)
