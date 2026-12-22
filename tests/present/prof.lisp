@@ -24,7 +24,7 @@
             lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads* lib:*prof-upload-bytes*
             lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1)
             lib:*prof-waits* (aref lib:*prof-wait-caller-n* 1)
-            (aref lib:*prof-phase-count* 0) pr))
+            (aref lib:*prof-phase-n* 0) pr))
 
   ;; 2. Enable periodic report every 2 frames
   (lib:prof-enable 2)
@@ -51,7 +51,7 @@
   (format t "after-report: total=~D win=~D finishes=~D uploads=~D dispatches=~D waits=~D phase0=~D phase2=~D~%"
           lib:*prof-frames* lib:*prof-win-frames* lib:*prof-finishes* lib:*prof-uploads*
           lib:*prof-dispatches* lib:*prof-waits*
-          (aref lib:*prof-phase-count* 0) (aref lib:*prof-phase-count* 2))
+          (aref lib:*prof-phase-n* 0) (aref lib:*prof-phase-n* 2))
 
   ;; 3. Disable again: no output, counters unchanged
   (lib:prof-enable 0)
@@ -67,7 +67,7 @@
             lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads*
             lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1)
             lib:*prof-waits* (aref lib:*prof-wait-caller-n* 1)
-            (aref lib:*prof-phase-count* 2) pr))
+            (aref lib:*prof-phase-n* 2) pr))
   nil)
 
 (prof-test-main)

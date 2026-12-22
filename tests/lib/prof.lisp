@@ -56,26 +56,26 @@
 (prof-enable 0)
 (let ((v0 (with-prof-phase (2) (+ 20 22))))
   (format t "with-prof-phase-off: v=~D count=~D max=~D~%"
-          v0 (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2)))
+          v0 (aref *prof-phase-n* 2) (aref *prof-phase-max-ns* 2)))
 (prof-enable 1)
 (prof-record-phase 2 300000)
 (prof-record-phase 2 900000)
 (prof-record-phase 2 500000)
 (format t "phase-accum: count=~D n=~D max=~D sum=~D~%"
-        (aref *prof-phase-count* 2)
+        (aref *prof-phase-n* 2)
         (aref *prof-phase-n* 2)
         (aref *prof-phase-max-ns* 2)
         (aref *prof-phase-ns* 2))
 (let ((v1 (with-prof-phase (2) (* 6 7))))
   (format t "with-prof-phase-on: v=~D count=~D~%"
-          v1 (aref *prof-phase-count* 2)))
+          v1 (aref *prof-phase-n* 2)))
 (let ((vv (with-prof-phase-void (2) (values))))
   (format t "with-prof-phase-void-on: v=~S count=~D~%"
-          vv (aref *prof-phase-count* 2)))
+          vv (aref *prof-phase-n* 2)))
 (prof-reset)
 (prof-enable 0)
 (let ((vv0 (with-prof-phase-void (2) (values))))
   (format t "with-prof-phase-void-off: v=~S count=~D max=~D~%"
-          vv0 (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2)))
+          vv0 (aref *prof-phase-n* 2) (aref *prof-phase-max-ns* 2)))
 (format t "phase-after-reset: count=~D max=~D~%"
-        (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2))
+        (aref *prof-phase-n* 2) (aref *prof-phase-max-ns* 2))
