@@ -1,46 +1,9 @@
 /* port.c - the PS3's sound (tools/ctil/resolute/lv2/audlv2.c) against a port played here: refused, not as asked for,
- * moving by hand, looked at after more than a turn, and standing still for good, which must not hold the run. The
- * back end is included after the functions here that stand for cellAudio's.
+ * moving by hand, looked at after more than a turn, and standing still for good, which must not hold the run. Before
+ * that, --audio none, or the name of a host that the build has not, leaves the port alone.
  * SPDX-License-Identifier: GPL-3.0-or-later */
-#include "check.h"
-
-static float memory[16 * 512];
-static uint64_t index;
-static int32_t init_answer;
-static uint32_t blocks_given = 16, started;
-
-static int32_t cellAudioInit(void) { return init_answer; }
-
-static int32_t cellAudioPortOpen(uint32_t param, uint32_t port)
-{
-	const uint64_t *w = (const uint64_t *)(uintptr_t)param;
-	const float *level = (const float *)(uintptr_t)(param + 24);
-	CHECK(w[0] == 2 && w[1] == 16 && w[2] == 0x1000, w[1]);
-	CHECK(*level == 1.0f, 0);
-	*(uint32_t *)(uintptr_t)port = 5;
-	return 0;
-}
-
-static int32_t cellAudioGetPortConfig(uint32_t port, uint32_t config)
-{
-	uint32_t *w = (uint32_t *)(uintptr_t)config;
-	CHECK(port == 5, port);
-	memset(w, 0, 32);
-	w[0] = (uint32_t)(uintptr_t)&index;
-	w[3] = 2;
-	w[5] = blocks_given;
-	w[7] = (uint32_t)(uintptr_t)memory;
-	return 0;
-}
-
-static int32_t cellAudioPortStart(uint32_t port)
-{
-	CHECK(port == 5, port);
-	started++;
-	return 0;
-}
-
-#include "../../tools/ctil/resolute/lv2/audlv2.c"
+#include "fakeport.h"
+#include "setting.h"
 
 /* a period of VALUE -> the frames given back */
 static uint64_t give(int32_t value)
@@ -52,12 +15,15 @@ static uint64_t give(int32_t value)
 	return CTIL_N(host_audio_commit)(0, 256, 0);
 }
 
-static int32_t at(uint32_t k) { return (int32_t)(memory[(k % 16) * 512] * 32768.0f); }
-
 void CTIL_N(main)(void)
 {
 	uint64_t r, start;
 	uint32_t i;
+	CTIL_N(setting_put)("AUDIO", "--audio", "none");
+	CHECK(CTIL_N(host_audio_open)(0, 48000) == 0 && inits == 0, inits);
+	CTIL_N(setting_put)("AUDIO", "--audio", "alsa");
+	CHECK(CTIL_N(host_audio_open)(0, 48000) == 0 && inits == 0, inits);
+	CTIL_N(setting_put)("AUDIO", "--audio", "lv2_audio");
 	init_answer = (int32_t)0x80310702;
 	CHECK(CTIL_N(host_audio_open)(0, 48000) == 0, 1);
 	init_answer = 0;

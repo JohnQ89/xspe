@@ -112,6 +112,22 @@ uint32_t CTIL_N(host_audio_info)(uint32_t what)
 	}
 }
 
+/* --audio: none, or this build's host by its name; no option is the host */
+static int wanted(void)
+{
+	const char *host = CTIL_N(setting)("AUDIO");
+	if (CTIL_N(setting)("AUDIO_OUT"))
+		lv2_puts("audio: --audio-out is not on the LV2 host: no file is written\n");
+	if (!host || !strcmp(host, "lv2_audio"))
+		return 1;
+	if (strcmp(host, "none")) {
+		lv2_puts("audio: --audio ");
+		lv2_puts(host);
+		lv2_puts(": this build has none and lv2_audio: no sound\n");
+	}
+	return 0;
+}
+
 uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 {
 	struct port_param p = { 2, BLOCKS, INITIAL_LEVEL, 1.0f };
@@ -120,6 +136,8 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 	(void)ea, (void)rate;
 	if (A.up)
 		return 1;
+	if (!wanted())
+		return 0;
 	if (LV2_PRX_CALL("the sound", cellAudioInit) != 0 ||
 	    LV2_PRX_CALL("a stereo port", cellAudioPortOpen, lv2_ptr(&p), lv2_ptr(&port)) != 0 ||
 	    LV2_PRX_CALL("the port's memory", cellAudioGetPortConfig, port, lv2_ptr(&c)) != 0)
@@ -199,22 +217,9 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 
 static float mix[2 * FRAMES];
 static int blocks_open; /* 1 once the port was asked for, by the first block */
-
-/* --audio: none, or this build's host by its name; no option is the host */
-static int wanted(void)
-{
-	const char *host = CTIL_N(setting)("AUDIO");
-	if (CTIL_N(setting)("AUDIO_OUT"))
-		lv2_puts("audio: --audio-out is not on the LV2 host: no file is written\n");
-	if (!host || !strcmp(host, "lv2_audio"))
-		return 1;
-	if (strcmp(host, "none")) {
-		lv2_puts("audio: --audio ");
-		lv2_puts(host);
-		lv2_puts(": this build has none and lv2_audio: no sound\n");
-	}
-	return 0;
-}
+#ifdef CTIL_AUDIO_PACE_FREE
+static uint32_t dropped; /* periods that found the ring full */
+#endif
 
 static float sample(uint32_t ea)
 {
@@ -231,8 +236,7 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 	(void)port;
 	if (!blocks_open) {
 		blocks_open = 1;
-		if (wanted())
-			CTIL_N(host_audio_open)(0, RATE);
+		CTIL_N(host_audio_open)(0, RATE);
 	}
 	if (!A.up || A.stalled)
 		return;
@@ -255,14 +259,23 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 	}
 }
 
-/* the period's mix into the port's next block, once the ring has room for it: the port paces the run here too */
+/* the period's mix into the port's next block, once the ring has room for it: the port paces the run here too. A build
+ * with no wait drops the period that finds the ring full, as the ring's own mixer does (src/lib/audout.lisp) */
 void CTIL_N(host_audio_period)(uint64_t counter)
 {
 	uint32_t i;
 	(void)counter;
 	if (!A.up || A.stalled)
 		return;
-#ifndef CTIL_AUDIO_PACE_FREE
+#ifdef CTIL_AUDIO_PACE_FREE
+	look();
+	if (held() >= RING) {
+		if (dropped++ == 0)
+			lv2_puts("audio: the ring was full (the machine ran ahead of the port), a period dropped (said once)\n");
+		memset(mix, 0, sizeof mix);
+		return;
+	}
+#else
 	if (A.committed >= RING)
 		CTIL_N(host_audio_wait)((A.committed - RING + 1) * FRAMES);
 #endif
