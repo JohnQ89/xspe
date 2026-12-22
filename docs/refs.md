@@ -9388,6 +9388,11 @@ code is never translated or copied. Cite the file and the commit.
   give the whole triangle the colour of the last submitted vertex. Used by
   `rsx-reset-clip` (`src/isa/rsx/nv4097.lisp`) and checked in
   `tests/isa/rsx/viewportz.lisp`.
+- **[PS3HEN]** PS3HEN, https://github.com/PS3Xploit/PS3HEN, commit
+  `a8c849edf7d81617931d28151fe2ef4cb959ea0f` (2026-12-13, GPL-3.0): `payload/modulespatch.c`, read for facts only:
+  when it takes its patches out of LV2 as a SELF is decrypted (`post_lv1_call_99_wrapper`: the word at 0x48 of the
+  SELF's header is 0x200 or more, or 0x130), and that it reads 0x400 bytes of each segment (`modules_patching`)
+  (tools/lv2/lv2pack.py).
 - **[PS3CON]** Measured on a PS3 console, system software 4.92 with
   PS3HEN, 2026-12-04, by homebrew built with PSL1GHT (ps3dev's nightly of
   2026-11-16), each launched from the home menu. The main thread's stack
