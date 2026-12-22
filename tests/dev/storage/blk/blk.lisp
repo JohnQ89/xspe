@@ -358,12 +358,16 @@
   (process-end m)
   nil)
 
-(define-entry main "main" ()
-  (host-wmem-reserve 40)
+(defun set-names ()
   (setq *nm* (stage-alloc 16) *nx* (stage-alloc 16) *nm2* (stage-alloc 16) *nx2* (stage-alloc 16)
         *buf* (stage-alloc 4096) *long* (stage-alloc 80) *big* (stage-alloc 8192))
   (put-literal *nm* "blk-t.img") (put-literal *nx* "blk-t.img.xov")
   (put-literal *nm2* "blk-u.img") (put-literal *nx2* "blk-u.img.xov")
+  nil)
+
+(define-entry main "main" ()
+  (host-wmem-reserve 40)
+  (set-names)
   (clean)
   (make-image *nm* 9 8)
   (let ((m *m*))

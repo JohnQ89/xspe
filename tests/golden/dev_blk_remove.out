@@ -1,0 +1,13 @@
+blk: blk-t.img: its writes go to blk-t.img.xov
+blk: blk-t.img.xov cannot be removed: its 1 blocks are in the image now, and it is taken as not committed
+blk: blk-t.img has an overlay that is not committed (blk-t.img.xov): written in place, its blocks would hide the new ones. No writes; --commit commits it first
+ok in place after the commit: refused: 04
+ok no writes: 00
+ok the image's block 2 committed (Z): 5A
+blk: blk-t.img.xov cannot be removed: its 1 blocks are in the image now, and it is taken as not committed
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 1 blocks
+ok with an overlay after the commit: that file: 02
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 1 blocks
+ok block 2, written after the commit (Y): 59
+failures: 0
+[exit 0]

@@ -119,13 +119,14 @@ ok 10. a write that failed: no block written: 00
 ok 10. block 3 the image's (4): 34
 blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 0 blocks
 blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 2 blocks
+blk: block 5 is not whole in the overlay's file: it reads as zeros, later ones are not said
 ok 11. block 5, not in the file: zeros: 00
-blk: blk-t.img: 1 parts of its overlay could not be read or written into it: the overlay is kept
+blk: blk-t.img: 1 parts of its overlay could not be read or written into it, 1 blocks are in it now: the overlay is kept
 blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 2 blocks
 ok 11. committed in part: the overlay's file kept: 02
 ok 11. the image's block 2 committed (Z): 5A
 ok 11. the image's block 5 kept (6): 36
-blk: blk-t.img: 1 parts of its overlay could not be read or written into it: the overlay is kept
+blk: blk-t.img: 1 parts of its overlay could not be read or written into it, 0 blocks are in it now: the overlay is kept
 blk: the map of blk-t.img.xov cannot be read: left as it is, the writes last the run
 ok 11. no map: not committed, the run's: 00
 ok 11. the overlay's file kept: 01

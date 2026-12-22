@@ -82,6 +82,7 @@
   (ovdata 0 :type (unsigned-byte 64))     ; block 0's byte in the overlay's file
   (rw 0 :type (unsigned-byte 32))         ; 1: the image is open read-write and takes the writes
   (wfail 0 :type (unsigned-byte 32))      ; 1: a host write failed (said once)
+  (rfail 0 :type (unsigned-byte 32))      ; 1: the overlay's file did not have a block of its map (said once)
   (scratch 0 :type (unsigned-byte 32)))   ; 8 flat bytes for the overlay's file's map byte and count
 
 ;;; ---- the run's part of each medium --------------------------------------------------------------
@@ -304,8 +305,13 @@
   (declare (type blk m) (type u64 n) (type u32 ea))
   (let* ((bs (blk-bs m)) (off (* n bs)))
     (cond ((and (blk-written-p m n) (>= (blk-ovf m) 0))
-           (dotimes (i bs) (mem-write 8 (+ ea i) 0))
-           (host-file-read (blk-ovf m) (+ (blk-ovdata m) off) ea bs))
+           (let ((got (max 0 (host-file-read (blk-ovf m) (+ (blk-ovdata m) off) ea bs))))
+             (when (< got bs)
+               (dotimes (i (- bs got)) (mem-write 8 (+ ea got i) 0))
+               (when (= (blk-rfail m) 0)
+                 (setf (blk-rfail m) 1)
+                 (say 0 "blk: block " (udec n) " is not whole in the overlay's file: it reads as zeros, later ones are"
+                      " not said")))))
           ((blk-written-p m n)
            (dotimes (i bs) (mem-write 8 (+ ea i) (wmem-read 8 (+ (blk-overlay m) off i)))))
           ((= (blk-sparse m) 1)
@@ -436,7 +442,8 @@
 (defun blk-commit (m path len)
   "the overlay's file of the raw image named by the LEN bytes at flat PATH (the medium's: its block size and
    bytes) written into the image, then removed -> the blocks written, or -1 (said): no file that fits, a sparse
-   image, an image that cannot be written, or an overlay not read or not written whole, which is kept"
+   image, an image that cannot be written, an overlay not read or not written whole, which is kept, or one that
+   cannot be removed: the next run would read its blocks over what is written into the image"
   (declare (type blk m) (type u32 path len))
   (let* ((name (xov-name path len)) (h (host-file-open name (+ len 4))))
     (declare (type (signed-byte 32) h))
@@ -484,9 +491,13 @@
                    (host-file-close (wrap 32 h))
                    (if (> bad 0)
                        (progn (say 0 "blk: " (text path len) ": " (udec bad) " parts of its overlay could not be"
-                                   " read or written into it: the overlay is kept")
+                                   " read or written into it, " (dec done) " blocks are in it now: the overlay is kept")
                               -1)
-                       (progn (host-file-remove name (+ len 4)) done)))))))))
+                       (if (/= (host-file-remove name (+ len 4)) 0)
+                           (progn (say 0 "blk: " (text name (+ len 4)) " cannot be removed: its " (dec done)
+                                       " blocks are in the image now, and it is taken as not committed")
+                                  -1)
+                           done)))))))))
 
 (defun blk-store (m path len rw commit)
   "where the writes of the medium over the image named by the LEN bytes at flat PATH go (after BLK-OPEN and

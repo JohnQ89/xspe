@@ -9,4 +9,6 @@ set(xspe_blk_files ${XSPE_LISP})
 set(XSPE_LISP ${xspe_blk_saved})
 set(dev_blk ${XSPE_CORE} ${XSPE_LIB} ${xspe_blk_files} ${CMAKE_CURRENT_LIST_DIR}/blk.lisp)
 xspe_eval_test(dev_blk ${dev_blk} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+# a commit whose file cannot be removed, over a host that removes none
+xspe_eval_test(dev_blk_remove ${dev_blk} ${CMAKE_CURRENT_LIST_DIR}/remove.lisp)
 xspe_lower_run(lower_dev_blk dev_blk ${dev_blk})
