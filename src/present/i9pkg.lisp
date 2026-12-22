@@ -26,7 +26,7 @@
     #:sw-in-attr #:sw-set-attr #:sw-vs-out #:sw-fs-in #:sw-fs-out #:sw-fs-x #:sw-fs-y #:sw-fs-z #:sw-fs-w
     #:sw-fs-facing #:sw-fs-set-depth #:*sw-varying-mask* #:*sw-varying-interp* #:*sw-fs-kills*
     #:*sw-fs-writes-depth* #:sw-shade #:+sw-reason-count+ #:sw-refuse
-    #:present-i9-gpu #:present-i9-fill-guest #:present-i9-status #:present-clear #:present-skip
+    #:present-i9-gpu #:present-i9-fill-guest #:present-i9-status
     ;; the compute rasterizer on i915 (i9raster.lisp, sxspr.lisp; or noraster.lisp on non-cfl)
     #:+put-span-words+
     #:present-raster-int64-p #:present-raster-memory #:present-raster-module-pipeline

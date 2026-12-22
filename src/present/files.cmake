@@ -101,8 +101,7 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/i9clear.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
 # Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
 # N-in-flight ring (../core/gfx/gputrack.lisp), software vertex/setup front-end (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp),
@@ -233,7 +232,7 @@ endif()
 if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv|nvrm)$")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
-if(XSPE_GPU MATCHES "^(adreno|i915)$")
+if(XSPE_GPU STREQUAL "adreno")
     set(XSPE_PRESENT_GUEST_MEMORY ON)
 endif()
 if(NOT XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU MATCHES "^(voodoo|pica)$")

@@ -1,9 +1,9 @@
-;;;; localmem.lisp - the RSX's local memory, for a GPU host that writes the PS3's surfaces where the guest has them (the Adreno's draws, src/present/a8raster.lisp; the i915's clears, src/present/i9frame.lisp).
+;;;; localmem.lisp - the RSX's local memory, for a GPU host that writes the PS3's surfaces where the guest has them (the Adreno's draws, src/present/a8raster.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; a8raster.lisp maps the guest memory a machine's surfaces live in for the GPU and draws them there
-;;;; (PRESENT-GUEST-BASE, -SIZE); it and i9frame.lisp's clears write a 32-bit surface's bytes in the order the
-;;;; machine names (PRESENT-GUEST-BYTE-ORDER). On the PS3 that memory is the RSX's local memory, whose place LV2
+;;;; (PRESENT-GUEST-BASE, -SIZE), a 32-bit surface's bytes in the order the machine names
+;;;; (PRESENT-GUEST-BYTE-ORDER). On the PS3 that memory is the RSX's local memory, whose place LV2
 ;;;; gives (gcmsys.lisp), so this file loads after LV2; its 32-bit surfaces are bytes A (or X) R G B there
 ;;;; (A8R8G8B8, X8R8G8B8) or A (or X) B G R (A8B8G8R8, X8B8G8R8).
 

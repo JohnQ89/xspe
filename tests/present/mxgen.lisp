@@ -1,7 +1,8 @@
 ;;;; mxgen.lisp - the Switch 2's neutral 3D events (src/sys/nx/presentgen.lisp) on a host whose draws the software rasterizer takes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded over the presenter of a host (present_mxgen: the CPU's). A clear reaches the surface the draws go to, and a DRAW_TEXTURE event, which nothing here draws, is
+;;;; Loaded over the presenter of a host (present_mxgen: the CPU's; present_mxgen_i9: the i915's, on the reference
+;;;; kernel). A clear reaches the surface the draws go to, and a DRAW_TEXTURE event, which nothing here draws, is
 ;;;; counted as one of the rasterizer's named gaps.
 
 (in-package :dev.gpu.nvgpu)

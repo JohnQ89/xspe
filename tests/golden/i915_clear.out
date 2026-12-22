@@ -1,0 +1,12 @@
+open /dev/dri/renderD128: fd 3
+present: on the i915 (freebsd-drm): device 3E98, context 1; the shared rasterizer, its fragment programs on the EU on gen 9
+clears 2, batches 0, fills 0
+the surface: FF0000FF outside the rectangle, FFFF0000 in it
+guest memory before the write-back: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+written back 1
+  FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF
+  FF0000FF FF0000FF 0000FFFF 0000FFFF 0000FFFF FF0000FF FF0000FF FF0000FF
+  FF0000FF FF0000FF 0000FFFF 0000FFFF 0000FFFF FF0000FF FF0000FF FF0000FF
+  FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF
+present: i915: on, fills 0, batches 0, pixels 0, failed 0, frames shown 0
+[exit 0]

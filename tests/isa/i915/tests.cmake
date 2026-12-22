@@ -80,6 +80,9 @@ xspe_eval_test(i915_bcheck ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bcheck.lisp)
 # the presenter's fill (src/present/i9frame.lisp) against the reference kernel: its batches checked and run
 xspe_eval_test(i915_fill ${XSPE_CORE} ${XSPE_I915_CFL} ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${i915_t}/fill.lisp)
+# a machine's clear is the software rasterizer's store in the surface: no batch, guest memory at the write-back
+xspe_eval_test(i915_clear ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/present/deferclearfmt.lisp ${XSPE_I915_CFL}
+    ${XSPE_PRESENT_I9} ${i915_t}/clear.lisp)
 # the same program as C with the unix resolute, for the device (not a ctest: src/isa/i915/README.md, "The
 # freebsd-drm host", runs it): build the target i915_smoke, run build/tests/i915_smoke
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i915_smoke.c

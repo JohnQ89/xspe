@@ -306,16 +306,15 @@ value: MI_STORE_DATA_IMM commands of a qword each (two pixels), at most 262144 p
 waited for (1 s at most), each row then copied to guest memory. A failed batch or wait turns the GPU off
 for the rest of the run; no batch is submitted again.
 
-A machine's clears of colour target 0 come through the neutral interface (`present-clear`,
-`src/present/i9frame.lisp`, from the abstract state), in the byte order the machine names for the format
-(`present-guest-byte-order`: the PS3's A8R8G8B8, A8B8G8R8 and their X8 forms, `src/sys/ps3/localmem.lisp`).
-Other targets, partial colour masks and other formats are refused and counted; depth clears and draws
-(`present-skip`) are counted, not done. The PS3's flip shows the display buffer from guest memory
-(`src/sys/ps3/presentgen.lisp`).
+A machine's clears and draws are the software rasterizer's (`src/sys/ps3/raster.lisp`,
+`src/present/swraster.lisp`), whose surfaces are in the CPU's memory until they are written back: a clear is
+one store there and sends no batch. On gen 9 the fragment programs run on the EU
+(`src/present/i9fragment.lisp`).
 
 | Test | What |
 |---|---|
 | `i915_fill` | the presenter's fill against the reference kernel: a 5 x 3 fill (an odd count, so a dword store ends the batch) and a 7 x 5 fill in three batches; guest memory read back |
+| `i915_clear` | a machine's clear: no batch, the surface holds the colour, guest memory gets it at the write-back |
 | `i915_filldev` (target, not a ctest) | the same fill on the device in steps (5 x 3, 512 x 512, 1280 x 720), each step only when the one before held its value |
 
 ```sh
