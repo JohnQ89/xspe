@@ -4,6 +4,7 @@
  * that sign-extends, an address stored at itself, an element before the array's first). */
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/mman.h>
 
 #define NOINLINE __attribute__((noinline))
 
@@ -34,6 +35,10 @@ NOINLINE int64_t addr_index(int64_t i) { return table[i] + bytes[i]; }
 NOINLINE void addr_index_store(int64_t i, int64_t v) { table[i] = v; bytes[i] = 0x81; }
 NOINLINE double addr_float(double x) { gd = gd * x + ge; return gd - gf; }
 NOINLINE void addr_self(void) { self = &self; }
+/* a displacement is 32 bits that the host extends by its sign, so an address of 2^31 or more stays in a register */
+NOINLINE int32_t addr_far(void) { return *(volatile int32_t *)0x7FFFFFF8 - *(volatile int32_t *)0x80000008ull; }
+NOINLINE void addr_far_store(int32_t v) { *(volatile int32_t *)0x7FFFFFF8 = v; *(volatile int32_t *)0x80000008ull = v ^ 5; }
+NOINLINE int32_t addr_farthest(void) { return *(volatile int32_t *)0x8000000000000000ull; }
 
 /* a constant several blocks read is known in each: every reader takes it as an immediate, and no register holds it */
 NOINLINE uint64_t
@@ -189,6 +194,21 @@ main(void)
 		eq("branches taken", (int64_t)seen, 2075261953900141628ll);
 		eq("edge", const_edge(5, 0x89ABCDF0u, 3), -11118908);
 	}
+	/* a page on each side of 2^31. Nothing can lie at 2^63: its reader is not run, its code is read */
+	if (mmap((void *)0x7FFFF000, 0x2000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) ==
+	    (void *)0x7FFFF000) {
+		volatile uintptr_t page = 0x1000;
+
+		addr_far_store(1000);
+		eq("below 2^31", *(int32_t *)(0x80000000ull - page + 0xFF8), 1000);
+		eq("past 2^31", *(int32_t *)(0x7FFFF000ull + page + 8), 1000 ^ 5);
+		eq("both", addr_far(), 1000 - (1000 ^ 5));
+	} else {
+		printf("no memory at 2^31\n");
+		bad = 1;
+	}
+	if (g8 == 1)
+		addr_farthest();
 	if (!bad)
 		printf("native_cost ok\n");
 	return bad;

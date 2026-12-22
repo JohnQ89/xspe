@@ -132,7 +132,8 @@
             `(setq *rec-pos* ,mem)))))
 
 (defun rec-emit-flat (form reg index scale disp vvvv imm)
-  "form FORM with guest memory at [INDEX * SCALE + DISP], its base 0 and so left out: a register alone is the base"
+  "form FORM with guest memory at [INDEX * SCALE + DISP], its base 0 and so left out: a register alone is the base.
+   DISP alone is an address the CPU extends by its sign: aot-win-word (tools/cbcaot/winpass.lisp) makes it of no other"
   (declare (type u32 form) (type u8 reg index scale vvvv) (type (signed-byte 64) disp) (type u64 imm)
            (ignorable form reg index scale disp vvvv imm))
   (rec-host-case
