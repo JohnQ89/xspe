@@ -33,8 +33,12 @@
 (defconstant +sched-lc-wait-own+   7 "sched-host-wait-own: timed wait sleep/spin")
 (defconstant +sched-lc-wait-sync+  8 "sched-host-wait-sync: syncpoint spin/futex wait")
 (defconstant +sched-lc-wait-multi+ 9 "sched-host-wait-multi: /dev/ntsync multi-object wait")
-(defconstant +sched-lc-ext+       10 "external machine callers")
-(defconstant +sched-lc-count+     11)
+(defconstant +sched-lc-ext+          10 "external machine callers")
+(defconstant +sched-lc-ps3-spu+      11 "PS3 LV2 SPU unlocked callbacks (line-stored, spt-signal-from-spu)")
+(defconstant +sched-lc-ps3-stall+    12 "PS3 LV2 stall dump (lv2-stall-pending)")
+(defconstant +sched-lc-horizon-tick+ 13 "Horizon kernel services-tick (horizon-run)")
+(defconstant +sched-lc-n64-rsp+      14 "N64 RSP host-thread sync (rsp-wait, rsp-edge, rsp-thread-start)")
+(defconstant +sched-lc-count+        15)
 
 (declaim (type conc-rt-table *sched-conc-table*)
          (type conc-rt-state *sched-conc-state*)
@@ -49,7 +53,8 @@
          (type (simple-array (unsigned-byte 32) (64)) *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*)
          (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
          (type (simple-array (unsigned-byte 64) (16))
-               *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*)
+               *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us* *sched-lock-wake-us*)
+         (type (simple-array (unsigned-byte 64) (288)) *sched-lock-sig-us*)
          (type (unsigned-byte 8) *sched-probe-active* *sched-probe-cmd* *sched-probe-turn*
                *sched-probe-ready* *sched-probe-done*)
          (type (signed-byte 32) *sched-probe-ev-w* *sched-probe-ev-m*)
@@ -88,6 +93,8 @@
 (defparameter *sched-lock-hold-us* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sched-lock-max-us* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sched-lock-wait-us* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-lock-wake-us* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-lock-sig-us* (make-array 288 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun sched-lock-prof-reset ()
   "Clear all per-caller sched_lock profiling counters."
@@ -96,7 +103,28 @@
     (setf (aref *sched-lock-calls* i) 0
           (aref *sched-lock-hold-us* i) 0
           (aref *sched-lock-max-us* i) 0
-          (aref *sched-lock-wait-us* i) 0))
+          (aref *sched-lock-wait-us* i) 0
+          (aref *sched-lock-wake-us* i) 0))
+  (dotimes (i 288)
+    (setf (aref *sched-lock-sig-us* i) 0))
+  nil)
+
+(defun sched-lock-signal (who)
+  "Signal WHO under sched_lock, stamping *SCHED-LOCK-SIG-US* when profiling so wake-to-reacquire delay is measured."
+  (declare (type (unsigned-byte 32) who))
+  (when (and (/= *sched-lock-prof* 0) (< who 288))
+    (setf (aref *sched-lock-sig-us* who) (host-sched-usec)))
+  (host-sched-signal who)
+  nil)
+
+(defun sched-lock-broadcast ()
+  "Broadcast under sched_lock, stamping *SCHED-LOCK-SIG-US* when profiling."
+  (when (/= *sched-lock-prof* 0)
+    (let ((now (host-sched-usec)))
+      (declare (type (unsigned-byte 64) now))
+      (dotimes (i 288)
+        (setf (aref *sched-lock-sig-us* i) now))))
+  (host-sched-broadcast)
   nil)
 
 (defun sched-lock-prof-set (on)
@@ -122,10 +150,14 @@
     (8 "wait-sync")
     (9 "wait-multi")
     (10 "ext")
+    (11 "ps3-spu")
+    (12 "ps3-stall")
+    (13 "horizon-tick")
+    (14 "n64-rsp")
     (t "other")))
 
 (defun sched-lock-prof-dump ()
-  "Write non-zero per-caller sched_lock hold and wait measurements (microseconds) to host output."
+  "Write non-zero per-caller sched_lock hold, acquire-wait, and wake-reacquire measurements (microseconds)."
   (dotimes (c +sched-lc-count+)
     (let ((calls (aref *sched-lock-calls* c)))
       (declare (type (unsigned-byte 64) calls))
@@ -133,8 +165,9 @@
         (let* ((hold (aref *sched-lock-hold-us* c))
                (maxh (aref *sched-lock-max-us* c))
                (wait (aref *sched-lock-wait-us* c))
+               (wake (aref *sched-lock-wake-us* c))
                (avg (floor hold calls)))
-          (declare (type (unsigned-byte 64) hold maxh wait avg))
+          (declare (type (unsigned-byte 64) hold maxh wait wake avg))
           (host-write-string "sched_lock ")
           (host-write-string (sched-lock-caller-name c))
           (host-write-string ": calls=")
@@ -147,6 +180,8 @@
           (host-write-udec maxh)
           (host-write-string " wait_us=")
           (host-write-udec wait)
+          (host-write-string " wake_us=")
+          (host-write-udec wake)
           (host-newline)))))
   nil)
 (defparameter *sched-probe-ready* 0)

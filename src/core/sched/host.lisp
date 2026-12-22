@@ -70,7 +70,7 @@
   ;; machine's owner changes between runs no unit sees half done
   (when (and (sched-host-mode-p) (= *sched-stop* sched-stop-running))
     (if (= (aref *unit-host* u) 1)
-        (host-sched-signal (unit-who u))
+        (sched-lock-signal (unit-who u))
         (when (and (os-unit-ready-p u) (>= (host-sched-start (unit-who u)) 0))
           (setf (aref *unit-host* u) 1))))
   nil)
@@ -123,15 +123,28 @@
   nil)
 
 (defun sched-lock-wait (who usec caller)
-  "Sleep via host-sched-wait, closing the current hold interval before sleep and starting a new one on wake."
+  "Sleep via host-sched-wait, closing the current hold interval before sleep and starting a new one on wake.
+   When woken after a profiled sched-lock-signal/broadcast, records wake-to-reacquire delay in *SCHED-LOCK-WAKE-US*."
   (declare (type (unsigned-byte 32) who) (type (unsigned-byte 64) usec) (type (unsigned-byte 8) caller))
   (if (= *sched-lock-prof* 0)
       (host-sched-wait who usec)
       (progn
+        (when (< who 288)
+          (setf (aref *sched-lock-sig-us* who) 0))
         (sched-lock-note-release)
         (host-sched-wait who usec)
         (when (/= *sched-lock-prof* 0)
-          (sched-lock-note-acquire caller 0 (host-sched-usec)))))
+          (let* ((now (host-sched-usec))
+                 (sig (if (< who 288) (aref *sched-lock-sig-us* who) 0))
+                 (wdt (if (and (/= sig 0) (> now sig)) (- now sig) 0)))
+            (declare (type (unsigned-byte 64) now sig wdt))
+            (when (< who 288)
+              (setf (aref *sched-lock-sig-us* who) 0))
+            (when (> wdt 0)
+              (let ((c (logand caller 15)))
+                (declare (type (unsigned-byte 8) c))
+                (setf (aref *sched-lock-wake-us* c) (wrap 64 (+ (aref *sched-lock-wake-us* c) wdt)))))
+            (sched-lock-note-acquire caller 0 now)))))
   nil)
 
 (defmacro sched-unit-locked (&body body)
@@ -203,7 +216,7 @@
     (cond
       ((/= *sched-stop* sched-stop-running)
        (setf (aref *unit-parked* u) 1)
-       (host-sched-signal thread-max)
+       (sched-lock-signal thread-max)
        (sched-lock-wait (unit-who u) 0 +sched-lc-unit+)
        (setf (aref *unit-parked* u) 0))
       ((= *sched-world-stop* 1) (sched-lock-wait (unit-who u) 0 +sched-lc-unit+))
@@ -224,13 +237,13 @@
            (setq *sched-ran* (wrap 64 (+ *sched-ran* n)))
            (os-unit-end u n)
            ;; a stopping loop waits for the units' turns to end
-           (unless (= *sched-stop* sched-stop-running) (host-sched-signal thread-max))))))))
+           (unless (= *sched-stop* sched-stop-running) (sched-lock-signal thread-max))))))))
 
 (defun sched-host-relocked ()
   "a host thread back from its code holds the lock again (a safe point): one fewer runs unlocked, and
    a thread that waits to run alone hears of it"
   (setq *sched-unlocked* (- *sched-unlocked* 1))
-  (when (= *sched-world-stop* 1) (host-sched-signal *sched-world-who*))
+  (when (= *sched-world-stop* 1) (sched-lock-signal *sched-world-who*))
   nil)
 
 (defun sched-stop-world ()
@@ -255,7 +268,7 @@
   (when (sched-host-mode-p)
     (sched-lock-enter +sched-lc-world+)
     (setq *sched-world-stop* 0 *sched-unlocked* (+ *sched-unlocked* 1))
-    (host-sched-broadcast)
+    (sched-lock-broadcast)
     (sched-lock-leave))
   nil)
 
@@ -347,7 +360,7 @@
   (declare (type (unsigned-byte 8) code))
   (when (= *sched-stop* sched-stop-running)
     (setq *sched-stop* code))
-  (host-sched-signal thread-max))
+  (sched-lock-signal thread-max))
 
 (defun sched-thread-stop (slot code)
   "the run stops with CODE, thread SLOT's own (its fault, a call it made): SLOT is kept when the stop is the first"
@@ -554,7 +567,7 @@
                     ((= first-defer thread-max) (setq first-defer d)))))))
       (when (< chosen 0)
         (when (< first-defer thread-max)
-          (host-sched-signal first-defer))
+          (sched-lock-signal first-defer))
         (return-from sched-host-core-take -1))
       (setf (aref *thr-core* slot) chosen)
       (setq *sched-core-busy* (logior *sched-core-busy* (ash 1 chosen)))
@@ -573,7 +586,7 @@
       (let ((best (sched-host-core-waiter slot core lim)))
         (declare (type (unsigned-byte 32) best))
         (when (< best thread-max)
-          (host-sched-signal best)))))
+          (sched-lock-signal best)))))
   nil)
 
 (defun sched-host-need-yield-p ()
@@ -688,7 +701,7 @@
                             (setf (aref *thr-weak* slot) 0)
                             (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
                             (sched-host-spawn)
-                            (when (os-exit-p) (host-sched-signal thread-max)))
+                            (when (os-exit-p) (sched-lock-signal thread-max)))
                            ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
                            ;; a stopped run: the call waits for the next run, the thread at the loop's start
                            ((/= *sched-stop* sched-stop-running) nil)
@@ -697,7 +710,7 @@
                             (let ((r (os-call slot)))
                               (unless (= r 0) (sched-thread-stop slot r)))
                             (sched-host-spawn)
-                            (when (os-exit-p) (host-sched-signal thread-max)))
+                            (when (os-exit-p) (sched-lock-signal thread-max)))
                            (t
                             ;; pure quantum: keep the held virtual core if nobody else is parked for one
                             (setq pure-turn t)))
@@ -711,7 +724,7 @@
   (setf (aref *thr-host* slot) 0)
   (when (/= (aref *thr-state* slot) thread-ready)
     (sched-ready-bit-clear slot))
-  (host-sched-signal thread-max)
+  (sched-lock-signal thread-max)
   (sched-lock-leave))
 
 ;; the C entry of a host thread: the resolute's host-sched-start runs it
@@ -748,7 +761,7 @@
   (sched-lock-enter +sched-lc-loop+)
   (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 1)
-  (host-sched-broadcast)                  ; the threads a previous stop put to sleep go on
+  (sched-lock-broadcast)                  ; the threads a previous stop put to sleep go on
   (loop
     (when (os-exit-p)
       (sched-kill-all)
@@ -795,7 +808,7 @@
   ;; every unit's thread waits for the next run before this one returns:
   ;; what changes the machine after it (a test, a save state) is alone
   (dotimes (u unit-max)
-    (when (= (aref *unit-host* u) 1) (host-sched-signal (unit-who u))))
+    (when (= (aref *unit-host* u) 1) (sched-lock-signal (unit-who u))))
   (loop
     (unless (dotimes (u unit-max nil)
               (when (and (= (aref *unit-host* u) 1) (= (aref *unit-parked* u) 0)) (return t)))

@@ -459,9 +459,9 @@
   (unless (= *sched-dump* 0)
     (setq *sched-dump* 0)
     (lib:say 0 "run: watchdog: the run ended before its next turn; its threads as it ended, the units parked:")
-    (when (sched-host-mode-p) (host-sched-lock))
+    (when (sched-host-mode-p) (sched-lock-enter +sched-lc-ps3-stall+))
     (lv2-stall-body)
-    (when (sched-host-mode-p) (host-sched-unlock)))
+    (when (sched-host-mode-p) (sched-lock-leave)))
   nil)
 
 (defun sched-run (boot max)

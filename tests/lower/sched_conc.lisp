@@ -516,6 +516,42 @@
           (sc-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 1) 812)
           (sc-check (>= (aref *sched-lock-wait-us* +sched-lc-thread+) 1000) 813))
         (sched-lock-leave)))
+
+  ;; Signal-to-reacquire wake_us: timed-out sleep (no signal) records 0 wake_us,
+  ;; while a signaler holding sched_lock for 50 ms after sched-lock-signal produces
+  ;; measurable wake_us (>= 25 ms) on the woken waiter (+sched-lc-wait-sync+).
+  (sched-lock-prof-reset)
+  (sched-lock-enter +sched-lc-loop+)
+  (sched-lock-wait thread-max 5000 +sched-lc-loop+)
+  (sched-lock-leave)
+  (sc-check (= (aref *sched-lock-wake-us* +sched-lc-loop+) 0) 814)
+  (let ((before-futex *sched-conc-futex-sleeps*))
+    (declare (type (unsigned-byte 64) before-futex))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 3) thread-waiting
+          (aref *thr-wait* 3) 12
+          (aref *thr-deadline* 3) no-deadline)
+    (let ((started (host-sched-start 3)))
+      (declare (type (signed-byte 32) started))
+      (sc-check (= started 0) 815)
+      (if (= started 0)
+          (progn
+            (setf (aref *thr-host* 3) 1)
+            (loop while (= *sched-conc-futex-sleeps* before-futex) do
+              (sched-lock-wait thread-max 1000 +sched-lc-loop+))
+            ;; Signal slot 3 while holding sched_lock for 50 ms so it stalls on re-acquire
+            (setf (aref *thr-state* 3) thread-zombie)
+            (sched-lock-signal 3)
+            (let ((t0 (host-sched-usec)))
+              (declare (type (unsigned-byte 64) t0))
+              (loop (when (>= (- (host-sched-usec) t0) 50000) (return))))
+            (sched-lock-leave)
+            (sched-lock-enter +sched-lc-loop+)
+            (loop while (/= (aref *thr-host* 3) 0) do
+              (sched-lock-wait thread-max 1000 +sched-lc-loop+))
+            (sched-lock-leave)
+            (sc-check (>= (aref *sched-lock-wake-us* +sched-lc-wait-sync+) 25000) 816))
+          (sched-lock-leave))))
   (sched-lock-prof-set 0)
   (sched-lock-prof-reset)
 

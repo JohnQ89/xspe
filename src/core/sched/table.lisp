@@ -225,6 +225,7 @@
                           *sched-probe-done* *sched-probe-ev-w* *sched-probe-ev-m* *sched-probe-samples*
                           *sched-lock-prof* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
+                          *sched-lock-wake-us* *sched-lock-sig-us*
                           *ref-sched-usec*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------

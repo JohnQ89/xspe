@@ -349,9 +349,9 @@
         (when (= (aref *spu-line-watch* slot) line)
           (if (= (host-sched-held) 1)
               (spu-line-woken slot line)
-              (progn (host-sched-lock)
+              (progn (sched-lock-enter +sched-lc-ps3-spu+)
                      (spu-line-woken slot line)
-                     (host-sched-unlock)))))))
+                     (sched-lock-leave)))))))
   nil)
 
 (defun spu-report-halt (slot)

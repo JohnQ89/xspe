@@ -136,7 +136,7 @@
   "host mode: the host thread of SLOT looks at its state again"
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   (when (sched-host-mode-p)
-    (host-sched-signal slot))
+    (sched-lock-signal slot))
   nil)
 
 (defun sched-resume (slot)
@@ -308,7 +308,7 @@
     (unless (= (aref *thr-state* i) thread-free)
       (setf (aref *thr-state* i) thread-free (aref *thr-wait* i) wait-none)))
   (when (sched-host-mode-p)
-    (host-sched-broadcast))
+    (sched-lock-broadcast))
   nil)
 
 (defun sched-runs-before (a b)

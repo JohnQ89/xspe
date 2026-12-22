@@ -73,8 +73,10 @@
     #:+sched-lc-thread+ #:+sched-lc-unit+ #:+sched-lc-loop+ #:+sched-lc-world+
     #:+sched-lc-strengthen+ #:+sched-lc-step+ #:+sched-lc-unit-cb+
     #:+sched-lc-wait-own+ #:+sched-lc-wait-sync+ #:+sched-lc-wait-multi+
-    #:+sched-lc-ext+ #:+sched-lc-count+
+    #:+sched-lc-ext+ #:+sched-lc-ps3-spu+ #:+sched-lc-ps3-stall+
+    #:+sched-lc-horizon-tick+ #:+sched-lc-n64-rsp+ #:+sched-lc-count+
     #:*sched-lock-prof* #:*sched-lock-calls* #:*sched-lock-hold-us*
-    #:*sched-lock-max-us* #:*sched-lock-wait-us*
+    #:*sched-lock-max-us* #:*sched-lock-wait-us* #:*sched-lock-wake-us*
     #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
-    #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait))
+    #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait
+    #:sched-lock-signal #:sched-lock-broadcast))
