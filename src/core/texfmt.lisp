@@ -790,7 +790,7 @@
         (cond ((>= mag #x7C00) (logior sign #x7F800000 (ash (logand mag #x3FF) 13)))
               ((= mag 0) sign)
               (t (let ((shift (- 11 (integer-length mag))))
-                   (logior sign (ash (- 113 shift) 23) (ash (logand (ash mag (+ shift 1)) #x3FF) 13))))))))
+                   (logior sign (ash (- 113 shift) 23) (ash (logand (ash mag shift) #x3FF) 13))))))))
 
 (defun texfmt-f24-f32-bits (u)
   "the single-float bits of an unsigned 24-bit float (8-bit exponent biased 127, 16-bit

@@ -60,15 +60,14 @@
     (wrap 32 (+ (* (+ (* by gobs-x) bx) blk-bytes) (ash gl 9) gyo gx))))
 
 (defun ref-f16-f32 (h)
+  "the half H's single: a subnormal's is its fraction times 2^-24, both exact in a single"
   (declare (type u32 h))
   (let ((sign (ash (ldb (byte 1 15) h) 31)) (e (ldb (byte 5 10) h)) (m (ldb (byte 10 0) h)))
     (declare (type u32 sign e m))
     (cond ((= e 31) (logior sign #x7F800000 (ash m 13)))
           ((/= e 0) (logior sign (ash (+ e 112) 23) (ash m 13)))
           ((= m 0) sign)
-          (t (let ((shift (- 11 (integer-length m))))
-               (declare (type u32 shift))
-               (logior sign (ash (- 113 shift) 23) (ash (ldb (byte 10 0) (ash m (+ shift 1))) 13)))))))
+          (t (logior sign (f32-bits (* (float m 1.0) (bits-f32 #x33800000))))))))
 
 (defun check-morton ()
   (let ((bad 0) (s #x12345678))
