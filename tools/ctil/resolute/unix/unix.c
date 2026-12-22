@@ -3513,9 +3513,14 @@ static int fs_rename_onto(const char *f, const char *t)
 	struct stat a, b;
 	char real[PATH_MAX], part[PATH_MAX + 8];
 	int e, made = 0;
-	/* who may read the old save may read the new one, no one else */
-	if (stat(t, &b) == 0 && S_ISREG(b.st_mode))
-		(void)!chmod(f, b.st_mode & 0777);
+	if (stat(t, &b) == 0) {
+		/* a save that may not be written stays: a rename asks for the right on its folder alone */
+		if (access(t, W_OK) != 0)
+			return -1;
+		/* who may read the old save may read the new one, no one else */
+		if (S_ISREG(b.st_mode))
+			(void)!chmod(f, b.st_mode & 0777);
+	}
 	if (lstat(f, &a) != 0 || !S_ISREG(a.st_mode) || lstat(t, &b) != 0 || !S_ISLNK(b.st_mode))
 		return rename(f, t);
 	if (stat(t, &b) != 0) {

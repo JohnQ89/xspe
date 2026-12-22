@@ -1616,6 +1616,10 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 /* a save's new file FROM over the save TO (src/lib/savefile.lisp) */
 int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
 {
+	struct fs_find t;
+	/* a save that is read-only (attribute bit 0) stays */
+	if (fs_resolve(to, tlen, &fs_b) >= 0 && fs_first(fs_b.path, &t) && (t.attr & 1))
+		return FS_EIO;
 	return CTIL_N(host_fs_rename)(from, flen, to, tlen);
 }
 

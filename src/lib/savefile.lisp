@@ -12,8 +12,9 @@
 ;;;; forced to the disk before the rename: a power cut can still cost them.
 ;;;;
 ;;;; A save that is a symbolic link stays one: the file it names is the one
-;;;; replaced (host_fs_replace). Two kits with one save share its PATH.new,
-;;;; and the last to write wins, as before.
+;;;; replaced (host_fs_replace). One that may not be written (read-only) is not
+;;;; replaced. Two kits with one save share its PATH.new, and the last to write
+;;;; wins, as before.
 ;;;;
 ;;;; Loaded after XSPE_LIB by the machines that use it (their files.cmake).
 

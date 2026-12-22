@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # gba_save_whole: eeprom.s with --saves on a save that is there (src/lib/savefile.lisp): when the new one cannot be
 # written the old one stays, and the run says so; a full disk is noticed and the next try works; a file that a stop left
-# beside it is written over; a save that is a symbolic link stays one. -DKIT= -DROM= -DFS=
+# beside it is written over; a save that is a symbolic link stays one; a save that is read-only stays as it is.
+# -DKIT= -DROM= -DFS=
 cmake_minimum_required(VERSION 3.28)
 set(sav ${FS}/gba/XSPE.sav)
 file(REMOVE_RECURSE ${FS})
@@ -94,4 +95,28 @@ play()
 execute_process(COMMAND ls -l ${sav} OUTPUT_VARIABLE mode)
 if(NOT mode MATCHES "^-rw-------")
     message(FATAL_ERROR "a private save is not private any more: ${mode}")
+endif()
+
+# a save that is read-only is not replaced, though its folder would let it: it stays, and that is said. Root may write
+# any file, so nothing refuses root there
+execute_process(COMMAND id -u OUTPUT_VARIABLE uid OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(uid STREQUAL "0")
+    message(STATUS "gba_save_whole: the read-only save is skipped, this run is root's")
+else()
+    foreach(link "" "a link to ")
+        file(REMOVE ${sav} ${FS}/real.sav)
+        set(real ${sav})
+        if(link)
+            set(real ${FS}/real.sav)
+            file(CREATE_LINK ${real} ${sav} SYMBOLIC)
+        endif()
+        file(WRITE ${real} "${old}")
+        file(CHMOD ${real} PERMISSIONS OWNER_READ)
+        play()
+        file(READ ${real} now)
+        if(NOT now STREQUAL old OR EXISTS ${sav}.new
+                OR NOT "${out}${err}" MATCHES "cannot write /gba/XSPE.sav at the end of the run")
+            message(FATAL_ERROR "${link}a read-only save: it was replaced, or nothing is said\n${out}${err}")
+        endif()
+    endforeach()
 endif()

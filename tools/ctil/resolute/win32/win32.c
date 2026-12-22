@@ -2898,8 +2898,13 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 int32_t CTIL_N(host_fs_replace)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
 {
 	char f[4096], t[4096];
+	DWORD attr;
 	if (!fs_path(from, flen, f, sizeof f) || !fs_path(to, tlen, t, sizeof t))
 		return FS_EINVAL;
+	/* a save that is read-only stays: MoveFileEx's page does not say that it refuses one */
+	attr = win32_get_file_attributes(t);
+	if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+		return FS_EIO;
 	if (!win32_move_file_ex(f, t, MOVEFILE_REPLACE_EXISTING))
 		return FS_EIO;
 	fs_stamp_parent(f);
