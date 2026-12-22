@@ -744,6 +744,11 @@
 
 (defun rec-flush-dirty ()
   "store the aliases whose guest register was written"
+  ;; first the block's floats of the C bitcode (tools/cbcaot/fpreg.lisp), whose integers and floats are one register
+  ;; file: that of a register with an alias goes into the alias, which is stored after it. No other guest's float has a
+  ;; GPR's number: it is in a file, and in slots of the state, of its own (vec.lisp)
+  (when (and (= *rec-aot-frame* 1) (= *rec-aot-in-frame-store* 0))
+    (rec-aot-fp-flush-local))
   (dotimes (g *rec-gprs-held*)
     (let ((a (aref *rec-alias* g)))
       (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) *rec-dirty*))

@@ -248,6 +248,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         endif()
         # middle-sized blocks taken and freed by the million within the addresses map has
         xcc_aot_only(churn churn.c)
+        # floats worked out right before a call of the host, whose functions --exec has no linker to give
+        set(cc_exec_refused_host_float floorf floor fmodf)
+        xcc_aot_only(host_float host_float.c)
         # the allocator's slab table at a small limit
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
     endif()
