@@ -85,22 +85,29 @@
       (bc-check "GPGPU_WALKER of 2097152 groups")
       ;; surfaces: an interface descriptor at 256 of buffer 1 (the dynamic and the surface state), its
       ;; binding table at 400h, a RENDER_SURFACE_STATE at 440h: 4 rows of 64 bytes inside buffer 1, then
-      ;; 64 rows of 4 KiB from F000h (past it)
-      (dotimes (pass 2)
+      ;; 64 rows of 4 KiB from F000h (past it); then raw buffers of 5000h bytes, from B000h (up to its end) and from
+      ;; B004h (4 bytes past it), and a buffer of the format R32_UINT
+      (dotimes (pass 5)
         (setq *bc-map* (aref (drm-map d) 1) *bc-cur* 256)
         (i915-emit bc-put1 :struct "INTERFACE_DESCRIPTOR_DATA" ("Binding Table Pointer" 32) ; 400h: a constant is the field's value, in 32-byte units
                    ("Binding Table Entry Count" 1))
         (host-dev-map-write32 *bc-map* #x400 #x440)
         (setq *bc-cur* #x440)
-        (i915-emit bc-put1 :struct "RENDER_SURFACE_STATE" ("Surface Type" 1) ("Tile Mode" 0) ("Surface Format" 215)
-                   ("Width" 15) ("Height" (if (= pass 0) 3 63)) ("Surface Pitch" (if (= pass 0) 63 4095))
-                   ("Surface Base Address" (+ t0 (if (= pass 0) #x1000 #xF000))))
+        (if (< pass 2)
+            (i915-emit bc-put1 :struct "RENDER_SURFACE_STATE" ("Surface Type" 1) ("Tile Mode" 0) ("Surface Format" 215)
+                       ("Width" 15) ("Height" (if (= pass 0) 3 63)) ("Surface Pitch" (if (= pass 0) 63 4095))
+                       ("Surface Base Address" (+ t0 (if (= pass 0) #x1000 #xF000))))
+            (i915-emit bc-put1 :struct "RENDER_SURFACE_STATE" ("Surface Type" 4) ("Tile Mode" 0)
+                       ("Surface Format" (if (= pass 4) 215 511)) ("Width" 127) ("Height" 159) ("Surface Pitch" 0)
+                       ("Surface Base Address" (+ t0 (if (= pass 3) #xB004 #xB000)))))
         (i915-emit bc-put :cmd "STATE_BASE_ADDRESS" ("Dynamic State Base Address" t0)
                    ("Dynamic State Base Address Modify Enable" 1) ("Dynamic State Buffer Size" 16)
                    ("Dynamic State Buffer Size Modify Enable" 1) ("Surface State Base Address" t0)
                    ("Surface State Base Address Modify Enable" 1))
         (bc-put (i915-cmd-header "MEDIA_INTERFACE_DESCRIPTOR_LOAD")) (bc-put 0) (bc-put 32) (bc-put 256) (bc-end)
-        (bc-check (if (= pass 0) "a surface inside our buffer" "a surface's rows past our buffer")))
+        (bc-check (cond ((= pass 0) "a surface inside our buffer") ((= pass 1) "a surface's rows past our buffer")
+                        ((= pass 2) "a raw buffer to our buffer's end") ((= pass 3) "a raw buffer past our buffer")
+                        (t "a buffer's surface not raw"))))
       (dotimes (i 64) (host-dev-map-write32 (aref (drm-map d) 1) (+ 256 (* 4 i)) 0))
       ;; the driver is not given a refused batch
       (bc-sdi #x40000000) (bc-end)

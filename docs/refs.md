@@ -1145,7 +1145,10 @@ they belong to.
   834-843: propagated quiet NaNs, quietized sNaNs, min/max, rounding
   instructions, conversions' saturation), and MATH's functions and
   precisions. Read by src/isa/i915/eusem.lisp's float forms, euexec.lisp's
-  float lanes and src/isel/grvi915.lisp's float kernels.
+  float lanes and src/isel/grvi915.lisp's float kernels. The data port's bounds
+  checks (pages 173-174): an access past a surface's end, or past the general
+  state's, is dropped, a read gives 0, a dword at a time (src/isa/i915/euexec.lisp,
+  gpgpu.lisp's raw buffers).
 
 - **[KBLPRM2A]** Intel Corporation. *Intel® Open Source HD Graphics and
   Intel Iris™ Plus Graphics Programmer's Reference Manual For the 2016-2017
@@ -1164,6 +1167,15 @@ they belong to.
   MFX_QM_STATE (pages 870-871: the matrix in raster order) and
   MFX_SURFACE_STATE (pages 876-880: IMC1 and IMC3 only for JPEG, the planes'
   rows, the format as the picture state's, the height whole MCUs).
+
+- **[KBLPRM2D]** Intel Corporation. The same manual's *Volume 2d: Command
+  Reference: Structures*, January 2017, Revision 1.0, Doc Ref #
+  IHD-OS-KBL-Vol 2d-1.17,
+  <https://www.x.org/docs/intel/KBL/intel-gfx-prm-osrc-kbl-vol02d-commandreference-structures.pdf>
+  (SHA-256 `3aca1f3230584dc598799871ba901f5b40fcbd01f19edd41dd167a9e6768a805`).
+  RENDER_SURFACE_STATE of a raw buffer (pages 476-479): its bytes less one in
+  Width, Height and Depth, a multiple of 4, the pitch 1 byte
+  (src/isa/i915/gpgpu.lisp's I915-RAW-SURFACE, bcheck.lisp).
 
 - **[KBLPRM4]** Intel Corporation. The same manual's *Volume 4: Configurations*,
   January 2017, Revision 1.0, Doc Ref # IHD-OS-KBL-Vol 4-1.17,

@@ -28,8 +28,8 @@
 ;;;;
 ;;;; Integer division is SIMD8 only (eusem.lisp's :max-exec): a vector's is two halves, the second of
 ;;;; quarter 2. A send's destination has horizontal stride code 0 (bit 61 is also SEND_EX_DESC_IS_REG).
-;;;; Memory: loads and stores are data port 1's untyped surface messages (SIMD16, stateless: an address
-;;;; is a byte offset from the general state's base); a binding is only an order of states here. An
+;;;; Memory: loads and stores are data port 1's untyped surface messages (SIMD16) to the binding's binding table
+;;;; index (*BE-BINDING*: a byte address in its surface, or 253, one from the general state's base). An
 ;;;; image's texels are typed surface messages to its binding table entry (gpgpu.lisp's RENDER_SURFACE_STATE),
 ;;;; SIMD8 halves.
 ;;;;
@@ -144,9 +144,9 @@
   "cr0.0's bits a float kernel sets ([KBLPRM7] cr0, page 773-774): 7 and 10 denormals kept (F, HF: the
    kit's IEEE arithmetic has them), 11 IEEE min/max (an sNaN operand's result a NaN, as minNum's). Bit 12
    stays clear: a float to integer conversion truncates (RTZ), as f2i and f2u do; bits 5:4 RTNE")
-(declaim (type (simple-array u32 (4)) *be-binding-off*))
-(defvar *be-binding-off* (make-array 4 :element-type 'u32 :initial-element 0)
-  "stateless A32 byte offset in the data BO for each compute binding 0..3 (default 0: flat data BO)")
+;; each binding's binding table index; 253: the stateless memory, its bounds the general state's (the caller sets it)
+(declaim (type (simple-array u32 (16)) *be-binding*))
+(defvar *be-binding* (make-array 16 :element-type 'u32 :initial-element 253))
 (defparameter *grvi915-why* 0)
 (defparameter *grvi915-why-kind* 0 "why 1: the kind of node no EU form lowers")
 
@@ -602,27 +602,25 @@
     (be-temp-free t0 1))
   nil)
 
-(defun be-addr-to (slot ref off)
-  "vector GRFs at SLOT := byte address REF + OFF (u32)"
-  (declare (type u32 slot off) (type u64 ref))
-  (cond ((= off 0) (be-mov-to slot 1 ref 0))
-        ((= (be-imm-ref-p ref) 1)
-         (be-mov-to slot 1 (logior #x100000000 (wrap 32 (+ (be-imm-value ref) off))) 0))
-        (t (be-emit (isa.i915::eu-op "add") 4 (be-ctl 1 0 0) (be-dst-slot slot 1 0)
-                    (be-src ref 0) (isa.i915::eu-imm (isa.i915::eu-type "ud" t) off))))
-  nil)
+(defun be-bound (desc x)
+  "the message DESC, of binding table index 253, to node X's binding"
+  (declare (type u32 desc x))
+  (let ((b (grv-imm-of x)))
+    (declare (type u64 b))
+    (when (>= b 16) (be-refuse 5))
+    (logior (logand desc #xFFFFFF00) (aref *be-binding* (logand b 15)))))
 
 (defun be-atomic (x)
   "X := each lane's old dword at its address, atomic op (add/and/or) with V: payload addr GRFs then V's"
   (declare (type u32 x))
   (let* ((t0 (be-temp-4)) (n (- (aref *grv-nargs* x) 2))
-         (off (aref *be-binding-off* (logand (grv-imm-of x) 3)))
          (k (aref *grv-kind* x))
-         (desc (cond ((= k (be-k "atomic-and")) +be-atomic-and16+)
-                     ((= k (be-k "atomic-or")) +be-atomic-or16+)
-                     (t +be-atomic-add16+))))
-    (declare (type u32 t0 n off k desc))
-    (be-addr-to t0 (grv-arg-of x n) off)
+         (desc (be-bound (cond ((= k (be-k "atomic-and")) +be-atomic-and16+)
+                               ((= k (be-k "atomic-or")) +be-atomic-or16+)
+                               (t +be-atomic-add16+))
+                         x)))
+    (declare (type u32 t0 n k desc))
+    (be-mov-to t0 1 (grv-arg-of x n) 0)
     (be-mov-to (+ t0 16) 1 (grv-arg-of x (+ n 1)) 0)
     (be-send (be-send-dst (aref *be-reg* x)) t0 desc 0)
     (be-temp-free t0 1)
@@ -630,30 +628,28 @@
   nil)
 
 (defun be-load (x)
-  "X := the dwords at each lane's address (+ binding base offset)"
+  "X := the dwords at each lane's address"
   (declare (type u32 x))
-  (let* ((a (grv-arg-of x 1)) (vec (be-src-vector-p a))
-         (off (aref *be-binding-off* (logand (grv-imm-of x) 3))))
-    (declare (type u32 a vec off))
-    (if (and (= off 0) (= vec 1))
-        (be-send (be-send-dst (aref *be-reg* x)) (aref *be-reg* (aref *grv-p-alias* a)) +be-read16+ 0)
+  (let* ((a (grv-arg-of x 1)) (desc (be-bound +be-read16+ x)))
+    (declare (type u32 a desc))
+    (if (= (be-src-vector-p a) 1)
+        (be-send (be-send-dst (aref *be-reg* x)) (aref *be-reg* (aref *grv-p-alias* a)) desc 0)
         (let ((t0 (be-temp 1)))
           (declare (type u32 t0))
-          (be-addr-to t0 a off)
-          (be-send (be-send-dst (aref *be-reg* x)) t0 +be-read16+ 0)
+          (be-mov-to t0 1 a 0)
+          (be-send (be-send-dst (aref *be-reg* x)) t0 desc 0)
           (be-temp-free t0 1))))
   nil)
 
 (defun be-store (x)
-  "each lane's value to its address (+ binding base offset): the payload the address's two GRFs, then the value's"
+  "each lane's value to its address: the payload the address's two GRFs, then the value's"
   (declare (type u32 x))
-  (let ((t0 (be-temp-4))
-        (off (aref *be-binding-off* (logand (grv-imm-of x) 3))))
-    (declare (type u32 t0 off))
-    (be-addr-to t0 (grv-arg-of x 1) off)
+  (let ((t0 (be-temp-4)))
+    (declare (type u32 t0))
+    (be-mov-to t0 1 (grv-arg-of x 1) 0)
     (be-mov-to (+ t0 16) 1 (grv-arg-of x 2) 0)
     ;; the null register, of horizontal stride code 0 as every send's destination
-    (be-send (isa.i915::eu-opnd isa.i915::+eu-arf+ 0 0 (isa.i915::eu-type "ud") 0 0 0) t0 +be-write16+ 0)
+    (be-send (isa.i915::eu-opnd isa.i915::+eu-arf+ 0 0 (isa.i915::eu-type "ud") 0 0 0) t0 (be-bound +be-write16+ x) 0)
     (be-temp-free t0 1)
     (be-temp-free (+ t0 16) 1))
   nil)

@@ -17,7 +17,8 @@
 ;;;;   * STATE_BASE_ADDRESS: each base given (its "Modify Enable" set) with its size, inside one buffer;
 ;;;;     MEDIA_CURBE_LOAD's and MEDIA_INTERFACE_DESCRIPTOR_LOAD's data inside the dynamic state;
 ;;;;   * each interface descriptor's binding table and its RENDER_SURFACE_STATEs inside the surface state's
-;;;;     64 KiB, each surface linear 2D (or null) and its rows (pitch x height) inside one buffer;
+;;;;     64 KiB, each surface linear 2D, its rows (pitch x height) inside one buffer, or a raw buffer, its bytes
+;;;;     inside one, or null;
 ;;;;   * GPGPU_WALKER: at most +I915-WALK-GROUPS+ thread groups (no long run);
 ;;;;   * an MI_BATCH_BUFFER_END, and after it MI_NOOP only.
 ;;;;
@@ -44,6 +45,10 @@
     "fields that must be 0 (where the generation's command has them)")
   (defparameter *i915-lri-allowed* '("GPGPU_DISPATCHDIMX" "GPGPU_DISPATCHDIMY" "GPGPU_DISPATCHDIMZ")
     "the registers MI_LOAD_REGISTER_IMM may write (those the generation has): an indirect dispatch's size"))
+
+;; the surfaces our shaders use, as the check, the emitters and the EU guest name them
+(defconstant +surf-r32-uint+ 215 "SURFACE_FORMAT R32_UINT ([MESAINTEL] isl.h, ISL_FORMAT_R32_UINT): typed messages")
+(defconstant +surf-raw+ 511 "SURFACE_FORMAT RAW ([MESAINTEL] isl.h, ISL_FORMAT_RAW): untyped messages, a byte address")
 
 (defconstant +i915-walk-groups+ 1048576 "GPGPU_WALKER's thread groups at most")
 
@@ -229,8 +234,8 @@
 
 (defun i915-check-surfaces (d at ss-base)
   "the binding table of the interface descriptor at GPU address AT and its RENDER_SURFACE_STATEs: the table
-   and the states inside the surface state's 64 KiB, each surface linear 2D (or null) and its rows inside one
-   buffer of ours -> 1, or 0 said"
+   and the states inside the surface state's 64 KiB, each surface linear 2D, a raw buffer (or null) and its bytes
+   inside one buffer of ours -> 1, or 0 said"
   (declare (type i915-drm d) (type u64 at ss-base))
   (let ((bo (i915-check-bo-of d at 32)) (ssbo (i915-check-bo-of d ss-base 65536)))
     (declare (type u32 bo ssbo))
@@ -256,14 +261,22 @@
                    (type (i915-check-struct "RENDER_SURFACE_STATE" "Surface Type" ss))
                    (tile (i915-check-struct "RENDER_SURFACE_STATE" "Tile Mode" ss))
                    (a (i915-check-struct "RENDER_SURFACE_STATE" "Surface Base Address" ss))
-                   (h (+ 1 (i915-check-struct "RENDER_SURFACE_STATE" "Height" ss)))
+                   (w (i915-check-struct "RENDER_SURFACE_STATE" "Width" ss))
+                   (h (i915-check-struct "RENDER_SURFACE_STATE" "Height" ss))
+                   (depth (i915-check-struct "RENDER_SURFACE_STATE" "Depth" ss))
                    (pitch (+ 1 (i915-check-struct "RENDER_SURFACE_STATE" "Surface Pitch" ss))))
-              (declare (type u32 m ss type tile) (type u64 a h pitch))
-              (unless (= type 7)
-                (when (or (/= type 1) (/= tile 0))
-                  (return-from i915-check-surfaces (i915-check-say k type "a surface not linear 2D")))
-                (when (= (i915-check-in d a (* h pitch)) 0)
-                  (return-from i915-check-surfaces (i915-check-say k (wrap 32 a) "a surface's rows in no buffer of ours"))))))))))
+              (declare (type u32 m ss type tile) (type u64 a w h depth pitch))
+              (cond ((= type 7) nil)
+                    ((or (/= tile 0) (and (/= type 1) (/= type 4)))
+                     (return-from i915-check-surfaces (i915-check-say k type "a surface neither linear 2D nor a buffer")))
+                    ((= type 4)
+                     ;; format RAW alone: its entries are bytes, the count less one in the three fields
+                     (when (/= (i915-check-struct "RENDER_SURFACE_STATE" "Surface Format" ss) +surf-raw+)
+                       (return-from i915-check-surfaces (i915-check-say k type "a buffer's surface not raw")))
+                     (when (= (i915-check-in d a (+ 1 w (ash h 7) (ash depth 21))) 0)
+                       (return-from i915-check-surfaces (i915-check-say k (wrap 32 a) "a raw buffer's bytes in no buffer of ours"))))
+                    ((= (i915-check-in d a (* (+ h 1) pitch)) 0)
+                     (return-from i915-check-surfaces (i915-check-say k (wrap 32 a) "a surface's rows in no buffer of ours"))))))))))
   1)
 
 (defun i915-batch-check (d bo dwords)

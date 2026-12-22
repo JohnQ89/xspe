@@ -16,6 +16,9 @@ CURBE data past the dynamic state: i915: the batch is refused: dword 19 (7001000
 GPGPU_WALKER of 2097152 groups: i915: the batch is refused: dword 0 (7105000D): GPGPU_WALKER of too many thread groups
 a surface inside our buffer: ok
 a surface's rows past our buffer: i915: the batch is refused: dword 0 (0200F000): a surface's rows in no buffer of ours
+a raw buffer to our buffer's end: ok
+a raw buffer past our buffer: i915: the batch is refused: dword 0 (0200B004): a raw buffer's bytes in no buffer of ours
+a buffer's surface not raw: i915: the batch is refused: dword 0 (00000004): a buffer's surface not raw
 exec of a bad batch: i915: the batch is refused: dword 0 (10000002): MI_STORE_DATA_IMM's Address is in no buffer of ours
 0
 [exit 0]

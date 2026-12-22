@@ -13,5 +13,6 @@
     (grvk-step d 2 37 3 #x1000 #x4000 #x8000)
     (grvk-step d 3 (* 23 9) 23 #x1000 #x4000 #x8000)
     (grvk-step d 4 37 1 #x1000 #x4000 #x8000)
-    (grvk-step d 5 37 #xC000 #x1000 #x4000 #x8000))
+    (grvk-step d 5 37 #xC000 #x1000 #x4000 #x8000)
+    (grvk-bind-step d #x9000))
   (isa.i915:i915-drm-close d))

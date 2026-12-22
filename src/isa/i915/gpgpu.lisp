@@ -29,7 +29,6 @@
 (defconstant +cs-ss+ #x9000 "the surface states' offset in the state buffer (64 bytes each, 16 at most)")
 (defconstant +cs-bt+ #x9400 "the binding table's: a dword a surface, its state's offset from the state buffer")
 (defconstant +cs-surfaces+ 16)
-(defconstant +cs-r32-uint+ 215 "SURFACE_FORMAT R32_UINT ([MESAINTEL] isl.h, ISL_FORMAT_R32_UINT)")
 (defconstant +cs-mocs+ 2 "MOCS index 1 (gen 9: LLC/eLLC, the PTE's cacheability, L3 write-back), isl's external")
 
 (defmacro cs-model (key) "a property of the model" (model-prop (i915-model) key))
@@ -43,7 +42,8 @@
 (defvar *cs-surf-off* (make-array 16 :element-type 'u32 :initial-element 0) "a surface's offset in the data buffer")
 (defvar *cs-surf-w* (make-array 16 :element-type 'u32 :initial-element 0) "its width in texels")
 (defvar *cs-surf-h* (make-array 16 :element-type 'u32 :initial-element 0) "its rows")
-(defvar *cs-surf-pitch* (make-array 16 :element-type 'u32 :initial-element 0) "its bytes a row")
+(defvar *cs-surf-pitch* (make-array 16 :element-type 'u32 :initial-element 0)
+  "its bytes a row, 0: a raw buffer of *CS-SURF-W* bytes")
 (defparameter *cs-nsurf* 0 "the surfaces of the next dispatch: binding table indices 0 to n - 1")
 
 (defun i915-cs-surface (k off w h pitch)
@@ -53,6 +53,16 @@
   (when (or (>= k +cs-surfaces+) (= w 0) (= h 0) (> w 16384) (> h 16384) (< pitch (* 4 w)) (/= (logand pitch 3) 0))
     (return-from i915-cs-surface 0))
   (setf (aref *cs-surf-off* k) off (aref *cs-surf-w* k) w (aref *cs-surf-h* k) h (aref *cs-surf-pitch* k) pitch)
+  (setq *cs-nsurf* (max *cs-nsurf* (+ k 1)))
+  1)
+
+(defun i915-cs-buffer (k off bytes)
+  "binding table index K of the next dispatch: the BYTES bytes at byte OFF of the data buffer (multiples of 4), for
+   untyped messages -> 1, or 0 (no such index or size)"
+  (declare (type u32 k off bytes))
+  (when (or (>= k +cs-surfaces+) (= bytes 0) (/= (logand (logior off bytes) 3) 0))
+    (return-from i915-cs-buffer 0))
+  (setf (aref *cs-surf-off* k) off (aref *cs-surf-w* k) bytes (aref *cs-surf-h* k) 1 (aref *cs-surf-pitch* k) 0)
   (setq *cs-nsurf* (max *cs-nsurf* (+ k 1)))
   1)
 
@@ -66,6 +76,23 @@
   nil)
 
 (defmacro cs-cmd (name &rest values) `(i915-emit cs-put :cmd ,name ,@values))
+
+(defun i915-raw-surface (map at address bytes)
+  "the RENDER_SURFACE_STATE at byte AT of MAP := a buffer of BYTES bytes (a multiple of 4) at the GPU's ADDRESS, format
+   RAW. An untyped access past its end reads 0 or is dropped ([KBLPRM7] page 173). The size less one lies in Width
+   (bits 0-6), Height (7-20) and Depth (21-31), the pitch is a byte ([KBLPRM2D] pages 476-479)"
+  (declare (type u32 map at bytes) (type u64 address))
+  (setq *cs-map* map *cs-at* at)
+  (let ((last (- bytes 1)))
+    (declare (type u32 last))
+    (i915-emit cs-put :struct "RENDER_SURFACE_STATE" ("Surface Type" "SURFTYPE_BUFFER") ("Surface Format" +surf-raw+)
+               ("Tile Mode" 0) ("Surface Horizontal Alignment" 1) ("Surface Vertical Alignment" 1)
+               ("MOCS" +cs-mocs+) ("Width" (ldb (byte 7 0) last)) ("Height" (ldb (byte 14 7) last))
+               ("Depth" (ldb (byte 11 21) last)) ("Surface Pitch" 0)
+               ("Shader Channel Select Red" 4) ("Shader Channel Select Green" 5)
+               ("Shader Channel Select Blue" 6) ("Shader Channel Select Alpha" 7)
+               ("Surface Base Address" address)))
+  nil)
 
 (defun cs-pipe-control (flush)
   "PIPE_CONTROL that stalls the command streamer; FLUSH 1: and flushes the data cache, 2: and invalidates
@@ -99,13 +126,15 @@
     ;; VALIGN_4, the channels selected as they are) and the binding table of their offsets
     (dotimes (k *cs-nsurf*)
       (setq *cs-at* (+ +cs-ss+ (* 64 k)))
-      (i915-emit cs-put :struct "RENDER_SURFACE_STATE" ("Surface Type" 1) ("Surface Format" +cs-r32-uint+)
-                 ("Tile Mode" 0) ("Surface Horizontal Alignment" 1) ("Surface Vertical Alignment" 1)
-                 ("MOCS" +cs-mocs+) ("Width" (- (aref *cs-surf-w* k) 1)) ("Height" (- (aref *cs-surf-h* k) 1))
-                 ("Surface Pitch" (- (aref *cs-surf-pitch* k) 1)) ("Depth" 0)
-                 ("Shader Channel Select Red" 4) ("Shader Channel Select Green" 5)
-                 ("Shader Channel Select Blue" 6) ("Shader Channel Select Alpha" 7)
-                 ("Surface Base Address" (+ (aref (drm-gpu d) data) (aref *cs-surf-off* k))))
+      (if (= (aref *cs-surf-pitch* k) 0)
+          (i915-raw-surface m *cs-at* (+ (aref (drm-gpu d) data) (aref *cs-surf-off* k)) (aref *cs-surf-w* k))
+          (i915-emit cs-put :struct "RENDER_SURFACE_STATE" ("Surface Type" 1) ("Surface Format" +surf-r32-uint+)
+                     ("Tile Mode" 0) ("Surface Horizontal Alignment" 1) ("Surface Vertical Alignment" 1)
+                     ("MOCS" +cs-mocs+) ("Width" (- (aref *cs-surf-w* k) 1)) ("Height" (- (aref *cs-surf-h* k) 1))
+                     ("Surface Pitch" (- (aref *cs-surf-pitch* k) 1)) ("Depth" 0)
+                     ("Shader Channel Select Red" 4) ("Shader Channel Select Green" 5)
+                     ("Shader Channel Select Blue" 6) ("Shader Channel Select Alpha" 7)
+                     ("Surface Base Address" (+ (aref (drm-gpu d) data) (aref *cs-surf-off* k)))))
       (host-dev-map-write32 m (+ +cs-bt+ (* 4 k)) (+ +cs-ss+ (* 64 k))))
     (dotimes (i 8) (host-dev-map-write32 m (+ +cs-curbe+ (* 4 i)) (aref curbe i)))
     ;; the CURBE is read as 64 bytes (executor: one GRF a thread, aligned to 64)
