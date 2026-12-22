@@ -66,6 +66,7 @@ def expect_case(
     allow_backend=(),
     allow_cmake=(),
     allow_frame_loop=(),
+    state_left_out=None,
     cli_no_stale=False,
 ):
     with tempfile.TemporaryDirectory() as d:
@@ -80,6 +81,7 @@ def expect_case(
                 legacy_backend_files=frozenset(allow_backend),
                 legacy_cmake_branches=frozenset(allow_cmake),
                 legacy_frame_loop_files=frozenset(allow_frame_loop),
+                state_left_out=state_left_out or {},
             )
             lines = list(failures)
             rc = 1 if failures else 0
@@ -92,8 +94,40 @@ def expect_case(
     return ''
 
 
+# a machine with a sound device that keeps a global, and what its save state names
+def state_tree(packages, device='(defparameter *beep-on* 0)\n'):
+    return {
+        'src/sys/foo/machine.cmake': '# dev/audio/other in a comment\nset(XSPE_MACHINE_BASE dev/audio/beep)\n',
+        'src/sys/foo/main.lisp': f'(define-state :packages ({packages}) :variables (*state-version*))\n',
+        'src/dev/dev/package.lisp': '(defpackage :dev)\n',
+        'src/dev/dev/files.cmake': '# none\n',
+        'src/dev/audio/beep/package.lisp': '(defpackage :dev.audio.beep (:use :cl))\n',
+        'src/dev/audio/beep/files.cmake': '# none\n',
+        'src/dev/audio/beep/beep.lisp': ';; (defvar *said* 1)\n' + device,
+    }
+
+
 def main():
     cases = [
+        expect_case('a device in the save state', state_tree(':dev.audio.beep :sys.foo'), ''),
+        expect_case(
+            'a device the save state leaves out',
+            state_tree(':sys.foo'),
+            "src/sys/foo/machine.cmake: the device dev/audio/beep keeps globals and the machine's define-state",
+        ),
+        expect_case(
+            'a device left out for a reason',
+            state_tree(':sys.foo'),
+            '',
+            state_left_out={('foo', 'audio.beep'): 'tables'},
+        ),
+        expect_case(
+            'a reason for a device that is in the state now',
+            state_tree(':dev.audio.beep :sys.foo'),
+            'src/sys/foo/machine.cmake: stale STATE_LEFT_OUT entry for audio.beep',
+            state_left_out={('foo', 'audio.beep'): 'tables'},
+        ),
+        expect_case('a device with no global of its own', state_tree(':sys.foo', '(defun beep () 0)\n'), ''),
         expect_case('clean synthetic tree (API)', {}, ''),
         expect_case('clean synthetic tree (CLI --no-stale)', {}, '', cli_no_stale=True),
         expect_case(

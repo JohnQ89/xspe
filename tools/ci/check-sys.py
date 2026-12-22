@@ -24,6 +24,8 @@ Rules enforced across src/sys/, src/os/, and src/dev/:
      functional category (DEV_CATEGORIES), carries files.cmake and package.lisp
      declaring (defpackage :dev.<category>.<chip> ...), never contains
      machine.cmake, and obeys the host-backend boundary.
+  7. Save states: a device that a machine.cmake names and that keeps globals is in the machine's define-state
+     :packages, or in STATE_LEFT_OUT with the reason; a state without it loads with the running game's device.
 
 No rule names an ISA or API package as host-only: any of them (an AMDGPU, a Voodoo2, SPIR-V, ...) may be a
 guest that a machine or device runs, or a host that a pair targets, and the pair or machine picks the direction.
@@ -288,6 +290,68 @@ def find_cmake_gpu_host_branches(text):
         for vm in CMAKE_GPU_HOST_RE.finditer(cond):
             hits.append((_line_of(starts, cond_start + vm.start()), vm.group(0)))
     return hits
+
+
+# Devices with globals that a machine's save state leaves out: (machine, device) -> why. The list may only shrink: an
+# entry whose device is in the state now, or keeps no global, fails as stale. "to repair" marks state that is lost.
+_BLK = 'no state: the --commit option and whether it named a disk'
+_NX = 'to repair: state, lost in a build without the services (with them machine-state-check refuses every state)'
+_PCI = 'to repair: the messages waiting for the CPU (*pci-msg-n* and its three arrays)'
+_KBC = 'to repair: *kbc-keys-seen*, the keys held; the other two are tables'
+STATE_LEFT_OUT = {
+    ('ctr', 'bus.i2c'): 'no state: the power chip of another machine (parts.lisp)',
+    ('ctr', 'storage.blk'): _BLK,
+    ('nx', 'bus.i2c'): _NX,
+    ('nx', 'gpu.nvgpu'): _NX,
+    ('nx', 'soc.tegra'): _NX,
+    ('nx', 'storage.blk'): _BLK,
+    ('ounce', 'gpu.nvgpu'): _NX,
+    ('q35', 'audio.sb16'): 'no state: tables; the card is a struct in the machine',
+    ('q35', 'bus.pci'): _PCI,
+    ('q35', 'input.ps2'): _KBC,
+    ('q35', 'storage.blk'): _BLK,
+    ('xpsh266', 'bus.pci'): _PCI,
+    ('xpsh266', 'input.ps2'): _KBC,
+    ('xpsh266', 'storage.blk'): _BLK,
+}
+_DEVICE_RE = re.compile(r'(?<![\w/])dev/([a-z0-9_]+)/([a-z0-9_]+)(?![\w/])')
+_GLOBAL_RE = re.compile(r'^\s*\((?:defparameter|defvar|defglobal)\s+\*', re.M | re.I)
+_STATE_RE = re.compile(r'\(define-state\s[^()]*:packages\s*\(([^()]*)\)', re.I)
+
+
+def _check_state_devices(root, failures, left_out, check_stale):
+    """Rule 7. A machine with no define-state (none, or a form of its own) is not checked."""
+    used = set()
+    for rel in discover_machines(root):
+        mdir = root / 'src' / 'sys' / rel
+        states = [
+            m.group(1).lower()
+            for f in sorted(mdir.glob('*.lisp'))
+            for m in _STATE_RE.finditer(strip_lisp_comments_and_strings(f.read_text(encoding='utf-8', errors='replace')))
+        ]
+        if not states:
+            continue
+        cmake = strip_cmake_comments((mdir / 'machine.cmake').read_text(encoding='utf-8', errors='replace'))
+        saved = set(' '.join(states).split())
+        for cat, chip in sorted(set(_DEVICE_RE.findall(cmake))):
+            files = sorted((root / 'src' / 'dev' / cat / chip).glob('*.lisp'))
+            keeps = any(
+                _GLOBAL_RE.search(strip_lisp_comments_and_strings(f.read_text(encoding='utf-8', errors='replace')))
+                for f in files
+            )
+            if not keeps or f':dev.{cat}.{chip}' in saved:
+                continue
+            if (rel, f'{cat}.{chip}') in left_out:
+                used.add((rel, f'{cat}.{chip}'))
+                continue
+            failures.add(
+                f'src/sys/{rel}/machine.cmake',
+                0,
+                f'the device dev/{cat}/{chip} keeps globals and the machine\'s define-state does not name '
+                f':dev.{cat}.{chip}: a save state would load without it',
+            )
+    for key in sorted(set(left_out) - used) if check_stale else ():
+        failures.add(f'src/sys/{key[0]}/machine.cmake', 0, f'stale STATE_LEFT_OUT entry for {key[1]}; drop it')
 
 
 def discover_machines(root):
@@ -579,6 +643,7 @@ def check(
     legacy_cmake_branches=LEGACY_CMAKE_BRANCHES,
     legacy_frame_loop_files=LEGACY_FRAME_LOOP_FILES,
     check_stale=True,
+    state_left_out=STATE_LEFT_OUT,
 ):
     failures = Failures()
     sys_dir = root / 'src' / 'sys'
@@ -599,6 +664,7 @@ def check(
     )
     _check_os_dir(root, failures)
     _check_dev_dir(root, failures)
+    _check_state_devices(root, failures, state_left_out, check_stale)
 
     if check_stale:
         for rel in sorted(legacy_backend_files):
