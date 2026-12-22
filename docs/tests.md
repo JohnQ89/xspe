@@ -17,6 +17,7 @@
 * [The documentation's check](#the-documentations-check)
 * [The sys/ boundary check](#the-sys-boundary-check)
 * [The core/ and present/ boundary check](#the-core-and-present-boundary-check)
+* [The src/hostisa/ boundary check](#the-srchostisa-boundary-check)
 
 The tests are configured only in a tree given `-DXSPE_ENABLE_TESTING=ON`: a new tree takes OFF, so a
 user's build makes no test target and registers no test (configure says so once). A tree configured before
@@ -534,3 +535,17 @@ character literals left out) for the packages it names:
 |---|---|
 | `arch_boundary_check` | the checkout |
 | `ci_check_arch_boundary` | the check itself (`tools/ci/test-check-arch-boundary.py`): a clean synthetic tree, names in comments, block comments, strings and character literals, each rule's failure, and stale entries |
+
+## The src/hostisa/ boundary check
+
+`tools/ci/check-hostisa-boundary.py` keeps duplicate guest command descriptions out of `src/hostisa/`. It
+reads each `DEFHOSTISA` and `DEFHOSTCMD` under `src/hostisa/` and the guest API commands in
+`src/isa/<api>/wait.lisp` (`DEFAPICALL`, and wrapper calls such as `DEFVKWAIT` and `DEFKGSLCALL`). A
+`DEFHOSTCMD` for the same API and command name duplicates that guest ISA description (PR #3056 added Metal
+`commit` and `presentDrawable:atTime:` this way). `LEGACY_DUPLICATES` is empty after those two entries were
+removed: any duplicate fails, and any stale entry fails until it is removed.
+
+| Test | |
+|---|---|
+| `hostisa_boundary_check` | the checkout |
+| `ci_check_hostisa_boundary` | the check itself (`tools/ci/test-check-hostisa-boundary.py`): a clean tree, the `src/hostisa/gpu/mtl.lisp` Metal duplicates, a new duplicate, stale entries, another API's command and a wrapper macro command |

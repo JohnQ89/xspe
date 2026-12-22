@@ -2057,6 +2057,10 @@ if(Python3_Interpreter_FOUND)
         --cc ${CMAKE_C_COMPILER})
     # pull request sign-off contract checker (tools/ci/check-pr-contract.py, .github/PULL_REQUEST_TEMPLATE.md)
     add_test(NAME ci_check_pr_contract COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-pr-contract.py)
+    # src/hostisa/ boundary guard (tools/ci/check-hostisa-boundary.py): no duplicate guest API command descriptions
+    add_test(NAME hostisa_boundary_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-hostisa-boundary.py)
+    add_test(NAME ci_check_hostisa_boundary COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/tools/ci/test-check-hostisa-boundary.py)
     # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
     add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
     # cross-console/cross-GPU profiling CLI tools (tools/prof/: analyze_stats, profile_run, debug_inspect)

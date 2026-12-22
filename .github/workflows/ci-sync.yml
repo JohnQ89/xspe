@@ -4,8 +4,9 @@
 # forge's URL (--forge-url) and its token on standard input (--token-file -).
 #
 # Runs:
-# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-pr-contract.py, test-suite-set.py, test-affected-tests.py)
+# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-pr-contract.py, test-check-hostisa-boundary.py, test-suite-set.py, test-affected-tests.py)
 # - tools/ci/check-sys.py: enforces keeping host GPU/CPU backend specifics out of src/sys/
+# - tools/ci/check-hostisa-boundary.py: no duplicate guest API command descriptions in src/hostisa/
 # - tools/ci/check-arch-boundary.py: no ISA package in src/core/, no machine in src/present/, one GPU host's ISAs a presenter
 # - tools/ci/check-docs.py --docs-only: relative links and anchors across README.md, docs/, src/, tools/ and tests/,
 #   docs/*.md ## Index sections, README.md front-page coverage, docs/processors.md vs src/isa/, and docs/tools.md vs
@@ -59,6 +60,7 @@ jobs:
           python3 tools/ci/test-check-placement.py
           python3 tools/ci/test-check-getenv.py
           python3 tools/ci/test-check-pr-contract.py
+          python3 tools/ci/test-check-hostisa-boundary.py
           python3 tools/ci/test-suite-set.py
           python3 tools/ci/test-affected-tests.py
           sh -n tools/dist/dist.sh
@@ -75,6 +77,9 @@ jobs:
 
       - name: Static placement gate (arch-neutral src/core, thin-only host-isel ceilings)
         run: python3 tools/ci/check-placement.py
+
+      - name: Host API boundary check (no duplicate guest commands in src/hostisa)
+        run: python3 tools/ci/check-hostisa-boundary.py
 
       - name: Documentation sync (links, indexes, README, tools, processors)
         run: python3 tools/ci/check-docs.py --docs-only
