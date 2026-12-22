@@ -26,6 +26,7 @@
     ;; a machine's memory map under the accesses (bus.lisp, the ppc-bus switch): the machine defines them again
     #:ppc-bus-read8 #:ppc-bus-read16 #:ppc-bus-read32 #:ppc-bus-read64 #:ppc-bus-write8 #:ppc-bus-write16
     #:ppc-bus-write32 #:ppc-bus-write64 #:ppc-bus-fetch32 #:ppc-bus-read128 #:ppc-bus-write128
+    #:ppc-bus-cas32 #:ppc-bus-cas64
     ;; declarative Cell PPU cost model (cost.lisp)
     #:*ppc-cost* #:cell-ppu #:ppc-insn-class #:ppc-insn-cost #:ppc-insn-cost-units
     #:ppc-working-set-latency-cycles #:ppc-gddr3-transfer-ns #:ppc-work-cost-ns))

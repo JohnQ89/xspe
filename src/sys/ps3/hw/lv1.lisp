@@ -604,6 +604,29 @@
     (isa.ppc::ppc64-tlb-flush (aref *threads* k)))
   nil)
 
+(defun lv1-tlb-flush-pte (old-v)
+  "flush both threads' TLBs after evicting/replacing valid PTE OLD-V; preserve kernel link-ctx when OLD-V
+   does not belong to any kernel-space SLB segment (ESID bit 63 = 1)"
+  (declare (type u64 old-v))
+  (let ((vsid (ash old-v -12)) (kern 0))
+    (declare (type u64 vsid) (type u8 kern))
+    (dotimes (k +threads+)
+      (let* ((c (aref *threads* k))
+             (se (ppu-slb-e c))
+             (sv (ppu-slb-v c)))
+        (dotimes (i 64)
+          (let ((e (aref se i)))
+            (declare (type u64 e))
+            (when (and (= (ldb (byte 1 27) e) 1)
+                       (= (ldb (byte 1 63) e) 1)
+                       (= (ash (aref sv i) -12) vsid))
+              (setq kern 1))))))
+    (if (= kern 1)
+        (lv1-tlb-flush-all)
+        (dotimes (k +threads+)
+          (isa.ppc::ppc64-tlb-flush-user (aref *threads* k)))))
+  nil)
+
 (defun htab-set-sdr1 (on)
   (declare (type u32 on))
   (let ((sdr (if (= on 1) (logior +lv1-htab-pa+ (- *lv1-htab-order* 18)) 0)))
@@ -655,7 +678,7 @@
         (progn
           (phys-write (+ +lv1-htab-pa+ (* idx 16)) 8 use-v)
           (phys-write (+ +lv1-htab-pa+ (* idx 16) 8) 8 hr)
-          (when (/= (logand ev 1) 0) (lv1-tlb-flush-all))
+          (when (/= (logand ev 1) 0) (lv1-tlb-flush-pte ev))
           (setf (aref (ppu-gpr cpu) 4) idx (aref (ppu-gpr cpu) 5) ev (aref (ppu-gpr cpu) 6) er)
           +lv1-success+))))
 
@@ -906,9 +929,11 @@
       ;; 1: lv1_write_htab_entry(vas_id, slot, hpte_v, hpte_r)
       (1
        (if (< a1 (htab-slot-count))
-           (progn (phys-write (+ +lv1-htab-pa+ (* a1 16)) 8 a2)
-                  (phys-write (+ +lv1-htab-pa+ (* a1 16) 8) 8 a3)
-                  (lv1-tlb-flush-all))
+           (let ((old-v (phys-read (+ +lv1-htab-pa+ (* a1 16)) 8)))
+             (declare (type u64 old-v))
+             (phys-write (+ +lv1-htab-pa+ (* a1 16)) 8 a2)
+             (phys-write (+ +lv1-htab-pa+ (* a1 16) 8) 8 a3)
+             (when (/= (logand old-v 1) 0) (lv1-tlb-flush-pte old-v)))
            (setq res +lv1-illegal-param+)))
       ;; 2: lv1_construct_virtual_address_space(htab_order, n_psize, page_sizes) -> vas_id, htab_size
       (2

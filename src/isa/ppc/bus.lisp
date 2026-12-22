@@ -47,3 +47,13 @@
   `(defbus ppc-bus ppu :order (model-value :endian) :addr-width ,(ppu-xlen)
      :sizes ,(if (ppu-model-has :vmx) '(8 16 32 64 128) '(8 16 32 64)) :fetch 32))
 (def-ppc-bus)
+
+;; atomic compare-and-swap through the machine's bus (XSPE_THREADS_HOST / :ppc-cas on :oea64);
+;; defaults to flat guest memory until the machine defines them again (sys/ps3/hw/cpu.lisp)
+(declaim (notinline ppc-bus-cas32 ppc-bus-cas64))
+(defun ppc-bus-cas32 (a old new)
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) old new))
+  (mem-cas 32 (wrap 32 a) old new :big))
+(defun ppc-bus-cas64 (a old new)
+  (declare (type (unsigned-byte 64) a old new))
+  (mem-cas 64 (wrap 32 a) old new :big))

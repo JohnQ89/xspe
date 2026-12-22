@@ -57,6 +57,14 @@
         (ppu-kern-gen cpu) (wrap 64 (+ (ppu-kern-gen cpu) 1)))
   nil)
 
+(defun ppc64-tlb-flush-user (cpu)
+  "flush TLB entries and advance user mmu-gen while preserving kernel kern-gen (user PTE eviction)"
+  (declare (type ppu cpu))
+  (let ((ta (ppu-tlb-ea cpu)))
+    (dotimes (i 256) (setf (aref ta i) 0)))
+  (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
+  nil)
+
 (defun ppc64-tlb-flush-esid (cpu esid)
   "invalidate TLB entries matching 256 MiB segment ESID (bits 63:28)"
   (declare (type ppu cpu) (type (unsigned-byte 64) esid))

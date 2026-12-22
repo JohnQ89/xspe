@@ -27,6 +27,7 @@
 
 (declaim (type (simple-array ppu (2)) *threads*)
          (type (simple-array u8 (2)) *running*) (type u32 *now* *faults* *intrs*))
+(define-tls *now*)
 (defparameter *threads* (make-array 2 :element-type 'ppu :initial-contents (list (make-ppu) (make-ppu))))
 (defparameter *now* 0)                    ; the thread that runs now: the bus translates through its state
 (defparameter *running* (make-array 2 :element-type 'u8 :initial-element 0))
@@ -40,6 +41,7 @@
 ;; Book II 4.2), so a thread that reads it in a loop sees it move within a slice: LV1 4.84 rearms a
 ;; timer from the time base, and with one value for a whole slice its 10 ms sleep never ended
 (declaim (type u64 *slice-i*))
+(define-tls *slice-i*)
 (defparameter *slice-i* 0)                   ; the ticks the running thread has used of its slice
 
 (defun ppu-timebase ()
@@ -157,6 +159,57 @@
     (declare (type u64 pa))
     (if (= pa +ppc64-fault+) 0 (phys-read pa 4))))
 
+;; atomic compare-and-swap through the PPU's translation (for lwarx/stwcx. and ldarx/stdcx. under XSPE_THREADS_HOST)
+(defun ppc-bus-cas32 (a old new)
+  (declare (type u64 a) (type u32 old new))
+  (let ((lim (if (= *lv1-active* 1) (+ +lv1-vram-pa+ +lv1-vram-size+) +xdr-size+)))
+    (declare (type u64 lim))
+    (if (<= (logand a #xFFF) #xFFC)
+        (let ((pa (data-pa a 1)))
+          (declare (type u64 pa))
+          (if (= pa +no-pa+)
+              0
+              (if (and (< pa lim) (<= (+ pa 4) lim))
+                  (progn
+                    (build-case (:interp nil) (t (hw-code-stored pa 4)))
+                    (host-wmem-cas32 pa (bswap 32 old) (bswap 32 new)))
+                  (with-hw-lock-u64
+                    (if (= (wrap 32 (phys-read pa 4)) old)
+                        (progn (phys-write pa 4 new) 1)
+                        0)))))
+        (with-hw-lock-u64
+          (let ((cur (wrap 32 (bus-read-cross a 4))))
+            (declare (type u32 cur))
+            (if (and (= (ppu-exc (aref *threads* *now*)) 0) (= cur old))
+                (progn (bus-write-cross a 4 new)
+                       (if (= (ppu-exc (aref *threads* *now*)) 0) 1 0))
+                0))))))
+
+(defun ppc-bus-cas64 (a old new)
+  (declare (type u64 a old new))
+  (let ((lim (if (= *lv1-active* 1) (+ +lv1-vram-pa+ +lv1-vram-size+) +xdr-size+)))
+    (declare (type u64 lim))
+    (if (<= (logand a #xFFF) #xFF8)
+        (let ((pa (data-pa a 1)))
+          (declare (type u64 pa))
+          (if (= pa +no-pa+)
+              0
+              (if (and (< pa lim) (<= (+ pa 8) lim))
+                  (progn
+                    (build-case (:interp nil) (t (hw-code-stored pa 8)))
+                    (host-wmem-cas64 pa (bswap 64 old) (bswap 64 new)))
+                  (with-hw-lock-u64
+                    (if (= (phys-read pa 8) old)
+                        (progn (phys-write pa 8 new) 1)
+                        0)))))
+        (with-hw-lock-u64
+          (let ((cur (bus-read-cross a 8)))
+            (declare (type u64 cur))
+            (if (and (= (ppu-exc (aref *threads* *now*)) 0) (= cur old))
+                (progn (bus-write-cross a 8 new)
+                       (if (= (ppu-exc (aref *threads* *now*)) 0) 1 0))
+                0))))))
+
 ;; the page table's accesses, at real addresses (src/isa/ppc's hooks)
 (defun ppc64-phys-read64 (pa) (declare (type u64 pa)) (phys-read pa 8))
 (defun ppc64-phys-write64 (pa v) (declare (type u64 pa v)) (phys-write pa 8 v) nil)
@@ -193,15 +246,16 @@
 ;; enable is cleared is suspended
 (defun ppu-ctrl-written (cpu v)
   (declare (type ppu cpu) (type u32 v) (ignore cpu))
-  (setq *ctrl-writes* (+ *ctrl-writes* 1))
-  (when (<= *ctrl-writes* 16)
-    (say 2 "ps3: thread " (udec *now*) " writes CTRL " (hex v 8) " at " (hex *pc-now* 8)))
-  (dotimes (k +threads+)
-    (let ((c (aref *threads* k)) (on (ldb (byte 1 (- 23 k)) v)))
-      (setf (aref (ppu-spr c) 152) v)
-      (if (and (= on 1) (= (aref *running* k) 0))
-          (thread-resume k +resume-ctrl+)
-          (setf (aref *running* k) on))))
+  (with-hw-lock
+    (setq *ctrl-writes* (+ *ctrl-writes* 1))
+    (when (<= *ctrl-writes* 16)
+      (say 2 "ps3: thread " (udec *now*) " writes CTRL " (hex v 8) " at " (hex *pc-now* 8)))
+    (dotimes (k +threads+)
+      (let ((c (aref *threads* k)) (on (ldb (byte 1 (- 23 k)) v)))
+        (setf (aref (ppu-spr c) 152) v)
+        (if (and (= on 1) (= (aref *running* k) 0))
+            (thread-resume k +resume-ctrl+)
+            (setf (aref *running* k) on)))))
   nil)
 
 ;; a suspended thread's wake events (10.8.2.1): an external interrupt exception with TSCR[WEXT] (manual bit 11),
@@ -221,38 +275,41 @@
 ;; offset (TBL, TBU writes) are kept in the ppu struct, so they are copied too
 (defun ppu-shared-spr-written (cpu n v)
   (declare (type ppu cpu) (type (unsigned-byte 10) n) (type u64 v))
-  (dotimes (k +threads+)
-    (let ((c (aref *threads* k)))
-      (unless (eq c cpu)
-        (cond ((= n isa.ppc::+spr-lpcr+)
-               (setf (aref (ppu-spr c) n)
-                     (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))
-                     (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
-                     (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1))))
-              ((= n isa.ppc::+spr-hdec+)
-               (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)
-                     (ppu-hdec-due c) (ppu-hdec-due cpu)))
-              ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
-               (setf (ppu-tbo c) (ppu-tbo cpu)))
-              (t (setf (aref (ppu-spr c) n) v)
-                 (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c))
-                 (when (or (= n isa.ppc::+spr-rmor+) (= n isa.ppc::+spr-hrmor+))
-                   (setf (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
-                         (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1)))))))))
+  (with-hw-lock
+    (dotimes (k +threads+)
+      (let ((c (aref *threads* k)))
+        (unless (eq c cpu)
+          (cond ((= n isa.ppc::+spr-lpcr+)
+                 (setf (aref (ppu-spr c) n)
+                       (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))
+                       (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
+                       (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1))))
+                ((= n isa.ppc::+spr-hdec+)
+                 (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)
+                       (ppu-hdec-due c) (ppu-hdec-due cpu)))
+                ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
+                 (setf (ppu-tbo c) (ppu-tbo cpu)))
+                (t (setf (aref (ppu-spr c) n) v)
+                   (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c))
+                   (when (or (= n isa.ppc::+spr-rmor+) (= n isa.ppc::+spr-hrmor+))
+                     (setf (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
+                           (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1))))))))))
   nil)
 
 ;; the TLB is one for both threads (isa.ppc's ppu-tlb-invalidated)
 (defun ppu-tlb-invalidated (cpu)
   (declare (type ppu cpu) (ignore cpu))
-  (dotimes (k +threads+) (isa.ppc::ppc64-tlb-flush (aref *threads* k)))
+  (with-hw-lock
+    (dotimes (k +threads+) (isa.ppc::ppc64-tlb-flush (aref *threads* k))))
   nil)
 
 ;; TSRR: the other thread's SPR N (isa.ppc's ppu-other-spr)
 (defun ppu-other-spr (cpu n)
   (declare (type ppu cpu) (type (unsigned-byte 10) n))
-  (dotimes (k +threads+ 0)
-    (let ((c (aref *threads* k)))
-      (unless (eq c cpu) (return (aref (ppu-spr c) n))))))
+  (with-hw-lock-u64
+    (dotimes (k +threads+ 0)
+      (let ((c (aref *threads* k)))
+        (unless (eq c cpu) (return (aref (ppu-spr c) n)))))))
 
 ;;; ---- the threads ----------------------------------------------------------------------------------
 
@@ -363,12 +420,87 @@
         pa
         isa.ppc::+ppc64-fault+)))
 
-;; Recompiler hooks (src/rec/ppc.lisp redefines them when XSPE_MACHINE_REC includes ppc)
-(declaim (notinline hw-cpu-block hw-cpu-block-say))
+;; Recompiler and SMP hooks (src/rec/ppc.lisp and main.lisp redefine them)
+(declaim (notinline hw-cpu-block hw-cpu-block-say hw-smp-wanted-p hw-rec-sync-dirty))
 (defun hw-cpu-block (k c left)
   (declare (type u32 k) (type ppu c) (type u64 left) (ignore k c left))
   0)
 (defun hw-cpu-block-say () nil)
+(defun hw-smp-wanted-p () nil)
+(defun hw-rec-sync-dirty () nil)
+
+;;; ---- non-deterministic 2-thread host SMP (when XSPE_THREADS_HOST is on and --deterministic is off) ---
+
+(declaim (type u8 *smp-started* *smp-done* *smp-stop-req*)
+         (type (simple-array u8 (2)) *smp-parked*)
+         (type (simple-array u64 (2)) *smp-insns-t*)
+         (type (simple-array u32 (2)) *smp-faults-t* *smp-intrs-t*)
+         (type u64 *smp-epoch* *smp-slice-n*)
+         (type u32 *smp-rc*))
+(defparameter *smp-started* 0)
+(defparameter *smp-done* 1)
+(defparameter *smp-stop-req* 0)
+(defparameter *smp-parked* (make-array 2 :element-type 'u8 :initial-contents '(0 1)))
+(defparameter *smp-insns-t* (make-array 2 :element-type 'u64 :initial-element 0))
+(defparameter *smp-faults-t* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *smp-intrs-t* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *smp-epoch* 0)
+(defparameter *smp-slice-n* 0)
+(defparameter *smp-rc* +cpu-go+)
+
+(defun hw-smp-check-stop (k)
+  "if the other host thread requested stop-the-world (rec-reset / dirty unlink), park thread K until resumed"
+  (declare (type u32 k))
+  (when (and (/= *smp-on* 0) (/= *smp-stop-req* 0))
+    (let ((me-who (if (= k 0) 256 1))
+          (other-who (if (= k 0) 1 256)))
+      (declare (type u32 me-who other-who))
+      (host-sched-lock)
+      (setf (aref *smp-parked* k) 1)
+      (host-sched-signal other-who)
+      (loop
+        (when (= *smp-stop-req* 0) (return))
+        (host-sched-wait me-who 0))
+      (setf (aref *smp-parked* k) 0)
+      (host-sched-unlock)))
+  nil)
+
+(defun hw-smp-stop-world ()
+  "park the other host thread out of JIT code before a code-cache reset or dirty-page unlink"
+  (when (/= *smp-on* 0)
+    (let* ((me (if (= (host-sched-self) 1) 1 0))
+           (other (- 1 me))
+           (me-who (if (= me 0) 256 1))
+           (other-who (if (= other 0) 256 1)))
+      (declare (type u32 me other me-who other-who))
+      (host-sched-lock)
+      ;; if the other thread already requested stop-the-world, yield to it first so neither deadlocks
+      (loop
+        (when (= *smp-stop-req* 0) (return))
+        (setf (aref *smp-parked* me) 1)
+        (host-sched-signal other-who)
+        (host-sched-wait me-who 0)
+        (setf (aref *smp-parked* me) 0))
+      (setq *smp-stop-req* 1)
+      (setf (aref *smp-parked* me) 1)
+      (host-sched-signal other-who)
+      (loop
+        (when (= (aref *smp-parked* other) 1) (return))
+        (host-sched-wait me-who 0))
+      (host-sched-unlock)))
+  nil)
+
+(defun hw-smp-resume-world ()
+  "release the other host thread after stop-the-world work finishes"
+  (when (/= *smp-on* 0)
+    (let ((me (if (= (host-sched-self) 1) 1 0)))
+      (declare (type u32 me))
+      (host-sched-lock)
+      (setq *smp-stop-req* 0)
+      (setf (aref *smp-parked* me) 0)
+      (host-sched-broadcast)
+      (host-sched-unlock)))
+  nil)
 
 (defun tb-to-tick (due)
   "smallest PPU tick T such that (ppu-timebase T) >= DUE (exact inverse of floor(T * 798 / 32000))"
@@ -378,93 +510,187 @@
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u32 k) (type u64 n))
-  (let* ((c (aref *threads* k)) (i 0)
+  (let* ((c (aref *threads* k)) (i 0) (t-intrs 0) (t-faults 0)
          (dec-due-tb (ppu-dec-due c)) (dec-tick (tb-to-tick dec-due-tb))
          (hdec-due-tb (ppu-hdec-due c)) (hdec-tick (tb-to-tick hdec-due-tb)))
-    (declare (type u64 i dec-due-tb dec-tick hdec-due-tb hdec-tick))
+    (declare (type u64 i dec-due-tb dec-tick hdec-due-tb hdec-tick) (type u32 t-intrs t-faults))
     (setq *now* k)
-    (loop
-      (when (>= i n) (return +cpu-go+))
-      (setq *slice-i* i)
-      ;; refresh precomputed PPU-tick deadlines only when mtspr DEC/HDEC changed the timebase deadline
-      (unless (= (ppu-dec-due c) dec-due-tb)
-        (setq dec-due-tb (ppu-dec-due c) dec-tick (tb-to-tick dec-due-tb)))
-      (unless (= (ppu-hdec-due c) hdec-due-tb)
-        (setq hdec-due-tb (ppu-hdec-due c) hdec-tick (tb-to-tick hdec-due-tb)))
-      ;; the decrementers' interrupts before the instruction, checked via precomputed tick deadlines
-      ;; (hypervisor decrementer first: [PPCISA] Book III 5.8)
-      (let* ((now (+ *ticks* i))
-             (left (- n i))
-             (lim1 (if (< now hdec-tick) (min left (- hdec-tick now)) left))
-             (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1)))
-        (declare (type u64 now left lim1 budget))
-        (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq *intrs* (+ *intrs* 1)))
-        (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq *intrs* (+ *intrs* 1)))
-        ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
-        (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
-          (setq *intrs* (+ *intrs* 1)))
-        (setq *pc-now* (ppu-pc c))
-        (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
-               (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
-                                (t (let ((r (hw-cpu-block k c budget)))
-                                     (declare (type u32 r))
-                                     (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
-          (declare (type u32 ran))
-          ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
-          (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
-            (setq *hv-exits* (+ *hv-exits* 1))
-            (when (<= *hv-exits* 8)
-              (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
-                   (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16))))
-          (setq i (+ i ran) *slice-i* i *insns* (+ *insns* ran))
-          ;; a sample every 2^24 instructions (a run may pass the multiple) at --log 3: where the threads run when
-          ;; nothing else is said
-          (when (/= (ash *insns* -24) (ash (- *insns* ran) -24))
-            (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
-                 (hex (ppu-msr c) 16)))))
-      ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
-      ;; instruction after its mtctrl
-      (when (= (aref *running* k) 0) (return +cpu-go+))
-      (unless (= (ppu-exc c) 0)
-        (if (and (= *lv1-active* 1) (= (ppu-exc c) isa.ppc::+exc-hcall+))
-            (progn
-              (lv1-hcall k c)
-              (when (= *lv1-halted* 1) (return +cpu-stop+))
-              (when (= (aref *lv1-paused* k) 1) (return +cpu-go+)))
-            (progn
-              (setq *faults* (+ *faults* 1))
-              (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
-                (say-ux-call k c))
-              (when (<= *faults* 32)
-                ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
-                (if (logbitp 5 (ppu-msr c))
-                    (progn
-                      (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                           (hex (ppu-msr c) 16) " (translated) insn " (hex (translated-insn c) 8) " dar "
-                           (hex (aref (ppu-spr c) isa.ppc::+spr-dar+) 16) " dsisr " (hex (aref (ppu-spr c) isa.ppc::+spr-dsisr+) 8)
-                           " lr " (hex (ppu-lr c) 16))
-                      (when (<= *faults* 8) (say-gprs c 2)))
-                    (progn
-                      (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                           (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))
-                      ;; the callers: the 64-bit ELF ABI's back chain (the word at the stack pointer) and each frame's
-                      ;; saved LR at +16, in real mode only
-                      (let ((sp (aref (ppu-gpr c) 1)))
-                        (declare (type u64 sp))
-                        (dotimes (f 4)
-                          (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
-                            (setq sp (phys-read sp 8))
-                            (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
-                              (say 2 "ps3:   called from " (hex (phys-read (+ sp 16) 8) 8)))))))))
-              (ppc-take-exception c)
-              (unless (= (ppu-exc c) 0)
-                (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
-                     ": an exception the description cannot take (code " (udec (ppu-exc c)) ")")
-                (return +cpu-stop+))))))))
+    (let ((rc (loop
+                (when (>= i n) (return +cpu-go+))
+                (setq *slice-i* i)
+                ;; refresh precomputed PPU-tick deadlines only when mtspr DEC/HDEC changed the timebase deadline
+                (unless (= (ppu-dec-due c) dec-due-tb)
+                  (setq dec-due-tb (ppu-dec-due c) dec-tick (tb-to-tick dec-due-tb)))
+                (unless (= (ppu-hdec-due c) hdec-due-tb)
+                  (setq hdec-due-tb (ppu-hdec-due c) hdec-tick (tb-to-tick hdec-due-tb)))
+                ;; the decrementers' interrupts before the instruction, checked via precomputed tick deadlines
+                ;; (hypervisor decrementer first: [PPCISA] Book III 5.8)
+                (let* ((now (+ *ticks* i))
+                       (left (- n i))
+                       (lim1 (if (< now hdec-tick) (min left (- hdec-tick now)) left))
+                       (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1)))
+                  (declare (type u64 now left lim1 budget))
+                  (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq t-intrs (+ t-intrs 1)))
+                  (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq t-intrs (+ t-intrs 1)))
+                  ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
+                  (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
+                    (setq t-intrs (+ t-intrs 1)))
+                  (setq *pc-now* (ppu-pc c))
+                  (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
+                         (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
+                                          (t (let ((r (hw-cpu-block k c budget)))
+                                               (declare (type u32 r))
+                                               (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
+                    (declare (type u32 ran))
+                    ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
+                    (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
+                      (with-hw-lock
+                        (setq *hv-exits* (+ *hv-exits* 1))
+                        (when (<= *hv-exits* 8)
+                          (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
+                               (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16)))))
+                    (setq i (+ i ran) *slice-i* i)
+                    ;; a sample every 2^24 instructions (a run may pass the multiple; *INSNS* moves after the slice) at
+                    ;; --log 3: where the threads run when nothing else is said
+                    (let ((at (+ *insns* i)))
+                      (declare (type u64 at))
+                      (when (/= (ash at -24) (ash (- at ran) -24))
+                        (with-hw-lock
+                          (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16)
+                               " msr " (hex (ppu-msr c) 16)))))))
+                ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
+                ;; instruction after its mtctrl
+                (when (= (aref *running* k) 0) (return +cpu-go+))
+                (unless (= (ppu-exc c) 0)
+                  (if (and (= *lv1-active* 1) (= (ppu-exc c) isa.ppc::+exc-hcall+))
+                      (let ((stop 0) (paused 0))
+                        (declare (type u8 stop paused))
+                        (with-hw-lock
+                          (lv1-hcall k c)
+                          (setq stop *lv1-halted* paused (aref *lv1-paused* k)))
+                        (when (= stop 1) (return +cpu-stop+))
+                        (when (= paused 1) (return +cpu-go+)))
+                      (progn
+                        (setq t-faults (+ t-faults 1))
+                        (with-hw-lock
+                          (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
+                            (say-ux-call k c))
+                          (when (<= (+ *faults* t-faults) 32)
+                            ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
+                            (if (logbitp 5 (ppu-msr c))
+                                (progn
+                                  (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                                       (hex (ppu-msr c) 16) " (translated) insn " (hex (translated-insn c) 8) " dar "
+                                       (hex (aref (ppu-spr c) isa.ppc::+spr-dar+) 16) " dsisr " (hex (aref (ppu-spr c) isa.ppc::+spr-dsisr+) 8)
+                                       " lr " (hex (ppu-lr c) 16))
+                                  (when (<= (+ *faults* t-faults) 8) (say-gprs c 2)))
+                                (progn
+                                  (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                                       (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))
+                                  ;; the callers: the 64-bit ELF ABI's back chain (the word at the stack pointer) and each frame's
+                                  ;; saved LR at +16, in real mode only
+                                  (let ((sp (aref (ppu-gpr c) 1)))
+                                    (declare (type u64 sp))
+                                    (dotimes (f 4)
+                                      (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                                        (setq sp (phys-read sp 8))
+                                        (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                                          (say 2 "ps3:   called from " (hex (phys-read (+ sp 16) 8) 8))))))))))
+                        (ppc-take-exception c)
+                        (unless (= (ppu-exc c) 0)
+                          (with-hw-lock
+                            (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
+                                 ": an exception the description cannot take (code " (udec (ppu-exc c)) ")"))
+                          (return +cpu-stop+))))))))
+      (declare (type u32 rc))
+      (setf (aref *smp-insns-t* k) (+ (aref *smp-insns-t* k) i)
+            (aref *smp-faults-t* k) (+ (aref *smp-faults-t* k) t-faults)
+            (aref *smp-intrs-t* k) (+ (aref *smp-intrs-t* k) t-intrs))
+      rc)))
 
-(defun cpu-run (until)
-  "the threads to *TICKS* UNTIL, a slice each in turn (the ticks move by a slice after both) -> +CPU-GO+ or
-   +CPU-STOP+"
+(defun hw-flush-counts ()
+  (dotimes (k +threads+)
+    (setq *insns* (+ *insns* (aref *smp-insns-t* k))
+          *faults* (+ *faults* (aref *smp-faults-t* k))
+          *intrs* (+ *intrs* (aref *smp-intrs-t* k)))
+    (setf (aref *smp-insns-t* k) 0
+          (aref *smp-faults-t* k) 0
+          (aref *smp-intrs-t* k) 0))
+  nil)
+
+(define-entry hw-sched-thread "sched_thread" (slot)
+  "host worker thread for PPU thread 1 in non-deterministic SMP mode"
+  (declare (type u32 slot) (ignore slot))
+  (let ((seen 0))
+    (declare (type u64 seen))
+    (loop
+      (let ((n 0))
+        (declare (type u64 n))
+        (host-sched-lock)
+        (setf (aref *smp-parked* 1) 1)
+        (loop
+          (when (and (/= *smp-epoch* seen) (= *smp-stop-req* 0)) (return))
+          (host-sched-wait 1 0))
+        (setq seen *smp-epoch* n *smp-slice-n*)
+        (setf (aref *smp-parked* 1) 0)
+        (host-sched-unlock)
+        (let ((rc (thread-run 1 n)))
+          (declare (type u32 rc))
+          (host-sched-lock)
+          (setq *smp-rc* rc *smp-done* 1)
+          (setf (aref *smp-parked* 1) 1)
+          (host-sched-signal 256)
+          (host-sched-unlock))))))
+
+(defun cpu-run-smp (until)
+  "non-deterministic 2-thread host SMP run loop: runs PPU threads 0 and 1 in parallel on 2 host threads
+   whenever both are runnable; falls back to single-threaded execution with zero barrier cost when one pauses"
+  (declare (type u64 until))
+  (when (= *smp-started* 0)
+    (if (= (host-sched-start 1) 0)
+        (setq *smp-started* 1 *smp-on* 1)
+        (return-from cpu-run-smp (cpu-run-det until))))
+  (loop
+    (when (>= *ticks* until) (return +cpu-go+))
+    (let ((n (min +smp-slice+ (- until *ticks*))))
+      (declare (type u64 n))
+      (dotimes (k +threads+)
+        (setq *slice-i* 0)
+        (when (= *lv1-active* 1) (lv1-check-wake k (aref *threads* k)))
+        (when (and (= *lv1-active* 0) (= (aref *running* k) 0)) (thread-wake k)))
+      (let ((r0 (if (and (= (aref *running* 0) 1) (or (= *lv1-active* 0) (= (aref *lv1-paused* 0) 0))) 1 0))
+            (r1 (if (and (= (aref *running* 1) 1) (or (= *lv1-active* 0) (= (aref *lv1-paused* 1) 0))) 1 0))
+            (rc0 +cpu-go+) (rc1 +cpu-go+))
+        (declare (type u8 r0 r1) (type u32 rc0 rc1))
+        ;; Worker 1 is parked at the slice barrier here: drop/unlink any dirty code pages safely without stop-world
+        (hw-rec-sync-dirty)
+        (cond
+          ((and (= r0 1) (= r1 1))
+           (host-sched-lock)
+           (setq *smp-slice-n* n *smp-done* 0 *smp-rc* +cpu-go+ *smp-epoch* (+ *smp-epoch* 1))
+           (host-sched-signal 1)
+           (host-sched-unlock)
+           (setq rc0 (thread-run 0 n))
+           (host-sched-lock)
+           (setf (aref *smp-parked* 0) 1)
+           (when (/= *smp-stop-req* 0) (host-sched-signal 1))
+           (loop
+             (when (and (= *smp-done* 1) (= *smp-stop-req* 0)) (return))
+             (host-sched-wait 256 0))
+           (setf (aref *smp-parked* 0) 0)
+           (setq rc1 *smp-rc*)
+           (host-sched-unlock))
+          ((= r0 1) (setq rc0 (thread-run 0 n)))
+          ((= r1 1) (setq rc1 (thread-run 1 n))))
+        (hw-flush-counts)
+        (when (or (= rc0 +cpu-stop+) (= rc1 +cpu-stop+))
+          (say-cpu)
+          (return-from cpu-run-smp +cpu-stop+)))
+      (setq *ticks* (+ *ticks* n) *slice-i* 0)
+      (if (= *lv1-active* 1) (lv1-tick) (isolate-tick)))))
+
+(defun cpu-run-det (until)
+  "deterministic round-robin loop: each thread runs +SLICE+ ticks in turn -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u64 until))
   (loop
     (when (>= *ticks* until) (return +cpu-go+))
@@ -475,8 +701,18 @@
         (when (= *lv1-active* 1) (lv1-check-wake k (aref *threads* k)))
         (when (and (= *lv1-active* 0) (= (aref *running* k) 0)) (thread-wake k))
         (when (and (= (aref *running* k) 1) (or (= *lv1-active* 0) (= (aref *lv1-paused* k) 0)))
-          (when (= (thread-run k n) +cpu-stop+)
-            (say-cpu)
-            (return-from cpu-run +cpu-stop+))))
+          (let ((rc (thread-run k n)))
+            (declare (type u32 rc))
+            (hw-flush-counts)
+            (when (= rc +cpu-stop+)
+              (say-cpu)
+              (return-from cpu-run-det +cpu-stop+)))))
       (setq *ticks* (+ *ticks* n) *slice-i* 0)
       (if (= *lv1-active* 1) (lv1-tick) (isolate-tick)))))
+
+(defun cpu-run (until)
+  "the threads to *TICKS* UNTIL -> +CPU-GO+ or +CPU-STOP+"
+  (declare (type u64 until))
+  (if (hw-smp-wanted-p)
+      (cpu-run-smp until)
+      (cpu-run-det until)))

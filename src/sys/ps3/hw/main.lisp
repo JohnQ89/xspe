@@ -37,7 +37,11 @@
 (defun machine-image-optional-p () t)
 (defun machine-options-check () 0)
 
-(define-state :packages (:sys.ps3.hw) :variables (*frames* *next-frame*))
+(define-state :packages (:sys.ps3.hw) :variables (*frames* *next-frame*)
+  :except (sys.ps3.hw::*pc-now* sys.ps3.hw::*hw-lock-held* sys.ps3.hw::*now* sys.ps3.hw::*slice-i*
+           sys.ps3.hw::*hw-mmio-written* sys.ps3.hw::*hw-rec-page-pa*
+           sys.ps3.hw::*smp-on* sys.ps3.hw::*smp-started* sys.ps3.hw::*smp-done* sys.ps3.hw::*smp-stop-req*
+           sys.ps3.hw::*smp-parked* sys.ps3.hw::*smp-epoch* sys.ps3.hw::*smp-slice-n* sys.ps3.hw::*smp-rc*))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
@@ -92,6 +96,12 @@
       (say 1 "ps3: lle, OtherOS placed; both PPU threads at 0x100 on LV1")
       (say 1 "ps3: lle, LV0 placed; thread 0 at the system reset vector"))
   0)
+
+(defun machine-deterministic-p ()
+  (or (not (build-has :threads-host)) (= *opt-deterministic* 1)))
+
+(defun hw-smp-wanted-p ()
+  (and (build-has :threads-host) (not (machine-deterministic-p))))
 
 (defun machine-run (until)
   "the machine to the next frame (1/60 s of its time)"

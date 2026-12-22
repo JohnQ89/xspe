@@ -14,7 +14,7 @@
   (:use :cl :core :lib :isa.ppc)
   (:export
     ;; params.lisp
-    #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns*
+    #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns* #:*smp-on*
     ;; mem.lisp
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:say-gelic #:say-sbpic #:*unassigned*
     #:hw-code-read #:hw-code-block-p #:hw-code-clear-lines
@@ -29,6 +29,7 @@
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     #:hw-cpu-block #:hw-cpu-block-say #:*slice-i* #:*now*
+    #:hw-smp-wanted-p #:hw-smp-stop-world #:hw-smp-resume-world #:hw-smp-check-stop #:hw-rec-sync-dirty
     ;; boot.lisp
     #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash #:load-otheros
     ;; spp.lisp
