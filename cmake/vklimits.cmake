@@ -5,7 +5,8 @@
 #
 #   XSPE_VK_LIMITS  auto (the default): try device via `vulkaninfo --json` for GPU
 #                   XSPE_VK_GPU; if vulkaninfo is absent or fails to query a conforming
-#                   device, fall back cleanly to spec without ending the build
+#                   device, fall back cleanly to spec without ending the build; but a
+#                   build with a driver (XSPE_VK_ICD) that gives no device now is an error
 #                   device: the values of `vulkaninfo --json` for GPU XSPE_VK_GPU,
 #                   checked against the spec (strict: fails if vulkaninfo is absent)
 #                   spec: the spec's requirements at XSPE_VK_API (any conforming GPU)
@@ -136,6 +137,17 @@ if(XSPE_VK_LIMITS STREQUAL "auto")
         endif()
     endif()
     if(NOT XSPE_VK_LIMITS_IS STREQUAL "device")
+        if(XSPE_VK_ICD)
+            # the tree is one GPU's: the spec's limits, no bans and a generic cost model in the place of that GPU's would
+            # be another kit under the same name. Without vulkaninfo nobody can tell, so that is said and no more
+            set(xspe_vk_gone FATAL_ERROR)
+            if(NOT XSPE_VULKANINFO)
+                set(xspe_vk_gone WARNING)
+            endif()
+            message(${xspe_vk_gone} "XSPE_VK_LIMITS=auto: this build's GPU is GPU ${XSPE_VK_GPU} of XSPE_VK_ICD=${XSPE_VK_ICD}, and "
+                "there is none now (${xspe_vk_auto_why}). Is its device hidden (/dev/dri), or its driver gone? For another "
+                "GPU: -UXSPE_VK_ICD -UXSPE_VK_GPU; for the spec's limits: -DXSPE_VK_LIMITS=spec")
+        endif()
         set(XSPE_VK_LIMITS_IS spec)
         message(STATUS "Vulkan limits: XSPE_VK_LIMITS=auto falls back to spec (${xspe_vk_auto_why})")
     endif()

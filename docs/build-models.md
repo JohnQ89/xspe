@@ -134,7 +134,7 @@ per level where the call outs differ (`tests/golden/isel_grvx64.<level>.out`).
 
 | Value | Family value | Lisp (the plans) | `vklimits.h` |
 |---|---|---|---|
-| `auto` (default) | native | tries `device` via `vulkaninfo`; falls back cleanly to `spec` if absent or failing | the device's constants, else the spec's |
+| `auto` (default) | native | tries `device` via `vulkaninfo`; falls back cleanly to `spec` if absent or failing, but stops when the build has a driver (`XSPE_VK_ICD`) and that gives no device | the device's constants, else the spec's |
 | `device` | explicit | the device's values (strict: fails without `vulkaninfo`) | the device's constants |
 | `spec` | `apple-m1` (or explicit) | the spec's requirement at `XSPE_VK_API` | the same constants |
 | `profile` | `vk-1.3-desktop`, `vk-1.3-mobile` | the profile's requirement, or the spec's where it names none or is weaker | the same constants |

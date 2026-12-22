@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# XSPE_VK_LIMITS=auto falls back cleanly to spec when vulkaninfo is missing or fails; explicit device stays strict.
+# XSPE_VK_LIMITS=auto falls back cleanly to spec when vulkaninfo is missing or fails; explicit device stays strict, and
+# so does auto with a driver of the build's (XSPE_VK_ICD) that gives no device.
 # cmake -DSRC=<source tree> -DOUT=<scratch dir> -P vklimits_auto.cmake
 cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
@@ -27,6 +28,15 @@ file(WRITE ${bad_vi} "#!/bin/sh\necho 'ERROR: Cannot create Vulkan instance' >&2
 if(UNIX)
     file(CHMOD ${bad_vi} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 endif()
+
+# one that runs and finds no GPU (the driver's device is hidden), and a manifest for it to be asked with
+set(no_vi ${OUT}/no-gpu-vulkaninfo.sh)
+file(WRITE ${no_vi} "#!/bin/sh\necho 'Devices:'\n")
+if(UNIX)
+    file(CHMOD ${no_vi} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+endif()
+set(icd ${OUT}/some_icd.json)
+file(WRITE ${icd} "{}")
 
 set(failed "")
 macro(check_vk name args ok want)
@@ -58,6 +68,13 @@ if(UNIX)
         "XSPE_VK_LIMITS=auto falls back to spec.*RESOLVED=spec CACHE=auto")
     check_vk(device-failing-vi "-DXSPE_VK_LIMITS=device;-DXSPE_VULKANINFO=${bad_vi}" 0
         "vulkaninfo")
+    check_vk(auto-no-gpu "-DXSPE_VULKANINFO=${no_vi}" 1
+        "falls back to spec .vulkaninfo found 0 GPU.*RESOLVED=spec CACHE=auto")
+    set(gone "GPU 0 of XSPE_VK_ICD=${icd}, and there is none now")
+    check_vk(auto-icd-no-gpu "-DXSPE_VK_ICD=${icd};-DXSPE_VULKANINFO=${no_vi}" 0 "Error.*${gone} .vulkaninfo found 0 GPU")
+    check_vk(auto-icd-failing-vi "-DXSPE_VK_ICD=${icd};-DXSPE_VULKANINFO=${bad_vi}" 0 "Error.*${gone} .vulkaninfo --summary failed")
+    check_vk(auto-icd-missing-vi "-DXSPE_VK_ICD=${icd};-DTEST_HIDE_VI=ON" 1 "RESOLVED=spec.*Warning.*${gone} .vulkaninfo not found")
+    check_vk(spec-icd-no-gpu "-DXSPE_VK_LIMITS=spec;-DXSPE_VK_ICD=${icd};-DXSPE_VULKANINFO=${no_vi}" 1 "RESOLVED=spec CACHE=spec")
 endif()
 
 if(failed)
