@@ -131,7 +131,7 @@
     (:vround roundps roundpd roundss roundsd)
     (:vfminmax minps maxps minpd maxpd minss maxss minsd maxsd)
     (:vfcmp cmpps cmppd cmpss cmpsd)
-    (:vcvt cvtdq2ps cvtps2dq cvttps2dq)
+    (:vcvt cvtdq2ps cvtps2dq cvttps2dq vcvtudq2ps vcvtps2udq vcvttps2udq)
     (:vcvtw cvtps2pd cvtpd2ps cvtdq2pd cvttpd2dq cvtss2sd cvtsd2ss vcvtph2ps vcvtps2ph)
     ;; special units, memory
     (:pclmul pclmulqdq vpclmulqdq)
