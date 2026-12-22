@@ -1,0 +1,7 @@
+one stored block: 100 bytes, ok
+two tiles of stored blocks: 66536 bytes, ok
+a fixed block with a deferred match: 6 bytes, ok
+a bad magic: refused, ok
+a truncated header: refused, ok
+a room of 99 for 100 bytes: refused, ok
+all ok

@@ -1,0 +1,8 @@
+upscale 1x1 to 1x1, no jitter: the pixel ok
+upscale flat 2x2 to 4x4 with a jitter: flat ok
+RCAS with sharpness 0: unchanged ok
+RCAS of a flat 3x3 image, sharpness 0.5: flat ok
+FNV-1a of no bytes: the offset basis ok
+FNV-1a of a: af63dc4c8601ec8c ok
+all ok
+[exit 0]
