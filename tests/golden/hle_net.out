@@ -21,6 +21,7 @@ ok network start dialog, no parameters
 ok network start dialog, no such type
 ok network start dialog, a wrong size
 ok no event for a refused one
+ok unload with none loaded: not connected
 ps3: the network start dialog ends at once: no network to connect
 ok network start dialog
 ok it loads and ends

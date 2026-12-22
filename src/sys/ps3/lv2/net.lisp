@@ -657,10 +657,11 @@
 
 (declaim (type (unsigned-byte 32) *netctl-dialog* *netctl-dialog-result*))
 (defparameter *netctl-dialog* 0)               ; 1 while a network start dialog is loaded
-(defparameter *netctl-dialog-result* 0)        ; what the last one ended with
+;; what the last one ended with; before any, that there is no connection: 0 would say there is one
+(defparameter *netctl-dialog-result* cell_net_ctl_error_net_disabled)
 
 (defun netctl-reset ()
-  (setq *netctl-init* 0 *netctl-dialog* 0 *netctl-dialog-result* 0)
+  (setq *netctl-init* 0 *netctl-dialog* 0 *netctl-dialog-result* cell_net_ctl_error_net_disabled)
   (dotimes (i net-ctl-handler-max) (setf (aref *netctl-handler* i) 0)))
 
 (defun net-reset ()
