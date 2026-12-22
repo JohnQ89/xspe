@@ -121,6 +121,10 @@
       ("DRM_IOCTL_SYNCOBJ_CREATE" :rw #x64 #xBF "drm_syncobj_create")
       ("DRM_IOCTL_SYNCOBJ_DESTROY" :rw #x64 #xC0 "drm_syncobj_destroy")
       ("DRM_IOCTL_SYNCOBJ_WAIT" :rw #x64 #xC3 "drm_syncobj_wait")
+      ("DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD" :rw #x64 #xC1 "drm_syncobj_handle")
+      ("DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE" :rw #x64 #xC2 "drm_syncobj_handle")
+      ("DRM_IOCTL_PRIME_HANDLE_TO_FD" :rw #x64 #x2D "drm_prime_handle")
+      ("DRM_IOCTL_PRIME_FD_TO_HANDLE" :rw #x64 #x2E "drm_prime_handle")
       ;; xe_drm.h's DRM_XE_* numbers above DRM_COMMAND_BASE
       ("DRM_IOCTL_XE_DEVICE_QUERY" :rw #x64 #x40 "drm_xe_device_query")
       ("DRM_IOCTL_XE_GEM_CREATE" :rw #x64 #x41 "drm_xe_gem_create")
@@ -141,13 +145,17 @@
     '(;; GETPARAM's params
       ("I915_PARAM_HAS_BSD" 10) ("I915_PARAM_CHIPSET_ID" 4) ("I915_PARAM_HAS_EXEC_NO_RELOC" 25) ("I915_PARAM_HAS_EXEC_HANDLE_LUT" 26)
       ("I915_PARAM_REVISION" 32) ("I915_PARAM_HAS_LLC" 17) ("I915_PARAM_SUBSLICE_TOTAL" 33) ("I915_PARAM_EU_TOTAL" 34)
-      ("I915_PARAM_CS_TIMESTAMP_FREQUENCY" 51)
+      ("I915_PARAM_CS_TIMESTAMP_FREQUENCY" 51) ("I915_PARAM_HAS_EXEC_FENCE" 44) ("I915_PARAM_HAS_USERPTR_PROBE" 56)
       ;; execbuffer2's flags: the engine, then the ways of naming buffers
       ("I915_EXEC_RING_MASK" #x3F) ("I915_EXEC_DEFAULT" 0) ("I915_EXEC_RENDER" 1) ("I915_EXEC_BSD" 2)
       ("I915_EXEC_BLT" 3) ("I915_EXEC_VEBOX" 4) ("I915_EXEC_NO_RELOC" #x800) ("I915_EXEC_HANDLE_LUT" #x1000)
-      ("I915_EXEC_FENCE_OUT" #x20000) ("I915_EXEC_BATCH_FIRST" #x40000)
+      ("I915_EXEC_FENCE_IN" #x10000) ("I915_EXEC_FENCE_OUT" #x20000) ("I915_EXEC_BATCH_FIRST" #x40000)
+      ("I915_EXEC_FENCE_ARRAY" #x80000)
+      ;; GEM_USERPTR's flags, PRIME's (O_CLOEXEC, O_RDWR as Linux numbers them)
+      ("I915_USERPTR_READ_ONLY" 1) ("I915_USERPTR_PROBE" 2) ("DRM_CLOEXEC" #x80000) ("DRM_RDWR" 2)
       ;; exec_object2's flags
       ("EXEC_OBJECT_WRITE" #x4) ("EXEC_OBJECT_SUPPORTS_48B_ADDRESS" #x8) ("EXEC_OBJECT_PINNED" #x10)
+      ("EXEC_OBJECT_ASYNC" #x40)
       ;; mmap_offset's caching
       ("I915_MMAP_OFFSET_GTT" 0) ("I915_MMAP_OFFSET_WC" 1) ("I915_MMAP_OFFSET_WB" 2) ("I915_MMAP_OFFSET_UC" 3)
       ("I915_MMAP_OFFSET_FIXED" 4)

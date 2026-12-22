@@ -79,6 +79,8 @@ xspe_eval_test(i915_euexec ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euenc.lisp 
 xspe_eval_test(i915_bcheck ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bcheck.lisp)
 # the buffers a batch is given and which it writes, an address in another refused, their number and size
 xspe_eval_test(i915_bufs ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bufs.lisp)
+# memory and fences shared: the CPU's pages, a buffer of another context, a batch after another's sync file; refusals
+xspe_eval_test(i915_share ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/share.lisp ${i915_t}/sharee.lisp)
 # the presenter's fill (src/present/i9frame.lisp) against the reference kernel: its batches checked and run
 xspe_eval_test(i915_fill ${XSPE_CORE} ${XSPE_I915_CFL} ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${i915_t}/fill.lisp)
@@ -113,6 +115,18 @@ target_include_directories(i915_filldev PRIVATE ${i915_rt}/common ${i915_rt}/uni
 target_compile_definitions(i915_filldev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN)
 target_compile_options(i915_filldev PRIVATE -w)
 target_link_libraries(i915_filldev PRIVATE m pthread)
+# the share program on the device (not a ctest): build the target i915_sharedev, run build/tests/i915_sharedev
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i915_sharedev.c
+    COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/i915_sharedev.c --prefix ${XSPE_PREFIX} -R unix ${XSPE_CORE}
+        ${i915_dev} ${i915_t}/share.lisp
+    DEPENDS ctil ${XSPE_CORE} ${i915_dev} ${i915_t}/share.lisp
+    COMMENT "the i915 share run's C")
+add_executable(i915_sharedev EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/i915_sharedev.c ${i915_rt}/unix/unix.c
+    ${i915_rt}/unix/media.c ${i915_rt}/unix/oss.c)
+target_include_directories(i915_sharedev PRIVATE ${i915_rt}/common ${i915_rt}/unix)
+target_compile_definitions(i915_sharedev PRIVATE CTIL_PREFIX=${XSPE_PREFIX})
+target_compile_options(i915_sharedev PRIVATE -w)
+target_link_libraries(i915_sharedev PRIVATE m pthread)
 # what the lookups refuse, each with the value given and what the generation has (cfl)
 foreach(r cmd field fit enum op)
     xspe_eval_test(i915_refuse_${r} ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/refuse-${r}.lisp)

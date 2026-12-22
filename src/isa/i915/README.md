@@ -162,6 +162,8 @@ Regenerate: `cmake -S . -B build -DXSPE_REGEN=ON && cmake --build build --target
 | `i915_grvdetdev` (target, not a ctest) | the same on the device |
 | `isel_grvi915` | the i915 plans grv's kinds and fusions take, proved by SAT at build time (`src/isel/grvrules.lisp`) |
 | `i915_bufs` | the buffers a batch is given and which of them it writes, as the kernel gets them; an address in another buffer refused; a buffer over 16 MiB, one past the addresses, the 33rd; the kernel's answer on the shared cache |
+| `i915_share` | what units share with no copy: the CPU's own pages, a buffer of another context by its dma-buf, a batch after another's sync file, the CPU's wait; what is refused (a buffer not made to be shared, half a page, a descriptor or fence of nothing, the sync file of a batch that leaves its writes in the data cache, a batch in a buffer with no map) |
+| `i915_sharedev` (target, not a ctest) | the same program on the device: a long batch on the render engine, then the blitter's, with and without the first's sync file |
 | `i915_bcheck` | the batch check: good batches pass, one bad batch for each rule is refused, and I915-DRM-EXEC does not submit it |
 | `i915_refuse_cmd`, `_field`, `_fit`, `_enum`, `_op` | the refusals: a command not on the generation, an unknown field, a value too wide, an unknown enum value, an opcode not in the encoding |
 | `i915_regen` (REGEN) | `gen/` regenerated is identical |

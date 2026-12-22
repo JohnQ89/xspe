@@ -1,0 +1,35 @@
+open /dev/dri/renderD128: fd 3
+open /dev/dri/renderD128: fd 4
+share: the CPU's page after the GPU's store: 22222222 right
+share: the buffer imported again has the number it had, plus: 00000000 right
+share: imported by the context that made it, its number: 00000001 right
+i915: a dma-buf refused: it has 4096 bytes, not the 8192 given
+share: taken for a page larger, refused: FFFFFFFF right
+share: the first context's buffer after the second's store: 33333333 right
+share: with no fence, stores of the long batch done by then: 100 of 100
+share: the mark once the batch that waits for it is over: C0FFEE01 right
+share: the long batch's word after the merged sync file: C0FFEE02 right
+share: the short one's: C0FFEE03 right
+i915: share PASS
+open /dev/dri/renderD128: fd 3
+i915: a dma-buf refused: buffer 1 was not made to be shared
+a buffer not made to be shared: -1
+i915: user pages refused: 6144 bytes at 700000020000, not whole pages of 4096
+a page and a half: -1
+i915: a dma-buf: error (errno 9)
+a descriptor of nothing: -1
+open /dev/dri/renderD128: fd 4
+i915: the system gives no dma-buf's size, the giver's is taken: error (errno 29)
+a system that gives no size: 0, again 0
+i915: two sync files' merge: No such file or directory (errno 2)
+a buffer and a sync file merged: -1
+the reference's buffers left in that file: 0
+i915: the batch: error (errno 22)
+a fence of nothing: -1
+a walk of 15 dwords: checked 1, unflushed 1
+i915: a batch's sync file refused: the batch ends with writes in the data cache (no DC flush after its last dispatch)
+its sync file: -1
+a walk of 15 dwords, then the flush: checked 1, unflushed 0
+i915: the batch is refused: dword 0 (00000003): a batch in a buffer with no map
+a batch with no map: 0
+[exit 0]

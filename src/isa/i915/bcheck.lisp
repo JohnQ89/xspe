@@ -21,6 +21,11 @@
 ;;;;   * GPGPU_WALKER: at most +I915-WALK-GROUPS+ thread groups (no long run);
 ;;;;   * an MI_BATCH_BUFFER_END, and after it MI_NOOP only.
 ;;;;
+;;;; It also says whether the batch ends with a dispatch's writes still in the data cache (DRM-UNFLUSHED): such a
+;;;; batch runs, but gives no sync file to another unit (I915-DRM-EXEC-FENCED). A draw leaves its writes in the render
+;;;; and depth caches too: 3DPRIMITIVE sets it when *I915-BATCH-ALLOWED* takes it, and only a flush of those caches
+;;;; beside the data cache's clears it then.
+;;;;
 ;;;;   (i915-batch-check d bo dwords)   1, or 0 with the dword, the command and the reason said
 ;;;;
 ;;;; The tests (tests/isa/i915/bcheck.lisp) give it good batches and one bad batch for each rule.
@@ -74,6 +79,16 @@
   (if (member cmd (i915-check-names) :test #'string=)
       (i915-check-field-read (i915-cmd-spec cmd) field at)
       0))
+
+(defmacro i915-check-flushes (at)
+  "1 when the PIPE_CONTROL at dword AT waits for the work before it and flushes the data cache, else 0 (always
+   where the generation's has no such flush)"
+  (let ((spec (and (member "PIPE_CONTROL" (i915-check-names) :test #'string=) (i915-cmd-spec "PIPE_CONTROL"))))
+    (if (every (lambda (f) (find f (and spec (i915-spec-fields spec)) :key #'first :test #'string=))
+               '("DC Flush Enable" "Command Streamer Stall Enable"))
+        `(logand (i915-check-get "PIPE_CONTROL" "DC Flush Enable" ,at)
+                 (i915-check-get "PIPE_CONTROL" "Command Streamer Stall Enable" ,at))
+        0)))
 
 (defmacro i915-check-classify (w)
   "the number (from 1) of the allowed command whose header W is, or 0"
@@ -220,6 +235,9 @@
   (let ((bo (i915-check-bo-of d at 32)) (ssbo (i915-check-bo-of d ss-base 65536)))
     (declare (type u32 bo ssbo))
     (when (= bo 255) (return-from i915-check-surfaces (i915-check-say 0 0 "an interface descriptor in no buffer of ours")))
+    ;; what the CPU cannot read is not checked, so not taken
+    (when (or (= (aref (drm-map d) bo) 0) (and (/= ssbo 255) (= (aref (drm-map d) ssbo) 0)))
+      (return-from i915-check-surfaces (i915-check-say 0 bo "an interface descriptor or surface state in a buffer with no map")))
     (let* ((m (aref (drm-map d) bo)) (idd (floor (- at (aref (drm-gpu d) bo)) 4))
            (count (i915-check-struct "INTERFACE_DESCRIPTOR_DATA" "Binding Table Entry Count" idd))
            (bt (i915-check-struct "INTERFACE_DESCRIPTOR_DATA" "Binding Table Pointer" idd)))
@@ -251,6 +269,9 @@
 (defun i915-batch-check (d bo dwords)
   "the DWORDS of buffer BO of D checked as a batch -> 1, or 0 with the reason said"
   (declare (type i915-drm d) (type u8 bo) (type u32 dwords))
+  (when (= (aref (drm-map d) bo) 0)
+    (return-from i915-batch-check (i915-check-say 0 bo "a batch in a buffer with no map")))
+  (setf (drm-unflushed d) 0)
   (let ((m (aref (drm-map d) bo)) (at 0) (ended 0) (dyn-base 0) (dyn-size 0) (ss-base 0))
     (declare (type u32 m at) (type u8 ended) (type u64 dyn-base dyn-size ss-base))
     (when (or (= dwords 0) (> (* 4 dwords) (aref (drm-bytes d) bo)))
@@ -296,7 +317,10 @@
                             (dotimes (j (floor n 32))
                               (when (= (i915-check-surfaces d (+ dyn-base off (* 32 j)) ss-base) 0)
                                 (return-from i915-batch-check 0))))))
+                       ((= k (i915-check-number "PIPE_CONTROL"))
+                        (when (= (i915-check-flushes at) 1) (setf (drm-unflushed d) 0)))
                        ((= k (i915-check-number "GPGPU_WALKER"))
+                        (setf (drm-unflushed d) 1)
                         (let ((x (i915-check-get "GPGPU_WALKER" "Thread Group ID X Dimension" at))
                               (y (i915-check-get "GPGPU_WALKER" "Thread Group ID Y Dimension" at))
                               (z (i915-check-get "GPGPU_WALKER" "Thread Group ID Z Dimension" at)))

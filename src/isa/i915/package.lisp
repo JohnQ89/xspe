@@ -23,4 +23,6 @@
     #:i915-drm-alloc-wb #:i915-drm-sync-cache
     #:i915-drm-exec #:i915-drm-wait #:i915-drm-close #:drm-map #:drm-gpu #:drm-handle #:drm-nbos #:drm-fd #:drm-ctx #:drm-chip
     #:drm-subslices #:drm-eus #:drm-llc
+    #:i915-drm-import-user #:i915-drm-alloc-shared #:i915-drm-export #:i915-drm-import #:i915-drm-exec-fenced
+    #:i915-drm-fence-wait #:i915-drm-fence-merge
     #:i915-drm-uses-none #:i915-drm-uses #:+drm-unused+ #:+drm-read+ #:+drm-written+))
