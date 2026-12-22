@@ -201,6 +201,11 @@
 
   (defmacro ag-one-of (f names) "is F's operator one of NAMES?" `(and (member (ag-name ,f) ,names :test #'equal) t))
 
+  (defun ag-src-form (i half)
+    "the form of dword HALF of source I of the opcode that *AG-KINDS* is of"
+    (destructuring-bind (&optional kind half-p) (nth i *ag-kinds*)
+      (if half-p `(ag-srch x ,i ,kind) `(ag-src x ,i ,half ,kind))))
+
   (defun ag-below (n f &optional leaves)
     "is F's value surely one of N bits, LEAVES' ones of their kinds'?"
     (let* ((*uwidth-leaf* (lambda (x) (let ((l (find x leaves :key #'first))) (and l (op-kind-width (second l))))))
@@ -251,7 +256,7 @@
                           (let ((i (second f)))
                             (word (nth i '(s0 s1 s2))
                                   (if (floats whole i) (lambda (h) (declare (ignore h)) `(ag-srcf x ,i))
-                                      (lambda (h) `(ag-src x ,i ,h ,(nth i *ag-kinds*)))))))
+                                      (lambda (h) (ag-src-form i h))))))
                          ((string= n "GCN-D") (word 'd (lambda (h) `(ag-dold x ,h))))
                          ((string= n "GCN-EXEC") (word 'exec (lambda (h) `(aref *ag-sgpr* ,(+ 126 h)))))
                          ((string= n "GCN-SCC") `(if (= ,(leaf 'scc :bool '*ag-scc*) 1) 1 0))
@@ -273,7 +278,7 @@
                          ((and (string= n "LDB") (eq part :both) (ag-one-of (third f) '("GCN-S")) (integerp (third (second f)))
                                (<= (+ (second (second f)) (third (second f))) 32))
                           (let ((i (second (third f))))
-                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 `(ag-src x ,i 0 ,(nth i *ag-kinds*)))
+                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 (ag-src-form i 0))
                             (walk (sublis `((,(third f) . ,(nth i '(s0-low s1-low s2-low)))) f :test #'equal))))
                          ;; a product's high dword
                          ((and (string= n "WRAP") (eql (second f) 32) (ag-one-of (third f) '("ASH"))
@@ -410,8 +415,8 @@
              (list :fwidth (if (= width 64) :f64 :f16))))))
 
   (defun ag-kinds (name width gfx7)
-    "what each source of opcode NAME reads its operand as (src/lib/amdsrc.lisp)"
-    (loop for i below 3 collect (lib.amdsrc:amd-src-kind name width i gfx7)))
+    "(kind binary16-p) of each source of opcode NAME: what it reads its operand as (src/lib/amdsrc.lisp)"
+    (loop for i below 3 collect (list (lib.amdsrc:amd-src-kind name width i gfx7) (= (lib.amdsrc:amd-src-fwidth name i) 16))))
 
   (defun ag-body (name width body)
     "the form emitting NAME's semantics BODY for the instruction in X, every value made before a write; nil, and NAME
@@ -952,20 +957,35 @@
       (aref *ag-vgpr* (ldb (byte 8 17) (gx-lo x)))
       (ag-operand x (ag-src-field x i) half kind)))
 
-(defun ag-srcf (x i)
+(defun ag-src-mods (x i)
+  "the modifiers of source I, a float's: 1 ABS, 2 NEG, in SDWA's word or in VOP3 (VOP3B has no ABS)"
   (declare (type gcn-xl x) (type u32 i))
-  (let ((v (ag-src x i 0 lib.amdsrc:+amd-src-32+)) (vop3 (= (gx-fmt x) (gfmt vop3a)))
-        (mods (amd-isa-case (gx-isa x) #xFFFF (rdna-sdwa-mods (gx-fmt x) (gx-lo x) (gx-literal x) i))))
+  (let ((sdwa (amd-isa-case (gx-isa x) #xFFFF (rdna-sdwa-mods (gx-fmt x) (gx-lo x) (gx-literal x) i)))
+        (vop3 (= (gx-fmt x) (gfmt vop3a))))
+    (declare (type u32 sdwa))
+    (if (/= sdwa #xFFFF)
+        sdwa
+        (logior (if (and vop3 (logbitp i (ldb (byte 3 8) (gx-lo x)))) 1 0)
+                (if (and (or vop3 (= (gx-fmt x) (gfmt vop3b))) (logbitp i (ldb (byte 3 29) (gx-hi x)))) 2 0)))))
+
+(defun ag-srcm (x i kind sign)
+  "source I with its modifiers, a float whose sign is the bit SIGN"
+  (declare (type gcn-xl x) (type u32 i sign) (type u8 kind))
+  (let ((v (ag-src x i 0 kind)) (mods (ag-src-mods x i)))
     (declare (type u32 v mods))
-    (unless (= mods #xFFFF)
-      (when (logbitp 0 mods) (setq v (grv "and" v (ag-c #x7FFFFFFF))))
-      (when (logbitp 1 mods) (setq v (grv "xor" v (ag-c #x80000000))))
-      (return-from ag-srcf v))
-    (when (and vop3 (logbitp i (ldb (byte 3 8) (gx-lo x))))
-      (setq v (grv "and" v (ag-c #x7FFFFFFF))))
-    (when (and (or vop3 (= (gx-fmt x) (gfmt vop3b))) (logbitp i (ldb (byte 3 29) (gx-hi x))))
-      (setq v (grv "xor" v (ag-c #x80000000))))
+    (when (logbitp 0 mods) (setq v (grv "and" v (ag-c (wrap 32 (lognot sign))))))
+    (when (logbitp 1 mods) (setq v (grv "xor" v (ag-c sign))))
     v))
+
+(defun ag-srcf (x i)
+  "source I, a binary32, with its modifiers"
+  (declare (type gcn-xl x) (type u32 i))
+  (ag-srcm x i lib.amdsrc:+amd-src-32+ #x80000000))
+
+(defun ag-srch (x i kind)
+  "source I, a binary16 in the low half, with its modifiers"
+  (declare (type gcn-xl x) (type u32 i) (type u8 kind))
+  (ag-srcm x i kind #x8000))
 
 (defun ag-dold (x half)
   (declare (type gcn-xl x) (type u32 half))
@@ -1567,7 +1587,7 @@
     (declare (type u32 at slot lo hi f) (type s32 op) (type u8 isa))
     (setf (gx-op x) op (gx-fmt x) f (gx-lo x) lo (gx-hi x) hi (gx-literal x) (amd-tail isa at lo hi))
     (cond
-      ((amd-isa-case isa nil (or (= (rdna-dpp-p f lo) 1) (= (rdna-sdwa-ok f lo (gx-literal x)) 0)))
+      ((amd-isa-case isa nil (or (= (rdna-dpp-p f lo) 1) (= (rdna-sdwa-ok f lo (gx-literal x)) 0) (= (rdna-opsel-p f lo) 1)))
        (setf (gx-failed x) (+ op 1)))
       ((amd-isa-case isa nil (and (/= slot 0) (or (= f (gfmt sop1)) (= f (gfmt sop2)) (= f (gfmt sopc)) (= f (gfmt sopk)))))
        (amd-isa-case isa nil (ag-salu-known x op slot)))

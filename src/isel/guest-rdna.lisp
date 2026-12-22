@@ -110,6 +110,11 @@
              (or (= s isa.rdna:+src-dpp16+) (= s isa.rdna:+src-dpp8+) (= s isa.rdna:+src-dpp8fi+)))
         1 0)))
 
+(defun rdna-opsel-p (f lo)
+  "1 when a VOP3A instruction selects the high half of a 16-bit operand, OP_SEL (not translated)"
+  (declare (type u32 f lo))
+  (if (and (= f (rdna-gfmt vop3a)) (/= (ldb (byte 4 11) lo) 0)) 1 0))
+
 (defun rdna-sdwa-src (f lo sd i)
   "source I's operand number (9 bits, 256 + a VGPR) of the instruction whose SDWA word is SD, #xFFFF for none"
   (declare (type u32 f lo sd i))

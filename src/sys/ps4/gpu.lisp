@@ -93,7 +93,10 @@
       (let ((v (if (< i nuser) (pm4-reg lvp (+ user i)) 0)))
         (setf (aref (isel:gw-table w) i) v (aref (isel:gw-sgpr w) i) v)))
     (let ((r (isel:gcn-walk-program w address)))
-      (when (and (= r 0) (>= *fmt-verbose* 2)) (isel:amd-say-bad-src (isel:gw-bad-src w) 1))
+      (when (= r 0)
+        (say 2 "gpu: stage " (udec (isel:gw-stage w)) " at " (hex address 8) " not walked: why "
+             (udec (isel:gw-why w)) " after " (udec (isel:gw-n w)) " instructions")
+        (when (>= *fmt-verbose* 2) (isel:amd-say-bad-src (isel:gw-bad-src w) 1)))
       r)))
 
 (defun gpu-module (p w ps-ena extra)
