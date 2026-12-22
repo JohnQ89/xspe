@@ -3,6 +3,6 @@ c + a * b: fmad param param param
 a * b - c: fmad param param xor
 c - a * b: fmad xor param param
   its third operand: xor param const
-approx-ok: fdiv fsqrt frcp frsq fex2 flg2 fsin fcos fpow fdiv64 fsqrt64
+approx-ok: fdiv fsqrt frcp frsq fex2 flg2 fsin fcos fpow f2h fdiv64 fsqrt64
 contract: fmad>ffma ffma>fmad fmad64>ffma64 ffma64>fmad64
 [exit 0]
