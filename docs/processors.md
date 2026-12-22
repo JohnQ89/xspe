@@ -128,10 +128,10 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 
 | Machine | Processor | Kind | In xspe | Source if missing |
 |---|---|---|---|---|
-| `dc` | SH-4 | CPU | yes: `sh`, model `sh4` | |
-| `dc` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | no: `tile` is Tilera's VLIW CPU, not PowerVR2 | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
-| `dc` | AICA's ARM7DI (ARMv3) | sound CPU | yes: `a32`, model `arm7di` | |
-| `dc` | AICA's DSP | effects DSP (microprogram) | **no** | MAME's `aicadsp.cpp` (BSD-3-Clause, facts); hand |
+| `dreamcast` | SH-4 | CPU | yes: `sh`, model `sh4` | |
+| `dreamcast` | PowerVR2 (CLX2) and its tile accelerator | GPU commands (display lists) | no: `tile` is Tilera's VLIW CPU, not PowerVR2 | KallistiOS' `dc/pvr.h` (KOS licence, BSD-style) *(unverified)*; hand |
+| `dreamcast` | AICA's ARM7DI (ARMv3) | sound CPU | yes: `a32`, model `arm7di` | |
+| `dreamcast` | AICA's DSP | effects DSP (microprogram) | **no** | MAME's `aicadsp.cpp` (BSD-3-Clause, facts); hand |
 | `saturn` | two SH-2, the CD block's SH-1 | CPUs | yes: `sh`, models `sh2`, `sh1` | |
 | `saturn` | 68EC000 | sound CPU | yes: `m68k`, model `m68000` | |
 | `saturn` | the SCU's DSP | DSP | **no** | Sega's *SCU User's Manual* (ST-097-R5), chapter 4 *(unverified)*; MAME's `scudsp` (BSD-3-Clause, facts); hand |

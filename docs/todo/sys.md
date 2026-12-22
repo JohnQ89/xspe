@@ -536,7 +536,7 @@ Remaining iconic board families:
 - [ ] `atari_vec` (6502 DVG/AVG vector arcade family reusing `dev/audio/pokey`)
 - [ ] `x68000` (Sharp X68000: 68000 + `dev/audio/ym2151` + `dev/audio/msm6295` + `dev/mc68901` + 512x512 multi-layer video)
 - [ ] `pc98` (NEC PC-9801/9821: x86 + `dev/io/i8255` + uPD7220 GDC + `dev/ym2608`)
-- [ ] `naomi` / `stv` (SH-4 / SH-2 arcade boards sharing core silicon with `sys/dc` and `sys/saturn`)
+- [ ] `naomi` / `stv` (SH-4 / SH-2 arcade boards sharing core silicon with `sys/dreamcast` and `sys/saturn`)
 - [ ] `seattle` (Midway MIPS + 3dfx Voodoo `sst1`/`voodoo2` arcade hardware)
 
 ## Open GitHub issues

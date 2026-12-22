@@ -302,7 +302,7 @@ if(NOT XSPE_PPC_MODEL STREQUAL "cell" OR XSPE_PPC_BUS)
     xspe_ppc_files(XSPE_PPC cell OFF)
 endif()
 # SuperH's shared tests run on all four models without a machine bus; a build with XSPE_SH_BUS
-# (Dreamcast, src/sys/dc) keeps its machine's SH list in XSPE_SH_MACHINE
+# (Dreamcast, src/sys/dreamcast) keeps its machine's SH list in XSPE_SH_MACHINE
 set(XSPE_SH_MACHINE ${XSPE_SH})
 if(XSPE_SH_BUS)
     xspe_sh_files(XSPE_SH "sh1;sh2;sh3;sh4" OFF)
@@ -1164,7 +1164,6 @@ foreach(area
         sys/arcadia
         sys/toaplan1
         sys/cave
-        sys/dc
         sys/dreamcast
         sys/saturn
         sys/threedo
