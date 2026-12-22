@@ -570,17 +570,6 @@ static void cbc_on_signal(int h)
 	errno = e;
 }
 
-#ifdef __xspe_cc__
-static void cbc_on_siginfo(int h, void *info, void *uctx)
-{
-	int s = cbc_sig_of_host(h), e = errno;
-
-	(void)uctx;
-	if (s != 0 && cbc_sig_fn[s] > 1 && CTIL_N(cbc_siginfo_hook))
-		CTIL_N(cbc_siginfo_hook)(cbc_sig_fn[s], s, (uint64_t)(uintptr_t)info, 0);
-	errno = e;
-}
-#else
 static void cbc_on_siginfo(int h, siginfo_t *info, void *uctx)
 {
 	int s = cbc_sig_of_host(h), e = errno;
@@ -605,7 +594,6 @@ static void cbc_on_siginfo(int h, siginfo_t *info, void *uctx)
 	}
 	errno = e;
 }
-#endif
 
 /* Pack host struct stat into tools/xcc's 144-byte Linux x86-64 struct stat layout */
 static void cbc_fill_stat(const struct stat *sb, uint8_t b[144])

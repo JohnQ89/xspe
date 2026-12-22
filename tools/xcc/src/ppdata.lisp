@@ -459,7 +459,18 @@ typedef int sig_atomic_t; typedef void (*sighandler_t)(int); sighandler_t signal
 #define SIGXFSZ 25
 #define SIGVTALRM 26
 #define SIGPROF 27
-typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union { sighandler_t sa_handler; void (*sa_sigaction)(int, void *, void *); } __sa_handler; sigset_t sa_mask; int sa_flags; void (*sa_restorer)(void); }; int sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict o); int sigemptyset(sigset_t *m); int sigfillset(sigset_t *m); int sigaddset(sigset_t *m, int s); int sigdelset(sigset_t *m, int s); int sigismember(const sigset_t *m, int s);
+union sigval { int sival_int; void *sival_ptr; };
+#ifdef __mips__
+typedef struct { int si_signo, si_code, si_errno; union { int __pad[128 / sizeof(int) - (sizeof(void *) == 8 ? 4 : 3)]; void *__addr; struct { int __pid; unsigned int __uid; union { int __status; union sigval __value; } __u; } __who; } __f; } siginfo_t;
+#else
+typedef struct { int si_signo, si_errno, si_code; union { int __pad[128 / sizeof(int) - (sizeof(void *) == 8 ? 4 : 3)]; void *__addr; struct { int __pid; unsigned int __uid; union { int __status; union sigval __value; } __u; } __who; } __f; } siginfo_t;
+#endif
+#define si_addr __f.__addr
+#define si_pid __f.__who.__pid
+#define si_uid __f.__who.__uid
+#define si_status __f.__who.__u.__status
+#define si_value __f.__who.__u.__value
+typedef struct { unsigned long __val[16]; } sigset_t; struct sigaction { union { sighandler_t sa_handler; void (*sa_sigaction)(int, siginfo_t *, void *); } __sa_handler; sigset_t sa_mask; int sa_flags; void (*sa_restorer)(void); }; int sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict o); int sigemptyset(sigset_t *m); int sigfillset(sigset_t *m); int sigaddset(sigset_t *m, int s); int sigdelset(sigset_t *m, int s); int sigismember(const sigset_t *m, int s);
 #define SA_SIGINFO 4
 #define SA_ONSTACK 0x08000000
 #define SA_RESTART 0x10000000

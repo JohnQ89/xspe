@@ -39,15 +39,11 @@ on_usr1(int s)
 }
 
 static void
-on_usr2_info(int s, void *info, void *uctx)
+on_usr2_info(int s, siginfo_t *info, void *uctx)
 {
-	int signo = 0;
-
 	(void)uctx;
 	got_usr2 = s;
-	if (info != NULL)
-		memcpy(&signo, info, sizeof signo);
-	got_si_signo = signo;
+	got_si_signo = info != NULL ? info->si_signo : 0;
 }
 
 static int
@@ -228,6 +224,12 @@ main(int argc, char **argv)
 	sigemptyset(&sa.sa_mask);
 	if (sigaction(SIGUSR2, &sa, NULL) != 0)
 		return fail(45, "sigaction SA_SIGINFO");
+	{
+		/* the layout the runtime fills (tools/ctil/resolute/unix/unix.c, cbc_on_siginfo) */
+		static siginfo_t si;
+		if (sizeof si != 128 || (char *)&si.si_code - (char *)&si != 8 || (char *)&si.si_addr - (char *)&si != 16)
+			return fail(45, "siginfo_t layout");
+	}
 	raise(SIGUSR2);
 	if (got_usr2 != SIGUSR2 || got_si_signo != SIGUSR2)
 		return fail(46, "SA_SIGINFO handler");
