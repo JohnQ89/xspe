@@ -384,6 +384,12 @@
       present::*am3d-rb-bytes*    65536
       present::*am3d-dispatch-mode* 1)
 
+(defun scene-depth-slot ()
+  "the slot of the scene's depth surface: a draw that does not use its depth, as the scene's last, has none bound"
+  (dotimes (i present::+sw-surfaces+ i)
+    (when (and (= (aref present::*sw-sf-used* i) 1) (= (aref present::*sw-sf-depth* i) 1))
+      (return i))))
+
 (present-open +w+ +h+ 2)
 (let* ((cmds (run-scene))
        (gpu-px (snap-pixels))
@@ -430,7 +436,7 @@
   (setq present::*am3d-state* 0)
   (present-open +w+ +h+ 2)
   (run-scene)
-  (let ((zslot present::*sw-dslot*))
+  (let ((zslot (scene-depth-slot)))
     (when (or (>= zslot present::+sw-surfaces+) (= (aref present::*am3d-zf-gpu* zslot) 0))
       (error "present_am3d_gpustate: expected GPU-resident depth slot"))
     (present::sw-surfaces-forget)
@@ -1049,7 +1055,9 @@
           (let ((tex-after-2 present::*am3d-tex-next*))
             (format t "rtt-hybrid wb ~D, cpu frags ~D, tex-reuse ~D~%"
                     hwb hfrags (if (= tex-after-2 tex-after-1) 1 0))
-            (unless (and (= hwb 1) (= hfrags 0) (= tex-after-2 tex-after-1))
+            ;; none written back: the tiny pass does not use its depth, so the 32x24 depth surface that an earlier
+            ;; scene left at that address, its bytes in guest memory already, keeps its place in the table
+            (unless (and (= hwb 0) (= hfrags 0) (= tex-after-2 tex-after-1))
               (error "present_am3d_gpustate: rtt-hybrid mismatch wb=~D frags=~D tex1=~D tex2=~D"
                      hwb hfrags tex-after-1 tex-after-2))))
         (present-close)

@@ -979,12 +979,22 @@
 (declaim (type u32 *sw-written-back*))
 (defparameter *sw-written-back* 0 "surfaces written back to guest memory")
 
-(defun sw-targets (gfx)
-  "the pass's surfaces: colour targets and depth into the draw's state -> 1, or 0 (a format not stored)"
+(defun sw-draw-uses-depth (gfx)
+  "1 when the draw reads or writes its depth target: core's GFX-DEPTH-STATE-INFO, less a depth test that always
+   passes, with no write and no stencil test beside it"
   (declare (type gfx gfx))
-  (let ((w (+ (max 0 (gs pass x)) (gs pass width))) (h (+ (max 0 (gs pass y)) (gs pass height))) (n 0)
-        (need-c 0) (need-d 0) (nc (min 4 (gs color-target count))))
-    (declare (type u32 w h nc) (type u8 n) (type u64 need-c need-d))
+  (multiple-value-bind (used dirty) (gfx-depth-state-info gfx)
+    (if (and used (or dirty (/= (gs depth compare) (gfx-code compare-op always)))) 1 0)))
+
+(defun sw-targets (gfx depth-used)
+  "the pass's surfaces: colour targets and depth into the draw's state -> 1, or 0 (a format not stored). The depth
+   only where the operation tests, writes or clears it, or its stencil (DEPTH-USED 1): one address has one surface
+   here, and a depth target left at a display buffer's address would drop that buffer's (SW-SURFACE)"
+  (declare (type gfx gfx) (type u8 depth-used))
+  (let* ((w (+ (max 0 (gs pass x)) (gs pass width))) (h (+ (max 0 (gs pass y)) (gs pass height))) (n 0)
+         (need-c 0) (need-d 0) (nc (min 4 (gs color-target count)))
+         (daddr (if (or (= depth-used 0) (= (gs depth-target format) 0)) 0 (gs depth-attachment address))))
+    (declare (type u32 w h nc) (type u8 n) (type u64 need-c need-d daddr))
     (setq *sw-dwidth* w)
     ;; Touch already-resident targets and pre-check pool room so a multi-target pass never wraps mid-bind
     (dotimes (i nc)
@@ -997,10 +1007,10 @@
                 (progn (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
                        (setf (aref *sw-sf-stamp* hit) *sw-sf-tick*))
                 (setq need-c (+ need-c (* (wrap 64 w) (wrap 64 h) 4))))))))
-    (let ((fmt (gs depth-target format)) (addr (gs depth-attachment address)))
-      (declare (type u32 fmt) (type u64 addr))
-      (when (and (/= fmt 0) (/= addr 0))
-        (let ((hit (sw-surface-find addr w h fmt 1)))
+    (let ((fmt (gs depth-target format)))
+      (declare (type u32 fmt))
+      (when (/= daddr 0)
+        (let ((hit (sw-surface-find daddr w h fmt 1)))
           (declare (type u8 hit))
           (if (< hit +sw-surfaces+)
               (progn (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
@@ -1030,13 +1040,13 @@
               (sw-refuse +sw-r-blend-op+))
             (setq n (+ n 1))))))
     (setq *sw-ncolor* n *sw-dslot* +sw-surfaces+)
-    (let ((fmt (gs depth-target format)) (addr (gs depth-attachment address)))
-      (declare (type u32 fmt) (type u64 addr))
-      (when (and (/= fmt 0) (/= addr 0))
+    (let ((fmt (gs depth-target format)))
+      (declare (type u32 fmt))
+      (when (/= daddr 0)
         (let ((d (sw-depth-chan fmt)))
           (declare (type u32 d))
           (when (= d #xFFFF) (sw-refuse +sw-r-target+) (return-from sw-targets 0))
-          (let ((slot (sw-surface addr w h fmt 1)))
+          (let ((slot (sw-surface daddr w h fmt 1)))
             (declare (type u8 slot))
             (when (= slot +sw-surfaces+) (sw-refuse +sw-r-size+) (return-from sw-targets 0))
             (setf (aref *sw-sf-pitch* slot) (gs depth-attachment pitch))
@@ -1079,7 +1089,8 @@
 (defun present-sw-clear (gfx)
   "the state's clear event: its rectangle of the colour attachment (its channels) and of the depth and stencil"
   (declare (type gfx gfx))
-  (when (or (= (sw-targets gfx) 0) (/= (gs clear layer) 0)) (return-from present-sw-clear nil))
+  (when (or (= (sw-targets gfx (if (logtest (gs clear aspects) 6) 1 0)) 0) (/= (gs clear layer) 0))
+    (return-from present-sw-clear nil))
   (when (and (/= *sw-dslot* +sw-surfaces+) (logtest (gs clear aspects) 6))
     (setf (aref *sw-sf-dirty* *sw-dslot*) 1))
   (when (= (present-sw-gpu-clear gfx) 1)
@@ -1287,7 +1298,8 @@
 (defun present-sw-draw (gfx)
   "the state's draw event, drawn -> 1, or 0 (skipped, its reason said)"
   (declare (type gfx gfx))
-  (when (or (= (gs pass width) 0) (= (gs pass height) 0) (= (sw-targets gfx) 0))
+  (when (or (= (gs pass width) 0) (= (gs pass height) 0)
+            (= (sw-targets gfx (sw-draw-uses-depth gfx)) 0))
     (setq *sw-skipped* (wrap 32 (+ *sw-skipped* 1)))
     (return-from present-sw-draw 0))
   (sw-take-state gfx)

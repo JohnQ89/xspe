@@ -312,12 +312,18 @@
       present::*am3d-dispatch-mode* 1
       present::*am3d-gfx-force-emit* 1)
 
+(defun scene-depth-slot ()
+  "the slot of the scene's depth surface: a draw that does not use its depth, as the scene's last, has none bound"
+  (dotimes (i present::+sw-surfaces+ i)
+    (when (and (= (aref present::*sw-sf-used* i) 1) (= (aref present::*sw-sf-depth* i) 1))
+      (return i))))
+
 (present-open +w+ +h+ 2)
 ;; Run 4 frames so 3-slot async ring rotates cleanly through slots 0 -> 1 -> 2 -> 0
 (dotimes (f 4) (run-scene))
 
 ;; Check deferred stencil clear was kept lazy during HW GFX frames, then materializes on sync
-(let* ((zslot present::*sw-dslot*)
+(let* ((zslot (scene-depth-slot))
        (deferred-before (aref present::*am3d-zf-sclear* zslot))
        (sval-before (aref present::*am3d-zf-sval* zslot)))
   (present::am3d-flush-stencil-clear zslot)

@@ -1,0 +1,15 @@
+ok    a clear of the colour, the depth unused there: COLOUR
+present: sw: no programs from the machine's pair: the draw skipped
+ok    a draw, the depth unused there: (COLOUR NO-DEPTH)
+ok    a flip of that address: 1
+ok    a clear and a draw of buffer B, the depth unused at A: (COLOUR COLOUR)
+ok    a flip of A after them: 1
+ok    a flip of B: 1
+ok    a draw of B, the depth's test at A always passing: (COLOUR (COLOUR NO-DEPTH))
+ok    the same with a write, at an address of its own: (COLOUR DEPTH)
+ok    a draw, the depth's test on, there: DEPTH
+ok    a draw, the depth's write on, there: DEPTH
+ok    a draw, the depth's stencil on, there: DEPTH
+ok    colour bytes FFFF8005 read as Z24S8: depth FFFF80 stencil 05
+0 wrong
+[exit 0]
