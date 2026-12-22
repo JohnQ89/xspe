@@ -69,3 +69,14 @@ worker 2 ok 00000001
 main ok 00000001
 real handle tid match 00000001
 weak svc kinds 00000006
+part 8
+stop 00000006
+SetThreadCoreMask 00000000
+worker saw core 2 00000001
+join worker 00000000
+part 9
+stop 00000006
+SetThreadActivity pause 00000000
+SetThreadActivity resume 00000000
+join worker 00000000
+paused counter frozen 00000001

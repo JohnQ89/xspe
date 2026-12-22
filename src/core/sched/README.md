@@ -79,13 +79,18 @@ sleeper to wake and does not hold it.
 
 In an hle build (the `weak-locks` switch, docs/design.md "Build switches")
 the machine lock is weakened, as ctil understands it (`src/core/lock.lisp`,
-docs/ctil.md "Weak sections"). A guest thread that reaches a call first
-asks the system for it without the lock (`os-call-weak`, in
-`sched-host-weak`): a call whose function on the console does not enter the
-kernel when nothing contends (LV2's `sys_lwmutex_lock`, `(:lock :weak)` in
-`src/sys/ps3/lv2/abi.lisp`) runs there, changing guest memory by
-compare-and-swap, and the thread goes on in its guest code. Where the call
-needs the kernel (to sleep, to hand a mutex over) its code says
+docs/ctil.md "Weak sections"). Before each unlocked turn, with the lock held,
+the scheduler asks `(os-weak-allow-p slot)` whether the thread may take weak
+calls during that turn (default `T`; Horizon returns `NIL` while
+`SetThreadActivity` has paused the thread so its next SVC settles under the
+lock). A guest thread that reaches a call then asks the system for it without
+the lock (`os-call-weak`, in `sched-host-weak`): a call whose function on the
+console does not enter the kernel when nothing contends (LV2's
+`sys_lwmutex_lock` and other `(:lock :weak)` HLEs in `src/sys/ps3/lv2/abi.lisp`,
+and Horizon's pure or per-thread A64 SVCs in `src/os/horizon/kernel/thread.lisp`)
+runs there, changing guest memory by compare-and-swap or updating only its own
+thread state, and the thread goes on in its guest code. Where the call needs
+the kernel (to sleep, to hand a mutex over) its code says
 `(strongly (machine) ...)`, which takes the lock (`sched-strengthen`); the
 thread then holds it as after any call. ctil refuses a build in which the
 code before a `strongly` touches what the lock guards. The calling thread

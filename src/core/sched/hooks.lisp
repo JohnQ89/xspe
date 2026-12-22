@@ -22,6 +22,12 @@
 ;;;;                              it reaches touches nothing the lock guards
 ;;;;                              outside a STRONGLY, which takes the lock
 ;;;;                              for the rest of the call.
+;;;;   (os-weak-allow-p slot)     the host mode, the lock held, before each
+;;;;                              unlocked turn: T when SLOT may dispatch
+;;;;                              calls through os-call-weak during that turn
+;;;;                              (NIL when the system must intercept the next
+;;;;                              call under the lock, e.g. Horizon's
+;;;;                              SetThreadActivity pause). Default: T.
 ;;;;   (os-step slot max)         run guest code, at least one instruction and
 ;;;;                              at most MAX, none of them a call -> how many.
 ;;;;                              In the host mode no lock is held: it reads

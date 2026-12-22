@@ -70,6 +70,11 @@
        (show-words (0 "worker 0 ok") (4 "worker 1 ok") (8 "worker 2 ok")
                    (12 "main ok") (16 "real handle tid match"))
        (show "weak svc kinds" (k-weak-svc-kinds)))
+      ((= part 8)
+       (show-words (0 "SetThreadCoreMask") (4 "worker saw core 2") (8 "join worker")))
+      ((= part 9)
+       (show-words (0 "SetThreadActivity pause") (4 "SetThreadActivity resume")
+                   (8 "join worker") (12 "paused counter frozen")))
       (t
        (show-words (0 "CreateThread core 0") (4 "CreateThread core 1") (8 "CreateThread core 2")
                    (16 "the word"))

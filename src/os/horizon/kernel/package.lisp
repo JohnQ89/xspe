@@ -19,7 +19,7 @@
     #:rc-session-closed #:rc-message-too-large #:rc-invalid-size #:rc-invalid-new-memory-permission
     ;; the threads (thread.lisp)
     #:*k-cpu* #:*k-tls* #:*k-id* #:proc32-p #:k-reg #:k-set-reg #:k-pc #:k-lr #:k-sp #:k-exc
-    #:vm-alloc-map #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
+    #:vm-alloc-map #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle #:thread-current-core
     ;; the handles (thread.lisp): the kinds, and what another kind's area uses
     #:handle-max #:handle-none #:handle-thread #:handle-session #:handle-new-kind #:handle-object #:handle-close
     #:handle-closed #:handle-server-session #:handle-client-session #:handle-light-server-session

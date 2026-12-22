@@ -15,7 +15,7 @@
     #:thread-max #:thread-free #:thread-created #:thread-ready #:thread-waiting #:thread-zombie
     #:wait-none #:no-deadline
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
-    #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask* #:*thr-held-core*
+    #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
     #:*thr-wait-buckets*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset

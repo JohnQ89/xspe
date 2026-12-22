@@ -42,6 +42,10 @@ start:  mov     w19, w1                 // the main thread's handle
         b.eq    t_stop
         cmp     x0, #7
         b.eq    t_weak_svcs
+        cmp     x0, #8
+        b.eq    t_weak_core_move
+        cmp     x0, #9
+        b.eq    t_weak_pause
         svc     #0x7
 
 // ---- 1: threads ----------------------------------------------------------------------
@@ -883,6 +887,124 @@ weak_svc_loop:
         str     w12, [x9, w11, uxtw #2]
         mov     x0, x14
         ret
+
+// ---- 8: SetThreadCoreMask while worker loops on weak svc #0x10 --------------------------
+t_weak_core_move:
+        adr     x1, weak_move_worker
+        mov     x2, #0
+        adrp    x3, stack_a_top
+        add     x3, x3, :lo12:stack_a_top
+        mov     w4, #44
+        mov     w5, #1                  // worker starts on core 1 (mask 2)
+        svc     #0x8
+        mov     w21, w1
+        adrp    x23, hs
+        add     x23, x23, :lo12:hs
+        str     w21, [x23]
+        mov     w0, w21
+        svc     #0x9                    // StartThread
+        add     x22, x20, #16           // ready flag
+1:      ldar    w9, [x22]
+        cbz     w9, 1b
+        mov     w0, w21                 // move worker from core 1 to core 2 (mask 4)
+        mov     w1, #2
+        mov     x2, #4
+        svc     #0x0f
+        str     w0, [x20, #0]
+        mov     x1, x23                 // join worker with 200 ms timeout
+        mov     w2, #1
+        movz    x3, #0xc200             // 200,000,000 ns = 0x0BEBC200
+        movk    x3, #0x0beb, lsl #16
+        svc     #0x18
+        str     w0, [x20, #8]
+        svc     #0x7
+
+weak_move_worker:
+        adrp    x10, res
+        add     x10, x10, :lo12:res
+        svc     #0x10                   // confirm on core 1 before signalling ready
+        cmp     w0, #1
+        b.ne    1f
+        add     x11, x10, #16
+        mov     w9, #1
+        stlr    w9, [x11]
+        mov     x12, #0
+// 8-count loop calling only weak svc #0x10 so turns end on pure guest instructions
+2:      svc     #0x10
+        nop
+        nop
+        nop
+        nop
+        add     x12, x12, #1
+        cmp     w0, #2
+        b.ne    2b
+        mov     w9, #1
+        str     w9, [x10, #4]
+1:      svc     #0x0a
+
+// ---- 9: SetThreadActivity pause/resume while worker loops on weak svc #0x10 -------------
+t_weak_pause:
+        adr     x1, weak_pause_worker
+        mov     x2, #0
+        adrp    x3, stack_a_top
+        add     x3, x3, :lo12:stack_a_top
+        mov     w4, #44
+        mov     w5, #1                  // worker on core 1
+        svc     #0x8
+        mov     w21, w1
+        adrp    x23, hs
+        add     x23, x23, :lo12:hs
+        str     w21, [x23]
+        mov     w0, w21
+        svc     #0x9                    // StartThread
+        add     x22, x20, #16           // ready flag
+1:      ldar    w9, [x22]
+        cbz     w9, 1b
+        mov     w0, w21                 // pause worker running only weak SVCs
+        mov     w1, #1
+        svc     #0x32
+        str     w0, [x20, #0]
+        add     x24, x20, #24           // worker round counter
+        ldar    w25, [x24]
+        movz    x0, #0x4240             // 1,000,000 ns = 1 ms = 0x000F4240
+        movk    x0, #0x000f, lsl #16
+        svc     #0x0b                   // SleepThread(1 ms)
+        ldar    w9, [x24]               // counter must stay frozen while paused
+        mov     w10, #0
+        cmp     w9, w25
+        b.ne    2f
+        mov     w10, #1
+2:      str     w10, [x20, #12]
+        mov     w0, w21                 // resume worker
+        mov     w1, #0
+        svc     #0x32
+        str     w0, [x20, #4]
+        add     x22, x20, #20           // tell worker to exit
+        mov     w9, #1
+        stlr    w9, [x22]
+        mov     x1, x23                 // join worker with 200 ms timeout
+        mov     w2, #1
+        movz    x3, #0xc200             // 200,000,000 ns
+        movk    x3, #0x0beb, lsl #16
+        svc     #0x18
+        str     w0, [x20, #8]
+        svc     #0x7
+
+weak_pause_worker:
+        adrp    x10, res
+        add     x10, x10, :lo12:res
+        add     x11, x10, #16           // ready
+        add     x12, x10, #20           // stop
+        add     x13, x10, #24           // counter
+        mov     w14, #0
+        mov     w9, #1
+        stlr    w9, [x11]
+1:      svc     #0x10                   // weak SVC only
+        add     w14, w14, #1
+        stlr    w14, [x13]
+        ldar    w9, [x12]
+        cbz     w9, 1b
+        svc     #0x0a
 
         .section .rodata
         .p2align 2

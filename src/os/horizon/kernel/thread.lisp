@@ -594,7 +594,7 @@
           (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0
           (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
-  (dotimes (i (* thread-max +k-weak-svc-count+)) (setf (aref *k-weak-calls* i) 0))
+  (dotimes (i (* thread-max +k-weak-svc-stride+)) (setf (aref *k-weak-calls* i) 0))
   (event-reset)
   (vm-reset)
   (shm-reset)
@@ -679,8 +679,10 @@
 
 (defconstant +tls-interrupt-flag+ #x102)
 (defconstant +k-weak-svc-count+ 6)
-(declaim (type (simple-array (unsigned-byte 64) (1536)) *k-weak-calls*))
-(defparameter *k-weak-calls* (make-array 1536 :element-type '(unsigned-byte 64) :initial-element 0))
+;; 8 u64s (64 bytes, one cache line) per thread slot so neighbouring threads do not false-share counters
+(defconstant +k-weak-svc-stride+ 8)
+(declaim (type (simple-array (unsigned-byte 64) (2048)) *k-weak-calls*))
+(defparameter *k-weak-calls* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 ;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
 (weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-weak-calls*)
 (weak-globals :frozen *npdm-is64* *horizon-trace*)
@@ -691,7 +693,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
     (dotimes (slot thread-max n)
-      (setq n (wrap 64 (+ n (aref *k-weak-calls* (+ (* slot +k-weak-svc-count+) which))))))))
+      (setq n (wrap 64 (+ n (aref *k-weak-calls* (+ (* slot +k-weak-svc-stride+) which))))))))
 
 (defun k-weak-svc-kinds ()
   "how many of the 6 weakened Horizon A64 SVCs ran at least once without the machine lock"
@@ -699,6 +701,13 @@
     (declare (type (unsigned-byte 32) n))
     (dotimes (k +k-weak-svc-count+ n)
       (when (> (k-weak-svc-count k) 0) (setq n (+ n 1))))))
+
+(defun thread-current-core (slot)
+  "virtual core SLOT is currently executing on: its held core in host mode, else *THR-CORE*"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((held (aref *thr-held-core* slot)))
+    (declare (type (signed-byte 32) held))
+    (if (>= held 0) held (aref *thr-core* slot))))
 
 (defun os-weak-allow-p (slot)
   "under sched_lock before an unlocked turn: disable weak dispatch when SetThreadActivity paused SLOT"
@@ -716,10 +725,13 @@
   (let* ((cpu (aref *k-cpu* slot))
          (pc (a64-pc cpu))
          (n (ldb (byte 16 5) (wr32 pc)))
-         (base (* slot +k-weak-svc-count+)))
+         (base (* slot +k-weak-svc-stride+)))
     (declare (type a64 cpu) (type (unsigned-byte 64) pc) (type (unsigned-byte 32) n base))
     (case n
-      (#x10 ; svcGetCurrentProcessorNumber
+      (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
+            ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
+            ; core until the current unlocked turn ends (one turn at most), when sched-host-core-keep-p
+            ; sees the held core is outside sched-host-core-mask and releases it.
        (let ((core (aref *thr-held-core* slot)))
          (declare (type (signed-byte 32) core))
          (if (< core 0)
@@ -1027,7 +1039,7 @@
 ;; svcGetCurrentProcessorNumber: the core that runs the caller (ScarletNX's
 ;; svc_GetCurrentProcessorNumber)
 (defsvc get-current-processor-number
-  (aref *thr-core* *thr-current*))
+  (thread-current-core *thr-current*))
 
 (defsvc get-thread-core-mask
   (let ((slot (thread-handle thread-handle)))

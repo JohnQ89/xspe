@@ -501,7 +501,10 @@
        (= (aref *thr-state* slot) thread-ready)
        (= *sched-stop* sched-stop-running)
        (= *sched-world-stop* 0)
-       (not (sched-host-core-waiters-p))))
+       (not (sched-host-core-waiters-p))
+       (let ((lim (os-host-core-limit)))
+         (declare (type (unsigned-byte 32) lim))
+         (or (= lim 0) (logbitp core (sched-host-core-mask slot lim))))))
 
 (defun sched-host-core-parked (slot parked)
   "Change only SLOT's bit. Other threads may have parked while SLOT slept."
