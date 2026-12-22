@@ -260,7 +260,8 @@
                                                      (some (lambda (w) (mentions-p (cdr w) '(mem-read mem-write))) ws)))
                                          (no-trap (and mem-p r-traps `(and ,@(mapcar (lambda (tr) `(not ,tr)) r-traps))))
                                          (gwrite (and ws (cdr (first ws))))
-                                         (assume (if assume-fn (funcall assume-fn insn traps gwrite) no-trap)))
+                                         (assume (if assume-fn (funcall assume-fn insn traps gwrite) no-trap))
+                                         (all (list :proved)))
                                     (if (eq dest :writes)
                                         ;; each result against its plan: the first that is not proved, else proved
                                         (or (loop for (target . p) in (cdr plan)
@@ -270,8 +271,9 @@
                                                               (prove-write target (cdr w) p :host host :fields fields :slots slots
                                                                            :assume assume :isa guest :image image)
                                                               (list :unsupported (format nil "no write of ~S" target)))
-                                                  unless (eq (car r) :proved) return r)
-                                            '(:proved))
+                                                  unless (eq (car r) :proved) return r
+                                                  do (setq all (static-sides-proved r all)))
+                                            all)
                                         (prove-write (dest-target dest) gwrite plan :host host :fields fields
                                                      :slots slots :assume assume :isa guest :image image)))))))
                       (list name r us (prove-pair-traps guest host x image trap-ops)))))

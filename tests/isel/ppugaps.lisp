@@ -16,8 +16,10 @@
                isa.ppc::stvebx isa.ppc::stvehx isa.ppc::stvewx)))
   (multiple-value-bind (plans refusals)
       (guest-plans 'isa.ppc::ppu host :names names)
-    (format t "ppu gaps: ~D/~D planned, ~D refusals~%" (length plans) (length names) (length refusals))
+    ;; what a proof trusts is no refusal: named after the count of the instruction's plans
+    (format t "ppu gaps: ~D/~D planned, ~D refusals~%" (length plans) (length names) (count-if-not #'note-trusts refusals))
     (dolist (nm names)
-      (format t "  ~(~A~): ~D~%" (symbol-name nm) (length (cdr (assoc nm plans)))))
-    (unless (and (= (length plans) (length names)) (= (length refusals) 0))
+      (format t "  ~(~A~): ~D~@[, proved given ~{~A~^; ~}~]~%" (symbol-name nm) (length (cdr (assoc nm plans)))
+              (some #'note-trusts (remove nm refusals :key #'first :test-not #'eq))))
+    (unless (and (= (length plans) (length names)) (every #'note-trusts refusals))
       (error "isel_ppugaps: refusals ~S" refusals))))

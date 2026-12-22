@@ -35,6 +35,6 @@
                                 (getf bm :rec))))
                      *auto-pairs*)))
 
-  ;; and its auto pairs, each in its own variable (AUTO-PAIR-PLANS-FOR)
+  ;; and its auto pairs, each in its own variable (AUTO-PAIR-PLANS-FOR); on stderr, what their proofs trust
   (dolist (p (rec-auto-pairs))
-    (funcall (third p))))
+    (say-trusts (fourth p) (funcall (third p)) (and (fifth p) (funcall (fifth p))))))

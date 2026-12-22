@@ -1,5 +1,5 @@
-fmadds: proved
-fmsubs: proved
-fnmadds: proved
-fnmsubs: proved
+fmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
 [exit 0]

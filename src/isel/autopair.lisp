@@ -135,12 +135,12 @@
 
   (defun auto-pair-variant (isa host name variant &key slots files extra-readers fpr-compat addr-slots)
     "VARIANT of ISA instruction NAME on HOST proved by SAT (and sampled when not proved or
-     *AUTO-PAIR-SAMPLE-PROVED* is set) -> (values nil unsampled-p) when it holds, else (values reason nil)"
+     *AUTO-PAIR-SAMPLE-PROVED* is set) -> (values nil unsampled-p trusts) when it holds, else (values reason nil)"
     (let ((r (prove-guest-variant isa host name variant
                                   :slots slots :files files :extra-readers extra-readers
                                   :fpr-compat fpr-compat :addr-slots addr-slots)))
       (if (and (eq (car r) :proved) (not *auto-pair-sample-proved*))
-          (values nil nil)
+          (values nil nil (proof-trusts r))
           (multiple-value-bind (ok n)
               (let ((*seed* (guest-sample-seed name)))
                 ;; the samples run the guest's interpreter, whose console (an HLE build's gaps) is no report
@@ -157,25 +157,26 @@
                         (auto-pair-guard-unsat-p isa name (second variant) :slots slots))
                    (values "unsatisfiable guard" nil))
                   ((eq (car r) :proved)
-                   (values nil (and (> *auto-pair-samples* 0) (zerop n))))
+                   (values nil (and (> *auto-pair-samples* 0) (zerop n)) (proof-trusts r)))
                   (t
                    (values (format nil "not proved: ~(~A~)~@[ (~A)~]" (car r)
                                    (let ((why (second r))) (and (stringp why) (if (> (length why) 80) (subseq why 0 80) why))))
                            nil)))))))
 
   (defun auto-pair-check (isa host entry &key slots files extra-readers fpr-compat addr-slots)
-    "ENTRY (name variant ...) with its variants checked and proved -> (name kept-variants dropped-reasons unsampled-p)"
+    "ENTRY (name variant ...) with its variants checked and proved -> (name kept dropped-reasons unsampled-p trusts)"
     (destructuring-bind (name . variants) entry
       (let ((*prove-write-memo* (make-hash-table :test 'equal))
-            (kept nil) (why nil) (unsampled nil))
+            (kept nil) (why nil) (unsampled nil) (trusts nil))
         (dolist (v variants)
-          (multiple-value-bind (r uns)
+          (multiple-value-bind (r uns given)
               (auto-pair-variant isa host name v :slots slots :files files
                                  :extra-readers extra-readers :fpr-compat fpr-compat
                                  :addr-slots addr-slots)
             (when uns (setq unsampled t))
+            (dolist (x given) (pushnew x trusts :test #'string=))
             (if r (push r why) (push v kept))))
-        (list name (nreverse kept) (nreverse why) unsampled))))
+        (list name (nreverse kept) (nreverse why) unsampled (nreverse trusts)))))
 
   (defun auto-pair-trivial-p (variant)
     "does VARIANT (cost guards writes assume) write nothing? The variant of a case whose destination is a
@@ -198,7 +199,8 @@
      ((name variant ...) ...) in the ISA's order, the instructions with a proved variant; REFUSALS
      ((name reason) ...) the others, and the instructions some of whose variants (or cases the cover has
      no plan for) were dropped, with the first reason (a partial plan: the dropped guards run in the
-     interpreter; \"trivial: \" when each variant kept writes nothing, AUTO-PAIR-TRIVIAL-P)"
+     interpreter; \"trivial: \" when each variant kept writes nothing, AUTO-PAIR-TRIVIAL-P), and a \"warning: \"
+     of a whole plan: that no sample applied, or what its proof trusts (TRUST-NOTE)"
     (when (isel-superopt-enabled-p) (ensure-inferred-rules))
     (let* ((*auto-pair-limit* limit)
            ;; a trap on what an instruction reads is a guard, not a refusal: the plan writes the conditions,
@@ -224,14 +226,15 @@
                                                        (auto-pair-check isa host e :slots slots :files files
                                                                         :extra-readers extra-readers :fpr-compat fpr-compat
                                                                         :addr-slots addr-slots))))
-                                             (destructuring-bind (name kept why unsampled)
+                                             (destructuring-bind (name kept why unsampled &optional trusts)
                                                  (if (eq r :past-budget)
                                                      (list (first e) nil (list (format nil "past the effort budget of ~D check steps" *auto-pair-budget*)) nil)
                                                      r)
                                                (let ((why (if uncov (append why (list uncov)) why)))
                                                  (cons (and kept (list (cons name kept)))
                                                        (append (and why (list (list name (refusal-reason why kept #'auto-pair-trivial-p))))
-                                                               (and kept unsampled (list (list name "warning: proved, 0 samples applied"))))))))))))))
+                                                               (and kept unsampled (list (list name "warning: proved, 0 samples applied")))
+                                                               (and kept (trust-note name trusts)))))))))))))
       (flet ((at (e) (position (first e) todo)))
         (values (sort (loop for c in combined append (car c)) #'< :key #'at)
                 (sort (loop for c in combined append (cdr c)) #'< :key #'at)))))
@@ -282,11 +285,11 @@
            (warned (count-if (lambda (r) (eql 0 (search "warning: " (second r)))) refusals)))
       ;; an instruction whose only plans write nothing (AUTO-PAIR-TRIVIAL-P) is counted apart, not as planned
       (format t "~A: ~D of ~D instructions~:[~*~; (~D in all)~] with a proved plan (~D variants), ~D of them partial; ~
-                 ~D with only plans that write nothing (~D variants); ~D refused~%"
+                 ~D with only plans that write nothing (~D variants); ~D refused~@[; ~A~]~%"
               title (length real) total (/= parts 1) all (reduce #'+ real :key (lambda (p) (length (cdr p))))
               partial (length trivial) (- (reduce #'+ plans :key (lambda (p) (length (cdr p))))
                                           (reduce #'+ real :key (lambda (p) (length (cdr p)))))
-              (- (length refusals) partial (length trivial) warned))
+              (- (length refusals) partial (length trivial) warned) (trust-summary refusals))
       (let ((reasons nil))
         (dolist (r refusals)
           (let ((e (assoc (second r) reasons :test #'string=)))

@@ -491,6 +491,7 @@ xspe_eval_test(core_rview ${XSPE_CORE} ${xspe_tests}/core/rview.lisp ${xspe_test
 xspe_eval_test(core_dioph ${XSPE_CORE} ${xspe_tests}/core/dioph.lisp)
 # live core:rules integration of dioph (float bit-hacks, poly/Diophantine) and lperm (shuffle-chain fusion)
 xspe_eval_test(core_rules_cas ${XSPE_CORE} ${xspe_tests}/core/rules_cas.lisp)
+xspe_eval_test(core_trust ${XSPE_CORE} ${xspe_tests}/core/trust.lisp)
 xspe_eval_test(core_float ${XSPE_CORE} ${xspe_tests}/core/float.lisp)
 # SEXT with a run-time width (src/core/bits.lisp), evaluated and lowered (lower_sextw)
 xspe_eval_test(core_sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp ${xspe_tests}/core/run.lisp)

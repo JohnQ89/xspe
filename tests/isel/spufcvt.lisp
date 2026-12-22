@@ -9,13 +9,15 @@
     (destructuring-bind (nm expected-op) spec
       (multiple-value-bind (plans refusals)
           (guest-plans 'isa.spu::spu host :names (list nm))
-        (let* ((vs (cdr (assoc nm plans)))
+        ;; a refusal is any note but what a proof trusts, which the line names
+        (let* ((vs (cdr (assoc nm plans))) (given (note-trusts (find-if #'note-trusts refusals)))
+               (refusals (remove-if #'note-trusts refusals))
                (ops (remove-duplicates
                      (loop for v in vs
                            append (loop for w in (third v) append (plan-ops (cdr w))))
                      :test #'equal))
                (has-cvt (if (find expected-op ops :test #'equal) 1 0)))
-          (format t "~(~A~): plans ~D refusals ~D cvt ~D~%"
-                  (symbol-name nm) (length vs) (length refusals) has-cvt)
+          (format t "~(~A~): plans ~D refusals ~D cvt ~D~@[, proved given ~{~A~^; ~}~]~%"
+                  (symbol-name nm) (length vs) (length refusals) has-cvt given)
           (unless (and (= (length vs) 1) (= (length refusals) 0) (= has-cvt 1))
             (error "isel_spufcvt: ~A failed" nm)))))))

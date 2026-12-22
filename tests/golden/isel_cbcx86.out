@@ -1,4 +1,6 @@
-cbc -> x86-64: 164 of 165 instructions with a proved plan (164 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused
+cbc -> x86-64: 164 of 165 instructions with a proved plan (164 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused; 12 proved given a case that is sampled, not proved: sign-bit spelling (8), a single's comparison by its bits (4)
+  8 warning: proved given sign-bit spelling: fadd64 fsub64 fsqrt64 feq64 fne64 flt64 fle64 fcvt32
+  4 warning: proved given a single's comparison by its bits: feq32 fne32 flt32 fle32
   1 no case: a write it cannot take: (:EFFECT RAISE): halt
 x86 tiles: 1873 (cost model x86v4)
 add8 [504] (:GPR ISA.CBC::RD): (%1 ISA.X86::ADD.R/M64.R64 (:REG ISA.CBC::RA) (:REG ISA.CBC::RB)) (%2 ISA.X86::MOVZX.R32.R/M8 %1) verified 64/64

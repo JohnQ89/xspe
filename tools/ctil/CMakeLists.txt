@@ -275,6 +275,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/crypto/aes.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/crc.lisp
     ${PROJECT_SOURCE_DIR}/src/core/undef.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/refusal.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/core/native.lisp
     ${PROJECT_SOURCE_DIR}/src/core/console.lisp

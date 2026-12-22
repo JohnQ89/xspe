@@ -1,8 +1,8 @@
 ppu gaps: 28/28 planned, 0 refusals
-  fcmpu: 1
-  fcmpo: 1
-  vmaxfp: 1
-  vminfp: 1
+  fcmpu: 1, proved given sign-bit spelling
+  fcmpo: 1, proved given sign-bit spelling
+  vmaxfp: 1, proved given a single's comparison by its bits
+  vminfp: 1, proved given a single's comparison by its bits
   vnmsubfp: 1
   vrlb: 1
   vrlh: 1
@@ -17,10 +17,10 @@ ppu gaps: 28/28 planned, 0 refusals
   vcmpgtsb: 2
   vcmpgtsh: 2
   vcmpgtsw: 2
-  vcmpeqfp: 2
-  vcmpgefp: 2
-  vcmpgtfp: 2
-  vcmpbfp: 2
+  vcmpeqfp: 2, proved given a single's comparison by its bits
+  vcmpgefp: 2, proved given a single's comparison by its bits
+  vcmpgtfp: 2, proved given a single's comparison by its bits
+  vcmpbfp: 2, proved given a single's comparison by its bits
   lvebx: 2
   lvehx: 2
   lvewx: 2

@@ -1799,7 +1799,8 @@ clock only stops a search that would not end (`*auto-pair-limit*`): such
 an instruction is timed out, not refused, and the result is not kept in
 the search cache.
 Each variant of a plan is then checked on 8 samples and proved by SAT;
-only those that hold on every sample and are proved are kept. The build
+only those that hold on every sample and are proved are kept, with the
+names of what a proof trusts (docs/isel.md, the float exact cases). The build
 searches the plans ahead in 8 parts at once (cmake/pairplans.cmake). On
 the x86-64 table: 348 of the 835 instructions have a proved plan (747
 variants, 40 instructions partial: a variant not proved, or a case with

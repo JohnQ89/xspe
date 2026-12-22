@@ -949,6 +949,8 @@ def classify_refusal_reason(reason: str) -> str:
         return "container_full"
     if "past the effort budget" in low:
         return "effort_budget"
+    if low.startswith("warning: proved given "):
+        return "proved_given_a_trust"
     if low.startswith("warning:"):
         return "warning_unsampled"
     if ":wider-than-host" in low or "wider than host" in low:

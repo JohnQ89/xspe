@@ -6,15 +6,13 @@
 ;;;; flags too, so it says nothing of the floats a kit runs; isel_spua64 says nothing of the SPU's doubles for the same
 ;;;; reason. Here each scalar float instruction, each VMX one and each of those doubles is
 ;;;; searched and proved as the kit's build does it (GUEST-PLANS: the plans kept are the proved ones), one line
-;;;; each: its plans, or the reason it has none.
+;;;; each: proved, and given what (PLAN-VERDICT), or the reason it has none.
 (in-package :isel)
 
 (defun ppca64fp-report (title names &optional (guest 'isa.ppc::ppu))
   (multiple-value-bind (plans refusals)
       (guest-plans guest (isel-host :a64) :names names :narrow-scalar t :limit 3600)
-    (dolist (n names)
-      (let ((plan (assoc n plans)) (why (second (assoc n refusals))))
-        (format t "~(~A~): ~:[none~;proved~]~@[, ~A~]~%" n (cdr plan) why)))
+    (dolist (n names) (format t "~(~A~): ~A~%" n (plan-verdict n plans refusals)))
     (format t "~A: ~D of ~D with a proved A64 plan~%" title (length plans) (length names))))
 
 (ppca64fp-report "the PPU's scalar floats"

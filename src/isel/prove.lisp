@@ -2767,15 +2767,6 @@
     "ASSUME (a test, or nil) with TEST holding (VALUE t) or not"
     (let ((c (if value test `(not ,test)))) (if assume `(and ,assume ,c) c)))
 
-  (defun static-sides-proved (r1 r2)
-    "the status of a proof by a static test's two values, R1 and R2 the status of each: the first not proved,
-     else (:proved) with the :exact forms of both and the first :lemma of either"
-    (cond ((not (eq (car r1) :proved)) r1)
-          ((not (eq (car r2) :proved)) r2)
-          (t (let ((exact (union (getf (cdr r1) :exact) (getf (cdr r2) :exact) :test #'equal))
-                   (lemma (or (getf (cdr r1) :lemma) (getf (cdr r2) :lemma))))
-               (append (list :proved) (and exact (list :exact exact)) (and lemma (list :lemma lemma)))))))
-
   (defun static-pre-unsat-p (pre fields reg-width slots isa)
     "can no values of FIELDS and the state make the test PRE hold (a way of a static choice the guards do not
      take: a lane its field's value cannot name)?"

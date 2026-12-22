@@ -316,7 +316,7 @@
                        ;; the other writes where none holds (PROVE-TRAP-WRITES)
                        (trap (let ((e (assoc *guest-trap-place* effects :test #'equal)))
                                (and e (sublis view (cdr e) :test #'equal))))
-                       (quiet (if trap `(and ,pre (= ,trap 0)) pre)))
+                       (quiet (if trap `(and ,pre (= ,trap 0)) pre)) (all (list :proved)))
                   (values
                    (or (loop for (target . plan) in writes
                              for (place k) = (multiple-value-list (guest-wide-limb-of target stride sl limbs limb-width
@@ -358,9 +358,9 @@
                                             (cond ((not (and (eq (car r) :proved) (eq (car place) :slot) (= k 0) (> w limb-width)))
                                                    r)
                                                   ((wide-addr-slot-p (second place) addr-names)
-                                                   (prove-same `(wrap ,(- w limb-width) (ash (wrap ,w ,v) ,(- limb-width)))
-                                                               0
-                                                               :fields fields :slots proof-slots :assume quiet :isa isa))
+                                                   (static-sides-proved
+                                                    (prove-same `(wrap ,(- w limb-width) (ash (wrap ,w ,v) ,(- limb-width))) 0
+                                                                :fields fields :slots proof-slots :assume quiet :isa isa) r))
                                                   (t
                                                    (or (loop for m from 1 below limbs
                                                              for hi = (wide-hi-name (second place) m)
@@ -370,10 +370,12 @@
                                                                do (let ((hr (prove-same `(wrap ,mw (ash (wrap ,w ,v) ,(- (* m limb-width))))
                                                                                         `(wrap ,mw (:slot ,hi))
                                                                                         :fields fields :slots proof-slots :assume quiet :isa isa)))
-                                                                    (unless (eq (car hr) :proved) (return hr))))
+                                                                    (unless (eq (car hr) :proved) (return hr))
+                                                                    (setq r (static-sides-proved hr r))))
                                                        r)))))))
-                             unless (eq (car r) :proved) return (append r (list target)))
-                       (list :proved))
+                             unless (eq (car r) :proved) return (append r (list target))
+                             do (setq all (static-sides-proved r all)))
+                       all)
                    pin))))))))
 
   (defun guest-wide-exprs (writes host stride slots limbs limb-width view &key addr-slots)

@@ -10,4 +10,4 @@
   (multiple-value-bind (plans refusals)
       (guest-plans 'isa.ppc::ppu (isel-host :x86) :names names :strategy :best :narrow-scalar t :limit 3600)
     (dolist (n names)
-      (format t "~(~A~): ~:[none~;proved~]~@[, ~A~]~%" n (cdr (assoc n plans)) (second (assoc n refusals))))))
+      (format t "~(~A~): ~A~%" n (plan-verdict n plans refusals)))))

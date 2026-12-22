@@ -215,8 +215,8 @@
     #:aes-gcm-plan #:aes-gcm-stitched-kernel
     ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
     #:undefined #:undefined-behavior #:model-choice #:unsourced #:no-core-body #:*undefined*
-    ;; the reason a searched instruction is refused (refusal.lisp)
-    #:refusal-reason
+    ;; why a searched instruction is refused, and what a kept plan's proof trusts (refusal.lisp)
+    #:refusal-reason #:static-sides-proved #:proof-trusts #:trust-note #:note-trusts #:trust-summary #:say-trusts #:plan-verdict
     ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7
     #:borrow-out #:sub-overflow #:even-parity #:sats #:satu #:sats-p #:satu-p #:as-int
     #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-bits #:lut3-expression

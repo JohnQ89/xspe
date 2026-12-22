@@ -1926,10 +1926,11 @@
                                                           :fields (guest-field-widths isa insn)
                                                           :slots sl :assume assume :isa isa)))
                      (values (if (and (eq (car r) :proved) (host-entry host :trap-tiles nil))
-                                 (let ((tr (prove-no-host-traps writes host assume
-                                                                (list :fields (guest-field-widths isa insn) :slots sl
-                                                                      :isa isa :reg-width (target-width isa '(:gpr nil))))))
-                                   (if (eq (car tr) :proved) r tr))
+                                 (static-sides-proved
+                                  (prove-no-host-traps writes host assume
+                                                       (list :fields (guest-field-widths isa insn) :slots sl
+                                                             :isa isa :reg-width (target-width isa '(:gpr nil))))
+                                  r)
                                  r)
                              pin)))))))))
 
@@ -1943,17 +1944,17 @@
            (operand (host-entry host :operand))
            (host-trap (catch 'unprovable (host-plan-expr plan-trap host)))
            (keys (list :fields fields :slots slots :isa isa :reg-width (target-width isa '(:gpr nil))))
-           (quiet `(and ,assume (= ,guest-trap 0))))
+           (quiet `(and ,assume (= ,guest-trap 0)))
+           (others (remove *guest-trap-place* writes :key #'car :test #'equal)))
       (when (and (consp host-trap) (eq (car host-trap) :unsupported))
         (return-from prove-trap-writes host-trap))
       (let ((r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0))
                       :assume assume keys)))
-        (unless (eq (car r) :proved) (return-from prove-trap-writes r)))
-      (let ((r (prove-no-host-traps (remove *guest-trap-place* writes :key #'car :test #'equal) host quiet keys)))
-        (unless (eq (car r) :proved) (return-from prove-trap-writes r)))
-      (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal)
-                    (remove *guest-trap-place* writes :key #'car :test #'equal)
-                    :host host :fields fields :slots slots :assume quiet :isa isa)))
+        (when (eq (car r) :proved) (setq r (static-sides-proved r (prove-no-host-traps others host quiet keys))))
+        (if (eq (car r) :proved)
+            (static-sides-proved r (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal) others
+                                                 :host host :fields fields :slots slots :assume quiet :isa isa))
+            r))))
 
   (defun prove-guest-tilings (isa host tilings &key slots files extra-readers fpr-compat addr-slots)
     "-> (values rows pinned-count) for every variant of TILINGS, the instructions in WORKER-COUNT

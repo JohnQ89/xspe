@@ -1,0 +1,24 @@
+two parts: (:PROVED :EXACT ("sum's error") :LEMMA "no NaN")
+  (:PROVED :EXACT ("sum's error") :LEMMA "no NaN")
+  (:PROVED :EXACT ("round, to odd" "sum's error") :LEMMA "no NaN")
+  (:PROVED :ASSUME :UNSAFE-RM->RNE :EXACT ("round, to odd" "sum's error"))
+  (:REFUTED ((X . 1)))
+(:PROVED :EXACT ("sum's error") :LEMMA "no NaN") trusts ("sum's error")
+(:PROVED :EXACT ("round, to odd" "sum's error")) trusts ("round, to odd" "sum's error")
+(:PROVED :ASSUME :UNSAFE-RM->RNE) trusts ("unsafe-rm->rne")
+(:PROVED) trusts NIL
+(:REFUTED ((X . 1))) trusts NIL
+(:UNKNOWN) trusts NIL
+(FMADDS "warning: proved given round, to odd; sum's error") names ("round, to odd" "sum's error")
+(FADDS "warning: proved given sum's error") names ("sum's error")
+(DIVW "no covering of one") names NIL
+(FADDS "partial: no covering of a case") names NIL
+(NOP "warning: proved, 0 samples applied") names NIL
+2 proved given a case that is sampled, not proved: sum's error (2), round, to odd (1)
+nothing trusted: NIL
+fmadds: proved given round, to odd; sum's error
+fadds: proved given sum's error, partial: no covering of a case
+add: proved
+divw: none, no covering of one
+nop: proved, warning: proved, 0 samples applied
+[exit 0]

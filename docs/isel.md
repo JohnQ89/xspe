@@ -1200,7 +1200,12 @@ host forms finite (a widened single's exponent 255 is 1151, not 2047),
 proved by the SAT for all 2^32 values of each lane. The
 guest is spelled by the exact cases first, and the row names those it used
 (`by the exact cases: exact product`): the proof holds modulo them, and
-`isel_fexact` checks each on samples in every mode. A reader of single
+`isel_fexact` checks each on samples in every mode. A pair's plans keep the
+names too (`trust-note`, src/core/refusal.lisp): `guest-plans` gives
+`warning: proved given CASE; CASE` among its refusals, a warning since the
+plan is whole, the coverage report counts the instructions that stand on
+one, and a kit's load says the same on stderr for each pair its recompiler
+takes. A reader of single
 precision is blasted as `fexact-single-read` spells it, the quotient with
 its LET's variables put in so that it stands where the reader does; the
 variable that names such a quotient is blasted only when something reads it

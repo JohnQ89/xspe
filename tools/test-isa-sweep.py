@@ -206,6 +206,8 @@ class TestParsingAndClassification(unittest.TestCase):
             "not proved: unsupported (float)": "sat_unsupported",
             "a sample disagrees (3 of 8 hold)": "sample_mismatch",
             "unsatisfiable guard": "unsatisfiable_guard",
+            "warning: proved, 0 samples applied": "warning_unsampled",
+            "warning: proved given a case's name; another's": "proved_given_a_trust",
             "no case: unsourced: [KEY]: name and encoding only": "unsourced",
             "partial: unsourced: [KEY]: clamp on an integer is not said": "partial_unsourced",
             "plan did not read back identically (same-plans-p mismatch)": "memoize_failure",

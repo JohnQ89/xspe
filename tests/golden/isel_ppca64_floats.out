@@ -1,39 +1,39 @@
-fadd: proved
-fsub: proved
+fadd: proved given sign-bit spelling
+fsub: proved given sign-bit spelling
 fmul: proved
 fdiv: proved
-fsqrt: proved
-fmadd: proved
-fmsub: proved
-fnmadd: proved
-fnmsub: proved
+fsqrt: proved given sign-bit spelling
+fmadd: proved given sign-bit spelling
+fmsub: proved given sign-bit spelling
+fnmadd: proved given sign-bit spelling
+fnmsub: proved given sign-bit spelling
 frsp: proved
-fadds: proved
-fsubs: proved
-fmuls: proved
-fdivs: proved
+fadds: proved given sign-bit spelling; inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fsubs: proved given sign-bit spelling; inexact as two directed results; a directed result from the result to nearest and its residual's sign
+fmuls: proved given inexact as two directed results; sign-bit spelling; a directed result from the result to nearest and its residual's sign
+fdivs: proved given inexact as two directed results; sign-bit spelling; a directed result from the result to nearest and its residual's sign
 fsqrts: none, no covering: the host's tiles cover none of its cases
-fmadds: proved
-fmsubs: proved
-fnmadds: proved
-fnmsubs: proved
+fmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmadds: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
+fnmsubs: proved given sign-bit spelling; inexact as two directed results; a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error
 the PPU's scalar floats: 18 of 19 with a proved A64 plan
 vaddfp: proved
 vsubfp: proved
 vmaddfp: proved
 vnmsubfp: proved
-vmaxfp: proved
-vminfp: proved
+vmaxfp: proved given a single's comparison by its bits
+vminfp: proved given a single's comparison by its bits
 vrefp: proved
 vcfsx: proved
 vcfux: proved
 the PPU's VMX floats: 9 of 9 with a proved A64 plan
-dfa: proved
-dfs: proved
+dfa: proved given sign-bit spelling
+dfs: proved given sign-bit spelling
 dfm: proved
-dfma: proved
-dfms: proved
-dfnms: proved
-dfnma: proved
+dfma: proved given sign-bit spelling
+dfms: proved given sign-bit spelling
+dfnms: proved given sign-bit spelling
+dfnma: proved given sign-bit spelling
 the SPU's doubles: 7 of 7 with a proved A64 plan
 [exit 0]
