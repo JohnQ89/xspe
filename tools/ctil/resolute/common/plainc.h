@@ -159,12 +159,13 @@ float truncf(float x)
 
 double ldexp(double x, int n) { return scalbn(x, n); }
 
-/* 7.12.6.12: the integral part to *ip (truncated, with x's sign), the fraction returned */
+/* 7.12.6.12: the integral part to *ip (truncated, with x's sign), the fraction returned, x's sign on it too: a zero
+ * of that sign for an integral or infinite x (F.9.3.12) */
 double modf(double x, double *ip)
 {
 	double t = trunc(x);
 	*ip = t;
-	return x - t == x - t ? x - t : copysign(0.0, x); /* (inf - inf: NaN for an infinite x) */
+	return copysign(t == x ? 0.0 : x - t, x);
 }
 
 /* 7.12.9.2: the largest integral value not above x: truncated, less one for a negative x that had
@@ -180,30 +181,22 @@ double floor(double x)
 	return t > x ? t - 1.0 : t;
 }
 
-/* 7.12.7.4: x^y as 2^(y log2 |x|), the special cases of F.9.4.4 first: y 0 or x 1 -> 1; x 0 -> 0
- * or an infinity by y's sign (the sign of x kept for an odd integer y); x below 0 -> NaN unless y
- * is an integer, then the sign by y's parity */
+/* 7.12.7.4: x^y as 2^(y log2 |x|), the special cases of F.9.4.4 first: y 0 or x 1 -> 1, and -1 to an infinity;
+ * a finite x below 0 -> NaN unless y is an integer; x 0 -> 0 or an infinity by y's sign. The sign is x's for an
+ * odd integer y, else plus */
 float powf(float x, float y)
 {
-	double ax, r;
-	int odd = 0;
-	if (y == 0.0f || x == 1.0f)
+	double r;
+	int odd = fabsf(y) < 16777216.0f && truncf(y) == y && ((int32_t)y & 1);
+	if (y == 0.0f || x == 1.0f || (x == -1.0f && fabsf(y) == bitsf(0x7F800000u)))
 		return 1.0f;
-	if (x != x || y != y)
+	if (x != x || y != y || (x < 0.0f && fabsf(x) != bitsf(0x7F800000u) && truncf(y) != y))
 		return bitsf(0x7FC00000u);
-	if (x < 0.0f) {
-		if (truncf(y) != y)
-			return bitsf(0x7FC00000u);
-		odd = fabsf(y) < 16777216.0f && ((int32_t)y & 1);
-	}
-	if (x == 0.0f) {
-		odd = odd || (fabsf(y) < 16777216.0f && truncf(y) == y && ((int32_t)y & 1));
+	if (x == 0.0f)
 		r = y < 0.0f ? bitsd(0x7FF0000000000000ull) : 0.0;
-		return (float)(odd ? copysign(r, (double)x) : r);
-	}
-	ax = fabs((double)x);
-	r = exp2((double)y * log2(ax));
-	return (float)(odd ? -r : r);
+	else
+		r = exp2((double)y * log2(fabs((double)x)));
+	return (float)(odd ? copysign(r, (double)x) : r);
 }
 
 /* bcmp: memcmp's equality, which compiler-generated comparisons may call; DJGPP's libc provides it */

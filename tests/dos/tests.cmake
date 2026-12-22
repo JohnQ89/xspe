@@ -11,6 +11,19 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME dos_vbe_fields COMMAND dos_vbe_fields)
 
+# The plain C library functions the freestanding resolutes share (tools/ctil/resolute/common/plainc.h) against the
+# building system's.
+add_executable(dos_plainc ${xspe_tests}/dos/plainc.c)
+target_include_directories(dos_plainc PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # -fno-builtin: the functions under test and the system's are called, not folded
+    target_compile_options(dos_plainc PRIVATE -std=c99 -Wall -Wextra -Werror -fno-builtin)
+endif()
+if(NOT WIN32)
+    target_link_libraries(dos_plainc PRIVATE m)
+endif()
+add_test(NAME dos_plainc COMMAND dos_plainc)
+
 # Programs for MS-DOS (the dos resolute under the loader XSPE.COM, tools/dosload), run in 86Box under
 # FreeDOS: what they write to port 0xE9 against golden files. Registered only when the loader is built
 # and the inputs are given: an 86Box with [OPTN64]'s dos/86box.patch (port 0xE9 to a file, the exit
