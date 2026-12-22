@@ -1347,11 +1347,11 @@
      the NaN operands' and the constant of an invalid operation, then a binary32 or binary64 operation on PARAMS
      (a third choice is another operation: FMULX's 2.0); a minimum or a maximum has the first alone, its mode and
      its IND nil. NAN-ORDER is :own: a NaN operand but the guest's last is told by the reader's own test
-     (FP-NAN-RULE-VALUE)"
+     (FP-NAN-RULE-VALUE), and the last's is the host's result: so a host whose NaN arm does not read each has none"
     (let ((cur b) (ind nil) (n 0))
       (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
             do (setq ind (third cur) cur (fourth cur) n (1+ n)))
-      (when (and (consp cur) (member (second cur) '(:f32 :f64)))
+      (when (and (consp cur) (member (second cur) '(:f32 :f64)) (every (lambda (p) (mentions-p (third b) (list p))) params))
         (let* ((minmax (member (car cur) '(fmax fmin))) (args (if minmax (cddr cur) (cdddr cur))))
           (when (and (if minmax
                          (= n 1)

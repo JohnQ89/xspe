@@ -181,4 +181,7 @@ sum in rdn = FDIR-SUM32: 0 of 5000 differ
   without the overflow case: 304 differ; the operands unordered: 626 differ
   without the zero sum's sign: 222 differ
 the step of the wrong mode (toward +inf for toward zero): 1673 differ
+a host that gives the operands' NaN, the last first: an entry, a plan's form; the rule on it: proved
+a host that gives one constant: no entry, no plan's form; the rule on it: refuted
+a host that gives never the second factor's: no entry, no plan's form; the rule on it: refuted
 [exit 0]

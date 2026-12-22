@@ -721,3 +721,29 @@
                   (count-differences `(fadd :f32 ,rm x y) no-zero pairs '(x y)))))))
   (format t "the step of the wrong mode (toward +inf for toward zero): ~D differ~%"
           (count-differences '(fadd :f32 :rtz x y) (fdir-sum32 'x 'y :rup) pairs '(x y))))
+
+;; a made-up host's exact lane of a fused multiply-add whose choice among NaN operands is its own. The lane rule of a
+;; guest that quiets its first NaN (VMX's vmaddfp) leaves the last operand's NaN to the host (HOST-OWN-NAN-ENTRY), so
+;; only a host that gives an operand's NaN has an entry: one that gives a constant for any NaN, or never the third
+;; operand's, has none. With the entry read by hand, what the rule would make of such a host is refuted
+(let* ((*print-pretty* nil)
+       (any '(or (fnan-p :f32 a) (fnan-p :f32 b) (fnan-p :f32 c)))
+       (invalid '(or (and (finf-p :f32 a) (fzero-p :f32 b)) (and (fzero-p :f32 a) (finf-p :f32 b))
+                     (and (or (finf-p :f32 a) (finf-p :f32 b)) (finf-p :f32 c) (/= (logxor (fsign :f32 a) (fsign :f32 b)) (fsign :f32 c)))))
+       (guest '(if (or (fnan-p :f32 x) (fnan-p :f32 z) (fnan-p :f32 y))
+                (fquiet :f32 (if (fnan-p :f32 x) x (if (fnan-p :f32 z) z y)))
+                (ffma :f32 :rne x y z)))
+       (leaves '((x . (wrap 32 (:reg 0))) (y . (wrap 32 (:reg 1))) (z . (wrap 32 (:reg 2))))))
+  (loop for (what nan) in '(("the operands' NaN, the last first" (fquiet :f32 (if (fnan-p :f32 c) c (if (fnan-p :f32 b) b a))))
+                            ("one constant" #x7FC00000)
+                            ("never the second factor's" (if (fnan-p :f32 a) (fquiet :f32 a) (if (fnan-p :f32 c) (fquiet :f32 c) #x7FC00000))))
+        do (let* ((body `(if ,any ,nan (if ,invalid #x7FC00000 (ffma :f32 :rne a b c))))
+                  (tiles (list (list :op 'made-up :params '(a b c) :rkind (lane-kind 32) :exact t :body body)))
+                  (*tile-source* (lambda () tiles))
+                  (rule (first (fp-lane-fma-rule-alternatives guest 32)))
+                  (by-hand (first (fp-lane-fma-rule-form guest 32 (lambda (op fmt mode args)
+                                                                    (declare (ignore op fmt mode))
+                                                                    (values (sublis (mapcar #'cons '(a b c) args) body) #x7FC00000 :own))))))
+             (format t "a host that gives ~A: ~:[no entry~;an entry~], ~:[no plan's form~;a plan's form~]; the rule on it: ~(~A~)~%"
+                     what (host-exact-lane-entry (first tiles)) rule
+                     (first (prove-same (sublis leaves guest) (sublis leaves by-hand)))))))
