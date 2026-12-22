@@ -118,6 +118,8 @@ ok decode, scanlines cut short
 png: palette index 7 past PLTE's 3 entries
 cellPngDec: cellPngDecDecodeData: the PNG at 00800000 does not decode: CELL_PNGDEC_ERROR_STREAM_FORMAT
 ok decode, index past PLTE
+ok no room left in the HLE arena
+ok the staging area given back
 cellPngDec: cellPngDecClose: mainHandle 2E000000, subHandle 2E000004: no stream of that decoder: CELL_PNGDEC_ERROR_ARG
 ok close, no stream
 cellPngDec: cellPngDecDestroy: closes the 2 streams left open

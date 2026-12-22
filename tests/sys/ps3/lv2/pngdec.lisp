@@ -484,6 +484,16 @@
   (check "decode, index past PLTE" (decode-result (png-bytes p))
          (list cell_pngdec_error_stream_format cell_pngdec_dec_status_stop)))
 
+;;; ---- the working memory is not the HLE arena's --------------------------------------------------
+
+;; with less free there than the scanlines need, as a 2048 x 2048 picture leaves it, the picture decodes; and the
+;; staging area is as it was
+(let* ((im (make-test-image 40 40 6 8)) (bytes (png-bytes im :idat 4000)) (top lib:*stage-top*)
+       (taken (loop for a = (arena-alloc *sys-arena* 4096 4096) while (/= a 0) collect a)))
+  (check-decode "no room left in the HLE arena" *cpu* im bytes)
+  (check "the staging area given back" (- lib:*stage-top* top) 0)
+  (dolist (a taken) (arena-free *sys-arena* a)))
+
 ;; Close, Destroy
 (check "close, no stream" (pd *cpu* "cellPngDecClose" (main-h) (+ (main-h) 4)) cell_pngdec_error_arg)
 (open-bytes *good-png*)

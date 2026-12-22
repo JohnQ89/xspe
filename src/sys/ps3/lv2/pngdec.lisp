@@ -6,7 +6,11 @@
 ;;;; is started, so a CELL_PNGDEC_STOP in commandPtr is seen only before the
 ;;;; decoding begins. The decoder's memory is the HLE's: the game's malloc
 ;;;; and free callbacks must be given but are never called, and
-;;;; initSpaceAllocated and useMemorySpace say 0. A file source is read whole
+;;;; initSpaceAllocated and useMemorySpace say 0. What DecodeData works in (the
+;;;; image data in one piece and its scanlines, the size of the picture) is the
+;;;; staging area's (src/lib/util.lisp), free once the program is loaded, and
+;;;; given back before it returns: the HLE's arena, 16 MiB for everything, is
+;;;; smaller than one picture of 2048 x 2048. A file source is read whole
 ;;;; at Open through sys_fs (an fd of its own, closed again), from fileOffset
 ;;;; and for fileSize bytes (0: to the end). The output is 8-bit RGBA or ARGB,
 ;;;; one pixel a 4-byte word; another output colour space, depth or packing
@@ -378,24 +382,23 @@
                 " says CELL_PNGDEC_STOP: nothing decoded")
        cell_ok)
       (t
-       (let* ((need (lib:png-raw-size)) (isize lib:*png-idat-size*)
-              (idat (if (> (+ need isize) #xFFFFFFF) 0 (hle-alloc (max isize 16) 16)))
-              (raw (if (= idat 0) 0 (hle-alloc (ldb (byte 32 0) need) 16))))
+       (let* ((need (lib:png-raw-size)) (isize lib:*png-idat-size*) (top lib:*stage-top*)
+              (idat (if (> (+ need isize) #xFFFFFFF) 0 (lib:stage-alloc (max isize 16))))
+              (raw (if (= idat 0) 0 (lib:stage-alloc (ldb (byte 32 0) need)))))
          (cond
            ((> need #xFFFFFFFF)
             (pngdec-fail cell_pngdec_error_fatal "cellPngDecDecodeData" "a " (udec lib:*png-width*) "x"
                          (udec lib:*png-height*) " PNG is past what guest memory holds"))
            ((= raw 0)
-            (when (/= idat 0) (arena-free *sys-arena* idat))
-            (pngdec-fail cell_pngdec_error_fatal "cellPngDecDecodeData" "no room in HLE memory to decode a "
+            (setq lib:*stage-top* top)
+            (pngdec-fail cell_pngdec_error_fatal "cellPngDecDecodeData" "no room in the staging area to decode a "
                          (udec lib:*png-width*) "x" (udec lib:*png-height*) " PNG: " (udec isize)
                          " bytes of image data and " (udec need) " of scanlines"))
            (t
             (let ((r (lib:png-decode (aref *pngdec-src* j) (aref *pngdec-size* j) idat raw data
                                      (ldb (byte 32 0) (mem-read 64 ctrl)) (aref *pngdec-argb* j)
                                      (aref *pngdec-fixed* j) (aref *pngdec-alpha* j) (aref *pngdec-mode* j))))
-              (arena-free *sys-arena* raw)
-              (arena-free *sys-arena* idat)
+              (setq lib:*stage-top* top)
               (if (/= r lib:fmt-ok)
                   (pngdec-fail cell_pngdec_error_stream_format "cellPngDecDecodeData" "the PNG at "
                                (hex (aref *pngdec-src* j) 8) " does not decode")
