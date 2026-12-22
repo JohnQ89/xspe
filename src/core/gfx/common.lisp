@@ -127,12 +127,13 @@
         (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
-        (pr-pic-height p) 0 (pr-no-format p) 0 (pr-no-format-said p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
+        (pr-pic-height p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
         (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0
         (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0
         (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
   (present-pipe-ht-reset p)
-  (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
+  (texrefusal-reset (pr-refusal p))
+  (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-targets))
     (setf (aref (pr-target-layers p) i) 1 (aref (pr-target-use p) i) 0))
@@ -174,26 +175,76 @@
   (gfx-fit-rect sw sh aw ah))
 
 (defun present-note-no-format (p width height format backend)
-  "Count missing format and log once per surface format code -> 1 if newly reported, 0 if already said"
+  "Count a render target not made for want of a host format and say each surface format once -> 1 if newly reported, 0 if already said"
   (declare (type present p) (type u32 width height format) (type string backend))
-  (setf (pr-no-format p) (+ (pr-no-format p) 1))
-  (dotimes (i (pr-no-format-said p))
-    (when (= (aref (pr-no-format-codes p) i) format)
-      (return-from present-note-no-format 0)))
-  (when (< (pr-no-format-said p) 8)
-    (setf (aref (pr-no-format-codes p) (pr-no-format-said p)) format
-          (pr-no-format-said p) (+ (pr-no-format-said p) 1))
-    (host-write-string "present: render target ")
-    (host-write-udec width) (host-write-string "x") (host-write-udec height)
-    (host-write-string " of surface format ")
-    (host-write-string (present-surface-name format))
-    (host-write-string " (#x") (host-write-hex format 5)
-    (host-write-string ") has no ")
-    (host-write-string backend)
-    (host-write-string " format under this build's limits; not made")
-    (host-newline)
-    (return-from present-note-no-format 1))
+  (let ((r (pr-refusal p)))
+    (setf (texrefusal-count r) (+ (texrefusal-count r) 1))
+    (when (= (texrefusal-record r format) 1)
+      (host-write-string "present: render target ")
+      (host-write-udec width) (host-write-string "x") (host-write-udec height)
+      (host-write-string " of surface format ")
+      (host-write-string (present-surface-name format))
+      (host-write-string " (#x") (host-write-hex format 5)
+      (host-write-string ") has no ")
+      (host-write-string backend)
+      (host-write-string " format under this build's limits; not made")
+      (host-newline)
+      (return-from present-note-no-format 1)))
   0)
+
+;;; ---- refusal sentences shared by GPU hosts ----------------------------------------------------
+;;;
+;;; A format with no host format is refused, counted and said once. The count and the eight
+;;; guest formats already said live in TEXREFUSAL (state.lisp); each host supplies the rest of
+;;; the sentence in PRESENT-FORMAT-WHY. No message here builds a host prefix.
+
+(defmacro define-present-texture-names ()
+  "PRESENT-TEXTURE-NAME of the guests' texture formats, as a case table"
+  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (member :texture (tf-usage f)))) *texfmts*)))
+    `(defun present-texture-name (code)
+       "the name of texture format CODE"
+       (declare (type u32 code))
+       (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
+         (otherwise "?")))))
+
+(define-present-texture-names)
+
+(declaim (notinline present-format-why))
+
+(defun present-format-why (code use)
+  "why the host has no format for guest format CODE for USE, after its name and code: a host
+   defines this again"
+  (declare (type u32 code) (type u8 use))
+  (declare (ignore code use))
+  (host-write-string " has no host format for this use"))
+
+(defun present-texture-no-format (r code use)
+  "count a texture of guest format CODE that has no host format for USE (0 sampled, 1 with a depth
+   compare, else as a colour target), drawn without it. Say each format once (8 of them)."
+  (declare (type texrefusal r) (type u32 code) (type u8 use))
+  (setf (texrefusal-count r) (+ (texrefusal-count r) 1))
+  (when (= (texrefusal-record r code) 1)
+    (host-write-string "present: texture format ")
+    (host-write-string (present-texture-name code))
+    (host-write-string " (#x") (host-write-hex code 5)
+    (host-write-string (case use (0 ") sampled") (1 ") sampled with a depth compare") (otherwise ") as a colour target")))
+    (present-format-why code use)
+    (host-write-string "; drawn without it, and counted in the status line")
+    (host-newline))
+  nil)
+
+(defun present-texture-decoded (r code)
+  "count a compressed texture of guest format CODE decoded on the GPU. Say each format once."
+  (declare (type texrefusal r) (type u32 code))
+  (when (= (texrefusal-record r code) 1)
+    (host-write-string "present: texture format ")
+    (host-write-string (present-texture-name code))
+    (host-write-string " (#x") (host-write-hex code 5)
+    (host-write-string ") sampled")
+    (present-format-why code 0)
+    (host-write-string "; its blocks are decoded on the GPU")
+    (host-newline))
+  nil)
 
 (defun present-target-find-slot (p address width height format)
   "Find cached render target slot matching ADDRESS, WIDTH, HEIGHT, FORMAT -> slot or -1"

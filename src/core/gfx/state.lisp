@@ -3,6 +3,36 @@
 
 (in-package :present)
 
+;;; refusal accounting shared by render targets and textures: the count of refusals and the
+;;; guest format codes already said, up to eight, so one format is said once.
+
+(defconstant +texrefusal-codes+ 8)
+
+(defstruct (texrefusal (:conc-name texrefusal-))
+  (count 0 :type u32)
+  (said 0 :type u8)
+  (codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8))))
+
+(defun texrefusal-reset (r)
+  "forget the refusals (the device was opened or closed)"
+  (declare (type texrefusal r))
+  (setf (texrefusal-count r) 0 (texrefusal-said r) 0)
+  (dotimes (i +texrefusal-codes+) (setf (aref (texrefusal-codes r) i) 0))
+  nil)
+
+(defun texrefusal-record (r code)
+  "record guest format CODE as said, once -> 1 when it is new and there is room, else 0"
+  (declare (type texrefusal r) (type u32 code))
+  (dotimes (i (texrefusal-said r))
+    (when (= (aref (texrefusal-codes r) i) code)
+      (return-from texrefusal-record 0)))
+  (when (< (texrefusal-said r) +texrefusal-codes+)
+    (setf (aref (texrefusal-codes r) (texrefusal-said r)) code
+          (texrefusal-said r) (+ (texrefusal-said r) 1))
+    (return-from texrefusal-record 1))
+  0)
+
 (defmacro present-targets () 128)
 (defmacro present-pipelines () 1024)
 (defmacro present-pipe-ht-cap () 2048)
@@ -110,11 +140,8 @@
      (dyn-draws 0 :type u64)
      (dyn-emitted 0 :type u64)
      (dyn-skipped 0 :type u64)
-     ;; render targets not made for want of a host format: their surface formats (said once each)
-     (no-format-codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
-      :type (simple-array (unsigned-byte 32) (8)))
-     (no-format-said 0 :type u8)
-     (no-format 0 :type u32)
+     ;; render targets and textures not made for want of a host format: count and eight codes said once
+     (refusal (make-texrefusal) :type texrefusal)
      (skip-why (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
       :type (simple-array (unsigned-byte 32) (8)))
      ,@extra-slots))

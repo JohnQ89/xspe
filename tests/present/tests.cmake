@@ -124,6 +124,8 @@ if(present_rsx)
     xspe_eval_test(present_cleartrace ${present_lisp_pinned} ${present_t}/clearmask.lisp ${present_t}/clearmasktrace.lisp)
     # a texture whose format has no Vulkan format: drawn without it, counted, said once (notexformat.lisp)
     xspe_eval_test(present_notexformat ${present_lisp_pinned} ${present_t}/notexformat.lisp)
+    # the shared refusal accounting: a format is said once, eight fit, a reset clears (texrefusal.lisp)
+    xspe_eval_test(present_texrefusal ${present_lisp_pinned} ${present_t}/texrefusal.lisp)
     # a depth format of the spec's "one of", the device's picked at open (depthpick.lisp)
     xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
     # the pipeline cache: retired pipelines destroyed when the next frame begins

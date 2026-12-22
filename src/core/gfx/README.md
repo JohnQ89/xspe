@@ -22,8 +22,8 @@ Loaded in exact order by [src/present/files.cmake](../../present/files.cmake) af
 
 | File | Package | Role |
 |---|---|---|
-| [state.lisp](state.lisp) | `:present` | Shared presenter state struct definition across GPU hosts (Vulkan, Metal) |
-| [common.lisp](common.lisp) | `:present` | Backend-neutral presenter logic shared by Vulkan, Metal, and future backends |
+| [state.lisp](state.lisp) | `:present` | Shared presenter state struct definition across GPU hosts (Vulkan, Metal) and the `texrefusal` accounting record |
+| [common.lisp](common.lisp) | `:present` | Backend-neutral presenter logic shared by Vulkan, Metal, and future backends, including render-target and texture refusal accounting |
 | [texcache.lisp](texcache.lisp) | `:present` | Generic guest texture cache keyed by address/format/extent with write invalidation |
 | [progs.lisp](progs.lisp) | `:present` | Generic translated shader-program cache with write invalidation |
 | [input.lisp](input.lisp) | `:present` | Generic vertex-input and constant-buffer staging from guest memory |

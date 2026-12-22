@@ -45,9 +45,7 @@
   (vs-cache (make-stage-cache) :type stage-cache)
   (fs-cache (make-stage-cache) :type stage-cache)
   (dummy (make-array 10 :element-type 'u32 :initial-element 0) :type (simple-array u32 (10)))
-  (no-format 0 :type u32)
-  (no-format-codes (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
-  (no-format-said 0 :type u8)
+  (refusal (make-texrefusal) :type texrefusal)
   (untranslated 0 :type u32)
   (vp-up 0 :type u32) (vp-off 0 :type u32)
   (fp-up 0 :type u32) (fp-off 0 :type u32)
@@ -79,12 +77,12 @@
   (stage-cache-reset (vgx-fs-cache c) device)
   (progs-async-reset)
   (setf (vgx-vs-slot c) 0 (vgx-pending c) 0 (vgx-wb-said c) 0 (vgx-tex-dispatches c) 0 (vgx-tex-yuv c) 0
-        (vgx-no-format c) 0 (vgx-no-format-said c) 0 (vgx-tex-decoded c) 0
+        (vgx-tex-decoded c) 0
         (vgx-made c) 0 (vgx-failed c) 0 (vgx-untranslated c) 0
         (vgx-vp-up c) 0 (vgx-fp-up c) 0 (vgx-bound-up c) 0
         (vgx-efb-dirty c) 0 (vgx-efb-cpu-newer c) 1 (vgx-efb-zdirty c) 0 (vgx-efb-zcpu-newer c) 1 (vgx-batch-count c) 0)
+  (texrefusal-reset (vgx-refusal c))
   (dotimes (i 10) (setf (aref (vgx-dummy c) i) 0))
-  (dotimes (i 8) (setf (aref (vgx-no-format-codes c) i) 0))
   (dotimes (i 32) (setf (aref (vgx-kept-used c) i) 0))
   (dotimes (i 128) (setf (aref (vgx-mark-address c) i) 0))
   (setf (vgx-marks c) 0 (vgx-overwritten c) 0 (vgx-cube-copies c) 0)
@@ -1434,14 +1432,6 @@
         (= k (gfx-code texture-kind d2-array-shadow))
         (= k (gfx-code texture-kind cube-array-shadow)))))
 
-(defmacro define-present-vkgfx-texture-names ()
-  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (member :texture (tf-usage f)))) *texfmts*)))
-    `(defun present-vkgfx-texture-name (code)
-       (declare (type u32 code))
-       (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
-         (otherwise "?")))))
-(define-present-vkgfx-texture-names)
-
 (defmacro present-vkgfx-format-limits ()
   (cond ((eq isa.vk::*vk-limits-source* :spec)
          " has no Vulkan format on this device (XSPE_VK_LIMITS=spec: the device lacks it, or the driver table turns it off)")
@@ -1451,28 +1441,20 @@
          " has no Vulkan format on this device (XSPE_VK_LIMITS=profile: the device lacks it, or the driver table turns it off)")
         (t " has no Vulkan format under this build's limits (XSPE_VK_LIMITS=device: this GPU's formats)")))
 
-(defun present-vkgfx-texture-say-once (ctx code use tail)
-  (declare (type vkgfx ctx) (type u32 code) (type u8 use))
-  (dotimes (i (vgx-no-format-said ctx))
-    (when (= (aref (vgx-no-format-codes ctx) i) code) (return-from present-vkgfx-texture-say-once nil)))
-  (when (< (vgx-no-format-said ctx) 8)
-    (setf (aref (vgx-no-format-codes ctx) (vgx-no-format-said ctx)) code
-          (vgx-no-format-said ctx) (+ (vgx-no-format-said ctx) 1))
-    (host-write-string "present: texture format ") (host-write-string (present-vkgfx-texture-name code))
-    (host-write-string " (#x") (host-write-hex code 5)
-    (host-write-string (case use (0 ") sampled") (1 ") sampled with a depth compare") (otherwise ") as a colour target")))
-    (host-write-string (present-vkgfx-format-limits)) (host-write-string tail) (host-newline))
-  nil)
+(defun present-format-why (code use)
+  "why Vulkan has no format for guest format CODE for USE: this build's Vulkan formats"
+  (declare (type u32 code) (type u8 use))
+  (declare (ignore code use))
+  (host-write-string (present-vkgfx-format-limits)))
 
 (defun present-vkgfx-texture-no-format (ctx code use)
   (declare (type vkgfx ctx) (type u32 code) (type u8 use))
-  (setf (vgx-no-format ctx) (+ (vgx-no-format ctx) 1))
-  (present-vkgfx-texture-say-once ctx code use "; drawn without it, and counted in the status line"))
+  (present-texture-no-format (vgx-refusal ctx) code use))
 
 (defun present-vkgfx-texture-decoded (ctx code)
   (declare (type vkgfx ctx) (type u32 code))
   (setf (vgx-tex-decoded ctx) (+ (vgx-tex-decoded ctx) 1))
-  (present-vkgfx-texture-say-once ctx code 0 "; its blocks are decoded on the GPU"))
+  (present-texture-decoded (vgx-refusal ctx) code))
 
 (defun present-vkgfx-sampler-normalized (ctx p g u)
   "cached VkSampler for unit U forcing normalised coordinates while preserving G's unnormalized flag"
@@ -2264,7 +2246,7 @@
 (defun present-replay-made () (vgx-made *vkgfx*))
 (defun present-replay-failed () (vgx-failed *vkgfx*))
 (defun present-replay-untranslated () (vgx-untranslated *vkgfx*))
-(defun present-replay-no-format () (vgx-no-format *vkgfx*))
+(defun present-replay-no-format () (texrefusal-count (vgx-refusal *vkgfx*)))
 (defun present-replay-tex-decoded () (vgx-tex-decoded *vkgfx*))
 
 (defun present-replay-add-untranslated (n)

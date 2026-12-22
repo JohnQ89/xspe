@@ -205,9 +205,9 @@
 (defun present-close ()
   "End any active pass/frame, wait for the GPU, release Metal objects, and close the device"
   (let ((p *present*))
-    (when (> (pr-no-format p) (pr-no-format-said p))
+    (when (> (texrefusal-count (pr-refusal p)) (texrefusal-said (pr-refusal p)))
       (host-write-string "present: ")
-      (host-write-udec (pr-no-format p))
+      (host-write-udec (texrefusal-count (pr-refusal p)))
       (host-write-string " times a render target was not made for want of a Metal format")
       (host-newline))
     (when (= (pr-open p) 1)

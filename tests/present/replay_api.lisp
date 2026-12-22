@@ -26,7 +26,7 @@
     (check "stage-samplers 1 0" (present-replay-stage-samplers 1 0) #xF0)
     (check "stage-aux 1 0" (present-replay-stage-aux 1 0) 7)
     (setf (vgx-made vx) 3 (vgx-failed vx) 1 (vgx-untranslated vx) 2
-          (vgx-no-format vx) 4 (vgx-tex-decoded vx) 5)
+          (texrefusal-count (vgx-refusal vx)) 4 (vgx-tex-decoded vx) 5)
     (check "counters read from vkgfx"
            (list (present-replay-made)
                  (present-replay-failed)
