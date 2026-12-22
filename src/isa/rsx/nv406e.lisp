@@ -136,9 +136,11 @@
 
 (defun rsx-flip-done (rsx)
   "the display took the last flip: the flip is done (cellGcmGetFlipStatus), label 1 (what cellGcmSetWaitFlip waits
-   on) is cleared, the flip handler is owed a call. From then the game may write the buffer shown before it"
+   on) is cleared, the flip handler is owed a call, the buffer is the one shown (cellGcmGetCurrentDisplayBufferId).
+   From then the game may write the buffer shown before it"
   (declare (type rsx rsx))
   (setf (rsx-flip-latch rsx) 0
+        (rsx-shown-buffer rsx) (rsx-flip-buffer rsx)
         (rsx-flip-status rsx) 0
         (rsx-flip-handlers rsx) (wrap 32 (+ (rsx-flip-handlers rsx) 1)))
   (unless (= (rsx-label-base rsx) 0)
@@ -148,8 +150,9 @@
 
 (defun rsx-flip (rsx buffer)
   "show display buffer BUFFER: the presenter is told (the flip event), and the flip is done (RSX-FLIP-DONE) at
-   once, or, when the machine's display takes it later (the event set RSX-FLIP-LATCH), at the display's vblank that
-   takes it. A flip before the last one was taken completes the last one first"
+   once; or, when it waits for the vblank (RSX-FLIP-WAIT) or the machine's display takes it later (the event set
+   RSX-FLIP-LATCH), then: label 1 is -1 until it is, the value the system library gives it before its flip method
+   [PS3GCMSYS]. A flip before the last one was taken completes the last one first"
   (declare (type rsx rsx) (type u32 buffer))
   (when (= (rsx-flip-latch rsx) 1)
     (rsx-flip-done rsx))
@@ -162,8 +165,8 @@
               (rsx-color-format-code 8)))
   (rsx-display-check rsx (rsx-flip-buffer rsx))
   (rsx-event rsx +rsx-event-flip+)
-  (when (= (rsx-flip-latch rsx) 0)
-    (rsx-flip-done rsx))
+  (cond ((and (= (rsx-flip-latch rsx) 0) (= (rsx-flip-wait rsx) 0)) (rsx-flip-done rsx))
+        ((/= (rsx-label-base rsx) 0) (mem-write 32 (+ (rsx-label-base rsx) #x10) #xFFFFFFFF)))
   nil)
 
 ;; the driver info area: 8 heads of #x40 bytes from #x10B8, each with its
@@ -182,23 +185,33 @@
   (when (< i 2)
     (setf (aref (rsx-queue-handlers rsx) i) (wrap 32 (+ (aref (rsx-queue-handlers rsx) i) 1)))))
 
+;; The FIFO does not stand at a flip that waits for the vblank. The system library sets label 1 before the flip
+;; method, and what makes the RSX wait for the flip is cellGcmSetWaitFlip, the wait for label 1 to be 0
+;; [PS3GCMSYS]: a FIFO that stood at the flip would need neither. A game counts on it: it writes its frame's number
+;; to a label just before the flip, and once it reads that number it writes the next frame over the same commands,
+;; those after the flip too.
+;;
+;; A flip method while one waits takes its place: the later picture is shown, and the two have one end at the vblank,
+;; with one call of the flip handler. What a console does then is not measured. A FIFO that held at the second flip
+;; would lose no picture, but it would stop such a program for good at that flip, the way it did at the first: one
+;; that waits for no flip in its lists and goes by its label alone. RPCS3 lets the later flip take the place too
+;; (RSXDisplayEngine.cpp [RPCS3], facts only).
 (defun rsx-flip-synced (rsx buffer)
-  "a flip method of display buffer BUFFER: at once, or with FLIP-SYNC 1 once
-   the display's next vblank came (RSX-VBLANK); until then the FIFO waits
-   at it, as at a semaphore"
+  "a flip method of display buffer BUFFER: the picture is the buffer's as the FIFO passes the method. With
+   FLIP-SYNC 1 the flip is done at the display's next vblank (RSX-VBLANK), and the FIFO goes on meanwhile"
   (declare (type rsx rsx) (type u32 buffer))
-  (if (or (= (rsx-flip-sync rsx) 0) (= (rsx-flip-wait rsx) 2))
-      (progn (rsx-stream-flush rsx)
-             (setf (rsx-flip-wait rsx) 0)
-             (rsx-flip rsx buffer))
-      (setf (rsx-flip-wait rsx) 1 (rsx-status rsx) +rsx-blocked+)))
+  (rsx-stream-flush rsx)
+  (setf (rsx-flip-wait rsx) (rsx-flip-sync rsx))
+  (rsx-flip rsx buffer))
 
 (defun rsx-vblank (rsx)
-  "the display's vertical blank: the flip the FIFO waits at may show when it
-   next runs -> 1 when a flip waited, else 0"
+  "the display's vertical blank: the flip that waited for it is done, or left to the machine's display when that
+   takes it later (RSX-FLIP-LATCH) -> 1 when a flip waited, else 0"
   (declare (type rsx rsx))
   (if (= (rsx-flip-wait rsx) 1)
-      (progn (setf (rsx-flip-wait rsx) 2) 1)
+      (progn (setf (rsx-flip-wait rsx) 0)
+             (when (= (rsx-flip-latch rsx) 0) (rsx-flip-done rsx))
+             1)
       0))
 
 (defun rsx-resolve-flip-buffer (rsx head value)

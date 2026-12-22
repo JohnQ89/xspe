@@ -96,17 +96,24 @@
 (emit *frame*)
 (check "nothing ran yet" (list (control 1) (gfx-clear-serial (rsx-gfx *gcm-rsx*))) (list #x1000 0))
 (check "set flip" (gcm "cellGcmSetFlip" (ctx) 1) cell_ok)
-;; the default flip mode is VSYNC: the frame ran, the FIFO waits at the flip for the next vblank
-(check "VSYNC: the flip waits" (list (gcm "cellGcmGetFlipStatus") (rsx-flips *gcm-rsx*) (rsx-status *gcm-rsx*)
-                                     (gfx-clear-serial (rsx-gfx *gcm-rsx*)) (hexs (control 2)))
-       (list cell_gcm_display_flip_status_waiting 0 +rsx-blocked+ 1 "00000007"))
+;; the default flip mode is VSYNC: the frame ran and the FIFO is past the flip, which waits for the next vblank
+(defun flip-label () (hexs (mem-read 32 (+ *gcm-labels* #x10))))
+(defun shown-buffer ()
+  "the id cellGcmGetCurrentDisplayBufferId gives"
+  (gcm "cellGcmGetCurrentDisplayBufferId" (+ *m* #x880))
+  (mem-read 8 (+ *m* #x880)))
+(check "VSYNC: the flip waits, the FIFO does not"
+       (list (gcm "cellGcmGetFlipStatus") (rsx-flips *gcm-rsx*) (rsx-status *gcm-rsx*)
+             (gfx-clear-serial (rsx-gfx *gcm-rsx*)) (hexs (control 2)) (flip-label))
+       (list cell_gcm_display_flip_status_waiting 1 +rsx-idle+ 1 "00000007" "FFFFFFFF"))
 (check "VSYNC: the next vblank is a deadline" (plat-next-deadline) (vblank-time (+ *plat-vblanks* 1)))
 (gcm-service)
-(check "VSYNC: still waiting" (list (rsx-flips *gcm-rsx*) (rsx-status *gcm-rsx*)) (list 0 +rsx-blocked+))
+(check "VSYNC: still waiting, buffer 0 on the screen" (list (gcm "cellGcmGetFlipStatus") (flip-label) (shown-buffer))
+       (list cell_gcm_display_flip_status_waiting "FFFFFFFF" 0))
 (gcm-vblank 16683)
 (check "flipped at the vblank" (list (gcm "cellGcmGetFlipStatus") (rsx-flips *gcm-rsx*) (rsx-flip-buffer *gcm-rsx*)
-                                     (gcm "cellGcmGetLastFlipTime"))
-       (list cell_gcm_display_flip_status_done 1 1 16683))
+                                     (gcm "cellGcmGetLastFlipTime") (flip-label) (shown-buffer))
+       (list cell_gcm_display_flip_status_done 1 1 16683 "00000000" 1))
 (check "no deadline without a flip waiting" (plat-next-deadline) no-deadline)
 (check "caught up" (list (control 0) (control 1) (rsx-status *gcm-rsx*))
        (list (- (ctx-field 2) *io*) (- (ctx-field 2) *io*) +rsx-idle+))
@@ -356,8 +363,8 @@
     (mem-write 32 *gcm-control* (- (ctx-field 2) *io*))         ; the game's flush
     (gcm-service)
     (check "resc: the flip waits for the vblank (VSYNC)"
-           (list (- (rsx-flips *gcm-rsx*) flips) (resc "cellRescGetFlipStatus"))
-           (list 0 cell_gcm_display_flip_status_waiting))
+           (list (- (rsx-flips *gcm-rsx*) flips) (resc "cellRescGetFlipStatus") (rsx-status *gcm-rsx*))
+           (list 1 cell_gcm_display_flip_status_waiting +rsx-blocked+))   ; at cellRescSetWaitFlip's wait
     (gcm-vblank 50050)
     (check "resc: flipped to buffer 1, the status done"
            (list (- (rsx-flips *gcm-rsx*) flips) (rsx-flip-buffer *gcm-rsx*) (resc "cellRescGetFlipStatus"))
@@ -508,3 +515,91 @@
   (check "cellRescSetWaitFlip resumes and writes 3-word wait"
          (list (hexs (ppu-npc *cpu*)) (hexs (mem-read 32 (+ custom 8))) (hexs (mem-read 32 (+ seg-b 4))))
          (list (hexs caller-lr) (hexs (+ seg-b 12)) "00000010")))
+
+;;; A game with two command lists, used in turn. A list waits for the last flip, writes its frame's number to label
+;;; 66, flips, and jumps back to the frame's segment. Once the game reads a frame's number there it writes the
+;;; frame after next over the same list, the jump after the flip too. Here it does so before the first flip's
+;;; vblank: a FIFO that stood at that flip would go on into the third frame's jump, to PUT, and run neither the
+;;; second frame nor the third.
+(gcm "cellGcmSetFlipMode" cell_gcm_display_vsync)
+(let ((lists '(#x80000 #x90000)) (flips (rsx-flips *gcm-rsx*)) (label (+ *gcm-labels* (* 16 66)))
+      (get (control 1)) (time 1000000) (wait t))
+  (labels ((put-words (io items)
+             (loop for w in (rsx-assemble io items) for a from (+ *io* io) by 4 do (mem-write 32 a w)))
+           (segment (n) (+ #xA0000 (* 16 n)))
+           (frame (n)
+             (let ((list (nth (mod n 2) lists)))
+               (put-words list `(,@(when wait '((NV406E_SEMAPHORE_OFFSET #x10) (NV406E_SEMAPHORE_ACQUIRE 0)))
+                                 (NV406E_SEMAPHORE_OFFSET #x420) (NV406E_SEMAPHORE_RELEASE ,n)
+                                 (GCM_FLIP_COMMAND ,(mod n 2)) (:jump ,(+ (segment n) 4))))
+               (put-words (segment n) `((:jump ,list)))
+               (put-words (+ (segment (- n 1)) 4) `((:jump ,(segment n))))
+               (mem-write 32 *gcm-control* (+ (segment n) 4))
+               (gcm-service)))
+           (start ()                     ; no frame done yet, the FIFO at segment 0's end
+             (mem-write 32 label 0)
+             (mem-write 32 *gcm-control* (+ (segment 0) 4))
+             (mem-write 32 (+ *gcm-control* 4) (+ (segment 0) 4)))
+           (flush-words (items)          ; ITEMS alone, from there, not run yet
+             (start)
+             (put-words (+ (segment 0) 4) items)
+             (mem-write 32 *gcm-control* (+ (segment 0) 4 (* 4 (length (rsx-assemble 0 items))))))
+           (run-words (items) (flush-words items) (gcm-service))
+           (done () (mem-read 32 label))
+           (vblank () (incf time 16683) (gcm-vblank time) (done)))
+    (start)
+    (setf (rsx-flip-wait *gcm-rsx*) 0)    ; not the flip the checks above left waiting
+    (mem-write 32 (+ *gcm-labels* #x10) 0)
+    (frame 1)
+    (check "two lists: frame 1 is done" (done) 1)
+    (frame 2)
+    (frame 3)
+    (check "frame 2 waits for frame 1's flip" (list (done) (flip-label)) (list 1 "FFFFFFFF"))
+    (check "then a frame a vblank, none lost" (list (vblank) (vblank) (vblank)) (list 2 3 3))
+    (check "three flips done, the FIFO at its end"
+           (list (- (rsx-flips *gcm-rsx*) flips) (flip-label) (control 1) (rsx-status *gcm-rsx*))
+           (list 3 "00000000" (+ (segment 3) 4) +rsx-idle+))
+    ;; two flips with no wait between them: the second takes the first one's place, one end at the vblank (not
+    ;; measured on a console)
+    (let ((handlers (rsx-flip-handlers *gcm-rsx*)))
+      (run-words '((GCM_FLIP_COMMAND 0) (GCM_FLIP_COMMAND 1) (NV406E_SEMAPHORE_OFFSET #x420) (NV406E_SEMAPHORE_RELEASE 9)))
+      (check "a second flip does not hold the FIFO" (list (done) (rsx-status *gcm-rsx*) (flip-label))
+             (list 9 +rsx-idle+ "FFFFFFFF"))
+      (check "the second is shown at the vblank, with one handler call"
+             (list (vblank) (shown-buffer) (flip-label) (- (rsx-flip-handlers *gcm-rsx*) handlers))
+             (list 9 1 "00000000" 1)))
+    ;; the same two lists with no wait for the flip in them: each frame is written over the frame before last once
+    ;; that one's number is read, and every frame runs
+    (start)
+    (setq wait nil)
+    (let ((sent 2))
+      (frame 1) (frame 2)
+      (dotimes (v 4)
+        (loop while (and (< sent 6) (>= (done) (- sent 1))) do (incf sent) (frame sent))
+        (vblank))
+      (check "lists that wait for no flip: 6 frames sent, 6 run" (list sent (done) (control 1))
+             (list 6 6 (+ (segment 6) 4))))
+    ;; cellGcmSetFlipImmediate in VSYNC mode, then a flip of the FIFO before the vblank: the later one stays
+    (setq *gcm-imm-flip-pending* 1 *gcm-imm-flip-id* 0)
+    (run-words '((GCM_FLIP_COMMAND 1)))
+    (vblank)
+    (check "an immediate flip, then the FIFO's: the FIFO's is shown" (list (rsx-flip-buffer *gcm-rsx*) (shown-buffer))
+           (list 1 1))
+    ;; the other way round, the FIFO's flip flushed and not run yet: both are shown, the immediate one last
+    (let ((handlers (rsx-flip-handlers *gcm-rsx*)) (index (logand (+ *gcm-flip-queue-write* 1) 7)))
+      (setf (aref *gcm-flip-queue* index) 0 *gcm-flip-queue-write* index)
+      (flush-words '((GCM_FLIP_COMMAND 1)))
+      (gcm "cellGcmSetFlipImmediate" index)
+      (check "the FIFO's flip, then an immediate one: both, the immediate one stays"
+             (list (rsx-flip-buffer *gcm-rsx*) (progn (vblank) (shown-buffer)) (- (rsx-flip-handlers *gcm-rsx*) handlers))
+             (list 1 0 2)))
+    ;; a VSYNC flip waits and the mode changes: an immediate flip takes its place, one handler call for the two
+    (let ((handlers (rsx-flip-handlers *gcm-rsx*)))
+      (run-words '((GCM_FLIP_COMMAND 1)))
+      (gcm "cellGcmSetFlipMode" cell_gcm_display_hsync)
+      (rsx-flip *gcm-rsx* 0)
+      (check "a VSYNC flip, then an HSYNC immediate one: buffer 0, one handler call"
+             (progn (vblank) (list (shown-buffer) (- (rsx-flip-handlers *gcm-rsx*) handlers))) (list 0 1)))
+    (mem-write 32 *gcm-control* get)
+    (mem-write 32 (+ *gcm-control* 4) get)))
+(gcm "cellGcmSetFlipMode" cell_gcm_display_hsync)

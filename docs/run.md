@@ -1086,7 +1086,8 @@ have a version of its own too (`define-state-version`, `src/run/machine.lisp`):
 it raises it when its states gain or lose a part of the machine, and a state of
 another version, or from before it had one, is refused with both said. The Game
 Boy, the Game Boy Advance, the Mega Drive and the Atari 2600 are at version 2,
-the first that holds their sound devices (`tests/run/statesnd.cmake`). The guest's
+the first that holds their sound devices (`tests/run/statesnd.cmake`). The PS3 is at
+version 1: a flip that waits for the vblank has the RSX's FIFO past it. The guest's
 clock (the timebase, which reads the host's monotonic clock) goes on from the
 one the state recorded, so a state saved before a reboot does not see time go
 back by the host's uptime. The PS3 also checks its HLE function list: guest memory

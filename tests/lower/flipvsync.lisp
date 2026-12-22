@@ -2,13 +2,13 @@
 ;;;; buffer waits for the FIFO.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A PPU program in the default flip mode (VSYNC) queues 6 flips back to back, faster than the vblank,
-;;;; then waits for its flip handler's 6 calls. The handler records cellGcmGetLastFlipTime and
-;;;; cellGcmGetVBlankCount: one flip a vblank, each at its vblank's time. Then a seventh flip waits in the
-;;;; first segment of the command buffer while the program fills both segments with commands, as a game's
-;;;; inline commands do, calling context->callback at each segment's end: the callback that wraps back into
-;;;; the segment the FIFO waits in returns only once that flip showed and the RSX left it, and every
-;;;; command written runs (REF is the last one's).
+;;;; A PPU program in the default flip mode (VSYNC) queues 6 flips back to back, faster than the vblank, the
+;;;; FIFO waiting for each (cellGcmSetWaitFlip), then waits for its flip handler's 6 calls. The handler records cellGcmGetLastFlipTime and
+;;;; cellGcmGetVBlankCount: one flip a vblank, each at its vblank's time. Then the FIFO waits for a seventh
+;;;; flip (cellGcmSetWaitFlip) in the first segment of the command buffer while the program fills both segments
+;;;; with commands, as a game's inline commands do, calling context->callback at each segment's end: the
+;;;; callback that wraps back into the segment the FIFO waits in returns only once that flip showed and the RSX
+;;;; left it, and every command written runs (REF is the last one's).
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -27,10 +27,11 @@
       (li 3 0) (li 4 0) (li 5 256) (li 6 64) (li 7 32) ,@(gcall "cellGcmSetDisplayBuffer")
       (li 3 1) (lis 4 0) (ori 4 4 #x8000) (li 5 256) (li 6 64) (li 7 32) ,@(gcall "cellGcmSetDisplayBuffer")
       (addi 3 30 #x80) ,@(gcall "cellGcmSetFlipHandler")
-      ;; 6 flips, back to back
+      ;; 6 flips, back to back, each waited for by the FIFO
       (li 29 0)
       v-flip
       (lwz 3 #x700 30) (andi. 4 29 1) ,@(gcall "cellGcmSetFlip")
+      (lwz 3 #x700 30) ,@(gcall "cellGcmSetWaitFlip")
       (addi 29 29 1) (cmpwi 29 6) (bne v-flip)
       ,@(hcall "sys_time_get_system_time") (std 3 #x40 30)
       v-wait
@@ -38,8 +39,9 @@
       (li 3 1000) ,@(syscall 141)
       (b v-wait)
       v-shown
-      ;; a seventh flip waits in the first segment; fill the buffer past it
+      ;; the FIFO waits for a seventh flip in the first segment; fill the buffer past it
       (lwz 3 #x700 30) (li 4 0) ,@(gcall "cellGcmSetFlip")
+      (lwz 3 #x700 30) ,@(gcall "cellGcmSetWaitFlip")
       (li 29 1)
       v-fill
       (lwz 9 #x700 30) (lwz 10 8 9) (lwz 11 4 9)

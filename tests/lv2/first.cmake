@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The smallest program for the PS3's GameOS (first.c), made as the kit for LV2 is (tools/lv2/lv2prog.cmake: clang and
 # ld.lld, no SDK) and run in the PS3 kit of this build: its lines on the TTY, the file it writes and its status.
+# Then a save state of it (docs/run.md, "Save states"): the kit loads what it saved, and refuses another version's.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
 #       [-DFLASH=<a PS3's dev_flash>] [-DPYTHON=<python3>] -P first.cmake
 # FLASH: an mle kit enters the program through the firmware's liblv2, as the console does.
@@ -51,3 +52,34 @@ foreach(form ${forms})
     endif()
     message("${form}: PASS")
 endforeach()
+# control(VAR COMMANDS): what the kit says to these control commands, the program not run yet
+function(control var commands)
+    file(WRITE ${OUT}/commands.txt "${commands}quit\n")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY XDG_DATA_HOME=${OUT}/elf/data
+            ${KIT} --no-gpu --deterministic --control --fs-root ${OUT}/elf/fs ${flash} ${OUT}/first.elf
+        WORKING_DIRECTORY ${OUT} INPUT_FILE ${OUT}/commands.txt
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+    set(${var} "${out}${err}" PARENT_SCOPE)
+endfunction()
+control(own "save own.state\nload own.state\n")
+if(NOT own MATCHES "ok saved frame 0\n" OR NOT own MATCHES "ok loaded frame 0\n")
+    message(FATAL_ERROR "the kit does not load the state it saved:\n${own}")
+endif()
+if(PYTHON)
+    # the version is a 32-bit global of the state: its name, its size (8 bytes) and its value
+    execute_process(COMMAND ${PYTHON} -c "
+import sys
+b = bytearray(open('own.state', 'rb').read())
+i = b.lower().find(b'state_version'); j = b.find(b'\\x04' + bytes(7), i)
+if i < 0 or j < 0 or j - i > 40: sys.exit('the state holds no version')
+b[j + 8] += 1
+open('other.state', 'wb').write(b)" WORKING_DIRECTORY ${OUT} RESULT_VARIABLE rc ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "the version was not found in the state: ${err}")
+    endif()
+    control(other "load other.state\n")
+    if(NOT other MATCHES "this is a state of version [0-9]+, and this kit loads version [0-9]+ only: refused")
+        message(FATAL_ERROR "a state of another version was not refused by name:\n${other}")
+    endif()
+endif()
+message("state: PASS")

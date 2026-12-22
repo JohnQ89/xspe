@@ -34,9 +34,9 @@ ok report local
 ok flip waiting
 ok nothing ran yet
 ok set flip
-ok VSYNC: the flip waits
+ok VSYNC: the flip waits, the FIFO does not
 ok VSYNC: the next vblank is a deadline
-ok VSYNC: still waiting
+ok VSYNC: still waiting, buffer 0 on the screen
 ok flipped at the vblank
 ok no deadline without a flip waiting
 ok caught up
@@ -155,4 +155,14 @@ ok default context invokes replaced guest callback
 ok default context resumes flip after nested user command
 ok cellRescSetWaitFlip tail-calls guest callback with 3 words
 ok cellRescSetWaitFlip resumes and writes 3-word wait
+ok two lists: frame 1 is done
+ok frame 2 waits for frame 1's flip
+ok then a frame a vblank, none lost
+ok three flips done, the FIFO at its end
+ok a second flip does not hold the FIFO
+ok the second is shown at the vblank, with one handler call
+ok lists that wait for no flip: 6 frames sent, 6 run
+ok an immediate flip, then the FIFO's: the FIFO's is shown
+ok the FIFO's flip, then an immediate one: both, the immediate one stays
+ok a VSYNC flip, then an HSYNC immediate one: buffer 0, one handler call
 [exit 0]

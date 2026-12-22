@@ -37,9 +37,10 @@
 ;;;;            display's next vblank, as the mode's name says (lv1's
 ;;;;            display sync, L1GPU_DISPLAY_SYNC_VSYNC in Linux's ps3gpu.h;
 ;;;;            PSL1GHT's GCM_FLIP_VSYNC "flip on vertical sync"): the FIFO
-;;;;            waits at the flip until GCM-VBLANK, and the flip's time
-;;;;            (cellGcmGetLastFlipTime) is the vblank's. HSYNC flips show
-;;;;            at once (an hsync is microseconds away).
+;;;;            goes on past it, and GCM-VBLANK ends it, label 1, the
+;;;;            status and the handler's call; the flip's time
+;;;;            (cellGcmGetLastFlipTime) is the vblank's. HSYNC flips are
+;;;;            done at once (an hsync is microseconds away).
 ;;;;   queue    cellGcmSetPrepareFlip shows nothing: it queues a display
 ;;;;            buffer under a flip index (8 indices in a ring) and puts the
 ;;;;            queue method in the FIFO; cellGcmSetFlipImmediate flips the
@@ -378,7 +379,10 @@
       +rsx-idle+
       (let ((flips (rsx-flips *gcm-rsx*)))
         (rsx-run *gcm-rsx* gcm-service-budget)
-        (unless (= flips (rsx-flips *gcm-rsx*))
+        ;; a flip of the FIFO after an immediate one that still waits takes its place, as after another of the FIFO's
+        (unless (= flips (rsx-flips *gcm-rsx*)) (setq *gcm-imm-flip-pending* 0))
+        ;; a flip done at once; one that waits for the vblank is done there (gcm-vblank)
+        (unless (or (= flips (rsx-flips *gcm-rsx*)) (= (rsx-flip-wait *gcm-rsx*) 1))
           (let ((now (clock-now)))
             (setq *gcm-last-flip-time* now)
             (rsx-lv2-on-flip now (rsx-flip-buffer *gcm-rsx*))))
@@ -387,8 +391,8 @@
 
 (defun gcm-vblank (at)
   "A vertical blank at virtual time AT (60 times a second, from the
-   platform's timer): count it, owe the vblank handler a call, and show the
-   flip the FIFO waits at (VSYNC), at AT"
+   platform's timer): count it, owe the vblank handler a call, and end the
+   flip that waits for it (VSYNC), at AT"
   (declare (type (unsigned-byte 64) at))
   (setq *gcm-vblank-count* (wrap 32 (+ *gcm-vblank-count* 1))
         *gcm-last-vblank-time* at)
@@ -402,21 +406,23 @@
   ;; a progressive output has one field: its second V is this vblank
   (unless (or (= *gcm-second-v-handler* 0) (= *gcm-second-v-frequency* cell_gcm_display_frequency_disable))
     (setq *gcm-second-v-handlers* (wrap 32 (+ *gcm-second-v-handlers* 1))))
-  (when (= *gcm-imm-flip-pending* 1)
-    (setq *gcm-imm-flip-pending* 0)
-    (rsx-flip *gcm-rsx* *gcm-imm-flip-id*)
-    (setq *gcm-last-flip-time* at)
-    (rsx-lv2-on-flip at *gcm-imm-flip-id*))
-  (when (and (= (rsx-vblank *gcm-rsx*) 1) (/= *gcm-control* 0))
-    (let ((flips (rsx-flips *gcm-rsx*)))
-      (gcm-service)
-      (unless (= flips (rsx-flips *gcm-rsx*))
-        (setq *gcm-last-flip-time* at))
+  ;; the FIFO's flip that waited is over before an immediate one shows, and the FIFO goes on after both
+  (let ((waited (rsx-vblank *gcm-rsx*)))
+    (when (= waited 1)
+      (setq *gcm-last-flip-time* at)
+      (rsx-lv2-on-flip at (rsx-flip-buffer *gcm-rsx*)))
+    (when (= *gcm-imm-flip-pending* 1)
+      (setq *gcm-imm-flip-pending* 0)
+      (rsx-flip *gcm-rsx* *gcm-imm-flip-id*)
+      (setq *gcm-last-flip-time* at)
+      (rsx-lv2-on-flip at *gcm-imm-flip-id*))
+    (when (and (= waited 1) (/= *gcm-control* 0))
+      (gcm-service)                      ; the FIFO, where it waited for label 1
       (hle-retry-wake *gcm-control*)))   ; a full command buffer waits for the FIFO
   nil)
 
 (defun gcm-flip-waits-p ()
-  "does a VSYNC flip (FIFO or immediate) wait for the next vblank, or a flip for the display to take it?"
+  "does a VSYNC flip (the FIFO's or an immediate one) wait for the next vblank, or a flip for the display to take it?"
   (or (= (rsx-flip-wait *gcm-rsx*) 1) (= *gcm-imm-flip-pending* 1) (= (rsx-flip-latch *gcm-rsx*) 1)))
 
 (defun gcm-next-handler ()
@@ -500,7 +506,7 @@
 
 (defun gcm-next-free-p (context)
   "has the RSX left the segment after the default context's current one? It
-   may not have when the FIFO waits (a semaphore, a VSYNC flip): the next
+   may not have when the FIFO waits (a semaphore, label 1's too): the next
    segment then still holds commands it has to run"
   (declare (type (unsigned-byte 32) context))
   (gcm-flush context)
@@ -847,7 +853,8 @@
   *gcm-display-info*)
 
 (defhle "cellGcmSys" "cellGcmGetCurrentDisplayBufferId" ((id u32))
-  (mem-write 8 id (rsx-flip-buffer *gcm-rsx*))
+  ;; the buffer on the screen: a flip that waits for the vblank has not changed it yet
+  (mem-write 8 id (rsx-shown-buffer *gcm-rsx*))
   cell_ok)
 
 (defhle "cellGcmSys" "cellGcmGetFlipStatus" ()
@@ -1087,6 +1094,7 @@
                         (udec *gcm-flip-queue-write*) "): CELL_GCM_ERROR_FAILURE"))
            cell_gcm_error_failure)
           ((= *gcm-flip-mode* cell_gcm_display_vsync)
+           (gcm-service)                 ; what the game flushed before this call runs before it, a flip too
            (setq *gcm-imm-flip-pending* 1 *gcm-imm-flip-id* id)
            cell_ok)
           (t (rsx-flip *gcm-rsx* id)
@@ -1465,7 +1473,9 @@
                  (return)))))
        (when (> flip-idx 7) (setq flip-idx 0))
        (if (= *gcm-flip-mode* cell_gcm_display_vsync)
-           (setq *gcm-imm-flip-pending* 1 *gcm-imm-flip-id* flip-idx)
+           (progn
+             (gcm-service)               ; what the game flushed before this call runs before it, a flip too
+             (setq *gcm-imm-flip-pending* 1 *gcm-imm-flip-id* flip-idx))
            (progn
              (rsx-flip r flip-idx)
              (let ((now (clock-now)))

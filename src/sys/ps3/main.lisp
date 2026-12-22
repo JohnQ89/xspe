@@ -27,7 +27,8 @@
 ;;;; are what the tests check.
 
 (defpackage :sys.ps3.main
-  (:use :cl :core :lib :isa.ppc :sys.ps3.lv2 :sys.ps3.loader :sys.ps3.rec :sys.ps3.present :run))
+  (:use :cl :core :lib :isa.ppc :sys.ps3.lv2 :sys.ps3.loader :sys.ps3.rec :sys.ps3.present :run)
+  (:import-from :run #:machine-before-save))    ; run does not export it: a defun here without this is never called
 
 (in-package :sys.ps3.main)
 
@@ -96,7 +97,11 @@
 (defparameter *run-unknown* 0)         ; calls of unknown imports and syscalls
 
 ;; LV2's globals and the thread machinery's (define-lv2-state), with the boot thread's PPU and the run's counters
-(define-lv2-state :variables (*cpu* *run-total* *run-todo* *run-unknown*))
+(define-lv2-state :variables (*cpu* *run-total* *run-todo* *run-unknown* *state-version*))
+
+;; what the states hold is of this version, and a state of another one is refused. Version 1: a flip that waits for the
+;; vblank has the FIFO past it (rsx-flip-wait), where the FIFO stood at it in the states before
+(defconstant ps3-state-version 1)
 
 ;;; ---- --watch ADDR[,LEN] (src/sys/ps3/lv2/watch.lisp) -------------------------------------------
 
@@ -371,8 +376,11 @@
   "the guest threads on the deterministic scheduler: --deterministic, or a build without host threads"
   (or (= *opt-deterministic* 1) (not (build-has :threads-host))))
 
-(defun machine-before-load () (hle-state-before-load))
-(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (hle-state-after-load r))
+(defun machine-before-save () (setq *state-version* ps3-state-version) nil)
+(defun machine-before-load () (setq *state-version* 0) (hle-state-before-load))
+(defun machine-state-check (r)
+  (declare (type (signed-byte 32) r))
+  (hle-state-after-load (state-version-check r ps3-state-version)))
 
 (defun machine-loaded ()
   "a state was loaded: the recompiler starts empty, the options again, the output's mode told again; the arrays

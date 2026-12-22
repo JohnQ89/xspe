@@ -10,10 +10,10 @@
 ;;;; is on the virtual clock (CLOCK-NOW) and runs the same every time:
 ;;;;
 ;;;;  - GCM-SERVICE runs the FIFO from GET towards PUT (cheap when idle);
-;;;;  - every vblank due by the clock is counted (GCM-VBLANK), and shows a
-;;;;    VSYNC flip the FIFO waits at; with a vblank handler set or such a
+;;;;  - every vblank due by the clock is counted (GCM-VBLANK), and ends the
+;;;;    VSYNC flip that waits for it; with a vblank handler set or such a
 ;;;;    flip, the next vblank is a deadline, so a sleeping game still sees
-;;;;    time pass and the flip shows at the vblank's time;
+;;;;    time pass and the flip ends at the vblank's time;
 ;;;;  - AUDIO-UPDATE runs the audio periods due;
 ;;;;  - a handler call the RSX owes (GCM-NEXT-HANDLER) starts as a thread of
 ;;;;    the highest priority on a stack of its own, running handler(arg) and

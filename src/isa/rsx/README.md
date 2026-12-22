@@ -94,10 +94,13 @@ becomes `flip-buffer`, `flips` counts it, `flip-status` becomes 0
 (`CELL_GCM_DISPLAY_FLIP_STATUS_DONE`), label 1 (16 bytes at `label-base` +
 #x10, what `cellGcmSetWaitFlip` waits on) is cleared, and `flip-handlers`
 counts a flip handler call the HLE owes the PPU. With `flip-sync` 1 (the
-HLE's `CELL_GCM_DISPLAY_VSYNC` flip mode) a flip method shows only after the
-display's next vertical blank: the FIFO waits at it (`+rsx-blocked+`,
-`flip-wait` 1, as at a semaphore) until the HLE calls `rsx-vblank`
-(`flip-wait` 2), and the flip shows when the FIFO next runs. Before the event the
+HLE's `CELL_GCM_DISPLAY_VSYNC` flip mode) the picture is still the one the
+FIFO passes the flip method with, but the flip is done, label, status and
+handler, only at the display's next vertical blank, when the HLE calls
+`rsx-vblank`. Meanwhile (`flip-wait` 1) label 1 holds -1 and the FIFO goes
+on: a command list waits for the flip only where it waits for label 1. A
+second flip method in that time takes the first one's place (not measured
+on a console). `shown-buffer` is the buffer of the last flip that is done. Before the event the
 buffer's bytes are hashed: `first-content` keeps the first flip showing more
 than one colour, and `cpu-frames` counts the flips whose bytes changed since
 that buffer's previous flip with no RSX write into it (`display-written`,

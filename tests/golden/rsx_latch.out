@@ -1,7 +1,7 @@
 a display that takes it at once: flips 1 buffer 0, status 0, handlers owed 1, label 1 0, waits for the display 0
-a display that takes it later: flips 2 buffer 1, status 1, handlers owed 1, label 1 1, waits for the display 1
+a display that takes it later: flips 2 buffer 1, status 1, handlers owed 1, label 1 FFFFFFFF, waits for the display 1
 taken: flips 2 buffer 1, status 0, handlers owed 2, label 1 0, waits for the display 0
-flip to 0, not taken: flips 3 buffer 0, status 1, handlers owed 2, label 1 1, waits for the display 1
-flip to 1 before 0 was taken: flips 4 buffer 1, status 0, handlers owed 3, label 1 0, waits for the display 1
+flip to 0, not taken: flips 3 buffer 0, status 1, handlers owed 2, label 1 FFFFFFFF, waits for the display 1
+flip to 1 before 0 was taken: flips 4 buffer 1, status 0, handlers owed 3, label 1 FFFFFFFF, waits for the display 1
 1 taken: flips 4 buffer 1, status 0, handlers owed 4, label 1 0, waits for the display 0
 [exit 0]

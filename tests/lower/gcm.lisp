@@ -59,7 +59,7 @@
     (line "flip status before" (call-hle "cellGcmSys" "cellGcmGetFlipStatus" cpu))
     (mem-write 32 *gcm-control* (- (ctx-current) +io+))
     (line "service" (gcm-service))
-    ;; the VSYNC flip mode's: the FIFO waits at the flip until the next vblank
+    ;; the VSYNC flip mode's: the FIFO is past the flip, which is done at the next vblank
     (line "flips before the vblank" (rsx-flips *gcm-rsx*))
     (gcm-vblank 16683)
     (line "flip time" (call-hle "cellGcmSys" "cellGcmGetLastFlipTime" cpu))
