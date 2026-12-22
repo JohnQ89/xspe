@@ -1,103 +1,98 @@
-;;;; cmd.lisp - GX's command stream: the opcodes, the CP, XF and BP writes, display lists, draws and their primitives.
+;;;; cmd.lisp - GX's command stream: the opcodes as an ISA, display lists, draws and their primitives.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The stream is bytes, big-endian, an opcode then what it takes ([LIBOGC]
-;;;; gx.h's GX_LOAD_*_REG macros and GX_Begin; [YAGCD] chapter 5):
+;;;; gx.h's GX_LOAD_*_REG macros and GX_Begin; [YAGCD] chapter 5; [DOLPHIN]
+;;;; VideoCommon/OpcodeDecoding.h). A command is an instruction of the ISA GX
+;;;; whose word is the opcode above the operands, the last byte lowest: its
+;;;; operands' bytes, and so where the next command starts, are what its fields
+;;;; take (GX-OPERAND-BYTES). LOAD_XF_REG's words and a draw's vertices follow
+;;;; the command as data: its body sets what the stream then expects (STATE).
 ;;;;
-;;;;   00h          NOP
-;;;;   08h r v      LOAD_CP_REG: CP register r (8 bits) = v (32)
-;;;;   10h n a v..  LOAD_XF_REG: n + 1 words (16 bits) from XF address a (16)
-;;;;   20h-38h i w  LOAD_INDX_A-D: (w >> 12) + 1 words to XF address w & FFFh,
-;;;;                from element i (16 bits) of array 12-15 (CP ACh-AFh, BCh-BFh)
-;;;;   40h a s      CALL_DL: s bytes of commands at a (32 bits each)
-;;;;   44h, 48h     a performance metric; INVL_VC, the vertex cache: nothing here
-;;;;   61h w        LOAD_BP_REG: BP register w >> 24 = w & FFFFFFh, through the
-;;;;                mask BP FEh set for this one write
-;;;;   80h-BFh n    a draw of n (16 bits) vertices of vertex format op & 7:
-;;;;                quads (80h, 88h), triangles (90h), a strip (98h), a fan
-;;;;                (A0h), lines (A8h), a line strip (B0h), points (B8h)
+;;;; What a command sets off is a call by name: GX-BP-WRITE, GX-CP-WRITE and
+;;;; GX-XF-WRITE (a register written, regs.lisp), GX-XF-WRITE-INDEXED,
+;;;; GX-CALL (a display list), DRAW-VERTEX (a vertex of no bytes).
 ;;;;
-;;;; BP writes that act: 45h the draw-done (the pixel engine's finish), 47h a
-;;;; token, 48h a token with its interrupt, 52h a copy (copy.lisp), 65h a TLUT
-;;;; load (bits 0-9 its place in texture memory's upper half in 512-byte
-;;;; units, 10-20 its size in 32-byte lines, from memory at BP 64h * 32).
-;;;; E0h-E7h with bit 23 set are the TEV's constants, kept apart from its
-;;;; registers ([LIBOGC] GX_SetTevKColor).
+;;;; No instruction: 44h, which asks for performance counters none here keeps
+;;;; ([DOLPHIN]: a game sends it and reads the counters; skipped), and every
+;;;; byte no source names (skipped and counted, +GAP-OPCODE+).
 
 (in-package :isa.gx)
 
-(defun xf-write (g addr v)
-  (declare (type flipper g) (type u32 addr v))
-  (gx-host-flush g)
-  (cond ((< addr #x800) (setf (aref (fl-xf g) addr) v))
-        ((and (>= addr #x1000) (< addr (+ #x1000 +xr-count+))) (setf (aref (fl-xr g) (- addr #x1000)) v))
-        (t nil))
-  nil)
+;;; ---- a register written: what a host holds is drawn first, with the state it was given in --------------
 
-(defun tlut-load (g v)
-  (declare (type flipper g) (type u32 v))
-  (let ((src (ash (bpf g #x64 0 24) 5)) (at (* 512 (ldb (byte 10 0) v))) (bytes (* 32 (ldb (byte 11 10) v))))
-    (declare (type u32 src at bytes))
-    (dotimes (i bytes)
-      (setf (aref (fl-tmem g) (logand (+ at i) (- +tmem-size+ 1))) (gx-read8 g (+ src i)))))
-  nil)
-
-(defun bp-write (g w)
+(defun gx-bp-write (g w)
   "LOAD_BP_REG's word W"
   (declare (type flipper g) (type u32 w))
-  (let* ((reg (ldb (byte 8 24) w)) (v (ldb (byte 24 0) w)) (mask (fl-bp-mask g)))
-    (declare (type u8 reg) (type u32 v mask))
-    (gx-host-flush g)
-    (cond ((= reg #xFE) (setf (fl-bp-mask g) v))
-          ((and (>= reg #xE0) (<= reg #xE7) (logbitp 23 v))
-           (setf (aref (fl-kreg g) (- reg #xE0)) v (fl-bp-mask g) #xFFFFFF))
-          (t
-           (setf (aref (fl-bp g) reg) (logior (logand (aref (fl-bp g) reg) (logxor mask #xFFFFFF)) (logand v mask))
-                 (fl-bp-mask g) #xFFFFFF)
-           (case reg
-             (#x45 (setf (fl-finish g) (wrap 32 (+ (fl-finish g) 1))))
-             (#x47 (setf (fl-token g) (ldb (byte 16 0) v)))
-             (#x48 (setf (fl-token g) (ldb (byte 16 0) v) (fl-token-int g) (wrap 32 (+ (fl-token-int g) 1))))
-             (#x52 (gx-copy g))
-             (#x65 (tlut-load g v))
-             (t nil)))))
+  (gx-host-flush g)
+  (gx-bp-put g w)
   nil)
 
+(defun gx-cp-write (g addr v)
+  (declare (type flipper g) (type u8 addr) (type u32 v))
+  (gx-host-flush g)
+  (gx-cp-put g addr v)
+  nil)
+
+(defun gx-xf-write (g addr v)
+  (declare (type flipper g) (type (unsigned-byte 16) addr) (type u32 v))
+  (gx-host-flush g)
+  (gx-xf-put g addr v)
+  nil)
+
+(defun gx-xf-write-indexed (g addr from count)
+  "COUNT words of memory at FROM to the XF from ADDR"
+  (declare (type flipper g) (type (unsigned-byte 12) addr) (type u32 from) (type (unsigned-byte 5) count))
+  (dotimes (i count)
+    (gx-xf-write g (+ addr i) (gx-read32 g (wrap 32 (+ from (* 4 i))))))
+  nil)
+
+(defun gx-tlut-load (g at lines)
+  "LINES of 32 bytes from memory at BP 64h's address to the texture memory's upper half, AT in 512-byte units"
+  (declare (type flipper g) (type (unsigned-byte 10) at) (type (unsigned-byte 11) lines))
+  (let ((src (ash (gx-get g TLUT_FROM address) 5)))
+    (declare (type u32 src))
+    (dotimes (i (* 32 lines))
+      (setf (aref (fl-tmem g) (logand (+ (* 512 at) i) (- +tmem-size+ 1))) (gx-read8 g (+ src i)))))
+  nil)
+
+;;; ---- a draw's vertices ----------------------------------------------------------------------------------
+
 (defun prim-slot (prim n)
-  "the slot vertex N of a primitive PRIM (the opcode's high five bits) takes"
-  (declare (type u8 prim) (type u32 n))
+  "the slot vertex N of a primitive PRIM (DRAW's field) takes"
+  (declare (type (unsigned-byte 3) prim) (type u32 n))
   (case prim
-    ((#x80 #x88) (logand n 3))
-    ((#x90 #x98) (mod n 3))
-    (#xA0 (if (= n 0) 0 (+ 1 (logand (- n 1) 1))))
-    ((#xA8 #xB0) (logand n 1))
-    (t 0)))
+    ((0 1) (logand n 3))
+    ((2 3) (mod n 3))
+    (4 (if (= n 0) 0 (+ 1 (logand (- n 1) 1))))
+    ((5 6) (logand n 1))
+    (t 0)))                            ; a point
 
 (defun assemble (g prim n)
   "the primitives vertex N (just transformed) completes"
-  (declare (type flipper g) (type u8 prim) (type u32 n))
+  (declare (type flipper g) (type (unsigned-byte 3) prim) (type u32 n))
   (case prim
-    ((#x80 #x88) (when (= (logand n 3) 3) (gx-host-triangle g 0 1 2) (gx-host-triangle g 0 2 3)))
-    (#x90 (when (= (mod n 3) 2) (gx-host-triangle g 0 1 2)))
-    (#x98 (when (>= n 2)
+    ((0 1) (when (= (logand n 3) 3) (gx-host-triangle g 0 1 2) (gx-host-triangle g 0 2 3)))
+    (2 (when (= (mod n 3) 2) (gx-host-triangle g 0 1 2)))
+    (3 (when (>= n 2)
             (let ((a (mod (- n 2) 3)) (b (mod (- n 1) 3)) (c (mod n 3)))
               (declare (type (unsigned-byte 2) a b c))
               (if (= (logand n 1) 1) (gx-host-triangle g b a c) (gx-host-triangle g a b c)))))
-    (#xA0 (when (>= n 2) (gx-host-triangle g 0 (+ 1 (logand (- n 2) 1)) (+ 1 (logand (- n 1) 1)))))
-    (#xA8 (when (= (logand n 1) 1) (gx-line g 0 1)))
-    (#xB0 (when (>= n 1) (gx-line g (logand (- n 1) 1) (logand n 1))))
-    (#xB8 (gx-point g 0))
+    (4 (when (>= n 2) (gx-host-triangle g 0 (+ 1 (logand (- n 2) 1)) (+ 1 (logand (- n 1) 1)))))
+    (5 (when (= (logand n 1) 1) (gx-line g 0 1)))
+    (6 (when (>= n 1) (gx-line g (logand (- n 1) 1) (logand n 1))))
+    (7 (gx-point g 0))
     (t nil))
   nil)
 
 (defun draw-vertex (g)
   "the vertex in BUF, the draw's next"
   (declare (type flipper g))
-  (let ((prim (logand (fl-op g) #xF8)) (n (fl-vtx-n g)))
-    (declare (type u8 prim) (type u32 n))
+  (let ((prim (logand (fl-prim g) 7)) (n (fl-vtx-n g)))
+    (declare (type (unsigned-byte 3) prim) (type u32 n))
     (let ((t0 (gx-host-clock)))
       (declare (type u64 t0))
-      (gx-vertex g (logand (fl-op g) 7) (prim-slot prim n))
+      (gx-vertex g (logand (fl-vat g) 7) (prim-slot prim n))
       (setf (fl-vertices g) (wrap 64 (+ (fl-vertices g) 1))
             (fl-xform-usec g) (wrap 64 (+ (fl-xform-usec g) (- (max (gx-host-clock) t0) t0)))))
     (assemble g prim n)
@@ -107,65 +102,117 @@
         (setf (fl-have g) 0 (fl-need g) (fl-vtx-size g))))
   nil)
 
-(defun buf-u16 (g i) (declare (type flipper g) (type u8 i)) (logior (ash (aref (fl-buf g) i) 8) (aref (fl-buf g) (+ i 1))))
-(defun buf-u32 (g i)
-  (declare (type flipper g) (type u8 i))
-  (logior (ash (buf-u16 g i) 16) (buf-u16 g (+ i 2))))
+;;; ---- the commands -----------------------------------------------------------------------------------------
 
-(defun command (g)
-  "the command in OP and BUF, whole"
-  (declare (type flipper g))
-  (let ((op (fl-op g)))
-    (declare (type u8 op))
-    (setf (fl-state g) 0)
-    (cond ((= op #x08) (gx-host-flush g) (setf (aref (fl-cp g) (aref (fl-buf g) 0)) (buf-u32 g 1)))
-          ((= op #x10) (setf (fl-xf-left g) (+ (buf-u16 g 0) 1) (fl-xf-addr g) (buf-u16 g 2)
-                             (fl-state g) 2 (fl-need g) 4 (fl-have g) 0))
-          ((and (>= op #x20) (<= op #x38))
-           (let* ((array (+ 12 (ash (- op #x20) -3))) (w (buf-u16 g 2))
-                  (from (+ (cpr g (+ #xA0 array)) (* (buf-u16 g 0) (cpr g (+ #xB0 array))))))
-             (declare (type u8 array) (type u32 w from))
-             (dotimes (i (+ (ldb (byte 4 12) w) 1))
-               (xf-write g (+ (ldb (byte 12 0) w) i) (gx-read32 g (+ from (* 4 i)))))))
-          ((= op #x40) (gx-call g (buf-u32 g 0) (buf-u32 g 4)))
-          ((= op #x61) (bp-write g (buf-u32 g 0)))
-          (t ;; a draw
-           (let ((count (buf-u16 g 0)) (size (vertex-bytes g (logand op 7))))
-             (declare (type u32 count size))
-             (setf (fl-draws g) (wrap 64 (+ (fl-draws g) 1)) (fl-vtx-n g) 0)
-             (cond ((= count 0) nil)
-                   ((> size +vertex-bytes+) (gx-gap g +gap-format+))
-                   ((= size 0) (setf (fl-vtx-left g) count) (dotimes (i count) (draw-vertex g)))
-                   (t (setf (fl-vtx-size g) size (fl-vtx-left g) count (fl-state g) 3 (fl-need g) size
-                            (fl-have g) 0)))))))
+;; (defgxcmd name opcode operands doc body...): the command whose OPCODE byte takes OPERANDS, both encodings
+(defmacro defgxcmd (name opcode operands doc &body body)
+  (let ((taken (loop for at = 0 then (1+ colon) for colon = (position #\: operands :start at)
+                     while colon sum (parse-integer operands :start (1+ colon) :junk-allowed t))))
+    `(definsn gx ,name ,(format nil "~A ~A ~A" opcode (make-string (- 64 taken) :initial-element #\-) operands)
+       (:doc ,doc)
+       ,@body)))
+
+(defgxcmd NOP "00000000" ""
+  "Nothing")
+
+(defgxcmd LOAD_CP_REG "00001000" "r:8 v:32"
+  "CP register R = V"
+  (gx-cp-write cpu r v))
+
+(defgxcmd LOAD_XF_REG "00010000" "n:16 a:16"
+  "The N + 1 words that follow go to the XF from address A"
+  (set-reg xf-left (+ n 1))
+  (set-reg xf-addr a)
+  (set-reg state 2)
+  (set-reg need 4)
+  (set-reg have 0))
+
+(defgxcmd LOAD_INDX "001 list:2 000" "i:16 n:4 a:12"
+  "N + 1 words to the XF from address A: element I of array 12 + LIST"
+  (gx-xf-write-indexed cpu a
+                       (wrap 32 (+ (reg cp (+ #xAC list)) (* i (gx-field ARRAY_STRIDE stride (reg cp (+ #xBC list))))))
+                       (+ n 1)))
+
+(defgxcmd CALL_DL "01000000" "a:32 size:32"
+  "The SIZE bytes of commands at A"
+  (gx-call cpu a size))
+
+(defgxcmd INVL_VC "01001000" ""
+  "The vertex cache dropped: it is no state here, arrays are read from memory")
+
+(defgxcmd LOAD_BP_REG "01100001" "w:32"
+  "BP register W >> 24 = W's low 24 bits, through BP FEh's mask"
+  (gx-bp-write cpu w))
+
+(defgxcmd DRAW "10 p:3 f:3" "n:16"
+  "N vertices of vertex format F. P: 0 1 quads, 2 triangles, 3 a strip, 4 a fan, 5 lines, 6 a line strip, 7 points"
+  (set-reg draws (wrap 64 (+ (reg draws) 1)))
+  (set-reg prim p)
+  (set-reg vat f)
+  (set-reg vtx-n 0)
+  (let ((size (vertex-bytes cpu f)))
+    (declare (type (unsigned-byte 32) size))
+    (cond ((= n 0) nil)
+          ((> size +vertex-bytes+) (gx-gap cpu +gap-format+))
+          (t (set-reg vtx-left n)
+             (cond ((= size 0) (dotimes (k n) (draw-vertex cpu)))
+                   (t (set-reg vtx-size size)
+                      (set-reg state 3)
+                      (set-reg need size)
+                      (set-reg have 0)))))))
+
+(defun gx-no-command (g op operands)
+  "a byte that is no command: skipped, and counted but for the performance counters' 44h"
+  (declare (type flipper g) (type u8 op) (type u64 operands) (ignore operands))
+  (unless (= op #x44) (gx-gap g +gap-opcode+))
   nil)
+
+(define-executor gx-command gx :illegal gx-no-command :parts ((op 8) (operands 64)))
+
+;; (gx-operand-bytes op): the bytes that follow opcode OP, those its instruction's fields below the opcode take
+(defmacro gx-operand-bytes (op)
+  (flet ((bytes (b)
+           (let ((i (find-if (lambda (i) (= (logand b (ash (insn-mask i) -64)) (ash (insn-match i) -64)))
+                             (isa-insn-list 'gx))))
+             (ceiling (loop for (nil lsb width) in (and i (insn-fields i))
+                            maximize (if (< lsb 64) (+ lsb width) 0) into bits finally (return (or bits 0)))
+                      8))))
+    `(case ,op
+       ,@(loop for n from 1 to 8 for ops = (loop for b below 256 when (= (bytes b) n) collect b)
+               when ops collect `(,ops ,n))
+       (t 0))))
+
+;;; ---- the stream ---------------------------------------------------------------------------------------------
 
 (defun gx-fifo-byte (g b)
   "one byte of the command stream"
   (declare (type flipper g) (type u8 b))
   (case (fl-state g)
-    (0 (setf (fl-op g) b (fl-have g) 0 (fl-commands g) (wrap 64 (+ (fl-commands g) 1)))
-       (let ((need (cond ((= b #x08) 5) ((= b #x10) 4) ((and (>= b #x20) (<= b #x38) (= (logand b 7) 0)) 4)
-                         ((= b #x40) 8) ((= b #x61) 4) ((and (>= b #x80) (< b #xC0)) 2)
-                         ((or (= b #x00) (= b #x44) (= b #x48)) 0)
-                         (t (gx-gap g +gap-opcode+) 0))))
+    (0 (setf (fl-op g) b (fl-commands g) (wrap 64 (+ (fl-commands g) 1)))
+       (let ((need (gx-operand-bytes b)))
          (declare (type u8 need))
-         (when (> need 0) (setf (fl-state g) 1 (fl-need g) need))))
-    (2 (setf (aref (fl-buf g) (fl-have g)) b (fl-have g) (+ (fl-have g) 1))
-       (when (= (fl-have g) 4)
-         (xf-write g (fl-xf-addr g) (buf-u32 g 0))
-         (setf (fl-xf-addr g) (logand (+ (fl-xf-addr g) 1) #xFFFF) (fl-xf-left g) (- (fl-xf-left g) 1) (fl-have g) 0)
-         (when (= (fl-xf-left g) 0) (setf (fl-state g) 0))))
-    (t (setf (aref (fl-buf g) (fl-have g)) b (fl-have g) (+ (fl-have g) 1))
+         (if (= need 0)
+             (gx-command g b 0)
+             (setf (fl-state g) 1 (fl-need g) need (fl-have g) 0 (fl-args g) 0))))
+    (3 (setf (aref (fl-buf g) (fl-have g)) b (fl-have g) (+ (fl-have g) 1))
+       (when (= (fl-have g) (fl-need g)) (draw-vertex g)))
+    (t (setf (fl-args g) (logior (wrap 64 (ash (fl-args g) 8)) b) (fl-have g) (+ (fl-have g) 1))
        (when (= (fl-have g) (fl-need g))
-         (if (= (fl-state g) 3) (draw-vertex g) (command g)))))
+         (let ((args (fl-args g)))
+           (declare (type u64 args))
+           (cond ((= (fl-state g) 1) (setf (fl-state g) 0) (gx-command g (logand (fl-op g) 255) args))
+                 (t ;; a word of LOAD_XF_REG's
+                  (gx-xf-write g (logand (fl-xf-addr g) #xFFFF) (ldb (byte 32 0) args))
+                  (setf (fl-xf-addr g) (logand (+ (fl-xf-addr g) 1) #xFFFF) (fl-xf-left g) (- (fl-xf-left g) 1)
+                        (fl-have g) 0 (fl-args g) 0)
+                  (when (= (fl-xf-left g) 0) (setf (fl-state g) 0))))))))
   nil)
 
 (defun gx-fifo-reset (g)
   "discard any partial command in the FIFO stream"
   (declare (type flipper g))
   (setf (fl-state g) 0 (fl-op g) 0 (fl-need g) 0 (fl-have g) 0
-        (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0)
+        (fl-args g) 0 (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0)
   nil)
 
 (defun gx-fifo-push (g bytes v)

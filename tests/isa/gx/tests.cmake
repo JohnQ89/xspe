@@ -7,3 +7,7 @@ set(gx_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(gx_cmd ${XSPE_CORE} ${XSPE_GX} ${gx_t}/cmd.lisp)
 xspe_eval_test(gx_linept ${XSPE_CORE} ${XSPE_GX} ${gx_t}/linept.lisp)
 xspe_eval_test(gx_xfb_match ${XSPE_CORE} ${XSPE_GX} ${gx_t}/xfbmatch.lisp)
+# what each command writes, against values worked out by hand, evaluated and lowered; evaluated, each DEFINSN's own
+# function against the executor that takes the word in parts too (run.lisp)
+xspe_eval_test(gx_insns ${XSPE_CORE} ${XSPE_GX} ${gx_t}/insns.lisp ${gx_t}/run.lisp)
+xspe_lower_test(gx_insns ${XSPE_CORE} ${XSPE_GX} ${gx_t}/insns.lisp)

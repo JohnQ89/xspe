@@ -101,15 +101,17 @@
   ;; a pixel's TEV registers PREV, C0, C1, C2, each r g b a, 11 bits signed
   (tr (make-array 16 :element-type '(signed-byte 16) :initial-element 0)
    :type (simple-array (signed-byte 16) (16)))
-  ;; the stream's parse: STATE 0 an opcode, 1 a command's bytes, 2 LOAD_XF_REG's words, 3 a
-  ;; draw's vertices; NEED the bytes the part still takes, HAVE those in BUF
+  ;; the stream's parse: STATE 0 an opcode, 1 a command's operands, 2 LOAD_XF_REG's words, 3 a
+  ;; draw's vertices; NEED the bytes the part takes, HAVE those that came, in ARGS or a vertex's in BUF
   (state 0 :type u8)
   (op 0 :type u8)
   (need 0 :type u32)
   (have 0 :type u32)
   (buf (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (256)))
+  (args 0 :type u64)                     ; the operand bytes so far, the last one lowest
   (xf-addr 0 :type u32) (xf-left 0 :type u32)
+  (prim 0 :type u8) (vat 0 :type u8)     ; the draw's primitive (the opcode's bits 3-5) and vertex format
   (vtx-left 0 :type u32)                 ; a draw's vertices still to come
   (vtx-size 0 :type u32)                 ; the bytes of one
   (vtx-n 0 :type u32)                    ; the draw's vertices so far
@@ -150,6 +152,36 @@
   (gaps (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (16)))
   (said 0 :type u32))
+
+;;; ---- the ISAs and their registers --------------------------------------------------------------------
+
+;; the commands (cmd.lisp): the opcode above its operands, the last byte lowest
+(defisa gx :width 8 :word 72 :state flipper
+  :doc "the GameCube's graphics commands, [LIBOGC] gx.h; [YAGCD] chapter 5")
+
+;; what three of the commands bring, one register a word (regs.lisp): its address above the value
+(defisa gx-bp :width 32 :state flipper
+  :doc "writes of the raster's, the TEV's and the pixel engine's registers (LOAD_BP_REG), [DOLPHIN] BPMemory.h")
+(defisa gx-cp :width 8 :word 40 :state flipper
+  :doc "writes of the command processor's registers (LOAD_CP_REG), [DOLPHIN] CPMemory.h")
+(defisa gx-xf :width 16 :word 48 :state flipper
+  :doc "writes of the transform unit's memory and registers (LOAD_XF_REG, LOAD_INDX_A-D), [DOLPHIN] XFMemory.h")
+
+(defregs flipper
+  (cp :count 256 :width 32 :slot fl-cp) (xf :count 2048 :width 32 :slot fl-xf)
+  (xr :count 88 :width 32 :slot fl-xr :doc "the XF's registers, from 1000h")
+  (bp :count 256 :width 24 :storage 32 :slot fl-bp)
+  (bp-mask :width 24 :storage 32 :slot fl-bp-mask)
+  (kreg :count 8 :width 24 :storage 32 :slot fl-kreg :doc "the TEV's constants K0-K3, red and alpha then green and blue")
+  ;; the stream
+  (state :width 8 :slot fl-state) (need :width 32 :slot fl-need) (have :width 32 :slot fl-have)
+  (args :width 64 :slot fl-args)
+  (xf-addr :width 16 :storage 32 :slot fl-xf-addr) (xf-left :width 32 :slot fl-xf-left)
+  (prim :width 3 :storage 8 :slot fl-prim) (vat :width 3 :storage 8 :slot fl-vat)
+  (vtx-left :width 32 :slot fl-vtx-left) (vtx-size :width 32 :slot fl-vtx-size) (vtx-n :width 32 :slot fl-vtx-n)
+  ;; the pixel engine's signals
+  (finish :width 32 :slot fl-finish) (token :width 16 :storage 32 :slot fl-token) (token-int :width 32 :slot fl-token-int)
+  (draws :width 64 :slot fl-draws))
 
 (defun gap-say (gap)
   (declare (type u8 gap))
@@ -194,7 +226,8 @@
   (dotimes (i +tmem-size+) (setf (aref (fl-tmem g) i) 0))
   (dotimes (i 16) (setf (aref (fl-gaps g) i) 0))
   (setf (fl-bp-mask g) #xFFFFFF (fl-state g) 0 (fl-op g) 0 (fl-need g) 0 (fl-have g) 0
-        (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0
+        (fl-args g) 0 (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-prim g) 0 (fl-vat g) 0
+        (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0
         (fl-in-call g) 0 (fl-finish g) 0 (fl-token g) 0 (fl-token-int g) 0 (fl-commands g) 0
         (fl-draws g) 0 (fl-triangles g) 0 (fl-pixels g) 0 (fl-copies g) 0 (fl-said g) 0
         (fl-vertices g) 0 (fl-xform-usec g) 0)

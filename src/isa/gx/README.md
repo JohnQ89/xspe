@@ -23,12 +23,32 @@ names what it takes and what it leaves out.
 |---|---|
 | `package.lisp` | the package and its exports |
 | `state.lisp` | the machine (`flipper`): the CP, XF and BP registers, the stream's parse, four vertex slots, the EFB (colour and depth, 640 x 528), texture memory's TLUT half; the gaps; memory reads and writes |
+| `regs.lisp` | the CP's, XF's and BP's registers as ISAs: each one's address, fields and what a write does; the readers of a register by name (`gx-reg`, `gx-field`, `gx-get`) |
 | `tex.lisp` | the eleven texture formats' tiles and texels, the TLUTs, sampling (nearest, linear), the wrap modes |
 | `raster.lisp` | the reference rasterizer: coverage in 12.4, lines and points (`BP 22h` width, size and texture offsets), the scissor, culling, the attributes, the TEV's stages, the alpha and depth tests, blending and logic operations, the EFB's formats; the GPU host's hooks (`gx-host-triangle`, `-sync`, `-sync-depth`, `-clear`, `-poked`, `-flush`, `-clock`) |
 | `derive.lisp` | the registers said in the abstract graphics state (`tev-stage`, `tev-swap`, `tev-alpha`, depth, blend, logic op, culling, the scissor) and a draw's data words (the TEV registers' first values, the constants, the alpha references), for a GPU host |
 | `vtx.lisp` | a vertex's size from the descriptor and format, its attributes (direct or indexed), the transform to the screen, the colour channels, the texture coordinate generators |
 | `copy.lisp` | the EFB's copies (the vertical filter, the box filter, the XFB's Y'CbCr, the texture copy formats), its clear, the CPU's reads and writes of it |
-| `cmd.lisp` | the opcodes, the CP, XF and BP writes, display lists, draws and their primitives (quads, triangles, strips, fans, lines, line strips, points) |
+| `cmd.lisp` | the opcodes as an ISA, the stream's parse, display lists, TLUT loads, draws and their primitives (quads, triangles, strips, fans, lines, line strips, points) |
+
+## The commands as instructions
+
+Four ISAs over one state, the register files `state.lisp` declares:
+
+| ISA | A word is | Instructions |
+|---|---|---|
+| `gx` | the opcode above its operands | 8: `LOAD_BP_REG`, `LOAD_CP_REG`, `LOAD_XF_REG`, `LOAD_INDX`, `CALL_DL`, `DRAW`, `NOP`, `INVL_VC` |
+| `gx-bp` | a BP register's address above its 24 bits | 90 |
+| `gx-cp` | a CP register's address above its 32 bits | 9 |
+| `gx-xf` | an XF address above its 32 bits | 27 |
+
+A body says what the write does to the registers: BP's mask, the TEV's constants kept apart, the pixel engine's finish and
+tokens, the words and vertices the stream then expects. What it sets off is a call by name: a copy, a TLUT load, a display
+list, a vertex. How many operand bytes follow an opcode comes from the instruction's fields.
+
+No instruction, for want of a source or of a description here (the value is kept as every other register's): the
+performance counters (BP 23h, 24h, 57h, 67h, CP 20h, XF 1006h, 1007h, opcode 44h), what libogc writes once at the start
+(BP 46h, 58h, 69h), a texture loaded ahead (BP 63h), the XF's errors and internal state (1000h-1004h).
 
 ## The interface for the machine
 
@@ -79,7 +99,8 @@ here would). Next: the TEV states compiled ahead from a run's record.
 
 ## Tests
 
-`tests/isa/gx`: `gx_cmd`, the stream on hand-made cases whose values are
+`tests/isa/gx`: `gx_insns`, what each command writes, against values worked out by hand from the layouts, evaluated and
+lowered; evaluated, also each instruction's own function against the executors, on random words. `gx_cmd`, the stream on hand-made cases whose values are
 worked out by hand in each label (a rectangle's coverage, the finish and the
 token, the TEV's add, lerp and sixteen stages, an I8 and a CMPR texture, an RGBA8 copy, a
 display copy); `gx_linept`, lines, line strips and points (width, point size,

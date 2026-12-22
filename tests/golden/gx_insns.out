@@ -1,0 +1,147 @@
+ok BP 41h whole ABCDEF
+ok   FEh is the mask, no register 0
+ok   through the mask 00F0F0 AB3D5F
+ok   the mask served one write 1
+ok TEV register C0's green and blue 123456
+ok   bit 23: the register stays 123456
+ok   constant K1's green and blue 8FF123
+ok   its red and alpha stay 0
+ok   it used the mask up 1F
+ok   constant K3's red and alpha 800055
+ok   it used the mask up too 2A
+ok a register no source describes: kept 207
+ok   through the mask too 206
+ok the host told before a write, once 1
+ok   with the old value there 2A
+ok 45h: a finish 1
+ok   no token 0
+ok 47h: the token's 16 bits BEEF
+ok   no interrupt 0
+ok 48h: the token 5678
+ok   and an interrupt 1
+ok   one finish still 1
+ok the count of finishes wraps 0
+gx: a display copy that scales its lines or makes fields: copied one line to one
+ok 52h: a copy, its word stored first 4803
+ok   counted 1
+ok   no other register copies 1
+ok 65h: the first byte at 600h 1
+ok   the last of two lines 40
+ok   nothing before 0
+ok   nothing after 0
+ok GEN_MODE: coordinates 5
+ok   channels 2
+ok   stages less one 9
+ok   culling 2
+ok   indirect stages 3
+ok   zfreeze 1
+ok TEV_ORDER 7: the even stage's map 4
+ok   coordinate 7
+ok   on 1
+ok   colour 0
+ok   the odd stage's map 3
+ok   coordinate 5
+ok   on 0
+ok   colour 3
+ok TEV_COLOR 15: a 4
+ok   d 1
+ok   bias 2
+ok   subtract 0
+ok   clamp 1
+ok   scale 1
+ok   destination 3
+ok TEV_ALPHA 0: a 5
+ok   b 2
+ok   c 3
+ok   d 4
+ok   the texture's swap 3
+ok   the raster's swap 1
+ok TEV_K_BA 3: blue 2
+ok   alpha 1
+ok   the even stage's constant 1E
+ok   its alpha's D
+ok   the odd stage's 11
+ok   its alpha's 15
+ok TEX_IMAGE_0 of map 7: width less one 7F
+ok   height less one 7F
+ok   format E
+ok ALPHA_TEST: the first reference C0
+ok   the first comparison 6
+ok   the second 7
+ok   how they join 1
+ok FOG_C: the kind of fog 2
+ok   the projection 1
+ok VAT_A 7: the position's count 1
+ok   type 4
+ok   shift 1E
+ok   the normal's type 5
+ok   colour 0's type 7
+ok   colour 1's count 1
+ok   colour 1's type 0
+ok   texture 0's count, type and shift 57
+ok   three normal indices 1
+ok LOAD_XF_REG: a word still to come 1
+ok   the memory's last two words 1111111122222222
+ok   and an opcode comes next 0
+ok the last register, 1057h 12345678
+ok   past it nothing 12345678
+ok a register no source describes: kept 5
+ok TEXGEN 7: three terms 1
+ok   its input 1
+ok   its source row 7
+ok LOAD_INDX_B: three words A0
+ok   the last A2
+ok   no more 7
+ok an element past the address space: the stream goes on 3
+ok NOP, INVL_VC and 44h: one byte each 3
+ok   no gap 0
+gx: a command byte that is no command is skipped: no document says what GX does with it
+ok a byte that is no command: counted 3
+ok operand bytes: LOAD_CP_REG 5
+ok   LOAD_XF_REG 4
+ok   LOAD_INDX_A 4
+ok   LOAD_INDX_D 4
+ok   CALL_DL 8
+ok   LOAD_BP_REG 4
+ok   the first draw 2
+ok   the last 2
+ok   past the draws 0
+ok commands across writes of 8 and 4 bytes AA
+gx: a display list called from a display list is not run
+ok CALL_DL: the list's write 5
+ok   a list in it: not run, counted 1
+ok   half a command at its end: dropped 0
+ok   the stream goes on 6
+ok the FIFO reset in a command: it is dropped 7
+ok triangles, 7 vertices: two 2
+ok   their slots 120012
+ok   a draw 1
+ok   the vertices transformed 7
+ok   the last one's x, 48 - 342, as format 5 has it C3930000
+ok   and an opcode comes next 0
+ok a quad: 0 1 2, 0 2 3 120023
+ok   88h too 120023
+ok a strip of 5: every second one turned 1202100201
+ok a fan of 5: about the first 1200210012
+ok lines, 5 vertices: two, of two triangles 4
+ok a line strip: four 8
+ok points: five A
+ok no vertices: an opcode comes next 0
+ok   none drawn 0
+ok vertices of no bytes: drawn at once 2
+ok   an opcode comes next 0
+all as wanted
+gx: a pixel format, copy format or gamma not described yet: drawn or copied as RGB8, gamma 1.0
+gx: a display copy that scales its lines or makes fields: copied one line to one
+gx: a pixel format, copy format or gamma not described yet: drawn or copied as RGB8, gamma 1.0
+gx: a display copy that scales its lines or makes fields: copied one line to one
+gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
+gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
+gx-bp: 90 instructions, 720 words: the same states
+gx-cp: 9 instructions, 72 words: the same states
+gx-xf: 27 instructions, 216 words: the same states
+gx: 8 instructions, 64 words: the same states
+900000000000000003 draw p=2 n=3
+4100021D blend_mode src=2 alpha=1 color=1 dither=1 blend=1
+104300000280 texgen i=3 row=5
+[exit 0]
