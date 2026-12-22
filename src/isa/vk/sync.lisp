@@ -19,7 +19,8 @@
 ;;;;
 ;;;; What the state does not hold: the bytes themselves; ranges of a buffer, levels, layers and aspects of an
 ;;;; image; two resources bound to the same memory; the owning queue family (the model's device has one family);
-;;;; whether memory is host coherent. A submit runs when it is called, so a wait for a value nothing has signalled
+;;;; whether memory is host coherent. An image barrier with two equal layouts changes none, UNDEFINED twice too: that
+;;;; is the rule of the synchronization2 feature, which the state takes as on. A submit runs when it is called, so a wait for a value nothing has signalled
 ;;;; yet is refused, though a device would wait for it.
 
 (in-package :isa.vk)
@@ -736,19 +737,25 @@
 
 ;;; ---- a command buffer's program --------------------------------------------------------------------
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vk-executed-p (x)
+    "has the body X a part for the queue: VK-AT-EXECUTION, or a macro over it, each of which is named here?"
+    (and (consp x) (or (member (car x) '(vk-at-execution vk-transfer)) (some #'vk-executed-p x)))))
+
 (defmacro define-vk-dispatch ()
-  "(VK-DISPATCH vk op at): the vkCmd* of opcode OP, its arguments from AT in the log"
+  "(VK-DISPATCH vk op at): the vkCmd* of opcode OP, its arguments from AT in the log. One with no part for the queue
+   did all it does when it was recorded: run again, it would count twice, and put its state over what was set since"
   `(defun vk-dispatch (vk op at)
      (declare (type vk-model vk) (type (unsigned-byte 16) op) (type (unsigned-byte 32) at))
      (let ((a (vkm-log-arg vk)))
        (case op
          ,@(loop for c in (reverse *vk-command-list*)
-                 when (and (vkc-insn c) (vk-recorded-p c))
+                 when (and (vkc-insn c) (vk-recorded-p c) (vk-executed-p (insn-body (vkc-insn c))))
                    collect `(,(vk-opcode c)
                              (,(insn-fn (vkc-insn c)) vk
                               ,@(loop for p in (vk-semantic-params c) for i from 0
                                       collect (vk-bits-arg p `(aref a (+ at ,i)))))))
-         (t (error "no vkCmd* has the opcode ~D" op))))
+         (t nil)))
      nil))
 
 (define-vk-dispatch)

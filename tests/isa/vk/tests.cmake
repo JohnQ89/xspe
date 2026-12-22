@@ -41,6 +41,8 @@ xspe_eval_test(vk_sem ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sem.lisp)
 xspe_eval_test(vk_sem_all ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sem_all.lisp)
 # ... and what a stream of calls leaves unordered: barriers, layouts, events, semaphores, fences, a frame
 xspe_eval_test(vk_sync ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sync.lisp)
+# ... and what a command does once when it is recorded, and what each submit does again
+xspe_eval_test(vk_record ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/record.lisp)
 # what a command refuses when it runs, by its name, with the values it takes
 add_test(NAME vk_refuse_queue
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/vk_refuse_queue.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/refuse_queue.lisp)
