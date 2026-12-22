@@ -337,6 +337,7 @@
   (fs-reset)
   (kbmouse-reset)
   (net-reset)
+  (nodevice-reset)
   (np-reset)
   (spu-reset)
   (codec-reset)

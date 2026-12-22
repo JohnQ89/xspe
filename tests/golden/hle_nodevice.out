@@ -1,0 +1,29 @@
+ok camera: read before init
+ok camera: attached before init
+ok camera: before init, the parameters or the device first
+ok camera: init, twice
+ok camera: a queue to hear of one
+ok camera: attached, available, open, started
+ok camera: its type, open
+ok camera: read, buffer, start: none is open
+ok camera: a second one: its type, read, open, buffer
+ok camera: end, twice
+ok gem: memory for 1, 4, 5
+ok gem: info before init
+ok gem: init for none
+ok gem: init without SPURS
+ok gem: init for 2, twice
+ok gem: 2 asked for, none there
+ok gem: the state of 1, of 2, with no place
+ok gem: the inertial state of one not there
+ok gem: finish with nothing begun
+ok gem: an update without a picture
+ok gem: an update with one, no camera's
+ok gem: an update with one not aligned
+ok gem: end, twice
+ok mic: open before init
+ok mic: init, twice
+ok mic: attached, open
+ok mic: open, start
+ok mic: end, twice
+[exit 0]

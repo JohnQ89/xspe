@@ -42,6 +42,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/jpgdec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rtc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/net.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nodevice.lisp
     ${CMAKE_CURRENT_LIST_DIR}/np.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/codec.lisp
