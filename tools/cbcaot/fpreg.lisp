@@ -3050,7 +3050,9 @@
        (let ((disp (sext 16 (ldb (byte 16 32) insn)))
              (ga (rec-gpr-in ra)))
          (declare (type u8 ga) (type (signed-byte 32) disp))
-         (if (and (aot-host-is :x86-64) (or (= wc 0) (= wc 2)) (/= ra rb) (fp-k-p rb) (not (fp-resident-p rb)))
+         ;; a constant's byte is always an immediate: the float paths below store 32 or 64 bits
+         (if (and (aot-host-is :x86-64) (/= ra rb) (fp-k-p rb)
+                  (or (= wc 0) (and (= wc 2) (not (fp-resident-p rb)))))
              (let ((imm32 (fp-k-val rb)))
                (declare (type u64 imm32))
                (fp-host-case

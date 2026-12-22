@@ -364,7 +364,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     add_test(NAME xcc_words_${cpu}
                         COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/words.py $<TARGET_FILE:xcc>
                             ${PROJECT_SOURCE_DIR}/tools/xcc/libc $<TARGET_FILE:cbcaot> $<TARGET_FILE:cbcaot_rt>
-                            ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_words_${cpu} 20 ${cc_words_cpu})
+                            ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_words_${cpu} 40 ${cc_words_cpu})
                 endforeach()
             endif()
             add_test(NAME xcc_fp_loop_res
