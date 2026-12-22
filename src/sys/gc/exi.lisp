@@ -165,7 +165,7 @@
                  (dotimes (i len)
                    (exi-device-byte ch (gc-read8 (+ mar i)))))
                 (t
-                 (io-unknown +dev-exi+ cr 32 rw 1))))
+                 (io-unknown +dev-exi+ (+ (* ch #x14) #xC) 32 1 cr))))
         ;; immediate: TLEN + 1 bytes of DATA, the first in the high byte
         (let ((n (+ 1 (logand (ash cr -4) 3))) (data (exi-reg ch 4)) (out 0))
           (declare (type u32 n data out))
