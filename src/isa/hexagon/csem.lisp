@@ -414,7 +414,8 @@
 
   ;; ---- statements --------------------------------------------------------------
 
-  (defun cs-label (what)
+  (defun cs-new-label (what)
+    "a name no label of this file has yet, for WHAT's place in a loop or a switch"
     (intern (format nil "HEX-~A-~D" what (incf *cs-labels*)) :isa.hexagon))
 
   (defun cs-decl-p (s) (and (consp s) (eq (car s) :decl)))
@@ -468,7 +469,7 @@
          ;; for (int i = 0; ...): the declaration's scope is the loop (C99 6.8.5.3)
          (:for (if (cs-decl-p (second s))
                    (cs-stmt `(progn ,(second s) (:for nil ,@(cddr s))))
-               (let ((brk (cs-label "BREAK")) (cont (cs-label "NEXT")))
+               (let ((brk (cs-new-label "BREAK")) (cont (cs-new-label "NEXT")))
                  (let ((init (and (second s) (cs-stmt (second s))))
                        (test (cs-test (third s)))
                        (step (and (fourth s) (cs-stmt (fourth s))))
@@ -479,12 +480,12 @@
                                (unless ,test (return-from ,brk 0))
                                (block ,cont ,body)
                                ,@(and step (list step)))))))))
-         (:while (let ((brk (cs-label "BREAK")) (cont (cs-label "NEXT")))
+         (:while (let ((brk (cs-new-label "BREAK")) (cont (cs-new-label "NEXT")))
                    `(block ,brk
                       (loop
                         (unless ,(cs-test (second s)) (return-from ,brk 0))
                         (block ,cont ,(let ((*cs-break* brk) (*cs-continue* cont)) (cs-stmt (third s))))))))
-         (:do (let ((brk (cs-label "BREAK")) (cont (cs-label "NEXT")))
+         (:do (let ((brk (cs-new-label "BREAK")) (cont (cs-new-label "NEXT")))
                 `(block ,brk
                    (loop
                      (block ,cont ,(let ((*cs-break* brk) (*cs-continue* cont)) (cs-stmt (second s))))
@@ -501,14 +502,14 @@
   (defun cs-switch (s)
     "(:switch E (:case V) S ... (:default) S ...): a TAGBODY with a GO for each label (C99 6.8.4.2)"
     (multiple-value-bind (e et) (cs-expr (second s))
-      (let* ((brk (cs-label "BREAK")) (v (gensym "SW")) (tags nil) (body nil) (default nil))
+      (let* ((brk (cs-new-label "BREAK")) (v (gensym "SW")) (tags nil) (body nil) (default nil))
         (dolist (item (cddr s))
           (cond ((and (consp item) (eq (car item) :case))
-                 (let ((tag (cs-label "CASE")))
+                 (let ((tag (cs-new-label "CASE")))
                    (push (list (second item) tag) tags)
                    (push tag body)))
                 ((and (consp item) (eq (car item) :default))
-                 (setq default (cs-label "DEFAULT"))
+                 (setq default (cs-new-label "DEFAULT"))
                  (push default body))
                 (t (let ((f (let ((*cs-break* brk)) (cs-stmt item))))
                      (when f (push f body))))))
