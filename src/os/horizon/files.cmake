@@ -27,6 +27,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/loader/program.lisp)
 # the SVC table, made from ScarletNX's hos.svc and committed (gen/svc.lisp, cmake/horizon.cmake)
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/../svcdef.lisp
     ${CMAKE_CURRENT_LIST_DIR}/svcdef.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/svc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/svc.lisp)

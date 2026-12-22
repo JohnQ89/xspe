@@ -15,6 +15,9 @@
 
 ## Layout and contract
 
+`svcdef.lisp` is what the layers share: `defsvc-decl`, the form that declares a system's call once, for the kernel that
+answers it and for a kit that makes it; `define-svc-table` gives each system a table of its own.
+
 Each OS layer lives in a single folder `src/os/<os>/` and follows these rules (checked by
 `tools/ci/check-sys.py` and `tools/ci/check-docs.py`):
 

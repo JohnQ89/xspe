@@ -21,28 +21,11 @@
 (in-package :os.horizon)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *svc-types* nil "((\"Name\" size32 size64) ...)")
-  (defvar *svc-decls* nil "((number lisp-name \"Name\" plist) ...), by number")
+  (defvar *svc-types* nil "((\"Name\" size32 size64) ...)"))
 
-  (defun svc-decl (n)
-    "the declaration of SVC N, or NIL"
-    (find n *svc-decls* :key #'first))
-
-  (defun svc-decl-by-name (name)
-    (find name *svc-decls* :key #'second))
-
-  (defun svc-arg (n arg)
-    "the argument named ARG (a symbol) of SVC N: (name \"Type\" direction regs64 regs32)"
-    (find arg (getf (fourth (svc-decl n)) :args) :key #'first :test #'string=)))
+(os:define-svc-table)   ; DEFSVC-DECL, *SVC-DECLS* and what reads it (src/os/svcdef.lisp)
 
 (defmacro defsvc-types (&rest types)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *svc-types* ',types)
      nil))
-
-(defmacro defsvc-decl (number lisp-name name &rest plist)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *svc-decls* (sort (cons (list ,number ',lisp-name ,name ',plist)
-                                   (remove ,number *svc-decls* :key #'first))
-                             #'< :key #'first))
-     ',lisp-name))
