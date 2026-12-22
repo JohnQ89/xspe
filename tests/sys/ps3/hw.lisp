@@ -751,15 +751,6 @@
   (ppu-tlb-invalidated (aref *threads* 0))
   (between-walk #x40008 (lambda () (phys-write #x40008 8 #x50002)))
   (out "an entry changed by thread 0 before thread 1's walk sets its R bit: the entry (expect 50002)" (phys-read #x40008 8))
-  ;; sync, lwsync, ptesync: which of them orders a store before a later load
-  (let ((n 0) (fence (symbol-function 'isa.ppc::ppc-fence)) (counts nil))
-    (setf (symbol-function 'isa.ppc::ppc-fence) (lambda () (setq n (+ n 1)) nil))
-    (dolist (w '(#x7C0004AC #x7C2004AC #x7C4004AC))
-      (setq n 0)
-      (run-insn 0 w 0)
-      (push n counts))
-    (setf (symbol-function 'isa.ppc::ppc-fence) fence)
-    (out "sync, lwsync, ptesync: the host's full barriers (expect 1 0 1)" (reverse counts)))
   (setq *smp-on* 0)
   (cpu-reset))
 

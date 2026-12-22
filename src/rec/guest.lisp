@@ -150,6 +150,21 @@
       (t (error "the recompiler takes instruction words of 1, 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib))))
 
+  (defun rec-insn-order (insn)
+    "when all INSN does is order its thread's accesses (core's ORDER-ACCESSES), under tests of its own word at most: its
+     body, each of these the host layer's barriers for its pairs (REC-EMIT-ORDER); else nil"
+    (let ((found nil))
+      (labels ((walk (x)
+                 (cond ((null x) nil)
+                       ((atom x) (return-from rec-insn-order nil))
+                       ((eq (car x) 'order-accesses) (setq found t) (list 'rec-emit-order (order-mask (cdr x))))
+                       ((eq (car x) 'progn) (cons 'progn (mapcar #'walk (cdr x))))
+                       ((eq (car x) 'case)
+                        (list* 'case (second x) (mapcar (lambda (c) (cons (car c) (mapcar #'walk (cdr c)))) (cddr x))))
+                       (t (return-from rec-insn-order nil)))))
+        (let ((body (walk (cons 'progn (isel::insn-canon insn)))))
+          (and found body)))))
+
   (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
      definitions, the native dispatch's cases, the names covered, and with
@@ -169,7 +184,7 @@
            (*writes-order-memo* (make-hash-table :test 'eq))
            (*writes-pool-memo* (make-hash-table :test 'eq))
            (*variant-share-base-memo* (make-hash-table :test 'eq)))
-      (dolist (x plans)
+      (dolist (x (remove-if (lambda (x) (rec-insn-order (find-insn isa (first x)))) plans))
         (destructuring-bind (name &rest variants) x
           ;; variants none of which fits: taken apart on their static choices, which may fit (VARIANTS-STATIC-SPLIT)
           (when (and variants (notany #'variant-fits-p variants))
@@ -192,6 +207,20 @@
                   (push (rec-guest-slots (gen-native-test test insn variants) state) defs)
                   (push `(,(insn-index insn) (,test insn)) tests)))
               (push name names)))))
+      ;; a barrier has no plan (it writes nothing isel could compare): the host layer's own barriers, by what it orders
+      (dolist (insn (isa-insn-list isa))
+        (let ((body (rec-insn-order insn)))
+          (when body
+            (let ((fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name (insn-name insn)))))
+                  (word (rec-word-type guest (getf (guest-context guest) :insn-bytes))))
+              (push `(defun ,fn (insn emit)
+                       (declare (type ,word insn) (ignorable insn))
+                       (when emit ,body)
+                       t)
+                    defs)
+              (push `(,(insn-index insn) (,fn insn emit)) cases)
+              (when native-p (push `(,(insn-index insn) t) tests))
+              (push (insn-name insn) names)))))
       (values (nreverse defs) (sort cases #'< :key #'car) (reverse names) (sort tests #'< :key #'car)))))
 
 (defun rec-room-p ()

@@ -173,6 +173,12 @@
   (rec-ppc (logior (ppcw sync) (ash 1 21)))
   nil)
 
+;; [PPCISA] Book II 1.7: none is kept; eieio, lwsync and sync
+(define-rec-order :keeps ()
+  :barriers (((:ss) 2 (rec-ppc (ppcw eieio)))
+             ((:ll :ls :ss) 3 (rec-ppc-lwsync))
+             ((:ll :ls :ss :sl) 9 (rec-ppc (ppcw sync)))))
+
 (defun rec-ppc-emit-icache-sync (addr-reg)
   "emit PowerISA Book II Section 1.8 cross-thread cache-line sync for ADDR-REG:
    dcbst 0, r; sync; icbi 0, r; sync; isync (20 bytes; safe across both Cell PPU SMT threads)"

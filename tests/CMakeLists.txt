@@ -430,6 +430,9 @@ set_tests_properties(core_partstop PROPERTIES
     PASS_REGULAR_EXPRESSION "vc gone: unsourced: .KEY.: its address alone" FAIL_REGULAR_EXPRESSION "past it")
 xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
+# what a guest's barriers order and the host barriers that cover it (src/core/order.lisp), the PowerPC's own barriers
+# stepped in a build whose guest threads run at once (orderbuild.lisp)
+xspe_eval_test(core_order ${XSPE_CORE} ${xspe_tests}/core/orderbuild.lisp ${XSPE_PPC} ${xspe_tests}/core/order.lisp)
 # a pattern in an ISA's own terms (SIGMATCH-INSNS) refuses a value its field cannot hold (the A64 one: core_sigisa)
 add_test(NAME core_sigisa_err
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_sigisa_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/sigerr.lisp)

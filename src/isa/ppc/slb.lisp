@@ -59,11 +59,6 @@
 (declaim (notinline ppc-fence ppc-icbi))
 (defun ppc-fence () nil)
 (defun ppc-icbi (cpu ea) (declare (type ppu cpu) (type (unsigned-byte 64) ea) (ignore cpu ea)) nil)
-(defun ppc-sync (l)
-  "sync with L ([PPCISA] Book II 3.3.3): 0 sync and 2 ptesync order a store before a later load, 1 lwsync does not"
-  (declare (type (unsigned-byte 2) l))
-  (unless (= l 1) (ppc-fence))
-  nil)
 
 ;;; the SLB instructions' values (4.11.3.1, Figures 32 to 34)
 

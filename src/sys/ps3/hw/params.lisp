@@ -40,14 +40,10 @@
 (defparameter *smp-on* 0 "1 while non-deterministic 2-thread host SMP is active")
 (defparameter *hw-lock-held* 0 "1 while this host thread holds the hardware lock")
 
-(declaim (type u32 *hw-fence-at*))
-(defparameter *hw-fence-at* 0 "128 bytes of flat memory, a line for each host thread's HW-FENCE (mem-reset)")
-
 (defun hw-fence ()
   "a full barrier: this host thread's stores are seen by the other before its loads after them. A store and a later load
    pass each other even on x86, where every other pair keeps its order. Nothing while one host thread runs both"
-  (when (/= *smp-on* 0)
-    (mem-cas 32 (+ *hw-fence-at* (if (= (host-sched-self) 1) 64 0)) 0 0 :le))
+  (when (/= *smp-on* 0) (host-barrier 15))
   nil)
 
 ;;; A flush of both threads' translations, and the accesses of the other thread that are under way. After tlbie, tlbsync
@@ -66,10 +62,13 @@
 (defparameter *hw-flushes* (make-array 2 :element-type 'u64 :initial-element 0) "such flushes, by thread")
 (defparameter *hw-flush-waits* (make-array 2 :element-type 'u64 :initial-element 0) "those that found the other inside")
 
+(declaim (type u32 *hw-runs-at*))
+(defparameter *hw-runs-at* 0 "the two threads' counts, a line of flat memory each (mem-reset)")
+
 (defun hw-run-word (k)
-  "where thread K's count is: beside its barrier's word, a line of its own"
+  "where thread K's count is"
   (declare (type u32 k))
-  (wrap 32 (+ *hw-fence-at* (* 64 k) 8)))
+  (wrap 32 (+ *hw-runs-at* (* 64 k))))
 
 (defun hw-run-move (k)
   "thread K goes in among its accesses, or out: its count moves by one, which is a full barrier too"

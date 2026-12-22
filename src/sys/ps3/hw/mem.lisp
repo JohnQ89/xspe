@@ -105,7 +105,7 @@
   (when (= *reserved* 0)
     (host-wmem-reserve (max (patac-wide-bits) (if (= *lv1-active* 1) 29 28)))
     (setq *reserved* 1))
-  (when (= *hw-fence-at* 0) (setq *hw-fence-at* (stage-alloc 128)))
+  (when (= *hw-runs-at* 0) (setq *hw-runs-at* (stage-alloc 128)))
   (setq *unassigned* 0 *unassigned-n* 0)
   (build-case (:interp nil) (t (hw-code-clear-lines)))
   (be-reset)

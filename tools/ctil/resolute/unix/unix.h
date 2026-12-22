@@ -1213,6 +1213,18 @@ void CTIL_N(host_line_unlock)(uint64_t ea);
 void CTIL_N(host_cas_unlock)(void);
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi);
 
+/* the accesses before it and after it stay in order (src/core/order.lisp): bits 1 load-load, 2 load-store,
+ * 4 store-store, 8 store-load. A fence of the compiler's, which knows what its host needs an instruction for */
+static inline void CTIL_N(host_barrier)(uint8_t order)
+{
+	if (order & 8)
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	else if (order & 4)
+		__atomic_thread_fence(__ATOMIC_ACQ_REL);
+	else if (order)
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+}
+
 /* CTIL_ONE_THREAD (the dos resolute: one thread, and no interrupt handler touches guest memory): a plain compare
  * and store, which an i386 build's 8-byte words at 4-byte alignment would otherwise take to compiler-rt's locked
  * __atomic_compare_exchange (a system's futex) */

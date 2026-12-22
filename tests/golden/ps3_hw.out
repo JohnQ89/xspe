@@ -174,7 +174,6 @@ moved, then tlbie by thread 0: its exception (expect 0), both threads' word (exp
 SDR1 at another table, written by thread 0: its exception (expect 0), both threads' word (expect 33333333 twice): 0 33333333 33333333
 a page moved with tlbie by thread 0 while thread 1 walks to it: the walk's word, thread 1's next (expect 22222222): 11111111 22222222
 an entry changed by thread 0 before thread 1's walk sets its R bit: the entry (expect 50002): 50002
-sync, lwsync, ptesync: the host's full barriers (expect 1 0 1): 01 00 01
 cross-page bus64: low page tail, high page head, read back: 11223344 55667788 1122334455667788
 bus128 with bit 63 set: hi64, lo64: FEDCBA9876543210 123456789ABCDEF
 lv1_allocate_memory 16 MiB: status, base: 0 8000000

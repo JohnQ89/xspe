@@ -214,15 +214,26 @@
 ;;; synchronization and cache hints: no architectural effect on one thread
 ;;; with coherent memory (dcbz, which zeroes a line, is in ldst.lisp)
 
-;; sync and icbi do nothing for a thread that has memory to itself. On a model with :oea64 the core's two threads may
-;; run on two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
+;; What each barrier orders for the other threads ([PPCISA] Book II 1.7.1 and 3.3.3, core's order.lisp). sync's L (the
+;; field RT's low two bits): 0 is sync, 2 ptesync, 1 lwsync, which leaves a store and a later load. eieio is for plain
+;; memory a barrier between stores. isync lets no later instruction start before the branch in front of it is decided,
+;; so that a load the branch hangs on comes before what follows: the acquire of a lock. One thread alone needs none, and
+;; in a build whose guest threads never run at once they are no instruction (ORDER-ACCESSES)
+(defmacro def-barrier (name pieces asm doc form)
+  `(defppu ,name ,pieces (:asm ,asm) (:doc ,doc) ,@(when (build-has :threads-host) (list form))))
+(def-barrier sync ((31 6) "..... ..... ....." (598 10) ".") "sync" "Synchronize"
+  (case (ldb (byte 2 21) insn)
+    (1 (order-accesses :ll :ls :ss))
+    (t (order-accesses :ll :ls :ss :sl))))
+(def-barrier eieio ((31 6) "..... ..... ....." (854 10) ".") "eieio" "Enforce In-order Execution of I/O"
+  (order-accesses :ss))
+(def-barrier isync ((19 6) "..... ..... ....." (150 10) ".") "isync" "Instruction Synchronize"
+  (order-accesses :ll :ls))
+
+;; icbi does nothing for a thread that has memory to itself. On a model with :oea64 the core's two threads may run on
+;; two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
 (defmacro def-synchronizer (name pieces asm doc form)
   `(defppu ,name ,pieces (:asm ,@asm) (:doc ,doc) ,@(when (ppu-model-has :oea64) (list form))))
-(def-synchronizer sync ((31 6) "..... ..... ....." (598 10) ".") ("sync") "Synchronize"
-  (ppc-sync (ldb (byte 2 21) insn)))
-(defppu eieio ((31 6) "..... ..... ....." (854 10) ".") (:asm "eieio")
-  (:doc "Enforce In-order Execution of I/O"))
-(defppu isync ((19 6) "..... ..... ....." (150 10) ".") (:asm "isync") (:doc "Instruction Synchronize"))
 (defppu dcbt ((31 6) "..... ra:5 rb:5" (278 10) ".") (:asm "dcbt" ra rb) (:doc "Data Cache Block Touch"))
 (defppu dcbtst ((31 6) "..... ra:5 rb:5" (246 10) ".") (:asm "dcbtst" ra rb)
   (:doc "Data Cache Block Touch for Store"))

@@ -349,6 +349,20 @@
   "whether the build's host layer emits inline bulk memory plans (REC-EMIT-BULK-MEM)"
   (if (host-layer (rec-host-key) :bulk-mem) t nil))
 
+;; (define-rec-order :keeps PAIRS :barriers ((PAIRS cost form...) ...)): the order this host layer's processor keeps by
+;; itself, and its barriers. It makes (rec-emit-order MASK), which writes what a guest's barrier of MASK needs here
+;; (src/core/order.lisp): the cheapest that cover it, or nothing
+(defmacro define-rec-order (&key keeps barriers)
+  `(defun rec-emit-order (mask)
+     "write the host's barriers for the pairs of accesses MASK orders"
+     (declare (type u8 mask))
+     (case mask
+       ,@(loop for m from 1 to 15
+               for forms = (order-cover m keeps barriers)
+               when forms collect `(,m ,@(loop for f in forms append f)))
+       (t nil))
+     nil))
+
 (declaim (notinline rec-emit-tlb-mem-p rec-emit-tlb-mem))
 (defun rec-emit-tlb-mem-p ()
   "does this host layer implement inline TLB-checked RAM load/store emission (rec-emit-tlb-mem)?"

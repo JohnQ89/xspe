@@ -1,0 +1,71 @@
+x86:
+  ll: kept
+  ls: kept
+  ll ls: kept
+  ss: kept
+  ll ss: kept
+  ls ss: kept
+  ll ls ss: kept
+  sl: mfence
+  ll sl: mfence
+  ls sl: mfence
+  ll ls sl: mfence
+  ss sl: mfence
+  ll ss sl: mfence
+  ls ss sl: mfence
+  ll ls ss sl: mfence
+a64:
+  ll: ishld
+  ls: ishld
+  ll ls: ishld
+  ss: ishst
+  ll ss: ish
+  ls ss: ish
+  ll ls ss: ish
+  sl: ish
+  ll sl: ish
+  ls sl: ish
+  ll ls sl: ish
+  ss sl: ish
+  ll ss sl: ish
+  ls ss sl: ish
+  ll ls ss sl: ish
+ppc:
+  ll: lwsync
+  ls: lwsync
+  ll ls: lwsync
+  ss: eieio
+  ll ss: lwsync
+  ls ss: lwsync
+  ll ls ss: lwsync
+  sl: sync
+  ll sl: sync
+  ls sl: sync
+  ll ls sl: sync
+  ss sl: sync
+  ll ss sl: sync
+  ls ss sl: sync
+  ll ls ss sl: sync
+rv64:
+  ll: r-r
+  ls: r-rw
+  ll ls: r-rw
+  ss: w-w
+  ll ss: rw-rw
+  ls ss: rw-w
+  ll ls ss: rw-rw
+  sl: rw-rw
+  ll sl: rw-rw
+  ls sl: rw-rw
+  ll ls sl: rw-rw
+  ss sl: rw-rw
+  ll ss sl: rw-rw
+  ls ss sl: rw-rw
+  ll ls ss sl: rw-rw
+sync orders: ll ls ss sl
+lwsync orders: ll ls ss
+ptesync orders: ll ls ss sl
+eieio orders: ss
+isync orders: ll ls
+nop orders:
+[exit 0]

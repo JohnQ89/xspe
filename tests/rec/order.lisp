@@ -10,7 +10,8 @@
 ;;             written inside are never seen different, and no turn is lost.
 ;;
 ;; A host whose own order is strong (x86) can break the first alone. The threads write what they found to memory of
-;; their own and the host compares it when both have ended, so the judge asks for no order. The interpreter runs them too.
+;; their own and the host compares it when both have ended, so the judge asks for no order. The interpreter runs them
+;; too.
 (in-package :rec)
 
 (defun lv2-syscall (cpu) (declare (type ppu cpu) (ignore cpu)) nil)

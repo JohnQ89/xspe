@@ -1278,6 +1278,13 @@
   (rec-a64 (a64w cbnz-32 :rt 12 :imm19 (ash (wrap 21 (- loop *rec-pos*)) -2)))
   nil)
 
+;; A64 keeps none of the four ([ARMARM] B2.3); DMB's options for the inner shareable domain. LD and ST cost a little
+;; less than the whole, two of them more
+(define-rec-order :keeps ()
+  :barriers (((:ll :ls) 2 (rec-a64 (a64w dmb :crm 9)))
+             ((:ss) 2 (rec-a64 (a64w dmb :crm 10)))
+             ((:ll :ls :ss :sl) 3 (rec-a64 (a64w dmb :crm 11)))))
+
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   "emit ARMv8.0 LDAXR/STLXR atomic or DMB ISH fence with state already flushed"
   (declare (type u8 op wc rd ra rb))

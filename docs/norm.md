@@ -691,6 +691,7 @@ expands the areas' macros. With the ISA in scope (`*isa-context*`,
 | `(lane-be ...)`, `(lane-le ...)` | the canonical lane with the index converted |
 | `(model-case ...)` and the other model forms | resolved for the model in scope |
 | `(mem ...)`, `(set-mem ...)`, `(ea x)`, `(insn-pc)`, `(pc-rel o)`, `(link-address)` | expanded for the ISA in scope; an ordered `mem-read`/`mem-write` as the core memory's access, swapped where the order is not the layout's |
+| `(order-accesses :ll :ls :ss :sl)` | a barrier: for each pair named (an earlier load or store and a later one), the two stay in order for every other thread. What the host does not keep by itself is given by the cheapest of its barriers that cover it; nothing in a build whose guest threads never run at once (`src/core/order.lisp`) |
 | `(branch-to x)` | expanded for the ISA in scope: the write of `npc` (or of `nnpc` and `:taken`), so a conditional branch is that place chosen between its target and its old value |
 | `(set-reg-load f n v)` | expanded for the ISA in scope: the load in flight's register and value, or the register itself without a load delay |
 | `(macrolet defs body...)` | `(progn body...)`, its macros expanded with DEFS in scope (the PDP-11's `with-operand`) |
