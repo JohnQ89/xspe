@@ -3093,6 +3093,7 @@
   (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
         *aot-ret-next* 0 *aot-ret-pc* 0)
   (when (rec-aot-native-call-p)
+    (setq *rec-mem-flat* (wrap 8 (logand *aot-flags* 1)))
     (rec-begin)                         ; the state's places, which the stubs store to
     (aot-calls-plan)
     ;; as a function's frame: the stub saves every callee-saved register the blocks' aliases take
@@ -3113,7 +3114,7 @@
             (rec-translate bpc))))))
   (unless (rec-aot-native-call-p)
     (aot-emit-cold-stubs))
-  (setq *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
+  (setq *rec-mem-flat* 0 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
   (rec-aot-fp-reset-fn)
   (aot-link-all)
   (aot-names)

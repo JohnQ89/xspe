@@ -124,7 +124,23 @@
       `(progn (,(i386-sym "I386-NO-VVVV") ,form ,vvvv)
               (setq *rec-pos* (,(i386-sym "I386-EMIT-MEM") *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale
                                                            ,disp ,imm)))
-      `(setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale ,disp ,vvvv ,imm))))
+      (let ((mem `(x86-emit-mem *rec-code* *rec-pos* ,form ,reg ,base ,index ,scale ,disp ,vvvv ,imm)))
+        (if (equal base '(rec-reg :membase))
+            `(if (= *rec-mem-flat* 1)
+                 (rec-emit-flat ,form ,reg ,index ,scale ,disp ,vvvv ,imm)
+                 (setq *rec-pos* ,mem))
+            `(setq *rec-pos* ,mem)))))
+
+(defun rec-emit-flat (form reg index scale disp vvvv imm)
+  "form FORM with guest memory at [INDEX * SCALE + DISP], its base 0 and so left out: a register alone is the base"
+  (declare (type u32 form) (type u8 reg index scale vvvv) (type (signed-byte 64) disp) (type u64 imm)
+           (ignorable form reg index scale disp vvvv imm))
+  (rec-host-case
+    :x86-64 ((if (and (/= index (rec-no-index)) (= scale 1))
+                 (rec-emit-m form reg index (rec-no-index) 1 disp vvvv imm)
+                 (rec-emit-m form reg 17 index scale disp vvvv imm)))
+    :i386 (nil))
+  nil)
 
 ;;; ---- bytes ------------------------------------------------------------------------------------
 
@@ -1998,7 +2014,8 @@
       (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 (+ (rec-stack-pad) 32))
       (rec-x86-at (rec-form mov.r/m64.imm32) 0 4 0 +aot-no-pc+)
       (rec-mov (rec-reg :context) 7)
-      (rec-mov (rec-reg :membase) 6)
+      (when (= *rec-mem-flat* 0)
+        (rec-mov (rec-reg :membase) 6))
       (rec-x86-ctx (rec-glue :load 64) 0 #x828)
       (rec-x86-at (rec-glue :store 64) 0 4 16 0)
       (rec-x86-ctx (rec-glue :load 64) 0 #x830)

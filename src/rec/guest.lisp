@@ -479,6 +479,10 @@
                      *rec-prefix-exit* 0            ; block.lisp's translator sets it after
                      *rec-step-pos* 0)
                ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
+               ,@(when (regmap-numbers-opt :membase)
+                   `((when (= *rec-mem-flat* 1)
+                       (setf (aref *rec-alias-regs* ,(length aliases)) (rec-reg :membase))
+                       (setq *rec-nalias* ,(+ (length aliases) 1)))))
                nil)
              ,@defs
              (defun ,(rec-guest-name prefix "NATIVE") (insn emit)

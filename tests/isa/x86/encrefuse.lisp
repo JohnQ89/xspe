@@ -60,7 +60,7 @@
 (refuses 0 vpblendvb.xmm.xmm.xmm/m128.xmm 0 2 1 #x100)
 ;; memory: a base, an index or a scale SIB cannot name, a displacement past 32 bits; memory for a register-only r/m
 ;; or a form with none
-(refuses 1 add.r/m64.r64 1 0 0 0 17 16 1)
+(refuses 1 add.r/m64.r64 1 0 0 0 18 16 1)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 4 2)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 17 2)
 (refuses 1 add.r/m64.r64 1 0 0 0 0 3 3)
@@ -87,9 +87,16 @@
 (takes 0 vpblendvb.xmm.xmm.xmm/m128.xmm 0 2 1 #xF0)
 (takes 1 add.r/m64.r64 1 16 0 0 16 16 1)
 (takes 1 add.r/m64.r64 1 12 0 0 12 12 8)
+(takes 1 add.r/m64.r64 9 0 0 0 17 16 1 #x12345)
+(takes 1 add.r/m64.r64 9 0 0 0 17 11 8 -4)
 (takes 1 add.r/m64.r64 1 0 0 0 0 16 1 #x7FFFFFFF)
 (takes 1 add.r/m64.r64 1 0 0 0 0 16 1 -2147483648)
 (format t "refused ~D, taken ~D, wrong ~D~%" *refused* *taken* *wrong*)
+;; no base: SIB's base 101b under mod 00b, and four bytes of displacement, however small it is
+(format t "add [0x12345], r9:~{ ~2,'0X~}~%"
+        (loop for i below (x86-emit-mem *buf* 0 (x86-form-index add.r/m64.r64) 9 17 16 1 #x12345 0 0) collect (aref *buf* i)))
+(format t "add [r11*8 - 4], r9:~{ ~2,'0X~}~%"
+        (loop for i below (x86-emit-mem *buf* 0 (x86-form-index add.r/m64.r64) 9 17 11 8 -4 0 0) collect (aref *buf* i)))
 
 ;; through x86-emit: said, then the run stops
 (x86-emit *buf* 0 (x86-form-index vpcmpeqd.xmm.xmm.xmm/m128) 17 1 2 0)

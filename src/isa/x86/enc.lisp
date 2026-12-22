@@ -14,7 +14,7 @@
 ;;;; compile time). REG, RM, VVVV are register numbers for the operands of
 ;;;; those roles (a +r opcode's register goes in RM, an is4 register in IMM);
 ;;;; IMM the immediate (a second one, ENTER's, in its bits 32 and up).
-;;;; X86-EMIT-MEM's r/m is memory: BASE 0-15, or 16 for RIP; INDEX 0-15 but 4,
+;;;; X86-EMIT-MEM's r/m is memory: BASE 0-15, 16 for RIP, or 17 for none; INDEX 0-15 but 4,
 ;;;; or 16 for none; SCALE 1, 2, 4, 8; DISP a signed 32-bit displacement.
 ;;;; A value the form's encoding cannot hold is refused, never masked into its
 ;;;; field: a register past what its role's field holds in the form's encoding
@@ -148,7 +148,7 @@
          (<= vvvv (ldb (byte 8 16) limits))
          (if (= who 0)
              (and (logbitp 24 limits) (<= rm (ldb (byte 8 8) limits)))
-             (and (= who 1) (logbitp 25 limits) (<= base 16) (<= index 16) (/= index 4)
+             (and (= who 1) (logbitp 25 limits) (<= base 17) (<= index 16) (/= index 4)
                   (or (= scale 1) (= scale 2) (= scale 4) (= scale 8))
                   (>= disp -2147483648) (<= disp 2147483647)))
          (or (= imm 0)
@@ -206,16 +206,17 @@
          (regbit (if (= (x86e modrm e) 9) (logand (ash reg -3) 1) 0))
          (r2 (if (and evex (= (x86e modrm e) 9)) (ash reg -4) 0))
          (rip (= base 16))
+         (nobase (= base 17))
          (noindex (= index 16))
-         (p (x86-emit-head buf pos e regbit (if noindex 0 (ash index -3)) (if rip 0 (ash base -3)) r2 vvvv
+         (p (x86-emit-head buf pos e regbit (if noindex 0 (ash index -3)) (if (or rip nobase) 0 (ash base -3)) r2 vvvv
                            (and (= (x86e modrm e) 9) (x86-byte-reg-p e reg))))
          (r (x86-modrm-reg e reg))
-         (dispsize (cond (rip 4)
+         (dispsize (cond ((or rip nobase) 4)
                          ((and (= disp 0) (/= (logand base 7) 5)) 0)
                          ((and (= (x86e evex e) 0) (>= disp -128) (< disp 128)) 1)
                          (t 4)))
-         (mod (cond (rip 0) ((= dispsize 0) 0) ((= dispsize 1) 1) (t 2)))
-         (sib (and (not rip) (or (not noindex) (= (logand base 7) 4)))))
+         (mod (cond ((or rip nobase) 0) ((= dispsize 0) 0) ((= dispsize 1) 1) (t 2)))
+         (sib (and (not rip) (or nobase (not noindex) (= (logand base 7) 4)))))
     (declare (type u32 p))
     (setf (aref buf p) (x86e opc e))
     (setq p (+ p 1))
@@ -224,7 +225,8 @@
     (when sib
       (setf (aref buf p) (logior (ash (case scale (1 0) (2 1) (4 2) (t 3)) 6)
                                  (ash (if noindex 4 (logand index 7)) 3)
-                                 (logand base 7)))
+                                 ;; no base: 101b with mod 00b, a 32-bit displacement in its place
+                                 (if nobase 5 (logand base 7))))
       (setq p (+ p 1)))
     (setq p (x86-put buf p dispsize (wrap 32 disp)))
     (x86-emit-tail buf p e imm)))

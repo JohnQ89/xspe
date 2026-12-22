@@ -34,7 +34,8 @@
                                  :aliases (guest-regmap-numbers (car g) :gpr-alias))))
                      *rec-regmaps*))
          (gprs (max 1 (reduce #'max (mapcar (lambda (x) (getf x :gprs)) cs))))
-         (aliases (max 1 (reduce #'max (mapcar (lambda (x) (length (getf x :aliases))) cs))))
+         ;; and one more, guest memory's base where an object ahead of time has it at 0 (*rec-mem-flat*)
+         (aliases (+ 1 (max 1 (reduce #'max (mapcar (lambda (x) (length (getf x :aliases))) cs)))))
          (first (regmap-numbers-opt :gpr-alias)))
     (when (>= gprs +loaded-reg+)
       (error "a guest of this build has ~D GPRs: the registers of a loaded value (isel:+loaded-reg+) are ~D and up"
@@ -829,6 +830,10 @@
   "the entry it is (its address in this program: aot.lisp names it)")
 (defparameter *rec-aot-rel-kind* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
   "0 the interpreter's step for an instruction, 1 a call effect's entry (rec-emit-call)")
+;; 1 while an object ahead of time is written whose guest memory's base is 0 (an image of the native memory mode, on a
+;; host with native calls): its addresses go without the base, whose register is one more alias (guest.lisp's begin)
+(declaim (type u8 *rec-mem-flat*))
+(defparameter *rec-mem-flat* 0)
 ;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
 ;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
 (defconstant +aot-in-fn+ #x80000000 "cbc_aot_table: the block is inside a function, not its first")

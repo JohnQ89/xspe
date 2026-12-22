@@ -91,6 +91,21 @@ if(NOT nframes EQUAL 1 OR NOT npcs EQUAL 0)
     message(FATAL_ERROR "the object holds the host's frame ${nframes} times (1 expected) and reads a return's pc from "
         "the native stack at ${npcs} places (0 expected)")
 endif()
+# guest memory's base is 0 in an image of the native memory mode: C's way in does not take it (mov r9, rsi), its register
+# holds a value of the bitcode. Any other image has another base, and is refused
+string(FIND "${hex}" "4989f1" base)
+if(NOT base EQUAL -1)
+    message(FATAL_ERROR "the object takes guest memory's base from C")
+endif()
+execute_process(COMMAND "${XCC}" -O2 --exe "${OUT}/own.cbc" "${SRC}" ${lib}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --exe callframe.c failed (${rc}):\n${out}${err}")
+endif()
+execute_process(COMMAND "${CBCAOT}" "${OUT}/own.cbc" OUTPUT_FILE "${OUT}/own.o" ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT err MATCHES "the image is in the bitcode's own memory")
+    message(FATAL_ERROR "cbcaot on an image without --native ended with ${rc}:\n${err}")
+endif()
 # C's way in, and a frame made again, run the code at rax by a call whose return comes right after it (call rax; pop rax),
 # so that each return of the object has its call
 string(REGEX MATCHALL "ffd058" ways "${hex}")

@@ -70,12 +70,13 @@ immediates(const_meet 0x34567 3)
 immediates(const_store 0x23456 2)
 
 # FN's code has COUNT or more operands whose displacement is a global's address (five digits or more: the data comes
-# after the code), and none that adds a register alone to %r9 (the guest memory's base): an address a li put there
+# after the code), with no base, and none that is a register alone but the state's and the stack's: an address a li put
+# there
 function(known_addresses fn count)
     body(${fn} text)
-    string(REGEX MATCHALL "0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+\\(%r" folded "${text}")
+    string(REGEX MATCHALL "[ \t,]0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+" folded "${text}")
     list(LENGTH folded n)
-    if(n LESS count OR text MATCHES "[ \t,]\\(%r9,")
+    if(n LESS count OR text MATCHES "[ \t,]\\(%r(ax|bx|cx|dx|si|di|bp|8|9|12|13|14|15)\\)")
         message(FATAL_ERROR "${fn}: ${n} accesses at a displacement, ${count} wanted, and no address in a register:\n${text}")
     endif()
 endfunction()
