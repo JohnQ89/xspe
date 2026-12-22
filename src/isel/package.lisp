@@ -45,16 +45,16 @@
         (mentions-p-1 form syms)))
 
   (defun mentions-p-1 (form syms)
-    "MENTIONS-P, without the memo (matches symbol or cons keys over a shared DAG)"
+    "MENTIONS-P, without the memo (matches symbol or cons keys over a shared DAG, and a plan's (tile . result))"
     (let ((seen nil) (n 0) (has-cons (some #'consp syms)))
       (labels ((walk (form)
                  (cond ((symbolp form) (member form syms))
                        ((consp form)
                         (cond ((eq (car form) 'quote) nil)
                               ((and seen (gethash form seen)) nil)
+                              ((and (atom (cdr form)) (cdr form)) (or (walk (car form)) (walk (cdr form))))
                               (t (when (and (null seen) (> (setq n (1+ n)) 64))
                                    (setq seen (make-hash-table :test 'eq)))
                                  (when seen (setf (gethash form seen) t))
-                                 (or (and has-cons (member form syms :test #'equal)) (some #'walk form)))))
-                       (t nil))))
+                                 (or (and has-cons (member form syms :test #'equal)) (some #'walk form))))))))
         (walk form)))))
