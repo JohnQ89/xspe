@@ -391,11 +391,8 @@
 
   ;; the inline window (src/core/bus.lisp, "The window inline"): an access through a bus whose
   ;; machine declared its map (DEFBUSMAP) compares the map's window in place, RAM's path the flat
-  ;; access with no call
-  (defparameter *bus-inline-decode-max* 1
-    "the most devices whose decode an access inlines whole; a larger map inlines the window's compare
-     and calls the bus function inside it")
-
+  ;; access with no call; BUS-DECODE-STRATEGY (bus.lisp) prices :window against :inline under
+  ;; the host CPU cost model
   (defun bus-ram-p (d) (getf (cdddr d) :ram))
 
   (defun bus-window (devices)
@@ -423,6 +420,24 @@
                   ,@(loop for r in rams collect `(not ,(bus-in-range-form a (second r) (third r)))))
             (bus-in-range-form a lo span)))))
 
+  (defun bus-window-dispatch (devices a hit miss)
+    "branch on A (a 32-bit variable) in the device window of DEVICES and outside any in-window
+     :ram hole: HIT on a device-window hit, MISS on RAM. Nested IFs keep the outer window compare
+     a short-circuit branch before any in-window RAM hole check so C compilers do not speculate
+     the RAM hole compare on accesses outside the window."
+    (multiple-value-bind (lo span) (bus-window devices)
+      (let ((rams (remove-if-not (lambda (d) (and (bus-ram-p d) (< (second d) (+ lo span))
+                                                   (> (+ (second d) (third d)) lo)))
+                                 devices)))
+        (if rams
+            (let ((in-ram (if (rest rams)
+                              `(or ,@(loop for r in rams collect (bus-in-range-form a (second r) (third r))))
+                              (bus-in-range-form a (second (first rams)) (third (first rams))))))
+              `(if ,(bus-in-range-form a lo span)
+                   (if ,in-ram ,miss ,hit)
+                   ,miss))
+            `(if ,(bus-in-range-form a lo span) ,hit ,miss)))))
+
   (defun bus-dispatch-form (devices a n otherwise write-p &optional v)
     "the decode of DEVICES for the N-bit access at A (a 32-bit variable): the window's compare, then
      each device's, its RFN (offset bytes) -> the value or (WRITE-P) WFN (offset bytes V); OTHERWISE
@@ -433,21 +448,23 @@
                  (if write-p
                      `(,(getf props :write) ,off ,(floor n 8) (wrap 64 ,v))
                      `(wrap ,n (,(getf props :read) ,off ,(floor n 8)))))))
-        `(if ,(bus-window-form devices a)
-             ,(if (rest devs)
-                  `(cond ,@(loop for (nil base size . props) in devs
-                                 collect `(,(bus-in-range-form a base size) ,(access base props)))
-                         (t ,otherwise))
-                  ;; one device: its range is the window
-                  (access (second (first devs)) (cdddr (first devs))))
-             ,otherwise))))
+        (bus-window-dispatch
+         devices a
+         (if (rest devs)
+             `(cond ,@(loop for (nil base size . props) in devs
+                            collect `(,(bus-in-range-form a base size) ,(access base props)))
+                    (t ,otherwise))
+             ;; one device: its range is the window
+             (access (second (first devs)) (cdddr (first devs))))
+         otherwise))))
 
   (defun bus-access-form (m env prefix n a &optional (v nil write-p))
     "MEM's or (with V) SET-MEM's N-bit access at A through the bus PREFIX of memory M: the call of
      PREFIX-readN or PREFIX-writeN, or, when the machine declared PREFIX's map (DEFBUSMAP, known
      when the access expands), the map's window compared in place: the flat memory outside it with
-     no call, the devices' decode inside it (whole when it has at most *BUS-INLINE-DECODE-MAX*
-     devices, else the bus function's call); the map's RAM (:ram) is the flat memory"
+     no call, and inside it either the full device decode or the bus function's call as priced by
+     BUS-DECODE-STRATEGY (src/core/bus.lisp) under the build's CPU cost model; the map's RAM
+     (:ram) is the flat memory"
     (let* ((aw (max 32 (getf m :addr-width)))
            (map (getf m :busmap))
            (devices (and map (eq (getf map :prefix) prefix) (getf map :devices))))
@@ -466,9 +483,10 @@
             (when (and write-p (member n (getf (getf m :busflat) :lanes)))
               (error "the bus ~S: a map (DEFBUSMAP) under the ~D-bit writes' data lanes" prefix n))
             `(let ((,g (wrap 32 ,a)) ,@(when write-p `((,gv (wrap ,n ,v)))))
-               ,(if (<= (count-if-not #'bus-ram-p devices) *bus-inline-decode-max*)
+               ,(if (and (fboundp 'bus-decode-strategy)
+                         (eq (funcall 'bus-decode-strategy devices) :inline))
                     (bus-dispatch-form devices g n flat write-p gv)
-                    `(if ,(bus-window-form devices g) ,call ,flat))))))))
+                    (bus-window-dispatch devices g call flat))))))))
 
 (defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map)
   "declare the memory of the ISA of state type STATE: its byte ORDER (a

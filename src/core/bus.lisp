@@ -76,13 +76,17 @@
 ;;;;         (PREFIX-readN a)                ; the bus function: the devices' decode
 ;;;;         (mem-read N a ORDER)))          ; RAM: the flat memory, no call
 ;;;;
-;;;; and with at most *BUS-INLINE-DECODE-MAX* devices (1: the window is the
-;;;; device's range, and the decode adds no compare) the device's function
-;;;; is called in place of the bus function. The result is the same as the
-;;;; call's: the bus function compares the same window. An expansion before
-;;;; the map is known (ECL compiles each file as it loads) is the call, with
-;;;; the same result; a bus whose machine defines its functions by hand has
-;;;; no map, and its accesses stay calls.
+;;;; and the solver (BUS-DECODE-STRATEGY) chooses between keeping the decode
+;;;; in the bus function (:window) and inlining the whole device dispatch
+;;;; (:inline) by pricing both under the build's CPU cost model (*COST-CPU*,
+;;;; else GENERIC-CPU): one device always inlines (its range is the window,
+;;;; adding no compare), while a larger map inlines when the expected bus-call
+;;;; savings over its devices' :share outweigh the per-site decode footprint
+;;;; on the host's frontend. The result is the same as the call's: the bus
+;;;; function compares the same window. An expansion before the map is known
+;;;; (ECL compiles each file as it loads) is the call, with the same result;
+;;;; a bus whose machine defines its functions by hand has no map, and its
+;;;; accesses stay calls.
 ;;;;
 ;;;; ---- the MMIO mechanism: a call an access, or a host fault -----------------------------
 ;;;;
@@ -240,15 +244,148 @@
          (when (gethash ',state *mems*)
            (setf (getf (gethash ',state *mems*) :busflat) ',flat))))))
 
-;;; ---- the MMIO mechanism of a pair ---------------------------------------------------------
+;;; ---- the MMIO mechanism and inline-decode pricing -----------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(bus-decode-cost bus-decode-strategy))
+
   (defvar *bus-fault-hosts* nil
     "the (guest host units) of the pairs that can take a device access as a host fault (DEFBUS-FAULT-HOST)")
 
   (defun bus-build-host ()
     "the build's CPU host (its build model's :rec-host), :x86 when no build is loaded"
     (getf (find-model 'build nil) :rec-host :x86))
+
+  (defun bus-cost-model (&optional model)
+    "the CPU cost model used to price bus dispatch: MODEL, the build's *COST-CPU*, or GENERIC-CPU"
+    (find-cost-model (or model *cost-cpu* 'generic-cpu)))
+
+  (defun bus-class-units (model class &optional alt-class)
+    "cost units (docs/cost.md: 1000 per cycle of reciprocal throughput + latency) of CLASS
+     (or ALT-CLASS) on MODEL, falling back to GENERIC-CPU when MODEL lacks the class"
+    (let* ((m (bus-cost-model model))
+           (e (or (cost-class-entry m class)
+                  (and alt-class (cost-class-entry m alt-class))
+                  (let ((g (find-cost-model 'generic-cpu nil)))
+                    (and g (or (cost-class-entry g class)
+                               (and alt-class (cost-class-entry g alt-class))))))))
+      (or (cost-units e) 1000)))
+
+  (defun bus-range-check-units (model base)
+    "cost units of one range test (bus-in-range-form a BASE size) on MODEL:
+     subtract (omitted when BASE is 0), compare, and conditional branch (macro-fused when MODEL supports it)"
+    (let* ((m (bus-cost-model model))
+           (alu (bus-class-units m :alu))
+           (br (bus-class-units m :branch :br))
+           (fused (getf (costm-props m) :macro-fusion nil)))
+      (+ (if (= base 0) 0 alu)
+         (if fused br (+ alu br)))))
+
+  (defun bus-frontend-capacity (model)
+    "effective decoded-stream / uop capacity of MODEL's frontend in uops, derived from its
+     declarative microarchitectural properties (:uop-cache-size, :rob-entries/:rob, :l1i-size)"
+    (let* ((m (bus-cost-model model))
+           (props (costm-props m))
+           (uop-cache (getf props :uop-cache-size nil))
+           (rob (or (getf props :rob-entries nil) (getf props :rob nil)))
+           (l1i (getf props :l1i-size nil)))
+      (cond ((and (numberp uop-cache) (plusp uop-cache)) (round uop-cache))
+            ((and (numberp rob) (plusp rob)) (* 8 (round rob)))
+            ((and (numberp l1i) (plusp l1i)) (max 1 (floor (round l1i) 16)))
+            (t 1024))))
+
+  (defun bus-refill-units (model)
+    "frontend / cache refill penalty of MODEL in cost units (1000 per cycle), from :load-use-latency
+     or the :load class latency"
+    (let* ((m (bus-cost-model model))
+           (lu (getf (costm-props m) :load-use-latency nil))
+           (le (or (cost-class-entry m :load)
+                   (let ((g (find-cost-model 'generic-cpu nil)))
+                     (and g (cost-class-entry g :load))))))
+      (* 1000 (max 1 (round (or (and (numberp lu) (plusp lu) lu)
+                                (and le (cost-lat le))
+                                4))))))
+
+  (defun bus-call-overhead-units (&optional model)
+    "cost units of calling and returning from a non-inline bus function on MODEL:
+     push return address (:store), taken call branch (:branch + :taken-branch-penalty),
+     pop return address (:load), taken return branch (:branch + :taken-branch-penalty)"
+    (let* ((m (bus-cost-model model))
+           (store (bus-class-units m :store))
+           (load (bus-class-units m :load))
+           (br (bus-class-units m :branch :br))
+           (taken (* 1000 (or (getf (costm-props m) :taken-branch-penalty nil) 0))))
+      (+ store load (* 2 (+ br taken)))))
+
+  (defun bus-decode-cost (devices strategy &key model)
+    "price STRATEGY (:window or :inline) for a DEFBUSMAP's DEVICES under CPU cost model MODEL
+     (default *COST-CPU*, else GENERIC-CPU), in cost units per 1,000,000 memory accesses.
+     :window keeps only the device-window check inline and calls the bus function on a hit
+     (paying call/return overhead plus the bus function's window re-check on each device access).
+     :inline emits the full device dispatch inline at each access site (avoiding the bus call on
+     device accesses, while adding D>1 cold compare+call clauses to the frontend footprint at
+     every access site)."
+    (let* ((m (bus-cost-model model))
+           (props (costm-props m))
+           (devs (remove-if #'bus-ram-p devices))
+           (ndevs (length devs)))
+      (when (zerop ndevs)
+        (return-from bus-decode-cost 0))
+      (multiple-value-bind (lo span) (bus-window devices)
+        (let* ((hi (+ lo span))
+               (rams (remove-if-not (lambda (d)
+                                      (and (bus-ram-p d) (< (second d) hi) (> (+ (second d) (third d)) lo)))
+                                    devices))
+               (share (min 1000000
+                           (max 0 (reduce #'+ devs :key (lambda (d) (getf (cdddr d) :share 0))))))
+               (win-outer (bus-range-check-units m lo))
+               (win-rams (reduce #'+ rams :key (lambda (r) (bus-range-check-units m (second r)))
+                                 :initial-value 0))
+               (win-full (+ win-outer win-rams))
+               (decode-walk
+                 (if (<= ndevs 1)
+                     0
+                     (let ((cum 0) (weighted 0) (unweighted 0))
+                       (dolist (d devs)
+                         (incf cum (bus-range-check-units m (second d)))
+                         (incf unweighted cum)
+                         (incf weighted (* (max 0 (getf (cdddr d) :share 0)) cum)))
+                       (if (plusp share)
+                           (round weighted share)
+                           (round unweighted ndevs))))))
+          (ecase strategy
+            (:window
+             (+ (* 1000000 win-outer)
+                (* share (+ win-rams (bus-call-overhead-units m) win-full decode-walk))))
+            (:inline
+             (let* ((fused (getf props :macro-fusion nil))
+                    ;; for 1 device, bus-dispatch-form emits no cond (0 extra uops over :window's call);
+                    ;; for D > 1 devices, each clause adds its range test + offset/call uops, minus
+                    ;; :window's single bus call (2 uops), plus the duplicated flat fallback (2 uops)
+                    (extra-uops
+                      (if (<= ndevs 1)
+                          0
+                          (let ((clause-uops 0))
+                            (dolist (d devs)
+                              (incf clause-uops
+                                    (+ (if (= (second d) 0) 0 1)
+                                       (if fused 1 2)
+                                       2)))
+                            clause-uops)))
+                    (site-units (if (zerop extra-uops)
+                                    0
+                                    (round (* 1000000 extra-uops (bus-refill-units m))
+                                           (bus-frontend-capacity m)))))
+               (+ (* 1000000 win-outer)
+                  site-units
+                  (* share (+ win-rams decode-walk))))))))))
+
+  (defun bus-decode-strategy (devices &key model)
+    "choose :inline or :window for DEVICES under CPU cost model MODEL (default *COST-CPU*, else
+     GENERIC-CPU) by pricing both with BUS-DECODE-COST. Returns (values strategy window-cost inline-cost)."
+    (let* ((win (bus-decode-cost devices :window :model model))
+           (inl (bus-decode-cost devices :inline :model model)))
+      (values (if (<= inl win) :inline :window) win inl)))
 
   (defun bus-call-units (ndevices)
     "a RAM access's price through the bus in cost units (docs/cost.md: 1000 a cycle of

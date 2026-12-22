@@ -109,12 +109,33 @@ an ISA's `mem` and `set-mem`, written before the machine's files, expand with th
       (mem-read N a ORDER)))          ; RAM: the flat memory, no call
 ```
 
-A RAM of the map inside the window adds its compare to the window's, `(and (< ...) (not (< ...)))`,
-so an access there (the VTCM's) pays two compares and no call, and an access below or above the
-window pays one. A map of one device (`*bus-inline-decode-max*`, 1) has its device's call in place
-of the bus function's: the window is the device's range, so the decode adds no compare. A larger map keeps the
-decode in the bus function, as its accesses are rare and each access site would otherwise hold
-every device's compare.
+A RAM of the map inside the window adds a nested check inside the window's true branch
+(`bus-window-dispatch` in `src/core/mem.lisp`):
+
+```lisp
+(if (< (wrap 32 (- a LO)) SPAN)
+    (if (< (wrap 32 (- a RAM-LO)) RAM-SPAN)
+        (mem-read N a ORDER)
+        (PREFIX-readN a))
+    (mem-read N a ORDER))
+```
+
+so an access below or above the window pays one short-circuit compare (avoiding C-compiler
+branchless speculation of the RAM hole compare), and an access to the in-window RAM (the VTCM)
+pays two compares and no call. Whether an access site keeps only the window check inline and calls
+the bus function (`:window`) or inlines the whole device dispatch (`:inline`) is chosen per map by
+`bus-decode-strategy` (`src/core/bus.lisp`) under the build's CPU cost model (`*cost-cpu*`, else
+`generic-cpu`), pricing both strategies with `bus-decode-cost` in cost units per million accesses:
+
+* a map of one device always chooses `:inline` (its range is the window, so inlining adds zero
+  compares or frontend uops while avoiding the bus-function call);
+* a larger map compares the bus-function call/return and window re-check savings across the
+  devices' `:share` against the frontend uop-cache/decode footprint of the extra inline clauses at
+  every access site (from the host model's `:alu`, `:branch`/`:br`, `:load`, `:store`,
+  `:macro-fusion`, `:taken-branch-penalty`, `:uop-cache-size`/`:rob`, and `:load-use-latency`).
+  Rare-MMIO maps such as the DSPs' (`share = 20` per million, 5 devices) choose `:window`;
+  device-heavy maps choose `:inline`, and maps near the threshold follow the host core's frontend
+  capacity.
 
 The result is the call's, as the bus function compares the same window first. An expansion before
 the map is known is the call. ECL compiles each file as it loads, so the ECL oracle runs the calls,
@@ -152,12 +173,31 @@ The three kits are of one tree (main at "isa/hexagon: HVX's IEEE floating point"
 inline, the bus costs nothing measurable on RAM: the compare is in the noise of the interpreter's
 packet (233 ns).
 
-On a later main (with the VTCM in the map, here as RAM, `:ram`), the same loop: no bus 2.81 to 2.83 s,
-the window inline with the VTCM's compare 2.88 to 2.89 s (2%), the window alone with the VTCM's
-accesses through the call 2.86 s. The loop's addresses are above the window, so both pay one
-compare; the 2% that the older tree did not show is not explained (the C compiler's layout of the
-larger interpreter is the likely cause, not measured further). The same loop's accesses, 16 million of them, pay one compare each; a
-device access pays the call as before.
+On a later main (with the VTCM in the map, here as RAM, `:ram`), the same loop gave no bus 2.81 to
+2.83 s, the window inline with the VTCM's compare 2.88 to 2.89 s (2%), and the window alone with
+the VTCM's accesses through the call 2.86 s. Profiling the cDSP write handler (`v68_commit`) and
+load handlers (`l2_loadri_io`) on a 4-million-iteration loop of 2 loads and 2 stores in 3 packets
+above the window (Ryzen 9 9950X3D, Linux, Clang and GCC 16.2.1 `-O2 -march=native`) identified
+three mechanisms behind the remaining delta:
+
+1. **Branchless VTCM speculation under Clang (fixed here in `bus-window-dispatch`):** the earlier
+   `(and in-window (not in-vtcm))` form lowered to a short-circuit boolean diamond that Clang's
+   `SimplifyCFG` flattened into `setb` + `andl` + `cmpl` + `sete` + `orb` + `je`, executing the
+   VTCM compare unconditionally even for addresses above the window (9 instructions per access
+   instead of 3). Replacing it with nested `if`s restores the 3-instruction `lea`/`cmp`/`ja` fast
+   path and removes 96,000,118 instructions across 16 million accesses (6.00 instructions per access:
+   31.162 B to 31.066 B instructions; interleaved min of 5 runs on Clang: 1.0214 s no-bus,
+   1.0245 s old bus, 1.0237 s nested `if`, +0.23%).
+2. **`hex-store-now` macro expansion (`src/isa/hexagon/macros.lisp`, follow-up):** `hex-load`
+   expands `hex-store-now` (8 `set-mem` sites) into every Hexagon load handler as well as
+   `v68_commit`, yielding 2,499 `hex_bus_write` sites and +71,371 lines (+3 MiB) of generated C.
+   On GCC 16.2.1 that unit growth pushes `v68_check_int` and `v68_execute` out of `run_thread`'s
+   inline budget (1.8072 s no-bus vs 1.9491 s bus, +7.85%, +276 M instructions).
+3. **`notinline` not lowered to C `noinline` (`tools/btil/src/lower.c`, follow-up):** `static`
+   `hex_bus_write8/16/64` carry no C `noinline` attribute, so Clang inlines their 5-device decode
+   into `v68_commit` (+30.7% code size: 3,820 to 4,991 bytes) and load handlers (`l2_loadri_io`
+   +79.6%: 663 to 1,191 bytes), adding callee-saved register spills and `vzeroupper` around the
+   `hex_bus_write32` call.
 
 No recompiler uses a map yet ("Not done"), so no recompiled path was measured.
 

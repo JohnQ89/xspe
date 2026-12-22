@@ -1,0 +1,7 @@
+core_bus_inline: all checks passed
+  1-dev: generic-cpu=inline core2=inline skl=inline znver4=inline znver5=inline
+  cdsp-5dev-ram: generic-cpu=window core2=window skl=window znver4=window znver5=window
+  2-dev-mid: generic-cpu=window core2=window skl=window znver4=inline znver5=inline
+  2-dev-hot: generic-cpu=inline core2=inline skl=inline znver4=inline znver5=inline
+  12-dev-5k: generic-cpu=window core2=window skl=window znver4=window znver5=window
+[exit 0]
