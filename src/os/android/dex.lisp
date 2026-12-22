@@ -73,6 +73,12 @@
 (defparameter *dex-mth-ins* (make-array 20480 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *dex-vreg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(defmacro define-dex-class-index ()
+  "A class's index by its name's hash: DEX-CLASS-AT (HASH), #xFFFFFFFF none (src/core/rtti.lisp's index)."
+  `(progn ,@(core::rtti-index-forms '*dex-cls-index* 'dex-class-at 'dex-index-class 'dex-clear-classes
+                                    '*dex-cls-hash* +dex-max-classes+)))
+(define-dex-class-index)
+
 (defun dex-reset ()
   "Clear the DEX/Java class, field, and method registries."
   (setq *dex-loaded* 0
@@ -80,13 +86,15 @@
         *dex-field-count* 0
         *dex-method-count* 0
         *dex-todo-count* 0)
+  (dex-clear-classes)
   nil)
 
 (defun dex-register-class-hash (cls-hash super-hash flags)
   "Register a class by canonical FNV-1a hash -> 0-based class index, or existing index."
   (declare (type u32 cls-hash super-hash flags))
-  (dotimes (i *dex-class-count*)
-    (when (= (aref *dex-cls-hash* i) cls-hash)
+  (let ((i (dex-class-at cls-hash)))
+    (declare (type u32 i))
+    (when (/= i #xFFFFFFFF)
       (when (and (= (aref *dex-cls-super* i) 0) (/= super-hash 0))
         (setf (aref *dex-cls-super* i) super-hash))
       (when (/= flags 0)
@@ -99,6 +107,7 @@
     (setf (aref *dex-cls-hash* idx) cls-hash
           (aref *dex-cls-super* idx) super-hash
           (aref *dex-cls-flags* idx) flags)
+    (dex-index-class cls-hash idx)
     (setq *dex-class-count* (+ idx 1))
     idx))
 
@@ -124,9 +133,9 @@
 (defun dex-find-class-hash (cls-hash)
   "Look up a class by canonical FNV-1a hash -> 0-based index, or -1."
   (declare (type u32 cls-hash))
-  (dotimes (i *dex-class-count* -1)
-    (when (= (aref *dex-cls-hash* i) cls-hash)
-      (return-from dex-find-class-hash i))))
+  (let ((i (dex-class-at cls-hash)))
+    (declare (type u32 i))
+    (if (= i #xFFFFFFFF) -1 i)))
 
 (defun dex-class-hash-wmem (va)
   "Canonical FNV-1a hash of a NUL-terminated class name at guest wide VA (strips optional L...;)."
