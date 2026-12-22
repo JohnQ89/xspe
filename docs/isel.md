@@ -1130,12 +1130,16 @@ rounding takes the directed results from its tiles to nearest
 fexact.lisp): the result to nearest, stepped one unit where the residuals
 of a fused multiply-add (Fast2Sum's error for a sum) say the exact result
 lies past it, and an overflow's directed value where it is infinite. fadds,
-fsubs, fmuls, fdivs and fsqrts are so native on x86-64-v3; the fused
-singles keep the interpreter there, since a fused multiply-add has no
-residual from one more operation.
+fsubs, fmuls, fdivs and fsqrts are so native on x86-64-v3. A fused
+multiply-add has no residual from one more operation, so there the fused
+singles take the fused result to nearest and its exact error in 17 more
+operations (`fp-fused-odd`, docs/float.md). Each value is read many times,
+so the cover plans each step once as a temporary (`cover-shared`,
+search.lisp; `dag-cover-steps`, src/core/dag.lisp), and only where no other
+cover gives a plan.
 
-On A64 the same rule gives fadds, fsubs, fmuls and fdivs (fsqrts and the
-fused singles have no plan there). Its operations choose among NaN operands
+On A64 the same rules give fadds, fsubs, fmuls, fdivs and the fused singles
+(fsqrts has no plan there). Its operations choose among NaN operands
 in an order of their own, a signalling one first, which is not the
 PowerPC's, so `host-exact-fp-table` keeps such a tile as `:nan-order :own`
 (`host-own-nan-entry`: a body of two choices, the NaN operands' and an

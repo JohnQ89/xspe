@@ -2119,6 +2119,9 @@
                                                       (same (bv-fzero result wt) (bv-fzero operand wf)))))
                       *prove-float-facts*)))
             (push (list key (list operand) result *prove-host* out other) *prove-floats*)
+            ;; a guest's fused result rounded to odd (FFLAGS-RESIDUAL-FACTS)
+            (when (and (not *prove-host*) (equal key '(fcvt :f32 :f64 :rne)) (tree-has 'ffma a))
+              (push (list '(ffma :f64 :rtz) x env out wt) *prove-directed*))
             out)))))
 
   (defun run-fcvt (x env)

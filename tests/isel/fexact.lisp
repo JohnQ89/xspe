@@ -615,6 +615,23 @@
            (r (fexact-differences (mapcar (lambda (p) (list (first p) (fexact-in-mode (first p) 2 :rne)))
                                           (fexact-directed-pairs)))))
       (format t "  the result to nearest instead: ~D of ~D differ~%" (car r) (cdr r)))
+    ;; a fused result rounded to odd and narrowed, from results to nearest (core's FP-FUSED-ODD): its samples of
+    ;; the run, and each guard needed: at the edges alone, without it, the first operands a, c, b that differ
+    (let ((c (assoc *fexact-fused-odd-case* (fexact-check) :test #'string=)))
+      (format t "~A, sampled by the run: ~D of ~D differ~%" (car c) (cadr c) (cddr c)))
+    (loop for (what new old) in '(("as it is" 0 0) ("without the product's last bit" p (logior p 1))
+                                  ("with a step on an infinite or NaN error" #xFFFFFFFFFFFFFFFF #x7FEFFFFFFFFFFFFF)
+                                  ("the result to nearest instead" r nil))
+          do (let ((d (fp-fused-odd-differences
+                       nil (lambda (a c b)
+                             (let* ((odd (fp-fused-odd a c b))
+                                    (product (list (cons 'p (first (find 'fmul (second odd)
+                                                                         :key (lambda (s) (and (consp (second s)) (car (second s))))))))))
+                               (if old
+                                   (subst (sublis product new) (sublis product old) odd :test #'equal)
+                                   `(ffma :f64 :rne ,a ,c ,b)))))))
+               (format t "  ~A: ~D of ~D edges differ~@[, first~{ ~16,'0X~}~]~%" what (length (car d)) (length (cdr d))
+                       (first (car d)))))
     ;; each clause needed: the spelling without it differs, on operands that reach the clause. Samples of
     ;; their own, so that the sections after these draw what they drew before
     (let ((*seed* 20261208))

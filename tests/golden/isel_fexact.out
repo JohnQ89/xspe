@@ -164,6 +164,11 @@ underflow before rounding from the inexact result and its residual's sign, sampl
   without the clause at the least normal: 95 of 10400 differ
 a directed result from the result to nearest and its residual's sign, sampled by the run: 0 of 13200 differ
   the result to nearest instead: 2542 of 13200 differ
+a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error, sampled by the run: 0 of 976 differ
+  as it is: 0 of 376 edges differ
+  without the product's last bit: 40 of 376 edges differ, first 1A70000000000000 1A70000000000000 3FF0000010000000
+  with a step on an infinite or NaN error: 20 of 376 edges differ, first 7FE0000000000000 4000000000000000 7FEFFFFFFFFFFFFF
+  the result to nearest instead: 80 of 376 edges differ, first 1A70000000000000 1A70000000000000 3FF0000010000000
   overflow as an infinite result alone: 16 of 3600 differ
   underflow without the zero clause, on x + -x: 400 of 400 differ
   invalid with no test of a NaN addend, on 0 * inf + a quiet NaN: 400 of 400 differ

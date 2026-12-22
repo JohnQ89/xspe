@@ -620,7 +620,8 @@ they belong to.
   of the FMA*, IEEE Transactions on Computers 60(2), 2011, 157-164.
   doi:10.1109/TC.2010.139. ErrFma (Algorithm 4) and its Theorem 2: the exact
   error of a fused multiply-add under bounds on the exponents, which the
-  directed-rounding lowering of `ffma` checks (docs/float.md, ctilrt.h).
+  directed-rounding lowering of `ffma` checks (docs/float.md, ctilrt.h); and
+  the error whose sign rounds a fused single once (src/core/fmode.lisp).
 - **[IEEE754R08]** IEEE. *IEEE Standard for Floating-Point Arithmetic*, IEEE
   Std 754-2008. doi:10.1109/IEEESTD.2008.4610935. minNum and maxNum (5.3.1),
   the primitives `fminnum`/`fmaxnum` (src/core/float.lisp).

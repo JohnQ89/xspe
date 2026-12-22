@@ -199,13 +199,18 @@
      DAG-COVER, #2949): a value of a known width of at most 64 bits (unsigned, as its :call-result says),
      no test, no place and not static, read as a register (:call-result (%dag k) w), w its width. Where
      the shared cover finds no plan (a temporary hides a fact a tile needs, as a float operand's finite
-     range), the tree cover"
-    (multiple-value-bind (c p how)
-        (dag-cover expr kind (lambda (x k) (cover-whole x k nil memo))
-                   (lambda (y) (and (not (keywordp (car y))) (not (member (car y) '(= /= < <= > >= and or not if)))
-                                    (not (static-p y)) (let ((w (uwidth y))) (and w (<= w 64)))))
-                   (lambda (y k) (list :call-result (list '%dag k) (uwidth y))))
-      (if (or (eq how :tree) (null p)) (cover-whole expr kind nil memo) (values c p))))
+     range), the tree cover; and where that finds none, a fused single by the steps of its rounding to odd
+     (fexact.lisp's FP-SINGLE-RULE-ALTERNATIVES)"
+    (flet ((whole (x k) (cover-whole x k nil memo)))
+      (multiple-value-bind (c p how)
+          (dag-cover expr kind #'whole
+                     (lambda (y) (and (not (keywordp (car y))) (not (member (car y) '(= /= < <= > >= and or not if)))
+                                      (not (static-p y)) (let ((w (uwidth y))) (and w (<= w 64)))))
+                     (lambda (y k) (list :call-result (list '%dag k) (uwidth y))))
+        (multiple-value-bind (c p) (if (or (eq how :tree) (null p)) (whole expr kind) (values c p))
+          (multiple-value-bind (top steps)
+              (and (null c) (dag-replace (lambda (x) (fp-single-rule-alternatives x :steps)) expr))
+            (if top (dag-cover-steps top steps kind #'whole) (values c p)))))))
 
   (defun cover-strategy (memo &optional slots (reg-width 64))
     "the tree cover as a strategy: a write's expression (wrapped to 64 or 128

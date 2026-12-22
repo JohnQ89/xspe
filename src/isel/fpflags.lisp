@@ -249,9 +249,12 @@
                                                         (eq (second (first a)) (second key)) (member (third (first a)) modes)))
                                        *prove-floats*)))
                        (and (host-in '(:rne)) (not (host-in '(:rtz :rup :rdn)))))
-                 (pushnew *fexact-directed-case* *prove-exact* :test #'string=)
-                 (let ((v (let ((*prove-host* nil)) (bv-low (blast (fexact-directed-from-nearest form) env w) w))))
-                   (push (bv-eq (bv-low result w) v) *prove-float-facts*))))))
+                 (let* ((fused (eq (car form) 'fcvt))
+                        (sp (if fused (fp-fused-single form #'simp) (fexact-directed-from-nearest form))))
+                   (when sp
+                     (pushnew (if fused *fexact-fused-odd-case* *fexact-directed-case*) *prove-exact* :test #'string=)
+                     (push (bv-eq (bv-low result w) (let ((*prove-host* nil)) (bv-low (blast sp env w) w)))
+                           *prove-float-facts*)))))))
 
   ;; ---- the cover: a guest's NaN case of its flags, the operation's own ------------------------------------
 

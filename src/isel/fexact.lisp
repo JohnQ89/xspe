@@ -1150,11 +1150,9 @@
   ;; a) and b's sign for a quotient, fma(-r, r, a) for a root (x - r has the sign of a - r^2, x + r > 0),
   ;; a binary32 operation's in binary64. A sum's is Fast2Sum's error, exact in the format with the
   ;; operand of the larger magnitude first (Dekker; FDIR-SUM32 above). A fused multiply-add has no
-  ;; residual from one more operation: x - r = a*b + c - r is a sum of the product's two halves and two
-  ;; values, whose sign needs an exact sum of four terms, and the product's low half is not a value of
-  ;; the format where a*b is under 2^(emin + 2p - 1) (it falls below the subnormals). So it keeps the
-  ;; host's directed tile or none. tests/isel/fexact.lisp samples the rule in each mode on operands of
-  ;; every class, at the least normal, past the largest finite value and on exact zero sums.
+  ;; residual from one more operation (core's FP-FUSED-ODD-STEPS, for a reader of single precision).
+  ;; tests/isel/fexact.lisp samples the rule in each mode on operands of every class, at the least
+  ;; normal, past the largest finite value and on exact zero sums.
 
   (defparameter *fexact-directed-case* "a directed result from the result to nearest and its residual's sign")
 
@@ -1481,42 +1479,47 @@
                   (let ((value (fp-nan-rule-value (car tail) ops x ind nan-order q nil)))
                     (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail)) (simp value) value)))))))))))
 
-  (defun fp-single-rule-alternatives (expr)
+  (defun fp-single-rule-alternatives (expr &optional steps)
     "a guest's single-precision OP of binary64 operands (rounded to odd in binary64 [BOLDO08], then
      narrowed once to binary32 and widened back, with its NaN rule) via the host's exact :rtz/:rup/:rdn
-     and conversion tiles"
+     and conversion tiles. With STEPS, a fused multiply-add rounded to nearest, from the tiles to nearest
+     (core's FP-FUSED-SINGLE-STEPS): (form . steps), for search.lisp's COVER-SHARED"
     (let ((parts (fp-guest-nan-form expr)))
       (when parts
         (destructuring-bind (test nan q tail) parts
           (when (and (consp tail) (= (length tail) 5) (equal (subseq tail 0 4) '(fcvt :f64 :f32 :rne))
                      (consp (fifth tail)) (= (length (fifth tail)) 5)
                      (equal (subseq (fifth tail) 0 3) '(fcvt :f32 :f64)) (keywordp (fourth (fifth tail))))
-            (let* ((narrow-mode (fourth (fifth tail)))
-                   (odd (fifth (fifth tail)))
-                   (z (and (consp odd) (eq (car odd) 'if) (consp (third odd)) (eq (car (third odd)) 'logior)
-                           (second (third odd))))
-                   (ops (and (consp z) (eq (third z) :rtz) (fp-guest-operands z))))
-              (when ops
-                (flet ((in-mode (m) (list* (first z) :f64 m (cdddr z))))
-                  (let ((want-odd (simp `(if (/= (logand (fflags ,(first z) :f64 :rtz ,@(cdddr z)) +fflag-inexact+) 0)
-                                             (logior ,z 1)
-                                             (if (fzero-p :f64 ,z) ,(in-mode narrow-mode) ,z)))))
-                    (when (and (equal (simp odd) want-odd)
-                               (fp-guest-nan-arm-p test nan ops +single-in-double-mask+))
-                      (multiple-value-bind (zx ind nan-order) (host-exact-fp-inst z :rtz)
+            (let* ((mode (fourth (fifth tail)))
+                   (z (fp-odd-operation (fifth (fifth tail)) mode #'simp))
+                   (ops (and z (or (null steps) (and (eq (car z) 'ffma) (eq mode :rne))) (fp-guest-operands z))))
+              (when (and ops (fp-guest-nan-arm-p test nan ops +single-in-double-mask+))
+                (multiple-value-bind (zx ind nan-order) (host-exact-fp-inst z (if steps :rne :rtz))
+                  (flet ((value (sx) (fp-nan-rule-value (first z) ops sx ind nan-order q +single-in-double-mask+)))
+                    (if steps
+                        (multiple-value-bind (single steps)
+                            (apply #'fp-fused-single-steps
+                                   (append (cdddr z)
+                                           (list (lambda (op &rest x)
+                                                   (values (host-exact-fp-inst (list* op :f64 :rne x) :rne)))
+                                                 (lambda (to from x) (host-exact-fcvt-inst to from :rne x))
+                                                 (lambda (k) `(:call-result (%dag ,k) 64)))))
+                          (and single (cons (value single) steps)))
                         (let ((u (host-exact-fp-inst z :rup))
                               (d (host-exact-fp-inst z :rdn))
-                              (nm (host-exact-fp-inst z narrow-mode)))
+                              (nm (host-exact-fp-inst z mode)))
                           (when (and zx u d nm)
                             (let* ((exact-x (simp `(if (fzero-p :f64 ,zx) ,nm ,zx)))
                                    (odd-x `(if (= ,u ,d) ,exact-x
                                                (if (= (logand ,u #x7FFFFFFFFFFFFFFF) 0)
                                                    (if (= (logand ,d #x7FFFFFFFFFFFFFFF) 0) ,exact-x (logior ,zx 1))
                                                    (logior ,zx 1))))
-                                   (narrow (host-exact-fcvt-inst :f32 :f64 narrow-mode odd-x))
+                                   (narrow (host-exact-fcvt-inst :f32 :f64 mode odd-x))
                                    (sx (and narrow (host-exact-fcvt-inst :f64 :f32 :rne narrow))))
-                              (when sx
-                                (list (fp-nan-rule-value (first z) ops sx ind nan-order q +single-in-double-mask+)))))))))))))))))
+                              (when sx (list (value sx))))))))))))))))
+
+  (defparameter *fexact-fused-odd-case*
+    "a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error")
 
   (defun fp-round-single-alternatives (expr)
     "a guest's binary64 B rounded to single precision (NaN quieted and cut to binary32 bits, else
@@ -1921,5 +1924,11 @@
                        (fexact-differences (fexact-residual-pairs '(:rne :rtz :rup :rdn))))
                  ;; a directed result from the result to nearest (FEXACT-DIRECTED-FROM-NEAREST), the same
                  ;; operands and more (the last: its samples drawn after the others')
-                 (cons *fexact-directed-case* (fexact-differences (fexact-directed-pairs))))))))
+                 (cons *fexact-directed-case* (fexact-differences (fexact-directed-pairs)))
+                 (cons *fexact-fused-odd-case*
+                       (let ((d (fp-fused-odd-differences
+                                 (loop repeat 300
+                                       collect (loop repeat 3 collect (logior (fcvt :f64 :f32 :rne (fexact-sample-single))
+                                                                              (rnd 29)))))))
+                         (cons (length (car d)) (length (cdr d))))))))))
 )

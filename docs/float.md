@@ -310,6 +310,25 @@ trailing zero fraction bits and its exponent range:
   addition, so this is SM53's FADD.RZ, .RM and .RP on the scalar float
   tiles (`float-alternatives`); the prover spells such a sum the same way
   under `*prove-fdir32*`;
+* `fp-fused-odd` (`src/core/fmode.lisp`): a fused multiply-add of doubles
+  rounded to odd, then to nearest even as a single [BOLDO08], is the same
+  narrowing of a double made from results to nearest alone. `r` is the fused
+  result to nearest and `e` its exact error, rounded: ErrFma's sum
+  [BoldoMuller11, Algorithm 4]. Where `e` is not 0, `r` moves one less in
+  magnitude if the signs of `e` and `r` differ, and takes its last bit set.
+  The case is the single's, not the double's, so it needs none of Theorem 2's
+  bounds, and it holds in the narrowing to nearest only. It has two guards:
+  * the product rounds to 0 and neither factor is 0: its last bit is set, or
+    a tie of the narrowing loses the side the product is on;
+  * `e` is an infinity or a NaN (an infinite operand, or an overflow on the
+    way): `r` stays. A step from an infinity is a NaN, and hosts do not agree
+    on the sign of an invalid operation's NaN.
+
+  Under 2^-150 every double narrows to the zero of its sign, and an
+  intermediate overflow with `r` finite needs an `r` of 2^970 or more, which
+  narrows to the infinity from either neighbour. `isel_fexact` samples the
+  case at these edges in every sign and shows that each guard is needed. The
+  prover takes the case as a named fact, so a plan is proved given the case;
 * a difference is the sum of the negated subtrahend (IEEE 754 defines it so):
   `(fsub :f64 rm a b)` is `(fadd :f64 rm a (fneg :f64 b))`;
 * the sign-bit spellings (`fbits-alternatives`): `fsign` is bit 63, `fzero-p`

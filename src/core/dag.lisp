@@ -102,19 +102,35 @@
       (multiple-value-bind (top bindings) (dag-hoist x keep-p name)
         (if (null bindings)
             (values nil nil :tree)
-          (let ((plans (make-hash-table :test 'equal)) (total 0) (names (make-hash-table :test 'equal)))
-            (dolist (b bindings) (setf (gethash (car b) names) b))
-            (labels ((fill (leaf k)
-                       (let ((b (gethash leaf names)))
-                         (cond ((null b) (if (dag-mentions-p leaf names) :fail nil))
-                               (t (let ((key (cons leaf k)))
-                                    (multiple-value-bind (hit found) (gethash key plans)
-                                      (if found hit
-                                          (setf (gethash key plans)
-                                                (multiple-value-bind (c p) (funcall cover (cdr b) k)
-                                                  (if (null c) :fail
-                                                      (progn (incf total c)
-                                                             (or (dag-plan-fill p k #'fill) :fail)))))))))))))
-              (multiple-value-bind (c p) (funcall cover top kind)
-                (let ((whole (and c (dag-plan-fill p kind #'fill))))
-                  (if whole (values (+ c total) whole) (values nil nil)))))))))))
+            (dag-cover-steps top bindings kind cover)))))
+
+  (defun dag-replace (fn x)
+    "X with the first form that FN takes, (FN form) -> (NEW . MORE), written NEW wherever X holds it, and MORE;
+     nil when FN takes none. FN is asked once for each shared form"
+    (let ((seen (make-hash-table :test 'eq)) (taken nil))
+      (labels ((walk (y)
+                 (cond ((or (atom y) (eq (car y) 'quote) (gethash y seen)) nil)
+                       ((setq taken (funcall fn y)) y)
+                       (t (setf (gethash y seen) t) (some #'walk (cdr y))))))
+        (let ((y (walk x)))
+          (and y (values (subst (car taken) y x :test #'equal) (cdr taken)))))))
+
+  (defun dag-cover-steps (top bindings kind cover)
+    "-> cost and plan at KIND of TOP, a form over the temporaries of BINDINGS ((leaf . form) ...), each covered
+     once for each kind it is read at (DAG-COVER); nil, nil when one has no plan there"
+    (let ((plans (make-hash-table :test 'equal)) (total 0) (names (make-hash-table :test 'equal)))
+      (dolist (b bindings) (setf (gethash (car b) names) b))
+      (labels ((fill (leaf k)
+                 (let ((b (gethash leaf names)))
+                   (cond ((null b) (if (dag-mentions-p leaf names) :fail nil))
+                         (t (let ((key (cons leaf k)))
+                              (multiple-value-bind (hit found) (gethash key plans)
+                                (if found hit
+                                    (setf (gethash key plans)
+                                          (multiple-value-bind (c p) (funcall cover (cdr b) k)
+                                            (if (null c) :fail
+                                                (progn (incf total c)
+                                                       (or (dag-plan-fill p k #'fill) :fail)))))))))))))
+        (multiple-value-bind (c p) (funcall cover top kind)
+          (let ((whole (and c (dag-plan-fill p kind #'fill))))
+            (if whole (values (+ c total) whole) (values nil nil))))))))

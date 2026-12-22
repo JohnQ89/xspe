@@ -901,6 +901,125 @@
                                              (if ,(funcall nanp c) (logior ,b #x00400000) ,x1)
                                              ,x1)))))))))))))))))
 
+;; ---- a fused result rounded to odd and narrowed to a single, from results to nearest ----------------------
+  ;; A single-precision fused multiply-add of doubles is x = a*c + b rounded once: x rounded to odd in binary64,
+  ;; then to nearest even in binary32 [BOLDO08]. A host that rounds to nearest alone has r = RN(x), and x - r is
+  ;; exact as a sum of doubles [BoldoMuller11, Algorithm 4, ErrFma]: with p = RN(a*c), q = a*c - p, TwoSum(b, q) =
+  ;; s1 + e1 and TwoSum(p, s1) = s2 + e2, it is ((s2 - r) + e2) + e1, the inner two exact. Its rounded sum e has the
+  ;; sign of x - r, and is 0 only where that is. r is one of the two doubles about an inexact x, so x rounded to odd
+  ;; is r where r's last bit is set and else r's neighbour on e's side: one less in magnitude where e's sign is not
+  ;; r's, then the last bit set, gives both.
+  ;; The rule is the narrowed value's, not the double's, so it needs none of ErrFma's bounds on the exponents:
+  ;;  - an error below the subnormals (|a*c| < 2^-968, where q may be inexact) matters only where |x| is a single
+  ;;    or half the least one, |r| >= 2^-150: r is b there, and p + q has a*c's sign, unless p is a zero. So p's last
+  ;;    bit is set where it is a zero of two operands that are not (the first guard). Under 2^-150 every double of
+  ;;    x's sign narrows to that zero, and r has x's sign, a zero too;
+  ;;  - where p or a sum overflows with r finite, |r| >= 2^970 and each neighbour of r narrows to the infinity;
+  ;;  - e an infinity or a NaN (r one, or an overflow above) takes no step (the second guard): an infinity's
+  ;;    neighbour is a NaN, and hosts differ in the sign of an invalid operation's NaN.
+  ;; It holds in no other mode of the narrowing: a directed one reads the values under 2^-150. The same step takes a
+  ;; sum's, a product's or a root's error (TwoSum, fma(a, b, -r), fma(-r, r, a)), but not a quotient's fma(-r, b, a):
+  ;; that falls under the subnormals where a and b are both small and r is not, and its sign is then lost.
+
+  (defun fp-fused-odd-steps (a c b prim name)
+    "-> the value (above) that narrows to nearest even as A*C + B rounded to odd does, over the steps ((name . form)
+     ...), the second value: (PRIM op . args) the form of a binary64 operation to nearest (nil: none), (NAME k) the
+     k-th step's name; nil without a form"
+    (let ((k 0) (steps nil) (ok t) (sign (ash 1 63)))
+      (labels ((mag (x) `(logand ,x #x7FFFFFFFFFFFFFFF))
+               (bind (form)
+                 (let ((n (funcall name (incf k)))) (if form (push (cons n form) steps) (setq ok nil)) n))
+               (op (o x y) (bind (funcall prim o x y)))
+               (two (x y)
+                 (let* ((s (op 'fadd x y)) (v (op 'fsub s x)))
+                   (cons s (op 'fadd (op 'fsub x (op 'fsub s v)) (op 'fsub y v))))))
+        (let* ((r (bind (funcall prim 'ffma a c b)))
+               (p (op 'fmul a c))
+               (q (bind (funcall prim 'ffma a c `(logxor ,p ,sign))))
+               (nonzero (bind `(if (= ,(mag p) 0) (if (= ,(mag a) 0) ,p (if (= ,(mag c) 0) ,p (logior ,p 1))) ,p)))
+               (t1 (two b q))
+               (t2 (two nonzero (car t1)))
+               (e (op 'fadd (op 'fadd (op 'fsub (car t2) r) (cdr t2)) (cdr t1))))
+          (and ok (values `(if (< (wrap 64 (- ,(mag e) 1)) #x7FEFFFFFFFFFFFFF)
+                               (logior (wrap 64 (- ,r (ash (logxor ,r ,e) -63))) 1)
+                               ,r)
+                          (nreverse steps)))))))
+
+  (defun fp-fused-single-steps (a c b prim cvt name)
+    "-> the name of the binary64 of A*C + B rounded once to nearest even in binary32, and its steps
+     (FP-FUSED-ODD-STEPS): (CVT to from x) the form of a conversion to nearest"
+    (multiple-value-bind (odd steps) (fp-fused-odd-steps a c b prim name)
+      (let* ((o (funcall name 0)) (s (funcall name -1))
+             (narrow (and odd (funcall cvt :f32 :f64 o)))
+             (wide (and narrow (funcall cvt :f64 :f32 narrow))))
+        (and wide (values s (append steps (list (cons o odd) (cons s wide))))))))
+
+  (defun fp-fused-odd (a c b)
+    "FP-FUSED-ODD-STEPS in the core vocabulary, one LET*"
+    (multiple-value-bind (odd steps)
+        (fp-fused-odd-steps a c b (lambda (op &rest args) `(,op :f64 :rne ,@args))
+                            (lambda (k) (intern (format nil "%ODD~D" k) :core)))
+      `(let* ,(mapcar (lambda (s) (list (car s) (cdr s))) steps) ,odd)))
+
+  (defun fp-odd-operation (odd mode simp-fn)
+    "the operation Z, (OP :f64 :rtz . ARGS), that ODD rounds to odd [BOLDO08]: Z with its last bit set where it is
+     inexact, and OP in MODE where Z is a zero; nil for another form (SIMP-FN: the caller's normal form)"
+    (let ((z (and (consp odd) (eq (car odd) 'if) (consp (third odd)) (eq (car (third odd)) 'logior)
+                  (second (third odd)))))
+      (and (consp z) (eq (third z) :rtz)
+           (equal (funcall simp-fn odd)
+                  (funcall simp-fn `(if (/= (logand (fflags ,(first z) :f64 :rtz ,@(cdddr z)) +fflag-inexact+) 0)
+                                        (logior ,z 1)
+                                        (if (fzero-p :f64 ,z) (,(first z) :f64 ,mode ,@(cdddr z)) ,z))))
+           z)))
+
+  (defun fp-fused-single (form simp-fn)
+    "FORM, (fcvt :f32 :f64 :rne ODD) of a fused multiply-add rounded to odd, from results to nearest; nil for
+     another form"
+    (let ((z (fp-odd-operation (fifth form) :rne simp-fn)))
+      (and z (eq (car z) 'ffma) `(fcvt :f32 :f64 :rne ,(apply #'fp-fused-odd (cdddr z))))))
+
+  (defun fp-fused-odd-edges ()
+    "operands (a c b) of FP-FUSED-ODD at its edges, in every sign: an exact result, a zero one, a power of two with
+     the error on its other side (1 less 2^-60, which no guard's loss shows: a step there moves the double by far
+     less than half a unit of the single), ties of the narrowing (at 1, at half the least single, at the largest)
+     broken by a product that is tiny, rounds to a zero or is under the subnormals, a product whose own error
+     decides, cancellations, a product or a sum past the largest double, infinities and NaNs"
+    (flet ((p2 (e &optional (m 0)) (logior (ash (+ 1023 e) 52) m)))
+      (let* ((one (p2 0)) (max #x7FEFFFFFFFFFFFFF) (inf #x7FF0000000000000) (nan #x7FF8000000000001)
+             (tie (p2 0 #x10000000)) (up (p2 0 1))
+             (ties (list 0 tie (p2 0 #x30000000) (p2 -150) (p2 -149 (ash 1 51)) (p2 127 #xFFFFFF0000000) (p2 -600)))
+             (edges (append
+                     (loop for (a c) in (list (list (p2 -600) (p2 -600)) (list (p2 -537) (p2 -538)) (list (p2 -80) one)
+                                              (list (p2 -537 1) (p2 -537 1)))
+                           append (mapcar (lambda (b) (list a c b)) ties))
+                     (list (list one one (p2 -60)) (list one one one) (list 0 one 0) (list tie one (p2 -80))
+                           (list tie up (p2 -52)) (list tie up (p2 -52 (ash 1 29))) (list up up (p2 0 2))
+                           (list (p2 0 (ash 1 22)) (p2 -1 (- (ash 1 52) (ash 1 23))) one)
+                           (list (p2 1023) (p2 1) max) (list (p2 1023) (p2 0 (ash 1 51)) max) (list max max max)
+                           (list max one max) (list inf one one) (list inf one inf) (list inf 0 one) (list one one inf)
+                           (list nan one one) (list one one nan) (list one one #x7FF0000000000001)))))
+        (loop for (a c b) in edges
+              append (loop for s below 8
+                           collect (list (logxor a (ash (logand s 1) 63)) (logxor c (ash (bit-at s 1) 63))
+                                         (logxor b (ash (bit-at s 2) 63))))))))
+
+  (defun fp-fused-odd-differences (tuples &optional (spell #'fp-fused-odd))
+    "-> (the operands where they differ . the operands taken): A*C + B rounded to odd and narrowed to nearest even
+     against the form (SPELL a c b) narrowed so, at the edges, at each (a c b) of TUPLES, and at its a and c with a
+     b that cancels their product but for its last bits"
+    (let ((want (eval `(function (lambda (a c b)
+                         (let ((z (ffma :f64 :rtz a c b)))
+                           (fcvt :f32 :f64 :rne
+                                 (if (/= (logand (fflags ffma :f64 :rtz a c b) +fflag-inexact+) 0) (logior z 1)
+                                     (if (fzero-p :f64 z) (ffma :f64 :rne a c b) z))))))))
+          (got (eval `(function (lambda (a c b) (fcvt :f32 :f64 :rne ,(funcall spell 'a 'c 'b))))))
+          (all (append (fp-fused-odd-edges)
+                       (loop for (a c b) in tuples
+                             collect (list a c b)
+                             collect (list a c (logxor (fmul :f64 :rne a c) (ash 1 63) (logand b 3)))))))
+      (cons (remove-if (lambda (x) (eql (apply want x) (apply got x))) all) all)))
+
   (defun fp-directed-fadd64-p (x)
     "Does expression DAG X contain a direct (fadd :f64 :rup/:rtz ...)?"
     (let ((seen (make-hash-table :test 'eq)))
@@ -920,5 +1039,6 @@
             fp-round-away-form fp-cvt-rna-form fp-bit-class-rewrite fp-guarded-nan-tree
             fp-fcvt-overflow-test fp-fcvt-tiny-before-test fp-fcvt-alternatives fp-scalar-table-alternatives
             byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives
-            fp-lane-fma-rule-form fp-directed-fadd64-p)
+            fp-lane-fma-rule-form fp-directed-fadd64-p
+            fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences)
           :core))
