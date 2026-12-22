@@ -36,6 +36,8 @@
 (defvar *crc32c-s8*      (crc32-slice8-table #x82F63B78))
 
 (defparameter *crc-hw-iv*    (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+;; the kernel's running value, in and out: each thread its own, as guest threads and the presenter check memory at once
+(define-tls *crc-hw-iv*)
 (defparameter *ghash-state*  (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-h*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-blk*    (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -294,6 +296,19 @@
   "Castagnoli CRC-32C (#x82F63B78, pre/post inverted) of N bytes at guest EA."
   (declare (type u32 ea n))
   (crc32c-update 0 ea n))
+
+;; the build's kernel alone, for a caller that has a faster way than the tables where there is none
+(defun crc32c-kernel (ea n)
+  "the CRC-32C of the N bytes at guest EA by the build's kernel, and 1; 0 and 0 when it did not run: no kernel, a CPU
+   without its instructions, or memory that is not in one piece"
+  (declare (type u32 ea n))
+  (let ((blocks (ash n -4)))
+    (declare (type u32 blocks))
+    (if (and (> blocks 0) (= (crc32-hw-run 1 *crc32c-hw-req* *crc32c-fold-rk* #xFFFFFFFF ea blocks) 1))
+        (let ((c (wrap 32 (logxor (crc32-hw-iv-u32) #xFFFFFFFF))) (done (ash blocks 4)))
+          (declare (type u32 c done))
+          (values (if (< done n) (crc32c-update-sw c (+ ea done) (- n done)) c) 1))
+        (values 0 0))))
 
 ;;; ---- GHASH over GF(2^128) (NIST SP 800-38D, x^128 + x^7 + x^2 + x + 1) ----------------------
 

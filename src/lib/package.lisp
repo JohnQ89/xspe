@@ -109,7 +109,7 @@
     #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
     ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
     #:crc32-update #:crc32-update-sw #:crc32-sw
-    #:crc32c #:crc32c-update #:crc32c-update-sw #:crc32c-sw
+    #:crc32c #:crc32c-update #:crc32c-update-sw #:crc32c-sw #:crc32c-kernel
     #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-finish #:ghash #:ghash-sw
     #:crc-hw-probe-caps #:crc-hw-dynamic-ok-p
     #:*crc-hw-static* #:*crc-hw-kind* #:*crc-hw-caps-probed* #:*crc-hw-caps*

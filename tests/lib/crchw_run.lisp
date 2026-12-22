@@ -10,6 +10,7 @@
 ;;;;  - Multi-MiB inputs (2 MiB aligned and 2 MiB + 13B unaligned tail)
 ;;;;  - Chained incremental updates (crc32-update, crc32c-update, ghash-update)
 ;;;;  - Native zero-runtime-check static dispatch and one-shot cached dynamic capability probe
+;;;;  - Several threads at once
 
 (in-package :lib)
 
@@ -19,6 +20,37 @@
 
 (defmacro crchw-bytes (hex)
   `(make-array ,(floor (length hex) 2) :element-type '(unsigned-byte 8) :initial-contents ',(crchw-hex hex)))
+
+(declaim (type (simple-array u32 (8192)) *crc-at-once* *crc-alone*))
+(defparameter *crc-at-once* (make-array 8192 :element-type 'u32 :initial-element 0))
+(defparameter *crc-alone* (make-array 8192 :element-type 'u32 :initial-element 0))
+
+(defun crchw-at-once (ea)
+  "the CRC-32C of 8192 pieces of 256 bytes from EA, 16 bytes apart, taken on every worker, 40 times over -> 1, or 0
+   when one differs from the software's. A running value that threads share is lost between the kernel's end and the
+   read of it: short pieces meet there often, and many of them keep the workers at it together"
+  (declare (type u32 ea))
+  (let ((wrong 0))
+    (declare (type u32 wrong))
+    (dotimes (i 32832) (mem-write 32 (+ ea (* 4 i)) (wrap 32 (* (+ i 1) #x9E3779B1))))
+    (dotimes (i 8192) (setf (aref *crc-alone* i) (crc32c-sw (+ ea (* 16 i)) 256)))
+    (dotimes (r 40)
+      (dotimes (i 8192)
+        (declare (independent))
+        (setf (aref *crc-at-once* i) (crc32c (wrap 32 (+ ea (* 16 i))) 256)))
+      (dotimes (i 8192)
+        (unless (= (aref *crc-at-once* i) (aref *crc-alone* i)) (setq wrong (+ wrong 1)))))
+    (host-write-string (if (= wrong 0) "Several threads at once: ok" "Several threads at once: FAIL"))
+    (host-newline)
+    ;; the kernel alone, with a tail past its 16-byte blocks: the same value and 1, or nothing and 0 without one
+    (multiple-value-bind (c ran) (crc32c-kernel ea 1003)
+      (declare (type u32 c ran))
+      (let ((ok (if (= *crc-hw-kind* 0) (if (= ran 0) 1 0) (if (and (= ran 1) (= c (crc32c-sw ea 1003))) 1 0))))
+        (declare (type u1 ok))
+        (when (= ok 0) (setq wrong (+ wrong 1)))
+        (host-write-string (if (= ok 1) "The kernel alone: ok" "The kernel alone: FAIL"))
+        (host-newline)))
+    (if (= wrong 0) 1 0)))
 
 (declaim (type (simple-array (unsigned-byte 8) (16)) *tc3-h* *tc3-want*)
          (type (simple-array (unsigned-byte 8) (80)) *tc3-msg*)
@@ -179,4 +211,6 @@
       (host-write-string (if (= ok 1) "Hardware dispatch + cached probe check: ok"
                              "Hardware dispatch + cached probe check: FAIL"))
       (host-newline)))
+  ;; 7. Several threads at once, as guest threads and the presenter are: each its own running value
+  (when (= (crchw-at-once #x00200000) 0) (setq *crc-fails* (+ *crc-fails* 1)))
   (if (> *crc-fails* 0) 1 0))
