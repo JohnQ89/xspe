@@ -23,7 +23,7 @@
                  (present-replay-stage-aux 1 0))
            '(0 0 0 0))
     (setf (dgx-made dx) 3 (dgx-failed dx) 1 (dgx-untranslated dx) 2
-          (dgx-no-format dx) 4 (dgx-tex-decoded dx) 5)
+          (texrefusal-count (dgx-refusal dx)) 4 (dgx-tex-decoded dx) 5)
     (check "counters read from dx12gfx"
            (list (present-replay-made)
                  (present-replay-failed)

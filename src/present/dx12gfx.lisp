@@ -23,7 +23,7 @@
   (color-img 0 :type u32) (depth-img 0 :type u32)
   (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (sync-gen 1 :type u64) (last-image 0 :type u32)
   (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
-  (no-format 0 :type u32) (tex-decoded 0 :type u32)
+  (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
   (vp-up 0 :type u32) (vp-off 0 :type u32) (fp-up 0 :type u32) (fp-off 0 :type u32)
   (vb-count 0 :type u32))
 
@@ -37,9 +37,11 @@
   (setf (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
         (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-sync-gen s) 1 (dgx-last-image s) 0
         (dgx-made s) 0 (dgx-failed s) 0 (dgx-untranslated s) 0
-        (dgx-no-format s) 0 (dgx-tex-decoded s) 0
+        (dgx-tex-decoded s) 0
         (dgx-vp-up s) 0 (dgx-vp-off s) 0 (dgx-fp-up s) 0 (dgx-fp-off s) 0
-        (dgx-vb-count s) 0) 0)
+        (dgx-vb-count s) 0)
+  (texrefusal-reset (dgx-refusal s))
+  0)
 
 (defun present-dx12gfx-open-root-sig (p cb-banks tex-units &optional (s *dx12gfx*))
   "Reset texture cache and bind a dedicated VS/PS CBV+SRV+sampler root signature on P -> root-sig handle."
@@ -551,7 +553,7 @@
 (defun present-replay-made () (dgx-made *dx12gfx*))
 (defun present-replay-failed () (dgx-failed *dx12gfx*))
 (defun present-replay-untranslated () (dgx-untranslated *dx12gfx*))
-(defun present-replay-no-format () (dgx-no-format *dx12gfx*))
+(defun present-replay-no-format () (texrefusal-count (dgx-refusal *dx12gfx*)))
 (defun present-replay-tex-decoded () (dgx-tex-decoded *dx12gfx*))
 
 (defun present-replay-add-untranslated (n)
