@@ -306,6 +306,23 @@
   (poke-string s "example.com")
   (call cpu net (nid "gethostbyname") s)
   (check "gethostbyname: another name with no connection is TRY_AGAIN" (list (r3 cpu) (mem-read 32 #x2E010028)) (list 0 2))
+  ;; a descriptor of -1, as a program that closes what it never opened gives it, the other arguments good: no
+  ;; socket, EBADF (9) in errno
+  (let ((at (+ *m* #x2300)) (len (+ *m* #x2340)) (none #xFFFFFFFFFFFFFFFF))
+    (guest-fill at 16 0)
+    (mem-write 8 at 16) (mem-write 8 (+ at 1) 2) (mem-write 32 len 16)
+    (check "a socket call on -1"
+           (loop for (id a b c d) in (list (list (nid "bind") at 16 0 0) (list (nid "getsockname") at len 0 0)
+                                           (list (nid "getpeername") at len 0 0) (list (nid "listen") 1 0 0 0)
+                                           (list (nid "connect") at 16 0 0) (list (nid "accept") 0 0 0 0)
+                                           (list (nid "send") at 4 0 0) (list (nid "recv") at 4 0 0)
+                                           (list (nid "shutdown") 2 0 0 0) (list (nid "socketclose") 0 0 0 0)
+                                           (list (nid "setsockopt") #xFFFF 4 len 4)
+                                           (list (nid "getsockopt") #xFFFF 4 at len))
+                 collect (progn (mem-write 32 #x2E01002C 0)
+                                (call cpu net id none a b c d)
+                                (list (hexs (r3 cpu)) (mem-read 32 #x2E01002C))))
+           (loop repeat 12 collect (list "FFFFFFFF" 9))))
   (call cpu ctl (nid "cellNetCtlTerm"))
   (call cpu ctl (nid "cellNetCtlGetInfo") 2 info)
   (check "netctl info before init" (r3 cpu) cell_net_ctl_error_not_initialized)

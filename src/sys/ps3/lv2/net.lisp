@@ -268,14 +268,14 @@
                      "sys_net has streams (1, 10) and datagrams (2, 6) alone, refused (EPROTONOSUPPORT)")
            (net-fail-with cpu net-eprotonosupport))))
 
-(defhle "sys_net" "bind" ((fd s32) (addr u32) (len u32))
+(defhle "sys_net" "bind" ((fd u32) (addr u32) (len u32))
   (let* ((s (net-sock fd)) (e (net-addr-in s addr len)))
     (declare (type (unsigned-byte 32) s e))
     (cond ((/= e 0) (net-fail-with cpu e))
           ((= s net-none) (net-fail-with cpu net-ebadf))
           (t (net-answer cpu (lib:net-bind s))))))
 
-(defhle "sys_net" "getsockname" ((fd s32) (addr u32) (plen u32))
+(defhle "sys_net" "getsockname" ((fd u32) (addr u32) (plen u32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (if (= s net-none)
@@ -285,7 +285,7 @@
           (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-answer cpu v)))))
 
-(defhle "sys_net" "getpeername" ((fd s32) (addr u32) (plen u32))
+(defhle "sys_net" "getpeername" ((fd u32) (addr u32) (plen u32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (if (= s net-none)
@@ -295,14 +295,14 @@
           (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-answer cpu v)))))
 
-(defhle "sys_net" "listen" ((fd s32) (backlog s32))
+(defhle "sys_net" "listen" ((fd u32) (backlog s32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (cond ((<= backlog 0) (net-fail-with cpu net-einval))
           ((= s net-none) (net-fail-with cpu net-ebadf))
           (t (net-answer cpu (lib:net-listen s (wrap 32 backlog)))))))
 
-(defhle "sys_net" "connect" ((fd s32) (addr u32) (len u32))
+(defhle "sys_net" "connect" ((fd u32) (addr u32) (len u32))
   (let* ((s (net-sock fd)) (e (net-addr-in s addr len)))
     (declare (type (unsigned-byte 32) s e))
     (cond ((/= e 0) (net-fail-with cpu e))
@@ -312,7 +312,7 @@
                (declare (type (unsigned-byte 32) v))
                (net-call cpu s v 0 *net-sndtimeo*))))))
 
-(defhle "sys_net" "accept" ((fd s32) (addr u32) (plen u32))
+(defhle "sys_net" "accept" ((fd u32) (addr u32) (plen u32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (if (= s net-none)
@@ -347,21 +347,21 @@
           (unless (= v lib:+net-fail+) (net-addr-out addr plen (lib:net-v4) lib:*net-port* lib:*net-sub*))
           (net-call cpu s v flags *net-rcvtimeo*)))))
 
-(defhle "sys_net" "send" ((fd s32) (buf u32) (len u32) (flags s32))
+(defhle "sys_net" "send" ((fd u32) (buf u32) (len u32) (flags s32))
   (net-send cpu (wrap 32 fd) buf len (wrap 32 flags) 0 0))
-(defhle "sys_net" "sendto" ((fd s32) (buf u32) (len u32) (flags s32) (addr u32) (alen u32))
+(defhle "sys_net" "sendto" ((fd u32) (buf u32) (len u32) (flags s32) (addr u32) (alen u32))
   (net-send cpu (wrap 32 fd) buf len (wrap 32 flags) addr alen))
-(defhle "sys_net" "recv" ((fd s32) (buf u32) (len u32) (flags s32))
+(defhle "sys_net" "recv" ((fd u32) (buf u32) (len u32) (flags s32))
   (net-recv cpu (wrap 32 fd) buf len (wrap 32 flags) 0 0))
-(defhle "sys_net" "recvfrom" ((fd s32) (buf u32) (len u32) (flags s32) (addr u32) (plen u32))
+(defhle "sys_net" "recvfrom" ((fd u32) (buf u32) (len u32) (flags s32) (addr u32) (plen u32))
   (net-recv cpu (wrap 32 fd) buf len (wrap 32 flags) addr plen))
 
-(defhle "sys_net" "shutdown" ((fd s32) (how s32))
+(defhle "sys_net" "shutdown" ((fd u32) (how s32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (if (= s net-none) (net-fail-with cpu net-ebadf) (net-answer cpu (lib:net-shutdown s (wrap 32 how))))))
 
-(defhle "sys_net" "socketclose" ((fd s32))
+(defhle "sys_net" "socketclose" ((fd u32))
   (let ((s (net-sock fd)))
     (declare (type (unsigned-byte 32) s))
     (if (= s net-none) (net-fail-with cpu net-ebadf) (net-answer cpu (lib:net-close s)))))
@@ -382,7 +382,7 @@
   (declare (type (unsigned-byte 32) at))
   (wrap 64 (+ (* (mem-read 64 at) 1000000) (mem-read 64 (+ at 8)))))
 
-(defhle "sys_net" "setsockopt" ((fd s32) (level s32) (name s32) (val u32) (len u32))
+(defhle "sys_net" "setsockopt" ((fd u32) (level s32) (name s32) (val u32) (len u32))
   (let ((s (net-sock fd)) (lv (wrap 32 level)) (nm (wrap 32 name)))
     (declare (type (unsigned-byte 32) s lv nm))
     (cond ((= s net-none) (net-fail-with cpu net-ebadf))
@@ -408,7 +408,7 @@
                                 (aref *net-opt-value* k) (mem-read 32 val))
                           0)))))))
 
-(defhle "sys_net" "getsockopt" ((fd s32) (level s32) (name s32) (val u32) (plen u32))
+(defhle "sys_net" "getsockopt" ((fd u32) (level s32) (name s32) (val u32) (plen u32))
   (let ((s (net-sock fd)) (lv (wrap 32 level)) (nm (wrap 32 name)))
     (declare (type (unsigned-byte 32) s lv nm))
     (cond ((= s net-none) (net-fail-with cpu net-ebadf))
@@ -769,49 +769,49 @@
 
 ;;; ---- LV2 sys_net_bnet_* & control syscalls (700..726) ----------------------------
 
-(deflv2 700 "sys_net_bnet_accept" ((fd s32) (addr u32) (plen u32))
+(deflv2 700 "sys_net_bnet_accept" ((fd u32) (addr u32) (plen u32))
   (net-lv2-answer (call-hle "sys_net" "accept" cpu fd addr plen)))
 
-(deflv2 701 "sys_net_bnet_bind" ((fd s32) (addr u32) (len u32))
+(deflv2 701 "sys_net_bnet_bind" ((fd u32) (addr u32) (len u32))
   (net-lv2-answer (call-hle "sys_net" "bind" cpu fd addr len)))
 
-(deflv2 702 "sys_net_bnet_connect" ((fd s32) (addr u32) (len u32))
+(deflv2 702 "sys_net_bnet_connect" ((fd u32) (addr u32) (len u32))
   (net-lv2-answer (call-hle "sys_net" "connect" cpu fd addr len)))
 
-(deflv2 703 "sys_net_bnet_getpeername" ((fd s32) (addr u32) (plen u32))
+(deflv2 703 "sys_net_bnet_getpeername" ((fd u32) (addr u32) (plen u32))
   (net-lv2-answer (call-hle "sys_net" "getpeername" cpu fd addr plen)))
 
-(deflv2 704 "sys_net_bnet_getsockname" ((fd s32) (addr u32) (plen u32))
+(deflv2 704 "sys_net_bnet_getsockname" ((fd u32) (addr u32) (plen u32))
   (net-lv2-answer (call-hle "sys_net" "getsockname" cpu fd addr plen)))
 
-(deflv2 705 "sys_net_bnet_getsockopt" ((fd s32) (level s32) (name s32) (val u32) (plen u32))
+(deflv2 705 "sys_net_bnet_getsockopt" ((fd u32) (level s32) (name s32) (val u32) (plen u32))
   (net-lv2-answer (call-hle "sys_net" "getsockopt" cpu fd level name val plen)))
 
-(deflv2 706 "sys_net_bnet_listen" ((fd s32) (backlog s32))
+(deflv2 706 "sys_net_bnet_listen" ((fd u32) (backlog s32))
   (net-lv2-answer (call-hle "sys_net" "listen" cpu fd backlog)))
 
-(deflv2 707 "sys_net_bnet_recvfrom" ((fd s32) (buf u32) (len u32) (flags s32) (addr u32) (plen u32))
+(deflv2 707 "sys_net_bnet_recvfrom" ((fd u32) (buf u32) (len u32) (flags s32) (addr u32) (plen u32))
   (net-lv2-answer (call-hle "sys_net" "recvfrom" cpu fd buf len flags addr plen)))
 
-(deflv2 708 "sys_net_bnet_recvmsg" ((fd s32) (msg u32) (flags s32))
+(deflv2 708 "sys_net_bnet_recvmsg" ((fd u32) (msg u32) (flags s32))
   (wrap 32 (- 0 net-ewouldblock)))
 
-(deflv2 709 "sys_net_bnet_sendmsg" ((fd s32) (msg u32) (flags s32))
+(deflv2 709 "sys_net_bnet_sendmsg" ((fd u32) (msg u32) (flags s32))
   (wrap 32 (- 0 net-einval)))
 
-(deflv2 710 "sys_net_bnet_sendto" ((fd s32) (buf u32) (len u32) (flags s32) (addr u32) (alen u32))
+(deflv2 710 "sys_net_bnet_sendto" ((fd u32) (buf u32) (len u32) (flags s32) (addr u32) (alen u32))
   (net-lv2-answer (call-hle "sys_net" "sendto" cpu fd buf len flags addr alen)))
 
-(deflv2 711 "sys_net_bnet_setsockopt" ((fd s32) (level s32) (name s32) (val u32) (len u32))
+(deflv2 711 "sys_net_bnet_setsockopt" ((fd u32) (level s32) (name s32) (val u32) (len u32))
   (net-lv2-answer (call-hle "sys_net" "setsockopt" cpu fd level name val len)))
 
-(deflv2 712 "sys_net_bnet_shutdown" ((fd s32) (how s32))
+(deflv2 712 "sys_net_bnet_shutdown" ((fd u32) (how s32))
   (net-lv2-answer (call-hle "sys_net" "shutdown" cpu fd how)))
 
 (deflv2 713 "sys_net_bnet_socket" ((family s32) (type s32) (protocol s32))
   (net-lv2-answer (call-hle "sys_net" "socket" cpu family type protocol)))
 
-(deflv2 714 "sys_net_bnet_close" ((fd s32))
+(deflv2 714 "sys_net_bnet_close" ((fd u32))
   (net-lv2-answer (call-hle "sys_net" "socketclose" cpu fd)))
 
 (deflv2 715 "sys_net_bnet_poll" ((fds u32) (n s32) (ms s32))

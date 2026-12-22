@@ -90,6 +90,7 @@ ok inet_pton: another family
 ok gethostbyname: localhost
 ok gethostbyname: a dotted address
 ok gethostbyname: another name with no connection is TRY_AGAIN
+ok a socket call on -1
 ok netctl info before init
 ps3: cellNetCtlGetInfo answers a made-up ethernet address 02:00:00:00:00:01 (no console's to read)
 ok netctl info: the ethernet address
