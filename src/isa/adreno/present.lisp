@@ -119,6 +119,20 @@
   (apr-put m (adreno-pkt7 (adreno-op "CP_WAIT_FOR_IDLE") 0))
   (apr-chip-case (8 (apr-put m (adreno-pkt7 (adreno-op "CP_WAIT_FOR_ME") 0)))))
 
+;; Mesa aligns a program to one unit of SP_*_INSTR_SIZE on every model (tu6_emit_xs, tu_shader.cc). The A610 runs one that
+;; begins 64 bytes beside a unit; the A830 runs other instructions
+(defconstant +adr-program-align+ 128 "a program's address is a multiple of this many bytes")
+
+(defun adr-program-placed (stage address)
+  "1 when the chip can begin the STAGE program at ADDRESS, or 0 and why"
+  (declare (type string stage) (type (unsigned-byte 64) address))
+  (if (= (logand address (- +adr-program-align+ 1)) 0)
+      1
+      (progn (host-write-string "adreno: a ") (host-write-string stage) (host-write-string " program at ")
+             (host-write-hex address 16) (host-write-string " is refused: its address is a multiple of ")
+             (host-write-udec +adr-program-align+) (host-write-string " bytes") (host-newline)
+             0)))
+
 (defun apr-wait-idle (m)
   "execution-only dependency (:wait): wait for in-flight GPU work without flushing/invalidating CCU or UCHE"
   (declare (type (unsigned-byte 32) m))

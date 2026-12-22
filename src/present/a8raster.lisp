@@ -1861,7 +1861,9 @@ round, as the table may have been given back between two targets of one draw"
             (declare (type u64 wd))
             (isa.adreno::host-adreno-map-write32 pm (+ at (* 8 j)) (ldb (byte 32 0) wd))
             (isa.adreno::host-adreno-map-write32 pm (+ at (* 8 j) 4) (ldb (byte 32 32) wd))))
-        (setq *a8r-nprog* (+ i 1) *a8r-prog-next* (+ at (logand (+ (* 8 (+ n 64)) 63) (lognot 63))))
+        (setq *a8r-nprog* (+ i 1)
+              *a8r-prog-next* (+ at (logand (+ (* 8 (+ n 64)) (- isa.adreno::+adr-program-align+ 1))
+                                            (lognot (- isa.adreno::+adr-program-align+ 1)))))
         (if (= n 0) #xFFFFFFFF i)))))
 
 ;;; ---- the vertices: three a triangle, the position and the draw's varyings

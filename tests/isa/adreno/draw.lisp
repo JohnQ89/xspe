@@ -114,4 +114,13 @@
           (if (= (adreno-chip) 6) "turnip's" "expected"))
   (setf (aref zb +adr-st-pitch+) 200)
   (format t "a pitch of 200: ~D~%" (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi #x35680) 16
-                                                (+ hi #x35d80) 16 2 0 0 4 *adr-no-consts* 0 0 (+ hi #x62000) zb)))
+                                                (+ hi #x35d80) 16 2 0 0 4 *adr-no-consts* 0 0 (+ hi #x62000) zb))
+  ;; a program 64 bytes beside a unit of 16 instructions: the a830 would run others
+  (setf (aref zb +adr-st-pitch+) 256)
+  (flet ((full (vs fs) (adreno-draw *k* 0 0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi vs) 16 (+ hi fs) 16 2 0 0 4
+                                    *adr-no-consts* 0 0 (+ hi #x62000) zb))
+         (delta (vs fs) (adreno-draw-delta *k* 100 0 #xC0 (+ hi #x5d000) 256 64 64 (+ hi #x56000) 6 1 (+ hi vs) 16 (+ hi fs) 16
+                                           2 0 0 4 *adr-no-consts* 0 0 (+ hi #x62000) zb)))
+    (format t "programs in their places: ~:[refused~;taken~] ~:[refused~;taken~]~%" (> (full #x35680 #x35d80) 0) (> (delta #x35680 #x35d80) 0))
+    (format t "the vertex program beside: ~D ~D~%" (full #x356C0 #x35d80) (delta #x356C0 #x35d80))
+    (format t "the fragment program beside: ~D ~D~%" (full #x35680 #x35dC0) (delta #x35680 #x35dC0))))

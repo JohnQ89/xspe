@@ -360,6 +360,7 @@
      (host-write-string " to ") (host-write-hex (aref st +adr-st-sc-br+) 8)
      (host-write-string " (x | y << 16) is refused: its corners in order, inside the ") (host-write-udec width)
      (host-write-string "x") (host-write-udec height) (host-write-string " target") (host-newline) 0)
+    ((or (= (adr-program-placed "vertex" vs) 0) (= (adr-program-placed "fragment" fs) 0)) 0)
     ((> fs-nconsts 1024)
      (host-write-string "adreno: a fragment program of ") (host-write-udec fs-nconsts)
      (host-write-string " constant words is refused: 1024 at most (c0 .. c255)") (host-newline) 0)
@@ -1133,7 +1134,7 @@
   "emit ONLY the dirty gpustate register groups (DIRTY bitmask: bit 0 RT, 1 depth-stencil, 2 blend/rop/alpha/wmask,
    3 raster/varyings/prim, 4 viewport, 5 scissor, 6 VS, 7 PS, 8 constants, 9 bindings) plus VFD base/size and
    CP_DRAW_INDX_OFFSET into an already-initialized IB at dword AT -> new AT, skipping the ~500-dw static preamble
-   and mid-IB CP_WAIT_FOR_IDLE on both A6xx and A8xx"
+   and mid-IB CP_WAIT_FOR_IDLE on both A6xx and A8xx; 0 and why for a program where the chip does not begin one"
   (declare (type kmd k)
            (type (unsigned-byte 32) at dirty pitch width height count nvary vs-instr fs-instr fs-regs fs-stack fs-quad
                  fs-out fs-nconsts rt)
@@ -1142,6 +1143,7 @@
            (type (unsigned-byte 64) scratch target vbuf vs fs descriptors))
   (let ((m (aref (kmd-map k) 0)) (nattr (+ nvary 1)) (stride (* 16 (+ nvary 1))))
     (declare (type (unsigned-byte 32) m nattr stride))
+    (when (or (= (adr-program-placed "vertex" vs) 0) (= (adr-program-placed "fragment" fs) 0)) (return-from adreno-draw-delta 0))
     (setq *apr-at* at)
     ;; bit 0: render target(s)
     (when (logbitp 0 dirty)

@@ -1,0 +1,16 @@
+present: the Adreno draws in place, in guest memory at C0000000 (64 MiB), shared with the CPU: each target's rows mapped as it is drawn
+ok    a program of 2 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    a program of 10 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    a program of 17 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    a program of 2 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    a program of 26 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    a program of 3 instructions: taken: 1
+ok    it begins at a multiple of 128 bytes, at no other's place: (0 NIL)
+ok    the first again: at its place: 4096
+0 wrong
+[exit 0]

@@ -26,5 +26,7 @@ packet 46: 00000033
 packet 12:
 packet 26:
 packet 13:
+adreno: a compute program at 00000040000356C0 is refused: its address is a multiple of 128 bytes
+a program beside its place: 0
 descriptor: turnip's 16 dwords
 [exit 0]

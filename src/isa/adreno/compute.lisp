@@ -78,6 +78,7 @@
   (declare (type kmd k) (type (unsigned-byte 32) at instructions groups regs stack n)
            (type (simple-array (unsigned-byte 32) (64)) consts)
            (type (unsigned-byte 64) scratch program descriptors))
+  (when (= (adr-program-placed "compute" program) 0) (return-from adreno-compute-dispatch 0))
   (if (/= +apr-chip+ 8)
       (progn (host-write-string "adreno: the compute dispatch describes the a8xx alone (the a830): this build's chip is A")
              (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)

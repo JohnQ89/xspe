@@ -1,5 +1,7 @@
 adreno: the compute dispatch describes the a8xx alone (the a830): this build's chip is A6XX
 dispatch: refused
+adreno: a compute program at 00000040000356C0 is refused: its address is a multiple of 128 bytes
+a program beside its place: 0
 adreno: the storage-buffer descriptor is the a8xx's alone (A8XX_TEX_MEMOBJ): this build's chip is A6XX
 descriptor: refused
 [exit 0]

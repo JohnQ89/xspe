@@ -69,6 +69,9 @@
           (when (eq (car x) :op)
             (format t "packet ~2,'0X:~{ ~8,'0X~}~%" (second x) (third x)))))))
 
+;; a program 64 bytes beside a unit of 16 instructions: the a830 would run others
+(format t "a program beside its place: ~D~%" (adreno-compute-dispatch *k* 0 0 #x40000356C0 18 #x4000056000 4 1 2 *acs-no-consts* 0))
+
 ;; the descriptor: turnip's 16 dwords, read from the capture file at 0x4000056000, for 1024 bytes at 0x4000057000
 (let ((m (host-adreno-map 0 0 64)))
   (if (= (adreno-buffer-descriptor m 0 #x4000057000 1024) 0)
