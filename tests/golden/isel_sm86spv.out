@@ -306,17 +306,28 @@ hfma2-mma-ri: 2 plans, verified 0/0
 :spv-float-any proofs: proved 11, unsupported 42, not proved 16
 :spv-float-any no plan:
 == wave2 memory and barriers
+ldg: 4 plans, verified 32/32
 ldg-nou: 3 plans, verified 24/24
-stg-nou: 1 plans, verified 0/0
-membar: 1 plans, verified 8/8
+stg-nou: 3 plans, verified 24/24
+lds: 1 plans, verified 8/8
+ldl: 1 plans, verified 0/0
 bar: 1 plans, verified 0/0
+membar: 1 plans, verified 8/8
+ldg: proved
+ldg/2: proved
+ldg/3: proved
+ldg/4: proved
 ldg-nou: proved
 ldg-nou/2: proved
 ldg-nou/3: proved
 stg-nou: proved
-membar: proved
+stg-nou/2: proved
+stg-nou/3: proved
+lds: proved
+ldl: proved
 bar: proved
-wave2 memory and barriers: 6 coverings, proved 6
+membar: proved
+wave2 memory and barriers: 14 coverings, proved 14
 == wave2 textures
 txq: 1 plans, verified 1/1
 txq-b: 2 plans, verified 2/2
