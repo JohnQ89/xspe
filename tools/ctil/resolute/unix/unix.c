@@ -4634,13 +4634,11 @@ uint32_t CTIL_N(host_synth_pending)(void) { return 0; }
  * A state file holds the description's state globals (CTIL_N(state)[],
  * which ctil generates from core's define-state, empty without one), the
  * platform's share of the machine (pad 0, the guest's open host files) and
- * the guest memory's resident pages that are not all zero
- * (mincore: a page swapped out would be missed; the servers this runs on
- * have no swap, and a build for one that does should save every page the
- * guest mapped instead). Layout, host byte order (a state is for the
- * building system, like the binary):
+ * the guest memory's pages that may hold data (state_pages_held: those in
+ * memory and those in swap) and are not all zero. Layout, host byte order (a
+ * state is for the building system, like the binary):
  *
- *   "KITSTAT4" | pad digital u32, axes u32 | guest clock u64 | files u32, each:
+ *   "KITSTAT5" | pad digital u32, axes u32 | guest clock u64 | files u32, each:
  *   handle u32, flags u32, position s64, kind u32, path length u32, path |
  *   globals u32, each: name length u32, name, size u64, bytes | pages: index
  *   u32 and 4096 bytes each, then index 0xFFFFFFFF | "WIDE" | the wide
@@ -4648,8 +4646,8 @@ uint32_t CTIL_N(host_synth_pending)(void) { return 0; }
  *   offset 0xFFFFFFFFFFFFFFFF
  *
  * The wide section (src/core/mem.lisp's wide space: a machine's RAM there,
- * xpsh266's and q35's) is the same: its resident pages that are not all zero,
- * found by mincore a GiB at a time. A state is refused, said, while the wide
+ * xpsh266's and q35's) is the same: its pages that may hold data and are not
+ * all zero, asked for a GiB at a time. A state is refused, said, while the wide
  * space has aliases or is the host's own (CTIL_WMEM_NATIVE): its pages could
  * not be told from their views. A state with no wide section (saved before
  * it was added) loads the same; a kit that reserved a wide space then says
@@ -4663,7 +4661,9 @@ uint32_t CTIL_N(host_synth_pending)(void) { return 0; }
  * does, under the fs, disc, app_home and flash roots it runs with; kind 0, a host
  * path, is reopened as it is.
  *
- * A state of an earlier version is refused, naming both: before KITSTAT4 the
+ * A state of an earlier version is refused, naming both: a KITSTAT4 state has
+ * this layout, but may lack pages that were in swap, and nothing in it tells;
+ * before KITSTAT4 the
  * PS3's and the Switch's held none of the thread machinery's globals
  * (src/core/sched: the threads, their waits, the clock).
  *
@@ -4694,23 +4694,112 @@ extern const struct ctil_state_var CTIL_N(state)[];
 #define MAP_EXCL_IF_ANY 0
 #endif
 
-/* the residency of each host page of guest memory (mincore's vector), a
-   region not mapped (XSPE_HOST_MEM=regions) none */
-static int mem_resident(char *resident)
+/* ---- which pages may hold data ----
+ *
+ * mincore answers for the pages in memory. What it says of a page in swap is the host's:
+ *   Linux: 0 once the page has left the swap cache, as for a page never written (mm/mincore.c, mincore_swap). The
+ *     process's page map has a word for each page, bit 62 set for one in swap and 63 for one in memory
+ *     (proc_pid_pagemap(5)), for private memory; a shared page that is in memory but not in this mapping has neither,
+ *     and mincore's answer. So a page either names is held. Without the map a save is refused, said.
+ *   Darwin: MINCORE_PAGED_OUT.
+ *   Elsewhere (FreeBSD's kern_mincore looks at mapped pages only and has no answer for the rest): every page is held,
+ *     so the save reads them all. A read gives each its memory there, so of a wide space of more than STATE_READS_MAX
+ *     bytes only the pages mincore names are held, and the save says so.
+ * A page of a shared range (alias_share) that is in swap is in no host's answer: fmem_shared_held. */
+#if defined(__linux__)
+static int state_pagemap = -1;
+#elif !defined(MINCORE_PAGED_OUT)
+#define STATE_READS_ALL 1
+#endif
+#ifndef STATE_READS_ALL
+#define STATE_READS_ALL 0
+#endif
+#define STATE_READS_MAX ((uint64_t)1 << 32) /* the largest space read whole */
+
+/* before a save writes its file -> 0, or -1 after saying why this host cannot tell which pages hold data */
+static int state_pages_open(void)
 {
+#if defined(__linux__)
+	state_pagemap = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+	if (state_pagemap < 0) {
+		fprintf(stderr, "state: cannot open /proc/self/pagemap: %s: a page of guest memory in swap could not be told "
+				"from one never written, not saved\n", strerror(errno));
+		return -1;
+	}
+#endif
+	return 0;
+}
+
+static void state_pages_close(void)
+{
+#if defined(__linux__)
+	close(state_pagemap);
+	state_pagemap = -1;
+#endif
+}
+
+/* the host pages of the SIZE bytes at P, a part of a space of SPACE bytes, that may hold data: bit 0 of each one's byte
+   of HELD -> 0, or -1 after saying why it is not known */
+static int state_pages_held(uint8_t *p, uint64_t size, uint64_t space, unsigned char *held)
+{
+	size_t host_page = (size_t)sysconf(_SC_PAGESIZE), n = (size_t)(size / host_page), i;
+	if (STATE_READS_ALL && space <= STATE_READS_MAX) {
+		memset(held, 1, n);
+		return 0;
+	}
+	if (mincore(p, (size_t)size, (void *)held) != 0) {
+		fprintf(stderr, "state: mincore of guest memory: %s: not saved\n", strerror(errno));
+		return -1;
+	}
+#if defined(__linux__)
+	for (i = 0; i < n; ) {
+		uint64_t map[4096];
+		size_t want = n - i < 4096 ? n - i : 4096, k;
+		ssize_t got = pread(state_pagemap, map, want * 8, (off_t)(((uintptr_t)p / host_page + i) * 8));
+		if (got < 8) {
+			fprintf(stderr, "state: cannot read /proc/self/pagemap: %s: not saved\n",
+				got < 0 ? strerror(errno) : "it ends early");
+			return -1;
+		}
+		for (k = 0; k < (size_t)got / 8; k++)
+			held[i + k] = (unsigned char)((held[i + k] & 1) | (map[k] >> 62 != 0));
+		i += k;
+	}
+#else
+	for (i = 0; i < n; i++)
+#ifdef MINCORE_PAGED_OUT
+		held[i] = (held[i] & (1 | MINCORE_PAGED_OUT)) != 0;
+#else
+		held[i] &= 1;
+#endif
+#endif
+	return 0;
+}
+
+/* the pages of the flat memory's shared ranges are held: defined with them, below */
+static void fmem_shared_held(unsigned char *held, size_t host_page);
+
+/* each host page of guest memory that may hold data (state_pages_held), a region not mapped
+   (XSPE_HOST_MEM=regions) none */
+static int mem_held(unsigned char *held)
+{
+	size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
 #ifdef CTIL_MEM_REGIONS
-	size_t host_page = (size_t)sysconf(_SC_PAGESIZE), per = ((size_t)1 << 28) / host_page;
+	size_t per = ((size_t)1 << 28) / host_page;
 	unsigned r;
 	for (r = 0; r < 16; r++) {
 		if (!(CTIL_MEM_REGIONS & (1u << r)))
-			memset(resident + r * per, 0, per);
-		else if (mincore(CTIL_N(mem) + ((size_t)r << 28), (size_t)1 << 28, (void *)(resident + r * per)) != 0)
+			memset(held + r * per, 0, per);
+		else if (state_pages_held(CTIL_N(mem) + ((size_t)r << 28), (uint64_t)1 << 28, CTIL_MEM_SIZE,
+					  held + r * per) != 0)
 			return -1;
 	}
-	return 0;
 #else
-	return mincore(CTIL_N(mem), (size_t)CTIL_MEM_SIZE, (void *)resident);
+	if (state_pages_held(CTIL_N(mem), CTIL_MEM_SIZE, CTIL_MEM_SIZE, held) != 0)
+		return -1;
 #endif
+	fmem_shared_held(held, host_page);
+	return 0;
 }
 
 /* the flat memory's aliases are gone (a state load mapped guest memory again): defined with them, below */
@@ -4787,20 +4876,29 @@ int32_t CTIL_N(host_state_save)(void)
 	const struct ctil_state_var *v;
 	uint32_t n, h, page, end = 0xFFFFFFFFu;
 	size_t host_page = (size_t)sysconf(_SC_PAGESIZE), i;
-	char *resident;
+	unsigned char *held;
 	FILE *f;
 	uint64_t clock_ns;
 	int err = 0;
 	if (!path || !CTIL_N(state)[0].name)
 		return -1;
-	if (state_wide_refused())
+	if (state_wide_refused() || state_pages_open() != 0)
 		return -4;
+	held = malloc((size_t)(CTIL_MEM_SIZE / host_page));
+	if (!held || mem_held(held) != 0) {
+		free(held);
+		state_pages_close();
+		return -3;
+	}
 	f = fopen(path, "wb");
-	if (!f)
+	if (!f) {
+		free(held);
+		state_pages_close();
 		return -2;
+	}
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
 	clock_ns = guest_clock_ns();
-	err |= state_put(f, "KITSTAT4", 8);
+	err |= state_put(f, "KITSTAT5", 8);
 	err |= state_put(f, &pad_digital, 4);
 	err |= state_put(f, &pad_axes, 4);
 	err |= state_put(f, &clock_ns, 8);
@@ -4831,19 +4929,13 @@ int32_t CTIL_N(host_state_save)(void)
 		err |= state_put(f, &size, 8);
 		err |= state_put(f, v->at, v->size);
 	}
-	/* the resident pages that are not all zero */
-	resident = malloc((size_t)(CTIL_MEM_SIZE / host_page));
-	if (!resident || mem_resident(resident) != 0) {
-		free(resident);
-		fclose(f);
-		return -3;
-	}
+	/* the pages that may hold data and are not all zero */
 	{
 #if CTIL_SOFT_ALIAS
 		uint8_t **soft = __atomic_load_n(&CTIL_N(fmem_soft), __ATOMIC_ACQUIRE);
 #endif
 		for (i = 0; i < (size_t)(CTIL_MEM_SIZE / host_page); i++) {
-			int host_res = resident[i] & 1;
+			int host_res = held[i] & 1;
 #if CTIL_SOFT_ALIAS
 			if (!host_res && !soft)
 				continue;
@@ -4873,10 +4965,11 @@ int32_t CTIL_N(host_state_save)(void)
 			}
 		}
 	}
-	free(resident);
+	free(held);
 	err |= state_put(f, &end, 4);
 	err |= state_put(f, "WIDE", 4);
 	err |= state_wide_save(f);
+	state_pages_close();
 	if (fclose(f) != 0 || err)
 		return -2;
 	return 0;
@@ -4903,13 +4996,15 @@ int32_t CTIL_N(host_state_load)(void)
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
 	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT", 7))
 		goto bad;
-	if (magic[7] >= '1' && magic[7] <= '3') {
-		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT4 only: before 4 a state held "
-				"none of the thread machinery (its threads, their waits, the clock), so it is not loaded\n",
-			path, magic[7]);
+	if (magic[7] >= '1' && magic[7] <= '4') {
+		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT5 only: %s, so it is not loaded\n",
+			path, magic[7],
+			magic[7] == '4' ? "it was saved by a build that could leave out memory that was in swap" :
+					  "before 4 a state held none of the thread machinery (its threads, their waits, the "
+					  "clock)");
 		goto bad;
 	}
-	if (magic[7] != '4' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
+	if (magic[7] != '5' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
 	    state_get(f, &clock_ns, 8) || state_get(f, &n, 4))
 		goto bad;
 	for (h = 0; h < FS_MAX; h++)
@@ -6598,7 +6693,7 @@ static int state_wide_page(FILE *f, uint64_t off, const uint64_t *w)
 	return state_put(f, &off, 8) | state_put(f, w, STATE_PAGE);
 }
 
-/* the wide space's resident pages that are not all zero; with soft aliases (CTIL_SOFT_ALIAS) a page the table
+/* the wide space's pages that may hold data and are not all zero; with soft aliases (CTIL_SOFT_ALIAS) a page the table
    holds is the table's (the space's own bytes there are stale), each at one place only (state_wide_refused) */
 static int state_wide_save(FILE *f)
 {
@@ -6614,10 +6709,14 @@ static int state_wide_save(FILE *f)
 		res = malloc((size_t)(chunk / host_page));
 		if (!res)
 			return -1;
+		if (STATE_READS_ALL && size > STATE_READS_MAX)
+			fprintf(stderr, "state: this host does not say which pages of the wide space's %" PRIu64 " bytes are in "
+					"swap, and at most %" PRIu64 " are read whole: such a page is not in the state\n", size,
+				STATE_READS_MAX);
 		for (at = 0; at < size; at += chunk) {
 			uint64_t n = size - at < chunk ? size - at : chunk;
 			size_t i;
-			if (mincore(CTIL_N(wmem) + at, (size_t)n, (void *)res) != 0) {
+			if (state_pages_held(CTIL_N(wmem) + at, n, size, res) != 0) {
 				free(res);
 				return -1;
 			}
@@ -6721,6 +6820,14 @@ static void state_wide_load(FILE *f, const char *path)
 /* the flat memory's: the window or the regions bound each range (unix.h), and so does the host's page */
 static struct alias_range fmem_shared[CTIL_FMEM_ALIASES];
 static unsigned fmem_nshared;
+
+/* a state's pages (mem_held): every one of a shared range, at from; its views are made again from there */
+static void fmem_shared_held(unsigned char *held, size_t host_page)
+{
+	unsigned i;
+	for (i = 0; i < fmem_nshared; i++)
+		memset(held + fmem_shared[i].from / host_page, 1, (size_t)(fmem_shared[i].size / host_page));
+}
 
 #if defined(CTIL_FILE_MMAP)
 static int filerd_cow_ok(const void *dst, uint64_t len)

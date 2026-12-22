@@ -1,0 +1,7 @@
+saved: 0
+loaded: 0
+the flat memory: 64 of 64 pages as written
+a shared range of it: 16 of 16 pages as written
+the wide space: 32 of 32 pages as written
+with no page map: -4, the file as it was
+state: cannot open /proc/self/pagemap: Too many open files: a page of guest memory in swap could not be told from one never written, not saved

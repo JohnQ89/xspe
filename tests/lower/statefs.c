@@ -61,8 +61,8 @@ static int32_t statefs_load(const char *state, const char *root)
 	return CTIL_N(host_state_load)();
 }
 
-/* FROM (KITSTAT4) rewritten as TO in an older layout: VERSION 3 (the same, its magic aside), 2 (no clock), or 1 (no
- * clock, the one file named by the host path HOST) */
+/* FROM (KITSTAT5) rewritten as TO in an older layout: VERSION 4 or 3 (the same, its magic aside), 2 (no clock), or 1
+ * (no clock, the one file named by the host path HOST) */
 static void statefs_old(const char *from, const char *to, int version, const char *host)
 {
 	FILE *f = fopen(from, "rb"), *t = fopen(to, "wb");
@@ -74,7 +74,7 @@ static void statefs_old(const char *from, const char *to, int version, const cha
 		exit(1);
 	memcpy(&n, head + 24, 4);
 	head[7] = (char)('0' + version);
-	if (version == 3) {
+	if (version >= 3) {
 		fwrite(head, 1, 28, t);
 		while ((c = getc(f)) != EOF)
 			putc(c, t);
@@ -107,7 +107,7 @@ static void statefs_old(const char *from, const char *to, int version, const cha
 	fclose(t);
 }
 
-/* FROM (KITSTAT4) as TO with its guest clock ADD nanoseconds later: a state saved that much longer after its host's
+/* FROM (KITSTAT5) as TO with its guest clock ADD nanoseconds later: a state saved that much longer after its host's
  * boot, as one from before a reboot is */
 static uint64_t statefs_later(const char *from, const char *to, uint64_t add)
 {
@@ -142,29 +142,31 @@ void CTIL_N(host_test_statefs)(void)
 	memcpy(CTIL_N(mem) + STATEFS_PATH_EA, guest, sizeof guest - 1);
 	h = CTIL_N(host_fs_open)(STATEFS_PATH_EA, (uint32_t)(sizeof guest - 1), 0);
 	printf("opened %s under statefs/a: handle %d, at %lld\n", guest, h, (long long)CTIL_N(host_fs_seek)((uint32_t)h, 4, 0));
-	printf("saved: %d\n", statefs_save("statefs/s4.st"));
+	printf("saved: %d\n", statefs_save("statefs/s5.st"));
 	statefs_read(h, "under statefs/a, after the save");
-	printf("loaded under statefs/b: %d\n", statefs_load("statefs/s4.st", "statefs/b"));
+	printf("loaded under statefs/b: %d\n", statefs_load("statefs/s5.st", "statefs/b"));
 	statefs_read(h, "the handle, reopened under statefs/b");
 	/* a state saved 11.6 days after its host's boot, loaded now: the timebase goes on from its clock */
-	clock = statefs_later("statefs/s4.st", "statefs/s4-later.st", UINT64_C(1000000000000000));
-	printf("a state saved 1000000 s further into its host's boot, loaded: %d\n", statefs_load("statefs/s4-later.st", "statefs/b"));
+	clock = statefs_later("statefs/s5.st", "statefs/s5-later.st", UINT64_C(1000000000000000));
+	printf("a state saved 1000000 s further into its host's boot, loaded: %d\n", statefs_load("statefs/s5-later.st", "statefs/b"));
 	tb = CTIL_N(host_timebase)();
 	printf("its timebase %s\n", tb < statefs_ticks(clock) ? "went back" :
 	       tb - statefs_ticks(clock) < statefs_ticks(UINT64_C(10000000000)) ? "goes on from the saved clock" :
 									   "jumped more than 10 s past the saved clock");
 	/* the earlier versions, each refused before anything changes */
-	statefs_old("statefs/s4.st", "statefs/s3.st", 3, "");
+	statefs_old("statefs/s5.st", "statefs/s4.st", 4, "");
+	printf("a KITSTAT4 state: %d\n", statefs_load("statefs/s4.st", "statefs/b"));
+	statefs_old("statefs/s5.st", "statefs/s3.st", 3, "");
 	printf("a KITSTAT3 state: %d\n", statefs_load("statefs/s3.st", "statefs/b"));
-	statefs_old("statefs/s4.st", "statefs/s2.st", 2, "");
+	statefs_old("statefs/s5.st", "statefs/s2.st", 2, "");
 	printf("a KITSTAT2 state: %d\n", statefs_load("statefs/s2.st", "statefs/b"));
-	statefs_old("statefs/s4.st", "statefs/s1.st", 1, "statefs/a/dev_hdd0/f.txt");
+	statefs_old("statefs/s5.st", "statefs/s1.st", 1, "statefs/a/dev_hdd0/f.txt");
 	printf("a KITSTAT1 state: %d\n", statefs_load("statefs/s1.st", "statefs/b"));
 	statefs_read(h, "the handle, as the last state loaded left it");
 	if (remove("statefs/b/dev_hdd0/f.txt"))
 		printf("cannot remove statefs/b/dev_hdd0/f.txt: %s\n", strerror(errno));
 	fflush(stdout);
-	printf("loaded under statefs/b with its file gone: %d\n", statefs_load("statefs/s4.st", "statefs/b"));
+	printf("loaded under statefs/b with its file gone: %d\n", statefs_load("statefs/s5.st", "statefs/b"));
 	statefs_read(h, "the handle");
 	/* the wide space (a machine's RAM there: xpsh266's, q35's): a page written before the save comes back, a page
 	   written after it is zero again */

@@ -5,6 +5,7 @@ loaded under statefs/b: 0
 the handle, reopened under statefs/b: read 4, "4567"
 a state saved 1000000 s further into its host's boot, loaded: 0
 its timebase goes on from the saved clock
+a KITSTAT4 state: -3
 a KITSTAT3 state: -3
 a KITSTAT2 state: -3
 a KITSTAT1 state: -3
@@ -14,7 +15,8 @@ the handle: read -4, ""
 wide: saved: 0
 wide: loaded: 0
 wide: the page saved 5A..5A, the page written after the save 00
-state: statefs/s3.st is a KITSTAT3 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
-state: statefs/s2.st is a KITSTAT2 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
-state: statefs/s1.st is a KITSTAT1 state, and this kit loads KITSTAT4 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
+state: statefs/s4.st is a KITSTAT4 state, and this kit loads KITSTAT5 only: it was saved by a build that could leave out memory that was in swap, so it is not loaded
+state: statefs/s3.st is a KITSTAT3 state, and this kit loads KITSTAT5 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
+state: statefs/s2.st is a KITSTAT2 state, and this kit loads KITSTAT5 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
+state: statefs/s1.st is a KITSTAT1 state, and this kit loads KITSTAT5 only: before 4 a state held none of the thread machinery (its threads, their waits, the clock), so it is not loaded
 state: cannot reopen statefs/b/dev_hdd0/f.txt, saved as the guest's /dev_hdd0/f.txt: No such file or directory

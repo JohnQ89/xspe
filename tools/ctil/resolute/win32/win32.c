@@ -3860,7 +3860,7 @@ int32_t CTIL_N(host_state_save)(void)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
 	clock_ns = guest_clock_ns();
-	err |= state_put(f, "KITSTAT4", 8);
+	err |= state_put(f, "KITSTAT5", 8);
 	err |= state_put(f, &pad_digital, 4);
 	err |= state_put(f, &pad_axes, 4);
 	err |= state_put(f, &clock_ns, 8);
@@ -3961,13 +3961,15 @@ int32_t CTIL_N(host_state_load)(void)
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
 	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT", 7))
 		goto bad;
-	if (magic[7] >= '1' && magic[7] <= '3') {
-		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT4 only: before 4 a state held "
-				"none of the thread machinery (its threads, their waits, the clock), so it is not loaded\n",
-			path, magic[7]);
+	if (magic[7] >= '1' && magic[7] <= '4') {
+		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT5 only: %s, so it is not loaded\n",
+			path, magic[7],
+			magic[7] == '4' ? "it was saved by a build that could leave out memory that was in swap" :
+					  "before 4 a state held none of the thread machinery (its threads, their waits, the "
+					  "clock)");
 		goto bad;
 	}
-	if (magic[7] != '4' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
+	if (magic[7] != '5' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
 	    state_get(f, &clock_ns, 8) || state_get(f, &n, 4))
 		goto bad;
 	for (h = 0; h < FS_MAX; h++)

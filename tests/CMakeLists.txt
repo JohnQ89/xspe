@@ -844,7 +844,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS" "ARGS;ECL_ARGS")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL" "GOLDEN;KEEP;ONLY;PARTS;STDERR_DROP" "ARGS;ECL_ARGS")
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -854,6 +854,9 @@ function(xspe_lower_run test name)
     endif()
     if(run_ONLY)
         list(APPEND keep "-DONLY=${run_ONLY}")
+    endif()
+    if(run_STDERR_DROP)
+        list(APPEND keep "-DSTDERR_DROP=${run_STDERR_DROP}")
     endif()
     if(run_PARTS)
         string(REPLACE ";" "," parts_csv "${run_PARTS}")
@@ -1810,9 +1813,15 @@ endif()
 xspe_lower_test(state ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/state.c)
 # a save state's open files: named by the guest's path, reopened under the fs root the state is loaded with; a file
-# that cannot be is said with both paths; the guest's clock goes on from the saved one; KITSTAT1 to 3 refused
+# that cannot be is said with both paths; the guest's clock goes on from the saved one; KITSTAT1 to 4 refused
+# (a host that cannot tell a page in swap says so of its wide space: FreeBSD)
 xspe_lower_test(statefs ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.h ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/statefs.c STDERR_DROP "^state: this host does not say which pages of the wide space")
+# a save state holds the guest's pages that are in swap; without the process's page map a save is refused by name
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    xspe_lower_test(stateswap ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/stateswap.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/lower/stateswap.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/stateswap.c)
+endif()
 xspe_lower_test(condmod ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/condmod.lisp)
 xspe_lower_test(wideand ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wideand.lisp)
 # a parameter the function assigns is not specialised on the constant a call passes

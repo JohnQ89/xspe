@@ -1066,8 +1066,8 @@ host-mode bookkeeping and run-loop controls. ctil lists those
 globals for the platform
 (`<prefix>_state[]`: C name, address, size), which writes them with the
 platform's share of the machine (pad 0, the guest's open files, by the guest's
-paths, and their positions) and guest memory (the resident pages that are not all
-zero; about 150 MB for BLES02219 in play). Not in it: the presenter
+paths, and their positions) and guest memory (the pages in memory or in swap that
+are not all zero; about 150 MB for BLES02219 in play). Not in it: the presenter
 (host objects: surfaces and textures are made again from the RSX state and
 guest memory, so a texture rendered before the save and sampled after it
 is black until drawn again), the recompiler (it starts empty) and the
@@ -1080,7 +1080,8 @@ is only on one side. Its open files are reopened under the roots the load
 runs with (`--fs-root`, the disc, `--app-home`, `--flash`), so a state saved from one
 copy of the guest's files goes on in another; a file that cannot be reopened
 is said with the path tried and the guest's. A state of an earlier version (its
-magic `KITSTAT1` to `KITSTAT3`) is refused, naming both: before `KITSTAT4`
+magic `KITSTAT1` to `KITSTAT4`) is refused, naming both: a `KITSTAT4` state may lack
+pages that were in swap when it was saved, and nothing in it tells; before `KITSTAT4`
 the PS3's and the Switch's held none of the thread machinery. A machine can
 have a version of its own too (`define-state-version`, `src/run/machine.lisp`):
 it raises it when its states gain or lose a part of the machine, and a state of
@@ -1094,7 +1095,11 @@ back by the host's uptime. The PS3 also checks its HLE function list: guest memo
 holds the thunks and import stubs of the build that saved it, each trap index
 a position in that build's list, so the state records the list's count and
 hash, and a state from another list, or from before the list was recorded,
-is refused with both lists said (the machine's `machine-state-check`). Changes to the presenter, the shaders or the
+is refused with both lists said (the machine's `machine-state-check`). On Linux a save asks
+`/proc/self/pagemap` which pages are in swap, and is refused where that file cannot
+be read. FreeBSD has no such answer: the whole of guest memory is read there, and a
+page in swap of a wide space of more than 4 GiB is not in the state, which the save
+says. Changes to the presenter, the shaders or the
 recompiler keep states valid; a changed HLE structure does not. With
 `--deterministic`, a run from a state goes on as the run that wrote it (the
 frame at 3460 from `f3400.st` is the full run's): a pad script's lines up to the state's frame apply at once (the state holds the
