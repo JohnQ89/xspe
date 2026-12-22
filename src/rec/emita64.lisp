@@ -675,10 +675,19 @@
      (rec-a64 (a64w ldr-64-reg :rt 13 :rn 12 :rm 13 :option 3 :s 1))
      (a64-branch-if :ltu 64 11 13)))
 
+(defmacro rec-a64-chain-entry-off ()
+  "exact byte offset from a chained A64 block's C entry to its post-prologue chain entry
+   (7 frame/save words plus optional MOV ctx, x0 and MOV membase, x1)"
+  (let ((ctx (first (regmap-numbers :context)))
+        (mem (first (regmap-numbers-opt :membase))))
+    (+ 28
+       (if (eql ctx 0) 0 4)
+       (if (or (null mem) (eql mem 1)) 0 4))))
+
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST taken from what is left;
-   then straight on to the block its cell names when there is one, the guest's pc is its and its length fits
-   in what is left; else return, the cell recorded for the run loop."
+   then straight on to the target block's post-prologue chain entry when its cell matches and fits in what is
+   left; else return, the cell recorded for the run loop."
   (declare (type u32 n cost))
   (emit-rec-two-way-link
     :begin (progn
@@ -695,16 +704,16 @@
     :step-inst (progn
                  (rec-a64 (a64w ldr-32-uimm :rt 10 :rn 15 :imm12 10))
                  (rec-a64 (a64w add-addsub-shift-64 :rd 9 :rn 9 :rm 10 :shift 0 :imm6 (if (= *rec-link-ways* 2) 6 5))))
+    :load-pc (if (= *rec-pc-bytes* 8)
+                 (rec-a64-ctx 8 1 14 (rec-pc-off))
+                 (rec-a64-ctx 4 1 14 (rec-pc-off)))
     :load-entry-zero (progn
                        (rec-a64 (a64w ldr-64-uimm :rt 10 :rn 9 :imm12 0))
                        (rec-a64 (a64w cbz-64 :rt 10 :imm19 0))
                        *rec-pos*)
     :test-key (progn
                 (rec-a64 (a64w ldr-64-uimm :rt 11 :rn 9 :imm12 1))
-                (if (= *rec-pc-bytes* 8)
-                    (rec-a64-ctx 8 1 12 (rec-pc-off))
-                    (rec-a64-ctx 4 1 12 (rec-pc-off)))
-                (a64-branch-if :eq 64 11 12 t))
+                (a64-branch-if :eq 64 11 14 t))
     :epoch-prep (progn
                   (rec-a64 (a64w ldr-64-uimm :rt 11 :rn 9 :imm12 3))
                   (rec-a64 (a64w ldr-64-uimm :rt 12 :rn 15 :imm12 6)))
@@ -714,10 +723,7 @@
                   (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 1))
                   (a64-branch-if :ltu 32 12 11))
     :emit-hit (progn
-                (rec-mov 0 (rec-reg :context))
-                (rec-mov 1 (rec-reg :membase))
-                (rec-mov 2 15)
-                (rec-emit-pops)
+                (rec-a64 (a64-add-word 64 10 10 (rec-a64-chain-entry-off)))
                 (rec-a64 (a64w br :rn 10)))
     :advance-way1 (rec-a64 (a64-add-word 64 9 9 32))
     :store-missed (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1))

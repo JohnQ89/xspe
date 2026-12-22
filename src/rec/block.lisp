@@ -514,6 +514,10 @@
   "REC-LINK-WAYS on 64-bit hosts, 1 on IA-32 (decided at compile time from the host register map)"
   (if (rec-i386-p) 1 '(rec-link-ways)))
 
+(defmacro rec-link-known-host-p ()
+  "true on 64-bit hosts whose rec-emit-link supports *rec-link-known* single-target exits, nil on IA-32"
+  (not (rec-i386-p)))
+
 ;;; ---- the prefix exit: a block that stops before any of its instructions ----------------------------------------
 ;;; A run loop whose budget is its machine's time (the next event) enters a block only where the block's
 ;;; instructions end before the budget does, and steps the interpreter otherwise. Where every native instruction of
@@ -702,24 +706,33 @@
         (setq i (+ i 1)))
       (setq n i)
       (rec-block-end-sync at)
-      (when (= *rec-chain* 1)
-        (setq cell (if (= *rec-link-ways* 2) (rec-new-cell-pair) (rec-new-cell))))
-      (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
-      (rec-emit-end at n (rec-block-end-pc at) (rec-chain-cost pc n))
+      (let ((end-pc (rec-block-end-pc at)))
+        (when (= *rec-chain* 1)
+          (let ((known (and (rec-link-known-host-p) (rec-link-pc-only-p)
+                            (or (and (not end-pc) (= *rec-npc-set* 0))
+                                (= *rec-exit-ntargets* 1)))))
+            (setq cell (if (or known (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
+            (when known (setq *rec-cells-once* 1))))
+        (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
+        (rec-emit-end at n end-pc (rec-chain-cost pc n)))
       (when (= *rec-chain* 1)
         (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
       ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
       ;; the drop giving the one its code names to the next block
       (let ((slot (rec-commit-block key n entry mask cell)))
-        (if (and (= slot +rec-no-room+) (= drop 1))
-            (progn (rec-reset-for (rec-full-cause *rec-pos* 0))
-                   (when (= *rec-chain* 1)
-                     (setq cell (if (= *rec-link-ways* 2) (rec-new-cell-pair) (rec-new-cell)))
-                     (rec-cell-repatch cell)
-                     (host-code-link-probe-set cell *rec-exit-probes*))
-                   (rec-commit-block key n entry mask cell))
-            slot)))))
+        (when (and (= slot +rec-no-room+) (= drop 1))
+          (rec-reset-for (rec-full-cause *rec-pos* 0))
+          (when (= *rec-chain* 1)
+            (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
+            (when (= *rec-blk-known* 1) (setq *rec-cells-once* 1))
+            (rec-cell-repatch cell)
+            (host-code-link-probe-set cell *rec-exit-probes*))
+          (setq slot (rec-commit-block key n entry mask cell)))
+        (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
+          (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
+                              (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1))
+        slot))))
 
 (defun rec-count-run (slot n)
   "count a run of block SLOT that ran N guest instructions (the first N)"
@@ -796,6 +809,54 @@
               (rec-cell-detach cell))
             (host-code-link cell (aref *rec-entry* slot) pc need)
             (rec-cell-attach cell slot)))))
+  nil)
+
+(defun rec-prelink-slot (target)
+  "if a live chainable block (nonzero key, tag matches, hook 0, len > 0) already occupies TARGET in
+   block.lisp's table, return its slot; else +code-full+"
+  (declare (type u64 target))
+  (if (= target 0)
+      +code-full+
+      (let ((s (rec-slot target)))
+        (declare (type u32 s))
+        (if (and (= (host-rec-tag *rec-tag* s) (wrap 64 (+ target 1)))
+                 (= (aref *rec-hook* s) 0)
+                 (> (aref *rec-len* s) 0))
+            s
+            +code-full+))))
+
+(defun rec-prelink-bind (cell slot target attach)
+  "link CELL to block SLOT at TARGET (recording reverse-link edges when ATTACH is 1, else atomic CAS fill)"
+  (declare (type u32 cell slot) (type u64 target) (type u8 attach))
+  (if (= attach 1)
+      (rec-link-fill cell slot target (aref *rec-len* slot))
+      (host-code-link cell (aref *rec-entry* slot) target (aref *rec-len* slot)))
+  nil)
+
+(defun rec-prelink-static (cell ntargets t0 t1 ways attach)
+  "pre-link static exit target(s) already present in block.lisp's table at commit time (under rec-lock).
+   For 2-target exits with WAYS = 2, if only one target is compiled yet, place it in Way 0 so Way 0 is
+   never left empty while Way 1 holds a block"
+  (declare (type u32 cell) (type u8 ntargets ways attach) (type u64 t0 t1))
+  (cond
+    ((= ntargets 1)
+     (let ((s0 (rec-prelink-slot t0)))
+       (declare (type u32 s0))
+       (unless (= s0 +code-full+)
+         (rec-prelink-bind cell s0 t0 attach))))
+    ((= ntargets 2)
+     (let ((s0 (rec-prelink-slot t0))
+           (s1 (rec-prelink-slot t1)))
+       (declare (type u32 s0 s1))
+       (cond
+         ((and (/= s0 +code-full+) (/= s1 +code-full+))
+          (rec-prelink-bind cell s0 t0 attach)
+          (when (= ways 2)
+            (rec-prelink-bind (+ cell 1) s1 t1 attach)))
+         ((/= s0 +code-full+)
+          (rec-prelink-bind cell s0 t0 attach))
+         ((/= s1 +code-full+)
+          (rec-prelink-bind cell s1 t1 attach))))))
   nil)
 
 ;; the exit the last run returned from, which the next run's block fills: one host thread runs a hook guest's

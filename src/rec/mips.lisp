@@ -1053,8 +1053,11 @@
 (defparameter *rec-br-slot* 0 "1: the block's delay slot is native")
 (defparameter *rec-br-pc* 0 "the block's branch's address")
 (defparameter *rec-br-target* 0 "its target")
-(declaim (type u8 *rec-br-reg*))
+(declaim (type u8 *rec-br-reg* *rec-br-exit*))
 (defparameter *rec-br-reg* 0 "1: the block's branch is a register jump: its target, not its condition, in nnpc")
+(defparameter *rec-br-exit* 0
+  "exit classification for a MIPS branch+delay slot: 0 indirect (jr/jalr), 1 direct jump to *rec-br-target*,
+   2 conditional direct branch (*rec-br-target* or past), 3 inlined call plan continuing to past")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mips-rec-context (map mask)
@@ -1122,7 +1125,7 @@
            (defun ,(n "BLOCK-BEGIN") (key)
              (declare (type u64 key) (ignore key))
              ,@(mips-rec-context map mask)
-             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-ld* 0 *rec-load-mask* 0)
+             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0 *rec-load-mask* 0)
              ,@(when cpu '((rec-stack-begin)))
              ;; the fold (DEFINE-MIPS-FOLD) and the call's record start again (the first pass's)
              ,@(when cpu '((setq *rec-kn* 1 *rec-cnt-state* 0 *rec-cnt-slot-native* 0 *rec-sys-state* 0)))
@@ -1197,7 +1200,11 @@
              (let ((kind (,kind insn)))
                (setq ,branches (+ ,branches 1))
                (setq *rec-br* 1 *rec-br-pc* (wrap 32 at) *rec-br-target* (wrap 32 (,target insn (wrap 32 at)))
-                     *rec-br-reg* (if (/= (logand kind 8) 0) 1 0))
+                     *rec-br-reg* (if (/= (logand kind 8) 0) 1 0)
+                     *rec-br-exit* (cond ((/= (logand kind 8) 0) 0)
+                                         ((= (logand kind 3) 2)
+                                          ,(if cpu '(if (= *rec-call-plan* 0) 1 3) 1))
+                                         (t 2)))
                (cond ((= *rec-br-reg* 1)
                       ;; a register jump: its target, the GPR's low 32 bits as the branch reads them (before
                       ;; its link and a value in flight land), in nnpc
@@ -1316,6 +1323,9 @@
                  (rec-emit-end-pc-step r ,bytes ,(or mask 0))
                  (rec-store-next-pc r)
                  (rec-state-out (rec-nnpc-off) 32 r))
+               (cond ((= *rec-br-exit* 1) (rec-note-exit-1 *rec-br-target*))
+                     ((= *rec-br-exit* 3) (rec-note-exit-1 ,(cut `(+ *rec-br-pc* ,past))))
+                     ((= *rec-br-exit* 2) (rec-note-exit-2 *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)))))
                t)))))))
 
 ;;; ---- the direct guest stack ---------------------------------------------------------------------------

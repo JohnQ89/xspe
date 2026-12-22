@@ -728,13 +728,42 @@ address, its length), and its normal end reads it:
         pc = npc = the next guest address (or npc after a native branch)
         total += n; left -= n                        the chain record
         rax = cell.entry; if 0, return
+        if pc != cell.pc, try Way 1 / probe          omitted when exit has one static target (*rec-link-known*)
         if left < cell.len, return                   the budget stays exact
-        if pc != cell.pc, return                     a branch may go elsewhere
-        rdi = r10; rsi = r9; [add rsp, 8]; pop ...
-        jmp rax                                      its entry, as a call would
+        rax += chain_entry_off                       skip target prologue; frame, context, membase and chain stay live
+        jmp rax                                      direct chain-entry transition (0 pushes/pops)
 return: record the cell; eax = 0; jmp exit
-exit:   eax += total; [add rsp, 8]; pop ...; ret
+exit:   eax += total; [add rsp, pad + 16]; pop ...; ret
 ```
+
+On 64-bit hosts (`x86-64`, `A64`, `RV64`), every linked block saves a uniform
+callee-saved frame once when entered from C, so a hit (from Way 0, Way 1, or
+the table probe) jumps directly to `entry + chain_entry_off` (`24` bytes on
+x86-64, `36` bytes on A64, `68` bytes on RV64) with zero register pushes,
+pops, or stack adjustments, keeping the context, membase, and chain record
+live across the entire chain. `gen.lisp` (and `mips.lisp` for delay-slot
+branches) classifies static exit targets from the declared `npc` plan:
+
+* **Single known static target** (fall-through, unconditional direct jump or
+  call such as `b`/`bl`/`j`/`jal`): allocates one link cell (`*rec-blk-known*`
+  = 1, `*rec-cells-once*` = 1), elides the cell key comparison, Way 1, and
+  table probe, and writes `pc` directly without reloading `npc`.
+* **Two static targets** (conditional direct branches such as `bc`/`bdnz`,
+  `cbz`/`cbnz`/`b.cond`, MIPS `beq`/`bne`): allocates two cells (Way 0 +
+  Way 1), preloads guest `pc` once before Way 0 to compare both ways without
+  reloading `[ctx + pc]`, and omits the unreachable table-probe call.
+* **Dynamic / indirect exit** (`blr`, `bctr`, `ret`, `br`, `jr`): uses the
+  2-way inline cache plus the table probe (`:probe t` / `rec-link-probe-p`).
+
+At commit time under `rec-lock`, guests whose table entries are unconditionally
+chainable (`:probe t` or `rec-link-probe-p`) pre-link any static exit target(s)
+already published in the block table (including self-loops, `rec-prelink-static`),
+recording reverse-link edges (`rec-link-fill`) for hook guests so `rec-unlink-dropped`
+clears them cleanly on `rec-drop`. On RV64 (`emitrv64.lisp`), `rec-emit-link`,
+fixed 8-word cell address repatching (`rec-cell-repatch-at`), and the RVWMO
+acquire-fenced table probe stub implement the same 2-way chaining protocol.
+On PS1 (`ps1.lisp`), `rec-link-ways` is 2 so both sides of conditional branches
+link directly.
 
 so a run returns every instruction it ran. `host-code-run-chain` sets the
 record (no instructions, `left` the budget); the run loop, `rec-run-one`,

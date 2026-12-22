@@ -1,0 +1,7 @@
+classify: bl(cells=1,known=1,probe=0) blr(cells=2,n=0,probe=1) bdnz(cells=2,n=2,probe=0) once=1
+diamond: insns 1605, cold-entered 6, warm-entered 1, cells 26, ok
+calls: insns 2505, cold-entered 8, warm-entered 1, cells 25, ok
+selfloop: insns 1506, cold-entered 3, warm-entered 1, cells 12, ok
+cold-selfloop: insns 1501, r3 125250, cold-entered 2
+prelink-unlink: unlinked 2, ck 0, cp0 0, cp1-live 1
+rewrite: r3 375250, ok

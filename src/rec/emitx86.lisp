@@ -782,16 +782,33 @@
     :i386 (0)))
 
 (defun rec-choose-saved ()
-  "the callee-saved registers the block's trampolines save: those it uses, and those its exit's link guard
-   writes (rec-link-guard-regs); every one in an ahead-of-time function's frame, whose blocks jump to each other
-   past this"
+  "the callee-saved registers the block's trampolines save: those it uses, every one in a linked block on
+   x86-64 (so chained transitions jump straight past the target prologue without pushing or popping) or in
+   an ahead-of-time function's frame, and those its exit's link guard writes (rec-link-guard-regs)"
   (setq *rec-npush* 0)
   (dotimes (i (length *rec-saved*))
-    (when (or (= *rec-aot* 1) (= *rec-aot-frame* 1) (rec-reg-used-p (aref *rec-saved* i))
+    (when (or (= *rec-aot* 1) (= *rec-aot-frame* 1)
+              (rec-host-case :x86-64 ((= *rec-chain* 1)) :i386 (nil))
+              (rec-reg-used-p (aref *rec-saved* i))
               (and (= *rec-chain* 1) (logbitp (aref *rec-saved* i) (rec-link-guard-regs))))
       (setf (aref *rec-push* *rec-npush*) (aref *rec-saved* i))
       (setq *rec-npush* (+ *rec-npush* 1))))
   nil)
+
+(defmacro rec-x86-chain-entry-off ()
+  "exact byte offset from a chained x86-64 block's C entry to its post-prologue chain entry
+   (uniform callee-saved pushes, combined stack sub, [rsp] = rdx chain save, and ctx/membase setup)"
+  (if (rec-i386-p)
+      0
+      (let* ((saved (mapcar (lambda (s) (position s (host-gpr-names) :test #'string=)) (host-callee-saved)))
+             (push-bytes (loop for r in saved sum (if (< r 8) 1 2)))
+             (ctx (first (regmap-numbers :context)))
+             (mem (first (regmap-numbers-opt :membase))))
+        (+ push-bytes
+           4                                      ; sub rsp, (+ pad 16)
+           4                                      ; mov [rsp], rdx
+           (if (eql ctx 7) 0 3)                   ; mov ctx, rdi
+           (if (or (null mem) (eql mem 6)) 0 3))))) ; mov membase, rsi
 
 (defmacro rec-stack-pad ()
   "the bytes below the pushes that keep the stack aligned for a call: on
@@ -841,11 +858,13 @@
   "undo the entry's pushes and alignment"
   ;; a linked block's frame holds the chain record's address on x86-64, a block with prefix exits the
   ;; instructions it may run (rec-emit-prologue)
-  (when (or (= *rec-chain* 1) (= *rec-prefix-exit* 1))
-    (rec-host-case :x86-64 ((rec-x86 (rec-form add.r/m64.imm8) 0 4 0 16)) :i386 (nil)))
   (let ((pad (rec-stack-pad)))
     (declare (type u8 pad))
-    (when (> pad 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 pad)))
+    (rec-host-case
+      :x86-64 ((let ((adj (+ pad (if (or (= *rec-chain* 1) (= *rec-prefix-exit* 1)) 16 0))))
+                 (declare (type u8 adj))
+                 (when (> adj 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 adj))))
+      :i386 ((when (> pad 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 pad)))))
   (dotimes (i *rec-npush*)
     (rec-x86 (rec-glue :pop) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0))
   nil)
@@ -1056,12 +1075,19 @@
                      (rec-x86-at (rec-glue :load 32) 0 1 40 0)
                      (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 (if (= *rec-link-ways* 2) 6 5))
                      (rec-x86 (rec-form add.r64.r/m64) 2 0 0 0))
+        :load-pc (when (= *rec-cell-per-inst* 0)
+                   (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 6 (rec-pc-off)))
         :load-entry-zero (progn
                            (rec-x86-at (rec-glue :load 64) 0 2 0 0)
                            (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
                            (rec-x86 (rec-form je.rel32) 0 0 0 0)
                            *rec-pos*)
-        :test-key (rec-emit-link-key-test)
+        :test-key (if (= *rec-cell-per-inst* 0)
+                      (progn
+                        (rec-x86-at (rec-form cmp.r/m64.r64) 6 2 8 0)
+                        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                        *rec-pos*)
+                      (rec-emit-link-key-test))
         :epoch-prep (progn
                       (rec-x86-at (rec-glue :load 64) 8 2 24 0)
                       (rec-x86-at (rec-glue :load 64) 6 1 48 0))
@@ -1072,10 +1098,7 @@
                       (rec-x86 (rec-form jb.rel32) 0 0 0 0)
                       *rec-pos*)
         :emit-hit (progn
-                    (rec-mov 7 (rec-reg :context))
-                    (rec-mov 6 (rec-reg :membase))
-                    (rec-x86-at (rec-glue :load 64) 2 4 0 0)
-                    (rec-emit-pops)
+                    (rec-x86 (rec-form add.r/m64.imm8) 0 0 0 (rec-x86-chain-entry-off))
                     (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
         :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)
@@ -1157,21 +1180,21 @@
                      (rec-x86-ctx (rec-glue :store 64) 4 #x828)
                      (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 -32768 0 0)
                      (rec-x86-ctx (rec-glue :store 64) 0 #x830))
-                   (when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))))
+                   (let ((adj (+ pad (if (or (= *rec-chain* 1) (= *rec-prefix-exit* 1)) 16 0))))
+                     (declare (type u8 adj))
+                     (when (> adj 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 adj)))))
       :i386 ((when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))))
     ;; rdx: this host thread's chain record (host-code-run-chain), kept in the frame (x86-64)
     (when (= *rec-chain* 1)
       (rec-host-case
-        :x86-64 ((rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 16)
-                 (rec-x86-at (rec-glue :store 64) 2 4 0 0))
+        :x86-64 ((rec-x86-at (rec-glue :store 64) 2 4 0 0))
         ;; IA-32: it stays the third argument (rec-chain-arg)
         :i386 (nil)))
     ;; edx: the instructions a block with prefix exits may run (host-code-run-upto), kept in the frame (x86-64;
     ;; IA-32 has no test that reads them: rec-emit-fit-test)
     (when (= *rec-prefix-exit* 1)
       (rec-host-case
-        :x86-64 ((rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 16)
-                 (rec-x86-at (rec-glue :store 32) 2 4 0 0))
+        :x86-64 ((rec-x86-at (rec-glue :store 32) 2 4 0 0))
         :i386 (nil)))
     (rec-host-case
       :x86-64 ((when (= *rec-aot* 0)

@@ -639,6 +639,11 @@ xspe_eval_test(rec_rv64emit ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp ${rec_t}/rv64emit.lisp)
+# RV64 direct block-to-block linking, cell repatch, and table probe executed bit-exact on isa.rv64
+xspe_eval_test(rec_rv64_link ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp ${rec_t}/rv64link.lisp)
 # RV64 :word-64 loop-idiom kernels (tools/cbcaot/idiom.lisp) executed bit-exact through isa.rv64's interpreter
 xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
@@ -946,10 +951,13 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # 8 host threads (4 PPU + 4 SPU) stress-testing lock-free parallel compilation, deduplication,
     # lock-free link patching, table probe, and rec-reset + code rewrite
     xspe_lower_run(rec_parcompile rec_parcompile ${rec_lisp_build} ${rec_t}/parcompile.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
+    # direct block-to-block linking: static-target classification, 2-way conditional diamond,
+    # direct call/return chaining, cold back-edge pre-linking, and reverse-link unlinking (link.lisp)
+    xspe_lower_run(rec_link rec_link ${rec_lisp_build} ${rec_t}/link.lisp)
 
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
-    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile)
+    set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile rec_link)
     if(XSPE_ISEL_RECPLANS)
         xspe_search_fixture(rec_search TESTS rec_recplans ${rec_search_tests} INPUT ${rec_isel})
     else()

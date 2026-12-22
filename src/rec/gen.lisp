@@ -533,6 +533,43 @@
                    (t `(if ,c ,a ,b)))))
           (t nil)))
 
+  (defun static-leaf-expr-p (p)
+    "is P a (:leaf expr) whose EXPR is a compile-time/decode-time static expression (not a guest register,
+     slot, register file, pool constant, or call result)?"
+    (and (consp p) (eq (car p) :leaf)
+         (not (and (consp (second p)) (keywordp (car (second p)))))))
+
+  (defun plan-select-targets (p)
+    "when plan P (containing no :static nodes) always evaluates to one or two statically known expressions
+     (a static leaf, or a :cc/:fcc conditional select whose selected operands are static), return a list of
+     those 1 or 2 expressions; else nil"
+    (cond ((static-leaf-expr-p p) (list (second p)))
+          ((and (consp p) (eq (car p) :op) (consp (second p)) (member (car (second p)) '(:cc :fcc))
+                (>= (length (cddddr p)) 3))
+           (let* ((okinds (fourth p)) (ops (cddddr p)) (n (length ops)))
+             (when (and (= n (length okinds))
+                        (eq (nth (- n 2) okinds) :i64)
+                        (eq (nth (- n 1) okinds) :i64))
+               (let ((a (plan-select-targets (nth (- n 2) ops)))
+                     (b (plan-select-targets (nth (- n 1) ops))))
+                 (when (and a b)
+                   (let ((both (remove-duplicates (append a b) :test #'equal)))
+                     (when (<= (length both) 2) both)))))))
+          (t nil)))
+
+  (defun plan-npc-note-form (p)
+    "emit-time form recording statically known exit target(s) for an NPC write plan P (splitting :static
+     choices), or nil when P's target is dynamic"
+    (cond ((null p) nil)
+          ((eq (car p) :static)
+           (let ((a (plan-npc-note-form (third p))) (b (plan-npc-note-form (fourth p))))
+             (when (or a b) `(if ,(second p) ,a ,b))))
+          (t (let ((ts (plan-select-targets p)))
+               (case (length ts)
+                 (1 `(rec-note-exit-1 (wrap 64 ,(first ts))))
+                 (2 `(rec-note-exit-2 (wrap 64 ,(first ts)) (wrap 64 ,(second ts))))
+                 (t nil))))))
+
   (defvar *shared-temps-trace* nil
     "nil, or a cons whose car SHARED-TEMPS pushes, for each node it walks, the most registers held while
      the node is computed: the live counts whose largest is the peak (spillsat.lisp reads them)")
@@ -2087,7 +2124,11 @@
                                           ((:gpr :gpr-then :gpr-seq) `((rec-gpr-out ,(second target) ,root)))
                                           ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
                                           ((:word :word-then) `((rec-word-out ,(second target) ,root)))
-                                          (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
+                                          (:slot (let ((note (and (not trap) (string= (symbol-name (second target)) "NPC")
+                                                                  (plan-npc-note-form plan))))
+                                                   (if note
+                                                       `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root) ,note)
+                                                       `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))))
                                           (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
                                                                          ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
                                           (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))

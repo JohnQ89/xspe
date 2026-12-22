@@ -97,6 +97,7 @@
             *rec-chain-guard* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
             *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub*
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
+            *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
             *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact*
             *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
@@ -106,7 +107,8 @@
             *rec-aot-nrel* *rec-aot-rel-pos* *rec-aot-rel-addr* *rec-aot-rel-kind* *rec-aot-ipos*
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
-            *rec-blk-native* *rec-blk-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*)
+            *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*)
 
 (defparameter *rec-code* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written")
@@ -240,18 +242,23 @@
 (defparameter *rec-probe-stub-global* 0 "shared table probe stub address, initialized once under rec-lock")
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
-(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-blk-native* *rec-blk-fallback*)
-         (type u64 *rec-blk-mask*)
-         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*))
+(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*)
+         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1*)
+         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
+                  *rec-blk-known* *rec-blk-exit-n*))
 (defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
 (defparameter *rec-blk-entry* 0 "entry offset in *rec-code* of the compiled block")
 (defparameter *rec-blk-mask* 0 "native instruction bitmask of the compiled block")
 (defparameter *rec-blk-hook* 0 "1 when the compiled block starts with a hook")
-(defparameter *rec-blk-native* 0 "native instructions emitted in the compiled block")
-(defparameter *rec-blk-fallback* 0 "fallback instructions emitted in the compiled block")
+(defparameter *rec-comp-native* 0 "native instructions emitted in the compiled block")
+(defparameter *rec-comp-fallback* 0 "fallback instructions emitted in the compiled block")
 (defparameter *rec-blk-need-cell* 0 "1 when the compiled block's link exit needs a real cell allocated and repatched")
 (defparameter *rec-blk-devirt* 0 "1 when the compiled block emitted a guarded devirt exit needing a cell repatch")
 (defparameter *rec-blk-idiom* 0 "1 when the compiled block emitted a guarded loop-idiom vector fast path")
+(defparameter *rec-blk-known* 0 "1 when the compiled block's normal exit uses a single known-PC link cell")
+(defparameter *rec-blk-exit-n* 0 "static exit target count of the compiled block (0 dynamic, 1 direct, 2 conditional)")
+(defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
+(defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked))
 (defun rec-probe-stub-ensure-locked ()
@@ -263,12 +270,42 @@
    it: emitx86.lisp, emita64.lisp); *rec-code* is free here"
   nil)
 
-(declaim (type u8 *rec-exit-varies*))
+(declaim (type u8 *rec-exit-varies* *rec-exit-probes* *rec-exit-ntargets*)
+         (type u64 *rec-exit-target0* *rec-exit-target1*))
 (defparameter *rec-exit-varies* 0
   "1: the normal end being written leaves a pc its block computed (a native branch wrote npc, or the guest's glue
    wrote the pc: rec-emit-end's DONE), not the address after its last instruction")
-(declaim (type u8 *rec-exit-probes*))
 (defparameter *rec-exit-probes* 0 "1: the block being written has an exit with the table probe (emit-rec-two-way-link)")
+(defparameter *rec-exit-ntargets* 0
+  "statically known exit targets of the block's last instruction: 0 dynamic/indirect, 1 single direct target,
+   2 two-target conditional branch")
+(defparameter *rec-exit-target0* 0 "first statically known exit target PC")
+(defparameter *rec-exit-target1* 0 "second statically known exit target PC")
+
+(defun rec-note-exit-1 (t0)
+  "record a single statically known next PC T0 for the current instruction's exit"
+  (declare (type u64 t0))
+  (setq *rec-exit-ntargets* 1
+        *rec-exit-target0* (logand (if (= *rec-pc-bytes* 8) t0 (wrap 32 t0)) *rec-pc-mask*)
+        *rec-exit-target1* 0)
+  nil)
+
+(defun rec-note-exit-2 (t0 t1)
+  "record two statically known next PCs (T0, T1) for a conditional branch exit"
+  (declare (type u64 t0 t1))
+  (let ((a (logand (if (= *rec-pc-bytes* 8) t0 (wrap 32 t0)) *rec-pc-mask*))
+        (b (logand (if (= *rec-pc-bytes* 8) t1 (wrap 32 t1)) *rec-pc-mask*)))
+    (declare (type u64 a b))
+    (if (= a b)
+        (setq *rec-exit-ntargets* 1 *rec-exit-target0* a *rec-exit-target1* 0)
+        (setq *rec-exit-ntargets* 2 *rec-exit-target0* a *rec-exit-target1* b)))
+  nil)
+
+(declaim (notinline rec-link-pc-only-p))
+(defun rec-link-pc-only-p ()
+  "true when the active guest's block table key is its guest PC alone (so a single-target exit may elide the
+   link cell's key comparison via *rec-link-known*); a mode-keyed guest (a32.lisp) redefines this to nil"
+  t)
 (defparameter *rec-cell-per-inst* 0
   "1: a local table's block, whose cells are one per instance (the chain record's at 40) and hold the
    instance's epoch, which must be the record's (at 48) for the exit to follow")
@@ -437,7 +474,8 @@
 (defun rec-begin-insn ()
   (setq *rec-ntemp* 0 *rec-nvtemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)
                                           (lognot *rec-alias-scratch*))
-        *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+)
+        *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+
+        *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
   nil)
 
 (defun rec-reserve (r)
@@ -964,7 +1002,8 @@
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0
-        *rec-exit-probes* 0)
+        *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -987,18 +1026,16 @@
   (rec-exit-with n)
   nil)
 
-(defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst
+(defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst load-pc
                                       load-entry-zero test-key epoch-prep epoch-page
                                       test-short emit-hit advance-way1 store-missed probe)
-  "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64 and emita64):
-   credits N/COST/*rec-native-before*, checks guard byte and guest link guard, probes Way 0
-   (and Way 1 when *rec-link-ways* = 2 and *rec-link-known* = 0), jumps straight to hit on
-   match, or records the missed cell and returns 0 on miss. PROBE (a host's form of HIT, the
-   hit's position, or nil: none): where the last way names another block and the exit's next
-   pc is one its block computed (*rec-exit-varies*) in a guest that probes (*rec-link-probe*), the
-   pc looked up in block.lisp's table, a block found going on as a hit does (hosts.lisp, the
-   table probe). An empty way, a short budget and the guards return as before: the run loop
-   fills the cell, or the block would not fit, or the guest must see the run loop"
+  "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64, emita64, and emitrv64):
+   credits N/COST/*rec-native-before*, checks guard byte and guest link guard, optionally preloads guest
+   PC once (LOAD-PC) when *rec-link-known* = 0, probes Way 0 (and Way 1 when *rec-link-ways* = 2 and
+   *rec-link-known* = 0), jumps straight to hit on match, or records the missed cell and returns 0 on miss.
+   PROBE (a host's form of HIT, the hit's position, or nil: none): where the last way names another block
+   and the exit's next pc is dynamic (neither known-PC nor a 2-target conditional branch with 2 ways) in a
+   guest that probes (*rec-link-probe*), looks up the pc in block.lisp's table and chains on hit."
   (flet ((probe-way (none other stale0 stale1 short check-known-p)
            `((setq ,none ,load-entry-zero)
              ,@(if check-known-p
@@ -1027,9 +1064,12 @@
          (setq *rec-guard-own* (rec-emit-link-guard))
          (when (= *rec-cell-per-inst* 1)
            ,step-inst)
+         ,@(when load-pc
+             `((unless (= *rec-link-known* 1)
+                 ,load-pc)))
          ;; Way 0: at [cell + 0]
          ,@(probe-way 'none0 'other0 'stale0 'stale1 'short0 t)
-         ;; hit: the next block's entry takes the state, memory and chain record where a call passes them
+         ;; hit: jump directly to target block's post-prologue chain entry
          (setq hit *rec-pos*)
          ,emit-hit
          ;; Way 1 (in the same 64-byte cache line, at [cell + 32]): checked when Way 0 held another pc
@@ -1038,10 +1078,11 @@
            ,advance-way1
            ,@(probe-way 'none1 'other1 'stale10 'stale11 'short1 nil)
            (rec-emit-jmp hit))
-         ;; the table probe: from the last way's other block, its misses on to the return below
+         ;; the table probe: from the last way's other block, only for truly dynamic exits
          ,@(when probe
              `((when (and (= *rec-link-probe* 1) (= *rec-exit-varies* 1) (= *rec-link-known* 0)
-                          (= *rec-cell-per-inst* 0))
+                          (= *rec-cell-per-inst* 0)
+                          (not (and (= *rec-link-ways* 2) (= *rec-exit-ntargets* 2))))
                  (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
                  (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
                  (setq *rec-exit-probes* 1)
@@ -1094,14 +1135,31 @@
           (return-from rec-emit-end nil))
         (unless (= *rec-aot-frame* 1)
           (rec-flush-dirty))
+        (when (and (not done) (= *rec-npc-set* 0))
+          (rec-note-exit-1 pc))
         (setq *rec-exit-varies* (if (or done (= *rec-npc-set* 1)) 1 0))
         (cond (done nil)
               ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
+              ((and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 1))
+               (rec-store-pc (rec-pc-off) *rec-exit-target0*))
               ((= *rec-npc-set* 1) (rec-copy-npc-to-pc))
               (t (rec-store-pc (rec-pc-off) pc)
                  (rec-store-pc (rec-npc-off) pc)
                  (rec-npc-sync pc)))
-        (cond ((= *rec-chain* 1) (rec-emit-link n cost))
+        (cond ((= *rec-chain* 1)
+               (let ((auto-known ,(if (rec-i386-p)
+                                      nil
+                                      '(and (= *rec-link-known* 0) (= *rec-exit-ntargets* 1)
+                                            (= *rec-cell-per-inst* 0) (rec-link-pc-only-p)))))
+                 (when (= *rec-link-known* 0)
+                   (setq *rec-blk-exit-n* *rec-exit-ntargets*
+                         *rec-blk-exit-t0* *rec-exit-target0*
+                         *rec-blk-exit-t1* *rec-exit-target1*))
+                 (when auto-known
+                   (setq *rec-link-known* 1 *rec-blk-known* 1))
+                 (rec-emit-link n cost)
+                 (when auto-known
+                   (setq *rec-link-known* 0))))
               ((= *rec-aot* 1) (rec-aot-end pc n))
               (t ,set-ret
                  (rec-emit-epilogue)))
@@ -1151,6 +1209,7 @@
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
+        (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
         (rec-flush-dirty)
         (rec-store-pc (rec-pc-off) pc)
         (if (= *rec-no-sync* 1)

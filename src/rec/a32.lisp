@@ -846,6 +846,7 @@
   (when (rec-board "CPU-BLOCK")
     `(progn
        (defun rec-links-p () t)
+       (defun rec-link-pc-only-p () nil)
 
        (defun rec-emit-link-guard ()
          ;; the exit's call of REC-BOARD-LINK with the state and its cell's index: true goes back to the run loop

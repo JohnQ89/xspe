@@ -1,0 +1,4 @@
+rv64 imm64-fixed: 13/13 64-bit cases bit-exact (32 bytes each)
+rv64 chain-exec: Way0 (A->B->C), Way1 (A->C), short-budget, miss, and s0..s11/sp intact
+rv64 table-probe: 9/9 cases + exit call/hit/miss bit-exact (probed=5)
+[exit 0]

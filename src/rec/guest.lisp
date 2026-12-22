@@ -418,7 +418,12 @@
                            (setq patch (rec-cond-skip r))
                            (rec-temp-free r 255)))
                        (,native word t)
-                       (when (/= patch 0) (rec-patch-rel32 patch))
+                       (when (/= patch 0)
+                         (rec-patch-rel32 patch)
+                         (when (= *rec-writes-npc* 1)
+                           (if (= *rec-exit-ntargets* 1)
+                               (rec-note-exit-2 *rec-exit-target0* (wrap 64 (+ at ,ib)))
+                               (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
                        t)))))))))
 
   (defmacro define-rec-emitters (guest &key isa prefix decode plans native-p)
@@ -741,7 +746,7 @@
                                   (setq *rec-blk-devirt* 1))))
                           (rec-emit-end ,(funcall at 'n) n nil)
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
-                                *rec-blk-hook* first-hook *rec-blk-native* bnat *rec-blk-fallback* bfall)
+                                *rec-blk-hook* first-hook *rec-comp-native* bnat *rec-comp-fallback* bfall)
                           nil)))))))
         ,@(unless explore
             `((defun ,commit ,args
@@ -753,11 +758,16 @@
                                           ,(if (rec-i386-p) '(rec-new-cells +lcode-instances+) '(rec-new-cells (* 2 +lcode-instances+)))
                                           +code-full+)
                                      `(if (= *rec-blk-need-cell* 1)
-                                          ,(if (rec-i386-p) '(rec-new-cell) '(rec-new-cell-pair))
+                                          ,(if (rec-i386-p)
+                                               '(rec-new-cell)
+                                               '(if (= *rec-blk-known* 1) (rec-new-cell) (rec-new-cell-pair)))
                                           +code-full+))
                                  0))
                       ,@(when dv-exit '((dv-cell +code-full+))))
                   (declare (type u32 cell ,@(when dv-exit '(dv-cell))))
+                  ,@(when (and chain (not local) (not (rec-i386-p)))
+                      '((when (and (= *rec-blk-need-cell* 1) (= *rec-blk-known* 1))
+                          (setq *rec-cells-once* 1))))
                   ,@(when dv-exit
                       `((when (= *rec-blk-devirt* 1)
                           (when (and (= *rec-chain* 1) (= *rec-blk-need-cell* 1))
@@ -775,8 +785,12 @@
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
                     (declare (type u32 slot))
                     ,@(unless local
-                        '((setq *rec-native* (+ *rec-native* *rec-blk-native*)
-                                *rec-fallback* (+ *rec-fallback* *rec-blk-fallback*))))
+                        '((setq *rec-native* (+ *rec-native* *rec-comp-native*)
+                                *rec-fallback* (+ *rec-fallback* *rec-comp-fallback*))))
+                    ,@(when (and chain probe (not local))
+                        `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
+                            (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
+                                                ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2)) 0))))
                     ,@(when dv-exit
                         '((when (and (/= slot +rec-no-room+) (= *rec-blk-devirt* 1))
                             (setq *rec-devirt-exits* (+ *rec-devirt-exits* 1)))))
@@ -1030,6 +1044,7 @@
          (declare (type u64 pc) (type u32 slot))
          (let ((cell (host-rec-pending-cell)))
            (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*)
+                      (> (aref *rec-len* slot) 0)
                       ,@(when (cdr hooked) '((= (aref *rec-hook* slot) 0))))
              (host-code-link cell (aref *rec-entry* slot) pc (aref *rec-len* slot))))
          (host-rec-pending-set +code-full+ 0 0)
