@@ -55,6 +55,7 @@
 #include "lisp.h"
 #include "lower.h"
 #include "gpudisp.h"
+#include "gpuback.h"
 
 #include <ctype.h>
 #include <stdlib.h>
