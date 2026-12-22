@@ -201,7 +201,8 @@ The dos resolute implements all of `unix.h`. These parts work:
 - PCI configuration (mechanism #1 or #2, found at the first use) and
   uncached physical mappings (X_MAPPHYS): the voodoo primitives of
   src/isa/voodoo/host.lisp.
-- math.h for the i486 (dosrt.c). Do not link the host's 32-bit libm.a: it
+- math.h for the i486 (dosrt.c; what is plain C is in common/plainc.h, for
+  every freestanding resolute). Do not link the host's 32-bit libm.a: it
   uses SSE.
 
 The gaps (each is refused, and said once on the console when used):
