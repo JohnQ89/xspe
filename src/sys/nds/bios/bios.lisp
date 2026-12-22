@@ -119,7 +119,7 @@
   (bios-cpu-set src dst cnt 0) 0)
 
 (defnds9-swi #x0C "BIOS9::CpuFastSet" :ret :void :args ((src :addr) (dst :addr) (cnt :u32))
-  (bios-cpu-set src dst cnt 1) 0)
+  (bios-cpu-set src dst cnt 2) 0)
 
 (defnds9-swi #x0D "BIOS9::Sqrt" :ret :u32 :args ((x :u32))
   (setf (gr 0) (bios-sqrt x)) 0)

@@ -16,7 +16,8 @@
 ;;;;   gives 80000000h, 0, 80000000h.
 ;;;; - Sqrt: the integer square root, rounded down.
 ;;;; - CpuSet: the count (bits 0-20), fill (24), words (26); CpuFastSet:
-;;;;   words, the count rounded up to 8. A fill reads its unit once.
+;;;;   words, the count rounded up to 8 on the GBA, as it is on the DS (both
+;;;;   CPUs). A fill reads its unit once.
 ;;;;   Halfwords from an odd address are the CPU's LDRH's: on the ARM7TDMI
 ;;;;   (the model's :half-rotate) the high byte alone, else the halfword.
 ;;;; - BitUnPack: input widths 1, 2, 4, 8; output 1-32 no narrower; the
@@ -76,12 +77,12 @@
 ;;; ---- copies ------------------------------------------------------------------------------------------------
 
 (defun bios-cpu-set (src dst control fast)
-  "CpuSet (FAST 0) and CpuFastSet (1): a fill reads its unit once"
+  "CpuSet (FAST 0) and CpuFastSet (1 the GBA's, its count rounded up to 8; 2 the DS's): a fill reads its unit once"
   (declare (type u32 src dst control) (type u8 fast))
   (let ((count (logand control #x1FFFFF)) (fill (logbitp 24 control)) (s src) (d dst) (v 0))
     (declare (type u32 count s d v))
     (when (= fast 1) (setq count (logand (+ count 7) (lognot 7))))
-    (if (or (= fast 1) (logbitp 26 control))
+    (if (or (/= fast 0) (logbitp 26 control))
         (progn
           (when fill (setq v (cr32 s)))
           (dotimes (i count)

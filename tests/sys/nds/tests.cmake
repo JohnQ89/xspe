@@ -72,6 +72,11 @@ if(XSPE_MACHINE STREQUAL "nds")
             ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bios7snd.lisp)
         xspe_eval_test(nds_bios7_sound ${nds_bios7_sound} ${nds_t}/runboot.lisp)
         xspe_lower_test(nds_bios7_sound ${nds_bios7_sound})
+        # CpuFastSet of both BIOSes (bioscopy.lisp)
+        set(nds_bios_copy ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+            ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bioscopy.lisp)
+        xspe_eval_test(nds_bios_copy ${nds_bios_copy} ${nds_t}/runboot.lisp)
+        xspe_lower_test(nds_bios_copy ${nds_bios_copy})
     endif()
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
