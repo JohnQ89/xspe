@@ -404,6 +404,7 @@
                               (w2 (if (>= bb 16) (mxgfx-read32 (wrap 64 (+ src 8))) 0))
                               (w3 (if (>= bb 16) (mxgfx-read32 (wrap 64 (+ src 12))) 0)))
                          (declare (type (unsigned-byte 32) x0 x-lim w0 w1 w2 w3) (type (unsigned-byte 64) src))
+                         (present:present-dx12gfx-decode-begin kind bw bh srgb w0 w1 w2 w3)
                          (dotimes (ly y-lim)
                            (let ((row-base (+ zoff (* (- (+ by-y0 ly) y0) lw) x0)))
                              (declare (type (unsigned-byte 32) row-base))

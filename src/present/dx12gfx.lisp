@@ -264,11 +264,22 @@
              when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(third (tf-block f))))
      (otherwise 0)))
 
+(defun present-dx12gfx-decode-begin (kind bw bh srgb w0 w1 w2 w3)
+  "Before the texels of block W0..W3 of KIND: what they share, for a codec whose row has a :split (texdeck.lisp)."
+  (declare (type u32 kind bw bh w0 w1 w2 w3) (type u8 srgb))
+  (texdec-split-case kind 0)
+  nil)
+
 (defun present-dx12gfx-decode-texel (kind bw bh srgb uoff w0 w1 w2 w3 lx ly)
-  "Decode one texel (LX, LY) from compressed block W0..W3 of KIND (BW x BH, SRGB) into upload buffer at UOFF."
+  "Decode one texel (LX, LY) from compressed block W0..W3 of KIND (BW x BH, SRGB) into upload buffer at UOFF;
+   PRESENT-DX12GFX-DECODE-BEGIN took the block before."
   (declare (type u32 kind bw bh uoff w0 w1 w2 w3 lx ly) (type u8 srgb))
+  (when (texdec-split-kind-p kind)
+    (let ((x lx) (y ly))
+      (declare (type u32 x y))
+      (present-put32 uoff (texdec-split-case kind 1)))
+    (return-from present-dx12gfx-decode-texel nil))
   (case kind
-    (#.+texdec-astc+ (present-put32 uoff (astc-texel w0 w1 w2 w3 bw bh lx ly srgb)))
     (#.+texdec-etc2-rgb+ (present-put32 uoff (etc2-rgb-texel w0 w1 lx ly)))
     (#.+texdec-etc2-rgb-a1+ (present-put32 uoff (etc2-rgb-a1-texel w0 w1 lx ly)))
     (#.+texdec-etc2-rgba+ (present-put32 uoff (etc2-rgba-texel w0 w1 w2 w3 lx ly)))

@@ -350,6 +350,7 @@
         (assert (= (present:present-dx12gfx-tex-decode-bytes c-e5b9) 8))
         ;; ASTC 4x4 void-extent solid red (R=0xFFFF, G=0, B=0, A=0xFFFF) -> #xFF0000FF
         (assert (= (core:astc-texel #xFFFFFDFC #xFFFFFFFF #x0000FFFF #xFFFF0000 4 4 0 0 0) #xFF0000FF))
+        (present:present-dx12gfx-decode-begin present::+texdec-astc+ 4 4 0 #xFFFFFDFC #xFFFFFFFF #x0000FFFF #xFFFF0000)
         (present:present-dx12gfx-decode-texel present::+texdec-astc+ 4 4 0 0 #xFFFFFDFC #xFFFFFFFF #x0000FFFF #xFFFF0000 0 0)))
     ;; Shared constant-buffer word reader for DX12 SM53 BRX jump-table resolution
     (assert (/= (dev.gpu.nvgpu:mx-vk-const-word (core:gfx-code shade-stage vertex) 1 0) #xFFFFFFFFFFFFFFFF))

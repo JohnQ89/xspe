@@ -99,3 +99,11 @@
 (define-texdec-kind-p texdec-sized-kind-p (:takes bw) "non-nil when codec KIND's block size is the format's")
 (define-texdec-kind-p texdec-split-kind-p (:is :split) "non-nil when codec KIND's decoder takes a block an invocation")
 (define-texdec-kind-p texdec-one-texel-p (:block 1) "non-nil when codec KIND's block is one texel")
+
+(defmacro texdec-split-case (kind part)
+  "part PART (0: the block's, 1: the texel's) of codec KIND's :split, called on the CPU with the variables W0 .. W3, BW,
+   BH, X, Y and SRGB around it; 0 for a codec with none"
+  `(case ,kind
+     ,@(loop for row in *texdecs* for k from 1
+             when (texdec-split row) collect `(,k ,(nth part (texdec-split row))))
+     (t 0)))
