@@ -323,7 +323,7 @@ fewer bits.
 
 | Need | Why |
 |---|---|
-| memory order for host threads | DMB, DSB, the acquire and release forms order nothing on the interpreter's one thread; the exclusives compare with plain accesses (A64's gap too) |
+| memory order for host threads | the acquire and release forms order nothing between threads (DMB, DSB and ISB do, `src/core/order.lisp`); the exclusives compare with plain accesses (A64's gap too) |
 | a big-endian data mode | SETEND, CPSR.E: `defmem`'s order is a constant. The arm11's SETEND BE, and an MSR that sets E, raise `:unpredictable` as a refusal; SETEND LE does nothing |
 | hints with a meaning | YIELD, WFE, SEV, SEVL do nothing here; a machine gives them one. WFI halts a privileged model (`arm-halted`) |
 | the arm11's MMU, caches and TLB | CP15 stores TTBR0, TTBR1, TTBCR, DACR, PRRR, NMRR; the translation is not described (the memory is the machine's flat map); the cache and TLB operations do nothing |

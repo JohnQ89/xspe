@@ -1,0 +1,16 @@
+dmb ishld                    ll ls
+dmb ishst                    ss
+dmb ish                      ll ls ss sl
+dsb ld                       ll ls
+dsb sy                       ll ls ss sl
+isb                          ll
+mcr p15, 0, r0, c7, c10, 5   ll ls ss sl
+mcr p15, 0, r0, c7, c10, 4   ll ls ss sl
+mcr p15, 0, r0, c7, c5, 4    ll
+clrex                        nothing
+T32 dmb ishld                ll ls
+T32 dmb ishst                ss
+T32 dmb ish                  ll ls ss sl
+T32 dsb sy                   ll ls ss sl
+T32 isb                      ll
+[exit 0]

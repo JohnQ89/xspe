@@ -15,8 +15,9 @@
 ;;;; The acquire and release forms (LDA, STL, LDAEX, STLEX ..., ARMv8: the
 ;;;; :armv8 feature) are the plain accesses: one guest thread runs at a time
 ;;;; on the interpreter, so their order is the program's (as A64's ldst.lisp).
-;;;; For the same reason DMB and DSB order nothing more; ISB, and CP15ISB,
-;;;; end a block (a context synchronization: code written before it runs
+;;;; DMB, DSB and ISB, and CP15's three, order the accesses of threads that run
+;;;; at once (core's order.lisp), and nothing in a build whose guest threads
+;;;; never do; ISB, and CP15ISB, end a block (a context synchronization: code written before it runs
 ;;;; after it).
 ;;;;
 ;;;; The coprocessor transfers at EL0 (MRC, MCR, MRRC, MCRR to p14 or p15)
@@ -138,6 +139,18 @@
                 (:generic-timer (if (= key #x0E00) (set-r ,tt (model-value :cntfrq)) (raise :illegal)))
                 (t (raise :illegal)))))))))
 
+;; what a barrier orders for the other threads, as A64's (a64/sys.lisp): the option's low two bits are the accesses, 2
+;; stores before and stores after, 1 loads before and any after since ARMv8 (reserved before it, and a reserved option is
+;; SY), else all. ISB after a branch that hangs on a load keeps a later load after it
+(defmacro barrier-accesses (option &environment env)
+  (when (build-has :threads-host)
+    `(case (logand ,option 3)
+       ,@(when (a32-has-in env :armv8) '((1 (order-accesses :ll :ls))))
+       (2 (order-accesses :ss))
+       (t (order-accesses :ll :ls :ss :sl)))))
+(defmacro isb-accesses ()
+  (when (build-has :threads-host) '(order-accesses :ll)))
+
 ;; MCR ([instrs32] MCR_Op_A): Rt into TPIDRURW; the CP15 barriers
 (defmacro mcr-op (cp opc1 crn crm opc2 tt &environment env)
   (cond ((no-coprocessors-p env) '(raise :illegal))
@@ -152,8 +165,8 @@
   `(let ((key (logior (ash ,opc1 12) (ash ,crn 8) (ash ,crm 4) ,opc2)))
      (cond ((/= ,cp 1) (raise :illegal))
            ((= key #x0D02) (set-reg tpidrurw (r ,tt)))
-           ((= key #x0754) (end-block))
-           ((or (= key #x07A4) (= key #x07A5)) nil)
+           ((= key #x0754) (isb-accesses) (end-block))
+           ((or (= key #x07A4) (= key #x07A5)) (barrier-accesses 15))
            (t (raise :illegal)))))))
 
 ;; MRRC ([instrs32] MRRC_Op_A): the counter, Rt its low word, Rt2 its high
@@ -209,10 +222,10 @@
   (if (or (= (logand rt 1) 1) (= rt 14)) (raise :unpredictable)
       (strex-checks (rd rn rt (+ rt 1)) (strex-op 8 rd rn 0 (logior (ash (r (+ rt 1)) 32) (r rt))))))
 
-;; DMB, DSB, ISB ([instrs32] DMB_Op_A ...): every option is a barrier here
-(defa32 dmb-a1)
-(defa32 dsb-a1)
-(defa32 isb-a1 (end-block))
+;; DMB, DSB, ISB ([instrs32] DMB_Op_A ...)
+(defa32 dmb-a1 (barrier-accesses option-name))
+(defa32 dsb-a1 (barrier-accesses option-name))
+(defa32 isb-a1 (isb-accesses) (end-block))
 
 (defa32 mrc-a1 (mrc-op coproc opc1 crn crm opc2 rt))
 (defa32 mcr-a1 (if (= rt 15) (raise :unpredictable) (mcr-op coproc opc1 crn crm opc2 rt)))
@@ -248,9 +261,9 @@
 (deft32 stlexd-t1 (:feature :armv8)
   (strex-checks (rd rn rt rt2) (strex-op 8 rd rn 0 (logior (ash (r rt2) 32) (r rt)))))
 
-(deft32 dmb-t1)
-(deft32 dsb-t1)
-(deft32 isb-t1 (end-block))
+(deft32 dmb-t1 (barrier-accesses option-name))
+(deft32 dsb-t1 (barrier-accesses option-name))
+(deft32 isb-t1 (isb-accesses) (end-block))
 
 (deft32 mrc-t1 (mrc-op coproc opc1 crn crm opc2 rt))
 (deft32 mcr-t1 (if (= rt 15) (raise :unpredictable) (mcr-op coproc opc1 crn crm opc2 rt)))
