@@ -14,7 +14,7 @@
 
 (defmethod-rsx NV406E_SET_REFERENCE #x0050 (value)
   "the value at REF of the control registers (once everything before is done)"
-  (mem-write 32 (+ (rsx-control rsx) 8) value))
+  (rsx-tell (+ (rsx-control rsx) 8) value))
 
 (defun rsx-semaphore-406e (rsx)
   (declare (type rsx rsx))
@@ -23,12 +23,14 @@
 (defmethod-rsx NV406E_SEMAPHORE_ACQUIRE #x0068 (value)
   (let ((addr (rsx-semaphore-406e rsx)))
     (if (= (mem-read 32 addr) value)
-        (rsx-stream-note-wait rsx +rsx-q-sync+ addr value)
+        ;; what the PPU wrote before it is there to see
+        (progn (order-accesses :ll :ls)
+               (rsx-stream-note-wait rsx +rsx-q-sync+ addr value))
         (setf (rsx-status rsx) +rsx-blocked+))))
 
 (defmethod-rsx NV406E_SEMAPHORE_RELEASE #x006C (value)
   (let ((addr (rsx-semaphore-406e rsx)))
-    (mem-write 32 addr value)
+    (rsx-tell addr value)
     (rsx-stream-note-signal rsx +rsx-q-sync+ addr value)))
 
 ;;; ---- the GCM driver's methods (the hypervisor's, in the real system) --------------------------------
@@ -143,6 +145,7 @@
         (rsx-flip-status rsx) 0
         (rsx-flip-handlers rsx) (wrap 32 (+ (rsx-flip-handlers rsx) 1)))
   (unless (= (rsx-label-base rsx) 0)
+    (order-accesses :ls :ss)
     (dotimes (i 4)
       (mem-write 32 (+ (rsx-label-base rsx) #x10 (* 4 i)) 0)))
   nil)

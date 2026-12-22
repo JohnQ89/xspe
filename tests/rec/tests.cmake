@@ -945,6 +945,11 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # (no ECL: each thread waits for the other). With the build's own switches: where its guest threads never run at
     # once a barrier is nothing, and the lle has its own (ps3_hwsmp)
     if(XSPE_THREADS_HOST AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
+        # the PPU's commands, PUT, GET and semaphores against the RSX's command processor
+        xspe_lower_run(rec_order_rsx rec_order_rsx NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
+            ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start}
+            ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/rsxorder.lisp
+            ${rec_t}/threads.h ${rec_t}/threads.c)
         xspe_lower_run(rec_order rec_order NO_ECL ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV}
             ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86}
             ${XSPE_ISEL_SPUX86} ${rec_plans} ${XSPE_ISEL_RECPLANS} ${XSPE_REC} ${rec_t}/order.lisp ${rec_t}/threads.h

@@ -24,6 +24,15 @@
 ;;;; the run (+RSX-BLOCKED+) with GET at its command, which runs again next
 ;;;; time. A jump to itself (the idle loop libgcm leaves at the end of the
 ;;;; buffer) stops the run (+RSX-SPIN+).
+;;;;
+;;;; The PPU may write commands while they are run (core's order.lisp). It has
+;;;; its barrier between the commands and PUT, so a PUT not seen before is
+;;;; read before any command it lets through. GET says that the commands
+;;;; before it may be written over, so it goes to memory after they were read;
+;;;; not after each, as a barrier for each would cost more than the command:
+;;;; every +RSX-GET-EVERY+ commands, and where the run stops, so who waits for
+;;;; GET to reach PUT sees it. What says "done" to the PPU (REF, a semaphore)
+;;;; is RSX-TELL's (state.lisp).
 
 (in-package :isa.rsx)
 
@@ -72,16 +81,22 @@
                 (return-from rsx-command get)))
             (wrap 32 (+ get 4 (* 4 count))))))))))
 
+(defconstant +rsx-get-every+ 16 "commands between two times that GET goes to memory within a run")
+
 (defun rsx-run (rsx limit)
   "process commands until GET reaches PUT, the FIFO stalls, or LIMIT commands ran -> the count;
    RSX-STATUS tells why it stopped"
   (declare (type rsx rsx) (type u32 limit))
-  (let ((n 0) (control (rsx-control rsx)))
+  (let* ((n 0) (control (rsx-control rsx)) (get (mem-read 32 (+ control 4))) (shown get)
+         (seen 1))                            ; the PUT whose commands are there to see: none yet (PUT is a multiple of 4)
+    (declare (type u32 n control get shown seen))
     (setf (rsx-status rsx) +rsx-running+
           (rsx-runs rsx) (wrap 32 (+ (rsx-runs rsx) 1)))
     (loop
-      (let ((get (mem-read 32 (+ control 4)))
-            (put (logand (mem-read 32 control) #xFFFFFFFC)))
+      (let ((put (logand (mem-read 32 control) #xFFFFFFFC)))
+        (unless (= put seen)
+          (order-accesses :ll :ls)
+          (setq seen put))
         (when (= get put)
           (setf (rsx-status rsx) +rsx-idle+)
           (return))
@@ -91,9 +106,12 @@
         (let ((next (rsx-command rsx get put)))
           (unless (= (rsx-status rsx) +rsx-running+)
             (return))
-          (mem-write 32 (+ control 4) next)
-          (setq n (+ n 1))
+          (setq get next n (+ n 1))
+          (when (= (mod n +rsx-get-every+) 0)
+            (rsx-tell (+ control 4) get)
+            (setq shown get))
           (setf (rsx-commands rsx) (wrap 32 (+ (rsx-commands rsx) 1))))))
+    (unless (= get shown) (rsx-tell (+ control 4) get))
     (when (or (= (rsx-status rsx) +rsx-idle+) (= (rsx-status rsx) +rsx-spin+))
       (rsx-stream-flush rsx))
     n))

@@ -326,6 +326,11 @@
       (when (and (< address (+ base size)) (> (+ address length) base))
         (setf (aref (rsx-display-written rsx) i) (wrap 32 (+ (aref (rsx-display-written rsx) i) 1)))))))
 
+(defmacro rsx-tell (address value)
+  "VALUE at ADDRESS, a word the PPU looks at to know that what came before is done (GET, REF, a semaphore): what the RSX
+   read and wrote before it keeps before it for the PPU's thread (core's order.lisp)"
+  `(progn (order-accesses :ls :ss) (mem-write 32 ,address ,value)))
+
 (defun rsx-io (rsx offset)
   "the effective address of IO offset OFFSET (0 if it is not mapped)"
   (declare (type rsx rsx) (type u32 offset))

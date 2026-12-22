@@ -997,7 +997,7 @@
 (defmethod-rsx NV4097_TEXTURE_READ_SEMAPHORE_RELEASE #x1D74 (value)
   "once the textures read so far are fetched: the value at the semaphore"
   (let ((addr (rsx-semaphore-4097 rsx)))
-    (mem-write 32 addr value)
+    (rsx-tell addr value)
     (rsx-stream-note-signal rsx +rsx-q-3d+ addr value)))
 
 (defmethod-rsx NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE #x1D70 (value)
@@ -1006,7 +1006,7 @@
         (swapped (logior (logand value #xFF00FF00) (ash (ldb (byte 8 0) value) 16) (ldb (byte 8 16) value))))
     (setf (rsx-sync-addr rsx) 0)
     (rsx-event rsx +rsx-event-sync+)
-    (mem-write 32 addr swapped)
+    (rsx-tell addr swapped)
     (rsx-stream-note-signal rsx +rsx-q-3d+ addr swapped)))
 
 ;;; ---- reports ------------------------------------------------------------------------------------
