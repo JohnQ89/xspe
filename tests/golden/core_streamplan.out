@@ -15,5 +15,8 @@ order=(:DRAW-A :SIG-2 :INDEP-TEX :WAIT-Q1 :POST-RT0)
 verifier-caught=4/4
 === 6. AOT vs SP-RT-CHOOSE parity ===
 rt-parity: gpu=2 split=3(1537+2559) cpu=1
+=== 7. Same-queue ordering dependency (unordered vs in-order) ===
+same-q unordered: elided=NIL order=(:W0 :S0 :WT0 :R0)
+same-q in-order: elided=(:WT0) order=(:W0 :S0 :R0)
 PASS core_streamplan
 [exit 0]

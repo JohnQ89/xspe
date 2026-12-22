@@ -199,7 +199,8 @@
                        :reads '(:tex-src) :writes '(:tex-dst))))
        (prof (list :cpu-domain :cpu :gpu-domain :dgpu
                    :cpu-busy-permille 100 :gpu-busy-permille 100
-                   :vram-free-bytes (* 64 1024 1024)))
+                   :vram-free-bytes (* 64 1024 1024)
+                   :queues '((0 :in-order t))))
        (plan (streamplan-resolve :sp-dgpu-host stream prof))
        (ids (sp-order-ids plan)))
   (sp-check-ok "sync-hoist" stream plan prof)
@@ -279,5 +280,45 @@
     (sp-assert (= (+ spl-a spl-b) 4096) "runtime split must conserve items")
     (sp-assert (= m-cpu +sp-pick-cpu+) "runtime tiny batch must stay on CPU, got ~D" m-cpu)
     (format t "rt-parity: gpu=~D split=~D(~D+~D) cpu=~D~%" m-gpu m-spl spl-a spl-b m-cpu)))
+
+;; ============================================================================
+;; 7. Same-queue write -> signal -> wait -> read: unordered vs :in-order queue
+;; ============================================================================
+(format t "=== 7. Same-queue ordering dependency (unordered vs in-order) ===~%")
+(let* ((seq (list
+              (list :id :w0 :op :draw :queue 0 :items 1024 :bytes 65536 :vram-bytes 65536
+                    :src-mem :vram :dst-mem :vram :reads nil :writes '(:buf))
+              (list :id :s0 :op :sync-signal :queue 0 :sync-id 1 :sync-value 1)
+              (list :id :wt0 :op :sync-wait :queue 0 :sync-id 1 :sync-value 1 :reads '(:buf))
+              (list :id :r0 :op :dispatch :queue 0 :items 1024 :bytes 65536 :vram-bytes 65536
+                    :src-mem :vram :dst-mem :vram :reads '(:buf) :writes '(:out))))
+       ;; Default (unordered / Vulkan-style): submission order is NOT a dependency -> wait MUST stay!
+       (prof-unord (list :cpu-domain :cpu :gpu-domain :dgpu
+                         :cpu-busy-permille 100 :gpu-busy-permille 100
+                         :vram-free-bytes (* 64 1024 1024)
+                         :queues '((0 :in-order nil))))
+       ;; Declared in-order queue: submission order IS a dependency -> wait elided!
+       (prof-inord (list :cpu-domain :cpu :gpu-domain :dgpu
+                         :cpu-busy-permille 100 :gpu-busy-permille 100
+                         :vram-free-bytes (* 64 1024 1024)
+                         :queues '((0 :in-order t))))
+       (p-unord (streamplan-resolve :sp-dgpu-host seq prof-unord))
+       (p-inord (streamplan-resolve :sp-dgpu-host seq prof-inord)))
+  (sp-check-ok "same-q-unordered" seq p-unord prof-unord)
+  (sp-check-ok "same-q-in-order" seq p-inord prof-inord)
+  (sp-assert (null (getf p-unord :elided-syncs))
+             "unordered queue must keep same-queue wait, got elided=~S" (getf p-unord :elided-syncs))
+  (sp-assert (equal (sp-order-ids p-unord) '(:w0 :s0 :wt0 :r0))
+             "unordered queue must preserve write->signal->wait->read, got ~S" (sp-order-ids p-unord))
+  (sp-assert (equal (getf p-inord :elided-syncs) '(:wt0))
+             "in-order queue must elide same-queue wait, got ~S" (getf p-inord :elided-syncs))
+  (sp-assert (equal (sp-order-ids p-inord) '(:w0 :s0 :r0))
+             "in-order queue order mismatch: ~S" (sp-order-ids p-inord))
+  ;; Verifier must reject dropping :wt0 when queue 0 is unordered
+  (let ((bad-drop (streamplan-verify seq p-inord prof-unord)))
+    (sp-assert (eq (car bad-drop) :error)
+               "verifier must reject dropped same-queue wait on unordered queue, got ~S" bad-drop))
+  (format t "same-q unordered: elided=~S order=~S~%" (getf p-unord :elided-syncs) (sp-order-ids p-unord))
+  (format t "same-q in-order: elided=~S order=~S~%" (getf p-inord :elided-syncs) (sp-order-ids p-inord)))
 
 (format t "PASS core_streamplan~%")

@@ -116,6 +116,12 @@
   (stat-total-cost 0 :type u64)
   (stat-saved-cost 0 :type u64))
 
+(defun sx-set-queue-order (sx queue in-order-p)
+  "Declare whether QUEUE's submission order is a dependency (IN-ORDER-P /= 0) for SX."
+  (declare (type stream-exec sx) (type u32 queue in-order-p))
+  (sp-rt-sync-set-queue-order (sxe-sync-tbl sx) queue in-order-p)
+  nil)
+
 (defun sx-reset (sx)
   "Reset a STREAM-EXEC batch for a new frame or command submission."
   (declare (type stream-exec sx))
@@ -598,9 +604,17 @@
 
   (defun sx-verify-live-plan (sx profile)
     "Independently verify the live runtime schedule and placements of SX via STREAMPLAN-VERIFY."
-    (let ((orig (sx-stream->streamplan-ops sx))
-          (plan (sx-result->streamplan-plan sx
-                                            (or (getf profile :cpu-domain) :cpu)
-                                            (or (getf profile :gpu-domain) :gpu))))
-      (streamplan-verify orig plan profile)))
+    (let* ((orig (sx-stream->streamplan-ops sx))
+           (plan (sx-result->streamplan-plan sx
+                                             (or (getf profile :cpu-domain) :cpu)
+                                             (or (getf profile :gpu-domain) :gpu)))
+           (eff-prof (if (getf profile :queues)
+                         profile
+                         (let ((mask (sp-rt-sync-table-in-order-mask (sxe-sync-tbl sx)))
+                               (qs nil))
+                           (dotimes (q +sp-max-queues+)
+                             (when (logbitp q mask)
+                               (push (list q :in-order t) qs)))
+                           (if qs (append profile (list :queues (nreverse qs))) profile)))))
+      (streamplan-verify orig plan eff-prof)))
 )

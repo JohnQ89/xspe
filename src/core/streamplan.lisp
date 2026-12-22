@@ -52,17 +52,33 @@
   (cost-b     0 :type u64))  ; standalone all-dom-b cost
 
 (defstruct (sp-rt-sync-table (:constructor make-sp-rt-sync-table))
-  "Zero-allocation monotonic syncpoint tracker across up to 8 queues and 64 sync IDs."
+  "Zero-allocation monotonic syncpoint tracker across up to 8 queues and 64 sync IDs.
+   IN-ORDER-MASK bit q = 1 iff queue q's own submission order establishes a memory/execution
+   dependency (0 by default: unordered queues require an explicit wait between signal and read)."
   (sig-val    (make-array 64  :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (64)))
   (sig-queue  (make-array 64  :element-type '(unsigned-byte 32) :initial-element 255)
    :type (simple-array (unsigned-byte 32) (64)))
   (sat-val    (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (512)))
+  (in-order-mask 0 :type u32)
   (signals    0 :type u32)
   (waits      0 :type u32)
   (elided     0 :type u32)
   (coalesced  0 :type u32))
+
+(defun sp-rt-sync-set-queue-order (st queue in-order-p)
+  "Declare whether QUEUE's submission order is a dependency (IN-ORDER-P /= 0) on ST."
+  (declare (type sp-rt-sync-table st) (type u32 queue in-order-p))
+  (when (< queue +sp-max-queues+)
+    (let ((bit (ash 1 queue))
+          (cur (sp-rt-sync-table-in-order-mask st)))
+      (declare (type u32 bit cur))
+      (setf (sp-rt-sync-table-in-order-mask st)
+            (if (/= in-order-p 0)
+                (logior cur bit)
+                (logand cur (logxor #xFFFFFFFF bit))))))
+  nil)
 
 (defun sp-rt-sync-reset (st)
   "Reset all syncpoint watermarks and counters."
@@ -99,11 +115,12 @@
     (when (> val cur)
       (setf (aref sv sid) val
             (aref sq sid) queue))
-    ;; Producer queue trivially satisfies its own signal watermark
-    (let ((qidx (+ (* queue +sp-max-syncs+) sid)))
-      (declare (type u32 qidx))
-      (when (> val (aref sat qidx))
-        (setf (aref sat qidx) val)))
+    ;; Only a queue whose submission order is a dependency satisfies its own signal watermark
+    (when (/= (logand (sp-rt-sync-table-in-order-mask st) (ash 1 queue)) 0)
+      (let ((qidx (+ (* queue +sp-max-syncs+) sid)))
+        (declare (type u32 qidx))
+        (when (> val (aref sat qidx))
+          (setf (aref sat qidx) val))))
     (setf (sp-rt-sync-table-signals st) (+ (sp-rt-sync-table-signals st) 1))
     1))
 
@@ -283,9 +300,15 @@
           (eq (getf a :stall-scope) :wide-system)
           (eq (getf b :stall-scope) :wide-system))))
 
-  (defun sp-elide-syncs (ops)
-    "Pass 1: Elide redundant syncpoint waits (same-queue or already satisfied monotonic value)
-     and coalesce back-to-back superseded signals on the same (queue, sync-id).
+  (defun sp-queue-in-order-p (queue profile)
+    "True when PROFILE's :queues description declares QUEUE as :in-order (submission order is a dependency)."
+    (let ((entry (assoc queue (getf profile :queues) :test #'eql)))
+      (and entry (getf (cdr entry) :in-order) t)))
+
+  (defun sp-elide-syncs (ops &optional profile)
+    "Pass 1: Elide redundant syncpoint waits (same-queue only when QUEUE declares :in-order in
+     PROFILE's :queues description, or already satisfied by an earlier wait on that queue) and
+     coalesce back-to-back superseded signals on the same (queue, sync-id).
      Returns (values kept-ops elided-ids coalesced-ids)."
     (let ((sig-val (make-hash-table :test #'equal))
           (sig-q   (make-hash-table :test #'equal))
@@ -332,9 +355,10 @@
                  (when (> val (gethash sid sig-val 0))
                    (setf (gethash sid sig-val) val
                          (gethash sid sig-q) q))
-                 (let ((qk (cons q sid)))
-                   (when (> val (gethash qk sat-val 0))
-                     (setf (gethash qk sat-val) val)))
+                 (when (sp-queue-in-order-p q profile)
+                   (let ((qk (cons q sid)))
+                     (when (> val (gethash qk sat-val 0))
+                       (setf (gethash qk sat-val) val))))
                  (push op kept))
                 ((eq kind :sync-wait)
                  (let* ((qk (cons q sid))
@@ -562,7 +586,7 @@
      Returns a verified plan plist with :order, :placements, :elided-syncs, :coalesced-syncs,
      :hoisted-ops, :dynamic-ops, and :vram-remaining."
     (passplan-host host-name)
-    (multiple-value-bind (kept elided coalesced) (sp-elide-syncs ops)
+    (multiple-value-bind (kept elided coalesced) (sp-elide-syncs ops profile)
       (multiple-value-bind (ordered hoisted) (sp-hoist-bubbles kept)
         (let ((vram-rem (getf profile :vram-free-bytes))
               (placements nil)
@@ -628,7 +652,7 @@
                     do (return-from streamplan-verify
                          (list :error (format nil "hazard violation: ~S moved after ~S"
                                               (getf a :id) (getf b :id)))))))))
-      ;; 3. Syncpoint causality on resolved order
+      ;; 3. Syncpoint causality on resolved order & same-queue dependency preservation
       (let ((sig (make-hash-table :test #'equal)))
         (dolist (op ordered)
           (let ((k (getf op :op)) (sid (getf op :sync-id)) (val (or (getf op :sync-value) 0)))
@@ -639,6 +663,28 @@
                      (return-from streamplan-verify
                        (list :error (format nil "wait ~S for (~S >= ~D) not dominated by producer signal (~D)"
                                             (getf op :id) sid val (gethash sid sig 0))))))))))
+      ;; 3b. Unordered queues must not drop a wait whose value was not satisfied by an earlier retained wait
+      (let ((sat (make-hash-table :test #'equal)))
+        (dolist (op original-ops)
+          (let* ((k (getf op :op))
+                 (id (getf op :id))
+                 (q (or (getf op :queue) 0))
+                 (sid (getf op :sync-id))
+                 (val (or (getf op :sync-value) 0))
+                 (qk (cons q sid)))
+            (cond
+              ((eq k :sync-signal)
+               (when (and (sp-queue-in-order-p q profile) (> val (gethash qk sat 0)))
+                 (setf (gethash qk sat) val)))
+              ((eq k :sync-wait)
+               (cond
+                 ((gethash id new-pos)
+                  (when (> val (gethash qk sat 0))
+                    (setf (gethash qk sat) val)))
+                 ((and (> val 0) (< (gethash qk sat 0) val))
+                  (return-from streamplan-verify
+                    (list :error (format nil "wait ~S on unordered queue ~S (~S >= ~D) illegally dropped (sat=~D)"
+                                         id q sid val (gethash qk sat 0)))))))))))
       ;; 4-6. Placement, split conservation, VRAM budget, dynamic conjuring
       (dolist (p placements)
         (let* ((id (getf p :id))

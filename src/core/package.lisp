@@ -405,6 +405,7 @@
     #:sp-rt-decision-items-a #:sp-rt-decision-items-b
     #:sp-rt-decision-cost #:sp-rt-decision-cost-a #:sp-rt-decision-cost-b
     #:sp-rt-sync-table #:make-sp-rt-sync-table
+    #:sp-rt-sync-table-in-order-mask #:sp-rt-sync-set-queue-order
     #:sp-rt-sync-table-signals #:sp-rt-sync-table-waits
     #:sp-rt-sync-table-elided #:sp-rt-sync-table-coalesced
     #:sp-rt-sync-reset #:sp-rt-sync-signal #:sp-rt-sync-wait-needed-p
@@ -424,7 +425,7 @@
     #:sxe-stat-cpu #:sxe-stat-gpu #:sxe-stat-split
     #:sxe-stat-cpu-items #:sxe-stat-gpu-items
     #:sxe-stat-vram-used #:sxe-stat-vram-rem #:sxe-stat-total-cost #:sxe-stat-saved-cost
-    #:sx-reset #:sx-rec-cmd #:sx-rec-draw #:sx-rec-clear #:sx-rec-tex-transcode #:sx-rec-copy
+    #:sx-reset #:sx-set-queue-order #:sx-rec-cmd #:sx-rec-draw #:sx-rec-clear #:sx-rec-tex-transcode #:sx-rec-copy
     #:sx-rec-sync-signal #:sx-rec-sync-wait
     #:sx-pass-elide-syncs #:sx-pass-hoist-bubbles #:sx-pass-multiplex #:sx-plan-stream
     #:sx-stream->streamplan-ops #:sx-result->streamplan-plan #:sx-verify-live-plan

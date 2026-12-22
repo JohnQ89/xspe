@@ -17,3 +17,6 @@ sync-signals: 1
 sync-waits: 1
 sync-elided: 2
 sync-coalesced: 1
+unord-sig-q0: 1
+unord-wait-q0: 1
+unord-wait-q0-dom: 0

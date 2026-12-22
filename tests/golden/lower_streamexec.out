@@ -16,3 +16,7 @@ w3-m0-gpu: 3072
 w3-m1: 1
 w3-vram-used: 6291456
 w3-vram-rem: 2097152
+w4-unord-live: 4
+w4-unord-elided: 0
+w4-inord-live: 3
+w4-inord-elided: 1

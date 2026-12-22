@@ -8,5 +8,8 @@ hot-cpu: tex-mode=2 cpu=0 gpu=4 split=0
 vram-spill: m0=3(5120+3072) m1=1 vram-used=6291456 vram-rem=2097152
 === 4. Wide-system barrier fence vs independent copy hoist ===
 wide-barrier: hoisted=0 order=(40 41 42 43 44)
+=== 5. Same-queue ordering dependency (unordered vs in-order) ===
+same-q unordered: live=4 elided=0 order=(50 51 52 53)
+same-q in-order: live=3 elided=1 order=(50 51 53)
 PASS core_streamexec
 [exit 0]

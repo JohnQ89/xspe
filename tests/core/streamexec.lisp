@@ -37,6 +37,7 @@
 (defun sxt-record-frame (sx)
   "Record a representative multi-queue GFX frame with draws, redundant syncpoints,
    a cross-queue post-process consumer, and an independent splittable texture transcode."
+  (sx-set-queue-order sx 0 1)
   (sx-reset sx)
   ;; Resource bits: bit0=RT0, bit1=RT1, bit4=VB0, bit8=TEX_SRC, bit9=TEX_DST
   (sx-rec-clear sx 0 4096 65536 65536 1 10)                       ; tag 10: clear RT0
@@ -156,5 +157,36 @@
                 "nothing may hoist across wide-system barrier, got hoisted=~D order=~S"
                 (sxe-stat-hoisted sx) tags)
     (format t "wide-barrier: hoisted=~D order=~S~%" (sxe-stat-hoisted sx) tags)))
+
+;; ============================================================================
+;; 5. Same-queue write -> signal -> wait -> read: unordered vs in-order queue
+;; ============================================================================
+(format t "=== 5. Same-queue ordering dependency (unordered vs in-order) ===~%")
+(let* ((tbl (sxt-make-tbl 2500 12))
+       (sx  (make-stream-exec))
+       (vram (* 64 1024 1024))
+       (prof (list :cpu-domain :cpu :gpu-domain :dgpu
+                   :cpu-busy-permille 100 :gpu-busy-permille 100
+                   :vram-free-bytes vram)))
+  (flet ((run-seq (in-order-bit)
+           (sx-set-queue-order sx 0 in-order-bit)
+           (sx-reset sx)
+           (sx-rec-draw sx 0 1024 65536 65536 0 1 50)                ; write RT0
+           (sx-rec-sync-signal sx 0 1 1 51)                          ; signal sid=1 val=1 on Q0
+           (sx-rec-sync-wait   sx 0 1 1 1 52)                        ; wait sid=1 val=1 on Q0
+           (sx-rec-tex-transcode sx 0 1024 65536 65536 1 1 1 2 0 53) ; read RT0 -> write RT1
+           (let ((live (sx-plan-stream sx tbl 0 1 100 100 vram 80000 1500))
+                 (tags (sxt-order-tags sx))
+                 (vr   (sx-verify-live-plan sx prof)))
+             (sxt-assert (eq (car vr) :ok) "same-q (~D) verify failed: ~S" in-order-bit vr)
+             (values live (sxe-stat-elided sx) tags))))
+    (multiple-value-bind (l0 e0 t0) (run-seq 0)
+      (sxt-assert (and (= l0 4) (= e0 0) (equal t0 '(50 51 52 53)))
+                  "unordered queue must keep same-queue wait: live=~D elided=~D tags=~S" l0 e0 t0)
+      (format t "same-q unordered: live=~D elided=~D order=~S~%" l0 e0 t0))
+    (multiple-value-bind (l1 e1 t1) (run-seq 1)
+      (sxt-assert (and (= l1 3) (= e1 1) (equal t1 '(50 51 53)))
+                  "in-order queue must elide same-queue wait: live=~D elided=~D tags=~S" l1 e1 t1)
+      (format t "same-q in-order: live=~D elided=~D order=~S~%" l1 e1 t1))))
 
 (format t "PASS core_streamexec~%")

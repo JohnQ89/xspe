@@ -75,6 +75,8 @@
     (show-sp32 "slowlink-cpu-mode: " m4))
 
   ;; 5. Monotonic syncpoint elision & coalescing at runtime (zero allocation)
+  ;; (a) Queue 0 declared in-order -> same-queue wait elided
+  (sp-rt-sync-set-queue-order *sp-sync* 0 1)
   (sp-rt-sync-reset *sp-sync*)
   (show-sp32 "sig-q0-v2: " (sp-rt-sync-signal *sp-sync* 0 1 2))
   (show-sp32 "sig-q0-v1-dup: " (sp-rt-sync-signal *sp-sync* 0 1 1))
@@ -85,4 +87,10 @@
   (show-sp32 "sync-waits: " (sp-rt-sync-table-waits *sp-sync*))
   (show-sp32 "sync-elided: " (sp-rt-sync-table-elided *sp-sync*))
   (show-sp32 "sync-coalesced: " (sp-rt-sync-table-coalesced *sp-sync*))
+  ;; (b) Queue 0 unordered (default / Vulkan-style) -> same-queue signal->wait MUST be kept
+  (sp-rt-sync-set-queue-order *sp-sync* 0 0)
+  (sp-rt-sync-reset *sp-sync*)
+  (show-sp32 "unord-sig-q0: " (sp-rt-sync-signal *sp-sync* 0 1 1))
+  (show-sp32 "unord-wait-q0: " (sp-rt-sync-wait-needed-p *sp-sync* 0 1 1))
+  (show-sp32 "unord-wait-q0-dom: " (sp-rt-sync-wait-needed-p *sp-sync* 0 1 1))
   0)
