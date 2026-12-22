@@ -38,8 +38,8 @@
                  (vp-assemble :sca 'sbri :target 300 :cct t :cond 6 :ccs 1 :csw "x")))
   (format t "~32,'0X ~A~%" i (vp-disassemble i)))
 
-;; GTA SA's vertex programs
-(dolist (p *gta-vps*)
+;; one game's vertex programs
+(dolist (p *game-vps*)
   (destructuring-bind (name start &rest words) p
     (format t "~A (start ~D)~%" name start)
     (loop for w on words by #'cddddr
@@ -47,7 +47,7 @@
           do (let ((insn (logior (ash (first w) 96) (ash (second w) 64) (ash (third w) 32) (fourth w))))
                (format t "  ~A~%" (vp-disassemble insn))))))
 
-;; the interpreter: GTA's first program (o[0] = c[0..3] transform of v[0], o[3]/o[7] copies)
+;; the interpreter: the game's first program (o[0] = c[0..3] transform of v[0], o[3]/o[7] copies)
 (defun load-program (words start)
   (let ((prog (make-array 2176 :element-type '(unsigned-byte 32) :initial-element 0)))
     (loop for w in words for i from (* 4 start) do (setf (aref prog i) w))
@@ -59,7 +59,7 @@
       (unless (or (= v 0) (= v (vec4 0.0 0.0 0.0 1.0)))
         (format t "  ~A~D ~{~A~^ ~}~%" label r (loop for k below 4 collect (vec4-float v k)))))))
 
-(dolist (p *gta-vps*)
+(dolist (p *game-vps*)
   (destructuring-bind (name start &rest words) p
     (let ((sh (make-shade)) (prog (load-program words start)))
       (shade-reset sh)

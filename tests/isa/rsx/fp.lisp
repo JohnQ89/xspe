@@ -38,11 +38,11 @@
                  (fp-assemble 'loop :count 4 :start 0 :step 1 :endo 12)))
   (format t "~32,'0X ~A~%" i (fp-disassemble i)))
 
-;; GTA SA's fragment programs
+;; one game's fragment programs
 (defun store-program (address words)
   (loop for w in words for a from address by 4 do (mem-write 32 a w)))
 
-(dolist (p *gta-fps*)
+(dolist (p *game-fps*)
   (destructuring-bind (name address &rest words) p
     (store-program address words)
     (format t "~A at ~8,'0X: ~D slots~%" name address (fp-length address 1024))
@@ -68,7 +68,7 @@
         (format t "  R~D ~{~8,'0X~^ ~} (~{~A~^ ~})~%" r (loop for k below 4 collect (vec4-ref v k))
                 (loop for k below 4 collect (vec4-float v k)))))))
 
-(dolist (p *gta-fps*)
+(dolist (p *game-fps*)
   (destructuring-bind (name address &rest words) p
     (store-program address words)
     (let ((sh (make-shade)))

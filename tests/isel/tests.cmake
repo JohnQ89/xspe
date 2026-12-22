@@ -269,12 +269,12 @@ set(rsxspv_lisp_pinned ${XSPE_CORE} ${XSPE_RSX} ${XSPE_SPIRV} ${XSPE_VK_PINNED} 
     ${rsxspv_grv_tail})
 add_test(NAME isel_rsxspv_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} ${XSPE_CC_ARG} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_rsxspv_val.rsp -DVAL=${XSPE_SPIRV_VAL}
-        "-DINPUT=${rsxspv_lisp_pinned};${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp;${CMAKE_CURRENT_LIST_DIR}/rsxval.lisp"
+        "-DINPUT=${rsxspv_lisp_pinned};${PROJECT_SOURCE_DIR}/tests/isa/rsx/gameprogs.lisp;${CMAKE_CURRENT_LIST_DIR}/rsxval.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rsxval -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_rsxspv_val.out
         -DACCEPT=${XSPE_ACCEPT} -DBIN=${PROJECT_BINARY_DIR} -DSRC=${PROJECT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_LIST_DIR}/rsxval.cmake)
 set_tests_properties(isel_rsxspv_val PROPERTIES LABELS golden)
-xspe_lower_test(rsxspv ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gta.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
+xspe_lower_test(rsxspv ${rsxspv_lisp_pinned} ${PROJECT_SOURCE_DIR}/tests/isa/rsx/gameprogs.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxlow.lisp)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_rsxspv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_rsxspv_gpu.rsp ${XSPE_VK_PINNED_CC_ARG}

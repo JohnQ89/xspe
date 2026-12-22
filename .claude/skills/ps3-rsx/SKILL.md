@@ -208,7 +208,7 @@ the matcher trusts it.
    | `rsx_fifo` | Command buffers through the FIFO, with `ctil --eval` against `tests/golden/` |
    | `rsx_plan` | The method table, the format tables against the Vulkan registry, and the Vulkan plans of each method and each draw |
    | `rsx_plan_forced`, `rsx_fmtdiff` | The plans with BC and D24S8 support forced on, and each format plan against the meaning of the format primitives |
-   | `rsx_vp`, `rsx_fp` | The decoders of the vertex and fragment programs, the programs of one game (`tests/isa/rsx/gta.lisp`) and the interpreters |
+   | `rsx_vp`, `rsx_fp` | The decoders of the vertex and fragment programs, the programs of one game (`tests/isa/rsx/gameprogs.lisp`) and the interpreters |
    | `lower_rsx` | The FIFO and the methods compiled to C, with the output against `tests/golden/lower_rsx.out` |
    | `isel_rsxspv`, `isel_rsxspv_val`, `isel_rsxshape`, `isel_rsxspvlane`, `lower_rsxspv`, `isel_rsxspv_gpu` | The translation of RSX programs to SPIR-V (`tests/isel/tests.cmake`). `isel_rsxspv_val` validates each module with `spirv-val`. `isel_rsxspv_gpu` needs a Vulkan device. |
    | `vk_*` | The Vulkan description |

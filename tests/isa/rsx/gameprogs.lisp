@@ -1,4 +1,4 @@
-;;;; gta.lisp - Grand Theft Auto: San Andreas's first RSX programs (tests/isa/rsx/gta/*.txt), as data.
+;;;; gameprogs.lisp - one game's first RSX programs (tests/isa/rsx/gameprogs/*.txt), as data.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Dumped by the kit emulator (--dump-programs) over the game's first 900
@@ -8,7 +8,7 @@
 
 (in-package :isa.rsx)
 
-(defparameter *gta-vps*
+(defparameter *game-vps*
   '(
     ("vp-0000.txt" 0
      #x401F9C6C #x00400008 #x0106C083 #x60419F9C
@@ -50,7 +50,7 @@
      #x00009C6C #x01002055 #x0086C0C3 #x60A1FFFC
      #x401F9C6C #x0100307F #x8086C0C3 #x60A1FF81)))
 
-(defparameter *gta-fps*
+(defparameter *game-fps*
   '(
     ("fp-0000.txt" #xC022DA00
      #x82021702 #xC8011C9D #xC8000001 #xC8003FE1

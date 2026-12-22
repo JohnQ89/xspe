@@ -1,10 +1,10 @@
-;;;; rsxval.lisp - every RSX shader operation, and GTA SA's programs, translated to SPIR-V modules (isel_rsxspv_val).
+;;;; rsxval.lisp - every RSX shader operation, and one game's programs, translated to SPIR-V modules (isel_rsxspv_val).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Writes one module per vector, scalar and fragment operation (with
 ;;;; typical operands: temporaries, inputs, constants, a swizzle, a
 ;;;; condition), modules for control flow, half registers, precisions,
-;;;; textures of every kind, and GTA SA's programs, into *RSXVAL-DIR*;
+;;;; textures of every kind, and one game's programs, into *RSXVAL-DIR*;
 ;;;; rsxval.cmake runs spirv-val on each: the modules are printed, and the
 ;;;; script writes them there (fileout.lisp). Prints each module's size and the
 ;;;; instructions it could not translate.
@@ -160,7 +160,7 @@
   (dotimes (u 16) (setf (aref (rsk-tex-kind k) u) 1 (aref (rsk-tex-control k) u) 0)))
 
 ;;; Reference game programs
-(dolist (p isa.rsx::*gta-vps*)
+(dolist (p isa.rsx::*game-vps*)
   (destructuring-bind (name start &rest words) p
     (let ((prog (make-array 2176 :element-type '(unsigned-byte 32) :initial-element 0)))
       (loop for w in words for i from (* 4 start) do (setf (aref prog i) w))
@@ -170,7 +170,7 @@
         (setq *gs-use-iface* 0)
         (when (= n 0) (error "vp ~A failed: rsxgrv=~D grvspv=~D kind=~D" name *rsxgrv-why* *grvspv-why* *grvspv-why-kind*))
         (write-module (subseq name 0 7) n)))))
-(dolist (p isa.rsx::*gta-fps*)
+(dolist (p isa.rsx::*game-fps*)
   (destructuring-bind (name address &rest words) p
     (loop for w in words for a from address by 4 do (mem-write 32 a w))
     (setq *gs-use-iface* 1 *gs-harness* 0 *gs-nan-preserve* 0 *gs-denorm-preserve* 0 *gs-allow-fpow* 1)

@@ -21,9 +21,9 @@ xspe_eval_test(rsx_plan_forced ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${PROJ
 # every format plan against the format primitives' meaning (tests/isa/vk/fmtdiff.lisp)
 xspe_eval_test(rsx_fmtdiff ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${PROJECT_SOURCE_DIR}/tests/vk/forced-bc-d24s8.lisp
     ${PROJECT_SOURCE_DIR}/tests/isa/vk/fmtdiff.lisp)
-# the vertex and fragment programs: decoders, listings of GTA SA's programs, the interpreters
-xspe_eval_test(rsx_vp ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/gta.lisp ${rsx_t}/vp.lisp)
-xspe_eval_test(rsx_fp ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/gta.lisp ${rsx_t}/fp.lisp)
+# the vertex and fragment programs: decoders, listings of one game's programs, the interpreters
+xspe_eval_test(rsx_vp ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/gameprogs.lisp ${rsx_t}/vp.lisp)
+xspe_eval_test(rsx_fp ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/gameprogs.lisp ${rsx_t}/fp.lisp)
 # bidirectional RSX guest/host ISA: enums, memory spaces, FIFO round-trip, runtime emit -> guest run, VP/FP words, passplan
 xspe_eval_test(rsx_bidir ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/bidir.lisp)
 # declarative RSX & Cell heterogeneous cost models: PPU/SPU/RSX composition, contention, and workload placement

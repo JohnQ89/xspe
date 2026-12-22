@@ -1,4 +1,4 @@
-;;;; rsxlow.lisp - the run-time translator lowered to C: GTA SA's programs and precision corner cases (lower_rsxspv).
+;;;; rsxlow.lisp - the run-time translator lowered to C: one game's programs and precision corner cases (lower_rsxspv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Prints each module's word count and an FNV-1a hash of its words; the
@@ -9,10 +9,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun low-vp-words ()
-    "GTA's vertex programs in one 2176-word program store, and their starts: the
+    "the game's vertex programs in one 2176-word program store, and their starts: the
      first moves to slot 300 (it starts at 0, as the second does; it has no branch)"
     (let ((prog (make-list 2176 :initial-element 0)) (starts nil) (k 0))
-      (dolist (p isa.rsx::*gta-vps*)
+      (dolist (p isa.rsx::*game-vps*)
         (destructuring-bind (name start &rest words) p
           (declare (ignore name))
           (when (= (incf k) 1) (setq start 300))
@@ -20,9 +20,9 @@
           (loop for w in words for i from (* 4 start) do (setf (nth i prog) w))))
       (values prog (reverse starts))))
   (defun low-fp-words ()
-    "GTA's fragment programs and a precision program, back to back from #x20000, and their addresses"
+    "the game's fragment programs and a precision program, back to back from #x20000, and their addresses"
     (let ((words nil) (addresses nil) (at #x20000))
-      (dolist (ws (append (mapcar #'cddr isa.rsx::*gta-fps*)
+      (dolist (ws (append (mapcar #'cddr isa.rsx::*game-fps*)
                           (list (isa.rsx::fp-memory-words
                                  (list (isa.rsx::fp-assemble 'isa.rsx::mov :dst 1 :half t :sat t :prec 1
                                                              :src0 (isa.rsx::fp-src-bits :input 0) :attr 1)

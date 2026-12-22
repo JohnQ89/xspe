@@ -424,7 +424,7 @@ The translator is generated from SM53's description (`define-spv-translator`,
 
 | Test | What |
 |---|---|
-| `rsx_vp`, `rsx_fp` | decoders on every operation, listings of BLES02219's programs (`tests/isa/rsx/gta`), the interpreters (branches, loops, aliasing) |
+| `rsx_vp`, `rsx_fp` | decoders on every operation, listings of one game's programs (`tests/isa/rsx/gameprogs`), the interpreters (branches, loops, aliasing) |
 | `isel_grvspv_gfx` | `grvspv.lisp` Vertex and Fragment graphics stages (inputs, outputs, built-ins, `cbank`, `sample` dims/LOD/shadow/unnorm, `ddx`/`ddy`, `kill`/`demote`, stage refusals) through `spirv-val` |
 | `isel_rsxspv_val` | 112 modules (every operation, control flow, precisions, texture kinds, state variants, reference game programs) via `rsxgrv` -> `grvspv` through `spirv-val` |
 | `lower_rsxspv` | `rsxgrv` -> `grvspv` lowered to C on reference game programs |

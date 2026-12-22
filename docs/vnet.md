@@ -117,9 +117,9 @@ modem) declares its link type and its frames' bytes as data, and its tap writes 
 
 ## Examples
 
-**A game that sees only its own server.** GTA SA on the PS3 with an SA-MP server on this host: `card`, `dns`
-(the server's name to 127.0.0.1, every other name "no connection"), `allow` (127.0.0.1, the server's ports, UDP),
-`uplink`. The game reaches the server and nothing else.
+**A game that sees only its own server.** One PS3 game whose multiplayer mod has a server, that server on this
+host: `card`, `dns` (the server's name to 127.0.0.1, every other name "no connection"), `allow` (127.0.0.1, the
+server's ports, UDP), `uplink`. The game reaches the server and nothing else.
 
 **The packets of a game, to a tool.** `card`, `tap` (a live socket), `uplink`: the tool reads each packet as the
 game sends it.

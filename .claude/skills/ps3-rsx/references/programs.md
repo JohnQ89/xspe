@@ -162,7 +162,7 @@ The project translates the microcode into SPIR-V by a match, as it does for the 
 * The tests are `rsx_vp` and `rsx_fp` (decoders, listings, interpreters), and `isel_rsxspv` and `isel_rsxspvlane`
   (covers against their meaning). The others are `isel_rsxshape`, `isel_rsxspv_val` (each module through
   `spirv-val`), `lower_rsxspv` and `isel_rsxspv_gpu` (the interpreters against the device).
-* `tests/isa/rsx/gta.lisp` holds real programs from the command stream of one game, as golden inputs.
+* `tests/isa/rsx/gameprogs.lisp` holds real programs from the command stream of one game, as golden inputs.
 
 ## 7. Known problems
 

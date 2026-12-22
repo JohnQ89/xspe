@@ -34,8 +34,8 @@
 (mem-write 32 (+ *set-buf* 4) 8)           ; fileListMax
 (mem-write 32 (+ *set-buf* 32) #x800)      ; bufSize
 (mem-write 32 (+ *set-buf* 36) *buf*)
-(poke-string *dirname* "GTASA0001")
-(poke-string *prefix* "GTASA|OTHER")
+(poke-string *dirname* "GAMEA0001")
+(poke-string *prefix* "GAMEA|OTHER")
 (mem-write 32 *set-list* 0) (mem-write 32 (+ *set-list* 4) 0) (mem-write 32 (+ *set-list* 8) *prefix*)
 
 (defun in-callback (cpu opd)
@@ -60,7 +60,7 @@
   (setf (ppu-lr cpu) *lr*)
   (apply #'call cpu (hle-module "cellSysutil") (compute-nid name) args))
 
-(defconstant savedir "/dev_hdd0/home/00000001/savedata/GTASA0001")
+(defconstant savedir "/dev_hdd0/home/00000001/savedata/GAMEA0001")
 
 ;;; auto load of a save that does not exist: the game says "no data"
 (let ((cpu (make-cpu)))
@@ -70,7 +70,7 @@
   (check "auto load: new data, userdata"
          (list (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 9)
                (mem-read 32 (+ (cb-result cpu) 16)))
-         (list 1 "GTASA0001" #x1234))
+         (list 1 "GAMEA0001" #x1234))
   (let ((rp (cb-result cpu)))
     (start cpu "cellSaveDataAutoLoad2" 0 *dirname* 0 *set-buf* *f-stat* *f-file* 0 0)
     (check "busy meanwhile" (r3 cpu) cell_savedata_error_busy)
@@ -81,9 +81,9 @@
 ;;; auto save: parameters, two files
 (let ((cpu (make-cpu)))
   (guest-fill *param* 1552 0)
-  (poke-string *param* "Grand Theft Auto")
+  (poke-string *param* "The Game's Title")
   (poke-string (+ *param* 128) "Slot 1")
-  (poke-string (+ *param* 256) "CJ is home")
+  (poke-string (+ *param* 256) "At the inn")
   (poke-string (+ *param* 1288) "L1")
   (start cpu "cellSaveDataAutoSave2" 0 *dirname* 0 *set-buf* *f-stat* *f-file* 0 0)
   (check "auto save: stat" (in-callback cpu *f-stat*) t)
@@ -125,9 +125,9 @@
   (let ((lg (cb-get cpu)))
     (check "list" (list (mem-read 32 lg) (mem-read 32 (+ lg 4)) (mem-read 32 (+ lg 8))
                         (peek-string *buf* 10) (peek-string (+ *buf* 32) 3))
-           (list 1 1 *buf* (format nil "GTASA0001~C" (code-char 0)) (format nil "L1~C" (code-char 0)))))
+           (list 1 1 *buf* (format nil "GAMEA0001~C" (code-char 0)) (format nil "L1~C" (code-char 0)))))
   (guest-fill *fixed* 48 0)
-  (poke-string *fixed* "GTASA0001")
+  (poke-string *fixed* "GAMEA0001")
   (let ((ls (cb-set cpu)))
     (mem-write 32 ls cell_savedata_focuspos_listhead)
     (mem-write 32 (+ ls 8) 1) (mem-write 32 (+ ls 12) *fixed*) (mem-write 32 (+ ls 16) 0))
@@ -138,7 +138,7 @@
            (list (mem-read 32 (+ sg 4)) (peek-string (+ sg 64) 16) (peek-string (+ sg 192) 6)
                  (peek-string (+ sg 320) 10) (peek-string (+ sg 1352) 2)
                  (mem-read 32 (+ sg 1628)) (mem-read 32 (+ sg 1632)) (sext 32 (mem-read 32 (+ sg 1620))))
-           (list 0 "Grand Theft Auto" "Slot 1" "CJ is home" "L1" 2 2 (+ 2 35)))
+           (list 0 "The Game's Title" "Slot 1" "At the inn" "L1" 2 2 (+ 2 35)))
     ;; the files in name order: DATA.BIN, ICON0.PNG
     (check "file list"
            (list (mem-read 32 *buf*) (mem-read 64 (+ *buf* 8)) (peek-string (+ *buf* 40) 8)
@@ -161,7 +161,7 @@
 ;;; list save with a new-data entry focused
 (let ((cpu (make-cpu)) (nd (+ *m* #x4100)))
   (start cpu "cellSaveDataListSave2" 0 *set-list* *set-buf* *f-list* *f-stat* *f-file* 0 0)
-  (poke-string (+ nd #x20) "GTASA0002")
+  (poke-string (+ nd #x20) "GAMEA0002")
   (mem-write 32 nd 0) (mem-write 32 (+ nd 4) (+ nd #x20)) (mem-write 32 (+ nd 8) 0)
   (let ((ls (cb-set cpu)))
     (mem-write 32 ls cell_savedata_focuspos_newdata)
@@ -169,7 +169,7 @@
   (cb-return cpu 0)
   (check "list save: new data" (list (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4))
                                      (peek-string (+ (cb-get cpu) 32) 9))
-         (list t 1 "GTASA0002"))
+         (list t 1 "GAMEA0002"))
   (cb-return cpu 1)
   (check "list save: stopped at stat" (r3 cpu) cell_ok))
 
@@ -188,12 +188,12 @@
   (check "list auto load: funcFixed sees the list"
          (list (in-callback cpu *f-fixed*) (mem-read 32 (cb-get cpu)) (peek-string *buf* 9)
                (mem-read 32 (+ (cb-result cpu) 16)))
-         (list t 1 "GTASA0001" #x77))
+         (list t 1 "GAMEA0001" #x77))
   (fixed-set cpu *dirname* cell_savedata_option_noconfirm)
   (cb-return cpu 0)
   (check "list auto load: the named save's stat"
          (list (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 9))
-         (list t 0 "GTASA0001"))
+         (list t 0 "GAMEA0001"))
   (cb-return cpu 1)
   (check "list auto load done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*))
   ;; option NONE asks the user on the PS3: no dialog here, taken as a yes; a name no save has is a new save
@@ -234,7 +234,7 @@
     (check "auto load for a user: the save's stat, userdata"
            (list user (in-callback cpu *f-stat*) (mem-read 32 (+ (cb-get cpu) 4)) (peek-string (+ (cb-get cpu) 32) 9)
                  (mem-read 32 (+ (cb-result cpu) 16)))
-           (list user t 0 "GTASA0001" #x55))
+           (list user t 0 "GAMEA0001" #x55))
     (cb-return cpu 1)
     (check "auto load for a user: done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
   (start9 cpu "cellSaveDataUserAutoLoad" 0 0 2 *dirname* 0 *set-buf* *f-stat* *f-file* 0)
@@ -273,7 +273,7 @@
          (list (in-callback cpu *f-done*) (mem-read 32 (cb-get cpu)) (peek-string (+ (cb-get cpu) 4) 9)
                (mem-read 32 (+ (cb-get cpu) 36)) (gethash savedir *ref-fs-dirs*)
                (ref-fs-get (concatenate 'string savedir "/DATA.BIN")))
-         (list t 0 "GTASA0001" 4 nil nil))   ; 1 + 1 + PARAM.SFO's 2 KiB
+         (list t 0 "GAMEA0001" 4 nil nil))   ; 1 + 1 + PARAM.SFO's 2 KiB
   (mem-write 32 (aref (ppu-gpr cpu) 3) 1)
   (hle-call cpu (hle-module "cellSaveData") (nid "cellSaveDataListDelete"))
   (check "delete done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
@@ -286,7 +286,7 @@
   (cb-return cpu 0)
   (check "fixed delete: funcDone, no such save"
          (list (in-callback cpu *f-done*) (mem-read 32 (cb-get cpu)) (peek-string (+ (cb-get cpu) 4) 9))
-         (list t cell_savedata_error_nodata "GTASA0001"))
+         (list t cell_savedata_error_nodata "GAMEA0001"))
   (cb-return cpu 1)
   (check "fixed delete done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok *lr*)))
 
