@@ -58,4 +58,5 @@ paths:
   `XSPE_ANDROID_API`. Below API 21, support rooted builds only. With a raw GPU driver, never load the Vulkan loader.
 - **Window tests do not touch the user's display.** Use Xvfb (`tests/window/xvfb.sh`), lavapipe or SDL's offscreen
   driver, or use the `dynamic` model.
-- **Firmware:** you can run firmware. Never disassemble a firmware module.
+- **Firmware:** you can run firmware. Clean room reading of a firmware module is allowed: describe its behaviour in your
+  own words, name the module and its version in `docs/refs.md`, and copy nothing from it (no code, no table).
