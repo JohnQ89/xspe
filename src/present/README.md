@@ -30,9 +30,9 @@ areas, before `src/isel` (whose pairs use it).
 | `package.lisp` | the Vulkan package and its exports |
 | `hosts.lisp` | the Vulkan device layer as `defhost`s (`host-vkp-*`): open, images, upload buffer, frames, pixels, dump |
 | `shader.lisp` | the placeholder SPIR-V vertex and fragment shaders, built at run time (kept as a fallback and for tests) |
-| `state.lisp` | the `define-present-state` macro defining the 54 shared `present` slots across GPU hosts |
+| `state.lisp` | the `define-present-state` macro defining the shared `present` slots across GPU hosts, and the `texrefusal` accounting record |
 | `vkstate.lisp` | the Vulkan `present` state struct and scratch objects |
-| `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `present-texture-hash`, `present-sampler-key`, `define-present-key-fn`, `define-present-sampler-key`, `present-copy-gfx`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`, `texrefusal`, `present-texture-no-format`, `present-texture-decoded`, `present-format-why`) |
+| `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `present-texture-hash`, `present-sampler-key`, `define-present-key-fn`, `define-present-sampler-key`, `present-copy-gfx`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`, `define-present-texture-names`, `present-texture-name`, `present-texture-no-format`, `present-texture-decoded`, `present-format-why`) |
 | `frame.lisp` | the Vulkan presenter: frames, renderings to the state's targets, clears, pipelines (`present-pass`, `present-clear`, `present-pipeline`, `present-frame-end`); `present-gpu-open`/`-close`, which a GPU's pair defines again |
 | `mtlpkg.lisp`, `mtlhosts.lisp`, `mtlshade.lisp`, `mtlstate.lisp`, `mtlplan.lisp`, `mtlframe.lisp` | the Metal 4 presenter (`XSPE_GPU=mtl`) over `ISA.MTL`, binary AIR 2.9 (`ISA.AIR`), and `tools/ctil/resolute/metal`, sharing `state.lisp`, `common.lisp`, and `texcache.lisp`; `mtlplan.lisp` declares the `:mtl` buffer plan for guest-memory import in place (`guest-up`, class `:guest-import`, with the host's flat/pinned fact) and routes the guest-address helpers through its chosen branch and declared limit and alignment |
 | `picture.lisp` | pictures a machine makes itself (a display area read on the CPU), uploaded and shown (`present-picture`, `present-show`) |
@@ -70,7 +70,7 @@ areas, before `src/isel` (whose pairs use it).
 
 | Guest-agnostic DX12 replay (`src/present/dx12gfx.lisp`) | Role |
 |---|---|
-| `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
+| `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `dgx-refusal` holds the shared `texrefusal` count read by `present-replay-no-format`; `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
 
 The PS3 machine defines `rsx-event` again over `present-clear`,
 `present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1

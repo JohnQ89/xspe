@@ -23,6 +23,7 @@
   (color-img 0 :type u32) (depth-img 0 :type u32)
   (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (sync-gen 1 :type u64) (last-image 0 :type u32)
   (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
+  ;; shared refusal count for the replay API (DX12 records no format code here yet)
   (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
   (vp-up 0 :type u32) (vp-off 0 :type u32) (fp-up 0 :type u32) (fp-off 0 :type u32)
   (vb-count 0 :type u32))

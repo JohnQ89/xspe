@@ -140,7 +140,7 @@
      (dyn-draws 0 :type u64)
      (dyn-emitted 0 :type u64)
      (dyn-skipped 0 :type u64)
-     ;; render targets and textures not made for want of a host format: count and eight codes said once
+     ;; render targets not made for want of a host format: count and eight codes said once
      (refusal (make-texrefusal) :type texrefusal)
      (skip-why (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
       :type (simple-array (unsigned-byte 32) (8)))
