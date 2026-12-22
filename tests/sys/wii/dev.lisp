@@ -80,13 +80,16 @@
   (w32 #x0D000000 #x10002100)
   (w32 #x0D000004 #x11)
   (format t "ipc-es-devid: res ~D devid ~8,'0X~%" (r32 #x10002104) (r32 #x10002200))
+  ;; IOS holds the next reply while Y1 is set: each one is acknowledged
+  (w32 #x0D000004 #x16)
   ;; IOS_CLOSE
   (w32 #x10002100 2)
   (w32 #x10002104 #xFFFFFFFF)
   (w32 #x10002108 fd)
   (w32 #x0D000000 #x10002100)
   (w32 #x0D000004 #x11)
-  (format t "ipc-close: res ~D~%" (r32 #x10002104)))
+  (format t "ipc-close: res ~D~%" (r32 #x10002104))
+  (w32 #x0D000004 #x16))
 
 ;; Unknown device returns IPC_ENOENT (-6 = FFFFFFFAh)
 (write-cstr #x10002000 "/dev/missing")
