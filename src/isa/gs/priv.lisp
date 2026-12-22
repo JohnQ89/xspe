@@ -132,8 +132,8 @@
     (if (= c 0)
         0
         (let* ((disp (aref (gsm-priv g) (if (= c 2) 10 8)))
-               (w (floor (+ 1 (gsf disp 32 12)) (+ 1 (gsf disp 23 4))))
-               (h (floor (+ 1 (gsf disp 44 11)) (+ 1 (gsf disp 27 2)))))
+               (w (floor (+ 1 (gs-field DISPLAY1 dw disp)) (+ 1 (gs-field DISPLAY1 magh disp))))
+               (h (floor (+ 1 (gs-field DISPLAY1 dh disp)) (+ 1 (gs-field DISPLAY1 magv disp)))))
           (logior (min w 2048) (ash (min h 2048) 16))))))
 
 (defun gs-display-halves (g)
@@ -160,9 +160,10 @@
 (defun gs-circuit-pixel (g dispfb x y)
   "pixel (X, Y) of the picture of the circuit reading DISPFB, as A8B8G8R8"
   (declare (type gsm g) (type (unsigned-byte 64) dispfb) (type (unsigned-byte 32) x y))
-  (let ((psm (gsf dispfb 15 5)))
-    (gs-color32 psm (gs-read-pixel g psm (* 32 (gsf dispfb 0 9)) (gsf dispfb 9 6)
-                                   (logand (+ (gsf dispfb 32 11) x) 2047) (logand (+ (gsf dispfb 43 11) y) 2047)))))
+  (let ((psm (gs-field DISPFB1 psm dispfb)))
+    (gs-color32 psm (gs-read-pixel g psm (* 32 (gs-field DISPFB1 fbp dispfb)) (gs-field DISPFB1 fbw dispfb)
+                                   (logand (+ (gs-field DISPFB1 dbx dispfb) x) 2047)
+                                   (logand (+ (gs-field DISPFB1 dby dispfb) y) 2047)))))
 
 (defun gs-display-pixel (g x y)
   "pixel (X, Y) of the picture shown, as A8B8G8R8"
@@ -172,7 +173,7 @@
     (cond ((and en1 en2)
            (let* ((c1 (gs-circuit-pixel g (aref (gsm-priv g) 7) x row))
                   (c2 (gs-circuit-pixel g (aref (gsm-priv g) 9) x row))
-                  (a (satu 8 (* 2 (if (logbitp 5 pmode) (gsf pmode 8 8) (ldb (byte 8 24) c1)))))
+                  (a (satu 8 (* 2 (if (logbitp 5 pmode) (gs-field PMODE alp pmode) (ldb (byte 8 24) c1)))))
                   (out 0))
              (declare (type (unsigned-byte 32) out))
              (dotimes (k 3)
