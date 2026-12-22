@@ -73,7 +73,9 @@
 ;; (gx-address name [n]): the address of the register N past the first that NAME names
 (defmacro gx-address (name &optional (n 0))
   (let* ((i (gx-reg-insn name)) (base (ash (insn-match i) (if (string= (insn-isa i) "GX-BP") -24 -32))))
-    (if (integerp n) (+ base n) `(+ ,base ,n))))
+    (cond ((integerp n) (+ base n))
+          ((and (consp n) (eq (car n) '+)) `(+ ,base ,@(cdr n)))
+          (t `(+ ,base ,n)))))
 
 ;; (gx-reg g name [n]): its value
 (defmacro gx-reg (g name &optional (n 0))
@@ -90,6 +92,10 @@
   (let ((b (gx-field-byte name field)))
     (assert (= (second b) 1))
     `(logbitp ,(third b) ,v)))
+
+;; (gx-mask name field): FIELD's bits, where they lie
+(defmacro gx-mask (name field)
+  (destructuring-bind (w p) (cdr (gx-field-byte name field)) (ash (1- (ash 1 w)) p)))
 
 ;; (gx-field2 name even odd which v): field EVEN of V where WHICH is 0, ODD, as wide, where it is 1: a register
 ;; that holds two stages'
@@ -233,8 +239,8 @@
   "A texture map's wrap modes, filters and level of detail bias")
 (defbpreg TEX_MODE_1 "10 h:1 001 i:2" ((min-lod 0 8) (max-lod 8 8))
   "A texture map's least and greatest level of detail, in sixteenths")
-(defbpreg TEX_IMAGE_0 "10 h:1 010 i:2" ((w 0 10) (h1 10 10) (format 20 4))
-  "A texture map's width and height less one (H1), and format")
+(defbpreg TEX_IMAGE_0 "10 h:1 010 i:2" ((width 0 10) (height 10 10) (format 20 4))
+  "A texture map's width and height, less one, and format")
 (defbpreg TEX_IMAGE_1 "10 h:1 011 i:2" ((line 0 15) (width 15 3) (height 18 3) (manual 21 1))
   "A texture map's cache for the even levels")
 (defbpreg TEX_IMAGE_2 "10 h:1 100 i:2" ((line 0 15) (width 15 3) (height 18 3))

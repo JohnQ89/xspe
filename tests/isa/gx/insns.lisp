@@ -159,8 +159,8 @@
   (want "  the odd stage's" (gx-get *g* TEV_K_BA color1 6) #x11)
   (want "  its alpha's" (gx-get *g* TEV_K_BA alpha1 6) #x15)
   (bp-load #xAB #xE1FC7F)               ; map 7: 128 x 128, CMPR
-  (want "TEX_IMAGE_0 of map 7: width less one" (gx-get *g* TEX_IMAGE_0 w #x23) 127)
-  (want "  height less one" (gx-get *g* TEX_IMAGE_0 h1 #x23) 127)
+  (want "TEX_IMAGE_0 of map 7: width less one" (gx-get *g* TEX_IMAGE_0 width #x23) 127)
+  (want "  height less one" (gx-get *g* TEX_IMAGE_0 height #x23) 127)
   (want "  format" (gx-get *g* TEX_IMAGE_0 format #x23) 14)
   (bp-load #xF3 #x7E40C0)               ; ref0 C0h, ref1 40h, greater or equal, always, or
   (want "ALPHA_TEST: the first reference" (gx-get *g* ALPHA_TEST ref0) #xC0)
