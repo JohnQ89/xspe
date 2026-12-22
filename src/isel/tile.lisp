@@ -1304,9 +1304,9 @@
                          ;; a match the host names a local choice (*TILE-LOCAL-CHOICE*): none while it is off
                          (lc (and *tile-local-choice* (funcall *tile-local-choice* tile b))))
                     (let ((total (funcall *tile-cost* (getf tile :op) (getf tile :rkind))) (plans nil)
-                          (ok (and (not (and lc (local-choice-off-p lc)))
-                                   (or (not stat-leaf)
-                                       (every (lambda (k) (and (consp k) (not (eq (car k) :rf)))) (getf tile :okinds))))))
+                          (ok (and (not (and lc (local-choice-off-p lc))) (or (not stat-leaf)
+                                       (every (lambda (k) (if (consp k) (not (eq (car k) :rf)) (member k '(:f32 :f64 :v128))))
+                                              (getf tile :okinds))))))
                       (loop for p in (getf tile :params) for k in (getf tile :okinds)
                             while ok
                             do (let* ((sub (assoc p b))
