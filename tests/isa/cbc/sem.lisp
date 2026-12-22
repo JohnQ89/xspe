@@ -100,6 +100,9 @@
     (want "call: r254" (r 254) #x1008)
     (setr 18 #x4000)
     (run1 cpu 'callr :ra 18) (want "callr: npc" (cbc-npc cpu) #x4000)
+    ;; a tail call leaves the return address as it is
+    (run1 cpu 'tail :imm 800) (want "tail: npc" (cbc-npc cpu) #x1320)
+    (want "tail: r254" (r 254) #x1008)
     (run1 cpu 'jr :ra 254) (want "jr 254: a return" (cbc-npc cpu) #x1008)
     ;; a call through r254 itself goes to its old value
     (setr 254 #x5000)

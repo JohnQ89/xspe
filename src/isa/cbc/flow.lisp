@@ -6,6 +6,10 @@
 ;;;; after it in r254; a function returns with jr 254 once it has put back
 ;;;; what it saved. Where arguments and results go is tools/xcc's convention
 ;;;; (README.md), not the instructions'.
+;;;;
+;;;; A tail call jumps to a function for good: r254 is still the caller's return address, put back as for a
+;;;; return, and the callee returns there. The step is a branch's; that it leaves its function, with what a
+;;;; call and a return leave to the other side, is declared (+CBC-EXITS+), as no step says it.
 
 (in-package :isa.cbc)
 
@@ -24,6 +28,10 @@
   (let ((target (reg gpr ra)))
     (set-reg gpr +reg-lr+ (link-address))
     (branch-to target)))
+(defcbc tail #x38 :i (:asm "tail" (rel imm)) (:doc "Tail call: a branch to a function, which returns for this one")
+  (branch-to (pc-rel (sext 32 imm))))
+(defparameter +cbc-exits+ '((tail . :tail))
+  "the instructions that leave their function though their step is a branch's, by name, and how")
 (defcbc jr #x35 :a (:asm "jr" ra) (:doc "Jump through a register: a return, a switch")
   (branch-to (reg gpr ra)))
 (defcbc halt #x3F :none (:asm "halt") (:doc "The program is done")

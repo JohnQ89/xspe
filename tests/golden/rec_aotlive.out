@@ -98,6 +98,7 @@ bnz: branch; reads ra; writes nothing
 bz: branch; reads ra; writes nothing
 call: exit (it jumps and writes a register (a call)); reads nothing; writes r254; a call
 callr: exit (it jumps and writes a register (a call)); reads ra; writes r254; a call
+tail: jump; reads nothing; writes nothing
 jr: exit (it jumps to a register's value or a place not known); reads ra; writes nothing; a return where ra is r254
 halt: end; reads nothing; writes nothing
 fadd32: next; reads ra rb; writes rd

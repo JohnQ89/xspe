@@ -533,7 +533,7 @@
             (progn
               (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
                 (setq fn-lo pc fn-hi (+ *aot-base* (* 8 (aot-fn-end i)))))
-              (cond ((and (>= op #x30) (<= op #x32)) ; br bnz bz
+              (cond ((or (and (>= op #x30) (<= op #x32)) (= op #x38)) ; br bnz bz tail
                      (let ((tgt (wrap 64 (+ pc imm))))
                        (declare (type u64 tgt))
                        (if (and (>= tgt fn-lo) (< tgt fn-hi))
@@ -658,7 +658,7 @@
         (cond ((>= i *aot-ncode*) (aot-goes-to w))
               (t (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
                    (setq lo pc hi (+ *aot-base* (* 8 (aot-fn-end i)))))
-                 (cond ((and (>= op #x30) (<= op #x33)) (aot-goes-to (wrap 64 (+ pc imm))))
+                 (cond ((or (and (>= op #x30) (<= op #x33)) (= op #x38)) (aot-goes-to (wrap 64 (+ pc imm))))
                        ((and (= op #x1A) (>= imm lo) (< imm hi)) (aot-goes-to imm))))))))
   nil)
 
@@ -706,6 +706,9 @@
                          (and (= slot 1) (= to (* 8 lo)))
                          (and (/= op #x30) (= (ldb (byte 8 32) w) 254)))
                  (setq kept 0))))
+            ;; a tail call goes by the pc: its callee returns to r254 of the state, which only the call of a function
+            ;; that is not kept puts there
+            ((= op #x38) (setq kept 0))
             (t
              (when (= op #x1A)
                (let ((at (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
@@ -923,7 +926,7 @@
         (setq lo i hi (aot-fn-end i)))
       (let* ((w (aot-raw-word i)) (op (ldb (byte 8 56) w)))
         (declare (type u64 w) (type u8 op))
-        (when (and (>= op #x30) (<= op #x33))
+        (when (or (and (>= op #x30) (<= op #x33)) (= op #x38))
           (let ((to (wrap 64 (+ *aot-base* (* 8 i) (sext 32 (ldb (byte 32 0) w))))))
             (declare (type u64 to))
             (when (and (aot-code-p to) (not (aot-fn-start-p to)))

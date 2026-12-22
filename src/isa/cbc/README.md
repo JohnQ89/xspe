@@ -50,7 +50,7 @@ their low 8 bits, with the high 8 bits zero, or an immediate:
 | `:ab` | 0 | ra | rb | `stl` |
 | `:di` | rd | signed 32 in a and b | | `li`, `lih` |
 | `:ai` | ra | signed 32 in a and b | | `bnz`, `bz` |
-| `:i` | 0 | signed 32 in a and b | | `br`, `call` |
+| `:i` | 0 | signed 32 in a and b | | `br`, `call`, `tail` |
 | `:a` | 0 | ra | 0 | `callr`, `jr` |
 | `:none` | 0 | 0 | 0 | `halt`, `fence` |
 
@@ -79,6 +79,7 @@ set in its high 8 bits is such a word.
 | `35` | `jr` | a jump through a register: a return, a `switch` |
 | `36` | `sys` | system call K (the immediate): `sys.lisp` below |
 | `37` | `hcall` | host function K of the image's host table, `r0` to `r7` its arguments, `r0` its result: only an ahead-of-time object calls one (`sys.lisp`) |
+| `38` | `tail` | a branch to a function for good: `r254` is the caller's return address, put back, and the callee returns there |
 | `3F` | `halt` | the program is done: raises `:breakpoint` |
 | `40` to `43` | `fadd` `fsub` `fmul` `fdiv` | binary32 or binary64, rounded to nearest, ties to even |
 | `44` | `fsqrt` | the square root, rounded so |
