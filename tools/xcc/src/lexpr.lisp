@@ -1403,16 +1403,23 @@
           (t (gen callee (+ d nreg))))
     (unless (lw-ok) (return-from call 0))
     (when (isagg rt) (setq res (frame-alloc (ct size (ct-unqual rt)) (ct align (ct-unqual rt)))))
-    ;; the values below d are in use: the callee has the same registers
-    (save-values d +o-st+)
-    (when (> d (lw fsave)) (setf (lw fsave) d))
-    (keep n +o-st+)
+    ;; the values below d are in use: the callee has the same registers. Nobody reads them after a call that never
+    ;; comes back
+    (unless (noreturn-call-p n)
+      (save-values d +o-st+)
+      (when (> d (lw fsave)) (setf (lw fsave) d))
+      (keep n +o-st+))
     (dotimes (i nreg) (move i (rr (+ d i))))
     (when (< nreg na) (lmem +o-addi+ 0 +r-va+ +r-sp+ (frame-off area)))
     (when (isagg rt) (lmem +o-addi+ 0 +r-res+ +r-sp+ (frame-off res)))
     (cond (host-call (imm32 +o-hcall+ 0 hk))
           (direct-call (branch +o-call+ 0 direct))
           (t (word +o-callr+ 0 0 (rr (+ d nreg)) 0)))
+    ;; no way on: what follows is reached by its labels alone (opt.lisp drops the rest), and no pass counts this way
+    ;; into what is live or known there
+    (when (noreturn-call-p n)
+      (word +o-halt+ 0 0 0 0)
+      (return-from call 0))
     (move (rr d) 0)
     (keep n +o-ld+)
     (save-values d +o-ld+))

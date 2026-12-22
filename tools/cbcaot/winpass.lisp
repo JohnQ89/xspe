@@ -406,7 +406,7 @@
                               (win-meet (- (win-block (floor (- to *aot-base*) 8) lo) 1)))))
                         (setq i (+ i 1))
                         ;; past a jump to a register's value the next word is taken as reached too: that only loses
-                        (cond ((or (= flow 1) (>= i hi)) (setq go 0))
+                        (cond ((or (= flow 1) (= flow 4) (>= i hi)) (setq go 0))
                               ((/= (win-block i lo) 0) (win-meet (- (win-block i lo) 1)) (setq go 0)))))))
   nil)
 
@@ -456,7 +456,7 @@
                (when (/= (aot-lv-flow l) 0)
                  ;; the block's last word: D is dead past it. What a call or a return passes on is live-in at the word
                  (return-from win-read-only-p
-                   (if (= (aot-lv-flow l) 3)
+                   (if (>= (aot-lv-flow l) 3)
                        (not (aot-live-at-p (+ *aot-base* (* 8 j)) (wrap 32 d)))
                        (and (not (aot-live-at-p (aot-lv-target l (+ *aot-base* (* 8 j)) w) (wrap 32 d)))
                             (or (= (aot-lv-flow l) 1)
@@ -483,7 +483,7 @@
       ;; no value: what it writes, or everything past a call or a word the liveness does not know
       (let ((l (aot-lv-insn w)))
         (declare (type u32 l))
-        (if (or (= l 0) (= (aot-lv-flow l) 3))
+        (if (or (= l 0) (>= (aot-lv-flow l) 3))
             (dotimes (r 256) (setf (aref *win-of* r) 256))
             (progn (aot-lv-defs l w)
                    (dotimes (d 256) (when (win-bit *aot-lv-bits* d) (win-forget d))))))

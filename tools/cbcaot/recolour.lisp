@@ -137,7 +137,7 @@
             (declare (type u64 w) (type u32 k))
             (when (= k 0) (return-from rcl-number 0))
             (when (/= (aot-lv-flow k) 0) (setq starts 1))
-            (let ((fixed (if (or (= (aot-lv-flow k) 3) (= (aot-lv-fixed k) 1)) 1 0)))
+            (let ((fixed (if (or (>= (aot-lv-flow k) 3) (= (aot-lv-fixed k) 1)) 1 0)))
               (declare (type u32 fixed))
               (aot-lv-defs k w)
               (rcl-do-bits (r (aref *aot-lv-bits* k)) (rcl-node r (+ q 1) fixed)))))
@@ -239,7 +239,7 @@
               (when (or (= flow 1) (= flow 2))
                 (setq to (floor (wrap 64 (- (aot-lv-target kw (+ *aot-base* (* 8 idx)) w) *aot-base*)) 8)))
               ;; what leaves the function reads registers by number
-              (when (or (= flow 3) (= (aot-lv-fixed kw) 1))
+              (when (or (>= flow 3) (= (aot-lv-fixed kw) 1))
                 (rcl-do-bits (r (aot-live-in idx k))
                   (let ((n (aref *rcl-cur* r)))
                     (declare (type u32 n))

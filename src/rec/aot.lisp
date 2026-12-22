@@ -546,7 +546,7 @@
                      (aot-mark-ext (+ pc 8)))
                     ((= op #x37)                     ; hcall ends its block; continuation external
                      (aot-mark-ext (+ pc 8)))
-                    ((or (= op #x36) (= op #x3F) (>= op #x51))
+                    ((or (= op #x36) (>= op #x51))
                      (aot-mark-ext (+ pc 8))
                      (when (and (= op #x36) (= *aot-entry* 0))
                        ;; the host's resolute answers sys in the bitcode's own memory, a host program's flat one
@@ -1044,24 +1044,26 @@
     (let* ((w *rec-insn-word*) (k (aot-lv-insn w)) (x (if (= k 0) 0 (aot-lv-exit k w))) (m 0) (fm 0))
       (declare (type u64 w m) (type u32 k x fm))
       (rec-aot-fp-flush-local)
-      (cond ((and (= x 0) (= (ldb (byte 8 56) w) #x37))
-             ;; hcall reads r0..r11, preserves r244..r255, and continues at pc+8: flush only live-in aliases
+      (cond ((and (= x 0) (or (= (ldb (byte 8 56) w) #x37) (= (aot-lv-flow k) 4)))
+             ;; a host call reads its arguments from the state and goes on at pc + 8 with every register as it was; the
+             ;; program's end reads its status: the aliases live here, and r255
              (dotimes (j *rec-nalias*)
                (let ((g (aref *rec-aot-plan* j)))
                  (declare (type u32 g))
-                 (when (and (< g 256) (aot-live-at-p *rec-insn-pc* g))
+                 (when (and (< g 256) (or (aot-sp-kept-p g) (aot-live-at-p *rec-insn-pc* g)))
                    (setq m (logior m (ash 1 j))))))
              (dotimes (e *rec-aot-extra-n*)
                (let ((g (aref *rec-aot-extra-gpr* e)))
                  (declare (type u32 g))
                  (when (and (< g 256) (aot-live-at-p *rec-insn-pc* g))
                    (setq m (logior m (ash 1 (+ *rec-nalias* e)))))))
-             (setq fm (rec-aot-fp-live-mask 0)))
+             (when (/= (aot-lv-flow k) 4) (setq fm (rec-aot-fp-live-mask 0))))
             ((= x 0)
              (setq m (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*)))
                    fm (rec-aot-fp-live-mask 0)))
             (t
              (aot-lv-abi-bits x)
+             (when (= x 1) (aot-lv-no-return (+ (floor (- *rec-insn-pc* *aot-base*) 8) 1)))
              (dotimes (j *rec-nalias*)
                (let ((g (aref *rec-aot-plan* j)))
                  (declare (type u32 g))
@@ -1406,7 +1408,7 @@
         (host-write-hex pc 8) (host-write-string ": entry ") (host-write-udec k)
         (host-write-string " of the host table is an object") (host-newline)
         (return-from rec-aot-hcall nil))
-      (rec-flush-dirty)
+      (if (= *rec-aot-frame* 1) (aot-frame-store) (rec-flush-dirty))
       (aot-with-saved-ctx
         (if (aot-win64-active-p)
             (progn
@@ -1448,7 +1450,7 @@
                        ((= r (aot-ch #\w)) (rec-aot-extend-ret 4))
                        ((= r (aot-ch #\W)) (rec-aot-extend-ret 5)))
                  (rec-store-gpr 0 (aot-ret-reg)))))
-      (rec-load-hot)
+      (if (= *rec-aot-frame* 1) (aot-frame-load (wrap 64 (+ pc 8))) (rec-load-hot))
       nil)))
 
 (defun aot-emit-cold-stubs ()
@@ -1514,12 +1516,29 @@
   (declare (type u64 pc))
   (and (aot-code-p pc) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- pc *aot-base*) 8))) 8) 0)))
 
+(defun rec-aot-halt (pc i)
+  "the program's end at PC, or what stands after a call that never returns: back to the runtime with the exception the
+   interpreter's step would leave, r0 (the status) and r255 stored"
+  (declare (type u64 pc) (type u32 i))
+  (aot-frame-store)
+  (let ((r (rec-temp)))
+    (declare (type u8 r))
+    (rec-mov-imm r isa.cbc:+exc-halt+)
+    (rec-state-out (slot-offset isa.cbc::cbc isa.cbc::exc) 8 r))
+  (rec-store-pc (rec-pc-off) pc)
+  (rec-store-pc (rec-npc-off) pc)
+  (rec-mov-imm (aot-ret-reg) (+ i 1))
+  (rec-aot-emit-jump 0 6)
+  (setq *rec-aot-ended* 1)
+  nil)
+
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn))
   (let ((op (ldb (byte 8 56) insn)))
     (or (= op #x37) (and (>= op #x24) (<= op #x2A)) (aot-emptied-p *rec-insn-pc*)
         (and (= *aot-standalone* 1) (= op #x36))
         (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x35))
+        (and (= *rec-aot-frame* 1) (= op #x3F))
         (and (= *rec-aot-frame* 1) (rec-aot-fp-own-p insn)))))
 
 (defun rec-aot-own (pc i insn)
@@ -1533,6 +1552,7 @@
           ((= op #x33) (rec-aot-call pc i insn))
           ((= op #x34) (rec-aot-callr pc i insn))
           ((= op #x35) (rec-aot-jr pc i insn))
+          ((= op #x3F) (rec-aot-halt pc i))
           ((and (>= op #x24) (<= op #x2A)) (rec-aot-atomic insn))
           (t (rec-aot-fp-own pc i insn)))))
 
@@ -2108,7 +2128,8 @@
 
   (defun aot-lv-reading (insn)
     "INSN as the liveness reads it (the section's header): (FLOW TARGET READS NREADS WRITES NWRITES WHY EXIT),
-     FLOW :next :jump :branch or :exit (WHY then says why), TARGET the jump's next pc (an expression of the pc
+     FLOW :next :jump :branch :end (it raises whatever it reads, and does nothing else: the program's end) or :exit
+     (WHY then says why), TARGET the jump's next pc (an expression of the pc
      place and the fields), READS and WRITES register fields, NREADS and NWRITES fixed register numbers, EXIT
      :call (a jump that writes the convention's link), a register field (a jump to its value: a return where it
      names the link), or nil"
@@ -2118,7 +2139,7 @@
            (w (let ((isel::*pure-fns* readers))
                 (ignore-errors (isel::guest-writes insn (isel::guest-assumptions insn)))))
            (npc (find npc-place w :key #'car :test #'equal))
-           (reads nil) (nreads nil) (writes nil) (nwrites nil) (why nil))
+           (reads nil) (nreads nil) (writes nil) (nwrites nil) (why nil) (ends nil))
       (flet ((exit (text) (unless why (setq why text)))
              (reads-of (x) (multiple-value-bind (fs ns odd) (aot-lv-regs x fields)
                              (setq reads (union reads fs) nreads (union nreads ns))
@@ -2134,12 +2155,16 @@
                    (when (reads-of v) (exit "it reads a value not known")))
                   ((and (consp key) (eq (car key) :effect) (aot-vn-mem-write-p (second key)))
                    (when (reads-of v) (exit "it reads a value not known")))
-                  ((and (consp key) (eq (car key) :effect) (aot-vn-named-p (second key) "RAISE")) (exit "it raises"))
+                  ((and (consp key) (eq (car key) :effect) (aot-vn-named-p (second key) "RAISE"))
+                   (if (and (null (cdr w)) (consp v) (aot-vn-named-p (car v) "RAISE"))
+                       (setq ends t)
+                       (exit "it raises")))
                   ((and (consp key) (eq (car key) :effect) (member (second key) readers)) nil)
                   ((and (consp key) (eq (car key) :effect)) (exit (format nil "it calls ~(~A~)" (second key))))
                   (t (exit "it writes state other than registers and memory")))))
         (let* ((v (cdr npc))
                (flow (cond (why :exit)
+                           (ends :end)
                            ((null npc) :next)
                            ((or writes nwrites) (exit "it jumps and writes a register (a call)") :exit)
                            ((aot-lv-target-form v pc fields) :jump)
@@ -2204,9 +2229,9 @@
            ,(core::decode-tree (isa-insn-list *aot-vn-isa*) 0
                                (lambda (i) (1+ (position i tab :key #'car)))
                                0))
-         (defun aot-lv-flow (k) "0 on to the next word, 1 to its target, 2 to either, 3 out (every register live)"
+         (defun aot-lv-flow (k) "0 on to the next word, 1 to its target, 2 to either, 3 out (every register live), 4 nowhere"
            (declare (type u32 k))
-           ,(by-k (lambda (e) (ecase (second e) (:next 0) (:jump 1) (:branch 2) (:exit 3)))))
+           ,(by-k (lambda (e) (ecase (second e) (:next 0) (:jump 1) (:branch 2) (:exit 3) (:end 4)))))
          (defun aot-lv-target (k pc w) "where a jump of word W at PC goes" (declare (type u32 k) (type u64 pc w))
            ,(by-k (lambda (e) (if (third e)
                                   `(wrap 64 ,(sublis (cons (cons pc-place 'pc)
@@ -2324,6 +2349,14 @@
               (ldb (byte 64 0) -1))))
   nil)
 
+(defun aot-lv-no-return (i)
+  "a call's live registers in *aot-lv-bits*, the call before code word I: where I is an end the call never returns
+   (xcc writes it so), and what the callee keeps for its caller is nobody's"
+  (declare (type u64 i))
+  (when (and (< i *aot-ncode*) (= (aot-lv-flow (aot-lv-insn (aot-word (+ +aot-load+ (* 8 i))))) 4))
+    (setf (aref *aot-lv-bits* 3) (logandc2 (aref *aot-lv-bits* 3) #x0FF0000000000000)))
+  nil)
+
 (defun aot-live-fn (lo hi)
   "the live-in registers of each code word from LO to HI, a function's (the comment above), worked out backward
    until none changes"
@@ -2354,8 +2387,11 @@
                  (declare (type u64 i pc w) (type u32 k flow x))
                  (dotimes (j 4) (setf (aref *aot-lv-out* j) 0))
                  ;; a call or a return of the convention: what it leaves live past it
+                 (when (= flow 4)               ; the program's end: the host reads its status, the convention's result
+                   (setf (aref *aot-lv-out* 0) 1))
                  (when (and (= flow 3) (/= x 0))
                    (aot-lv-abi-bits x)
+                   (when (= x 1) (aot-lv-no-return (+ i 1)))
                    (dotimes (j 4) (setf (aref *aot-lv-out* j) (aref *aot-lv-bits* j))))
                  (when (or (= flow 0) (= flow 2) hcall)
                    (aot-live-or (+ i 1)))
@@ -2366,15 +2402,15 @@
                          (aot-live-or (floor (- to *aot-base*) 8))
                          (dotimes (j 4) (setf (aref *aot-lv-out* j) (ldb (byte 64 0) -1))))))
                  ;; live-in: the live-out but what it writes, and what it reads; out of the analysis, every register
-                 ;; (hcall marshals up to 12 host args in r0..r11, keeps r244..r255, and continues at i+1,
-                 ;;  never reading dead expression temps r16..r79 — letting cmp+br fuse before cold traps!)
+                 ;; (hcall marshals up to 12 host args in r0..r11 and continues at i+1 with every register as it was;
+                 ;;  a function of the image the host calls meanwhile reads r252..r255)
                  (if emptied
                      (dotimes (j 4) (setf (aref *aot-lv-bits* j) 0))
                      (if hcall
                          (setf (aref *aot-lv-bits* 0) #xFFF
                                (aref *aot-lv-bits* 1) 0
                                (aref *aot-lv-bits* 2) 0
-                               (aref *aot-lv-bits* 3) #xFFF0000000000000)
+                               (aref *aot-lv-bits* 3) #xF000000000000000)
                          (progn
                            (aot-lv-defs k w)
                            (dotimes (j 4) (setf (aref *aot-lv-out* j) (logandc2 (aref *aot-lv-out* j) (aref *aot-lv-bits* j))))
@@ -2669,6 +2705,17 @@
 
 (declaim (type u64 *aot-blk-pc*))
 (defparameter *aot-blk-pc* 0 "guest PC of the AOT block currently being translated")
+
+(defun aot-frame-load (pc)
+  "after a call into C: the aliases live at PC from the state, and r255's register, which the stubs read"
+  (declare (type u64 pc))
+  (dotimes (g *rec-gprs-held*)
+    (when (and (/= (aref *rec-alias* g) +no-reg+)
+               (or (aot-sp-kept-p g) (aot-live-at-p pc g)))
+      (rec-load-gpr (aref *rec-alias* g) g)))
+  (rec-aot-fp-load-frame-live pc)
+  (rec-vload-hot)
+  nil)
 
 (defun rec-aot-load-hot-entry ()
   "at an AOT external block entry (*aot-blk-pc*), emit a function's way in (aot-calls-plan) if fn entry, then load

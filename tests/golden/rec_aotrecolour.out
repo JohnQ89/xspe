@@ -54,5 +54,14 @@ a division goes on to the next word:
   0130001000110012 add64 rd=16 ra=17 rb=18  0130005000110012 add64 rd=80 ra=17 rb=18
   2130000000000010 st64 rb=16               2130000000000050 st64 rb=80
   3500000000FE0000 jr ra=254                3500000000FE0000 jr ra=254
-40 random functions: 39 numbered again, 10 copies emptied, 0 that read other values
+a call that never returns: no way on from it:
+  2030006400000000 ld64 rd=100              2030005000000000 ld64 rd=80
+  2030006500000008 ld64 rd=101 imm=8        2030005100000008 ld64 rd=81 imm=8
+  3100006400000020 bnz ra=100 imm=32        3100005000000020 bnz ra=80 imm=32
+  1830000000650000 zext64 ra=101            1830000000510000 zext64 ra=81
+  3700000000000005 hcall imm=5              3700000000000005 hcall imm=5
+  3F00000000000000 halt                     3F00000000000000 halt
+  0130000000640064 add64 ra=100 rb=100      0130000000500050 add64 ra=80 rb=80
+  3500000000FE0000 jr ra=254                3500000000FE0000 jr ra=254
+40 random functions: 39 numbered again, 14 copies emptied, 0 that read other values
 [exit 0]

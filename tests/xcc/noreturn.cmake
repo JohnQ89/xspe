@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Calls of functions declared noreturn: noreturn.c run at -O0 and -O2, and its bitcode, where each such call has a halt
+# right after it and no way on (tools/xcc/src/lexpr.lisp, CALL).
+# cmake -DXCC=... -DLIBC=<tools/xcc/libc> -DSRC=noreturn.c -DOUT=<dir> -P noreturn.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE "${OUT}")
+file(MAKE_DIRECTORY "${OUT}")
+foreach(o -O0 -O2)
+    execute_process(COMMAND "${XCC}" ${o} -o "${OUT}/noreturn${o}" "${SRC}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc ${o} noreturn.c failed (${rc}):\n${out}${err}")
+    endif()
+    execute_process(COMMAND "${OUT}/noreturn${o}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+    if(NOT rc EQUAL 0 OR NOT out STREQUAL "noreturn ok\n")
+        message(FATAL_ERROR "noreturn${o} ended with ${rc}:\n${out}${err}")
+    endif()
+endforeach()
+set(lib)
+foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+    list(APPEND lib "${LIBC}/${f}")
+endforeach()
+execute_process(COMMAND "${XCC}" -O2 --native --exe "${OUT}/noreturn.cbc" "${SRC}" ${lib}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --native --exe noreturn.c failed (${rc}):\n${out}${err}")
+endif()
+# a call, a call through a register or a host call, then halt (each word's last byte its opcode)
+file(READ "${OUT}/noreturn.cbc" hex HEX)
+string(REGEX MATCHALL "3[347]000000000000003f" ends "${hex}")
+list(LENGTH ends nends)
+if(nends LESS 8)
+    message(FATAL_ERROR "${nends} calls of the bitcode end in a halt (at least 8 expected)")
+endif()

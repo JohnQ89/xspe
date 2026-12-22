@@ -432,6 +432,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_frame
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/frame.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame -P ${cc_t}/frame.cmake)
+        add_test(NAME xcc_noreturn
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc
+                -DSRC=${cc_t}/noreturn.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_noreturn -P ${cc_t}/noreturn.cmake)
         add_test(NAME xcc_ldsink
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ldsink -P ${cc_t}/ldsink.cmake)

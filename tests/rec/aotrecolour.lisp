@@ -49,6 +49,9 @@
 (rclt-show "a division goes on to the next word"
            '((ld64 16 0 0) (ld64 17 8 0) (divu32 18 16 17) (add64 16 17 18) (st64 16 0 0) (jr 254)))
 
+(rclt-show "a call that never returns: no way on from it"
+           '((ld64 100 0 0) (ld64 101 8 0) (bnz 100 on) (zext64 0 101) (hcall 5) (halt) on (add64 0 100 100) (jr 254)))
+
 ;;; ---- random functions
 
 (defvar *rclt-seed* 1)
@@ -76,23 +79,24 @@
       (t (list 'call 'f)))))
 
 (defun rclt-program ()
-  "3 to 8 blocks of 1 to 7 words, each going on to the next, to any, or to either; then a return, and what it calls"
+  "3 to 8 blocks of 1 to 7 words, each going on to the next, to any, to either, or nowhere; then a return, and what it calls"
   (let* ((labels '(b0 b1 b2 b3 b4 b5 b6 b7)) (n (+ 3 (rclt-random 6))) (words nil))
     (dotimes (i n)
       (push (nth i labels) words)
       (dotimes (j (+ 1 (rclt-random 7))) (push (rclt-insn) words))
       (let ((to (nth (rclt-random n) labels)))
-        (case (rclt-random 5)
+        (case (rclt-random 6)
           (0 (push (list 'br to) words))
           ((1 2) (push (list 'bnz (rclt-reg) to) words))
-          (3 (push (list 'bz (rclt-reg) to) words)))))
+          (3 (push (list 'bz (rclt-reg) to) words))
+          (4 (push (list 'halt) words)))))
     (append (nreverse words) '((jr 254) f (jr 254)))))
 
 (defun rclt-live (n)
   "the registers live at each of N words that leaves the function, nil at any other"
   (loop for i below n
         collect (let ((k (aot-lv-insn (aot-word (+ +aot-load+ (* 8 i))))))
-                  (when (= (aot-lv-flow k) 3)
+                  (when (>= (aot-lv-flow k) 3)
                     (loop for r below 256 when (logbitp (logand r 63) (aot-live-in i (ash r -6))) collect r)))))
 
 (defun rclt-mix (x list)
@@ -111,7 +115,7 @@
         (flet ((reg (f) (let ((l (find f (insn-fields (car e)) :key #'first))) (ldb (byte (third l) (second l)) w))))
           (dolist (f (fourth e)) (push (aref v (reg f)) got))
           (push got trace)
-          (when (= flow 3) (push (mapcar (lambda (r) (aref v r)) (nth i live)) trace))
+          (when (>= flow 3) (push (mapcar (lambda (r) (aref v r)) (nth i live)) trace))
           (unless (rcl-emptied-p i)
             (let ((x (if (string-equal (symbol-name (insn-name (car e))) "ZEXT64")
                          (car got)
@@ -120,7 +124,7 @@
               (dolist (r (seventh e)) (setf (aref v r) x))))
           (when (= exit 1)                              ; what the callee does not keep
             (dotimes (r 244) (setf (aref v r) (rclt-mix turn (list r)))))
-          (when (or (= exit 2) (and (= flow 3) (= exit 0) (string-equal (symbol-name (insn-name (car e))) "JR")))
+          (when (or (= exit 2) (= flow 4) (and (= flow 3) (= exit 0) (string-equal (symbol-name (insn-name (car e))) "JR")))
             (return (nreverse trace)))
           (setq i (if (or (= flow 1) (and (= flow 2) (= (rclt-random 2) 1)))
                       (floor (- (aot-lv-target k (+ *aot-base* (* 8 i)) w) *aot-base*) 8)
