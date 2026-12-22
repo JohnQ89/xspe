@@ -474,7 +474,7 @@
   (sched-lock-enter +sched-lc-ext+)
   (let ((t0 (host-sched-usec)))
     (declare (type (unsigned-byte 64) t0))
-    (loop while (< (- (host-sched-usec) t0) 200) do nil))
+    (loop (when (>= (- (host-sched-usec) t0) 200) (return))))
   (sched-lock-leave)
   (sc-check (= (aref *sched-lock-calls* +sched-lc-ext+) 1) 803)
   (sc-check (>= (aref *sched-lock-hold-us* +sched-lc-ext+) 150) 804)
@@ -503,7 +503,7 @@
           (setf (aref *thr-host* 2) 1)
           (let ((t0 (host-sched-usec)))
             (declare (type (unsigned-byte 64) t0))
-            (loop while (< (- (host-sched-usec) t0) 2000) do nil))
+            (loop (when (>= (- (host-sched-usec) t0) 2000) (return))))
           (sched-lock-leave)
           ;; Wait for slot 2 to acquire, exit immediately (zombie), and clear *thr-host*
           (sched-lock-enter +sched-lc-loop+)
