@@ -2,6 +2,8 @@
 ;;;; declarative defjava-* class/method registry for src/os/android/java/*.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
+;;;; What this cannot run or hold it refuses: DEX-REFUSE says what and where, one time, and stops the machine.
+;;;;
 ;;;; Two sources feed the same data-oriented class/method tables:
 ;;;;   1. Binary classes.dex files (from an APK or staging memory) parsed via DEX-LOAD-BYTES:
 ;;;;      header, string_ids, type_ids, proto_ids, method_ids, class_defs, class_data_item,
@@ -11,9 +13,12 @@
 
 (in-package :os.android)
 
-(defconstant +dex-max-classes+  2048)
-(defconstant +dex-max-methods+  20480)
+;; A DEX file's type and method indices have 16 bits [DEXFMT]: one file always fits. More than that is refused.
+(defconstant +dex-max-classes+  65536)
+(defconstant +dex-max-methods+  65536)
 (defconstant +dex-max-steps+    65536)
+(defconstant +dex-max-regs+     64)
+(defconstant +dex-acc-wide+     #x80000000) ; no access flag of [DEXFMT]: the descriptor has a long, float or double
 
 ;; Compile-time canonical FNV-1a hash helpers (strip optional leading 'L' and trailing ';'
 ;; on class descriptors so "Lcom/example/Foo;" and JNI "com/example/Foo" hash identically).
@@ -40,14 +45,7 @@
               ((eq k :constructor) (setq m (logior m #x10000))))))))
 
 (declaim (type u32 *dex-class-count* *dex-field-count* *dex-method-count* *dex-todo-count*
-                   *dex-uleb-next* *dex-str-ea* *dex-str-len* *dex-loaded*)
-         (type (simple-array (unsigned-byte 32) (2048))
-               *dex-cls-hash* *dex-cls-super* *dex-cls-flags*)
-         (type (simple-array (unsigned-byte 32) (20480))
-               *dex-mth-cls* *dex-mth-name-hash* *dex-mth-sig-hash*
-               *dex-mth-flags* *dex-mth-code-ea* *dex-mth-code-units*)
-         (type (simple-array (unsigned-byte 16) (20480))
-               *dex-mth-regs* *dex-mth-ins*)
+                   *dex-uleb-next* *dex-str-ea* *dex-str-len* *dex-proto-wide* *dex-loaded*)
          (type (simple-array (unsigned-byte 32) (64)) *dex-vreg*))
 
 (defparameter *dex-loaded* 0)
@@ -58,19 +56,21 @@
 (defparameter *dex-uleb-next* 0)
 (defparameter *dex-str-ea* 0)
 (defparameter *dex-str-len* 0)
+(defparameter *dex-proto-wide* 0)
 
-(defparameter *dex-cls-hash* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-cls-super* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-cls-flags* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defmacro define-dex-tables (size bits &rest names)
+  `(progn
+     (declaim (type (simple-array (unsigned-byte ,bits) (,size)) ,@names))
+     ,@(mapcar (lambda (n) `(defparameter ,n (make-array ,size :element-type '(unsigned-byte ,bits) :initial-element 0)))
+               names)))
 
-(defparameter *dex-mth-cls* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-name-hash* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-sig-hash* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-flags* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-code-ea* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-code-units* (make-array 20480 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dex-mth-regs* (make-array 20480 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *dex-mth-ins* (make-array 20480 :element-type '(unsigned-byte 16) :initial-element 0))
+;; a class by its index, a method by its jmethodID less one; -name-ea and -name-len: its name in the DEX file, 0 for
+;; one of src/os/android/java
+(define-dex-tables 65536 32
+  *dex-cls-hash* *dex-cls-super* *dex-cls-flags* *dex-cls-name-ea* *dex-cls-name-len*
+  *dex-mth-cls* *dex-mth-name-hash* *dex-mth-sig-hash* *dex-mth-name-ea* *dex-mth-name-len*
+  *dex-mth-flags* *dex-mth-code-ea* *dex-mth-code-units*)
+(define-dex-tables 65536 16 *dex-mth-regs* *dex-mth-ins*)
 (defparameter *dex-vreg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defmacro define-dex-class-index ()
@@ -89,8 +89,30 @@
   (dex-clear-classes)
   nil)
 
+(defun dex-say-method (mid)
+  "Write the name of method MID: its class's and its own, as the DEX file has them, or its number."
+  (declare (type u32 mid))
+  (if (or (= mid 0) (> mid *dex-method-count*) (= (aref *dex-mth-name-len* (- mid 1)) 0))
+      (say-on 0 "method " (udec mid))
+      (let* ((m (- mid 1)) (c (aref *dex-mth-cls* m)))
+        (declare (type u32 m c))
+        (say-on 0 (text (aref *dex-cls-name-ea* c) (aref *dex-cls-name-len* c)) "."
+                (text (aref *dex-mth-name-ea* m) (aref *dex-mth-name-len* m)))))
+  nil)
+
+(defmacro dex-refuse (mid &rest items)
+  "Say that method MID is refused and why (SAY's ITEMS), and stop the machine as a fault does. The value is 0. Only
+the first refusal speaks: the ones after it are its consequence."
+  `(progn (when (/= *android-stop* 3)
+            (say-on 0 "dex: refused: ")
+            (dex-say-method ,mid)
+            (say 0 " " ,@items))
+          (setq *android-stop* 3)
+          0))
+
 (defun dex-register-class-hash (cls-hash super-hash flags)
-  "Register a class by canonical FNV-1a hash -> 0-based class index, or existing index."
+  "Register a class by canonical FNV-1a hash -> its 0-based class index, new or as it was; #xFFFFFFFF, refused, when
+the table is full."
   (declare (type u32 cls-hash super-hash flags))
   (let ((i (dex-class-at cls-hash)))
     (declare (type u32 i))
@@ -100,28 +122,38 @@
       (when (/= flags 0)
         (setf (aref *dex-cls-flags* i) flags))
       (return-from dex-register-class-hash i)))
-  (when (>= *dex-class-count* +dex-max-classes+)
-    (return-from dex-register-class-hash 0))
   (let ((idx *dex-class-count*))
     (declare (type u32 idx))
+    (when (>= idx +dex-max-classes+)
+      (when (/= *android-stop* 3)
+        (say 0 "dex: refused: class " (udec (+ idx 1)) ", the table holds " (udec +dex-max-classes+)))
+      (setq *android-stop* 3)
+      (return-from dex-register-class-hash #xFFFFFFFF))
     (setf (aref *dex-cls-hash* idx) cls-hash
           (aref *dex-cls-super* idx) super-hash
-          (aref *dex-cls-flags* idx) flags)
+          (aref *dex-cls-flags* idx) flags
+          (aref *dex-cls-name-len* idx) 0)
     (dex-index-class cls-hash idx)
     (setq *dex-class-count* (+ idx 1))
     idx))
 
 (defun dex-register-method-hash (cls-idx name-hash sig-hash flags regs ins code-ea code-units)
-  "Register a method under CLS-IDX -> 1-based jmethodID, or 0 if table is full."
+  "Register a method under CLS-IDX -> 1-based jmethodID, or 0, refused, when the table is full or there is no such
+class."
   (declare (type u32 cls-idx name-hash sig-hash flags code-ea code-units)
            (type u16 regs ins))
-  (when (>= *dex-method-count* +dex-max-methods+)
-    (return-from dex-register-method-hash 0))
   (let ((idx *dex-method-count*))
     (declare (type u32 idx))
+    (when (or (>= idx +dex-max-methods+) (>= cls-idx *dex-class-count*))
+      (when (/= *android-stop* 3)
+        (say 0 "dex: refused: method " (udec (+ idx 1)) " of class " (udec cls-idx) ", the tables hold "
+             (udec +dex-max-methods+) " methods and have " (udec *dex-class-count*) " classes"))
+      (setq *android-stop* 3)
+      (return-from dex-register-method-hash 0))
     (setf (aref *dex-mth-cls* idx) cls-idx
           (aref *dex-mth-name-hash* idx) name-hash
           (aref *dex-mth-sig-hash* idx) sig-hash
+          (aref *dex-mth-name-len* idx) 0
           (aref *dex-mth-flags* idx) flags
           (aref *dex-mth-regs* idx) regs
           (aref *dex-mth-ins* idx) ins
@@ -190,7 +222,7 @@
         (depth 0))
     (declare (type u32 cur depth))
     (loop
-      (when (or (>= depth 16) (>= cur *dex-class-count*)) (return 0))
+      (when (or (>= depth *dex-class-count*) (>= cur *dex-class-count*)) (return 0))
       (dotimes (i *dex-method-count*)
         (when (and (= (aref *dex-mth-cls* i) cur)
                    (= (aref *dex-mth-name-hash* i) name-hash)
@@ -304,8 +336,20 @@
     (declare (type u32 sidx))
     (dex-load-string base size str-off str-count sidx)))
 
+(defun dex-hash-type (h)
+  "The FNV-1a hash H with the type descriptor DEX-TYPE-STRING found after it; *DEX-PROTO-WIDE* for J, F and D."
+  (declare (type u32 h))
+  (when (= *dex-str-len* 1)
+    (let ((c (dex-r8 *dex-str-ea*)))
+      (declare (type u8 c))
+      (when (or (= c 74) (= c 70) (= c 68)) (setq *dex-proto-wide* 1))))
+  (dotimes (j *dex-str-len*)
+    (setq h (wrap 32 (* (logxor h (dex-r8 (wrap 32 (+ *dex-str-ea* j)))) #x01000193))))
+  h)
+
 (defun dex-proto-sig-hash (base size str-off str-count type-off type-count proto-off proto-count proto-idx)
-  "Build JNI method signature '(param-types...)ret-type' for proto_ids[PROTO-IDX] -> FNV-1a hash."
+  "Build JNI method signature '(param-types...)ret-type' for proto_ids[PROTO-IDX] -> FNV-1a hash, 0 when the file
+is malformed. *DEX-PROTO-WIDE* is 1 when a type of it is a long, a float or a double."
   (declare (type u32 base size str-off str-count type-off type-count proto-off proto-count proto-idx))
   (when (>= proto-idx proto-count) (return-from dex-proto-sig-hash 0))
   (let* ((pe (wrap 32 (+ base proto-off (* proto-idx 12))))
@@ -313,28 +357,29 @@
          (params-off (dex-r32 (wrap 32 (+ pe 8))))
          (h #x811C9DC5))
     (declare (type u32 pe ret-type params-off h))
+    (setq *dex-proto-wide* 0)
     ;; '('
     (setq h (wrap 32 (* (logxor h 40) #x01000193)))
-    (when (and (/= params-off 0) (<= (+ params-off 4) size))
-      (let ((pcount (min (dex-r32 (wrap 32 (+ base params-off))) 32)))
+    (when (/= params-off 0)
+      (when (> (+ params-off 4) size) (return-from dex-proto-sig-hash 0))
+      (let ((pcount (dex-r32 (wrap 32 (+ base params-off)))))
         (declare (type u32 pcount))
+        (when (> (+ params-off 4 (* pcount 2)) size) (return-from dex-proto-sig-hash 0))
         (dotimes (k pcount)
-          (when (<= (+ params-off 4 (* (+ k 1) 2)) size)
-            (let ((tidx (dex-r16 (wrap 32 (+ base params-off 4 (* k 2))))))
-              (declare (type u32 tidx))
-              (when (= (dex-type-string base size str-off str-count type-off type-count tidx) 1)
-                (dotimes (j *dex-str-len*)
-                  (setq h (wrap 32 (* (logxor h (dex-r8 (wrap 32 (+ *dex-str-ea* j)))) #x01000193))))))))))
+          (when (= (dex-type-string base size str-off str-count type-off type-count
+                                    (dex-r16 (wrap 32 (+ base params-off 4 (* k 2)))))
+                   0)
+            (return-from dex-proto-sig-hash 0))
+          (setq h (dex-hash-type h)))))
     ;; ')'
     (setq h (wrap 32 (* (logxor h 41) #x01000193)))
-    (when (= (dex-type-string base size str-off str-count type-off type-count ret-type) 1)
-      (dotimes (j *dex-str-len*)
-        (setq h (wrap 32 (* (logxor h (dex-r8 (wrap 32 (+ *dex-str-ea* j)))) #x01000193)))))
-    h))
+    (when (= (dex-type-string base size str-off str-count type-off type-count ret-type) 0)
+      (return-from dex-proto-sig-hash 0))
+    (dex-hash-type h)))
 
 (defun dex-register-encoded-methods (base size str-off str-count type-off type-count
                                      proto-off proto-count mth-off mth-count cls-idx count)
-  "Parse COUNT encoded_method items starting at *dex-uleb-next* and register them under CLS-IDX."
+  "Parse COUNT encoded_method items starting at *dex-uleb-next* and register them under CLS-IDX -> fmt-ok, or why not."
   (declare (type u32 base size str-off str-count type-off type-count
                      proto-off proto-count mth-off mth-count cls-idx count))
   (let ((midx 0)
@@ -346,32 +391,39 @@
              (code-off (dex-read-uleb128 *dex-uleb-next* end)))
         (declare (type u32 diff flags code-off))
         (setq midx (+ midx diff))
-        (when (< midx mth-count)
-          (let* ((me (wrap 32 (+ base mth-off (* midx 8))))
-                 (pidx (dex-r16 (wrap 32 (+ me 2))))
-                 (nidx (dex-r32 (wrap 32 (+ me 4))))
-                 (nh 0)
-                 (sh (dex-proto-sig-hash base size str-off str-count type-off type-count
-                                         proto-off proto-count pidx))
-                 (regs 0) (ins 0) (cea 0) (cunits 0))
-            (declare (type u32 me pidx nidx nh sh cea cunits) (type u16 regs ins))
-            (when (= (dex-load-string base size str-off str-count nidx) 1)
-              (setq nh (apk-fnv32-stage *dex-str-ea* *dex-str-len*)))
-            (when (and (/= code-off 0) (<= (+ code-off 16) size))
-              (let ((ci (wrap 32 (+ base code-off))))
-                (declare (type u32 ci))
-                (setq regs (dex-r16 ci)
-                      ins (dex-r16 (wrap 32 (+ ci 2)))
-                      cunits (dex-r32 (wrap 32 (+ ci 12)))
-                      cea (wrap 32 (+ ci 16)))
-                (when (> (+ code-off 16 (* cunits 2)) size)
-                  (setq cea 0 cunits 0))))
-            (dex-register-method-hash cls-idx nh sh flags regs ins cea cunits))))))
-  nil)
+        (when (>= midx mth-count) (return-from dex-register-encoded-methods fmt-e-format))
+        (let* ((me (wrap 32 (+ base mth-off (* midx 8))))
+               (pidx (dex-r16 (wrap 32 (+ me 2))))
+               (nidx (dex-r32 (wrap 32 (+ me 4))))
+               (sh (dex-proto-sig-hash base size str-off str-count type-off type-count
+                                       proto-off proto-count pidx))
+               (regs 0) (ins 0) (cea 0) (cunits 0))
+          (declare (type u32 me pidx nidx sh cea cunits) (type u16 regs ins))
+          (when (or (= sh 0) (= (dex-load-string base size str-off str-count nidx) 0))
+            (return-from dex-register-encoded-methods fmt-e-format))
+          (when (/= code-off 0)
+            (when (> (+ code-off 16) size) (return-from dex-register-encoded-methods fmt-e-format))
+            (let ((ci (wrap 32 (+ base code-off))))
+              (declare (type u32 ci))
+              (setq regs (dex-r16 ci)
+                    ins (dex-r16 (wrap 32 (+ ci 2)))
+                    cunits (dex-r32 (wrap 32 (+ ci 12)))
+                    cea (wrap 32 (+ ci 16)))
+              (when (or (> ins regs) (= cunits 0) (> (+ code-off 16 (* cunits 2)) size))
+                (return-from dex-register-encoded-methods fmt-e-format))))
+          (let ((mid (dex-register-method-hash cls-idx (apk-fnv32-stage *dex-str-ea* *dex-str-len*) sh
+                                               (logior flags (if (= *dex-proto-wide* 1) +dex-acc-wide+ 0))
+                                               regs ins cea cunits)))
+            (declare (type u32 mid))
+            (when (= mid 0) (return-from dex-register-encoded-methods fmt-e-space))
+            (setf (aref *dex-mth-name-ea* (- mid 1)) *dex-str-ea*
+                  (aref *dex-mth-name-len* (- mid 1)) *dex-str-len*))))))
+  fmt-ok)
 
 (defun dex-load-bytes (base size)
   "Parse a DEX 035..040 binary at 32-bit staging BASE (SIZE bytes) and register its classes & methods.
-   Returns fmt-ok (0) on success, or fmt-e-format on invalid header."
+   Returns fmt-ok (0) on success, fmt-e-format on an invalid header or a malformed table, fmt-e-space when the
+   registry is full."
   (declare (type u32 base size))
   (when (< size 112) (return-from dex-load-bytes fmt-e-format))
   ;; Magic: "dex\n0" + version digits + NUL, header_size=112, endian=#x12345678
@@ -403,38 +455,48 @@
       (return-from dex-load-bytes fmt-e-format))
     (let ((end (wrap 32 (+ base size))))
       (declare (type u32 end))
-      (dotimes (i (min cls-count 512))
+      (dotimes (i cls-count)
         (let* ((cd (wrap 32 (+ base cls-off (* i 32))))
                (c-type (dex-r32 cd))
                (c-flags (dex-r32 (wrap 32 (+ cd 4))))
                (sup-type (dex-r32 (wrap 32 (+ cd 8))))
                (data-off (dex-r32 (wrap 32 (+ cd 24))))
-               (ch 0) (sh 0))
-          (declare (type u32 cd c-type c-flags sup-type data-off ch sh))
-          (when (= (dex-type-string base size str-off str-count type-off type-count c-type) 1)
-            (setq ch (dex-class-hash-stage *dex-str-ea* *dex-str-len*)))
-          (when (and (/= sup-type #xFFFFFFFF)
-                     (= (dex-type-string base size str-off str-count type-off type-count sup-type) 1))
+               (sh 0))
+          (declare (type u32 cd c-type c-flags sup-type data-off sh))
+          (when (/= sup-type #xFFFFFFFF)
+            (when (= (dex-type-string base size str-off str-count type-off type-count sup-type) 0)
+              (return-from dex-load-bytes fmt-e-format))
             (setq sh (dex-class-hash-stage *dex-str-ea* *dex-str-len*)))
-          (when (/= ch 0)
-            (let ((cidx (dex-register-class-hash ch sh c-flags)))
-              (declare (type u32 cidx))
-              (when (and (/= data-off 0) (< data-off size))
-                (setq *dex-uleb-next* (wrap 32 (+ base data-off)))
-                (let* ((sf (dex-read-uleb128 *dex-uleb-next* end))
-                       (ifld (dex-read-uleb128 *dex-uleb-next* end))
-                       (dm (dex-read-uleb128 *dex-uleb-next* end))
-                       (vm (dex-read-uleb128 *dex-uleb-next* end)))
-                  (declare (type u32 sf ifld dm vm))
-                  ;; Skip static_fields and instance_fields (2 ULEB128s each)
-                  (dotimes (k (+ sf ifld))
-                    (dex-read-uleb128 *dex-uleb-next* end)
-                    (dex-read-uleb128 *dex-uleb-next* end)
-                    (setq *dex-field-count* (+ *dex-field-count* 1)))
-                  (dex-register-encoded-methods base size str-off str-count type-off type-count
-                                                proto-off proto-count mth-off mth-count cidx dm)
-                  (dex-register-encoded-methods base size str-off str-count type-off type-count
-                                                proto-off proto-count mth-off mth-count cidx vm))))))))
+          (when (or (= (dex-type-string base size str-off str-count type-off type-count c-type) 0)
+                    (>= data-off size))
+            (return-from dex-load-bytes fmt-e-format))
+          (let ((cidx (dex-register-class-hash (dex-class-hash-stage *dex-str-ea* *dex-str-len*) sh c-flags)))
+            (declare (type u32 cidx))
+            (when (= cidx #xFFFFFFFF) (return-from dex-load-bytes fmt-e-space))
+            (setf (aref *dex-cls-name-ea* cidx) *dex-str-ea*
+                  (aref *dex-cls-name-len* cidx) *dex-str-len*)
+            (when (/= data-off 0)
+              (setq *dex-uleb-next* (wrap 32 (+ base data-off)))
+              (let* ((sf (dex-read-uleb128 *dex-uleb-next* end))
+                     (ifld (dex-read-uleb128 *dex-uleb-next* end))
+                     (dm (dex-read-uleb128 *dex-uleb-next* end))
+                     (vm (dex-read-uleb128 *dex-uleb-next* end)))
+                (declare (type u32 sf ifld dm vm))
+                ;; each field and each method takes 2 bytes at least
+                (when (or (> sf size) (> ifld size) (> dm size) (> vm size))
+                  (return-from dex-load-bytes fmt-e-format))
+                ;; Skip static_fields and instance_fields (2 ULEB128s each)
+                (dotimes (k (+ sf ifld))
+                  (dex-read-uleb128 *dex-uleb-next* end)
+                  (dex-read-uleb128 *dex-uleb-next* end)
+                  (setq *dex-field-count* (+ *dex-field-count* 1)))
+                (let ((e (dex-register-encoded-methods base size str-off str-count type-off type-count
+                                                       proto-off proto-count mth-off mth-count cidx dm)))
+                  (declare (type s32 e))
+                  (when (= e fmt-ok)
+                    (setq e (dex-register-encoded-methods base size str-off str-count type-off type-count
+                                                          proto-off proto-count mth-off mth-count cidx vm)))
+                  (when (/= e fmt-ok) (return-from dex-load-bytes e)))))))))
     (setq *dex-loaded* 1)
     fmt-ok))
 
@@ -464,7 +526,6 @@
 
 (defun dex-sdiv32 (a b)
   (declare (type u32 a b))
-  (when (= b 0) (return-from dex-sdiv32 0))
   (let* ((sa (if (>= a #x80000000) (- a #x100000000) a))
          (sb (if (>= b #x80000000) (- b #x100000000) b)))
     (declare (type s64 sa sb))
@@ -472,7 +533,6 @@
 
 (defun dex-srem32 (a b)
   (declare (type u32 a b))
-  (when (= b 0) (return-from dex-srem32 0))
   (let* ((sa (if (>= a #x80000000) (- a #x100000000) a))
          (sb (if (>= b #x80000000) (- b #x100000000) b)))
     (declare (type s64 sa sb))
@@ -485,17 +545,36 @@
     (declare (type u32 s) (type s64 sa))
     (wrap 32 (ash sa (- s)))))
 
+(defmacro dex-divisor (x div rem)
+  "X, the second operand of the instruction OP in DEX-EXEC-METHOD's loop: refused when it is 0 and OP is DIV or REM."
+  `(let ((x ,x))
+     (declare (type u32 x))
+     (when (and (= x 0) (or (= op ,div) (= op ,rem)))
+       (return (dex-refuse mid "divides by 0 at code unit " (udec pc) ", which throws, and nothing here can throw")))
+     x))
+
 (defun dex-exec-method (mid a0 a1 a2)
-  "Execute Dalvik bytecode method MID (1-based jmethodID) with up to 3 i32 args -> u64 result."
+  "Execute Dalvik bytecode method MID (1-based jmethodID) with up to 3 i32 args -> u64 result. A method or an
+instruction it cannot run is refused (DEX-REFUSE)."
   (declare (type u32 mid) (type u64 a0 a1 a2))
-  (when (or (= mid 0) (> mid *dex-method-count*)) (return-from dex-exec-method 0))
+  (when (or (= mid 0) (> mid *dex-method-count*))
+    (return-from dex-exec-method (dex-refuse mid "is not one of the " (udec *dex-method-count*) " there are")))
   (let* ((idx (- mid 1))
          (cea (aref *dex-mth-code-ea* idx))
          (cunits (aref *dex-mth-code-units* idx))
-         (regs (min (aref *dex-mth-regs* idx) 64))
-         (ins (min (aref *dex-mth-ins* idx) regs)))
+         (regs (aref *dex-mth-regs* idx))
+         (ins (aref *dex-mth-ins* idx)))
     (declare (type u32 idx cea cunits regs ins))
-    (when (or (= cea 0) (= cunits 0)) (return-from dex-exec-method 0))
+    (when (= cea 0)
+      (return-from dex-exec-method (dex-refuse mid "has no bytecode: it is native, abstract or not from a DEX file")))
+    (when (> regs +dex-max-regs+)
+      (return-from dex-exec-method
+        (dex-refuse mid "has " (udec regs) " registers, a frame here " (udec +dex-max-regs+))))
+    (when (> ins 3)
+      (return-from dex-exec-method (dex-refuse mid "takes " (udec ins) " argument words, a call from JNI here gives 3")))
+    (when (/= (logand (aref *dex-mth-flags* idx) +dex-acc-wide+) 0)
+      (return-from dex-exec-method
+        (dex-refuse mid "takes or returns a long, a float or a double, a call from JNI here has 32-bit integers")))
     (dotimes (i regs) (setf (aref *dex-vreg* i) 0))
     ;; Dalvik calling convention: incoming arguments live in the last INS registers
     (let ((base (- regs ins)))
@@ -506,7 +585,10 @@
     (let ((pc 0) (steps 0))
       (declare (type u32 pc steps))
       (loop
-        (when (or (>= pc cunits) (>= steps +dex-max-steps+)) (return 0))
+        (when (>= pc cunits)
+          (return (dex-refuse mid "goes to code unit " (udec pc) " of " (udec cunits))))
+        (when (>= steps +dex-max-steps+)
+          (return (dex-refuse mid "has run " (udec steps) " instructions, the most one call may here")))
         (setq steps (+ steps 1))
         (let* ((u0 (dex-r16 (wrap 32 (+ cea (* pc 2)))))
                (op (logand u0 #xFF))
@@ -560,7 +642,7 @@
             ((#x90 #x91 #x92 #x93 #x94 #x95 #x96 #x97 #x98 #x99 #x9A) ; 3-reg int binops
              (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2)))))
                     (r1 (aref *dex-vreg* (logand u1 #xFF)))
-                    (r2 (aref *dex-vreg* (ash u1 -8)))
+                    (r2 (dex-divisor (aref *dex-vreg* (ash u1 -8)) #x93 #x94))
                     (res (case op
                            (#x90 (wrap 32 (+ r1 r2)))
                            (#x91 (wrap 32 (- r1 r2)))
@@ -578,7 +660,7 @@
                (setq pc (+ pc 2))))
             ((#xB0 #xB1 #xB2 #xB3 #xB4 #xB5 #xB6 #xB7 #xB8 #xB9 #xBA) ; 2addr int binops
              (let* ((r1 (aref *dex-vreg* va))
-                    (r2 (aref *dex-vreg* vb))
+                    (r2 (dex-divisor (aref *dex-vreg* vb) #xB3 #xB4))
                     (res (case op
                            (#xB0 (wrap 32 (+ r1 r2)))
                            (#xB1 (wrap 32 (- r1 r2)))
@@ -596,7 +678,7 @@
                (setq pc (+ pc 1))))
             ((#xD0 #xD1 #xD2 #xD3 #xD4 #xD5 #xD6 #xD7) ; lit16 int binops
              (let* ((r1 (aref *dex-vreg* vb))
-                    (imm (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))))
+                    (imm (dex-divisor (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))) #xD3 #xD4))
                     (res (case op
                            (#xD0 (wrap 32 (+ r1 imm)))
                            (#xD1 (wrap 32 (- imm r1)))
@@ -612,7 +694,7 @@
             ((#xD8 #xD9 #xDA #xDB #xDC #xDD #xDE #xDF #xE0 #xE1 #xE2) ; lit8 int binops
              (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2)))))
                     (r1 (aref *dex-vreg* (logand u1 #xFF)))
-                    (imm (dex-sext8 (ash u1 -8)))
+                    (imm (dex-divisor (dex-sext8 (ash u1 -8)) #xDB #xDC))
                     (res (case op
                            (#xD8 (wrap 32 (+ r1 imm)))
                            (#xD9 (wrap 32 (- imm r1)))
@@ -628,4 +710,5 @@
                (declare (type u32 u1 r1 imm res))
                (setf (aref *dex-vreg* aa) res)
                (setq pc (+ pc 2))))
-            (t (return 0))))))))
+            (t (return (dex-refuse mid "has the instruction " (hex op 2) " at code unit " (udec pc)
+                                   ", which this executor does not have")))))))))

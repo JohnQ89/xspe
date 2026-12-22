@@ -4,6 +4,7 @@
 # - os_android_dev: standalone OS.ANDROID layer test with no guest ISA loaded;
 # - android_dev: bionic TPIDR_EL0 TLS layout, brk/mmap/malloc allocators, Linux AArch64 SVC
 #   syscalls, bionic HLE hooks and RGBA8888/RGB565 display pixel scan-out;
+# - android_dex: what the DEX loader and executor run, and each thing they refuse, by its words;
 # - android_low / lower_android_low: AArch64 EL0 program reads TPIDR_EL0 TLS, invokes Linux
 #   AArch64 SVCs and bionic HLE thunks, presents a 64x48 RGBA8888 surface and exits cleanly;
 # - android_kit_dyn / android_kit_exec: runs a synthetic ET_DYN shared library (with DT_RELA
@@ -18,6 +19,7 @@ if(XSPE_MACHINE_PATH STREQUAL "android/arm64")
     xspe_eval_test(os_android_dev ${os_android_lisp} ${android_t}/os_dev.lisp)
     xspe_eval_test(android_apk ${os_android_lisp} ${android_t}/apk.lisp)
     xspe_eval_test(android_dev ${android_lisp} ${android_t}/dev.lisp)
+    xspe_eval_test(android_dex ${os_android_lisp} ${android_t}/dex.lisp)
     xspe_eval_test(android_gles ${android_lisp} ${android_t}/gles.lisp)
     xspe_eval_test(android_java_load ${os_android_lisp} ${xspe_android_java_all} ${android_t}/java_load.lisp)
     xspe_eval_test(android_low ${android_lisp} ${android_t}/low.lisp ${android_t}/run.lisp)

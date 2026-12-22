@@ -27,6 +27,12 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
 - **ELF64 / `ET_DYN` dynamic loader (`loader.lisp`):** Maps `PT_LOAD` segments, zeroes BSS, parses
   `PT_DYNAMIC` (`DT_STRTAB`, `DT_SYMTAB`, `DT_RELA`, `DT_JMPREL`, `DT_INIT`), applies relocations,
   and binds undefined external symbols to bionic HLE thunk addresses.
+- **DEX (`dex.lisp`):** reads a program's `classes.dex` ([DEXFMT]) into tables of classes and methods, found
+  by the hash of their names, and runs the 32-bit integer, move and branch instructions of [DEX039]
+  for JNI's `Call*IntMethod`. What it cannot run it refuses by name and stops the machine: any other
+  instruction, a division by 0 (nothing can be thrown yet), more than 64 registers, 3 argument
+  words or 65536 instructions, a long, float or double in the descriptor, a method with no
+  bytecode. A malformed file, or one past the tables (65536 classes and methods), is not loaded.
 - **Java classes (`java/`):** ScarletNX's Android framework ([SCARLETNX-ANDROID]: its `android.*`,
   `org.*` and `snx.*`, 1044 Java files) translated by `tools/dexpar/jsrc.java`, one file a
   top-level library (`snx.lisp`, `org-apache.lisp`, ...), `android.*` one file a second package

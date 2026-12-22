@@ -1,0 +1,17 @@
+no such instruction here: dex: refused: Lp/C;.m has the instruction 70 at code unit 1, which this executor does not have
+div-int by 0: dex: refused: Lp/C;.m divides by 0 at code unit 0, which throws, and nothing here can throw
+rem-int/2addr by 0: dex: refused: Lp/C;.m divides by 0 at code unit 0, which throws, and nothing here can throw
+div-int/lit16 by 0: dex: refused: Lp/C;.m divides by 0 at code unit 0, which throws, and nothing here can throw
+rem-int/lit8 by 0: dex: refused: Lp/C;.m divides by 0 at code unit 0, which throws, and nothing here can throw
+the end of the code: dex: refused: Lp/C;.m goes to code unit 1 of 1
+a loop without end: dex: refused: Lp/C;.m has run 65536 instructions, the most one call may here
+registers: dex: refused: Lp/C;.m has 65 registers, a frame here 64
+argument words: dex: refused: Lp/C;.m takes 4 argument words, a call from JNI here gives 3
+a long: dex: refused: Lp/C;.m takes or returns a long, a float or a double, a call from JNI here has 32-bit integers
+a float: dex: refused: Lp/C;.m takes or returns a long, a float or a double, a call from JNI here has 32-bit integers
+dex: refused: method 1 has no bytecode: it is native, abstract or not from a DEX file
+dex: refused: method 2 is not one of the 1 there are
+dex: refused: class 65537, the table holds 65536
+dex: refused: method 65537 of class 0, the tables hold 65536 methods and have 65536 classes
+android_dex: 0 failures
+[exit 0]
