@@ -925,6 +925,9 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_ctil_opts(TESTS rec_ppc_devirt OPTS --workers ${xspe_rec_workers})
     # four host threads run one program's blocks at once, translating them as they meet them
     xspe_lower_run(rec_threads rec_threads ${rec_lisp_build} ${rec_t}/threads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
+    # what sync, lwsync and isync order between two threads on two host threads: outcomes that may never come, counted
+    # (no ECL: each thread waits for the other)
+    xspe_lower_run(rec_order rec_order NO_ECL ${rec_lisp_build} ${rec_t}/order.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
     # x86-64 table, emitted from its plan and run against the interpreter (the recompiler's core with the
     # test's own SPU glue: the build's PowerPC pair is not in it). In the pinned x86-64-v4 selection (XSPE_X86_V4,
