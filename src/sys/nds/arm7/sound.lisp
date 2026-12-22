@@ -13,7 +13,8 @@
 ;;;; list's end the driver counts it in the shared block's first word, which
 ;;;; the library waits on. The commands: the sequences (0 play, 1 stop, 2
 ;;;; prepare, 3 start, 4 pause, 6 and 7 a sequence's and its tracks' parameters, 9 the
-;;;; tracks' channels: seq.lisp), 0Ah a variable of the shared block, 0Ch and
+;;;; tracks' channels: seq.lisp), 0Ah and 0Bh a variable of a
+;;;; sequence and one of them all in the shared block, 0Ch and
 ;;;; 0Dh start and stop channels, captures and alarms, 0Eh-10h a channel's
 ;;;; setup (wave, square, noise), 11h a capture's, 12h an alarm's, 14h-19h
 ;;;; the channels' volume and pan, the surround, the master volume and pan,
@@ -148,6 +149,9 @@
                     (when (>= tr 0)
                       (setf (aref *t-chanmask* tr) (u16! a2) (aref *t-flags* tr) (logior (aref *t-flags* tr) #x80)))))))
            (#xA (unless (= *snd-shared* 0) (snd-wr16 (wrap 32 (+ *snd-shared* (* a0 #x24) (* a1 2) #x20)) a2)))
+           ;; the variables every sequence sees (seq.lisp's 16 and up): 16 of them
+           (#xB (unless (or (= *snd-shared* 0) (>= a0 16))
+                  (snd-wr16 (wrap 32 (+ *snd-shared* #x260 (* a0 2))) a1)))
            (#xC (dotimes (i 16)
                   (when (logbitp i a0) (spu-write 8 (chan-reg i 3) (logior (spu-read 8 (chan-reg i 3)) #x80))))
                 (case (logand a1 3)

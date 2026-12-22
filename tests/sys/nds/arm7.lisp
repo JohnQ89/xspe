@@ -14,6 +14,9 @@
 ;;;;   block and counts the list in its first word (1). Read the other way, the
 ;;;;   command is a free range and the count stays 0: Castlevania: Dawn of
 ;;;;   Sorrow (7532h) hung with its eight lists in flight.
+;;;; - The variable every sequence sees (0Bh, 09h as build 7533h numbers it):
+;;;;   number 3 is a halfword of the shared block at 266h; there is no number
+;;;;   16, and the halfword past the last stays.
 ;;;; - Power request 61h (arm7/pxi.lisp), the later SDKs' utility, as Spirit
 ;;;;   Tracks sends it (words 80184408h, 40400048h: 6110h, then 0001h, the
 ;;;;   power light steady): answered 0300E100h, as melonDS's melonHLE has it
@@ -57,6 +60,20 @@
   (host-newline)
   nil)
 
+(defun t-global-variable (n v)
+  "a list of the one command 0Bh, variable N to V, as build 7533h sends it, run; the halfword after"
+  (declare (type u32 n v))
+  (bus-write 32 +t-list+ 0)
+  (bus-write 32 (+ +t-list+ 4) 9)
+  (bus-write 32 (+ +t-list+ 8) n)
+  (bus-write 32 (+ +t-list+ 12) v)
+  (arm7-send (logior 7 (wrap 32 (ash +t-list+ 6))))
+  (arm7-send 7)
+  (host-write-string "variable ")
+  (host-write-udec n)
+  (t-hex " of all sequences:" (bus-read 16 (+ +t-shared+ #x260 (* 2 n))) 4)
+  nil)
+
 (define-entry main "main" ()
   (setq *fmt-verbose* 0)
   (board-power-on)
@@ -66,6 +83,9 @@
   (t-shared-block #x7531 #x1A)
   (t-shared-block #x7532 #x1B)
   (t-shared-block #x7533 #x1B)
+  (dotimes (i 17) (bus-write 16 (+ +t-shared+ #x260 (* 2 i)) #xFFFF))
+  (t-global-variable 3 #x1234)
+  (t-global-variable 16 #x1234)
   ;; power request 61h
   (let ((before *ipc-replied*))
     (declare (type u64 before))
