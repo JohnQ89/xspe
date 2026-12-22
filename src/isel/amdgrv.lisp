@@ -406,10 +406,6 @@
                   (uses body '("GCN-EXP2" "GCN-LOG2" "GCN-SIN" "GCN-COS" "GCN-LDEXP")))
              (list :fwidth (if (= width 64) :f64 :f16))))))
 
-  (defun ag-body-key (name width body)
-    "what AG-BODY's form follows from: opcodes with one key have one form. Of NAME, all that AG-BODY reads of it"
-    (list width (and (amd-word-result-p name) t) (ag-refusal name width body) body))
-
   (defun ag-body (name width body)
     "the form emitting NAME's semantics BODY for the instruction in X, every value made before a write; nil, and NAME
      in *AMDGRV-UNCOVERED*, where a part has no plan"
@@ -443,7 +439,9 @@
     (let ((sems nil) (index nil) (codes (make-hash-table :test 'equal)))
       (dolist (o (amdgrv-sem-ops isa '("sop2" "sop1" "sopk" "sopc" "vop2" "vop1" "vopc" "vop3a" "vop3b")))
         (destructuring-bind (op-index op-name width body) o
-          (let* ((key (ag-body-key op-name width body)) (k (gethash key codes)))
+          (let* (;; what AG-BODY's form follows from: opcodes with one key have one form
+                 (key (list width (and (amd-word-result-p op-name) t) (ag-refusal op-name width body) body))
+                 (k (gethash key codes)))
             (unless k
               (let ((code (ag-body op-name width body)))
                 (when code
