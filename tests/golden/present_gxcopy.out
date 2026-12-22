@@ -27,5 +27,7 @@ a kept copy sampled, texel (21,12) as the CPU's bytes decode it FF39B67B
 the display copy's image against the VI's colours of the CPU's bytes: 0 of 512 pixels differ
 RGBA8 twice to one place: 2048 bytes, the same
 a byte written inside a kept copy: 5A, its neighbours the copy's: the same
+a kept display copy in memory: not yet the CPU's, after all are written back 0 of 1024 bytes differ
+a kept copy forgotten: 0 of 1024 bytes written over what was loaded
 gxvk: draws 2, skipped 0 (modules 0, data 0, vertices 0, pass 0, pipeline 0, EFB images 0, descriptors 0), fragment modules 21, textures decoded 0, EFB read back 2, loaded 1, its depth read back 0, loaded 1
-gxvk: copies kept on the GPU 23 (drawn again into the images of their place and shape 1), written back 22, not read back 0, made on the CPU's side for the check 0, a depth copy 0, a format 0, past MEM1 0, the EFB's images 0, the draw 0; pictures shown from a kept display copy 1
+gxvk: copies kept on the GPU 25 (drawn again into the images of their place and shape 1), written back 23, not read back 0, made on the CPU's side for the check 0, a depth copy 0, a format 0, past MEM1 0, the EFB's images 0, the draw 0; pictures shown from a kept display copy 1

@@ -26,6 +26,9 @@ Rules enforced across src/sys/, src/os/, and src/dev/:
      machine.cmake, and obeys the host-backend boundary.
   7. Save states: a device that a machine.cmake names and that keeps globals is in the machine's define-state
      :packages, or in STATE_LEFT_OUT with the reason; a state without it loads with the running game's device.
+  8. Machine hooks: a (defun machine-... in a src/sys/**/main.lisp or runmain.lisp is a symbol that run
+     exports. One that is not makes a symbol of the machine's own package and run's default stays. A helper
+     of the machine's own passes: run does not define the name and the machine's directory calls it.
 
 No rule names an ISA or API package as host-only: any of them (an AMDGPU, a Voodoo2, SPIR-V, ...) may be a
 guest that a machine or device runs, or a host that a pair targets, and the pair or machine picks the direction.
@@ -354,6 +357,38 @@ def _check_state_devices(root, failures, left_out, check_stale):
         failures.add(f'src/sys/{key[0]}/machine.cmake', 0, f'stale STATE_LEFT_OUT entry for {key[1]}; drop it')
 
 
+_HOOK_RE = re.compile(r'^\s*\(defun\s+(machine-[^\s()]+)', re.M | re.I)
+
+
+def _check_machine_hooks(root, failures):
+    """Rule 8. A tree with no src/run/package.lisp is not checked."""
+    package = root / 'src' / 'run' / 'package.lisp'
+    if not package.is_file():
+        return
+
+    def code(path):
+        return strip_lisp_comments_and_strings(path.read_text(encoding='utf-8', errors='replace')).lower()
+
+    exported = set(re.findall(r'#:(machine-[^\s()]+)', code(package)))
+    of_run = {name for f in package.parent.glob('*.lisp') for name in _HOOK_RE.findall(code(f))}
+    sys_dir = root / 'src' / 'sys'
+    for path in sorted([*sys_dir.rglob('main.lisp'), *sys_dir.rglob('runmain.lisp')]):
+        text = code(path)
+        for m in _HOOK_RE.finditer(text):
+            name = m.group(1)
+            if name in exported:
+                continue
+            call = re.compile(r"(?:(?<!defun )\(|#')" + re.escape(name) + r'(?=[\s()])')
+            if name not in of_run and any(call.search(code(f)) for f in sorted(path.parent.glob('*.lisp'))):
+                continue
+            failures.add(
+                path.relative_to(root).as_posix(),
+                _line_of(_line_starts(text), m.start(1)),
+                f'{name} is not a symbol that run exports (src/run/package.lisp): this defines one of the '
+                f"machine's own package, and run calls its own",
+            )
+
+
 def discover_machines(root):
     """Return sorted relative machine paths ('board' or 'family/board') under src/sys/."""
     sys_dir = root / 'src' / 'sys'
@@ -665,6 +700,7 @@ def check(
     _check_os_dir(root, failures)
     _check_dev_dir(root, failures)
     _check_state_devices(root, failures, state_left_out, check_stale)
+    _check_machine_hooks(root, failures)
 
     if check_stale:
         for rel in sorted(legacy_backend_files):

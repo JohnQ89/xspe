@@ -107,8 +107,39 @@ def state_tree(packages, device='(defparameter *beep-on* 0)\n'):
     }
 
 
+# run with one hook, and a machine that defines MAIN
+def hook_tree(main, exports='#:machine-before-save'):
+    return {
+        'src/run/package.lisp': f'(defpackage :run (:export {exports}))\n',
+        'src/run/machine.lisp': '(defun machine-before-save () nil)\n',
+        'src/sys/foo/machine.cmake': '# none\n',
+        'src/sys/foo/main.lisp': main,
+    }
+
+
 def main():
     cases = [
+        expect_case('a hook that run exports', hook_tree('(defun machine-before-save () nil)\n'), ''),
+        expect_case(
+            'a hook that run does not export',
+            hook_tree('(defun machine-before-save () nil)\n', exports=''),
+            'src/sys/foo/main.lisp:1: machine-before-save is not a symbol that run exports',
+        ),
+        expect_case(
+            'a hook of run that the machine calls itself, not exported',
+            hook_tree('(defun machine-before-save () nil)\n(defun go () (machine-before-save))\n', exports=''),
+            'src/sys/foo/main.lisp:1: machine-before-save is not',
+        ),
+        expect_case(
+            'a name nobody calls, in runmain.lisp',
+            {**hook_tree(''), 'src/sys/foo/runmain.lisp': ';; (machine-befor-save)\n(defun machine-befor-save () nil)\n'},
+            'src/sys/foo/runmain.lisp:2: machine-befor-save is not',
+        ),
+        expect_case(
+            'a helper of the machine',
+            hook_tree('(defun machine-helper () nil)\n(defun go () (machine-helper))\n'),
+            '',
+        ),
         expect_case('a device in the save state', state_tree(':dev.audio.beep :sys.foo'), ''),
         expect_case(
             'a device the save state leaves out',
