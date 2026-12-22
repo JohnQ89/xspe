@@ -1885,6 +1885,31 @@ foreach(v "" host weak)
             ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
     set_tests_properties(lower_${lwm_name} PROPERTIES LABELS golden TIMEOUT 300)
 endforeach()
+# weakened sysPrxForUser calls (spinlock, thread_once, system_time, is_stack, memset/memcpy/strlen;
+# tests/sys/ps3/lv2/prxweak.lisp): deterministic, host under the machine lock, and host with :weak-locks
+set(xspe_prxweak_test HOSTFILE;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/prxweak.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/prxweak.lisp)
+foreach(v "" host weak)
+    set(pw_inputs ${xspe_prxweak_test})
+    if(v STREQUAL "")
+        list(REMOVE_ITEM pw_inputs HOSTFILE)
+        set(pw_name prxweak)
+    else()
+        if(v STREQUAL "host")
+            set(pw_model hostmode)
+        else()
+            set(pw_model hostweak)
+        endif()
+        list(TRANSFORM pw_inputs REPLACE "^HOSTFILE$" ${CMAKE_CURRENT_SOURCE_DIR}/sched/${pw_model}.lisp)
+        set(pw_name prxweak_${v})
+    endif()
+    add_test(NAME lower_${pw_name}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_${pw_name}.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${XSPE_CORE};${pw_inputs}" -DNAME=${pw_name}
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_${pw_name}.out ${xspe_golden_args}
+            ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+    set_tests_properties(lower_${pw_name} PROPERTIES LABELS golden TIMEOUT 300)
+endforeach()
 # a producer and a consumer hand items over under a mutex and a condition variable on host threads, the run in
 # short slices whose starts wake every thread (tests/sys/ps3/lv2/condwake.lisp), each timed wait planned as a
 # sleep then a spin (tests/sched/spinpriced.lisp): each still sees its own wake at once, not at its deadline

@@ -83,6 +83,7 @@
 
 (defhle "sysPrxForUser" "sys_time_get_system_time" ()
   (:returns u64)
+  (:lock :weak)
   (clock-now))
 
 ;; the game's C library ran its atexit handlers before calling this; the
@@ -92,6 +93,7 @@
   (hle-process-exit status))
 
 (defhle "sysPrxForUser" "sys_process_is_stack" ((p u32))
+  (:lock :weak)
   (if (= (ash p -28) #xD) 1 0))
 
 ;; Handlers around an exitspawn (a process replacing itself with another
@@ -296,25 +298,39 @@
 
 ;;; ---- spinlocks: a word holding 0 when free, the owner's thread id when held -------
 
+(defun prx-cas32 (ea old new)
+  "the 32-bit word at EA is OLD: it becomes NEW -> T"
+  (declare (type (unsigned-byte 32) ea old new))
+  (= (mem-cas 32 ea old new) 1))
+
 (defhle "sysPrxForUser" "sys_spinlock_initialize" ((lock u32))
   (:returns void)
+  (:lock :weak)
   (mem-write 32 lock 0))
 
 (defhle "sysPrxForUser" "sys_spinlock_trylock" ((lock u32))
-  (if (= (mem-read 32 lock) 0)
-      (progn (mem-write 32 lock (ppu-thread-current-id)) cell_ok)
+  (:lock :weak)
+  (if (prx-cas32 lock 0 (wrap 32 (ppu-thread-self-id)))
+      cell_ok
       cell_ebusy))
 
 (defhle "sysPrxForUser" "sys_spinlock_lock" ((lock u32))
   (:returns void)
-  (if (= (mem-read 32 lock) 0)
-      (mem-write 32 lock (ppu-thread-current-id))
-      ;; held: give the slice up and call this again (the thunk) when scheduled
-      (setf (ppu-npc cpu) (ppu-pc cpu) *sched-switch* 1)))
+  (:lock :weak)
+  (unless (prx-cas32 lock 0 (wrap 32 (ppu-thread-self-id)))
+    ;; held: on host threads retry the thunk without taking the machine lock
+    ;; (bounded by the quantum); on the deterministic scheduler end the slice
+    ;; so the holder runs
+    (setf (ppu-npc cpu) (ppu-pc cpu))
+    (unless (sched-host-mode-p)
+      (strongly (machine) (setq *sched-switch* 1)))))
 
 (defhle "sysPrxForUser" "sys_spinlock_unlock" ((lock u32))
   (:returns void)
-  (mem-write 32 lock 0))
+  (:lock :weak)
+  (loop
+    (let ((cur (mem-read 32 lock)))
+      (when (or (= cur 0) (prx-cas32 lock cur 0)) (return)))))
 
 ;;; ---- PPU threads ------------------------------------------------------------------------
 
@@ -397,24 +413,27 @@
 ;; does not wait for it (LV2 makes it wait on a mutex).
 (defhle "sysPrxForUser" "sys_ppu_thread_once" ((once-ctrl u32) (init u32))
   (:returns void)
-  (when (= (mem-read 32 once-ctrl) sys_ppu_thread_once_init)
-    (mem-write 32 once-ctrl sys_ppu_thread_done_init)
+  (:lock :weak)
+  (when (prx-cas32 once-ctrl sys_ppu_thread_once_init sys_ppu_thread_done_init)
     (hle-tail-call cpu init (ppu-lr cpu))))
 
 ;;; ---- libc pieces -------------------------------------------------------------------------
 
 (defhle "sysPrxForUser" "_sys_memset" ((dst u32) (value s32) (size u32))
   (:returns u32)
+  (:lock :weak)
   (guest-fill dst size (wrap 8 value))
   dst)
 
 (defhle "sysPrxForUser" "_sys_memcpy" ((dst u32) (src u32) (size u32))
   (:returns u32)
+  (:lock :weak)
   (guest-copy dst src size)
   dst)
 
 (defhle "sysPrxForUser" "_sys_strlen" ((str u32))
   (:returns u32)
+  (:lock :weak)
   (guest-strnlen str #xFFFFFFFF))
 
 (defhle-todo "sysPrxForUser"

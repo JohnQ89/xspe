@@ -1,0 +1,11 @@
+rounds a thread 000007D0
+count 00003E80
+stop 6 threads 4
+spinlock 00000000
+once 00000001
+libc ok 00000004
+is_stack yes 00000001
+is_stack no 00000000
+time ok 00000001
+calls done without the machine lock 00000001
+weak upgrades 00000000

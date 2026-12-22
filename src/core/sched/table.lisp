@@ -108,8 +108,8 @@
 (defparameter *thr-weak-ok* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *thr-wait-start* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*)
-;; the mode of a run is set before its boot
-(weak-globals :frozen *sched-host*)
+;; the mode of a run and its host clock epoch are set before its boot/reset
+(weak-globals :frozen *sched-host* *clock-host0*)
 
 (defparameter *thr-state* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *thr-fresh* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -150,7 +150,7 @@
   "the virtual clock: microseconds since the reset"
   (if (sched-host-mode-p)
       (wrap 64 (- (host-sched-usec) *clock-host0*))
-      (floor (clock-steps) *clock-ipus*)))
+      (strongly (machine) (floor (clock-steps) *clock-ipus*))))
 
 (defun clock-ticks (hz)
   "the virtual clock in ticks of HZ (a counter's frequency): finer than
