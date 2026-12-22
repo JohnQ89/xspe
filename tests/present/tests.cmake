@@ -1223,6 +1223,11 @@ foreach(m a610 a830)
     xspe_eval_test(present_a8_programs_${m} ${present_a8_inplace} ${present_t}/a8_programs.lisp)
     # none of its targets read back for want of a window, however many there are
     xspe_eval_test(present_a8_windows_${m} ${present_a8_inplace} ${present_t}/a8_windows.lisp)
+    # a vertex carries the varyings the draw's fragment program reads, and the program finds them there
+    xspe_eval_test(present_a8_reads_${m} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}} ${PROJECT_SOURCE_DIR}/src/isa/adreno/ir3exec.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvadrenopl_${m}.lisp ${XSPE_PRESENT_A8}
+        ${present_t}/a8_reads.lisp)
     # the PS3's texture formats as the chip samples them, against the software path's texels
     xspe_eval_test(present_a8_texplan_${m} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}}
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

@@ -222,10 +222,11 @@
 (defvar *a8r-p-stack* (make-array +a8r-programs+ :element-type 'u32 :initial-element 0))
 (defvar *a8r-p-quad* (make-array +a8r-programs+ :element-type 'u32 :initial-element 0))
 (defvar *a8r-p-cbn* (make-array +a8r-programs+ :element-type 'u32 :initial-element 0))
+(defvar *a8r-p-reads* (make-array +a8r-programs+ :element-type 'u32 :initial-element 0) "what each reads (*A8R-READS*)")
 (defvar *a8r-p-cb* (make-array 1032192 :element-type 'u32 :initial-element 0) "program i's bank keys at 1008 i")
 (defvar *a8r-p-ht* (make-array +a8r-p-ht-size+ :element-type 'u32 :initial-element #xFFFFFFFF))
 (declaim (type (simple-array u64 (1024)) *a8r-p-hash*)
-         (type (simple-array u32 (1024)) *a8r-p-at* *a8r-p-n* *a8r-p-regs* *a8r-p-stack* *a8r-p-quad* *a8r-p-cbn*)
+         (type (simple-array u32 (1024)) *a8r-p-at* *a8r-p-n* *a8r-p-regs* *a8r-p-stack* *a8r-p-quad* *a8r-p-cbn* *a8r-p-reads*)
          (type (simple-array u32 (2048)) *a8r-p-ht*)
          (type (simple-array u32 (1032192)) *a8r-p-cb*))
 (declaim (type u32 *a8r-nprog* *a8r-prog-next* *a8r-vs-n*))
@@ -341,12 +342,18 @@
 
 (declaim (notinline a8r-varyings-ready a8r-fp-hash a8r-fp-compile))
 
+(declaim (type u32 *a8r-reads*))
+(defconstant +a8r-reads-all+ #x1FFFF)
+(defparameter *a8r-reads* +a8r-reads-all+
+  "the pair's inputs the draw's fragment program reads, a bit each; bit 16 the window position's w")
+
 (defun a8r-varyings-ready ()
-  "the draw's varying slots: the varyings the pair's inputs read on a front face, in order, then the clip w"
+  "the draw's varying slots: the varyings its fragment program's inputs (*A8R-READS*) are on a front face, in order, then
+   the clip w where it reads that. One at least: the clip w again"
   (let ((mask 0) (n 0))
     (declare (type u32 mask n))
     (dotimes (a 16)
-      (let ((v (present-grv-fp-input a 0)))
+      (let ((v (if (logbitp a *a8r-reads*) (present-grv-fp-input a 0) 255)))
         (declare (type u32 v))
         (when (< v 16) (setq mask (logior mask (ash 1 v))))))
     (dotimes (k 16) (setf (aref *a8r-vary* k) 255))
@@ -354,8 +361,19 @@
       (when (and (logbitp v mask) (< n +a8r-nvary-max+))
         (setf (aref *a8r-vary* n) v)
         (setq n (+ n 1))))
-    (when (< n +a8r-nvary-max+) (setf (aref *a8r-vary* n) 16)))
+    (when (and (< n +a8r-nvary-max+) (or (= n 0) (logbitp 16 *a8r-reads*))) (setf (aref *a8r-vary* n) 16)))
   nil)
+
+(defun a8r-fp-reads ()
+  "what the graph's fragment program reads, as *A8R-READS*"
+  (isel::grv-dead)
+  (let ((mask 0))
+    (declare (type u32 mask))
+    (dotimes (x isel::*grv-n* mask)
+      (when (and (isel::grv-live-p x) (= (aref isel::*grv-kind* x) (isel::grv-kind "input")))
+        (let ((k (logand (isel::grv-imm-of x) 63)))
+          (declare (type u32 k))
+          (setq mask (logior mask (ash 1 (if (and (= k 63) (= *grv-fp-position-w* 63)) 16 (ash k -2))))))))))
 
 (defun a8r-vary-slot (v)
   "software varying V's slot in the draw (16: the clip w), or 255"
@@ -377,19 +395,22 @@
 (defun a8r-fp-compile ()
   "the draw's fragment program as ir3 in isel::*ad-code* -> its instructions, or 0 refused (counted and said: the
    program is kept refused)"
-  ;; input a's component c at its varying's slot, 4 slot + c; the window position and the facing have none
-  (dotimes (k 64)
-    (let* ((v (present-grv-fp-input (ash k -2) 0)) (s (if (< v 16) (a8r-vary-slot v) 255)))
-      (declare (type u32 v s))
-      (setf (aref isel::*ad-inloc* k) (if (= s 255) isel::+ad-no-inloc+ (+ (* 4 s) (logand k 3))))))
   ;; the window position's w: the reciprocal of the clip w's slot, at input 63 when the pair reads nothing there
-  (let ((ws (a8r-vary-slot 16)))
-    (declare (type u32 ws))
-    (when (and (< ws 255) (= (present-grv-fp-input 15 0) 255))
-      (setf (aref isel::*ad-inloc* 63) (* 4 ws))
-      (setq *grv-fp-position-w* 63)))
-  (let* ((g (present-grv-fp-graph)) (n (if (= g 1) (isel::grvadreno-compile-fs) 0)))
+  (setq *grv-fp-position-w* (if (= (present-grv-fp-input 15 0) 255) 63 0))
+  (let* ((g (present-grv-fp-graph)) (n 0))
     (declare (type u32 g n))
+    (when (= g 1)
+      ;; the varyings it reads alone have slots: a vertex carries no others
+      (setq *a8r-reads* (a8r-fp-reads))
+      (a8r-varyings-ready)
+      ;; input a's component c at its varying's slot, 4 slot + c; the window position and the facing have none
+      (dotimes (k 64)
+        (let* ((v (present-grv-fp-input (ash k -2) 0)) (s (if (< v 16) (a8r-vary-slot v) 255)))
+          (declare (type u32 v s))
+          (setf (aref isel::*ad-inloc* k) (if (= s 255) isel::+ad-no-inloc+ (+ (* 4 s) (logand k 3))))))
+      (when (and (= *grv-fp-position-w* 63) (< (a8r-vary-slot 16) 255))
+        (setf (aref isel::*ad-inloc* 63) (* 4 (a8r-vary-slot 16))))
+      (setq n (isel::grvadreno-compile-fs)))
     (setq *grv-fp-position-w* 0)
     (dotimes (k 64) (setf (aref isel::*ad-inloc* k) k))
     (if (= n 0)
@@ -1927,7 +1948,6 @@ round, as the table may have been given back between two targets of one draw"
 (defun a8r-program (gfx)
   "the draw's fragment program uploaded (O(1) hash lookup or compiled, 1024 entries) -> its index, or #xFFFFFFFF"
   (declare (type gfx gfx) (ignorable gfx))
-  (a8r-varyings-ready)
   (let* ((h (a8r-fp-hash))
          (ht-mask (- +a8r-p-ht-size+ 1))
          (b (a8r-p-bucket h)))
@@ -1939,8 +1959,12 @@ round, as the table may have been given back between two targets of one draw"
         (declare (type u32 c))
         (when (= c #xFFFFFFFF) (return))
         (when (= (aref *a8r-p-hash* c) h)
+          (setq *a8r-reads* (aref *a8r-p-reads* c))
+          (a8r-varyings-ready)
           (return-from a8r-program (if (= (aref *a8r-p-n* c) 0) #xFFFFFFFF c)))
         (setq b (logand (+ b 1) ht-mask))))
+    (setq *a8r-reads* +a8r-reads-all+)
+    (a8r-varyings-ready)
     (let ((n (a8r-fp-compile)))
       (declare (type u32 n))
       (when (= n 0)
@@ -1956,7 +1980,8 @@ round, as the table may have been given back between two targets of one draw"
         (setf (aref *a8r-p-ht* b) i
               (aref *a8r-p-hash* i) h (aref *a8r-p-at* i) at (aref *a8r-p-n* i) n
               (aref *a8r-p-regs* i) isel::*ad-footprint* (aref *a8r-p-stack* i) (max 2 (+ isel::*ad-stack* 1))
-              (aref *a8r-p-quad* i) isel::*ad-full-quad* (aref *a8r-p-cbn* i) (if (= n 0) 0 isel::*ad-cb-n*))
+              (aref *a8r-p-quad* i) isel::*ad-full-quad* (aref *a8r-p-cbn* i) (if (= n 0) 0 isel::*ad-cb-n*)
+              (aref *a8r-p-reads* i) *a8r-reads*)
         (dotimes (j (aref *a8r-p-cbn* i)) (setf (aref *a8r-p-cb* (+ (* 1008 i) j)) (aref isel::*ad-cb-src* j)))
         (dotimes (j (if (= n 0) 0 (+ n 64)))
           (let ((wd (if (< j n) (aref isel::*ad-code* j) 0)))
