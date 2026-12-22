@@ -1,0 +1,6 @@
+1-clock-reaches-next: PASS
+2-clock-passes-next: PASS
+3-clock-already-at-next: PASS
+4-far-deadline-capped: PASS
+ALL PASS
+[exit 0]
