@@ -61,3 +61,9 @@ CreateThread core 2 00000000
 the word 00013880
 the pair's low doubleword 00013880
 the pair's high doubleword 00027100
+part 10
+stop 00000006
+SetThreadCoreMask 00000000
+the moved thread stood still 00000001
+join 00000000
+the moved thread's join 00000000

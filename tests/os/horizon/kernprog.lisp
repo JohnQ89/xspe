@@ -75,6 +75,8 @@
       ((= part 9)
        (show-words (0 "SetThreadActivity pause") (4 "SetThreadActivity resume")
                    (8 "join worker") (12 "paused counter frozen")))
+      ((= part 10)
+       (show-words (0 "SetThreadCoreMask") (4 "the moved thread stood still") (8 "join") (12 "the moved thread's join")))
       (t
        (show-words (0 "CreateThread core 0") (4 "CreateThread core 1") (8 "CreateThread core 2")
                    (16 "the word"))

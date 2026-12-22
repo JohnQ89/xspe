@@ -2,7 +2,8 @@
 ;; each guest thread a host thread, the SVCs under the machine lock, the
 ;; exclusives host compare-and-swaps. The first four parts of kern.s print
 ;; what every interleaving gives; part 4 runs 20000 increments a thread.
-;; Part 5 (the scheduler's choices) is not run: the host chooses here.
+;; Part 5 (the scheduler's choices) is not run: the host chooses here. Part 10
+;; checks what it may not choose: two threads that run at once on one core.
 (in-package :os.horizon.kernel)
 
 (define-entry main "main" ()
@@ -10,6 +11,7 @@
   (kern-part 1 0)
   (kern-part 2 0)
   (kern-part 3 0)
-  (kern-part 4 20000))
+  (kern-part 4 20000)
+  (kern-part 10 0))
 
 #-ctil (main)

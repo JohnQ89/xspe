@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The kernel's tests (kernel.lisp in the deterministic mode, kernhost.lisp
-// lowered in the host mode): a program of six parts, the main thread's X0
+// lowered in the host mode): a program of parts, the main thread's X0
 // says which, X1 is its handle. Each part writes its results to `res`, the
 // first bytes of .data, and ends with svc #0x7 (ExitProcess).
 //   1  threads: CreateThread, StartThread, ExitThread, priorities, core
@@ -20,6 +20,11 @@
 //      and the main thread call QueryMemory over and over, each into its own
 //      record at res + 0x10 + 0x30 * index, until the word at res + 0 is not
 //      0; the main thread then joins the workers
+//   7  the calls that need no machine lock, from four threads, then a thread
+//      whose only call is one of them, moved to another core (8) and paused
+//      (9): kernweak.lisp
+//  10  a thread moved to the core of a better one (the host mode only):
+//      neither makes a call, and the moved one stands still
         .section .text.crt0, "ax"
         .global _start
 _start: b       start
@@ -46,6 +51,8 @@ start:  mov     w19, w1                 // the main thread's handle
         b.eq    t_weak_core_move
         cmp     x0, #9
         b.eq    t_weak_pause
+        cmp     x0, #10
+        b.eq    t_core
         svc     #0x7
 
 // ---- 1: threads ----------------------------------------------------------------------
@@ -1005,6 +1012,89 @@ weak_pause_worker:
         ldar    w9, [x12]
         cbz     w9, 1b
         svc     #0x0a
+
+// ---- 10: a thread moved to a better one's core ---------------------------------------------
+// HIGH (40) spins on core 2 and LOW (44) on core 1, neither with an SVC. The main thread moves LOW to
+// core 2, its mask core 2 alone: LOW ends the turn it is in (100000 instructions at most, 5 a round)
+// and stands still while HIGH runs. The rounds are counted, not the time: a busy host changes nothing.
+t_core: adrp    x23, hs
+        add     x23, x23, :lo12:hs
+        adrp    x25, p5
+        add     x25, x25, :lo12:p5
+        adr     x1, high
+        mov     x2, #0
+        adrp    x3, stack_a_top
+        add     x3, x3, :lo12:stack_a_top
+        mov     w4, #40
+        mov     w5, #2
+        svc     #0x8
+        str     w1, [x23]
+        mov     w0, w1
+        svc     #0x9
+        adr     x1, low
+        mov     x2, #0
+        adrp    x3, stack_b_top
+        add     x3, x3, :lo12:stack_b_top
+        mov     w4, #44
+        mov     w5, #1
+        svc     #0x8
+        str     w1, [x23, #4]
+        mov     w0, w1
+        svc     #0x9
+1:      mov     x0, #0x4240             // 1 ms (1000000 ns), until both run
+        movk    x0, #0xf, lsl #16
+        svc     #0xb
+        ldp     w9, w10, [x25, #8]
+        cbz     w9, 1b
+        cbz     w10, 1b
+        ldr     w0, [x23, #4]           // LOW to core 2
+        mov     w1, #2
+        mov     x2, #4
+        svc     #0xf
+        str     w0, [x20, #0]
+        ldp     w26, w27, [x25, #8]     // LOW's rounds, HIGH's
+2:      mov     x0, #0x4240             // 1 ms, until HIGH made 1000000 more: 50 turns
+        movk    x0, #0xf, lsl #16
+        svc     #0xb
+        ldp     w9, w10, [x25, #8]
+        sub     w10, w10, w27
+        mov     w11, #0x4240
+        movk    w11, #0xf, lsl #16
+        cmp     w10, w11
+        b.lo    2b
+        sub     w9, w9, w26             // LOW made no more than two turns' rounds
+        mov     w11, #40000
+        cmp     w9, w11
+        cset    w0, ls
+        str     w0, [x20, #4]
+        mov     w2, #1
+        stlr    w2, [x25]
+        mov     x1, x23                 // join both: LOW runs again once HIGH ended
+        mov     w2, #1
+        mov     x3, #-1
+        svc     #0x18
+        str     w0, [x20, #8]
+        add     x1, x23, #4
+        mov     w2, #1
+        mov     x3, #-1
+        svc     #0x18
+        str     w0, [x20, #12]
+        svc     #0x7
+
+// count rounds at p5 + 12 (HIGH) or p5 + 8 (LOW) until the word at p5 is not 0
+high:   adrp    x9, p5
+        add     x9, x9, :lo12:p5
+        add     x10, x9, #12
+        b       1f
+low:    adrp    x9, p5
+        add     x9, x9, :lo12:p5
+        add     x10, x9, #8
+1:      ldr     w3, [x10]
+        add     w3, w3, #1
+        str     w3, [x10]
+        ldar    w2, [x9]
+        cbz     w2, 1b
+        svc     #0xa
 
         .section .rodata
         .p2align 2
