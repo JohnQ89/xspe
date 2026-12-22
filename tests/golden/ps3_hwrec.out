@@ -24,6 +24,9 @@ a ring of three blocks, the decrementer at 8: srr0 4010 r3 12A insns 384
 mftb in the second block of a run: r5 18 r3 302
 a ring that opens EE for 3 instructions, the decrementer at 9: srr0 4014 r3 13A interrupts 1
 links filled, and followed: yes yes
+a segment given another VSID by slbmte: r3, r4, r5: 1E 14 A
+slbie first: 1E 14 A
+slbia first: 1E 14 A
 a store over its own block: r3 101
 a block run again: r3: 1
 a store elsewhere in its page: r3, lines dropped: 1 0

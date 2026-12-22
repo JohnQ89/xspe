@@ -440,10 +440,11 @@
                     (type (simple-array u32 (65536)) *rec-hw-pg-head*)
                     (type (simple-array u32 (512)) *rec-hw-stale-cells*)
                     (type (simple-array u32 (2)) *rec-hw-pend-cell* *rec-hw-pend-gen*)
-                    (type (simple-array u64 (2)) *rec-hw-pend-key* *rec-hw-u-gen* *rec-hw-u-ctx*
-                          *rec-hw-k-gen* *rec-hw-k-ctx* *rec-hw-r-gen* *rec-hw-r-ctx*)
+                    (type (simple-array u64 (4)) *rec-hw-u-gen* *rec-hw-u-ctx*)
+                    (type (simple-array u64 (2)) *rec-hw-pend-key* *rec-hw-k-gen* *rec-hw-k-ctx* *rec-hw-r-gen* *rec-hw-r-ctx*)
                     (type u32 *rec-hw-ctx-next* *rec-hw-stale-n*)
-                    (type u64 *rec-hw-kern-gen* *rec-hw-kern-ctx* *rec-hw-base-i* *rec-hw-pa-miss*))
+                    (type u64 *rec-hw-kern-gen* *rec-hw-kern-e* *rec-hw-kern-v* *rec-hw-kern-ctx* *rec-hw-base-i*
+                          *rec-hw-pa-miss*))
            (define-tls *rec-hw-base-i*)
            (defparameter *rec-hw-pc* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
@@ -455,14 +456,17 @@
            (defparameter *rec-hw-pend-cell* (make-array 2 :element-type 'u32 :initial-element +code-full+))
            (defparameter *rec-hw-pend-gen* (make-array 2 :element-type 'u32 :initial-element 0))
            (defparameter *rec-hw-pend-key* (make-array 2 :element-type 'u64 :initial-element 0))
-           (defparameter *rec-hw-u-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-           (defparameter *rec-hw-u-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
+           ;; by thread, and 2 on for supervisor state
+           (defparameter *rec-hw-u-gen* (make-array 4 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+           (defparameter *rec-hw-u-ctx* (make-array 4 :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-k-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
            (defparameter *rec-hw-k-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-r-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
            (defparameter *rec-hw-r-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-ctx-next* 2)
-           (defparameter *rec-hw-kern-gen* 0)
+           (defparameter *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
+           (defparameter *rec-hw-kern-e* 0)
+           (defparameter *rec-hw-kern-v* 0)
            (defparameter *rec-hw-kern-ctx* (ash 1 40))
            (defparameter *rec-hw-base-i* 0)
            (defparameter *rec-hw-pa-miss* 0)
@@ -499,9 +503,8 @@
                        (rec-reset)
                        (setq *rec-hw-ctx-next* 1
                              *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
-                       (setf (aref *rec-hw-u-gen* 0) #xFFFFFFFFFFFFFFFF
-                             (aref *rec-hw-u-gen* 1) #xFFFFFFFFFFFFFFFF
-                             (aref *rec-hw-k-gen* 0) #xFFFFFFFFFFFFFFFF
+                       (dotimes (j 4) (setf (aref *rec-hw-u-gen* j) #xFFFFFFFFFFFFFFFF))
+                       (setf (aref *rec-hw-k-gen* 0) #xFFFFFFFFFFFFFFFF
                              (aref *rec-hw-k-gen* 1) #xFFFFFFFFFFFFFFFF
                              (aref *rec-hw-r-gen* 0) #xFFFFFFFFFFFFFFFF
                              (aref *rec-hw-r-gen* 1) #xFFFFFFFFFFFFFFFF))
@@ -513,46 +516,51 @@
                      (host-rec-unlock)
                      (return (ash (wrap 64 e) 40))))))
 
-           (defun rec-hw-link-ctx (k cpu)
-             "link-context tag (bits 59..40) for thread K's current address space and mode"
-             (declare (type u32 k) (type ppu cpu))
+           (defun rec-hw-link-ctx (k cpu pc)
+             "link-context tag (bits 59..40) for thread K's current address space and mode at PC. What a link takes for
+              granted is where the address it goes on at is translated to, so a tag must die with any change of that"
+             (declare (type u32 k) (type ppu cpu) (type u64 pc))
              (let* ((msr (ppu-msr cpu))
                     (ir (ldb (byte 1 5) msr))
                     (pr (ldb (byte 1 14) msr))
                     (hv (ldb (byte 1 60) msr))
-                    (sf (ldb (byte 1 63) msr)))
-               (declare (type u64 msr) (type u32 ir pr hv sf))
+                    (sf (ldb (byte 1 63) msr))
+                    (e0 (aref (ppu-slb-e cpu) 0)))
+               (declare (type u64 msr e0) (type u32 ir pr hv sf))
                (cond
-                 ((and (= ir 1) (= pr 0) (= sf 1))
-                  ;; Kernel virtual mode: shared across both threads and preserved across slbia
-                  (let ((kg (ppu-kern-gen cpu)))
-                    (declare (type u64 kg))
+                 ((and (= ir 1) (= pr 0) (= sf 1) (logbitp 27 e0) (= (logand (logxor pc e0) #xFFFFFFFFF0000000) 0))
+                  ;; Kernel virtual mode in SLB entry 0's segment, the one slbia keeps: shared by both threads while
+                  ;; they have the same entry and nothing the segment's pages hang on changed for either (kern-gen, of
+                  ;; which each event moves its own thread's count, so the sum never comes back)
+                  (let ((kg (ppu-kern-gen cpu)) (v0 (aref (ppu-slb-v cpu) 0)))
+                    (declare (type u64 kg v0))
                     (unless (= (aref *rec-hw-k-gen* k) kg)
-                      (let ((found 0) (ctx 0))
-                        (declare (type u8 found) (type u64 ctx))
+                      (let ((sum (wrap 64 (+ (ppu-kern-gen (aref ,(h "*THREADS*") 0))
+                                             (ppu-kern-gen (aref ,(h "*THREADS*") 1)))))
+                            (ctx 0))
+                        (declare (type u64 sum ctx))
                         (rec-lock)
-                        (when (= kg *rec-hw-kern-gen*)
-                          (setq found 1 ctx *rec-hw-kern-ctx*))
+                        (when (and (= sum *rec-hw-kern-gen*) (= e0 *rec-hw-kern-e*) (= v0 *rec-hw-kern-v*))
+                          (setq ctx *rec-hw-kern-ctx*))
                         (host-rec-unlock)
-                        (when (= found 0)
+                        (when (= ctx 0)
                           (setq ctx (rec-hw-alloc-ctx))
                           (rec-lock)
-                          (if (= kg *rec-hw-kern-gen*)
-                              (setq ctx *rec-hw-kern-ctx*)
-                              (when (> kg *rec-hw-kern-gen*)
-                                (setq *rec-hw-kern-gen* kg *rec-hw-kern-ctx* ctx)))
+                          (setq *rec-hw-kern-gen* sum *rec-hw-kern-e* e0 *rec-hw-kern-v* v0 *rec-hw-kern-ctx* ctx)
                           (host-rec-unlock))
                         (setf (aref *rec-hw-k-gen* k) kg
                               (aref *rec-hw-k-ctx* k) ctx)))
                     (aref *rec-hw-k-ctx* k)))
                  ((= ir 1)
-                  ;; User virtual mode (or 32-bit supervisor): unique per thread & SLB/HTAB generation
-                  (let ((ug (logior (logand (ppu-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) (ash sf 63) (ash pr 62))))
-                    (declare (type u64 ug))
-                    (unless (= (aref *rec-hw-u-gen* k) ug)
-                      (setf (aref *rec-hw-u-gen* k) ug
-                            (aref *rec-hw-u-ctx* k) (rec-hw-alloc-ctx)))
-                    (aref *rec-hw-u-ctx* k)))
+                  ;; User virtual mode, 32-bit supervisor state and the kernel's other segments: unique per thread &
+                  ;; SLB/HTAB generation
+                  (let ((ug (logior (logand (ppu-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) (ash sf 63) (ash pr 62)))
+                        (j (if (= pr 1) k (+ k 2))))
+                    (declare (type u64 ug) (type u32 j))
+                    (unless (= (aref *rec-hw-u-gen* j) ug)
+                      (setf (aref *rec-hw-u-gen* j) ug
+                            (aref *rec-hw-u-ctx* j) (rec-hw-alloc-ctx)))
+                    (aref *rec-hw-u-ctx* j)))
                  (t
                   ;; Real addressing mode
                   (let ((rg (logior (logand (ppu-kern-gen cpu) #x0FFFFFFFFFFFFFFF)
@@ -691,7 +699,7 @@
                                 (key (rec-hw-key pc pa))
                                 (hi20 (ldb (byte 20 40) pc))
                                 ;; compute link-ctx BEFORE rec-hw-lookup so any ctx-wrap rec-reset happens first
-                                (ctx ,(if chain-ok '(if (= hi20 0) (rec-hw-link-ctx k cpu) 0) 0)))
+                                (ctx ,(if chain-ok '(if (= hi20 0) (rec-hw-link-ctx k cpu pc) 0) 0)))
                            (declare (type u32 pg gen hi20) (type u64 tag-pa key ctx) (ignorable hi20 ctx))
                            (setq ,(h "*HW-REC-PAGE-PA*") (logand pa #xFFFFFFFFFFFFF000))
                            (let* ((slot (rec-hw-lookup pc key pg tag-pa))

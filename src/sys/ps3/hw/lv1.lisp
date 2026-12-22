@@ -605,22 +605,15 @@
   nil)
 
 (defun lv1-tlb-flush-pte (old-v)
-  "flush both threads' TLBs after evicting/replacing valid PTE OLD-V; preserve kernel link-ctx when OLD-V
-   does not belong to any kernel-space SLB segment (ESID bit 63 = 1)"
+  "flush both threads' TLBs after evicting/replacing valid PTE OLD-V; the kernel's links (kern-gen: the segment of SLB
+   entry 0) are kept when OLD-V is of neither thread's entry 0"
   (declare (type u64 old-v))
   (let ((vsid (ash old-v -12)) (kern 0))
     (declare (type u64 vsid) (type u8 kern))
     (dotimes (k +threads+)
-      (let* ((c (aref *threads* k))
-             (se (ppu-slb-e c))
-             (sv (ppu-slb-v c)))
-        (dotimes (i 64)
-          (let ((e (aref se i)))
-            (declare (type u64 e))
-            (when (and (= (ldb (byte 1 27) e) 1)
-                       (= (ldb (byte 1 63) e) 1)
-                       (= (ash (aref sv i) -12) vsid))
-              (setq kern 1))))))
+      (let ((c (aref *threads* k)))
+        (when (and (logbitp 27 (aref (ppu-slb-e c) 0)) (= (ash (aref (ppu-slb-v c) 0) -12) vsid))
+          (setq kern 1))))
     (if (= kern 1)
         (lv1-tlb-flush-all)
         (dotimes (k +threads+)

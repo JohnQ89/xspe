@@ -214,6 +214,54 @@
   (let ((filled (count-if-not #'zerop rec::*ref-link-entry* :end rec::*rec-cells*)))
     (out "links filled, and followed" (if (> filled 5) "yes" filled) (if (> *links-followed* 100) "yes" *links-followed*))))
 
+;;; ---- translated code: what a link may take for the same address
+
+(defun map-ea (slot ea vsid pa)
+  "EA's segment in SLB entry SLOT with VSID, and its page at PA in the hash table at 40000h"
+  (let ((c (aref *threads* 0)))
+    (isa.ppc::slb64-write c (logior (ash vsid 12) #x400) (logior (logand ea #xFFFFFFFFF0000000) (ash 1 27) slot))
+    (let* ((page (logand (ash ea -12) #xFFFF)) (g (+ #x40000 (* 128 (logand (logxor vsid page) #x7FF)))))
+      (loop for p from g by 16
+            when (= (logand (phys-read p 8) 1) 0)
+              do (phys-write p 8 (logior (ash (logior (ash vsid 5) (ash (logand ea #xFFFFFFF) -23)) 7) 1))
+                 (phys-write (+ p 8) 8 (logior pa #x192))
+                 (return)))))
+
+(defun virtual-run (rec again)
+  "supervisor code at C000000000001000h (SLB entry 0) that branches to D000000000002000h (entry 1) and back, 20 turns
+   and more, then entry 1's segment given another VSID, whose page holds other code; AGAIN what is done between"
+  (let ((c (aref *threads* 0)) (k #xC000000000001000) (m #xD000000000002000))
+    (cpu-reset)
+    (setq rec::*rec-enabled* rec *ticks* 0 *slice-i* 0 *insns* 0)
+    (loop for a from #x40000 below #x80000 by 8 do (phys-write a 8 0))
+    (setf (aref (ppu-spr c) isa.ppc::+spr-sdr1+) #x40000)
+    (isa.ppc::ppc64-tlb-flush c)
+    (map-ea 0 k #x111 #x10000)
+    (map-ea 1 m #x222 #x20000)
+    ;; mtctr r10; bctr, and from there mtctr r11; bctr
+    (place (list #x38630001 #x7D4903A6 #x4E800420) #x10000)
+    (place (list #x38840001 #x7D6903A6 #x4E800420) #x20000)
+    (place (list #x38A50001 #x7D6903A6 #x4E800420) #x30000)
+    (dotimes (r 32) (setf (aref (ppu-gpr c) r) 0))
+    (gpr c 10 m) (gpr c 11 k)
+    (setf (ppu-pc c) k (ppu-msr c) (logior (ash 1 63) #x30))
+    (set-dec c #x7FFFFFFF) (set-hdec c #x7FFFFFFF)
+    (thread-run 0 120)
+    (funcall again c)
+    (map-ea 1 m #x333 #x30000)
+    (thread-run 0 60)
+    (hw-flush-counts)
+    (left c)))
+
+(defun virtual-cases ()
+  (dolist (x (list (list "a segment given another VSID by slbmte: r3, r4, r5" (lambda (c) c))
+                   (list "slbie first" (lambda (c) (isa.ppc::slb64-invalidate c #xD000000000000000)))
+                   (list "slbia first" (lambda (c) (isa.ppc::slb64-invalidate-all c)))))
+    (let ((i (virtual-run 0 (second x))) (b (virtual-run 1 (second x))))
+      (if (equal i b)
+          (out (first x) (getf i :r3) (getf i :r4) (getf i :r5))
+          (format t "~A: DIFFER~%  interpreter ~S~%  blocks      ~S~%" (first x) i b)))))
+
 ;;; ---- code that is written over
 
 (defun code-cases ()
@@ -244,4 +292,5 @@
 (timer-cases)
 (edge-cases)
 (chain-cases)
+(virtual-cases)
 (code-cases)
