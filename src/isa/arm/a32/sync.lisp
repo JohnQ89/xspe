@@ -13,8 +13,8 @@
 ;;;; and STREXD's to 8. CLREX clears the monitor.
 ;;;;
 ;;;; The acquire and release forms (LDA, STL, LDAEX, STLEX ..., ARMv8: the
-;;;; :armv8 feature) are the plain accesses: one guest thread runs at a time
-;;;; on the interpreter, so their order is the program's (as A64's ldst.lisp).
+;;;; :armv8 feature) are the plain accesses with their order for the other
+;;;; threads beside them (:order, core's order.lisp), as A64's ldst.lisp.
 ;;;; DMB, DSB and ISB, and CP15's three, order the accesses of threads that run
 ;;;; at once (core's order.lisp), and nothing in a build whose guest threads
 ;;;; never do; ISB, and CP15ISB, end a block (a context synchronization: code written before it runs
@@ -204,21 +204,21 @@
       (strex-checks (rd rn rt (+ rt 1)) (strex-op 8 rd rn 0 (logior (ash (r (+ rt 1)) 32) (r rt))))))
 (defa32 clrex-a1 (setf (arm-excl-on cpu) 0))
 
-(defa32 lda-a1 (:feature :armv8) (unless-15 (rt rn) (lda-op 4 rt rn)))
-(defa32 ldab-a1 (:feature :armv8) (unless-15 (rt rn) (lda-op 1 rt rn)))
-(defa32 ldah-a1 (:feature :armv8) (unless-15 (rt rn) (lda-op 2 rt rn)))
-(defa32 stl-a1 (:feature :armv8) (unless-15 (rt rn) (stl-op 4 rt rn)))
-(defa32 stlb-a1 (:feature :armv8) (unless-15 (rt rn) (stl-op 1 rt rn)))
-(defa32 stlh-a1 (:feature :armv8) (unless-15 (rt rn) (stl-op 2 rt rn)))
-(defa32 ldaex-a1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 4 rt rn 0)))
-(defa32 ldaexb-a1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
-(defa32 ldaexh-a1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
-(defa32 ldaexd-a1 (:feature :armv8)
+(defa32 lda-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 4 rt rn)))
+(defa32 ldab-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 1 rt rn)))
+(defa32 ldah-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 2 rt rn)))
+(defa32 stl-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 4 rt rn)))
+(defa32 stlb-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 1 rt rn)))
+(defa32 stlh-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 2 rt rn)))
+(defa32 ldaex-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 4 rt rn 0)))
+(defa32 ldaexb-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
+(defa32 ldaexh-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
+(defa32 ldaexd-a1 (:feature :armv8) (:order () (:ll :ls))
   (if (or (= (logand rt 1) 1) (= rt 14) (= rn 15)) (raise :unpredictable) (ldrexd-op rt (+ rt 1) rn)))
-(defa32 stlex-a1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
-(defa32 stlexb-a1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
-(defa32 stlexh-a1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
-(defa32 stlexd-a1 (:feature :armv8)
+(defa32 stlex-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
+(defa32 stlexb-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
+(defa32 stlexh-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
+(defa32 stlexd-a1 (:feature :armv8) (:order (:ls :ss) (:sl))
   (if (or (= (logand rt 1) 1) (= rt 14)) (raise :unpredictable)
       (strex-checks (rd rn rt (+ rt 1)) (strex-op 8 rd rn 0 (logior (ash (r (+ rt 1)) 32) (r rt))))))
 
@@ -244,21 +244,21 @@
 (deft32 strexd-t1 (strex-checks (rd rn rt rt2) (strex-op 8 rd rn 0 (logior (ash (r rt2) 32) (r rt)))))
 (deft32 clrex-t1 (setf (arm-excl-on cpu) 0))
 
-(deft32 lda-t1 (:feature :armv8) (unless-15 (rt rn) (lda-op 4 rt rn)))
-(deft32 ldab-t1 (:feature :armv8) (unless-15 (rt rn) (lda-op 1 rt rn)))
-(deft32 ldah-t1 (:feature :armv8) (unless-15 (rt rn) (lda-op 2 rt rn)))
-(deft32 stl-t1 (:feature :armv8) (unless-15 (rt rn) (stl-op 4 rt rn)))
-(deft32 stlb-t1 (:feature :armv8) (unless-15 (rt rn) (stl-op 1 rt rn)))
-(deft32 stlh-t1 (:feature :armv8) (unless-15 (rt rn) (stl-op 2 rt rn)))
-(deft32 ldaex-t1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 4 rt rn 0)))
-(deft32 ldaexb-t1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
-(deft32 ldaexh-t1 (:feature :armv8) (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
-(deft32 ldaexd-t1 (:feature :armv8)
+(deft32 lda-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 4 rt rn)))
+(deft32 ldab-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 1 rt rn)))
+(deft32 ldah-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 2 rt rn)))
+(deft32 stl-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 4 rt rn)))
+(deft32 stlb-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 1 rt rn)))
+(deft32 stlh-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (unless-15 (rt rn) (stl-op 2 rt rn)))
+(deft32 ldaex-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 4 rt rn 0)))
+(deft32 ldaexb-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
+(deft32 ldaexh-t1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
+(deft32 ldaexd-t1 (:feature :armv8) (:order () (:ll :ls))
   (if (or (= rt 15) (= rt2 15) (= rt rt2) (= rn 15)) (raise :unpredictable) (ldrexd-op rt rt2 rn)))
-(deft32 stlex-t1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
-(deft32 stlexb-t1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
-(deft32 stlexh-t1 (:feature :armv8) (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
-(deft32 stlexd-t1 (:feature :armv8)
+(deft32 stlex-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
+(deft32 stlexb-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
+(deft32 stlexh-t1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
+(deft32 stlexd-t1 (:feature :armv8) (:order (:ls :ss) (:sl))
   (strex-checks (rd rn rt rt2) (strex-op 8 rd rn 0 (logior (ash (r rt2) 32) (r rt)))))
 
 (deft32 dmb-t1 (barrier-accesses option-name))

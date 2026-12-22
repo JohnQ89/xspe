@@ -13,4 +13,9 @@ T32 dmb ishst                ss
 T32 dmb ish                  ll ls ss sl
 T32 dsb sy                   ll ls ss sl
 T32 isb                      ll
+lda r0, [r1]                 ll ls
+stl r0, [r1]                 ls ss then sl
+ldaex r0, [r1]               ll ls
+stlex r2, r0, [r1]           ls ss then sl
+ldrex r0, [r1]               nothing
 [exit 0]
