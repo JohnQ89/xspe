@@ -211,37 +211,30 @@
                            :slots slots :files files :extra-readers extra-readers
                            :fpr-compat fpr-compat :addr-slots addr-slots :narrow-scalar narrow-scalar
                            :limit *auto-pair-limit* :budget *auto-pair-budget*
-                           :failed (lambda (name message) (list :refused name (auto-pair-reason name message)))
+                           :failed (lambda (name message) (list nil (list name (auto-pair-reason name message))))
+                           ;; an instruction's (plans . refusals), kept in the search cache as its worker has them
                            :post-fn (lambda (insn fe)
-                                      (declare (ignore insn))
-                                      (if (eq (second fe) :refused)
-                                          (list :refused (first fe) (third fe))
-                                          (let* ((uncov (and (eq (second fe) :uncovered) (third fe)))
-                                                 (e (if uncov (cons (first fe) (cdddr fe)) fe))
-                                                 (r (with-effort (*auto-pair-budget*)
-                                                      (auto-pair-check isa host e :slots slots :files files
-                                                                       :extra-readers extra-readers :fpr-compat fpr-compat
-                                                                       :addr-slots addr-slots))))
-                                            (list :checked
-                                                  (if (eq r :past-budget)
-                                                      (list (first e) nil (list (format nil "past the effort budget of ~D check steps" *auto-pair-budget*)) nil)
-                                                      r)
-                                                  uncov))))))
-           (refused nil)
-           (plans nil))
-      (dolist (item combined)
-        (if (eq (first item) :refused)
-            (push (list (second item) (third item)) refused)
-            (destructuring-bind (name kept why unsampled) (second item)
-              (let ((why (if (third item) (append why (list (third item))) why)))
-                (when kept (push (cons name kept) plans))
-                (when (and kept unsampled)
-                  (push (list name "warning: proved, 0 samples applied") refused))
-                (when why
-                  (push (list name (refusal-reason why kept #'auto-pair-trivial-p)) refused))))))
+                                      (keep-plans
+                                       (insn-name insn)
+                                       (if (eq (second fe) :refused)
+                                           (list nil (list (first fe) (third fe)))
+                                           (let* ((uncov (and (eq (second fe) :uncovered) (third fe)))
+                                                  (e (if uncov (cons (first fe) (cdddr fe)) fe))
+                                                  (r (with-effort (*auto-pair-budget*)
+                                                       (auto-pair-check isa host e :slots slots :files files
+                                                                        :extra-readers extra-readers :fpr-compat fpr-compat
+                                                                        :addr-slots addr-slots))))
+                                             (destructuring-bind (name kept why unsampled)
+                                                 (if (eq r :past-budget)
+                                                     (list (first e) nil (list (format nil "past the effort budget of ~D check steps" *auto-pair-budget*)) nil)
+                                                     r)
+                                               (let ((why (if uncov (append why (list uncov)) why)))
+                                                 (cons (and kept (list (cons name kept)))
+                                                       (append (and why (list (list name (refusal-reason why kept #'auto-pair-trivial-p))))
+                                                               (and kept unsampled (list (list name "warning: proved, 0 samples applied"))))))))))))))
       (flet ((at (e) (position (first e) todo)))
-        (values (sort plans #'< :key #'at)
-                (sort refused #'< :key #'at)))))
+        (values (sort (loop for c in combined append (car c)) #'< :key #'at)
+                (sort (loop for c in combined append (cdr c)) #'< :key #'at)))))
 
   (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds (guest-seeds isa)) (strategy :cover)
                                             (limit *auto-pair-limit*) (cache-file nil cache-file-p)

@@ -1708,6 +1708,7 @@
                    (worker-map (lambda (x)
                                  (destructuring-bind (done pos . insn) x
                                    (pair-search-check done total)
+                                   (or (and post-fn (let ((k (plans-kept (insn-name insn)))) (and k (cons pos k)))) ; another run's, since
                                    (let* ((own (or fresh budget))
                                           (memos (if own (make-hash-table :test 'equal) memos))
                                           (narrow-memos (if own (make-hash-table :test 'equal) narrow-memos))
@@ -1774,7 +1775,7 @@
                                                         (why (list (insn-name insn) :refused
                                                                    (format nil "past the effort budget of ~D search steps" budget)))
                                                         (t (list (insn-name insn))))))
-                                       (cons pos (if post-fn (funcall post-fn insn entry) entry))))))
+                                       (cons pos (if post-fn (funcall post-fn insn entry) entry)))))))
                                (loop for p in ordered for done from 0 collect (cons done p))
                                :what (format nil "the ~(~A~) plan search" (core::isa-key isa))
                                :name (lambda (x) (insn-name (cddr x)))

@@ -501,7 +501,7 @@
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover
     #:guest-proof-guard-implied-p #:same-plans-p #:search-cache-text #:search-cache-plans
-    #:keyed-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
+    #:keyed-plans #:plans-kept #:keep-plans #:*keyed-plans-kept* #:*keyed-plans-searched* #:insn-form-tag #:insn-in-part-p #:insn-part-names
     #:asm-operand-names #:resolve-field-alias #:parse-split-register-form
     #:resolve-split-register #:walk-with-field-aliases #:guest-combined-assumptions
     #:expr-undefined-p #:expr-never-equal-p #:rf-targets-alias-p #:tested-insn-fields

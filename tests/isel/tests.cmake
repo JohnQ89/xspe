@@ -1408,7 +1408,8 @@ add_test(NAME isel_spucache
 add_test(NAME isel_keyplans
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_keyplans.rsp
         "-DHEAD=${XSPE_CORE};${XSPE_X86};${XSPE_ISEL_CORE};${XSPE_ISEL_X86}" -DGUEST=${CMAKE_CURRENT_LIST_DIR}/keyguest.lisp
-        -DMAIN=${CMAKE_CURRENT_LIST_DIR}/keyplans.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/keyplans
+        -DMAIN=${CMAKE_CURRENT_LIST_DIR}/keyplans.lisp -DSTOP=${CMAKE_CURRENT_LIST_DIR}/keystop.lisp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/keyplans
         -P ${CMAKE_CURRENT_LIST_DIR}/keyplans.cmake)
 # the MCA price of a plan holding a subplan many times (x86.lisp, X86-PLAN-COST): the tree's, had walking the
 # shared subplans once (an SPU single's FPSCR flags: 63 nodes, 2466 as a tree)

@@ -416,26 +416,42 @@
          #+ctil (%worker-run-errors ,was)
          ,r)))
 
+  (defvar *plan-files* nil "while KEYED-PLANS searches: ((name . file) ...), each name's file of the search cache")
+
+  (defun plans-kept (name &optional (file (cdr (assoc name *plan-files*))))
+    "NAME's (plans . refusals) that its FILE of the search cache holds, or nil"
+    (with-run-errors (let ((s (and file (%cache-read file)))) (and s (search-cache-plans s)))))
+
+  (defun keep-plans (name entry &optional (file (cdr (assoc name *plan-files*))))
+    "ENTRY, NAME's (plans . refusals), kept in its FILE of the search cache when it has one: refused when the
+     printed form does not read back the same. A search calls it as it finds each name's, so that one that is
+     stopped has kept what it found, and another that runs at the same time finds it. In its worker an error
+     here ends the run (WITH-RUN-ERRORS): as the item's it would be a refusal, kept in place of the plans"
+    (when file
+      (with-run-errors
+        (let ((text (search-cache-text entry)))
+          (unless (same-plans-p (search-cache-plans text) entry)
+            (error "the plans of ~S do not read back as they print: the search cache cannot keep them" name))
+          (%cache-write file text))))
+    entry)
+
   (defun keyed-plans (names file-of search)
     "(plans . refusals) of NAMES, their entries (name ...) in NAMES's order: a name's from its file of the
      build's search cache (FILE-OF a name, nil when the build keeps none) when it is there, the others' from
-     SEARCH (of the names not kept -> (plans . refusals)), then kept in their files; refused when the
-     printed form does not read back the same"
+     SEARCH (of the names not kept -> (plans . refusals)), then kept in their files (those that SEARCH has not
+     kept itself: KEEP-PLANS)"
     (let* ((files (mapcar file-of names))
-           (kept (mapcar (lambda (f) (let ((s (and f (%cache-read f)))) (and s (search-cache-plans s)))) files))
+           (kept (mapcar #'plans-kept names files))
            (todo (loop for n in names for k in kept unless k collect n))
-           (new (if todo (funcall search todo) (cons nil nil)))
+           (new (if todo
+                    (let ((*plan-files* (loop for n in names for f in files when f collect (cons n f))))
+                      (funcall search todo))
+                    (cons nil nil)))
            (each (loop for n in names for f in files for k in kept
                        collect (or k
                                    (let* ((mine (lambda (e) (eq (first e) n)))
                                           (r (cons (remove-if-not mine (car new)) (remove-if-not mine (cdr new)))))
-                                     (when f
-                                       (let ((text (search-cache-text r)))
-                                         (unless (same-plans-p (search-cache-plans text) r)
-                                           (error "the plans of ~S do not read back as they print: the search ~
-                                                   cache cannot keep them" n))
-                                         (%cache-write f text)))
-                                     r)))))
+                                     (if (and f (%cache-read f)) r (keep-plans n r f)))))))
       (incf *keyed-plans-kept* (- (length names) (length todo)))
       (setq *keyed-plans-searched* (append (reverse todo) *keyed-plans-searched*))
       (cons (loop for r in each append (car r)) (loop for r in each append (cdr r))))))
