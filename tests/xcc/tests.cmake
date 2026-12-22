@@ -113,9 +113,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             add_executable(xcc_${name}_cc ${cc_t}/driver.c ${cc_srcs})
             target_compile_options(xcc_${name}_cc PRIVATE -w)
             target_link_libraries(xcc_${name}_cc PRIVATE m Threads::Threads)
+            # FreeBSD's C library answers some cases another way than glibc and ours: these programs, built with
+            # it, have a golden of their own there, with every line. The differences are the library's to
+            # choose (errno after a strtol that converts nothing, qsort's order of equal keys, the first digit
+            # of %a, the payload of nan(chars), strerror's texts and numbers) but for one of scanf's: its
+            # golden holds FreeBSD's bug, so that a fixed FreeBSD shows as a failure. C11 7.21.6.2p9 makes an
+            # input item the longest matching sequence; its vfscanf.c cuts a number at 512 characters
+            # (BUF 513), so check 7's field of 606 is read as two.
+            set(cc_golden ${XSPE_GOLDEN_DIR}/xcc_${name}.out)
+            if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" AND "${name}" MATCHES "^(libc|printf|strtod|scanf|unistd)$")
+                set(cc_golden ${XSPE_GOLDEN_DIR}/xcc_${name}.freebsd.out)
+            endif()
             add_test(NAME xcc_${name}_cc
                 COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:xcc_${name}_cc>
-                    -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_${name}.out -P ${cc_t}/native.cmake)
+                    -DEXPECTED=${cc_golden} -P ${cc_t}/native.cmake)
             set_tests_properties(xcc_${name}_cc PROPERTIES LABELS golden)
         endif()
         # in a build of the C bitcode's own machine (XSPE_MACHINE=cbc), a third way: the files with

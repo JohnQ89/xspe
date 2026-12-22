@@ -73,7 +73,8 @@ run(int k)
 		break;
 	case 7:
 		/* fields longer than any buffer: a double of 606 characters (1, 600 zeros, e-600) and an integer of
-		 * 600 digits (598 zeros, 42); each is read whole, never cut */
+		 * 600 digits (598 zeros, 42); each is read whole, never cut (C11 7.21.6.2p9). FreeBSD's vfscanf.c
+		 * cuts a number at 512 characters (BUF 513): golden/xcc_scanf.freebsd.out holds that bug */
 		{
 			static char text[1300];
 
