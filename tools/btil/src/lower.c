@@ -11229,6 +11229,7 @@ static void emit_engine(FILE *out, const char *engine, L *syms, L *cnames, spec 
 	int i, k, file;
 	const char *path, *base;
 	unsigned char *bytes, d[32];
+	char c_hex[65];
 	size_t nb;
 	ctil_sha256 sh;
 	for (i = 0; engine[i] && i < 63; i++) {
@@ -11288,13 +11289,28 @@ static void emit_engine(FILE *out, const char *engine, L *syms, L *cnames, spec 
 	}
 	fprintf(out, "};\n\n");
 	/* the loops' tables, with a calibration that prices an effort step (plan_keep_prices); none, no field */
-	if (loop_prices_n) {
+	if (loop_prices_n)
 		fprintf(out, "static const struct ctil_loop_prices ctil_engine_loops[] = {\n%s};\n\n", loop_prices_c.p);
-		fprintf(out, "const struct ctil_engine ctil_engine_%s = {\"%s\", \"%s\", \"%s\", %d, ctil_engine_entries, "
-			     "ctil_engine_loops, %d};\n", low, up, base ? base + 1 : path, hex, n, loop_prices_n);
-	} else
-		fprintf(out, "const struct ctil_engine ctil_engine_%s = {\"%s\", \"%s\", \"%s\", %d, ctil_engine_entries};\n",
-			low, up, base ? base + 1 : path, hex, n);
+	/* the digest of all the C before the line that holds it (%ENGINE-DIGEST), read back from OUT, a temporary file
+	 * (lower_program), where the prefix is still one character (PFX) */
+	{
+		unsigned char buf[4096];
+		long at = fflush(out) == 0 ? ftell(out) : -1;
+		size_t got, sum = 0;
+		ctil_sha_init(&sh);
+		if (at > 0 && fseek(out, 0, SEEK_SET) == 0)
+			for (; (got = fread(buf, 1, sizeof buf, out)) > 0; sum += got)
+				ctil_sha_add(&sh, buf, got);
+		if (at <= 0 || sum != (size_t)at || fseek(out, at, SEEK_SET) != 0)
+			ctil_error(ABSENT, "engine %s: its C cannot be read back for its digest (%zu bytes of %ld)", up, sum, at);
+		ctil_sha_end(&sh, d);
+		ctil_sha_hex(d, c_hex);
+	}
+	fprintf(out, "const struct ctil_engine ctil_engine_%s = {\"%s\", \"%s\", \"%s\", \"%s\", CTIL_ENGINE_BUILD, %d, "
+		     "ctil_engine_entries", low, up, base ? base + 1 : path, hex, c_hex, n);
+	if (loop_prices_n)
+		fprintf(out, ", ctil_engine_loops, %d", loop_prices_n);
+	fprintf(out, "};\n");
 }
 
 /* ---- Solver-driven hot-section (.stext) & cold-helper placement (core:hot-section-placement) ---- */

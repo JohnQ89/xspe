@@ -12,7 +12,9 @@
  *   (%input-digest NAME)   -> the digest as 64 hex digits (an error when ctil cannot read its own
  *                            binary: /proc/self/exe, else the path it was started by)
  *   (%cache-read PATH)     -> the whole file PATH as a string, NIL when there is none; not an input
- *                            (NIL under ctil --cache-verify, which runs the search again)
+ *                            (NIL under ctil --cache-verify, which runs the search again; with a second
+ *                            argument that is not NIL the file all the same, for a caller that checks it)
+ *   (%cache-verify-p)      -> T under ctil --cache-verify
  *   (%cache-write PATH STR) -> STR written to PATH through a temporary file renamed over it, so that a
  *                            reader sees the whole file or none; T (nothing written under --cache-verify)
  *   (%form-tag TAG OWNED...) -> T: the top-level form that LOAD evaluates now is TAG's (a string: core's
@@ -830,7 +832,7 @@ DEF(p_cache_read)
 	const char *path = string_arg(A0, &plen, form);
 	unsigned char *p = NULL;
 	L r;
-	if (ctil_cache_verify)
+	if (ctil_cache_verify && (!CONSP(CDR(args)) || A1 == NIL))
 		return NIL; /* the search runs again, and its result is held to the kept run's */
 	if (!worker_replay_cache_read(&p, &n)) {
 		p = ctil_read_whole(path, &n);
@@ -842,6 +844,12 @@ DEF(p_cache_read)
 	r = mk_str((const char *)p, n);
 	free(p);
 	return r;
+}
+
+DEF(p_cache_verify_p)
+{
+	(void)args, (void)form;
+	return BOOL(ctil_cache_verify);
 }
 
 DEF(p_cache_write)
@@ -885,7 +893,8 @@ DEF(p_cache_write)
 void digest_init(void)
 {
 	defprim("%INPUT-DIGEST", p_input_digest, 1, 1);
-	defprim("%CACHE-READ", p_cache_read, 1, 1);
+	defprim("%CACHE-READ", p_cache_read, 1, 2);
+	defprim("%CACHE-VERIFY-P", p_cache_verify_p, 0, 0);
 	defprim("%CACHE-WRITE", p_cache_write, 2, 2);
 	defprim("%FORM-TAG", p_form_tag, 1, -1);
 	defprim("%FORM-DIGEST", p_form_digest, 2, 2);

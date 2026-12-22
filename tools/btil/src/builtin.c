@@ -3959,6 +3959,14 @@ DEF(p_loop_prices)
 	}
 }
 
+/* (%say TEXT) -> T, and TEXT on stderr as "ctil: TEXT": what a run did, with no file and line as WARN's (a kept run
+ * whose output names a tree serves that tree alone, runcache.c) */
+DEF(p_say)
+{
+	fprintf(stderr, "ctil: %s\n", str_arg(A0, form));
+	return T;
+}
+
 /* (%plan-debug [TEXT]) -> T under ctil --plan-debug, and TEXT on stderr as "ctil: TEXT": a plan the Lisp makes says
  * there what it picked and why (the C's plans say it as lower.c's --plan-debug does) */
 DEF(p_plan_debug)
@@ -4350,6 +4358,7 @@ void builtins_init(void)
 	defprim("FORMAT", p_format, 2, -1);
 	defprim("ERROR", p_error, 1, -1);
 	defprim("WARN", p_warn, 1, -1);
+	defprim("%SAY", p_say, 1, 1);
 	defprim("%KIND", p_type_of_kind, 1, 1);
 	defprim("%SETTING", p_setting, 1, 1);
 	defprim("%GPU-SLOTS", p_gpu_slots, 0, 0);

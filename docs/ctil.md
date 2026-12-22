@@ -226,10 +226,13 @@ besides: a setting (`--set`), a file that it opens, loads or probes.
   is not kept, and says nothing more than its error.
 * A run that names a folder of its files in what it gives (a warning's
   `path:line`) is kept for the runs started with the same paths alone:
-  another tree runs its own and is kept beside it.
+  another tree runs its own and is kept beside it. `(%say text)` writes
+  `ctil: text` on stderr, with no path.
 * `--cache-verify` runs a kept run again: a run whose key has a kept run that
   reads the same now evaluates all the same, takes no plan search from its
-  cache (`%cache-read` gives NIL, `%cache-write` writes nothing), and holds
+  cache (`%cache-read` gives NIL, `%cache-write` writes nothing; the kept
+  answers of the prover's solver are read, and each is solved again and
+  compared), and holds
   what it gives to the kept result: the emitted file and stdout byte for
   byte (stderr is not held, as between two kept runs), and what it read
   besides line for line. Either one that differs stops ctil (exit 1) with
@@ -352,6 +355,12 @@ typed arrays, whose capacities the engine's file gives.
   that names the value and the type. A trap of the lowered code (an index
   out of its array, an integer that does not fit) is an error of the call
   that ran it: the engine's state is then of no use until it starts again.
+* `(%engine-digest 'entry n)` is the SHA-256 of the numbers the entry gives
+  for 0 to N - 1, of the engine's C and of what compiled it
+  (`CTIL_ENGINE_BUILD`, `tools/ctil/CMakeLists.txt`): a name for what the
+  engine answers from those numbers alone, which the ctil of a later commit
+  gives too while the engine's C is the same. NIL when the entry runs as
+  Lisp, and in a ctil made by xcc, whose build says no flags.
 * `(%natives nil)` turns the engines off with the other natives: the Lisp
   runs, on the Lisp's own copy of the engine's globals. `isel_egnative` runs
   the same random e-graphs both ways and compares every answer, as

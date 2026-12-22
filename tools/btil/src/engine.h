@@ -41,10 +41,18 @@ struct ctil_loop_prices {
 	uint8_t needs_int64;               /* 1 when the loop's kernel requires shaderInt64 */
 };
 
+/* the compiler, its version, flags and runtime headers that make an engine's C into code, in hex
+ * (tools/ctil/CMakeLists.txt); empty where the build does not say: %ENGINE-DIGEST then names nothing */
+#ifndef CTIL_ENGINE_BUILD
+#define CTIL_ENGINE_BUILD ""
+#endif
+
 struct ctil_engine {
 	const char *name;   /* as (%engine 'name) names it, in upper case */
 	const char *file;   /* the file of its entries, without its directory */
 	const char *sha256; /* that file's bytes, in hex */
+	const char *c_sha256; /* the C lowered from it (up to this table), in hex */
+	const char *build;    /* CTIL_ENGINE_BUILD: what compiled that C */
 	int n;
 	const struct ctil_engine_entry *entries;
 	const struct ctil_loop_prices *loops; /* lowered with a calibration (--gpu-cal): its loops' tables, else none */

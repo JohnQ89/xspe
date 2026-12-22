@@ -9,6 +9,12 @@
  *                    which is said on stderr: its entries then run as the Lisp they are. Either way the
  *                    file is the engine's, for ctil --emit --engine NAME (lower.c).
  *
+ *   (%engine-digest 'entry n)  SHA-256, in hex, of the numbers ENTRY gives for 0 to N - 1 (an entry of one
+ *                    unsigned argument, run as C), of the C its engine was lowered to and of what compiled that C:
+ *                    the name of an answer of the engine's that depends on those numbers alone, for a cache that
+ *                    outlives this ctil. NIL when the entry runs as Lisp (no engine, another file, %NATIVES off)
+ *                    or the build did not say what compiled it (CTIL_ENGINE_BUILD).
+ *
  * An entry's C runs through builtin.c's natives (%NATIVES turns them all off, as tests do to compare), for the
  * definition it was made from: a later definition of the name runs as written. Each argument must be an
  * integer of the entry's declared type, else the call is an error that names the value and the type.
@@ -22,6 +28,7 @@
 
 #define DEF(name) static L name(L args, L form)
 #define A0 car(args)
+#define A1 car(cdr(args))
 
 /* an entry run as C: its Lisp definition (kept, so that its handle names no other function) -> the entry */
 #define ENGINE_SLOTS 1024
@@ -206,4 +213,48 @@ DEF(p_engine)
 	return T;
 }
 
-void engine_init(void) { defprim("%ENGINE", p_engine, 1, 1); }
+DEF(p_engine_digest)
+{
+	const struct ctil_engine *en;
+	const struct ctil_engine_entry *e;
+	ctil_sha256 sh;
+	unsigned char d[32], w[8];
+	char hex[65];
+	uint64_t i, n, x;
+	L saved;
+	int k;
+	if (!SYMBOLP(A0) || !(SYM_FLAGS(A0) & SF_FBOUND) || !INTP(A1) || iv_negp(int_iv(A1)) ||
+	    !iv_fits_u64(int_iv(A1)))
+		ctil_error(form, "%%ENGINE-DIGEST: %s and %s are not an entry's name and a count", print_to_string(A0, 1),
+			   print_to_string(A1, 1));
+	if (!btil_natives_on || !engine_native(SYM_FN(A0)))
+		return NIL;
+	en = slots[found].engine, e = slots[found].entry;
+	n = iv_lo(int_iv(A1));
+	if (e->nargs != 1 || e->args[0] < 0 || (e->args[0] < 64 && n >> e->args[0]))
+		ctil_error(form, "%%ENGINE-DIGEST: %s does not take the numbers 0 to %llu - 1", e->name, (unsigned long long)n);
+	if (!en->build[0] || !en->c_sha256[0])
+		return NIL;
+	ctil_sha_init(&sh);
+	ctil_sha_add(&sh, en->name, strlen(en->name) + 1);
+	ctil_sha_add(&sh, en->c_sha256, strlen(en->c_sha256) + 1);
+	ctil_sha_add(&sh, en->build, strlen(en->build) + 1);
+	ctil_sha_add(&sh, e->name, strlen(e->name) + 1);
+	saved = call_form, call_form = form;
+	for (i = 0; i < n; i++) {
+		x = e->call(&i);
+		for (k = 0; k < 8; k++)
+			w[k] = (unsigned char)(x >> (8 * k));
+		ctil_sha_add(&sh, w, sizeof w);
+	}
+	call_form = saved;
+	ctil_sha_end(&sh, d);
+	ctil_sha_hex(d, hex);
+	return mk_str(hex, 64);
+}
+
+void engine_init(void)
+{
+	defprim("%ENGINE", p_engine, 1, 1);
+	defprim("%ENGINE-DIGEST", p_engine_digest, 2, 2);
+}
