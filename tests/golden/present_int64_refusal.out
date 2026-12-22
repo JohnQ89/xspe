@@ -1,0 +1,8 @@
+shaderInt64 1, a module without 64-bit integers, 9 words: 9
+shaderInt64 1, a module with 64-bit integers, 9 words: 9
+shaderInt64 0, a module without 64-bit integers, 9 words: 9
+present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it would draw is skipped, and counted in the status line
+shaderInt64 0, a module with 64-bit integers, 9 words: 0
+again: 0, one that did not compile: 0, refused 2
+one key for both devices: no
+[exit 0]

@@ -144,6 +144,7 @@
     (setq h (progs-disk-mix64 h (present-nan-preserve)))
     (setq h (progs-disk-mix64 h lr))
     (setq h (progs-disk-mix64 h allow-fpow))
+    (setq h (progs-disk-mix64 h (host-vkp-shader-int64)))
     (setq h (progs-disk-mix64 h (logior (the u64 sb-set) (ash (the u64 sb-base) 8)
                                         (ash (the u64 sb-readonly) 16)
                                         (ash (the u64 img-set) 24) (ash (the u64 img-base) 32))))
@@ -201,6 +202,21 @@
           (when (> nw 0) (setq isel:*gs-words-n* nw))
           nw))))
 
+(declaim (type u32 *vkgfx-int64-refused*))
+(defparameter *vkgfx-int64-refused* 0 "the modules this device could not take, for their 64-bit integers")
+
+(defun present-vkgfx-takes (n)
+  "N, the words of the SPIR-V module just compiled, or 0, which is a refusal, where it has 64-bit integers and the
+   device has no shaderInt64: counted, and said the first time. What would draw with it is skipped"
+  (declare (type u32 n))
+  (when (or (= n 0) (= isel:*gs-int64* 0) (= (host-vkp-shader-int64) 1))
+    (return-from present-vkgfx-takes n))
+  (when (= *vkgfx-int64-refused* 0)
+    (host-write-string "present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it")
+    (host-write-string " would draw is skipped, and counted in the status line") (host-newline))
+  (setq *vkgfx-int64-refused* (+ *vkgfx-int64-refused* 1))
+  0)
+
 (defmacro present-vkgfx-module
     ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set 0) (img-base 20)
                            (lds-dwords 0) (local-x 0) (local-y 0) (local-z 0)
@@ -232,9 +248,10 @@
                (declare (type u32 ,ok))
                (when (= ,ok 1)
                  ,copy-iface
-                 (setq ,n (isel:grvspv-compile-iface ,stv :sb-set ,sbs :sb-base ,sbb :sb-readonly ,sbr
-                                                     :img-set ,ims :img-base ,imb :lds-dwords ,lds
-                                                     :local-x ,lx :local-y ,ly :local-z ,lz))))
+                 (setq ,n (present-vkgfx-takes
+                           (isel:grvspv-compile-iface ,stv :sb-set ,sbs :sb-base ,sbb :sb-readonly ,sbr
+                                                      :img-set ,ims :img-base ,imb :lds-dwords ,lds
+                                                      :local-x ,lx :local-y ,ly :local-z ,lz)))))
              (when (= ,n 0)
                (let ((,fc ,failed-code))
                  (declare (type u32 ,fc))
@@ -498,8 +515,9 @@
              (let ((,ok ,translate))
                (declare (type u32 ,ok))
                (when (= ,ok 1)
-                 (setq ,n (isel:grvspv-compile-iface ,sc :sb-set ,sbs :sb-base ,sbb :sb-readonly ,sbr
-                                                     :nan-preserve (present-nan-preserve))))))
+                 (setq ,n (present-vkgfx-takes
+                           (isel:grvspv-compile-iface ,sc :sb-set ,sbs :sb-base ,sbb :sb-readonly ,sbr
+                                                      :nan-preserve (present-nan-preserve)))))))
            (let ((,h (if (= ,n 0) 0 (present-vk-module (pr-device ,pv) isel:*gs-words* ,n))))
              (declare (type u64 ,h))
              (if (= ,h 0)
@@ -1045,7 +1063,8 @@
   (declare (type vkgfx ctx) (type present p) (type stage-cache sc)
            (type u1 frag-p allow-fpow) (type u64 hash state-key guest-hash guest-bytes) (type u32 aux))
   (let* ((st (if (= frag-p 1) (gfx-code shade-stage fragment) (gfx-code shade-stage vertex)))
-         (nw (isel:grvspv-compile-iface st :nan-preserve (present-nan-preserve) :allow-fpow allow-fpow))
+         (nw (present-vkgfx-takes
+               (isel:grvspv-compile-iface st :nan-preserve (present-nan-preserve) :allow-fpow allow-fpow)))
          (handle (present-vk-module (pr-device p) isel:*gs-words* nw)))
     (declare (type u32 st nw) (type u64 handle))
     (when (= handle 0)
