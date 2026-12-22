@@ -88,5 +88,55 @@ ok   not formatted
 ok mcserv open on port 2: -11
 fileio: mc1:/x: no memory card in slot 2 (--cards puts one in each): -6 (ENXIO) (said once)
 ok FILEIO's open of mc1:/x: ENXIO
+ok FILEIO 2800: init sets reply buffer
+ok FILEIO 2800: init answers 2800
+ok FILEIO 2800: mkdir mc0:/F22
+ok   answers 1 at once
+ok   reply header: sema and fn
+ok   SIF #x80000011 pushed
+ok FILEIO 2800: open create mc0:/F22/hi.bin
+ok FILEIO 2800: write 8 bytes
+ok FILEIO 2800: close written file
+ok FILEIO 2800: open read mc0:/F22/hi.bin
+ok FILEIO 2800: lseek to 3
+ok FILEIO 2800: read 5 remaining bytes
+ok   DEFG
+ok   H
+ok FILEIO 2800: lseek -2 from end
+ok FILEIO 2800: read last 2 bytes
+ok   GH
+ok FILEIO 2800: close read file
+ok FILEIO 2800: read after close: EBADF
+ok FILEIO 2800: getstat mc0:/F22/hi.bin
+ok   reply+20 carries EE stat ptr
+ok   reply+24 mode: rwx and a file (#x17)
+ok   reply+32 size: 8
+ok   reply+60 hisize: 0
+ok   EE stat buffer untouched
+ok FILEIO 2800: getstat missing: ENOENT
+ok FILEIO 2800: dopen mc0:/F22
+ok FILEIO 2800: dread entry 1 (.)
+ok   . mode (#x27) and name
+ok FILEIO 2800: dread entry 2 (..)
+ok   .. name
+ok FILEIO 2800: dread entry 3 (hi.bin)
+ok   hi.bin mode (#x17) and size 8
+ok   hi.bin name
+ok FILEIO 2800: dread end: 0
+ok FILEIO 2800: dclose
+ok FILEIO 2800: dclose again: EBADF
+ok FILEIO 2800: dread closed: EBADF
+ok FILEIO 2800: rmdir non-empty: EEXIST
+ok FILEIO 2800: remove mc0:/F22/hi.bin
+ok FILEIO 2800: remove again: ENOENT
+ok FILEIO 2800: rmdir mc0:/F22, empty
+ok FILEIO 2800: getstat removed dir: ENOENT
+ok FILEIO 2800: mc1: open: ENXIO
+ok FILEIO 2800: mc1: mkdir: ENXIO
+ok FILEIO 2800: mc1: remove: ENXIO
+ok FILEIO 2800: mc1: rmdir: ENXIO
+ok FILEIO 2800: mc1: dopen: ENXIO
+ok FILEIO 2800: mc1: getstat: ENXIO
+ok FILEIO 2800: every command pushed SIF #x80000011
 ok an unformatted card: not formatted
 ok   through FILEIO: EFORMAT

@@ -562,18 +562,36 @@
    three words with the command's number, its result and three more, goes to the buffer the initialisation gave,
    then a SIF command #x80000011 (a header alone) tells the EE's library, which signals the semaphore. 0
    open(flags, ., name), 1 close(fd), 2 read(fd, ee buffer, size), 3 write, 4 lseek(fd, offset, whence), 12
-   getstat(stat, name): its answer carries the stat buffer's address and the stat, which the EE's library
-   copies there. Another command answers -1, said once and counted as a call without HLE -> 1 (answered)"
+   getstat(stat, name): its answer carries the stat buffer's address and the stat, which the EE's library copies
+   there; and for a memory card's paths (mc0:, mc1:: mcfs.lisp) 6 remove(name), 7 mkdir(name), 8 rmdir(name), 9
+   dopen(name), 10 dclose(fd), 11 dread(fd, ee io_dirent). Another command answers -1, said once and counted as a
+   call without HLE -> 1 (answered)"
   (declare (type (unsigned-byte 32) fn args ret ret-size))
   (let* ((reply *fio-reply*)
          (result
            (case fn
-             (0 (fio-open (+ args 20)))
-             (1 (let ((fd (logand (a32 3) 31))) (setf (aref *fd-used* fd) 0) 0))
+             (0 (if (< (fio-mc-slot (+ args 20)) 2)
+                    (fio-mc-open (a32 3) (+ args 20) 0)
+                    (fio-open (+ args 20))))
+             (1 (let ((fd (logand (a32 3) 31)))
+                  (if (>= (aref *fd-used* fd) 4)
+                      (fio-mc-close fd)
+                      (progn (setf (aref *fd-used* fd) 0) 0))))
              (2 (fio-read (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
              (3 (fio-write (logand (a32 3) 31) (ee-addr (a32 4)) (a32 5)))
              (4 (fio-seek (logand (a32 3) 31) (sext 32 (a32 4)) (a32 5)))
-             (12 (fio-getstat (if (= reply 0) 0 (+ reply 24)) 40 (+ args 16)))
+             ((6 7 8) (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-path (+ args 12) (- fn 6)) 0))
+             (9 (if (< (fio-mc-slot (+ args 12)) 2) (fio-mc-open 0 (+ args 12) 1) -2))
+             (10 (let ((fd (logand (a32 3) 31)))
+                   (if (= (aref *fd-used* fd) 5) (fio-mc-close fd) -9)))
+             (11 (fio-mc-dread (logand (a32 3) 31) (ee-addr (a32 4))))
+             (12 (let ((slot (fio-mc-slot (+ args 16))))
+                   (declare (type (unsigned-byte 32) slot))
+                   (if (< slot 2)
+                       (if (fio-mc-card slot (+ args 16))
+                           (mcfs-ioerr (mcfs-getstat slot (+ args 20) (if (= reply 0) 0 (+ reply 24))))
+                           -6)
+                       (fio-getstat (if (= reply 0) 0 (+ reply 24)) 40 (+ args 16)))))
              (t (setq *iop-unknown* (+ *iop-unknown* 1))
                 (unless (logbitp (logand fn 31) *fio-said*)
                   (setq *fio-said* (logior *fio-said* (ash 1 (logand fn 31))))

@@ -611,11 +611,11 @@
   nil)
 
 (defun mcfs-getstat (slot name st)
-  "the stat of the path at guest NAME to guest ST -> 0, -2 or -4"
+  "the stat of the path at guest NAME to guest ST (0: nowhere) -> 0, -2 or -4"
   (declare (type (unsigned-byte 32) slot name st))
   (unless (mcfs-formatted-p slot) (return-from mcfs-getstat -2))
   (if (= (mcfs-find slot name) 0)
-      (progn (mcfs-stat slot (mcfs-entry slot *mcf-cl* *mcf-idx*) st) 0)
+      (progn (unless (= st 0) (mcfs-stat slot (mcfs-entry slot *mcf-cl* *mcf-idx*) st)) 0)
       -4))
 
 (defun mcfs-free-clusters (slot)

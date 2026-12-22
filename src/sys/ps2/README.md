@@ -113,7 +113,7 @@ LOADFILE's versions become those their modules carry in the image
 
 | Server | What |
 |---|---|
-| `#x80000001` FILEIO | its init answers the module's version (`1000....`, which the EE's library compares with its own); open/close/read/lseek/getstat of `cdrom0:` files in the version's protocol, and in the old one the memory cards' `mc0:` and `mc1:` paths (`mcfs.lisp`: open/close/read/write/lseek/getstat, remove, mkdir, rmdir, dopen/dclose/dread; with no card, -6 ENXIO, said once): before 2200 the old one (Play!'s FileIoHandler1000, 2100's open), from 2200 the newer one, each answer written to the buffer the init gave and told with a SIF command `#x80000011` (FileIoHandler2200; its other commands answer -1, said once) |
+| `#x80000001` FILEIO | its init answers the module's version (`1000....`, which the EE's library compares with its own); open/close/read/lseek/getstat of `cdrom0:` files and the memory cards' `mc0:` and `mc1:` paths (`mcfs.lisp`: open/close/read/write/lseek/getstat, remove, mkdir, rmdir, dopen/dclose/dread; with no card, -6 ENXIO, said once) in both protocols: before 2200 the old one (Play!'s FileIoHandler1000, 2100's open), from 2200 the newer one, each answer written to the buffer the init gave and told with a SIF command `#x80000011` (FileIoHandler2200; its other commands answer -1, said once) |
 | `#x80000003` | the IOP heap: alloc, free, AllocSysMemory (function 4, the size first) and the three sizes, on sysmem's blocks |
 | `#x80000006` LOADFILE | modules "load" (logged; their servers are HLE or answer 0); its init answers the version: the reset image's, before a reset `2710` |
 | `#x80000592`-`#x8000059C` CDVDFSV | init, disk type (CD or DVD from the image), status, reads to EE memory, SearchFile, disk ready |
@@ -142,7 +142,7 @@ the picture is uploaded), bilinear filtering and mipmaps, the EE's read of
 the IPU's output FIFO (10007000h) and the time the IPU's commands take, the
 SPU2's effects (reverb) and its capture areas (its voices
 and dry mix are there, `spu2io.lisp`), the CDVD's
-timing, the memory cards' paths through FILEIO from 2200, event flags, VU pipelines,
+timing, event flags, VU pipelines,
 the VIF's stalls other than the interrupt bit's (STOP, ForceBreak, errors), DMAC stall control and MFIFO, bus timing, the IOP in LLE,
 USB devices (the host controller is there with nothing on its ports,
 `usb.lisp`).

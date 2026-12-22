@@ -45,8 +45,8 @@ ok 2800: getstat's answer: 0, the stat buffer, mode, attribute, size, then zeros
 ok 2800: the stat buffer itself untouched (the EE's library copies the answer)
 ok 2800: getstat of a missing file
 ok 2800: close's answer
-fileio: command 9 has no HLE: it answers -1
-ok 2800: dopen has no HLE: -1, counted
+fileio: command 13 has no HLE: it answers -1
+ok 2800: chstat has no HLE: -1, counted
 ok 2800: said once, counted again
 ok 2800: every command told the EE
 ok before a reset, LOADFILE answers the console's own

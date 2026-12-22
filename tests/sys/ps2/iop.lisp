@@ -184,10 +184,10 @@
     (cmd 1 11 fd)
     (check "2800: close's answer" (reply 8) (list 11 1 #x33000 4 0 0 0 0))
     (let ((unknown *iop-unknown*))
-      (cmd 9 12 "cdrom0:\\DATA")
-      (check "2800: dopen has no HLE: -1, counted" (list (nth 4 (reply 5)) (- *iop-unknown* unknown))
+      (cmd 13 12 "cdrom0:\\DATA")
+      (check "2800: chstat has no HLE: -1, counted" (list (nth 4 (reply 5)) (- *iop-unknown* unknown))
              (list (wrap 32 -1) 1))
-      (cmd 9 12 "cdrom0:\\DATA")
+      (cmd 13 12 "cdrom0:\\DATA")
       (check "2800: said once, counted again" (- *iop-unknown* unknown) 2))
     (check "2800: every command told the EE" (- *sifq-tail* tail) 9)))
 
