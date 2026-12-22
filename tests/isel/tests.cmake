@@ -1070,7 +1070,7 @@ xspe_eval_test(isel_usse ${XSPE_CORE} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_ISEL
     ${CMAKE_CURRENT_LIST_DIR}/usse.lisp)
 # GCN's ALU opcodes (the PS4's shaders) as core:grv nodes and in the scalar walk (src/isel/amdgrv.lisp, guest-gcn.lisp):
 # each plan proved as it is made, then folded on the rows that hold the bodies (tests/isa/gcn/vectors.lisp)
-set(gcngrv_lisp ${XSPE_CORE} ${XSPE_GCN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_ISEL_GCNGRV}
+set(gcngrv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${XSPE_GCN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_ISEL_GCNGRV}
     ${PROJECT_SOURCE_DIR}/tests/isa/gcn/vectors.lisp)
 xspe_eval_test(isel_gcngrv ${gcngrv_lisp} ${CMAKE_CURRENT_LIST_DIR}/gcngrv.lisp)
 xspe_lower_test(gcngrv ${gcngrv_lisp} ${CMAKE_CURRENT_LIST_DIR}/gcnlow.lisp)

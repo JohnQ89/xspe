@@ -92,7 +92,9 @@
     (dotimes (i 16)
       (let ((v (if (< i nuser) (pm4-reg lvp (+ user i)) 0)))
         (setf (aref (isel:gw-table w) i) v (aref (isel:gw-sgpr w) i) v)))
-    (isel:gcn-walk-program w address)))
+    (let ((r (isel:gcn-walk-program w address)))
+      (when (and (= r 0) (>= *fmt-verbose* 2)) (isel:amd-say-bad-src (isel:gw-bad-src w) 1))
+      r)))
 
 (defun gpu-module (p w ps-ena extra)
   "compile or look up walked GCN stage W via amdgrv -> core:grv -> present-vkgfx-module"
@@ -108,7 +110,8 @@
        :local-x (if cs (isel::gx-cs-x *xl*) 0) :local-y (if cs (isel::gx-cs-y *xl*) 0) :local-z (if cs (isel::gx-cs-z *xl*) 0)
        :translate (isel:amdgrv-translate *xl* w ps-ena)
        :copy-iface (isel:amdgrv-copy-iface isel:*gs-iface*)
-       :failed-code (isel:gx-failed *xl*)))))
+       :failed-code (isel:gx-failed *xl*)
+       :on-fail (when (>= *fmt-verbose* 2) (isel:amd-say-bad-src (isel:gx-bad-src *xl*) 1))))))
 
 (defun gpu-texture-image (p g u)
   "ensure unit U's detiled image in the shared presenter cache -> slot+1 or 0"

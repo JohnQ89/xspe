@@ -78,8 +78,9 @@
       ;; the walk
       (setf (gw-scc w) (r 13) (aref (gw-sgpr w) 106) (r 14))
       (dotimes (i 2)
-        (setf (aref (gw-sgpr w) (+ 4 i)) (r (+ 9 i)) (aref (gw-sgpr w) (+ 126 i)) (r (+ 11 i))))
-      (gl-mix (gw-salu w op lo (r 3) (r 5) (r 4) (r 6) 4 (r 9) (r 10)))
+        (setf (aref (gw-sgpr w) i) (r (+ 3 i)) (aref (gw-sgpr w) (+ 2 i)) (r (+ 5 i))
+              (aref (gw-sgpr w) (+ 4 i)) (r (+ 9 i)) (aref (gw-sgpr w) (+ 126 i)) (r (+ 11 i))))
+      (gl-mix (gw-salu w op lo 0 2 0 4 (r 9) (r 10)))
       (dotimes (i 2) (gl-mix (aref (gw-sgpr w) (+ 4 i))) (gl-mix (aref (gw-sgpr w) (+ 126 i))))
       (gl-mix (gw-scc w))))
   nil)

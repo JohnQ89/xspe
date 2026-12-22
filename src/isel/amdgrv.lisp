@@ -42,8 +42,9 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(gcn-walk make-gcn-walk gw-n gw-hash gw-failed gw-table gw-tn gw-nbuf gw-buf-addr gw-buf-bytes gw-buf-slot
-            gw-nimg gw-img gw-img-shadow gw-stage gw-why gcn-walk-program gw-buf-wr gw-nsto gw-sto gw-sto-wr gw-sgpr
-            gcn-xl make-gcn-xl gx-failed gx-rect gx-isa gx-stage gw-isa
+            gw-nimg gw-img gw-img-shadow gw-stage gw-why gw-bad-src gcn-walk-program gw-buf-wr gw-nsto gw-sto gw-sto-wr
+            gw-sgpr amd-say-bad-src
+            gcn-xl make-gcn-xl gx-failed gx-bad-src gx-rect gx-isa gx-stage gw-isa
             amdgrv-translate amdgrv-copy-iface amdgrv-lane *amdgrv-iface*
             +amd-gfx7+ +amd-gfx10+ amd-user-sgprs
             +gcn-table-dwords+ +gcn-data-buffers+ +gcn-rect-indices+)))
@@ -58,6 +59,7 @@
   ;; current instruction being translated: opcode index, format, dwords, literal/extension word
   (op 0 :type s32) (fmt 0 :type u8) (lo 0 :type u32) (hi 0 :type u32) (literal 0 :type u32)
   (failed 0 :type u32)                  ; first opcode index that could not be translated + 1, or #x10000 + why
+  (bad-src -1 :type s32)                ; the source operand for which it could not, or -1
   ;; fragment stage's SPI_PS_INPUT_CNTL_0..31 (populated by caller before translating)
   (ps-cntl (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
   ;; rectangle list vertex stage (populated by caller)
@@ -173,6 +175,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *amdgrv-uncovered* nil)
+  (defvar *ag-kinds* nil "AG-KINDS of the opcode whose body is lowered")
 
   (defun gw-bound-shifts (f)
     (cond ((atom f) f)
@@ -248,7 +251,7 @@
                           (let ((i (second f)))
                             (word (nth i '(s0 s1 s2))
                                   (if (floats whole i) (lambda (h) (declare (ignore h)) `(ag-srcf x ,i))
-                                      (lambda (h) `(ag-src x ,i ,h))))))
+                                      (lambda (h) `(ag-src x ,i ,h ,(nth i *ag-kinds*)))))))
                          ((string= n "GCN-D") (word 'd (lambda (h) `(ag-dold x ,h))))
                          ((string= n "GCN-EXEC") (word 'exec (lambda (h) `(aref *ag-sgpr* ,(+ 126 h)))))
                          ((string= n "GCN-SCC") `(if (= ,(leaf 'scc :bool '*ag-scc*) 1) 1 0))
@@ -270,7 +273,7 @@
                          ((and (string= n "LDB") (eq part :both) (ag-one-of (third f) '("GCN-S")) (integerp (third (second f)))
                                (<= (+ (second (second f)) (third (second f))) 32))
                           (let ((i (second (third f))))
-                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 `(ag-src x ,i 0))
+                            (leaf (nth i '(s0-low s1-low s2-low)) :u32 `(ag-src x ,i 0 ,(nth i *ag-kinds*)))
                             (walk (sublis `((,(third f) . ,(nth i '(s0-low s1-low s2-low)))) f :test #'equal))))
                          ;; a product's high dword
                          ((and (string= n "WRAP") (eql (second f) 32) (ag-one-of (third f) '("ASH"))
@@ -406,6 +409,10 @@
                   (uses body '("GCN-EXP2" "GCN-LOG2" "GCN-SIN" "GCN-COS" "GCN-LDEXP")))
              (list :fwidth (if (= width 64) :f64 :f16))))))
 
+  (defun ag-kinds (name width gfx7)
+    "what each source of opcode NAME reads its operand as (src/lib/amdsrc.lisp)"
+    (loop for i below 3 collect (lib.amdsrc:amd-src-kind name width i gfx7)))
+
   (defun ag-body (name width body)
     "the form emitting NAME's semantics BODY for the instruction in X, every value made before a write; nil, and NAME
      in *AMDGRV-UNCOVERED*, where a part has no plan"
@@ -440,7 +447,8 @@
       (dolist (o (amdgrv-sem-ops isa '("sop2" "sop1" "sopk" "sopc" "vop2" "vop1" "vopc" "vop3a" "vop3b")))
         (destructuring-bind (op-index op-name width body) o
           (let* (;; what AG-BODY's form follows from: opcodes with one key have one form
-                 (key (list width (and (amd-word-result-p op-name) t) (ag-refusal op-name width body) body))
+                 (*ag-kinds* (ag-kinds op-name width (if (eq isa :gcn) 1 0)))
+                 (key (list width (and (amd-word-result-p op-name) t) (ag-refusal op-name width body) *ag-kinds* body))
                  (k (gethash key codes)))
             (unless k
               (let ((code (ag-body op-name width body)))
@@ -524,7 +532,8 @@
   (img-shadow (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (16)))
   (hash 0 :type u64)
   (failed 0 :type u32)
-  (why 0 :type u32))
+  (why 0 :type u32)                     ; 7: a scalar operand with no value, BAD-SRC
+  (bad-src -1 :type s32))
 
 (defconstant +gw-plain+ 0)
 (defconstant +gw-select+ 1)
@@ -537,24 +546,27 @@
   (setf (gw-hash w) (wrap 64 (* (logxor (gw-hash w) v) #x100000001B3)))
   nil)
 
-(defun gw-src (w src at lo hi)
-  (declare (type gcn-walk w) (type u32 src at lo hi) (ignorable hi))
-  (cond ((= src 125) (amd-isa-case (gw-isa w) (aref (gw-sgpr w) 125) 0))
-        ((< src 128) (aref (gw-sgpr w) src))
-        ((= src 128) 0)
-        ((<= src 192) (- src 128))
-        ((<= src 208) (wrap 32 (- 192 src)))
-        ((= src 240) #x3F000000) ((= src 241) #xBF000000) ((= src 242) #x3F800000) ((= src 243) #xBF800000)
-        ((= src 244) #x40000000) ((= src 245) #xC0000000) ((= src 246) #x40800000) ((= src 247) #xC0800000)
-        ((= src 248) (amd-isa-case (gw-isa w) 0 #x3E22F983))
-        ((= src 253) (gw-scc w))
-        ((= src 255) (amd-tail (gw-isa w) at lo hi))
-        (t 0)))
+(defun amd-say-bad-src (code gfx7)
+  "a line that names the source operand CODE (GW-BAD-SRC, GX-BAD-SRC) for which a shader was refused; none for -1"
+  (declare (type s32 code) (type u8 gfx7))
+  (when (>= code 0)
+    (host-write-string "gpu:   the source operand ") (host-write-udec (wrap 32 code))
+    (host-write-string " has no value here: ") (host-write-string (lib.amdsrc:amd-src-name (wrap 32 code) gfx7)) (host-newline))
+  nil)
 
-(defun gw-src-hi (w src)
-  (declare (type gcn-walk w) (type u32 src))
-  (cond ((< src 127) (aref (gw-sgpr w) (+ src 1)))
-        ((and (>= src 193) (<= src 208)) #xFFFFFFFF)
+(defun gw-src (w src lit kind)
+  "the scalar operand SRC as an operand of KIND (src/lib/amdsrc.lisp) reads it, LIT the literal. The walk fails where the
+   operand has no value. VCCZ and EXECZ are the lanes' to know: 0"
+  (declare (type gcn-walk w) (type u32 src lit) (type u8 kind))
+  (cond ((and (= src 125) (= (amd-isa-case (gw-isa w) 1 0) 0)) 0) ; RDNA's NULL
+        ((< src 128)
+         (logior (aref (gw-sgpr w) src)
+                 (if (and (< kind lib.amdsrc:+amd-src-32+) (< src 127)) (ash (aref (gw-sgpr w) (+ src 1)) 32) 0)))
+        ((= (lib.amdsrc:amd-src-known-p src (amd-isa-case (gw-isa w) 1 0)) 0)
+         (setf (gw-failed w) 1 (gw-why w) 7 (gw-bad-src w) src)
+         0)
+        ((= (lib.amdsrc:amd-src-const-p src) 1) (lib.amdsrc:amd-src-const src lit kind))
+        ((= src 253) (gw-scc w))
         (t 0)))
 
 (defun gw-set (w d v)
@@ -568,33 +580,35 @@
   (cond ((>= n 64) 0) ((<= n -64) 0) ((>= n 0) (wrap 64 (ash a n))) (t (ash a n))))
 
 ;; A scalar opcode run by the walk: its body on whole values, 64 bits where the opcode's are
-(defmacro define-amd-walk (name prefix package sem-ops alu-p)
+(defmacro define-amd-walk (name prefix package sem-ops alu-p gfx7)
   "NAME: runs one of SEM-OPS' scalar opcodes, those whose body ALU-P takes; the bodies name the lane's state
-   PREFIX-S, PREFIX-D ... of PACKAGE"
+   PREFIX-S, PREFIX-D ... of PACKAGE. GFX7: 1 for GCN's gfx7"
   (flet ((state (n) (intern (concatenate 'string prefix n) package)))
-    `(defun ,name (w op lo s0 s1 s0h s1h dst d dh)
-       "run the SALU opcode OP (index) with sources S0 S1 (high dwords S0H S1H), destination DST whose
+    `(defun ,name (w op lo c0 c1 lit dst d dh)
+       "run the SALU opcode OP (index) with the source operands C0 C1 and the literal LIT, destination DST whose
         value is D (DH) -> 1, or 0 when it has no semantics"
-       (declare (type gcn-walk w) (type s32 op) (type u32 lo s0 s1 s0h s1h dst d dh) (ignorable lo s0 s1 s0h s1h d dh))
+       (declare (type gcn-walk w) (type s32 op) (type u32 lo c0 c1 lit dst d dh) (ignorable lo c0 c1 lit d dh))
        (let ((scc (gw-scc w)) (ex (logior (aref (gw-sgpr w) 126) (ash (aref (gw-sgpr w) 127) 32))))
          (declare (type u32 scc) (type u64 ex) (ignorable scc ex))
          (case op
            ,@(loop for (index op-name width body) in (funcall sem-ops '("sop2" "sop1" "sopk" "sopc"))
                    for wide = (= width 64)
-                   for pair = (lambda (lo hi) (if wide `(logior ,lo (ash ,hi 32)) lo))
+                   for old = (if wide '(logior d (ash dh 32)) 'd)
+                   for kind = (lambda (i) (lib.amdsrc:amd-src-kind op-name width i gfx7))
                    when (funcall alu-p body)
                      collect
                      `(,index
-                       (let ((nd ,(funcall pair 'd 'dh)) (nscc scc) (nexec ex))
-                         (declare (type u64 nd nexec) (type u32 nscc))
-                         (macrolet ((,(state "S") (i) (if (= i 0) ',(funcall pair 's0 's0h) ',(funcall pair 's1 's1h)))
+                       (let ((s0 (gw-src w c0 lit ,(funcall kind 0))) (s1 (gw-src w c1 lit ,(funcall kind 1)))
+                             (nd ,old) (nscc scc) (nexec ex))
+                         (declare (type u64 s0 s1 nd nexec) (type u32 nscc) (ignorable s0 s1))
+                         (macrolet ((,(state "S") (i) (if (= i 0) 's0 's1))
                                     (,(state "SCC") () 'scc)
                                     (,(state "EXEC") () 'ex)
                                     (,(state "VCC") () '(logand (aref (gw-sgpr w) 106) 1))
                                     (,(state "SIMM16") () '(ldb (byte 16 0) lo))
                                     (,(state "K") () 0)
                                     (,(state "LANE") (v) v)
-                                    (,(state "D") (&optional (v nil vp)) (if vp `(setq nd ,v) ',(funcall pair 'd 'dh)))
+                                    (,(state "D") (&optional (v nil vp)) (if vp `(setq nd ,v) ',old))
                                     (,(state "SET-SCC") (v) `(setq nscc ,v))
                                     (,(state "SET-VCC") (v) `(progn ,v nil))
                                     (,(state "SET-EXEC") (v) `(setq nexec ,v)))
@@ -613,9 +627,9 @@
           ,@(when (member :rdna *amdgrv-isas*) '((define-rdna-walk-salu)))))
 (define-amd-walk-salu)
 
-(defun gw-salu-any (w op lo s0 s1 s0h s1h dst d dh)
-  (declare (type gcn-walk w) (type s32 op) (type u32 lo s0 s1 s0h s1h dst d dh))
-  (amd-isa-case (gw-isa w) (gw-salu w op lo s0 s1 s0h s1h dst d dh) (gw-salu-rdna w op lo s0 s1 s0h s1h dst d dh)))
+(defun gw-salu-any (w op lo c0 c1 lit dst d dh)
+  (declare (type gcn-walk w) (type s32 op) (type u32 lo c0 c1 lit dst d dh))
+  (amd-isa-case (gw-isa w) (gw-salu w op lo c0 c1 lit dst d dh) (gw-salu-rdna w op lo c0 c1 lit dst d dh)))
 
 (defun gw-push (w at slot)
   (declare (type gcn-walk w) (type u32 at slot))
@@ -718,7 +732,7 @@
   "walk the program at ADDRESS with user SGPRs already in W -> 1, or 0 (gw-why)"
   (declare (type gcn-walk w) (type u32 address))
   (setf (gw-n w) 0 (gw-tn w) (amd-user-sgprs (gw-isa w)) (gw-nbuf w) 0 (gw-nimg w) 0 (gw-nsto w) 0 (gw-failed w) 0
-        (gw-why w) 0 (gw-scc w) 0 (gw-nopen w) 0 (gw-scc-vary w) 0
+        (gw-why w) 0 (gw-bad-src w) -1 (gw-scc w) 0 (gw-nopen w) 0 (gw-scc-vary w) 0
         (gw-hash w) #xCBF29CE484222325
         (aref (gw-sgpr w) 126) 1 (aref (gw-sgpr w) 127) 0 (aref (gw-sgpr w) 106) 0 (aref (gw-sgpr w) 107) 0)
   (dotimes (i 128) (setf (aref (gw-vary w) i) (if (and (>= i (gw-vary-from w)) (< i 106)) 1 0)))
@@ -800,7 +814,7 @@
                    ((= o 33) (let ((to (aref (gw-sgpr w) s)))
                                (gw-set w d next) (gw-set w (+ d 1) 0) (setq pc to)))
                    ((= o 32) (setq pc (aref (gw-sgpr w) s)))
-                   (t (let ((done (gw-salu-any w op lo (gw-src w s pc lo hi) 0 (gw-src-hi w s) 0 d
+                   (t (let ((done (gw-salu-any w op lo s 128 (amd-tail isa pc lo hi) d
                                                (if (< d 128) (aref (gw-sgpr w) d) 0) (if (< d 127) (aref (gw-sgpr w) (+ d 1)) 0))))
                         (declare (type u32 done) (ignorable done))
                         (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s 251) 128 d pc)))
@@ -812,8 +826,7 @@
                   (s0 (if k d (ldb (byte 8 0) lo))) (s1 (if k 128 (ldb (byte 8 8) lo))))
              (declare (type u32 d s0 s1))
              (gw-push w pc 0)
-             (let ((done (gw-salu-any w op lo (gw-src w s0 pc lo hi) (gw-src w s1 pc lo hi)
-                                      (gw-src-hi w s0) (gw-src-hi w s1) d
+             (let ((done (gw-salu-any w op lo s0 s1 (amd-tail isa pc lo hi) d
                                       (if (< d 128) (aref (gw-sgpr w) d) 0) (if (< d 127) (aref (gw-sgpr w) (+ d 1)) 0))))
                (declare (type u32 done) (ignorable done))
                (amd-isa-case isa nil (gw-rdna-salu w op lo (if (= done 1) s0 251) s1 d pc)))
@@ -898,24 +911,24 @@
     (setf (aref *ag-vgpr* idx) (grv "select" (ag-lane 126) v old)))
   nil)
 
-(defun ag-operand (x src half)
-  (declare (type gcn-xl x) (type u32 src half))
+(defun ag-operand (x src half kind)
+  "the node of dword HALF of the operand SRC as an operand of KIND (src/lib/amdsrc.lisp) reads it. The translation fails
+   where the operand has no value"
+  (declare (type gcn-xl x) (type u32 src half) (type u8 kind))
   (cond ((>= src 256) (aref *ag-vgpr* (logand (+ src half) 255)))
-        ((and (= src 125) (= half 0)) (amd-isa-case (gx-isa x) (aref *ag-sgpr* 125) (ag-c 0)))
+        ((and (= src 125) (= (amd-isa-case (gx-isa x) 1 0) 0)) (ag-c 0)) ; RDNA's NULL
         ((< src 128) (aref *ag-sgpr* (logand (+ src half) 127)))
-        ((= half 1) (ag-c (if (and (>= src 193) (<= src 208)) #xFFFFFFFF 0)))
-        ((= src 128) (ag-c 0))
-        ((<= src 192) (ag-c (- src 128)))
-        ((<= src 208) (ag-c (wrap 32 (- 192 src))))
-        ((and (>= src 240) (<= src 247))
-         (ag-c (case src (240 #x3F000000) (241 #xBF000000) (242 #x3F800000) (243 #xBF800000)
-                 (244 #x40000000) (245 #xC0000000) (246 #x40800000) (otherwise #xC0800000))))
+        ((= (lib.amdsrc:amd-src-known-p src (amd-isa-case (gx-isa x) 1 0)) 0)
+         (setf (gx-failed x) (wrap 32 (+ (gx-op x) 1)) (gx-bad-src x) src)
+         (ag-c 0))
+        ((= (lib.amdsrc:amd-src-const-p src) 1)
+         (let ((v (lib.amdsrc:amd-src-const src (gx-literal x) kind)))
+           (declare (type u64 v))
+           (ag-c (if (= half 1) (ldb (byte 32 32) v) (ldb (byte 32 0) v)))))
+        ((= half 1) (ag-c 0))
         ((= src 251) (ag-u-of-b (grv "bnot" (ag-lane 106))))
         ((= src 252) (ag-u-of-b (grv "bnot" (ag-lane 126))))
-        ((= src 248) (ag-c (amd-isa-case (gx-isa x) 0 #x3E22F983)))
-        ((= src 253) (ag-u-of-b *ag-scc*))
-        ((= src 255) (ag-c (gx-literal x)))
-        (t (ag-c 0))))
+        (t (ag-u-of-b *ag-scc*))))
 
 (defun ag-src-field (x i)
   (declare (type gcn-xl x) (type u32 i))
@@ -933,15 +946,15 @@
           ((and (= f (gfmt sopk)) (= i 0)) (ldb (byte 7 16) lo))
           (t 128))))
 
-(defun ag-src (x i half)
-  (declare (type gcn-xl x) (type u32 i half))
+(defun ag-src (x i half kind)
+  (declare (type gcn-xl x) (type u32 i half) (type u8 kind))
   (if (and (= (gx-fmt x) (gfmt vop2)) (= i 2))
       (aref *ag-vgpr* (ldb (byte 8 17) (gx-lo x)))
-      (ag-operand x (ag-src-field x i) half)))
+      (ag-operand x (ag-src-field x i) half kind)))
 
 (defun ag-srcf (x i)
   (declare (type gcn-xl x) (type u32 i))
-  (let ((v (ag-src x i 0)) (vop3 (= (gx-fmt x) (gfmt vop3a)))
+  (let ((v (ag-src x i 0 lib.amdsrc:+amd-src-32+)) (vop3 (= (gx-fmt x) (gfmt vop3a)))
         (mods (amd-isa-case (gx-isa x) #xFFFF (rdna-sdwa-mods (gx-fmt x) (gx-lo x) (gx-literal x) i))))
     (declare (type u32 v mods))
     (unless (= mods #xFFFF)
@@ -971,7 +984,7 @@
 (defun ag-vcc-in (x)
   (declare (type gcn-xl x))
   (if (or (= (gx-fmt x) (gfmt vop3a)) (= (gx-fmt x) (gfmt vop3b)))
-      (ag-lane-of (ag-operand x (ldb (byte 9 18) (gx-hi x)) 0))
+      (ag-lane-of (ag-operand x (ldb (byte 9 18) (gx-hi x)) 0 lib.amdsrc:+amd-src-32+))
       (ag-lane 106)))
 
 (defun ag-write-exec (x v half)
@@ -1219,7 +1232,7 @@
           ((and (not mt) (>= op 28) (<= op 31)) (setq n (case op (28 1) (29 2) (30 4) (otherwise 3)) store 1))
           (t (setq *gx-buf-why* (logior #x80000000 fmt)) (return-from ag-buffer-load 0)))
     (let* ((stride (ldb (byte 14 8) fmt)) (vaddr (ldb (byte 8 0) hi)) (idxen (ldb (byte 1 13) lo))
-           (offen (ldb (byte 1 12) lo)) (soff (ag-operand x (ldb (byte 8 24) hi) 0))
+           (offen (ldb (byte 1 12) lo)) (soff (ag-operand x (ldb (byte 8 24) hi) 0 lib.amdsrc:+amd-src-32+))
            (at (grv "add" (ag-table x slot) (grv "add" soff (ag-c (ldb (byte 12 0) lo))))))
       (declare (type u32 stride vaddr idxen offen soff at))
       (when (= idxen 1) (setq at (grv "add" at (grv "mul" (aref *ag-vgpr* vaddr) (ag-c stride)))))
@@ -1842,7 +1855,7 @@
                       (frag (gfx-code shade-stage fragment))
                       (t (gfx-code shade-stage vertex)))))
     (declare (type u32 plan stage))
-    (setf (gx-rect-used x) 0 (gx-rect-pass x) 0 (gx-failed x) 0
+    (setf (gx-rect-used x) 0 (gx-rect-pass x) 0 (gx-failed x) 0 (gx-bad-src x) -1
           (gx-stage x) (gw-stage w) (gx-isa x) (gw-isa w))
     (when (or frag comp) (setf (gx-rect x) 0))
     (unless (= plan 0)

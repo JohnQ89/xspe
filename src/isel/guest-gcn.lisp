@@ -99,6 +99,6 @@
         (otherwise (+ 1 (- (ldb (byte 4 16) t3) (min (ldb (byte 4 16) t3) (ldb (byte 4 12) t3)))))))))
 
 (defmacro define-gcn-walk-salu ()
-  `(define-amd-walk gw-salu "GCN-" :isa.gcn gcn-grv-sem-ops isa.gcn:gcn-alu-sem-p))
+  `(define-amd-walk gw-salu "GCN-" :isa.gcn gcn-grv-sem-ops isa.gcn:gcn-alu-sem-p 1))
 
 (defun gcn-decode* (lo hi) (declare (type u32 lo hi)) (isa.gcn:gcn-decode lo hi))

@@ -188,7 +188,7 @@
      nil))
 
 (defmacro define-rdna-walk-salu ()
-  `(define-amd-walk gw-salu-rdna "RDNA-" :isa.rdna rdna-grv-sem-ops isa.rdna::rdna-alu-sem-p))
+  `(define-amd-walk gw-salu-rdna "RDNA-" :isa.rdna rdna-grv-sem-ops isa.rdna::rdna-alu-sem-p 0))
 
 (defun rdna-decode* (lo hi) (declare (type u32 lo hi)) (isa.rdna:rdna-decode lo hi))
 (defun rdna-dwords* (lo hi) (declare (type u32 lo hi)) (isa.rdna:rdna-insn-dwords lo hi))

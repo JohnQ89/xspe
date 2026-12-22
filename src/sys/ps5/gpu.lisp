@@ -118,7 +118,8 @@
     (let ((r (isel:gcn-walk-program w address)))
       (when (= r 0)
         (say 2 "gpu: stage " (udec (isel:gw-stage w)) " at " (hex address 8) " not walked: why "
-             (udec (isel:gw-why w)) " after " (udec (isel:gw-n w)) " instructions"))
+             (udec (isel:gw-why w)) " after " (udec (isel:gw-n w)) " instructions")
+        (when (>= *fmt-verbose* 2) (isel:amd-say-bad-src (isel:gw-bad-src w) 0)))
       r)))
 
 (defun gpu-module (p w ps-ena extra)
@@ -140,7 +141,8 @@
        :on-fail (progn
                   (say 2 "gpu: stage " (udec (isel:gw-stage w)) " not translated: " (hex (present:vgx-failed-op present:*vkgfx*) 1))
                   (when (and (< (isel:gx-failed *xl*) #x10000) (>= *fmt-verbose* 2))
-                    (say-on 2 "gpu:   the opcode ") (isa.rdna:rdna-say-op (- (isel:gx-failed *xl*) 1)) (say 2 "")))))))
+                    (say-on 2 "gpu:   the opcode ") (isa.rdna:rdna-say-op (- (isel:gx-failed *xl*) 1)) (say 2 ""))
+                  (when (>= *fmt-verbose* 2) (isel:amd-say-bad-src (isel:gx-bad-src *xl*) 0)))))))
 
 (defun gpu-texture-image (p g u)
   "ensure unit U's RDNA detiled image in the shared presenter cache -> slot+1 or 0"
