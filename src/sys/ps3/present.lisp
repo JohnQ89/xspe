@@ -464,6 +464,9 @@
                                                  *present-write-back* (/= written 0))))
           (rsx-display-wrote rsx (wrap 32 (aref (pr-target-address p) i)) wrote)
           (present-replay-mark-target p (aref (pr-target-address p) i) 0 0 0)))))
+  ;; a deferred write of the picture reaches memory later (HOST-VKP-DEFER-WRITEBACK): the next draw over it, in
+  ;; the same run too, notes the target again
+  (setf (rsh-noted *rsx-shaders*) 0)
   nil)
 
 (defun rsx-event (rsx kind)
