@@ -40,6 +40,7 @@ Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
 (setf (e2d-on e) bit)                  ; POWCNT1 bit 1 (A) or 9 (B)
 (e2d-frame-start e)                    ; before line 0
 (e2d-line e line)                      ; each line 0-191, at its drawing: e2d-out holds it (#x00BBGGRR, 6 bits)
+(e2d-vblank e)                         ; at line 192's start: engine A's capture done
 ;; the hooks the machine defines again:
 (e2d-vram e width space offset)        ; space +sp-bg+ +sp-obj+ +sp-bgext+ +sp-objext+ +sp-lcdc+
 (e2d-vram-write e width space offset value)

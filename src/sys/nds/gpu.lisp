@@ -150,7 +150,8 @@
   nil)
 
 (defun nds-gpu-vblank ()
-  "line 192: the 3D engine's swap and picture; the frame shown"
+  "line 192: the capture done; the 3D engine's swap and picture; the frame shown"
+  (isa.nds2d:e2d-vblank *nds-ea*)
   (isa.ndsgx:gx-vblank *nds-gx*)
   (gx-irq-check)
   (setq *gpu-frames* (+ *gpu-frames* 1))

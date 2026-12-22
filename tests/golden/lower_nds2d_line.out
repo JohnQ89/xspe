@@ -21,7 +21,9 @@ engine B off (3F3F3F) 003F3F3F
 engine B's backdrop blue (3E0000) 003E0000
 captured line 0 x 0 red (801F) 0000801F
 captured line 63 x 200 green (83E0) 000083E0
-DISPCAPCNT bit 31 after the capture (0) 00000000
+DISPCAPCNT bit 31 after the 64 lines, before line 192 (1) 00000001
+DISPCAPCNT bit 31 at line 192 (0) 00000000
+DISPCAPCNT bit 31 set in the frame, at its line 192 (1) 00000001
 shown while captured: the last capture's red (13E) 0000013E
   the capture's blue (FC00) 0000FC00
 frame hash 8C2DB0CF64AD4E11 lines 396 captures 1

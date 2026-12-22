@@ -10,4 +10,4 @@
     #:+sp-bg+ #:+sp-obj+ #:+sp-bgext+ #:+sp-objext+ #:+sp-lcdc+
     #:e2d-out #:e2d-shown #:e2d-dispcnt #:e2d-capcnt #:e2d-lines #:e2d-captured
     ;; a line (line.lisp, cap.lisp)
-    #:e2d-line #:e2d-rgb6 #:e2d-capture-line))
+    #:e2d-line #:e2d-rgb6 #:e2d-capture-line #:e2d-vblank))

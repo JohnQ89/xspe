@@ -146,7 +146,13 @@
     (dotimes (y 192) (e2d-line a y))
     (put-hex "captured line 0 x 0 red (801F) " (e2d-vram a 16 +sp-lcdc+ #x20000))
     (put-hex "captured line 63 x 200 green (83E0) " (e2d-vram a 16 +sp-lcdc+ (+ #x20000 (* 2 (+ (* 63 256) 200)))))
-    (put-hex "DISPCAPCNT bit 31 after the capture (0) " (bit-at (e2d-capcnt a) 31))
+    (put-hex "DISPCAPCNT bit 31 after the 64 lines, before line 192 (1) " (bit-at (e2d-capcnt a) 31))
+    (e2d-vblank a)
+    (put-hex "DISPCAPCNT bit 31 at line 192 (0) " (bit-at (e2d-capcnt a) 31))
+    ;; set after the frame's start, it waits for the next frame's
+    (w a #x64 (logior (ash 1 16) (ash 1 20) (ash 1 31)))
+    (e2d-vblank a)
+    (put-hex "DISPCAPCNT bit 31 set in the frame, at its line 192 (1) " (bit-at (e2d-capcnt a) 31))
     ;; display mode 2 shows bank B while a capture writes it (Golden Sun: Dark Dawn's two 3D screens): a line
     ;; shows what the bank held, the last capture's red, while the capture writes the backdrop's blue over it
     (pal16 0 #x7C00)
