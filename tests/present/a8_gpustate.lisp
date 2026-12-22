@@ -191,13 +191,18 @@
           (bufplan-set-class :adreno :scanout-buffers 1)
           (let ((pic-scan (bufplan-case (:adreno present::a8-picture :screen)
                             (:scanout-ubwc 0) (:scanout-linear 1) (:blit-2d 0)))
-                (scan-ok (present::a8r-prepare-scanout 64 64)))
+                ;; no window here gives a scanout buffer: 4 while none ever did (the draws stay queued, nothing is read
+                ;; back), 3 where buffers of another size were taken before
+                (scan-none (present::a8r-prepare-scanout 64 64))
+                (scan-ok (progn (setq present::*a8r-scanout-w* 32 present::*a8r-scanout-h* 32)
+                                (prog1 (present::a8r-prepare-scanout 64 64)
+                                  (setq present::*a8r-scanout-w* 0 present::*a8r-scanout-h* 0)))))
             (bufplan-set-class :adreno :scanout-buffers 0)
             (format t "pr9: surf_wb ~D vtx_wc ~D tex_wc ~D surf_obliged ~D/~D wc_obliged ~D/~D tex_reuse ~D alloc_wb ~D sync_inv ~D~%"
                     surf-wb vtx-wc tex-wc surf-inv surf-cln vtx-cln tex-cln tex-reuse
                     isa.adreno::*kmd-ref-alloc-wb* present::*a8r-cache-invs*)
-            (format t "pr8: pic_blit ~D pic_scan ~D scan_fallback ~D~%"
-                    pic-blit pic-scan (if (= scan-ok 3) 1 0))
+            (format t "pr8: pic_blit ~D pic_scan ~D scan_fallback ~D no_surface ~D~%"
+                    pic-blit pic-scan (if (= scan-ok 3) 1 0) (if (= scan-none 4) 1 0))
             (format t "pr10: barriers_emitted ~D barriers_elided ~D edges ~D/~D/~D/~D~%"
                     present::*a8r-barriers-emitted* present::*a8r-barriers-elided*
                     b-cd b-ds b-sd b-dc)
@@ -217,7 +222,7 @@
                          (>= isa.adreno::*kmd-ref-alloc-wb* 1)
                          (>= present::*a8r-cache-invs* 1)
                          (>= isa.adreno::*kmd-ref-sync-inv* 1)
-                         (= pic-blit 1) (= pic-scan 1) (= scan-ok 3)
+                         (= pic-blit 1) (= pic-scan 1) (= scan-ok 3) (= scan-none 4)
                          (= b-cd 1) (= b-ds 1) (= b-sd 1) (= b-dc 1)
                          (= present::*a8r-barriers-emitted* 3)
                          (= present::*a8r-barriers-elided* 4))
