@@ -593,10 +593,20 @@ target_compile_options(grv_bench PRIVATE -w -O2)
 target_link_libraries(grv_bench PRIVATE m pthread)
 # WORKER-MAP has no per-item clock on Win32.
 if(NOT WIN32)
+    # the hook's declaim goes in after the package it names
+    set(effort_isel ${XSPE_ISEL_CORE})
+    list(FIND effort_isel ${PROJECT_SOURCE_DIR}/src/isel/package.lisp effort_at)
+    if(effort_at LESS 0)
+        message(FATAL_ERROR "isel_effort: XSPE_ISEL_CORE has no ${PROJECT_SOURCE_DIR}/src/isel/package.lisp")
+    endif()
+    math(EXPR effort_at "${effort_at} + 1")
+    list(INSERT effort_isel ${effort_at} ${CMAKE_CURRENT_LIST_DIR}/efforthook.lisp)
     add_test(NAME isel_effort COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_effort.rsp --eval ${xspe_ctil_cache_args}
-        ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/effort.lisp)
-    set_tests_properties(isel_effort PROPERTIES TIMEOUT 30
-        PASS_REGULAR_EXPRESSION "isel: probe: the search ran past 1 s on this machine")
+        ${XSPE_CORE} ${XSPE_X86} ${effort_isel} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/keyguest.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/effort.lisp)
+    # the clock's message counts only after the budget cases: a search that passed the limit in them says it too
+    set_tests_properties(isel_effort PROPERTIES TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "effort: the budget cases pass.*isel: add: the search ran past 5 s on this machine")
 endif()
 xspe_eval_test(isel_egnative ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/egnative.lisp)
 # the prover's graph and solver (satcore.lisp) as ctil runs their lowered C, against their Lisp
