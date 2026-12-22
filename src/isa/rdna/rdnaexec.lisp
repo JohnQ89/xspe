@@ -34,7 +34,7 @@
          (type (simple-array u32 (64)) *rdna-tmp-lo* *rdna-tmp-hi*)
          (type u32 *rdna-nprog* *rdna-nreg* *rdna-mem-used* *rdna-exec-faults*
                    *rdna-exec-status* *rdna-exec-steps*)
-         (type (signed-byte 32) *rdna-exec-bad-op*))
+         (type (signed-byte 32) *rdna-exec-bad-op* *rdna-exec-bad-src*))
 
 (defvar *rdna-prog* (make-array 32768 :element-type 'u32 :initial-element 0))
 (defvar *rdna-mem* (make-array 524288 :element-type 'u8 :initial-element 0))
@@ -50,6 +50,7 @@
 (defvar *rdna-exec-status* 0)
 (defvar *rdna-exec-steps* 0)
 (defvar *rdna-exec-bad-op* -1)
+(defvar *rdna-exec-bad-src* -1 "the source operand's code for which the last step was refused (RDNA-SRC-NAME), or -1")
 
 ;;; ---- VA-mapped device memory ---------------------------------------------------------------------
 
@@ -272,7 +273,7 @@
     (245 #xC000000000000000) ; -2.0
     (246 #x4010000000000000) ;  4.0
     (247 #xC010000000000000) ; -4.0
-    (248 #x3FC45F306DC9C883) ;  1/(2*pi)
+    (248 #x3FC45F306DC9C882) ;  1/(2*pi)
     (t 0)))
 
 (defun rdna-inline-f16 (code)
@@ -289,6 +290,30 @@
     (248 #x3118) ;  1/(2*pi)
     (t 0)))
 
+;; What the readers below have a value for. The rest is refused: the memory apertures, the pixel wave's id, the LDS and the
+;; lanes that a DPP or SDWA dword picks are not in the wave ([RDNA2ISA] 6.2.1, the table of the operands)
+(defun rdna-src-known-p (code)
+  "1 when a source operand's CODE (0..511) names a value of the wave or a constant, else 0"
+  (declare (type u32 code))
+  (b2i (or (<= code 208) (>= code +src-literal+) (and (>= code 240) (<= code 248))
+           (= code +src-vccz+) (= code +src-execz+) (= code +src-scc+))))
+
+(defun rdna-src-name (code)
+  "the name of a source operand's CODE that RDNA-SRC-KNOWN-P has no value for"
+  (declare (type (signed-byte 32) code))
+  (case code
+    (233 "DPP8") (234 "DPP8FI") (235 "SHARED_BASE") (236 "SHARED_LIMIT") (237 "PRIVATE_BASE") (238 "PRIVATE_LIMIT")
+    (239 "POPS_EXITING_WAVE_ID") (249 "SDWA") (250 "DPP16") (254 "LDS_DIRECT") (t "reserved")))
+
+(defun rdna-exec-srcs-ok (uses c0 c1 c2)
+  "1 when each of the source operands C0, C1, C2 whose bit USES has set has a value; else 0, with the first that has
+   none in *RDNA-EXEC-BAD-SRC*"
+  (declare (type u32 uses c0 c1 c2))
+  (cond ((and (= (bit-at uses 0) 1) (= (rdna-src-known-p c0) 0)) (setq *rdna-exec-bad-src* c0) 0)
+        ((and (= (bit-at uses 1) 1) (= (rdna-src-known-p c1) 0)) (setq *rdna-exec-bad-src* c1) 0)
+        ((and (= (bit-at uses 2) 1) (= (rdna-src-known-p c2) 0)) (setq *rdna-exec-bad-src* c2) 0)
+        (t 1)))
+
 (defun rdna-read-src32 (wave code lane lit flt16)
   "Read a 32-bit RDNA operand CODE (0..511) for LANE, using trailing literal LIT."
   (declare (type rdna wave) (type u32 code lane lit) (type u8 flt16))
@@ -304,19 +329,20 @@
         ((= code +src-literal+) lit)
         (t 0)))
 
-(defun rdna-read-src64 (wave code lane lit is-float)
-  "Read a 64-bit RDNA operand CODE (0..511) for LANE."
-  (declare (type rdna wave) (type u32 code lane lit) (type u8 is-float))
+(defun rdna-read-src64 (wave code lane lit kind)
+  "Read a 64-bit RDNA operand CODE (0..511) for LANE. KIND (RDNA-EXEC-SRC64-KIND) says how a literal's 32 bits become 64
+   ([RDNA2ISA] 6.2.1): 0 zeros above, 1 a float's upper half, 2 its sign above. An inline float is a double."
+  (declare (type rdna wave) (type u32 code lane lit) (type u8 kind))
   (cond ((>= code +src-vgpr0+) (rdna-vgpr-get64 wave (- code +src-vgpr0+) lane))
         ((< code 128) (rdna-sgpr-get64 wave code))
         ((<= code 192) (- code 128))
         ((<= code 208) (wrap 64 (- 192 code)))
         ((and (>= code 240) (<= code 248))
-         (if (= is-float 1) (rdna-inline-f64 code) 0))
+         (rdna-inline-f64 code))
         ((= code +src-vccz+) (b2i (= (rdna-vcc-mask wave) 0)))
         ((= code +src-execz+) (b2i (= (rdna-exec-mask wave) 0)))
         ((= code +src-scc+) (rdna-scc wave))
-        ((= code +src-literal+) (if (= is-float 1) (ash lit 32) lit))
+        ((= code +src-literal+) (case kind (1 (ash lit 32)) (2 (wrap 64 (sext 32 lit))) (t lit)))
         (t 0)))
 
 (defun rdna-apply-src-mod (val fwidth abs-bit neg-bit)
@@ -445,6 +471,24 @@
                       (search "_class_f64" s))))
             (t t))))
 
+  (defun rdna-exec-uses-vcc-p (name)
+    "does VALU instruction NAME read a mask, VCC or in VOP3 its source 2?"
+    (or (string-equal (symbol-name name) "v_cndmask_b32")
+        (string-equal (symbol-name name) "v_addc_co_u32")
+        (string-equal (symbol-name name) "v_subb_co_u32")
+        (string-equal (symbol-name name) "v_subbrev_co_u32")
+        (search "_co_ci_" (string-downcase (symbol-name name)))))
+
+  (defun rdna-exec-src64-kind (name fw)
+    "RDNA-READ-SRC64's KIND for instruction NAME of float width FW: 1 a float's operands, 2 a signed integer's, else 0"
+    (cond ((> fw 0) 1) ((search "_i64" (string-downcase (symbol-name name))) 2) (t 0)))
+
+  (defun rdna-exec-src-uses (body)
+    "a bit for each source I that BODY reads, (rdna-s I)"
+    (cond ((not (consp body)) 0)
+          ((and (symbolp (car body)) (string= (symbol-name (car body)) "RDNA-S")) (ash 1 (second body)))
+          (t (logior (rdna-exec-src-uses (car body)) (rdna-exec-src-uses (cdr body))))))
+
   (defun rdna-exec-body-safe-p (body)
     "Verify BODY contains only forms supported by the static lane evaluator."
     (rdna-alu-sem-p body))
@@ -515,8 +559,8 @@
               ,(rdna-exec-chunk-dispatch left args)
               ,(rdna-exec-chunk-dispatch right args))))))
 
-  (defun rdna-exec-emit-chunked (base-name params decls cases)
-    "emit helper defuns of at most 32 CASE arms and a balanced dispatcher"
+  (defun rdna-exec-emit-chunked (base-name params decls cases guard)
+    "emit helper defuns of at most 32 CASE arms and a balanced dispatcher, which answers 0 where the form GUARD is 0"
     (let* ((chunks (rdna-exec-case-chunks cases 32))
            (args (mapcar #'car params))
            (defs nil)
@@ -537,7 +581,19 @@
          ,@(nreverse defs)
          (defun ,base-name ,args
            ,@decls
-           ,(rdna-exec-chunk-dispatch entries args))))))
+           (if (= ,guard 0) 0 ,(rdna-exec-chunk-dispatch entries args)))))))
+
+(defmacro define-rdna-exec-uses ()
+  "*RDNA-EXEC-USES*: of each encoding, a bit for each source its body reads, S2's also where VOP3 names a mask there"
+  (let ((uses (loop for (name) in (rdna-encodings)
+                    for sem = (rdna-exec-find-sem name)
+                    collect (logior (if sem (rdna-exec-src-uses (rdnas-body sem)) 0)
+                                    (if (rdna-exec-uses-vcc-p name) 4 0)))))
+    `(progn (declaim (type (simple-array (unsigned-byte 8) (,(length uses))) *rdna-exec-uses*))
+            (defvar *rdna-exec-uses*
+              (make-array ,(length uses) :element-type '(unsigned-byte 8) :initial-contents ',uses)))))
+
+(define-rdna-exec-uses)
 
 (defmacro define-rdna-alu-executors ()
   (let ((encs (rdna-encodings))
@@ -559,12 +615,12 @@
                           (writes-d (not (string= fmt 'sopc)))
                           (writes-exec (search "exec" (string-downcase (symbol-name name))))
                           (flt16 (if (= fw 16) 1 0))
-                          (is-flt (if (> fw 0) 1 0)))
+                          (kind (rdna-exec-src64-kind name fw)))
                       (push
                        `(,idx
-                         (let* ((s0 ,(if s0-64 `(rdna-read-src64 wave c0 0 lit ,is-flt)
+                         (let* ((s0 ,(if s0-64 `(rdna-read-src64 wave c0 0 lit ,kind)
                                                `(rdna-read-src32 wave c0 0 lit ,flt16)))
-                                (s1 ,(if s1-64 `(rdna-read-src64 wave c1 0 lit ,is-flt)
+                                (s1 ,(if s1-64 `(rdna-read-src64 wave c1 0 lit ,kind)
                                                `(rdna-read-src32 wave c1 0 lit ,flt16)))
                                 (s2 0)
                                 (d-in ,(if writes-d (if d64 `(rdna-sgpr-get64 wave sdst)
@@ -598,17 +654,15 @@
                            (is-cmp (rdna-exec-cmp-p name))
                            (is-cmpx (rdna-exec-cmpx-p name))
                            (is-v3b (rdna-exec-vop3b-p name))
-                           (uses-vcc (or (string-equal (symbol-name name) "v_cndmask_b32")
-                                         (string-equal (symbol-name name) "v_addc_co_u32")
-                                         (string-equal (symbol-name name) "v_subb_co_u32")
-                                         (string-equal (symbol-name name) "v_subbrev_co_u32")
-                                         (search "_co_ci_" (string-downcase (symbol-name name)))))
+                           (uses-vcc (rdna-exec-uses-vcc-p name))
                            (writes-vcc (or is-v3b
                                            (search "_co_" (string-downcase (symbol-name name)))
                                            (string-equal (symbol-name name) "v_div_scale_f32")
                                            (string-equal (symbol-name name) "v_div_scale_f64")))
                            (flt16 (if (= fw 16) 1 0))
-                           (is-flt (if (> fw 0) 1 0)))
+                           ;; VOP3B has no ABS: SDST has those bits ([RDNA2ISA] 13.3.5)
+                           (abs-bits (loop for i below 3 collect (if (string= fmt 'vop3b) 0 `(bit-at abs-m ,i))))
+                           (kind (rdna-exec-src64-kind name fw)))
                       (push
                        `(,idx
                          (let ((lanes (if (= (rdna-wave64 wave) 1) 64 32))
@@ -628,15 +682,15 @@
                                     (type u8 scc-in) (ignorable vmask out-mask out-vcc out-exec scc-in))
                            (dotimes (l lanes)
                              (when (/= (bit-at emask l) 0)
-                               (let* ((raw0 ,(if s0-64 `(rdna-read-src64 wave c0 l lit ,is-flt)
+                               (let* ((raw0 ,(if s0-64 `(rdna-read-src64 wave c0 l lit ,kind)
                                                        `(rdna-read-src32 wave c0 l lit ,flt16)))
-                                      (raw1 ,(if s1-64 `(rdna-read-src64 wave c1 l lit ,is-flt)
+                                      (raw1 ,(if s1-64 `(rdna-read-src64 wave c1 l lit ,kind)
                                                        `(rdna-read-src32 wave c1 l lit ,flt16)))
-                                      (raw2 ,(if s2-64 `(rdna-read-src64 wave c2 l lit ,is-flt)
+                                      (raw2 ,(if s2-64 `(rdna-read-src64 wave c2 l lit ,kind)
                                                        `(rdna-read-src32 wave c2 l lit ,flt16)))
-                                      (s0 ,(if (> fw 0) `(rdna-apply-src-mod raw0 ,fw (bit-at abs-m 0) (bit-at neg-m 0)) 'raw0))
-                                      (s1 ,(if (> fw 0) `(rdna-apply-src-mod raw1 ,fw (bit-at abs-m 1) (bit-at neg-m 1)) 'raw1))
-                                      (s2 ,(if (> fw 0) `(rdna-apply-src-mod raw2 ,fw (bit-at abs-m 2) (bit-at neg-m 2)) 'raw2))
+                                      (s0 ,(if (> fw 0) `(rdna-apply-src-mod raw0 ,fw ,(nth 0 abs-bits) (bit-at neg-m 0)) 'raw0))
+                                      (s1 ,(if (> fw 0) `(rdna-apply-src-mod raw1 ,fw ,(nth 1 abs-bits) (bit-at neg-m 1)) 'raw1))
+                                      (s2 ,(if (> fw 0) `(rdna-apply-src-mod raw2 ,fw ,(nth 2 abs-bits) (bit-at neg-m 2)) 'raw2))
                                       (d-in ,(if is-cmp 0
                                                  (if d64 `(rdna-vgpr-get64 wave vdst l)
                                                          `(rdna-vgpr-get32 wave vdst l))))
@@ -695,7 +749,8 @@
          '((declare (type rdna wave) (type (signed-byte 32) op-idx)
                     (type u32 sdst c0 c1 simm16 lit)
                     (ignorable wave sdst c0 c1 simm16 lit)))
-         (nreverse salu-cases))
+         (nreverse salu-cases)
+         '(rdna-exec-srcs-ok (aref *rdna-exec-uses* op-idx) c0 c1 0))
        ,(rdna-exec-emit-chunked
          'rdna-exec-valu
          '((wave rdna) (op-idx (signed-byte 32)) (vdst u32) (sdst u32) (c0 u32) (c1 u32) (c2 u32)
@@ -704,7 +759,8 @@
                     (type u32 vdst sdst c0 c1 c2 lit)
                     (type u8 is-vop3 abs-m neg-m omod clmp)
                     (ignorable wave vdst sdst c0 c1 c2 lit is-vop3 abs-m neg-m omod clmp)))
-         (nreverse valu-cases)))))
+         (nreverse valu-cases)
+         '(rdna-exec-srcs-ok (aref *rdna-exec-uses* op-idx) c0 c1 c2)))))
 
 (define-rdna-alu-executors)
 
@@ -864,7 +920,8 @@
           (sld4 (or (ei 's_load_dwordx4) (ei 's_load_b128)))
           (sld8 (or (ei 's_load_dwordx8) (ei 's_load_b256)))
           (sld16 (or (ei 's_load_dwordx16) (ei 's_load_b512)))
-          (sgl1 (ei 's_gl1_inv)) (sdinv (ei 's_dcache_inv)))
+          (sgl1 (ei 's_gl1_inv)) (sdinv (ei 's_dcache_inv))
+          (refuse '(setq st +rdna-exec-refused+ *rdna-exec-bad-op* op-idx)))
       `(defun rdna-exec-step (wave)
          "Execute one RDNA instruction at (rdna-pc wave) -> +RDNA-EXEC-RUNNING+, ENDED, or REFUSED."
          (declare (type rdna wave))
@@ -887,6 +944,7 @@
                           (type (signed-byte 32) fmt op-idx) (type u8 st ok)
                           (ignorable w lit ok))
                  (setf (rdna-npc wave) next-pc)
+                 (setq *rdna-exec-bad-src* -1)
                  (cond
                    ((< op-idx 0)
                     (setq st +rdna-exec-refused+ *rdna-exec-bad-op* -1))
@@ -1002,7 +1060,8 @@
                           (let ((vdst ,(fld 'vop1 'vdst 'w)) (c0 ,(fld 'vop1 'src0 'w)))
                             (cond
                               ,@(when rfl
-                                  `(((= op-idx ,rfl)
+                                  `(((and (= op-idx ,rfl) (= (rdna-exec-srcs-ok 1 c0 0 0) 0)) ,refuse)
+                                    ((= op-idx ,rfl)
                                      (let ((emask (rdna-exec-mask wave)) (lanes (if (= (rdna-wave64 wave) 1) 64 32))
                                            (found 0) (val 0))
                                        (dotimes (l lanes)
@@ -1040,7 +1099,8 @@
                                 (clmp ,(fld 'vop3a 'clmp 'w)))
                             (cond
                               ,@(when rfl
-                                  `(((= op-idx ,rfl)
+                                  `(((and (= op-idx ,rfl) (= (rdna-exec-srcs-ok 1 c0 0 0) 0)) ,refuse)
+                                    ((= op-idx ,rfl)
                                      (let ((emask (rdna-exec-mask wave)) (lanes (if (= (rdna-wave64 wave) 1) 64 32))
                                            (found 0) (val 0))
                                        (dotimes (l lanes)
@@ -1048,12 +1108,14 @@
                                            (setq val (rdna-read-src32 wave c0 l lit 0) found 1)))
                                        (rdna-sgpr-set32 wave (logand vdst #x7F) val)))))
                               ,@(when rl
-                                  `(((= op-idx ,rl)
+                                  `(((and (= op-idx ,rl) (= (rdna-exec-srcs-ok 3 c0 c1 0) 0)) ,refuse)
+                                    ((= op-idx ,rl)
                                      (let ((lane (logand (rdna-read-src32 wave c1 0 lit 0) 63)))
                                        (rdna-sgpr-set32 wave (logand vdst #x7F)
                                                         (rdna-read-src32 wave c0 lane lit 0))))))
                               ,@(when wl
-                                  `(((= op-idx ,wl)
+                                  `(((and (= op-idx ,wl) (= (rdna-exec-srcs-ok 3 c0 c1 0) 0)) ,refuse)
+                                    ((= op-idx ,wl)
                                      (let ((val (rdna-read-src32 wave c0 0 lit 0))
                                            (lane (logand (rdna-read-src32 wave c1 0 lit 0) 63)))
                                        (rdna-vgpr-set32 wave vdst lane val)))))

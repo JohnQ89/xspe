@@ -7,7 +7,9 @@
 ;;;;   3. structured EXEC-mask if/else + scalar countdown loop;
 ;;;;   4. 64-bit integer carry chain (v_add_co_u32 / v_add_co_ci_u32) + binary64 f64 arithmetic;
 ;;;;   5. global atomics (add, or, and with glc=1 and glc=0);
-;;;;   6. lane transfers (v_readfirstlane_b32, v_readlane_b32, v_writelane_b32) + VOP3 modifiers.
+;;;;   6. lane transfers (v_readfirstlane_b32, v_readlane_b32, v_writelane_b32) + VOP3 modifiers;
+;;;;   7. what a source operand is: VOP3B's bits that are not ABS, the constants and literals of 64-bit operands,
+;;;;      and the operands that the wave has no value for, refused by name.
 
 (in-package :isa.rdna)
 
@@ -257,6 +259,98 @@
     (sopk 's_addk_i32 #x80000000 9 0 #x7FFFFFFF 1)  ; signed overflow
     (sopk 's_mulk_i32 3 9 1 #xFFFFFFFD 1))
   (format t "sopk on the register of sdst, 16 opcodes: ok~%"))
+
+;;; what a source operand is ([RDNA2ISA] 6.2.1 and 13.3.5)
+(let ((wave (make-rdna)) (n 0) (refused 0))
+  (flet ((run (code setup)
+           (load-dwords (append code (xenc 's_endpgm)))
+           (rdna-exec-init wave 1)
+           (funcall setup)
+           (incf n)
+           (rdna-exec-run wave)))
+    ;; VOP3B: SDST lies where VOP3A has ABS. A negative S0 stays negative whatever SDST is, and NEG still negates it
+    (dolist (sdst '(1 2 4 7 10 +src-vcc-lo+))
+      (let ((sdst (if (symbolp sdst) (symbol-value sdst) sdst)))
+        (dolist (neg '(0 1))
+          (check (format nil "v_div_scale_f32 s~D status" sdst)
+                 (run (xenc 'v_div_scale_f32 :vdst 5 :sdst sdst :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2)
+                                             :src2 (rdna-vgpr-operand 1) :neg neg)
+                      (lambda () (rdna-vgpr-set32 wave 1 0 #xC0400000) (rdna-vgpr-set32 wave 2 0 #x3F800000)))
+                 +rdna-exec-ended+)
+          (check (format nil "v_div_scale_f32 s~D neg ~D" sdst neg) (rdna-vgpr-get32 wave 5 0)
+                 (if (= neg 1) #x40400000 #xC0400000))
+          (check "v_div_scale_f64 status"
+                 (run (xenc 'v_div_scale_f64 :vdst 6 :sdst sdst :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 3)
+                                             :src2 (rdna-vgpr-operand 1) :neg neg)
+                      (lambda () (rdna-vgpr-set64 wave 1 0 #xC008000000000000)
+                        (rdna-vgpr-set64 wave 3 0 #x3FF0000000000000)))
+                 +rdna-exec-ended+)
+          (check (format nil "v_div_scale_f64 s~D neg ~D" sdst neg) (rdna-vgpr-get64 wave 6 0)
+                 (if (= neg 1) #x4008000000000000 #xC008000000000000)))
+        ;; the carry forms: integers, the carry in the register that SDST names
+        (loop for (name a b want carry) in '((v_add_co_u32 #x80000001 #x80000002 3 1) (v_add_co_u32 1 2 3 0)
+                                             (v_sub_co_u32 1 2 #xFFFFFFFF 1) (v_subrev_co_u32 1 #x80000000 #x7FFFFFFF 0))
+              do (check (format nil "~A status" name)
+                        (run (xenc name :vdst 5 :sdst sdst :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2))
+                             (lambda () (rdna-vgpr-set32 wave 1 0 a) (rdna-vgpr-set32 wave 2 0 b)))
+                        +rdna-exec-ended+)
+                 (check (format nil "~A s~D" name sdst) (rdna-vgpr-get32 wave 5 0) want)
+                 (check (format nil "~A s~D carry" name sdst) (rdna-sgpr-get32 wave sdst) carry))
+        (run (xenc3 'v_add_co_ci_u32 :vdst 5 :sdst sdst :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2) :src2 8)
+             (lambda () (rdna-sgpr-set32 wave 8 1) (rdna-vgpr-set32 wave 1 0 #xFFFFFFFE) (rdna-vgpr-set32 wave 2 0 1)))
+        (check (format nil "v_add_co_ci_u32 s~D" sdst) (rdna-vgpr-get32 wave 5 0) 0)
+        (check (format nil "v_add_co_ci_u32 s~D carry" sdst) (rdna-sgpr-get32 wave sdst) 1)))
+    ;; an inline float is a double in a 64-bit operand, whatever the instruction makes of the bits
+    (loop for (code want) in '((240 #x3FE0000000000000) (241 #xBFE0000000000000) (242 #x3FF0000000000000)
+                               (243 #xBFF0000000000000) (244 #x4000000000000000) (245 #xC000000000000000)
+                               (246 #x4010000000000000) (247 #xC010000000000000) (248 #x3FC45F306DC9C882))
+          do (run (xenc 's_mov_b64 :sdst 4 :ssrc0 code) (lambda () nil))
+             (check (format nil "s_mov_b64 of ~D" code) (rdna-sgpr-get64 wave 4) want)
+             (run (xenc 'v_lshlrev_b64 :vdst 6 :src0 (rdna-inline-operand 0) :src1 code) (lambda () nil))
+             (check (format nil "v_lshlrev_b64 of ~D" code) (rdna-vgpr-get64 wave 6 0) want)
+             (run (xenc 'v_max_f64 :vdst 6 :src0 code :src1 code) (lambda () nil))
+             (check (format nil "v_max_f64 of ~D" code) (rdna-vgpr-get64 wave 6 0) want))
+    ;; the 32 bits of a literal in a 64-bit operand: zeros above, a signed integer's sign above, a float's upper half
+    (loop for (name lit want) in '((s_mov_b64 #x80000001 #x80000001) (s_ashr_i64 #x80000001 #xFFFFFFFF80000001)
+                                   (s_ashr_i64 #x7FFFFFFF #x7FFFFFFF) (s_lshr_b64 #x80000001 #x80000001))
+          do (run (append (if (eq name 's_mov_b64) (xenc name :sdst 4 :ssrc0 +src-literal+)
+                              (xenc name :sdst 4 :ssrc0 +src-literal+ :ssrc1 (rdna-inline-operand 0)))
+                          (list lit))
+                  (lambda () nil))
+             (check (format nil "~A of the literal ~X" name lit) (rdna-sgpr-get64 wave 4) want))
+    (loop for (name want) in '((v_cmp_lt_i64 1) (v_cmp_lt_u64 0))
+          do (run (append (xenc name :src0 +src-literal+ :vsrc1 1) (list #x80000001))
+                  (lambda () (rdna-vgpr-set64 wave 1 0 5)))
+             (check (format nil "~A of the literal 80000001" name) (rdna-sgpr-get32 wave +src-vcc-lo+) want))
+    (run (append (xenc 'v_ceil_f64 :vdst 6 :src0 +src-literal+) (list #x3FF80000)) (lambda () nil))
+    (check "v_ceil_f64 of the literal 3FF80000" (rdna-vgpr-get64 wave 6 0) #x4000000000000000)
+    ;; no value in the wave: refused by name, and nothing is written
+    (flet ((refuse (code word)
+             (check (format nil "~D status" code)
+                    (run word (lambda () (rdna-sgpr-set32 wave 4 #xCAFE) (rdna-vgpr-set32 wave 5 0 #xCAFE)))
+                    +rdna-exec-refused+)
+             (check (format nil "~D named" code) *rdna-exec-bad-src* code)
+             (check (format nil "~D s4" code) (rdna-sgpr-get32 wave 4) #xCAFE)
+             (check (format nil "~D v5" code) (rdna-vgpr-get32 wave 5 0) #xCAFE)
+             (incf refused)))
+      (dolist (code '(209 232 233 234 235 236 237 238 239 249 250 254))
+        ;; the encoder may refuse such a source as well: it goes into the word by hand
+        (let ((v (append (list (logior (first (xenc 'v_mov_b32 :vdst 5 :src0 0)) code)) (list 0))))
+          (refuse code v)
+          (refuse code (append (list (logior (first (xenc 'v_add_f32 :vdst 5 :src0 0 :vsrc1 1)) code)) (list 0)))
+          (refuse code (append (list (logior (first (xenc 'v_readfirstlane_b32 :vdst 4 :src0 0)) code)) (list 0))))
+        (refuse code (list (logior (first (xenc 's_mov_b32 :sdst 4 :ssrc0 0)) code)))
+        (refuse code (list (logior (first (xenc 's_and_b32 :sdst 4 :ssrc0 1 :ssrc1 0)) (ash code 8))))
+        (let ((w (xenc 'v_fma_f32 :vdst 5 :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 1) :src2 0)))
+          (refuse code (list (first w) (logior (second w) (ash code 18)))))
+        (format t " ~D ~A" code (rdna-src-name code)))
+      (format t "~%"))
+    ;; a field that the instruction does not read is no reason
+    (let ((w (xenc 'v_mul_lo_u32 :vdst 5 :src0 (rdna-inline-operand 6) :src1 (rdna-inline-operand 7))))
+      (check "v_mul_lo_u32 with a code in SRC2" (run (list (first w) (logior (second w) (ash 254 18))) (lambda () nil))
+             +rdna-exec-ended+)
+      (check "v_mul_lo_u32" (rdna-vgpr-get32 wave 5 0) 42)))
+  (format t "source operands: ~D runs, ~D refused by name~%" n refused))
 
 (format t "~D wrong~%" *wrong*)
 (unless (= *wrong* 0) (error "~D rdna_exec checks failed" *wrong*))
