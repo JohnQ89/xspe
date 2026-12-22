@@ -20,30 +20,31 @@
 
 ;;; ---- callbacks ---------------------------------------------------------------------
 ;;;; Four slots of (callback OPD, userdata). The platform posts events with
-;;;; sysutil-post-event; cellSysutilCheckCallback delivers each pending
-;;;; event to every registered slot. It calls a guest callback
+;;;; sysutil-post-event; cellSysutilCheckCallback takes them one at a time
+;;;; and delivers each to every registered slot. It calls a guest callback
 ;;;; f(status, param, userdata) by a tail call whose return address is
 ;;;; cellSysutilCheckCallback's own thunk, so the callback's return
 ;;;; re-enters it to deliver the rest; when nothing is left it returns
 ;;;; CELL_OK to its original caller.
+;;;;
+;;;; Several threads of a game call it, at the same time too. The system's
+;;;; library keeps the event it took and where to return on the caller's
+;;;; stack, and only the queue is shared ([PS3SYSUTIL] in docs/refs.md): each
+;;;; thread delivers the events it took and returns to its own caller, none
+;;;; waits for another's callback or is refused, and a callback that calls
+;;;; it again gets the events that follow. So it is here (hle-frame-push).
 
 (defconstant sysutil-queue-size 16)
 
 (declaim (type (simple-array (unsigned-byte 32) (4)) *sysutil-cb-func* *sysutil-cb-data*)
          (type (simple-array (unsigned-byte 64) (16)) *sysutil-ev-status* *sysutil-ev-param*)
-         (type (unsigned-byte 32) *sysutil-ev-head* *sysutil-ev-count* *sysutil-next-slot* *sysutil-in-check*)
-         (type (unsigned-byte 64) *sysutil-cur-status* *sysutil-cur-param* *sysutil-ret-lr*))
+         (type (unsigned-byte 32) *sysutil-ev-head* *sysutil-ev-count*))
 (defparameter *sysutil-cb-func* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sysutil-cb-data* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sysutil-ev-status* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sysutil-ev-param* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sysutil-ev-head* 0)
 (defparameter *sysutil-ev-count* 0)
-(defparameter *sysutil-next-slot* 4)  ; next slot to receive the current event; 4 = none
-(defparameter *sysutil-in-check* 0)   ; 1 while delivering
-(defparameter *sysutil-cur-status* 0)
-(defparameter *sysutil-cur-param* 0)
-(defparameter *sysutil-ret-lr* 0)
 
 ;; 1 once the game lets the system's background music play over its own
 ;; sound (cellSysutilEnableBgmPlayback)
@@ -56,9 +57,7 @@
 (defun sysutil-reset ()
   (dotimes (i 4) (setf (aref *sysutil-cb-func* i) 0 (aref *sysutil-cb-data* i) 0))
   (dotimes (i 8192) (setf (aref *sysmod-loaded* i) 0))
-  (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-next-slot* 4 *sysutil-in-check* 0
-        *sysutil-cur-status* 0 *sysutil-cur-param* 0 *sysutil-ret-lr* 0
-        *sysutil-bgm-enabled* 0))
+  (setq *sysutil-ev-head* 0 *sysutil-ev-count* 0 *sysutil-bgm-enabled* 0))
 
 ;; the platform's way in: queue an event (e.g. CELL_SYSUTIL_REQUEST_EXITGAME
 ;; when the window closes); -> 1, or 0 when the queue is full
@@ -86,32 +85,34 @@
                    (aref *sysutil-cb-data* slot) 0)
              cell_ok)))
 
+;; its frame's words: the event in hand (status, param) and the next slot to receive it, 4 for none
 (defhle "cellSysutil" "cellSysutilCheckCallback" ()
   (:returns void)
-  (when (= *sysutil-in-check* 0)
-    (setq *sysutil-in-check* 1
-          *sysutil-ret-lr* (ppu-lr cpu)))
-  (loop
-    (loop while (< *sysutil-next-slot* 4) do
-      (let ((s *sysutil-next-slot*))
-        (setq *sysutil-next-slot* (+ s 1))
-        (when (/= (aref *sysutil-cb-func* s) 0)
-          (hle-tail-call cpu (aref *sysutil-cb-func* s)
-                         (hle-thunk-address (hle-index "cellSysutil" "cellSysutilCheckCallback"))
-                         *sysutil-cur-status* *sysutil-cur-param* (aref *sysutil-cb-data* s))
-          (return-from hle nil))))
-    ;; a message dialog that ended (msgdlg.lisp) is told after the events
-    (when (and (= *sysutil-ev-count* 0) (msgdlg-deliver cpu))
-      (return-from hle nil))
-    (when (= *sysutil-ev-count* 0) (return))
-    (setq *sysutil-cur-status* (aref *sysutil-ev-status* *sysutil-ev-head*)
-          *sysutil-cur-param* (aref *sysutil-ev-param* *sysutil-ev-head*)
-          *sysutil-ev-head* (mod (+ *sysutil-ev-head* 1) sysutil-queue-size)
-          *sysutil-ev-count* (- *sysutil-ev-count* 1)
-          *sysutil-next-slot* 0))
-  (setq *sysutil-in-check* 0)
-  (setf (ppu-npc cpu) *sysutil-ret-lr*
-        (hle-gpr cpu 3) cell_ok))
+  (let ((thunk (hle-thunk-address (hle-index "cellSysutil" "cellSysutilCheckCallback"))))
+    (unless (= (ppu-npc cpu) thunk)       ; a call; else a callback returned
+      (hle-frame-push cpu)
+      (hle-frame-word-set cpu 2 4))
+    (loop
+      (let ((s (wrap 32 (hle-frame-word cpu 2))))
+        (declare (type (unsigned-byte 32) s))
+        (loop while (and (< s 4) (= (aref *sysutil-cb-func* s) 0)) do (setq s (+ s 1)))
+        (when (< s 4)
+          (hle-frame-word-set cpu 2 (+ s 1))
+          (hle-tail-call cpu (aref *sysutil-cb-func* s) thunk
+                         (hle-frame-word cpu 0) (hle-frame-word cpu 1) (aref *sysutil-cb-data* s))
+          (return)))
+      (when (= *sysutil-ev-count* 0)
+        ;; a message dialog that ended (msgdlg.lisp) is told after the events
+        (hle-frame-word-set cpu 2 4)
+        (unless (msgdlg-deliver cpu)
+          (hle-frame-return cpu)
+          (setf (hle-gpr cpu 3) cell_ok))
+        (return))
+      (hle-frame-word-set cpu 0 (aref *sysutil-ev-status* *sysutil-ev-head*))
+      (hle-frame-word-set cpu 1 (aref *sysutil-ev-param* *sysutil-ev-head*))
+      (hle-frame-word-set cpu 2 0)
+      (setq *sysutil-ev-head* (mod (+ *sysutil-ev-head* 1) sysutil-queue-size)
+            *sysutil-ev-count* (- *sysutil-ev-count* 1)))))
 
 ;;; ---- system parameters ---------------------------------------------------------------
 ;;;; The console's settings, as the user configured them (defaults: US

@@ -161,6 +161,37 @@
                collect `(setf (aref (ppu-gpr ,c) ,r) (ldb (byte 64 0) ,a)))
        nil)))
 
+;; A function that calls guest functions one after another (hle-tail-call back to its own thunk) keeps what it
+;; has to remember between two of them in a frame on the calling thread's stack, as a guest function does: two
+;; threads can be in it at once, and a callback can call it again. HLE-FRAME-PUSH makes the frame (the ABI's
+;; back chain and the 112 bytes the callee may use, then 4 words of the function's own) and keeps LR in the
+;; caller's; HLE-FRAME-WORD is word I of it, which the callback's return finds at the same r1;
+;; HLE-FRAME-RETURN drops it and returns to the caller.
+(defconstant hle-frame-size 144)
+
+(defun hle-frame-push (cpu)
+  (declare (type ppu cpu))
+  (let ((sp (hle-gpr cpu 1)))
+    (declare (type (unsigned-byte 64) sp))
+    (mem-write 64 (wrap 32 (+ sp 16)) (ppu-lr cpu))
+    (mem-write 64 (wrap 32 (- sp hle-frame-size)) sp)
+    (setf (hle-gpr cpu 1) (wrap 64 (- sp hle-frame-size)))
+    nil))
+
+(defun hle-frame-word-ea (cpu i)
+  (declare (type ppu cpu) (type (unsigned-byte 32) i))
+  (wrap 32 (+ (hle-gpr cpu 1) 112 (* 8 i))))
+
+(defmacro hle-frame-word (cpu i) `(mem-read 64 (hle-frame-word-ea ,cpu ,i)))
+(defmacro hle-frame-word-set (cpu i v) `(mem-write 64 (hle-frame-word-ea ,cpu ,i) ,v))
+
+(defun hle-frame-return (cpu)
+  (declare (type ppu cpu))
+  (let* ((sp (mem-read 64 (wrap 32 (hle-gpr cpu 1)))) (lr (mem-read 64 (wrap 32 (+ sp 16)))))
+    (declare (type (unsigned-byte 64) sp lr))
+    (setf (hle-gpr cpu 1) sp (ppu-lr cpu) lr (ppu-npc cpu) lr)
+    nil))
+
 ;;; ---- definitions -----------------------------------------------------------
 
 (declaim (type (unsigned-byte 1) *hle-retry*))

@@ -5,6 +5,13 @@ ok post
 ok callback called
 ok callback returns to the checker
 ok checker done
+ok a second thread returns to its own caller
+ok it delivers the event it took
+ok the first returns to its caller, not to the checker
+ok and so does the second
+ok a callback's own call delivers the next event
+ok and returns into the callback
+ok whose return ends the outer one
 ok unregister
 ok lang
 ok enter button

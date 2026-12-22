@@ -8942,6 +8942,12 @@ code is never translated or copied. Cite the file and the commit.
   none, answer `0x8002B106`), its sysutil events (`0x502` once it is there, `0x503` once the
   user is done, `0x504` once it is gone), the text an unload copies (as many characters as
   the game has room for, then a 0), and its width and height by type and by the TV's lines.
+- **[PS3SYSUTIL]** The PS3 system software's `libsysutil.sprx` of [PS3OSK], read the same way
+  (src/sys/ps3/lv2/sysutil.lisp): `cellSysutilCheckCallback` takes the system's events one at a
+  time, under a mutex it lets go before it calls anybody, until there is none, and calls every
+  registered callback for each, slot 0 first. The event and the return address are on the
+  calling thread's stack: two threads in it at once each deliver the events they took, neither
+  is refused or waits for the other's callbacks, and a callback can call it again.
 - **[UCAS-CFRONT]** ucas's cfront, https://github.com/scarletnx/ucas, commit
   `6371648fe1c6258e526a9ee7076be9fa1e2f7b3d` (GPL-3.0-or-later): its C preprocessor and
   lexer (`src/cf_pp.c`), its parser and type checker (`src/cf_parse.c`), their

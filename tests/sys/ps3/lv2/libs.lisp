@@ -27,6 +27,38 @@
   (setf (aref (ppu-gpr cpu) 3) 99)
   (call cpu su (nid "cellSysutilCheckCallback"))
   (check "checker done" (list (r3 cpu) (ppu-npc cpu)) (list cell_ok #x5000))
+  ;; two threads in it at once: the second comes while the first is inside its callback
+  (let ((other (make-cpu :lr #x6000 :sp #xD0030000))
+        (thunk (hle-thunk-address (hle-index "cellSysutil" "cellSysutilCheckCallback"))))
+    (sysutil-post-event #x801 0)
+    (call cpu su (nid "cellSysutilCheckCallback"))
+    (call other su (nid "cellSysutilCheckCallback"))
+    (check "a second thread returns to its own caller"
+           (list (r3 other) (ppu-npc other) (ppu-lr other) (aref (ppu-gpr other) 1)) (list cell_ok #x6000 #x6000 #xD0030000))
+    ;; an event for each: neither gets the other's
+    (setf (ppu-lr other) #x6000)
+    (sysutil-post-event #x802 7)
+    (call other su (nid "cellSysutilCheckCallback"))
+    (check "it delivers the event it took"
+           (list (ppu-npc other) (aref (ppu-gpr other) 3) (aref (ppu-gpr other) 4)) (list #x7000 #x802 7))
+    (call cpu su (nid "cellSysutilCheckCallback"))
+    (check "the first returns to its caller, not to the checker"
+           (list (ppu-npc cpu) (ppu-lr cpu) (aref (ppu-gpr cpu) 1)) (list #x5000 #x5000 #xD0010000))
+    (call other su (nid "cellSysutilCheckCallback"))
+    (check "and so does the second" (list (ppu-npc other) (aref (ppu-gpr other) 1)) (list #x6000 #xD0030000))
+    ;; a callback that calls it again, from a frame of its own: the inner call delivers what follows
+    (sysutil-post-event #x801 0)
+    (sysutil-post-event #x802 0)
+    (call cpu su (nid "cellSysutilCheckCallback"))
+    (let ((sp (aref (ppu-gpr cpu) 1)))
+      (setf (aref (ppu-gpr cpu) 1) (- sp #x80) (ppu-lr cpu) #x7100)
+      (call cpu su (nid "cellSysutilCheckCallback"))
+      (check "a callback's own call delivers the next event" (list (ppu-npc cpu) (aref (ppu-gpr cpu) 3)) (list #x7000 #x802))
+      (call cpu su (nid "cellSysutilCheckCallback"))
+      (check "and returns into the callback" (list (ppu-npc cpu) (aref (ppu-gpr cpu) 1)) (list #x7100 (- sp #x80)))
+      (setf (aref (ppu-gpr cpu) 1) sp (ppu-lr cpu) thunk))
+    (call cpu su (nid "cellSysutilCheckCallback"))
+    (check "whose return ends the outer one" (list (ppu-npc cpu) (aref (ppu-gpr cpu) 1)) (list #x5000 #xD0010000)))
   (call cpu su (nid "cellSysutilUnregisterCallback") 1)
   (check "unregister" (r3 cpu) cell_ok))
 
