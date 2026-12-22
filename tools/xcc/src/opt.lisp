@@ -249,7 +249,8 @@
 
 (defun opt-fn-begin ()
   (when (= (lw no-opt) 0)
-    (setf (opt active) 1 (opt ovf) 0 (opt fn-start) (lw nw) (opt nflab) 0))
+    (setf (opt active) 1 (opt ovf) 0 (opt fn-start) (lw nw) (opt nflab) 0)
+    (fval-begin))
   0)
 
 (defun opt-note-word ()
@@ -1355,6 +1356,28 @@
            (wr r))))))
   0)
 
+(defun opt-solve-liveness ()
+  "B-IN and B-OUT of the NB blocks from B-USE and B-DEF, backward until none changes -> 1, or 0 after 32 rounds"
+  (let ((nb (opt nb)) (changed 1) (iter 0))
+    (declare (type (unsigned-byte 32) nb changed iter))
+    (loop while (and (= changed 1) (< iter 32))
+          do (setq changed 0 iter (+ iter 1))
+             (loop for bi from (- nb 1) downto 0
+                   do (let ((s0 (opt b-s0 bi)) (s1 (opt b-s1 bi)) (ub (* 4 bi)))
+                        (declare (type (unsigned-byte 32) s0 s1 ub))
+                        (dotimes (wi 4)
+                          (let ((o 0))
+                            (declare (type (unsigned-byte 64) o))
+                            (when (/= s0 0) (setq o (logior o (opt b-in (+ (* 4 (- s0 1)) wi)))))
+                            (when (/= s1 0) (setq o (logior o (opt b-in (+ (* 4 (- s1 1)) wi)))))
+                            (let ((ni (logior (opt b-use (+ ub wi))
+                                              (logand o (logand (lognot (opt b-def (+ ub wi))) #xFFFFFFFFFFFFFFFF)))))
+                              (declare (type (unsigned-byte 64) ni))
+                              (when (or (/= o (opt b-out (+ ub wi))) (/= ni (opt b-in (+ ub wi))))
+                                (setf (opt b-out (+ ub wi)) o (opt b-in (+ ub wi)) ni)
+                                (setq changed 1))))))))
+    (- 1 changed)))
+
 (defun opt-build-liveness (n &optional (skip-save-obj 0) (blocks-only 0))
   "Build basic blocks and solve exact 256-bit CFG liveness. Returns 1 if exact, 0 if fell back."
   (declare (type (unsigned-byte 32) n skip-save-obj))
@@ -1420,31 +1443,12 @@
                         ((or (= op +o-bnz+) (= op +o-bz+)) (setf (opt b-s0 bi) tgt (opt b-s1 bi) fall))
                         ((or (= op +o-jr+) (= op +o-halt+)) (setf (opt b-s0 bi) 0 (opt b-s1 bi) 0))
                         (t (setf (opt b-s0 bi) fall (opt b-s1 bi) 0)))))))))
-    ;; Solve backward dataflow fixed point (bounded to 32 iterations)
-    (let ((changed (- 1 blocks-only)) (iter 0))
-      (declare (type (unsigned-byte 32) changed iter))
-      (loop while (and (= changed 1) (< iter 32))
-            do (setq changed 0 iter (+ iter 1))
-               (loop for bi from (- nb 1) downto 0
-                     do (let ((s0 (opt b-s0 bi)) (s1 (opt b-s1 bi)) (ub (* 4 bi)))
-                          (declare (type (unsigned-byte 32) s0 s1 ub))
-                          (dotimes (wi 4)
-                            (let ((o 0))
-                              (declare (type (unsigned-byte 64) o))
-                              (when (/= s0 0) (setq o (logior o (opt b-in (+ (* 4 (- s0 1)) wi)))))
-                              (when (/= s1 0) (setq o (logior o (opt b-in (+ (* 4 (- s1 1)) wi)))))
-                              (let ((ni (logior (opt b-use (+ ub wi))
-                                                (logand o (logand (lognot (opt b-def (+ ub wi))) #xFFFFFFFFFFFFFFFF)))))
-                                (declare (type (unsigned-byte 64) ni))
-                                (when (or (/= o (opt b-out (+ ub wi))) (/= ni (opt b-in (+ ub wi))))
-                                  (setf (opt b-out (+ ub wi)) o (opt b-in (+ ub wi)) ni)
-                                  (setq changed 1))))))))
-      (when (= changed 1)
-        ;; Did not converge in 32 iters -> conservatively mark all regs live-in and live-out
-        (dotimes (bi nb)
-          (dotimes (wi 4)
-            (setf (opt b-in (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF
-                  (opt b-out (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF))))))
+    (when (and (= blocks-only 0) (= (opt-solve-liveness) 0))
+      ;; Did not converge in 32 iters -> conservatively mark all regs live-in and live-out
+      (dotimes (bi nb)
+        (dotimes (wi 4)
+          (setf (opt b-in (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF
+                (opt b-out (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF)))))
   1)
 
 (defun opt-bwd-clear-pending ()
@@ -6037,6 +6041,9 @@
     (opt-pass-forward n)
     (opt-trim-callee-saves n (opt-pass-backward n))
     (when (= (opt-pass-dead-saves n) 1)
+      (opt-pass-backward n))
+    (when (= (opt-pass-frame-values n) 1)
+      (opt-pass-forward n)
       (opt-pass-backward n))
     (opt-pass-cfg n)
     (opt-mark-targets n)

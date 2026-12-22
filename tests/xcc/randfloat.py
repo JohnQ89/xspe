@@ -8,10 +8,9 @@ cbcaot, linked with the host's C library, and must print what the build's C comp
 
 No behaviour is undefined: a float goes to an integer after a clamp, and every index is masked. C does not say which
 NaN an operation gives, so a NaN's bits are printed as one value and no program reads a NaN's sign."""
-import os
 import random
-import subprocess
-import sys
+
+import randrun
 
 HEAD = """#include <stdio.h>
 #include <string.h>
@@ -196,44 +195,4 @@ def program(seed):
                               '\tprintf("end %016llx\\n", h);', "\treturn 0;", "}", ""])
 
 
-def run(*command, **more):
-    p = subprocess.run(command, stderr=subprocess.PIPE, timeout=120, **more)
-    if p.returncode:
-        sys.exit("%s: %d\n%s" % (" ".join(command), p.returncode, p.stderr.decode()[-2000:]))
-    return p.stdout
-
-
-def main():
-    if len(sys.argv) == 2:
-        print(program(int(sys.argv[1])), end="")
-        return
-    xcc, libc, cbcaot, runtime, cc, out = sys.argv[1:7]
-    first, last, options = int(sys.argv[7]), int(sys.argv[8]), sys.argv[9:]
-    os.makedirs(out, exist_ok=True)
-    path = lambda name: os.path.join(out, name)
-    library = [os.path.join(libc, x) for x in
-               ("start.c", "stdio.c", "sys.c", "malloc.c", "string.c", "ctype.c", "stdlib.c")]
-    wrong = []
-    for seed in range(first, last + 1):
-        with open(path("t.c"), "w") as f:
-            f.write(program(seed))
-        # not optimized: Clang 23.1.6 at -O1 makes (0.0 / v) * w of a v that is 0 to w * 0.0, no NaN
-        run(cc, "-w", "-O0", "-fno-builtin", "-ffp-contract=off", path("t.c"), "-o", path("cc"), "-lm")
-        want = run(path("cc"), stdout=subprocess.PIPE)
-        for level in ("-O0", "-O2"):
-            run(xcc, level, "--native", "--exe", path("t.img"), path("t.c"), *library)
-            with open(path("t.o"), "wb") as f:
-                run(cbcaot, *options, path("t.img"), stdout=f)
-            run(cc, path("t.o"), runtime, "-o", path("t"), "-lm", "-lpthread")
-            p = subprocess.run([path("t")], stdout=subprocess.PIPE, timeout=120)
-            if p.returncode or p.stdout != want:
-                differs = [g for g, w in zip(p.stdout.split(b"\n"), want.split(b"\n")) if g != w]
-                print("seed %d %s: status %d, first wrong line: %s"
-                      % (seed, level, p.returncode, differs[0].decode() if differs else "none"))
-                wrong.append(seed)
-    if wrong:
-        sys.exit("randfloat: %d of %d programs wrong" % (len(set(wrong)), last - first + 1))
-    print("randfloat ok: %d programs" % (last - first + 1))
-
-
-main()
+randrun.main("randfloat", program)

@@ -386,6 +386,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                             ${PROJECT_SOURCE_DIR}/tools/xcc/libc $<TARGET_FILE:cbcaot> $<TARGET_FILE:cbcaot_rt>
                             ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_randfloat_${cpu} 1 30 ${cc_words_cpu})
                 endforeach()
+                # and of small structs and unions, whose code does not depend on the processor
+                add_test(NAME xcc_randstruct
+                    COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/randstruct.py $<TARGET_FILE:xcc>
+                        ${PROJECT_SOURCE_DIR}/tools/xcc/libc $<TARGET_FILE:cbcaot> $<TARGET_FILE:cbcaot_rt>
+                        ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_randstruct 1 40 --march=native)
             endif()
             add_test(NAME xcc_fp_loop_res
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_fpres_cross}
@@ -432,6 +437,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_frame
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/frame.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame -P ${cc_t}/frame.cmake)
+        add_test(NAME xcc_frame_values
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/frame_values.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_frame_values -P ${cc_t}/frame_values.cmake)
         add_test(NAME xcc_noreturn
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc
                 -DSRC=${cc_t}/noreturn.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_noreturn -P ${cc_t}/noreturn.cmake)

@@ -42,6 +42,7 @@
     (declare (type (unsigned-byte 32) at))
     (setf (lw floc) (+ at size))
     (when (> (lw floc) (lw fhigh)) (setf (lw fhigh) (lw floc)))
+    (fval-object at size)
     at))
 
 (defun local-off (s)
