@@ -85,15 +85,21 @@ errors, lanes, a cost a word), or from its map, declared once:
 
 ```lisp
 (defbusmap PREFIX STATE :order ORDER :sizes SIZES
+  [:addr-mask MASK] [:default (:read DRFN :write DWFN)]
   :devices ((NAME BASE SIZE :read RFN :write WFN [:share S]) ...))
 ```
 
 `(RFN offset bytes)` gives the value, `(WFN offset bytes value)` writes. RAM that the map names
 among its devices is `(NAME BASE SIZE :ram t)`: the flat memory, with no device call (the DSPs'
-VTCM, 2 MiB at `09c00000h` between the fast L2VIC and the other devices). The bus functions
+VTCM, 2 MiB at `09c00000h` between the fast L2VIC and the other devices). Optional `:addr-mask`
+masks the bus address before decode (defaulting to the ISA's `defbus` `:addr-mask`, such as
+`#xFFFF` for 16-bit buses), and elides the outer window compare when the device window covers the
+entire masked address space. Optional `:default (:read DRFN :write DWFN)` handles addresses outside
+all devices and `:ram` entries instead of falling back to the flat memory. The bus functions
 compare the window of all the devices (the RAM aside), then each device's range, and call the
-device or the flat path that `defbus` declared. The aDSP's and cDSP's map
-(`src/sys/adsp/dev.lisp`) is the only one so far.
+device, `:default`, or the flat path that `defbus` declared. The maps on `defbusmap` so far are
+the aDSP's and cDSP's (`src/sys/adsp/dev.lisp`) and the Mega Drive's Z80
+(`src/sys/md/z80bus.lisp`).
 
 ## The window inline
 
@@ -140,8 +146,10 @@ the bus function (`:window`) or inlines the whole device dispatch (`:inline`) is
 The result is the call's, as the bus function compares the same window first. An expansion before
 the map is known is the call. ECL compiles each file as it loads, so the ECL oracle runs the calls,
 with the same results. A machine that defines its bus by hand has no map, and its accesses stay
-calls: the PS1, PS2, PSP and N64 (MIPS), the GBA and DS (`a32`), the GameCube (`ppc`), the Mega
-Drive (`m68k`, `z80`), the NES and Atari 2600 (`m6502`), the Game Boy (`gbsm83`), the Xbox and Q35
+calls: the PS1, PS2, PSP and N64 (MIPS), the GBA and DS (`a32`: waitstates, mirrors, byte-lane
+quirks, dynamic CP15 TCM / dual-CPU switching, and `src/rec/a32.lisp` pure-load detection), the
+GameCube (`ppc`), the Mega Drive's 68000 (`m68k`: per-cycle bus timing, 32-bit splitting, mirrors,
+and byte-lane quirks), the NES and Atari 2600 (`m6502`), the Game Boy (`gbsm83`), the Xbox and Q35
 (`i386`), the Switch (`a64`, `a32`).
 
 ## The MMIO mechanism
