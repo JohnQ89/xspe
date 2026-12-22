@@ -150,10 +150,11 @@
     (let* ((vec-params (loop for p in params for k in okinds when (eq k :v128) collect p))
            (imm-widths (loop for p in params for k in okinds
                              when (and (consp k) (eq (car k) :imm)) collect (cons p (second k))))
-           (body (if (and (consp body) (eq (car body) 'wrap) (eql (second body) 128) (= (length body) 3)
-                          (consp (third body)) (member (car (third body)) '(vmap logand logior logxor)))
-                     (third body)
-                     body)))
+           (body (choice-as-lane-map
+                  (if (and (consp body) (eq (car body) 'wrap) (eql (second body) 128) (= (length body) 3)
+                           (consp (third body)) (member (car (third body)) '(vmap logand logior logxor if)))
+                      (third body)
+                      body))))
       (cond
         ;; 1. Pure 128-bit bitwise logic: valid at every lane width (8, 16, 32, 64)
         ((and vec-params (null imm-widths) (cell-pure-bitwise-p body vec-params 128))

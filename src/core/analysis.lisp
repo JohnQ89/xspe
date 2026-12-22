@@ -270,6 +270,22 @@
         (loop for tg in targets for i from 0
               collect (or (gethash (target-key tg) ranks) i)))))
 
+  (defun choice-as-lane-map (x)
+    "X, a choice (if TEST M N) of two lane maps (vmap W (lambda PARAMS LANE) registers...) of one width over the same
+     registers, as one lane map with the choice in its lane: an ISA that tests a field before its lanes gives it as a
+     choice. Another X as it is"
+    (if (and (consp x) (eq (car x) 'if) (= (length x) 4))
+        (let ((m (choice-as-lane-map (third x))) (n (choice-as-lane-map (fourth x))))
+          (flet ((lane-map-p (y) (and (consp y) (eq (car y) 'vmap) (consp (third y)) (eq (car (third y)) 'lambda) (= (length (third y)) 3))))
+            (if (and (lane-map-p m) (lane-map-p n) (eql (second m) (second n)) (equal (cdddr m) (cdddr n))
+                     (= (length (second (third m))) (length (second (third n)))))
+                (let ((ps (second (third m))))
+                  `(vmap ,(second m)
+                         (lambda ,ps (if ,(second x) ,(third (third m)) ,(sublis (mapcar #'cons (second (third n)) ps) (third (third n)))))
+                         ,@(cdddr m)))
+                x)))
+        x))
+
   (defun alpha-norm-gensyms (expr)
     "EXPR with bound uninterned symbols (LET/LET*/LAMBDA) replaced by (:g . n) tags for cache keys"
     (let ((n 0) (seen nil))
