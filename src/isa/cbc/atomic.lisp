@@ -17,7 +17,7 @@
 ;;;; Here the steps are the values a run sees with one guest thread, which is what the interpreter
 ;;;; runs (src/sys/cbc has one); a pair makes them atomic and ordered as +CBC-ORDERS+ says (on
 ;;;; x86-64, a total store order: acquire and release are plain moves; seq_cst a lock prefix,
-;;;; xchg, or mfence after a store).
+;;;; xchg, or a locked OR that changes nothing after a store).
 
 (in-package :isa.cbc)
 
