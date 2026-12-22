@@ -23,6 +23,7 @@ COMMON_DIR = os.path.join(ROOT, "tools", "ctil", "resolute", "common")
 WIN32_C = os.path.join(ROOT, "tools", "ctil", "resolute", "win32", "win32.c")
 
 HARNESS_C = r"""
+#define _DEFAULT_SOURCE 1 /* lstat, as unix.c */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -234,6 +235,20 @@ int main(int argc, char **argv)
 		assert(rc == 64);
 		assert(verify_patterned(out, (size_t)rc));
 		printf("ok proc_verify\n");
+		return 0;
+	}
+
+	/* kit DIR KIT: what a kit does with one shader, found or made */
+	if (strcmp(mode, "kit") == 0) {
+		uint64_t kit = strtoull(argv[3], NULL, 16);
+		int32_t got;
+		host_blobcache_set_dir(argv[2]);
+		got = CTIL_N(host_blobcache_kit_get)(kit, klo, khi, out, (uint32_t)sizeof out);
+		if (got == 0)
+			assert(CTIL_N(host_blobcache_kit_put)(kit, klo, khi, payload, (uint32_t)sizeof payload) == 1);
+		assert(CTIL_N(host_blobcache_kit_get)(kit, klo, khi, out, (uint32_t)sizeof out) == (int32_t)sizeof payload);
+		assert(CTIL_N(host_blobcache_kit_get)(kit ^ 1, klo, khi, out, (uint32_t)sizeof out) == 0);
+		printf("%s\n", got ? "found" : "made");
 		return 0;
 	}
 
@@ -501,7 +516,62 @@ def main() -> int:
         assert_no_tmp_files(os.path.join(fs_root, "shader-cache"), "after FS_ROOT test")
         assert_no_tmp_files(sc_dir, "after SHADER_CACHE test")
 
-        # 5. CTIL_NO_BLOBCACHE freestanding stub path
+        # 5. a folder for each kit, the least recently used ones removed, and nothing else
+        kits_dir = os.path.join(td, "kits")
+        name = "fedcba9876543210_0123456789abcdef.bin"
+
+        def kit(n, age=None):
+            """run kit N, whose folder counts as used AGE seconds ago afterwards"""
+            r = subprocess.run([harness_exe, "kit", kits_dir, f"{n:016x}"], capture_output=True, text=True)
+            assert r.returncode == 0, r.stdout + r.stderr
+            if age is not None:
+                used = os.path.join(kits_dir, f"{n:016x}", "used")
+                os.utime(used, (os.stat(used).st_mtime - age,) * 2)
+            return r.stdout.strip(), r.stderr.strip()
+
+        def left():
+            return sorted(int(d, 16) for d in os.listdir(kits_dir) if len(d) == 16 and d[0] == "0")
+
+        assert kit(0x10, 500) == ("made", "")
+        assert kit(0x20, 400) == ("made", "")
+        assert kit(0x30, 300) == ("made", "")
+        assert kit(0x10, 100) == ("found", ""), "a kit finds its own shader again"
+        # what is not a kit's folder: a file and a folder of other names, a folder of a kit's name without "used", an
+        # older cache's blob in the root, and a link of a kit's name to a folder with a "used" and a blob
+        os.makedirs(os.path.join(kits_dir, "saves"))
+        os.makedirs(os.path.join(kits_dir, "0000000000000001"))
+        outside = os.path.join(td, "outside")
+        os.makedirs(outside)
+        others = [os.path.join(kits_dir, "saves", name), os.path.join(kits_dir, "0000000000000001", name),
+                  os.path.join(kits_dir, name), os.path.join(kits_dir, "0000000000000040.txt"),
+                  os.path.join(outside, name), os.path.join(outside, "used")]
+        for p in others:
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("keep")
+            os.utime(p, (1000, 1000))
+        if sys.platform != "win32":
+            os.symlink(outside, os.path.join(kits_dir, "0000000000000002"))
+        # the fourth kit: 0x20 goes, used before the others; 0x10 was made first and used since
+        made, said = kit(0x40, 50)
+        assert made == "made" and said == f"kit: shader cache: 1 files of 1 older kits removed from {kits_dir}", said
+        assert [k for k in left() if k > 2] == [0x10, 0x30, 0x40], left()
+        # a file of the user's in a kit's folder: its blob goes, the file and the folder stay
+        note = os.path.join(kits_dir, f"{0x30:016x}", "note.txt")
+        with open(note, "w", encoding="utf-8") as f:
+            f.write("mine")
+        made, said = kit(0x50, 10)
+        assert made == "made" and "1 files of 0 older kits" in said, said
+        assert os.listdir(os.path.dirname(note)) == ["note.txt"]
+        # and it is no kit's folder any more: the next one to go is 0x10
+        made, said = kit(0x60)
+        assert made == "made" and "1 files of 1 older kits" in said, said
+        assert [k for k in left() if k > 2] == [0x30, 0x40, 0x50, 0x60], left()
+        assert kit(0x40) == ("found", "") and kit(0x50) == ("found", "") and kit(0x60) == ("found", "")
+        for p in others:
+            with open(p, encoding="utf-8") as f:
+                assert f.read() == "keep", p
+
+        # 6. CTIL_NO_BLOBCACHE freestanding stub path
         run_cmd(base_flags + [stub_c, "-o", stub_exe], label="compile stub")
         run_cmd([stub_exe], label="run stub")
 

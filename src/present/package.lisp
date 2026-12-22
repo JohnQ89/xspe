@@ -91,7 +91,7 @@
     #:progs-disk-meta #:make-progs-disk-meta
     #:pdk-mask #:pdk-extra #:pdk-corner #:pdk-nunits #:pdk-blob-len
     #:pdk-units #:pdk-unit-bindless #:pdk-hits #:pdk-misses #:pdk-saves
-    #:host-blobcache-get #:host-blobcache-put
+    #:host-blobcache-kit-get #:host-blobcache-kit-put
     #:progs-disk-reset #:progs-disk-key-lo #:progs-disk-key-hi
     #:progs-disk-pack #:progs-disk-unpack #:progs-disk-load #:progs-disk-save
     #:progs-disk-apply-meta #:progs-disk-save-entry

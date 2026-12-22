@@ -322,16 +322,16 @@
   "persistent on-disk shader cache directory, or 0/off/false/none to disable (default <fs-root>/shader-cache)"
   :when (:os :unix :win32))
 
-(defhost host-blobcache-get ((key-lo u64) (key-hi u64)
-                             (dst (simple-array (unsigned-byte 8) (524288)))
-                             (cap u32)) s32
-  (declare (ignore key-lo key-hi dst cap))
+(defhost host-blobcache-kit-get ((kit u64) (key-lo u64) (key-hi u64)
+                                 (dst (simple-array (unsigned-byte 8) (524288)))
+                                 (cap u32)) s32
+  (declare (ignore kit key-lo key-hi dst cap))
   0)
 
-(defhost host-blobcache-put ((key-lo u64) (key-hi u64)
-                             (src (simple-array (unsigned-byte 8) (524288)))
-                             (len u32)) s32
-  (declare (ignore key-lo key-hi src len))
+(defhost host-blobcache-kit-put ((kit u64) (key-lo u64) (key-hi u64)
+                                 (src (simple-array (unsigned-byte 8) (524288)))
+                                 (len u32)) s32
+  (declare (ignore kit key-lo key-hi src len))
   0)
 
 (defstruct (progs-disk-meta (:conc-name pdk-))
@@ -374,20 +374,20 @@
     (wrap 64 (* (logxor h x) #x100000001B3))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *progs-disk-digest* nil "the digest PROGS-DISK-BACKEND-ID folds in, once it was asked for")
+  (defvar *progs-disk-kit* nil "PROGS-DISK-KIT's id, once it was asked for")
+  (defun progs-disk-kit-id ()
+    "at build time, the first 64 bits of the digest of ctil and of every file it read (%INPUT-DIGEST). The lowerings, the
+     plans and the tables that make a host shader are among them, so a kit never finds a shader that another translator
+     kept. ctil expands what asks for it after the kit's last file is read; one id serves the run, for its loads and its
+     saves are to agree"
+    (or *progs-disk-kit* (setq *progs-disk-kit* (parse-integer (subseq (%input-digest "shader-cache") 0 16) :radix 16))))
   (defun progs-disk-backend-id (tag)
-    "at build time, the id of the back end whose TAG (its name and its blobs' format) this is: TAG, the machine's name
-     and the digest of ctil and of every file it read (%INPUT-DIGEST), folded. The lowerings, the plans and the tables
-     that make a host shader are among them, so a kit never finds a shader that another translator kept. ctil expands
-     what asks for it after the kit's last file is read; one digest serves the run, for its loads and its saves are
-     to agree"
-    (let ((h tag))
-      (flet ((fold (text)
-               (dotimes (i (length text))
-                 (setq h (logand (* (logxor h (char-code (char text i))) #x100000001B3) #xFFFFFFFFFFFFFFFF)))))
-        (fold (symbol-name (or (getf (core:find-model 'core::build nil) :machine) :generic)))
-        (fold (or *progs-disk-digest* (setq *progs-disk-digest* (%input-digest "shader-cache")))))
-      h)))
+    "at build time, TAG (a back end's name and its blobs' format) folded with the machine's name"
+    (let ((h tag) (name (symbol-name (or (getf (core:find-model 'core::build nil) :machine) :generic))))
+      (dotimes (i (length name) h)
+        (setq h (logand (* (logxor h (char-code (char name i))) #x100000001B3) #xFFFFFFFFFFFFFFFF))))))
+
+(defmacro progs-disk-kit () "the folder of this kit's shaders in the cache: what it was made of" (progs-disk-kit-id))
 
 (defun progs-disk-key-lo (backend-id limits-hash stage state-key guest-hash guest-bytes)
   "Low 64 bits of the guest-address-independent 128-bit persistent program cache key."
@@ -508,7 +508,7 @@
   (declare (type u64 key-lo key-hi)
            (type (simple-array (unsigned-byte 8) (262144)) dst-payload)
            (type u32 dst-cap))
-  (let ((got (host-blobcache-get key-lo key-hi *progs-disk-buf* (+progs-disk-cap+))))
+  (let ((got (host-blobcache-kit-get (progs-disk-kit) key-lo key-hi *progs-disk-buf* (+progs-disk-cap+))))
     (declare (type s32 got))
     (when (<= got 0)
       (setf (pdk-misses *progs-disk-meta*) (+ (pdk-misses *progs-disk-meta*) 1))
@@ -532,7 +532,7 @@
     (declare (type u32 total))
     (when (= total 0)
       (return-from progs-disk-save 0))
-    (let ((ok (host-blobcache-put key-lo key-hi *progs-disk-buf* total)))
+    (let ((ok (host-blobcache-kit-put (progs-disk-kit) key-lo key-hi *progs-disk-buf* total)))
       (declare (type s32 ok))
       (if (> ok 0)
           (progn

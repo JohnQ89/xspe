@@ -21,6 +21,12 @@
  *        --deterministic's temporary root) is set.
  *   3. Default: <CTIL_NAME>-fs/shader-cache ("kit-fs/shader-cache").
  *
+ * A blob of host_blobcache_kit_put lies in a folder of its KIT, <dir>/<kit_hex>/: what one build of the kit made and
+ * no other can use. The kits' folders are the subfolders of <dir> named by 16 hex digits that have a file "used",
+ * which is written each time a kit starts to use its folder. When a kit makes its folder, the least recently used ones go until
+ * BLOBCACHE_KITS are left, said once on stderr. What goes is the blobs in them, by name, and a folder that is then
+ * empty: no other file, no link, and nothing beside those folders. host_blobcache_put's blobs, kit 0, lie in <dir>.
+ *
  * Atomic writes write to <dir>/<key_hi_hex>_<key_lo_hex>.<pid>.<tid>.bin.tmp
  * and atomically replace <dir>/<key_hi_hex>_<key_lo_hex>.bin.
  */
@@ -62,6 +68,18 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 	return 0;
 }
 
+int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
+{
+	(void)kit;
+	return CTIL_N(host_blobcache_get)(key_lo, key_hi, dst, cap);
+}
+
+int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	(void)kit;
+	return CTIL_N(host_blobcache_put)(key_lo, key_hi, src, len);
+}
+
 #else /* Win32 + POSIX */
 
 #include <stddef.h>
@@ -75,6 +93,7 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 #endif
 #include <windows.h>
 #else
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -86,6 +105,7 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 #define BLOBCACHE_HDR_BYTES  24u
 #define BLOBCACHE_MAX_LEN    0x7FFFFFFFu
 #define BLOBCACHE_PATH_CAP   1024u
+#define BLOBCACHE_KITS       3u /* two kits side by side and an update of one */
 #define BLOBCACHE_FNV_BASIS  0xcbf29ce484222325ULL
 #define BLOBCACHE_FNV_PRIME  0x100000001b3ULL
 
@@ -281,7 +301,163 @@ static inline int blobcache_format_path(char *out, size_t cap, const char *dir,
 	return n > 0 && (size_t)n < cap;
 }
 
-int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
+/* 1 when S starts with N lower case hex digits */
+static inline int blobcache_hex(const char *s, int n)
+{
+	int i;
+	for (i = 0; i < n; i++)
+		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
+			return 0;
+	return 1;
+}
+
+/* 1 when NAME is one this cache gives a file in a kit's folder: a blob, a blob being written, "used" */
+static inline int blobcache_own_file(const char *name)
+{
+	size_t n = strlen(name);
+	if (strcmp(name, "used") == 0)
+		return 1;
+	if (n < 37 || !blobcache_hex(name, 16) || name[16] != '_' || !blobcache_hex(name + 17, 16) || name[33] != '.')
+		return 0;
+	return strcmp(name + 33, ".bin") == 0 || strcmp(name + n - 8, ".bin.tmp") == 0;
+}
+
+/* FN of each folder (DIRS 1) or each file (DIRS 0) in DIR, no link among them, with when it was written */
+static inline void blobcache_each(const char *dir, int dirs, void (*fn)(void *, const char *, const char *, uint64_t),
+                                  void *arg)
+{
+	char path[BLOBCACHE_PATH_CAP + 260];
+#ifdef _WIN32
+	WIN32_FIND_DATAA e;
+	HANDLE h;
+	snprintf(path, sizeof path, "%s/*", dir);
+	h = FindFirstFileA(path, &e);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	do {
+		int is_dir = (e.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+		if (is_dir != dirs || (e.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || e.cFileName[0] == '.')
+			continue;
+		if (snprintf(path, sizeof path, "%s/%s", dir, e.cFileName) < (int)sizeof path)
+			fn(arg, path, e.cFileName, ((uint64_t)e.ftLastWriteTime.dwHighDateTime << 32) | e.ftLastWriteTime.dwLowDateTime);
+	} while (FindNextFileA(h, &e));
+	FindClose(h);
+#else
+	struct dirent *e;
+	struct stat st;
+	DIR *d = opendir(dir);
+	if (!d)
+		return;
+	while ((e = readdir(d)) != NULL) {
+		if (e->d_name[0] == '.' || snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= (int)sizeof path)
+			continue;
+		if (lstat(path, &st) == 0 && (dirs ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)))
+			fn(arg, path, e->d_name, (uint64_t)st.st_mtime);
+	}
+	closedir(d);
+#endif
+}
+
+static inline void blobcache_used_when(void *arg, const char *path, const char *name, uint64_t when)
+{
+	(void)path;
+	if (strcmp(name, "used") == 0)
+		*(uint64_t *)arg = when;
+}
+
+static inline void blobcache_remove_own(void *arg, const char *path, const char *name, uint64_t when)
+{
+	(void)when;
+	if (blobcache_own_file(name) && remove(path) == 0 && strcmp(name, "used") != 0)
+		++*(uint32_t *)arg;
+}
+
+/* the kits' folders seen, those with a "used": how many, and the least recently used one but KEEP's */
+typedef struct {
+	const char *keep;
+	uint32_t n;
+	uint64_t when;
+	char oldest[BLOBCACHE_PATH_CAP + 260];
+} blobcache_kits;
+
+static inline void blobcache_see_kit(void *arg, const char *path, const char *name, uint64_t when)
+{
+	blobcache_kits *k = (blobcache_kits *)arg;
+	if (strlen(name) != 16 || !blobcache_hex(name, 16))
+		return;
+	when = 0;
+	blobcache_each(path, 0, blobcache_used_when, &when);
+	if (when == 0)
+		return;
+	k->n++;
+	if (strcmp(name, k->keep) == 0)
+		return;
+	if (!k->oldest[0] || when < k->when) {
+		k->when = when;
+		snprintf(k->oldest, sizeof k->oldest, "%s", path);
+	}
+}
+
+/* the least recently used kits' folders in DIR removed until BLOBCACHE_KITS are left, KEEP among them */
+static inline void blobcache_drop_kits(const char *dir, const char *keep)
+{
+	uint32_t blobs = 0, folders = 0, turn;
+	for (turn = 0; turn < 64u; turn++) {
+		blobcache_kits k = {0};
+		k.keep = keep;
+		blobcache_each(dir, 1, blobcache_see_kit, &k);
+		if (k.n <= BLOBCACHE_KITS || !k.oldest[0])
+			break;
+		blobcache_each(k.oldest, 0, blobcache_remove_own, &blobs);
+		/* a folder with a file that is not this cache's stays, and without its "used" it is no kit's any more */
+#ifdef _WIN32
+		folders += RemoveDirectoryA(k.oldest) != 0;
+#else
+		folders += rmdir(k.oldest) == 0;
+#endif
+	}
+	if (folders || blobs)
+		fprintf(stderr, "%s: shader cache: %u files of %u older kits removed from %s\n",
+#ifdef CTIL_NAME
+			CTIL_NAME,
+#else
+			"kit",
+#endif
+			(unsigned)blobs, (unsigned)folders, dir);
+}
+
+/* DIR, the cache's folder, made KIT's in it (0: as it is). The first use of a kit's folder in this process writes
+ * its "used"; MAKE: the folder is made when it is not there, and older ones go */
+static inline int blobcache_kit_dir(char *dir, size_t cap, uint64_t kit, int make)
+{
+	static uint64_t begun;
+	char root[BLOBCACHE_PATH_CAP], path[BLOBCACHE_PATH_CAP], name[17];
+	size_t n = strlen(dir);
+	int made;
+	FILE *f;
+
+	if (kit == 0)
+		return !make || blobcache_mkdirs(dir) == 0;
+	snprintf(root, sizeof root, "%s", dir);
+	snprintf(name, sizeof name, "%016llx", (unsigned long long)kit);
+	if (snprintf(dir + n, cap - n, "%s%s", n && dir[n - 1] != '/' && dir[n - 1] != '\\' ? "/" : "", name) >= (int)(cap - n))
+		return 0;
+	made = !blobcache_is_dir(dir);
+	if (made && (!make || blobcache_mkdirs(dir) != 0))
+		return 0;
+	if (!made && begun == kit)
+		return 1;
+	begun = kit;
+	if (snprintf(path, sizeof path, "%s/used", dir) < (int)sizeof path && (f = fopen(path, "wb")) != NULL) {
+		fputc('\n', f);
+		fclose(f);
+	}
+	if (made)
+		blobcache_drop_kits(root, name);
+	return 1;
+}
+
+int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
 {
 	char dir[BLOBCACHE_PATH_CAP];
 	char path[BLOBCACHE_PATH_CAP];
@@ -293,7 +469,7 @@ int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *ds
 
 	if (!dst || cap == 0)
 		return 0;
-	if (!blobcache_resolve_dir(dir, sizeof dir))
+	if (!blobcache_resolve_dir(dir, sizeof dir) || !blobcache_kit_dir(dir, sizeof dir, kit, 0))
 		return 0;
 	if (!blobcache_format_path(path, sizeof path, dir, key_lo, key_hi, ".bin"))
 		return 0;
@@ -338,7 +514,7 @@ int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *ds
 	return (int32_t)plen;
 }
 
-int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
 {
 	char dir[BLOBCACHE_PATH_CAP];
 	char path[BLOBCACHE_PATH_CAP];
@@ -351,9 +527,7 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 
 	if (!src || len == 0 || len > BLOBCACHE_MAX_LEN)
 		return 0;
-	if (!blobcache_resolve_dir(dir, sizeof dir))
-		return 0;
-	if (blobcache_mkdirs(dir) != 0)
+	if (!blobcache_resolve_dir(dir, sizeof dir) || !blobcache_kit_dir(dir, sizeof dir, kit, 1))
 		return 0;
 	if (!blobcache_format_path(path, sizeof path, dir, key_lo, key_hi, ".bin"))
 		return 0;
@@ -400,6 +574,16 @@ int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8
 	}
 #endif
 	return 1;
+}
+
+int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
+{
+	return CTIL_N(host_blobcache_kit_get)(0, key_lo, key_hi, dst, cap);
+}
+
+int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	return CTIL_N(host_blobcache_kit_put)(0, key_lo, key_hi, src, len);
 }
 
 #endif /* CTIL_DOS_H || CTIL_NO_BLOBCACHE */

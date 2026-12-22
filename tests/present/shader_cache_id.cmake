@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The key of the shaders a presenter keeps on disk has a digest of all that makes them (PROGS-DISK-BACKEND-ID,
+# The folder of the shaders a presenter keeps on disk is a digest of all that makes them (PROGS-DISK-KIT,
 # src/core/gfx/progs.lisp). A program is lowered with INPUT and one file more, read after all of them as a machine's
 # shader translator is. Two texts of that file that differ in a comment alone give two ids, and nothing else in the C
 # differs; the same text gives the same C again. The loads and the saves of one kit have one id.
@@ -12,9 +12,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(WRITE ${OUT}/ask.lisp "(in-package :present)
-(defmacro asked-id () (progs-disk-backend-id 1))
-(defun loads-id () (asked-id))
-(defun saves-id () (asked-id))
+(defun loads-id () (progs-disk-kit))
+(defun saves-id () (progs-disk-kit))
 (define-entry shader-cache-id \"shader_cache_id\" () (if (= (loads-id) (saves-id)) (loads-id) 0))
 ")
 file(WRITE ${OUT}/one/translator.lisp "(in-package :present) ; one translator\n")
