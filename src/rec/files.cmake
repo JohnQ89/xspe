@@ -58,6 +58,7 @@ if(xspe_rec_pairs)
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
         ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/devirt.lisp
         ${CMAKE_CURRENT_LIST_DIR}/idiom.lisp)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}idiom.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}idiom.lisp)

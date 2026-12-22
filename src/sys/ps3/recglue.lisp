@@ -43,10 +43,13 @@
 
 (defun ps3-rec-summary ()
   "the run summary's lines of the recompiler"
-  (say 1 "run: blocks " (udec rec:*rec-blocks*) ", entered " (udec (rec:rec-entered))
-       ", went on through links " (udec (rec:rec-linked))
-       ", native " (udec rec:*rec-native*) ", interpreted " (udec rec:*rec-fallback*)
-       ", code cache full " (udec rec:*rec-resets*))
+  (say-on 1 "run: blocks " (udec rec:*rec-blocks*) ", entered " (udec (rec:rec-entered))
+          ", went on through links " (udec (rec:rec-linked))
+          ", native " (udec rec:*rec-native*) ", interpreted " (udec rec:*rec-fallback*)
+          ", code cache full " (udec rec:*rec-resets*))
+  (when (> rec::*rec-devirt-exits* 0)
+    (say-on 1 ", devirt " (udec rec::*rec-devirt-exits*)))
+  (when (>= *fmt-verbose* 1) (host-newline))
   (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
   (when (>= *fmt-verbose* 1) (rec::rec-say-cache))
   (unless (= rec:*rec-lock-waits* 0)

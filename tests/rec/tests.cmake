@@ -844,6 +844,18 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # PPU code-cache invalidation (os-code-gone: PRX unload/reload at a reclaimed address, chained blocks,
     # and lwarx/stwcx./mfocrf/bctrl lock-free queue parity against the interpreter)
     xspe_lower_run(rec_ppccodegone rec_ppccodegone ${rec_isel} ${rec_t}/ppclv2.lisp ${XSPE_REC} ${rec_t}/ppccodegone.lisp)
+    # PPU guarded devirtualisation (src/rec/devirt.lisp, src/rec/guest.lisp, ppcdevirtfold.lisp):
+    # ppc64-elf OPD virtual calls (proven direct, guarded on vptr with match & mismatch, guarded on
+    # slot with match & mismatch, code invalidation, link-cell exhaustion) against the PPU interpreter
+    set(rec_ppc_devirt_lisp ${rec_isel} ${rec_t}/ppclv2.lisp ${XSPE_REC})
+    list(FIND rec_ppc_devirt_lisp ${rec_core}/ppc.lisp _rec_ppc_at)
+    if(_rec_ppc_at LESS 0)
+        message(FATAL_ERROR "rec_ppc_devirt: XSPE_REC has no src/rec/ppc.lisp to put the fold before")
+    endif()
+    list(INSERT rec_ppc_devirt_lisp ${_rec_ppc_at} ${rec_t}/ppcdevirtfold.lisp)
+    xspe_lower_run(rec_ppc_devirt rec_ppc_devirt NO_ECL ${rec_ppc_devirt_lisp} ${rec_t}/ppcdevirt.lisp)
+    set_tests_properties(rec_ppc_devirt PROPERTIES ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_ppc_devirt OPTS --workers ${xspe_rec_workers})
     # four host threads run one program's blocks at once, translating them as they meet them
     xspe_lower_run(rec_threads rec_threads ${rec_lisp_build} ${rec_t}/threads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
     # 128-bit operands and a declared space in recompiled code: every SPU instruction isel covers on the
