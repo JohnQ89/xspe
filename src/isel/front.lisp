@@ -43,7 +43,7 @@
             guest-predicate-carried-sym guest-predicate-carried-written
             guest-predicate-uncond-codes guest-predicate-plans
             verify-guest-variant prove-guest-variant prove-guest-tilings
-            print-guest-tilings print-guest-proofs dump-guest-tilings
+            print-guest-tilings print-guest-proofs
             sort-plans-by-insn run-sharded-plans)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -2031,17 +2031,4 @@
         (prove-guest-tilings isa host tilings :slots slots :files files
                              :extra-readers extra-readers :fpr-compat fpr-compat :addr-slots addr-slots)
       (prove-report title rows)
-      (format t "~A: ~D proved only under the variant's register numbers~%" title pinned)))
-
-  (defun dump-guest-tilings (var-name tilings header-comment)
-    "print TILINGS as a generated Lisp file binding VAR-NAME and *x86-plan-tiles*"
-    (let ((*print-pretty* nil))
-      (format t ";;;; ~A~%" header-comment)
-      (format t "(in-package :isel)~%")
-      (let ((*package* (find-package :keyword)) (*print-circle* t))
-        (format t "(setq ~S '" var-name)
-        (prin1 tilings)
-        (format t ")~%")
-        (format t "(setq isel::*x86-plan-tiles* (nconc '")
-        (prin1 (x86-plan-tiles (loop for x in tilings append (loop for v in (cdr x) append (mapcar #'cdr (third v))))))
-        (format t " isel::*x86-plan-tiles*))~%")))))
+      (format t "~A: ~D proved only under the variant's register numbers~%" title pinned))))

@@ -41,7 +41,7 @@
 ;;;;    result, and :storage (st) says what it holds.
 ;;;;
 ;;;;  - carry pairs and double-width shifts: derived generically from DEFX86
-;;;;    semantics in carrysh.lisp ((:cf ...), (:cfout ...), (:ofout ...),
+;;;;    semantics in x86carry.lisp ((:cf ...), (:cfout ...), (:ofout ...),
 ;;;;    (:cfout1 ...), (:ofout1 ...), SHLD/SHRD) and exposed via :search-tiles
 ;;;;    (I386-SEARCH-TILES).
 
