@@ -415,4 +415,19 @@
   (ppu-step cpu)
   (expect "VMX with MSR[VEC]=1: executes without fault" (ppu-exc cpu) 0))
 
+;; Targeted SLB/TLB invalidation: slbia preserves SLB entry 0 and its TLB entries ([PPCISA] Book III)
+(let ((cpu (make-ppu)))
+  (setf (aref (ppu-slb-e cpu) 0) (logior #xC000000000000000 (ash 1 27))
+        (aref (ppu-slb-e cpu) 1) (logior #x10000000 (ash 1 27))
+        (aref (ppu-tlb-ea cpu) 1) (logior #xC000000000001000 1)
+        (aref (ppu-tlb-ea cpu) 2) (logior #x0000000010002000 1))
+  (slb64-invalidate-all cpu)
+  (expect "slbia preserves TLB entry matching SLB entry 0 ESID" (aref (ppu-tlb-ea cpu) 1) (logior #xC000000000001000 1))
+  (expect "slbia flushes TLB entry outside SLB entry 0 ESID" (aref (ppu-tlb-ea cpu) 2) 0)
+  ;; slbie flushes only entries matching its ESID
+  (setf (aref (ppu-tlb-ea cpu) 2) (logior #x0000000020002000 1))
+  (slb64-invalidate cpu #x0000000020000000)
+  (expect "slbie preserves unrelated TLB entry" (aref (ppu-tlb-ea cpu) 1) (logior #xC000000000001000 1))
+  (expect "slbie flushes matching ESID TLB entry" (aref (ppu-tlb-ea cpu) 2) 0))
+
 (format t "failures: ~D~%" *fails*)

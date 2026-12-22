@@ -103,5 +103,9 @@ ok MSR[SF]=0: real-mode EA truncated to 32 bits
 ok VMX with MSR[VEC]=0: raises +exc-vmx-unavailable+
 ok VMX unavailable vector is #xF20
 ok VMX with MSR[VEC]=1: executes without fault
+ok slbia preserves TLB entry matching SLB entry 0 ESID
+ok slbia flushes TLB entry outside SLB entry 0 ESID
+ok slbie preserves unrelated TLB entry
+ok slbie flushes matching ESID TLB entry
 failures: 0
 [exit 0]

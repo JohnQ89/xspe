@@ -228,7 +228,8 @@
                (setf (aref (ppu-spr c) n)
                      (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))))
               ((= n isa.ppc::+spr-hdec+)
-               (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)))
+               (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)
+                     (ppu-hdec-due c) (ppu-hdec-due cpu)))
               ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
                (setf (ppu-tbo c) (ppu-tbo cpu)))
               (t (setf (aref (ppu-spr c) n) v)
@@ -266,6 +267,7 @@
             (aref (ppu-spr cpu) isa.ppc::+spr-hrmor+) 0
             (aref (ppu-spr cpu) +spr-pir+) pir
             (ppu-pc cpu) #x100 (ppu-npc cpu) #x104))
+  (setf (ppu-dec-tb cpu) 0 (ppu-hdec-tb cpu) 0 (ppu-dec-due cpu) 1 (ppu-hdec-due cpu) 1)
   nil)
 
 (declaim (type u64 *hv-exits*))
@@ -380,18 +382,33 @@
     (setq *slice-i* at)
     (= due 0)))
 
+(defun tb-to-tick (due)
+  "smallest PPU tick T such that (ppu-timebase T) >= DUE (exact inverse of floor(T * 798 / 32000))"
+  (declare (type u64 due))
+  (floor (+ (* due 16000) 398) 399))
+
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u32 k) (type u64 n))
-  (let ((c (aref *threads* k)) (i 0))
-    (declare (type u64 i))
+  (let* ((c (aref *threads* k)) (i 0)
+         (dec-due-tb (ppu-dec-due c)) (dec-tick (tb-to-tick dec-due-tb))
+         (hdec-due-tb (ppu-hdec-due c)) (hdec-tick (tb-to-tick hdec-due-tb)))
+    (declare (type u64 i dec-due-tb dec-tick hdec-due-tb hdec-tick))
     (setq *now* k)
     (loop
       (when (>= i n) (return +cpu-go+))
       (setq *slice-i* i)
-      ;; the decrementers' interrupts before the instruction, when the description delivers them: the
-      ;; hypervisor decrementer's first ([PPCISA] Book III 5.8: its priority is above the decrementer's)
-      (when (= (+ (ppc-interrupt c #x980) (ppc-interrupt c #x900)) 1) (setq *intrs* (+ *intrs* 1)))
+      ;; refresh precomputed PPU-tick deadlines only when mtspr DEC/HDEC changed the timebase deadline
+      (unless (= (ppu-dec-due c) dec-due-tb)
+        (setq dec-due-tb (ppu-dec-due c) dec-tick (tb-to-tick dec-due-tb)))
+      (unless (= (ppu-hdec-due c) hdec-due-tb)
+        (setq hdec-due-tb (ppu-hdec-due c) hdec-tick (tb-to-tick hdec-due-tb)))
+      ;; the decrementers' interrupts before the instruction, checked via precomputed tick deadlines
+      ;; (hypervisor decrementer first: [PPCISA] Book III 5.8)
+      (let ((now (+ *ticks* i)))
+        (declare (type u64 now))
+        (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq *intrs* (+ *intrs* 1)))
+        (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq *intrs* (+ *intrs* 1))))
       ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
       (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
         (setq *intrs* (+ *intrs* 1)))

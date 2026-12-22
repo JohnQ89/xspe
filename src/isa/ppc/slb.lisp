@@ -48,11 +48,33 @@
 ;;; the SLB instructions' values (4.11.3.1, Figures 32 to 34)
 
 ;;; the TLB/ERAT cache (256-entry direct-mapped by 4 KiB page): caches resolved (EA, PR) -> (RA, wr, exec)
-;;; with exact invalidation on slbmte/slbie/slbia/tlbie/tlbiel/mtspr SDR1 and LV1 HTAB updates.
+;;; with targeted ESID invalidation on slbmte/slbie/slbia and full flush on tlbie/tlbiel/mtspr SDR1/HTAB updates.
 (defun ppc64-tlb-flush (cpu)
   (declare (type ppu cpu))
   (let ((ta (ppu-tlb-ea cpu)))
     (dotimes (i 256) (setf (aref ta i) 0)))
+  nil)
+
+(defun ppc64-tlb-flush-esid (cpu esid)
+  "invalidate TLB entries matching 256 MiB segment ESID (bits 63:28)"
+  (declare (type ppu cpu) (type (unsigned-byte 64) esid))
+  (let ((ta (ppu-tlb-ea cpu))
+        (want (logand esid #xFFFFFFFFF0000000)))
+    (declare (type (unsigned-byte 64) want))
+    (dotimes (i 256)
+      (when (= (logand (aref ta i) #xFFFFFFFFF0000000) want)
+        (setf (aref ta i) 0))))
+  nil)
+
+(defun ppc64-tlb-flush-except-esid (cpu keep-esid)
+  "invalidate all TLB entries except those matching 256 MiB segment KEEP-ESID (slbia preserving SLB entry 0)"
+  (declare (type ppu cpu) (type (unsigned-byte 64) keep-esid))
+  (let ((ta (ppu-tlb-ea cpu))
+        (keep (logand keep-esid #xFFFFFFFFF0000000)))
+    (declare (type (unsigned-byte 64) keep))
+    (dotimes (i 256)
+      (unless (= (logand (aref ta i) #xFFFFFFFFF0000000) keep)
+        (setf (aref ta i) 0))))
   nil)
 
 ;; slbmte: the ESID word is RB's ESID and V (bits 0:36 of RB, LSB 63:27); the VSID word is RS's VSID,
@@ -60,31 +82,41 @@
 ;; 64 entries is masked to 6 bits (the manual says the high bits must be zero: a programming error, not checked).
 (defun slb64-write (cpu rs rb)
   (declare (type ppu cpu) (type (unsigned-byte 64) rs rb))
-  (let ((i (logand rb 63)))
-    (setf (aref (ppu-slb-e cpu) i) (logand rb #xFFFFFFFFF8000000)
-          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFFB0)))
-  (ppc64-tlb-flush cpu)
+  (let* ((i (logand rb 63))
+         (old-e (aref (ppu-slb-e cpu) i))
+         (new-e (logand rb #xFFFFFFFFF8000000)))
+    (declare (type (unsigned-byte 64) old-e new-e))
+    (setf (aref (ppu-slb-e cpu) i) new-e
+          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFFB0))
+    (when (= (ldb (byte 1 27) old-e) 1)
+      (ppc64-tlb-flush-esid cpu old-e))
+    (when (and (= (ldb (byte 1 27) new-e) 1)
+               (/= (logand new-e #xFFFFFFFFF0000000) (logand old-e #xFFFFFFFFF0000000)))
+      (ppc64-tlb-flush-esid cpu new-e)))
   nil)
 
-;; slbie: the entry whose ESID (RB 0:35) and V are set loses its V (the class is not checked:
-;; there is no lookaside state to optimise by it)
+;; slbie: the entry whose ESID (RB 0:35) and V are set loses its V; flush only matching TLB entries
 (defun slb64-invalidate (cpu rb)
   (declare (type ppu cpu) (type (unsigned-byte 64) rb))
   (let ((esid (logand rb #xFFFFFFFFF0000000)))
     (dotimes (i 64)
       (let ((e (aref (ppu-slb-e cpu) i)))
         (when (and (= (ldb (byte 1 27) e) 1) (= (logand e #xFFFFFFFFF0000000) esid))
-          (setf (aref (ppu-slb-e cpu) i) (logand e (lognot (ash 1 27))))))))
-  (ppc64-tlb-flush cpu)
+          (setf (aref (ppu-slb-e cpu) i) (logand e (lognot (ash 1 27)))))))
+    (ppc64-tlb-flush-esid cpu esid))
   nil)
 
-;; slbia: every entry but entry 0 loses its V; its other fields are left as they are (the manual makes them
-;; undefined) ([PEM64] slbia: "for each SLB entry except SLB entry 0 SLBE[V] <- 0")
+;; slbia: every entry but entry 0 loses its V ([PPCISA] Book III, [PEM64] slbia: "for each SLB entry
+;; except SLB entry 0 SLBE[V] <- 0"); preserve TLB entries belonging to SLB entry 0 when valid
 (defun slb64-invalidate-all (cpu)
   (declare (type ppu cpu))
   (loop for i from 1 below 64
         do (setf (aref (ppu-slb-e cpu) i) (logand (aref (ppu-slb-e cpu) i) (lognot (ash 1 27)))))
-  (ppc64-tlb-flush cpu)
+  (let ((e0 (aref (ppu-slb-e cpu) 0)))
+    (declare (type (unsigned-byte 64) e0))
+    (if (= (ldb (byte 1 27) e0) 1)
+        (ppc64-tlb-flush-except-esid cpu e0)
+        (ppc64-tlb-flush cpu)))
   nil)
 
 ;; slbmfee and slbmfev: the entry's ESID word and VSID word, RB's index

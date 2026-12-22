@@ -241,15 +241,24 @@
 (defmacro oea64-dec () `(wrap 32 (- (spr-ref +spr-dec+) (- (ppu-timebase) (ppu-dec-tb cpu)))))
 (defmacro oea64-hdec () `(wrap 32 (- (spr-ref +spr-hdec+) (- (ppu-timebase) (ppu-hdec-tb cpu)))))
 
+(defun ppc64-dec-deadline (val tb)
+  "timebase value at which a 32-bit decrementer loaded with VAL at timebase TB becomes negative"
+  (declare (type (unsigned-byte 32) val) (type (unsigned-byte 64) tb))
+  (if (logbitp 31 val) tb (wrap 64 (+ tb val 1))))
+
 (defun ppc64-dec-pending (cpu)
   "1 while the decrementer exists (its value is negative), else 0; the machine calls (ppc-interrupt cpu #x900)"
   (declare (type ppu cpu))
-  (ldb (byte 1 31) (oea64-dec)))
+  (let ((tb (ppu-timebase)))
+    (declare (type (unsigned-byte 64) tb))
+    (if (< tb (ppu-dec-due cpu)) 0 (ldb (byte 1 31) (wrap 32 (- (aref (ppu-spr cpu) +spr-dec+) (- tb (ppu-dec-tb cpu))))))))
 
 (defun ppc64-hdec-pending (cpu)
   "1 while the hypervisor decrementer exists, else 0; the machine calls (ppc-interrupt cpu #x980)"
   (declare (type ppu cpu))
-  (ldb (byte 1 31) (oea64-hdec)))
+  (let ((tb (ppu-timebase)))
+    (declare (type (unsigned-byte 64) tb))
+    (if (< tb (ppu-hdec-due cpu)) 0 (ldb (byte 1 31) (wrap 32 (- (aref (ppu-spr cpu) +spr-hdec+) (- tb (ppu-hdec-tb cpu))))))))
 
 ;;; the SPR classes
 
@@ -354,9 +363,13 @@
            ((= ,n 9) (set-reg ctr ,v))
            ((= ,n 256) (set-reg vrsave (wrap 32 ,v)))
            ((= ,n +spr-dec+)
-            (setf (spr-ref +spr-dec+) (wrap 32 ,v) (ppu-dec-tb cpu) (ppu-timebase)))
+            (let ((w (wrap 32 ,v)) (tb (ppu-timebase)))
+              (setf (spr-ref +spr-dec+) w (ppu-dec-tb cpu) tb
+                    (ppu-dec-due cpu) (ppc64-dec-deadline w tb))))
            ((= ,n +spr-hdec+)
-            (setf (spr-ref +spr-hdec+) (wrap 32 ,v) (ppu-hdec-tb cpu) (ppu-timebase)))
+            (let ((w (wrap 32 ,v)) (tb (ppu-timebase)))
+              (setf (spr-ref +spr-hdec+) w (ppu-hdec-tb cpu) tb
+                    (ppu-hdec-due cpu) (ppc64-dec-deadline w tb))))
            ((= ,n +spr-tbl-w+)
             (setf (ppu-tbo cpu) (wrap 64 (- (logior (logand (oea64-timebase) #xFFFFFFFF00000000) (wrap 32 ,v))
                                             (ppu-timebase)))))
