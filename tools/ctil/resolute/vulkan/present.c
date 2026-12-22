@@ -2810,6 +2810,7 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 			return 0;
 		}
 		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+		flush_img_barriers(cb);
 		if (is_depth(format)) {
 			VkClearDepthStencilValue dz;
 			dz.depth = 1.0f;
@@ -3513,6 +3514,7 @@ static void clear_black(VkCommandBuffer cb, VkImage dst)
 	range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	range.levelCount = 1;
 	range.layerCount = 1;
+	flush_img_barriers(cb);
 	vkCmdClearColorImage(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
 }
 
@@ -4124,6 +4126,7 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 		P.q_used[s]++;
 		P.q_active = 0;
 	}
+	flush_img_barriers(cb);
 	vkEndCommandBuffer(cb);
 	si->waitSemaphoreCount = n;
 	si->pWaitSemaphores = waits;
