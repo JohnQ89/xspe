@@ -367,7 +367,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             add_test(NAME xcc_float_home
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_float_home} -DSRC=${cc_t}/float_home.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_float_home -P ${cc_t}/float_home.cmake)
-            # random words of the bitcode through cbcaot, against words.py's own evaluation of them: for the build's
+            # random words of the bitcode through cbcaot, against words.py's own evaluation of them, and random programs of
+            # floats with host calls and loop idioms, against the build's C compiler (randfloat.py): for the build's
             # processor and for the baseline one (SSE2, two-address float words)
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
@@ -380,6 +381,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/words.py $<TARGET_FILE:xcc>
                             ${PROJECT_SOURCE_DIR}/tools/xcc/libc $<TARGET_FILE:cbcaot> $<TARGET_FILE:cbcaot_rt>
                             ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_words_${cpu} 40 ${cc_words_cpu})
+                    add_test(NAME xcc_randfloat_${cpu}
+                        COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/randfloat.py $<TARGET_FILE:xcc>
+                            ${PROJECT_SOURCE_DIR}/tools/xcc/libc $<TARGET_FILE:cbcaot> $<TARGET_FILE:cbcaot_rt>
+                            ${CMAKE_C_COMPILER} ${CMAKE_CURRENT_BINARY_DIR}/xcc_randfloat_${cpu} 1 30 ${cc_words_cpu})
                 endforeach()
             endif()
             add_test(NAME xcc_fp_loop_res
