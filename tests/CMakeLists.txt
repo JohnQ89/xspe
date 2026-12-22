@@ -2071,6 +2071,8 @@ if(Python3_Interpreter_FOUND)
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-hostisa-boundary.py)
     # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
     add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
+    # M x N guest/host ISA pairing validation sweep driver (tools/isa-sweep.py: discovery, filtering, parser, resume)
+    add_test(NAME isa_sweep_unit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-isa-sweep.py)
     # cross-console/cross-GPU profiling CLI tools (tools/prof/: analyze_stats, profile_run, debug_inspect)
     add_test(NAME tools_prof COMMAND ${Python3_EXECUTABLE} -m unittest discover
         -s ${PROJECT_SOURCE_DIR}/tests/tools -p "test_prof_*.py")
