@@ -5715,6 +5715,74 @@
                (when (= advanced 0) (setq k (+ k 1)))))
     n))
 
+;; A loop with its test at the top jumps back to it in every turn, and the test jumps out at the end: a while, and every
+;; loop of ctil's C, which writes them with goto. The jump back becomes the test itself, turned round: on to the
+;; body, and only at the end a jump to where the test at the top goes. The one at the top stays, for the first turn.
+;; opt-pass-loops makes this of a loop of one block; here the body may be anything.
+(defconstant +opt-test-cap+ 6 "the most words of a loop's test that are written again at its bottom")
+
+(defun opt-pass-loop-tests (n dbg0)
+  "each br back to a short test, as that test -> the new N"
+  (declare (type (unsigned-byte 32) n dbg0))
+  (when (or (= (opt-has-pinned-lab-p) 1) (/= (lw big (lw fi)) 0)) (return-from opt-pass-loop-tests n))
+  (opt-mark-targets n)
+  (let ((fs (opt fn-start)) (k 0))
+    (declare (type (unsigned-byte 32) fs k))
+    (loop while (< k n)
+          do (when (and (= (logand (opt wflag k) +of-dead+) 0) (= (ldb (byte 8 56) (lw w (+ fs k))) +o-br+) (/= (opt br-lab k) 0))
+               (let ((h (opt-thr-at (opt br-lab k) n)))
+                 (declare (type (unsigned-byte 32) h))
+                 (when (< h k)
+                   (let* ((m (opt-loop-test-at h n)) (nn (if (= m 0) n (opt-loop-test-put k h m n dbg0))))
+                     (declare (type (unsigned-byte 32) m nn))
+                     (when (/= nn n)
+                       (setq k (+ k (- nn n)) n nn))))))
+             (setq k (+ k 1))))
+  n)
+
+(defun opt-loop-test-at (h n)
+  "the live words of the test at word H, its bnz or bz with them; 0 when it is none, or too long"
+  (declare (type (unsigned-byte 32) h n))
+  (let ((fs (opt fn-start)) (m 0) (j h))
+    (declare (type (unsigned-byte 32) fs m j))
+    (loop while (and (< j n) (<= m +opt-test-cap+))
+          do (let ((op (ldb (byte 8 56) (lw w (+ fs j)))) (fl (opt wflag j)))
+               (declare (type (unsigned-byte 32) op fl))
+               (setq m (+ m 1))
+               (cond ((or (= op +o-bnz+) (= op +o-bz+))
+                      (return-from opt-loop-test-at
+                        (if (or (= (opt br-lab j) 0) (>= (opt-next-live (+ j 1) n) n)) 0 m)))
+                     ((or (/= (logand fl +of-save+) 0) (not (or (opt-pure-def-p op) (= op +o-ld+))))
+                      (return-from opt-loop-test-at 0)))
+               (setq j (opt-next-live (+ j 1) n))))
+    0))
+
+(defun opt-loop-test-put (k h m n dbg0)
+  "the br at word K as the M words of the test at H before it, the way that stays in the loop its branch's -> the new N"
+  (declare (type (unsigned-byte 32) k h m n dbg0))
+  (let ((fs (opt fn-start)) (at h) (j 0))
+    (declare (type (unsigned-byte 32) fs at j))
+    ;; the words first: room is made after K, so that what jumps to K comes to the test, and H and its words stay
+    (loop while (< j (- m 1)) do (setq at (opt-next-live (+ at 1) n) j (+ j 1)))
+    (let* ((v (lw w (+ fs at))) (op (ldb (byte 8 56) v)) (d (ldb (byte 16 32) v)) (on (opt-next-live (+ at 1) n))
+           (away (opt br-lab at)) (to (opt-thr-at away n)) (next (opt-thr-label on n)))
+      (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op d on away to next))
+      ;; both ways inside the loop: no way out here, and which one goes on is not known
+      (when (or (= next 0) (and (> to h) (<= to k))) (return-from opt-loop-test-put n))
+      (let ((nn (opt-insert-gap (+ k 1) m n dbg0)))
+        (declare (type (unsigned-byte 32) nn))
+        (when (= nn n) (return-from opt-loop-test-put n))
+        (setq at h j 0)
+        (loop while (< j (- m 1))
+              do (setf (lw w (+ fs k j)) (lw w (+ fs at)) (opt wflag (+ k j)) (opt wflag at) (opt br-lab (+ k j)) 0
+                       (opt addr-id (+ k j)) (opt addr-id at))
+                 (setq at (opt-next-live (+ at 1) nn) j (+ j 1)))
+        (setf (lw w (+ fs k j)) (opt-pack (if (= op +o-bnz+) +o-bz+ +o-bnz+) 0 d 0 0) (opt br-lab (+ k j)) next
+              (opt wflag (+ k j)) 0 (opt addr-id (+ k j)) 0
+              (lw w (+ fs k j 1)) (opt-pack +o-br+ 0 0 0 0) (opt br-lab (+ k j 1)) away
+              (opt wflag (+ k j 1)) 0 (opt addr-id (+ k j 1)) 0)
+        nn))))
+
 (defun opt-pass-outer-licm (n dbg0)
   "Multi-block outer-loop LICM: hoist and deduplicate pure 64-bit constants (li+lih) and static
    addresses (li +of-addr+, li +of-addr+ + addi) out of outermost call-free natural loops. Returns new N."
@@ -6102,6 +6170,14 @@
       (declare (type (unsigned-byte 32) n3))
       (when (/= n3 n)
         (setq n n3)
+        (opt-mark-targets n)
+        (opt-pass-forward n)
+        (opt-pass-backward n)
+        (opt-pass-cfg n)))
+    (let ((n4 (opt-pass-loop-tests n dbg0)))
+      (declare (type (unsigned-byte 32) n4))
+      (when (/= n4 n)
+        (setq n n4)
         (opt-mark-targets n)
         (opt-pass-forward n)
         (opt-pass-backward n)
