@@ -4,8 +4,9 @@ stop 00000006
 worker 0 ok 00000001
 worker 1 ok 00000001
 worker 2 ok 00000001
+clock moved 00000001
 weak hook kinds 0000000A
-weak hook calls 00003138
+weak hook calls 0000313A
 part 2
 hooks: 11 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
 stop 00000006
@@ -17,6 +18,8 @@ b got cs 00000001
 b got mtx 00000001
 hand cs end 00000000
 hand mtx end 00000000
+mine while wait 00000001
+other cs end 00000000
 part 3
 hooks: 11 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
 stop 00000006

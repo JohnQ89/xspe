@@ -142,7 +142,12 @@
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 8) write-p))
   (let ((n (sched-waiter wait-lock addr 2)))
     (if (= n thread-max)
-        (when (/= write-p 0) (ww32 addr 0))
+        (when (/= write-p 0)
+          ;; Free the word with a sequentially consistent CAS rather than plain ww32 so a
+          ;; lock-free weak Enter/Lock on a weakly ordered host (A64) cannot observe 0
+          ;; before the old owner's stores.
+          (loop
+            (when (word-cas addr (word addr) 0) (return))))
         (let ((old (aref *k-lock-owner* n)))
           (declare (type (unsigned-byte 32) old))
           (when (/= write-p 0)

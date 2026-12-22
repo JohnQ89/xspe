@@ -1037,6 +1037,8 @@
          (let ((cs (aref (a64-x cpu) 0))
                (tag (aref *k-handle* slot)))
            (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
+           ;; Atomic CAS (not read-then-store): a waiter under sched_lock can set +handle-wait+
+           ;; between a read and a plain store, which would clear the bit and lose the wake.
            (if (and (/= tag 0) (word-cas cs tag 0))
                (let ((idx (+ base (- kind 1))))
                  (declare (type (unsigned-byte 32) idx))

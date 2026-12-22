@@ -52,6 +52,16 @@ part1:
         mov     x0, #0
         bl      p1_run_loop
         str     w0, [x20, #0]
+        // verify steady_clock::now strictly advances across a 2 ms sleep
+        bl      _ZNSt3__16chrono12steady_clock3nowEv
+        mov     x23, x0
+        mov     x0, #0x8480
+        movk    x0, #0x1e, lsl #16      // 2000000 ns
+        svc     #0xB
+        bl      _ZNSt3__16chrono12steady_clock3nowEv
+        cmp     x0, x23
+        cset    w9, hi
+        str     w9, [x20, #0x0C]
         // join worker 1 and worker 2
         str     w21, [x20, #0x40]
         add     x1, x20, #0x40
@@ -170,6 +180,8 @@ part2:
         add     x23, x23, :lo12:p2_hand_cs
         adrp    x24, p2_hand_mtx
         add     x24, x24, :lo12:p2_hand_mtx
+        adrp    x27, p2_other_cs
+        add     x27, x27, :lo12:p2_other_cs
         mov     x0, x21
         bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon10InitializeEv
         mov     x0, x22
@@ -178,11 +190,15 @@ part2:
         bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon10InitializeEv
         mov     x0, x24
         bl      _ZN2nn2os12SdkMutexType10InitializeEv
-        // Main holds hand_cs and hand_mtx before starting B
+        mov     x0, x27
+        bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon10InitializeEv
+        // Main holds hand_cs, hand_mtx, and other_cs before starting B
         mov     x0, x23
         bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5EnterEv
         mov     x0, x24
         bl      _ZN2nn2os12SdkMutexType4LockEv
+        mov     x0, x27
+        bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5EnterEv
         // Start worker B on core 1
         adr     x1, p2_worker
         mov     x2, #0
@@ -222,10 +238,18 @@ p2_wait_try:
         svc     #0xB
         b       p2_wait_try
 p2_try_done:
-        // sleep 2 ms so B is blocked on hand_cs (+handle-wait+ set)
-        mov     x0, #0x8480
-        movk    x0, #0x1e, lsl #16      // 2000000 ns
+        // wait until B is blocked on hand_cs (+handle-wait+ bit 30 set)
+p2_wait_bit:
+        ldar    w9, [x23]
+        tbnz    w9, #30, p2_has_waiter
+        mov     x0, #0
         svc     #0xB
+        b       p2_wait_bit
+p2_has_waiter:
+        // owner calls IsLockedByCurrentThread while +handle-wait+ is set -> must be 1
+        mov     x0, x23
+        bl      _ZNK2nn2os6detail36InternalCriticalSectionImplByHorizon23IsLockedByCurrentThreadEv
+        str     w0, [x20, #0x24]
         mov     x0, x23
         bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5LeaveEv
         // wait until B got hand_cs and is about to block on hand_mtx
@@ -252,6 +276,8 @@ p2_got_cs:
         str     w9, [x20, #0x1C]
         ldr     w9, [x24]
         str     w9, [x20, #0x20]
+        ldr     w9, [x27]
+        str     w9, [x20, #0x28]
         svc     #0x7
         b       .
 
@@ -291,6 +317,10 @@ p2_b_loop:
         mov     x0, x24
         bl      _ZN2nn2os12SdkMutexType7TryLockEv
         str     w0, [x20, #0x0C]
+        // Non-owner InternalCriticalSection::Leave on other_cs held by main -> must fall back and free it
+        adrp    x0, p2_other_cs
+        add     x0, x0, :lo12:p2_other_cs
+        bl      _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5LeaveEv
         mov     w9, #1
         add     x10, x20, #0x18
         stlr    w9, [x10]
@@ -455,6 +485,8 @@ p2_mtx: .word   0
 p2_hand_cs:  .word 0
         .p2align 6
 p2_hand_mtx: .word 0
+        .p2align 6
+p2_other_cs: .word 0
         .p2align 6
 p3_mtx: .word   0
 
