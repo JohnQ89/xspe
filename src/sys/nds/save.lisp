@@ -191,8 +191,9 @@
 ;;; ---- the files' writing --------------------------------------------------------------------------------------
 
 (defun saves-flush ()
-  "the files that changed, written: the card's save memory, the firmware's settings"
+  "the files that changed, written: the card's save memory, the GBA slot's cartridge's, the firmware's settings"
   (fw-flush)
+  (gba-save-flush)
   (when (and (= *opt-saves* 1) (= *save-dirty* 1) (> *save-size* 0) (save-code-p (+ +card-base+ 12) 0))
     (let ((len (save-path)))
       (setq *save-dirty* (save-file-flush 0 *save-path* len +save-store+ *save-size*))))

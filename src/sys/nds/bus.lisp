@@ -18,7 +18,7 @@
 ;;;;   06000000h  VRAM as the banks are mapped (vram.lisp)
 ;;;;   07000000h  the OAM, 2 KiB, mirrored
 ;;;;   FFFF0000h  the BIOS: no image is read (the HLE BIOS is not code), its data reads 0
-;;;;   08000000h  the GBA slot, to 0AFFFFFFh: empty (SLOT-READ)
+;;;;   08000000h  the GBA slot, to 0AFFFFFFh: --gba-card's cartridge, else empty (SLOT-READ, gbaslot.lisp)
 ;;;;
 ;;;; and nothing elsewhere: a read gives 0, a write
 ;;;; is lost. The ARM946E-S's bus has no unaligned access: a halfword's or a
@@ -77,21 +77,38 @@
   '(if (and (= *arm7-lle* 1) (logbitp 11 *exmemcnt*)) 1 0))
 
 (defun slot-read (width a cpu)
-  "WIDTH bits at A, where CPU (0 the ARM9, 1 the ARM7) has no memory: the GBA slot, which is empty. Its ROM's bus
-   (08000000h-09FFFFFFh) keeps the address, each halfword A >> 1 ORed with what decays on the bus at the ROM's
-   wait time, bits 2-3 of CPU's own EXMEMCNT (melonDS's SetGBASlotTimings); its save memory's (0A000000h) reads FFh; the CPU
-   EXMEMCNT's bit 7 does not give the slot reads 0 ([MELONDS]'s GBACartSlot, its NDS::ARM9Read and ARM7Read)"
+  "WIDTH bits at A, where CPU (0 the ARM9, 1 the ARM7) has no memory: the GBA slot. Its ROM's bus
+   (08000000h-09FFFFFFh) gives the cartridge's image (gbaslot.lisp); past its end, and with the slot empty, the bus
+   keeps the address: each halfword A >> 1 ORed with what decays on the bus at the ROM's wait time, bits 2-3 of CPU's
+   own EXMEMCNT (melonDS's SetGBASlotTimings). Its save memory's (0A000000h) is read a byte at a time from A up, as
+   [MELONDS] does, FFh where there is none; the CPU EXMEMCNT's bit 7 does not give the slot reads 0 ([MELONDS]'s
+   GBACartSlot, its NDS::ARM9Read and ARM7Read)"
   (declare (type u8 width cpu) (type u32 a))
   (cond ((/= (ldb (byte 1 7) *exmemcnt*) cpu) 0)
         ((= (ash a -25) 4)
-         (let ((h (logand (ash a -1) #xFFFF)) (decay (case (ldb (byte 2 2) (if (= cpu 0) *exmemcnt* *exmemcnt7*)) (0 #xFE08) (3 #xFFFF) (t 0))))
-           (declare (type u32 h decay))
+         (let ((o (logand a #x1FFFFFE))
+               (decay (case (ldb (byte 2 2) (if (= cpu 0) *exmemcnt* *exmemcnt7*)) (0 #xFE08) (3 #xFFFF) (t 0))))
+           (declare (type u32 o decay))
            (case width
-             (8 (logand (let ((v (logior h decay))) (if (logbitp 0 a) (ash v -8) v)) #xFF))
-             (16 (logior h decay))
-             (t (logior h decay (ash (logior (logand (+ h 1) #xFFFF) decay) 16))))))
-        ((= (ash a -24) 10) (case width (8 #xFF) (16 #xFFFF) (t #xFFFFFFFF)))
+             (8 (logand (let ((v (gba-rom-half o decay))) (if (logbitp 0 a) (ash v -8) v)) #xFF))
+             (16 (gba-rom-half o decay))
+             (t (logior (gba-rom-half o decay) (ash (gba-rom-half (+ o 2) decay) 16))))))
+        ((= (ash a -24) 10)
+         (let ((v 0))
+           (declare (type u32 v))
+           (dotimes (i (ash width -3)) (setq v (logior v (ash (gba-save-read (+ a i)) (* 8 i)))))
+           v))
         (t 0)))
+
+(defun slot-write (width a v cpu)
+  "WIDTH bits of V at A, where CPU has no memory: the GBA slot's, when EXMEMCNT's bit 7 gives CPU the slot. The save
+   memory takes them a byte at a time from A up; its ROM's space takes no byte write ([MELONDS]'s NDS::ARM9Write8)"
+  (declare (type u8 width cpu) (type u32 a v))
+  (when (= (ldb (byte 1 7) *exmemcnt*) cpu)
+    (cond ((= (ash a -24) 10)
+           (dotimes (i (ash width -3)) (gba-card-write (+ a i) (logand (ash v (- (* 8 i))) #xFF))))
+          ((/= width 8) (gba-card-write a (logand v #xFF)))))
+  nil)
 
 ;;; ---- code for the recompiler's blocks (src/rec/a32x86.lisp, src/sys/gbads/cpu.lisp) ---------------------
 ;;; A block holds the ARM9's code from main memory's first mirror (02000000h-023FFFFFh) and the ITCM's first one
@@ -182,7 +199,7 @@
     (cond ((/= t0 0) (code-store (code-store-line t0)) (mem-wr width t0 v))
           ((= (ash a -24) 4) (io-write width a v))
           ((and (= width 8) (>= (ash a -24) 5) (<= (ash a -24) 7)) nil)
-          (t (let ((g (mem-addr a))) (plain-write width g v)))))
+          (t (let ((g (mem-addr a))) (if (= g 0) (slot-write width a v 0) (plain-write width g v))))))
   nil)
 
 ;;; ---- the bus without the TCMs: DMA, and what the HLE ARM7 reads and writes ----------------------------
@@ -197,5 +214,5 @@
   (declare (type u8 width) (type u32 a v))
   (cond ((= (ash a -24) 4) (io-write width a v))
         ((and (= width 8) (>= (ash a -24) 5) (<= (ash a -24) 7)) nil)
-        (t (let ((g (mem-addr a))) (plain-write width g v))))
+        (t (let ((g (mem-addr a))) (if (= g 0) (slot-write width a v 0) (plain-write width g v)))))
   nil)

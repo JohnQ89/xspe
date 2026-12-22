@@ -31,6 +31,7 @@ A save state of an `lle` run holds the guest's memory, the user's BIOSes and fir
 | | `dma.lisp` | the four DMA channels and their start modes (the four timers are `sys/gbads/timers.lisp`'s) |
 | | `key1.lisp`, `card.lisp` | the card image's loader (the header, the two programs, the backwards LZ, the module parameters, the overlays and the FAT checked, the secure area: KEY1 only with `--bios7`), the card slot (ROMCTRL, the commands B7h, B8h, 90h, in `lle` those of the card's start too, the data port) |
 | | `save.lisp` | the card's save memory: its file (`--saves`), and its chip on AUXSPI ([MELONDS]'s: EEPROMs and flash, their pages, the EEPROMs' block protection; which one by `--save-size`, the game's own request block, or the file's size; a guess writes no file); in `lle` the file of the firmware's settings |
+| | `gbaslot.lisp` | the GBA cartridge of `--gba-card` in the second slot ([MELONDS]'s): its ROM, its SRAM or flash by the image's tag, its save file |
 | | `spu.lisp` | the sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, square, noise), the mixer at 32728.5 Hz, out to the host at 48 kHz (`host-audio-block`); the two capture units, the mixer's sides to memory |
 | | `lcd.lisp` | 2130 cycles a line, 263 lines: DISPSTAT, VCOUNT, their interrupts, the DMA starts, `nds-gpu-line`, `nds-gpu-vblank` |
 | | `io.lisp` | the registers: keys, the divider, the square root, the IPC sync and FIFO, VRAMCNT, WRAMCNT, POSTFLG, EXMEMCNT; the GPU's ranges go to `nds-gpu-io-read`, `-write`; no$gba's debug port, a line for each CPU |
@@ -79,6 +80,8 @@ The maintainer chose:
 - The save chip's status bits kept over runs (BP0, BP1, SRWD) and its /W pin, a write's time, and the 8 MiB chips and
   more (NAND).
 - The ARM7's DMA at a wireless interrupt or from the GBA slot (such a channel is said once and copies nothing), the RTC's 32 kHz output, the wireless.
+- The GBA cartridge's EEPROM and what else it has in its ROM's space (the GPIO port): a 16- or 32-bit write there
+  is said once and lost.
 - The protection unit's checks, the caches, wait states (the cycle counts are flat).
 
 ## Inputs
@@ -103,6 +106,7 @@ Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 | `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area; `lle` runs it |
 | `--bios9 FILE` | none | `lle`: the DS's ARM9 BIOS (4 KiB), which the ARM9 starts in |
 | `--firmware FILE` | none | `lle`: the DS's firmware (256 KiB), which the ARM7's BIOS starts |
+| `--gba-card FILE` | none | a GBA cartridge image in the second slot (at most 32 MiB): its ROM at 08000000h, its SRAM (32 KiB) or flash (64 or 128 KiB) at 0A000000h, by the tag in the image; with `--saves` in `FS-ROOT/nds/<GBA game code>.gba.sav` |
 | `--watch ADDR` | 0: none | say each write of the ARM9 to the word at ADDR: its width, value, frame and pc |
 | `--saves` | off: kept in memory for the run | the card's save memory in a file: `FS-ROOT/nds/<game code>.sav`; in `lle` also the firmware's settings (the flash from 3FA00h, 1536 bytes: Wi-Fi and user settings) in `FS-ROOT/nds/firmware-<ID>.sav`, a file for each firmware, the firmware file unchanged |
 | `--save-size BYTES` | the game's own word, else its file's size, else 8192 and no file | the save memory's size, the card's own (with a wrong one the game's writes land wrong in the save), for a program that drives its chip (`mle`, `lle`, homebrew): 512, 8192, 65536, 131072 (EEPROM), 262144, 524288, 1048576 (flash) |

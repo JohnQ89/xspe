@@ -18,6 +18,9 @@
     ;; the machine's parameters (base.lisp of each)
     #:*board-name* #:*board-cpu* #:+ev-count+ #:+irq-mask+ #:+bios-start+ #:+bios-end+ #:+bios-fetch-cycles+
     #:+insns-per-cycle+ #:+board-hz+ #:+board-cpus+ #:+ev-timer7+ #:+bios-idle-irq-cycles+ #:+bios-flags-width+ #:+bios-wait-regs+
+    ;; the GBA cartridge's save memory (savemem.lisp)
+    #:save-tag #:+save-none+ #:+save-sram+ #:+save-flash64+ #:+save-flash128+ #:+save-eeprom+
+    #:+flash-none+ #:save-chip-bytes #:define-save-chip
     ;; the board (board.lisp)
     #:board-say #:*cpu* #:*arm7* #:running-arm #:gr #:+ev-never+ #:*cycles* #:*next-event* #:*ev-at* #:*insns* #:*frames* #:*board-stop*
     #:*frame-done* #:*halted* #:*half* #:board-schedule #:*ime* #:*ie* #:*if* #:board-irq-raise #:irq-pending-p

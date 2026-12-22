@@ -14,10 +14,11 @@
 
 (in-package :sys.nds.main)
 
-(declaim (type u32 *opt-bios7* *opt-bios9* *opt-firmware*) (type u64 *opt-hashes* *opt-state-hash*))
+(declaim (type u32 *opt-bios7* *opt-bios9* *opt-firmware* *opt-gba-card*) (type u64 *opt-hashes* *opt-state-hash*))
 (defparameter *opt-bios7* arg-none)
 (defparameter *opt-bios9* arg-none)
 (defparameter *opt-firmware* arg-none)
+(defparameter *opt-gba-card* arg-none)
 (defparameter *opt-hashes* 0)
 (defparameter *opt-state-hash* 0)
 
@@ -25,6 +26,7 @@
   (:path "--bios7" *opt-bios7* "FILE" "the DS's ARM7 BIOS (16 KiB): decrypts a card image's encrypted secure area; lle runs it")
   (:path "--bios9" *opt-bios9* "FILE" "lle: the DS's ARM9 BIOS (4 KiB), which the ARM9 starts in")
   (:path "--firmware" *opt-firmware* "FILE" "lle: the DS's firmware (256 KiB), which the ARM7's BIOS starts")
+  (:path "--gba-card" *opt-gba-card* "FILE" "a GBA cartridge image in the second slot: its ROM and its SRAM or flash")
   (:number "--watch" *opt-watch* "ADDR" "say each write of the ARM9 to the word at ADDR: its width, value, frame and pc")
   (:flag "--saves" *opt-saves*
     "the card's save memory in a file: FS-ROOT/nds/<game code>.sav; lle: the firmware's settings too")
@@ -55,7 +57,10 @@
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))
 (defun board-load ()
-  (build-case (:services (nds-load-card *opt-image* *opt-bios7*))
-              (t (nds-load-firmware *opt-image* *opt-bios9* *opt-bios7* *opt-firmware*))))
+  (let ((r (build-case (:services (nds-load-card *opt-image* *opt-bios7*))
+                       (t (nds-load-firmware *opt-image* *opt-bios9* *opt-bios7* *opt-firmware*)))))
+    (if (and (= r 0) (/= *opt-gba-card* arg-none))
+        (nds-load-gba-card *opt-gba-card*)
+        r)))
 (defun machine-image-optional-p () (build-case (:services nil) (t t)))
 (defun board-frame-hash () (nds-frame-hash))

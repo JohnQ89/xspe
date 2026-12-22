@@ -4,7 +4,7 @@
 # a DS card header. The header's CRC-16 (the BIOS's, polynomial A001h reflected, from FFFFh) covers its first 15Eh
 # bytes: card.s is assembled once with CRC 0, the CRC worked out here, then again with it.
 # -DMC= -DOBJCOPY= -DSRC= -DOUT=: OUT/arm7.nds, nds_sdk_card's OUT/sdk.nds, and nds_rec's OUT/rec.nds (rec9.s, rec7.s) and the window tests'
-# OUT/show.nds (show9.s, rec7.s) the same way.
+# OUT/show.nds (show9.s, rec7.s) the same way; the GBA cartridges OUT/gba.gba and flash.gba (gbacard.s).
 cmake_minimum_required(VERSION 3.28)
 function(run)
     execute_process(COMMAND ${ARGN} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -61,6 +61,16 @@ card_of(capture rec7 cap7 "")
 card_of(show show9 rec7 --defsym=SHOW=1)
 # nds_gba_slot's: the empty GBA slot, read by both CPUs, slot9.s and slot7.s
 card_of(slot slot9 slot7 "")
+# nds_gba_card's and nds_gba_flash's: a GBA cartridge in the slot, gba9.s, gba7.s and gbafl9.s
+card_of(gba gba9 gba7 "")
+card_of(gbafl gbafl9 rec7 "")
+foreach(c gba: flash:--defsym=FLASH=1)
+    string(REPLACE ":" ";" c ${c})
+    list(GET c 0 name)
+    list(GET c 1 defs)
+    run(${MC} --triple=armv4t-none-eabi -filetype=obj ${defs} -o ${OUT}/gbacard.o ${SRC}/gbacard.s)
+    run(${OBJCOPY} -O binary --only-section=.text ${OUT}/gbacard.o ${OUT}/${name}.gba)
+endforeach()
 # nds_card_owner's: the card slot by EXMEMCNT's bit 11, asked by both CPUs, owner9.s and owner7.s
 card_of(owner owner9 owner7 "")
 # nds_arm7_vram's: the VRAM banks C and D the ARM7's, vram9.s and vram7.s

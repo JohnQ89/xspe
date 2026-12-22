@@ -138,4 +138,5 @@
                  (if (= *card-size* 0)
                      (say 1 "the card slot is empty")
                      (say 1 "a card of " (udec (ash *card-size* -10)) " KiB in the slot, chip ID " (hex *chip-id* 8)))))
+  (gba-card-say)
   nil)

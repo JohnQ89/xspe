@@ -16,7 +16,7 @@
 ;;;;   04000000h  its registers (io7.lisp); 04800000h the Wi-Fi's: 0
 ;;;;   06000000h  VRAM's banks C and D while VRAMCNT gives them to it
 ;;;;              (vram.lisp's VRAM7-ADDR), mirrored to 06FFFFFFh
-;;;;   08000000h  the GBA slot, to 0AFFFFFFh: empty (bus.lisp's SLOT-READ)
+;;;;   08000000h  the GBA slot, to 0AFFFFFFh (bus.lisp's SLOT-READ and SLOT-WRITE)
 ;;;;
 ;;;; and nothing elsewhere: a read gives 0, a write is lost. Its bus drops
 ;;;; a halfword's or a word's low address bits, as the ARM9's.
@@ -63,7 +63,7 @@
   (declare (type u8 width) (type u32 a v))
   (if (= (ash a -24) 4)
       (io7-write width a v)
-      (let ((g (mem7-addr a))) (plain-write width g v)))
+      (let ((g (mem7-addr a))) (if (= g 0) (slot-write width a v 1) (plain-write width g v))))
   nil)
 
 ;;; ---- the CPUs' accesses: the ARM7's while it runs, the ARM9's else ---------------------------------------

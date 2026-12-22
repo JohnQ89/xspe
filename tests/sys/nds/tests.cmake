@@ -172,6 +172,20 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             --peek 0x02300000 ${nds_out}/slot.nds)
         set_tests_properties(nds_gba_slot PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "peek 02300000 00000000\npeek 02300004 FE09FE08\npeek 02300008 00000009\npeek 0230000C FFFFFFFF\npeek 02300010 FFFFFFFF\npeek 02300014 00000000\npeek 02300018 FE09FE08\npeek 0230001C 600D600D")
+        # nds_gba_card: gba.nds (gba9.s, gba7.s) with the GBA cartridge gba.gba in the slot: both CPUs read its ROM and
+        # read and write its SRAM, with and without the slot (gba9.s's header says what each word is); nds_gba_flash:
+        # gbafl9.s drives flash.gba's flash; nds_gba_save: the SRAM's file (gbasave.cmake)
+        add_test(NAME nds_gba_card COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --gba-card ${nds_out}/gba.gba --peek 0x02300000 ${nds_out}/gba.nds)
+        set_tests_properties(nds_gba_card PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 11223344\npeek 02300004 00005566\npeek 02300008 00000033\npeek 0230000C FF09FF08\npeek 02300010 CAFEF00D\npeek 02300014 FFFFFFFF\npeek 02300018 0000FF5A\npeek 0230001C 000000BE\npeek 02300020 55667788\npeek 02300024 BEEFFF5A\npeek 02300028 00000000\npeek 0230002C 00000000\npeek 02300030 11223344\npeek 02300034 BEEFFF5A\npeek 02300038 00000000\npeek 0230003C 000000A5\npeek 02300040 600D600D\npeek 02300044 00004433")
+        add_test(NAME nds_gba_flash COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --gba-card ${nds_out}/flash.gba --peek 0x02300000 ${nds_out}/gbafl.nds)
+        set_tests_properties(nds_gba_flash PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 00001362\npeek 02300004 0000005A\npeek 02300008 0000000A\npeek 0230000C 000000FF\npeek 02300010 0000000A\npeek 02300014 000000FF\npeek 02300018 00000033\npeek 0230001C 000000FF\npeek 02300020 600D600D")
+        add_test(NAME nds_gba_save COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+            -DCARDS=${nds_out} -DFS=${nds_out}/gbafs -P ${nds_t}/gbasave.cmake)
+        set_tests_properties(nds_gba_save PROPERTIES FIXTURES_REQUIRED nds_card)
         # nds_arm7_vram: vram.nds, whose ARM7 reads, writes and runs code in the VRAM banks that the ARM9 gives it (vram9.s's
         # header says what each word is)
         add_test(NAME nds_arm7_vram COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic

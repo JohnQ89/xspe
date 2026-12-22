@@ -9,6 +9,7 @@ endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_GBADS_PARAMS}
+    ${CMAKE_CURRENT_LIST_DIR}/savemem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/board.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/timers.lisp
