@@ -462,9 +462,19 @@
 (defa64 csdb (:doc "csdb") (:feature :csdb) nil)
 (defa64 dgh (:doc "dgh") (:feature :dgh) nil)
 (defa64 gcsb (:doc "gcsb") (:feature :gcs) nil)
-(defa64 dmb (:doc "dmb") nil)
-(defa64 dsb (:doc "dsb") nil)
-(defa64 isb (:doc "isb") nil)
+;; The barriers, by what they order for the other threads (core's order.lisp). CRm's low two bits are the accesses
+;; ([a64.sail] MBReqTypes): 1 loads before and any after, 2 stores before and stores after, else all; the domain, its
+;; high two bits, is every thread's here. DSB waits too, which no other thread can tell from DMB (its CRm 0 and 4 are the
+;; speculation barriers SSBB and PSSBB, here as all). ISB after a branch that hangs on a load keeps a later load after it
+;; ([ARMARM] B2.3, a control dependency and an ISB); a later store is kept by the branch alone. One thread alone needs
+;; none: in a build whose guest threads never run at once each is nothing
+(defmacro def-a64-barrier (name form)
+  `(defa64 ,name (:doc ,(string-downcase (symbol-name name))) ,(when (build-has :threads-host) form)))
+(def-a64-barrier dmb
+  (case (logand crm 3) (1 (order-accesses :ll :ls)) (2 (order-accesses :ss)) (t (order-accesses :ll :ls :ss :sl))))
+(def-a64-barrier dsb
+  (case (logand crm 3) (1 (order-accesses :ll :ls)) (2 (order-accesses :ss)) (t (order-accesses :ll :ls :ss :sl))))
+(def-a64-barrier isb (order-accesses :ll))
 
 ;;; ---- ERET, HVC, SMC (a57) -------------------------------------------------------------
 (when-a64-has (:el3)

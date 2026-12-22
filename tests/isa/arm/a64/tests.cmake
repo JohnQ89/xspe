@@ -7,6 +7,8 @@ set(a64_t ${CMAKE_CURRENT_LIST_DIR})
 # runs on a78c, which has every instruction of el0 and those
 xspe_eval_test(a64_sem ${XSPE_CORE} ${XSPE_A64_A78C} ${a64_t}/sem.lisp)
 # the SIMD and FP, crypto, CRC32 and the other integer instructions on hand-worked values
+# what the barriers order where the guest's threads run at once
+xspe_eval_test(a64_order ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp ${XSPE_A64_EL0} ${a64_t}/order.lisp)
 xspe_eval_test(a64_vsem ${XSPE_CORE} ${XSPE_A64_A78C} ${a64_t}/vsem.lisp)
 # the encodings each EL0 model leaves undefined where its console does (Q3 of the Switch 2's plan): the
 # Cortex-A78C's features after ARMv8.0 run in a78c and are UNDEFINED in el0 (their hints NOPs); the features

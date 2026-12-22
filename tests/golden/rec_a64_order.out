@@ -1,0 +1,14 @@
+recompiled
+  store, dmb ish, load, both ways: both found the old value: 0
+  store, dsb sy, load, both ways: both found the old value: 0
+  value, dmb ishst, flag; flag, dmb ishld, value: a new flag and an old value: 0
+  value, dmb ish, flag; flag, branch and isb, value: a new flag and an old value: 0
+  value, dmb ish, flag; flag, its address, value: a new flag and an old value: 0
+  a lock with dmb ishld and dmb ish: the two words different, or a turn lost: 0
+interpreted
+  store, dmb ish, load, both ways: both found the old value: 0
+  store, dsb sy, load, both ways: both found the old value: 0
+  value, dmb ishst, flag; flag, dmb ishld, value: a new flag and an old value: 0
+  value, dmb ish, flag; flag, branch and isb, value: a new flag and an old value: 0
+  value, dmb ish, flag; flag, its address, value: a new flag and an old value: 0
+  a lock with dmb ishld and dmb ish: the two words different, or a turn lost: 0

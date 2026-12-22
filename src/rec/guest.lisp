@@ -215,10 +215,15 @@
         (let ((body (rec-insn-order insn)))
           (when body
             (let ((fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name (insn-name insn)))))
-                  (word (rec-word-type guest (getf (guest-context guest) :insn-bytes))))
+                  (word (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
+                  ;; the fields its tests read
+                  (fields (remove-if-not (lambda (f) (isel::mentions-p body (list (first f)))) (insn-fields insn))))
               (push `(defun ,fn (insn emit)
                        (declare (type ,word insn) (ignorable insn))
-                       (when emit ,body)
+                       (when emit
+                         ,(if fields
+                              `(let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields) ,body)
+                              body))
                        t)
                     defs)
               (push `(,(insn-index insn) (,fn insn emit)) cases)

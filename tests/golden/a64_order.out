@@ -1,0 +1,11 @@
+dmb ishld  ll ls
+dmb ishst  ss
+dmb ish    ll ls ss sl
+dmb sy     ll ls ss sl
+dsb ld     ll ls
+dsb ishst  ss
+dsb sy     ll ls ss sl
+ssbb       ll ls ss sl
+isb        ll
+nop        nothing
+[exit 0]

@@ -499,6 +499,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_property(GLOBAL PROPERTY xspe_input_rec_indbr "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/indbr.lisp")
     xspe_ctil_opts(TESTS rec_indbr OPTS --workers ${xspe_rec_workers})
     xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr INPUT ${rec_a64_x86_search_lisp})
+    # what DMB, DSB and ISB order between two threads on two host threads: outcomes that may never come, counted (no
+    # ECL: each thread waits for the other). rec_a64_x86's files in a build whose guest threads run at once, with the
+    # plans of its own few instructions
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64orderplans.lisp"
+        rec_a64_order_lisp "${rec_a64_x86_lisp}")
+    list(LENGTH XSPE_CORE at)
+    list(INSERT rec_a64_order_lisp ${at} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp)
+    xspe_lower_run(rec_a64_order rec_a64_order NO_ECL ${rec_a64_order_lisp} ${CMAKE_CURRENT_LIST_DIR}/a64order.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/threads.h ${CMAKE_CURRENT_LIST_DIR}/threads.c)
 endif()
 
 # the ahead-of-time output's object writer (src/rec/elfout.lisp), linked with a C driver by the build's C
