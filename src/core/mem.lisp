@@ -420,51 +420,73 @@
                   ,@(loop for r in rams collect `(not ,(bus-in-range-form a (second r) (third r)))))
             (bus-in-range-form a lo span)))))
 
-  (defun bus-window-dispatch (devices a hit miss)
-    "branch on A (a 32-bit variable) in the device window of DEVICES and outside any in-window
-     :ram hole: HIT on a device-window hit, MISS on RAM. Nested IFs keep the outer window compare
-     a short-circuit branch before any in-window RAM hole check so C compilers do not speculate
-     the RAM hole compare on accesses outside the window."
+  (defun bus-full-window-p (devices &optional addr-mask)
+    "true when DEVICES' window covers every address in [0, limit), where limit is 1+ADDR-MASK or 2^32"
     (multiple-value-bind (lo span) (bus-window devices)
-      (let ((rams (remove-if-not (lambda (d) (and (bus-ram-p d) (< (second d) (+ lo span))
-                                                   (> (+ (second d) (third d)) lo)))
-                                 devices)))
-        (if rams
-            (let ((in-ram (if (rest rams)
-                              `(or ,@(loop for r in rams collect (bus-in-range-form a (second r) (third r))))
-                              (bus-in-range-form a (second (first rams)) (third (first rams))))))
-              `(if ,(bus-in-range-form a lo span)
-                   (if ,in-ram ,miss ,hit)
-                   ,miss))
-            `(if ,(bus-in-range-form a lo span) ,hit ,miss)))))
+      (let ((limit (if addr-mask (1+ addr-mask) #x100000000)))
+        (and (= lo 0) (>= span limit)))))
 
-  (defun bus-dispatch-form (devices a n otherwise write-p &optional v)
-    "the decode of DEVICES for the N-bit access at A (a 32-bit variable): the window's compare, then
-     each device's, its RFN (offset bytes) -> the value or (WRITE-P) WFN (offset bytes V); OTHERWISE
-     outside them all and in the map's RAM"
-    (let ((devs (remove-if #'bus-ram-p devices)))
+  (defun bus-default-form (default a n write-p &optional v)
+    "the :default access form at A (a 32-bit masked variable) for width N"
+    (if write-p
+        `(,(getf default :write) ,a ,(floor n 8) (wrap 64 ,v))
+        `(wrap ,n (,(getf default :read) ,a ,(floor n 8)))))
+
+  (defun bus-in-rams-form (rams a)
+    (if (rest rams)
+        `(or ,@(loop for r in rams collect (bus-in-range-form a (second r) (third r))))
+        (bus-in-range-form a (second (first rams)) (third (first rams)))))
+
+  (defun bus-window-dispatch (devices a hit flat-miss &key addr-mask (outside-miss flat-miss outside-p))
+    "branch on A (a 32-bit variable, already masked by ADDR-MASK if given) in the device window of
+     DEVICES and outside any :ram hole: HIT on a device-window hit, FLAT-MISS on :ram, OUTSIDE-MISS
+     (default FLAT-MISS) outside the window and outside any :ram. Nested IFs keep the outer window
+     compare a short-circuit branch before any in-window RAM hole check so C compilers do not
+     speculate the RAM hole compare on accesses outside the window."
+    (multiple-value-bind (lo span) (bus-window devices)
+      (let* ((hi (+ lo span))
+             (in-rams (remove-if-not (lambda (d) (and (bus-ram-p d) (< (second d) hi)
+                                                      (> (+ (second d) (third d)) lo)))
+                                     devices))
+             (out-rams (when outside-p
+                         (remove-if-not (lambda (d) (and (bus-ram-p d)
+                                                         (or (< (second d) lo) (> (+ (second d) (third d)) hi))))
+                                        devices)))
+             (inside (if in-rams `(if ,(bus-in-rams-form in-rams a) ,flat-miss ,hit) hit))
+             (outside (if out-rams `(if ,(bus-in-rams-form out-rams a) ,flat-miss ,outside-miss) outside-miss)))
+        (if (bus-full-window-p devices addr-mask)
+            inside
+            `(if ,(bus-in-range-form a lo span) ,inside ,outside)))))
+
+  (defun bus-dispatch-form (devices a n otherwise write-p &optional v default addr-mask)
+    "the decode of DEVICES for the N-bit access at A (a 32-bit variable, already masked by ADDR-MASK
+     if given): the window's compare, then each device's, its RFN (offset bytes) -> the value or
+     (WRITE-P) WFN (offset bytes V); OTHERWISE in the map's :ram, and DEFAULT (when given, else
+     OTHERWISE) outside all devices and :ram"
+    (let* ((devs (remove-if #'bus-ram-p devices))
+           (gap (if default (bus-default-form default a n write-p v) otherwise)))
       (flet ((access (base props)
-               (let ((off `(wrap 32 (- ,a ,base))))
+               (let ((off (if (= base 0) a `(wrap 32 (- ,a ,base)))))
                  (if write-p
                      `(,(getf props :write) ,off ,(floor n 8) (wrap 64 ,v))
                      `(wrap ,n (,(getf props :read) ,off ,(floor n 8)))))))
-        (bus-window-dispatch
-         devices a
-         (if (rest devs)
-             `(cond ,@(loop for (nil base size . props) in devs
-                            collect `(,(bus-in-range-form a base size) ,(access base props)))
-                    (t ,otherwise))
-             ;; one device: its range is the window
-             (access (second (first devs)) (cdddr (first devs))))
-         otherwise))))
+        (let ((body (if (rest devs)
+                        `(cond ,@(loop for (nil base size . props) in devs
+                                       collect `(,(bus-in-range-form a base size) ,(access base props)))
+                               (t ,gap))
+                        ;; one device: its range is the window
+                        (access (second (first devs)) (cdddr (first devs))))))
+          (if default
+              (bus-window-dispatch devices a body otherwise :addr-mask addr-mask :outside-miss gap)
+              (bus-window-dispatch devices a body otherwise :addr-mask addr-mask))))))
 
   (defun bus-access-form (m env prefix n a &optional (v nil write-p))
     "MEM's or (with V) SET-MEM's N-bit access at A through the bus PREFIX of memory M: the call of
      PREFIX-readN or PREFIX-writeN, or, when the machine declared PREFIX's map (DEFBUSMAP, known
-     when the access expands), the map's window compared in place: the flat memory outside it with
-     no call, and inside it either the full device decode or the bus function's call as priced by
-     BUS-DECODE-STRATEGY (src/core/bus.lisp) under the build's CPU cost model; the map's RAM
-     (:ram) is the flat memory"
+     when the access expands), the map's window compared in place: the flat memory (or :default)
+     outside it with no call, and inside it either the full device decode or the bus function's
+     call as priced by BUS-DECODE-STRATEGY (src/core/bus.lisp) under the build's CPU cost model;
+     the map's RAM (:ram) is the flat memory"
     (let* ((aw (max 32 (getf m :addr-width)))
            (map (getf m :busmap))
            (devices (and map (eq (getf map :prefix) prefix) (getf map :devices))))
@@ -474,19 +496,31 @@
               `(,(bus-fn prefix "READ" n) (wrap ,aw ,a)))
           (let* ((g (gensym "A")) (gv (gensym "V"))
                  (order (mem-order-key (getf m :order) env))
+                 (busflat (getf m :busflat))
+                 (mask (or (getf map :addr-mask) (getf busflat :addr-mask)))
+                 (default (getf map :default))
+                 (addr-expr (if mask `(logand (wrap 32 ,a) ,mask) `(wrap 32 ,a)))
+                 ;; g is already masked when mask covers busflat's :addr-mask
+                 (flat-spec (if (and mask (eql mask (getf busflat :addr-mask)))
+                                (let ((copy (copy-list busflat))) (remf copy :addr-mask) copy)
+                                busflat))
                  (flat (if write-p
-                           `(progn ,(bus-flat-form (getf m :busflat) n g order gv) nil)
-                           (bus-flat-form (getf m :busflat) n g order)))
+                           `(progn ,(bus-flat-form flat-spec n g order gv) nil)
+                           (bus-flat-form flat-spec n g order)))
                  (call (if write-p `(,(bus-fn prefix "WRITE" n) ,g ,gv) `(,(bus-fn prefix "READ" n) ,g))))
             (unless (= aw 32)
               (error "the bus ~S: a map (DEFBUSMAP) over a ~D-bit address" prefix aw))
-            (when (and write-p (member n (getf (getf m :busflat) :lanes)))
+            (when (and write-p (member n (getf busflat :lanes)))
               (error "the bus ~S: a map (DEFBUSMAP) under the ~D-bit writes' data lanes" prefix n))
-            `(let ((,g (wrap 32 ,a)) ,@(when write-p `((,gv (wrap ,n ,v)))))
+            `(let ((,g ,addr-expr) ,@(when write-p `((,gv (wrap ,n ,v)))))
                ,(if (and (fboundp 'bus-decode-strategy)
-                         (eq (funcall 'bus-decode-strategy devices) :inline))
-                    (bus-dispatch-form devices g n flat write-p gv)
-                    (bus-window-dispatch devices g call flat))))))))
+                         (eq (funcall 'bus-decode-strategy devices :addr-mask mask) :inline))
+                    (bus-dispatch-form devices g n flat write-p gv default mask)
+                    (if default
+                        (bus-window-dispatch devices g call flat
+                                             :addr-mask mask
+                                             :outside-miss (bus-default-form default g n write-p gv))
+                        (bus-window-dispatch devices g call flat :addr-mask mask)))))))))
 
 (defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map)
   "declare the memory of the ISA of state type STATE: its byte ORDER (a

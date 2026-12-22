@@ -219,6 +219,104 @@
   (bi-assert (equal res-win expect) "window probe mismatch: ~S vs ~S" res-win expect)
   (bi-assert (equal res-inl expect) "inline probe mismatch: ~S vs ~S" res-inl expect))
 
+;;; ---- 3. :addr-mask, full-space window elision, and :default (with in- and out-of-window :ram) ----
+
+(defstruct (bi16-cpu (:conc-name bi16-)) (r0 0 :type u8))
+(defisa bi16-isa :width 8 :endian :little :state bi16-cpu)
+(defmem bi16-cpu :order :le :addr-width 16)
+(defbus bi16-bus bi16-cpu :order :le :addr-width 16 :sizes (8) :addr-mask #xFFFF)
+
+(declaim (type u32 *bi16-lo* *bi16-hi* *bi16-def-ops*))
+(defparameter *bi16-lo* 0)
+(defparameter *bi16-hi* 0)
+(defparameter *bi16-def-ops* 0)
+
+(defun bi16-lo-r (off bytes) (declare (type u32 off bytes) (ignore bytes)) (wrap 8 (+ *bi16-lo* off)))
+(defun bi16-lo-w (off bytes v) (declare (type u32 off bytes) (type u64 v) (ignore off bytes)) (setq *bi16-lo* (wrap 8 v)) nil)
+(defun bi16-hi-r (off bytes) (declare (type u32 off bytes) (ignore bytes)) (wrap 8 (+ *bi16-hi* off)))
+(defun bi16-hi-w (off bytes v) (declare (type u32 off bytes) (type u64 v) (ignore off bytes)) (setq *bi16-hi* (wrap 8 v)) nil)
+(defun bi16-def-r (off bytes) (declare (type u32 off bytes) (ignore off bytes)) (incf *bi16-def-ops*) #xFF)
+(defun bi16-def-w (off bytes v) (declare (type u32 off bytes) (type u64 v) (ignore off bytes v)) (incf *bi16-def-ops*) nil)
+
+;; Full 16-bit masked space [0000h..FFFFh] with an unmapped gap [4000h..7FFFh] handled by :default
+(defbusmap bi16-bus bi16-cpu :order :le :sizes (8)
+  :default (:read bi16-def-r :write bi16-def-w)
+  :devices ((lo #x0000 #x4000 :read bi16-lo-r :write bi16-lo-w :share 1000)
+            (hi #x8000 #x8000 :read bi16-hi-r :write bi16-hi-w :share 1000)))
+
+(let* ((m (find-mem 'bi16-cpu))
+       (exp-win (let ((*cost-cpu* 'bi-host-tight-fe))  (bus-access-form m nil 'bi16-bus 8 'addr)))
+       (exp-inl (let ((*cost-cpu* 'bi-host-dear-call)) (bus-access-form m nil 'bi16-bus 8 'addr))))
+  ;; Full masked window elides the tautological (< a #x10000) outer IF under :window
+  (bi-assert (and (consp (third exp-win)) (eq (car (third exp-win)) 'bi16-bus-read8))
+             "full-window :window expansion must call bi16-bus-read8 directly, got ~S" exp-win)
+  (bi-assert (and (consp (third exp-inl)) (eq (car (third exp-inl)) 'cond))
+             "full-window :inline expansion must emit cond directly, got ~S" exp-inl)
+  (flet ((probe (rd wr)
+           (setq *bi16-lo* 0 *bi16-hi* 0 *bi16-def-ops* 0)
+           (funcall wr #x10000 #x40)      ; wraps to #x0000 (lo)
+           (funcall wr #x25000 #x11)      ; wraps to #x5000 (gap -> :default)
+           (funcall wr #x38000 #xA0)      ; wraps to #x8000 (hi)
+           (list (funcall rd #x0005)      ; lo + 5 = #x45
+                 (funcall rd #x10005)     ; wrapped lo + 5 = #x45
+                 (funcall rd #x5000)      ; gap -> #xFF
+                 (funcall rd #x25000)     ; wrapped gap -> #xFF
+                 (funcall rd #x8003)      ; hi + 3 = #xA3
+                 (funcall rd #x38003)     ; wrapped hi + 3 = #xA3
+                 *bi16-def-ops*)))
+    (let* ((rd-win (eval `(lambda (a) (with-isa (bi16-cpu) ,(let ((*cost-cpu* 'bi-host-tight-fe)) (bus-access-form m nil 'bi16-bus 8 'a))))))
+           (wr-win (eval `(lambda (a v) (with-isa (bi16-cpu) ,(let ((*cost-cpu* 'bi-host-tight-fe)) (bus-access-form m nil 'bi16-bus 8 'a 'v))))))
+           (rd-inl (eval `(lambda (a) (with-isa (bi16-cpu) ,(let ((*cost-cpu* 'bi-host-dear-call)) (bus-access-form m nil 'bi16-bus 8 'a))))))
+           (wr-inl (eval `(lambda (a v) (with-isa (bi16-cpu) ,(let ((*cost-cpu* 'bi-host-dear-call)) (bus-access-form m nil 'bi16-bus 8 'a 'v))))))
+           (expect (list #x45 #x45 #xFF #xFF #xA3 #xA3 3)))
+      (bi-assert (equal (probe #'bi16-bus-read8 #'bi16-bus-write8) expect)
+                 "bi16 bus fn mismatch")
+      (bi-assert (equal (probe rd-win wr-win) expect)
+                 "bi16 :window mismatch")
+      (bi-assert (equal (probe rd-inl wr-inl) expect)
+                 "bi16 :inline mismatch"))))
+
+;; Partial window + :default + both out-of-window and in-window :ram
+(defstruct (bip-cpu (:conc-name bip-)) (r0 0 :type u32))
+(defisa bip-isa :width 32 :endian :little :state bip-cpu)
+(defmem bip-cpu :order :le :addr-width 32)
+(defbus bip-bus bip-cpu :order :le :addr-width 32 :sizes (32))
+
+(defbusmap bip-bus bip-cpu :order :le :sizes (32)
+  :default (:read bi16-def-r :write bi16-def-w)
+  :devices ((ram-out #x00000000 #x1000 :ram t)
+            (d0      #x00004000 #x1000 :read bi-d0-read :write bi-d0-write :share 1000)
+            (ram-in  #x00005000 #x1000 :ram t)
+            (d1      #x00006000 #x1000 :read bi-d1-read :write bi-d1-write :share 1000)))
+
+(let ((m (find-mem 'bip-cpu)))
+  (flet ((probe (rd wr)
+           (setq *bi-d0* 0 *bi-d1* 0 *bi-d0-ops* 0 *bi-d1-ops* 0 *bi16-def-ops* 0)
+           (funcall wr #x00000100 #x12345678) ; out-of-window :ram -> flat RAM
+           (funcall wr #x00002000 #xAAAAAAAA) ; below window -> :default
+           (funcall wr #x00004004 #xC0000000) ; d0
+           (funcall wr #x00005008 #x87654321) ; in-window :ram -> flat RAM
+           (funcall wr #x0000600C #xD0000000) ; d1
+           (funcall wr #x00009000 #xBBBBBBBB) ; above window -> :default
+           (list (funcall rd #x00000100)
+                 (funcall rd #x00002000)
+                 (funcall rd #x00004004)
+                 (funcall rd #x00005008)
+                 (funcall rd #x0000600C)
+                 (funcall rd #x00009000)
+                 *bi-d0-ops* *bi-d1-ops* *bi16-def-ops*)))
+    (let* ((rd-win (eval `(lambda (a) (with-isa (bip-cpu) ,(let ((*cost-cpu* 'bi-host-tight-fe)) (bus-access-form m nil 'bip-bus 32 'a))))))
+           (wr-win (eval `(lambda (a v) (with-isa (bip-cpu) ,(let ((*cost-cpu* 'bi-host-tight-fe)) (bus-access-form m nil 'bip-bus 32 'a 'v))))))
+           (rd-inl (eval `(lambda (a) (with-isa (bip-cpu) ,(let ((*cost-cpu* 'bi-host-dear-call)) (bus-access-form m nil 'bip-bus 32 'a))))))
+           (wr-inl (eval `(lambda (a v) (with-isa (bip-cpu) ,(let ((*cost-cpu* 'bi-host-dear-call)) (bus-access-form m nil 'bip-bus 32 'a 'v))))))
+           (expect (list #x12345678 #xFF #xC0000004 #x87654321 #xD000000C #xFF 2 2 4)))
+      (bi-assert (equal (probe #'bip-bus-read32 #'bip-bus-write32) expect)
+                 "bip bus fn mismatch")
+      (bi-assert (equal (probe rd-win wr-win) expect)
+                 "bip :window mismatch")
+      (bi-assert (equal (probe rd-inl wr-inl) expect)
+                 "bip :inline mismatch"))))
+
 (format t "core_bus_inline: all checks passed~%")
 (dolist (row (list (list "1-dev" *bi-one-dev*)
                    (list "cdsp-5dev-ram" *bi-cdsp-map*)
