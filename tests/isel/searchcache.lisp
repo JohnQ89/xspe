@@ -15,6 +15,12 @@
   (format t "toy: searched ~D; the plans ~:[differ~;the same~]; a list held twice ~:[two lists~;one list~]~%"
           *searched* (let ((*searched* 0)) (same-plans-p p (toy-plans))) (eq (second (first p)) (third (first p)))))
 
+;; SAME-PLANS-P walks a list in one call, whatever its length, and sees where one of two ends
+(let* ((long (loop for i from 0 below 40000 collect i)) (rest (cdr long)))
+  (unless (and (same-plans-p long (copy-list long)) (not (same-plans-p long (append long '(0))))
+               (not (same-plans-p (append long '(0)) long)) (not (same-plans-p long (cons 1 rest))))
+    (error "SAME-PLANS-P on lists of 40000")))
+
 ;; The mixed search compares whole cases. A lower price under a different
 ;; guard or for fewer writes must never displace a covered variant.
 (defun check-plan-choice ()

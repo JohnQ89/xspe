@@ -388,8 +388,12 @@
 
   (defun same-plans-p (a b)
     "A and B the same tree: conses and vectors element by element, strings by their characters, the
-     rest EQL"
-    (cond ((consp a) (and (consp b) (same-plans-p (car a) (car b)) (same-plans-p (cdr a) (cdr b))))
+     rest EQL. A list's rest is compared in the same call: a call for each cons went past the evaluator's
+     16384 frames on a long plan"
+    (loop while (and (consp a) (consp b))
+          do (unless (same-plans-p (car a) (car b)) (return-from same-plans-p nil))
+             (setq a (cdr a) b (cdr b)))
+    (cond ((or (consp a) (consp b)) nil)
           ((stringp a) (and (stringp b) (string= a b)))
           ((vectorp a) (and (vectorp b) (= (length a) (length b)) (every #'same-plans-p a b)))
           (t (eql a b))))
