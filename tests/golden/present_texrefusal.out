@@ -8,7 +8,7 @@ said-reset 0
 count-reset 0
 said-full 8
 ninth 0
-present: render target 64x64 of surface format rsx-surf-a8r8g8b8 (#x12008) has no Metal format under this build's limits; not made
+present: render target 64x64 of surface format rsx-surf-a8r8g8b8 (#x12008) has no host format under this build's limits; not made
 note-new 1
 note-same 0
 note-count 2

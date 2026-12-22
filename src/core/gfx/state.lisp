@@ -11,8 +11,8 @@
 (defstruct (texrefusal (:conc-name texrefusal-))
   (count 0 :type u32)
   (said 0 :type u8)
-  (codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (8))))
+  (codes (make-array +texrefusal-codes+ :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))) ; the type bound must equal +texrefusal-codes+
 
 (defun texrefusal-reset (r)
   "forget the refusals (the device was opened or closed)"

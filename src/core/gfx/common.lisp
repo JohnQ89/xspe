@@ -91,22 +91,29 @@
 
 (define-gfx-copy-fn present-copy-gfx :doc "every field of FROM into TO")
 
-(defmacro define-present-surface-names ()
-  "PRESENT-SURFACE-NAME and PRESENT-SURFACE-DEPTH-P of the guests' surface formats, as case tables"
-  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (intersection '(:color :depth) (tf-usage f))))
-                           *texfmts*)))
+(defmacro define-present-format-names ()
+  "PRESENT-FORMAT-NAME, PRESENT-SURFACE-NAME, PRESENT-TEXTURE-NAME and PRESENT-SURFACE-DEPTH-P"
+  (let ((fs (remove-if-not (lambda (f) (not (tf-host f))) *texfmts*)))
     `(progn
-       (defun present-surface-name (code)
-         "the name of surface format CODE"
+       (defun present-format-name (code)
+         "the name of guest format CODE"
          (declare (type u32 code))
          (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
            (otherwise "?")))
+       (defun present-surface-name (code)
+         "the name of surface format CODE"
+         (declare (type u32 code))
+         (present-format-name code))
+       (defun present-texture-name (code)
+         "the name of texture format CODE"
+         (declare (type u32 code))
+         (present-format-name code))
        (defun present-surface-depth-p (code)
          "1 when surface format CODE is a depth (and stencil) format"
          (declare (type u32 code))
          (case code (,(mapcar #'tf-code (remove-if-not (lambda (f) (member :depth (tf-usage f))) fs)) 1)
            (otherwise 0))))))
-(define-present-surface-names)
+(define-present-format-names)
 
 (defun present-pipe-ht-reset (p)
   "Clear PR-PIPE-HT and MRU hint on P."
@@ -197,17 +204,6 @@
 ;;; A format with no host format is refused, counted and said once. The count and the eight
 ;;; guest formats already said live in TEXREFUSAL (state.lisp); each host supplies the rest of
 ;;; the sentence in PRESENT-FORMAT-WHY. No message here builds a host prefix.
-
-(defmacro define-present-texture-names ()
-  "PRESENT-TEXTURE-NAME of the guests' texture formats, as a case table"
-  (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (member :texture (tf-usage f)))) *texfmts*)))
-    `(defun present-texture-name (code)
-       "the name of texture format CODE"
-       (declare (type u32 code))
-       (case code ,@(mapcar (lambda (f) `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f))))) fs)
-         (otherwise "?")))))
-
-(define-present-texture-names)
 
 (declaim (notinline present-format-why))
 
