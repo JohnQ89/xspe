@@ -1475,3 +1475,72 @@
     (defun rec-vload-entry () nil)
     (defun rec-vflush-dirty () nil)
     (defun rec-pool-flush () nil)))
+
+(defmacro define-rec-link-helpers (&key (wrap 'progn) write-from-at)
+  "host-neutral direct-link cell repatch and table probe stub helpers shared across emit{x86,a64,rv64,ppc}.lisp"
+  `(progn
+     (defun rec-cell-repatch (cell)
+       "rewrite the current block's link cell address to CELL"
+       (declare (type u32 cell))
+       (rec-cell-repatch-at *rec-cell-imm* cell))
+
+     ,@(when write-from-at
+         '((defun rec-probe-stub-write ()
+             "table probe stub for block.lisp's table in *rec-code* from 0 -> its length"
+             (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
+                                      (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
+                                      (rec-slot-shift) +rec-slot-bits+))))
+
+     (defun rec-probe-stub-ensure-locked ()
+       "ensure the table probe stub is materialized once per run (*rec-code* free, caller holds rec-lock)"
+       (,wrap
+         (when (= *rec-probe-stub* 0)
+           (when (= *rec-probe-stub-global* 0)
+             (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
+           (setq *rec-probe-stub* *rec-probe-stub-global*)))
+       nil)
+
+     (defun rec-probe-stub-ensure ()
+       "ensure the table probe stub is materialized once per run (*rec-code* free, takes rec-lock once per thread)"
+       (,wrap
+         (when (= *rec-probe-stub* 0)
+           (rec-lock)
+           (rec-probe-stub-ensure-locked)
+           (host-rec-unlock)))
+       nil)))
+
+(defmacro define-rec-fixed-frame-aot (ind-target-reg)
+  "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
+  `(progn
+     (defun rec-choose-saved ()
+       "fixed-frame host saves all callee-saved registers in prologue; no dynamic push list"
+       (setq *rec-npush* 0)
+       nil)
+
+     (defun rec-aot-native-call-p () nil)
+
+     (defun rec-aot-load-ind-target (g)
+       "load guest GPR G into IND-TARGET-REG, from its alias if hot else from [context + off]"
+       (declare (type u16 g))
+       (let ((a (aref *rec-alias* g)))
+         (declare (type u8 a))
+         (if (/= a +no-reg+)
+             (rec-mov ,ind-target-reg a)
+             (rec-load-gpr ,ind-target-reg g)))
+       nil)
+
+     (defun rec-aot-emit-unwind-pops () (rec-emit-pops))
+     (defun rec-aot-emit-leaf-marker () nil)
+     (defun rec-aot-emit-slot-store (frame pc)
+       (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
+     (defun rec-aot-emit-slot-in (frame) (declare (type u32 frame) (ignore frame)) nil)
+     (defun rec-aot-emit-link-push () nil)
+     (defun rec-aot-emit-call-direct (target ret-pc kind test)
+       (declare (type u64 target ret-pc) (type u8 kind test) (ignore target ret-pc kind test)) nil)
+     (defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
+       (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
+                (ignore base ncode table-sym text-sym ret-pc ra-hreg in-frame))
+       nil)
+     (defun rec-aot-emit-ret (kept) (declare (type u8 kept) (ignore kept)) nil)
+     (defun rec-aot-emit-jr-check (fn-lo fn-size far)
+       (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)))

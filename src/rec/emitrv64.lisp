@@ -253,11 +253,6 @@
 
 ;;; ---- the frame (LP64D, 16-byte aligned 112-byte frame saving ra + s0..s11) --------------------------
 
-(defun rec-choose-saved ()
-  "fixed frame saves ra and all twelve callee-saved GPRs s0..s11 (13 words -> 112 bytes)"
-  (setq *rec-npush* 0)
-  nil)
-
 (defun rec-emit-pops ()
   "restore ra and s0..s11 and release the 112-byte stack frame"
   (rec-rv64 (rv64w ld :rd 1  :rs1 +rv64-sp+ :imm12 0))
@@ -342,11 +337,6 @@
     (rec-rv64-imm64-fixed 28 (host-code-link-at cell))
     (setq *rec-pos* saved))
   nil)
-
-(defun rec-cell-repatch (cell)
-  "rewrite the current block's link cell address to CELL"
-  (declare (type u32 cell))
-  (rec-cell-repatch-at *rec-cell-imm* cell))
 
 (defun rec-rv64-record-add (base off v sub)
   "add V (or subtract when SUB is 1) to the u32 chain record field at [BASE + OFF] (clobbers ip0/ip1)"
@@ -445,27 +435,7 @@
     (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0)))
   *rec-pos*)
 
-(defun rec-probe-stub-write ()
-  "RV64 table probe stub for block.lisp's table in *rec-code* from 0 -> its length"
-  (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
-                           (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
-                           (rec-slot-shift) +rec-slot-bits+))
-
-(defun rec-probe-stub-ensure-locked ()
-  "ensure the RV64 table probe stub is materialized once per run (caller holds rec-lock)"
-  (when (= *rec-probe-stub* 0)
-    (when (= *rec-probe-stub-global* 0)
-      (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
-    (setq *rec-probe-stub* *rec-probe-stub-global*))
-  nil)
-
-(defun rec-probe-stub-ensure ()
-  "ensure the RV64 table probe stub is materialized once per run"
-  (when (= *rec-probe-stub* 0)
-    (rec-lock)
-    (rec-probe-stub-ensure-locked)
-    (host-rec-unlock))
-  nil)
+(define-rec-link-helpers :write-from-at t)
 
 (defun rec-emit-link-probe (hit)
   "call RV64 table probe stub; jump to HIT if entry in t0 (+rv64-ip0+) is nonzero"
@@ -709,8 +679,6 @@
     :jump-target (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ip0+ :imm12 0)))
   nil)
 
-(defun rec-aot-native-call-p () nil)
-
 (defun rec-aot-jump-len () 8)
 
 (defun rec-aot-nop-bytes (n)
@@ -725,32 +693,7 @@
     (setq *rec-pos* n)
     n))
 
-(defun rec-aot-load-ind-target (g)
-  "load guest GPR G into +rv64-ip1+ (t1), from its alias if hot else from [context + off]"
-  (declare (type u16 g))
-  (let ((a (aref *rec-alias* g)))
-    (declare (type u8 a))
-    (if (/= a +no-reg+)
-        (rec-mov +rv64-ip1+ a)
-        (rec-load-gpr +rv64-ip1+ g)))
-  nil)
-
-(defun rec-aot-emit-unwind-pops () (rec-emit-pops))
-
-(defun rec-aot-emit-leaf-marker () nil)
-(defun rec-aot-emit-slot-store (frame pc)
-  (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
-(defun rec-aot-emit-slot-in (frame) (declare (type u32 frame) (ignore frame)) nil)
-(defun rec-aot-emit-link-push () nil)
-(defun rec-aot-emit-call-direct (target ret-pc kind test)
-  (declare (type u64 target ret-pc) (type u8 kind test) (ignore target ret-pc kind test)) nil)
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
-  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
-           (ignore base ncode table-sym text-sym ret-pc ra-hreg in-frame))
-  nil)
-(defun rec-aot-emit-ret (kept) (declare (type u8 kept) (ignore kept)) nil)
-(defun rec-aot-emit-jr-check (fn-lo fn-size far)
-  (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)
+(define-rec-fixed-frame-aot +rv64-ip1+)
 
 (defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
   "emit the single shared cold AOT stubs (ind_jump, indmiss, epilogue) into *rec-code*"

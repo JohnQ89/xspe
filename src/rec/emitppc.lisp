@@ -400,11 +400,6 @@
 
 ;;; ---- the frame (PPC64 ELFv1, 16-byte aligned 272-byte frame saving LR + r14..r31) -------------------
 
-(defun rec-choose-saved ()
-  "fixed ELFv1 frame saves LR in caller's frame and all 18 callee-saved GPRs r14..r31"
-  (setq *rec-npush* 0)
-  nil)
-
 (defun rec-emit-pops ()
   "restore r14..r31, LR, and release the 272-byte stack frame"
   (dotimes (k 18)
@@ -470,11 +465,6 @@
     (rec-ppc-imm64-fixed +ppc-t3+ (host-code-link-at cell))
     (setq *rec-pos* saved))
   nil)
-
-(defun rec-cell-repatch (cell)
-  "rewrite the current block's link cell address to CELL"
-  (declare (type u32 cell))
-  (rec-cell-repatch-at *rec-cell-imm* cell))
 
 (defun rec-ppc-record-add (base off v sub)
   "add V (or subtract when SUB is 1) to the u32 chain record field at [BASE + OFF] (clobbers ip0/ip1)"
@@ -571,27 +561,7 @@
     (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0)))
   *rec-pos*)
 
-(defun rec-probe-stub-write ()
-  "PPC64 table probe stub for block.lisp's table in *rec-code* from 0 -> its length"
-  (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
-                           (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
-                           (rec-slot-shift) +rec-slot-bits+))
-
-(defun rec-probe-stub-ensure-locked ()
-  "ensure the PPC64 table probe stub is materialized once per run (caller holds rec-lock)"
-  (when (= *rec-probe-stub* 0)
-    (when (= *rec-probe-stub-global* 0)
-      (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
-    (setq *rec-probe-stub* *rec-probe-stub-global*))
-  nil)
-
-(defun rec-probe-stub-ensure ()
-  "ensure the PPC64 table probe stub is materialized once per run"
-  (when (= *rec-probe-stub* 0)
-    (rec-lock)
-    (rec-probe-stub-ensure-locked)
-    (host-rec-unlock))
-  nil)
+(define-rec-link-helpers :write-from-at t)
 
 (defun rec-emit-link-probe (hit)
   "call PPC64 table probe stub; jump to HIT if entry in ip0 (+ppc-ip0+) is nonzero"
@@ -790,8 +760,6 @@
   (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
   *rec-pos*)
 
-(defun rec-aot-native-call-p () nil)
-
 (defun rec-aot-jump-len () 4)
 
 (defun rec-aot-nop-bytes (n)
@@ -808,32 +776,7 @@
     (setq *rec-pos* n)
     n))
 
-(defun rec-aot-load-ind-target (g)
-  "load guest GPR G into +ppc-ip1+, from its alias if hot else from [context + off]"
-  (declare (type u16 g))
-  (let ((a (aref *rec-alias* g)))
-    (declare (type u8 a))
-    (if (/= a +no-reg+)
-        (rec-mov +ppc-ip1+ a)
-        (rec-load-gpr +ppc-ip1+ g)))
-  nil)
-
-(defun rec-aot-emit-unwind-pops () (rec-emit-pops))
-
-(defun rec-aot-emit-leaf-marker () nil)
-(defun rec-aot-emit-slot-store (frame pc)
-  (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
-(defun rec-aot-emit-slot-in (frame) (declare (type u32 frame) (ignore frame)) nil)
-(defun rec-aot-emit-link-push () nil)
-(defun rec-aot-emit-call-direct (target ret-pc kind test)
-  (declare (type u64 target ret-pc) (type u8 kind test) (ignore target ret-pc kind test)) nil)
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
-  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
-           (ignore base ncode table-sym text-sym ret-pc ra-hreg in-frame))
-  nil)
-(defun rec-aot-emit-ret (kept) (declare (type u8 kept) (ignore kept)) nil)
-(defun rec-aot-emit-jr-check (fn-lo fn-size far)
-  (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)
+(define-rec-fixed-frame-aot +ppc-ip1+)
 
 (defun rec-ppc-aot-atomic-subword (op wc rd)
   "8-bit (WC 0) or 16-bit (WC 1) big-endian atomic RMW/CAS via 32-bit aligned lwarx/stwcx. loop;

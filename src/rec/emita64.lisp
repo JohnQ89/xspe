@@ -287,12 +287,6 @@
 
 ;;; ---- the frame ---------------------------------------------------------------------------------------
 
-(defun rec-choose-saved ()
-  "the callee-saved registers: every block saves all ten (one frame, 112 bytes: X29 and X30, the ten, and at 96
-   a linked block's chain record, its third argument)"
-  (setq *rec-npush* 0)
-  nil)
-
 (defun rec-emit-pops ()
   "undo the entry's frame: the callee-saved registers and X29, X30 back"
   (rec-a64 (a64w ldp-64-off :rt 27 :rt2 28 :rn +a64-zr+ :imm7 10))
@@ -554,12 +548,6 @@
         (dotimes (j 4) (setf (aref *rec-code* (+ p j)) (ldb (byte 8 (* 8 j)) w))))))
   nil)
 
-(defun rec-cell-repatch (cell)
-  "the block being written names cell CELL in place of the one it was written with (block.lisp): the imm16 of
-   the four words before *REC-CELL-IMM*"
-  (declare (type u32 cell))
-  (rec-cell-repatch-at *rec-cell-imm* cell))
-
 (defun rec-a64-record-add (off v sub)
   "the chain record's u32 at OFF (X15) plus V, or minus it when SUB is 1"
   (declare (type u32 off v) (type u8 sub))
@@ -802,27 +790,7 @@
     (rec-a64 (a64w ret :rn 30)))
   *rec-pos*)
 
-(defun rec-probe-stub-write ()
-  "the table probe's stub for block.lisp's table in *rec-code* from 0 -> its length"
-  (rec-probe-stub-write-at (host-rec-tags-at *rec-tag*) (host-rec-entries-at *rec-entry*)
-                           (host-rec-bytes-at *rec-len*) (host-rec-bytes-at *rec-hook*) (host-code-base)
-                           (rec-slot-shift) +rec-slot-bits+))
-
-(defun rec-probe-stub-ensure-locked ()
-  "the table probe's stub written once per run (*rec-code* free, caller holds rec-lock)"
-  (when (= *rec-probe-stub* 0)
-    (when (= *rec-probe-stub-global* 0)
-      (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
-    (setq *rec-probe-stub* *rec-probe-stub-global*))
-  nil)
-
-(defun rec-probe-stub-ensure ()
-  "the table probe's stub written once per run (*rec-code* free, takes rec-lock at most once per thread)"
-  (when (= *rec-probe-stub* 0)
-    (rec-lock)
-    (rec-probe-stub-ensure-locked)
-    (host-rec-unlock))
-  nil)
+(define-rec-link-helpers :write-from-at t)
 
 (defun rec-emit-link-probe (hit)
   "the table probe of a linked exit (above): its stub called, and on as a cell's hit (HIT, the entry in X10) where
@@ -1127,8 +1095,6 @@
     :jump-target (rec-a64 (a64w br :rn 10)))
   nil)
 
-(defun rec-aot-native-call-p () nil)
-
 (defun rec-aot-jump-len () 4)
 
 (defun rec-aot-nop-bytes (n)
@@ -1143,32 +1109,7 @@
     (setq *rec-pos* n)
     n))
 
-(defun rec-aot-load-ind-target (g)
-  "load guest GPR G into +a64-ip1+ (X17), from its alias if hot else from [context + off]"
-  (declare (type u16 g))
-  (let ((a (aref *rec-alias* g)))
-    (declare (type u8 a))
-    (if (/= a +no-reg+)
-        (rec-mov +a64-ip1+ a)
-        (rec-load-gpr +a64-ip1+ g)))
-  nil)
-
-(defun rec-aot-emit-unwind-pops () (rec-emit-pops))
-
-(defun rec-aot-emit-leaf-marker () nil)
-(defun rec-aot-emit-slot-store (frame pc)
-  (declare (type u32 frame) (type u64 pc) (ignore frame pc)) nil)
-(defun rec-aot-emit-slot-in (frame) (declare (type u32 frame) (ignore frame)) nil)
-(defun rec-aot-emit-link-push () nil)
-(defun rec-aot-emit-call-direct (target ret-pc kind test)
-  (declare (type u64 target ret-pc) (type u8 kind test) (ignore target ret-pc kind test)) nil)
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
-  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
-           (ignore base ncode table-sym text-sym ret-pc ra-hreg in-frame))
-  nil)
-(defun rec-aot-emit-ret (kept) (declare (type u8 kept) (ignore kept)) nil)
-(defun rec-aot-emit-jr-check (fn-lo fn-size far)
-  (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)
+(define-rec-fixed-frame-aot +a64-ip1+)
 
 (defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
   "emit the single shared cold AOT stubs (ind_jump, indmiss, epilogue) into *rec-code*"

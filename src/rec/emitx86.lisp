@@ -885,12 +885,6 @@
     (dotimes (k w) (setf (aref *rec-code* (+ (- imm-pos w) k)) (ldb (byte 8 (* 8 k)) a))))
   nil)
 
-(defun rec-cell-repatch (cell)
-  "the block being written (its link written: rec-emit-link) names cell CELL in place of the one it was written
-   with: a block that did not fit, and goes into the region its drop emptied, takes a new cell"
-  (declare (type u32 cell))
-  (rec-cell-repatch-at *rec-cell-imm* cell))
-
 (declaim (notinline rec-emit-link-key-test))
 (defun rec-emit-link-key-test ()
   "a linked block's exit, RDX the cell's address (RCX the chain record, both kept; RAX and R8 free): code that
@@ -975,25 +969,9 @@
     (rec-x86 (rec-glue :return) 0 0 0 0))
   *rec-pos*)
 
-(defun rec-probe-stub-ensure-locked ()
-  "the table probe's stub written once per run (x86-64; *rec-code* free, caller holds rec-lock)"
-  (rec-host-case
-    :x86-64 ((when (= *rec-probe-stub* 0)
-               (when (= *rec-probe-stub-global* 0)
-                 (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
-               (setq *rec-probe-stub* *rec-probe-stub-global*)))
-    :i386 (nil))
-  nil)
+(defmacro x86-64-only (&body body) `(rec-host-case :x86-64 ,body :i386 (nil)))
 
-(defun rec-probe-stub-ensure ()
-  "the table probe's stub written once per run (x86-64; *rec-code* free, takes rec-lock at most once per thread)"
-  (rec-host-case
-    :x86-64 ((when (= *rec-probe-stub* 0)
-               (rec-lock)
-               (rec-probe-stub-ensure-locked)
-               (host-rec-unlock)))
-    :i386 (nil))
-  nil)
+(define-rec-link-helpers :wrap x86-64-only)
 
 (defun rec-emit-link-probe (hit)
   "the table probe of a linked exit (x86-64; above): its stub called, and on as a cell's hit (HIT, the entry in RAX)
@@ -1423,7 +1401,6 @@
                  entry)))
     :i386 (0)))
 
-(defmacro x86-64-only (&body body) `(rec-host-case :x86-64 ,body :i386 (nil)))
 (defmacro x86-sched-imm64 (r v) `(rec-x86 (rec-form mov.r64.imm64) 0 ,r 0 ,v))
 (defmacro x86-sched-imm32 (r v) `(rec-x86 (rec-form mov.r32.imm32) 0 ,r 0 ,v))
 (defmacro x86-sched-load (sz r base off)
