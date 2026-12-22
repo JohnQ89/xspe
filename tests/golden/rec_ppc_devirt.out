@@ -6,5 +6,5 @@ an object not known, a Leaf, slot 1: the direct exit, r3 2, r2 001F0002; first b
 an object not known, another vtable's slot 1: the plain exit, r3 8, r2 001F0008; first block then the rest same, whole same linked, one at a time same
 the target's code gone, other code there: the direct exit, r3 77, r2 001F0007; first block then the rest same, whole same linked, one at a time same
 a constructor's vptr, the link cells taken again: the direct exit, r3 2, r2 001F0002; first block then the rest same, whole same linked, one at a time same
-every block dropped for the link cells 1, link cells given out since then 28
+every block dropped for the link cells 1, link cells given out since then 27
 guarded exits written 11; branches through a slot 16: none 4, direct 3, guarded on the vptr 2, guarded on the slot 7
