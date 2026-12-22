@@ -161,3 +161,4 @@ Decisions for the user: (a) the A32/Thumb choice per block by price (the solver'
 - [#760](https://github.com/scarletnx/xspe/issues/760) — Bare metal: boot a recompiled program with no OS under it (`tools/dosload`, `tools/ctil/resolute/dos/dosrt.c`, `tools/ctil/resolute/dos/vdpci.c`)
 - [#1005](https://github.com/scarletnx/xspe/issues/1005) — tests/lib: hid_latency_sdl3 sees 1000 of 2000 changes late with SDL 3.4.18 (`tests/lib`)
 - [#1028](https://github.com/scarletnx/xspe/issues/1028) — isel_hostisa_media fails on main: grv not loaded, then :cost-by-codec refused (`src/isel/grv.lisp`, `tests/media/tests.cmake:61`, `src/hostisa/media/ffmpeg.lisp`)
+* [#3645](https://github.com/scarletnx/xspe/issues/3645): win32: raw ntdll calls for mappings, threads, sync and files, then windows and input.

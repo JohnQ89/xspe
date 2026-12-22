@@ -57,9 +57,9 @@ map's window inline in every access.
   argument registers and which part of the caller's stack (above its CFA: the stack arguments) it reads, and that it
   keeps the callee-saved registers (its own CFI says where it saves them). With those, the caller's frame below the
   outgoing arguments stays private across the call.
-* **The direct guest stack** (docs/relaxations.md, "The guest stack is always ours"). The declaration
+* **The direct guest stack** ([#1281](https://github.com/scarletnx/xspe/issues/1281), docs/relaxations.md, "The guest stack is always ours"). The declaration
   (`XSPE_MACHINE_ABI`, `XSPE_MACHINE_STACK_RAM`, `src/core/abi.lisp`) and the PS1 are done. Open:
-  1. **A64 (the Switch).** A thread's stack is memory the HLE kernel gives (`src/os/horizon/kernel`): declare its
+  1. **A64 (the Switch).** ([#1281](https://github.com/scarletnx/xspe/issues/1281)) A thread's stack is memory the HLE kernel gives (`src/os/horizon/kernel`): declare its
      range, and in `src/rec/a64.lisp` hold SP's host address in the `:stack-host` register (RBP) the way
      `mips.lisp` does, its accesses `[rbp + off]` without the wide space's mask. First measure how many accesses
      are through SP on a game (the PS5's eboot has 26 % through RSP).
@@ -168,10 +168,10 @@ the remaining flaws below are open, with the first written but not verified.
    (`rec-slot`) misses the data cache (a 2^20-slot table); `rec-may-run-p`, `rec-code-check`, `rec-sp-mode` run
    every entry.
 
-3. **Stores in blocks call the interpreter** but those through `sp`: the PS1 gives `define-rec-ram-write` no step.
+3. **Stores in blocks call the interpreter** ([#672](https://github.com/scarletnx/xspe/issues/672)) but those through `sp`: the PS1 gives `define-rec-ram-write` no step.
    The PS2's steps fit (`(:code :sys.ps1)` after the RAM steps); `rec-step` must then leave the block after an
    interpreted instruction that sets SR.IsC, so that native stores and loads never run isolated.
-4. **Device exits and steps for events**: 13.8 M device exits and 33.5 M steps for an event (80 M stepped in all).
+4. **Device exits and steps for events** ([#672](https://github.com/scarletnx/xspe/issues/672)): 13.8 M device exits and 33.5 M steps for an event (80 M stepped in all).
    Polling loops on I_STAT/GPUSTAT go block, exit, step, block. Open: a declared idle/poll loop (the N64's
    `define-rec-self-loop` covers only a branch to itself).
 5. **Load delay through the state** (example: `lw v0,16(sp); nop; addiu v0,v0,-1`): each load writes ldv and ldr,
