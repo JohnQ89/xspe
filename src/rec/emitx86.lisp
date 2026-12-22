@@ -2218,6 +2218,15 @@
             ((position k *rec-x86-feature-bits*))
             (t 63))))
 
+  (defun rec-x86-build-features ()
+    "the *REC-HOST-FEATURES* of the build's CPU (model HOST): a feature of *REC-X86-FEATURE-BITS* it lacks is off, so
+     that a form found by its name (X86-FORM-NAMED finds one the CPU cannot run too) is refused like a plan's; an
+     optional feature with no bit stays on, its forms being the plans' own choice (X86-FORM-HOST-P)"
+    (let ((m (1- (ash 1 64))))
+      (loop for kw in *rec-x86-feature-bits* for b from 0
+            unless (isa.x86:model-has-all 'isa.x86::host (list kw)) do (setq m (logandc2 m (ash 1 b))))
+      m))
+
   (defun rec-x86-form-feature-mask (form-or-name)
     "runtime *REC-HOST-FEATURES* bitmask required by x86-64 FORM-OR-NAME (derived from its :cpuid metadata)"
     (if (rec-i386-p)
@@ -2347,6 +2356,10 @@
         (declare (type u32 form slot) (type u8 reg vvvv) (type u64 imm))
         (rec-emit-m form reg (rec-reg :context) (rec-no-index) 1 (rec-spill-off slot) vvvv imm)
         nil))))
+
+;; what emitted code may use unless told otherwise (the initial value in the C): what the CPU of the build has
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (unless (rec-i386-p) (setq *rec-host-features* (rec-x86-build-features))))
 
 (defmacro rec-x86-has-feature-p (kw)
   "runtime predicate: is optional x86-64 CPUID feature KW allowed by *REC-HOST-FEATURES*?"

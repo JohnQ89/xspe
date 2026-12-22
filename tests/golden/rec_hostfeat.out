@@ -1,0 +1,13 @@
+sse2: baseline
+sse4-2: yes
+avx: yes
+avx2: yes
+bmi2: yes
+fma: yes
+avx512f: no
+avx512bw: no
+avx512vl: no
+sha: no
+gfni: no
+the loop idioms' tier (0 SSE2, 1 AVX2, 2 AVX-512): 1
+[exit 0]

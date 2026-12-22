@@ -187,7 +187,8 @@
 (defun rec-aot-split-p (pc) (declare (type u64 pc) (ignore pc)) nil)
 (declaim (type u64 *rec-host-features*))
 (defparameter *rec-host-features* #xFFFFFFFFFFFFFFFF
-  "runtime bitmask of optional host CPU features allowed in emitted code (all bits set = build CPU default; C7)")
+  "runtime bitmask of the optional host CPU features emitted code may use (C7): a host with some gives it its build
+   CPU's (emitx86.lisp)")
 
 (defun rec-host-features-allow-p (mask)
   "true when every optional host feature bit in MASK is enabled in *REC-HOST-FEATURES*"

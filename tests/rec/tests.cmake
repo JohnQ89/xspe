@@ -561,6 +561,18 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_cbc_idiom.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_cbc_idiom PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_cbc_idiom OPTS --workers ${xspe_rec_workers})
+    # what the recompiler may emit on a build CPU without AVX-512 (hostv3.lisp in the place of the build's CPU)
+    set(rec_hostfeat_lisp ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+    list(TRANSFORM rec_hostfeat_lisp REPLACE "^.*/hostcpu\\.lisp$" "${CMAKE_CURRENT_LIST_DIR}/hostv3.lisp"
+        REGEX "^${XSPE_GEN_DIR}/")
+    foreach(f package regmap)
+        list(APPEND rec_hostfeat_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_hostfeat_lisp "${rec_auto_gen}" cbc x86)
+    foreach(f hosts emit emitx86 vec space idiom emitx86idiom)
+        list(APPEND rec_hostfeat_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_eval_test(rec_hostfeat ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/hostfeat.lisp)
 endif()
 
 # devirtualisation (src/rec/devirt.lisp): the fold made from the A64 description over a block of virtual calls, the
