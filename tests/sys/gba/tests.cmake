@@ -36,6 +36,7 @@
 #   writes Z; and the count of instructions emitted without their dead flags (isel's variants under a contract).
 # - gba_rec_same (a build whose CPU is recompiled): every cartridge here run interpreted and recompiled, 10 frames
 #   each (same.cmake): the same lines, frame hashes and state hash.
+# - gba_rec_trail (the same builds): the same at --log 2, which says the last 16 addresses run (SAY-TRAIL).
 # - gba_rec_lines (the same builds): recdata.s, stores to the word after a function in IWRAM between its calls: one
 #   line of code stored to (the function's own), none for the 60 stores beside it.
 # - gba_rec_links (the same builds): recdata.s's loop goes on from block to block through links, and the store over
@@ -136,6 +137,9 @@ if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_INTERP)
     add_test(NAME gba_rec_same COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROMS=${gba_same_roms}"
         -DFRAMES=10 -P ${gba_t}/same.cmake)
     set_tests_properties(gba_rec_same PROPERTIES FIXTURES_REQUIRED gba_rom)
+    add_test(NAME gba_rec_trail COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DROMS=${gba_same_roms}"
+        -DFRAMES=1 "-DARGS=--log;2" -P ${gba_t}/same.cmake)
+    set_tests_properties(gba_rec_trail PROPERTIES FIXTURES_REQUIRED gba_rom)
     add_test(NAME gba_rec_lines COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 5
         --log 1 --peek 0x03000000 ${gba_out}/recdata.gba)
     set_tests_properties(gba_rec_lines PROPERTIES FIXTURES_REQUIRED gba_rom

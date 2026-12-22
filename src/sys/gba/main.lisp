@@ -43,11 +43,12 @@
              (setq a (+ a 8)))
     h))
 
-;; the options are the run's, not the machine's state. Version 2 has the Game Boy's four sound channels
-;; (src/dev/audio/psg), which the states before it lack
+;; the options are the run's, not the machine's state, and *TRAIL-SAID* is SAY-TRAIL's own. Version 2 has the Game
+;; Boy's four sound channels (src/dev/audio/psg), which the states before it lack; version 3 has a trail of runs of
+;; instructions (src/sys/gbads/cpu.lisp), where version 2 had one of addresses
 (define-state :packages (:dev.audio.psg :sys.gbads :sys.gba) :variables (*state-version*)
-              :except (*opt-hashes* *opt-state-hash*))
-(define-state-version 2)
+              :except (*opt-hashes* *opt-state-hash* *trail-said*))
+(define-state-version 3)
 
 (defun machine-size () (+ 240 (* 65536 160)))
 (defun machine-title-id () (title-word-code sys.gba::*gamecode*))

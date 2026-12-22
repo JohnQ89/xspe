@@ -59,16 +59,31 @@
 
 ;;; ---- the trail and the stop --------------------------------------------------------------------------------
 
-(declaim (type (simple-array u32 (16)) *cpu-trail*) (type u32 *swi-count* *irq-count*))
-(defparameter *cpu-trail* (make-array 16 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u64 (16)) *cpu-trail*) (type (simple-array u32 (16)) *trail-said*)
+         (type u32 *swi-count* *irq-count*))
+(defparameter *cpu-trail* (make-array 16 :element-type 'u64 :initial-element 0)
+  "the runs of instructions one after the other that ended last, each at its last instruction's slot, that
+   instruction's *INSNS* modulo 16: its address (bits 0-31), the instructions before it in the run (32-39), 1 for
+   Thumb's two bytes each (40). An instruction interpreted is a run of one, its entry its address")
+(defparameter *trail-said* (make-array 16 :element-type 'u32 :initial-element 0) "SAY-TRAIL's addresses")
 (defparameter *swi-count* 0)
 (defparameter *irq-count* 0)
 
 (defun say-trail ()
-  "the last 16 addresses run, oldest first"
+  "the last 16 addresses run, oldest first (0: fewer ran). From the last run back: the run before one ended at the
+   instruction before its first, and no later run took its slot, as fewer than 16 instructions ran since"
+  (let ((left 16) (end *insns*))
+    (declare (type u32 left) (type u64 end))
+    (loop while (and (> left 0) (> end 0))
+          do (let* ((e (aref *cpu-trail* (wrap 4 (- end 1)))) (n (min left end (+ (ldb (byte 8 32) e) 1)))
+                    (bytes (if (logbitp 40 e) 2 4)))
+               (declare (type u64 e) (type u32 n bytes))
+               (dotimes (i n)
+                 (setf (aref *trail-said* (- left i 1)) (wrap 32 (- (ldb (byte 32 0) e) (* i bytes)))))
+               (setq left (- left n) end (- end n))))
+    (dotimes (i left) (setf (aref *trail-said* i) 0)))
   (host-write-string "cpu: trail")
-  (dotimes (i 16)
-    (host-write-string " ") (host-write-hex (aref *cpu-trail* (wrap 4 (+ *insns* i))) 8))
+  (dotimes (i 16) (host-write-string " ") (host-write-hex (aref *trail-said* i) 8))
   (host-newline))
 
 (defun say-regs ()
@@ -195,11 +210,12 @@
   "a block's N instructions of BYTES bytes from PC ran: their count and trail, as their steps (CPU-STEP-ONE) would
    have taken them"
   (declare (type u32 pc n bytes))
-  (let ((from (if (> n 16) (- n 16) 0)))
-    (declare (type u32 from))
-    (loop for k of-type u32 from from below n
-          do (setf (aref *cpu-trail* (wrap 4 (+ *insns* k))) (wrap 32 (+ pc (* k bytes))))))
-  (setq *insns* (+ *insns* n))
+  (unless (= n 0)
+    (let ((before (- n 1)))
+      (declare (type u32 before))
+      (setf (aref *cpu-trail* (wrap 4 (+ *insns* before)))
+            (logior (wrap 32 (+ pc (* before bytes))) (ash before 32) (if (= bytes 2) (ash 1 40) 0)))
+      (setq *insns* (+ *insns* n))))
   nil)
 
 (defun cpu-loop-acts-p ()

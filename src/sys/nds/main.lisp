@@ -43,7 +43,7 @@
     h))
 
 ;; the options are the run's, not the machine's state
-(define-state :packages (:sys.gbads :sys.nds) :except (*opt-hashes* *opt-state-hash*))
+(define-state :packages (:sys.gbads :sys.nds) :except (*opt-hashes* *opt-state-hash* *trail-said*))
 
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))
