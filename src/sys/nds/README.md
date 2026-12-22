@@ -24,7 +24,7 @@ A save state of an `lle` run holds the guest's memory, the user's BIOSes and fir
 | Area | Files | What |
 |---|---|---|
 | `sys/gbads` (the base) | | what the DS shares with the GBA ([README](../gbads/README.md)): the board's clock, events and IE/IF/IME, the run loop, the four timers, the BIOS's IRQ stub, waits and the calls both have, the run interface's functions |
-| `sys/nds` (the machine) | `base.lisp` | the DS's parameters of `sys/gbads`: two CPUs (each its timers, IME, IE and IF), 12 event slots, IE and IF of 32 bits, the BIOS from FFFF0000h on, two instructions a bus cycle, the ARM7 catching up every 32 bus cycles (in `lle`, each one) |
+| `sys/nds` (the machine) | `base.lisp` | the DS's parameters of `sys/gbads`: two CPUs (each its timers, IME, IE and IF), 14 event slots, IE and IF of 32 bits, the BIOS from FFFF0000h on, two instructions a bus cycle, the ARM7 catching up every 32 bus cycles (in `lle`, each one) |
 | | `params.lisp`, `sched.lisp` | the board's constants, its event slots and interrupt bits, the hooks of the HLE ARM7 |
 | | `vram.lisp` | the nine VRAM banks, their mapping from VRAMCNT, the GPU's view (`nds-vram-read`, `-write`, `nds-pal-read`, `nds-oam-read`) |
 | | `bus.lisp` | the ARM9's memory map (`src/isa/a32/bus.lisp`, the a32-bus switch): ITCM, DTCM, main memory, the shared WRAM by WRAMCNT, the registers, palettes, VRAM, OAM |
@@ -38,6 +38,7 @@ A save state of an `lle` run holds the guest's memory, the user's BIOSes and fir
 | | `ipc.lisp` | the IPC port's two sides for an ARM7 that runs its program ([MELONDS]'s): the sync registers, two FIFOs of 16 words, their interrupts and the error bit |
 | | `dma7.lisp` | the ARM7's four DMA channels, DMA 4-7 ([MELONDS]'s): at once, at the vertical blank and from the card, on the ARM7's bus |
 | | `arm7cpu.lisp`, `bus7.lisp`, `io7.lisp` | the ARM7 that runs its program: its steps on the model `arm7tdmi`, the build's second (an instruction a bus cycle), interrupts, HALTCNT and start state; its memory map (main memory, the shared WRAM by WRAMCNT, its own 64 KiB); its registers (DISPSTAT, the timers, the keys, the IPC side, IME/IE/IF, HALTCNT, POWCNT2, the sound; DMA 4-7 kept, nothing copied) |
+| | `wifi.lisp` | the Wi-Fi's registers, RAM and ports for an ARM7 that runs its program ([MELONDS]'s), with nobody in the air: its interrupts, the transceiver's power, resets, the microsecond and beacon counters, the baseband's and RF chip's serial ports, and frames sent, which go nowhere |
 | | `spi.lisp`, `rtc.lisp` | the ARM7's SPI bus ([MELONDS]'s): the power chip (its power off ends the run), the firmware's flash, the touch screen; the RTC chip's serial port, its interrupts (the alarms, each minute, 1 to 16 Hz) and its date set, and the clock both it and the HLE ARM7 read (the host's in UTC; `--deterministic`: 2026-01-01) |
 | | `gpu.lisp`, `gpushow.lisp` | the display's glue: the board's calls to the 2D and 3D engines (src/isa/nds2d, src/isa/ndsgx), both screens to the presenter (gpushow.lisp is part of XSPE_MACHINE_MAIN) |
 | | `cpu.lisp`, `boot.lisp`, `main.lisp` | the CP15 hook (`arm-cp15-written`: the TCMs, the vectors, the wait for interrupt), the events the board's loop runs (a frame until line 192) and the run's summary, the direct boot, the program (options, frame hashes of the pixels, the state hash, `--watch ADDR`: the ARM9's writes to a word) |
@@ -73,13 +74,16 @@ The maintainer chose:
 - In `lle`: the firmware file is never written, and what the firmware writes of its flash below 3FA00h lasts for the
   run only; a page write's wrap at 256 bytes and its time. Both CPUs share one ROMCTRL, AUXSPICNT and card command,
   where the console has each its own; a card's block is there at once.
-- HALTCNT's GBA mode and the Wi-Fi's registers: counted with the ARM7's other registers not described, each said once.
-  The console's own code reaches them in `lle`.
+- HALTCNT's GBA mode: counted with the ARM7's other registers not described, each said once.
+- The Wi-Fi's radio: reception, a network, melonDS's access point and multiplayer, and WEP (a WEP frame sent gets
+  melonDS's fixed check word). A CMD frame's clients never reply. melonDS's 8 microsecond step is not kept: what it
+  does at a step happens at its own microsecond.
 - The lid: there is no input for it, so it stays open and its opening never wakes a sleeping console. Sleep
   (HALTCNT's mode 3) wakes on the ARM7's keypad and RTC interrupts.
 - The save chip's status bits kept over runs (BP0, BP1, SRWD) and its /W pin, a write's time, and the 8 MiB chips and
   more (NAND).
-- The ARM7's DMA at a wireless interrupt or from the GBA slot (such a channel is said once and copies nothing), the RTC's 32 kHz output, the wireless.
+- The ARM7's DMA at a wireless interrupt or from the GBA slot (such a channel is said once and copies nothing), the RTC's 32 kHz
+  output, the wireless in `hle`.
 - The GBA cartridge's EEPROM and what else it has in its ROM's space (the GPIO port): a 16- or 32-bit write there
   is said once and lost.
 - The protection unit's checks, the caches, wait states (the cycle counts are flat).

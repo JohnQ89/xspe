@@ -9,8 +9,8 @@
 ;;;; modelled). The event slots: the LCD (a line's horizontal blank, then its
 ;;;; end, lcd.lisp), the four timers' overflows (timers.lisp), and the ARM7's
 ;;;; three (the sound driver's tick and its alarms, which the HLE ARM7 sets,
-;;;; arm7/; the IPC word it takes), the ARM7's own timers, and the RTC's
-;;;; interrupts; cpu.lisp's BOARD-EVENT runs them. A DMA
+;;;; arm7/; the IPC word it takes), the ARM7's own timers, the RTC's
+;;;; interrupts and the Wi-Fi's; cpu.lisp's BOARD-EVENT runs them. A DMA
 ;;;; transfer, a card read and the divider take no time, as in [SCARLETNX-NDS].
 ;;;;
 ;;;; The ARM9's interrupt controller (GBATEK "DS Interrupts" *(unverified)*):
@@ -22,7 +22,7 @@
 
 (in-package :sys.nds)
 
-;;; ---- the event slots (base.lisp's +EV-COUNT+ is 13) -----------------------------------------------------
+;;; ---- the event slots (base.lisp's +EV-COUNT+ is 14) -----------------------------------------------------
 
 (defconstant +ev-lcd+ 0)
 (defconstant +ev-arm7-tick+ 5)           ; the HLE ARM7's sound driver's tick
@@ -30,6 +30,7 @@
 (defconstant +ev-ipc+ 7)                 ; the ARM7 takes the oldest word the ARM9 sent (io.lisp)
                                          ; 8-11: the ARM7's timers (base.lisp's +EV-TIMER7+)
 (defconstant +ev-rtc+ 12)                ; the RTC's interrupts, looked at each 32nd of a second (rtc.lisp)
+(defconstant +ev-wifi+ 13)               ; the Wi-Fi's microsecond counter and frame in the air (wifi.lisp)
 
 ;;; ---- the ARM9's interrupts' bits ----------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@
 ;;;;              (0: its own work RAM there instead), the first 16 KiB (1), the
 ;;;;              second (2), 32 KiB (3), mirrored to 037FFFFFh
 ;;;;   03800000h  its own work RAM, 64 KiB, mirrored to 03FFFFFFh
-;;;;   04000000h  its registers (io7.lisp); 04800000h the Wi-Fi's: 0
+;;;;   04000000h  its registers (io7.lisp); 04800000h the Wi-Fi's (wifi.lisp)
 ;;;;   06000000h  VRAM's banks C and D while VRAMCNT gives them to it
 ;;;;              (vram.lisp's VRAM7-ADDR), mirrored to 06FFFFFFh
 ;;;;   08000000h  the GBA slot, to 0AFFFFFFh (bus.lisp's SLOT-READ and SLOT-WRITE)

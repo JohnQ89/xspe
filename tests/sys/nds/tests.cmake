@@ -192,6 +192,12 @@ if(XSPE_MACHINE STREQUAL "nds" AND TARGET ${XSPE_PREFIX} AND XSPE_SERVICES)
             --frames 10 --peek 0x02300000 ${nds_out}/vram.nds)
         set_tests_properties(nds_arm7_vram PROPERTIES FIXTURES_REQUIRED nds_card
             PASS_REGULAR_EXPRESSION "peek 02300000 00000300\npeek 02300004 00000303\npeek 02300008 0D0D0D0D\npeek 0230000C 0D0D0D0D\npeek 02300010 00000042\npeek 02300014 00000000\npeek 02300018 0C0C0C0C\npeek 0230001C 00000000\npeek 02300020 00000302\npeek 02300024 600D600D")
+        # nds_arm7_wifi: wifi.nds, whose ARM7 program (wifi7.s) drives the Wi-Fi with nobody in the air and leaves
+        # what it saw at 02300000h (wifi7.s's header says what each word is)
+        add_test(NAME nds_arm7_wifi COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+            --frames 10 --peek 0x02300000 ${nds_out}/wifi.nds)
+        set_tests_properties(nds_arm7_wifi PROPERTIES FIXTURES_REQUIRED nds_card
+            PASS_REGULAR_EXPRESSION "peek 02300000 14400000\npeek 02300004 08000302\npeek 02300008 12345678\npeek 0230000C 00005678\npeek 02300010 005A006D\npeek 02300014 00070003\npeek 02300018 01040104\npeek 0230001C 22221111\npeek 02300020 00004000\npeek 02300024 00000001\npeek 02300028 00000001\npeek 0230002C 00000082\npeek 02300030 00000001\npeek 02300034 01000000\npeek 02300038 00000001\npeek 0230003C 0000000F\npeek 02300040 600D600D\npeek 02300044 00840001\npeek 02300048 0000FFFF\npeek 0230004C 00000001\npeek 02300050 00020005\npeek 02300054 00000100\npeek 02300058 00001000")
         # nds_save_file: save.nds (save7.s), its save memory kept from one run to the next (savefile.cmake)
         add_test(NAME nds_save_file COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
             -DCARDS=${nds_out} -DFS=${nds_out}/savefs -P ${nds_t}/savefile.cmake)

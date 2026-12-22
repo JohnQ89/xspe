@@ -75,6 +75,8 @@ endforeach()
 card_of(owner owner9 owner7 "")
 # nds_arm7_vram's: the VRAM banks C and D the ARM7's, vram9.s and vram7.s
 card_of(vram vram9 vram7 "")
+# nds_arm7_wifi's: the Wi-Fi with nobody in the air, wifi7.s (rec7.s's loop as the ARM9's program)
+card_of(wifi rec7 wifi7 "")
 # nds_save_file's: the card's save memory, save7.s (rec7.s's loop as the ARM9's program)
 card_of(save rec7 save7 "")
 # the same for the chips with one address byte, three, and the flash's write command

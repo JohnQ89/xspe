@@ -12,8 +12,8 @@
   (defparameter *board-name* "nds" "the machine's name, first in its messages")
   (defparameter *board-cpu* "the ARM9" "the CPU, as the messages name it"))
 
-(defconstant +ev-count+ 13)             ; the event slots (sched.lisp): the LCD, the ARM9's timers, the ARM7's three, its
-                                        ; timers, the RTC
+(defconstant +ev-count+ 14)             ; the event slots (sched.lisp): the LCD, the ARM9's timers, the ARM7's three,
+                                        ; its timers, the RTC, the Wi-Fi
 (defconstant +irq-mask+ #xFFFFFFFF)     ; every bit of IE and IF
 (defconstant +bios-start+ #xFFFF0000)   ; the ARM9's BIOS's range, FFFF0000h on: a pc there is the HLE BIOS's
 (defconstant +bios-end+ #x100000000)
