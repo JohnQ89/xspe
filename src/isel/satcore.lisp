@@ -18,6 +18,9 @@
 ;;;;
 ;;;; A watch list is a list of cells with a last cell, in place of ucas's array: a cell that moves
 ;;;; goes to the end of its new list, and the cells that stay keep their order, as the array does.
+;;;; Clause C has cells 2C + 2 and 2C + 3, side by side, each with the literal that the other one
+;;;; watches: when that is true, so is the clause, and it is not read. Its first two literals may
+;;;; then be in the other order than after a read; each read puts them in order before use.
 ;;;;
 ;;;; When the learnt clauses come near the capacities of clauses or of literals, SATK-REDUCE deletes
 ;;;; about half of those that can go, the clauses of highest LBD [GLUCOSE09] first, and compacts the
@@ -48,7 +51,7 @@
 (defconstant +sat-table+ (* 2 +sat-nodes+) "slots of the node table at most: a power of two")
 (defconstant +sat-clauses+ 4194304 "the clauses of one AIG-SOLVE: the cone's and the learnt")
 (defconstant +sat-arena+ 33554432 "the literals of those clauses")
-(defconstant +sat-cells+ (+ (* 2 +sat-clauses+) 1) "watch cells: two for each clause; cell 0 ends a list")
+(defconstant +sat-cells+ (* 4 (+ +sat-clauses+ 33)) "the words of the watch cells, and of each instance's cells 0 and 1")
 (defconstant +sat-lbds+ 64 "the LBD classes of SATK-REDUCE: an LBD of 63 or more is in class 63")
 
 ;;; ---- codes ----------------------------------------------------------------------------------
@@ -133,8 +136,8 @@
   (lbd +sat-clauses+) (cmap +sat-clauses+) (lbdn +sati-lbds+)
   (lstamp +sat-vars1+)                  ; 1: a level SATK-LBD has met in the clause
   ;; the watch lists: per literal, the clauses that watch its negation
-  (whead +sat-lits+) (wtail +sat-lits+) (wnext +sat-insts+)
-  (wclause +sat-cells+) (wlink +sat-cells+)
+  (whead +sat-lits+) (wtail +sat-lits+)
+  (wcell +sat-cells+)                   ; two words a cell: its link (0 ends a list), the other watch
   ;; AIG-CONE-HASH's walk (prove.lisp's memo), kept until the next: a node's number in it, 0 when not met;
   ;; the nodes in the walk's order, from 1; how many; the goal's sign
   (kid +sat-nodes+) (kord +sat-nodes+) (ksize) (ksign))
@@ -149,7 +152,7 @@
     '((val . bn) (as . bn) (lev . bn) (rsn . bn) (phase . bn) (act . bn) (heap . bn) (hpos . bn)
       (trail . bn) (seen . bn) (in . bn) (stack . bn) (tlim . bv) (learnt . bv) (lstamp . bv)
       (whead . bl) (wtail . bl) (cst . bc) (clen . bc) (lbd . bc) (cmap . bc) (ar . ba)
-      (wclause . bw) (wlink . bw) (lbdn . bb))
+      (wcell . bw) (lbdn . bb))
     "the base of each array of an instance"))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -350,20 +353,21 @@
   (let ((lv (gensym "L")) (c (gensym "CELL")))
     `(let ((,lv ,l) (,c ,cell))
        (declare (type u32 ,lv ,c))
-       (setf (satx ,si wlink ,c) 0)
+       (setf (satx ,si wcell (* 2 ,c)) 0)
        (if (= (satx ,si wtail ,lv) 0)
            (setf (satx ,si whead ,lv) ,c)
-           (setf (satx ,si wlink (satx ,si wtail ,lv)) ,c))
+           (setf (satx ,si wcell (* 2 (satx ,si wtail ,lv))) ,c))
        (setf (satx ,si wtail ,lv) ,c)
        0)))
 
-(defmacro satk-watch (si l c)
-  "clause C on literal L's watch list (inline: WITH-SAT-BASES)"
-  (let ((lv (gensym "L")) (cv (gensym "C")) (cell (gensym "CELL")))
-    `(let* ((,lv ,l) (,cv ,c) (,cell (satx ,si wnext)))
-       (declare (type u32 ,lv ,cv ,cell))
-       (setf (satx ,si wnext) (+ ,cell 1) (satx ,si wclause ,cell) ,cv)
-       (satk-append ,si ,lv ,cell))))
+(defmacro satk-watch (si c x y)
+  "clause C on the watch lists of its literals X and Y (inline: WITH-SAT-BASES)"
+  (let ((xv (gensym "X")) (yv (gensym "Y")) (cell (gensym "CELL")))
+    `(let ((,xv ,x) (,yv ,y) (,cell (+ (* 2 ,c) 2)))
+       (declare (type u32 ,xv ,yv ,cell))
+       (setf (satx ,si wcell (+ (* 2 ,cell) 1)) ,yv (satx ,si wcell (+ (* 2 ,cell) 3)) ,xv)
+       (satk-append ,si (logxor ,xv 1) ,cell)
+       (satk-append ,si (logxor ,yv 1) (+ ,cell 1)))))
 
 (defmacro satk-act-less (si u v)
   "T when variable U has less activity than V (inline: WITH-SAT-BASES)"
@@ -463,8 +467,7 @@
                      (setf (satx si cst c) at (satx si clen c) n)
                      (dotimes (k n) (setf (satx si ar (+ at k)) (satx si learnt k)))
                      (setf (satx si nar) (+ at n) (satx si ncl) (+ c 1))
-                     (satk-watch si (logxor (satx si learnt 0) 1) c)
-                     (satk-watch si (logxor (satx si learnt 1) 1) c))))))
+                     (satk-watch si c (satx si learnt 0) (satx si learnt 1)))))))
     0))
 
 (defun satk-clause-of (si a b c n)
@@ -484,15 +487,13 @@
                  (declare (type u32 p fl prev cell))
                  (setf (satx si qhead) (+ (satx si qhead) 1))
                  (loop while (/= cell 0)
-                       do (let* ((next (satx si wlink cell)) (c (satx si wclause cell))
-                                 (at (satx si cst c)) (len (satx si clen c)) (moved nil))
-                            (declare (type u32 next c at len))
-                            (when (= (satx si ar at) fl)
-                              (setf (satx si ar at) (satx si ar (+ at 1)) (satx si ar (+ at 1)) fl))
-                            (if (= (satk-lval si (satx si ar at)) 1)
+                       do (let* ((next (satx si wcell (* 2 cell))) (other (satx si wcell (+ (* 2 cell) 1))) (moved nil))
+                            (declare (type u32 next other))
+                            (if (= (satk-lval si other) 1)
                                 (setq prev cell)
-                                (let ((k 2))
-                                  (declare (type u32 k))
+                                (let* ((c (- (ash cell -1) 1)) (at (satx si cst c)) (len (satx si clen c)) (k 2))
+                                  (declare (type u32 c at len k))
+                                  (setf (satx si ar at) other (satx si ar (+ at 1)) fl)
                                   (loop while (and (< k len) (not moved))
                                         do (if (/= (satk-lval si (satx si ar (+ at k))) 0)
                                                (progn
@@ -501,16 +502,17 @@
                                                  (setf (satx si ar (+ at 1)) (satx si ar (+ at k)) (satx si ar (+ at k)) fl)
                                                  (if (= prev 0)
                                                      (setf (satx si whead p) next)
-                                                     (setf (satx si wlink prev) next))
+                                                     (setf (satx si wcell (* 2 prev)) next))
                                                  (when (= (satx si wtail p) cell) (setf (satx si wtail p) prev))
+                                                 (setf (satx si wcell (+ (* 2 (logxor cell 1)) 1)) (satx si ar (+ at 1)))
                                                  (satk-append si (logxor (satx si ar (+ at 1)) 1) cell)
                                                  (setq moved t))
                                                (setq k (+ k 1))))
                                   (unless moved
                                     (setq prev cell)
-                                    (if (= (satk-lval si (satx si ar at)) 0)
+                                    (if (= (satk-lval si other) 0)
                                         (return-from propagate (+ c 1))
-                                        (satk-assign si (satx si ar at) (+ c 1))))))
+                                        (satk-assign si other (+ c 1))))))
                             (setq cell next)))))
       0)))
 
@@ -661,12 +663,8 @@
           (when (> r lo) (setf (satx si rsn v) (satx si cmap (- r 1))))))
       ;; the watch lists again: each clause watches its first two literals, as before
       (dotimes (l (* 2 (satx si nv))) (setf (satx si whead l) 0 (satx si wtail l) 0))
-      (setf (satx si wnext) 1)
       (dotimes (c w)
-        (let ((at (satx si cst c)))
-          (declare (type u32 at))
-          (satk-watch si (logxor (satx si ar at) 1) c)
-          (satk-watch si (logxor (satx si ar (+ at 1)) 1) c)))
+        (satk-watch si c (satx si ar (satx si cst c)) (satx si ar (+ (satx si cst c) 1))))
       (satk-red-limits si))))
 
 (defun satk-luby (x)
@@ -758,7 +756,7 @@
   (declare (type sat-inst si) (type u32 nv))
   (with-sat-bases (si)
     (setf (satx si nv) nv (satx si unsat) 0 (satx si inc) 1d0 (satx si nheap) 0 (satx si ntrail) 0 (satx si qhead) 0
-          (satx si nlev) 0 (satx si ncl) 0 (satx si nar) 0 (satx si wnext) 1 (satx si reductions) 0
+          (satx si nlev) 0 (satx si ncl) 0 (satx si nar) 0 (satx si reductions) 0
           (satx si cap-cl) +sat-clauses+ (satx si cap-ar) +sat-arena+)
     (dotimes (i nv)
       (setf (satx si as i) +sat-free+ (satx si lev i) 0 (satx si rsn i) 0 (satx si phase i) 0 (satx si act i) 0d0
@@ -938,7 +936,7 @@
                    (declare (type u32 i))
                    (setf (satg bn j) (+ n (* i rn)) (satg bv j) (+ n 1 (* i (+ rn 1)))
                          (satg bl j) (* 2 (+ n (* i rn))) (satg bc j) (* i rc) (satg ba j) (* i ra)
-                         (satg bw j) (* i (+ (* 2 rc) 1)) (satg bb j) (* j +sat-lbds+)
+                         (satg bw j) (* i 4 (+ rc 1)) (satg bb j) (* j +sat-lbds+)
                          (satg rn j) rn (satg rc j) rc (satg ra j) ra
                          (satx j model) 0 (satx j nval) 0 (satx j sfail) 0)))
         (setf (satg carved) k)))
