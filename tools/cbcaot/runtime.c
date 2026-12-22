@@ -978,15 +978,25 @@ uint32_t CTIL_N(host_aot_block)(uint64_t pc)
 
 uint32_t CTIL_N(host_aot_run)(uint32_t off, void *cpu)
 {
-#if defined(_WIN32) && defined(__x86_64__)
-	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *);
+	/* x86-64: one stub, .text's first, enters every block, given the table's word - 1 (src/rec/emitx86.lisp);
+	 * elsewhere each block of the table is entered at its own first byte */
+#if defined(__x86_64__)
+#ifdef _WIN32
+	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *, uint32_t);
+#else
+	uint32_t (*fn)(void *, uint8_t *, uint32_t);
+#endif
+	const uint8_t *p = cbc_aot_text;
+
+	memcpy(&fn, &p, sizeof fn);
+	return fn(cpu, NULL, off);
 #else
 	uint32_t (*fn)(void *, uint8_t *);
-#endif
 	const uint8_t *p = cbc_aot_text + off;
 
 	memcpy(&fn, &p, sizeof fn);
 	return fn(cpu, NULL);
+#endif
 }
 
 uint64_t CTIL_N(host_aot_word)(uint64_t pc)

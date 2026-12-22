@@ -88,7 +88,8 @@
 
 (define-tls *rec-code* *rec-pos* *rec-exit* *rec-dirty* *rec-ntemp* *rec-nvtemp*
             *rec-aot-frame* *rec-aot-internal* *rec-aot-save-k*
-            *rec-aot-stub-slowret* *rec-aot-stub-indjump* *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*
+            *rec-aot-stub-slowret* *rec-aot-stub-farjump* *rec-aot-stub-indjump* *rec-aot-stub-limit*
+            *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*
             *rec-aot-plan* *rec-aot-inner* *rec-aot-ended*
             *rec-aot-extra-n* *rec-aot-extra-suspended* *rec-aot-fused* *rec-aot-in-frame-store*
             *rec-aot-block-n* *rec-aot-extra-reg* *rec-aot-extra-idx* *rec-aot-extra-gpr*
@@ -130,7 +131,8 @@
    (rec-vtemp takes the first free one; spillsat.lisp compares it with gen.lisp's count)")
 (declaim (type u8 *rec-aot-frame* *rec-aot-internal*)
          (type u32 *rec-aot-inner* *rec-aot-save-k*
-                   *rec-aot-stub-slowret* *rec-aot-stub-indjump* *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*)
+                   *rec-aot-stub-slowret* *rec-aot-stub-farjump* *rec-aot-stub-indjump* *rec-aot-stub-limit*
+                   *rec-aot-stub-indmiss* *rec-aot-stub-epilogue*)
          (type (simple-array u16 (16)) *rec-aot-plan*))
 (defparameter *rec-aot-frame* 0
   "1: the block is one of an ahead-of-time function's frame: its aliases the function's, its pushes all the
@@ -138,9 +140,12 @@
 (defparameter *rec-aot-internal* 0
   "1: an ahead-of-time internal-only block inside a function's frame: emits no host prologue or alias loads")
 (defparameter *rec-aot-save-k* 0
-  "byte length of the host callee-saved frame prologue on an ahead-of-time external entry (before alias loads)")
+  "bytes of an ahead-of-time external entry before its alias loads: the host's callee-saved frame prologue, or on
+   a host with native calls what only a caller that does not know the function needs (aot.lisp)")
 (defparameter *rec-aot-stub-slowret* 0 "offset in cold stub buffer of shared slow-return unwind+lookup stub")
+(defparameter *rec-aot-stub-farjump* 0 "offset in cold stub buffer of the same for a jump that is no return")
 (defparameter *rec-aot-stub-indjump* 0 "offset in cold stub buffer of shared indirect-jump lookup stub")
+(defparameter *rec-aot-stub-limit* 0 "offset in cold stub buffer of a call's way past the native stack's limit")
 (defparameter *rec-aot-stub-indmiss* 0 "offset in cold stub buffer of shared indirect-miss exit stub")
 (defparameter *rec-aot-stub-epilogue* 0 "offset in cold stub buffer of shared block epilogue stub")
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
@@ -798,6 +803,11 @@
   "the entry it is (its address in this program: aot.lisp names it)")
 (defparameter *rec-aot-rel-kind* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
   "0 the interpreter's step for an instruction, 1 a call effect's entry (rec-emit-call)")
+;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
+;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
+(defconstant +aot-in-fn+ #x80000000 "cbc_aot_table: the block is inside a function, not its first")
+(defconstant +aot-has-slot+ #x40000000 "cbc_aot_table: the block's function has its return address at [r255]")
+(defconstant +aot-off-mask+ #x3FFFFFFF "cbc_aot_table: the block's offset in .text + 1")
 (declaim (type (simple-array u32 (64)) *rec-aot-ipos*))
 (defparameter *rec-aot-ipos* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "byte offset in *rec-code* at the start of instruction I of the current AOT block")

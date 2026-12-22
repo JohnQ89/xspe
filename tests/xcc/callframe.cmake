@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The calls' native frames of an ahead-of-time object (src/rec/aot.lisp): callframe.c run at -O0 and -O2, and with -O2
+# through the other hosts' cbcaot where they are built (their objects are written, not run). On x86-64 the object
+# holds the host's frame (`sub rsp, 40`) once, in the stub C enters by, not at each place control may reach, and no
+# return that reads a pc back from the native stack (`mov rcx, [rsp + 8]`) to compare with r254.
+# cmake -DXCC=... -DCBCAOT=... [-DCBCAOT_A64=...] [-DCBCAOT_RV64=...] -DLIBC=... -DSRC=callframe.c -DOUT=... -P callframe.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE "${OUT}")
+file(MAKE_DIRECTORY "${OUT}")
+foreach(o -O0 -O2)
+    execute_process(COMMAND "${XCC}" ${o} -o "${OUT}/callframe${o}" "${SRC}"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc ${o} callframe.c failed (${rc}):\n${out}${err}")
+    endif()
+    execute_process(COMMAND "${OUT}/callframe${o}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+    if(NOT rc EQUAL 0 OR NOT out STREQUAL "callframe ok\n")
+        message(FATAL_ERROR "callframe${o} ended with ${rc}:\n${out}${err}")
+    endif()
+endforeach()
+
+set(lib)
+foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+    list(APPEND lib "${LIBC}/${f}")
+endforeach()
+execute_process(COMMAND "${XCC}" -O2 --native --exe "${OUT}/callframe.cbc" "${SRC}" ${lib}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --native --exe callframe.c failed (${rc}):\n${out}${err}")
+endif()
+foreach(tool CBCAOT CBCAOT_A64 CBCAOT_RV64)
+    if(${tool})
+        execute_process(COMMAND "${${tool}}" "${OUT}/callframe.cbc" OUTPUT_FILE "${OUT}/${tool}.o"
+            ERROR_VARIABLE err RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "${tool} failed on callframe.cbc (${rc}):\n${err}")
+        endif()
+    endif()
+endforeach()
+file(READ "${OUT}/CBCAOT.o" hex HEX)
+string(REGEX MATCHALL "4883ec28" frames "${hex}")
+string(REGEX MATCHALL "488b4c2408" pcs "${hex}")
+list(LENGTH frames nframes)
+list(LENGTH pcs npcs)
+if(NOT nframes EQUAL 1 OR NOT npcs EQUAL 0)
+    message(FATAL_ERROR "the object holds the host's frame ${nframes} times (1 expected) and reads a return's pc from "
+        "the native stack at ${npcs} places (0 expected)")
+endif()

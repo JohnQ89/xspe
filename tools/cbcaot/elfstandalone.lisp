@@ -34,7 +34,8 @@
 (defparameter *sa-patch-at* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "offset inside *sa-code* of each address patch site")
 (defparameter *sa-patch-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-  "0=rt-vaddr, 1=stack-top-vaddr, 2=tls-vaddr, 3=entry-vaddr (rel32 on x86-64; ADRP+ADD or BL on A64)")
+  "0=rt-vaddr, 1=stack-top-vaddr, 2=tls-vaddr, 3=entry-vaddr, 4=text-vaddr (rel32 on x86-64, 3 there the entry's
+   place in .text; ADRP+ADD or BL on A64)")
 (defparameter *sa-pos* 0)
 (defparameter *sa-npatch* 0)
 (defparameter *sa-off-start* 0)
@@ -295,7 +296,8 @@
   (x-mov-imm64 0 entry)                                ; rax = entry
   (x-mov-mr 7 #x800 0)                                 ; cpu.pc = entry
   (x-xor-rr32 6)                                       ; xor esi, esi (membase = 0)
-  (sa-b #xE8) (sa-note *sa-pos* 3) (sa-u32 0)          ; call entry_block
+  (sa-b #xBA) (sa-note *sa-pos* 3) (sa-u32 0)          ; mov edx, entry_block's place in .text
+  (sa-b #xE8) (sa-note *sa-pos* 4) (sa-u32 0)          ; call .text's first byte, the enter stub (emitx86.lisp)
   ;; On return: movzx eax, byte ptr [rbx + 64 + 0x810]
   (x-rex 0 0 0 3) (sa-b #x0F) (sa-b #xB6) (x-mem-tail 0 3 (+ 64 #x810))
   (x-alu-ri8 7 0 3)                                    ; cmp rax, 3 (+exc-halt+)
@@ -996,17 +998,17 @@
     (a-patch lill1) (a-patch lill2) (a-movz 5 1 0) (a-strb 5 0 #x810) (a-movz 0 1 0) (a-ret))
   nil)
 
-(defun sa-patch-stubs (stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr)
+(defun sa-patch-stubs (stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr)
   "resolve all symbolic address patches inside *sa-code*"
-  (declare (type u64 stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr))
+  (declare (type u64 stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr))
   (dotimes (i *sa-npatch*)
     (let* ((at (aref *sa-patch-at* i))
            (kind (aref *sa-patch-kind* i))
            (place (+ stub-vaddr at))
-           (target (case kind (0 rt-vaddr) (1 stack-top-vaddr) (2 tls-vaddr) (t entry-vaddr))))
+           (target (case kind (0 rt-vaddr) (1 stack-top-vaddr) (2 tls-vaddr) (4 text-vaddr) (t entry-vaddr))))
       (declare (type u32 at) (type u8 kind) (type u64 place target))
       (if (= *elf-machine* +em-x86-64+)
-          (sa-put-u32 at (wrap 32 (- target (+ place 4))))
+          (sa-put-u32 at (wrap 32 (- target (if (= kind 3) text-vaddr (+ place 4)))))
           (if (= kind 3)
               ;; A64 BL imm26
               (let ((d (wrap 64 (- target place))))
@@ -1213,7 +1215,7 @@
     (when (or (> size room) (>= (+ data-seg-vaddr stack-top-off) #x100000000000))
       (elf-full "the standalone executable's bytes" size room)
       (return-from elf-standalone-write 0))
-    (sa-patch-stubs stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr)
+    (sa-patch-stubs stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr)
     (dotimes (i size) (mem-write 8 (+ ea i) 0))
     (dotimes (i *sa-pos*) (mem-write 8 (+ ea stub-off i) (aref *sa-code* i)))
     (dotimes (i *elf-ntext*) (mem-write 8 (+ ea ftext i) (mem-read 8 (+ *elf-text* i))))

@@ -368,6 +368,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_itimer_stat_dir
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/itimer_stat_dir.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_itimer_stat_dir -P ${cc_t}/itimer_stat_dir.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+            set(cc_callframe_cross)
+            if(TARGET cbcaot_a64)
+                list(APPEND cc_callframe_cross "-DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>")
+            endif()
+            if(TARGET cbcaot_rv64)
+                list(APPEND cc_callframe_cross "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
+            endif()
+            add_test(NAME xcc_callframe
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_callframe_cross}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/callframe.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_callframe -P ${cc_t}/callframe.cmake)
+            set_tests_properties(xcc_callframe PROPERTIES TIMEOUT 300)
+        endif()
         add_test(NAME xcc_kit_subleq
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DSRC=${PROJECT_SOURCE_DIR}

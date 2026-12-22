@@ -12,9 +12,13 @@
 ;;;; the data that falls on a code word (function pointers, switch tables).
 ;;;; The object holds:
 ;;;;
-;;;;   cbc_aot_text   the blocks (.text), each a function (cpu, membase)
+;;;;   cbc_aot_text   the blocks (.text), each a function (cpu, membase); on
+;;;;                  x86-64, where the bitcode's calls are the host's, its first
+;;;;                  byte is the one function (cpu, membase, word - 1) that
+;;;;                  enters them ("the calls' native frames" below)
 ;;;;   cbc_aot_table  a 32-bit word per code word: its block's offset in .text
-;;;;                  + 1, 0 where no block starts (Liz's C5 (a): dense)
+;;;;                  + 1, 0 where no block starts (Liz's C5 (a): dense), and on
+;;;;                  x86-64 two bits above it (emit.lisp, +aot-in-fn+)
 ;;;;   cbc_aot_image  the image's words, which the runtime puts at their base
 ;;;;   cbc_aot_desc   the image's base, entry, words, code words, zeroed bytes,
 ;;;;                  TLS block size, its initial values' address and size
@@ -47,6 +51,8 @@
                                         ; 32 bytes a word: past the marks of the most code words an image holds
 (defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
 (defconstant +aot-top+ #x100000000)
+(defconstant +aot-fn+ #xC1000000)       ; 8 bytes per code word, a function's first word's written: what its calls
+                                        ; know of it (aot-calls-plan); the object's room, free until it is written
 (defconstant +aot-uses+ #x2000)         ; a function's register counts, 256 of 32 bits (aot-frame-begin)
 (defconstant +aot-magic+ #x3430455845434243) ; "CBCEXE04"
 (defconstant +aot-head+ 112)
@@ -79,7 +85,9 @@
 (defparameter *aot-text-sym* 0 "cbc_aot_text's symbol")
 (defparameter *aot-save-k* 0 "host-frame prologue byte length shared by all AOT external entries")
 (defparameter *aot-slowret-off* 0 ".text offset of shared cold slow-return (unwind + indirect lookup) stub")
+(defparameter *aot-farjump-off* 0 ".text offset of the same for a jr that is no return (a longjmp)")
 (defparameter *aot-indjump-off* 0 ".text offset of shared cold indirect-jump lookup stub")
+(defparameter *aot-limit-off* 0 ".text offset of a native call's way past the native stack's limit")
 (defparameter *aot-indmiss-off* 0 ".text offset of shared cold indirect-miss exit stub")
 (defparameter *aot-epilogue-off* 0 ".text offset of shared cold epilogue stub")
 (defparameter *aot-last-fall-pc* 0 "target pc of previous block's trailing unconditional intra-function jump")
@@ -88,6 +96,11 @@
 (defparameter *aot-last-fall-len* 0 "byte length of previous block's trailing kind-5 jump")
 (defparameter *aot-last-fall-ok* 0 "1 when the immediately preceding block ended with a rewindable kind-5 jump")
 (defparameter *aot-last-j5-pos* #xFFFFFFFF "*rec-pos* right after emitting an unconditional kind-5 jump in this block")
+(declaim (type u64 *aot-ret-next* *aot-ret-pc*) (type u32 *aot-ret-pos* *aot-ret-end*))
+(defparameter *aot-ret-next* 0 "the pc the native call that ends this block returns to, 0 none")
+(defparameter *aot-ret-pos* 0 "*rec-pos* right after that call")
+(defparameter *aot-ret-pc* 0 "the same of the previous block: the next one written is that pc's, with nothing between")
+(defparameter *aot-ret-end* 0 "the .text offset that call returns to")
 (defparameter *aot-blocks* 0)
 (declaim (type u8 *aot-format* *aot-abi* *aot-standalone*))
 (defparameter *aot-format* 0 "object output format: 0 ELF64 (elfout), 1 PE/COFF (coffout), 2 Mach-O 64 (machout)")
@@ -548,12 +561,222 @@
                  (setq i (+ i 1)))))
   nil)
 
+;;; ---- the calls' native frames ----------------------------------------------------------------------
+;;; On a host with native calls (rec-aot-native-call-p; the others go on by jumps) a call of the bitcode is the
+;;; host's call and jr r254 its return. That is right where a function returns to the address it was called with.
+;;; aot-fn-shape proves it of a function's words, by what they do with the link (r254) and the stack pointer:
+;;;
+;;;   KEPT   The function writes r254 only by its calls and by the load of the word its first two put there
+;;;          (`addi r255, r255, -FRAME`, `st64 r254, 0(r255)`), right before `addi r255, r255, FRAME` and
+;;;          `jr r254`; it writes r255 nowhere else, reads r254 nowhere else, makes no store at [r255] by name,
+;;;          and control neither enters it but by its first word nor leaves it but by calls and returns.
+;;;          Then the native return address is the return address: its return is the host's, the store
+;;;          and the load of r254 are emptied, and the caller writes the return pc to its place in the frame
+;;;          (SLOT: a function control never comes back into, without calls or setjmp, needs none).
+;;;   not    r254 stays in the state: every call of it, and of its own, stores it there; the entry pushes it, and
+;;;          its return compares (the slow return, by cbc_aot_table, where they differ).
+;;;
+;;; Native frames may be dropped under a function still running: the native stack at its limit, a jump out of a
+;;; function (longjmp). Control then comes back by cbc_aot_table, which says what the block's function needs: a
+;;; kept one's frame is made again from the return address at [r255] (the go stub, emitx86.lisp). The words of
+;;; cbc_aot_table and these stubs are the only ways into the middle of a function from outside of it.
+
+(defun aot-fn-start-p (addr)
+  "true when ADDR is a function's first word"
+  (declare (type u64 addr))
+  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 4) 0)))
+
+;; what the calls know of the function whose first word is at ADDR: bit 0 kept, bit 1 its first two words are
+;; the frame's, bit 2 control may come back into it (it makes calls, or bit 3), bit 3 its code holds an address
+;; inside itself (setjmp); from bit 8 FRAME (16 bits); from bit 24 the bytes from its first to its entry for direct calls (8 bits)
+(defun aot-fn-word (addr)
+  (declare (type u64 addr))
+  (aot-word (+ +aot-fn+ (- addr *aot-base*))))
+
+(defun aot-fn-head-set (addr n)
+  "N bytes come before the entry for direct calls of the function at ADDR"
+  (declare (type u64 addr) (type u32 n))
+  (when (> n 255)
+    (aot-refuse-start) (host-write-string "the function at ") (host-write-hex addr 8)
+    (host-write-string " has ") (host-write-udec n) (host-write-string " bytes before its entry, past 255")
+    (host-newline))
+  (aot-put-word (+ +aot-fn+ (- addr *aot-base*))
+                (logior (logandc2 (aot-fn-word addr) (ash #xFF 24)) (ash (logand n #xFF) 24)))
+  nil)
+
+(defun aot-fn-slot (word)
+  "the frame bytes of the function of WORD (aot-fn-word) whose return address its callers put at [r255] - these;
+   0 for one that takes none"
+  (declare (type u64 word))
+  (if (= (logand word 7) 7) (wrap 32 (ldb (byte 16 8) word)) 0))
+
+(declaim (type u8 *aot-fn-kept* *aot-fn-inside*) (type u32 *aot-fn-slot*))
+(defparameter *aot-fn-kept* 0 "1: the frame's function returns to the address it was called with (KEPT)")
+(defparameter *aot-fn-slot* 0 "its frame's bytes when its return address is at [r255], else 0")
+(defparameter *aot-fn-inside* 0 "1: its code holds an address inside itself: a jr may be a longjmp to another run of it")
+
+(defconstant +aot-w-frame+ #x1C0000FF00FF0000 "addi r255, r255, 0")
+(defconstant +aot-w-put-lr+ #x2130000000FF00FE "st64 r254, 0(r255)")
+(defconstant +aot-w-get-lr+ #x203000FE00FF0000 "ld64 r254, 0(r255)")
+(defconstant +aot-w-ret+ #x3500000000FE0000 "jr r254")
+
+(defun aot-raw-word (i)
+  "code word I, 0 where aotopt emptied it"
+  (declare (type u64 i))
+  (if (/= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0) 0 (aot-word (+ +aot-load+ (* 8 i)))))
+
+(defun aot-goes-to (addr)
+  "control may come to ADDR from elsewhere than the word before it (aot-calls-targets)"
+  (declare (type u64 addr))
+  (when (and (aot-code-p addr) (= (logand (- addr *aot-base*) 7) 0))
+    (mem-write 32 (+ +aot-inner+ (* 4 (floor (- addr *aot-base*) 8))) 1))
+  nil)
+
+(defun aot-calls-targets ()
+  "note in +aot-inner+, free until the blocks are written, each word that a branch, a word of the data (a switch's
+   table) or an address the same function's code holds (setjmp) names. A block starts at more places: an integer
+   of some other function that falls on a code word is no way in"
+  (let ((lo 0) (hi 0))
+    (declare (type u64 lo hi))
+    (dotimes (i *aot-words*)
+      (let* ((pc (+ *aot-base* (* 8 i))) (w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w))
+             (imm (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
+        (declare (type u64 pc w imm) (type u8 op))
+        (cond ((>= i *aot-ncode*) (aot-goes-to w))
+              (t (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
+                   (setq lo pc hi (+ *aot-base* (* 8 (aot-fn-end i)))))
+                 (cond ((and (>= op #x30) (<= op #x33)) (aot-goes-to (wrap 64 (+ pc imm))))
+                       ((and (= op #x1A) (>= imm lo) (< imm hi)) (aot-goes-to imm))))))))
+  nil)
+
+(defun aot-inner-word-p (i)
+  "true when only the word before it goes on to code word I (aot-calls-targets)"
+  (declare (type u64 i))
+  (= (mem-read 32 (+ +aot-inner+ (* 4 i))) 0))
+
+(defun aot-fn-shape (lo hi)
+  "what the calls know of the function of code words LO to HI by its own words (aot-fn-word)"
+  (declare (type u64 lo hi))
+  (let* ((w0 (aot-raw-word lo)) (frame (logand (- #x10000 (logand w0 #xFFFF)) #xFFFF))
+         (slot (if (and (< (+ lo 1) hi) (= (logandc2 w0 #xFFFF) +aot-w-frame+) (<= 8 frame #x7FF8)
+                        (= (aot-raw-word (+ lo 1)) +aot-w-put-lr+) (aot-inner-word-p (+ lo 1)))
+                   1 0))
+         (leave (logior +aot-w-frame+ frame))
+         (kept 1) (calls 0) (unread 0) (inside 0) (last 0) (i (if (= slot 1) (+ lo 2) lo)))
+    (declare (type u64 w0 frame leave i) (type u8 slot kept calls unread inside last))
+    (loop while (< i hi) do
+      (let* ((w (aot-word (+ +aot-load+ (* 8 i)))) (op (ldb (byte 8 56) w)) (step 1)
+             (emptied (/= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)))
+        (declare (type u64 w) (type u8 op step))
+        (unless emptied
+          (setq last op)
+          (cond
+            ;; the frame's end: r254 back, r255 back, the return
+            ((and (= slot 1) (= w +aot-w-get-lr+) (< (+ i 2) hi)
+                  (= (aot-raw-word (+ i 1)) leave) (aot-inner-word-p (+ i 1))
+                  (= (aot-raw-word (+ i 2)) +aot-w-ret+) (aot-inner-word-p (+ i 2)))
+             (setq step 3 last #x35))
+            ;; without the load: right only where no call wrote r254
+            ((and (= slot 1) (= w leave) (< (+ i 1) hi)
+                  (= (aot-raw-word (+ i 1)) +aot-w-ret+) (aot-inner-word-p (+ i 1)))
+             (setq step 2 unread 1 last #x35))
+            ((= w +aot-w-ret+)
+             (when (= slot 1) (setq kept 0)))
+            ((or (= op #x33) (= op #x34))
+             (setq calls 1)
+             (when (or (>= (+ i 1) hi) (and (= op #x34) (= (ldb (byte 8 16) w) 254)))
+               (setq kept 0)))
+            ((and (>= op #x30) (<= op #x32))
+             (let ((to (+ (* 8 i) (sext 32 (ldb (byte 32 0) w)))))
+               (declare (type (signed-byte 64) to))
+               (when (or (< to (* 8 lo)) (>= to (* 8 hi)) (/= (logand to 7) 0)
+                         (and (= slot 1) (= to (* 8 lo)))
+                         (and (/= op #x30) (= (ldb (byte 8 32) w) 254)))
+                 (setq kept 0))))
+            (t
+             (when (= op #x1A)
+               (let ((at (wrap 64 (sext 32 (ldb (byte 32 0) w)))))
+                 (declare (type u64 at))
+                 (when (and (aot-code-p at) (> at (+ *aot-base* (* 8 lo))) (< at (+ *aot-base* (* 8 hi))))
+                   (setq inside 1))))
+             (when (or (>= (ldb (byte 8 32) w) 254) (>= (ldb (byte 8 16) w) 254) (>= (ldb (byte 8 0) w) 254))
+               (let ((k (aot-lv-insn w)))
+                 (declare (type u32 k))
+                 (when (/= k 0)
+                   (aot-lv-uses k w)
+                   (when (logbitp 62 (aref *aot-lv-bits* 3)) (setq kept 0))
+                   (aot-lv-defs k w)
+                   (when (/= (ash (aref *aot-lv-bits* 3) -62) 0) (setq kept 0))))
+               ;; a store or an atomic at [r255], the return address's place, by name
+               (when (and (>= op #x21) (<= op #x29) (/= op #x22) (= (ldb (byte 8 16) w) 255)
+                          (or (/= op #x21) (< (logand (+ (ldb (byte 16 32) w) 7) #xFFFF) 15)))
+                 (setq kept 0))))))
+        (setq i (+ i step))))
+    ;; the last word must not go on to the next function's
+    (unless (or (= last #x30) (= last #x35) (= last #x3F)) (setq kept 0))
+    (when (or (and (= calls 1) (= unread 1)) (and (= (logior calls inside) 1) (= slot 0))) (setq kept 0))
+    (logior kept (ash slot 1) (ash (logior calls inside) 2) (ash inside 3) (if (= slot 1) (ash frame 8) 0))))
+
+(defun aot-fn-entered-inside (to)
+  "a branch or a call goes to code word TO, no function's first: its function is not kept"
+  (declare (type u64 to))
+  (let ((i to))
+    (declare (type u64 i))
+    (loop while (and (> i 0) (= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)) do (setq i (- i 1)))
+    (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
+      (let ((at (+ +aot-fn+ (* 8 i))))
+        (declare (type u64 at))
+        (aot-put-word at (logandc2 (aot-word at) 1)))))
+  nil)
+
+(defun aot-calls-plan ()
+  "each function's word (aot-fn-word), and the words of the link emptied where the native frame holds it"
+  (aot-calls-targets)
+  (dotimes (i *aot-ncode*)
+    (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
+      (aot-put-word (+ +aot-fn+ (* 8 i)) (aot-fn-shape i (aot-fn-end i)))))
+  (let ((lo 0) (hi 0))
+    (declare (type u64 lo hi))
+    (dotimes (i *aot-ncode*)
+      (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 4) 0)
+        (setq lo i hi (aot-fn-end i)))
+      (let* ((w (aot-raw-word i)) (op (ldb (byte 8 56) w)))
+        (declare (type u64 w) (type u8 op))
+        (when (and (>= op #x30) (<= op #x33))
+          (let ((to (wrap 64 (+ *aot-base* (* 8 i) (sext 32 (ldb (byte 32 0) w))))))
+            (declare (type u64 to))
+            (when (and (aot-code-p to) (not (aot-fn-start-p to)))
+              (let ((k (floor (- to *aot-base*) 8)))
+                (declare (type u64 k))
+                (when (or (= op #x33) (< k lo) (>= k hi))
+                  (aot-fn-entered-inside k)))))))))
+  (let ((slot 0))
+    (declare (type u8 slot))
+    (dotimes (i *aot-ncode*)
+      (let ((m (mem-read 8 (+ +aot-mark+ i))))
+        (declare (type u8 m))
+        (if (/= (logand m 4) 0)
+            (setq slot (if (= (logand (aot-word (+ +aot-fn+ (* 8 i))) 3) 3) 1 0))
+            (when (= slot 1)
+              (let ((w (aot-word (+ +aot-load+ (* 8 i)))))
+                (declare (type u64 w))
+                (when (or (= w +aot-w-get-lr+) (= w +aot-w-put-lr+))
+                  (mem-write 8 (+ +aot-mark+ i) (logior m 8)))))))))
+  (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
+  nil)
+
 ;;; ---- the blocks --------------------------------------------------------------------------------
 
 (defun aot-table-set (addr at)
+  "cbc_aot_table's word of the block at ADDR, at AT of .text; on a host with native calls with what a jump to it
+   from outside its function's frame must know"
   (declare (type u64 addr) (type u32 at))
-  (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- addr *aot-base*) 8)))))
-    (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) (+ at 1))))))
+  (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- addr *aot-base*) 8))))
+        (v (+ at 1)))
+    (declare (type u64 p v))
+    (when (and (rec-aot-native-call-p) (not (aot-fn-start-p addr)))
+      (setq v (logior v +aot-in-fn+ (if (and (= *rec-aot-frame* 1) (/= *aot-fn-slot* 0)) +aot-has-slot+ 0))))
+    (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) v)))))
 
 (defun aot-inner-set (addr at)
   "record the intra-function inner .text offset AT (+ 1) of the block starting at ADDR"
@@ -582,7 +805,13 @@
     (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
     (host-write-string " calls more than 256 runtime entries") (host-newline)
     (return-from rec-aot-commit 0))
-  (when (= *rec-aot-internal* 0)
+  (when (and (rec-aot-native-call-p) (/= *aot-ret-pc* 0)
+             (or (/= key *aot-ret-pc*) (/= elfout:*elf-ntext* *aot-ret-end*)))
+    (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+    (host-write-string " is not where the call before it returns to, ") (host-write-hex *aot-ret-pc* 8)
+    (host-newline)
+    (return-from rec-aot-commit 0))
+  (when (and (= *rec-aot-internal* 0) (not (rec-aot-native-call-p)))
     (cond ((= *aot-save-k* 0) (setq *aot-save-k* *rec-aot-save-k*))
           ((/= *aot-save-k* *rec-aot-save-k*)
            (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
@@ -600,18 +829,28 @@
             *aot-nfix* *aot-last-fall-nfix*
             fall 1))
     (setq *aot-last-fall-ok* 0)
-    (cond ((= *rec-aot-internal* 0)
+    (cond ((and (rec-aot-native-call-p) (/= *aot-ret-pc* 0)) nil) ; the call before it returns right here
+          ((and (rec-aot-native-call-p) (= *rec-aot-frame* 1) (= (logand m 36) 0)) nil) ; no function's, no loop's
+          ((= *rec-aot-internal* 0)
            (aot-text-align 16))
           ((/= (logand m 32) 0)
            (if (= fall 1) (aot-text-nop-align 16) (aot-text-align 16))))
+    (setq *aot-ret-pc* 0)
     (let ((at elfout:*elf-ntext*) (nfix-before *aot-nfix*))
       (declare (type u32 at nfix-before))
       (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
+      (when (/= *aot-ret-next* 0)
+        (when (/= *aot-ret-pos* *rec-pos*)
+          (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+          (host-write-string " has ") (host-write-udec (- *rec-pos* *aot-ret-pos*))
+          (host-write-string " bytes after its call") (host-newline))
+        (setq *aot-ret-pc* *aot-ret-next* *aot-ret-end* elfout:*elf-ntext* *aot-ret-next* 0))
       ;; each noted place:
       ;;   0 = aot_rec_step call, 1 = call effect, 2 = host symbol call, 4 = symbol address reloc;
-      ;;   3 = inter-fn fast jump/call (ext + *aot-save-k*), 5 = intra-fn jump (inner_off),
-      ;;   6 = shared cold epilogue, 7 = shared cold indmiss, 8 = external entry (ext + 0, taken/dispatch),
-      ;;   9 = shared cold slow_ret, 10 = shared cold ind_jump.
+      ;;   3 = inter-fn fast jump/call (ext + *aot-save-k*; with native calls a function's entry for direct
+      ;;   calls), 5 = intra-fn jump (inner_off), 6 = shared cold epilogue, 7 = shared cold indmiss,
+      ;;   8 = external entry (ext + 0, taken/dispatch), 9 = shared cold slow_ret, 10 = shared cold ind_jump,
+      ;;   11 = shared cold far_jump, 12 = shared cold limit.
       (dotimes (k *rec-aot-nrel*)
         (let ((kind (aref *rec-aot-rel-kind* k)) (place (+ at (aref *rec-aot-rel-pos* k))))
           (declare (type u32 place))
@@ -622,7 +861,7 @@
                 ((= kind 1) (aot-reloc place 0 (aot-call-symbol (aref *rec-aot-rel-addr* k))))
                 ((or (= kind 3) (= kind 5) (= kind 8))
                  (aot-fix place (aref *rec-aot-rel-addr* k) kind))
-                ((or (= kind 6) (= kind 7) (= kind 9) (= kind 10))
+                ((or (= kind 6) (= kind 7) (and (>= kind 9) (<= kind 12)))
                  (aot-fix place 0 kind))
                 ((= kind 4) (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k))))
                 (t (aot-reloc place 0 (if (= kind 0) *aot-step-sym* (wrap 32 (aref *rec-aot-rel-addr* k))))))))
@@ -643,7 +882,9 @@
       (setq *aot-last-j5-pos* #xFFFFFFFF)
       (aot-inner-set key (+ at *rec-aot-inner*))
       (when (= *rec-aot-internal* 0)
-        (aot-table-set key (+ at entry)))
+        (aot-table-set key (+ at entry))
+        (when (and (rec-aot-native-call-p) (aot-fn-start-p key))
+          (aot-fn-head-set key *rec-aot-save-k*)))
       (elfout:dwarf-record-block (wrap 32 (floor (- key *aot-base*) 8)) n at *rec-pos* *rec-aot-ipos*)
       ;; the word after it starts a block too: a conditional branch's fallthrough, a block cut at its length
       (aot-mark (+ key (* 8 n)))
@@ -670,7 +911,8 @@
 ;;; after it, or a branch's target and fallthrough, against the pc the branch stored (rax); else (a jump or
 ;;; a call through a register: a return) the block cbc_aot_table names at that pc, looked up inline. The jump is
 ;;; the JIT's link (emit.lisp, rec-emit-link): the next block's entry takes the state and memory where a
-;;; call passes them, this block's frame undone first, so a run of blocks keeps one frame. A pc where no
+;;; call passes them, this block's frame undone first, so a run of blocks keeps one frame (on x86-64 the enter
+;;; stub's, and a call is the host's: "the calls' native frames" above). A pc where no
 ;;; block starts (out of the code: a thunk's halt) returns to the runtime's loop.
 
 (defconstant +aot-max-fixes+ (ash 1 21))
@@ -790,9 +1032,10 @@
   nil)
 
 (defun aot-link (pc)
-  "the jump to the block at PC: within the function's frame to its inner entry (kind 5); to a non-dispatched
-   external block past its host callee-saved prologue (kind 3, keeping the outer host frame!); to a
-   CBCDISP1 dispatch target (which runtime dispatch patches at ext+0) via full unwind to ext+0 (kind 8)"
+  "the jump to the block at PC: within the function's frame to its inner entry (kind 5); on a host without
+   native calls to a non-dispatched external block past its host callee-saved prologue (kind 3, keeping the
+   outer host frame!), to a CBCDISP1 dispatch target (which runtime dispatch patches at ext+0) via full
+   unwind to ext+0 (kind 8); else aot-far-link"
   (declare (type u64 pc))
   (when (aot-frame-p pc)
     (rec-aot-fp-flush-live pc 0)
@@ -800,13 +1043,21 @@
     (setq *aot-last-j5-pos* *rec-pos*)
     (return-from aot-link nil))
   (aot-frame-store)
-  (if (aot-dispatched-p pc)
-      (progn
-        (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
-        (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
-        (rec-aot-emit-unwind-pops)
-        (rec-aot-emit-jump pc 8))
-      (rec-aot-emit-jump pc 3))
+  (cond ((rec-aot-native-call-p) (aot-far-link pc))
+        ((aot-dispatched-p pc)
+         (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
+         (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
+         (rec-aot-emit-unwind-pops)
+         (rec-aot-emit-jump pc 8))
+        (t (rec-aot-emit-jump pc 3)))
+  nil)
+
+(defun aot-far-link (pc)
+  "on a host with native calls, to the block at PC of another function, or of none, everything stored: the
+   native frames dropped, by cbc_aot_table (only a function that is not KEPT goes so)"
+  (declare (type u64 pc))
+  (rec-mov-imm (aot-ret-reg) pc)
+  (rec-aot-emit-jump 0 9)
   nil)
 
 (defun aot-link-if (pc)
@@ -878,18 +1129,55 @@
     (setq *rec-aot-ended* 1))
   nil)
 
+(defun aot-call-native (target ret-pc)
+  "a native call of TARGET that returns to RET-PC, the caller's live registers stored. The return pc goes where the
+   callee finds it: into its frame's place when it is KEPT (nowhere when it takes none), else to r254 in the
+   state, as in a caller that is not KEPT itself, whose r254 is there"
+  (declare (type u64 target ret-pc))
+  (let* ((start (if (aot-fn-start-p target) 1 0))
+         (word (if (= start 1) (aot-fn-word target) 0))
+         (known (if (and (logbitp 0 word) (not (aot-dispatched-p target))) 1 0)))
+    (declare (type u8 start known) (type u64 word))
+    (when (or (= known 0) (= *aot-fn-kept* 0))
+      (rec-store-u64 (rec-gpr-off 254) ret-pc))
+    (when (and (= known 1) (/= (aot-fn-slot word) 0))
+      (rec-aot-emit-slot-store (aref *rec-alias* 255) (aot-fn-slot word) ret-pc))
+    (if (= start 0)
+        (aot-far-link target)
+        (progn
+          ;; a dispatch target's first byte is what the runtime patches; its winner takes r254 from the state
+          (rec-aot-emit-call-direct target ret-pc (if (= known 1) 3 8))
+          (aot-call-returns ret-pc))))
+  nil)
+
+(defun aot-call-returns (ret-pc)
+  "right after a native call: on into RET-PC's block, written next (rec-aot-commit); a jump to it where a block
+   that starts among this one's words comes first; or it is not this function's"
+  (declare (type u64 ret-pc))
+  (if (not (aot-frame-p ret-pc))
+      (aot-far-link ret-pc)
+      (let ((next 1))
+        (declare (type u8 next))
+        (loop for i from (+ (floor (- *aot-blk-pc* *aot-base*) 8) 1) below (floor (- ret-pc *aot-base*) 8)
+              do (when (/= (logand (mem-read 8 (+ +aot-mark+ i)) 1) 0) (setq next 0)))
+        (if (= next 1)
+            (setq *aot-ret-next* ret-pc *aot-ret-pos* *rec-pos*)
+            (rec-aot-emit-jump ret-pc 3))))
+  nil)
+
 (defun rec-aot-call (pc i insn)
-  "direct call (#x33) in a function's frame: store r254=pc+8, flush live-at-call aliases, emit checked native CALL
-   (or fast frame-preserving jump on A64/RV64, or unwind+ext jump for address-taken dispatch targets)"
+  "direct call (#x33) in a function's frame: flush live-at-call aliases, emit checked native CALL
+   (or store r254=pc+8 and a fast frame-preserving jump on A64/RV64, or unwind+ext jump for address-taken
+   dispatch targets)"
   (declare (type u64 pc insn) (type u32 i))
   (let ((target (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) insn)))))
         (ret-pc (wrap 64 (+ pc 8))) (n (+ i 1)))
     (declare (type u64 target ret-pc) (type u32 n))
     (aot-frame-store)
-    (rec-store-u64 (rec-gpr-off 254) ret-pc)
-    (cond ((and (rec-aot-native-call-p) (aot-code-p target) (aot-code-p ret-pc) (not (aot-dispatched-p target)))
-           (rec-aot-emit-call-direct target ret-pc))
+    (cond ((and (rec-aot-native-call-p) (aot-code-p target) (aot-code-p ret-pc))
+           (aot-call-native target ret-pc))
           ((aot-code-p target)
+           (rec-store-u64 (rec-gpr-off 254) ret-pc)
            (if (aot-dispatched-p target)
                (progn (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
                       (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
@@ -897,6 +1185,7 @@
                       (rec-aot-emit-jump target 8))
                (rec-aot-emit-jump target 3)))
           (t
+           (rec-store-u64 (rec-gpr-off 254) ret-pc)
            (rec-store-pc (rec-pc-off) target)
            (rec-store-pc (rec-npc-off) target)
            (rec-mov-imm (aot-ret-reg) n)
@@ -911,17 +1200,18 @@
   (let ((ra (ldb (byte 8 16) insn)) (ret-pc (wrap 64 (+ pc 8))))
     (declare (type u8 ra) (type u64 ret-pc))
     (if (and (rec-aot-native-call-p) (aot-code-p ret-pc))
-        (let* ((fast-ret (if (aot-frame-p ret-pc) 1 0))
+        (let* ((in-frame (if (aot-frame-p ret-pc) 1 0))
                (a (aref *rec-alias* ra))
                (ra-hreg (if (/= a +no-reg+) a 0)))
-          (declare (type u8 fast-ret a ra-hreg))
-          (aot-frame-store fast-ret)
+          (declare (type u8 in-frame a ra-hreg))
+          (aot-frame-store in-frame)
           (when (= a +no-reg+)
             (rec-aot-load-ind-target ra))
-          (when (= fast-ret 0)
+          (when (= *aot-fn-kept* 0)
             (rec-store-u64 (rec-gpr-off 254) ret-pc))
           (rec-aot-emit-callr-direct *aot-base* *aot-ncode* *aot-table-sym* *aot-text-sym*
-                                     ret-pc *rec-aot-save-k* ra-hreg fast-ret))
+                                     ret-pc ra-hreg in-frame)
+          (aot-call-returns ret-pc))
         (progn
           (aot-frame-store 0)
           (rec-aot-load-ind-target ra)
@@ -930,26 +1220,30 @@
     (setq *rec-aot-ended* 1))
   nil)
 
-(declaim (type u8 *aot-fn-leaf-lr* *aot-fn-pure-leaf*))
-(defparameter *aot-fn-leaf-lr* 0 "1 when current function never modifies r254 and makes no calls (pure leaf ret-fast)")
+(declaim (type u8 *aot-fn-pure-leaf*))
 (defparameter *aot-fn-pure-leaf* 0 "1 when current x86-64 function is a tiny pure leaf using ONLY host caller-saved regs")
 
 (defun rec-aot-jr (pc i insn)
-  "indirect jump / return jr (#x35) in a function's frame: flush live-at-return aliases, load target ra;
-   jr r254 uses RAS-predicted native RET on x86-64, non-r254 checks intra-function switch vs cross-fn longjmp"
+  "indirect jump / return jr (#x35) in a function's frame: flush live-at-return aliases; jr r254 of a KEPT
+   function is the host's return, another's compares first; non-r254 checks intra-function switch vs longjmp"
   (declare (type u64 pc insn) (type u32 i) (ignore pc i))
   (let ((ra (ldb (byte 8 16) insn)))
     (declare (type u8 ra))
     (aot-frame-store)
-    (if (and (rec-aot-native-call-p) (= ra 254) (= *aot-fn-leaf-lr* 1))
-        (rec-aot-emit-ret-fast 1)
-        (progn
-          (rec-aot-load-ind-target ra)
-          (if (rec-aot-native-call-p)
-              (if (= ra 254)
-                  (rec-aot-emit-ret-fast 0)
-                  (rec-aot-emit-jr-check *aot-fn-lo* (- *aot-fn-hi* *aot-fn-lo*)))
-              (rec-aot-emit-jump 0 10))))
+    (cond ((not (rec-aot-native-call-p))
+           (rec-aot-load-ind-target ra)
+           (rec-aot-emit-jump 0 10))
+          ((= ra 254)
+           (when (= *aot-fn-kept* 0)
+             (rec-aot-load-ind-target ra))
+           (rec-aot-emit-ret *aot-fn-kept*))
+          (t
+           (rec-aot-load-ind-target ra)
+           (let ((far (if (= *aot-fn-kept* 1) 11 9)))
+             (declare (type u8 far))
+             (if (= *aot-fn-inside* 1)
+                 (rec-aot-emit-jump 0 far)
+                 (rec-aot-emit-jr-check *aot-fn-lo* (- *aot-fn-hi* *aot-fn-lo*) far)))))
     (setq *rec-aot-ended* 1))
   nil)
 
@@ -1048,7 +1342,8 @@
       nil)))
 
 (defun aot-emit-cold-stubs ()
-  "emit the single shared cold stub sequence (slow_ret, ind_jump, indmiss, epilogue) at the cold end of .text"
+  "emit the single shared cold stub sequence (slow_ret, ind_jump, indmiss, epilogue) at the cold end of .text; on
+   a host with native calls at its start, the first the stub C enters every block by"
   (setq *rec-aot-internal* 0)
   (aot-text-align 16)
   (let ((at elfout:*elf-ntext*))
@@ -1060,7 +1355,9 @@
         (declare (type u32 place))
         (aot-reloc place 4 (wrap 32 (aref *rec-aot-rel-addr* k)))))
     (setq *aot-slowret-off* (+ at *rec-aot-stub-slowret*)
+          *aot-farjump-off* (+ at *rec-aot-stub-farjump*)
           *aot-indjump-off* (+ at *rec-aot-stub-indjump*)
+          *aot-limit-off* (+ at *rec-aot-stub-limit*)
           *aot-indmiss-off* (+ at *rec-aot-stub-indmiss*)
           *aot-epilogue-off* (+ at *rec-aot-stub-epilogue*)))
   nil)
@@ -1074,6 +1371,8 @@
             ((= kind 7) (aot-jump-write at *aot-indmiss-off*))
             ((= kind 9) (aot-jump-write at *aot-slowret-off*))
             ((= kind 10) (aot-jump-write at *aot-indjump-off*))
+            ((= kind 11) (aot-jump-write at *aot-farjump-off*))
+            ((= kind 12) (aot-jump-write at *aot-limit-off*))
             ((= kind 5)
              (let ((e (aot-inner-at pc)))
                (declare (type u32 e))
@@ -1089,7 +1388,11 @@
                    (progn (aot-refuse-start) (host-write-string "a jump at .text+") (host-write-hex at 8)
                           (host-write-string " to pc ") (host-write-hex pc 8)
                           (host-write-string ", where no external block starts") (host-newline))
-                   (aot-jump-write at (+ (- e 1) (if (= kind 3) *aot-save-k* 0)))))))))
+                   (aot-jump-write at (+ (- e 1)
+                                         (cond ((/= kind 3) 0)
+                                               ((rec-aot-native-call-p)
+                                                (if (aot-fn-start-p pc) (wrap 32 (ldb (byte 8 24) (aot-fn-word pc))) 0))
+                                               (t *aot-save-k*))))))))))
   nil)
 
 ;;; ---- the instructions the object writes itself ----------------------------------------------------
@@ -1251,7 +1554,7 @@
       (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- pc *aot-base*) 8)))))
         (declare (type u64 p))
         (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 i)))))))
-    v))
+    (if (rec-aot-native-call-p) (logand v +aot-off-mask+) v)))
 
 (defun aot-names ()
   "the local symbols of the functions' blocks (the comment above)"
@@ -2226,9 +2529,15 @@
 (defparameter *aot-blk-pc* 0 "guest PC of the AOT block currently being translated")
 
 (defun rec-aot-load-hot-entry ()
-  "at an AOT external block entry (*aot-blk-pc*), emit pure-leaf #x9090 marker if fn entry, then load live-in aliases"
-  (when (and (= *aot-fn-pure-leaf* 1) (= *aot-blk-pc* *aot-fn-lo*))
-    (rec-aot-emit-leaf-marker))
+  "at an AOT external block entry (*aot-blk-pc*), emit a function's way in (aot-calls-plan) if fn entry, then load
+   live-in aliases"
+  ;; a function's entry: what comes before its entry for direct calls, then that one
+  (when (and (rec-aot-native-call-p) (= *aot-blk-pc* *aot-fn-lo*))
+    (cond ((= *aot-fn-pure-leaf* 1) (rec-aot-emit-leaf-marker))
+          ((/= *aot-fn-slot* 0) (rec-aot-emit-slot-in *aot-fn-slot*)))
+    (setq *rec-aot-save-k* *rec-pos*)
+    (when (= *aot-fn-kept* 0)
+      (rec-aot-emit-link-push)))
   (dotimes (g *rec-gprs-held*)
     (when (and (/= (aref *rec-alias* g) +no-reg+)
                (aot-live-at-p *aot-blk-pc* g))
@@ -2248,10 +2557,15 @@
     (declare (type u64 j len) (type u8 use-diff))
     (setq *aot-fn-lo* (+ *aot-base* (* 8 i)) *aot-fn-hi* (+ *aot-base* (* 8 j))
           *aot-fn-k* 0 *rec-aot-frame* 1 *aot-last-fall-ok* 0 *rec-aot-extra-n* 0
-          *aot-fn-leaf-lr* 1 *aot-fn-pure-leaf* 1)
-    ;; Check if function is a pure leaf wrt r254 (no call/callr/sys/hcall and no write to r254),
-    ;; and pure-leaf-csave-free candidate (also no FP ops, no non-r254 jr, no writes to r244..r251, len <= 24)
-    (when (or (not (rec-aot-native-call-p)) (> len 24))
+          *aot-fn-kept* 0 *aot-fn-slot* 0 *aot-fn-inside* 0 *aot-fn-pure-leaf* 1)
+    (when (rec-aot-native-call-p)
+      (let ((word (aot-fn-word *aot-fn-lo*)))
+        (declare (type u64 word))
+        (setq *aot-fn-kept* (wrap 8 (logand word 1)) *aot-fn-slot* (aot-fn-slot word)
+              *aot-fn-inside* (wrap 8 (ldb (byte 1 3) word)))))
+    ;; A pure leaf: KEPT, no call/callr/sys/hcall, no write to r254, no FP ops, no non-r254 jr, no writes to
+    ;; r244..r251, len <= 24
+    (when (or (not (rec-aot-native-call-p)) (= *aot-fn-kept* 0) (> len 24))
       (setq *aot-fn-pure-leaf* 0))
     (dotimes (q len)
       (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q)))))
@@ -2262,14 +2576,12 @@
                        (or (and (>= op #x01) (<= op #x20)) (= op #x22)
                            (and (>= op #x24) (<= op #x29))
                            (and (>= op #x40) (<= op #x50)))))
-          (setq *aot-fn-leaf-lr* 0 *aot-fn-pure-leaf* 0))
+          (setq *aot-fn-pure-leaf* 0))
         (when (and (>= op #x30) (<= op #x32))
           (let* ((pc (+ *aot-fn-lo* (* 8 q)))
                  (tgt (wrap 64 (+ pc (sext 32 (ldb (byte 32 0) w))))))
             (declare (type u64 pc tgt))
-            (when (or (< tgt *aot-fn-lo*) (>= tgt *aot-fn-hi*))
-              (setq *aot-fn-leaf-lr* 0 *aot-fn-pure-leaf* 0))
-            (when (<= tgt pc)
+            (when (or (< tgt *aot-fn-lo*) (>= tgt *aot-fn-hi*) (<= tgt pc))
               (setq *aot-fn-pure-leaf* 0))))
         (when (and (= *aot-fn-pure-leaf* 1)
                    (or (and (>= op #x40) (<= op #x50))
@@ -2571,7 +2883,15 @@
       (aot-data-symbols home)))
   (aot-mark-all)
   (aot-opt-all)
-  (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0)
+  (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
+        *aot-ret-next* 0 *aot-ret-pc* 0)
+  (when (rec-aot-native-call-p)
+    (rec-begin)                         ; the state's places, which the stubs store to
+    (aot-calls-plan)
+    ;; as a function's frame: the stub saves every callee-saved register the blocks' aliases take
+    (setq *rec-aot-frame* 1)
+    (aot-emit-cold-stubs)
+    (setq *rec-aot-frame* 0))
   (dotimes (i *aot-ncode*)
     (let ((m (mem-read 8 (+ +aot-mark+ i))))
       (declare (type u8 m))
@@ -2584,7 +2904,8 @@
                 *aot-blk-pc* bpc)
           (unless (rec-aot-try-idiom bpc)
             (rec-translate bpc))))))
-  (aot-emit-cold-stubs)
+  (unless (rec-aot-native-call-p)
+    (aot-emit-cold-stubs))
   (setq *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0 *rec-aot-extra-n* 0)
   (rec-aot-fp-reset-fn)
   (aot-link-all)

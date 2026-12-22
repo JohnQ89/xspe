@@ -1160,29 +1160,18 @@
       (declare (type u32 entry))
       (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*))))
       (return-from rec-emit-prologue entry)))
+  ;; ahead of time the host's frame is the enter stub's, one for the object (rec-aot-emit-indirect-stubs)
+  (when (= *rec-aot* 1)
+    (setq *rec-aot-save-k* 0)
+    (return-from rec-emit-prologue (rec-prologue-finish (rec-prologue-begin))))
   (let ((entry (rec-prologue-begin)) (pad (rec-stack-pad)))
     (declare (type u32 entry) (type u8 pad))
     (dotimes (i *rec-npush*)
       (rec-x86 (rec-glue :push) 0 (aref *rec-push* i) 0 0))
     (rec-host-case
-      :x86-64 ((if (= *rec-aot* 1)
-                   (progn
-                     ;; AOT external frame: alignment pad + 32B frame:
-                     ;; [rsp+8] = 0 (sentinel), [rsp+16] = prev rsp_base, [rsp+24] = prev rsp_lim
-                     (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 (+ pad 32))
-                     (rec-x86-at (rec-form mov.r/m64.imm32) 0 4 8 0)
-                     (rec-mov (rec-reg :context) 7)
-                     (rec-mov (rec-reg :membase) 6)
-                     (rec-x86-ctx (rec-glue :load 64) 0 #x828)
-                     (rec-x86-at (rec-glue :store 64) 0 4 16 0)
-                     (rec-x86-ctx (rec-glue :load 64) 0 #x830)
-                     (rec-x86-at (rec-glue :store 64) 0 4 24 0)
-                     (rec-x86-ctx (rec-glue :store 64) 4 #x828)
-                     (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 -32768 0 0)
-                     (rec-x86-ctx (rec-glue :store 64) 0 #x830))
-                   (let ((adj (+ pad (if (or (= *rec-chain* 1) (= *rec-prefix-exit* 1)) 16 0))))
-                     (declare (type u8 adj))
-                     (when (> adj 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 adj)))))
+      :x86-64 ((let ((adj (+ pad (if (or (= *rec-chain* 1) (= *rec-prefix-exit* 1)) 16 0))))
+                 (declare (type u8 adj))
+                 (when (> adj 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 adj))))
       :i386 ((when (> pad 0) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 pad))))
     ;; rdx: this host thread's chain record (host-code-run-chain), kept in the frame (x86-64)
     (when (= *rec-chain* 1)
@@ -1197,13 +1186,10 @@
         :x86-64 ((rec-x86-at (rec-glue :store 32) 2 4 0 0))
         :i386 (nil)))
     (rec-host-case
-      :x86-64 ((when (= *rec-aot* 0)
-                 (rec-mov (rec-reg :context) 7)                  ; rdi: the state
-                 (rec-mov (rec-reg :membase) 6)))                ; rsi: guest memory
+      :x86-64 ((rec-mov (rec-reg :context) 7)                    ; rdi: the state
+               (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-glue :load 32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
-    (when (= *rec-aot* 1)
-      (setq *rec-aot-save-k* (- *rec-pos* entry)))
     (rec-prologue-finish entry)))
 
 (defun rec-emit-jmp (target)
@@ -1295,10 +1281,24 @@
        (rec-x86 (rec-form mov.r64.imm64) 0 6 0 ,insn)
        (rec-x86 (rec-form mov.r32.imm32) 0 6 0 (ldb (byte 32 0) ,insn))))
 
+(defmacro x86-call-keep ()
+  "the state and memory registers kept around a call into C, the state's at [rsp]; a block of the JIT keeps rsp
+   16-byte aligned, one ahead of time does not (REC-AOT-HCALL-SAVE aligns it)"
+  '(if (= *rec-aot* 1)
+       (rec-aot-hcall-save)
+       (progn (rec-x86 (rec-glue :push) 0 (rec-reg :membase) 0 0)
+              (rec-x86 (rec-glue :push) 0 (rec-reg :context) 0 0))))
+
+(defmacro x86-call-unkeep ()
+  "after the call: what X86-CALL-KEEP kept, and the stack as it was"
+  '(if (= *rec-aot* 1)
+       (rec-aot-hcall-restore)
+       (progn (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
+              (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0))))
+
 (defmacro x86-fallback-call (i insn step)
   `(rec-host-case
-     :x86-64 ((rec-x86 (rec-glue :push) 0 (rec-reg :membase) 0 0)
-              (rec-x86 (rec-glue :push) 0 (rec-reg :context) 0 0)
+     :x86-64 ((x86-call-keep)
               (rec-mov 7 (rec-reg :context))
               (when (= *rec-step-pos* 1)
                 (if (= *rec-chain* 1)
@@ -1308,8 +1308,7 @@
                     (rec-x86 (rec-form mov.r32.imm32) 0 2 0 ,i)))
               (rec-insn-arg ,insn)
               (rec-emit-entry-call ,step 0)
-              (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
-              (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0))
+              (x86-call-unkeep))
      :i386 ((let* ((wb (if (= *rec-insn-bytes* 8) 8 4))
                    (args (+ 4 wb (if (= *rec-step-pos* 1) 4 0)))
                    (pad (rec-i386-call-pad args)))
@@ -1343,8 +1342,7 @@
 
 (defmacro x86-call-save (nargs a0 a1 a2 a3 a4)
   `(rec-host-case
-     :x86-64 ((rec-x86 (rec-glue :push) 0 (rec-reg :membase) 0 0)
-              (rec-x86 (rec-glue :push) 0 (rec-reg :context) 0 0)
+     :x86-64 ((x86-call-keep)
               (dotimes (j ,nargs)
                 (let ((k (- ,nargs 1 j)))
                   (declare (type u8 k))
@@ -1368,8 +1366,7 @@
                 (rec-x86 (rec-glue :pop) 0 (rec-sysv-arg-reg k) 0 0))
               (rec-x86-at (rec-glue :load 64) 7 4 0 0)
               (rec-emit-entry-call ,addr 1)
-              (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
-              (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0))
+              (x86-call-unkeep))
      :i386 (nil)))
 
 (defmacro x86-mask-clear (exit-off exit-mask)
@@ -1663,8 +1660,21 @@
         (rec-load-gpr 0 g)))
   nil)
 
+;;; The native frames of an object's calls (aot.lisp, "the calls' native frames"). The enter stub, first in .text,
+;;; is the one way in from C: cdecl (rdi the state, rsi guest memory, edx cbc_aot_table's word - 1). It pushes the
+;;; callee-saved registers and leaves rsp at the run's BASE:
+;;;
+;;;   [base]       no pc (+aot-no-pc+), what a function that keeps its link in the state finds there
+;;;   [base + 16]  the enclosing run's base and limit ([state + 0x828], [state + 0x830]), put back by the epilogue
+;;;
+;;; A call pushes the host's return address alone. Where the frames above the base are dropped (the native stack
+;;; past its limit, a longjmp) a frame is made again of two words, the return stub's address and the pc it goes to.
+
+(defconstant +aot-no-pc+ #x80000001 "no code word's address (they are multiples of 8), an imm32 the host sign-extends")
+
 (defun rec-aot-emit-unwind-pops ()
-  "unwind any nested AOT native-call frames via rsp_base ([r10+0x828]), restore previous rsp_base/rsp_lim, and pop callee-saved"
+  "drop the native frames down to the run's base, put back the enclosing run's base and limit, and pop the
+   callee-saved registers"
   (x86-64-only
     ;; Use rcx (preserving eax return value!)
     (rec-x86-ctx (rec-glue :load 64) 4 #x828)
@@ -1677,231 +1687,298 @@
       (rec-x86 (rec-glue :pop) 0 (aref *rec-push* (- *rec-npush* 1 i)) 0 0)))
   nil)
 
-(defun rec-aot-emit-call-direct (target ret-pc)
-  "emit checked native x86-64 CALL to TARGET's AOT entry (kind 3) with rsp_lim guard, returning to RET-PC (kind 3)"
-  (declare (type u64 target ret-pc) (ignorable target ret-pc))
+(defun rec-aot-emit-slot-store (sp frame pc)
+  "the return address PC into its place in the frame of FRAME bytes the callee will take: [r255 - FRAME], r255 in
+   host register SP, or in the state where SP is none (through rcx)"
+  (declare (type u8 sp) (type u32 frame) (type u64 pc) (ignorable sp frame pc))
+  (x86-64-only
+    (let ((r sp))
+      (declare (type u8 r))
+      (when (= r +no-reg+)
+        (setq r 1)
+        (rec-load-gpr 1 255))
+      (rec-emit-m (rec-form mov.r/m64.imm32) 0 (rec-reg :membase) r 1 (- (the (signed-byte 32) frame)) 0 pc)))
+  nil)
+
+(defun rec-aot-emit-slot-in (frame)
+  "a function's way in for a caller that does not know it (C, callr, a dropped frame): the return address from
+   r254 in the state into its place, [r255 - FRAME]"
+  (declare (type u32 frame) (ignorable frame))
+  (x86-64-only
+    (rec-load-gpr 1 255)
+    (rec-load-gpr 0 254)
+    (rec-emit-m (rec-form mov.r/m64.r64) 0 (rec-reg :membase) 1 1 (- (the (signed-byte 32) frame)) 0 0))
+  nil)
+
+(defun rec-aot-emit-link-push ()
+  "the entry of a function that keeps its link in the state: r254 pushed, for its return to compare"
+  (x86-64-only (rec-x86-ctx (rec-form push.r/m64) 0 (rec-gpr-off 254)))
+  nil)
+
+(defun rec-aot-emit-limit-check (ret-pc)
+  "before a call of the address in rdx: past the native stack's limit, the limit stub drops the frames and goes
+   there, to come back to RET-PC through the table"
+  (declare (type u64 ret-pc) (ignorable ret-pc))
   (x86-64-only
     (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
-    (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-    (let ((tail *rec-pos*))
-      (declare (type u32 tail))
-      (if (< ret-pc #x80000000)
-          (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
-          (progn
-            (rec-mov-imm 1 ret-pc)
-            (rec-x86 (rec-glue :push) 0 1 0 0)))
-      (rec-x86 (rec-form call.rel32) 0 0 0 0)
-      (rec-aot-note target 3)
-      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
-      (rec-aot-emit-jump ret-pc 3)
-      (rec-patch-rel32 tail)
-      ;; Unwind to outer_rsp so [rsp+8]==0 (guarantees pure-leaf ret-fast always catches tail returns!)
-      (rec-x86-ctx (rec-glue :load 64) 4 #x828)
-      (rec-aot-emit-jump target 3)))
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((over *rec-pos*))
+      (declare (type u32 over))
+      (rec-mov-imm 0 ret-pc)
+      (rec-aot-emit-jump 0 12)
+      (rec-patch-rel32 over)))
+  nil)
+
+(defun rec-aot-emit-call-direct (target ret-pc kind)
+  "a native call of TARGET's code (KIND 3 its entry for direct calls, 8 its first byte) that comes back to RET-PC
+   right after it"
+  (declare (type u64 target ret-pc) (type u8 kind) (ignorable target ret-pc kind))
+  (x86-64-only
+    (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((over *rec-pos*))
+      (declare (type u32 over))
+      (rec-mov-imm 0 ret-pc)
+      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+      (rec-aot-note target kind)
+      (rec-aot-emit-jump 0 12)
+      (rec-patch-rel32 over))
+    (rec-x86 (rec-form call.rel32) 0 0 0 0)
+    (rec-aot-note target kind))
   nil)
 
 (defun rec-aot-emit-leaf-marker ()
-  "emit 2-byte pure-leaf marker (nop; nop = #x9090) at ext + save_k of a pure-leaf x86-64 function
+  "emit 2-byte pure-leaf marker (nop; nop = #x9090) at the first byte of a pure-leaf x86-64 function
    that touches zero host callee-saved registers ({rbx,rbp,r12..r15}) and zero XMM registers"
   (x86-64-only
     (rec-x86 (rec-form nop) 0 0 0 0)
     (rec-x86 (rec-form nop) 0 0 0 0))
   nil)
 
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc save-k &optional (ra-hreg 0) (fast-ret 0))
-  "emit 1-entry pure-leaf cached indirect callr:
-   When FAST-RET=1 (ret-pc is inside caller frame), caller skipped flushing callee-saved r244..r251 hosted in
-   {rbx,rbp,r12..r15} and skipped storing r254! On cache hit ([r10+0x818] holds cached pure-leaf guest PC,
-   [r10+0x820] holds host_entry+2 past the #x9090 marker), directly push ret_pc + call [r10+0x820] + add rsp,8
-   + reload only live caller-saved aliases + jmp ret_pc (kind 5)!
-   On cache miss: dense table lookup; if target starts with #x9090 (pure leaf!), cache it and take fast path;
-   otherwise flush skipped {rbx..r15} aliases, store r254=ret_pc, check rsp_lim, call/tail, and jump kind 3."
-  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym save-k)
-           (type u8 ra-hreg fast-ret)
-           (ignorable base ncode table-sym text-sym ret-pc save-k ra-hreg fast-ret))
+(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
+  "an indirect callr of the pc in host register RA-HREG, its host code from cbc_aot_table. IN-FRAME 1 (RET-PC is
+   the frame's next block, written right after this): the caller has not stored the callee-saved r244..r251 it
+   holds in {rbx,rbp,r12..r15} nor r254. [state + 0x818] and [state + 0x820] keep the last pure leaf called (its
+   pc, its code past the #x9090 marker): on a hit call it, load the caller-saved aliases that live and go to
+   RET-PC's inner entry (kind 5). Any other function: what was not stored is, then the call, back to RET-PC's
+   block. A pc where no function starts leaves by the miss stub (kind 7), rax the pc"
+  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
+           (ignorable base ncode table-sym text-sym ret-pc ra-hreg in-frame))
   (x86-64-only
-    (if (= fast-ret 1)
-        (progn
-          ;; Fast path: 1-entry thread-local pure-leaf cache ([r10+0x818] = leaf guest PC, [r10+0x820] = host+2)
-          (rec-x86-ctx (rec-form cmp.r64.r/m64) ra-hreg #x818)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-          (let ((miss *rec-pos*) (hit 0) (nonleaf 0) (tail 0))
-            (declare (type u32 miss hit nonleaf tail))
-            (setq hit *rec-pos*)
-            (if (< ret-pc #x80000000)
-                (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
-                (progn
-                  (rec-mov-imm 1 ret-pc)
-                  (rec-x86 (rec-glue :push) 0 1 0 0)))
-            (rec-x86-ctx (rec-form call.r/m64) 0 #x820)
-            (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
-            (rec-aot-callr-reload-post ret-pc)
-            (rec-aot-emit-jump ret-pc 5)
-            ;; Cold cache miss: dense table lookup
-            (rec-patch-rel32 miss)
-            (when (/= ra-hreg 0)
-              (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
-            (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
-            (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
-            (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
-            (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-            (let ((oob *rec-pos*) (zmiss 0))
-              (declare (type u32 oob zmiss))
-              (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
-              (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-              (rec-aot-note table-sym 4)
-              (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
-              (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
-              (rec-x86 (rec-form je.rel32) 0 0 0 0)
-              (setq zmiss *rec-pos*)
-              (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-              (rec-aot-note text-sym 4)
-              (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
-              ;; Check if target starts with 2-byte pure-leaf marker #x9090 (nop; nop)
-              (rec-emit-m (rec-form cmp.r/m16.imm16) 0 2 (rec-no-index) 1 0 0 #x9090)
-              (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-              (setq nonleaf *rec-pos*)
-              ;; Pure leaf! Cache target+2 in [r10+0x818/0x820] and jump straight to fast call!
-              (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 2)
-              (rec-x86-ctx (rec-glue :store 64) 0 #x818)
-              (rec-x86-ctx (rec-glue :store 64) 2 #x820)
-              (rec-emit-jmp hit)
-              ;; Non-leaf target: flush skipped callee-saved aliases + store r254=ret_pc (via rcx, keeping rdx!) + checked call -> kind 3
-              (rec-patch-rel32 nonleaf)
-              (rec-aot-callr-flush-csave)
-              (rec-mov-imm 1 ret-pc)
-              (rec-x86-ctx (rec-glue :store 64) 1 (rec-gpr-off 254))
-              (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
-              (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-              (setq tail *rec-pos*)
-              (if (< ret-pc #x80000000)
-                  (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
-                  (progn
-                    (rec-mov-imm 1 ret-pc)
-                    (rec-x86 (rec-glue :push) 0 1 0 0)))
-              (rec-x86 (rec-glue :call-reg) 0 2 0 0)
-              (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
-              (rec-aot-emit-jump ret-pc 3)
-              ;; Stack-limit tail jump
-              (rec-patch-rel32 tail)
-              (rec-x86-ctx (rec-glue :load 64) 4 #x828)
-              (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
-              ;; Out-of-bounds / table-empty miss: flush csave + store r254 via rcx (preserving target PC in rax for aot_ind_miss!)
-              (rec-patch-rel32 oob)
-              (rec-patch-rel32 zmiss)
-              (rec-aot-callr-flush-csave)
-              (rec-mov-imm 1 ret-pc)
-              (rec-x86-ctx (rec-glue :store 64) 1 (rec-gpr-off 254))
-              (rec-aot-emit-jump 0 7))))
-        (progn
-          ;; Fallback (ret-pc outside caller frame): full flush already done, store r254 already done
-          (when (/= ra-hreg 0)
-            (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
-          (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
-          (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
-          (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
-          (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-          (rec-aot-note 0 7)
-          (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
-          (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-          (rec-aot-note table-sym 4)
-          (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
-          (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
-          (rec-x86 (rec-form je.rel32) 0 0 0 0)
-          (rec-aot-note 0 7)
-          (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-          (rec-aot-note text-sym 4)
-          (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
-          (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
-          (rec-x86 (rec-form jb.rel32) 0 0 0 0)
-          (let ((tail *rec-pos*))
-            (declare (type u32 tail))
-            (if (< ret-pc #x80000000)
-                (rec-x86 (rec-form push.imm32) 0 0 0 ret-pc)
-                (progn
-                  (rec-mov-imm 1 ret-pc)
-                  (rec-x86 (rec-glue :push) 0 1 0 0)))
-            (rec-x86 (rec-glue :call-reg) 0 2 0 0)
-            (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
-            (rec-aot-emit-jump ret-pc 3)
-            (rec-patch-rel32 tail)
-            (rec-x86-ctx (rec-glue :load 64) 4 #x828)
-            (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)))))
-  nil)
-
-(defun rec-aot-emit-ret-fast (&optional (leaf-lr 0))
-  "emit RAS-predicted native RET; when LEAF-LR=1 (fn never modifies r254), check [rsp+8] != 0 directly!"
-  (declare (type u8 leaf-lr) (ignorable leaf-lr))
-  (x86-64-only
-    (if (= leaf-lr 1)
-        (progn
-          (rec-x86-at (rec-form cmp.r/m64.imm8) 0 4 8 0)
-          (rec-x86 (rec-form je.rel32) 0 0 0 0)
-          (let ((slow *rec-pos*))
-            (declare (type u32 slow))
-            (rec-x86 (rec-glue :return) 0 0 0 0)
-            (rec-patch-rel32 slow)
-            (rec-load-gpr 0 254)
-            (rec-aot-emit-jump 0 9)))
-        (progn
-          (rec-x86-at (rec-glue :load 64) 1 4 8 0)
-          (rec-x86 (rec-form cmp.r/m64.r64) 0 1 0 0)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-          (rec-aot-note 0 9)
-          (rec-x86 (rec-glue :return) 0 0 0 0))))
-  nil)
-
-(defun rec-aot-emit-jr-check (fn-lo fn-size)
-  "for non-r254 jr (switch table vs cross-function longjmp): unwind via aot_slow_ret (kind 9) if outside [fn-lo, fn-lo+fn-size), else aot_ind_jump (kind 10)"
-  (declare (type u64 fn-lo fn-size) (ignorable fn-lo fn-size))
-  (x86-64-only
-    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
-    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 fn-lo)
-    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 fn-size)
-    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-    (rec-aot-note 0 9)
-    (rec-aot-emit-jump 0 10))
-  nil)
-
-(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
-  "emit the single shared cold AOT stubs (slow_ret, ind_jump, indmiss, epilogue) into *rec-code*"
-  (declare (type u64 base ncode) (type u32 table-sym text-sym save-k)
-           (ignorable base ncode table-sym text-sym save-k))
-  (rec-prologue-begin)
-  (x86-64-only
-    ;; aot_slow_ret: unwind nested native-call frames back to outer_rsp via [r10+0x828]
-    (setq *rec-aot-stub-slowret* *rec-pos*)
-    (rec-x86-ctx (rec-glue :load 64) 4 #x828)
-    ;; aot_ind_jump: shared dense-table lookup on rax -> jmp target_aot (no pops!)
-    (setq *rec-aot-stub-indjump* *rec-pos*)
-    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
-    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
-    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
-    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-    (let ((past *rec-pos*) (none 0))
-      (declare (type u32 past none))
+    (let ((miss 0) (hit 0) (oob 0) (none 0) (other 0))
+      (declare (type u32 miss hit oob none other))
+      (when (= in-frame 1)
+        (rec-x86-ctx (rec-form cmp.r64.r/m64) ra-hreg #x818)
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq miss *rec-pos* hit *rec-pos*)
+        (rec-x86-ctx (rec-form call.r/m64) 0 #x820)
+        (rec-aot-callr-reload-post ret-pc)
+        (rec-aot-emit-jump ret-pc 5)
+        (rec-patch-rel32 miss))
+      (when (/= ra-hreg 0)
+        (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
+      (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+      (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
+      (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
+      (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+      (setq oob *rec-pos*)
       (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
       (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
       (rec-aot-note table-sym 4)
       (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
       (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
-      (rec-x86 (rec-form je.rel32) 0 0 0 0)
+      ;; 0: no block; below 0 (+aot-in-fn+): a block inside a function, which no call goes to
+      (rec-x86 (rec-form jle.rel32) 0 0 0 0)
       (setq none *rec-pos*)
       (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
       (rec-aot-note text-sym 4)
-      (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
-      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
-      (rec-patch-rel32 past)
-      (rec-patch-rel32 none))
-    ;; aot_indmiss: store pc=npc=rax, eax=1, fall into shared aot_epilogue
-    (setq *rec-aot-stub-indmiss* *rec-pos*)
-    (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off))
-    (rec-x86-ctx (rec-glue :store 64) 0 (rec-npc-off))
-    (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
-    ;; aot_epilogue: unwind frame + restore callee-saved + ret
-    (setq *rec-aot-stub-epilogue* *rec-pos*)
-    (rec-aot-emit-unwind-pops)
+      (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 -1 0 0)
+      (if (= in-frame 1)
+          (progn
+            (rec-emit-m (rec-form cmp.r/m16.imm16) 0 2 (rec-no-index) 1 0 0 #x9090)
+            (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+            (setq other *rec-pos*)
+            (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 2)
+            (rec-x86-ctx (rec-glue :store 64) 0 #x818)
+            (rec-x86-ctx (rec-glue :store 64) 2 #x820)
+            (rec-emit-jmp hit))
+          (progn
+            (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+            (setq other *rec-pos*)))
+      (rec-patch-rel32 oob)
+      (rec-patch-rel32 none)
+      (when (= in-frame 1) (rec-aot-callr-flush-csave))
+      (rec-store-u64 (rec-gpr-off 254) ret-pc)
+      (rec-aot-emit-jump 0 7)
+      (rec-patch-rel32 other)
+      (when (= in-frame 1) (rec-aot-callr-flush-csave))
+      (rec-store-u64 (rec-gpr-off 254) ret-pc)
+      (rec-aot-emit-limit-check ret-pc)
+      (rec-x86 (rec-glue :call-reg) 0 2 0 0)))
+  nil)
+
+(defun rec-aot-emit-ret (kept)
+  "a function's return, its r254 in rax: KEPT 1 (it returns to the address it was called with), the host's RET;
+   else RET where r254 is the link pushed at its entry, the slow return stub (kind 9) where it is not"
+  (declare (type u8 kept) (ignorable kept))
+  (x86-64-only
+    (when (= kept 0)
+      (rec-x86-at (rec-form cmp.r64.r/m64) 0 4 0 0)
+      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+      (rec-aot-note 0 9)
+      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8))
     (rec-x86 (rec-glue :return) 0 0 0 0))
+  nil)
+
+(defun rec-aot-emit-jr-check (fn-lo fn-size far)
+  "a jr whose pc is in rax: a block of the function past its first word by the shared table lookup, the frame as
+   it is (kind 10); any other pc (a longjmp) by the stub of kind FAR, which drops the native frames"
+  (declare (type u64 fn-lo fn-size) (type u8 far) (ignorable fn-lo fn-size far))
+  (x86-64-only
+    (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+    (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 (+ fn-lo 8))
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (- fn-size 8))
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (rec-aot-note 0 far)
+    (rec-aot-emit-jump 0 10))
+  nil)
+
+(defmacro x86-aot-lookup (base ncode table-sym past odd none)
+  "edx = cbc_aot_table's word of the pc in rax; the places of the jumps for a pc that has none into PAST, ODD, NONE"
+  `(progn
+     (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+     (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 ,base)
+     (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ,ncode))
+     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+     (setq ,past *rec-pos*)
+     (rec-x86 (rec-form test.r/m32.imm32) 0 1 0 7)
+     (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+     (setq ,odd *rec-pos*)
+     (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
+     (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+     (rec-aot-note ,table-sym 4)
+     (rec-emit-m (rec-form mov.r32.r/m32) 2 2 1 4 0 0 0)
+     (rec-x86 (rec-form test.r/m32.r32) 2 2 0 0)
+     (rec-x86 (rec-form je.rel32) 0 0 0 0)
+     (setq ,none *rec-pos*)))
+
+(defmacro x86-aot-push-ret-stub (at)
+  "push the address of the return stub, at AT of this code (through rcx)"
+  `(progn
+     (rec-emit-m (rec-form lea.r64.m) 1 16 (rec-no-index) 1 0 0 0)
+     (rec-patch-rel32-to *rec-pos* ,at)
+     (rec-x86 (rec-glue :push) 0 1 0 0)))
+
+(defun rec-patch-rel32-to (at target)
+  "the rel32 ending at AT goes to TARGET of this code"
+  (declare (type u32 at target))
+  (let ((d (wrap 32 (- target at))))
+    (declare (type u32 d))
+    (dotimes (i 4) (setf (aref *rec-code* (+ (- at 4) i)) (ldb (byte 8 (* 8 i)) d))))
+  nil)
+
+(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
+  "the object's shared stubs into *rec-code*, the enter stub first: C calls it at .text's first byte
+   (host_aot_run). The others by the kind of the jumps to them (aot.lisp, rec-aot-commit)"
+  (declare (type u64 base ncode) (type u32 table-sym text-sym save-k)
+           (ignorable base ncode table-sym text-sym save-k))
+  (rec-prologue-begin)
+  (x86-64-only
+    (let ((ret-stub 0) (go 0) (enter 0) (past 0) (odd 0) (none 0) (past2 0) (odd2 0) (none2 0) (past3 0) (odd3 0) (none3 0)
+          (far-in 0) (far-refuse 0))
+      (declare (type u32 ret-stub go enter past odd none past2 odd2 none2 past3 odd3 none3 far-in far-refuse))
+      ;; enter: the callee-saved registers and the run's base, then GO with edx
+      (dotimes (i *rec-npush*)
+        (rec-x86 (rec-glue :push) 0 (aref *rec-push* i) 0 0))
+      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 (+ (rec-stack-pad) 32))
+      (rec-x86-at (rec-form mov.r/m64.imm32) 0 4 0 +aot-no-pc+)
+      (rec-mov (rec-reg :context) 7)
+      (rec-mov (rec-reg :membase) 6)
+      (rec-x86-ctx (rec-glue :load 64) 0 #x828)
+      (rec-x86-at (rec-glue :store 64) 0 4 16 0)
+      (rec-x86-ctx (rec-glue :load 64) 0 #x830)
+      (rec-x86-at (rec-glue :store 64) 0 4 24 0)
+      (rec-x86-ctx (rec-glue :store 64) 4 #x828)
+      (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 -32768 0 0)
+      (rec-x86-ctx (rec-glue :store 64) 0 #x830)
+      (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+      (setq enter *rec-pos*)
+      ;; the return stub: a frame made again returns here, the pc it goes to under it
+      (setq ret-stub *rec-pos*)
+      (rec-x86 (rec-glue :pop) 0 0 0 0)
+      ;; slow return (kind 9): the native frames dropped, the block of the pc in rax; r254 is in the state
+      (setq *rec-aot-stub-slowret* *rec-pos*)
+      (rec-x86-ctx (rec-glue :load 64) 4 #x828)
+      (x86-aot-lookup base ncode table-sym past odd none)
+      (rec-x86 (rec-form sub.r/m32.imm8) 0 2 0 1)
+      ;; GO: rsp at the base, edx the table's word - 1. A function's first block gets a frame that returns to
+      ;; r254; one inside a function with its return address in place, that function's frame again; any other
+      ;; none, its function compares its link with [base]
+      (setq go *rec-pos*)
+      (rec-patch-rel32 enter)
+      (rec-x86 (rec-form mov.r32.r/m32) 1 2 0 0)
+      (rec-x86 (rec-form and.r/m32.imm32) 0 1 0 +aot-off-mask+)
+      (rec-emit-m (rec-form lea.r64.m) 0 16 (rec-no-index) 1 0 0 0)
+      (rec-aot-note text-sym 4)
+      (rec-x86 (rec-form add.r/m64.r64) 1 0 0 0)
+      (rec-x86 (rec-form test.r/m32.r32) 2 2 0 0)
+      (rec-x86 (rec-form js.rel32) 0 0 0 0)
+      (let ((inside *rec-pos*) (frame 0) (bare 0))
+        (declare (type u32 inside frame bare))
+        (rec-x86-ctx (rec-form push.r/m64) 0 (rec-gpr-off 254))
+        (setq frame *rec-pos*)
+        (x86-aot-push-ret-stub ret-stub)
+        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0)
+        (rec-patch-rel32 inside)
+        (rec-x86 (rec-form test.r/m32.imm32) 0 2 0 +aot-has-slot+)
+        (rec-x86 (rec-form je.rel32) 0 0 0 0)
+        (setq bare *rec-pos*)
+        (rec-load-gpr 1 255)
+        (rec-emit-m (rec-form push.r/m64) 0 (rec-reg :membase) 1 1 0 0 0)
+        (rec-emit-jmp frame)
+        (rec-patch-rel32 bare)
+        (rec-x86 (rec-form jmp.r/m64) 0 0 0 0))
+      ;; far jump (kind 11): the same from a function whose r254 is not in the state: a block inside a function
+      ;; (a longjmp) does not read it; a function's first block would, so that jump is an illegal word's exception
+      (setq *rec-aot-stub-farjump* *rec-pos*)
+      (rec-x86-ctx (rec-glue :load 64) 4 #x828)
+      (x86-aot-lookup base ncode table-sym past2 odd2 none2)
+      (rec-x86 (rec-form jns.rel32) 0 0 0 0)
+      (setq far-in *rec-pos*)
+      (rec-x86 (rec-form sub.r/m32.imm8) 0 2 0 1)
+      (rec-emit-jmp go)
+      (rec-patch-rel32 far-in)
+      (rec-x86-ctx-imm (rec-form mov.r/m8.imm8) #x810 1)
+      (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+      (setq far-refuse *rec-pos*)
+      ;; aot_ind_jump (kind 10): a block of the same function, the native frame as it is
+      (setq *rec-aot-stub-indjump* *rec-pos*)
+      (x86-aot-lookup base ncode table-sym past3 odd3 none3)
+      (rec-x86 (rec-form and.r/m32.imm32) 0 2 0 +aot-off-mask+)
+      (rec-emit-m (rec-form lea.r64.m) 1 16 (rec-no-index) 1 0 0 0)
+      (rec-aot-note text-sym 4)
+      (rec-emit-m (rec-form lea.r64.m) 2 1 2 1 -1 0 0)
+      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
+      ;; limit (kind 12): the native stack is at its limit: its frames dropped, one that returns to the pc in rax
+      ;; made, the code at rdx run
+      (setq *rec-aot-stub-limit* *rec-pos*)
+      (rec-x86-ctx (rec-glue :load 64) 4 #x828)
+      (rec-x86 (rec-glue :push) 0 0 0 0)
+      (x86-aot-push-ret-stub ret-stub)
+      (rec-x86 (rec-form jmp.r/m64) 0 2 0 0)
+      ;; aot_indmiss (kind 7): store pc=npc=rax, eax=1, fall into shared aot_epilogue
+      (rec-patch-rel32 past) (rec-patch-rel32 odd) (rec-patch-rel32 none)
+      (rec-patch-rel32 past2) (rec-patch-rel32 odd2) (rec-patch-rel32 none2)
+      (rec-patch-rel32 past3) (rec-patch-rel32 odd3) (rec-patch-rel32 none3)
+      (rec-patch-rel32 far-refuse)
+      (setq *rec-aot-stub-indmiss* *rec-pos*)
+      (rec-x86-ctx (rec-glue :store 64) 0 (rec-pc-off))
+      (rec-x86-ctx (rec-glue :store 64) 0 (rec-npc-off))
+      (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
+      ;; aot_epilogue (kind 6): unwind frame + restore callee-saved + ret
+      (setq *rec-aot-stub-epilogue* *rec-pos*)
+      (rec-aot-emit-unwind-pops)
+      (rec-x86 (rec-glue :return) 0 0 0 0)))
   nil)
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
@@ -1951,8 +2028,13 @@
   nil)
 
 (defun rec-aot-hcall-save ()
+  "before a call into C: rsp down to 16-byte alignment, its old value found at [rsp + 8] either way (pushed twice),
+   then the memory and state registers. A native call ahead of time takes 8 bytes, so rsp is 0 or 8 mod 16"
   (rec-host-case
-    :x86-64 ((rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+    :x86-64 ((rec-x86 (rec-form push.r64) 0 4 0 0)
+             (rec-x86-at (rec-form push.r/m64) 0 4 0 0)
+             (rec-x86 (rec-form and.r/m64.imm8) 0 4 0 #xFFFFFFFFFFFFFFF0)
+             (rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
              (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0))
     :i386 (nil))
   nil)
@@ -1960,7 +2042,8 @@
 (defun rec-aot-hcall-restore ()
   (rec-host-case
     :x86-64 ((rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
-             (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
+             (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0)
+             (rec-x86-at (rec-glue :load 64) 4 4 8 0))
     :i386 (nil))
   nil)
 
