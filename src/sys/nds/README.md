@@ -111,7 +111,7 @@ Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 | `--bios7 FILE` | none | the DS's ARM7 BIOS (16 KiB): it decrypts a card image's encrypted secure area; `lle` runs it |
 | `--bios9 FILE` | none | `lle`: the DS's ARM9 BIOS (4 KiB), which the ARM9 starts in |
 | `--firmware FILE` | none | `lle`: the DS's firmware (256 KiB), which the ARM7's BIOS starts |
-| `--gba-card FILE` | none | a GBA cartridge image in the second slot (at most 32 MiB): its ROM at 08000000h, its SRAM (32 KiB) or flash (64 or 128 KiB) at 0A000000h, by the tag in the image; with `--saves` in `FS-ROOT/nds/<GBA game code>.gba.sav` |
+| `--gba-card FILE` | none | a GBA cartridge image in the second slot (at most 32 MiB): its ROM at 08000000h, its SRAM (32 KiB) or flash (64 or 128 KiB) at 0A000000h, by the tag in the image; with `--saves` in `FS-ROOT/nds/<GBA game code>.gba.sav`; what that file has past the chip's bytes stays in it |
 | `--watch ADDR` | 0: none | say each write of the ARM9 to the word at ADDR: its width, value, frame and pc |
 | `--saves` | off: kept in memory for the run | the card's save memory in a file: `FS-ROOT/nds/<game code>.sav`; in `lle` also the firmware's settings (the flash from 3FA00h, 1536 bytes: Wi-Fi and user settings) in `FS-ROOT/nds/firmware-<ID>.sav`, a file for each firmware, the firmware file unchanged |
 | `--save-size BYTES` | the game's own word, else its file's size, else 8192 and no file | the save memory's size, the card's own (with a wrong one the game's writes land wrong in the save), for a program that drives its chip (`mle`, `lle`, homebrew): 512, 8192, 65536, 131072 (EEPROM), 262144, 524288, 1048576 (flash) |

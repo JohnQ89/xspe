@@ -23,6 +23,10 @@
 ;;;; (SAVE-CODE-P: homebrew's is often four zeros) has no save to lose: the
 ;;;; run goes on and keeps none.
 ;;;;
+;;;; A save file can be longer than the machine's save memory (another program
+;;;; put a clock's time after it, or padded it): SAVE-FILE-TAIL brings what is
+;;;; past the memory's bytes, so that the whole file is written back.
+;;;;
 ;;;; Loaded after XSPE_LIB by the machines that use it (their files.cmake).
 
 (in-package :lib)
@@ -31,6 +35,7 @@
 (defhost host-fs-close ((h u32)) s32 0)
 (defhost host-fs-read ((h u32) (ea u32) (n u64)) s64 0)
 (defhost host-fs-size ((h u32)) s64 0)
+(defhost host-fs-seek ((h u32) (off s64) (whence u32)) s64 off)
 (defhost host-fs-write ((h u32) (ea u32) (n u64)) s64 n)
 (defhost host-fs-unlink ((path u32) (len u32)) s32 0)
 (defhost host-fs-replace ((from u32) (flen u32) (to u32) (tlen u32)) s32 -1)
@@ -97,14 +102,33 @@
     (setq *stage-top* top)
     r))
 
+(defun save-file-tail (path len ea n max)
+  "what the save file named by the LEN bytes at PATH has past the save memory's N bytes at EA, read to EA + N ->
+   the bytes of the whole file to write, N when it has no more; 0 when the rest cannot be read or the file has more
+   than MAX"
+  (declare (type u32 path len ea) (type u64 n max))
+  (let ((h (host-fs-open path len 0)) (all n))
+    (declare (type s32 h) (type u64 all))
+    (cond ((>= h 0)
+           (let ((more (- (host-fs-size h) (the s64 n))))
+             (declare (type s64 more))
+             (when (> more 0)
+               (setq all (if (and (<= (+ n more) max) (= (host-fs-seek h n 0) n)
+                                  (= (host-fs-read h (wrap 32 (+ ea n)) more) more))
+                             (+ n more)
+                             0))))
+           (host-fs-close h))
+          ((< h -1) (setq all 0)))
+    all))
+
 (defun save-file-flush (k path len ea n)
   "the machine's save file K changed, at a vertical blank -> its new dirty flag: 0 written; 1 not, said the first time
-   and tried again 60 calls later"
+   and tried again 60 calls later. N 0, SAVE-FILE-TAIL's failure, is a write that failed"
   (declare (type u8 k) (type u32 path len ea) (type u64 n))
   (cond ((and (> (aref *save-file-wait* k) 0) (= *save-file-last* 0))
          (setf (aref *save-file-wait* k) (- (aref *save-file-wait* k) 1))
          1)
-        ((= (file-write-whole path len ea n) 1)
+        ((and (/= n 0) (= (file-write-whole path len ea n) 1))
          (when (= (aref *save-file-failed* k) 1) (say 0 "save: " (text path len) " is written again"))
          (setf (aref *save-file-failed* k) 0 (aref *save-file-wait* k) 0)
          0)

@@ -62,7 +62,8 @@
 (defconstant +card-max+ #x20000000)         ; 512 MiB, the largest card *(unverified)*
 (defconstant +gbacard-base+ #x40000000)     ; the GBA slot's cartridge image (gbaslot.lisp)
 (defconstant +gbacard-max+ #x2000000)       ; 32 MiB, the slot's ROM space
-(defconstant +gbasave-store+ #x42000000)    ; its save memory, at most 128 KiB
+(defconstant +gbasave-store+ #x42000000)    ; its save memory, at most 128 KiB, then what its file has past it
+(defconstant +gbasave-max+ #x100000)        ; the longest such file, 1 MiB
 
 ;;; ---- an access of a width known at run time (8, 16 or 32 bits), little-endian ---------------------
 
