@@ -936,9 +936,10 @@ weak_move_worker:
         mov     w9, #1
         stlr    w9, [x11]
         mov     x12, #0
-// 8-count loop calling only weak svc #0x10 so turns end on pure guest instructions
+// 8-count loop calling only weak svc #0x10 so turns end on pure guest instructions: 7 instructions, and the
+// call counts once more. 8 divides a turn's 100000; at 9 a turn ends on the SVC after nine turns at most, and
+// the worker leaves its old core without the scheduler's check of the mask
 2:      svc     #0x10
-        nop
         nop
         nop
         nop
