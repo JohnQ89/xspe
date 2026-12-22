@@ -44,7 +44,8 @@
 ;; One instruction of the set CPSR.T selects (Arm ARM E1.2). A32: the word
 ;; at the pc, which must be word-aligned (a BX to an A32 address with bit 1
 ;; set leaves one that is not: the fetch raises :alignment, the PC
-;; alignment fault). Thumb: a first halfword whose bits 15-11 are 11101,
+;; alignment fault; on the ARM7TDMI, :fetch-aligns, it takes the word below,
+;; and the pc and R15 keep the bit). Thumb: a first halfword whose bits 15-11 are 11101,
 ;; 11110 or 11111 starts a 32-bit instruction (Arm ARM F3.1), the second
 ;; halfword its low bits. After a Thumb instruction that ran in an IT block
 ;; (ITSTATE<3:0> not 0 before it), the step advances ITSTATE
@@ -72,9 +73,9 @@
 (defmacro arm-step-insn (&optional model)
   `(let ((pc (arm-pc cpu)))
       (if (= (reg-field cpsr thumb) 0)
-          (if (/= (logand pc 3) 0)
+          (if (feature-case (:fetch-aligns nil) (t (/= (logand pc 3) 0)))
               (raise :alignment)
-              (let ((insn (mem 32 pc)))
+              (let ((insn (mem 32 (feature-case (:fetch-aligns (logand pc #xFFFFFFFC)) (t pc)))))
                 (step-begin 4)
                 (if (= (ash insn -28) 15)
                     (,(a32-model-name 'a32-uncond-execute model) cpu insn)

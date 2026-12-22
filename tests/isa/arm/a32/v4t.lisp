@@ -297,4 +297,15 @@
 (run-h '(#xB400) 1)
 (want "push {} (Thumb): sp - 40h" (rr 13) #x23C0)
 (want "  [sp]" (rmem #x23C0) #x1006)
+;;; ---- BX to an A32 address with bit 1 set (:fetch-aligns): the word below it runs, R15 keeps the bit, as a GBA
+;;; showed ([MGBA2964]: mov r0, pc after such a bx pc read an address 2 past a word's)
+;; nop; bx pc at 0x1002: to 0x1006, whose word is 0x1004's: mov r0, pc
+(wmem #x1004 #xE1A0000F) (wmem #x1008 #xE1A0100F)
+(run-h '(#x46C0 #x4778) 3)
+(want "bx pc at 0x1002: mov r0, pc at 0x1004 runs: no exception" (exc) 0)
+(want "  A32" (tbit) 0)
+(want "  r0: 0x1006 + 8" (rr 0) #x100E)
+(want "  the pc 0x100A" (arm-pc *cpu*) #x100A)
+(arm-step *cpu*)
+(want "  and the next word: r1" (rr 1) #x1012)
 (finish)

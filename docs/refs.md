@@ -2953,6 +2953,10 @@ they belong to.
   sound (`Sources/HW/APU`) is ported: the FIFOs and the mixer in
   src/sys/gba/apu.lisp, the PSG's four channels (`PSG/*.cc`) in src/dev/audio/psg,
   which the Game Boy's APU makes too.
+- **[MGBA2964]** mGBA, https://github.com/mgba-emu/mgba/issues/2964 (2023,
+  read 2026-12-22): `bx pc` at a Thumb address that is no word's, with
+  `mov r0, pc` after it in A32, run on a GBA: the word below the target runs,
+  and R15 keeps bit 1 (it read 08001716h). Facts only.
 - **[GBATESTS]** J. Smolka, gba-tests, https://github.com/jsmolka/gba-tests,
   commit `a7113b67e63f83a9b321696ddd7042ccfad6c881`, MIT: test programs of
   the ARM and Thumb instruction sets, the memory map, the BIOS and the save

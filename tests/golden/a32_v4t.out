@@ -109,6 +109,11 @@ stmia r0!, {} (Thumb): [0x2300]              0000000000001006
   r0 + 40h                                   0000000000002340
 push {} (Thumb): sp - 40h                    00000000000023C0
   [sp]                                       0000000000001006
+bx pc at 0x1002: mov r0, pc at 0x1004 runs: no exception 0000000000000000
+  A32                                        0000000000000000
+  r0: 0x1006 + 8                             000000000000100E
+  the pc 0x100A                              000000000000100A
+  and the next word: r1                      0000000000001012
 477 A32 encodings, 115 with semantics
 462 T32 encodings, 0 with semantics
 81 T16 encodings, 66 with semantics

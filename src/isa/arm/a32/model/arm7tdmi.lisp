@@ -24,6 +24,10 @@
 ;;;;                LDRSH from one loads the byte (ldst.lisp)
 ;;;;   :empty-list  an empty register list transfers the pc, Rn moving by 40h
 ;;;;                (ldm.lisp)
+;;;;   :fetch-aligns a fetch in A32 state ignores the pc's bits 1-0: after a
+;;;;                BX to an address with bit 1 set, UNPREDICTABLE in
+;;;;                [ARMARM5], the word below it runs and R15 keeps the bit,
+;;;;                as a GBA showed [MGBA2964] (exec.lisp)
 ;;;;
 ;;;; and ARMv4's behaviours (the models without :armv5t, :armv7): an
 ;;;; unaligned LDR rotates the aligned word, a load of the pc does not
@@ -38,6 +42,6 @@
 
 (defmodel arm7tdmi :family a32 :isa (a32 t32 t16)
   :doc "ARM7TDMI: ARMv4T, ARM and Thumb-1, every mode, no coprocessor"
-  :features (:armv3m :armv4 :armv4t :privileged :swp :bl-halves :psr-tests :wback-rt :half-rotate :empty-list)
+  :features (:armv3m :armv4 :armv4t :privileged :swp :bl-halves :psr-tests :wback-rt :half-rotate :empty-list :fetch-aligns)
   :pc-store-offset 12
   :pc-shift-offset 12)

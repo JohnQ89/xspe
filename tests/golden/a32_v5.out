@@ -59,6 +59,8 @@ blx r1 (Thumb): pc                           0000000000002000
   A32                                        0000000000000000
 pop {r0, pc} (0x5000): pc                    0000000000005000
   interworks to A32                          0000000000000000
+bx r1 (0x2002): pc                           0000000000002002
+  the fetch there: alignment                 0000000000000005
 477 A32 encodings, 135 with semantics
 462 T32 encodings, 0 with semantics
 81 T16 encodings, 69 with semantics
