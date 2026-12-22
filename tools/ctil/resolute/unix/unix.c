@@ -87,7 +87,6 @@
 #include CTIL_HOSTISA_TABLE
 #endif
 #if defined(__linux__)
-#include <linux/sync_file.h>
 #include <linux/udmabuf.h>
 #endif
 
@@ -7961,16 +7960,28 @@ int32_t CTIL_N(host_dev_fence_wait)(int32_t fd, uint64_t deadline)
     }
 }
 
+#if defined(__linux__)
+/* <linux/sync_file.h>'s SYNC_IOC_MERGE, a frozen ABI, under names of our own as ntsync.h does: xcc's C library has not that
+   header, and xcc compiles this file for a kit */
+struct ctil_sync_merge {
+    char name[32];
+    int32_t fd2, fence;
+    uint32_t flags, pad;
+};
+#define CTIL_SYNC_IOC_MERGE _IOWR('>', 3, struct ctil_sync_merge)
+_Static_assert(sizeof(struct ctil_sync_merge) == 48, "struct sync_merge_data");
+#endif
+
 int32_t CTIL_N(host_dev_fence_merge)(int32_t a, int32_t b)
 {
 #if defined(__linux__)
-    struct sync_merge_data m;
+    struct ctil_sync_merge m;
     int rc;
     memset(&m, 0, sizeof m);
     memcpy(m.name, "ctil", 5);
     m.fd2 = b;
     do
-        rc = ioctl(a, SYNC_IOC_MERGE, &m);
+        rc = ioctl(a, CTIL_SYNC_IOC_MERGE, &m);
     while (rc == -1 && (errno == EINTR || errno == EAGAIN));
     if (rc == -1) {
         dev_last_errno = errno;
