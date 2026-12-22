@@ -948,7 +948,7 @@
     :leaf-p cell-vec-leaf-p
     :leaf-cost cell-vec-leaf-cost
     :cost cell-vec-cost
-    :bind-target cell-vec-bind-target
+    :bind-target cell-vec-bind-target :unify-hook insn-unify-hook-64
     :operand cell-vec-operand-value
     :lane-cover spu-vec-lane-cover)
 

@@ -888,6 +888,12 @@ xspe_eval_test(isel_branchskip ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 xspe_eval_test(isel_hostcodes ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp)
 xspe_eval_test(isel_hostcodes_refused ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hostcodesbad.lisp)
+# a host whose tiles take a constant only through a unify hook names one, or is refused: x86-64, A64, the PowerPC (and
+# its table without the hook, which must be found), the Cell's vectors; IA-32 by itself, isel_hosthook_i386 below
+# (tests/isel/hosthook.lisp)
+xspe_eval_test(isel_hosthook ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSPE_SPU}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64} ${XSPE_ISEL_CELLVEC}
+    ${CMAKE_CURRENT_LIST_DIR}/hosthook.lisp)
 # a host's DEFREGS :join view in the cover: the UNIVAC 1219's A from AU and AL (tests/isel/joincover.lisp)
 xspe_u1219_files(isel_u1219_l "u1219")
 xspe_eval_test(isel_joincover ${XSPE_CORE} ${XSPE_X86} ${isel_u1219_l} ${XSPE_ISEL_CORE}
@@ -1218,6 +1224,9 @@ i386_files(isel_glue_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.li
 xspe_eval_test(isel_glue_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
     ${CMAKE_CURRENT_LIST_DIR}/glue386.lisp)
+xspe_eval_test(isel_hosthook_i386 ${XSPE_CORE} ${isel_glue_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
+    ${CMAKE_CURRENT_LIST_DIR}/hosthook.lisp)
 xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp ${CMAKE_CURRENT_LIST_DIR}/a64x86.lisp)
 set_tests_properties(isel_a64x86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

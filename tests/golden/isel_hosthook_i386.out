@@ -1,0 +1,3 @@
+i386: a hook of its own, 99 tiles with an immediate; not matched: 6 under either hook, 0 without the DEFINSN hosts'
+every host whose tiles need a hook names one
+[exit 0]
