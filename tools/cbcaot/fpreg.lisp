@@ -26,13 +26,19 @@
          (type (simple-array u16 (12)) *fp-fn-gpr*)
          (type (simple-array u8 (256)) *fp-fn-map*)
          (type (simple-array u16 (3)) *fp-loc-gpr*)
-         (type (simple-array u8 (3)) *fp-loc-w* *fp-loc-dirty*))
+         (type (simple-array u8 (3)) *fp-loc-w* *fp-loc-dirty*)
+         (type (simple-array u8 (256)) *fp-held*))
 (defparameter *fp-fn-n* 0 "active function-frame scalar FP aliases (0..11)")
 (defparameter *fp-fn-gpr* (make-array 12 :element-type '(unsigned-byte 16) :initial-element 65535))
 (defparameter *fp-fn-map* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 255))
 (defparameter *fp-loc-gpr* (make-array 3 :element-type '(unsigned-byte 16) :initial-element 65535))
 (defparameter *fp-loc-w* (make-array 3 :element-type '(unsigned-byte 8) :initial-element 64))
 (defparameter *fp-loc-dirty* (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *fp-held* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "what the function's words do with each guest register: +FP-S+, +FP-D+ and +FP-U+ (REC-AOT-FP-WIDTHS)")
+(defconstant +fp-s+ 1 "a word reads or writes it as a single, or loads 32 bits into it")
+(defconstant +fp-d+ 2 "a word reads or writes it as a double")
+(defconstant +fp-u+ 4 "something may leave its upper half other than zero")
 (defparameter *fp-loc-rr* 0 "round-robin eviction cursor for block-local FP cache")
 
 ;; Per-block known 32-bit sign-extended integer constants (O(1) generation-stamped reset per block)
@@ -163,6 +169,77 @@
   (dotimes (r 256) (setf (aref *fp-fn-map* r) 255))
   (rec-aot-fp-reset-local)
   nil)
+
+;;; What a host's FP register holds of a guest register is one of two things: the 64 bits, or a single. x86-64 and
+;;; AArch64 have the same bits for both where the guest's upper half is zero. RV64 boxes a single: its upper half is
+;;; all ones, or a word of singles reads a NaN (the D extension, "NaN Boxing of Narrower Values"). So a home there is
+;;; of one width, 32 where the function has the register as a single alone, and a register of both has none.
+
+(defun fp-held-add (g bits)
+  (declare (type u8 g bits))
+  (setf (aref *fp-held* g) (logior (aref *fp-held* g) bits))
+  nil)
+
+(defun rec-aot-fp-widths (i len)
+  "*FP-HELD* of the function of LEN words from code word I; on RV64 no FP weight for a register of two widths"
+  (declare (type u64 i len))
+  (dotimes (g 256)
+    (setf (aref *fp-held* g)
+          (if (or (< g 16) (>= g 252) (aot-live-at-p (wrap 64 (+ *aot-base* (* 8 i))) g)) +fp-u+ 0)))
+  (dotimes (q len)
+    (when (= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 8) 0)
+      (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q)))))
+             (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
+             (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w))
+             (own (if (= wc 2) +fp-s+ +fp-d+)) (other (if (= wc 2) +fp-d+ +fp-s+))
+             (res (if (= wc 2) +fp-s+ (logior +fp-d+ +fp-u+))))
+        (declare (type u64 w) (type u8 op wc d a b own other res))
+        (cond
+          ((and (>= op #x40) (<= op #x43)) (fp-held-add d res) (fp-held-add a own) (fp-held-add b own))
+          ((= op #x44) (fp-held-add d res) (fp-held-add a own))
+          ((and (>= op #x48) (<= op #x4B)) (fp-held-add a own) (fp-held-add b own))
+          ((= op #x4C) (fp-held-add d res) (fp-held-add a other))
+          ((or (= op #x4D) (= op #x4E)) (fp-held-add d res))
+          ((or (= op #x4F) (= op #x50)) (fp-held-add d +fp-u+) (fp-held-add a own))
+          ((= op #x20) (when (>= wc 2) (fp-held-add d (if (= wc 2) +fp-s+ +fp-u+))))
+          ((and (= op #x18) (<= wc 3)) nil)
+          ((and (>= op #x01) (<= op #x0D)) (when (>= wc 3) (fp-held-add d +fp-u+)))
+          ((and (>= op #x10) (<= op #x15)) nil)
+          ((= op #x1A) (when (logbitp 31 w) (fp-held-add d +fp-u+)))
+          (t (let ((k (aot-lv-insn w)))
+               (declare (type u32 k))
+               (if (= k 0)
+                   (dotimes (g 256) (fp-held-add (wrap 8 g) +fp-u+))
+                   (progn
+                     (aot-lv-defs k w)
+                     (dotimes (g 256)
+                       (when (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6)))
+                         (fp-held-add (wrap 8 g) +fp-u+)))))))))))
+  ;; a copy holds what its source does: until no copy says more
+  (let ((more 1))
+    (declare (type u8 more))
+    (loop while (= more 1) do
+      (setq more 0)
+      (dotimes (q len)
+        (when (= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 8) 0)
+          (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q))))) (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)))
+            (declare (type u64 w) (type u8 d a))
+            (when (and (= (ldb (byte 12 52) w) #x183)
+                       (/= (logand (aref *fp-held* a) +fp-u+) 0) (= (logand (aref *fp-held* d) +fp-u+) 0))
+              (fp-held-add d +fp-u+)
+              (setq more 1)))))))
+  (fp-host-case
+    :rv64 ((dotimes (g 256)
+             (let ((h (aref *fp-held* g)))
+               (declare (type u8 h))
+               (when (and (/= (logand h +fp-s+) 0) (/= (logand h (logior +fp-d+ +fp-u+)) 0))
+                 (setf (aref *aot-fp-wts* g) 0))))))
+  nil)
+
+(defun fp-home-w (g)
+  "the width guest register G's function-frame FP home holds"
+  (declare (type u8 g) (ignorable g))
+  (fp-host-case :x86 (64) :a64 (64) :rv64 ((if (/= (logand (aref *fp-held* g) +fp-s+) 0) 32 64))))
 
 (defun rec-aot-fp-plan-set (n plan)
   (declare (type u32 n) (type (simple-array u16 (16)) plan))
@@ -415,7 +492,7 @@
     (let ((g (aref *fp-fn-gpr* k)))
       (declare (type u16 g))
       (when (< g 256)
-        (fp-emit-ctx-load (fp-frame-hreg (wrap 8 k)) g 64))))
+        (fp-emit-ctx-load (fp-frame-hreg (wrap 8 k)) g (fp-home-w (wrap 8 g))))))
   nil)
 
 (defun rec-aot-fp-load-frame-live (pc)
@@ -425,7 +502,7 @@
     (let ((g (aref *fp-fn-gpr* k)))
       (declare (type u16 g))
       (when (and (< g 256) (aot-live-at-p pc g))
-        (fp-emit-ctx-load (fp-frame-hreg (wrap 8 k)) g 64))))
+        (fp-emit-ctx-load (fp-frame-hreg (wrap 8 k)) g (fp-home-w (wrap 8 g))))))
   nil)
 
 (defun rec-aot-fp-flush-frame (mask)
@@ -436,7 +513,7 @@
       (let ((g (aref *fp-fn-gpr* k)))
         (declare (type u16 g))
         (when (< g 256)
-          (fp-emit-ctx-store g (fp-frame-hreg (wrap 8 k)) 64)))))
+          (fp-emit-ctx-store g (fp-frame-hreg (wrap 8 k)) (fp-home-w (wrap 8 g)))))))
   nil)
 
 (defun fp-loc-find (g)
@@ -537,17 +614,30 @@
     (setf (aref *fp-loc-gpr* pick) g (aref *fp-loc-w* pick) w (aref *fp-loc-dirty* pick) 0)
     (fp-local-hreg pick)))
 
+(defun fp-held-as (v held w scratch)
+  "host FP register V, that holds HELD bits of a guest register, or SCRATCH with them as a value of width W: only
+   RV64 has a register look different for the two"
+  (declare (type u8 v held w scratch) (ignorable held w scratch))
+  (fp-host-case
+    :x86 (v)
+    :a64 (v)
+    :rv64 ((if (= held w)
+               v
+               (progn (fp-emit-f2g +rv64-ip0+ v held)
+                      (fp-emit-g2f scratch +rv64-ip0+ w)
+                      scratch)))))
+
 (defun fp-read-reg (g w scratch)
   "return host FP register holding guest reg G (width W): frame-FP, local cache, or loaded into SCRATCH"
   (declare (type u16 g) (type u8 w scratch))
   (let ((fs (aref *fp-fn-map* (logand g 255))))
     (declare (type u8 fs))
     (when (< fs +fp-fmax+)
-      (return-from fp-read-reg (fp-frame-hreg fs))))
+      (return-from fp-read-reg (fp-held-as (fp-frame-hreg fs) (fp-home-w (wrap 8 g)) w scratch))))
   (let ((ls (fp-loc-find g)))
     (declare (type u8 ls))
     (when (< ls +fp-lmax+)
-      (return-from fp-read-reg (fp-local-hreg ls))))
+      (return-from fp-read-reg (fp-held-as (fp-local-hreg ls) (aref *fp-loc-w* ls) w scratch))))
   (let ((a (aref *rec-alias* g)))
     (declare (type u8 a))
     (if (/= a +no-reg+)
@@ -583,7 +673,7 @@
   (let ((fs (aref *fp-fn-map* (logand g 255))) (ls (fp-loc-find g)))
     (declare (type u8 fs ls))
     (when (< fs +fp-fmax+)
-      (fp-emit-ctx-store g (fp-frame-hreg fs) 64))
+      (fp-emit-ctx-store g (fp-frame-hreg fs) (fp-home-w (wrap 8 g))))
     (when (< ls +fp-lmax+)
       (fp-loc-flush-slot ls)))
   nil)
@@ -595,7 +685,7 @@
   (let ((fs (aref *fp-fn-map* (logand g 255))))
     (declare (type u8 fs))
     (if (< fs +fp-fmax+)
-        (fp-emit-g2f (fp-frame-hreg fs) r 64)
+        (fp-emit-g2f (fp-frame-hreg fs) r (fp-home-w (wrap 8 g)))
         (rec-gpr-out g r)))
   nil)
 
@@ -609,7 +699,7 @@
   (let ((fs (aref *fp-fn-map* (logand g 255))))
     (declare (type u8 fs))
     (when (< fs +fp-fmax+)
-      (fp-emit-ctx-load (fp-frame-hreg fs) g 64)))
+      (fp-emit-ctx-load (fp-frame-hreg fs) g (fp-home-w (wrap 8 g)))))
   nil)
 
 ;;; ---- high-temp extra-alias guard & FP<->INT coherency hooks ----------------------------------------
@@ -686,7 +776,7 @@
                         (declare (type u16 g))
                         (when (and (< g 256)
                                    (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6))))
-                          (fp-emit-ctx-store g (fp-frame-hreg (wrap 8 s)) 64)))))
+                          (fp-emit-ctx-store g (fp-frame-hreg (wrap 8 s)) (fp-home-w (wrap 8 g)))))))
                   ;; Invalidate any local-cached reg WRITTEN by insn (after read-flush above!)
                   (when (= any 1)
                     (aot-lv-defs k insn)
@@ -708,7 +798,7 @@
                  (fs (aref *fp-fn-map* ra)))
             (declare (type u8 ra fs))
             (when (< fs +fp-fmax+)
-              (fp-emit-ctx-store ra (fp-frame-hreg fs) 64)))))
+              (fp-emit-ctx-store ra (fp-frame-hreg fs) (fp-home-w ra))))))
       (dotimes (e *rec-aot-extra-n*)
         (let ((g (aref *rec-aot-extra-gpr* e))
               (r (aref *rec-aot-extra-reg* e))
@@ -729,7 +819,7 @@
                  (fs (aref *fp-fn-map* ra)))
             (declare (type u8 ra fs))
             (when (< fs +fp-fmax+)
-              (fp-emit-ctx-store ra (fp-frame-hreg fs) 64)))))))
+              (fp-emit-ctx-store ra (fp-frame-hreg fs) (fp-home-w ra))))))))
   nil)
 
 (defun rec-aot-post-insn (insn)
@@ -749,7 +839,7 @@
                 (declare (type u16 g))
                 (when (and (< g 256)
                            (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6))))
-                  (fp-emit-ctx-load (fp-frame-hreg (wrap 8 s)) g 64))))))))
+                  (fp-emit-ctx-load (fp-frame-hreg (wrap 8 s)) g (fp-home-w (wrap 8 g))))))))))
   (when (= *rec-aot-extra-suspended* 1)
     (dotimes (e *rec-aot-extra-n*)
       (let ((g (aref *rec-aot-extra-gpr* e))
@@ -1823,6 +1913,34 @@
                (fp-emit-nan-fixup op w vd sa sb)))))
   nil)
 
+(defun fp-emit-rv64-fcvt (w vd va)
+  "RV64's conversion of VA to width W in VD: its NaN is the default one, the bitcode's (float.lisp, CBC-FCVT) keeps
+   the source's sign and the high bits of its payload"
+  (declare (type u8 w vd va) (ignorable w vd va))
+  (fp-host-case
+    :rv64 ((when (= vd va) (fp-emit-fmov 2 va (if (= w 32) 64 32)) (setq va 2))
+           (rec-rv64 (if (= w 32)
+                         (rv64w fcvt.s.d :fd vd :fs1 va :rm 0)
+                         (rv64w fcvt.d.s :fd vd :fs1 va :rm 0)))
+           (rec-rv64 (if (= w 32)
+                         (rv64w feq.s :rd +rv64-ip0+ :fs1 vd :fs2 vd)
+                         (rv64w feq.d :rd +rv64-ip0+ :fs1 vd :fs2 vd)))
+           (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
+           (let ((ok *rec-pos*))
+             (declare (type u32 ok))
+             ;; the sign, which fmv.x.w has in bit 63 too
+             (rec-rv64 (if (= w 32) (rv64w fmv.x.d :rd +rv64-ip1+ :fs1 va) (rv64w fmv.x.w :rd +rv64-ip1+ :fs1 va)))
+             (rec-rv64 (rv64w srli :rd +rv64-ip0+ :rs1 +rv64-ip1+ :shamtd 63))
+             (rec-rv64 (rv64w slli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd (if (= w 32) 31 63)))
+             (rec-rv64 (rv64w slli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd (if (= w 32) 12 41)))
+             (rec-rv64 (rv64w srli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd (if (= w 32) 41 12)))
+             (rec-rv64 (rv64w or :rd +rv64-ip0+ :rs1 +rv64-ip0+ :rs2 +rv64-ip1+))
+             (rec-mov-imm +rv64-ip1+ (if (= w 32) #x7FC00000 #x7FF8000000000000))
+             (rec-rv64 (rv64w or :rd +rv64-ip0+ :rs1 +rv64-ip0+ :rs2 +rv64-ip1+))
+             (fp-emit-g2f vd +rv64-ip0+ w)
+             (rec-patch-rel32 ok))))
+  nil)
+
 (defun fp-emit-fcvt (w rd ra)
   "emit fcvt32 (f64->f32, W=32) or fcvt64 (f32->f64, W=64) directly in host FP registers"
   (declare (type u8 w rd ra))
@@ -1848,9 +1966,7 @@
                   (rec-x86 (if (= w 32) (rec-form cvtsd2ss.xmm.xmm/m64) (rec-form cvtss2sd.xmm.xmm/m32))
                            vd va 0 0))))
       :a64 ((rec-a64 (a64w fcvt-float :ftype (if (= w 32) 1 0) :opc (if (= w 32) 0 1) :rd vd :rn va)))
-      :rv64 ((rec-rv64 (if (= w 32)
-                           (rv64w fcvt.s.d :fd vd :fs1 va :rm 0)
-                           (rv64w fcvt.d.s :fd vd :fs1 va :rm 0))))))
+      :rv64 ((fp-emit-rv64-fcvt w vd va))))
   nil)
 
 (defun fp-emit-itof (signed w rd ra)
@@ -2939,10 +3055,11 @@
 
       ;; FP-aware zext64 (#x18, wc=3) copy
       ((= op #x18)
-       (let* ((va (fp-read-reg ra 64 0))
-              (vd (fp-dst-reg rd 64 va 255)))
-         (declare (type u8 va vd))
-         (fp-emit-fmov vd va 64)))
+       (let* ((w (if (< (aref *fp-fn-map* rd) +fp-fmax+) (fp-home-w rd) 64))
+              (va (fp-read-reg ra w 0))
+              (vd (fp-dst-reg rd w va 255)))
+         (declare (type u8 w va vd))
+         (fp-emit-fmov vd va w)))
 
       ;; Per-block known-constant immediate ALU/shift (checked before SIB add64 so elided constants never hit rec-gpr-in)
       ((fp-alu-const-op-p op wc ra rb)

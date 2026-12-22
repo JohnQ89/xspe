@@ -686,6 +686,16 @@ xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSP
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
     ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/idiom.lisp ${rec_t}/rv64idiom.lisp)
+# singles and doubles in RV64's 64-bit float registers (tools/cbcaot/fpreg.lisp): random float words on isa.rv64's
+# interpreter against isa.cbc's
+xspe_eval_test(rec_rv64_float ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
+    ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
+    ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
+    ${PROJECT_SOURCE_DIR}/tools/cbcaot/fpreg.lisp ${rec_t}/rv64float.lisp)
 # PPC64 host emitter (src/rec/emitppc.lisp) and plan generator (src/rec/genppc.lisp): executes emitted PPC64
 # big-endian machine words through isa.ppc's own interpreter (ppu-step/ppu-run)
 xspe_ppc_files(rec_ppcemit_isa cell OFF)

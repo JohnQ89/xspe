@@ -109,7 +109,7 @@
 (defparameter *aot-bad* 0 "1 once something was refused (said then): no object is written")
 
 (declaim (notinline syslin-reset rec-aot-sys-native idiom-reset rec-aot-try-idiom
-                    rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set
+                    rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set rec-aot-fp-widths
                     rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
@@ -117,6 +117,7 @@
 (defun rec-aot-try-idiom (pc) (declare (type u64 pc) (ignore pc)) nil)
 (defun rec-aot-fp-max () 0)
 (defun rec-aot-fp-reset-fn () nil)
+(defun rec-aot-fp-widths (i len) (declare (type u64 i len) (ignore i len)) nil)
 (defun rec-aot-fp-plan-set (n plan) (declare (type u32 n) (type (simple-array u16 (16)) plan) (ignore n plan)) nil)
 (defun rec-aot-fp-own-p (insn) (declare (type u64 insn) (ignore insn)) nil)
 (defun rec-aot-fp-own (pc i insn) (declare (type u64 pc insn) (type u32 i) (ignore pc i insn)) nil)
@@ -2815,6 +2816,7 @@
                  (aot-wt-add *aot-int-wts* d wt))
                 ((or (= op #x34) (= op #x35))
                  (aot-wt-add *aot-int-wts* a wt))))))))
+    (rec-aot-fp-widths i len)
     ;; Fold polymorphic load/store/copy/li weights (and loop-header live-in bonus for used non-ABI regs + sp)
     ;; into FP for pure-FP locals (r16..r253), else into INT; keep ABI regs (r0..r15, r254..r255) in INT.
     ;; Prioritize loop-carried object regs (r80..r251) over ephemeral block-local temps (r16..r79),
