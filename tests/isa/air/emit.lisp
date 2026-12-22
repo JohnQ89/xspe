@@ -4,7 +4,7 @@
 (in-package :isa.air)
 
 (defvar *air-out-dir* nil
-  "When true, print vs/fs/cs/tw.metallib with tests/isel/fileout.lisp for the script to write.")
+  "When bound to a directory path, print vs/fs/cs/tw.metallib with tests/isel/fileout.lisp for the script to write.")
 
 (defun write-metallib-file (name lib len)
   (isel::file-out-bytes name (air-mtlb-bytes lib) len))

@@ -13,6 +13,9 @@
 # LISP must load src/isel/package.lisp before the generator; the generator
 # prints files through tests/isel/fileout.lisp, which this script loads.
 cmake_minimum_required(VERSION 3.28)
+if(NOT OUT)
+    message(FATAL_ERROR "val.cmake: OUT is not set")
+endif()
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
@@ -30,7 +33,7 @@ endif()
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 file(WRITE ${OUT}/set-outdir.lisp
-    "(setf (symbol-value (quote isa.air::*air-out-dir*)) t)\n")
+    "(setf (symbol-value (quote isa.air::*air-out-dir*)) \"${OUT}\")\n")
 execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${LISP} ${OUT}/set-outdir.lisp
         ${airfileout} ${GEN}
     OUTPUT_FILE ${OUT}/ctil.out ERROR_VARIABLE gen_err RESULT_VARIABLE gen_rc)
@@ -45,6 +48,9 @@ if(nmods EQUAL 0)
     message(FATAL_ERROR "val.cmake: no modules given")
 endif()
 if(NOT DEFINED READOBJ)
+    # macOS 26 mounts MetalToolchain through cryptexd; xcrun can fail to
+    # resolve metal-readobj, so search PATH and the mounted toolchain bins,
+    # then fall back to metal-objdump's MetalLib parser.
     file(GLOB airval_metal_bins
         "/private/var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-*/Metal.xctoolchain/usr/bin")
     find_program(AIRVAL_METAL_READOBJ NAMES metal-readobj HINTS ${airval_metal_bins})
@@ -124,7 +130,7 @@ foreach(mod IN LISTS MODULES)
     file(READ "${mlib}" ver_hex OFFSET 4 LIMIT 12 HEX)
     string(TOLOWER "${ver_hex}" ver_hex)
     if(NOT ver_hex STREQUAL "01800200090000811b000200")
-        message(FATAL_ERROR "${mlib} is not an MTLB 1.2.9 macOS 27.2 arm64 module (version bytes ${ver_hex})")
+        message(FATAL_ERROR "${mlib} is not an MTLB 1.2.9 64-bit macOS 27.2 module (version bytes ${ver_hex})")
     endif()
     airval_hex_u32("${hdr_hex}" 16 total_size)
     airval_hex_u32("${hdr_hex}" 72 mod_off)

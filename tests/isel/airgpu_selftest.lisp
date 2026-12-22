@@ -57,8 +57,8 @@
 
 (defun write-airgpu-selftest-data ()
   "Write selftest and skipcase inputs, references, skips and cases."
-  (let ((in (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-        (want (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)))
+  (let ((in (make-array +airgpu-selftest-words+ :element-type '(unsigned-byte 32) :initial-element 0))
+        (want (make-array +airgpu-selftest-words+ :element-type '(unsigned-byte 32) :initial-element 0)))
     (dotimes (g +airgpu-selftest-n+)
       (let ((base (* g 256)))
         (dotimes (c 4)
@@ -72,25 +72,26 @@
                               ((= k 2) (wrap 32 (logand a b)))
                               (t (wrap 32 (logior a b))))))
                 (setf (aref want (+ base (* (+ 32 k) 4) c)) v)))))))
-    (isel::gpu-air-write-u32s "selftest" "in" in 2048)
-    (isel::gpu-air-write-u32s "selftest" "want" want 2048))
-  (let ((in (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-        (want (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-        (skip (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (isel::gpu-air-write-u32s "selftest" "in" in +airgpu-selftest-words+)
+    (isel::gpu-air-write-u32s "selftest" "want" want +airgpu-selftest-words+))
+  (let ((in (make-array +airgpu-selftest-words+ :element-type '(unsigned-byte 32) :initial-element 0))
+        (want (make-array +airgpu-selftest-words+ :element-type '(unsigned-byte 32) :initial-element 0))
+        (skip (make-array +airgpu-selftest-skipwords+ :element-type '(unsigned-byte 32) :initial-element 0)))
     (dotimes (g +airgpu-selftest-n+)
       (let ((base (* g 256)))
-        ;; slot 0: component x sums to NaN (#x7FC00000), y/z/w to tiny finite values
+        ;; slot 0: the x reference is NaN (#x7FC00000), so the non-finite
+        ;; skip path counts it; skip word bit 1 marks lane y skipped.
         (setf (aref in base) #x3FC00000
               (aref in (+ base 4)) #x40000000
               (aref want (+ base 128)) #x7FC00000
-              (aref skip (+ (* g 64) 32)) 2) ; component y of slot 0 is a skip-file lane
+              (aref skip (+ (* g 64) 32)) 2) ; lane y of slot 0 is a skip-file lane
         (dotimes (c 3)
           (let ((cc (+ c 1)))
             (setf (aref in (+ base 4 cc)) cc
                   (aref want (+ base 128 cc)) cc)))))
-    (isel::gpu-air-write-u32s "skipcase" "in" in 2048)
-    (isel::gpu-air-write-u32s "skipcase" "want" want 2048)
-    (isel::gpu-air-write-u32s "skipcase" "skip" skip 512))
+    (isel::gpu-air-write-u32s "skipcase" "in" in +airgpu-selftest-words+)
+    (isel::gpu-air-write-u32s "skipcase" "want" want +airgpu-selftest-words+)
+    (isel::gpu-air-write-u32s "skipcase" "skip" skip +airgpu-selftest-skipwords+))
   (isel::file-out-text "cases"
                        (format nil "selftest 8 F -1 0~%skipcase 8 1 1e-4 2e-3~%"))
   nil)

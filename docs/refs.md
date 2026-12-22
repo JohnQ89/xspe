@@ -861,9 +861,10 @@ they belong to.
   https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)
   and Apple Metal Toolchain `27.2.47.0` (`Apple metal version 32023.922
   (metalfe-32023.922.4)`, target `air64_v29-apple-macosx27.2.0`, AIR `2.9`,
-  `MTLB` metallib container `1.2.9`, inspected with `xcrun metal-readobj`
-  and `metal-objdump -ml --disassemble` from the same toolchain 32023.922.4,
-  and `llvm-dis` from Homebrew LLVM `23.1.6`): address spaces (`0`
+  `MTLB` metallib container `1.2.9`, inspected with `metal-readobj` and
+  `metal-objdump -ml --disassemble` (both Apple LLVM `32023.922.4`) from
+  that Metal Toolchain, and `llvm-dis` from Homebrew LLVM `23.1.6`):
+  address spaces (`0`
   thread, `1` device, `2` constant, `3` threadgroup), `air.*` intrinsics
   (math, bitops, texture `sample`/`read`/`gather`, quad/SIMD derivatives
   `air.dfdx`/`air.dfdy`, `air.wg.barrier`/`air.simdgroup.barrier`), stage

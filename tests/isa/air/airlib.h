@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* airlib.h - load an emitted MTLB metallib bytes into a Metal library. */
+#ifndef AIRLIB_H
+#define AIRLIB_H
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -20,3 +22,4 @@ static id<MTLLibrary> load_lib(id<MTLDevice> dev, NSString *path) {
     }
     return lib;
 }
+#endif

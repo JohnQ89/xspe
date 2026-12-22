@@ -79,11 +79,16 @@ a fold candidate.
   and `AIR -> SPIR-V`, 4-lane vector and scalar) via `src/isel/cover`
   with differential bit-for-bit evaluation.
 - `air_val` (macOS): validates emitted `.metallib` libraries offline
-  with `metal-readobj --all` (or `metal-objdump -ml --disassemble` when
-  that is the found tool) and `llvm-dis`, then loads them via
+  with `metal-readobj --all` or `metal-objdump -ml --disassemble` when
+  that is the found tool, and with `llvm-dis`, then loads them via
   `MTLDevice.newLibraryWithData:error:` and builds Metal pipeline states
-  under `MTL_DEBUG_LAYER=1`. Its `val.cmake` validator and `airlib.h` loader
-  are shared with `isel_airval` and the guest AIR GPU tests.
+  under `MTL_DEBUG_LAYER=1`. Its `val.cmake` validator and `airlib.h`
+  loader are shared with `isel_airval`. `isel_airgpu` uses the
+  differential runner `tests/isel/airgpu.cmake` and `airgpurun.m`.
+  `val.cmake` discovers the Metal tools in PATH and the mounted
+  MetalToolchain bin, finds `llvm-dis` on PATH and Homebrew LLVM, and
+  needs `python3` or `python` for bitcode extraction when `llvm-dis`
+  runs.
 - `air_math_strict` (macOS): executes emitted strict-IEEE AIR shaders
   on real Apple Silicon GPU hardware and asserts exact bit-for-bit
   results for NaN, Inf, signed zero, uncontracted `a * b + c`, `f32`
