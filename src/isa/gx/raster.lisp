@@ -307,7 +307,7 @@
   (declare (type (signed-byte 32) ax ay bx by))
   (or (< by ay) (and (= by ay) (> bx ax))))
 
-(defun fix4 (f) (declare (type single-float f)) (clamp-s32 (floor (+ (* f 16.0) 0.5))))
+(defun fix4 (f) (declare (type single-float f)) (floor-s32 (+ (* f 16.0) 0.5)))
 
 (defun interp (la lb lc wa wb wc fa fb fc)
   "an attribute's value at weights LA LB LC, perspective-correct by the reciprocals WA WB WC"

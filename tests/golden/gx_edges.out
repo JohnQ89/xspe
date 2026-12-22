@@ -1,0 +1,26 @@
+ok row 12 pixel FF636363
+ok row 12 texgen gaps 0
+gx: a texture generator's source row is not described (1-4 or 13-31): uses 0, 0, 1
+ok row 13 pixel FF101010
+ok row 13 texgen gaps 4
+ok row 31 pixel FF101010
+ok row 31 texgen gaps 4
+ok row 1 regular texgen gaps 4
+ok row 2 regular texgen gaps 4
+ok row 3 regular texgen gaps 4
+ok row 4 regular texgen gaps 4
+ok kind 2 row 2 pixel FF636363
+ok kind 2 row 2 texgen gaps 0
+ok kind 3 row 2 pixel FF878787
+ok kind 3 row 2 texgen gaps 0
+ok nearest 1e19 FF878787
+ok nearest -1e19 FF101010
+ok nearest +inf FF878787
+ok nearest -inf FF101010
+ok nearest nan FF101010
+ok linear 1e19 FF878787
+ok linear -1e19 FF101010
+ok linear +inf FF878787
+ok linear -inf FF101010
+ok linear nan FF101010
+all as wanted

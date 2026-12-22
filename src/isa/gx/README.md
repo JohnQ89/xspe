@@ -77,7 +77,10 @@ formats but Z24X8), a gamma other than 1.0; a display copy that scales its
 lines or makes fields (copied one line to one); reads and writes past
 MEM1; a display list called from a display list; the textures' level of
 detail (the base level through the magnification filter); culling's
-winding (front faces taken as clockwise on the screen, unconfirmed). The
+winding (front faces taken as clockwise on the screen, unconfirmed);
+texture coordinate generator source rows 1-4 (for the regular kind) and
+13-31 (counted by `+gap-texgen+`, using `0, 0, 1` without reading past
+the 8 vertex texture coordinates). The
 coverage rule (a pixel's centre inside, top and left edges taken) and the
 colour interpolation's precision are the usual ones: no document gives GX's,
 so a game's exact edges may differ by a pixel.
@@ -105,6 +108,9 @@ worked out by hand in each label (a rectangle's coverage, the finish and the
 token, the TEV's add, lerp and sixteen stages, an I8 and a CMPR texture, an RGBA8 copy, a
 display copy); `gx_linept`, lines, line strips and points (width, point size,
 half vertical aspect, colour interpolation, texture coordinate offsets, depth,
-scissor, blending and immunity to backface culling). The whole of it runs Amberlith's GameCube suites on the gc
+scissor, blending and immunity to backface culling); `gx_edges` (evaluated and
+lowered), texture generator source rows 1-4, 12, 13, 31 and colour kinds, plus
+huge/non-finite texel coordinates (`1e19`, `-1e19`, infinities, `NaN`) under
+nearest and linear filtering. The whole of it runs Amberlith's GameCube suites on the gc
 kit: its gcgx suite's 41 cases (drawing, the TEV, every texture format, the
 copies) all pass.

@@ -155,10 +155,10 @@
     ;; a texture with levels below its base (SETMODE1's maximum, bits 8-15): the base level alone
     (when (/= (gx-get g TEX_MODE_1 max-lod (+ hi m)) 0) (gx-gap g +gap-lod+))
     (if (= (gx-field TEX_MODE_0 mag mode0) 0)
-        (tex-texel g fmt base w (wrap-coord (clamp-s32 (floor u)) w ws) (wrap-coord (clamp-s32 (floor v)) h wt) tlut)
+        (tex-texel g fmt base w (wrap-coord (floor-s32 u) w ws) (wrap-coord (floor-s32 v) h wt) tlut)
         ;; linear: the four texels around (u - 1/2, v - 1/2), weighted in 128ths
         (let* ((uf (- (* u 128.0) 64.0)) (vf (- (* v 128.0) 64.0))
-               (ui (clamp-s32 (floor uf))) (vi (clamp-s32 (floor vf)))
+               (ui (floor-s32 uf)) (vi (floor-s32 vf))
                (fu (logand ui 127)) (fv (logand vi 127))
                (x0 (wrap-coord (ash ui -7) w ws)) (x1 (wrap-coord (+ (ash ui -7) 1) w ws))
                (y0 (wrap-coord (ash vi -7) h wt)) (y1 (wrap-coord (+ (ash vi -7) 1) h wt))

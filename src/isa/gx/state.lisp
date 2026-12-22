@@ -65,6 +65,8 @@
 ;;;   +gap-lod+        a texture's level of detail: the base level, through the magnification filter
 ;;;   +gap-cull+       culling: front faces taken as clockwise on the screen, which no document here
 ;;;                    confirms
+;;;   +gap-texgen+     a texture coordinate generator's source row 1-4 (regular kind) or 13-31:
+;;;                    uses 0, 0, 1 without reading past the 8 vertex texture coordinates
 
 (defconstant +gap-opcode+ 0)
 (defconstant +gap-lighting+ 1)
@@ -78,7 +80,8 @@
 (defconstant +gap-call+ 9)
 (defconstant +gap-lod+ 10)
 (defconstant +gap-cull+ 11)
-(defconstant +gap-count+ 12)
+(defconstant +gap-texgen+ 12)
+(defconstant +gap-count+ 13)
 
 (defstruct (flipper (:conc-name fl-))
   (gfx (make-gfx) :type gfx)             ; the abstract state a GPU host draws from (derive.lisp)
@@ -198,7 +201,8 @@
     (8 (host-write-string "a read or write past MEM1's 24 MiB: reads 0, writes nothing"))
     (9 (host-write-string "a display list called from a display list is not run"))
     (10 (host-write-string "a texture's level of detail is not computed: the base level, magnification filter"))
-    (t (host-write-string "culling takes front faces as clockwise on the screen, unconfirmed")))
+    (11 (host-write-string "culling takes front faces as clockwise on the screen, unconfirmed"))
+    (t (host-write-string "a texture generator's source row is not described (1-4 or 13-31): uses 0, 0, 1")))
   (host-newline)
   nil)
 
@@ -318,10 +322,20 @@
   (declare (type flipper g) (type u32 addr))
   (bits-f32 (aref (fl-xf g) (logand addr #x7FF))))
 
-(defun clamp-s32 (v)
-  "an integer kept to a signed 32-bit's range"
-  (declare (type (signed-byte 64) v))
-  (the (signed-byte 32) (cond ((< v -2147483648) -2147483648) ((> v 2147483647) 2147483647) (t v))))
+(defun floor-s32 (f)
+  "the floor of single-float F kept to a signed 32-bit integer (NaN gives 0)"
+  (declare (type single-float f))
+  (let* ((bits (f32-bits f))
+         (exp (ldb (byte 8 23) bits))
+         (frac (ldb (byte 23 0) bits)))
+    (declare (type u32 bits) (type (unsigned-byte 8) exp) (type (unsigned-byte 23) frac))
+    (cond ((= exp #xFF)
+           (cond ((/= frac 0) 0)
+                 ((= (ldb (byte 1 31) bits) 1) -2147483648)
+                 (t 2147483647)))
+          ((<= f -2147483648.0) -2147483648)
+          ((>= f 2147483648.0) 2147483647)
+          (t (the (signed-byte 32) (floor f))))))
 
 (defun xr-float (g addr)
   (declare (type flipper g) (type u32 addr))
