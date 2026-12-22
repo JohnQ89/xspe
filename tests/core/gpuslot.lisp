@@ -134,17 +134,21 @@
 (format t "navi22's submit and wait round trip, the CPU's: ~,1F us~%"
         (/ (cost-command-price 'isa.spirv::navi22 "vkWaitForFences" :group "submit+wait round trip" :metric :cpu)
            1000.0))
-;; The same card's fadd time is derived (:fadd-from), so it is held against a dispatch measured on it: tools/vkcost's
-;; heavy.comp, 1024 groups of 64, 15171.4 ns (its prices.csv). An invocation is 128 turns of a sine, an exponential, a
-;; fract, three products and a sum; the loop's own steps are not counted.
+;; The same card's fadd time is derived (:fadd-from) from tools/vkcost's heavy.comp, so a price of that kernel does not
+;; test it: the card's own time is on both sides. Two figures that are not in it do. The card has 40 compute units of 64
+;; lanes, an fadd a lane each clock, and ran at 2620 MHz (the median of those runs, report.md above their fits.csv).
+;; And medium.comp's arithmetic must take less than the whole kernel did: a conversion, 33 products (16 turns of two
+;; fused ones, one before them) and a sum an invocation, 1024 groups of 64 in 615.1 ns (prices.csv). That is a bound
+;; alone: trivial.comp, which only stores, took 603.4.
 (slots '(:host :vk :cost navi22 :memory :local))
+(format t "navi22: a fadd ~D fs, from ~A; 2560 lanes at 2620 MHz do one in ~,1F~%"
+        (gpu-unit-fs (find-cost-model 'isa.spirv::navi22) (gpu-slot 0))
+        (getf (costm-props (find-cost-model 'isa.spirv::navi22)) :fadd-from) (/ 1d9 (* 2560 2620)))
 (multiple-value-bind (launch per)
-    (gpu-slot-price 0 '(:item ((:libm . 256) (:fround . 128) (:fmul . 384) (:fadd . 128)) :launch ()))
+    (gpu-slot-price 0 '(:item ((:cvt-i2f . 1) (:fma . 32) (:fmul . 1) (:fadd . 1)) :launch ()))
   (format t "navi22: a dispatch, its submit and its wait ~,2F us whatever its groups~%" (/ launch 1d9))
-  (format t "navi22: a fadd ~D fs, from ~A; heavy.comp's 65536 invocations priced ~,1F us, measured 15.2~%"
-          (gpu-unit-fs (find-cost-model 'isa.spirv::navi22) (gpu-slot 0))
-          (getf (costm-props (find-cost-model 'isa.spirv::navi22)) :fadd-from)
-          (/ (* per 65536) 1d9)))
+  (format t "navi22: medium.comp's 65536 invocations, their arithmetic ~,1F ns, ~A the 615.1 measured with the stores~%"
+          (/ (* per 65536) 1d6) (if (< (* per 65536) 615100000) "under" "OVER")))
 ;; with a unit time the card has a share of a dispatch, once its submit and wait are worth it
 (slots '(:host :sw :cost :cpu :clock-mhz 5240 :cores 6) '(:host :vk :cost navi22 :memory :local :link-mbps 31507))
 (show "a CPU of six cores beside the RX 6700 XT, no bytes moved" *kernel* '(65536 1048576 67108864) :gran 64)

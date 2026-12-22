@@ -74,8 +74,9 @@ the same kernel with its bytes in the dGPU's own memory (no move)
     slot 1: znver5 has no measured launch, priced 0
     slot 2: navi44 has no measured launch, priced 0
 navi22's submit and wait round trip, the CPU's: 62.4 us
+navi22: a fadd 152 fs, from raphael; 2560 lanes at 2620 MHz do one in 149.1
 navi22: a dispatch, its submit and its wait 62.44 us whatever its groups
-navi22: a fadd 152 fs, from raphael; heavy.comp's 65536 invocations priced 16.5 us, measured 15.2
+navi22: medium.comp's 65536 invocations, their arithmetic 348.8 ns, under the 615.1 measured with the stores
 a CPU of six cores beside the RX 6700 XT, no bytes moved
   65536 items: slot 0 65536; ends at 9.4 us
     slot 0: znver5 has no measured launch, priced 0
