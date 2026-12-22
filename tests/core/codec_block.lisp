@@ -5,6 +5,11 @@
 ;;;; 1/2/3/4 partitions, dual-plane, 1:1 and infill weight grids, non-zero offset and row stride) and
 ;;;; bc1/bc2/bc3/bc4/bc5/bc6h/bc7-decode-block (all modes) against the per-texel reference decoders in
 ;;;; both ctil --eval (core_codec_block) and lowered C (lower_codec_block).
+;;;;
+;;;; ASTC's two decoders share their code (ASTC-PREPARE), so the comparison alone cannot find a fault of it. The hashes
+;;;; of CB-ASTC-CLASS and CB-ASTC-MODES can: their golden lines were made by src/lib/texfmt/astc.lisp at 699af0b53, where
+;;;; the block decoder and the texel decoder were written apart and agreed on every texel hashed here. An ASTC line that
+;;;; moves is a decoder that changed: do not accept a new golden for it without another decoder's word.
 (in-package :core)
 
 (declaim (type u32 *cb-seed* *cb-fails* *cb-checks*)
@@ -144,6 +149,73 @@
 (defparameter *cb-bc6-codes*
   (make-array 15 :element-type 'u32 :initial-contents '(#x00 #x01 #x02 #x06 #x0A #x0E #x12 #x16 #x1A #x1E #x03 #x07 #x0B #x0F #x1F)))
 
+(defun cb-mix ()
+  "32 pseudo-random bits, the low ones too (CB-RND's alone repeat after 2048)"
+  (let ((s (cb-rnd))) (declare (type u32 s)) (logxor s (ash s -13))))
+
+(defun cb-hash (h bw bh)
+  "the hash H with the BW x BH texels at the start of *CB-OUT32*"
+  (declare (type u32 h bw bh))
+  (dotimes (i (* bw bh))
+    (setq h (wrap 32 (* (logxor h (aref *cb-out32* i)) 16777619)))
+    (setq h (logxor h (ash h -15))))
+  h)
+
+(defun cb-astc-errors (bw bh)
+  "how many of the BW x BH texels in *CB-OUT32* are the error colour"
+  (declare (type u32 bw bh))
+  (let ((n 0))
+    (declare (type u32 n))
+    (dotimes (i (* bw bh)) (when (= (aref *cb-out32* i) +astc-error-rgba+) (setq n (+ n 1))))
+    n))
+
+(defun cb-astc-size (bw bh)
+  (declare (type u32 bw bh))
+  (host-write-string "astc ") (host-write-udec bw) (host-write-string "x") (host-write-udec bh)
+  nil)
+
+(defun cb-astc-class (bw bh parts planes)
+  "the hashes of random blocks of PARTS partitions and PLANES weight planes, and how many were drawn to find them: two
+   with no error texel (UNORM, then sRGB) and, of 2 partitions and more, one with some (a partition in an HDR mode). The
+   weight grids of 6 to 9 by 6 to 9 have one plane whatever PLANES says: they use its bit for the size"
+  (declare (type u32 bw bh parts planes))
+  (cb-astc-size bw bh)
+  (host-write-string " partitions ") (host-write-udec parts) (host-write-string " planes ") (host-write-udec planes)
+  (host-write-string ":")
+  (let ((drawn 0) (w0 0) (w1 0) (w2 0) (w3 0))
+    (declare (type u32 drawn w0 w1 w2 w3))
+    (dotimes (k (if (= parts 1) 2 3))
+      (loop
+        (setq w0 (logior (logand (cb-mix) #xFFFFE3FF) (ash (- planes 1) 10) (ash (- parts 1) 11))
+              w1 (cb-mix) w2 (cb-mix) w3 (cb-mix) drawn (+ drawn 1))
+        (astc-decode-block w0 w1 w2 w3 bw bh (logand k 1) *cb-out32* 0 bw)
+        (let ((bad (cb-astc-errors bw bh)))
+          (declare (type u32 bad))
+          (when (or (>= drawn 4096) (if (= k 2) (< 0 bad (* bw bh)) (= bad 0))) (return))))
+      (cb-check-astc w0 w1 w2 w3 bw bh (logand k 1) 0 bw)
+      (host-write-string " ") (host-write-hex (cb-hash 0 bw bh) 8))
+    (host-write-string " of ") (host-write-udec drawn) (host-newline))
+  nil)
+
+(defun cb-astc-modes (bw bh)
+  "each of the 2048 block modes once, one partition with the end points of modes 0, 1, 4 and 5 (they fit beside any
+   weights): the blocks with no error texel, and a hash for each 256 modes"
+  (declare (type u32 bw bh))
+  (cb-astc-size bw bh)
+  (host-write-string " modes:")
+  (let ((good 0) (h 0))
+    (declare (type u32 good h))
+    (dotimes (m 2048)
+      (let ((r (cb-mix)) (w1 (cb-mix)) (w2 (cb-mix)) (w3 (cb-mix)))
+        (declare (type u32 r w1 w2 w3))
+        (astc-decode-block (logior m (logand r #xFFFEA000)) w1 w2 w3 bw bh (logand m 1) *cb-out32* 0 bw)
+        (when (= (cb-astc-errors bw bh) 0) (setq good (+ good 1)))
+        (setq h (cb-hash h bw bh)))
+      (when (= (logand m 255) 255)
+        (host-write-string " ") (host-write-hex h 8) (setq h 0)))
+    (host-write-string " good ") (host-write-udec good) (host-newline))
+  nil)
+
 (define-entry main "main" ()
   (setq *cb-seed* 67890 *cb-fails* 0 *cb-checks* 0)
   ;; 1. ASTC: all 14 footprints (void-extent UNORM/sRGB + infill), with non-zero offset & stride
@@ -196,6 +268,12 @@
              (w1 (cb-rnd)) (w2 (cb-rnd)) (w3 (cb-rnd)))
         (declare (type u32 w0 w1 w2 w3))
         (cb-check-bc7 w0 w1 w2 w3 (+ m k) (+ 4 k)))))
+  ;; 6. ASTC against 699af0b53's decoders: every size with every number of partitions and planes, and every block mode
+  (dotimes (i 14)
+    (let ((bw (aref *cb-fp-w* i)) (bh (aref *cb-fp-h* i)))
+      (declare (type u32 bw bh))
+      (dotimes (p 7) (cb-astc-class bw bh (+ (ash p -1) 1) (+ (logand p 1) 1)))
+      (cb-astc-modes bw bh)))
   (host-write-string "codec_block checks=") (host-write-udec *cb-checks*)
   (host-write-string " fails=") (host-write-udec *cb-fails*)
   (host-newline)

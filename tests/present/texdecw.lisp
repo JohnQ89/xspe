@@ -33,11 +33,14 @@
                 (mapcar (lambda (c) (list (car c) (cdr c))) (second f)))))))
 
 ;; A codec that takes a block an invocation, on every block size: the row's own samples, a block of each kind the mode bits
-;; make, one that breaks the rules (its texels are the error's), in an image that ends inside the last blocks.
+;; make, one that breaks the rules (its texels are the error's), in an image of two rows of six blocks that ends inside the
+;; last block of each row and inside the second row.
 (let ((row (texdec-row +texdec-astc+)))
   (dolist (size '((4 4) (5 4) (5 5) (6 5) (6 6) (8 5) (8 6) (8 8) (10 5) (10 6) (10 8) (10 10) (12 10) (12 12)))
-    (let* ((bw (first size)) (bh (second size)) (bs (concatenate 'list (tdw-blocks row 5 bw bh) (list (vector 0 1 2 3)))))
+    (let* ((bw (first size)) (bh (second size)) (w (- (* 6 bw) 1)) (h (- (* 2 bh) 1))
+           (bs (concatenate 'vector (tdw-blocks row 11 bw bh) (list (vector 0 1 2 3)))))
       (multiple-value-bind (differ why)
-          (texdec-run +texdec-astc+ bw bh (coerce bs 'vector) (- (* 6 bw) 1) (- bh 1) nil)
+          (texdec-run +texdec-astc+ bw bh bs w h nil)
+        ;; the texels follow 16 words of parameters and 12 blocks of 4
         (format t "astc ~Dx~D: ~D of ~D texels are not core's~@[, ~A~]; the bad block's is ~8,'0X~%" bw bh differ
-                (* (- (* 6 bw) 1) (- bh 1)) why (aref *tdw-mem* (+ 16 24 (* 5 bw))))))))
+                (* w h) why (aref *tdw-mem* (+ 16 48 (* bh w) (* 5 bw))))))))

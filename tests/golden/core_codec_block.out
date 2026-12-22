@@ -1,2 +1,114 @@
-codec_block checks=4959 fails=0
+astc 4x4 partitions 1 planes 1: 081D94F8 7EDB59E2 of 20
+astc 4x4 partitions 1 planes 2: 6ADEF96C 83BBF80F of 97
+astc 4x4 partitions 2 planes 1: BDE1D591 E4C7882A C1A4D60A of 188
+astc 4x4 partitions 2 planes 2: 3B5D4AB7 20864CD9 58481BC4 of 95
+astc 4x4 partitions 3 planes 1: C9EB849C 39F8AD8C 3E32AAFB of 60
+astc 4x4 partitions 3 planes 2: 3889C078 17ED19CD F395428E of 102
+astc 4x4 partitions 4 planes 1: 632A4568 3FFC9EB0 7713BC69 of 266
+astc 4x4 modes: 2D25DB99 643D3ECB DF1AF935 C88A32A1 1E3D5F41 8ACDDC63 76DE27E3 51AD5A12 good 145
+astc 5x4 partitions 1 planes 1: B81F0EF5 A0E19EAC of 27
+astc 5x4 partitions 1 planes 2: 55AE2C76 FF9EC8C3 of 89
+astc 5x4 partitions 2 planes 1: 4E3A9862 37CB6603 1F3F2727 of 122
+astc 5x4 partitions 2 planes 2: 0A0DFC32 FA43A3BF 777DF225 of 47
+astc 5x4 partitions 3 planes 1: B1D3F428 E9F49A54 27CAF40D of 59
+astc 5x4 partitions 3 planes 2: A4FC2A45 D8B49FF2 D4AAD697 of 113
+astc 5x4 partitions 4 planes 1: E3037566 71900DA3 4C041B78 of 457
+astc 5x4 modes: 8CBEFFE0 2CCA4226 2263B923 793FD065 3870B2E4 38EEDF23 D955AF3A A16DAC25 good 195
+astc 5x5 partitions 1 planes 1: F3726703 9A7327D3 of 60
+astc 5x5 partitions 1 planes 2: CFA07DAA 7F931810 of 26
+astc 5x5 partitions 2 planes 1: 133635F3 34F4F5CA B937B03F of 116
+astc 5x5 partitions 2 planes 2: BBD6A773 ED4C09E6 6A999580 of 186
+astc 5x5 partitions 3 planes 1: F8852554 36227EB1 60CCEFB7 of 187
+astc 5x5 partitions 3 planes 2: 2B482400 23A55206 00BF4FD4 of 74
+astc 5x5 partitions 4 planes 1: 5322403B 96722ED1 53BE175A of 192
+astc 5x5 modes: 64F933F9 AB96CBBD 0A62DEE6 5911A2A3 6B0DFD18 A7F4C1D3 0B28A9F2 64A68ABF good 255
+astc 6x5 partitions 1 planes 1: 78E4F9E0 B1B7431A of 37
+astc 6x5 partitions 1 planes 2: E0EAFCD2 853B3080 of 20
+astc 6x5 partitions 2 planes 1: F869F6C5 C33BF6DB E74D8F42 of 77
+astc 6x5 partitions 2 planes 2: 935DBF10 823CC00A DBBAFF3E of 64
+astc 6x5 partitions 3 planes 1: C671AE69 A15A0086 1EB9BE76 of 97
+astc 6x5 partitions 3 planes 2: CF516484 813AB2BF 7E002EB2 of 53
+astc 6x5 partitions 4 planes 1: 14E36835 03F058D3 1F3EC3D6 of 269
+astc 6x5 modes: 6C64C6B5 9CC9F58A 40ECBE56 D57E0A4E 06BB96AC B2EEF824 FD368520 23396B3A good 310
+astc 6x6 partitions 1 planes 1: B5C14612 75D413A8 of 28
+astc 6x6 partitions 1 planes 2: D5BAF188 EF615AF7 of 19
+astc 6x6 partitions 2 planes 1: B828F8A3 A53785D8 AAF5F2F9 of 32
+astc 6x6 partitions 2 planes 2: 4E71A4BA 9C232635 84F258DC of 50
+astc 6x6 partitions 3 planes 1: 7EB762A1 50A19AB1 D6951B93 of 108
+astc 6x6 partitions 3 planes 2: 800CB57E 3892BEDE A2231E93 of 72
+astc 6x6 partitions 4 planes 1: 238D84FB D171F133 060AFE89 of 59
+astc 6x6 modes: 0C459BEC 5B888771 B3F99D77 506B92C8 892D39A2 1B46D631 C6CB8A48 47263D7D good 370
+astc 8x5 partitions 1 planes 1: 6A3F630A DDC52BFA of 11
+astc 8x5 partitions 1 planes 2: 08F67E62 B939E0FE of 8
+astc 8x5 partitions 2 planes 1: 2E1CA5C5 57FB3899 B3A90ABC of 32
+astc 8x5 partitions 2 planes 2: F9460240 0E4EEB12 AABEEE00 of 120
+astc 8x5 partitions 3 planes 1: 70E4B3BD 6EA6F79F 29447111 of 25
+astc 8x5 partitions 3 planes 2: C4F7F0E0 AAD42471 86D70BE4 of 74
+astc 8x5 partitions 4 planes 1: 748BAF4C 965A4B87 D0570C01 of 166
+astc 8x5 modes: 9897A663 8F1D1E61 83D95F63 2507793F E4F1DACC F22C361C 2334DCFB 0DB9F8B1 good 393
+astc 8x6 partitions 1 planes 1: CC2C9601 9CA9BA61 of 23
+astc 8x6 partitions 1 planes 2: 6F1FE6C1 28ABB077 of 7
+astc 8x6 partitions 2 planes 1: A49EA8EB 1C20FBA5 14F820EB of 31
+astc 8x6 partitions 2 planes 2: 007581E2 F8ADE445 B3983AF0 of 84
+astc 8x6 partitions 3 planes 1: 8FE85E9E F629EC27 4B8551F8 of 65
+astc 8x6 partitions 3 planes 2: 8D125F1E 873D649F 260097B2 of 103
+astc 8x6 partitions 4 planes 1: 99E0866B 464DE32A B038704C of 59
+astc 8x6 modes: 85B3B9E4 C5B5779A 711DF81C 4A3323AB 334C34AC 1977634C 9817CF5F A30D9EEB good 459
+astc 8x8 partitions 1 planes 1: 2B46A1D8 1704776E of 21
+astc 8x8 partitions 1 planes 2: 60578A2F 5B4BE79A of 26
+astc 8x8 partitions 2 planes 1: 9DA67740 533644EB 1113586A of 35
+astc 8x8 partitions 2 planes 2: 8615C95B 6912BD0B 2F67D6DD of 32
+astc 8x8 partitions 3 planes 1: 8122ABA1 5716867E 29154182 of 51
+astc 8x8 partitions 3 planes 2: 5B52E3FD D356E195 E33B7C15 of 89
+astc 8x8 partitions 4 planes 1: A21567E3 6D46663A FC3D1C36 of 68
+astc 8x8 modes: 69F68F4F DB67CC5B B54BFF7F 9E54A21B AB7DB259 B9BA1591 5BD3AD6E DF0B16FE good 555
+astc 10x5 partitions 1 planes 1: 78E826A5 42C5CCB3 of 12
+astc 10x5 partitions 1 planes 2: 111EB28F 26228B5C of 51
+astc 10x5 partitions 2 planes 1: 8B352654 96A42A9B BD9B715E of 15
+astc 10x5 partitions 2 planes 2: 44D26298 E1C2222E 45F6EA61 of 54
+astc 10x5 partitions 3 planes 1: 3136B980 C4A6AF84 CBCB3D44 of 25
+astc 10x5 partitions 3 planes 2: 0DFF1EE2 756A6109 462573FF of 38
+astc 10x5 partitions 4 planes 1: C4F4E454 E137E896 FE60723C of 162
+astc 10x5 modes: 642F2FCE 325155F8 AB9A89A0 F48800E0 E23E02D3 A9E1F4FA 5C91EAA8 0E19C4F2 good 454
+astc 10x6 partitions 1 planes 1: 5B69C302 929B8442 of 5
+astc 10x6 partitions 1 planes 2: D9E5675A B3B75994 of 35
+astc 10x6 partitions 2 planes 1: DEBA6684 73002513 FD630A87 of 50
+astc 10x6 partitions 2 planes 2: 3ADB680B 77AF84FB 9A57E42D of 68
+astc 10x6 partitions 3 planes 1: 36ABE3D4 593EF5B5 1C89CD92 of 121
+astc 10x6 partitions 3 planes 2: 12417FAD 9D05AC73 14FA618E of 76
+astc 10x6 partitions 4 planes 1: D404B9CB 56339D89 A1777CE0 of 57
+astc 10x6 modes: EC0E8F77 B8E982B5 383FE408 CEBA3E7E E2CD2D89 3A818BA5 3E43CAF7 D92792D9 good 524
+astc 10x8 partitions 1 planes 1: 0C917CDF 00429367 of 2
+astc 10x8 partitions 1 planes 2: 1A3205BE D85E67BF of 5
+astc 10x8 partitions 2 planes 1: 95E980B6 592DF2BA 59605CD8 of 12
+astc 10x8 partitions 2 planes 2: D895339E F6E505AC 323D6C20 of 18
+astc 10x8 partitions 3 planes 1: D30694E1 44FD7E04 8DE707ED of 48
+astc 10x8 partitions 3 planes 2: 1FB7431B CC0D71B9 106D30D8 of 61
+astc 10x8 partitions 4 planes 1: A034F32A B12B09B9 7EC3CC43 of 122
+astc 10x8 modes: 25A9901C 09C60D22 08C8B723 DB84C14C A5E29E6C 8876F3A8 B9CEC97C 1DE82C43 good 621
+astc 10x10 partitions 1 planes 1: 76480823 C5B48AD2 of 8
+astc 10x10 partitions 1 planes 2: 5891167C 051B8595 of 27
+astc 10x10 partitions 2 planes 1: 24B80857 76F0467F 30CABEAE of 15
+astc 10x10 partitions 2 planes 2: 072A9090 8E34E481 A6680631 of 75
+astc 10x10 partitions 3 planes 1: 983CA7C2 D42D94B0 405437E4 of 73
+astc 10x10 partitions 3 planes 2: DF8F071F 618E37CC DB158C81 of 43
+astc 10x10 partitions 4 planes 1: 9CBC9BCD FC8097F6 5CBA9A00 of 99
+astc 10x10 modes: 678C4689 BE7C54DD 0D788026 654EA8A9 CEB8A109 7F392E6B 92FFE198 019E128B good 687
+astc 12x10 partitions 1 planes 1: 7B9A2B8B FF82FCD1 of 19
+astc 12x10 partitions 1 planes 2: CF36503B B83D015A of 24
+astc 12x10 partitions 2 planes 1: BDC2527B 6D401713 2D943E14 of 30
+astc 12x10 partitions 2 planes 2: AEB609A7 6AB22736 64163D5A of 60
+astc 12x10 partitions 3 planes 1: 122EA56F C23BFBE0 3A4CDE30 of 15
+astc 12x10 partitions 3 planes 2: F1F1F1C2 09F07F90 87798DBF of 55
+astc 12x10 partitions 4 planes 1: 8A5BE9FB 1CCF3742 79485449 of 84
+astc 12x10 modes: E894C11E 2A85E170 559C030E A3D02B09 0EED115D 132F9B10 605BC565 AB5457CB good 731
+astc 12x12 partitions 1 planes 1: 7627B7E1 6A9545AD of 6
+astc 12x12 partitions 1 planes 2: E5A4B6BF 18980EC6 of 9
+astc 12x12 partitions 2 planes 1: F65C0F0F A4382D73 5233AC69 of 18
+astc 12x12 partitions 2 planes 2: 0409E3AD 47EC1B88 611AAA33 of 32
+astc 12x12 partitions 3 planes 1: 4778D3CC 1C58218A AA409146 of 65
+astc 12x12 partitions 3 planes 2: 248EFAEC 046F064A 270BD360 of 21
+astc 12x12 partitions 4 planes 1: D1820263 A9CF6D90 7913C2FA of 19
+astc 12x12 modes: CE5989E8 A10A0763 6DAB2622 9375DDD8 A22D6E59 BAB563D9 F2589E07 0C192ABD good 775
+codec_block checks=20786 fails=0
 [exit 0]

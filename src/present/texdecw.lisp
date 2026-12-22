@@ -67,9 +67,13 @@
           (setq k (+ k 1)))))
     (coerce (nreverse out) 'vector)))
 
+(defun tdw-block-of (i w bw bh)
+  "the block of texel I of an image W texels wide in blocks of BW x BH, row after row"
+  (+ (* (ceiling w bw) (floor (floor i w) bh)) (floor (mod i w) bw)))
+
 (defun texdec-run (kind bw bh bs w h tally)
-  "codec KIND's graph run over an image of W x H texels in a row of blocks BS (a vector), each node told to TALLY when
-   there is one -> (values differ why): the texels that are not core's, and why it did not run"
+  "codec KIND's graph run over an image of W x H texels in the blocks BS (a vector, row after row), each node told to
+   TALLY when there is one -> (values differ why): the texels that are not core's, and why it did not run"
   (let* ((row (texdec-row kind)) (blocks (length bs)) (words (texdec-words row)) (texels (* w h))
          (r16 (texdec-r16-kind-p kind)) (split (texdec-split-kind-p kind))
          (items (cond (split blocks) (r16 (ceiling texels 2)) (t texels)))
@@ -80,7 +84,7 @@
     (setq *sxg-cd-priv-binding* binding *sxg-cd-priv-shift* shift)
     (dotimes (b blocks) (dotimes (j words) (setf (aref *tdw-mem* (+ src (* b words) j)) (aref (aref bs b) j))))
     ;; texdecg.lisp's parameter block
-    (loop for v in (list texels src out w blocks (- out 1) (* 16 (ceiling items 16)) 0 bw bh)
+    (loop for v in (list texels src out w (ceiling w bw) (- out 1) (* 16 (ceiling items 16)) 0 bw bh)
           for i from 0 do (setf (aref *tdw-mem* i) v))
     (setf (aref *tdw-frame* isel::+gf-ctl+) 1 (aref *tdw-frame* isel::+gf-param+) 0)
     (dotimes (k 7) (setf (aref *tdw-frame* (+ isel::+gf-param+ 1 k)) (aref *tdw-mem* k)))
@@ -94,10 +98,11 @@
     (dotimes (i items)
       (fill *tdw-priv* 0)
       (unless (= (isel::grvrun-wave *tdw-frame* *tdw-banks* (floor i 16) 0 0 (mod i 16)) 0) (setq why "the graph did not run"))
-      (when tally (grv-tally-item tally (if split i (floor (mod (if r16 (* 2 i) i) w) bw)))))
+      (when tally (grv-tally-item tally (if split i (tdw-block-of (if r16 (* 2 i) i) w bw bh)))))
     (setf (symbol-function 'isel::gr-node) old)
     (dotimes (i texels)
-      (let* ((x (mod i w)) (want (tdw-texel row (aref bs (floor x bw)) bw bh (mod x bw) (floor i w)))
+      (let* ((x (mod i w)) (y (floor i w))
+             (want (tdw-texel row (aref bs (tdw-block-of i w bw bh)) bw bh (mod x bw) (mod y bh)))
              (got (case (texdec-out row)
                     (:r16 (ldb (byte 16 (* 16 (mod i 2))) (aref *tdw-mem* (+ out (floor i 2)))))
                     (:rgba16 (logior (aref *tdw-mem* (+ out (* 2 i))) (ash (aref *tdw-mem* (+ out (* 2 i) 1)) 32)))

@@ -19,18 +19,18 @@ astc: 32 blocks of 1195 tried, operations a texel
   lane 582.8: alu 268.1 branch 42.6 div32 1.4 load 45.7 mul 30.5 setcc 85.8 shift 92.1 store 16.6
   wave 1494.7: alu 647.2 branch 126.6 div32 2.8 load 110.0 mul 47.1 setcc 234.0 shift 266.9 store 60.2
   shared 582.8: alu 268.1 branch 42.6 div32 1.4 load 45.7 mul 30.5 setcc 85.8 shift 92.1 store 16.6
-astc 4x4: 0 of 69 texels are not core's; the bad block's is FFFF00FF
-astc 5x4: 0 of 87 texels are not core's; the bad block's is FFFF00FF
-astc 5x5: 0 of 116 texels are not core's; the bad block's is FFFF00FF
-astc 6x5: 0 of 140 texels are not core's; the bad block's is FFFF00FF
-astc 6x6: 0 of 175 texels are not core's; the bad block's is FFFF00FF
-astc 8x5: 0 of 188 texels are not core's; the bad block's is FFFF00FF
-astc 8x6: 0 of 235 texels are not core's; the bad block's is FFFF00FF
-astc 8x8: 0 of 329 texels are not core's; the bad block's is FFFF00FF
-astc 10x5: 0 of 236 texels are not core's; the bad block's is FFFF00FF
-astc 10x6: 0 of 295 texels are not core's; the bad block's is FFFF00FF
-astc 10x8: 0 of 413 texels are not core's; the bad block's is FFFF00FF
-astc 10x10: 0 of 531 texels are not core's; the bad block's is FFFF00FF
-astc 12x10: 0 of 639 texels are not core's; the bad block's is FFFF00FF
-astc 12x12: 0 of 781 texels are not core's; the bad block's is FFFF00FF
+astc 4x4: 0 of 161 texels are not core's; the bad block's is FFFF00FF
+astc 5x4: 0 of 203 texels are not core's; the bad block's is FFFF00FF
+astc 5x5: 0 of 261 texels are not core's; the bad block's is FFFF00FF
+astc 6x5: 0 of 315 texels are not core's; the bad block's is FFFF00FF
+astc 6x6: 0 of 385 texels are not core's; the bad block's is FFFF00FF
+astc 8x5: 0 of 423 texels are not core's; the bad block's is FFFF00FF
+astc 8x6: 0 of 517 texels are not core's; the bad block's is FFFF00FF
+astc 8x8: 0 of 705 texels are not core's; the bad block's is FFFF00FF
+astc 10x5: 0 of 531 texels are not core's; the bad block's is FFFF00FF
+astc 10x6: 0 of 649 texels are not core's; the bad block's is FFFF00FF
+astc 10x8: 0 of 885 texels are not core's; the bad block's is FFFF00FF
+astc 10x10: 0 of 1121 texels are not core's; the bad block's is FFFF00FF
+astc 12x10: 0 of 1349 texels are not core's; the bad block's is FFFF00FF
+astc 12x12: 0 of 1633 texels are not core's; the bad block's is FFFF00FF
 [exit 0]
