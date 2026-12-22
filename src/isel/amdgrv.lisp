@@ -177,7 +177,8 @@
   (defun gw-bound-shifts (f)
     (cond ((atom f) f)
           ((and (eq (car f) 'ash) (not (integerp (third f))))
-           ;; down with the sign above ((- N), (- A B): GCN shifts no signed value up), or up or down with zeros
+           ;; down with the sign above ((- N), (- A B)), or up or down with zeros. No body of GCN or RDNA shifts a
+           ;; signed value up by a count it reads: that would come out here as a shift down
            (if (equal (ag-name (second f)) "SEXT")
                `(ash ,(gw-bound-shifts (second f))
                      (- (min 63 ,(gw-bound-shifts (if (cddr (third f)) (list '- (third (third f)) (second (third f)))
@@ -316,6 +317,8 @@
                             (let ((down (cond ((eql p 0) (walk (third f)))
                                               ((integerp p) `(ash ,(walk (third f)) ,(- p)))
                                               (t (walk `(ash ,(third f) (- ,p)))))))
+                              ;; up to bit 31 of a dword there is nothing above to cut. No body takes such a field of a
+                              ;; wider value (a sum, a product): it would need its mask
                               (if (and (integerp p) (= (+ w p) 32) (integerp part)) down `(logand ,down ,(- (ash 1 w) 1))))))
                          ;; a pair of dwords, the low one first as grv's kind has it
                          ((and (string= n "LOGIOR") (null (cdddr f)) (ag-one-of (second f) '("ASH")) (eql (third (second f)) 32))
@@ -392,18 +395,26 @@
               (t (list (list v (ag-value f s :u64 :both) (ag-write n `(grv "trunc64" ,v) 0 0))
                        (list w v (ag-write n `(grv "hi64" ,w) 0 1))))))))
 
+  (defun ag-refusal (name width body)
+    "why NAME is refused whatever plans there are, which its name says and its body does not; or nil"
+    (labels ((uses (f names) (and (consp f) (or (ag-one-of f names) (some (lambda (a) (uses a names)) f)))))
+      (cond ;; a scalar that finds a bit's place may be reading a lane mask, and the graph is one lane's
+            ((and (string= (subseq (string-upcase (string name)) 0 2) "S_") (uses body '("CTZ" "CLZ" "CLS" "BITREV")))
+             (list :lane-mask))
+            ;; the host's functions are binary32's
+            ((and (or (= width 64) (search "_F16" (string-upcase (string name))))
+                  (uses body '("GCN-EXP2" "GCN-LOG2" "GCN-SIN" "GCN-COS" "GCN-LDEXP")))
+             (list :fwidth (if (= width 64) :f64 :f16))))))
+
+  (defun ag-body-key (name width body)
+    "what AG-BODY's form follows from: opcodes with one key have one form. Of NAME, all that AG-BODY reads of it"
+    (list width (and (amd-word-result-p name) t) (ag-refusal name width body) body))
+
   (defun ag-body (name width body)
     "the form emitting NAME's semantics BODY for the instruction in X, every value made before a write; nil, and NAME
      in *AMDGRV-UNCOVERED*, where a part has no plan"
     (let ((r (catch 'ag-fail
-               ;; a scalar that finds a bit's place may be reading a lane mask, and the graph is one lane's
-               (labels ((uses (f names) (and (consp f) (or (ag-one-of f names) (some (lambda (a) (uses a names)) f)))))
-                 (when (and (string= (subseq (string-upcase (string name)) 0 2) "S_") (uses body '("CTZ" "CLZ" "CLS" "BITREV")))
-                   (throw 'ag-fail (list :lane-mask)))
-                 ;; the host's functions are binary32's
-                 (when (and (or (= width 64) (search "_F16" (string-upcase (string name))))
-                            (uses body '("GCN-EXP2" "GCN-LOG2" "GCN-SIN" "GCN-COS" "GCN-LDEXP")))
-                   (throw 'ag-fail (list :fwidth (if (= width 64) :f64 :f16)))))
+               (let ((why (ag-refusal name width body))) (when why (throw 'ag-fail why)))
                (let* ((*ag-parts* 0) (sts (loop for s in body append (ag-statement s name width))))
                  `(let* ,(mapcar (lambda (s) (list (first s) (second s))) sts)
                     (declare (type u32 ,@(mapcar #'first sts)))
@@ -432,12 +443,12 @@
     (let ((sems nil) (index nil) (codes (make-hash-table :test 'equal)))
       (dolist (o (amdgrv-sem-ops isa '("sop2" "sop1" "sopk" "sopc" "vop2" "vop1" "vopc" "vop3a" "vop3b")))
         (destructuring-bind (op-index op-name width body) o
-          (let ((k (gethash (cons width body) codes)))
+          (let* ((key (ag-body-key op-name width body)) (k (gethash key codes)))
             (unless k
               (let ((code (ag-body op-name width body)))
                 (when code
                   (setq sems (append sems (list code)) k (- (length sems) 1))
-                  (setf (gethash (cons width body) codes) k))))
+                  (setf (gethash key codes) k))))
             (when k (push (cons op-index k) index)))))
       (let ((groups (loop for g from 0 below (ceiling (length sems) 32) collect g)))
         `(progn
