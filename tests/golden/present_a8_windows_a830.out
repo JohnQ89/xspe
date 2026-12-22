@@ -1,0 +1,8 @@
+present: the Adreno draws in place, in guest memory at C0000000 (64 MiB), shared with the CPU: each target's rows mapped as it is drawn
+ok    9 targets, 3 frames: draws taken, targets read back: (27 0)
+ok    40 targets, 3 frames: the same: (120 0)
+present: the Adreno draws into copies from now: guest memory at C0000000, 16384 bytes, was not mapped in place
+ok    40 targets with no window to be had: draws taken, each target the GPU held read back once: (40 40)
+ok    drawn in place still: 0
+0 wrong
+[exit 0]

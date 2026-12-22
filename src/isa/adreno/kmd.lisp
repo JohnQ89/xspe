@@ -281,7 +281,7 @@
    GPUId(610) takes any patch level of 6.1.0")
 (defconstant +kmd-msm+ 1)
 (defconstant +kmd-kgsl+ 2)
-(defconstant +kmd-bos+ 20 "a device's buffers: the rasterizer's 7, up to 3 scanout targets and 8 windows of guest memory in place (a8raster.lisp)")
+(defconstant +kmd-bos+ 34 "a device's buffers: the rasterizer's 7, up to 3 scanout targets and 24 windows of guest memory in place (a8raster.lisp)")
 
 (defun kmd-say-full ()
   (host-write-string "adreno: a buffer past the device's ") (host-write-udec +kmd-bos+) (host-write-string " is refused")
@@ -293,10 +293,10 @@
   (queue 0 :type (unsigned-byte 32))                   ; msm's submitqueue, KGSL's context
   (chip 0 :type (unsigned-byte 64))                    ; the chip id the kernel reported
   (nbos 0 :type (unsigned-byte 8))
-  (handle (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (20)))
-  (iova (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
-  (bytes (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
-  (map (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (20)))
+  (handle (make-array 34 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (34)))
+  (iova (make-array 34 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (34)))
+  (bytes (make-array 34 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (34)))
+  (map (make-array 34 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (34)))
   (fence 0 :type (unsigned-byte 32)))
 
 (defun kmd-say-failed (what e)
