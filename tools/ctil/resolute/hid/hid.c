@@ -161,7 +161,7 @@ static uint32_t pad_axis(const char *v)
 	return (uint32_t)(b < 0 ? 0 : b > 255 ? 255 : b);
 }
 
-/* a place 0..1 across the window as host_pointer's 0..65535 */
+/* a place 0..1 across the machine's picture (not the window: --screens moves nothing) as host_pointer's 0..65535 */
 static uint64_t pad_place(const char *v)
 {
 	double x = atof(v);
