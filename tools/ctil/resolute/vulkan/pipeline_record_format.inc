@@ -594,6 +594,9 @@ static const RecDesc d_features[] = {
 #ifdef VK_KHR_maintenance5
 	FEAT(PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR, VkPhysicalDeviceMaintenance5FeaturesKHR),
 #endif
+#ifdef VK_EXT_host_image_copy
+	FEAT(PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES_EXT, VkPhysicalDeviceHostImageCopyFeaturesEXT),
+#endif
 #ifdef VK_EXT_index_type_uint8
 	FEAT(PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT, VkPhysicalDeviceIndexTypeUint8FeaturesEXT),
 #endif

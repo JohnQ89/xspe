@@ -20,6 +20,7 @@
 
 /* Stubs for generated-C symbols referenced by present.c (unused in this test). */
 uint8_t *CTIL_N(mem) = NULL;
+uint8_t *CTIL_N(wmem) = NULL;
 void CTIL_N(trap)(const char *what, const char *where)
 {
 	fprintf(stderr, "trap: %s at %s\n", what, where);
