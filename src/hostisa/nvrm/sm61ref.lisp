@@ -5,18 +5,14 @@
 ;;;; The program is not read here: SM53-WARP-STEP (src/isa/nvsass/sm53-exec.lisp) runs its words. A group is its
 ;;;; threads in warps of 32; the warp whose lanes are furthest behind steps next, so that every store before a
 ;;;; BAR.SYNC is made before a load after it. The ISA reads and writes the core's guest memory, which here is a memory of
-;;;; its own with the channel's buffer in it, copied back at the end.
+;;;; its own with the buffers mapped for the GPU in it, copied back at the end.
 
 (in-package :hostisa.nvrm)
 
-(defun nvrm-ref-buffer ()
-  "the channel's buffer, bytes, or nil"
-  (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=)))
-
-(defun nvrm-ref-pages (buf in)
-  "Copy BUF into the guest pages at its GPU address (IN), or back from them."
+(defun nvrm-ref-pages (va buf in)
+  "Copy BUF into the guest pages at its GPU address VA (IN), or back from them."
   (loop for off from 0 below (length buf) by 4096
-        for page = (core::guest-page (wrap 32 (+ *nvrm-ref-buf-va* off)))
+        for page = (core::guest-page (wrap 32 (+ va off)))
         for end = (min (length buf) (+ off 4096))
         do (if in
                (replace page buf :start2 off :end2 end)
@@ -60,15 +56,15 @@
 
 (defun nvrm-ref-sm61-grid (read-u32 prog-va cbufs gx gy gz bx by bz shmem)
   (declare (ignore shmem))
-  (let ((core::*guest-memory* (make-hash-table)) (buf (nvrm-ref-buffer)))
+  (let ((core::*guest-memory* (make-hash-table)))
     (dotimes (slot 8)
       (destructuring-bind (valid . va) (aref cbufs slot)
         (when valid
           (dotimes (i 1024)
             (setf (aref isa.nvsass:*sm53-cb* (+ (* slot 16384) i)) (funcall read-u32 (+ va (* 4 i))))))))
-    (nvrm-ref-pages buf t)
+    (dolist (m *nvrm-ref-vas*) (nvrm-ref-pages (first m) (third m) t))
     (dotimes (cz gz) (dotimes (cy gy) (dotimes (cx gx) (nvrm-ref-sm61-group prog-va cx cy cz bx by bz))))
-    (nvrm-ref-pages buf nil))
+    (dolist (m *nvrm-ref-vas*) (nvrm-ref-pages (first m) (third m) nil)))
   nil)
 
 (setq *nvrm-ref-sm61-grid* #'nvrm-ref-sm61-grid)

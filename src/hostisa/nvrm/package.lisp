@@ -126,4 +126,9 @@
     #:nvrmx-fail-step #:nvrmx-last-err #:nvrmx-free-err
     #:nvrm-linux-exec-open #:nvrm-linux-exec-submit-pb
     #:nvrm-linux-exec-wait-u32 #:nvrm-linux-exec-wait-sem
-    #:nvrm-linux-exec-close))
+    #:nvrm-linux-exec-close
+    ;; Video and system memory buffers with GPU addresses, and programs put in one
+    #:nvrm-linux-mem #:make-nvrm-linux-mem
+    #:nvrmm-hmem #:nvrmm-gpu-va #:nvrmm-bytes #:nvrmm-used #:nvrmm-map
+    #:nvrmm-fail-step #:nvrmm-last-err
+    #:nvrm-linux-mem-alloc #:nvrm-linux-mem-free #:nvrm-linux-mem-take #:nvrm-linux-prog-put))

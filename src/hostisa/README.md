@@ -16,4 +16,4 @@
 - **`body.lisp`:** `DEFHOST-BODY` and `DEFHOST-BODIES`: a host function's Lisp body in a kit, in the place of a resolute's C ([docs/ctil.md](../../docs/ctil.md#resolutes)).
 - **`gpu/none.lisp`:** A host layer made of such bodies: the presenter's API with no driver behind it.
 - **`<option>/<host>.lisp`:** Per-back-end command ISA schedules (`defhostisa`, `defhostcmd` in `:isel`, loaded by `cmake/hostisa.cmake` for `platform`, `gpu`, `window`, `input`, `audio`, `wait`, `media`).
-- **`<binding>/` (`d3d8/`, `d3dkmt/`, `nvrm/`, [`sample/`](sample/README.md)):** Multi-file host-only wire-struct/thunk/planner packages (`package.lisp`, `files.cmake`, `*.lisp`) using `core` (`defkmd-struct`, `defhost`, `defcallapi`) without guest ISA state.
+- **`<binding>/` (`d3d8/`, `d3dkmt/`, `nvrm/`, [`sample/`](sample/README.md)):** Multi-file host-only wire-struct/thunk/planner packages (`package.lisp`, `files.cmake`, `*.lisp`) using `core` (`defkmd-struct`, `defhost`, `defcallapi`) without guest ISA state. `nvrm/linux.lisp` also allocates buffers in video and system memory with GPU addresses (`nvrm-linux-mem-alloc`, `-free`) and puts programs in one (`nvrm-linux-prog-put`).

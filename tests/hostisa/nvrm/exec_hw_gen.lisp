@@ -161,3 +161,23 @@
                      (grv-out (grv-gamma c rt re) 0 +grv-u32+)))))
       (grv-root (hwgen-st 0 s0 (grv "shl" tid (hwgen-c32 2)) (nest (grv "add" tid (hwgen-c32 1)) 0))))))
 (emit-kernel-fn "nvrm-hw-write-k5" "nvrm-hw-k5-gprs" "k5_nest")
+
+;; Kernels 6 and 7: over many groups of 256, word I of buffer 0 gets I * #x9E3779B1 xor the parameter, and word I of
+;; buffer 0 gets word I of buffer 1
+(defun hwgen-word-index ()
+  (grv "add" (grv "shl" (grv-node (grv-kind "group-id") +grv-u32+ 0 0 0 0 0) (hwgen-c32 8))
+       (grv-node (grv-kind "local-id") +grv-u32+ 0 0 0 0 0)))
+(grv-reset)
+(let ((*grv-kind-expand* (gen-expanded)))
+  (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
+         (i  (hwgen-word-index))
+         (p0 (grv-node (grv-kind "param") +grv-u32+ 0 0 0 0 0)))
+    (grv-root (hwgen-st 0 s0 (grv "shl" i (hwgen-c32 2)) (grv "xor" (grv "mul" i (hwgen-c32 #x9E3779B1)) p0)))))
+(emit-kernel-fn "nvrm-hw-write-k6" "nvrm-hw-k6-gprs" "k6_fill")
+(grv-reset)
+(let ((*grv-kind-expand* (gen-expanded)))
+  (let* ((s0 (grv-node (grv-kind "state0") +grv-state+ 0 0 0 0 0))
+         (s1 (grv-node (grv-kind "state0") +grv-state+ 1 0 0 0 0))
+         (off (grv "shl" (hwgen-word-index) (hwgen-c32 2))))
+    (grv-root (hwgen-st 0 s0 off (hwgen-ld 1 s1 off)))))
+(emit-kernel-fn "nvrm-hw-write-k7" "nvrm-hw-k7-gprs" "k7_copy")

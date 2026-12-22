@@ -201,14 +201,18 @@
 (defvar *nvrm-ref-next-fd* 3)
 (defvar *nvrm-ref-open-fds* nil "the descriptors open: a test sees one that is left")
 (defvar *nvrm-ref-refuse-map* 0 "a handle whose RM_MAP_MEMORY fails, for a test of what an open undoes")
+(defvar *nvrm-ref-refuse-dma* 0 "a handle whose RM_MAP_MEMORY_DMA fails, for the same")
 (defvar *nvrm-ref-ctl-fd* -1)
 (defvar *nvrm-ref-dev-fd* -1)
 (defvar *nvrm-ref-next-client* #xC1D00001)
 (defvar *nvrm-ref-objects* nil "list of (hroot hparent hobj hclass)")
-(defvar *nvrm-ref-maps* nil "list of (map-id byte-vec)")
+(defvar *nvrm-ref-maps* nil "list of (map-id . byte-vec)")
+(defvar *nvrm-ref-mems* nil "list of (hmem . byte-vec): the memory objects' bytes, the CPU's and the GPU's")
+(defvar *nvrm-ref-fd-mems* nil "list of (fd . hmem): what RM_MAP_MEMORY gave a descriptor to map")
+(defvar *nvrm-ref-vas* nil "list of (gpu-va hmem byte-vec): what RM_MAP_MEMORY_DMA mapped")
+(defvar *nvrm-ref-userd* 0 "the channel's USERD memory object, 0 on Pascal")
+(defvar *nvrm-ref-gp-va* 0 "the GPFIFO ring's GPU address")
 (defvar *nvrm-ref-next-gpu-va* #x200000000)
-(defvar *nvrm-ref-buf-map* 0)
-(defvar *nvrm-ref-buf-va* 0)
 (defvar *nvrm-ref-gp-put* 0)
 (defvar *nvrm-ref-gp-get* 0)
 (defvar *nvrm-ref-prog-region* 0)
@@ -252,8 +256,11 @@
         *nvrm-ref-objects* nil
         *nvrm-ref-maps* nil
         *nvrm-ref-next-gpu-va* #x200000000
-        *nvrm-ref-buf-map* 0
-        *nvrm-ref-buf-va* 0
+        *nvrm-ref-mems* nil
+        *nvrm-ref-fd-mems* nil
+        *nvrm-ref-vas* nil
+        *nvrm-ref-userd* 0
+        *nvrm-ref-gp-va* 0
         *nvrm-ref-gp-put* 0
         *nvrm-ref-gp-get* 0
         *nvrm-ref-prog-region* 0)
@@ -285,31 +292,29 @@
   (dotimes (i 4)
     (setf (aref vec (+ off i)) (ldb (byte 8 (* 8 i)) v))))
 
+(defun nvrm-ref-gpu-mapping (va)
+  "the entry of *NVRM-REF-VAS* that holds the 4 bytes at VA, or nil"
+  (dolist (m *nvrm-ref-vas* nil)
+    (when (and (>= va (first m)) (<= (+ va 4) (+ (first m) (length (third m)))))
+      (return m))))
+
 (defun nvrm-ref-gpu-read-u32 (va)
-  (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
-    (if (and buf (/= *nvrm-ref-buf-va* 0))
-        (let ((off (- va *nvrm-ref-buf-va*)))
-          (if (and (>= off 0) (<= (+ off 4) (length buf)))
-              (nvrm-ref-vec-get32 buf off)
-              0))
-        0)))
+  (let ((m (nvrm-ref-gpu-mapping va)))
+    (if m (nvrm-ref-vec-get32 (third m) (- va (first m))) 0)))
 
 (defun nvrm-ref-gpu-write-u32 (va v)
-  (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
-    (when (and buf (/= *nvrm-ref-buf-va* 0))
-      (let ((off (- va *nvrm-ref-buf-va*)))
-        (when (and (>= off 0) (<= (+ off 4) (length buf)))
-          (nvrm-ref-vec-set32 buf off v)))))
+  (let ((m (nvrm-ref-gpu-mapping va)))
+    (when m (nvrm-ref-vec-set32 (third m) (- va (first m)) v)))
   nil)
 
 (defun nvrm-ref-fire-doorbell ()
-  (let ((buf (cdr (assoc *nvrm-ref-buf-map* *nvrm-ref-maps* :test #'=))))
-    (when (and buf (/= *nvrm-ref-buf-va* 0))
+  (let ((ring *nvrm-ref-gp-va*))
+    (when (/= ring 0)
       (loop while (/= *nvrm-ref-gp-get* *nvrm-ref-gp-put*) do
         (let* ((slot (logand *nvrm-ref-gp-get* #x3FF))
-               (goff (* slot 8))
-               (glo (nvrm-ref-vec-get32 buf goff))
-               (ghi (nvrm-ref-vec-get32 buf (+ goff 4)))
+               (gva (+ ring (* slot 8)))
+               (glo (nvrm-ref-gpu-read-u32 gva))
+               (ghi (nvrm-ref-gpu-read-u32 (+ gva 4)))
                (pb-va (logior (logand glo #xFFFFFFFC)
                               (ash (logand ghi #xFF) 32)))
                (pb-dwords (logand (ash ghi -10) #x1FFFFF))
@@ -376,6 +381,22 @@
                                   (nvrm-ref-exec-qmd3 #'nvrm-ref-gpu-read-u32 #'nvrm-ref-gpu-write-u32 qmd-va)))))))))
                     (incf idx cnt))))))))))
 
+(defun nvrm-ref-rm-alloc-status (hnew hcls poff)
+  "Do what allocating HNEW does besides making the object, by its parameters at POFF -> RM status."
+  (cond
+    ((and poff (or (= hcls (nvrm-const "NV01_MEMORY_SYSTEM")) (= hcls (nvrm-const "NV01_MEMORY_LOCAL_USER"))))
+     (let ((size (nvrm-ref-get (+ poff (nvrm-off "nv_memory_allocation_params" "size")) 8)))
+       ;; the reference machine has as much system memory as video memory; NV_ERR_NO_MEMORY ([NVRM-ABI] nvstatuscodes.h)
+       (when (> size (* 1024 *nvrm-ref-ram-kib*))
+         (return-from nvrm-ref-rm-alloc-status #x51))
+       (push (cons hnew (make-array size :element-type '(unsigned-byte 8) :initial-element 0)) *nvrm-ref-mems*)))
+    ((and poff (find hcls *nvrm-sms* :key (lambda (row) (nvrm-sm-row-value row :channel)) :test #'eql))
+     (setq *nvrm-ref-gp-va* (nvrm-ref-get (+ poff (nvrm-off "nv_channel_alloc_params" "gp_fifo_offset")) 8)
+           *nvrm-ref-userd* (nvrm-ref-get (+ poff (nvrm-off "nv_channel_alloc_params" "h_userd_memory")) 4)
+           *nvrm-ref-gp-put* 0
+           *nvrm-ref-gp-get* 0)))
+  0)
+
 (defun nvrm-ref-ioctl (fd request)
   (declare (ignore fd))
   (when (eq *nvrm-ref-mode* :none)
@@ -405,15 +426,16 @@
      (let* ((hroot (nvrm-ref-get (nvrm-off "nvos64_parameters" "h_root") 4))
             (hpar (nvrm-ref-get (nvrm-off "nvos64_parameters" "h_object_parent") 4))
             (hnew (nvrm-ref-get (nvrm-off "nvos64_parameters" "h_object_new") 4))
-            (hcls (nvrm-ref-get (nvrm-off "nvos64_parameters" "h_class") 4)))
+            (hcls (nvrm-ref-get (nvrm-off "nvos64_parameters" "h_class") 4))
+            (poff (nvrm-ref-ptr-off (nvrm-ref-get (nvrm-off "nvos64_parameters" "p_alloc_parms") 8))))
        (if (= hcls (nvrm-const "NV01_ROOT_CLIENT"))
            (let ((hc (if (/= hnew 0) hnew (incf *nvrm-ref-next-client*))))
              (push (list hc hc hc hcls) *nvrm-ref-objects*)
              (nvrm-ref-set (nvrm-off "nvos64_parameters" "h_object_new") 4 hc)
              (nvrm-ref-set (nvrm-off "nvos64_parameters" "status") 4 0))
-           (progn
-             (push (list hroot hpar hnew hcls) *nvrm-ref-objects*)
-             (nvrm-ref-set (nvrm-off "nvos64_parameters" "status") 4 0)))
+           (let ((st (nvrm-ref-rm-alloc-status hnew hcls poff)))
+             (when (= st 0) (push (list hroot hpar hnew hcls) *nvrm-ref-objects*))
+             (nvrm-ref-set (nvrm-off "nvos64_parameters" "status") 4 st)))
        0))
     ((= request (nvrm-linux-const "NV_IOCTL_RM_CONTROL"))
      (let* ((cmd (nvrm-ref-get (nvrm-off "nvos54_parameters" "cmd") 4))
@@ -457,6 +479,7 @@
             (hmem (nvrm-ref-get (+ pbase (nvrm-off "nvos33_parameters" "h_memory")) 4)))
        (if (and (/= hmem *nvrm-ref-refuse-map*) (find hmem *nvrm-ref-objects* :key #'third :test #'=))
            (progn
+             (push (cons (nvrm-ref-get (nvrm-off "nv_ioctl_nvos33_with_fd" "fd") 4) hmem) *nvrm-ref-fd-mems*)
              (nvrm-ref-set (+ pbase (nvrm-off "nvos33_parameters" "p_linear_address")) 8
                            (+ #x7E0000000000 (ash (logand hmem #xFFFF) 16)))
              (nvrm-ref-set (+ pbase (nvrm-off "nvos33_parameters" "status")) 4 0))
@@ -468,18 +491,26 @@
     ((= request (nvrm-linux-const "NV_IOCTL_RM_MAP_MEMORY_DMA"))
      (let* ((len (nvrm-ref-get (nvrm-off "nvos46_parameters" "length") 8))
             (aligned (logand (+ len 4095) (lognot 4095)))
+            (hmem (nvrm-ref-get (nvrm-off "nvos46_parameters" "h_memory") 4))
+            (vec (cdr (assoc hmem *nvrm-ref-mems* :test #'=)))
             (va *nvrm-ref-next-gpu-va*))
-       (incf *nvrm-ref-next-gpu-va* aligned)
-       (setq *nvrm-ref-buf-va* va)
-       (nvrm-ref-set (nvrm-off "nvos46_parameters" "dma_offset") 8 va)
-       (nvrm-ref-set (nvrm-off "nvos46_parameters" "status") 4 0)
+       (cond
+         ((and vec (/= hmem *nvrm-ref-refuse-dma*) (<= len (length vec)))
+          (incf *nvrm-ref-next-gpu-va* aligned)
+          (push (list va hmem vec) *nvrm-ref-vas*)
+          (nvrm-ref-set (nvrm-off "nvos46_parameters" "dma_offset") 8 va)
+          (nvrm-ref-set (nvrm-off "nvos46_parameters" "status") 4 0))
+         (t (nvrm-ref-set (nvrm-off "nvos46_parameters" "status") 4 1)))
        0))
     ((= request (nvrm-linux-const "NV_IOCTL_RM_UNMAP_MEMORY_DMA"))
-     (nvrm-ref-set (nvrm-off "nvos47_parameters" "status") 4 0)
-     0)
+     (let ((m (find (nvrm-ref-get (nvrm-off "nvos47_parameters" "dma_offset") 8) *nvrm-ref-vas* :key #'first)))
+       (setq *nvrm-ref-vas* (remove m *nvrm-ref-vas*))
+       (nvrm-ref-set (nvrm-off "nvos47_parameters" "status") 4 (if m 0 1))
+       0))
     ((= request (nvrm-linux-const "NV_IOCTL_RM_FREE"))
      (let ((hobj (nvrm-ref-get (nvrm-off "nvos00_parameters" "h_object_old") 4)))
-       (setq *nvrm-ref-objects* (remove hobj *nvrm-ref-objects* :key #'third :test #'=))
+       (setq *nvrm-ref-objects* (remove hobj *nvrm-ref-objects* :key #'third :test #'=)
+             *nvrm-ref-mems* (remove hobj *nvrm-ref-mems* :key #'car :test #'=))
        (nvrm-ref-set (nvrm-off "nvos00_parameters" "status") 4 0)
        0))
     (t (setq *nvrm-ref-errno* 22) -22)))
@@ -507,41 +538,40 @@
 
 (defhost host-nvrm-open ((path string) (n s32)) s32 (nvrm-ref-open path n))
 (defhost host-nvrm-close ((fd s32)) nil
-  (setq *nvrm-ref-open-fds* (remove fd *nvrm-ref-open-fds*))
+  (setq *nvrm-ref-open-fds* (remove fd *nvrm-ref-open-fds*)
+        *nvrm-ref-fd-mems* (remove fd *nvrm-ref-fd-mems* :key #'car))
   (when (= fd *nvrm-ref-ctl-fd*) (setq *nvrm-ref-ctl-fd* -1))
   (when (= fd *nvrm-ref-dev-fd*) (setq *nvrm-ref-dev-fd* -1))
   nil)
 (defhost host-nvrm-ioctl ((fd s32) (request u64)) s32 (nvrm-ref-ioctl fd request))
 (defhost host-nvrm-map ((fd s32) (offset u64) (size u64)) u32
-  (declare (ignore fd offset))
+  (declare (ignore offset))
   (if (eq *nvrm-ref-mode* :none)
       (progn (setq *nvrm-ref-errno* 38) 0)
       (let ((id (if *nvrm-ref-maps*
                     (1+ (loop for m in *nvrm-ref-maps* maximize (car m)))
-                    1)))
-        (push (cons id (make-array size :element-type '(unsigned-byte 8) :initial-element 0)) *nvrm-ref-maps*)
-        (when (> size 65536) (setq *nvrm-ref-buf-map* id))
+                    1))
+            ;; the memory object's own bytes; a doorbell page and Pascal's USERD page are no memory object
+            (vec (cdr (assoc (cdr (assoc fd *nvrm-ref-fd-mems*)) *nvrm-ref-mems*))))
+        (push (cons id (or vec (make-array size :element-type '(unsigned-byte 8) :initial-element 0))) *nvrm-ref-maps*)
         id)))
 (defhost host-nvrm-unmap ((map u32)) nil
   (setq *nvrm-ref-maps* (remove map *nvrm-ref-maps* :key #'car :test #'=))
-  (when (= map *nvrm-ref-buf-map*)
-    (setq *nvrm-ref-buf-map* 0
-          *nvrm-ref-gp-put* 0
-          *nvrm-ref-gp-get* 0))
   nil)
 (defhost host-nvrm-map-write32 ((map u32) (off u64) (v u32)) nil
   (let ((b (cdr (assoc map *nvrm-ref-maps* :test #'=))))
     (when b
       (dotimes (i 4) (setf (aref b (+ off i)) (ldb (byte 8 (* 8 i)) v)))
       (cond
-        ((and (= (length b) 4096) (= off (nvrm-const "NVC56F_USERD_GPPUT")))
+        ((and (eq b (cdr (assoc *nvrm-ref-userd* *nvrm-ref-mems*))) (= off (nvrm-const "NVC56F_USERD_GPPUT")))
          (setq *nvrm-ref-gp-put* v))
         ;; Pascal's USERD page is the channel's BAR1 page: the GPPUT write is the doorbell
         ((and (= (length b) 512) (= off (nvrm-const "NVC06F_USERD_GPPUT")))
          (setq *nvrm-ref-gp-put* v)
          (nvrm-ref-fire-doorbell)))
       (when (and (= (length b) (nvrm-const "NVC361_NV_USERMODE_SIZE"))
-                 (= off (nvrm-const "NVC361_NOTIFY_CHANNEL_PENDING")))
+                 (= off (nvrm-const "NVC361_NOTIFY_CHANNEL_PENDING"))
+                 (null (rassoc b *nvrm-ref-mems* :test #'eq))) ; the doorbell page, no memory of the same size
         (nvrm-ref-fire-doorbell))))
   nil)
 (defhost host-nvrm-map-write64 ((map u32) (off u64) (v u64)) nil
@@ -1119,6 +1149,7 @@ HUSERD 0 asks RM for the channel's own BAR1 USERD slot, as Pascal does ([NVDRIVE
   (compute-class 0 :type u32)
   (usermode-class 0 :type u32)
   (work-token 0 :type u32)
+  (next-hmem #xD0000100 :type u32)      ; the handle of the next buffer (nvrm-linux-mem-alloc)
   (fail-step 0 :type u32)
   (last-err 0 :type s32)
   (free-err 0 :type s32))
@@ -1430,3 +1461,138 @@ memory object and a USERMODE doorbell page."
       (when (= (nvrm-linux-exec-wait-sem e 1 3000) 0)
         (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 24 -110)))
       1)))
+
+;;; ---- Video and system memory buffers with GPU addresses ----------------------------------------------
+;;;
+;;; A buffer is an RM memory object mapped in the channel's virtual range, where RM chooses the address, and on
+;;; request also mapped for the CPU: video memory through the card's BAR1 (/dev/nvidiaN), system memory through
+;;; /dev/nvidiactl, each with a descriptor of its own. What an allocation took is given back when a later step
+;;; fails. A new buffer's bytes are not defined. Free a buffer before the channel is closed (its virtual range goes
+;;; with nvrm-linux-exec-close), and only once the GPU is done with it.
+
+(defstruct (nvrm-linux-mem (:conc-name nvrmm-))
+  (hmem 0 :type u32)                    ; the memory object, 0: no buffer
+  (hvirt 0 :type u32)
+  (gpu-va 0 :type u64)
+  (bytes 0 :type u64)
+  (used 0 :type u64)                    ; what nvrm-linux-mem-take has given out
+  (fd -1 :type s32)
+  (map 0 :type u32)                     ; the CPU's mapping, 0: none
+  (lin 0 :type u64)
+  (fail-step 0 :type u32)
+  (last-err 0 :type s32))
+
+(defun nvrm-linux-mem-free (b n)
+  "Unmap and free buffer B; nothing to do for one that holds none -> the first non-zero RM status, or 0."
+  (declare (type nvrm-linux-mem b) (type nvrm-linux n))
+  (let ((hc (nvrml-rm-client n)) (hdev (nvrml-hdevice n)) (first-st 0) (st 0))
+    (declare (type u32 hc hdev) (type s32 first-st st))
+    (when (/= (nvrmm-map b) 0)
+      (host-nvrm-unmap (nvrmm-map b)))
+    (when (/= (nvrmm-lin b) 0)
+      (setq first-st (nvrm-linux-rm-unmap-memory n hdev (nvrmm-hmem b) (nvrmm-lin b) 0)))
+    (when (>= (nvrmm-fd b) 0)
+      (host-nvrm-close (nvrmm-fd b)))
+    (when (/= (nvrmm-gpu-va b) 0)
+      (setq st (nvrm-linux-rm-unmap-memory-dma n hdev (nvrmm-hvirt b) (nvrmm-hmem b) 0 (nvrmm-gpu-va b)
+                                               (nvrmm-bytes b)))
+      (when (= first-st 0) (setq first-st st)))
+    (when (/= (nvrmm-hmem b) 0)
+      (setq st (nvrm-linux-rm-free n hc hdev (nvrmm-hmem b)))
+      (when (= first-st 0) (setq first-st st)))
+    (setf (nvrmm-hmem b) 0 (nvrmm-hvirt b) 0 (nvrmm-gpu-va b) 0 (nvrmm-bytes b) 0 (nvrmm-used b) 0
+          (nvrmm-fd b) -1 (nvrmm-map b) 0 (nvrmm-lin b) 0)
+    first-st))
+
+(defun nvrm-linux-mem-fail (b n step err)
+  "Give back what B took and note why its allocation failed -> 0."
+  (declare (type nvrm-linux-mem b) (type nvrm-linux n) (type u32 step) (type s32 err))
+  (nvrm-linux-mem-free b n)
+  (setf (nvrmm-fail-step b) step
+        (nvrmm-last-err b) err)
+  0)
+
+(defun nvrm-linux-mem-alloc (b e n bytes video mapped)
+  "Allocate BYTES (rounded up to 4 KiB) of video (VIDEO 1) or system memory (0) into B, with an address in E's virtual
+range, and map it for the CPU when MAPPED is 1 -> 1, or 0 with FAIL-STEP and LAST-ERR set: 1 the arguments, or B
+holds a buffer (it keeps it), 2 the allocation, 3 the GPU's mapping, 4 the descriptor, 5 RM's CPU mapping, 6 the mmap."
+  (declare (type nvrm-linux-mem b) (type nvrm-linux-exec e) (type nvrm-linux n) (type u64 bytes)
+           (type u32 video mapped))
+  (when (/= (nvrmm-hmem b) 0)
+    (setf (nvrmm-fail-step b) 1 (nvrmm-last-err b) -16)
+    (return-from nvrm-linux-mem-alloc 0))
+  (setf (nvrmm-fail-step b) 0 (nvrmm-last-err b) 0)
+  (let* ((hdev (nvrml-hdevice n))
+         (hvirt (nvrmx-hvirt e))
+         (hmem (nvrmx-next-hmem e))
+         (size (logand (wrap 64 (+ bytes 4095)) #xFFFFFFFFFFFFF000))
+         (pbase (nvrm-off "nv_ioctl_nvos33_with_fd" "params"))
+         (st 0)
+         (fd -1)
+         (m 0))
+    (declare (type u32 hdev hvirt hmem pbase m) (type u64 size) (type s32 st fd))
+    (when (or (= hdev 0) (= hvirt 0) (= size 0))
+      (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 1 -22)))
+    (setq st (if (/= video 0)
+                 (nvrm-linux-rm-alloc-vram n hdev hmem size
+                                           (logior (nvrm-const "NVOS32_ATTR_PAGE_SIZE_4KB")
+                                                   (nvrm-const "NVOS32_ATTR_LOCATION_VIDMEM")
+                                                   (nvrm-const "NVOS32_ATTR_PHYSICALITY_ALLOW_NONCONTIGUOUS")
+                                                   (nvrm-const "NVOS32_ATTR_COHERENCY_UNCACHED"))
+                                           0)
+                 (nvrm-linux-rm-alloc-sysmem n hdev hmem size
+                                             (logior (nvrm-const "NVOS32_ATTR_PAGE_SIZE_4KB")
+                                                     (nvrm-const "NVOS32_ATTR_LOCATION_PCI")
+                                                     (nvrm-const "NVOS32_ATTR_PHYSICALITY_NONCONTIGUOUS")
+                                                     (nvrm-const "NVOS32_ATTR_COHERENCY_CACHED"))
+                                             (nvrm-const "NVOS32_ATTR2_GPU_CACHEABLE_NO"))))
+    (when (/= st 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 2 st)))
+    (setf (nvrmx-next-hmem e) (wrap 32 (+ hmem 1))
+          (nvrmm-hmem b) hmem (nvrmm-hvirt b) hvirt (nvrmm-bytes b) size (nvrmm-used b) 0)
+    (setq st (nvrm-linux-rm-map-memory-dma n hdev hvirt hmem 0 size
+                                           (if (/= video 0) 0 (nvrm-const "NVOS46_FLAGS_CACHE_SNOOP_ENABLE")) 0))
+    (when (/= st 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 3 st)))
+    (setf (nvrmm-gpu-va b) (nvrm-get 0 "nvos46_parameters" "dma_offset"))
+    (when (/= mapped 0)
+      (setq fd (if (/= video 0)
+                   (host-nvrm-open "/dev/nvidia" (sext 32 (nvrml-minor n)))
+                   (host-nvrm-open "/dev/nvidiactl" -1)))
+      (when (< fd 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 4 fd)))
+      (setf (nvrmm-fd b) fd)
+      (setq st (nvrm-linux-rm-map-memory n hdev hmem 0 size 0 fd))
+      (when (/= st 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 5 st)))
+      (setf (nvrmm-lin b) (nvrm-get pbase "nvos33_parameters" "p_linear_address"))
+      (setq m (host-nvrm-map fd 0 size))
+      (when (= m 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 6 (- (host-nvrm-errno)))))
+      (setf (nvrmm-map b) m))
+    1))
+
+(defun nvrm-linux-mem-take (b bytes align)
+  "Take BYTES of B at the next multiple of ALIGN, a power of 2 -> their GPU address, or 0 when B has no room for them.
+They are given back with the whole buffer."
+  (declare (type nvrm-linux-mem b) (type u64 bytes align))
+  (let* ((up (wrap 64 (+ (nvrmm-used b) (- align 1))))
+         (off (- up (logand up (- align 1)))))
+    (declare (type u64 up off))
+    (when (or (= bytes 0) (= (nvrmm-gpu-va b) 0) (> off (nvrmm-bytes b)) (> bytes (- (nvrmm-bytes b) off)))
+      (return-from nvrm-linux-mem-take 0))
+    (setf (nvrmm-used b) (wrap 64 (+ off bytes)))
+    (wrap 64 (+ (nvrmm-gpu-va b) off))))
+
+;;; bytes kept free after a heap's last program: the GPU fetches instructions ahead of the pc *(unverified: how far)*
+(defconstant +nvrm-prog-tail+ 4096)
+
+(defun nvrm-linux-prog-put (b arg-off bytes)
+  "Copy the program of BYTES bytes at ARG-OFF of the argument block into heap B, a buffer mapped for the CPU -> its GPU
+address, a multiple of 256, or 0 when B has no room for it. No program crosses a 4 GiB boundary: Pascal's QMD gives
+32 bits of the address, SET_PROGRAM_REGION the rest."
+  (declare (type nvrm-linux-mem b) (type u32 arg-off bytes))
+  (let ((room (wrap 64 (+ (nvrmm-used b) (wrap 64 bytes) 256 +nvrm-prog-tail+))) (va 0))
+    (declare (type u64 room va))
+    (when (or (= (nvrmm-map b) 0) (= bytes 0) (> room (nvrmm-bytes b)))
+      (return-from nvrm-linux-prog-put 0))
+    (setq va (nvrm-linux-mem-take b (wrap 64 bytes) 256))
+    (when (or (= va 0) (/= (ash va -32) (ash (wrap 64 (+ va (- bytes 1))) -32)))
+      (return-from nvrm-linux-prog-put 0))
+    (host-nvrm-map-write-arg (nvrmm-map b) (wrap 64 (- va (nvrmm-gpu-va b))) arg-off bytes)
+    va))

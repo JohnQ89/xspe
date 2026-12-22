@@ -5,9 +5,9 @@
 ;;;; refuses an SM that rm.lisp's SM table does not hold, once and named, creates a compute channel of the
 ;;;; table's classes (QMD v2.01 0xC0C0/0xC1C0 Pascal sm60/sm61, QMD v2.03 0xC5C0 Turing sm75, QMD v3.00
 ;;;; 0xC7C0 Ampere sm86 or 0xC9C0 Ada sm89), runs GPU clears, blits, triangle rasterisation and compute
-;;;; dispatches over a single mapped sysmem workspace, and shows pictures on the platform's screen
-;;;; (vdhosts.lisp). Pascal (SM60/SM61) uses 64-bit SASS kernels with scheduling control words
-;;;; (sm61k.lisp) and QMD v2.01 with SET_PROGRAM_REGION; SM75+ uses 128-bit SASS (kernels.lisp).
+;;;; dispatches over a mapped sysmem workspace, with its own programs in a heap beside it, and shows
+;;;; pictures on the platform's screen (vdhosts.lisp). Pascal (SM60/SM61) uses 64-bit SASS kernels with
+;;;; scheduling control words (sm61k.lisp) and QMD v2.01 with SET_PROGRAM_REGION; SM75+ uses 128-bit SASS (kernels.lisp).
 
 (in-package :present)
 
@@ -15,11 +15,9 @@
 ;; nvrm-linux-exec-open reserves [0..#x1FFF] GPFIFO, #x2000 sem, #x2100 init PB, workspace from #x3000.
 ;; Requesting #x40000 gives a #x43000 BO covering [#x00000..#x42FFF].
 (defconstant +nvrm-exec-cmd-bytes+ #x40000 "256 KiB workspace requested -> #x43000 total BO")
-(defconstant +nvrm-fill-off+ #x3000 "pre-uploaded SM75/SM86/SM89 2D fill/masked-clear kernel (432B)")
+(defconstant +nvrm-heap-bytes+ #x100000 "the program heap, a buffer of its own: the fill, blit and triangle kernels")
 (defconstant +nvrm-kern-off+ #x3400 "caller / grvsm89 SM75/SM86/SM89 kernel slot (3 KiB, #x3400..#x3FFF)")
 (defconstant +nvrm-cb0-off+ #x4000 "constant buffer 0 staging slot (1 KiB, #x4000..#x43FF)")
-(defconstant +nvrm-blit-off+ #x4400 "pre-uploaded SM75/SM86/SM89 2D PRMT blit kernel (2 KiB, #x4400..#x4BFF)")
-(defconstant +nvrm-tri-off+ #x4C00 "pre-uploaded SM75/SM86/SM89 triangle rasterizer kernel (13 KiB, #x4C00..#x7FFF)")
 (defconstant +nvrm-qring-off+ #x8000 "16-slot x 1 KiB CB0/QMD/PB command batch ring (16 KiB, #x8000..#xBFFF)")
 (defconstant +nvrm-qring-slots+ 16 "multi-dispatch batch slots before CPU semaphore wait")
 (defconstant +nvrm-qring-stride+ #x400 "1 KiB per batch slot: CB0[0..255], QMD[256..511], PB[512..1023]")
@@ -65,8 +63,15 @@
 (defvar *nvrm-pic* (make-array 4194304 :element-type 'u32 :initial-element 0))
 (defvar *nvrm-ctx* (make-nvrm-linux))
 (defvar *nvrm-exec* (make-nvrm-linux-exec))
+(defvar *nvrm-heap* (make-nvrm-linux-mem))
 (declaim (type nvrm-linux *nvrm-ctx*)
-         (type nvrm-linux-exec *nvrm-exec*))
+         (type nvrm-linux-exec *nvrm-exec*)
+         (type nvrm-linux-mem *nvrm-heap*)
+         (type u64 *nvrm-fill-gpu* *nvrm-blit-gpu* *nvrm-tri-gpu*))
+;; the GPU addresses of the presenter's own kernels in the heap, 0 while the channel is closed
+(defparameter *nvrm-fill-gpu* 0)
+(defparameter *nvrm-blit-gpu* 0)
+(defparameter *nvrm-tri-gpu* 0)
 
 (defun present-nv-exec ()
   "Return the presenter's Linux NVRM compute execution context."
@@ -225,7 +230,7 @@
   (when (or (= (present-nv-gpu) 0) (= dst-gpu 0) (= width 0) (= height 0) (< pitch-dwords width))
     (return-from present-nv-fill-gpu 0))
   (let* ((ex *nvrm-exec*)
-         (fill-gpu (+ (nvrmx-buf-gpu-va ex) +nvrm-fill-off+))
+         (fill-gpu *nvrm-fill-gpu*)
          (bx 256)
          (gx (wrap 32 (ash (+ (wrap 64 width) 255) -8))))
     (declare (type nvrm-linux-exec ex) (type u64 fill-gpu) (type u32 bx gx))
@@ -278,7 +283,7 @@
             (= dst-w 0) (= dst-h 0) (= src-w 0) (= src-h 0) (< dst-pitch-dwords dst-w) (< src-pitch-dwords src-w))
     (return-from present-nv-blit-gpu 0))
   (let* ((ex *nvrm-exec*)
-         (blit-gpu (+ (nvrmx-buf-gpu-va ex) +nvrm-blit-off+))
+         (blit-gpu *nvrm-blit-gpu*)
          (bx 256)
          (gx (wrap 32 (ash (+ (wrap 64 dst-w) 255) -8))))
     (declare (type nvrm-linux-exec ex) (type u64 blit-gpu) (type u32 bx gx))
@@ -398,7 +403,7 @@
             ax2 x1-q4 ay2 y1-q4 ac2 c1
             area2 (- area2)))
     (let* ((ex *nvrm-exec*)
-           (tri-gpu (+ (nvrmx-buf-gpu-va ex) +nvrm-tri-off+))
+           (tri-gpu *nvrm-tri-gpu*)
            (bx 256)
            (gx (wrap 32 (ash (+ (wrap 64 bb-w) 255) -8)))
            (inv-area (f32-bits (/ 1.0 (float area2 1.0))))
@@ -445,8 +450,52 @@
           (nvrm-launch-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)
           (nvrm-queue-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)))))
 
+(defun nvrm-heap-close (n)
+  "Free the program heap, before the channel closes and with the GPU idle."
+  (declare (type nvrm-linux n))
+  (let ((st (nvrm-linux-mem-free *nvrm-heap* n)))
+    (declare (type s32 st))
+    (setq *nvrm-fill-gpu* 0 *nvrm-blit-gpu* 0 *nvrm-tri-gpu* 0)
+    (when (/= st 0)
+      (host-write-string "present: nvrm: freeing the program heap failed err=")
+      (host-write-hex (wrap 32 st) 8)
+      (host-newline)))
+  nil)
+
+(defun nvrm-heap-open (ex n)
+  "Allocate the program heap and put the fill, blit and triangle kernels for the device's SM in it: Pascal (SM60/SM61)
+uses 64-bit SASS with control words (sm61k.lisp), SM75+ 128-bit SASS -> 1, or 0 and named."
+  (declare (type nvrm-linux-exec ex) (type nvrm-linux n))
+  (let ((heap *nvrm-heap*))
+    (declare (type nvrm-linux-mem heap))
+    (when (= (nvrm-linux-mem-alloc heap ex n (wrap 64 +nvrm-heap-bytes+) 0 1) 0)
+      (host-write-string "present: nvrm: program heap failed step=")
+      (host-write-udec (nvrmm-fail-step heap))
+      (host-write-string " err=")
+      (host-write-hex (wrap 32 (nvrmm-last-err heap)) 8)
+      (host-newline)
+      (return-from nvrm-heap-open 0))
+    (host-nvrm-arg-clear)
+    (setq *nvrm-fill-gpu* (nvrm-linux-prog-put heap 0 (if (< *nvrm-sass-sm* 75)
+                                                       (nvrm-arg-sm61-build-fill-kernel 0)
+                                                       (nvrm-arg-sm89-build-fill-kernel 0))))
+    (host-nvrm-arg-clear)
+    (setq *nvrm-blit-gpu* (nvrm-linux-prog-put heap 0 (if (< *nvrm-sass-sm* 75)
+                                                       (nvrm-arg-sm61-build-blit-kernel 0)
+                                                       (nvrm-arg-sm89-build-blit-kernel 0))))
+    (host-nvrm-arg-clear)
+    (setq *nvrm-tri-gpu* (nvrm-linux-prog-put heap 0 (if (< *nvrm-sass-sm* 75)
+                                                       (nvrm-arg-sm61-build-tri-kernel 0)
+                                                       (nvrm-arg-sm89-build-tri-kernel 0))))
+    (when (or (= *nvrm-fill-gpu* 0) (= *nvrm-blit-gpu* 0) (= *nvrm-tri-gpu* 0))
+      (host-write-string "present: nvrm: the kernels do not fit the program heap")
+      (host-newline)
+      (nvrm-heap-close n)
+      (return-from nvrm-heap-open 0))
+    1))
+
 (defun nvrm-gpu-open ()
-  "Open /dev/nvidia*, refuse an SM the SM table does not hold, open the compute channel and, on SM75+,
+  "Open /dev/nvidia*, refuse an SM the SM table does not hold, open the compute channel and
 upload the kernels -> 1 or 0."
   (let ((n *nvrm-ctx*)
         (ex *nvrm-exec*))
@@ -487,30 +536,12 @@ upload the kernels -> 1 or 0."
       (host-newline)
       (nvrm-linux-close n)
       (return-from nvrm-gpu-open 0))
-    (setq *nvrm-exec-open* 1 *nvrm-sem-seq* 1 *nvrm-slot* 0 *nvrm-pending* 0
-          *nvrm-sass-sm* (nvrml-sm n))
-    ;; Upload the pre-built fill, blit and triangle rasteriser kernels for the device's SM generation:
-    ;; Pascal (SM60/SM61) uses 64-bit SASS with control words (sm61k.lisp); SM75+ uses 128-bit SASS.
-    (let ((m (nvrmx-buf-map ex)))
-      (declare (type u32 m))
-      (host-nvrm-arg-clear)
-      (let ((kbytes (if (< *nvrm-sass-sm* 75)
-                        (nvrm-arg-sm61-build-fill-kernel 0)
-                        (nvrm-arg-sm89-build-fill-kernel 0))))
-        (declare (type u32 kbytes))
-        (host-nvrm-map-write-arg m (wrap 64 +nvrm-fill-off+) 0 kbytes))
-      (host-nvrm-arg-clear)
-      (let ((kbytes (if (< *nvrm-sass-sm* 75)
-                        (nvrm-arg-sm61-build-blit-kernel 0)
-                        (nvrm-arg-sm89-build-blit-kernel 0))))
-        (declare (type u32 kbytes))
-        (host-nvrm-map-write-arg m (wrap 64 +nvrm-blit-off+) 0 kbytes))
-      (host-nvrm-arg-clear)
-      (let ((kbytes (if (< *nvrm-sass-sm* 75)
-                        (nvrm-arg-sm61-build-tri-kernel 0)
-                        (nvrm-arg-sm89-build-tri-kernel 0))))
-        (declare (type u32 kbytes))
-        (host-nvrm-map-write-arg m (wrap 64 +nvrm-tri-off+) 0 kbytes)))
+    (setq *nvrm-sass-sm* (nvrml-sm n))
+    (when (= (nvrm-heap-open ex n) 0)
+      (nvrm-linux-exec-close ex n)
+      (nvrm-linux-close n)
+      (return-from nvrm-gpu-open 0))
+    (setq *nvrm-exec-open* 1 *nvrm-sem-seq* 1)
     (host-write-string "present: nvrm: device ")
     (host-write-hex (nvrml-vendor-id n) 4)
     (host-write-string ":")
@@ -981,6 +1012,7 @@ upload the kernels -> 1 or 0."
       (present-nv-sync))
     (present-pair-summary)
     (when (= *nvrm-exec-open* 1)
+      (nvrm-heap-close *nvrm-ctx*)
       (nvrm-linux-exec-close *nvrm-exec* *nvrm-ctx*)
       (setq *nvrm-exec-open* 0))
     (nvrm-linux-close *nvrm-ctx*)
