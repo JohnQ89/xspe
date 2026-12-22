@@ -111,6 +111,9 @@
                                  (ccrt-kernel-wait-ns ,tbl) ,(ccrt-kernel-wait-ns rt)
                                  (ccrt-mux-late-ns ,tbl) ,(ccrt-mux-late-ns rt)
                                  (ccrt-mux-p99-ns ,tbl) ,(ccrt-mux-p99-ns rt)
+                                 (ccrt-ntsync-nosleep-ns ,tbl) ,(ccrt-ntsync-nosleep-ns rt)
+                                 (ccrt-ntsync-wait-ns ,tbl) ,(ccrt-ntsync-wait-ns rt)
+                                 (ccrt-ntsync-p99-ns ,tbl) ,(ccrt-ntsync-p99-ns rt)
                                  (ccrt-fiber-switch-ns ,tbl) ,(ccrt-fiber-switch-ns rt)
                                  (ccrt-spin-turn-ns ,tbl) ,(if (> spin-ns 0) spin-ns (ccrt-spin-turn-ns rt))
                                  (ccrt-mwait-turn-ns ,tbl) ,(if (> mwait-ns 0) mwait-ns (ccrt-mwait-turn-ns rt))
@@ -134,6 +137,9 @@
                                  (ccrt-kernel-wait-ns ,tbl) 2000
                                  (ccrt-mux-late-ns ,tbl) 4000
                                  (ccrt-mux-p99-ns ,tbl) 12000
+                                 (ccrt-ntsync-nosleep-ns ,tbl) 0
+                                 (ccrt-ntsync-wait-ns ,tbl) 0
+                                 (ccrt-ntsync-p99-ns ,tbl) 0
                                  (ccrt-fiber-switch-ns ,tbl) 20
                                  (ccrt-spin-turn-ns ,tbl) ,spin-ns
                                  (ccrt-mwait-turn-ns ,tbl) ,mwait-ns
@@ -266,7 +272,12 @@
         (let ((p99 (cc-rt-sat-mul 2 late)))
           (declare (type (unsigned-byte 64) p99))
           (when (> p99 (ccrt-handoff-p99-ns *sched-conc-table*))
-            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99))))))
+            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99)))))
+    (when (and (= (host-ntsync-avail) 1)
+               (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0))
+      (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 490
+            (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
+            (ccrt-ntsync-p99-ns *sched-conc-table*) 2610)))
   nil)
 
 (defun sched-conc-set-kind-hint (kind late-weight fd-mux-p)

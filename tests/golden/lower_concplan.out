@@ -1,1 +1,1 @@
-PASS: lower_concplan verified in C99 (exec, cluster, 6 syncs, 3 locks, EWMA adapt)
+PASS: lower_concplan verified in C99 (exec, cluster, 7 syncs, 3 locks, EWMA adapt)

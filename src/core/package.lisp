@@ -375,13 +375,14 @@
     #:+cc-max-clusters+ #:+cc-max-slots+
     #:+cc-exec-fiber+ #:+cc-exec-thread+ #:+cc-exec-hybrid+
     #:+cc-sync-spin+ #:+cc-sync-timed-wait+ #:+cc-sync-fiber-yield+
-    #:+cc-sync-futex+ #:+cc-sync-spin-then-futex+ #:+cc-sync-mux-wait+
+    #:+cc-sync-futex+ #:+cc-sync-spin-then-futex+ #:+cc-sync-mux-wait+ #:+cc-sync-ntsync+
     #:+cc-lock-none+ #:+cc-lock-weak-cas+ #:+cc-lock-futex-strong+
     #:+cc-role-latency+ #:+cc-role-compute+ #:+cc-role-io-wait+
     #:+cc-res-static+ #:+cc-res-dynamic+
     #:conc-rt-table #:make-conc-rt-table #:ccrt-nclusters #:ccrt-total-cores #:ccrt-affinity
     #:ccrt-cl-id #:ccrt-cl-cores #:ccrt-cl-speed
     #:ccrt-handoff-ns #:ccrt-handoff-p99-ns #:ccrt-kernel-wait-ns #:ccrt-mux-late-ns #:ccrt-mux-p99-ns
+    #:ccrt-ntsync-nosleep-ns #:ccrt-ntsync-wait-ns #:ccrt-ntsync-p99-ns
     #:ccrt-fiber-switch-ns #:ccrt-spin-turn-ns #:ccrt-mwait-turn-ns #:ccrt-mwait-busy-permille
     #:ccrt-weak-cas-ns #:ccrt-futex-wake-ns #:ccrt-oversub-penalty-ns
     #:conc-rt-state #:make-conc-rt-state #:ccrs-ewma-wait-ns #:ccrs-ewma-p99-ns #:ccrs-ewma-contend

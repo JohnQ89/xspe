@@ -39,6 +39,8 @@
   (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
   (sched-conc-calibrate)
   (sc-check (= *sched-conc-calibrated* 1) 105)
+  (when (= (host-ntsync-avail) 1)
+    (sc-check (= (ccrt-ntsync-wait-ns *sched-conc-table*) 1510) 107))
 
   ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
   (host-sched-lock)
@@ -64,6 +66,9 @@
         (ccrt-kernel-wait-ns *sched-conc-table*) 1500
         (ccrt-mux-late-ns *sched-conc-table*) 5600
         (ccrt-mux-p99-ns *sched-conc-table*) 31100
+        (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
+        (ccrt-ntsync-wait-ns *sched-conc-table*) 0
+        (ccrt-ntsync-p99-ns *sched-conc-table*) 0
         (ccrt-fiber-switch-ns *sched-conc-table*) 15
         (ccrt-weak-cas-ns *sched-conc-table*) 15
         (ccrt-futex-wake-ns *sched-conc-table*) 1500)
@@ -274,6 +279,62 @@
   (setq *sched-stop* sched-stop-running)
   (setf (aref *thr-state* 0) thread-waiting)
   (sc-check (not (sched-host-core-keep-p 0 0)) 637)
+
+  ;; 7. /dev/ntsync syncpoint pricing & live kernel primitive checks
+  (setf (ccrt-handoff-ns *sched-conc-table*) 2714
+        (ccrt-handoff-p99-ns *sched-conc-table*) 6351
+        (ccrt-kernel-wait-ns *sched-conc-table*) 1352
+        (ccrt-mux-late-ns *sched-conc-table*) 29000
+        (ccrt-mux-p99-ns *sched-conc-table*) 108000
+        (ccrt-ntsync-nosleep-ns *sched-conc-table*) 490
+        (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
+        (ccrt-ntsync-p99-ns *sched-conc-table*) 2610
+        (ccrt-mwait-turn-ns *sched-conc-table*) 0)
+  (sched-conc-set-kind-hint 12 1 0)
+  (let ((m12 0))
+    (declare (type (unsigned-byte 32) m12))
+    (dotimes (_ 4)
+      (setq m12 (sched-conc-observe-wait 12 500000 4)))
+    (sc-check (= m12 +cc-sync-ntsync+) 701)
+    (sc-check (= (sched-conc-sync-spin-budget 12) 0) 702))
+
+  (when (= (host-ntsync-avail) 1)
+    (let ((e0 (host-ntsync-event-create 0 0))
+          (e1 (host-ntsync-event-create 0 0))
+          (e2 (host-ntsync-event-create 0 0))
+          (e3 (host-ntsync-event-create 0 0))
+          (s0 (host-ntsync-sem-create 0 4)))
+      (declare (type (signed-byte 32) e0 e1 e2 e3 s0))
+      (sc-check (and (>= e0 0) (>= e1 0) (>= e2 0) (>= e3 0) (>= s0 0)) 710)
+      ;; Unsignaled non-blocking poll returns -1 (timeout)
+      (sc-check (= (host-ntsync-wait 0 e0 0 0 0 1 0) -1) 711)
+      ;; Event set + 1-object wait returns index 0; auto-reset clears it
+      (sc-check (= (host-ntsync-event-set e0) 0) 712)
+      (sc-check (= (host-ntsync-wait 0 e0 0 0 0 1 0) 0) 713)
+      (sc-check (= (host-ntsync-wait 0 e0 0 0 0 1 0) -1) 714)
+      ;; Semaphore release + acquire + empty poll timeout
+      (sc-check (= (host-ntsync-sem-release s0 2) 0) 715)
+      (sc-check (= (host-ntsync-wait 0 s0 0 0 0 1 0) 0) 716)
+      (sc-check (= (host-ntsync-wait 0 s0 0 0 0 1 0) 0) 717)
+      (sc-check (= (host-ntsync-wait 0 s0 0 0 0 1 0) -1) 718)
+      ;; 4-object WAIT_ANY returns ready index 2
+      (sc-check (= (host-ntsync-event-set e2) 0) 719)
+      (sc-check (= (host-ntsync-wait 0 e0 e1 e2 e3 4 0) 2) 720)
+      (sc-check (= (host-ntsync-wait 0 e0 e1 e2 e3 4 0) -1) 721)
+      ;; 4-object WAIT_ALL: partial set times out atomically; full set succeeds and consumes all 4
+      (sc-check (= (host-ntsync-event-set e0) 0) 722)
+      (sc-check (= (host-ntsync-event-set e1) 0) 723)
+      (sc-check (= (host-ntsync-event-set e2) 0) 724)
+      (sc-check (= (host-ntsync-wait 1 e0 e1 e2 e3 4 0) -1) 725)
+      (sc-check (= (host-ntsync-event-set e3) 0) 726)
+      (sc-check (= (host-ntsync-wait 1 e0 e1 e2 e3 4 0) 0) 727)
+      (sc-check (= (host-ntsync-wait 0 e0 e1 e2 e3 4 0) -1) 728)
+      ;; Clean close
+      (sc-check (= (host-ntsync-close e0) 0) 729)
+      (sc-check (= (host-ntsync-close e1) 0) 730)
+      (sc-check (= (host-ntsync-close e2) 0) 731)
+      (sc-check (= (host-ntsync-close e3) 0) 732)
+      (sc-check (= (host-ntsync-close s0) 0) 733)))
 
   (host-write-string "lower_sched_conc: PASS")
   (host-newline)

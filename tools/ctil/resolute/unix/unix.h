@@ -929,6 +929,22 @@ uint8_t CTIL_N(host_sched_held)(void);
 uint64_t CTIL_N(host_sched_usec)(void);
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi);
 
+/* in-kernel multi-object syncpoint wait (/dev/ntsync on Linux and FreeBSD,
+ * src/core/sched/hosts.lisp): 0/1 availability, event/semaphore handles (0..255),
+ * and wait-any / wait-all over up to 4 handles. timeout_us: 0 = non-blocking poll,
+ * UINT64_MAX = infinite wait, else relative microseconds. Wait returns ready index
+ * (0..count-1; 0 for wait-all), -1 on timeout, -2 on error or unavailable. */
+uint8_t CTIL_N(host_ntsync_avail)(void);
+int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled);
+int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count);
+int32_t CTIL_N(host_ntsync_close)(int32_t handle);
+int32_t CTIL_N(host_ntsync_event_set)(int32_t handle);
+int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle);
+int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count);
+int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
+				 int32_t h2, int32_t h3, uint32_t count,
+				 uint64_t timeout_us);
+
 /* the waits (src/core/wait.lisp): how late a sleep ends here, nanoseconds;
    wait NS nanoseconds by WAY (1 sleep, 2 spin pause, 3 spin mwaitx, 4 and 5
    the sleep then that spin), the spins counting the time-stamp counter at

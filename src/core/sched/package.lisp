@@ -48,6 +48,8 @@
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
+    #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
+    #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)
     #:sched-weak-held-p #:sched-self #:*thr-weak*
     ;; solver-driven concurrency, syncpoint & lock diversification (conc.lisp)

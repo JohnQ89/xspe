@@ -21,17 +21,18 @@
            (cycles (+ ops (or (and cpu (getf cpu :line-miss)) 12))))
       (max 1 (ceiling (* 1000 cycles) mhz))))
 
-  (defun hostisa-register-conc-host (name platform-isa &key wait-isa (host-cpu 'x86-64)
+  (defun hostisa-register-conc-host (name platform-isa &key wait-isa ntsync-isa (host-cpu 'x86-64)
                                            clusters (affinity nil aff-p)
                                            spin-turn-ns mwait-turn-ns mwait-busy-permille weak-cas-ns)
     "Register a core:concplan host profile NAME directly from hostisa PLATFORM-ISA, optional WAIT-ISA,
-     HOST-CPU (src/hostisa/cpu.lisp), and CLUSTERS (defaulting to core:*cpu-clusters*)."
+     optional NTSYNC-ISA, HOST-CPU (src/hostisa/cpu.lisp), and CLUSTERS (defaulting to core:*cpu-clusters*)."
     (let ((plat-api (hostisa-api platform-isa))
           (wait-api (and wait-isa (hostisa-api wait-isa)))
+          (ntsync-api (and ntsync-isa (hostisa-api ntsync-isa)))
           (fsw (hostisa-fiber-switch-ns host-cpu)))
       (if aff-p
           (concplan-host-from-env name
-                                  :platform-api plat-api :wait-api wait-api
+                                  :platform-api plat-api :wait-api wait-api :ntsync-api ntsync-api
                                   :clusters clusters :affinity affinity
                                   :fiber-switch-ns fsw
                                   :spin-turn-ns spin-turn-ns
@@ -39,7 +40,7 @@
                                   :mwait-busy-permille mwait-busy-permille
                                   :weak-cas-ns weak-cas-ns)
           (concplan-host-from-env name
-                                  :platform-api plat-api :wait-api wait-api
+                                  :platform-api plat-api :wait-api wait-api :ntsync-api ntsync-api
                                   :clusters clusters
                                   :fiber-switch-ns fsw
                                   :spin-turn-ns spin-turn-ns
@@ -47,10 +48,10 @@
                                   :mwait-busy-permille mwait-busy-permille
                                   :weak-cas-ns weak-cas-ns))))
 
-  (defun hostisa-emit-conc-kit (platform-isa wait-isa host-cpu)
+  (defun hostisa-emit-conc-kit (platform-isa wait-isa host-cpu &optional ntsync-isa)
     "Register build profile KIT from hostisa tables and emit HOSTISA_CONC_* C constants to stdout
      (cmake/hostisa-kit.lisp -> <gen>/hostisa_kit.h)."
-    (let* ((host (hostisa-register-conc-host 'kit platform-isa :wait-isa wait-isa :host-cpu host-cpu))
+    (let* ((host (hostisa-register-conc-host 'kit platform-isa :wait-isa wait-isa :ntsync-isa ntsync-isa :host-cpu host-cpu))
            (tbl (concplan-make-rt-table host))
            (exec (cc-rt-pick-exec tbl 4 30000 4 0 0))
            (emode (cc-rt-exec-mode exec))
@@ -78,6 +79,9 @@
                          (list "HOSTISA_CONC_KERNEL_WAIT_NS" (ccrt-kernel-wait-ns tbl) t)
                          (list "HOSTISA_CONC_MUX_LATE_NS" (ccrt-mux-late-ns tbl) t)
                          (list "HOSTISA_CONC_MUX_P99_NS" (ccrt-mux-p99-ns tbl) t)
+                         (list "HOSTISA_CONC_NTSYNC_NOSLEEP_NS" (ccrt-ntsync-nosleep-ns tbl) t)
+                         (list "HOSTISA_CONC_NTSYNC_WAIT_NS" (ccrt-ntsync-wait-ns tbl) t)
+                         (list "HOSTISA_CONC_NTSYNC_P99_NS" (ccrt-ntsync-p99-ns tbl) t)
                          (list "HOSTISA_CONC_FIBER_SWITCH_NS" (ccrt-fiber-switch-ns tbl) nil)
                          (list "HOSTISA_CONC_SPIN_TURN_NS" (ccrt-spin-turn-ns tbl) nil)
                          (list "HOSTISA_CONC_MWAIT_TURN_NS" (ccrt-mwait-turn-ns tbl) nil)

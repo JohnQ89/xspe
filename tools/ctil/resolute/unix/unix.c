@@ -69,6 +69,7 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
+#include "ntsync.h"    /* host_ntsync_* /dev/ntsync multi-object syncpoint wait */
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "../dirent_cache.h"
@@ -7247,6 +7248,161 @@ uint64_t CTIL_N(host_sched_usec)(void)
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+/* ---- /dev/ntsync multi-object syncpoints (src/core/sched/hosts.lisp) ---------------- */
+
+enum { NTSYNC_SLOTS = 256 };
+static int ntsync_dev = -1;
+static int ntsync_fds[NTSYNC_SLOTS];
+static pthread_mutex_t ntsync_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t ntsync_once = PTHREAD_ONCE_INIT;
+
+static void ntsync_init(void)
+{
+	int i;
+	for (i = 0; i < NTSYNC_SLOTS; i++)
+		ntsync_fds[i] = -1;
+	ntsync_dev = ctil_ntsync_open();
+}
+
+static int32_t ntsync_alloc_slot(int fd)
+{
+	int i;
+	int32_t slot = -1;
+	pthread_mutex_lock(&ntsync_lock);
+	for (i = 0; i < NTSYNC_SLOTS; i++) {
+		if (ntsync_fds[i] < 0) {
+			ntsync_fds[i] = fd;
+			slot = (int32_t)i;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&ntsync_lock);
+	if (slot < 0)
+		close(fd);
+	return slot;
+}
+
+static int ntsync_get_fd(int32_t handle)
+{
+	int fd = -1;
+	pthread_mutex_lock(&ntsync_lock);
+	if (handle >= 0 && handle < NTSYNC_SLOTS)
+		fd = ntsync_fds[handle];
+	pthread_mutex_unlock(&ntsync_lock);
+	return fd;
+}
+
+uint8_t CTIL_N(host_ntsync_avail)(void)
+{
+	pthread_once(&ntsync_once, ntsync_init);
+	return ntsync_dev >= 0 ? 1u : 0u;
+}
+
+int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
+{
+	int fd;
+	pthread_once(&ntsync_once, ntsync_init);
+	if (ntsync_dev < 0)
+		return -1;
+	fd = ctil_ntsync_create_event(ntsync_dev, manual, signaled);
+	if (fd < 0)
+		return -1;
+	return ntsync_alloc_slot(fd);
+}
+
+int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
+{
+	int fd;
+	pthread_once(&ntsync_once, ntsync_init);
+	if (ntsync_dev < 0)
+		return -1;
+	fd = ctil_ntsync_create_sem(ntsync_dev, count, max_count);
+	if (fd < 0)
+		return -1;
+	return ntsync_alloc_slot(fd);
+}
+
+int32_t CTIL_N(host_ntsync_close)(int32_t handle)
+{
+	int fd = -1;
+	pthread_once(&ntsync_once, ntsync_init);
+	pthread_mutex_lock(&ntsync_lock);
+	if (handle >= 0 && handle < NTSYNC_SLOTS && ntsync_fds[handle] >= 0) {
+		fd = ntsync_fds[handle];
+		ntsync_fds[handle] = -1;
+	}
+	pthread_mutex_unlock(&ntsync_lock);
+	if (fd < 0)
+		return -1;
+	close(fd);
+	return 0;
+}
+
+int32_t CTIL_N(host_ntsync_event_set)(int32_t handle)
+{
+	int fd;
+	pthread_once(&ntsync_once, ntsync_init);
+	fd = ntsync_get_fd(handle);
+	return fd >= 0 ? ctil_ntsync_event_set(fd) : -1;
+}
+
+int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle)
+{
+	int fd;
+	pthread_once(&ntsync_once, ntsync_init);
+	fd = ntsync_get_fd(handle);
+	return fd >= 0 ? ctil_ntsync_event_reset(fd) : -1;
+}
+
+int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
+{
+	int fd;
+	pthread_once(&ntsync_once, ntsync_init);
+	fd = ntsync_get_fd(handle);
+	return fd >= 0 ? ctil_ntsync_sem_release(fd, count) : -1;
+}
+
+int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
+				 int32_t h2, int32_t h3, uint32_t count,
+				 uint64_t timeout_us)
+{
+	int32_t hs[4];
+	int fds[4];
+	uint32_t i, idx = 0;
+	uint64_t timeout_ns;
+	int r, ok = 1;
+
+	pthread_once(&ntsync_once, ntsync_init);
+	if (ntsync_dev < 0 || count == 0 || count > 4)
+		return -2;
+	hs[0] = h0;
+	hs[1] = h1;
+	hs[2] = h2;
+	hs[3] = h3;
+	pthread_mutex_lock(&ntsync_lock);
+	for (i = 0; i < count; i++) {
+		if (hs[i] < 0 || hs[i] >= NTSYNC_SLOTS || ntsync_fds[hs[i]] < 0) {
+			ok = 0;
+			break;
+		}
+		fds[i] = ntsync_fds[hs[i]];
+	}
+	pthread_mutex_unlock(&ntsync_lock);
+	if (!ok)
+		return -2;
+	if (timeout_us == 0)
+		timeout_ns = 0;
+	else if (timeout_us == UINT64_MAX)
+		timeout_ns = UINT64_MAX;
+	else
+		timeout_ns = (timeout_us > (UINT64_MAX - 1u) / 1000u)
+			? (UINT64_MAX - 1u) : (timeout_us * 1000u);
+	r = ctil_ntsync_wait(ntsync_dev, fds, count, wait_all ? 1u : 0u, timeout_ns, 1u, &idx);
+	if (r == 0)
+		return (int32_t)idx;
+	return (int32_t)r;
 }
 
 /* ---- the waits (src/core/wait.lisp) ------------------------------------------------- */

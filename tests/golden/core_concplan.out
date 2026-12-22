@@ -1,5 +1,5 @@
 === 1. Real hostisa + cputopo host profiles ===
-  5 real hostisa+cputopo profiles registered and verified.
+  6 real hostisa+cputopo profiles registered and verified.
 === 2. Execution model diversification (:fiber vs :thread vs :hybrid) ===
   deterministic desktop -> :FIBER / :NONE
   micro tasks (desktop) -> :FIBER (savings 38812 ns vs naive threads)
@@ -7,14 +7,14 @@
   12 tasks on 6 cores -> :hybrid (6 workers x 2 fibers, savings 174402 ns)
 === 3. Big.LITTLE heterogeneous cluster placement ===
   android-g4 placement: latency->cl2, compute->cl1, io-wait->cl0
-=== 4. Sync / wait diversification (all 6 mechanisms) ===
-  all 6 sync mechanisms + cross-platform divergence verified (12us: desktop=:FUTEX vs android=:SPIN).
+=== 4. Sync / wait diversification (all 7 mechanisms) ===
+  all 7 sync mechanisms + cross-platform divergence verified (12us: desktop=:FUTEX vs android=:SPIN, 4-obj: desktop-ntsync=:NTSYNC, 1-obj fast-futex=:FUTEX).
 === 5. Lock diversification (:none vs :weak-cas vs :strong-futex) ===
   lock diversification verified: fiber->none, cold->weak-cas, hot->strong-futex.
 === 6. Static vs Dynamic vs Hybrid regime partitioning ===
   static/dynamic/hybrid partitioning verified.
-=== 7. CONCPLAN-VERIFY rejects 7 broken plan classes ===
-  all 7 broken-plan classes rejected cleanly.
+=== 7. CONCPLAN-VERIFY rejects 8 broken plan classes ===
+  all 8 broken-plan classes rejected cleanly.
 === 8. HOSTISA-EMIT-CONC-KIT build-time C header emission ===
 /* concplan (unix, wait wait-io_uring, cpu x86-64): 1 cluster(s), 6 core(s), default thread (4w x 1f), handoff 2714 ns, kernel_wait 1352 ns, fiber_sw 7 ns, spin_budget 5653 ns */
 #define HOSTISA_CONC_KIT 1u
@@ -26,6 +26,9 @@
 #define HOSTISA_CONC_KERNEL_WAIT_NS 1352ull
 #define HOSTISA_CONC_MUX_LATE_NS 29000ull
 #define HOSTISA_CONC_MUX_P99_NS 108000ull
+#define HOSTISA_CONC_NTSYNC_NOSLEEP_NS 0ull
+#define HOSTISA_CONC_NTSYNC_WAIT_NS 0ull
+#define HOSTISA_CONC_NTSYNC_P99_NS 0ull
 #define HOSTISA_CONC_FIBER_SWITCH_NS 7u
 #define HOSTISA_CONC_SPIN_TURN_NS 12u
 #define HOSTISA_CONC_MWAIT_TURN_NS 0u

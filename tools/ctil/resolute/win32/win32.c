@@ -4818,6 +4818,36 @@ void CTIL_N(host_sched_broadcast)(void)
 		WakeAllConditionVariable(&sched_cv[i]);
 }
 
+/* ---- /dev/ntsync stubs (Linux/FreeBSD only; Win32 uses native wait primitives) ---- */
+
+uint8_t CTIL_N(host_ntsync_avail)(void) { return 0; }
+int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
+{
+	(void)manual; (void)signaled;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
+{
+	(void)count; (void)max_count;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_close)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_event_set)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle) { (void)handle; return -1; }
+int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
+{
+	(void)handle; (void)count;
+	return -1;
+}
+int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
+				 int32_t h2, int32_t h3, uint32_t count,
+				 uint64_t timeout_us)
+{
+	(void)wait_all; (void)h0; (void)h1; (void)h2; (void)h3;
+	(void)count; (void)timeout_us;
+	return -2;
+}
+
 /* ---- waits (src/core/wait.lisp) ---- */
 
 enum { WAY_SLEEP = 1, WAY_SPIN_PAUSE, WAY_SPIN_MWAITX, WAY_SLEEP_PAUSE, WAY_SLEEP_MWAITX };

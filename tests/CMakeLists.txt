@@ -639,6 +639,7 @@ xspe_eval_test(core_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/io_uring.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/kevent.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/wait/win32.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/wait/ntsync.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
     ${xspe_tests}/core/concplan.lisp)
 # declarative command-stream, syncpoint, stall-prevention & CPU/GPU pair-split multiplexing resolver (src/core/streamplan.lisp)

@@ -34,15 +34,27 @@
   :fiber-switch-ns 120 :spin-turn-ns 40 :mwait-turn-ns 0
   :weak-cas-ns 25 :futex-wake-ns 1000000000)
 
+;; 4. Desktop Linux/FreeBSD with /dev/ntsync (measured nosleep=490, wait=1510, p99=2610, no mwaitx)
+(define-conc-host :rt-ntsync
+  :clusters ((0 :cores 6 :smt 2 :clock-mhz 5200 :l3-kib 32768 :capacity 1024))
+  :affinity t
+  :handoff-ns 2714 :handoff-p99-ns 6351
+  :kernel-wait-ns 1352 :mux-late-ns 29000 :mux-p99-ns 108000
+  :ntsync-nosleep-ns 490 :ntsync-wait-ns 1510 :ntsync-p99-ns 2610
+  :fiber-switch-ns 25 :spin-turn-ns 12 :mwait-turn-ns 0
+  :weak-cas-ns 15 :futex-wake-ns 1357 :oversub-penalty-ns 12000)
+
 (define-concplan-rt-table init-rt-desktop :rt-desktop)
 (define-concplan-rt-table init-rt-mobile  :rt-mobile)
 (define-concplan-rt-table init-rt-single  :rt-single)
+(define-concplan-rt-table init-rt-ntsync  :rt-ntsync)
 
 (defvar *rt-desktop* (make-conc-rt-table))
 (defvar *rt-mobile*  (make-conc-rt-table))
 (defvar *rt-single*  (make-conc-rt-table))
+(defvar *rt-ntsync*  (make-conc-rt-table))
 (defvar *rt-state*   (make-conc-rt-state))
-(declaim (type conc-rt-table *rt-desktop* *rt-mobile* *rt-single*)
+(declaim (type conc-rt-table *rt-desktop* *rt-mobile* *rt-single* *rt-ntsync*)
          (type conc-rt-state *rt-state*))
 
 (defun check-eq (label got expect)
@@ -64,6 +76,7 @@
     (init-rt-desktop *rt-desktop*)
     (init-rt-mobile  *rt-mobile*)
     (init-rt-single  *rt-single*)
+    (init-rt-ntsync  *rt-ntsync*)
     (cc-rt-state-reset *rt-state*)
 
     ;; 1. Execution model diversification: fiber vs thread vs M:N hybrid + deterministic override
@@ -100,6 +113,11 @@
     (setq fails (+ fails (check-eq "sync-50us-desk" (cc-rt-pick-sync *rt-desktop* 50000 55000 0 1 1 0) +cc-sync-timed-wait+)))
     (setq fails (+ fails (check-eq "sync-80us-desk" (cc-rt-pick-sync *rt-desktop* 80000 85000 0 1 1 0) +cc-sync-futex+)))
     (setq fails (+ fails (check-eq "sync-80us-mob"  (cc-rt-pick-sync *rt-mobile*  80000 85000 0 1 1 0) +cc-sync-spin+)))
+    ;; /dev/ntsync host table: 4-object non-fd -> ntsync, tight -> spin, ready fibers -> fiber-yield, fd-mux -> mux-wait
+    (setq fails (+ fails (check-eq "sync-ntsync-4"     (cc-rt-pick-sync *rt-ntsync* 500000 800000 0 4 1 0) +cc-sync-ntsync+)))
+    (setq fails (+ fails (check-eq "sync-ntsync-spin"  (cc-rt-pick-sync *rt-ntsync* 150 200 0 1 10 0)      +cc-sync-spin+)))
+    (setq fails (+ fails (check-eq "sync-ntsync-yield" (cc-rt-pick-sync *rt-ntsync* 5000 8000 2 1 1 0)     +cc-sync-fiber-yield+)))
+    (setq fails (+ fails (check-eq "sync-ntsync-fdmux" (cc-rt-pick-sync *rt-ntsync* 200000 400000 0 8 1 1) +cc-sync-mux-wait+)))
 
     ;; 4. Lock diversification
     (setq fails (+ fails (check-eq "lock-none"   (cc-rt-pick-lock *rt-desktop* 800 8 1)  +cc-lock-none+)))
@@ -124,7 +142,7 @@
         (setq fails (+ fails 1))))
 
     (if (= fails 0)
-        (progn (host-write-string "PASS: lower_concplan verified in C99 (exec, cluster, 6 syncs, 3 locks, EWMA adapt)")
+        (progn (host-write-string "PASS: lower_concplan verified in C99 (exec, cluster, 7 syncs, 3 locks, EWMA adapt)")
                (host-newline)
                0)
         fails)))

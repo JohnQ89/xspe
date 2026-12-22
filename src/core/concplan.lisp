@@ -42,6 +42,7 @@
 (defconstant +cc-sync-futex+ 4 "kernel futex / condvar sleep and wake")
 (defconstant +cc-sync-spin-then-futex+ 5 "adaptive short spin up to spin-budget before futex sleep")
 (defconstant +cc-sync-mux-wait+ 6 "batched kernel multiplexer wait (fd + timer / multi-waiter)")
+(defconstant +cc-sync-ntsync+ 7 "in-kernel multi-object syncpoint wait (wait-any / wait-all)")
 
 ;; Lock diversification mechanisms
 (defconstant +cc-lock-none+ 0 "lockless single-thread cooperative execution")
@@ -77,6 +78,9 @@
   (kernel-wait-ns 1500 :type u64)
   (mux-late-ns 50000 :type u64)
   (mux-p99-ns 150000 :type u64)
+  (ntsync-nosleep-ns 0 :type u64)
+  (ntsync-wait-ns 0 :type u64)
+  (ntsync-p99-ns 0 :type u64)
   (fiber-switch-ns 25 :type u64)
   (spin-turn-ns 12 :type u32)
   (mwait-turn-ns 0 :type u32)
@@ -334,6 +338,19 @@
               (lat (cc-rt-sat-mul lw (floor (ccrt-mux-late-ns tbl) nw))))
          (declare (type u64 per-cpu lat))
          (cc-rt-sat-add per-cpu lat)))
+      ;; 7. In-kernel multi-object syncpoint wait (wait-any / wait-all over sync objects, not fds)
+      ((= mech +cc-sync-ntsync+)
+       (when (or (= (ccrt-ntsync-wait-ns tbl) 0)
+                 (>= (ccrt-handoff-ns tbl) 100000000)
+                 (/= fd-mux-p 0))
+         (return-from cc-rt-sync-cost #xFFFFFFFFFFFFFFFF))
+       (let* ((nosleep (ccrt-ntsync-nosleep-ns tbl))
+              (wake (ccrt-ntsync-wait-ns tbl))
+              (p99 (ccrt-ntsync-p99-ns tbl))
+              (entry (floor (cc-rt-sat-add nosleep wake) nw))
+              (late (floor (cc-rt-sat-add (floor wake 2) (floor p99 8)) nw)))
+         (declare (type u64 nosleep wake p99 entry late))
+         (cc-rt-sat-add entry (cc-rt-sat-mul lw late))))
       (t #xFFFFFFFFFFFFFFFF))))
 
 (defun cc-rt-pick-sync (tbl wait-ns wait-p99-ns ready-fibers waiters late-weight fd-mux-p)
@@ -345,7 +362,7 @@
         (best-cost #xFFFFFFFFFFFFFFFF)
         (m 1))
     (declare (type u32 best m) (type u64 best-cost))
-    (loop while (<= m 6) do
+    (loop while (<= m 7) do
       (let ((c (cc-rt-sync-cost tbl m wait-ns wait-p99-ns ready-fibers waiters late-weight fd-mux-p)))
         (declare (type u64 c))
         (when (< c best-cost)
@@ -515,6 +532,9 @@
            (kwait (or (getf props :kernel-wait-ns) 1500))
            (mux-late (or (getf props :mux-late-ns) 50000))
            (mux-p99 (or (getf props :mux-p99-ns) (* 3 mux-late)))
+           (nt-nosleep (or (getf props :ntsync-nosleep-ns) 0))
+           (nt-wait (or (getf props :ntsync-wait-ns) 0))
+           (nt-p99 (or (getf props :ntsync-p99-ns) (if (> nt-wait 0) (* 2 nt-wait) 0)))
            (fsw (or (getf props :fiber-switch-ns) 25))
            (spin (if (member :spin-turn-ns props) (getf props :spin-turn-ns) 12))
            (mwait (or (getf props :mwait-turn-ns) 0))
@@ -525,6 +545,7 @@
       (let ((norm (list :clusters sorted :total-cores total-cores :affinity aff
                         :handoff-ns handoff :handoff-p99-ns handoff-p99
                         :kernel-wait-ns kwait :mux-late-ns mux-late :mux-p99-ns mux-p99
+                        :ntsync-nosleep-ns nt-nosleep :ntsync-wait-ns nt-wait :ntsync-p99-ns nt-p99
                         :fiber-switch-ns fsw :spin-turn-ns spin
                         :mwait-turn-ns mwait :mwait-busy-permille mbusy
                         :weak-cas-ns wcas :futex-wake-ns fwake :oversub-penalty-ns oversub)))
@@ -539,7 +560,7 @@
             ((member key '(:late :p99)) (or (getf p key) (getf (getf p :cost) key) default))
             (t (or (getf (getf p :cost) key) (getf p key) default)))))
 
-  (defun concplan-host-from-env (host &key platform-api wait-api clusters (affinity nil aff-p)
+  (defun concplan-host-from-env (host &key platform-api wait-api ntsync-api clusters (affinity nil aff-p)
                                            (fiber-switch-ns 25) spin-turn-ns mwait-turn-ns
                                            mwait-busy-permille weak-cas-ns)
     "Derive and register concurrency host HOST directly from core:*cpu-clusters* (cputopo.lisp),
@@ -556,6 +577,9 @@
            (mux-src (if (and wait-api (api-call-props wait-api "mux-wait")) wait-api platform-api))
            (mux-late (conc-api-cost-field mux-src "mux-wait" :late 50000))
            (mux-p99 (conc-api-cost-field mux-src "mux-wait" :p99 (* 3 mux-late)))
+           (nt-nosleep (conc-api-cost-field ntsync-api "nosleep" :cpu 0))
+           (nt-wait (conc-api-cost-field ntsync-api "wait-any" :cpu 0))
+           (nt-p99 (conc-api-cost-field ntsync-api "wait-any" :p99 0))
            (wp (wait-prices))
            (spin (or spin-turn-ns (if (> (first wp) 0) (first wp) 12)))
            (mwait (or mwait-turn-ns (second wp) 0))
@@ -566,6 +590,7 @@
                           (list :clusters env-cl :affinity env-aff
                                 :handoff-ns handoff :handoff-p99-ns handoff-p99
                                 :kernel-wait-ns kwait :mux-late-ns mux-late :mux-p99-ns mux-p99
+                                :ntsync-nosleep-ns nt-nosleep :ntsync-wait-ns nt-wait :ntsync-p99-ns nt-p99
                                 :fiber-switch-ns fiber-switch-ns :spin-turn-ns spin
                                 :mwait-turn-ns mwait :mwait-busy-permille mbusy
                                 :weak-cas-ns wcas :futex-wake-ns fwake))))
@@ -584,6 +609,9 @@
             (ccrt-kernel-wait-ns tbl) (getf h :kernel-wait-ns)
             (ccrt-mux-late-ns tbl) (getf h :mux-late-ns)
             (ccrt-mux-p99-ns tbl) (getf h :mux-p99-ns)
+            (ccrt-ntsync-nosleep-ns tbl) (getf h :ntsync-nosleep-ns)
+            (ccrt-ntsync-wait-ns tbl) (getf h :ntsync-wait-ns)
+            (ccrt-ntsync-p99-ns tbl) (getf h :ntsync-p99-ns)
             (ccrt-fiber-switch-ns tbl) (getf h :fiber-switch-ns)
             (ccrt-spin-turn-ns tbl) (getf h :spin-turn-ns)
             (ccrt-mwait-turn-ns tbl) (getf h :mwait-turn-ns)
@@ -601,7 +629,7 @@
     (ecase code (1 :fiber) (2 :thread) (3 :hybrid)))
 
   (defun conc-sync-keyword (code)
-    (ecase code (1 :spin) (2 :timed-wait) (3 :fiber-yield) (4 :futex) (5 :spin-then-futex) (6 :mux-wait)))
+    (ecase code (1 :spin) (2 :timed-wait) (3 :fiber-yield) (4 :futex) (5 :spin-then-futex) (6 :mux-wait) (7 :ntsync)))
 
   (defun conc-lock-keyword (code)
     (ecase code (0 :none) (1 :weak-cas) (2 :strong-futex)))
@@ -775,6 +803,12 @@
           (when (and (eq mech :mux-wait) (not (cs-fd-mux-p sp)) (< (max 1 (cs-waiters sp)) 2))
             (return-from concplan-verify
               (list :fail (format nil "sync ~S chose :mux-wait on 1 non-fd waiter" (cs-id sp)))))
+          (when (and (eq mech :ntsync) (= (ccrt-ntsync-wait-ns tbl) 0))
+            (return-from concplan-verify
+              (list :fail (format nil "sync ~S chose :ntsync without host support" (cs-id sp)))))
+          (when (and (eq mech :ntsync) (cs-fd-mux-p sp))
+            (return-from concplan-verify
+              (list :fail (format nil "sync ~S chose :ntsync on fd-mux syncpoint" (cs-id sp)))))
           ;; Verify static resolution claim holds across [wait-ns, wait-max-ns]
           (when (eq (getf spl :resolution) :static)
             (unless (cs-bounded-p sp)
@@ -822,6 +856,9 @@
                  (ccrt-kernel-wait-ns tbl) ,(getf h :kernel-wait-ns)
                  (ccrt-mux-late-ns tbl) ,(getf h :mux-late-ns)
                  (ccrt-mux-p99-ns tbl) ,(getf h :mux-p99-ns)
+                 (ccrt-ntsync-nosleep-ns tbl) ,(getf h :ntsync-nosleep-ns)
+                 (ccrt-ntsync-wait-ns tbl) ,(getf h :ntsync-wait-ns)
+                 (ccrt-ntsync-p99-ns tbl) ,(getf h :ntsync-p99-ns)
                  (ccrt-fiber-switch-ns tbl) ,(getf h :fiber-switch-ns)
                  (ccrt-spin-turn-ns tbl) ,(getf h :spin-turn-ns)
                  (ccrt-mwait-turn-ns tbl) ,(getf h :mwait-turn-ns)

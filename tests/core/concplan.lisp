@@ -2,16 +2,16 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Covers:
-;;;;   1. Real src/hostisa/platform/{unix,android,android-tensor-g4,win32,dos}.lisp + wait/{io_uring,kevent,win32}.lisp
+;;;;   1. Real src/hostisa/platform/{unix,android,android-tensor-g4,win32,dos}.lisp + wait/{io_uring,kevent,win32,ntsync}.lisp
 ;;;;      + cpu.lisp + cputopo.lisp integration via hostisa-register-conc-host -> core:concplan-host-from-env
 ;;;;   2. Execution diversification: cooperative :fiber vs 1:1 OS :thread vs M:N :hybrid fibering across
 ;;;;      desktop, big.LITTLE mobile, single-core/threadless, and deterministic workloads
 ;;;;   3. Heterogeneous big.LITTLE cluster placement (:latency -> prime, :compute -> perf, :io-wait -> efficiency)
-;;;;   4. All 6 sync/wait primitives (:spin, :timed-wait, :fiber-yield, :futex, :spin-then-futex, :mux-wait)
+;;;;   4. All 7 sync/wait primitives (:spin, :timed-wait, :fiber-yield, :futex, :spin-then-futex, :mux-wait, :ntsync)
 ;;;;      including cross-platform divergence (desktop Linux vs Android Tensor G4) on identical wait workloads
 ;;;;   5. Lock diversification (:none, :weak-cas, :strong-futex) across fiber-only, cold, and hot contention
 ;;;;   6. Ahead-of-time :static vs :dynamic vs :hybrid regime partitioning
-;;;;   7. Formal verifier CONCPLAN-VERIFY passing on all generated plans and catching 7 broken-plan classes
+;;;;   7. Formal verifier CONCPLAN-VERIFY passing on all generated plans and catching 8 broken-plan classes
 
 (in-package :core)
 
@@ -59,7 +59,14 @@
   (isel::hostisa-register-conc-host :dos-1c 'isel::dos
                                     :host-cpu 'isel::x86-64
                                     :clusters dos-clusters :affinity nil
-                                    :spin-turn-ns 40 :mwait-turn-ns 0))
+                                    :spin-turn-ns 40 :mwait-turn-ns 0)
+  ;; Desktop Linux/FreeBSD with /dev/ntsync (unix + io_uring + wait-ntsync + x86-64)
+  (isel::hostisa-register-conc-host :desktop-ntsync 'isel::unix
+                                    :wait-isa 'isel::wait-io_uring
+                                    :ntsync-isa 'isel::wait-ntsync
+                                    :host-cpu 'isel::x86-64
+                                    :clusters desktop-clusters :affinity t
+                                    :spin-turn-ns 12 :mwait-turn-ns 0))
 
 ;; Verify measured hostisa numbers flowed straight into core:concplan hosts
 (cc-assert (= (getf (concplan-host :desktop-uring) :handoff-ns) 2714)
@@ -74,7 +81,13 @@
            "android-g4 should sum 4+3+1 = 8 physical cores")
 (cc-assert (= (getf (concplan-host :dos-1c) :handoff-ns) 1000000000)
            "dos-1c should inherit priced-out handoff=1e9 ns")
-(format t "  5 real hostisa+cputopo profiles registered and verified.~%")
+(cc-assert (= (getf (concplan-host :desktop-ntsync) :ntsync-nosleep-ns) 490)
+           "desktop-ntsync should inherit wait-ntsync nosleep=490 ns")
+(cc-assert (= (getf (concplan-host :desktop-ntsync) :ntsync-wait-ns) 1510)
+           "desktop-ntsync should inherit wait-ntsync wait-any=1510 ns")
+(cc-assert (= (getf (concplan-host :desktop-ntsync) :ntsync-p99-ns) 2610)
+           "desktop-ntsync should inherit wait-ntsync wait-any p99=2610 ns")
+(format t "  6 real hostisa+cputopo profiles registered and verified.~%")
 
 ;; ================================================================================================
 ;; 2. Execution model diversification: :fiber vs :thread vs :hybrid M:N
@@ -160,9 +173,9 @@
           (getf p1 :cluster) (getf p2 :cluster) (getf p4 :cluster)))
 
 ;; ================================================================================================
-;; 4. Sync / wait diversification across all 6 mechanisms + cross-platform divergence
+;; 4. Sync / wait diversification across all 7 mechanisms + cross-platform divergence
 ;; ================================================================================================
-(format t "=== 4. Sync / wait diversification (all 6 mechanisms) ===~%")
+(format t "=== 4. Sync / wait diversification (all 7 mechanisms) ===~%")
 (let* ((syncs (list
                 ;; s1: ultra-short 150 ns tight wait, no ready fibers -> :spin (on kevent without mwaitx)
                 ;;     or :timed-wait (on desktop-uring with mwaitx!)
@@ -177,31 +190,59 @@
                 (make-conc-sync :id 5 :wait-ns 200000 :wait-p99-ns 400000 :ready-fibers 0 :waiters 8 :fd-mux-p t :label "fd-batch")
                 ;; s6: 12 us wait (regime split: desktop Linux -> :futex, Android G4 -> :spin!)
                 (make-conc-sync :id 6 :wait-ns 12000 :wait-p99-ns 15000 :ready-fibers 0 :late-weight 1 :label "cross-plat")))
+       (ntsync-syncs (list
+                       (make-conc-sync :id 1 :wait-ns 150 :wait-p99-ns 200 :ready-fibers 0 :late-weight 10 :label "tight")
+                       (make-conc-sync :id 2 :wait-ns 5000 :wait-p99-ns 8000 :ready-fibers 2 :late-weight 1 :label "yieldable")
+                       (make-conc-sync :id 3 :wait-ns 200000 :wait-p99-ns 400000 :ready-fibers 0 :waiters 8 :fd-mux-p t :label "fd-mux")
+                       (make-conc-sync :id 4 :wait-ns 500000 :wait-p99-ns 800000 :ready-fibers 0 :waiters 4 :fd-mux-p nil :label "multi-obj")))
+       (fast-futex-syncs (list
+                           (make-conc-sync :id 1 :wait-ns 500000 :wait-p99-ns 800000 :ready-fibers 0 :waiters 1 :fd-mux-p nil :label "single-obj")
+                           (make-conc-sync :id 2 :wait-ns 500000 :wait-p99-ns 800000 :ready-fibers 0 :waiters 4 :fd-mux-p nil :label "multi-obj")))
        (tasks (list (make-conc-task :id 1 :role :compute :work-ns 100000 :switches 1)))
        (p-uring  (concplan-solve :desktop-uring tasks syncs))
        (p-kevent (concplan-solve :desktop-kevent tasks syncs))
-       (p-and    (concplan-solve :android-g4 tasks syncs)))
-  (cc-check-ok "sync-uring" :desktop-uring tasks syncs p-uring)
-  (cc-check-ok "sync-kevent" :desktop-kevent tasks syncs p-kevent)
-  (cc-check-ok "sync-android" :android-g4 tasks syncs p-and)
-  (flet ((smech (plan id) (getf (find id (getf plan :syncs) :key (lambda (x) (getf x :id))) :mechanism)))
-    (cc-assert (eq (smech p-kevent 1) :spin) "tight wait without mwaitx -> :spin, got ~S" (smech p-kevent 1))
-    ;; On desktop-uring with mwaitx (busy=12%), a 2 us tight wait picks :timed-wait
-    (let ((p-mw (concplan-solve :desktop-uring tasks
-                                (list (make-conc-sync :id 10 :wait-ns 2000 :wait-p99-ns 2200 :ready-fibers 0 :late-weight 1)))))
-      (cc-check-ok "sync-mwait" :desktop-uring tasks
-                   (list (make-conc-sync :id 10 :wait-ns 2000 :wait-p99-ns 2200 :ready-fibers 0 :late-weight 1)) p-mw)
-      (cc-assert (eq (smech p-mw 10) :timed-wait) "2us wait with mwaitx -> :timed-wait, got ~S" (smech p-mw 10)))
-    (cc-assert (eq (smech p-uring 2) :fiber-yield) "ready fibers -> :fiber-yield, got ~S" (smech p-uring 2))
-    (cc-assert (eq (smech p-and 2) :fiber-yield) "android ready fibers -> :fiber-yield, got ~S" (smech p-and 2))
-    (cc-assert (eq (smech p-kevent 3) :spin-then-futex) "heavy tail -> :spin-then-futex, got ~S" (smech p-kevent 3))
-    (cc-assert (eq (smech p-kevent 4) :futex) "long wait -> :futex, got ~S" (smech p-kevent 4))
-    (cc-assert (eq (smech p-kevent 5) :mux-wait) "8-waiter fd batch on kevent -> :mux-wait, got ~S" (smech p-kevent 5))
-    ;; Cross-platform divergence on identical 12 us wait (s6):
-    (cc-assert (eq (smech p-kevent 6) :futex) "12us wait on desktop (2.7us handoff) -> :futex, got ~S" (smech p-kevent 6))
-    (cc-assert (eq (smech p-and 6) :spin) "12us wait on android-g4 (37.9us handoff) -> :spin, got ~S" (smech p-and 6))
-    (format t "  all 6 sync mechanisms + cross-platform divergence verified (12us: desktop=~S vs android=~S).~%"
-            (smech p-kevent 6) (smech p-and 6))))
+       (p-and    (concplan-solve :android-g4 tasks syncs))
+       (p-ntsync (concplan-solve :desktop-ntsync tasks ntsync-syncs)))
+  ;; Host with fast 900 ns futex handoff + 400 ns kernel-wait alongside /dev/ntsync:
+  ;; single-object wait prefers :futex (1975 ns < 3081 ns), 4-object wait prefers :ntsync (770 ns < 1975 ns)
+  (register-conc-host :fast-futex-ntsync
+                      '(:clusters ((0 :cores 6 :smt 2 :clock-mhz 5200 :l3-kib 32768 :capacity 1024))
+                        :affinity t
+                        :handoff-ns 900 :handoff-p99-ns 1800 :kernel-wait-ns 400
+                        :mux-late-ns 29000 :mux-p99-ns 108000
+                        :ntsync-nosleep-ns 490 :ntsync-wait-ns 1510 :ntsync-p99-ns 2610
+                        :fiber-switch-ns 7 :spin-turn-ns 12 :mwait-turn-ns 0))
+  (let ((p-fast (concplan-solve :fast-futex-ntsync tasks fast-futex-syncs)))
+    (cc-check-ok "sync-uring" :desktop-uring tasks syncs p-uring)
+    (cc-check-ok "sync-kevent" :desktop-kevent tasks syncs p-kevent)
+    (cc-check-ok "sync-android" :android-g4 tasks syncs p-and)
+    (cc-check-ok "sync-ntsync" :desktop-ntsync tasks ntsync-syncs p-ntsync)
+    (cc-check-ok "sync-fast-futex" :fast-futex-ntsync tasks fast-futex-syncs p-fast)
+    (flet ((smech (plan id) (getf (find id (getf plan :syncs) :key (lambda (x) (getf x :id))) :mechanism)))
+      (cc-assert (eq (smech p-kevent 1) :spin) "tight wait without mwaitx -> :spin, got ~S" (smech p-kevent 1))
+      ;; On desktop-uring with mwaitx (busy=12%), a 2 us tight wait picks :timed-wait
+      (let ((p-mw (concplan-solve :desktop-uring tasks
+                                  (list (make-conc-sync :id 10 :wait-ns 2000 :wait-p99-ns 2200 :ready-fibers 0 :late-weight 1)))))
+        (cc-check-ok "sync-mwait" :desktop-uring tasks
+                     (list (make-conc-sync :id 10 :wait-ns 2000 :wait-p99-ns 2200 :ready-fibers 0 :late-weight 1)) p-mw)
+        (cc-assert (eq (smech p-mw 10) :timed-wait) "2us wait with mwaitx -> :timed-wait, got ~S" (smech p-mw 10)))
+      (cc-assert (eq (smech p-uring 2) :fiber-yield) "ready fibers -> :fiber-yield, got ~S" (smech p-uring 2))
+      (cc-assert (eq (smech p-and 2) :fiber-yield) "android ready fibers -> :fiber-yield, got ~S" (smech p-and 2))
+      (cc-assert (eq (smech p-kevent 3) :spin-then-futex) "heavy tail -> :spin-then-futex, got ~S" (smech p-kevent 3))
+      (cc-assert (eq (smech p-kevent 4) :futex) "long wait -> :futex, got ~S" (smech p-kevent 4))
+      (cc-assert (eq (smech p-kevent 5) :mux-wait) "8-waiter fd batch on kevent -> :mux-wait, got ~S" (smech p-kevent 5))
+      ;; Cross-platform divergence on identical 12 us wait (s6):
+      (cc-assert (eq (smech p-kevent 6) :futex) "12us wait on desktop (2.7us handoff) -> :futex, got ~S" (smech p-kevent 6))
+      (cc-assert (eq (smech p-and 6) :spin) "12us wait on android-g4 (37.9us handoff) -> :spin, got ~S" (smech p-and 6))
+      ;; /dev/ntsync regime boundaries:
+      (cc-assert (eq (smech p-ntsync 1) :spin) "150ns tight wait on ntsync host -> :spin, got ~S" (smech p-ntsync 1))
+      (cc-assert (eq (smech p-ntsync 2) :fiber-yield) "ready fibers on ntsync host -> :fiber-yield, got ~S" (smech p-ntsync 2))
+      (cc-assert (eq (smech p-ntsync 3) :mux-wait) "fd-mux wait on ntsync host -> :mux-wait, got ~S" (smech p-ntsync 3))
+      (cc-assert (eq (smech p-ntsync 4) :ntsync) "4-object non-fd wait on ntsync host -> :ntsync, got ~S" (smech p-ntsync 4))
+      (cc-assert (eq (smech p-fast 1) :futex) "1-object wait on fast-futex host -> :futex, got ~S" (smech p-fast 1))
+      (cc-assert (eq (smech p-fast 2) :ntsync) "4-object wait on fast-futex host -> :ntsync, got ~S" (smech p-fast 2))
+      (format t "  all 7 sync mechanisms + cross-platform divergence verified (12us: desktop=~S vs android=~S, 4-obj: desktop-ntsync=~S, 1-obj fast-futex=~S).~%"
+              (smech p-kevent 6) (smech p-and 6) (smech p-ntsync 4) (smech p-fast 1)))))
 
 ;; ================================================================================================
 ;; 5. Lock diversification (:none vs :weak-cas vs :strong-futex)
@@ -236,9 +277,9 @@
   (format t "  static/dynamic/hybrid partitioning verified.~%"))
 
 ;; ================================================================================================
-;; 7. Formal verifier catches 7 classes of broken plans
+;; 7. Formal verifier catches 8 classes of broken plans
 ;; ================================================================================================
-(format t "=== 7. CONCPLAN-VERIFY rejects 7 broken plan classes ===~%")
+(format t "=== 7. CONCPLAN-VERIFY rejects 8 broken plan classes ===~%")
 (let* ((tasks (list (make-conc-task :id 1 :work-ns 100000 :switches 1)
                     (make-conc-task :id 2 :work-ns 100000 :switches 1)))
        (syncs (list (make-conc-sync :id 1 :wait-ns 50000 :wait-p99-ns 50000 :ready-fibers 0 :waiters 1 :fd-mux-p nil)))
@@ -270,8 +311,16 @@
     (let ((bad (copy-list good))
           (usyncs (list (make-conc-sync :id 1 :wait-ns 50000 :bounded-p nil))))
       (setf (getf bad :syncs) (list (list :id 1 :mechanism :futex :resolution :static)))
-      (must-fail "unbounded-static" :desktop-kevent bad :s usyncs)))
-  (format t "  all 7 broken-plan classes rejected cleanly.~%"))
+      (must-fail "unbounded-static" :desktop-kevent bad :s usyncs))
+    ;; 8. Illegal :ntsync on host without /dev/ntsync (ntsync-wait-ns = 0) and on fd-mux syncpoint
+    (let ((bad (copy-list good)))
+      (setf (getf bad :syncs) (list (list :id 1 :mechanism :ntsync :resolution :static)))
+      (must-fail "ntsync-no-hw" :desktop-kevent bad))
+    (let ((bad (copy-list good))
+          (fmsyncs (list (make-conc-sync :id 1 :wait-ns 200000 :wait-p99-ns 400000 :waiters 4 :fd-mux-p t))))
+      (setf (getf bad :syncs) (list (list :id 1 :mechanism :ntsync :resolution :static)))
+      (must-fail "ntsync-fd-mux" :desktop-ntsync bad :s fmsyncs)))
+  (format t "  all 8 broken-plan classes rejected cleanly.~%"))
 
 ;; ================================================================================================
 ;; 8. Build-time hostisa_kit.h C constant emission (HOSTISA-EMIT-CONC-KIT)

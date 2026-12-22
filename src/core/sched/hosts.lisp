@@ -73,11 +73,48 @@
 (defhost host-sched-usec () (unsigned-byte 64)
   (setq *ref-sched-usec* (+ *ref-sched-usec* 1000)))
 
+;; In-kernel multi-object syncpoint wait primitives (tools/ctil/resolute/unix/ntsync.h):
+;; availability probe, event/semaphore creation and signaling, and wait-any / wait-all
+;; over up to 4 handles. timeout-us: 0 = non-blocking poll, #xFFFFFFFFFFFFFFFF = infinite,
+;; else relative microseconds. Wait returns ready index 0..count-1 (0 for wait-all),
+;; -1 on timeout, -2 on error/unavailable. Reference implementations have no kernel device.
+(defhost host-ntsync-avail () (unsigned-byte 8)
+  0)
+
+(defhost host-ntsync-event-create ((manual (unsigned-byte 8)) (signaled (unsigned-byte 8))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-sem-create ((count (unsigned-byte 32)) (max-count (unsigned-byte 32))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-close ((handle (signed-byte 32))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-event-set ((handle (signed-byte 32))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-event-reset ((handle (signed-byte 32))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-sem-release ((handle (signed-byte 32)) (count (unsigned-byte 32))) (signed-byte 32)
+  -1)
+
+(defhost host-ntsync-wait ((wait-all (unsigned-byte 8))
+                           (h0 (signed-byte 32)) (h1 (signed-byte 32))
+                           (h2 (signed-byte 32)) (h3 (signed-byte 32))
+                           (count (unsigned-byte 32))
+                           (timeout-us (unsigned-byte 64))) (signed-byte 32)
+  -1)
+
 ;; The machine lock is weakenable (src/core/lock.lisp): where the build has
 ;; the weak-locks switch, a guest thread runs a call's uncontended path
 ;; without it (host.lisp, sched-host-weak), and a STRONGLY there takes it
-;; (sched-strengthen). The clock and the thread's own who need no lock.
+;; (sched-strengthen). The clock, the thread's own who, and syncpoint handles
+;; need no machine lock.
 (deflock machine :take host-sched-lock :release host-sched-unlock
   :waits (host-sched-wait host-sched-signal host-sched-broadcast)
   :upgrade sched-strengthen :strength :weakenable)
-(lock-free-hosts host-sched-self host-sched-usec host-sched-held)
+(lock-free-hosts host-sched-self host-sched-usec host-sched-held
+                 host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
+                 host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
+                 host-ntsync-sem-release host-ntsync-wait)
