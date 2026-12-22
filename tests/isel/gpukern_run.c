@@ -15,6 +15,16 @@
 static jmp_buf g_trap_jmp;
 static int g_trap_expected = 0;
 
+void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++)
+		fn(ctx, i);
+}
+
+#include "kernels.c"
+
+/* after the kernels: ctilrt.h, which they include, declares it with its attributes */
 void kit_trap(const char *what, const char *where)
 {
 	if (g_trap_expected) {
@@ -24,15 +34,6 @@ void kit_trap(const char *what, const char *where)
 	fprintf(stderr, "ctil trap: %s (%s)\n", what, where);
 	exit(2);
 }
-
-void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
-{
-	uint32_t i;
-	for (i = 0; i < n; i++)
-		fn(ctx, i);
-}
-
-#include "kernels.c"
 
 void kit_host_par_for(ctil_par_fn fn, void *ctx, uint32_t n)
 {
