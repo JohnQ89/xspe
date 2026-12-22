@@ -104,12 +104,13 @@
 (defun rec-stack-store-check (off v)
   "before a store at OFF from H (V the register stored, kept): out to the interpreter's way (REC-RECORD-OUT) when its
    address is in a code line (a block holds code of it: the interpreter's store drops them)"
-  (declare (type (signed-byte 32) off) (type u8 v))
-  (let ((k (rec-temp-avoiding v v)) (l (rec-temp-avoiding v v)))
-    (declare (type u8 k l))
-    (rec-record-out
-     (rec-emit-stack-code-line-check (rec-reg :stack-host) (rec-reg :membase) off 8
-                                     (host-rec-lines-at sys.ps1::*code-lines*) k l)))
+  (declare (type (signed-byte 32) off) (type u8 v) (ignorable off v))
+  (rec-stack-if
+   (let ((k (rec-temp-avoiding v v)) (l (rec-temp-avoiding v v)))
+     (declare (type u8 k l))
+     (rec-record-out
+      (rec-emit-stack-code-line-check (rec-reg :stack-host) (rec-reg :membase) off 8
+                                      (host-rec-lines-at sys.ps1::*code-lines*) k l))))
   nil)
 
 ;; The run loop's side of the facts: blocks translated while *REC-SP-DIRECT* is 1 take sp to be in the RAM range

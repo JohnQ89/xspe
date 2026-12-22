@@ -1,0 +1,9 @@
+ok r3000a alu
+ok r3000a br-taken
+ok r3000a br-nottaken
+ok r3000a bne-taken
+ok r3000a jal
+ok r3000a jr
+ok r3000a loads
+ok r3000a alias
+rec_r3000a_ppc: 8 passed, 0 failed

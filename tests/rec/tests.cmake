@@ -137,6 +137,26 @@ xspe_lower_run(rec_n64_a64 rec_n64_a64 NO_ECL
     ${rec_n64_a64_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64a64.lisp)
 set_tests_properties(rec_n64_a64 PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_n64_a64 OPTS --workers ${XSPE_CTIL_WORKERS})
+# PS1 R3000A on PPC64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=ppc, XSPE_MACHINE=ps1,
+# zero-file mipsppc auto-pair + auto-regmap), verifying PPC64 decode and bit-exact execution through isa.ppc
+xspe_mips_files(rec_r3k_ppc_mips "r3000a" ON)
+xspe_ppc_files(rec_r3k_ppc_isa cell OFF)
+block(PROPAGATE rec_r3k_ppc_rec)
+    set(XSPE_LISP)
+    set(XSPE_HOST ppc)
+    set(XSPE_MACHINE ps1)
+    set(XSPE_MACHINE_INTERP OFF)
+    xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${PROJECT_SOURCE_DIR}/src/rec ppc r3000a mips)
+    include(${PROJECT_SOURCE_DIR}/src/rec/files.cmake)
+    set(rec_r3k_ppc_rec ${XSPE_LISP})
+endblock()
+set(rec_r3k_ppc_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/r3kps1.lisp ${rec_r3k_ppc_mips}
+    ${CMAKE_CURRENT_LIST_DIR}/r3kps1stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${XSPE_ISEL_MIPSPPC} ${rec_r3k_ppc_rec})
+xspe_lower_run(rec_r3000a_ppc rec_r3000a_ppc NO_ECL
+    ${rec_r3k_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/r3kppc.lisp)
+set_tests_properties(rec_r3000a_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS rec_r3000a_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # A block that waits in the middle of an access while others run on its host thread (waitcode.lisp): the record of its
 # chain after it, and the run's end when the code region was emptied meanwhile

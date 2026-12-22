@@ -694,7 +694,7 @@
 (defun rec-emit-mask-u32 (dst src mask)
   "DST = SRC & MASK, a 32-bit mask (clobbers ip0 unless MASK is a run of low ones)"
   (declare (type u8 dst src) (type u32 mask))
-  (if (= (logand mask (+ mask 1)) 0)
+  (if (and (> mask 0) (= (logand mask (+ mask 1)) 0))
       (rec-ppc-clrldi dst src (- 64 (integer-length mask)))
       (progn (rec-mov-imm +ppc-ip0+ mask)
              (rec-ppc (ppcw and :rs src :ra dst :rb +ppc-ip0+))))
