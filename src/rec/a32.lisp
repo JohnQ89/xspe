@@ -569,9 +569,13 @@
            (rec-native-set set idx word t)
            (when (/= *rec-cond-patch* 0)
              (rec-patch-rel32 *rec-cond-patch*)
-             ;; the target its plan noted is the next pc only where the condition holds: REC-EMIT-END must
-             ;; take the next pc from the state, not store that target over it
-             (setq *rec-exit-ntargets* 0))
+             ;; the target its plan noted is the next pc only where the condition holds: match
+             ;; guest.lisp by recording both the taken target and the next-instruction fall-through
+             ;; so REC-EMIT-END reads pc from state while keeping 2-way exit classification intact
+             (when (= *rec-writes-npc* 1)
+               (if (= *rec-exit-ntargets* 1)
+                   (rec-note-exit-2 *rec-exit-target0* (wrap 64 (+ at (if (= set 2) 2 4))))
+                   (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
            t))))
 
 (defun rec-count-one (insn)
