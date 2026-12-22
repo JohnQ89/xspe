@@ -24,10 +24,16 @@
                  (fconst :f32 0)
                  (fmul :f32 :rne (gcn-s 0) (gcn-s 1))))))
 
-;; VOP2 6 / VOP3a 262: "D.f = S0.F * S1.f + D.f" ([AMDCI] 13). The generated body was a bare
-;; copy of S0, which dropped the multiply and the accumulated destination.
-(defgcnsem-hand v_mac_legacy_f32 32 "the guide VOP2 6 / VOP3a 262: D.f = S0.F * S1.f + D.f"
-  (gcn-d (fadd :f32 :rne (fmul :f32 :rne (gcn-s 0) (gcn-s 1)) (gcn-d))))
+;; VOP2 6 / VOP3a 262: "D.f = S0.F * S1.f + D.f (DX9 rules, 0.0*x = 0.0)" ([AMDCI] 13).
+;; The generated body was a bare copy of S0, dropping both the legacy multiply and the accumulate.
+(defgcnsem-hand v_mac_legacy_f32 32 "DX9 rule: (0.0*x = 0.0) + D.f ([AMDCI] 13 VOP2 6 / VOP3a 262)"
+  (gcn-d (fadd :f32 :rne
+               (if (fzero-p :f32 (gcn-s 0))
+                   (fconst :f32 0)
+                   (if (fzero-p :f32 (gcn-s 1))
+                       (fconst :f32 0)
+                       (fmul :f32 :rne (gcn-s 0) (gcn-s 1))))
+               (gcn-d))))
 
 ;; VOP3a 336: "D.f = S0.f * S1.f (0.0 * x = 0.0; special INF, NaN, overflow rules)." The
 ;; guide states the same zero rule as the DX9 legacy multiply ([AMDCI] 13 VOP3a 336).
