@@ -379,8 +379,9 @@ src/isa/rx        Renesas RX: RXv1, RXv2, and RXv3 as models of one description 
                   target/rx/insns.decode, tools/isagen/rx.lisp); variable-length CISC, DSP accumulators, string/RMPA,
                   single-precision IEEE 754 FPU (202/202); no machine yet
 src/isa/xtensa    Cadence Tensilica Xtensa: one configuration a build as a model (de233, kc705be, lx106), the
-                  core and its options (FPU, MMU/TLB, debug, timer, cache, system: 307/307), the register window,
-                  XEA2 exceptions and interrupts; a guest, no machine yet
+                  core and its options (FPU, TLB, debug, timer, cache, system), the encodings generated from QEMU's
+                  tables of the three (tools/isagen/xtensa.lisp), the register window, XEA2 exceptions and
+                  interrupts; a guest, no machine yet
 src/isa/vax       the DEC VAX: the VAX-11/780, MicroVAX II, VAX 8600 and NVAX as models of one description
                   (gen/ from binutils, tools/isagen/vax.lisp); a guest ISA, the CPU only, no machine yet
 src/isa/jvm       the Java Virtual Machine: the editions of the specification (JDK 1.0.2 to SE 21) as models of

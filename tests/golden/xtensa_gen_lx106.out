@@ -1,0 +1,27 @@
+204 forms in the table, 204 instructions
+no instruction:
+another word:
+another number of operands:
+0 unsourced:
+rsr.176 is CONFIGID0                             C28CDAFA
+rsr.208 is CONFIGID1                             00001234
+ritlb0: 0                                        00000000
+rdtlb0: 0                                        00000000
+ritlb1: attribute 2 after reset                  60000002
+witlb, ritlb1                                    6000000F
+witlb leaves the data TLB                        60000002
+wdtlb, rdtlb1                                    E0000001
+iitlb removes nothing                            60000004
+idtlb removes nothing                            60000004
+pitlb always hits                                60000001
+pdtlb always hits                                60000001
+rfdo, ring 0: EXCCAUSE (FF none)                 00000000
+rfdd, ring 0: EXCCAUSE (FF none)                 00000000
+wsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
+xsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
+wsr.mmid, ring 0: EXCCAUSE (FF none)             00000000
+wsr.176, ring 0: EXCCAUSE (FF none)              00000000
+litbase                                          12345001
+simcall, ring 0: EXCCAUSE (FF none)              00000000
+20 checks, 0 wrong
+[exit 0]

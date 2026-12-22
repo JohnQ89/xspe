@@ -5,15 +5,15 @@
 ;;;; generated header, MIT). The small configuration of the tests: the
 ;;;; Windowed Register, Loop, 32-bit Divide, MAC16 and Boolean options and
 ;;;; most of the Miscellaneous Operations are not configured, so their
-;;;; encodings are illegal instructions here. Its Extended L32R Option
-;;;; (LITBASE) and other configured options are described, so :undescribed
-;;;; is empty.
+;;;; encodings are illegal instructions here. Its memory protection is the
+;;;; Region Protection Option's.
 
 (in-package :isa.xtensa)
 
 (defmodel lx106 :family xtensa :isa xtensa
   :doc "Xtensa LX3.0.1 as QEMU's lx106 (the ESP8266's core): little-endian, 16 ARs"
   :endian :little
+  :hw-version 230001
   :nareg 16
   :nlevels 2
   :excm-level 1
@@ -30,6 +30,6 @@
   :int-types (:level :level :level :level :level :level :timer :software :edge :edge :edge :edge :edge :edge
               :nmi)
   :features (:density :mul16 :mul32 :nsa :exception :interrupt :high-priority-interrupt :relocatable-vector
-             :unaligned-exception :depc :extended-l32r :debug :timer :prid :extern-regs)
-  :undescribed ())
+             :unaligned-exception :depc :extended-l32r :debug :timer :prid :extern-regs
+             :region-protection))
 (defisa xtensa :width 24 :endian :little :state xtensa :doc "Xtensa, the model lx106")

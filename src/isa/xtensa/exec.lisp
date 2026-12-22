@@ -61,6 +61,8 @@
   (with-isa (xtensa)
     (block xt-sem (raise :illegal) 0)))
 
+(define-unsourced)
+
 ;; (xtensa-execute cpu insn) and (xtensa-decode insn) -> the instruction's
 ;; index or -1, decision trees made from the DEFXT encodings (core's isa.lisp)
 (define-executor xtensa-execute xtensa :illegal xtensa-illegal)
@@ -213,7 +215,6 @@
        (let ((code (xtensa-exc cpu)))
          (cond
            ((= code 0) (loop-back) (step-end))
-           ((= code +exc-refused+) (setf (xtensa-stop cpu) 3))
            (t (setf (xtensa-exc cpu) 0)
               (xtensa-deliver cpu code))))
        (feature-case
@@ -245,6 +246,11 @@
      (set-reg litbase 0)
      (set-reg rasid #x04030201)
      (set-reg cpenable 0)
+     (set-reg atomctl #x28)               ; [XTISA] table 5-186
+     ;; "cache bypass (4'h2) after reset" [XTISA] 4.6.3
+     (feature-case
+       (:region-protection (dotimes (i 8) (set-reg itlb-p i 2) (set-reg dtlb-p i 2)))
+       (t nil))
      (set-reg ccount 0)
      (set-reg threadptr 0)
      (dotimes (i 16) (set-reg fr i 0))

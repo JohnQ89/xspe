@@ -6,15 +6,15 @@
 ;;;; model.lisp). This one is the core that QEMU calls de233_fpu, from its
 ;;;; target/xtensa/core-de233_fpu/core-isa.h [QEMUXT] (Tensilica's
 ;;;; generated header, MIT): the configuration of the tests that compare
-;;;; with qemu-xtensa -cpu de233_fpu (tests/isa/xtensa). Every configured
-;;;; option of this model (including single- and double-precision FP) is
-;;;; described, so :undescribed is empty.
+;;;; with qemu-xtensa -cpu de233_fpu (tests/isa/xtensa).
 
 (in-package :isa.xtensa)
 
 (defmodel de233 :family xtensa :isa xtensa
   :doc "Xtensa LX7.1.3 as QEMU's de233_fpu: little-endian, 32 ARs, every option described here"
   :endian :little
+  :hw-version 281030            ; XCHAL_HW_VERSION
+  :l1d-line 32                  ; XCHAL_DCACHE_LINESIZE
   :nareg 32                     ; XCHAL_NUM_AREGS
   :nlevels 6                    ; XCHAL_NUM_INTLEVELS
   :excm-level 3                 ; XCHAL_EXCM_LEVEL
@@ -36,6 +36,5 @@
   :features (:density :windowed :loop :mul16 :mul32 :div32 :mac16 :sext :nsa :minmax :clamps :boolean
              :exception :interrupt :high-priority-interrupt :relocatable-vector :s32c1i :misc-sr
              :unaligned-exception :depc :release-sync :rings
-             :fp :dfp :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs)
-  :undescribed ())
+             :fp :dfp :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs))
 (defisa xtensa :width 24 :endian :little :state xtensa :doc "Xtensa, the model de233")

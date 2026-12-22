@@ -8,6 +8,8 @@
 ;;;;
 ;;;;   (cpp-read (file ...))       the sources read -> a CPP
 ;;;;   (cpp-array c name)          the elements of an array's initializer, its macros expanded
+;;;;   (cpp-places c)              where each function's body and each array's initializer stands, by name, for a
+;;;;                               source of thousands of them (CPP-INIT-AT reads one there)
 ;;;;   (cpp-value c elt), (cpp-string elt), (cpp-name elt)   an element as an integer, a string, an identifier
 ;;;;   (cpp-eval c tokens)         a constant expression's value
 
@@ -406,6 +408,21 @@
               (let ((toks (coerce (subseq v (1+ j) end) 'list)))
                 (return (values (cpp-init-at (coerce (if expand (cpp-expand c toks) toks) 'simple-vector)
                                                0)))))))))))
+
+(defun cpp-places (c)
+  "where the body of each function and the initializer of each array of C stands: a table, NAME -> the index of its
+   '{' in C's tokens"
+  (let ((v (cpp-tokens c)) (places (make-hash-table :test #'equal)) (name nil) (depth 0))
+    (dotimes (i (length v) places)
+      (let ((tk (aref v i)))
+        (cond ((equal tk "{")
+               (when (and name (zerop depth)) (setf (gethash name places) i))
+               (incf depth))
+              ((equal tk "}") (decf depth) (when (zerop depth) (setq name nil)))
+              ((plusp depth))
+              ((equal tk ";") (setq name nil))
+              ((and (null name) (cpp-id-p tk) (< (1+ i) (length v)) (member (aref v (1+ i)) '("(" "[") :test #'equal))
+               (setq name (cdr tk))))))))
 
 (defun cpp-value (c elt)
   "the integer value of an initializer element (each distinct element is evaluated once)"

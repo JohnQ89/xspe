@@ -66,6 +66,7 @@ licence allows it, and writes Lisp forms the ISA's own macros read
 | `tools/isagen/hppa.lisp` | QEMU's `target/hppa/insns.decode` | `src/isa/hppa/gen/opcodes.lisp` | [src/isa/hppa/README.md](../src/isa/hppa/README.md) |
 | `tools/isagen/rx.lisp` | QEMU's `target/rx/insns.decode` | `src/isa/rx/gen/opcodes.lisp` | [src/isa/rx/README.md](../src/isa/rx/README.md) |
 | `tools/isagen/tricore.lisp` | QEMU's `target/tricore` (`tricore-opcodes.h`, `csfr.h.inc`) | `src/isa/tricore/gen` | [src/isa/tricore/README.md](../src/isa/tricore/README.md) |
+| `tools/isagen/xtensa.lisp` | QEMU's `target/xtensa/core-*/xtensa-modules.c.inc` and `core-isa.h` | `src/isa/xtensa/gen/opcodes.lisp` | [src/isa/xtensa/README.md](../src/isa/xtensa/README.md) |
 | `tools/isagen/gbsm83.lisp` | gbdev's gb-opcodes (`Opcodes.json`) | `src/isa/gbsm83/gen` | [src/isa/gbsm83/README.md](../src/isa/gbsm83/README.md) |
 | `tools/isagen/gcdsp.lisp` | the LaTeX source of the GameCube DSP's user's manual, for its facts | `src/isa/gcdsp/gen` | [src/isa/gcdsp/README.md](../src/isa/gcdsp/README.md) |
 | `tools/isagen/spirv.lisp` | SPIRV-Headers' JSON grammar | `src/isa/spirv/gen` | [src/isa/spirv/README.md](../src/isa/spirv/README.md) |

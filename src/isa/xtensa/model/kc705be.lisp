@@ -6,13 +6,16 @@
 ;;;; the tests (qemu-xtensaeb -cpu test_kc705_be): the instruction word's
 ;;;; fields in the big-endian order and big-endian memory (defxt.lisp,
 ;;;; state.lisp). It adds the 32-bit high multiply (MULUH, MULSH) to the
-;;;; options of de233, and has no FPU.
+;;;; options of de233, and has no FPU. Its audio engine, HiFi2, is named by
+;;;; the table and refused (README.md).
 
 (in-package :isa.xtensa)
 
 (defmodel kc705be :family xtensa :isa xtensa
   :doc "Xtensa LX6.0.2 as QEMU's test_kc705_be: big-endian, 32 ARs"
   :endian :big
+  :hw-version 260002
+  :l1d-line 32
   :nareg 32
   :nlevels 6
   :excm-level 4
@@ -30,6 +33,5 @@
   :features (:density :windowed :loop :mul16 :mul32 :mul32high :div32 :mac16 :sext :nsa :minmax :clamps
              :boolean :exception :interrupt :high-priority-interrupt :relocatable-vector :s32c1i :misc-sr
              :unaligned-exception :depc :release-sync :rings
-             :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs)
-  :undescribed ())
+             :coprocessor :debug :mmu :icache :dcache :timer :prid :threadptr :extern-regs))
 (defisa xtensa :width 24 :endian :big :state xtensa :doc "Xtensa, the model kc705be")

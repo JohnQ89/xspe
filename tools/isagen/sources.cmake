@@ -147,6 +147,11 @@ foreach(p opcodes csfr)
         TARGET tricore-regen SETTINGS dir=${XSPE_QEMU_TRICORE_DIR} "version=commit ${xspe_qemu_version}" part=${p})
 endforeach()
 
+# Xtensa: the tables of QEMU's cores in target/xtensa (cmake/deps.cmake), one for each model of the ISA
+xspe_isagen(xtensa SOURCE xtensa.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/xtensa/gen/opcodes.lisp
+    SETTINGS dir=${XSPE_QEMU_XTENSA_DIR} "version=commit ${xspe_qemu_version}"
+        configs=de233:de233_fpu/kc705be:test_kc705_be/lx106:lx106)
+
 # The PSP's error codes: pspsdk's pspkerror.h (cmake/deps.cmake)
 xspe_isagen(psp_sce SOURCE psp.lisp OUT ${PROJECT_SOURCE_DIR}/src/sys/psp/gen/sce.lisp TARGET psp-regen
     SETTINGS in=${XSPE_PSPSDK_DIR}/src/user/pspkerror.h version=${XSPE_PSPSDK_VERSION})

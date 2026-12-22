@@ -20,7 +20,9 @@
 
 ;;; ---- model completeness check (all 3 models: de233, kc705be, lx106) ---------------
 
-(dfp-check "no undescribed options" (xt-prop :undescribed) nil)
+(dfp-check "ADD.D is an instruction where the model has :dfp"
+           (and (find "ADD.D" (isa-insn-list 'xtensa) :key (lambda (i) (symbol-name (insn-name i))) :test #'string=) t)
+           (xt-model-has :dfp))
 
 ;;; ---- models without :dfp: DFP words must decode as illegal (EXCCAUSE=0) -----------
 

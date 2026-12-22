@@ -1,4 +1,4 @@
-;;;; defxt.lisp - Xtensa encodings in the manual's formats, in either byte order, and DEFXT, an instruction with its semantics.
+;;;; defxt.lisp - Xtensa encodings (generated, gen/opcodes.lisp) and DEFXT, an instruction's semantics joined to its encoding by name.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The instruction word. An instruction is 24 bits, or 16 bits with the
@@ -7,120 +7,113 @@
 ;;;; endian, the first byte is bits 7..0; big-endian, the first byte is bits
 ;;;; 23..16 (exec.lisp, XTENSA-FETCH). A 16-bit instruction is then the
 ;;;; word's first two bytes, and the third byte (the next instruction's) is
-;;;; not decoded.
+;;;; not decoded. The big-endian word is not the little-endian one with its
+;;;; bytes swapped: the units of its format are in the reverse order, each
+;;;; with its own bits in their order [XTISA] 7.1.
 ;;;;
-;;;; The formats [XTISA] 7.1. "Each chart shows both big-endian and
-;;;; little-endian encodings ... The vertical bars in the formats indicate
-;;;; the points at which the opcode is separated, reversed in order, and
-;;;; reassembled to arrive at the opposite endianness format" [XTISA] 7.1.
-;;;; So a format is a list of units, each with its width; the little-endian
-;;;; word lists the units from bit 23 down (the manual's "Little End."
-;;;; charts), and the big-endian word is the same units in the reverse
-;;;; order, each unit's own bits kept in their order:
+;;;; The encodings come from the configurations' own tables in QEMU
+;;;; [QEMUXT] through tools/isagen/xtensa.lisp, one form per instruction:
 ;;;;
-;;;;   RRR    op2 op1 r s t op0          (4 4 4 4 4 4)
-;;;;   RRI8   imm8 r s t op0             (8 4 4 4 4)
-;;;;   RI16   imm16 t op0                (16 4 4)
-;;;;   RSR    op2 op1 sr t op0           (4 4 8 4 4)
-;;;;   CALL   offset n op0               (18 2 4)
-;;;;   CALLX  op2 op1 r s m n op0        (4 4 4 4 2 2 4)
-;;;;   BRI8   imm8 r s m n op0           (8 4 4 2 2 4)
-;;;;   BRI12  imm12 s m n op0            (12 4 2 2 4)
-;;;;   RRRN   r s t op0                  (4 4 4 4), 16 bits
-;;;;   RI7    imm7[3:0] s (i imm7[6:4]) op0       16 bits, the third unit
-;;;;   RI6    imm6[3:0] s (i z imm6[5:4]) op0     one unit of 4 bits
+;;;;   (defxtenc extui :in (:de233 :kc705be :lx106)
+;;;;     :le "op2:4 010 saehi:1 rr:4 saelo:4 tt:4 0000"
+;;;;     :be "0000 tt:4 saelo:4 rr:4 010 saehi:1 op2:4"
+;;;;     :ar (rr tt) :syntax "extui arr, art, sae, op2p1")
 ;;;;
-;;;; A 16-bit format has an undecoded unit of 8 bits before it (little-
-;;;; endian: bits 23..16) or after it (big-endian: bits 7..0).
+;;;; DEFXTENC only records it: the word in the two byte orders, the models
+;;;; that have it, and its AR registers. The fields r, s and t are RR, SS and
+;;;; TT (T is Lisp's); the others keep the table's names, hi and lo for the
+;;;; two pieces of one. The semantics name the instruction:
 ;;;;
-;;;; An encoding names its format and gives each unit: an integer (fixed
-;;;; bits), a symbol (a field of the unit's width), or a list of parts
-;;;; ((value-or-field width) ...) whose widths make the unit's; the symbol _
-;;;; is bits that are not decoded:
+;;;;   (defxt name options... body)
 ;;;;
-;;;;   (:rrr 8 0 r s t 0)                         ADD
-;;;;   (:rrr ((0 3) (sahi 1)) 1 r s salo 0)       SLLI
+;;;; is its DEFINSN when the build's configuration has it, and nothing when
+;;;; only another one has. A name that no table has is an error. Options:
 ;;;;
-;;;; The semantics: (defxt name encoding options... body). Options:
-;;;;
-;;;;   (:feature f...)   the instruction exists only in a configuration with
-;;;;                     these options (core's definsn, model.lisp)
 ;;;;   (:asm "mnemonic" operand...)   the assembler's operands (asm.lisp)
 ;;;;   (:doc "...")
-;;;;   (:ar f...)        the fields that name an AR: the window overflow
-;;;;                     test of [XTISA] 4.7.1.3 for the highest of them
-;;;;                     (state.lisp, WINDOW-CHECK)
-;;;;   (:quad form)      the quad of that test given as a form (CALLn,
-;;;;                     ENTRY: the manual's WindowCheck arguments)
+;;;;   (:quad form)      the quad of the window overflow test of [XTISA]
+;;;;                     4.7.1.3 (state.lisp, WINDOW-CHECK) as a form (ENTRY).
+;;;;                     Without it the test is of the highest AR that the
+;;;;                     table says the instruction names
 ;;;;   (:privileged)     a privileged instruction: in a ring other than 0
 ;;;;                     a privileged instruction exception [XTISA] 4.4.1.5
+;;;;   (:option f)       the option of the instruction's register: the table
+;;;;                     has the encoding in a configuration without it, where
+;;;;                     it is an illegal instruction ([QEMUXT] translate.c,
+;;;;                     test_exceptions_sr)
 ;;;;
 ;;;; The body runs in a block XT-SEM, which a raise leaves (state.lisp).
+;;;;
+;;;; A form of the table that no DEFXT describes is a DEFINSN all the same,
+;;;; UNSOURCED (DEFINE-UNSOURCED, exec.lisp): the decoder knows it, and to run
+;;;; it stops with its name.
 
 (in-package :isa.xtensa)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *xt-formats*
-    '((:rrr 4 4 4 4 4 4) (:rri4 4 4 4 4 4 4) (:rri8 8 4 4 4 4) (:ri16 16 4 4) (:rsr 4 4 8 4 4)
-      (:call 18 2 4) (:callx 4 4 4 4 2 2 4) (:bri8 8 4 4 2 2 4) (:bri12 12 4 2 2 4)
-      (:rrrn 4 4 4 4) (:ri7 4 4 4 4) (:ri6 4 4 4 4))
-    "each format and its units' widths, the little-endian word's order (from bit 23 down)")
+  (defvar *xt-encodings* (make-hash-table :test 'eq)
+    "name -> (encoding ar syntax bytes) in the build's configuration, or :ELSEWHERE when only others have it")
+  (defvar *xt-names* nil "the names of the build's configuration, the last of the table first")
 
-  (defun xt-narrow-format-p (format) (member format '(:rrrn :ri7 :ri6)))
+  (defun xt-note-encoding (name models le be ar syntax bytes)
+    (cond ((member (symbol-name (isa-model 'xtensa)) models :key #'symbol-name :test #'string=)
+           (unless (consp (gethash name *xt-encodings*)) (push name *xt-names*))
+           (setf (gethash name *xt-encodings*) (list (if (xt-big-p) be le) ar syntax bytes)))
+          ((null (gethash name *xt-encodings*)) (setf (gethash name *xt-encodings*) :elsewhere)))
+    name)
 
-  (defun xt-unit-string (unit width)
-    "UNIT of WIDTH bits as an encoding string's part"
-    (flet ((part (v w)
-             (cond ((integerp v)
-                    (unless (< v (ash 1 w)) (error "defxt: ~D does not fit ~D bits" v w))
-                    (format nil "~v,'0B" w v))
-                   ((and (symbolp v) (string= (symbol-name v) "_")) (make-string w :initial-element #\-))
-                   ((symbolp v) (format nil "~(~A~):~D" v w))
-                   (t (error "defxt: bad part ~S" v)))))
-      (if (consp unit)
-          (progn
-            (unless (= (reduce #'+ unit :key #'second) width)
-              (error "defxt: the unit ~S is not ~D bits" unit width))
-            (format nil "~{~A~^ ~}" (mapcar (lambda (p) (part (first p) (second p))) unit)))
-          (part unit width))))
+  (defun xt-names () "the table's names in the build's configuration, in its order" (reverse *xt-names*))
 
-  (defun xt-encoding (spec &optional (big (xt-big-p)))
-    "the 24-bit encoding string of SPEC ((format unit...)) in the configuration's byte order (BIG: big-endian)"
-    (let* ((widths (or (cdr (assoc (first spec) *xt-formats*))
-                       (error "defxt: no format ~S" (first spec))))
-           (units (rest spec)))
-      (unless (= (length widths) (length units))
-        (error "defxt: the format ~S has ~D units: ~S" (first spec) (length widths) spec))
-      (let ((parts (mapcar #'xt-unit-string units widths)))
-        (when (xt-narrow-format-p (first spec))
-          (push "--------" parts))
-        (format nil "~{~A~^ | ~}" (if big (reverse parts) parts)))))
+  (defun xt-entry (name)
+    "the table's (encoding ar syntax bytes) of NAME, NIL when the build's configuration does not have it"
+    (let ((e (gethash name *xt-encodings*)))
+      (cond ((null e) (error "DEFXT ~S: no such encoding in gen/opcodes.lisp" name))
+            ((consp e) e))))
 
-  (defun xt-ar-quad (fields)
-    "the quad of the highest AR of FIELDS, a form"
-    (cond ((null fields) 0)
-          ((null (cdr fields)) `(ash ,(first fields) -2))
-          (t `(max ,@(mapcar (lambda (f) `(ash ,f -2)) fields))))))
+  (defun xt-encoding (name) "the 24-bit encoding string of NAME, or NIL" (first (xt-entry name)))
 
-(defmacro defxt (name spec &rest options-and-body)
-  (let ((opts nil) (ar nil) (quad nil) (priv nil) (body options-and-body))
+  (defun xt-ar-quad (ar)
+    "the quad of the highest AR of AR (fields and register numbers), a form"
+    (let ((qs (mapcar (lambda (a) (if (integerp a) (floor a 4) `(ash ,a -2))) ar)))
+      (if (rest qs) `(max ,@qs) (or (first qs) 0)))))
+
+(defmacro defxtenc (name &key in le be ar bytes syntax)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (xt-note-encoding ',name ',in ,le ,be ',ar ,syntax ,bytes)))
+
+(defmacro defxt (name &rest options-and-body)
+  (let ((entry (xt-entry name)) (opts nil) (quad nil) (priv nil) (there t) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
           do (let ((o (pop body)))
                (case (car o)
-                 (:ar (setq ar (cdr o)))
                  (:quad (setq quad (second o)))
                  (:privileged (setq priv t))
+                 (:option (setq there (xt-model-has (second o))))
                  (t (push o opts)))))
-    (setq opts (nreverse opts))
-    (let* ((q (or quad (xt-ar-quad ar)))
-           (b (if (eql q 0) `(progn ,@body) `(window-check ,q ,@body))))
-      (when priv (setq b `(privileged ,b)))
-      `(definsn xtensa ,name ,(xt-encoding spec) ,@opts
-         (block xt-sem ,b 0)))))
+    (when entry
+      (let* ((q (or quad (xt-ar-quad (second entry))))
+             (b (if (eql q 0) `(progn ,@body) `(window-check ,q ,@body))))
+        (when priv (setq b `(privileged ,b)))
+        `(definsn xtensa ,name ,(first entry) ,@(nreverse opts)
+           (block xt-sem ,(if there b '(raise :illegal)) 0))))))
 
-;; the same body for several instructions: (defxt* ((name spec) ...) options... body)
-(defmacro defxt* (names-and-specs &rest options-and-body)
-  `(progn ,@(mapcar (lambda (n) `(defxt ,(first n) ,(second n) ,@options-and-body)) names-and-specs)))
+;; one body for several instructions, whose assembler operands are OPERANDS
+(defmacro defxt* (names operands &rest options-and-body)
+  `(progn ,@(mapcar (lambda (n) `(defxt ,n (:asm ,(string-downcase (symbol-name n)) ,@operands) ,@options-and-body))
+                    names)))
+
+;; the table's forms that no DEFXT above describes (README.md lists them)
+(defmacro define-unsourced ()
+  (let ((there (make-hash-table :test 'eq)))
+    (dolist (i (isa-insn-list 'xtensa)) (setf (gethash (insn-name i) there) t))
+    `(progn
+       ,@(loop for name in (xt-names)
+               for (encoding nil syntax bytes) = (xt-entry name)
+               unless (gethash name there)
+                 collect `(definsn xtensa ,name ,encoding (:doc ,syntax)
+                            (unsourced ,(if bytes
+                                            (format nil "[QEMUXT]: a bundle of ~D bytes, names and encodings only" bytes)
+                                            "[QEMUXT]: name and encoding only")))))))
 
 ;;; ---- immediates [XTISA] 7.2, 6 ----------------------------------------------------
 

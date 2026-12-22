@@ -36,3 +36,16 @@
 
 (defun summary ()
   (format t "~D checks, ~D wrong~%" *checks* *fails*))
+
+;; BODY in a configuration with option FEATURE
+(defmacro on (feature &body body) `(when (xt-model-has ,feature) ,@body))
+
+;; run FORMS from #x1000 with the AR values INIT ((n v) ...) for N steps; -> the CPU
+(defun run-forms (forms init &optional (n 1))
+  (let ((cpu (setup forms)))
+    (loop for (r v) in init do (set-ar cpu r v))
+    (steps cpu n)))
+
+;; one instruction, one AR checked
+(defun check1 (what form init r expected)
+  (want what (ar (run-forms (list form) init) r) expected))

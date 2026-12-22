@@ -6073,14 +6073,27 @@ documents, read for facts.
   `translate.c`, `op_helper.c`, `win_helper.c`, `exc_helper.c` and `cpu.h`
   are BSD-3-Clause (Max Filippov, Open Source and Linux Lab); the
   `core-*/core-isa.h` and `core-*/xtensa-modules.c.inc` files are MIT
-  (Tensilica). Read as facts, written again in Lisp: the special register
-  numbers and the PS fields (cpu.h), WSR.PS's mask (translate_wsr_ps), the
-  window overflow and underflow delivery (window_check,
-  test_underflow_retw), the general exception (exception_cause), the
-  interrupt levels (handle_interrupt), the illegal cases of ENTRY and RETW,
-  the privileged instructions, the instruction length (length_table), and
-  the configurations de233_fpu, test_kc705_be and lx106 (core-isa.h:
-  src/isa/xtensa/model). No code is ported.
+  (Copyright (c) 2003-2020 Tensilica Inc.). Read as facts, written again in
+  Lisp: the special register numbers and the PS fields (cpu.h), WSR.PS's
+  mask (translate_wsr_ps), the window overflow and underflow delivery
+  (window_check, test_underflow_retw), the general exception
+  (exception_cause), the interrupt levels (handle_interrupt), the illegal
+  cases of ENTRY and RETW, the privileged instructions, the instruction
+  length (length_table), and the configurations de233_fpu, test_kc705_be and
+  lx106 (core-isa.h: src/isa/xtensa/model). No code is ported.
+  The encodings are generated (tools/isagen/xtensa.lisp to
+  src/isa/xtensa/gen/opcodes.lisp) from the tree that cpmfile.json pins
+  (`qemu`, commit `08c9bbb825148dec9669f5184ecf18823bb6d631`), whose
+  xtensa-modules.c.inc have the SHA-256
+  `70717c4060f356ad038def74241c4de76cbd57758edd19616ad449222a04d0a7`
+  (core-de233_fpu),
+  `953cda24820aaaf6bc9e9154f6c36b8d1d3190ad5c83abaa3ea30a113d5d11bd`
+  (core-test_kc705_be) and
+  `93d7e5c031fbf31effe0f2da20a5fddae5c41c3c527722996de26fb279e124d5`
+  (core-lx106). The same commit's `translate.c` gives, as facts, what the
+  forms do that [XTISA] does not have (SALT, S32NB, EXPSTATE, ERACCESS,
+  PREFCTL, DIWBUI.P, the encodings that are illegal: XTENSA_OP_ILL and
+  test_exceptions_sr).
 - **[QEMUXT-RUN]** qemu-xtensa and qemu-xtensaeb 10.0.13 (Debian 13
   packages), linux-user, `-cpu de233_fpu`, `-cpu lx106` and `-cpu
   test_kc705_be`, `-one-insn-per-tb -d cpu`: the final registers of
@@ -6093,12 +6106,15 @@ documents, read for facts.
   tests/isa/xtensa/encref.py writes encref.lisp (189 forms and a program of
   143 bytes). llvm-mc-22 has no big-endian Xtensa and no SSA8B, L32AI or
   S32RI.
-- **[BINUTILS-XT]** GNU binutils, `bfd/xtensa-modules.c` (GPL-3.0-or-later),
-  the opcode tables of the generic Xtensa configuration. *Not read for
-  this work*: the same tables are in [QEMUXT]'s xtensa-modules.c.inc
-  (MIT), and the encodings were checked with [LLVMMC-XT]. A generator
-  tools/xtgen from these tables is an open question (docs/todo.md,
-  "Xtensa").
+- **[LLVMTD-XT]** LLVM, main at `a9b3c3f36e3a7aa55863319fc716f9665aa13fd1`,
+  `llvm/lib/Target/Xtensa/*.td` (Apache-2.0 WITH LLVM-exception), as
+  `llvm-tblgen --dump-json` gives it: the 276 of its instructions that the
+  table of de233 has have the same fixed bits and the same free ones
+  (compared once, 2026-12-22; not a ctest).
+- **[BINUTILS-XT]** GNU binutils, `bfd/xtensa-modules.c`
+  (GPL-2.0-or-later), the opcode tables of the generic Xtensa
+  configuration. *Not read for this work*: the same tables are in
+  [QEMUXT]'s xtensa-modules.c.inc (MIT).
 
 ### Atmel/Microchip AVR (src/isa/avr, tools/isagen/avr.lisp)
 

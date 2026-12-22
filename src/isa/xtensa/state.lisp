@@ -37,6 +37,10 @@
 ;;;;   interrupt intenable       the Interrupt Option [XTISA] 4.4.4: the
 ;;;;                pending bits (RSR.INTERRUPT, written by WSR.INTSET and
 ;;;;                WSR.INTCLEAR and by the machine's lines) and the enables
+;;;;   eraccess atomctl prefctl  special registers that keep what is written
+;;;;                (sys.lisp): the external registers' access, S32C1I's way
+;;;;                in each kind of memory, the prefetch
+;;;;   expstate     the 32 output bits of the GPIO32 option, user register 230
 ;;;;   misc         MISC0-MISC3 of the Miscellaneous Special Registers Option
 ;;;;   exc faddr    an exception left by an instruction, and its address
 ;;;;                (EXCVADDR once delivered, exec.lisp)
@@ -54,8 +58,8 @@
 ;;;; The window overflow check [XTISA] 4.7.1.3: before an instruction that
 ;;;; names an AR of the quad q (a4-a7: 1, a8-a11: 2, a12-a15: 3) runs,
 ;;;; when CWOE is 1 and one of WindowStart[WindowBase+1 .. WindowBase+q] is
-;;;; set, the instruction raises a window overflow instead (defxt.lisp's
-;;;; :ar option, WINDOW-CHECK). CWOE is PS.WOE, or 0 while PS.EXCM is 1
+;;;; set, the instruction raises a window overflow instead (defxt.lisp,
+;;;; WINDOW-CHECK). CWOE is PS.WOE, or 0 while PS.EXCM is 1
 ;;;; [XTISA] 4.4.1.8.
 
 (in-package :isa.xtensa)
@@ -124,10 +128,14 @@
   (configid1 0 :type (unsigned-byte 32))
   (prid 0 :type (unsigned-byte 32))
   (cpenable 0 :type (unsigned-byte 32))
+  (eraccess 0 :type (unsigned-byte 32))
+  (atomctl 0 :type (unsigned-byte 32))
+  (prefctl 0 :type (unsigned-byte 32))
   (ccount 0 :type (unsigned-byte 32))
   (ccompare (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (3)))
   (threadptr 0 :type (unsigned-byte 32))
+  (expstate 0 :type (unsigned-byte 32))
   (er (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (fr (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -154,10 +162,6 @@
     (model-has-all (isa-model 'xtensa) (list feature)))
 
   (defun xt-model-value (key) (xt-prop key))
-
-  (defun xt-undescribed-p (option)
-    "is OPTION configured but not described (refused)?"
-    (and (member option (xt-prop :undescribed)) t))
 
   (defun xt-nareg () (xt-prop :nareg))
 
@@ -213,8 +217,9 @@
   (debugcause :width 32) (icount :width 32) (icountlevel :width 32)
   (configid0 :width 32) (configid1 :width 32) (prid :width 32)
   (cpenable :width 32)
+  (eraccess :width 16 :storage 32) (atomctl :width 6 :storage 32) (prefctl :width 32)
   (ccount :width 32) (ccompare :count 3 :width 32)
-  (threadptr :width 32)
+  (threadptr :width 32) (expstate :width 32)
   (er :count 256 :width 32)
   (fr :count 16 :width 64) (fcr :width 32) (fsr :width 32))
 
@@ -303,9 +308,9 @@
 ;;;
 ;;; docs/norm.md, topic 3, with the kinds of Xtensa beyond the standard
 ;;; ones: :alloca (MOVSP's AllocaCause), :window-overflow and
-;;; :window-underflow (the window exceptions of [XTISA] 4.7.1.3 and RETW),
-;;; :not-described (a refusal). The step delivers them (exec.lisp); a
-;;; body raises and writes nothing else (:exit leaves the body).
+;;; :window-underflow (the window exceptions of [XTISA] 4.7.1.3 and RETW).
+;;; The step delivers them (exec.lisp); a body raises and writes nothing
+;;; else (:exit leaves the body).
 
 (defconstant +exc-illegal+ 1)            ; IllegalInstructionCause (0)
 (defconstant +exc-syscall+ 2)            ; SyscallCause (1)
@@ -315,13 +320,10 @@
 (defconstant +exc-alignment+ 6)          ; LoadStoreAlignmentCause (9)
 (defconstant +exc-window-overflow+ 7)    ; WindowOverflow4, 8 or 12
 (defconstant +exc-window-underflow+ 8)   ; WindowUnderflow4, 8 or 12
-(defconstant +exc-refused+ 9)            ; not described yet: the step stops
 (defconstant +exc-debug+ 10)             ; BREAK / BREAK.N debug exception
 (defconstant +exc-cp0-disabled+ 11)      ; Coprocessor0Disabled (cause 32)
 
 ;;; what a refusal names (xtensa-refused)
-(defconstant +refused-option+ 1)         ; an instruction of an option configured but not described
-(defconstant +refused-sr+ 2)             ; a special register of such an option
 (defconstant +refused-delivery+ 3)       ; an exception the configuration cannot deliver (no Exception Option)
 
 (defexceptions xtensa :place (xtensa-exc cpu)
@@ -330,12 +332,7 @@
   :kinds ((:illegal +exc-illegal+) (:syscall +exc-syscall+) (:alloca +exc-alloca+)
           (:divide-error +exc-divide+) (:privileged +exc-privileged+) (:alignment +exc-alignment+)
           (:window-overflow +exc-window-overflow+) (:window-underflow +exc-window-underflow+)
-          (:not-described +exc-refused+) (:debug +exc-debug+) (:cp0-disabled +exc-cp0-disabled+)))
-
-;; refuse what is not described yet: WHAT (a +refused-...+) recorded, the
-;; step stops; never a silent wrong result (CLAUDE.md)
-(defmacro refuse (what)
-  `(progn (setf (xtensa-refused cpu) ,what) (raise :not-described)))
+          (:debug +exc-debug+) (:cp0-disabled +exc-cp0-disabled+)))
 
 ;;; ---- memory ------------------------------------------------------------------------
 ;;;

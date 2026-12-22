@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [XTISA] 4.3.7, the pages UMUL.AA.*, MUL.*, MULA.*, MULS.*, LDINC and
-;;;; LDDEC of chapter 6, and the tables 7-221 to 7-231 (op0 = 4).
+;;;; LDDEC of chapter 6.
 ;;;;
 ;;;; An instruction multiplies half of its first operand m1 by half of its
 ;;;; second m2: bit 0 of "half" takes m1's bits 31..16 (else 15..0), bit 1
@@ -48,46 +48,42 @@
       (:muls `(set-acc40 (- (acc40) (* (sext 16 ,a) (sext 16 ,b))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *mac16-ops* '((:umul 0) (:mul 1) (:mula 2) (:muls 3)))
+  (defparameter *mac16-ops* '(:umul :mul :mula :muls))
   (defparameter *mac16-halves* '("LL" "HL" "LH" "HH"))
 
-  ;; each kind: its op2, its operands' r, s and t units, the forms of m1
-  ;; and m2, the assembler's operands, the AR fields
+  ;; each kind: the forms of m1 and m2, the assembler's operands
   (defparameter *mac16-kinds*
-    '((:aa 7 0 ss tt (reg ar ss) (reg ar tt) (ss tt) (ss tt))
-      (:ad 3 0 ss ((0 1) (y 1) (0 2)) (reg ar ss) (reg m (+ 2 y)) (ss (:my y)) (ss))
-      (:da 6 ((0 1) (x 1) (0 2)) 0 tt (reg m x) (reg ar tt) ((:mx x) tt) (tt))
-      (:dd 2 ((0 1) (x 1) (0 2)) 0 ((0 1) (y 1) (0 2)) (reg m x) (reg m (+ 2 y)) ((:mx x) (:my y)) ())))
+    '((:aa (reg ar ss) (reg ar tt) (ss tt))
+      (:ad (reg ar ss) (reg m (+ 2 y)) (ss (:my y)))
+      (:da (reg m x) (reg ar tt) ((:mx x) tt))
+      (:dd (reg m x) (reg m (+ 2 y)) ((:mx x) (:my y)))))
 
-  ;; the load forms: kind, op2 for LDINC and LDDEC, the t unit, m2, the
-  ;; assembler's last operand, the AR fields
+  ;; the load forms: kind, m2, the assembler's last operand
   (defparameter *mac16-loads*
-    '((:da 4 5 tt (reg ar tt) tt (ss tt))
-      (:dd 0 1 ((0 1) (y 1) (0 2)) (reg m (+ 2 y)) (:my y) (ss))))
+    '((:da (reg ar tt) tt)
+      (:dd (reg m (+ 2 y)) (:my y))))
 
   (defun mac16-name (&rest parts)
     (intern (format nil "~{~A~^.~}" (mapcar #'string-upcase parts)) :isa.xtensa)))
 
 (defmacro def-mac16 ()
   `(progn
-     ,@(loop for (kind op2 r s tu m1 m2 asm ars) in *mac16-kinds*
-             append (loop for (op opn) in *mac16-ops*
+     ,@(loop for (kind m1 m2 asm) in *mac16-kinds*
+             append (loop for op in *mac16-ops*
                           unless (and (eq op :umul) (not (eq kind :aa)))
                             append (loop for half below 4
                                          for name = (mac16-name op kind (nth half *mac16-halves*))
-                                         collect `(defxt ,name (:rrr ,op2 ,(+ (* 4 opn) half) ,r ,s ,tu 4)
+                                         collect `(defxt ,name
                                                     (:asm ,(string-downcase (symbol-name name)) ,@asm)
                                                     (:doc ,(format nil "~A ~(~A~) (MAC16)" name op))
-                                                    (:feature :mac16) (:ar ,@ars)
                                                     (mac16-op ,op ,half ,m1 ,m2)))))
-     ,@(loop for (kind inc dec tu m2 asm2 ars) in *mac16-loads*
-             append (loop for (suffix op2 delta) in `(("LDINC" ,inc 4) ("LDDEC" ,dec -4))
+     ,@(loop for (kind m2 asm2) in *mac16-loads*
+             append (loop for (suffix delta) in '(("LDINC" 4) ("LDDEC" -4))
                           append (loop for half below 4
                                        for name = (mac16-name :mula kind (nth half *mac16-halves*) suffix)
-                                       collect `(defxt ,name (:rrr ,op2 ,(+ 8 half) ((0 1) (x 1) (w 2)) ss ,tu 4)
+                                       collect `(defxt ,name
                                                   (:asm ,(string-downcase (symbol-name name)) (:mw w) ss (:mx x) ,asm2)
                                                   (:doc ,(format nil "~A: MULA and a load of mw (MAC16)" name))
-                                                  (:feature :mac16) (:ar ,@ars)
                                                   (let ((v (wrap 32 (+ (reg ar ss) ,delta))))
                                                     (with-ea (a 32 v)
                                                       (let ((d (mem 32 a)))
@@ -98,14 +94,12 @@
 (def-mac16)
 
 ;; LDINC and LDDEC mw, as
-(defxt ldinc (:rrr 8 0 ((0 2) (w 2)) ss 0 4) (:asm "ldinc" (:mw w) ss) (:doc "LDINC mw, as") (:feature :mac16)
-  (:ar ss)
+(defxt ldinc (:asm "ldinc" (:mw w) ss) (:doc "LDINC mw, as")
   (let ((v (wrap 32 (+ (reg ar ss) 4))))
     (with-ea (a 32 v)
       (set-reg m w (mem 32 a))
       (set-reg ar ss v))))
-(defxt lddec (:rrr 9 0 ((0 2) (w 2)) ss 0 4) (:asm "lddec" (:mw w) ss) (:doc "LDDEC mw, as") (:feature :mac16)
-  (:ar ss)
+(defxt lddec (:asm "lddec" (:mw w) ss) (:doc "LDDEC mw, as")
   (let ((v (wrap 32 (- (reg ar ss) 4))))
     (with-ea (a 32 v)
       (set-reg m w (mem 32 a))

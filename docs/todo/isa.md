@@ -23,7 +23,7 @@ Back to [docs/todo.md](../todo.md).
 
 ## Xtensa
 
-[src/isa/xtensa/README.md](../../src/isa/xtensa/README.md). The guest ISA and all configured options across `de233`, `kc705be`, and `lx106` (including single- and double-precision FPU `:fp`/`:dfp`, MMU/TLB, debug, timer, cache and system; `:undescribed` is `()` on all three models) are described and tested. This is
+[src/isa/xtensa/README.md](../../src/isa/xtensa/README.md). The encodings of `de233`, `kc705be` and `lx106` are generated, and each form that has a source has a body. This is
 the work that is not done, and the decisions that the maintainer must make.
 
 Open decisions (the current choice is the first option):
@@ -34,9 +34,8 @@ Open decisions (the current choice is the first option):
 3. **The form of the register window.** (a) a view of 16 registers and a copy at each rotation, as IA-64 and QEMU
    do (b) a physical file indexed through WindowBase in each access (c) a core form `defregs :window` that the
    matcher knows.
-4. **The encodings.** (a) written by hand in the manual's formats, checked by llvm-mc (b) a generator
-   `tools/xtgen` from a configuration's `xtensa-modules.c.inc` (MIT, in QEMU) or binutils' `xtensa-modules.c`,
-   with a `_regen` test.
+4. **The encodings.** Decided by Liz (2026-12-22): a generator (`tools/isagen/xtensa.lisp`, from the
+   configurations' `xtensa-modules.c.inc` in QEMU, `xtensa_regen`), and every form a `DEFINSN`.
 5. **The loop-back's `taken` flag.** (a) a scratch register of the state (b) a field of core's `defcontrol`.
 6. **ENTRY and RETW in the undefined cases.** (a) an illegal instruction exception, as QEMU does (b)
    `undefined`.
@@ -45,10 +44,8 @@ Work not done:
 
 - **The QEMU run as a test.** The program's registers were compared with qemu-xtensa and qemu-xtensaeb by hand. Add
   a `qemuref.py` and a committed reference, as Hexagon has.
-- **Not checked by an assembler:** SSA8B, L32AI and S32RI (llvm-mc-22 has none of them), and every big-endian
-  encoding (llvm-mc-22 has no big-endian Xtensa; the program agrees with qemu-xtensaeb).
-
-- **Not described:** SIMCALL, FLIX, ATOMCTL, the MPU, the region protection.
+- **Not described:** the HiFi2 operations of `kc705be` (no source that we may use), LDDR32.P and SDDR32.P, special
+  register 243, S32C1I by ATOMCTL, an access that a TLB translates or refuses, the MPU.
 - **Not tested:** the interrupts (levels, NMI, WAITI), RFI, RFWO and RFWU in a window handler, MAC16's semantics,
   the Boolean Option's semantics, double exceptions.
 - **SBCL and ECL** are not on the machine where the description was written: the ECL oracle has not run.

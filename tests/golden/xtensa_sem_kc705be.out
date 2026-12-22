@@ -142,8 +142,8 @@ call8 over a live window: OF8                    00002080
 syscall: EXCCAUSE 1                              00000001
 syscall: EXCM                                    00000001
 ill: EXCCAUSE 0                                  00000000
-op0 15: illegal                                  00000000
-op0 15: EPC1                                     00001000
+op0 14: illegal                                  00000000
+op0 14: EPC1                                     00001000
 wsr.sar keeps 6 bits                             0000003F
 xsr.misc0: MISC0                                 00000055
 xsr.misc0: a4 the old                            00000000

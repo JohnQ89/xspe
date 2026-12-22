@@ -3,19 +3,6 @@
 
 (in-package :isa.xtensa)
 
-;; BODY in a configuration with option FEATURE
-(defmacro on (feature &body body) `(when (xt-model-has ,feature) ,@body))
-
-;; run FORMS from #x1000 with the AR values INIT ((n v) ...) for N steps; -> the CPU
-(defun run-forms (forms init &optional (n 1))
-  (let ((cpu (setup forms)))
-    (loop for (r v) in init do (set-ar cpu r v))
-    (steps cpu n)))
-
-;; one instruction, one AR checked
-(defun check1 (what form init r expected)
-  (want what (ar (run-forms (list form) init) r) expected))
-
 ;;; ---- the core ALU ----
 (check1 "add a3 = 7 + 5" '(add a3 a4 a5) '((4 7) (5 5)) 3 12)
 (check1 "add wraps" '(add a3 a4 a5) '((4 #xFFFFFFFF) (5 2)) 3 1)
@@ -234,9 +221,10 @@
   (want "syscall: EXCM" (ldb (byte 1 4) (xtensa-ps cpu)) 1))
 (let ((cpu (run-forms '((ill)) '())))
   (want "ill: EXCCAUSE 0" (xtensa-exccause cpu) 0))
-(let ((cpu (run-forms '((.byte #xFF #xFF #xFF)) '())))
-  (want "op0 15: illegal" (xtensa-exccause cpu) 0)
-  (want "op0 15: EPC1" (aref (xtensa-epc cpu) 1) #x1000))
+;; an op0 that is of no format: 15, or 14 where 15 is HiFi2's 8-byte bundle (kc705be)
+(let* ((op0 (if (big-p) 14 15)) (cpu (run-forms `((.byte ,(* op0 #x11) #xFF #xFF)) '())))
+  (want (format nil "op0 ~D: illegal" op0) (xtensa-exccause cpu) 0)
+  (want (format nil "op0 ~D: EPC1" op0) (aref (xtensa-epc cpu) 1) #x1000))
 (let ((cpu (run-forms '((wsr.sar a4) (rsr.sar a3)) '((4 #xFFFFFFFF)) 2)))
   (want "wsr.sar keeps 6 bits" (ar cpu 3) #x3F))
 (on :misc-sr

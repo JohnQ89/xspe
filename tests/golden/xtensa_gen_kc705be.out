@@ -1,0 +1,228 @@
+622 forms in the table, 622 instructions
+no instruction:
+another word:
+another number of operands:
+144 unsourced:
+  lddr32.p
+  sddr32.p
+  rsr.243
+  rur.ae_ovf_sar
+  wur.ae_ovf_sar
+  rur.ae_bithead
+  wur.ae_bithead
+  rur.ae_ts_fts_bu_bp
+  wur.ae_ts_fts_bu_bp
+  rur.ae_sd_no
+  wur.ae_sd_no
+  rur.ae_overflow
+  wur.ae_overflow
+  rur.ae_sar
+  wur.ae_sar
+  rur.ae_bitptr
+  wur.ae_bitptr
+  rur.ae_bitsused
+  wur.ae_bitsused
+  rur.ae_tablesize
+  wur.ae_tablesize
+  rur.ae_first_ts
+  wur.ae_first_ts
+  rur.ae_nextoffset
+  wur.ae_nextoffset
+  rur.ae_searchdone
+  wur.ae_searchdone
+  ae_lp16f.i
+  ae_lp16f.iu
+  ae_lp16f.x
+  ae_lp16f.xu
+  ae_lp24.i
+  ae_lp24.iu
+  ae_lp24.x
+  ae_lp24.xu
+  ae_lp24f.i
+  ae_lp24f.iu
+  ae_lp24f.x
+  ae_lp24f.xu
+  ae_lp16x2f.i
+  ae_lp16x2f.iu
+  ae_lp16x2f.x
+  ae_lp16x2f.xu
+  ae_lp24x2f.i
+  ae_lp24x2f.iu
+  ae_lp24x2f.x
+  ae_lp24x2f.xu
+  ae_lp24x2.i
+  ae_lp24x2.iu
+  ae_lp24x2.x
+  ae_lp24x2.xu
+  ae_sp16x2f.i
+  ae_sp16x2f.iu
+  ae_sp16x2f.x
+  ae_sp16x2f.xu
+  ae_sp24x2s.i
+  ae_sp24x2s.iu
+  ae_sp24x2s.x
+  ae_sp24x2s.xu
+  ae_sp24x2f.i
+  ae_sp24x2f.iu
+  ae_sp24x2f.x
+  ae_sp24x2f.xu
+  ae_sp16f.l.i
+  ae_sp16f.l.iu
+  ae_sp16f.l.x
+  ae_sp16f.l.xu
+  ae_sp24s.l.i
+  ae_sp24s.l.iu
+  ae_sp24s.l.x
+  ae_sp24s.l.xu
+  ae_sp24f.l.i
+  ae_sp24f.l.iu
+  ae_sp24f.l.x
+  ae_sp24f.l.xu
+  ae_lq56.i
+  ae_lq56.iu
+  ae_lq56.x
+  ae_lq56.xu
+  ae_lq32f.i
+  ae_lq32f.iu
+  ae_lq32f.x
+  ae_lq32f.xu
+  ae_sq56s.i
+  ae_sq56s.iu
+  ae_sq56s.x
+  ae_sq56s.xu
+  ae_sq32f.i
+  ae_sq32f.iu
+  ae_sq32f.x
+  ae_sq32f.xu
+  ae_movp48
+  ae_movpa24x2
+  ae_truncp24a32x2
+  ae_cvta32p24.l
+  ae_cvta32p24.h
+  ae_cvtp24a16x2.ll
+  ae_cvtp24a16x2.lh
+  ae_cvtp24a16x2.hl
+  ae_cvtp24a16x2.hh
+  ae_movq56
+  ae_movtq56
+  ae_movfq56
+  ae_cvtq48a32s
+  ae_trunca32q48
+  ae_movap24s.l
+  ae_movap24s.h
+  ae_trunca16p24s.l
+  ae_trunca16p24s.h
+  ae_slliq56
+  ae_srliq56
+  ae_sraiq56
+  ae_sllsq56
+  ae_srlsq56
+  ae_srasq56
+  ae_sllaq56
+  ae_srlaq56
+  ae_sraaq56
+  ae_sllisq56s
+  ae_sllssq56s
+  ae_sllasq56s
+  ae_nsaq56s
+  ae_sha32
+  ae_vldl32t
+  ae_vldl16t
+  ae_vldl16c
+  ae_vldsht
+  ae_lb
+  ae_lbi
+  ae_lbk
+  ae_lbki
+  ae_db
+  ae_dbi
+  ae_vlel32t
+  ae_vlel16t
+  ae_sb
+  ae_sbi
+  ae_vles16c
+  ae_sbf
+  rur.ae_cbegin0
+  wur.ae_cbegin0
+  rur.ae_cend0
+  wur.ae_cend0
+  ae_format
+s32nb a5, a4, 60                                 12345678
+s32nb, ring 0: EXCCAUSE (FF none)                000000FF
+atomctl keeps 6 bits                             00000015
+xsr.atomctl gives the old                        00000015
+prefctl                                          00000044
+xsr.prefctl gives the old                        00000044
+wur.threadptr, rur.threadptr                     0000CAFE
+wur.threadptr a4: the big-endian word            0004E73F
+wur.expstate, rur.expstate                       80000001
+setb_expstate 31                                 80000001
+clrb_expstate 4                                  00000001
+wrmsk_expstate                                   00000030
+read_impwire                                     00000000
+ritlb0: page and ASID                            00010001
+ritlb1: translation                              00050007
+pitlb: hit                                       00000012
+iitlb, pitlb: miss                               00000000
+witlb leaves the data TLB                        00000000
+diwbui.p: the next line                          00002020
+lict: 0                                          00000000
+licw: 0                                          00000000
+ldct: 0                                          00000000
+dpfr, ring 1: EXCCAUSE (FF none)                 000000FF
+dpfw, ring 1: EXCCAUSE (FF none)                 000000FF
+dpfro, ring 1: EXCCAUSE (FF none)                000000FF
+dpfwo, ring 1: EXCCAUSE (FF none)                000000FF
+dhwb, ring 1: EXCCAUSE (FF none)                 000000FF
+dhwbi, ring 1: EXCCAUSE (FF none)                000000FF
+ihi, ring 1: EXCCAUSE (FF none)                  000000FF
+ipf, ring 1: EXCCAUSE (FF none)                  000000FF
+dhi, ring 0: EXCCAUSE (FF none)                  000000FF
+dhi, ring 1: EXCCAUSE (FF none)                  00000008
+dii, ring 0: EXCCAUSE (FF none)                  000000FF
+dii, ring 1: EXCCAUSE (FF none)                  00000008
+iii, ring 0: EXCCAUSE (FF none)                  000000FF
+iii, ring 1: EXCCAUSE (FF none)                  00000008
+dpfl, ring 0: EXCCAUSE (FF none)                 000000FF
+dpfl, ring 1: EXCCAUSE (FF none)                 00000008
+dhu, ring 0: EXCCAUSE (FF none)                  000000FF
+dhu, ring 1: EXCCAUSE (FF none)                  00000008
+diu, ring 0: EXCCAUSE (FF none)                  000000FF
+diu, ring 1: EXCCAUSE (FF none)                  00000008
+diwb, ring 0: EXCCAUSE (FF none)                 000000FF
+diwb, ring 1: EXCCAUSE (FF none)                 00000008
+diwbi, ring 0: EXCCAUSE (FF none)                000000FF
+diwbi, ring 1: EXCCAUSE (FF none)                00000008
+ipfl, ring 0: EXCCAUSE (FF none)                 000000FF
+ipfl, ring 1: EXCCAUSE (FF none)                 00000008
+ihu, ring 0: EXCCAUSE (FF none)                  000000FF
+ihu, ring 1: EXCCAUSE (FF none)                  00000008
+iiu, ring 0: EXCCAUSE (FF none)                  000000FF
+iiu, ring 1: EXCCAUSE (FF none)                  00000008
+diwbui.p, ring 1: EXCCAUSE (FF none)             00000008
+lict, ring 0: EXCCAUSE (FF none)                 000000FF
+lict, ring 1: EXCCAUSE (FF none)                 00000008
+licw, ring 0: EXCCAUSE (FF none)                 000000FF
+licw, ring 1: EXCCAUSE (FF none)                 00000008
+ldct, ring 0: EXCCAUSE (FF none)                 000000FF
+ldct, ring 1: EXCCAUSE (FF none)                 00000008
+sict, ring 0: EXCCAUSE (FF none)                 000000FF
+sict, ring 1: EXCCAUSE (FF none)                 00000008
+sicw, ring 0: EXCCAUSE (FF none)                 000000FF
+sicw, ring 1: EXCCAUSE (FF none)                 00000008
+sdct, ring 0: EXCCAUSE (FF none)                 000000FF
+sdct, ring 1: EXCCAUSE (FF none)                 00000008
+rfdo, ring 0: EXCCAUSE (FF none)                 00000000
+rfdd, ring 0: EXCCAUSE (FF none)                 00000000
+hwwitlba, ring 0: EXCCAUSE (FF none)             00000000
+hwwdtlba, ring 0: EXCCAUSE (FF none)             00000000
+ldpte, ring 0: EXCCAUSE (FF none)                00000000
+wsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
+xsr.debugcause, ring 0: EXCCAUSE (FF none)       00000000
+wsr.mmid, ring 0: EXCCAUSE (FF none)             00000000
+rsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
+wsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
+xsr.litbase, ring 0: EXCCAUSE (FF none)          00000000
+simcall, ring 0: EXCCAUSE (FF none)              000000FF
+77 checks, 0 wrong
+[exit 0]

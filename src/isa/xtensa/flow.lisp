@@ -29,97 +29,97 @@
 
 ;;; ---- branches [XTISA] 6 -------------------------------------------------------------
 
-(defmacro defbranch (name spec asm doc test &rest opts)
-  `(defxt ,name ,spec (:asm ,@asm) (:doc ,doc) ,@opts
+(defmacro defbranch (name asm doc test)
+  `(defxt ,name (:asm ,@asm) (:doc ,doc)
      (when ,test (jump (br-target (sext 8 imm8))))))
 
-(defbranch bnone (:rri8 imm8 0 ss tt 7) ("bnone" ss tt (:pcrel imm8)) "BNONE as, at, label: as and at = 0"
-  (= (logand (reg ar ss) (reg ar tt)) 0) (:ar ss tt))
-(defbranch beq (:rri8 imm8 1 ss tt 7) ("beq" ss tt (:pcrel imm8)) "BEQ as, at, label"
-  (= (reg ar ss) (reg ar tt)) (:ar ss tt))
-(defbranch blt (:rri8 imm8 2 ss tt 7) ("blt" ss tt (:pcrel imm8)) "BLT as, at, label (signed)"
-  (< (sreg ss) (sreg tt)) (:ar ss tt))
-(defbranch bltu (:rri8 imm8 3 ss tt 7) ("bltu" ss tt (:pcrel imm8)) "BLTU as, at, label"
-  (< (reg ar ss) (reg ar tt)) (:ar ss tt))
-(defbranch ball (:rri8 imm8 4 ss tt 7) ("ball" ss tt (:pcrel imm8)) "BALL as, at, label: not as and at = 0"
-  (= (logandc1 (reg ar ss) (reg ar tt)) 0) (:ar ss tt))
-(defbranch bbc (:rri8 imm8 5 ss tt 7) ("bbc" ss tt (:pcrel imm8)) "BBC as, at, label: bit at[4:0] of as is 0"
-  (= (bit-at (reg ar ss) (bb-bit (wrap 5 (reg ar tt)))) 0) (:ar ss tt))
-(defbranch bbci (:rri8 imm8 ((3 3) (bbhi 1)) ss bblo 7) ("bbci" ss (:split bbhi bblo) (:pcrel imm8))
-  "BBCI as, 0..31, label" (= (bit-at (reg ar ss) (bb-bit (logior (ash bbhi 4) bblo))) 0) (:ar ss))
-(defbranch bany (:rri8 imm8 8 ss tt 7) ("bany" ss tt (:pcrel imm8)) "BANY as, at, label: as and at /= 0"
-  (/= (logand (reg ar ss) (reg ar tt)) 0) (:ar ss tt))
-(defbranch bne (:rri8 imm8 9 ss tt 7) ("bne" ss tt (:pcrel imm8)) "BNE as, at, label"
-  (/= (reg ar ss) (reg ar tt)) (:ar ss tt))
-(defbranch bge (:rri8 imm8 10 ss tt 7) ("bge" ss tt (:pcrel imm8)) "BGE as, at, label (signed)"
-  (>= (sreg ss) (sreg tt)) (:ar ss tt))
-(defbranch bgeu (:rri8 imm8 11 ss tt 7) ("bgeu" ss tt (:pcrel imm8)) "BGEU as, at, label"
-  (>= (reg ar ss) (reg ar tt)) (:ar ss tt))
-(defbranch bnall (:rri8 imm8 12 ss tt 7) ("bnall" ss tt (:pcrel imm8)) "BNALL as, at, label: not as and at /= 0"
-  (/= (logandc1 (reg ar ss) (reg ar tt)) 0) (:ar ss tt))
-(defbranch bbs (:rri8 imm8 13 ss tt 7) ("bbs" ss tt (:pcrel imm8)) "BBS as, at, label: bit at[4:0] of as is 1"
-  (= (bit-at (reg ar ss) (bb-bit (wrap 5 (reg ar tt)))) 1) (:ar ss tt))
-(defbranch bbsi (:rri8 imm8 ((7 3) (bbhi 1)) ss bblo 7) ("bbsi" ss (:split bbhi bblo) (:pcrel imm8))
-  "BBSI as, 0..31, label" (= (bit-at (reg ar ss) (bb-bit (logior (ash bbhi 4) bblo))) 1) (:ar ss))
+(defbranch bnone ("bnone" ss tt (:pcrel imm8)) "BNONE as, at, label: as and at = 0"
+  (= (logand (reg ar ss) (reg ar tt)) 0))
+(defbranch beq ("beq" ss tt (:pcrel imm8)) "BEQ as, at, label"
+  (= (reg ar ss) (reg ar tt)))
+(defbranch blt ("blt" ss tt (:pcrel imm8)) "BLT as, at, label (signed)"
+  (< (sreg ss) (sreg tt)))
+(defbranch bltu ("bltu" ss tt (:pcrel imm8)) "BLTU as, at, label"
+  (< (reg ar ss) (reg ar tt)))
+(defbranch ball ("ball" ss tt (:pcrel imm8)) "BALL as, at, label: not as and at = 0"
+  (= (logandc1 (reg ar ss) (reg ar tt)) 0))
+(defbranch bbc ("bbc" ss tt (:pcrel imm8)) "BBC as, at, label: bit at[4:0] of as is 0"
+  (= (bit-at (reg ar ss) (bb-bit (wrap 5 (reg ar tt)))) 0))
+(defbranch bbci ("bbci" ss (:split bbihi bbilo) (:pcrel imm8))
+  "BBCI as, 0..31, label" (= (bit-at (reg ar ss) (bb-bit (logior (ash bbihi 4) bbilo))) 0))
+(defbranch bany ("bany" ss tt (:pcrel imm8)) "BANY as, at, label: as and at /= 0"
+  (/= (logand (reg ar ss) (reg ar tt)) 0))
+(defbranch bne ("bne" ss tt (:pcrel imm8)) "BNE as, at, label"
+  (/= (reg ar ss) (reg ar tt)))
+(defbranch bge ("bge" ss tt (:pcrel imm8)) "BGE as, at, label (signed)"
+  (>= (sreg ss) (sreg tt)))
+(defbranch bgeu ("bgeu" ss tt (:pcrel imm8)) "BGEU as, at, label"
+  (>= (reg ar ss) (reg ar tt)))
+(defbranch bnall ("bnall" ss tt (:pcrel imm8)) "BNALL as, at, label: not as and at /= 0"
+  (/= (logandc1 (reg ar ss) (reg ar tt)) 0))
+(defbranch bbs ("bbs" ss tt (:pcrel imm8)) "BBS as, at, label: bit at[4:0] of as is 1"
+  (= (bit-at (reg ar ss) (bb-bit (wrap 5 (reg ar tt)))) 1))
+(defbranch bbsi ("bbsi" ss (:split bbihi bbilo) (:pcrel imm8))
+  "BBSI as, 0..31, label" (= (bit-at (reg ar ss) (bb-bit (logior (ash bbihi 4) bbilo))) 1))
 
 ;; BEQI BNEI BLTI BGEI as, b4const, label; BLTUI BGEUI as, b4constu, label
-(defbranch beqi (:bri8 imm8 rr ss 0 2 6) ("beqi" ss (:b4const rr) (:pcrel imm8)) "BEQI as, imm, label"
-  (= (reg ar ss) (b4const rr)) (:ar ss))
-(defbranch bnei (:bri8 imm8 rr ss 1 2 6) ("bnei" ss (:b4const rr) (:pcrel imm8)) "BNEI as, imm, label"
-  (/= (reg ar ss) (b4const rr)) (:ar ss))
-(defbranch blti (:bri8 imm8 rr ss 2 2 6) ("blti" ss (:b4const rr) (:pcrel imm8)) "BLTI as, imm, label (signed)"
-  (< (sreg ss) (sext 32 (b4const rr))) (:ar ss))
-(defbranch bgei (:bri8 imm8 rr ss 3 2 6) ("bgei" ss (:b4const rr) (:pcrel imm8)) "BGEI as, imm, label (signed)"
-  (>= (sreg ss) (sext 32 (b4const rr))) (:ar ss))
-(defbranch bltui (:bri8 imm8 rr ss 2 3 6) ("bltui" ss (:b4constu rr) (:pcrel imm8)) "BLTUI as, imm, label"
-  (< (reg ar ss) (b4constu rr)) (:ar ss))
-(defbranch bgeui (:bri8 imm8 rr ss 3 3 6) ("bgeui" ss (:b4constu rr) (:pcrel imm8)) "BGEUI as, imm, label"
-  (>= (reg ar ss) (b4constu rr)) (:ar ss))
+(defbranch beqi ("beqi" ss (:b4const rr) (:pcrel imm8)) "BEQI as, imm, label"
+  (= (reg ar ss) (b4const rr)))
+(defbranch bnei ("bnei" ss (:b4const rr) (:pcrel imm8)) "BNEI as, imm, label"
+  (/= (reg ar ss) (b4const rr)))
+(defbranch blti ("blti" ss (:b4const rr) (:pcrel imm8)) "BLTI as, imm, label (signed)"
+  (< (sreg ss) (sext 32 (b4const rr))))
+(defbranch bgei ("bgei" ss (:b4const rr) (:pcrel imm8)) "BGEI as, imm, label (signed)"
+  (>= (sreg ss) (sext 32 (b4const rr))))
+(defbranch bltui ("bltui" ss (:b4constu rr) (:pcrel imm8)) "BLTUI as, imm, label"
+  (< (reg ar ss) (b4constu rr)))
+(defbranch bgeui ("bgeui" ss (:b4constu rr) (:pcrel imm8)) "BGEUI as, imm, label"
+  (>= (reg ar ss) (b4constu rr)))
 
 ;; BEQZ BNEZ BLTZ BGEZ as, label: a 12-bit offset
-(defmacro defbranchz (name m doc test)
-  `(defxt ,name (:bri12 imm12 ss ,m 1 6) (:asm ,(string-downcase (symbol-name name)) ss (:pcrel imm12))
-     (:doc ,doc) (:ar ss)
+(defmacro defbranchz (name doc test)
+  `(defxt ,name (:asm ,(string-downcase (symbol-name name)) ss (:pcrel imm12))
+     (:doc ,doc)
      (when ,test (jump (br-target (sext 12 imm12))))))
-(defbranchz beqz 0 "BEQZ as, label" (= (reg ar ss) 0))
-(defbranchz bnez 1 "BNEZ as, label" (/= (reg ar ss) 0))
-(defbranchz bltz 2 "BLTZ as, label" (< (sreg ss) 0))
-(defbranchz bgez 3 "BGEZ as, label" (>= (sreg ss) 0))
+(defbranchz beqz "BEQZ as, label" (= (reg ar ss) 0))
+(defbranchz bnez "BNEZ as, label" (/= (reg ar ss) 0))
+(defbranchz bltz "BLTZ as, label" (< (sreg ss) 0))
+(defbranchz bgez "BGEZ as, label" (>= (sreg ss) 0))
 
 ;; the Code Density Option's BEQZ.N and BNEZ.N as, label: a 6-bit
 ;; offset, zero-extended (forward only) [XTISA] 6, BEQZ.N
-(defxt beqz.n (:ri6 immlo ss ((1 1) (0 1) (immhi 2)) 12) (:asm "beqz.n" ss (:pcrel6 immhi immlo))
-  (:doc "BEQZ.N as, label") (:feature :density) (:ar ss)
-  (when (= (reg ar ss) 0) (jump (br-target (logior (ash immhi 4) immlo)))))
-(defxt bnez.n (:ri6 immlo ss ((1 1) (1 1) (immhi 2)) 12) (:asm "bnez.n" ss (:pcrel6 immhi immlo))
-  (:doc "BNEZ.N as, label") (:feature :density) (:ar ss)
-  (when (/= (reg ar ss) 0) (jump (br-target (logior (ash immhi 4) immlo)))))
+(defxt beqz.n (:asm "beqz.n" ss (:pcrel6 imm6hi imm6lo))
+  (:doc "BEQZ.N as, label")
+  (when (= (reg ar ss) 0) (jump (br-target (logior (ash imm6hi 4) imm6lo)))))
+(defxt bnez.n (:asm "bnez.n" ss (:pcrel6 imm6hi imm6lo))
+  (:doc "BNEZ.N as, label")
+  (when (/= (reg ar ss) 0) (jump (br-target (logior (ash imm6hi 4) imm6lo)))))
 
 ;; the Boolean Option's BF and BT bs, label
-(defbranch bf (:bri8 imm8 0 bs 1 3 6) ("bf" bs (:pcrel imm8)) "BF bs, label: bs is false"
-  (= (bbit bs) 0) (:feature :boolean))
-(defbranch bt (:bri8 imm8 1 bs 1 3 6) ("bt" bs (:pcrel imm8)) "BT bs, label: bs is true"
-  (= (bbit bs) 1) (:feature :boolean))
+(defbranch bf ("bf" ss (:pcrel imm8)) "BF bs, label: bs is false"
+  (= (bbit ss) 0))
+(defbranch bt ("bt" ss (:pcrel imm8)) "BT bs, label: bs is true"
+  (= (bbit ss) 1))
 
 ;;; ---- jumps and the CALL0 ABI's calls [XTISA] 6 ------------------------------------
 
 ;; a call's target: (PC & ~3) + 4 + OFFSET * 4 [XTISA] 6, CALL0
 (defmacro call-target (offset) `(+ (logandc2 (insn-pc) 3) 4 (ash (sext 18 ,offset) 2)))
 
-(defxt j (:call offset 0 6) (:asm "j" (:pcrel offset)) (:doc "J label")
+(defxt j (:asm "j" (:pcrel offset)) (:doc "J label")
   (jump (br-target (sext 18 offset))))
-(defxt jx (:callx 0 0 0 ss 2 2 0) (:asm "jx" ss) (:doc "JX as") (:ar ss)
+(defxt jx (:asm "jx" ss) (:doc "JX as")
   (jump (reg ar ss)))
-(defxt call0 (:call offset 0 5) (:asm "call0" (:call offset)) (:doc "CALL0 label")
+(defxt call0 (:asm "call0" (:call offset)) (:doc "CALL0 label")
   (set-reg ar 0 (link-address))
   (jump (call-target offset)))
-(defxt callx0 (:callx 0 0 0 ss 3 0 0) (:asm "callx0" ss) (:doc "CALLX0 as") (:ar ss)
+(defxt callx0 (:asm "callx0" ss) (:doc "CALLX0 as")
   (let ((to (reg ar ss)))
     (set-reg ar 0 (link-address))
     (jump to)))
-(defxt ret (:callx 0 0 0 0 2 0 0) (:asm "ret") (:doc "RET: to a0")
+(defxt ret (:asm "ret") (:doc "RET: to a0")
   (jump (reg ar 0)))
-(defxt ret.n (:rrrn 15 0 0 13) (:asm "ret.n") (:doc "RET.N: to a0") (:feature :density)
+(defxt ret.n (:asm "ret.n") (:doc "RET.N: to a0")
   (jump (reg ar 0)))
 
 ;;; ---- the Loop Option [XTISA] 4.3.2 ------------------------------------------------
@@ -129,17 +129,17 @@
 ;;; not positive [XTISA] 6, LOOP. The loop-back itself is the step's
 ;;; (exec.lisp).
 
-(defmacro defloop (name r doc skip)
-  `(defxt ,name (:bri8 imm8 ,r ss 1 3 6) (:asm ,(string-downcase (symbol-name name)) ss (:pcrelu imm8))
-     (:doc ,doc) (:feature :loop) (:ar ss)
+(defmacro defloop (name doc skip)
+  `(defxt ,name (:asm ,(string-downcase (symbol-name name)) ss (:pcrelu imm8))
+     (:doc ,doc)
      (let ((n (reg ar ss)) (end (wrap 32 (br-target imm8))))
        (set-reg lcount (wrap 32 (- n 1)))
        (set-reg lbeg (link-address))
        (set-reg lend end)
        ,@(when skip `((when ,skip (jump end)))))))
-(defloop loop 8 "LOOP as, label" nil)
-(defloop loopnez 9 "LOOPNEZ as, label: skipped when as = 0" (= n 0))
-(defloop loopgtz 10 "LOOPGTZ as, label: skipped when as <= 0" (<= (sext 32 n) 0))
+(defloop loop "LOOP as, label" nil)
+(defloop loopnez "LOOPNEZ as, label: skipped when as = 0" (= n 0))
+(defloop loopgtz "LOOPGTZ as, label: skipped when as <= 0" (<= (sext 32 n) 0))
 
 ;;; ---- the Windowed Register Option [XTISA] 4.7.1 ---------------------------------
 
@@ -150,9 +150,8 @@
 (defmacro window-link (n) `(logior (ash ,n 30) (wrap 30 (link-address))))
 
 (defmacro defcalln (name n)
-  `(defxt ,name (:call offset ,n 5) (:asm ,(string-downcase (symbol-name name)) (:call offset))
+  `(defxt ,name (:asm ,(string-downcase (symbol-name name)) (:call offset))
      (:doc ,(format nil "~:@(~A~) label: the callee's window is ~D registers on" name (* 4 n)))
-     (:feature :windowed) (:quad ,n)
      (set-reg-field ps callinc ,n)
      (set-reg ar ,(* 4 n) (window-link ,n))
      (jump (call-target offset))))
@@ -161,8 +160,8 @@
 (defcalln call12 3)
 
 (defmacro defcallxn (name n)
-  `(defxt ,name (:callx 0 0 0 ss 3 ,n 0) (:asm ,(string-downcase (symbol-name name)) ss)
-     (:doc ,(format nil "~:@(~A~) as" name)) (:feature :windowed) (:quad (max ,n (ash ss -2)))
+  `(defxt ,name (:asm ,(string-downcase (symbol-name name)) ss)
+     (:doc ,(format nil "~:@(~A~) as" name))
      (let ((to (reg ar ss)))
        (set-reg-field ps callinc ,n)
        (set-reg ar ,(* 4 n) (window-link ,n))
@@ -173,8 +172,8 @@
 
 ;; ENTRY as, 0..32760: as - imm12 * 8 into the callee's as, then the window
 ;; moves by PS.CALLINC and its WindowStart bit is set
-(defxt entry (:bri12 imm12 ss 0 3 6) (:asm "entry" ss (:scale imm12 8)) (:doc "ENTRY as, framesize")
-  (:feature :windowed) (:quad (ps-field callinc))
+(defxt entry (:asm "entry" ss (:scale imm12 8)) (:doc "ENTRY as, framesize")
+  (:quad (ps-field callinc))
   (if (or (> ss 3) (= (cwoe) 0))
       (raise :illegal)
       (let* ((inc (ps-field callinc)) (to (wb-wrap (+ (reg windowbase) inc))))
@@ -200,19 +199,19 @@
                 (set-reg windowstart (logandc2 (reg windowstart) (ash 1 (reg windowbase))))
                 (rotate-window (+ (reg windowbase) (- (nquad) n)))
                 (jump to))))))
-(defxt retw (:callx 0 0 0 0 2 1 0) (:asm "retw") (:doc "RETW") (:feature :windowed)
+(defxt retw (:asm "retw") (:doc "RETW")
   (retw-body))
-(defxt retw.n (:rrrn 15 0 1 13) (:asm "retw.n") (:doc "RETW.N") (:feature :windowed :density)
+(defxt retw.n (:asm "retw.n") (:doc "RETW.N")
   (retw-body))
 
 ;; MOVSP at, as: an Alloca exception when none of WindowStart[WB-3 .. WB-1]
 ;; is set [XTISA] 6, MOVSP
-(defxt movsp (:rrr 0 0 1 ss tt 0) (:asm "movsp" tt ss) (:doc "MOVSP at, as") (:feature :windowed) (:ar ss tt)
+(defxt movsp (:asm "movsp" tt ss) (:doc "MOVSP at, as")
   (if (= 0 (logior (ws-below 1) (ws-below 2) (ws-below 3)))
       (raise :alloca)
       (set-reg ar tt (reg ar ss))))
 
 ;; ROTW -8..7: WindowBase moves by the signed imm4 [XTISA] 6, ROTW
-(defxt rotw (:rrr 4 0 8 0 imm4 0) (:asm "rotw" (:simm imm4)) (:doc "ROTW imm4") (:feature :windowed)
+(defxt rotw (:asm "rotw" (:simm tt)) (:doc "ROTW imm4")
   (:privileged)
-  (rotate-window (+ (reg windowbase) (sext 4 imm4) (nquad))))
+  (rotate-window (+ (reg windowbase) (sext 4 tt) (nquad))))
