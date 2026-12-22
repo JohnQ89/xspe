@@ -2469,17 +2469,46 @@
       ,(rec-space-x86-store-pc pc-bits '(rec-npc-off) '(aref *rec-scold-next* k))
       (rec-exit-with (+ (aref *rec-scold-idx* k) 1))))
 
-  (defun rec-space-queue-test-forms (state wanted)
-    "the test of the filter's register that branches to a cold stub when it is not 0 (x86-64), or nil (IA-32
-     queues none)"
-    (if (eq (rec-host-key) :x86-64)
-        `((rec-x86-ctx-imm (rec-form cmp.r/m64.imm8) (slot-offset ,state ,wanted) 0)
-          (rec-x86 (rec-form jne.rel32) 0 0 0 0))
-        nil))
+  (defun rec-space-x86-inline-filter-forms (state inline branch-form)
+    "emit STATE's aligned 64-bit :write-filter inline on x86-64 from *rec-store-reg*, preserving
+     *rec-store-reg* and using two unaliased caller-saved scratch registers without perturbing
+     *rec-ntemp*: mov t1_32, addr_32; shr t1_32, shift; xor t2_32, t2_32; bts t2, t1;
+     or [ctx + written], t2; test [ctx + pages], t2; BRANCH-FORM"
+    (let ((pages (getf inline :pages))
+          (written (getf inline :written))
+          (shift (getf inline :page-shift)))
+      `((let ((t1 255) (t2 255))
+          (declare (type u8 t1 t2))
+          (dotimes (i +rec-nscratch+)
+            (let ((r (aref *rec-scratch* i)))
+              (declare (type u8 r))
+              (when (and (not (logbitp i *rec-alias-scratch*)) (/= r *rec-store-reg*))
+                (cond ((= t1 255) (setq t1 r))
+                      ((= t2 255) (setq t2 r))))))
+          (rec-x86 (rec-form mov.r32.r/m32) t1 *rec-store-reg* 0 0)
+          (rec-x86 (rec-form shr.r/m32.imm8) 0 t1 0 ,shift)
+          (rec-x86 (rec-form xor.r/m32.r32) t2 t2 0 0)
+          (rec-x86 (rec-form bts.r/m64.r64) t1 t2 0 0)
+          (rec-x86-ctx (rec-form or.r/m64.r64) t2 (slot-offset ,state ,written))
+          (rec-x86-ctx (rec-form test.r/m64.r64) t2 (slot-offset ,state ,pages))
+          (rec-x86 (rec-form ,branch-form) 0 0 0 0)))))
 
-  (defun rec-space-skip-test-forms (state wanted wanted-bits)
-    "the test of the filter's register that jumps past the call when it is 0, its jump's end in SKIP"
-    (cond ((eq (rec-host-key) :x86-64)
+  (defun rec-space-queue-test-forms (state wanted &optional inline)
+    "the test of the filter that branches to a cold stub when a code page was written (x86-64),
+     or nil (IA-32 queues none)"
+    (cond ((and (eq (rec-host-key) :x86-64) inline)
+           (rec-space-x86-inline-filter-forms state inline 'jne.rel32))
+          ((eq (rec-host-key) :x86-64)
+           `((rec-x86-ctx-imm (rec-form cmp.r/m64.imm8) (slot-offset ,state ,wanted) 0)
+             (rec-x86 (rec-form jne.rel32) 0 0 0 0)))
+          (t nil)))
+
+  (defun rec-space-skip-test-forms (state wanted wanted-bits &optional inline)
+    "the test of the filter that jumps past the call when no code page was written, its jump's end in SKIP"
+    (cond ((and (eq (rec-host-key) :x86-64) inline)
+           `(,@(rec-space-x86-inline-filter-forms state inline 'je.rel32)
+             (setq skip *rec-pos*)))
+          ((eq (rec-host-key) :x86-64)
            `((rec-x86-ctx-imm (rec-form cmp.r/m64.imm8) (slot-offset ,state ,wanted) 0)
              (rec-x86 (rec-form je.rel32) 0 0 0 0)
              (setq skip *rec-pos*)))

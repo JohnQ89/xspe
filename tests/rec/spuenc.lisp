@@ -18,9 +18,11 @@
                                            collect (x86f-name (or (x86-form-named (cdr k))
                                                                   (error "rec_spuenc: the move ~S is no x86 form"
                                                                          (cdr k))))))))
-;; after a store into the space: the write filter's test (defmem spu: no call when its register is
-;; 0), the write hook's call and the block left on a true result
-(defvar *hook-call* '(isa.x86::cmp.r/m64.imm8 isa.x86::je.rel32
+;; after a store into the space: the write filter's inline mark and test (defmem spu: no call when
+;; no code page was written), the write hook's call and the block left on a true result
+(defvar *hook-call* '(isa.x86::shr.r/m32.imm8 isa.x86::xor.r/m32.r32 isa.x86::bts.r/m64.r64
+                      isa.x86::or.r/m64.r64 isa.x86::test.r/m64.r64
+                      isa.x86::cmp.r/m64.imm8 isa.x86::je.rel32
                       isa.x86::push.r64 isa.x86::pop.r64 isa.x86::call.r/m64 isa.x86::test.r/m8.r8 isa.x86::je.rel8
                       isa.x86::jmp.rel32))
 ;; around a defcall: saving membase/context/args, setting pc/npc, testing exit-mask, leaving early on stall/halt

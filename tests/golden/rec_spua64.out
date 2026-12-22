@@ -6,7 +6,7 @@ SPU diff bitwise-gather: 22 SPU insns -> 1008 A64 bytes (205 A64 steps, 4 V-alia
 SPU diff mul-mac: 11 SPU insns -> 416 A64 bytes (83 A64 steps, 4 V-aliases): bit-exact
 SPU diff shifts-rot-pool: 26 SPU insns -> 976 A64 bytes (133 A64 steps, 7 V-aliases): bit-exact
 SPU diff compares: 18 SPU insns -> 448 A64 bytes (71 A64 steps, 2 V-aliases): bit-exact
-SPU diff local-store: 8 SPU insns -> 1060 A64 bytes (174 A64 steps, 2 V-aliases): bit-exact
+SPU diff local-store: 8 SPU insns -> 932 A64 bytes (142 A64 steps, 2 V-aliases): bit-exact
 SPU diff branch-taken: 2 SPU insns -> 176 A64 bytes (32 A64 steps, 0 V-aliases): bit-exact
 SPU diff halt-triggered: 1 SPU insns -> 196 A64 bytes (42 A64 steps, 0 V-aliases): bit-exact
 SPU diff hot-valias: 12 SPU insns -> 216 A64 bytes (47 A64 steps, 3 V-aliases): bit-exact

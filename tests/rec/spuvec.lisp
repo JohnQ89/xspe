@@ -277,7 +277,8 @@
   ;; the write filter's code pages (defmem spu): those from CODE-FROM's on; the hook hears a store
   ;; into one of them, and no other
   (let ((pages (if (< code-from #x40000) (wrap 64 (ash #xFFFFFFFFFFFFFFFF (ash code-from -12))) 0)))
-    (setf (spu-code-pages *a*) pages (spu-code-pages *b*) pages))
+    (setf (spu-code-pages *a*) pages (spu-code-pages *b*) pages
+          (spu-written-pages *a*) 0 (spu-written-pages *b*) 0))
   (let ((left (>= addr code-from)) (hears (logbitp (ash addr -12) (spu-code-pages *b*))))
     ;; the interpreter: the store, and the next instruction unless the hook said code was written
     (spu-step *a*)
@@ -293,7 +294,8 @@
       (host-write-string ", pc ") (host-write-hex (spu-pc *b*) 5)
       (host-write-string (if (= (aref (spu-gpr *b*) 7) r7) ", next not run" ", next run"))
       (host-newline)
-      (unless (and stored (= *heard* (if hears 1 0)) (= *heard-addr* (if hears addr 0))
+      (unless (and stored (= (spu-written-pages *b*) (spu-written-pages *a*))
+                   (= *heard* (if hears 1 0)) (= *heard-addr* (if hears addr 0))
                    (= *heard-bytes* (if hears 16 0))
                    (= ran (if left 1 2)) (= (spu-pc *b*) (+ +org+ (* 4 ran)))
                    (if left (= (aref (spu-gpr *b*) 7) r7) (/= (aref (spu-gpr *b*) 7) r7)))

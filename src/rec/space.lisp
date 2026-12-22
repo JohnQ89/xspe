@@ -117,6 +117,58 @@
 
 ;;; ---- the declared space and the wide space ------------------------------------------------------------------
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-space-filter-slot (state filter key)
+    "the slot symbol and bit width for FILTER's KEY (:pages, :written, :wanted) in STATE"
+    (let* ((prefix (concatenate 'string (symbol-name state) "-"))
+           (rf (find (getf filter key) (gethash state core::*regs*)
+                     :key #'core::rf-name :test #'core::same-name-p)))
+      (unless rf
+        (error "define-rec-space: ~S's :write-filter names ~S, no register file of it (DEFREGS)"
+               state (getf filter key)))
+      (values (intern (subseq (symbol-name (core::rf-slot rf)) (length prefix))
+                      (symbol-package state))
+              (core::rf-width rf))))
+
+  (defun rec-space-inline-filter (state)
+    "when STATE's declared space has an aligned 64-bit :write-filter on a host whose
+     rec-space-store-check computes it inline (x86-64, A64), return a plist
+     (:pages :written :wanted :page-shift); else nil"
+    (let* ((m (core::find-mem state))
+           (filter (and (getf m :space) (getf m :slot) (getf m :write-filter))))
+      (when (and filter (getf filter :aligned) (member (rec-host-key) '(:x86-64 :a64)))
+        (multiple-value-bind (pages pages-bits) (rec-space-filter-slot state filter :pages)
+          (multiple-value-bind (written written-bits) (rec-space-filter-slot state filter :written)
+            (multiple-value-bind (wanted wanted-bits) (rec-space-filter-slot state filter :wanted)
+              (declare (ignore wanted-bits))
+              (when (and (= pages-bits 64) (= written-bits 64))
+                (list :pages pages :written written :wanted wanted
+                      :page-shift (getf filter :page-shift)))))))))
+
+  (defun rec-space-strip-filter-plans (state plans)
+    "on hosts whose rec-space-store-check computes STATE's :write-filter inline from *rec-store-reg*,
+     drop the redundant :written and :wanted slot writes from variants that store into the space"
+    (let ((inline (rec-space-inline-filter state)))
+      (if (null inline)
+          plans
+          (let ((written (getf inline :written))
+                (wanted (getf inline :wanted)))
+            (loop for entry in plans
+                  collect (cons (car entry)
+                                (loop for v in (cdr entry)
+                                      for writes = (third v)
+                                      collect (if (some (lambda (w) (and (consp (car w)) (eq (caar w) :store))) writes)
+                                                  (list (first v)
+                                                        (second v)
+                                                        (remove-if (lambda (w)
+                                                                     (and (consp (car w))
+                                                                          (eq (caar w) :slot)
+                                                                          (or (core::same-name-p (second (car w)) written)
+                                                                              (core::same-name-p (second (car w)) wanted))))
+                                                                   writes)
+                                                        (fourth v))
+                                                  v)))))))))
+
 (defmacro define-rec-space (state)
   "STATE's declared space for recompiled code (the file's header)"
   (let* ((m (core::find-mem state))
@@ -126,6 +178,7 @@
          (prefix (concatenate 'string (symbol-name state) "-"))
          (slot (and acc (intern (subseq (symbol-name acc) (length prefix)) (symbol-package state))))
          (filter (getf m :write-filter))
+         (inline (rec-space-inline-filter state))
          (wanted-f (and filter
                         (find (getf filter :wanted) (gethash state core::*regs*)
                               :key #'core::rf-name :test #'core::same-name-p)))
@@ -138,7 +191,7 @@
          (wanted-bits (and wanted-f (core::rf-width wanted-f)))
          (pc-bits (or (getf c :storage) (getf c :addr-width)))
          (next `(wrap ,(getf c :addr-width) (+ *rec-insn-pc* ,(getf c :insn-bytes))))
-         (queue (and wanted (rec-space-queue-test-forms state wanted))))
+         (queue (and wanted (rec-space-queue-test-forms state wanted inline))))
     (unless (and (getf m :space) acc hook)
       (error "define-rec-space: ~S declares no space held in its state (DEFMEM :space :slot)" state))
     `(progn
@@ -187,7 +240,7 @@
                                (aref *rec-scold-vdirty* k) saved-vdirty
                                *rec-scold-n* (+ k 1)))
                        (return-from rec-space-store-check nil))))
-               ,@(when wanted (rec-space-skip-test-forms state wanted wanted-bits))
+               ,@(when wanted (rec-space-skip-test-forms state wanted wanted-bits inline))
                (rec-flush-dirty)
                ,@(rec-space-call-forms next pc-bits)
                ;; the hook may have written any guest register

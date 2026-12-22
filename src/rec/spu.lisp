@@ -255,7 +255,8 @@
                  (spu-word-unmapped-slot-p (cdr x) slots32)))))
 
   (defun spu-rec-plans ()
-    "the SPU plans for the active host: strided 32-bit words on 32-bit hosts, else rec-host-tilings"
+    "the SPU plans for the active host: strided 32-bit words on 32-bit hosts, else rec-host-tilings
+     with inline write-filter slot writes stripped where rec-space-store-check handles them"
     (let ((plans (rec-host-tilings 'isa.spu::spu 'isa.spu::spu)))
       (if (= (host-layer (rec-host-key) :word-bits) 32)
           (let ((slots32 (loop for (s . w) in (isel::guest-slots 'isa.spu::spu)
@@ -263,7 +264,7 @@
             (loop for (name . variants) in plans
                   for kept = (remove-if (lambda (v) (spu-word-unmapped-slot-p v slots32)) variants)
                   when kept collect (cons name (mapcar #'spu-word-form kept))))
-          plans))))
+          (rec-space-strip-filter-plans 'isa.spu::spu plans)))))
 
 ;;; ---- lockstep ----------------------------------------------------------------------------------
 

@@ -46,7 +46,7 @@
             nil)
       "the store written for this test (the header)")
 
-    (defparameter *spu-plans* (symbol-value 'isel::*spu-glue-tilings*)
+    (defparameter *spu-plans* (rec-space-strip-filter-plans 'isa.spu::spu (symbol-value 'isel::*spu-glue-tilings*))
       "isel's SPU plans, kept once here (either by spufloat.lisp/spudouble.lisp or by run-sharded-plans)")
 
     (defparameter *real-store* (and (cdr (assoc 'isa.spu::stqd *spu-plans*)) t)

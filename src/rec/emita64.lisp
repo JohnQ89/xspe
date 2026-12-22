@@ -1445,17 +1445,62 @@
       (rec-load-hot)
       (rec-emit-jmp (aref *rec-scold-ret* k))))
 
-  (defun rec-space-queue-test-forms (state wanted)
-    "the test of the filter's register that branches to a cold stub when it is not 0"
-    `((rec-a64-ctx 8 1 +a64-ip0+ (slot-offset ,state ,wanted))
-      (rec-a64 (a64w cbnz-64 :rt +a64-ip0+ :imm19 0))))
+  (defun rec-space-a64-inline-filter-forms (state inline branch-cond)
+    "emit STATE's aligned 64-bit :write-filter inline on A64 from *rec-store-reg* using IP0/IP1
+     and one unaliased caller-saved scratch register without perturbing *rec-ntemp*, preserving
+     *rec-store-reg* and leaving the condition code set for B.<BRANCH-COND>"
+    (let ((pages (getf inline :pages))
+          (written (getf inline :written))
+          (shift (getf inline :page-shift)))
+      `((let ((t1 255)
+              (w-off (slot-offset ,state ,written))
+              (p-off (slot-offset ,state ,pages)))
+          (declare (type u8 t1) (type u32 w-off p-off))
+          (dotimes (i +rec-nscratch+)
+            (let ((r (aref *rec-scratch* i)))
+              (declare (type u8 r))
+              (when (and (= t1 255) (not (logbitp i *rec-alias-scratch*)) (/= r *rec-store-reg*))
+                (setq t1 r))))
+          (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn *rec-store-reg* :n 1 :immr ,shift :imms 63))
+          (rec-mov-imm +a64-ip1+ 1)
+          (rec-a64 (a64w lslv-64 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+))
+          (if (and (= (logand w-off 7) 0) (< (ash w-off -3) 4096))
+              (progn
+                (rec-a64-ctx 8 1 t1 w-off)
+                (rec-a64 (a64w orr-log-shift-64 :rd t1 :rn t1 :rm +a64-ip1+ :shift 0 :imm6 0))
+                (rec-a64-ctx 8 0 t1 w-off)
+                (rec-a64-ctx 8 1 +a64-ip0+ p-off))
+              (progn
+                (rec-mov-imm +a64-ip0+ w-off)
+                (a64-access 8 1 t1 (rec-reg :context) +a64-ip0+ :context)
+                (rec-a64 (a64w orr-log-shift-64 :rd t1 :rn t1 :rm +a64-ip1+ :shift 0 :imm6 0))
+                (a64-access 8 0 t1 (rec-reg :context) +a64-ip0+ :context)
+                (cond ((and (< p-off w-off) (< (- w-off p-off) 4096))
+                       (rec-a64 (a64-add-word 64 +a64-ip0+ +a64-ip0+ (- w-off p-off) t))
+                       (a64-access 8 1 +a64-ip0+ (rec-reg :context) +a64-ip0+ :context))
+                      ((and (> p-off w-off) (< (- p-off w-off) 4096))
+                       (rec-a64 (a64-add-word 64 +a64-ip0+ +a64-ip0+ (- p-off w-off)))
+                       (a64-access 8 1 +a64-ip0+ (rec-reg :context) +a64-ip0+ :context))
+                      (t (rec-a64-ctx 8 1 +a64-ip0+ p-off)))))
+          (rec-a64 (a64w ands-log-shift-64 :rd +a64-zr+ :rn +a64-ip0+ :rm +a64-ip1+ :shift 0 :imm6 0))
+          (rec-a64-bcond ,branch-cond)))))
 
-  (defun rec-space-skip-test-forms (state wanted wanted-bits)
-    "the test of the filter's register that jumps past the call when it is 0, its jump's end in SKIP"
+  (defun rec-space-queue-test-forms (state wanted &optional inline)
+    "the test of the filter that branches to a cold stub when a code page was written"
+    (if inline
+        (rec-space-a64-inline-filter-forms state inline 1)
+        `((rec-a64-ctx 8 1 +a64-ip0+ (slot-offset ,state ,wanted))
+          (rec-a64 (a64w cbnz-64 :rt +a64-ip0+ :imm19 0)))))
+
+  (defun rec-space-skip-test-forms (state wanted wanted-bits &optional inline)
+    "the test of the filter that jumps past the call when no code page was written, its jump's end in SKIP"
     (declare (ignore wanted-bits))
-    `((rec-a64-ctx 8 1 +a64-ip0+ (slot-offset ,state ,wanted))
-      (rec-a64 (a64w cbz-64 :rt +a64-ip0+ :imm19 0))
-      (setq skip *rec-pos*)))
+    (if inline
+        `(,@(rec-space-a64-inline-filter-forms state inline 0)
+          (setq skip *rec-pos*))
+        `((rec-a64-ctx 8 1 +a64-ip0+ (slot-offset ,state ,wanted))
+          (rec-a64 (a64w cbz-64 :rt +a64-ip0+ :imm19 0))
+          (setq skip *rec-pos*))))
 
   (defun rec-space-call-forms (next pc-bits)
     "the call of the write hook with the state, the address and the bytes, and its true result leaving the block
