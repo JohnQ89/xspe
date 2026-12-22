@@ -27,7 +27,9 @@
 ;;;;            at #x40300000: the label area (256 labels of 16 bytes, then
 ;;;;            the reports at +#x1400, 2048 of 16 bytes). A label holds
 ;;;;            LV2's four words until the program writes it, label 1
-;;;;            (the flip's) 0: GCM-INITIAL-LABELS.
+;;;;            (the flip's) 0: GCM-INITIAL-LABELS. At #x40400000 is an area
+;;;;            of ours, no program's: 256 KiB for the immediate indices of
+;;;;            a batch (LV2-RSX-ELEMENTS, src/isa/rsx/nv4097.lisp).
 ;;;;   display  up to 8 display buffers; a flip method (GCM_FLIP_COMMAND)
 ;;;;            marks the flip done and owes the flip handler a call, which
 ;;;;            the scheduler delivers (GCM-NEXT-HANDLER). In the VSYNC flip
@@ -80,6 +82,7 @@
 (defconstant lv2-rsx-driver-info #x40200000)
 (defconstant lv2-rsx-driver-info-size #x4000)
 (defconstant lv2-rsx-reports #x40300000)  ; the label area
+(defconstant lv2-rsx-elements #x40400000) ; the immediate indices of a batch (src/isa/rsx/nv4097.lisp)
 
 (define-guest-struct cell-gcm-config
   (local-address u32) (io-address u32) (local-size u32) (io-size u32)
@@ -588,6 +591,7 @@
              ;; the FIFO at the first segment
              (setf (rsx-io-base r) base (rsx-io-size r) io-size (rsx-control r) *gcm-control*
                    (rsx-label-base r) *gcm-labels* (rsx-driver-info r) lv2-rsx-driver-info
+                   (rsx-element-base r) lv2-rsx-elements
                    (rsx-flip-status r) cell_gcm_display_flip_status_done
                    (rsx-fifo-local r) (if local 1 0)
                    (rsx-io-mapped r) 1)
@@ -1306,8 +1310,9 @@
 ;;; ---- LV2 RSX syscalls (666..677) ----------------------------------------------------------------
 ;;;; Direct LV2 RSX driver interface used by system software and libgcm_sys.
 ;;;; Maps directly onto *GCM-RSX*, LV2-RSX-CONTROL (#x40100040),
-;;;; LV2-RSX-DRIVER-INFO (#x40200000), LV2-RSX-REPORTS (#x40300000), and
-;;;; RSX-LOCAL-BASE (#xC0000000). Layouts follow [RPCS3] lv2/sys_rsx.cpp (facts only).
+;;;; LV2-RSX-DRIVER-INFO (#x40200000), LV2-RSX-REPORTS (#x40300000),
+;;;; RSX-LOCAL-BASE (#xC0000000), and LV2-RSX-ELEMENTS (#x40400000: the immediate
+;;;; indices, not LV2's). Layouts follow [RPCS3] lv2/sys_rsx.cpp (facts only).
 
 (deflv2 666 "sys_rsx_device_open" ()
   cell_ok)
@@ -1384,6 +1389,7 @@
              (setf (rsx-control r) lv2-rsx-control
                    (rsx-label-base r) lv2-rsx-reports
                    (rsx-driver-info r) lv2-rsx-driver-info
+                   (rsx-element-base r) lv2-rsx-elements
                    (rsx-device-base r) rsx-lv2-dev-addr
                    (rsx-flip-status r) cell_gcm_display_flip_status_done)
              (when (logtest system-mode #x10)

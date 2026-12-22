@@ -1,11 +1,12 @@
 ;; immediate vertex data: the SET_VERTEX_DATA*_M methods as each attribute's current value, and
 ;; between SET_BEGIN_END(primitive) and SET_BEGIN_END(0) the vertices made by completing attribute 0,
 ;; drawn as a run in order with the batch's ranges; INLINE_ARRAY's vertices in the arrays' formats
-;; join the same run (after util.lisp)
+;; join the same run. ARRAY_ELEMENT16/32's indices are an indexed draw of their own (after util.lisp)
 
 (in-package :isa.rsx)
 
 (defun f (x) (f32-bits x))
+(defvar *show-indices* nil)
 
 ;; the draws, as a presenter sees them: each immediate vertex's attributes 0, 1 and 3
 (defun rsx-event (rsx kind)
@@ -13,6 +14,14 @@
     (let ((g (rsx-gfx rsx)) (n (rsx-immediate-count rsx)))
       (format t "  draw: kind ~D count ~D first ~D topology ~D, immediate vertices ~D~%"
               (gfx-draw-kind g) (gfx-draw-count g) (gfx-draw-first g) (gfx-primitive-topology g) n)
+      ;; the indices as a presenter reads them, of the batch's own array or of the run
+      (when (and *show-indices* (= (gfx-draw-kind g) (gfx-code draw-kind indexed)))
+        (format t "    ~D-bit indices~:[~; at the run's memory~]:~{ ~D~}, base ~D~%"
+                (if (= (gfx-ref g index type) (gfx-code index-type uint32)) 32 16)
+                (= (gfx-ref g index address) (rsx-element-base rsx))
+                (loop for k from (gfx-draw-first g) below (+ (gfx-draw-first g) (min (gfx-draw-count g) 9))
+                      collect (rsx-guest-index rsx k))
+                (gfx-ref g draw vertex-offset)))
       (dotimes (v (min n 5))
         (format t "    vertex ~D:" v)
         (dolist (a '(0 1 3))
@@ -102,6 +111,29 @@
     (:ni NV4097_INLINE_ARRAY #x40400000)
     (NV4097_ARRAY_ELEMENT32 2)
     (NV4097_SET_BEGIN_END 0)
+    ;; five indices as PSL1GHT's rsxDrawInlineIndexArray16 sends an odd count, the first alone, with a
+    ;; base index of 100
+    q10
+    (NV4097_SET_VERTEX_DATA_BASE_INDEX 100)
+    (NV4097_SET_BEGIN_END 5)
+    (:ni NV4097_ARRAY_ELEMENT32 7)
+    (:ni NV4097_ARRAY_ELEMENT16 #x00090008 #x000B000A)
+    (NV4097_SET_BEGIN_END 0)
+    ;; a range of the batch's own array, indices, immediate vertices, indices: four draws, in that
+    ;; order, and the array after them is the batch's own
+    q11
+    (NV4097_SET_VERTEX_DATA_BASE_INDEX 0)
+    (NV4097_SET_INDEX_ARRAY_ADDRESS #x8000 #x10)
+    (NV4097_SET_BEGIN_END 5)
+    (NV4097_DRAW_INDEX_ARRAY ,(ash 2 24))
+    (NV4097_ARRAY_ELEMENT16 #x00020001) (NV4097_ARRAY_ELEMENT32 70000)
+    ((NV4097_SET_VERTEX_DATA1F_M 0) 2.0)
+    (NV4097_ARRAY_ELEMENT32 4)
+    (NV4097_DRAW_INDEX_ARRAY ,(logior 3 (ash 2 24)))
+    (NV4097_SET_BEGIN_END 0)
+    ;; outside a batch: nothing
+    q12
+    (NV4097_ARRAY_ELEMENT32 5)
     done
     (:jump done)))
 (defparameter *commands* (rsx-assemble #x1000 *source*))
@@ -128,6 +160,12 @@
 (step-to 'q7 "INLINE_ARRAY: floats and bytes, attribute 1 from its register")
 (step-to 'q8 "INLINE_ARRAY: S1 and a half float, 10 bytes a vertex")
 (step-to 'q9 "INLINE_ARRAY: a CMP word; 12 bytes for vertices of 8")
-(step-to 'done "INLINE_ARRAY with no array on and ARRAY_ELEMENT16/32, twice each")
+(step-to 'q10 "INLINE_ARRAY with no array on, and ARRAY_ELEMENT16/32 with no memory for them, twice each")
+(setf (rsx-element-base *rsx*) #x9000)
+(setq *show-indices* t)
+(dotimes (k 6) (mem-write 16 (+ (rsx-local-base *rsx*) #x8000 (* 2 k)) (+ 20 k)))
+(step-to 'q11 "ARRAY_ELEMENT32 then ARRAY_ELEMENT16: five indices, base 100")
+(step-to 'q12 "an index array's range, indices, an immediate vertex, an index, a range")
+(step-to 'done "ARRAY_ELEMENT32 outside a batch")
 (rsx-reset *rsx*)
 (format t "after a reset: run open ~D, attribute 0 ~{~A~^ ~}~%" (rsx-immediate-count *rsx*) (current *rsx* 0))

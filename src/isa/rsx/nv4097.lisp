@@ -595,8 +595,67 @@
     (setf (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0))
   nil)
 
+;; ARRAY_ELEMENT16 / ARRAY_ELEMENT32: indices into the arrays in the command's words, two a word (the low
+;; half first) or one. A run of them is one indexed draw, in order with the batch's ranges: the RSX keeps
+;; them in memory the machine gives it (RSX-ELEMENT-BASE), so a presenter reads them as it reads an index
+;; array, of 32-bit indices, and the batch's own array is as it was after the draw. The base index
+;; (SET_VERTEX_DATA_BASE_INDEX) is added to them as to an array's. The order of the halves and that a
+;; word outside a batch does nothing follow RPCS3 (NV47/HW/nv4097.cpp set_array_element16, [RPCS3] in
+;; docs/refs.md) and PSL1GHT's rsxDrawInlineIndexArray16, which sends an odd count's first index alone.
+;; The restart index is compared with all 32 bits here, as with an array of 32-bit indices: with a restart
+;; index of #xFFFFFFFF an #xFFFF of ARRAY_ELEMENT16 is a vertex, where a 16-bit array's would restart. What
+;; the RSX does with it is not known *(unverified)*.
+
+(defmacro rsx-elements-max () 65536)
+
+(defun rsx-flush-elements (rsx)
+  "the collected run of immediate indices, if any, as an indexed draw"
+  (declare (type rsx rsx))
+  (unless (= (rsx-element-count rsx) 0)
+    (unless (= (rsx-element-lost rsx) 0)
+      (host-write-string "rsx: a run of ")
+      (host-write-udec (+ (rsx-element-count rsx) (rsx-element-lost rsx)))
+      (host-write-string " immediate indices: the first ") (host-write-udec (rsx-element-count rsx))
+      (host-write-string " are drawn, the store holds no more")
+      (host-newline))
+    (let* ((gfx (rsx-gfx rsx)) (address (gs index address)) (type (gs index type)))
+      (setf (gs index address) (rsx-element-base rsx) (gs index type) (gfx-code index-type uint32)
+            (rsx-draw-open rsx) 1 (rsx-draw-kind rsx) (gfx-code draw-kind indexed)
+            (rsx-draw-first rsx) 0 (rsx-draw-count rsx) (rsx-element-count rsx))
+      (rsx-flush-draw rsx)
+      (setf (gs index address) address (gs index type) type
+            (rsx-element-count rsx) 0 (rsx-element-lost rsx) 0)))
+  nil)
+
+(defun rsx-element (rsx index)
+  "INDEX, at the end of the run"
+  (declare (type rsx rsx) (type u32 index))
+  (let ((n (rsx-element-count rsx)))
+    (when (= n 0)                              ; a range or immediate vertices before it are drawn first
+      (rsx-flush-draw rsx)
+      (rsx-flush-immediate rsx))
+    (if (< n (rsx-elements-max))
+        (progn (mem-write 32 (+ (rsx-element-base rsx) (* 4 n)) index)
+               (setf (rsx-element-count rsx) (+ n 1)))
+        (setf (rsx-element-lost rsx) (wrap 32 (+ (rsx-element-lost rsx) 1)))))
+  nil)
+
+(defun rsx-elements-p (rsx value)
+  "T when a batch is open and the machine gave memory for immediate indices; none given is said, once, with VALUE"
+  (declare (type rsx rsx) (type u32 value))
+  (cond ((= (mreg NV4097_SET_BEGIN_END) 0) nil)
+        ((/= (rsx-element-base rsx) 0) t)
+        (t (unless (logbitp 1 (rsx-immediate-gaps rsx))
+             (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 2))
+             (host-write-string "rsx: NV4097_ARRAY_ELEMENT ") (host-write-hex value 8)
+             (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
+             (host-write-string ": this machine gives the RSX no memory for immediate indices, none is drawn (said once)")
+             (host-newline))
+           nil)))
+
 (defun rsx-add-range (rsx kind value)
   (declare (type rsx rsx) (type u8 kind) (type u32 value))
+  (rsx-flush-elements rsx)
   (rsx-flush-immediate rsx)                    ; immediate vertices before it are drawn first
   (let ((first (ldb (byte 24 0) value)) (count (+ (ldb (byte 8 24) value) 1)))
     (if (and (= (rsx-draw-open rsx) 1) (= (rsx-draw-kind rsx) kind)
@@ -609,10 +668,10 @@
   nil)
 
 (defmethod-rsx NV4097_SET_BEGIN_END #x1808 (value)
-  "a primitive (CELL_GCM_PRIMITIVE_) begins a batch; 0 ends it and draws its ranges or its
-   immediate vertices"
+  "a primitive (CELL_GCM_PRIMITIVE_) begins a batch; 0 ends it and draws its ranges, its immediate
+   vertices or its immediate indices"
   (if (= value 0)
-      (progn (rsx-inline-end rsx) (rsx-flush-draw rsx) (rsx-flush-immediate rsx))
+      (progn (rsx-inline-end rsx) (rsx-flush-draw rsx) (rsx-flush-immediate rsx) (rsx-flush-elements rsx))
       (progn (setf (rsx-inline-fill rsx) 0)
              (setf (gs primitive topology) (rsx->gfx topology value)))))
 
@@ -640,7 +699,8 @@
   "a vertex at the end of the run, the 16 attributes' current values -> its first word in
    RSX-IMMEDIATE, #xFFFFFFFF when the store is full (the vertex is counted as lost)"
   (declare (type rsx rsx))
-  (rsx-flush-draw rsx)                         ; a range before it is drawn first
+  (rsx-flush-draw rsx)                         ; a range or indices before it are drawn first
+  (rsx-flush-elements rsx)
   (let ((n (rsx-immediate-count rsx)))
     (if (< n (rsx-immediate-vertices))
         (progn
@@ -836,15 +896,16 @@
     (setf (rsx-inline-fill rsx) 0))
   nil)
 
-;; TODO: indices into the arrays (ARRAY_ELEMENT16/32) draw nothing; the first is said, once
+(defmethod-rsx NV4097_ARRAY_ELEMENT16 #x180C (value)
+  "two indices into the arrays, the low half first"
+  (when (rsx-elements-p rsx value)
+    (rsx-element rsx (ldb (byte 16 0) value))
+    (rsx-element rsx (ldb (byte 16 16) value))))
 
-(defmethods-rsx ((NV4097_ARRAY_ELEMENT16 #x180C) (NV4097_ARRAY_ELEMENT32 #x1810)) (value)
-  (unless (logbitp 1 (rsx-immediate-gaps rsx))
-    (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 2))
-    (host-write-string "rsx: NV4097_ARRAY_ELEMENT ") (host-write-hex value 8)
-    (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
-    (host-write-string ": immediate indices into the arrays are not modelled, none is drawn")
-    (host-newline)))
+(defmethod-rsx NV4097_ARRAY_ELEMENT32 #x1810 (value)
+  "an index into the arrays"
+  (when (rsx-elements-p rsx value)
+    (rsx-element rsx value)))
 
 ;;; ---- clears ----------------------------------------------------------------------------------------
 

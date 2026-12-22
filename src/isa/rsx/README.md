@@ -157,7 +157,12 @@ current values (`rsx-immediate`). A run of them is a direct `gfx-draw` of
 its own, in order with the batch's ranges; `INLINE_ARRAY`'s vertices, in
 the arrays' formats, join the same run. `rsx-immediate-count` is its
 vertex count while its `rsx-event` runs, and the presenter takes every
-attribute from those vertices. `CLEAR_SURFACE` makes one `gfx-clear-masked` per
+attribute from those vertices. `ARRAY_ELEMENT16` and
+`ARRAY_ELEMENT32` are indices in the command's words: a run of them is one
+indexed `gfx-draw`, in order with the rest, and the RSX keeps them as an
+index array of 32-bit indices in memory its machine gives it
+(`rsx-element-base`; 65536 of them), so a presenter reads them as any
+other. `CLEAR_SURFACE` makes one `gfx-clear-masked` per
 active colour surface and one depth/stencil `gfx-clear`.
 
 `rsx-assemble` builds command buffers at compile time:

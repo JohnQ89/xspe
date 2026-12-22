@@ -153,7 +153,12 @@
   (immediate-count 0 :type u32)
   (immediate-lost 0 :type u32)
   (immediate-gaps 0 :type u8)            ; said once: bit 0 an INLINE_ARRAY word with no array on, bit 1
-                                        ; ARRAY_ELEMENT16/32, bit 2 an array type no format has
+                                        ; ARRAY_ELEMENT16/32 with no ELEMENT-BASE, bit 2 an array type no format has
+  ;; the run of immediate indices being collected (ARRAY_ELEMENT16/32): the machine's guest memory for
+  ;; RSX-ELEMENTS-MAX of them, big-endian u32, 0 none; those past it are counted, and said at the run's draw
+  (element-base 0 :type u32)
+  (element-count 0 :type u32)
+  (element-lost 0 :type u32)
   ;; the INLINE_ARRAY bytes of the vertex not complete yet (a vertex takes 256 bytes at most)
   (inline-bytes (make-array 260 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (260)))
@@ -256,7 +261,8 @@
            (rsx-control rsx) 0 (rsx-label-base rsx) 0 (rsx-driver-info rsx) 0 (rsx-device-base rsx) 0 (rsx-status rsx) 0 (rsx-call-return rsx) 3
            (rsx-commands rsx) 0 (rsx-runs rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
            (rsx-draw-count rsx) 0 (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0
-           (rsx-immediate-gaps rsx) 0 (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0 (rsx-fifo-local rsx) 0
+           (rsx-immediate-gaps rsx) 0 (rsx-element-base rsx) 0 (rsx-element-count rsx) 0 (rsx-element-lost rsx) 0
+           (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0 (rsx-fifo-local rsx) 0
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-flip-status rsx) 0
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0

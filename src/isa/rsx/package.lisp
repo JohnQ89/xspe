@@ -16,7 +16,7 @@
     ;; the machine (state.lisp)
     #:rsx #:make-rsx #:rsx-gfx #:rsx-program #:rsx-program-uploads #:rsx-regs #:rsx-io-base #:rsx-io-size #:rsx-local-base #:rsx-control
     #:rsx-label-base #:rsx-driver-info #:rsx-device-base #:rsx-status #:rsx-commands #:rsx-runs #:rsx-flips #:rsx-flip-buffer
-    #:rsx-immediate #:rsx-immediate-count
+    #:rsx-immediate #:rsx-immediate-count #:rsx-element-base #:rsx-elements-max
     #:rsx-transfers #:rsx-blits #:rsx-draws #:rsx-clears #:rsx-first-draw #:rsx-texture-formats #:rsx-first-content #:rsx-cpu-frames #:rsx-display-wrote #:rsx-call-return #:rsx-address #:rsx-io #:rsx-ea-to-io #:rsx-address-space
     #:rsx-program #:rsx-constants #:rsx-program-words #:rsx-constant-words #:rsx-program-uploads #:rsx-const-gen
     #:rsx-io-map #:rsx-io-mapped #:rsx-fifo-local #:rsx-fifo-address #:rsx-map-io #:rsx-unmap-io
