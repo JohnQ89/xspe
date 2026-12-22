@@ -223,6 +223,8 @@
                           *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*
                           *sched-probe-active* *sched-probe-cmd* *sched-probe-turn* *sched-probe-ready*
                           *sched-probe-done* *sched-probe-ev-w* *sched-probe-ev-m* *sched-probe-samples*
+                          *sched-lock-prof* *sched-lock-held-since* *sched-lock-held-caller*
+                          *sched-lock-calls* *sched-lock-hold-ns* *sched-lock-max-ns* *sched-lock-wait-ns*
                           *ref-sched-usec*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------

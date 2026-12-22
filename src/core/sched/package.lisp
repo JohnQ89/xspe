@@ -68,4 +68,13 @@
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
     #:sched-conc-use-ntsync-multi-p #:sched-conc-probe-wakes #:sched-conc-probe-worker
     #:sched-conc-lock-slot #:sched-conc-lock-mode
-    #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn))
+    #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn
+    ;; per-caller sched_lock hold/wait profiling (#3414)
+    #:+sched-lc-thread+ #:+sched-lc-unit+ #:+sched-lc-loop+ #:+sched-lc-world+
+    #:+sched-lc-strengthen+ #:+sched-lc-step+ #:+sched-lc-unit-cb+
+    #:+sched-lc-wait-own+ #:+sched-lc-wait-sync+ #:+sched-lc-wait-multi+
+    #:+sched-lc-ext+ #:+sched-lc-count+
+    #:*sched-lock-prof* #:*sched-lock-calls* #:*sched-lock-hold-ns*
+    #:*sched-lock-max-ns* #:*sched-lock-wait-ns*
+    #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
+    #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait))

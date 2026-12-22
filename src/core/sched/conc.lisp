@@ -22,17 +22,34 @@
 (defconstant +sched-conc-reprobe-turns+ 64)
 (defconstant +sched-conc-max-spin-ns+ 4000)
 
+;; Per-caller sched_lock hold/wait profiling IDs (#3414)
+(defconstant +sched-lc-thread+     0 "sched-host-thread: guest turn, os-call, spawn, core take/release")
+(defconstant +sched-lc-unit+       1 "sched-host-unit: unit turn, os-unit-begin/end")
+(defconstant +sched-lc-loop+       2 "sched-loop-host: main loop tick, expire, spawn, stall-dump")
+(defconstant +sched-lc-world+      3 "sched-stop-world / sched-resume-world")
+(defconstant +sched-lc-strengthen+ 4 "sched-strengthen: weak-lock upgrade")
+(defconstant +sched-lc-step+       5 "sched-host-relock-step / yield-wait: nested call slice")
+(defconstant +sched-lc-unit-cb+    6 "sched-unit-locked: unit DMA/MMIO callback while unlocked")
+(defconstant +sched-lc-wait-own+   7 "sched-host-wait-own: timed wait sleep/spin")
+(defconstant +sched-lc-wait-sync+  8 "sched-host-wait-sync: syncpoint spin/futex wait")
+(defconstant +sched-lc-wait-multi+ 9 "sched-host-wait-multi: /dev/ntsync multi-object wait")
+(defconstant +sched-lc-ext+       10 "external machine callers")
+(defconstant +sched-lc-count+     11)
+
 (declaim (type conc-rt-table *sched-conc-table*)
          (type conc-rt-state *sched-conc-state*)
-         (type (unsigned-byte 8) *sched-conc-calibrated*)
+         (type (unsigned-byte 8) *sched-conc-calibrated* *sched-lock-prof* *sched-lock-held-caller*)
          (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
          (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
                *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
-               *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*)
+               *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*
+               *sched-lock-held-since*)
          (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
          (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
          (type (simple-array (unsigned-byte 32) (64)) *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*)
          (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
+         (type (simple-array (unsigned-byte 64) (16))
+               *sched-lock-calls* *sched-lock-hold-ns* *sched-lock-max-ns* *sched-lock-wait-ns*)
          (type (unsigned-byte 8) *sched-probe-active* *sched-probe-cmd* *sched-probe-turn*
                *sched-probe-ready* *sched-probe-done*)
          (type (signed-byte 32) *sched-probe-ev-w* *sched-probe-ev-m*)
@@ -63,6 +80,74 @@
 (defparameter *sched-probe-active* 0)
 (defparameter *sched-probe-cmd* 0)
 (defparameter *sched-probe-turn* 0)
+(defparameter *sched-lock-prof* 0)
+(defparameter *sched-lock-held-since* 0)
+(defparameter *sched-lock-held-caller* 0)
+(defparameter *sched-lock-calls* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-lock-hold-ns* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-lock-max-ns* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sched-lock-wait-ns* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun sched-lock-prof-reset ()
+  "Clear all per-caller sched_lock profiling counters."
+  (setq *sched-lock-held-since* 0 *sched-lock-held-caller* 0)
+  (dotimes (i 16)
+    (setf (aref *sched-lock-calls* i) 0
+          (aref *sched-lock-hold-ns* i) 0
+          (aref *sched-lock-max-ns* i) 0
+          (aref *sched-lock-wait-ns* i) 0))
+  nil)
+
+(defun sched-lock-prof-set (on)
+  "Enable (ON /= 0) or disable (ON = 0) per-caller sched_lock hold/wait profiling."
+  (declare (type (unsigned-byte 8) on))
+  (setq *sched-lock-prof* (if (= on 0) 0 1))
+  (when (= *sched-lock-prof* 0)
+    (setq *sched-lock-held-since* 0))
+  nil)
+
+(defun sched-lock-caller-name (c)
+  "Human-readable caller tag for +SCHED-LC-*+ index C."
+  (declare (type (unsigned-byte 8) c))
+  (case c
+    (0 "thread")
+    (1 "unit")
+    (2 "loop")
+    (3 "world")
+    (4 "strengthen")
+    (5 "step")
+    (6 "unit-cb")
+    (7 "wait-own")
+    (8 "wait-sync")
+    (9 "wait-multi")
+    (10 "ext")
+    (t "other")))
+
+(defun sched-lock-prof-dump ()
+  "Write non-zero per-caller sched_lock hold and wait measurements to host output."
+  (dotimes (c +sched-lc-count+)
+    (let ((calls (aref *sched-lock-calls* c)))
+      (declare (type (unsigned-byte 64) calls))
+      (when (> calls 0)
+        (let* ((hold (aref *sched-lock-hold-ns* c))
+               (maxh (aref *sched-lock-max-ns* c))
+               (wait (aref *sched-lock-wait-ns* c))
+               (avg (floor hold calls)))
+          (declare (type (unsigned-byte 64) hold maxh wait avg))
+          (host-write-string "sched_lock ")
+          (host-write-string (sched-lock-caller-name c))
+          (host-write-string ": calls=")
+          (host-write-udec calls)
+          (host-write-string " hold_ns=")
+          (host-write-udec hold)
+          (host-write-string " avg_ns=")
+          (host-write-udec avg)
+          (host-write-string " max_ns=")
+          (host-write-udec maxh)
+          (host-write-string " wait_ns=")
+          (host-write-udec wait)
+          (host-newline)))))
+  nil)
 (defparameter *sched-probe-ready* 0)
 (defparameter *sched-probe-done* 0)
 (defparameter *sched-probe-ev-w* -1)
@@ -209,6 +294,7 @@
           *sched-conc-weak-upgrades* 0
           *sched-conc-weak-bypasses* 0
           *sched-conc-pinned* 0))
+  (sched-lock-prof-reset)
   nil)
 
 (defun sched-conc-set-cluster (idx cl-id cores speed mask-lo mask-hi)
