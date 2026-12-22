@@ -15,7 +15,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | File | Contents |
 |---|---|
 | `nid.lisp` | `compute-nid`, `(nid "name")`, the module/function/syscall tables |
-| `abi.lisp` | calling convention, `defhle`, `deflv2`, `-todo` forms, import binding, guest memory helpers (guest structs: `src/lib/gstruct.lisp`) |
+| `abi.lisp` | calling convention, `defhle`, `deflv2` (a call that [src/os/lv2](../../../os/lv2/README.md) declares takes its number, arguments and result from there), `-todo` forms, import binding, guest memory helpers (guest structs: `src/lib/gstruct.lisp`) |
 | `error.lisp` | `CELL_E*` codes, `*hle-unimplemented-result*` |
 | `hosts.lisp` | the `defhost`s (log, tty, time, exit, pad, files) with deterministic references |
 | `alloc.lisp` | guest memory arenas (user memory, HLE objects, stacks) |

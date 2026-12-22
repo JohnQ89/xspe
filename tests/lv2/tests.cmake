@@ -14,6 +14,13 @@ foreach(t imports unknown)
     xspe_ctil_opts(TESTS ${name} OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/${t}.c)
 endforeach()
 
+# lv2_count: LV2_SC refuses a call with another number of arguments than src/os/lv2/svc.lisp declares, as it compiles
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    add_test(NAME lv2_count COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_count.rsp
+        -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_count
+        -P ${CMAKE_CURRENT_LIST_DIR}/count.cmake)
+endif()
+
 find_program(XSPE_PYTHON3 python3)
 if(XSPE_PYTHON3)
     # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused

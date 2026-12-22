@@ -2,15 +2,17 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The build of a kit for LV2 (cmake/lv2plat.cmake) runs it by tools/isagen/buildgen.cmake, with the files of
-;;;; LV2_NUMS_IN there: isagen's file reader, SHA-1, this file, src/sys/ps3/lv2/nid.lisp and
-;;;; src/sys/ps3/gen/funcs.lisp, whose two forms this file defines. The setting kernel names the files of
-;;;; src/sys/ps3/lv2, apart by commas. The header goes to standard output (<build>/gen/lv2nums.h):
+;;;; LV2_NUMS_IN there: isagen's file reader, SHA-1, LV2's declared calls (src/os/lv2), this file,
+;;;; src/sys/ps3/lv2/nid.lisp and src/sys/ps3/gen/funcs.lisp, whose two forms this file defines. The setting kernel names
+;;;; the files of src/sys/ps3/lv2, apart by commas. The header goes to standard output (<build>/gen/lv2nums.h):
 ;;;;   LV2_NR_sys_tty_write    a syscall's number (r11 at the sc)
+;;;;   LV2_ARGS_sys_fs_read    how many arguments it takes, -1 where no declaration says: LV2_SC (lv2sc.h) checks it
 ;;;;   LV2_NID_cellPadInit     a PRX function's NID, the word an import table names it by (nid.lisp, compute-nid)
 ;;;; so the resolute that calls LV2 (tools/ctil/resolute/lv2) and the description that answers it (src/sys/ps3/lv2)
-;;;; have one table. The description's names (its lines "(deflv2 NUMBER "NAME"") come first; funcs.lisp has the
-;;;; calls the description does not answer. A name that funcs.lisp gives to two numbers has no line, only a comment
-;;;; that says so: a use of it does not compile.
+;;;; have one table. The declared calls (src/os/lv2/svc.lisp) come first, then the names that the description still
+;;;; numbers itself (its lines "(deflv2 NUMBER "NAME""), then the calls of funcs.lisp that the description does not
+;;;; answer. A name that funcs.lisp gives to two numbers has no line, only a comment that says so: a use of it does not
+;;;; compile.
 
 (defpackage :sys.ps3.lv2
   (:use :cl)
@@ -22,18 +24,20 @@
 (defvar *nr* (make-hash-table :test #'equal) "a syscall's name -> its number")
 (defvar *nid-seen* (make-hash-table :test #'equal) "the PRX functions that have their line")
 
-(defun emit-nr (name number)
+(defun emit-nr (name number &optional (args -1))
   (setf (gethash name *nr*) number)
-  (format t "#define LV2_NR_~A ~D~%" name number))
+  (format t "#define LV2_NR_~A ~D~%#define LV2_ARGS_~A ~D~%" name number name args))
 
 (defun kernel-line (line)
-  "the syscall that LINE of the description defines -> its number and name, or NIL"
-  (when (prefixp "(deflv2 " line)
+  "the syscall that LINE of the description numbers and defines -> its number and name, or NIL"
+  (when (and (prefixp "(deflv2 " line) (digit-char-p (char line 8)))
     (let ((q (split line "\"")))
       ;; (deflv2 403 "sys_tty_write" (...: before the first quote the number, before the second the name
       (list (parse-integer (string-trim " " (subseq (first q) 8))) (second q)))))
 
 (format t "/* lv2nums.h - LV2's syscall numbers and PRX NIDs, made by tools/lv2/lv2nums.lisp: do not edit. */~%")
+(dolist (d os.lv2:*svc-decls*)
+  (emit-nr (third d) (first d) (length (getf (fourth d) :args))))
 (dolist (path (split (need-setting "kernel") ","))
   (dolist (line (file-lines path))
     (let ((d (kernel-line line)))

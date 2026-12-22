@@ -133,6 +133,7 @@ state: what works and what is TODO. These are the files, in load order:
 
 (defhle-todo "cellGcmSys" "cellGcmSetFlipMode")  ; known, no body yet: logged, returns CELL_OK
 (defhle-todo "cellFoo" (#x12345678 "label"))     ; a known NID whose name is unknown, no body
+(deflv2 "sys_fs_read" body...)   ; declared in src/os/lv2/svc.lisp, for the kernel and for a kit on LV2
 (deflv2-todo (402 "sys_tty_read"))
 (defhle "cellFoo" "label" (...) (:nid #x12345678) ...)  ; a function whose name is unknown
 ```

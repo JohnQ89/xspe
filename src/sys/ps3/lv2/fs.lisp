@@ -601,7 +601,7 @@
                (setf (aref *fs-fd-host* (- fd fs-fd-base)) -1 (aref *fs-fd-disc* (- fd fs-fd-base)) 0)
                cell_ok))))
 
-(deflv2 802 "sys_fs_read" ((fd u32) (buf u32) (nbytes u64) (nread u32))
+(deflv2 "sys_fs_read" ; fd buf nbytes nread
   (let ((h (fs-host fd)))
     (cond ((< h 0) cell_ebadf)
           ((and (= buf 0) (/= nbytes 0)) cell_efault)

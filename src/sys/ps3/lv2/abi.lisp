@@ -37,7 +37,9 @@
 ;;;; (deflv2 403 "sys_tty_write" ((ch s32) (buf u32) (len u32) (pwritelen u32)) body...)
 ;;;; is the same for syscall 403 (LV2/SYS_TTY_WRITE and .../BODY); a syscall
 ;;;; takes r3..r10 only and does not touch NPC (sc continues at the next
-;;;; instruction).
+;;;; instruction). (deflv2 "sys_fs_read" body...) is a syscall that
+;;;; src/os/lv2/svc.lisp declares, for this kernel and for a kit that runs on
+;;;; LV2: its number, arguments and result are the declaration's.
 ;;;;
 ;;;; (defhle-todo "cellGcmSys" "cellGcmSetFlipMode" ...) and
 ;;;; (deflv2-todo (402 "sys_tty_read") ...) register known functions without
@@ -246,13 +248,30 @@
                    `(register-hle ,module ,name ,nid t)))
                entries)))
 
-(defmacro deflv2 (number name params &body body)
-  (multiple-value-bind (opts body) (hle-split-options body)
-    (when (hle-lock-option (format nil "DEFLV2 ~D ~A" number name) opts)
-      (error "DEFLV2 ~D ~A: (:lock :weak) is for a DEFHLE; a syscall is the kernel, always under the machine lock"
-             number name))
-    (let* ((ret (getf opts :returns 's32))
-           (sym (lv2-sym (register-lv2 number name nil)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun lv2-parts (number more)
+    "a DEFLV2's number, name, parameters, result and body: its own, or the declaration's of src/os/lv2/svc.lisp"
+    (if (stringp number)
+        (let ((d (or (os.lv2:svc-decl-by-name number)
+                     (error "DEFLV2 ~S: src/os/lv2/svc.lisp declares no such call" number))))
+          (when (hle-split-options more)
+            (error "DEFLV2 ~S has options: src/os/lv2/svc.lisp declares its result, and a syscall takes no other" number))
+          (values (first d) number
+                  (mapcar (lambda (a) (list (intern (symbol-name (first a))) (second a))) (getf (fourth d) :args))
+                  (getf (fourth d) :ret) more))
+        (destructuring-bind (name params &rest forms) more
+          (when (os.lv2:svc-decl-by-name name)
+            (error "DEFLV2 ~D ~A: src/os/lv2/svc.lisp declares this call, so its form is (deflv2 ~S body...)"
+                   number name name))
+          (multiple-value-bind (opts body) (hle-split-options forms)
+            (when (hle-lock-option (format nil "DEFLV2 ~D ~A" number name) opts)
+              (error "DEFLV2 ~D ~A: (:lock :weak) is for a DEFHLE; a syscall is the kernel, always under the machine lock"
+                     number name))
+            (values number name params (getf opts :returns 's32) body))))))
+
+(defmacro deflv2 (number &body more)
+  (multiple-value-bind (number name params ret body) (lv2-parts number more)
+    (let* ((sym (lv2-sym (register-lv2 number name nil)))
            (bsym (hle-symbol "LV2" name "BODY"))
            (call `(,bsym cpu ,@(hle-arg-forms params t))))
       (hle-type-kind ret)
