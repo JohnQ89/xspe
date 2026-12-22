@@ -102,7 +102,7 @@
       (addi 27 27 1)
       h-wait
       (lwz 5 #x310 30) (cmpw 5 27) (beq h-next)
-      ,@(syscall 43)
+      (li 3 30) ,@(syscall 141)          ; sleeps: a yield would spend steps as long as the host takes
       (b h-wait)
       h-next
       (cmpw 27 28) (bne h-loop)
@@ -190,7 +190,7 @@
       (stwcx. 27 0 29) (bne n-retry)
       n-wait
       (lwz 7 0 26) (cmpw 7 27) (beq n-got)
-      ,@(syscall 43) (b n-wait)
+      (li 3 30) ,@(syscall 141) (b n-wait)
       n-got
       (addi 27 27 1) (addi 28 28 -1) (cmpwi 28 0) (bne n-round)
       (li 3 0) ,@(syscall 41)))
