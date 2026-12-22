@@ -15,6 +15,7 @@
     #:+spr-ibat4u+ #:+spr-dbat4u+ #:+spr-hid4+ #:+spr-hid5+ #:+spr-pir+ #:+spr-upir+
     ;; a model with :oea64 (oea64.lisp, slb.lisp): its state, the exceptions, the translation, the hooks
     #:ppu-hdec-tb #:ppu-dec-due #:ppu-hdec-due #:ppu-slb-e #:ppu-slb-v #:ppu-tlb-ea #:ppu-tlb-pa
+    #:ppu-link-ctx #:ppu-mmu-gen #:ppu-kern-gen
     #:ppu-fault-srr1 #:ppc64-translate #:+ppc64-fault+
     #:ppc64-pte-search #:ppc64-pp-read-p #:ppc64-pp-write-p
     #:+acc-load+ #:+acc-store+ #:+acc-fetch+ #:ppc64-phys-read64 #:ppc64-phys-write64

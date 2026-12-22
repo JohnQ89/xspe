@@ -557,7 +557,7 @@
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe)
+                                 probe keyed step-pos (link-ctx -1))
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -588,6 +588,7 @@
            (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec)))
            (compile (and (not explore) (intern (format nil "~A-COMPILE" (symbol-name translate)) :rec)))
            (commit (and (not explore) (intern (format nil "~A-COMMIT" (symbol-name translate)) :rec)))
+           (lookup-as (and (not explore) (not local) keyed (intern (format nil "~A-AS" (symbol-name lookup)) :rec)))
            (id-emit (and idiom (not local) (not explore)
                          (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec))))
       `(,@(when dv-exit
@@ -618,6 +619,8 @@
                 *rec-link-ways* ,(if (and chain (not (rec-i386-p))) '(if (= *rec-aot* 1) 1 2) 1)
                 *rec-space-cold-on* ,(if (and local (not (rec-i386-p))) 1 0)
                 *rec-chain-guard* ,guard
+                *rec-link-ctx-off* ,link-ctx
+                *rec-step-pos* ,(if step-pos 1 0)
                 *rec-call-hook-on* ,(if call-hook
                                         (if call-hook-if `(if ,call-hook-if 1 0) 1)
                                         0)
@@ -833,6 +836,32 @@
                                   ((= r +rec-no-room+) (rec-room gen cause))
                                   (t (return r))))))
                       slot)))))
+           ((and (not local) keyed)
+             `((defun ,lookup-as (pc key)
+                "the slot of the block at virtual PC stored under KEY: compiled lock-free outside rec-lock"
+                (declare (type u64 pc key))
+                (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
+                  (if (= (host-rec-tag *rec-tag* slot) tag)
+                      slot
+                      (loop
+                        (let ((gen0 (host-code-resets)))
+                          (declare (type u32 gen0))
+                          (,compile pc)
+                          (rec-lock)
+                          (let* ((stale (/= (host-code-resets) gen0))
+                                 (s (if stale 0 (rec-slot key)))
+                                 (r (cond (stale +rec-no-room+)
+                                          ((= (host-rec-tag *rec-tag* s) tag) s)
+                                          (t (,commit key))))
+                                 (gen *rec-gen*) (cause *rec-room-cause*))
+                            (declare (type u32 s r gen) (type u8 cause))
+                            (host-rec-unlock)
+                            (cond (stale nil)
+                                  ((= r +rec-no-room+) (rec-room gen cause))
+                                  (t (return r)))))))))
+               (defun ,lookup (pc)
+                (declare (type u64 pc))
+                (,lookup-as pc pc))))
            (t
              `((defun ,lookup (pc)
                 "the slot of the block at PC: compiled lock-free in parallel outside
@@ -860,7 +889,7 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe)
+                                       probe keyed step-pos link-ctx)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
@@ -938,9 +967,13 @@
                      ,@(nreverse guarded)
                      (t nil))))))
          ,@(loop for i in insns
-                 collect `(define-entry ,(step-name i) ,(format nil "~A_step_~D" cprefix (insn-index i)) (cpu insn)
-                            (declare (type ,state cpu) (type ,wt insn))
-                            (,step ,(insn-fn i))))
+                 collect (if step-pos
+                             `(define-entry ,(step-name i) ,(format nil "~A_step_~D" cprefix (insn-index i)) (cpu insn pos)
+                                (declare (type ,state cpu) (type ,wt insn) (type u32 pos) (ignorable pos))
+                                (,step ,(insn-fn i)))
+                             `(define-entry ,(step-name i) ,(format nil "~A_step_~D" cprefix (insn-index i)) (cpu insn)
+                                (declare (type ,state cpu) (type ,wt insn))
+                                (,step ,(insn-fn i)))))
          (defun ,step-address (insn)
            "the interpreter entry for INSN: (cpu insn) -> true to leave the block"
            (declare (type ,wt insn))
@@ -957,7 +990,8 @@
                                    (and d (append d (list (getf c :pc-bytes)))))
                                  pred-hooks
                                  (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))
-                                 probe)
+                                 probe keyed step-pos
+                                 (if link-ctx `(slot-offset ,state ,link-ctx) -1))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
@@ -1018,7 +1052,7 @@
     (some (lambda (f) (and (consp f) (symbolp (car f)) (string= (symbol-name (car f)) "RAISE")))
           (insn-body insn))))
 
-(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override)
+(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override step-pos)
   "GUEST's run loops and their reference (above)"
   (let* ((c (guest-context guest))
          (state (getf c :state))
@@ -1138,8 +1172,9 @@
              (error "no block at ~X has entry ~D" ,pc entry))
            (loop
              (when (>= n len) (return n))
-             (setq n (+ n 1))
-             (when (rec-step cpu 0) (return n)))))
+             (let ((leave ,(if step-pos '(rec-step cpu 0 n) '(rec-step cpu 0))))
+               (setq n (+ n 1))
+               (when leave (return n))))))
 
        ;; the reference of the chain: the blocks run as above, one after the other through the cells, as
        ;; the exits' code takes them. An exit is the normal end when every instruction the interpreter stood
@@ -1153,7 +1188,7 @@
            (setq *ref-normal* 1)
            (loop
              (when (>= n len) (return n))
-             (let ((leave (rec-step cpu 0)))
+             (let ((leave ,(if step-pos '(rec-step cpu 0 (+ *ref-chain-total* n)) '(rec-step cpu 0))))
                (setq n (+ n 1))
                (when (and leave (not (logbitp (- n 1) mask)))
                  (setq *ref-normal* 0)
@@ -1222,13 +1257,19 @@
            (step-end))
          (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib))) ,@(when leave (list leave)))))))
 
-(defmacro define-rec-step-entry (state step &key insn-bytes)
+(defmacro define-rec-step-entry (state step &key insn-bytes step-pos)
   (multiple-value-bind (pc exc ib) (rec-step-facts state insn-bytes)
-    `(define-entry rec-step "rec_step" (cpu insn)
-       (declare (type ,state cpu) (type ,(rec-word-type state ib) insn) (ignore insn))
-       (let ((pc ,pc))
-         (,step cpu)
-         (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib))))))))
+    (if step-pos
+        `(define-entry rec-step "rec_step" (cpu insn pos)
+           (declare (type ,state cpu) (type ,(rec-word-type state ib) insn) (type u32 pos) (ignore insn pos))
+           (let ((pc ,pc))
+             (,step cpu)
+             (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib))))))
+        `(define-entry rec-step "rec_step" (cpu insn)
+           (declare (type ,state cpu) (type ,(rec-word-type state ib) insn) (ignore insn))
+           (let ((pc ,pc))
+             (,step cpu)
+             (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib)))))))))
 
 ;;; ---- an entry for each instruction of an ISA ----------------------------------------------------------------
 ;;; (define-rec-insn-entries ISA :prefix P :cname C :lambda-list L :declare D :body B ...): for each instruction

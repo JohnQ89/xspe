@@ -53,6 +53,8 @@
   (declare (type ppu cpu))
   (let ((ta (ppu-tlb-ea cpu)))
     (dotimes (i 256) (setf (aref ta i) 0)))
+  (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1))
+        (ppu-kern-gen cpu) (wrap 64 (+ (ppu-kern-gen cpu) 1)))
   nil)
 
 (defun ppc64-tlb-flush-esid (cpu esid)
@@ -87,7 +89,10 @@
          (new-e (logand rb #xFFFFFFFFF8000000)))
     (declare (type (unsigned-byte 64) old-e new-e))
     (setf (aref (ppu-slb-e cpu) i) new-e
-          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFFB0))
+          (aref (ppu-slb-v cpu) i) (logand rs #xFFFFFFFFFFFFFFB0)
+          (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
+    (when (= i 0)
+      (setf (ppu-kern-gen cpu) (wrap 64 (+ (ppu-kern-gen cpu) 1))))
     (when (= (ldb (byte 1 27) old-e) 1)
       (ppc64-tlb-flush-esid cpu old-e))
     (when (and (= (ldb (byte 1 27) new-e) 1)
@@ -98,11 +103,16 @@
 ;; slbie: the entry whose ESID (RB 0:35) and V are set loses its V; flush only matching TLB entries
 (defun slb64-invalidate (cpu rb)
   (declare (type ppu cpu) (type (unsigned-byte 64) rb))
-  (let ((esid (logand rb #xFFFFFFFFF0000000)))
+  (let ((esid (logand rb #xFFFFFFFFF0000000))
+        (e0 (aref (ppu-slb-e cpu) 0)))
+    (declare (type (unsigned-byte 64) esid e0))
     (dotimes (i 64)
       (let ((e (aref (ppu-slb-e cpu) i)))
         (when (and (= (ldb (byte 1 27) e) 1) (= (logand e #xFFFFFFFFF0000000) esid))
           (setf (aref (ppu-slb-e cpu) i) (logand e (lognot (ash 1 27)))))))
+    (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
+    (when (and (= (ldb (byte 1 27) e0) 1) (= (logand e0 #xFFFFFFFFF0000000) esid))
+      (setf (ppu-kern-gen cpu) (wrap 64 (+ (ppu-kern-gen cpu) 1))))
     (ppc64-tlb-flush-esid cpu esid))
   nil)
 
@@ -115,7 +125,9 @@
   (let ((e0 (aref (ppu-slb-e cpu) 0)))
     (declare (type (unsigned-byte 64) e0))
     (if (= (ldb (byte 1 27) e0) 1)
-        (ppc64-tlb-flush-except-esid cpu e0)
+        (progn
+          (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
+          (ppc64-tlb-flush-except-esid cpu e0))
         (ppc64-tlb-flush cpu)))
   nil)
 

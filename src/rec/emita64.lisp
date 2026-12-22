@@ -692,9 +692,13 @@
     :step-inst (progn
                  (rec-a64 (a64w ldr-32-uimm :rt 10 :rn 15 :imm12 10))
                  (rec-a64 (a64w add-addsub-shift-64 :rd 9 :rn 9 :rm 10 :shift 0 :imm6 (if (= *rec-link-ways* 2) 6 5))))
-    :load-pc (if (= *rec-pc-bytes* 8)
-                 (rec-a64-ctx 8 1 14 (rec-pc-off))
-                 (rec-a64-ctx 4 1 14 (rec-pc-off)))
+    :load-pc (progn
+               (if (= *rec-pc-bytes* 8)
+                   (rec-a64-ctx 8 1 14 (rec-pc-off))
+                   (rec-a64-ctx 4 1 14 (rec-pc-off)))
+               (when (>= *rec-link-ctx-off* 0)
+                 (rec-a64-ctx 8 1 10 *rec-link-ctx-off*)
+                 (rec-a64 (a64w eor-log-shift-64 :rd 14 :rn 14 :rm 10 :shift 0 :imm6 0))))
     :load-entry-zero (progn
                        (rec-a64 (a64w ldr-64-uimm :rt 10 :rn 9 :imm12 0))
                        (rec-a64 (a64w cbz-64 :rt 10 :imm19 0))
@@ -883,7 +887,15 @@
   (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
   (rec-a64-bcond 0))
 
-(define-rec-scalar-calls 0 1 2 0 rec-a64-save-args rec-a64-restore-args rec-a64-step-continues rec-a64-mask-clear)
+(defun rec-a64-chain-pos (r i)
+  (declare (type u8 r) (type u32 i))
+  (rec-a64 (a64w ldr-64-uimm :rt r :rn +a64-zr+ :imm12 12))
+  (rec-a64 (a64w ldr-32-uimm :rt r :rn r :imm12 0))
+  (unless (= i 0) (rec-a64 (a64-add-word 32 r r i)))
+  nil)
+
+(define-rec-scalar-calls 0 1 2 0 rec-a64-save-args rec-a64-restore-args rec-a64-step-continues rec-a64-mask-clear
+  :chain-pos rec-a64-chain-pos)
 
 ;;; ---- scheduled-frame blocks (state X19 + base cycle X20 + 32-byte scratch [sp + 0..31]) ---------------
 

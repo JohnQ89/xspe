@@ -95,7 +95,7 @@
             *rec-aot-block-n* *rec-aot-extra-reg* *rec-aot-extra-idx* *rec-aot-extra-gpr*
             *rec-temps-max* *rec-push* *rec-npush*
             *rec-chain* *rec-link-ways* *rec-cell-now* *rec-space-cold-on* *rec-scold-n*
-            *rec-chain-guard* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
+            *rec-chain-guard* *rec-link-ctx-off* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
             *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub*
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
@@ -223,10 +223,12 @@
 (defparameter *rec-scold-n* 0 "pending cold space-store stubs for the current block (space.lisp)")
 (declaim (notinline rec-space-flush-cold))
 (defun rec-space-flush-cold () (setq *rec-scold-n* 0) nil)
-(declaim (type (signed-byte 32) *rec-chain-guard*))
+(declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
 (defparameter *rec-chain-guard* -1
   "the offset in the guest's state of a byte that must be 0 for a normal exit to follow its link (the SPU's
    interrupt enable: an interrupt is taken between two blocks, in the run loop), or -1 for none")
+(defparameter *rec-link-ctx-off* -1
+  "the offset in the guest's state of a u64 link-context tag XORed with PC at linked exits, or -1 for none")
 (declaim (type u32 *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*))
 (defparameter *rec-guard-jump* 0 "where the guard's jump of the exit being written ends (rec-emit-link)")
 (defparameter *rec-guard-own* 0 "where the jump of the guest's own test of that exit ends, 0 none (rec-emit-link-guard)")
@@ -1202,7 +1204,7 @@
 
 (defmacro define-rec-scalar-calls (arg0 arg1 arg2 result save restore continue-if-false continue-if-clear
                                    &key ret-imm insn-arg fallback-call fallback-patch fallback-chain
-                                        call-hook call-invoke call-chain)
+                                        chain-pos call-hook call-invoke call-chain)
   (let ((set-ret (if ret-imm `(,ret-imm n) `(rec-mov-imm ,result n)))
         (patch-fb (or fallback-patch 'rec-patch-rel32)))
     `(progn
@@ -1240,7 +1242,10 @@
              `(progn
                 (rec-mov ,arg0 (rec-reg :context))
                 (rec-insn-arg insn)
-                (when (= *rec-step-pos* 1) (rec-mov-imm ,arg2 i))
+                (when (= *rec-step-pos* 1)
+                  ,(if chain-pos
+                       `(if (= *rec-chain* 1) (,chain-pos ,arg2 i) (rec-mov-imm ,arg2 i))
+                       `(rec-mov-imm ,arg2 i)))
                 (rec-emit-entry-call step 0)))
         (let ((cont (,continue-if-false)))
           (declare (type u32 cont))

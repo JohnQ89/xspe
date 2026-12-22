@@ -93,7 +93,7 @@
 ;; passed, and after it whether the block must be left; elsewhere nothing
 (defmacro gc-step-before (cpu)
   (cond ((rec-gc "CPU-BLOCK") `(rec-gc-before ,cpu))
-        ((rec-hw "HW-CPU-BLOCK") `(rec-hw-before ,cpu))
+        ((rec-hw "HW-CPU-BLOCK") `(rec-hw-before ,cpu pos))
         (t nil)))
 (defmacro gc-step-leave-p (cpu fn)
   (cond ((rec-gc "CPU-BLOCK")
@@ -103,7 +103,7 @@
         ((rec-hw "HW-CPU-BLOCK")
          (if (ppu-pure-mem-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
              `(or (/= ,(rec-hw "*HW-MMIO-WRITTEN*") 0)
-                  (/= (aref ,(rec-hw "*HW-PAGE-GEN*") *rec-hw-cur-pg*) *rec-hw-cur-gen*))
+                  (/= ,(rec-hw "*HW-CODE-DIRTY*") 0))
              t))
         (t nil)))
 
@@ -167,20 +167,32 @@
 ;; the interpreter for one instruction, called from recompiled code: one step at (ppu-pc cpu); true when the
 ;; block must be left (an exception, or the instruction went elsewhere than the next one). INSN is the word at
 ;; pc, decoded already.
-(define-rec-step-entry ppu ppu-step)
+(defmacro rec-ppu-step-entry ()
+  `(define-rec-step-entry ppu ppu-step :step-pos ,(and (rec-hw "HW-CPU-BLOCK") t)))
+
+(rec-ppu-step-entry)
 
 (defmacro rec-ppu-guest (plans &key (chain t))
   "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3 HLE/MLE blocks linked (CHAIN nil:
-   a host whose links are not written yet, A64's), the bus-based machines' (GameCube, PS3 LLE) not, ending at
-   REC-GC-STOP-P. A linked exit after bclr or bcctr whose cells name other blocks goes on through the table"
-  (let ((bus-block (or (rec-gc "CPU-BLOCK") (rec-hw "HW-CPU-BLOCK"))))
-    `(define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
-       :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
-       :step ppu-step-body :step-default rec-step :chain ,(and chain (not bus-block))
-       :probe ,(and chain (not bus-block))
-       :stop-p ,(and bus-block 'rec-stop-p)
-       ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
-       :asm (isa.ppc::ppu-explore-asm-entries))))
+   a host whose links are not written yet, A64's), the GameCube's not; PS3 LLE keys blocks on (pc, pa) and
+   chains with a per-address-space context tag and exact step position (:step-pos t)"
+  (let ((gc (rec-gc "CPU-BLOCK"))
+        (hw (rec-hw "HW-CPU-BLOCK")))
+    `(progn
+       ,@(when hw '((defun rec-link-pc-only-p () nil)))
+       (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
+         :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
+         :step ppu-step-body :step-default rec-step
+         :chain ,(cond (gc nil)
+                       (hw (and chain (not (rec-i386-p))))
+                       (t chain))
+         :probe ,(and chain (not gc) (not hw))
+         :stop-p ,(and (or gc hw) 'rec-stop-p)
+         :keyed ,(and hw t)
+         :step-pos ,(and hw t)
+         :link-ctx ,(and hw 'isa.ppc::link-ctx)
+         ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
+         :asm (isa.ppc::ppu-explore-asm-entries)))))
 
 ;; when the HLE is part of the build, its scheduler's step (sched-step, in
 ;; src/sys/ps3/lv2/sched.lisp: the ordinary instructions at pc) runs a block,
@@ -323,84 +335,260 @@
 (defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
   (rec-reference-chain entry cpu left))
 
-(define-rec-run-loops :ppu :step ppu-step)
+(defmacro rec-ppu-run-loops ()
+  `(define-rec-run-loops :ppu :step ppu-step :step-pos ,(and (rec-hw "HW-CPU-BLOCK") t)))
+
+(rec-ppu-run-loops)
 
 (define-ppc-sched-step)
 
-;; PS3 LLE's block runner (sys.ps3.hw): blocks end at 4 KiB page boundaries and tag each slot with
-;; (pa | (page-gen << 32)). Any phys-write to a marked 256-byte XDR line bumps that page's generation
-;; in O(1), invalidating stale blocks on lookup with zero full-cache scans or resets.
+;; PS3 LLE's block runner (sys.ps3.hw): blocks end at 4 KiB page boundaries and are keyed in block.lisp's
+;; table on (pc, pa) so multiple user processes sharing virtual addresses stay cached simultaneously.
+;; Any phys-write to a marked 256-byte XDR line bumps that page's generation, clears its line marks, and
+;; queues the page for O(blocks-on-page) drop + O(in-degree) link unlinking via rec-unlink-dropped.
+;; Chained exits compare (pc ^ cpu->link-ctx) against 2-way link cells within the exact DEC/HDEC budget,
+;; while :step-pos passes chain->total + i to interpreted steps so mftb remains cycle-exact.
 (defmacro define-hw-block ()
   (when (rec-hw "HW-CPU-BLOCK")
     (flet ((h (n) (rec-hw n)))
-      (let ((n (ash 1 (rec-slot-bits))))
+      (let ((n (ash 1 (rec-slot-bits)))
+            (chain-ok (not (rec-i386-p))))
         `(progn
-           (declaim (type (simple-array u64 (,n)) *rec-hw-pa*)
-                    (type u32 *rec-hw-cur-pg* *rec-hw-cur-gen*)
-                    (type u64 *rec-hw-pc* *rec-hw-base-i* *rec-hw-pa-miss*))
+           (declaim (type (simple-array u64 (,n)) *rec-hw-pc* *rec-hw-pa* *rec-hw-key*)
+                    (type (simple-array u32 (,n)) *rec-hw-pg-next*)
+                    (type (simple-array u32 (65536)) *rec-hw-pg-head*)
+                    (type (simple-array u32 (2)) *rec-hw-pend-cell* *rec-hw-pend-gen*)
+                    (type (simple-array u64 (2)) *rec-hw-pend-key* *rec-hw-u-gen* *rec-hw-u-ctx*
+                          *rec-hw-r-gen* *rec-hw-r-ctx*)
+                    (type u32 *rec-hw-reset-gen* *rec-hw-ctx-next*)
+                    (type u64 *rec-hw-kern-gen* *rec-hw-kern-ctx* *rec-hw-base-i* *rec-hw-pa-miss*))
+           (defparameter *rec-hw-pc* (make-array ,n :element-type 'u64 :initial-element 0))
            (defparameter *rec-hw-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-           (defparameter *rec-hw-cur-pg* 0)
-           (defparameter *rec-hw-cur-gen* 0)
-           (defparameter *rec-hw-pc* 0)
+           (defparameter *rec-hw-key* (make-array ,n :element-type 'u64 :initial-element 0))
+           (defparameter *rec-hw-pg-next* (make-array ,n :element-type 'u32 :initial-element 0))
+           (defparameter *rec-hw-pg-head* (make-array 65536 :element-type 'u32 :initial-element 0))
+           (defparameter *rec-hw-pend-cell* (make-array 2 :element-type 'u32 :initial-element +code-full+))
+           (defparameter *rec-hw-pend-gen* (make-array 2 :element-type 'u32 :initial-element 0))
+           (defparameter *rec-hw-pend-key* (make-array 2 :element-type 'u64 :initial-element 0))
+           (defparameter *rec-hw-u-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+           (defparameter *rec-hw-u-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
+           (defparameter *rec-hw-r-gen* (make-array 2 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+           (defparameter *rec-hw-r-ctx* (make-array 2 :element-type 'u64 :initial-element 0))
+           (defparameter *rec-hw-reset-gen* 0)
+           (defparameter *rec-hw-ctx-next* 2)
+           (defparameter *rec-hw-kern-gen* 0)
+           (defparameter *rec-hw-kern-ctx* (ash 1 40))
            (defparameter *rec-hw-base-i* 0)
            (defparameter *rec-hw-pa-miss* 0)
 
-           (defun rec-hw-before (cpu)
-             "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a block so mftb is exact, and
+           (defun rec-hw-key (pc pa)
+             "combined 64-bit block table key from virtual PC and 4 KiB physical page of PA"
+             (declare (type u64 pc pa))
+             (let ((h (logxor pc (wrap 64 (ash (* (ash pa -12) #xBF58476D1CE4E5B9) 2)))))
+               (declare (type u64 h))
+               (if (or (= h 0) (= h #xFFFFFFFFFFFFFFFF)) 4 h)))
+
+           (defun rec-hw-clear-pgs ()
+             (dotimes (i 65536) (setf (aref *rec-hw-pg-head* i) 0))
+             (setf (aref *rec-hw-pend-cell* 0) +code-full+
+                   (aref *rec-hw-pend-cell* 1) +code-full+)
+             (setq *rec-hw-reset-gen* *rec-gen*)
+             nil)
+
+           (defun rec-hw-alloc-ctx ()
+             "allocate a fresh 20-bit link-context epoch in bits 59..40; resets code cache on wrap"
+             (when (>= *rec-hw-ctx-next* #xFFFFE)
+               (rec-reset)
+               (rec-hw-clear-pgs)
+               (setq *rec-hw-ctx-next* 1
+                     *rec-hw-kern-gen* #xFFFFFFFFFFFFFFFF)
+               (setf (aref *rec-hw-u-gen* 0) #xFFFFFFFFFFFFFFFF
+                     (aref *rec-hw-u-gen* 1) #xFFFFFFFFFFFFFFFF
+                     (aref *rec-hw-r-gen* 0) #xFFFFFFFFFFFFFFFF
+                     (aref *rec-hw-r-gen* 1) #xFFFFFFFFFFFFFFFF))
+             (let ((e *rec-hw-ctx-next*))
+               (declare (type u32 e))
+               (setq *rec-hw-ctx-next* (+ e 1))
+               (ash (wrap 64 e) 40)))
+
+           (defun rec-hw-link-ctx (k cpu)
+             "link-context tag (bits 59..40) for thread K's current address space and mode"
+             (declare (type u32 k) (type ppu cpu))
+             (let* ((msr (ppu-msr cpu))
+                    (ir (ldb (byte 1 5) msr))
+                    (pr (ldb (byte 1 14) msr))
+                    (hv (ldb (byte 1 60) msr))
+                    (sf (ldb (byte 1 63) msr)))
+               (declare (type u64 msr) (type u32 ir pr hv sf))
+               (cond
+                 ((and (= ir 1) (= pr 0) (= sf 1))
+                  ;; Kernel virtual mode: shared across both threads and preserved across slbia
+                  (let ((kg (ppu-kern-gen cpu)))
+                    (declare (type u64 kg))
+                    (if (= kg *rec-hw-kern-gen*)
+                        *rec-hw-kern-ctx*
+                        (let ((ctx (rec-hw-alloc-ctx)))
+                          (declare (type u64 ctx))
+                          (when (> kg *rec-hw-kern-gen*)
+                            (setq *rec-hw-kern-gen* kg *rec-hw-kern-ctx* ctx))
+                          ctx))))
+                 ((= ir 1)
+                  ;; User virtual mode (or 32-bit supervisor): unique per thread & SLB/HTAB generation
+                  (let ((ug (logior (logand (ppu-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) (ash sf 63) (ash pr 62))))
+                    (declare (type u64 ug))
+                    (unless (= (aref *rec-hw-u-gen* k) ug)
+                      (setf (aref *rec-hw-u-gen* k) ug
+                            (aref *rec-hw-u-ctx* k) (rec-hw-alloc-ctx)))
+                    (aref *rec-hw-u-ctx* k)))
+                 (t
+                  ;; Real addressing mode
+                  (let ((rg (logior (logand (ppu-kern-gen cpu) #x0FFFFFFFFFFFFFFF)
+                                    (ash hv 60) (ash sf 61) (ash pr 62))))
+                    (declare (type u64 rg))
+                    (unless (= (aref *rec-hw-r-gen* k) rg)
+                      (setf (aref *rec-hw-r-gen* k) rg
+                            (aref *rec-hw-r-ctx* k) (rec-hw-alloc-ctx)))
+                    (aref *rec-hw-r-ctx* k))))))
+
+           (defun rec-hw-check-dirty ()
+             "sync per-page block lists with resets and drop/unlink any 4 KiB pages written as code"
+             (unless (= *rec-hw-reset-gen* *rec-gen*)
+               (rec-hw-clear-pgs))
+             (unless (= ,(h "*HW-CODE-DIRTY*") 0)
+               (if (/= ,(h "*HW-DIRTY-PG-OVF*") 0)
+                   (progn
+                     (rec-reset)
+                     (rec-hw-clear-pgs))
+                   (progn
+                     (dotimes (i ,(h "*HW-DIRTY-PGN*"))
+                       (let* ((pg (aref ,(h "*HW-DIRTY-PGS*") i))
+                              (head (aref *rec-hw-pg-head* pg)))
+                         (declare (type u32 pg head))
+                         (setf (aref *rec-hw-pg-head* pg) 0)
+                         (loop
+                           (when (= head 0) (return))
+                           (let* ((s (- head 1))
+                                  (next (aref *rec-hw-pg-next* s)))
+                             (declare (type u32 s next))
+                             (setf (aref *rec-hw-pg-next* s) 0)
+                             (rec-drop (aref *rec-hw-key* s))
+                             (setq head next)))))
+                     (rec-unlink-dropped)))
+               (setq ,(h "*HW-CODE-DIRTY*") 0
+                     ,(h "*HW-DIRTY-PGN*") 0
+                     ,(h "*HW-DIRTY-PG-OVF*") 0))
+             nil)
+
+           (defun rec-hw-before (cpu pos)
+             "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a chained run so mftb is exact, and
               *pc-now*, the pc a device's messages name"
-             (declare (type ppu cpu))
-             (let ((off (ash (wrap 64 (- (ppu-pc cpu) *rec-hw-pc*)) -2)))
-               (declare (type u64 off))
-               (setq ,(h "*SLICE-I*") (+ *rec-hw-base-i* off) ,(h "*PC-NOW*") (ppu-pc cpu)))
+             (declare (type ppu cpu) (type u32 pos))
+             (setq ,(h "*SLICE-I*") (+ *rec-hw-base-i* pos) ,(h "*PC-NOW*") (ppu-pc cpu))
              nil)
 
            (defun ,(h "HW-CPU-BLOCK") (k cpu left)
-             (declare (type u32 k) (type ppu cpu) (type u64 left) (ignorable k))
+             (declare (type u32 k) (type ppu cpu) (type u64 left))
+             (rec-hw-check-dirty)
              (let* ((sf (ldb (byte 1 63) (ppu-msr cpu)))
                     (pc (if (= sf 0) (wrap 32 (ppu-pc cpu)) (ppu-pc cpu))))
                (declare (type u32 sf) (type u64 pc))
                (if (or (= *rec-enabled* 0) (= pc 0) (/= (logand pc 3) 0)
                        (and (= sf 0) (>= pc #xFFFFF000)))
-                   0
+                   (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0)
                    (let ((pa (,(h "HW-CODE-BLOCK-P") cpu pc)))
                      (declare (type u64 pa))
                      (if (= pa isa.ppc::+ppc64-fault+)
-                         0
+                         (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0)
                          (let* ((pg (wrap 32 (ash pa -12)))
                                 (gen (aref ,(h "*HW-PAGE-GEN*") pg))
-                                (tag-pa (logior pa (ash (wrap 64 gen) 32))))
-                           (declare (type u32 pg gen) (type u64 tag-pa))
+                                (tag-pa (logior pa (ash (wrap 64 gen) 32)))
+                                (key (rec-hw-key pc pa)))
+                           (declare (type u32 pg gen) (type u64 tag-pa key))
                            (setq ,(h "*HW-REC-PAGE-PA*") (logand pa #xFFFFFFFFFFFFF000))
                            (let* ((before *rec-blocks*)
                                   (resets *rec-resets*)
-                                  (slot (rec-lookup pc)))
+                                  (slot (rec-lookup-as pc key)))
                              (declare (type u64 before resets) (type u32 slot))
-                             (when (and (= *rec-blocks* before) (= *rec-resets* resets)
-                                        (/= (aref *rec-hw-pa* slot) tag-pa))
-                               (setq *rec-hw-pa-miss* (+ *rec-hw-pa-miss* 1))
-                               (rec-drop pc)
-                               (setq slot (rec-lookup pc)))
-                             (setf (aref *rec-hw-pa* slot) tag-pa)
+                             (unless (= *rec-hw-reset-gen* *rec-gen*)
+                               (rec-hw-clear-pgs))
+                             (let ((compiled (or (/= *rec-blocks* before) (/= *rec-resets* resets))))
+                               (when (and (not compiled)
+                                          (or (/= (aref *rec-hw-pc* slot) pc)
+                                              (/= (aref *rec-hw-pa* slot) tag-pa)))
+                                 (setq *rec-hw-pa-miss* (+ *rec-hw-pa-miss* 1))
+                                 (rec-drop key)
+                                 (rec-unlink-dropped)
+                                 (setq slot (rec-lookup-as pc key)
+                                       compiled t)
+                                 (unless (= *rec-hw-reset-gen* *rec-gen*)
+                                   (rec-hw-clear-pgs)))
+                               (when compiled
+                                 (setf (aref *rec-hw-pc* slot) pc
+                                       (aref *rec-hw-pa* slot) tag-pa
+                                       (aref *rec-hw-key* slot) key
+                                       (aref *rec-hw-pg-next* slot) (aref *rec-hw-pg-head* pg)
+                                       (aref *rec-hw-pg-head* pg) (+ slot 1))))
                              (let ((n (aref *rec-len* slot)))
                                (declare (type u32 n))
-                               (if (and (> n 0) (<= n left) (,(h "HW-BLOCK-FITS-P") cpu n))
-                                   (progn
-                                     (setq ,(h "*HW-MMIO-WRITTEN*") 0
-                                           *rec-hw-cur-pg* pg *rec-hw-cur-gen* gen
-                                           *rec-hw-pc* pc *rec-hw-base-i* ,(h "*SLICE-I*")
-                                           *rec-entered* (+ *rec-entered* 1))
-                                     (let ((ran (host-code-run (aref *rec-entry* slot) cpu)))
-                                       (declare (type u32 ran))
-                                       (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
-                                         (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
-                                       (rec-count-run slot ran)
-                                       ran))
-                                   0)))))))))
+                               (if (and (> n 0) (<= n left))
+                                   ,(if chain-ok
+                                        `(let* ((hi20 (ldb (byte 20 40) pc))
+                                                (ctx (if (= hi20 0) (rec-hw-link-ctx k cpu) 0))
+                                                (lkey (logxor pc ctx))
+                                                (budget (if (= hi20 0) (if (> left #xFFFFFFFF) #xFFFFFFFF (wrap 32 left)) n)))
+                                           (declare (type u32 hi20 budget) (type u64 ctx lkey))
+                                           (when (= hi20 0)
+                                             (let ((pcell (aref *rec-hw-pend-cell* k)))
+                                               (declare (type u32 pcell))
+                                               (when (and (/= pcell +code-full+)
+                                                          (= lkey (aref *rec-hw-pend-key* k))
+                                                          (= (aref *rec-hw-pend-gen* k) *rec-gen*))
+                                                 (rec-link-fill pcell slot lkey n))))
+                                           (setf (aref *rec-hw-pend-cell* k) +code-full+
+                                                 (ppu-link-ctx cpu) ctx)
+                                           (setq ,(h "*HW-MMIO-WRITTEN*") 0
+                                                 *rec-hw-base-i* ,(h "*SLICE-I*"))
+                                           (let* ((msr0 (ppu-msr cpu))
+                                                  (ran (host-code-run-chain (aref *rec-entry* slot) cpu budget)))
+                                             (declare (type u64 msr0) (type u32 ran))
+                                             (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+                                               (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
+                                             (host-rec-count-add +rec-count-entered+ 1)
+                                             (when (> ran n) (host-rec-count-add +rec-count-linked+ 1))
+                                             (host-rec-count-add +rec-count-ran+ ran)
+                                             (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+                                             (let ((lcell (host-code-last-cell))
+                                                   (npc (ppu-pc cpu)))
+                                               (declare (type u32 lcell) (type u64 npc))
+                                               (when (and (/= lcell +code-full+)
+                                                          (= hi20 0)
+                                                          (= (ldb (byte 20 40) npc) 0)
+                                                          (= (ppu-exc cpu) 0)
+                                                          (= ,(h "*HW-MMIO-WRITTEN*") 0)
+                                                          (= ,(h "*HW-CODE-DIRTY*") 0)
+                                                          (= (logand (logxor msr0 (ppu-msr cpu)) #x9000000000004020) 0))
+                                                 (setf (aref *rec-hw-pend-cell* k) lcell
+                                                       (aref *rec-hw-pend-key* k) (logxor npc ctx)
+                                                       (aref *rec-hw-pend-gen* k) *rec-gen*)))
+                                             ran))
+                                        `(progn
+                                           (setq ,(h "*HW-MMIO-WRITTEN*") 0
+                                                 *rec-hw-base-i* ,(h "*SLICE-I*")
+                                                 *rec-entered* (+ *rec-entered* 1))
+                                           (let ((ran (host-code-run (aref *rec-entry* slot) cpu)))
+                                             (declare (type u32 ran))
+                                             (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+                                               (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
+                                             (rec-count-run slot ran)
+                                             ran)))
+                                   (progn (setf (aref *rec-hw-pend-cell* k) +code-full+) 0))))))))))
 
            (defun ,(h "HW-CPU-BLOCK-SAY") ()
              (when (>= ,(find-symbol "*FMT-VERBOSE*" :lib) 1)
                (host-write-string "run: code lines written ") (host-write-udec ,(h "*HW-CODE-WRITES*"))
                (host-write-string ", page/gen remaps ") (host-write-udec *rec-hw-pa-miss*)
+               (host-write-string ", chained runs ") (host-write-udec (rec-linked))
+               (host-write-string ", cells unlinked ") (host-write-udec *rec-unlinked*)
                (host-newline))
              nil))))))
 

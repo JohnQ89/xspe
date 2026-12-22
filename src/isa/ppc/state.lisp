@@ -47,6 +47,9 @@
       (hdec-tb 0 :type (unsigned-byte 64))
       (dec-due 1 :type (unsigned-byte 64))
       (hdec-due 1 :type (unsigned-byte 64))
+      (link-ctx 0 :type (unsigned-byte 64))
+      (mmu-gen 0 :type (unsigned-byte 64))
+      (kern-gen 0 :type (unsigned-byte 64))
       (fault-srr1 0 :type (unsigned-byte 64))))
   ;; a model with :paired-singles' own (ps.lisp): each FPR's second half, ps1, as
   ;; double bits (the FPR itself is ps0)

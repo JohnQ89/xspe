@@ -594,7 +594,11 @@
                  (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra +ppc-t2+ :d 40))
                  (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ (if (= *rec-link-ways* 2) 6 5))
                  (rec-ppc (ppcw add :rt +ppc-t3+ :ra +ppc-t3+ :rb +ppc-ip0+)))
-    :load-pc (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off))
+    :load-pc (progn
+               (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off))
+               (when (>= *rec-link-ctx-off* 0)
+                 (rec-ppc-ctx 8 1 +ppc-ip0+ *rec-link-ctx-off*)
+                 (rec-ppc (ppcw xor :rs +ppc-t4+ :ra +ppc-t4+ :rb +ppc-ip0+))))
     :load-entry-zero (progn
                        (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-t3+ :ds 0))
                        (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
@@ -711,8 +715,15 @@
   (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
   *rec-pos*)
 
+(defun rec-ppc-chain-pos (r i)
+  (declare (type u8 r) (type u32 i))
+  (rec-ppc (ppcw ld :rt r :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-ppc (ppcw lwz :rt r :ra r :d 0))
+  (unless (= i 0) (rec-ppc (ppcw addi :rt r :ra r :si i)))
+  nil)
+
 (define-rec-scalar-calls 3 4 5 3 rec-ppc-save-args rec-ppc-restore-args rec-ppc-step-continues rec-ppc-mask-clear
-  :fallback-chain t :call-chain t)
+  :fallback-chain t :call-chain t :chain-pos rec-ppc-chain-pos)
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 

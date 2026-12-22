@@ -465,7 +465,11 @@
                  (rec-rv64 (rv64w lwu :rd +rv64-ip0+ :rs1 7 :imm12 40))
                  (rec-rv64 (rv64w slli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd (if (= *rec-link-ways* 2) 6 5)))
                  (rec-rv64 (rv64w add :rd 28 :rs1 28 :rs2 +rv64-ip0+)))
-    :load-pc (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 29 (rec-pc-off))
+    :load-pc (progn
+               (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 29 (rec-pc-off))
+               (when (>= *rec-link-ctx-off* 0)
+                 (rec-rv64-ctx 8 1 +rv64-ip0+ *rec-link-ctx-off*)
+                 (rec-rv64 (rv64w xor :rd 29 :rs1 29 :rs2 +rv64-ip0+))))
     :load-entry-zero (progn
                        (rec-rv64 (rv64w ld :rd +rv64-ip0+ :rs1 28 :imm12 0))
                        (rec-rv64 (rv64-branch beq +rv64-ip0+ +rv64-zr+ 0))
@@ -573,8 +577,15 @@
   (rec-rv64 (rv64-branch beq +rv64-ip1+ +rv64-zr+ 0))
   *rec-pos*)
 
+(defun rec-rv64-chain-pos (r i)
+  (declare (type u8 r) (type u32 i))
+  (rec-rv64 (rv64w ld :rd r :rs1 +rv64-sp+ :imm12 104))
+  (rec-rv64 (rv64w lwu :rd r :rs1 r :imm12 0))
+  (unless (= i 0) (rec-rv64 (rv64w addiw :rd r :rs1 r :imm12 i)))
+  nil)
+
 (define-rec-scalar-calls 10 11 12 10 rec-rv64-save-args rec-rv64-restore-args rec-rv64-step-continues rec-rv64-mask-clear
-  :fallback-chain t :call-chain t)
+  :fallback-chain t :call-chain t :chain-pos rec-rv64-chain-pos)
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 

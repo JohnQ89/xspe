@@ -18,7 +18,8 @@
     ;; mem.lisp
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:say-gelic #:say-sbpic #:*unassigned*
     #:hw-code-read #:hw-code-block-p #:hw-code-clear-lines
-    #:*hw-page-gen* #:*hw-code-writes* #:*hw-mmio-written* #:*hw-rec-page-pa*
+    #:*hw-code-lines* #:*hw-page-gen* #:*hw-code-writes* #:*hw-mmio-written* #:*hw-rec-page-pa*
+    #:*hw-code-dirty* #:*hw-dirty-pgs* #:*hw-dirty-pgn* #:*hw-dirty-pg-ovf*
     ;; sb.lisp
     #:sio-flush
     ;; patac.lisp

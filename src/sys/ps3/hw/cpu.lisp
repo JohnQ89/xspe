@@ -226,14 +226,19 @@
       (unless (eq c cpu)
         (cond ((= n isa.ppc::+spr-lpcr+)
                (setf (aref (ppu-spr c) n)
-                     (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))))
+                     (logior (logand (aref (ppu-spr c) n) isa.ppc::+lpcr-thread+) (logand v isa.ppc::+lpcr-shared+))
+                     (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
+                     (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1))))
               ((= n isa.ppc::+spr-hdec+)
                (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)
                      (ppu-hdec-due c) (ppu-hdec-due cpu)))
               ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
                (setf (ppu-tbo c) (ppu-tbo cpu)))
               (t (setf (aref (ppu-spr c) n) v)
-                 (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c)))))))
+                 (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c))
+                 (when (or (= n isa.ppc::+spr-rmor+) (= n isa.ppc::+spr-hrmor+))
+                   (setf (ppu-mmu-gen c) (wrap 64 (+ (ppu-mmu-gen c) 1))
+                         (ppu-kern-gen c) (wrap 64 (+ (ppu-kern-gen c) 1)))))))))
   nil)
 
 ;; the TLB is one for both threads (isa.ppc's ppu-tlb-invalidated)
@@ -365,23 +370,6 @@
   0)
 (defun hw-cpu-block-say () nil)
 
-(defun hw-block-fits-p (c n)
-  "may thread C run N instructions from *SLICE-I* on with no look at its interrupts between them: neither decrementer
-   comes due, its interrupt enabled as PPC-INTERRUPT asks, before the last? A block is left after any instruction that
-   changes what enables them or their counts, so one test at its start gives each interrupt at the interpreter's
-   instruction"
-  (declare (type ppu c) (type u32 n))
-  (let* ((at *slice-i*) (msr (ppu-msr c)) (ee (ldb (byte 1 isa.ppc::+msr-ee+) msr)) (due 0))
-    (declare (type u64 at msr) (type u32 ee due))
-    (setq *slice-i* (+ at (- n 1)))
-    (when (and (= ee 1) (= (isa.ppc::ppc64-dec-pending c) 1)) (setq due 1))
-    (when (and (logbitp isa.ppc::+lpcr-hdice+ (aref (ppu-spr c) isa.ppc::+spr-lpcr+))
-               (or (= ee 1) (not (logbitp isa.ppc::+msr-hv+ msr)) (logbitp isa.ppc::+msr-pr+ msr))
-               (= (isa.ppc::ppc64-hdec-pending c) 1))
-      (setq due 1))
-    (setq *slice-i* at)
-    (= due 0)))
-
 (defun tb-to-tick (due)
   "smallest PPU tick T such that (ppu-timebase T) >= DUE (exact inverse of floor(T * 798 / 32000))"
   (declare (type u64 due))
@@ -405,32 +393,35 @@
         (setq hdec-due-tb (ppu-hdec-due c) hdec-tick (tb-to-tick hdec-due-tb)))
       ;; the decrementers' interrupts before the instruction, checked via precomputed tick deadlines
       ;; (hypervisor decrementer first: [PPCISA] Book III 5.8)
-      (let ((now (+ *ticks* i)))
-        (declare (type u64 now))
+      (let* ((now (+ *ticks* i))
+             (left (- n i))
+             (lim1 (if (< now hdec-tick) (min left (- hdec-tick now)) left))
+             (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1)))
+        (declare (type u64 now left lim1 budget))
         (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq *intrs* (+ *intrs* 1)))
-        (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq *intrs* (+ *intrs* 1))))
-      ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
-      (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
-        (setq *intrs* (+ *intrs* 1)))
-      (setq *pc-now* (ppu-pc c))
-      (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
-             (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
-                              (t (let ((r (hw-cpu-block k c (- n i))))
-                                   (declare (type u32 r))
-                                   (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
-        (declare (type u32 ran))
-        ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
-        (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
-          (setq *hv-exits* (+ *hv-exits* 1))
-          (when (<= *hv-exits* 8)
-            (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
-                 (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16))))
-        (setq i (+ i ran) *insns* (+ *insns* ran))
-        ;; a sample every 2^24 instructions (a block may pass the multiple) at --log 3: where the threads run when
-        ;; nothing else is said
-        (when (/= (ash *insns* -24) (ash (- *insns* ran) -24))
-          (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
-               (hex (ppu-msr c) 16))))
+        (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq *intrs* (+ *intrs* 1)))
+        ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
+        (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
+          (setq *intrs* (+ *intrs* 1)))
+        (setq *pc-now* (ppu-pc c))
+        (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
+               (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
+                                (t (let ((r (hw-cpu-block k c budget)))
+                                     (declare (type u32 r))
+                                     (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
+          (declare (type u32 ran))
+          ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
+          (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
+            (setq *hv-exits* (+ *hv-exits* 1))
+            (when (<= *hv-exits* 8)
+              (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
+                   (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16))))
+          (setq i (+ i ran) *slice-i* i *insns* (+ *insns* ran))
+          ;; a sample every 2^24 instructions (a run may pass the multiple) at --log 3: where the threads run when
+          ;; nothing else is said
+          (when (/= (ash *insns* -24) (ash (- *insns* ran) -24))
+            (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "
+                 (hex (ppu-msr c) 16)))))
       ;; a thread that suspended itself (CTRL[TE], [CBEREG] 12.1.1) runs no further: its SRR0 on resume is the
       ;; instruction after its mtctrl
       (when (= (aref *running* k) 0) (return +cpu-go+))
