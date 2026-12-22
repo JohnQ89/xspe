@@ -6,7 +6,7 @@ fround: 37 dwords, compares v_cmp_lt_i32, 0 of 1000 lanes unlike the exact meani
 flt: 44 dwords, compares v_cmp_lt_i32 v_cmp_lt_f32, 0 of 1000 lanes unlike the exact meaning
 fle: 44 dwords, compares v_cmp_lt_i32 v_cmp_le_f32, 0 of 1000 lanes unlike the exact meaning
 feq: 44 dwords, compares v_cmp_lt_i32 v_cmp_eq_f32, 0 of 1000 lanes unlike the exact meaning
-fmad: 47 dwords, compares v_cmp_lt_i32, 0 of 1000 lanes unlike the exact meaning
+fmad: 47 dwords, compares v_cmp_lt_i32, 0 of 1000 lanes unlike the exact meaning (8 more the one rounding's, contracted)
 fdiv: 44 dwords, compares v_cmp_lt_i32, 99 of 1000 lanes unlike the exact meaning (68 in the bound's domain, the farthest 1 ulps from it, the bound 2; 31 outside the domain)
 fmin2: 44 dwords, compares v_cmp_lt_i32 v_cmp_lt_f32, 0 of 1000 lanes unlike the exact meaning
 fmax2: 44 dwords, compares v_cmp_lt_i32 v_cmp_lt_f32, 0 of 1000 lanes unlike the exact meaning

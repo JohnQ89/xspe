@@ -5,7 +5,10 @@
 ;;;; subnormals, the normal ends, infinities, NaNs), the rest random words. A line per kernel: its dwords, the
 ;;;; compares it was written with, the lanes unlike the exact meaning (GRV-FOLD's); then "rdna grvfk: PASS".
 ;;;;
-;;;; Every kernel but fdiv must be exact on every lane. fdiv is grvrdna.lisp's own (:own in rdna.lisp, the kit's
+;;;; Every kernel but fmad and fdiv must be exact on every lane. grv's fmad rounds twice and may be contracted to
+;;;; ffma (:contract): the RDNA plan, searched under the unsafe model, is v_fma_f32, so a lane is right when it is,
+;;;; to the bit, the exact meaning or the one rounding (GRV-FOLD's ffma), and the lanes that are the latter are
+;;;; counted. fdiv is grvrdna.lisp's own (:own in rdna.lisp, the kit's
 ;;;; unsafe float model): v_rcp_f32 then v_mul_f32, two roundings. rdnaexec rounds v_rcp_f32 to nearest (its
 ;;;; semantics, gen/sem-rdna1.lisp); the hardware's is within 1 ulp, which this run does not model. So each fdiv
 ;;;; lane must be that lowering's meaning, fmul(a, frcp(b)) by GRV-FOLD, and its lanes unlike the exact quotient
@@ -18,6 +21,7 @@
 
 (defconstant +rfk-kernarg-va+ #x00200000)
 (defconstant +rfk-buf-va+     #x01000000)
+(defconstant +rfk-fmad+ 8)
 (defconstant +rfk-fdiv+ 9)
 (defconstant +rfk-ulps+ 2)
 
@@ -34,6 +38,12 @@
     (cond ((/= (logand (logxor x y) #x80000000) 0) (+ mx my))
           ((> mx my) (- mx my))
           (t (- my mx)))))
+
+(defun rfk-ffma (w)
+  "lane W of fmad contracted: its operands' ffma, GRV-FOLD's"
+  (declare (type u32 w))
+  (wrap 32 (isel::grv-fold (isel::grv-kind "ffma") (aref *grvk-fops* (* 3 w)) (aref *grvk-fops* (+ (* 3 w) 1))
+                           (aref *grvk-fops* (+ (* 3 w) 2)))))
 
 (defun rfk-fdiv-lowered (w)
   "lane W of fdiv as grvrdna.lisp writes it: fmul(a, frcp(b)), each GRV-FOLD's"
@@ -61,8 +71,8 @@
   (declare (type u32 k))
   (setq isel::*grv-group-log2* 5)
   (grvk-build-float k)
-  (let ((ndw (isel::grvrdna-compile)) (bad 0) (inexact 0) (outside 0) (maxulp 0))
-    (declare (type u32 ndw bad inexact outside maxulp))
+  (let ((ndw (isel::grvrdna-compile)) (bad 0) (inexact 0) (fused 0) (outside 0) (maxulp 0))
+    (declare (type u32 ndw bad inexact fused outside maxulp))
     (when (= ndw 0)
       (grvk-fsay k) (format t ": refused, why ~D~%" isel::*grvrdna-why*)
       (return-from rfk-run 1))
@@ -87,7 +97,10 @@
     (dotimes (w +grvk-flanes+)
       (let ((got (isa.rdna:rdna-exec-mem-read32 (+ +rfk-buf-va+ #x4000 (* 4 w)))) (want (grvk-fexact k w)))
         (declare (type u32 got want))
-        (unless (or (= want #xFFFFFFFF) (= got want))
+        (cond
+          ((or (= want #xFFFFFFFF) (= got want)))
+          ((and (= k +rfk-fmad+) (= got (rfk-ffma w))) (incf fused))
+          (t
           (incf inexact)
           (if (/= k +rfk-fdiv+)
               (progn (when (< bad 4) (format t "rdna grvfk: lane ~D ~8,'0X, exact ~8,'0X~%" w got want)) (incf bad))
@@ -103,10 +116,12 @@
                          (when (> u +rfk-ulps+)
                            (format t "rdna grvfk: fdiv lane ~D ~8,'0X is ~D ulps from ~8,'0X~%" w got u want)
                            (incf bad))))
-                      (t (incf outside))))))))
+                      (t (incf outside)))))))))
     (grvk-fsay k)
     (format t ": ~D dwords, compares~{ ~A~}, ~D of ~D lanes unlike the exact meaning" ndw
             (rfk-compares ndw) inexact +grvk-flanes+)
+    (when (= k +rfk-fmad+)
+      (format t " (~D more the one rounding's, contracted)" fused))
     (when (= k +rfk-fdiv+)
       (format t " (~D in the bound's domain, the farthest ~D ulps from it, the bound ~D; ~D outside the domain)"
               (- inexact outside) maxulp +rfk-ulps+ outside))
