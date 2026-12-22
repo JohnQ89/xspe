@@ -227,5 +227,36 @@
   (check "w32 cndmask inline -1" (rdna-vgpr-get32 wave 2 0) 22)
   (format t "wave32 v_cmp single-sgpr + cndmask inline: ok~%"))
 
+;; ---- 7. SOPK: the register is the one SDST names, not s0 ----
+(let ((wave (make-rdna)))
+  (flet ((sopk (name reg s0 scc want want-scc)
+           ;; NAME s5, 0xffff with REG in s5 and S0 in s0
+           (load-dwords (append (xenc name :sdst 5 :simm16 #xFFFF) (xenc 's_endpgm)))
+           (rdna-exec-init wave 1 0)
+           (rdna-sgpr-set32 wave 5 reg)
+           (rdna-sgpr-set32 wave 0 s0)
+           (setf (rdna-scc wave) scc)
+           (check (format nil "~A status" name) (rdna-exec-run wave) +rdna-exec-ended+)
+           (check (format nil "~A ~X s5" name reg) (rdna-sgpr-get32 wave 5) want)
+           (check (format nil "~A ~X s0" name reg) (rdna-sgpr-get32 wave 0) s0)
+           (check (format nil "~A ~X scc" name reg) (rdna-scc wave) want-scc)))
+    ;; [RDNA2ISA] 12.2: with 0xffff (-1, or 65535 for the U32s) the first value compares true and the second false. Each is
+    ;; run with the other in s0, so a compare of s0 is wrong both ways
+    (loop for (name yes no) in '((s_cmpk_eq_i32 #xFFFFFFFF 5) (s_cmpk_lg_i32 5 #xFFFFFFFF)
+                                 (s_cmpk_gt_i32 1 #x80000000) (s_cmpk_ge_i32 #xFFFFFFFF #x80000000)
+                                 (s_cmpk_lt_i32 #x80000000 1) (s_cmpk_le_i32 #xFFFFFFFF 1)
+                                 (s_cmpk_eq_u32 #xFFFF 5) (s_cmpk_lg_u32 #xFFFFFFFF #xFFFF)
+                                 (s_cmpk_gt_u32 #x80000000 1) (s_cmpk_ge_u32 #xFFFF 1)
+                                 (s_cmpk_lt_u32 1 #x80000000) (s_cmpk_le_u32 #xFFFF #x80000000))
+          do (sopk name yes no 0 yes 1)
+             (sopk name no yes 1 no 0))
+    (sopk 's_movk_i32 3 9 1 #xFFFFFFFF 1)
+    (sopk 's_cmovk_i32 3 9 1 #xFFFFFFFF 1)
+    (sopk 's_cmovk_i32 3 9 0 3 0)
+    (sopk 's_addk_i32 3 9 1 2 0)
+    (sopk 's_addk_i32 #x80000000 9 0 #x7FFFFFFF 1)  ; signed overflow
+    (sopk 's_mulk_i32 3 9 1 #xFFFFFFFD 1))
+  (format t "sopk on the register of sdst, 16 opcodes: ok~%"))
+
 (format t "~D wrong~%" *wrong*)
 (unless (= *wrong* 0) (error "~D rdna_exec checks failed" *wrong*))

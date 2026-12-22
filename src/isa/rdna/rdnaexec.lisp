@@ -920,8 +920,9 @@
                           (if (or ,@(loop for x in (list wait-vscnt wait-vmcnt wait-expcnt wait-lgkmcnt)
                                           when x collect `(= op-idx ,x)))
                               (setq ok 1)
+                              ;; S_CMPK's S0 is the register that SDST names
                               (setq ok (rdna-exec-salu wave op-idx
-                                                       ,(fld 'sopk 'sdst 'w) 0 0
+                                                       ,(fld 'sopk 'sdst 'w) ,(fld 'sopk 'sdst 'w) 0
                                                        ,(fld 'sopk 'simm16 'w) lit)))
                           (when (= ok 0) (setq st +rdna-exec-refused+ *rdna-exec-bad-op* op-idx)))))
                    ,@(when sopp-i
