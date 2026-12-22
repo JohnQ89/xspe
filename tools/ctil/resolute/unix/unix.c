@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #ifndef __xspe_cc__
+#include <sys/file.h>
 #include <sys/un.h>
 #endif
 #include <sys/wait.h>
@@ -51,7 +52,6 @@
 #if defined(__FreeBSD__)
 #include <sys/param.h>
 #include <sys/cpuset.h>
-#include <sys/file.h>
 #endif
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
@@ -3121,6 +3121,41 @@ static const char *fs_root(void)
 	}
 	return root;
 }
+
+/* the root's directory locked until the process ends (flock: the kernel lets it go however the run ends), ALONE or
+   beside others -> 0, or -1 when another run's lock excludes it. The root the run was given is made here, to be held;
+   the default one is not (fs_root makes it once the guest asks for a file) */
+#ifdef __xspe_cc__
+int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)	/* its C library has no flock */
+{
+	if (alone)
+		fprintf(stderr, CTIL_NAME ": fs: this build (xcc's) holds no root: another run on it is not noticed\n");
+	return 0;
+}
+#else
+int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)
+{
+	const char *root = CTIL_N(setting)("FS_ROOT");
+	int fd;
+	if (root && *root)
+		mkdir(root, 0777);
+	else
+		root = CTIL_NAME "-fs";
+	fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;	/* fs_root says why, when the guest asks for it */
+	if (flock(fd, (alone ? LOCK_EX : LOCK_SH) | LOCK_NB) == 0)
+		return 0;
+	if (errno == EWOULDBLOCK) {
+		close(fd);
+		return -1;
+	}
+	fprintf(stderr, CTIL_NAME ": fs: the root %s cannot be locked (%s): another run on it is not noticed\n", root,
+		strerror(errno));
+	close(fd);
+	return 0;
+}
+#endif
 
 /* /dev_flash's host directory DIR, from --flash or by default FS-ROOT/dev_flash: said
  * once, the first time the guest looks at the flash, with the setting in effect and whether DIR is a

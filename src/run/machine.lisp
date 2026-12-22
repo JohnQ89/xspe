@@ -997,6 +997,14 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
     (unless (= (host-setting-fresh-dir "FS_ROOT") 0)
       (option-error (host-write-string "--deterministic: no fresh file system root could be made: give one with --fs-root"))
       (return-from run-main 2)))
+  ;; and nobody else writes there while it runs: a root is a deterministic run's alone, or any number of others'
+  (unless (= (host-fs-root-hold (if (= *opt-deterministic* 1) 1 0)) 0)
+    (option-error
+      (host-write-string "the file system root (--fs-root) is in use by another run")
+      (host-write-string (if (= *opt-deterministic* 1)
+                             ", whose writes would take a --deterministic one another way: give this run a root of its own"
+                             ", a --deterministic one, which these writes would take another way: give this run a root of its own")))
+    (return-from run-main 2))
   ;; the host's input devices are read unless the run says none: a deterministic run too, which may be played
   (when (setting-is "INPUT_DEV" "none")
     (host-hid-devices 0))

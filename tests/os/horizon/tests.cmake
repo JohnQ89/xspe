@@ -105,13 +105,13 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         # the services the kit does not serve are named in the run's summary however the run ended:
         # nothere.s asks for one and never exits, so the run ends at --insns, and the line comes before the summary's
         add_test(NAME kit_nx_nothere COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
-            --insns 3M --fs-root ${hz_out}/kitfs ${hz_out}/nothere.nro)
+            --insns 3M --fs-root ${hz_out}/kitfs_nothere ${hz_out}/nothere.nro)
         set_tests_properties(kit_nx_nothere PROPERTIES FIXTURES_REQUIRED horizon_fix TIMEOUT 300 PASS_REGULAR_EXPRESSION
             "\nnx: the kit does not serve this service the program asked for: dbg:none\nrun: instructions [0-9]+, frames 0\n")
         # the heap the program set is given in the run's summary however the run ended: heap.s sets 64 MiB and
         # never exits, so the run ends at --insns, and the line comes before the summary's
         add_test(NAME kit_nx_heap COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
-            --insns 3M --fs-root ${hz_out}/kitfs ${hz_out}/heap.nro)
+            --insns 3M --fs-root ${hz_out}/kitfs_heap ${hz_out}/heap.nro)
         set_tests_properties(kit_nx_heap PROPERTIES FIXTURES_REQUIRED horizon_fix TIMEOUT 300 PASS_REGULAR_EXPRESSION
             "\nnx: the heap the program set: 64 MiB of the 3285 MiB it was told; [0-9]+ MiB( [0-9]+ KiB)? of that total left for its physical memory\nrun: instructions [0-9]+, frames 0\n")
     endif()

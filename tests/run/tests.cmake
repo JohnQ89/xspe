@@ -47,6 +47,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             "-DEVDEV_INPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${CMAKE_CURRENT_LIST_DIR}/handev.lisp;${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/hand.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hand -P ${CMAKE_CURRENT_LIST_DIR}/hand.cmake)
     set_tests_properties(run_hand PROPERTIES TIMEOUT 300)
+    # two runs on one file system root: refused when one of them is deterministic, let be when none is
+    add_test(NAME run_root
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/run_root.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/hand.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/root -P ${CMAKE_CURRENT_LIST_DIR}/root.cmake)
+    set_tests_properties(run_root PROPERTIES TIMEOUT 300)
     # the control mode: an answer on a line of its own after the guest's partial console line; a close of the window
     # while it waits for a command, and during a run, ends the run
     add_test(NAME run_control

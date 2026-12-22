@@ -2474,6 +2474,29 @@ static const char *fs_root(void)
 	return root;
 }
 
+/* the file system root held until the process ends, ALONE or beside others -> 0, or -1 when another run's hold excludes
+   it: ROOT/run.lock open, shared with nobody or with all (unix locks the directory itself; here a directory's open
+   without sharing would stop its listing). The system closes it however the run ends */
+int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)
+{
+	const char *root = CTIL_N(setting)("FS_ROOT");
+	char p[4096];
+	if (root && *root)
+		win32_mkdir(root);
+	else
+		root = CTIL_NAME "-fs";
+	snprintf(p, sizeof p, "%s/run.lock", root);
+	if (win32_create_file(p, GENERIC_READ, alone ? 0 : FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)
+	    != INVALID_HANDLE_VALUE)
+		return 0;
+	if (GetLastError() == ERROR_SHARING_VIOLATION)
+		return -1;
+	if (GetLastError() != ERROR_PATH_NOT_FOUND)     /* no root yet: nobody on it */
+		fprintf(stderr, CTIL_NAME ": fs: %s cannot be opened (error %lu): another run on the root is not noticed\n", p,
+			(unsigned long)GetLastError());
+	return 0;
+}
+
 static void fs_flash_said(const char *flash, const char *dir)
 {
 	static int said;

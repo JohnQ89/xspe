@@ -363,6 +363,7 @@ void CTIL_N(host_write_char)(uint32_t c);
 void CTIL_N(host_console_error)(uint8_t on);
 uint8_t CTIL_N(host_setting_given)(const char *name);
 int32_t CTIL_N(host_setting_fresh_dir)(const char *name);
+int32_t CTIL_N(host_fs_root_hold)(uint32_t alone);
 int32_t CTIL_N(host_setting_byte)(const char *name, uint32_t k);
 int32_t CTIL_N(host_setting_set)(const char *name, uint32_t ea, uint32_t len);
 uint64_t CTIL_N(host_real_usec)(void);

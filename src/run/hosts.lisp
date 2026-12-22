@@ -58,6 +58,12 @@
 
 ;; host-fresh-line is core's (src/core/console.lisp): ~& and FRESH-LINE need it
 
+;; the file system root (the setting FS_ROOT, else the platform's default) is held from here to the run's end: ALONE
+;; 1 by this run alone, ALONE 0 beside every other run that holds it so -> 0, or -1 when another run holds it and one
+;; of the two holds it alone. MS-DOS runs one program. The reference is alone
+(defhost host-fs-root-hold ((alone u32)) s32
+  0)
+
 ;;; ---- scripted input and the control mode (docs/run.md, "Scripted input")
 
 ;; apply the pad script's lines (the setting PAD_SCRIPT) due once FRAME flips

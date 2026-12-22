@@ -359,6 +359,13 @@ int32_t CTIL_N(host_setting_fresh_dir)(const char *name)
 	return -1;
 }
 
+/* MS-DOS runs one program: the root is always this run's */
+int32_t CTIL_N(host_fs_root_hold)(uint32_t alone)
+{
+	(void)alone;
+	return 0;
+}
+
 int32_t CTIL_N(host_setting_byte)(const char *name, uint32_t k)
 {
 	const char *v = setting_given(name);
