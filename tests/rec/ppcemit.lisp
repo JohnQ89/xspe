@@ -391,6 +391,22 @@
                 '((24 . #x0123456789ABCDEF) (25 . #xFEDCBA9876543210)))))
     (unless (= r-rlw #xFEDCBA987654EF10)
       (error "ppc gen-plan rlwimi mismatch: got ~16,'0X want FEDCBA987654EF10" r-rlw)))
+  ;; Also verify dcbz is excluded from single-store isel:ppc-tiles AND defensive genppc emission offsets via membase
+  (when (tile-of 'isa.ppc::dcbz)
+    (error "dcbz (16-store cache-line zero) must not be emitted as a single-store tile in isel:ppc-tiles"))
+  (dotimes (i 256)
+    (mem-write 8 (+ ea-base i) #xEE)
+    (mem-write 8 (+ mem-base ea-base i) #xEE))
+  (setq *rec-pos* 0)
+  (eval (ppc-emit-insn-form (list :op 'isa.ppc::dcbz :insn 'isa.ppc::dcbz :rkind :effect
+                                  :params '(isa.ppc::ra isa.ppc::rb) :okinds '(:i64 :i64))
+                            nil '(25 26)))
+  (ppcemit-exec 0 *rec-pos* (list (cons (rec-reg :membase) mem-base) (cons 25 ea-base) (cons 26 #x80)))
+  (dotimes (i 128)
+    (unless (and (= (mem-read 8 (+ mem-base ea-base #x80 i)) 0)
+                 (= (mem-read 8 (+ mem-base ea-base i)) #xEE)
+                 (= (mem-read 8 (+ ea-base #x80 i)) #xEE))
+      (error "dcbz membase guard failed at offset +~X" i)))
   (when (< checked 150)
     (error "ppc all-tiles checked only ~D tiles (expected >= 150)" checked))
   (format t "ppc all-tiles: ~D/~D tiles (incl. rlwimi/rldimi tied + dcbz membase) verified bit-exact~%"

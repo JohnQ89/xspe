@@ -73,6 +73,10 @@
   (defun ppc-insn-result-1 (insn)
     (let ((*pure-fns* (ppu-readers)))
       (multiple-value-bind (w0 traps) (tile-writes insn (guest-assumptions insn))
+        ;; Multi-store instructions (e.g. dcbz writing 16 doublewords) share the (:effect mem-write) key;
+        ;; latest-writes would collapse them to the final store alone, so never emit them as single-store tiles.
+        (when (> (count '(:effect mem-write) w0 :key #'car :test #'equal) 1)
+          (return-from ppc-insn-result-1 nil))
         (let* ((w0 (latest-writes w0))
                (isa (insn-isa insn))
                (cr (some (lambda (x) (ppc-flag-write-p x "CR")) w0))
