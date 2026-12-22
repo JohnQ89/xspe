@@ -110,7 +110,7 @@
 
 (declaim (notinline syslin-reset rec-aot-sys-native idiom-reset rec-aot-try-idiom
                     rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set
-                    rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask))
+                    rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -121,6 +121,8 @@
 (defun rec-aot-fp-own-p (insn) (declare (type u64 insn) (ignore insn)) nil)
 (defun rec-aot-fp-own (pc i insn) (declare (type u64 pc insn) (type u32 i) (ignore pc i insn)) nil)
 (defun rec-aot-fp-live-mask (x) (declare (type u32 x) (ignore x)) 0)
+(defun rec-aot-fp-int-in (g) "guest register G is read as an integer" (declare (type u16 g) (ignore g)) nil)
+(defun rec-aot-fp-int-out (g) "guest register G was written in the context" (declare (type u16 g) (ignore g)) nil)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -1196,6 +1198,7 @@
                (aot-go target n))
         (let ((rcond (ldb (byte 8 32) insn)) (nz (if (= op #x31) 1 0)))
           (declare (type u8 rcond nz))
+          (rec-aot-fp-int-in rcond)
           (rec-aot-fp-flush-live target fall)
           (let ((x (rec-gpr-in rcond)))
             (declare (type u8 x))
@@ -1283,6 +1286,8 @@
   (declare (type u64 pc insn) (type u32 i) (ignore i))
   (let ((ra (ldb (byte 8 16) insn)) (ret-pc (wrap 64 (+ pc 8))))
     (declare (type u8 ra) (type u64 ret-pc))
+    ;; the target is read from the context, where a call of the convention stores what the callee may read alone
+    (when (= *rec-aot-frame* 1) (rec-aot-fp-int-in ra))
     (if (and (rec-aot-native-call-p) (aot-code-p ret-pc))
         (let* ((in-frame (if (aot-frame-p ret-pc) 1 0))
                (a (aref *rec-alias* ra))
@@ -1339,6 +1344,10 @@
         (rd (ldb (byte 8 32) insn)) (ra (ldb (byte 8 16) insn)) (rb (ldb (byte 8 0) insn)))
     (declare (type u8 op wc rd ra rb))
     (unless (= op #x2A)
+      (when (= *rec-aot-frame* 1)
+        (rec-aot-fp-int-in ra)
+        (rec-aot-fp-int-in rb)
+        (when (= op #x24) (rec-aot-fp-int-in rd)))
       (let ((a (aref *rec-alias* ra)) (b (aref *rec-alias* rb)) (d (aref *rec-alias* rd)))
         (declare (type u8 a b d))
         (when (/= a +no-reg+) (rec-store-gpr ra a))
@@ -1350,7 +1359,8 @@
         (declare (type u8 d))
         (when (/= d +no-reg+)
           (rec-load-gpr d rd)
-          (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d)))))))
+          (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d))))))
+      (when (= *rec-aot-frame* 1) (rec-aot-fp-int-out rd)))
     nil))
 
 (defmacro aot-call-scalar (symbol mask count)

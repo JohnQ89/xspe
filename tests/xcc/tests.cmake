@@ -344,6 +344,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             if(TARGET cbcaot_rv64)
                 list(APPEND cc_fpres_cross "-DCBCAOT_RV64=$<TARGET_FILE:cbcaot_rv64>")
             endif()
+            # a register that is a float in a loop and an integer word's result after it
+            set(cc_float_home)
+            if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+                list(APPEND cc_float_home -DBASELINE=x86-64)
+            endif()
+            add_test(NAME xcc_float_home
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_float_home} -DSRC=${cc_t}/float_home.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_float_home -P ${cc_t}/float_home.cmake)
             add_test(NAME xcc_fp_loop_res
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> ${cc_fpres_cross}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/fp_loop_res.c

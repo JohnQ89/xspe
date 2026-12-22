@@ -573,12 +573,39 @@
       (< (fp-loc-find g) +fp-lmax+)))
 
 (defun fp-flush-if-cached (g)
-  "if guest reg G is dirty in block-local FP cache, flush it to GPR/context (leaves cache entry clean)"
+  "guest reg G about to be read as an integer: what a host FP register holds of it, its function-frame home or a
+   dirty block-local cache entry (left clean), to the context or its GPR alias"
   (declare (type u16 g))
-  (let ((ls (fp-loc-find g)))
-    (declare (type u8 ls))
+  (let ((fs (aref *fp-fn-map* (logand g 255))) (ls (fp-loc-find g)))
+    (declare (type u8 fs ls))
+    (when (< fs +fp-fmax+)
+      (fp-emit-ctx-store g (fp-frame-hreg fs) 64))
     (when (< ls +fp-lmax+)
       (fp-loc-flush-slot ls)))
+  nil)
+
+(defun fp-gpr-out (g r)
+  "guest reg G = host GPR R, an integer word's result: into its function-frame FP home where it has one (a later
+   word of the block, or the next block, may read it there as a float), else where any other GPR goes"
+  (declare (type u16 g) (type u8 r))
+  (let ((fs (aref *fp-fn-map* (logand g 255))))
+    (declare (type u8 fs))
+    (if (< fs +fp-fmax+)
+        (fp-emit-g2f (fp-frame-hreg fs) r 64)
+        (rec-gpr-out g r)))
+  nil)
+
+(defun rec-aot-fp-int-in (g)
+  (declare (type u16 g))
+  (fp-flush-if-cached g))
+
+(defun rec-aot-fp-int-out (g)
+  "guest reg G was written in the context: its function-frame FP home, where it has one, read again"
+  (declare (type u16 g))
+  (let ((fs (aref *fp-fn-map* (logand g 255))))
+    (declare (type u8 fs))
+    (when (< fs +fp-fmax+)
+      (fp-emit-ctx-load (fp-frame-hreg fs) g 64)))
   nil)
 
 ;;; ---- high-temp extra-alias guard & FP<->INT coherency hooks ----------------------------------------
@@ -1187,7 +1214,7 @@
                       (progn
                         (rec-x86 (rec-form mov.r/m64.imm32) 0 1 0 #xFFFFFFFF)
                         (rec-x86 (rec-form cmovl.r64.r/m64) 0 1 0 0)))))))
-    (rec-gpr-out d2 0)
+    (fp-gpr-out d2 0)
     (when (/= rb ra) (rec-temp-free gb +no-reg+))
     (rec-temp-free ga +no-reg+))
   nil)
@@ -1229,7 +1256,7 @@
                    (dst (if (/= da +no-reg+) da (rec-temp))))
               (declare (type u8 da dst))
               (rec-x86 (rec-form movzx.r32.r/m8) dst 0 0 0)
-              (rec-gpr-out rd dst)
+              (fp-gpr-out rd dst)
               (rec-temp-free dst +no-reg+)))
       :a64 ((rec-temp-free ga +no-reg+))
       :rv64 ((rec-temp-free ga +no-reg+))))
@@ -1448,7 +1475,7 @@
                 (4 (rec-x86 (rec-form movzx.r32.r/m16) d ga 0 0))
                 (5 (rec-x86 (rec-form mov.r32.r/m32) d ga 0 0))
                 (t (rec-mov d ga)))))
-      (rec-gpr-out dst d)
+      (fp-gpr-out dst d)
       (rec-temp-free ga d)
       (rec-temp-free d +no-reg+))
     (setq *rec-aot-fused* *bs-best-step*))
@@ -1953,7 +1980,7 @@
                   (rec-rv64 (rv64w xori :rd dst :rs1 dst :imm12 1)))
                  ((= op #x4A) (rec-rv64 (if (= w 32) (rv64w flt.s :rd dst :fs1 va :fs2 vb) (rv64w flt.d :rd dst :fs1 va :fs2 vb))))
                  (t           (rec-rv64 (if (= w 32) (rv64w fle.s :rd dst :fs1 va :fs2 vb) (rv64w fle.d :rd dst :fs1 va :fs2 vb)))))))
-      (rec-gpr-out rd dst)
+      (fp-gpr-out rd dst)
       (rec-temp-free dst +no-reg+)))
   nil)
 
@@ -2096,7 +2123,7 @@
                    (dst (if (/= da +no-reg+) da (rec-temp))))
               (declare (type u8 da dst))
               (rec-x86 (rec-form movzx.r32.r/m8) dst 0 0 0)
-              (rec-gpr-out rd dst)
+              (fp-gpr-out rd dst)
               (rec-temp-free dst +no-reg+)))
       :a64 ((rec-temp-free gb +no-reg+) (rec-temp-free ga +no-reg+))
       :rv64 ((rec-temp-free gb +no-reg+) (rec-temp-free ga +no-reg+))))
@@ -2299,7 +2326,7 @@
                                       (#x09 (rec-form or.r/m64.imm32))
                                       (t    (rec-form xor.r/m64.imm32)))))
                             0 dst 0 imm-v))))))
-      (rec-gpr-out rd1 dst)
+      (fp-gpr-out rd1 dst)
       (rec-temp-free ga dst)
       (rec-temp-free dst +no-reg+)))
   nil)
@@ -2359,7 +2386,7 @@
                               (t    (rec-form xor.r64.r/m64))))))
               (declare (type u32 form))
               (rec-emit-m form dst gbase gidx scale disp 0 0))))
-    (rec-gpr-out rd dst)
+    (fp-gpr-out rd dst)
     (rec-temp-free ga dst)
     (rec-temp-free dst +no-reg+))
   nil)
@@ -2452,7 +2479,7 @@
                                        (2 (rec-form mov.r32.r/m32))
                                        (t (rec-form mov.r64.r/m64)))
                                      dst gbase gidx scale disp 0 0)))
-                 (rec-gpr-out rd dst)
+                 (fp-gpr-out rd dst)
                  (rec-temp-free dst +no-reg+)))))
        0))))
 
@@ -2956,7 +2983,7 @@
               (declare (type u8 da dst))
               (fp-host-case
                 :x86 ((rec-emit-m (rec-form lea.r64.m) dst gb gi 1 0 0 0)))
-              (rec-gpr-out rd dst)
+              (fp-gpr-out rd dst)
               (when (and (/= dst gb) (/= dst gi)) (rec-temp-free dst +no-reg+)))))
          (when (/= rb ra) (rec-temp-free gi +no-reg+))
          (rec-temp-free gb +no-reg+)))
@@ -3013,7 +3040,7 @@
            (declare (type u8 ga da dst))
            (fp-host-case
              :x86 ((rec-emit-m (rec-form lea.r64.m) dst ga (rec-no-index) 1 imm16 0 0)))
-           (rec-gpr-out rd dst)
+           (fp-gpr-out rd dst)
            (when (/= dst ga) (rec-temp-free dst +no-reg+))
            (rec-temp-free ga +no-reg+))))
 
@@ -3061,7 +3088,7 @@
                 (declare (type u8 gb gi da dst))
                 (fp-host-case
                   :x86 ((rec-emit-m (rec-form lea.r64.m) dst gb gi scale 0 0 0)))
-                (rec-gpr-out raddr dst)
+                (fp-gpr-out raddr dst)
                 (when (and (/= dst gb) (/= dst gi)) (rec-temp-free dst +no-reg+))
                 (when (/= ridx rbase) (rec-temp-free gi +no-reg+))
                 (rec-temp-free gb +no-reg+)
@@ -3085,7 +3112,7 @@
                            (dst (if (/= da +no-reg+) da (rec-temp))))
                       (declare (type u8 da dst))
                       (rec-mov-imm dst imm64)
-                      (rec-gpr-out rd dst)
+                      (fp-gpr-out rd dst)
                       (rec-temp-free dst +no-reg+))))
               (setq *rec-aot-fused* 1)))
            ((fp-can-fuse-li-ld-cmp-br-p pc i insn)
@@ -3138,7 +3165,7 @@
                               (if (fp-native-p)
                                   (rec-emit-m lform dst gb (rec-no-index) 1 disp 0 0)
                                   (rec-emit-m lform dst (rec-reg :membase) gb 1 disp 0 0)))))
-                    (rec-gpr-out rv dst)
+                    (fp-gpr-out rv dst)
                     (when (/= dst gb) (rec-temp-free dst +no-reg+))
                     (rec-temp-free gb +no-reg+)
                     (fp-emit-fused-int-cmp-br eff-op wc1 rv 0 1 imm32 eff-inv tgt fall (+ i 4))))
