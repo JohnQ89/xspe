@@ -77,11 +77,11 @@ bodies saturate).
 |---|---|---|---|
 | (U) | v_cmp_u_* | `!isNaN(S0) \|\| !isNaN(S1)` | `isNaN(S0) \|\| isNaN(S1)` |
 
-The test `gcn_bodies` holds the 464 ALU opcodes with exact results to `tests/isa/gcn/vectors.lisp`, which
+The test `gcn_bodies` holds the 463 ALU opcodes with exact results to `tests/isa/gcn/vectors.lisp`, which
 `tests/isa/gcn/ref.py` prints, a second reading of the guides in Python that shares no code with the kit, and to
 the 100 worked examples that [RDNA1ISA] prints for opcodes GCN has too.
 
-All 879 unique opcodes in `gen/enc.lisp` have declarative semantics (271
+The 879 unique opcodes of `gen/enc.lisp` each have an entry (271
 generated in `gen/sem.lisp` and 608 hand-written in `sem.lisp`, including
 64-bit integer and binary64 ALU/VOPC, packed conversions, SAD/QSAD/MQSAD,
 wave/branch/fork control, SMRD, DS including `src2`/GWS, FLAT, MUBUF, MTBUF,

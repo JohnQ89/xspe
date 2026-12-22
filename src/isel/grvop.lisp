@@ -67,10 +67,18 @@
     (when (and (eq kind :u32) (consp expr)
                (or (and (eq (car expr) '-) (cddr expr)) (and (eq (car expr) 'ash) (eql (third expr) -32))))
       (list `(wrap 32 ,expr))))
+  (defun grv-op-late-alternatives (expr kind)
+    "GRV-OP-ALTERNATIVES', and the wrap of a sum, a product or a shift up by a constant: false of a value of 64 bits, which
+     the cover may take all the same (the proof then refuses the plan), so they are read only where nothing else covers"
+    (or (grv-op-alternatives expr kind)
+        (when (and (eq kind :u32) (consp expr)
+                   (or (and (member (car expr) '(+ *)) (cddr expr))
+                       (and (eq (car expr) 'ash) (integerp (third expr)) (> (third expr) 0))))
+          (list `(wrap 32 ,expr)))))
 
-  (defun grv-op-host ()
-    (append (list :tiles #'grv-op-tiles :leaf-p #'grv-op-leaf-p :cost #'grv-op-cost
-                  :unify-hook #'grv-op-unify-hook :alternatives #'grv-op-alternatives
+  (defun grv-op-host (late)
+    (append (list :tiles #'grv-op-tiles :leaf-p #'grv-op-leaf-p :cost #'grv-op-cost :unify-hook #'grv-op-unify-hook
+                  :alternatives (if late #'grv-op-late-alternatives #'grv-op-alternatives)
                   :operand (lambda (kind x) (case kind (:u32 `(wrap 32 ,x)) (:u64 `(wrap 64 ,x)) (t x))))
             (and *grv-op-cost-table* (getf *grv-op-cost-table* :leaf-cost)
                  (list :leaf-cost #'grv-op-leaf-cost))))
@@ -131,6 +139,19 @@
       (grv-op-unord (a b) (funord :f32 a b) (logior (logxor (feq :f32 a a) 1) (logxor (feq :f32 b b) 1)))
       (grv-op-not (a) (- 1 a) (logxor a 1)))
     "identities of core's vocabulary the cover reads (DEFREWRITE's form); every plan is proved, not these")
+  (defparameter *grv-op-late-rewrites*
+    '(;; a carry out of 32 bits: the sum is below what was added last; a borrow: the first is below the second; a
+      ;; signed overflow: both operands' signs differ from the result's
+      (grv-op-carry (a b) (carry-out 32 a b) (b2i (< (wrap 32 (+ a b)) a)))
+      (grv-op-carry-in (a b c) (carry-out 32 a b c)
+                       (logior (b2i (< (wrap 32 (+ a b)) a)) (b2i (< (wrap 32 (+ (wrap 32 (+ a b)) c)) c))))
+      (grv-op-borrow (a b) (borrow-out 32 a b) (b2i (< a b)))
+      (grv-op-borrow-in (a b c) (borrow-out 32 a b c) (logior (b2i (< a b)) (b2i (< (wrap 32 (- a b)) c))))
+      (grv-op-overflow (a b) (add-overflow 32 a b)
+                       (b2i (< (sext 32 (logand (logxor a (wrap 32 (+ a b))) (logxor b (wrap 32 (+ a b))))) 0)))
+      (grv-op-sub-overflow (a b) (sub-overflow 32 a b)
+                           (b2i (< (sext 32 (logand (logxor a b) (logxor a (wrap 32 (- a b))))) 0))))
+    "the ones read only where a plan is not found without them")
 
   (defun grv-op-ifs (x)
     "X with its CONDs as nested IFs (the cover reads IF)"
@@ -153,11 +174,13 @@
           (let* ((oks (mapcar #'grv-op-kind okinds))
                  (*grv-op-leaves* (mapcar #'cons (second (canon (let-inline lam))) oks))
                  (*rewrites* (append *rewrites* *grv-op-rewrites*))
-                 (plan (or (multiple-value-bind (c p status)
-                               (op-match-on (grv-op-ifs lam) (grv-op-kind rkind) oks (grv-op-host))
-                             (declare (ignore c))
-                             (and (eq status :proved) p))
-                           (grv-op-split lam rkind okinds))))
+                 (match (lambda (late)
+                          (let ((*rewrites* (if late (append *rewrites* *grv-op-late-rewrites*) *rewrites*)))
+                            (multiple-value-bind (c p status)
+                                (op-match-on (grv-op-ifs lam) (grv-op-kind rkind) oks (grv-op-host late))
+                              (declare (ignore c))
+                              (and (eq status :proved) p)))))
+                 (plan (or (funcall match nil) (grv-op-split lam rkind okinds) (funcall match t))))
             (push (cons key plan) *grv-op-plans*)
             plan))))
 

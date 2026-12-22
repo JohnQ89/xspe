@@ -1068,6 +1068,15 @@ endif()
 # found by the ISA's decode inverted (src/isa/usse/enc.lisp), run on the USSE's interpreter against the bodies
 xspe_eval_test(isel_usse ${XSPE_CORE} ${XSPE_USSE} ${XSPE_USSE_COST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_USSE}
     ${CMAKE_CURRENT_LIST_DIR}/usse.lisp)
+# GCN's ALU opcodes (the PS4's shaders) as core:grv nodes and in the scalar walk (src/isel/amdgrv.lisp, guest-gcn.lisp):
+# each plan proved as it is made, then folded on the rows that hold the bodies (tests/isa/gcn/vectors.lisp)
+set(gcngrv_lisp ${XSPE_CORE} ${XSPE_GCN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_ISEL_GCNGRV}
+    ${PROJECT_SOURCE_DIR}/tests/isa/gcn/vectors.lisp)
+xspe_eval_test(isel_gcngrv ${gcngrv_lisp} ${CMAKE_CURRENT_LIST_DIR}/gcngrv.lisp)
+xspe_lower_test(gcngrv ${gcngrv_lisp} ${CMAKE_CURRENT_LIST_DIR}/gcnlow.lisp)
+# RDNA's (the PS5's) the same way, each body against its own nodes
+xspe_eval_test(isel_rdnagrv ${XSPE_CORE} ${XSPE_RDNA_GFX1013} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_ISEL_RDNAGRV}
+    ${CMAKE_CURRENT_LIST_DIR}/rdnagrv.lisp)
 # PICA200 programs (the 3DS's shaders) -> core:grv -> SPIR-V (src/isel/picagrv.lisp + src/isel/grvspv.lisp):
 # the plans, each covering against the PICA semantics on samples
 set(picaspv_lisp ${XSPE_CORE} ${XSPE_PICA} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
