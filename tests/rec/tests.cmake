@@ -831,6 +831,10 @@ xspe_eval_test(rec_poolreads ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CO
 xspe_eval_test(rec_poolroom ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitx86.lisp ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_core}/block.lisp ${rec_core}/guest.lisp ${rec_t}/poolroom.lisp)
+# a guest's barrier where its threads never run at once: native, and no host barrier (rec_order has the other build)
+xspe_eval_test(rec_order_off ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitx86.lisp ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_core}/block.lisp ${rec_core}/guest.lisp ${rec_t}/orderoff.lisp)
 # a covered instruction the map cannot hold says so, with the numbers
 xspe_eval_test(rec_unfit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitx86.lisp ${rec_core}/vec.lisp

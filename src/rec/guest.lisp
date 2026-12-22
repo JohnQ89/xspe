@@ -152,12 +152,15 @@
 
   (defun rec-insn-order (insn)
     "when all INSN does is order its thread's accesses (core's ORDER-ACCESSES), under tests of its own word at most: its
-     body, each of these the host layer's barriers for its pairs (REC-EMIT-ORDER); else nil"
+     body, each of these the host layer's barriers for its pairs (REC-EMIT-ORDER), or nothing in a build whose guest
+     threads never run at once, as ORDER-ACCESSES is there; else nil"
     (let ((found nil))
       (labels ((walk (x)
                  (cond ((null x) nil)
                        ((atom x) (return-from rec-insn-order nil))
-                       ((eq (car x) 'order-accesses) (setq found t) (list 'rec-emit-order (order-mask (cdr x))))
+                       ((eq (car x) 'order-accesses)
+                        (setq found t)
+                        (and (build-has :threads-host) (list 'rec-emit-order (order-mask (cdr x)))))
                        ((eq (car x) 'progn) (cons 'progn (mapcar #'walk (cdr x))))
                        ((eq (car x) 'case)
                         (list* 'case (second x) (mapcar (lambda (c) (cons (car c) (mapcar #'walk (cdr c)))) (cddr x))))
