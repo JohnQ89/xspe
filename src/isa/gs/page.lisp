@@ -142,7 +142,9 @@
   (let ((t0 (if (= mmag 1) (ash (- a 8) -4) (ash a -4))))
     (declare (type s32 t0))
     (setf (aref c 0) (gs-texel-wrap t0 size mode lo hi)
-          (aref c 1) (if (= mmag 1) (gs-texel-wrap (+ t0 1) size mode lo hi) -1)))
+          (aref c 1) (if (and (= mmag 1) (/= (logand (- a 8) 15) 0))
+                         (gs-texel-wrap (+ t0 1) size mode lo hi)
+                         -1)))
   nil)
 
 (defun gs-wrap-keeps-p (c0 c1 size mode lo hi)

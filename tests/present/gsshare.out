@@ -8,6 +8,5 @@ C, FRAME PSM 0A ZBUF PSM 3A: words apart from the reference's 0
 C, FRAME PSM 02 ZBUF PSM 3A: words apart from the reference's 0
 C, FRAME PSM 01 ZBUF PSM 30: words apart from the reference's 0
 C, FRAME PSM 03 ZBUF PSM 33: words apart from the reference's 0
-gsvk: a primitive writes FRAME and ZBUF on a shared page (the reference draws such ones; this one said once): pixels 9,9 to 201,101, FRAME block 0 width 10 psm 00, ZBUF block 32 psm 30 written 1, texture block 13664 width 2 psm 13 texels 0,0 to 127,32 (not textured)
-D, the declined ones: words apart from the reference's 0
-drawn there 322, by pages in the reference's order 266, declined 2
+D, ZBUF a page past FRAME and a line: words apart from the reference's 0
+drawn there 324, by pages in the reference's order 268, declined 0

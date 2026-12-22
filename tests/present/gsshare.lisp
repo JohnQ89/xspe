@@ -14,8 +14,9 @@
 ;;   C. for each pair of FRAME and ZBUF formats of the list (32-, 24- and 16-bit ones, and PSMs the GS does
 ;;      not name), 40 random flat sprites and triangles of one depth each, the depth test ALWAYS, GEQUAL or
 ;;      GREATER, written or only tested, blending, the alpha test with every AFAIL, FRAME and ZBUF at one base;
-;;   D. what is still declined (said once): ZBUF a page past FRAME's base (a pixel's words on two pages,
-;;      each another pixel's too), and a line (its steps are its invocations).
+;;   D. cases that cross page boundaries or walk step-by-step, drawn in the reference's order serially on
+;;      the device: ZBUF a page past FRAME's base (a pixel's words on two pages), and a line with both at
+;;      one base.
 ;; After each, the device's memory is read back and compared with the reference's word for word (no value
 ;; here has a float step: depths are constant over their primitives, colours flat, texels at their centres).
 ;; Lowered with the unix and vulkan resolutes and run on the real device (gpu.cmake); prints SKIP without one
@@ -159,9 +160,9 @@
         (progn (gs-write *g* #x00 (logior 3 (ash (rnd 2) 6)))
                (xyz x y z) (xyz (+ x w) (+ y (rnd h)) z) (xyz (+ x (rnd w)) (+ y h) z)))))
 
-(defun declined-ones ()
+(defun serial-ones ()
   "D: a sprite with ZBUF one page past FRAME's base, and a line with both at one base, each with depth
-   written over FRAME's pages"
+   written over FRAME's pages (drawn serially on the device in the reference's order)"
   (plain 640 448)
   (gs-write *g* #x47 (logior (ash 1 16) (ash 1 17)))
   (gs-write *g* #x4C (logior 0 (ash 10 16) (ash #x00 24))) (gs-write *g* #x4E (logior 1 (ash #x0 24)))
@@ -211,8 +212,8 @@
        (host-write-string "C, FRAME PSM ") (host-write-hex (pair-fpsm k) 2) (host-write-string " ZBUF PSM ")
        (host-write-hex (logior #x30 (pair-zpsm k)) 2)
        (check ""))
-     (declined-ones)
-     (check "D, the declined ones")
+     (serial-ones)
+     (check "D, ZBUF a page past FRAME and a line")
      (host-write-string "drawn there ") (host-write-udec (gsvk-drawn)) (host-write-string ", by pages in the reference's order ")
      (host-write-udec (gsvk-paged)) (host-write-string ", declined ") (host-write-udec (gsvk-declined)) (host-newline)
      (present-close))))

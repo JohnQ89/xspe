@@ -1,5 +1,13 @@
 A: words apart from the reference's 0; drawn there 2, from a copy 2, in bands 0, declined 0
 B: words apart from the reference's 0; drawn there 4, from a copy 3, in bands 0, declined 0
-gsvk: a primitive samples pages it writes (the reference draws such ones; this one said once): pixels 99,19 to 301,61, FRAME block 0 width 10 psm 00, ZBUF block 6720 psm 31 written 0, texture block 0 width 10 psm 00 texels 94,19 to 296,61
-C: words apart from the reference's 0; drawn there 6, from a copy 4, in bands 10, declined 1
-D: words apart from the reference's 0; drawn there 128, from a copy 107, in bands 10, declined 79
+C: words apart from the reference's 0; drawn there 7, from a copy 5, in bands 10, declined 0
+D: words apart from the reference's 0; drawn there 207, from a copy 167, in bands 10, declined 0
+E: words apart from the reference's 0; drawn there 212, from a copy 172, in bands 10, declined 0
+F-batch: batches 1, copies 0
+F: words apart from the reference's 0; drawn there 229, from a copy 173, in bands 10, declined 0
+G-boundary: copies 0, bands 0, paged 0
+G: words apart from the reference's 0; drawn there 233, from a copy 173, in bands 10, declined 0
+H: words apart from the reference's 0; drawn there 238, from a copy 178, in bands 10, declined 0
+I-ate-never: batches 1, copies 0, bands 0, paged 0
+I: words apart from the reference's 0; drawn there 241, from a copy 178, in bands 10, declined 0
+paged total 1
