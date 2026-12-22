@@ -277,6 +277,8 @@
     #:host-win-ring-ns #:host-win-want #:host-win-title
     #:*ref-wins* #:*ref-win-clock* #:*ref-win-titles* #:ref-win-reset #:win-get-windows
     #:*win-seen* #:*win-lost* #:*win-close-ns* #:*win-resize-ns* #:window-events
+    ;; the text an on-screen keyboard answers in the player's place (swkbd.lisp)
+    #:*ref-swkbd-text* #:host-swkbd-text #:utf16-put #:utf8-units #:utf16-cut
     ;; shared raw-presented mobile touch controller overlay (touch.lisp)
     #:touch-control-count #:touch-menu-bit #:make-touch-pad
     #:tp-mode #:tp-visible #:tp-buttons #:tp-prev #:tp-pressed #:tp-active

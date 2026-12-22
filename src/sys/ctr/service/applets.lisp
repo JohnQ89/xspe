@@ -40,15 +40,6 @@
 
 (defconstant +swkbd-given-max+ #x2000) ; 2047 UTF-16 units take 8188 bytes of UTF-8 at most
 
-;; the platform's --swkbd-text: its UTF-8 bytes at EA (at most MAX) -> how many it has (more than
-;; MAX when it is longer), or -1 when it is not set. The reference: *REF-SWKBD-TEXT*, set by the tests
-(defvar *ref-swkbd-text* nil "Reference only: the text --swkbd-text gives, as a string of bytes")
-(defhost host-swkbd-text ((ea u32) (max u32)) s32
-  (let ((tx *ref-swkbd-text*))
-    (if (null tx)
-        -1
-        (progn (dotimes (i (min max (length tx))) (mem-write 8 (+ ea i) (char-code (char tx i))))
-               (length tx)))))
 (defparameter *mii-result* 0)         ; the Mii selector's result (84h bytes)
 
 (defun applets-reset ()
@@ -143,42 +134,6 @@
     (apt-send applet +apt-wakeup-by-exit+ 0 *swkbd-config* #x400))
   nil)
 
-(defun utf8-units (src n dst most)
-  "the UTF-8 of N bytes at SRC as UTF-16 units at DST, MOST of them at most, a pair never split: a byte that starts
-   no character, a sequence cut short, an overlong form or a surrogate each U+FFFD [SCARLETNX swkbd.c] -> the units
-   the whole text makes"
-  (declare (type u32 src n dst most))
-  (let ((i 0) (all 0) (put 0))
-    (declare (type u32 i all put))
-    (loop while (< i n) do
-      (let ((c (rd8 (+ src i))) (need 0))
-        (declare (type u32 c need))
-        (setq i (+ i 1))
-        (when (>= c #x80)
-          (setq need (cond ((and (>= c #xC2) (<= c #xDF)) 1) ((and (>= c #xE0) (<= c #xEF)) 2)
-                           ((and (>= c #xF0) (<= c #xF4)) 3) (t 0)))
-          (if (= need 0)
-              (setq c #xFFFD)
-              (let ((k 0))
-                (declare (type u32 k))
-                (setq c (logand c (ash #x3F (- need))))
-                (loop while (and (< k need) (< (+ i k) n) (= (logand (rd8 (+ src i k)) #xC0) #x80))
-                      do (setq c (logior (ash c 6) (logand (rd8 (+ src i k)) #x3F)) k (+ k 1)))
-                (setq i (+ i k))
-                (when (or (< k need) (and (= need 2) (< c #x800)) (and (= need 3) (or (< c #x10000) (> c #x10FFFF)))
-                          (and (>= c #xD800) (< c #xE000)))
-                  (setq c #xFFFD)))))
-        (let ((units (if (>= c #x10000) 2 1)))
-          (declare (type u32 units))
-          (when (<= (+ put units) most)
-            (if (= units 2)
-                (progn (wr16 (+ dst (* 2 put)) (+ #xD800 (ash (- c #x10000) -10)))
-                       (wr16 (+ dst (* 2 put) 2) (+ #xDC00 (logand (- c #x10000) #x3FF))))
-                (wr16 (+ dst (* 2 put)) c))
-            (setq put (+ put units)))
-          (setq all (+ all units)))))
-    all))
-
 (defun swkbd-answer ()
   "the answer in the player's place: the text given ahead, else the game's text, else the user name, with OK or
    Cancel"
@@ -192,15 +147,15 @@
            (when (> given +swkbd-given-max+)
              (say 1 "ctr: swkbd: the --swkbd-text text is " (dec given) " bytes: the keyboard reads its first "
                   (udec +swkbd-given-max+)))
-           (setq all (utf8-units *swkbd-given* (min (wrap 32 given) +swkbd-given-max+) *swkbd-buf* 2047)
-                 n (min most all 2047))
+           (setq all (utf8-units *swkbd-given* (min (wrap 32 given) +swkbd-given-max+) *swkbd-buf* 2047 0)
+                 n (utf16-cut *swkbd-buf* all (min most 2047) 0))
            (when (< n all)
              (say 1 "ctr: swkbd: the --swkbd-text text is cut from " (udec all) " characters to the game's "
                   (udec (min most 2047))))
            (say 1 "ctr: swkbd: the keyboard answers the --swkbd-text text (" (udec n)
                 " characters), as no box asks the player"))
           ((> (setq all (swkbd-initial 2047)) 0)
-           (setq n (min most all))
+           (setq n (utf16-cut *swkbd-buf* all most 0))
            (when (< n all)
              (say 1 "ctr: swkbd: the game's own text is cut from " (udec all) " characters to the game's " (udec most)))
            (say 1 "ctr: swkbd: the keyboard answers the game's own text (" (udec n)

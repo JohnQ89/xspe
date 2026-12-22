@@ -2908,9 +2908,9 @@ int32_t CTIL_N(host_ctr_keys_path)(uint32_t ea, uint32_t max)
 	return n;
 }
 
-/* the text the 3DS's software keyboard answers in the player's place, --swkbd-text: its bytes
+/* the text a console's on-screen keyboard answers in the player's place, --swkbd-text: its bytes
  * (UTF-8, as given) at EA, MAX at most -> how many it has, more than MAX when it is longer, or -1 when it is not set
- * (src/sys/ctr/service/applets.lisp) */
+ * (src/lib/swkbd.lisp) */
 int32_t CTIL_N(host_swkbd_text)(uint32_t ea, uint32_t max)
 {
 	const char *t = CTIL_N(setting)("SWKBD_TEXT");
