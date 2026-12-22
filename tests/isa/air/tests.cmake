@@ -11,7 +11,8 @@ xspe_eval_test(air_cost ${XSPE_CORE} ${XSPE_AIR}
     ${air_dir}/cost.lisp)
 
 # Binary AIR 2.9 + MTLB emitter for vertex (invariant pos), fragment ([[color(0)]]), and compute
-xspe_eval_test(air_emit ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_AIR} ${air_dir}/emit.lisp)
+xspe_eval_test(air_emit ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    ${PROJECT_SOURCE_DIR}/tests/isel/fileout.lisp ${XSPE_AIR} ${air_dir}/emit.lisp)
 
 xspe_eval_test(air_private ${XSPE_CORE} ${XSPE_AIR} ${air_dir}/private.lisp)
 
@@ -29,12 +30,15 @@ endif()
 add_test(NAME air_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/air_val.rsp ${XSPE_CC_ARG}
         "-DLISP=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_AIR}" -DGEN=${air_dir}/emit.lisp
-        "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel"
+        "-DMODULES=vs=vs_main=vertex;fs=fs_main=fragment;cs=cs_main=kernel;tw=cs_main=kernel"
         -DTESTSRC=${air_dir}/val_test.m -DOUT=${CMAKE_CURRENT_BINARY_DIR}/airval
         -DLIVE=${air_val_live} -DRUN_SPECS=OFF "-DRUN_OK=air_val ok"
         "-DEXPECT=vs=air\\.invariant,fs=air\\.compile\\.framebuffer_fetch_enable"
         -P ${air_dir}/val.cmake)
-set_tests_properties(air_val PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
+set_tests_properties(air_val PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+if(air_val_live)
+    set_tests_properties(air_val PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 if(APPLE)
     add_test(NAME air_math_strict

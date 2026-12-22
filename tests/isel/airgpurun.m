@@ -10,10 +10,9 @@
 // buffer(16) and buffer(17)), NAME.in (buffer(0): 64 vec4s per invocation,
 // inputs in slots 0..31) and NAME.want (the reference: 64 vec4s per
 // invocation). NAME.skip, when there is one (64 words per invocation, bit c
-// of word 32 + k: component c of slot 32 + k), names the lanes the reference
-// expects to skip: lanes whose reference is a NaN or an infinity are counted
-// too, never compared. Prints one line per case; exits 1 on a mismatch, 77
-// (SKIP) without a device.
+// of word 32 + k: component c of slot 32 + k), names lanes to skip. Lanes
+// the reference marks non-finite are counted too, never compared. Prints one
+// line per case; exits 1 on a mismatch, 77 (SKIP) without a device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
@@ -21,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../isa/air/airlib.h"
 
 static void *slurp(const char *dir, const char *name, const char *ext, size_t *n)
 {
@@ -77,8 +77,7 @@ static id<MTLBuffer> make_buffer(id<MTLDevice> dev, const void *bytes, size_t n)
 static int run_case(NSString *dir, const char *name, uint32_t invocations, uint32_t mask,
 	double abs_tol, double rel_tol, id<MTLDevice> dev, id<MTLCommandQueue> queue)
 {
-	size_t nmod = 0, nu0 = 0, nu1 = 0, nin = 0, nwant = 0, nskip = 0;
-	void *mod = slurp(dir.UTF8String, name, ".metallib", &nmod);
+	size_t nu0 = 0, nu1 = 0, nin = 0, nwant = 0, nskip = 0, need_case = 0;
 	void *u0 = slurp_optional(dir.UTF8String, name, ".u0", &nu0);
 	void *u1 = slurp_optional(dir.UTF8String, name, ".u1", &nu1);
 	void *in = slurp(dir.UTF8String, name, ".in", &nin);
@@ -93,7 +92,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 	id<MTLCommandBuffer> cb = nil;
 	id<MTLComputeCommandEncoder> enc = nil;
 	NSError *err = nil;
-	uint32_t bad = 0, skipped = 0, g, k, c;
+	uint32_t bad = 0, skipped_skip = 0, skipped_nonfinite = 0, g, k, c;
 	const uint32_t *got, *wants, *skipw;
 	int rc = 1;
 
@@ -101,12 +100,21 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 		fprintf(stderr, "airgpurun: %s: no invocations\n", name);
 		goto done;
 	}
-	dispatch_data_t d = dispatch_data_create(mod, nmod, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-	lib = [dev newLibraryWithData:d error:&err];
-	dispatch_release(d);
+	need_case = (size_t)invocations * 64u * 16u;
+	if (nin < need_case || nwant < need_case) {
+		fprintf(stderr, "airgpurun: %s: %u invocations need %zu bytes in .in and .want (got %zu and %zu)\n",
+			name, invocations, need_case, nin, nwant);
+		goto done;
+	}
+	if (skip && nskip < (size_t)invocations * 64u * 4u) {
+		fprintf(stderr, "airgpurun: %s: .skip has %zu bytes, %u invocations need %zu\n",
+			name, nskip, invocations, (size_t)invocations * 64u * 4u);
+		goto done;
+	}
+	lib = load_lib(dev, [dir stringByAppendingPathComponent:
+		[NSString stringWithFormat:@"%s.metallib", name]]);
 	if (!lib) {
-		fprintf(stderr, "airgpurun: %s: newLibraryWithData failed: %s\n", name,
-			err ? err.localizedDescription.UTF8String : "no error");
+		fprintf(stderr, "airgpurun: %s: cannot load metallib\n", name);
 		goto done;
 	}
 	fn = [lib newFunctionWithName:@"cs_main"];
@@ -128,6 +136,16 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 				if (b.index == 17) use17 = 1;
 			}
 		}
+	}
+	if (!refl && (u0 || u1)) {
+		fprintf(stderr, "airgpurun: %s: constant-bank files present but pipeline reflection is nil\n", name);
+		goto done;
+	}
+	if ((use16 && (!u0 || nu0 == 0)) || (use17 && (!u1 || nu1 == 0))) {
+		int bank = (use16 && (!u0 || nu0 == 0)) ? 16 : 17;
+		fprintf(stderr, "airgpurun: %s: kernel uses constant bank %d without its .%s file\n",
+			name, bank, bank == 16 ? "u0" : "u1");
+		goto done;
 	}
 	bin = make_buffer(dev, in, nin);
 	bu0 = make_buffer(dev, u0, nu0);
@@ -174,7 +192,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 				float a, b;
 				if (skip && (size_t)(g * 64 + 32 + k) < nskip / 4 &&
 				    (skipw[g * 64 + 32 + k] >> c & 1u)) {
-					skipped++;
+					skipped_skip++;
 					continue;
 				}
 				if (at >= nwant / 4 || at >= nin / 4) {
@@ -190,7 +208,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 					memcpy(&wa, &got[at], 4);
 					memcpy(&wb, &wants[at], 4);
 					if (!isfinite(b)) {
-						skipped++;
+						skipped_nonfinite++;
 						continue;
 					}
 					if (wa != wb && bad++ < 4)
@@ -202,7 +220,7 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 				 * device's (0 * inf, NaN handling, the float environment's freedoms)
 				 * may part: counted, not compared */
 				if (!isfinite(b) || fabs((double)b) > 1e30) {
-					skipped++;
+					skipped_nonfinite++;
 					continue;
 				}
 				{
@@ -218,9 +236,10 @@ static int run_case(NSString *dir, const char *name, uint32_t invocations, uint3
 		rc = 1;
 	else {
 		printf("%s: %u invocations agree", name, invocations);
-		if (skipped)
-			printf(", %u lanes not compared (a NaN or an infinity on the interpreter's path)\n",
-			       skipped);
+		if (skipped_skip || skipped_nonfinite)
+			printf(", %u lanes not compared (%u from the .skip file, %u non-finite "
+			       "on the interpreter's path)\n",
+			       skipped_skip + skipped_nonfinite, skipped_skip, skipped_nonfinite);
 		else
 			printf("\n");
 		rc = 0;
@@ -233,7 +252,6 @@ done:
 	[pso release];
 	[fn release];
 	[lib release];
-	free(mod);
 	free(u0);
 	free(u1);
 	free(in);

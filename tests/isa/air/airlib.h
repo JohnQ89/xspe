@@ -4,6 +4,7 @@
 #define AIRLIB_H
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include <stdio.h>
 
 static id<MTLLibrary> load_lib(id<MTLDevice> dev, NSString *path) {
     NSError *err = nil;

@@ -6,8 +6,8 @@
 (defvar *air-out-dir* nil
   "When bound to a directory path, print vs/fs/cs/tw.metallib with tests/isel/fileout.lisp for the script to write.")
 
-(defun write-metallib-file (name lib len)
-  (isel::file-out-bytes name (air-mtlb-bytes lib) len))
+(defun write-metallib-file (name sh len)
+  (isel::file-out-bytes name (air-shader-mtlb-bytes sh) len))
 
 (defun show-mtlb (label sh len)
   (let* ((lib (ash-mtlb sh))
@@ -92,16 +92,16 @@
   (let ((vs-len (build-ref-vertex sh)))
     (show-mtlb "vs" sh vs-len)
     (when *air-out-dir*
-      (write-metallib-file "vs.metallib" (ash-mtlb sh) vs-len)))
+      (write-metallib-file "vs.metallib" sh vs-len)))
   (let ((fs-len (build-ref-fragment sh)))
     (show-mtlb "fs" sh fs-len)
     (when *air-out-dir*
-      (write-metallib-file "fs.metallib" (ash-mtlb sh) fs-len)))
+      (write-metallib-file "fs.metallib" sh fs-len)))
   (let ((cs-len (build-ref-compute sh)))
     (show-mtlb "cs" sh cs-len)
     (when *air-out-dir*
-      (write-metallib-file "cs.metallib" (ash-mtlb sh) cs-len)))
+      (write-metallib-file "cs.metallib" sh cs-len)))
   (let ((tw-len (build-ref-tex-write sh)))
     (show-mtlb "tw" sh tw-len)
     (when *air-out-dir*
-      (write-metallib-file "tw.metallib" (ash-mtlb sh) tw-len))))
+      (write-metallib-file "tw.metallib" sh tw-len))))
