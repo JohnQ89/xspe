@@ -241,7 +241,7 @@
 (a32pc-assert "bx-a1 ends-guard is unconditional T"
               (eq (rec::rec-auto-ends-guard (find-insn 'isa.a32::a32 'isa.a32::bx-a1) 'isa.a32::arm) t))
 (a32pc-assert "rec-guest-translator uses static ends predicate with zero runtime *rec-writes-npc*"
-              (let ((tr (rec::rec-guest-translator :address nil 'b 'tr 'lk 'f 'h 'n 'my-ends 'sa 4)))
+              (let ((tr (rec::rec-guest-translator :address nil 'p 'b 'tr 'lk 'f 'h 'n 'my-ends 'sa 4)))
                 (and (a32pc-tree-has-p 'my-ends tr)
                      (not (a32pc-tree-has-p 'rec::*rec-writes-npc* tr)))))
 

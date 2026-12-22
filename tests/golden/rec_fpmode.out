@@ -1,0 +1,12 @@
+chain-fp-word: #xFFC0
+x86 chain deltas: epilogue=+7 prologue=+7 chain_entry=+7
+switches [a,fa,a]: hot=0 cold=2
+switches [fm,a,fm,fa]: hot=2
+switches [fa,clobber,fa]: hot=1
+unknown-mode guards: fi_fallback=1 fscrrd_refused=1
+review regressions: clob_reset=1 meta_kept=1 aot_fs_ref=1 aot_fa_ok=1
+exec fast: ran=2 r3=(00000000,3F800000) r4=(00000000,3F800000) c_reset=1
+exec cold-exact: ran=2 r3=(00600000,3F800001) r4=(00000000,3F800000) c_reset=1
+exec cold-interp: ran=2 calls=1 saw_reset=1 sentinel=1 r4=(00000000,3F800000) c_reset=1
+exec mixed: ran=4 fm1=00800000 a=11 fm2=00800000 fa=(00000000,3F800000) c_reset=1
+failures: 0

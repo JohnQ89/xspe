@@ -223,12 +223,39 @@
 
 (defconstant +no-reg+ 255)
 
-(declaim (type u8 *rec-chain* *rec-cell-per-inst* *rec-link-ways* *rec-space-cold-on*) (type u32 *rec-cell-now* *rec-scold-n*))
+(declaim (type u8 *rec-chain* *rec-cell-per-inst* *rec-link-ways* *rec-space-cold-on* *rec-tcold-on*)
+         (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*)
+         (type (simple-array u32 (64)) *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
+               *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*)
+         (type (simple-array u64 (64)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-dirty* *rec-tcold-post-dirty*)
+         (type (simple-array u8 (64)) *rec-tcold-kind*))
+(defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
+(define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n*
+            *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
+            *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*
+            *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-dirty* *rec-tcold-post-dirty* *rec-tcold-kind*)
+(defparameter *rec-fp-chain-word* +rec-fp-reset+ "host FP control word active at chain entry/exit (+REC-FP-RESET+: reset mode)")
+(defparameter *rec-fp-cur-word* +rec-fp-reset+ "host FP control word active at current emission point")
 (defparameter *rec-chain* 0 "1: the guest's blocks link their normal exits (hosts.lisp)")
 (defparameter *rec-link-ways* 1 "link cells per exit: 2 for two-way inline link cache, 1 for single-way")
 (defparameter *rec-cell-now* 0 "the link cell of the block being written (a local table's: its first)")
 (defparameter *rec-space-cold-on* 0 "1: defer space-store write-hook checks to a cold tail after block end")
 (defparameter *rec-scold-n* 0 "pending cold space-store stubs for the current block (space.lisp)")
+(defparameter *rec-tcold-on* 1 "1: defer trap fallback stubs to the block's cold end (after exit, before pool)")
+(defparameter *rec-tcold-n* 0 "pending cold trap stubs for the current block")
+(defparameter *rec-tcold-jmp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-ret* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-idx* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-nbefore* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-vdirty* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-post-vdirty* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-tcold-pre-fp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
+(defparameter *rec-tcold-post-fp* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +rec-fp-reset+))
+(defparameter *rec-tcold-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-insn* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-post-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tcold-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (declaim (notinline rec-space-flush-cold))
 (defun rec-space-flush-cold () (setq *rec-scold-n* 0) nil)
 (declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
@@ -839,6 +866,60 @@
   (rec-vflush-dirty)
   nil)
 
+(defun rec-flush-dirty-mask (dmask vdmask)
+  "store only the dirty aliases whose bits are set in DMASK (GPR) and VDMASK (vector), clearing those bits"
+  (declare (type u64 dmask) (type u32 vdmask))
+  (when (/= dmask 0)
+    (dotimes (g *rec-gprs-held*)
+      (let ((a (aref *rec-alias* g)))
+        (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) dmask))
+          (rec-store-gpr g a))))
+    (setq *rec-dirty* (logand *rec-dirty* (lognot dmask))))
+  (when (/= vdmask 0)
+    (rec-vflush-dirty-mask vdmask))
+  nil)
+
+(defun rec-fp-ensure (word)
+  "ensure host FP control mode is WORD (+REC-FP-RESET+ for reset mode), emitting REC-FP-MODE-LOAD only on change"
+  (declare (type u32 word))
+  (when (= *rec-aot* 0)
+    (let* ((rw (rec-fp-reset-word))
+           (target (if (or (= word +rec-fp-reset+) (= word rw)) +rec-fp-reset+ word)))
+      (declare (type u32 rw target))
+      (when (/= *rec-fp-cur-word* target)
+        (rec-fp-mode-load (if (= target +rec-fp-reset+) rw target))
+        (setq *rec-fp-cur-word* target))))
+  nil)
+
+(defun rec-fp-restore-chain ()
+  "ensure host FP control mode matches the block's chain mode (*REC-FP-CHAIN-WORD*)"
+  (rec-fp-ensure *rec-fp-chain-word*))
+
+(defun rec-fp-for-c ()
+  "switch host FP control mode to reset mode before calling into C code"
+  (rec-fp-ensure +rec-fp-reset+))
+
+(defun rec-fp-after-c-to (word)
+  "restore host FP control mode to WORD after a C call returns in reset mode"
+  (declare (type u32 word))
+  (when (= *rec-aot* 0)
+    (setq *rec-fp-cur-word* +rec-fp-reset+)
+    (rec-fp-ensure word))
+  nil)
+
+(defun rec-fp-note-loaded (word)
+  "record that a tile (rec-fp-status-clear) loaded WORD into the host FP control register"
+  (declare (type u32 word))
+  (when (= *rec-aot* 0)
+    (let ((rw (rec-fp-reset-word)))
+      (declare (type u32 rw))
+      (setq *rec-fp-cur-word* (if (or (= word +rec-fp-reset+) (= word rw)) +rec-fp-reset+ word))))
+  nil)
+
+(defun rec-fp-note-clobbered ()
+  "record that a tile loaded the host's reset FP control word (alias for REC-FP-NOTE-LOADED)"
+  (rec-fp-note-loaded (rec-fp-reset-word)))
+
 ;;; ---- trampolines ---------------------------------------------------------------------------------------
 
 (declaim (type u32 *rec-held-host*))
@@ -997,6 +1078,27 @@
   (declare (type u32 slow) (type u64 insn))
   (rec-seed-join slow insn))
 
+(defun rec-trap-queue (slow insn pre-dirty pre-vdirty pre-fp kind)
+  "record a deferred cold trap stub for the current instruction (SLOW lands at the stub; stub returns to *REC-POS*)"
+  (declare (type u32 slow pre-vdirty pre-fp) (type u64 insn pre-dirty) (type u8 kind))
+  (let ((k *rec-tcold-n*))
+    (declare (type u32 k))
+    (setf (aref *rec-tcold-jmp* k) slow
+          (aref *rec-tcold-ret* k) *rec-pos*
+          (aref *rec-tcold-pc* k) *rec-insn-pc*
+          (aref *rec-tcold-idx* k) *rec-insn-index*
+          (aref *rec-tcold-nbefore* k) *rec-native-before*
+          (aref *rec-tcold-insn* k) insn
+          (aref *rec-tcold-dirty* k) pre-dirty
+          (aref *rec-tcold-vdirty* k) pre-vdirty
+          (aref *rec-tcold-post-dirty* k) *rec-dirty*
+          (aref *rec-tcold-post-vdirty* k) *rec-vdirty*
+          (aref *rec-tcold-pre-fp* k) pre-fp
+          (aref *rec-tcold-post-fp* k) *rec-fp-cur-word*
+          (aref *rec-tcold-kind* k) kind
+          *rec-tcold-n* (+ k 1)))
+  nil)
+
 
 ;;; Hosts with scalar registers and two free scratch registers can use the same state and block protocol.
 ;;; Expand it only in the host layer that requests it. ACCESS takes byte count, load flag, register and
@@ -1101,7 +1203,8 @@
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-scold-n* 0
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0
+        *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word*
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
         *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
   (rec-choose-saved)
@@ -1221,17 +1324,36 @@
         (rec-emit-epilogue)
         nil)
 
-      (defun rec-emit-end (pc n done &optional (cost n))
-        "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
-         pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
-         (rec-emit-link). An ahead-of-time block goes straight on to the block its next pc names (rec-aot-end,
-         aot.lisp's host part); in a function's frame the aliases stay for its own blocks, and an instruction the
-         object writes itself may have ended the block with its own jumps (*rec-aot-ended*)"
+      (defun rec-trap-flush-cold ()
+        "emit deferred trap fallback stubs out of line (interpreter fallback path) before space cold stubs and pool"
+        (when (> *rec-tcold-n* 0)
+          (let ((n *rec-tcold-n*)
+                (saved-pc *rec-insn-pc*) (saved-idx *rec-insn-index*)
+                (saved-word *rec-insn-word*) (saved-nb *rec-native-before*))
+            (declare (type u32 n saved-idx saved-nb) (type u64 saved-pc saved-word))
+            (setq *rec-tcold-n* 0)
+            (dotimes (k n)
+              (rec-patch-rel32 (aref *rec-tcold-jmp* k))
+              (setq *rec-dirty* (aref *rec-tcold-dirty* k)
+                    *rec-vdirty* (aref *rec-tcold-vdirty* k)
+                    *rec-fp-cur-word* (aref *rec-tcold-pre-fp* k)
+                    *rec-insn-pc* (aref *rec-tcold-pc* k)
+                    *rec-insn-index* (aref *rec-tcold-idx* k)
+                    *rec-native-before* (aref *rec-tcold-nbefore* k)
+                    *rec-insn-word* (aref *rec-tcold-insn* k))
+              (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k))
+              (rec-fp-ensure (aref *rec-tcold-post-fp* k))
+              (rec-emit-jmp (aref *rec-tcold-ret* k)))
+            (setq *rec-dirty* 0 *rec-vdirty* 0
+                  *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
+                  *rec-insn-word* saved-word *rec-native-before* saved-nb)))
+        nil)
+
+      (defun rec-emit-end-exit (pc n done &optional (cost n))
+        "the block's normal exit (without cold stubs or pool flush): store what was written, pc = npc = PC, N run"
         (declare (type u64 pc) (type u32 n cost))
         (when (= *rec-aot-ended* 1)
-          (rec-space-flush-cold)
-          (rec-pool-flush)
-          (return-from rec-emit-end nil))
+          (return-from rec-emit-end-exit nil))
         (unless (= *rec-aot-frame* 1)
           (rec-flush-dirty))
         (when (and (not done) (= *rec-npc-set* 0))
@@ -1246,6 +1368,7 @@
                  (rec-store-pc (rec-npc-off) pc)
                  (rec-npc-sync pc)))
         (cond ((= *rec-chain* 1)
+               (rec-fp-restore-chain)
                (let ((auto-known ,(if (rec-i386-p)
                                       nil
                                       '(and (= *rec-link-known* 0) (= *rec-exit-ntargets* 1)
@@ -1262,8 +1385,24 @@
               ((= *rec-aot* 1) (rec-aot-end pc n))
               (t ,set-ret
                  (rec-emit-epilogue)))
+        nil)
+
+      (defun rec-emit-end-tail ()
+        "flush remaining trap cold stubs, space-store cold stubs, and the block's constant pool"
+        (rec-trap-flush-cold)
         (rec-space-flush-cold)
         (rec-pool-flush)
+        nil)
+
+      (defun rec-emit-end (pc n done &optional (cost n))
+        "the block's normal end: store what was written, pc = npc = PC, N run; after a native branch (it set npc),
+         pc = npc; DONE true: the guest's glue wrote the pc. A linked block takes COST from its run's budget
+         (rec-emit-link). An ahead-of-time block goes straight on to the block its next pc names (rec-aot-end,
+         aot.lisp's host part); in a function's frame the aliases stay for its own blocks, and an instruction the
+         object writes itself may have ended the block with its own jumps (*rec-aot-ended*)"
+        (declare (type u64 pc) (type u32 n cost))
+        (rec-emit-end-exit pc n done cost)
+        (rec-emit-end-tail)
         nil)
 
       (defun rec-seed-join (slow insn)
@@ -1275,11 +1414,14 @@
         (setq *rec-aot-in-frame-store* 1)
         (rec-flush-dirty)
         (setq *rec-aot-in-frame-store* 0)
+        (rec-fp-restore-chain)
         (,skip)
         (let ((done *rec-pos*))
           (declare (type u32 done))
           (rec-patch-rel32 slow)
+          (setq *rec-fp-cur-word* *rec-fp-chain-word*)
           (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+          (rec-fp-restore-chain)
           (rec-patch-rel32 done))
         nil))))
 
@@ -1314,67 +1456,75 @@
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
         (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
         (rec-flush-dirty)
-        (rec-store-pc (rec-pc-off) pc)
-        (if (= *rec-no-sync* 1)
-            (setq *rec-no-sync* 0)
-            (rec-npc-sync pc))
-        ,(if fallback-call
-             `(,fallback-call i insn step)
-             `(progn
-                (rec-mov ,arg0 (rec-reg :context))
-                (rec-insn-arg insn)
-                (when (= *rec-step-pos* 1)
-                  ,(if chain-pos
-                       `(if (= *rec-chain* 1) (,chain-pos ,arg2 i) (rec-mov-imm ,arg2 i))
-                       `(rec-mov-imm ,arg2 i)))
-                (rec-emit-entry-call step 0)))
-        (let ((cont (,continue-if-false)))
-          (declare (type u32 cont))
-          ,@(when fallback-chain
-              '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
-          (rec-exit-with (+ i 1))
-          (,patch-fb cont))
-        ;; the instruction may have written any guest register
-        (rec-load-hot)
+        (let ((saved-fp *rec-fp-cur-word*))
+          (declare (type u32 saved-fp))
+          (rec-fp-for-c)
+          (rec-store-pc (rec-pc-off) pc)
+          (if (= *rec-no-sync* 1)
+              (setq *rec-no-sync* 0)
+              (rec-npc-sync pc))
+          ,(if fallback-call
+               `(,fallback-call i insn step)
+               `(progn
+                  (rec-mov ,arg0 (rec-reg :context))
+                  (rec-insn-arg insn)
+                  (when (= *rec-step-pos* 1)
+                    ,(if chain-pos
+                         `(if (= *rec-chain* 1) (,chain-pos ,arg2 i) (rec-mov-imm ,arg2 i))
+                         `(rec-mov-imm ,arg2 i)))
+                  (rec-emit-entry-call step 0)))
+          (let ((cont (,continue-if-false)))
+            (declare (type u32 cont))
+            ,@(when fallback-chain
+                '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
+            (rec-exit-with (+ i 1))
+            (,patch-fb cont))
+          ;; the instruction may have written any guest register
+          (rec-load-hot)
+          (rec-fp-after-c-to saved-fp))
         nil)
 
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
         (rec-flush-dirty)
-        (,save nargs a0 a1 a2 a3 a4)
-        (when (= *rec-pc-exact* 0)
-          (rec-store-pc (rec-pc-off) *rec-insn-pc*)
-          (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*))))
-        (when (/= *rec-call-hook-on* 0)
-          ,(if call-hook
-               `(,call-hook nargs)
+        (let ((saved-fp *rec-fp-cur-word*))
+          (declare (type u32 saved-fp))
+          (rec-fp-for-c)
+          (,save nargs a0 a1 a2 a3 a4)
+          (when (= *rec-pc-exact* 0)
+            (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+            (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*))))
+          (when (/= *rec-call-hook-on* 0)
+            ,(if call-hook
+                 `(,call-hook nargs)
+                 `(progn
+                    (rec-mov ,arg0 (rec-reg :context))
+                    (rec-insn-arg *rec-insn-word*)
+                    (rec-emit-entry-call *rec-call-hook* 1))))
+          ,(if call-invoke
+               `(,call-invoke addr nargs)
                `(progn
+                  (,restore nargs)
                   (rec-mov ,arg0 (rec-reg :context))
-                  (rec-insn-arg *rec-insn-word*)
-                  (rec-emit-entry-call *rec-call-hook* 1))))
-        ,(if call-invoke
-             `(,call-invoke addr nargs)
-             `(progn
-                (,restore nargs)
-                (rec-mov ,arg0 (rec-reg :context))
-                (rec-emit-entry-call addr 1)))
-        (dotimes (k nargs)
-          (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
-        (when (= has-ret 1)
-          (let ((res (rec-temp)))
-            (declare (type u8 res))
-            (rec-mov res ,result)
-            (setq *rec-call-result* res)))
-        (when (/= exit-mask 0)
-          (let ((cont (,continue-if-clear exit-off exit-mask)))
-            (declare (type u32 cont))
-            (rec-copy-npc-to-pc)
-            ,@(when call-chain
-                '((when (= *rec-chain* 1) (rec-emit-chain-add-native (+ *rec-native-before* 1)))))
-            (rec-exit-with (+ *rec-insn-index* 1))
-            (rec-patch-rel32 cont)))
-        (rec-load-hot)
+                  (rec-emit-entry-call addr 1)))
+          (dotimes (k nargs)
+            (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
+          (when (= has-ret 1)
+            (let ((res (rec-temp)))
+              (declare (type u8 res))
+              (rec-mov res ,result)
+              (setq *rec-call-result* res)))
+          (when (/= exit-mask 0)
+            (let ((cont (,continue-if-clear exit-off exit-mask)))
+              (declare (type u32 cont))
+              (rec-copy-npc-to-pc)
+              ,@(when call-chain
+                  '((when (= *rec-chain* 1) (rec-emit-chain-add-native (+ *rec-native-before* 1)))))
+              (rec-exit-with (+ *rec-insn-index* 1))
+              (rec-patch-rel32 cont)))
+          (rec-load-hot)
+          (rec-fp-after-c-to saved-fp))
         nil))))
 
 (defmacro emit-rec-aot-indirect-link (ctx-arg mem-arg &key range-check load-entry-zero compute-target jump-target)
@@ -1571,6 +1721,9 @@
     (defun rec-vload-hot () nil)
     (defun rec-vload-entry () nil)
     (defun rec-vflush-dirty () nil)
+    (defun rec-vflush-dirty-mask (vdmask) (declare (type u32 vdmask) (ignore vdmask)) nil)
+    (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
+    (defun rec-vtrap-check (r) (declare (type u8 r) (ignore r)) 0)
     (defun rec-pool-flush () nil)))
 
 (defmacro define-rec-link-helpers (&key (wrap 'progn) write-from-at)

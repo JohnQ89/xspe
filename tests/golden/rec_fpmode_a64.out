@@ -1,0 +1,7 @@
+a64 fp constants: reset=#x0 entry_bytes=12
+fp-mode-load rtz+fz: ok (3 words)
+fp-mode-load reset: ok (3 words)
+vtrap-check v3: ok (4 words)
+a64 chain deltas: epilogue=+12 prologue=+12 chain_entry=+12 (36->48)
+a64 state bytes: same=0 to_reset=12 same_reset=0 back=12 clobber_reload=12
+[exit 0]

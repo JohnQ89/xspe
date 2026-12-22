@@ -670,6 +670,11 @@
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-host-fp-reset-word () 0)
+  (defun rec-host-fp-mode-entry-bytes () 0))
+(defun rec-fp-reset-word () 0)
+
 (define-rec-scalar-host)
 (define-rec-block-exit 3 ppc-skip)
 
@@ -678,6 +683,7 @@
    (SET 1: all ones, SET 0: all zeros) -> patch pos"
   (declare (type u32 off mask) (type u8 set))
   (rec-flush-dirty)
+  (rec-fp-restore-chain)
   (rec-ppc-ctx 4 1 +ppc-ip1+ off)
   (rec-mov-imm +ppc-ip0+ mask)
   (rec-ppc (ppcw and :rs +ppc-ip1+ :ra +ppc-ip1+ :rb +ppc-ip0+))

@@ -221,6 +221,10 @@
   (unless (= dst src)
     (rec-x86 (rec-glue :move) src dst 0 0)))
 
+(defun rec-fp-reset-word ()
+  "the host's reset FP control register value (MXCSR 1F80h on x86-64, 0 on IA-32)"
+  (rec-host-case :x86-64 (#x1F80) :i386 (0)))
+
 (defun rec-fp-status-clear (r off reset)
   "the float status word (MXCSR) with its flags cleared, before a flag tile's form (genx86.lisp's XMM-NODE):
    RESET, the status word's value with no flag (the tile's :status-reset), put through register R into the
@@ -228,7 +232,8 @@
   (declare (type u8 r) (type u32 off) (type u64 reset) (ignorable r off reset))
   (rec-host-case :x86-64 ((rec-mov-imm r reset)
                           (rec-x86-ctx (rec-glue :store 32) r off)
-                          (rec-x86-ctx (rec-glue :status-load) 0 off))
+                          (rec-x86-ctx (rec-glue :status-load) 0 off)
+                          (rec-fp-note-loaded (wrap 32 reset)))
                  :i386 (nil))
   nil)
 
@@ -1056,6 +1061,8 @@
   (when (= *rec-chain* 1)
     (rec-x86-at (rec-glue :load 64) 1 4 (rec-chain-arg) 0)             ; rcx: the chain record
     (rec-x86-at (rec-form add.r32.r/m32) 0 1 0 0))                          ; eax += its total
+  (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
+    (rec-fp-mode-load (rec-fp-reset-word)))
   (rec-emit-pops)
   (rec-x86 (rec-glue :return) 0 0 0 0))
 
@@ -1353,7 +1360,9 @@
                       (rec-x86 (rec-form jb.rel32) 0 0 0 0)
                       *rec-pos*)
         :emit-hit (progn
-                    (rec-x86 (rec-form add.r/m64.imm8) 0 0 0 (rec-x86-chain-entry-off))
+                    (rec-x86 (rec-form add.r/m64.imm8) 0 0 0
+                             (+ (rec-x86-chain-entry-off)
+                                (if (/= *rec-fp-chain-word* +rec-fp-reset+) 7 0)))
                     (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
         :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)
@@ -1410,6 +1419,7 @@
 (defun rec-emit-prologue ()
   "-> the entry offset. The exit sequence comes first, so that early exits
    jump back to a known place"
+  (setq *rec-npool* 0 *rec-nfix* 0)
   (when (= *rec-aot-internal* 1)
     (let ((entry (rec-prologue-begin)))
       (declare (type u32 entry))
@@ -1445,6 +1455,8 @@
                (rec-mov (rec-reg :membase) 6))                   ; rsi: guest memory
       ;; cdecl: the state is the first argument, above the return address
       :i386 ((rec-emit-m (rec-glue :load 32) (rec-reg :context) 4 8 1 (+ pad (* 4 *rec-npush*) 4) 0 0)))
+    (when (/= *rec-fp-chain-word* +rec-fp-reset+)
+      (rec-fp-mode-load *rec-fp-chain-word*))
     (rec-prologue-finish entry)))
 
 (defun rec-emit-jmp (target)
@@ -1482,6 +1494,7 @@
    that jump's rel32 ends (REC-SEED-JOIN patches it)"
   (declare (type u32 off mask) (type u8 set))
   (rec-flush-dirty)
+  (rec-fp-restore-chain)
   (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
   (if (= set 1)
       (rec-x86 (rec-form je.rel32) 0 0 0 0)
@@ -2548,6 +2561,7 @@
       (let ((leave *rec-pos*))
         (declare (type u32 leave))
         (rec-load-hot)
+        (rec-fp-after-c-to (aref *rec-scold-fp* k))
         (rec-emit-jmp (aref *rec-scold-ret* k))
         (rec-patch-rel32 leave))
       ,(rec-space-x86-store-pc pc-bits '(rec-pc-off) '(aref *rec-scold-next* k))
@@ -2814,7 +2828,49 @@
          where a pool value lies once REC-SPILL-CONST copied it"
         (declare (type u32 form slot) (type u8 reg vvvv) (type u64 imm))
         (rec-emit-m form reg (rec-reg :context) (rec-no-index) 1 (rec-spill-off slot) vvvv imm)
-        nil))))
+        nil)
+
+      (defun rec-fp-mode-load (word)
+        "load MXCSR from the 32-bit control word WORD in the literal pool: fixed 7 bytes (LDMXCSR [rip+disp32])
+         on x86-64; no-op on IA-32"
+        (declare (type u32 word) (ignorable word))
+        (rec-host-case
+          :x86-64 ((rec-x86-pool (rec-form ldmxcsr.m32) 0 0 word 0 0 0))
+          :i386 (nil))
+        nil)
+
+      (defun rec-vtrap-check (r)
+        "test 128-bit vector trap condition in XMM register R (each lane all-0s or all-1s): jump to the slow
+         path where any lane is nonzero -> where the JNE rel32 ends"
+        (declare (type u8 r) (ignorable r))
+        (rec-host-case
+          :x86-64 ((let ((low r) (bounced 0))
+                     (declare (type u8 low bounced))
+                     (when (>= r 16)
+                       (setq low (rec-vtemp) bounced 1)
+                       (rec-vmov low r))
+                     (cond ((rec-x86-has-feature-p :avx)
+                            (rec-x86 (rec-form vptest.xmm.xmm/m128) low low 0 0))
+                           ((rec-x86-has-feature-p :sse4-1)
+                            (rec-x86 (rec-form ptest.xmm.xmm/m128) low low 0 0))
+                           (t
+                            (let ((t1 (rec-temp)))
+                              (declare (type u8 t1))
+                              (rec-x86 (rec-form pmovmskb.reg.xmm) t1 low 0 0)
+                              (rec-x86 (rec-form test.r/m32.r32) t1 t1 0 0)
+                              (rec-temp-free t1 +no-reg+))))
+                     (when (= bounced 1) (rec-vtemp-free low 255))
+                     (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                     *rec-pos*))
+          :i386 (0))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-host-fp-reset-word ()
+    "the host's reset FP control register value (MXCSR 1F80h on x86-64, 0 on IA-32)"
+    (if (rec-i386-p) 0 #x1F80))
+  (defun rec-host-fp-mode-entry-bytes ()
+    "exact byte count emitted by REC-FP-MODE-LOAD at C entry on x86-64 (7 bytes: LDMXCSR [rip+disp32])"
+    (if (rec-i386-p) 0 7)))
 
 ;; what emitted code may use unless told otherwise (the initial value in the C): what the CPU of the build has
 (eval-when (:compile-toplevel :load-toplevel :execute)

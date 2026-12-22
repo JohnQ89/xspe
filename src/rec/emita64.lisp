@@ -301,12 +301,26 @@
   (rec-a64 (a64w ldp-64-post :rt 29 :rt2 30 :rn +a64-zr+ :imm7 14))
   nil)
 
+(defun rec-fp-reset-word ()
+  "the host's reset FP control register value (FPCR 0 on A64)"
+  0)
+
+(defun rec-fp-mode-load (word)
+  "load FPCR with the 32-bit control word WORD: fixed 3 words (12 bytes: MOVZ, MOVK, MSR FPCR, X16)"
+  (declare (type u32 word))
+  (rec-a64 (a64-wide-word :zero +a64-ip0+ 0 (ldb (byte 16 0) word)))
+  (rec-a64 (a64-wide-word :keep +a64-ip0+ 1 (ldb (byte 16 16) word)))
+  (rec-a64 (a64w msr-reg :o0 1 :op1 3 :crn 4 :crm 4 :op2 0 :rt +a64-ip0+))
+  nil)
+
 (defun rec-emit-epilogue ()
   ;; a linked block returns the instructions of the blocks the chain ran before it too (W0 += the record's total)
   (when (= *rec-chain* 1)
     (rec-a64 (a64w ldr-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 12))
     (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn +a64-ip0+ :imm12 0))
     (rec-a64 (a64w add-addsub-shift-32 :rd 0 :rn 0 :rm +a64-ip1+ :shift 0 :imm6 0)))
+  (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
+    (rec-fp-mode-load (rec-fp-reset-word)))
   (rec-emit-pops)
   (rec-a64 (a64w ret :rn 30)))
 
@@ -332,6 +346,8 @@
     (rec-mov (rec-reg :membase) 1)                        ; x1: guest memory
     (when (= *rec-aot* 1)
       (setq *rec-aot-save-k* (- *rec-pos* entry)))
+    (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
+      (rec-fp-mode-load *rec-fp-chain-word*))
     (rec-prologue-finish entry)))
 
 (defmacro a64-skip () '(rec-a64 (a64w b-uncond :imm26 0)))
@@ -652,7 +668,9 @@
   (rec-a64 (a64w sub-addsub-shift-64 :rd 1 :rn 9 :rm +a64-ip0+ :shift 0 :imm6 0))
   (rec-a64 (a64w ubfm-64 :rd 1 :rn 1 :n 1 :immr 5 :imms 63))               ; x1 = (cell - link0) >> 5
   (rec-mov 0 (rec-reg :context))                                           ; x0 = context
+  (rec-fp-for-c)
   (rec-emit-entry-call fn-addr 0)
+  (rec-fp-after-c-to *rec-fp-chain-word*)
   (rec-a64 (a64w ldp-64-post :rt 9 :rt2 15 :rn +a64-zr+ :imm7 2))          ; ldp x9, x15, [sp], #16
   (rec-a64 (a64w ands-log-imm-32 :rd +a64-zr+ :rn 0 :n 0 :immr 0 :imms 7)) ; tst w0, #0xff
   (rec-a64-bcond 1))                                                       ; b.ne out
@@ -750,7 +768,9 @@
                   (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 1))
                   (a64-branch-if :ltu 32 12 11))
     :emit-hit (progn
-                (rec-a64 (a64-add-word 64 10 10 (rec-a64-chain-entry-off)))
+                (rec-a64 (a64-add-word 64 10 10
+                                       (+ (rec-a64-chain-entry-off)
+                                          (if (/= *rec-fp-chain-word* +rec-fp-reset+) 12 0))))
                 (rec-a64 (a64w br :rn 10)))
     :advance-way1 (rec-a64 (a64-add-word 64 9 9 32))
     :store-missed (rec-a64 (a64w str-64-uimm :rt 9 :rn 15 :imm12 1))
@@ -923,6 +943,7 @@
    interpreter's way where the field is not the seed's (SET 1: all ones) -> where that branch ends"
   (declare (type u32 off mask) (type u8 set))
   (rec-flush-dirty)
+  (rec-fp-restore-chain)
   (rec-a64-ctx 4 1 +a64-ip1+ off)
   (rec-mov-imm +a64-ip0+ mask)
   (if (= set 1)
@@ -1491,6 +1512,7 @@
         (rec-exit-with (+ (aref *rec-scold-idx* k) 1))
         (rec-patch-rel32 cont))
       (rec-load-hot)
+      (rec-fp-after-c-to (aref *rec-scold-fp* k))
       (rec-emit-jmp (aref *rec-scold-ret* k))))
 
   (defun rec-space-a64-inline-filter-forms (state inline branch-cond)
@@ -1629,7 +1651,25 @@
         "emit PC-relative LDR Qt, #imm19 for 128-bit constant HI:LO into V register R and record its fixup"
         (declare (type u8 r) (type u64 hi lo))
         (rec-a64 (a64w ldr-lit-fpsimd :opc 2 :rt r :imm19 0))
-        (rec-pool-read hi lo 0)))))
+        (rec-pool-read hi lo 0))
+
+      (defun rec-vtrap-check (r)
+        "test 128-bit vector trap condition in V register R (any lane nonzero): branch to the slow path ->
+         where the CBNZ ends"
+        (declare (type u8 r))
+        (rec-a64 (a64w umov-advsimd :q 1 :imm5 8 :rn r :rd +a64-ip0+))
+        (rec-a64 (a64w umov-advsimd :q 1 :imm5 24 :rn r :rd +a64-ip1+))
+        (rec-a64 (a64w orr-log-shift-64 :rd +a64-ip0+ :rn +a64-ip0+ :rm +a64-ip1+ :shift 0 :imm6 0))
+        (rec-a64 (a64w cbnz-64 :rt +a64-ip0+ :imm19 0))
+        *rec-pos*))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-host-fp-reset-word ()
+    "the host's reset FP control register value (FPCR 0 on A64)"
+    0)
+  (defun rec-host-fp-mode-entry-bytes ()
+    "exact byte count emitted by REC-FP-MODE-LOAD at C entry on A64 (3 words = 12 bytes)"
+    12))
 
 (defmacro a64-vmov-word (dst src)
   "128-bit V-register copy (ORR Vd.16B, Vn.16B, Vn.16B) from the derived orr-advsimd-reg/q1 tile"

@@ -170,9 +170,11 @@
 
   (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
-     definitions, the native dispatch's cases, the names covered, and with
-     NATIVE-P the cases of the guards' test, P-NATIVE-P)"
+     definitions, the native dispatch's cases, the names covered, with
+     NATIVE-P the cases of the guards' test, the cold-exact fallback cases,
+     and the guest's chain FP mode word)"
     (let* ((state (getf (guest-context guest) :state)) (defs nil) (cases nil) (names nil) (tests nil)
+           (cold-cases nil) (mode-counts nil)
            (contract-slots
              (let ((out nil))
                (dolist (x plans out)
@@ -205,12 +207,23 @@
                 (let ((fb (remove-if-not (lambda (v) (and (funcall fits-p v) (= (host-variant-feature-mask v) 0)))
                                          (host-baseline-variants isa name))))
                   (when fb (setq variants (append variants fb)))))))
+          ;; tally non-reset host FP modes named by fitting variants (chain mode = most common)
+          (dolist (v variants)
+            (when (funcall fits-p v)
+              (let ((w (rec-host-mode-word (variant-host-mode-spec (second v)))))
+                (when (and (integerp w) (/= w (rec-host-fp-reset-word)))
+                  (let ((e (assoc w mode-counts)))
+                    (if e (incf (cdr e)) (push (cons w 1) mode-counts)))))))
           ;; one that isel covers and the map cannot hold says so, with the numbers
           (when (rec-say-unfit (find-insn isa name) variants)
             (let ((insn (find-insn isa name))
                   (fn (rec-guest-name prefix (format nil "NATIVE/~A" (symbol-name name)))))
               (push (rec-guest-slots (gen-emitter fn insn variants) state) defs)
               (push `(,(insn-index insn) (,fn insn emit)) cases)
+              (when (variants-have-cold-exact-p insn variants)
+                (let ((cfn (rec-guest-name prefix (format nil "COLD/~A" (symbol-name name)))))
+                  (push (rec-guest-slots (gen-cold-emitter cfn insn variants) state) defs)
+                  (push `(,(insn-index insn) (,cfn insn)) cold-cases)))
               (when native-p
                 (let ((test (rec-guest-name prefix (format nil "NATIVE-P/~A" (symbol-name name)))))
                   (push (rec-guest-slots (gen-native-test test insn variants) state) defs)
@@ -235,17 +248,71 @@
               (push `(,(insn-index insn) (,fn insn emit)) cases)
               (when native-p (push `(,(insn-index insn) t) tests))
               (push (insn-name insn) names)))))
-      (values (nreverse defs) (sort cases #'< :key #'car) (reverse names) (sort tests #'< :key #'car)))))
+      (let ((chain-fp-word +rec-fp-reset+))
+        (when mode-counts
+          (setq chain-fp-word (car (first (sort mode-counts #'> :key #'cdr)))))
+        (values (nreverse defs) (sort cases #'< :key #'car) (reverse names)
+                (sort tests #'< :key #'car) (sort cold-cases #'< :key #'car) chain-fp-word))))
+
+  (defun rec-flush-tcold-defun (fn cold-exact ib &optional step-address)
+    "shared generator for a guest's deferred cold trap stub flusher: tries COLD-EXACT when room permits,
+     else falls back to the guest's interpreter step, preserving per-instruction metadata around the stubs"
+    (let ((cword-form (if (eql ib 8) 'c-insn '(wrap 32 c-insn))))
+      `(defun ,fn ()
+         "emit this guest's deferred cold trap stubs (exact unconditional variant when available, else interpreter)"
+         (when (> *rec-tcold-n* 0)
+           (let ((nc *rec-tcold-n*)
+                 (saved-pc *rec-insn-pc*) (saved-idx *rec-insn-index*)
+                 (saved-word *rec-insn-word*) (saved-nb *rec-native-before*))
+             (declare (type u32 nc saved-idx saved-nb) (type u64 saved-pc saved-word))
+             (setq *rec-tcold-n* 0)
+             (dotimes (k nc)
+               (rec-patch-rel32 (aref *rec-tcold-jmp* k))
+               (setq *rec-dirty* (aref *rec-tcold-dirty* k)
+                     *rec-vdirty* (aref *rec-tcold-vdirty* k)
+                     *rec-fp-cur-word* (aref *rec-tcold-pre-fp* k)
+                     *rec-insn-pc* (aref *rec-tcold-pc* k)
+                     *rec-insn-index* (aref *rec-tcold-idx* k)
+                     *rec-native-before* (aref *rec-tcold-nbefore* k)
+                     *rec-insn-word* (aref *rec-tcold-insn* k))
+               (let ((c-insn (aref *rec-tcold-insn* k)))
+                 (declare (type u64 c-insn))
+                 (if (and (= (aref *rec-tcold-kind* k) 1)
+                          (rec-tcold-room-p)
+                          (with-rec-undo (progn) (,cold-exact ,cword-form)))
+                     (progn
+                       (rec-flush-dirty-mask (logand *rec-dirty* (lognot (aref *rec-tcold-post-dirty* k)))
+                                             (logand *rec-vdirty* (lognot (aref *rec-tcold-post-vdirty* k))))
+                       (rec-fp-ensure (aref *rec-tcold-post-fp* k))
+                       (rec-emit-jmp (aref *rec-tcold-ret* k)))
+                     (progn
+                       (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) c-insn
+                                          ,@(when step-address `((,step-address ,cword-form))))
+                       (rec-fp-ensure (aref *rec-tcold-post-fp* k))
+                       (rec-emit-jmp (aref *rec-tcold-ret* k))))))
+             (setq *rec-dirty* 0 *rec-vdirty* 0
+                   *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
+                   *rec-insn-word* saved-word *rec-native-before* saved-nb)))
+         nil))))
+
+(defun rec-tcold-room-p ()
+  "does *REC-CODE* and the constant pool have room for one cold-end exact variant plus space stubs and pool?"
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 96 (+ *rec-scold-n* 1))
+              15 (* 16 (+ *rec-npool* +rec-pool-insn+)))
+           (length *rec-code*))
+       (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
+       (<= (+ *rec-nfix* +rec-pool-insn-loads+) +rec-pool-loads+)))
 
 (defun rec-room-p ()
   "is there room in *rec-code* (up to *rec-code-limit*) and in the block's
    pool for one more instruction and then the block's end? The end: the
    dirty aliases stored, pc and npc, the count, the exit sequence (at most
-   *rec-nalias* + 16 forms of 15 bytes, 2 more for the table probe's call where the block may end in one) and
-   the pool, 16-aligned, with the
+   *rec-nalias* + 16 forms of 15 bytes, 2 more for the table probe's call where the block may end in one),
+   pending space and trap cold stubs, and the pool, 16-aligned, with the
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
+              (* 512 (+ *rec-tcold-n* 1))
               15 (* 16 (+ *rec-npool* +rec-pool-insn+))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
               (* (rec-prefix-stub-bytes) (+ *rec-prefix-n* *rec-prefix-exit*)))
@@ -453,8 +520,8 @@
                      (let (,@(when carried `((slot ,pred-slot))))
                        ,@(when carried '((declare (type u32 slot))))
                        (or (with-rec-undo (,refused (wrap 32 (,decode insn)))
-                             (let ((patch 0))
-                               (declare (type u32 patch))
+                             (let ((patch 0) (pre-fp *rec-fp-cur-word*))
+                               (declare (type u32 patch pre-fp))
                                ,@(when carried
                                    `((when (= *rec-two-ways* 1) (,carried-sync))))
                                (unless (,cond-uncond c)
@@ -466,6 +533,7 @@
                                    (rec-temp-free r 255)))
                                (,native word t)
                                (when (/= patch 0)
+                                 (rec-fp-ensure pre-fp)
                                  (rec-patch-rel32 patch)
                                  (when (= *rec-writes-npc* 1)
                                    (if (= *rec-exit-ntargets* 1)
@@ -498,7 +566,8 @@
       (let ((*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
                                (cons (list csym pred-state) *rec-statics*)
                                *rec-statics*)))
-        (multiple-value-bind (defs cases names tests) (rec-guest-emitters guest isa prefix (eval plans) native-p)
+        (multiple-value-bind (defs cases names tests cold-cases chain-fp-word)
+            (rec-guest-emitters guest isa prefix (eval plans) native-p)
           `(progn
              ,@(when pred
                  `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
@@ -526,7 +595,8 @@
                      *rec-call-hook-on* 0
                      *rec-chain* 0                  ; a linking guest's translator sets it after
                      *rec-prefix-exit* 0            ; block.lisp's translator sets it after
-                     *rec-step-pos* 0)
+                     *rec-step-pos* 0
+                     *rec-fp-chain-word* ,chain-fp-word)
                ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
                ,@(when (regmap-numbers-opt :membase)
                    `((when (= *rec-mem-flat* 1)
@@ -540,6 +610,17 @@
                (case (,decode insn)
                  ,@cases
                  (t nil)))
+             (defun ,(rec-guest-name prefix "COLD-EXACT") (insn)
+               "P-COLD-EXACT: emit INSN's unconditional fallback variant in the block's cold end -> t or nil"
+               (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn)
+                        ,@(unless cold-cases '((ignore insn))))
+               ,(if cold-cases
+                    `(case (,decode insn)
+                       ,@cold-cases
+                       (t nil))
+                    nil))
+             ,(rec-flush-tcold-defun (rec-guest-name prefix "FLUSH-TCOLD")
+                                     (rec-guest-name prefix "COLD-EXACT") ib)
              (define-rec-refused ,(rec-guest-name prefix "REFUSED") ,isa)
              (defun ,(rec-guest-name prefix "NATIVE") (insn emit)
                "INSN's native emitter (EMIT: write its code, else count its
@@ -616,7 +697,7 @@
                   (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))
                   (intern (format nil "~A-FLUSH-COUNTS" (symbol-name fold)) :rec)))))))
 
-  (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
+  (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
                                  probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
@@ -651,18 +732,25 @@
            (commit (and (not explore) (intern (format nil "~A-COMMIT" (symbol-name translate)) :rec)))
            (lookup-as (and (not explore) (not local) keyed (intern (format nil "~A-AS" (symbol-name lookup)) :rec)))
            (id-emit (and idiom (not local) (not explore)
-                         (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec))))
-      `(,@(when dv-exit
+                         (intern (format nil "~A-TRY-EMIT" (symbol-name idiom)) :rec)))
+           (cold-exact (intern (format nil "~A-COLD-EXACT" (symbol-name prefix)) :rec))
+           (flush-tcold (if (and step-address (not (eq step-address 'rec-step-address)))
+                            (intern (format nil "~A-FLUSH-TCOLD" (symbol-name translate)) :rec)
+                            (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec))))
+      `(,@(when (and step-address (not (eq step-address 'rec-step-address)))
+            (list (rec-flush-tcold-defun flush-tcold cold-exact ib step-address)))
+        ,@(when dv-exit
             `((defun ,dv-exit (target n cell)
                 "the guarded call's direct exit, before the block's plain one (the section's header): the aliases
                  stored, npc compared with TARGET, pc TARGET and N run through placeholder CELL (repatched to its
                  own cell under rec-lock at commit); where npc differs the compare's jump lands after it"
                 (declare (type u64 target) (type u32 n cell))
                 (rec-flush-dirty)
+                (when (= *rec-chain* 1) (rec-fp-restore-chain))
                 (let ((other (rec-emit-pc-guard target)) (plain *rec-cell-now*))
                   (declare (type u32 other plain))
                   (setq *rec-npc-set* 0 *rec-cell-now* cell *rec-link-known* 1)
-                  (rec-emit-end target n t)
+                  (rec-emit-end-exit target n t)
                   (setq *rec-dv-cell-imm* *rec-cell-imm*
                         *rec-npc-set* 1 *rec-cell-now* plain *rec-link-known* 0)
                   (rec-patch-rel32 other))
@@ -796,7 +884,9 @@
                               (npool *rec-npool*))
                           (declare (type u32 cell npool))
                           (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
-                          (rec-emit-end ,(funcall at 'n) n nil)
+                          (rec-emit-end-exit ,(funcall at 'n) n nil)
+                          (,flush-tcold)
+                          (rec-emit-end-tail)
                           (rec-explore-block n entry mask npool)))
                       `((let ((need-cell ,(if chain
                                               (if local
@@ -814,7 +904,9 @@
                                            (= *rec-aot-frame* 0) (rec-room-p))
                                   (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1)) 0 +code-full+))
                                   (setq *rec-blk-devirt* 1))))
-                          (rec-emit-end ,(funcall at 'n) n nil)
+                          (rec-emit-end-exit ,(funcall at 'n) n nil)
+                          (,flush-tcold)
+                          (rec-emit-end-tail)
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
                                 *rec-blk-hook* ,(if (and local no-probe-in)
                                                     `(if (and (> n 0) (,no-probe-in *rec-insn-word*)) 1 0)
@@ -1053,7 +1145,7 @@
            (case (,decode insn)
              ,@(loop for i in insns collect `(,(insn-index i) (entry-address ,(step-name i))))
              (t (entry-address ,step-default))))
-         ,@(rec-guest-translator table chain begin translate lookup fetch hook native ends step-address ib
+         ,@(rec-guest-translator table chain prefix begin translate lookup fetch hook native ends step-address ib
                                  ;; a byte of the state that must be 0 for an exit to follow its link
                                  (if chain-guard `(slot-offset ,state ,chain-guard) -1)
                                  call-hook call-hook-if stop-p nil no-chain
@@ -1069,7 +1161,7 @@
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
-             `(,@(rec-guest-translator table chain begin 'rec-explore-translate nil fetch hook native ends step-address
+             `(,@(rec-guest-translator table chain prefix begin 'rec-explore-translate nil fetch hook native ends step-address
                                        ib (if chain-guard `(slot-offset ,state ,chain-guard) -1)
                                        call-hook call-hook-if stop-p t no-chain nil pred-hooks)
                (define-rec-explore ,guest :isa ,isa :decode ,decode :asm ,asm))))))))

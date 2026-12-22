@@ -568,6 +568,9 @@ static uint8_t cbc_sig_is_info[32];
 
 static void cbc_on_signal(int h)
 {
+#if defined(__aarch64__)
+	__asm__ __volatile__("msr fpcr, xzr" ::: "memory");
+#endif
 	int s = cbc_sig_of_host(h), e = errno;
 
 	if (s != 0 && cbc_sig_fn[s] > 1 && CTIL_N(cbc_signal_hook))
@@ -577,6 +580,9 @@ static void cbc_on_signal(int h)
 
 static void cbc_on_siginfo(int h, siginfo_t *info, void *uctx)
 {
+#if defined(__aarch64__)
+	__asm__ __volatile__("msr fpcr, xzr" ::: "memory");
+#endif
 	int s = cbc_sig_of_host(h), e = errno;
 	uint8_t si[128];
 
@@ -7228,6 +7234,11 @@ static int guard_on; /* the handlers are there: set once, under the machine lock
  * default comes back and the access faults again, for good */
 static void guard_fault(int sig, siginfo_t *si, void *uc)
 {
+#if defined(__aarch64__)
+	/* Linux A64 enters signal handlers with the interrupted thread's FPCR (unlike x86-64 MXCSR);
+	 * reset to default before calling kit C code; sigreturn restores the guest's FPCR. */
+	__asm__ __volatile__("msr fpcr, xzr" ::: "memory");
+#endif
 	struct sigaction *old = sig == SIGBUS ? &guard_old_bus : &guard_old_segv;
 	uintptr_t off = (uintptr_t)si->si_addr - (uintptr_t)CTIL_N(mem);
 	int e = errno;

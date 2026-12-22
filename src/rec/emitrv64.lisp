@@ -497,6 +497,11 @@
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-host-fp-reset-word () 0)
+  (defun rec-host-fp-mode-entry-bytes () 0))
+(defun rec-fp-reset-word () 0)
+
 (define-rec-scalar-host)
 (define-rec-block-exit 10 rv64-skip)
 
@@ -504,6 +509,7 @@
   "test masked field at [context + OFF]; branch if not equal to seed (SET 1: all ones, SET 0: all zeros) -> patch pos"
   (declare (type u32 off mask) (type u8 set))
   (rec-flush-dirty)
+  (rec-fp-restore-chain)
   (rec-rv64-ctx 4 1 +rv64-ip1+ off)
   (rec-mov-imm +rv64-ip0+ mask)
   (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))

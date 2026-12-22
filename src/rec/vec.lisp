@@ -358,6 +358,15 @@
   (setq *rec-vdirty* 0)
   nil)
 
+(defun rec-vflush-dirty-mask (vdmask)
+  "store only the dirty 128-bit vector aliases whose bits are set in VDMASK and clear those bits"
+  (declare (type u32 vdmask))
+  (dotimes (k *rec-valias-n*)
+    (when (logbitp k vdmask)
+      (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))))
+  (setq *rec-vdirty* (logand *rec-vdirty* (lognot vdmask)))
+  nil)
+
 (defun rec-vtemp-p (r)
   "is vector register R a temporary (not a vector alias of this block)?"
   (declare (type u8 r))

@@ -2097,7 +2097,7 @@
             (setq root (funcall post-root root kind want #'new-var #'emit)))
           (values (nreverse forms) root (nreverse vars))))))
 
-  (defun gen-variant (writes)
+  (defun gen-variant (writes &optional cold-exact-p)
     "-> the forms that emit the variant's WRITES ((target . plan) ...), the
      forms that count its registers, and its variables, its operands in
      WRITES-ORDER's order. A (:gpr-then n) write (a VR4300's high half from
@@ -2105,9 +2105,9 @@
      after the others' commits"
     (multiple-value-bind (order ordered fits plan) (writes-order writes)
       (declare (ignore fits))
-      (with-operand-order (order) (gen-variant-1 ordered plan))))
+      (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p))))
 
-  (defun gen-variant-1 (writes &optional (plan :compute))
+  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
            (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
@@ -2125,9 +2125,13 @@
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (share (let ((plan (if (eq plan :compute) (writes-plan writes) plan))) (if (eq plan :none) nil (share-ensure-index plan writes))))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
-           ;; and where its test's jump to the interpreter's way is
-           (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-tested nil)
+           ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
+           (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
            (slow (and trap (gensym "SLOW")))
+           (use-cold (and trap (gensym "TCOLD")))
+           (pre-dirty (and trap (gensym "PD")))
+           (pre-vdirty (and trap (gensym "PVD")))
+           (pre-fp (and trap (gensym "PFP")))
            ;; a host form that traps itself where the instruction's conditions hold (x86's DIV: isel's
            ;; :traps tiles) runs only once they are tested: the trap condition's plan first, and its test
            (early (and trap
@@ -2197,6 +2201,7 @@
                                                     `((rec-vjoin-out ,(third target) (rec-file-off ,hi ,(third target)) ,root)))
                                                    (t
                                                     `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root))))))
+                                          (:trap (setq trap-root root trap-kind :v128) nil)
                                           (t (error "no emitter for the 128-bit target ~S" target)))
                                         (case (car target)
                                           ((:gpr :gpr-then :gpr-seq) `((rec-gpr-out ,(second target) ,root)))
@@ -2269,12 +2274,12 @@
           ;; the trap conditions are tested once every value is computed, before the first store; first,
           ;; where a host form would trap itself (EARLY), and their register is free again then
           (when (and trap (eq (caar w) :store) (not trap-tested))
-            (push `(setq ,slow (rec-trap-check ,trap-root)) emit)
+            (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
             (setq trap-tested t))
           (emit-write w)
           (when (and early (eq (caar w) :trap))
-            (push `(setq ,slow (rec-trap-check ,trap-root)) emit)
-            (push `(rec-temp-free ,trap-root 255) emit)
+            (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
+            (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
             (setq trap-tested t))))
       (let* ((gprs (remove-duplicates
                     (append (loop for w in writes
@@ -2338,15 +2343,23 @@
                           :test #'equal)))
         ;; a variant with no store: the test after its last plan
         (when (and trap (not trap-tested))
-          (push `(setq ,slow (rec-trap-check ,trap-root)) emit))
-        (when trap (setq vars (append vars (list (cons slow 'u32)))))
-        (values (append (and trap '((rec-trap-begin)))
+          (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit))
+        (when trap
+          (setq vars (append vars (list (cons slow 'u32) (cons use-cold 'u8)
+                                        (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32)))))
+        (values (append (and trap
+                             `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (< *rec-tcold-n* 64)) 1 0))
+                               (when (= ,use-cold 0) (rec-trap-begin))
+                               (setq ,pre-dirty *rec-dirty* ,pre-vdirty *rec-vdirty* ,pre-fp *rec-fp-cur-word*)))
                         (nreverse emit) (nreverse commit)
                         (and calls '((rec-call-result-free)))
                         ;; the space's write hook, once the instruction's writes are in the state
                         (and (> stores 0) '((rec-space-store-check)))
-                        ;; the interpreter's way, where the trap conditions' test jumps
-                        (and trap `((rec-trap-join ,slow insn))))
+                        ;; cold trap stub (deferred past exit, before pool) or inline fallback when full/AOT
+                        (and trap
+                             `((if (= ,use-cold 1)
+                                   (rec-trap-queue ,slow insn ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                   (rec-trap-join ,slow insn)))))
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(loop for w in writes
                           when (and (eq (caar w) :slot) (string= (symbol-name (second (car w))) "NPC"))
@@ -2671,6 +2684,58 @@
               ,@emit
               (rec-seed-join ,slow insn)))))))
 
+  (defun host-mode-guard-p (g)
+    "is G a (host-mode SPEC) guard?"
+    (and (consp g) (symbolp (car g)) (string= (symbol-name (car g)) "HOST-MODE")))
+
+  (defun variant-host-mode-spec (guards)
+    "the SPEC of the (host-mode SPEC) guard in GUARDS, or nil when none (reset mode)"
+    (let ((g (find-if #'host-mode-guard-p guards)))
+      (and g (second g))))
+
+  (defun rec-host-mode-word (spec)
+    "the u32 host FP control word for mode SPEC, :any for any mode, or nil when unsupported on this host"
+    (cond ((null spec) nil)
+          ((eq spec :any) :any)
+          ((eq spec :reset) (rec-host-fp-reset-word))
+          ((integerp spec) (wrap 32 spec))
+          ((fboundp 'isel::host-mode-word) (isel::host-mode-word spec))
+          (t nil)))
+
+  (defun variant-reads-host-mode-p (writes)
+    "does a variant with no host-mode guard depend on the host's FP control register?"
+    (if (fboundp 'isel::writes-read-host-mode-p)
+        (isel::writes-read-host-mode-p writes)
+        ;; conservative fallback before isel exports writes-read-host-mode-p:
+        ;; only variants that touch float/vector forms (zero overhead on integer blocks)
+        (variant-vec-p (list 0 nil writes nil))))
+
+  (defun variant-traps-p (v)
+    "does variant V have a (:trap) write?"
+    (and (find :trap (third v) :key #'caar) t))
+
+  (defun gen-variant-mode-guards (variant)
+    "runtime mode gate list for VARIANT's cond clause (empty when reset/:any, (nil) when unsupported)"
+    (let ((spec (variant-host-mode-spec (second variant))))
+      (cond ((null spec) nil)
+            ((eq spec :any) nil)
+            (t (let ((w (rec-host-mode-word spec)))
+                 (cond ((null w) '(nil))
+                       ((= w (rec-host-fp-reset-word)) nil)
+                       (t `((= *rec-aot* 0) (= *rec-fp-chain-word* ,w)))))))))
+
+  (defun gen-variant-mode-prefix (variant)
+    "mode-switch form(s) to emit before VARIANT's body"
+    (let ((spec (variant-host-mode-spec (second variant))))
+      (cond ((eq spec :any) nil)
+            ((null spec)
+             (when (variant-reads-host-mode-p (third variant))
+               '((rec-fp-ensure +rec-fp-reset+))))
+            (t (let ((w (rec-host-mode-word spec)))
+                 (cond ((null w) nil)
+                       ((= w (rec-host-fp-reset-word)) '((rec-fp-ensure +rec-fp-reset+)))
+                       (t `((rec-fp-ensure ,w)))))))))
+
   (defun gen-guard (g)
     "a variant's guard G as the translator tests it: a field test as it is;
      a contract (isel's (dead-fields SLOT MASK): the bits MASK of SLOT a
@@ -2692,6 +2757,13 @@
       (when (/= m 0)
         `((rec-host-features-allow-p ,m)))))
 
+  (defun variant-cond-guards (v)
+    "all non-seed runtime guards for variant V"
+    (append (gen-variant-feature-guards v)
+            (gen-variant-mode-guards v)
+            (mapcar #'gen-guard
+                    (remove-if (lambda (g) (or (isel::seed-guard-p g) (host-mode-guard-p g))) (second v)))))
+
   (defun gen-native-test (fn insn variants)
     "(FN insn) for INSN's VARIANTS: true when the guards of one that fits
      hold, the test by which (P-NATIVE insn emit) picks a variant
@@ -2706,18 +2778,26 @@
            (cond
              ,@(loop for v in variants
                      when (variant-fits-p v)
-                       collect `((and ,@(gen-variant-feature-guards v)
-                                      ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v)))) t))
+                       collect `((and ,@(variant-cond-guards v)) t))
              (t nil))))))
+
+  (defun variants-have-cold-exact-p (insn variants)
+    "true when VARIANTS has a fitting trapped variant followed by a fitting unconditional variant"
+    (let* ((isel::*prove-isa* (insn-isa insn))
+           (fit (remove-if-not #'variant-fits-p variants)))
+      (loop for tail on fit
+            thereis (and (variant-traps-p (car tail))
+                         (some (lambda (u) (not (variant-traps-p u))) (cdr tail))))))
 
   (defun gen-emitter (fn insn variants)
     "(FN insn emit) for INSN's VARIANTS ((cost guards writes assume) ...):
      the first whose guards hold emits (EMIT) or counts its registers -> t;
      none -> nil. A variant under a contract counts itself when it emits
      (*REC-CONTRACT-NATIVES*)"
-    (let ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
-          ;; the barriers an access with an order of its own asks for (core's order.lisp)
-          (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn)))))
+    (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+           ;; the barriers an access with an order of its own asks for (core's order.lisp)
+           (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
+           (fit (remove-if-not #'variant-fits-p variants)))
       `(defun ,fn (insn emit)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
@@ -2725,25 +2805,62 @@
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
-             ,@(loop for v in variants
-                     when (variant-fits-p v)
-                       collect (multiple-value-bind (emit count vars) (gen-variant (third v))
-                                 (let ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
-                                       (contract (some #'isel::contract-guard-p (second v))))
-                                   `((and ,@(gen-variant-feature-guards v)
-                                          ,@(mapcar #'gen-guard (remove-if #'isel::seed-guard-p (second v))))
-                                     (if emit
-                                         (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
-                                           (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
-                                                    (ignorable ,@(mapcar #'car vars)))
-                                           (rec-begin-insn)
-                                           ,@(first ordered)
-                                           ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
-                                           ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                           ,@(if seeds (seeded-emit seeds emit) emit)
-                                           ,@(second ordered))
-                                         (progn ,@count))
-                                     t))))
+             ,@(loop for tail on fit
+                     for v = (car tail)
+                     for fallback = (and (variant-traps-p v)
+                                         (find-if-not #'variant-traps-p (cdr tail)))
+                     collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and fallback t))
+                               (let ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
+                                     (contract (some #'isel::contract-guard-p (second v)))
+                                     (mode-pre (gen-variant-mode-prefix v))
+                                     (fb-count (when fallback
+                                                 (multiple-value-bind (fe fc fv) (gen-variant (third fallback))
+                                                   (declare (ignore fe fv))
+                                                   fc))))
+                                 `((and ,@(variant-cond-guards v))
+                                   (if emit
+                                       (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
+                                         (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
+                                                  (ignorable ,@(mapcar #'car vars)))
+                                         (rec-begin-insn)
+                                         ,@(first ordered)
+                                         ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
+                                         ,@(and (variant-vec-p v) '((rec-vec-begin)))
+                                         ,@mode-pre
+                                         ,@(if seeds (seeded-emit seeds emit) emit)
+                                         ,@(second ordered))
+                                       (progn ,@count ,@fb-count))
+                                   t))))
+             (t nil))))))
+
+  (defun gen-cold-emitter (fn insn variants)
+    "(FN insn) for INSN's unconditional fallback variants emitted in the block's cold end -> t, or nil"
+    (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+           (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
+           (uncond (remove-if #'variant-traps-p (remove-if-not #'variant-fits-p variants))))
+      `(defun ,fn (insn)
+         (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
+         (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
+               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+           (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
+                    (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
+           (cond
+             ,@(loop for v in uncond
+                     collect (multiple-value-bind (emit count vars) (gen-variant (third v))
+                               (declare (ignore count))
+                               (let ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
+                                     (mode-pre (gen-variant-mode-prefix v)))
+                                 `((and ,@(variant-cond-guards v))
+                                   (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
+                                     (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
+                                              (ignorable ,@(mapcar #'car vars)))
+                                     (rec-begin-insn)
+                                     ,@(first ordered)
+                                     ,@(and (variant-vec-p v) '((rec-vec-begin)))
+                                     ,@mode-pre
+                                     ,@(if seeds (seeded-emit seeds emit) emit)
+                                     ,@(second ordered))
+                                   t))))
              (t nil)))))))
 
 ;;; ---- an emitter that runs out of scratch registers -----------------------------------------------------------
@@ -2778,8 +2895,9 @@
          nil))))
 
 (define-rec-undo
-  ;; the code, its aliases not stored yet, its pool, the space's cold stubs, an object's relocations
+  ;; the code, its aliases not stored yet, its pool, the cold stubs, FP mode state, an object's relocations
   (*rec-pos* u32) (*rec-dirty* u64) (*rec-vdirty* u32) (*rec-npool* u32) (*rec-nfix* u32) (*rec-scold-n* u32)
+  (*rec-tcold-n* u32) (*rec-fp-cur-word* u32)
   (*rec-aot-nrel* u32)
   (*rec-store-pending* u8)
   ;; what the block's end reads of a branch
