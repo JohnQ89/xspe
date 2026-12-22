@@ -204,6 +204,7 @@ extern int errno;
 #define EHOSTDOWN 112
 #define EHOSTUNREACH 113
 #define ECANCELED 125
+#define EOWNERDEAD 130
 #define ETIME 62
 #define ELOOP 40
 #define EXDEV 18
