@@ -11,7 +11,9 @@ and global declaration without emitting C.
 Catches reader/syntax errors, missing packages, bad macroexpansions, invalid
 runtime types (e.g. `(type i64 ...)`), and lowering/type-inference failures
 across machines and GPU configurations (both Vulkan `vk` and no-Vulkan `sw`)
-from any build tree.
+from any build tree. A GPU `sw+lv2` is the software rasterizer in a kit for
+another platform (XSPE_PLATFORM=lv2, the PS3's GameOS: a PowerPC host, a window
+of guest memory).
 
 --names asks another question of the same file lists: which names do the loaded
 functions call that nobody defines? It lowers nothing, so it also sees what no
@@ -68,6 +70,7 @@ DEFAULT_CASES = (
     ('wii', 'vk', ()),
     ('android/arm64', 'sw', ()),
     ('adsp', 'vk', ()),
+    ('gba', 'sw+lv2', ()),
 )
 
 RESOLVE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
@@ -83,6 +86,10 @@ set(CMAKE_DISABLE_FIND_PACKAGE_PkgConfig TRUE)
 set(XSPE_GEN_DIR "${BIN}/gen")
 file(MAKE_DIRECTORY "${XSPE_GEN_DIR}")
 set(XSPE_MACHINE "${MACHINE}")
+if(GPU MATCHES "^(.+)[+](.+)$")
+    set(GPU "${CMAKE_MATCH_1}")
+    set(XSPE_PLATFORM "${CMAKE_MATCH_2}")
+endif()
 set(XSPE_GPU "${GPU}")
 set(XSPE_HOST "x86")
 set(XSPE_INTERP ON)
@@ -102,6 +109,14 @@ set(XSPE_NET_HOST "none")
 set(XSPE_FILE_HOST "pread")
 set(XSPE_WAIT_HOST "poll")
 set(XSPE_SYNC_HOST "futex")
+if(XSPE_PLATFORM STREQUAL "lv2")
+    set(XSPE_HOST "ppc")
+    set(XSPE_WINDOW_HOST "lv2_gcm")
+    set(XSPE_FILE_HOST "lv2_fs")
+    set(XSPE_WAIT_HOST "native")
+elseif(DEFINED XSPE_PLATFORM)
+    message(FATAL_ERROR "check-machines: no hosts are named here for XSPE_PLATFORM=${XSPE_PLATFORM}")
+endif()
 
 function(_cm_write_if_changed path content)
     if(EXISTS "${path}")
