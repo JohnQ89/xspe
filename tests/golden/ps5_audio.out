@@ -364,7 +364,8 @@ sceAmprCtimeS 0
     33313A3232203431
     333230322030323A
     000000000000000A
-sceAmprCtimeS 25 bytes 22
+libc: ctime_s: bad argument
+sceAmprCtimeS 25 bytes 16
 sceAmprAsctimeS 0
     206E614A20746153
     35303A3930203120
@@ -372,7 +373,7 @@ sceAmprAsctimeS 0
     000000000000000A
 sceAmprSetConstraintHandlerS 0
 sceAmprSetConstraintHandlerS again 1000
-sceAmprLocaleconv 20A00000
+sceAmprLocaleconv 20A00090
   decimal point 2E frac digits 127
 sin(0.5) 3FDEAEE8744B05F0
 sincos(0.5) 0
@@ -381,7 +382,7 @@ strtol "  -0x1Fz" 0 FFFFFFFFFFFFFFE1
   end +7
 strtol 10^20 10 7FFFFFFFFFFFFFFF
 strtol LONG_MIN 8000000000000000
-gmtime 1700000000 20A04010
+gmtime 1700000000 20A00190
   20
   13
   22

@@ -38,6 +38,13 @@
      (say 0 ,label " " (hex (gpr 0) 1))
      (gpr 0)))
 
+;; no guest code here to call (the constraint handler of libc's _s functions): GUEST-CALL says so and answers 0. The real
+;; one runs the CPU, which reaches every HLE function, the GPU's too
+(defun guest-call (addr a0 a1 a2 a3)
+  (declare (type u64 addr a0 a1 a2 a3) (ignorable a0 a1 a2 a3))
+  (say 0 "  guest-call " (hex addr 1))
+  0)
+
 (defun t-level (ctx out)
   (declare (type u64 ctx out))
   (t-call "  sceAudioOut2ContextGetQueueLevel" hle/sceaudioout2contextgetqueuelevel ctx out (+ out 4))
