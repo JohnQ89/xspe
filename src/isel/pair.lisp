@@ -44,7 +44,8 @@
                         name (mapcar #'car *pair-plans*)))))
       (unless (= parts (third e))
         (error "the pair ~A's plans are in ~D parts, not ~D" name (third e) parts))
-      (if (= parts 1) (funcall (second e)) (funcall (second e) part parts))))
+      (if (= parts 1) (funcall (second e)) (funcall (second e) part parts))
+      (say-sat-answers (if (= parts 1) name (format nil "~A, part ~D of ~D" name (1+ part) parts)))))
 
   (defmacro define-host-tiles (name dumper)
     "host NAME's (the build's name, \"x86\") tiles printed once by DUMPER, for the searches of its pairs' plans"

@@ -1,8 +1,8 @@
 ;; The prover's graph and solver as ctil runs them, the C it lowered from src/isel/satcore.lisp
 ;; (docs/ctil.md, "Engines"), against the same engine evaluated as Lisp (%NATIVES off): the same random
-;; graphs and questions both ways, and every answer compared: each literal made, each node's operands, each
-;; answer, the counts of the graph and the solver, the value of each literal in each model, and the hash and
-;; size of each question's cone (prove.lisp's memo).
+;; graphs and questions both ways, and every answer compared: each literal made, each answer, the counts of
+;; the graph and the solver, the value of each literal in each model, and the hash, size and numbers of each
+;; question's cone, the operands of its nodes (prove.lisp's memo).
 (in-package :isel)
 #-ctil (defun %natives (on) (declare (ignore on)) t)
 
@@ -23,12 +23,13 @@
              (l (case (sn-rnd 4) (0 (aig-and a b)) (1 (aig-or a b)) (2 (aig-xor a b)) (t (aig-mux a b c)))))
         (push l lits)
         (push l out)))
-    ;; the operands of each node as the graph keeps them (AIG-FANINS), in one string
-    (push (format nil "~{~D~^ ~}" (mapcar #'aig-fanins lits)) out)
     (dotimes (q 6)
       (let* ((g (nth (sn-rnd (length lits)) lits))
              (r (aig-sat g (nth (sn-rnd 3) '(0 3 200)))))
-        (push (list g r (aig-stats) (and (eq r :sat) (mapcar #'aig-value lits)) (aig-cone-hash g) (aig-cone-size)) out)))
+        (push (list g r (aig-stats) (and (eq r :sat) (mapcar #'aig-value lits)) (aig-cone-hash g) (aig-cone-size)
+                    ;; the question number by number: the operands of each node of the cone, as the graph keeps them
+                    (loop for i below (if (< g 2) 0 (+ 4 (* 2 (aig-cone-size)))) collect (aig-cone-word i)))
+              out)))
     (nreverse out)))
 
 (defun sn-add (a b)

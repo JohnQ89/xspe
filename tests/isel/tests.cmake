@@ -1201,6 +1201,20 @@ xspe_ctil_opts(TESTS isel_a64x86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # the same plans each time
 xspe_eval_test(isel_satmemo ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
     ${CMAKE_CURRENT_LIST_DIR}/satmemo.lisp)
+# with no search cache: it says who answered, the memo or the solver
+xspe_ctil_opts(TESTS isel_satmemo OPTS --set search-cache=)
+# the solver's answers in the build's search cache (AIG-SAT-MEMO): the same answers, counts and plans with none, an empty
+# one, a full one and under --cache-verify; a damaged or a wrong entry, and another solver's (ctil3)
+set(satkept_other "")
+if(TARGET ctil3)
+    set(satkept_other -DOTHER=$<TARGET_FILE:ctil3>
+        "-DENGINES=${PROJECT_BINARY_DIR}/tools/ctil/engine-satcore-3.c\\;${PROJECT_BINARY_DIR}/tools/ctil/engine-satcore-4.c")
+endif()
+add_test(NAME isel_satkept
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_satkept.rsp
+        -DMOVED=$<TARGET_FILE:ctil_moved> ${satkept_other}
+        "-DINPUT=${XSPE_CORE};${XSPE_A64_EL0};${XSPE_X86};${XSPE_ISEL_CORE};${XSPE_ISEL_X86};${XSPE_ISEL_A64X86};${CMAKE_CURRENT_LIST_DIR}/satkept.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/satkept -P ${CMAKE_CURRENT_LIST_DIR}/satkept.cmake)
 # every A64 instruction on the x86-64 table with no list (src/isel/autopair.lisp, the recompiler's plans): which have a
 # proved plan, and each refusal's reason; a sixteenth of the instructions per test (ctil --set part=K)
 foreach(k RANGE 0 15)

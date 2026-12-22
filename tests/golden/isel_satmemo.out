@@ -1,12 +1,14 @@
 a*b = b*a at 7 bits: unsat, the solver; the solver without the memo unsat, counts the same
-the same, its nodes numbered otherwise: unsat, the solver; the solver without the memo unsat, counts the same
+the same, its nodes numbered otherwise: unsat, the memo; the solver without the memo unsat, counts the same
 the same a third time, numbered otherwise again: unsat, the memo; the solver without the memo unsat, counts the same
 the same within 1000 conflicts: unknown, the solver; the solver without the memo unknown, counts the same
-the same within 1000 conflicts, numbered otherwise: unknown, the solver; the solver without the memo unknown, counts the same
+the same within 1000 conflicts, numbered otherwise: unknown, the memo; the solver without the memo unknown, counts the same
 the same within 1000 conflicts a third time: unknown, the memo; the solver without the memo unknown, counts the same
 a*b = b*a at 6 bits: unsat, the solver; the solver without the memo unsat, counts the same
 35 as a product of two 6-bit factors: sat, the solver; the solver without the memo sat, counts the same
 the same, numbered otherwise: sat, the solver; the solver without the memo sat, counts the same
-keys: a*b = b*a at 5 bits equal numbered otherwise, differ to it at 4 bits; satcore's hash and size agree
+6 questions: unsat, unknown, sat, unsat, unknown, unknown; asked in two other orders, answers and counts the same
+names: a*b = b*a at 5 bits equal numbered otherwise; 4 that differ in one thing, 0 equal to it; one operand negated another
+a literal of no node after a proof: refused by name
 A64 -> x86-64, 4 instructions: 4 with a plan, 0 refused; with the memo on (0 answers from it), the plans and refusals are the same; on again (0 answers from it), the same
 [exit 0]

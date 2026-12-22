@@ -328,18 +328,29 @@ goes to instance 0 (`isel_satinst`).
 * **The host side** is the plan's forms composed, each operand as the
   machine holds it: a register `(wrap 64 x)`, an immediate its encoded
   bits, sign-extended where the encoding says so.
-* **A question asked again** is answered from a memo (`aig-sat-memo`): a
-  search proves a plan more than once (A64 SHA1M's cover asks 38 questions it
-  asked before, 0.44 s). The key is the question's cone as the solver walks
-  it, its nodes numbered in the walk's order and not the graph's, and the
-  budget. The solver compares no node numbers, so the memo gives the answer
-  and counts it would give again: UNSAT, and UNKNOWN at a budget, never a
-  model. satcore's `aig-cone-hash` walks the cone in C; a question is noted
-  by that hash, its budget and size, and its exact key is made (in Lisp)
-  and kept only when that shape comes back, so a run whose questions do not
-  repeat makes no key. The entries hold as many numbers as 8 per node of
-  the largest graph met, those used longest ago leaving first
-  (`isel_satmemo`: the same plans with it off and on).
+* **A question asked again** is answered from a memo (`aig-sat-memo`), in
+  the same run or in a later build: UNSAT, and UNKNOWN at a budget, never a
+  model. Its name (`sat-question`) holds all that the answer depends on:
+  the SHA-256 of every number of the question (its cone as `aig-cone-hash`
+  walks it, the nodes numbered in the walk's order and not the graph's), of
+  the solver's generated C, and of what compiles that C (the compiler, its
+  version and flags, the runtime's headers: `%engine-digest`,
+  [ctil.md](ctil.md#engines)); and the budget, a count of conflicts. The
+  solver starts empty for each question and compares no node numbers, so
+  the memo gives the answer and counts it would give again (`isel_satmemo`:
+  in any order, and the same plans with it off and on).
+* **The answers kept on disk** are files `sat-<name>` of the build's search
+  cache ([isel.md](isel.md#the-search-cache)), of the questions that took
+  1000 conflicts or more: about 90 of 23000 in the PS2's VU instructions
+  measured, and nearly all of the solver's time. A file is one line: the
+  name, the cone's size and 32-bit hash (apart from the name's), the answer
+  and counts, and a hash of the line. One that is not whole, or not the
+  question's, is refused on stderr and solved again. One in 64, by its name,
+  is solved again when it is read, and every one under `--cache-verify`: an
+  answer or a count that differs stops ctil, the file named. A plan step
+  says on stderr how many answers came from there, proved and out of budget
+  apart, so that a plan that is missing for a budget is not looked for in
+  the search (`isel_satkept`).
 
 So the normalisers and the memory model (big-endian guest bytes against
 `MOVBE` and `[r9 + addr]`) are proved too, not assumed. What stays trusted

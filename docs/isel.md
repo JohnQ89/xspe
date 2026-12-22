@@ -692,6 +692,11 @@ nothing but the instruction and its function (`REGISTER-INSN`'s
 `%FORM-TAG`). The build's plan steps (`cmake/pairplans.cmake`) read the
 folder from `<build>/ctil.rsp` too (`isel_keyplans` tests it).
 
+The folder keeps the prover's costly answers too, each under its question
+([meta.md](meta.md), "The answers kept on disk"): an edit of a description
+or of a search file changes every digest above, and asks the solver almost
+the same questions again.
+
 Nothing is removed from the folder: delete it to empty it. The build's
 `kit.c` and the tests take the folder from the configure, as ctil's setting
 `search-cache` in a response file (`<build>/ctil.rsp`; none when it is `OFF`):

@@ -843,7 +843,7 @@
           (if sd (progn (when used-box (pushnew sd (car used-box) :test #'equal)) (fourth sd)) call))
         call))
 
-  (export '(cached-search-eval))
+  (export '(cached-search-eval fnv1a-64))
 
   (defun cached-search-eval (tag key-obj thunk)
     "Evaluate THUNK, caching its printable result under TAG and KEY-OBJ's FNV-1a digest

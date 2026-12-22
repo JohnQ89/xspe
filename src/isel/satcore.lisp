@@ -135,9 +135,9 @@
   ;; the watch lists: per literal, the clauses that watch its negation
   (whead +sat-lits+) (wtail +sat-lits+) (wnext +sat-insts+)
   (wclause +sat-cells+) (wlink +sat-cells+)
-  ;; AIG-CONE-HASH's walk (prove.lisp's memo): a node's number in it, 0 when not met; the nodes in the
-  ;; walk's order, from 1; how many
-  (kid +sat-nodes+) (kord +sat-nodes+) (ksize))
+  ;; AIG-CONE-HASH's walk (prove.lisp's memo), kept until the next: a node's number in it, 0 when not met;
+  ;; the nodes in the walk's order, from 1; how many; the goal's sign
+  (kid +sat-nodes+) (kord +sat-nodes+) (ksize) (ksign))
 
 (defmacro satg (slot &optional (index nil index-p))
   "the store's counter SLOT, or element INDEX of its array SLOT: the graph's"
@@ -796,16 +796,6 @@
   (declare (type u32 a b))
   (if (and (= (satk-lit-ok a) 1) (= (satk-lit-ok b) 1)) (satk-xor a b) 0))
 
-(sat-entry aig-fanins "fanins" (l)
-  "the operands of L's node as the graph keeps them, the first in the high 32 bits: (+ (* 2^32 a) b); 0 for
-   an input or the constant. It reads the graph alone, no solver state (prove.lisp's SAT-CONE-KEY)"
-  (declare (type u32 l))
-  (if (= (satk-lit-ok l) 0)
-      0
-      (let ((v (ash l -1)))
-        (declare (type u32 v))
-        (logior (ash (satg f0 v) 32) (satg f1 v)))))
-
 (defun satk-knum (lit)
   "LIT in AIG-CONE-HASH's numbers, + 2 (the constants 2 and 3); a node met for the first time is numbered"
   (declare (type u32 lit))
@@ -824,14 +814,19 @@
   (logand (* (logxor h w) 16777619) #xFFFFFFFF))
 
 (sat-entry aig-cone-hash "conehash" (goal)
-  "the 32-bit FNV-1a of GOAL's question with no node numbers (prove.lisp's SAT-CONE-KEY, the same walk and
-   numbers); AIG-CONE-SIZE then gives its cone's nodes. 0 for a constant. It reads the graph alone"
+  "GOAL's question with no node numbers of the graph: its cone walked from GOAL, each node numbered as the
+   walk first meets it (GOAL's 1; a node's operands, the first then the second as the graph keeps them, met
+   when the node is taken, in the order of the numbers) -> the 32-bit FNV-1a of AIG-CONE-WORD's numbers but
+   the last two; AIG-CONE-SIZE then gives the cone's nodes. 0 for a constant, and no walk. It reads the graph
+   alone"
   (declare (type u32 goal))
   (if (or (< goal 2) (= (satk-lit-ok goal) 0))
       0
       (let ((h 2166136261) (k 1))
         (declare (type u64 h) (type u32 k))
-        (setf (satg ksize) 1 (satg kid (ash goal -1)) 1 (satg kord 1) (ash goal -1))
+        ;; the numbers of the walk before back to 0
+        (dotimes (i (satg ksize)) (setf (satg kid (satg kord (+ i 1))) 0))
+        (setf (satg ksize) 1 (satg kid (ash goal -1)) 1 (satg kord 1) (ash goal -1) (satg ksign) (logand goal 1))
         (loop while (<= k (satg ksize))
               do (let* ((v (satg kord k)) (a (satg f0 v)) (b (satg f1 v)))
                    (declare (type u32 v a b))
@@ -841,12 +836,28 @@
                          (declare (type u32 x))
                          (setq h (satk-fnv (satk-fnv h x) (satk-knum b)))))
                    (setq k (+ k 1))))
-        (setq h (satk-fnv h (logand goal 1)))
-        ;; the numbers back to 0, for the next walk
-        (dotimes (i (satg ksize)) (setf (satg kid (satg kord (+ i 1))) 0))
-        h)))
+        (satk-fnv h (logand goal 1)))))
 
 (sat-entry aig-cone-size "conesize" () "the nodes of the cone of the last AIG-CONE-HASH" (satg ksize))
+
+(sat-entry aig-cone-word "coneword" (i)
+  "number I of the question AIG-CONE-HASH walked last, of the N = 2 * AIG-CONE-SIZE + 3 that say all the
+   solver's answer depends on but the budget: the operands of each node in the walk's order, their literals
+   (2 * number + negated) + 2, or 0 0 for an input; the goal's sign; AIG-LIMIT's two. The graph must be the
+   one that was walked"
+  (declare (type u32 i))
+  (let ((n (* 2 (satg ksize))))
+    (declare (type u32 n))
+    (cond ((< i n)
+           (let* ((v (satg kord (+ (ash i -1) 1))) (a (satg f0 v)) (b (satg f1 v)))
+             (declare (type u32 v a b))
+             (cond ((and (= a 0) (= b 0)) 0)
+                   ((= (logand i 1) 0) (satk-knum a))
+                   (t (satk-knum b)))))
+          ((= i n) (satg ksign))
+          ((= i (+ n 1)) (satg lim-cl))
+          ((= i (+ n 2)) (satg lim-ar))
+          (t 0))))
 
 (sat-entry aig-mux "mux" (s a b)
   "-> A when S, else B"
