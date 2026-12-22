@@ -2936,7 +2936,7 @@ they belong to.
   `spi.lisp`) and the DS's part of `src/RTC.cpp` (`rtc.lisp`), ported with
   their notice kept; `src/Wifi.cpp` (the Wi-Fi's registers, RAM ports,
   power, counters and frames sent: `wifi.lisp` ports them, its notice
-  kept), read at master on 2026-12-22, not at the commit above.
+  kept), read at commit 10a173b5536fc75cd93f8a3868349dad963542ef.
 - **[NDSSAVE]** The DS card's save chips (`src/sys/nds/save.lisp`). The
   chips of each size: GBATEK, "DS Cartridge Backup"
   (https://problemkaputt.de/gbatek-ds-cartridge-backup.htm). Their pages,

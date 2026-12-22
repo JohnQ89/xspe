@@ -205,8 +205,9 @@
   nil)
 
 (defun wifi-next-slot ()
-  "with none in the air and the transceiver powered, the first of W_TXBUSY: the beacon, LOC3, LOC2, CMD, LOC1"
-  (let ((busy (wreg #x0B6)))
+  "with none in the air and the transceiver powered, the first of W_TXBUSY: the beacon, LOC3, LOC2, CMD, LOC1. A
+   store through the areas at 1000h and 6000h can set any bit of it, with no frame started: the others name no slot"
+  (let ((busy (logand (wreg #x0B6) #x1F)))
     (when (and (= *wifi-tx* 255) (/= busy 0) (not (logbitp 9 (wreg #x03C))))
       (setq *wifi-tx*
             (cond ((logbitp 4 busy) 4) ((logbitp 3 busy) 3) ((logbitp 2 busy) 2) ((logbitp 1 busy) 1) (t 0)))))
@@ -352,13 +353,15 @@
   (and (logbitp 0 (wreg #x0EA)) (= (wreg #x11C) (ash (wreg #x110) -10))))
 
 (defun wifi-ahead ()
-  "the microseconds to the next step, +WIFI-NEVER+ for none"
+  "the microseconds to the next step, at least 1, +WIFI-NEVER+ for none"
   (let ((d +wifi-never+))
     (declare (type u32 d))
     (when (wifi-clock-p)
       (when (/= *wifi-warm* 0) (setq d *wifi-warm*))
       (when (/= *wifi-tx* 255)
-        (when (< (aref *wifi-tx-left* *wifi-tx*) d) (setq d (aref *wifi-tx-left* *wifi-tx*))))
+        ;; a slot whose W_TXBUSY bit a store set, with no frame started, has none left: its phase is over at the
+        ;; next microsecond (melonDS's step passes there too), and WIFI-RUN always goes on
+        (setq d (min d (max 1 (aref *wifi-tx-left* *wifi-tx*)))))
       (when (wifi-counting-p)
         (let* ((at (logand *wifi-count* #x3FF)) (ms (- 1024 at)) (point (wifi-pre-point)))
           (declare (type u32 at ms point))

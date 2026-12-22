@@ -24,6 +24,9 @@
 @   50h  a CMD frame's header once interrupt 12 came: status 5, client 1 not replied: 00020005h
 @   54h  W_CMDSTAT0, read twice (bits 16-31): 00000100h
 @   58h  W_IF bit 12: 00001000h
+@   5Ch  W_TXBUSY, set to 1 through its mirror in the area at 1000h with no frame started, once it is 0 again, and 1
+@        (bits 16-31): 00010000h
+@   60h  W_IF bits 1 and 7, 64 us after a bit of no slot was set there: none sent; and 1 (bits 16-31): 00010000h
         .syntax unified
         .arm
         .text
@@ -195,6 +198,31 @@ start:
         wget    r0, 0x010
         and     r0, r0, #0x1000
         result  0x58
+        @ W_TXBUSY written behind the port's back: time goes on, and no frame is made of a bit that has no slot
+        ldr     r1, =0x048010B6
+        mov     r0, #1
+        strh    r0, [r1]
+3:      wget    r0, 0x0B6
+        tst     r0, #1
+        bne     3b
+        and     r0, r0, #0x1F
+        orr     r0, r0, #0x10000
+        result  0x5C
+        wput    0x010, 0xFFFF
+        ldr     r1, =0x048010B6
+        mov     r0, #0x8000
+        strh    r0, [r1]
+        wput    0x0E8, 0x0001           @ W_US_COUNTCNT: it counts again
+        wget    r4, 0x0F8               @ W_US_COUNT's low halfword
+4:      wget    r0, 0x0F8
+        sub     r0, r0, r4
+        mov     r0, r0, lsl #16
+        cmp     r0, #0x00400000
+        blo     4b
+        wget    r0, 0x010
+        and     r0, r0, #0x82
+        orr     r0, r0, #0x10000
+        result  0x60
         ldr     r0, =0x600D600D
         result  0x40
 2:      b       2b
