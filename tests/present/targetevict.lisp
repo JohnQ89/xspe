@@ -141,4 +141,12 @@
     (host-write-string ", skipped ") (host-write-udec (pr-skipped *present*))
     (host-newline)
     (host-vkp-dump "present.ppm")
+    ;; the other two ways a target's image is freed are counted too: made again with more layers, and forgotten
+    (let* ((p *present*) (address (aref (pr-target-address p) 0)))
+      (declare (type present p) (type (unsigned-byte 64) address))
+      (present::present-target-layers p address (aref (pr-target-width p) 0) (aref (pr-target-height p) 0)
+                                      (aref (pr-target-format p) 0) 6)
+      (present-target-forget p address)
+      (host-write-string "made again with more layers ") (host-write-udec (present::pr-target-relayered p))
+      (host-write-string ", forgotten ") (host-write-udec (present::pr-target-forgotten p)) (host-newline))
     (present-close)))
