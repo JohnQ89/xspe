@@ -33,6 +33,11 @@ so a new machine is held from the commit that adds it.
   [text](target) and [name]: target, HTML's src= and href=, outside code, names a file or folder that is
   there. Its anchor is a heading of the Markdown it names, as GitHub makes one, or an <a name=> or id= in
   it; on another file, #L<n> or #L<n>-L<m>, lines the file has
+- paths: in README.md, AGENTS.md, docs/ and .claude/, a code span that is a path under a folder of ours
+  (`src/isa/...`, `cmake/x.cmake`) names a file or folder that is there. Not held: docs/refs.md (other projects'
+  sources), docs/handoffs and docs/todo (history and what is still to be written), and the plans of PLANS. What is
+  left is in tools/ci/doc-paths-left.txt, DOCUMENT PATH a line, which may only shrink: a line that is no longer
+  needed is a failure too
 - indexes: a document of docs/ (the notes of docs/handoffs aside) over 100 lines with 3 or more ## and ###
   sections has an ## Index of them, and any such document's ## Index lists its sections as they are. --index
   writes them
@@ -68,6 +73,10 @@ RESOLUTES = 'tools/ctil/resolute'
 TOOLS_DOC = 'docs/tools.md'
 PROCESSORS_DOC = 'docs/processors.md'
 TOOL_ROW = re.compile(r'^\|\s*`tools/([^`/\s]+)`\s*\|')
+PATHS = ('README.md', 'AGENTS.md', 'docs', '.claude')  # the documents whose paths in code spans are held
+PATHS_NOT = ('docs/refs.md', 'docs/handoffs/', 'docs/todo/', '.claude/skills/ste100/test/')
+PLANS = ('docs/plan.md', 'docs/ps3-host.md')  # they name what is to be made
+PATHS_LEFT = 'tools/ci/doc-paths-left.txt'
 INDEX_LINES = 100  # a document longer than this carries an ## Index
 INDEX_SECTIONS = 3  # of at least this many sections
 # what a run's first line is made of (src/run/machine.lisp's say-run-mode), said the same way in docs/run.md
@@ -113,6 +122,7 @@ FENCE = re.compile(r'^\s*(```|~~~)')
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 INDEX_LINK = re.compile(r'^\s*[*-] \[.*\]\(#[^)]*\)\s*$')
 CODE_SPAN = re.compile(r'(`+)(.+?)\1')
+OUR_PATH = re.compile(r'(?:src|tools|tests|cmake|docs)/[A-Za-z0-9_./-]*[A-Za-z0-9_/-]')
 # a reference definition: its target, an optional title, and nothing else on the line (a line of prose that
 # starts with [NAME]: is none)
 REFERENCE = re.compile(r'^ {0,3}\[[^\]]+\]:[ \t]*(<[^>]*>|\S+)[ \t]*(?:"[^"]*"|\'[^\']*\'|\([^)]*\))?[ \t]*$', re.M)
@@ -308,6 +318,45 @@ def check_links(root, docs, failures):
 
 
 # ---- indexes ----
+def check_paths(root, docs, failures):
+    """the paths of ours that a document names in code spans, each there or in PATHS_LEFT"""
+    left = {}
+    listed = root / PATHS_LEFT
+    if listed.is_file():
+        for k, line in enumerate(listed.read_text(encoding='utf-8').split('\n'), 1):
+            words = line.partition('#')[0].split()
+            if len(words) == 2:
+                left[tuple(words)] = k
+            elif words:
+                failures.add(PATHS_LEFT, k, f'"{line}" is not DOCUMENT PATH')
+    used = set()
+    for doc in docs:
+        name = doc.relative_to(root).as_posix()
+        if name in PLANS or name.startswith(PATHS_NOT):
+            continue
+        fenced = False
+        for k, line in enumerate(doc.read_text(encoding='utf-8').split('\n'), 1):
+            if FENCE.match(line):
+                fenced = not fenced
+            if fenced:
+                continue
+            for m in CODE_SPAN.finditer(line):
+                path = m.group(2)
+                if not OUR_PATH.fullmatch(path) or '...' in path or (root / path).exists():
+                    continue
+                # another project's `src/parse.c` is no path of ours: the folder below src/ is not there
+                folder = '/'.join(path.split('/')[:1 if path.startswith('cmake/') else 2])
+                if not (root / folder).is_dir():
+                    continue
+                key = (name, path.rstrip('/'))
+                if key in left:
+                    used.add(key)
+                else:
+                    failures.add(name, k, f'`{path}` is not there')
+    for key in sorted(set(left) - used):
+        failures.add(PATHS_LEFT, left[key], f'{key[0]} names no missing {key[1]}: drop the line')
+
+
 def index_block(lines):
     """(start, end) of the ## Index heading and the links under it, blank lines around them taken; None for none. A
     section named Index whose text opens with anything but a link is a section, not the index"""
@@ -1041,7 +1090,7 @@ def main():
     ap.add_argument(
         '--docs-only',
         action='store_true',
-        help='check links, indexes, README front page, docs/processors.md and docs/tools.md only',
+        help='check links, paths, indexes, README front page, docs/processors.md and docs/tools.md only',
     )
     ap.add_argument('--kit', help='a built binary: its --help against docs/run.md')
     ap.add_argument('--machine', help='with --kit: the machine it was built for (XSPE_MACHINE)')
@@ -1054,6 +1103,7 @@ def main():
     failures = Failures()
     if args.docs_only:
         check_links(root, documents(root, LINKED), failures)
+        check_paths(root, documents(root, PATHS), failures)
         check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
         check_front_page(root, failures)
         check_processors(root, failures)
@@ -1077,6 +1127,7 @@ def main():
             check_words(root, failures)
             check_mentions(root, decl, failures)
             check_links(root, documents(root, LINKED), failures)
+            check_paths(root, documents(root, PATHS), failures)
             check_indexes(root, in_order((root / 'docs').glob('*.md')), failures, args.index)
             check_front_page(root, failures)
             check_processors(root, failures)

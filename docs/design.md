@@ -239,8 +239,7 @@ alias after bits are dropped does not depend on k. It moves a guest's
 regions away from the host's own (its program, libraries, stack) at the
 price of one instruction. A machine with 32-bit effective addresses (the
 PS3's PPU) aliases all of its addresses under {4:28} (all are region 0) and
-needs its own map: the options are in `docs/handoffs/i386.md` (local) and
-the i386 round's report. Tests: `x86_hostmap_{flat,r4o28,xor,alias,hook}`.
+needs its own map: the options are in the i386 round's report. Tests: `x86_hostmap_{flat,r4o28,xor,alias,hook}`.
 
 ### The PS3 on a 32-bit host
 

@@ -9,6 +9,7 @@
 # - tools/ci/check-hostisa-boundary.py: no duplicate guest API command descriptions in src/hostisa/
 # - tools/ci/check-arch-boundary.py: no ISA package in src/core/, no machine in src/present/, one GPU host's ISAs a presenter
 # - tools/ci/check-docs.py --docs-only: relative links and anchors across README.md, docs/, src/, tools/ and tests/,
+#   the paths that documents name in code spans (tools/ci/doc-paths-left.txt),
 #   docs/*.md ## Index sections, README.md front-page coverage, docs/processors.md vs src/isa/, and docs/tools.md vs
 #   tools/ (scoped with --docs-only while pre-existing src/run/machine.lisp and resolute setting mismatches remain)
 # - tools/vkcost/test_scripts.py: vkcost results (the generic GPU cost models: ctest cost_mean_<family>_regen)

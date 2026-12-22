@@ -180,6 +180,29 @@ ACPI_SHARED = {
 CASES = [
     ('a tree in order', {}, ''),
     (
+        'a path of ours that is not there',
+        {'docs/other.md': '# Other\n\n## A section\n\nThe pages are in `src/sys/bb` and `src/sys/gone.lisp`.\n'},
+        'docs/other.md:5: `src/sys/gone.lisp` is not there',
+    ),
+    (
+        'paths that are there, another project\'s, a placeholder, one in a fence and one with its line in the list',
+        {
+            'docs/other.md': '# Other\n\n## A section\n\n`src/sys/bb/main.lisp`, `src/sys/bb/`, `src/parse.c`, `src/sys/.../main.lisp`, '
+                             '`src/sys/old.lisp`\n\n```\n`src/sys/gone.lisp`\n```\n',
+            'tools/ci/doc-paths-left.txt': '# why\ndocs/other.md src/sys/old.lisp\n',
+            'docs/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
+        },
+        '',
+    ),
+    (
+        'a line of the paths\' list that nothing needs',
+        {
+            'tools/ci/doc-paths-left.txt': 'docs/other.md src/sys/old.lisp\n',
+            'docs/tools.md': ('| `tools/ctil` | the transpiler |\n', '| `tools/ctil` | the transpiler |\n| `tools/ci` | checks |\n'),
+        },
+        'tools/ci/doc-paths-left.txt:1: docs/other.md names no missing src/sys/old.lisp: drop the line',
+    ),
+    (
         'an option with no row',
         {'src/sys/aa/main.lisp': ('(:setting "--record"', '(:flag "--exe" *opt-exe* "an EXE")\n  (:setting "--record"')},
         'src/sys/aa/main.lisp:4: --exe has no row in src/sys/aa/README.md\'s table under <!-- options -->',
