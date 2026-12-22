@@ -14,7 +14,10 @@
 ;;;; selection to the x86-64-v3 level and the x86v3 cost model (XSPE_X86_BYTES,
 ;;;; tests/CMakeLists.txt), not the building CPU's. A change in what an emitter
 ;;;; writes changes the line of each block it is in: the golden files name the
-;;;; blocks a change of the host layer touches.
+;;;; blocks a change of the host layer touches. A host address that the emitter did
+;;;; not note is said in its block's line, as the hash changes with every run then:
+;;;; where Linux maps a process, that is. FreeBSD's addresses are lower, and it says
+;;;; nothing there.
 ;;;; The program's own lines are not compared (lowcmp.cmake, ONLY): its own
 ;;;; test does that.
 
@@ -47,14 +50,23 @@
                (setq *bytes-notes* (+ *bytes-notes* 1)))))
   nil)
 
+(defun rec-bytes-missed-p (i)
+  "do a MOV r64, imm64's 8 bytes at I, in no note, hold an address of this process (from #x5500 to #x7FFF at the top)?
+   An emitter that writes one without REC-BYTES-ADDRESS makes a line that no two runs share"
+  (declare (type u32 i))
+  (and (>= i 2) (<= (+ i 8) *rec-pos*)
+       (= (logand (aref *rec-code* (- i 2)) #xFE) #x48) (= (logand (aref *rec-code* (- i 1)) #xF8) #xB8)
+       (= (aref *rec-code* (+ i 7)) 0) (= (aref *rec-code* (+ i 6)) 0) (<= #x55 (aref *rec-code* (+ i 5)) #x7F)))
+
 (defun rec-bytes-block (key)
   "the line of the block in *rec-code* (*rec-pos* bytes) for KEY; its notes go"
   (declare (type u64 key))
-  (let ((h #xCBF29CE484222325) (k 0) (skip 0))
-    (declare (type u64 h) (type u32 k skip))
+  (let ((h #xCBF29CE484222325) (k 0) (skip 0) (missed 0))
+    (declare (type u64 h) (type u32 k skip missed))
     (dotimes (i *rec-pos*)
       (when (and (< k *bytes-notes*) (= i (aref *bytes-at* k)))
         (setq skip (aref *bytes-len* k) k (+ k 1)))
+      (when (and (= skip 0) (rec-bytes-missed-p i)) (setq missed (+ missed 1)))
       (let ((b (if (> skip 0) 0 (aref *rec-code* i))))
         (declare (type u8 b))
         (when (> skip 0) (setq skip (- skip 1)))
@@ -63,6 +75,7 @@
     (host-write-string " ") (host-write-dec *rec-pos*)
     (host-write-string " ") (host-write-hex h 16)
     (when (= *bytes-lost* 1) (host-write-string " notes-lost"))
+    (when (> missed 0) (host-write-string " host-address-not-noted"))
     (host-newline))
   (setq *bytes-notes* 0 *bytes-lost* 0)
   nil)
