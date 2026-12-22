@@ -298,6 +298,7 @@ static struct {
 	/* render targets, the upload buffer, the empty pipeline layout */
 	struct target img[MAX_IMAGES];
 	uint32_t nimg;
+	uint32_t img_gen[MAX_IMAGES];   /* how often free_slot gave each number (host_vkp_image_gen) */
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
 	struct target retire[FRAMES_IN_FLIGHT][MAX_IMAGES];
 	uint32_t nretire[FRAMES_IN_FLIGHT];
@@ -2759,14 +2760,18 @@ void CTIL_N(host_vkp_title_fact)(uint32_t which)
 
 /* ---- render targets ---------------------------------------------------------------------- */
 
-/* the first free image slot (a freed texture's), or the next new one */
+/* the lowest free image number (a freed image's, or the next new one), of a new generation: every image gets its
+   number here, so a cache that keeps something of an image by its number tells it from the next one with
+   host_vkp_image_gen */
 static uint32_t free_slot(void)
 {
 	uint32_t i;
 	for (i = 0; i < P.nimg; i++)
 		if (!P.img[i].image)
-			return i;
-	return P.nimg;
+			break;
+	if (i < MAX_IMAGES)
+		P.img_gen[i]++;
+	return i;
 }
 
 uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t format, uint32_t layers)
@@ -4509,6 +4514,12 @@ void CTIL_N(host_vkp_image_free)(uint32_t image)
 		drain_retire(1);
 	}
 	destroy_image(&P.img[image - 1]);
+}
+
+/* the generation of IMAGE's number: another once the number went to another image */
+uint32_t CTIL_N(host_vkp_image_gen)(uint32_t image)
+{
+	return image == 0 || image > MAX_IMAGES ? 0 : P.img_gen[image - 1];
 }
 
 uint64_t CTIL_N(host_vkp_image_handle)(uint32_t image)

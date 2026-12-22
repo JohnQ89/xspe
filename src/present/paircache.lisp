@@ -309,11 +309,12 @@
 
 (defun pair-view-of (c p image format view-type swizzle aspect levels layers)
   "a view of IMAGE with FORMAT, VIEW-TYPE, SWIZZLE, ASPECT, LEVELS, LAYERS, from cache C or made -> its
-   handle, 0 on failure"
+   handle, 0 on failure. The key holds the generation of IMAGE's number: a view of an image that was freed is not
+   found for the image that has its number now"
   (declare (type pair-cache c) (type present p) (type u32 image format view-type swizzle aspect levels layers))
   (let ((key (present-mix (present-mix (logior format (ash view-type 32) (ash aspect 40) (ash levels 48))
                                        swizzle)
-                          layers)))
+                          (logior layers (ash (host-vkp-image-gen image) 32)))))
     (declare (type u64 key))
     (let ((hint (pc-view-last c)))
       (declare (type u32 hint))

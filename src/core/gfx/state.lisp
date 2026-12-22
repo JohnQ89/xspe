@@ -58,6 +58,7 @@
      (target-stamp 0 :type u32)
      (target-count 0 :type u32)
      (target-next 0 :type u32)            ; the slot to replace when the cache is full
+     (target-made 0 :type u32) (target-evicted 0 :type u32)  ; targets stored in all, and those another replaced
      (target-last 128 :type u32)          ; MRU slot hint (128 = none)
      ;; pipelines: key -> handle
      (pipe-key (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)

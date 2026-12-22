@@ -62,11 +62,11 @@
   nil)
 
 (defun present-tex-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
-  "cached or newly created VkImageView of IMAGE -> handle, 0 on failure"
+  "cached or newly created VkImageView of IMAGE, by its number and that number's generation -> handle, 0 on failure"
   (declare (type present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers))
   (let* ((c *present-vkcache*)
          (k0 (present-mix (logior format (ash view-type 32) (ash aspect 40)) swizzle))
-         (key (present-mix k0 (logior levels (ash layers 16)))))
+         (key (present-mix k0 (logior levels (ash layers 16) (ash (host-vkp-image-gen image) 32)))))
     (declare (type (unsigned-byte 64) k0 key))
     (dotimes (i (+vkcache-views+))
       (when (and (= (aref (vkc-view-image c) i) image) (/= (aref (vkc-view-handle c) i) 0)

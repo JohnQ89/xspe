@@ -97,6 +97,7 @@
   (setf (pr-open p) 0 (pr-quit p) 0 (pr-cb p) 0 (pr-upload p) 0 (pr-pass-open p) 0 (pr-pass-count p) 0
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0 (pr-target-count p) 0
         (pr-target-next p) 0 (pr-target-last p) (present-targets) (pr-target-stamp p) 0
+        (pr-target-made p) 0 (pr-target-evicted p) 0
         (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
@@ -235,6 +236,8 @@
                      (setf (pr-target-next p) (mod (+ (pr-target-next p) 1) (present-targets))))))
          (evicted (aref (pr-target-image p) slot)))
     (declare (type u32 slot evicted))
+    (setf (pr-target-made p) (wrap 32 (+ (pr-target-made p) 1)))
+    (unless (= evicted 0) (setf (pr-target-evicted p) (wrap 32 (+ (pr-target-evicted p) 1))))
     (let ((stamp (wrap 32 (+ (pr-target-stamp p) 1))))
       (setf (pr-target-stamp p) stamp
             (aref (pr-target-address p) slot) address

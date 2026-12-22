@@ -222,6 +222,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             "-DINPUT=${present_lisp_pinned};${present_t}/cpuflip.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_cpuflipgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuflipgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_cpuflipgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # more targets than the table holds, each sampled: none shows a target whose image was freed (targetevict.lisp)
+    add_test(NAME present_targetevictgpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_targetevictgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_lisp_pinned};${present_t}/targetevict.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_targetevictgpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/targetevictgpu -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_targetevictgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the colours of the constants each draw had, the bank put in one call (consts.lisp)
     add_test(NAME present_constsgpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_constsgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}

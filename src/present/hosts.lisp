@@ -244,6 +244,12 @@
 (defhost host-vkp-image-handle ((image u32)) u64
   (+ #xB000 image))
 
+;; the generation of an image number: a freed image's number goes to the next image made, with another generation. What
+;; is kept of an image by its number (a view) is kept with this
+(defhost host-vkp-image-gen ((image u32)) u32
+  (declare (ignore image))
+  0)
+
 ;; move an image to its next use, in the frame (outside a rendering): 0
 ;; attachment, 1 sampled, 2 transfer source, 3 transfer destination, 4 storage (GENERAL)
 (defhost host-vkp-image-use ((image u32) (use u32)) nil
