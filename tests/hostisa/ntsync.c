@@ -182,6 +182,27 @@ static void test_mutex(int dev)
 	close(ctx.mtx);
 }
 
+/* ---- 3b. Abandoned mutex (EOWNERDEAD): wait returns CTIL_NTSYNC_OWNERDEAD and takes ownership ---- */
+
+static void test_mutex_ownerdead(int dev)
+{
+	int mtx;
+	uint32_t idx = 99;
+
+	mtx = ctil_ntsync_create_mutex(dev, 1u, 1u);
+	check("create ownerdead mutex", mtx >= 0);
+	if (mtx < 0)
+		return;
+	check("kill mutex owner 1", ctil_ntsync_mutex_kill(mtx, 1u) == 0);
+	check("wait on abandoned mutex returns OWNERDEAD and index 0",
+	      ctil_ntsync_wait(dev, &mtx, 1, 0, 0, 2u, &idx) == CTIL_NTSYNC_OWNERDEAD && idx == 0);
+	check("abandoned mutex is now owned by owner 2 (owner 3 times out)",
+	      ctil_ntsync_wait(dev, &mtx, 1, 0, 0, 3u, &idx) == -1);
+	check("new owner 2 unlocks recovered mutex",
+	      ctil_ntsync_mutex_unlock(mtx, 2u) == 0);
+	close(mtx);
+}
+
 /* ---- 4. 4-object WAIT_ANY index verification ---- */
 
 static void test_wait_any_4(int dev)
@@ -416,39 +437,69 @@ static void run_bench(int dev)
 		struct nt_bench nb;
 		pthread_t th;
 		int evs[4];
-		int k;
-		for (k = 0; k < 4; k++)
+		int k, ok = 1;
+		for (k = 0; k < 4; k++) {
 			evs[k] = ctil_ntsync_create_event(dev, 0, 0);
+			if (evs[k] < 0)
+				ok = 0;
+		}
 		nb.dev = dev;
 		nb.go_ev = ctil_ntsync_create_event(dev, 0, 0);
+		if (nb.go_ev < 0)
+			ok = 0;
+		if (!ok) {
+			fprintf(stderr, "FAIL: bench create_event failed\n");
+			failed = 1;
+			if (nb.go_ev >= 0)
+				close(nb.go_ev);
+			for (k = 0; k < 4; k++)
+				if (evs[k] >= 0)
+					close(evs[k]);
+			return;
+		}
 		nb.reply_ev = evs[3];
 		nb.stop = 0;
 		nb.t_send = 0;
 		pthread_create(&th, NULL, nt_bench_worker, &nb);
 
 		for (i = 0; i < N_XCORE; i++) {
-			(void)ctil_ntsync_event_set(nb.go_ev);
-			(void)ctil_ntsync_wait(dev, &evs[3], 1, 0, UINT64_MAX, 1u, &idx);
+			if (ctil_ntsync_event_set(nb.go_ev) != 0 ||
+			    ctil_ntsync_wait(dev, &evs[3], 1, 0, UINT64_MAX, 1u, &idx) != 0) {
+				fprintf(stderr, "FAIL: bench wait_any_1_xcore failed\n");
+				failed = 1;
+				break;
+			}
 			samples[i] = now_ns() - nb.t_send;
 		}
-		report_stats("ntsync_wait_any_1_xcore", samples, N_XCORE);
+		if (!failed)
+			report_stats("ntsync_wait_any_1_xcore", samples, N_XCORE);
 
-		for (i = 0; i < N_XCORE; i++) {
-			(void)ctil_ntsync_event_set(nb.go_ev);
-			(void)ctil_ntsync_wait(dev, evs, 4, 0, UINT64_MAX, 1u, &idx);
+		for (i = 0; !failed && i < N_XCORE; i++) {
+			if (ctil_ntsync_event_set(nb.go_ev) != 0 ||
+			    ctil_ntsync_wait(dev, evs, 4, 0, UINT64_MAX, 1u, &idx) != 0) {
+				fprintf(stderr, "FAIL: bench wait_any_4_xcore failed\n");
+				failed = 1;
+				break;
+			}
 			samples[i] = now_ns() - nb.t_send;
 		}
-		report_stats("ntsync_wait_any_4_xcore", samples, N_XCORE);
+		if (!failed)
+			report_stats("ntsync_wait_any_4_xcore", samples, N_XCORE);
 
-		for (i = 0; i < N_XCORE; i++) {
-			(void)ctil_ntsync_event_set(evs[0]);
-			(void)ctil_ntsync_event_set(evs[1]);
-			(void)ctil_ntsync_event_set(evs[2]);
-			(void)ctil_ntsync_event_set(nb.go_ev);
-			(void)ctil_ntsync_wait(dev, evs, 4, 1, UINT64_MAX, 1u, &idx);
+		for (i = 0; !failed && i < N_XCORE; i++) {
+			if (ctil_ntsync_event_set(evs[0]) != 0 ||
+			    ctil_ntsync_event_set(evs[1]) != 0 ||
+			    ctil_ntsync_event_set(evs[2]) != 0 ||
+			    ctil_ntsync_event_set(nb.go_ev) != 0 ||
+			    ctil_ntsync_wait(dev, evs, 4, 1, UINT64_MAX, 1u, &idx) != 0) {
+				fprintf(stderr, "FAIL: bench wait_all_4_xcore failed\n");
+				failed = 1;
+				break;
+			}
 			samples[i] = now_ns() - nb.t_send;
 		}
-		report_stats("ntsync_wait_all_4_xcore", samples, N_XCORE);
+		if (!failed)
+			report_stats("ntsync_wait_all_4_xcore", samples, N_XCORE);
 
 		nb.stop = 1;
 		(void)ctil_ntsync_event_set(nb.go_ev);
@@ -459,16 +510,26 @@ static void run_bench(int dev)
 	}
 
 	/* 6. ntsync 1 ms deadline timeout lateness */
-	{
+	if (!failed) {
 		int ev = ctil_ntsync_create_event(dev, 0, 0);
+		if (ev < 0) {
+			fprintf(stderr, "FAIL: bench create timeout event failed\n");
+			failed = 1;
+			return;
+		}
 		for (i = 0; i < N_TIMEOUT; i++) {
 			uint64_t t0 = now_ns();
 			uint64_t elapsed;
-			(void)ctil_ntsync_wait(dev, &ev, 1, 0, 1000000ull, 1u, &idx);
+			if (ctil_ntsync_wait(dev, &ev, 1, 0, 1000000ull, 1u, &idx) != -1) {
+				fprintf(stderr, "FAIL: bench timeout wait returned non-timeout\n");
+				failed = 1;
+				break;
+			}
 			elapsed = now_ns() - t0;
 			samples[i] = elapsed > 1000000ull ? (elapsed - 1000000ull) : 0;
 		}
-		report_stats("ntsync_timeout_1ms", samples, N_TIMEOUT);
+		if (!failed)
+			report_stats("ntsync_timeout_1ms", samples, N_TIMEOUT);
 		close(ev);
 	}
 }
@@ -484,6 +545,11 @@ int main(int argc, char **argv)
 			bench = 1;
 	}
 
+#if !CTIL_HAVE_NTSYNC
+	printf("skipped: ntsync unavailable (no kernel header)\n");
+	return 0;
+#endif
+
 	dev = ctil_ntsync_open();
 	if (dev < 0) {
 		printf("skipped: no /dev/ntsync\n");
@@ -493,9 +559,15 @@ int main(int argc, char **argv)
 	test_events(dev);
 	test_sem(dev);
 	test_mutex(dev);
+	test_mutex_ownerdead(dev);
 	test_wait_any_4(dev);
 	test_wait_all_4(dev);
 	test_timeout_1ms(dev);
+
+	if (failed) {
+		close(dev);
+		return 1;
+	}
 
 	if (bench)
 		run_bench(dev);

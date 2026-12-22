@@ -39,8 +39,9 @@
   (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
   (sched-conc-calibrate)
   (sc-check (= *sched-conc-calibrated* 1) 105)
-  (when (= (host-ntsync-avail) 1)
-    (sc-check (= (ccrt-ntsync-wait-ns *sched-conc-table*) 1510) 107))
+  ;; Live sched-conc-calibrate must leave ntsync prices at 0 until a live wait path really uses ntsync
+  ;; (so live spin-before-futex budgets on condvar/futex are never turned off on /dev/ntsync hosts).
+  (sc-check (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0) 107)
 
   ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
   (host-sched-lock)
@@ -66,9 +67,6 @@
         (ccrt-kernel-wait-ns *sched-conc-table*) 1500
         (ccrt-mux-late-ns *sched-conc-table*) 5600
         (ccrt-mux-p99-ns *sched-conc-table*) 31100
-        (ccrt-ntsync-nosleep-ns *sched-conc-table*) 0
-        (ccrt-ntsync-wait-ns *sched-conc-table*) 0
-        (ccrt-ntsync-p99-ns *sched-conc-table*) 0
         (ccrt-fiber-switch-ns *sched-conc-table*) 15
         (ccrt-weak-cas-ns *sched-conc-table*) 15
         (ccrt-futex-wake-ns *sched-conc-table*) 1500)

@@ -338,7 +338,8 @@
               (lat (cc-rt-sat-mul lw (floor (ccrt-mux-late-ns tbl) nw))))
          (declare (type u64 per-cpu lat))
          (cc-rt-sat-add per-cpu lat)))
-      ;; 7. In-kernel multi-object syncpoint wait (wait-any / wait-all over sync objects, not fds)
+      ;; 7. In-kernel multi-object syncpoint wait (wait-any / wait-all over sync objects, not fds):
+      ;;    each waiting thread pays its own full ioctl entry (nosleep + wake) and wake tail (no / nw).
       ((= mech +cc-sync-ntsync+)
        (when (or (= (ccrt-ntsync-wait-ns tbl) 0)
                  (>= (ccrt-handoff-ns tbl) 100000000)
@@ -347,8 +348,8 @@
        (let* ((nosleep (ccrt-ntsync-nosleep-ns tbl))
               (wake (ccrt-ntsync-wait-ns tbl))
               (p99 (ccrt-ntsync-p99-ns tbl))
-              (entry (floor (cc-rt-sat-add nosleep wake) nw))
-              (late (floor (cc-rt-sat-add (floor wake 2) (floor p99 8)) nw)))
+              (entry (cc-rt-sat-add nosleep wake))
+              (late (cc-rt-sat-add (floor wake 2) (floor p99 8))))
          (declare (type u64 nosleep wake p99 entry late))
          (cc-rt-sat-add entry (cc-rt-sat-mul lw late))))
       (t #xFFFFFFFFFFFFFFFF))))

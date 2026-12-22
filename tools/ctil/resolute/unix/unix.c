@@ -7258,12 +7258,29 @@ static int ntsync_fds[NTSYNC_SLOTS];
 static pthread_mutex_t ntsync_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t ntsync_once = PTHREAD_ONCE_INIT;
 
+static uint32_t ntsync_refs[NTSYNC_SLOTS];
+static uint8_t ntsync_closing[NTSYNC_SLOTS];
+
 static void ntsync_init(void)
 {
-	int i;
-	for (i = 0; i < NTSYNC_SLOTS; i++)
+	int i, dev, probe;
+	for (i = 0; i < NTSYNC_SLOTS; i++) {
 		ntsync_fds[i] = -1;
-	ntsync_dev = ctil_ntsync_open();
+		ntsync_refs[i] = 0;
+		ntsync_closing[i] = 0;
+	}
+	dev = ctil_ntsync_open();
+	if (dev < 0)
+		return;
+	/* Only report available when the kernel really creates an event object (rejects
+	 * partial Linux 6.10..6.13 /dev/ntsync lacking CREATE_EVENT or mismatched ABIs). */
+	probe = ctil_ntsync_create_event(dev, 0, 0);
+	if (probe < 0) {
+		close(dev);
+		return;
+	}
+	close(probe);
+	ntsync_dev = dev;
 }
 
 static int32_t ntsync_alloc_slot(int fd)
@@ -7272,8 +7289,9 @@ static int32_t ntsync_alloc_slot(int fd)
 	int32_t slot = -1;
 	pthread_mutex_lock(&ntsync_lock);
 	for (i = 0; i < NTSYNC_SLOTS; i++) {
-		if (ntsync_fds[i] < 0) {
+		if (ntsync_fds[i] < 0 && ntsync_refs[i] == 0) {
 			ntsync_fds[i] = fd;
+			ntsync_closing[i] = 0;
 			slot = (int32_t)i;
 			break;
 		}
@@ -7284,14 +7302,33 @@ static int32_t ntsync_alloc_slot(int fd)
 	return slot;
 }
 
-static int ntsync_get_fd(int32_t handle)
+static int ntsync_acquire_fd(int32_t handle)
 {
 	int fd = -1;
 	pthread_mutex_lock(&ntsync_lock);
-	if (handle >= 0 && handle < NTSYNC_SLOTS)
+	if (handle >= 0 && handle < NTSYNC_SLOTS && ntsync_fds[handle] >= 0 && !ntsync_closing[handle]) {
+		ntsync_refs[handle]++;
 		fd = ntsync_fds[handle];
+	}
 	pthread_mutex_unlock(&ntsync_lock);
 	return fd;
+}
+
+static void ntsync_release_fd(int32_t handle)
+{
+	int close_fd = -1;
+	pthread_mutex_lock(&ntsync_lock);
+	if (handle >= 0 && handle < NTSYNC_SLOTS && ntsync_refs[handle] > 0) {
+		ntsync_refs[handle]--;
+		if (ntsync_refs[handle] == 0 && ntsync_closing[handle]) {
+			close_fd = ntsync_fds[handle];
+			ntsync_fds[handle] = -1;
+			ntsync_closing[handle] = 0;
+		}
+	}
+	pthread_mutex_unlock(&ntsync_lock);
+	if (close_fd >= 0)
+		close(close_fd);
 }
 
 uint8_t CTIL_N(host_ntsync_avail)(void)
@@ -7326,42 +7363,62 @@ int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
 
 int32_t CTIL_N(host_ntsync_close)(int32_t handle)
 {
-	int fd = -1;
+	int close_fd = -1;
+	int found = 0;
 	pthread_once(&ntsync_once, ntsync_init);
 	pthread_mutex_lock(&ntsync_lock);
-	if (handle >= 0 && handle < NTSYNC_SLOTS && ntsync_fds[handle] >= 0) {
-		fd = ntsync_fds[handle];
-		ntsync_fds[handle] = -1;
+	if (handle >= 0 && handle < NTSYNC_SLOTS && ntsync_fds[handle] >= 0 && !ntsync_closing[handle]) {
+		found = 1;
+		if (ntsync_refs[handle] == 0) {
+			close_fd = ntsync_fds[handle];
+			ntsync_fds[handle] = -1;
+		} else {
+			/* Defer close(fd) until the last active ioctl releases its ref. */
+			ntsync_closing[handle] = 1;
+		}
 	}
 	pthread_mutex_unlock(&ntsync_lock);
-	if (fd < 0)
+	if (!found)
 		return -1;
-	close(fd);
+	if (close_fd >= 0)
+		close(close_fd);
 	return 0;
 }
 
 int32_t CTIL_N(host_ntsync_event_set)(int32_t handle)
 {
-	int fd;
+	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
-	fd = ntsync_get_fd(handle);
-	return fd >= 0 ? ctil_ntsync_event_set(fd) : -1;
+	fd = ntsync_acquire_fd(handle);
+	if (fd < 0)
+		return -1;
+	r = ctil_ntsync_event_set(fd);
+	ntsync_release_fd(handle);
+	return r;
 }
 
 int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle)
 {
-	int fd;
+	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
-	fd = ntsync_get_fd(handle);
-	return fd >= 0 ? ctil_ntsync_event_reset(fd) : -1;
+	fd = ntsync_acquire_fd(handle);
+	if (fd < 0)
+		return -1;
+	r = ctil_ntsync_event_reset(fd);
+	ntsync_release_fd(handle);
+	return r;
 }
 
 int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
 {
-	int fd;
+	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
-	fd = ntsync_get_fd(handle);
-	return fd >= 0 ? ctil_ntsync_sem_release(fd, count) : -1;
+	fd = ntsync_acquire_fd(handle);
+	if (fd < 0)
+		return -1;
+	r = ctil_ntsync_sem_release(fd, count);
+	ntsync_release_fd(handle);
+	return r;
 }
 
 int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
@@ -7370,7 +7427,7 @@ int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
 {
 	int32_t hs[4];
 	int fds[4];
-	uint32_t i, idx = 0;
+	uint32_t i, acquired = 0, idx = 0;
 	uint64_t timeout_ns;
 	int r, ok = 1;
 
@@ -7383,24 +7440,32 @@ int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
 	hs[3] = h3;
 	pthread_mutex_lock(&ntsync_lock);
 	for (i = 0; i < count; i++) {
-		if (hs[i] < 0 || hs[i] >= NTSYNC_SLOTS || ntsync_fds[hs[i]] < 0) {
+		if (hs[i] < 0 || hs[i] >= NTSYNC_SLOTS ||
+		    ntsync_fds[hs[i]] < 0 || ntsync_closing[hs[i]]) {
 			ok = 0;
 			break;
 		}
+		ntsync_refs[hs[i]]++;
 		fds[i] = ntsync_fds[hs[i]];
+		acquired++;
 	}
 	pthread_mutex_unlock(&ntsync_lock);
-	if (!ok)
+	if (!ok) {
+		for (i = 0; i < acquired; i++)
+			ntsync_release_fd(hs[i]);
 		return -2;
+	}
 	if (timeout_us == 0)
 		timeout_ns = 0;
 	else if (timeout_us == UINT64_MAX)
 		timeout_ns = UINT64_MAX;
 	else
-		timeout_ns = (timeout_us > (UINT64_MAX - 1u) / 1000u)
-			? (UINT64_MAX - 1u) : (timeout_us * 1000u);
+		timeout_ns = (timeout_us > CTIL_NTSYNC_DEADLINE_MAX / 1000u)
+			? CTIL_NTSYNC_DEADLINE_MAX : (timeout_us * 1000u);
 	r = ctil_ntsync_wait(ntsync_dev, fds, count, wait_all ? 1u : 0u, timeout_ns, 1u, &idx);
-	if (r == 0)
+	for (i = 0; i < count; i++)
+		ntsync_release_fd(hs[i]);
+	if (r == 0 || r == CTIL_NTSYNC_OWNERDEAD)
 		return (int32_t)idx;
 	return (int32_t)r;
 }

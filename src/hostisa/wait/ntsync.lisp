@@ -15,8 +15,13 @@
 ;;;;   ntsync_wait_all_4_xcore:   med 1613, p99   1990
 ;;;;   ntsync_timeout_1ms:        med 4626, p99 118075
 ;;;;
-;;;; FreeBSD 16.0-CURRENT (ntsync.ko / linux_ntsync.ko) exposes the same /dev/ntsync ioctl ABI and can override
-;;;; these rows once measured on a FreeBSD host.
+;;;; FreeBSD 16.0-CURRENT (ntsync.ko / <dev/ntsync/ntsync.h>) exposes the same /dev/ntsync structs with
+;;;; FreeBSD's own ioctl numbers; rows can be overridden per host/device once measured on FreeBSD.
+;;;; Ordering against futex/pthread_cond depends on the host (e.g., on a 2-core Linux i3-5005U,
+;;;; 2026-12-21: futex_nosleep 80 ns, wait_any_1_nosleep 1556 ns, wait_all_4_nosleep 2057 ns,
+;;;; pthread_cond_xcore 5256 ns / p99 3.3 ms, wait_any_1_xcore 6118 ns / p99 7.6 us,
+;;;; wait_any_4_xcore 6636 ns, wait_all_4_xcore 7038 ns). Live sched-conc-calibrate keeps ntsync at 0
+;;;; until a live wait path dispatches to ntsync with host-measured costs.
 
 (in-package :isel)
 

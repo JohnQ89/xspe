@@ -272,12 +272,7 @@
         (let ((p99 (cc-rt-sat-mul 2 late)))
           (declare (type (unsigned-byte 64) p99))
           (when (> p99 (ccrt-handoff-p99-ns *sched-conc-table*))
-            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99)))))
-    (when (and (= (host-ntsync-avail) 1)
-               (= (ccrt-ntsync-wait-ns *sched-conc-table*) 0))
-      (setf (ccrt-ntsync-nosleep-ns *sched-conc-table*) 490
-            (ccrt-ntsync-wait-ns *sched-conc-table*) 1510
-            (ccrt-ntsync-p99-ns *sched-conc-table*) 2610)))
+            (setf (ccrt-handoff-p99-ns *sched-conc-table*) p99))))))
   nil)
 
 (defun sched-conc-set-kind-hint (kind late-weight fd-mux-p)

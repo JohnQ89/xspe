@@ -204,7 +204,9 @@
        (p-and    (concplan-solve :android-g4 tasks syncs))
        (p-ntsync (concplan-solve :desktop-ntsync tasks ntsync-syncs)))
   ;; Host with fast 900 ns futex handoff + 400 ns kernel-wait alongside /dev/ntsync:
-  ;; single-object wait prefers :futex (1975 ns < 3081 ns), 4-object wait prefers :ntsync (770 ns < 1975 ns)
+  ;; each waiting thread pays its own full ioctl cost (no / waiters), so fast futex (1975 ns)
+  ;; beats ntsync (3081 ns) even at 4 waiters, while on desktop-ntsync ntsync (3081 ns) beats
+  ;; unix.lisp's 6216 ns futex!
   (register-conc-host :fast-futex-ntsync
                       '(:clusters ((0 :cores 6 :smt 2 :clock-mhz 5200 :l3-kib 32768 :capacity 1024))
                         :affinity t
@@ -238,9 +240,9 @@
       (cc-assert (eq (smech p-ntsync 1) :spin) "150ns tight wait on ntsync host -> :spin, got ~S" (smech p-ntsync 1))
       (cc-assert (eq (smech p-ntsync 2) :fiber-yield) "ready fibers on ntsync host -> :fiber-yield, got ~S" (smech p-ntsync 2))
       (cc-assert (eq (smech p-ntsync 3) :mux-wait) "fd-mux wait on ntsync host -> :mux-wait, got ~S" (smech p-ntsync 3))
-      (cc-assert (eq (smech p-ntsync 4) :ntsync) "4-object non-fd wait on ntsync host -> :ntsync, got ~S" (smech p-ntsync 4))
-      (cc-assert (eq (smech p-fast 1) :futex) "1-object wait on fast-futex host -> :futex, got ~S" (smech p-fast 1))
-      (cc-assert (eq (smech p-fast 2) :ntsync) "4-object wait on fast-futex host -> :ntsync, got ~S" (smech p-fast 2))
+      (cc-assert (eq (smech p-ntsync 4) :ntsync) "non-fd sleep on desktop-ntsync -> :ntsync, got ~S" (smech p-ntsync 4))
+      (cc-assert (eq (smech p-fast 1) :futex) "1-waiter on fast-futex host -> :futex, got ~S" (smech p-fast 1))
+      (cc-assert (eq (smech p-fast 2) :futex) "4-waiter on fast-futex host -> :futex (no / waiters), got ~S" (smech p-fast 2))
       (format t "  all 7 sync mechanisms + cross-platform divergence verified (12us: desktop=~S vs android=~S, 4-obj: desktop-ntsync=~S, 1-obj fast-futex=~S).~%"
               (smech p-kevent 6) (smech p-and 6) (smech p-ntsync 4) (smech p-fast 1)))))
 
