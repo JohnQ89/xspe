@@ -8,6 +8,7 @@ uses it and adds what is its own.
 | File | Contents |
 |---|---|
 | `surface.lisp` | package `LIB.SURFACE`: the standard tile offsets (modes 1, 5, 9: `std-tile-offset`), the DXGI element bytes, the swizzle block and the padded size of a 2D surface; the one copy that `isa.rdna`, `isa.dx12` and `src/os/xbox/hle` (`xgtile.lisp`) call |
+| `amdsrc.lisp` | package `LIB.AMDSRC`: a source operand's code in GCN's and RDNA's shaders: the constants by what reads them (`amd-src-const`), which sources are 64 bits wide, and the codes that are refused, by name; the one copy that `src/isa/rdna/rdnaexec.lisp` and `src/isel/amdgrv.lisp` read |
 | `util.lisp` | `FMT-E-` status codes, `say` (the log, `*fmt-verbose*`), the staging area (a bump allocator in guest memory), guest byte helpers (`guest-move`, `le32`, `bytes=`, `cstr-len`, ...) |
 | `sched.lisp` | `define-event-slots`: a machine's event slots (each device's next event at a cycle of its clock), `sched-in`, `sched-cancel`, the earliest in `*next-event*`, and the events due run in deadline order; `run-until-frame-end`, `run-frames` and `run-slice`, a machine's single-frame, multi-frame and step-slice run loops |
 | `picture.lisp` | `define-picture-hash` (a picture's FNV-1a hash from its size and pixels: what `--frame-hash` prints) `define-picture-show` (the picture through the presenter) and `picture-frame-end` (at a frame's end: shown one in N, its hash said every N) |

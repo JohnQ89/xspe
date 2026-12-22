@@ -3,6 +3,7 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/surface.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/amdsrc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/util.lisp
     ${CMAKE_CURRENT_LIST_DIR}/arena.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp

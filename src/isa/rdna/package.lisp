@@ -125,7 +125,7 @@
     ;; the wave executor (rdnaexec.lisp)
     #:+rdna-exec-running+ #:+rdna-exec-ended+ #:+rdna-exec-refused+ #:+rdna-exec-limit+ #:+rdna-exec-fault+
     #:*rdna-exec-faults* #:*rdna-exec-status* #:*rdna-exec-steps* #:*rdna-exec-bad-op*
-    #:*rdna-exec-bad-src* #:rdna-src-known-p #:rdna-src-name
+    #:*rdna-exec-bad-src*
     #:rdna-exec-reset-mem #:rdna-exec-map-va
     #:rdna-exec-mem-read8 #:rdna-exec-mem-write8 #:rdna-exec-mem-read16 #:rdna-exec-mem-write16
     #:rdna-exec-mem-read32 #:rdna-exec-mem-write32 #:rdna-exec-mem-read64 #:rdna-exec-mem-write64

@@ -349,6 +349,17 @@
                                  :src2 (rdna-vgpr-operand 1) :neg 6)
          (lambda () (rdna-vgpr-set32 wave 1 0 #x11223344)))
     (check "v_cvt_pk_u8_f32, neg 6" (rdna-vgpr-get32 wave 5 0) #x11220044)
+    ;; what is 32 bits wide in a 64-bit opcode: an inline float is a binary32 there. 1.0 as a count or a bit's place is 0
+    ;; both ways, 1/(2*pi) is 3E22F983h or 6DC9C882h
+    (run (xenc 'v_mad_u64_u32 :vdst 6 :sdst 10 :src0 242 :src1 (rdna-inline-operand 2) :src2 242) (lambda () nil))
+    (check "v_mad_u64_u32 1.0 * 2 + 1.0" (rdna-vgpr-get64 wave 6 0) #x3FF000007F000000)
+    (run (xenc 'v_mad_i64_i32 :vdst 6 :sdst 10 :src0 243 :src1 (rdna-inline-operand 2) :src2 (rdna-inline-operand 0))
+         (lambda () nil))
+    (check "v_mad_i64_i32 -1.0 * 2 + 0" (rdna-vgpr-get64 wave 6 0) #xFFFFFFFF7F000000)
+    (run (xenc 's_bitset1_b64 :sdst 4 :ssrc0 248) (lambda () nil))
+    (check "s_bitset1_b64 of 1/(2*pi)" (rdna-sgpr-get64 wave 4) 8)
+    (run (xenc 's_bfm_b64 :sdst 4 :ssrc0 248 :ssrc1 (rdna-inline-operand 0)) (lambda () nil))
+    (check "s_bfm_b64 of 1/(2*pi)" (rdna-sgpr-get64 wave 4) 7)
     ;; no value in the wave: refused by name, and nothing is written
     (flet ((refuse (code word)
              (check (format nil "~D status" code)
@@ -368,7 +379,7 @@
         (refuse code (list (logior (first (xenc 's_and_b32 :sdst 4 :ssrc0 1 :ssrc1 0)) (ash code 8))))
         (let ((w (xenc 'v_fma_f32 :vdst 5 :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 1) :src2 0)))
           (refuse code (list (first w) (logior (second w) (ash code 18)))))
-        (format t " ~D ~A" code (rdna-src-name code)))
+        (format t " ~D ~A" code (lib.amdsrc:amd-src-name code 0)))
       (format t "~%"))
     ;; a field that the instruction does not read is no reason
     (let ((w (xenc 'v_mul_lo_u32 :vdst 5 :src0 (rdna-inline-operand 6) :src1 (rdna-inline-operand 7))))
