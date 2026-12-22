@@ -217,7 +217,8 @@ for its own engine loops ([ctil.md](ctil.md#gpu-kernels)):
   enumerates available `"vk"` (Vulkan 1.x compute), `"amdgpu"` (raw Linux GFX10.3 RDNA2 DRM ioctl), and
   `"d3dkmt_nv"` (raw Windows NVIDIA SM89 Ada D3DKMT) compute slots with hardware tiers (`SOFTWARE` < `WRAPPER` <
   `NATIVE` < `RAW`), shadow marking when a raw backend covers the same `(vendor, device)` as an API backend, and
-  clean zero-slot degradation in `nogpu`/`xcc`/headless builds.
+  clean zero-slot degradation in `nogpu`/`xcc`/headless builds. `XSPE_CTIL_GPU_BACKENDS` and `ctil --gpu-backends`
+  say which back ends may open a device ([ctil.md](ctil.md#gpu-kernels)).
 * **Probed pricing & runtime `passplan` (`ctil_gpu_probe`, `ctil_cpu_probe`, `ctil_passplan_pick`):** measures
   per-slot launch round-trip (`launch_fs`), ALU throughput (`op_fs`), single-lane chain latency (`lane_fs`),
   staging/copy rates, and CPU `cycle_fs`, selecting between `CTIL_PLAN_SERIAL`, `CTIL_PLAN_WORKERS`

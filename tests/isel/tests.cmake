@@ -449,7 +449,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_gpudispatch_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_gpudispatch_gpu.rsp
-            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DGPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS}
             "-DCORE=${gpudispatch_core}" "-DMODEL=${gpudispatch_model}"
             "-DPOOL=${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp"
             "-DISEL_PKG=${PROJECT_SOURCE_DIR}/src/isel/package.lisp"
@@ -467,7 +467,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_gpukern
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_gpukern.rsp
-            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DGPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS}
             "-DINPUT=${gpudispatch_core};${gpudispatch_model};${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp;${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${PROJECT_SOURCE_DIR}/tools/ctil/src/plancore.lisp;${PROJECT_SOURCE_DIR}/src/isel/holecore.lisp;${PROJECT_SOURCE_DIR}/src/isel/stokecore.lisp;${CMAKE_CURRENT_LIST_DIR}/gpukern.lisp"
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             -DPLATRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/${XSPE_PLATFORM}
@@ -487,7 +487,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_LIST_DIR}/gpukern.lisp)
     string(REPLACE ";" "\\;" gpucal_input "${gpucal_input}")
     string(REPLACE ";" "\\;" gpucal_step_input "${isel_ppcx86_lisp}")
-    set(gpucal_args -DCTIL=$<TARGET_FILE:ctil> ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE}
+    set(gpucal_args -DCTIL=$<TARGET_FILE:ctil> -DGPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS} ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE}
         -DVKLIB=${XSPE_VULKAN_LIB} "-DINPUT=${gpucal_input}" "-DSTEP_INPUT=${gpucal_step_input}"
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
         -DPLATRES=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/${XSPE_PLATFORM}

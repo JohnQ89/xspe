@@ -4,6 +4,14 @@
 # serialize bulk ctil plan invocations under Ninja so parallel build steps never contend on CPU/GPU: here, for the
 # build and for a project that is ctil alone (host/), whose steps name the pool too
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS isel_plan=1)
+# XSPE_CTIL_GPU_BACKENDS: the back ends by which this build's ctil may open a GPU, in ctil itself (gpudisp.c), so that each
+# of its runs has them: the build's steps, the tests, one by hand. ctil --gpu-backends LIST is one run's own
+set(XSPE_CTIL_GPU_BACKENDS all CACHE STRING
+    "the back ends ctil may open a GPU by: all, none, or a list with commas of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
+if(NOT XSPE_CTIL_GPU_BACKENDS MATCHES "^(all|none|(vk|amdgpu|amdgpu_gfx9|d3dkmt_nv)(,(vk|amdgpu|amdgpu_gfx9|d3dkmt_nv))*)$")
+    message(FATAL_ERROR "XSPE_CTIL_GPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS} is none of all, none, or a list with commas of "
+        "vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
+endif()
 if(CMAKE_CROSSCOMPILING)
     # a cross build runs a ctil of the building machine (host.cmake) and makes none for the target
     include(${CMAKE_CURRENT_SOURCE_DIR}/host.cmake)
@@ -32,6 +40,7 @@ add_library(ctil_objs OBJECT
     ${btil_src}/digest.c
     ${btil_src}/runcache.c)
 target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
+set_property(SOURCE ${btil_src}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_BACKENDS=\"${XSPE_CTIL_GPU_BACKENDS}\"")
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads, and on Windows' own threads
 target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
     ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
@@ -666,6 +675,19 @@ if(XSPE_ENABLE_TESTING)
     add_executable(ctil_value_test tests/value_test.c)
     target_include_directories(ctil_value_test PRIVATE ${btil_src})
     add_test(NAME ctil_value COMMAND ctil_value_test)
+
+    # the back ends that may open a GPU (ctil --gpu-backends): gpudisp.c against a machine of the test's own (open, ioctl
+    # and dlopen are the test's), so it needs no GPU and touches none; and an unknown name is refused, named
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT XSPE_TOOLS_CC STREQUAL "xcc")
+        add_executable(ctil_gpubackends_test tests/gpubackends_test.c)
+        target_include_directories(ctil_gpubackends_test PRIVATE ${btil_src} $<TARGET_PROPERTY:ctil_objs,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(ctil_gpubackends_test PRIVATE $<TARGET_PROPERTY:ctil_objs,COMPILE_DEFINITIONS>)
+        target_link_libraries(ctil_gpubackends_test PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
+        add_test(NAME ctil_gpubackends COMMAND ctil_gpubackends_test)
+    endif()
+    add_test(NAME ctil_gpubackends_unknown COMMAND $<TARGET_FILE:ctil> --gpu-backends vk,glide --eval)
+    set_tests_properties(ctil_gpubackends_unknown PROPERTIES PASS_REGULAR_EXPRESSION
+        "--gpu-backends vk,glide: 'glide' is none of all, none, or a list of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
 
     # a frame's hand-over to the display's thread (resolute/vulkan/handover.h): a put never waits for the display,
     # and the frames put while one is shown are one show

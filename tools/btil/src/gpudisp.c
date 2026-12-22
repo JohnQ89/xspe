@@ -492,6 +492,54 @@ static uint64_t kdesc_xfer_bytes_for_slot(uint32_t slot, const struct ctil_gpu_k
 
 static uint64_t g_last_vk_exec_ns; /* steady-state GPU submit..wait duration (Vulkan or raw AMDGPU) */
 
+/* ---- The back ends that may open a device (ctil_gpu_backends) ---- */
+#ifndef CTIL_GPU_BACKENDS
+#define CTIL_GPU_BACKENDS "all"
+#endif
+enum { GPU_BE_VK, GPU_BE_AMDGPU, GPU_BE_AMDGPU_GFX9, GPU_BE_NV, GPU_BE_N };
+static const char *const gpu_be_names[GPU_BE_N] = {"vk", "amdgpu", "amdgpu_gfx9", "d3dkmt_nv"};
+static int g_gpu_be_on = -1; /* a bit for each GPU_BE_..., -1 until a list is taken */
+
+int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
+{
+	int on = 0;
+	const char *p = list;
+	if (!strcmp(list, "all") || !strcmp(list, "none")) {
+		g_gpu_be_on = list[0] == 'a' ? (1 << GPU_BE_N) - 1 : 0;
+		return 1;
+	}
+	for (;;) {
+		size_t n = strcspn(p, ",");
+		int k;
+		for (k = 0; k < GPU_BE_N; k++)
+			if (strlen(gpu_be_names[k]) == n && !strncmp(gpu_be_names[k], p, n))
+				break;
+		if (k == GPU_BE_N) {
+			snprintf(bad, nbad, "%.*s", (int)n, p);
+			return 0;
+		}
+		on |= 1 << k;
+		if (!p[n])
+			break;
+		p += n + 1;
+	}
+	g_gpu_be_on = on;
+	return 1;
+}
+
+/* whether back end K may open a device: each place that opens one (vk_session_open, amd_open_render_node,
+ * nv_kmt_load) asks first, so no caller reaches a device past the list */
+static inline int gpu_be_on(int k)
+{
+	char bad[64];
+	if (g_gpu_be_on < 0 && !ctil_gpu_backends(CTIL_GPU_BACKENDS, bad, sizeof bad)) {
+		fprintf(stderr, "ctil: CTIL_GPU_BACKENDS \"%s\" of the build: '%s' is none of %s: no GPU is opened\n",
+		        CTIL_GPU_BACKENDS, bad, CTIL_GPU_BACKENDS_KNOWN);
+		g_gpu_be_on = 0;
+	}
+	return g_gpu_be_on >> k & 1;
+}
+
 /* ---- Raw Linux AMDGPU DRM compute backend (GFX10.3 wave32 & GFX9 wave64, zero Mesa/libdrm/Vulkan/ROCm) ---- */
 #if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
 #if defined(__has_include)
@@ -936,6 +984,8 @@ static int amd_open_render_node(int node, struct drm_amdgpu_info_device *di_out,
 	uint32_t gfx_gen = 0u;
 	int fd;
 
+	if (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9))
+		return -1;
 	snprintf(path, sizeof path, "/dev/dri/renderD%d", node);
 	fd = open(path, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
@@ -980,6 +1030,10 @@ static int amd_open_render_node(int node, struct drm_amdgpu_info_device *di_out,
 	} else if (hip_out->hw_ip_version_major == 9u && (di_out->family == 141u || di_out->family == 142u)) {
 		gfx_gen = 9u;
 	} else {
+		close(fd);
+		return -1;
+	}
+	if (!gpu_be_on(gfx_gen == 9u ? GPU_BE_AMDGPU_GFX9 : GPU_BE_AMDGPU)) {
 		close(fd);
 		return -1;
 	}
@@ -1922,6 +1976,8 @@ static struct nv_kmt_api g_nvk;
 static int nv_kmt_load(void)
 {
 	void *gdi;
+	if (!gpu_be_on(GPU_BE_NV))
+		return 0;
 	if (g_nvk.loaded)
 		return 1;
 	if (g_nvk.failed)
@@ -3311,6 +3367,8 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	VkInstanceCreateInfo ici;
 
 	memset(s, 0, sizeof *s);
+	if (!gpu_be_on(GPU_BE_VK))
+		return 0;
 #ifdef __FreeBSD__
 	s->fbsd_locked = fbsd_gpu_lock_acquire();
 #endif

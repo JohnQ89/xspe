@@ -863,6 +863,17 @@ from probed or cached (`ctil_gpu_load_cal`) device and CPU facts, fast-pathing s
 initialization. The dispatcher (`ctil_gpu_for` in `tools/btil/src/gpudisp.c`) runs the kernel on the winning
 calibrated backend slot through `ctil_gpu_backend_ops` or falls back cleanly to the CPU worker function.
 
+Which back ends may open a device is the build's `XSPE_CTIL_GPU_BACKENDS` (`all`, the default, `none`, or a list with
+commas of `vk`, `amdgpu`, `amdgpu_gfx9` and `d3dkmt_nv`), compiled into ctil, so that a ctil started by hand and a
+test have it too; `ctil --gpu-backends LIST` is one run's own. An unknown name stops the configure or the run, named
+with the known ones. A back end that is left out opens no device and loads no library (`gpudisp.c` asks at the three
+places that open one), so it has no slot and shadows none: with `vk` alone, a device that a raw back end would shadow
+runs through its Vulkan driver. A ctil probes at run time with no option given (a loop priced past the probe's floor,
+STOKE's chains with no pin), so on a machine whose GPU also draws a desktop and must take no command buffer of
+ctil's own, configure with `-DXSPE_CTIL_GPU_BACKENDS=vk` or `none`. The list is part of ctil's digest. A
+calibration names slots by their number: make it and plan from it with one list. The test `ctil_gpubackends` runs
+`gpudisp.c` on a machine of its own, with no GPU.
+
 The price, plancore's and the dispatcher's again with the running machine's probe: a kernel runs an iteration in
 one lane, its operations one after another. The probe (`ctil_gpu_probe`) discovers available `"vk"`, `"amdgpu"`,
 `"amdgpu_gfx9"`, and `"d3dkmt_nv"` slots (`ctil_gpu_discover`, with tiers `SOFTWARE` < `WRAPPER` < `NATIVE` < `RAW` and shadow

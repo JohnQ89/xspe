@@ -40,6 +40,8 @@
  *   --multi-target     emit machine-independent CPU+GPU blobs with dynamic runtime passplan (default off)
  *   --gpu-plan         calibrate CPU/GPU probes for plancore +PLNK-GPU+ dispatch (default off: CPU)
  *   --gpu-cal FILE     the same, from FILE's measures (ctil --gpu-calibrate FILE writes them), not this run's
+ *   --gpu-backends L   the back ends that may open a GPU: all, none, or a list of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv
+ *                      (default: the build's XSPE_CTIL_GPU_BACKENDS)
  *   --profile FILE     the Lisp functions' CPU time, sampled in ctil and its workers, to FILE (prof.c)
  *   --profile-us N     the interval of its samples that ctil asks, microseconds (1000)
  *
@@ -76,7 +78,8 @@ static void usage(void)
 	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --time, --gc-stats, --gc-stress N,\n"
 	      "                         --independent serial|workers|lanes|gpu|all, --indep-debug, --plan-debug,\n"
-	      "                         --recognise, --multi-target, --gpu-plan, --gpu-cal FILE, --profile FILE [--profile-us N]\n",
+	      "                         --recognise, --multi-target, --gpu-plan, --gpu-cal FILE, --profile FILE [--profile-us N],\n"
+	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv)\n",
 	      stderr);
 	exit(2);
 }
@@ -590,7 +593,14 @@ static void take_options(int *argc, char **argv)
 			ctil_opt.gpu_plan = 1;
 		else if (v && !strcmp(a, "--gpu-cal"))
 			ctil_opt.gpu_plan = 1, ctil_opt.gpu_cal = v, i++;
-		else if (v && !strcmp(a, "--profile"))
+		else if (v && !strcmp(a, "--gpu-backends")) {
+			char bad[64];
+			if (!ctil_gpu_backends(v, bad, sizeof bad)) {
+				fprintf(stderr, "ctil: --gpu-backends %s: '%s' is none of %s\n", v, bad, CTIL_GPU_BACKENDS_KNOWN);
+				exit(2);
+			}
+			i++;
+		} else if (v && !strcmp(a, "--profile"))
 			ctil_opt.profile = v, i++;
 		else if (v && !strcmp(a, "--profile-us"))
 			ctil_opt.profile_us = opt_count(a, v, 100, 1000000), i++;

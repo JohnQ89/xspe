@@ -1,0 +1,175 @@
+/* The back ends that may open a GPU (ctil --gpu-backends, tools/btil/src/gpudisp.c's ctil_gpu_backends): one that is
+ * left out opens no device and loads no library, whatever asks: a discovery, a probe, a price, a dispatch. gpudisp.c is
+ * compiled in here with open, ioctl and dlopen of the test's own, a machine with one RDNA2 GPU at renderD128 that
+ * refuses all but the questions of a discovery, so the test needs no GPU and touches none.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+static unsigned opens, ioctls, libs;
+static int test_open(const char *path, int flags, ...);
+static int test_ioctl(int fd, unsigned long req, ...);
+#ifdef CTIL_HAVE_VULKAN_H
+static void *test_dlopen(const char *path, int flags);
+#endif
+#define open test_open
+#define ioctl test_ioctl
+#define dlopen test_dlopen
+#include "gpudisp.c"
+#undef open
+#undef ioctl
+#undef dlopen
+
+#define FD 1000 /* no file of this process: gpudisp.c's close of it does nothing */
+
+void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++)
+		fn(ctx, i);
+}
+
+static int test_open(const char *path, int flags, ...)
+{
+	(void)flags;
+	opens++;
+	if (!strcmp(path, "/dev/dri/renderD128"))
+		return FD;
+	errno = ENOENT;
+	return -1;
+}
+
+#ifdef CTIL_HAVE_VULKAN_H
+static void *test_dlopen(const char *path, int flags)
+{
+	(void)path;
+	(void)flags;
+	libs++;
+	return NULL;
+}
+#endif
+
+static int test_ioctl(int fd, unsigned long req, ...)
+{
+	va_list ap;
+	void *arg;
+	va_start(ap, req);
+	arg = va_arg(ap, void *);
+	va_end(ap);
+	ioctls++;
+	errno = EINVAL;
+	if (fd != FD)
+		return -1;
+#ifdef CTIL_HAVE_AMDGPU_DRM
+	if (req == DRM_IOCTL_VERSION) {
+		struct drm_version *v = arg;
+		memcpy(v->name, "amdgpu", 6);
+		return 0;
+	}
+	if (req == DRM_IOCTL_AMDGPU_INFO) {
+		const struct drm_amdgpu_info *q = arg;
+		void *out = (void *)(uintptr_t)q->return_pointer;
+		if (q->query == AMDGPU_INFO_DEV_INFO) {
+			struct drm_amdgpu_info_device *d = out;
+			d->device_id = 0x73df;
+			d->family = 143u;
+			d->external_rev = 0x32u;
+			return 0;
+		}
+		if (q->query == AMDGPU_INFO_HW_IP_INFO) {
+			struct drm_amdgpu_info_hw_ip *h = out;
+			h->hw_ip_version_major = 10u;
+			h->hw_ip_version_minor = 3u;
+			h->available_rings = 0xffu;
+			return 0;
+		}
+		return q->query == AMDGPU_INFO_MEMORY ? 0 : -1;
+	}
+#else
+	(void)arg;
+	(void)req;
+#endif
+	return -1; /* a context, a buffer, a command buffer: refused */
+}
+
+static int failed;
+
+static void check(const char *list, const char *what, unsigned got, unsigned want)
+{
+	if (got == want)
+		return;
+	printf("%s: %s: %u, not %u\n", list, what, got, want);
+	failed++;
+}
+
+/* LIST taken, all that may open a device asked: RAW slots found; the node and the library asked for or not */
+static void with(const char *list, unsigned raw, int node, int lib)
+{
+	static const uint32_t code[4];
+	uint32_t buf[4] = {0}, n;
+	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
+	struct ctil_gpu_probe probes[CTIL_GPU_SLOTS_MAX];
+	struct ctil_gpu_dispatch_desc d = {0};
+	char bad[64];
+#ifndef CTIL_HAVE_AMDGPU_DRM
+	raw = 0, node = 0;
+#endif
+#ifndef CTIL_HAVE_VULKAN_H
+	lib = 0;
+#endif
+	opens = ioctls = libs = 0;
+	check(list, "taken", (unsigned)ctil_gpu_backends(list, bad, sizeof bad), 1);
+	n = ctil_gpu_discover(slots, CTIL_GPU_SLOTS_MAX);
+	check(list, "slots", n, raw);
+	if (raw && n)
+		check(list, "the slot is the raw one", !strcmp(slots[0].backend, "amdgpu") && slots[0].tier == CTIL_GPU_TIER_RAW, 1);
+	check(list, "probes", ctil_gpu_probe(UINT32_MAX, probes, CTIL_GPU_SLOTS_MAX), 0);
+	check(list, "domains", ctil_gpu_rt_domains(0, 1, NULL, NULL, NULL, 0), 0);
+	d.code = code, d.code_bytes = sizeof code, d.buf_words = buf, d.buf_word_count = 4;
+	d.groups_x = d.groups_y = d.groups_z = 1;
+	check(list, "dispatched", (unsigned)ctil_gpu_dispatch(&d), 0);
+	check(list, "a render node was opened", opens > 0, (unsigned)node);
+	check(list, "a render node was asked", ioctls > 0, (unsigned)node);
+	check(list, "Vulkan's library was loaded", libs > 0, (unsigned)lib);
+}
+
+static void unknown(const char *list, const char *name)
+{
+	char bad[64] = "?";
+	int before = g_gpu_be_on;
+	check(list, "taken", (unsigned)ctil_gpu_backends(list, bad, sizeof bad), 0);
+	if (strcmp(bad, name)) {
+		printf("%s: names '%s', not '%s'\n", list, bad, name);
+		failed++;
+	}
+	check(list, "the list before it stands", g_gpu_be_on == before, 1);
+}
+
+int main(void)
+{
+	/* all first: the raw slot it found is still known when the lists without it probe */
+	with("all", 1, 1, 1);
+	with("vk", 0, 0, 1);
+	with("none", 0, 0, 0);
+	with("amdgpu", 1, 1, 0);
+	with("amdgpu_gfx9", 0, 1, 0);
+	with("vk,d3dkmt_nv", 0, 0, 1);
+	unknown("glide", "glide");
+	unknown("vk,glide", "glide");
+	unknown("vk,", "");
+	unknown("", "");
+	unknown("amd", "amd");
+	if (failed)
+		return 1;
+	puts("ok");
+	return 0;
+}
