@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Branch threading (tools/xcc/src/opt.lisp): thread.c prints the same at -O0, at -O2 and built by the host's
+# compiler, and a condition that only joins paths builds no 0 or 1.
+cmake_minimum_required(VERSION 3.28)
+file(MAKE_DIRECTORY "${OUT}")
+
+function(run out)
+    execute_process(COMMAND ${ARGN} OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${ARGN} failed (rc=${rc}):\n${o}${e}")
+    endif()
+    set(${out} "${o}" PARENT_SCOPE)
+endfunction()
+
+run(ignored "${CC}" -std=c11 -w "${SRC}" -o "${OUT}/thread_cc")
+run(want "${OUT}/thread_cc")
+foreach(opt -O0 -O2)
+    run(ignored "${XCC}" ${opt} -o "${OUT}/thread${opt}" "${SRC}")
+    run(got "${OUT}/thread${opt}")
+    if(NOT got STREQUAL want)
+        message(FATAL_ERROR "xcc ${opt} and the host's compiler differ:\n  xcc:\n${got}\n  cc:\n${want}")
+    endif()
+endforeach()
+
+# the two functions alone, external so that the listing keeps them
+file(READ "${SRC}" src)
+string(REGEX MATCH "static void joined.*/\\* the value is read" bodies "${src}")
+string(REPLACE "static void" "void" bodies "${bodies}*/")
+file(WRITE "${OUT}/listed.c" "void hit(void);\n${bodies}\n")
+file(WRITE "${OUT}/stub.c" "void hit(void) {}\nint main(void) { return 0; }\n")
+run(listing "${XCC}" --bitcode "${OUT}/listed.c" "${OUT}/stub.c")
+foreach(fn joined both)
+    string(REGEX MATCH "\n${fn}:\n.*" body "\n${listing}")
+    string(FIND "${body}" "jr r254" end)
+    if(end LESS 0)
+        message(FATAL_ERROR "no listing of ${fn}():\n${listing}")
+    endif()
+    string(SUBSTRING "${body}" 0 ${end} body)
+    if(body MATCHES " li r[0-9]+, [01]\n" OR body MATCHES " ne32 ")
+        message(FATAL_ERROR "${fn}() still builds a 0 or 1 and tests it:\n${body}")
+    endif()
+endforeach()

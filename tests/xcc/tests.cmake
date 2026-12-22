@@ -378,6 +378,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_switch
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/switch.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_switch -P ${cc_t}/switch.cmake)
+        add_test(NAME xcc_thread
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/thread.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_thread -P ${cc_t}/thread.cmake)
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
                 -DSRC=${cc_t}/opt.c -DSMALL=${cc_t}/small.c
