@@ -249,6 +249,16 @@ int main(int argc, char **argv)
 		assert(CTIL_N(host_blobcache_kit_get)(kit, klo, khi, out, (uint32_t)sizeof out) == (int32_t)sizeof payload);
 		assert(CTIL_N(host_blobcache_kit_get)(kit ^ 1, klo, khi, out, (uint32_t)sizeof out) == 0);
 		printf("%s\n", got ? "found" : "made");
+		/* ... stay: and then runs on until a line comes, and does the same with its shader again */
+		if (argc > 4) {
+			char line[8];
+			fflush(stdout);
+			assert(fgets(line, sizeof line, stdin) != NULL);
+			got = CTIL_N(host_blobcache_kit_get)(kit, klo, khi, out, (uint32_t)sizeof out);
+			assert(CTIL_N(host_blobcache_kit_put)(kit, klo, khi, payload, (uint32_t)sizeof payload) == 1);
+			assert(CTIL_N(host_blobcache_kit_get)(kit, klo, khi, out, (uint32_t)sizeof out) == (int32_t)sizeof payload);
+			printf("%s, kept again\n", got ? "still there" : "gone");
+		}
 		return 0;
 	}
 
@@ -570,6 +580,22 @@ def main() -> int:
         for p in others:
             with open(p, encoding="utf-8") as f:
                 assert f.read() == "keep", p
+        # a kit that runs for hours while newer ones start: its folder goes under it, its next read finds nothing, and
+        # its next save makes the folder again, with a "used" of now
+        kits_dir = os.path.join(td, "running")
+        folder = os.path.join(kits_dir, f"{0x10:016x}")
+        p = subprocess.Popen([harness_exe, "kit", kits_dir, f"{0x10:016x}", "stay"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        assert p.stdout.readline().strip() == "made"
+        used = os.path.join(folder, "used")
+        os.utime(used, (os.stat(used).st_mtime - 9000,) * 2)
+        assert kit(0x20, 300)[0] == kit(0x30, 200)[0] == "made" and left() == [0x10, 0x20, 0x30]
+        made, said = kit(0x40, 100)
+        assert "1 files of 1 older kits" in said and left() == [0x20, 0x30, 0x40], (said, left())
+        rest, said = p.communicate("go on\n", timeout=30)
+        assert p.returncode == 0 and rest.strip() == "gone, kept again", rest + said
+        assert "1 files of 1 older kits" in said and left() == [0x10, 0x30, 0x40], (said, left())
+        assert sorted(os.listdir(folder)) == [name, "used"]
 
         # 6. CTIL_NO_BLOBCACHE freestanding stub path
         run_cmd(base_flags + [stub_c, "-o", stub_exe], label="compile stub")
