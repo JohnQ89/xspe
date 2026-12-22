@@ -87,9 +87,10 @@ a fold candidate.
   loader are shared with `isel_airval`. `isel_airgpu` uses the
   differential runner `tests/isel/airgpu.cmake` and `airgpurun.m`.
   `val.cmake` discovers the Metal tools in PATH and the mounted
-  MetalToolchain bin, finds `llvm-dis` on PATH and Homebrew LLVM, and
-  needs `python3` or `python` for bitcode extraction when `llvm-dis`
-  runs.
+  MetalToolchain bin. It finds `llvm-dis` on PATH, in Homebrew LLVM, or
+  in `/usr/lib/llvm/bin`, and runs the bitcode checks only when both
+  `llvm-dis` and `python3` or `python` for inner bitcode extraction are
+  found.
 - `air_math_strict` (macOS): executes emitted strict-IEEE AIR shaders
   on real Apple Silicon GPU hardware and asserts exact bit-for-bit
   results for NaN, Inf, signed zero, uncontracted `a * b + c`, `f32`
