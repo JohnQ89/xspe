@@ -70,11 +70,14 @@
   `(progn ,@(gx-reg-forms 'gx-xf 16 32 name addresses fields doc
                           `((set-reg xr (- (ldb (byte 16 32) insn) #x1000) (ldb (byte 32 0) insn)) ,@body))))
 
-;; (gx-reg g name [n]): the value of the register N past the first that NAME names
+;; (gx-address name [n]): the address of the register N past the first that NAME names
+(defmacro gx-address (name &optional (n 0))
+  (let* ((i (gx-reg-insn name)) (base (ash (insn-match i) (if (string= (insn-isa i) "GX-BP") -24 -32))))
+    (if (integerp n) (+ base n) `(+ ,base ,n))))
+
+;; (gx-reg g name [n]): its value
 (defmacro gx-reg (g name &optional (n 0))
-  (let* ((i (gx-reg-insn name)) (isa (string (insn-isa i)))
-         (base (ash (insn-match i) (if (string= isa "GX-BP") -24 -32)))
-         (at (if (eql n 0) base `(+ ,base ,n))))
+  (let ((isa (string (insn-isa (gx-reg-insn name)))) (at (macroexpand-1 `(gx-address ,name ,n))))
     (cond ((string= isa "GX-BP") `(aref (fl-bp ,g) ,at))
           ((string= isa "GX-CP") `(aref (fl-cp ,g) ,at))
           (t `(aref (fl-xr ,g) (- ,at #x1000))))))
@@ -94,6 +97,11 @@
   (let ((e (gx-field-byte name even)) (o (gx-field-byte name odd)))
     (assert (= (second e) (second o)))
     `(ldb (byte ,(second e) (if (= ,which 1) ,(third o) ,(third e))) ,v)))
+
+;; (gx-fieldn name field n v): of fields as wide in a row from FIELD on, the Nth of V
+(defmacro gx-fieldn (name field n v)
+  (destructuring-bind (w p) (cdr (gx-field-byte name field))
+    `(ldb (byte ,w ,(if (= p 0) `(* ,w ,n) `(+ ,p (* ,w ,n)))) ,v)))
 
 ;; (gx-get g name field [n]): FIELD of the register N past NAME's first
 (defmacro gx-get (g name field &optional (n 0)) `(gx-field ,name ,field (gx-reg ,g ,name ,n)))
