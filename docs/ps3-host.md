@@ -240,7 +240,8 @@ The XMB starts a program with no options, and a console shows nobody its TTY. So
 
 A GBA kit (`XSPE_GPU=sw`, interpreted, no window, audio or input host) asks its host for 62 functions. The core
 answers those that are not the screen's with these syscalls. The last column says what is known of each on a console:
-**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **?**, nothing. All have run in
+**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **F**, the first program
+(`tests/lv2/first.c`) made it there on 2026-12-22 and LV2 answered 0; **?**, nothing. All have run in
 the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 
 | For | Syscalls | Console |
@@ -254,7 +255,8 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | the clock | `mftb`, 147 `sys_time_get_timebase_frequency`, 145 `sys_time_get_current_time`, 141 `sys_timer_usleep` | C |
 | the TTY | 403 `sys_tty_write` | C |
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |
-| | 812 rename, 820 fsync | ? |
+| | 820 fsync | F |
+| | 812 rename | ? |
 | a folder's names | 805 opendir, 806 readdir, 807 closedir | ? |
 | threads | liblv2's `sys_ppu_thread_create` and `sys_ppu_thread_exit`, which lay out and free a thread's storage, and 44 `sys_ppu_thread_join` | C |
 | locks | 100 to 102 and 104 (mutex), 105 to 108 (condition) | C |

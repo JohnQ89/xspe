@@ -44,7 +44,7 @@ static void say(const char *s)
 	LV2_SC(sys_tty_write, 0, lv2_ptr(s), length(s), lv2_ptr(&done));
 }
 
-static int fsync_refused; /* no console has said yet that LV2 takes sys_fs_fsync: the next file says so when not */
+static int fsync_refused; /* the next file says so (a PS3 of 4.92 takes it) */
 
 /* TEXT into the open file FD, on the disk, and the file closed -> 1 when it is */
 static int put(uint32_t fd, const char *text)

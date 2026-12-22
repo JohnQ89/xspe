@@ -4,8 +4,9 @@
  * Eight program headers, in the order, with the flags and at the places of every program that [PSL1GHT]'s ppu/crt/lv2.ld
  * links: code from 0x10000; behind it, from a page of its own, what is written as the program starts; from 0x10000000
  * constants, then data; one that is empty; the thread-local image; the process and the module parameters (start.c), of
- * the types 0x60000001 and 0x60000002. Fewer are not a smaller program: a console with PS3HEN went off as it loaded one
- * of five, and tools/lv2/lv2pack.py says why it refuses that and a loaded segment of less than 0x400 bytes in the file.
+ * the types 0x60000001 and 0x60000002. Fewer are not a smaller program: a console with PS3HEN switched itself off
+ * when one of five was started, and ran this one; tools/lv2/lv2pack.py says why it refuses fewer than six, and a loaded
+ * segment of less than 0x400 bytes in the file.
  * The room between the first data and 0x10000000 is where LV2 puts the firmware's modules (src/sys/ps3/loader/elf.lisp,
  * elf-high-below).
  *
