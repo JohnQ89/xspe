@@ -857,7 +857,7 @@ set_tests_properties(rec_bench_differ PROPERTIES PASS_REGULAR_EXPRESSION "the be
 if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     set(rec_plans)
     set(rec_build)
-    if(kit_plans_ppcx86)
+    if(kit_plans_ppcx86 AND XSPE_PPC_MODEL STREQUAL "cell" AND NOT XSPE_PPC_BUS)
         set(rec_plans ${kit_plans_ppcx86})
         # the kit's plans are searched in the build's selection (its mode: an hle build leaves FPSCR's flags
         # out of the float instructions, which its plans then compute alone): the interpreter they run against reads it too

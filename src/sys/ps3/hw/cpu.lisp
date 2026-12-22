@@ -344,6 +344,25 @@
     (setf (ppu-exc c) e)
     (if (= pa isa.ppc::+ppc64-fault+) #xFFFFFFFF (phys-read pa 4))))
 
+(defun hw-code-block-p (c ea)
+  "physical XDR address of an instruction fetch at EA for thread C without raising a fault, or +ppc64-fault+"
+  (declare (type ppu c) (type u64 ea))
+  (let* ((e (ppu-exc c))
+         (pa (isa.ppc::ppc64-translate c ea isa.ppc::+acc-fetch+))
+         (lim (if (= *lv1-active* 1) +lv1-ram-total+ +xdr-size+)))
+    (declare (type u64 pa lim))
+    (setf (ppu-exc c) e)
+    (if (and (/= pa isa.ppc::+ppc64-fault+) (< pa lim) (<= (+ pa 4) lim))
+        pa
+        isa.ppc::+ppc64-fault+)))
+
+;; Recompiler hooks (src/rec/ppc.lisp redefines them when XSPE_MACHINE_REC includes ppc)
+(declaim (notinline hw-cpu-block hw-cpu-block-say))
+(defun hw-cpu-block (k c left)
+  (declare (type u32 k) (type ppu c) (type u64 left) (ignore k c left))
+  0)
+(defun hw-cpu-block-say () nil)
+
 (defun thread-run (k n)
   "N instructions of thread K, or fewer when it stops on an exception it cannot take -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u32 k) (type u64 n))
@@ -360,15 +379,19 @@
       (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
         (setq *intrs* (+ *intrs* 1)))
       (setq *pc-now* (ppu-pc c))
-      (let ((hv (ldb (byte 1 60) (ppu-msr c))))
-        (isa.ppc::ppu-step c)
+      (let* ((hv (ldb (byte 1 60) (ppu-msr c)))
+             (ran (build-case (:interp (progn (isa.ppc::ppu-step c) 1))
+                              (t (let ((r (hw-cpu-block k c (- n i))))
+                                   (declare (type u32 r))
+                                   (if (> r 0) r (progn (isa.ppc::ppu-step c) 1)))))))
+        (declare (type u32 ran))
         ;; a thread that leaves hypervisor state: the first few named, for the partitions' bring-up
         (when (and (= hv 1) (= (ldb (byte 1 60) (ppu-msr c)) 0))
           (setq *hv-exits* (+ *hv-exits* 1))
           (when (<= *hv-exits* 8)
             (say 2 "ps3: thread " (udec k) " leaves hypervisor state at " (hex *pc-now* 8) " (insn "
-                 (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16)))))
-      (setq i (+ i 1) *insns* (+ *insns* 1))
+                 (hex (phys-read *pc-now* 4) 8) ") for " (hex (ppu-pc c) 16) " msr " (hex (ppu-msr c) 16))))
+        (setq i (+ i ran) *insns* (+ *insns* ran)))
       ;; a sample every 2^24 instructions at --log 3: where the threads run when nothing else is said
       (when (= (logand *insns* #xFFFFFF) 0)
         (say 3 "ps3: sample: thread " (udec k) " pc " (hex (ppu-pc c) 16) " lr " (hex (ppu-lr c) 16) " msr "

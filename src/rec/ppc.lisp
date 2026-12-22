@@ -19,10 +19,11 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (use-package :isa.ppc :rec))
 
-;; (rec-gc name): the symbol NAME of the GameCube's machine (src/sys/gc) in a build of it, else nil: what this
-;; glue does differently there is chosen when it is translated
+;; (rec-gc name): the symbol NAME of the GameCube's machine (src/sys/gc) in a build of it, else nil;
+;; (rec-hw name): the symbol NAME of the PS3 LLE hardware (src/sys/ps3/hw) in a build of it, else nil
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-gc (name) (and (find-package :sys.gc) (find-symbol name :sys.gc)))
+  (defun rec-hw (name) (and (find-package :sys.ps3.hw) (find-symbol name :sys.ps3.hw)))
 
   (defun ppu-pure-load-p (insn)
     "does INSN only load: every call with an effect in its body a read of the bus (PPC-BUS-READn, one at least) or
@@ -54,29 +55,73 @@
                         (mapc #'walk (cdr x)))
                        (t (mapc #'walk x)))))
         (walk (isel::insn-canon insn))
-        (and ok (> reads 0))))))
+        (and ok (> reads 0)))))
 
-;; the GameCube's hooks in an interpreted instruction of a block: its block's instructions before it passed, and
-;; after it whether the block must be left; elsewhere nothing
+  (defun ppu-pure-mem-p (insn)
+    "does INSN only load or store via PPC-BUS-READn/PPC-BUS-WRITEn (plus optional raise), writing only GPR/FPR/VR?"
+    (let ((mem 0) (ok t) (isel::*pure-fns* (isel::ppu-readers)))
+      (labels ((place-ok-p (p)
+                 (and (consp p)
+                      (or (eq (car p) :reg)
+                          (and (eq (car p) :rf)
+                               (member (symbol-name (second p)) '("FPR" "VR") :test #'string=)))))
+               (walk (x)
+                 (cond ((atom x))
+                       ((eq (car x) 'quote))
+                       ((member (car x) '(let let*))
+                        (dolist (b (second x)) (when (consp b) (walk (second b))))
+                        (mapc #'walk (cddr x)))
+                       ((eq (car x) 'setf)
+                        (loop for (p v) on (cdr x) by #'cddr
+                              do (unless (place-ok-p p) (setq ok nil)) (walk v)))
+                       ((eq (car x) 'setq) (loop for (nil v) on (cdr x) by #'cddr do (walk v)))
+                       ((eq (car x) 'case) (walk (second x)) (dolist (c (cddr x)) (mapc #'walk (cdr c))))
+                       ((eq (car x) 'cond) (dolist (c (cdr x)) (mapc #'walk c)))
+                       ((symbolp (car x))
+                        (let ((n (symbol-name (car x))))
+                          (cond ((or (and (> (length n) 12) (string= (subseq n 0 12) "PPC-BUS-READ"))
+                                     (and (> (length n) 13) (string= (subseq n 0 13) "PPC-BUS-WRITE")))
+                                 (incf mem))
+                                ((string= n "RAISE"))
+                                ((isel::effectful-p (car x)) (setq ok nil))))
+                        (mapc #'walk (cdr x)))
+                       (t (mapc #'walk x)))))
+        (walk (isel::insn-canon insn))
+        (and ok (> mem 0))))))
+
+;; the GameCube / PS3 LLE hooks in an interpreted instruction of a block: its block's instructions before it
+;; passed, and after it whether the block must be left; elsewhere nothing
 (defmacro gc-step-before (cpu)
-  (if (rec-gc "CPU-BLOCK") `(rec-gc-before ,cpu) nil))
+  (cond ((rec-gc "CPU-BLOCK") `(rec-gc-before ,cpu))
+        ((rec-hw "HW-CPU-BLOCK") `(rec-hw-before ,cpu))
+        (t nil)))
 (defmacro gc-step-leave-p (cpu fn)
-  (if (rec-gc "CPU-BLOCK")
-      (if (ppu-pure-load-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
-          `(rec-gc-after ,cpu)
-          t)
-      nil))
+  (cond ((rec-gc "CPU-BLOCK")
+         (if (ppu-pure-load-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
+             `(rec-gc-after ,cpu)
+             t))
+        ((rec-hw "HW-CPU-BLOCK")
+         (if (ppu-pure-mem-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
+             `(or (/= ,(rec-hw "*HW-MMIO-WRITTEN*") 0)
+                  (/= (aref ,(rec-hw "*HW-PAGE-GEN*") *rec-hw-cur-pg*) *rec-hw-cur-gen*))
+             t))
+        (t nil)))
 
 (defmacro rec-code-read (addr)
-  "the instruction word at guest address ADDR: guest memory's, or the GameCube's bus's (CODE-READ)"
-  (if (rec-gc "CODE-READ") `(,(rec-gc "CODE-READ") (wrap 32 ,addr)) `(mem-read 32 ,addr)))
+  "the instruction word at guest address ADDR: guest memory's, or the bus-based machine's code reader"
+  (cond ((rec-gc "CODE-READ") `(,(rec-gc "CODE-READ") (wrap 32 ,addr)))
+        ((rec-hw "HW-CODE-READ") `(,(rec-hw "HW-CODE-READ") ,addr))
+        (t `(mem-read 32 ,addr))))
 
 ;; on the GameCube a block ends at a 128 KiB boundary (a BAT's smallest block) or where CODE-BLOCK-P says
-;; no block may hold the code (guest.lisp, :stop-p)
+;; no block may hold the code; on PS3 LLE a block ends at a 4 KiB page boundary so every instruction in a
+;; block shares one physical page
 (defmacro rec-gc-stop-p (a)
-  (if (rec-gc "CODE-BLOCK-P")
-      `(let ((e (wrap 32 ,a))) (or (= (logand e #x1FFFF) 0) (not (,(rec-gc "CODE-BLOCK-P") e))))
-      nil))
+  (cond ((rec-gc "CODE-BLOCK-P")
+         `(let ((e (wrap 32 ,a))) (or (= (logand e #x1FFFF) 0) (not (,(rec-gc "CODE-BLOCK-P") e)))))
+        ((rec-hw "HW-CPU-BLOCK")
+         `(= (logand ,a #xFFF) 0))
+        (t nil)))
 (defun rec-stop-p (a) (declare (type u64 a) (ignorable a)) (rec-gc-stop-p a))
 
 ;;; ---- the PPU as a guest, on every host ------------------------------------------------------------
@@ -120,17 +165,17 @@
 (define-rec-step-entry ppu ppu-step)
 
 (defmacro rec-ppu-guest (plans &key (chain t))
-  "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3's blocks linked (CHAIN nil: a host
-   whose links are not written yet, A64's), the GameCube's not, ending at REC-GC-STOP-P. A linked exit after bclr
-   or bcctr whose cells name other blocks goes on through the table (keyed by the address alone: the table probe,
-   hosts.lisp)"
-  `(define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
-     :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
-     :step ppu-step-body :step-default rec-step :chain ,(and chain (not (rec-gc "CPU-BLOCK")))
-     :probe ,(and chain (not (rec-gc "CPU-BLOCK")))
-     :stop-p ,(and (rec-gc "CPU-BLOCK") 'rec-stop-p)
-     ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
-     :asm (isa.ppc::ppu-explore-asm-entries)))
+  "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3 HLE/MLE blocks linked (CHAIN nil:
+   a host whose links are not written yet, A64's), the bus-based machines' (GameCube, PS3 LLE) not, ending at
+   REC-GC-STOP-P. A linked exit after bclr or bcctr whose cells name other blocks goes on through the table"
+  (let ((bus-block (or (rec-gc "CPU-BLOCK") (rec-hw "HW-CPU-BLOCK"))))
+    `(define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
+       :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
+       :step ppu-step-body :step-default rec-step :chain ,(and chain (not bus-block))
+       :probe ,(and chain (not bus-block))
+       :stop-p ,(and bus-block 'rec-stop-p)
+       ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
+       :asm (isa.ppc::ppu-explore-asm-entries))))
 
 ;; when the HLE is part of the build, its scheduler's step (sched-step, in
 ;; src/sys/ps3/lv2/sched.lisp: the ordinary instructions at pc) runs a block,
@@ -277,4 +322,82 @@
 
 (define-ppc-sched-step)
 
+;; PS3 LLE's block runner (sys.ps3.hw): blocks end at 4 KiB page boundaries and tag each slot with
+;; (pa | (page-gen << 32)). Any phys-write to a marked 256-byte XDR line bumps that page's generation
+;; in O(1), invalidating stale blocks on lookup with zero full-cache scans or resets.
+(defmacro define-hw-block ()
+  (when (rec-hw "HW-CPU-BLOCK")
+    (flet ((h (n) (rec-hw n)))
+      (let ((n (ash 1 (rec-slot-bits))))
+        `(progn
+           (declaim (type (simple-array u64 (,n)) *rec-hw-pa*)
+                    (type u32 *rec-hw-cur-pg* *rec-hw-cur-gen*)
+                    (type u64 *rec-hw-pc* *rec-hw-base-i* *rec-hw-pa-miss*))
+           (defparameter *rec-hw-pa* (make-array ,n :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+           (defparameter *rec-hw-cur-pg* 0)
+           (defparameter *rec-hw-cur-gen* 0)
+           (defparameter *rec-hw-pc* 0)
+           (defparameter *rec-hw-base-i* 0)
+           (defparameter *rec-hw-pa-miss* 0)
+
+           (defun rec-hw-before (cpu)
+             "update sys.ps3.hw:*slice-i* before an interpreted instruction inside a block so mftb is exact"
+             (declare (type ppu cpu))
+             (let ((off (ash (wrap 64 (- (ppu-pc cpu) *rec-hw-pc*)) -2)))
+               (declare (type u64 off))
+               (setq ,(h "*SLICE-I*") (+ *rec-hw-base-i* off)))
+             nil)
+
+           (defun ,(h "HW-CPU-BLOCK") (k cpu left)
+             (declare (type u32 k) (type ppu cpu) (type u64 left) (ignorable k))
+             (let* ((sf (ldb (byte 1 63) (ppu-msr cpu)))
+                    (pc (if (= sf 0) (wrap 32 (ppu-pc cpu)) (ppu-pc cpu))))
+               (declare (type u32 sf) (type u64 pc))
+               (if (or (= *rec-enabled* 0) (= pc 0) (/= (logand pc 3) 0)
+                       (and (= sf 0) (>= pc #xFFFFF000)))
+                   0
+                   (let ((pa (,(h "HW-CODE-BLOCK-P") cpu pc)))
+                     (declare (type u64 pa))
+                     (if (= pa isa.ppc::+ppc64-fault+)
+                         0
+                         (let* ((pg (wrap 32 (ash pa -12)))
+                                (gen (aref ,(h "*HW-PAGE-GEN*") pg))
+                                (tag-pa (logior pa (ash (wrap 64 gen) 32))))
+                           (declare (type u32 pg gen) (type u64 tag-pa))
+                           (setq ,(h "*HW-REC-PAGE-PA*") (logand pa #xFFFFFFFFFFFFF000))
+                           (let* ((before *rec-blocks*)
+                                  (resets *rec-resets*)
+                                  (slot (rec-lookup pc)))
+                             (declare (type u64 before resets) (type u32 slot))
+                             (when (and (= *rec-blocks* before) (= *rec-resets* resets)
+                                        (/= (aref *rec-hw-pa* slot) tag-pa))
+                               (setq *rec-hw-pa-miss* (+ *rec-hw-pa-miss* 1))
+                               (rec-drop pc)
+                               (setq slot (rec-lookup pc)))
+                             (setf (aref *rec-hw-pa* slot) tag-pa)
+                             (let ((n (aref *rec-len* slot)))
+                               (declare (type u32 n))
+                               (if (and (> n 0) (<= n left))
+                                   (progn
+                                     (setq ,(h "*HW-MMIO-WRITTEN*") 0
+                                           *rec-hw-cur-pg* pg *rec-hw-cur-gen* gen
+                                           *rec-hw-pc* pc *rec-hw-base-i* ,(h "*SLICE-I*")
+                                           *rec-entered* (+ *rec-entered* 1))
+                                     (let ((ran (host-code-run (aref *rec-entry* slot) cpu)))
+                                       (declare (type u32 ran))
+                                       (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+                                         (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
+                                       (rec-count-run slot ran)
+                                       ran))
+                                   0)))))))))
+
+           (defun ,(h "HW-CPU-BLOCK-SAY") ()
+             (when (>= ,(find-symbol "*FMT-VERBOSE*" :lib) 1)
+               (host-write-string "run: code lines written ") (host-write-udec ,(h "*HW-CODE-WRITES*"))
+               (host-write-string ", page/gen remaps ") (host-write-udec *rec-hw-pa-miss*)
+               (host-newline))
+             nil))))))
+
 (define-gc-block)
+
+(define-hw-block)

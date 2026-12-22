@@ -65,12 +65,13 @@ set(XSPE_MACHINE_AUTO_GPUS vk sw)
 # the calling convention its programs are compiled to (src/core/abi.lisp: the HLE's arguments, the stack's facts)
 set(XSPE_MACHINE_ABI ppc64-elf)
 # lle (src/sys/ps3/hw/README.md; the user's choice of 2026-12-19, boot-direct at LV0): LV0 and then the
-# console's own hypervisor, LV1, run on the PPU's two threads with their 64-bit operating environment (the
-# model cellhv), every access through the PPU's translation to the real map of sys/ps3/hw; nothing of LV2, the
-# loader or the HLE is in the build. The guests run in their interpreters (no recompiler plans the hypervisor
-# state yet). Syscon, the NOR flash, the Cell's own registers and the SPEs' MMIO are described; isolated SPU
-# loaders stop at the isolation boundary. No SPU runs its code yet, and the RSX and most of the Southbridge
-# are not described: their real addresses are named by the run.
+# console's own hypervisor, LV1, or an OtherOS Linux kernel (--otheros) run on the PPU's two threads with
+# their 64-bit operating environment (the model cellhv), every access through the PPU's translation to the
+# real map of sys/ps3/hw; nothing of LV2, the loader or the HLE is in the build. The PPU is recompiled on
+# hosts with a ppc pair (XSPE_MACHINE_REC ppc; --interp interprets it). Syscon, the NOR flash, the Cell's own
+# registers and the SPEs' MMIO are described; isolated SPU loaders stop at the isolation boundary. No SPU runs
+# its code yet, and the RSX and most of the Southbridge are not described: their real addresses are named by
+# the run.
 list(APPEND XSPE_MACHINE_MODES lle)
 # the Southbridge's two ATA bridges (hw/patac.lisp) carry the shared ATA channel (src/dev/storage/ata)
 # and its USB controller (hw/usb.lisp) carries the shared OpenHCI controller (src/dev/usb/ohci)
@@ -84,7 +85,7 @@ if(XSPE_MODE STREQUAL "lle")
             "hypervisor state): -DXSPE_PPC_MODEL=cellhv")
     endif()
     set(XSPE_GUESTS ppc)
-    set(XSPE_MACHINE_REC)
+    set(XSPE_MACHINE_REC ppc)
     set(XSPE_MACHINE_AREAS)
     set(XSPE_MACHINE_SERVICE_AREAS)
     set(XSPE_MACHINE_START)

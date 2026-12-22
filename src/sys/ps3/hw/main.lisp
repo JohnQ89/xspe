@@ -44,7 +44,7 @@
 (defun machine-size () (+ 1280 (* 65536 720)))
 (defun machine-open () (present:present-video-mode 1280 720 16 9) 0)
 (define-machine-counters :frames *frames* :insns *insns* :clock (floor *ticks* (floor +ppu-hz+ 1000000))
-                         :loaded ((apply-options)))
+                         :loaded ((apply-options) (rec-reset-if-any)))
 (defun machine-peek (address) (declare (type u32 address)) (phys-read address 4))
 
 (defun present-lv1-fb ()
@@ -87,6 +87,7 @@
         (lv0ldr-handoff)
         (spp-keys-load (if (/= *opt-keys* arg-none) 1 0))))
   (cpu-reset)
+  (rec-reset-if-any)
   (setq *frames* 0 *next-frame* +frame-ticks+ *ticks* 0 *insns* 0)
   (if (= *lv1-active* 1)
       (say 1 "ps3: lle, OtherOS placed; both PPU threads at 0x100 on LV1")
@@ -116,6 +117,8 @@
   (say-sbpic)
   (say-patac)
   (say-lv1)
+  (rec-say-summary)
+  (hw-cpu-block-say)
   (say 1 "run: exceptions " (udec sys.ps3.hw::*faults*) ", interrupts " (udec sys.ps3.hw::*intrs*))
   (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", virtual "
        (udec (floor *ticks* (floor +ppu-hz+ 1000))) " ms, real " (udec (floor real-us 1000)) " ms"))

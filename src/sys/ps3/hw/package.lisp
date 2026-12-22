@@ -17,6 +17,8 @@
     #:+ppu-hz+ #:+tb-hz+ #:*ticks* #:*insns*
     ;; mem.lisp
     #:phys-read #:phys-write #:mem-reset #:say-unassigned #:say-gelic #:say-sbpic #:*unassigned*
+    #:hw-code-read #:hw-code-block-p #:hw-code-clear-lines
+    #:*hw-page-gen* #:*hw-code-writes* #:*hw-mmio-written* #:*hw-rec-page-pa*
     ;; sb.lisp
     #:sio-flush
     ;; patac.lisp
@@ -25,6 +27,7 @@
     #:sc-tty-flush
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
+    #:hw-cpu-block #:hw-cpu-block-say #:*slice-i* #:*now*
     ;; boot.lisp
     #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash #:load-otheros
     ;; spp.lisp
