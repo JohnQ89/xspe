@@ -110,7 +110,8 @@
 
 (declaim (notinline syslin-reset rec-aot-sys-native idiom-reset rec-aot-try-idiom
                     rec-aot-fp-max rec-aot-fp-reset-fn rec-aot-fp-plan-set rec-aot-fp-widths
-                    rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out))
+                    rec-aot-fp-own-p rec-aot-fp-own rec-aot-fp-live-mask rec-aot-fp-int-in rec-aot-fp-int-out
+                    rec-aot-recolour))
 (defun syslin-reset () nil)
 (defun rec-aot-sys-native (k) (declare (type u32 k) (ignore k)) nil)
 (defun idiom-reset () nil)
@@ -124,6 +125,7 @@
 (defun rec-aot-fp-live-mask (x) (declare (type u32 x) (ignore x)) 0)
 (defun rec-aot-fp-int-in (g) "guest register G is read as an integer" (declare (type u16 g) (ignore g)) nil)
 (defun rec-aot-fp-int-out (g) "guest register G was written in the context" (declare (type u16 g) (ignore g)) nil)
+(defun rec-aot-recolour (i j) (declare (type u64 i j) (ignore i j)) 0)
 
 (defun aot-word (a)
   "the 64-bit little-endian word at A of this program's flat memory"
@@ -2211,6 +2213,34 @@
            (case k ,@(loop for e in tab for k from 1
                            when (or (sixth e) (seventh e)) collect `(,k ,(bits (car e) (sixth e) (seventh e)))))
            nil)
+         (defun aot-lv-tied (k w) "the registers of word W's fields it both reads and writes, into *aot-lv-bits*"
+           (declare (type u32 k) (type u64 w))
+           (dotimes (j 4) (setf (aref *aot-lv-bits* j) 0))
+           (case k ,@(loop for e in tab for k from 1 for both = (intersection (fourth e) (sixth e))
+                           when both collect `(,k ,(bits (car e) both nil))))
+           nil)
+         (defun aot-lv-fixed (k) "1 when it reads or writes a register no field names" (declare (type u32 k))
+           ,(by-k (lambda (e) (if (or (fifth e) (seventh e)) 1 0))))
+         (defun aot-lv-rename (k w)
+           "word W with each register field it reads set to that register's *aot-lv-from*, each it writes to its *aot-lv-to*"
+           (declare (type u32 k) (type u64 w))
+           (case k ,@(loop for e in tab for k from 1
+                           when (or (fourth e) (sixth e))
+                             collect `(,k (let ((v w))
+                                            (declare (type u64 v))
+                                            ,@(mapcar (lambda (f)
+                                                        (let ((l (field (car e) f)))
+                                                          `(setq v (dpb (aref ,(if (member f (sixth e)) '*aot-lv-to* '*aot-lv-from*)
+                                                                              ,(get (car e) f))
+                                                                        (byte ,(third l) ,(second l)) v))))
+                                                      (union (fourth e) (sixth e)))
+                                            v)))
+             (t w)))
+         (defun aot-lv-reserved ()
+           ,(format nil "the lowest register ~(~A~) gives a fixed use: from it up none is another's" *aot-vn-abi*)
+           ,(reduce #'min (mapcar (lambda (r) (core::abi-reg-number *aot-vn-abi* r))
+                                  (append (mapcar #'second (core::abi *aot-vn-abi* :reserved))
+                                          (list (core::abi *aot-vn-abi* :link) (core::abi *aot-vn-abi* :sp))))))
          (defun aot-lv-exit (k w) "1 a call of the convention (*aot-vn-abi*), 2 a return of it, 0 another exit"
            (declare (type u32 k) (type u64 w))
            ,(by-k (lambda (e) (let ((x (ninth e)))
@@ -2230,7 +2260,11 @@
                                                                 (aot-lv-abi-numbers :return))))))
            nil)))))
 
-(declaim (type (simple-array u64 (4)) *aot-lv-bits* *aot-lv-out*))
+(declaim (type (simple-array u64 (4)) *aot-lv-bits* *aot-lv-out*) (type (simple-array u8 (256)) *aot-lv-from* *aot-lv-to*))
+(defparameter *aot-lv-from* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the register a word is to read in each one's place (aot-lv-rename)")
+(defparameter *aot-lv-to* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the register it is to write")
 (defparameter *aot-lv-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "a set of registers, a bit each: a word's reads or writes (aot-lv-uses, aot-lv-defs)")
 (defparameter *aot-lv-out* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -2643,6 +2677,75 @@
   (rec-vload-hot)
   nil)
 
+(defun aot-weigh-word (w idx wt end skip-b)
+  "the weight WT of each use of a register in W, code word IDX of a function that ends at code word END, onto the
+   tables *aot-fp-wts*, *aot-int-wts* and *aot-mem-wts*; SKIP-B the register of a constant the word before folds into
+   this one, 256 none -> the same for the next word"
+  (declare (type u64 w idx end) (type u32 wt skip-b))
+  (let* ((next 256)
+         (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
+         (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)))
+    (declare (type u64 d a b) (type u32 next) (type u8 op wc))
+    (cond
+      ;; Scalar FP arithmetic: all operands FP
+      ((and (>= op #x40) (<= op #x43))
+       (when (> wt 1) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
+       (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt) (aot-wt-add *aot-fp-wts* b wt))
+      ((or (= op #x44) (= op #x4C))
+       (when (> wt 1) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
+       (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt))
+      ;; Scalar FP compare: a, b FP; d integer result
+      ((and (>= op #x48) (<= op #x4B))
+       (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-fp-wts* a wt) (aot-wt-add *aot-fp-wts* b wt))
+      ;; itof/utof: d FP; a integer
+      ((or (= op #x4D) (= op #x4E))
+       (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
+      ;; ftoi/ftou: d integer; a FP
+      ((or (= op #x4F) (= op #x50))
+       (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-fp-wts* a wt))
+      ;; Type-polymorphic 32/64-bit loads, stores, and zext64 copies
+      ((and (= op #x20) (>= wc 2))
+       (aot-wt-add *aot-mem-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
+      ((and (= op #x21) (>= wc 2))
+       (aot-wt-add *aot-int-wts* a wt)
+       (when (/= b skip-b) (aot-wt-add *aot-mem-wts* b wt)))
+      ((and (= op #x18) (= wc 3))
+       (aot-wt-add *aot-mem-wts* d wt) (aot-wt-add *aot-mem-wts* a wt))
+      ;; Integer / memory / control-flow ops
+      ((or (and (>= op #x01) (<= op #x0D)) (and (>= op #x10) (<= op #x15)) (and (>= op #x24) (<= op #x29)))
+       (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-int-wts* a wt)
+       (when (/= b skip-b) (aot-wt-add *aot-int-wts* b wt)))
+      ((or (= op #x18) (= op #x19) (= op #x22) (= op #x1C) (= op #x20))
+       (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
+      ((or (= op #x21) (= op #x23))
+       (aot-wt-add *aot-int-wts* a wt)
+       (when (/= b skip-b) (aot-wt-add *aot-int-wts* b wt)))
+      ((or (= op #x1A) (= op #x1B))
+       ;; li/lih are type-polymorphic (also materialize 64-bit FP constants like 0.01);
+       ;; skip adding weight when li is immediately fused into an imm ALU/shift/cmp/st by fpreg.lisp!
+       (let ((fused 0))
+         (declare (type u8 fused))
+         (when (and (= op #x1A) (< (+ idx 1) end)
+                    (= (logand (mem-read 8 (+ +aot-mark+ (+ idx 1))) 9) 0)
+                    ;; the next word is the only one that reads it
+                    (not (aot-live-at-p (+ *aot-base* (* 8 (+ idx 2))) d)))
+           (let* ((w1 (aot-word (+ +aot-load+ (* 8 (+ idx 1)))))
+                  (op1 (ldb (byte 8 56) w1)) (wc1 (ldb (byte 4 52) w1))
+                  (rb1 (ldb (byte 8 0) w1)))
+             (declare (type u64 w1) (type u8 op1 wc1 rb1))
+             (when (and (= rb1 d)
+                        (or (and (>= wc1 2) (or (= op1 #x01) (= op1 #x02) (= op1 #x03) (and (>= op1 #x08) (<= op1 #x0D))
+                                                (and (>= op1 #x10) (<= op1 #x15))))
+                            (and (= op1 #x21) (or (= wc1 0) (= wc1 2)))))
+               (setq fused 1 next d))))
+         (when (= fused 0)
+           (aot-wt-add *aot-mem-wts* d wt))))
+      ((or (= op #x31) (= op #x32))
+       (aot-wt-add *aot-int-wts* d wt))
+      ((or (= op #x34) (= op #x35))
+       (aot-wt-add *aot-int-wts* a wt)))
+    next))
+
 (defun aot-frame-begin (i)
   "the frame of the function whose first word is code word I: its extent, exact per-word liveness
    in +aot-live+, exponential 8^depth loop-weighted scalar-FP and integer residency plans (core:loopres)"
@@ -2711,6 +2814,9 @@
                     (when (/= cut 0)
                       (mem-write 8 (+ +aot-mark+ cut) (logior (mem-read 8 (+ +aot-mark+ cut)) 65))
                       (setq blk-lo cut run (+ (- idx cut) 1))))))))))
+    ;; its registers numbered again by live range (tools/cbcaot/recolour.lisp): the words and their liveness are new
+    (when (= (rec-aot-recolour i j) 1)
+      (aot-live-fn i j))
     (dotimes (r 256)
       (setf (aref *aot-fp-wts* r) 0 (aref *aot-int-wts* r) 0
             (aref *aot-mem-wts* r) 0 (aref *aot-hdr-wts* r) 0
@@ -2751,71 +2857,10 @@
                   (dotimes (b 64)
                     (when (logbitp b bits)
                       (aot-wt-add *aot-hdr-wts* (+ (* 64 k) b) hwt))))))))
-        (let ((cur-skip-b skip-b))
-          (declare (type u32 cur-skip-b))
-          (setq skip-b 256)
-          (when (= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 8) 0)
-            (let* ((wt (core:loopres-depth-weight depth))
-                   (w (aot-word (+ +aot-load+ (* 8 (+ i q)))))
-                   (op (ldb (byte 8 56) w)) (wc (ldb (byte 4 52) w))
-                   (d (ldb (byte 8 32) w)) (a (ldb (byte 8 16) w)) (b (ldb (byte 8 0) w)))
-              (declare (type u32 wt) (type u64 w d a b) (type u8 op wc))
-              (cond
-                ;; Scalar FP arithmetic: all operands FP
-                ((and (>= op #x40) (<= op #x43))
-                 (when (> depth 0) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
-                 (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt) (aot-wt-add *aot-fp-wts* b wt))
-                ((or (= op #x44) (= op #x4C))
-                 (when (> depth 0) (setf (aref *aot-fp-loop-wr* (logand d 255)) 1))
-                 (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-fp-wts* a wt))
-                ;; Scalar FP compare: a, b FP; d integer result
-                ((and (>= op #x48) (<= op #x4B))
-                 (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-fp-wts* a wt) (aot-wt-add *aot-fp-wts* b wt))
-                ;; itof/utof: d FP; a integer
-                ((or (= op #x4D) (= op #x4E))
-                 (aot-wt-add *aot-fp-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
-                ;; ftoi/ftou: d integer; a FP
-                ((or (= op #x4F) (= op #x50))
-                 (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-fp-wts* a wt))
-                ;; Type-polymorphic 32/64-bit loads, stores, and zext64 copies
-                ((and (= op #x20) (>= wc 2))
-                 (aot-wt-add *aot-mem-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
-                ((and (= op #x21) (>= wc 2))
-                 (aot-wt-add *aot-int-wts* a wt)
-                 (when (/= b cur-skip-b) (aot-wt-add *aot-mem-wts* b wt)))
-                ((and (= op #x18) (= wc 3))
-                 (aot-wt-add *aot-mem-wts* d wt) (aot-wt-add *aot-mem-wts* a wt))
-                ;; Integer / memory / control-flow ops
-                ((or (and (>= op #x01) (<= op #x0D)) (and (>= op #x10) (<= op #x15)) (and (>= op #x24) (<= op #x29)))
-                 (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-int-wts* a wt)
-                 (when (/= b cur-skip-b) (aot-wt-add *aot-int-wts* b wt)))
-                ((or (= op #x18) (= op #x19) (= op #x22) (= op #x1C) (= op #x20))
-                 (aot-wt-add *aot-int-wts* d wt) (aot-wt-add *aot-int-wts* a wt))
-                ((or (= op #x21) (= op #x23))
-                 (aot-wt-add *aot-int-wts* a wt)
-                 (when (/= b cur-skip-b) (aot-wt-add *aot-int-wts* b wt)))
-                ((or (= op #x1A) (= op #x1B))
-                 ;; li/lih are type-polymorphic (also materialize 64-bit FP constants like 0.01);
-                 ;; skip adding weight when li is immediately fused into an imm ALU/shift/cmp/st by fpreg.lisp!
-                 (let ((fused 0))
-                   (declare (type u8 fused))
-                   (when (and (= op #x1A) (< (+ q 1) len) (>= d 16) (< d 80)
-                              (= (logand (mem-read 8 (+ +aot-mark+ (+ i q 1))) 9) 0))
-                     (let* ((w1 (aot-word (+ +aot-load+ (* 8 (+ i q 1)))))
-                            (op1 (ldb (byte 8 56) w1)) (wc1 (ldb (byte 4 52) w1))
-                            (rb1 (ldb (byte 8 0) w1)))
-                       (declare (type u64 w1) (type u8 op1 wc1 rb1))
-                       (when (and (= rb1 d)
-                                  (or (and (>= wc1 2) (or (= op1 #x01) (= op1 #x02) (= op1 #x03) (and (>= op1 #x08) (<= op1 #x0D))
-                                                          (and (>= op1 #x10) (<= op1 #x15))))
-                                      (and (= op1 #x21) (or (= wc1 0) (= wc1 2)))))
-                         (setq fused 1 skip-b d))))
-                   (when (= fused 0)
-                     (aot-wt-add *aot-mem-wts* d wt))))
-                ((or (= op #x31) (= op #x32))
-                 (aot-wt-add *aot-int-wts* d wt))
-                ((or (= op #x34) (= op #x35))
-                 (aot-wt-add *aot-int-wts* a wt))))))))
+        (setq skip-b (if (= (logand (mem-read 8 (+ +aot-mark+ (+ i q))) 8) 0)
+                         (aot-weigh-word (aot-word (+ +aot-load+ (* 8 (+ i q)))) (+ i q)
+                                         (core:loopres-depth-weight depth) j skip-b)
+                         256))))
     (rec-aot-fp-widths i len)
     ;; Fold polymorphic load/store/copy/li weights (and loop-header live-in bonus for used non-ABI regs + sp)
     ;; into FP for pure-FP locals (r16..r253), else into INT; keep ABI regs (r0..r15, r254..r255) in INT.

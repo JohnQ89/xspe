@@ -458,6 +458,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_thread
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${cc_t}/thread.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_thread -P ${cc_t}/thread.cmake)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+            set(cc_regs_extra)
+            if(XSPE_LLVM_OBJDUMP)
+                list(APPEND cc_regs_extra "-DOBJDUMP=${XSPE_LLVM_OBJDUMP}")
+            endif()
+            add_test(NAME xcc_native_regs
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/native_regs.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_native_regs -P ${cc_t}/native_regs.cmake)
+        endif()
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
                 -DSRC=${cc_t}/opt.c -DSMALL=${cc_t}/small.c
