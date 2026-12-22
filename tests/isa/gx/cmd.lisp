@@ -151,6 +151,12 @@
   (show "gaps: opcode lighting primitive clip format (0 0 0 0 0)"
         (list (gx-gap-count *g* +gap-opcode+) (gx-gap-count *g* +gap-lighting+) (gx-gap-count *g* +gap-primitive+)
               (gx-gap-count *g* +gap-clip+) (gx-gap-count *g* +gap-format+)))
+  ;; fog: its kind is F1h's bits 21-23 (GX_SetFog); EEh holds A, 20 bits
+  (bp-load #xEE #xE00000) (quad 400 40 402 42 -2 #xFFFFFFFF)
+  (show "EEh's high bits ask for no fog (0)" (gx-gap-count *g* +gap-fog+))
+  (bp-load #xEE 0) (bp-load #xF1 (ash 2 21)) (quad 400 40 402 42 -2 #xFFFFFFFF)
+  (show "F1h's kind 2 on 4 pixels: said to be left out (4)" (gx-gap-count *g* +gap-fog+))
+  (bp-load #xF1 0)
   nil)
 
 (run-cmd)

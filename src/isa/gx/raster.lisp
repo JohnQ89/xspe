@@ -363,7 +363,7 @@
                (out (rgba (logand (aref tr (* 4 cd)) 255) (logand (aref tr (+ (* 4 cd) 1)) 255)
                           (logand (aref tr (+ (* 4 cd) 2)) 255) (logand (aref tr (+ (* 4 ad) 3)) 255))))
           (declare (type (unsigned-byte 2) cd ad) (type u32 out))
-          (when (/= (bpf g #xEE 21 3) 0) (gx-gap g +gap-fog+))
+          (when (/= (gx-get g FOG_C type) 0) (gx-gap g +gap-fog+))
           (when (and (alpha-test-passes g (ch out 3)) (or early (depth-test g i z)))
             (efb-store g i out)
             (setf (fl-pixels g) (wrap 64 (+ (fl-pixels g) 1))))))))
