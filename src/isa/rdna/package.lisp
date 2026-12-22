@@ -44,7 +44,7 @@
     #:amdgpu-ctx-create #:amdgpu-ctx-destroy
     #:amdgpu-syncobj-create #:amdgpu-syncobj-destroy #:amdgpu-bo-alloc #:amdgpu-bo-userptr #:amdgpu-bo-free
     #:amdgpu-bo-export-dmabuf #:amdgpu-bo-import-dmabuf
-    #:amdgpu-submit #:amdgpu-submit-at #:amdgpu-wait-cs #:amdgpu-wait-cs-seq #:amdgpu-wait-syncobj #:amdgpu-close
+    #:amdgpu-submit #:amdgpu-submit-at #:amdgpu-submit-fenced #:amdgpu-fence-take #:amdgpu-fence-give #:amdgpu-wait-cs #:amdgpu-wait-cs-seq #:amdgpu-wait-syncobj #:amdgpu-close
     #:amdgpu-fd #:amdgpu-ctx #:amdgpu-device-id #:amdgpu-family #:amdgpu-cu-count
     #:amdgpu-ids-flags #:amdgpu-pcie-gen #:amdgpu-pcie-num-lanes #:amdgpu-vram-total #:amdgpu-vram-visible
     #:amdgpu-gpu-counter-freq #:amdgpu-wave-size #:amdgpu-gc-major #:amdgpu-gc-minor

@@ -174,6 +174,7 @@
       ("DRM_IOCTL_SYNCOBJ_CREATE"    :rw #x64 #xBF "drm_syncobj_create")
       ("DRM_IOCTL_SYNCOBJ_DESTROY"   :rw #x64 #xC0 "drm_syncobj_destroy")
       ("DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD" :rw #x64 #xC1 "drm_syncobj_handle")
+      ("DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE" :rw #x64 #xC2 "drm_syncobj_handle")
       ("DRM_IOCTL_SYNCOBJ_EVENTFD"   :rw #x64 #xCF "drm_syncobj_eventfd")
       ("DRM_IOCTL_SYNCOBJ_WAIT"      :rw #x64 #xC3 "drm_syncobj_wait")
       ("DRM_IOCTL_AMDGPU_GEM_CREATE" :rw #x64 #x40 "drm_amdgpu_gem_create_in")
@@ -254,6 +255,7 @@
       ("DRM_CLOEXEC" #x80000)
       ("DRM_RDWR" #x2)
       ("DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE" #x1)
+      ("DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE" #x1)
       ;; syncobj wait flags
       ("DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL" #x1)
       ;; families
@@ -321,6 +323,18 @@
     (format t "~{ ~{~A=~X~}~}"
             (mapcar (lambda (f) (list (first f) (amdgpu-ref-get (+ base (second f)) (min 8 (third f)))))
                     (fourth (amdgpu-struct struct))))))
+
+(defvar *amdgpu-ref-no-files* nil "true: the reference kernel has no descriptor left for a sync file (EMFILE)")
+(defvar *amdgpu-ref-syncobjs* nil "((handle . the sync file it holds, or nil) ...), the reference kernel's live syncobjs")
+(defun amdgpu-ref-cs-waits ()
+  "the sync files that the CS in the argument block waits for (its SYNCOBJ_IN chunks)"
+  (flet ((at (ptr) (- (amdgpu-ref-get ptr 8) +amdgpu-ref-arg-base+)))
+    (let ((chunks (at (first (amdgpu-field "drm_amdgpu_cs_in" "chunks")))))
+      (loop for i below (amdgpu-ref-get (first (amdgpu-field "drm_amdgpu_cs_in" "num_chunks")) 4)
+            for c = (at (+ chunks (* 8 i)))
+            when (= (amdgpu-ref-get c 4) (amdgpu-const "AMDGPU_CHUNK_ID_SYNCOBJ_IN"))
+              collect (cdr (assoc (amdgpu-ref-get (at (+ c (first (amdgpu-field "drm_amdgpu_cs_chunk" "chunk_data")))) 4)
+                                  *amdgpu-ref-syncobjs*))))))
 
 (defun amdgpu-ref-ioctl (fd request)
   "the Lisp reference kernel for ctil --eval tests"
@@ -433,12 +447,30 @@
          (let ((h (amdgpu-ref-get 0 4)))
            (put "drm_amdgpu_gem_mmap_out" 0 "addr_ptr" (* #x10000 h))))
         ((string= name "DRM_IOCTL_AMDGPU_CS")
+         (let ((waits (amdgpu-ref-cs-waits)))
+           (when waits (format t "  waits for the sync files~{ ~A~}~%" waits)))
          (incf *amdgpu-ref-seq*)
          (put "drm_amdgpu_cs_out" 0 "handle" *amdgpu-ref-seq*))
         ((string= name "DRM_IOCTL_AMDGPU_WAIT_CS")
          (put "drm_amdgpu_wait_cs_out" 0 "status" 0))
         ((string= name "DRM_IOCTL_SYNCOBJ_CREATE")
-         (put "drm_syncobj_create" 0 "handle" 1))
+         (push (cons (+ 1 (length *amdgpu-ref-syncobjs*)) nil) *amdgpu-ref-syncobjs*)
+         (put "drm_syncobj_create" 0 "handle" (length *amdgpu-ref-syncobjs*)))
+        ((string= name "DRM_IOCTL_SYNCOBJ_DESTROY")
+         (setq *amdgpu-ref-syncobjs* (remove (amdgpu-ref-get 0 4) *amdgpu-ref-syncobjs* :key #'car)))
+        ;; a submit's sync file is 200 and its number; a file that is none is refused, as the kernel does
+        ((string= name "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD")
+         (when *amdgpu-ref-no-files*
+           (setq *amdgpu-ref-errno* 24)
+           (return-from amdgpu-ref-ioctl -24))
+         (put "drm_syncobj_handle" 0 "fd" (+ 200 *amdgpu-ref-seq*)))
+        ((string= name "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE")
+         (let ((f (amdgpu-ref-get (first (amdgpu-field "drm_syncobj_handle" "fd")) 4))
+               (s (assoc (amdgpu-ref-get 0 4) *amdgpu-ref-syncobjs*)))
+           (when (or (null s) (< f 200) (> f 999))
+             (setq *amdgpu-ref-errno* 22)
+             (return-from amdgpu-ref-ioctl -22))
+           (setf (cdr s) f)))
         ((string= name "DRM_IOCTL_PRIME_HANDLE_TO_FD")
          (let ((h (amdgpu-ref-get 0 4)))
            (put "drm_prime_handle" 0 "fd" (+ 100 h))))
@@ -638,6 +670,8 @@
    :type (simple-array (unsigned-byte 64) (16)))
   (bo-always-valid (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (16)))
+  (wait-syncobj-handle 0 :type u32)     ; the sync file a submit waits for goes in it (made at the first)
+  (cs-wait 0 :type u8)                  ; 1: the next submit waits for it
   (last-cs-nbos 0 :type u32)
   (cs-userptr 1 :type u8))
 
@@ -853,23 +887,35 @@
     (setf (amdgpu-ctx g) 0))
   nil)
 
-(defun amdgpu-syncobj-create (g)
-  "create a DRM syncobj for fence waits -> 1 or 0"
+(defun amdgpu-syncobj-new (g)
+  "a DRM syncobj's handle, or 0 with why"
   (declare (type amdgpu g))
   (host-amdgpu-arg-clear)
   (let ((rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_SYNCOBJ_CREATE"))))
     (declare (type (signed-byte 32) rc))
     (if (< rc 0)
         (progn (amdgpu-say-failed "SYNCOBJ_CREATE" (- rc)) 0)
-        (progn (setf (amdgpu-syncobj g) (amdgpu-get 0 "drm_syncobj_create" "handle")) 1))))
+        (amdgpu-get 0 "drm_syncobj_create" "handle"))))
+
+(defun amdgpu-syncobj-drop (g handle)
+  (declare (type amdgpu g) (type u32 handle))
+  (when (/= handle 0)
+    (host-amdgpu-arg-clear)
+    (amdgpu-put 0 "drm_syncobj_destroy" "handle" handle)
+    (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_SYNCOBJ_DESTROY")))
+  nil)
+
+(defun amdgpu-syncobj-create (g)
+  "create a DRM syncobj for fence waits -> 1 or 0"
+  (declare (type amdgpu g))
+  (setf (amdgpu-syncobj g) (amdgpu-syncobj-new g))
+  (if (= (amdgpu-syncobj g) 0) 0 1))
 
 (defun amdgpu-syncobj-destroy (g)
   (declare (type amdgpu g))
-  (when (/= (amdgpu-syncobj g) 0)
-    (host-amdgpu-arg-clear)
-    (amdgpu-put 0 "drm_syncobj_destroy" "handle" (amdgpu-syncobj g))
-    (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_SYNCOBJ_DESTROY"))
-    (setf (amdgpu-syncobj g) 0))
+  (amdgpu-syncobj-drop g (amdgpu-syncobj g))
+  (amdgpu-syncobj-drop g (amdgpu-wait-syncobj-handle g))
+  (setf (amdgpu-syncobj g) 0 (amdgpu-wait-syncobj-handle g) 0 (amdgpu-cs-wait g) 0)
   nil)
 
 (defun amdgpu-align-up (v align)
@@ -1005,6 +1051,10 @@
   (declare (type amdgpu g) (type (signed-byte 32) slot))
   (when (or (< slot 0) (>= slot +amdgpu-max-bos+) (= (aref (amdgpu-bo-alive g) slot) 0))
     (return-from amdgpu-bo-export-dmabuf -1))
+  (when (= (aref (amdgpu-bo-always-valid g) slot) 1)
+    (host-write-string "amdgpu: BO ") (host-write-dec slot)
+    (host-write-string " is not shared: it was made VM_ALWAYS_VALID, for this device alone") (host-newline)
+    (return-from amdgpu-bo-export-dmabuf -1))
   (host-amdgpu-arg-clear)
   (amdgpu-put 0 "drm_prime_handle" "handle" (aref (amdgpu-bo-handle g) slot))
   (amdgpu-put 0 "drm_prime_handle" "flags" (logior (amdgpu-const "DRM_CLOEXEC") (amdgpu-const "DRM_RDWR")))
@@ -1104,9 +1154,10 @@
   ;;   128  drm_amdgpu_cs_chunk[0] (IB, 16)
   ;;   144  drm_amdgpu_cs_chunk[1] (BO_HANDLES, 16)
   ;;   160  drm_amdgpu_cs_chunk[2] (SYNCOBJ_OUT, 16)
+  ;;   176  drm_amdgpu_cs_chunk[3] (SYNCOBJ_IN, 16), only when a sync file is waited for
   ;;   256  drm_amdgpu_cs_chunk_ib (32)
   ;;   320  drm_amdgpu_bo_list_in (24)
-  ;;   384  drm_amdgpu_cs_chunk_sem (4)
+  ;;   384  drm_amdgpu_cs_chunk_sem (4), and at 388 the one waited for
   ;;   512  drm_amdgpu_bo_list_entry[16] (128)
   (host-amdgpu-arg-clear)
   (let ((nbo 0) (nchunks 1))
@@ -1153,6 +1204,15 @@
       (amdgpu-put 160 "drm_amdgpu_cs_chunk" "chunk_data" (host-amdgpu-arg-addr 384))
       (host-amdgpu-arg-set64 (+ 64 (* nchunks 8)) (host-amdgpu-arg-addr 160))
       (setq nchunks (+ nchunks 1)))
+    ;; optional chunk: SYNCOBJ_IN, for this submit alone (AMDGPU-FENCE-TAKE)
+    (when (= (amdgpu-cs-wait g) 1)
+      (setf (amdgpu-cs-wait g) 0)
+      (amdgpu-put 388 "drm_amdgpu_cs_chunk_sem" "handle" (amdgpu-wait-syncobj-handle g))
+      (amdgpu-put 176 "drm_amdgpu_cs_chunk" "chunk_id" (amdgpu-const "AMDGPU_CHUNK_ID_SYNCOBJ_IN"))
+      (amdgpu-put 176 "drm_amdgpu_cs_chunk" "length_dw" 1)
+      (amdgpu-put 176 "drm_amdgpu_cs_chunk" "chunk_data" (host-amdgpu-arg-addr 388))
+      (host-amdgpu-arg-set64 (+ 64 (* nchunks 8)) (host-amdgpu-arg-addr 176))
+      (setq nchunks (+ nchunks 1)))
     ;; cs_in
     (amdgpu-put 0 "drm_amdgpu_cs_in" "ctx_id" (amdgpu-ctx g))
     (amdgpu-put 0 "drm_amdgpu_cs_in" "bo_list_handle" 0)
@@ -1169,6 +1229,60 @@
   "submit IB-DWORDS dwords of BO IB-SLOT (at byte offset 0) to IP-TYPE/RING -> 1 or 0"
   (declare (type amdgpu g) (type u32 ip-type ring ib-dwords ib-flags) (type (signed-byte 32) ib-slot))
   (amdgpu-submit-at g ip-type ring ib-slot 0 ib-dwords ib-flags))
+
+;;; The order between units (another GPU, another driver, the CPU): a sync file, as src/isa/i915/drm.lisp's. A submit
+;;; takes one at most and gives the one of its end; the CPU waits in none of these. The caller closes both. When the
+;;; file is signalled, what the submit wrote is every unit's to read: the flush is the batch's own (its last packets).
+;;; "Not submitted" and "submitted, with no file" are two answers: after the second the work runs.
+
+(defun amdgpu-fence-take (g fence)
+  "the next submit waits for the sync file FENCE, any driver's (-1: for none) -> 1, or 0 with why"
+  (declare (type amdgpu g) (type (signed-byte 32) fence))
+  (setf (amdgpu-cs-wait g) 0)
+  (when (< fence 0) (return-from amdgpu-fence-take 1))
+  (when (= (amdgpu-wait-syncobj-handle g) 0)
+    (setf (amdgpu-wait-syncobj-handle g) (amdgpu-syncobj-new g))
+    (when (= (amdgpu-wait-syncobj-handle g) 0) (return-from amdgpu-fence-take 0)))
+  (host-amdgpu-arg-clear)
+  (amdgpu-put 0 "drm_syncobj_handle" "handle" (amdgpu-wait-syncobj-handle g))
+  (amdgpu-put 0 "drm_syncobj_handle" "flags" (amdgpu-const "DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE"))
+  (amdgpu-put 0 "drm_syncobj_handle" "fd" (wrap 32 fence))
+  (let ((rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE"))))
+    (declare (type (signed-byte 32) rc))
+    (when (< rc 0)
+      (host-write-string "amdgpu: no submit can wait for the descriptor ") (host-write-dec fence) (host-write-string ": ")
+      (host-amdgpu-say-errno (- rc))
+      (host-write-string " (errno ") (host-write-dec (- rc)) (host-write-string ")") (host-newline)
+      (return-from amdgpu-fence-take 0)))
+  (setf (amdgpu-cs-wait g) 1)
+  1)
+
+(defun amdgpu-fence-give (g)
+  "the sync file of the last submit's end -> its descriptor (the caller closes it), or -1 with why"
+  (declare (type amdgpu g))
+  (when (= (amdgpu-syncobj g) 0)
+    (host-write-string "amdgpu: no sync file of a submit: the device has no syncobj") (host-newline)
+    (return-from amdgpu-fence-give -1))
+  (host-amdgpu-arg-clear)
+  (amdgpu-put 0 "drm_syncobj_handle" "handle" (amdgpu-syncobj g))
+  (amdgpu-put 0 "drm_syncobj_handle" "flags" (amdgpu-const "DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE"))
+  (let ((rc (host-amdgpu-ioctl (amdgpu-fd g) (amdgpu-ioctl "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD"))))
+    (declare (type (signed-byte 32) rc))
+    (if (< rc 0)
+        (progn (amdgpu-say-failed "SYNCOBJ_HANDLE_TO_FD" (- rc)) -1)
+        (sext 32 (amdgpu-get 0 "drm_syncobj_handle" "fd")))))
+
+(defun amdgpu-submit-fenced (g ip-type ring ib-slot ib-byte-off ib-dwords ib-flags fence-in)
+  "AMDGPU-SUBMIT-AT after the sync file FENCE-IN (-1: none) -> the sync file of its end (the caller closes it); -1 with
+   why: nothing was submitted; -2 with why: it was submitted and runs, but there is no file of its end (the CPU can
+   still wait for it, AMDGPU-WAIT-SYNCOBJ: the work must not be submitted again)"
+  (declare (type amdgpu g) (type u32 ip-type ring ib-byte-off ib-dwords ib-flags)
+           (type (signed-byte 32) ib-slot fence-in))
+  (cond ((= (amdgpu-fence-take g fence-in) 0) -1)
+        ((= (amdgpu-submit-at g ip-type ring ib-slot ib-byte-off ib-dwords ib-flags) 0) -1)
+        (t (let ((fence (amdgpu-fence-give g)))
+             (declare (type (signed-byte 32) fence))
+             (if (< fence 0) -2 fence)))))
 
 (defun amdgpu-wait-cs-seq (g ip-type ring seq timeout-ms)
   "wait for submission fence SEQ on IP-TYPE/RING via DRM_IOCTL_AMDGPU_WAIT_CS (TIMEOUT-MS ms) -> 1 done, 0 failed/busy"

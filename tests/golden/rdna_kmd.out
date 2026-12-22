@@ -5,6 +5,7 @@ DRM_IOCTL_PRIME_FD_TO_HANDLE: C00C642E
 DRM_IOCTL_SYNCOBJ_CREATE: C00864BF
 DRM_IOCTL_SYNCOBJ_DESTROY: C00864C0
 DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD: C01864C1
+DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE: C01864C2
 DRM_IOCTL_SYNCOBJ_EVENTFD: C01864CF
 DRM_IOCTL_SYNCOBJ_WAIT: C02864C3
 DRM_IOCTL_AMDGPU_GEM_CREATE: C0206440
@@ -163,4 +164,31 @@ ioctl DRM_IOCTL_AMDGPU_GEM_VA (40406448) on fd 4: handle=4 _pad=0 operation=2 fl
 ioctl DRM_IOCTL_GEM_CLOSE (40086409) on fd 4: handle=4 pad=0
 ioctl DRM_IOCTL_SYNCOBJ_DESTROY (C00864C0) on fd 4: handle=1 pad=0
 ioctl DRM_IOCTL_AMDGPU_CTX (C0106442) on fd 4: op=2 flags=0 ctx_id=1 priority=0
+
+fences:
+a submit that waits for none:
+  its end is the sync file 201
+a submit after the one before:
+  waits for the sync files 201
+  its end is the sync file 202
+a submit after another unit's:
+  waits for the sync files 900
+  its end is the sync file 203
+a plain submit then: 1
+a file that is no sync file:
+amdgpu: no submit can wait for the descriptor 7: an error (errno 22)
+  its end is the sync file -1
+the next, that waits for none:
+  its end is the sync file 205
+a submit whose end gets no file:
+amdgpu: SYNCOBJ_HANDLE_TO_FD: an error (errno 24)
+  its end is the sync file -2
+a file that is no sync file, then:
+amdgpu: no submit can wait for the descriptor 7: an error (errno 22)
+  its end is the sync file -1
+submits made: 6, syncobjs: 2
+amdgpu: BO 1 is not shared: it was made VM_ALWAYS_VALID, for this device alone
+a buffer of this device alone, exported: -1
+one that may be shared: a descriptor
+after the close, syncobjs: 0
 [exit 0]
