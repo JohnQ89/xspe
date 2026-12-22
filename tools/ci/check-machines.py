@@ -46,6 +46,7 @@ DEFAULT_CASES = (
     ('psp', 'vk', ()),
     ('ctr', 'vk', ()),
     ('gc', 'vk', ()),
+    ('wii', 'vk', ()),
     ('android/arm64', 'sw', ()),
 )
 
