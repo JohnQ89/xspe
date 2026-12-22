@@ -609,20 +609,23 @@ xspe_eval_test(rec_devirt ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${PROJE
     ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/devirt.lisp)
 # the same fold made from the A32 description on the Vita's model, a9, whatever the build's XSPE_A32_MODELS, the
 # aapcs32 model (a function pointer's bit 0 selecting T32): each instruction's condition, BX and BLX interworking,
-# the target's instruction set from the slot's word, the fold's refusals
+# the target's instruction set from the slot's word, the fold's refusals. The fold reads a load as a read of memory,
+# so the description comes without a machine's bus (the GBA's and the DS's builds have one), here and below
 xspe_isa_with_models(rec_devirt_a32_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
+list(REMOVE_ITEM rec_devirt_a32_isa ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/bus.lisp)
 xspe_eval_test(rec_devirt_a32 ${XSPE_CORE} ${rec_devirt_a32_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/devirta32.lisp)
 # the same fold made from the PPU description, the ppc64-elf model (the PS3: 4-byte pointers, a slot an OPD's
 # address): the vptr, the slot, the OPD's entry, the call through CTR or LR; conditional calls, the fold's refusals
-xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${XSPE_PPC} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/devirtppc.lisp)
+xspe_ppc_files(rec_devirt_ppc_isa cell OFF)
+xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/devirtppc.lisp)
 # declarative DEFINSN loop-idiom recognition (src/rec/idiom.lisp) across 5 guest ISAs (A64, PPU, A32, CBC, RV64):
 # proves zero hardcoded guest opcodes and formal soundness rejection on all 5 ISAs
 xspe_rv64_files(rec_idiom_rv64_isa rv64g)
-xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_PPC} ${rec_devirt_a32_isa} ${XSPE_CBC}
+xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
     ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiom_multi.lisp)
 # the units and slots of the hosts' register files and views, their encodings' reach, and the vector lists the
