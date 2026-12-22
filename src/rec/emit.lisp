@@ -1187,7 +1187,11 @@
         "after a seeded variant's native code: a branch past the interpreter's way, that way (SLOW lands there),
          and the two joined"
         (declare (type u32 slow) (type u64 insn))
+        ;; the aliases the code wrote. A float home (tools/cbcaot/fpreg.lisp) was stored before the branch to SLOW, and
+        ;; the slot of the one the instruction writes has its result by now: rec-aot-post-insn loads it from there
+        (setq *rec-aot-in-frame-store* 1)
         (rec-flush-dirty)
+        (setq *rec-aot-in-frame-store* 0)
         (,skip)
         (let ((done *rec-pos*))
           (declare (type u32 done))

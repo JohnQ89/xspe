@@ -37,6 +37,15 @@ negated(const float *p, int n, float y)
 	return -(s * 0.0f + y);
 }
 
+/* a division's result in one of the loop's temporaries: the division has a way through the interpreter (by zero) */
+NOINLINE float
+divided(const float *p, int n, float y, unsigned a, unsigned b)
+{
+	float s = 0;
+	LOOP(s, p, n, y);
+	return s * 0.0f + (float)(a / b);
+}
+
 static float twice(float x) { return x * 2; }
 static float half(float x) { return x / 2; }
 static float (*const op[2])(float) = { twice, half };
@@ -273,6 +282,7 @@ main(void)
 	check("1.5f * -3.0f", times_minus_three(data, 4, 1.5f) == -4.5f);
 	check("-(-2.0f)", negated(data, 4, -2.0f) == 2.0f);
 	check("-(1.5f)", negated(data, 4, 1.5f) == -1.5f);
+	check("100 / 7", divided(data, 4, 1.5f, 100, 7) == 14.0f);
 	check("twice by its address", called(data, 4, 1.5f, 0) == 3.0f);
 	check("half by its address", called(data, 4, 1.5f, 1) == 0.75f);
 	check("0 below 2^40 + 7", below(0) == 1);
