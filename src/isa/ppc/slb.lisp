@@ -9,9 +9,9 @@
 ;;;; the exception in ppu-exc (DAR and DSISR for a data fault, fault-srr1 for an instruction one),
 ;;;; and the machine's access returns nothing and writes nothing.
 ;;;;
-;;;; There is no TLB: each virtual access walks the page table, and a tlbie has nothing to act
-;;;; on (oea64.lisp). That is correct; it is slower than a TLB, and a TLB may be added later
-;;;; with the same results.
+;;;; Each thread keeps the translations it used last (ppu-tlb-ea, ppu-tlb-pa). The Cell's TLB is one for both
+;;;; threads, so what invalidates it (tlbie, tlbiel, a write of SDR1) clears both copies (ppu-tlb-invalidated,
+;;;; ppu-shared-spr-written: the machine's); an SLB instruction clears its own thread's.
 ;;;;
 ;;;; The SLB entry (4.4.1, Figure 21): slb-e holds the ESID word, bits 27:63 LSB-0 (manual ESID
 ;;;; 0:35 at LSB 63:28, V at LSB 27); slb-v holds the VSID word, the VSID 52 bits at LSB 63:12 and

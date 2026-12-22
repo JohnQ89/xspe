@@ -231,7 +231,14 @@
                (setf (aref (ppu-spr c) n) v (ppu-hdec-tb c) (ppu-hdec-tb cpu)))
               ((or (= n isa.ppc::+spr-tbl-w+) (= n isa.ppc::+spr-tbu-w+))
                (setf (ppu-tbo c) (ppu-tbo cpu)))
-              (t (setf (aref (ppu-spr c) n) v))))))
+              (t (setf (aref (ppu-spr c) n) v)
+                 (when (= n isa.ppc::+spr-sdr1+) (isa.ppc::ppc64-tlb-flush c)))))))
+  nil)
+
+;; the TLB is one for both threads (isa.ppc's ppu-tlb-invalidated)
+(defun ppu-tlb-invalidated (cpu)
+  (declare (type ppu cpu) (ignore cpu))
+  (dotimes (k +threads+) (isa.ppc::ppc64-tlb-flush (aref *threads* k)))
   nil)
 
 ;; TSRR: the other thread's SPR N (isa.ppc's ppu-other-spr)

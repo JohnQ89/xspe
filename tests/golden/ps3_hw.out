@@ -169,6 +169,9 @@ the last parameter byte (expect AF); +004 (expect 11: bit 31 cleared); +100 (exp
 +100 after 2 is written back (expect 0); source 5's input (expect 0): 0 0
 ps3: encdec: descriptor 080000060: command 4100 is not described: the run stops
 a run with command 0x4100: +100 (expect 1), source 5's input (expect 1): 1 1
+a page as threads 0 and 1 read it (expect 11111111 twice): 11111111 11111111
+moved, then tlbie by thread 0: its exception (expect 0), both threads' word (expect 22222222 twice): 0 22222222 22222222
+SDR1 at another table, written by thread 0: its exception (expect 0), both threads' word (expect 33333333 twice): 0 33333333 33333333
 cross-page bus64: low page tail, high page head, read back: 11223344 55667788 1122334455667788
 bus128 with bit 63 set: hi64, lo64: FEDCBA9876543210 123456789ABCDEF
 lv1_allocate_memory 16 MiB: status, base: 0 8000000

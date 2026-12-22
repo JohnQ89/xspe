@@ -671,6 +671,50 @@
     (phys-write (patac-bm-at 1 #x14) 4 intst)
     (out "    INTST after its bits are written back (expect 0)" (phys-read (patac-bm-at 1 #x14) 4))))
 
+;;; ---- the TLB, which both threads share (isa.ppc's ppu-tlb-invalidated, cpu.lisp)
+
+(defun map-page (table pa)
+  "virtual page 0x1000 of the VSID 1 at real page PA, in the hash table at TABLE"
+  (phys-write table 8 (logior (ash #x20 7) 1))
+  (phys-write (+ table 8) 8 (logior pa 2)))
+
+(defun page-word (k) (setq *now* k) (isa.ppc::ppc-bus-read32 #x1000))
+
+(defun run-insn (k word r3)
+  "thread K runs WORD in hypervisor real mode with R3 in r3 -> the exception it leaves"
+  (let* ((c (aref *threads* k)) (msr (ppu-msr c)))
+    (setq *now* k)
+    (phys-write #x2000 4 word)
+    (setf (aref (ppu-gpr c) 3) r3 (ppu-msr c) #x9000000000000000 (ppu-pc c) #x2000)
+    (isa.ppc::ppu-step c)
+    (setf (ppu-msr c) msr)
+    (ppu-exc c)))
+
+(defun tlb-cases ()
+  "what one thread invalidates is gone for the other too, as LV1 needs it on the direct boot (--lv0, --lv1)"
+  (cpu-reset)
+  (dotimes (k 2)
+    (let ((c (aref *threads* k)))
+      (setf (ppu-msr c) #x9000000000000030              ; SF HV IR DR
+            (aref (ppu-spr c) isa.ppc::+spr-sdr1+) #x40000
+            (aref (ppu-slb-e c) 0) (ash 1 27)
+            (aref (ppu-slb-v c) 0) (ash 1 12))
+      (isa.ppc::ppc64-tlb-flush c)))
+  (map-page #x40000 #x30000)
+  (map-page #x80000 #x70000)
+  (phys-write #x30000 4 #x11111111)
+  (phys-write #x50000 4 #x22222222)
+  (phys-write #x70000 4 #x33333333)
+  (out "a page as threads 0 and 1 read it (expect 11111111 twice)" (page-word 0) (page-word 1))
+  (map-page #x40000 #x50000)
+  (let ((e (run-insn 0 #x7C001A64 #x1000)))
+    (out "moved, then tlbie by thread 0: its exception (expect 0), both threads' word (expect 22222222 twice)"
+         e (page-word 0) (page-word 1)))
+  (let ((e (run-insn 0 #x7C7903A6 #x80000)))
+    (out "SDR1 at another table, written by thread 0: its exception (expect 0), both threads' word (expect 33333333 twice)"
+         e (page-word 0) (page-word 1)))
+  (cpu-reset))
+
 (defun lv1-cases ()
   ;; Cross-page translated 64-bit load/store across two non-adjacent physical pages (0x30000 and 0x50000)
   ;; mapped to adjacent virtual pages (0x1000 and 0x2000), plus 128-bit load/store with bit 63 set
@@ -738,6 +782,7 @@
   (thread-cases)
   (patac-cases)
   (encdec-cases)
+  (tlb-cases)
   (lv1-cases)
   (out "accesses no unit answered" *unassigned*))
 

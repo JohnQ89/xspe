@@ -221,6 +221,15 @@
   (declare (type ppu cpu) (type (unsigned-byte 10) n) (type (unsigned-byte 64) v) (ignore cpu n v))
   nil)
 
+;; a tlbie or a tlbiel was executed: the TLB is both threads', so the machine defines it again to clear the other
+;; thread's copy too. No direct calls
+(declaim (notinline ppu-tlb-invalidated))
+(defun ppu-tlb-invalidated (cpu)
+  "the TLB's entries are invalid; the machine clears each thread's copy"
+  (declare (type ppu cpu))
+  (ppc64-tlb-flush cpu)
+  nil)
+
 (defmacro spr-ref (n) `(aref (ppu-spr cpu) ,n))
 (defmacro msr64-bit (i) `(ldb (byte 1 ,i) (ppu-msr cpu)))
 
@@ -494,11 +503,11 @@
 
 (defppu tlbie ((31 6) "...." "l:1" "....." "rb:5" (306 10) ".") (:asm "tlbie" rb l) (:feature :oea64)
   (:doc "TLB Invalidate Entry")
-  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppc64-tlb-flush cpu)))
+  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppu-tlb-invalidated cpu)))
 
 (defppu tlbiel ((31 6) "...." "l:1" "....." "rb:5" (274 10) ".") (:asm "tlbiel" rb l) (:feature :oea64)
   (:doc "TLB Invalidate Entry Local")
-  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppc64-tlb-flush cpu)))
+  (if (or (= (msr64-bit +msr-pr+) 1) (= (msr64-bit +msr-hv+) 0)) (raise :privileged) (ppu-tlb-invalidated cpu)))
 
 (defppu tlbsync ((31 6) "..... ..... ....." (566 10) ".") (:asm "tlbsync") (:feature :oea64)
   (:doc "TLB Synchronize")

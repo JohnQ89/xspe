@@ -18,6 +18,7 @@
     #:ppc64-pte-search #:ppc64-pp-read-p #:ppc64-pp-write-p
     #:+acc-load+ #:+acc-store+ #:+acc-fetch+ #:ppc64-phys-read64 #:ppc64-phys-write64
     #:ppc64-dec-pending #:ppc64-hdec-pending #:ppu-ctrl-written #:ppu-shared-spr-written #:ppu-other-spr
+    #:ppu-tlb-invalidated
     ;; a model with :paired-singles (ps.lisp)
     #:ppu-ps1
     ;; a machine's memory map under the accesses (bus.lisp, the ppc-bus switch): the machine defines them again
