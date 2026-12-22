@@ -9,7 +9,10 @@
 ;;   a lock     LDXR and STXR take it, DMB ISHLD after them, DMB ISH before the store that lets it go: two words written
 ;;              inside are never seen different, and no turn is lost.
 ;;
-;; An x86 host can break the first two alone. The interpreter runs them too.
+;; Then the three by accesses with an order of their own: STLR and then LDAR of the other's word, which may not pass it; the
+;; flag by STLR and LDAR; the lock by LDAXR and STLR.
+;;
+;; An x86 host can break "both ways" alone. The interpreter runs them too.
 (in-package :rec)
 
 ;; X28 turns; X29 the shared words, each a line of its own: 0 and 80h the threads' turns, 100h and 180h their words (the
@@ -34,43 +37,59 @@
   (defconstant +ish+ 11)
   (defconstant +sy+ 15)
 
-  (defun both-ways (mine other word his barrier)
-    "a turn begins for both once each has seen the other's number; then a store, BARRIER, a load"
+  (defun both-ways (mine other &rest accesses)
+    "a turn begins for both once each has seen the other's number; then ACCESSES, a store of W20 and a load to W22"
     `(,(set0 20) next ,(add1 20) ,(st 20 mine) wait ,(ld 21 other) ,@(if-cmp 21 :lt 20 'wait)
-      ,(st 20 word) ,barrier ,(ld 22 his) (str-32-post :rt 22 :rn 30 :imm9 4) ,@(if-cmp 20 :lt 28 'next)))
-  (defun writer (barrier)
-    `(,(set0 20) next ,(add1 20) ,(st 20 #x100) ,barrier ,(st 20 #x180)
+      ,@accesses (str-32-post :rt 22 :rn 30 :imm9 4) ,@(if-cmp 20 :lt 28 'next)))
+  (defun at (r word) "X<R> the address of WORD" `(add-addsub-imm-64 :rd ,r :rn 29 :imm12 ,word :sh 0))
+  (defun writer (&rest flag)
+    "the value, then FLAG, which stores W20 to the flag; X26 is its address"
+    `(,(set0 20) ,(at 26 #x180) next ,(add1 20) ,(st 20 #x100) ,@flag
       (movz-32 :rd 24 :imm16 20 :hw 0) spin (sub-addsub-imm-32 :rd 24 :rn 24 :imm12 1 :sh 0) (cbnz-32 :rt 24 :to spin)
       ,@(if-cmp 20 :lt 28 'next)))
-  (defun reader (&rest between)
-    "the flag, BETWEEN with the load of the value into W23; W22 counts a value older than its flag"
-    `(,(set0 22) next ,(ld 21 #x180) ,@between ,@(if-cmp 23 :ge 21 'fine) ,(add1 22)
+  (defun reader (flag &rest between)
+    "FLAG, which loads the flag to W21, BETWEEN with the load of the value into W23; W22 counts a value older than its
+     flag"
+    `(,(set0 22) ,(at 26 #x180) next ,flag ,@between ,@(if-cmp 23 :ge 21 'fine) ,(add1 22)
       fine ,@(if-cmp 21 :lt 28 'next) (str-32-uimm :rt 22 :rn 30 :imm12 0)))
 
-  (defparameter *lock*
+  (defun a-lock (load taken free)
+    "LOAD reads the lock's word exclusively to W3, TAKEN stands after its store, FREE lets it go"
     `(,(set0 20) ,(set0 22) (movz-32 :rd 9 :imm16 1 :hw 0)
-      next (ldxr-32 :rt 3 :rn 27) (cbnz-32 :rt 3 :to next) (stxr-32 :rs 4 :rt 9 :rn 27) (cbnz-32 :rt 4 :to next)
-      (dmb :crm ,+ishld+)
+      next (,load :rt 3 :rn 27) (cbnz-32 :rt 3 :to next) (stxr-32 :rs 4 :rt 9 :rn 27) (cbnz-32 :rt 4 :to next)
+      ,@taken
       ,(ld 5 #x100) ,(ld 6 #x180) ,@(if-cmp 5 :eq 6 'same) ,(add1 22)
       same ,(add1 5) ,(add1 6) ,(st 5 #x100) ,(st 6 #x180)
-      (dmb :crm ,+ish+) (str-32-uimm :rt 31 :rn 27 :imm12 0)
+      ,@free
       ,(add1 20) ,@(if-cmp 20 :lt 28 'next) (str-32-uimm :rt 22 :rn 30 :imm12 0)))
 
   ;; (what it is, how it is judged, the two threads)
   (defparameter *programs*
-    (flet ((both (barrier) (list (both-ways 0 #x80 #x100 #x180 barrier) (both-ways #x80 0 #x180 #x100 barrier))))
+    (flet ((both (barrier)
+             (list (both-ways 0 #x80 (st 20 #x100) barrier (ld 22 #x180)) (both-ways #x80 0 (st 20 #x180) barrier (ld 22 #x100))))
+           (dmb-flag (option) (list `(dmb :crm ,option) (st 20 #x180))))
       `(("store, dmb ish, load, both ways: both found the old value" :both ,@(both `(dmb :crm ,+ish+)))
         ("store, dsb sy, load, both ways: both found the old value" :both ,@(both `(dsb :crm ,+sy+)))
         ("value, dmb ishst, flag; flag, dmb ishld, value: a new flag and an old value" :reader
-         ,(writer `(dmb :crm ,+ishst+)) ,(reader `(dmb :crm ,+ishld+) (ld 23 #x100)))
+         ,(apply #'writer (dmb-flag +ishst+)) ,(reader (ld 21 #x180) `(dmb :crm ,+ishld+) (ld 23 #x100)))
         ("value, dmb ish, flag; flag, branch and isb, value: a new flag and an old value" :reader
-         ,(writer `(dmb :crm ,+ish+)) ,(reader '(cbz-32 :rt 21 :to over) 'over '(isb :crm 15) (ld 23 #x100)))
+         ,(apply #'writer (dmb-flag +ish+)) ,(reader (ld 21 #x180) '(cbz-32 :rt 21 :to over) 'over '(isb :crm 15) (ld 23 #x100)))
         ("value, dmb ish, flag; flag, its address, value: a new flag and an old value" :reader
-         ,(writer `(dmb :crm ,+ish+))
-         ,(reader '(eor-log-shift-32 :rd 24 :rn 21 :rm 21 :shift 0 :imm6 0)
+         ,(apply #'writer (dmb-flag +ish+))
+         ,(reader (ld 21 #x180)
+                  '(eor-log-shift-32 :rd 24 :rn 21 :rm 21 :shift 0 :imm6 0)
                   '(add-addsub-imm-32 :rd 24 :rn 24 :imm12 #x100 :sh 0)
                   '(ldr-32-reg :rt 23 :rn 29 :rm 24 :option 3 :s 0)))
-        ("a lock with dmb ishld and dmb ish: the two words different, or a turn lost" :lock ,*lock* ,*lock*))))
+        ("a lock with dmb ishld and dmb ish: the two words different, or a turn lost" :lock
+         ,@(let ((l (a-lock 'ldxr-32 `((dmb :crm ,+ishld+)) `((dmb :crm ,+ish+) (str-32-uimm :rt 31 :rn 27 :imm12 0)))))
+             (list l l)))
+        ("stlr, ldar of the other's, both ways: both found the old value" :both
+         ,(both-ways 0 #x80 (at 25 #x100) (at 26 #x180) '(stlr-32 :rt 20 :rn 25) '(ldar-32 :rt 22 :rn 26))
+         ,(both-ways #x80 0 (at 25 #x180) (at 26 #x100) '(stlr-32 :rt 20 :rn 25) '(ldar-32 :rt 22 :rn 26)))
+        ("value, stlr of the flag; ldar of it, value: a new flag and an old value" :reader
+         ,(writer '(stlr-32 :rt 20 :rn 26)) ,(reader '(ldar-32 :rt 21 :rn 26) (ld 23 #x100)))
+        ("a lock with ldaxr and stlr: the two words different, or a turn lost" :lock
+         ,@(let ((l (a-lock 'ldaxr-32 nil '((stlr-32 :rt 31 :rn 27))))) (list l l))))))
 
   (defun words (program)
     "PROGRAM's words: a symbol is a label, :to a branch's; BRK ends it"

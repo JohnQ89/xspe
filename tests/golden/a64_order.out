@@ -1,11 +1,20 @@
-dmb ishld  ll ls
-dmb ishst  ss
-dmb ish    ll ls ss sl
-dmb sy     ll ls ss sl
-dsb ld     ll ls
-dsb ishst  ss
-dsb sy     ll ls ss sl
-ssbb       ll ls ss sl
-isb        ll
-nop        nothing
+dmb ishld            ll ls
+dmb ishst            ss
+dmb ish              ll ls ss sl
+dmb sy               ll ls ss sl
+dsb ld               ll ls
+dsb ishst            ss
+dsb sy               ll ls ss sl
+ssbb                 ll ls ss sl
+isb                  ll
+ldar w0, [x1]        ll ls
+ldarb w0, [x1]       ll ls
+ldaxr x0, [x1]       ll ls
+stlr w0, [x1]        ls ss, sl
+stlrh w0, [x1]       ls ss, sl
+stlxr w2, w0, [x1]   ls ss, sl
+ldr w0, [x1]         nothing
+str w0, [x1]         nothing
+ldxr w0, [x1]        nothing
+nop                  nothing
 [exit 0]

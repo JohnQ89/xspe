@@ -51,6 +51,11 @@
                   (or (ignore-errors (isel::guest-writes insn nil))
                       (ignore-errors (isel::guest-writes insn (isel::guest-assumptions insn)))))))))
 
+  (defun rjid-ordered-p (insn)
+    "does INSN's access keep an order of its own (core's INSN-ORDERING), which the host's copy or fill of a loop would
+     lose?"
+    (multiple-value-bind (before after) (insn-ordering insn) (/= 0 (logior before after))))
+
   (defun rjid-gpr-file (isa)
     (find-if (lambda (f) (eq (core::rf-role f) :gpr)) (find-regs isa)))
 
@@ -346,7 +351,7 @@
      or (:unknown t) if it has any unmodeled side effect / exception / unsupported op."
     (let* ((idx (funcall decode word))
            (insn (gethash idx (rjid-isa-insn-table isa))))
-      (unless insn (return-from rjid-classify-word '(:unknown t)))
+      (when (or (null insn) (rjid-ordered-p insn)) (return-from rjid-classify-word '(:unknown t)))
       (let* ((ctrl (find-control isa nil))
              (pc-form (getf ctrl :pc))
              (npc-form (getf ctrl :npc))
@@ -723,7 +728,7 @@
            (gw (rjid-gpr-width isa))
            (cases nil))
       (dolist (insn (isa-insn-list isa))
-        (let ((raw (rjid-insn-writes insn)))
+        (let ((raw (and (not (rjid-ordered-p insn)) (rjid-insn-writes insn))))
           (when raw
             (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
                    (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)

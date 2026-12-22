@@ -18,8 +18,9 @@
 ;;;; A barrier asks for something only where two threads of the guest run at once: in a build with the threads-host
 ;;;; switch (cmake/switch.cmake). In every other one ORDER-ACCESSES is nothing, and costs nothing.
 ;;;;
-;;;; An access that carries an order of its own (A64's LDAR and STLR, a load reserved with its acquire) asks for the
-;;;; same pairs, between itself and the ones before or after it. No description says so yet.
+;;;; An access that carries an order of its own (A64's LDAR and STLR) asks for the same pairs, between itself and the ones
+;;;; before or after it: DEFINSN's (:order PAIRS-BEFORE PAIRS-AFTER), a barrier before the access and one after it. What
+;;;; reads the instruction's body (isel, the costs) sees the access alone, INSN-ORDERING says the rest.
 
 (in-package :core)
 
@@ -58,4 +59,11 @@
 (defmacro order-accesses (&rest pairs)
   "a barrier of the guest: each PAIR (:ll :ls :ss :sl) of an access before it and one after it stays in order"
   (let ((m (order-mask pairs)))
-    (and (build-has :threads-host) `(host-barrier ,m))))
+    (and (/= m 0) (build-has :threads-host) `(host-barrier ,m))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun insn-ordering (insn)
+    "the masks of the barriers INSN's own order asks for before and after its access; 0 and 0 when it has none, and in a
+     build whose guest threads never run at once"
+    (destructuring-bind (&optional before after) (and (build-has :threads-host) (getf (insn-props insn) :order))
+      (values (order-mask before) (order-mask after)))))

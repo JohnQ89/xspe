@@ -2612,7 +2612,9 @@
      the first whose guards hold emits (EMIT) or counts its registers -> t;
      none -> nil. A variant under a contract counts itself when it emits
      (*REC-CONTRACT-NATIVES*)"
-    (let ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn)))
+    (let ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+          ;; the barriers an access with an order of its own asks for (core's order.lisp)
+          (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn)))))
       `(defun ,fn (insn emit)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
@@ -2632,9 +2634,11 @@
                                            (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
                                                     (ignorable ,@(mapcar #'car vars)))
                                            (rec-begin-insn)
+                                           ,@(first ordered)
                                            ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
                                            ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                           ,@(if seeds (seeded-emit seeds emit) emit))
+                                           ,@(if seeds (seeded-emit seeds emit) emit)
+                                           ,@(second ordered))
                                          (progn ,@count))
                                      t))))
              (t nil)))))))

@@ -637,6 +637,9 @@ xspe_rv64_files(rec_idiom_rv64_isa rv64g)
 xspe_eval_test(rec_idiom_multi ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${rec_devirt_a32_isa} ${XSPE_CBC}
     ${rec_idiom_rv64_isa} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiom_multi.lisp)
+# an access with an order of its own is no part of an idiom where the guest's threads run at once
+xspe_eval_test(rec_idiom_order ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp ${CMAKE_CURRENT_LIST_DIR}/idiomorder.lisp)
 # the units and slots of the hosts' register files and views, their encodings' reach, and the vector lists the
 # recompiler derives from them (x86-64 with AVX-512, A64, SPU), against the manuals' values; the weighted
 # preferences of a derived map

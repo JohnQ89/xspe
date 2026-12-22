@@ -19,9 +19,8 @@
 ;;;; one, a store-exclusive's status register one it reads) runs as it is
 ;;;; written, in the order the Sail writes. A prefetch does nothing. The
 ;;;; acquire and release forms (LDAR, STLR, LDAXR, STLXR, LDAPR, LDAPUR, STLUR,
-;;;; LDLAR, STLLR) are the plain accesses: one guest thread runs at a time on
-;;;; the interpreter; the ordering a host thread form needs is a host
-;;;; primitive still to come (src/isa/a64/README.md).
+;;;; LDLAR, STLLR) are the plain accesses, each with the order it keeps for
+;;;; threads that run at once beside it (:order, core's order.lisp).
 ;;;;
 ;;;; A field a decode clause fixes in part (size<0> at 30 of a W or X load,
 ;;;; opc<0> at 22 of a signed byte or halfword load, opc<1> at 31 of a pair)
@@ -230,43 +229,48 @@
 (defa64x stnp-64 stnp-gen ((31 1)) (:doc "stnp x") (ldst2 :store 64 nil (ash (sext 7 imm7) 3) :offset))
 
 ;;; ---- the ordered accesses ([a64.sail] execute_..._memory_ordered, _ordered_rcpc,
-;;; ---- _immediate_signed_offset_lda_stl): plain accesses on the interpreter ---------
+;;; ---- _immediate_signed_offset_lda_stl) ---------
+;; Each is the plain access with its order beside it (:order, core's order.lisp; [ARMARM] B2.3). An acquire keeps every
+;; later access after the load. A release keeps every earlier one before the store, and an LDAR may not pass an STLR
+;; before it either, so a release keeps the store before the later loads: before every one, where the architecture asks it
+;; for a later acquire that is no LDAPR alone. LDAXR and STLXR below have the same. The atomics of lse.lisp are one host
+;; atomic, sequentially consistent
 ;; LDLAR, STLLR are ARMv8.1's (FEAT_LOR), LDAPR ARMv8.3's (FEAT_LRCPC), LDAPUR
 ;; and STLUR ARMv8.4's (FEAT_LRCPC2) [SAILARM]: an instruction of the model
 ;; features :lor, :rcpc, :rcpc2 (a78c has them, el0 and a57 not: ARMv8.0)
-(defa64x ldar-32 ldar ((30 0)) (:doc "ldar-32") (ldst1 :load 32 32 nil 0 :offset t))
-(defa64x ldar-64 ldar ((30 1)) (:doc "ldar-64") (ldst1 :load 64 64 nil 0 :offset t))
-(defa64x ldarb ldarb nil (:doc "ldarb") (ldst1 :load 32 8 nil 0 :offset t))
-(defa64x ldarh ldarh nil (:doc "ldarh") (ldst1 :load 32 16 nil 0 :offset t))
-(defa64x ldlar-32 ldlar ((30 0)) (:doc "ldlar-32") (:feature :lor) (ldst1 :load 32 32 nil 0 :offset t))
-(defa64x ldlar-64 ldlar ((30 1)) (:doc "ldlar-64") (:feature :lor) (ldst1 :load 64 64 nil 0 :offset t))
-(defa64x ldlarb ldlarb nil (:doc "ldlarb") (:feature :lor) (ldst1 :load 32 8 nil 0 :offset t))
-(defa64x ldlarh ldlarh nil (:doc "ldlarh") (:feature :lor) (ldst1 :load 32 16 nil 0 :offset t))
-(defa64x stlr-32 stlr ((30 0)) (:doc "stlr-32") (ldst1 :store 32 32 nil 0 :offset t))
-(defa64x stlr-64 stlr ((30 1)) (:doc "stlr-64") (ldst1 :store 64 64 nil 0 :offset t))
-(defa64x stlrb stlrb nil (:doc "stlrb") (ldst1 :store 32 8 nil 0 :offset t))
-(defa64x stlrh stlrh nil (:doc "stlrh") (ldst1 :store 32 16 nil 0 :offset t))
-(defa64x stllr-32 stllr ((30 0)) (:doc "stllr-32") (:feature :lor) (ldst1 :store 32 32 nil 0 :offset t))
-(defa64x stllr-64 stllr ((30 1)) (:doc "stllr-64") (:feature :lor) (ldst1 :store 64 64 nil 0 :offset t))
-(defa64x stllrb stllrb nil (:doc "stllrb") (:feature :lor) (ldst1 :store 32 8 nil 0 :offset t))
-(defa64x stllrh stllrh nil (:doc "stllrh") (:feature :lor) (ldst1 :store 32 16 nil 0 :offset t))
-(defa64x ldapr-32 ldapr ((30 0)) (:doc "ldapr-32") (:feature :rcpc) (ldst1 :load 32 32 nil 0 :offset t))
-(defa64x ldapr-64 ldapr ((30 1)) (:doc "ldapr-64") (:feature :rcpc) (ldst1 :load 64 64 nil 0 :offset t))
-(defa64x ldaprb ldaprb nil (:doc "ldaprb") (:feature :rcpc) (ldst1 :load 32 8 nil 0 :offset t))
-(defa64x ldaprh ldaprh nil (:doc "ldaprh") (:feature :rcpc) (ldst1 :load 32 16 nil 0 :offset t))
-(defa64x ldapur-32 ldapur-gen ((30 0)) (:doc "ldapur-32") (:feature :rcpc2) (ldst1 :load 32 32 nil (sext 9 imm9) :offset t))
-(defa64x ldapur-64 ldapur-gen ((30 1)) (:doc "ldapur-64") (:feature :rcpc2) (ldst1 :load 64 64 nil (sext 9 imm9) :offset t))
-(defa64x ldapurb ldapurb nil (:doc "ldapurb") (:feature :rcpc2) (ldst1 :load 32 8 nil (sext 9 imm9) :offset t))
-(defa64x ldapurh ldapurh nil (:doc "ldapurh") (:feature :rcpc2) (ldst1 :load 32 16 nil (sext 9 imm9) :offset t))
-(defa64x ldapursb-64 ldapursb ((22 0)) (:doc "ldapursb-64") (:feature :rcpc2) (ldst1 :load 64 8 t (sext 9 imm9) :offset t))
-(defa64x ldapursb-32 ldapursb ((22 1)) (:doc "ldapursb-32") (:feature :rcpc2) (ldst1 :load 32 8 t (sext 9 imm9) :offset t))
-(defa64x ldapursh-64 ldapursh ((22 0)) (:doc "ldapursh-64") (:feature :rcpc2) (ldst1 :load 64 16 t (sext 9 imm9) :offset t))
-(defa64x ldapursh-32 ldapursh ((22 1)) (:doc "ldapursh-32") (:feature :rcpc2) (ldst1 :load 32 16 t (sext 9 imm9) :offset t))
-(defa64x ldapursw ldapursw nil (:doc "ldapursw") (:feature :rcpc2) (ldst1 :load 64 32 t (sext 9 imm9) :offset t))
-(defa64x stlur-32 stlur-gen ((30 0)) (:doc "stlur-32") (:feature :rcpc2) (ldst1 :store 32 32 nil (sext 9 imm9) :offset t))
-(defa64x stlur-64 stlur-gen ((30 1)) (:doc "stlur-64") (:feature :rcpc2) (ldst1 :store 64 64 nil (sext 9 imm9) :offset t))
-(defa64x stlurb stlurb nil (:doc "stlurb") (:feature :rcpc2) (ldst1 :store 32 8 nil (sext 9 imm9) :offset t))
-(defa64x stlurh stlurh nil (:doc "stlurh") (:feature :rcpc2) (ldst1 :store 32 16 nil (sext 9 imm9) :offset t))
+(defa64x ldar-32 ldar ((30 0)) (:doc "ldar-32") (:order () (:ll :ls)) (ldst1 :load 32 32 nil 0 :offset t))
+(defa64x ldar-64 ldar ((30 1)) (:doc "ldar-64") (:order () (:ll :ls)) (ldst1 :load 64 64 nil 0 :offset t))
+(defa64x ldarb ldarb nil (:doc "ldarb") (:order () (:ll :ls)) (ldst1 :load 32 8 nil 0 :offset t))
+(defa64x ldarh ldarh nil (:doc "ldarh") (:order () (:ll :ls)) (ldst1 :load 32 16 nil 0 :offset t))
+(defa64x ldlar-32 ldlar ((30 0)) (:doc "ldlar-32") (:feature :lor) (:order () (:ll :ls)) (ldst1 :load 32 32 nil 0 :offset t))
+(defa64x ldlar-64 ldlar ((30 1)) (:doc "ldlar-64") (:feature :lor) (:order () (:ll :ls)) (ldst1 :load 64 64 nil 0 :offset t))
+(defa64x ldlarb ldlarb nil (:doc "ldlarb") (:feature :lor) (:order () (:ll :ls)) (ldst1 :load 32 8 nil 0 :offset t))
+(defa64x ldlarh ldlarh nil (:doc "ldlarh") (:feature :lor) (:order () (:ll :ls)) (ldst1 :load 32 16 nil 0 :offset t))
+(defa64x stlr-32 stlr ((30 0)) (:doc "stlr-32") (:order (:ls :ss) (:sl)) (ldst1 :store 32 32 nil 0 :offset t))
+(defa64x stlr-64 stlr ((30 1)) (:doc "stlr-64") (:order (:ls :ss) (:sl)) (ldst1 :store 64 64 nil 0 :offset t))
+(defa64x stlrb stlrb nil (:doc "stlrb") (:order (:ls :ss) (:sl)) (ldst1 :store 32 8 nil 0 :offset t))
+(defa64x stlrh stlrh nil (:doc "stlrh") (:order (:ls :ss) (:sl)) (ldst1 :store 32 16 nil 0 :offset t))
+(defa64x stllr-32 stllr ((30 0)) (:doc "stllr-32") (:feature :lor) (:order (:ls :ss) (:sl)) (ldst1 :store 32 32 nil 0 :offset t))
+(defa64x stllr-64 stllr ((30 1)) (:doc "stllr-64") (:feature :lor) (:order (:ls :ss) (:sl)) (ldst1 :store 64 64 nil 0 :offset t))
+(defa64x stllrb stllrb nil (:doc "stllrb") (:feature :lor) (:order (:ls :ss) (:sl)) (ldst1 :store 32 8 nil 0 :offset t))
+(defa64x stllrh stllrh nil (:doc "stllrh") (:feature :lor) (:order (:ls :ss) (:sl)) (ldst1 :store 32 16 nil 0 :offset t))
+(defa64x ldapr-32 ldapr ((30 0)) (:doc "ldapr-32") (:feature :rcpc) (:order () (:ll :ls)) (ldst1 :load 32 32 nil 0 :offset t))
+(defa64x ldapr-64 ldapr ((30 1)) (:doc "ldapr-64") (:feature :rcpc) (:order () (:ll :ls)) (ldst1 :load 64 64 nil 0 :offset t))
+(defa64x ldaprb ldaprb nil (:doc "ldaprb") (:feature :rcpc) (:order () (:ll :ls)) (ldst1 :load 32 8 nil 0 :offset t))
+(defa64x ldaprh ldaprh nil (:doc "ldaprh") (:feature :rcpc) (:order () (:ll :ls)) (ldst1 :load 32 16 nil 0 :offset t))
+(defa64x ldapur-32 ldapur-gen ((30 0)) (:doc "ldapur-32") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 32 32 nil (sext 9 imm9) :offset t))
+(defa64x ldapur-64 ldapur-gen ((30 1)) (:doc "ldapur-64") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 64 64 nil (sext 9 imm9) :offset t))
+(defa64x ldapurb ldapurb nil (:doc "ldapurb") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 32 8 nil (sext 9 imm9) :offset t))
+(defa64x ldapurh ldapurh nil (:doc "ldapurh") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 32 16 nil (sext 9 imm9) :offset t))
+(defa64x ldapursb-64 ldapursb ((22 0)) (:doc "ldapursb-64") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 64 8 t (sext 9 imm9) :offset t))
+(defa64x ldapursb-32 ldapursb ((22 1)) (:doc "ldapursb-32") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 32 8 t (sext 9 imm9) :offset t))
+(defa64x ldapursh-64 ldapursh ((22 0)) (:doc "ldapursh-64") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 64 16 t (sext 9 imm9) :offset t))
+(defa64x ldapursh-32 ldapursh ((22 1)) (:doc "ldapursh-32") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 32 16 t (sext 9 imm9) :offset t))
+(defa64x ldapursw ldapursw nil (:doc "ldapursw") (:feature :rcpc2) (:order () (:ll :ls)) (ldst1 :load 64 32 t (sext 9 imm9) :offset t))
+(defa64x stlur-32 stlur-gen ((30 0)) (:doc "stlur-32") (:feature :rcpc2) (:order (:ls :ss) (:sl)) (ldst1 :store 32 32 nil (sext 9 imm9) :offset t))
+(defa64x stlur-64 stlur-gen ((30 1)) (:doc "stlur-64") (:feature :rcpc2) (:order (:ls :ss) (:sl)) (ldst1 :store 64 64 nil (sext 9 imm9) :offset t))
+(defa64x stlurb stlurb nil (:doc "stlurb") (:feature :rcpc2) (:order (:ls :ss) (:sl)) (ldst1 :store 32 8 nil (sext 9 imm9) :offset t))
+(defa64x stlurh stlurh nil (:doc "stlurh") (:feature :rcpc2) (:order (:ls :ss) (:sl)) (ldst1 :store 32 16 nil (sext 9 imm9) :offset t))
 
 ;;; ---- the exclusives ([a64.sail] execute_..._memory_exclusive_single, _pair) ---------
 ;;; The monitor (state.lisp) as nx.sail and cpu.h make it: LDXR arms it with
@@ -359,18 +363,18 @@
 (defa64x ldxr-64 ldxr ((30 1)) (:doc "ldxr x") (ldx1 64 64))
 (defa64 ldxrb (:doc "ldxrb") (ldx1 32 8))
 (defa64 ldxrh (:doc "ldxrh") (ldx1 32 16))
-(defa64x ldaxr-32 ldaxr ((30 0)) (:doc "ldaxr w") (ldx1 32 32))
-(defa64x ldaxr-64 ldaxr ((30 1)) (:doc "ldaxr x") (ldx1 64 64))
-(defa64 ldaxrb (:doc "ldaxrb") (ldx1 32 8))
-(defa64 ldaxrh (:doc "ldaxrh") (ldx1 32 16))
+(defa64x ldaxr-32 ldaxr ((30 0)) (:doc "ldaxr w") (:order () (:ll :ls)) (ldx1 32 32))
+(defa64x ldaxr-64 ldaxr ((30 1)) (:doc "ldaxr x") (:order () (:ll :ls)) (ldx1 64 64))
+(defa64 ldaxrb (:doc "ldaxrb") (:order () (:ll :ls)) (ldx1 32 8))
+(defa64 ldaxrh (:doc "ldaxrh") (:order () (:ll :ls)) (ldx1 32 16))
 (defa64x stxr-32 stxr ((30 0)) (:doc "stxr w") (stx1 32))
 (defa64x stxr-64 stxr ((30 1)) (:doc "stxr x") (stx1 64))
 (defa64 stxrb (:doc "stxrb") (stx1 8))
 (defa64 stxrh (:doc "stxrh") (stx1 16))
-(defa64x stlxr-32 stlxr ((30 0)) (:doc "stlxr w") (stx1 32))
-(defa64x stlxr-64 stlxr ((30 1)) (:doc "stlxr x") (stx1 64))
-(defa64 stlxrb (:doc "stlxrb") (stx1 8))
-(defa64 stlxrh (:doc "stlxrh") (stx1 16))
+(defa64x stlxr-32 stlxr ((30 0)) (:doc "stlxr w") (:order (:ls :ss) (:sl)) (stx1 32))
+(defa64x stlxr-64 stlxr ((30 1)) (:doc "stlxr x") (:order (:ls :ss) (:sl)) (stx1 64))
+(defa64 stlxrb (:doc "stlxrb") (:order (:ls :ss) (:sl)) (stx1 8))
+(defa64 stlxrh (:doc "stlxrh") (:order (:ls :ss) (:sl)) (stx1 16))
 
 ;; a pair of words is one 64-bit access, Rt the low word; a pair of
 ;; doublewords two (nx.sail's pair path, cpu.h's ldxp and stxp). A pair's
@@ -434,12 +438,12 @@
 
 (defa64x ldxp-32 ldxp ((30 0)) (:doc "ldxp w") (ldxp 32))
 (defa64x ldxp-64 ldxp ((30 1)) (:doc "ldxp x") (ldxp 64))
-(defa64x ldaxp-32 ldaxp ((30 0)) (:doc "ldaxp w") (ldxp 32))
-(defa64x ldaxp-64 ldaxp ((30 1)) (:doc "ldaxp x") (ldxp 64))
+(defa64x ldaxp-32 ldaxp ((30 0)) (:doc "ldaxp w") (:order () (:ll :ls)) (ldxp 32))
+(defa64x ldaxp-64 ldaxp ((30 1)) (:doc "ldaxp x") (:order () (:ll :ls)) (ldxp 64))
 (defa64x stxp-32 stxp ((30 0)) (:doc "stxp w") (stxp 32))
 (defa64x stxp-64 stxp ((30 1)) (:doc "stxp x") (stxp 64))
-(defa64x stlxp-32 stlxp ((30 0)) (:doc "stlxp w") (stxp 32))
-(defa64x stlxp-64 stlxp ((30 1)) (:doc "stlxp x") (stxp 64))
+(defa64x stlxp-32 stlxp ((30 0)) (:doc "stlxp w") (:order (:ls :ss) (:sl)) (stxp 32))
+(defa64x stlxp-64 stlxp ((30 1)) (:doc "stlxp x") (:order (:ls :ss) (:sl)) (stxp 64))
 
 ;; CLREX ([a64.sail] execute_..._system_monitors): the monitor is clear
 (defa64 clrex (:doc "clrex") (setf (a64-excl-on cpu) 0))

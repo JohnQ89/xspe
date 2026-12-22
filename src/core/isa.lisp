@@ -17,6 +17,10 @@
 ;;;; ...) keep what a tool reads of an instruction beyond its fields: its
 ;;;; operands' roles and register classes, and facts of its encoding
 ;;;; (INSN-OPERANDS, INSN-PROPS); a fixed-width ISA needs neither.
+;;;; (:order PAIRS-BEFORE PAIRS-AFTER): the instruction's access keeps an order
+;;;; of its own for the other threads (order.lisp). Its function has a barrier
+;;;; of those pairs before and after the body, in a build whose guest threads
+;;;; run at once; the body as a tool reads it is the access alone.
 ;;;;
 ;;;; A variable-length ISA (x86's prefixes, ModRM and immediates) describes
 ;;;; its instructions over a normalised word: (defisa x :width 8 :word 64
@@ -469,7 +473,7 @@
                    (length options-and-body))))
         (return-from definsn
           (funcall definer name encoding (subseq options-and-body 0 n) (nthcdr n options-and-body))))))
-  (let ((asm nil) (doc nil) (features nil) (operands nil) (props nil) (body options-and-body))
+  (let ((asm nil) (doc nil) (features nil) (operands nil) (props nil) (order nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
           do (let ((opt (pop body)))
                (ecase (car opt)
@@ -477,6 +481,7 @@
                  (:doc (setq doc (cadr opt)))
                  (:operands (setq operands (cdr opt)))
                  (:props (setq props (cdr opt)))
+                 (:order (setq order (cdr opt)))
                  ;; the instruction exists only when the ISA's model has these (model.lisp)
                  (:feature (setq features (append features (cdr opt)))))))
     (when (and features (not (model-has-all (isa-model isa) features)))
@@ -486,12 +491,15 @@
            (fn (insn-fn-name isa name)))
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
-           (register-insn ',isa ',name ,encoding ',asm ,doc ',body ',operands ',props))
+           (register-insn ',isa ',name ,encoding ',asm ,doc ',body ',operands ',(if order (list* :order order props) props)))
          (defun ,fn (cpu insn)
            (declare (type ,(isa-state info) cpu)
                     (type (unsigned-byte ,(isa-word-bits info)) insn)
                     (ignorable cpu insn))
-           ,(insn-semantics isa name fields body))
+           ,(insn-semantics isa name fields
+                            (if (and order (member :threads-host (build-features)))
+                                `((order-accesses ,@(first order)) ,@body (order-accesses ,@(second order)))
+                                body)))
          ',fn))))
 
 (defmacro defsemantics (isa name (&rest params) &body body)

@@ -291,7 +291,11 @@ immediate), not a place in its bytes. `isa-encode` gives the word,
 of the instruction and its word. `definsn`'s `(:operands ...)` and
 `(:props ...)` keep what a tool reads beyond the fields (the operands'
 roles, classes, widths and access; facts of the encoding), as
-`insn-operands` and `insn-props`. `tests/core/isaword.lisp` is a small
+`insn-operands` and `insn-props`. `(:order before after)` says that the
+instruction's access keeps an order of its own for the other threads (A64's
+LDAR and STLR), the pairs of accesses as `order-accesses` takes them: the body
+stays the access alone, and `insn-ordering` gives the rest
+(`src/core/order.lisp`). `tests/core/isaword.lisp` is a small
 example (four IA-32 forms against llvm-mc). This is the first step of
 x86-64's move from `defx86` to `definsn`.
 

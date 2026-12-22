@@ -1,0 +1,5 @@
+LDRB-UIMM  taken
+LDARB      left alone
+STRB-UIMM  taken
+STLRB      left alone
+[exit 0]
