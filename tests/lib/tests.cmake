@@ -351,10 +351,9 @@ foreach(b store free)
         ${CMAKE_CURRENT_LIST_DIR}/audout.lisp)
 endforeach()
 # what a test of a guest pad's solve loads after the machine (tests/lib/hidprove.lisp: the prover, then
-# HID-CHECK-PAD); lib's tests come before every machine's
-set(XSPE_HID_PROVE ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/hidprove.lisp)
+# HID-CHECK-PAD); lib's tests come before every machine's. The prover comes with all of isel's core, never from a
+# list of its own: PROVE-SAME calls the matcher's SIMP, and what else it calls is isel's to say
+set(XSPE_HID_PROVE ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hidprove.lisp)
 # the sdl3 input back end's latency (hidlat.c, docs/hid.md "Latency"): a virtual gamepad of SDL's own, its button
 # changed 2000 times, each seen by the guest's first read after it; the times printed (label bench)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
@@ -444,9 +443,7 @@ endforeach()
 # the chip's pitch and level tables proved against its law by SAT (tests/lib/synprove.lisp, src/isel/prove.lisp)
 foreach(chip opl2 opl3 spkr)
     xspe_eval_test(lib_synprove_${chip} ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/aud${chip}.lisp ${XSPE_LIB}
-        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/synprove.lisp)
+        ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/synprove.lisp)
 endforeach()
 # run-until-frame-end (src/lib/sched.lisp): frame completion, insn/frame limits, and preserving fault/exit stop codes
 xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sched.lisp)
