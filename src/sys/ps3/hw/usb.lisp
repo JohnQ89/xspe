@@ -26,6 +26,12 @@
     (setq *lv1-ohci-line* l))
   nil)
 
+;; the controller writes XDR past PHYS-WRITE: the recompiled code of what it writes over goes as with a thread's store
+(defun dev.usb.core:usb-hc-wide-stored (pa size)
+  (declare (type u64 pa) (type u32 size) (ignorable pa size))
+  (build-case (:interp nil) (t (hw-code-stored pa size)))
+  nil)
+
 (defun lv1-ohci-reset ()
   (dev.usb.ohci:ohci-set-ports *lv1-ohci* 2)
   (dev.usb.ohci:ohci-set-wide-memory *lv1-ohci* #x80000000 +lv1-ram-total+)

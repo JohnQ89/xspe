@@ -64,6 +64,13 @@
   (setf (usb-hc-wide hc) 1 (usb-hc-wide-base hc) bus-base (usb-hc-limit hc) limit)
   nil)
 
+;; A machine that keeps something made of its memory (the PS3's lle: recompiled code, hw/usb.lisp) defines this again
+(declaim (notinline usb-hc-wide-stored))
+(defun usb-hc-wide-stored (pa size)
+  "a controller wrote SIZE bytes of wide memory at PA"
+  (declare (type u64 pa) (type u32 size) (ignorable pa size))
+  nil)
+
 (defun usb-hc-rd8 (hc a)
   "read byte at bus address A, or 0 and note fault when outside memory"
   (declare (type usb-hc hc) (type u64 a))
@@ -80,7 +87,8 @@
   (declare (type usb-hc hc) (type u64 a) (type u32 v))
   (if (= (usb-hc-wide hc) 1)
       (if (and (>= a (usb-hc-wide-base hc)) (< (- a (usb-hc-wide-base hc)) (usb-hc-limit hc)))
-          (host-wmem-write8 (- a (usb-hc-wide-base hc)) (logand v #xFF))
+          (progn (usb-hc-wide-stored (- a (usb-hc-wide-base hc)) 1)
+                 (host-wmem-write8 (- a (usb-hc-wide-base hc)) (logand v #xFF)))
           (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)))
       (if (< a (usb-hc-limit hc))
           (mem-write 8 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) (logand v #xFF) :le)
@@ -103,7 +111,8 @@
   (declare (type usb-hc hc) (type u64 a) (type u32 v))
   (if (= (usb-hc-wide hc) 1)
       (if (and (>= a (usb-hc-wide-base hc)) (<= (+ (- a (usb-hc-wide-base hc)) 4) (usb-hc-limit hc)))
-          (host-wmem-write32 (- a (usb-hc-wide-base hc)) v)
+          (progn (usb-hc-wide-stored (- a (usb-hc-wide-base hc)) 4)
+                 (host-wmem-write32 (- a (usb-hc-wide-base hc)) v))
           (when (= (usb-hc-fault hc) 0) (setf (usb-hc-fault hc) 1)))
       (if (and (< a #xFFFFFFF0) (<= (+ a 4) (usb-hc-limit hc)))
           (mem-write 32 (wrap 32 (+ (usb-hc-mem hc) (logand (wrap 32 a) (usb-hc-mask hc)))) v :le)

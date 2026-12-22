@@ -169,7 +169,12 @@
       (place (list #x90A70000 +b-self+) #x6000)
       (setf (ppu-pc t1) #x6000 (ppu-msr t1) +hv+ (aref (ppu-gpr t1) 5) #x38630003 (aref (ppu-gpr t1) 7) +at+)
       (thread-run 1 4)
-      (out "by the other thread: r3" (again)))))
+      (out "by the other thread: r3" (again))
+      (lv1-ohci-reset)
+      (dev.usb.core:usb-hc-wr32 *lv1-ohci* (+ #x80000000 +at+) (bswap 32 #x38630004))
+      (out "by the USB controller's DMA, 32 bits: r3" (again))
+      (dev.usb.core:usb-hc-wr8 *lv1-ohci* (+ #x80000000 +at+ 3) 5)
+      (out "8 bits: r3" (again)))))
 
 (mem-reset)
 (timer-cases)

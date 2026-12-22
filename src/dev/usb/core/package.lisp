@@ -20,7 +20,7 @@
     #:usb-hc-wide #:usb-hc-wide-base
     #:usb-hc-visits #:usb-hc-frame-left
     ;; Shared DMA, interrupt, root-hub port, visit-budget & periodic-timer helpers
-    #:usb-hc-set-memory #:usb-hc-set-wide-memory
+    #:usb-hc-set-memory #:usb-hc-set-wide-memory #:usb-hc-wide-stored
     #:usb-hc-rd8 #:usb-hc-wr8 #:usb-hc-rd32 #:usb-hc-wr32 #:usb-hc-rd64 #:usb-hc-reg64
     #:usb-hc-line #:usb-port-index #:usb-hc-visit-p
     #:usb-hc-to-event #:usb-hc-advance-loop

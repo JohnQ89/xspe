@@ -22,4 +22,6 @@ a block run again: r3: 1
 a store elsewhere in its page: r3, lines dropped: 1 0
 written over by a store: r3: 2
 by the other thread: r3: 3
+by the USB controller's DMA, 32 bits: r3: 4
+8 bits: r3: 5
 [exit 0]
