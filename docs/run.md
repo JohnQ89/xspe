@@ -454,6 +454,18 @@ from the first 4096 bytes past the map. An overlay made for another image
 the run, as they do when the file cannot be made. A disk over 128 GiB
 takes no overlay: write it in place, or its writes are aborted.
 
+A save state has the machine's memory in it, not its disks. It records the
+disks it was made with, in their order: the drive, where the writes go, the
+image's size and block size, and its name without the folder. In a run where
+one of these differs the state is refused, in a line with this run's disk
+and the size and the place of the writes on both sides, and nothing is
+written to a disk: with `--hdb-rw` on one side only, say, or with a disk
+more. Where they agree the disk goes on as its file is now, with what
+the guest wrote after the state was made, and the load says so: the
+machine's memory may then be older than its disk, as after a power cut. For
+a state and a disk that belong together, copy the image and its `.xov` when
+you save. Writes that last the run are in the state.
+
 ```
 $ build-xpsh/kit.xpsh266.pentium2.lle --bios upd.bin --hdb win98.img fd14.img
 blk: win98.img: its writes go to win98.img.xov

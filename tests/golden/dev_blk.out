@@ -31,5 +31,87 @@ blk: blk-u.img.xov is not an overlay of this image (its block size or the image'
 ok 6. blk-u.img of 3 blocks: the overlay's file does not fit, the run's: 00
 ok 6. block 0 as written in the run (Q): 51
 ok 6. blk-u.img.xov left: 01
+blk: blk-t.img: its writes go to blk-t.img.xov
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 1 blocks
+state: disk blk-t.img is as its file is now, with what was written since the state was made: the machine's memory may be older than its disk
+ok 7. the same disk: loaded: 04
+ok 7. 3 blocks written: 03
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 3 blocks
+ok 7. the next run loads the file: 02
+ok 7. block 2, before the state (Z): 5A
+ok 7. block 4, after the state (Y): 59
+ok 7. block 6, after the load (X): 58
+ok 7. the other file kept (1): 31
+blk: blk-t.img: its overlay committed, 3 blocks
+blk: blk-t.img: its writes go to blk-t.img.xov
+state: disk blk-t.img is as its file is now, with what was written since the state was made: the machine's memory may be older than its disk
+ok 7. committed, then loaded: 04
+ok 7. no block in the new file: 00
+ok 7. block 2 the image's (Z): 5A
+blk: blk-t.img: its overlay committed, 0 blocks
+blk: blk-t.img is written in place
+state: disk 0 (blk-t.img) is not the state's: the state has 4096 bytes, an overlay's file, this run 4096 bytes, written in place. Refused, nothing written to it
+ok 7. made with an overlay, this run in place: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: blk-t.img: its writes go to blk-t.img.xov
+state: disk 0 (blk-t.img) is not the state's: the state has 4096 bytes, written in place, this run 4096 bytes, an overlay's file. Refused, nothing written to it
+ok 7. made in place, this run with an overlay: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+state: disk 0 is not the state's: the state has 4096 bytes, written in place, this run none. Refused, nothing written to it
+ok 7. no disk in this run: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: blk-u.img is written in place
+state: disk 0 (blk-u.img) is not the state's: the state has 4096 bytes, written in place, this run 4096 bytes, written in place; its name, its block size or its drive is another. Refused, nothing written to it
+ok 7. another image of that size: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: blk-t.img is written in place
+state: disk 0 (blk-t.img) is not the state's: the state has 4096 bytes, written in place, this run 4608 bytes, written in place. Refused, nothing written to it
+ok 7. the image has another size: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: blk-t.img: its writes go to blk-t.img.xov
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 1 blocks
+ok 7. the disk on another drive: its overlay loaded: 02
+state: disk 0 (blk-t.img) is not the state's: the state has 4096 bytes, an overlay's file, this run 4096 bytes, an overlay's file; its name, its block size or its drive is another. Refused, nothing written to it
+ok 7. a state of the other drive: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 2 blocks
+ok 7. block 4, written before that load (Y): 59
+blk: blk-t.img: its writes go to blk-t.img.xov
+state: the map of disk blk-t.img's overlay cannot be read. Refused, nothing written to it
+ok 7. the overlay's map cannot be read: refused: 00
+ok 7. the image as it was: 01
+ok 7. the overlay's file as it was: 01
+blk: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb1 is written in place
+state: disk bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is as its file is now, with what was written since the state was made: the machine's memory may be older than its disk
+ok 7. a name of 70 letters: loaded: 04
+blk: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb2 is written in place
+state: disk 0 (bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) is not the state's: the state has 4096 bytes, written in place, this run 4096 bytes, written in place; its name, its block size or its drive is another. Refused, nothing written to it
+ok 7. another last letter: refused: 00
+blk: blk-u.img: its writes go to blk-u.img.xov
+blk: blk-u.img.xov is not an overlay of this image (its block size or the image's size differ): left as it is, the writes last the run
+blk: blk-u.img.xov is not an overlay of this image (its block size or the image's size differ): left as it is, the writes last the run
+ok 7. writes that last the run: loaded: 04
+ok 7. 1 block written: 01
+ok 7. block 1, the state's (U): 55
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 1 blocks
+blk: the map of blk-t.img.xov cannot be read: left as it is, the writes last the run
+ok 8. an overlay's file with no map: the run's: 00
+ok 8. block 0 as written in the run (Q): 51
+ok 8. the overlay's file as it was: 01
+ok 9. an empty image: not opened: 00
+blk: blk-t.img: its writes go to blk-t.img.xov
+ok 9. it took no number: the disk has the first: 00
+state: disk blk-t.img is as its file is now, with what was written since the state was made: the machine's memory may be older than its disk
+ok 9. beside it: loaded: 04
+ok 9. the overlay's file as it was: 01
+blk: blk-t.img: its overlay blk-t.img.xov of earlier runs, 3 blocks
+ok 9. block 4, after the state (Y): 59
+ok 9. block 6, after the load (X): 58
 failures: 0
 [exit 0]
