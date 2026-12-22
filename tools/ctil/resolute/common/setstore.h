@@ -6,7 +6,6 @@
  * A table of SETTINGS_MAX settings, index 0 none, each a name, the option that gave it and the offset of its value
  * in a pool of SETTING_POOL bytes (offset 0 none). A value set again takes new bytes of the pool: a run sets a
  * handful, once each. */
-#include <stdio.h>
 #include <string.h>
 #include "setting.h"
 
@@ -46,24 +45,36 @@ const char *CTIL_N(setting_said)(const char *name)
 	return i && setting_table[i].option ? setting_table[i].option : name;
 }
 
+/* the setting NAME is not kept, said as an error through the host's console (a freestanding host has no stdio): A, the
+ * number X, B, and with C the number Y and C -> -1 */
+static int32_t setting_refused(const char *name, const char *a, uint64_t x, const char *b, uint64_t y, const char *c)
+{
+	CTIL_N(host_console_error)(1);
+	CTIL_N(host_write_string)(CTIL_NAME ": the setting ");
+	CTIL_N(host_write_string)(name);
+	CTIL_N(host_write_string)(a);
+	CTIL_N(host_write_udec)(x);
+	CTIL_N(host_write_string)(b);
+	if (c) {
+		CTIL_N(host_write_udec)(y);
+		CTIL_N(host_write_string)(c);
+	}
+	CTIL_N(host_newline)();
+	CTIL_N(host_console_error)(0);
+	return -1;
+}
+
 int32_t CTIL_N(setting_put)(const char *name, const char *option, const char *value)
 {
 	size_t n = strlen(name), v = strlen(value);
 	uint32_t i = setting_index(name);
-	if (n >= SETTING_NAME_MAX) {
-		fprintf(stderr, CTIL_NAME ": the setting %s: a name of %zu bytes, and the store takes %u\n", name, n,
-			SETTING_NAME_MAX - 1u);
-		return -1;
-	}
-	if (!i && setting_count == SETTINGS_MAX) {
-		fprintf(stderr, CTIL_NAME ": the setting %s: the store holds %u settings, all taken\n", name, SETTINGS_MAX);
-		return -1;
-	}
-	if (v >= SETTING_POOL - setting_pool_used) {
-		fprintf(stderr, CTIL_NAME ": the setting %s: a value of %zu bytes, and the store has %u left of %u\n", name,
-			v, SETTING_POOL - setting_pool_used - 1u, SETTING_POOL);
-		return -1;
-	}
+	if (n >= SETTING_NAME_MAX)
+		return setting_refused(name, ": a name of ", n, " bytes, and the store takes ", SETTING_NAME_MAX - 1u, "");
+	if (!i && setting_count == SETTINGS_MAX)
+		return setting_refused(name, ": the store holds ", SETTINGS_MAX, " settings, all taken", 0, NULL);
+	if (v >= SETTING_POOL - setting_pool_used)
+		return setting_refused(name, ": a value of ", v, " bytes, and the store has room for ",
+				       SETTING_POOL - setting_pool_used - 1u, "");
 	if (!i) {
 		i = ++setting_count;
 		memcpy(setting_table[i].name, name, n + 1u);

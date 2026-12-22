@@ -78,68 +78,17 @@ void dos_putc(int c)
 		dos_flush();
 }
 
-void dos_puts(const char *s)
-{
-	while (*s)
-		dos_putc((unsigned char)*s++);
-}
-
-/* X as digits of BASE, at least WIDTH of them */
-static void put_num(uint64_t x, unsigned base, unsigned width)
-{
-	char d[24];
-	unsigned n = 0;
-	do {
-		unsigned v = (unsigned)(x % base);
-		d[n++] = (char)(v < 10 ? '0' + v : 'A' + v - 10);
-		x /= base;
-	} while (x);
-	while (n < width && n < sizeof d)
-		d[n++] = '0';
-	while (n)
-		dos_putc(d[--n]);
-}
-
-void CTIL_N(host_write_string)(const char *s) { dos_puts(s); }
-void CTIL_N(host_write_buf)(const char *s, uint32_t n)
-{
-	for (uint32_t i = 0; i < n; i++)
-		dos_putc((unsigned char)s[i]);
-}
-void CTIL_N(host_write_dec)(int64_t x)
-{
-	if (x < 0) {
-		dos_putc('-');
-		put_num((uint64_t)0 - (uint64_t)x, 10, 1);
-	} else
-		put_num((uint64_t)x, 10, 1);
-}
-void CTIL_N(host_write_udec)(uint64_t x) { put_num(x, 10, 1); }
-void CTIL_N(host_write_hex)(uint64_t x, uint8_t digits) { put_num(x, 16, digits); }
-void CTIL_N(host_newline)(void) { dos_putc('\n'); }
-void CTIL_N(host_fresh_line)(void)
-{
-	if (con_mid)
-		dos_putc('\n');
-}
-void CTIL_N(host_write_char)(uint32_t c) { dos_putc((int)c); }
+#define TEXT_PUTC dos_putc
+#define text_mid con_mid
+#include "textout.h"
+void dos_puts(const char *s) { text_puts(s); }
 /* DOS has one console: an error's text goes where the rest does */
 void CTIL_N(host_console_error)(uint8_t on) { (void)on; }
 
-/* a thing the DOS host does not have: said once for each WHAT */
-static void dos_refuse(const char *what, unsigned *said)
-{
-	if (*said)
-		return;
-	*said = 1;
-	dos_puts(CTIL_NAME ": not on the DOS host: ");
-	dos_puts(what);
-	dos_putc('\n');
-}
 #define REFUSE(what)                                                                                                   \
 	do {                                                                                                           \
 		static unsigned said_;                                                                                 \
-		dos_refuse(what, &said_);                                                                              \
+		text_refuse("DOS", what, &said_);                                                                              \
 	} while (0)
 
 /* ---- exit and the fatal-error path ---- */
