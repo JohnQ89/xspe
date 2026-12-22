@@ -246,6 +246,27 @@ static int after_big_frame(int a, int b)
 	return (a ^ 0x5A5A) + b * 7;
 }
 
+/* A chain of blocks laid out against the order it runs in: the liveness of S at its end takes one round of the
+   dataflow for each block to reach its start, past the 32 rounds opt-build-liveness does */
+static volatile int g_hops;
+#define HOP(i, j) S##i: g_hops++; goto S##j;
+static int test_backward_chain(int a)
+{
+	int r, s = 3;
+	if (a) r = 1; else r = 0;
+	s = 7;
+	if (r) goto S1;
+	return s;
+S40: return s * 100 + g_hops;
+	HOP(39, 40) HOP(38, 39) HOP(37, 38) HOP(36, 37) HOP(35, 36) HOP(34, 35)
+	HOP(33, 34) HOP(32, 33) HOP(31, 32) HOP(30, 31) HOP(29, 30) HOP(28, 29)
+	HOP(27, 28) HOP(26, 27) HOP(25, 26) HOP(24, 25) HOP(23, 24) HOP(22, 23)
+	HOP(21, 22) HOP(20, 21) HOP(19, 20) HOP(18, 19) HOP(17, 18) HOP(16, 17)
+	HOP(15, 16) HOP(14, 15) HOP(13, 14) HOP(12, 13) HOP(11, 12) HOP(10, 11)
+	HOP(9, 10) HOP(8, 9) HOP(7, 8) HOP(6, 7) HOP(5, 6) HOP(4, 5)
+	HOP(3, 4) HOP(2, 3) HOP(1, 2)
+}
+
 int main(void)
 {
 	uint64_t r1 = leaf_arith(0x123456789ABCDEF0ULL, 0xFEDCBA9876543210ULL, -13);
@@ -258,8 +279,10 @@ int main(void)
 	int r8 = fib(14);
 	int r9 = test_setjmp();
 	int r10 = test_big_frame(11) + test_near_32k_frame(17) + after_big_frame(23, 29);
-	printf("opt %llu %llu %d %d %d %ld %llu %d %d %d\n",
+	int r11 = test_backward_chain(1);
+	int r12 = test_backward_chain(0);
+	printf("opt %llu %llu %d %d %d %ld %llu %d %d %d %d %d\n",
 	       (unsigned long long)r1, (unsigned long long)r2,
-	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9, r10);
+	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9, r10, r11, r12);
 	return 0;
 }

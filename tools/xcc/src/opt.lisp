@@ -1439,10 +1439,11 @@
                                   (setf (opt b-out (+ ub wi)) o (opt b-in (+ ub wi)) ni)
                                   (setq changed 1))))))))
       (when (= changed 1)
-        ;; Did not converge in 32 iters -> conservatively mark all regs live-out
+        ;; Did not converge in 32 iters -> conservatively mark all regs live-in and live-out
         (dotimes (bi nb)
           (dotimes (wi 4)
-            (setf (opt b-out (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF))))))
+            (setf (opt b-in (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF
+                  (opt b-out (+ (* 4 bi) wi)) #xFFFFFFFFFFFFFFFF))))))
   1)
 
 (defun opt-bwd-clear-pending ()
