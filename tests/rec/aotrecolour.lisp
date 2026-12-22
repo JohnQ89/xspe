@@ -93,11 +93,13 @@
     (append (nreverse words) '((jr 254) f (jr 254)))))
 
 (defun rclt-live (n)
-  "the registers live at each of N words that leaves the function, nil at any other"
+  "the registers read by number at each of N words that leaves the function, nil at any other: those live there; at a
+   division, which ends the program or goes on, r252 to r255 alone (its operands are compared as any word's, and a value
+   alive over it where it is read)"
   (loop for i below n
-        collect (let ((k (aot-lv-insn (aot-word (+ +aot-load+ (* 8 i))))))
+        collect (let* ((w (aot-word (+ +aot-load+ (* 8 i)))) (k (aot-lv-insn w)))
                   (when (>= (aot-lv-flow k) 3)
-                    (loop for r below 256 when (logbitp (logand r 63) (aot-live-in i (ash r -6))) collect r)))))
+                    (loop for r from (if (= (aot-lv-exit k w) 3) 252 0) below 256 when (logbitp (logand r 63) (aot-live-in i (ash r -6))) collect r)))))
 
 (defun rclt-mix (x list)
   (dolist (v list x) (setq x (logand (+ (* x 1000003) v 7) #xffffffffffff))))

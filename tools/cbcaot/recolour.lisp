@@ -116,6 +116,12 @@
   (declare (type u64 idx))
   (/= (logand (mem-read 8 (+ +aot-mark+ idx)) 8) 0))
 
+(defun rcl-leaves-p (k w)
+  "true if word W goes where registers are read by number: out of the function, and not only by a raise, which reads the
+   word's own operands (aot-lv-exit)"
+  (declare (type u32 k) (type u64 w))
+  (and (>= (aot-lv-flow k) 3) (/= (aot-lv-exit k w) 3)))
+
 (defun rcl-number (i len)
   "the nodes of the LEN words from code word I, block by block -> 1, or 0 past a bound or at a word of no instruction"
   (declare (type u64 i) (type u32 len))
@@ -137,7 +143,7 @@
             (declare (type u64 w) (type u32 k))
             (when (= k 0) (return-from rcl-number 0))
             (when (/= (aot-lv-flow k) 0) (setq starts 1))
-            (let ((fixed (if (or (>= (aot-lv-flow k) 3) (= (aot-lv-fixed k) 1)) 1 0)))
+            (let ((fixed (if (or (rcl-leaves-p k w) (= (aot-lv-fixed k) 1)) 1 0)))
               (declare (type u32 fixed))
               (aot-lv-defs k w)
               (rcl-do-bits (r (aref *aot-lv-bits* k)) (rcl-node r (+ q 1) fixed)))))
@@ -239,7 +245,7 @@
               (when (or (= flow 1) (= flow 2))
                 (setq to (floor (wrap 64 (- (aot-lv-target kw (+ *aot-base* (* 8 idx)) w) *aot-base*)) 8)))
               ;; what leaves the function reads registers by number
-              (when (or (>= flow 3) (= (aot-lv-fixed kw) 1))
+              (when (or (rcl-leaves-p kw w) (= (aot-lv-fixed kw) 1))
                 (rcl-do-bits (r (aot-live-in idx k))
                   (let ((n (aref *rcl-cur* r)))
                     (declare (type u32 n))
@@ -271,7 +277,7 @@
           (when (= (rcl-edge i len q to) 0) (return-from rcl-build 0)))
         ;; past a call or a return a block entered from outside; any other exit may go on to the next word (a division
         ;; that does not raise, a host call), whose registers the exit has pinned
-        (when (or (= flow 2) (and (= flow 3) (= exit 0))
+        (when (or (= flow 2) (and (= flow 3) (or (= exit 0) (= exit 3)))
                   (and (= flow 0) (or (= (+ q 1) len) (/= (rcl-u32 +rcl-head+ (+ q 1)) 0))))
           (when (= (rcl-edge i len q (+ idx 1)) 0) (return-from rcl-build 0))))))
   1)

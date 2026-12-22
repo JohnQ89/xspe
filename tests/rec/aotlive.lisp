@@ -55,5 +55,11 @@
              '((add64 0 1 2) (add64 20 1 2) (jr 254)))
 (aotlive-run "writes before a jump through another register"
              '((add64 0 1 2) (add64 20 1 2) (jr 5)))
+;; a division ends the program or goes on: what it reads and what is read past it stay, another write goes, and so does
+;; one into its own destination
+(aotlive-run "writes before a division"
+             '((add64 20 1 2) (add64 21 1 2) (add64 22 1 2) (add64 23 1 2) (divu64 23 20 1) (add64 0 21 23) (jr 254)))
+(aotlive-run "a division in a loop"
+             '((add64 20 1 2) (add64 21 1 2) top (divu64 1 1 2) (bnz 1 top) (zext64 0 20) (jr 254)))
 (aotlive-run "a compare only its branch reads"
              '((ltu64 3 1 2) (bnz 3 l) (li 3 0) (jr 254) l (li 3 1) (jr 254)))

@@ -10,22 +10,22 @@ mul8: next; reads ra rb; writes rd
 mul16: next; reads ra rb; writes rd
 mul32: next; reads ra rb; writes rd
 mul64: next; reads ra rb; writes rd
-divu8: exit (it raises); reads rd ra rb; writes rd
-divu16: exit (it raises); reads rd ra rb; writes rd
-divu32: exit (it raises); reads rd ra rb; writes rd
-divu64: exit (it raises); reads rd ra rb; writes rd
-divs8: exit (it raises); reads rd ra rb; writes rd
-divs16: exit (it raises); reads rd ra rb; writes rd
-divs32: exit (it raises); reads rd ra rb; writes rd
-divs64: exit (it raises); reads rd ra rb; writes rd
-remu8: exit (it raises); reads rd ra rb; writes rd
-remu16: exit (it raises); reads rd ra rb; writes rd
-remu32: exit (it raises); reads rd ra rb; writes rd
-remu64: exit (it raises); reads rd ra rb; writes rd
-rems8: exit (it raises); reads rd ra rb; writes rd
-rems16: exit (it raises); reads rd ra rb; writes rd
-rems32: exit (it raises); reads rd ra rb; writes rd
-rems64: exit (it raises); reads rd ra rb; writes rd
+divu8: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divu16: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divu32: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divu64: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divs8: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divs16: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divs32: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+divs64: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+remu8: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+remu16: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+remu32: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+remu64: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+rems8: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+rems16: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+rems32: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
+rems64: exit (it raises); reads ra rb; writes rd; the program's end or on to the next word
 and8: next; reads ra rb; writes rd
 and16: next; reads ra rb; writes rd
 and32: next; reads ra rb; writes rd
@@ -212,6 +212,21 @@ writes before a jump through another register: 1 copied, 0 dropped
   0130000000010002 add64 ra=1 rb=2; dead r0 r20
   1830001400000000 zext64 rd=20; dead r20
   3500000000050000 jr ra=5; dead
+writes before a division: 1 copied, 2 dropped
+  0130001400010002 add64 rd=20 ra=1 rb=2; live r1 r2 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  1830001500140000 zext64 rd=21 ra=20; live r1 r2 r20 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0130001600010002 add64 rd=22 ra=1 rb=2 (emptied); live r1 r2 r20 r21 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0130001700010002 add64 rd=23 ra=1 rb=2 (emptied); live r1 r2 r20 r21 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0430001700140001 divu64 rd=23 ra=20 rb=1; live r1 r20 r21 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0130000000150017 add64 ra=21 rb=23; live r21 r23 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255
+  3500000000FE0000 jr ra=254; live r0 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255
+a division in a loop: 0 copied, 1 dropped
+  0130001400010002 add64 rd=20 ra=1 rb=2; live r1 r2 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0130001500010002 add64 rd=21 ra=1 rb=2 (emptied); live r1 r2 r20 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  0430000100010002 divu64 rd=1 ra=1 rb=2; live r1 r2 r20 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  31000001FFFFFFF8 bnz ra=1 imm=4294967288; live r1 r2 r20 r244 r245 r246 r247 r248 r249 r250 r251 r252 r253 r254 r255
+  1830000000140000 zext64 ra=20; live r20 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255
+  3500000000FE0000 jr ra=254; live r0 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255
 a compare only its branch reads: 0 copied, 0 dropped
   1230000300010002 ltu64 rd=3 ra=1 rb=2; live r0 r1 r2 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255
   3100000300000018 bnz ra=3 imm=24; live r0 r3 r244 r245 r246 r247 r248 r249 r250 r251 r252 r254 r255

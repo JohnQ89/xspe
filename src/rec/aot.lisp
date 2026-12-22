@@ -1175,9 +1175,9 @@
     (let* ((w *rec-insn-word*) (k (aot-lv-insn w)) (x (if (= k 0) 0 (aot-lv-exit k w))) (m 0) (fm 0))
       (declare (type u64 w m) (type u32 k x fm))
       (rec-aot-fp-flush-local)
-      (cond ((and (= x 0) (or (= (ldb (byte 8 56) w) #x37) (= (aot-lv-flow k) 4)))
-             ;; a host call reads its arguments from the state and goes on at pc + 8 with every register as it was; the
-             ;; program's end reads its status: the aliases live here, and r255
+      (cond ((or (= x 3) (and (= x 0) (or (= (ldb (byte 8 56) w) #x37) (= (aot-lv-flow k) 4))))
+             ;; a host call reads its arguments from the state and goes on at pc + 8 with every register as it was, a
+             ;; word that may raise its operands; the program's end reads its status: the aliases live here, and r255
              (dotimes (j *rec-nalias*)
                (let ((g (aref *rec-aot-plan* j)))
                  (declare (type u32 g))
@@ -2373,19 +2373,31 @@
      (WHY then says why), TARGET the jump's next pc (an expression of the pc
      place and the fields), READS and WRITES register fields, NREADS and NWRITES fixed register numbers, EXIT
      :call (a jump that writes the convention's link), a register field (a jump to its value: a return where it
-     names the link), or nil"
+     names the link), :raise (nothing takes it out but a raise under a condition: else it goes on), or nil"
     (let* ((isa (insn-isa insn)) (fields (aot-vn-fields insn))
            (ctrl (find-control isa nil)) (pc (getf ctrl :pc)) (npc-place (list :place (getf ctrl :npc)))
            (readers (isel::guest-readers isa))
            (w (let ((isel::*pure-fns* readers))
                 (ignore-errors (isel::guest-writes insn (isel::guest-assumptions insn)))))
            (npc (find npc-place w :key #'car :test #'equal))
-           (reads nil) (nreads nil) (writes nil) (nwrites nil) (why nil) (ends nil))
+           (reads nil) (nreads nil) (writes nil) (nwrites nil) (why nil) (ends nil) (raises nil))
       (flet ((exit (text) (unless why (setq why text)))
              (reads-of (x) (multiple-value-bind (fs ns odd) (aot-lv-regs x fields)
                              (setq reads (union reads fs) nreads (union nreads ns))
                              odd)))
         (when (assoc :unsupported w) (exit "its body is not read"))
+        ;; a raise under a condition: what it writes where none holds, and the conditions, which the word reads
+        (when (and (cdr w) (find-if (lambda (p) (and (consp (car p)) (eq (caar p) :effect) (aot-vn-named-p (cadar p) "RAISE"))) w))
+          (multiple-value-bind (kept conditions)
+              (let ((isel::*pure-fns* readers))
+                (ignore-errors (isel::guest-writes insn (isel::guest-assumptions insn) :traps t)))
+            (when (and conditions (notany #'reads-of conditions)
+                       (every (lambda (p)         ; and it does nothing else that takes it out
+                                (or (and (consp (car p)) (eq (caar p) :reg))
+                                    (and (consp (car p)) (eq (caar p) :effect)
+                                         (or (aot-vn-mem-write-p (cadar p)) (member (cadar p) readers)))))
+                              kept))
+              (setq w kept raises t))))
         (dolist (p w)
           (let ((key (car p)) (v (cdr p)))
             (cond ((eq p npc) (reads-of v))
@@ -2403,6 +2415,7 @@
                   ((and (consp key) (eq (car key) :effect) (member (second key) readers)) nil)
                   ((and (consp key) (eq (car key) :effect)) (exit (format nil "it calls ~(~A~)" (second key))))
                   (t (exit "it writes state other than registers and memory")))))
+        (when raises (exit "it raises"))
         (let* ((v (cdr npc))
                (flow (cond (why :exit)
                            (ends :end)
@@ -2418,7 +2431,8 @@
                 (remove-if-not (lambda (f) (member f writes)) fields) (sort (copy-list nwrites) #'<) why
                 ;; a call: a jump that writes the convention's link; a jump to a register field's value, a return
                 ;; where the field names the link (the word decides)
-                (cond ((and npc (member (aot-lv-link) nwrites)) :call)
+                (cond ((and raises (null npc) (equal why "it raises")) :raise)
+                      ((and npc (member (aot-lv-link) nwrites)) :call)
                       ((and npc (null writes) (null nwrites)
                             (let ((x (if (and (consp v) (eq (car v) 'wrap) (eql (second v) 64)) (third v) v)))
                               (and (consp x) (eq (car x) :reg) (member (second x) fields) (second x)))))))))))
@@ -2446,6 +2460,7 @@
                   (append (mapcar #'nm reads) (mapcar (lambda (n) (format nil "r~D" n)) nreads))
                   (append (mapcar #'nm writes) (mapcar (lambda (n) (format nil "r~D" n)) nwrites))
                   (cond ((eq exit :call) "; a call")
+                        ((eq exit :raise) "; the program's end or on to the next word")
                         (exit (format nil "; a return where ~A is r~D" (nm exit) (aot-lv-link)))
                         (t "")))))
       (format t "~(~A~): live at a call~{ r~D~}; after a return~{ r~D~}~%" *aot-vn-abi*
@@ -2520,10 +2535,12 @@
            ,(reduce #'min (mapcar (lambda (r) (core::abi-reg-number *aot-vn-abi* r))
                                   (append (mapcar #'second (core::abi *aot-vn-abi* :reserved))
                                           (list (core::abi *aot-vn-abi* :link) (core::abi *aot-vn-abi* :sp))))))
-         (defun aot-lv-exit (k w) "1 a call of the convention (*aot-vn-abi*), 2 a return of it, 0 another exit"
+         (defun aot-lv-exit (k w)
+           "1 a call of the convention (*aot-vn-abi*), 2 a return of it, 3 a raise or on to the next word, 0 another exit"
            (declare (type u32 k) (type u64 w))
            ,(by-k (lambda (e) (let ((x (ninth e)))
                                 (cond ((eq x :call) 1)
+                                      ((eq x :raise) 3)
                                       (x `(if (= ,(get (car e) x) ,(aot-lv-link)) 2 0))
                                       (t 0))))))
          (defun aot-lv-abi-bits (x)
@@ -2640,11 +2657,13 @@
                  ;; a call or a return of the convention: what it leaves live past it
                  (when (= flow 4)               ; the program's end: the host reads its status, the convention's result
                    (setf (aref *aot-lv-out* 0) 1))
-                 (when (and (= flow 3) (/= x 0))
+                 (when (and (= flow 3) (/= x 0) (/= x 3))
                    (aot-lv-abi-bits x)
                    (when (= x 1) (aot-lv-no-return (+ i 1)) (aot-lv-args pc w))
                    (dotimes (j 4) (setf (aref *aot-lv-out* j) (aref *aot-lv-bits* j))))
-                 (when (or (= flow 0) (= flow 2) hcall)
+                 ;; where a word raises, the interpreter runs it again from the state, for its exception, and the
+                 ;; program ends: nothing reads a register but the word
+                 (when (or (= flow 0) (= flow 2) hcall (= x 3))
                    (aot-live-or (+ i 1)))
                  (when (or (= flow 1) (= flow 2))
                    (let ((to (aot-lv-target k pc w)))
@@ -2666,6 +2685,8 @@
                            (aot-lv-defs k w)
                            (dotimes (j 4) (setf (aref *aot-lv-out* j) (logandc2 (aref *aot-lv-out* j) (aref *aot-lv-bits* j))))
                            (aot-lv-uses k w)
+                           (when (= x 3)          ; the runtime's call: the reserved registers, the link, the stack
+                             (setf (aref *aot-lv-bits* 3) (logior (aref *aot-lv-bits* 3) #xF000000000000000)))
                            (when (and (= flow 3) (= x 0))
                              (dotimes (j 4) (setf (aref *aot-lv-bits* j) (ldb (byte 64 0) -1)))))))
                  (dotimes (j 4)
