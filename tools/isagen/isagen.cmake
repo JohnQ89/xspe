@@ -13,7 +13,7 @@
 # be longer than one argument may be (Linux: 128 KiB), such as a list of a tree's files.
 set(XSPE_ISAGEN_DIR ${CMAKE_CURRENT_LIST_DIR})
 set(XSPE_ISAGEN_CORE ${XSPE_ISAGEN_DIR}/core/package.lisp ${XSPE_ISAGEN_DIR}/core/text.lisp
-    ${XSPE_ISAGEN_DIR}/core/scan.lisp)
+    ${XSPE_ISAGEN_DIR}/core/scan.lisp ${XSPE_ISAGEN_DIR}/core/cpp.lisp)
 
 function(xspe_isagen name)
     cmake_parse_arguments(PARSE_ARGV 1 ig "" "SOURCE;OUT;TARGET" "SETTINGS;PDFTEXT")
