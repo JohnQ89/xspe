@@ -34,9 +34,13 @@
      instruction's conditions hold (DIV: isel's :traps)?"
     (getf (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op) :traps))
 
+  (defun tile-lookup (op)
+    "the host's tile OP (x86.lisp's or i386.lisp's), or nil"
+    (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op))
+
   (defun tile-of (op)
     "the host's tile OP (the register map's :host: x86.lisp's or i386.lisp's)"
-    (or (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op)
+    (or (tile-lookup op)
         (error "no ~(~A~) tile ~S" (rec-host-key) op)))
   (defun rec-find-form (name)
     "the host's form NAME (read in any package), which the build's host CPU
@@ -59,8 +63,8 @@
      lies: its r/m, 128 bits of memory there, only read, with no second
      immediate or is4 register byte (REC-X86-POOL patches disp32 before
      any trailing immediate)?"
-    (and (symbolp op)
-         (let* ((tile (isel::x86-tile-of op))
+    (and (not (rec-i386-p)) (symbolp op)
+         (let* ((tile (tile-lookup op))
                 (form (and tile (not (getf tile :mem)) (x86-form-host-p op) (find-x86-form op)))
                 (ops (and form (x86f-operands form)))
                 (o (and ops (find (nth i (getf tile :params)) ops :key #'first))))
@@ -138,7 +142,7 @@
               (setf (gethash op *comm-pool-swap*)
                     (and (not (pool-operand-form-p op 0))
                          (pool-operand-form-p op 1)
-                         (let* ((tile (isel::x86-tile-of op))
+                         (let* ((tile (tile-lookup op))
                                 (params (and tile (getf tile :params))))
                            (and (= (length params) 2)
                                 (symmetric-2-expr-p (getf tile :body) (first params) (second params))))))))))
@@ -211,7 +215,7 @@
           (if hit
               v
               (setf (gethash op *bitwise-2-kind*)
-                    (let* ((tile (isel::x86-tile-of op))
+                    (let* ((tile (tile-lookup op))
                            (params (and tile (eq (getf tile :rkind) :v128) (not (getf tile :mem))
                                         (equal (getf tile :okinds) '(:v128 :v128))
                                         (getf tile :params))))
@@ -527,7 +531,7 @@
           (if hit
               v
               (setf (gethash op *commutative-2-i64*)
-                    (let* ((tile (isel::x86-tile-of op))
+                    (let* ((tile (tile-lookup op))
                            (params (and tile (eq (getf tile :rkind) :i64) (not (getf tile :mem))
                                         (equal (getf tile :okinds) '(:i64 :i64))
                                         (getf tile :params))))
