@@ -99,16 +99,6 @@ UNARY = {"zext": 0x18, "sext": 0x19, "fsqrt": 0x44, "fcvt": 0x4C, "itof": 0x4D, 
 BINARY = {**INTEGER, **FLOAT, **COMPARE}
 
 
-class Skip(Exception):
-    """a program that this test leaves out"""
-
-
-def leave_out(name, w, a, b):
-    """faults of the compiler that this test does not ask for yet"""
-    if w == 32 and (name == "fsqrt" or (a | b) >> 32):
-        raise Skip  # a single's upper half is that of its first source, or what the register had before
-
-
 def evaluate(program, cells):
     """the array after PROGRAM: tuples (name, width code, destination, a, b), or as ENCODE reads them"""
     r, cells, pc = {}, list(cells), 0
@@ -138,7 +128,6 @@ def evaluate(program, cells):
             elif name == "sext":
                 r[d] = signed(x, w) & M
             elif name == "fsqrt":
-                leave_out(name, w, r[a], 0)
                 r[d] = arithmetic(name, x, 0, w)
             elif name == "fcvt":
                 r[d] = convert(r[a] & (1 << (96 - w)) - 1, w)
@@ -149,7 +138,6 @@ def evaluate(program, cells):
         else:
             x, y = r[a] & mask, r[b] & mask
             if name in FLOAT:
-                leave_out(name, w, r[a], r[b])
                 r[d] = arithmetic(name, x, y, w)
             elif name in COMPARE:
                 if is_nan(x, w) or is_nan(y, w):
@@ -302,13 +290,8 @@ def main():
     for seed in range(1, seeds + 1):
         g, image, programs, want = random.Random(seed), bytearray(base), [], []
         for k, (at, room) in enumerate(places):
-            while True:
-                program = generate(g, room)
-                try:
-                    want.append(evaluate(program, values(k)))
-                    break
-                except Skip:
-                    pass
+            program = generate(g, room)
+            want.append(evaluate(program, values(k)))
             programs.append(program)
             for i in range(room):
                 struct.pack_into("<Q", image, 112 + 8 * (at + i), encode(program, i) if i < len(program) else RETURN)

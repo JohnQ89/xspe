@@ -173,7 +173,9 @@
 ;;; What a host's FP register holds of a guest register is one of two things: the 64 bits, or a single. x86-64 and
 ;;; AArch64 have the same bits for both where the guest's upper half is zero. RV64 boxes a single: its upper half is
 ;;; all ones, or a word of singles reads a NaN (the D extension, "NaN Boxing of Narrower Values"). So a home there is
-;;; of one width, 32 where the function has the register as a single alone, and a register of both has none.
+;;; of one width, 32 where the function has the register as a single alone, and a register of both has none. x86-64
+;;; gives a single's result the upper half of its first source, so that source has to be one whose upper half is zero
+;;; (FP-READ-FIRST).
 
 (defun fp-held-add (g bits)
   (declare (type u8 g bits))
@@ -644,6 +646,27 @@
         (fp-emit-g2f scratch a w)
         (fp-emit-ctx-load scratch g w))
     scratch))
+
+(defun fp-read-first (g w scratch)
+  "FP-READ-REG for the first source of an operation of width W whose upper half x86 gives the result: the low half
+   alone, in SCRATCH, where a single's register may hold more"
+  (declare (type u16 g) (type u8 w scratch))
+  (let ((v (fp-read-reg g w scratch)))
+    (declare (type u8 v))
+    (fp-host-case
+      :x86 ((let ((ls (fp-loc-find g)))
+              (declare (type u8 ls))
+              (if (or (= w 64) (= v scratch) (= (logand (aref *fp-held* (logand g 255)) +fp-u+) 0)
+                      (and (< ls +fp-lmax+) (= (aref *fp-loc-w* ls) 32)))
+                  v
+                  (let ((r (fp-free-gpr)))
+                    (declare (type u8 r))
+                    (fp-emit-f2g r v 32)
+                    (fp-emit-g2f scratch r 32)
+                    (rec-temp-free r +no-reg+)
+                    scratch))))
+      :a64 (v)
+      :rv64 (v))))
 
 (defun fp-dst-reg (g w avoid1 avoid2 &optional (after-pc 0))
   "return host FP register to write result for guest reg G (width W): frame-FP or allocated local cache slot"
@@ -1825,7 +1848,7 @@
 (defun fp-emit-arith (op w rd ra rb)
   "emit scalar FP op (#x40..#x44) of width W (32/64) directly in host FP registers"
   (declare (type u8 op w rd ra rb))
-  (let* ((va (fp-read-reg ra w 0))
+  (let* ((va (fp-read-first ra w 0))
          (vb (if (= op #x44) 0 (fp-read-reg rb w 1)))
          (next-pc (wrap 64 (+ *rec-insn-pc* 8)))
          ;; On 3-address AVX, vd may safely alias a dead local-cache source (avoids evicting live temps!)
@@ -1861,6 +1884,7 @@
                 ;; Baseline SSE2 (two-address: dst = dst op src)
                 (cond
                   ((= op #x44)
+                   (when (and (= w 32) (/= vd va)) (rec-x86 (rec-form xorps.xmm.xmm/m128) vd vd 0 0))
                    (rec-x86 (if (= w 32) (rec-form sqrtss.xmm.xmm/m32) (rec-form sqrtsd.xmm.xmm/m64)) vd va 0 0))
                   (t
                    (let ((src-b vb))
@@ -2456,7 +2480,7 @@
   (declare (type u8 fop wc rd ra gbase gidx scale) (type (signed-byte 32) disp) (type u64 after-pc)
            (ignorable fop wc rd ra gbase gidx scale disp after-pc))
   (let* ((w (if (= wc 2) 32 64))
-         (va (fp-read-reg ra w 0))
+         (va (fp-read-first ra w 0))
          (av1 (if (and (/= after-pc 0) (/= ra rd) (not (aot-live-at-p after-pc ra))) 255 va))
          (vd (fp-dst-reg rd w av1 255 after-pc)))
     (declare (type u8 w va av1 vd))
