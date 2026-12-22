@@ -51,7 +51,8 @@
 (defconstant +sat-table+ (* 2 +sat-nodes+) "slots of the node table at most: a power of two")
 (defconstant +sat-clauses+ 4194304 "the clauses of one AIG-SOLVE: the cone's and the learnt")
 (defconstant +sat-arena+ 33554432 "the literals of those clauses")
-(defconstant +sat-cells+ (* 4 (+ +sat-clauses+ 33)) "the words of the watch cells, and of each instance's cells 0 and 1")
+(defconstant +sat-cells+ (* 4 (+ +sat-clauses+ core::+par-workers-max+ 1))
+  "the words of the watch cells: two cells a clause, and cells 0 and 1 of each instance (+SAT-INSTS+)")
 (defconstant +sat-lbds+ 64 "the LBD classes of SATK-REDUCE: an LBD of 63 or more is in class 63")
 
 ;;; ---- codes ----------------------------------------------------------------------------------
