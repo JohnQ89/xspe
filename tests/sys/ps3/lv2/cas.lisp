@@ -62,6 +62,46 @@
 (let ((n (run-program-s *cpu* 50 10000000)))
   (format t "the group's events ~D, stop ~D~%" n *sched-stop*)
   (show-program-s))
+;; two SPU threads through each other's local store and signal registers (sputhrprg.lisp, P): thread 0 exits with
+;; 0x22 + 700 + 700 = 0x59A, thread 1 with 0x11 + 500 + 500 = 0x3F9, their sum 0x993
+(let ((n (run-program-s *cpu* 1 10000000 1)))
+  (format t "the peers' events ~D, stop ~D~%" n *sched-stop*)
+  (show-program-s))
+;; the same space one transfer at a time, from thread 0 of a group of two set up by hand (0: done, 6: MFC-REFUSED's
+;; "no SPU there"): a number past the group's, an SPU of no group, the last bytes of the local store and 16 more, the
+;; end of one thread's window, a register no transfer reaches, a signal of 16 bytes and one read back; then a signal
+;; over an unread one, overwriting and in OR mode, and a thread that ended, on no SPU
+(hle-reset)
+(flet ((space (get at size) (isa.spu::mfc-spu-space (spu-cpu 0) get #x100 at size))
+       (word (v)
+         (dotimes (i 4)
+           (setf (aref (isa.spu:spu-ls (spu-cpu 0)) (+ #x100 i)) (ldb (byte 8 (- 24 (* 8 i))) v)))))
+  (format t "no group ~D~%" (space nil #xF0100000 16))
+  (setf (aref *spug-num* 0) 2)
+  (dotimes (i 2)
+    (setf (aref *spu-owner* i) spu-owner-thread (aref *spu-tag* i) i (aref *spu-state* i) spu-running
+          (aref *spt-state* i) spt-running (aref *spt-slot* i) i (aref *spt-spunum* i) i))
+  (word #x11223344)
+  (format t "thread 2 of two ~D, 15 ~D~%" (space nil #xF0200000 16) (space nil #xF0F00000 16))
+  (format t "the end of the local store ~D, past it ~D ~D, the next window ~D~%" (space nil #xF013FFF0 16)
+          (space nil #xF013FFF0 32) (space nil #xF0140000 16) (space nil #xF00FFFF0 32))
+  (format t "its bytes ~X ~X~%" (aref (isa.spu:spu-ls (spu-cpu 1)) #x3FFF0) (aref (isa.spu:spu-ls (spu-cpu 1)) #x3FFF3))
+  (format t "a mailbox ~D, a signal of 16 bytes ~D, a signal read ~D~%" (space nil #xF014400C 4)
+          (space nil #xF0154000 16) (space t #xF015400C 4))
+  (word #x10) (space nil #xF015400C 4) (word #x02)
+  (format t "a signal over one unread ~D: ~X~%" (space nil #xF015400C 4) (isa.spu:spu-sig1 (spu-cpu 1)))
+  (loop for a in '(#x3FFFE #x3FFFF 0 1) for b in '(#xA1 #xB2 #xC3 #xD4)
+        do (setf (aref (isa.spu:spu-ls (spu-cpu 0)) a) b))
+  (isa.spu::mfc-execute (spu-cpu 0) #xA0 0 4 #x3FFFE #xF015400C 0)
+  (format t "an sndsig from the last 2 bytes and the first 2: ~8,'0X, error ~D~%" (isa.spu:spu-sig1 (spu-cpu 1))
+          (isa.spu:spu-mfc-error (spu-cpu 0)))
+  (setf (aref *spt-snr-cfg* 1) 2)
+  (word #x10) (space nil #xF015C00C 4) (word #x02)
+  (format t "in OR mode ~D: ~X~%" (space nil #xF015C00C 4) (isa.spu:spu-sig2 (spu-cpu 1)))
+  (setf (aref *spt-state* 1) spt-ended (aref *spt-slot* 1) spu-max)
+  (format t "a thread that ended: a put ~D, a signal ~D, a get ~D~%" (space nil #xF0100000 16)
+          (space nil #xF015400C 4) (space t #xF0100000 16)))
+(hle-reset)
 ;; what a PPU thread sends an SPU thread (sputhrprg.lisp, M): sent back signal 1 0x222, signal 2 0x30
 ;; (OR), the words 1, 2, 3 and 5 (the fifth sent before the start takes the fourth's place, as on a
 ;; console), 6 to 9, then signal 1 0x333; the exit status their sum, 0x29

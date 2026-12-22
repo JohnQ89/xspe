@@ -10,6 +10,13 @@
 ;;      then exits with its own status. The PPU thread joins the group and
 ;;      reads both exit statuses. In the host mode both SPUs run on host
 ;;      threads of their own beside the PPU thread.
+;;   P  S's PPU program with another SPU program: each of the two threads
+;;      puts its BASE into the other's local store, sends its status to the
+;;      other's signal notification register 1 (sndsig), waits for its own,
+;;      reads what the other put, gets the other's BASE from its local
+;;      store, says so through register 2, waits for the other to say the
+;;      same, and exits with the signal and both words added; it sends the
+;;      sum as its one event.
 ;;   M  what a PPU thread sends one SPU thread: before the start, two values
 ;;      for signal notification register 1 (overwrite: the second stays),
 ;;      two for register 2 in OR mode (sys_spu_thread_set_spu_cfg 2: their
@@ -56,6 +63,29 @@
       (brnz 13 s-send)
       (ai 10 10 1) (ceq 14 10 3) (brz 14 s-loop)
       (wrch 28 5) (stop #x102)))                     ; sys_spu_thread_exit
+
+  ;; P: r4 BASE, r5 the status, r6 the other thread's space, r9 to r11 and r17 local store addresses
+  (defparameter *spup-asm*
+    (flet ((mfc (cmd lsa off size)
+             "CMD of SIZE bytes between LSA (a register) and the other thread's space at the register OFF"
+             `((wrch 16 ,lsa) (il 14 0) (wrch 17 14) (a 12 6 ,off) (wrch 18 12) (il 13 ,size) (wrch 19 13) (wrch 20 14)
+               (il 14 ,cmd) (wrch 21 14))))
+      `((rotqbyi 4 4 4) (rotqbyi 5 5 4)
+        (ilhu 6 #xF010) (ceqi 7 4 500) (brnz 7 p-first) (ilhu 6 #xF000)
+        p-first
+        (ila 9 #x1000) (stqd 4 0 9)                    ; BASE, for the other to get
+        (ila 10 #x1010) ,@(mfc #x20 9 10 16)           ; put it where the other reads it
+        (ila 16 #x1020) (rotqbyi 15 5 4) (stqd 15 0 16) (ila 17 #x102C)
+        (ilhu 18 5) (iohl 18 #x400C) ,@(mfc #xA0 17 18 4) ; sndsig: the status to its register 1
+        (rdch 20 3)                                    ; SPU_RdSigNotify1
+        (lqd 21 0 10)                                  ; what the other put here
+        (ila 11 #x1030) ,@(mfc #x40 11 9 16) (lqd 22 0 11) ; get the other's BASE
+        (ilhu 18 5) (iohl 18 #xC00C) ,@(mfc #x20 17 18 4) ; a put of a word to its register 2: done with it
+        (rdch 23 4)                                    ; SPU_RdSigNotify2
+        (a 24 20 21) (a 24 24 22)
+        p-send
+        (wrch 28 24) (ilhu 12 #x0100) (wrch 30 12) (rdch 13 29) (brnz 13 p-send)
+        (wrch 28 24) (stop #x102))))
 
   ;; M: r3 K, the words to read; r12 a throw on SPU port 1; r20 the sum
   (defparameter *spum-asm*
@@ -201,6 +231,7 @@
       (stw 3 #x1FC 30) (li 3 0) ,@(syscall 41))))
 
 (define-spu-words *spus-prog* *spus-asm*)
+(define-spu-words *spup-prog* *spup-asm*)
 (define-spu-words *spum-prog* *spum-asm*)
 
 (defconstant ppus-org #x2A000)
@@ -303,21 +334,24 @@
   nil)
 
 (define-spu-elf put-spus-elf *spus-prog*)
+(define-spu-elf put-spup-elf *spup-prog*)
 (define-spu-elf put-spum-elf *spum-prog*)
 (define-spu-elf put-spux-elf *spux-prog*)
 
-(defun run-program-s (cpu k max)
-  "program S, each thread sending K events, run for at most MAX instructions -> the events received"
-  (declare (type ppu cpu) (type (unsigned-byte 32) k) (type (unsigned-byte 64) max))
+(defun run-program-s (cpu k max &optional (peers 0))
+  "program S, each thread sending K events, run for at most MAX instructions -> the events received; with PEERS 1
+   program P, which sends one a thread (K is 1), from 500 and 700"
+  (declare (type ppu cpu) (type (unsigned-byte 32) k peers) (type (unsigned-byte 64) max))
   (sched-program cpu (ppus-label main-s))
   (dotimes (i (length *ppus-prog*))
     (mem-write 32 (+ ppus-org (* 4 i)) (aref *ppus-prog* i)))
-  (put-spus-elf (+ spus-data #x200))
+  (if (= peers 1) (put-spup-elf (+ spus-data #x200)) (put-spus-elf (+ spus-data #x200)))
   (mem-write 32 (+ spus-data #x18) sys_sync_fifo)
   (mem-write 32 (+ spus-data #x1C) sys_ppu_queue)
   ;; thread 0: K events from 1000, status 0x11; thread 1: K from 2000, 0x22
   (mem-write 64 (+ spus-data #x80) k) (mem-write 64 (+ spus-data #x88) 1000) (mem-write 64 (+ spus-data #x90) #x11)
   (mem-write 64 (+ spus-data #xA0) k) (mem-write 64 (+ spus-data #xA8) 2000) (mem-write 64 (+ spus-data #xB0) #x22)
+  (when (= peers 1) (mem-write 64 (+ spus-data #x88) 500) (mem-write 64 (+ spus-data #xA8) 700))
   (mem-write 32 (+ spus-data #xC0) (+ (* 2 k) 1))
   (mem-write 32 (+ spus-data #x1FC) 0)
   (sched-run cpu max)

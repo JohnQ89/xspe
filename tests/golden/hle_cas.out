@@ -31,6 +31,27 @@ join cause 00000002
 join status 00000000
 exit status of thread 0 00000011
 exit status of thread 1 00000022
+the peers' events 2, stop 6
+import 00000000
+start 00000000
+join 00000000
+a receive that failed 00000000
+RUN events 00000001
+the threads' sum 00000993
+join cause 00000002
+join status 00000000
+exit status of thread 0 0000059A
+exit status of thread 1 000003F9
+no group 6
+thread 2 of two 6, 15 6
+the end of the local store 0, past it 6 6, the next window 6
+its bytes 11 44
+a mailbox 6, a signal of 16 bytes 6, a signal read 6
+a signal over one unread 0: 2
+an sndsig from the last 2 bytes and the first 2: A1B2C3D4, error 0
+in OR mode 0: 12
+spu: a transfer to EA F0100000 from pc 0011C: that thread of the group is on no SPU, so it goes nowhere (said once)
+a thread that ended: a put 0, a signal 0, a get 6
 the events sent back 11, stop 6
 import 00000000
 start 00000000

@@ -160,6 +160,9 @@
 ;; queue slot + 1 an SPU thread waits on in stop 0x110 (receive_event), 0 when not waiting
 (defparameter *spt-wait-eq* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(declaim (type (unsigned-byte 8) *spt-late-said*))
+(defparameter *spt-late-said* 0)     ; a put or a signal from an SPU to a thread that ended was said
+
 (defun sputhr-reset ()
   (dotimes (g spug-max)
     (setf (aref *spug-state* g) spug-free (aref *spug-num* g) 0 (aref *spug-init* g) 0
@@ -173,7 +176,8 @@
     (spt-sent-clear t1))
   (dotimes (i 384) (setf (aref *spt-args* i) 0))
   (dotimes (i 6144) (setf (aref *spt-port* i) 0))
-  (dotimes (i 768) (setf (aref *spt-spuq-num* i) 0 (aref *spt-spuq-eq* i) 0)))
+  (dotimes (i 768) (setf (aref *spt-spuq-num* i) 0 (aref *spt-spuq-eq* i) 0))
+  (setq *spt-late-said* 0))
 
 (defun spug-id (g)
   (declare (type (unsigned-byte 32) g))
@@ -248,6 +252,92 @@
         (setf (aref *spt-mb-count* t1) 0 (aref *spt-snr-set* t1) 0)
         (spu-wake slot))))
   nil)
+
+;;; ---- one thread's SPU to another's ------------------------------------------------------------
+;;;; A thread's MFC reaches the other threads of its group, and itself, at 0xF0000000 + 0x100000 x the number each
+;;;; got at its initialize: the local store at 0, for a get or a put, and at 0x5400C and 0x5C00C the signal
+;;;; notification registers 1 and 2, which a put of a word or an sndsig writes, overwriting or in OR mode as
+;;;; sys_spu_thread_set_spu_cfg says ([PSL1GHT] sys/spu.h; [RPCS3] SPUThread.cpp, do_dma_transfer; facts only).
+;;;; Refused, the SPU halting with the address and its pc said: a number no thread of the group has, a transfer
+;;;; that leaves the local store, any other place there, a get from a thread that ended. A put or a signal to a
+;;;; thread that ended goes nowhere, said once: its SPU is given back here, so nobody could read it.
+;;;; The bytes go into the other local store at once, while its code may be running, as the hardware's do. A
+;;;; signal goes as the PPU's does (spt-snr-keep): at once, or at the end of the turn its code is in. Code put
+;;;; into another local store is told to its recompiler before its next turn (spu-far-told), which is before it
+;;;; can see such a signal. The limit: code that polls its local store, sees a flag there and jumps, in the same
+;;;; turn, to code that came with it runs what its recompiler had for that place.
+
+(defconstant spt-space-stride #x100000)
+(defconstant spt-space-snr1 #x5400C)
+(defconstant spt-space-snr2 #x5C00C)
+
+(defun spu-slot-of (cpu)
+  "the pool's slot whose SPU is CPU, SPU-MAX for none"
+  (declare (type isa.spu:spu cpu))
+  (dotimes (i spu-max spu-max)
+    (when (eq (spu-cpu i) cpu) (return i))))
+
+(defun spt-peer (slot n)
+  "thread number N of the group of SLOT's thread, SPT-MAX when the group has none"
+  (declare (type (unsigned-byte 32) slot n))
+  (if (or (>= slot spu-max) (/= (aref *spu-owner* slot) spu-owner-thread))
+      spt-max
+      (let ((g (floor (aref *spu-tag* slot) spug-thr-max)))
+        (declare (type (unsigned-byte 32) g))
+        (dotimes (i (aref *spug-num* g) spt-max)
+          (let ((t1 (+ (* g spug-thr-max) i)))
+            (when (and (/= (aref *spt-state* t1) spt-none) (= (aref *spt-spunum* t1) n)) (return t1)))))))
+
+(defun spt-signal-from-spu (t1 k v)
+  "V to signal notification register K + 1 of thread T1, from another SPU's code: it takes the machine lock,
+   which that SPU's host thread does not hold"
+  (declare (type (unsigned-byte 32) t1 k v))
+  (let ((held (or (not (sched-host-mode-p)) (= (host-sched-held) 1))))
+    (unless held (host-sched-lock))
+    (spt-snr-keep t1 k v)
+    (spt-sent-put t1)
+    (unless held (host-sched-unlock)))
+  nil)
+
+(defun spu-peer-copy (cpu peer get lsa at size)
+  "SIZE bytes between CPU's local store at LSA and PEER's at AT"
+  (declare (type isa.spu:spu cpu peer) (type (unsigned-byte 32) lsa at size))
+  (dotimes (i size)
+    (let ((a (logand (+ lsa i) (- spu-ls-size 1))) (b (+ at i)))
+      (if get
+          (setf (aref (isa.spu:spu-ls cpu) a) (aref (isa.spu:spu-ls peer) b))
+          (setf (aref (isa.spu:spu-ls peer) b) (aref (isa.spu:spu-ls cpu) a)))))
+  nil)
+
+(defun isa.spu::mfc-spu-space (cpu get lsa ea size)
+  (declare (type isa.spu:spu cpu) (type (unsigned-byte 32) lsa ea size))
+  (let* ((off (- ea isa.spu::+mfc-spu-space+)) (at (mod off spt-space-stride))
+         (t1 (spt-peer (spu-slot-of cpu) (floor off spt-space-stride)))
+         (ls (<= (+ at size) spu-ls-size))
+         (snr (cond ((or get (/= size 4)) 0) ((= at spt-space-snr1) 1) ((= at spt-space-snr2) 2) (t 0)))
+         (slot (if (= t1 spt-max) spu-max (aref *spt-slot* t1))))
+    (declare (type (unsigned-byte 32) off at t1 snr slot))
+    (cond ((or (= t1 spt-max) (not (or ls (/= snr 0)))) 6)
+          ((or (/= (aref *spt-state* t1) spt-running) (>= slot spu-max))
+           (when get (return-from isa.spu::mfc-spu-space 6))
+           (when (= *spt-late-said* 0)
+             (setq *spt-late-said* 1)
+             (lib:say 0 "spu: a transfer to EA " (hex ea 8) " from pc " (hex (isa.spu:spu-pc cpu) 5)
+                      ": that thread of the group is on no SPU, so it goes nowhere (said once)"))
+           0)
+          (ls
+           (spu-peer-copy cpu (spu-cpu slot) get lsa at size)
+           (unless get (spu-far-wrote slot at size))
+           0)
+          (t
+           (let ((v 0))
+             (declare (type (unsigned-byte 32) v))
+             ;; an sndsig's LSA is not checked before this: the word wraps at the local store's end
+             (dotimes (i 4)
+               (setq v (logior (wrap 32 (ash v 8))
+                               (aref (isa.spu:spu-ls cpu) (logand (+ lsa i) (- spu-ls-size 1))))))
+             (spt-signal-from-spu t1 (- snr 1) v))
+           0))))
 
 ;;; ---- images ----------------------------------------------------------------------------------
 ;;;; sys_spu_image (16 bytes): type, entry point, segments, segment count.

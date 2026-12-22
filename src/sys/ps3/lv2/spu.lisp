@@ -371,10 +371,39 @@
            (ignore slot))
   (isa.spu:spu-run cpu budget))
 
+;; what other SPUs wrote into SLOT's local store since its last turn (sputhr.lisp, MFC-SPU-SPACE): one range over
+;; all of it, empty when HI is 0. Written by their host threads and read by SLOT's, with the stripe of the slot.
+(declaim (type (simple-array (unsigned-byte 32) (16)) *spu-far-lo* *spu-far-hi*))
+(defparameter *spu-far-lo* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *spu-far-hi* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun spu-far-wrote (slot at size)
+  "SIZE bytes at AT of SLOT's local store came from another SPU"
+  (declare (type (unsigned-byte 32) slot at size))
+  (spu-shared-stripe (* slot 128)
+    (setf (aref *spu-far-lo* slot) (if (= (aref *spu-far-hi* slot) 0) at (min at (aref *spu-far-lo* slot)))
+          (aref *spu-far-hi* slot) (max (+ at size) (aref *spu-far-hi* slot)))
+    0)
+  nil)
+
+(defun spu-far-told (slot)
+  "SLOT's recompiler hears of what came into its local store from other SPUs"
+  (declare (type (unsigned-byte 32) slot))
+  (unless (= (aref *spu-far-hi* slot) 0)
+    (let ((lo 0) (hi 0))
+      (declare (type (unsigned-byte 32) lo hi))
+      (spu-shared-stripe (* slot 128)
+        (setq lo (aref *spu-far-lo* slot) hi (aref *spu-far-hi* slot))
+        (setf (aref *spu-far-hi* slot) 0)
+        0)
+      (when (> hi lo) (isa.spu::spu-mem-wrote (spu-cpu slot) lo (- hi lo)))))
+  nil)
+
 (defun spu-slot-before (slot)
-  "before a turn of SLOT's SPU: the reservation it may have lost, what it
+  "before a turn of SLOT's SPU: what other SPUs wrote into it, the reservation it may have lost, what it
    wrote for its owner"
   (declare (type (unsigned-byte 32) slot))
+  (spu-far-told slot)
   (spu-line-lost (spu-cpu slot))
   (spu-owner-events slot)
   nil)
@@ -492,13 +521,9 @@
           ((= (aref *spu-owner* slot) spu-owner-thread) (sputhr-spu-events slot)))))
 
 (defun spu-busy-p ()
-  "T when an SPU runs (not blocked on a channel)"
+  "T when an SPU has code to run: another SPU's signal ends a wait too, so the channel is looked at, not the status"
   (dotimes (i spu-max nil)
-    (when (if (sched-host-mode-p)
-              (spu-runnable-p i)
-              (and (= (aref *spu-state* i) spu-running)
-                   (not (logtest (isa.spu:spu-status (spu-cpu i)) isa.spu:+spu-waiting+))))
-      (return t))))
+    (when (spu-runnable-p i) (return t))))
 
 (defun spu-tick (budget)
   "run every running SPU for at most BUDGET instructions -> the most any ran"

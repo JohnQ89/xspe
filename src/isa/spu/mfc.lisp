@@ -24,8 +24,7 @@
 ;;;; with its LSA, EA, size and the rule it breaks for the report
 ;;;; (MFC-ERROR-SAY), and halts the SPU (the hardware raises a DMA error
 ;;;; interrupt instead).
-;;;; TODO: asynchronous completion; sndsig to another SPU's signal
-;;;; registers; PPU proxy queue.
+;;;; TODO: asynchronous completion; PPU proxy queue.
 
 ;; command opcodes (b = barrier +1, f = fence +2, s = start +8 on the base)
 
@@ -79,14 +78,28 @@
   (declare (type (unsigned-byte 32) lsa ea size))
   (= (mfc-size-why lsa ea size) 0))
 
+;; Addresses from here up are no memory: a system maps the SPUs there, their local stores and registers
+;; (the PS3's SPU thread groups, src/sys/ps3/lv2/sputhr.lisp, which defines MFC-SPU-SPACE again).
+(defconstant +mfc-spu-space+ #xF0000000)
+
+(declaim (notinline mfc-spu-space))
+(defun mfc-spu-space (cpu get lsa ea size)
+  "a transfer at EA of the SPUs' space, made by the system -> why it is refused (MFC-REFUSED's codes), 0 when it
+   is done; here, with no system, nothing is mapped there"
+  (declare (type spu cpu) (type (unsigned-byte 32) lsa ea size) (ignorable cpu get lsa ea size))
+  6)
+
 (defun mfc-transfer (cpu get lsa ea size)
-  "copy SIZE bytes between LS address LSA and main memory at EA"
+  "copy SIZE bytes between LS address LSA and main memory at EA, or another SPU -> why it is refused, 0 when done"
   (declare (type spu cpu) (type (unsigned-byte 32) lsa ea size))
-  (if get
-      (dotimes (i size) (setf (ls-byte (+ lsa i)) (mem-read 8 (+ ea i))))
-      (dotimes (i size) (mem-write 8 (+ ea i) (ls-byte (+ lsa i)))))
-  (when get (spu-mem-wrote cpu lsa size))
-  nil)
+  (let ((why (if (>= ea +mfc-spu-space+) (mfc-spu-space cpu get lsa ea size) 0)))
+    (declare (type (unsigned-byte 8) why))
+    (when (< ea +mfc-spu-space+)
+      (if get
+          (dotimes (i size) (setf (ls-byte (+ lsa i)) (mem-read 8 (+ ea i))))
+          (dotimes (i size) (mem-write 8 (+ ea i) (ls-byte (+ lsa i))))))
+    (when (and get (= why 0)) (spu-mem-wrote cpu lsa size))
+    why))
 
 (defun mfc-fail (cpu cmd lsa ea size why)
   "a refused command: its opcode in mfc-error, its LSA, EA, size and WHY (MFC-REFUSED) for the
@@ -111,6 +124,7 @@
     (3 (host-write-string "a transfer of 1 to 8 bytes whose LSA and EA differ in their low 4 bits"))
     (4 (host-write-string "a multiple of 16 bytes whose LSA or EA is not aligned to 16"))
     (5 (host-write-string "a list whose size is not a multiple of 8 up to 16384"))
+    (6 (host-write-string "an address where no SPU's local store or signal register is"))
     (otherwise (host-write-string "an opcode the MFC does not have")))
   nil)
 
@@ -134,7 +148,11 @@
         (unless (mfc-size-ok elsa ea esize)
           (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+) elsa ea esize (mfc-size-why elsa ea esize))
           (return-from mfc-list nil))
-        (mfc-transfer cpu get elsa ea esize)
+        (let ((why (mfc-transfer cpu get elsa ea esize)))
+          (declare (type (unsigned-byte 8) why))
+          (unless (= why 0)
+            (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+) elsa ea esize why)
+            (return-from mfc-list nil)))
         (setq base (logand (+ base (logand (+ esize 15) (lognot 15))) +spu-lslr+))
         (when (and (logbitp 31 w0) (< (+ n 1) count))
           ;; the event is of a status that had no bit yet
@@ -199,6 +217,10 @@
   (let ((base (logand cmd #xF4)))       ; without the b, f and s bits
     (cond
       ((or (= cmd +mfc-barrier+) (= cmd +mfc-eieio+) (= cmd +mfc-sync+)) nil)
+      ;; no line of the SPUs' space can be reserved: it is no memory
+      ((and (>= ea +mfc-spu-space+)
+            (or (= cmd +mfc-getllar+) (= cmd +mfc-putllc+) (= cmd +mfc-putlluc+) (= cmd +mfc-putqlluc+)))
+       (mfc-fail cpu cmd lsa ea 128 6))
       ((= cmd +mfc-getllar+)
        (let ((line (logand ea (lognot 127))) (to (logand lsa #x3FF80)))
          (in-line-lock line
@@ -231,17 +253,20 @@
          (when (= cmd +mfc-putlluc+)
            (setf (spu-mfc-atomic-stat cpu) +mfc-putlluc-success+ (spu-mfc-atomic-count cpu) 1))))
       ((or (= base +mfc-get+) (= base +mfc-put+) (= base +mfc-putr+))
-       (if (mfc-size-ok lsa ea size)
-           (mfc-transfer cpu (= base +mfc-get+) (logand lsa +spu-lslr+) ea size)
-           (mfc-fail cpu cmd lsa ea size (mfc-size-why lsa ea size))))
+       (let ((why (mfc-size-why lsa ea size)))
+         (declare (type (unsigned-byte 8) why))
+         (when (= why 0) (setq why (mfc-transfer cpu (= base +mfc-get+) (logand lsa +spu-lslr+) ea size)))
+         (unless (= why 0) (mfc-fail cpu cmd lsa ea size why))))
       ((or (= base +mfc-getl+) (= base +mfc-putl+) (= base +mfc-putrl+))
        (if (and (= (logand size 7) 0) (<= size 16384))
            (mfc-list cpu (= base +mfc-getl+) tag lsa (logand ea #x3FFF8) size q)
            (mfc-fail cpu cmd lsa ea size 5)))
       ((= base +mfc-sndsig+)
-       ;; TODO: target another SPU's signal register; for now a 4-byte put
-       (mfc-transfer cpu nil (logand lsa +spu-lslr+) ea 4))
-      (t (mfc-fail cpu cmd lsa ea size 6)))
+       ;; a word to a signal register, another SPU's or a device's
+       (let ((why (mfc-transfer cpu nil (logand lsa +spu-lslr+) ea 4)))
+         (declare (type (unsigned-byte 8) why))
+         (unless (= why 0) (mfc-fail cpu cmd lsa ea 4 why))))
+      (t (mfc-fail cpu cmd lsa ea size 7)))
     nil))
 
 (defun mfc-enqueue (cpu cmd)

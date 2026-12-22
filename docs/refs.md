@@ -8764,6 +8764,13 @@ code is never translated or copied. Cite the file and the commit.
   `cellFsWriteWithOffset` call `sys_fs_fcntl` with `0x8000000A` and `0x8000000B` and a
   structure of `0x38` bytes, for a descriptor of 3 to 255 alone, and what each way out
   returns and writes to the count.
+- **[PSL1GHT]** PSL1GHT, the PS3's homebrew SDK, https://github.com/ps3dev/PSL1GHT,
+  commit `48476fcde9e1baee0ac67382e7e172b5976f8934` (2026-12-07): `ppu/include/sys/spu.h`,
+  read for facts only: where an SPU thread's MFC finds the other threads of its group
+  (`SPU_THREAD_BASE` `0xF0000000`, `SPU_THREAD_OFFSET` `0x100000`, by the number given at the
+  thread's initialize), the local store at 0 and the problem state at `0x40000`, with signal
+  notification registers 1 and 2 at `0x1400C` and `0x1C00C` in it
+  (src/sys/ps3/lv2/sputhr.lisp).
 - **[PS3GCMSYS]** The PS3 system software's `libgcm_sys.sprx` (`dev_flash/sys/external`,
   system software 4.93, SHA-256 `4c05433837296eea947414d26634c5a4ad25d3c27420fc88d77370dd7684c5c7`),
   decrypted with RPCS3's `--decrypt` ([RPCS3]) and its machine code read for facts
