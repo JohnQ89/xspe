@@ -309,10 +309,39 @@
         ((and (= layer 0) (= three-d 1)) (logand (bgl 0 px) #xFFFFFF))
         (t (e2d-rgb6 (logand (bgl layer px) #xFFFF)))))
 
+(defun front-layer-line (e order count three-d backdrop)
+  "a line on which no window is on and no colour effect can show, into e2d-shown: painted from the back, the backdrop,
+   then for each priority its backgrounds (ORDER and COUNT as FRONT-LAYERS takes them) and the objects over them"
+  (declare (type e2d e) (type u32 order three-d backdrop) (type (integer 0 4) count))
+  (let ((objects 4))
+    (declare (type u8 objects))
+    (dotimes (px (e2d-width)) (setf (aref (e2d-shown e) px) backdrop))
+    ;; the frontmost priority an object of the line has, 4 with none on it
+    (dotimes (px (e2d-width)) (setq objects (min objects (aref (e2d-o-prio e) px))))
+    (dotimes (behind 4)
+      (let ((p (- 3 behind)))
+        (dotimes (k count)
+          (let* ((layer (ash order (- (* 4 (- count 1 k))))) (n (bit-field layer 0 2)))
+            (declare (type u32 layer n))
+            (when (= (bit-field layer 2 2) p)
+              (if (and (= n 0) (= three-d 1))
+                  (dotimes (px (e2d-width))
+                    (let ((c (bgl 0 px)))
+                      (setf (aref (e2d-shown e) px) (if (= c 0) (aref (e2d-shown e) px) (logand c #xFFFFFF)))))
+                  (dotimes (px (e2d-width))
+                    (let ((c (bgl n px)))
+                      (setf (aref (e2d-shown e) px)
+                            (if (= c 0) (aref (e2d-shown e) px) (e2d-rgb6 (logand c #xFFFF))))))))))
+        (when (<= objects p)
+          (dotimes (px (e2d-width))
+            (setf (aref (e2d-shown e) px)
+                  (if (= (aref (e2d-o-prio e) px) p) (e2d-rgb6 (aref (e2d-o-col e) px)) (aref (e2d-shown e) px))))))))
+  nil)
+
 (defun compose-line (e py)
   "the engine's backgrounds and objects composed on line PY into e2d-shown (the engine's bits a channel): each
    shown background's line made, then at each pixel the two front layers through the windows and BLDCNT's
-   colour effects"
+   colour effects, or the front one alone where neither can show (FRONT-LAYER-LINE)"
   (declare (type e2d e) (type u32 py))
   (let* ((cnt (e2d-dispcnt e)) (mode (logand cnt 7)) (bgs (bit-field cnt 8 4))
          (three-d (agb-or 0 (if (and (= (e2d-id e) 0) (= (bit-at cnt 3) 1)) 1 0)))
@@ -328,11 +357,16 @@
     (dotimes (n 4)
       (when (= (bit-at bgs n) 1)
         (if (and (= n 0) (= three-d 1)) (bg-3d-line e py) (bg-line e n mode py))))
-    (window-line e py)
     (dotimes (p 4)
       (dotimes (n 4)
         (when (and (= (bit-at bgs n) 1) (= (logand (bgcnt e n) 3) p))
           (setq order (logior order (ash (logior n (ash p 2)) (* 4 count))) count (+ count 1)))))
+    ;; no window; no second target, which each blend needs; and no brightness on a first target
+    (when (and (= (bit-field cnt 13 3) 0) (= (bit-field bld 8 6) 0)
+               (or (= (bit-at bld 7) 0) (= (bit-field bld 0 6) 0)))
+      (front-layer-line e order count three-d backdrop)
+      (return-from compose-line nil))
+    (window-line e py)
     (dotimes (px (e2d-width))
       (let* ((mask (aref *wmask* px)) (front (front-layers e px mask order count))
              (top (bit-field front 0 3)) (bottom (bit-field front 4 3))
