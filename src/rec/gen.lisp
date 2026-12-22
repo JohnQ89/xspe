@@ -82,6 +82,61 @@
            '((defun result-in-operand-p (plan) (declare (ignore plan)) nil)
              (defun tied-operand (plan) (declare (ignore plan)) nil)))))
 
+  (defun rec-gen-scalar-op (mem-fn space-fn emit-form-fn tied-index-fn
+                            p kind want new-var emit operands node const-slot)
+    "shared :op emitter callback for scalar-only GEN-PLAN-CORE hosts (RV64, PPC64): handles :mem, :smem,
+     and single-tile emission with optional TIED-INDEX-FN (nil when the host has no tied operands)."
+    (declare (ignore kind node const-slot))
+    (labels ((free-operands (args okinds keep)
+               (loop for a in args for k in okinds
+                     when (eq k :i64) do (funcall emit `(rec-temp-free ,a ,keep))))
+             (mem-node (space-p)
+               (destructuring-bind ((m what w) rkind okinds &rest children) (cdr p)
+                 (declare (ignore m rkind children))
+                 (let ((args (funcall operands p))
+                       (fn (if space-p space-fn mem-fn)))
+                   (if (eq what :load)
+                       (let ((r (funcall new-var 'u8)))
+                         (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                         (funcall emit `(,fn 1 ,w ,r ,(first args)))
+                         (free-operands args okinds r)
+                         r)
+                       (progn
+                         (funcall emit `(,fn 0 ,w ,(first args) ,(second args)))
+                         (when space-p
+                           (funcall emit `(rec-space-stored ,(second args) ,(floor w 8))))
+                         (free-operands args okinds 255)
+                         nil)))))
+             (form-node ()
+               (let* ((op (second p))
+                      (tile (or (tile-of op) (error "gen: no scalar tile for ~S" op)))
+                      (rkind (third p))
+                      (okinds (fourth p))
+                      (args (funcall operands p)))
+                 (if (eq rkind :effect)
+                     (progn
+                       (funcall emit (funcall emit-form-fn tile nil args))
+                       (free-operands args okinds 255)
+                       nil)
+                     (let* ((tidx (and tied-index-fn (funcall tied-index-fn tile)))
+                            (rwin (if tidx (nth tidx args) 255))
+                            (others (loop for a in args for k in okinds for idx from 0
+                                          when (and (eq k :i64) (not (eql idx tidx))) collect a))
+                            (r (funcall new-var 'u8)))
+                       (funcall emit `(setq ,r (rec-dest ,want ,rwin
+                                                         ,(or (first others) 255)
+                                                         ,(or (second others) 255))))
+                       (funcall emit (if tidx
+                                         (funcall emit-form-fn tile r args t)
+                                         (funcall emit-form-fn tile r args)))
+                       (free-operands args okinds r)
+                       r)))))
+      (cond
+        ((and (consp (second p)) (eq (car (second p)) :mem)) (mem-node nil))
+        ((and (consp (second p)) (eq (car (second p)) :smem)) (mem-node t))
+        ((tile-of (second p)) (form-node))
+        (t (error "gen: no scalar emitter for plan node ~S" (second p))))))
+
 
 
   (defun gen-steps (steps params args okinds want new-var emit call constraints widen)

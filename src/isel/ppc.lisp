@@ -35,7 +35,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppc-insn-result ppc-tiles ppc-all-tiles ppc-host *ppc-icache-flush* ppc-encode-icache-flush
+  (export '(ppc-insn-result ppc-tiles ppc-all-tiles ppc-host
             ppc-encode-tile-sample ppc-verify-plan-encoders ppc-check-tiles))
 
   ;; ---- CR / XER clobber stripping (base tiles from src/isa/ppc) -----------------------------------------
@@ -425,22 +425,7 @@
                  :leaf-cost #'ppc-leaf-cost
                  :memory mem)))
 
-  ;; ---- host facts: I-cache flush sequence and SAT self-check of derived tiles ---------------------------
-
-  (defparameter *ppc-icache-flush*
-    '((dcbst 0 3) (sync) (icbi 0 3) (isync))
-    "PowerPC Book II self-modifying code cache-line flush sequence (address in r3, ppc64-elf's first arg)")
-
-  (defun ppc-encode-icache-flush ()
-    "encode *PPC-ICACHE-FLUSH* with src/isa/ppc's encoder and verify each word decodes back to its DEFPPU"
-    (let ((words (isa.ppc::ppu-assemble *ppc-icache-flush*)))
-      (loop for form in *ppc-icache-flush* for w in words
-            for name = (intern (symbol-name (car form)) :isa.ppc)
-            for insn = (find-insn 'isa.ppc::ppu name)
-            do (unless (and insn (= (isa.ppc::ppu-decode w) (insn-index insn)))
-                 (error "ppc.lisp: I-cache flush ~S encoded to #x~8,'0X, decoded to ~S"
-                        form w (isa.ppc::ppu-decode w))))
-      words))
+  ;; ---- host facts: SAT self-check and sample encoding of derived tiles ----------------------------------
 
   (defun ppc-encode-tile-sample (op &optional (isa 'isa.ppc::ppu))
     "assemble a sample encoding for tile OP via src/isa/ppc's encoder and verify every emitted 32-bit word

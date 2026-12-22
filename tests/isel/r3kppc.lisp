@@ -24,7 +24,6 @@
             (length (core:abi-args abi :int)) (length (core:abi-args abi :float)) (length (core:abi-args abi :vec))
             (length (core:abi abi :callee-saved))
             (loop for (role reg) in (core:abi abi :reserved) append (list role reg))))
-  (format t "ppc64 icache flush: ~{~8,'0X~^ ~}~%" (ppc-encode-icache-flush))
   (multiple-value-bind (checked proved) (ppc-check-tiles 'isa.ppc::ppu)
     (format t "ppc64 derived tiles: ~D total, ~D of ~D SAT-checked against DEFPPU~%"
             (length (ppc-tiles 'isa.ppc::ppu)) proved checked))

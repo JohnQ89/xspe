@@ -55,51 +55,10 @@
           `(progn ,@(nreverse pre) (rec-rv64 (rv64w ,insn-name ,@fields)))
           `(rec-rv64 (rv64w ,insn-name ,@fields)))))
 
-  (defun gen-rv64-op (p kind want new-var emit operands node const-slot)
-    "RV64 :op emitter callback for GEN-PLAN-CORE"
-    (declare (ignore kind node const-slot))
-    (labels ((free-operands (args okinds keep)
-               (loop for a in args for k in okinds
-                     when (eq k :i64) do (funcall emit `(rec-temp-free ,a ,keep))))
-             (mem-node (space-p)
-               (destructuring-bind ((m what w) rkind okinds &rest children) (cdr p)
-                 (declare (ignore m rkind children))
-                 (let ((args (funcall operands p))
-                       (fn (if space-p 'rec-rv64-space 'rec-rv64-mem)))
-                   (if (eq what :load)
-                       (let ((r (funcall new-var 'u8)))
-                         (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                         (funcall emit `(,fn 1 ,w ,r ,(first args)))
-                         (free-operands args okinds r)
-                         r)
-                       (progn
-                         (funcall emit `(,fn 0 ,w ,(first args) ,(second args)))
-                         (when space-p
-                           (funcall emit `(rec-space-stored ,(second args) ,(floor w 8))))
-                         (free-operands args okinds 255)
-                         nil)))))
-             (form-node ()
-               (let* ((op (second p))
-                      (tile (or (tile-of op) (error "genrv64: no RV64 tile for ~S" op)))
-                      (rkind (third p))
-                      (okinds (fourth p))
-                      (args (funcall operands p)))
-                 (if (eq rkind :effect)
-                     (progn
-                       (funcall emit (rv64-emit-insn-form tile nil args))
-                       (free-operands args okinds 255)
-                       nil)
-                     (let ((r (funcall new-var 'u8)))
-                       (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                       (funcall emit (rv64-emit-insn-form tile r args))
-                       (free-operands args okinds r)
-                       r)))))
-      (cond
-        ((and (consp (second p)) (eq (car (second p)) :mem)) (mem-node nil))
-        ((and (consp (second p)) (eq (car (second p)) :smem)) (mem-node t))
-        ((tile-of (second p)) (form-node))
-        (t (error "genrv64: no emitter for plan node ~S" (second p))))))
-
   (defun gen-plan (plan kind want &optional share path)
     "-> (values forms result-var vars) emitting PLAN on RV64"
-    (gen-plan-core plan kind want share path #'gen-rv64-op :share-kinds '(:i64))))
+    (gen-plan-core plan kind want share path
+                   (lambda (p k w nv em ops nd cs)
+                     (rec-gen-scalar-op 'rec-rv64-mem 'rec-rv64-space #'rv64-emit-insn-form nil
+                                        p k w nv em ops nd cs))
+                   :share-kinds '(:i64))))
