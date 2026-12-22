@@ -836,6 +836,7 @@ endforeach()
         memo_check: bool = True,
         search_cache: str | None = None,
         ctil_cache: str | None = None,
+        gpu_cal: str | None = None,
     ) -> list[str]:
         """Build the exact ctil --eval command for one (guest -> host) pair."""
         self.ensure_ready()
@@ -844,6 +845,8 @@ endforeach()
         cmd: list[str] = [str(ctil_path), "--workers", str(max(1, ctil_workers))]
         if ctil_cache:
             cmd.extend(["--cache", ctil_cache])
+        if gpu_cal:
+            cmd.extend(["--gpu-cal", gpu_cal])
         cmd.append("--eval")
 
         # Settings consumed by sweep-driver.lisp
@@ -1253,6 +1256,7 @@ def run_one_pair(
     memo_check: bool = True,
     search_cache: str | None = None,
     ctil_cache: str | None = None,
+    gpu_cal: str | None = None,
 ) -> dict[str, Any]:
     cmd = resolver.build_pair_command(
         ctil_path,
@@ -1267,6 +1271,7 @@ def run_one_pair(
         memo_check=memo_check,
         search_cache=search_cache,
         ctil_cache=ctil_cache,
+        gpu_cal=gpu_cal,
     )
     t0 = time.monotonic()
     try:
@@ -1688,6 +1693,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-memo-check", action="store_true", help="skip per-instruction search-cache memoize round-trip check")
     p.add_argument("--search-cache", default=None, help="optional directory passed to ctil --set search-cache=DIR")
     p.add_argument("--ctil-cache", default=None, help="optional directory passed to ctil --cache DIR")
+    p.add_argument(
+        "--gpu-cal",
+        default=None,
+        help="optional calibration file from `ctil --gpu-calibrate FILE` passed to `ctil --gpu-cal FILE` for runtime passplan GPU multiplexing",
+    )
 
     # State & reports
     p.add_argument("--out", type=Path, default=None, help="append per-pair JSONL records to this path")
@@ -1852,6 +1862,7 @@ def main(argv: list[str] | None = None) -> int:
                         memo_check=not args.no_memo_check,
                         search_cache=args.search_cache,
                         ctil_cache=args.ctil_cache,
+                        gpu_cal=args.gpu_cal,
                     )
                     print(f"      cmd: {' '.join(cmd[:12])} ... ({len(cmd)} args)")
         finally:
@@ -1916,6 +1927,7 @@ def main(argv: list[str] | None = None) -> int:
                         memo_check=not args.no_memo_check,
                         search_cache=args.search_cache,
                         ctil_cache=args.ctil_cache,
+                        gpu_cal=args.gpu_cal,
                     )
                     _handle_result(rec)
             else:
@@ -1934,6 +1946,7 @@ def main(argv: list[str] | None = None) -> int:
                             memo_check=not args.no_memo_check,
                             search_cache=args.search_cache,
                             ctil_cache=args.ctil_cache,
+                            gpu_cal=args.gpu_cal,
                         )
                         for g, h in pending
                     ]

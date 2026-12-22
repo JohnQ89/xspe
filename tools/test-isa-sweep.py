@@ -321,8 +321,13 @@ class TestCLISubprocessAndResolver(unittest.TestCase):
                 files = resolver.get_isa_files(isas[name])
                 self.assertGreater(len(files), 0, f"no files resolved for {name}")
 
-            cmd = resolver.build_pair_command(Path("/usr/bin/ctil"), isas["m6502"], isas["x86"])
+            cmd = resolver.build_pair_command(
+                Path("/usr/bin/ctil"), isas["m6502"], isas["x86"], gpu_cal="/tmp/gpucal.txt"
+            )
             self.assertIn("--eval", cmd)
+            self.assertIn("--gpu-cal", cmd)
+            self.assertEqual(cmd[cmd.index("--gpu-cal") + 1], "/tmp/gpucal.txt")
+            self.assertLess(cmd.index("--gpu-cal"), cmd.index("--eval"))
             self.assertIn("sweep-guest=m6502", cmd)
             self.assertIn("sweep-host=x86", cmd)
             # No duplicate Lisp files in command
