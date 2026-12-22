@@ -1194,6 +1194,8 @@ foreach(m a610 a830)
         ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp
         ${XSPE_PRESENT_A8} ${present_t}/a8_inplace.lisp)
     xspe_eval_test(present_a8_ring_${m} ${present_a8_inplace} ${present_t}/a8_ring.lisp)
+    # z clipped by the chip as the guest's clip volume has it
+    xspe_eval_test(present_a8_clipz_${m} ${present_a8_inplace} ${present_t}/a8_clipz.lisp)
     # none of its targets read back for want of a window, however many there are
     xspe_eval_test(present_a8_windows_${m} ${present_a8_inplace} ${present_t}/a8_windows.lisp)
     # the PS3's texture formats as the chip samples them, against the software path's texels

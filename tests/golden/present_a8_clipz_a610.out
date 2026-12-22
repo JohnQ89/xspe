@@ -1,0 +1,8 @@
+present: the Adreno draws in place, in guest memory at C0000000 (64 MiB), shared with the CPU: each target's rows mapped as it is drawn
+ok    a guest whose z begins at 0: (FROM-0 CLIPPED)
+ok    one whose z begins at -w: (FROM-W CLIPPED)
+ok    another draw like it: not written again: 0
+ok    its depth clamped, not clipped: (FROM-W NOT-CLIPPED)
+ok    the first again: (FROM-0 CLIPPED)
+0 wrong
+[exit 0]

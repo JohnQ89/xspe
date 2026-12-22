@@ -2192,7 +2192,8 @@ round, as the table may have been given back between two targets of one draw"
                 (aref st isa.adreno::+adr-st-pitch+) (logand (+ (* 4 (aref *sw-sf-width* zslot)) 255) (lognot 255))
                 (aref st isa.adreno::+adr-st-rows+) (logand (+ (aref *sw-sf-height* zslot) 31) (lognot 31)))))
       (setf (aref st isa.adreno::+adr-st-blend+) blend
-            (aref st isa.adreno::+adr-st-view+) 1
+            ;; the guest's clip volume: the CPU clipped to it, and the chip clips again
+            (aref st isa.adreno::+adr-st-view+) (logior 1 (if (= *sw-z-neg* 1) 2 0) (if (= *sw-clip-z* 1) 0 4))
             (aref st isa.adreno::+adr-st-xoff+) (f32-bits (+ *sw-vx* (* 0.5 *sw-vw*)))
             (aref st isa.adreno::+adr-st-xscale+) (f32-bits (* 0.5 *sw-vw*))
             (aref st isa.adreno::+adr-st-yoff+) (f32-bits (+ *sw-vy* (* 0.5 *sw-vh*)))
@@ -2235,7 +2236,8 @@ round, as the table may have been given back between two targets of one draw"
                              (aref st isa.adreno::+adr-st-xoff+) (aref st isa.adreno::+adr-st-xscale+)
                              (aref st isa.adreno::+adr-st-yoff+) (aref st isa.adreno::+adr-st-yscale+))
         (gpustate-set-slot *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-viewport+ 4 (aref st isa.adreno::+adr-st-zoff+))
-        (gpustate-set-slot *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-viewport+ 5 (aref st isa.adreno::+adr-st-zscale+))
+        (gpustate-set-slot *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-viewport+ 5
+                           (logxor (aref st isa.adreno::+adr-st-zscale+) (- (aref st isa.adreno::+adr-st-view+) 1)))
         (gpustate-set-group2 *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-scissor+
                              (aref st isa.adreno::+adr-st-sc-tl+) (aref st isa.adreno::+adr-st-sc-br+))
         (gpustate-set-group2 *a8r-gs-sh* *a8r-gs-prof* +a8r-gs-vs+ *a8r-vs-n* nvary)

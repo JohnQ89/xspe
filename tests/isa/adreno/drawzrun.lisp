@@ -6,7 +6,9 @@
 ;;;; z = 0.5 with LESS (drawn), C at z = 0.75 with LESS (hidden: 0.75 is not less than 0.5), D at z = 0.25, alpha 1/2,
 ;;;; blended SRC_ALPHA / ONE_MINUS_SRC_ALPHA: every pixel (D + B) / 2, each channel within 1 of it; then E (blue) with
 ;;;; the test ALWAYS through the state's viewport (the whole target, given as offsets and scales) and a scissor of the
-;;;; left half (W / 2 columns): the left half E, the right half still (D + B) / 2.
+;;;; left half (W / 2 columns): the left half E, the right half still (D + B) / 2. Over E, a quarter
+;;;; of the rows each: F at z = -1/2 with the clip volume's z from -w (drawn), G there with it from 0 (clipped: E stays), H at
+;;;; z = 3/2, z not clipped (drawn).
 ;;;;   drawzrun [W [H]]   W x H the target (64)
 
 (in-package :isa.adreno)
@@ -63,6 +65,9 @@
           (unless (= at 0)
             (setq at (adreno-draw k at scratch (aref iova 3) pitch w h (+ (aref iova 2) (* 192 q)) 6 1 (aref iova 1)
                                   vs-n (+ (aref iova 1) 1024) fs-n 2 0 0 4 *adr-no-consts* 0 0 0 *zb*))))
+        (dzr-quad vm 5 -0.5 0.0 1.0 1.0 1.0)
+        (dzr-quad vm 6 -0.5 1.0 0.0 1.0 1.0)
+        (dzr-quad vm 7 1.5 1.0 1.0 0.0 1.0)
         ;; E: ALWAYS, no writes, the viewport given, the scissor the left half
         (setf (aref *zb* +adr-st-func+) 8 (aref *zb* +adr-st-write+) 0 (aref *zb* +adr-st-blend+) 0
               (aref *zb* +adr-st-view+) 1
@@ -73,6 +78,15 @@
         (unless (or (= at 0) (< w 2))
           (setq at (adreno-draw k at scratch (aref iova 3) pitch w h (+ (aref iova 2) (* 192 4)) 6 1 (aref iova 1)
                                 vs-n (+ (aref iova 1) 1024) fs-n 2 0 0 4 *adr-no-consts* 0 0 0 *zb*)))
+        ;; F, G, H over E's first three quarters of rows: F at z -1/2, the clip volume from -w; G there, it from 0; H at z
+        ;; 3/2, z not clipped
+        (dotimes (q 3)
+          (setf (aref *zb* +adr-st-view+) (case q (0 3) (1 1) (t 5))
+                (aref *zb* +adr-st-sc-tl+) (ash (* q (floor h 4)) 16)
+                (aref *zb* +adr-st-sc-br+) (logior (- (floor w 2) 1) (ash (- (* (+ q 1) (floor h 4)) 1) 16)))
+          (unless (or (= at 0) (< w 2) (< h 4))
+            (setq at (adreno-draw k at scratch (aref iova 3) pitch w h (+ (aref iova 2) (* 192 (+ 5 q))) 6 1 (aref iova 1)
+                                  vs-n (+ (aref iova 1) 1024) fs-n 2 0 0 4 *adr-no-consts* 0 0 0 *zb*))))
         (if (not (and (/= at 0) (= (kmd-submit k 0 at) 1) (= (kmd-wait k 2000) 1)))
             (progn (host-write-string "drawzrun: the draws did not run") (host-newline))
             (progn
@@ -82,7 +96,10 @@
                     (declare (type (unsigned-byte 32) v))
                     ;; red, green, blue (D + B) / 2; alpha D's own (ONE, ZERO): 1/2
                     (unless (if (< x (floor w 2))
-                                (= v #xffff0000)
+                                (= v (cond ((or (< h 4) (< w 2)) #xffff0000)
+                                           ((< y (floor h 4)) #xffffff00)
+                                           ((and (>= y (* 2 (floor h 4))) (< y (* 3 (floor h 4)))) #xff00ffff)
+                                           (t #xffff0000)))
                                 (and (dzr-near (ldb (byte 8 0) v) 128) (dzr-near (ldb (byte 8 8) v) 255)
                                      (dzr-near (ldb (byte 8 16) v) 128) (dzr-near (ldb (byte 8 24) v) 128)))
                       (when (< wrong 4)
@@ -92,7 +109,7 @@
               (host-write-string "drawzrun: ")
               (if (= wrong 0)
                   (progn (host-write-string "every pixel of the ") (host-write-udec w) (host-write-string "x")
-                         (host-write-udec h) (host-write-string " target B under D blended, C hidden, E in the scissor: PASS"))
+                         (host-write-udec h) (host-write-string " target B under D blended, C hidden, E in the scissor, F and H not clipped, G clipped: PASS"))
                   (progn (host-write-udec wrong) (host-write-string " pixels wrong: FAIL")))
               (host-newline)))))))
 

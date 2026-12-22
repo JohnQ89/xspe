@@ -32,13 +32,20 @@
 ;;;; +ADR-ST-LO+/+ADR-ST-HI+ (64-byte aligned, GPU memory alone: the RB lays it out its own way), +ADR-ST-PITCH+ bytes a
 ;;;; row (a multiple of 256) for +ADR-ST-ROWS+ rows (a multiple of 32); +ADR-ST-BLEND+ 0 for no blending, else target
 ;;;; 0's RB_MRT BLEND_CONTROL (its factors and operations as the register holds them). No LRZ. Its viewport, when
-;;;; +ADR-ST-VIEW+ is 1: +ADR-ST-XOFF+ .. +ADR-ST-ZSCALE+ the floats' bits of Vulkan's xf = xscale xd + xoffset (and y,
-;;;; z), the scissor's inclusive corners +ADR-ST-SC-TL+ and +ADR-ST-SC-BR+ (x | y << 16) inside the target.
+;;;; +ADR-ST-VIEW+'s bit 0 is 1: +ADR-ST-XOFF+ .. +ADR-ST-ZSCALE+ the floats' bits of Vulkan's xf = xscale xd + xoffset (and
+;;;; y, z), the scissor's inclusive corners +ADR-ST-SC-TL+ and +ADR-ST-SC-BR+ (x | y << 16) inside the target. Bit 1: the
+;;;; clip volume's z begins at -w, not at 0; bit 2: z is not clipped, the depth clamped.
 ;;;;
 ;;;; The a8xx's and the a6xx's state each from its own capture (tudraw-a830- and tudraw-a610-sysmem-noubwc); the draw's
 ;;;; own values are the same registers on both. A chip with neither capture is refused, said.
 
 (in-package :isa.adreno)
+
+(declaim (type (unsigned-byte 32) *adr-cl-cntl*))
+(defconstant +adr-cl-base+ (apr-chip-case (6 (adreno-reg-value "GRAS_CL_CNTL" :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
+                                          (8 (adreno-reg-value "GRAS_CL_CNTL" :z_clamp_enable 1 :zero_gb_scale_z 1 :vp_clip_code_ignore 1)))
+  "GRAS_CL_CNTL as the captures have it: z clipped to 0 .. w")
+(defparameter *adr-cl-cntl* +adr-cl-base+ "what the open command buffer has in GRAS_CL_CNTL")
 
 (defconstant +adr-r63x+ #xfc)                    ; no register: the value is not given
 (declaim (type (unsigned-byte 8) *adr-pre-sync* *adr-post-sync*))
@@ -303,6 +310,17 @@
        (adreno-reg-value ,reg :color_format "FMT6_32_32_32_32_UINT" ,@fields)
        (adreno-reg-value ,reg :color_format "FMT6_8_8_8_8_UNORM" ,@fields)))
 
+(defun adr-clip-z (m st)
+  "the clip volume's z that ST asks, where the command buffer has another"
+  (declare (type (unsigned-byte 32) m) (type (simple-array (unsigned-byte 32) (16)) st))
+  (let ((cl +adr-cl-base+) (view (aref st +adr-st-view+)))
+    (declare (type (unsigned-byte 32) cl view))
+    (when (logbitp 1 view) (setq cl (logandc2 cl (adreno-reg-value "GRAS_CL_CNTL" :zero_gb_scale_z 1))))
+    (when (logbitp 2 view)
+      (setq cl (logior cl (adreno-reg-value "GRAS_CL_CNTL" :znear_clip_disable 1 :zfar_clip_disable 1 :z_clamp_enable 1))))
+    (unless (= cl *adr-cl-cntl*) (setq *adr-cl-cntl* cl) (apr-reg m (adreno-reg "GRAS_CL_CNTL") cl)))
+  nil)
+
 (defun adreno-draw (k at scratch target pitch width height vbuf count nvary vs vs-instr fs fs-instr fs-regs
                     fs-stack fs-quad fs-out fs-consts fs-nconsts rt descriptors st)
   "the commands of a draw of COUNT shaded vertices, from the command buffer's dword AT -> the dword after them, or
@@ -334,7 +352,7 @@
      (host-write-string " rows at ") (host-write-hex (logior (ash (aref st +adr-st-hi+) 32) (aref st +adr-st-lo+)) 16)
      (host-write-string " is refused: test 1 to 8, write 0 or 1, the base 64-byte aligned, rows a multiple of 256 bytes")
      (host-write-string " under 1 MiB holding the width, a multiple of 32 of them holding the height") (host-newline) 0)
-    ((and (= (aref st +adr-st-view+) 1)
+    ((and (logbitp 0 (aref st +adr-st-view+))
           (or (> (logand (aref st +adr-st-sc-tl+) #xFFFF) (logand (aref st +adr-st-sc-br+) #xFFFF))
               (> (ash (aref st +adr-st-sc-tl+) -16) (ash (aref st +adr-st-sc-br+) -16))
               (>= (logand (aref st +adr-st-sc-br+) #xFFFF) width) (>= (ash (aref st +adr-st-sc-br+) -16) height)))
@@ -623,7 +641,7 @@
            (apr-reg m (adreno-reg "GRAS_CL_INTERP_CNTL") (adreno-reg-value "GRAS_CL_INTERP_CNTL" :ij_persp_pixel 1))
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT_ZCLAMP" 0 "MAX") #x3f800000)  ; 1.000000
            (apr-reg m (adreno-reg "GRAS_LRZ_MRT_BUFFER_INFO_0") (adr-rt-format rt "GRAS_LRZ_MRT_BUFFER_INFO_0"))
-           (apr-reg m (adreno-reg "GRAS_CL_CNTL") (adreno-reg-value "GRAS_CL_CNTL" :z_clamp_enable 1 :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
+           (apr-reg m (adreno-reg "GRAS_CL_CNTL") +adr-cl-base+)
            (apr-reg m (adreno-reg "GRAS_CL_GUARDBAND_CLIP_ADJ") (adreno-reg-value "GRAS_CL_GUARDBAND_CLIP_ADJ" :horz 511 :vert 511))
            (apr-reg m (adreno-reg "GRAS_SU_CNTL") #x00002010)
            (apr-reg m (adreno-reg "GRAS_SU_POINT_MINMAX") #xffc00001)
@@ -876,7 +894,7 @@
               "SP_DS_CONST_CONFIG"
               "SP_GS_CONST_CONFIG"
               "HLSQ_SHARED_CONSTS")
-           (apr-reg m (adreno-reg "GRAS_CL_CNTL") (adreno-reg-value "GRAS_CL_CNTL" :zero_gb_scale_z 1 :vp_clip_code_ignore 1))
+           (apr-reg m (adreno-reg "GRAS_CL_CNTL") +adr-cl-base+)
            (apr-reg m (adreno-reg "GRAS_CL_INTERP_CNTL") (adreno-reg-value "GRAS_CL_INTERP_CNTL" :ij_persp_pixel 1))
            (apr-reg m (adreno-reg "GRAS_CL_GUARDBAND_CLIP_ADJ") (adreno-reg-value "GRAS_CL_GUARDBAND_CLIP_ADJ" :horz 511 :vert 511))
            (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT_ZCLAMP" 0 "MAX") #x3f800000)  ; 1.000000
@@ -940,8 +958,10 @@
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YOFFSET") vy)
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "YSCALE") vy)
        (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZSCALE") #x3f800000)  ; 1.0
+       (setq *adr-cl-cntl* +adr-cl-base+)
+       (adr-clip-z m st)
        ;; the state's viewport and scissor, over the whole target's
-       (when (= (aref st +adr-st-view+) 1)
+       (when (logbitp 0 (aref st +adr-st-view+))
          (let ((tl (aref st +adr-st-sc-tl+)) (br (aref st +adr-st-sc-br+)))
            (declare (type (unsigned-byte 32) tl br))
            (apr-reg m (adreno-reg "GRAS_SC_SCREEN_SCISSOR" 0 "TL")
@@ -1193,7 +1213,8 @@
             (apr-reg m (adreno-reg "RB_MRT" 0 "BLEND_CONTROL") (aref st +adr-st-blend+)))))
     ;; bit 4: viewport
     (when (logbitp 4 dirty)
-      (if (= (aref st +adr-st-view+) 1)
+      (adr-clip-z m st)
+      (if (logbitp 0 (aref st +adr-st-view+))
           (progn
             (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "XOFFSET") (aref st +adr-st-xoff+))
             (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "XSCALE") (aref st +adr-st-xscale+))
@@ -1211,7 +1232,7 @@
             (apr-reg m (adreno-reg "GRAS_CL_VIEWPORT" 0 "ZSCALE") #x3f800000))))
     ;; bit 5: scissor
     (when (logbitp 5 dirty)
-      (if (= (aref st +adr-st-view+) 1)
+      (if (logbitp 0 (aref st +adr-st-view+))
           (let ((tl (aref st +adr-st-sc-tl+)) (br (aref st +adr-st-sc-br+)))
             (declare (type (unsigned-byte 32) tl br))
             (apr-reg m (adreno-reg "GRAS_SC_SCREEN_SCISSOR" 0 "TL")
