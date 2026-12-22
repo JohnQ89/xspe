@@ -172,7 +172,10 @@
             :vector-file (:package "ISA.A64" :state "A64" :file "VREG" :prefix "V" :alias :top))
       ;; X5/X6 emitter scratch (t0/t1), X10 call arg0/result (a0), X8 (s0/fp) and X1 (ra) frame record (emitrv64.lisp)
       (:rv64 :name "RV64" :word-bits 64 :cmake-host :rv64 :isel-host :rv64 :layer "emitrv64.lisp" :membase t :bulk-mem nil :lcode-chain nil :min-scratch 6
-             :own ("X5" "X6" "X10" :fp :link)))
+             :own ("X5" "X6" "X10" :fp :link))
+      ;; R0 volatile/LR temp (RA=0 reads literal 0), R3 call arg0/result, R11/R12 emitter scratch (emitppc.lisp)
+      (:ppc :name "PPC64" :word-bits 64 :cmake-host :ppc :isel-host :ppc :layer "emitppc.lisp" :membase t :bulk-mem nil :lcode-chain nil :min-scratch 6
+            :own ("R0" "R3" "R11" "R12")))
     "the recompiler's host layers' own facts, by host key: :word-bits the integer register width; :cmake-host the build/file tag; :isel-host the
      isel pair suffix; :membase whether its maps keep one; :bulk-mem whether the host layer emits inline bulk
      memory plans (REC-EMIT-BULK-MEM); :lcode-chain whether local-code tables chain across per-instance cells;

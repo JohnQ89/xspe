@@ -1,0 +1,151 @@
+;;;; genppc.lisp - emitters made from isel plans, at build time: PPC64 DEFPPU forms.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The host layer of gen.lisp for PPC64 (src/isel/ppc.lisp automatic DEFPPU
+;;;; tiles via host.lisp, emitppc.lisp runtime). Handles base DEFPPU tiles,
+;;;; derived rotate-and-mask forms (:clrlwi, :slwi, :srwi, :sldi, :srdi),
+;;;; 5-bit masked variable shifts (:shift5), zero-base indexed memory (:ra0),
+;;;; and CR0 comparison materialization (:cc).
+
+(in-package :rec)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *ppc-tile-table* nil "cached hash table: tile op -> tile plist")
+
+  (defun tile-of (op)
+    "the PPC64 DEFPPU tile OP (derived from src/isa/ppc via isel:ppc-tiles)"
+    (unless *ppc-tile-table*
+      (let ((ht (make-hash-table :test 'equal)))
+        (dolist (tl (isel:ppc-tiles 'isa.ppc::ppu))
+          (setf (gethash (getf tl :op) ht) tl))
+        (setq *ppc-tile-table* ht)))
+    (gethash op *ppc-tile-table*))
+
+  (define-rec-gen-defaults)
+  (defun copy-units (kind) (if (eq kind :i64) 1 0))
+
+  (defparameter *ppc-mem-insns*
+    '("LBZ" "LHZ" "LHA" "LWZ" "LWA" "LD"
+      "LBZX" "LHZX" "LHAX" "LWZX" "LWAX" "LDX" "LHBRX" "LWBRX" "LDBRX"
+      "STB" "STH" "STW" "STD"
+      "STBX" "STHX" "STWX" "STDX" "STHBRX" "STWBRX" "STDBRX")
+    "PPC64 load/store instructions whose ra operand addresses guest memory ([membase + ra ...])")
+
+  (defun ppc-mem-insn-p (insn-name)
+    (and (symbolp insn-name) (member (symbol-name insn-name) *ppc-mem-insns* :test #'string=)))
+
+  (defun ppc-dest-field (insn-name)
+    "the destination GPR field keyword (:rt or :ra) of PPU instruction INSN-NAME"
+    (let* ((i (ppc-enc-insn insn-name))
+           (fnames (mapcar (lambda (f) (symbol-name (first f))) (insn-fields i))))
+      (cond ((member "RT" fnames :test #'string=) :rt)
+            ((member "RA" fnames :test #'string=) :ra)
+            (t (error "genppc: ~S has neither RT nor RA destination field (~S)" insn-name fnames)))))
+
+  (defun ppc-emit-insn-form (tile rd vals)
+    "build the runtime form(s) emitting PPC64 tile TILE into RD (nil for a store) with operand VALS"
+    (let* ((op (getf tile :op))
+           (insn-name (or (getf tile :insn) op))
+           (params (getf tile :params))
+           (fixed (getf tile :fixed)))
+      (cond
+        ;; immediate shift tiles derived from rlwinm / rldicr / rldicl
+        ((equal op '(:slwi))
+         (let ((sh (second vals)))
+           `(rec-ppc (ppcw rlwinm :rs ,(first vals) :ra ,rd
+                           :sh (ldb (byte 5 0) ,sh) :mb 0 :me (- 31 (ldb (byte 5 0) ,sh))))))
+        ((equal op '(:srwi))
+         (let ((sh (second vals)))
+           `(rec-ppc (ppcw rlwinm :rs ,(first vals) :ra ,rd
+                           :sh (logand (- 32 (ldb (byte 5 0) ,sh)) 31) :mb (ldb (byte 5 0) ,sh) :me 31))))
+        ((equal op '(:sldi))
+         `(rec-ppc-sldi ,rd ,(first vals) (ldb (byte 6 0) ,(second vals))))
+        ((equal op '(:srdi))
+         `(rec-ppc-srdi ,rd ,(first vals) (ldb (byte 6 0) ,(second vals))))
+        ;; 5-bit masked variable shifts: clrlwi ip0, rb, 27 + shift
+        ((and (consp op) (eq (car op) :shift5))
+         `(progn
+            (rec-ppc (ppcw rlwinm :rs ,(second vals) :ra +ppc-ip0+ :sh 0 :mb 27 :me 31))
+            (rec-ppc (ppcw ,insn-name :rs ,(first vals) :ra ,rd :rb +ppc-ip0+))))
+        ;; CR0 comparison tiles: cmp/cmpl/cmpi/cmpli + mfcr + rlwinm [+ xori 1]
+        ((and (consp op) (eq (car op) :cc))
+         (let ((fields nil))
+           (dolist (fv fixed)
+             (setq fields (append fields (list (rec-field-key (car fv)) (cdr fv)))))
+           (loop for p in params for v in vals
+                 do (setq fields (append fields (list (rec-field-key p) v))))
+           `(progn
+              (rec-ppc (ppcw ,insn-name ,@fields))
+              (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
+              (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
+              ,@(when (getf tile :invert)
+                  `((rec-ppc (ppcw xori :rs ,rd :ra ,rd :ui 1)))))))
+        ;; base DEFPPU, :clrlwi, and :ra0 memory tiles
+        (t
+         (let ((mem-p (ppc-mem-insn-p insn-name))
+               (pre nil)
+               (fields nil))
+           (when rd (setq fields (list (ppc-dest-field insn-name) rd)))
+           (dolist (fv fixed)
+             (let ((fname (symbol-name (car fv))) (val (cdr fv)))
+               (if (and mem-p (string= fname "RA") (eql val 0))
+                   (setq fields (append fields (list :ra '(rec-reg :membase))))
+                   (setq fields (append fields (list (rec-field-key (car fv)) val))))))
+           (loop for p in params for v in vals
+                 do (if (and mem-p (string= (symbol-name p) "RA"))
+                        (progn
+                          (push `(rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ,v)) pre)
+                          (setq fields (append fields (list :ra '+ppc-ip0+))))
+                        (setq fields (append fields (list (rec-field-key p) v)))))
+           (if pre
+               `(progn ,@(nreverse pre) (rec-ppc (ppcw ,insn-name ,@fields)))
+               `(rec-ppc (ppcw ,insn-name ,@fields))))))))
+
+  (defun gen-ppc-op (p kind want new-var emit operands node const-slot)
+    "PPC64 :op emitter callback for GEN-PLAN-CORE"
+    (declare (ignore kind node const-slot))
+    (labels ((free-operands (args okinds keep)
+               (loop for a in args for k in okinds
+                     when (eq k :i64) do (funcall emit `(rec-temp-free ,a ,keep))))
+             (mem-node (space-p)
+               (destructuring-bind ((m what w) rkind okinds &rest children) (cdr p)
+                 (declare (ignore m rkind children))
+                 (let ((args (funcall operands p))
+                       (fn (if space-p 'rec-ppc-space 'rec-ppc-mem)))
+                   (if (eq what :load)
+                       (let ((r (funcall new-var 'u8)))
+                         (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                         (funcall emit `(,fn 1 ,w ,r ,(first args)))
+                         (free-operands args okinds r)
+                         r)
+                       (progn
+                         (funcall emit `(,fn 0 ,w ,(first args) ,(second args)))
+                         (when space-p
+                           (funcall emit `(rec-space-stored ,(second args) ,(floor w 8))))
+                         (free-operands args okinds 255)
+                         nil)))))
+             (form-node ()
+               (let* ((op (second p))
+                      (tile (or (tile-of op) (error "genppc: no PPC64 tile for ~S" op)))
+                      (rkind (third p))
+                      (okinds (fourth p))
+                      (args (funcall operands p)))
+                 (if (eq rkind :effect)
+                     (progn
+                       (funcall emit (ppc-emit-insn-form tile nil args))
+                       (free-operands args okinds 255)
+                       nil)
+                     (let ((r (funcall new-var 'u8)))
+                       (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                       (funcall emit (ppc-emit-insn-form tile r args))
+                       (free-operands args okinds r)
+                       r)))))
+      (cond
+        ((and (consp (second p)) (eq (car (second p)) :mem)) (mem-node nil))
+        ((and (consp (second p)) (eq (car (second p)) :smem)) (mem-node t))
+        ((tile-of (second p)) (form-node))
+        (t (error "genppc: no emitter for plan node ~S" (second p))))))
+
+  (defun gen-plan (plan kind want &optional share path)
+    "-> (values forms result-var vars) emitting PLAN on PPC64"
+    (gen-plan-core plan kind want share path #'gen-ppc-op :share-kinds '(:i64))))

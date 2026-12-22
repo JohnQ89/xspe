@@ -665,6 +665,15 @@ xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSP
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
     ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/idiom.lisp ${rec_t}/rv64idiom.lisp)
+# PPC64 host emitter (src/rec/emitppc.lisp) and plan generator (src/rec/genppc.lisp): executes emitted PPC64
+# big-endian machine words through isa.ppc's own interpreter (ppu-step/ppu-run)
+xspe_ppc_files(rec_ppcemit_isa cell OFF)
+set(rec_ppcemit_regmap)
+xspe_rec_auto_regmap(rec_ppcemit_regmap "${rec_auto_gen}" cbc ppc)
+xspe_eval_test(rec_ppcemit ${XSPE_CORE} ${XSPE_CBC} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+    ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_core}/emitppc.lisp ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
 block(PROPAGATE rec_a64)

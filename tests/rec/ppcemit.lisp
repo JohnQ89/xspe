@@ -1,0 +1,429 @@
+;;;; ppcemit.lisp - PPC64 host emitter (emitppc.lisp) and plan generator (genppc.lisp) bit-exact oracle test.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Executes emitted big-endian PPC64 machine words directly on isa.ppc's own
+;;;; ppu-step/ppu-run interpreter and verifies:
+;;;;   1. PPC64 ELFv1 regmap invariants (membase=r22, ctx=r23, r0 never assigned).
+;;;;   2. Compact rec-mov-imm across 18 64-bit edge cases (negative, 16/32/64-bit).
+;;;;   3. Fixed 5-word (20-byte) patchable rec-ppc-imm64-fixed across 13 edge cases.
+;;;;   4. State/memory loads and stores (near, far > 32 KiB, unaligned 8-byte,
+;;;;      big-endian and byte-reversed LE) plus rec-state-field-out insertion.
+;;;;   5. Forward/backward branch patching (rec-emit-jmp, rec-patch-rel32, conditional skip, loop).
+;;;;   6. PPU Book II icache sync sequence (dcbst/sync/icbi/isync) bit-exact decode and execution.
+;;;;   7. gen-plan on automatic DEFPPU tiles from src/isel/ppc.lisp (add, subf, mulld, xor,
+;;;;      clrlwi, sldi, srdi, cmpl/cmp :cc).
+;;;;   8. PPC64 ELFv1 prologue/epilogue, 2-way inline link cache, direct post-prologue
+;;;;      chain-entry jump (+rec-chain-entry-off+), cell repatch, and r14..r31/sp/lr preservation.
+;;;;   9. PPC64 table probe stub (with lwsync acquire fence) and rec-emit-link-probe.
+;;;;  10. PPC64 LL/SC atomics (sync, ldarx/stdcx. 64-bit amoadd, lwarx/stwcx. 8-bit BE CAS).
+
+(in-package :rec)
+
+(defun ppcemit-word (p)
+  (logior (ash (aref *rec-code* p) 24)
+          (ash (aref *rec-code* (+ p 1)) 16)
+          (ash (aref *rec-code* (+ p 2)) 8)
+          (aref *rec-code* (+ p 3))))
+
+(defun ppcemit-poke (addr width v)
+  (ecase width
+    (8  (mem-write 8 addr (ldb (byte 8 0) v)))
+    (16 (mem-write 16 addr (ldb (byte 16 0) v)))
+    (32 (mem-write 32 addr (ldb (byte 32 0) v)))
+    (64 (mem-write 64 addr (ldb (byte 64 0) v)))))
+
+(defun ppcemit-peek (addr width)
+  (ecase width
+    (8  (mem-read 8 addr))
+    (16 (mem-read 16 addr))
+    (32 (mem-read 32 addr))
+    (64 (mem-read 64 addr))))
+
+(defun ppcemit-load-code (base &optional (from 0) (to *rec-pos*))
+  (loop for p from from below to
+        do (mem-write 8 (+ base (- p from)) (aref *rec-code* p))))
+
+(defun ppcemit-exec (from to &optional init-regs)
+  "execute emitted PPC64 big-endian instructions in *rec-code*[FROM..TO) on isa.ppc's interpreter"
+  (let ((cpu (isa.ppc::make-ppu))
+        (base #x10000))
+    (ppcemit-load-code base from to)
+    (dolist (kv init-regs)
+      (setf (aref (isa.ppc::ppu-gpr cpu) (car kv)) (wrap 64 (cdr kv))))
+    (setf (isa.ppc::ppu-pc cpu) base)
+    (let ((end (+ base (- to from))))
+      (isa.ppc::ppu-run cpu end 500)
+      (when (/= (isa.ppc::ppu-exc cpu) 0)
+        (error "ppcemit-exec: exception ~D at pc=~X" (isa.ppc::ppu-exc cpu) (isa.ppc::ppu-pc cpu)))
+      (unless (= (isa.ppc::ppu-pc cpu) end)
+        (error "ppcemit-exec: did not reach end ~X (pc=~X)" end (isa.ppc::ppu-pc cpu))))
+    cpu))
+
+;; 1. Verify PPC64 ELFv1 regmap invariants (r0 never assigned to any role)
+(let ((mb (rec-reg :membase))
+      (cx (rec-reg :context))
+      (all (append (regmap-numbers-opt :membase) (regmap-numbers :context)
+                   (regmap-numbers-opt :gpr-alias) (regmap-numbers :scratch))))
+  (unless (and (eq (rec-host-key) :ppc)
+               (= mb 22) (= cx 23)
+               (not (member 0 all))
+               (not (member 1 all))
+               (not (member 2 all))
+               (not (member 13 all)))
+    (error "ppc regmap invariant failed: host=~S mb=~D cx=~D all=~S" (rec-host-key) mb cx all))
+  (format t "ppc regmap: host=ppc membase=r~D ctx=r~D r0-excluded=ok~%" mb cx))
+
+;; 2. Verify compact rec-mov-imm across 18 64-bit edge cases on isa.ppc
+(let ((cases '(0 1 -1 32767 -32768 32768 -32769 #x7FFF0000 #x7FFFFFFF
+               #x80000000 #xFFFFFFFF #xFFFFFFFF7FFFFFFF #xFFFFFFFF80000000
+               #x0000000100000000 #x0000800000000000 #x123456789ABCDEF0
+               #x8000000000000000 #xDEADBEEFCAFEBABE)))
+  (dolist (v0 cases)
+    (let ((v (wrap 64 v0)))
+      (setq *rec-pos* 0)
+      (rec-mov-imm 6 v)
+      (let* ((cpu (ppcemit-exec 0 *rec-pos*))
+             (got (aref (isa.ppc::ppu-gpr cpu) 6)))
+        (unless (= got v)
+          (error "rec-mov-imm mismatch for ~16,'0X: got ~16,'0X" v got)))))
+  (format t "ppc rec-mov-imm: ~D/~D 64-bit cases executed bit-exact~%" (length cases) (length cases)))
+
+;; 3. Verify fixed 5-word (20-byte) patchable rec-ppc-imm64-fixed across 13 edge cases
+(let ((cases '(0 1 -1 32767 -32768 32768 #x7FFF8000 #x80000000 #xFFFFFFFF
+               #x00007F1234567890 #xFFFF800000000000 #xDEADBEEFCAFEBABE #x123456789ABCDEF0)))
+  (dolist (v0 cases)
+    (let ((v (wrap 64 v0)))
+      (setq *rec-pos* 0)
+      (rec-ppc-imm64-fixed +ppc-t3+ v)
+      (unless (= *rec-pos* 20)
+        (error "rec-ppc-imm64-fixed length ~D /= 20" *rec-pos*))
+      (let* ((cpu (ppcemit-exec 0 *rec-pos*))
+             (got (aref (isa.ppc::ppu-gpr cpu) +ppc-t3+)))
+        (unless (= got v)
+          (error "rec-ppc-imm64-fixed mismatch for ~16,'0X: got ~16,'0X" v got)))))
+  (format t "ppc imm64-fixed: ~D/~D 64-bit cases bit-exact (20 bytes each)~%" (length cases) (length cases)))
+
+;; 4. Verify state/memory loads & stores (near, far, unaligned 8-byte, BE/LE bswap) + field insertion
+(let ((ctx #x20000) (mem #x30000))
+  (ppcemit-poke (+ ctx 64) 32 #xFFFFFFFF)
+  (setq *rec-pos* 0)
+  (rec-mov-imm 6 #x0102030405060708)
+  (rec-ppc-ctx 8 0 6 16)       ; near aligned 8-byte store
+  (rec-ppc-ctx 8 0 6 25)       ; unaligned 8-byte store (takes slow path)
+  (rec-ppc-ctx 8 0 6 #x9000)   ; far (> 32 KiB) 8-byte store
+  (rec-ppc-ctx 8 1 7 25)       ; unaligned 8-byte load back into r7
+  (rec-ppc-ctx 8 1 8 #x9000)   ; far 8-byte load back into r8
+  ;; big-endian store + byte-reversed LE load
+  (rec-mov-imm 9 #x40)
+  (rec-ppc-mem 0 64 6 9)
+  (rec-ppc-mem-le 1 64 10 9)
+  ;; byte-reversed LE 32-bit store + load
+  (rec-mov-imm 14 #xAABBCCDD)
+  (rec-mov-imm 15 #x50)
+  (rec-ppc-mem-le 0 32 14 15)
+  (rec-ppc-mem-le 1 32 16 15)
+  ;; state field insertion: insert 5-bit #x15 at bit 12 of [ctx + 64] = #xFFFFFFFF -> #xFFFF5FFF
+  (rec-mov-imm 6 #x15)
+  (rec-state-field-out 64 12 5 6 0)
+  (let ((cpu (ppcemit-exec 0 *rec-pos* `((,(rec-reg :context) . ,ctx) (,(rec-reg :membase) . ,mem)))))
+    (unless (and (= (ppcemit-peek (+ ctx 16) 64) #x0102030405060708)
+                 (= (aref (isa.ppc::ppu-gpr cpu) 7) #x0102030405060708)
+                 (= (aref (isa.ppc::ppu-gpr cpu) 8) #x0102030405060708)
+                 (= (aref (isa.ppc::ppu-gpr cpu) 10) #x0807060504030201)
+                 (= (ppcemit-peek (+ mem #x50) 32) #xDDCCBBAA)
+                 (= (aref (isa.ppc::ppu-gpr cpu) 16) #xAABBCCDD)
+                 (= (ppcemit-peek (+ ctx 64) 32) #xFFFF5FFF))
+      (error "ppc ctx+mem+field mismatch: r7=~X r8=~X r10=~X mem50=~X r16=~X fld=~X"
+             (aref (isa.ppc::ppu-gpr cpu) 7) (aref (isa.ppc::ppu-gpr cpu) 8)
+             (aref (isa.ppc::ppu-gpr cpu) 10) (ppcemit-peek (+ mem #x50) 32)
+             (aref (isa.ppc::ppu-gpr cpu) 16) (ppcemit-peek (+ ctx 64) 32)))
+    (format t "ppc ctx+mem+field: near/far/unaligned/bswap/insert executed bit-exact~%")))
+
+;; 5. Verify forward conditional skip and backward loop branch patching on isa.ppc
+(setq *rec-pos* 0)
+(rec-mov-imm 6 10)
+(let ((skip (rec-aot-emit-branch-z-skip 6 1)))
+  (rec-mov-imm 7 99)
+  (rec-patch-rel32 skip))
+(let ((skip2 (rec-aot-emit-branch-z-skip 6 0)))
+  (rec-mov-imm 8 42)
+  (rec-patch-rel32 skip2))
+(rec-mov-imm 9 5)
+(rec-mov-imm 10 0)
+(let ((loop *rec-pos*))
+  (rec-ppc (ppcw add :rt 10 :ra 10 :rb 9))
+  (rec-ppc (ppcw addi :rt 9 :ra 9 :si (ldb (byte 16 0) -1)))
+  (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra 9 :si 0))
+  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ (wrap 64 (- loop *rec-pos*))))
+(let ((cpu (ppcemit-exec 0 *rec-pos*)))
+  (let ((r7 (aref (isa.ppc::ppu-gpr cpu) 7))
+        (r8 (aref (isa.ppc::ppu-gpr cpu) 8))
+        (r10 (aref (isa.ppc::ppu-gpr cpu) 10)))
+    (unless (and (= r7 0) (= r8 42) (= r10 15))
+      (error "ppc branch-patch mismatch: r7=~D r8=~D sum=~D" r7 r8 r10))
+    (format t "ppc branch-patch: forward skip + backward loop executed bit-exact (r7=~D r8=~D sum=~D)~%"
+            r7 r8 r10)))
+
+;; 6. Verify PPU Book II icache sync sequence (dcbst, sync, icbi, isync) bit-exact decode and execution
+(setq *rec-pos* 0)
+(rec-ppc-emit-icache-sync 3)
+(unless (= *rec-pos* 16)
+  (error "ppc icache-sync length ~D /= 16" *rec-pos*))
+(let ((got (list (ppcemit-word 0) (ppcemit-word 4) (ppcemit-word 8) (ppcemit-word 12)))
+      (want (isel:ppc-encode-icache-flush)))
+  (unless (equal got want)
+    (error "ppc icache-sync words mismatch: got ~{~8,'0X ~} want ~{~8,'0X ~}" got want))
+  (ppcemit-exec 0 16 '((3 . #x10000)))
+  (format t "ppc icache-sync: dcbst/sync/icbi/isync (16 bytes) bit-exact decode+exec~%"))
+
+;; 7. Verify gen-plan on automatic PPC64 DEFPPU tiles from src/isel/ppc.lisp on isa.ppc
+(defmacro ppcemit-run-plan (plan reg-init)
+  (multiple-value-bind (forms result vars) (gen-plan plan :i64 6)
+    `(progn
+       (setq *rec-pos* 0)
+       (rec-begin-insn)
+       (let ,(loop for b in vars collect (list (car b) 0))
+         ,@forms
+         (let* ((cpu (ppcemit-exec 0 *rec-pos* ,reg-init))
+                (got (aref (isa.ppc::ppu-gpr cpu) ,result)))
+           got)))))
+
+(setf (aref *rec-alias* 0) 24 (aref *rec-alias* 1) 25)
+(let ((r-add    (ppcemit-run-plan (:op isa.ppc::add :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf (:reg 0)))
+                                  '((24 . 100) (25 . 23))))
+      (r-subf   (ppcemit-run-plan (:op isa.ppc::subf :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf (:reg 0)))
+                                  '((24 . 50) (25 . 8))))
+      (r-mulld  (ppcemit-run-plan (:op isa.ppc::mulld :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf (:reg 0)))
+                                  '((24 . 6) (25 . 7))))
+      (r-xor    (ppcemit-run-plan (:op isa.ppc::xor :i64 (:i64 :i64) (:leaf (:reg 1)) (:leaf (:reg 0)))
+                                  '((24 . #x0A) (25 . #x05))))
+      (r-clrlwi (ppcemit-run-plan (:op (:clrlwi 8) :i64 (:i64) (:leaf (:reg 0)))
+                                  '((24 . #xDEADBEEF))))
+      (r-sldi   (ppcemit-run-plan (:op (:sldi) :i64 (:i64 (:field 6)) (:leaf (:reg 0)) (:leaf 3))
+                                  '((24 . 8))))
+      (r-srdi   (ppcemit-run-plan (:op (:srdi) :i64 (:i64 (:field 6)) (:leaf (:reg 0)) (:leaf 2))
+                                  '((24 . 16))))
+      (r-cmpl   (ppcemit-run-plan (:op (:cc isa.ppc::cmpl 64 :lt) :i64 (:i64 :i64) (:leaf (:reg 0)) (:leaf (:reg 1)))
+                                  '((24 . 5) (25 . 10))))
+      (r-cmp    (ppcemit-run-plan (:op (:cc isa.ppc::cmp 64 :ge) :i64 (:i64 :i64) (:leaf (:reg 0)) (:leaf (:reg 1)))
+                                  `((24 . 5) (25 . ,(wrap 64 -3))))))
+  (unless (and (= r-add 123) (= r-subf 42) (= r-mulld 42) (= r-xor 15)
+               (= r-clrlwi 239) (= r-sldi 64) (= r-srdi 4) (= r-cmpl 1) (= r-cmp 1))
+    (error "ppc gen-plan mismatch: add=~D subf=~D mulld=~D xor=~D clrlwi=~D sldi=~D srdi=~D cmp=~D/~D"
+           r-add r-subf r-mulld r-xor r-clrlwi r-sldi r-srdi r-cmpl r-cmp))
+  (format t "ppc gen-plan tiles: add=~D subf=~D mulld=~D xor=~D clrlwi8=~D sldi=~D srdi=~D cmp=~D/~D (bit-exact)~%"
+          r-add r-subf r-mulld r-xor r-clrlwi r-sldi r-srdi r-cmpl r-cmp))
+
+;; 8. Verify PPC64 ELFv1 prologue/epilogue, 2-way inline link cache, direct post-prologue chain-entry jump,
+;;    cell repatch, and r14..r31/sp/lr preservation executed on isa.ppc
+(let* ((ctx-base #x40000) (mem-base #x50000) (chain-base #x60000)
+       (cells-base #x70000) (sp-base #x80000) (ret-pc #x90000)
+       (blk-a-base #x20000) (blk-b-base #x21000) (blk-c-base #x22000)
+       (entry-a 0) (entry-b 0) (entry-c 0)
+       (cell-a0 cells-base) (cell-a1 (+ cells-base 32))
+       (cell-b0 (+ cells-base 64)) (cell-c0 (+ cells-base 96)))
+  (setq *rec-pc-bytes* 8 *rec-pc-at* 512 *rec-npc-at* 520 *rec-gpr-base* 0 *rec-gpr-stride* 8 *rec-gpr-bytes* 8
+        *rec-chain* 1 *rec-aot* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
+        *rec-chain-guard* -1 *rec-cell-per-inst* 0 *rec-link-probe* 0 *rec-link-ways* 2)
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
+
+  (labels ((patch-cell (imm-pos addr)
+             (let ((saved *rec-pos*))
+               (setq *rec-pos* (- imm-pos 20))
+               (rec-ppc-imm64-fixed +ppc-t3+ addr)
+               (setq *rec-pos* saved)))
+           (emit-inc-block (base cell-addr known-p next-pc insns native)
+             (setq *rec-cell-now* 0 *rec-native-before* native *rec-link-known* (if known-p 1 0))
+             (let ((entry (rec-emit-prologue)))
+               (unless (= (- *rec-pos* entry) +rec-chain-entry-off+)
+                 (error "PPC64 chain-entry-off mismatch: got ~D, constant ~D" (- *rec-pos* entry) +rec-chain-entry-off+))
+               (rec-ppc-ctx 8 1 8 0)
+               (rec-ppc (ppcw addi :rt 8 :ra 8 :si insns))
+               (rec-ppc-ctx 8 0 8 0)
+               (when (/= next-pc 0) (rec-store-pc (rec-pc-off) next-pc))
+               (rec-emit-link insns insns)
+               (patch-cell *rec-cell-imm* cell-addr)
+               (ppcemit-load-code base)
+               (+ base entry)))
+           (fill-cell (addr entry pc len)
+             (ppcemit-poke addr 64 entry)
+             (ppcemit-poke (+ addr 8) 64 pc)
+             (ppcemit-poke (+ addr 16) 32 len))
+           (run-chain (entry init-pc left)
+             (let ((cpu (isa.ppc::make-ppu)))
+               (ppcemit-poke ctx-base 64 0)
+               (ppcemit-poke (+ ctx-base 512) 64 init-pc)
+               (ppcemit-poke chain-base 32 0)
+               (ppcemit-poke (+ chain-base 4) 32 left)
+               (ppcemit-poke (+ chain-base 8) 64 0)
+               (ppcemit-poke (+ chain-base 16) 32 0)
+               ;; Seed callee-saved r14..r31 with sentinel values to prove ELFv1 frame preservation
+               (setf (aref (isa.ppc::ppu-gpr cpu) 1) sp-base
+                     (aref (isa.ppc::ppu-gpr cpu) 3) ctx-base
+                     (aref (isa.ppc::ppu-gpr cpu) 4) mem-base
+                     (aref (isa.ppc::ppu-gpr cpu) 5) chain-base
+                     (isa.ppc::ppu-lr cpu) ret-pc
+                     (isa.ppc::ppu-pc cpu) entry)
+               (dotimes (k 18) (setf (aref (isa.ppc::ppu-gpr cpu) (+ 14 k)) (+ #xBB00 k)))
+               (isa.ppc::ppu-run cpu ret-pc 10000)
+               (unless (and (= (isa.ppc::ppu-pc cpu) ret-pc)
+                            (= (isa.ppc::ppu-exc cpu) 0)
+                            (= (aref (isa.ppc::ppu-gpr cpu) 1) sp-base)
+                            (= (isa.ppc::ppu-lr cpu) ret-pc))
+                 (error "PPC64 chain did not restore frame cleanly (pc=~X exc=~D sp=~X lr=~X)"
+                        (isa.ppc::ppu-pc cpu) (isa.ppc::ppu-exc cpu)
+                        (aref (isa.ppc::ppu-gpr cpu) 1) (isa.ppc::ppu-lr cpu)))
+               (dotimes (k 18)
+                 (unless (= (aref (isa.ppc::ppu-gpr cpu) (+ 14 k)) (+ #xBB00 k))
+                   (error "PPC64 callee-saved r~D clobbered" (+ 14 k))))
+               (list (aref (isa.ppc::ppu-gpr cpu) 3)          ; return value (total insns)
+                     (ppcemit-peek ctx-base 64)               ; gpr0 sum
+                     (ppcemit-peek (+ chain-base 4) 32)       ; left
+                     (ppcemit-peek (+ chain-base 16) 32)      ; native
+                     (ppcemit-peek (+ chain-base 8) 64)))))   ; last missed cell
+    (setq entry-a (emit-inc-block blk-a-base cell-a0 nil 0 3 2))
+    (setq entry-b (emit-inc-block blk-b-base cell-b0 t #x3000 4 4))
+    (setq entry-c (emit-inc-block blk-c-base cell-c0 t #x4000 5 3))
+
+    (fill-cell cell-a0 entry-b #x2000 4)
+    (fill-cell cell-a1 entry-c #x3000 5)
+    (fill-cell cell-b0 entry-c #x3000 5)
+    (fill-cell cell-c0 0 0 0)
+
+    (let ((r0 (run-chain entry-a #x2000 100)))
+      (unless (equal r0 (list 12 12 88 9 cell-c0))
+        (error "PPC64 Way 0 chain mismatch: got ~S" r0)))
+    (let ((r1 (run-chain entry-a #x3000 100)))
+      (unless (equal r1 (list 8 8 92 5 cell-c0))
+        (error "PPC64 Way 1 chain mismatch: got ~S" r1)))
+    (let ((r2 (run-chain entry-a #x2000 6)))
+      (unless (equal r2 (list 3 3 3 2 cell-a0))
+        (error "PPC64 short-budget mismatch: got ~S" r2)))
+    (let ((r3 (run-chain entry-a #x9999 100)))
+      (unless (equal r3 (list 3 3 97 2 cell-a1))
+        (error "PPC64 unknown-pc miss mismatch: got ~S" r3)))
+    (format t "ppc chain-exec: Way0 (A->B->C), Way1 (A->C), short-budget, miss, and r14..r31/sp/lr intact~%")))
+
+;; 9. Verify PPC64 table probe stub (with lwsync acquire fence) + rec-emit-link-probe on isa.ppc
+(let* ((stub-at #x100000) (exit-at #x101000) (ctx-base #x110000)
+       (tags #x120000) (entries #x121000) (lens #x122000) (hooks #x123000)
+       (rec #x124000) (sp-base #x140000) (ret-pc #x180000) (base #x200000)
+       (bits 4) (shift 2) (n (ash 1 bits)) (cases 0) (bad 0) (probed 0))
+  (setq *rec-pc-bytes* 8 *rec-pc-at* 512)
+  (labels ((home (key)
+             (ash (ldb (byte 64 0) (* (ash key (- shift)) #x9E3779B97F4A7C15)) (- bits 64)))
+           (fill-slot (s key len hook entry)
+             (ppcemit-poke (+ tags (* 8 s)) 64 (if (= key 0) 1 (+ key 1)))
+             (ppcemit-poke (+ lens s) 8 len)
+             (ppcemit-poke (+ hooks s) 8 hook)
+             (ppcemit-poke (+ entries (* 4 s)) 32 entry))
+           (key-at (h from) (loop for k from from by 4 when (= (home k) h) return k))
+           (run-stub (key left)
+             (let ((cpu (isa.ppc::make-ppu)))
+               (ppcemit-poke (+ ctx-base 512) 64 key)
+               (ppcemit-poke (+ rec 4) 32 left)
+               (setf (aref (isa.ppc::ppu-gpr cpu) (rec-reg :context)) ctx-base
+                     (aref (isa.ppc::ppu-gpr cpu) +ppc-t2+) rec
+                     (aref (isa.ppc::ppu-gpr cpu) +ppc-t3+) #x5A5A
+                     (aref (isa.ppc::ppu-gpr cpu) 1) sp-base
+                     (isa.ppc::ppu-lr cpu) ret-pc
+                     (isa.ppc::ppu-pc cpu) stub-at)
+               (isa.ppc::ppu-run cpu ret-pc 10000)
+               (unless (and (= (isa.ppc::ppu-pc cpu) ret-pc)
+                            (= (isa.ppc::ppu-exc cpu) 0)
+                            (= (aref (isa.ppc::ppu-gpr cpu) +ppc-t2+) rec)
+                            (= (aref (isa.ppc::ppu-gpr cpu) +ppc-t3+) #x5A5A))
+                 (error "PPC64 probe stub failed return/clobber check"))
+               (aref (isa.ppc::ppu-gpr cpu) +ppc-ip0+)))
+           (check (key left want)
+             (incf cases)
+             (unless (= want 0) (incf probed))
+             (let ((got (run-stub key left)))
+               (unless (and (= got want) (= (ppcemit-peek (+ rec 36) 32) probed))
+                 (incf bad)
+                 (format t "PPC64 probe mismatch key=~X left=~D got=~X want=~X~%" key left got want)))))
+    (dotimes (s n) (ppcemit-poke (+ tags (* 8 s)) 64 0))
+    (ppcemit-poke (+ rec 36) 32 0)
+    (let ((len (rec-probe-stub-write-at tags entries lens hooks base shift bits))
+          (has-lwsync nil))
+      (loop for p from 0 below len by 4
+            when (= (ppcemit-word p) #x7C2004AC) do (setq has-lwsync t))
+      (unless has-lwsync (error "PPC64 probe stub missing lwsync acquire fence")))
+    (ppcemit-load-code stub-at)
+    (let* ((k1 (key-at 5 #x1000)) (k2 (key-at 5 (+ k1 4))) (k3 (key-at 5 (+ k2 4)))
+           (k4 (key-at 5 (+ k3 4))) (kw (key-at 15 #x1000)) (kw2 (key-at 15 (+ kw 4)))
+           (kh (key-at 9 #x1000)) (kz (key-at 10 #x1000)) (kl (key-at 11 #x1000)))
+      (fill-slot 5 k1 4 0 #x40) (fill-slot 6 k2 4 0 #x80) (fill-slot 7 0 0 0 0) (fill-slot 8 k3 4 0 #xC0)
+      (fill-slot 9 kh 4 1 #x100) (fill-slot 10 kz 0 0 #x140) (fill-slot 11 kl 6 0 #x180)
+      (fill-slot 15 kw 2 0 #x1C0) (fill-slot 0 kw2 2 0 #x200)
+      (check k1 10 (+ base #x40))
+      (check k2 10 (+ base #x80))
+      (check k3 10 (+ base #xC0))
+      (check k4 10 0)
+      (check kw2 10 (+ base #x200))
+      (check kh 10 0)
+      (check kz 10 0)
+      (check kl 5 0)
+      (check kl 6 (+ base #x180))
+      ;; Verify rec-emit-link-probe calls stub and branches to hit vs falls through on miss
+      (setq *rec-probe-stub* stub-at *rec-pos* 0)
+      (rec-ppc (ppcw mfspr :rt 20 :spr +ppc-spr-lr+))
+      (let* ((skip (rec-emit-skip)) (hit *rec-pos*))
+        (rec-mov-imm +ppc-a0+ 1)
+        (rec-mov +ppc-a1+ +ppc-ip0+)
+        (rec-ppc (ppcw mtspr :rs 20 :spr +ppc-spr-lr+))
+        (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0))
+        (rec-patch-rel32 skip)
+        (rec-emit-link-probe hit)
+        (rec-mov-imm +ppc-a0+ 2)
+        (rec-ppc (ppcw mtspr :rs 20 :spr +ppc-spr-lr+))
+        (rec-ppc (ppcw bclr :bo 20 :bi 0 :bh 0 :lk 0)))
+      (ppcemit-load-code exit-at)
+      (flet ((run-exit (key)
+               (let ((cpu (isa.ppc::make-ppu)))
+                 (ppcemit-poke (+ ctx-base 512) 64 key)
+                 (ppcemit-poke (+ rec 4) 32 10)
+                 (setf (aref (isa.ppc::ppu-gpr cpu) (rec-reg :context)) ctx-base
+                       (aref (isa.ppc::ppu-gpr cpu) +ppc-t2+) rec
+                       (aref (isa.ppc::ppu-gpr cpu) 1) sp-base
+                       (isa.ppc::ppu-lr cpu) ret-pc
+                       (isa.ppc::ppu-pc cpu) exit-at)
+                 (isa.ppc::ppu-run cpu ret-pc 10000)
+                 (list (aref (isa.ppc::ppu-gpr cpu) +ppc-a0+)
+                       (aref (isa.ppc::ppu-gpr cpu) +ppc-a1+)))))
+        (unless (equal (run-exit k2) (list 1 (+ base #x80))) (incf bad))
+        (unless (= (first (run-exit k4)) 2) (incf bad)))))
+  (unless (= bad 0) (error "PPC64 table probe failed ~D cases" bad))
+  (format t "ppc table-probe: ~D/~D cases + lwsync + exit call/hit/miss bit-exact (probed=~D)~%"
+          cases cases probed))
+
+;; 10. Verify PPC64 LL/SC atomics (sync, ldarx/stdcx. 64-bit amoadd, lwarx/stwcx. 8-bit BE CAS) on isa.ppc
+(let ((ctx #x20000) (mem #x30000))
+  (ppcemit-poke (+ ctx (* 8 0)) 64 #x100)
+  (ppcemit-poke (+ ctx (* 8 1)) 64 7)
+  (ppcemit-poke (+ ctx (* 8 2)) 64 0)
+  (ppcemit-poke (+ mem #x100) 64 100)
+  (setq *rec-pos* 0 *rec-gpr-base* 0 *rec-gpr-stride* 8 *rec-gpr-bytes* 8)
+  (rec-aot-emit-atomic #x2A 0 0 0 0) ; sync fence
+  (rec-aot-emit-atomic #x25 3 2 0 1) ; 64-bit amoadd: r2 = [r0] += r1 (100 -> 107)
+  (ppcemit-exec 0 *rec-pos* `((,(rec-reg :context) . ,ctx) (,(rec-reg :membase) . ,mem)))
+  (let ((old-r2 (ppcemit-peek (+ ctx (* 8 2)) 64))
+        (new-m  (ppcemit-peek (+ mem #x100) 64)))
+    (unless (and (= old-r2 100) (= new-m 107))
+      (error "ppc amoadd.d mismatch: old=~D new=~D" old-r2 new-m)))
+  ;; 8-bit sub-word CAS at unaligned byte offset #x105 (#x55 -> #xAA, neighbors intact)
+  (dotimes (i 8) (ppcemit-poke (+ mem #x104 i) 8 (+ #x10 i)))
+  (ppcemit-poke (+ mem #x105) 8 #x55)
+  (ppcemit-poke (+ ctx (* 8 0)) 64 #x105)
+  (ppcemit-poke (+ ctx (* 8 1)) 64 #xAA)
+  (ppcemit-poke (+ ctx (* 8 2)) 64 #x55)
+  (setq *rec-pos* 0)
+  (rec-aot-emit-atomic #x24 0 2 0 1)
+  (ppcemit-exec 0 *rec-pos* `((,(rec-reg :context) . ,ctx) (,(rec-reg :membase) . ,mem)))
+  (let ((old-b (ppcemit-peek (+ ctx (* 8 2)) 64))
+        (b4 (ppcemit-peek (+ mem #x104) 8))
+        (b5 (ppcemit-peek (+ mem #x105) 8))
+        (b6 (ppcemit-peek (+ mem #x106) 8)))
+    (unless (and (= old-b #x55) (= b4 #x10) (= b5 #xAA) (= b6 #x12))
+      (error "ppc cas.b mismatch: old=~X bytes=(~X ~X ~X)" old-b b4 b5 b6)))
+  (format t "ppc atomics-exec: sync + ldarx/stdcx. (100->107) + lwarx/stwcx. cas.b (#x55->#xAA) bit-exact~%"))
