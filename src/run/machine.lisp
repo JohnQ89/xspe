@@ -676,6 +676,32 @@
    be device memory the host writes (present-open's mode 16)"
   nil)
 
+;; (define-state-version N): what the machine's states hold is of version N, and a state of another one is refused.
+;; A machine raises N when a state gains or loses a part of the machine: the loader reports a global that the file
+;; lacks and keeps the booted value (docs/run.md, "Save states"), which for a device's registers is a wrong machine.
+;; DEFINE-STATE's :variables names *STATE-VERSION*. It is 0 while a state loads, so a file from before the machine
+;; had a version leaves 0.
+(defconstant +state-refused+ -4)   ; machine-state-check refused the globals loaded: the machine cannot go on
+(declaim (type u32 *state-version*))
+(defparameter *state-version* 0)
+
+(defun state-version-check (r version)
+  "HOST-STATE-LOAD gave R -> R, or +STATE-REFUSED+ (said) when the state it loaded is not of VERSION"
+  (declare (type (signed-byte 32) r) (type u32 version))
+  (cond ((/= r 0) r)
+        ((= *state-version* version) 0)
+        (t (say 0 "run: this is a state of version " (udec *state-version*) ", and this kit loads version "
+                (udec version) " only: refused")
+           +state-refused+)))
+
+(defmacro define-state-version (version)
+  `(progn
+     (defun machine-before-save () (setq *state-version* ,version) nil)
+     (defun machine-before-load () (setq *state-version* 0) nil)
+     (defun machine-state-check (r)
+       (declare (type (signed-byte 32) r))
+       (state-version-check r ,version))))
+
 ;; (define-machine-counters :frames F :insns I :clock C :loaded (FORM...)): the hooks most machines
 ;; define as one form each, in one place: (machine-frames) F, (machine-insns) I, (machine-clock) C,
 ;; and (machine-loaded) FORM... then nil; a key not given keeps the default above
@@ -784,8 +810,6 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
         (title-step)
         (unless (= stop +run-go+)
           (return stop)))))))
-
-(defconstant +state-refused+ -4)   ; machine-state-check refused the globals loaded: the machine cannot go on
 
 (defun load-state ()
   "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error (+STATE-REFUSED+: the machine's

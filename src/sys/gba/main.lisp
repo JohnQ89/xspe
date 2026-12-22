@@ -43,8 +43,11 @@
              (setq a (+ a 8)))
     h))
 
-;; the options are the run's, not the machine's state
-(define-state :packages (:sys.gbads :sys.gba) :except (*opt-hashes* *opt-state-hash*))
+;; the options are the run's, not the machine's state. Version 2 has the Game Boy's four sound channels
+;; (src/dev/audio/psg), which the states before it lack
+(define-state :packages (:dev.audio.psg :sys.gbads :sys.gba) :variables (*state-version*)
+              :except (*opt-hashes* *opt-state-hash*))
+(define-state-version 2)
 
 (defun machine-size () (+ 240 (* 65536 160)))
 (defun machine-title-id () (title-word-code sys.gba::*gamecode*))

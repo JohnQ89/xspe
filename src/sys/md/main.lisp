@@ -26,7 +26,9 @@
          ("auto" "us" "eu" "jp")))
 
 ;; the machine's state, for save states: the 68000, the VDP, the I/O chip, the YM2612's registers, the cartridge
-(define-state :packages (:dev.audio.sn76489 :sys.md))
+;; version 2 has the PSG in its device's globals (src/dev/audio/sn76489), not in the machine's
+(define-state :packages (:dev.audio.sn76489 :sys.md) :variables (*state-version*))
+(define-state-version 2)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

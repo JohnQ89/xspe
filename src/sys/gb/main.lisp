@@ -26,8 +26,10 @@
   (:setting "--serial" "GB_SERIAL_OUT" "FILE" "the bytes the link port sends, to FILE; no partner answers (default: none written)")
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
-;; the machine's state, for save states: the GBSM83, the devices, the cartridge's controller
-(define-state :packages (:sys.gb))
+;; the machine's state, for save states: the GBSM83, the devices, the cartridge's controller. Version 2 has the four
+;; sound channels (src/dev/audio/psg), which the states before it lack
+(define-state :packages (:dev.audio.psg :sys.gb) :variables (*state-version*))
+(define-state-version 2)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

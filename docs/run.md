@@ -1075,7 +1075,12 @@ runs with (`--fs-root`, the disc, `--app-home`, `--flash`), so a state saved fro
 copy of the guest's files goes on in another; a file that cannot be reopened
 is said with the path tried and the guest's. A state of an earlier version (its
 magic `KITSTAT1` to `KITSTAT3`) is refused, naming both: before `KITSTAT4`
-the PS3's and the Switch's held none of the thread machinery. The guest's
+the PS3's and the Switch's held none of the thread machinery. A machine can
+have a version of its own too (`define-state-version`, `src/run/machine.lisp`):
+it raises it when its states gain or lose a part of the machine, and a state of
+another version, or from before it had one, is refused with both said. The Game
+Boy, the Game Boy Advance, the Mega Drive and the Atari 2600 are at version 2,
+the first that holds their sound devices (`tests/run/statesnd.cmake`). The guest's
 clock (the timebase, which reads the host's monotonic clock) goes on from the
 one the state recorded, so a state saved before a reboot does not see time go
 back by the host's uptime. The PS3 also checks its HLE function list: guest memory
