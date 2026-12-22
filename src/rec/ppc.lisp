@@ -101,7 +101,10 @@
              `(rec-gc-after ,cpu)
              t))
         ((rec-hw "HW-CPU-BLOCK")
-         (if (ppu-pure-mem-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
+         (if (let ((insn (find fn (isa-insn-list 'ppu) :key #'insn-fn)))
+               ;; the barriers and icbi go on as a load does, but not into code written over since
+               (or (ppu-pure-mem-p insn)
+                   (member (symbol-name (insn-name insn)) '("SYNC" "ISYNC" "ICBI") :test #'string=)))
              `(or (/= ,(rec-hw "*HW-MMIO-WRITTEN*") 0)
                   (/= ,(rec-hw "*HW-CODE-DIRTY*") 0))
              t))

@@ -214,17 +214,23 @@
 ;;; synchronization and cache hints: no architectural effect on one thread
 ;;; with coherent memory (dcbz, which zeroes a line, is in ldst.lisp)
 
-(defppu sync ((31 6) "..... ..... ....." (598 10) ".") (:asm "sync") (:doc "Synchronize"))
+;; The barriers and icbi do nothing for a thread that has memory to itself. On a model with :oea64 the core's two
+;; threads may run on two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
+(defmacro def-synchronizer (name pieces asm doc form)
+  `(defppu ,name ,pieces (:asm ,@asm) (:doc ,doc) ,@(when (ppu-model-has :oea64) (list form))))
+(def-synchronizer sync ((31 6) "..... ..... ....." (598 10) ".") ("sync") "Synchronize"
+  (ppc-sync (ldb (byte 2 21) insn)))
 (defppu eieio ((31 6) "..... ..... ....." (854 10) ".") (:asm "eieio")
   (:doc "Enforce In-order Execution of I/O"))
-(defppu isync ((19 6) "..... ..... ....." (150 10) ".") (:asm "isync") (:doc "Instruction Synchronize"))
+(def-synchronizer isync ((19 6) "..... ..... ....." (150 10) ".") ("isync") "Instruction Synchronize"
+  (ppc-isync cpu))
 (defppu dcbt ((31 6) "..... ra:5 rb:5" (278 10) ".") (:asm "dcbt" ra rb) (:doc "Data Cache Block Touch"))
 (defppu dcbtst ((31 6) "..... ra:5 rb:5" (246 10) ".") (:asm "dcbtst" ra rb)
   (:doc "Data Cache Block Touch for Store"))
 (defppu dcbf ((31 6) "..... ra:5 rb:5" (86 10) ".") (:asm "dcbf" ra rb) (:doc "Data Cache Block Flush"))
 (defppu dcbst ((31 6) "..... ra:5 rb:5" (54 10) ".") (:asm "dcbst" ra rb) (:doc "Data Cache Block Store"))
-(defppu icbi ((31 6) "..... ra:5 rb:5" (982 10) ".") (:asm "icbi" ra rb)
-  (:doc "Instruction Cache Block Invalidate"))
+(def-synchronizer icbi ((31 6) "..... ra:5 rb:5" (982 10) ".") ("icbi" ra rb) "Instruction Cache Block Invalidate"
+  (ppc-icbi cpu (ea (+ (reg0 gpr ra) (reg gpr rb)))))
 (defppu dst ((31 6) "..... ..... ....." (342 10) ".") (:asm "dst") (:feature :vmx) (:doc "Data Stream Touch"))
 (defppu dstst ((31 6) "..... ..... ....." (374 10) ".") (:asm "dstst") (:feature :vmx)
   (:doc "Data Stream Touch for Store"))

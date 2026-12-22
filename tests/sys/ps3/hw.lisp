@@ -715,6 +715,54 @@
          e (page-word 0) (page-word 1)))
   (cpu-reset))
 
+;;; ---- the two threads at once, a host thread each: what the other does in the middle of a page walk
+
+(defun between-walk (pte what)
+  "thread 1 reads the word at 0x1000, WHAT done by thread 0 right after the walk read the doubleword at PTE"
+  (let ((read (symbol-function 'isa.ppc::ppc64-phys-read64)) (armed t))
+    (setf (symbol-function 'isa.ppc::ppc64-phys-read64)
+          (lambda (pa)
+            (let ((v (funcall read pa)))
+              (when (and armed (= pa pte)) (setq armed nil) (funcall what))
+              v)))
+    (prog1 (page-word 1)
+      (setf (symbol-function 'isa.ppc::ppc64-phys-read64) read))))
+
+(defun smp-cases ()
+  (cpu-reset)
+  (setq *smp-on* 1)
+  (dotimes (k 2)
+    (let ((c (aref *threads* k)))
+      (setf (ppu-msr c) #x9000000000000030
+            (aref (ppu-spr c) isa.ppc::+spr-sdr1+) #x40000
+            (aref (ppu-slb-e c) 0) (ash 1 27)
+            (aref (ppu-slb-v c) 0) (ash 1 12))
+      (isa.ppc::ppc64-tlb-flush c)))
+  (phys-write #x30000 4 #x11111111)
+  (phys-write #x50000 4 #x22222222)
+  (map-page #x40000 #x30000)
+  (let ((w (between-walk #x40008 (lambda ()
+                                   (map-page #x40000 #x50000)
+                                   (ppu-tlb-invalidated (aref *threads* 0))))))
+    (out "a page moved with tlbie by thread 0 while thread 1 walks to it: the walk's word, thread 1's next (expect 22222222)"
+         w (page-word 1)))
+  ;; the walk sets the entry's R bit in the word it read
+  (map-page #x40000 #x30000)
+  (ppu-tlb-invalidated (aref *threads* 0))
+  (between-walk #x40008 (lambda () (phys-write #x40008 8 #x50002)))
+  (out "an entry changed by thread 0 before thread 1's walk sets its R bit: the entry (expect 50002)" (phys-read #x40008 8))
+  ;; sync, lwsync, ptesync: which of them orders a store before a later load
+  (let ((n 0) (fence (symbol-function 'isa.ppc::ppc-fence)) (counts nil))
+    (setf (symbol-function 'isa.ppc::ppc-fence) (lambda () (setq n (+ n 1)) nil))
+    (dolist (w '(#x7C0004AC #x7C2004AC #x7C4004AC))
+      (setq n 0)
+      (run-insn 0 w 0)
+      (push n counts))
+    (setf (symbol-function 'isa.ppc::ppc-fence) fence)
+    (out "sync, lwsync, ptesync: the host's full barriers (expect 1 0 1)" (reverse counts)))
+  (setq *smp-on* 0)
+  (cpu-reset))
+
 ;;; ---- LV1's hypercalls (lv1.lisp): storage, the clock, DMA, what is not described
 
 (defun hcall (n &rest args)
@@ -892,6 +940,7 @@
   (patac-cases)
   (encdec-cases)
   (tlb-cases)
+  (smp-cases)
   (lv1-cases)
   (otheros-cases)
   (out "accesses no unit answered" *unassigned*))

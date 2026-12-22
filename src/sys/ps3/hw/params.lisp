@@ -40,6 +40,16 @@
 (defparameter *smp-on* 0 "1 while non-deterministic 2-thread host SMP is active")
 (defparameter *hw-lock-held* 0 "1 while this host thread holds the hardware lock")
 
+(declaim (type u32 *hw-fence-at*))
+(defparameter *hw-fence-at* 0 "128 bytes of flat memory, a line for each host thread's HW-FENCE (mem-reset)")
+
+(defun hw-fence ()
+  "a full barrier: this host thread's stores are seen by the other before its loads after them. A store and a later load
+   pass each other even on x86, where every other pair keeps its order. Nothing while one host thread runs both"
+  (when (/= *smp-on* 0)
+    (mem-cas 32 (+ *hw-fence-at* (if (= (host-sched-self) 1) 64 0)) 0 0 :le))
+  nil)
+
 (defmacro with-hw-lock (&body body)
   "run BODY under the shared hardware lock when SMP is active (re-entrant safe via TLS flag)"
   `(if (and (/= *smp-on* 0) (= *hw-lock-held* 0))

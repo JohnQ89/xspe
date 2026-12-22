@@ -170,9 +170,10 @@
           (if (= pa +no-pa+)
               0
               (if (and (< pa lim) (<= (+ pa 4) lim))
-                  (progn
-                    (build-case (:interp nil) (t (hw-code-stored pa 4)))
-                    (host-wmem-cas32 pa (bswap 32 old) (bswap 32 new)))
+                  (let ((ok (host-wmem-cas32 pa (bswap 32 old) (bswap 32 new))))
+                    (declare (type u8 ok))
+                    (build-case (:interp nil) (t (when (= ok 1) (hw-code-stored pa 4))))
+                    ok)
                   (with-hw-lock-u64
                     (if (= (wrap 32 (phys-read pa 4)) old)
                         (progn (phys-write pa 4 new) 1)
@@ -195,9 +196,10 @@
           (if (= pa +no-pa+)
               0
               (if (and (< pa lim) (<= (+ pa 8) lim))
-                  (progn
-                    (build-case (:interp nil) (t (hw-code-stored pa 8)))
-                    (host-wmem-cas64 pa (bswap 64 old) (bswap 64 new)))
+                  (let ((ok (host-wmem-cas64 pa (bswap 64 old) (bswap 64 new))))
+                    (declare (type u8 ok))
+                    (build-case (:interp nil) (t (when (= ok 1) (hw-code-stored pa 8))))
+                    ok)
                   (with-hw-lock-u64
                     (if (= (phys-read pa 8) old)
                         (progn (phys-write pa 8 new) 1)
@@ -213,6 +215,31 @@
 ;; the page table's accesses, at real addresses (src/isa/ppc's hooks)
 (defun ppc64-phys-read64 (pa) (declare (type u64 pa)) (phys-read pa 8))
 (defun ppc64-phys-write64 (pa v) (declare (type u64 pa v)) (phys-write pa 8 v) nil)
+(defun ppc64-phys-cas64 (pa old new)
+  (declare (type u64 pa old new))
+  (if (and (/= *smp-on* 0) (<= (+ pa 8) +xdr-size+))
+      (host-wmem-cas64 pa (bswap 64 old) (bswap 64 new))
+      (phys-write pa 8 new))
+  nil)
+
+;; what the two threads owe each other when each has a host thread (isa.ppc's hooks)
+(defun ppc-fence () (hw-fence) nil)
+;; isync leaves a run of blocks when code was written over since (src/rec/ppc.lisp, GC-STEP-LEAVE-P)
+(defun ppc-isync (cpu) (declare (type ppu cpu) (ignore cpu)) nil)
+;; icbi: a store that found its line without a block's mark may have passed the other thread, which marked the line and
+;; read the old word for its block in that moment. By the program's icbi the mark is there to see
+(defun ppc-icbi (cpu ea)
+  (declare (type ppu cpu) (type u64 ea))
+  (when (/= *smp-on* 0)
+    (let* ((e (ppu-exc cpu)) (s (ppu-fault-srr1 cpu)) (dar (aref (ppu-spr cpu) isa.ppc::+spr-dar+))
+           (dsisr (aref (ppu-spr cpu) isa.ppc::+spr-dsisr+)) (pa (ppc64-translate cpu ea +acc-load+)))
+      (declare (type u64 s dar dsisr pa))
+      (setf (ppu-exc cpu) e (ppu-fault-srr1 cpu) s
+            (aref (ppu-spr cpu) isa.ppc::+spr-dar+) dar (aref (ppu-spr cpu) isa.ppc::+spr-dsisr+) dsisr)
+      (when (< pa +xdr-size+)
+        (hw-fence)
+        (build-case (:interp nil) (t (hw-code-stored (logand pa #xFFFFFFFFFFFFFF80) 128))))))
+  nil)
 
 ;; a suspended thread resumed ([CBEHB] 10.8.2): a system reset interrupt at 0x100 (Table 9-4, 9-39): SRR0 the
 ;; instruction it would have run next, SRR1 its MSR with the reason in bits 42:44 (LSB-0 21:19), HV set, RI

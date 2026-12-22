@@ -94,8 +94,10 @@
   (declare (type u64 ea))
   (let ((pa (logior *hw-rec-page-pa* (logand ea #xFFF))))
     (declare (type u64 pa))
-    (when (< pa +xdr-size+)
-      (setf (aref *hw-code-lines* (wrap 32 (ash pa -8))) 1))
+    (when (and (< pa +xdr-size+) (= (aref *hw-code-lines* (wrap 32 (ash pa -8))) 0))
+      ;; the mark is seen before the word is read, or a store in between would find no mark (PPC-ICBI)
+      (setf (aref *hw-code-lines* (wrap 32 (ash pa -8))) 1)
+      (hw-fence))
     (bswap 32 (host-wmem-read32 pa))))
 
 (defun mem-reset ()
@@ -103,6 +105,7 @@
   (when (= *reserved* 0)
     (host-wmem-reserve (max (patac-wide-bits) (if (= *lv1-active* 1) 29 28)))
     (setq *reserved* 1))
+  (when (= *hw-fence-at* 0) (setq *hw-fence-at* (stage-alloc 128)))
   (setq *unassigned* 0 *unassigned-n* 0)
   (build-case (:interp nil) (t (hw-code-clear-lines)))
   (be-reset)
@@ -181,12 +184,13 @@
     (declare (type u64 lim))
     (if (and (< pa lim) (<= (+ pa size) lim))
         (progn
-          (build-case (:interp nil) (t (hw-code-stored pa size)))
           (case size
             (1 (host-wmem-write8 pa (ldb (byte 8 0) v)))
             (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
             (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
-            (t (host-wmem-write64 pa (bswap 64 v)))))
+            (t (host-wmem-write64 pa (bswap 64 v))))
+          ;; after the store: a block the other thread makes from now on is of the new word
+          (build-case (:interp nil) (t (hw-code-stored pa size))))
         (progn
           (build-case (:interp nil) (t (setq *hw-mmio-written* 1)))
           (with-hw-lock

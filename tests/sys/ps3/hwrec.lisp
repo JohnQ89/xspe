@@ -24,6 +24,7 @@
 (defvar *blocks-run* 0)
 (defvar *longest* 0 "the instructions of the longest block run")
 (defvar *links-followed* 0)
+(defvar *on-link* nil "called with the state at each link followed: the other host thread, in the middle of a run")
 
 (defvar *words* (make-hash-table :test 'equal) "(the drops of every block so far . a block's entry) -> its words")
 
@@ -80,6 +81,7 @@
                         ((= (aref rec::*ref-link-entry* cell) 0) cell)
                         (t (+ cell 1))))
             (return total))
+          (when *on-link* (funcall *on-link* cpu))
           (setq *links-followed* (+ *links-followed* 1)
                 slot (- (aref rec::*rec-cell-to* to) 1)))))))
 (setf (symbol-function 'rec::host-code-run-chain-wide) #'chain-run)
@@ -288,9 +290,43 @@
       (dev.usb.core:usb-hc-wr8 *lv1-ohci* (+ #x80000000 +at+ 3) 5)
       (out "8 bits: r3" (again)))))
 
+;;; ---- both threads at once, a host thread each
+
+(defun smp-code-cases ()
+  (setq *smp-on* 1)
+  (let ((c (aref *threads* 0)) (t1 (aref *threads* 1)))
+    (flet ((again () (setf (ppu-pc c) +at+ (ppu-msr c) +hv+ (aref (ppu-gpr c) 3) 0)
+             (thread-run 0 10) (aref (ppu-gpr c) 3)))
+      ;; a store that looked for a block's mark before the other thread set it, and wrote after that one read the word
+      (run-one 1 (list #x38630001 +b-self+) 10 (lambda (c) c))
+      (host-wmem-write32 +at+ (bswap 32 #x38630007))
+      (let ((before (again)))
+        (place (list #x7C003FAC +b-self+) #x6000)               ; icbi 0,r7
+        (setf (ppu-pc t1) #x6000 (ppu-msr t1) +hv+ (aref (ppu-gpr t1) 7) +at+)
+        (thread-run 1 2)
+        (out "a store that passed a block being made: r3 before the other thread's icbi (either), after it (expect 7)"
+             before (again)))))
+  ;; a ring of 5 and 4 instructions, 6 additions a turn; the second block starts with isync. Its last addition is
+  ;; written over (100 in place of 1) by the other thread in the middle of a run
+  (let ((left nil) (at-store 0))
+    (setq *on-link* (lambda (c)
+                      (when (and (null left) (= (ppu-pc c) #x4040) (> *links-followed* 20))
+                        (setq left t at-store (aref (ppu-gpr c) 3))
+                        (phys-write #x4048 4 #x38630064))))
+    (setq *links-followed* 0)
+    (run-one 1 (append (nops 4) (list (b-to #x4010 #x4040)) (nops 11) (list #x4C00012C) (nops 2) (list (b-to #x404C #x4000)))
+             900 (lambda (c) (declare (ignore c))))
+    (setq *on-link* nil)
+    ;; the turns after the store: 100 in all less those before it
+    (let* ((turns (- 100 (floor (- at-store 4) 6))) (r3 (aref (ppu-gpr (aref *threads* 0)) 3)))
+      (out "code written over in the middle of a run, isync before it: turns after the store, those that ran the new word"
+           turns (floor (- r3 600) 99))))
+  (setq *smp-on* 0))
+
 (mem-reset)
 (timer-cases)
 (edge-cases)
 (chain-cases)
 (virtual-cases)
 (code-cases)
+(smp-code-cases)

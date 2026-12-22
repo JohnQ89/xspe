@@ -45,24 +45,49 @@
   (with-isa (ppu) (mem-write 64 pa v (mem-order)))
   nil)
 
+;; the doubleword at PA changed from OLD to NEW, or left when it is OLD no more: the other thread or the hypervisor may
+;; change an entry while a walk sets its R and C bits (4.9)
+(declaim (notinline ppc64-phys-cas64))
+(defun ppc64-phys-cas64 (pa old new)
+  (declare (type (unsigned-byte 64) pa old new) (ignore old))
+  (ppc64-phys-write64 pa new)
+  nil)
+
+;; What a machine that runs both threads at once has to do (its own definitions are the ones called):
+;; PPC-FENCE, this thread's stores are seen by the other before it loads anything after them; PPC-ISYNC, no instruction
+;; after this one is one fetched before it; PPC-ICBI, the block at EA is fetched again
+(declaim (notinline ppc-fence ppc-isync ppc-icbi))
+(defun ppc-fence () nil)
+(defun ppc-isync (cpu) (declare (type ppu cpu) (ignore cpu)) nil)
+(defun ppc-icbi (cpu ea) (declare (type ppu cpu) (type (unsigned-byte 64) ea) (ignore cpu ea)) nil)
+(defun ppc-sync (l)
+  "sync with L ([PPCISA] Book II 3.3.3): 0 sync and 2 ptesync order a store before a later load, 1 lwsync does not"
+  (declare (type (unsigned-byte 2) l))
+  (unless (= l 1) (ppc-fence))
+  nil)
+
 ;;; the SLB instructions' values (4.11.3.1, Figures 32 to 34)
 
 ;;; the TLB/ERAT cache (256-entry direct-mapped by 4 KiB page): caches resolved (EA, PR) -> (RA, wr, exec)
 ;;; with targeted ESID invalidation on slbmte/slbie/slbia and full flush on tlbie/tlbiel/mtspr SDR1/HTAB updates.
+;;; The other thread may flush CPU's entries while CPU walks the page table: the count moves first, and the walk looks
+;;; at it after it put its entry in (ppc64-virtual), so one of the two takes the entry out.
 (defun ppc64-tlb-flush (cpu)
   (declare (type ppu cpu))
-  (let ((ta (ppu-tlb-ea cpu)))
-    (dotimes (i 256) (setf (aref ta i) 0)))
   (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1))
         (ppu-kern-gen cpu) (wrap 64 (+ (ppu-kern-gen cpu) 1)))
+  (ppc-fence)
+  (let ((ta (ppu-tlb-ea cpu)))
+    (dotimes (i 256) (setf (aref ta i) 0)))
   nil)
 
 (defun ppc64-tlb-flush-user (cpu)
   "flush TLB entries and advance user mmu-gen while preserving kernel kern-gen (user PTE eviction)"
   (declare (type ppu cpu))
+  (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
+  (ppc-fence)
   (let ((ta (ppu-tlb-ea cpu)))
     (dotimes (i 256) (setf (aref ta i) 0)))
-  (setf (ppu-mmu-gen cpu) (wrap 64 (+ (ppu-mmu-gen cpu) 1)))
   nil)
 
 (defun ppc64-tlb-flush-esid (cpu esid)
@@ -296,7 +321,7 @@
                   (idx (logand (ash ea -12) 255))
                   (wr (if (and (= (ldb (byte 1 7) dw1b) 1) (ppc64-pp-write-p key pp)) 4 0))
                   (ex (if (and (= n 0) (= g 0)) 8 0)))
-             (when (/= dw1b dw1) (ppc64-phys-write64 (+ pte 8) dw1b))
+             (when (/= dw1b dw1) (ppc64-phys-cas64 (+ pte 8) dw1 dw1b))
              (setf (aref (ppu-tlb-ea cpu) idx) (logior (logand ea #xFFFFFFFFFFFFF000) (ash pr 1) wr ex 1)
                    (aref (ppu-tlb-pa cpu) idx) (logand ra #xFFFFFFFFFFFFF000))
              ra)))))
@@ -340,17 +365,23 @@
       (declare (type (unsigned-byte 8) slot))
       (if (= slot 64)
           (ppc64-segment-fault cpu ea access)
-          (let* ((slbw (aref (ppu-slb-v cpu) slot))
+          (let* ((gen (ppu-mmu-gen cpu))
+                 (slbw (aref (ppu-slb-v cpu) slot))
                  (large (ldb (byte 1 8) slbw))
                  (lp (ldb (byte 2 4) slbw))
                  (p (cond ((= large 0) 12)
                           ((= lp 1) 16)
                           (t (model-value :large-page-shift))))
                  (pte (ppc64-pte-search (aref (ppu-spr cpu) +spr-sdr1+) slbw ea p)))
-            (declare (type (unsigned-byte 64) slbw pte) (type (unsigned-byte 6) p) (type (unsigned-byte 2) lp))
+            (declare (type (unsigned-byte 64) gen slbw pte) (type (unsigned-byte 6) p) (type (unsigned-byte 2) lp))
             (if (= pte +ppc64-fault+)
                 (ppc64-not-found cpu ea access)
-                (ppc64-pte-use cpu ea access pte slbw p)))))))
+                (let ((ra (ppc64-pte-use cpu ea access pte slbw p)))
+                  (declare (type (unsigned-byte 64) ra))
+                  ;; flushed since the walk began: the entry it read may be the one that went (ppc64-tlb-flush)
+                  (ppc-fence)
+                  (unless (= (ppu-mmu-gen cpu) gen) (setf (aref (ppu-tlb-ea cpu) (logand (ash ea -12) 255)) 0))
+                  ra)))))))
 
 ;;; the translation the machine's bus calls (4.2.6, 4.4, 4.5)
 
