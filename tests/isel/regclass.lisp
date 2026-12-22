@@ -385,6 +385,25 @@
         (declare (ignore fixed))
         (assert-rc (= (getf ren :spills) 1) "must spill exactly 1 register (farthest use :a)")
         (assert-rc (= (getf ren :reloads) 1) "must reload spilled :a exactly once")
-        (assert-rc (= (getf ren :total-overhead) 10) "spill(5) + reload(5) = 10"))))
+        (assert-rc (= (getf ren :total-overhead) 10) "spill(5) + reload(5) = 10")))
+
+    ;; 8e. Live-out values whose exit place is given: a register, a class, and a register another live value holds.
+    ;; The verifier asks for every live-out value in its place at the end, so a value written over is seen there
+    (flet ((exits (label regs live-in live-out insns copies spills)
+             (let ((rc (make-regclass-model :name :exits :classes (list (cons :r regs) '(:low :r1 :r2) '(:only2 :r2))
+                                            :same-file-copy-cost 1 :spill-cost 5 :reload-cost 5)))
+               (multiple-value-bind (fixed ren) (run-rc-case label rc insns :live-in live-in :live-out live-out)
+                 (declare (ignore fixed))
+                 (assert-rc (= (getf ren :copies) copies) "~A: ~D copies, not ~D" label (getf ren :copies) copies)
+                 (assert-rc (= (getf ren :spills) spills) "~A: ~D spills, not ~D" label (getf ren :spills) spills)
+                 (format t "  exits: ~{~(~A~)~^ ~}~%"
+                         (loop for (v . p) in (getf ren :final-map) collect (format nil "~A=~A" v p)))))))
+      (exits "Exit in a register, free" '(:r1 :r2 :r3) '((:a . :r1)) '((:a . :r3)) nil 1 0)
+      (exits "Exit in a register, a result made there" '(:r1 :r2 :r3) '((:a . :r1)) '((:b . :r3))
+             (list (make-rc-insn :op 'neg :dst :b :writes-class :r :srcs '(:a) :reads-class '(:r) :cost 1)) 0 0)
+      (exits "Two exits that swap, a register free" '(:r1 :r2 :r3) '((:a . :r1) (:b . :r2)) '((:a . :r2) (:b . :r1)) nil 3 0)
+      (exits "Two exits that swap, none free" '(:r1 :r2) '((:a . :r1) (:b . :r2)) '((:a . :r2) (:b . :r1)) nil 1 1)
+      (exits "An exit in a class, a value kept in its way" '(:r1 :r2 :r3) '((:a . :r3) (:b . :r2)) '((:a . :only2) (:b . :any)) nil 2 0)
+      (exits "An exit in a class, its other register free" '(:r1 :r2 :r3) '((:a . :r3) (:b . :r2)) '((:a . :low) (:b . :low)) nil 1 0)))
 
   (format t "ALL REGCLASS CHECKS PASSED~%"))
