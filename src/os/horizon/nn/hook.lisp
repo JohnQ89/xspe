@@ -151,6 +151,63 @@
 (defparameter *hook-woke* 0)        ; then: the result that ended the wait
 (defparameter *hook-pc-set* 0)      ; 1: the body chose where the thread goes on
 
+;; Boot-frozen weak dispatch table for lock-free nn hooks (src/core/lock.lisp).
+;; *HOOK-BOOT-SITES* and *HOOK-BOOT-WEAK-KIND* are populated once at the end of HOOK-INSTALL (before any
+;; guest thread starts) and never mutated during execution. *HOOK-BOOT-DIRTY* is set under sched_lock in
+;; HOOK-RESTORE if any boot site is invalidated and checked under sched_lock in HOOK-WEAK-ALLOW-P.
+;; *HOOK-WEAK-CALLS* uses 16 u64s (128 bytes) per thread slot to avoid false sharing across cache lines.
+(defconstant +hook-weak-none+ 0)
+(defconstant +hook-weak-cs-init+ 1)
+(defconstant +hook-weak-cs-enter+ 2)
+(defconstant +hook-weak-cs-try-enter+ 3)
+(defconstant +hook-weak-cs-leave+ 4)
+(defconstant +hook-weak-cs-mine+ 5)
+(defconstant +hook-weak-sdk-lock+ 6)
+(defconstant +hook-weak-sdk-try-lock+ 7)
+(defconstant +hook-weak-sdk-unlock+ 8)
+(defconstant +hook-weak-steady-now+ 9)
+(defconstant +hook-weak-core-number+ 10)
+(defconstant +hook-weak-kind-count+ 10)
+(defconstant +hook-weak-stride+ 16)
+
+(declaim (type (unsigned-byte 32) *hook-boot-sites*)
+         (type (unsigned-byte 8) *hook-boot-dirty*)
+         (type (simple-array (unsigned-byte 8) (2048)) *hook-boot-weak-kind*)
+         (type (simple-array (unsigned-byte 64) (4096)) *hook-weak-calls*))
+(defparameter *hook-boot-sites* 0)
+(defparameter *hook-boot-dirty* 0)
+(defparameter *hook-boot-weak-kind* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *hook-weak-calls* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
+(weak-globals :frozen *hook-boot-sites* *hook-boot-weak-kind*)
+(weak-globals :own *hook-weak-calls*)
+
+(defun hook-weak-allow-p ()
+  "Under sched_lock: T when boot-frozen nn hook sites are still clean (no boot site invalidated by hook-restore)."
+  (= *hook-boot-dirty* 0))
+
+(defun hook-weak-count (kind)
+  "Weak lock-free nn hook calls completed across all threads for KIND (1..+HOOK-WEAK-KIND-COUNT+, or 0 for all)."
+  (declare (type (unsigned-byte 32) kind))
+  (let ((n 0))
+    (declare (type (unsigned-byte 64) n))
+    (if (= kind 0)
+        (dotimes (slot thread-max n)
+          (let ((base (* slot +hook-weak-stride+)))
+            (declare (type (unsigned-byte 32) base))
+            (dotimes (k +hook-weak-kind-count+)
+              (setq n (wrap 64 (+ n (aref *hook-weak-calls* (+ base k))))))))
+        (let ((off (- kind 1)))
+          (declare (type (unsigned-byte 32) off))
+          (dotimes (slot thread-max n)
+            (setq n (wrap 64 (+ n (aref *hook-weak-calls* (+ (* slot +hook-weak-stride+) off))))))))))
+
+(defun hook-weak-kinds ()
+  "How many of the +HOOK-WEAK-KIND-COUNT+ weakened Horizon nn hook kinds ran at least once without sched_lock."
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (k +hook-weak-kind-count+ n)
+      (when (> (hook-weak-count (+ k 1)) 0) (setq n (+ n 1))))))
+
 (defmacro def-hook-thread-tables ()
   "Per-thread hook resume state sized to SCHED:THREAD-MAX slots (saved AAPCS64 integer arg regs each)."
   (let ((n (symbol-value 'thread-max))

@@ -139,7 +139,22 @@
                                           ((= (hook-int-bits ret) 64) '(wrap 64 v))
                                           (t `(wrap ,(hook-int-bits ret) v))))))))))))
 
-  (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3))))
+  (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3)))
+
+  (defun hook-handler-weak-kind (handler)
+    "Weak-dispatch kind (1..10) for boot-frozen lock-free nn hook HANDLER, or 0 for locked dispatch."
+    (case handler
+      (os-cs-init 1)
+      (os-cs-enter 2)
+      (os-cs-try-enter 3)
+      (os-cs-leave 4)
+      (os-cs-mine 5)
+      (os-sdk-mutex-lock 6)
+      (os-sdk-mutex-try-lock 7)
+      (os-sdk-mutex-unlock 8)
+      (sync-steady-now 9)
+      ((os-core-number os-core-number-impl) 10)
+      (t 0))))
 
 (defmacro define-hook-dispatch ()
   (let* ((decls (hook-decl-list)) (n (length decls)) (symbols nil))
@@ -234,6 +249,16 @@
            (case k ,@(loop for d in decls for i from 0 collect `(,i (host-write-string ,(first d))))
              (t (host-write-string "?")))
            nil)
+         (defun hook-entry-weak-kind (k)
+           "weak-dispatch kind (1..+HOOK-WEAK-KIND-COUNT+) for entry K, or 0 when K needs sched_lock"
+           (declare (type (unsigned-byte 32) k))
+           (case k
+             ,@(loop for d in decls for i from 0
+                     for wk = (and (hook-described-decl-p d)
+                                   (hook-handler-weak-kind (getf (second d) :handler)))
+                     when (and wk (/= wk 0))
+                       collect `(,i ,wk))
+             (t 0)))
          (defun hook-run (cpu k)
            "run the body of entry K for the call in CPU's registers"
            (declare (type a64 cpu) (type (unsigned-byte 32) k))
@@ -567,7 +592,9 @@
         (when (and (= (aref *hook-site-invalid* site) 0)
                    (>= a addr) (< a end)
                    (/= (wr32 a) (hook-svc-word (+ +hook-trap+ 1 site))))
-          (setf (aref *hook-site-invalid* site) 1)))))
+          (setf (aref *hook-site-invalid* site) 1)
+          (when (< site *hook-boot-sites*)
+            (setq *hook-boot-dirty* 1))))))
   nil)
 
 (defun hook-trampoline-p (site tramp-pc end)
@@ -702,10 +729,13 @@
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
         *hook-depth* 0 *hook-on-kcpu* 0 *hook-attach-event-fn* 0
-        *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0 *hook-sym-prepo-add* 0)
+        *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0 *hook-sym-prepo-add* 0
+        *hook-boot-sites* 0 *hook-boot-dirty* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i hook-site-max)
-    (setf (aref *hook-site-orig-word* i) 0 (aref *hook-site-invalid* i) 0 (aref *hook-site-tramp-pc* i) 0))
+    (setf (aref *hook-site-orig-word* i) 0 (aref *hook-site-invalid* i) 0 (aref *hook-site-tramp-pc* i) 0
+          (aref *hook-boot-weak-kind* i) 0))
+  (dotimes (i (* thread-max +hook-weak-stride+)) (setf (aref *hook-weak-calls* i) 0))
   (dotimes (i thread-max) (setf (aref *hook-resume* i) 0 (aref *hook-call-depth* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (ww32 (+ +hook-base+ 4) (hook-svc-word +hook-call-ret+))              ; the guest-callback return sentinel
@@ -763,7 +793,9 @@
                           (t (hook-stage-site (+ base value) k)))))))))))
     ;; patch guest entries only after all :check scans (alloc-new-shape, alloc-vector-shape) finish on clean text
     (dotimes (site *hook-sites*)
-      (hook-patch-site site (aref *hook-site-addr* site))))
+      (hook-patch-site site (aref *hook-site-addr* site))
+      (setf (aref *hook-boot-weak-kind* site) (hook-entry-weak-kind (aref *hook-site-entry* site))))
+    (setq *hook-boot-sites* *hook-sites*))
   (when (> (+ *hook-sites* *hook-missed*) 0)
     (say 1 "hooks: " (udec *hook-sites*) " functions take their hook, " (udec *hook-undescribed*)
          " declared run their own code, " (udec *hook-missed*) " of no version that holds, "
@@ -950,6 +982,131 @@
     (when (= *hook-pc-set* 0) (setf (a64-pc cpu) (aref (a64-x cpu) (hook-link-reg))))
     (setq *hook-resumed* 0)
     0))
+
+(defun hook-trap-weak (slot cpu pc n)
+  "Handle boot-frozen lock-free nn hooks for thread SLOT at A64 PC (SVC #N >= +HOOK-TRAP+) without
+   sched_lock -> 0 when completed, or OS-CALL-NOT-WEAK to fall back under sched_lock (contended lock,
+   self-reentry/abort path, dynamic/non-weak hook, resume trap +HOOK-TRAP+, or unbooted tag)."
+  (declare (type (unsigned-byte 32) slot n) (type a64 cpu) (type (unsigned-byte 64) pc))
+  (when (= n +hook-trap+)
+    (return-from hook-trap-weak os-call-not-weak))
+  (let ((site (- n +hook-trap+ 1)))
+    (declare (type (unsigned-byte 32) site))
+    (when (>= site *hook-boot-sites*)
+      (return-from hook-trap-weak os-call-not-weak))
+    (let ((kind (aref *hook-boot-weak-kind* site))
+          (base (* slot +hook-weak-stride+)))
+      (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) base))
+      (cond
+        ((= kind +hook-weak-none+) os-call-not-weak)
+        ((= kind +hook-weak-cs-init+)
+         (let ((cs (aref (a64-x cpu) 0)))
+           (declare (type (unsigned-byte 64) cs))
+           (ww32 cs 0)
+           (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                 (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                 (aref *hook-weak-calls* base) (wrap 64 (+ (aref *hook-weak-calls* base) 1)))
+           0))
+        ((or (= kind +hook-weak-cs-enter+) (= kind +hook-weak-sdk-lock+))
+         (let ((cs (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
+           (if (and (/= tag 0) (word-cas cs 0 tag))
+               (let ((idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0)
+               os-call-not-weak)))
+        ((= kind +hook-weak-cs-try-enter+)
+         (let ((cs (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
+           (if (= tag 0)
+               os-call-not-weak
+               (let ((ok (if (word-cas cs 0 tag) 1 0))
+                     (idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 64) ok) (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref (a64-x cpu) 0) ok
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0))))
+        ((or (= kind +hook-weak-cs-leave+) (= kind +hook-weak-sdk-unlock+))
+         (let ((cs (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
+           (if (and (/= tag 0) (word-cas cs tag 0))
+               (let ((idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0)
+               os-call-not-weak)))
+        ((= kind +hook-weak-cs-mine+)
+         (let ((cs (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
+           (if (= tag 0)
+               os-call-not-weak
+               (let ((mine (if (= (logand (wr32 cs) (lognot +handle-wait+)) tag) 1 0))
+                     (idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 64) mine) (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref (a64-x cpu) 0) mine
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0))))
+        ((= kind +hook-weak-sdk-try-lock+)
+         (let ((m (aref (a64-x cpu) 0))
+               (tag (aref *k-handle* slot)))
+           (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
+           (if (= tag 0)
+               os-call-not-weak
+               (let ((idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (cond
+                   ((word-cas m 0 tag)
+                    (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                          (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                          (aref (a64-x cpu) 0) 1
+                          (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                    0)
+                   (t
+                    (let ((v (wr32 m)))
+                      (declare (type (unsigned-byte 32) v))
+                      (if (or (= v 0) (= (logand v (lognot +handle-wait+)) tag))
+                          os-call-not-weak
+                          (progn
+                            (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                                  (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                                  (aref (a64-x cpu) 0) 0
+                                  (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                            0)))))))))
+        ((= kind +hook-weak-steady-now+)
+         (let ((ns (wrap 64 (* (clock-now) 1000)))
+               (idx (+ base (- kind 1))))
+           (declare (type (unsigned-byte 64) ns) (type (unsigned-byte 32) idx))
+           (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                 (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                 (aref (a64-x cpu) 0) ns
+                 (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+           0))
+        ((= kind +hook-weak-core-number+)
+         (let ((core (aref *thr-held-core* slot)))
+           (declare (type (signed-byte 32) core))
+           (if (< core 0)
+               os-call-not-weak
+               (let ((idx (+ base (- kind 1))))
+                 (declare (type (unsigned-byte 32) idx))
+                 (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
+                       (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
+                       (aref (a64-x cpu) 0) (wrap 64 core)
+                       (aref *hook-weak-calls* idx) (wrap 64 (+ (aref *hook-weak-calls* idx) 1)))
+                 0))))
+        (t os-call-not-weak)))))
 
 (defun hook-trap (cpu n)
   (declare (type a64 cpu) (type (unsigned-byte 32) n))

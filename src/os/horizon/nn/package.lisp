@@ -29,4 +29,9 @@
     #:hook-call-guest #:hook-resolve-stub #:hook-lookup-trace #:+hook-entries+ #:*hook-sites* #:*hook-site-addr*
     #:*hook-site-entry* #:*hook-site-orig-word* #:*hook-site-invalid* #:*hook-site-tramp-pc*
     #:*hook-calls* #:*hook-missed* #:*hook-undescribed* #:*hook-aliases*
-    #:*hook-no-original* #:*hook-full* #:hook-say-name))
+    #:*hook-no-original* #:*hook-full* #:hook-say-name
+    ;; weak lock-free hook dispatch (hook.lisp, dispatch.lisp)
+    #:+hook-weak-kind-count+ #:+hook-weak-cs-init+ #:+hook-weak-cs-enter+ #:+hook-weak-cs-try-enter+
+    #:+hook-weak-cs-leave+ #:+hook-weak-cs-mine+ #:+hook-weak-sdk-lock+ #:+hook-weak-sdk-try-lock+
+    #:+hook-weak-sdk-unlock+ #:+hook-weak-steady-now+ #:+hook-weak-core-number+
+    #:*hook-boot-sites* #:*hook-boot-dirty* #:hook-weak-count #:hook-weak-kinds))

@@ -592,7 +592,8 @@
           (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0 (aref *k-late* i) 0
           (aref *k-cancel* i) 0 (aref *k-id* i) 0 (aref *k-base-prio* i) 0 (aref *k-lock-owner* i) thread-max
           (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0
-          (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0))
+          (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0
+          (aref *k-hook-weak-ok* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
   (dotimes (i (* thread-max +k-weak-svc-stride+)) (setf (aref *k-weak-calls* i) 0))
   (event-reset)
@@ -653,10 +654,18 @@
 ;; trap at a hooked function's entry (src/os/horizon/nn/hook.lisp, which
 ;; defines this again) -> 0, or 2 when nothing answers it
 (defconstant +hook-trap+ #x8000)
-(declaim (notinline hook-trap))
+(declaim (notinline hook-trap hook-trap-weak hook-weak-allow-p))
 (defun hook-trap (cpu n)
   (declare (type a64 cpu) (type (unsigned-byte 32) n) (ignorable cpu n))
   2)
+(defun hook-trap-weak (slot cpu pc n)
+  "Weak lock-free dispatch for nn hook SVC #N (>= +HOOK-TRAP+); os.horizon.nn defines this again."
+  (declare (type (unsigned-byte 32) slot n) (type a64 cpu) (type (unsigned-byte 64) pc)
+           (ignorable slot cpu pc n))
+  os-call-not-weak)
+(defun hook-weak-allow-p ()
+  "Under sched_lock: T when boot-frozen nn hook sites are still clean; os.horizon.nn defines this again."
+  nil)
 
 ;; the nn hooks put in the program's modules at its boot (boot.lisp): none here; in a build with the hle
 ;; switch, src/os/horizon/nn/dispatch.lisp defines this again
@@ -681,10 +690,12 @@
 (defconstant +k-weak-svc-count+ 6)
 ;; 8 u64s (64 bytes, one cache line) per thread slot so neighbouring threads do not false-share counters
 (defconstant +k-weak-svc-stride+ 8)
-(declaim (type (simple-array (unsigned-byte 64) (2048)) *k-weak-calls*))
+(declaim (type (simple-array (unsigned-byte 64) (2048)) *k-weak-calls*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok*))
 (defparameter *k-weak-calls* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-hook-weak-ok* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 ;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
-(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-weak-calls*)
+(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok*)
 (weak-globals :frozen *npdm-is64* *horizon-trace*)
 
 (defun k-weak-svc-count (which)
@@ -710,15 +721,17 @@
     (if (>= held 0) held (aref *thr-core* slot))))
 
 (defun os-weak-allow-p (slot)
-  "under sched_lock before an unlocked turn: disable weak dispatch when SetThreadActivity paused SLOT"
+  "under sched_lock before an unlocked turn: disable weak dispatch when SetThreadActivity paused SLOT,
+   and snapshot whether boot-frozen nn hook sites are clean for SLOT's unlocked turn."
   (declare (type (unsigned-byte 32) slot))
+  (setf (aref *k-hook-weak-ok* slot) (if (hook-weak-allow-p) 1 0))
   (= (aref *k-suspended* slot) 0))
 
 (defun os-call-weak (slot)
   "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure and
    per-thread SVCs (#x10 GetCurrentProcessorNumber, #x25 GetThreadId(self), #x36 SynchronizePreemptionState,
-   #x3C KernelDebug, #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) without taking
-   sched_lock -> 0, or OS-CALL-NOT-WEAK for every other SVC, nn hook, 32-bit process, or active trace."
+   #x3C KernelDebug, #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) and boot-frozen
+   lock-free nn hooks (via hook-trap-weak) without taking sched_lock -> 0, or OS-CALL-NOT-WEAK."
   (declare (type (unsigned-byte 32) slot))
   (when (or (proc32-p) (/= *horizon-trace* 0))
     (return-from os-call-weak os-call-not-weak))
@@ -727,6 +740,11 @@
          (n (ldb (byte 16 5) (wr32 pc)))
          (base (* slot +k-weak-svc-stride+)))
     (declare (type a64 cpu) (type (unsigned-byte 64) pc) (type (unsigned-byte 32) n base))
+    (when (>= n +hook-trap+)
+      (return-from os-call-weak
+        (if (= (aref *k-hook-weak-ok* slot) 1)
+            (hook-trap-weak slot cpu pc n)
+            os-call-not-weak)))
     (case n
       (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
             ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
