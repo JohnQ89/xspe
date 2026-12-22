@@ -3,7 +3,7 @@
 # program of tools/cbcaot/bench built three ways and run once, its counts read by perf stat:
 #   cc   the build's C compiler at -O2 -march=native (clang in a tree of ours), with the host's C library
 #   gcc  gcc at -O2 -march=native, where there is one
-#   xcc  xcc --native --exe with xcc's C library, cbcaot and libcbcaot_rt.a
+#   xcc  xcc --native --exe with xcc's C library, cbcaot --march=native and libcbcaot_rt.a
 # The outputs must agree. -> OUT/report.csv (program, build, instructions:u, cycles:u, seconds, output) and
 # OUT/report.md, a table of instructions:u relative to cc's; OUT/report.png when python3 has matplotlib
 # (bench-chart.py). A run that fails, or outputs that differ, fail the target, saying which.
@@ -42,7 +42,7 @@ foreach(src ${progs})
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${p}: xcc failed: ${e}")
     endif()
-    execute_process(COMMAND ${CBCAOT} ${OUT}/${p}.img OUTPUT_FILE ${OUT}/${p}.o RESULT_VARIABLE rc ERROR_VARIABLE e)
+    execute_process(COMMAND ${CBCAOT} --march=native ${OUT}/${p}.img OUTPUT_FILE ${OUT}/${p}.o RESULT_VARIABLE rc ERROR_VARIABLE e)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${p}: cbcaot failed: ${e}")
     endif()

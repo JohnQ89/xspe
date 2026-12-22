@@ -3,10 +3,11 @@
 # - xcc -march=M compiles and links standalone executables cleanly (no "past --features" warning) for
 #   x86-64, x86-64-v2, x86-64-v3, x86-64-v4, core2, znver4, and native, and each executable runs to
 #   the exact expected result;
-# - cbcaot --march=x86-64, --features=sse,sse2, --features=, and --march=x86-64-v4 --features=sse,sse2
-#   produce byte-for-byte identical baseline objects (SSE2 movq/movd, zero VEX/EVEX);
-# - cbcaot --march=x86-64-v3 gates EVEX (vcvtusi2*/vcvt*2usi) out while emitting VEX vmovq/vmovd when
-#   built on an AVX host; --march=x86-64-v4 emits EVEX when built on an AVX-512F host;
+# - cbcaot with no CPU given, --march=x86-64, --features=sse,sse2, --features=, and --march=x86-64-v4
+#   --features=sse,sse2 produce byte-for-byte identical baseline objects (SSE2 movq/movd, zero VEX/EVEX/BMI): the
+#   machine that runs cbcaot does not choose for those that run what it writes;
+# - cbcaot --march=x86-64-v3 gates EVEX (vcvtusi2*/vcvt*2usi, a zmm or an opmask register) out while emitting VEX
+#   vmovq/vmovd when built on an AVX host; --march=x86-64-v4 emits EVEX when built on an AVX-512F host;
 # - cbcaot_exe itself is compiled for baseline x86-64 (zero VEX/EVEX/BMI/POPCNT/LZCNT/MOVBE/CRC32);
 # - unknown features, unknown standalone --march=, and empty --march=/--mtune= are refused (status 2);
 # - cbcaot_a64 accepts --march=armv8-a --mtune=generic --features= and refuses --march=x86-64.
@@ -95,6 +96,7 @@ function(run_cbcaot_obj out_file)
     endif()
 endfunction()
 
+run_cbcaot_obj("${OUT}/obj_default.o")
 run_cbcaot_obj("${OUT}/obj_v1.o" --march=x86-64)
 run_cbcaot_obj("${OUT}/obj_v2.o" --march=x86-64-v2)
 run_cbcaot_obj("${OUT}/obj_v3.o" --march=x86-64-v3)
@@ -108,7 +110,7 @@ run_cbcaot_obj("${OUT}/obj_core2.o" --march=core2 --features=sse,sse2,sse3,ssse3
 
 # Baseline equivalence checks
 file(SHA256 "${OUT}/obj_v1.o" h_v1)
-foreach(f obj_f_base.o obj_f_empty.o obj_f_override.o obj_f_rev.o obj_core2.o)
+foreach(f obj_default.o obj_f_base.o obj_f_empty.o obj_f_override.o obj_f_rev.o obj_core2.o)
     file(SHA256 "${OUT}/${f}" h_cur)
     if(NOT h_cur STREQUAL h_v1)
         string(APPEND bad "${f} differs from baseline --march=x86-64 object (${h_cur} != ${h_v1})\n")
@@ -122,6 +124,7 @@ endif()
 if(OBJDUMP)
     # 3a. cbcaot_exe's own runtime functions must contain zero post-baseline x86-64 instructions
     #     (static libc.a may contain CPUID-dispatched IFUNC variants, so check cbcaot's own symbols)
+    set(past_baseline "\t(v[a-z0-9]+|bzhi|mulx|rorx|sarx|shlx|shrx|pdep|pext|tzcnt|lzcnt|andn|bextr|blsi|blsmsk|blsr|popcnt|movbe|crc32)[ \t]")
     if(RUNTIME AND EXISTS "${RUNTIME}")
         foreach(sym main aot_main aot_rec_step cbc_aot_call cbc_aot_enter)
             execute_process(COMMAND ${OBJDUMP} --disassemble=${sym} "${RUNTIME}"
@@ -131,8 +134,7 @@ if(OBJDUMP)
             elseif(NOT d_rt MATCHES "<${sym}>:")
                 string(APPEND bad "objdump --disassemble=${sym} ${RUNTIME} did not find <${sym}>\n")
             else()
-                string(REGEX MATCHALL "\t(v[a-z0-9]+|bzhi|mulx|rorx|sarx|shlx|shrx|pdep|pext|tzcnt|lzcnt|andn|bextr|blsi|blsmsk|blsr|popcnt|movbe|crc32)[ \t]"
-                    rt_bad "${d_rt}")
+                string(REGEX MATCHALL "${past_baseline}" rt_bad "${d_rt}")
                 if(rt_bad)
                     list(LENGTH rt_bad rt_n)
                     string(APPEND bad "cbcaot_exe <${sym}> contains ${rt_n} non-baseline instructions: ${rt_bad}\n")
@@ -141,8 +143,8 @@ if(OBJDUMP)
         endforeach()
     endif()
 
-    # 3b. Baseline objects (x86-64, x86-64-v2) must have zero VEX/EVEX, emit SSE2 movq/movd xmm,
-    #     and lower all 4 unsigned float<->u64 conversions natively without calling aot_rec_step
+    # 3b. Baseline objects (x86-64, x86-64-v2) must have zero VEX/EVEX (x86-64: nothing past it), emit SSE2
+    #     movq/movd xmm, and lower all 4 unsigned float<->u64 conversions natively without calling aot_rec_step
     foreach(tag v1 v2)
         execute_process(COMMAND ${OBJDUMP} -dr "${OUT}/obj_${tag}.o" OUTPUT_VARIABLE d_o RESULT_VARIABLE rc_o)
         if(NOT rc_o EQUAL 0)
@@ -151,6 +153,10 @@ if(OBJDUMP)
             string(REGEX MATCHALL "\tv[a-z0-9]+[ \t]" vex_hits "${d_o}")
             if(vex_hits)
                 string(APPEND bad "obj_${tag}.o emitted VEX/EVEX instructions: ${vex_hits}\n")
+            endif()
+            string(REGEX MATCHALL "${past_baseline}" past_hits "${d_o}")
+            if(tag STREQUAL "v1" AND past_hits)
+                string(APPEND bad "obj_v1.o emitted instructions past x86-64: ${past_hits}\n")
             endif()
             if(NOT d_o MATCHES "\tmov[qd][ \t]+[^\n]*xmm")
                 string(APPEND bad "obj_${tag}.o missing expected SSE2 movq/movd xmm marshaling\n")
@@ -167,14 +173,14 @@ if(OBJDUMP)
         endif()
     endforeach()
 
-    # 3c. x86-64-v3 must have zero EVEX (vcvtusi2*/vcvt*2usi) and zero aot_rec_step in the FP functions
+    # 3c. x86-64-v3 must have zero EVEX (vcvtusi2*/vcvt*2usi, zmm, opmasks: strlen's scan has an AVX-512 tier) and zero aot_rec_step in the FP functions
     execute_process(COMMAND ${OBJDUMP} -dr "${OUT}/obj_v3.o" OUTPUT_VARIABLE d_v3 RESULT_VARIABLE rc_v3)
     execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_v4.o" OUTPUT_VARIABLE d_v4 RESULT_VARIABLE rc_v4)
     execute_process(COMMAND ${OBJDUMP} -d "${OUT}/obj_native.o" OUTPUT_VARIABLE d_nat RESULT_VARIABLE rc_nat)
     if(NOT rc_v3 EQUAL 0 OR NOT rc_v4 EQUAL 0 OR NOT rc_nat EQUAL 0)
         string(APPEND bad "objdump -d v3/v4/native failed (${rc_v3}/${rc_v4}/${rc_nat})\n")
     else()
-        string(REGEX MATCHALL "\tvcvt(usi2|s[sd]2usi)[ \t]" v3_evex "${d_v3}")
+        string(REGEX MATCHALL "\tvcvt(usi2|s[sd]2usi)[ \t]|%?zmm[0-9]+|%k[0-7]" v3_evex "${d_v3}")
         if(v3_evex)
             string(APPEND bad "obj_v3.o emitted AVX-512 EVEX instructions: ${v3_evex}\n")
         endif()

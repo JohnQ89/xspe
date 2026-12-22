@@ -20,7 +20,9 @@ endif()
 if(err)
     message("${err}")
 endif()
-set(cbcaot_args)
+# the kit is for the build's CPU, as its own recompiler's code is (gen/hostcpu.lisp): without --march cbcaot writes for any
+# CPU of the architecture
+set(cbcaot_args --march=native)
 if(DEFINED FMT AND NOT FMT STREQUAL "")
     list(APPEND cbcaot_args "--format=${FMT}")
 endif()

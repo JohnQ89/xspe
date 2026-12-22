@@ -934,8 +934,9 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   `-m64`, `-Q --help=target` and `-###` ("The CPU of the link"; on x86,
   `-march=native` and `--host-cpu` fall back to Linux `/proc/cpuinfo` when
   `host-cpuid-ok` is 0, `xcc_proccpu`; `cbcaot` gates emitted x86-64 forms
-  at run time by `--features=` / `--march=` and builds `cbcaot_exe` for
-  baseline `x86-64`, `xcc_c7_march`; on `aarch64-aapcs`, `-march=native`,
+  at run time by `--features=` / `--march=`, writes for baseline `x86-64`
+  with neither (a kit's build gives it `native`) and builds `cbcaot_exe` for
+  the baseline too, `xcc_c7_march`; on `aarch64-aapcs`, `-march=native`,
   `-march=armv8-a` and `-mtune=native` resolve to the ARMv8.0-A baseline
   with its `__ARM_FEATURE_*` macros, `xcc_march`);
 - AArch64 shared libraries and distribution: `cbcaot_a64 --shared OUT`
