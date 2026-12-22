@@ -30,7 +30,7 @@
             ((eq kind :sha256-4r) 2)
             (t 0))))
 
-  (defun a64-words-to-bytes (words n)
+  (defun a64-sha-words-to-bytes (words n)
     (let* ((len (* 4 n))
            (out (make-array len :element-type '(unsigned-byte 8) :initial-element 0)))
       (dotimes (i n out)
@@ -133,7 +133,7 @@
           (loop while (/= (mod n 4) 0) do (emit 0))
           (patch-adr adr-at n 4)
           (dolist (k (core:sha256-k-constants)) (emit k)))
-        (values (a64-words-to-bytes words n) (* 4 n) req (* 4 code-words) (* 4 pad-words)))))
+        (values (a64-sha-words-to-bytes words n) (* 4 n) req (* 4 code-words) (* 4 pad-words)))))
 
   (defun a64-emit-sha1 (plan)
     "Emit an AAPCS64 ARMv8 SHA-1 kernel for PLAN -> (values bytes total-len req code-len pad),
@@ -236,4 +236,4 @@
           (patch-adr adr-at n 4)
           (dolist (k (core:sha1-k-constants))
             (dotimes (lane 4) (declare (ignore lane)) (emit k))))
-        (values (a64-words-to-bytes words n) (* 4 n) req (* 4 code-words) (* 4 pad-words))))))
+        (values (a64-sha-words-to-bytes words n) (* 4 n) req (* 4 code-words) (* 4 pad-words))))))

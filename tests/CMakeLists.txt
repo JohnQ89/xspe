@@ -1017,6 +1017,11 @@ xspe_eval_test(core_shahw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/shahw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/shahw.lisp
     ${xspe_tests}/core/shahw.lisp)
+# the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
+# a name defined in two of them stops that build, and the tests above load each alone
+set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw decomphw zstdhw shahw)
+list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
+xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
 # llvm-mc's words: the tree's hits equal the naive scan's, each hit decodes as its pattern's instructions
 xspe_eval_test(core_sigisa ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_tests}/core/sigisa.lisp)
