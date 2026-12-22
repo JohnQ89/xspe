@@ -38,7 +38,9 @@ concurrency:
     dist-${{ github.event_name == 'schedule' && 'nightly' ||
     (github.event_name == 'workflow_dispatch' && inputs.channel != '' && inputs.channel != 'auto') && inputs.channel ||
     github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  # A run is never cancelled by a newer one: with pushes following each other no run would finish. GitHub keeps
+  # the running one and the newest waiting one, one at a time, so an older run cannot publish over a newer one.
+  cancel-in-progress: false
 
 jobs:
   dist:
