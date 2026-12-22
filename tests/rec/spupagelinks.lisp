@@ -37,6 +37,81 @@
   (ai 4 4 1) (ai 4 4 2) (brnz 3 #x48) (stop #x12))
 (defprogram *xbody-p1-new* #x1000 (ai 4 4 10))
 
+;; polymorphic indirect return (bi $lr) with 3 callers: c1 and c2 occupy the 2 inline ways of
+;; *callee*'s bi 0, while the 3rd caller's return target probes the local-code fast table
+(defprogram *callee* #x200
+  (ai 4 4 1)
+  (bi 0))
+
+;; driver calling *callee* from c1, c2, then jumping to swappable 3rd caller at #x300
+(defprogram *poly* #x100
+  (il 3 3) (il 4 0)
+  ploop
+  (brsl 0 #x200)
+  (ai 4 4 2)
+  (brsl 0 #x200)
+  (ai 4 4 4)
+  (br #x300))
+
+;; two programs that swap at #x300 while their return target #x304 waits in the fast table
+(defprogram *swap-a* #x300
+  (brsl 0 #x200)
+  (ai 4 4 10)
+  (ai 3 3 -1)
+  (brnz 3 #x108)
+  (stop #x13))
+
+(defprogram *swap-b* #x300
+  (brsl 0 #x200)
+  (ai 4 4 100)
+  (ai 3 3 -1)
+  (brnz 3 #x108)
+  (stop #x14))
+
+;; cross-page probe target at #xFFC (p0 = 0, p1 = 1): writing p1 (#x1000) must invalidate the probe
+(defprogram *xpoly* #x140
+  (il 3 3) (il 4 0)
+  xploop
+  (brsl 0 #x200)
+  (ai 4 4 2)
+  (brsl 0 #x200)
+  (ai 4 4 4)
+  (br #xFF8))
+
+(defprogram *xswap* #xFF8
+  (brsl 0 #x200)
+  (ai 4 4 10)
+  (ai 4 4 20)
+  (ai 3 3 -1)
+  (brnz 3 #x148)
+  (stop #x15))
+
+(defprogram *xswap-p1-new* #x1000 (ai 4 4 200))
+
+;; timebase-reading return target at #x404 (ends in rdch SPU_RdDec): neither link nor probe may enter it.
+;; uses its own callee at #x210 so c1 and c2 fill both inline ways and only #x404 reaches the probe.
+(defprogram *callee2* #x210
+  (ai 4 4 1)
+  (bi 0))
+
+(defprogram *tbpoly* #x180
+  (il 2 200) (br tbset)
+  tbset (wrch 7 2) (il 3 3) (il 4 0)
+  tbloop
+  (brsl 0 #x210)
+  (ai 4 4 2)
+  (brsl 0 #x210)
+  (ai 4 4 4)
+  (br #x400))
+
+(defprogram *tb-ret* #x400
+  (brsl 0 #x210)
+  (rdch 5 8)
+  (a 4 4 5)
+  (ai 3 3 -1)
+  (brnz 3 #x194)
+  (stop #x16))
+
 (declaim (type isa.spu:spu *ref* *rec* *zero*))
 (defparameter *ref* (isa.spu:make-spu))
 (defparameter *rec* (isa.spu:make-spu))
@@ -64,6 +139,25 @@
     (host-write-string " r4 ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr *rec*) 4)))
     (host-write-string " entered ") (host-write-udec (- (lcode-entered) e0))
     (host-write-string " linked ") (host-write-udec (- (lcode-linked) l0))
+    (host-write-string (if (and (= rref rrec) (spu-mirror-same *rec* *ref*)) " same" " DIFF"))
+    (host-newline))
+  nil)
+
+(defun run-probe-case (label pc)
+  (declare (type u32 pc))
+  (isa.spu:spu-start *ref* pc)
+  (isa.spu:spu-start *rec* pc)
+  (let* ((e0 (lcode-entered))
+         (l0 (lcode-linked))
+         (p0 (lcode-probed))
+         (rref (isa.spu:spu-run *ref* 1000))
+         (rrec (spu-rec-run *rec* 0 1000)))
+    (host-write-string label)
+    (host-write-string ": ran ") (host-write-udec rrec)
+    (host-write-string " r4 ") (host-write-udec (ldb (byte 32 96) (aref (isa.spu:spu-gpr *rec*) 4)))
+    (host-write-string " entered ") (host-write-udec (- (lcode-entered) e0))
+    (host-write-string " linked ") (host-write-udec (- (lcode-linked) l0))
+    (host-write-string " probed ") (host-write-udec (- (lcode-probed) p0))
     (host-write-string (if (and (= rref rrec) (spu-mirror-same *rec* *ref*)) " same" " DIFF"))
     (host-newline))
   nil)
@@ -98,6 +192,35 @@
   (run-case "xpage after page2 write" #x40)
   ;; overwrite second page (p1=1 at 0x1000) of cross-page block: link breaks, new code runs
   (put-words #x1000 *xbody-p1-new*)
-  (run-case "xpage after page1 write" #x40))
+  (run-case "xpage after page1 write" #x40)
+  ;; local-code fast-table probe: polymorphic bi $lr with 3 callers, program swap at #x300
+  (put-words #x200 *callee*)
+  (put-words #x100 *poly*)
+  (put-words #x300 *swap-a*)
+  (run-probe-case "probe warm" #x100)
+  (run-probe-case "probe steady" #x100)
+  ;; write to page 2 (unrelated page): probe still hits with 1 entry
+  (run-case "other warm3" #x2000)
+  (let ((b0 (lcode-bumps)))
+    (lcode-wrote 0 #x2000 4)
+    (host-write-string "write page2 bumps ") (host-write-udec (- (lcode-bumps) b0)) (host-newline))
+  (run-probe-case "probe after page2 write" #x100)
+  ;; swap program B at #x300 while return target #x304 waits in the fast table: probe misses, new code runs
+  (put-words #x300 *swap-b*)
+  (run-probe-case "probe after swap" #x100)
+  (run-probe-case "probe after swap steady" #x100)
+  ;; cross-page probe target at #xFFC (p0=0, p1=1): write only p1 (#x1000), probe misses and runs new code
+  (put-words #x140 *xpoly*)
+  (put-words #xFF8 *xswap*)
+  (run-probe-case "xprobe warm" #x140)
+  (run-probe-case "xprobe steady" #x140)
+  (put-words #x1000 *xswap-p1-new*)
+  (run-probe-case "xprobe after page1 write" #x140)
+  ;; timebase-reading return target (#x404 ends in rdch SPU_RdDec): probe must refuse it (probed 0, exact dec)
+  (put-words #x210 *callee2*)
+  (put-words #x180 *tbpoly*)
+  (put-words #x400 *tb-ret*)
+  (run-probe-case "tbprobe warm" #x180)
+  (run-probe-case "tbprobe steady" #x180))
 
 #-ctil (main)

@@ -794,13 +794,89 @@
     (rec-a64 (a64w ret :rn 30)))
   *rec-pos*)
 
+(defun rec-lcode-probe-stub-write-at (ftags fepochs fslots entries lens noprobes base
+                                      fast-bits word-shift addr-mask page-shift insn-bytes)
+  "local-code fast-table probe stub (lcode.lisp, A64) in *rec-code* from 0 -> its length:
+   looks up (inst, pc) in the instance's direct-mapped fast table, checks ftag == pc + 1,
+   noprobe[slot] == 0, 0 < len <= left, and stamps[p0] <= fepoch and stamps[p1] <= fepoch ->
+   X10 = base + entries[slot] (counted in [x15 + 36]), or 0 on miss. Preserves X9, X15 and X30."
+  (declare (type u64 ftags fepochs fslots entries lens noprobes base)
+           (type u32 addr-mask insn-bytes)
+           (type u8 fast-bits word-shift page-shift))
+  (setq *rec-pos* 0)
+  (let ((tag-miss 0) (noprobe-miss 0) (unfit 0) (stale0 0) (stale1 0))
+    (declare (type u32 tag-miss noprobe-miss unfit stale0 stale1))
+    ;; w11: pc & addr-mask
+    (rec-a64-ctx 4 1 11 (rec-pc-off))
+    (rec-mov-imm 13 addr-mask)
+    (rec-a64 (a64w and-log-shift-32 :rd 11 :rn 11 :rm 13 :shift 0 :imm6 0))
+    ;; x12: f = (inst << fast-bits) | ((pc >> word-shift) & ((1 << fast-bits) - 1))
+    (rec-a64 (a64w ldr-32-uimm :rt 12 :rn 15 :imm12 10))
+    (rec-a64 (a64w ubfm-64 :rd 12 :rn 12 :n 1 :immr (- 64 fast-bits) :imms (- 63 fast-bits)))
+    (rec-a64 (a64w ubfm-32 :rd 14 :rn 11 :n 0 :immr word-shift :imms (min 31 (- (+ word-shift fast-bits) 1))))
+    (rec-a64 (a64w orr-log-shift-64 :rd 12 :rn 12 :rm 14 :shift 0 :imm6 0))
+    ;; ftag[f] == pc + 1
+    (rec-mov-imm 13 ftags)
+    (rec-a64 (a64w ldr-32-reg :rt 14 :rn 13 :rm 12 :option 3 :s 1))
+    (rec-a64 (a64-add-word 32 14 14 1 t))
+    (setq tag-miss (a64-branch-if :eq 32 14 11 t))
+    ;; x16: fepoch[f]; x12: slot = fslot[f]
+    (rec-mov-imm 13 fepochs)
+    (rec-a64 (a64w ldr-64-reg :rt 16 :rn 13 :rm 12 :option 3 :s 1))
+    (rec-mov-imm 13 fslots)
+    (rec-a64 (a64w ldr-32-reg :rt 12 :rn 13 :rm 12 :option 3 :s 1))
+    ;; noprobe[slot] == 0
+    (rec-mov-imm 13 noprobes)
+    (rec-a64 (a64w ldrb-reg :rt 14 :rn 13 :rm 12 :option 3 :s 0))
+    (rec-a64 (a64w cbnz-32 :rt 14 :imm19 0))
+    (setq noprobe-miss *rec-pos*)
+    ;; 0 < len <= left (w14 = len - 1 < left unsigned)
+    (rec-mov-imm 13 lens)
+    (rec-a64 (a64w ldrb-reg :rt 14 :rn 13 :rm 12 :option 3 :s 0))
+    (rec-a64 (a64-add-word 32 14 14 1 t))
+    (rec-a64 (a64w ldr-32-uimm :rt 13 :rn 15 :imm12 1))
+    (setq unfit (a64-branch-if :ltu 32 14 13 t))
+    ;; w14: p1 = (((len - 1) << word-shift) + (insn-bytes - 1) + pc) & addr-mask >> page-shift
+    (when (> word-shift 0)
+      (rec-a64 (a64w ubfm-32 :rd 14 :rn 14 :n 0 :immr (- 32 word-shift) :imms (- 31 word-shift))))
+    (when (> insn-bytes 1)
+      (rec-a64 (a64-add-word 32 14 14 (- insn-bytes 1))))
+    (rec-a64 (a64w add-addsub-shift-32 :rd 14 :rn 14 :rm 11 :shift 0 :imm6 0))
+    (rec-mov-imm 13 addr-mask)
+    (rec-a64 (a64w and-log-shift-32 :rd 14 :rn 14 :rm 13 :shift 0 :imm6 0))
+    (rec-a64 (a64w ubfm-32 :rd 14 :rn 14 :n 0 :immr page-shift :imms 31))
+    ;; w11: p0 = pc >> page-shift
+    (rec-a64 (a64w ubfm-32 :rd 11 :rn 11 :n 0 :immr page-shift :imms 31))
+    ;; check stamps[p0] <= fepoch and stamps[p1] <= fepoch
+    (rec-a64 (a64w ldr-64-uimm :rt 13 :rn 15 :imm12 6))
+    (rec-a64 (a64w ldr-64-reg :rt 17 :rn 13 :rm 11 :option 3 :s 1))
+    (setq stale0 (a64-branch-if :ltu 64 16 17))
+    (rec-a64 (a64w ldr-64-reg :rt 17 :rn 13 :rm 14 :option 3 :s 1))
+    (setq stale1 (a64-branch-if :ltu 64 16 17))
+    ;; x10: base + entries[slot], counted in [x15 + 36]
+    (rec-mov-imm 13 entries)
+    (rec-a64 (a64w ldr-32-reg :rt 10 :rn 13 :rm 12 :option 3 :s 1))
+    (rec-mov-imm 13 base)
+    (rec-a64 (a64w add-addsub-shift-64 :rd 10 :rn 13 :rm 10 :shift 0 :imm6 0))
+    (rec-a64-record-add 36 1 0)
+    (rec-a64 (a64w ret :rn 30))
+    ;; miss: x10 = 0
+    (rec-patch-rel32 tag-miss)
+    (rec-patch-rel32 noprobe-miss)
+    (rec-patch-rel32 unfit)
+    (rec-patch-rel32 stale0)
+    (rec-patch-rel32 stale1)
+    (rec-mov 10 +a64-zr+)
+    (rec-a64 (a64w ret :rn 30)))
+  *rec-pos*)
+
 (define-rec-link-helpers :write-from-at t)
 
 (defun rec-emit-link-probe (hit)
   "the table probe of a linked exit (above): its stub called, and on as a cell's hit (HIT, the entry in X10) where
    it found a block; falls through where none may follow"
   (declare (type u32 hit))
-  (rec-mov-imm +a64-ip0+ *rec-probe-stub*)
+  (rec-mov-imm +a64-ip0+ (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*))
   (rec-a64 (a64w blr :rn +a64-ip0+))
   (rec-a64 (a64w cbnz-64 :rt 10 :imm19 (ash (wrap 21 (- hit *rec-pos*)) -2)))
   nil)

@@ -98,6 +98,7 @@
 (defconstant +lcode-count-ran-native+ 8 "of those, natively")
 (defconstant +lcode-count-linked+ 10 "runs that went on through a link past their first block (after block.lisp's 9)")
 (defconstant +lcode-count-told+ 11 "writes of a run's own stores and DMA told to the table")
+(defconstant +lcode-count-probed+ 13 "local-code exits whose cells named other blocks and went on through the fast table")
 
 (defun lcode-found () (host-rec-count +lcode-count-found+))
 (defun lcode-bumps () (host-rec-count +lcode-count-bumps+))
@@ -107,6 +108,7 @@
 (defun lcode-ran-native () (host-rec-count +lcode-count-ran-native+))
 (defun lcode-linked () (host-rec-count +lcode-count-linked+))
 (defun lcode-told () (host-rec-count +lcode-count-told+))
+(defun lcode-probed () (host-rec-count +lcode-count-probed+))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *lcode-mem-type* nil "the type of the build's local code memory (define-local-code's :mem-type)"))
@@ -147,6 +149,7 @@
        (defconstant +lcode-instances+ ,instances)
        (defconstant +lcode-addr-mask+ ,(1- (ash 1 aw)) "the memory's addresses wrap")
        (defconstant +lcode-insn-bytes+ ,ib)
+       (defconstant +lcode-word-shift+ ,word-shift)
        (defconstant +lcode-page-shift+ ,(- aw 6) "64 code pages")
        ,@(when two-level
            `((defconstant +lcode-sub-shift+ ,(- aw 12)
@@ -163,7 +166,7 @@
                 (type (simple-array u32 (,nfast)) *lcode-ftag* *lcode-fslot*)
                 (type (simple-array u64 (,nfast)) *lcode-fepoch*)
                 (type (simple-array u32 (,slots)) *lcode-tag* *lcode-at* *lcode-entry* *lcode-cell*)
-                (type (simple-array u8 (,slots)) *lcode-len*)
+                (type (simple-array u8 (,slots)) *lcode-len* *lcode-noprobe*)
                 (type (simple-array u32 (,(ash slots -1))) *lcode-held-at*)
                 (type (simple-array u64 (,slots)) *lcode-mask*)
                 (type (simple-array ,word (,pool)) *lcode-pool*)
@@ -196,6 +199,8 @@
          "where the block's words start in *lcode-pool*")
        (defparameter *lcode-len* (make-array ,slots :element-type '(unsigned-byte 8) :initial-element 0)
          "the block's guest instructions")
+       (defparameter *lcode-noprobe* (make-array ,slots :element-type '(unsigned-byte 8) :initial-element 0)
+         "1 where the block must not be entered through a link or fast-table probe")
        (defparameter *lcode-entry* (make-array ,slots :element-type '(unsigned-byte 32) :initial-element 0)
          "the block's entry, an offset in the code region")
        (defparameter *lcode-mask* (make-array ,slots :element-type '(unsigned-byte 64) :initial-element 0)
@@ -225,6 +230,41 @@
          (declare (ignore stamps))
          (setq *ref-chain-inst* inst)
          nil)
+       (defhost host-lcode-fast-u32-at ((a (simple-array u32 (,nfast)))) u64
+         (declare (ignore a))
+         0)
+       (defhost host-lcode-fast-u64-at ((a (simple-array u64 (,nfast)))) u64
+         (declare (ignore a))
+         0)
+       (defhost host-lcode-entries-at ((e (simple-array u32 (,slots)))) u64
+         (declare (ignore e))
+         0)
+       (defhost host-lcode-bytes-at ((b (simple-array u8 (,slots)))) u64
+         (declare (ignore b))
+         0)
+
+       ,@(when (and (fboundp 'rec-lcode-probe-stub-write-at) (fboundp 'rec-host-key)
+                    (host-layer (rec-host-key) :lcode-chain))
+           '((defun rec-lcode-probe-stub-write ()
+               "local-code fast-table probe stub in *rec-code* from 0 -> its length"
+               (rec-lcode-probe-stub-write-at
+                 (host-lcode-fast-u32-at *lcode-ftag*) (host-lcode-fast-u64-at *lcode-fepoch*)
+                 (host-lcode-fast-u32-at *lcode-fslot*) (host-lcode-entries-at *lcode-entry*)
+                 (host-lcode-bytes-at *lcode-len*) (host-lcode-bytes-at *lcode-noprobe*)
+                 (host-code-base) +lcode-fast-bits+ +lcode-word-shift+ +lcode-addr-mask+
+                 +lcode-page-shift+ +lcode-insn-bytes+))
+             (defun rec-lcode-probe-stub-ensure ()
+               "ensure the local-code fast-table probe stub is materialized once per run (*rec-code* free)"
+               (when (= *rec-lcode-probe-stub* 0)
+                 (rec-lock)
+                 (when (= *rec-lcode-probe-stub* 0)
+                   (when (= *rec-lcode-probe-stub-global* 0)
+                     (setq *rec-lcode-probe-stub-global*
+                           (host-code-stub *rec-code* (rec-lcode-probe-stub-write))
+                           *rec-pos* 0))
+                   (setq *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
+                 (host-rec-unlock))
+               nil)))
 
        ,@(when two-level
            `((defun lcode-sub-mask (s0 s1)
@@ -529,15 +569,42 @@
                      (progn (host-rec-count-add +lcode-count-found+ 1)
                             (lcode-checked inst pc s)))))))
 
+       (defun lcode-reference-probe (inst pc left)
+         "reference of the local-code fast-table probe for instance INST at PC within LEFT instructions:
+          returns the target slot when the fast entry matches PC, is not marked noprobe, fits in LEFT,
+          and neither page p0 nor p1 was stamped after its epoch; else +lcode-none+"
+         (declare (type u32 inst pc left))
+         (let* ((mpc (logand pc +lcode-addr-mask+))
+                (f (lcode-fast inst mpc)))
+           (declare (type u32 mpc f))
+           (if (/= (aref *lcode-ftag* f) (+ mpc 1))
+               +lcode-none+
+               (let* ((slot (aref *lcode-fslot* f))
+                      (e (aref *lcode-fepoch* f))
+                      (len (aref *lcode-len* slot)))
+                 (declare (type u32 slot) (type u64 e) (type u8 len))
+                 (if (or (/= (aref *lcode-noprobe* slot) 0) (= len 0) (> len left))
+                     +lcode-none+
+                     (let* ((end (logand (+ mpc (- (* +lcode-insn-bytes+ len) 1)) +lcode-addr-mask+))
+                            (p0 (ash mpc (- +lcode-page-shift+)))
+                            (p1 (ash end (- +lcode-page-shift+)))
+                            (base (* inst 64)))
+                       (declare (type u32 end base) (type u8 p0 p1))
+                       (if (and (<= (aref *lcode-stamp* (+ base p0)) e)
+                                (<= (aref *lcode-stamp* (+ base p1)) e))
+                           (progn (setq *ref-chain-probed* (+ *ref-chain-probed* 1)) slot)
+                           +lcode-none+)))))))
+
        (defun lcode-room-p (n)
          "can a block of N words go in without dropping every block?"
          (declare (type u32 n))
          (and (< *lcode-held* +lcode-held-max+) (<= (+ *lcode-used* n) +lcode-pool-words+)))
 
-       (defun lcode-insert (inst mem pc n entry mask cell)
+       (defun lcode-insert (inst mem pc n entry mask cell &optional (noprobe 0))
          "the block of N words at PC of INST, its code at ENTRY in the region,
-          MASK its native instructions and CELL its first link cell -> its slot"
-         (declare (type u32 inst pc n entry cell) (type u64 mask) (type ,mem-type mem))
+          MASK its native instructions, CELL its first link cell, and NOPROBE
+          (1 when links and probes must not enter it) -> its slot"
+         (declare (type u32 inst pc n entry cell) (type u64 mask) (type u8 noprobe) (type ,mem-type mem))
          (let* ((w0 (,fetch mem (logand pc +lcode-addr-mask+)))
                 (s (lcode-home pc w0)) (at *lcode-used*))
            (declare (type ,word w0) (type u32 s at))
@@ -548,6 +615,7 @@
            (setf (aref *lcode-held-at* *lcode-held*) s
                  (aref *lcode-at* s) at
                  (aref *lcode-len* s) n
+                 (aref *lcode-noprobe* s) noprobe
                  (aref *lcode-entry* s) entry
                  (aref *lcode-mask* s) mask
                  (aref *lcode-cell* s) cell)
@@ -557,17 +625,18 @@
                  *lcode-blocks* (wrap 64 (+ *lcode-blocks* 1)))
            (lcode-checked inst pc s)))
 
-       (defun lcode-commit (inst mem pc n entry mask &optional (cell 0))
+       (defun lcode-commit (inst mem pc n entry mask &optional (cell 0) (noprobe 0))
          "the block just written in *rec-code* (*rec-pos* bytes, ENTRY its
           entry in them) for the N words at PC of INST, CELL its first link
-          cell (a linking guest's; 0: none): copied to the region and put in
-          the table -> its slot, or +rec-no-room+ when the region or a table
-          is full. The translation lock held"
-         (declare (type u32 inst pc n entry cell) (type u64 mask) (type ,mem-type mem))
+          cell (a linking guest's; 0: none), NOPROBE 1 when links and probes
+          must not enter it: copied to the region and put in the table -> its
+          slot, or +rec-no-room+ when the region or a table is full. The
+          translation lock held"
+         (declare (type u32 inst pc n entry cell) (type u64 mask) (type u8 noprobe) (type ,mem-type mem))
          (if (rec-no-room-p *rec-pos* (if (lcode-room-p n) 0 1))
              +rec-no-room+
              (progn (rec-bytes-block pc)
-                    (lcode-insert inst mem pc n (+ (rec-code-commit +rec-by-content+) entry) mask cell))))
+                    (lcode-insert inst mem pc n (+ (rec-code-commit +rec-by-content+) entry) mask cell noprobe))))
 
        (defun lcode-count-run (slot n)
          "count a run of block SLOT that ran N guest instructions (the first N)"

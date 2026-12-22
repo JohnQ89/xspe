@@ -287,6 +287,11 @@ static inline uint64_t CTIL_N(host_rec_lines_at)(const uint8_t *lines) { return 
 static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
 static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
 static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+/* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
+static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
+static inline uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
+static inline uint64_t CTIL_N(host_lcode_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
+static inline uint64_t CTIL_N(host_lcode_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 #define REC_COUNTS 16 /* +rec-counts+ */
 struct CTIL_N(rec_counts) {
 	uint64_t n[REC_COUNTS];

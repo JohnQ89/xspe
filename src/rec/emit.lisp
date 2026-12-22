@@ -97,7 +97,7 @@
             *rec-temps-max* *rec-push* *rec-npush*
             *rec-chain* *rec-link-ways* *rec-cell-now* *rec-space-cold-on* *rec-scold-n*
             *rec-chain-guard* *rec-link-ctx-off* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
-            *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub*
+            *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub* *rec-lcode-probe-stub*
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
@@ -243,12 +243,15 @@
 (defparameter *rec-link-probe* 0
   "1: the guest's linked exits whose next pc a native branch wrote probe block.lisp's table when their cells name
    other blocks (DEFINE-REC-GUEST :probe; the table probe, hosts.lisp), on a host whose link writes one")
-(declaim (type u8 *rec-probe-room*) (type u64 *rec-probe-stub* *rec-probe-stub-global*))
+(declaim (type u8 *rec-probe-room*)
+         (type u64 *rec-probe-stub* *rec-probe-stub-global* *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
 (defparameter *rec-probe-room* 0
   "1: the block being written may end in an exit with the table probe (its first pass ended at a branch, in a guest
    that probes): REC-ROOM-P keeps room for the probe's call")
 (defparameter *rec-probe-stub* 0 "thread-local cache of the table probe's stub address, 0 before this thread fetched it")
 (defparameter *rec-probe-stub-global* 0 "shared table probe stub address, initialized once under rec-lock")
+(defparameter *rec-lcode-probe-stub* 0 "thread-local cache of the local-code probe's stub address, 0 before fetched")
+(defparameter *rec-lcode-probe-stub-global* 0 "shared local-code probe stub address, initialized once under rec-lock")
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*)
@@ -269,7 +272,7 @@
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 
-(declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked))
+(declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked rec-lcode-probe-stub-ensure))
 (defun rec-probe-stub-ensure-locked ()
   "the table probe's stub written once per run (caller already holds rec-lock)"
   nil)
@@ -277,6 +280,10 @@
 (defun rec-probe-stub-ensure ()
   "the table probe's stub written, once per run, before a block that may call it (a host that writes one redefines
    it: emitx86.lisp, emita64.lisp); *rec-code* is free here"
+  nil)
+
+(defun rec-lcode-probe-stub-ensure ()
+  "the local-code fast-table probe's stub written once per run (lcode.lisp redefines it on :lcode-chain hosts)"
   nil)
 
 (declaim (type u8 *rec-exit-varies* *rec-exit-probes* *rec-exit-ntargets*)
@@ -1123,8 +1130,7 @@
          ;; the table probe: from the last way's other block, only for truly dynamic exits
          ,@(when probe
              `((when (and (= *rec-link-probe* 1) (= *rec-exit-varies* 1) (= *rec-link-known* 0)
-                          (= *rec-cell-per-inst* 0)
-                          (not (and (= *rec-link-ways* 2) (= *rec-exit-ntargets* 2))))
+                          (not (and (> *rec-exit-ntargets* 0) (<= *rec-exit-ntargets* *rec-link-ways*))))
                  (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
                  (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
                  (setq *rec-exit-probes* 1)

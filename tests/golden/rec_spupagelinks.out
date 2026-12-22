@@ -8,3 +8,15 @@ xpage warm: ran 18 r4 9 entered 5 linked 1 same
 write page2 bumps 1
 xpage after page2 write: ran 18 r4 9 entered 1 linked 1 same
 xpage after page1 write: ran 18 r4 33 entered 5 linked 1 same
+probe warm: ran 48 r4 57 entered 11 linked 1 probed 2 same
+probe steady: ran 48 r4 57 entered 1 linked 1 probed 3 same
+other warm3: ran 2 r4 57 entered 1 linked 0 same
+write page2 bumps 1
+probe after page2 write: ran 48 r4 57 entered 1 linked 1 probed 3 same
+probe after swap: ran 48 r4 327 entered 11 linked 1 probed 2 same
+probe after swap steady: ran 48 r4 327 entered 1 linked 1 probed 3 same
+xprobe warm: ran 51 r4 117 entered 11 linked 1 probed 4 same
+xprobe steady: ran 51 r4 117 entered 1 linked 1 probed 6 same
+xprobe after page1 write: ran 51 r4 657 entered 4 linked 2 probed 6 same
+tbprobe warm: ran 54 r4 534 entered 18 linked 2 probed 0 same
+tbprobe steady: ran 54 r4 534 entered 9 linked 4 probed 0 same

@@ -561,7 +561,7 @@
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
-                                 probe keyed step-pos (link-ctx -1) emit-mem)
+                                 probe keyed step-pos (link-ctx -1) emit-mem no-probe-in)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -618,7 +618,7 @@
           (,begin)
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
           (setq *rec-chain* ,(if chain '(if (= *rec-aot* 1) 0 1) 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
-                *rec-link-probe* ,(if (and chain probe (not local) (not (rec-i386-p))) 1 0)
+                *rec-link-probe* ,(if (and chain probe (not (rec-i386-p))) 1 0)
                 *rec-probe-room* 0
                 *rec-link-ways* ,(if (and chain (not (rec-i386-p))) '(if (= *rec-aot* 1) 1 2) 1)
                 *rec-space-cold-on* ,(if (and local (not (rec-i386-p))) 1 0)
@@ -679,7 +679,7 @@
             ;; call, and its stub written while *rec-code* is free
             (when (= *rec-link-probe* 1)
               (setq *rec-probe-room* (if end 1 0))
-              (rec-probe-stub-ensure))
+              ,(if local '(rec-lcode-probe-stub-ensure) '(rec-probe-stub-ensure)))
             ,@(when p-cwidth
                 `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                         ,p-slot ,p-now)))
@@ -759,7 +759,10 @@
                                   (setq *rec-blk-devirt* 1))))
                           (rec-emit-end ,(funcall at 'n) n nil)
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
-                                *rec-blk-hook* first-hook *rec-comp-native* bnat *rec-comp-fallback* bfall)
+                                *rec-blk-hook* ,(if (and local no-probe-in)
+                                                    `(if (and (> n 0) (,no-probe-in *rec-insn-word*)) 1 0)
+                                                    'first-hook)
+                                *rec-comp-native* bnat *rec-comp-fallback* bfall)
                           nil)))))))
         ,@(unless explore
             `((defun ,commit ,args
@@ -789,12 +792,12 @@
                         (,(fourth dv))))
                   (when (= *rec-blk-need-cell* 1)
                     (rec-cell-repatch cell)
-                    ,@(unless local '((host-code-link-probe-set cell *rec-exit-probes*)))
+                    ,@(when (or (not local) probe) '((host-code-link-probe-set cell *rec-exit-probes*)))
                     ,@(when dv-exit
                         '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1))
                             (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell)))))
                   (let ((slot ,(if local
-                                   '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell)
+                                   '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
                     (declare (type u32 slot))
                     ,@(unless local
@@ -899,18 +902,18 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx emit-mem)
+                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
-   table: the guest's blocks are keyed by their address alone (its run loop's key is pc), so an exit after a
-   native branch whose cells name other blocks may look its pc up in the table from its own code and go on
-   (hosts.lisp, the table probe), as the run loop would"
+   or local table: an exit after a native branch whose cells name other blocks looks its pc up in the table
+   from its own code and goes on (hosts.lisp, the table probe; lcode.lisp, the fast-table probe), as the run
+   loop would. NO-PROBE-IN-P (:local only): runtime predicate on a block's last instruction word; blocks where
+   it holds are marked noprobe so links and probes never enter them"
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
-  (when (and probe (not (and chain (eq table :address))))
-    (error "define-rec-guest: ~S probes the table (:probe) but its blocks do not link (:chain) on block.lisp's ~
-            address table" guest))
+  (when (and probe (not chain))
+    (error "define-rec-guest: ~S probes the table (:probe) but its blocks do not link (:chain)" guest))
   (when (eq table :address)
     (when (and *rec-address-guest* (not (eq *rec-address-guest* guest)))
       (error "define-rec-guest: ~S and ~S would share block.lisp's table, which keys blocks by address only"
@@ -1002,7 +1005,7 @@
                                  (and (boundp '*rec-guest-idiom*) (cdr (assoc guest *rec-guest-idiom*)))
                                  probe keyed step-pos
                                  (if link-ctx `(slot-offset ,state ,link-ctx) -1)
-                                 emit-mem)
+                                 emit-mem no-probe-in-p)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

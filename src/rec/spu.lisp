@@ -118,7 +118,7 @@
         (t nil))))
 
   (defun spu-timebase-read-p (insn)
-    "does INSN read the decrementer or event status (which reads spu-timebase)?"
+    "does INSN read spu-timebase (decrementer or event status read/write/ack, or bisled)?"
     (let* ((isel::*pure-fns* (isel::guest-readers 'isa.spu::spu))
            (writes (isel::guest-writes insn (isel::guest-assumptions insn)))
            (has-effect (lambda (name)
@@ -128,6 +128,10 @@
                                         (string= (symbol-name (second k)) name))))
                                writes))))
       (cond
+        ((funcall has-effect "SPU-CHAN-WRITE")
+         `(case (ldb (byte 7 7) insn)
+            ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-wreventack+ ,isa.spu::+spu-wrdec+) t)
+            (t nil)))
         ((funcall has-effect "SPU-CHAN-READ")
          `(case (ldb (byte 7 7) insn)
             ((,isa.spu::+spu-rdeventstat+ ,isa.spu::+spu-rddec+) t)
@@ -292,7 +296,8 @@
          (define-rec-space isa.spu::spu)
          (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
            :fetch spu-rec-fetch :plans (spu-rec-plans) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
-           :step spu-step-body :step-default spu-rec-step :chain t :no-chain-p spu-no-chain-p
+           :step spu-step-body :step-default spu-rec-step :chain t :probe t
+           :no-chain-p spu-no-chain-p :no-probe-in-p spu-rec-timebase-p
            :call-hook spu-rec-pre-call :call-hook-if (/= *spu-rec-lockstep* 0)))
       '(progn
          (define-rec-space isa.spu::spu)
@@ -337,7 +342,8 @@
                    (return n))))))
 
          (defun spu-rec-reference-chain (entry cpu left)
-           (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
+           (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0
+                 *ref-chain-probed* 0)
            (let* ((inst (host-lcode-unit)) (ls (isa.spu:spu-ls cpu)) (slot (lcode-find inst ls (isa.spu:spu-pc cpu))))
              (unless (= (aref *lcode-entry* slot) entry)
                (error "no SPU block at ~X has entry ~D" (isa.spu:spu-pc cpu) entry))
@@ -351,7 +357,8 @@
                        *ref-chain-native* (+ *ref-chain-native* native))
                  (if (= (aref *lcode-cell* slot) +code-full+)
                      (return *ref-chain-total*)
-                     (let* ((cell (+ (aref *lcode-cell* slot) (* 2 *ref-chain-inst*)))
+                     (let* ((base-cell (aref *lcode-cell* slot))
+                            (cell (+ base-cell (* 2 *ref-chain-inst*)))
                             (pc (isa.spu:spu-pc cpu))
                             (base (* *ref-chain-inst* 64))
                             (c (if (and (/= (aref *ref-link-entry* cell) 0) (/= (aref *ref-link-pc* cell) pc))
@@ -362,37 +369,40 @@
                             (pages (aref *ref-link-pages* c))
                             (p0 (logand pages #xFF))
                             (p1 (ash pages -8)))
-                       (if (and (/= e 0)
-                                (= (aref *ref-link-pc* c) pc)
-                                (<= (aref *lcode-stamp* (+ base p0)) le)
-                                (<= (aref *lcode-stamp* (+ base p1)) le)
-                                (<= (aref *ref-link-len* c) *ref-chain-left*))
-                           (progn
-                             (setq slot (lcode-find inst ls pc))
-                             (unless (= (aref *lcode-entry* slot) (- e 1))
-                               (error "the SPU link at ~X names entry ~D, the block there has ~D" pc (- e 1)
-                                      (aref *lcode-entry* slot))))
-                           (progn (setq *ref-chain-last* c)
-                                  (return *ref-chain-total*)))))))))
+                       (cond
+                         ((and (/= e 0)
+                               (= (aref *ref-link-pc* c) pc)
+                               (<= (aref *lcode-stamp* (+ base p0)) le)
+                               (<= (aref *lcode-stamp* (+ base p1)) le)
+                               (<= (aref *ref-link-len* c) *ref-chain-left*))
+                          (setq slot (lcode-find inst ls pc))
+                          (unless (= (aref *lcode-entry* slot) (- e 1))
+                            (error "the SPU link at ~X names entry ~D, the block there has ~D" pc (- e 1)
+                                   (aref *lcode-entry* slot))))
+                         ((and (/= e 0)
+                               (/= (aref *ref-link-pc* c) pc)
+                               (/= (aref *ref-link-probe* base-cell) 0)
+                               (let ((p (lcode-reference-probe inst pc *ref-chain-left*)))
+                                 (when (/= p +lcode-none+) (setq slot p) t)))
+                          nil)
+                         (t (setq *ref-chain-last* c)
+                            (return *ref-chain-total*)))))))))
 
          (defun spu-rec-link-pending (inst ls pc slot)
            "the run at PC (its block in SLOT) follows the exit the last run returned from: that exit's cell,
             the instance's own, names this block with the instance's epoch now, unless a drop came in between
-            or this block ends in a timebase/event-polling instruction (so spu-insn-count stays exact before
-            rdch/rchcnt/bisled in standalone SPU)"
-           (declare (type u32 inst pc slot) (type (simple-array (unsigned-byte 8) (262144)) ls))
+            or this block is marked noprobe (ends in a timebase/event-polling instruction)"
+           (declare (type u32 inst pc slot) (type (simple-array (unsigned-byte 8) (262144)) ls) (ignore ls))
            (let ((cell (host-rec-pending-cell)))
-             (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*))
+             (when (and (/= cell +code-full+) (= pc (host-rec-pending-pc)) (= (host-rec-pending-gen) *rec-gen*)
+                        (= (aref *lcode-noprobe* slot) 0))
                (let* ((len (aref *lcode-len* slot))
-                      (last-pc (logand (+ pc (* +lcode-insn-bytes+ (- len 1))) +lcode-addr-mask+)))
-                 (declare (type u32 len last-pc))
-                 (unless (and (> len 0) (spu-rec-timebase-p (spu-rec-fetch ls last-pc)))
-                   (let* ((end (+ pc (- (* +lcode-insn-bytes+ len) 1)))
-                          (p0 (ash (logand pc +lcode-addr-mask+) (- +lcode-page-shift+)))
-                          (p1 (ash (logand end +lcode-addr-mask+) (- +lcode-page-shift+))))
-                     (declare (type u32 end p0 p1))
-                     (host-code-link-own cell (aref *lcode-entry* slot) pc len (aref *lcode-epoch* inst)
-                                         (logior p0 (ash p1 8))))))))
+                      (end (+ pc (- (* +lcode-insn-bytes+ len) 1)))
+                      (p0 (ash (logand pc +lcode-addr-mask+) (- +lcode-page-shift+)))
+                      (p1 (ash (logand end +lcode-addr-mask+) (- +lcode-page-shift+))))
+                 (declare (type u32 len end p0 p1))
+                 (host-code-link-own cell (aref *lcode-entry* slot) pc len (aref *lcode-epoch* inst)
+                                     (logior p0 (ash p1 8))))))
            (host-rec-pending-set +code-full+ 0 0)
            nil)
 
@@ -495,8 +505,8 @@
      ,@(when (host-layer (rec-host-key) :lcode-chain)
          ;; a link is filled by the thread that runs its instance: none carries over from another slice
          '((host-rec-pending-set +code-full+ 0 0)))
-     (let ((ran 0) (ent 0) (blk-ran 0) (ran-nat 0) (lnk 0) (ls (isa.spu:spu-ls cpu)))
-       (declare (type u64 ran ent blk-ran ran-nat lnk))
+     (let ((ran 0) (ent 0) (blk-ran 0) (ran-nat 0) (lnk 0) (prb 0) (ls (isa.spu:spu-ls cpu)))
+       (declare (type u64 ran ent blk-ran ran-nat lnk prb))
        (loop while (and (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+) (< ran limit)) do
          ;; an interrupt is taken between two blocks: every branch and every
          ;; channel instruction ends one (spu-ends-block-p)
@@ -521,7 +531,8 @@
                            (declare (type u32 k))
                            (setq ent (+ ent 1)
                                  blk-ran (+ blk-ran k)
-                                 ran-nat (+ ran-nat (host-code-chain-native)))
+                                 ran-nat (+ ran-nat (host-code-chain-native))
+                                 prb (+ prb (host-code-chain-probed)))
                            (when (> k len) (setq lnk (+ lnk 1)))
                            ;; in lockstep, do not link past a block that ran a machine call: spu-rec-check checks up to the
                            ;; call and must not re-run an earlier call through a chain
@@ -558,7 +569,8 @@
          (host-rec-count-add +lcode-count-entered+ ent)
          (host-rec-count-add +lcode-count-ran+ blk-ran)
          (host-rec-count-add +lcode-count-ran-native+ ran-nat)
-         (when (/= lnk 0) (host-rec-count-add +lcode-count-linked+ lnk)))
+         (when (/= lnk 0) (host-rec-count-add +lcode-count-linked+ lnk))
+         (when (/= prb 0) (host-rec-count-add +lcode-count-probed+ prb)))
        ;; the pages the stores wrote go back to the table's (place.lisp prices them)
        (setf (aref *lcode-touched* inst) (logior (aref *lcode-touched* inst) (isa.spu:spu-written-pages cpu))
              (isa.spu:spu-written-pages cpu) 0)

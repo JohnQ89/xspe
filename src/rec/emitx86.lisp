@@ -1117,6 +1117,98 @@
     (rec-x86 (rec-glue :return) 0 0 0 0))
   *rec-pos*)
 
+(defun rec-lcode-probe-stub-write-at (ftags fepochs fslots entries lens noprobes base
+                                      fast-bits word-shift addr-mask page-shift insn-bytes)
+  "local-code fast-table probe stub (lcode.lisp, x86-64) in *rec-code* from 0 -> its length:
+   looks up (inst, pc) in the instance's direct-mapped fast table, checks ftag == pc + 1,
+   noprobe[slot] == 0, 0 < len <= left, and stamps[p0] <= fepoch and stamps[p1] <= fepoch ->
+   RAX = base + entries[slot] (counted in [rcx + 36]), or 0 on miss. Preserves RCX and RDX."
+  (declare (type u64 ftags fepochs fslots entries lens noprobes base)
+           (type u32 addr-mask insn-bytes)
+           (type u8 fast-bits word-shift page-shift)
+           (ignorable ftags fepochs fslots entries lens noprobes base
+                      fast-bits word-shift addr-mask page-shift insn-bytes))
+  (rec-host-case
+    :x86-64 (
+      (rec-probe-regs-check)
+      (setq *rec-pos* 0)
+      (let ((tag-miss 0) (noprobe-miss 0) (unfit 0) (stale0 0) (stale1 0))
+        (declare (type u32 tag-miss noprobe-miss unfit stale0 stale1))
+        ;; r8d: pc & addr-mask
+        (rec-x86-ctx (rec-glue :load 32) 8 (rec-pc-off))
+        (rec-x86 (rec-form and.r/m32.imm32) 0 8 0 addr-mask)
+        ;; rax: f = (inst << fast-bits) | ((pc >> word-shift) & ((1 << fast-bits) - 1))
+        (rec-x86-at (rec-glue :load 32) 0 1 40 0)
+        (rec-x86 (rec-form shl.r/m64.imm8) 0 0 0 fast-bits)
+        (rec-x86 (rec-form mov.r32.r/m32) 6 8 0 0)
+        (when (> word-shift 0)
+          (rec-x86 (rec-form shr.r/m32.imm8) 0 6 0 word-shift))
+        (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- (ash 1 fast-bits) 1))
+        (rec-x86 (rec-form or.r64.r/m64) 0 6 0 0)
+        ;; ftag[f] == pc + 1 (pc <= addr-mask < 0xFFFFFFFF, so ftag - 1 == pc iff match)
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 ftags)
+        (rec-emit-m (rec-glue :load 32) 6 7 0 4 0 0 0)
+        (rec-x86 (rec-form sub.r/m32.imm8) 0 6 0 1)
+        (rec-x86 (rec-form cmp.r32.r/m32) 6 8 0 0)
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq tag-miss *rec-pos*)
+        ;; rsi: fepoch[f]; rax: slot = fslot[f]
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 fepochs)
+        (rec-emit-m (rec-glue :load 64) 6 7 0 8 0 0 0)
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 fslots)
+        (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+        ;; noprobe[slot] == 0
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 noprobes)
+        (rec-emit-m (rec-form cmp.r/m8.imm8) 0 7 0 1 0 0 0)
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq noprobe-miss *rec-pos*)
+        ;; 0 < len <= left (edi = len - 1 < left unsigned)
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 lens)
+        (rec-emit-m (rec-form movzx.r32.r/m8) 7 7 0 1 0 0 0)
+        (rec-x86 (rec-form sub.r/m32.imm8) 0 7 0 1)
+        (rec-x86-at (rec-form cmp.r32.r/m32) 7 1 4 0)
+        (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+        (setq unfit *rec-pos*)
+        ;; edi: p1 = (((len - 1) << word-shift) + (insn-bytes - 1) + pc) & addr-mask >> page-shift
+        (when (> word-shift 0)
+          (rec-x86 (rec-form shl.r/m32.imm8) 0 7 0 word-shift))
+        (when (> insn-bytes 1)
+          (rec-x86 (rec-form add.r/m32.imm8) 0 7 0 (- insn-bytes 1)))
+        (rec-x86 (rec-form add.r32.r/m32) 7 8 0 0)
+        (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 addr-mask)
+        (rec-x86 (rec-form shr.r/m32.imm8) 0 7 0 page-shift)
+        ;; r8d: p0 = pc >> page-shift
+        (rec-x86 (rec-form shr.r/m32.imm8) 0 8 0 page-shift)
+        ;; save slot, check stamps[p0] <= fepoch and stamps[p1] <= fepoch
+        (rec-x86 (rec-glue :push) 0 0 0 0)
+        (rec-x86-at (rec-glue :load 64) 0 1 48 0)
+        (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 8 8 0 0 0)
+        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+        (setq stale0 *rec-pos*)
+        (rec-emit-m (rec-form cmp.r64.r/m64) 6 0 7 8 0 0 0)
+        (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+        (setq stale1 *rec-pos*)
+        (rec-x86 (rec-glue :pop) 0 0 0 0)
+        ;; rax: base + entries[slot], counted in [rcx + 36]
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 entries)
+        (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+        (rec-x86 (rec-form mov.r64.imm64) 0 7 0 base)
+        (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+        (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+        (rec-x86 (rec-glue :return) 0 0 0 0)
+        ;; stale miss: pop saved slot before returning 0
+        (rec-patch-rel32 stale0)
+        (rec-patch-rel32 stale1)
+        (rec-x86 (rec-glue :pop) 0 0 0 0)
+        ;; miss: rax = 0
+        (rec-patch-rel32 tag-miss)
+        (rec-patch-rel32 noprobe-miss)
+        (rec-patch-rel32 unfit)
+        (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+        (rec-x86 (rec-glue :return) 0 0 0 0))
+      *rec-pos*)
+    :i386 (0)))
+
 (defmacro x86-64-only (&body body) `(rec-host-case :x86-64 ,body :i386 (nil)))
 
 (define-rec-link-helpers :wrap x86-64-only)
@@ -1125,7 +1217,7 @@
   "the table probe of a linked exit (x86-64; above): its stub called, and on as a cell's hit (HIT, the entry in RAX)
    where it found a block; falls through where none may follow"
   (declare (type u32 hit))
-  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-probe-stub*)
+  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*))
   (rec-bytes-address 8)
   (rec-x86 (rec-form call.r/m64) 0 0 0 0)
   (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
