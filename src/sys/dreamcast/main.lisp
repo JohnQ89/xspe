@@ -42,7 +42,7 @@
   (apply-options)
   (dreamcast-reset)
   (let ((r (image-load *opt-image*)))
-    (declare (type u32 r))
+    (declare (type s32 r))
     (when (and (= r 0) (/= *opt-bios* arg-none)) (setq r (bios-load *opt-bios*)))
     (when (and (= r 0) (/= *opt-flash* arg-none)) (setq r (flash-load *opt-flash*)))
     (when (and (= r 0) (/= *opt-disc* arg-none)) (setq r (disc-load *opt-disc*)))

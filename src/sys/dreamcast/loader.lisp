@@ -27,7 +27,7 @@
             (progn
               (dotimes (i e-phnum)
                 (let ((ph (+ e-phoff (* i e-phentsize))))
-                  (declare (type u32 ph))
+                  (declare (type u64 ph))
                   (if (> (+ ph 32) size)
                       (progn (say 0 "dreamcast: ELF program header " (udec i) " is past the file's end ("
                                   (udec size) " bytes)")
@@ -49,6 +49,10 @@
                               ((> (+ p-off p-filesz) size)
                                (say 0 "dreamcast: ELF segment " (udec i) " (" (udec p-filesz) " bytes at "
                                     (udec p-off) ") is past the file's end (" (udec size) " bytes)")
+                               (setq bad 1))
+                              ((> p-filesz p-memsz)
+                               (say 0 "dreamcast: ELF segment " (udec i) " has " (udec p-filesz)
+                                    " bytes in the file and only " (udec p-memsz) " in memory")
                                (setq bad 1))
                               ((or (= ram-off #xFFFFFFFF)
                                    (> (+ ram-off p-memsz) +ram-size+))
