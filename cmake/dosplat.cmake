@@ -52,6 +52,10 @@ function(dos_kit_target kit_c)
     # CTIL_INPUT_NONE
     string(TOUPPER ${XSPE_INPUT_HOST_IS} xspe_ih_u)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_INPUT_${xspe_ih_u})
+    # a handheld's one player holds any of the host's pads (hid.c)
+    if(XSPE_MACHINE_KIND STREQUAL "handheld")
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HID_ONE_PLAYER)
+    endif()
     # the CPU's pictures (XSPE_GPU=sw) straight into the VBE linear framebuffer (dosscr.c, docs/window.md "The direct
     # display"), the machine's screens arranged in it (CTIL_SCREENS, CTIL_SCREEN_RECTS)
     if(XSPE_GPU STREQUAL "sw")

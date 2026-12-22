@@ -836,7 +836,7 @@ run's first line says them; the checkout's commit (with a `+` when the
 tree had changes not committed); the system and the C compiler the binary
 was built for, with their versions; the Vulkan device's name; the GPU and
 CPU cost models the build selected, where it has them. The part before
-the hyphen fits in 32 characters, for a title bar that cuts the rest. Pad 0 is the first gamepad
+the hyphen fits in 32 characters, for a title bar that cuts the rest. Pad 0 is the first gamepad (on a handheld, which has one player, every connected one)
 (SDL's standard mapping) and, while the window has focus, the keyboard:
 
 | PS3 | Keyboard | Gamepad |

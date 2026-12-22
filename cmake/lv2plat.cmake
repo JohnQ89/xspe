@@ -110,6 +110,10 @@ function(lv2_kit_target kit_c)
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"" CTIL_ONE_THREAD CTIL_WINDOW_NO_VULKAN
         CTIL_MEM_WINDOW=${XSPE_HOST_MEM_WINDOW}u
         CTIL_AUDIO_HOST="${XSPE_AUDIO_HOST_IS}" CTIL_AUDIO_${audio_u} CTIL_INPUT_${input_u} CTIL_FILE_${file_u} ${defs})
+    # a handheld's one player holds any of the console's pads (hid.c)
+    if(XSPE_MACHINE_KIND STREQUAL "handheld")
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HID_ONE_PLAYER)
+    endif()
     if(XSPE_AUDIO_FREE)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_AUDIO_PACE_FREE)
     endif()

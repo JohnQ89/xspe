@@ -248,8 +248,9 @@ The path, from a press to the guest's read:
    SI's poll or command, the Switch at hid's sample). Only then does
    `host_hid_sample` run: the back end pumps the OS's events (sdl3:
    `SDL_PumpEvents`, the event's stamp kept per slot), reads its device
-   state in place, merges the pad script on slot 0, and writes the slot's
-   row of the arrays.
+   state in place, merges the pad script on slot 0 (a handheld, which has
+   one player, all the host's pads too: `CTIL_HID_ONE_PLAYER`, from the
+   machine's kind), and writes the slot's row of the arrays.
 3. The machine's transform (a few ALU ops) gives the guest's word.
 
 No queue is kept between the host and the guest: a state change is seen by

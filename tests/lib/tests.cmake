@@ -354,6 +354,16 @@ endforeach()
 # HID-CHECK-PAD); lib's tests come before every machine's. The prover comes with all of isel's core, never from a
 # list of its own: PROVE-SAME calls the matcher's SIMP, and what else it calls is isel's to say
 set(XSPE_HID_PROVE ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hidprove.lisp)
+# a handheld's one player holds any of the host's pads, and a machine of several players does not mix them (hidone.c)
+foreach(one 0 1)
+    add_executable(hid_players_${one} ${CMAKE_CURRENT_LIST_DIR}/hidone.c)
+    target_compile_definitions(hid_players_${one} PRIVATE CTIL_INPUT_EXTERN)
+    if(one)
+        target_compile_definitions(hid_players_${one} PRIVATE CTIL_HID_ONE_PLAYER)
+    endif()
+    target_include_directories(hid_players_${one} PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    add_test(NAME hid_players_${one} COMMAND hid_players_${one})
+endforeach()
 # the sdl3 input back end's latency (hidlat.c, docs/hid.md "Latency"): a virtual gamepad of SDL's own, its button
 # changed 2000 times, each seen by the guest's first read after it; the times printed (label bench)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)

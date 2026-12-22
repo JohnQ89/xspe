@@ -596,6 +596,36 @@ void CTIL_N(host_pad_script_step)(uint64_t frame)
 
 /* ---- the sample: the guest's read of a slot ---- */
 
+#ifdef CTIL_HID_ONE_PLAYER
+/* A handheld has one player, who may hold any of the host's pads: slot 0 is all of them. A button is down when it is on
+   one of them, a stick is the first pad's whose stick is off its centre, a trigger the one pressed furthest. ON: is
+   there a pad in slot 0; *ST: the newest event of them all -> is there one at all */
+static int one_player(int on, uint32_t *b, int16_t ax[6], uint64_t *st)
+{
+	uint32_t k, more;
+	int16_t a[6];
+	for (k = 1; k < CTIL_HID_SLOTS && !CTIL_N(hid).devices_off; k++) {
+		uint64_t t;
+		int i;
+		if (CTIL_N(hidb_pad)(k, &more, a) != 0)
+			continue;
+		*b = on ? *b | more : more;
+		for (i = 0; i < 2; i++)
+			if (!on || (!stick_moved(hid_axes_bytes(ax), i) && stick_moved(hid_axes_bytes(a), i))) {
+				ax[2 * i] = a[2 * i];
+				ax[2 * i + 1] = a[2 * i + 1];
+			}
+		for (i = 4; i < 6; i++)
+			if (!on || a[i] > ax[i])
+				ax[i] = a[i];
+		t = CTIL_N(hidb_stamp)(k);
+		*st = t > *st ? t : *st;
+		on = 1;
+	}
+	return on;
+}
+#endif
+
 /* SLOT now: the back end pumped and read, the script's layer merged over slot 0 (a button pressed by
    either; a stick off its centre wins: the device's, then the tests' hand's, then the script's), a trigger's
    axis and its button made to agree, the read stamped and its latency counted */
@@ -609,6 +639,11 @@ uint64_t CTIL_N(host_hid_sample)(uint32_t slot)
 	if (slot >= CTIL_HID_SLOTS)
 		return 0;
 	on = dev_pad(slot, &b, ax) == 0;
+	st = CTIL_N(hid).devices_off ? 0 : CTIL_N(hidb_stamp)(slot);
+#ifdef CTIL_HID_ONE_PLAYER
+	if (slot == 0)
+		on = one_player(on, &b, ax, &st);
+#endif
 	if (pad_scripted && slot == 0) {
 		uint32_t a = hid_axes_bytes(ax), sa = pad_axes;
 		if (stick_moved(live_axes, 0))
@@ -639,7 +674,6 @@ uint64_t CTIL_N(host_hid_sample)(uint32_t slot)
 		h->axis[i][slot] = ax[i];
 	h->keys = h->devices_off ? NULL : CTIL_N(hidb_keys)();
 	now = CTIL_N(hidb_now)();
-	st = h->devices_off ? 0 : CTIL_N(hidb_stamp)(slot);
 	if (st > h->stamp_ns[slot] && now >= st) {
 		struct ctil_hid_latency *l = &CTIL_N(hid_latency);
 		uint64_t d = now - st;
