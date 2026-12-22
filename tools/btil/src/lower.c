@@ -1738,9 +1738,14 @@ static cv materialise(fctx *c, cv v)
 
 /* ---- purity (does lowering this form have side effects?) ------------------------- */
 
+/* what a call of a function with a constant body gives (const_call) */
+enum { CC_NONE, CC_INT, CC_T, CC_NIL };
+static int const_call(fctx *c, L form, iv *out, int depth);
+
 static int pure_form(fctx *c, L form, int depth)
 {
 	L op;
+	iv k;
 	if (depth > 40)
 		return 0;
 	if (!CONSP(form))
@@ -1766,6 +1771,7 @@ static int pure_form(fctx *c, L form, int depth)
 			L e = mexpand(form, c->fenv);
 			return pure_form(c, e, depth + 1);
 		}
+		return const_call(c, form, &k, depth + 1) != CC_NONE;
 	}
 	return 0;
 }
@@ -1962,7 +1968,7 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 		}
 		static nview foldable_nv[sizeof foldable / sizeof *foldable];
 		if (!nv_member(SYM_NV(op), foldable, foldable_nv) || !(SYM_FLAGS(op) & SF_FBOUND))
-			return 0;
+			return const_call(c, form, out, depth + 1) == CC_INT;
 		for (a = CDR(form); CONSP(a); a = CDR(a)) {
 			iv v;
 			if (!const_int_d(c, CAR(a), &v, depth + 1))
@@ -2052,10 +2058,89 @@ static int const_bool_d(fctx *c, L form, int depth)
 		L e = mexpand(form, c->fenv);
 		return e != form ? const_bool_d(c, e, depth + 1) : -1;
 	}
-	return -1;
+	{
+		iv k;
+		int r = const_call(c, form, &k, depth + 1);
+		return r == CC_NONE ? -1 : r != CC_NIL;
+	}
 }
 
 static int const_bool(fctx *c, L form) { return const_bool_d(c, form, 0); }
+
+/* A call of a function of the description whose body is one constant (an integer, T, NIL, or a form that folds to
+ * one with no variable of the function): that constant, when the arguments have no effect to keep. What such a
+ * function gives does not depend on the call, so it is asked once: const_fns maps its name to (function . answer),
+ * the answer an integer, T, NIL, or :NONE. It is asked under the function's own macros and with none of the caller's
+ * variables, whose names may be its parameters'. A name that ctil's C tests for (names.def: PAR-WORKER) is lowered as
+ * its own place says, whatever its body is for the evaluator. */
+static L const_fns = ABSENT;
+static L host_entry(L sym);
+
+static L const_fn_answer(fctx *c, L op, L fn)
+{
+	L body = parse_body(FN_BODY(fn), NULL, NULL), e, p;
+	fctx own = *c;
+	iv k;
+	int i;
+	for (i = 0; i < NM_COUNT_; i++)
+		if (NV_EQ(SYM_NV(op), nm_tab[i]))
+			return intern(":NONE");
+	if (FN_ENV(fn) != NIL)
+		return intern(":NONE");
+	for (p = FN_PARAMS(fn); CONSP(p); p = CDR(p))
+		if (!SYMBOLP(CAR(p)) || CAR(p) == S_OPTIONAL || CAR(p) == S_KEY || CAR(p) == S_REST || CAR(p) == S_AUX)
+			return intern(":NONE"); /* lw_call makes its call anew with every argument */
+	for (;;) { /* through (block name x), (progn x) and (the type x) to the one form x; no form is NIL */
+		if (CONSP(body) && CDR(body) != NIL)
+			return intern(":NONE");
+		e = car(body);
+		if (CONSP(e) && (sym_is(CAR(e), NV(BLOCK)) || sym_is(CAR(e), NV(THE))))
+			body = cdr(CDR(e));
+		else if (CONSP(e) && sym_is(CAR(e), NV(PROGN)))
+			body = CDR(e);
+		else
+			break;
+	}
+	own.vars = NULL;
+	own.fenv = FN_FENV(fn);
+	if (const_int_d(&own, e, &k, 0))
+		return mk_int(k);
+	i = const_bool_d(&own, e, 0);
+	return i < 0 ? intern(":NONE") : i ? T : NIL;
+}
+
+static int const_call(fctx *c, L form, iv *out, int depth)
+{
+	L op = CAR(form), fn, a, p, v;
+	int found;
+	if (depth > 30 || !SYMBOLP(op) || (SYM_FLAGS(op) & (SF_SPECOP | SF_MACRO)) || !(SYM_FLAGS(op) & SF_FBOUND) ||
+	    KIND(SYM_FN(op)) != K_FN || SYM_HOME(op) == pkg_cl || host_entry(op) != ABSENT)
+		return CC_NONE;
+	fn = SYM_FN(op);
+	if (const_fns == ABSENT) {
+		const_fns = mk_hash(0);
+		gc_root(&const_fns);
+	}
+	v = hash_get(const_fns, op, &found);
+	if (!found || CAR(v) != fn) { /* or a second definition of the name (NOTINLINE) */
+		hash_put(const_fns, op, cons(fn, intern(":NONE"))); /* one that calls itself has no constant */
+		v = cons(fn, const_fn_answer(c, op, fn));
+		hash_put(const_fns, op, v);
+	}
+	v = CDR(v);
+	if (v != NIL && v != T && !INTP(v))
+		return CC_NONE;
+	for (a = CDR(form), p = FN_PARAMS(fn); CONSP(a) && CONSP(p); a = CDR(a), p = CDR(p))
+		if (!pure_form(c, CAR(a), depth + 1))
+			return CC_NONE;
+	if (CONSP(a) || CONSP(p))
+		return CC_NONE; /* a wrong count: lw_call names it */
+	if (INTP(v)) {
+		*out = INT_IV(v);
+		return CC_INT;
+	}
+	return v == T ? CC_T : CC_NIL;
+}
 
 static int const_small(fctx *c, L form, int *out)
 {
@@ -3212,7 +3297,6 @@ static var *bind_local(fctx *c, L sym, lt *t, int declared, L key)
 
 static int core_sym(L s, nview name);
 static int kw_is(L x, nview name);
-static L host_entry(L sym);
 static L core_value(const char *name);
 static int hoist_walk(L clock, L form, L fenv, L seen, int depth);
 

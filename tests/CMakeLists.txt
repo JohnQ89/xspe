@@ -1516,6 +1516,14 @@ add_test(NAME lower_fold_c
         "-DNOMATCH=\\(\\(uint64_t\\)\\(t[0-9]+\\) < \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\);\\(\\(uint64_t\\)\\(t[0-9]+\\) >= \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\)"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(fold ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp)
+# a call of a function whose body is one constant is that constant, so a test on it lowers its live branch alone: the
+# C has none of the texts of the dead ones, and still has the effect of an argument
+add_test(NAME lower_constfn_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_constfn_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=constfn_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/constfn.lisp"
+        "-DMATCH=f_core__cf_next_[0-9]+\\(\\)" "-DNOMATCH=dead"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_lower_test(constfn ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/constfn.lisp)
 add_test(NAME lower_gzero_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_gzero_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gzero_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp"

@@ -567,6 +567,11 @@ package `CORE` (or `CL-USER`).
   function). Variables bound to constants and never assigned are
   propagated. Arithmetic on constants is folded. A test known at compile
   time lowers only its live branch.
+* A call of a function whose body is one constant (an integer, `t`, `nil`, or
+  a form that folds to one: a hook that does nothing) is that constant where
+  it is called, when its arguments have no effect to keep
+  (`const_call`, `lower.c`; `tests/lower/constfn.lisp`). A name that ctil's
+  C knows (`names.def`, as `par-worker`) is lowered as its own rule says.
 * Closures remember the package they were defined in, and macros in their
   bodies expand with `*package*` bound to it, as if compiled with their file.
 
