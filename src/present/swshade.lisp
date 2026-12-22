@@ -63,7 +63,8 @@
       (+sw-r-depth-bias+ "depth bias: not applied yet")
       (+sw-r-size+ "a target larger than the surface memory: the draw skipped")
       (+sw-r-viewport+ "a viewport beyond the 16384-pixel guard: the draw skipped")
-      (+sw-r-layout+ "a texture layout other than linear and morton: not sampled, (0 0 0 1)"))))
+      (+sw-r-layout+ "a texture layout other than linear and morton: not sampled, (0 0 0 1)")
+      (+sw-r-texture-rect+ "a texture drawn over a rectangle with no vertices (DRAW_TEXTURE): not drawn"))))
 
 (defmacro define-sw-reasons ()
   `(progn ,@(loop for (name) in *sw-reasons* for i from 0 collect `(defconstant ,name ,i))

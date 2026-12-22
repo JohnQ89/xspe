@@ -3,9 +3,15 @@
 
 (in-package :dev.gpu.nvgpu)
 
+;; an event not drawn, counted: by the presenter, or as a named gap of the software rasterizer where it takes the
+;; draws
 (defmacro nx-present-skip (p reason)
-  (let ((sym (find-symbol "PRESENT-SKIP" :present)))
-    (if sym `(,sym ,p ,reason) 'nil)))
+  (let ((sym (find-symbol "PRESENT-SKIP" :present))
+        (sw (find-symbol "SW-REFUSE" :present))
+        (gap (find-symbol "+SW-R-TEXTURE-RECT+" :present)))
+    (cond (sym `(,sym ,p ,reason))
+          ((and sw gap) `(,sw ,gap))
+          (t (error "presentgen: the presenter counts no event it does not draw (PRESENT-SKIP or SW-REFUSE)")))))
 
 (defmacro nx-present-clear (p gfx)
   (let ((sym (find-symbol "PRESENT-CLEAR" :present))

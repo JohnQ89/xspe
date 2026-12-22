@@ -1,0 +1,4 @@
+the cleared surface: FF0000FF
+present: sw: a texture drawn over a rectangle with no vertices (DRAW_TEXTURE): not drawn
+DRAW_TEXTURE events counted: 2
+[exit 0]
