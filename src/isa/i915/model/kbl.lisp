@@ -6,7 +6,8 @@
 ;;;; does; the rest of gen 9's facts are devinfo.lisp's). :device-id is the PCI id of the i3-7020U's GPU,
 ;;;; 8086:5921, which iris_pci_ids.h names kbl_gt2, "KBL GT2F", "Intel(R) HD Graphics 620" ([MESAPCI]; the id
 ;;;; read on popola, lspci -nn, 00:02.0). The topology is intel_device_info_kbl_gt2's: GT 2, one slice of 3
-;;;; subslices of 8 EUs (24), 4 L3 banks. The GPU's clock, 300 MHz to 1 GHz (Intel's ARK for the i3-7020U,
+;;;; subslices of 8 EUs, 4 L3 banks. A GT2 has 23 or 24 EUs ([KBLPRM4] page 6: one may be fused off; popola's has 23),
+;;;; so the host asks the chip (drm.lisp's DRM-TOPOLOGY) and :max-eus-per-subslice is the most a subslice has. The GPU's clock, 300 MHz to 1 GHz (Intel's ARK for the i3-7020U,
 ;;;; SKU 122590; popola's sysfs gt_RPn_freq_mhz and gt_RP0_freq_mhz), is the part's, not the model's: Mesa's
 ;;;; table has none and nothing here reads one.
 

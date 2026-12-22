@@ -14,7 +14,8 @@
 ;;;;   (i915-drm-open d)           the first render node (renderD128 to renderD191) whose driver is i915 or xe:
 ;;;;                               1, or 0 (DRM-DRIVER: +DRM-I915+ or +DRM-XE+)
 ;;;;   (i915-drm-check-chip d)     the device id (i915: I915_PARAM_CHIPSET_ID; xe: DEVICE_QUERY's CONFIG) against
-;;;;                               the model's :device-id: 1, or 0 with both named
+;;;;                               the model's :device-id: 1, or 0 with both named; then the chip's own counts of
+;;;;                               subslices and EUs (DRM-SUBSLICES, DRM-EUS) in place of the model's
 ;;;;   (i915-drm-context d)        i915: a context (GEM_CONTEXT_CREATE_EXT, no extension), not recoverable
 ;;;;                               and bannable (CONTEXT_SETPARAM: a hang resets and bans it alone); xe: a VM, the system
 ;;;;                               memory's placement (DEVICE_QUERY's MEM_REGIONS), a queue on the render engine
@@ -44,6 +45,10 @@
 (defconstant +drm-device-id+ (model-prop (i915-model) :device-id) "the model's PCI device id")
 (defconstant +drm-pat-wc+ (getf (find-model (i915-model)) :pat-wc #xFFFF)
   "the model's write-combined PAT index for xe's VM_BIND (FFFFh: the model has none, xe is refused)")
+(defconstant +drm-model-subslices+ (getf (find-model (i915-model)) :num-subslices 0)
+  "the model's subslices (0: the model does not give them)")
+(defconstant +drm-model-eus+ (* +drm-model-subslices+ (getf (find-model (i915-model)) :max-eus-per-subslice 0))
+  "the model's EUs with none fused off (0: the model does not give them)")
 (defconstant +drm-i915+ 1 "DRM-DRIVER of the i915 driver")
 (defconstant +drm-xe+ 2 "DRM-DRIVER of the xe driver")
 (defconstant +drm-aux+ 1024 "the argument block's second struct (an xe query's data, an engine, a sync)")
@@ -79,6 +84,9 @@
   (sync 0 :type (unsigned-byte 32))
   (placement 0 :type (unsigned-byte 32))
   (chip 0 :type (unsigned-byte 32))
+  ;; the model's, then the chip's own (DRM-TOPOLOGY): a part can have an EU fused off
+  (subslices +drm-model-subslices+ :type (unsigned-byte 32))
+  (eus +drm-model-eus+ :type (unsigned-byte 32))
   (nbos 0 :type (unsigned-byte 8))
   (handle (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
   (gpu (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (8)))
@@ -150,6 +158,36 @@
            (setq rc (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_XE_DEVICE_QUERY")))
            (if (< rc 0) (progn (drm-say-failed "a device query" (- rc)) 0) size)))))
 
+(defun drm-param (d param)
+  "i915: GETPARAM of PARAM, its value at 256 of the block: 0, or the refusal's negative error"
+  (declare (type i915-drm d) (type (signed-byte 32) param))
+  (host-dev-arg-clear)
+  (drm-put 0 "drm_i915_getparam" "param" param)
+  (drm-put 0 "drm_i915_getparam" "value" (host-dev-arg-addr 256))
+  (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_I915_GETPARAM")))
+
+(defun drm-count (d param what model)
+  "i915: the chip's own count of WHAT (GETPARAM of PARAM), or MODEL's, said with the refusal"
+  (declare (type i915-drm d) (type (signed-byte 32) param) (type string what) (type (unsigned-byte 32) model))
+  (let ((rc (drm-param d param)))
+    (declare (type (signed-byte 32) rc))
+    (cond ((= rc 0) (host-dev-arg-get32 256))
+          (t (drm-say-failed what (- rc))
+             (host-write-string "i915: the model's count is taken: ")
+             (host-write-udec model)
+             (host-newline)
+             model))))
+
+(defun drm-topology (d)
+  "the chip's own subslices and EUs in DRM-SUBSLICES and DRM-EUS (i915; the xe driver gives masks, not
+   described here: the model's stay)"
+  (declare (type i915-drm d))
+  (when (= (drm-driver d) +drm-i915+)
+    (setf (drm-subslices d) (drm-count d (i915-kmd-const "I915_PARAM_SUBSLICE_TOTAL") "the chip's subslices"
+                                       +drm-model-subslices+)
+          (drm-eus d) (drm-count d (i915-kmd-const "I915_PARAM_EU_TOTAL") "the chip's EUs" +drm-model-eus+)))
+  nil)
+
 (defun drm-chip-id (d)
   "the device id the driver reports (i915: I915_PARAM_CHIPSET_ID; xe: the low 16 bits of CONFIG's
    REV_AND_DEVICE_ID) in DRM-CHIP: 1, or 0 and why"
@@ -161,14 +199,10 @@
                                                                      (* 8 (i915-kmd-const "DRM_XE_QUERY_CONFIG_REV_AND_DEVICE_ID"))))
                                             #xFFFF))
                  1))
-      (progn
-        (host-dev-arg-clear)
-        (drm-put 0 "drm_i915_getparam" "param" (i915-kmd-const "I915_PARAM_CHIPSET_ID"))
-        (drm-put 0 "drm_i915_getparam" "value" (host-dev-arg-addr 256))
-        (let ((rc (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_I915_GETPARAM"))))
-          (declare (type (signed-byte 32) rc))
-          (setf (drm-chip d) (host-dev-arg-get32 256))
-          (if (< rc 0) (progn (drm-say-failed "I915_PARAM_CHIPSET_ID" (- rc)) 0) 1)))))
+      (let ((rc (drm-param d (i915-kmd-const "I915_PARAM_CHIPSET_ID"))))
+        (declare (type (signed-byte 32) rc))
+        (setf (drm-chip d) (host-dev-arg-get32 256))
+        (if (< rc 0) (progn (drm-say-failed "I915_PARAM_CHIPSET_ID" (- rc)) 0) 1))))
 
 (defun i915-drm-check-chip (d)
   "the device id the driver reports against the model's: 1 when they agree, else 0 with both named"
@@ -183,7 +217,7 @@
            (host-write-hex +drm-device-id+ 4)
            (host-newline)
            0)
-          (t 1))))
+          (t (drm-topology d) 1))))
 
 (defun drm-xe-sysmem (d)
   "the placement bit of the system memory (MEM_REGIONS' first region of class SYSMEM) in DRM-PLACEMENT: 1, or
@@ -471,6 +505,8 @@
 (defvar *drm-ref-alloc-wc* 0 "reference count of WC mmap_offset allocations")
 (defvar *drm-ref-driver* "i915" "the reference node's driver")
 (defvar *drm-ref-chip* 0 "the device id the reference node reports: 0 the model's own, else another device's")
+(defvar *drm-ref-subslices* nil "the subslices the reference i915 node reports: nil the model's, a negative number a refusal's errno")
+(defvar *drm-ref-eus* nil "its EUs, the same")
 (defvar *drm-ref-binds* nil "xe: ((address . handle) ...), the VM's binds")
 (defvar *drm-ref-state* '("PIPE_CONTROL" "PIPELINE_SELECT" "STATE_BASE_ADDRESS" "MEDIA_VFE_STATE" "MEDIA_CURBE_LOAD"
                           "MEDIA_INTERFACE_DESCRIPTOR_LOAD" "GPGPU_WALKER" "MEDIA_STATE_FLUSH")
@@ -552,7 +588,13 @@
                (setf (aref *dev-arg* (+ at n)) 0)
                (put "name_len" n)))
             ((string= name "DRM_IOCTL_I915_GETPARAM")
-             (dev-ref-set (- (dev-ref-get 8 8) +dev-arg-base+) 4 (drm-ref-chip)))
+             (let* ((p (dev-ref-get 0 4))
+                    (v (cond ((= p (i915-kmd-constant "I915_PARAM_CHIPSET_ID")) (drm-ref-chip))
+                             ((= p (i915-kmd-constant "I915_PARAM_SUBSLICE_TOTAL")) (or *drm-ref-subslices* +drm-model-subslices+))
+                             ((= p (i915-kmd-constant "I915_PARAM_EU_TOTAL")) (or *drm-ref-eus* +drm-model-eus+))
+                             (t (error "the reference has no answer to GETPARAM ~D" p)))))
+               (when (< v 0) (return-from dev-ref-ioctl v))
+               (dev-ref-set (- (dev-ref-get 8 8) +dev-arg-base+) 4 v)))
             ((string= name "DRM_IOCTL_I915_GEM_CONTEXT_CREATE_EXT") (put "ctx_id" 1))
             ((string= name "DRM_IOCTL_I915_GEM_CREATE") (put "handle" (incf *drm-ref-handles*)))
             ((string= name "DRM_IOCTL_I915_GEM_MMAP_OFFSET")

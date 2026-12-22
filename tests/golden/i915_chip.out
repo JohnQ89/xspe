@@ -4,8 +4,18 @@ its generation's: num-thread-per-eu 7 grf-size 32 has-llc T has-64bit-float T ha
 open /dev/dri/renderD128: fd 3
 ioctl DRM_IOCTL_VERSION (C0406400) on fd 3: version_major=0 version_minor=0 version_patchlevel=0 name_len=40 name=7F0000000100 date_len=0 date=0 desc_len=0 desc=0
 open: 1
+before the check: 3 subslices, 24 EUs
 ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=4 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=21 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=22 value=7F0000000100
 the model's own device: 1
+the chip's: 3 subslices, 23 EUs
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=4 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=21 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=22 value=7F0000000100
+i915: the chip's EUs: error (errno 19)
+i915: the model's count is taken: 24
+no EU count from the kernel: 1, 24 EUs
 ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=4 value=7F0000000100
 i915: the GPU is device 3E98, the build's model 5921
 device 3E98: 0

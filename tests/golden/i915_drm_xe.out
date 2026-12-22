@@ -17,7 +17,7 @@ ioctl DRM_IOCTL_XE_GEM_MMAP_OFFSET (C0286442) on fd 3: extensions=0 handle=2 fla
 ioctl DRM_IOCTL_XE_VM_BIND (40886445) on fd 3: extensions=0 vm_id=1 exec_queue_id=0 pad=0 num_binds=1 bind=0 pad2=0 num_syncs=1 syncs=7F0000000400 reserved=0
   bind 2000000: buffer 2, 1000 bytes
 ioctl DRM_IOCTL_SYNCOBJ_WAIT (C02864C3) on fd 3: handles=7F0000000400 timeout_nsec=77541880 count_handles=1 flags=3 first_signaled=0 pad=0 deadline_nsec=0
-i915: device 64A0, context 1
+i915: device 64A0, context 1, its topology not known
 ioctl DRM_IOCTL_XE_EXEC (40386449) on fd 3: extensions=0 exec_queue_id=1 num_syncs=1 syncs=7F0000000400 address=1000000 num_batch_buffer=1 pad=0 reserved=0
   MI_STORE_DATA_IMM 2000010 <- C0FFEE15
   MI_BATCH_BUFFER_END

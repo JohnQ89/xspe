@@ -118,7 +118,7 @@
   (declare (type i915-drm d) (type u8 batch state data) (type u32 gx gy simd16 right))
   (let ((sb (aref (drm-gpu d) state)) (db (aref (drm-gpu d) data))
         (spages (floor (aref (drm-bytes d) state) 4096)) (dpages (floor (aref (drm-bytes d) data) 4096))
-        (threads (* (cs-model :max-cs-threads) (cs-model :num-subslices))))
+        (threads (* (cs-model :max-cs-threads) (drm-subslices d))))
     (declare (type u64 sb db) (type u32 spages dpages threads))
     (setq *cs-map* (aref (drm-map d) batch) *cs-at* 0)
     (cs-pipe-control 0)

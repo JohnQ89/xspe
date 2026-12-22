@@ -1,6 +1,8 @@
 open /dev/dri/renderD128: fd 3
 ioctl DRM_IOCTL_VERSION (C0406400) on fd 3: version_major=0 version_minor=0 version_patchlevel=0 name_len=40 name=7F0000000100 date_len=0 date=0 desc_len=0 desc=0
 ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=4 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=21 value=7F0000000100
+ioctl DRM_IOCTL_I915_GETPARAM (C0106446) on fd 3: param=22 value=7F0000000100
 ioctl DRM_IOCTL_I915_GEM_CONTEXT_CREATE_EXT (C010646D) on fd 3: ctx_id=0 flags=0 extensions=0
 ioctl DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM (C0186475) on fd 3: ctx_id=1 size=0 param=8 value=0
 ioctl DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM (C0186475) on fd 3: ctx_id=1 size=0 param=5 value=1

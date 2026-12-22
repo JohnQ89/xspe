@@ -1164,6 +1164,13 @@ they belong to.
   MFX_SURFACE_STATE (pages 876-880: IMC1 and IMC3 only for JPEG, the planes'
   rows, the format as the picture state's, the height whole MCUs).
 
+- **[KBLPRM4]** Intel Corporation. The same manual's *Volume 4: Configurations*,
+  January 2017, Revision 1.0, Doc Ref # IHD-OS-KBL-Vol 4-1.17,
+  <https://www.x.org/docs/intel/KBL/intel-gfx-prm-osrc-kbl-vol04-configurations.pdf>
+  (SHA-256 `aa1d9bc58ad40bf5ef914de8edcfbda825bfdd279944b719f4c406fda897a481`).
+  Page 6, the product table: a GT2 has 3 subslices of 8 EUs and 23 or 24 EUs in all
+  (src/isa/i915/model/kbl.lisp).
+
 - **[KBLPRM8]** Intel Corporation. The same manual's *Volume 8: Media VDBOX*,
   January 2017, Revision 1.0, Doc Ref # IHD-OS-KBL-Vol 8-1.17,
   <https://www.x.org/docs/intel/KBL/intel-gfx-prm-osrc-kbl-vol08-media_vdbox.pdf>

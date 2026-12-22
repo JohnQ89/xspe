@@ -3,7 +3,8 @@
 ;;;;
 ;;;; Loaded with the model kbl (the test i915_chip): what kbl.lisp gives and what gen 9's entry adds, then
 ;;;; I915-DRM-CHECK-CHIP on the reference node reporting the model's own device (taken: 1) and Coffee Lake's
-;;;; 3E98, the other gen 9.5 GT2 (refused: 0, both ids named).
+;;;; 3E98, the other gen 9.5 GT2 (refused: 0, both ids named). The counts of subslices and EUs are the model's until
+;;;; the chip says its own: 23 EUs (an HD 620 with one fused off), then a kernel that refuses the question.
 
 (in-package :isa.i915)
 
@@ -18,8 +19,14 @@
 
 (let ((d (make-i915-drm)))
   (format t "open: ~D~%" (i915-drm-open d))
+  (format t "before the check: ~D subslices, ~D EUs~%" (drm-subslices d) (drm-eus d))
+  (setq *drm-ref-eus* 23)
   (format t "the model's own device: ~D~%" (i915-drm-check-chip d))
-  (setq *drm-ref-chip* #x3E98)
+  (format t "the chip's: ~D subslices, ~D EUs~%" (drm-subslices d) (drm-eus d))
+  (unless (= (drm-eus d) 23) (error "the chip has 23 EUs, the host took ~D" (drm-eus d)))
+  (setq *drm-ref-eus* -19)
+  (format t "no EU count from the kernel: ~D, ~D EUs~%" (i915-drm-check-chip d) (drm-eus d))
+  (setq *drm-ref-eus* nil *drm-ref-chip* #x3E98)
   (format t "device 3E98: ~D~%" (i915-drm-check-chip d))
   (setq *drm-ref-chip* 0)
   (i915-drm-close d))

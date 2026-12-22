@@ -234,7 +234,7 @@
          (db (aref (drm-gpu d) *i9r-bo-data*))
          (spages (wrap 32 (floor (aref (isa.i915::drm-bytes d) *i9r-bo-state*) 4096)))
          (dpages (wrap 32 (floor (aref (isa.i915::drm-bytes d) *i9r-bo-data*) 4096)))
-         (threads (* (isa.i915::cs-model :max-cs-threads) (isa.i915::cs-model :num-subslices))))
+         (threads (* (isa.i915::cs-model :max-cs-threads) (drm-subslices d))))
     (declare (type u64 sb db) (type u32 spages dpages threads))
     (setq *i9r-emit-map* (aref (drm-map d) *i9r-bo-batch*)
           *i9r-emit-at* 0)
