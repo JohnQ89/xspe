@@ -57,32 +57,100 @@
     (declare (type u64 pa))
     (if (= pa +ppc64-fault+) +no-pa+ pa)))
 
+(defun bus-read-cross (a sz)
+  "big-endian read of SZ (2, 4, 8) bytes at EA A that crosses a 4 KiB page boundary; translates both pages"
+  (declare (type u64 a) (type u32 sz))
+  (let ((pa0 (data-pa a 0)))
+    (declare (type u64 pa0))
+    (if (= pa0 +no-pa+)
+        0
+        (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 0)))
+          (declare (type u64 pa1))
+          (if (= pa1 +no-pa+)
+              0
+              (let* ((n0 (- 4096 (logand a #xFFF)))
+                     (n1 (- sz n0))
+                     (p1 (logand pa1 #xFFFFFFFFFFFFF000))
+                     (v 0))
+                (declare (type u32 n0 n1) (type u64 p1 v))
+                (dotimes (i n0) (setq v (logior (ash v 8) (phys-read (+ pa0 i) 1))))
+                (dotimes (j n1) (setq v (logior (ash v 8) (phys-read (+ p1 j) 1))))
+                v))))))
+
+(defun bus-write-cross (a sz v)
+  "big-endian write of SZ (2, 4, 8) bytes of V at EA A that crosses a 4 KiB page boundary; checks both pages first"
+  (declare (type u64 a v) (type u32 sz))
+  (let ((pa0 (data-pa a 1)))
+    (declare (type u64 pa0))
+    (unless (= pa0 +no-pa+)
+      (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 1)))
+        (declare (type u64 pa1))
+        (unless (= pa1 +no-pa+)
+          (let* ((n0 (- 4096 (logand a #xFFF)))
+                 (n1 (- sz n0))
+                 (p1 (logand pa1 #xFFFFFFFFFFFFF000)))
+            (declare (type u32 n0 n1) (type u64 p1))
+            (dotimes (i n0) (phys-write (+ pa0 i) 1 (ldb (byte 8 (* 8 (- sz 1 i))) v)))
+            (dotimes (j n1) (phys-write (+ p1 j) 1 (ldb (byte 8 (* 8 (- n1 1 j))) v))))))))
+  nil)
+
 (defun ppc-bus-read8 (a) (declare (type u64 a)) (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 1))))
-(defun ppc-bus-read16 (a) (declare (type u64 a)) (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 2))))
-(defun ppc-bus-read32 (a) (declare (type u64 a)) (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 4))))
-(defun ppc-bus-read64 (a) (declare (type u64 a)) (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 8))))
+(defun ppc-bus-read16 (a)
+  (declare (type u64 a))
+  (if (<= (logand a #xFFF) #xFFE)
+      (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 2)))
+      (bus-read-cross a 2)))
+(defun ppc-bus-read32 (a)
+  (declare (type u64 a))
+  (if (<= (logand a #xFFF) #xFFC)
+      (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 4)))
+      (bus-read-cross a 4)))
+(defun ppc-bus-read64 (a)
+  (declare (type u64 a))
+  (if (<= (logand a #xFFF) #xFF8)
+      (let ((pa (data-pa a 0))) (if (= pa +no-pa+) 0 (phys-read pa 8)))
+      (bus-read-cross a 8)))
 (defun ppc-bus-write8 (a v)
   (declare (type u64 a) (type u8 v))
   (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 1 v))))
 (defun ppc-bus-write16 (a v)
   (declare (type u64 a) (type u16 v))
-  (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 2 v))))
+  (if (<= (logand a #xFFF) #xFFE)
+      (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 2 v)))
+      (bus-write-cross a 2 v)))
 (defun ppc-bus-write32 (a v)
   (declare (type u64 a) (type u32 v))
-  (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 4 v))))
+  (if (<= (logand a #xFFF) #xFFC)
+      (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 4 v)))
+      (bus-write-cross a 4 v)))
 (defun ppc-bus-write64 (a v)
   (declare (type u64 a) (type u64 v))
-  (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 8 v))))
+  (if (<= (logand a #xFFF) #xFF8)
+      (let ((pa (data-pa a 1))) (unless (= pa +no-pa+) (phys-write pa 8 v)))
+      (bus-write-cross a 8 v)))
 (defun ppc-bus-read128 (a)
   (declare (type u64 a))
-  (let ((pa (data-pa a 0)))
-    (if (= pa +no-pa+) 0 (logior (ash (phys-read pa 8) 64) (phys-read (+ pa 8) 8)))))
+  (if (<= (logand a #xFFF) #xFF0)
+      (let ((pa (data-pa a 0)))
+        (declare (type u64 pa))
+        (if (= pa +no-pa+) 0
+            (logior (wrap 128 (ash (wrap 64 (phys-read pa 8)) 64))
+                    (wrap 64 (phys-read (+ pa 8) 8)))))
+      (let ((hi (wrap 64 (ppc-bus-read64 a))))
+        (declare (type u64 hi))
+        (if (/= (ppu-exc (aref *threads* *now*)) 0) 0
+            (logior (wrap 128 (ash hi 64))
+                    (wrap 64 (ppc-bus-read64 (wrap 64 (+ a 8)))))))))
 (defun ppc-bus-write128 (a v)
   (declare (type u64 a) (type (unsigned-byte 128) v))
-  (let ((pa (data-pa a 1)))
-    (unless (= pa +no-pa+)
-      (phys-write pa 8 (ldb (byte 64 64) v))
-      (phys-write (+ pa 8) 8 (ldb (byte 64 0) v)))))
+  (if (<= (logand a #xFFF) #xFF0)
+      (let ((pa (data-pa a 1)))
+        (unless (= pa +no-pa+)
+          (phys-write pa 8 (ldb (byte 64 64) v))
+          (phys-write (+ pa 8) 8 (ldb (byte 64 0) v))))
+      (when (and (/= (data-pa a 1) +no-pa+) (/= (data-pa (wrap 64 (+ a 15)) 1) +no-pa+))
+        (ppc-bus-write64 a (ldb (byte 64 64) v))
+        (ppc-bus-write64 (wrap 64 (+ a 8)) (ldb (byte 64 0) v)))))
 (defun ppc-bus-fetch32 (a)
   (declare (type u64 a))
   (let ((pa (ppc64-translate (aref *threads* *now*) a +acc-fetch+)))
@@ -177,12 +245,20 @@
 
 (defun thread-reset (cpu pir)
   "a thread as the system reset interrupt leaves it ([PPCISA] Book III 5.5.1): at 0x100 in hypervisor real
-   mode, PIR PIR"
+   mode (or supervisor real mode in an OtherOS LPAR when *lv1-active* is 1), PIR PIR"
   (declare (type ppu cpu) (type u32 pir))
-  (setf (ppu-msr cpu) #x9000000000000000       ; SF and HV: 64-bit hypervisor state, real mode, EE clear
-        (aref (ppu-spr cpu) isa.ppc::+spr-hrmor+) 0
-        (aref (ppu-spr cpu) +spr-pir+) pir
-        (ppu-pc cpu) #x100 (ppu-npc cpu) #x104)
+  (if (= *lv1-active* 1)
+      (setf (ppu-msr cpu) #x8000000000000000       ; SF only: 64-bit supervisor non-HV real mode
+            (aref (ppu-spr cpu) isa.ppc::+spr-lpcr+) (logior (ash 4 26) (ash 1 3) (ash 1 2)) ; RMLS=4 (256M), LPES0|LPES1
+            (aref (ppu-spr cpu) isa.ppc::+spr-rmor+) 0
+            (aref (ppu-spr cpu) isa.ppc::+spr-hrmor+) 0
+            (aref (ppu-spr cpu) 152) #x00C00000     ; CTRL: TE0 | TE1
+            (aref (ppu-spr cpu) +spr-pir+) pir
+            (ppu-pc cpu) #x100 (ppu-npc cpu) #x104)
+      (setf (ppu-msr cpu) #x9000000000000000       ; SF and HV: 64-bit hypervisor state, real mode, EE clear
+            (aref (ppu-spr cpu) isa.ppc::+spr-hrmor+) 0
+            (aref (ppu-spr cpu) +spr-pir+) pir
+            (ppu-pc cpu) #x100 (ppu-npc cpu) #x104))
   nil)
 
 (declaim (type u64 *hv-exits*))
@@ -191,7 +267,7 @@
 (defun cpu-reset ()
   (dotimes (k +threads+)
     (thread-reset (aref *threads* k) k)
-    (setf (aref *running* k) 0))
+    (setf (aref *running* k) (if (= *lv1-active* 1) 1 0)))
   (setq *resumes* 0 *hv-exits* 0)
   (setf (aref *running* 0) 1)
   (setq *now* 0 *faults* 0 *intrs* 0)
@@ -273,9 +349,9 @@
       ;; the decrementers' interrupts before the instruction, when the description delivers them: the
       ;; hypervisor decrementer's first ([PPCISA] Book III 5.8: its priority is above the decrementer's)
       (when (= (+ (ppc-interrupt c #x980) (ppc-interrupt c #x900)) 1) (setq *intrs* (+ *intrs* 1)))
-      ;; the IIC's external interrupt signal (iic.lisp), taken when MSR[EE] allows. [PPCISA-B3] 5.7 gives
-      ;; the external and both decrementer interrupts equal ordering; here the decrementers are checked first
-      (when (and (= (iic-signal k) 1) (= (ppc-interrupt c #x500) 1)) (setq *intrs* (+ *intrs* 1)))
+      ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
+      (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
+        (setq *intrs* (+ *intrs* 1)))
       (setq *pc-now* (ppu-pc c))
       (let ((hv (ldb (byte 1 60) (ppu-msr c))))
         (isa.ppc::ppu-step c)
@@ -294,35 +370,41 @@
       ;; instruction after its mtctrl
       (when (= (aref *running* k) 0) (return +cpu-go+))
       (unless (= (ppu-exc c) 0)
-        (setq *faults* (+ *faults* 1))
-        (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
-          (say-ux-call k c))
-        (when (<= *faults* 32)
-          ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
-          (if (logbitp 5 (ppu-msr c))
-                  (progn
-                   (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                        (hex (ppu-msr c) 16) " (translated) insn " (hex (translated-insn c) 8) " dar "
-                        (hex (aref (ppu-spr c) isa.ppc::+spr-dar+) 16) " dsisr " (hex (aref (ppu-spr c) isa.ppc::+spr-dsisr+) 8)
-                        " lr " (hex (ppu-lr c) 16))
-                   (when (<= *faults* 8) (say-gprs c 2)))
-              (progn
-               (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
-                    (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))
-              ;; the callers: the 64-bit ELF ABI's back chain (the word at the stack pointer) and each frame's
-              ;; saved LR at +16, in real mode only
-              (let ((sp (aref (ppu-gpr c) 1)))
-                (declare (type u64 sp))
-                (dotimes (f 4)
-                  (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
-                    (setq sp (phys-read sp 8))
-                    (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
-                      (say 2 "ps3:   called from " (hex (phys-read (+ sp 16) 8) 8)))))))))
-        (ppc-take-exception c)
-        (unless (= (ppu-exc c) 0)
-          (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
-               ": an exception the description cannot take (code " (udec (ppu-exc c)) ")")
-          (return +cpu-stop+))))))
+        (if (and (= *lv1-active* 1) (= (ppu-exc c) isa.ppc::+exc-hcall+))
+            (progn
+              (lv1-hcall k c)
+              (when (= *lv1-halted* 1) (return +cpu-stop+))
+              (when (= (aref *lv1-paused* k) 1) (return +cpu-go+)))
+            (progn
+              (setq *faults* (+ *faults* 1))
+              (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
+                (say-ux-call k c))
+              (when (<= *faults* 32)
+                ;; the instruction is read at a real address only in real mode (MSR[IR] clear)
+                (if (logbitp 5 (ppu-msr c))
+                    (progn
+                      (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                           (hex (ppu-msr c) 16) " (translated) insn " (hex (translated-insn c) 8) " dar "
+                           (hex (aref (ppu-spr c) isa.ppc::+spr-dar+) 16) " dsisr " (hex (aref (ppu-spr c) isa.ppc::+spr-dsisr+) 8)
+                           " lr " (hex (ppu-lr c) 16))
+                      (when (<= *faults* 8) (say-gprs c 2)))
+                    (progn
+                      (say 2 "ps3: thread " (udec k) " exception " (udec (ppu-exc c)) " at " (hex (ppu-pc c) 16) " msr "
+                           (hex (ppu-msr c) 16) " insn " (hex (phys-read (ppu-pc c) 4) 8) " lr " (hex (ppu-lr c) 8))
+                      ;; the callers: the 64-bit ELF ABI's back chain (the word at the stack pointer) and each frame's
+                      ;; saved LR at +16, in real mode only
+                      (let ((sp (aref (ppu-gpr c) 1)))
+                        (declare (type u64 sp))
+                        (dotimes (f 4)
+                          (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                            (setq sp (phys-read sp 8))
+                            (when (and (> sp 0) (< sp (- +xdr-size+ 24)))
+                              (say 2 "ps3:   called from " (hex (phys-read (+ sp 16) 8) 8)))))))))
+              (ppc-take-exception c)
+              (unless (= (ppu-exc c) 0)
+                (say 0 "ps3: thread " (udec k) " stops at " (hex (ppu-pc c) 16)
+                     ": an exception the description cannot take (code " (udec (ppu-exc c)) ")")
+                (return +cpu-stop+))))))))
 
 (defun cpu-run (until)
   "the threads to *TICKS* UNTIL, a slice each in turn (the ticks move by a slice after both) -> +CPU-GO+ or
@@ -334,10 +416,11 @@
       (declare (type u64 n))
       (dotimes (k +threads+)
         (setq *slice-i* 0)
-        (when (= (aref *running* k) 0) (thread-wake k))
-        (when (= (aref *running* k) 1)
+        (when (= *lv1-active* 1) (lv1-check-wake k (aref *threads* k)))
+        (when (and (= *lv1-active* 0) (= (aref *running* k) 0)) (thread-wake k))
+        (when (and (= (aref *running* k) 1) (or (= *lv1-active* 0) (= (aref *lv1-paused* k) 0)))
           (when (= (thread-run k n) +cpu-stop+)
             (say-cpu)
             (return-from cpu-run +cpu-stop+))))
       (setq *ticks* (+ *ticks* n) *slice-i* 0)
-      (isolate-tick))))
+      (if (= *lv1-active* 1) (lv1-tick) (isolate-tick)))))

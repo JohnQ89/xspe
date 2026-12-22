@@ -16,7 +16,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND XSPE_MODE STREQUAL "lle")
     # the shared devices it carries (the machine's dev/ areas, machine.cmake), as the kit loads them
     set(xspe_ps3_saved ${XSPE_LISP})
     set(XSPE_LISP)
-    foreach(area dev/dev dev/storage/blk dev/storage/ata)
+    foreach(area dev/dev dev/storage/blk dev/storage/ata dev/usb/ohci)
         include(${PROJECT_SOURCE_DIR}/src/${area}/files.cmake)
     endforeach()
     set(xspe_ps3_dev ${XSPE_LISP})

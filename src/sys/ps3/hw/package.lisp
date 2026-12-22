@@ -26,8 +26,12 @@
     ;; cpu.lisp
     #:+cpu-go+ #:+cpu-stop+ #:cpu-run #:cpu-reset #:say-cpu #:*threads*
     ;; boot.lisp
-    #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash
+    #:load-lv0 #:load-lv1 #:lv0ldr-handoff #:load-flash #:load-otheros
     ;; spp.lisp
     #:spp-keys-load
+    ;; lv1.lisp
+    #:*lv1-active* #:*lv1-halted* #:lv1-reset #:lv1-hcall #:lv1-irq-pending #:lv1-check-wake #:lv1-tick
+    #:lv1-fb-take #:*lv1-fb-w* #:*lv1-fb-h* #:*lv1-fb-stride* #:*lv1-fb-xdr* #:*lv1-fb-src-off* #:say-lv1
     ;; the options main.lisp declares
-    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros* #:*opt-hdd* #:*opt-hdd-rw* #:*opt-bd* #:*opt-keys*))
+    #:*opt-lv0* #:*opt-lv1* #:*opt-flash* #:*opt-ros* #:*opt-hdd* #:*opt-hdd-rw* #:*opt-bd* #:*opt-keys*
+    #:*opt-otheros*))

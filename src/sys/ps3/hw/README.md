@@ -23,6 +23,7 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `--hdd-rw` | off | the `--hdd` image is written in place, not its overlay |
 | `--bd FILE` | none | the disc of the BD drive (an ATAPI DVD-ROM drive) on the Southbridge's ATA controller 1, unit 0: an ISO |
 | `--keys FILE` | none: profiles stay encrypted | a keys file (`name = hex`), read in place: `spp_erk` and `spp_riv` decrypt the security profile for spp_verifier (`spp.lisp`) |
+| `--otheros FILE` | none | an OtherOS Linux kernel image (`dtbImage.ps3.bin`, such as Petitboot): starts at 0x100 on xspe's LV1 hypercall layer (`lv1.lisp`), with `--bd` / `--hdd` and USB HID keyboard input (`usb.lisp`) |
 
 | File | What it describes |
 | --- | --- |
@@ -46,6 +47,8 @@ The machine's modes are on its page ([../README.md](../README.md)). The lle buil
 | `spp.lisp` | spp_verifier's decryption of the security profile in place, with `--keys` (spp_erk, spp_riv) |
 | `flash.lisp` | the 16 MiB NOR flash at 0x240_1F00_0000 ([PSDEVFL]): its CFI and autoselect, the image from `--flash` or built from `--ros` |
 | `mem.lisp` | the real map: XDR in the wide space; every other real address named once and counted |
+| `lv1.lisp` | the LV1 hypervisor (`sc 1`) for `--otheros`: memory, HTAB/VAS, IRQ bitmaps/outlets, repository, VUART (`ps3av`, `sysmgr`), GPU/`ps3fb` iomap and blits, storage (`ps3rom` ATAPI, HDD, `PS3_NOTIFICATION_DEV_ID`) |
+| `usb.lisp` | the PS3 Southbridge USB OHCI controller glued to `src/dev/usb/ohci` with the shared USB 1.1 HID Boot Keyboard (`src/dev/usb/core/hidkbd.lisp`) on port 0 |
 | `cpu.lisp` | the PPU's two threads (model `cellhv`), the bus through translation, the run loop |
 | `boot.lisp` | LV0's (and later LV1's) ELF placed in XDR, the entry checked |
 | `main.lisp` | the entry: options, boot, run, summary |

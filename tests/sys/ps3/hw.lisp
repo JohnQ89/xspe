@@ -671,6 +671,56 @@
     (phys-write (patac-bm-at 1 #x14) 4 intst)
     (out "    INTST after its bits are written back (expect 0)" (phys-read (patac-bm-at 1 #x14) 4))))
 
+(defun lv1-cases ()
+  ;; Cross-page translated 64-bit load/store across two non-adjacent physical pages (0x30000 and 0x50000)
+  ;; mapped to adjacent virtual pages (0x1000 and 0x2000), plus 128-bit load/store with bit 63 set
+  (let ((c (aref *threads* 0)))
+    (declare (type ppu c))
+    (setq *now* 0 *lv1-active* 1)
+    (lv1-reset)
+    (lv1-ohci-reset)
+    (setf (ppu-msr c) #x8000000000000030 ; SF | IR | DR
+          (aref (ppu-spr c) isa.ppc::+spr-sdr1+) #x40000
+          (aref (ppu-slb-e c) 0) (ash 1 27)
+          (aref (ppu-slb-v c) 0) (ash 1 12))
+    (dotimes (i 256) (phys-write (+ #x40000 (* i 8)) 8 0))
+    ;; Map VA 0x1000 -> PA 0x30000 (hash = (1 xor 1) = 0 -> PTEG 0)
+    (phys-write #x40000 8 (logior (ash #x20 7) 1))
+    (phys-write #x40008 8 (logior #x30000 2))
+    ;; Map VA 0x2000 -> PA 0x50000 (hash = (1 xor 2) = 3 -> PTEG 3 at +0x180)
+    (phys-write #x40180 8 (logior (ash #x20 7) 1))
+    (phys-write #x40188 8 (logior #x50000 2))
+    (isa.ppc::ppc64-tlb-flush c)
+    (isa.ppc::ppc-bus-write64 #x1FFC #x1122334455667788)
+    (out "cross-page bus64: low page tail, high page head, read back"
+         (phys-read #x30FFC 4) (phys-read #x50000 4) (isa.ppc::ppc-bus-read64 #x1FFC))
+    (isa.ppc::ppc-bus-write128 #x1000 #xFEDCBA98765432100123456789ABCDEF)
+    (let ((v128 (isa.ppc::ppc-bus-read128 #x1000)))
+      (out "bus128 with bit 63 set: hi64, lo64" (ldb (byte 64 64) v128) (ldb (byte 64 0) v128)))
+    ;; LV1 hypercalls: highmem allocate/release, repository (bus_1 OHCI), GPU iomap table + FB_BLIT + intr
+    (flet ((hcall (n &optional (a0 0) (a1 0) (a2 0) (a3 0) (a4 0) (a5 0))
+             (setf (aref (ppu-gpr c) 11) n (aref (ppu-gpr c) 3) a0 (aref (ppu-gpr c) 4) a1
+                   (aref (ppu-gpr c) 5) a2 (aref (ppu-gpr c) 6) a3 (aref (ppu-gpr c) 7) a4 (aref (ppu-gpr c) 8) a5)
+             (lv1-hcall 0 c)
+             (aref (ppu-gpr c) 3)))
+      (let ((st (hcall 0 #x01000000 24 0 0))
+            (base (aref (ppu-gpr c) 4)))
+        (out "lv1_allocate_memory 16 MiB: status, base" st base)
+        (out "lv1_release_memory: status, next reset" (hcall 13 base) *lv1-mem-next*))
+      (hcall 210)
+      (hcall 221 1 #x0D000000 #x02700000 #x00900000 0)
+      (hcall 221 1 #x0C000000 #x08400000 #x00200000 0)
+      (hcall 225 1 #x601 0 #x0D010000 (logior (ash 1124 16) 644) (logior (ash 4544 32) 4544))
+      (out "lv1_gpu FB_BLIT after second iomap: xdr, src-off, w, h"
+           *lv1-fb-xdr* *lv1-fb-src-off* *lv1-fb-w* *lv1-fb-h*)
+      ;; PS3 Southbridge OHCI via phys-read at +lv1-ohci-pa+
+      (out "lv1 OHCI MMIO: HcRevision, HcRhDescriptorA, HcRhPortStatus[0]"
+           (phys-read +lv1-ohci-pa+ 4) (phys-read (+ +lv1-ohci-pa+ #x48) 4)
+           (phys-read (+ +lv1-ohci-pa+ #x54) 4)))
+    (setq *lv1-active* 0)
+    (cpu-reset))
+  nil)
+
 (defun hw-main ()
   (mem-reset)
   (syscon-cases)
@@ -688,6 +738,7 @@
   (thread-cases)
   (patac-cases)
   (encdec-cases)
+  (lv1-cases)
   (out "accesses no unit answered" *unassigned*))
 
 (hw-main)

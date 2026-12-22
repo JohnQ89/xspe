@@ -169,5 +169,11 @@ the last parameter byte (expect AF); +004 (expect 11: bit 31 cleared); +100 (exp
 +100 after 2 is written back (expect 0); source 5's input (expect 0): 0 0
 ps3: encdec: descriptor 080000060: command 4100 is not described: the run stops
 a run with command 0x4100: +100 (expect 1), source 5's input (expect 1): 1 1
+cross-page bus64: low page tail, high page head, read back: 11223344 55667788 1122334455667788
+bus128 with bit 63 set: hi64, lo64: FEDCBA9876543210 123456789ABCDEF
+lv1_allocate_memory 16 MiB: status, base: 0 8000000
+lv1_release_memory: status, next reset: 0 8000000
+lv1_gpu FB_BLIT after second iomap: xdr, src-off, w, h: 2700000 10000 464 284
+lv1 OHCI MMIO: HcRevision, HcRhDescriptorA, HcRhPortStatus[0]: 10 202 10101
 accesses no unit answered: 3
 [exit 0]

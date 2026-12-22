@@ -21,7 +21,8 @@
 
 (in-package :sys.ps3.hw)
 
-(declaim (type u32 *opt-lv0* *opt-lv1* *opt-flash* *opt-ros* *elf-at*))
+(declaim (type u32 *opt-lv0* *opt-lv1* *opt-flash* *opt-ros* *opt-otheros* *elf-at*))
+(defparameter *opt-otheros* +patac-no-arg+)
 (defparameter *elf-at* 0)                  ; the ELF's bytes in the staging area
 
 (defconstant +elf-max+ #x1000000)          ; 16 MiB: the largest image taken
@@ -83,6 +84,18 @@
   (phys-write 4 1 +syscon-protocol+)
   nil)
 (def-image-loader load-lv1 *opt-lv1* "LV1's ELF")
+
+(defun load-otheros ()
+  "place the raw OtherOS image (--otheros FILE, e.g. petitboot dtbImage.ps3.bin) at real address 0 -> 0 or error"
+  (let ((top *stage-top*))
+    (declare (type u32 top))
+    (arg-file-load (size *opt-otheros* (setq *elf-at* (stage-alloc (wrap 32 size))) 256 +elf-max+ :name name :len len)
+        "ps3" "the OtherOS image (--otheros)"
+      (dotimes (i size)
+        (phys-write i 1 (mem-read 8 (+ *elf-at* i))))
+      (setq *stage-top* top)
+      (say 1 "ps3: otheros: " (text name len) " placed at 0 (" (udec size) " bytes)")
+      0)))
 
 ;; the flash's image (flash.lisp): --flash FILE, a 16 MiB dump of the user's own console, or else
 ;; --ros FILE, the CORE_OS package's decrypted payload (+ROS-BODY+ bytes), from which the generic image is
