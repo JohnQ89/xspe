@@ -55,10 +55,35 @@
           (rsx-user-count rsx) (- (rsx-user-count rsx) 1))
     cause))
 
+;; What a display shows is hashed whole: a program that draws a little at a time with the CPU changes a few words
+;; of a buffer, and each must be seen. PRESENT-TEXTURE-HASH samples above 64 KiB, a choice for textures: there are
+;; many in a frame, and one that changes changes in most places; a machine shows one buffer a flip. Four lanes of
+;; HOST-MEM-HASH's step, so that a core runs them side by side; each step and the fold are one-to-one in each lane,
+;; so a change in one lane always gives another hash, and the fold goes lane by lane in order, so the same change in
+;; two lanes, or two words that change places, do not cancel.
+(defun rsx-picture-hash (address bytes)
+  "a hash of all BYTES of guest memory at ADDRESS, for a picture the display shows"
+  (declare (type u32 address bytes))
+  (let ((a #xCBF29CE484222325) (b #x9E3779B97F4A7C15) (c #xC2B2AE3D27D4EB4F) (d #x165667B19E3779F9)
+        (rows (ash bytes -5)) (rest (logand bytes 31)))
+    (declare (type u64 a b c d) (type u32 rows rest))
+    (macrolet ((lane (h offset)
+                 `(let ((x (wrap 64 (* (logxor ,h (mem-read 64 (wrap 32 (+ at ,offset)) :le)) #x9E3779B97F4A7C15))))
+                    (declare (type u64 x))
+                    (setq ,h (logxor x (ash x -32))))))
+      (dotimes (i rows)
+        (let ((at (wrap 32 (+ address (* 32 i)))))
+          (declare (type u32 at))
+          (lane a 0) (lane b 8) (lane c 16) (lane d 24))))
+    (let ((h (gfx-mix (gfx-mix (gfx-mix (gfx-mix bytes a) b) c) d)))
+      (declare (type u64 h))
+      (if (= rest 0) h (gfx-mix h (host-mem-hash (wrap 32 (+ address (* 32 rows))) rest))))))
+
 (defun rsx-display-check (rsx b)
   "display buffer B is shown: the first flip with more than one colour, and a flip whose bytes
    changed since B's last one with no RSX write into it (the CPU's: a PPU thread or an SPU)"
   (declare (type rsx rsx) (type u32 b))
+  (setf (rsx-display-hashed rsx) (logand (rsx-display-hashed rsx) (logxor #xFF (wrap 8 (ash 1 b)))))
   (let ((w (aref (rsx-display-width rsx) b)) (h (aref (rsx-display-height rsx) b)))
     (unless (or (>= b (rsx-display-count rsx)) (= w 0) (= h 0))
       (let* ((base (wrap 32 (+ (rsx-local-base rsx) (aref (rsx-display-offset rsx) b))))
@@ -70,17 +95,15 @@
           (setf (aref (rsx-display-written rsx) b) 0
                 (rsx-display-shown rsx) (logior (rsx-display-shown rsx) (ash 1 b)))
           (return-from rsx-display-check nil))
-        ;; large buffers with no RSX write: strided host-mem-hash (256 B per 4 KiB) + sampled uniformity
+        (setf (rsx-display-hashed rsx) (logior (rsx-display-hashed rsx) (ash 1 b)))
+        ;; large buffers with no RSX write: every byte hashed; until the first content, sampled uniformity
         (when (> span #x10000)
           (let ((first (logand (mem-read 32 base :le) #xFFFFFF00))
-                (one 1) (hash #xCBF29CE484222325))
+                (one 1) (hash (rsx-picture-hash base span)))
             (declare (type u64 first hash) (type u1 one))
-            (loop for o of-type u32 from 0 below span by #x1000 do
-              (let ((at (wrap 32 (+ base o))))
-                (setq hash (wrap 64 (* (logxor hash (host-mem-hash at (min 256 (- span o)))) #x100000001B3)))
-                (when (and (= one 1) (= (rsx-first-content rsx) 0)
-                           (/= (logand (mem-read 32 at :le) #xFFFFFF00) first))
-                  (setq one 0))))
+            (when (= (rsx-first-content rsx) 0)
+              (loop for o of-type u32 from 0 below span by #x1000 do
+                (when (/= (logand (mem-read 32 (wrap 32 (+ base o)) :le) #xFFFFFF00) first) (setq one 0))))
             (when (and (= one 0) (= (rsx-first-content rsx) 0))
               (setf (rsx-first-content rsx) (rsx-flips rsx)))
             (when (and (logbitp b (rsx-display-shown rsx)) (/= hash (aref (rsx-display-hash rsx) b)))

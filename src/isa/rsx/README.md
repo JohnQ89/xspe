@@ -102,7 +102,10 @@ buffer's bytes are hashed: `first-content` keeps the first flip showing more
 than one colour, and `cpu-frames` counts the flips whose bytes changed since
 that buffer's previous flip with no RSX write into it (`display-written`,
 which `rsx-display-wrote` sets for copies, uploads and the presenter's
-write-back). `transfers` counts NV0039 copies, `blits` NV308A uploads and
+write-back). Every byte counts (`rsx-picture-hash`, `nv406e.lisp`:
+0.16 ms for 1280 x 720 on a Ryzen 5 7500F), and the presenter takes the hash
+over (`display-hashed`) to see whether the picture must be uploaded; a buffer
+above 64 KiB that the RSX wrote is not hashed here. `transfers` counts NV0039 copies, `blits` NV308A uploads and
 NV3089 blits, `draws` and `clears` the 3D engine's, presenter or not, and
 `first-draw` the frame of the first draw. `texture-formats` keeps a bit
 for each texture format a fragment unit was on with. `GCM_SET_USER_COMMAND`

@@ -1,0 +1,12 @@
+the first picture: 102030FF, uploads 1, CPU frames 0
+the same: 102030FF, uploads 0, CPU frames 0
+one word between two samples: AABBCCFF, uploads 1, CPU frames 1
+one word before a sample: 445566FF, uploads 1, CPU frames 1
+one word in a sample: 445566FF, uploads 1, CPU frames 1
+the last word: 778899FF, uploads 1, CPU frames 1
+the same: 778899FF, uploads 0, CPU frames 0
+the same change in two lanes: 112244FF, uploads 1, CPU frames 1
+one of them again: 0000FFFF, uploads 1, CPU frames 1
+two words that change places: 0000FFFF, uploads 1, CPU frames 1
+one word, by a copy: 336699FF, uploads 1, CPU frames 0
+the same: 336699FF, uploads 0, CPU frames 1

@@ -218,6 +218,7 @@
   (display-written (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))  ; RSX writes into buffer i since its last flip
   (display-shown 0 :type u8)            ; bit i: buffer i was flipped, DISPLAY-HASH holds its bytes
+  (display-hashed 0 :type u8)           ; bit i: DISPLAY-HASH i is of the memory as buffer i's last flip found it
   (sync-addr 0 :type u32)               ; guest address +rsx-event-sync+ needs in memory (0 = active colour target 0)
   (report-zpass 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
   (report-zcull 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
@@ -267,7 +268,7 @@
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
            (rsx-texture-formats rsx) 0
-           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-sync-addr rsx) 0
+           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-display-hashed rsx) 0 (rsx-sync-addr rsx) 0
            (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0 (rsx-const-gen rsx) 0 (rsx-render-enabled rsx) 1)
      (rsx-reset-clip rsx)
      (rsx-stream-ctx-reset (rsx-stream rsx))

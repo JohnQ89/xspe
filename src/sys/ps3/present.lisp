@@ -27,7 +27,8 @@
   (vp-pw 0 :type u32) (vp-ph 0 :type u32) (vp-vx 0 :type u32) (vp-vy 0 :type u32) (vp-vw 0 :type u32) (vp-vh 0 :type u32)
   (fp-entry 0 :type u32) (fp-addr 0 :type u32) (fp-aref 0 :type u32) (fp-win 0 :type u32)
   (fp-run 0 :type u32) (fp-writes 0 :type u32) (fp-has-const 0 :type u32)
-  (noted 0 :type u64))                  ; the targets, run and transfers of the last RSX-NOTE-TARGETS
+  (noted 0 :type u64)                   ; the targets, run and transfers of the last RSX-NOTE-TARGETS
+  (picture 0 :type u64))                ; the hash of the display buffer being shown, all of it
 
 (declaim (type rsx-shaders *rsx-shaders*) (type u8 *present-write-back*) (type gfx *present-display-gfx*))
 (defvar *rsx-shaders* (make-rsx-shaders))
@@ -236,7 +237,7 @@
         (rsx-texture-face-bytes (gfx-ref g texture u format) (gfx-ref g texture u layout) (gfx-ref g texture u width)
                                 (gfx-ref g texture u height) (gfx-ref g texture u depth) (gfx-ref g texture u pitch)
                                 (gfx-ref g texture u border) (gfx-ref g texture u levels)))
-     rsx-texture-upload)))
+     rsx-texture-upload :picture-hash-form (rsh-picture *rsx-shaders*))))
 
 (defun rsx-prepare-textures (p rsx mask)
   (declare (type present p) (type rsx rsx) (type u32 mask))
@@ -402,6 +403,12 @@
           (gfx-ref g texture 0 layout) (gfx-code texture-layout linear) (gfx-ref g texture 0 pitch) (aref (rsx-display-pitch rsx) b)
           (gfx-ref g texture 0 width) w (gfx-ref g texture 0 height) h (gfx-ref g texture 0 depth) 1
           (gfx-ref g texture 0 levels) 1 (gfx-ref g texture 0 border) 0)
+    ;; the flip hashed the buffer (RSX-DISPLAY-CHECK), but for one the RSX or a copy wrote
+    (setf (rsh-picture *rsx-shaders*)
+          (if (logbitp b (rsx-display-hashed rsx))
+              (aref (rsx-display-hash rsx) b)
+              (rsx-picture-hash (wrap 32 (gfx-ref g texture 0 address))
+                                (wrap 32 (* h (max (aref (rsx-display-pitch rsx) b) (* w 4)))))))
     (let ((entry (present-texture-image p g 0 2)))
       (if (= entry 0) 0 (present-replay-tex-image (- entry 1))))))
 

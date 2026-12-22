@@ -1,0 +1,14 @@
+present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
+the first picture: 00000000, uploads 1, CPU frames 0
+the same: 00000000, uploads 0, CPU frames 0
+one word between two samples: 00000000, uploads 1, CPU frames 1
+one word before a sample: 00000000, uploads 1, CPU frames 1
+one word in a sample: 00000000, uploads 1, CPU frames 1
+the last word: 00000000, uploads 1, CPU frames 1
+the same: 00000000, uploads 0, CPU frames 0
+the same change in two lanes: 00000000, uploads 1, CPU frames 1
+one of them again: 00000000, uploads 1, CPU frames 1
+two words that change places: 00000000, uploads 1, CPU frames 1
+one word, by a copy: 00000000, uploads 1, CPU frames 0
+the same: 00000000, uploads 0, CPU frames 1
+[exit 0]

@@ -639,8 +639,8 @@
   (declare (ignore p g u use image face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
   0)
 
-(defmacro present-replay-ensure-gfx-texture ((p g u use bytes-form upload-fn))
-  (declare (ignore p g u use bytes-form upload-fn))
+(defmacro present-replay-ensure-gfx-texture ((p g u use bytes-form upload-fn &key picture-hash-form))
+  (declare (ignore p g u use bytes-form upload-fn picture-hash-form))
   0)
 
 (defmacro present-replay-prepare-gfx-unit
