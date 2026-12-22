@@ -490,6 +490,9 @@ int64_t lv2_cond_free(uint32_t c) { return LV2_CALL(0, "a condition", sys_cond_d
 #define PAGE_1M 0x400u  /* SYS_MEMORY_PAGE_SIZE_1M and _64K (src/sys/ps3/lv2/lv2.lisp) */
 #define PAGE_64K 0x200u
 #define ACCESS_ANY 0xFu /* SYS_MEMORY_ACCESS_RIGHT_ANY */
+/* SPU threads may cause page faults too: LV2 watches no area that they may enter and that does not say so (a PS3 of 4.92,
+ * tests/lv2/fault.c). They may enter this one, so that a kit's SPU programs can read guest memory */
+#define FAULTS_SPU 0x10000u
 #define PROT_RW 0x40000u
 #define NO_SHM_KEY 0xFFFF000000000000ull
 #define AREA_UNIT 0x10000000u /* an area's size and place are whole 256 MiB */
@@ -530,8 +533,8 @@ static uint32_t mem_map(uint32_t page)
 {
 	uint32_t area = 0, id[MEM_PARTS], got, i;
 	uint64_t size = (CTIL_MEM_SIZE + AREA_UNIT - 1) / AREA_UNIT * AREA_UNIT;
-	if (LV2_CALL(0, "guest memory's addresses", sys_mmapper_allocate_address, size, page | ACCESS_ANY, AREA_UNIT,
-		     lv2_ptr(&area)))
+	if (LV2_CALL(0, "guest memory's addresses", sys_mmapper_allocate_address, size,
+		     page | ACCESS_ANY | FAULTS_SPU, AREA_UNIT, lv2_ptr(&area)))
 		return 0;
 	for (got = 0; got < MEM_PARTS; got++) {
 		const struct mem_part *p = &mem_parts[got];

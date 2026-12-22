@@ -47,7 +47,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_threads lv2_files lv2_args lv2_trap lv2_pads lv2_port lv2_sound lv2_blocks
-            lv2_ahead lv2_rename lv2_rename_cut lv2_spus lv2_show_gcm lv2_show_rsx)
+            lv2_ahead lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_table lv2_show_gcm lv2_show_rsx)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
     endif()
     if(lv2_flash_given)
@@ -63,9 +63,11 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # which every frame says its number; blocks: the sound of the machines that give it in blocks;
         # ahead: the same in a build with no wait, by a machine that runs ahead of the port;
         # rename: a file that takes another's place; rename_cut: the same, stopped after each step
+        # fault: what 327 takes, and an access that waits for its memory, the answers a console's (fault.console);
+        # fault_table: the answers alone, on the deterministic scheduler
         set(lv2_core_args -DCTIL=$<TARGET_FILE:ctil> -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
-        foreach(t memory clock threads files args trap pads port sound blocks ahead rename rename_cut)
+        foreach(t memory clock threads files args trap pads port sound blocks ahead rename rename_cut fault fault_table)
             set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
@@ -85,6 +87,18 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(name rename)
                 set(want "rename, cut: PASS")
                 set(defs -DLV2_CUT -include cut.h)
+            elseif(t MATCHES "^fault")
+                set(name fault)
+                set(want "fault: DONE")
+                set(defs -DPROBE_WAIT_MS=0u -DCTIL_WINDOW_LV2)
+                set(more -DMORE=lv2/scrlv2.c$<SEMICOLON>window/winlv2.c$<SEMICOLON>window/lv2gcm.c
+                    -DSAID=${CMAKE_CURRENT_LIST_DIR}/fault.console)
+                if(t STREQUAL "fault")
+                    set(want "probe: OK  LET IT GO ON, 57\nprobe: OK  IT WENT ON, AND THE WORD IS THERE\nprobe: DONE[^\n]+\nfault: DONE")
+                    list(APPEND more -DREAL=ON)
+                else()
+                    list(APPEND defs -DFAULT_TABLE)
+                endif()
             elseif(t STREQUAL "pads")
                 set(defs -UCTIL_INPUT_NONE)
             elseif(t MATCHES "^(port|sound|blocks|ahead)$")

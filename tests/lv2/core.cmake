@@ -3,7 +3,10 @@
 # as the kit is and run in the PS3 kit of this build.
 # cmake -DNAME=<name> -DWANT=<regular expression of the log's end> -DSTATUS=<n> [-DDEFS=<-D...>] [-DTXT=<xspe.txt>]
 #       -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
-#       [-DFLASH=<a PS3's dev_flash>] [-DMORE=<more sources, under tools/ctil/resolute>] [-DSOUND=<sha256>] -P core.cmake
+#       [-DFLASH=<a PS3's dev_flash>] [-DMORE=<more sources, under tools/ctil/resolute>] [-DSOUND=<sha256>]
+#       [-DSAID=<file>] [-DREAL=ON] -P core.cmake
+# SAID: the log has the lines of this file, one after the other but for the "TRYING" lines (probe.h).
+# REAL: on host threads and in real time, not on the deterministic scheduler.
 # SOUND: what the console played (the kit's --audio-out, stereo s16le) is of this hash.
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
@@ -26,12 +29,16 @@ set(flash)
 if(FLASH)
     set(flash --flash ${FLASH})
 endif()
+set(mode --deterministic)
+if(REAL)
+    set(mode)
+endif()
 set(sound)
 if(SOUND)
     set(sound --audio-out ${OUT}/sound.raw)
 endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY XDG_DATA_HOME=${OUT}/data
-        ${KIT} --no-gpu --deterministic --fs-root ${OUT}/fs ${flash} ${sound} --tty ${OUT}/tty.log ${OUT}/${NAME}.elf
+        ${KIT} --no-gpu ${mode} --fs-root ${OUT}/fs ${flash} ${sound} --tty ${OUT}/tty.log ${OUT}/${NAME}.elf
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 100)
 file(WRITE ${OUT}/log.txt "${out}${err}")
 if(NOT rc EQUAL 0)
@@ -47,6 +54,14 @@ if(NOT log MATCHES "${WANT}\nkit: exit status ${STATUS}\n$")
 endif()
 if(NOT "${out}${err}" MATCHES "process exit ${STATUS}\n")
     message(FATAL_ERROR "the program did not end with status ${STATUS}; see ${OUT}/log.txt")
+endif()
+if(SAID)
+    file(READ ${SAID} said)
+    string(REGEX REPLACE "probe: TRYING [^\n]*\n" "" plain "${log}")
+    string(FIND "${plain}" "${said}" at)
+    if(at LESS 0)
+        message(FATAL_ERROR "the log does not have the lines of ${SAID}:\n${plain}")
+    endif()
 endif()
 if(SOUND)
     file(SHA256 ${OUT}/sound.raw s)

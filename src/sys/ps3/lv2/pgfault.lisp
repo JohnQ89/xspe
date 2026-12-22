@@ -12,8 +12,7 @@
 ;;;; sys_ppu_thread_get_page_fault_context gives the waiting thread's
 ;;;; registers. The numbers, the checks, their codes and the event follow
 ;;;; RPCS3's sys_mmapper.cpp, sys_ppu_thread.cpp and Thread.cpp [RPCS3]
-;;;; (facts only); it gives no registers, so that they are those of the
-;;;; access is (unverified).
+;;;; (facts only), which gives no registers.
 ;;;;
 ;;;; No access of a process that never asks pays for this, nor one to mapped
 ;;;; memory of one that does: the pages of a watched area that have nothing
@@ -22,10 +21,12 @@
 ;;;; whose handler runs PAGE-FAULT-ENTRY on the thread's own host thread.
 ;;;; The thread waits there, inside a host instruction, its guest registers
 ;;;; in the host's: a run on the deterministic scheduler has one host thread
-;;;; for all, which cannot wait, so there the process is told that there is
-;;;; no such call.
+;;;; for all, which cannot wait. There the call answers as ever, and no
+;;;; access stops: the run says so.
 ;;;;
-;;;; The registers of the context are the thread's at the start of the
+;;;; What a PS3 of 4.92 answered (tests/lv2/fault.c, 2026-12-22): the checks
+;;;; of 327 and their order, and that the context's pc is the access itself.
+;;;; Here the registers of the context are the thread's at the start of the
 ;;;; recompiled block that made the access (at the instruction itself where
 ;;;; the PPU is interpreted).
 ;;;;
@@ -96,18 +97,22 @@
          (if gone (page-fault-refused ea 2) 1))))))
 
 (deflv2 327 "sys_mmapper_enable_page_fault_notification" ((start-addr u32) (event-queue-id u32))
-  (let ((a (mm-area-of start-addr)))
+  (let* ((a (mm-area-of start-addr)) (flags (if (= a mm-area-max) 0 (aref *mm-area-flags* a))))
     (cond ((or (= a mm-area-max) (/= (aref *mm-area-base* a) start-addr)) cell_einval)
           ((= (obj-find event-queue-id obj-equeue) obj-max) cell_esrch)
+          ;; SPUs may enter the area (no right said is every right), and it does not say that they may cause faults
+          ((and (or (/= (logand flags 3) 0) (= (logand flags #xFF) 0))
+                (= (logand flags sys_memory_page_fault_notification_spu_allow) 0))
+           cell_einval)
           ((/= (aref *mm-area-watch* a) 0) cell_ebusy)
-          ((or (not (sched-host-mode-p))
-               (/= (host-mem-guard start-addr (aref *mm-area-size* a) 1) 0))
-           (if (sched-host-mode-p)
-               (lib:say 1 "mmapper: the page faults of the area at " (hex start-addr 8)
-                        " are not watched (CELL_ENOSYS): this host cannot take the rights from guest memory")
-               (lib:say 1 "mmapper: the page faults of the area at " (hex start-addr 8)
-                        " are not watched (CELL_ENOSYS): the deterministic scheduler has one host thread, which"
-                        " cannot wait in an access"))
+          ((not (sched-host-mode-p))
+           (lib:say 1 "mmapper: the page faults of the area at " (hex start-addr 8)
+                    " send no event: the deterministic scheduler has one host thread, which cannot wait in an access")
+           (setf (aref *mm-area-watch* a) event-queue-id)
+           cell_ok)
+          ((/= (host-mem-guard start-addr (aref *mm-area-size* a) 1) 0)
+           (lib:say 1 "mmapper: the page faults of the area at " (hex start-addr 8)
+                    " are not watched (CELL_ENOSYS): this host cannot take the rights from guest memory")
            cell_enosys)
           (t (setf (aref *mm-area-watch* a) event-queue-id)
              (dotimes (i obj-max)

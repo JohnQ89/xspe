@@ -240,28 +240,43 @@ The XMB starts a program with no options, and a console shows nobody its TTY. So
 
 A GBA kit (`XSPE_GPU=sw`, interpreted, no window, audio or input host) asks its host for 62 functions. The core
 answers those that are not the screen's with these syscalls. The last column says what is known of each on a console:
-**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **F**, the first program
-(`tests/lv2/first.c`) made it there on 2026-12-22 and LV2 answered 0; **?**, nothing. All have run in
+**C**, Amberlith's source makes it in a run that a console with HEN 4.92 finished; **P**, a program of `tests/lv2`
+(`first.c`, `probe.c`, `fault.c`) made it there on 2026-12-22 and LV2 answered as the core expects; **?**, nothing. All have run in
 the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 
 | For | Syscalls | Console |
 |---|---|---|
 | guest memory: one area of 256 MiB of addresses for a GBA, memory behind the parts the build names | 330 `sys_mmapper_allocate_address`, 332 `sys_mmapper_allocate_shared_memory` | C |
-| | 334 `sys_mmapper_map_shared_memory` (337, which PSL1GHT uses, takes no address) | ? |
-| | 335, 329, 331 (all given back before a second try with 64 KiB pages), 352 `sys_memory_get_user_memory_size` | ? |
-| memory of the resolute's own | 348 `sys_memory_allocate` | ? |
+| | 334 `sys_mmapper_map_shared_memory` (337, which PSL1GHT uses, takes no address) | P |
+| | 335, 329, 331 (all given back before a second try with 64 KiB pages), 352 `sys_memory_get_user_memory_size` | P |
+| memory of the resolute's own | 348 `sys_memory_allocate` | P |
 | an access where guest memory has no part: its last words | 128 `sys_event_queue_create`, 130 `sys_event_queue_receive` | C |
-| | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context`. If LV2 refuses 327, the run goes on without the watch. The PS3's kit refuses 327 with `--deterministic`, which has no watch | ? |
+| | 327 `sys_mmapper_enable_page_fault_notification`, 58 `sys_ppu_thread_get_page_fault_context` (below). If LV2 refuses 327, the run goes on without the watch. In the PS3's kit with `--deterministic` it is taken and no access stops | P |
 | the clock | `mftb`, 147 `sys_time_get_timebase_frequency`, 145 `sys_time_get_current_time`, 141 `sys_timer_usleep` | C |
 | the TTY | 403 `sys_tty_write` | C |
 | files | 801 open, 802 read, 803 write, 804 close, 808 stat, 809 fstat, 811 mkdir, 814 unlink, 818 lseek, 834 chmod | C |
-| | 820 fsync | F |
-| | 812 rename | ? |
-| a folder's names | 805 opendir, 806 readdir, 807 closedir | ? |
+| | 812 rename, which is refused with `EEXIST` onto a file that is there; 820 fsync, about 10 ms for a small file | P |
+| a folder's names | 805 opendir, 806 readdir, 807 closedir | P |
 | threads | liblv2's `sys_ppu_thread_create` and `sys_ppu_thread_exit`, which lay out and free a thread's storage, and 44 `sys_ppu_thread_join` | C |
 | locks | 100 to 102 and 104 (mutex), 105 to 108 (condition) | C |
 | the end | liblv2's `sys_process_exit` | C |
 | the end after a trap | 22 `_sys_process_exit` | ? |
+
+**What 327 takes.** A PS3 of 4.92 was asked 96 times (`tests/lv2/fault.c`; its words are `tests/lv2/fault.console`, and the
+PS3's kit is held to them). Pages of 1 MiB or 64 KiB, memory mapped before or after, and three kinds of queue make no
+difference:
+
+| Access rights of the area (330's flags) | without 0x10000 | with 0x10000, "SPU threads may cause page faults" |
+|---|---|---|
+| 0xF, any | 327 answers `EINVAL` | taken |
+| 0xC or 8, the PPU's alone | taken | 330 answers `EINVAL` |
+| none said | 327 answers `EINVAL`, as for 0xF | 330 answers `EINVAL` |
+
+A queue that is not there gives `ESRCH`, even for an area that would be refused; an address that is no area's start gives
+`EINVAL`; an area that is watched already, `EBUSY`. A PPU thread's access where nothing is mapped then stops it: the event
+has the key 0xFFFE000000000000, the address, the thread's id and the cause 2, 58 gives its registers with the pc at the
+access itself, and after memory is mapped there 57 lets it go on, the access made. The core's area is 0xF with 0x10000, so
+that SPU programs of a kit may read guest memory.
 
 Refused by name: save states, a fresh directory for one run (`--deterministic` needs `--fs-root`). There is no
 control mode and no network.

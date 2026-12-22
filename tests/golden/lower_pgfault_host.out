@@ -5,6 +5,9 @@ watch, not an area's start 80010002
 watch, no queue 80010005
 watch 00000000
 watch again 8001000A
+an area of SPUs too, no queue 80010005
+an area of SPUs too 80010002
+an area with the flag and no SPU 80010002
 recover, no fault 80010002
 receive 00000000
 source, high FFFE0000

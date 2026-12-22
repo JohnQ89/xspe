@@ -41,6 +41,7 @@
 (defconstant vm-max 8)
 (defconstant sys_vm_policy_auto_recommended 1)
 
+(defconstant sys_memory_page_fault_notification_spu_allow #x10000)
 (declaim (type (simple-array (unsigned-byte 32) (16)) *mm-area-base* *mm-area-size* *mm-area-flags* *mm-area-watch*)
          (type (simple-array (unsigned-byte 32) (8)) *vm-addr* *vm-vsize* *vm-psize* *vm-cid*)
          (type (unsigned-byte 64) *vm-total-vsize*))
@@ -143,10 +144,11 @@
     (= free 1)))
 
 (defun mm-guard (addr size on)
-  "take (ON 1) or give back (ON 0) the guest's rights to the SIZE bytes at ADDR, when their area is watched"
+  "take (ON 1) or give back (ON 0) the guest's rights to the SIZE bytes at ADDR, when their area is watched: on host
+   threads alone, as nobody could wait in an access else (pgfault.lisp)"
   (declare (type (unsigned-byte 32) addr size) (type (unsigned-byte 8) on))
   (let ((a (mm-area-of addr)))
-    (when (and (< a mm-area-max) (/= (aref *mm-area-watch* a) 0))
+    (when (and (< a mm-area-max) (/= (aref *mm-area-watch* a) 0) (sched-host-mode-p))
       (host-mem-guard addr size on)))
   nil)
 
@@ -174,9 +176,9 @@
           ((> size #xFFFFFFFF) cell_enomem)
           ((not (or (= page 0) (= page sys_memory_page_size_64k) (= page sys_memory_page_size_1m)))
            cell_einval)
-          ;; access rights with SPU page-fault notification need an SPU right
-          ((and (/= (logand flags #xFF) 0) (/= (logand flags #x10000) 0) (= (logand flags 3) 0))
-           cell_einval)
+          ;; SPU page-fault notification needs an SPU right that is said (a PS3 of 4.92: no right said is refused too,
+          ;; where [RPCS3] takes it)
+          ((and (/= (logand flags sys_memory_page_fault_notification_spu_allow) 0) (= (logand flags 3) 0)) cell_einval)
           ((not (or (= align #x10000000) (= align #x20000000) (= align #x40000000) (= align #x80000000)))
            cell_ealign)
           ;; as sys_memory_allocate here: a null out-pointer

@@ -6,7 +6,8 @@
 ;; Then it takes the memory away (335) and starts a thread that loads from
 ;; the same address: a second event, the memory mapped again, and the load
 ;; finds what was stored. Each call's result is kept for the test to print.
-;; Where 327 answers an error (the deterministic scheduler) it ends at once.
+;; What 327 and 330 refuse is asked first, as a PS3 answers it (tests/lv2/fault.c).
+;; Where no access stops (the deterministic scheduler) it ends after 327.
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -14,7 +15,7 @@
     `(main-p
       (lis 30 4)
       ;; an area of 256 MiB with pages of 1 MiB, 1 MiB of memory, a queue of 4 events
-      (lis 3 #x1000) (li 4 #x400) (lis 5 #x1000) (addi 6 30 #x100) ,@(syscall 330)
+      (lis 3 #x1000) (lis 4 1) (ori 4 4 #x40F) (lis 5 #x1000) (addi 6 30 #x100) ,@(syscall 330)
       (stw 3 #x120 30)
       (li 3 -1) (rldicr 3 3 48 15) (lis 4 #x10) (li 5 #x400) (addi 6 30 #x104) ,@(syscall 332)
       (stw 3 #x124 30)
@@ -26,6 +27,13 @@
       (lwz 3 #x100 30) (lwz 4 #x108 30) ,@(syscall 327) (stw 3 #x134 30)
       (cmpwi 3 0) (bne p-end)
       (lwz 3 #x100 30) (lwz 4 #x108 30) ,@(syscall 327) (stw 3 #x138 30)
+      ;; an area that SPUs may enter and that does not say that they may cause faults: a queue that is none is said
+      ;; first; and that said with no SPU's right
+      (lis 3 #x1000) (li 4 #x40F) (lis 5 #x1000) (addi 6 30 #x1B0) ,@(syscall 330)
+      (lwz 3 #x1B0 30) (li 4 5) ,@(syscall 327) (stw 3 #x1A0 30)
+      (lwz 3 #x1B0 30) (lwz 4 #x108 30) ,@(syscall 327) (stw 3 #x1A4 30)
+      (lis 3 #x1000) (lis 4 1) (ori 4 4 #x400) (lis 5 #x1000) (addi 6 30 #x1B4) ,@(syscall 330) (stw 3 #x1A8 30)
+      (lwz 3 #x1BC 30) (cmpwi 3 0) (bne p-end)
       ;; the address: 1 MiB and #x23458 into the area
       (lwz 29 #x100 30) (addis 29 29 #x12) (addi 29 29 #x3458)
       ;; no thread waits yet: 57 and 58 of the main thread itself
@@ -79,6 +87,7 @@
   (mem-write 32 (+ prog-data #x78) (pgf-label loader))
   (mem-write 32 (+ prog-data #x110) sys_sync_fifo)
   (mem-write 32 (+ prog-data #x114) sys_ppu_queue)
+  (mem-write 32 (+ prog-data #x1BC) (if (sched-host-mode-p) 0 1))
   (sched-run cpu max)
   (show-kept "area" #x120)
   (show-kept "memory" #x124)
@@ -86,8 +95,11 @@
   (show-kept "watch, not an area's start" #x12C)
   (show-kept "watch, no queue" #x130)
   (show-kept "watch" #x134)
-  (when (= (mem-read 32 (+ prog-data #x134)) 0)
-    (show-kept "watch again" #x138)
+  (show-kept "watch again" #x138)
+  (show-kept "an area of SPUs too, no queue" #x1A0)
+  (show-kept "an area of SPUs too" #x1A4)
+  (show-kept "an area with the flag and no SPU" #x1A8)
+  (when (and (= (mem-read 32 (+ prog-data #x134)) 0) (sched-host-mode-p))
     (show-kept "recover, no fault" #x13C)
     (show-kept "receive" #x140)
     (show-kept "source, high" #x148)
