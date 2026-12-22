@@ -1199,6 +1199,57 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	return r ? fs_error(r) : 0;
 }
 
+/* FROM takes the name TO, and the place of a file that has it. LV2 renames onto no file that is there [RPCS3]
+ * (lv2/sys_fs.cpp, facts only; no console has said so yet): one that does has done it all at the first call. Else by
+ * the steps of a close: FROM becomes TO.new, the old file is removed, TO.new takes its name. The power can go at any
+ * point: TO is the old file, or the next open finds TO.new. A folder takes no other folder's place */
+int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32_t tlen)
+{
+	char f[PATH_BYTES], t[PATH_BYTES], whole[PATH_BYTES], left[PATH_BYTES];
+	struct lv2_stat sf = { 0 }, st = { 0 };
+	int is_whole; /* FROM is TO.new already */
+	int64_t r;
+	if (fs_path(from, flen, f) || fs_path(to, tlen, t) || fs_beside(whole, t, FS_NEW) || fs_beside(left, f, FS_NEW))
+		return FS_EINVAL;
+	is_whole = !strcmp(f, whole);
+	r = LV2_CALL(LV2_ENOENT, f, sys_fs_stat, lv2_ptr(f), lv2_ptr(&sf));
+	if ((uint32_t)r == LV2_ENOENT && fs_recover(f))
+		r = LV2_CALL(0, f, sys_fs_stat, lv2_ptr(f), lv2_ptr(&sf));
+	if (r)
+		return fs_error(r);
+	if (!strcmp(f, t))
+		return 0;
+	fs_changes++;
+	r = LV2_CALL(LV2_EEXIST, f, sys_fs_rename, lv2_ptr(f), lv2_ptr(t));
+	if ((uint32_t)r == LV2_EEXIST) {
+		r = LV2_CALL(0, t, sys_fs_stat, lv2_ptr(t), lv2_ptr(&st));
+		if (r)
+			return fs_error(r);
+		if ((st.mode & S_FMT) == S_DIR)
+			return (sf.mode & S_FMT) == S_DIR ? FS_ENOTEMPTY : FS_EISDIR;
+		if ((sf.mode & S_FMT) == S_DIR)
+			return FS_ENOTDIR;
+		if (!is_whole) {
+			LV2_CALL(LV2_ENOENT, whole, sys_fs_unlink, lv2_ptr(whole));
+			r = LV2_CALL(0, f, sys_fs_rename, lv2_ptr(f), lv2_ptr(whole));
+			if (r)
+				return fs_error(r);
+		}
+		r = LV2_CALL(0, t, sys_fs_unlink, lv2_ptr(t));
+		if (r) { /* the old one stays, and the new one under the name it had */
+			if (!is_whole)
+				LV2_CALL(0, whole, sys_fs_rename, lv2_ptr(whole), lv2_ptr(f));
+			return fs_error(r);
+		}
+		r = LV2_CALL(0, whole, sys_fs_rename, lv2_ptr(whole), lv2_ptr(t));
+	}
+	if (r)
+		return fs_error(r);
+	/* nor is a file FROM found again (fs_recover) */
+	LV2_CALL(LV2_ENOENT, left, sys_fs_unlink, lv2_ptr(left));
+	return 0;
+}
+
 /* -- listing: one folder's names kept, in order, so that a walk by index reads the folder once -- */
 
 #define LIST_MAX 4096u

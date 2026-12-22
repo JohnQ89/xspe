@@ -39,7 +39,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_threads lv2_files lv2_args lv2_trap lv2_pads lv2_port lv2_sound lv2_blocks
-            lv2_ahead lv2_show_gcm lv2_show_rsx)
+            lv2_ahead lv2_rename lv2_rename_refused lv2_show_gcm lv2_show_rsx)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
     endif()
     if(lv2_flash_given)
@@ -53,10 +53,12 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # their locks, files, the options; and a trap, whose last words are in the log. pads: the input back end
         # against a console's side of its own; port: the sound's against a port of its own; sound: the sound itself, in
         # which every frame says its number; blocks: the sound of the machines that give it in blocks;
-        # ahead: the same in a build with no wait, by a machine that runs ahead of the port
+        # ahead: the same in a build with no wait, by a machine that runs ahead of the port;
+        # rename: a file that takes another's place, and rename_refused the same on an LV2 that refuses it
         set(lv2_core_args -DCTIL=$<TARGET_FILE:ctil> -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
-        foreach(t memory clock threads files args trap pads port sound blocks ahead)
+        foreach(t memory clock threads files args trap pads port sound blocks ahead rename rename_refused)
+            set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
             set(txt)
@@ -71,6 +73,10 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             elseif(t STREQUAL "trap")
                 set(want "kit: trap:\nkit: the index is out of range at a test\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")
                 set(status 70)
+            elseif(t STREQUAL "rename_refused")
+                set(name rename)
+                set(want "rename, refused: PASS")
+                set(defs -DLV2_RENAME_REFUSED -include refuse.h)
             elseif(t STREQUAL "pads")
                 set(defs -UCTIL_INPUT_NONE)
             elseif(t MATCHES "^(port|sound|blocks|ahead)$")
@@ -82,7 +88,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 endif()
             endif()
             add_test(NAME lv2_${t}
-                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_${t}.rsp -DNAME=${t}
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_${t}.rsp -DNAME=${name}
                     "-DTXT=${txt}" "-DWANT=${want}" -DSTATUS=${status} "-DDEFS=${defs}" ${more}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_${t}
                     -P ${xspe_tests}/lv2/core.cmake)
