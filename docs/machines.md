@@ -113,8 +113,8 @@ checks that it does). Replace both when the machine's first area is written.
 families can be grouped incrementally without moving unrelated boards:
 
 - **1-level board:** `src/sys/<board>/machine.cmake` (selected with `-DXSPE_MACHINE=<board>`).
-- **2-level family board:** `src/sys/<family>/<board>/machine.cmake` (for example `src/sys/mac/quadra800/`,
-  `src/sys/cdc/cdc6600/`, `src/sys/arcade/midway8080/`, `src/sys/home/msx1/`). Select explicitly with
+- **2-level family board:** `src/sys/<family>/<board>/machine.cmake` (for example `src/sys/mac/quadra800/`
+  and `src/sys/android/arm64/`). Select explicitly with
   `-DXSPE_MACHINE=<family>/<board>`, or by unique short alias `-DXSPE_MACHINE=<board>`. If two families share a
   `<board>` name, the short alias is refused with the list of `<family>/<board>` choices and each colliding board must
   opt in with `set(XSPE_MACHINE_QUALIFIED ON)` (`tools/ci/check-sys.py`).

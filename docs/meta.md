@@ -523,7 +523,7 @@ Run-time passes, in order, all linear or near-linear in the region's size:
 
 ### Build time pays, run time does not (src/isel/grv.lisp)
 
-The run-time graph is `src/isel/grv.lisp`, one layer for every back end: the GPU's first (i915's EU,
+The run-time graph is `src/core/grv.lisp`, one layer for every back end: the GPU's first (i915's EU,
 then Mali, Adreno, CUDA, DXIL, DXBC, each with its own node set instead of SPIR-V), the CPU's P3 later.
 Every decision that can be made when the kit is built is made then:
 

@@ -33,7 +33,7 @@ and the back end layer that already exists. `src/os/xbox` and `src/isa/dx12` nam
 | Machine hook | `src/sys/xsx/main.lisp` (step 2) | the two calls the HLE makes into the presenter; `src/sys/nx/gpupresent.lisp` is the same kind of glue for its engine |
 
 The guest's D3D12 is not a presenter back end. It is a source of `core:gfx` state, as the Maxwell engine
-(`src/isa/sm53`) and the RSX are. Its objects are described in `defdx12`; the presenter draws what they say.
+(`src/isa/nvsass`) and the RSX are. Its objects are described in `defdx12`; the presenter draws what they say.
 
 ## What holds what
 

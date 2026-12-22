@@ -39,7 +39,7 @@ The pipeline, the `a32-regen` target of `tools/sailscaf/CMakeLists.txt`:
    `Shift_C`, `A32ExpandImm_C`) are not copied, so the stubs list them as
    primitives, with the form each takes here. (`tools/sailscaf`'s parser,
    ScarletNX's, does not read all of `v8_base.sail`.)
-2. `sailscaf --arm32` reads that copy and writes `src/isa/a32/gen/enc.lisp`
+2. `sailscaf --arm32` reads that copy and writes `src/isa/arm/a32/gen/enc.lisp`
    (one `defa32enc` for each root's clause) and, where none is,
    `gen/stubs.lisp` (the decode and execute functions as comments).
 
@@ -82,7 +82,7 @@ instructions'.
 
 ## The state
 
-`src/isa/a32/state.lisp`, one state for three ISAs (`defisa a32`, `t32`,
+`src/isa/arm/a32/state.lisp`, one state for three ISAs (`defisa a32`, `t32`,
 `t16`, each `:state arm`, as the MIPS models share theirs):
 
 | Declaration | What |
@@ -255,7 +255,7 @@ the pc through `ALUWritePC`); the ISA in scope makes the difference here.
 
 ## Tests
 
-`tests/isa/a32`: `a32_sem` runs words that llvm-mc encoded (`--triple
+`tests/isa/arm/a32`: `a32_sem` runs words that llvm-mc encoded (`--triple
 armv8a`, and `thumbv8a` for Thumb) through the step, on values worked out
 by hand from the Arm ARM's rules (the Sail the stubs quote), with the edge
 cases of each group: the shifter's amounts 0, 32 and above, RRX, the

@@ -104,7 +104,7 @@ subleq, `XSPE_ENABLE_TESTING=ON`). The aim: `XSPE_HOST=a32`, so that armeabi-v7a
 The work stopped at the coordinator's order. Where it stopped:
 
 Done (WIP commit):
-- `src/isa/a32/model/v7a.lisp` (armeabi-v7a floor: ARMv7-A, Thumb-2, VFPv3-D16), `v7aneon.lisp` (with NEON,
+- `src/isa/arm/a32/model/v7a.lisp` (armeabi-v7a floor: ARMv7-A, Thumb-2, VFPv3-D16), `v7aneon.lisp` (with NEON,
   D32), `v5te.lisp` (armeabi: ARMv5TE User, soft float, `:fetch-bytes 4`). Not in any build list yet.
 - `src/isel/guest-a32.lisp`: the host-neutral reading of the A32 semantics (the condition AL, the IT state,
   the slots, `a32-canon`, `a32-writes`), moved out of `a32x86.lisp`. `isel_a32` and `isel_prove_a32` pass.
@@ -113,18 +113,18 @@ Done (WIP commit):
   writes as `:clobbers (:cpsr)`, T16 `:low-regs`, the traps on Rd 13/15 removed (the map never gives them),
   static values as register leaves (`a32-leaf-p`, `a32-leaf-cost`), `a32-pick-set` (A32 or Thumb by price).
   On v7a: 178 A32 tiles, 240 Thumb tiles. Its last edit (trap pruning, leaf cost) is not run yet.
-- `src/isa/a32/cost.lisp`: the price of a form = max(its semantics under generic-cpu, its fetch, bytes /
+- `src/isa/arm/a32/cost.lisp`: the price of a form = max(its semantics under generic-cpu, its fetch, bytes /
   `:fetch-bytes`); `a32-const-units`. Not in `files.cmake` yet.
 
 Next steps, in order:
 1. Run `a32.lisp` again (`sh ~/.cache/a32host/ev.sh v7a <guest-a32.lisp + a32.lisp> x2.lisp`; ev.sh loads
    core, a32 with the given models, isel core) and fix what fails.
-2. `src/isa/a32/files.cmake`: the host role. When `XSPE_HOST=a32`, add `XSPE_A32_HOST_MODEL` to the model list
+2. `src/isa/arm/files.cmake`: the host role. When `XSPE_HOST=a32`, add `XSPE_A32_HOST_MODEL` to the model list
    (after the guest models), load `cost.lisp`. Add `a32` to the `XSPE_HOST` strings in `src/files.cmake`.
 3. Guest model -> host model via `src/isel/pair.lisp` (`insn-pair-tilings`, `verify-insn-pair`, and
    `prove-insn-pair`; test `isel_a32host` in `tests/isel/tests.cmake`. Then a second guest, `sha32.lisp`
    (SH-2/SH-4 -> a32, 32-bit registers, the cheapest pair; needs the static leaves for SH's immediates).
-4. Encoders in `src/isa/a32/enc.lisp` from `gen/enc.lisp` (as `src/isa/sh/enc.lisp`: insn-match | fields), T32
+4. Encoders in `src/isa/arm/a32/enc.lisp` from `gen/enc.lisp` (as `src/isa/sh/enc.lisp`: insn-match | fields), T32
    as two halfwords (the first the high one). A host test harness: emit a plan as words, run them in the a32
    guest interpreter (the oracle), compare with the source guest's interpreter.
 5. `cmake/androidapi.cmake`: `xspe_android_host` gives a32 for armeabi-v7a and armeabi; a model from the ABI

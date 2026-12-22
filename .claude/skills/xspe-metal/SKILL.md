@@ -9,7 +9,7 @@ xspe treats the Metal 4 API and binary Metal IR (AIR 2.9) as host ISAs, just lik
 
 ## Architecture in xspe
 
-- **API ISA (`src/isa/mtl/`)**: Each Metal 4 command acts on the shared abstract graphics state (`src/core/gfx.lisp`). Generated SDK definitions live in `src/isa/mtl/gen/` (`tools/mtlgen`).
+- **API ISA (`src/isa/mtl/`)**: Each Metal 4 command acts on the shared abstract graphics state (`src/core/gfx/gfx.lisp`). Generated SDK definitions live in `src/isa/mtl/gen/` (`tools/mtlgen`).
 - **Shader ISA (`src/isa/air/`)**: AIR 2.9 LLVM bitcode wrapped in `MTLB` containers uses the 4-lane vocabulary of `src/core/shade.lisp` with a `:role :gpu` cost model.
 - **Objective-C resolute (`tools/ctil/resolute/metal/`)**: Thin MRC (`-fno-objc-arc`) files connect lowered C to `Metal.framework` and `QuartzCore.framework`. The `sdl3` resolute handles `SDL_WINDOW_METAL` and `CAMetalLayer`.
 - **Zero-cost limits (`cmake/mtllimits.cmake`)**: Configure-time device probes (`XSPE_MTL_LIMITS=device|spec`) and `defmodel` entries fold Apple GPU family features (`apple7` through `apple11`) into compile-time constants (`<build>/gen/mtllimits.{lisp,h}`).

@@ -100,7 +100,7 @@ The references give the details. Read only what the task needs:
 ## How xspe models the RSX
 
 The project translates the RSX as it translates the CPUs: as a **match problem** (`docs/isel.md`). Each method is
-an effect on the **abstract graphics state** (`src/core/gfx.lisp`). The Vulkan commands in `src/isa/vk` have their
+an effect on the **abstract graphics state** (`src/core/gfx/gfx.lisp`). The Vulkan commands in `src/isa/vk` have their
 descriptions on the same state. Thus ctil can find the cheapest Vulkan commands with the same effect. The project
 does not emulate Vulkan. The description of Vulkan is there for the matcher and the emitter.
 
@@ -117,7 +117,7 @@ does not emulate Vulkan. The description of Vulkan is there for the matcher and 
 | `src/isa/rsx/nv406e.lisp` | The channel: reference and semaphores. Also the flip methods of the GCM driver (`GCM_FLIP_COMMAND` `0xFEAC`, `GCM_FLIP_HEAD`, `GCM_DRIVER_QUEUE`) |
 | `src/isa/rsx/xfer.lisp` | NV0039, NV3062 and NV309E, NV308A, NV3089 (scaffold) |
 | `src/isa/rsx/dispatch.lisp` | `rsx-method`, which the build makes from the table. It stores the register, then it runs the body. |
-| `src/core/gfx.lisp` | `defgfxstate`, `defgfxenum`, `gs`, `gfx-code`, `gfx-draw`, `gfx-clear`, `gfx-clear-masked` |
+| `src/core/gfx/gfx.lisp` | `defgfxstate`, `defgfxenum`, `gs`, `gfx-code`, `gfx-draw`, `gfx-clear`, `gfx-clear-masked` |
 | `src/isa/vk/` | Vulkan as an ISA. `gen/` comes from `vk.xml`. Do not edit it. Configure with `-DXSPE_REGEN=ON` and build `vk_gen` instead. The `defvk` semantics are in `sem.lisp`, the pipelines in `pipe.lisp` and `vk-state-change-plan` in `cost.lisp`. The formats are in `format.lisp`, and the emitter for run time is in `emit.lisp`. Read its README. |
 | `src/isa/spirv/` | SPIR-V as an ISA (encodings and semantics), and the module builder for run time |
 | `src/isel/rsxspv.lisp` | The pair of the RSX programs and SPIR-V. At build time, the matcher covers each RSX operation with SPIR-V operations and makes emitters from the covers (`define-rsxspv-emitters`). |

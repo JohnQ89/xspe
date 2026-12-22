@@ -195,7 +195,7 @@ below enough guard bits: the aligned sum keeps at most 128 bits, the
 quotient p+7 bits, the root p+3), and `ieee-round` rounds it in any mode,
 with subnormals, overflow to infinity or to the largest finite value, and
 the flags with either tininess rule. The algorithms are those of the
-PowerPC soft float this replaces (`src/isa/ppc/sfp.lisp`), generalised to
+PowerPC soft float that this replaced, generalised to
 every format. ECL and `ctil --eval` run the reference, so they agree by
 construction.
 
@@ -370,7 +370,7 @@ operands and the flags are the ISA's.
 
 ## The float model (grv)
 
-One build switch for every back end of grv (`src/isel/grv.lisp`: i915's
+One build switch for every back end of grv (`src/core/grv.lisp`: i915's
 EU, the x86-64 CPU's, SPIR-V's), `XSPE_FLOAT_MODEL` (CMake, default
 `exact`; `src/isel/files.cmake` loads `src/isel/fmodel<model>.lisp` right
 after isel's package, which sets `*GRV-FLOAT-MODEL*`, read when the kit is

@@ -18,7 +18,7 @@ ScarletNX keeps three instruction sets in Sail: A64 (sail-arm's model, cut
 to the instructions it recompiles, `src/common/cpu/aarch64/sail/a64.sail`
 with its fixups `nx.sail`), and the Switch GPU's SM53 and SM86
 (`src/nx/gpu/shader/sail/`). This note says how xspe gets
-`src/isa/sm53`, `src/isa/nvsass` and `src/isa/a64` from them.
+`src/isa/nvsass` and `src/isa/arm/a64` from them.
 
 ## What is generated and what is written by hand
 
@@ -143,7 +143,7 @@ CTR_EL0, CNTFRQ_EL0) are state slots, not primitives.
   (`+WARP+`). A body is one lane's semantics; the step runs it for each
   active lane (exec.lisp); only the warp instructions read other lanes.
   Each `state.lisp` says where the width is used.
-* **FP.** ISA-local soft float in the style of `src/isa/ppc/sfp.lisp`,
+* **FP.** ISA-local soft float in the style of the PowerPC's (since removed),
   which the transpiler lowers to host floats where they agree. The FP rows
   of the table above stay needs of the ISAs, not core forms.
 * **A64 scope.** Everything the Switch 2's CPU has.

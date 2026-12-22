@@ -445,8 +445,8 @@ The scanout of one window/GPU pair, end to end, headless:
 |---|---|
 | `src/isel/hostisa.lisp` | the forms (`defhostisa`, `defhostcmd`, `defhostcpu`, `defhostframe`), the solver (`hostisa-solve`), the C table (`hostisa-emit-c`), the fiber switches' prices and code forms (`hostisa-switch`, `hostisa-pads`) |
 | `src/hostisa/window/x11_xcb.lisp` | x11_xcb as commands: `present-pixmap`, `wait-complete`, `poll-events`, `copy-area` (the show on a server without Present, with its split), the vblank's latch |
-| `src/hostisa/screen/sw.lisp` | the software rasterizer's picture as work, per pixel |
-| `src/hostisa/thread/unix.lisp` | a helper's hand-off, a kernel wait's CPU, the deadline wait's lateness; five host CPUs for fiber switches |
+| `src/hostisa/gpu/sw.lisp` | the software rasterizer's picture as work, per pixel |
+| `src/hostisa/platform/unix.lisp` | a helper's hand-off, a kernel wait's CPU, the deadline wait's lateness; five host CPUs for fiber switches |
 | `tests/hostisa/x11.lisp` | the frame (the guest's frame, the mixer's period, the raster, the present), solved for a guest of 6 ms and one of 11 ms; the fiber switches' forms. The ctest `isel_hostisa` checks its output |
 | `tests/hostisa/frameloop.c` | the frame loop on Xvfb: `calibrate` (the tables' numbers), `block`, `thread`, `sched` (the solver's table, `-F 1` with the frame's time fed back) |
 | `tests/hostisa/run.sh BUILD [DISPLAY]` | the tables, frameloop built with each, every mode on an Xvfb of its own (`:93`) |

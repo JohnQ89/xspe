@@ -214,7 +214,7 @@ Every package uses `CL` and `CORE`. An area that needs another uses it:
 `SYS.PS3.LV2` uses `ISA.PPC` for the PPU state contract and imports SHA-1
 and the guest structs from `LIB`; `SYS.PS3.LOADER` uses `LIB`. A pair's
 front-end works in its generic area's package (`ISEL`, `REC`) and exports
-its own entry points; `src/rec/ppcx86.lisp` makes `REC` use `ISA.PPC`.
+its own entry points; `src/rec/ppc.lisp` makes `REC` use `ISA.PPC`.
 
 * Each area's first file is `package.lisp`, with its `defpackage` and
   `:export` list. Export only what other areas use, plus the public entry

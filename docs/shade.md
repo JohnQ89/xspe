@@ -219,7 +219,7 @@ program's constants (read from guest memory at their slots), and binds them.
 ## Translation to grv (`rsxgrv.lisp`)
 
 `src/isel/rsxgrv.lisp` makes a fragment program into a graph of grv, the
-run-time RVSDG ([RVSDG20], `src/isel/grv.lisp`), for grv's back ends
+run-time RVSDG ([RVSDG20], `src/core/grv.lisp`), for grv's back ends
 (`grvrun.lisp`, `grvx64.lisp`). It has two halves.
 
 At build time each ALU operation's lane function in `fp.lisp` is made
@@ -410,14 +410,14 @@ The translator is generated from SM53's description (`define-spv-translator`,
 | Part | Where |
 |---|---|
 | program group | the abstract state's `PROGRAM`, one element for each shade-stage: `IDENTITY` the program's GPU address (slot 1 or 5), `PREFIX` a program that runs first in the same stage (slot 0, NVN's VertexA) |
-| interface | `AIN` and `AOUT` are register files of 256 words (`src/isa/sm53/state.lisp`); `MX-SPH-IFACE` (`src/dev/gpu/nvgpu/sph.lisp`) maps each word that the header names onto a `SHADE-IFACE` slot; a word with no slot is refused (reason 10) |
+| interface | `AIN` and `AOUT` are register files of 256 words (`src/isa/nvsass/sm53-state.lisp`); `MX-SPH-IFACE` (`src/dev/gpu/nvgpu/sph.lisp`) maps each word that the header names onto a `SHADE-IFACE` slot; a word with no slot is refused (reason 10) |
 | vertex inputs | generic vector v (0x80 + 16 v) is the attribute at location v, as the state's vertex attribute v |
 | vertex outputs | the position (0x70), the point size (0x6c), generic vector v as the varying at location v |
 | fragment inputs | FragCoord (0x70-0x7c, 1/w at 0x7c); generic vector v as the varying at location v, flat, smooth or noperspective; a smooth word is the value times FragCoord.w |
 | fragment outputs | registers at the end: four for each enabled colour target, then the sample mask, then the depth |
 | dual vertex program | one module, two parts (`PARTS`): VertexA's end goes on to VertexB; the header is B's with the union of the maps (`MX-SPH-DUAL`, unverified) |
 | constant banks | a storage buffer, set 1 binding 2 (the draw's data block, `host-vkp-bind-gcn`): entry 18 g + b (bind group g, bank b) at words 2 e (the bank's first word) and 2 e + 1 (its words); a word past them reads 0 |
-| textures (step 9g) | TEXS, TLDS, TLD4S, TEX and TLD (`src/isa/sm53/tex.lisp`) read the handle word OFFSET of the file `TH` (`:io :handles`) and call the core's `SHADE-TEX-SAMPLE`, `-FETCH` and `-GATHER`, one component each; the tiles of `spv.lisp` write one image instruction for a block's four components. Each handle word the module reads is a unit of set 0: the fragment stage's units 0-15, the vertex stage's 16-19. At the draw, the handle is word OFFSET of the stage's constant bank that `SET_BINDLESS_TEXTURE` selects; its TIC and TSC entries give the texture and the sampler (`MX-DERIVE-TEXTURE`). A unit that is not made refuses the draw (reason 7), and an integer texture too (reason 8) |
+| textures (step 9g) | TEXS, TLDS, TLD4S, TEX and TLD (`src/isa/nvsass/sm53-tex.lisp`) read the handle word OFFSET of the file `TH` (`:io :handles`) and call the core's `SHADE-TEX-SAMPLE`, `-FETCH` and `-GATHER`, one component each; the tiles of `spv.lisp` write one image instruction for a block's four components. Each handle word the module reads is a unit of set 0: the fragment stage's units 0-15, the vertex stage's 16-19. At the draw, the handle is word OFFSET of the stage's constant bank that `SET_BINDLESS_TEXTURE` selects; its TIC and TSC entries give the texture and the sampler (`MX-DERIVE-TEXTURE`). A unit that is not made refuses the draw (reason 7), and an integer texture too (reason 8) |
 | cache | `src/core/gfx/progs.lisp`: by address, prefix, stage and key; good while its bytes hash the same (on a 4096-bucket alias where the full span hashes unchanged, `PROGS-CHECK` refreshes the entry's serial via `TEXCACHE-RANGE-NOW`; truncated hashes still invalidate on range-invalid buckets). An entry keeps its module's units (`PROGS-UNIT`: the handle word, the sample's flags and dimension) |
 
 ## Tests

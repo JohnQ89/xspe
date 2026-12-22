@@ -1008,7 +1008,7 @@ build with `-DXSPE_MACHINE_INTERP=ON`, interprets. Its known gap (a
 recompiled game run whose state is not yet compared with the
 interpreter's) is in `src/sys/vita/README.md`, "Open items".
 
-The second guest: A32, T32 and T16 on one state (`src/isa/a32`), the zero-file auto pair
+The second guest: A32, T32 and T16 on one state (`src/isa/arm/a32`), the zero-file auto pair
 `XSPE_AUTO_PAIR_a32x86` (`cmake/pairplans.cmake`, `define-auto-pair "a32x86"` over `front.lisp` / `autopair.lisp`,
 searching A32, T32 and T16 with `:strategy :best`, `:limit 3600`), shared guest helpers in
 `src/isel/guest-a32.lisp`, and `src/rec/a32.lisp` (its map is derived by `define-auto-regmap`). The generic
@@ -1289,7 +1289,7 @@ front's (`mips-rec-rows`).
 | Part | Where |
 |---|---|
 | the pair: a guest register is a host register, 64 bits; the cover finds a 32-bit operation's form and its `MOVSXD`, a condition's `SETcc` | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`) |
-| r9 guest memory (RDRAM at its physical address), r10 the state, r11-r15 the hot registers, the scratch and the XMM registers as the PowerPC's | `src/rec/mipsx86m.lisp` |
+| r9 guest memory (RDRAM at its physical address), r10 the state, r11-r15 the hot registers, the scratch and the XMM registers as the PowerPC's | `define-auto-regmap` (`src/rec/regmap.lisp`) |
 | loads from RDRAM: the address is a plan (64 bits); the block tests that it is a sign-extended 32-bit KSEG0 or KSEG1 address in RDRAM, aligned, reads `[membase + offset]` and `BSWAP`s; any other access through the interpreter | `rec-emit-load` |
 | libultra's functions found by their code (`:via :match`, src/sys/n64/libultra.lisp: one tree over every pattern, run over the megabyte at the entry point when the CPU first reaches it): a `:thunk` site is the run loop's (`ultra-step` calls the HLE and returns to ra; blocks stop there), an `:inline` one (or `:any`) is a block of one word, `+ultra-word+`, which ends the block and whose interpreter call is the HLE (blocks link into it as into any other); a site is checked against its pattern before each use | `rec-fetch`, `rec-step`, `rec-ends-block-p`, `cpu-steps` |
 
@@ -1347,7 +1347,7 @@ for instruction, its time included.
 
 | Part | Where |
 |---|---|
-| the pair: a guest register (32 bits) in a host register's low half, read as `(wrap 32 (:reg f))` (an alias may hold anything above, the state's slot keeps it zero-extended and the map loads and stores its low word: `:gpr-bits 32`); a result zero-extended | `src/isel/guest-mips.lisp` (`mips-32-view`), `src/rec/mipsx86m.lisp` |
+| the pair: a guest register (32 bits) in a host register's low half, read as `(wrap 32 (:reg f))` (an alias may hold anything above, the state's slot keeps it zero-extended and the map loads and stores its low word: `:gpr-bits 32`); a result zero-extended | `src/isel/guest-mips.lisp` (`mips-32-view`), `define-auto-regmap` (`src/rec/regmap.lisp`) |
 | branches as the VR4300's: the condition into nnpc, the target from the branch's own pc; a delay slot the interpreter runs gets bd 1 and Cause.BT (`bt`) the condition | `mips-branch-info`, `rec-emit-branch`, `rec-emit-one` |
 | a load or store in a delay slot as anywhere else, natively; its interpreter's way gets the state after the branch's step (as a delay slot the interpreter runs) and leaves the block after it, the slot's step having made pc, npc and nnpc | `rec-access-fallback`, `rec-emit-one` |
 | register jumps (JR, JALR) as a jump taken always with its delay slot: the target, the register's low 32 bits as the jump reads them (before its link and a value in flight land), into nnpc; the block's normal end goes on through its cell, whose test of the pc makes it a one-entry cache of the target for each jump | `mips-reg-jump-info`, `rec-emit-branch`, `rec-branch-next` |
@@ -1400,7 +1400,7 @@ instruction.
 
 | Part | Where |
 |---|---|
-| the pair: the R3000A's terms (a guest register in a host register's low half, a result zero-extended) without a load delay: a load's value goes to its register | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`), `src/rec/mipsx86m.lisp` |
+| the pair: the R3000A's terms (a guest register in a host register's low half, a result zero-extended) without a load delay: a load's value goes to its register | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`), `define-auto-regmap` (`src/rec/regmap.lisp`) |
 | branches as the R3000A's; a delay slot the interpreter runs gets bd and jmp the condition and slotk the taken branch's kind (1 a jump, 2 a conditional branch), as the branch's step leaves them (`alx-slot-post`); a native slot after a taken branch leaves slota its target. A branch whose slot holds a branch or a jump ends the block before it (the Allegrex's rules for it are the interpreter's) | `rec-emit-one`, `rec-block-end-pc`, `rec-mips-model-if` |
 | loads (LQ too) from RAM: the address a plan, aligned, its physical address (AND 1FFFFFFFh: any segment, any mirror) in RAM (08000000h to 0A000000h), a load from guest memory there; VRAM, the scratchpad and a bus error through the interpreter in the block | `mips-load-info`, psp.lisp's `rec-mem-read` |
 | a block starts from RAM through the segments 00000000h and 80000000h, outside a delay slot (bd, slotk) and with no FPU compare's hazard counting (fcch: the step counts it, a native instruction does not); an interpreted compare leaves the block | `rec-phys`, `rec-may-run-p`, `rec-step` |
@@ -1550,7 +1550,7 @@ interpreted one instruction for instruction.
 
 | Part | Where |
 |---|---|
-| the pair: the VR4300's terms, a GPR's low 64 bits a host register; the high 64 (`gprhi`) are never held in a host register: a plan reads and writes them in the state, `(:rf gprhi f)` (`rec-file-off`); a native SQ reads them from the state (`rec-store-high`) and a native LQ writes them there (`rec-load-high`, the 128-bit read's high half: `mips-load-info`'s `:high`) | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`), `src/rec/mipsx86m.lisp` |
+| the pair: the VR4300's terms, a GPR's low 64 bits a host register; the high 64 (`gprhi`) are never held in a host register: a plan reads and writes them in the state, `(:rf gprhi f)` (`rec-file-off`); a native SQ reads them from the state (`rec-store-high`) and a native LQ writes them there (`rec-load-high`, the 128-bit read's high half: `mips-load-info`'s `:high`) | `src/isel/guest-mips.lisp` (`mips-rec-host-derive`), `define-auto-regmap` (`src/rec/regmap.lisp`) |
 | a multimedia instruction whose result is a whole 128-bit GPR: the auto pair's plan (`XSPE_AUTO_PAIR_mipsx86`). The generic front writes a register of a 128-bit `:join` view whose parts an instruction writes as one write, and reads its parts as that register (`guest-join-writes` in `front.lisp`; core's `join-view-write`, `join-view-fold`): the view `gprq` (`defregs`: gpr below gprhi), `(:rf gprq r)`, as the PPU's VMX registers `(:rf vr r)` are: the tiles cover the lane map as one SSE form (VPADDW, VPMAXSW, VPSRLW ...), and the recompiler reads and writes the view through its parts (`gen-join`; `rec-vjoin-in`: VMOVQ from the GPR, VPINSRQ of gprhi's half; `rec-vjoin-out`: VMOVQ, VPEXTRQ). A proof and a sample read the view as its parts (`join-view-unfold` in `prove-write` and `verify-plans`) | `front.lisp`, `verify.lisp`, `src/rec/mips.lisp`, `src/rec/gen.lisp`, `src/rec/vec.lisp` |
 | branches as the VR4300's; a delay slot the interpreter runs gets bd the condition (the step leaves bd jmp: `rec-mips-bd-jmp-if`) | `rec-emit-one` |
 | register jumps (JR, JALR) as the R3000A's (above): a block holds them with their delay slot, the target in nnpc, and its end goes on through its cell when the target is the block the cell names | `mips-reg-jump-info`, `rec-emit-branch` |
@@ -1697,7 +1697,7 @@ Status: active bring-up. An Android build (`XSPE_PLATFORM=android`, `XSPE_HOST=a
 | the host layer split from the neutral emitter: each host writes its own forms, the rest is shared | `emit.lisp` + `emitx86.lisp` / `emita64.lisp`, `gen.lisp` + `genx86.lisp` / `gena64.lisp` (`files.cmake`) |
 | 128-bit NEON and scalar-FP runtime layer: 16 caller-saved scratch V registers (`V0-V7`, `V16-V23`), 8 extra caller-saved V aliases (`V24-V31`, zero prologue/epilogue SIMD saves), proved glue moves (`orr-advsimd-reg/q1`, `:gpr-to-v128`), and PC-relative 128-bit literal pool (`LDR Qt, #imm19`, flushed 16-byte aligned by `rec-pool-flush`) | `vec.lisp` (its A64 hooks in `emita64.lisp`), `gena64.lisp` |
 | declared secondary-space accesses and write-filter hook (`rec-a64-space`, `rec-space-store-check`) for the SPU's 256 KiB local store | `space.lisp` (its A64 forms) |
-| the tiles: scalar integer, scalar FP and 128-bit NEON encodings derived directly from `src/isa/a64` (`guest-writes`) with no hand-authored mnemonic tables | `src/isel/a64.lisp`, `src/isel/a64vec.lisp` |
+| the tiles: scalar integer, scalar FP and 128-bit NEON encodings derived directly from `src/isa/arm/a64` (`guest-writes`) with no hand-authored mnemonic tables | `src/isel/a64.lisp`, `src/isel/a64vec.lisp` |
 | comparisons: scalar integer CMP/TST + CSET/CSEL (`cc-candidates`) and scalar FP FCMP + CSET/FCSEL (`a64-fcmp-tiles`) | `a64-cc-tiles`, `a64-fcmp-tiles` |
 | memory: `[membase, Waddr, UXTW]` flat 8-to-128-bit loads/stores and `[context + slot + addr]` secondary-space loads/stores | `a64-memory-tiles`, `a64-smem-tiles`, `rec-a64-mem`, `rec-a64-vmem`, `rec-a64-space` |
 | the block: AAPCS64, the ten callee-saved GPRs saved, guest memory in X19, the state in X20, hot PPU GPRs in X21-X28, temporaries X8-X15 and X1-X7; X16 and X17 the emitter's, X18 the platform's | `regmap.lisp` (`define-auto-regmap`), `emita64.lisp` |
@@ -1732,7 +1732,7 @@ Covered on A64:
   `isa.a64`'s interpreter with bit-exact state parity against `isa.spu` and `isa.ppc`. Amberlith on a Poco M3
   (Adreno 610) runs with the PPU recompiled.
 
-**SVE and SVE2** (#2046). On the reference device, the Pixel 9's Tensor G4 (`src/isa/a64/model/g4.lisp`:
+**SVE and SVE2** (#2046). On the reference device, the Pixel 9's Tensor G4 (`src/isa/arm/a64/model/g4.lisp`:
 `:sve :sve2`, `:sve-vl 16`), the vector length is 128 bits, a NEON register's width, and SVE's fp32 FMA on its X4
 ran about 55 GFLOP/s against NEON's 59.5, about 1.0x (#2046's measurement): SVE buys no width there. The policy:
 the A64 host's vector throughput is Advanced SIMD's, and an SVE or SVE2 form belongs in the host table only as a
@@ -1756,8 +1756,8 @@ interrupts between two instructions), which it does not translate: that
 mode names no recompiler, and a build of that model with the pair is
 refused.
 
-The fifth guest: A64 at EL0 (`src/isa/a64`, the models el0 and a78c), the
-pair `src/isel/a64x86.lisp` (the generic front, as the SPU's) with
+The fifth guest: A64 at EL0 (`src/isa/arm/a64`, the models el0 and a78c), the
+zero-file pair `XSPE_AUTO_PAIR_a64x86` (`cmake/pairplans.cmake`; the generic front, as the SPU's) with
 `define-auto-regmap` and `src/rec/a64.lisp` (the map and the host-neutral glue). The glue is
 the PowerPC's (`define-rec-guest`: one instruction set of words, blocks
 keyed by their address, linked, translated by one host thread at a time and

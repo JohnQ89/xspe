@@ -2009,7 +2009,7 @@ second class, `<clinit>`, a full heap, ...), and exits with status 3.
 
 A build with `-DXSPE_MACHINE=cbc` makes a binary that runs one program
 `tools/xcc` made (`xcc --exe`, src/sys/cbc/README.md): C lowered to the C
-bitcode of `src/isa/cbc`, recompiled onto x86-64 (`src/rec/cbcx86.lisp`),
+bitcode of `src/isa/cbc`, recompiled onto x86-64 (`XSPE_AUTO_PAIR_cbcx86`, `cmake/pairplans.cmake`),
 its system calls answered by the platform's resolute. It is how xspe runs
 C it compiled itself. The machine has no display: it runs as with
 `--no-gpu`, so it needs neither Vulkan nor SDL3.

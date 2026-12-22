@@ -60,7 +60,7 @@ map's window inline in every access.
 * **The direct guest stack** (docs/relaxations.md, "The guest stack is always ours"). The declaration
   (`XSPE_MACHINE_ABI`, `XSPE_MACHINE_STACK_RAM`, `src/core/abi.lisp`) and the PS1 are done. Open:
   1. **A64 (the Switch).** A thread's stack is memory the HLE kernel gives (`src/os/horizon/kernel`): declare its
-     range, and in `src/rec/a64x86.lisp` hold SP's host address in the `:stack-host` register (RBP) the way
+     range, and in `src/rec/a64.lisp` hold SP's host address in the `:stack-host` register (RBP) the way
      `mips.lisp` does, its accesses `[rbp + off]` without the wide space's mask. First measure how many accesses
      are through SP on a game (the PS5's eboot has 26 % through RSP).
   2. **The host's stack pointer for the guest's.** `regmap-stack-host` gives RBP because a block's host calls (the

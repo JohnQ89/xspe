@@ -91,7 +91,7 @@ kit is organised by what things are, not by the PS3:
   rsp` for the N64), the PDP-11's, the Alpha's, SuperH's, the JVM's
   editions, the 6502 family's (`rp2a03` for the NES), the 680x0's,
   AArch32's (`a9` for the PS Vita, `arm7tdmi` for the GBA;
-  `src/isa/a32/model/`). The list's order is the load order and
+  `src/isa/arm/a32/model/`). The list's order is the load order and
   decides the names: where the model files name one ISA (AArch32's `a32`,
   `t32`, `t16`), the first model listed keeps those names and each later one
   takes `<isa>-<model>`, so a machine of two lists first the model the other
@@ -107,9 +107,10 @@ kit is organised by what things are, not by the PS3:
   `machine.cmake` routes the R3000A's memory accesses through its memory
   map (the `mips-bus` switch) and runs its guests interpreted (`interp`),
   see "Build switches" below.
-* **Pairs.** A guest/host pair that the translators cover has its own
-  front-end, named for the pair (`src/isel/ppcx86.lisp`,
-  `src/isel/spuspv.lisp`, `src/rec/ppcx86.lisp`); the matcher and the
+* **Pairs.** A guest/host pair has no file of its own: it is a line of
+  `cmake/pairplans.cmake` (`XSPE_AUTO_PAIR_<guest><host>`), over the guest's
+  part (`src/isel/guest-<guest>.lisp`, `src/rec/<guest>.lisp`) and the host's.
+  `tools/ci/check-pairings.py` refuses a pair's file. The matcher and the
   recompiler's core name no ISA.
 * **A build** selects the machine (`XSPE_MACHINE`, default `ps3`), the CPU
   host (`XSPE_HOST`, default `x86`) and the GPU host (`XSPE_GPU`, default
@@ -195,12 +196,12 @@ changes it runs those instructions in the interpreter.
 | `cbc-native` | `XSPE_CBC_NATIVE` | the build (off; refused by `XSPE_MACHINE=cbc`) | the C bitcode's memory is the host's own, 64-bit addresses from 0 (the wide space at base 0): the native memory mode of an ahead-of-time image (`src/isa/cbc/state.lisp`, `xcc --native`) |
 | `mips-bus` | `XSPE_MIPS_BUS` | the machine (PS1, PS2) | the MIPS models' loads, stores and fetches go through the machine's memory map (`src/isa/mips/bus.lisp`, core's `defbus`, `src/core/bus.lisp`) |
 | `hexagon-bus` | `XSPE_HEXAGON_BUS` | the machine (the aDSP, the cDSP) | Hexagon's loads, stores and fetches go through the machine's memory map (`src/isa/hexagon/bus.lisp`; the map declared once with core's `defbusmap`, `src/core/bus.lisp`) |
-| `a32-bus` | `XSPE_A32_BUS` | the machine (Nintendo DS) | AArch32's loads, stores and fetches go through the machine's memory map (`src/isa/a32/bus.lisp`) |
+| `a32-bus` | `XSPE_A32_BUS` | the machine (Nintendo DS) | AArch32's loads, stores and fetches go through the machine's memory map (`src/isa/arm/a32/bus.lisp`) |
 | `m68k-bus` | `XSPE_M68K_BUS` | the machine (Mega Drive) | the 680x0's reads, writes, fetches and interrupt acknowledges go through the machine's memory map (`src/isa/m68k/bus.lisp`) |
 | `ppc-bus` | `XSPE_PPC_BUS` | the machine (GameCube) | the PowerPC's loads, stores and fetches go through the machine's memory map, its address translation included (`src/isa/ppc/bus.lisp`) |
 | `i386-bus` | `XSPE_I386_BUS` | the machine (Xbox, Q35) | IA-32's loads, stores and fetches go through the machine's memory map (`src/isa/x86/ia32/bus.lisp`) |
 | `threads-host` | `XSPE_THREADS_HOST` | the machine (PS3, Switch, N64) | the kit carries both schedulers of the thread machinery (`src/core/sched`): a run puts the guest threads on host threads in parallel, one machine lock for the HLE, or with `--deterministic` runs them in turn on one host thread, the deterministic scheduler; off, the kit has the deterministic scheduler alone. The old `XSPE_THREADS=host` or `sched` (a tree's cache, or given) is read as `ON` or `OFF`, with a note once (`cmake/threads.cmake`) |
-| `a64-cas` | `XSPE_A64_CAS` | `threads-host` | A64's store-exclusives (STXR, STXP and their ordered forms) are host compare-and-swaps on the wide space (`src/isa/a64/ldst.lisp`, core's `cas-mem`), and its LSE atomics (CAS, CASP, LDADD .. LDUMIN, SWP and their ordered forms) host atomics (`src/isa/a64/lse.lisp`, core's `rmw-mem`), each in the stripe of its line (`line-locked`), so that guest threads on host threads keep their atomics. Without it, an LSE atomic is the plain read and write |
+| `a64-cas` | `XSPE_A64_CAS` | `threads-host` | A64's store-exclusives (STXR, STXP and their ordered forms) are host compare-and-swaps on the wide space (`src/isa/arm/a64/ldst.lisp`, core's `cas-mem`), and its LSE atomics (CAS, CASP, LDADD .. LDUMIN, SWP and their ordered forms) host atomics (`src/isa/arm/a64/lse.lisp`, core's `rmw-mem`), each in the stripe of its line (`line-locked`), so that guest threads on host threads keep their atomics. Without it, an LSE atomic is the plain read and write |
 | `ppc-cas` | `XSPE_PPC_CAS` | `threads-host` | the PowerPC's `stwcx.` and `stdcx.` are host compare-and-swaps (`src/isa/ppc/ldst.lisp`) |
 | `weak-locks` | `XSPE_WEAK_LOCKS` | the mode (hle on where `threads-host` is, mle and lle off); `ON` in mle or lle, or without `threads-host`, is refused | HLE contention weakening: the uncontended path of an HLE hook (the PS3's `sys_lwmutex_lock`) runs without the machine lock, as its function on the console does not enter the kernel; ctil proves each such path touches nothing the lock guards (`src/core/lock.lisp`, docs/ctil.md "Weak sections"). In mle and lle the guest's own code runs that path, and what reaches xspe is the kernel or the hardware, under the lock. `--deterministic` has no lock and runs the same code in turn |
 | `mem-alias-check` | `XSPE_MEM_ALIAS_CHECK` | a Debug build (`CMAKE_BUILD_TYPE=Debug`) | a guest address whose bits 59:28 the {4:28} host map drops calls `host-mem-alias`, which stops the program (`src/core/mem.lisp`, `host-ea`); off, no check is emitted |

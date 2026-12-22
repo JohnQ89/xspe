@@ -21,15 +21,15 @@ front-end, named `<guest><host>`. The pairs (the PS3's, and RV64's identity pair
 
 | Guest | Host | Host description | Front-ends |
 |---|---|---|---|
-| PowerPC (`src/isa/ppc`, the PPU) | x86-64 | `src/isa/x86`, scraped from the Intel SDM, Vol. 2 | `src/isel/ppcx86.lisp`, `src/rec/ppcx86.lisp` |
+| PowerPC (`src/isa/ppc`, the PPU) | x86-64 | `src/isa/x86`, scraped from the Intel SDM, Vol. 2 | zero-file `XSPE_AUTO_PAIR_ppcx86` (`cmake/pairplans.cmake`), `src/isel/guest-ppc.lisp`, `src/rec/ppc.lisp` |
 | SPU (`src/isa/spu`) | SPIR-V (compute) | `src/isa/spirv`, from the SPIR-V grammar plus semantics | `src/isel/spugrv.lisp` -> `grv` -> `grvspv.lisp` |
 | RSX (`src/isa/rsx`: methods as effects on the same state) | Vulkan | `src/isa/vk`: commands are instructions, their arguments the operands; semantics are effects on the abstract graphics state (`src/core/gfx/gfx.lisp`) | (planned) |
-| AArch32: A32, T32, T16 (`src/isa/a32`, the PS Vita's Cortex-A9) | x86-64 | as for the PowerPC | zero-file `XSPE_AUTO_PAIR_a32x86` (`cmake/pairplans.cmake`), `src/isel/guest-a32.lisp`, `src/rec/a32.lisp` ([rec.md](rec.md), "AArch32") |
+| AArch32: A32, T32, T16 (`src/isa/arm/a32`, the PS Vita's Cortex-A9) | x86-64 | as for the PowerPC | zero-file `XSPE_AUTO_PAIR_a32x86` (`cmake/pairplans.cmake`), `src/isel/guest-a32.lisp`, `src/rec/a32.lisp` ([rec.md](rec.md), "AArch32") |
 | RV64 (`src/isa/rv64`) | RV64 | the same description: the identity pair, showing one ISA in both roles ([isa.md](isa.md)) | `src/isel/rv64.lisp` (the host layer), `src/isel/pair.lisp` (generic solver) |
 | MIPS: the R5900 (`src/isa/mips`, the PS2's EE) and the R3000A (the PS1's CPU) | the R5900 | the same description, another model: R5900 -> R5900 (identity) and R3000A -> R5900 (the PS1's code on the PS2's EE) | `src/isel/mips.lisp` (the host layer, any model), `src/isel/pair.lisp` (generic solver) |
 | RSX vertex and fragment programs (`src/isa/rsx/vp.lisp`, `fp.lisp`) | SPIR-V (graphics) | `src/isa/spirv`, `src/isel/grvspv.lisp` | `src/isel/rsxgrv.lisp` -> `grv` -> `grvspv.lisp` ([shade.md](shade.md)) |
 | PS Vita USSE programs (`src/isa/usse`) | SPIR-V (graphics) | `src/isa/spirv`, `src/isel/grvspv.lisp` | `src/isel/ussegrv.lisp` -> `grv` -> `grvspv.lisp` ([shade.md](shade.md), "The PS Vita's programs") |
-| SM53 shaders (`src/isa/sm53`, the Switch's Maxwell) | RDNA through ROCm (compute) | `src/isa/rdna`: the opcode tables from AMD's RDNA 2 guide, the ALU semantics read from its chapter 12 (checked on the device, `rdna_sem_gpu`), the encoder (checked against llvm-mc, `rdna_encode_llvm`) | no pair code: `src/isel/grvxl.lisp` (`define-grv-translator` / `define-rdna-translator`: host-neutral `gpuxl` -> `core:grv` front end) lowered by `src/isel/grvrdna.lisp` (`isel_sm53rdna`, `isel_sm53rx_exec`, `lower_sm53rdna`, `isel_sm53rdna_gpu`) |
+| SM53 shaders (`src/isa/nvsass`, the Switch's Maxwell) | RDNA through ROCm (compute) | `src/isa/rdna`: the opcode tables from AMD's RDNA 2 guide, the ALU semantics read from its chapter 12 (checked on the device, `rdna_sem_gpu`), the encoder (checked against llvm-mc, `rdna_encode_llvm`) | no pair code: `src/isel/grvxl.lisp` (`define-grv-translator` / `define-rdna-translator`: host-neutral `gpuxl` -> `core:grv` front end) lowered by `src/isel/grvrdna.lisp` (`isel_sm53rdna`, `isel_sm53rx_exec`, `lower_sm53rdna`, `isel_sm53rdna_gpu`) |
 
 The two CPU pairs are symmetrical. In both, the host ISA is modelled in full:
 every host instruction has its encoding and its semantics as a `definsn` body
@@ -71,7 +71,7 @@ any thread. The cover then covers each match's operands in the order of the
 candidates, and a later one replaces the best only where it is better
 (`cover-better-p`): of two equal covers the first in that order wins.
 
-The batch runs on the engine `matchcore` (`src/isel/matchcore.lisp`,
+The batch runs on the engine `matchcore` (`src/core/matchcore.lisp`,
 `batch-match` in tile.lisp), one kernel item per candidate
 (`mtck-item`, an independent loop): the patterns are flat arrays in its pool,
 each loaded once (a tile that many sets hold, once for all of them), and the

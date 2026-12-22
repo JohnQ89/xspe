@@ -481,7 +481,7 @@ SDM), SPIR-V (the grammar JSON), Vulkan (vk.xml) and RV64 (riscv-opcodes):
    Otherwise they are written by hand from the prose, quoting it (RV64's
    `rv64i.lisp`).
 4. **Commit `src/isa/<isa>/gen/`** and add a regeneration test under
-   `if(XSPE_REGEN AND TARGET <x>gen)` (`tests/isa/rv64/regen.cmake`,
+   `if(XSPE_REGEN AND TARGET <x>gen)` (`tools/isagen/sources.cmake`,
    `rv64_regen`) that regenerates into the build tree and requires
    identical files.
 5. **Cite** the input in [refs.md](refs.md), with the same version.
@@ -623,7 +623,7 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   read fall away) or memory and nothing else, and substitute the operand
   variables. A host written with DEFINSN needs no code of its own for this:
   `insn-tiles` (`src/isel/host.lisp`) makes MIPS's and RV64's tiles.
-  `x86-tile-variant` (`src/isel/ppcx86.lisp`) adds operand widths, the
+  `x86-tile-variant` (`src/isel/x86.lisp`) adds operand widths, the
   zero extension of 32-bit writes, and memory operands. A host with
   fixed registers and no register fields, such as the 6502
   (`src/isel/m65.lisp`), reads the same symbolic writes. It makes each
@@ -726,7 +726,7 @@ implement for `block.lisp` and the pair glue:
 | `(rec-count g)`, `(rec-need-temps n)`, `(rec-choose-hot)` | the first pass: guest register uses, hot aliases |
 | `(define-<guest>-emitters)` via `gen-emitter` | `(rec-native/NAME insn emit)` from each plan: post-order over the plan, each node an encoder call |
 
-The register map is a table per pair (`src/rec/ppcx86m.lisp`):
+The register map is derived for each pair (`define-auto-regmap`, `src/rec/regmap.lisp`). Written out, a map is a table:
 
 ```lisp
 (define-regmap
@@ -813,7 +813,7 @@ SPIR-V are the example:
   ```
 
   instantiated per type as `vmap` bodies, so that isel matches guest lane
-  maps against them (`src/isel/spuspv.lisp`). A module writer
+  maps against them (`src/isel/spugrv.lisp`, `src/isel/grvspv.lisp`). A module writer
   (`src/isa/spirv/emit.lisp`) is the emitter. GPU cost models take `:role
   :gpu` (`src/isa/spirv/cost/nvidia/pascal/gp108.lisp`).
 * **The API as an ISA** (`src/isa/vk`): commands are instructions and their

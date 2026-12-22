@@ -69,7 +69,7 @@ description:
 | Source | Example |
 | --- | --- |
 | an independent assembler for the words | `llvm-mc --triple=... -show-encoding` (`[LLVMMC]` in `docs/refs.md`) |
-| values from the manual, computed by hand | `tests/isa/rv64/sem.lisp`, `tests/isa/a64/sem.lisp` |
+| values from the manual, computed by hand | `tests/isa/rv64/sem.lisp`, `tests/isa/arm/a64/sem.lisp` |
 | an emulator in user mode | `qemu-aarch64 -cpu cortex-a57` (`a64_qemu`) |
 | a second decoder from another source | PCSX2's tables for the R5900 (`mips_eeenc`) |
 | real hardware | `ps3autotests` (`auto_*`), the GPU tests |
