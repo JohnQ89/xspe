@@ -735,6 +735,15 @@
     (when (/= rwin +no-reg+) (rec-mov r rwin))
     r))
 
+(defun rec-scalar-cc-dest (want a b)
+  "the register a scalar :cc tile writes after its compare read A and B: WANT, else A or B when it is an
+   unpinned temporary, else a new temporary (matches plan-temps's :cc count in gen.lisp)"
+  (declare (type u8 want a b))
+  (cond ((/= want +no-reg+) want)
+        ((and (/= a +no-reg+) (rec-temp-p a) (not (rec-pinned-p a))) a)
+        ((and (/= b +no-reg+) (rec-temp-p b) (not (rec-pinned-p b))) b)
+        (t (rec-temp))))
+
 (defun rec-gpr-out (g r)
   "guest GPR G = host register R"
   (declare (type u16 g) (type u8 r))
@@ -1538,14 +1547,16 @@
       (defconstant +rec-pool-max+ 512 "the pool's room: a block never fills an empty pool")
       (defconstant +rec-pool-loads+ 0 "their reads in a block (none)"))
 
-    (declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty*)
-             (type u8 *rec-valias-n*))
-    (define-tls *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-n*)
+    (declaim (type u32 *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-slots*)
+             (type u8 *rec-valias-n* *rec-vtemps-max*))
+    (define-tls *rec-npool* *rec-nfix* *rec-insn-index* *rec-vdirty* *rec-valias-n* *rec-vtemps-max* *rec-valias-slots*)
     (defparameter *rec-npool* 0 "the block's 128-bit constants (none)")
     (defparameter *rec-nfix* 0 "their reads (none)")
     (defparameter *rec-insn-index* 0 "which instruction of its block is being translated (the translator sets it)")
     (defparameter *rec-vdirty* 0 "the vector aliases written and not stored (none)")
     (defparameter *rec-valias-n* 0 "the block's active vector aliases (none)")
+    (defparameter *rec-vtemps-max* 0 "peak vector scratch count for the current block (none)")
+    (defparameter *rec-valias-slots* 0 "vector scratch slots held as aliases (none)")
 
     (defun rec-vbegin-block () nil)
     (defun rec-need-vtemps (n) (declare (type u8 n) (ignore n)) nil)

@@ -124,9 +124,14 @@
                             (others (loop for a in args for k in okinds for idx from 0
                                           when (and (eq k :i64) (not (eql idx tidx))) collect a))
                             (r (funcall new-var 'u8)))
-                       (funcall emit `(setq ,r (rec-dest ,want ,rwin
-                                                         ,(or (first others) 255)
-                                                         ,(or (second others) 255))))
+                       (funcall emit
+                                (if (and (null tidx) (consp op) (eq (car op) :cc) (= (length okinds) 2))
+                                    `(setq ,r (rec-scalar-cc-dest ,want
+                                                                  ,(or (first others) 255)
+                                                                  ,(or (second others) 255)))
+                                    `(setq ,r (rec-dest ,want ,rwin
+                                                        ,(or (first others) 255)
+                                                        ,(or (second others) 255)))))
                        (funcall emit (if tidx
                                          (funcall emit-form-fn tile r args t)
                                          (funcall emit-form-fn tile r args)))

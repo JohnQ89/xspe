@@ -4,4 +4,13 @@ ok r5900 br-nottaken
 ok r5900 loads
 ok r5900 spr
 ok r5900 ram-store-decode
+r5900 emitters: each instruction's words tried, over their count 0, taken back in a full block 0
+rec: r5900 daddu at 0000000000000118 holds more registers at once than the map's 15 general scratch registers: interpreted
+refused, the block as it was
+refused, the block as it was
+taken back 2
+r5900 load address: each instruction's words tried, over their count 0, taken back in a full block 0
+r5900 load value: each instruction's words tried, over their count 0, taken back in a full block 0
+r5900 store address: each instruction's words tried, over their count 0, taken back in a full block 0
+r5900 store value: each instruction's words tried, over their count 0, taken back in a full block 0
 rec_r5900_ppc: 6 passed, 0 failed

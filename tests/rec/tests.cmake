@@ -192,7 +192,7 @@ set(rec_r59_ppc_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${rec_r59
     ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${XSPE_ISEL_MIPSPPC} ${rec_r59_ppc_rec})
 xspe_lower_run(rec_r5900_ppc rec_r5900_ppc NO_ECL
-    ${rec_r59_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/r5900ppc.lisp)
+    ${rec_r59_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/needs.lisp ${CMAKE_CURRENT_LIST_DIR}/r5900ppc.lisp)
 set_tests_properties(rec_r5900_ppc PROPERTIES TIMEOUT 1800 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_r5900_ppc OPTS --workers ${XSPE_CTIL_WORKERS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

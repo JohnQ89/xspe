@@ -314,6 +314,16 @@
       (host-write-string "ok r5900 ") (host-write-string label) (host-newline)))
   nil)
 
+(define-needs-check ee-needs isa.mips::r5900 rec isa.mips::r5900-decode isa.mips::daddu :begin nil)
+(define-needs-check ee-needs-la isa.mips::r5900 rec isa.mips::r5900-decode nil :begin nil :native rec-load-addr
+  :what "load address")
+(define-needs-check ee-needs-lv isa.mips::r5900 rec isa.mips::r5900-decode nil :begin nil :native rec-load-value
+  :what "load value")
+(define-needs-check ee-needs-sa isa.mips::r5900 rec isa.mips::r5900-decode nil :begin nil :native rec-store-addr
+  :what "store address")
+(define-needs-check ee-needs-sv isa.mips::r5900 rec isa.mips::r5900-decode nil :begin nil :native rec-store-value
+  :what "store value")
+
 (define-entry main "main" ()
   (r59-diff-block "alu" *r59-alu* 20 0)
   (r59-diff-block "br-taken" *r59-br-taken* 3 0)
@@ -321,6 +331,11 @@
   (r59-diff-block "loads" *r59-loads* 7 0)
   (r59-diff-block "spr" *r59-spr* 11 1)
   (r59-decode-only "ram-store-decode" *r59-ram-store* 4)
+  (ee-needs)
+  (ee-needs-la)
+  (ee-needs-lv)
+  (ee-needs-sa)
+  (ee-needs-sv)
   (host-write-string "rec_r5900_ppc: ") (host-write-udec *pass-count*)
   (host-write-string " passed, ") (host-write-udec *fail-count*)
   (host-write-string " failed") (host-newline)
