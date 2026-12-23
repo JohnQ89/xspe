@@ -129,11 +129,12 @@
 
 (defun rsp-idle-run (skip cpu-word r1 iters &key (cpi 1) (limit 5000) (sp-irq t) (cpu-ie t)
                                                  dp-sync dma-addr dma-word (halt-break t) odd-pad
-                                                 read-dpc-clock (hle-steps 0))
-  (setq sched:*sched-host* 0
+                                                 read-dpc-clock (hle-steps 0) (rsp-turns 0))
+  (setq sched:*sched-host* 0 *rsp-turns* rsp-turns
         *test-hle-target* hle-steps *test-hle-steps* 0 *test-hle-phase* 0)
   (n64-power-on)
   (n64-reset)
+  (rsp-thread-start)
   ;; CPU idle loop at A000_1000h; simple exception handler at 8000_0180h (spins on self)
   (mem-write 32 #x1000 cpu-word)
   (mem-write 32 #x1004 0)
@@ -164,7 +165,7 @@
         (aref (mips-cop0 *cpu*) 13) (aref (mips-cop0 *cpu*) 14) *now* *frames*
         (aref (mips-gpr *cpu*) 1) *rsp-insns* *rsp-budget* *sp-status* *mi-intr* *dpc-status*
         (mem-read 32 +dmem+) (mem-read 32 (+ +dmem+ 4)) (mem-read 32 (+ +dmem+ 8))
-        (mem-read 32 #x200000) *rsp-idle-skips* *rsp-idle-insns*))
+        (mem-read 32 #x200000) *rsp-idle-skips* *rsp-idle-insns* *idle-skips*))
 
 (defun rsp-idle-case (name cpu-word r1 iters &rest args)
   (let ((on  (apply #'rsp-idle-run 1 cpu-word r1 iters args))
@@ -201,3 +202,14 @@
 ;; 10. RSP DMA overwrites branch at #x1000 during the confirming branch (step 3) and delay slot (step 4, cpi=16, #4193)
 (rsp-idle-case "dma-confirm"      #x1000FFFF 0 4 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)
 (rsp-idle-case "dma-confirm-slot" #x1000FFFF 0 6 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)
+;; 11. RSP in turns (*rsp-turns* 1, #4091): idling CPU must not double-credit PClocks to RSP
+(dolist (cpi '(1 2))
+  (let ((on  (rsp-idle-run 1 #x1000FFFF 0 5000 :cpi cpi :limit 20001 :halt-break nil :cpu-ie nil :rsp-turns 1))
+        (off (rsp-idle-run 0 #x1000FFFF 0 5000 :cpi cpi :limit 20001 :halt-break nil :cpu-ie nil :rsp-turns 1)))
+    (let ((same (equal (subseq on 0 19) (subseq off 0 19))))
+      (format t "rsp turns cpi=~D: same=~D rsp-insns=~D/~D idle-skips=~D/~D rsp-skips=~D/~D~%"
+              cpi (if same 1 0) (nth 10 on) (nth 10 off)
+              (if (> (nth 21 on) 0) 1 0) (if (> (nth 21 off) 0) 1 0)
+              (if (> (nth 19 on) 0) 1 0) (if (> (nth 19 off) 0) 1 0))
+      (unless same
+        (error "rsp turns cpi=~D mismatch:~%  on =~S~%  off=~S" cpi on off)))))
