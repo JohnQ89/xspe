@@ -142,6 +142,42 @@ if(EXISTS /proc/self/mem)
     endif()
 endif()
 
+# a state from a run without --saves, loaded with a save there that is newer: the game does not save after it, so the
+# file stays; and one from the program's start, which then writes its save: the newer one is kept beside it, and said
+file(REMOVE_RECURSE ${FS})
+file(MAKE_DIRECTORY ${FS}/gba)
+foreach(at 10 0)
+    set(run "run ${at}\n")
+    if(at EQUAL 0)
+        set(run "")   # "run 0" runs a frame, and the program saves in its first
+    endif()
+    file(WRITE ${FS}/commands.txt "${run}save ${FS}/${at}.state\nquit\n")
+    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --control ${ROM} INPUT_FILE ${FS}/commands.txt
+        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    file(WRITE ${sav} "${old}")
+    execute_process(COMMAND ${KIT} --headless --no-gpu --deterministic --frames 10 --saves --fs-root ${FS}
+        --load-state ${FS}/${at}.state ${ROM} RESULT_VARIABLE rc2 OUTPUT_VARIABLE out2 ERROR_VARIABLE err2)
+    if(at EQUAL 10)
+        file(READ ${sav} now)
+        file(GLOB made ${sav}.*)
+        set(right "${now}/${made}")
+        set(want "${old}/")
+    else()
+        set(right "")
+        if(EXISTS ${sav}.1)
+            file(READ ${sav}.1 right)
+        endif()
+        file(READ ${sav} block OFFSET 8 LIMIT 8 HEX)
+        string(REGEX MATCH "kept as /gba/XSPE.sav.1" said "${out2}${err2}")
+        string(APPEND right "/${block}/${said}")
+        set(want "${old}/0123456789abcdef/kept as /gba/XSPE.sav.1")
+    endif()
+    if(NOT rc EQUAL 0 OR NOT rc2 EQUAL 0 OR NOT right STREQUAL want)
+        message(FATAL_ERROR "a state of frame ${at} over a newer save: exit ${rc}, ${rc2}, ${right}\n"
+            "${out}${err}${out2}${err2}")
+    endif()
+endforeach()
+
 # a game code of four zeros, as homebrew has it, can be in no file's name: the save is named after the image's CRC-32,
 # which is said once, and two such games do not share it
 file(REMOVE_RECURSE ${FS})

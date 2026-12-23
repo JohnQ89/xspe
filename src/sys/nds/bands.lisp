@@ -280,6 +280,7 @@
 (defun board-loaded ()
   "a state was loaded: its memories are not the copy's, and a frame that had begun is not compared"
   (setq *picture-changed* +changed-all+ *bands-ready* 0)
+  (saves-loaded)
   nil)
 
 (defun bands-bucket (n)

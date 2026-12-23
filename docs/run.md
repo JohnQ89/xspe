@@ -1115,6 +1115,14 @@ version 3, can have such a key in it: it is refused, and is better deleted than 
 away. What a console's own software has put into the machine's memory in `lle` is the
 machine's, keys too, and is in the state.
 
+A cartridge's save memory (`--saves`: the Game Boy, the Mega Drive, the NES, the N64, the
+GBA and the DS) is the machine's, so a state brings it back as it was. A load alone writes
+nothing. When the game saves after it, its file gets the state's save memory with what the
+game changed; what the file had, which may be newer, is kept beside it first, as
+`NAME.sav.1` (or the next free number, to 99), and the kit says so. To go back to it, give
+it the save's name again. A save that still waited for room on the disk is tried once more
+before the load, and its loss is said.
+
 A state is for the build that wrote it and the ones whose machine is the
 same: loading checks each global by name and size, refuses a state whose
 globals changed size (it was saved by another version of this machine's kit), and reports (keeping the booted value) a global that

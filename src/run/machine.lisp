@@ -719,10 +719,11 @@
                 (udec version) ")")
            +state-refused+)))
 
-(defmacro define-state-version (version)
+(defmacro define-state-version (version &key before-load)
+  "BEFORE-LOAD: forms for the machine that a state is about to replace"
   `(progn
      (defun machine-before-save () (setq *state-version* ,version) nil)
-     (defun machine-before-load () (setq *state-version* 0) nil)
+     (defun machine-before-load () ,@before-load (setq *state-version* 0) nil)
      (defun machine-state-check (r)
        (declare (type (signed-byte 32) r))
        (state-version-check r ,version))))

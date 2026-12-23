@@ -20,4 +20,16 @@ save: /gb/game.gb.sav is there and cannot be read: nothing is run, the file stay
 a file that cannot be read: -1; in memory FF FF; the file has 8197 bytes, 8197 of them as made
 the clock: 160 161 162 163 164, the file's: 160 161 162 163 164
 after a save: 160 161 162 163 164
+a state is loaded, and the game does nothing: the file starts 00, 8197 bytes of it as made; kept: none
+save: a state was loaded, and the game saves over /gb/game.gb.sav, which may be newer: what it had is kept as /gb/game.gb.sav.1
+save: /gb/game.gb.sav is written again
+the game saves: the file starts 52, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes)
+and again: the file starts 53, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes)
+save: a state was loaded, and the game saves over /gb/game.gb.sav, which may be newer: what it had is kept as /gb/game.gb.sav.2
+the state is loaded once more, and the game saves: the file starts 54, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes) 2 (starts 53, 8197 bytes)
+a file that is kept already: the file starts 55, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes) 2 (starts 53, 8197 bytes)
+save: cannot write /gb/game.gb.sav: the file stays as it was; tried again later
+the disk is full: nothing is kept, and nothing written over: the file starts 55, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes) 2 (starts 53, 8197 bytes)
+save: cannot write /gb/game.gb.sav before a state is loaded: what changed since it was last written is lost with the load
+a state is loaded while that save waits: the file starts 55, 8196 bytes of it as made; kept: 1 (starts 00, 8197 bytes) 2 (starts 53, 8197 bytes)
 [exit 0]

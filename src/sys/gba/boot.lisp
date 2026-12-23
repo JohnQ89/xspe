@@ -56,5 +56,6 @@
   nil)
 
 (defun board-loaded ()
-  "a state was loaded: nothing here is beside it"
+  "a state was loaded: the save memory is the state's, the save file this run's"
+  (saves-loaded)
   nil)

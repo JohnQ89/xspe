@@ -15,3 +15,6 @@
 (setq *cart-dirty* 1)
 (cart-save)
 (format t "after a save: ~{~D~^ ~}~%" (coerce (subseq lib::*file* 8192) 'list))
+(lib::save-over-cases +cart-ram+ 8197 #'cart-save-load
+                      (lambda (wrote) (when (= wrote 1) (setq *cart-dirty* 1)) (cart-save))
+                      #'saves-before-load #'saves-loaded)

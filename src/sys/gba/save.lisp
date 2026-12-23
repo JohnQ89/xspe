@@ -149,6 +149,9 @@
                                           (save-file-tail *save-path* len +save-base+ (save-size) save-file-max)))))
   nil)
 
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (saves-flush) *save-dirty*)
+
 (defun save-reset ()
   "the save chip as the cartridge was inserted: its kind from the ROM, every command ended"
   (setq *save-sum* (save-name-sum (+ +rom-base+ #xAC) +rom-base+ *rom-size*)

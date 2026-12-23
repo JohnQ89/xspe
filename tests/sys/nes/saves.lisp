@@ -7,3 +7,6 @@
 (setq *saves* 1 *battery* 1 *prg-ram-size* 8192)
 (lib::save-cases +prg-ram+ 8192 #'cart-save-load
                  (lambda (wrote) (when (= wrote 1) (setq *cart-dirty* 1)) (cart-save)))
+(lib::save-over-cases +prg-ram+ 8192 #'cart-save-load
+                      (lambda (wrote) (when (= wrote 1) (setq *cart-dirty* 1)) (cart-save))
+                      #'saves-before-load #'saves-loaded)

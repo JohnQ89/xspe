@@ -27,7 +27,7 @@
 ;; the machine's state, for save states: the 2A03, the PPU, the APU, the cartridge. Version 1 has the cartridge's RAM at
 ;; its new place; the states before it have no version
 (define-state :packages (:sys.nes) :variables (*state-version*))
-(define-state-version 1)
+(define-state-version 1 :before-load ((sys.nes::saves-before-load)))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -80,6 +80,7 @@
 
 (defun machine-loaded ()
   (apply-options)
+  (sys.nes::saves-loaded)
   nil)
 
 (defun machine-status ()

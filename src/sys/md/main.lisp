@@ -29,7 +29,7 @@
 ;; version 2 has the PSG in its device's globals (src/dev/audio/sn76489), not in the machine's; version 3 the
 ;; cartridge's battery RAM at its new place
 (define-state :packages (:dev.audio.sn76489 :sys.md) :variables (*state-version*))
-(define-state-version 3)
+(define-state-version 3 :before-load ((sys.md::saves-before-load)))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
@@ -56,7 +56,7 @@
 (defun machine-size () (md-size))
 (defun machine-title-id ()
   (and (>= *rom-size* #x190) (sys.md::sega-at-100-p) (title-bytes (+ sys.md::+rom+ #x180) 14)))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options) (sys.md::saves-loaded)))
 (defun machine-peek (address)
   "the 68000's long at ADDRESS (the cartridge and the work RAM; 0 elsewhere)"
   (declare (type u32 address))

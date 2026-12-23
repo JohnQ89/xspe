@@ -316,3 +316,6 @@
       (dotimes (j 5) (mem-write 8 (+ +cart-ram+ *cart-ram-size* j) (aref *rtc* j))))
     (setq *cart-dirty* (save-file-store (save-bytes))))
   nil)
+
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (cart-save) *cart-dirty*)

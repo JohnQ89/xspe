@@ -307,5 +307,6 @@
     ;; a save file opened, read, and written whole (savefile.lisp)
     #:save-code-p #:save-name-sum #:save-name-put #:save-name-say #:save-hex-put
     #:save-file-open #:save-file-read #:file-write-whole #:save-file-tail #:save-file-waits
-    #:save-file-tried #:save-file-flush #:save-files-last #:*save-file-last* #:save-file-close #:save-file-mkdir
+    #:save-file-tried #:save-file-flush #:save-files-last #:define-saves-over-states
+    #:*save-file-last* #:save-file-close #:save-file-mkdir
     #:save-file-size #:define-cartridge-save #:save-file-rest #:save-file-max))

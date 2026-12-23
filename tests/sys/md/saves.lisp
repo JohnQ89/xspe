@@ -7,3 +7,6 @@
 (setq *saves* 1 *sram-kind* 1 *sram-size* 8192)
 (lib::save-cases +sram+ 8192 #'cart-save-load
                  (lambda (wrote) (when (= wrote 1) (setq *cart-dirty* 1)) (cart-save)))
+(lib::save-over-cases +sram+ 8192 #'cart-save-load
+                      (lambda (wrote) (when (= wrote 1) (setq *cart-dirty* 1)) (cart-save))
+                      #'saves-before-load #'saves-loaded)

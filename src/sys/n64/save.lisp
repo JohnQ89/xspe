@@ -73,3 +73,6 @@
     (when (and (= *eeprom-dirty* 1) (> *eeprom-size* 0)) (setq *eeprom-dirty* (save-store 1 +eeprom-mem+ *eeprom-size*)))
     (when (= (aref *mempak-dirty* 0) 1) (setf (aref *mempak-dirty* 0) (save-store 2 +mempak-mem+ +mempak-size+))))
   nil)
+
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (n64-saves-flush) *flash-dirty* *eeprom-dirty* (aref *mempak-dirty* 0))

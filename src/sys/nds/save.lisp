@@ -206,6 +206,9 @@
         (setq *save-dirty* (save-file-flush 0 *save-path* len +save-store+ *save-size*)))))
   nil)
 
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (saves-flush) *save-dirty* *gbasave-dirty* *fw-dirty*)
+
 (defun save-reset ()
   "the save memory at the boot, from its file with --saves"
   (setq *save-sum* (if (= *card-size* 0) 0 (save-name-sum (+ +card-base+ 12) +card-base+ *card-size*))

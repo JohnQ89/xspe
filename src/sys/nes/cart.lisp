@@ -148,3 +148,6 @@
   (when (and (= *saves* 1) (= *battery* 1) (= *cart-dirty* 1))
     (setq *cart-dirty* (save-file-store *prg-ram-size*)))
   nil)
+
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (cart-save) *cart-dirty*)

@@ -107,7 +107,7 @@
 (defun machine-size () (+ 640 (* 65536 480)))
 (defun machine-title-id () (and (>= *rom-size* #x40) (title-bytes (+ +rom-base+ #x3B) 4)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
-                         :loaded ((apply-options) (picture-loaded)))
+                         :loaded ((apply-options) (sys.n64::saves-loaded) (picture-loaded)))
 (defun machine-peek (address) (declare (type u32 address)) (bus-read32 (logand address #x1FFFFFFC)))
 
 ;; the Voodoo2 adapter (src/sys/n64/rdppair.lisp) or host-neutral core:grv adapter (src/sys/n64/rdpgrv.lisp):
@@ -147,7 +147,7 @@
   (when (= *opt-rdp-software* 0) (n64-rdpgrv "RG-FLUSH-ALL" *rdp*))
   (setq *state-version* n64-state-version)
   nil)
-(defun machine-before-load () (setq *state-version* 0) nil)
+(defun machine-before-load () (sys.n64::saves-before-load) (setq *state-version* 0) nil)
 (defun machine-state-check (r)
   (declare (type (signed-byte 32) r))
   (state-version-check r n64-state-version))

@@ -131,6 +131,9 @@
     (setq *cart-dirty* (save-file-store *sram-size*)))
   nil)
 
+;; a loaded state brings the save memory of its time
+(define-saves-over-states (cart-save) *cart-dirty*)
+
 (defun sega-at-100-p ()
   "the header starts with \"SEGA\""
   (and (= (rom8 #x100) #x53) (= (rom8 #x101) #x45) (= (rom8 #x102) #x47) (= (rom8 #x103) #x41)))
