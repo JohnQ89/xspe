@@ -2818,6 +2818,12 @@
           :x86-64 ((setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg 16 16 1 0 vvvv imm))))
         (rec-pool-read hi lo imm-bytes))
 
+      (defun rec-vconst-cheap-p (hi lo)
+        "true on x86: a 128-bit constant loads in one RIP-relative memory operand, so reserving a
+         volatile XMM alias buys nothing and forces reloads after bare C calls"
+        (declare (type u64 hi lo) (ignore hi lo))
+        t)
+
       (defun rec-vconst-emit (r hi lo)
         "emit the RIP-relative pool load of 128-bit constant HI:LO into XMM register R"
         (declare (type u8 r) (type u64 hi lo))
