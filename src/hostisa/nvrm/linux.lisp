@@ -206,6 +206,7 @@
 (defvar *nvrm-ref-refuse-mmap* nil "true while every mmap fails, for the same")
 (defvar *nvrm-ref-refuse-class* 0 "a class whose RM_ALLOC fails, for a test of what goes on without it")
 (defvar *nvrm-ref-refuse-bind* 0 "a 3D class whose SET_OBJECT stops the channel, for the same")
+(defvar *nvrm-ref-refuse-beside* 0 "a 3D class beside whose object no compute object is made, for the same")
 (defvar *nvrm-ref-hung* nil "true once the channel stopped: it does nothing more until another is made")
 (defvar *nvrm-ref-bound-3d* 0 "the class SET_OBJECT bound to the 3D subchannel, 0: none")
 (defvar *nvrm-ref-lins* nil "handles RM_MAP_MEMORY mapped and RM_UNMAP_MEMORY has not: a test sees one that is left")
@@ -276,6 +277,7 @@
         *nvrm-ref-prog-region* 0
         *nvrm-ref-refuse-class* 0
         *nvrm-ref-refuse-bind* 0
+        *nvrm-ref-refuse-beside* 0
         *nvrm-ref-hung* nil
         *nvrm-ref-bound-3d* 0)
   nil)
@@ -410,7 +412,10 @@
 (defun nvrm-ref-rm-alloc-status (hnew hcls poff)
   "Do what allocating HNEW does besides making the object, by its parameters at POFF -> RM status."
   (cond
-    ((= hcls *nvrm-ref-refuse-class*) (return-from nvrm-ref-rm-alloc-status (nvrm-const "NV_STATUS_NOT_SUPPORTED")))
+    ((or (= hcls *nvrm-ref-refuse-class*)
+         (and (/= *nvrm-ref-refuse-beside* 0) (= (logand hcls #xFF) #xC0)
+              (find *nvrm-ref-refuse-beside* *nvrm-ref-objects* :key #'fourth)))
+     (return-from nvrm-ref-rm-alloc-status (nvrm-const "NV_STATUS_NOT_SUPPORTED")))
     ((and poff (or (= hcls (nvrm-const "NV01_MEMORY_SYSTEM")) (= hcls (nvrm-const "NV01_MEMORY_LOCAL_USER"))))
      (let ((size (nvrm-ref-get (+ poff (nvrm-off "nv_memory_allocation_params" "size")) 8)))
        ;; the reference machine has as much system memory as video memory; NV_ERR_NO_MEMORY ([NVRM-ABI] nvstatuscodes.h)
@@ -1192,7 +1197,8 @@ HUSERD 0 asks RM for the channel's own BAR1 USERD slot, as Pascal does ([NVDRIVE
   (hchannel 0 :type u32)
   (hcompute 0 :type u32)
   (h3d 0 :type u32)                     ; the 3D object, 0: the channel has none, and the two fields below say why
-  (step-3d 0 :type u32)                 ; 0 no reason, 1 RM refused the object, 2 the channel stopped at its bind
+  (step-3d 0 :type u32)                 ; 0 no reason, 1 RM refused the object, 2 the channel stopped at its bind,
+                                        ; 3 a step after the object was made failed
   (err-3d 0 :type s32)
   (husermode 0 :type u32)
   (userd-fd -1 :type s32)
@@ -1527,7 +1533,7 @@ memory object and a USERMODE doorbell page."
       (when (/= class-3d 0)
         (setq st (nvrm-linux-rm-alloc-3d n (nvrmx-hchannel e) #xD0000019 class-3d))
         (if (= st 0)
-            (setf (nvrmx-h3d e) #xD0000019)
+            (setf (nvrmx-h3d e) #xD0000019 (nvrmx-step-3d e) 3)   ; 3 until the open is through
             (setf (nvrmx-step-3d e) 1 (nvrmx-err-3d e) st)))
       ;; 8b. Compute engine object (0xC0C0/0xC1C0 Pascal / 0xC5C0 Turing / 0xC7C0 Ampere / 0xC9C0 Ada)
       (setq st (nvrm-linux-rm-alloc-compute n (nvrmx-hchannel e) #xD0000017 comp-cls))
@@ -1573,19 +1579,21 @@ memory object and a USERMODE doorbell page."
       (when (/= (nvrmx-h3d e) 0)
         (setq st (nvrm-linux-exec-bind-3d e))
         (when (/= st 0)
-          (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n +nvrm-step-bind-3d+ st))))
+          (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n +nvrm-step-bind-3d+ st)))
+        (setf (nvrmx-step-3d e) 0))
       1)))
 
 (defun nvrm-linux-exec-open (e n cmd-bytes)
   "Open the channel with the compute class and, when RM and the GPU take it, the 3D class of N's SM -> 1 or 0. When
-H3D is 0 after a 1, STEP-3D and ERR-3D say why. A channel that stopped at the 3D class's bind runs nothing more, so all
-of it is given back and it is opened again without the 3D object."
+H3D is 0 after a 1, STEP-3D and ERR-3D say why. A channel that stopped at the 3D class's bind runs nothing more, and a
+later step may fail because the 3D object is there: all is given back and it is opened again without that object."
   (declare (type nvrm-linux-exec e) (type nvrm-linux n) (type u32 cmd-bytes))
   (setf (nvrmx-step-3d e) 0 (nvrmx-err-3d e) 0)
   (let ((ok (nvrm-linux-exec-open-with e n cmd-bytes (nvrm-3d-class-for-sm (nvrml-sm n)))))
     (declare (type u32 ok))
-    (when (and (= ok 0) (= (nvrmx-fail-step e) +nvrm-step-bind-3d+))
-      (setf (nvrmx-step-3d e) 2 (nvrmx-err-3d e) (nvrmx-last-err e))
+    (when (and (= ok 0) (= (nvrmx-step-3d e) 3))
+      (setf (nvrmx-step-3d e) (if (= (nvrmx-fail-step e) +nvrm-step-bind-3d+) 2 3)
+            (nvrmx-err-3d e) (nvrmx-last-err e))
       (setq ok (nvrm-linux-exec-open-with e n cmd-bytes 0)))
     ok))
 

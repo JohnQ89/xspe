@@ -136,9 +136,10 @@
       ;; a card of the SM table whose 3D class does not come up is what this test is for: no skip
       ((= (nvrmx-h3d ex) 0)
        (host-write-string "  no 3D object of class ") (host-write-hex (nvrm-3d-class-for-sm (nvrml-sm n)) 4)
-       (host-write-string (if (= (nvrmx-step-3d ex) 1)
-                              ": RM refused it, err="
-                              ": the channel stopped at its bind, err="))
+       (host-write-string (case (nvrmx-step-3d ex)
+                            (1 ": RM refused it, err=")
+                            (2 ": the channel stopped at its bind, err=")
+                            (t ": a later step failed beside it, err=")))
        (host-write-hex (wrap 32 (nvrmx-err-3d ex)) 8)
        (host-newline))
       (t (setq ok (c3-run ex n b))))
