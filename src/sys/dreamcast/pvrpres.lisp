@@ -7,6 +7,9 @@
 
 (in-package :present)
 
+;; Re-expand PRESENT-PICK-DEPTH now that sys.dreamcast/pvr.lisp has registered PVR2-DF32 (#x1F200).
+(define-present-depth-pick)
+
 (defconstant +dc-color-fmt+ #x1F100)
 (defconstant +dc-depth-fmt+ #x1F200)
 (defconstant +dc-color-addr+ #xE0000000)

@@ -664,6 +664,7 @@
     (host-vkp-say-depth-formats))
   nil)
 
+(declaim (notinline present-pick-depth))
 (defmacro define-present-depth-pick ()
   "PRESENT-PICK-DEPTH: for each \"one of\" group of depth formats (*VK-SPEC-ONE-OF*) a guest
    depth format was planned on (a spec build), the first format the device attaches"
@@ -672,13 +673,17 @@
                                  (isa.vk::vk-guest-formats :depth))
                         collect (cons gi grp))))
     `(defun present-pick-depth ()
-       "each \"one of\" group's format the device has, in *VK-DEPTH-PICK*, said on the error stream
+       "each \"one of\" group's format the device has, in *VK-DEPTH-PICK* and *VK-DEPTH-HAS*, said on the error stream
         (the device's: the GPU tests compare the output)"
        ,@(loop for (gi . names) in groups
                collect `(progn
-                          (setf (aref *vk-depth-pick* ,gi)
+                          (setf (aref *vk-depth-has* ,gi)
+                                (logior ,@(loop for n in names for ai from 0
+                                                collect `(if (logbitp 0 (host-vkp-format-features ,(isa.vk::vk-find-value n nil)))
+                                                             ,(ash 1 ai) 0)))
+                                (aref *vk-depth-pick* ,gi)
                                 (cond ,@(loop for n in names for ai from 0
-                                              collect `((logbitp 0 (host-vkp-format-features ,(isa.vk::vk-find-value n nil))) ,ai))
+                                              collect `((logbitp ,ai (aref *vk-depth-has* ,gi)) ,ai))
                                       (t #xFF)))
                           (case (aref *vk-depth-pick* ,gi)
                             ,@(loop for n in names for ai from 0

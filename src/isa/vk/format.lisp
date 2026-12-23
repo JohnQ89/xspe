@@ -501,9 +501,11 @@
 (define-vk-format-on)
 
 ;; the format of each \"one of\" group (*VK-SPEC-ONE-OF*) the device has: its index, #xFF until
-;; the presenter has picked (present-open) or when the device has none of them
-(declaim (type (simple-array (unsigned-byte 8) (2)) *vk-depth-pick*))
+;; the presenter has picked (present-open) or when the device has none of them; *VK-DEPTH-HAS*
+;; holds the bitmask of every supported format in each group for guests that accept only one
+(declaim (type (simple-array (unsigned-byte 8) (2)) *vk-depth-pick* *vk-depth-has*))
 (defparameter *vk-depth-pick* (make-array 2 :element-type '(unsigned-byte 8) :initial-element #xFF))
+(defparameter *vk-depth-has* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defmacro vk-format-of (code use)
   "the VkFormat that guest format CODE becomes for USE, 0 when there is none; for a depth
@@ -525,7 +527,12 @@
                  collect `(,(tf-code g)
                            (case (aref *vk-depth-pick* ,(car alt))
                              ,@(mapcar (lambda (a) `(,(first a) ,(tf-code (getf (second a) :host)))) (cdr alt))
-                             (otherwise 0)))))
+                             (otherwise
+                              (cond ,@(mapcar (lambda (a)
+                                                `((logbitp ,(first a) (aref *vk-depth-has* ,(car alt)))
+                                                  ,(tf-code (getf (second a) :host))))
+                                              (cdr alt))
+                                    (t 0)))))))
      (otherwise 0)))
 
 (defmacro vk-decode-format-of (code)

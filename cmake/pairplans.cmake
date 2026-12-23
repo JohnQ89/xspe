@@ -35,6 +35,7 @@ set(XSPE_AUTO_PAIR_mipsppc ":guest isa.mips::r5900 :guests (isa.mips::r5900 isa.
 set(XSPE_AUTO_PAIR_ppci386 ":guest isa.ppc::ppu :host :i386 :var *ppci386-auto* :addr-slots *ppu-addr-slots*")
 set(XSPE_AUTO_PAIR_ppcx86 ":guest isa.ppc::ppu :host :x86 :var *ppcx86-auto* :strategy :best :narrow-scalar t")
 set(XSPE_AUTO_PAIR_shx86 ":guest isa.sh::sh4 :host :x86 :var *shx86-auto*")
+set(XSPE_AUTO_PAIR_shppc ":guest isa.sh::sh4 :host :ppc :var *shppc-auto*")
 set(XSPE_AUTO_PAIR_spui386 ":guest isa.spu::spu :host :i386 :var *spui386-auto*")
 set(XSPE_AUTO_PAIR_vux86 ":guest isa.vu::vu-upper :guests (isa.vu::vu-upper isa.vu::vu-lower) :host :x86 :var *vux86-auto* :limit 3600")
 set(XSPE_AUTO_PAIR_z80a64 ":guest isa.z80::z80 :host :a64 :var *z80a64-auto*")

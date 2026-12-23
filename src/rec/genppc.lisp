@@ -46,6 +46,12 @@
     (or (and (symbolp insn-name) (member (symbol-name insn-name) *ppc-mem-insns* :test #'string=))
         (ppc-tree-uses-mem-p (getf tile :body))))
 
+  (defun host-tile-traps-p (op)
+    "t when PPC64 tile OP accesses guest memory so gen.lisp tests (:trap) guards before running it"
+    (let* ((tile (tile-of op))
+           (insn-name (and tile (getf tile :insn))))
+      (and tile (ppc-mem-tile-p tile insn-name))))
+
   (defun ppc-dest-field (insn-name)
     "the destination register field keyword (:vd, :frt, :rt or :ra) of PPU instruction INSN-NAME"
     (let* ((i (ppc-enc-insn insn-name))

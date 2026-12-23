@@ -29,6 +29,12 @@
   (defun rv64-mem-insn-p (insn-name)
     (and (symbolp insn-name) (member (symbol-name insn-name) *rv64-mem-insns* :test #'string=)))
 
+  (defun host-tile-traps-p (op)
+    "t when RV64 tile OP accesses guest memory so gen.lisp tests (:trap) guards before running it"
+    (let* ((tile (tile-of op))
+           (insn-name (and tile (or (getf tile :insn) (getf tile :op)))))
+      (and tile (rv64-mem-insn-p insn-name))))
+
   (defun rv64-emit-insn-form (tile rd vals)
     "build the runtime form(s) emitting RV64 DEFINSN tile TILE into RD (nil for a store) with operand VALS"
     (let* ((insn-name (or (getf tile :insn) (getf tile :op)))

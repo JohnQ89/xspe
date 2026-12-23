@@ -110,6 +110,10 @@
    :type (simple-array (unsigned-byte 32) (128)))
   (utlba (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (64)))
+  ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
+  ;; registers and the constant pool; placed before ocram so PPC64 16-bit displacements reach it
+  (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
+   :type (simple-array (unsigned-byte 128) (128)))
   (ocram (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (8192))))
 

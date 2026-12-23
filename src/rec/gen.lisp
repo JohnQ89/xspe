@@ -1286,9 +1286,10 @@
 
   (defun spill-applies-p (writes)
     "may WRITES' plans take the spill: the guest's state has a spill area, the host is x86-64, no write is
-     a call's or a trap's, and no plan has a result in an implicit register or a division?"
+     a call's (or a trap paired with a memory store), and no plan has a result in an implicit register or a division?"
     (and (> (rec-gen-spill-slots) 0) (eq (rec-host-key) :x86-64)
-         (notany (lambda (w) (member (caar w) '(:call :call-arg :trap))) writes)
+         (notany (lambda (w) (member (caar w) '(:call :call-arg))) writes)
+         (not (and (find :trap writes :key #'caar) (find :store writes :key #'caar)))
          (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
                                                       (declare (ignore kind))
                                                       (and (eq (car p) :op) (implicit-result-p (second p)))))
