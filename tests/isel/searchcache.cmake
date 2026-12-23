@@ -8,6 +8,7 @@ cmake_minimum_required(VERSION 3.28)
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
+list(APPEND CTIL --set search-cache-files=1) # the entries are looked at one by one here
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT}/cache)

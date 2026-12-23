@@ -793,6 +793,11 @@ add_test(NAME isel_searchcache
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_searchcache.rsp "-DINPUT=${XSPE_CORE};${XSPE_ISEL_CORE};${CMAKE_CURRENT_LIST_DIR}/searchcache.lisp"
         -DTEST=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/searchcache
         -P ${CMAKE_CURRENT_LIST_DIR}/searchcache.cmake)
+# the same searches through the pack, and the way into it from a folder of single files
+add_test(NAME isel_searchpack
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_searchpack.rsp "-DINPUT=${XSPE_CORE};${XSPE_ISEL_CORE};${CMAKE_CURRENT_LIST_DIR}/searchcache.lisp"
+        -DTEST=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/searchpack
+        -P ${CMAKE_CURRENT_LIST_DIR}/searchpack.cmake)
 # X86-TILE-OF by a table per tile list against the search of the lists, a list made again
 xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86tileof.lisp)
 # RDTSC implicit-pair tiles and SAT-proved MFTB -> RDTSC solver lowering

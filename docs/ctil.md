@@ -6,6 +6,7 @@
 * [Names](#names)
 * [Workers](#workers)
 * [The input digest](#the-input-digest)
+* [The searches' pack](#the-searches-pack)
 * [The run cache](#the-run-cache)
 * [Engines](#engines)
 * [Cross builds](#cross-builds)
@@ -38,6 +39,7 @@ into C99. It is C99 itself (`tools/btil/src`).
 | `print.c` | `prin1` / `princ`, with `*print-circle*` labels and `*print-readably*` (an error for an object that does not read back) |
 | `worker.c` | Worker processes for a long search (below) |
 | `digest.c` | The digest of what an evaluation read, for the search cache (below) |
+| `pack.c` | The kept searches in one file (below) |
 | `runcache.c` | A whole run kept in a cache outside the tree, `--cache` (below) |
 | `engine.c`, `engine.h` | The engines: ctil's own parts written in the static subset, lowered into ctil and run as C (below) |
 | `paths.c` | Where the build's tree has the prelude and the symbols' file |
@@ -209,6 +211,35 @@ path of a file loaded: the same bytes from another file are the same input.
 
 PAIR-SEARCH keeps a pair's plans under that digest in the build's search
 cache ([isel.md](isel.md#the-search-cache)); `eval_digest` tests the notes.
+
+## The searches' pack
+
+An entry of the search cache is small: half of them have less than 400
+bytes. As a file each, 616,526 of them took 18 to 41 seconds to list, and
+each one cost a seek on a cold hard disk. They lie in one file:
+`<folder>/pack` holds `P<n>.pack` (the entries, one after another in the
+order they were kept), `I<n>.idx` (where each is, by the hash of its name,
+and the hour of its last use) and `lock` (which `<n>` are the current ones).
+`%cache-read` and `%cache-write` go there for the folder that `search-cache`
+names; `(%cache-names DIR)` lists the names.
+
+* A reader takes no lock: one read of 512 bytes of the table and one of the
+  entry. The name and a sum over the entry say whether it is the right one.
+* A writer holds the lock, puts the entry at the end, then its place, then
+  how far the table covers the pack. The next writer mends what a dead one
+  left, and says so.
+* An entry that is a file of its own is found, as before, and goes into the
+  pack. The file stays: a ctil without a pack may share the folder.
+* Past `search-cache-max` MiB (the build's `XSPE_SEARCH_CACHE_MAX`, 8192;
+  0: no limit) the entries used last go into a new pack, three quarters of
+  the limit, and the old one is removed.
+* A pack of another version or byte order is left alone and named, and the
+  searches are kept as single files. So are all with `search-cache-files=1`,
+  with a ctil made by xcc, and on MS-DOS (neither has file locks).
+
+Nothing in it is worth more than a search: delete the folder at any time.
+`ctil_pack` tests it with 12 writers, a third of them killed, and
+`isel_searchpack` with a pair's search.
 
 ## The run cache
 
@@ -528,7 +559,8 @@ what `xspe_ctil_opts(TESTS ... OPTS ...)` gave it; a script that runs ctil
 takes it as `-DCTIL_OPTS=@FILE`.
 
 The settings the description reads: `search-cache` (the plan searches'
-cache, [isel.md](isel.md#the-search-cache)), `prove-times` (the proofs
+cache, [isel.md](isel.md#the-search-cache)), `search-cache-max` and
+`search-cache-files` ([the pack](#the-searches-pack)), `prove-times` (the proofs
 timed) and `synth-trace` (why CEGIS synthesises nothing).
 
 ## Lowering

@@ -704,6 +704,10 @@ extern struct ctil_opts ctil_opt;
  * written (%CACHE-READ gives NIL, %CACHE-WRITE writes nothing) */
 extern int ctil_cache_verify;
 const char *ctil_setting(const char *name); /* --set NAME's value, or NULL */
+/* the kept plan searches in one file (pack.c): NULL and 0 where there is none, or it cannot be used */
+unsigned char *pack_get(const char *dir, const char *name, size_t *n); /* malloc'd, a 0 after its N bytes */
+int pack_put(const char *dir, const char *name, const void *p, size_t n);
+void pack_each(const char *dir, void (*f)(void *u, const char *name, size_t name_n, size_t n), void *u);
 
 /* --time: the wall time of each step on stderr, the dearest first when ctil ends; ctil_now_us is a
  * monotonic clock in microseconds */

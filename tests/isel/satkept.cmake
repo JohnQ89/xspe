@@ -16,7 +16,7 @@ file(MAKE_DIRECTORY ${OUT}/cache ${OUT}/runs)
 # one run of BIN with the search cache DIR, the setting forge FORGE and --eval's options ARGN: its stdout in OUT_<var>,
 # stderr in ERR_<var>, and its exit status, which must be WANT
 function(run var bin dir forge want)
-    execute_process(COMMAND ${bin} ${CTIL_OPTS} --workers 2 --set "search-cache=${dir}" --set "forge=${forge}"
+    execute_process(COMMAND ${bin} ${CTIL_OPTS} --workers 2 --set "search-cache=${dir}" --set search-cache-files=1 --set "forge=${forge}"
             --eval ${ARGN} ${INPUT}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL want)

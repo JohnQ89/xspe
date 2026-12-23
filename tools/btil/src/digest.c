@@ -15,6 +15,7 @@
  *                            (NIL under ctil --cache-verify, which runs the search again; with a second
  *                            argument that is not NIL the file all the same, for a caller that checks it)
  *   (%cache-verify-p)      -> T under ctil --cache-verify
+ *   (%cache-names DIR)     -> the names of the entries in the searches' pack of the folder DIR
  *   (%cache-write PATH STR) -> STR written to PATH through a temporary file renamed over it, so that a
  *                            reader sees the whole file or none; T (nothing written under --cache-verify)
  *   (%form-tag TAG OWNED...) -> T: the top-level form that LOAD evaluates now is TAG's (a string: core's
@@ -888,6 +889,35 @@ DEF(p_form_digest)
 	return mk_str(hex, 64);
 }
 
+/* PATH is an entry of the folder that --set search-cache names -> its name there, and the folder in DIR (free it);
+   NULL: a file of its own, as all are with --set search-cache-files=1 (for who looks into one or damages one) */
+static const char *searches_entry(const char *path, char **dir)
+{
+	const char *d = ctil_setting("search-cache-files") ? NULL : ctil_setting("search-cache");
+	size_t n = d ? strlen(d) : 0;
+	if (n == 0 || strncmp(path, d, n) != 0 || path[n] != '/' || path[n + 1] == 0 || strchr(path + n + 1, '/'))
+		return NULL;
+	*dir = malloc(n + 1);
+	if (*dir)
+		memcpy(*dir, d, n + 1);
+	return *dir ? path + n + 1 : NULL;
+}
+
+/* a kept entry: from the searches' pack, or from a file of its own, which then goes into the pack too */
+static unsigned char *kept_read(const char *path, size_t *n)
+{
+	char *dir = NULL;
+	const char *name = searches_entry(path, &dir);
+	unsigned char *p = name ? pack_get(dir, name, n) : NULL;
+	if (!p) {
+		p = ctil_read_whole(path, n);
+		if (p && name)
+			(void)pack_put(dir, name, p, *n);
+	}
+	free(dir);
+	return p;
+}
+
 DEF(p_cache_read)
 {
 	size_t plen, n = 0;
@@ -897,7 +927,7 @@ DEF(p_cache_read)
 	if (ctil_cache_verify && (!CONSP(CDR(args)) || A1 == NIL))
 		return NIL; /* the search runs again, and its result is held to the kept run's */
 	if (!worker_replay_cache_read(&p, &n)) {
-		p = ctil_read_whole(path, &n);
+		p = kept_read(path, &n);
 		worker_record_cache_read(p, n);
 	}
 	if (!p)
@@ -919,9 +949,16 @@ DEF(p_cache_write)
 	size_t plen, n;
 	const char *path = string_arg(A0, &plen, form);
 	const char *text = string_arg(A1, &n, form);
-	char *tmp;
+	char *tmp, *dir = NULL;
+	const char *name;
+	int packed;
 	FILE *f;
 	if (worker_in_replay() || ctil_cache_verify)
+		return T;
+	name = searches_entry(path, &dir);
+	packed = name && pack_put(dir, name, text, n);
+	free(dir);
+	if (packed)
 		return T;
 	tmp = malloc(plen + 32);
 	if (!tmp)
@@ -952,8 +989,25 @@ DEF(p_cache_write)
 	return T;
 }
 
+static void name_cons(void *u, const char *name, size_t name_n, size_t n)
+{
+	L *l = u;
+	(void)n;
+	*l = cons(mk_str(name, name_n), *l);
+}
+
+/* the names of the entries in the searches' pack of a folder, in no order: for tests and tools */
+DEF(p_cache_names)
+{
+	size_t n;
+	L l = NIL;
+	pack_each(string_arg(A0, &n, form), name_cons, &l);
+	return l;
+}
+
 void digest_init(void)
 {
+	defprim("%CACHE-NAMES", p_cache_names, 1, 1);
 	defprim("%INPUT-DIGEST", p_input_digest, 1, 1);
 	defprim("%CTIL-BUILD", p_ctil_build, 0, 0);
 	defprim("%CACHE-READ", p_cache_read, 1, 2);

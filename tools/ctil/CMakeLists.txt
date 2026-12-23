@@ -38,6 +38,7 @@ add_library(ctil_objs OBJECT
     ${btil_src}/gpudisp.c
     ${btil_src}/prof.c
     ${btil_src}/digest.c
+    ${btil_src}/pack.c
     ${btil_src}/runcache.c)
 target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
 set_property(SOURCE ${btil_src}/gpudisp.c APPEND PROPERTY COMPILE_DEFINITIONS "CTIL_GPU_BACKENDS=\"${XSPE_CTIL_GPU_BACKENDS}\"")

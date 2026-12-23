@@ -735,7 +735,8 @@ The folder keeps the prover's costly answers too, each under its question
 or of a search file changes every digest above, and asks the solver almost
 the same questions again.
 
-Nothing is removed from the folder: delete it to empty it. The build's
+The entries lie in one file, which has a limit
+([ctil.md](ctil.md#the-searches-pack)). Delete the folder to empty it. The build's
 `kit.c` and the tests take the folder from the configure, as ctil's setting
 `search-cache` in a response file (`<build>/ctil.rsp`; none when it is `OFF`):
 ctil reads no environment variable. Tests that load the same descriptions share one search a run:

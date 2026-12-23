@@ -7,7 +7,9 @@
 #   /an/abs/path   a folder that trees share (an entry serves the trees whose ctil is the same but for where
 #                  its sources are: the same sources, compiler and flags, docs/ctil.md)
 #   OFF            nothing kept: every search runs
-# Nothing is ever removed from it; delete the folder to empty it.
+# The entries lie in one file, <folder>/pack (tools/btil/src/pack.c); an entry that is a file of its own, as they
+# all were, is found too and goes into it. Past XSPE_SEARCH_CACHE_MAX the ones used longest ago leave the pack; the
+# single files are never removed. Delete the folder to empty it.
 set(XSPE_SEARCH_CACHE "" CACHE STRING
     "the folder of the plan searches' cache (empty: <build>/search-cache; OFF: none)")
 if(XSPE_SEARCH_CACHE STREQUAL "")
@@ -20,9 +22,13 @@ else()
     message(FATAL_ERROR "XSPE_SEARCH_CACHE=${XSPE_SEARCH_CACHE} is neither an absolute path nor OFF "
         "(empty: ${CMAKE_BINARY_DIR}/search-cache)")
 endif()
+set(XSPE_SEARCH_CACHE_MAX 8192 CACHE STRING "the most that the plan searches' pack may take, in MiB (0: no limit)")
+if(NOT XSPE_SEARCH_CACHE_MAX MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "XSPE_SEARCH_CACHE_MAX=${XSPE_SEARCH_CACHE_MAX}: a number of MiB (0: no limit; 8192 when it is not given)")
+endif()
 if(xspe_search_cache)
     file(MAKE_DIRECTORY ${xspe_search_cache})
-    message(STATUS "the plan searches' cache: ${xspe_search_cache}")
+    message(STATUS "the plan searches' cache: ${xspe_search_cache}, at most ${XSPE_SEARCH_CACHE_MAX} MiB")
 else()
     message(STATUS "the plan searches' cache: OFF (every search runs)")
 endif()
@@ -35,7 +41,7 @@ endif()
 set(xspe_ctil_rsp ${CMAKE_BINARY_DIR}/ctil.rsp)
 set(xspe_ctilw_rsp ${CMAKE_BINARY_DIR}/ctilw.rsp)
 if(xspe_search_cache)
-    set(xspe_ctil_rsp_text "--set \"search-cache=${xspe_search_cache}\"\n")
+    set(xspe_ctil_rsp_text "--set \"search-cache=${xspe_search_cache}\"\n--set search-cache-max=${XSPE_SEARCH_CACHE_MAX}\n")
 else()
     set(xspe_ctil_rsp_text "")
 endif()
