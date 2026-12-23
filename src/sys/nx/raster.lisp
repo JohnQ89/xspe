@@ -8,17 +8,15 @@
 ;;;;   - Per-worker SM53 reference interpreter (ISA.NVSASS::SM53-LANE-STEP) for VertexA/VertexB
 ;;;;     and Fragment stages, reading bound constant buffers into *SM53-CB* and writing clip
 ;;;;     position (#x70), varyings (#x80..), and fragment colour targets (R0..R15).
-;;;;   - Forwards +MX-EVENT-LAUNCH+, +MX-EVENT-CLEAR+, +MX-EVENT-DRAW+ and MX-SHOW-BUFFER so any
-;;;;     XSPE_PRESENT_SWRASTER host (sw, amdgpu/am3d, adreno/a8raster, i915, future d3dkmt_nv)
+;;;;   - Forwards +MX-EVENT-LAUNCH+, +MX-EVENT-CLEAR+ and +MX-EVENT-DRAW+ (swshow.lisp: MX-SHOW-BUFFER) so any
+;;;;     XSPE_PRESENT_SWRASTER host (sw, amdgpu/am3d, adreno/a8raster, i915, nvrm, future d3dkmt_nv)
 ;;;;     drives Switch 3D through the shared abstract core:gfx state without per-host glue.
 
 (in-package :dev.gpu.nvgpu)
 
-(declaim (type u32 *nxsw-ch* *nxsw-flips* *nxsw-shown-guest*)
+(declaim (type u32 *nxsw-ch*)
          (type u64 *nxsw-vs-prefix* *nxsw-vs-code* *nxsw-fs-code* *nxsw-region*))
 (defparameter *nxsw-ch* 0)
-(defparameter *nxsw-flips* 0)
-(defparameter *nxsw-shown-guest* 0)
 (defparameter *nxsw-vs-prefix* 0)
 (defparameter *nxsw-vs-code* 0)
 (defparameter *nxsw-fs-code* 0)
@@ -212,7 +210,7 @@
         (setf (present:sw-fs-out w tg c) (bits-f32 (aref r (+ (* 4 tg) c)))))))
   1)
 
-;;; ---- Maxwell events and display --------------------------------------------------------------------
+;;; ---- Maxwell events (the display: swshow.lisp) ----------------------------------------------------------
 
 (defmacro nxsw-comp-launch (p ch)
   (let ((sym (find-symbol "MX-COMP-LAUNCH" :dev.gpu.nvgpu)))
@@ -229,22 +227,6 @@
                  ((= kind +mx-event-draw+) (present:present-sw-draw *mx-gfx*))
                  ((= kind +mx-event-draw-texture+) (present:present-sw-draw *mx-gfx*))))))
   nil)
-
-(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
-                       crop-l crop-t crop-r crop-b transform cpu-bytes)
-  "Show the display surface from swraster if drawn, else from guest CPU memory."
-  (declare (type (unsigned-byte 64) cpu-addr)
-           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
-                 crop-l crop-t crop-r crop-b transform cpu-bytes))
-  (when (or (= (present:pr-open present:*present*) 0) (= cpu-addr 0))
-    (return-from mx-show-buffer 0))
-  (setq *nxsw-flips* (wrap 32 (+ *nxsw-flips* 1)))
-  (if (= (present:present-sw-flip cpu-addr width height) 1)
-      1
-      (progn
-        (setq *nxsw-shown-guest* (wrap 32 (+ *nxsw-shown-guest* 1)))
-        (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
-                            crop-l crop-t crop-r crop-b transform cpu-bytes))))
 
 (defun present:present-pair-summary ()
   "Print Switch swraster presenter summary on close."

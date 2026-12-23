@@ -80,7 +80,7 @@
     (put-f32 (+ b 16) 3.0) (put-f32 (+ b 20) -1.0) (put-f32 (+ b 24) 0.0) (put-f32 (+ b 28) 1.0)
     (put-f32 (+ b 32) -1.0) (put-f32 (+ b 36) 3.0) (put-f32 (+ b 40) 0.0) (put-f32 (+ b 44) 1.0))
 
-  (setf (present:pr-open present:*present*) 1)
+  (present:present-open 32 32 2)
   ;; Colour target 0: A8B8G8R8 (#xD5), 32x32 at GPU #x310000
   (mxm (mxi set-ct-select) 1)
   (mxm #x200 0) (mxm #x201 #x310000) (mxm #x202 32) (mxm #x203 32)
@@ -131,6 +131,10 @@
   (mxm (mxi draw-vertex-array) 3)
   (mxm (mxi end) 0)
   (let ((px-draw (present:present-sw-surface-pixel #x310000 16 16)))
-    (format t "draw ~8,'0X~%" px-draw)))
+    (format t "draw ~8,'0X~%" px-draw))
+  ;; the display service's flip names the buffer by its CPU address: the drawn surface is shown
+  (let ((shown (mx-show-buffer #x2000010000 32 32 128 1 0 5 0 0 32 32 0 4096)))
+    (format t "flip ~D, from the surface ~D, a surface at a buffer not drawn ~D~%" shown present::*sw-flips*
+            (dev.gpu.nvgpu::nxsw-surface-at #x2000020000))))
 
 (main)

@@ -1,4 +1,5 @@
 maxwell: a compare function 0x0000 is no value the class header names: using always
 clear FFFF0000
 draw FF4080FF
+flip 1, from the surface 1, a surface at a buffer not drawn 0
 [exit 0]
