@@ -21,10 +21,6 @@ slt: halves 19 13.00; MMX none
 sltu: halves 19 13.00; MMX none
 slti: halves 17 12.00; MMX none
 sltiu: halves 17 12.00; MMX none
-dadd: halves 13 9.00; MMX none
-daddu: halves 13 9.00; MMX none
-daddi: halves 11 8.00; MMX none
-daddiu: halves 11 8.00; MMX none
 mfhi: halves 2 1.00; MMX none
 mflo: halves 2 1.00; MMX none
 dadd: halves 45 35.00; MMX none
