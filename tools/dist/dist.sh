@@ -493,20 +493,9 @@ cmake -DSRC="$tree" -DOUT="$work/xccgen/cpumodel.h" -DOUT_LISP="$work/xccgen/cpu
 	-P "$tree/tools/xcc/cpumodel.cmake"
 cmake -DSRC="$tree" -DOUT="$work/xccgen/targets.h" -DOUT_LISP="$work/xccgen/targets.lisp" \
 	-P "$tree/tools/xcc/targets.cmake"
-xcc_lisp_srcs="
-	$tree/src/core/package.lisp $tree/src/core/types.lisp $tree/src/core/bits.lisp $tree/src/core/host.lisp
-	$tree/src/core/console.lisp $tree/src/core/setting.lisp $tree/src/core/mem.lisp $tree/src/core/float.lisp
-	$tree/src/lib/package.lisp $tree/src/lib/hosts.lisp $tree/src/run/package.lisp $tree/src/run/hosts.lisp
-	$tree/tools/xcc/ebnf/package.lisp $tree/tools/xcc/ebnf/read.lisp $tree/tools/xcc/ebnf/first.lisp
-	$tree/tools/xcc/ebnf/emit.lisp $tree/tools/xcc/src/package.lisp $tree/tools/xcc/src/text.lisp
-	$tree/tools/xcc/src/str.lisp $work/xccgen/targets.lisp $tree/tools/xcc/src/target.lisp
-	$work/xccgen/cpumodel.lisp $tree/tools/xcc/src/cpu.lisp $tree/tools/xcc/src/ppdata.lisp
-	$tree/tools/xcc/src/pp.lisp $tree/tools/xcc/src/ppexpr.lisp $tree/tools/xcc/src/ppdir.lisp
-	$tree/tools/xcc/src/ar.lisp $tree/tools/xcc/src/ctype.lisp $tree/tools/xcc/src/ast.lisp
-	$tree/tools/xcc/src/parse.lisp $tree/tools/xcc/src/pdecl.lisp $tree/tools/xcc/src/pwarn.lisp
-	$tree/tools/xcc/src/lower.lisp $tree/tools/xcc/src/opt.lisp $tree/tools/xcc/src/lobj.lisp $tree/tools/xcc/src/lreg.lisp
-	$tree/tools/xcc/src/lexpr.lisp $tree/tools/xcc/src/linl.lisp $tree/tools/xcc/src/lstmt.lisp
-	$tree/tools/xcc/src/lout.lisp $tree/tools/xcc/src/main.lisp"
+cmake -DSRC="$tree" -DXCC_TARGETS_LISP="$work/xccgen/targets.lisp" -DXCC_CPUMODEL_LISP="$work/xccgen/cpumodel.lisp" \
+	-DOUT_LIST="$work/xccgen/srcs.txt" -P "$tree/tools/xcc/srcs.cmake"
+xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 {
 	echo "target $target"
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"
