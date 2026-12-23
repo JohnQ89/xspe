@@ -19,9 +19,9 @@
 ;;;; A save that is there and cannot be opened, or read to its end, is the
 ;;;; user's and no new one: a machine that ran on without it would write the
 ;;;; game's next save over it. SAVE-FILE-OPEN and SAVE-FILE-READ say so, and
-;;;; the machine runs nothing. A game code that can be in no file's name
-;;;; (SAVE-CODE-P: homebrew's is often four zeros) has no save to lose: the
-;;;; run goes on and keeps none.
+;;;; the machine runs nothing. A machine that names a save after the game's
+;;;; code (SAVE-NAME-PUT) names it after the image's sum where the code can be
+;;;; in no file's name: homebrew's is often four zeros.
 ;;;;
 ;;;; A save file can be longer than the machine's save memory (another program
 ;;;; put a clock's time after it, or padded it): SAVE-FILE-TAIL brings what is
@@ -51,19 +51,42 @@
 (defparameter *save-file-failed* (make-array 4 :element-type 'u8 :initial-element 0))
 (defparameter *save-file-last* 0)        ; 1: the run ends, no later try comes (SAVE-FILES-LAST)
 
-(defun save-code-p (at tell)
-  "can the game code, the 4 guest bytes at AT, be in a file's name on every host? A 0 ends a name, a / divides it.
-   TELL 1: said when it cannot"
-  (declare (type u32 at) (type u8 tell))
+(defun save-code-p (at)
+  "can the game code, the 4 guest bytes at AT, be in a file's name on every host? A 0 ends a name, a / divides it"
+  (declare (type u32 at))
   (dotimes (i 4)
     (let ((c (mem-read 8 (+ at i))))
       ;; " * / : < > ? \ |
       (when (or (< c 32) (= c 34) (= c 42) (= c 47) (= c 58) (= c 60) (= c 62) (= c 63) (= c 92) (= c 124))
-        (when (= tell 1)
-          (say 0 "save: the game's code (" (hex (mem-read 32 at :be) 8)
-               "h) can be in no file's name: the game runs, its save is not kept"))
         (return-from save-code-p nil))))
   t)
+
+(defun save-name-sum (at ea n)
+  "0 when the game code at AT names the save; else what does, the CRC-32 of the image, the N guest bytes at EA. The machine
+   keeps it beside the image, in its state too"
+  (declare (type u32 at ea n))
+  (if (save-code-p at) 0 (max 1 (crc32 ea n))))
+
+(defun save-hex-put (to v)
+  "V's 8 hex digits at TO -> 8"
+  (declare (type u32 to v))
+  (dotimes (i 8 8)
+    (let ((d (logand (ash v (- (* 4 (- 7 i)))) #xF)))
+      (mem-write 8 (+ to i) (if (< d 10) (+ 48 d) (+ 55 d))))))
+
+(defun save-name-put (to at sum)
+  "the save's name at TO: the game code at AT, or SAVE-NAME-SUM's SUM -> its length, 4 or 8, so that neither is the other's"
+  (declare (type u32 to at sum))
+  (if (/= sum 0)
+      (save-hex-put to sum)
+      (progn (guest-move to at 4) 4)))
+
+(defun save-name-say (at sum)
+  (declare (type u32 at sum))
+  (when (/= sum 0)
+    (say 0 "save: the game's code (" (hex (mem-read 32 at :be) 8) "h) can be in no file's name: its save is named after the"
+         " image's CRC-32, " (hex sum 8)))
+  nil)
 
 (defun save-file-open (path len)
   "the save file named by the LEN bytes at PATH, to read -> its handle; -1 when there is none, a new save; -2 when it is

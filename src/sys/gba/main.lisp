@@ -46,10 +46,10 @@
 ;; instructions (src/sys/gbads/cpu.lisp), where version 2 had one of addresses; version 4 has the cycles of each
 ;; region's accesses (*ACCESS-COSTS*), where version 3 had the cartridge's wait states; version 5 has the 2D engine's
 ;; AGB (src/isa/nds2d/state.lisp); version 6 has what the CPU's multiplies took beyond their least (ARM-IDLE) and how far
-;; the cartridge's prefetch unit is (bus.lisp)
+;; the cartridge's prefetch unit is (bus.lisp); version 7 has the save's name where the game code is none (*SAVE-SUM*)
 (define-state :packages (:dev.audio.psg :sys.gbads :sys.gba) :variables (*state-version*)
               :except (*opt-hashes* *opt-state-hash* *trail-said*))
-(define-state-version 6)
+(define-state-version 7)
 
 (defun machine-size () (+ 240 (* 65536 160)))
 (defun machine-title-id () (title-word-code sys.gba::*gamecode*))

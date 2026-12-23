@@ -14,6 +14,5 @@ opened, half of it read: -2, 5AFE5AFE
 "    " in a file's name: yes
 "AB/D" in a file's name: no
 "A.:D" in a file's name: no
-save: the game's code (00000000h) can be in no file's name: the game runs, its save is not kept
 zeros: no
 [exit 0]

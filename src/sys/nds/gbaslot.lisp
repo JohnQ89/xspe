@@ -29,6 +29,8 @@
 (defparameter *gbacard-kind* 0)          ; SAVE-TAG's
 (defparameter *gbasave-dirty* 0)
 (defparameter *gbasave-path* 0)
+(declaim (type u32 *gbasave-sum*))
+(defparameter *gbasave-sum* 0)           ; not 0: the image's CRC-32 names the save, for its game code cannot
 (define-run-variables *gbasave-path*)    ; an address this run gave out
 (defparameter *gbaflash-phase* 0)
 (defparameter *gbaflash-cmd* 0)
@@ -106,35 +108,35 @@
 ;;; ---- the file (--saves) ---------------------------------------------------------------------------------
 
 (defun gbasave-path ()
-  "\"/nds/<GBA game code>.gba.sav\" in staging -> its length"
+  "\"/nds/<GBA game code>.gba.sav\" in staging, or its sum's -> its length"
   (when (= *gbasave-path* 0) (setq *gbasave-path* (stage-alloc 64)))
   (put-literal *gbasave-path* "/nds/")
-  (guest-move (+ *gbasave-path* 5) (+ +gbacard-base+ #xAC) 4)
-  (put-literal (+ *gbasave-path* 9) ".gba.sav")
-  17)
+  (let ((n (+ 5 (save-name-put (+ *gbasave-path* 5) (+ +gbacard-base+ #xAC) *gbasave-sum*))))
+    (declare (type u32 n))
+    (+ n (put-literal (+ *gbasave-path* n) ".gba.sav"))))
 
 (defun gbasave-open ()
   "--saves: the save memory from its file; what a longer one has past it stays there (GBA-SAVE-FLUSH)"
   (when (= *gbasave-path* 0) (setq *gbasave-path* (stage-alloc 64)))
   (put-literal *gbasave-path* "/nds")
   (save-file-mkdir *gbasave-path* 4)
-  (when (save-code-p (+ +gbacard-base+ #xAC) 1)
-    (let* ((h (save-file-open *gbasave-path* (gbasave-path))) (got h) (size 0) (n (gbasave-bytes)))
-      (declare (type s32 h) (type s64 got size) (type u32 n))
-      (when (>= h 0)
-        (setq size (host-fs-size h) got (save-file-read h *gbasave-path* 17 +gbasave-store+ n))
-        (save-file-close h))
-      (cond ((= got -2) (setq *board-stop* 3))
-            ((> size +gbasave-max+)
-             (say 0 "save: " (text *gbasave-path* 17) " has " (udec (wrap 32 size)) " bytes, more than the "
-                  (udec +gbasave-max+) " a GBA cartridge's can: nothing is run, the file stays as it is")
-             (setq *board-stop* 3))
-            ((>= got 0) (say 1 "save: " (udec (wrap 32 got)) " bytes from " (text *gbasave-path* 17))))))
+  (save-name-say (+ +gbacard-base+ #xAC) *gbasave-sum*)
+  (let* ((len (gbasave-path)) (h (save-file-open *gbasave-path* len)) (got h) (size 0) (n (gbasave-bytes)))
+    (declare (type u32 len) (type s32 h) (type s64 got size) (type u32 n))
+    (when (>= h 0)
+      (setq size (host-fs-size h) got (save-file-read h *gbasave-path* len +gbasave-store+ n))
+      (save-file-close h))
+    (cond ((= got -2) (setq *board-stop* 3))
+          ((> size +gbasave-max+)
+           (say 0 "save: " (text *gbasave-path* len) " has " (udec (wrap 32 size)) " bytes, more than the "
+                (udec +gbasave-max+) " a GBA cartridge's can: nothing is run, the file stays as it is")
+           (setq *board-stop* 3))
+          ((>= got 0) (say 1 "save: " (udec (wrap 32 got)) " bytes from " (text *gbasave-path* len)))))
   nil)
 
 (defun gba-save-flush ()
   "--saves: the save memory to its file, after a change; what the file has past the chip's bytes is written with it"
-  (when (and (= *opt-saves* 1) (= *gbasave-dirty* 1) (save-code-p (+ +gbacard-base+ #xAC) 0))
+  (when (and (= *opt-saves* 1) (= *gbasave-dirty* 1))
     (let* ((len (gbasave-path))
            (n (save-file-tail *gbasave-path* len +gbasave-store+ (gbasave-bytes) +gbasave-max+)))
       (setq *gbasave-dirty* (save-file-flush 2 *gbasave-path* len +gbasave-store+ n))))
@@ -144,6 +146,7 @@
   "the cartridge's save memory at the boot, from its file with --saves; every command ended"
   (setq *gbasave-dirty* 0 *gbaflash-phase* 0 *gbaflash-cmd* 0 *gbaflash-id* 0 *gbaflash-bank* 0)
   (when (/= *gbacard-size* 0)
+    (setq *gbasave-sum* (save-name-sum (+ +gbacard-base+ #xAC) +gbacard-base+ *gbacard-size*))
     (dotimes (i #x4000) (mem-write 64 (+ +gbasave-store+ (* 8 i)) #xFFFFFFFFFFFFFFFF :le))
     (when (and (= *opt-saves* 1) (/= (gbasave-bytes) 0)) (gbasave-open)))
   nil)

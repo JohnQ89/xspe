@@ -47,6 +47,8 @@
 (defparameter *ee-block* 0)
 (defparameter *ee-busy-until* 0)
 (defparameter *save-path* 0)
+(declaim (type u32 *save-sum*))
+(defparameter *save-sum* 0)             ; not 0: the image's CRC-32 names the save, for its game code cannot
 (define-run-variables *save-path*)       ; an address this run gave out
 
 (defun save-size ()
@@ -113,35 +115,35 @@
 ;;; ---- the file (--saves) ---------------------------------------------------------------------------------
 
 (defun save-path ()
-  "\"/gba/<game code>.sav\" in staging -> its length"
+  "\"/gba/<game code>.sav\" in staging, or its sum's -> its length"
   (when (= *save-path* 0) (setq *save-path* (stage-alloc 64)))
   (put-literal *save-path* "/gba/")
-  (guest-move (+ *save-path* 5) (+ +rom-base+ #xAC) 4)
-  (put-literal (+ *save-path* 9) ".sav")
-  13)
+  (let ((n (+ 5 (save-name-put (+ *save-path* 5) (+ +rom-base+ #xAC) *save-sum*))))
+    (declare (type u32 n))
+    (+ n (put-literal (+ *save-path* n) ".sav"))))
 
 (defun saves-open ()
   "--saves: the save memory from its file, when there is one"
   (when (= *save-path* 0) (setq *save-path* (stage-alloc 64)))
   (put-literal *save-path* "/gba")
   (save-file-mkdir *save-path* 4)
-  (when (save-code-p (+ +rom-base+ #xAC) 1)
-    (let* ((h (save-file-open *save-path* (save-path))) (got h))
-      (declare (type s32 h) (type s64 got))
-      (when (>= h 0)
-        (setq got (save-file-read h *save-path* 13 +save-base+ +save-max+))
-        (when (>= got 0) (say 1 "save: " (dec got) " bytes from " (text *save-path* 13)))
-        ;; an EEPROM's file of 8 KiB is the larger chip's
-        (when (and (= *save-kind* +save-eeprom+) (> got #x200)) (setq *save-kind* +save-eeprom8k+))
-        (save-file-close h)
-        (when (> (save-size) 0) (setq got (save-file-rest *save-path* 13 +save-base+ (save-size) got))))
-      (when (= got -2) (setq *board-stop* 3))))
+  (save-name-say (+ +rom-base+ #xAC) *save-sum*)
+  (let* ((len (save-path)) (h (save-file-open *save-path* len)) (got h))
+    (declare (type u32 len) (type s32 h) (type s64 got))
+    (when (>= h 0)
+      (setq got (save-file-read h *save-path* len +save-base+ +save-max+))
+      (when (>= got 0) (say 1 "save: " (dec got) " bytes from " (text *save-path* len)))
+      ;; an EEPROM's file of 8 KiB is the larger chip's
+      (when (and (= *save-kind* +save-eeprom+) (> got #x200)) (setq *save-kind* +save-eeprom8k+))
+      (save-file-close h)
+      (when (> (save-size) 0) (setq got (save-file-rest *save-path* len +save-base+ (save-size) got))))
+    (when (= got -2) (setq *board-stop* 3)))
   nil)
 
 (defun saves-flush ()
   "--saves: the save memory to its file, at the vertical blank after a change; what the file has past the chip's bytes
    stays in it"
-  (when (and (= *opt-saves* 1) (= *save-dirty* 1) (> (save-size) 0) (save-code-p (+ +rom-base+ #xAC) 0))
+  (when (and (= *opt-saves* 1) (= *save-dirty* 1) (> (save-size) 0))
     (let ((len (save-path)))
       (setq *save-dirty* (save-file-flush 0 *save-path* len +save-base+
                                           (save-file-tail *save-path* len +save-base+ (save-size) save-file-max)))))
@@ -149,6 +151,7 @@
 
 (defun save-reset ()
   "the save chip as the cartridge was inserted: its kind from the ROM, every command ended"
-  (setq *save-kind* (save-tag +rom-base+ *rom-size*) *flash-phase* 0 *flash-cmd* +flash-none+
+  (setq *save-sum* (save-name-sum (+ +rom-base+ #xAC) +rom-base+ *rom-size*)
+        *save-kind* (save-tag +rom-base+ *rom-size*) *flash-phase* 0 *flash-cmd* +flash-none+
         *flash-id* 0 *flash-bank* 0 *save-dirty* 0 *ee-state* +ee-idle+ *ee-left* 0 *ee-block* 0 *ee-busy-until* 0)
   nil)

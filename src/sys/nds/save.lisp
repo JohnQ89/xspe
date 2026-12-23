@@ -61,7 +61,7 @@
 ;;;; 512 KiB whatever the game) is written with its bytes past the chip kept.
 ;;;;
 ;;;; A save file that is there and cannot be read stops the run at the boot; a
-;;;; game code that can be in no file's name runs, its save not kept
+;;;; game code that can be in no file's name gives way to the image's CRC-32
 ;;;; (src/lib/savefile.lisp).
 ;;;;
 ;;;; In lle with --saves what the firmware writes of its flash from 3FA00h to
@@ -99,6 +99,8 @@
 (defparameter *save-ask* 0)              ; 1: the save service's next word is its block's address
 (defparameter *save-block* 0)            ; that address, 0 none yet
 (defparameter *save-path* 0)
+(declaim (type u32 *save-sum*))
+(defparameter *save-sum* 0)              ; not 0: the image's CRC-32 names the save, for its game code cannot
 (define-run-variables *save-path* *save-size* *save-hold* *save-judged*)   ; this run's file, and an address
 (defparameter *opt-save-size* 0)         ; --save-size: the chip's bytes, 0 not given
 (defparameter *auxspidata* #xFF)
@@ -110,37 +112,37 @@
 (defparameter *save-status* 0)
 
 (defun save-path ()
-  "\"/nds/<game code>.sav\" in staging -> its length"
+  "\"/nds/<game code>.sav\" in staging, or its sum's -> its length"
   (when (= *save-path* 0) (setq *save-path* (stage-alloc 64)))
   (put-literal *save-path* "/nds/")
-  (guest-move (+ *save-path* 5) (+ +card-base+ 12) 4)
-  (put-literal (+ *save-path* 9) ".sav")
-  13)
+  (let ((n (+ 5 (save-name-put (+ *save-path* 5) (+ +card-base+ 12) *save-sum*))))
+    (declare (type u32 n))
+    (+ n (put-literal (+ *save-path* n) ".sav"))))
 
 (defun saves-open ()
   "--saves: the save memory from the card's file; one that does not fit stops the run"
   (when (= *save-path* 0) (setq *save-path* (stage-alloc 64)))
   (put-literal *save-path* "/nds")
   (save-file-mkdir *save-path* 4)
-  (when (save-code-p (+ +card-base+ 12) 1)
-    (let* ((h (save-file-open *save-path* (save-path))) (got h) (more 0))
-      (declare (type s32 h) (type s64 got more))
-      (when (>= h 0)
-        (setq got (save-file-read h *save-path* 13 +save-store+ +save-max+))
-        ;; a byte after the most there can be
-        (when (= got +save-max+) (setq more (host-fs-read h (+ *save-path* 32) 1)))
-        (save-file-close h))
-      (when (>= got 0)
-        (setq *save-size* (wrap 32 got))
-        (say 1 "save: " (udec *save-size*) " bytes from " (text *save-path* 13))
-        (when (or (> more 0) (and (/= *opt-save-size* 0) (> *save-size* *opt-save-size*)))
-          (say-on 0 "save: " (text *save-path* 13) " has ")
-          (when (> more 0) (say-on 0 "more than "))
-          (say 0 (udec *save-size*)
-               " bytes, the save memory " (udec (if (> more 0) +save-max+ (wrap 32 *opt-save-size*)))
-               ": nothing is run, the file stays as it is")
-          (setq *board-stop* 3)))
-      (when (= got -2) (setq *board-stop* 3))))
+  (save-name-say (+ +card-base+ 12) *save-sum*)
+  (let* ((len (save-path)) (h (save-file-open *save-path* len)) (got h) (more 0))
+    (declare (type u32 len) (type s32 h) (type s64 got more))
+    (when (>= h 0)
+      (setq got (save-file-read h *save-path* len +save-store+ +save-max+))
+      ;; a byte after the most there can be
+      (when (= got +save-max+) (setq more (host-fs-read h (+ *save-path* 32) 1)))
+      (save-file-close h))
+    (when (>= got 0)
+      (setq *save-size* (wrap 32 got))
+      (say 1 "save: " (udec *save-size*) " bytes from " (text *save-path* len))
+      (when (or (> more 0) (and (/= *opt-save-size* 0) (> *save-size* *opt-save-size*)))
+        (say-on 0 "save: " (text *save-path* len) " has ")
+        (when (> more 0) (say-on 0 "more than "))
+        (say 0 (udec *save-size*)
+             " bytes, the save memory " (udec (if (> more 0) +save-max+ (wrap 32 *opt-save-size*)))
+             ": nothing is run, the file stays as it is")
+        (setq *board-stop* 3)))
+    (when (= got -2) (setq *board-stop* 3)))
   nil)
 
 ;;; ---- lle: the firmware's settings ----------------------------------------------------------------------------
@@ -158,9 +160,7 @@
 (defun fw-save-path ()
   "\"/nds/firmware-<*FW-ID*>.sav\" in staging -> its length"
   (put-literal *fw-path* "/nds/firmware-")
-  (dotimes (i 8)
-    (let ((d (logand (ash *fw-id* (- (* 4 (- 7 i)))) #xF)))
-      (mem-write 8 (+ *fw-path* 14 i) (if (< d 10) (+ 48 d) (+ 55 d)))))
+  (save-hex-put (+ *fw-path* 14) *fw-id*)
   (put-literal (+ *fw-path* 22) ".sav")
   26)
 
@@ -198,7 +198,7 @@
   "the files that changed, written: the card's save memory, the GBA slot's cartridge's, the firmware's settings"
   (fw-flush)
   (gba-save-flush)
-  (when (and (= *opt-saves* 1) (= *save-dirty* 1) (/= *save-chip* 0) (save-code-p (+ +card-base+ 12) 0))
+  (when (and (= *opt-saves* 1) (= *save-dirty* 1) (/= *save-chip* 0))
     (save-judge)
     (when (= *save-hold* 0)
       (setq *save-size* (max *save-size* *save-chip*))
@@ -208,7 +208,8 @@
 
 (defun save-reset ()
   "the save memory at the boot, from its file with --saves"
-  (setq *save-size* 0 *save-dirty* 0 *save-hold* 0 *save-told* 0 *save-judged* 0 *save-sure* 0 *save-wrote* 0
+  (setq *save-sum* (if (= *card-size* 0) 0 (save-name-sum (+ +card-base+ 12) +card-base+ *card-size*))
+        *save-size* 0 *save-dirty* 0 *save-hold* 0 *save-told* 0 *save-judged* 0 *save-sure* 0 *save-wrote* 0
         *save-ask* 0 *save-block* 0
         *auxspicnt* 0 *auxspidata* #xFF *auxspi-until* 0 *save-chip* 0
         *save-pos* 0 *save-cmd* 0 *save-addr* 0 *save-status* 0)

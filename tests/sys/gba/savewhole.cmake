@@ -2,7 +2,7 @@
 # gba_save_whole: eeprom.s with --saves on a save that is there (src/lib/savefile.lisp): when the new one cannot be
 # written the old one stays, and the run says so; a full disk is noticed and the next try works; a file that a stop left
 # beside it is written over; a save that is a symbolic link stays one; a save that is read-only stays as it is; one that
-# is there and cannot be opened or read stops the run; a game code that can be in no file's name runs and keeps none.
+# is there and cannot be opened or read stops the run; a game code that can be in no file's name gives way to the image's sum.
 # -DKIT= -DROM= -DFS=
 cmake_minimum_required(VERSION 3.28)
 set(sav ${FS}/gba/XSPE.sav)
@@ -142,17 +142,34 @@ if(EXISTS /proc/self/mem)
     endif()
 endif()
 
-# a game code of four zeros, as homebrew has it, can be in no file's name: the game runs, that is said once, no file
+# a game code of four zeros, as homebrew has it, can be in no file's name: the save is named after the image's CRC-32,
+# which is said once, and two such games do not share it
 file(REMOVE_RECURSE ${FS})
 file(MAKE_DIRECTORY ${FS})
 file(COPY_FILE ${ROM} ${FS}/nocode.gba)
 execute_process(COMMAND dd if=/dev/zero of=${FS}/nocode.gba bs=1 seek=172 count=4 conv=notrunc
     RESULT_VARIABLE rc ERROR_QUIET)
-set(ROM ${FS}/nocode.gba)
-play()
-string(REGEX MATCHALL "the game's code \\(00000000h\\) can be in no file's name" told "${out}${err}")
-list(LENGTH told n)
-file(GLOB made ${FS}/gba/*)
-if(NOT n EQUAL 1 OR made)
-    message(FATAL_ERROR "a game code of zeros: said ${n} times, files ${made}\n${out}${err}")
-endif()
+file(COPY_FILE ${FS}/nocode.gba ${FS}/other.gba)
+file(APPEND ${FS}/other.gba "another game")
+set(want 0)
+foreach(game nocode other nocode)
+    set(ROM ${FS}/${game}.gba)
+    play()
+    string(REGEX MATCHALL "the game's code \\(00000000h\\) can be in no file's name" told "${out}${err}")
+    list(LENGTH told n)
+    file(GLOB made RELATIVE ${FS}/gba ${FS}/gba/*)
+    list(LENGTH made files)
+    if(want LESS 2)
+        math(EXPR want "${want} + 1")
+    endif()
+    if(NOT n EQUAL 1 OR NOT files EQUAL want OR NOT "${made}" MATCHES "^[0-9A-F]+\\.sav(;[0-9A-F]+\\.sav)?$")
+        message(FATAL_ERROR "${game}, a game code of zeros: said ${n} times, files ${made}, want ${want}\n${out}${err}")
+    endif()
+endforeach()
+foreach(f ${made})
+    string(LENGTH ${f} n)
+    file(READ ${FS}/gba/${f} block OFFSET 8 LIMIT 8 HEX)
+    if(NOT n EQUAL 12 OR NOT block STREQUAL "0123456789abcdef")
+        message(FATAL_ERROR "${f}: not 8 digits, or its block 1 is ${block}")
+    endif()
+endforeach()

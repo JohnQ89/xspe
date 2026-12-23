@@ -29,10 +29,7 @@
   (declare (type u8 ext))
   (when (= *save-path* 0) (setq *save-path* (stage-alloc 64)))
   (put-literal *save-path* "/n64/")
-  (let ((crc (cart-crc1)))
-    (dotimes (i 8)
-      (let ((d (logand (ash crc (- (* 4 (- 7 i)))) #xF)))
-        (mem-write 8 (+ *save-path* 5 i) (if (< d 10) (+ 48 d) (+ 55 d))))))
+  (save-hex-put (+ *save-path* 5) (cart-crc1))
   (case ext
     (0 (put-literal (+ *save-path* 13) ".sra"))
     (1 (put-literal (+ *save-path* 13) ".eep"))

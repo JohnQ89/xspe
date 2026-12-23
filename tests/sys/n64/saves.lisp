@@ -27,6 +27,6 @@
 
 (dolist (c '("ABCD" "####" "    " "AB/D" "A.:D"))
   (dotimes (i 4) (mem-write 8 (+ +save-base+ i) (char-code (char c i))))
-  (format t "~S in a file's name: ~A~%" c (if (save-code-p +save-base+ 0) "yes" "no")))
+  (format t "~S in a file's name: ~A~%" c (if (save-code-p +save-base+) "yes" "no")))
 (mem-write 32 +save-base+ 0 :be)
-(format t "zeros: ~A~%" (if (save-code-p +save-base+ 1) "yes" "no"))
+(format t "zeros: ~A~%" (if (save-code-p +save-base+) "yes" "no"))
