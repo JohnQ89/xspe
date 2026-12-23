@@ -443,8 +443,8 @@
                                   v)))))))
         (walk plan kind))))
 
-  (defun plan-vconst-leaves (plan &optional (kind :i64))
-    "all non-memory 128-bit constant leaf expressions in PLAN (preserving duplicates for pass-1 use counts)"
+  (defun plan-vconst-leaves (plan &optional (kind :i64) (seen (make-hash-table :test 'eq)))
+    "non-memory 128-bit constant leaf expressions in PLAN (walking each shared DAG node once)"
     (let ((out nil))
       (labels ((walk (p k)
                  (cond ((or (null p) (eq (car p) :call)) nil)
@@ -452,10 +452,25 @@
                         (when (and (eq k :v128) (pool-leaf-p p :v128) (not (mem-leaf-p p))
                                    (not (word0-slot-leaf-p (second p))))
                           (push (second p) out)))
-                       ((eq (car p) :static) (walk (third p) k) (walk (fourth p) k))
-                       (t (loop for c in (cddddr p) for ck in (fourth p) do (walk c ck))))))
+                       ((member k (gethash p seen)) nil)
+                       (t (push k (gethash p seen))
+                          (if (eq (car p) :static)
+                              (progn (walk (third p) k) (walk (fourth p) k))
+                              (loop for c in (cddddr p) for ck in (fourth p) do (walk c ck)))))))
         (walk plan kind)
         (nreverse out))))
+
+  (defun plan-vconst-counts (leaves)
+    "group constant leaf expressions LEAVES into ((expr . count) ...) in first-seen order,
+     normalising integer constants to 128 bits and clamping each count to 255"
+    (let ((out nil))
+      (dolist (x leaves)
+        (let* ((k (if (integerp x) (wrap 128 x) x))
+               (e (assoc k out :test #'equal)))
+          (if e
+              (when (< (cdr e) 255) (incf (cdr e)))
+              (push (cons k 1) out))))
+      (nreverse out)))
 
   (defun v128-state-slot-base (slot)
     "if SLOT (or a limb NAME-0 / NAME-1 of one) refers to a 128-bit state slot of *PROVE-ISA*,
@@ -2425,7 +2440,10 @@
                                  collect (second (car w)))))
              (w0-all (remove-duplicates (append w0-writes w0-reads)))
              (vconsts (and (> +rec-nvscratch+ 0)
-                           (mapcan (lambda (w) (plan-vconst-leaves (cdr w) (plan-kind (car w) (cdr w)))) writes)))
+                           (let ((seen (make-hash-table :test 'eq)))
+                             (plan-vconst-counts
+                              (mapcan (lambda (w) (plan-vconst-leaves (cdr w) (plan-kind (car w) (cdr w)) seen))
+                                      writes)))))
              ;; the 128-bit state slots its plans read and write whole, as their offsets' forms: the slots by name,
              ;; and the elements of the files the guest's blocks may alias (*REC-GEN-VEC-FILES*)
              (vslot-reads (remove-duplicates
@@ -2549,13 +2567,13 @@
                                 (mapcar (lambda (o) `(rec-vslot-write ,o))
                                         (set-difference vslot-writes vslot-cond-writes :test #'equal))))
                   ,@(mapcar (lambda (s) `(rec-vslot-word0-count (rec-state-off ,s) (rec-state-width ,s))) w0-all)
-                  ,@(mapcar (lambda (x)
-                              (if (integerp x)
-                                  (let ((c (wrap 128 x)))
-                                    `(rec-vconst-count ,(ldb (byte 64 64) c) ,(ldb (byte 64 0) c)))
-                                  `(let ((c (wrap 128 ,x)))
-                                     (declare (type (unsigned-byte 128) c))
-                                     (rec-vconst-count (ldb (byte 64 64) c) (ldb (byte 64 0) c)))))
+                  ,@(mapcar (lambda (entry)
+                              (let ((x (car entry)) (n (cdr entry)))
+                                (if (integerp x)
+                                    `(rec-vconst-count ,(ldb (byte 64 64) x) ,(ldb (byte 64 0) x) ,n)
+                                    `(let ((c (wrap 128 ,x)))
+                                       (declare (type (unsigned-byte 128) c))
+                                       (rec-vconst-count (ldb (byte 64 64) c) (ldb (byte 64 0) c) ,n)))))
                             vconsts)
                   ,@(if (or trap calls)
                         (mapcar (lambda (s) `(rec-vslot-word0-read (rec-state-off ,s) (rec-state-width ,s))) w0-all)

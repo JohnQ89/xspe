@@ -724,12 +724,11 @@
     (declare (type u32 fails-before off0 off1 off2) (type u64 hi lo))
     (rec-reset)
     (rec-vbegin-block)
-    ;; Pass 1: count hot constant 3 times, cold constant 1 time
+    ;; Pass 1: count hot constant 3 times (2 + 1), cold constant 1 time
     (setq *rec-counting* 1)
-    (rec-vconst-count hi lo)
-    (rec-vconst-count hi lo)
-    (rec-vconst-count hi lo)
-    (rec-vconst-count #xAAAAAAAAAAAAAAAA #x5555555555555555)
+    (rec-vconst-count hi lo 2)
+    (rec-vconst-count hi lo 1)
+    (rec-vconst-count #xAAAAAAAAAAAAAAAA #x5555555555555555 1)
     (setq *rec-counting* 0)
     (rec-choose-vhot)
     (setq *rec-nalias* 0 *rec-dirty* 0 *rec-chain* 0 *rec-aot* 0 *rec-aot-internal* 0)
@@ -785,12 +784,29 @@
       (host-write-string "ok ppc vmx-const-alias") (host-newline)))
   nil)
 
-;; Compile-time guard: word-0 narrow flag leaves (ash (:slot S) 96) must never be collected as 128-bit constants
+;; Compile-time guards: word-0 narrow flag leaves are excluded, shared DAG nodes are walked once,
+;; and equal 128-bit constants are grouped into (expr . count) entries.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (when (rec::plan-vconst-leaves '(:leaf (ash (:slot isa.mips::rspvco) 96)) :v128)
     (error "plan-vconst-leaves misclassified word-0 flag leaf (ash (:slot rspvco) 96) as a 128-bit constant"))
   (unless (equal (rec::plan-vconst-leaves '(:leaf #x0123456789ABCDEF) :v128) '(#x0123456789ABCDEF))
-    (error "plan-vconst-leaves dropped a genuine 128-bit constant leaf")))
+    (error "plan-vconst-leaves dropped a genuine 128-bit constant leaf"))
+  ;; A 25-deep diamond DAG has 2^25 tree paths to the leaf but only 26 DAG nodes:
+  ;; walking without an EQ seen table blows up cons space, while DAG walking counts it once.
+  (let ((dag (list :op 'vxor :v128 '(:v128) '(:leaf #x0123456789ABCDEF0123456789ABCDEF))))
+    (dotimes (i 25)
+      (setq dag (list :op 'vxor :v128 '(:v128 :v128) dag dag)))
+    (let ((leaves (rec::plan-vconst-leaves dag :v128)))
+      (unless (equal leaves '(#x0123456789ABCDEF0123456789ABCDEF))
+        (error "plan-vconst-leaves failed on shared DAG: got ~S" leaves))))
+  (let* ((c1 '(:leaf #x0123456789ABCDEF0123456789ABCDEF))
+         (c2 '(:leaf -1))
+         (c3 '(:leaf #xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF))
+         (plan (list :op 'vperm :v128 '(:v128 :v128 :v128) c1 c2 c3))
+         (counts (rec::plan-vconst-counts (rec::plan-vconst-leaves plan :v128))))
+    (unless (equal counts '((#x0123456789ABCDEF0123456789ABCDEF . 1)
+                            (#xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF . 2)))
+      (error "plan-vconst-counts failed to group equal 128-bit constants: got ~S" counts))))
 
 (define-entry main "main" ()
   (vr-diff-block "alu" *vr-alu* 20)

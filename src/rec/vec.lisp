@@ -728,23 +728,24 @@
 
 (define-rec-vconst-cheap-default)
 
-(defun rec-vconst-count (hi lo)
-  "record a pass-1 use of 128-bit constant HI:LO for per-block constant aliasing (skipping 1-insn cheap constants)"
-  (declare (type u64 hi lo))
-  (when (and (= *rec-counting* 1) (not (rec-vconst-cheap-p hi lo)))
-    (let ((n *rec-vconst-n*))
-      (declare (type u8 n))
-      (dotimes (i n)
+(defun rec-vconst-count (hi lo n)
+  "record N pass-1 uses of 128-bit constant HI:LO for per-block constant aliasing (skipping 1-insn cheap constants)"
+  (declare (type u64 hi lo) (type u8 n))
+  (when (and (= *rec-counting* 1) (> n 0) (not (rec-vconst-cheap-p hi lo)))
+    (let ((count *rec-vconst-n*))
+      (declare (type u8 count))
+      (dotimes (i count)
         (when (and (= (aref *rec-vconst-hi* i) hi) (= (aref *rec-vconst-lo* i) lo))
-          (when (< (aref *rec-vconst-uses* i) 255)
-            (setf (aref *rec-vconst-uses* i) (+ (aref *rec-vconst-uses* i) 1)))
+          (let ((u (aref *rec-vconst-uses* i)))
+            (declare (type u8 u))
+            (setf (aref *rec-vconst-uses* i) (if (> n (- 255 u)) 255 (+ u n))))
           (return-from rec-vconst-count nil)))
-      (when (< n +rec-vconst-max+)
-        (setf (aref *rec-vconst-hi* n) hi
-              (aref *rec-vconst-lo* n) lo
-              (aref *rec-vconst-uses* n) 1
-              (aref *rec-vconst-reg* n) +no-reg+
-              *rec-vconst-n* (+ n 1)))))
+      (when (< count +rec-vconst-max+)
+        (setf (aref *rec-vconst-hi* count) hi
+              (aref *rec-vconst-lo* count) lo
+              (aref *rec-vconst-uses* count) n
+              (aref *rec-vconst-reg* count) +no-reg+
+              *rec-vconst-n* (+ count 1)))))
   nil)
 
 (defun rec-vload-hot ()
