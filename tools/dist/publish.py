@@ -4,7 +4,7 @@
 
 Usage:
     python3 tools/dist/publish.py --repo OWNER/REPO --channel edge|nightly \\
-        --sha FULL_SHA --artifacts DIR [--run-url URL] [--keep 14] [--dry-run]
+        --sha FULL_SHA --artifacts DIR [--require TARGET ...] [--run-url URL] [--keep 14] [--dry-run]
 
 Behaviour:
   - Scans DIR recursively for xspe-*.tar.gz and xspe-*.zip archives and writes
@@ -17,6 +17,8 @@ Behaviour:
       Creates/updates a dated prerelease "nightly-YYYY-MM-DD-<short7>", prunes
       dated nightlies past --keep, and updates the rolling prerelease "nightly"
       to match the same commit and assets.
+  - A target that the rolling release has and DIR has not (no runner took its job, or its build failed) keeps its
+    last archive there, and the notes name it. Without an archive of each --require TARGET nothing is published.
 """
 
 from __future__ import annotations
@@ -98,6 +100,13 @@ def target_of(name: str) -> str:
     return m.group(1) if m else name
 
 
+def kept_archives(release: dict | None, staged: list[Path]) -> list[str]:
+    """The archives of RELEASE whose target has no archive in STAGED."""
+    new = {target_of(p.name) for p in staged}
+    names = [a.get("name", "") for a in (release or {}).get("assets", [])]
+    return sorted(n for n in names if ARCHIVE_RE.match(n) and target_of(n) not in new)
+
+
 def git_changes(checkout: Path, prev_sha: str | None, sha: str, limit: int = 25) -> list[str]:
     if not (checkout / ".git").exists():
         return []
@@ -121,6 +130,7 @@ def build_notes(
     staged: list[Path],
     run_url: str,
     changes: list[str],
+    kept: list[str],
 ) -> str:
     short7 = sha[:7]
     lines: list[str] = [
@@ -163,6 +173,14 @@ def build_notes(
         lines.append("")
         for p in other:
             lines.append(f"- `{p.name}` ({fmt_size(p.stat().st_size)})")
+        lines.append("")
+
+    if kept:
+        lines.append("### Not built in this run")
+        lines.append("")
+        lines.append(f"The rolling `{channel}` release keeps the last archive of each. The commit is in its name.")
+        lines.append("")
+        lines.extend(f"- `{target_of(name)}`: `{name}`" for name in kept)
         lines.append("")
 
     lines.append("Verify downloads with `sha256sum -c SHA256SUMS.txt`.")
@@ -224,7 +242,7 @@ def upsert_release(
     if tag in FORBIDDEN_TAGS:
         raise ValueError(f"publish.py: refusing to publish release tag {tag!r} (collides with branch/ref name)")
     existing = None if dry_run else get_release(repo, tag)
-    new_names = {p.name for p in assets}
+    keep_names = {p.name for p in assets} | set(kept_archives(existing, assets))
 
     if existing is None:
         cmd = [
@@ -270,7 +288,7 @@ def upsert_release(
     if prune_stale:
         for asset in existing.get("assets", []):
             aname = asset.get("name", "")
-            if aname and aname not in new_names:
+            if aname and aname not in keep_names:
                 subprocess.run(
                     ["gh", "release", "delete-asset", tag, aname, "--repo", repo, "--yes"],
                     text=True,
@@ -305,6 +323,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--channel", required=True, choices=["edge", "nightly"], help="Release channel")
     ap.add_argument("--sha", required=True, help="Full commit SHA")
     ap.add_argument("--artifacts", required=True, type=Path, help="Directory with downloaded dist artifacts")
+    ap.add_argument("--require", nargs="+", default=[], metavar="TARGET", help="Targets without which nothing is published")
     ap.add_argument("--checkout", type=Path, default=Path("."), help="Git checkout for commit history")
     ap.add_argument("--run-url", default="", help="Workflow run URL")
     ap.add_argument("--keep", type=int, default=14, help="Number of dated nightly releases to keep")
@@ -320,15 +339,21 @@ def main(argv: list[str]) -> int:
         if not staged:
             print(f"publish.py: no xspe-*.tar.gz or xspe-*.zip archives found under {args.artifacts}", file=sys.stderr)
             return 1
+        absent = sorted(set(args.require) - {target_of(p.name) for p in staged})
+        if absent:
+            print(f"publish.py: not published: no archive of {', '.join(absent)} under {args.artifacts}", file=sys.stderr)
+            return 1
         checksums = write_checksums(staged, stage_dir)
         assets = [*staged, checksums]
 
         prev_sha = None
+        prev_rel = None
         if not args.dry_run:
             prev_rel = get_release(args.repo, args.channel)
             if prev_rel and prev_rel.get("targetCommitish") and prev_rel["targetCommitish"] != args.sha:
                 prev_sha = prev_rel["targetCommitish"]
         changes = git_changes(args.checkout, prev_sha, args.sha)
+        kept = kept_archives(prev_rel, staged)
 
         notes_file = stage_dir / "NOTES.md"
         if args.channel == "edge":
@@ -342,6 +367,7 @@ def main(argv: list[str]) -> int:
                 staged=staged,
                 run_url=args.run_url,
                 changes=changes,
+                kept=kept,
             )
             notes_file.write_text(notes_text, encoding="utf-8")
             if args.dry_run:
@@ -368,6 +394,7 @@ def main(argv: list[str]) -> int:
                 staged=staged,
                 run_url=args.run_url,
                 changes=changes,
+                kept=kept,
             )
             notes_file.write_text(notes_text, encoding="utf-8")
             if args.dry_run:

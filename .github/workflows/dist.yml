@@ -81,7 +81,7 @@ jobs:
           # MS-DOS (XSPE.EXE xmb on the VGA + XSPE.COM 32-bit DOS kit loader + XCC.EXE)
           - {target: dos-i486, runner: ubuntu-24.04, cache_group: dos}
           # macOS
-          - {target: macos-x86_64, runner: macos-15, cache_group: apple}
+          - {target: macos-x86_64, runner: macos-15-intel, cache_group: apple}
           - {target: macos-arm64, runner: macos-15, cache_group: apple}
           # Android (all 4 NDK r30 ABIs)
           - {target: android-x86_64, runner: ubuntu-24.04, cache_group: android}
@@ -229,9 +229,10 @@ jobs:
   publish:
     name: Publish release
     needs: [dist, dist-loongarch64]
+    # One job that no runner took (it ends as cancelled) must not hold back the other systems: publish.py refuses
+    # without the archives of --require, and names in the notes each target that this run did not build.
     if: >-
       always() &&
-      needs.dist.result == 'success' &&
       (github.event_name == 'schedule' ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && inputs.channel != 'none'))
@@ -272,5 +273,30 @@ jobs:
             --channel "$channel" \
             --sha "${{ github.sha }}" \
             --artifacts dist-artifacts \
+            --require linux-x86_64 linux-arm64 windows-x86_64 \
             --checkout . \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  # A night without a complete nightly is a comment on the pinned issue of what is red on main.
+  report:
+    name: Report the night
+    needs: [dist, dist-loongarch64, publish]
+    if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.publish.result != 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Comment on the pinned issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISH: ${{ needs.publish.result }}
+          RUN: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          red=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"' |
+            sort | paste -sd, | sed 's/,/, /g')
+          gh issue comment 4338 --body "dist: the nightly of $(date -u +%F) is not complete (publish: $PUBLISH). Without an archive: $red. $RUN_URL"

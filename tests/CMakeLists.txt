@@ -2277,6 +2277,8 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
     endif()
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
+    # what a release of tools/dist/publish.py keeps, takes out and refuses
+    add_test(NAME ci_dist_publish COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-dist-publish.py)
     # the tests a commit range reaches in a configured tree (tools/ci/affected-tests.py), on a throwaway project
     # configured with this build's CMake, and its Ninja where the build has one
     if(CMAKE_GENERATOR MATCHES "Ninja")
