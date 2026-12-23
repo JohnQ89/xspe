@@ -1944,6 +1944,12 @@ xspe_lower_test(png ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_SOURCE_DIR}/lower/p
 xspe_lower_test(audstore ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lib/audstore.lisp ${XSPE_LIB}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/audstore.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/audstore.lisp)
+# XSPE_AUDIO_HOST=none (:audio-none): writes --audio-out's file when asked, and stays silent without it (#3763)
+xspe_lower_run(lower_audnone audnone NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lib/audnone.lisp ${XSPE_LIB}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/audnone.lisp
+    ARGS --audio-out ${CMAKE_CURRENT_BINARY_DIR}/lower/audnone.raw ${CMAKE_CURRENT_BINARY_DIR}/lower/audnone.raw)
+xspe_lower_run(lower_audnone_off audnone_off NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lib/audnone.lisp ${XSPE_LIB}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/audnone.lisp)
 # the HLE's host interfaces in the unix resolute: real files below a sandbox root
 xspe_lower_test(hle ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/hle.lisp
     ARGS --fs-root ${CMAKE_CURRENT_BINARY_DIR}/lower/hlefs ECL_ARGS --fs-root ${CMAKE_CURRENT_BINARY_DIR}/lower/hlefs_ecl)

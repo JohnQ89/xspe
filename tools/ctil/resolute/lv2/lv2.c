@@ -1646,7 +1646,19 @@ uint8_t CTIL_N(host_hand_close)(void) { return 0; }
 #endif
 
 #ifdef CTIL_AUDIO_NONE
-/* a build with no audio host drops the sound that a machine gives in blocks (audlv2.c plays it) */
+/* a build with no audio host drops the sound that a machine gives in blocks (audlv2.c plays it)
+ * and opens no audio state ring */
+uint32_t CTIL_N(host_audio_info)(uint32_t what) { (void)what; return 0; }
+uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
+{
+	(void)ea, (void)rate;
+	if (CTIL_N(setting)("AUDIO_OUT"))
+		lv2_puts("audio: --audio-out is not on the LV2 host: no file is written\n");
+	return 0;
+}
+uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end) { (void)ea, (void)frames; return end; }
+uint64_t CTIL_N(host_audio_played)(void) { return 0; }
+uint64_t CTIL_N(host_audio_wait)(uint64_t frames) { return frames; }
 void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uint32_t level)
 {
 	(void)port, (void)ea, (void)channels, (void)level;

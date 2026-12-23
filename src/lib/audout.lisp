@@ -205,8 +205,10 @@
 (defun aout-start (rate)
   "the output opened, once, for a mixer whose own rate is RATE (0: none) -> 1 open, 0 no output"
   (when (= *aout-state* 0)
+    ;; XSPE_AUDIO_HOST=none still allows --audio-out's file (docs/audio.md): let the resolute's
+    ;; HOST-AUDIO-INFO / HOST-AUDIO-OPEN answer 0 when neither a device nor --audio-out is open.
     (let* ((frames (host-audio-info 1)) (period (host-audio-info 2))
-           (ok (and (not (build-has :audio-none)) (> period 0) (>= frames period) (= (mod frames period) 0)))
+           (ok (and (> period 0) (>= frames period) (= (mod frames period) 0)))
            ;; a host that keeps the ring (audio-store) is offered none: 1 is its answer for output
            (ea (cond ((not ok) 0)
                      (t (build-case (:audio-store (if (= (host-audio-open 0 rate) 0) 0 1))

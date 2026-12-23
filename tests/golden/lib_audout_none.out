@@ -1,0 +1,7 @@
+s16le: 3584 samples given, 0 not as the rule, bytes a sample 2, FNV-1a 3BF8D4B5
+s16be: 3584 samples given, 0 not as the rule, bytes a sample 2, FNV-1a BFB28FAD
+s8: 3584 samples given, 0 not as the rule, bytes a sample 1, FNV-1a D7ED79F7
+u8: 3584 samples given, 0 not as the rule, bytes a sample 1, FNV-1a 3207DBF7
+s8 -128 -1 0 127, u8 0 127 128 255
+a card that paces: 2560 frames given, 0 dropped, 6 waits; the frames as the host that plays at once
+[exit 0]
