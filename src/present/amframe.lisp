@@ -240,6 +240,20 @@
 (defmacro am-device ()
   "the card's own device, for amraster.lisp and am3d.lisp: its place, as a variable of that value would be a copy in C"
   '(hostisa.amdgpu::cd-g gpucard::*card-0*))
+(defun am-map (b)
+  "block B's mapping, for the calls that move many words of an array of this program at once: the shared calls have
+   none for these yet"
+  (declare (type u32 b))
+  (hostisa.amdgpu::block-map gpucard::*card-0* b))
+(defun am-slot-of (b)
+  "block B as the driver's own calls number it"
+  (declare (type u32 b))
+  (sext 32 (- b 1)))
+(defun am-write64 (b offset v)
+  (declare (type u32 b offset) (type u64 v))
+  (block-write32 +am-card+ b offset (wrap 32 v))
+  (block-write32 +am-card+ b (+ offset 4) (wrap 32 (ash v -32)))
+  nil)
 (declaim (type u32 *am-ib-at* *am-job-bytes* *am-fill-target* *am-fill-out*))
 (defparameter *am-ib-at* 0 "the bytes of the job's packets so far")
 (defparameter *am-job-bytes* 0 "and of the last job's, which still lie in block 1 (the tests read them)")
@@ -342,7 +356,7 @@
   "the card, its channel, the blocks (the fills' unless elided) and the kernels in theirs -> 1, or 0 (said why)"
   (setq *am-fill-target* 0 *am-fill-out* 0 *am-ib-at* 0)
   (when (or (= (card-open +am-card+ +any-place+) 0)
-            (= (channel-open +am-card+ +work-compute+ +am-ib-bytes+) 0)
+            (= (logand (channel-open +am-card+ (logior +work-compute+ +work-3d+) +am-ib-bytes+) +work-compute+) 0)
             (/= (block-open +am-card+ +am-small-bytes+ +block-direct+ 0) +am-code+)
             (/= (block-open +am-card+ +am-small-bytes+ +block-direct+ 1) +am-args+)
             (and (= (am-fill-needed-p) 1) (= (am-fill-ensure) 0)))

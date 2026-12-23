@@ -11,7 +11,7 @@
 (defun am3dclear-wrong (words value what)
   "words of the readback buffer that are not VALUE, said as WHAT"
   (declare (type u32 words value) (type string what))
-  (let ((m (aref (amdgpu-bo-map (am-device)) *am3d-bo-rb*)) (bad 0))
+  (let ((m (aref (amdgpu-bo-map (am-device)) (am-slot-of *am3d-bo-rb*))) (bad 0))
     (declare (type u32 m bad))
     (dotimes (i words) (unless (= (host-amdgpu-map-read32 m (* 4 i)) value) (setq bad (+ bad 1))))
     (unless (= (host-amdgpu-map-read32 m (* 4 words)) #xA5A5A5A5) (setq bad (+ bad 1)))
@@ -20,11 +20,11 @@
     bad))
 (defun am3dclear-mark (words)
   (declare (type u32 words))
-  (dotimes (i (+ words 1)) (host-amdgpu-map-write32 (aref (amdgpu-bo-map (am-device)) *am3d-bo-rb*) (* 4 i) #xA5A5A5A5))
+  (dotimes (i (+ words 1)) (host-amdgpu-map-write32 (aref (amdgpu-bo-map (am-device)) (am-slot-of *am3d-bo-rb*)) (* 4 i) #xA5A5A5A5))
   nil)
 
 (defun am3dclear-one ()
-  (let ((rb (aref (amdgpu-bo-va (am-device)) *am3d-bo-rb*)))
+  (let ((rb (aref (amdgpu-bo-va (am-device)) (am-slot-of *am3d-bo-rb*))))
     (declare (type u64 rb))
     (am3dclear-mark 1024)
     (when (or (= (am3d-dispatch-2d *am3d-clear-va* *am3d-clear-vgprs* 2 16 rb 0 0 0 0 0 0 64 16 64 #x11223344 0 15) 0) (= (am3d-flush) 0))
@@ -32,8 +32,8 @@
     (am3dclear-wrong 1024 #x11223344 "one clear")))
 
 (defun am3dclear-two ()
-  (let ((rb (aref (amdgpu-bo-va (am-device)) *am3d-bo-rb*)) (c (aref (amdgpu-bo-va (am-device)) *am3d-bo-color*))
-        (z (aref (amdgpu-bo-va (am-device)) *am3d-bo-depth*)) (bad 0))
+  (let ((rb (aref (amdgpu-bo-va (am-device)) (am-slot-of *am3d-bo-rb*))) (c (aref (amdgpu-bo-va (am-device)) (am-slot-of *am3d-bo-color*)))
+        (z (aref (amdgpu-bo-va (am-device)) (am-slot-of *am3d-bo-depth*))) (bad 0))
     (declare (type u64 rb c z) (type u32 bad))
     (am3dclear-mark 307200)
     (when (or (= (am3d-dispatch-2d *am3d-clear-va* *am3d-clear-vgprs* 20 480 c 0 0 0 0 0 0 640 480 640 #x55667788 0 15) 0)
