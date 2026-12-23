@@ -11,6 +11,7 @@
 #   xspe_lv2_nums(OUT SRC)      the files tools/isagen/buildgen.cmake reads to write lv2nums.h (tools/lv2/lv2nums.lisp)
 #   xspe_lv2_lisp_host(OUT SRC)   the host functions in Lisp over LV2's calls, a host layer (src/os/lv2/host.lisp), and
 #                               what it loads: for the C with -DCTIL_LV2_LISP_HOST
+#   xspe_lv2_spu_link(LIST SRC)   behind them, for a kit that gives an SPU work
 #   xspe_lv2_imports(OUT_INPUT SRC)   the files it reads to write lv2imp.S, the firmware functions that the program's C
 #                               files declare (LV2_PRX), those files its setting callers (tools/lv2/lv2imp.lisp)
 #   xspe_lv2_program(OUT CTIL CTIL_OPTS CC LLD SRC CFLAGS... -- SOURCES...)   in a script: OUT from SOURCES and
@@ -37,6 +38,11 @@ endfunction()
 function(xspe_lv2_lisp_host out src)
     set(${out} ${src}/src/os/svcdef.lisp ${src}/src/os/lv2/package.lisp ${src}/src/os/lv2/svc.lisp
         ${src}/src/os/lv2/struct.lisp ${src}/src/hostisa/body.lisp ${src}/src/os/lv2/host.lisp PARENT_SCOPE)
+endfunction()
+
+# appended to LIST: LV2's thread, and what of the link to it is no machine's own
+function(xspe_lv2_spu_link list src)
+    set(${list} ${${list}} ${src}/src/os/lv2/sputhread.lisp ${src}/src/rec/spulink.lisp PARENT_SCOPE)
 endfunction()
 
 function(xspe_lv2_imports out_input src)
