@@ -76,6 +76,9 @@ Rule *cmk_rule_for(Cmk *m, const char *output);
 const char *cmk_source_opts(Cmk *m, const char *path);
 /* what its object waits for besides (OBJECT_DEPENDS, a list of files), or NULL */
 const char *cmk_source_depends(Cmk *m, const char *path);
+/* --unknown FILE...: the commands in N CMake files that the reader has not, as FILE:LINE: COMMAND. Not 0: a file that it
+   cannot read */
+int cmk_unknown(int n, char **paths);
 /* run `cmake [-D NAME=VALUE]... -P SCRIPT` or `cmake -E ...` as the CMake binary would: the exit status */
 int cmk_main(int argc, char **argv, const char *self);
 

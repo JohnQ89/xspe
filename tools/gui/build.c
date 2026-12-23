@@ -962,9 +962,12 @@ const char *kit_unhonoured(const char *name)
 
 static char conf_err[1024]; /* configure's last error */
 
+static int cc_ptr; /* the bytes of a pointer in what the compiler makes, CMake's CMAKE_SIZEOF_VOID_P */
+
 /* CC makes a program of a small C file in OUT/CMakeFiles before the CMake files are read, as CMake's project()
    checks its compiler: one that cannot (xcc with no cbcaot or library beside it, a sandbox that refuses its
-   programs) is said here with its exit status, before a check or a file of the kit. Once a process: the GPUs of
+   programs) is said here with its exit status, before a check or a file of the kit. The program is not run (cc_ptr is read
+   out of its file, as CMake does it). Once a process: the GPUs of
    kit_options configure again with the same compiler. 0 when it works */
 static int cc_works(const char *cc, const char *out)
 {
@@ -974,11 +977,16 @@ static int cc_works(const char *cc, const char *out)
 		return rc;
 	char src[PATH_MAX], exe[PATH_MAX];
 	snprintf(src, sizeof src, "%s/CMakeFiles/cctest.c", out);
+#ifdef _WIN32
+	snprintf(exe, sizeof exe, "%s/CMakeFiles/cctest.exe", out);
+#else
 	snprintf(exe, sizeof exe, "%s/CMakeFiles/cctest", out);
+#endif
 	printf("-- Check for working C compiler: %s\n", cc);
 	fflush(stdout);
 	FILE *f = fopen(src, "w");
-	if (!f || fputs("#include <stdio.h>\nint main(void)\n{\n\tputs(\"hello\");\n\treturn 0;\n}\n", f) < 0) {
+	if (!f || fputs("#include <stdio.h>\nstatic const char ptr[] = {'X', 'P', 'T', 'R', '0' + sizeof(void *), 0};\n"
+			"int main(void)\n{\n\tputs(ptr);\n\treturn 0;\n}\n", f) < 0) {
 		snprintf(conf_err, sizeof conf_err, "cannot write CMakeFiles/cctest.c: %s", strerror(errno));
 		printf("error: %s (%s)\n", conf_err, src);
 		if (f)
@@ -994,6 +1002,18 @@ static int cc_works(const char *cc, const char *out)
 		printf("error: %s (%s, its messages are above)\n", conf_err, cc);
 	} else {
 		printf("-- Check for working C compiler: %s - works\n", cc);
+		cc_ptr = 0;
+		f = fopen(exe, "rb");
+		for (int c, k = 0; f && !cc_ptr && (c = fgetc(f)) != EOF;) {
+			if (k == 4 && c > '0' && c <= '9')
+				cc_ptr = c - '0';
+			k = k < 4 && c == "XPTR"[k] ? k + 1 : c == 'X';
+		}
+		if (f)
+			fclose(f);
+		if (!cc_ptr)
+			printf("warning: the size of a pointer is not in the program that %s made: CMAKE_SIZEOF_VOID_P is not "
+			       "set, and the CMake files take their own default for it\n", cc);
 	}
 	fflush(stdout);
 	remove(exe);
@@ -1071,8 +1091,11 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "PROJECT_NAME", "xspe");
 	cmk_set(m, "CMAKE_COMMAND", o->self);
 	cmk_set(m, "CMAKE_C_COMPILER", cc);
+	cmk_set(m, "CMAKE_C_COMPILER_LOADED", "1"); /* it works: the CMake files ask it what this system has */
 	cmk_set(m, "CMAKE_C_COMPILER_ID", id);
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", ver);
+	if (cc_ptr)
+		cmk_set(m, "CMAKE_SIZEOF_VOID_P", cc_ptr == 8 ? "8" : cc_ptr == 4 ? "4" : "2");
 	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_HOST_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
