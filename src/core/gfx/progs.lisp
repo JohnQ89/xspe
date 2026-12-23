@@ -66,6 +66,7 @@
   (mask (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))
   (extra (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))  ; the machine's
   (corner (make-array 512 :element-type 'u32 :initial-element 0) :type (simple-array u32 (512))) ; FS tex_corner_mask
+  (in-mask (make-array 512 :element-type 'u32 :initial-element #xFFFF) :type (simple-array u32 (512))) ; VS read attr mask
   ;; 20 words an entry: its texture units (the machine's words, and optional bindless descriptor tags)
   (units (make-array 10240 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (10240)))
   (unit-bindless (make-array 10240 :element-type 'u64 :initial-element 0) :type (simple-array u64 (10240)))
@@ -145,6 +146,7 @@
   (let ((c *progs*))
     (dotimes (i (+progs-entries+))
       (setf (aref (pgc-handle c) i) 0
+            (aref (pgc-in-mask c) i) #xFFFF
             (aref (pgc-entry-gen c) i) 0))
     (dotimes (b (+progs-ht-cap+)) (setf (aref (pgc-ht c) b) (+progs-entries+)))
     (dotimes (s 6) (setf (aref (pgc-last c) s) (+progs-entries+)))
@@ -293,7 +295,7 @@
           (aref (pgc-hash c) i) hash (aref (pgc-start c) i) start (aref (pgc-bytes c) i) bytes
           (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-entry-gen c) i) (pgc-code-gen c)
           (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
-          (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0)
+          (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0 (aref (pgc-in-mask c) i) #xFFFF)
     (when (= found (+progs-entries+))
       (progs-ht-insert c i address prefix (logxor key stage)))
     (dotimes (u 20)
@@ -316,6 +318,31 @@
 (defun progs-set-corner (i mask)
   (declare (type u32 i mask))
   (setf (aref (pgc-corner *progs*) i) mask)
+  nil)
+(defun progs-in-mask (i) (declare (type u32 i)) (aref (pgc-in-mask *progs*) i))
+(defun progs-set-in-mask (i mask)
+  (declare (type u32 i mask))
+  (setf (aref (pgc-in-mask *progs*) i) mask)
+  nil)
+(defun progs-iface-attr-mask (f)
+  "16-bit bitmask of vertex attribute locations (0..15) read by stage interface F"
+  (declare (type shade-iface f))
+  (let ((used (sif-in-used f)) (mask 0))
+    (declare (type u32 used mask))
+    (dotimes (s (shade-slots) mask)
+      (when (and (logbitp s used)
+                 (= (aref (sif-in-kind f) s) (gfx-code shade-slot attribute)))
+        (let ((loc (aref (sif-in-index f) s)))
+          (declare (type u8 loc))
+          (when (< loc 16)
+            (setq mask (logior mask (ash 1 loc)))))))))
+(defun progs-prune-attrs (g attr-mask)
+  "Disable enabled vertex attributes of G whose location (0..15) is absent from 16-bit ATTR-MASK."
+  (declare (type gfx g) (type u32 attr-mask))
+  (dotimes (i 16)
+    (when (and (/= (gfx-ref g vertex-attribute i enable) 0)
+               (not (logbitp i attr-mask)))
+      (setf (gfx-ref g vertex-attribute i enable) 0)))
   nil)
 (defun progs-start (i) (declare (type u32 i)) (aref (pgc-start *progs*) i))
 (defun progs-bytes (i) (declare (type u32 i)) (aref (pgc-bytes *progs*) i))

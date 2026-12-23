@@ -375,10 +375,13 @@
                 (check "repack divisor=2 inst 0 != inst 2" (not (equalp e0 e2)) t)))))
 
         ;; 11. Vertex/index 1 MiB staging cap (64 KiB scratch paths stay guarded) and robust check-verts
+        (setq *present-input-cut* 0 *present-input-cut-said* 0)
         (check "vb cap allows 128 KiB" (present-stage-vb-bytes #x20000) #x20000)
         (check "vb cap allows 1 MiB" (present-stage-vb-bytes #x100000) #x100000)
         (check "vb cap clamps > 1 MiB" (present-stage-vb-bytes #x200000) #x100000)
+        (check "input cut logged once" *present-input-cut-said* 1)
         (check "cb cap stays 64 KiB" (present-stage-bytes #x20000) #x10000)
+        (check "input cut counted twice" *present-input-cut* 2)
         (let ((orig-put (symbol-function 'present-guest-put)))
           (unwind-protect
                (progn
@@ -412,7 +415,117 @@
               (gfx-ref g vertex-attribute 0 offset) 56)
         (check "check-verts allows attr offset > vsize" (present-draw-check-verts p g 0 0) 0)
         (setf (aref (pr-vb-staged p) 0) 0)
-        (check "check-verts still refuses vsize=0" (present-draw-check-verts p g 0 0) 3))
+        (check "check-verts still refuses vsize=0" (present-draw-check-verts p g 0 0) 3)
+
+        ;; 12. Issue #4221: progs-iface-attr-mask, unread attribute pruning, and maxVertexInputAttributeOffset
+        (let ((sif (make-shade-iface)))
+          (shade-iface-reset sif (gfx-code shade-stage vertex))
+          (shade-iface-input sif 0 (gfx-code shade-slot attribute) 0 0)
+          (shade-iface-input sif 1 (gfx-code shade-slot vertex-id) 0 0)
+          (shade-iface-input sif 2 (gfx-code shade-slot attribute) 3 0)
+          (shade-iface-input sif 3 (gfx-code shade-slot attribute) 5 0)
+          (setf (sif-in-used sif) (logior (ash 1 0) (ash 1 1) (ash 1 2)))
+          (check "progs-iface-attr-mask collects read attributes only" (progs-iface-attr-mask sif) #b1001))
+        (progs-reset)
+        (let ((pidx (progs-store #x1000 0 (gfx-code shade-stage vertex) 0 #xAA #x1000 64 1 0 0)))
+          (check "progs-in-mask defaults to all 16 attrs" (progs-in-mask pidx) #xFFFF)
+          (progs-set-in-mask pidx #b1001)
+          (check "progs-set-in-mask stores mask" (progs-in-mask pidx) #b1001))
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-attribute 3 enable) 1
+              (gfx-ref g vertex-attribute 3 binding) 0
+              (gfx-ref g vertex-attribute 3 offset) 0
+              (gfx-ref g vertex-attribute 3 format) #x1F201
+              (gfx-ref g vertex-attribute 5 enable) 1
+              (gfx-ref g vertex-attribute 5 binding) 9
+              (gfx-ref g vertex-attribute 5 offset) 16000
+              (gfx-ref g vertex-attribute 5 format) 0)
+        (progs-prune-attrs g #b1001)
+        (check "prune keeps read attr 0" (gfx-ref g vertex-attribute 0 enable) 1)
+        (check "prune keeps read attr 3" (gfx-ref g vertex-attribute 3 enable) 1)
+        (check "prune drops unread stale attr 5" (gfx-ref g vertex-attribute 5 enable) 0)
+        (check "validate-verts passes after pruning stale attr" (present-draw-validate-verts g) 0)
+        (setf (gfx-ref g vertex-attribute 3 enable) 0)
+
+        (check "spec max-attr-offset is 2047" (present-max-attr-offset) 2047)
+        (setq *present-attr-off-refused* 0 *present-attr-off-refused-said* 0)
+        ;; 12a. In-bounds attributes past 2047 shift into binding offset
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-buffer 0 buffer) 1
+              (gfx-ref g vertex-buffer 0 offset) 256
+              (aref (pr-vb-staged p) 0) 8192
+              (gfx-ref g vertex-attribute 0 offset) 4096
+              (gfx-ref g vertex-attribute 1 enable) 1
+              (gfx-ref g vertex-attribute 1 binding) 0
+              (gfx-ref g vertex-attribute 1 offset) 4112
+              (gfx-ref g vertex-attribute 1 format) #x1F201)
+        (check "fit-attr-offsets shifts in-bounds binding" (present-draw-fit-attr-offsets p g) 0)
+        (check "fit-attr-offsets shifted vb offset" (gfx-ref g vertex-buffer 0 offset) 4352)
+        (check "fit-attr-offsets reduced staged size" (aref (pr-vb-staged p) 0) 4096)
+        (check "fit-attr-offsets shifted attr 0 to 0" (gfx-ref g vertex-attribute 0 offset) 0)
+        (check "fit-attr-offsets shifted attr 1 to 16" (gfx-ref g vertex-attribute 1 offset) 16)
+        (setf (gfx-ref g vertex-attribute 1 enable) 0)
+
+        ;; 12b. Past-end offset within vsize + max-lim shifts minimally so vsize stays > 0 and offset <= 2047
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-buffer 0 buffer) 1
+              (gfx-ref g vertex-buffer 0 offset) 0
+              (aref (pr-vb-staged p) 0) 3000
+              (gfx-ref g vertex-attribute 0 offset) 3000)
+        (check "fit-attr-offsets minimal shift succeeds" (present-draw-fit-attr-offsets p g) 0)
+        (check "fit-attr-offsets minimal shift vb offset" (gfx-ref g vertex-buffer 0 offset) 953)
+        (check "fit-attr-offsets minimal shift staged size" (aref (pr-vb-staged p) 0) 2047)
+        (check "fit-attr-offsets minimal shift attr offset" (gfx-ref g vertex-attribute 0 offset) 2047)
+
+        ;; 12c. Spread > 2047 on same binding refused once by name
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-buffer 0 buffer) 1
+              (gfx-ref g vertex-buffer 0 offset) 0
+              (aref (pr-vb-staged p) 0) 8192
+              (gfx-ref g vertex-attribute 0 offset) 0
+              (gfx-ref g vertex-attribute 1 enable) 1
+              (gfx-ref g vertex-attribute 1 binding) 0
+              (gfx-ref g vertex-attribute 1 offset) 4096
+              (gfx-ref g vertex-attribute 1 format) #x1F201)
+        (check "fit-attr-offsets refuses spread > max-lim" (present-draw-fit-attr-offsets p g) 3)
+        (check "attr-off refusal logged once" *present-attr-off-refused-said* 1)
+        (check "attr-off refusal count 1" *present-attr-off-refused* 1)
+        (setf (gfx-ref g vertex-attribute 1 enable) 0)
+
+        ;; 12d. Unshiftable past-end offset (min-shift >= vsize) refused without second log
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-buffer 0 buffer) 1
+              (gfx-ref g vertex-buffer 0 offset) 0
+              (aref (pr-vb-staged p) 0) 64
+              (gfx-ref g vertex-attribute 0 offset) 4096)
+        (check "fit-attr-offsets refuses unshiftable past-end" (present-draw-fit-attr-offsets p g) 3)
+        (check "attr-off refusal count 2" *present-attr-off-refused* 2)
+
+        ;; 12e. Full present-draw shifts large attribute offset and skips unshiftable spread
+        (let ((orig-put (symbol-function 'present-guest-put)))
+          (unwind-protect
+               (progn
+                 (setf (symbol-function 'present-guest-put)
+                       (lambda (at addr bytes)
+                         (declare (type u32 at bytes) (type u64 addr) (ignorable at))
+                         (if (and (/= addr 0) (<= bytes +present-vb-most+)) 1 0)))
+                 (setup-valid-draw)
+                 (setf (gfx-ref g vertex-buffer 0 size) 8192
+                       (gfx-ref g vertex-attribute 0 offset) 4096)
+                 (check "present-draw shifts offset 4096" (present-draw p g (pr-vs p) (pr-fs p)) 1)
+                 (check "present-draw shifted attr 0 offset" (gfx-ref g vertex-attribute 0 offset) 0)
+                 (check "present-draw bound shifted vb size" (gfx-ref mg vertex-buffer 0 size) 4096)
+                 (setup-valid-draw)
+                 (setf (gfx-ref g vertex-buffer 0 size) 8192
+                       (gfx-ref g vertex-attribute 0 offset) 0
+                       (gfx-ref g vertex-attribute 1 enable) 1
+                       (gfx-ref g vertex-attribute 1 binding) 0
+                       (gfx-ref g vertex-attribute 1 offset) 4096
+                       (gfx-ref g vertex-attribute 1 format) #x1F201)
+                 (check "present-draw skips unshiftable spread" (present-draw p g (pr-vs p) (pr-fs p)) 0)
+                 (check "present-draw unshiftable reason 3" *present-draw-why* 3)
+                 (setf (gfx-ref g vertex-attribute 1 enable) 0))
+            (setf (symbol-function 'present-guest-put) orig-put))))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

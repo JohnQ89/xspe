@@ -64,12 +64,43 @@ ok repack divisor=2 inst 2 == inst 3
 ok repack divisor=2 inst 0 != inst 2
 ok vb cap allows 128 KiB
 ok vb cap allows 1 MiB
+present: input buffer cut from 2097152 to 1048576 bytes (further cuts counted)
 ok vb cap clamps > 1 MiB
+ok input cut logged once
 ok cb cap stays 64 KiB
+ok input cut counted twice
 ok non-scratch u16 IB > 64 KiB alloc
 ok non-scratch u16 IB > 64 KiB count
 ok quad-list IB > 64 KiB refused
 ok u16 custom restart IB > 64 KiB refused
 ok check-verts allows attr offset > vsize
 ok check-verts still refuses vsize=0
+ok progs-iface-attr-mask collects read attributes only
+ok progs-in-mask defaults to all 16 attrs
+ok progs-set-in-mask stores mask
+ok prune keeps read attr 0
+ok prune keeps read attr 3
+ok prune drops unread stale attr 5
+ok validate-verts passes after pruning stale attr
+ok spec max-attr-offset is 2047
+ok fit-attr-offsets shifts in-bounds binding
+ok fit-attr-offsets shifted vb offset
+ok fit-attr-offsets reduced staged size
+ok fit-attr-offsets shifted attr 0 to 0
+ok fit-attr-offsets shifted attr 1 to 16
+ok fit-attr-offsets minimal shift succeeds
+ok fit-attr-offsets minimal shift vb offset
+ok fit-attr-offsets minimal shift staged size
+ok fit-attr-offsets minimal shift attr offset
+present: vertex attribute offset 4096 exceeds maxVertexInputAttributeOffset 2047 (further refusals counted)
+ok fit-attr-offsets refuses spread > max-lim
+ok attr-off refusal logged once
+ok attr-off refusal count 1
+ok fit-attr-offsets refuses unshiftable past-end
+ok attr-off refusal count 2
+ok present-draw shifts offset 4096
+ok present-draw shifted attr 0 offset
+ok present-draw bound shifted vb size
+ok present-draw skips unshiftable spread
+ok present-draw unshiftable reason 3
 [exit 0]

@@ -28,10 +28,12 @@
 (defconstant +present-input-most+ #x10000)
 (defconstant +present-vb-most+ #x100000)
 
-(declaim (type u32 *present-input-staged* *present-input-refused* *present-input-cut*))
+(declaim (type u32 *present-input-staged* *present-input-refused* *present-input-cut*)
+         (type u8 *present-input-cut-said*))
 (defparameter *present-input-staged* 0) ; buffers staged
 (defparameter *present-input-refused* 0); buffers not staged: no room, or the machine gave no bytes
-(defparameter *present-input-cut* 0)    ; buffers staged for their first +PRESENT-INPUT-MOST+ bytes only
+(defparameter *present-input-cut* 0)    ; buffers staged for their first +PRESENT-INPUT-MOST+ / +PRESENT-VB-MOST+ bytes only
+(defparameter *present-input-cut-said* 0)
 
 (defvar *present-idx-scratch* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 8) (65536)) *present-idx-scratch*))
@@ -75,18 +77,30 @@
         #xFFFFFFFF
         (progn (setf (pr-upload p) (+ at bytes)) at))))
 
+(defun present-note-input-cut (given taken)
+  "count a buffer cut from GIVEN to TAKEN bytes, and log the first cut once -> TAKEN"
+  (declare (type u64 given) (type u32 taken))
+  (setq *present-input-cut* (+ *present-input-cut* 1))
+  (when (= *present-input-cut-said* 0)
+    (setq *present-input-cut-said* 1)
+    (host-write-string "present: input buffer cut from ") (host-write-udec given)
+    (host-write-string " to ") (host-write-udec taken)
+    (host-write-string " bytes (further cuts counted)")
+    (host-newline))
+  taken)
+
 (defun present-stage-bytes (size)
-  "the bytes a buffer of SIZE is staged for: at most +PRESENT-INPUT-MOST+ (counted when cut)"
+  "the bytes a buffer of SIZE is staged for: at most +PRESENT-INPUT-MOST+ (counted and said once when cut)"
   (declare (type u64 size))
   (if (> size +present-input-most+)
-      (progn (setq *present-input-cut* (+ *present-input-cut* 1)) +present-input-most+)
+      (present-note-input-cut size +present-input-most+)
       size))
 
 (defun present-stage-vb-bytes (size)
-  "the bytes a vertex buffer of SIZE is staged for: at most +PRESENT-VB-MOST+ (counted when cut)"
+  "the bytes a vertex buffer of SIZE is staged for: at most +PRESENT-VB-MOST+ (counted and said once when cut)"
   (declare (type u64 size))
   (if (> size +present-vb-most+)
-      (progn (setq *present-input-cut* (+ *present-input-cut* 1)) +present-vb-most+)
+      (present-note-input-cut size +present-vb-most+)
       size))
 
 (defun present-stage-vertices (p gfx)
