@@ -1,4 +1,4 @@
-;;;; struct.lisp - the structs of LV2's calls that both sides of them use.
+;;;; struct.lisp - the structs of LV2's calls.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :os.lv2)

@@ -181,6 +181,7 @@ address; the registers are the machine's (Lisp variables).
 - The RSP on an SPU, in a PS3 kit that writes code for them (`rspspu.lisp`,
   the `rec-spu` switch, `docs/ps3-host.md`): an SPU thread takes each run of
   the RSP in its turn, up to an instruction that is the PPU's, on by itself.
+  What of it is not the N64's is `src/rec/spulink.lisp`.
 
 ### `src/sys/n64/gfx` (the graphics microcode in HLE, an HLE area)
 
