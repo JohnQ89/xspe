@@ -84,6 +84,12 @@
     (or (position name (gfx-enum-names kind) :test #'string= :key #'symbol-name)
         (error "~S is not a ~S" name kind)))
 
+  (defun gfx-field-default (type default)
+    "DEFAULT, or for an enumerant's name in a field of TYPE (enum kind) its code"
+    (if (and default (symbolp default) (consp type))
+        (gfx-enum-code (second type) default)
+        default))
+
   (defun gfx-sym (&rest parts)
     (intern (format nil "~{~A~^-~}" (mapcar (lambda (p) (if (symbolp p) (symbol-name p) p)) parts))
             :core))
@@ -130,7 +136,7 @@
   "the canonical code of enumerant NAME of KIND"
   (gfx-enum-code kind name))
 
-;; (defgfxstate (group (options...) (field type [default]) ...) ...)
+;; (defgfxstate (group (options...) (field type [default]) ...) ...); an (enum kind)'s default: a code or a name
 (defmacro defgfxstate (&rest groups)
   (let ((fields nil))
     (dolist (g groups)
@@ -138,7 +144,8 @@
         (let ((index (getf options :index)))
           (dolist (s specs)
             (push (make-gfx-field :group group :name (first s) :slot (gfx-sym group (first s))
-                                  :type (second s) :index index :default (third s)
+                                  :type (second s) :index index
+                                  :default (gfx-field-default (second s) (third s))
                                   :binding (getf options :binding) :event (getf options :event)
                                   :part (getf options :part))
                   fields))
@@ -612,8 +619,8 @@
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)
     (layers u16 1) (base-layer u16) (base-level u8) (samples u8 1)
-    (swizzle-r (enum component-swizzle) 4) (swizzle-g (enum component-swizzle) 5)
-    (swizzle-b (enum component-swizzle) 6) (swizzle-a (enum component-swizzle) 7)
+    (swizzle-r (enum component-swizzle) r) (swizzle-g (enum component-swizzle) g)
+    (swizzle-b (enum component-swizzle) b) (swizzle-a (enum component-swizzle) a)
     (srgb u4) (unnormalized u1) (control u16)
     (clut-format u32) (clut-address u64) (clut-layout (enum texture-layout)) (clut-pitch u32)
     (clut-offset u16) (function (enum texture-function) 1) (use-alpha u1 1) (zero-discard u1)

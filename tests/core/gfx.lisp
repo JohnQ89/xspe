@@ -56,6 +56,12 @@
   (format t "vp0 swizzle default ~D ~D ~D ~D~%"
           (gfx-ref g viewport 0 swizzle-x) (gfx-ref g viewport 0 swizzle-y)
           (gfx-ref g viewport 0 swizzle-z) (gfx-ref g viewport 0 swizzle-w))
+  ;; a texture that sets no channels reads its own r g b a
+  (format t "texture swizzle default ~D ~D ~D ~D, r g b a ~D ~D ~D ~D~%"
+          (gfx-ref g texture 0 swizzle-r) (gfx-ref g texture 0 swizzle-g)
+          (gfx-ref g texture 0 swizzle-b) (gfx-ref g texture 0 swizzle-a)
+          (gfx-code component-swizzle r) (gfx-code component-swizzle g)
+          (gfx-code component-swizzle b) (gfx-code component-swizzle a))
   (setf (gfx-ref g viewport 15 swizzle-x) (gfx-code viewport-swizzle negative-x)
         (gfx-ref g viewport 15 swizzle-y) (gfx-code viewport-swizzle negative-y)
         (gfx-ref g viewport 15 swizzle-z) (gfx-code viewport-swizzle positive-w)
