@@ -4,14 +4,17 @@
 or more ("Access is denied"). Measured on Windows Server 2025 with empty programs: a SizeOfImage of 1,995,517,952 runs, the
 next size tried does not. The image of an ELF or Mach-O ctil is held to the same size: the same sources make about the same
 one everywhere, so a host that is not Windows sees it first. ROOM is what the containers may still grow by before somebody
-has to look at them. It is small: a whole Switch kit, written by one ctil, needs the bignums' 1 << 21 (with 7 << 18 it stopped),
-and how far it fills the others was not measured. Measure that kit (--gc-stats) before any of them gives room."""
+has to look at them.
+
+How far the largest kit fills them, a whole Switch kit for x86-64-v3 written by one ctil (--gc-stats, 2026-12-23): conses 82 %,
+symbols 59 %, strings 53 %, floats 52 %, streams 50 %, closures 42 %, packed vectors 24 %, hash tables 19 %, the others under
+10 %. Integers: 67,507. Measure that kit again before a container gives room: present_mx_kit writes one."""
 import struct
 import subprocess
 import sys
 
 LIMIT = 0x77000000
-ROOM = 2 << 20
+ROOM = 32 << 20
 
 
 def image_size(d):

@@ -37,7 +37,7 @@
 #define CTIL_MAX_SYMBOLS (1u << 21)
 #endif
 #ifndef CTIL_MAX_BIGNUMS
-#define CTIL_MAX_BIGNUMS (1u << 21) /* a whole Switch kit in one ctil has more than 7 << 18 at once */
+#define CTIL_MAX_BIGNUMS (1u << 20)
 #endif
 #ifndef CTIL_MAX_FLOATS
 #define CTIL_MAX_FLOATS (1u << 20)
