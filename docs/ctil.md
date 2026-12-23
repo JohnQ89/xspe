@@ -227,7 +227,8 @@ names; `(%cache-names DIR)` lists the names.
   entry. The name and a sum over the entry say whether it is the right one.
 * A writer holds the lock, puts the entry at the end, then its place, then
   how far the table covers the pack. The next writer mends what a dead one
-  left, and says so.
+  left, and says so. If the lock is not free within two seconds, the entry
+  is kept as a single file.
 * An entry that is a file of its own is found, as before, and goes into the
   pack. The file stays: a ctil without a pack may share the folder.
 * Past `search-cache-max` MiB (the build's `XSPE_SEARCH_CACHE_MAX`, 8192;

@@ -13,7 +13,7 @@
  * both say whether it is the one asked for, so a place that is half written or points nowhere is a miss.
  * Everything goes by position in the file, no mapping: a pack may be larger than a 32-bit host's memory.
  *
- * A writer holds the lock. It puts the entry at the end, then its place, then how far the table covers the pack.
+ * A writer holds the lock, or keeps its entry as a single file when it does not get it soon. It puts the entry at the end, then its place, then how far the table covers the pack.
  * If one ends in between, the next one finds the entries that the table does not cover, takes the whole ones and
  * cuts a half one off, and says so. A table that covers more than there is (a power cut) is made again.
  *
@@ -147,13 +147,14 @@ static int pk_cut(pk_file f, uint64_t n)
 	return SetFilePointerEx(f, s, NULL, FILE_BEGIN) && SetEndOfFile(f);
 }
 /* a byte far past the end: Windows' locks keep others from reading what they cover */
-static int pk_lock(pk_file f)
+static int pk_trylock(pk_file f)
 {
 	OVERLAPPED o;
 	memset(&o, 0, sizeof o);
 	o.OffsetHigh = 0x40000000u;
-	return LockFileEx(f, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &o) != 0;
+	return LockFileEx(f, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &o) != 0;
 }
+static void pk_nap(void) { Sleep(1); }
 static void pk_unlock(pk_file f)
 {
 	OVERLAPPED o;
@@ -203,16 +204,18 @@ static uint64_t pk_size(pk_file f)
 }
 static int pk_cut(pk_file f, uint64_t n) { return ftruncate(f, (off_t)n) == 0; }
 /* fcntl's lock is the process's own: flock's would be shared with a worker forked after the file was opened */
-static int pk_lock(pk_file f)
+static int pk_trylock(pk_file f)
 {
 	struct flock l;
 	memset(&l, 0, sizeof l);
 	l.l_type = F_WRLCK;
 	l.l_whence = SEEK_SET;
-	while (fcntl(f, F_SETLKW, &l) < 0)
-		if (errno != EINTR)
-			return 0;
-	return 1;
+	return fcntl(f, F_SETLK, &l) == 0;
+}
+static void pk_nap(void)
+{
+	struct timespec t = {0, 1000000};
+	nanosleep(&t, NULL);
 }
 static void pk_unlock(pk_file f)
 {
@@ -224,6 +227,18 @@ static void pk_unlock(pk_file f)
 }
 static void pk_mkdir(const char *path) { (void)mkdir(path, 0777); }
 #endif
+
+/* the lock, within about two seconds: whoever has it may be stopped (SIGSTOP), or writing a pack anew for a while */
+static int pk_lock(pk_file f)
+{
+	int i;
+	for (i = 0; i < 2000; i++) {
+		if (pk_trylock(f))
+			return 1;
+		pk_nap();
+	}
+	return 0;
+}
 
 /* ---- the open pack ---- */
 
@@ -450,7 +465,9 @@ static int pk_mark(pk_file table, uint32_t place, uint64_t hash, uint64_t at, ui
 unsigned char *pack_get(const char *dir, const char *name, size_t *n)
 {
 	pk_ask a;
-	uint32_t i, hour;
+	static const uint16_t pk_one = 1; /* where a 64-bit word has its low 16 bits */
+	uint32_t i;
+	uint16_t hour;
 	int again;
 	if (!pk_use(dir, 0) || pk.pack == PK_NONE)
 		return NULL;
@@ -466,9 +483,9 @@ unsigned char *pack_get(const char *dir, const char *name, size_t *n)
 		if (again || pk_read(pk.table, &t, sizeof t, 0) != sizeof t || !t.replaced || !pk_load())
 			return NULL;
 	}
-	hour = pk_hour();
-	if ((a.at.key & 0xFFFF) != hour)
-		(void)pk_mark(pk.table, i, a.hash, a.at.at, hour);
+	hour = (uint16_t)pk_hour();
+	if ((uint16_t)a.at.key != hour) /* its two bytes alone: a writer may have put a newer entry in this place since */
+		(void)pk_write(pk.table, &hour, sizeof hour, place_at(i - 1) + (*(const unsigned char *)&pk_one ? 0 : 6));
 	memmove(a.whole, a.whole + sizeof(pk_rec) + a.name_n, a.n);
 	a.whole[a.n] = 0;
 	*n = a.n;
@@ -771,9 +788,9 @@ int pack_put(const char *dir, const char *name, const void *bytes, size_t n)
 	memcpy(p + sizeof r + name_n, bytes, n);
 	r.sum = pk_sum(r.hash, p + sizeof r, name_n + n);
 	memcpy(p, &r, sizeof r);
-	if (!pk_lock(pk.lock)) {
+	if (!pk_lock(pk.lock)) { /* this one as a file of its own; who finds it there puts it into the pack */
 		free(p);
-		return pk_fail("cannot be locked");
+		return 0;
 	}
 	/* another process may have made, grown or shrunk it since */
 	if (pk.pack == PK_NONE || pk_read(pk.lock, &l, sizeof l, 0) != sizeof l || l.pack != pk.pack_n || l.table != pk.table_n)

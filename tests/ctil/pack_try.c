@@ -139,6 +139,32 @@ int main(int argc, char **argv)
 	printf("a third killed: %u of 16000 of the others there, %d other processes failed\n", there, bad);
 	if (there != 16000 || bad)
 		return 1;
+	/* a writer stopped while it holds the lock: another one gives up soon, readers do not notice, and all goes on after */
+	{
+		pid_t c = fork();
+		struct timespec t = {0, 50000000L};
+		unsigned held = 0, i;
+		int st;
+		if (c == 0)
+			for (k = 0;; k++)
+				(void)keep(dir, 400000 + k % 50);
+		for (i = 0; i < 40 && !held; i++) { /* until it was stopped inside */
+			nanosleep(&t, NULL);
+			kill(c, SIGSTOP);
+			if (!keep(dir, 500000))
+				held = 1;
+			else
+				kill(c, SIGCONT);
+		}
+		there = (unsigned)look(dir, 5);
+		kill(c, SIGCONT);
+		kill(c, SIGKILL);
+		waitpid(c, &st, 0);
+		printf("a stopped writer: %s, a reader finds its entry: %u, and after it: %s\n", held ? "given up" : "never met",
+		       there, keep(dir, 500001) && look(dir, 500001) ? "kept" : "NOT KEPT");
+		if (!there || !look(dir, 500001))
+			return 1;
+	}
 	/* a limit of 32 MiB: it shrinks again and again under the writers */
 	max_mib = "32";
 	bad = round_of(dir, 12, 1500, 0, 300000);
