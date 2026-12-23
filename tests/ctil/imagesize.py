@@ -8,7 +8,8 @@ has to look at them.
 
 How far the largest kit fills them, a whole Switch kit for x86-64-v3 written by one ctil (--gc-stats, 2026-12-23): conses 82 %,
 symbols 59 %, strings 53 %, floats 52 %, streams 50 %, closures 42 %, packed vectors 24 %, hash tables 19 %, the others under
-10 %. Integers: 67,507. Measure that kit again before a container gives room: present_mx_kit writes one."""
+10 %. Integers: 67,507 with every search kept, 539,194 of 1 << 20 at a collection with the searches run. Measure that kit again
+before a container gives room: present_mx_kit writes one."""
 import struct
 import subprocess
 import sys
