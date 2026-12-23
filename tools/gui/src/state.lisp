@@ -313,7 +313,8 @@
 (defun config-merge (ui)
   "what others changed in the file since it was read or written here, into the settings, and then this is what the file has ->
    SAVE-FINE, or why there is no room for it here: then nothing of it is taken over, and the file may not be written.
-   Of a file that was cut nothing is taken over either, but the next save writes it. What it had is kept beside it, as .was"
+   Of a file that was cut nothing is taken over either: what is held here is written again at once, for there may be no other save,
+   and *CUT* stays 1 when that failed. What it had is kept beside it, as .was"
   (declare (type xmb ui))
   (let* ((name (slot-address ui 1)) (buf (slot-address ui file-slots)) (got (config-read ui name (cstr-len name slot-size)))
          (size 0) (sum 0) (new 0) (i 0))
@@ -328,6 +329,7 @@
         (when (= *cut* 0) (setq *cut-say* 1))
         (setq *cut* 1 *cut-size* size *cut-had* *file-size*
               *cut-kept* (if (and (/= was 0) (= 1 (write-whole (slot-address ui 31) was buf size))) 1 0)))
+      (setq *save-end* (config-write ui 0))
       (return-from config-merge save-fine))
     (let ((end (now-take ui size)))
       (declare (type u32 end))

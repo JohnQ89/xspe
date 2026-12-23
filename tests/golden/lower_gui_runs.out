@@ -679,6 +679,17 @@ Another program emptied or cut the settings file. What is set here is kept.
 | opt.ps1.hle.--bios=/a/bios.bin
 | jobs=6
 was: jobs=7 ui.theme=Sunset 00 opt.ps1.hle.--bios=/another/one 
+== emptied, and a folder chosen that is listed
+Another program emptied or cut the settings file. What is set here is kept.
+-- the file after it
+| games.0=WORK/g1
+| ui.theme=Forest
+| opt.ps1.hle.--bios=/a/bios.bin
+3 settings after a new start
+== emptied on a full disk, and a folder chosen that is listed
+The settings are not saved: the settings file could not be written, as the disk has no room for it
+-- the file after it
+0 settings after a new start
 == a value of 1,100 letters
 kept: 0
 Not kept: the settings file could not be written, as another program put a setting of 1100 bytes into it, and there is room for 1023

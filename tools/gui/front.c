@@ -1165,7 +1165,7 @@ static int fe_conf_index(const Fe *a, const char *key)
 /* What somebody else changed in the file P since it was read or written here (a second menu, this one or the one in Lisp, or an
    editor) is taken over, but for what was changed here too: each writes the whole file, and the last one would undo the other.
    A program that writes the file in place empties it first, and may stop there. So a file of less than half of what it was,
-   or with a zero in it, is nobody's change: nothing of it is taken over, and the next save here writes what is held here.
+   or with a zero in it, is nobody's change: nothing of it is taken over, and what is held here is written again.
    What it had is kept beside it, as .was */
 static void conf_merge(Fe *a, const char *p)
 {
@@ -1404,6 +1404,9 @@ static void fe_conf_again(Fe *a)
 	if (!a->saveconf || !fe_conf_path(a, p, sizeof p, 0))
 		return;
 	conf_merge(a, p);
+	/* (what is said to be kept is in the file too, though nothing is changed here) */
+	if (a->conf_cut)
+		fe_conf_save(a);
 	if (a->gdirs_moved)
 		gdirs_load(a);
 }
