@@ -17,8 +17,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static unsigned opens, ioctls, libs;
+static unsigned opens, ioctls, libs, cs_calls, cs_allow;
 static int held; /* the render node's files that this process has open */
+static int allow_lock_open;
 static int test_open(const char *path, int flags, ...);
 static int test_close(int fd);
 static void *test_mmap(void *at, size_t n, int prot, int flags, int fd, off_t off);
@@ -49,6 +50,17 @@ void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n)
 
 static int test_open(const char *path, int flags, ...)
 {
+	if (allow_lock_open && strstr(path, "xspe-ctil-gpu-")) {
+		va_list ap;
+		mode_t mode = 0;
+		if (flags & O_CREAT) {
+			va_start(ap, flags);
+			mode = (mode_t)va_arg(ap, int);
+			va_end(ap);
+			return open(path, flags, mode);
+		}
+		return open(path, flags);
+	}
 	(void)flags;
 	opens++;
 	if (!strcmp(path, "/dev/dri/renderD128")) {
@@ -121,6 +133,24 @@ static int test_ioctl(int fd, unsigned long req, ...)
 	if (req == DRM_IOCTL_AMDGPU_CTX || req == DRM_IOCTL_AMDGPU_GEM_CREATE || req == DRM_IOCTL_AMDGPU_GEM_MMAP ||
 	    req == DRM_IOCTL_AMDGPU_GEM_VA || req == DRM_IOCTL_GEM_CLOSE)
 		return 0;
+	if (req == DRM_IOCTL_AMDGPU_CS) {
+		cs_calls++;
+		if (cs_calls <= cs_allow) {
+			if (cs_calls == 1 && g_amd_devs[0].ssbo.map) {
+				uint32_t *dst = (uint32_t *)g_amd_devs[0].ssbo.map;
+				uint32_t i;
+				for (i = 0; i < 4096u; i++)
+					dst[i] = probe_alu_ref_item(i, PROBE_ALU_ITERS);
+			}
+			return 0;
+		}
+		return -1;
+	}
+	if (req == DRM_IOCTL_AMDGPU_WAIT_CS) {
+		union drm_amdgpu_wait_cs *wcs = arg;
+		wcs->out.status = 0u;
+		return cs_calls <= cs_allow ? 0 : -1;
+	}
 #else
 	(void)arg;
 	(void)req;
@@ -218,6 +248,71 @@ static void forked(void)
 	check("fork", "a device of the child's own", (unsigned)WEXITSTATUS(st), 0);
 	check("fork", "one of the parent's own again", (unsigned)own_device(), 0);
 }
+
+static void amdgpu_fail_cleanup(void)
+{
+	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
+	struct ctil_gpu_probe probes[CTIL_GPU_SLOTS_MAX];
+	static const uint32_t blob[4] = {AMD_BLOB_MAGIC, 0x00100004u, 0xBF810000u, 0xBF810000u};
+	uint32_t buf[4] = {0};
+	char bad[64];
+
+	closed();
+	check("amd-fail", "backend amdgpu", (unsigned)ctil_gpu_backends("amdgpu", bad, sizeof bad), 1);
+	check("amd-fail", "discover", ctil_gpu_discover(slots, CTIL_GPU_SLOTS_MAX), 1);
+
+	/* Probe aborts immediately when warm-up CS fails after verify CS succeeds, and tears down the device. */
+	cs_calls = 0;
+	cs_allow = 1;
+	check("amd-fail", "probe returns 0 on warm-up CS fail",
+	      ctil_gpu_probe(UINT32_MAX, probes, CTIL_GPU_SLOTS_MAX), 0);
+	check("amd-fail", "probe stopped at CS #2", cs_calls, 2);
+	check("amd-fail", "probe closed failed device", (unsigned)held, 0);
+	check("amd-fail", "probe cleared ready flag", (unsigned)g_amd_devs[0].ready, 0);
+
+	/* amd_exec_cached tears down the device on CS failure instead of reusing a guilty context. */
+	cs_calls = 0;
+	cs_allow = 0;
+	check("amd-fail", "exec returns 0 on CS fail",
+	      (unsigned)amd_exec_cached(0, blob, 4, NULL, 0, buf, 4, 4, 0, NULL, 0, 1), 0);
+	check("amd-fail", "exec closed failed device", (unsigned)held, 0);
+	check("amd-fail", "exec cleared ready flag", (unsigned)g_amd_devs[0].ready, 0);
+}
+#endif
+
+#ifdef CTIL_HAVE_PROC_GPU_LOCK
+static void proc_lock_test(void)
+{
+	int lk, st = -1;
+	pid_t pid;
+	allow_lock_open = 1;
+	lk = gpu_proc_lock_acquire();
+	check("proclock", "parent acquired lock", lk >= 0, 1);
+	pid = fork();
+	if (pid == 0) {
+		char path[96];
+		int fd, rc;
+#ifdef __ANDROID__
+		snprintf(path, sizeof path, "/data/local/tmp/xspe-ctil-gpu-%lu.lock", (unsigned long)getuid());
+#else
+		snprintf(path, sizeof path, "/tmp/xspe-ctil-gpu-%lu.lock", (unsigned long)getuid());
+#endif
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0)
+			_exit(2);
+		rc = flock(fd, LOCK_EX | LOCK_NB);
+		close(fd);
+		_exit(rc < 0 && errno == EWOULDBLOCK ? 0 : 1);
+	}
+	if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+		check("proclock", "child ran", 0, 1);
+	check("proclock", "child saw lock contended", (unsigned)WEXITSTATUS(st), 0);
+	gpu_proc_lock_release(lk);
+	lk = gpu_proc_lock_acquire();
+	check("proclock", "reacquired after release", lk >= 0, 1);
+	gpu_proc_lock_release(lk);
+	allow_lock_open = 0;
+}
 #endif
 
 int main(void)
@@ -233,6 +328,10 @@ int main(void)
 	with("all", 1, 1, 1);
 	closed();
 	forked();
+	amdgpu_fail_cleanup();
+#endif
+#ifdef CTIL_HAVE_PROC_GPU_LOCK
+	proc_lock_test();
 #endif
 	unknown("glide", "glide");
 	unknown("vk,glide", "glide");

@@ -22,6 +22,52 @@
 #include <signal.h>
 #include <sys/file.h>
 #include <unistd.h>
+#elif (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && \
+    !defined(CTIL_NO_GPU) && !defined(__XCC__)
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#define CTIL_HAVE_PROC_GPU_LOCK 1
+#endif
+
+/* Cross-process serialization for GPU probes and compute submits on POSIX hosts (Linux, macOS,
+ * Android): concurrent ctil processes (ctest -j, check-machines --jobs) otherwise saturate small
+ * iGPU compute rings simultaneously and trip amdgpu drm_sched ring/MODE2 resets. FreeBSD already
+ * serializes full sessions via fbsd_gpu_lock_acquire. Held only around synchronous probes and
+ * submit+wait (never across fork() or idle CPU work). */
+#ifdef CTIL_HAVE_PROC_GPU_LOCK
+static int gpu_proc_lock_acquire(void)
+{
+	char path[96];
+	int fd;
+#ifdef __ANDROID__
+	snprintf(path, sizeof path, "/data/local/tmp/xspe-ctil-gpu-%lu.lock", (unsigned long)getuid());
+#else
+	snprintf(path, sizeof path, "/tmp/xspe-ctil-gpu-%lu.lock", (unsigned long)getuid());
+#endif
+	fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) < 0) {
+		if (errno != EINTR) {
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+static void gpu_proc_lock_release(int fd)
+{
+	if (fd >= 0) {
+		(void)flock(fd, LOCK_UN);
+		close(fd);
+	}
+}
+#else
+static int gpu_proc_lock_acquire(void) { return -1; }
+static void gpu_proc_lock_release(int fd) { (void)fd; }
 #endif
 
 #if defined(_MSC_VER) && !defined(__clang__) && !defined(__GNUC__)
@@ -1333,6 +1379,7 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 		uint64_t launch_fs = 0, wg_fs = 0, op_fs = 0, lane_fs = 0, stage_mbps = 0, copy_mbps = 0;
 		uint8_t used_ts_b = 0u, used_ts_d = 0u;
 		uint32_t r, i;
+		int proc_lk = -1, probe_ok = 1;
 
 		if (g_amd_slot_node[s] <= 0)
 			continue;
@@ -1358,12 +1405,14 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 		memset(pr, 0, sizeof *pr);
 		pr->index = s;
 
+		proc_lk = gpu_proc_lock_acquire();
+
 		/* Correctness verification on 4096 lanes against probe_alu_ref_item(i, 64). */
 		{
 			uint32_t *verify_src;
-			if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, n_wgs, PROBE_ALU_ITERS, n_items, NULL, NULL))
-				continue;
-			if (ad->ssbo_in_vram) {
+			if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, n_wgs, PROBE_ALU_ITERS, n_items, NULL, NULL)) {
+				probe_ok = 0;
+			} else if (ad->ssbo_in_vram) {
 				uint32_t *ka = (uint32_t *)ad->karg.map;
 				uint32_t *ib = (uint32_t *)ad->ib.map;
 				uint32_t pos = 0;
@@ -1376,103 +1425,129 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 				amd_ib_dispatch(ib, &pos, ad->gfx_gen, ad->copy_va, ad->karg.va, 4u, 16u, n_wgs, wave);
 				amd_ib_acquire_mem_gen(ib, &pos, ad->gfx_gen, 1);
 				if (!amd_ib_submit_wait(ad, pos))
-					continue;
+					probe_ok = 0;
 				verify_src = (uint32_t *)ad->rb_gtt.map;
 			} else {
 				verify_src = (uint32_t *)ad->ssbo.map;
 			}
-			for (i = 0; i < n_items; i++) {
-				if (verify_src[i] != probe_alu_ref_item(i, PROBE_ALU_ITERS))
-					break;
+			if (probe_ok) {
+				for (i = 0; i < n_items; i++) {
+					if (verify_src[i] != probe_alu_ref_item(i, PROBE_ALU_ITERS)) {
+						probe_ok = 0;
+						break;
+					}
+				}
 			}
-			if (i < n_items)
-				continue;
 		}
 
 		/* Warm up GPU clocks */
-		for (r = 0; r < PROBE_WARM_DISPATCHES; r++)
-			(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, PROBE_ALU_ITERS, big_wgs * wave,
-			                         NULL, NULL);
+		for (r = 0; probe_ok && r < PROBE_WARM_DISPATCHES; r++) {
+			if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, PROBE_ALU_ITERS, big_wgs * wave,
+			                        NULL, NULL))
+				probe_ok = 0;
+		}
 
 		/* Probe A: noop launch round-trip latency (min of PROBE_LAUNCH_RUNS medians of 5) */
-		{
+		if (probe_ok) {
 			uint64_t best_ns = UINT64_MAX;
-			for (r = 0; r < PROBE_LAUNCH_RUNS; r++) {
+			for (r = 0; probe_ok && r < PROBE_LAUNCH_RUNS; r++) {
 				uint64_t sub[PROBE_RUNS];
 				uint32_t k;
-				for (k = 0; k < PROBE_RUNS; k++) {
+				for (k = 0; probe_ok && k < PROBE_RUNS; k++) {
 					uint64_t wns = 0;
-					(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, 0u, wave, &wns, NULL);
+					if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, 0u, wave, &wns, NULL)) {
+						probe_ok = 0;
+						break;
+					}
 					sub[k] = wns;
 				}
-				lsamples[r] = probe_median_u64(sub, PROBE_RUNS);
-				if (lsamples[r] < best_ns)
-					best_ns = lsamples[r];
+				if (probe_ok) {
+					lsamples[r] = probe_median_u64(sub, PROBE_RUNS);
+					if (lsamples[r] < best_ns)
+						best_ns = lsamples[r];
+				}
 			}
 			launch_fs = best_ns * UINT64_C(1000000);
 		}
 
 		/* Probe B: saturated throughput via EOP GPU clock timestamps, falling back to wall clock if 0 */
-		{
+		if (probe_ok) {
 			uint64_t gfs_lo[PROBE_RUNS], gfs_hi[PROBE_RUNS];
 			uint64_t wns_lo[PROBE_RUNS], wns_hi[PROBE_RUNS];
 			uint64_t med_lo, med_hi, wmed_lo, wmed_hi, delta_fs;
 			const uint32_t it_lo = PROBE_ALU_ITERS, it_hi = PROBE_ALU_ITERS * 8u;
-			for (r = 0; r < PROBE_RUNS; r++) {
+			for (r = 0; probe_ok && r < PROBE_RUNS; r++) {
 				gfs_lo[r] = gfs_hi[r] = wns_lo[r] = wns_hi[r] = 0u;
-				(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, it_lo, big_wgs * wave,
-				                         &wns_lo[r], &gfs_lo[r]);
-				(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, it_hi, big_wgs * wave,
-				                         &wns_hi[r], &gfs_hi[r]);
+				if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, it_lo, big_wgs * wave,
+				                        &wns_lo[r], &gfs_lo[r]) ||
+				    !amd_run_probe_once(ad, shader_va, ad->ssbo.va, big_wgs, it_hi, big_wgs * wave,
+				                        &wns_hi[r], &gfs_hi[r])) {
+					probe_ok = 0;
+					break;
+				}
 			}
-			med_lo = probe_median_u64(gfs_lo, PROBE_RUNS);
-			med_hi = probe_median_u64(gfs_hi, PROBE_RUNS);
-			wmed_lo = probe_median_u64(wns_lo, PROBE_RUNS);
-			wmed_hi = probe_median_u64(wns_hi, PROBE_RUNS);
-			if (med_hi > med_lo) {
-				delta_fs = med_hi - med_lo;
-				used_ts_b = 1u;
-			} else {
-				uint64_t wdelta = wmed_hi > wmed_lo ? (wmed_hi - wmed_lo) : (wmed_hi ? wmed_hi : 1u);
-				delta_fs = sat_mul_u64(wdelta, UINT64_C(1000000));
-				used_ts_b = 0u;
-			}
-			{
-				uint64_t total_ops = (uint64_t)big_wgs * (uint64_t)wave * (uint64_t)(it_hi - it_lo) * UINT64_C(4);
-				op_fs = delta_fs / total_ops;
-				if (op_fs == 0)
-					op_fs = 1u;
-				wg_fs = sat_mul_u64(op_fs, UINT64_C(64) * (uint64_t)PROBE_ALU_ITERS * UINT64_C(4));
+			if (probe_ok) {
+				med_lo = probe_median_u64(gfs_lo, PROBE_RUNS);
+				med_hi = probe_median_u64(gfs_hi, PROBE_RUNS);
+				wmed_lo = probe_median_u64(wns_lo, PROBE_RUNS);
+				wmed_hi = probe_median_u64(wns_hi, PROBE_RUNS);
+				if (med_hi > med_lo) {
+					delta_fs = med_hi - med_lo;
+					used_ts_b = 1u;
+				} else {
+					uint64_t wdelta = wmed_hi > wmed_lo ? (wmed_hi - wmed_lo) : (wmed_hi ? wmed_hi : 1u);
+					delta_fs = sat_mul_u64(wdelta, UINT64_C(1000000));
+					used_ts_b = 0u;
+				}
+				{
+					uint64_t total_ops = (uint64_t)big_wgs * (uint64_t)wave * (uint64_t)(it_hi - it_lo) * UINT64_C(4);
+					op_fs = delta_fs / total_ops;
+					if (op_fs == 0)
+						op_fs = 1u;
+					wg_fs = sat_mul_u64(op_fs, UINT64_C(64) * (uint64_t)PROBE_ALU_ITERS * UINT64_C(4));
+				}
 			}
 		}
 
 		/* Probe D: single-lane dependent chain latency (1 WG, PROBE_LANE_ITERS vs PROBE_ALU_ITERS) */
-		{
+		if (probe_ok) {
 			uint64_t gfs_s[PROBE_RUNS], gfs_l[PROBE_RUNS];
 			uint64_t wns_s[PROBE_RUNS], wns_l[PROBE_RUNS];
 			uint64_t med_s, med_l, wmed_s, wmed_l, df;
-			for (r = 0; r < PROBE_RUNS; r++) {
+			for (r = 0; probe_ok && r < PROBE_RUNS; r++) {
 				gfs_s[r] = gfs_l[r] = wns_s[r] = wns_l[r] = 0u;
-				(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, PROBE_ALU_ITERS, wave,
-				                         &wns_s[r], &gfs_s[r]);
-				(void)amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, PROBE_LANE_ITERS, wave,
-				                         &wns_l[r], &gfs_l[r]);
+				if (!amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, PROBE_ALU_ITERS, wave,
+				                        &wns_s[r], &gfs_s[r]) ||
+				    !amd_run_probe_once(ad, shader_va, ad->ssbo.va, 1u, PROBE_LANE_ITERS, wave,
+				                        &wns_l[r], &gfs_l[r])) {
+					probe_ok = 0;
+					break;
+				}
 			}
-			med_s = probe_median_u64(gfs_s, PROBE_RUNS);
-			med_l = probe_median_u64(gfs_l, PROBE_RUNS);
-			wmed_s = probe_median_u64(wns_s, PROBE_RUNS);
-			wmed_l = probe_median_u64(wns_l, PROBE_RUNS);
-			if (med_l > med_s) {
-				df = med_l - med_s;
-				used_ts_d = 1u;
-			} else {
-				uint64_t wdelta = wmed_l > wmed_s ? (wmed_l - wmed_s) : (wmed_l ? wmed_l : 1u);
-				df = sat_mul_u64(wdelta, UINT64_C(1000000));
-				used_ts_d = 0u;
+			if (probe_ok) {
+				med_s = probe_median_u64(gfs_s, PROBE_RUNS);
+				med_l = probe_median_u64(gfs_l, PROBE_RUNS);
+				wmed_s = probe_median_u64(wns_s, PROBE_RUNS);
+				wmed_l = probe_median_u64(wns_l, PROBE_RUNS);
+				if (med_l > med_s) {
+					df = med_l - med_s;
+					used_ts_d = 1u;
+				} else {
+					uint64_t wdelta = wmed_l > wmed_s ? (wmed_l - wmed_s) : (wmed_l ? wmed_l : 1u);
+					df = sat_mul_u64(wdelta, UINT64_C(1000000));
+					used_ts_d = 0u;
+				}
+				lane_fs = df / ((uint64_t)(PROBE_LANE_ITERS - PROBE_ALU_ITERS) * UINT64_C(4));
+				if (lane_fs == 0)
+					lane_fs = op_fs;
 			}
-			lane_fs = df / ((uint64_t)(PROBE_LANE_ITERS - PROBE_ALU_ITERS) * UINT64_C(4));
-			if (lane_fs == 0)
-				lane_fs = op_fs;
+		}
+
+		gpu_proc_lock_release(proc_lk);
+		if (!probe_ok) {
+			amd_slot_dev_destroy(ad);
+			ro_arena_reset_locked(s, 0);
+			continue;
 		}
 
 		/* Probe C: host -> SSBO write bandwidth (4 MiB or available SSBO size) */
@@ -1595,10 +1670,19 @@ static int amd_exec_cached(uint32_t slot_index, const uint32_t *blob_words, uint
 		amd_ib_acquire_mem_gen(ib, &pos, ad->gfx_gen, 1);
 	}
 
-	t0 = probe_now_ns();
-	if (!amd_ib_submit_wait(ad, pos))
-		goto out;
-	t1 = probe_now_ns();
+	{
+		int proc_lk = gpu_proc_lock_acquire();
+		int sub_ok;
+		t0 = probe_now_ns();
+		sub_ok = amd_ib_submit_wait(ad, pos);
+		t1 = probe_now_ns();
+		gpu_proc_lock_release(proc_lk);
+		if (!sub_ok) {
+			amd_slot_dev_destroy(ad);
+			ro_arena_reset_locked(slot_index, 0);
+			goto out;
+		}
+	}
 	g_last_vk_exec_ns = t1 > t0 ? (t1 - t0) : 0u;
 
 	memcpy(buf_words, ad->ssbo_in_vram ? ad->rb_gtt.map : ad->ssbo.map, (size_t)rb_bytes);
@@ -4422,10 +4506,8 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 						uint64_t t0 = probe_now_ns(), t1;
 						d_rfences(dev, 1, &fence);
 						if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-						    d_wfences(dev, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
-							cp_samples[r] = 0;
-							continue;
-						}
+						    d_wfences(dev, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+							goto cleanup;
 						t1 = probe_now_ns();
 						if (qp != VK_NULL_HANDLE) {
 							uint64_t qv[2] = {0, 0};
@@ -4502,10 +4584,12 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 {
 	struct vk_session vs;
 	uint32_t count = 0, i;
+	int proc_lk;
 
 	if (!vk_session_open(&vs, "xspe-ctil-probe", CTIL_GPU_SLOTS_MAX))
 		return 0;
 
+	proc_lk = gpu_proc_lock_acquire();
 	if (slot_index != UINT32_MAX) {
 		if (slot_index < vs.ndevs) {
 			probe_one_vk_device(&vs, vs.pds[slot_index], slot_index, &out[0]);
@@ -4527,6 +4611,7 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 				probe_one_vk_device(&vs, vs.pds[i], i, &out[count++]);
 		}
 	}
+	gpu_proc_lock_release(proc_lk);
 
 	vk_session_close(&vs);
 	return count;
@@ -5390,14 +5475,17 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 	si.pCommandBuffers = &sd->cb;
 	sd->d_rfences(sd->dev, 1, &sd->fence);
 	{
+		int proc_lk = gpu_proc_lock_acquire();
 		uint64_t t_sub0 = probe_now_ns();
 		vr = sd->d_submit(sd->q, 1, &si, sd->fence);
 		if (vr != VK_SUCCESS) {
+			gpu_proc_lock_release(proc_lk);
 			if (vr == VK_ERROR_DEVICE_LOST)
 				dev_lost = 1;
 			goto out;
 		}
 		vr = sd->d_wfences(sd->dev, 1, &sd->fence, VK_TRUE, UINT64_MAX);
+		gpu_proc_lock_release(proc_lk);
 		if (vr != VK_SUCCESS) {
 			if (vr == VK_ERROR_DEVICE_LOST)
 				dev_lost = 1;
