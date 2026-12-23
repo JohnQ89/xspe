@@ -607,6 +607,10 @@ if(UNIX)
     add_test(NAME core_workkill
         COMMAND sh ${xspe_tests}/core/workkill.sh $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
     set_tests_properties(core_workkill PROPERTIES TIMEOUT 120)
+    # beside a jobserver (MAKEFLAGS) a worker works on a token, which comes back whatever ends it or ctil
+    add_test(NAME core_workjobs
+        COMMAND sh ${xspe_tests}/core/workjobs.sh ${xspe_tests}/core/workjobs.lisp $<TARGET_FILE:ctil> --workers 4 --eval ${XSPE_CORE})
+    set_tests_properties(core_workjobs PROPERTIES TIMEOUT 120)
 elseif(WIN32)
     add_test(NAME core_workkill
         COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${xspe_tests}/core/workkill.ps1

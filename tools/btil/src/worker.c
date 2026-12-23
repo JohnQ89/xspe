@@ -30,6 +30,14 @@
  *                           with 4 in place of 1, and WORKER-MAP stops there though it was given :failed
  *                           (WITH-RUN-ERRORS). Returns what it was; each item starts with it off
  *
+ * Beside a jobserver (GNU make's protocol: MAKEFLAGS has --jobserver-auth=fifo:PATH, a make's, or one that the whole
+ * machine shares) --workers is the most that work at once, not how many do. ctil, which only waits, lends the slot it was
+ * started on to one worker, and takes a token for each other one that works on an item. So a worker asks ctil for each
+ * item (%WORKER-NEXT), and ctil gives it one when it has a slot for it. ctil alone holds the tokens, and gives one back
+ * when its worker asks again or has ended, however it ended, and all of them when it is stopped itself (SIGTERM, SIGINT,
+ * SIGHUP). After a SIGKILL of ctil a jobserver that keeps accounts takes them back itself; a plain fifo has lost them.
+ * With no token to be had the map goes on, one item at a time. The results are the same.
+ *
  * An error in a worker comes to main.c's handler, which calls worker_fail: the item and the message go to
  * the pipe (the item's number, a newline, the message), not to the terminal, and the worker ends.
  */
@@ -49,6 +57,7 @@
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
 #define CTIL_HAVE_FORK 1
 #define CTIL_HAVE_WORKERS 1
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -83,6 +92,21 @@ static pid_t worker_pid[CTIL_MAX_WORKERS];
 static int worker_in[CTIL_MAX_WORKERS]; /* in ctil: the read end of each worker's pipe */
 static int workers;                 /* in ctil: how many run */
 static int worker_share = 1;        /* in a worker: how many were started with it (pool.c's size) */
+static int worker_ask = -1;         /* in a worker beside a jobserver: where it asks for an item, by its number */
+static int worker_no;
+
+/* in ctil beside a jobserver */
+enum { JOB_NONE, JOB_OWN, JOB_TOKEN }; /* what a worker works on: nothing, ctil's own slot, a token */
+static int job_fd = -1;             /* the jobserver (-1: none, the items wait in one pipe for all the workers) */
+static int job_ask = -1;            /* where the workers ask */
+static int job_give[CTIL_MAX_WORKERS]; /* the write end of each worker's pipe of items (-1: closed, no more) */
+static long job_next, job_items;    /* the next item to give, and how many there are */
+static char job_token[CTIL_MAX_WORKERS]; /* each worker's token, given back as it came */
+static char job_has[CTIL_MAX_WORKERS]; /* JOB_NONE, JOB_OWN or JOB_TOKEN */
+static int job_wake = -1;           /* the other end of job_ask, for job_stop */
+static volatile sig_atomic_t job_sig; /* the signal that stops ctil (0: none) */
+static const int job_sigs[] = {SIGTERM, SIGINT, SIGHUP};
+static void (*job_old[3])(int);     /* what they did before */
 #elif defined(CTIL_HAVE_WIN32)
 static int win_argc;
 static char **win_argv;
@@ -440,6 +464,131 @@ static int end_with_ctil(void)
 #endif
 }
 
+/* ctil is to stop: noted, and the wait in %WORKER-RESULTS ended, which gives the tokens back first. Nothing is given or
+ * taken here, so the signal never comes between a token and the note of who has it */
+static void job_stop(int sig)
+{
+	int e = errno;
+	job_sig = sig;
+	(void)write_all(job_wake, "", 1);
+	errno = e;
+}
+
+/* the jobserver that MAKEFLAGS names last, for a map of N workers and ITEMS items, in job_fd; -1 for none, and for one
+ * given by two descriptors (an older make's), which are closed in what is no make */
+static void job_open(int n, long items)
+{
+	const char *flags = getenv("MAKEFLAGS"), *at = NULL;
+	char *path;
+	size_t len;
+	int i;
+
+	while (flags && (flags = strstr(flags, "--jobserver-auth=")) != NULL)
+		at = flags += strlen("--jobserver-auth=");
+	if (n < 2 || !at || strncmp(at, "fifo:", 5))
+		return;
+	at += 5;
+	len = strcspn(at, " \t\r\n");
+	path = malloc(len + 1);
+	if (!path)
+		return;
+	memcpy(path, at, len);
+	path[len] = 0;
+	/* O_NONBLOCK by fcntl: xcc's open does not take it */
+	job_fd = open(path, O_RDWR | O_CLOEXEC);
+	if (job_fd >= 0 && fcntl(job_fd, F_SETFL, O_RDWR | O_NONBLOCK) < 0) {
+		int e = errno;
+		close(job_fd);
+		job_fd = -1;
+		errno = e;
+	}
+	if (job_fd < 0)
+		fprintf(stderr, "ctil: the jobserver %s of MAKEFLAGS: %s: %d workers without it\n", path, strerror(errno), n);
+	free(path);
+	job_next = 0;
+	job_items = items;
+	for (i = 0; i < CTIL_MAX_WORKERS; i++) {
+		job_give[i] = -1;
+		job_has[i] = JOB_NONE;
+	}
+}
+
+/* what worker K worked on, given back */
+static void job_back(int k)
+{
+	if (job_has[k] == JOB_TOKEN)
+		(void)write_all(job_fd, &job_token[k], 1);
+	job_has[k] = JOB_NONE;
+}
+
+/* worker K has ended, or gets no more items: its slot back, its pipe closed */
+static void job_done(int k)
+{
+	if (job_ask < 0)
+		return;
+	job_back(k);
+	if (job_give[k] >= 0)
+		close(job_give[k]);
+	job_give[k] = -1;
+}
+
+/* worker K, which asked, gets the next item, or the end of its pipe when there is none -> 0 when it has to wait for a
+ * token */
+static int job_serve(int k, int n)
+{
+	unsigned char b[4];
+	int j, own = 1;
+	if (job_next >= job_items) {
+		job_done(k);
+		return 1;
+	}
+	for (j = 0; j < n; j++)
+		own = own && job_has[j] != JOB_OWN;
+	if (own)
+		job_has[k] = JOB_OWN;
+	else if (job_fd >= 0) {
+		ssize_t got = read(job_fd, &job_token[k], 1);
+		if (got == 1)
+			job_has[k] = JOB_TOKEN;
+		else if (got < 0 && (errno == EAGAIN || errno == EINTR))
+			return 0;
+		else {
+			fprintf(stderr, "ctil: the jobserver of MAKEFLAGS gives no more tokens (%s): the workers go on without it\n",
+				got == 0 ? "it has ended" : strerror(errno));
+			for (j = 0; j < n; j++)
+				if (job_has[j] == JOB_TOKEN)
+					job_has[j] = JOB_NONE;
+			close(job_fd);
+			job_fd = -1;
+		}
+	}
+	b[0] = (unsigned char)(job_next & 0xFF);
+	b[1] = (unsigned char)((job_next >> 8) & 0xFF);
+	b[2] = (unsigned char)((job_next >> 16) & 0xFF);
+	b[3] = (unsigned char)((job_next >> 24) & 0xFF);
+	if (write_all(job_give[k], (const char *)b, 4) < 0)
+		job_done(k); /* it has ended: the item is for another */
+	else
+		job_next++;
+	return 1;
+}
+
+/* the map's tokens are back and its pipes closed */
+static void job_end(void)
+{
+	int k;
+	if (job_ask < 0)
+		return;
+	for (k = 0; k < CTIL_MAX_WORKERS; k++)
+		job_done(k);
+	close(job_ask);
+	close(job_wake);
+	job_ask = job_wake = -1;
+	if (job_fd >= 0)
+		close(job_fd);
+	job_fd = -1;
+}
+
 /* stop the workers that still run (another worker failed, or a fork failed) */
 static void stop_all(void)
 {
@@ -452,27 +601,43 @@ static void stop_all(void)
 			wait_for(worker_pid[k]);
 			worker_pid[k] = 0;
 			worker_in[k] = -1;
+			job_done(k);
 		}
 	workers = 0;
+	job_end();
 }
 
 DEF(p_worker_fork)
 {
 	int n = (int)count_arg(car(args), 1, CTIL_MAX_WORKERS, "a count of workers", form);
 	long items = count_arg(car(cdr(args)), 0, 0x7FFFFFFFL, "a count of items", form), i;
-	int jobs[2], k;
+	int jobs[2], ask[2] = {-1, -1}, k;
 	pid_t ctil = getpid();
 	void (*old_pipe)(int);
 	if (worker_fd >= 0 || workers)
 		ctil_error(form, "%%worker-fork: workers already run");
 	if (pipe(jobs) < 0)
 		ctil_error(form, "%%worker-fork: no pipe for the items: %s", strerror(errno));
+	job_open(n, items);
+	if (job_fd >= 0) {
+		if (pipe(ask) < 0) {
+			int e = errno;
+			close(jobs[0]);
+			close(jobs[1]);
+			close(job_fd);
+			job_fd = -1;
+			ctil_error(form, "%%worker-fork: no pipe for what the workers ask: %s", strerror(e));
+		}
+		job_ask = ask[0];
+		job_wake = ask[1];
+		job_sig = 0;
+	}
 	fflush(stdout); /* else each worker writes ctil's buffered output again */
 	fflush(stderr);
 	for (k = 0; k < n; k++) {
-		int p[2];
+		int p[2], give[2] = {-1, -1};
 		pid_t pid;
-		if (pipe(p) < 0) {
+		if (pipe(p) < 0 || (job_ask >= 0 && pipe(give) < 0)) {
 			int e = errno;
 			close(jobs[0]);
 			close(jobs[1]);
@@ -486,6 +651,10 @@ DEF(p_worker_fork)
 			close(p[1]);
 			close(jobs[0]);
 			close(jobs[1]);
+			if (job_ask >= 0) {
+				close(give[0]);
+				close(give[1]);
+			}
 			stop_all();
 			ctil_error(form, "%%worker-fork: cannot start worker %d of %d: %s", k + 1, n, strerror(e));
 		}
@@ -511,6 +680,18 @@ DEF(p_worker_fork)
 			worker_fd = p[1];
 			worker_jobs = jobs[0];
 			worker_ctil = ctil;
+			if (job_ask >= 0) { /* its items come one by one, and the other ends are ctil's */
+				for (j = 0; j < k; j++)
+					close(job_give[j]);
+				close(jobs[0]);
+				close(give[1]);
+				close(job_ask);
+				close(job_fd);
+				job_ask = job_wake = job_fd = -1;
+				worker_jobs = give[0];
+				worker_ask = ask[1];
+				worker_no = k;
+			}
 			prof_child();
 			return mk_int64(k);
 		}
@@ -518,8 +699,16 @@ DEF(p_worker_fork)
 		worker_pid[k] = pid;
 		worker_in[k] = p[0];
 		workers = k + 1;
+		if (job_ask >= 0) {
+			close(give[0]);
+			job_give[k] = give[1];
+		}
 	}
 	close(jobs[0]);
+	if (job_ask >= 0) { /* %WORKER-RESULTS gives the items */
+		close(jobs[1]);
+		return NIL;
+	}
 	/* the items, 4 bytes each: a write of 4 bytes and a read of 4 bytes are whole (PIPE_BUF). The pipe
 	 * holds fewer than all of them when there are many, so this waits while the workers take them; if
 	 * every worker ends before, the write fails (EPIPE) and %WORKER-RESULTS says why */
@@ -553,6 +742,11 @@ DEF(p_worker_next)
 		fprintf(stderr, "ctil: a worker stops with items left: the ctil that started it (pid %ld) has ended\n",
 			(long)worker_ctil);
 		_exit(3);
+	}
+	if (worker_ask >= 0) {
+		b[0] = (unsigned char)worker_no;
+		if (write_all(worker_ask, (const char *)b, 1) < 0)
+			_exit(3); /* ctil has ended meanwhile */
 	}
 	do
 		got = read(worker_jobs, b, 4);
@@ -597,19 +791,31 @@ DEF(p_worker_results)
 	size_t len[CTIL_MAX_WORKERS], cap[CTIL_MAX_WORKERS];
 	int status[CTIL_MAX_WORKERS], done[CTIL_MAX_WORKERS];
 	int n = workers, open = workers, failed = -1, k, on = args != NIL && car(args) != NIL;
+	int idle[CTIL_MAX_WORKERS]; /* beside a jobserver: it asked, and waits for a token */
+	void (*old_pipe)(int) = SIG_DFL;
+	int tokens = job_ask >= 0;
 	L out = NIL;
 	if (!workers)
 		ctil_error(form, "%%worker-results: no workers run");
+	if (tokens) {
+		old_pipe = signal(SIGPIPE, SIG_IGN); /* a worker that ended before its item came */
+		for (k = 0; k < 3; k++)
+			job_old[k] = signal(job_sigs[k], job_stop);
+		for (k = 0; k < 3; k++)
+			if (job_old[k] != SIG_DFL)
+				signal(job_sigs[k], job_old[k]); /* ignored, or ctil's own */
+	}
 	for (k = 0; k < n; k++) {
+		idle[k] = 0;
 		buf[k] = NULL;
 		len[k] = cap[k] = 0;
 		status[k] = 0;
 		done[k] = 0;
 	}
 	/* all the pipes at once, so that a worker that fails stops the others at once (not with ON) */
-	while (open && failed < 0) {
-		struct pollfd fds[CTIL_MAX_WORKERS];
-		int who[CTIL_MAX_WORKERS], m = 0, i;
+	while (open && failed < 0 && !(tokens && job_sig)) {
+		struct pollfd fds[CTIL_MAX_WORKERS + 2];
+		int who[CTIL_MAX_WORKERS + 2], m = 0, i, jm, waits = 0;
 		for (k = 0; k < n; k++)
 			if (!done[k]) {
 				fds[m].fd = worker_in[k];
@@ -617,13 +823,28 @@ DEF(p_worker_results)
 				fds[m].revents = 0;
 				who[m++] = k;
 			}
-		if (poll(fds, (nfds_t)m, -1) < 0) {
+		jm = m;
+		for (k = 0; k < n; k++)
+			waits |= idle[k];
+		if (tokens) {
+			fds[jm].fd = job_ask;
+			fds[jm].events = POLLIN;
+			fds[jm++].revents = 0;
+			if (waits && job_fd >= 0) { /* a worker waits for a token */
+				fds[jm].fd = job_fd;
+				fds[jm].events = POLLIN;
+				fds[jm++].revents = 0;
+			}
+		}
+		if (poll(fds, (nfds_t)jm, -1) < 0) {
 			int e = errno;
 			if (e == EINTR)
 				continue;
 			stop_all();
 			ctil_error(form, "%%worker-results: poll: %s", strerror(e));
 		}
+		if (tokens && job_sig)
+			break; /* what job_ask has is no worker's number then */
 		for (i = 0; i < m && failed < 0; i++) {
 			ssize_t got;
 			k = who[i];
@@ -655,9 +876,30 @@ DEF(p_worker_results)
 			open--;
 			if (status[k] != 0 && !on)
 				failed = k;
+			idle[k] = 0;
+			job_done(k);
+		}
+		if (tokens && failed < 0) {
+			unsigned char asks[CTIL_MAX_WORKERS];
+			ssize_t got = fds[m].revents & POLLIN ? read(job_ask, asks, sizeof asks) : 0;
+			/* the worker that asks goes first: it has its caches */
+			for (i = 0; i < got; i++) {
+				job_back(asks[i]);
+				idle[asks[i]] = !done[asks[i]] && !job_serve(asks[i], n);
+			}
+			for (k = 0; k < n; k++)
+				if (idle[k])
+					idle[k] = !job_serve(k, n);
 		}
 	}
 	stop_all();
+	if (tokens) {
+		for (k = 0; k < 3; k++)
+			signal(job_sigs[k], job_old[k]);
+		signal(SIGPIPE, old_pipe);
+		if (job_sig)
+			raise(job_sig);
+	}
 	for (k = n - 1; k >= 0; k--) {
 		const char *p = buf[k] ? buf[k] : "";
 		L r = !done[k]       ? cons(NIL, cons(NIL, mk_str("", 0)))

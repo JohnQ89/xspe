@@ -143,6 +143,14 @@ stderr.
   map runs in the worker that meets it. The build's searches take
   `XSPE_CTIL_WORKERS` (the build's `ctilw.rsp`, below); a test takes its
   count from its own response file (`xspe_ctil_opts`, `tests/CMakeLists.txt`).
+* Beside a jobserver (GNU make's: `MAKEFLAGS` has `--jobserver-auth=fifo:PATH`, a
+  make's or one that the whole machine shares) `--workers` is the most that work
+  at once. ctil only waits, so it lends the slot it was started on to one worker,
+  and takes a token for each other one that works on an item. With no token to be
+  had the map goes on, one item at a time. ctil alone holds the tokens. Each goes
+  back when its worker has done its item or has ended, however it ended, and all
+  of them when ctil is stopped (SIGTERM, SIGINT, SIGHUP). After a SIGKILL of ctil
+  a plain fifo has lost them, as with any client of the protocol. Not on Win32.
 * The plans are the same with any count only when a search gives an item
   the same result whatever items it did before it (`isel_workers`).
 * A worker repeats the work that a cache of the search shares between
