@@ -96,13 +96,17 @@
             0))))
 
 (defun image-load (path-arg)
-  "Load a Dreamcast ELF32 or 1ST_READ.BIN from CLI arg PATH-ARG."
+  "Load a Dreamcast .cue/.gdi GD-ROM disc, ELF32 or 1ST_READ.BIN from CLI arg PATH-ARG."
   (declare (type u32 path-arg))
-  (let ((buf 0))
-    (declare (type u32 buf))
-    (arg-file-load (size path-arg (setq buf (stage-alloc size)) 2 +ram-size+)
-                   "dreamcast" "the image"
-      (image-parse-bytes buf size))))
+  (if (= (dc-disc-arg-p path-arg) 1)
+      (let ((r (dc-disc-open-arg path-arg)))
+        (declare (type s32 r))
+        (if (= r 0) (dc-disc-boot-image) r))
+      (let ((buf 0))
+        (declare (type u32 buf))
+        (arg-file-load (size path-arg (setq buf (stage-alloc size)) 2 +ram-size+)
+                       "dreamcast" "the image"
+          (image-parse-bytes buf size)))))
 
 (defun bios-load (path-arg)
   (declare (type u32 path-arg))
@@ -122,8 +126,10 @@
 
 (defun disc-load (path-arg)
   (declare (type u32 path-arg))
-  (arg-file-load (size path-arg +gd-buf+ 16 +gd-buf-size+)
-                 "dreamcast" "the GD-ROM disc image"
-    (setq *disc-size* size)
-    (say 1 "dreamcast: GD-ROM disc image loaded (" (udec size) " bytes)")
-    0))
+  (if (= (dc-disc-arg-p path-arg) 1)
+      (dc-disc-open-arg path-arg)
+      (arg-file-load (size path-arg +gd-buf+ 16 +gd-buf-size+)
+                     "dreamcast" "the GD-ROM disc image"
+        (setq *disc-size* size)
+        (say 1 "dreamcast: GD-ROM disc image loaded (" (udec size) " bytes)")
+        0)))

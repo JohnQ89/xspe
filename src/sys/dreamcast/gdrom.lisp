@@ -88,21 +88,26 @@
 (defun gdrom-read-sector (fad)
   "Read a single GD-ROM sector at FAD into *gd-pio-buf*."
   (declare (type u32 fad))
-  (let* ((adj-fad (if (>= fad 150) (- fad 150) fad))
-         (offset (logand (* adj-fad 2048) #x007FFFFF)))
-    (if (< offset *disc-size*)
-        (let* ((remaining (- *disc-size* offset))
-               (copy-len (if (< remaining 2048) remaining 2048)))
-          (dotimes (i copy-len)
-            (setf (aref *gd-pio-buf* i)
-                  (mem-read 8 (+ +gd-buf+ offset i))))
-          (dotimes (i (- 2048 copy-len))
-            (setf (aref *gd-pio-buf* (+ copy-len i)) 0)))
-      ;; Offset beyond disc image: zero-fill entire buffer
-      (dotimes (i 2048)
-        (setf (aref *gd-pio-buf* i) 0)))
-    (setf *gd-sectors-read* (+ *gd-sectors-read* 1))
-    nil))
+  (if (= *dc-disc-open* 1)
+      (progn
+        (dc-disc-read-sector fad *dc-disc-buf*)
+        (dotimes (i 2048)
+          (setf (aref *gd-pio-buf* i) (mem-read 8 (+ *dc-disc-buf* i)))))
+      (let* ((adj-fad (if (>= fad 150) (- fad 150) fad))
+             (offset (logand (* adj-fad 2048) #x007FFFFF)))
+        (if (< offset *disc-size*)
+            (let* ((remaining (- *disc-size* offset))
+                   (copy-len (if (< remaining 2048) remaining 2048)))
+              (dotimes (i copy-len)
+                (setf (aref *gd-pio-buf* i)
+                      (mem-read 8 (+ +gd-buf+ offset i))))
+              (dotimes (i (- 2048 copy-len))
+                (setf (aref *gd-pio-buf* (+ copy-len i)) 0)))
+          ;; Offset beyond disc image: zero-fill entire buffer
+          (dotimes (i 2048)
+            (setf (aref *gd-pio-buf* i) 0)))))
+  (setf *gd-sectors-read* (+ *gd-sectors-read* 1))
+  nil)
 
 ;;; ---------------------------------------------------------------------------
 ;;; gdrom-start-pio - begin a PIO data transfer of nbytes
@@ -154,36 +159,115 @@
        (gdrom-start-pio 10)
        nil)
 
-      ;; REQUEST_MODE (0x11) - return 32-byte mode page (all zeros)
+      ;; REQUEST_MODE (0x11) - return 32-byte mode page
       ((= cmd-byte #x11)
        (dotimes (i 32)
          (setf (aref *gd-pio-buf* i) 0))
+       ;; Inquiry/version string at offset 0x10 ("SEGA GD-ROM     ")
+       (setf (aref *gd-pio-buf* 16) 83 (aref *gd-pio-buf* 17) 69
+             (aref *gd-pio-buf* 18) 71 (aref *gd-pio-buf* 19) 65
+             (aref *gd-pio-buf* 20) 32 (aref *gd-pio-buf* 21) 71
+             (aref *gd-pio-buf* 22) 68 (aref *gd-pio-buf* 23) 45)
        (gdrom-start-pio 32)
+       nil)
+
+      ;; SET_MODE (0x12) - accept mode parameters and complete
+      ((= cmd-byte #x12)
+       (setf *gd-status* #x50)
+       (setf *gd-ireason* 3)
+       (holly-raise-ext +ist-ext-gdrom+)
+       nil)
+
+      ;; GET_SES (0x15) - return 6-byte session info
+      ((= cmd-byte #x15)
+       (let* ((ses (logand (aref *gd-pkt* 1) #xFF))
+              (fad (cond ((= ses 0) *dc-disc-end*)
+                         ((= ses 1) 150)
+                         (t (aref *dc-tr-fad* (max 1 *dc-disc-hd-start*)))))
+              (tr (cond ((= ses 0) 2)
+                        ((= ses 1) 1)
+                        (t (max 1 *dc-disc-hd-start*)))))
+         (declare (type u32 ses fad tr))
+         (setf (aref *gd-pio-buf* 0) #x02
+               (aref *gd-pio-buf* 1) 0
+               (aref *gd-pio-buf* 2) (wrap 8 tr)
+               (aref *gd-pio-buf* 3) (ldb (byte 8 16) fad)
+               (aref *gd-pio-buf* 4) (ldb (byte 8 8) fad)
+               (aref *gd-pio-buf* 5) (ldb (byte 8 0) fad)))
+       (gdrom-start-pio 6)
+       nil)
+
+      ;; CD_PLAY (0x20) - start CDDA playback over FAD range
+      ((= cmd-byte #x20)
+       (let* ((b2 (logand (aref *gd-pkt* 1) #xFF))
+              (b3 (ash (aref *gd-pkt* 1) -8))
+              (b4 (logand (aref *gd-pkt* 2) #xFF))
+              (sfad (logior (ash b2 16) (ash b3 8) b4))
+              (b8 (logand (aref *gd-pkt* 4) #xFF))
+              (b9 (ash (aref *gd-pkt* 4) -8))
+              (b10 (logand (aref *gd-pkt* 5) #xFF))
+              (efad (logior (ash b8 16) (ash b9 8) b10)))
+         (declare (type u32 b2 b3 b4 sfad b8 b9 b10 efad))
+         (setq *cdda-start* sfad *cdda-fad* sfad
+               *cdda-end* (if (> efad sfad) efad *dc-disc-end*)
+               *cdda-repeat* (logand (ash (aref *gd-pkt* 3) -8) #xF)
+               *cdda-pos* 588
+               *cdda-playing* (if (= *dc-disc-open* 1) 1 0)))
+       (setf *gd-status* #x50 *gd-ireason* 3)
+       (holly-raise-ext +ist-ext-gdrom+)
+       nil)
+
+      ;; CD_SEEK (0x21) - pause/stop/seek CDDA
+      ((= cmd-byte #x21)
+       (let ((ptype (logand cmd-high #xF)))
+         (declare (type u32 ptype))
+         (cond ((= ptype 3) (setq *cdda-playing* 2))
+               ((= ptype 4) (when (= *cdda-playing* 2) (setq *cdda-playing* 1)))
+               (t (setq *cdda-playing* 0 *cdda-pos* 588))))
+       (setf *gd-status* #x50 *gd-ireason* 3)
+       (holly-raise-ext +ist-ext-gdrom+)
+       nil)
+
+      ;; GET_SCD (0x40) - return 14-byte subchannel Q audio status
+      ((= cmd-byte #x40)
+       (dotimes (i 14) (setf (aref *gd-pio-buf* i) 0))
+       (setf (aref *gd-pio-buf* 1) (case *cdda-playing* (1 #x11) (2 #x12) (3 #x13) (t #x15))
+             (aref *gd-pio-buf* 4) #x01
+             (aref *gd-pio-buf* 5) (wrap 8 (max 1 (dc-disc-track-of *cdda-fad*)))
+             (aref *gd-pio-buf* 6) 1
+             (aref *gd-pio-buf* 8) (ldb (byte 8 16) *cdda-fad*)
+             (aref *gd-pio-buf* 9) (ldb (byte 8 8) *cdda-fad*)
+             (aref *gd-pio-buf* 10) (ldb (byte 8 0) *cdda-fad*))
+       (gdrom-start-pio 14)
        nil)
 
       ;; GET_TOC (0x14) - return 408-byte Table of Contents
       ((= cmd-byte #x14)
-       ;; Zero entire 408 bytes
-       (dotimes (i 408)
-         (setf (aref *gd-pio-buf* i) 0))
-       ;; Track 1 entry at offset 0: start FAD = 150 (#x96), ctrl=4, track#=1
-       ;; LE u32 at offset 0: byte0=#x96 byte1=#x00 byte2=#x01 byte3=#x41
-       (setf (aref *gd-pio-buf* 0) #x96)
-       (setf (aref *gd-pio-buf* 1) #x00)
-       (setf (aref *gd-pio-buf* 2) #x01)
-       (setf (aref *gd-pio-buf* 3) #x41)
-       ;; Lead-out track entry at offset 99*4 = 396:
-       ;; start FAD = 150, ctrl=4, track#=1 -> same pattern
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 0)) #x96)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 1)) #x00)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 2)) #x01)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 3)) #x41)
-       ;; First/last session info at offset 99*4+4 = 400:
-       ;; LE u32 = #x01010000 -> byte0=#x00 byte1=#x00 byte2=#x01 byte3=#x01
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 4)) #x00)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 5)) #x00)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 6)) #x01)
-       (setf (aref *gd-pio-buf* (+ (* 99 4) 7)) #x01)
+       (if (= *dc-disc-open* 1)
+           (let ((ses (logand cmd-high 1)))
+             (declare (type u32 ses))
+             (dc-disc-fill-toc ses *dc-disc-buf*)
+             (dotimes (i 408)
+               (setf (aref *gd-pio-buf* i) (mem-read 8 (+ *dc-disc-buf* i)))))
+           (progn
+             ;; Zero entire 408 bytes
+             (dotimes (i 408)
+               (setf (aref *gd-pio-buf* i) 0))
+             ;; Track 1 entry at offset 0: start FAD = 150 (#x96), ctrl=4, track#=1
+             (setf (aref *gd-pio-buf* 0) #x96)
+             (setf (aref *gd-pio-buf* 1) #x00)
+             (setf (aref *gd-pio-buf* 2) #x01)
+             (setf (aref *gd-pio-buf* 3) #x41)
+             ;; Lead-out track entry at offset 99*4 = 396
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 0)) #x96)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 1)) #x00)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 2)) #x01)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 3)) #x41)
+             ;; First/last session info at offset 99*4+4 = 400
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 4)) #x00)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 5)) #x00)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 6)) #x01)
+             (setf (aref *gd-pio-buf* (+ (* 99 4) 7)) #x01)))
        (gdrom-start-pio 408)
        nil)
 
@@ -235,16 +319,27 @@
   (if (= *sb-gden* 1)
       (let* ((raw-len *sb-gdlen*)
              (len (logand raw-len #x00FFFFE0))
-             (src-base +gd-buf+)
-             (dst-addr (+ +ram+ (logand *sb-gdstar* #x00FFFFFF)))
-             ;; Compute source offset within disc image for current FAD
-             (adj-fad (if (>= *gd-dma-fad* 150) (- *gd-dma-fad* 150) *gd-dma-fad*))
-             (src-offset (logand (* adj-fad 2048) #x007FFFFF)))
-        ;; Copy bytes from disc image to Main RAM, wrapping within +gd-buf-size+
-        (dotimes (i len)
-          (let* ((cur-src (logand (+ src-offset i) (- +gd-buf-size+ 1))))
-            (mem-write 8 (+ dst-addr i)
-                       (mem-read 8 (+ +gd-buf+ cur-src)))))
+             (dst-off (logand *sb-gdstar* #x00FFFFFF))
+             (dst-addr (+ +ram+ dst-off)))
+        (declare (type u32 raw-len len dst-off dst-addr))
+        (if (= *dc-disc-open* 1)
+            (let ((secs (floor (+ len 2047) 2048))
+                  (done 0))
+              (declare (type u32 secs done))
+              (dotimes (s secs)
+                (dc-disc-read-sector (+ *gd-dma-fad* s) *dc-disc-buf*)
+                (let ((take (min 2048 (- len done))))
+                  (declare (type u32 take))
+                  (dc-note-ram-range (logand (+ dst-off done) #x00FFFFFF) take)
+                  (guest-move (+ +ram+ (logand (+ dst-off done) #x00FFFFFF)) *dc-disc-buf* take)
+                  (setq done (+ done take)))))
+            (let* ((adj-fad (if (>= *gd-dma-fad* 150) (- *gd-dma-fad* 150) *gd-dma-fad*))
+                   (src-offset (logand (* adj-fad 2048) #x007FFFFF)))
+              (declare (type u32 adj-fad src-offset))
+              (dotimes (i len)
+                (let* ((cur-src (logand (+ src-offset i) (- +gd-buf-size+ 1))))
+                  (mem-write 8 (+ dst-addr i)
+                             (mem-read 8 (+ +gd-buf+ cur-src)))))))
         (let ((sectors (ash len -11)))
           (declare (type u32 sectors))
           (setf *gd-sectors-read*
