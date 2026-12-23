@@ -62,9 +62,17 @@
   '(0.0 0.0 0.0 1.0  1.0 0.0 0.0 1.0  1.0 1.0 0.0 1.0
     0.0 0.0 0.0 1.0  1.0 1.0 0.0 1.0  0.0 1.0 0.0 1.0))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun scissor (x w y h)
+    "a scissor's two words, given for a picture of 32 x 24 and made as large as this one"
+    (list (logior (floor (* x +w+) 32) (ash (floor (* w +w+) 32) 16)) (logior (floor (* y +h+) 24) (ash (floor (* h +h+) 24) 16))))
+  (defun depth-offset ()
+    "where the depth surface is: past the colour surface, the programs (#x20000) and the texture (#x30000)"
+    (if (> (* 4 +w+ +h+) #x10000) #x40000 #x10000)))
+
 (defparameter *scene-src*
   `((NV4097_SET_CONTEXT_DMA_COLOR_A #xFEED0000 #xFEED0000)
-    (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16) #x148 ,(* 4 +w+) 0 #x10000)
+    (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16) #x148 ,(* 4 +w+) 0 ,(depth-offset))
     (NV4097_SET_SURFACE_PITCH_Z ,(* 4 +w+))
     (NV4097_SET_SURFACE_COLOR_TARGET 1)
     (NV4097_SET_VIEWPORT_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
@@ -96,7 +104,7 @@
     ,@(draw 12 3)
     ;; 5: scissored triangle
     (NV4097_SET_BLEND_ENABLE 0)
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 24 (ash 6 16)) ,(logior 12 (ash 6 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 24 6 12 6))
     ,@(draw 15 3)
     (NV4097_SET_SCISSOR_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
     ;; 6: flat shaded triangle
@@ -120,11 +128,11 @@
     (NV4097_SET_SHADER_PROGRAM #x21001)
     (NV4097_SET_VERTEX_DATA_ARRAY_OFFSET #x80100000 0 0 0 0 0 0 0 #x80102000)
     (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x1042 0 0 0 0 0 0 0 #x1042)
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 16 (ash 8 16)) ,(logior 0 (ash 12 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 16 8 0 12))
     ,@(draw 21 6)
     ;; Use the bilinear filter on right half of textured quad
     (NV4097_SET_TEXTURE_FILTER ,(logior (ash 2 16) (ash 2 24)))
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 24 (ash 8 16)) ,(logior 0 (ash 12 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 24 8 0 12))
     ,@(draw 21 6)
     (NV4097_SET_SCISSOR_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
     (GCM_FLIP_COMMAND 0)

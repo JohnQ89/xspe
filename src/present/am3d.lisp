@@ -1279,9 +1279,7 @@
              (or (= +am3d-rdna-gfx+ 10) (= +am3d-rdna-gfx+ 11))
              (or (/= *am3d-gfx-force-emit* 0)
                  (and (= (host-amdgpu-is-ref) 0)
-                      (= (amdgpu-gc-major (am-device)) +am3d-rdna-gfx+)
-                      (= (amdgpu-query-gfx-info (am-device)) 1)
-                      (/= (card-work +am-card+ +work-3d+) 0))))
+                      (= (ash (card-work +am-card+ +work-3d+) -8) +am3d-rdna-gfx+))))
     (let ((attr-ok 1))
       (declare (type u8 attr-ok))
       (am3d-if-gfx11
@@ -1294,7 +1292,8 @@
       (when (and (= attr-ok 1) (= (am3d-gfx-init-shaders) 1))
         (setq *am3d-gfx-on* 1
               *am3d-gfx-last-attr-nv* #xFFFFFFFF
-              *am3d-ring-ib-slot* (logand (floor *am3d-ib-bytes* +am3d-ring-n+) #xFFFFFF00)
+              *am3d-ring-ib-slot* (logand (floor *am3d-ib-bytes* +am3d-ring-n+)
+                                          (lognot (- (max 256 (work-align +am-card+)) 1)))
               *am3d-ring-up-slot* (logand (floor *am3d-up-bytes* +am3d-ring-n+) #xFFFFFF00)
               *am3d-ring-ka-slot* (logand (floor *am3d-ka-bytes* +am3d-ring-n+) #xFFFFFF00)))))
   (setq *am3d-sh-fixed* *am3d-sh-next*

@@ -4,8 +4,8 @@
 ;;;; The card, its memory, its channel and the end of its work come through src/core/gfx/gpucard.lisp alone, here by
 ;;;; src/hostisa/amdgpu/card.lisp: Linux's amdgpu driver, with no Mesa, libdrm or ROCm, and the render node of the
 ;;;; build's model only (on a desktop, the integrated GPU, not the discrete one the compositor draws with). No mode
-;;;; setting, no scanout buffer. amraster.lisp and am3d.lisp still go to the driver by themselves, on the same device
-;;;; (AM-DEVICE), with the buffers that AM-BO and the calls beside it make. Five blocks, all made when the GPU opens (nothing
+;;;; setting, no scanout buffer. amraster.lisp and am3d.lisp use the same card and channel; what still asks the driver by
+;;;; itself, copies of many words and facts of the chip, does so on AM-DEVICE. They use the buffers that AM-BO and the calls beside it make. Five blocks, all made when the GPU opens (nothing
 ;;;; is allocated in a frame): the job's packets (block 1), the kernels (2: the fill kernel, the copy kernel 256 bytes
 ;;;; in), their arguments (3) and the readback (16 MiB); and in the card's own memory the render target (16 MiB), which
 ;;;; the CPU never touches. Each is ours alone: the GPU writes no memory but these.
