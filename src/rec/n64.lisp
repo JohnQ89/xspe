@@ -68,20 +68,24 @@
   (setq *rec-plan-nfails* (+ *rec-plan-nfails* 1))
   nil)
 
+(defmacro rec-bulk-if (&body forms)
+  (when (host-layer (rec-host-key) :bulk-mem) `(progn ,@forms)))
+
 (defun rec-plan-addr (g r n)
   "host register R = the physical address in guest GPR G (from the state), jumping to the call unless its
    N bytes are KSEG0/KSEG1 RDRAM"
-  (declare (type u8 g r) (type u64 n))
-  (rec-load-gpr r g)
-  (rec-emit-sext32-guard r (rec-bulk-tmp-reg))
-  (rec-plan-fail)
-  (rec-emit-range-guard r r #xDFFFFFFF #x80000000 (wrap 32 (- sys.n64::*rdram-size* n)) 1)
-  (rec-plan-fail)
+  (declare (type u8 g r) (type u64 n) (ignorable g r n))
+  (rec-bulk-if
+    (rec-load-gpr r g)
+    (rec-emit-sext32-guard r (rec-bulk-tmp-reg))
+    (rec-plan-fail)
+    (rec-emit-range-guard r r #xDFFFFFFF #x80000000 (wrap 32 (- sys.n64::*rdram-size* n)) 1)
+    (rec-plan-fail))
   nil)
 
 (defun rec-emit-call-plan (plan n ra)
-  (declare (type u64 plan n) (type u32 ra))
-  (when (rec-bulk-mem-p)
+  (declare (type u64 plan n) (type u32 ra) (ignorable plan n ra))
+  (rec-bulk-if
     (let ((kind (ldb (byte 8 0) plan)) (dst (ldb (byte 8 8) plan)) (src (ldb (byte 8 16) plan))
           (fill (ldb (byte 8 32) plan)))
       (declare (type u8 kind dst src fill))

@@ -712,6 +712,13 @@
     (1 (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-lt+))
     (t (rec-ppc-bc-long +ppc-bo-true+ +ppc-bi-gt+))))
 
+(defun rec-emit-sext32-guard (k0 k1)
+  "branch out unless K0 holds a sign-extended 32-bit value (K1 clobbered) -> patch pos"
+  (declare (type u8 k0 k1))
+  (rec-ppc (ppcw extsw :rs k0 :ra k1))
+  (rec-ppc (ppcw cmp :bf 0 :l 1 :ra k0 :rb k1))
+  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+
 (defun rec-emit-range-guard (dst src mask base limit inclusive)
   "DST = (SRC & MASK) - BASE in 32 bits; branch out unless DST < LIMIT (INCLUSIVE 1: <= LIMIT) -> patch pos"
   (declare (type u8 dst src inclusive) (type u32 mask base limit))
@@ -792,6 +799,32 @@
                (rec-ppc (ppcw addi :rt k1 :ra k1 :si 8))
                (mem 64 v))
         (mem width v)))
+  nil)
+
+(defun rec-emit-window-guard (dst src base size)
+  "DST = (u32)(SRC - BASE); branch to window when DST < SIZE (unsigned) -> patch pos"
+  (declare (type u8 dst src) (type u32 base size))
+  (if (= base 0)
+      (rec-mov-u32 dst src)
+      (progn (rec-mov-imm +ppc-ip0+ (wrap 32 (- base)))
+             (rec-ppc (ppcw add :rt dst :ra src :rb +ppc-ip0+))
+             (rec-mov-u32 dst dst)))
+  (rec-emit-cmp-u32-branch dst size 0))
+
+(defun rec-emit-window-access (store width r idx base bswap)
+  "read (STORE 0) or write (STORE 1) WIDTH bits of R at [membase + (u32)(IDX + BASE)];
+   BSWAP 1 = big-endian guest (native BE on PPC64), BSWAP 0 = little-endian guest (byte-reversed)"
+  (declare (type u8 store r idx bswap) (type u32 width) (type (signed-byte 32) base))
+  (let ((b (wrap 32 base)))
+    (declare (type u32 b))
+    (if (= b 0)
+        (rec-mov-u32 +ppc-ip0+ idx)
+        (progn (rec-mov-imm +ppc-ip0+ b)
+               (rec-ppc (ppcw add :rt +ppc-ip0+ :ra idx :rb +ppc-ip0+))
+               (rec-mov-u32 +ppc-ip0+ +ppc-ip0+))))
+  (if (= bswap 1)
+      (rec-ppc-mem (if (= store 1) 0 1) width r +ppc-ip0+)
+      (rec-ppc-mem-le (if (= store 1) 0 1) width r +ppc-ip0+))
   nil)
 
 (defun rec-emit-code-line-check (addr base shift lines-addr k l)
