@@ -250,14 +250,39 @@
   (defun mips-auto-branch-variants (row)
     "the variants of ROW (MIPS-AUTO-ROWS), a delay-slot branch's, as the block's condition plans: each one's
      (:branch T 1 likely) write, the condition 0 or 1, to nnpc (the hand pair's MIPS-REC-BRANCH-WRITES'
-     place), its links (the glue's) left out; nil when a variant has no such write or another one"
+     place), keeping any (:trap) check (COP1 unusable) and leaving its links (the glue's) out; nil when a
+     variant has no such write or another one"
     (let ((out (loop for v in (cdr row)
                      for b = (find :branch (third v) :key #'caar)
-                     ;; a trap condition (COP1's unusable check) is no link: such a branch is the interpreter's
-                     collect (and b (every (lambda (w) (member (caar w) '(:branch :gpr :gpr-then))) (third v))
+                     for tr = (find :trap (third v) :key #'caar)
+                     collect (and b (every (lambda (w) (member (caar w) '(:branch :trap :gpr :gpr-then))) (third v))
                                   (mips-plan-leaves-ok-p (cdr b))
-                                  (list (first v) (second v) (list (cons (list :slot 'nnpc 32) (cdr b))) (fourth v))))))
+                                  (or (null tr) (mips-plan-leaves-ok-p (cdr tr)))
+                                  (list (first v) (second v)
+                                        (append (and tr (list tr)) (list (cons (list :slot 'nnpc 32) (cdr b))))
+                                        (fourth v))))))
       (and out (every #'identity out) out)))
+
+  (defun mips-auto-branch-info (row)
+    "(:cond :auto :target V :links nil :likely L) from an auto-pair delay-slot branch row whose
+     (:branch T 1 L) write has a static target and no links (e.g. VR4300 BC1*, which carries a COP1-unusable
+     trap and so is skipped by MIPS-BRANCH-INFO); nil otherwise"
+    (let ((target nil) (likely nil) (ok (consp (cdr row))))
+      (dolist (v (cdr row))
+        (let ((b (find :branch (third v) :key #'caar)))
+          (if (and b (eql (third (car b)) 1)
+                   (notany (lambda (w) (member (caar w) '(:gpr :gpr-then))) (third v))
+                   (or (null target) (and (equal target (second (car b))) (eq likely (fourth (car b))))))
+              (setq target (second (car b)) likely (fourth (car b)))
+              (setq ok nil))))
+      (when (and ok target (consp target) (eq (car target) 'wrap) (eql (second target) 32) (consp (third target)))
+        (let* ((inner (third target))
+               (v (if (and (symbolp (car inner)) (string= (symbol-name (car inner)) "VR4300-PC-TARGET"))
+                      (third inner)
+                      target)))
+          (when (and v (mips-static-expr-p v))
+            (list :cond :auto :target (subst '(isa.mips:mips-pc cpu) 'isel::pc v)
+                  :links nil :likely likely))))))
 
   (defun mips-vaddr (insn)
     "the virtual address a load or store INSN accesses, as code of INSN (the
@@ -535,8 +560,11 @@
            (pc64 (model-has-all (isa-model isa) '(:pc64)))
            (defs nil) (kinds nil) (conds nil) (targets nil) (lregs nil) (lvals nil) (bregs nil))
       (dolist (i (isa-insn-list isa))
-        (let ((info (mips-branch-info i)) (k (insn-index i))
-              (rj (and (not pc64) (not mask) (mips-reg-jump-info i))))
+        (let* ((r (assoc (insn-name i) auto))
+               (a (and r (mips-auto-branch-variants r)))
+               (info (or (mips-branch-info i) (and a (mips-auto-branch-info r))))
+               (k (insn-index i))
+               (rj (and (not pc64) (not mask) (mips-reg-jump-info i))))
           (when (and rj (not info))
             (push `(,k 10) kinds)
             (push `(,k ,(mips-static-code (getf rj :reg) i)) bregs)
@@ -547,8 +575,7 @@
           (when info
             (let* ((always (eq (getf info :cond) t))
                    ;; the auto pair's condition first (MIPS-AUTO-BRANCH-VARIANTS), else the hand pair's
-                   (vs (or (let* ((r (assoc (insn-name i) auto)) (a (and r (mips-auto-branch-variants r))))
-                             (and a (some (fits-on isa) a) a))
+                   (vs (or (and a (some (fits-on isa) a) a)
                            (second (assoc (insn-name i) variants))))
                    (fits (and vs (some (fits-on isa) vs))))
               (when (or always fits)

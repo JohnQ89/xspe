@@ -118,6 +118,18 @@
          (declare (type u32 k))
          (case k ,@(loop for n in names for k from 0 collect `(,k ,n)) (t "?"))))))
 
+;; the four VR4300 FP branches (offset 2, skipping one fall-through word past the delay slot)
+(defmacro define-bc1-words ()
+  (let ((names '("bc1f" "bc1t" "bc1fl" "bc1tl")))
+    `(progn
+       (declaim (type (simple-array u32 (,(length names))) *bc1-words*))
+       (defparameter *bc1-words*
+         (make-array ,(length names) :element-type '(unsigned-byte 32)
+                     :initial-contents ',(mapcar (lambda (n) (isa-encode 'isa.mips::vr4300 (intern (string-upcase n) :isa.mips)
+                                                                         :offset 2))
+                                                 names))))))
+(define-bc1-words)
+
 (define-load-words)
 
 (declaim (type isa.mips::mips *a* *b*))
@@ -343,6 +355,70 @@
     (setf (isa.mips::mips-exc *b*) 0)
     (rec-reset)))
 
+;; VR4300 BC1F/BC1T/BC1FL/BC1TL translated as native delay-slot branches with their COP1-unusable trap:
+;; each branch runs against the interpreter under CU1=1/C=0, CU1=1/C=1 (taken, not taken, likely nullify)
+;; and CU1=0 (COP1 unusable exception, delay slot unexecuted, exact PC/Cause/EPC).
+(defun bc1-run (cpu on cu1 c steps)
+  (declare (type isa.mips::mips cpu) (type u32 on cu1 c steps))
+  (let ((n 0))
+    (declare (type u32 n))
+    (init cpu 0)
+    (setf (aref (isa.mips::mips-gpr cpu) 1) 0
+          (aref (isa.mips::mips-gpr cpu) 2) 0
+          (aref (isa.mips::mips-gpr cpu) 3) 0
+          (aref (isa.mips::mips-gpr cpu) 4) 0
+          (aref (isa.mips::mips-cop0 cpu) 12) (if (= cu1 1) #x20000000 0)
+          (isa.mips::mips-fcr31 cpu) (if (= c 1) #x00800000 0))
+    (setq *rec-enabled* on)
+    (loop
+      (when (>= n steps) (return))
+      (setq sys.n64::*budget* (- steps n))
+      (setq n (+ n (sys.n64::cpu-steps cpu 1))))
+    (setq *rec-enabled* 1)
+    n))
+
+(defun bc1-branches ()
+  (let ((native 0) (same 0) (total 0))
+    (declare (type u32 native same total))
+    (dotimes (b 4)
+      (let ((w (aref *bc1-words* b)))
+        (declare (type u32 w))
+        (unless (= (rec-branch-kind w) 0) (setq native (+ native 1)))
+        ;; 0: addiu r1, r1, 1  ; 1: bc1* +2  ; 2: addiu r2, r2, 1 (slot)
+        ;; 3: addiu r3, r3, 10 (fall-through) ; 4: addiu r4, r4, 100 (target) ; 5: nop
+        (isa.mips::mips-bus-write32 (+ +org+ 0)  #x24210001)
+        (isa.mips::mips-bus-write32 (+ +org+ 4)  w)
+        (isa.mips::mips-bus-write32 (+ +org+ 8)  #x24420001)
+        (isa.mips::mips-bus-write32 (+ +org+ 12) #x2463000A)
+        (isa.mips::mips-bus-write32 (+ +org+ 16) #x24840064)
+        (isa.mips::mips-bus-write32 (+ +org+ 20) 0)
+        (dotimes (mode 3)
+          (let* ((cu1 (if (= mode 2) 0 1))
+                 (c (if (= mode 1) 1 0))
+                 (steps (if (= cu1 0) 2 4))
+                 (na 0) (nb 0) (ha 0) (hb 0))
+            (declare (type u32 cu1 c steps na nb) (type u64 ha hb))
+            (rec-reset)
+            (setq na (bc1-run *a* 0 cu1 c steps) ha (state-hash *a*))
+            (setq nb (bc1-run *b* 1 cu1 c steps) hb (state-hash *b*))
+            (setq total (+ total 1))
+            (if (and (= na nb) (= ha hb) (same-p *a* *b*)
+                     (= (aref (isa.mips::mips-cop0 *a*) 13) (aref (isa.mips::mips-cop0 *b*) 13))
+                     (= (aref (isa.mips::mips-cop0 *a*) 14) (aref (isa.mips::mips-cop0 *b*) 14)))
+                (setq same (+ same 1))
+                (progn
+                  (host-write-string "bc1 DIFFER b=") (host-write-udec b)
+                  (host-write-string " mode=") (host-write-udec mode)
+                  (host-write-string " na=") (host-write-udec na)
+                  (host-write-string " nb=") (host-write-udec nb)
+                  (host-newline)))))))
+    (host-write-string "bc1 branches: ") (host-write-udec native)
+    (host-write-string " native, ") (host-write-udec same)
+    (host-write-string "/") (host-write-udec total)
+    (host-write-string " cases same")
+    (host-newline)
+    (rec-reset)))
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -372,6 +448,7 @@
     (unless (= (rec-load-bits (aref *load-words* k)) 0)
       (host-write-string " ") (host-write-string (load-name k))))
   (host-newline)
+  (bc1-branches)
   #+ctil (byte-slots)
   #+ctil (linked-exit))
 
