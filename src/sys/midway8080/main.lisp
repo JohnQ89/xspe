@@ -47,11 +47,7 @@
   (present:present-video-mode 224 256 3 4)
   0)
 
-(defun machine-run (until)
-  (declare (type u64 until) (ignore until))
-  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *mw-stop* 0)
-  (mw-run)
-  (if (= *mw-stop* 2) +run-fault+ +run-go+))
+(define-machine-frame mw-run *mw-stop* *frame-limit* *insn-limit*)
 
 (defun machine-status ()
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)

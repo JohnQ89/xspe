@@ -76,12 +76,8 @@
   (present:present-video-mode 320 224 4 3)
   0)
 
-(defun machine-run (until)
-  "a frame (to the vertical blank's start), or to the instruction limit"
-  (declare (type u64 until) (ignore until))
-  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *md-stop* 0)
-  (md-run)
-  (if (= *md-stop* 2) +run-fault+ +run-go+))
+;; a frame (to the vertical blank's start), or to the instruction limit
+(define-machine-frame md-run *md-stop* *frame-limit* *insn-limit*)
 
 (defun machine-status ()
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " line " (udec *vline*) " pc " (hex (m68k-pc *cpu*) 6))

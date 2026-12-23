@@ -77,12 +77,8 @@
   (present:present-video-mode 160 144 10 9)
   0)
 
-(defun machine-run (until)
-  "a frame (the PPU's VBlank, or 70224 dots with the LCD off), or to the instruction limit"
-  (declare (type u64 until) (ignore until))
-  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *gb-stop* 0)
-  (gb-run)
-  (if (= *gb-stop* 2) +run-fault+ +run-go+))
+;; a frame (the PPU's VBlank, or 70224 dots with the LCD off), or to the instruction limit
+(define-machine-frame gb-run *gb-stop* *frame-limit* *insn-limit*)
 
 
 (defun machine-status ()

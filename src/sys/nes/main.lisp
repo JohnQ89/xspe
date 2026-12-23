@@ -75,12 +75,8 @@
       (present:present-video-mode 256 240 128 105))
   0)
 
-(defun machine-run (until)
-  "a frame (to VBlank's start), or to the instruction limit"
-  (declare (type u64 until) (ignore until))
-  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *nes-stop* 0)
-  (nes-run)
-  (if (= *nes-stop* 2) +run-fault+ +run-go+))
+;; a frame (to VBlank's start), or to the instruction limit
+(define-machine-frame nes-run *nes-stop* *frame-limit* *insn-limit*)
 
 (defun machine-loaded ()
   (apply-options)

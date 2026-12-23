@@ -50,11 +50,7 @@
     7)
   0)
 
-(defun machine-run (until)
-  (declare (type u64 until) (ignore until))
-  (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *vb-stop* 0)
-  (vb-run)
-  (if (= *vb-stop* 2) +run-fault+ +run-go+))
+(define-machine-frame vb-run *vb-stop* *frame-limit* *insn-limit*)
 
 (defun machine-status ()
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)
