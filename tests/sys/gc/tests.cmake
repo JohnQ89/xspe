@@ -16,6 +16,9 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_eval_test(gc_aram_dma ${gc_lisp} ${gc_t}/aram_dma.lisp)
     xspe_eval_test(gc_ownmem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
         ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${gc_t}/ownmem.lisp)
+    xspe_eval_test(gc_statever ${gc_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/sys/gc/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/gc/gpugen.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/gc/main.lisp ${gc_t}/statever.lisp)
     xspe_eval_test(gc_si_exi ${gc_lisp} ${gc_t}/si_exi.lisp)
     xspe_eval_test(gc_si_poll ${gc_lisp} ${gc_t}/si_poll.lisp)
     xspe_eval_test(gc_pi_fifo ${gc_lisp} ${gc_t}/pi_fifo.lisp)
