@@ -244,7 +244,7 @@
 ;; a seed's test (emit.lisp, REC-SEED-CHECK): FPSCR[RN] = 0 leaves for the interpreter where the field is
 ;; not zero, VSCR[NJ] = 1 where it is
 (dolist (c (list (list "seed FPSCR[RN] = 0" (slot-offset isa.ppc::ppu isa.ppc::fpscr) 3 0)
-                 (list "seed VSCR[NJ] = 1" (slot-offset isa.ppc::ppu isa.ppc::vscr) #x10000 1)))
+                 (list "seed VSCR[NJ] = 1" (slot-offset isa.ppc::ppu isa.ppc::vscr) #x10000 #x10000)))
   (setq *rec-pos* 0)
   (rec-begin)
   (rec-seed-check (second c) (third c) (fourth c))

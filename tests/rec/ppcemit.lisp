@@ -205,7 +205,7 @@
   ;; rec-seed-check: branches via 26-bit B when ([ctx + 0] & #xF) /= #xF
   (setq *rec-pos* 0 *rec-dirty* 0)
   (rec-mov-imm 7 0)
-  (let ((miss (rec-seed-check 0 #xF 1)))
+  (let ((miss (rec-seed-check 0 #xF #xF)))
     (unless (= (ldb (byte 6 26) (ppcemit-word (- miss 4))) 18)
       (error "rec-seed-check did not end with 26-bit B"))
     (rec-mov-imm 7 1)
