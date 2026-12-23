@@ -330,7 +330,8 @@
 
 (defun rec-ppc-mem-le (load width r addr)
   "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [membase + ADDR] byte-reversed (LE);
-   uses 32-bit lwbrx/stwbrx pairs for 64-bit so Cell PPU / PowerPC 970 (ISA 2.02, no ldbrx/stdbrx) runs it"
+   uses 32-bit lwbrx/stwbrx pairs for 64-bit so PowerPC 970 (ISA 2.02, qemu-ppc64 -cpu 970, no ldbrx/stdbrx)
+   runs it too (Cell PPU supports both ldbrx and stdbrx natively; probed on real PS3 silicon, 2026-12-22)"
   (declare (type u8 load width r addr))
   (let ((mb (rec-reg :membase)))
     (declare (type u8 mb))

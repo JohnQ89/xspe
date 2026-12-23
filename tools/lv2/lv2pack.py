@@ -133,7 +133,7 @@ def sfo(title, title_id):
         'PS3_SYSTEM_VER': '01.8000', 'RESOLUTION': 63, 'SOUND_FORMAT': 279, 'TITLE': title, 'TITLE_ID': title_id,
         'VERSION': '01.00',
     }
-    room = {'TITLE': 128, 'TITLE_ID': 16}
+    room = {'CATEGORY': 4, 'TITLE': 128, 'TITLE_ID': 16}
     entries = keys = data = b''
     for k in sorted(values):
         v = values[k]
