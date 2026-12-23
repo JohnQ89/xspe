@@ -108,3 +108,18 @@ add_test(NAME nvrm_present_grv_hw
         -DRUNNER=${nvrm_t}/present_grv_hw.lisp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_present_grv_hw -P ${nvrm_t}/present_grv_hw.cmake)
 set_tests_properties(nvrm_present_grv_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+if(UNIX AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Concurrent threads on the nvrm resolute's argument block, errno and map table (#4235).
+    add_executable(nvrm_threads ${nvrm_t}/threads.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/nvrm/nvrm.c)
+    target_compile_definitions(nvrm_threads PRIVATE CTIL_PREFIX=nvrmt)
+    target_include_directories(nvrm_threads PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/nvrm
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    target_link_libraries(nvrm_threads PRIVATE Threads::Threads)
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(nvrm_threads PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME nvrm_threads COMMAND nvrm_threads)
+    set_tests_properties(nvrm_threads PROPERTIES TIMEOUT 60 PROCESSORS 4)
+endif()
