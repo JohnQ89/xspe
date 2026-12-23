@@ -231,7 +231,7 @@
 
 (defun rvz-fetch-part (h index n-sec part)
   "Decode one Wii pd[1] partition group, rebuild H0 hashes, apply exceptions, and AES-128-CBC encrypt."
-  (declare (type u32 h index n-sec key-ea))
+  (declare (type u32 h index n-sec part))
   (when (= index *rvz-cache*) (return-from rvz-fetch-part t))
   (setq *rvz-cache* #xFFFFFFFF)
   (let* ((g (rvz-group index)) (off (ash (the u64 (mem-read 32 g)) 2))
