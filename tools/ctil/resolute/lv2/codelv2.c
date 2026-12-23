@@ -112,6 +112,34 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 /* the reference's mark of a cell whose exit probes: nothing to keep here */
 void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v) { (void)cell, (void)v; }
 
+uint32_t CTIL_N(host_code_unlink)(uint64_t lo, uint64_t hi, uint32_t n)
+{
+	uint32_t c, k = 0;
+	CTIL_CHECK(n <= CODE_LINKS, "link cells out of range", "CTIL_N(host_code_unlink)");
+	for (c = 0; c < n; c++)
+		if (links[c].entry && links[c].pc >= lo && links[c].pc < hi) {
+			CTIL_N(host_code_link)(c, CODE_FULL, 0, 0);
+			k++;
+		}
+	return k;
+}
+
+uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
+{
+	uint32_t (*block)(void *, uint8_t *) = (uint32_t (*)(void *, uint8_t *))(uintptr_t)(lv2_codecache + entry);
+	return block(cpu, CTIL_N(mem));
+}
+
+uint32_t CTIL_N(host_code_run_rsp)(uint32_t entry, void *cpu)
+{
+	return CTIL_N(host_code_run)(entry, cpu);
+}
+
+uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu)
+{
+	return CTIL_N(host_code_run)(entry, cpu);
+}
+
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 {
 	uint32_t (*block)(void *, uint8_t *, void *) = (uint32_t (*)(void *, uint8_t *, void *))(uintptr_t)(lv2_codecache + entry);
