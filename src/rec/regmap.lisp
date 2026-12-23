@@ -175,7 +175,8 @@
              :own ("X5" "X6" "X10" :fp :link))
       ;; R0 volatile/LR temp (RA=0 reads literal 0), R3 call arg0/result, R11/R12 emitter scratch (emitppc.lisp)
       (:ppc :name "PPC64" :word-bits 64 :cmake-host :ppc :isel-host :ppc :layer "emitppc.lisp" :membase t :bulk-mem nil :lcode-chain nil :min-scratch 6
-            :own ("R0" "R3" "R11" "R12") :big-endian t))
+            :own ("R0" "R3" "R11" "R12") :big-endian t
+            :vector-file (:package "ISA.PPC" :state "PPU" :file "VR" :prefix "V" :alias :top)))
     "the recompiler's host layers' own facts, by host key: :word-bits the integer register width; :cmake-host the build/file tag; :isel-host the
      isel pair suffix; :membase whether its maps keep one; :bulk-mem whether the host layer emits inline bulk
      memory plans (REC-EMIT-BULK-MEM); :lcode-chain whether local-code tables chain across per-instance cells;
@@ -203,7 +204,17 @@
 
   (defun rec-low-part-off (slot-bytes bytes)
     "where the low BYTES of a state slot of SLOT-BYTES are in it: its start, on a big-endian host its end"
-    (if (host-layer (rec-host-key) :big-endian) (- slot-bytes bytes) 0))
+    (if (host-layer (rec-host-key) :big-endian) (- slot-bytes bytes) 0)))
+
+(defmacro rec-low-part-bits (slot-bits read-bits)
+  "byte offset of the low READ-BITS inside a SLOT-BITS state slot: 0 on little-endian hosts, (slot-read)/8 on big-endian"
+  (if (host-layer (rec-host-key) :big-endian)
+      `(let ((sb ,slot-bits) (rb ,read-bits))
+         (declare (type u32 sb rb))
+         (if (> sb rb) (ash (- sb rb) -3) 0))
+      0))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun host-layer-own (host)
     "the GPRs (names) HOST's layer keeps for its blocks, no role's"

@@ -102,12 +102,16 @@
 (defparameter *rec-scold-next* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rec-scold-dirty* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 
+(defmacro rec-fbegin-call ()
+  (when (fboundp 'rec-fbegin-insn) '(rec-fbegin-insn)))
+
 (defun rec-vec-begin ()
-  "the start of an instruction that uses vector registers or the space"
+  "the start of an instruction that uses vector registers, scalar FPRs or the space"
   (setq *rec-vfree* (logand (- (ash 1 +rec-nvscratch+) 1) (lognot *rec-valias-slots*))
         *rec-kfree* #xFE
         *rec-kpinned* 0
         *rec-store-pending* 0)
+  (rec-fbegin-call)
   nil)
 
 (defun rec-space-stored (addr nbytes)

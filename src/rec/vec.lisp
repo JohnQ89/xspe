@@ -58,27 +58,30 @@
 
 ;;; ---- per-block vector alias allocator and literal pool state -----------------------------------------
 
-(defconstant +rec-vslot-max+ 8 "max distinct 128-bit non-GPR state slots tracked per block")
+(defconstant +rec-vslot-max+ 16 "max distinct vector-aliased non-GPR state slots tracked per block")
+(defconstant +rec-vban-max+ 32 "max distinct state slot offsets banned from vector aliasing per block")
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix* *rec-insn-index*
                *rec-valias-slots* *rec-valias-mask* *rec-vdirty*)
-         (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned* *rec-vrp-n* *rec-vslot-n*)
+         (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned* *rec-vrp-n* *rec-vslot-n* *rec-vban-n*)
          (type u16 *rec-vloop-scale* *rec-vcalls* *rec-vuclobs*)
          (type (simple-array u8 (128)) *rec-vuses* *rec-vfirst* *rec-valias* *rec-valias-slot*)
          (type (simple-array u16 (128)) *rec-vreads* *rec-vwrites*)
          (type (simple-array u8 (64)) *rec-vrp-gpr*)
-         (type (simple-array u8 (32)) *rec-valias-gpr* *rec-valias-xmm* *rec-valias-first*)
-         (type (simple-array u32 (32)) *rec-valias-off*)
-         (type (simple-array u32 (8)) *rec-vslot-off*)
-         (type (simple-array u8 (8)) *rec-vslot-uses* *rec-vslot-first* *rec-vslot-ban* *rec-vslot-reg* *rec-vslot-slot*)
+         (type (simple-array u8 (32)) *rec-valias-gpr* *rec-valias-xmm* *rec-valias-first* *rec-valias-width*)
+         (type (simple-array u32 (32)) *rec-valias-off* *rec-vban-off*)
+         (type (simple-array u32 (16)) *rec-vslot-off*)
+         (type (simple-array u8 (16)) *rec-vslot-uses* *rec-vslot-first* *rec-vslot-ban* *rec-vslot-reg*
+               *rec-vslot-slot* *rec-vslot-width*)
          (type (simple-array u64 (1024)) *rec-pool*))
 (define-tls *rec-vfree* *rec-kfree* *rec-kpinned* *rec-vtemps-max*
             *rec-vuses* *rec-vfirst* *rec-vreads* *rec-vwrites*
             *rec-vloop-scale* *rec-vcalls* *rec-vuclobs* *rec-vrp-gpr* *rec-vrp-n*
             *rec-valias* *rec-valias-slot* *rec-valias-gpr* *rec-valias-xmm*
-            *rec-valias-off* *rec-valias-first*
+            *rec-valias-off* *rec-valias-first* *rec-valias-width*
             *rec-vslot-n* *rec-vslot-off* *rec-vslot-uses* *rec-vslot-first*
-            *rec-vslot-ban* *rec-vslot-reg* *rec-vslot-slot*
+            *rec-vslot-ban* *rec-vslot-reg* *rec-vslot-slot* *rec-vslot-width*
+            *rec-vban-n* *rec-vban-off*
             *rec-valias-n* *rec-valias-slots* *rec-valias-mask* *rec-vdirty*
             *rec-pool* *rec-npool* *rec-nfix* *rec-insn-index*)
 (defparameter *rec-vfree* 0 "bitmask of free *rec-vscratch* indices for the current instruction")
@@ -111,19 +114,26 @@
   "active vector alias slot -> byte offset in guest context struct")
 (defparameter *rec-valias-first* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
   "active vector alias slot -> first access kind (1 read-first, 2 unconditional write-first)")
-(defparameter *rec-vslot-n* 0 "distinct 128-bit non-GPR state slots seen in pass 1")
-(defparameter *rec-vslot-off* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
-  "tracked 128-bit state slot -> byte offset in guest context struct")
-(defparameter *rec-vslot-uses* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
-  "tracked 128-bit state slot -> pass-1 instruction touch count")
-(defparameter *rec-vslot-first* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
-  "tracked 128-bit state slot -> first access in pass 1 (0 unseen, 1 read first, 2 unconditional write first)")
-(defparameter *rec-vslot-ban* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
-  "tracked 128-bit state slot -> 1 if also accessed as non-:v128 in this block")
-(defparameter *rec-vslot-reg* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 255)
-  "tracked 128-bit state slot -> assigned host vector alias, or 255")
-(defparameter *rec-vslot-slot* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
-  "tracked 128-bit state slot -> active alias slot index in *rec-vdirty*")
+(defparameter *rec-valias-width* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 128)
+  "active vector alias slot -> state slot width in bits (128 full vector, 8/16/32 word-0 scalar)")
+(defparameter *rec-vslot-n* 0 "distinct vector-aliased non-GPR state slots seen in pass 1")
+(defparameter *rec-vslot-off* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+  "tracked vector state slot -> byte offset in guest context struct")
+(defparameter *rec-vslot-uses* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "tracked vector state slot -> pass-1 instruction touch count")
+(defparameter *rec-vslot-first* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "tracked vector state slot -> first access in pass 1 (0 unseen, 1 read first, 2 unconditional write first)")
+(defparameter *rec-vslot-ban* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "tracked vector state slot -> 1 if also accessed as non-:v128 in this block")
+(defparameter *rec-vslot-reg* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 255)
+  "tracked vector state slot -> assigned host vector alias, or 255")
+(defparameter *rec-vslot-slot* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+  "tracked vector state slot -> active alias slot index in *rec-vdirty*")
+(defparameter *rec-vslot-width* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 128)
+  "tracked vector state slot -> state slot width in bits (128 full vector, 8/16/32 word-0 scalar)")
+(defparameter *rec-vban-n* 0 "distinct state slot offsets banned from vector aliasing in pass 1")
+(defparameter *rec-vban-off* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+  "state slot offsets accessed as non-vector in this block (never consume *rec-vslot-off* entries)")
 (defparameter *rec-valias-n* 0 "active vector aliases in this block")
 (defparameter *rec-valias-slots* 0 "bitmask of *rec-vscratch* indices reserved for vector aliases")
 (defparameter *rec-valias-mask* 0 "bitmask of host vector register numbers reserved for vector aliases")
@@ -136,7 +146,8 @@
 
 (defun rec-vbegin-block ()
   "reset per-block 128-bit register and state-slot use counts and vector scratch peak"
-  (setq *rec-vtemps-max* 0 *rec-vcalls* 0 *rec-vuclobs* 0 *rec-vloop-scale* 1 *rec-vrp-n* 0 *rec-vslot-n* 0)
+  (setq *rec-vtemps-max* 0 *rec-vcalls* 0 *rec-vuclobs* 0 *rec-vloop-scale* 1 *rec-vrp-n* 0
+        *rec-vslot-n* 0 *rec-vban-n* 0)
   (when (= *rec-gpr-bytes* 16)
     (dotimes (g (min *rec-vgprs* 128))
       (setf (aref *rec-vuses* g) 0
@@ -146,7 +157,7 @@
   nil)
 
 (defun rec-vslot-find (off)
-  "index of tracked 128-bit state slot at context byte offset OFF, or 255 if absent"
+  "index of tracked vector state slot at context byte offset OFF, or 255 if absent"
   (declare (type u32 off))
   (let ((n *rec-vslot-n*))
     (declare (type u8 n))
@@ -154,12 +165,24 @@
       (when (= (aref *rec-vslot-off* s) off)
         (return-from rec-vslot-find s)))))
 
-(defun rec-vslot-intern (off)
-  "find or insert tracked 128-bit state slot OFF in pass 1 -> index 0..7, or 255 if full"
+(defun rec-vban-p (off)
+  "is context byte offset OFF banned from vector aliasing in this block?"
   (declare (type u32 off))
+  (let ((n *rec-vban-n*))
+    (declare (type u8 n))
+    (dotimes (i n nil)
+      (when (= (aref *rec-vban-off* i) off)
+        (return-from rec-vban-p t)))))
+
+(defun rec-vslot-intern-w (off width)
+  "find or insert tracked vector state slot OFF of WIDTH bits in pass 1 -> index, or 255 if full"
+  (declare (type u32 off) (type u8 width))
   (let ((s (rec-vslot-find off)))
     (declare (type u8 s))
-    (cond ((< s +rec-vslot-max+) s)
+    (cond ((< s +rec-vslot-max+)
+           (unless (= (aref *rec-vslot-width* s) width)
+             (setf (aref *rec-vslot-ban* s) 1))
+           s)
           ((< *rec-vslot-n* +rec-vslot-max+)
            (let ((ns *rec-vslot-n*))
              (declare (type u8 ns))
@@ -169,9 +192,15 @@
                    (aref *rec-vslot-ban* ns) 0
                    (aref *rec-vslot-reg* ns) +no-reg+
                    (aref *rec-vslot-slot* ns) 0
+                   (aref *rec-vslot-width* ns) width
                    *rec-vslot-n* (+ ns 1))
              ns))
           (t 255))))
+
+(defun rec-vslot-intern (off)
+  "find or insert tracked 128-bit state slot OFF in pass 1 -> index, or 255 if full"
+  (declare (type u32 off))
+  (rec-vslot-intern-w off 128))
 
 (defun rec-vslot-count (off)
   "record a pass-1 instruction use of 128-bit state slot OFF"
@@ -203,14 +232,47 @@
         (setf (aref *rec-vslot-first* s) 2))))
   nil)
 
+(defun rec-vslot-word0-count (off width)
+  "record a pass-1 instruction use of narrow WIDTH-bit state slot OFF held in vector word 0"
+  (declare (type u32 off) (type u8 width))
+  (when (= *rec-counting* 1)
+    (let ((s (rec-vslot-intern-w off width)))
+      (declare (type u8 s))
+      (when (and (< s +rec-vslot-max+) (< (aref *rec-vslot-uses* s) 255))
+        (setf (aref *rec-vslot-uses* s) (+ (aref *rec-vslot-uses* s) 1)))))
+  nil)
+
+(defun rec-vslot-word0-read (off width)
+  "record a pass-1 read of narrow WIDTH-bit state slot OFF held in vector word 0"
+  (declare (type u32 off) (type u8 width))
+  (when (= *rec-counting* 1)
+    (let ((s (rec-vslot-intern-w off width)))
+      (declare (type u8 s))
+      (when (and (< s +rec-vslot-max+) (= (aref *rec-vslot-first* s) 0))
+        (setf (aref *rec-vslot-first* s) 1))))
+  nil)
+
+(defun rec-vslot-word0-write (off width)
+  "record an unconditional pass-1 write of narrow WIDTH-bit state slot OFF held in vector word 0"
+  (declare (type u32 off) (type u8 width))
+  (when (= *rec-counting* 1)
+    (let ((s (rec-vslot-intern-w off width)))
+      (declare (type u8 s))
+      (when (and (< s +rec-vslot-max+) (= (aref *rec-vslot-first* s) 0))
+        (setf (aref *rec-vslot-first* s) 2))))
+  nil)
+
 (defun rec-vslot-ban (off)
-  "mark 128-bit state slot OFF ineligible for vector aliasing in this block (accessed as non-:v128)"
+  "mark state slot OFF ineligible for vector aliasing in this block (accessed as non-vector)"
   (declare (type u32 off))
   (when (= *rec-counting* 1)
-    (let ((s (rec-vslot-intern off)))
+    (let ((s (rec-vslot-find off)))
       (declare (type u8 s))
       (when (< s +rec-vslot-max+)
-        (setf (aref *rec-vslot-ban* s) 1))))
+        (setf (aref *rec-vslot-ban* s) 1)))
+    (when (and (not (rec-vban-p off)) (< *rec-vban-n* +rec-vban-max+))
+      (setf (aref *rec-vban-off* *rec-vban-n*) off
+            *rec-vban-n* (+ *rec-vban-n* 1))))
   nil)
 
 (defun rec-vcount (g)
@@ -310,6 +372,7 @@
               (setq best g best-slot 0 most (aref *rec-vuses* g))))
           (dotimes (s ns)
             (when (and (= (aref *rec-vslot-ban* s) 0)
+                       (not (rec-vban-p (aref *rec-vslot-off* s)))
                        (> (aref *rec-vslot-uses* s) most)
                        (= (aref *rec-vslot-reg* s) +no-reg+))
               (setq best s best-slot 1 most (aref *rec-vslot-uses* s))))
@@ -322,12 +385,14 @@
                           (aref *rec-valias-slot* best) slot
                           (aref *rec-valias-gpr* slot) best
                           (aref *rec-valias-off* slot) (rec-gpr-off best)
-                          (aref *rec-valias-first* slot) (aref *rec-vfirst* best))
+                          (aref *rec-valias-first* slot) (aref *rec-vfirst* best)
+                          (aref *rec-valias-width* slot) 128)
                     (setf (aref *rec-vslot-reg* best) vreg
                           (aref *rec-vslot-slot* best) slot
                           (aref *rec-valias-gpr* slot) (+ 128 best)
                           (aref *rec-valias-off* slot) (aref *rec-vslot-off* best)
-                          (aref *rec-valias-first* slot) (aref *rec-vslot-first* best)))
+                          (aref *rec-valias-first* slot) (aref *rec-vslot-first* best)
+                          (aref *rec-valias-width* slot) (aref *rec-vslot-width* best)))
                 (setf (aref *rec-valias-xmm* slot) vreg)
                 (unless extra
                   (setq *rec-valias-slots* (logior *rec-valias-slots* (ash 1 idx))))
@@ -335,35 +400,63 @@
                       *rec-valias-n* (+ slot 1)))))))))
   nil)
 
+(defmacro define-rec-vctx-word0-defaults ()
+  (unless (fboundp 'rec-vctx-load-word0)
+    '(progn
+       (defun rec-vctx-load-word0 (r off width)
+         (declare (type u8 r width) (type u32 off) (ignore width))
+         (rec-vctx-load r off))
+       (defun rec-vctx-store-word0 (r off width)
+         (declare (type u8 r width) (type u32 off) (ignore width))
+         (rec-vctx-store r off)))))
+
+(define-rec-vctx-word0-defaults)
+
 (defun rec-vload-hot ()
-  "load active 128-bit vector aliases from the guest state"
+  "load active vector aliases from the guest state"
   (dotimes (k *rec-valias-n*)
-    (rec-vctx-load (aref *rec-valias-xmm* k) (aref *rec-valias-off* k)))
+    (let ((w (aref *rec-valias-width* k)))
+      (declare (type u8 w))
+      (if (= w 128)
+          (rec-vctx-load (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))
+          (rec-vctx-load-word0 (aref *rec-valias-xmm* k) (aref *rec-valias-off* k) w))))
   (setq *rec-vdirty* 0)
   nil)
 
 (defun rec-vload-entry ()
-  "load active 128-bit vector aliases at block entry, skipping aliases killed before any read"
+  "load active vector aliases at block entry, skipping aliases killed before any read"
   (dotimes (k *rec-valias-n*)
     (unless (= (aref *rec-valias-first* k) 2)
-      (rec-vctx-load (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))))
+      (let ((w (aref *rec-valias-width* k)))
+        (declare (type u8 w))
+        (if (= w 128)
+            (rec-vctx-load (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))
+            (rec-vctx-load-word0 (aref *rec-valias-xmm* k) (aref *rec-valias-off* k) w)))))
   (setq *rec-vdirty* 0)
   nil)
 
 (defun rec-vflush-dirty ()
-  "store dirty 128-bit vector aliases back to the guest state"
+  "store dirty vector aliases back to the guest state"
   (dotimes (k *rec-valias-n*)
     (when (logbitp k *rec-vdirty*)
-      (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))))
+      (let ((w (aref *rec-valias-width* k)))
+        (declare (type u8 w))
+        (if (= w 128)
+            (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))
+            (rec-vctx-store-word0 (aref *rec-valias-xmm* k) (aref *rec-valias-off* k) w)))))
   (setq *rec-vdirty* 0)
   nil)
 
 (defun rec-vflush-dirty-mask (vdmask)
-  "store only the dirty 128-bit vector aliases whose bits are set in VDMASK and clear those bits"
+  "store only the dirty vector aliases whose bits are set in VDMASK and clear those bits"
   (declare (type u32 vdmask))
   (dotimes (k *rec-valias-n*)
     (when (logbitp k vdmask)
-      (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))))
+      (let ((w (aref *rec-valias-width* k)))
+        (declare (type u8 w))
+        (if (= w 128)
+            (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k))
+            (rec-vctx-store-word0 (aref *rec-valias-xmm* k) (aref *rec-valias-off* k) w)))))
   (setq *rec-vdirty* (logand *rec-vdirty* (lognot vdmask)))
   nil)
 
@@ -453,6 +546,29 @@
         (rec-vstate-out off r)))
   nil)
 
+(defun rec-vslot-word0-in (off width)
+  "a vector register holding narrow WIDTH-bit state slot OFF in word 0 (bits 96..127, other words 0):
+   its block alias if assigned, else a vector temporary loaded from state"
+  (declare (type u32 off) (type u8 width))
+  (let ((s (rec-vslot-find off)))
+    (declare (type u8 s))
+    (if (and (< s +rec-vslot-max+) (/= (aref *rec-vslot-reg* s) +no-reg+))
+        (aref *rec-vslot-reg* s)
+        (let ((r (rec-vtemp)))
+          (rec-vctx-load-word0 r off width)
+          r))))
+
+(defun rec-vslot-word0-out (off width r)
+  "narrow WIDTH-bit state slot OFF = word 0 of vector register R (in-register if aliased, else store to state)"
+  (declare (type u32 off) (type u8 width r))
+  (let ((s (rec-vslot-find off)))
+    (declare (type u8 s))
+    (if (and (< s +rec-vslot-max+) (/= (aref *rec-vslot-reg* s) +no-reg+))
+        (progn (rec-vmov (aref *rec-vslot-reg* s) r)
+               (setq *rec-vdirty* (logior *rec-vdirty* (ash 1 (aref *rec-vslot-slot* s)))))
+        (rec-vctx-store-word0 r off width)))
+  nil)
+
 (defun rec-vec-in (g)
   "a vector register holding 128-bit guest GPR G: its alias, or a temporary loaded from state"
   (declare (type u8 g))
@@ -521,15 +637,32 @@
     (setq *rec-nfix* (+ *rec-nfix* 1))
     nil))
 
+(defmacro rec-pool-write-entry (base k)
+  "write 128-bit pool constant K at byte offset BASE + 16*K in host byte order"
+  (if (host-layer (rec-host-key) :big-endian)
+      `(let ((hi (aref *rec-pool* (+ (* 2 ,k) 1)))
+             (lo (aref *rec-pool* (* 2 ,k)))
+             (dst (+ ,base (* 16 ,k))))
+         (declare (type u64 hi lo) (type u32 dst))
+         (dotimes (b 8)
+           (setf (aref *rec-code* (+ dst b))       (ldb (byte 8 (* 8 (- 7 b))) hi)
+                 (aref *rec-code* (+ dst 8 b))     (ldb (byte 8 (* 8 (- 7 b))) lo))))
+      `(let ((lo (aref *rec-pool* (* 2 ,k)))
+             (hi (aref *rec-pool* (+ (* 2 ,k) 1)))
+             (dst (+ ,base (* 16 ,k))))
+         (declare (type u64 lo hi) (type u32 dst))
+         (dotimes (b 8)
+           (setf (aref *rec-code* (+ dst b))       (ldb (byte 8 (* 8 b)) lo)
+                 (aref *rec-code* (+ dst 8 b))     (ldb (byte 8 (* 8 b)) hi))))))
+
 (defun rec-pool-flush ()
   "append the block's 16-byte-aligned 128-bit literal pool after its exit and patch every recorded load"
   (when (> *rec-nfix* 0)
     (rec-pool-pad)
     (let ((base *rec-pos*))
       (declare (type u32 base))
-      (dotimes (k (* 2 *rec-npool*))
-        (dotimes (b 8)
-          (setf (aref *rec-code* (+ base (* 8 k) b)) (ldb (byte 8 (* 8 b)) (aref *rec-pool* k)))))
+      (dotimes (k *rec-npool*)
+        (rec-pool-write-entry base k))
       (setq *rec-pos* (+ base (* 16 *rec-npool*)))
       (dotimes (f *rec-nfix*)
         (let* ((at (aref *rec-pool-fix* (* 2 f)))

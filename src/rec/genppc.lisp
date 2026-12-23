@@ -22,13 +22,17 @@
     (gethash op *ppc-tile-table*))
 
   (define-rec-gen-defaults :tied t)
-  (defun copy-units (kind) (if (eq kind :i64) 1 0))
+  (defun copy-units (kind) (if (member kind '(:i64 :v128 :f32 :f64)) 1 0))
+
+  (defun ppc-fp-kind-p (kind) (member kind '(:f32 :f64)))
 
   (defparameter *ppc-mem-insns*
     '("LBZ" "LHZ" "LHA" "LWZ" "LWA" "LD"
       "LBZX" "LHZX" "LHAX" "LWZX" "LWAX" "LDX" "LHBRX" "LWBRX" "LDBRX"
       "STB" "STH" "STW" "STD"
       "STBX" "STHX" "STWX" "STDX" "STHBRX" "STWBRX" "STDBRX"
+      "LVX" "LVXL" "STVX" "STVXL"
+      "LFS" "LFD" "LFSX" "LFDX" "STFS" "STFD" "STFSX" "STFDX"
       "DCBZ")
     "PPC64 memory instructions whose ra operand addresses guest memory ([membase + ra ...])")
 
@@ -43,12 +47,14 @@
         (ppc-tree-uses-mem-p (getf tile :body))))
 
   (defun ppc-dest-field (insn-name)
-    "the destination GPR field keyword (:rt or :ra) of PPU instruction INSN-NAME"
+    "the destination register field keyword (:vd, :frt, :rt or :ra) of PPU instruction INSN-NAME"
     (let* ((i (ppc-enc-insn insn-name))
            (fnames (mapcar (lambda (f) (symbol-name (first f))) (insn-fields i))))
-      (cond ((member "RT" fnames :test #'string=) :rt)
+      (cond ((member "VD" fnames :test #'string=) :vd)
+            ((member "FRT" fnames :test #'string=) :frt)
+            ((member "RT" fnames :test #'string=) :rt)
             ((member "RA" fnames :test #'string=) :ra)
-            (t (error "genppc: ~S has neither RT nor RA destination field (~S)" insn-name fnames)))))
+            (t (error "genppc: ~S has no destination field (~S)" insn-name fnames)))))
 
   (defun ppc-tied-index (tile)
     "0-based operand index when TILE's destination GPR field also appears in :params (e.g. rlwimi, rldimi), else nil"
@@ -133,10 +139,72 @@
                `(progn ,@(nreverse pre) (rec-ppc (ppcw ,insn-name ,@fields)))
                `(rec-ppc (ppcw ,insn-name ,@fields))))))))
 
+  (defun gen-ppc-op (p kind want new-var emit operands node const-slot)
+    "PPC64 :op emitter callback for GEN-PLAN-CORE: scalar GPR, VMX :v128, :word extract, and scalar FPR :f32/:f64"
+    (let* ((op (second p))
+           (rkind (third p))
+           (okinds (fourth p)))
+      (labels ((free-all (args gkeep vkeep fkeep)
+                 (loop for a in args for k in okinds
+                       do (cond ((eq k :i64) (funcall emit `(rec-temp-free ,a ,gkeep)))
+                                ((eq k :v128) (funcall emit `(rec-vtemp-free ,a ,vkeep)))
+                                ((ppc-fp-kind-p k) (funcall emit `(rec-ftemp-free ,a ,fkeep)))))))
+        (cond
+          ;; :word tile: extract VMX word 0 (bits 96..127) to a GPR
+          ((eq op :word)
+           (let ((args (funcall operands p)) (r (funcall new-var 'u8)))
+             (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+             (funcall emit `(rec-v2g-word0 ,r ,(first args)))
+             (free-all args r 255 255)
+             r))
+          ;; VMX (:v128) and scalar FP (:f32/:f64) forms (plus ops whose operands are :v128 or :f32/:f64)
+          ((or (eq rkind :v128) (ppc-fp-kind-p rkind)
+               (some (lambda (k) (or (eq k :v128) (ppc-fp-kind-p k))) okinds))
+           (let* ((tile (or (tile-of op) (error "genppc: unknown tile ~S" op)))
+                  (args (funcall operands p))
+                  (is-vec (eq rkind :v128))
+                  (is-fp (ppc-fp-kind-p rkind))
+                  (tied-i (ppc-tied-index tile))
+                  (same-regs (loop for a in args for k in okinds
+                                   when (cond (is-vec (eq k :v128))
+                                              (is-fp (ppc-fp-kind-p k))
+                                              (t (eq k :i64)))
+                                     collect a))
+                  (r (unless (eq rkind :effect) (funcall new-var 'u8))))
+             (when r
+               (funcall emit `(setq ,r ,(cond (is-vec
+                                               `(rec-vdest ,want ,(if tied-i (nth tied-i args) 255)
+                                                           ,(or (first same-regs) 255)
+                                                           ,(or (second same-regs) 255)))
+                                              (is-fp
+                                               `(rec-fdest ,want ,(if tied-i (nth tied-i args) 255)
+                                                           ,(or (first same-regs) 255)
+                                                           ,(or (second same-regs) 255)))
+                                              (t
+                                               `(rec-dest ,want ,(if tied-i (nth tied-i args) 255)
+                                                          ,(or (first same-regs) 255)
+                                                          ,(or (second same-regs) 255)))))))
+             (funcall emit (ppc-emit-insn-form tile r args (and tied-i t)))
+             (free-all args (if (and r (not is-vec) (not is-fp)) r 255)
+                       (if is-vec r 255) (if is-fp r 255))
+             r))
+          ;; scalar GPR / memory / :cc forms (existing shared path)
+          (t
+           (rec-gen-scalar-op 'rec-ppc-mem 'rec-ppc-space #'ppc-emit-insn-form #'ppc-tied-index
+                              p kind want new-var emit operands node const-slot))))))
+
+  (defun gen-ppc-post-root (root kind want new-var emit)
+    "gen.lisp commits :f32/:f64 roots via scalar rec-state-out (which expects a GPR):
+     move the final scalar FP FPR result to a GPR via rec-f2g and free the FPR temp."
+    (if (and root (ppc-fp-kind-p kind))
+        (let ((g (funcall new-var 'u8)))
+          (funcall emit `(setq ,g (rec-dest ,want 255 255 255)))
+          (funcall emit `(rec-f2g ,(if (eq kind :f32) 32 64) ,g ,root))
+          (funcall emit `(rec-ftemp-free ,root 255))
+          g)
+        root))
+
   (defun gen-plan (plan kind want &optional share path)
     "-> (values forms result-var vars) emitting PLAN on PPC64"
-    (gen-plan-core plan kind want share path
-                   (lambda (p k w nv em ops nd cs)
-                     (rec-gen-scalar-op 'rec-ppc-mem 'rec-ppc-space #'ppc-emit-insn-form #'ppc-tied-index
-                                        p k w nv em ops nd cs))
-                   :share-kinds '(:i64))))
+    (gen-plan-core plan kind want share path #'gen-ppc-op
+                   :share-kinds '(:i64 :v128) :post-root #'gen-ppc-post-root)))

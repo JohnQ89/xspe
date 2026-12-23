@@ -6,4 +6,8 @@ ok vr4300 stores-decode
 ok rsp alu
 ok rsp dmem
 ok rsp br
-rec_n64_ppc: 8 passed, 0 failed
+ok ppc vmx-ctx-alu
+ok ppc vmx-pool-const
+ok ppc vmx-word0
+ok ppc scalar-fp
+rec_n64_ppc: 12 passed, 0 failed

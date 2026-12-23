@@ -390,6 +390,17 @@
                                   v)))))))
         (walk plan kind))))
 
+  (defun word0-slot-leaf-p (x)
+    "is X a narrow state slot held in VMX/SPU word 0 (bits 96..127): (ash (:slot S) 96)?"
+    (and (consp x) (eq (car x) 'ash) (eql (third x) 96)
+         (consp (second x)) (eq (car (second x)) :slot) (symbolp (second (second x)))))
+
+  (defun word0-slot-write-p (target plan)
+    "does writing PLAN to TARGET store a vector register's word 0 (:word) into a narrow state slot?"
+    (and (consp target) (eq (car target) :slot) (symbolp (second target)) (integerp (third target))
+         (<= (third target) 32)
+         (consp plan) (eq (car plan) :op) (eq (second plan) :word) (consp (fifth plan))))
+
   (defun plan-slots (plan &optional (kind :i64) (v128-p t))
     "the state slot names a plan (a value of KIND) reads at :v128 (V128-P true) or non-:v128 (V128-P nil)"
     (let ((memo (make-hash-table :test 'eq)))
@@ -397,9 +408,30 @@
                  (cond ((or (null p) (eq (car p) :call)) nil)
                        ((eq (car p) :leaf)
                         (let ((x (second p)))
-                          (when (and (if v128-p (eq k :v128) (not (eq k :v128)))
-                                     (consp x) (eq (car x) :slot) (symbolp (second x)))
-                            (list (second x)))))
+                          (cond ((and v128-p (eq k :v128) (word0-slot-leaf-p x))
+                                 (list (second (second x))))
+                                ((and (if v128-p (eq k :v128) (not (eq k :v128)))
+                                      (consp x) (eq (car x) :slot) (symbolp (second x)))
+                                 (list (second x))))))
+                       (t (let ((hit (assoc k (gethash p memo))))
+                            (if hit
+                                (cdr hit)
+                                (let ((v (if (eq (car p) :static)
+                                             (remove-duplicates (append (walk (third p) k) (walk (fourth p) k)))
+                                             (remove-duplicates
+                                              (loop for c in (cddddr p) for ck in (fourth p) append (walk c ck))))))
+                                  (push (cons k v) (gethash p memo))
+                                  v)))))))
+        (walk plan kind))))
+
+  (defun plan-word0-slots (plan &optional (kind :i64))
+    "the narrow state slot names a plan reads as word-0 vector leaves (ash (:slot S) 96)"
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p k)
+                 (cond ((or (null p) (eq (car p) :call)) nil)
+                       ((eq (car p) :leaf)
+                        (when (and (eq k :v128) (word0-slot-leaf-p (second p)))
+                          (list (second (second (second p))))))
                        (t (let ((hit (assoc k (gethash p memo))))
                             (if hit
                                 (cdr hit)
@@ -1957,6 +1989,9 @@
                              (push `(setq ,v (rec-vec-in ,(second x))) forms))
                             ((and (consp x) (eq (car x) :slot))
                              (push `(setq ,v (rec-vslot-in (rec-state-off ,(second x)))) forms))
+                            ((word0-slot-leaf-p x)
+                             (let ((s (second (second x))))
+                               (push `(setq ,v (rec-vslot-word0-in (rec-state-off ,s) (rec-state-width ,s))) forms)))
                             ((and (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
                              (push `(setq ,v (rec-vjoin-in ,(third x) (rec-file-off ,(gen-join (second x)) ,(third x))))
                                    forms))
@@ -1973,13 +2008,17 @@
                                        forms))))
                       v))
                    ((member kind '(:f32 :f64))
-                    (let ((v (new-var 'u8)) (fw (if (eq kind :f32) 32 64)))
+                    (let ((v (new-var 'u8)) (fw (if (eq kind :f32) 32 64))
+                          (fbytes (if (eq kind :f32) 4 8)))
                       (cond ((and (consp x) (eq (car x) :fpr))
-                             (push `(setq ,v (rec-fstate-in (rec-fpr-off ,(second x)) ,fw)) forms))
+                             (push `(setq ,v (rec-fstate-in (+ (rec-fpr-off ,(second x))
+                                                               ,(rec-low-part-off 8 fbytes)) ,fw)) forms))
                             ((and (consp x) (eq (car x) :slot))
-                             (push `(setq ,v (rec-fstate-in (rec-state-off ,(second x)) ,fw)) forms))
+                             (push `(setq ,v (rec-fstate-in (+ (rec-state-off ,(second x))
+                                                               (rec-low-part-bits (rec-state-width ,(second x)) ,fw)) ,fw)) forms))
                             ((and (consp x) (eq (car x) :rf) (cddr x))
-                             (push `(setq ,v (rec-fstate-in (rec-file-off ,(second x) ,(third x)) ,fw)) forms))
+                             (push `(setq ,v (rec-fstate-in (+ (rec-file-off ,(second x) ,(third x))
+                                                               (rec-low-part-bits (rec-file-width ,(second x)) ,fw)) ,fw)) forms))
                             ((and (consp x) (keywordp (car x)))
                              (error "no emitter for ~S leaf ~S" kind x))
                             (t (push `(setq ,v (rec-fconst-in ,fw (wrap ,fw ,x))) forms)))
@@ -2154,8 +2193,12 @@
       (when (> (length calls) 1)
         (error "a variant makes ~D calls: at most one defcall per instruction" (length calls)))
       (labels ((emit-write (w &key no-commit)
-                 (let* ((target (car w)) (plan (cdr w)) (kind (plan-kind target plan)) (effect (eq kind :effect))
-                        (same (and (not effect) (plan-same plan target))))
+                 (let* ((target (car w)) (raw-plan (cdr w))
+                        (w0-p (and (not no-commit) (> +rec-nvscratch+ 0) (word0-slot-write-p target raw-plan)))
+                        (plan (if w0-p (fifth raw-plan) raw-plan))
+                        (kind (if w0-p :v128 (plan-kind target raw-plan)))
+                        (effect (eq kind :effect))
+                        (same (and (not effect) (not w0-p) (plan-same plan target))))
                    (unless (eq same t)
                      (multiple-value-bind (forms root vs)
                          (gen-plan plan kind
@@ -2192,7 +2235,9 @@
                                     (if (eq kind :v128)
                                         (case (car target)
                                           (:gpr `((rec-vec-out ,(second target) ,root)))
-                                          (:slot `((rec-vslot-out (rec-state-off ,(second target)) ,root)))
+                                          (:slot (if w0-p
+                                                     `((rec-vslot-word0-out (rec-state-off ,(second target)) ,(third target) ,root))
+                                                     `((rec-vslot-out (rec-state-off ,(second target)) ,root))))
                                           (:rf (let ((hi (gen-join (second target))))
                                                  (cond
                                                    ((gen-vec-file-p (second target))
@@ -2294,11 +2339,20 @@
                              when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :v128))
                                collect (second (car w)))))
              (vgprs (remove-duplicates (append vwrites vreads)))
+             (w0-reads (remove-duplicates
+                        (mapcan (lambda (w) (plan-word0-slots (cdr w) (plan-kind (car w) (cdr w)))) writes)))
+             (w0-writes (remove-duplicates
+                         (loop for w in writes
+                               when (and (> +rec-nvscratch+ 0) (word0-slot-write-p (car w) (cdr w)))
+                                 collect (second (car w)))))
+             (w0-all (remove-duplicates (append w0-writes w0-reads)))
              ;; the 128-bit state slots its plans read and write whole, as their offsets' forms: the slots by name,
              ;; and the elements of the files the guest's blocks may alias (*REC-GEN-VEC-FILES*)
              (vslot-reads (remove-duplicates
                            (append (mapcar (lambda (s) `(rec-state-off ,s))
-                                           (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) t)) writes))
+                                           (set-difference
+                                            (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) t)) writes)
+                                            w0-all))
                                    (mapcar #'vec-file-off
                                            (mapcan (lambda (w) (plan-vec-file-elems (cdr w) (plan-kind (car w) (cdr w)) t))
                                                    writes)))
@@ -2329,9 +2383,24 @@
                                                    (append
                                                     (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
                                                     (loop for w in writes
-                                                          when (or (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128)))
+                                                          when (or (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128))
+                                                                        (not (word0-slot-write-p (car w) (cdr w))))
                                                                    (eq (caar w) :field))
                                                             collect (second (car w)))))))
+                           ;; narrow state slots accessed as non-vector scalar (e.g. cfc2/ctc2 on rspvco/vcc/vce)
+                           (mapcar (lambda (s) `(rec-state-off ,s))
+                                   (remove-if-not
+                                    (lambda (s)
+                                      (and isel::*prove-isa* (symbolp s)
+                                           (let ((d (assoc (symbol-name s) (isel::guest-slots isel::*prove-isa*)
+                                                           :key #'symbol-name :test #'string=)))
+                                             (and d (<= (cdr d) 16)))))
+                                    (append
+                                     (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
+                                     (loop for w in writes
+                                           when (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128))
+                                                     (not (word0-slot-write-p (car w) (cdr w))))
+                                             collect (second (car w))))))
                            ;; an aliased file's element read or written other than whole stays in the state
                            (mapcar #'vec-file-off
                                    (append
@@ -2398,6 +2467,12 @@
                                         (remove-duplicates (append vslot-reads vslot-cond-writes) :test #'equal))
                                 (mapcar (lambda (o) `(rec-vslot-write ,o))
                                         (set-difference vslot-writes vslot-cond-writes :test #'equal))))
+                  ,@(mapcar (lambda (s) `(rec-vslot-word0-count (rec-state-off ,s) (rec-state-width ,s))) w0-all)
+                  ,@(if (or trap calls)
+                        (mapcar (lambda (s) `(rec-vslot-word0-read (rec-state-off ,s) (rec-state-width ,s))) w0-all)
+                        (append (mapcar (lambda (s) `(rec-vslot-word0-read (rec-state-off ,s) (rec-state-width ,s))) w0-reads)
+                                (mapcar (lambda (s) `(rec-vslot-word0-write (rec-state-off ,s) (rec-state-width ,s)))
+                                        (set-difference w0-writes w0-reads))))
                   ,@(mapcar (lambda (o) `(rec-vslot-ban ,o)) vslot-bans))
                 vars))))
 

@@ -226,6 +226,9 @@
              (or (not (and (consp x) (keywordp (car x))))
                  (eq (car x) :reg)
                  (and (eq (car x) :slot) (mips-slot-known-p (second x)))
+                 ;; narrow flag slot in VMX/SPU word 0: (ash (:slot S) 96)
+                 (and (eq (car x) 'ash) (eql (third x) 96) (consp (second x))
+                      (eq (car (second x)) :slot) (mips-slot-known-p (second (second x))))
                  ;; a register of a file of the state, or of a :join view (gprq: gen.lisp's GEN-JOIN)
                  (and (eq (car x) :rf) (cddr x) (mips-static-expr-p (third x))
                       (core::regs-file 'isa.mips::mips (second x) nil) t))))
@@ -693,7 +696,10 @@
 ;; hooks; :window the RSP's DMEM (WINDOW-DEFS); P-COVERED-NAMES
 (defmacro define-mips-emitters (&key (isa '(rec-mips-isa)) (prefix 'rec) (key '(rec-mips-isel-host)) mask
                                      (access :memory))
-  (let ((defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key)))
+  (let* ((defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key))
+         (*rec-gen-vec-files* (if (and (> +rec-nvscratch+ 0) (eq isa 'isa.mips::rsp))
+                                  (cons 'isa.mips::rspvr *rec-gen-vec-files*)
+                                  *rec-gen-vec-files*)))
     (dolist (i (isa-insn-list isa))
       (when (mips-outside-p i) (push (insn-index i) outside)))
     (dolist (x (mips-emitter-rows isa key access))

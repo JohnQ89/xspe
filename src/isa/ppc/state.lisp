@@ -122,6 +122,9 @@
   (tb-scale :width 64)
   (tb-offset :width 64))
 
+;; PowerPC instruction encodings address all 32 GPRs, FPRs and VRs with 5-bit register fields.
+(defreach ppu (gpr :base 5) (fpr :base 5) (vr :base 5))
+
 ;; The PPU's sc instruction calls (lv2-syscall cpu), which src/sys/ps3/lv2 defines:
 ;; it reads the syscall number from r11 and arguments from r3..r10, and
 ;; writes the result to r3. Opcode 1 (an HLE thunk, see branch.lisp) calls
