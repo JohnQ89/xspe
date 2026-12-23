@@ -43,7 +43,12 @@
          1)
     (chk "pascal-blit-00" (mem-read 32 #x31000 :le) #xFF0000FF)
     (chk "pascal-blit-33" (mem-read 32 (+ #x31000 (* 15 4)) :le) #x808080FF)
-    (present-close)
+    (let ((h (nvrmm-hmem *nvrm-heap*)))
+      (present-close)
+      ;; the TSG, the heap, then the virtual range
+      (chk "pascal-close-order" (remove-if-not (lambda (x) (member x (list #xD0000014 h #xD0000011)))
+                                               (reverse hostisa.nvrm::*nvrm-ref-freed*))
+           (list #xD0000014 h #xD0000011)))
     (chk "pascal-heap-freed" (nvrmm-hmem *nvrm-heap*) 0)
     (chk "pascal-objs-clean" (length hostisa.nvrm:*nvrm-ref-objects*) 0)
     ;; 2. Enable SM86 GA104 reference GPU (RTX 3060 Ti)

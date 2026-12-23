@@ -452,7 +452,7 @@
           (nvrm-queue-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)))))
 
 (defun nvrm-heap-close (n)
-  "Free the program heap, before the channel closes and with the GPU idle."
+  "Free the program heap: after nvrm-linux-exec-stop, or before any dispatch, and before nvrm-linux-exec-close."
   (declare (type nvrm-linux n))
   (let ((st (nvrm-linux-mem-free *nvrm-heap* n)))
     (declare (type s32 st))
@@ -774,8 +774,10 @@ upload the kernels -> 1 or 0."
         (when (= *nvrm-tex-said* 0)
           (setq *nvrm-tex-said* 1)
           (host-write-string "present: nvrm: a textured draw refused: ")
-          (host-write-string "only a rectangle list with an untiled texture is drawn (topology ")
+          (host-write-string "only a rectangle list of 2 or more vertices with an untiled texture is drawn (topology ")
           (host-write-udec topo)
+          (host-write-string ", vertices ")
+          (host-write-udec imm-n)
           (host-write-string ", texture layout ")
           (host-write-udec (gfx-ref gfx texture 0 layout))
           (host-write-string ")")
@@ -1027,6 +1029,8 @@ upload the kernels -> 1 or 0."
       (present-nv-sync))
     (present-pair-summary)
     (when (= *nvrm-exec-open* 1)
+      ;; a hung dispatch may still run from the heap: the channel goes first, the address space last
+      (nvrm-linux-exec-stop *nvrm-exec* *nvrm-ctx*)
       (nvrm-heap-close *nvrm-ctx*)
       (nvrm-linux-exec-close *nvrm-exec* *nvrm-ctx*)
       (setq *nvrm-exec-open* 0))
