@@ -78,12 +78,16 @@
 (defparameter *rsprec-seen* (make-array 9 :element-type '(unsigned-byte 64) :initial-element 0)
   "the last run's state")
 
-(defun rsprec-run (mode rec)
+(defun rsprec-run (mode rec reset)
   "the programs on a reset machine, the RSP in step (MODE 0) or on its thread (1), its blocks off (REC 0) or on
-   (1), the code region cut to 2 KiB -> the state, in *rsprec-seen*"
-  (declare (type u8 mode rec))
-  (setq sched:*sched-host* mode rec::*rsp-rec-enabled* rec rec::*rec-region-limit* 2048 rec::*rec-room-wanted* 0)
-  (rec:rec-reset)
+   (1), the code region cut to 2 KiB -> the state, in *rsprec-seen*. RESET 1 drops the code cache and clears
+   *rec-room-wanted* first; 0 leaves the 2 KiB region and any open room request across consecutive threaded runs
+   so a request raised late in one run is served on the next rather than wiped by a manual rec-reset."
+  (declare (type u8 mode rec reset))
+  (setq sched:*sched-host* mode rec::*rsp-rec-enabled* rec rec::*rec-region-limit* 2048)
+  (when (= reset 1)
+    (setq rec::*rec-room-wanted* 0)
+    (rec:rec-reset))
   (n64-reset)
   (rsp-thread-start)
   (dotimes (i 24) (mem-write 32 (+ +imem+ (* 4 i)) (aref *rsprec-prog* i)))
@@ -131,16 +135,20 @@
 (define-entry main "main" ()
   (setq *fmt-verbose* 0)
   (n64-power-on)
-  (rsprec-run 0 0)
+  (rsprec-run 0 0 1)
   (dotimes (k 9) (setf (aref *rsprec-ref* k) (aref *rsprec-seen* k)))
   (rsprec-say "in step, interpreted")
-  (rsprec-run 0 1)
+  (rsprec-run 0 1 1)
   (rsprec-say "in step, blocks")
   (host-write-string (if (rsprec-same-p) "the same state" "DIFFER")) (host-newline)
+  ;; keep the 2 KiB region and any open *rec-room-wanted* across the 100 threaded runs so an RSP room
+  ;; request raised after the CPU's 400 instructions is served on the next run instead of being wiped
+  (setq rec::*rec-room-wanted* 0)
+  (rec:rec-reset)
   (let ((same 0) (blocks0 (rec::lcode-entered)) (resets0 rec::*rec-resets*))
     (declare (type u32 same) (type u64 blocks0 resets0))
     (dotimes (r +rsprec-runs+)
-      (rsprec-run 1 1)
+      (rsprec-run 1 1 0)
       (if (rsprec-same-p)
           (setq same (+ same 1))
           (rsprec-say "DIFFER: its thread, blocks")))
