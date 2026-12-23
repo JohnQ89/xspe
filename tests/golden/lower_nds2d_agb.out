@@ -15,4 +15,11 @@ forced blank: white (3E3E3E) 003E3E3E
 256 colours, odd tile, 2D: green, tile 4 (3E00) 00003E00
 mode 3, object tile 1: hidden, the backdrop (14) 00000014
   tile 512: white (3E3E3E) 003E3E3E
-frame hash 42337D68038DAE35 lines 184
+white object of priority 2 behind BG0's 1: red (3E) 0000003E
+  a transparent dot of priority 0 over it: in front, white (3E3E3E) (the DS: red) 003E3E3E
+  then a green object of priority 1: still white (3E3E3E) (the DS: green) 003E3E3E
+  the transparent one first in OAM: red (3E) 0000003E
+  the transparent dot is a window object's: white (3E3E3E) 003E3E3E
+  outside the texels of a turned one: red (3E) 0000003E
+  inside them: white (3E3E3E) 003E3E3E
+frame hash 42337D68038DAE35 lines 191

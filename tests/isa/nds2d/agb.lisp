@@ -142,6 +142,40 @@
     (oam16 4 512)
     (e2d-line g 12)
     (put-hex "  tile 512: white (3E3E3E) " (out 20))
+    ;; a transparent dot of an object over an opaque one. BG0 (priority 1) is red everywhere: tile 0 of 256 colours,
+    ;; colour 5. Object 0 (tile 1, white, priority 2) is behind it. Object 1 lies on it with tile 3, all transparent
+    (dotimes (i 64) (setf (aref *vr* i) 5))
+    (dotimes (i 1024) (v16 (+ #x800 (* 2 i)) 0))
+    (pal16 10 #x001F)
+    (dotimes (i 32) (setf (aref *vr* (+ #x10000 96 i)) 0))
+    (w #x08 (logior 1 #x80 (ash 1 8)))
+    (w #x00 (logior (ash 1 8) (ash 1 12) #x40))
+    (oam16 0 10) (oam16 2 20) (oam16 4 (logior 1 (ash 2 10)))
+    (oam16 8 10) (oam16 10 20) (oam16 12 (logior 3 (ash 3 10)))
+    (e2d-line g 12)
+    (put-hex "white object of priority 2 behind BG0's 1: red (3E) " (out 20))
+    (oam16 12 (logior 3 (ash 0 10)))
+    (e2d-line g 12)
+    (put-hex "  a transparent dot of priority 0 over it: in front, white (3E3E3E) (the DS: red) " (out 20))
+    ;; object 2 (tile 2, green, priority 1) would replace priority 2, not the 0 that the dot has now
+    (oam16 16 10) (oam16 18 20) (oam16 20 (logior 2 (ash 1 10)))
+    (e2d-line g 12)
+    (put-hex "  then a green object of priority 1: still white (3E3E3E) (the DS: green) " (out 20))
+    ;; the transparent object first in OAM, before any opaque one: it has nothing to give its priority to
+    (oam16 4 (logior 3 (ash 0 10))) (oam16 12 (logior 1 (ash 2 10))) (oam16 16 #x200)
+    (e2d-line g 12)
+    (put-hex "  the transparent one first in OAM: red (3E) " (out 20))
+    ;; an object window's transparent dot counts as any other
+    (oam16 4 (logior 1 (ash 2 10))) (oam16 12 (logior 3 (ash 0 10))) (oam16 8 (logior 10 (ash 2 10)))
+    (e2d-line g 12)
+    (put-hex "  the transparent dot is a window object's: white (3E3E3E) " (out 20))
+    ;; turned and twice as small (the matrix 2 0 0 2): at its corner it is outside its texels and changes nothing
+    (oam16 8 (logior 10 (ash 1 8))) (oam16 6 512) (oam16 14 0) (oam16 22 0) (oam16 30 512)
+    (e2d-line g 10)
+    (put-hex "  outside the texels of a turned one: red (3E) " (out 20))
+    (e2d-line g 14)
+    (put-hex "  inside them: white (3E3E3E) " (out 24))
+    (oam16 8 #x200) (oam16 10 0) (oam16 12 0) (oam16 16 #x200) (oam16 18 0) (oam16 20 0)
     ;; a frame of every part: mode 1's text BG0 and affine BG2, an affine object, mosaic, both windows, alpha
     (dotimes (i 65536) (setf (aref *vr* i) (logand (* i 7) #xFF)))
     (dotimes (i 256) (pal16 (* 2 i) (logand (* i 977) #x7FFF)) (pal16 (+ #x200 (* 2 i)) (logand (* i 331) #x7FFF)))

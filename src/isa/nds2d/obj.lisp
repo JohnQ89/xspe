@@ -11,7 +11,11 @@
 ;;;; pixel). On the GBA (E2D-AGB): the 1D mapping is DISPCNT bit 6
 ;;;; at 32 bytes a tile, there are no extended palettes and no bitmap objects
 ;;;; (attribute 0's mode 3 shows nothing), and in the bitmap modes tiles
-;;;; 0-511 show nothing ([NBA] Sources/HW/PPU/Sprite.cc).
+;;;; 0-511 show nothing ([NBA] Sources/HW/PPU/Sprite.cc). There a transparent
+;;;; pixel counts too: over a pixel that an object has taken, one of a better
+;;;; priority gives it that priority, and the colour stays (Sprite.cc's Plot
+;;;; *(unverified on a console)*). On the DS it changes nothing ([MELONDS]
+;;;; GPU2D_Soft.cpp's DrawSpritePixel).
 ;;;; An object with the mosaic bit shows at each pixel what it has
 ;;;; at its mosaic block's first pixel. The objects take no time: the
 ;;;; console's limit of object pixels a line is not described.
@@ -73,7 +77,8 @@
     (if (= (bit-at c 15) 1) (logior #x10000 c) 0)))
 
 (defun-kinds obj-pixel (e cnt a0 a1 a2 kind w h pa pb pc pd dx dy)
-  "an object's pixel at DX DY of its bounds: the colour with bit 16 set, or 0; W x H its size, PA-PD its matrix
+  "an object's pixel at DX DY of its bounds: the colour with bit 16 set, or 0, and on the GBA bit 17 alone outside a
+   turned object's texels; W x H its size, PA-PD its matrix
    (an affine object's), CNT DISPCNT, all read once for the object's line"
   (declare (type e2d e) (type u32 cnt a0 a1 a2 kind w h) (type s32 pa pb pc pd dx dy))
   (let ((x 0) (y 0))
@@ -84,7 +89,7 @@
           (declare (type s32 bw bh cx cy))
           (setq x (ash (+ (* cx pa) (* cy pb) (ash w 7)) -8)
                 y (ash (+ (* cx pc) (* cy pd) (ash h 7)) -8))
-          (when (or (< x 0) (< y 0) (>= x w) (>= y h)) (return-from obj-pixel 0)))
+          (when (or (< x 0) (< y 0) (>= x w) (>= y h)) (return-from obj-pixel (agb-or #x20000 0))))
         (setq x (if (= (bit-at a1 12) 1) (- w 1 dx) dx)
               y (if (= (bit-at a1 13) 1) (- h 1 dy) dy)))
     (if (= (bit-field a0 10 2) 3)
@@ -126,8 +131,14 @@
                     (when (and (>= px 0) (< px 256)
                                (or (= mode 2) (< prio (aref (e2d-o-prio e) px))))
                       (let* ((dx (if (= mosaic 1) (- (- px (mod px mw)) sx) k))
-                             (c (if (and (>= dx 0) (< dx bw)) (obj-pixel e cnt a0 a1 a2 kind w h pa pb pc pd dx dy) 0)))
+                             (c (if (and (>= dx 0) (< dx bw))
+                                    (obj-pixel e cnt a0 a1 a2 kind w h pa pb pc pd dx dy)
+                                    #x20000)))
                         (declare (type s32 dx) (type u32 c))
+                        ;; the GBA: a transparent pixel over a taken one
+                        (agb-or (when (and (= c 0) (< prio (aref (e2d-o-prio e) px)) (< (aref (e2d-o-prio e) px) 4))
+                                  (setf (aref (e2d-o-prio e) px) prio))
+                                nil)
                         (when (= (bit-at c 16) 1)
                           (if (= mode 2)
                               (setf (aref (e2d-o-win e) px) 1)
