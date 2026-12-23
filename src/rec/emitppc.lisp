@@ -1283,6 +1283,23 @@
           (rec-ppc-fctx width 1 r off)
           r))
 
+      (defun rec-vjoin-in (g off)
+        "a VMX temporary holding the 128-bit register whose low 64 bits are guest GPR G and high 64 the state at OFF"
+        (declare (type u16 g) (type u32 off))
+        (let ((r (rec-vtemp)) (a (aref *rec-alias* g)))
+          (declare (type u8 r a))
+          ;; Big-endian VMX lvx loads bytes 0..7 as high 64 bits and bytes 8..15 as low 64 bits
+          (rec-ppc-ctx 8 1 +ppc-ip0+ off)
+          (rec-ppc (ppcw std :rs +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+          (if (/= a +no-reg+)
+              (rec-ppc (ppcw std :rs a :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+              (progn
+                (rec-ppc-ctx 8 1 +ppc-ip0+ (rec-gpr-off g))
+                (rec-ppc (ppcw std :rs +ppc-ip0+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))))
+          (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si +ppc-vscratch-slot+))
+          (rec-ppc (ppcw lvx :vd r :ra +ppc-sp+ :rb +ppc-ip0+))
+          r))
+
       (defun rec-fconst-in (width v)
         "a volatile scalar FPR temporary loaded with the WIDTH-bit (32 or 64) IEEE bit pattern V"
         (declare (type u8 width) (type u64 v))
@@ -1347,6 +1364,24 @@
   (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si +ppc-vscratch-slot+))
   (rec-ppc (ppcw stvx :vd src :ra +ppc-sp+ :rb +ppc-ip0+))
   (rec-ppc (ppcw lwz :rt dst :ra +ppc-sp+ :d +ppc-vscratch-slot+))
+  nil)
+
+(defun rec-vjoin-out (g off r)
+  "the 128-bit register whose low 64 bits are guest GPR G and high 64 the state at OFF = VMX register R"
+  (declare (type u16 g) (type u32 off) (type u8 r))
+  (let ((a (aref *rec-alias* g)))
+    (declare (type u8 a))
+    (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra 0 :si +ppc-vscratch-slot+))
+    (rec-ppc (ppcw stvx :vd r :ra +ppc-sp+ :rb +ppc-ip0+))
+    (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))
+    (rec-ppc-ctx 8 0 +ppc-ip0+ off)
+    (if (/= a +no-reg+)
+        (progn
+          (rec-ppc (ppcw ld :rt a :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+          (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot a)))))
+        (progn
+          (rec-ppc (ppcw ld :rt +ppc-ip0+ :ra +ppc-sp+ :ds (ash (+ +ppc-vscratch-slot+ 8) -2)))
+          (rec-ppc-ctx 8 0 +ppc-ip0+ (rec-gpr-off g)))))
   nil)
 
 (defun rec-fmov (dst src)
