@@ -64,6 +64,9 @@ description by ctil at build time.
 cmake -S . -B build -G Ninja && cmake --build build --target kit
 ```
 
+Without `--target kit` the build makes xcc and cbcaot too, which the kit does
+not need: on a laptop their largest files took 258 s and 114 s.
+
 `cmake/kit.cmake` runs `ctil --emit build/kit.c -R unix,vulkan` over
 `XSPE_LISP` (every area, then `src/run`), plus the machine's entry
 (`XSPE_MAIN`: `src/sys/ps3/main.lisp`). It compiles the result with the

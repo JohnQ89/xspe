@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# build_ccache: the compiler launcher of cmake/ccache.cmake, on two build trees of two source trees laid out
-# as cmake/kit.cmake lays kit.c's compile out (the generated C and its headers in the tree, the sources'
-# headers by a link in the tree). The second tree takes the object the first compiled; after a change to
-# its own source tree's header it compiles again, and gets another object. With the headers by their path
-# in the source tree, as without the link, the second tree compiles too: why the link is there.
+# build_ccache: the compiler launcher of cmake/ccache.cmake, on two build trees of two source trees, with debug
+# information. First the build folders outside the source trees, laid out as cmake/kit.cmake lays kit.c's compile
+# out (the generated C and its headers in the tree, the sources' headers by a link in the tree). The second tree takes
+# the object the first compiled; after a change to its own source tree's header it compiles again, and gets another
+# object. With the headers by their path in the source tree, as without the link, the second tree compiles too: why
+# the link is there. Then the build folders in the source trees: a source of the tree, with a header by its path
+# there, is taken by the second tree, the same bytes, and compiled again after a change to the tree's own header.
 # cmake -DCCACHE=<ccache> "-DCC=<compiler and flags>" -DMODULE=<cmake/ccache.cmake> -DOUT=<dir> -P ccache.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${MODULE})
@@ -19,8 +21,8 @@ foreach(t a b)
 endforeach()
 set(ENV{CCACHE_DIR} ${OUT}/ccache) # for ccache --print-stats here; the compiles take it from the launcher
 
-# compile(tree rt): tree's kit.c with the sources' headers at RT, through the launcher; <tree>_hit says
-# whether ccache gave the object (its count of hits went up)
+# compile(tree rt [source tree, build folder, C file]): tree's kit.c, or that file, with the sources' headers at RT,
+# through the launcher; <tree>_hit says whether ccache gave the object (its count of hits went up)
 function(hits var)
     execute_process(COMMAND ${CCACHE} --print-stats OUTPUT_VARIABLE stats RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0 OR NOT stats MATCHES "direct_cache_hit\t([0-9]+)")
@@ -33,10 +35,18 @@ function(hits var)
     set(${var} ${n} PARENT_SCOPE)
 endfunction()
 function(compile t rt)
+    set(src ${OUT}/src-${t})
     set(tree ${OUT}/tree-${t})
-    xspe_ccache_launcher(launcher ${CCACHE} ${tree} ${OUT}/ccache)
+    set(c ${tree}/kit.c)
+    if(ARGC GREATER 2)
+        list(GET ARGN 0 src)
+        list(GET ARGN 1 tree)
+        list(GET ARGN 2 c)
+    endif()
+    xspe_ccache_env(env flag ${src} ${tree} ${OUT}/ccache)
+    set(launcher ${CMAKE_COMMAND} -E env ${env} ${CCACHE})
     hits(before)
-    execute_process(COMMAND ${launcher} ${cc} -I${rt} -I${tree}/gen -MD -MT kit.c.o -MF kit.c.o.d -o kit.c.o -c ${tree}/kit.c
+    execute_process(COMMAND ${launcher} ${cc} -g ${flag} -I${rt} -I${tree}/gen -MD -MT kit.c.o -MF kit.c.o.d -o kit.c.o -c ${c}
         WORKING_DIRECTORY ${tree} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${launcher} ${cc} in ${tree}: exit ${rc}, '${out}${err}'")
@@ -77,3 +87,25 @@ file(WRITE ${OUT}/src-b/rt/rt.h "#define RT 1\n")
 compile(a ${OUT}/src-a/rt)
 compile(b ${OUT}/src-b/rt)
 expect("the headers by their path in the source tree, the second tree" b NO)
+
+foreach(t a b)
+    set(in_${t} ${OUT}/clone-${t})
+    file(MAKE_DIRECTORY ${in_${t}}/src ${in_${t}}/build/gen)
+    file(WRITE ${in_${t}}/src/rt.h "#define RT 4\n")
+    file(WRITE ${in_${t}}/src/part.c "#include \"rt.h\"\nconst char *part(void) { return __FILE__; }\nint rt(void) { return RT; }\n")
+endforeach()
+macro(compile_in t)
+    compile(${t} ${in_${t}}/src ${in_${t}} ${in_${t}}/build ${in_${t}}/src/part.c)
+endmacro()
+compile_in(a)
+expect("the first tree with its build folder in it" a NO)
+compile_in(b)
+expect("the second tree with its build folder in it" b YES)
+file(SHA256 ${in_a}/build/kit.c.o first)
+file(SHA256 ${in_b}/build/kit.c.o second)
+if(NOT first STREQUAL second)
+    message(FATAL_ERROR "the object ccache gave the second tree's build (${second}) is not the first one's (${first})")
+endif()
+file(WRITE ${in_b}/src/rt.h "#define RT 5\n")
+compile_in(b)
+expect("the second tree with its build folder in it, after its own header changed" b NO)
