@@ -1235,10 +1235,19 @@ the same instructions, the same time (`src/core/waitturn.lisp`,
 `src/sys/n64/waits.lisp`). It is a proof and no shape: each instruction only
 computes in registers that are compared, by its own body, each read of a
 device changes nothing and stands still, by the device's table
-(`src/core/devreg.lisp`), and the turn ends with every register as it was.
-The bus gives the hint, when a quiet register is asked again; no block is
-linked into a branch to itself with a NOP in its slot, so that the run loop
-meets that one. `--no-idle-skip` runs every turn, the reference.
+(`src/core/devreg.lisp`), and the turn ends with every register as it was at
+an earlier time at the same pc: a loop over a list of functions passes one pc
+once for each of them, and only the whole round is alike. The bus gives the
+hint, when a quiet register is asked again; no block is linked into a branch
+to itself with a NOP in its slot, so that the run loop meets that one.
+`--no-idle-skip` runs every turn, the reference.
+
+On the PS2 the same proof is asked for once a slice (`src/sys/ps2/waits.lisp`),
+at the pc where the EE's slice begins, and in no block; after a slice that a
+kernel's call ended it is not asked. The IOP, the events, the SIF and the
+interrupts' handlers write RAM between two slices only, so the turns are
+counted up to the slice's end, and every slice ends where it ended before.
+A device's register ends the proof there, as the PS2's are not declared.
 
 **Deviations from the interpreter.** The RSP runs after a block, not
 between its instructions. An MMIO load in a block sees the devices as

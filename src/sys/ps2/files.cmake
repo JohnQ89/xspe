@@ -5,6 +5,7 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_WAITTURN}
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dmac.lisp
@@ -28,4 +29,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/iopsif.lisp
     ${CMAKE_CURRENT_LIST_DIR}/iopk2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/waits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/run.lisp)

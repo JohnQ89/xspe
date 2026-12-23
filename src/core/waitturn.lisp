@@ -10,13 +10,17 @@
 ;;;;     stores nothing and asks no clock of the CPU's;
 ;;;;   - each read of a device changes nothing and gives a value that stands still (the device's table, DEFINE-QUIET-READS of
 ;;;;     devreg.lisp): the machine's bus sets *WAIT-BROKEN* at every other access of a device;
-;;;;   - it comes back to the pc it began at with every compared register as it was.
-;;;; Then the next turn begins as this one did and reads what this one read. The caller gives the instructions there are until
+;;;;   - it comes back to the pc it began at with every compared register as it was at an earlier time there.
+;;;; Then what was run since that time is run again and again, and reads what it read. The first time at the pc is not always
+;;;; the one that comes back: a call's first turn links, and a loop over a list of functions passes the same pc once for each.
+;;;; So the registers are kept again at the first, second, fourth, eighth time at the pc, and each time is compared with the
+;;;; last ones kept (R. P. Brent, An improved Monte Carlo factorization algorithm, 1980, finds a cycle so). The caller gives the instructions there are until
 ;;;; something from outside may happen (BUDGET), and calls it only while nothing else runs beside the CPU that could change what
 ;;;; it reads. The turn that is run is really run: when it proves nothing, it was the program's own next instructions.
 ;;;;
 ;;;;   (define-wait-insns NAME ISA :files (gpr hi lo) :decode FN :expand FN :calls (f ...))
-;;;;       (NAME insn) -> 1 for an instruction that may stand in such a turn. FILES are the register files that are compared,
+;;;;       (NAME insn) -> 1 for an instruction that may stand in such a turn. A body may read a slot of the ISA's state, (SLOT cpu):
+;;;;       another function of the CPU is none of them. FILES are the register files that are compared,
 ;;;;       EXPAND a function of a body that expands the ISA's own macros, CALLS its functions that read the state and at most
 ;;;;       raise an exception. Anything that is not known to be harmless refuses the instruction (WAIT-REFUSAL says what).
 ;;;;   (define-wait-turn NAME (cpu TYPE) ISA :files (...) :slots (FORM ...) :pc FORM :fetch FORM :insns NAME :step FORM
@@ -26,23 +30,29 @@
 ;;;;       instruction, STOP says after it that the turn is over (an exception); MOST bounds a turn (128: a boot program waits
 ;;;;       in 33, most of them NOPs). *WAIT-COUNTED* is then what was counted and not run.
 ;;;;   (wait-worth-p)   may a hint be followed by a turn? A loop that asks a quiet register and yet does something else is hinted
-;;;;       again and again, and a turn in the interpreter costs more than the program's own way: after each turn that proved
+;;;;       again and again, and MOST instructions in the interpreter cost more than the program's own way: after each turn that proved
 ;;;;       nothing, twice as many hints as before are let pass, up to 1024. One that proved something ends that.
+;;;;   (wait-place-worth-p pc) (wait-place-ended pc)
+;;;;       the same question for a machine that looks only now and then, once a slice of its CPU's, and has no hint: may a turn
+;;;;       begin at PC, where it looks now? Yes at a place where it looked before, as a loop's is. Each place has its own
+;;;;       count of what it lets pass, so that a busy loop's misses do not hide a wait elsewhere. A slice shorter than two of
+;;;;       the longest turns proves nothing and is not to be asked about.
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-wait-insns define-wait-turn wait-refusal wait-worth-p *wait-broken* *wait-counted* *wait-turns-run* *wait-misses*))
+  (export '(define-wait-insns define-wait-turn wait-refusal wait-worth-p wait-place-worth-p wait-place-ended *wait-broken* *wait-counted* *wait-turns-run* *wait-misses*))
 
   (defparameter *wait-harmless*
     '(let let* progn if when unless cond case and or not declare ignorable type the
       + - * = /= < > <= >= min max abs floor truncate ceiling mod rem ash logand logior logxor logandc2 lognot ldb byte logbitp
-      zerop plusp minusp evenp oddp aref wrap sext b2i build-case raise branch-to nullify link-address)
+      zerop plusp minusp evenp oddp aref wrap sext b2i bit-at bit-field add-overflow sub-overflow ea pc-rel link-address
+      build-case raise branch-to nullify)
     "the operators that compute, and those whose effect is the pc's or an exception's")
 
-  (defun wait-refusal (body files &key calls)
+  (defun wait-refusal (body files &key calls slots)
     "why BODY, an instruction's forms with its ISA's macros expanded, may not stand in a turn that proves a wait: the first
-     form found that is not known to be harmless; nil when there is none"
+     form found that is not known to be harmless; nil when there is none. SLOTS are the readers of the CPU's slots"
     (labels ((file-p (x) (and (symbolp x) (member x files :test #'same-name-p)))
              (walk (x)
                (cond ((or (atom x) (eq (car x) 'quote)) nil)
@@ -63,9 +73,7 @@
                      ;; a load: the bus says what it read
                      ((eq (car x) 'mem) (mapc #'walk (cdr x)))
                      ;; a slot of the state, read: nothing in the turn writes one that is not compared
-                     ((and (symbolp (car x)) (null (cddr x)) (symbolp (second x)) (second x) (same-name-p (second x) 'cpu)
-                           (not (macro-function (car x))))
-                      nil)
+                     ((and (member (car x) slots) (null (cddr x)) (symbolp (second x)) (second x) (same-name-p (second x) 'cpu)) nil)
                      ((or (member (car x) *wait-harmless*) (member (car x) calls :test #'same-name-p)) (mapc #'walk (cdr x)))
                      (t (return-from wait-refusal x)))
                nil))
@@ -74,7 +82,8 @@
 
   (defun wait-insn-list (isa files calls expand)
     "the instructions of ISA that may stand in a turn"
-    (remove-if (lambda (i) (wait-refusal (funcall expand (insn-body i)) files :calls calls)) (isa-insn-list isa))))
+    (let ((slots (mapcar #'first (cw-accessor-table (isa-state (find-isa isa))))))
+      (remove-if (lambda (i) (wait-refusal (funcall expand (insn-body i)) files :calls calls :slots slots)) (isa-insn-list isa)))))
 
 (declaim (type u8 *wait-broken*) (type u32 *wait-counted*))
 (defparameter *wait-broken* 0 "1: since it was 0, a device was asked for more than a quiet, still value")
@@ -99,6 +108,40 @@
   (setq *wait-pass* *wait-pause*)
   nil)
 
+;; the places where a machine looked (WAIT-PLACE-WORTH-P), by their pc; two of one entry take turns in it, which only costs a look
+(defconstant +wait-places+ 1024)
+(declaim (type (simple-array u32 (1024)) *wait-place-pc*) (type (simple-array u16 (1024)) *wait-place-pause* *wait-place-pass*))
+(defparameter *wait-place-pc* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF))
+(defparameter *wait-place-pause* (make-array 1024 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *wait-place-pass* (make-array 1024 :element-type '(unsigned-byte 16) :initial-element 0))
+
+(declaim (inline wait-place))
+(defun wait-place (pc)
+  "the entry of PC, an address of 4-byte instructions"
+  (declare (type u32 pc))
+  (logand (logxor (ash pc -2) (ash pc -12)) (- +wait-places+ 1)))
+
+(defun wait-place-worth-p (pc)
+  "may a turn begin at PC, where the machine looks now?"
+  (declare (type u32 pc))
+  (let ((k (wait-place pc)))
+    (declare (type u32 k))
+    (cond ((/= (aref *wait-place-pc* k) pc)
+           (setf (aref *wait-place-pc* k) pc (aref *wait-place-pause* k) 0 (aref *wait-place-pass* k) 0)
+           nil)
+          ((= (aref *wait-place-pass* k) 0) t)
+          (t (setf (aref *wait-place-pass* k) (- (aref *wait-place-pass* k) 1)) nil))))
+
+(defun wait-place-ended (pc)
+  "the turn that began at PC ended: it proved something (*WAIT-COUNTED*), or the next looks there pass"
+  (declare (type u32 pc))
+  (let* ((k (wait-place pc))
+         (was (if (= (aref *wait-place-pc* k) pc) (aref *wait-place-pause* k) 0)) ; another place's is not this one's
+         (pause (if (/= *wait-counted* 0) 0 (min 1024 (max 1 (* 2 was))))))
+    (declare (type u32 k was pause))
+    (setf (aref *wait-place-pc* k) pc (aref *wait-place-pause* k) pause (aref *wait-place-pass* k) pause))
+  nil)
+
 (defmacro define-wait-insns (name isa &key files calls expand decode)
   `(defun ,name (insn)
      ,(format nil "1 when INSN, a word of ~(~A~), may stand in a turn that proves a wait (waitturn.lisp)" isa)
@@ -121,13 +164,15 @@
     `(progn
        (declaim (type (simple-array u64 (,at)) ,saved))
        (defparameter ,saved (make-array ,at :element-type '(unsigned-byte 64) :initial-element 0))
+       (define-run-variables ,saved)
        (defun ,name (,cpu budget)
          ,(format nil "a turn of the loop that ~(~A~) is in, and the turns after it that it proves the same, of at most BUDGET~%~
                        instructions (waitturn.lisp) -> how many; 0: not begun" isa)
          (declare (type ,type ,cpu) (type u32 budget))
          (with-isa (,isa)
-           (let ((pc0 ,pc) (n 0))
-             (declare (type u32 n))
+           ;; AT the instructions run when the registers were last kept, TIMES at the pc since, up to KEEP
+           (let ((pc0 ,pc) (n 0) (at 0) (times 0) (keep 1))
+             (declare (type u32 n at times keep))
              (setq *wait-counted* 0 *wait-broken* 0)
              ,@(reverse save)
              (loop
@@ -138,8 +183,13 @@
                (setq n (+ n 1))
                (when (or ,stop (/= *wait-broken* 0)) (wait-turn-ended) (return n))
                (when (= ,pc pc0)
-                 (if (and ,@(reverse same))
-                     (progn (setq *wait-counted* (* n (floor (- budget n) n)))
-                            (when (/= *wait-counted* 0) (wait-turn-ended)))
-                     (wait-turn-ended))
-                 (return (+ n *wait-counted*))))))))))
+                 (setq times (+ times 1))
+                 (when (and ,@(reverse same))
+                   (let ((turn (- n at)))
+                     (declare (type u32 turn))
+                     (setq *wait-counted* (* turn (floor (- budget n) turn)))
+                     (when (/= *wait-counted* 0) (wait-turn-ended))
+                     (return (+ n *wait-counted*))))
+                 (when (= times keep)
+                   ,@(reverse save)
+                   (setq at n times 0 keep (* 2 keep)))))))))))

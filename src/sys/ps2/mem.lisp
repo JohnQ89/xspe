@@ -202,6 +202,8 @@
 (defun ee-device-read (m bits)
   "a read of BITS at device map M"
   (declare (type (unsigned-byte 64) m) (type (unsigned-byte 8) bits))
+  ;; what a device gives may move with time or change it: no turn of a loop that waits is proved by it (waits.lisp)
+  (setq *wait-broken* 1)
   (let ((kind (ash m -32)) (p (ldb (byte 32 0) m)))
     (case kind
       (1 (if (= bits 128)

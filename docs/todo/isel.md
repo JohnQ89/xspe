@@ -214,7 +214,8 @@ are complete. What is left of the remaining items:
    which needs a sign-extension step and the byte swap on both hosts.
 5. **Flag liveness**: the backward pass is block.lisp's (`define-rec-fields-backward`), A32 gives its hooks. Open:
    PPC CR/XER, A64 NZCV, m68k CCR to give the hooks.
-6. **Idle loops**: what one turn proves is `src/core/waitturn.lisp`'s, for any ISA and machine; the N64's only use.
+6. **Idle loops**: what one turn proves is `src/core/waitturn.lisp`'s, for any ISA and machine: the N64's CPU and the
+    PS2's EE use it. Open: the PS2's own registers (INTC_STAT asked in a loop), which are not declared, and the IOP.
     Cycle accounting stays glue: the PS1's and the Mega Drive's share no step (docs/rec.md).
 7. **AOT value numbering** (`aot.lisp`): done. Purity (no effect, no raise, no memory order) and the operands
     come from each instruction's description (`define-aot-vn`, isel's `guest-writes`), a node's operation is the

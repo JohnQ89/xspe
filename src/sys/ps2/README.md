@@ -38,6 +38,7 @@ needed or read.
 | `video.lisp` | the binary's only: the PS2's output video mode (`ps2-video-mode`) shared across GPU hosts |
 | `show.lisp` | the binary's only: the picture through the presenter, and, with `--gs gpu` or `check`, the GS's local memory kept on the device (`gsqueue.lisp`): transfers sent there, pages the reference wrote uploaded, the picture made there; `check` compares the device's memory and picture with the CPU's at every picture |
 | `showgen.lisp` | the binary's only on non-Vulkan GPU hosts: shows the CPU-rendered GS picture through the presenter and refuses `--gs gpu` |
+| `waits.lisp` | a loop that only waits: one turn run and proved to change nothing, those alike up to the slice's end counted (`src/core/waitturn.lisp`) |
 | `run.lisp` | the loop: EE slices (`cpu-steps`, the recompiler's blocks where it has them), syscalls, interrupts, vertical blanks, timers, the IOP's answers |
 | `main.lisp` | the binary's entry (docs/run.md, "The PS2") |
 
@@ -164,6 +165,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 | `--iop-interp` | off | run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, `src/rec/ps2.lisp`) |
 | `--vu1-interp` | off | run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, `src/rec/ps2x86.lisp`) |
 | `--vu1-lockstep` | off | check every recompiled VU1 block against the interpreter run from the same state, and say the differences |
+| `--no-idle-skip` | off: of a loop that only waits, one turn is run and those alike up to the slice's end are counted | run every turn, interpreted or recompiled: the reference for the other way (`waits.lisp`) |
 | `--trace-gif` | off | the control mode's `trace N` says each quadword the GIF's paths give the GS, and the privileged registers at each vertical blank, instead of the primitives: with a save state made just before, all that another GS needs to draw the same frames |
 | `--video-aspect ASPECT` | 4:3 | the TV's shape the OSD configuration tells the game (its screen type: `4:3`, `full` or `16:9`) and the window's (16:9 for `full` and `16:9`) |
 | `--osd-video OUT` | component | the video output the OSD configuration tells the game: `component` (Y Cb/Cr, a console with an HDTV's cable: `--video-out auto`) or `rgb` (SCART) |

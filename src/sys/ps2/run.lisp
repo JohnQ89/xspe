@@ -123,6 +123,13 @@
   (declare (type mips cpu) (type (unsigned-byte 32) max))
   (isa.mips::r5900-run cpu #xFFFFFFFF max))
 
+(defun ee-slice (cpu n)
+  "a slice of the EE, at most N instructions: of a loop that only waits a turn, the others counted (waits.lisp), then what is left"
+  (declare (type mips cpu) (type (unsigned-byte 32) n))
+  (let ((ran (ee-wait cpu n)))
+    (declare (type (unsigned-byte 32) ran))
+    (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran))))))
+
 (defun ps2-run (insns-limit vblank-limit until)
   "run until INSNS-LIMIT instructions or VBLANK-LIMIT vertical blanks (0: none), the virtual
    clock UNTIL (cycles), the program's exit, an exception or a deadlock -> *RUN-STOP*"
@@ -142,10 +149,12 @@
                (n (if (intc-waiting-p)
                       1
                       (max 1 (min +slice+ room (if (= insns-limit 0) +slice+ (max 1 (- insns-limit *ee-insns*)))))))
-               (ran (cpu-steps *ee* n)))
+               ;; a loop that only waits calls nothing: after a slice that a call ended, nobody looks for one
+               (ran (if (= *ee-whole* 1) (ee-slice *ee* n) (cpu-steps *ee* n))))
           (setq *ee-insns* (+ *ee-insns* ran) *ee-cycles* (+ *ee-cycles* (* ran +ee-cpi+))
                 *ee-retired-mark* (mips-retired *ee*))
           (let ((exc (mips-exc *ee*)))
+            (setq *ee-whole* (if (= exc 0) 1 0))
             (cond ((= exc 0))
                   ((= exc +exc-syscall+)
                    (setq *ee-cycles* (+ *ee-cycles* +ee-cpi+) *ee-insns* (+ *ee-insns* 1))

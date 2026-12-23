@@ -15,7 +15,7 @@
 (in-package :sys.ps2.main)
 
 (declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-gs* *opt-vu1-interp*
-               *opt-vu1-lockstep* *opt-iop-interp* *opt-trace-gif*)
+               *opt-vu1-lockstep* *opt-iop-interp* *opt-trace-gif* *opt-no-idle-skip*)
          (type u8 *gs-refused*))
 (defparameter *opt-hashes* 0)
 (defparameter *opt-cards* 0)
@@ -25,6 +25,7 @@
 (defparameter *opt-vu1-interp* 0)       ; --vu1-interp: VU1's programs interpreted where the build recompiles them
 (defparameter *opt-vu1-lockstep* 0)     ; --vu1-lockstep: every recompiled VU1 block checked against the interpreter
 (defparameter *opt-iop-interp* 0)       ; --iop-interp: the IOP interpreted where the build recompiles it
+(defparameter *opt-no-idle-skip* 0)     ; --no-idle-skip: each turn of a loop that only waits is run (waits.lisp)
 (defparameter *opt-trace-gif* 0)        ; --trace-gif: the trace says the GIF's quadwords, not the primitives
 (defparameter *gs-refused* 0)           ; 1: --gs asked for the device and it could not be had: nothing runs
 
@@ -34,6 +35,7 @@
   (:flag "--vu1-interp" *opt-vu1-interp* "run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, src/rec/ps2x86.lisp)")
   (:flag "--vu1-lockstep" *opt-vu1-lockstep* "check every recompiled VU1 block against the interpreter run from the same state, and say the differences")
   (:flag "--iop-interp" *opt-iop-interp* "run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, src/rec/ps2.lisp)")
+  (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the slice's end counted)")
   (:flag "--trace-gif" *opt-trace-gif* "the control mode's trace N says each quadword the GIF's paths give the GS, and the privileged registers at each vertical blank, instead of the primitives")
   (:video-aspect ("4:3" "full" "16:9") "the TV's shape the OSD configuration tells the game (its screen type) and the window's: 4:3, full or 16:9, the last two shown 16:9 (default 4:3)")
   (:word "--osd-video" *opt-osd-video* "OUT" "the video output the OSD configuration tells the game: component (Y Cb/Cr) or rgb (SCART) (default component)" ("component" "rgb"))
@@ -74,7 +76,8 @@
   (setq *fmt-verbose* (min *opt-log* 2) *kern-log* (wrap 32 *opt-log*)
         sys.ps2::*pic-log* (wrap 32 *opt-hashes*) sys.ps2::*gif-trace* (wrap 8 *opt-trace-gif*)
         sys.ps2::*osd-screen* (wrap 8 *opt-video-aspect*) sys.ps2::*osd-video* (if (= *opt-osd-video* 0) 1 0)
-        sys.ps2::*console-region* (wrap 8 *opt-console-region*))
+        sys.ps2::*console-region* (wrap 8 *opt-console-region*)
+        sys.ps2::*idle-skip* (if (= *opt-no-idle-skip* 1) 0 1))
   (ps2-vu1-rec-options)
   (ps2-iop-rec-options)
   nil)
@@ -93,7 +96,9 @@
    machine's"
   (apply-options)
   (rec-reset-if-any)
-  (setq sys.ps2::*video-told* 0)
+  (setq sys.ps2::*video-told* 0
+        ;; what the last slice was belongs to the run before the load (waits.lisp)
+        sys.ps2::*ee-waits* 0 sys.ps2::*ee-whole* 0)
   ;; the key the last picture was made for came with the state: a still screen would be shown nothing
   (setq sys.ps2::*pic-key* #xFFFFFFFFFFFFFFFF)
   (sys.ps2::gs-loaded)
@@ -218,6 +223,10 @@
     (say 0 "run: instructions " (udec sys.ps2::*ee-insns*) ", vblanks " (udec sys.ps2::*vblanks*)
          ", pictures " (udec sys.ps2::*pictures*) ", threads " (udec (sys.ps2::thr-count))
          ", syscalls " (udec sys.ps2::*kern-syscalls*))
+    (when (> *wait-turns-run* 0)
+      (say 1 "run: loops that only wait, in " (udec sys.ps2::*idle-skips*) " slices, " (udec sys.ps2::*idle-insns*)
+           " instructions counted without running (--no-idle-skip: run); turns run " (udec *wait-turns-run*)
+           ", of them for nothing " (udec *wait-misses*)))
     (unless (= sys.ps2::*gs-mode* 0)
       (sys.ps2::ps2-gs-summary)
       (when (= sys.ps2::*gs-mode* 2)

@@ -41,6 +41,8 @@ xspe_eval_test(ps2_fileio ${ps2_files} ${ps2_t}/fileio.lisp)
 # the EE's SIO debug console (KPUTCHAR): long lines stay whole and a full buffer keeps the next character (#105)
 xspe_eval_test(ps2_kputchar ${ps2_files} ${ps2_t}/kputchar.lisp)
 xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
+# a loop that only waits: its turns counted at once up to the slice's end, against each one run (src/sys/ps2/waits.lisp)
+xspe_lower_test(ps2_waits ${ps2_files} ${ps2_t}/waits.lisp)
 xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
 # every name of the machine's files defined once: the EE's and the IOP's kernels share the package. A build loads
 # show.lisp or showgen.lisp (machine.cmake), so each is checked with the other files and not with each other
