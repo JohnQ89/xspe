@@ -1,0 +1,108 @@
+;;;; mxcls.lisp - the tables of NVIDIA's class methods: a class's methods, fields and values by name.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The tables are DEFINE-MX-CLASS forms that tools/isagen/mx.lisp writes from NVIDIA's class headers
+;;;; ([OPENGPUDOC]) into gen/. This file needs the package alone, so a build whose guest has no NVIDIA GPU can load it
+;;;; for the host's card (hostcls.cmake makes the host's forms from the same gen/ files); defmx.lisp, which comes after
+;;;; it, adds the guest's engines.
+
+(in-package :dev.gpu.nvgpu)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  ;; the class tables: "ENGINE/METHOD" -> (index strides fields), fields ((name hi lo (value n) ...) ...).
+  ;; ENGINE is an engine of the guest's GPU (:3d), or (:host CLASS): a class of the host's card, by its number. The two
+  ;; have keys of their own, so one class number can be the guest's and the host's.
+  (defvar *mx-class-methods* (make-hash-table :test 'equal))
+
+  (defun mx-engine-key (engine)
+    "the part of a table key that names ENGINE: the guest's engine, or the host's class"
+    (cond ((symbolp engine) (symbol-name engine))
+          ((and (consp engine) (eq (first engine) :host) (integerp (second engine)) (null (cddr engine)))
+           (format nil "HOST-~4,'0X" (second engine)))
+          (t (error "~S is no engine and no (:HOST CLASS)" engine))))
+
+  (defun mx-key (engine name) (concatenate 'string (mx-engine-key engine) "/" (symbol-name name)))
+
+  (defun mx-class-register (engine methods)
+    (dolist (m methods)
+      (setf (gethash (mx-key engine (first m)) *mx-class-methods*) (rest m))))
+
+  (defun mx-method-find (engine name)
+    (or (gethash (mx-key engine name) *mx-class-methods*)
+        (error "~S has no method ~A in its class table (gen/methods.lisp)" engine name)))
+
+  (defun mx-method-index (engine name &rest idx)
+    "the number of method NAME of ENGINE, with the indices IDX of an array method (integers)"
+    (destructuring-bind (base strides fields) (mx-method-find engine name)
+      (declare (ignore fields))
+      (unless (<= (length idx) (length strides))
+        (error "~S ~A has ~D indices, not ~D" engine name (length strides) (length idx)))
+      (+ base (reduce #'+ (mapcar #'* idx strides)))))
+
+  (defun mx-field-find (engine method field)
+    (or (find (symbol-name field) (third (mx-method-find engine method))
+              :key (lambda (f) (symbol-name (first f))) :test #'string=)
+        (error "~S ~A has no field ~A" engine method field))))
+
+(defmacro define-mx-class (engine class name header &rest methods)
+  "a class's methods, as tools/isagen/mx.lisp writes them from NVIDIA's header (the model's :methods, gen/methods.lisp or
+   gen/ga10f.lisp); the class's number is the constant +CLASS-<ENGINE>+ (+class-3d+, +class-compute+, +class-i2m+,
+   +class-2d+, +class-dma+)"
+  (declare (ignore name header))
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (mx-class-register ,engine ',methods))
+     (defconstant ,(intern (format nil "+CLASS-~A+" (symbol-name engine)) :dev.gpu.nvgpu) ,class)))
+
+(defmacro define-mx-host-class (class name header &rest methods)
+  "the methods of a class of the host's card, in the form of DEFINE-MX-CLASS. MXR, MXF, MXW and MXV read them with
+   (:host CLASS) in place of the engine. The guest's table and its +CLASS-<ENGINE>+ stay as they are."
+  (declare (ignore name header))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (mx-class-register '(:host ,class) ',methods)))
+
+(defmacro define-mx-extra (engine &rest methods)
+  "methods a program sends that the class's header does not name: (name index (strides) fields), as in
+   DEFINE-MX-CLASS; each with its source where it is used"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (m ',methods)
+       (when (gethash (mx-key ,engine (first m)) *mx-class-methods*)
+         (error "~S ~A is in the class's header already" ,engine (first m))))
+     (mx-class-register ,engine ',methods)))
+
+(defmacro mxr (engine name &rest idx)
+  "the number of method NAME of ENGINE; IDX are the indices of an array method (forms)"
+  (destructuring-bind (base strides fields) (mx-method-find engine name)
+    (declare (ignore fields))
+    (unless (<= (length idx) (length strides))
+      (error "~S ~A has ~D indices, not ~D" engine name (length strides) (length idx)))
+    (if (every #'integerp idx)
+        (apply #'mx-method-index engine name idx)
+        `(+ ,base ,@(mapcar (lambda (x s) `(* ,x ,s)) idx strides)))))
+
+(defmacro mxf (engine method field value)
+  "field FIELD of a value of method METHOD"
+  (destructuring-bind (hi lo &rest values) (rest (mx-field-find engine method field))
+    (declare (ignore values))
+    `(ldb (byte ,(+ 1 (- hi lo)) ,lo) ,value)))
+
+(defmacro mxw (engine method &rest fields)
+  "a value of METHOD with each (FIELD VALUE) in its place: VALUE a name of the field's values or a number"
+  (let ((w 0))
+    (dolist (f fields w)
+      (destructuring-bind (hi lo &rest values) (rest (mx-field-find engine method (first f)))
+        (let ((v (if (integerp (second f))
+                     (second f)
+                     (or (second (find (symbol-name (second f)) values :key (lambda (x) (symbol-name (first x)))
+                                       :test #'string=))
+                         (error "~S ~A ~A has no value ~A" engine method (first f) (second f))))))
+          (unless (< v (ash 1 (+ 1 (- hi lo)))) (error "~S ~A ~A: ~D does not fit" engine method (first f) v))
+          (setq w (dpb v (byte (+ 1 (- hi lo)) lo) w)))))))
+
+(defmacro mxv (engine method field name)
+  "the value NAME of field FIELD of method METHOD"
+  (let ((v (find (symbol-name name) (cdddr (mx-field-find engine method field))
+                 :key (lambda (x) (symbol-name (first x))) :test #'string=)))
+    (unless v (error "~S ~A ~A has no value ~A" engine method field name))
+    (second v)))

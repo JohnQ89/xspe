@@ -521,7 +521,18 @@ they belong to.
   SET_PROGRAM_REGION_A/B `0x1608`/`0x160C`; `classes/host/clc06f.h`
   (SHA-256
   `cea2a527393a1f0bfbca2078ae6ce3d6bf4aa9e6477593df1f1c94432fa7c45f`,
-  PASCAL_CHANNEL_GPFIFO_A `0xC06F` and its 8-byte GPFIFO entry).
+  PASCAL_CHANNEL_GPFIFO_A `0xC06F` and its 8-byte GPFIFO entry). For the
+  host's 3D class (`src/hostisa/nvrm/cls3d.lisp`): `classes/3d/clc097.h`
+  (SHA-256
+  `c707a28a3f0485482d65d4702358eb6d4ad0067992018b12541f8a08f85ca429`,
+  PASCAL_A `0xC097`), `clc197.h` (SHA-256
+  `27fc08f102f7369f3c6c11cd0b598575594213a9fea0a6cd49777a4a30c96b0a`,
+  PASCAL_B `0xC197`), `clc597.h` (SHA-256
+  `4b47ff263696df6377c693088353a5bff366a8e11d5c8cac1825c2333d8ce39d`,
+  TURING_A `0xC597`) and `clc997.h` (SHA-256
+  `28a7aa21e99c65818b23ba0b61840bd235c0da39944aa43d1bf6bcd6ddd8c9aa`,
+  ADA_A `0xC997`): the class numbers, and that each method of the clear
+  has the offset, fields and values of `clb197.h` and `clc797.h`.
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
   OE4T keeps it, https://github.com/OE4T/linux-nvgpu, commit
   `7fbefcbf4b39643ab414454e6e4154865b333757` (tag `l4t/l4t-r32.7.6`,
@@ -1042,7 +1053,11 @@ they belong to.
   `src/nouveau/compiler/nak/sm70_encode.rs` (SHA-256
   `cd45b5d3690316da9b991a5e5919c68833ab54ea04575c9f14cab41ea6784cd0`:
   `set_mem_order`, the memory-order field [80:77], scope [78:77] and
-  order [80:79] before SM80, one 4-bit code from SM80). The SET_SPA_VERSION
+  order [80:79] before SM80, one 4-bit code from SM80). Also for the 3D
+  class of Pascal to Ada (`src/hostisa/nvrm/cls3d.lisp`):
+  `src/nouveau/vulkan/nvk_cmd_clear.c` and `nvk_cmd_draw.c` (the state of a
+  clear, a linear target's 128-byte alignment) and
+  `src/nouveau/headers/nv_push.h` (the 3D class on subchannel 0). The SET_SPA_VERSION
   of Turing, `0x0705`, which NVK does not send, is *from memory
   (unverified)*; the RTX 2080 ran with it.
   - `src/common/sdk/nvidia/inc/class/clc7c0.h` (SHA-256

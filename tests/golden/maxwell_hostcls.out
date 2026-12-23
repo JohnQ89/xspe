@@ -1,0 +1,6 @@
+before: guest class B197 no-operation 40 format 2 224
+after: guest class B197 no-operation 40 format 2 224
+host B197 no-operation 7 field 12 value 1 word 100, host-only 3 15
+host C797 no-operation 8 field 34
+host-only of the guest absent, set-color-target-format of the host absent, host-only of C797 absent
+[exit 0]

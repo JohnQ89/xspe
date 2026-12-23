@@ -47,6 +47,7 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/format.lisp
         ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
         ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/mxcls.lisp
         ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_nvgpu_methods}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_nvgpu_qmd}.lisp

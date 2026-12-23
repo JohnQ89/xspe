@@ -1,0 +1,156 @@
+;;;; clear3d.lisp - live test of the 3D class: one clear of a rectangle in a video memory buffer, every pixel compared.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The target is 64 by 32 pixels of A8R8G8B8 with a pitch of 96 pixels, 4 KiB into the buffer. The whole
+;;;; buffer is filled with a word that names its place, so a write past the rectangle, past the target's right edge
+;;;; (in the pitch) or before and after the target shows.
+
+(in-package :hostisa.nvrm)
+
+(defconstant +c3-bytes+ 32768)
+(defconstant +c3-at+ 4096)
+(defconstant +c3-w+ 64)
+(defconstant +c3-h+ 32)
+(defconstant +c3-pitch+ 384)
+(defconstant +c3-x0+ 5)
+(defconstant +c3-y0+ 3)
+(defconstant +c3-x1+ 37)
+(defconstant +c3-y1+ 21)
+(defconstant +c3-colour+ #xCC336699)    ; A 0.8, R 0.2, G 0.4, B 0.6 of 255
+(defconstant +c3-seq+ #x3D)             ; the semaphore's payload
+
+(defvar *c3-nv* (make-nvrm-linux))
+(defvar *c3-ex* (make-nvrm-linux-exec))
+(defvar *c3-mem* (make-nvrm-linux-mem))
+(declaim (type nvrm-linux *c3-nv*) (type nvrm-linux-exec *c3-ex*) (type nvrm-linux-mem *c3-mem*))
+
+(defun c3-fill-word (i)
+  "what word I of the buffer holds before the clear: never the colour, whose top byte is another"
+  (declare (type u32 i))
+  (logior #x5A000000 i))
+
+(defun c3-want (i)
+  "what word I of the buffer holds after the clear"
+  (declare (type u32 i))
+  (let ((b (* i 4)))
+    (declare (type u32 b))
+    (if (or (< b +c3-at+) (>= b (+ +c3-at+ (* +c3-pitch+ +c3-h+))))
+        (c3-fill-word i)
+        (let* ((o (- b +c3-at+)) (y (floor o +c3-pitch+)) (x (ash (- o (* y +c3-pitch+)) -2)))
+          (declare (type u32 o x y))
+          (if (and (>= x +c3-x0+) (< x +c3-x1+) (>= y +c3-y0+) (< y +c3-y1+))
+              +c3-colour+
+              (c3-fill-word i))))))
+
+(defun c3-clear (ex b)
+  "Send the clear and wait for the 3D engine's semaphore -> 1 or 0."
+  (declare (type nvrm-linux-exec ex) (type nvrm-linux-mem b))
+  (let ((len 0) (pb (nvrmx-cmd-base ex)) (st 0) (ws 0))
+    (declare (type u32 len pb ws) (type s32 st))
+    (host-nvrm-arg-clear)
+    (setq len (nvrm-arg-pb-emit-3d-clear 0 (+ (nvrmm-gpu-va b) (wrap 64 +c3-at+)) +c3-pitch+ +c3-w+ +c3-h+
+                                         (nvrm-3d-color-format :a8r8g8b8) +c3-x0+ +c3-y0+ +c3-x1+ +c3-y1+
+                                         #x3E4CCCCD #x3ECCCCCD #x3F19999A #x3F4CCCCD))
+    (when (= len 0)
+      (host-write-string "  the clear was not built") (host-newline)
+      (return-from c3-clear 0))
+    (incf len (nvrm-arg-pb-emit-3d-release len (+ (nvrmx-buf-gpu-va ex) (wrap 64 (nvrmx-sem-off ex))) +c3-seq+))
+    (host-nvrm-map-write-arg (nvrmx-buf-map ex) (wrap 64 pb) 0 len)
+    (setq st (nvrm-linux-exec-submit-pb ex pb len))
+    (when (= st 0) (setq ws (nvrm-linux-exec-wait-sem ex +c3-seq+ 3000)))
+    (when (= ws 0)
+      (host-write-string "  no semaphore: submit=") (host-write-hex (wrap 32 st) 8)
+      (host-write-string " word=")
+      (host-write-hex (host-nvrm-map-read32 (nvrmx-buf-map ex) (wrap 64 (nvrmx-sem-off ex))) 8)
+      (host-newline))
+    ws))
+
+(defun c3-compare (m)
+  "Compare every word of the buffer mapped at M and print the first few that differ -> their number."
+  (declare (type u32 m))
+  (let ((bad 0))
+    (declare (type u32 bad))
+    (dotimes (i (floor +c3-bytes+ 4))
+      (let ((got (host-nvrm-map-read32 m (wrap 64 (* i 4)))) (want (c3-want i)))
+        (declare (type u32 got want))
+        (when (/= got want)
+          (when (< bad 8)
+            (host-write-string "  byte ") (host-write-hex (* i 4) 4)
+            (host-write-string " got ") (host-write-hex got 8)
+            (host-write-string " want ") (host-write-hex want 8)
+            (host-newline))
+          (incf bad))))
+    bad))
+
+(defun c3-run (ex n b)
+  "Fill, clear and compare -> 1 or 0."
+  (declare (type nvrm-linux-exec ex) (type nvrm-linux n) (type nvrm-linux-mem b))
+  (when (= (nvrm-linux-mem-alloc b ex n +c3-bytes+ 1 1) 0)
+    (host-write-string "  no buffer: step=") (host-write-udec (nvrmm-fail-step b))
+    (host-write-string " err=") (host-write-hex (wrap 32 (nvrmm-last-err b)) 8)
+    (host-newline)
+    (return-from c3-run 0))
+  (let ((m (nvrmm-map b)) (bad 0))
+    (declare (type u32 m bad))
+    (dotimes (i (floor +c3-bytes+ 4))
+      (host-nvrm-map-write32 m (wrap 64 (* i 4)) (c3-fill-word i)))
+    (host-nvrm-fence)
+    ;; a read through the same BAR1 mapping: the writes before it have reached the card
+    (when (/= (host-nvrm-map-read32 m (wrap 64 (- +c3-bytes+ 4))) (c3-fill-word (- (floor +c3-bytes+ 4) 1)))
+      (host-write-string "  the buffer does not hold what the CPU wrote") (host-newline)
+      (return-from c3-run 0))
+    (when (= (c3-clear ex b) 0)
+      (return-from c3-run 0))
+    (setq bad (c3-compare m))
+    (host-write-string "nvrm_clear3d_hw: ") (nvrm-say-sm (nvrmx-sm ex))
+    (host-write-string " class=") (host-write-hex (nvrmx-class-3d ex) 4)
+    (host-write-string " words=") (host-write-udec (floor +c3-bytes+ 4))
+    (host-write-string " cleared=") (host-write-udec (* (- +c3-x1+ +c3-x0+) (- +c3-y1+ +c3-y0+)))
+    (host-write-string " wrong=") (host-write-udec bad)
+    (host-newline)
+    (if (= bad 0) 1 0)))
+
+(define-entry main "main" ()
+  (let ((n *c3-nv*) (ex *c3-ex*) (b *c3-mem*) (ok 0) (skip 0) (st 0))
+    (declare (type u32 ok skip) (type s32 st))
+    (when (= (nvrm-linux-open n) 0)
+      (nvrm-linux-close n)
+      (host-write-string "SKIP: no usable /dev/nvidia* device") (host-newline)
+      (return-from main nil))
+    (when (or (= (nvrm-linux-rm-alloc-root n) 0)
+              (/= (nvrm-linux-rm-alloc-device n #xD0000001 0) 0)
+              (/= (nvrm-linux-rm-alloc-subdevice n #xD0000001 #xD0000002 0) 0)
+              (/= (nvrm-linux-rm-get-arch-info n #xD0000002) 0))
+      (nvrm-linux-close n)
+      (host-write-string "nvrm_clear3d_hw: FAIL (RM init)") (host-newline)
+      (return-from main nil))
+    (cond
+      ((= (nvrml-compute-class n) 0)
+       (setq skip 1)
+       (host-write-string "SKIP: ") (nvrm-say-sm (nvrml-sm n)) (host-write-string " is not in the SM table")
+       (host-newline))
+      ((= (nvrm-linux-exec-open ex n #x10000) 0)
+       (host-write-string "  exec-open step=") (host-write-udec (nvrmx-fail-step ex))
+       (host-write-string " err=") (host-write-hex (wrap 32 (nvrmx-last-err ex)) 8)
+       (host-newline))
+      ;; a card of the SM table whose 3D class does not come up is what this test is for: no skip
+      ((= (nvrmx-h3d ex) 0)
+       (host-write-string "  no 3D object of class ") (host-write-hex (nvrm-3d-class-for-sm (nvrml-sm n)) 4)
+       (host-write-string (if (= (nvrmx-step-3d ex) 1)
+                              ": RM refused it, err="
+                              ": the channel stopped at its bind, err="))
+       (host-write-hex (wrap 32 (nvrmx-err-3d ex)) 8)
+       (host-newline))
+      (t (setq ok (c3-run ex n b))))
+    ;; the channel goes first: after a semaphore that never came the GPU may still write the buffer
+    (setq st (nvrm-linux-exec-stop ex n))
+    (when (/= (nvrm-linux-mem-free b n) 0) (setq ok 0))
+    (when (/= (nvrm-linux-exec-close ex n) 0) (setq ok 0))
+    (when (/= st 0)
+      (setq ok 0)
+      (host-write-string "  a free failed: ") (host-write-hex (wrap 32 st) 8) (host-newline))
+    (nvrm-linux-close n)
+    (when (= skip 0)
+      (host-write-string (if (= ok 1) "nvrm_clear3d_hw: PASS" "nvrm_clear3d_hw: FAIL"))
+      (host-newline)))
+  nil)

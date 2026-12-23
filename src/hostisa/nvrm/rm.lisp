@@ -4,7 +4,8 @@
 ;;;; Shared across host OS transports (Windows WDDM src/hostisa/d3dkmt/nv.lisp and Linux /dev/nvidia*
 ;;;; src/hostisa/nvrm/linux.lisp). Class numbers, control commands, architecture IDs and RM parameter
 ;;;; structs follow [NVRM-ABI] (NVIDIA/open-gpu-kernel-modules 620.85.02 MIT SDK headers); compute and
-;;;; I2M method offsets follow [OPENGPUDOC] (classes/compute/clc7c0.h and clc9c0.h, MIT).
+;;;; I2M method offsets follow [OPENGPUDOC] (classes/compute/clc7c0.h and clc9c0.h, MIT), the 3D classes' numbers
+;;;; its classes/3d/clc097.h, clc197.h, clc597.h, clc797.h and clc997.h; their methods are cls3d.lisp's.
 
 (in-package :hostisa.nvrm)
 
@@ -92,20 +93,25 @@
       ("KEPLER_CHANNEL_GROUP_A" #x0000A06C)
       ("MAXWELL_CHANNEL_GPFIFO_A" #x0000B06F)
       ("PASCAL_CHANNEL_GPFIFO_A" #x0000C06F)
+      ("PASCAL_A" #x0000C097)                                ; the 3D classes: [OPENGPUDOC] classes/3d
+      ("PASCAL_B" #x0000C197)
       ("PASCAL_COMPUTE_A" #x0000C0C0)
       ("PASCAL_COMPUTE_B" #x0000C1C0)
       ("VOLTA_USERMODE_A" #x0000C361)
       ("VOLTA_CHANNEL_GPFIFO_A" #x0000C36F)
       ("TURING_USERMODE_A" #x0000C461)
       ("TURING_CHANNEL_GPFIFO_A" #x0000C46F)
+      ("TURING_A" #x0000C597)
       ("TURING_COMPUTE_A" #x0000C5C0)
       ("AMPERE_USERMODE_A" #x0000C561)
       ("AMPERE_CHANNEL_GPFIFO_A" #x0000C56F)
       ("HOPPER_USERMODE_A" #x0000C661)
       ("AMPERE_CHANNEL_GPFIFO_B" #x0000C76F)
+      ("AMPERE_B" #x0000C797)
       ("AMPERE_COMPUTE_B" #x0000C7C0)
       ("HOPPER_CHANNEL_GPFIFO_A" #x0000C86F)
       ("BLACKWELL_CHANNEL_GPFIFO_A" #x0000C96F)
+      ("ADA_A" #x0000C997)
       ("ADA_COMPUTE_A" #x0000C9C0)
       ;; Usermode & USERD offsets ([NVRM-ABI] clc361.h, clc56f.h)
       ("NVC361_NV_USERMODE_SIZE" #x00010000)
@@ -191,6 +197,7 @@
       ("NVRM_LAUNCH_DMA_INLINE_PITCH" #x00000011)
       ("NVRM_LOAD_INLINE_DATA" #x01B4)
       ("NVRM_COMPUTE_SUBCH" 1)
+      ("NVRM_3D_SUBCH" 0)                                    ; [MESATU] nv_push.h: 3D 0, compute 1
       ("NVRM_COMP_SET_OBJECT" #x0000)
       ("NVRM_INVALIDATE_SHADER_CACHES" #x021C)
       ("NVRM_SET_SHADER_SHARED_MEMORY_WINDOW_A" #x02A0)
@@ -339,7 +346,7 @@
 
 ;;; ---- The SMs xspe drives: one declared table, read at run time and by the configure -------------------
 ;;;
-;;; One form a line: (defnvrm-sm SM "CHIPS" "COMPUTE" "CHANNEL" "GPFIFO" QMD SMEM-KIB "SPA"). CHIPS is a
+;;; One form a line: (defnvrm-sm SM "CHIPS" "COMPUTE" "CHANNEL" "GPFIFO" QMD SMEM-KIB "SPA" "3D"). CHIPS is a
 ;;; regular expression of the DEFGPUCHIP names of src/isa/vk/gpus.lisp with this SM (GP100 is sm60, GP102..
 ;;; GP108 sm61, TU102..TU117 are sm75, GA102..GA107 sm86, AD102..AD107 sm89; GA100 is sm80): cmake/nvrmsm.cmake
 ;;; reads these lines and gives XSPE_GPU=nvrm no GPU slot on another chip, with the reason, once. COMPUTE,
@@ -347,11 +354,12 @@
 ;;; clc0c0.h, clc1c0.h, clc06f.h, clc5c0.h, clc46f.h, clc7c0.h, clc56f.h, clc9c0.h), QMD the major version of
 ;;; the compute class's QMD (qmd1.lisp, qmd2.lisp, qmd3.lisp), SMEM-KIB the largest shared-memory carveout of
 ;;; an SM ([MESATU] nouveau_device.c: Pascal GP100 64 KiB and GP10x 96 KiB, Turing 32 or 64 KiB, Ampere GA10x
-;;; and Ada up to 100 KiB) and SPA the SET_SPA_VERSION payload. A GPU whose SM has no row is refused, named,
-;;; once (src/present/nvrmframe.lisp).
+;;; and Ada up to 100 KiB), SPA the SET_SPA_VERSION payload and 3D the 3D class ([OPENGPUDOC] classes/3d: its
+;;; number; which chip has it is by the family's name *(unverified)*), whose method table cls3d.lisp names. A GPU
+;;; whose SM has no row is refused, named, once (src/present/nvrmframe.lisp).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *nvrm-sms* nil "rows (SM CHIPS COMPUTE CHANNEL GPFIFO QMD SMEM-KIB SPA) of the SMs xspe drives, in SM order")
+  (defvar *nvrm-sms* nil "rows (SM CHIPS COMPUTE CHANNEL GPFIFO QMD SMEM-KIB SPA 3D) of the SMs xspe drives, in SM order")
   (defun nvrm-sm-row-value (row field)
     (ecase field
       (:sm (first row))
@@ -360,21 +368,22 @@
       (:gpfifo (nvrm-const-value (fifth row)))
       (:qmd (sixth row))
       (:smem-kib (seventh row))
-      (:spa (nvrm-const-value (eighth row))))))
+      (:spa (nvrm-const-value (eighth row)))
+      (:class-3d (nvrm-const-value (nth 8 row))))))
 
-(defmacro defnvrm-sm (sm chips compute channel gpfifo qmd smem-kib spa)
+(defmacro defnvrm-sm (sm chips compute channel gpfifo qmd smem-kib spa class-3d)
   "Declare that xspe drives SM (gpus.lisp's chips matching CHIPS) with these classes, QMD version and limits."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *nvrm-sms*
-           (sort (cons (list ,sm ,chips ,compute ,channel ,gpfifo ,qmd ,smem-kib ,spa)
+           (sort (cons (list ,sm ,chips ,compute ,channel ,gpfifo ,qmd ,smem-kib ,spa ,class-3d)
                        (remove ,sm *nvrm-sms* :key #'first))
                  #'< :key #'first))))
 
-(defnvrm-sm 60 "GP100" "PASCAL_COMPUTE_A" "PASCAL_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_MAXWELL" 1 64 "NVRM_SPA_VERSION_PASCAL_60")
-(defnvrm-sm 61 "GP10[2-8]" "PASCAL_COMPUTE_B" "PASCAL_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_MAXWELL" 1 96 "NVRM_SPA_VERSION_PASCAL_61")
-(defnvrm-sm 75 "TU1[01][0-9]" "TURING_COMPUTE_A" "TURING_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 2 64 "NVRM_SPA_VERSION_TURING")
-(defnvrm-sm 86 "GA10[2-7]" "AMPERE_COMPUTE_B" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_AMPERE")
-(defnvrm-sm 89 "AD10[2-7]" "ADA_COMPUTE_A" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_ADA")
+(defnvrm-sm 60 "GP100" "PASCAL_COMPUTE_A" "PASCAL_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_MAXWELL" 1 64 "NVRM_SPA_VERSION_PASCAL_60" "PASCAL_A")
+(defnvrm-sm 61 "GP10[2-8]" "PASCAL_COMPUTE_B" "PASCAL_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_MAXWELL" 1 96 "NVRM_SPA_VERSION_PASCAL_61" "PASCAL_B")
+(defnvrm-sm 75 "TU1[01][0-9]" "TURING_COMPUTE_A" "TURING_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 2 64 "NVRM_SPA_VERSION_TURING" "TURING_A")
+(defnvrm-sm 86 "GA10[2-7]" "AMPERE_COMPUTE_B" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_AMPERE" "AMPERE_B")
+(defnvrm-sm 89 "AD10[2-7]" "ADA_COMPUTE_A" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_ADA" "ADA_A")
 
 (defmacro nvrm-sm-select (sm field)
   "FIELD of SM's row of the SM table, or 0 when xspe does not drive SM."
@@ -392,6 +401,11 @@
   "The compute class of numeric SM code SM (60 -> 0xC0C0, 61 -> 0xC1C0, 75 -> 0xC5C0, 86 -> 0xC7C0, 89 -> 0xC9C0), or 0."
   (declare (type u32 sm))
   (nvrm-sm-select sm :compute))
+
+(defun nvrm-3d-class-for-sm (sm)
+  "The 3D class of SM (60 -> 0xC097, 61 -> 0xC197, 75 -> 0xC597, 86 -> 0xC797, 89 -> 0xC997), or 0."
+  (declare (type u32 sm))
+  (nvrm-sm-select sm :class-3d))
 
 (defun nvrm-channel-class-for-sm (sm)
   "The GPFIFO channel class of SM (60 and 61 -> 0xC06F, 75 -> 0xC46F, 86 and 89 -> 0xC56F), or 0."

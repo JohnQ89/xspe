@@ -93,6 +93,8 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blit2d.out -P ${nvgpu_t}/f2ref.cmake)
     set_tests_properties(maxwell_blit2d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# one class number registered for the guest's GPU and for the host's card (mxcls.lisp, DEFINE-MX-HOST-CLASS)
+xspe_eval_test(maxwell_hostcls ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/hostcls.lisp)
 # the GA10F's compute launch (compute.lisp, model/ga10f.lisp, gen/qmd3.lisp): the model's classes, a QMD 3.0 with
 # the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's scheduling actions, NOP and the dependence counter down and up
 xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f} ${nvgpu_t}/qmd3.lisp)

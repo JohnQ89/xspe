@@ -53,6 +53,7 @@
     #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset
     ;; register files, class tables, QMD/TIC/SPH accessors, and texel formats (Slice 4)
     #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+
+    #:define-mx-host-class #:mx-method-index #:mx-field-find
     #:mxr #:mxf #:mxw #:mxv #:mxq-word #:mxq-with #:mxqv #:mxs #:mxsv #:maxwell-channel-share
     #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+
     #:+mme-code-words+ #:+mme-starts+ #:+mme-params+

@@ -22,7 +22,7 @@
 ;;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_regen checks this file against a
-;;;; fresh run. src/dev/gpu/nvgpu/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER
+;;;; fresh run. src/dev/gpu/nvgpu/mxcls.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER
 ;;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.
 
 (in-package :dev.gpu.nvgpu)

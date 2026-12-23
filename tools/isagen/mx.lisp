@@ -9,7 +9,7 @@
 ;;;; It reads NVIDIA's open-gpu-doc class headers ([OPENGPUDOC] in docs/refs.md, MIT) and writes the forms that
 ;;;; src/isa/sm53 reads:
 ;;;;
-;;;;   part methods (gen/methods.lisp; defmx.lisp reads them):
+;;;;   part methods (gen/methods.lisp; mxcls.lisp reads them):
 ;;;;     (define-mx-class ENGINE #xCLASS "NAME" "HEADER"
 ;;;;       (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N) ...) ...))
 ;;;;       ...)
@@ -565,7 +565,7 @@
              (emit-line))
             (t
              (made (or test "maxwell_regen")) (emit-line " against a")
-             (emit-line ";;;; fresh run. src/dev/gpu/nvgpu/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER")
+             (emit-line ";;;; fresh run. src/dev/gpu/nvgpu/mxcls.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER")
              (emit-line ";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.")
              (emit-line))))
     (emit-line "(in-package :dev.gpu.nvgpu)")

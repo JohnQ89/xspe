@@ -204,6 +204,10 @@
 (defvar *nvrm-ref-refuse-dma* 0 "a handle whose RM_MAP_MEMORY_DMA fails, for the same")
 (defvar *nvrm-ref-refuse-open* nil "true while every open of a device node fails, for the same")
 (defvar *nvrm-ref-refuse-mmap* nil "true while every mmap fails, for the same")
+(defvar *nvrm-ref-refuse-class* 0 "a class whose RM_ALLOC fails, for a test of what goes on without it")
+(defvar *nvrm-ref-refuse-bind* 0 "a 3D class whose SET_OBJECT stops the channel, for the same")
+(defvar *nvrm-ref-hung* nil "true once the channel stopped: it does nothing more until another is made")
+(defvar *nvrm-ref-bound-3d* 0 "the class SET_OBJECT bound to the 3D subchannel, 0: none")
 (defvar *nvrm-ref-lins* nil "handles RM_MAP_MEMORY mapped and RM_UNMAP_MEMORY has not: a test sees one that is left")
 (defvar *nvrm-ref-freed* nil "the handles RM_FREE freed, the last first")
 (defvar *nvrm-ref-ctl-fd* -1)
@@ -269,7 +273,11 @@
         *nvrm-ref-gp-va* 0
         *nvrm-ref-gp-put* 0
         *nvrm-ref-gp-get* 0
-        *nvrm-ref-prog-region* 0)
+        *nvrm-ref-prog-region* 0
+        *nvrm-ref-refuse-class* 0
+        *nvrm-ref-refuse-bind* 0
+        *nvrm-ref-hung* nil
+        *nvrm-ref-bound-3d* 0)
   nil)
 
 (defun nvrm-ref-open (path n)
@@ -316,9 +324,15 @@
     (when m (nvrm-ref-vec-set32 (third m) (- va (first m)) v)))
   nil)
 
+(defun nvrm-ref-bind-3d (class)
+  "SET_OBJECT of CLASS on the 3D subchannel: the class of an object the channel has, or the channel stops"
+  (if (and (find class *nvrm-ref-objects* :key #'fourth) (/= class *nvrm-ref-refuse-bind*))
+      (setq *nvrm-ref-bound-3d* class)
+      (setq *nvrm-ref-hung* t)))
+
 (defun nvrm-ref-fire-doorbell ()
   (let ((ring *nvrm-ref-gp-va*))
-    (when (/= ring 0)
+    (when (and (/= ring 0) (not *nvrm-ref-hung*))
       (loop while (/= *nvrm-ref-gp-get* *nvrm-ref-gp-put*) do
         (let* ((slot (logand *nvrm-ref-gp-get* #x3FF))
                (gva (+ ring (* slot 8)))
@@ -331,7 +345,7 @@
                (i2m-len 0) (i2m-out-hi 0) (i2m-out-lo 0) (i2m-armed nil)
                (qmd-va 0))
           (setq *nvrm-ref-gp-get* (mod (1+ slot) 1024))
-          (loop while (< idx pb-dwords) do
+          (loop while (and (< idx pb-dwords) (not *nvrm-ref-hung*)) do
             (let ((hdr (nvrm-ref-gpu-read-u32 (+ pb-va (* idx 4)))))
               (if (= hdr 0)
                   (incf idx)
@@ -353,6 +367,9 @@
                               (addr (logior (ash hi 32) lo)))
                          (when (= (logand op #x3) 2)
                            (nvrm-ref-gpu-write-u32 addr pay))))
+                      ;; of the 3D class the reference machine knows the bind alone: it draws and clears nothing
+                      ((and (= subch (nvrm-const "NVRM_3D_SUBCH")) (= meth (nvrm-3d-method set-object)))
+                       (nvrm-ref-bind-3d (logand (nvrm-ref-gpu-read-u32 (+ pb-va (* idx 4))) #xFFFF)))
                       ((= subch (nvrm-const "NVRM_COMPUTE_SUBCH"))
                        (dotimes (k cnt)
                          (let* ((m (+ meth (if (= mode 1) (* k 4) 0)))
@@ -393,6 +410,7 @@
 (defun nvrm-ref-rm-alloc-status (hnew hcls poff)
   "Do what allocating HNEW does besides making the object, by its parameters at POFF -> RM status."
   (cond
+    ((= hcls *nvrm-ref-refuse-class*) (return-from nvrm-ref-rm-alloc-status (nvrm-const "NV_STATUS_NOT_SUPPORTED")))
     ((and poff (or (= hcls (nvrm-const "NV01_MEMORY_SYSTEM")) (= hcls (nvrm-const "NV01_MEMORY_LOCAL_USER"))))
      (let ((size (nvrm-ref-get (+ poff (nvrm-off "nv_memory_allocation_params" "size")) 8)))
        ;; the reference machine has as much system memory as video memory; NV_ERR_NO_MEMORY ([NVRM-ABI] nvstatuscodes.h)
@@ -403,7 +421,9 @@
      (setq *nvrm-ref-gp-va* (nvrm-ref-get (+ poff (nvrm-off "nv_channel_alloc_params" "gp_fifo_offset")) 8)
            *nvrm-ref-userd* (nvrm-ref-get (+ poff (nvrm-off "nv_channel_alloc_params" "h_userd_memory")) 4)
            *nvrm-ref-gp-put* 0
-           *nvrm-ref-gp-get* 0)))
+           *nvrm-ref-gp-get* 0
+           *nvrm-ref-hung* nil
+           *nvrm-ref-bound-3d* 0)))
   0)
 
 (defun nvrm-ref-ioctl (fd request)
@@ -961,6 +981,26 @@ memory physically on the subdevice); updates vram-kib -> RM status."
   (declare (type u32 arg-off payload) (type u64 gpu-va))
   (nvrm-pb-emit-sem-release-body host-nvrm-arg-set32 arg-off gpu-va payload))
 
+(defun nvrm-arg-pb-emit-3d-bind (arg-off class-id)
+  "Write SET_OBJECT of the 3D class CLASS-ID on its subchannel at ARG-OFF -> 8 (bytes)."
+  (declare (type u32 arg-off class-id))
+  (nvrm-3d-emit-bind-body host-nvrm-arg-set32 arg-off class-id))
+
+(defun nvrm-arg-pb-emit-3d-release (arg-off gpu-va payload)
+  "Write the 3D engine's semaphore release of PAYLOAD at GPU-VA at ARG-OFF -> 20 (bytes)."
+  (declare (type u32 arg-off payload) (type u64 gpu-va))
+  (nvrm-3d-emit-release-body host-nvrm-arg-set32 arg-off gpu-va payload))
+
+(defun nvrm-arg-pb-emit-3d-clear (arg-off gpu-va pitch width height format x0 y0 x1 y1 r g b a)
+  "Write at ARG-OFF the 3D class's clear (cls3d.lisp) of pixels X0 <= x < X1, Y0 <= y < Y1 of a linear colour target
+-> bytes, or 0 for what it cannot do: an address or pitch that is no multiple of 128, a size past 16384, a rectangle
+that is empty or leaves the target."
+  (declare (type u32 arg-off pitch width height format x0 y0 x1 y1 r g b a) (type u64 gpu-va))
+  (if (or (= gpu-va 0) (/= (logand gpu-va 127) 0) (= pitch 0) (/= (logand pitch 127) 0) (> pitch #xFFFFFFF)
+          (> width 16384) (> height 16384) (>= x0 x1) (>= y0 y1) (> x1 width) (> y1 height))
+      0
+      (nvrm-3d-emit-clear-body host-nvrm-arg-set32 arg-off gpu-va pitch width height format x0 y0 x1 y1 r g b a)))
+
 (define-nvrm-sm89-builders nvrm-arg-sm89 host-nvrm-arg-get32 host-nvrm-arg-set32)
 (define-nvrm-sm61-kernels nvrm-arg-sm61 host-nvrm-arg-set32)
 
@@ -1109,6 +1149,11 @@ HUSERD 0 asks RM for the channel's own BAR1 USERD slot, as Pascal does ([NVDRIVE
   (declare (type nvrm-linux n) (type u32 hchannel hnew compute-class))
   (nvrm-linux-rm-alloc n (nvrml-rm-client n) hchannel hnew compute-class 0 0))
 
+(defun nvrm-linux-rm-alloc-3d (n hchannel hnew class-3d)
+  "Allocate the 3D class CLASS-3D under HCHANNEL, with no parameters as the compute class -> RM status."
+  (declare (type nvrm-linux n) (type u32 hchannel hnew class-3d))
+  (nvrm-linux-rm-alloc n (nvrml-rm-client n) hchannel hnew class-3d 0 0))
+
 (defun nvrm-linux-rm-schedule-group (n htsg enable)
   "Invoke NVA06C_CTRL_CMD_GPFIFO_SCHEDULE on TSG HTSG -> RM status."
   (declare (type nvrm-linux n) (type u32 htsg enable))
@@ -1146,6 +1191,9 @@ HUSERD 0 asks RM for the channel's own BAR1 USERD slot, as Pascal does ([NVDRIVE
   (hctxshare 0 :type u32)
   (hchannel 0 :type u32)
   (hcompute 0 :type u32)
+  (h3d 0 :type u32)                     ; the 3D object, 0: the channel has none, and the two fields below say why
+  (step-3d 0 :type u32)                 ; 0 no reason, 1 RM refused the object, 2 the channel stopped at its bind
+  (err-3d 0 :type s32)
   (husermode 0 :type u32)
   (userd-fd -1 :type s32)
   (userd-map 0 :type u32)
@@ -1164,6 +1212,7 @@ HUSERD 0 asks RM for the channel's own BAR1 USERD slot, as Pascal does ([NVDRIVE
   (cmd-bytes 0 :type u32)
   (sem-off #x2000 :type u32)
   (compute-class 0 :type u32)
+  (class-3d 0 :type u32)
   (usermode-class 0 :type u32)
   (work-token 0 :type u32)
   (next-hmem #xD0000100 :type u32)      ; the handle of the next buffer (nvrm-linux-mem-alloc)
@@ -1196,8 +1245,8 @@ USERD-HOBJ is the USERD memory object on Turing and later, or the channel itself
   nil)
 
 (defun nvrm-linux-exec-stop (e n)
-  "Free the doorbell, compute object, channel, context share and TSG: after it the GPU runs nothing of E, also after a
-hung dispatch, and buffers in E's virtual range may be freed. nvrm-linux-exec-close frees the rest
+  "Free the doorbell, 3D and compute objects, channel, context share and TSG: after it the GPU runs nothing of E, also
+after a hung dispatch, and buffers in E's virtual range may be freed. nvrm-linux-exec-close frees the rest
 -> first non-zero RM status or 0."
   (declare (type nvrm-linux-exec e) (type nvrm-linux n))
   (let ((hc (nvrml-rm-client n))
@@ -1219,6 +1268,9 @@ hung dispatch, and buffers in E's virtual range may be freed. nvrm-linux-exec-cl
     ;; On Pascal the USERD page is the channel's BAR1 page: release its mapping before the channel.
     (when (and (/= (nvrmx-userd-hobj e) 0) (= (nvrmx-userd-hobj e) (nvrmx-hchannel e)))
       (nvrm-linux-exec-unmap-userd e n))
+    (when (and (/= (nvrmx-h3d e) 0) (/= hc 0) (/= (nvrmx-hchannel e) 0))
+      (nvrm-linux-exec-record-free e (nvrm-linux-rm-free n hc (nvrmx-hchannel e) (nvrmx-h3d e)))
+      (setf (nvrmx-h3d e) 0))
     (when (and (/= (nvrmx-hcompute e) 0) (/= hc 0) (/= (nvrmx-hchannel e) 0))
       (nvrm-linux-exec-record-free e (nvrm-linux-rm-free n hc (nvrmx-hchannel e) (nvrmx-hcompute e)))
       (setf (nvrmx-hcompute e) 0))
@@ -1327,11 +1379,30 @@ doorbell, and the USERD page is the channel's BAR1 page ([NVDRIVER] fifo.rs, nod
     (setf (nvrmx-gp-put e) next-put)
     0))
 
-(defun nvrm-linux-exec-open (e n cmd-bytes)
-  "Allocate VA space, sysmem ring/USERD/workspace, TSG, ctxshare, channel, compute object and doorbell -> 1 or 0.
+(defconstant +nvrm-step-bind-3d+ 25)    ; the fail step of an open whose channel stopped at the 3D class's bind
+
+(defun nvrm-linux-exec-bind-3d (e)
+  "Bind E's 3D class to its subchannel, in a pushbuffer of its own after the compute class's, and wait for the
+channel to pass it -> 0, or a negative errno."
+  (declare (type nvrm-linux-exec e))
+  (host-nvrm-arg-clear)
+  (let ((len (nvrm-arg-pb-emit-3d-bind 0 (nvrmx-class-3d e))) (st 0)
+        (sem (+ (nvrmx-sem-off e) 16)))   ; not the channel's own semaphore, whose payloads are its user's
+    (declare (type u32 len sem) (type s32 st))
+    (incf len (nvrm-arg-pb-emit-sem-release len (+ (nvrmx-buf-gpu-va e) (wrap 64 sem)) 1))
+    (host-nvrm-map-write-arg (nvrmx-buf-map e) #x2200 0 len)
+    (setq st (nvrm-linux-exec-submit-pb e #x2200 len))
+    (cond ((/= st 0) st)
+          ((= (nvrm-linux-exec-wait-u32 e sem 1 3000) 0) -110)
+          (t 0))))
+
+(defun nvrm-linux-exec-open-with (e n cmd-bytes class-3d)
+  "Allocate VA space, sysmem ring/USERD/workspace, TSG, ctxshare, channel, the object of CLASS-3D unless
+that is 0, compute object and doorbell -> 1 or 0. RM's refusal of the 3D object alone leaves the channel without it
+(H3D 0).
 Pascal (QMD v2.01) maps the channel's BAR1 USERD and has no USERMODE object; Turing and later map a USERD
 memory object and a USERMODE doorbell page."
-  (declare (type nvrm-linux-exec e) (type nvrm-linux n) (type u32 cmd-bytes))
+  (declare (type nvrm-linux-exec e) (type nvrm-linux n) (type u32 cmd-bytes class-3d))
   (let ((hc (nvrml-rm-client n))
         (hdev (nvrml-hdevice n))
         (hsub (nvrml-hsubdevice n))
@@ -1344,7 +1415,7 @@ memory object and a USERMODE doorbell page."
     (when (or (= hc 0) (= hdev 0) (= hsub 0) (= comp-cls 0)
               (and (= um-cls 0) (/= (nvrm-qmd-major-for-class comp-cls) 1)))
       (setf (nvrmx-fail-step e) 1 (nvrmx-last-err e) -22)
-      (return-from nvrm-linux-exec-open 0))
+      (return-from nvrm-linux-exec-open-with 0))
     (let* ((cmd-base #x3000)
            (buf-sz (wrap 32 (logand (+ (wrap 64 cmd-base) (wrap 64 min-cmd) 4095) (lognot 4095))))
            (st 0)
@@ -1374,14 +1445,15 @@ memory object and a USERMODE doorbell page."
             (nvrmx-sem-off e) #x2000
             (nvrmx-sm e) (nvrml-sm n)
             (nvrmx-compute-class e) comp-cls
+            (nvrmx-class-3d e) class-3d
             (nvrmx-usermode-class e) um-cls)
       ;; 2. VA space (FERMI_VASPACE_A)
       (setq st (nvrm-linux-rm-alloc-vaspace n hdev #xD0000010))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 2 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 2 st)))
       (setf (nvrmx-hvaspace e) #xD0000010)
       ;; 3. Virtual range (40-bit VA, above 0xFE000000/0xFF000000 windows)
       (setq st (nvrm-linux-rm-alloc-virt-range n hdev (nvrmx-hvaspace e) #xD0000011 va-lo va-hi))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 3 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 3 st)))
       (setf (nvrmx-hvirt e) #xD0000011)
       ;; 4. USERD in 4096B VRAM (NV01_MEMORY_LOCAL_USER) + fresh /dev/nvidiaN BAR1 mmap
       ;;    (sysmem USERD intermittently fails RM_ALLOC(channel) with NV_ERR_INVALID_ADDRESS = 30
@@ -1389,91 +1461,100 @@ memory object and a USERMODE doorbell page."
       ;;    USERMODE object: the channel's BAR1 USERD page is mapped from the channel handle instead (7b).
       (when (/= um-cls 0)
         (setq st (nvrm-linux-rm-alloc-vram n hdev #xD0000012 4096 attr-u attr2))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 4 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 4 st)))
         (setf (nvrmx-huserd e) #xD0000012
               (nvrmx-userd-hobj e) #xD0000012)
         (setq fd (host-nvrm-open "/dev/nvidia" (sext 32 (nvrml-minor n))))
-        (when (< fd 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 5 fd)))
+        (when (< fd 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 5 fd)))
         (setf (nvrmx-userd-fd e) fd)
         (setq st (nvrm-linux-rm-map-memory n hdev (nvrmx-huserd e) 0 4096 0 fd))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 6 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 6 st)))
         (setf (nvrmx-userd-lin e) (nvrm-get pbase "nvos33_parameters" "p_linear_address"))
         (setq m (host-nvrm-map fd 0 4096))
-        (when (= m 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 7 (- (host-nvrm-errno)))))
+        (when (= m 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 7 (- (host-nvrm-errno)))))
         (setf (nvrmx-userd-map e) m)
         (host-nvrm-map-zero m 0 4096))
       ;; 5. Unified GPFIFO/sem/pushbuffer/workspace sysmem + fresh /dev/nvidiactl mmap + GPU VA map
       (setq st (nvrm-linux-rm-alloc-sysmem n hdev #xD0000013 (wrap 64 buf-sz) attr-b attr2))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 8 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 8 st)))
       (setf (nvrmx-hbuf e) #xD0000013)
       (setq fd (host-nvrm-open "/dev/nvidiactl" -1))
-      (when (< fd 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 9 fd)))
+      (when (< fd 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 9 fd)))
       (setf (nvrmx-buf-fd e) fd)
       (setq st (nvrm-linux-rm-map-memory n hdev (nvrmx-hbuf e) 0 (wrap 64 buf-sz) 0 fd))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 10 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 10 st)))
       (setf (nvrmx-buf-lin e) (nvrm-get pbase "nvos33_parameters" "p_linear_address"))
       (setq m (host-nvrm-map fd 0 (wrap 64 buf-sz)))
-      (when (= m 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 11 (- (host-nvrm-errno)))))
+      (when (= m 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 11 (- (host-nvrm-errno)))))
       (setf (nvrmx-buf-map e) m)
       (host-nvrm-map-zero m 0 buf-sz)
       (setq st (nvrm-linux-rm-map-memory-dma n hdev (nvrmx-hvirt e) (nvrmx-hbuf e) 0 (wrap 64 buf-sz)
                                              (nvrm-const "NVOS46_FLAGS_CACHE_SNOOP_ENABLE") 0))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 12 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 12 st)))
       (setf (nvrmx-buf-gpu-va e) (nvrm-get 0 "nvos46_parameters" "dma_offset"))
       ;; 6. TSG (KEPLER_CHANNEL_GROUP_A) + context share (FERMI_CONTEXT_SHARE_A)
       (setq st (nvrm-linux-rm-alloc-channel-group n hdev (nvrmx-hvaspace e) #xD0000014 gr0))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 13 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 13 st)))
       (setf (nvrmx-htsg e) #xD0000014)
       (setq st (nvrm-linux-rm-alloc-ctxshare n (nvrmx-htsg e) (nvrmx-hvaspace e) #xD0000015
                                              (nvrm-const "NV_CTXSHARE_ALLOCATION_FLAGS_SUBCONTEXT_SYNC")))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 14 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 14 st)))
       (setf (nvrmx-hctxshare e) #xD0000015)
       ;; 7. GPFIFO channel (PASCAL_CHANNEL_GPFIFO_A / TURING_CHANNEL_GPFIFO_A / AMPERE_CHANNEL_GPFIFO_A) under TSG
       (setq st (nvrm-linux-rm-alloc-channel n (nvrmx-htsg e) (nvrmx-hctxshare e) (nvrmx-huserd e)
                                             (nvrmx-buf-gpu-va e) (nvrmx-gp-entries e) gr0 #xD0000016))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 15 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 15 st)))
       (setf (nvrmx-hchannel e) #xD0000016)
       ;; 7b. Pre-Volta USERD: the channel's 512-byte BAR1 page, mapped from the channel handle
       ;; ([NVDRIVER] node.rs, channel.rs), then mmapped. The GPPUT write is the doorbell.
       (when (= um-cls 0)
         (setq fd (host-nvrm-open "/dev/nvidia" (sext 32 (nvrml-minor n))))
-        (when (< fd 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 19 fd)))
+        (when (< fd 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 19 fd)))
         ;; the close unmaps by this handle and closes the descriptor only with it, also when the mapping fails
         (setf (nvrmx-userd-fd e) fd
               (nvrmx-userd-hobj e) (nvrmx-hchannel e))
         (setq st (nvrm-linux-rm-map-memory n hdev (nvrmx-hchannel e) 0 512 0 fd))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 20 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 20 st)))
         (setf (nvrmx-userd-lin e) (nvrm-get pbase "nvos33_parameters" "p_linear_address"))
         (setq m (host-nvrm-map fd 0 512))
-        (when (= m 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 21 (- (host-nvrm-errno)))))
+        (when (= m 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 21 (- (host-nvrm-errno)))))
         (setf (nvrmx-userd-map e) m)
         (host-nvrm-map-zero m 0 512))
-      ;; 8. Compute engine object (0xC0C0/0xC1C0 Pascal / 0xC5C0 Turing / 0xC7C0 Ampere / 0xC9C0 Ada)
+      ;; 8. 3D engine object (0xC097/0xC197 Pascal / 0xC597 Turing / 0xC797 Ampere / 0xC997 Ada), before the compute
+      ;; object. With that one first the first clear of a GP107 (driver 580) faults: the graphics engine writes a
+      ;; buffer of its context at address 0. RM seems to map such buffers for the first object alone. A GA104 takes both.
+      ;; A refusal made nothing, so there is nothing to give back, and the channel goes on with compute alone.
+      (when (/= class-3d 0)
+        (setq st (nvrm-linux-rm-alloc-3d n (nvrmx-hchannel e) #xD0000019 class-3d))
+        (if (= st 0)
+            (setf (nvrmx-h3d e) #xD0000019)
+            (setf (nvrmx-step-3d e) 1 (nvrmx-err-3d e) st)))
+      ;; 8b. Compute engine object (0xC0C0/0xC1C0 Pascal / 0xC5C0 Turing / 0xC7C0 Ampere / 0xC9C0 Ada)
       (setq st (nvrm-linux-rm-alloc-compute n (nvrmx-hchannel e) #xD0000017 comp-cls))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 16 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 16 st)))
       (setf (nvrmx-hcompute e) #xD0000017)
       ;; 9. Schedule TSG & query workSubmitToken (Volta+ USERMODE doorbell only)
       (setq st (nvrm-linux-rm-schedule-group n (nvrmx-htsg e) 1))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 17 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 17 st)))
       (when (/= um-cls 0)
         (setq st (nvrm-linux-rm-get-work-submit-token n (nvrmx-hchannel e)))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 18 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 18 st)))
         (setf (nvrmx-work-token e)
               (nvrm-get 256 "nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params" "work_submit_token")))
       ;; 10. USERMODE doorbell (TURING_USERMODE_A 0xC461 / AMPERE_USERMODE_A 0xC561) under hsubdevice + mmap.
       ;; Pascal has none: its doorbell is the USERD GPPUT write of 7b.
       (when (/= um-cls 0)
         (setq st (nvrm-linux-rm-alloc-usermode n hsub #xD0000018 um-cls))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 19 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 19 st)))
         (setf (nvrmx-husermode e) #xD0000018)
         (setq fd (host-nvrm-open "/dev/nvidia" (sext 32 (nvrml-minor n))))
-        (when (< fd 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 20 fd)))
+        (when (< fd 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 20 fd)))
         (setf (nvrmx-um-fd e) fd)
         (setq st (nvrm-linux-rm-map-memory n hsub (nvrmx-husermode e) 0 um-sz 0 fd))
-        (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 21 st)))
+        (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 21 st)))
         (setf (nvrmx-um-lin e) (nvrm-get pbase "nvos33_parameters" "p_linear_address"))
         (setq m (host-nvrm-map fd 0 um-sz))
-        (when (= m 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 22 (- (host-nvrm-errno)))))
+        (when (= m 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 22 (- (host-nvrm-errno)))))
         (setf (nvrmx-um-map e) m))
       ;; 11. Emit compute bind (+ SET_PROGRAM_REGION on Pascal QMD v1) + initial semaphore release (payload 1)
       (host-nvrm-arg-clear)
@@ -1485,10 +1566,29 @@ memory object and a USERMODE doorbell page."
         (incf pb-len (nvrm-arg-pb-emit-sem-release pb-len (+ (nvrmx-buf-gpu-va e) (wrap 64 (nvrmx-sem-off e))) 1))
         (host-nvrm-map-write-arg (nvrmx-buf-map e) #x2100 0 pb-len)
         (setq st (nvrm-linux-exec-submit-pb e #x2100 pb-len)))
-      (when (/= st 0) (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 23 st)))
+      (when (/= st 0) (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 23 st)))
       (when (= (nvrm-linux-exec-wait-sem e 1 3000) 0)
-        (return-from nvrm-linux-exec-open (nvrm-linux-exec-fail e n 24 -110)))
+        (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n 24 -110)))
+      ;; 12. The 3D class's bind, once the channel is known to run
+      (when (/= (nvrmx-h3d e) 0)
+        (setq st (nvrm-linux-exec-bind-3d e))
+        (when (/= st 0)
+          (return-from nvrm-linux-exec-open-with (nvrm-linux-exec-fail e n +nvrm-step-bind-3d+ st))))
       1)))
+
+(defun nvrm-linux-exec-open (e n cmd-bytes)
+  "Open the channel with the compute class and, when RM and the GPU take it, the 3D class of N's SM -> 1 or 0. When
+H3D is 0 after a 1, STEP-3D and ERR-3D say why. A channel that stopped at the 3D class's bind runs nothing more, so all
+of it is given back and it is opened again without the 3D object."
+  (declare (type nvrm-linux-exec e) (type nvrm-linux n) (type u32 cmd-bytes))
+  (setf (nvrmx-step-3d e) 0 (nvrmx-err-3d e) 0)
+  (let ((ok (nvrm-linux-exec-open-with e n cmd-bytes (nvrm-3d-class-for-sm (nvrml-sm n)))))
+    (declare (type u32 ok))
+    (when (and (= ok 0) (= (nvrmx-fail-step e) +nvrm-step-bind-3d+))
+      (setf (nvrmx-step-3d e) 2 (nvrmx-err-3d e) (nvrmx-last-err e))
+      (setq ok (nvrm-linux-exec-open-with e n cmd-bytes 0)))
+    ok))
+
 
 ;;; ---- Video and system memory buffers with GPU addresses ----------------------------------------------
 ;;;
