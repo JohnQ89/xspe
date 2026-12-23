@@ -3789,6 +3789,10 @@ static int cm_find_package(Cmk *m, Strs *a)
 		strs_push(&f, "git");
 		int rc = cm_find(m, &f, 0);
 		strs_free(&f);
+		Strs adv = {0};
+		strs_push(&adv, "GIT_EXECUTABLE");
+		cm_mark_as_advanced(m, &adv);
+		strs_free(&adv);
 		const char *g = lookup(m, "GIT_EXECUTABLE");
 		setvar(m, "GIT_FOUND", g && !false_const(g) ? "TRUE" : "FALSE");
 		setvar(m, "Git_FOUND", g && !false_const(g) ? "TRUE" : "FALSE");
