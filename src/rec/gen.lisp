@@ -401,6 +401,14 @@
          (<= (third target) 32)
          (consp plan) (eq (car plan) :op) (eq (second plan) :word) (consp (fifth plan))))
 
+  (defun write-effective (w)
+    "when W is a word-0 narrow slot write on a vector host, unwrap (:op :word ...) to its inner :v128 plan;
+     otherwise return W unchanged. Returns (values effective-write kind)"
+    (let ((target (car w)) (plan (cdr w)))
+      (if (and (> +rec-nvscratch+ 0) (word0-slot-write-p target plan))
+          (values (cons target (fifth plan)) :v128)
+          (values w (plan-kind target plan)))))
+
   (defun plan-slots (plan &optional (kind :i64) (v128-p t))
     "the state slot names a plan (a value of KIND) reads at :v128 (V128-P true) or non-:v128 (V128-P nil)"
     (let ((memo (make-hash-table :test 'eq)))
@@ -607,8 +615,9 @@
         (setq held 1 need (max need 1)))
       (dolist (w (append (remove :store main :key #'caar)
                          (remove-if-not (lambda (w) (eq (caar w) :store)) main)))
-        (multiple-value-bind (n h) (plan-temps (cdr w) (plan-kind (car w) (cdr w)) class)
-          (setq need (max need (+ held n)) held (+ held h))))
+        (multiple-value-bind (ew kind) (write-effective w)
+          (multiple-value-bind (n h) (plan-temps (cdr ew) kind class)
+            (setq need (max need (+ held n)) held (+ held h)))))
       ;; the others' results stay taken (a temporary is dead at the
       ;; instruction's end only)
       (dolist (w then need)
@@ -753,20 +762,24 @@
                    "count an occurrence of KK -> is it the last (its reader frees the register)?"
                    (let ((rem (1- (gethash kk left 0))))
                      (setf (gethash kk left) rem)
-                     (when (or (> isel::*walk-static* 0)
-                               ;; a form that has not run yet got it from an operand before this one
-                               (and (= rem 0) (some (lambda (f) (member kk (car f) :test #'eql)) frames)))
+                     (when (> isel::*walk-static* 0)
                        (setf (gethash kk kept) t))
-                     (prog1 (and (= rem 0) (not (gethash kk kept)))
-                       (when frames (push kk (car (first frames))))))))
+                     (let ((outer (and (= rem 0) (not (gethash kk kept))
+                                       ;; an enclosing form still needs KK from an earlier operand:
+                                       ;; defer freeing KK until that outermost enclosing form finishes
+                                       (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t))))
+                       (when outer (incf (second outer)))
+                       (prog1 (and (= rem 0) (not (gethash kk kept)) (null outer))
+                         (when frames (push kk (first (first frames)))))))))
           (isel::walk-shared
            writes kind-of
            (lambda (p kind first args)
              ;; -> the registers of CLASS this value's reader frees after it
-             (let ((kk (kkey kind p)))
+             (let* ((kk (kkey kind p))
+                    ;; the form has run: nothing holds its operands for it any more
+                    (popped (and first (not (eq first :static)) (not (eq (car p) :leaf)) (pop frames)))
+                    (deferred (if popped (second popped) 0)))
                (setq most live)
-               ;; the form has run: nothing holds its operands for it any more
-               (when (and first (not (eq first :static)) (not (eq (car p) :leaf))) (pop frames))
                (prog1
                 (cond ((eq first :static)
                        ;; its register is a branch's: freed by its reader only if either's would be
@@ -791,10 +804,11 @@
                          (take (+ 1 extra))
                          (decf live (+ extra (reduce #'+ (remove nil args))))
                          (if (gethash kk shared) (if (last-p kk) 1 0) 1))))
+                (when (> deferred 0) (decf live deferred))
                 (when *shared-temps-trace* (push most (car *shared-temps-trace*))))))
            nil
            ;; a form's operands are read when it runs: what they gave it is held till then
-           (lambda (p kind) (declare (ignore p kind)) (push (list nil) frames)))
+           (lambda (p kind) (declare (ignore p kind)) (push (list nil 0) frames)))
           peak))))
 
   (defun count-bump (counts key)
@@ -905,16 +919,20 @@
     (when *variant-share-base-memo*
       (multiple-value-bind (hit found) (gethash writes *variant-share-base-memo*)
         (when found (return-from variant-share-base hit))))
-    (let* ((pwrites (writes-pool-operands writes))
-           (kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pwrites))
+    (let* ((raw-pwrites (writes-pool-operands writes))
+           (pwrites (mapcar (lambda (w) (nth-value 0 (write-effective w))) raw-pwrites))
+           (kinds (mapcar (lambda (w)
+                            (multiple-value-bind (ew kind) (write-effective w)
+                              (cons (car ew) kind)))
+                          raw-pwrites))
            (uses (path-uses pwrites (lambda (target) (cdr (assoc target kinds :test #'equal))))))
       (let ((result
               (and (some (lambda (e) (> (cdr e) 1)) uses)
                    ;; a write left out under a static test (PLAN-SAME): what it computes is not always there
-                   (notany (lambda (w)
-                             (and (not (eq (car (car w)) :store))
+                   (notany (lambda (w ew)
+                             (and (eq w ew) (not (eq (car (car w)) :store))
                                   (let ((same (plan-same (cdr w) (car w)))) (and same (not (eq same t))))))
-                           pwrites)
+                           raw-pwrites pwrites)
                    (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
                                                                 (declare (ignore kind))
                                                                 (and (eq (car p) :op) (implicit-result-p (second p)))))
@@ -2148,8 +2166,15 @@
                             (setq last-repeat t)
                             v))
                          (spilled
-                          (let ((r (progn (push (list nil) frames)
-                                          (prog1 (node-1 p kind want) (pop frames)))))
+                          (let* ((frame (list nil nil))
+                                 (r (progn (push frame frames)
+                                           (prog1 (node-1 p kind want) (pop frames)))))
+                            (dolist (du (nreverse (second frame)))
+                              (let ((dk (car du)) (dr (cdr du)))
+                                (push `(,(ecase dk (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
+                                (push `(,(ecase dk (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                        ,dr ,(if (and r (eq dk kind)) r 255))
+                                      forms)))
                             ;; computed where no definition reaches (one made in a static choice's other
                             ;; branch, or in a branch before this place): this is the one of the readers after
                             ;; it, as WALK-SHARED counts them, in the slot the value has already
@@ -2167,19 +2192,29 @@
                           (when (fourth def)
                             (decf (fourth def))
                             (when (= (fourth def) 0)
-                              (if (some (lambda (f) (member kk (car f) :test #'eql)) frames)
-                                  (setf (fourth def) nil)
-                                  (push `(,(ecase kind (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
-                                          ,(third def))
-                                        forms))))
-                          (when (and shared frames) (push kk (car (first frames))))
+                              (let ((outer (find-if (lambda (f) (member kk (first f) :test #'eql)) frames :from-end t)))
+                                (if outer
+                                    (progn
+                                      (setf (fourth def) nil)
+                                      (push (cons kind (third def)) (second outer)))
+                                    (push `(,(ecase kind (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                            ,(third def))
+                                          forms)))))
+                          (when (and shared frames) (push kk (first (first frames))))
                           (setq last-repeat t)
                           (third def))
                          (t
-                          (let ((r (progn (push (list nil) frames)
-                                          (prog1 (node-1 p kind (if (and shared (not share-want-p)) 255 want))
-                                            (pop frames)))))
-                            (when (and shared frames) (push kk (car (first frames))))
+                          (let* ((frame (list nil nil))
+                                 (r (progn (push frame frames)
+                                           (prog1 (node-1 p kind (if (and shared (not share-want-p)) 255 want))
+                                             (pop frames)))))
+                            (dolist (du (nreverse (second frame)))
+                              (let ((dk (car du)) (dr (cdr du)))
+                                (push `(,(ecase dk (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin)) ,dr) forms)
+                                (push `(,(ecase dk (:v128 'rec-vtemp-free) (:k64 'rec-ktemp-free) (:i64 'rec-temp-free))
+                                        ,dr ,(if (and r (eq dk kind)) r 255))
+                                      forms)))
+                            (when (and shared frames) (push kk (first (first frames))))
                             ;; a definition of its own here too, where none reaches (above)
                             (when shared
                               (let ((entry (list (cons kind p) path r (and (null path) (1- uses)) (share-hold share path))))
