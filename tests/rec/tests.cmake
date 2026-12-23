@@ -226,11 +226,17 @@ set_tests_properties(rec_waitcode_drop PROPERTIES PASS_REGULAR_EXPRESSION
     foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom mips vu)
         list(APPEND rec_vu1_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    # how many VF a block holds follows the plans: with AVX-512VL an upper's plan is on ymm registers and leaves the
+    # block most of its registers, without it the plan takes them all. One golden file for each
+    set(rec_vu1_golden rec_vu1_x86)
+    if(NOT XSPE_REC_V4)
+        set(rec_vu1_golden rec_vu1_x86_avx2)
+    endif()
     add_test(NAME rec_vu1_x86
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vu1_x86.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${rec_vu1_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp" -DNAME=rec_vu1_x86
-            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vu1_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/${rec_vu1_golden}.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_vu1_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vu1_x86 OPTS --workers ${xspe_rec_workers})
     set_property(GLOBAL PROPERTY xspe_input_rec_vu1_x86 "${rec_vu1_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/vudiff.lisp")
