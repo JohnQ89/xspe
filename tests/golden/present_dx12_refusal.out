@@ -1,0 +1,25 @@
+present: texture format present-refusal-surface (#x1F2A0) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+ok tex no-format said once, counted twice
+present: texture format ? (#x1F2A1) sampled has no Direct3D 12 format; its blocks are decoded on the GPU
+ok tex decoded said once, counted twice
+present: texture format ? (#x20001) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+present: texture format ? (#x20002) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+present: texture format ? (#x20003) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+present: texture format ? (#x20004) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+present: texture format ? (#x20005) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+present: texture format ? (#x20006) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+ok 8-entry cap caps said at 8 while counting every refusal
+ok dx12gfx reset clears refusal count, said, and decoded
+present: texture format present-refusal-surface (#x1F2A0) sampled has no Direct3D 12 format; drawn without it, and counted in the status line
+ok after reset, same format is reported again
+present: render target 64x64 of surface format ? (#x1F2B0) has no Direct3D 12 format under this build's limits; not made
+ok first refused colour target returns why=2
+ok repeat refused colour target returns why=2
+present: render target 64x64 of surface format present-refusal-surface (#x1F2A0) has no Direct3D 12 format under this build's limits; not made
+ok refused depth target returns why=2
+present: render target 64x64 of surface format ? (#x1F2C0) has no Direct3D 12 format under this build's limits; not made
+ok present-target-of refuses unsupported clear format
+ok pr-refusal counts 4 refusals and says 3 distinct formats
+present: 4 times a render target was not made for want of a Direct3D 12 format
+ok present-reset clears pr-refusal
+[exit 0]

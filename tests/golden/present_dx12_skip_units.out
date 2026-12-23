@@ -1,4 +1,4 @@
-dx12: refused render target format=16777215 depth=0
+present: render target 64x64 of surface format ? (#xFFFFFF) has no Direct3D 12 format under this build's limits; not made
 ok skip on target refusal does not call present-draw-units
 ok skip on pipeline refusal does not call present-draw-units
 ok unit refusal returns reason and skips draw-bind

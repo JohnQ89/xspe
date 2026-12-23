@@ -11,7 +11,8 @@
   (:export
     ;; presenter state (dx12state.lisp / dx12frame.lisp)
     #:present #:make-present #:*present* #:*present-gfx*
-    #:pr-open #:pr-frames #:pr-width #:pr-height
+    #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-refusal
+    #:texrefusal-count #:texrefusal-said
     #:pr-device #:pr-root-sig
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
@@ -32,6 +33,8 @@
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img
     #:dgx-root-sig #:dgx-saved-root-sig #:dgx-sync-gen #:dgx-last-image
+    #:dgx-refusal #:dgx-tex-decoded
+    #:present-dx12gfx-texture-no-format #:present-dx12gfx-texture-decoded
     #:present-dx12gfx-plan-fields #:present-dx12gfx-reset #:present-dx12gfx-set-targets
     #:present-dx12gfx-open-root-sig #:present-dx12gfx-close-root-sig #:present-dx12gfx-bump-sync
     #:present-dx12gfx-make-shader #:present-dx12gfx-store-prog

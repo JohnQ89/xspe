@@ -70,7 +70,7 @@ areas, before `src/isel` (whose pairs use it).
 
 | Guest-agnostic DX12 replay (`src/present/dx12gfx.lisp`) | Role |
 |---|---|
-| `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `dgx-refusal` holds the shared `texrefusal` record read by `present-replay-no-format` (DX12 is not counted yet, so it stays 0 while `dx12-log-refused-format` logs only the first refused format); `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
+| `dx12gfx.lisp` | guest-agnostic `core:gfx` + DXIL replay layer (`present-dx12gfx-*`), format/repack/writeback/unit-binding helpers, and dedicated root-signature lifecycle; `dgx-refusal` records refused and decoded texture formats through `present-dx12gfx-texture-no-format` and `present-dx12gfx-texture-decoded` (counted in `present-replay-no-format` and `present-replay-tex-decoded`), while `dx12frame.lisp` records refused render-target formats through `present-note-no-format` on `pr-refusal`; `src/sys/nx/gpupresent.lisp` wires SM53/SM86 DXIL translation (`isel::mxdxil`) and NVGPU events onto it with no per-pair file in `src/isel/` |
 
 The PS3 machine defines `rsx-event` again over `present-clear`,
 `present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1

@@ -23,7 +23,7 @@
   (color-img 0 :type u32) (depth-img 0 :type u32)
   (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (sync-gen 1 :type u64) (last-image 0 :type u32)
   (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
-  ;; shared refusal count for the replay API (DX12 records no format code here yet)
+  ;; shared refusal record for texture format refusals and decoded formats
   (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
   (vp-up 0 :type u32) (vp-off 0 :type u32) (fp-up 0 :type u32) (fp-off 0 :type u32)
   (vb-count 0 :type u32))
@@ -48,7 +48,8 @@
   "Reset texture cache and bind a dedicated VS/PS CBV+SRV+sampler root signature on P -> root-sig handle."
   (declare (type present p) (type u32 cb-banks tex-units) (type dx12gfx s))
   (texcache-reset)
-  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0)
+  (texrefusal-reset (dgx-refusal s))
+  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
   (multiple-value-bind (rs saved) (present-dx12-build-gfx-root-sig p cb-banks tex-units)
     (declare (type u64 rs saved))
     (setf (dgx-root-sig s) rs (dgx-saved-root-sig s) saved) rs))
@@ -209,6 +210,23 @@
 (defun present-dx12gfx-wb-read (image x y width height offset texel-bytes plane)
   (declare (type u32 image x y width height offset texel-bytes plane))
   (host-dx12p-read-image-rect image x y width height offset texel-bytes plane))
+
+(defun present-format-why (code use)
+  "why Direct3D 12 has no format for guest format CODE for USE"
+  (declare (type u32 code) (type u8 use))
+  (declare (ignore code use))
+  (host-write-string " has no Direct3D 12 format"))
+
+(defun present-dx12gfx-texture-no-format (ctx code use)
+  "Count a texture of guest format CODE with no Direct3D 12 format for USE, saying each format once."
+  (declare (type dx12gfx ctx) (type u32 code) (type u8 use))
+  (present-texture-no-format (dgx-refusal ctx) code use))
+
+(defun present-dx12gfx-texture-decoded (ctx code)
+  "Count a compressed texture of guest format CODE decoded for Direct3D 12, saying each format once."
+  (declare (type dx12gfx ctx) (type u32 code))
+  (setf (dgx-tex-decoded ctx) (+ (dgx-tex-decoded ctx) 1))
+  (present-texture-decoded (dgx-refusal ctx) code))
 
 (defun present-dx12gfx-tex-dxf (code depth-kind &optional (srgb 0))
   "Resolve host DXGI texture format for CODE with DEPTH-KIND (1=d24s8 2=d32f 3=d32s8 4=d16) and SRGB."
