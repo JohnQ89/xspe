@@ -487,6 +487,10 @@
 ;;; (REC-BOARD-BEFORE), and the loop's checks between instructions come after it (REC-BOARD-AFTER). Elsewhere these
 ;;; are nothing.
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-board-sites-max* nil
+    "Optional compile-time cap on the A32 board site table (nil: same size as the block table)."))
+
 (defmacro define-board-steps ()
   (when (rec-board "CPU-BLOCK")
     (flet ((g (n) (rec-board n)))
@@ -498,17 +502,29 @@
          (defparameter *rec-board-end* 0 "the address behind its last one")
          (defparameter *rec-board-acts* 0 "1: its last instruction is an interpreted one")
          ,@(if (rec-board-bus-counts-p)
-             (let ((n (ash 1 (rec-slot-bits))))
-               `((declaim (type (simple-array u64 (,(* 2 n))) *rec-board-heads*) (type (simple-array u64 (,n)) *rec-board-sites*)
-                          (type u32 *rec-board-slot* *rec-board-site* *rec-board-sites-used* *rec-board-sites-gen*))
+             (let* ((n (ash 1 (rec-slot-bits)))
+                    (nsites (or *rec-board-sites-max* n)))
+               `((declaim (type (simple-array u64 (,(* 2 n))) *rec-board-heads*) (type (simple-array u64 (,nsites)) *rec-board-sites*)
+                          (type (simple-array u32 (,n)) *rec-board-slot-site* *rec-board-slot-gen*)
+                          (type (simple-array u8 (,n)) *rec-board-slot-cap*)
+                          (type u32 *rec-board-slot* *rec-board-site* *rec-board-sites-used* *rec-board-sites-gen*
+                                *rec-board-sites-reused* *rec-board-sites-missed*))
                  (defparameter *rec-board-slot* 0 "the slot of the running block")
                  (defparameter *rec-board-site* 0 "the site of its next interpreted instruction")
                  (defparameter *rec-board-heads* (make-array ,(* 2 n) :element-type '(unsigned-byte 64) :initial-element 0)
                    "each slot's block's head (REC-HEAD-N)")
-                 (defparameter *rec-board-sites* (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
+                 (defparameter *rec-board-sites* (make-array ,nsites :element-type '(unsigned-byte 64) :initial-element 0)
                    "what follows each interpreted instruction of a block (REC-SITE-FILL), 0: not asked yet")
+                 (defparameter *rec-board-slot-site* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
+                   "first site index owned by each block slot for reuse on rewrite (#3979)")
+                 (defparameter *rec-board-slot-cap* (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
+                   "number of sites owned by each block slot")
+                 (defparameter *rec-board-slot-gen* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
+                   "the *REC-GEN* in which each slot's site slice was allocated")
                  (defparameter *rec-board-sites-used* 1 "how many are given out; the first is of all blocks that found none")
                  (defparameter *rec-board-sites-gen* 0 "the *REC-GEN* they are of")
+                 (defparameter *rec-board-sites-reused* 0 "blocks that reused the dropped block's sites in the same slot")
+                 (defparameter *rec-board-sites-missed* 0 "blocks that needed sites when none remained (used site 0)")
                  ,@(when (build-has :a32-cycles)
                      `((declaim (type (simple-array u64 (,n)) *rec-board-idle-0* *rec-board-idle-1* *rec-board-idle-m*))
                        (defparameter *rec-board-idle-0* (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
@@ -1017,9 +1033,26 @@
                    (declare (type u32 n bytes m sites site) (type u64 mask))
                    (unless (= *rec-board-sites-gen* *rec-gen*) ; every block was dropped (REC-RESET)
                      (setq *rec-board-sites-gen* *rec-gen* *rec-board-sites-used* 1))
-                   (when (<= (+ *rec-board-sites-used* sites) ,(ash 1 (rec-slot-bits)))
-                     (setq site *rec-board-sites-used* *rec-board-sites-used* (+ *rec-board-sites-used* sites))
-                     (dotimes (i sites) (setf (aref *rec-board-sites* (+ site i)) 0)))
+                   (when (> sites 0)
+                     (let ((have (if (= (aref *rec-board-slot-gen* slot) *rec-gen*)
+                                     (aref *rec-board-slot-cap* slot)
+                                     0)))
+                       (declare (type u8 have))
+                       (cond
+                         ((>= have sites)
+                          ;; Reuse the sites this slot already owns in the current generation (#3979).
+                          (setq site (aref *rec-board-slot-site* slot)
+                                *rec-board-sites-reused* (wrap 32 (+ *rec-board-sites-reused* 1)))
+                          (dotimes (i sites) (setf (aref *rec-board-sites* (+ site i)) 0)))
+                         ((<= (+ *rec-board-sites-used* sites) ,(or *rec-board-sites-max* (ash 1 (rec-slot-bits))))
+                          (setq site *rec-board-sites-used*
+                                *rec-board-sites-used* (+ *rec-board-sites-used* sites))
+                          (setf (aref *rec-board-slot-site* slot) site
+                                (aref *rec-board-slot-cap* slot) (ldb (byte 8 0) sites)
+                                (aref *rec-board-slot-gen* slot) *rec-gen*)
+                          (dotimes (i sites) (setf (aref *rec-board-sites* (+ site i)) 0)))
+                         (t
+                          (setq *rec-board-sites-missed* (wrap 32 (+ *rec-board-sites-missed* 1)))))))
                    (setf (aref *rec-board-heads* (* 2 slot)) 0
                          (aref *rec-board-heads* (+ (* 2 slot) 1))
                          (logior n (ash (* n bytes) 8) (ash (* (+ m 1) bytes) 20)
@@ -1133,7 +1166,11 @@
              (host-write-udec *rec-contract-natives*) (host-newline)
              ,@(when (rec-board-bus-counts-p)
                  '((host-write-string "run: the blocks' cycles were asked for anew ") (host-write-udec *rec-board-repriced*)
-                   (host-write-string " times, as the wait states changed") (host-newline))))
+                   (host-write-string " times, as the wait states changed") (host-newline)
+                   (host-write-string "run: interpreted sites given out ") (host-write-udec (- *rec-board-sites-used* 1))
+                   (host-write-string ", reused ") (host-write-udec *rec-board-sites-reused*)
+                   (host-write-string ", blocks with none ") (host-write-udec *rec-board-sites-missed*)
+                   (host-newline))))
            nil)))))
 
 (define-board-block)
