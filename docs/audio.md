@@ -256,7 +256,7 @@ table says the platforms each value builds on.
 | `aaudio` | Android 8.0 (API 26) and later, an app | an AAudio stream (`android/aaudio.c`), exclusive and low latency, MMAP NOIRQ where the HAL has it; its data callback reads the ring ([docs/android.md](android.md#audio)) |
 | `opensles` | Android API 21 to 25, an app | an OpenSL ES buffer queue (`android/opensles.c`) whose buffers are the ring's periods, enqueued in place |
 | `tinyalsa` | rooted Android (every level), Linux | an ALSA PCM on the kernel's ioctls alone (`unix/tinyalsa.c`), no alsa-lib; the PCM's buffer mapped as the ring |
-| `none` | all | no device: `--audio-out`'s file alone |
+| `none` | all | no device: `--audio-out`'s file on unix and Windows, no output on DOS and LV2 |
 
 Only the chosen host's file is compiled into the kit (`CTIL_AUDIO_<HOST>`),
 and the unix resolute calls its functions by name with no indirection
@@ -746,7 +746,7 @@ OPL3 or the PC speaker. The build chooses the audio host, not the run:
 | `opl2` | an OPL2 (or an OPL3) at 388h | DOS |
 | `opl3` | an OPL3 at 388h | DOS |
 | `speaker` | the PC speaker (the 8254's channel 2) | DOS |
-| `none` | no output | all |
+| `none` | no device: `--audio-out`'s file on unix and Windows, no output on DOS and LV2 | all |
 
 `cmake/switch.cmake` makes the switches `audio-synth` (a chip) and
 `audio-opl2`, `audio-opl3`, `audio-speaker` or `audio-none`. Only the

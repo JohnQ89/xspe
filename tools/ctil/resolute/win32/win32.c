@@ -40,6 +40,9 @@
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "utf8argv.h"
 #include "../dirent_cache.h"
+#if !defined(CTIL_AUDIO_HOST) && defined(CTIL_HAVE_SDL3)
+#define CTIL_AUDIO_SDL3 1 /* a build that names no audio host (a test's): SDL 3's, as before the option */
+#endif
 #ifdef CTIL_HAVE_SDL3
 #include "sdl3.h"
 #endif
@@ -3615,7 +3618,7 @@ static void audio_open(void)
 	if (!none)
 		fprintf(stderr, CTIL_NAME ": audio: this machine gives f32 blocks, which the ASIO host does not play (only "
 			"the audio state's ring): no audio\n");
-#elif defined(CTIL_HAVE_SDL3)
+#elif defined(CTIL_AUDIO_SDL3)
 	if (!none) {
 		static int said_queue;
 		int adaptive = setting_word("AUDIO_QUEUE", CTIL_N(setting)("AUDIO_QUEUE"), "adaptive", &said_queue,
@@ -3681,7 +3684,7 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 		fwrite(out, 1, sizeof out, audio_out);
 		fflush(audio_out);
 	}
-#ifdef CTIL_HAVE_SDL3
+#ifdef CTIL_AUDIO_SDL3
 	if (audio_sdl)
 		CTIL_N(sdl3_audio_push)(out, sizeof out, AUDIO_MAX_QUEUED_MS);
 #endif
@@ -3716,7 +3719,7 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 			b[i] = CTIL_N(host_mem_read8)(ea + i);
 		if (audio_out)
 			fwrite(b, 1, k, audio_out);
-#ifdef CTIL_HAVE_SDL3
+#ifdef CTIL_AUDIO_SDL3
 		if (audio_sdl)
 			CTIL_N(sdl3_audio_push)(b, k, AUDIO_MAX_QUEUED_MS);
 #endif
