@@ -17,6 +17,8 @@ xspe_eval_test(a64_undef_a78c ${XSPE_CORE} ${XSPE_A64_A78C} ${a64_t}/undef.lisp)
 xspe_eval_test(a64_undef_el0 ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/undef.lisp)
 # the Tensor G4 model (the Pixel 9): the device's features, and the HWCAP words and vector length they came with
 xspe_eval_test(a64_g4 ${XSPE_CORE} ${XSPE_A64_G4} ${a64_t}/g4.lisp)
+# known errors of external AArch64 models and emulators (#4068, [CRYPTONOTES-15]): signed products/shifts, 64-bit div, ld1
+xspe_eval_test(a64_errata ${XSPE_CORE} ${XSPE_A64_G4} ${a64_t}/errata.lisp)
 # GMI (FEAT_MTE) runs on the g4 model and is undefined on el0, which has no MTE
 xspe_eval_test(a64_mte ${XSPE_CORE} ${XSPE_A64_G4} ${a64_t}/mte.lisp)
 xspe_eval_test(a64_mte_el0 ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/mte.lisp)

@@ -9566,6 +9566,21 @@ code is never translated or copied. Cite the file and the commit.
   (`src/audio/emscripten`), gamepad (`src/joystick/emscripten`),
   filesystem (`src/filesystem/emscripten`) and the camera, locale,
   misc, power and sensor ports. The Metal facts are [SDL3MTL].
+- **[CRYPTONOTES-15]** Anthropic crypto-notes,
+  https://github.com/anthropics/crypto-notes, `notes/000015-processor-model`,
+  commit `a9d52cd52f439085d5bcb306a8c318cd258878e9` (2026-12-22), MIT / CC0
+  (`LICENSE`, facts only). Known faults in external ISA models and
+  emulators checked as evaluator cases (`tests/isa/x86/errata.lisp`,
+  `tests/isa/arm/a64/errata.lisp`): `sail-x86` patch 4 (`vpshufb` under an
+  AVX-512 opmask takes one mask bit per byte, `lean/sail/patch.py`),
+  `sail-x86` patch 11 (VEX memory forms `0F 51`–`5F`, `vpermilps`,
+  `vpermilpd`, `vcvtpd2dq`, `vmovddup`, `vcvtdq2pd` read only their
+  operand's width, `lean/sail/patch.py`), `sail-arm` Lean patches A
+  (`asl_Int` signedness for negative values and products) and Q (exact
+  integer truncating division for `udiv`/`sdiv` rather than floating-point
+  reals), and QEMU 10.0 SVE2 at 256 bits (`ld1 {v1.d}[1], [x1]` preserving
+  upper lanes `[255:128]` where Neoverse V1 zeroes them,
+  `results/emulators.txt`).
 
 ## Measurements
 

@@ -3,6 +3,12 @@
 set(x86_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(x86_sem ${XSPE_CORE} ${XSPE_X86} ${x86_t}/sem.lisp)
 xspe_eval_test(x86_vec ${XSPE_CORE} ${XSPE_X86} ${x86_t}/vec.lisp)
+# known errors of external x86-64 models (#4068, [CRYPTONOTES-15]): vpshufb opmask refusal and VEX memory widths at a page edge
+set(x86_errata_files ${XSPE_X86})
+list(FIND x86_errata_files ${PROJECT_SOURCE_DIR}/src/isa/x86/state.lisp x86_errata_state_idx)
+math(EXPR x86_errata_bus_idx "${x86_errata_state_idx} + 1")
+list(INSERT x86_errata_files ${x86_errata_bus_idx} ${PROJECT_SOURCE_DIR}/src/isa/x86/bus.lisp)
+xspe_eval_test(x86_errata ${XSPE_CORE} ${x86_errata_files} ${x86_t}/errata.lisp)
 xspe_eval_test(x86_enc ${XSPE_CORE} ${XSPE_X86} ${x86_t}/enc.lisp)
 # each DEFX86 form the same instruction of the ISA's DEFINSN registry: name, index, encoding word, bytes
 xspe_eval_test(x86_definsn_same ${XSPE_CORE} ${XSPE_X86} ${x86_t}/definsn.lisp)
