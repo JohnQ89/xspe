@@ -1899,6 +1899,13 @@ foreach(p ${XSPE_MACHINE_REC_PAIRS})
     list(APPEND xspe_rec_lisp ":${p}")
 endforeach()
 list(JOIN xspe_rec_lisp " " xspe_rec_lisp)
+# the models of its other CPUs that the same pairs make blocks of (src/rec/mips.lisp, "A second CPU of the machine")
+xspe_rec_also(XSPE_MACHINE_REC_ALSO_IS ${XSPE_HOST} "${XSPE_MACHINE_REC_PAIRS}" "${XSPE_MACHINE_REC}" ${XSPE_MACHINE_REC_ALSO})
+set(xspe_rec_also_lisp)
+if(XSPE_MACHINE_REC_ALSO_IS)
+    string(REPLACE ";" " :" xspe_rec_also_lisp "${XSPE_MACHINE_REC_ALSO_IS}")
+    set(xspe_rec_also_lisp " :rec-also (:${xspe_rec_also_lisp})")
+endif()
 # the machine's main CPU model, where it names one, and the host: its system and its C compiler with its major
 # version, for a window's title, "ps3-cell-hle (50 FPS) - FreeBSD clang 22" (src/run/machine.lisp). The title's
 # first part has to show in a title bar cut short: 32 characters at the most with three digits of frames a second
@@ -2051,7 +2058,7 @@ string(CONCAT xspe_build_text
     "${xspe_doc}"
     "\n(in-package :core)\n\n"
     "(defmodel build :family build :role :build :machine :${xspe_machine_id}${xspe_cpu_lisp} :mode :${XSPE_MODE} :modes (${xspe_modes_lisp})\n"
-    "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}\n"
+    "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_code_size_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"

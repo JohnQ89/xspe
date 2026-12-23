@@ -30,6 +30,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [The RSP on x86-64 (the N64)](#the-rsp-on-x86-64-the-n64)
 * [The Gekko (the GameCube)](#the-gekko-the-gamecube)
 * [The R5900 on x86-64 (the PS2)](#the-r5900-on-x86-64-the-ps2)
+* [The IOP's R3000A (the PS2)](#the-iops-r3000a-the-ps2)
 * [VU1 on x86-64 (the PS2)](#vu1-on-x86-64-the-ps2)
 * [The PPU on IA-32 (the PS3 on MS-DOS)](#the-ppu-on-ia-32-the-ps3-on-ms-dos)
 * [The PPU on A64 (the PS3 on Android)](#the-ppu-on-a64-the-ps3-on-android)
@@ -1591,8 +1592,8 @@ default (`XSPE_MACHINE_REC mips`, the CPU `r5900`, the EE's core);
 `--interp`, or a build with `-DXSPE_MACHINE_INTERP=ON`, interprets. On
 IA-32 the PS2 interprets (`XSPE_REC_PAIR_MODELS_mipsi386` has the
 VR4300 and the R3000A: a 64-bit model's registers as halves only where the
-pair declares them, and the R5900's 128-bit ones are not). VU1's micro programs run in blocks (the next section); the IOP's
-R3000A, VU0 and the GS stay interpreted.
+pair declares them, and the R5900's 128-bit ones are not). The IOP's R3000A runs in blocks beside it (the next section),
+and so do VU1's micro programs (the one after); VU0 and the GS stay interpreted.
 
 The glue is the other MIPS models', `src/rec/mips.lisp`, and the PS2's own
 part is `src/rec/ps2.lisp`. The EE's time is its instructions (a slice of
@@ -1651,6 +1652,42 @@ of the next line goes on into, and 8 programs of the 128-bit instructions
 them, the high halves random): the recompiled machine ends in the
 interpreted machine's state (the high halves, the second pipeline's HI
 and LO, SA, bd and the instructions retired included).
+
+## The IOP's R3000A (the PS2)
+
+The PS2's second processor is the PS1's CPU family, and the recompiler that runs the PS1 runs it, in the EE's block
+table. `--iop-interp` (and `--interp`) interprets it, which is the reference: the same instructions, the same interrupts
+at the same cycles, the same pictures.
+
+**A second CPU of a machine.** `XSPE_MACHINE_REC_ALSO` in a `machine.cmake` names the model of another CPU whose blocks
+the machine's MIPS recompiler makes too, where the pair onto the host has its registers (`xspe_rec_also`,
+`cmake/recpairs.cmake`; the build model's `:rec-also`). `src/rec/mips.lisp`, "A second CPU of the machine", says how:
+
+| Part | Where |
+|---|---|
+| whose block it is: bit 32 of its key, above a 32-bit address. The two CPUs never find each other's blocks, and a cell is filled by the run loop of the CPU whose exit it is | `rec-key-cpu`, `rec-block-begin` |
+| the emitters, the branches, the loads and stores, the fold: each made once from each model's description (`r5900-rec-native`, `r3000a-rec-native`), and the name the rest calls takes the one of the block being written (`*rec-cpu*`). Asked at translation, never when a block runs | `define-mips-cpu-parts` |
+| the machine's hooks, the same way: `rec-fetch`, `rec-mem-read`, `rec-mem-write`, `rec-step-address` | `define-rec-by-cpu`, `src/rec/ps2.lisp` |
+| a register map of its own: the R3000A's GPRs are 32 bits, the R5900's 64 | `src/rec/files.cmake`, `:key :r3000a` |
+
+**The IOP's own part** is the end of `src/rec/ps2.lisp`:
+
+| Part | Where |
+|---|---|
+| code from the IOP's RAM through KUSEG, KSEG0 and KSEG1, above the kernel's part, whose addresses are traps that the run loop dispatches | `iop-phys`, `iop-fetch` |
+| its code lines, a code memory beside the EE's: the EE, the SIF, the loader and the HLE modules all write the IOP's RAM | `sys.ps2.iopram` (`src/sys/ps2/mem.lisp`), `iop-code-check` |
+| loads and stores in the RAM's 2 MiB native, a store after the test of its code line; the mirrors, the scratchpad and the registers through the interpreter, inside the block | `define-rec-ram-read-of`, `define-rec-ram-write-of` |
+| time: a cycle an instruction, as the interpreter's. The clock is right before each interpreted instruction, so a counter reads what it would; a run ends before the next thing due, and leaves after an instruction that moved it | `iop-step-body`, `sys.ps2::iop-run` |
+| interrupts and exceptions between blocks; a block starts with no load in flight. One whose last instruction is a load does not link: the run loop steps after it, and a cell is filled only with no step between | `iop-may-run-p`, `sys.ps2::iop-block-steps` |
+
+There is no table probe for its exits (the probe looks for the pc alone), and no direct stack.
+
+**Tests.** `rec_iop_ps2` (a PS2 build, x86-64): the PS1's random programs and loops (`r3kprog.lisp`) on the IOP, with its
+counter 1 read inside the blocks; a loop that moves the counter's next interrupt to a few instructions ahead; one that
+the counter's interrupt breaks into, through the HLE kernel, with a stretch of interrupts off; one
+whose code the sound chip's DMA writes; and both CPUs in turn, with different code at one address, where the EE rewrites
+an instruction of the IOP's loop. The IOP ends each in the
+interpreter's state, its clock and interrupts included.
 
 ## VU1 on x86-64 (the PS2)
 

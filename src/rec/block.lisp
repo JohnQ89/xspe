@@ -1015,13 +1015,14 @@
 (defparameter *rec-pend-pc* 0 "the guest's pc (key) that exit left it at")
 (defparameter *rec-pend-gen* 0 "the drops of every block so far then (*rec-gen*)")
 
-(defun rec-link-after (pc slot need)
-  "the run at PC (its key, as rec-link-fill takes it), its first block in SLOT (NEED its share of a run's
+(defun rec-link-after (pc slot need &optional (key pc))
+  "the run at PC (as rec-link-fill takes it), its first block in SLOT (NEED its share of a run's
    budget), follows the exit the last run returned from: that exit's cell names this block, unless every block
-   was dropped in between. The exit is the one rec-count-chain kept, used once"
-  (declare (type u64 pc) (type u32 slot need))
+   was dropped in between. The exit is the one rec-count-chain kept (with KEY, where the block's key is more than
+   its PC), used once"
+  (declare (type u64 pc key) (type u32 slot need))
   (let ((cell *rec-pend-cell*))
-    (when (and (/= cell +code-full+) (= pc *rec-pend-pc*) (= *rec-pend-gen* *rec-gen*))
+    (when (and (/= cell +code-full+) (= key *rec-pend-pc*) (= *rec-pend-gen* *rec-gen*))
       (rec-link-fill cell slot pc need)))
   (setq *rec-pend-cell* +code-full+)
   nil)
@@ -1040,8 +1041,14 @@
   (host-rec-count-add +rec-count-ran+ n)
   (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
   (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
-  (setq *rec-pend-cell* (host-code-last-cell) *rec-pend-pc* pc *rec-pend-gen* *rec-gen*)
+  (rec-link-pend pc)
   n)
+
+(defun rec-link-pend (key)
+  "the run that ended left the guest at KEY: the cell it returned from is the next run's to fill (rec-link-after)"
+  (declare (type u64 key))
+  (setq *rec-pend-cell* (host-code-last-cell) *rec-pend-pc* key *rec-pend-gen* *rec-gen*)
+  nil)
 
 (defun rec-unlink-dropped ()
   "every cell that names a block rec-drop dropped emptied, before the next run would go on into its old code:
@@ -1092,7 +1099,7 @@
             (progn (setq *ref-chain-probed* (+ *ref-chain-probed* 1)) slot)
             +code-full+))))
 
-(defmacro define-rec-reference-links (state pc step &optional unrun (cost 'k))
+(defmacro define-rec-reference-links (state pc step &optional unrun (cost 'k) (name 'rec-reference-links) (key pc))
   "(rec-reference-links entry cpu left), the reference of host-code-run-chain for a guest through the hooks
    whose state is STATE, for a Lisp that runs no machine code: the blocks run by the interpreter, one after the
    other through their cells, as their exits' code takes them. PC is CPU's pc (a form of CPU); STEP runs the
@@ -1101,12 +1108,13 @@
    without running its instruction (a device's access), which ends the run early even where the instruction
    is native; COST (a form of SLOT and K, its instructions) its normal end's share of the budget, K when the
    budget is instructions (rec-chain-cost). A block's exit is normal when it ran whole and its last instruction,
-   if it left, is native"
-  `(defun rec-reference-links (entry cpu left)
+   if it left, is native. NAME and KEY (a form of CPU, the key of the block at its pc): a second CPU's, whose blocks
+   the table keeps under more than their pc"
+  `(defun ,name (entry cpu left)
      (declare (type u32 entry left) (type ,state cpu))
      (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0
            *ref-chain-probed* 0)
-     (let ((slot (rec-slot ,pc)))
+     (let ((slot (rec-slot ,key)))
        (declare (type u32 slot))
        (unless (= (aref *rec-entry* slot) entry)
          (error "no block at ~X has entry ~D" ,pc entry))
@@ -1137,7 +1145,7 @@
                   (e (aref *ref-link-entry* cell)))
              (declare (type u32 base cell e) (type u64 p))
              (cond ((and (/= e 0) (= (aref *ref-link-pc* cell) p) (<= (aref *ref-link-len* cell) *ref-chain-left*))
-                    (setq slot (rec-slot p)))
+                    (setq slot (rec-slot ,key)))
                    ;; the last way names another block: the table probe, where the exit has one
                    ((and (/= e 0) (/= (aref *ref-link-pc* cell) p) (/= (rec-reference-probe base p) +code-full+))
                     (setq slot (rec-slot p)))
@@ -1156,12 +1164,21 @@
 ;;; ---- code written over: the drop of the blocks of a written line ---------------------------------------------
 ;;; (define-rec-lines-at MACHINE): HOST-REC-LINES-AT, the host address of MACHINE's code lines (its
 ;;; DEFINE-CODE-WATCH's *CODE-LINES*), which a block's store reads before it writes (a marked line goes the
-;;; interpreter's way); the reference runs no machine code
-(defmacro define-rec-lines-at (machine)
+;;; interpreter's way); the reference runs no machine code. A host function takes an array of one length, so the code
+;;; memory of a machine's second CPU has another, HOST-REC-ALSO-LINES-AT (:host)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-lines-at* nil "((machine-package-name . host-function) ...): DEFINE-REC-LINES-AT's")
+  (defun rec-lines-at-of (package)
+    "the host function that gives the address of the code lines of the machine in PACKAGE"
+    (or (cdr (assoc (package-name package) *rec-lines-at* :test #'string=))
+        (error "the code lines of ~A have no host address (DEFINE-REC-LINES-AT)" (package-name package)))))
+
+(defmacro define-rec-lines-at (machine &key (host 'host-rec-lines-at))
   (let* ((pkg (or (find-package machine) (error "define-rec-lines-at: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-lines-at: ~S declares no code memory (DEFINE-CODE-WATCH)" machine))))
-    `(defhost host-rec-lines-at ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
+    (push (cons (package-name pkg) host) *rec-lines-at*)
+    `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
        (declare (ignore lines))
        0)))
 
@@ -1170,17 +1187,20 @@
 ;;; that declaration (the memory's base, its lines, its views) and from STATE's DEFCONTROL :insn-bytes: a block
 ;;; holds at most +REC-MAX-INSNS+ instructions, so the blocks that may hold a written line start up to that far
 ;;; before it, through its end, at each view of the memory; all of them when the queue overflowed (the other
-;;; threads stopped, REC-STOP-WORLD, the translation lock held, as REC-ROOM drops them).
+;;; threads stopped, REC-STOP-WORLD, the translation lock held, as REC-ROOM drops them). A second CPU's code memory
+;;; has its own, P-CODE-CHECK and *P-DROPPED* by PREFIX: AT is where that CPU has the memory's first byte, its views
+;;; over it, and KEY the bits of its blocks' keys above the address (mips.lisp, "A second CPU of the machine").
 
-(defmacro define-rec-code-check (machine state)
-  "REC-CODE-CHECK from MACHINE's code memory (above)"
+(defmacro define-rec-code-check (machine state &key (prefix 'rec) at (key 0))
+  "P-CODE-CHECK from MACHINE's code memory (above)"
   (let* ((pkg (or (find-package machine) (error "define-rec-code-check: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-code-check: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
          (ib (getf (find-control state) :insn-bytes))
          (shift (getf w :line-shift))
-         (base (getf w :base))
+         (base (or at (getf w :base)))
          (lines (ash (getf w :bytes) (- shift)))
+         (dropped (intern (format nil "*~A-DROPPED*" (symbol-name prefix)) :rec))
          (span (* ib +rec-max-insns+))
          (sym (lambda (n) (or (find-symbol n pkg) (error "define-rec-code-check: ~S has no ~A" machine n))))
          (lines* (funcall sym "*CODE-LINES*")) (dirty (funcall sym "*CODE-DIRTY*"))
@@ -1188,9 +1208,9 @@
     (unless (integerp ib)
       (error "define-rec-code-check: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" state ib))
     `(progn
-       (declaim (type u64 *rec-dropped*))
-       (defparameter *rec-dropped* 0 "code lines whose blocks were dropped (REC-CODE-CHECK)")
-       (defun rec-code-check ()
+       (declaim (type u64 ,dropped))
+       (defparameter ,dropped 0 "code lines whose blocks were dropped (P-CODE-CHECK)")
+       (defun ,(intern (format nil "~A-CODE-CHECK" (symbol-name prefix)) :rec) ()
          "drop the blocks whose code may have changed (the machine's written code lines, above)"
          (when (/= ,over 0)
            (rec-stop-world)
@@ -1206,8 +1226,9 @@
              (declare (type u32 p from))
              (loop for a of-type u32 from from below (+ p ,(ash 1 shift)) by ,ib
                    do ,@(loop for v in (getf w :views)
-                              collect (if (= v 0) '(rec-drop a) `(rec-drop (logior ,v a)))))
-             (setq *rec-dropped* (+ *rec-dropped* 1))))
+                              for bits = (logior v key)
+                              collect (if (= bits 0) '(rec-drop a) `(rec-drop (logior ,bits a)))))
+             (setq ,dropped (+ ,dropped 1))))
          (setq ,ndirty 0)
          (rec-unlink-dropped)
          nil))))

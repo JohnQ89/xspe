@@ -15,7 +15,7 @@
 (in-package :sys.ps2.main)
 
 (declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-gs* *opt-vu1-interp*
-               *opt-vu1-lockstep* *opt-trace-gif*)
+               *opt-vu1-lockstep* *opt-iop-interp* *opt-trace-gif*)
          (type u8 *gs-refused*))
 (defparameter *opt-hashes* 0)
 (defparameter *opt-cards* 0)
@@ -24,6 +24,7 @@
 (defparameter *opt-gs* 3)               ; --gs: 0 cpu, 1 gpu, 2 check; 3 not given (gpu where it can be)
 (defparameter *opt-vu1-interp* 0)       ; --vu1-interp: VU1's programs interpreted where the build recompiles them
 (defparameter *opt-vu1-lockstep* 0)     ; --vu1-lockstep: every recompiled VU1 block checked against the interpreter
+(defparameter *opt-iop-interp* 0)       ; --iop-interp: the IOP interpreted where the build recompiles it
 (defparameter *opt-trace-gif* 0)        ; --trace-gif: the trace says the GIF's quadwords, not the primitives
 (defparameter *gs-refused* 0)           ; 1: --gs asked for the device and it could not be had: nothing runs
 
@@ -32,6 +33,7 @@
   (:flag "--cards" *opt-cards* "memory cards in both slots: FS-ROOT/ps2/mcard0.bin, mcard1.bin")
   (:flag "--vu1-interp" *opt-vu1-interp* "run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, src/rec/ps2x86.lisp)")
   (:flag "--vu1-lockstep" *opt-vu1-lockstep* "check every recompiled VU1 block against the interpreter run from the same state, and say the differences")
+  (:flag "--iop-interp" *opt-iop-interp* "run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, src/rec/ps2.lisp)")
   (:flag "--trace-gif" *opt-trace-gif* "the control mode's trace N says each quadword the GIF's paths give the GS, and the privileged registers at each vertical blank, instead of the primitives")
   (:video-aspect ("4:3" "full" "16:9") "the TV's shape the OSD configuration tells the game (its screen type) and the window's: 4:3, full or 16:9, the last two shown 16:9 (default 4:3)")
   (:word "--osd-video" *opt-osd-video* "OUT" "the video output the OSD configuration tells the game: component (Y Cb/Cr) or rgb (SCART) (default component)" ("component" "rgb"))
@@ -44,6 +46,7 @@
 (define-state :packages (:sys.ps2)
               ;; the recompiler's code lines (mem.lisp), not the machine's
               :except (sys.ps2::*code-lines* sys.ps2::*code-dirty* sys.ps2::*code-ndirty* sys.ps2::*code-overflow*
+                       sys.ps2::*iop-blocks*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
 
@@ -57,12 +60,23 @@
   (let ((f (and (find-package :rec) (find-symbol "VU-REC-SUMMARY" :rec))))
     (and f (fboundp f) `(,f))))
 
+;; the IOP's recompiler (src/rec/ps2.lisp), in a build that has it: on unless --interp or --iop-interp
+(defmacro ps2-iop-rec-options ()
+  (let ((f (and (find-package :rec) (find-symbol "IOP-REC-OPTIONS" :rec))))
+    (and f (fboundp f)
+         `(,f (if (or (= *opt-interp* 1) (= *opt-iop-interp* 1)) 0 1)))))
+
+(defmacro ps2-iop-rec-summary ()
+  (let ((f (and (find-package :rec) (find-symbol "IOP-REC-SUMMARY" :rec))))
+    (and f (fboundp f) `(,f))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 2) *kern-log* (wrap 32 *opt-log*)
         sys.ps2::*pic-log* (wrap 32 *opt-hashes*) sys.ps2::*gif-trace* (wrap 8 *opt-trace-gif*)
         sys.ps2::*osd-screen* (wrap 8 *opt-video-aspect*) sys.ps2::*osd-video* (if (= *opt-osd-video* 0) 1 0)
         sys.ps2::*console-region* (wrap 8 *opt-console-region*))
   (ps2-vu1-rec-options)
+  (ps2-iop-rec-options)
   nil)
 
 (defun clock-usec () (floor sys.ps2::*ee-cycles* 294))
@@ -248,6 +262,7 @@
     (host-newline)
     (rec-say-summary)
     (ps2-rec-summary)
+    (ps2-iop-rec-summary)
     (ps2-vu1-rec-summary)))
 
 (define-machine-entry)

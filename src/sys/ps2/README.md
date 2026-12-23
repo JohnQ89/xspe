@@ -2,11 +2,10 @@
 
 `XSPE_MACHINE=ps2`. Package `SYS.PS2` (the machine, its HLE kernel and
 IOP; one package for the area's files) and `SYS.PS2.MAIN` (the binary's
-entry). Guests: `mips` (the EE's R5900; the R3000A model is loaded for a
-later IOP), `gs` (`src/isa/gs`), `vu` (`src/isa/vu`). The EE runs
-recompiled on x86-64 (`src/rec/ps2.lisp`, [docs/rec.md](../../../docs/rec.md)),
-interpreted with `--interp` and on other hosts; the IOP, the vector units
-and the GS are interpreted. Firmware is HLE, as everywhere in the kit: no PS2 boot ROM is
+entry). Guests: `mips` (the EE's R5900 and the IOP's R3000A), `gs` (`src/isa/gs`), `vu` (`src/isa/vu`). The EE
+and the IOP run recompiled on x86-64 (`src/rec/ps2.lisp`, [docs/rec.md](../../../docs/rec.md)),
+interpreted with `--interp` (the IOP alone with `--iop-interp`) and on other hosts; VU1's programs are recompiled there
+too, VU0 and the GS are interpreted. Firmware is HLE, as everywhere in the kit: no PS2 boot ROM is
 needed or read.
 
 | File | What |
@@ -22,7 +21,7 @@ needed or read.
 | `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
 | `load.lisp` | disc images (2048 or raw 2352-byte sectors), `cdrom0:` paths, SYSTEM.CNF's BOOT2, ELF32 |
 | `iop.lisp` | the IOP at the SIF level: the command protocol, RPC servers (fileio, cdvdfsv, loadfile, the IOP heap, mcserv, padman), MSIFRPC |
-| `iopcpu.lisp` | the IOP's R3000A (the r3000a model the PS1 runs): its memory map (2 MiB RAM, scratchpad, interrupt controller), the bus shared with the EE through a flag, the kernel's traps, exceptions (interrupt handlers called on the kernel's stack, syscalls), its run loop (a jump under the exception vector stops the IOP, said) |
+| `iopcpu.lisp` | the IOP's R3000A (the r3000a model the PS1 runs): its memory map (2 MiB RAM, scratchpad, interrupt controller), the bus shared with the EE through a flag, the kernel's traps, exceptions (interrupt handlers called on the kernel's stack, syscalls), its run loop, in recompiled blocks where the build has them (a jump under the exception vector stops the IOP, said) |
 | `iopk.lisp` | the IOP's kernel as HLE: its libraries (loadcore, sysclib, intrman, sysmem, stdio with printf), IRX modules loaded, relocated, their imports linked (to a kernel trap, or to a module's registered export table, as loadcore.c links), their entry run as modload runs it (a thread of priority 8), sysmem's blocks |
 | `iopsif.lisp` | the IOP kernel's sifcmd and sifman: RPC servers run by IOP modules (queue, register, sceSifRpcLoop or GetNextRequest/ExecRequest), bound and called from the EE's side; SIF DMA and commands to the EE |
 | `iopcnt.lisp` | the IOP's six root counters (the PS1's three and three of 32 bits), a bank of src/dev/timer/rcnt: their clocks and prescales, gates and interrupt lines; each with its event cycle; counter 5 is the kernel's timer |
@@ -162,6 +161,7 @@ Modes: `hle` (the first is the default; `-DXSPE_MODE`).
 |---|---|---|
 | `--frame-hashes` | off | say each new picture's size and 64-bit hash (what the game run `gamerun_ps2_disc` checks) |
 | `--cards` | off: no cards | memory cards in both slots: `FS-ROOT/ps2/mcard0.bin` and `mcard1.bin`, made blank (MCMAN's format of an empty card) when absent, as the PS1's |
+| `--iop-interp` | off | run the IOP in the interpreter (default: recompiled where the EE is and the build has the IOP's recompiler, `src/rec/ps2.lisp`) |
 | `--vu1-interp` | off | run VU1's micro programs in the interpreter (default: recompiled where the build has VU1's recompiler, `src/rec/ps2x86.lisp`) |
 | `--vu1-lockstep` | off | check every recompiled VU1 block against the interpreter run from the same state, and say the differences |
 | `--trace-gif` | off | the control mode's `trace N` says each quadword the GIF's paths give the GS, and the privileged registers at each vertical blank, instead of the primitives: with a save state made just before, all that another GS needs to draw the same frames |

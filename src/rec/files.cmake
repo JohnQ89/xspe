@@ -27,6 +27,11 @@ if(xspe_rec_pairs)
             xspe_rec_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${guest}" "${XSPE_HOST}")
         endif()
     endforeach()
+    # the machine's other CPUs that the pairs make blocks of (cmake/switch.cmake): a map each, for its own registers
+    foreach(model ${XSPE_MACHINE_REC_ALSO_IS})
+        xspe_rec_auto_regmap(XSPE_LISP "${CMAKE_CURRENT_BINARY_DIR}/gen/rec" "${model}" "${XSPE_HOST}"
+            ":key :${model}")
+    endforeach()
     # the machine's own guest on this host alone (the N64's RSP, the PS2's VU1): its map, before the emitter
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${XSPE_MACHINE}${XSPE_HOST}m.lisp)

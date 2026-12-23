@@ -63,7 +63,8 @@
 ;;;; here).
 ;;;;
 ;;;; Time: the IOP's clock (*IOP-CYCLES*) counts a cycle a step (an
-;;;; approximation, as the EE's: the R3000A's stalls are not modelled). With
+;;;; approximation, as the EE's: the R3000A's stalls are not modelled), or
+;;;; the instructions of a run of recompiled blocks at once (src/rec/ps2.lisp). With
 ;;;; no thread to run the IOP idles: its clock goes on to the next thing due
 ;;;; (a delay, iopthr.lisp), and an interrupt runs its handlers from there.
 
@@ -517,17 +518,25 @@
   nil)
 
 (declaim (type (unsigned-byte 32) *iop-prev-pc*))
-(defparameter *iop-prev-pc* 0)           ; the physical pc of the last instruction IOP-RUN ran
+(defparameter *iop-prev-pc* 0)           ; the physical pc of the last instruction IOP-RUN ran, or of its run of blocks
 
 (defun iop-low-jump (pc)
   "the IOP about to run at physical PC, under the exception vector, where no code is: a jump through a null or
    lost address, which would run on into the vector as an exception that never happened"
   (declare (type (unsigned-byte 32) pc))
-  (say 0 "iop: a jump to " (hex pc 8) ", under the exception vector where no code is, after the instruction at "
+  (say 0 "iop: a jump to " (hex pc 8) ", under the exception vector where no code is, after the code from "
        (hex *iop-prev-pc* 8) " (thread " (udec *iop-cur*) ", ra " (hex (iop-gpr 31) 8) ", sp " (hex (iop-gpr 29) 8)
        "): the IOP stops")
   (setq *iop-halt* 1)
   nil)
+
+;; The IOP's instructions at its pc, at most MAX, with nothing due before their end -> how many ran, 0 where no block
+;; may: the recompiler's (src/rec/ps2.lisp, loaded after this, redefines it), asked where *IOP-BLOCKS* is 1.
+(declaim (notinline iop-block-steps) (type (unsigned-byte 8) *iop-blocks*))
+(defparameter *iop-blocks* 0)            ; 1: the IOP runs in recompiled blocks (main.lisp's options)
+(defun iop-block-steps (cpu max)
+  (declare (type mips cpu) (type (unsigned-byte 32) max) (ignore cpu max))
+  0)
 
 (defun iop-run (n)
   "the IOP for N of its cycles, a step a cycle (a trap a step), or until it stops (*IOP-HALT*); idle, its clock
@@ -542,11 +551,18 @@
           (cond ((and (logbitp 0 *iop-ictrl*) (/= (logand *iop-istat* *iop-imask*) 0)) (iop-idle-interrupt))
                 ((/= (iop-best-ready) 0) (iop-schedule))
                 (t (setq *iop-cycles* (min end (max *icnt-next* (+ *iop-cycles* 1))))))
-          (let ((pc (logand (mips-pc cpu) #x1FFFFFFF)))
+          (let ((pc (logand (mips-pc cpu) #x1FFFFFFF)) (ran 0))
+            (declare (type (unsigned-byte 32) pc ran))
             (cond ((and (>= pc +iop-trap-base+) (< pc +iop-trap-end+)) (iop-trap pc))
                   ((< pc #x80) (iop-low-jump pc))
-                  (t (setq *iop-prev-pc* pc) (r3000a-sys-step cpu)))
-            (setq k (+ k 1) *iop-cycles* (+ *iop-cycles* 1)))))
+                  (t (setq *iop-prev-pc* pc)
+                     (when (= *iop-blocks* 1)
+                       ;; up to the next thing due, or the end
+                       (let ((until (min end *icnt-next*)))
+                         (declare (type (unsigned-byte 64) until))
+                         (setq ran (iop-block-steps cpu (if (> until *iop-cycles*) (- until *iop-cycles*) 1)))))
+                     (when (= ran 0) (r3000a-sys-step cpu))))
+            (setq ran (max ran 1) k (+ k ran) *iop-cycles* (+ *iop-cycles* ran)))))
     (setq *iop-bus* 0 *iop-insns* (+ *iop-insns* k))
     k))
 

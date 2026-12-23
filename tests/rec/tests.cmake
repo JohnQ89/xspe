@@ -36,6 +36,8 @@ if(TEST isel_r5900x86)
         INPUT ${isel_r5900_search_lisp})
 endif()
 set(rec_auto_gen ${CMAKE_CURRENT_BINARY_DIR}/gen/rec)
+# the tests below that read src/rec/files.cmake name their machine's one CPU themselves: not this tree's second (the PS2's)
+set(XSPE_MACHINE_REC_ALSO_IS)
 # The VR4300 recompiled onto IA-32 (src/rec/mips.lisp, n64.lisp, mipsi386m.lisp) against its interpreter, in any build: lowered
 # to C with -m32 -march=i486 where the compiler can (XSPE_HAVE_I486, tests/CMakeLists.txt), so the blocks
 # are i486 code; the machine's part is tests/rec/vrn64.lisp's, the build it stands in tests/rec/vrbuild.lisp's (first,
@@ -283,7 +285,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     add_test(NAME rec_r3000a_ps1
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_r3000a_ps1.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-            "-DINPUT=${rec_r3k_lisp};${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp" -DNAME=rec_r3000a_ps1
+            "-DINPUT=${rec_r3k_lisp};${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp" -DNAME=rec_r3000a_ps1
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_r3000a_ps1.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_r3000a_ps1 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r3000a_ps1 OPTS --workers ${xspe_rec_workers})
@@ -293,7 +295,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         add_test(NAME rec_bytes_r3000a
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-                "-DINPUT=${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp"
+                "-DINPUT=${rec_bytes_lisp};${CMAKE_CURRENT_LIST_DIR}/bytes.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp"
                 -DNAME=rec_bytes_r3000a "-DONLY=^bytes " -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_bytes_r3000a.out ${xspe_golden_args}
                 -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
         set_tests_properties(rec_bytes_r3000a PROPERTIES LABELS golden ${xspe_rec_props})
@@ -320,7 +322,7 @@ if(XSPE_MACHINE STREQUAL "ps1" AND XSPE_HAVE_I486)
     add_test(NAME rec_r3000a_i386
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_r3000a_i386.rsp -DPREFIX=${XSPE_PREFIX} ${rec_r3k_cc}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-            "-DINPUT=${rec_r3k_i386_lisp};${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp" -DNAME=rec_r3000a_i386
+            "-DINPUT=${rec_r3k_i386_lisp};${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp;${CMAKE_CURRENT_LIST_DIR}/r3kdiff.lisp" -DNAME=rec_r3000a_i386
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_r3000a_i386.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_r3000a_i386 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r3000a_i386 OPTS --workers ${xspe_rec_workers})
@@ -457,6 +459,30 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
         xspe_x86_bytes(rec_bytes_ee_search_lisp ${rec_ee_search_lisp})
         xspe_rec_sharded_search(rec_bytes_r5900_search 8 PAIR mipsx86 TESTS rec_bytes_r5900 INPUT ${rec_bytes_ee_search_lisp})
     endif()
+    # and its IOP's R3000A beside it, in the same table (src/rec/mips.lisp, "A second CPU of the machine"): the PS1's
+    # programs and both CPUs in turn (iopdiff.lisp; the build iopps2.lisp describes)
+    string(REPLACE "/eeps2.lisp" "/iopps2.lisp" rec_iop_search_lisp "${rec_ee_search_lisp}")
+    string(REPLACE "/eeplans.lisp" "/iopplans.lisp" rec_iop_search_lisp "${rec_iop_search_lisp}")
+    set(rec_iop_lisp ${rec_iop_search_lisp})
+    foreach(f package regmap)
+        list(APPEND rec_iop_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" mips x86)
+    xspe_rec_auto_regmap(rec_iop_lisp "${rec_auto_gen}" r3000a x86 ":key :r3000a")
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block mips ps2)
+        list(APPEND rec_iop_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    list(APPEND rec_iop_lisp ${CMAKE_CURRENT_LIST_DIR}/r3kprog.lisp ${CMAKE_CURRENT_LIST_DIR}/iopdiff.lisp)
+    add_test(NAME rec_iop_ps2
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_iop_ps2.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_iop_lisp}" -DNAME=rec_iop_ps2
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_iop_ps2.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_iop_ps2 PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_iop_ps2 OPTS --workers ${xspe_rec_workers})
+    set_property(GLOBAL PROPERTY xspe_input_rec_iop_ps2 "${rec_iop_lisp}")
+    xspe_rec_sharded_search(rec_iop_ps2_search 8 PAIR mipsx86 TESTS rec_iop_ps2 INPUT ${rec_iop_search_lisp})
+    xspe_rec_sharded_search(rec_iop_ps2_search_iop 2 PAIR mipsx86-iop TESTS rec_iop_ps2 INPUT ${rec_iop_search_lisp})
 endif()
 
 # a field of a state register committed from a temporary another commit reads again works on a copy of it (the

@@ -3,6 +3,9 @@
 
 (defpackage :sys.ps2
   (:use :cl :core :isa.mips))
+;; read by src/rec/ps2.lisp's part for the IOP, which this build of one CPU leaves out
+(defpackage :sys.ps2.iopram
+  (:use :cl :core))
 
 (in-package :sys.ps2)
 

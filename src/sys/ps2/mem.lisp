@@ -36,14 +36,27 @@
 ;; of them when more lines were written than the queue holds: *CODE-OVERFLOW*), as the PS1's (src/sys/ps1/sched.lisp).
 ;; Every writer of guest memory in this package is this file's: MEM-WRITE, GUEST-MOVE, GUEST-ZERO and ISO-READ-RAW
 ;; shadow core's and lib's (package.lisp) and check the lines they write, so the EE's stores, the DMA channels, the
-;; IPU, the SIF, the IOP's modules and the kernel's calls all count; a write elsewhere than the EE's RAM costs a
-;; compare. A build whose CPU runs in its interpreter only (the interp switch) has none of this.
+;; IPU, the SIF, the IOP's modules and the kernel's calls all count; a write elsewhere than the two RAMs costs two
+;; compares. A build whose CPU runs in its interpreter only (the interp switch) has none of this. The IOP's RAM is a
+;; code memory of its own (SYS.PS2.IOPRAM), +IOP-FLAT+ into guest memory: its CPU has it at 0 in each segment.
+;; Two devices write it past this file: the sound chip's DMA, whose lines spu2io.lisp tells, and the USB controller,
+;; which writes its own lists there.
 ;; the lines, the queue, CODE-MARK, CODE-LINE-CHECK and CODE-RANGE-CHECK (core, DEFINE-CODE-WATCH)
 (define-code-watch :base 0 :bytes #x2000000 :views (0 #x80000000)) ; the EE's RAM: 00000000h, kseg0
 
+(in-package :sys.ps2.iopram)
+(define-code-watch :base #x1C000000 :bytes #x200000 :views (0 #x80000000 #xA0000000)) ; the IOP's: KUSEG, KSEG0, KSEG1
+(in-package :sys.ps2)
+
 (defmacro code-write (p)
   "flat P was written (above)"
-  `(build-case (:interp nil) (t (code-line-check ,p))))
+  `(build-case (:interp nil) (t (code-line-check ,p) (sys.ps2.iopram:code-line-check ,p))))
+
+(defun code-written (p n)
+  "the N bytes from flat P are written (above)"
+  (declare (type (unsigned-byte 32) p) (type (unsigned-byte 64) n) (ignorable p n))
+  (build-case (:interp nil) (t (code-range-check p n) (sys.ps2.iopram:code-range-check p n)))
+  nil)
 
 (defmacro mem-write (n ea value &optional (order :be))
   "core's MEM-WRITE, its first and last byte's lines checked (above)"
@@ -56,19 +69,19 @@
 (defun guest-move (dst src n)
   "lib's GUEST-MOVE, the lines it writes checked (above)"
   (declare (type (unsigned-byte 32) dst src) (type (unsigned-byte 64) n))
-  (build-case (:interp nil) (t (code-range-check dst n)))
+  (code-written dst n)
   (lib:guest-move dst src n))
 
 (defun guest-zero (ea n)
   "lib's GUEST-ZERO, the lines it writes checked (above)"
   (declare (type (unsigned-byte 32) ea) (type (unsigned-byte 64) n))
-  (build-case (:interp nil) (t (code-range-check ea n)))
+  (code-written ea n)
   (lib:guest-zero ea n))
 
 (defun iso-read-raw (lba n ea)
   "lib's ISO-READ-RAW, the lines it writes checked (above)"
   (declare (type (unsigned-byte 32) lba n ea))
-  (build-case (:interp nil) (t (code-range-check ea n)))
+  (code-written ea n)
   (lib:iso-read-raw lba n ea))
 
 (declaim (type mips *ee*))

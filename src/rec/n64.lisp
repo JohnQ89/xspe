@@ -431,7 +431,7 @@
 
        (define-rec-window rsp-rec (:wrap-window isa.mips:+rsp-dmem+ #x1000) :bswap)
 
-       (define-mips-block-glue rsp-rec :isa 'isa.mips::rsp :map :rsp :step-address rsp-rec-step-address :mask #xFFC
+       (define-mips-block-glue :prefix rsp-rec :isa 'isa.mips::rsp :map :rsp :step-address rsp-rec-step-address :mask #xFFC
          :access-p rsp-rec-window-p :count-access rsp-rec-window-count :emit-access rsp-rec-emit-window)
 
        (defun rsp-rec-fetch (mem addr)

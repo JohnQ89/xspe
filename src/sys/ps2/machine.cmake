@@ -3,8 +3,9 @@
 # its vector units (src/isa/vu), the GS (src/isa/gs); the EE kernel and the
 # IOP's modules as HLE (src/sys/ps2/README.md). The R5900 is recompiled on
 # x86-64 by default (src/rec/mips.lisp and ps2.lisp, mipsx86m.lisp's map;
-# --interp or the interp switch interprets it; IA-32 has no map for it);
-# the IOP's R3000A, the vector units and the GS are interpreted.
+# --interp or the interp switch interprets it; IA-32 has no map for it),
+# and the IOP's R3000A beside it (--iop-interp interprets it); the vector
+# units and the GS are interpreted.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "PlayStation 2")
 set(XSPE_MACHINE_MAKER "Sony")
@@ -19,6 +20,8 @@ set(XSPE_MACHINE_CPU r5900)
 set(XSPE_MACHINE_ABI mips-eabi64)
 # the guest whose recompiler runs the R5900 (cmake/switch.cmake, cmake/recpairs.cmake)
 set(XSPE_MACHINE_REC mips)
+# and the model of its second CPU, the IOP, whose blocks the same recompiler makes (cmake/switch.cmake)
+set(XSPE_MACHINE_REC_ALSO r3000a)
 # onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 set(XSPE_MACHINE_AREAS)

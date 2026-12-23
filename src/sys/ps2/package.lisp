@@ -20,3 +20,8 @@
     #:ps2-boot-image #:ps2-load-elf
     ;; the picture (present.lisp)
     #:ps2-frame-hash #:ps2-show))
+
+;; the IOP's RAM as code (mem.lisp): its lines, beside the EE's, which are SYS.PS2's own
+(defpackage :sys.ps2.iopram
+  (:use :cl :core)
+  (:export #:code-line-check #:code-range-check))

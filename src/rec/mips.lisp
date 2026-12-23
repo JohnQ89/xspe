@@ -67,6 +67,11 @@
 
   (defun rec-mips-isa () (isa.mips::mips-model-isa (rec-mips-model)))
 
+  (defun rec-mips-isas ()
+    "the ISAs of the MIPS CPUs whose code this build makes blocks of: the CPU's, then those of the build model's
+     :rec-also (\"A second CPU of the machine\", below)"
+    (cons (rec-mips-isa) (mapcar #'isa.mips::mips-model-isa (getf (find-model 'build nil) :rec-also))))
+
   (defun rec-mips-isel-host ()
     "the isel key of the host's pair (src/isel/guest-mips.lisp, DEFINE-MIPS-REC-HOST)"
     (host-layer (rec-host-key) :isel-host)))
@@ -92,13 +97,17 @@
     `(let ((w ,w)) (or (/= (isa.mips::r3k-muldiv-cycles w 0) 0) (/= (isa.mips::r3k-reads-hilo w) 0)))))
 
 (defmacro rec-with-load-delay (&body forms)
-  (when (mips-load-delay (rec-mips-isa)) `(progn ,@forms)))
+  "FORMS where the CPU whose block is being written has a load delay"
+  (let* ((isas (rec-mips-isas)) (with (remove-if-not #'mips-load-delay isas)))
+    (cond ((null with) nil)
+          ((= (length with) (length isas)) `(progn ,@forms))
+          (t `(when (or ,@(mapcar (lambda (isa) `(= *rec-cpu* ,(position isa isas))) with)) ,@forms)))))
 
 ;; A link follows a completed slot. Only the load can still be in
 ;; flight. Its carried register must be zero and even a load to r0
 ;; must have left the step's copy equal to the pending value.
 (defmacro rec-load-boundary (cpu &key emit)
-  (let* ((ld (mips-load-delay (rec-mips-isa)))
+  (let* ((ld (some #'mips-load-delay (rec-mips-isas)))
          (reg (getf ld :reg)) (copy (getf ld :copy)) (value (getf ld :value)))
     (cond ((null ld) (error "REC-LOAD-BOUNDARY requires a declared load delay"))
           ;; emitted: link-guard accumulator nonzero unless no load is in flight and lfv is ldv
@@ -108,10 +117,6 @@
               (rec-guard-or-slot8 ,(mips-control-off reg t))))
           ;; REC-BOUNDARY-CLEAR-P already checks every carried register.
           (t `(= (,(car copy) ,cpu) (,(car value) ,cpu))))))
-
-(defmacro rec-mips-decode (insn)
-  "the index of INSN, a word, among the model's instructions (its decoder)"
-  `(,(intern (format nil "~A-DECODE" (symbol-name (rec-mips-model))) :isa.mips) ,insn))
 
 ;; A second MIPS guest of the build (the N64's RSP, its glue the machine's
 ;; file for the host: n64x86.lisp) takes the emitters and the branches of
@@ -126,6 +131,85 @@
   (defun mips-rec-name (prefix &rest parts)
     "the symbol PREFIX-PARTS... of a guest's glue"
     (intern (format nil "~A-~{~A~}" (symbol-name prefix) parts) :rec)))
+
+;;; ---- a second CPU of the machine ------------------------------------------------------------------
+;;;
+;;; A machine may have another CPU of this family beside its main one (the PS2's IOP, an R3000A beside the R5900), its
+;;; code in blocks of the same table. The build model's :rec-also names its model (XSPE_MACHINE_REC_ALSO in the
+;;; machine's machine.cmake), and it has a register map of its own, keyed by that name (its GPRs may be narrower). A
+;;; block's key says whose it is: bit 32, above a MIPS CPU's 32-bit address, is the CPU's place in REC-MIPS-ISAS, so
+;;; the two never find each other's blocks, and an exit goes on only into a block of its own CPU: a cell is filled by
+;;; the run loop of the CPU whose exit it is. REC-BLOCK-BEGIN sets *REC-CPU* from the key, and the translation of the
+;;; block follows it: what this file makes from a model's description is made for each CPU (R5900-REC-NATIVE and
+;;; R3000A-REC-NATIVE), and the name that the rest calls (REC-NATIVE) takes the one of *REC-CPU*
+;;; (DEFINE-MIPS-CPU-PARTS). A machine's own hooks do the same (DEFINE-REC-BY-CPU: REC-FETCH, REC-MEM-READ). Nothing of
+;;; it is asked when a block runs. In a build with one CPU there is one of each, under the name itself.
+
+(declaim (type u8 *rec-cpu*))
+(defparameter *rec-cpu* 0 "whose block is being written: the CPU's place in REC-MIPS-ISAS (above)")
+
+(defmacro rec-key-cpu (key)
+  "the CPU a block of KEY is of (above)"
+  (if (cdr (rec-mips-isas)) `(ldb (byte 1 32) ,key) 0))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (when (cddr (rec-mips-isas))
+    (error "the MIPS recompiler takes one CPU beside the build's, a bit of a block's key: :rec-also ~S"
+           (getf (find-model 'build nil) :rec-also)))
+
+  (defun mips-cpu-prefix (k)
+    "the prefix of what is made for the K-th CPU of REC-MIPS-ISAS: rec in a build of one"
+    (let ((isas (rec-mips-isas)))
+      (if (cdr isas) (mips-rec-name (nth k isas) "REC") 'rec)))
+
+  (defun mips-cpu-map (isa)
+    "the key of the register map of the CPU whose ISA is ISA: the CPU's is the family's"
+    (if (eq isa (rec-mips-isa)) :mips (intern (symbol-name isa) :keyword)))
+
+  (defun rec-by-cpu-form (name names args sel)
+    "a function NAME of ARGS (its lambda list, declarations after it) that calls the one of NAMES, one for each CPU of
+     the build, at SEL"
+    (destructuring-bind (ll &rest decls) args
+      (let ((calls (mapcar (lambda (n isa) (declare (ignore isa)) (cons n ll)) names (rec-mips-isas))))
+        `(defun ,name ,ll
+           ,@decls
+           ,(if (cdr calls)
+                `(case ,sel ,@(loop for (c . more) on calls for k from 0 collect (list (if more k t) c)))
+                (first calls))))))
+
+  (defun mips-cpu-dispatch (parts)
+    "for each function that every one of PARTS (the expansions for each CPU) defines under its prefix, REC-X of
+     *REC-CPU*'s (REC-BLOCK-BEGIN's: of its key, which it sets *REC-CPU* from); an instruction's own (P-NATIVE/ADD)
+     only its part calls"
+    (let ((tables (loop for part in parts for k from 0
+                        for p = (format nil "~A-" (symbol-name (mips-cpu-prefix k)))
+                        collect (loop for f in (cdr part)
+                                      when (and (consp f) (eq (car f) 'defun) (not (find #\/ (symbol-name (second f)))))
+                                        collect (cons (subseq (symbol-name (second f)) (length p)) f)))))
+      (loop for (suffix nil name ll . body) in (first tables)
+            for names = (cons name (mapcar (lambda (tab)
+                                             (or (third (assoc suffix tab :test #'string=))
+                                                 (error "~A is made for one MIPS CPU of the build and not for the other"
+                                                        name)))
+                                           (rest tables)))
+            for types = (loop for f in body
+                              when (and (consp f) (eq (car f) 'declare))
+                                append (remove 'type (cdr f) :key #'car :test-not #'eq))
+            collect (rec-by-cpu-form (mips-rec-name 'rec suffix) names (list ll (cons 'declare types))
+                                     (if (string= suffix "BLOCK-BEGIN") '(rec-key-cpu key) '*rec-cpu*))))))
+
+(defmacro define-mips-cpu-parts (macro &rest args)
+  "MACRO, a definition from a MIPS model's description (:isa, :prefix), for each CPU of the build (above)"
+  (let ((parts (loop for isa in (rec-mips-isas) for k from 0
+                     collect (macroexpand-1 `(,macro :isa ',isa :prefix ,(mips-cpu-prefix k) ,@args)))))
+    (if (cdr parts)
+        `(progn ,@parts ,@(mips-cpu-dispatch parts))
+        (first parts))))
+
+(defmacro define-rec-by-cpu (name (&rest names) &rest args)
+  "NAME, a hook of a machine that has a second CPU: the function of NAMES, one a CPU, of the block being written (the
+   first in a build of one). ARGS: the lambda list, then its declarations"
+  (rec-by-cpu-form name names args '*rec-cpu*))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mips-plan-place (slot)
@@ -347,22 +431,22 @@
       (when (cdr out) (error "~A puts more than one GPR in flight (~S)" (insn-name i) out))
       (and out (mips-field-code (car out) i))))
 
-  (defun load-defs ()
-    "the loads a block runs natively (the pair's :loads plans):
-     REC-LOAD-BITS (the access's bits, 0 none), REC-LOAD-ADDR (the address
+  (defun load-defs (isa prefix)
+    "the loads a block runs natively (the pair's :loads plans), PREFIX's:
+     P-LOAD-BITS (the access's bits, 0 none), P-LOAD-ADDR (the address
      plans, into the kept registers the machine's REC-MEM-READ reads),
-     REC-LOAD-VALUE (the value plans, the loaded bits as (:reg +LOADED-REG+),
+     P-LOAD-VALUE (the value plans, the loaded bits as (:reg +LOADED-REG+),
      with (:reg +LOADED-HIGH-REG+) their high word on a host that holds them
      as halves: to the
      register, or into flight, (:slot ldv 64))"
-    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (isa (rec-mips-isa)))
+    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-load-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
           (when (and (some (fits-on isa) avs) (some (fits-on isa) vvs))
             (let* ((i (find-insn isa name)) (k (insn-index i))
                    (high (getf (isel:mips-load-info i) :high))
-                   (fa (intern (format nil "REC-LOAD-ADDR/~A" (symbol-name name)) :rec))
-                   (fv (intern (format nil "REC-LOAD-VALUE/~A" (symbol-name name)) :rec)))
+                   (fa (mips-rec-name prefix "LOAD-ADDR/" (symbol-name name)))
+                   (fv (mips-rec-name prefix "LOAD-VALUE/" (symbol-name name))))
               (push (gen-emitter fa i avs) defs)
               (push (gen-emitter fv i vvs) defs)
               (push `(,k ,n) bits)
@@ -373,34 +457,34 @@
                 (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
                       highs))))))
       `(,@(nreverse defs)
-        (defun rec-load-high (insn)
+        (defun ,(mips-rec-name prefix "LOAD-HIGH") (insn)
           "a 128-bit load's high 64 bits: the state offset of the register they go to (MIPS-LOAD-INFO's :high),
            0 none"
           (declare (type u32 insn) (ignorable insn))
-          (case (rec-mips-decode insn) ,@(nreverse highs) (t 0)))
-        (defun rec-load-bits (insn)
+          (case (,decode insn) ,@(nreverse highs) (t 0)))
+        (defun ,(mips-rec-name prefix "LOAD-BITS") (insn)
           (declare (type u32 insn))
-          (case (rec-mips-decode insn) ,@(nreverse bits) (t 0)))
-        (defun rec-load-addr (insn emit)
+          (case (,decode insn) ,@(nreverse bits) (t 0)))
+        (defun ,(mips-rec-name prefix "LOAD-ADDR") (insn emit)
           (declare (type u32 insn))
-          (case (rec-mips-decode insn) ,@(nreverse addrs) (t nil)))
-        (defun rec-load-value (insn emit)
+          (case (,decode insn) ,@(nreverse addrs) (t nil)))
+        (defun ,(mips-rec-name prefix "LOAD-VALUE") (insn emit)
           (declare (type u32 insn))
-          (case (rec-mips-decode insn) ,@(nreverse values) (t nil))))))
+          (case (,decode insn) ,@(nreverse values) (t nil))))))
 
-  (defun store-defs ()
-    "the stores a block runs natively (the pair's store plans, isel's MIPS-REC-STORE-VARIANTS): REC-STORE-BITS
-     (the access's bits, 0 none), REC-STORE-ADDR (the address plans, into (:keep 0), which the machine's
-     REC-MEM-WRITE tests), REC-STORE-VALUE (the value plans, into (:keep 1)) and REC-STORE-HIGH (a 128-bit
+  (defun store-defs (isa prefix)
+    "the stores a block runs natively (the pair's store plans, isel's MIPS-REC-STORE-VARIANTS), PREFIX's: P-STORE-BITS
+     (the access's bits, 0 none), P-STORE-ADDR (the address plans, into (:keep 0), which the machine's
+     REC-MEM-WRITE tests), P-STORE-VALUE (the value plans, into (:keep 1)) and P-STORE-HIGH (a 128-bit
      store's high 64 bits, a register of a file the plans do not hold: its offset in the state, 0 none)"
-    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (isa (rec-mips-isa)))
+    (let ((defs nil) (bits nil) (addrs nil) (values nil) (highs nil) (decode (mips-decoder isa)))
       (dolist (row (isel:mips-rec-store-variants (rec-mips-isel-host) isa))
         (destructuring-bind (name n avs vvs) row
           (when (and (some (fits-on isa) avs) (some (fits-on isa) vvs))
             (let* ((i (find-insn isa name)) (k (insn-index i))
                    (high (getf (isel:mips-store-info i) :high))
-                   (fa (intern (format nil "REC-STORE-ADDR/~A" (symbol-name name)) :rec))
-                   (fv (intern (format nil "REC-STORE-VALUE/~A" (symbol-name name)) :rec)))
+                   (fa (mips-rec-name prefix "STORE-ADDR/" (symbol-name name)))
+                   (fv (mips-rec-name prefix "STORE-VALUE/" (symbol-name name))))
               (push (gen-emitter fa i avs) defs)
               (push (gen-emitter fv i vvs) defs)
               (push `(,k ,n) bits)
@@ -411,49 +495,49 @@
                 (push `(,k (+ (slot-offset isa.mips::mips ,(second high)) (* 8 ,(mips-field-code (third high) i))))
                       highs))))))
       `(,@(nreverse defs)
-        (defun rec-store-bits (insn)
+        (defun ,(mips-rec-name prefix "STORE-BITS") (insn)
           (declare (type u32 insn))
-          (case (rec-mips-decode insn) ,@(nreverse bits) (t 0)))
-        (defun rec-store-addr (insn emit)
+          (case (,decode insn) ,@(nreverse bits) (t 0)))
+        (defun ,(mips-rec-name prefix "STORE-ADDR") (insn emit)
           (declare (type u32 insn) (ignorable insn emit))
-          (case (rec-mips-decode insn) ,@(nreverse addrs) (t nil)))
-        (defun rec-store-value (insn emit)
+          (case (,decode insn) ,@(nreverse addrs) (t nil)))
+        (defun ,(mips-rec-name prefix "STORE-VALUE") (insn emit)
           (declare (type u32 insn) (ignorable insn emit))
-          (case (rec-mips-decode insn) ,@(nreverse values) (t nil)))
-        (defun rec-store-high (insn)
+          (case (,decode insn) ,@(nreverse values) (t nil)))
+        (defun ,(mips-rec-name prefix "STORE-HIGH") (insn)
           (declare (type u32 insn) (ignorable insn))
-          (case (rec-mips-decode insn) ,@(nreverse highs) (t 0))))))
+          (case (,decode insn) ,@(nreverse highs) (t 0))))))
 
-  (defun vaddr-defs ()
-    "REC-VADDR: the address a load or store accesses (64 bits on the
+  (defun vaddr-defs (isa prefix)
+    "P-VADDR: the address a load or store accesses (64 bits on the
      VR4300, 32 on the R3000A), 1 for another instruction (no access is at
      an odd address and of a word: never direct, so the caller tells them
      apart by the machine's test)"
     (let ((cases nil))
-      (dolist (i (isa-insn-list (rec-mips-isa)))
+      (dolist (i (isa-insn-list isa))
         (let ((v (mips-vaddr i)))
           (when v (push `(,(insn-index i) (wrap 64 ,v)) cases))))
-      `((defun rec-vaddr (insn cpu)
+      `((defun ,(mips-rec-name prefix "VADDR") (insn cpu)
           (declare (type u32 insn) (type isa.mips::mips cpu))
-          (case (rec-mips-decode insn) ,@(nreverse cases) (t 1))))))
+          (case (,(mips-decoder isa) insn) ,@(nreverse cases) (t 1))))))
 
-  (defun delay-defs ()
-    "a model with a load delay: REC-INFLIGHT (32 + the GPR an instruction
-     puts a value in flight to, r0 too; 0 none) and REC-WRITES-GPR (the GPR
+  (defun delay-defs (isa prefix)
+    "a model with a load delay: P-INFLIGHT (32 + the GPR an instruction
+     puts a value in flight to, r0 too; 0 none) and P-WRITES-GPR (the GPR
      it writes, its own load's included, 0 none); in another model both are
      0"
     (let ((rts nil) (ws nil))
-      (when (mips-load-delay (rec-mips-isa))
-        (dolist (i (isa-insn-list (rec-mips-isa)))
+      (when (mips-load-delay isa)
+        (dolist (i (isa-insn-list isa))
           (let ((rt (mips-inflight-rt i)) (w (mips-gpr-written i)))
             (when rt (push `(,(insn-index i) (+ 32 ,rt)) rts))
             (unless (eql w 0) (push `(,(insn-index i) ,w) ws)))))
-      `((defun rec-inflight (insn)
+      `((defun ,(mips-rec-name prefix "INFLIGHT") (insn)
           (declare (type u32 insn) (ignorable insn))
-          (case (rec-mips-decode insn) ,@(nreverse rts) (t 0)))
-        (defun rec-writes-gpr (insn)
+          (case (,(mips-decoder isa) insn) ,@(nreverse rts) (t 0)))
+        (defun ,(mips-rec-name prefix "WRITES-GPR") (insn)
           (declare (type u32 insn) (ignorable insn))
-          (case (rec-mips-decode insn) ,@(nreverse ws) (t 0))))))
+          (case (,(mips-decoder isa) insn) ,@(nreverse ws) (t 0))))))
 
   ;; The direct guest stack (below, "The direct guest stack"): what each instruction does to and through the
   ;; guest's stack pointer, read from its semantics. Made only in a build whose map holds the stack pointer's host
@@ -489,14 +573,14 @@
         (dolist (w (mips-writes insn)) (walk (cdr w))))
       (and found (null (cdr found)) (first found))))
 
-  (defun stack-defs ()
-    "REC-GPR-DEST (the GPR an instruction writes or puts in flight, 0 none, 255 more than one), REC-ADD-BASE and
-     REC-ADD-OFF (an instruction whose one result is a register plus a static value: the register's field, 255
-     for another, and the value), REC-ACC-BASE, REC-ACC-OFF and REC-ACC-BITS (an access of the bus at a register
-     plus a static offset: the base's field, 255 for another, the offset and the bits) and REC-ACC-SRC (a store's
+  (defun stack-defs (isa prefix)
+    "P-GPR-DEST (the GPR an instruction writes or puts in flight, 0 none, 255 more than one), P-ADD-BASE and
+     P-ADD-OFF (an instruction whose one result is a register plus a static value: the register's field, 255
+     for another, and the value), P-ACC-BASE, P-ACC-OFF and P-ACC-BITS (an access of the bus at a register
+     plus a static offset: the base's field, 255 for another, the offset and the bits) and P-ACC-SRC (a store's
      data register's field, 255 for a load or another)"
     (let ((dests nil) (abase nil) (aoff nil) (bases nil) (offs nil) (bits nil) (srcs nil))
-      (dolist (i (isa-insn-list (rec-mips-isa)))
+      (dolist (i (isa-insn-list isa))
         ;; a field's width bound: an offset of fields is static (isel's STATIC-P)
         (let* ((isel::*field-widths* (isel:mips-field-widths i))
                (k (insn-index i))
@@ -525,13 +609,13 @@
                   (when (= (length regs) 1)
                     (push `(,k ,(mips-field-code (first regs) i)) srcs))))))))
       (flet ((fn (name cases default)
-               `(defun ,name (insn)
+               `(defun ,(mips-rec-name prefix name) (insn)
                   (declare (type u32 insn) (ignorable insn))
-                  (wrap 32 (case (rec-mips-decode insn) ,@(nreverse cases) (t ,default))))))
-        (list (fn 'rec-gpr-dest dests 0)
-              (fn 'rec-add-base abase 255) (fn 'rec-add-off aoff 0)
-              (fn 'rec-acc-base bases 255) (fn 'rec-acc-off offs 0) (fn 'rec-acc-bits bits 0)
-              (fn 'rec-acc-src srcs 255)))))
+                  (wrap 32 (case (,(mips-decoder isa) insn) ,@(nreverse cases) (t ,default))))))
+        (list (fn "GPR-DEST" dests 0)
+              (fn "ADD-BASE" abase 255) (fn "ADD-OFF" aoff 0)
+              (fn "ACC-BASE" bases 255) (fn "ACC-OFF" offs 0) (fn "ACC-BITS" bits 0)
+              (fn "ACC-SRC" srcs 255)))))
 
   (defun mips-reg-jump-info (insn)
     "for a jump taken always whose target is a GPR's low 32 bits as they are, (wrap 32 (:reg F)) (JR, JALR:
@@ -746,20 +830,21 @@
          (case (,(mips-decoder isa) insn) (,twoways t) (t nil)))
        ,@(branch-defs isa prefix key mask)
        ,@(ecase access
-           (:memory `(,@(vaddr-defs)
-                      ,@(load-defs)
-                      ,@(store-defs)
-                      ,@(delay-defs)
-                      ,@(and (regmap-opt :stack-host) (stack-defs))
-                      ;; a machine may end blocks at a word of its own (the N64's libultra sites: n64.lisp)
-                      (declaim (notinline rec-ends-block-p))
-                      (defun rec-ends-block-p (insn) (declare (type u32 insn) (ignore insn)) nil)
-                      (defun rec-hook-p (insn) (declare (type u32 insn) (ignore insn)) nil)))
+           (:memory `(,@(vaddr-defs isa prefix)
+                      ,@(load-defs isa prefix)
+                      ,@(store-defs isa prefix)
+                      ,@(delay-defs isa prefix)
+                      ,@(and (regmap-opt :stack-host) (stack-defs isa prefix))))
            (:window (window-defs isa prefix key)))
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (defun ,(mips-rec-name prefix "COVERED-NAMES") () ',(reverse names))))))
 
-(define-mips-emitters)
+(define-mips-cpu-parts define-mips-emitters)
+
+;; a machine may end blocks at a word of its own (the N64's libultra sites: n64.lisp)
+(declaim (notinline rec-ends-block-p))
+(defun rec-ends-block-p (insn) (declare (type u32 insn) (ignore insn)) nil)
+(defun rec-hook-p (insn) (declare (type u32 insn) (ignore insn)) nil)
 
 ;;; ---- the block's known values ---------------------------------------------------------------------
 ;;; A forward fold over a block's instructions as the first pass reads them: which GPRs hold a value
@@ -844,7 +929,7 @@
 
 (defconstant +rec-no-jump+ #xFFFFFFFFFFFFFFFF "REC-FOLD-JUMP's word for a target not known")
 
-(define-mips-fold)
+(define-mips-cpu-parts define-mips-fold)
 
 ;;; A call site's specialised form. The block's branch, a JAL (or any branch that links r31) whose
 ;;; target is static and whose delay slot is native, at a function the machine knows a plan of
@@ -1121,7 +1206,7 @@
         ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))))))
 
 ;; A guest's branches with their delay slots, its emitters and its accesses
-;; put together, named from PREFIX (the CPU's rec: block.lisp's hooks), for
+;; put together, named from PREFIX (rec when absent: block.lisp's hooks), for
 ;; the model whose ISA is ISA (the build's CPU when absent):
 ;; P-BLOCK-BEGIN (the context its register map MAP gives; MASK the bits its
 ;; code addresses keep, nil all), P-DELAY-BRANCH-P, P-COUNT-ONE and
@@ -1129,12 +1214,13 @@
 ;; ACCESS-P true, counted by COUNT-ACCESS and written by EMIT-ACCESS, or one
 ;; P-NATIVE has, else the interpreter entry STEP-ADDRESS gives),
 ;; P-EMIT-BRANCH, P-BRANCH-NEXT, P-BRANCH-LINK-OUT and P-BLOCK-END-PC, and
-;; the counts *P-BRANCHES* and *P-SLOTS-NATIVE*. CPU true: the machine's CPU,
+;; the counts *P-BRANCHES* and *P-SLOTS-NATIVE*. CPU true: a CPU of the machine's,
 ;; whose glue keeps a value in flight (REC-INFLIGHT, REC-LAND: a load delay,
 ;; nothing on a model without one) and the loads' mask
-(defmacro define-mips-block-glue (prefix &key (isa '(rec-mips-isa)) (map :mips) step-address mask cpu
+(defmacro define-mips-block-glue (&key (prefix 'rec) (isa '(rec-mips-isa)) map step-address mask cpu
                                          access-p count-access emit-access)
   (let* ((isa (eval isa))
+         (map (or map (mips-cpu-map isa)))
          (pc64 (model-has-all (isa-model isa) '(:pc64)))
          (control (find-control isa))
          (slot (getf control :delay-state))
@@ -1162,6 +1248,7 @@
 
            (defun ,(n "BLOCK-BEGIN") (key)
              (declare (type u64 key) (ignore key))
+             ,@(when cpu `((setq *rec-cpu* ,(position isa (rec-mips-isas)))))
              ,@(mips-rec-context map mask)
              (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0 *rec-load-mask* 0)
              ,@(when cpu '((rec-stack-begin)))
@@ -1288,7 +1375,7 @@
              nil)
 
            ,@(when cpu
-               `((defun rec-access-fallback (at i insn)
+               `((defun ,(n "ACCESS-FALLBACK") (at i insn)
                    "the interpreter's way of a load or store at AT, the block's I-th: in the block's delay slot
                     (its branch translated, *REC-BR* 2) the slot's, after which the block leaves, the slot's step
                     having made pc, npc and nnpc (the native slot's end reads nnpc as the branch left it)"
@@ -1644,7 +1731,8 @@
 ;;;   (:below V)      the address is below V (unsigned)
 ;;;   (:clear M)      the address has no bit of M set (a segment, a mirror outside RAM)
 ;;;   :sext32         the address is a sign-extended word (on IA-32 the plan supplies the guard)
-;;;   (:range M B S)  the offset (address AND M) - B is below S
+;;;   (:range M B S)  the offset (address AND M) - B, in 32 bits, is below S: a B past M adds 2^32 - B (the
+;;;                   memory is that far into guest memory: the PS2's IOP's RAM)
 ;;;   (:wrap-window B S) the plans give an offset in S bytes at B; a crossing access goes to the step
 ;;;   :bswap          last: reverse the bytes of a load or a window store
 ;;;   :align          the address is a multiple of the access's size
@@ -1665,8 +1753,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun code-step-forms (who st steps)
     "the code of a store's step ST, (:code M) (above), the last of STEPS: the line of the offset in K1 in M's
-     code memory (core's DEFINE-CODE-WATCH) marked, out; the offset's range (a (:mask M) or (:in LO HI) step
-     before it) must be in that memory"
+     code memory (core's DEFINE-CODE-WATCH) marked, out; the offset's range (a (:mask M), (:in LO HI) or (:range M B
+     S) step before it) must be in that memory. A B past the mask M adds: the offsets then start at 2^32 - B"
     (let* ((pkg (or (find-package (second st)) (error "~(~A~): no package ~S" who (second st))))
            (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                   (error "~(~A~): ~S declares no code memory (DEFINE-CODE-WATCH)" who (second st))))
@@ -1677,13 +1765,15 @@
                            (:mask (and (= base 0) (<= (1+ (second range)) end)))
                            (:range (let* ((lim (fourth range))
                                           (hi (cond ((integerp lim) lim)
-                                                    ((and (symbolp lim) (boundp lim)) (symbol-value lim)))))
-                                     (and (= base 0) (integerp hi) (<= hi end))))
+                                                    ((and (symbolp lim) (boundp lim)) (symbol-value lim))))
+                                          (b (third range))
+                                          (lo (if (and (integerp b) (> b (second range))) (- (ash 1 32) b) 0)))
+                                     (and (<= base lo) (integerp hi) (<= hi end))))
                            (t (and (<= base (second range)) (<= (third range) end)))))
         (error "~(~A~): the offset ~S is not in ~S's code memory [~X, ~X)" who range (second st) base end))
       `((let ((k (rec-temp)) (l (rec-temp)))
           (declare (type u8 k l))
-          (rec-record-out (rec-emit-code-line-check k1 ,base ,shift (host-rec-lines-at ,lines) k l))))))
+          (rec-record-out (rec-emit-code-line-check k1 ,base ,shift (,(rec-lines-at-of pkg) ,lines) k l))))))
 
   (defun ram-step-forms (who steps)
     "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
@@ -1755,7 +1845,11 @@
           `(rec-emit-ram-read n k0 k1 high ,swap)))))
 
 (defmacro define-rec-ram-read (&rest steps)
-  `(defun rec-mem-read (n high)
+  `(define-rec-ram-read-of rec ,@steps))
+
+(defmacro define-rec-ram-read-of (prefix &rest steps)
+  "P-MEM-READ of a CPU's memory map: of a machine with a second CPU, one each (DEFINE-REC-BY-CPU)"
+  `(defun ,(mips-rec-name prefix "MEM-READ") (n high)
      "The N-bit load at the address in the kept register, else the interpreter's way."
      (declare (type u32 n high) (ignorable high))
      (let ((k0 (aref *rec-kept* 0))
@@ -1807,13 +1901,19 @@
   `(progn
      ,@(let ((code (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
          (when code `((define-rec-lines-at ,(second code)))))
-     (defun rec-ram-writes-p ()
+     (define-rec-ram-write-of rec ,@steps)))
+
+(defmacro define-rec-ram-write-of (prefix &rest steps)
+  "P-MEM-WRITE and what the glue asks of it, of a CPU's memory map: of a machine with a second CPU, one each
+   (DEFINE-REC-BY-CPU), after one DEFINE-REC-LINES-AT"
+  `(progn
+     (defun ,(mips-rec-name prefix "RAM-WRITES-P") ()
        "may a store's way be native (DEFINE-REC-RAM-WRITE: the map gives a step)?"
        ,(if steps t nil))
-     (defun rec-ram-write-temps ()
+     (defun ,(mips-rec-name prefix "RAM-WRITE-TEMPS") ()
        "the scratch registers REC-MEM-WRITE holds at once, the kept two among them"
        ,(if (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps) 5 3))
-     (defun rec-mem-write (n high)
+     (defun ,(mips-rec-name prefix "MEM-WRITE") (n high)
        "the N-bit store of the value in the second kept register (and, N 128, the high 64 bits at HIGH, their
         offset in the state) at the address in the first: where the memory map's steps (mips.lisp) hold, else
         the interpreter's way"
@@ -1865,11 +1965,11 @@
   t)
 
 ;;; ---- an instruction's own interpreter entry ---------------------------------------------------------------
-;;; (define-mips-rec-steps M ENTRY BODY [:prefix P] [:pos T] [:fetch T]): for each instruction of model M (a keyword), an
+;;; (define-mips-rec-steps M ENTRY BODY [:prefix P] [:pos T] [:fetch T] [:address A]): for each instruction of model M (a keyword), an
 ;;; entry (C name p_<index>, P's name in lower case: rec_step_<index> by default) of (cpu insn pos), or of (cpu
 ;;; insn) with :pos nil, whose word was decoded when its block was translated: BODY, a macro of one form, around
 ;;; the instruction's function as M's step runs it (exec.lisp, MIPS-INSN-STEP: no decoding switch);
-;;; and P-ADDRESS (REC-STEP-ADDRESS), which gives it, or ENTRY (the machine's step that fetches and decodes) for a
+;;; and A (P-ADDRESS by default: REC-STEP-ADDRESS), which gives it, or ENTRY (the machine's step that fetches and decodes) for a
 ;;; word that no instruction decodes, counted in *REC-DECODING-STEPS* (the interpreter calls translated to the
 ;;; step that decodes). FETCH keeps the fetch for a bus that charges it or translates the address. A translated
 ;;; word is valid until a write drops its block. Each machine still supplies the whole step for the reference.
@@ -1878,7 +1978,7 @@
 (defparameter *rec-calls-run* 0 "interpreter calls blocks made at run time (a machine's BODY counts them)")
 (defparameter *rec-decoding-steps* 0 "interpreter calls translated to the step that decodes, not to an own entry (above)")
 
-(defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t) fetch)
+(defmacro define-mips-rec-steps (m entry body &key (prefix "REC-STEP") (pos t) fetch address)
   (let* ((isa (isa.mips:mips-model-isa m))
          (insns (isa-insn-list isa))
          (decode (intern (format nil "~A-DECODE" (symbol-name m)) :isa.mips))
@@ -1890,7 +1990,7 @@
                               ,(if pos '(cpu insn pos) '(cpu insn))
                             (declare (type isa.mips::mips cpu) (type u32 insn ,@(when pos '(pos))))
                             (,body (isa.mips::mips-insn-step ,m ,(insn-name i) ,fetch))))
-         (defun ,(intern (format nil "~A-ADDRESS" prefix) :rec) (insn)
+         (defun ,(or address (intern (format nil "~A-ADDRESS" prefix) :rec)) (insn)
            "the interpreter entry for INSN: its instruction's own, else the step that decodes (above)"
            (declare (type u32 insn))
            (case (,decode insn)
@@ -1899,16 +1999,18 @@
              (t (setq *rec-decoding-steps* (+ *rec-decoding-steps* 1))
                 (entry-address ,entry))))))))
 
-(define-mips-block-glue rec :step-address rec-step-address :cpu t
+(define-mips-cpu-parts define-mips-block-glue :step-address rec-step-address :cpu t
   :access-p rec-native-access-p :count-access rec-access-count :emit-access rec-emit-access)
 
 ;; the summary's MIPS part (block.lisp's REC-SAY-BLOCKS before it): the code lines dropped (DEFINE-REC-CODE-CHECK)
 ;; and the branches in blocks (DEFINE-MIPS-BLOCK-GLUE's counts)
-(defmacro rec-say-mips-code ()
-  '(progn (host-write-string ", lines dropped ") (host-write-udec *rec-dropped*)
-          (host-write-string ", branches ") (host-write-udec *rec-branches*)
-          (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
-          nil))
+(defmacro rec-say-mips-code (&key (cpu 0) (dropped '*rec-dropped*))
+  "CPU: the place of the CPU in REC-MIPS-ISAS; DROPPED: the count of the code lines dropped of its code memory"
+  (flet ((count-of (n) (intern (format nil "*~A-~A*" (symbol-name (mips-cpu-prefix cpu)) n) :rec)))
+    `(progn (host-write-string ", lines dropped ") (host-write-udec ,dropped)
+            (host-write-string ", branches ") (host-write-udec ,(count-of "BRANCHES"))
+            (host-write-string " (native slots ") (host-write-udec ,(count-of "SLOTS-NATIVE")) (host-write-string ")")
+            nil)))
 
 ;; (define-rec-self-loop RAM-BYTES): REC-SELF-LOOP, whether the code at a pc is a branch to itself whose delay slot
 ;; is the canonical NOP (word 0, SLL r0, r0, 0) -> 0: none; 1: an unconditional one; 2: a conditional one. What
