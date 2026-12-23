@@ -203,9 +203,9 @@ console it is.
 Steps 1 to 10 landed (2026-12-10); address-keyed run loops, block-boundary state, step bodies and summary lines
 are complete. What is left of the remaining items:
 
-1. **Code lines**: done for the N64, PS1, PS2 and PSP (`define-code-watch`, core/mem.lisp;
-   `define-rec-code-check`, block.lisp). Open: the GameCube (`sys/gc/bus.lisp`, its own `define-code-lines`), the
-   Mega Drive (`sys/md/mem.lisp`), the GBA and the DS (their `bus.lisp`): each keeps its own protocol.
+1. **Code lines**: done for the N64, PS1, PS2, PSP, the Mega Drive and the six 68000 arcade boards (`define-code-watch`,
+   core/mem.lisp; `define-rec-code-check`, block.lisp). Open: the GameCube (`sys/gc/bus.lisp`, its own
+   `define-code-lines`), the GBA and the DS (their `bus.lisp`): each keeps its own protocol.
 2. **Budget-fit run loop**: done for the PS2 and the PSP (`define-rec-slice-steps`, block.lisp). Open: the N64's
    and the PS1's loops (time budgets; the N64's self-loops and RSP thread).
 3. **The npc walk of block ends**: done for A64 and cbc (`rec-names-npc-p`, `rec-always-raises-p`). Open: the
