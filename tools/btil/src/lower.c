@@ -8710,8 +8710,14 @@ static L flet_lift(fctx *c, L form, int labels)
 	}
 	gs = nreverse(gs);
 	binds = nreverse(binds);
-	for (d = defs; CONSP(d); d = CDR(d))
-		lifted = cons(make_symbol(fmt("%s/%s%d", SYM_NAME(CAR(CAR(d))), labels ? "LABELS" : "FLET", ++lift_count)), lifted);
+	for (d = defs; CONSP(d); d = CDR(d)) {
+		const char *n = SYM_NAME(CAR(CAR(d)));
+		int k = (int)strlen(n);
+		if (!SYM_HOME(CAR(CAR(d)))) /* a GENSYM's counter is no part of the name (mangle_var) */
+			while (k > 0 && isdigit((unsigned char)n[k - 1]))
+				k--;
+		lifted = cons(make_symbol(fmt("%.*s/%s%d", k, n, labels ? "LABELS" : "FLET", ++lift_count)), lifted);
+	}
 	lifted = nreverse(lifted);
 	{
 		L l;
