@@ -15,7 +15,11 @@
  *
  * A writer holds the lock, or keeps its entry as a single file when it does not get it soon. It puts the entry at the end, then its place, then how far the table covers the pack.
  * If one ends in between, the next one finds the entries that the table does not cover, takes the whole ones and
- * cuts a half one off, and says so. A table that covers more than there is (a power cut) is made again.
+ * cuts a half one off, and says so.
+ *
+ * The pack is what counts, the table is only made from it. One that is missing, damaged, or covers more than there
+ * is (a power cut) is made again from the pack, and nothing is taken off the pack before every byte of the rest was
+ * read. What cannot be read, opened or written is no damage: the pack is left as it is, and named.
  *
  * Past the limit (--set search-cache-max=MIB) the entries used last are written into a new pack, in the order of
  * their use, up to three quarters of it. The old files are removed: whoever has them open reads on in them.
@@ -68,11 +72,13 @@ void pack_each(const char *dir, void (*f)(void *, const char *, size_t, size_t),
 #define PACK_MARK 0x314B5043u /* "CPK1" as this host's bytes: another byte order's pack is another file kind */
 #define REC_MARK 0x31434552u  /* "REC1" */
 #define CLUSTER 32u           /* places read at once: 512 bytes */
+#ifndef FIRST_PLACES
 #define FIRST_PLACES (1u << 14)
+#endif
 
 typedef struct { /* the lock file, whole */
 	char what[16];
-	uint32_t mark, pack, table, spare;
+	uint32_t mark, pack, table, sum;
 } pk_lockfile;
 
 typedef struct {
@@ -152,8 +158,12 @@ static int pk_trylock(pk_file f)
 	OVERLAPPED o;
 	memset(&o, 0, sizeof o);
 	o.OffsetHigh = 0x40000000u;
-	return LockFileEx(f, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &o) != 0;
+	if (LockFileEx(f, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &o))
+		return 1;
+	return GetLastError() == ERROR_LOCK_VIOLATION || GetLastError() == ERROR_IO_PENDING ? 0 : -1;
 }
+static int pk_missing(void) { return GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND; }
+static void pk_sync(pk_file f) { FlushFileBuffers(f); }
 static void pk_nap(void) { Sleep(1); }
 static void pk_unlock(pk_file f)
 {
@@ -210,8 +220,12 @@ static int pk_trylock(pk_file f)
 	memset(&l, 0, sizeof l);
 	l.l_type = F_WRLCK;
 	l.l_whence = SEEK_SET;
-	return fcntl(f, F_SETLK, &l) == 0;
+	if (fcntl(f, F_SETLK, &l) == 0)
+		return 1;
+	return errno == EACCES || errno == EAGAIN || errno == EINTR ? 0 : -1;
 }
+static int pk_missing(void) { return errno == ENOENT; }
+static void pk_sync(pk_file f) { (void)fsync(f); }
 static void pk_nap(void)
 {
 	struct timespec t = {0, 1000000};
@@ -228,13 +242,14 @@ static void pk_unlock(pk_file f)
 static void pk_mkdir(const char *path) { (void)mkdir(path, 0777); }
 #endif
 
-/* the lock, within about two seconds: whoever has it may be stopped (SIGSTOP), or writing a pack anew for a while */
+/* the lock, within about two seconds: whoever has it may be stopped (SIGSTOP), or writing a pack anew for a while.
+   -> 0: not in that time; -1: there are no locks here */
 static int pk_lock(pk_file f)
 {
-	int i;
+	int i, got;
 	for (i = 0; i < 2000; i++) {
-		if (pk_trylock(f))
-			return 1;
+		if ((got = pk_trylock(f)) != 0)
+			return got;
 		pk_nap();
 	}
 	return 0;
@@ -245,6 +260,8 @@ static int pk_lock(pk_file f)
 static struct {
 	char *dir;      /* the folder it is of; NULL: none open */
 	int bad;        /* it cannot be used: said once, and the caller goes on with single files */
+	int hurt;       /* an entry with a wrong sum was met: said once */
+	int full;       /* no room for a smaller pack: not tried again */
 	pk_file lock, pack, table;
 	uint32_t pack_n, table_n, places;
 } pk;
@@ -284,6 +301,8 @@ static uint32_t pk_hour(void)
 	uint64_t h = t > (time_t)1767225600 ? ((uint64_t)t - 1767225600u) / 3600 : 0; /* from 2026 on: 7 years in 16 bits */
 	return h > 0xFFFF ? 0xFFFF : (uint32_t)h;
 }
+
+static uint32_t lock_sum(uint32_t pack, uint32_t table) { return (pack * 0x9E3779B1u ^ table) * 0x85EBCA77u ^ PACK_MARK; }
 
 static char *pk_path(const char *dir, const char *kind, uint32_t n, const char *end)
 {
@@ -328,30 +347,45 @@ static int pk_fail(const char *why)
 	return 0;
 }
 
-/* the current files, as the lock file names them -> 0 when there are none yet */
+/* the current files, as the lock file names them. NONE: there is no pack yet, the lock file is empty. GOOD: both are
+   open. TABLE: the pack is open, its table is missing or no whole table. GONE: the pack that is named is missing.
+   BAD: they cannot be used, which is said */
+enum { PK_BAD, PK_NEW, PK_GOOD, PK_TABLE, PK_GONE };
 static int pk_load(void)
 {
 	pk_lockfile l;
 	pk_table t;
+	size_t n;
 	pk_drop();
-	if (pk_read(pk.lock, &l, sizeof l, 0) != sizeof l)
-		return 0;
-	if (memcmp(l.what, pk_what, sizeof l.what) != 0 || l.mark != PACK_MARK)
+	if (pk_size(pk.lock) == 0)
+		return PK_NEW;
+	n = pk_read(pk.lock, &l, sizeof l, 0);
+	if (n == sizeof l && (memcmp(l.what, pk_what, sizeof l.what) != 0 || l.mark != PACK_MARK))
 		return pk_fail("it is of another version or another byte order (delete the folder to begin a new one)");
+	if (n != sizeof l || l.sum != lock_sum(l.pack, l.table))
+		return pk_fail("its lock file cannot be read, or is damaged (delete the folder to begin a new one)");
 	pk.pack_n = l.pack;
 	pk.table_n = l.table;
 	pk.pack = pk_open_n(pk.dir, "P", l.pack, ".pack", 0);
+	if (pk.pack == PK_NONE)
+		return pk_missing() ? PK_GONE : pk_fail("the file of the entries cannot be opened");
 	pk.table = pk_open_n(pk.dir, "I", l.table, ".idx", 0);
-	if (pk.pack == PK_NONE || pk.table == PK_NONE || pk_read(pk.table, &t, sizeof t, 0) != sizeof t || t.mark != PACK_MARK ||
-	    t.places < CLUSTER || (t.places & (t.places - 1)) != 0) {
-		pk_drop();
-		return 0;
+	if (pk.table == PK_NONE)
+		return pk_missing() ? PK_TABLE : pk_fail("the table cannot be opened");
+	n = pk_read(pk.table, &t, sizeof t, 0);
+	if (n != sizeof t && pk_size(pk.table) >= sizeof t)
+		return pk_fail("the table cannot be read");
+	if (n != sizeof t || t.mark != PACK_MARK || t.places < CLUSTER || (t.places & (t.places - 1)) != 0 ||
+	    pk_size(pk.table) != sizeof t + (uint64_t)t.places * sizeof(pk_place)) {
+		pk_close(pk.table);
+		pk.table = PK_NONE;
+		return PK_TABLE;
 	}
 	pk.places = t.places;
 #if defined(PACK_POSIX) && defined(POSIX_FADV_WILLNEED)
 	(void)posix_fadvise(pk.table, 0, 0, POSIX_FADV_WILLNEED); /* read as one piece, not place by place */
 #endif
-	return 1;
+	return PK_GOOD;
 }
 
 /* DIR's pack open (MAKE: made when there is none) -> usable? */
@@ -384,8 +418,8 @@ static int pk_use(const char *dir, int make)
 		if (pk.lock == PK_NONE)
 			return make ? pk_fail("cannot be opened") : 0;
 	}
-	if (pk.pack == PK_NONE)
-		pk_load();
+	if (pk.pack == PK_NONE || pk.table == PK_NONE)
+		(void)pk_load();
 	return !pk.bad;
 }
 
@@ -441,12 +475,16 @@ static int pk_is(void *u, const pk_place *c)
 	if (pk_read(pk.pack, p, n, at) == n) {
 		memcpy(&r, p, sizeof r);
 		if (r.mark == REC_MARK && r.hash == a->hash && r.name_n == a->name_n && sizeof r + r.name_n <= n &&
-		    r.n <= n - sizeof r - r.name_n && memcmp(p + sizeof r, a->name, a->name_n) == 0 &&
-		    pk_sum(r.hash, p + sizeof r, r.name_n + (size_t)r.n) == r.sum) {
-			a->whole = p;
-			a->n = (size_t)r.n;
-			a->at = *c;
-			return 1;
+		    r.n <= n - sizeof r - r.name_n && memcmp(p + sizeof r, a->name, a->name_n) == 0) {
+			if (pk_sum(r.hash, p + sizeof r, r.name_n + (size_t)r.n) == r.sum) {
+				a->whole = p;
+				a->n = (size_t)r.n;
+				a->at = *c;
+				return 1;
+			}
+			if (!pk.hurt)
+				fprintf(stderr, "ctil: the searches' pack in %s/pack: %s is damaged there, as if it were not kept\n", pk.dir, a->name);
+			pk.hurt = 1;
 		}
 	}
 	free(p);
@@ -469,7 +507,7 @@ unsigned char *pack_get(const char *dir, const char *name, size_t *n)
 	uint32_t i;
 	uint16_t hour;
 	int again;
-	if (!pk_use(dir, 0) || pk.pack == PK_NONE)
+	if (!pk_use(dir, 0) || pk.pack == PK_NONE || pk.table == PK_NONE)
 		return NULL;
 	memset(&a, 0, sizeof a);
 	a.name = name;
@@ -480,7 +518,7 @@ unsigned char *pack_get(const char *dir, const char *name, size_t *n)
 		i = pk_find(pk.table, pk.places, a.hash, pk_is, &a, NULL);
 		if (i != 0)
 			break;
-		if (again || pk_read(pk.table, &t, sizeof t, 0) != sizeof t || !t.replaced || !pk_load())
+		if (again || pk_read(pk.table, &t, sizeof t, 0) != sizeof t || !t.replaced || pk_load() != PK_GOOD)
 			return NULL;
 	}
 	hour = (uint16_t)pk_hour();
@@ -520,6 +558,7 @@ static int lock_say(uint32_t pack, uint32_t table)
 	l.mark = PACK_MARK;
 	l.pack = pack;
 	l.table = table;
+	l.sum = lock_sum(pack, table);
 	return pk_write(pk.lock, &l, sizeof l, 0);
 }
 
@@ -592,16 +631,19 @@ static int place_add(pk_table *t, const char *name, size_t name_n, uint64_t hash
 }
 
 /* the entries from FROM on that the table does not have yet: the whole ones get their place; past a broken one the
-   next whole one is looked for -> where the last whole one ends */
-static uint64_t pack_scan(pk_table *t, uint64_t from, uint64_t size, uint32_t *found, uint64_t *broken)
+   next whole one is looked for. END: where the last whole one ends -> 0 when something could not be read or written:
+   then nothing is known of the rest */
+static int pack_scan(pk_table *t, uint64_t from, uint64_t size, uint64_t *end, uint32_t *found, uint64_t *broken)
 {
-	uint64_t at = from, end = from;
+	uint64_t at = from;
 	unsigned char *p = NULL;
 	size_t room = 0;
+	int ok = 1;
+	*end = from;
 	while (at + sizeof(pk_rec) <= size) {
 		pk_rec r;
 		uint64_t n;
-		if (pk_read(pk.pack, &r, sizeof r, at) != sizeof r)
+		if (!(ok = pk_read(pk.pack, &r, sizeof r, at) == sizeof r))
 			break;
 		n = r.mark == REC_MARK && r.name_n < 4096 && r.n < (uint64_t)0xFFFFFF * 16 - 8192
 			? (sizeof r + r.name_n + r.n + 15) & ~(uint64_t)15 : 0;
@@ -611,11 +653,13 @@ static uint64_t pack_scan(pk_table *t, uint64_t from, uint64_t size, uint32_t *f
 				p = malloc((size_t)n);
 				room = p ? (size_t)n : 0;
 			}
-			if (p && pk_read(pk.pack, p, (size_t)n, at) == n &&
-			    pk_sum(r.hash, p + sizeof r, r.name_n + (size_t)r.n) == r.sum &&
-			    place_add(t, (char *)p + sizeof r, r.name_n, r.hash, at, (size_t)n, pk_hour())) {
+			if (!(ok = p && pk_read(pk.pack, p, (size_t)n, at) == n))
+				break;
+			if (pk_sum(r.hash, p + sizeof r, r.name_n + (size_t)r.n) == r.sum) {
+				if (!(ok = place_add(t, (char *)p + sizeof r, r.name_n, r.hash, at, (size_t)n, pk_hour())))
+					break;
 				at += n;
-				end = at;
+				*end = at;
 				(*found)++;
 				continue;
 			}
@@ -624,34 +668,50 @@ static uint64_t pack_scan(pk_table *t, uint64_t from, uint64_t size, uint32_t *f
 		*broken += 16;
 	}
 	free(p);
-	return end;
+	return ok;
 }
 
-/* the pack and its table agree, whatever became of the last writer -> 0: they cannot be used */
+/* a new empty table, named by the lock file, in place of the current one, whatever that is */
+static int table_again(pk_table *t)
+{
+	pk_file f = table_new(pk.table_n + 1, FIRST_PLACES);
+	pk_table u;
+	if (f == PK_NONE)
+		return 0;
+	if (pk_read(f, &u, sizeof u, 0) != sizeof u || !lock_say(pk.pack_n, pk.table_n + 1)) {
+		pk_close(f);
+		return 0; /* the lock file has its old bytes, or half of them, and the pack is whole */
+	}
+	if (pk.table != PK_NONE) {
+		table_replaced(t);
+		pk_close(pk.table);
+	}
+	pk_remove(pk.dir, "I", pk.table_n, ".idx");
+	pk.table = f;
+	pk.table_n++;
+	pk.places = u.places;
+	*t = u;
+	return 1;
+}
+
+/* the pack and its table agree, whatever became of the last writer -> 0: they cannot be used, the pack is as it was */
 static int pack_mend(pk_table *t)
 {
 	uint64_t size = pk_size(pk.pack), broken = 0, end;
 	uint32_t found = 0;
-	if (t->covered == size)
+	int again = pk.table == PK_NONE || t->covered > size || (t->covered == 16 && size > 16);
+	if (!again && t->covered == size)
 		return 1;
-	if (t->covered > size) { /* the table outlived the entries: a new one from what is there */
-		pk_file f = table_new(pk.table_n + 1, t->places);
-		if (f == PK_NONE)
-			return 0;
-		table_replaced(t);
-		pk_remove(pk.dir, "I", pk.table_n, ".idx");
-		pk_close(pk.table);
-		pk.table = f;
-		pk.table_n++;
-		if (!lock_say(pk.pack_n, pk.table_n) || pk_read(f, t, sizeof *t, 0) != sizeof *t)
-			return 0;
-	}
-	end = pack_scan(t, t->covered, size, &found, &broken);
+	if (again && !table_again(t)) /* an unfinished one too: it may have places that its count does not have */
+		return 0;
+	if (!pack_scan(t, t->covered, size, &end, &found, &broken))
+		return 0;
 	if (end < size && !pk_cut(pk.pack, end))
 		return 0;
 	t->covered = end;
-	fprintf(stderr, "ctil: the searches' pack in %s/pack was not whole: %lu entries found again, %llu bytes left out\n", pk.dir,
-		(unsigned long)found, (unsigned long long)(size - end > broken ? size - end : broken));
+	fprintf(stderr, "ctil: the searches' pack in %s/pack was not whole%s: %lu entries found again, %llu bytes left out\n", pk.dir,
+		again ? ", its table is made again" : "", (unsigned long)found,
+		(unsigned long long)(size - end > broken ? size - end : broken));
 	return pk_write(pk.table, t, sizeof *t, 0);
 }
 
@@ -676,7 +736,7 @@ static int by_age(const void *a, const void *b) { return by_use(b, a); }
 /* the entries used last into a new pack, at most KEEP bytes of them */
 static int pack_shrink(pk_table *t, uint64_t keep)
 {
-	pk_kept *e = malloc(((size_t)t->count + 1) * sizeof *e);
+	pk_kept *e = malloc((size_t)t->places * sizeof *e);
 	uint32_t n = 0, all, i, k, old = pk.pack_n, old_table = pk.table_n, free_at;
 	uint64_t to = 16, from;
 	unsigned char *p = NULL;
@@ -687,13 +747,16 @@ static int pack_shrink(pk_table *t, uint64_t keep)
 	static const char head[16] = "ctil searches 1";
 	if (!e)
 		return 0;
-	for (i = 0; i < t->places && pk_read(pk.table, c, sizeof c, place_at(i)) == sizeof c; i += CLUSTER)
+	for (i = 0; i < t->places; i += CLUSTER) {
+		if (pk_read(pk.table, c, sizeof c, place_at(i)) != sizeof c)
+			goto fail; /* what cannot be read is no reason to forget it */
 		for (k = 0; k < CLUSTER; k++)
-			if (c[k].at && n < t->count) {
+			if (c[k].at && n < t->places) {
 				e[n].at = c[k].at;
 				e[n].hash = c[k].key >> 16;
 				e[n++].hour = (uint32_t)(c[k].key & 0xFFFF);
 			}
+	}
 	qsort(e, n, sizeof *e, by_use);
 	for (i = 0, from = to; i < n && from + (e[i].at & 0xFFFFFF) * 16 <= keep; i++)
 		from += (e[i].at & 0xFFFFFF) * 16;
@@ -716,7 +779,7 @@ static int pack_shrink(pk_table *t, uint64_t keep)
 			room = p ? len : 0;
 		}
 		if (!p || pk_read(pk.pack, p, len, (e[i].at >> 24) * 16) != len)
-			continue;
+			goto fail;
 		(void)pk_find(nt, u.places, e[i].hash, never, NULL, &free_at);
 		if (!pk_write(np, p, len, to) || !free_at || !pk_mark(nt, free_at, e[i].hash, to / 16 << 24 | len / 16, e[i].hour))
 			goto fail;
@@ -724,7 +787,11 @@ static int pack_shrink(pk_table *t, uint64_t keep)
 		u.count++;
 	}
 	u.covered = to;
-	if (!pk_write(nt, &u, sizeof u, 0) || !lock_say(old + 1, old_table + 1))
+	if (!pk_write(nt, &u, sizeof u, 0))
+		goto fail;
+	pk_sync(np); /* the lock file must not name them before their bytes are on the disk: the old ones go */
+	pk_sync(nt);
+	if (!lock_say(old + 1, old_table + 1))
 		goto fail;
 	table_replaced(t);
 	pk_drop();
@@ -752,17 +819,50 @@ fail:
 	return 0;
 }
 
-/* the first pack of a folder, empty */
-static int pack_new(void)
+/* a pack without entries, numbered N or the next number that no file with entries has, and its table */
+static int pack_new(uint32_t n, uint32_t table)
 {
 	static const char head[16] = "ctil searches 1";
+	uint32_t last = n + 100;
 	pk_drop();
-	pk.pack = pk_open_n(pk.dir, "P", 1, ".pack", 1);
-	pk.table = table_new(1, FIRST_PLACES);
-	pk.pack_n = pk.table_n = 1;
+	for (;; n++) {
+		pk.pack = pk_open_n(pk.dir, "P", n, ".pack", 1);
+		if (pk.pack == PK_NONE || n == last)
+			return 0;
+		if (pk_size(pk.pack) <= sizeof head)
+			break;
+		pk_close(pk.pack);
+	}
+	pk.table = table_new(table, FIRST_PLACES);
+	pk.pack_n = n;
+	pk.table_n = table;
 	pk.places = FIRST_PLACES;
-	return pk.pack != PK_NONE && pk.table != PK_NONE && pk_cut(pk.pack, 0) && pk_write(pk.pack, head, sizeof head, 0) &&
-	       lock_say(1, 1);
+	return pk.table != PK_NONE && pk_write(pk.pack, head, sizeof head, 0) && lock_say(n, table);
+}
+
+/* under the lock: the current pack open and in order, one made when there is none -> its table's head in T, or 0 */
+static int pack_ready(pk_table *t)
+{
+	pk_lockfile l;
+	int is = PK_GOOD;
+	/* another process may have made, grown or shrunk it since */
+	if (pk.pack == PK_NONE || pk.table == PK_NONE || pk_read(pk.lock, &l, sizeof l, 0) != sizeof l || l.pack != pk.pack_n ||
+	    l.table != pk.table_n)
+		is = pk_load();
+	if (is == PK_NEW) { /* or a power cut took the lock file's bytes, and the entries are there */
+		pk.pack = pk_open_n(pk.dir, "P", 1, ".pack", 0);
+		pk.pack_n = pk.table_n = 1;
+		if (pk.pack == PK_NONE && !pk_missing())
+			return pk_fail("the file of the entries cannot be opened");
+		if (pk.pack != PK_NONE && pk_size(pk.pack) > 16)
+			is = PK_TABLE;
+	}
+	if (is == PK_GONE)
+		fprintf(stderr, "ctil: the searches' pack in %s/pack: P%lu.pack is missing, a new one begins\n", pk.dir, (unsigned long)pk.pack_n);
+	if (is == PK_BAD || (is == PK_NEW && !pack_new(1, 1)) || (is == PK_GONE && !pack_new(pk.pack_n + 1, pk.table_n + 1)))
+		return 0;
+	memset(t, 0, sizeof *t);
+	return (is == PK_TABLE || pk_read(pk.table, t, sizeof *t, 0) == sizeof *t) && pack_mend(t);
 }
 
 int pack_put(const char *dir, const char *name, const void *bytes, size_t n)
@@ -771,10 +871,9 @@ int pack_put(const char *dir, const char *name, const void *bytes, size_t n)
 	const char *max = ctil_setting("search-cache-max");
 	uint64_t limit = (uint64_t)(max ? strtoul(max, NULL, 10) : 0) << 20, at;
 	unsigned char *p;
-	pk_lockfile l;
 	pk_table t;
 	pk_rec r;
-	int ok = 0;
+	int ok = 0, locked;
 	if (name_n >= 4096 || whole / 16 >= 0xFFFFFF || !pk_use(dir, 1))
 		return 0;
 	p = calloc(1, whole);
@@ -788,16 +887,14 @@ int pack_put(const char *dir, const char *name, const void *bytes, size_t n)
 	memcpy(p + sizeof r + name_n, bytes, n);
 	r.sum = pk_sum(r.hash, p + sizeof r, name_n + n);
 	memcpy(p, &r, sizeof r);
-	if (!pk_lock(pk.lock)) { /* this one as a file of its own; who finds it there puts it into the pack */
+	locked = pk_lock(pk.lock);
+	if (locked <= 0) { /* this one as a file of its own; who finds it there puts it into the pack */
 		free(p);
-		return 0;
+		return locked < 0 ? pk_fail("this file system has no locks") : 0;
 	}
-	/* another process may have made, grown or shrunk it since */
-	if (pk.pack == PK_NONE || pk_read(pk.lock, &l, sizeof l, 0) != sizeof l || l.pack != pk.pack_n || l.table != pk.table_n)
-		(void)pk_load();
-	if (!pk.bad && (pk.pack != PK_NONE || pack_new()) && pk_read(pk.table, &t, sizeof t, 0) == sizeof t && pack_mend(&t)) {
-		if (limit && t.covered + whole > limit)
-			(void)pack_shrink(&t, limit / 4 * 3);
+	if (pack_ready(&t)) {
+		if (limit && t.covered + whole > limit && !pk.full && !pack_shrink(&t, limit / 4 * 3))
+			pk.full = 1;
 		at = t.covered;
 		ok = pk_write(pk.pack, p, whole, at) && place_add(&t, name, name_n, r.hash, at, whole, pk_hour());
 		if (ok) {
@@ -816,7 +913,7 @@ void pack_each(const char *dir, void (*f)(void *, const char *, size_t, size_t),
 {
 	pk_place c[CLUSTER];
 	uint32_t i, k;
-	if (!pk_use(dir, 0) || pk.pack == PK_NONE)
+	if (!pk_use(dir, 0) || pk.pack == PK_NONE || pk.table == PK_NONE)
 		return;
 	for (i = 0; i < pk.places && pk_read(pk.table, c, sizeof c, place_at(i)) == sizeof c; i += CLUSTER)
 		for (k = 0; k < CLUSTER; k++) {

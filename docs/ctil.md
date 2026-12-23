@@ -238,9 +238,17 @@ names; `(%cache-names DIR)` lists the names.
   searches are kept as single files. So are all with `search-cache-files=1`,
   with a ctil made by xcc, and on MS-DOS (neither has file locks).
 
+* The entries are what counts, the table is made from them. A table that is
+  missing or damaged is made again. What cannot be read, opened or written
+  is no damage: the pack stays as it is, ctil names it, and the searches are
+  kept as single files.
+* The folder is for the processes of one machine. Two machines that write to
+  it over a network file system may lose entries, but get no wrong one.
+
 Nothing in it is worth more than a search: delete the folder at any time.
-`ctil_pack` tests it with 12 writers, a third of them killed, and
-`isel_searchpack` with a pair's search.
+`ctil_pack` tests it with 12 writers, a third of them killed.
+`ctil_pack_attack` kills a writer at each of its system calls, lets each one
+fail, and damages each file. `isel_searchpack` tests it with a pair's search.
 
 ## The run cache
 

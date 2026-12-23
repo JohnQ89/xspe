@@ -807,6 +807,14 @@ if(UNIX)
     add_test(NAME ctil_pack COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ctil_pack> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctilpack
         -P ${xspe_tests}/ctil/pack.cmake)
     set_tests_properties(ctil_pack PROPERTIES TIMEOUT 300 PROCESSORS 4)
+    # and with each of a writer's system calls killed or failing, the files damaged or cut
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(ctil_pack_attack ${xspe_tests}/ctil/pack_attack.c)
+        target_include_directories(ctil_pack_attack PRIVATE ${PROJECT_SOURCE_DIR}/tools/btil/src ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+        add_test(NAME ctil_pack_attack COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ctil_pack_attack>
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctilpackattack -P ${xspe_tests}/ctil/pack.cmake)
+        set_tests_properties(ctil_pack_attack PROPERTIES TIMEOUT 600)
+    endif()
     add_executable(ctil_pool_outside ${xspe_tests}/ctil/pool_outside.c)
     target_include_directories(ctil_pool_outside PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
     target_link_libraries(ctil_pool_outside PRIVATE Threads::Threads)
