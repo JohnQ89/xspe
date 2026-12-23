@@ -2086,6 +2086,14 @@ add_test(NAME lower_audio_host
         -DNAME=audio_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_audio_host.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_audio_host PROPERTIES LABELS golden TIMEOUT 300)
+# PS3 LV2 vblank ordering against RSX label polling and due sleepers on host threads (#3892)
+add_test(NAME lower_vblankrace_host
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_vblankrace_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp;${XSPE_LIB};${XSPE_PPC};${XSPE_SPU};${XSPE_RSX};${XSPE_LV2};${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp;${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/vblankrace.lisp;${CMAKE_CURRENT_SOURCE_DIR}/lower/vblankrace.lisp"
+        -DNAME=vblankrace_host -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_vblankrace_host.out ${xspe_golden_args}
+        ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_vblankrace_host PROPERTIES LABELS golden TIMEOUT 300)
 # sched-stop-world: a fourth SPU stops the world 50 times while program F runs
 add_test(NAME lower_stop_world
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_stop_world.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

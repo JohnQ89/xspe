@@ -1,0 +1,12 @@
+stop 6
+rsx label-64 trials ok 00000014
+rsx label-64 trials stalled 00000000
+due sleeper trials ok 0000000A
+due sleeper trials overtaken 00000000
+vblanks advanced during long sleep 00000001
+defer before step 00000001
+sleeper woken by defer 00000001
+still deferred after 1 insn 00000001
+released after 64 insns 00000001
+released at defer cap 00000001
+next vblank not deferred 00000001

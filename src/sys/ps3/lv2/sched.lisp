@@ -58,6 +58,9 @@
 (defun os-timeout (w)
   "the deadline of waiting thread W has passed"
   (declare (type (unsigned-byte 32) w))
+  (when (and (sched-host-mode-p) (/= (aref *thr-deadline* w) no-deadline))
+    (setf (aref *thr-woke-deadline* w)
+          (logior (ash +thr-woke-insns+ 56) (logand (aref *thr-deadline* w) +thr-woke-deadline-mask+))))
   (let ((kind (aref *thr-wait* w)))
     (cond ((= kind wait-sleep) (sched-wake w cell_ok))
           ((= kind wait-retry) (sched-resume w))
@@ -123,17 +126,26 @@
 ;; each thread's last call, for the watchdog's dump (lv2-stall-report): an HLE
 ;; function (bit 31 and its index) or a syscall's number, NO-CALL before any
 (defconstant no-call #xFFFFFFFF)
-(declaim (type (simple-array (unsigned-byte 32) (128)) *thr-last-call*))
+;; Per-slot pending expired timed-wait deadline (low 56 bits) and guest-instruction countdown
+;; (high 8 bits) for bounded host-thread vblank deferral (plat.lisp, #3892). NO-DEADLINE when
+;; no deferral is owed, so os-step writes nothing in the common case and measures guest work
+;; identically in the interpreter and recompiler.
+(defconstant +thr-woke-insns+ 64)
+(defconstant +thr-woke-deadline-mask+ #x00FFFFFFFFFFFFFF)
+(declaim (type (simple-array (unsigned-byte 32) (128)) *thr-last-call*)
+         (type (simple-array (unsigned-byte 64) (128)) *thr-woke-deadline*))
 (defparameter *thr-last-call* (make-array 128 :element-type '(unsigned-byte 32) :initial-element no-call))
-;; what a call without the machine lock (os-call-weak) may touch: the thread's own registers and last call,
-;; and the watch, set before the run
-(weak-globals :own *thr-cpu* *thr-last-call*)
+(defparameter *thr-woke-deadline* (make-array 128 :element-type '(unsigned-byte 64) :initial-element no-deadline))
+;; what a call without the machine lock (os-call-weak) may touch: the thread's own registers,
+;; last call and woke-deadline slot, and the watch, set before the run
+(weak-globals :own *thr-cpu* *thr-last-call* *thr-woke-deadline*)
 (weak-globals :frozen *watch-len*)
 
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-last-call* slot) no-call
+        (aref *thr-woke-deadline* slot) no-deadline
         (aref *prx-once-depth* slot) 0)
   (ppu-thread-setup-cpu (thr-cpu slot) slot (thread-exit-lr)))
 
@@ -149,6 +161,8 @@
   "run the HLE function or the syscall thread SLOT is at -> 0, or the
    SCHED-STOP- code that ends the run"
   (declare (type (unsigned-byte 32) slot))
+  (when (/= (aref *thr-woke-deadline* slot) no-deadline)
+    (setf (aref *thr-woke-deadline* slot) no-deadline))
   (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn))
          (stop 0))
     (declare (type (unsigned-byte 8) stop))
@@ -182,6 +196,8 @@
     (cond ((or (< k 0) (/= *watch-len* 0)) os-call-not-weak)
           (t (setf (ppu-npc cpu) (wrap 64 (+ pc 4)))
              (cond ((hle-call-weak cpu (logand k #x3FFFFFF) slot)
+                    (when (/= (aref *thr-woke-deadline* slot) no-deadline)
+                      (setf (aref *thr-woke-deadline* slot) no-deadline))
                     (setf (aref *thr-last-call* slot) (logior #x80000000 (logand k #x7FFFFFFF))
                           (ppu-pc cpu) (ppu-npc cpu))
                     (if (sched-weak-held-p slot)
@@ -195,7 +211,16 @@
 (defun os-step (slot max)
   "run ordinary instructions of thread SLOT, at most MAX -> how many"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
-  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (ran (sched-step cpu max)))
+  (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (ran (sched-step cpu max))
+         (w (aref *thr-woke-deadline* slot)))
+    (declare (type (unsigned-byte 64) ran w))
+    (when (/= w no-deadline)
+      (let ((left (ash w -56)))
+        (declare (type (unsigned-byte 64) left))
+        (setf (aref *thr-woke-deadline* slot)
+              (if (>= ran left)
+                  no-deadline
+                  (logior (ash (- left ran) 56) (logand w +thr-woke-deadline-mask+))))))
     (unless (or (sched-host-mode-p) (= *watch-len* 0)) (watch-check watch-ppu (ppu-thread-id slot) pc))
     ran))
 

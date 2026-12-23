@@ -231,7 +231,8 @@
                                   *spu-line-watch* *spu-line-watching* *spu-line-wakes*
                                   *codec-handle* *codec-said* *codec-next*
                                   *line-log* *ll-line* *ll-next* *ll-gets* *ll-get-usec* *ll-get-pc*
-                                  *ll-usec* *ll-who* *ll-pc* *ll-word* *ll-op*)))
+                                  *ll-usec* *ll-who* *ll-pc* *ll-word* *ll-op*
+                                  *thr-woke-deadline*)))
 
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"

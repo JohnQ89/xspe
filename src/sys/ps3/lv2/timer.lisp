@@ -48,6 +48,12 @@
 ;;; ---- sleeping -------------------------------------------------------------------------------
 
 (deflv2 "sys_timer_usleep" ; usec
+  ;; In host-thread mode, wake the run loop when RSX FIFO commands are pending (PUT /= GET)
+  ;; so plat-tick services them right away instead of waiting up to sched-host-tick (1 ms),
+  ;; keeping RSX draw work off the sleeping thread (e.g. an audio thread) (#3892).
+  (when (and (sched-host-mode-p) (/= *gcm-control* 0)
+             (/= (mem-read 32 *gcm-control*) (mem-read 32 (+ *gcm-control* 4))))
+    (sched-lock-signal thread-max))
   (if (= usec 0)
       (setq *sched-switch* 1)              ; a yield
       (sched-block *thr-current* wait-sleep 0 usec))

@@ -24,6 +24,10 @@
 (in-package :sys.ps3.lv2)
 
 (defconstant handler-stack-size #x4000)
+;; Maximum time (us) host-thread mode defers a due vblank while PPU sleepers whose deadline
+;; passed before that vblank execute +THR-WOKE-INSNS+ guest instructions (or reach a call) (#3892).
+;; Bounded so a stalled thread cannot freeze vblank delivery or hold up more than one vblank.
+(defconstant +plat-vb-defer-max-us+ 2000)
 
 (declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time*))
 (defparameter *plat-vblanks* 0)       ; vblanks raised since the reset
@@ -32,7 +36,9 @@
 ;; *plat-handler*, the slot of the running handler thread, is thread.lisp's: the thread's end clears it
 
 (defun plat-reset ()
-  (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-handler* ppu-thread-max))
+  (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-handler* ppu-thread-max)
+  (dotimes (i ppu-thread-max)
+    (setf (aref *thr-woke-deadline* i) no-deadline)))
 
 ;; A refresh rate as vblanks a second, PER over SECONDS: 59.94 Hz is
 ;; 60000 in 1001 s (on a console 59.9398 a second by mftb, [PS3CON]).
@@ -104,13 +110,52 @@
       (unless (= opd 0)
         (setq *plat-handler* (handler-start opd *gcm-handler-arg*))))))
 
+(defun plat-vblank-defer-p (now vb-at)
+  "Host-thread mode (#3892): T when a vblank due at VB-AT should wait briefly for PPU threads
+   whose timed wait expired before VB-AT to execute +THR-WOKE-INSNS+ guest instructions (or reach
+   a call). Wakes any still-waiting due sleeper; at +PLAT-VB-DEFER-MAX-US+ past VB-AT, clears all
+   deadlines before VB-AT so a starved ready thread holds up at most one vblank."
+  (declare (type (unsigned-byte 64) now vb-at))
+  (unless (sched-host-mode-p)
+    (return-from plat-vblank-defer-p nil))
+  (when (>= now (+ vb-at +plat-vb-defer-max-us+))
+    (dotimes (i ppu-thread-max)
+      (let ((w (aref *thr-woke-deadline* i)))
+        (declare (type (unsigned-byte 64) w))
+        (when (and (/= w no-deadline) (< (logand w +thr-woke-deadline-mask+) vb-at))
+          (setf (aref *thr-woke-deadline* i) no-deadline))))
+    (return-from plat-vblank-defer-p nil))
+  (let ((waiting nil))
+    (dotimes (i ppu-thread-max)
+      (unless (= i *plat-handler*)
+        (let ((st (aref *thr-state* i)))
+          (declare (type (unsigned-byte 8) st))
+          (cond
+            ((and (= st thread-waiting) (< (aref *thr-deadline* i) vb-at))
+             (os-timeout i)
+             (sched-spawn-arm)
+             (setq waiting t))
+            ((= st thread-ready)
+             (let ((w (aref *thr-woke-deadline* i)))
+               (declare (type (unsigned-byte 64) w))
+               (when (and (/= w no-deadline) (< (logand w +thr-woke-deadline-mask+) vb-at))
+                 (setq waiting t))))
+            ((/= (aref *thr-woke-deadline* i) no-deadline)
+             (setf (aref *thr-woke-deadline* i) no-deadline))))))
+    waiting))
+
 (defun plat-tick ()
   "everything the platform does by the time CLOCK-NOW says it is"
   (let ((now (clock-now)))
     (gcm-service)
-    (loop while (>= now (vblank-time (+ *plat-vblanks* 1))) do
-      (setq *plat-vblanks* (+ *plat-vblanks* 1))
-      (gcm-vblank (vblank-time *plat-vblanks*)))
+    (loop
+      (let* ((next-n (+ *plat-vblanks* 1))
+             (vb-at (vblank-time next-n)))
+        (declare (type (unsigned-byte 64) next-n vb-at))
+        (when (< now vb-at) (return))
+        (when (plat-vblank-defer-p now vb-at) (return))
+        (setq *plat-vblanks* next-n)
+        (gcm-vblank vb-at)))
     (audio-update)
     (plat-handlers)
     nil))
