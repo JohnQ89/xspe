@@ -5,8 +5,8 @@
 ;;;; even pipe, the second of the odd one, and both have what they read; else the second waits a cycle at least
 ;;;; ([CBEPH] 1.11, B.1.3.2, p. 779-780). A result is there after its instruction's latency (src/isa/spu/cost.lisp). A
 ;;;; branch that goes where the SPU does not expect it costs :branch-mispredict-cycles; it expects the next instruction,
-;;;; or what the last hint says, once the hint has had its time (:hint-lead-insns, :hint-lead-cycles). Nothing is known
-;;;; here of the local store's other users: instruction fetches and DMA.
+;;;; or what the last hint says, once the hint has had its time (the model's :branch, :hint). Nothing is known here of
+;;;; the local store's other users: instruction fetches and DMA.
 
 (in-package :rec)
 
@@ -25,13 +25,13 @@
                                                      (progn (walk (car x)) (walk (cdr x)))))))
                               (dolist (w writes) (walk (cdr w))))
                             out))
-                   (hint (getf (core::insn-props insn) :hint)))
+                   (hint (core::insn-branch-hint insn)))
               (list name (isa.spu:spu-insn-pipe name) (floor (spu-latency name)) reads
                     (and (cdr facts) (funcall value (cdr facts))) (car facts)
                     (and hint
-                         (list (spu-number word (getf hint :branch) (insn-fields insn))
-                               (and (getf hint :distance) (spu-number word (getf hint :distance) (insn-fields insn)))
-                               (and (getf hint :register) (funcall value (getf hint :register))))))))))
+                         (list (spu-number word insn (getf hint :branch-field))
+                               (and (getf hint :relative) (spu-number word insn (list (getf hint :target-field))))
+                               (and (getf hint :target-reg) (funcall value (getf hint :target-reg))))))))))
 
 (defvar *spu-surprises* nil "SPU-TIMED-RUN's: a table of the branches that surprised, by address, and how often")
 
@@ -39,7 +39,8 @@
   "run SPU on until it stops, LIMIT instructions at most -> the cycles, the instructions, those issued with another,
    and the branches that surprised"
   (let* ((m (core::costm-props (core::find-cost-model 'isa.spu:cell-spu))) (miss (getf m :branch-mispredict-cycles))
-         (lead-insns (getf m :hint-lead-insns)) (lead (+ (getf m :hint-lead-cycles) (floor lead-insns 2)))
+         (ahead (rest (getf (core::model-branch-info 'isa.spu:cell-spu) :hint)))
+         (lead-insns (getf ahead :insns)) (lead (+ (getf ahead :cycles) (floor lead-insns 2)))
          (ready (make-array 128 :initial-element 0)) (last -1) (last-pc -8) (last-pipe nil) (floor-cycle 0)
          (n 0) (pairs 0) (surprises 0) (hint nil) (dual nil))
     (setq *spu-surprises* (make-hash-table))

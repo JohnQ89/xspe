@@ -43,6 +43,13 @@
                   collect (insn-name insn)
                   collect (getf h :kind)))))
 
+;; 3a. How far an SPU's hint reaches is said by its encoding, and the model says the same
+(let ((ahead (rest (getf (model-branch-info 'isa.spu::cell-spu) :hint))))
+  (loop for (insn . h) in (isa-branch-hint-insns 'isa.spu::spu)
+        do (let ((bits (loop for f in (getf h :branch-field) sum (third (find f (insn-fields insn) :key #'first :test #'string=)))))
+             (unless (and (= (getf ahead :reach-bwd) (ash 1 (1- bits))) (= (getf ahead :reach-fwd) (1- (ash 1 (1- bits)))))
+               (error "~A names its branch in ~D bits, and the model's hint reaches ~S" (insn-name insn) bits ahead)))))
+
 ;; 3b. Verify PPC bc BO forms: cond (mask 3, 2/3) vs ctr (mask 9, 8/9; bdz=18 is no hint, bdnz+=25)
 (let* ((bc (find-if (lambda (i) (string-equal (symbol-name (insn-name i)) "BC"))
                     (isa-insn-list 'isa.ppc::ppu)))

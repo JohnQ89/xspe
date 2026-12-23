@@ -66,7 +66,7 @@
                                (multiple-value-bind (state dmem why k) (rsp-on-spu cpu (list (coerce code 'list) table entry) 1000)
                                  (declare (ignore dmem))
                                  (dotimes (i k) (isa.mips::rsp-step cpu))
-                                 (list why k (spu-kit-fields state (isa.mips::rsp-state-page cpu)) (count-if (lambda (w) (let ((i (word-insn 'isa.spu::spu w))) (and i (getf (core::insn-props i) :hint)))) (coerce code 'list)))))))))
+                                 (list why k (spu-kit-fields state (isa.mips::rsp-state-page cpu)) (count-if (lambda (w) (let ((i (word-insn 'isa.spu::spu w))) (and i (core::insn-branch-hint i)))) (coerce code 'list)))))))))
   (format t "calls and branches: ~{with~:[out~;~] hints reason ~D after ~D, wrong ~S, ~D hints~^; ~}~%" (append (cons t (first ends)) (cons nil (second ends)))))
 
 (let ((w (first (isa.mips::mips-assemble :rsp '((vand 1 2 3 0)) 0))))

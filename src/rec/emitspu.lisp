@@ -85,7 +85,7 @@
                               (guest-writes insn (guest-assumptions insn))))
            (store (cdr (assoc '(:effect smem-write) writes :test #'equal)))
            (npc (spu-npc-write writes)))
-      (cond ((getf (getf (core::insn-props insn) :hint) :register) (list :aim (getf (getf (core::insn-props insn) :hint) :register)))
+      (cond ((getf (core::insn-branch-hint insn) :target-reg) (list :aim (getf (core::insn-branch-hint insn) :target-reg)))
             ((member :fetch (getf (core::insn-props insn) :ends)) (list :fetch-again))
             ((assoc '(:effect isa.spu:spu-chan-write) writes :test #'equal)
              (let ((w (cdr (assoc '(:effect isa.spu:spu-chan-write) writes :test #'equal))))
@@ -449,39 +449,45 @@
                    (spu-let (car w) (cdr w))
                    (setq writes (remove w writes :test #'eq)))))))
 
-  (defun spu-hint-insn (&optional (by :distance))
+  (defun spu-hint-insn (&optional (by :relative))
     "-> the instruction that names a branch by its distance from itself, and what it goes to by its distance too, or
-     with BY :REGISTER by a register's word; and its fact :hint"
-    (dolist (i (isa-insn-list 'isa.spu::spu) (error "no SPU instruction hints a branch by a ~(~A~)" by))
-      (let ((hint (getf (core::insn-props i) :hint)))
-        (when (getf hint by) (return (values (insn-name i) hint))))))
+     with BY :TARGET-REG by a register's word; its fact :branch-hint, and the instruction itself"
+    (dolist (i (isa-insn-list 'isa.spu::spu) (error "no SPU instruction hints a branch ~(~A~)" by))
+      (let ((hint (core::insn-branch-hint i)))
+        (when (getf hint by) (return (values (insn-name i) hint i))))))
 
   (defun spu-aim (label register)
     "append the hint that the branch at LABEL goes to the address in REGISTER"
-    (multiple-value-bind (name hint) (spu-hint-insn :register)
-      (push (list name (cons (getf hint :register) register) (cons :branch label)) *spu-code*)))
+    (multiple-value-bind (name hint) (spu-hint-insn :target-reg)
+      (push (list name (cons (getf hint :target-reg) register) (cons :branch label)) *spu-code*)))
 
-  (defun spu-pieces (v pieces)
-    "((field value low-bit) ...): the signed number V in PIECES, (field width low-bit), the lowest first"
-    (let ((bits (reduce #'+ (mapcar #'second pieces))))
-      (unless (<= (- (ash 1 (1- bits))) v (1- (ash 1 (1- bits)))) (error "a hint reaches ~D bits of instructions, not ~D" bits v))
-      (loop for (field width low) in pieces
-            collect (list field (ldb (byte width 0) v) low)
+  (defun spu-field-width (insn field)
+    (third (or (find field (insn-fields insn) :key #'first :test #'string=) (error "~A has no field ~A" (insn-name insn) field))))
+
+  (defun spu-hint-reach (insn fields)
+    "how far forward a signed number in INSN's FIELDS goes; backward it is one more"
+    (1- (ash 1 (1- (reduce #'+ (mapcar (lambda (f) (spu-field-width insn f)) fields))))))
+
+  (defun spu-pieces (v insn fields)
+    "(:field value ...), for ISA-ENCODE: the signed number V in INSN's FIELDS, the high one first"
+    (let ((reach (spu-hint-reach insn fields)))
+      (unless (<= (- (1+ reach)) v reach) (error "a hint reaches ~D instructions, not ~D" reach v))
+      (loop for f in (reverse fields) for width = (spu-field-width insn f)
+            append (list (intern (symbol-name f) :keyword) (ldb (byte width 0) v))
             do (setq v (ash v (- width))))))
 
   (defun spu-hint-fields (branch target)
-    "the fields ((field . value) ...) of the hint for the branch BRANCH instructions after it, which goes to TARGET
+    "the fields, for ISA-ENCODE, of the hint for the branch BRANCH instructions after it, which goes to TARGET
      instructions after it"
-    (let* ((hint (nth-value 1 (spu-hint-insn))) (fields nil))
-      (loop for (f v low) in (append (spu-pieces branch (getf hint :branch)) (spu-pieces target (getf hint :distance)))
-            do (let ((e (or (assoc f fields) (car (push (cons f 0) fields))))) (setf (cdr e) (logior (cdr e) (ash v low)))))
-      fields))
+    (multiple-value-bind (name hint insn) (spu-hint-insn)
+      (declare (ignore name))
+      (append (spu-pieces branch insn (getf hint :branch-field)) (spu-pieces target insn (list (getf hint :target-field))))))
 
   (defun spu-hint-lead ()
     "the instructions between a hint and its branch after which the branch waits for nothing, whatever they are: those a
      hint needs at least, and two for each cycle it needs after them"
-    (let ((m (core::costm-props (core::find-cost-model 'isa.spu:cell-spu))))
-      (+ (getf m :hint-lead-insns) (* 2 (getf m :hint-lead-cycles)))))
+    (let ((ahead (rest (getf (core::model-branch-info 'isa.spu:cell-spu) :hint))))
+      (+ (getf ahead :insns) (* 2 (getf ahead :cycles)))))
 
   (defun spu-idle-insn (pipe)
     "the instruction that does nothing but fill a place of PIPE"
@@ -490,8 +496,9 @@
 
   (defun spu-aim-fields (distance)
     "the fields, for ISA-ENCODE, with which a hint of SPU-AIM names the branch DISTANCE instructions after it"
-    (loop for (f bits low) in (spu-pieces distance (getf (nth-value 1 (spu-hint-insn :register)) :branch))
-          append (list (intern (symbol-name f) :keyword) (ash bits low))))
+    (multiple-value-bind (name hint insn) (spu-hint-insn :target-reg)
+      (declare (ignore name))
+      (spu-pieces distance insn (getf hint :branch-field))))
 
   (defun spu-item-bytes (item here)
     "the bytes of ITEM of a program at the address HERE: a label none, (:align n) and, where code runs through it,
@@ -525,8 +532,7 @@
           ;; (:hint branch target): two labels
           (:hint (flet ((words-to (label) (ash (- (or (gethash label labels) (error "no label ~S" label)) here) -2)))
                    (push (apply #'isa-encode 'isa.spu::spu (spu-hint-insn)
-                                (loop for (f . v) in (spu-hint-fields (words-to (second item)) (words-to (third item)))
-                                      append (list (intern (symbol-name f) :keyword) v)))
+                                (spu-hint-fields (words-to (second item)) (words-to (third item))))
                          words)))
           (t (when (cdr item)
                (let ((insn (find-insn 'isa.spu::spu (car item))))
@@ -1032,7 +1038,7 @@
   (defparameter *spu-hint-steps* 100 "the steps before the end of a piece from which on its hint may stand")
 
   (defparameter *spu-hint-reach*
-    (1- (ash 1 (1- (reduce #'+ (mapcar #'second (getf (nth-value 1 (spu-hint-insn)) :branch))))))
+    (multiple-value-bind (name hint insn) (spu-hint-insn) (declare (ignore name)) (spu-hint-reach insn (getf hint :branch-field)))
     "the most instructions that a hint can stand before its branch")
 
   (defun spu-ordered (p most)

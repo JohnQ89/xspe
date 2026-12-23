@@ -62,18 +62,15 @@
      :spu-signal-ns 80
      :mfc-atomic-ns 95
      ;; SPU branch mispredict penalty and hbr/hbra/hbrr hint window ([CBEPH] 20.3, unverified;
-     ;; RO is a 9-bit signed word offset -> -256..+255 instructions)
+     ;; RO is a 9-bit signed word offset -> -256..+255 instructions).
+     ;; A hinted branch costs its issue alone when the hint stands at least :INSNS instructions (four pairs) and then
+     ;; :CYCLES cycles before it; nearer than the instructions it has no effect, between the two the branch waits. It
+     ;; holds until the next hint, so before a loop it serves every turn ([CBEPH] 1.11, 24.3.3.3 to 24.3.3.5, p. 702-705)
      :branch-mispredict-cycles 18
      :branch (:miss 18 :taken nil :expects :falls
               :hint (:ahead :insns 8 :cycles 11 :reach-fwd 255 :reach-bwd 256)
               :miss-source :documented :taken-source :unknown
               :ref "[CBEPH] 20.3 (unverified)")
-     ;; a hinted branch costs its issue alone when the hint stands at least this many instructions (four pairs)
-     ;; and then this many cycles before it; nearer than the instructions it has no effect, between the two the
-     ;; branch waits. It holds until the next hint, so before a loop it serves every turn ([CBEPH] 1.11, 24.3.3.3
-     ;; to 24.3.3.5, p. 702-705)
-     :hint-lead-insns 8
-     :hint-lead-cycles 11
      ;; Domain descriptor for heterogeneous DAG solvers
      :domain :spu
      :capabilities (:simd :branchless :dma-stream :mfc-atomic :spu-signal :fp32-vec :int-vec)

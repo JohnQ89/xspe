@@ -88,28 +88,24 @@
 
 ;;; ---- branch hints: no architectural effect ------------------------------------------
 ;;;
-;;; What a hint names is a fact of its encoding (:props :hint): the branch, a distance from the hint, and the
-;;; address it goes to, a distance too, an address, or a register's word. A number of words is given by its pieces,
-;;; (field width low-bit), the lowest first; the highest bit is its sign ([SPUISA], "Hint for Branch"; [CBEPH] 1.11,
-;;; Table 24-3). What a hint costs and saves is the cost model's (cost.lisp, :hint-...).
+;;; What a hint names is a fact of its encoding (:props :branch-hint, core's branch.lisp): :BRANCH-FIELD the branch, a
+;;; signed number of instructions from the hint, in two fields, the high one first; and what it goes to, a register's word
+;;; (:TARGET-REG), or a signed number of words in :TARGET-FIELD, from the hint (:relative) or an address (:absolute). How
+;;; many bits each has is said by the encoding alone: ROH and RO are 9, so a hint reaches 256 instructions back and 255 on
+;;; ([SPUISA], "Hint for Branch"; [CBEPH] 1.11, Table 24-3). How early it has to stand is the core's (cost.lisp, :branch).
+;;; P, bit 11 of HBR, makes it a hint for the instructions' fetch alone (HBRP).
 
-(defspu hbr :rr #x1ac (rb ra)
-  (:props :branch-hint (:kind :ahead :branch-field (rb rt) :target-reg ra
-                        :insns 8 :cycles 11 :reach-fwd 255 :reach-bwd 256
-                        :ref "[SPUISA] / [CBEPH] 20.3")
-          :hint (:branch ((rt 7 0) (rb 2 0)) :register ra))
+(definsn spu hbr "00110101100 p:1 ---- roh:2 ra:7 ro:7"
+  (:asm "hbr" ro roh ra p)
+  (:props :branch-hint (:kind :ahead :branch-field (roh ro) :target-reg ra :ref "[SPUISA] / [CBEPH] 20.3"))
   nil)
-(defspu hbra :ri18 #x08 (rt i18)
-  (:props :branch-hint (:kind :ahead :branch-field (i18 rt) :target-field i18 :absolute t
-                        :insns 8 :cycles 11 :reach-fwd 255 :reach-bwd 256
-                        :ref "[SPUISA] / [CBEPH] 20.3")
-          :hint (:branch ((rt 7 0) (i18 2 16)) :address ((i18 16 0))))
+(definsn spu hbra "0001000 roh:2 i16:16 ro:7"
+  (:asm "hbra" ro roh i16)
+  (:props :branch-hint (:kind :ahead :branch-field (roh ro) :target-field i16 :absolute t :ref "[SPUISA] / [CBEPH] 20.3"))
   nil)
-(defspu hbrr :ri18 #x09 (rt i18)
-  (:props :branch-hint (:kind :ahead :branch-field (i18 rt) :target-field i18 :relative t
-                        :insns 8 :cycles 11 :reach-fwd 255 :reach-bwd 256
-                        :ref "[SPUISA] / [CBEPH] 20.3")
-          :hint (:branch ((rt 7 0) (i18 2 16)) :distance ((i18 16 0))))
+(definsn spu hbrr "0001001 roh:2 i16:16 ro:7"
+  (:asm "hbrr" ro roh i16)
+  (:props :branch-hint (:kind :ahead :branch-field (roh ro) :target-field i16 :relative t :ref "[SPUISA] / [CBEPH] 20.3"))
   nil)
 
 ;;; ---- stop, halt, no-ops, SPRs ---------------------------------------------------

@@ -283,7 +283,9 @@ cost (`src/core/branch.lisp`):
   (`nil`, `:in-word`, or `(:ahead :insns I :cycles C :reach-fwd RF :reach-bwd RB)`),
   separate `:miss-source` and `:taken-source`, and `:ref`. A model with no
   branch penalty signals an error unless `:errorp nil` is given. Hint-capable
-  instructions declare `:branch-hint` in their `definsn` `:props`.
+  instructions declare `:branch-hint` in their `definsn` `:props`: what the
+  encoding names, by the fields' names. How early a hint has to stand is the
+  model's alone.
 * **One cost (`branch-cost`, `choose-branch-form`)** computes
   `issue + surprise(p) * miss + p * taken + amortised hint issue` (marking
   `min(p, 1 - p)` on `:learns` cores as an `:upper` bound and unknown `:taken`
