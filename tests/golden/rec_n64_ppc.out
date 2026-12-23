@@ -10,4 +10,7 @@ ok ppc vmx-ctx-alu
 ok ppc vmx-pool-const
 ok ppc vmx-word0
 ok ppc scalar-fp
-rec_n64_ppc: 12 passed, 0 failed
+ok ppc vmx-pool-far
+ok ppc vmx-vperm-pool
+ok ppc vmx-const-alias
+rec_n64_ppc: 15 passed, 0 failed
