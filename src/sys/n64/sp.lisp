@@ -155,18 +155,25 @@
   `(when (= (logand *sp-status* sp-halt) 0)
      (rsp-run-cycles ,cycles)))
 
-(defun rsp-run-until-obs (max-rcp)
-  "run the RSP alone for up to MAX-RCP instructions while the CPU idles in step, stopping on the
-   first instruction that halts the RSP, changes *MI-INTR*, writes RDRAM by SP DMA, or changes
-   *NEXT-EVENT* / *RSP-HLE* -> RSP instructions executed (sets *RSP-IDLE-STOPPED* to 1 on early stop)"
-  (declare (type u32 max-rcp))
+(defun rsp-run-until-obs (max-rcp b0 cpi)
+  "run the RSP alone for up to MAX-RCP instructions while the CPU idles in step, keeping *NOW* at
+   the CPU step time of each RSP instruction and stopping on the first instruction that halts the
+   RSP, changes *MI-INTR*, writes RDRAM by SP DMA, or changes *NEXT-EVENT* / *RSP-HLE* -> RSP
+   instructions executed (sets *RSP-IDLE-STOPPED* to 1 on early stop)"
+  (declare (type u32 max-rcp b0 cpi))
   (setq *rsp-idle-stopped* 0)
   (when (or (= max-rcp 0) (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
     (return-from rsp-run-until-obs 0))
-  (let ((ran 0) (mi0 *mi-intr*) (ev0 *next-event*) (hle0 *rsp-hle*) (dma0 *sp-rdram-writes*))
-    (declare (type u32 ran dma0) (type u8 mi0 hle0) (type u64 ev0))
+  (let ((ran 0) (mi0 *mi-intr*) (ev0 *next-event*) (hle0 *rsp-hle*) (dma0 *sp-rdram-writes*)
+        (t0 *now*) (den (* (the u64 2) cpi)))
+    (declare (type u32 ran dma0) (type u8 mi0 hle0) (type u64 ev0 t0 den))
     (setq *rsp-yield-on-obs* 1)
     (loop while (< ran max-rcp) do
+      ;; RSP instruction (ran + 1) runs during CPU step k (1-indexed) where b0 + 2*cpi*k >= 3*(ran + 1),
+      ;; while *now* is at the start of that CPU step: t0 + cpi*(k - 1).
+      (let ((step-off (floor (- (* (the u64 3) (+ ran 1)) b0 1) den)))
+        (declare (type u64 step-off))
+        (setq *now* (+ t0 (* step-off cpi))))
       (let* ((pc (mips-pc *rsp*))
              (n (if (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
                     0
@@ -191,7 +198,7 @@
                   (/= *rsp-hle* hle0))
           (setq *rsp-idle-stopped* 1)
           (return))))
-    (setq *rsp-yield-on-obs* 0)
+    (setq *now* t0 *rsp-yield-on-obs* 0)
     ran))
 
 ;;; ---- the memories, the registers, DMA ------------------------------------------------------------

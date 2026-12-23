@@ -46,9 +46,10 @@
   (defun idle-rsp-word (name &rest fields)
     (apply #'isa-encode 'isa.mips::rsp (find-symbol (symbol-name name) :isa.mips) fields)))
 
-(defun load-rsp-loop (iters &key dp-sync dma-addr (halt-break t) odd-pad)
+(defun load-rsp-loop (iters &key dp-sync dma-addr (halt-break t) odd-pad read-dpc-clock)
   "load an RSP program into IMEM: loop ITERS times (4 insns/iter), optionally DMA DMEM[0..7] to
-   DMA-ADDR, optionally submit a SYNC_FULL XBUS RDP list, then BREAK (or spin forever)"
+   DMA-ADDR, optionally submit a SYNC_FULL XBUS RDP list, optionally sample/clear DPC_CLOCK into
+   DMEM[4] and DMEM[8], then BREAK (or spin forever)"
   (let ((idx 0))
     (flet ((emit (w) (mem-write 32 (+ +imem+ (* 4 idx)) w) (incf idx)))
       (when odd-pad (emit 0))
@@ -61,6 +62,17 @@
       (emit (idle-rsp-word 'bne   :rs 1 :rt 2 :offset -3))
       (emit 0)
       (emit (idle-rsp-word 'sw    :rt 3 :rs 0 :imm 0))
+      (when read-dpc-clock
+        (emit (idle-rsp-word 'mfc0  :rt 11 :rd 12))            ; DPC_CLOCK after first loop
+        (emit (idle-rsp-word 'sw    :rt 11 :rs 0 :imm 4))
+        (emit (idle-rsp-word 'addiu :rt 11 :rs 0 :imm #x200))
+        (emit (idle-rsp-word 'mtc0  :rt 11 :rd 11))            ; DPC_STATUS: clear clock counter
+        (emit (idle-rsp-word 'addiu :rt 12 :rs 0 :imm 25))
+        (emit (idle-rsp-word 'addiu :rt 12 :rs 12 :imm #xFFFF))
+        (emit (idle-rsp-word 'bne   :rs 12 :rt 0 :offset -2))
+        (emit 0)
+        (emit (idle-rsp-word 'mfc0  :rt 11 :rd 12))            ; DPC_CLOCK after clear + second loop
+        (emit (idle-rsp-word 'sw    :rt 11 :rs 0 :imm 8)))
       (when dma-addr
         (emit (idle-rsp-word 'mtc0  :rt 0 :rd 0))              ; SP_MEM_ADDR = 0
         (emit (idle-rsp-word 'lui   :rt 4 :imm (ash dma-addr -16)))
@@ -90,9 +102,36 @@
             (emit 0)))
       (emit 0))))
 
+(defparameter *test-hle-target* 0)
+(defparameter *test-hle-steps* 0)
+(defparameter *test-hle-phase* 0)
+
+(defun rsp-hle-booted (pc)
+  (declare (type u32 pc) (ignore pc))
+  (when (= *test-hle-target* 0) (return-from rsp-hle-booted 0))
+  (setq *test-hle-steps* (+ *test-hle-steps* 1))
+  (if (= *test-hle-steps* *test-hle-target*)
+      (progn
+        (setq *rsp-hle* 1 *test-hle-phase* 0)
+        (rsp-hle-event)
+        1)
+      0))
+
+(defun rsp-hle-finish ()
+  (when (= *test-hle-target* 0) (return-from rsp-hle-finish nil))
+  (if (= *test-hle-phase* 0)
+      (progn (setq *test-hle-phase* 1) (sched-in ev-sp-task 1000))
+      (progn
+        (setq *sp-status* (logior *sp-status* sp-halt sp-broke)
+              *rsp-hle* 0)
+        (mi-raise +mi-sp+)))
+  nil)
+
 (defun rsp-idle-run (skip cpu-word r1 iters &key (cpi 1) (limit 5000) (sp-irq t) (cpu-ie t)
-                                                 dp-sync dma-addr dma-word (halt-break t) odd-pad)
-  (setq sched:*sched-host* 0)
+                                                 dp-sync dma-addr dma-word (halt-break t) odd-pad
+                                                 read-dpc-clock (hle-steps 0))
+  (setq sched:*sched-host* 0
+        *test-hle-target* hle-steps *test-hle-steps* 0 *test-hle-phase* 0)
   (n64-power-on)
   (n64-reset)
   ;; CPU idle loop at A000_1000h; simple exception handler at 8000_0180h (spins on self)
@@ -108,13 +147,15 @@
   (setf (aref (mips-gpr *cpu*) 1) r1)
   ;; Enable IE + IM2 (MI interrupt) on COP0 Status when CPU-IE is true
   (when cpu-ie (setf (aref (mips-cop0 *cpu*) 12) #x00000401))
-  (load-rsp-loop iters :dp-sync dp-sync :dma-addr dma-addr :halt-break halt-break :odd-pad odd-pad)
+  (load-rsp-loop iters :dp-sync dp-sync :dma-addr dma-addr :halt-break halt-break :odd-pad odd-pad
+                 :read-dpc-clock read-dpc-clock)
   (when dma-word
     (mem-write 32 +dmem+ dma-word)
     (mem-write 32 (+ +dmem+ 4) 0))
   (bus-write32 #x04080000 0 #xFFFFFFFF)                        ; SP_PC = 0
   (bus-write32 #x0430000C (if dp-sync #x802 #x002) #xFFFFFFFF) ; MI_MASK: SP (+ DP)
   (bus-write32 #x04040010 (if sp-irq #x101 #x001) #xFFFFFFFF)  ; SP_STATUS: unhalt (+ intr on BREAK)
+  (when (> hle-steps 0) (setq *rsp-hle* 2))
   (setq *frame-limit* 0 *insn-limit* limit *cpi* cpi
         *idle-skip* skip *idle-skips* 0 *idle-insns* 0
         *rsp-idle-skips* 0 *rsp-idle-insns* 0)
@@ -122,16 +163,17 @@
   (list *insns* (mips-pc *cpu*) (mips-cycles *cpu*) (aref (mips-cop0 *cpu*) 9) (mips-retired *cpu*)
         (aref (mips-cop0 *cpu*) 13) (aref (mips-cop0 *cpu*) 14) *now* *frames*
         (aref (mips-gpr *cpu*) 1) *rsp-insns* *rsp-budget* *sp-status* *mi-intr* *dpc-status*
-        (mem-read 32 +dmem+) (mem-read 32 #x200000) *rsp-idle-skips* *rsp-idle-insns*))
+        (mem-read 32 +dmem+) (mem-read 32 (+ +dmem+ 4)) (mem-read 32 (+ +dmem+ 8))
+        (mem-read 32 #x200000) *rsp-idle-skips* *rsp-idle-insns*))
 
 (defun rsp-idle-case (name cpu-word r1 iters &rest args)
   (let ((on  (apply #'rsp-idle-run 1 cpu-word r1 iters args))
         (off (apply #'rsp-idle-run 0 cpu-word r1 iters args)))
-    (let ((same (equal (subseq on 0 17) (subseq off 0 17))))
+    (let ((same (equal (subseq on 0 19) (subseq off 0 19))))
       (format t "rsp ~A: same=~D rsp-skips=~D/~D rsp-idle-insns=~D/~D bd=~D~%"
               name (if same 1 0)
-              (if (> (nth 17 on) 0) 1 0) (if (> (nth 17 off) 0) 1 0)
-              (if (> (nth 18 on) 0) 1 0) (if (> (nth 18 off) 0) 1 0)
+              (if (> (nth 19 on) 0) 1 0) (if (> (nth 19 off) 0) 1 0)
+              (if (> (nth 20 on) 0) 1 0) (if (> (nth 20 off) 0) 1 0)
               (ldb (byte 1 31) (nth 5 on)))
       (unless same
         (error "rsp ~A mismatch:~%  on =~S~%  off=~S" name on off)))))
@@ -152,3 +194,10 @@
 (rsp-idle-case "jalr-rsp"     #x00200809 #xFFFFFFFFA0001000 100 :limit 2000 :cpu-ie nil)
 ;; 7. Multi-PClock CPI (cpi = 2) with mid-task DP IRQ + BREAK
 (rsp-idle-case "cpi2-dp"      #x1000FFFF 0 80  :cpi 2 :limit 2000 :dp-sync t :dma-addr #x200000)
+;; 8. DPC_CLOCK read and clear by RSP after a loop (#4193)
+(rsp-idle-case "dpc-clock"    #x1000FFFF 0 100 :limit 2000 :read-dpc-clock t)
+;; 9. Watched HLE boot takes task after 158 RSP steps; Count at finish IRQ must match (#4193)
+(rsp-idle-case "hle-boot"     #x1000FFFF 0 100 :limit 2500 :hle-steps 158)
+;; 10. RSP DMA overwrites branch at #x1000 during the confirming branch (step 3) and delay slot (step 4, cpi=16, #4193)
+(rsp-idle-case "dma-confirm"      #x1000FFFF 0 4 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)
+(rsp-idle-case "dma-confirm-slot" #x1000FFFF 0 6 :cpi 16 :limit 500 :dma-addr #x1000 :dma-word 0 :cpu-ie nil)

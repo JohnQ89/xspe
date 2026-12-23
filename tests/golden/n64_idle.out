@@ -13,4 +13,8 @@ rsp dma-selfmod-even: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
 rsp dma-selfmod-odd: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
 rsp jalr-rsp: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=0
 rsp cpi2-dp: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp dpc-clock: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp hle-boot: same=1 rsp-skips=1/0 rsp-idle-insns=1/0 bd=1
+rsp dma-confirm: same=1 rsp-skips=0/0 rsp-idle-insns=0/0 bd=0
+rsp dma-confirm-slot: same=1 rsp-skips=0/0 rsp-idle-insns=0/0 bd=0
 [exit 0]
