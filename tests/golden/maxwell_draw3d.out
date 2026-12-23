@@ -200,5 +200,5 @@ vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D
 ix 5000 4294971392 0 restart 1 FFFF patch 3
 pg 800000200 800000900
 }
-draws 20 clears 6 render-off 4 odd 20 undrawn 6 unrun 0
+draws 20 clears 6 render-off 4 odd 14 undrawn 6 unrun 0
 [exit 0]

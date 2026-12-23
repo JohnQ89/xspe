@@ -55,7 +55,8 @@
 ;;;;
 ;;;; Encodings. A compare function, a stencil operation, a blend factor and
 ;;;; a blend operation each come in the header's two numberings, OGL_* and
-;;;; D3D_*, both taken (MX-VALUE-CASE: by the names of the header's values).
+;;;; D3D_*, both taken (MX-VALUE-CASE, and MX-NAMES-FUNCTION for blending: by
+;;;; the names of the header's values).
 ;;;; A value the header does not name is counted in *MX-ODD-VALUES* and
 ;;;; said once with both the value given and the fallback in effect
 ;;;; (always, zero, one, add, triangle-list, or BEGIN's topology).
@@ -328,42 +329,8 @@
     ((ogl-decr d3d-decr) (gfx-code stencil-op decrement-and-wrap))
     (otherwise (mx-odd-value 1 v 0) (gfx-code stencil-op zero))))
 
-(defun mx-blend-factor (v)
-  "a blend factor, either numbering, as the canonical BLEND-FACTOR. D3D's BOTHSRCALPHA and BOTHINVSRCALPHA (a
-   factor that also sets the other side's) are taken as ONE, as ScarletNX takes them"
-  (declare (type (unsigned-byte 32) v))
-  (mx-value-case :3d set-blend-color-source-coeff v v
-    ((ogl-zero d3d-zero) (gfx-code blend-factor zero))
-    ((ogl-one d3d-one) (gfx-code blend-factor one))
-    ((ogl-src-color d3d-srccolor) (gfx-code blend-factor src-color))
-    ((ogl-one-minus-src-color d3d-invsrccolor) (gfx-code blend-factor one-minus-src-color))
-    ((ogl-src-alpha d3d-srcalpha) (gfx-code blend-factor src-alpha))
-    ((ogl-one-minus-src-alpha d3d-invsrcalpha) (gfx-code blend-factor one-minus-src-alpha))
-    ((ogl-dst-alpha d3d-destalpha) (gfx-code blend-factor dst-alpha))
-    ((ogl-one-minus-dst-alpha d3d-invdestalpha) (gfx-code blend-factor one-minus-dst-alpha))
-    ((ogl-dst-color d3d-destcolor) (gfx-code blend-factor dst-color))
-    ((ogl-one-minus-dst-color d3d-invdestcolor) (gfx-code blend-factor one-minus-dst-color))
-    ((ogl-src-alpha-saturate d3d-srcalphasat) (gfx-code blend-factor src-alpha-saturate))
-    ((ogl-constant-color d3d-blendfactor) (gfx-code blend-factor constant-color))
-    ((ogl-one-minus-constant-color d3d-invblendfactor) (gfx-code blend-factor one-minus-constant-color))
-    ((ogl-constant-alpha) (gfx-code blend-factor constant-alpha))
-    ((ogl-one-minus-constant-alpha) (gfx-code blend-factor one-minus-constant-alpha))
-    ((ogl-src1color d3d-src1color) (gfx-code blend-factor src1-color))
-    ((ogl-invsrc1color d3d-invsrc1color) (gfx-code blend-factor one-minus-src1-color))
-    ((ogl-src1alpha d3d-src1alpha) (gfx-code blend-factor src1-alpha))
-    ((ogl-invsrc1alpha d3d-invsrc1alpha) (gfx-code blend-factor one-minus-src1-alpha))
-    (otherwise (mx-odd-value 2 v 0) (gfx-code blend-factor one))))
-
-(defun mx-blend-op (v)
-  "a blend operation, either numbering, as the canonical BLEND-OP"
-  (declare (type (unsigned-byte 32) v))
-  (mx-value-case :3d set-blend-color-op v v
-    ((ogl-func-add d3d-add) (gfx-code blend-op add))
-    ((ogl-func-subtract d3d-subtract) (gfx-code blend-op subtract))
-    ((ogl-func-reverse-subtract d3d-revsubtract) (gfx-code blend-op reverse-subtract))
-    ((ogl-min d3d-min) (gfx-code blend-op min))
-    ((ogl-max d3d-max) (gfx-code blend-op max))
-    (otherwise (mx-odd-value 3 v 0) (gfx-code blend-op add))))
+(mx-names-function blend-factor "a blend factor, either numbering, as the canonical BLEND-FACTOR")
+(mx-names-function blend-op "a blend operation, either numbering, as the canonical BLEND-OP")
 
 (defun mx-topology (op)
   "a draw's topology (BEGIN's OP, a one-method draw's TOPOLOGY) as the canonical TOPOLOGY"
@@ -656,40 +623,9 @@
   nil)
 
 (defun mx-derive-blend (ch gfx)
-  "each target's blend and write mask, the blend constant, the logic operation. The alpha equation's fields are
-   used when they are not 0, also without separate alpha, as ScarletNX has it (\"as on hardware\")"
+  "each target's blend and write mask, the blend constant, the logic operation (state3d.lisp)"
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (let ((own (= (mxf :3d set-blend-state-per-target enable (reg-3d ch set-blend-state-per-target)) 1))
-        (single (= (mxf :3d set-single-ct-write-control enable (reg-3d ch set-single-ct-write-control)) 1)))
-    (dotimes (i 8)
-      (let* ((cm (reg-3d ch set-ct-write (if single 0 i)))
-             (cop (if own (reg-3d ch set-blend-per-target-color-op i) (reg-3d ch set-blend-color-op)))
-             (sc (if own (reg-3d ch set-blend-per-target-color-source-coeff i)
-                     (reg-3d ch set-blend-color-source-coeff)))
-             (dc (if own (reg-3d ch set-blend-per-target-color-dest-coeff i) (reg-3d ch set-blend-color-dest-coeff)))
-             (eqa (if own (reg-3d ch set-blend-per-target-alpha-op i) (reg-3d ch set-blend-alpha-op)))
-             (sa (if own (reg-3d ch set-blend-per-target-alpha-source-coeff i)
-                     (reg-3d ch set-blend-alpha-source-coeff)))
-             (da (if own (reg-3d ch set-blend-per-target-alpha-dest-coeff i) (reg-3d ch set-blend-alpha-dest-coeff))))
-        (declare (type (unsigned-byte 32) cm cop sc dc eqa sa da))
-        (setf (gs blend i enable) (mxf :3d set-blend enable (reg-3d ch set-blend i))
-              (gs blend i color-op) (mx-blend-op cop)
-              (gs blend i src-color) (mx-blend-factor sc)
-              (gs blend i dst-color) (mx-blend-factor dc)
-              (gs blend i alpha-op) (mx-blend-op (if (= eqa 0) cop eqa))
-              (gs blend i src-alpha) (mx-blend-factor (if (= sa 0) sc sa))
-              (gs blend i dst-alpha) (mx-blend-factor (if (= da 0) dc da))
-              (gs blend i write-mask) (logior (mxf :3d set-ct-write r-enable cm)
-                                              (ash (mxf :3d set-ct-write g-enable cm) 1)
-                                              (ash (mxf :3d set-ct-write b-enable cm) 2)
-                                              (ash (mxf :3d set-ct-write a-enable cm) 3))))))
-  ;; the logic operation: its values are OpenGL's, CLEAR #x1500 to SET #x150F, in the canonical order
-  (setf (gs blend-constant r) (mx-f32 (reg-3d ch set-blend-const-red))
-        (gs blend-constant g) (mx-f32 (reg-3d ch set-blend-const-green))
-        (gs blend-constant b) (mx-f32 (reg-3d ch set-blend-const-blue))
-        (gs blend-constant a) (mx-f32 (reg-3d ch set-blend-const-alpha))
-        (gs logic-op enable) (mxf :3d set-logic-op enable (reg-3d ch set-logic-op))
-        (gs logic-op op) (logand (reg-3d ch set-logic-op-func) 15))
+  (mx-state-derive colour ch gfx)
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

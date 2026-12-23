@@ -1,0 +1,13 @@
+;; state3d.lisp's test under ctil --eval: every number as a factor and an operation, 300 states
+(in-package :dev.gpu.nvgpu)
+(values-test)
+(states-test 300)
+;; the methods may go in any order, since each only stores: none is a method that acts (DEFMETHOD-MX, DEFINE-MX-UNRUN)
+(let ((acts 0) (n 0))
+  (dolist (m (append (mx-state-group 'colour) (rest (mx-named 'colour *mx-state-held*))))
+    (dotimes (i (or (second m) 1))
+      (let ((k (+ (mx-method-index :3d (first m)) (if (second m) (* i (first (second (mx-method-find :3d (first m))))) 0))))
+        (setq n (+ n 1))
+        (when (some (lambda (e) (and (>= k (mxm-base e)) (< k (+ (mxm-base e) (mxm-count e))))) (mx-engine-methods :3d))
+          (setq acts (+ acts 1))))))
+  (format t "~D methods, ~D of them act~%" n acts))

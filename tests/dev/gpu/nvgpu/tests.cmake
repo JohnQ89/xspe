@@ -81,6 +81,12 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_draw3d.out -P ${nvgpu_t}/dsref.cmake)
     set_tests_properties(maxwell_draw3d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+# the 3D class's methods as places of the graphics state (state3d.lisp), the colour output: against the functions it
+# replaced, and from a state back to methods; the host's class tables beside the guest's
+include(${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/hostcls.cmake)
+set(nvgpu_state3d ${XSPE_CORE} ${nvgpu_gm20b} ${xspe_nvhost_c797} ${nvgpu_t}/state3d.lisp)
+xspe_eval_test(maxwell_state3d ${nvgpu_state3d} ${nvgpu_t}/state3dev.lisp)
+xspe_lower_test(maxwell_state3d ${nvgpu_state3d} ${nvgpu_t}/state3dlow.lisp)
 # the 2D engine's blit (blit.lisp): seven blits (pitch and block linear, a 2D array's layer, a 3D slice, scaled with
 # the corner origin and a cut rectangle, float conversions), then what is not done; f2ref.c runs ScarletNX's
 # fermi2d.c with its CPU reference fermi2d_ref.c as the renderer on the same words (with a checkout), which must give
