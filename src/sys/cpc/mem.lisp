@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Amstrad CPC 128 KiB RAM/ROM banking, PPI/PSG bridge, and Z80 I/O decode.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 I/O decode (high-byte address lines):
 ;;;;   A15=0, A14=1 (7Fxx): Gate Array write

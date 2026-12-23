@@ -1,5 +1,6 @@
 ;;;; pixel.lisp - the pixel pipeline: combiner, blender, Z, dither, coverage, the colour and Z images.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3954): the RDP's pixel on the processor. Wanted: the loops made from rules.lisp, for every state.
 ;;;;
 ;;;; From [AETHER64] src/rdp/rdp_raster.c ("Memory access", "Z-buffer",
 ;;;; "Colour combiner", "Blender and dither", "Per-pixel pipeline"),

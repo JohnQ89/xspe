@@ -1,6 +1,7 @@
 ;;;; main.lisp - the CDC 3600 as an executable kit: 262K banked core, OB/IB banks, data channels,
 ;;;;             console typewriter, paper tape and card reader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): the machine's frame, a copy a machine. Wanted: one of the family.
 
 (defpackage :sys.cdc3600.main
   (:use :cl :core :lib :isa.cdc48 :sys.cdc3600 :run))

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Toaplan 1 68000 24-bit memory map, video/sound/JAMMA wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 memory map:
 ;;;;   000000h-07FFFFh  512 KiB Program ROM

@@ -1,6 +1,6 @@
 ;;;; src/isel/i4004.lisp - Intel 4004 as an isel host: accumulator tiles derived from DEFINSN semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; Modeled on src/isel/f8.lisp (docs/isa.md, "As a host"). The 4-bit
 ;;;; accumulator A is a fixed register (:rf isa.i4004::a), so a tile's
 ;;;; operand and result kind is :a (with immediates as (:field w)).

@@ -1,6 +1,6 @@
 ;;;; clipper.lisp - the CLIPPER as an isel host: its tiles, from the DEFCLIP semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of instructions that also write flags. Wanted: INSN-HOST by the :codes of the flags.
 ;;;; The host layer of src/isa/clipper (docs/isa.md, "As a host"), made by
 ;;;; the builder that every DEFINSN host shares (host.lisp: INSN-HOST,
 ;;;; INSN-TILE, WIDTH-NORMAL), with what is the CLIPPER's own:

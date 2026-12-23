@@ -145,5 +145,11 @@ hour of search a user gets back.
 * A vendor's quirk is a fact or a weight of its backend.
 * A hand-written tiler, lifter or emitter that a pull request touches is a
   candidate to fold into the solver; say so in the pull request.
+* Code that is written for one machine, host or card, or that a derived form
+  could replace, says so in one line at the head of its file or right above
+  the form, with the issue that takes it away or its entry in
+  [plan.md](plan.md): `;;; BY HAND (#N): what it is. Wanted: the form.` (in
+  another language with its comment sign). `git grep 'BY HAND ('` is the list,
+  and somebody reads it with every plan group.
 * Mark what is direction as direction in a document; do not describe it
   as done.

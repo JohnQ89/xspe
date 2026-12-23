@@ -1,5 +1,6 @@
 ;;;; io.lisp - the ARM9's registers at 04000000h: the keys, the interrupts, the divider, the square root, the IPC port, and where each other one goes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; GBATEK's "DS I/O Map" *(unverified)*, as [SCARLETNX-NDS] src/nds/board/io.c
 ;;;; has it (the divider's and the FIFO's corner cases are melonDS's NDS.cpp

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - CAVE 68000 24-bit memory map, YM2413/MSM6295 audio & JAMMA inputs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 memory map:
 ;;;;   000000h-0FFFFFh   1 MiB Program ROM

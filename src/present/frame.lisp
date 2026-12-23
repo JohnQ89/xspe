@@ -243,6 +243,7 @@
     (present-gpu-open p)
     0))
 
+;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
 (defmacro maybe-prof-wait (caller &optional (form nil form-p))
   (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
         (fn (and (find-package :lib) (find-symbol "PROF-RECORD-WAIT" :lib))))

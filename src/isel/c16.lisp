@@ -1,6 +1,6 @@
 ;;;; c16.lisp - the CDC 1700 as an isel host: tiles of A, Q or a store, from storage-mode forms.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/cdc16 (pair name c16), in the way of the
 ;;;; 48-bit host (c48.lisp): A and Q (the :gpr file, places 0 and 1), no
 ;;;; register fields. A storage reference tile is taken in the storage

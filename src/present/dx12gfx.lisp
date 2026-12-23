@@ -1,5 +1,6 @@
 ;;;; dx12gfx.lisp - guest-agnostic core:gfx + core:grv Direct3D 12 draw and compute replay layer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): draws, textures and copies for one API. Wanted: one replay for all.
 ;;;;
 ;;;; Shared Direct3D 12 execution engine over abstract core:gfx state, isa.dx12 costed
 ;;;; op planners (dx12-op-case), canonical core:texfmt bridges, and core:grv -> grvdxil

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Vectrex memory map, MOS 6522 VIA -> DAC/integrator & AY-3-8912 PSG bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.vectrex)
 

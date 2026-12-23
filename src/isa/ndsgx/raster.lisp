@@ -1,5 +1,6 @@
 ;;;; raster.lisp - the rendering engine's reference rasterizer: polygons, the clear plane, edges and fog into the picture.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3954): the DS's 3D pixels. Wanted: the loops made from its rules, as the PS1 has.
 ;;;;
 ;;;; What the 3D engine's rendering engine draws, pixel by pixel, from what
 ;;;; the abstract graphics state says of each polygon (render.lisp writes

@@ -1,5 +1,6 @@
 ;;;; envgx.lisp - envshade's GX mode: the GameCube's TEV stages of the abstract state as SPIR-V in integers, a fragment shader per state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the GameCube's fixed functions in SPIR-V. Wanted: CORE:GRV graphs.
 ;;;;
 ;;;; GX's texture environment (TEV-STAGE, TEV-SWAP, TEV-ALPHA in
 ;;;; src/core/gfx.lisp; src/isa/gx/derive.lisp writes them) drawn with the

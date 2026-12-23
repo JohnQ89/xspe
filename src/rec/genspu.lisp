@@ -1,5 +1,6 @@
 ;;;; genspu.lisp - a guest's code as one program of the Cell's SPU: every instruction reachable from its entries.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3674): the SPU as a host. Wanted: DEFABI, as A64, PowerPC and RV64 have.
 ;;;;
 ;;;; A guest whose code and data are small enough lives in the local store whole (the RSP: 4 KiB of each), so its
 ;;;; blocks are made at once and never ask for one more. Each guest instruction is taken from its own DEFINSN:

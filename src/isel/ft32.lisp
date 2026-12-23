@@ -1,6 +1,6 @@
 ;;;; src/isel/ft32.lisp - FTDI FT32 as an isel host: automatic tiles from DEFFT32 semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of instructions that also write flags. Wanted: INSN-HOST by the :codes of the flags.
 ;;;; Single-ISA host layer (docs/isa.md, "As a host"), built with the generic
 ;;;; DEFINSN host builder (src/isel/host.lisp: INSN-HOST, INSN-TILE, WIDTH-NORMAL):
 ;;;;

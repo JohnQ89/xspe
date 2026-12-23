@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Signetics 2637 UVI 3-channel audio (2 tones + LFSR noise) at 48 kHz.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.arcadia)
 

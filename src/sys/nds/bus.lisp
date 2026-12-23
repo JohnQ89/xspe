@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the ARM9's memory map: its TCMs, main memory, the shared work RAM, the registers, the palettes, VRAM, the OAM.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Every load, store and fetch of the ARM9 comes here (the a32-bus switch,
 ;;;; src/isa/a32/bus.lisp: ARM-BUS-READ8 .. ARM-BUS-WRITE64 defined again).

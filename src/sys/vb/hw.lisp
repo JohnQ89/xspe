@@ -1,5 +1,6 @@
 ;;;; hw.lisp - Virtual Boy 5-source IRQ mux, hardware timer, wait control and dual-D-pad gamepad.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 (in-package :sys.vb)
 
 ;;; ---------------------------------------------------------------------------

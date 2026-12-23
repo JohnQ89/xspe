@@ -1,5 +1,6 @@
 ;;;; io.lisp - the registers at 04000000h: the keypad, the interrupts, the wait states, POSTFLG and HALTCNT, what each read gives.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; GBATEK's "GBA I/O Map" *(unverified)*. A register is a halfword here: a
 ;;;; byte's write merges into its halfword and a word's is two halfwords. The

@@ -1,5 +1,6 @@
 ;;;; latte.lisp - Latte / Hollywood MMIO, tri-core IPC mailboxes and GX2 display controller registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Covers the hardware registers observed by Espresso code and Cafe OS HLE:
 ;;;;   - 0D800000h (and 0D000000h mirror): Hollywood/Latte system registers:

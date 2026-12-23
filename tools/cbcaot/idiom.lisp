@@ -1,5 +1,6 @@
 ;;;; idiom.lisp - runtime CBC loop-idiom recognizer and pure-DEFINSN vector/bulk lowering.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3427): loop idioms. Wanted: src/rec/idiom.lisp, which reads the DEFINSNs.
 ;;;;
 ;;;; Connects core:idiom (src/core/idiom.lisp) to cbcaot / cbcaot_a64:
 ;;;;   1. Recognizes canonical byte-at-a-time memory copy, fill, zero-scan, and bounded

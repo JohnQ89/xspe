@@ -1,5 +1,6 @@
 ;;;; io.lisp - CDC 1604 six buffered I/O channels, console typewriter and paper tape reader/punch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): console and channels, a copy a machine. Wanted: one console and channel model of the family.
 ;;;;
 ;;;; Implements the four equipment hooks of src/isa/cdc48/io.lisp (XSPE_CDC48_IO OFF):
 ;;;;   - cdc48-exf-select (cpu code):

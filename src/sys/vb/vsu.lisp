@@ -1,5 +1,6 @@
 ;;;; vsu.lisp - Nintendo Virtual Boy VSU 6-channel wavetable + noise audio synthesizer (core:audio out).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 (in-package :sys.vb)
 
 ;;; ---- State arrays ----

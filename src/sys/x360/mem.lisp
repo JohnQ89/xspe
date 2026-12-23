@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Xbox 360 512 MiB unified big-endian memory map and physical/virtual allocators.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Address regions (32-bit effective addresses in core's sparse flat 4 GiB space, big-endian):
 ;;;;   00000000-1FFFFFFF  512 MiB unified GDDR3 physical memory (pool allocations from 01000000h)

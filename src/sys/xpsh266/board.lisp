@@ -1,5 +1,6 @@
 ;;;; board.lisp - the XPS H266's decode: the physical map, the I/O ports, PCI configuration, the timers, the reset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The host bus to the 82441FX ([440FX] 4.1, 4.3): a memory access goes to
 ;;;; the DRAM (mem.lisp's map) or to PCI; on PCI the card's BARs and ROM

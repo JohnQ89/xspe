@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Galaxian-class 48 kHz audio mixer (AY-3-8910 PSG + discrete tone).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.galaxian)
 

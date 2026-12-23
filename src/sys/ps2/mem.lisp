@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the EE's memory map: RAM and its mirrors, the scratchpad, VU memories, the IOP's RAM, the I/O ranges; the bus the R5900 sees.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [EEUM] "Memory Map", ps2tek "EE Memory Map" [PS2TEK]. Physical:
 ;;;;

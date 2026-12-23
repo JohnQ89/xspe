@@ -1,5 +1,6 @@
 ;;;; soc.lisp - Android arm64 scoped SoC LLE mode: EL1-EL3, 4 KiB MMU, GICv2, Generic Timer PPIs, PL011 UART and boot chain.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Loaded in XSPE_MODE=lle (XSPE_DEVICES=ON) with the AArch64 a57 model (:el2 :el3 :mmu) and
 ;;;; shared GICv2 controller (src/dev/irq/gic). Connects ISA.A64 physical bus accesses

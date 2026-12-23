@@ -1,5 +1,6 @@
 ;;;; gsqueue.lisp - host-neutral PS2 GS compute-raster queue, transfer batcher, CLUT ring, and picture driver.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4247): who has a page of the GS's memory, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;;;
 ;;;; Runs identically on every compute-raster host (Vulkan, amdgpu, sw, adreno, i915) through
 ;;;; present:present-raster-* and src/isel/guest-gs.lisp's SX shaders, using src/isa/gs/page.lisp

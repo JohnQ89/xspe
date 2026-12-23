@@ -1,5 +1,6 @@
 ;;;; holly.lisp - Holly System Bus (005F6800h-005F7FFFh) and SH-4 P4 on-chip peripherals.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.dreamcast)
 

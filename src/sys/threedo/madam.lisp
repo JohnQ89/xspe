@@ -1,5 +1,6 @@
 ;;;; madam.lisp - 3DO MADAM ASIC registers and SPORT VRAM page fill/copy engine.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Mapped at $03300000-$033FFFFF (word-aligned 32-bit registers):
 ;;;;   +$0000  MADAM_REV   ($01020000: Green revision)

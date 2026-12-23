@@ -1,5 +1,6 @@
 ;;;; audio.lisp - MSX1 audio mixer: AY-3-8910 PSG + PPI key-click beeper to 48 kHz stereo f32.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 ;;;;
 ;;;; AY-3-8910 is clocked at 3.579545 MHz / 2 = 1.7897725 MHz; one internal
 ;;;; PSG step (clock / 8) equals 16 Z80 T-states (~223,721.5 Hz).

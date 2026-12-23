@@ -1,5 +1,7 @@
 ;;;; ps1.lisp - the PS1's R3000A recompiled: its code and RAM in the map, the time a block takes, the run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1283): a block's time by tables of slots. Wanted: DEFINE-ACCESS-COSTS in src/core.
+;;; BY HAND (#4379): a machine's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The machine's part of the R3000A's recompiler (the MIPS glue is
 ;;;; mips.lisp, loaded before this). A recompiled run is the interpreter's

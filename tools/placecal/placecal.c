@@ -1,5 +1,6 @@
 /* placecal.c - K, D and the local store window of src/rec/place.lisp, measured on this machine.
  * SPDX-License-Identifier: GPL-3.0-or-later
+ * BY HAND (docs/plan.md, "place.lisp"): the price of a place, asked for by no kit. Wanted: nothing but passplan.lisp.
  *
  * K: CPU units per GPU unit. A CPU unit is 1/1000 of a cycle of one core;
  *    a GPU unit is 1/1000 of one fadd issued by a warp of W (32) lanes with

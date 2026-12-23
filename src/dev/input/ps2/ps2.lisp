@@ -1,5 +1,6 @@
 ;;;; ps2.lisp - an i8042 keyboard controller, its PS/2 keyboard and mouse, fed from the host's keys and pointer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The PC's 8042 as [QEMU-PC] models it (hw/input/pckbd.c with its
 ;;;; "extended-state", hw/input/ps2.c; read for facts), at ports 60h (data)

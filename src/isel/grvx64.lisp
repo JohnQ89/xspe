@@ -1,6 +1,6 @@
 ;;;; grvx64.lisp - the x86-64 back end of grv: a graph of grv.lisp lowered to the build CPU's vector code (SSE2 to AVX2), by the build's proved tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; The CPU's back end of the run-time RVSDG (docs/meta.md, "Build time pays, run time does not"), made as
 ;;;; grvi915.lisp is for gen 9's EU. A lane is a fragment or a vertex; a ymm register holds eight
 ;;;; (grvrun.lisp: the frame, the quads, the reference the code is checked against).

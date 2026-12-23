@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Apple II 1-bit speaker (C030h toggle) mixed to 48 kHz stereo f32.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.apple2)
 

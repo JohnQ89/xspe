@@ -1,5 +1,6 @@
 ;;;; mem.lisp - ColecoVision memory map, dual-mode controller ports, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 memory map:
 ;;;;   0000h-1FFFh   8 KiB BIOS ROM (or built-in NMI/RST trampoline when no BIOS)

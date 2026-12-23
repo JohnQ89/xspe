@@ -1,5 +1,6 @@
 ;;;; ppu.lisp - the NES's 2C02 PPU: its registers, its I/O latch, its memory, VBlank and the NMI, dot by dot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [NESDEV] "PPU registers", "PPU scrolling", "PPU frame timing", "PPU
 ;;;; rendering", "PPU power up state", "Open bus behavior", "NMI". A frame is 262

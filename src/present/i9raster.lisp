@@ -3,6 +3,7 @@
 ;;;; batched 2D GPGPU_WALKER dispatches with per-submit cap, bindings through the binding table, readback,
 ;;;; picture output, and pipelined deferred FNV-1a RGB hashes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): one card's upload ring, chunks and shows. Wanted: one over gputrack.lisp.
 ;;;;
 ;;;; Runs over i9frame.lisp's freebsd-drm device (*I9*), genxml 2D GPGPU_WALKER batches (checked by
 ;;;; bcheck.lisp on every exec), grvi915.lisp's SAT-proved gen 9 SIMD16 EU compiler (*GRV-GROUP-LOG2* = 4),

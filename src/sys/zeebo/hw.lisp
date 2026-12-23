@@ -1,5 +1,6 @@
 ;;;; hw.lisp - MSM7201A MDP display, gamepad, timer, VIC IRQ, audio PCM and Adreno 130 MMIO.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.zeebo)
 

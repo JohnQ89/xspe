@@ -1,5 +1,6 @@
 ;;;; decomphw.lisp - emit native AArch64 SIMD decompression kernels from core:decomp-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): decompression on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Emits AAPCS64 kernels (callable through host-code-run-spans):
 ;;;;

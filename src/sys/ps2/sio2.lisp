@@ -1,5 +1,6 @@
 ;;;; sio2.lisp - the IOP's SIO2, the serial port of the pads and the memory cards, at 1F808200h.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PS2TEK] "SIO2 Registers", [PS2SDK] sio2man.c and mx4sio's sio2regs.h:
 ;;;;   1F808200h+4*N  SEND3, a queue of 16 transfers: bits 0-1 the port, 4

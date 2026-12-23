@@ -1,5 +1,6 @@
 ;;;; covshade.lisp - Vulkan coverage, alpha-to-coverage, modulation, and coverage-to-color helper shaders.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the resolve of coverage in SPIR-V. Wanted: CORE:GRV graphs.
 ;;;;
 ;;;; Cached SPIR-V fragment shaders and nearest sampler used by multi-pass
 ;;;; multisample / target-independent-rasterization (TIR) coverage accumulation

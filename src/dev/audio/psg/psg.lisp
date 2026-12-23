@@ -1,5 +1,6 @@
 ;;;; psg.lisp - the Game Boy's four sound channels, behind the registers NR10-NR52: the GBA's sound and the Game Boy's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2026 Mireille Meyer, Gloria Goertz
 ;;;;
 ;;;; The Game Boy's four sound channels, which the GBA's sound makes too (its

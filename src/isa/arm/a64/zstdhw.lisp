@@ -1,5 +1,6 @@
 ;;;; zstdhw.lisp - emit native AArch64 Zstd (XXH64, 4-stream Huffman, FSE sequence) kernels.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): Zstandard on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Emits AAPCS64 kernels (callable through host-code-run-spans):
 ;;;;   void kernel(const uint8_t *src, uint8_t *dst, const uint8_t *aux,

@@ -1,5 +1,6 @@
 ;;;; dafb.lisp - Quadra 800 DAFB video controller, 256-entry RAMDAC CLUT and 640x480 renderer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Mapped at $F9800000-$F98003FF (32-bit big-endian registers):
 ;;;;   +$0000  DAFB_BASE      (VRAM byte offset of display start)

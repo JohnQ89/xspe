@@ -1,5 +1,6 @@
 ;;;; sdmmc.lisp - Tegra's SDMMC: the standard SD host controller with Tegra's capabilities and vendor registers 100h-1FFh.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; src/dev/storage/sdhci with what Tegra adds, as [HEKATE] bdk/storage/sdmmc_t210.h
 ;;;; and sdmmc_driver.c give it (the T210 TRM "SDMMC", not read here:

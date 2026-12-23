@@ -1,5 +1,6 @@
 ;;;; uart.lisp - a 16550 UART: the divisor latch, IER, IIR and FCR, LCR, MCR with loopback, LSR, MSR, the scratch register.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; From [PC16550D] (National Semiconductor's PC16550D datasheet): eight
 ;;;; registers at offsets 0-7, the divisor latch at 0 and 1 while LCR's

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - SG-1000 memory map, i8255 joystick ports, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 memory map:
 ;;;;   0000h-BFFFh  Cartridge ROM (up to 48 KiB; smaller ROMs mirror)

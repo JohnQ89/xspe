@@ -1,5 +1,6 @@
 ;;;; audio.lisp - TI-99/4A SN76489 PSG + TMS5220 LPC-10 speech 48 kHz stereo mixer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.ti99)
 

@@ -1,6 +1,6 @@
 ;;;; f8.lisp - the Fairchild F8 as an isel host: its tiles, from the DEFF8 semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/f8 (docs/isa.md, "As a host"), as the 6502's
 ;;;; (m65.lisp) and the CDC 160's (c12.lisp): the accumulator A is a fixed
 ;;;; register (DEFREGS a, the place (:rf a)), so a tile's register operand

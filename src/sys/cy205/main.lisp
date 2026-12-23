@@ -1,5 +1,6 @@
 ;;;; main.lisp - CDC Cyber 205 executable kit: bit-addressed 64-bit memory, vector pipes, station console.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): the machine's frame, a copy a machine. Wanted: one of the family.
 
 (defpackage :sys.cy205.main
   (:use :cl :core :lib :isa.cy200 :sys.cy205 :run))

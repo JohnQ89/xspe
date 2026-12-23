@@ -1,5 +1,6 @@
 ;;;; rspspu.lisp - straight blocks of the N64's RSP written for one of the Cell's SPUs, by a kit while it runs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4373): the RSP's programs on an SPU. Wanted: DEFUNIT.
 ;;;;
 ;;;; (rsp-spu-write pc to room) -> bytes, entry, words: the block of the WORDS words of IMEM at PC, its code in guest memory
 ;;;; from TO on and at most ROOM bytes. Without a block bytes and entry are 0, and so are words when none starts there that

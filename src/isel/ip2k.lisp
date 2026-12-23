@@ -1,6 +1,6 @@
 ;;;; src/isel/ip2k.lisp - Ubicom IP2K as an isel host: automatic tiles from DEFIP2K semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; Mirroring f8.lisp and agc.lisp: W is a fixed 8-bit accumulator (DEFREGS w,
 ;;;; place (:rf isa.ip2k::w)), and STATUS bits are flag clobbers. Literal-W
 ;;;; DEFIP2K instructions whose only non-flag effect writes W purely from W

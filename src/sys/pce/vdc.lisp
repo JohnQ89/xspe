@@ -1,5 +1,6 @@
 ;;;; vdc.lisp - HuC6270 VDC (64 KiB VRAM, 8x8 4bpp BG tiles, 64 sprites, DMA, RCR/VBlank IRQs) and HuC6260 VCE (512x9-bit GRB333 palette).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.pce)
 

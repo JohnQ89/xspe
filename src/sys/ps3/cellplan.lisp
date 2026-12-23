@@ -1,6 +1,7 @@
 ;;;; cellplan.lisp - declarative Cell Broadband Engine (PPU + 6x SPU + RSX) multi-domain DAG planner,
 ;;;; real ISA lowerer, and zero-allocation C99-lowerable runtime dispatcher.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the SPU local store's tiler. Wanted: src/core/passplan.lisp, by DEFCOST.
 ;;;;
 ;;;; Bridges core's generalised heterogeneous DAG solver (src/core/passplan.lisp) with xspe's three
 ;;;; bidirectional Cell ISAs (src/isa/ppc, src/isa/spu, src/isa/rsx) and their declarative cost models

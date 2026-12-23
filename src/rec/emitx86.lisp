@@ -1,5 +1,6 @@
 ;;;; emitx86.lisp - writing a block's x86-64 or IA-32 code: the forms, trampolines, fallbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3674): frames, calls, jumps and relocations of x86. Wanted: DEFABI, as A64, PowerPC and RV64 have.
 ;;;;
 ;;;; The host layer of emit.lisp (its header) for the x86 family. Every byte
 ;;;; goes through the host's emitter (x86-emit, x86-emit-mem:

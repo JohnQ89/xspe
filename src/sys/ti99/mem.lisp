@@ -1,5 +1,6 @@
 ;;;; mem.lisp - TI-99/4A 16-bit memory map, TMS9918A/SN76489/TMS5220 & TMS9901 CRU wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; TI-99/4A TMS9900 memory map:
 ;;;;   0000h-1FFFh   8 KiB Console ROM

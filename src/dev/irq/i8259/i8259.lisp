@@ -1,5 +1,6 @@
 ;;;; i8259.lisp - an 8259A programmable interrupt controller: ICW1-ICW4, OCW1-OCW3, IRR, ISR, IMR, the priorities.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; One chip, from [8259A] (the 8259A datasheet, 231468-003): its two
 ;;;; addresses (A0 0 and 1), the initialization sequence (ICW1, ICW2, ICW3

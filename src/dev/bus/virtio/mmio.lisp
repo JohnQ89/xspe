@@ -1,5 +1,6 @@
 ;;;; mmio.lisp - virtio over MMIO: version 1 (legacy, page-based queues) and version 2 (1.0+), the register map.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; A virtio device as a block of memory-mapped registers ([VIRTIO13] 4.2;
 ;;;; the offsets agree with [LNXVIRTIO]'s virtio_mmio.h), little-endian,

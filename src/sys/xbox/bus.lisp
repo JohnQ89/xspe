@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the Xbox's bus: RAM, the NV2A's register blocks, the APU's, by address.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The machine owns the bus (the contract of src/isa/nv2a/README.md): an
 ;;;; access of the CPU at an address goes to RAM (either view, params.lisp),

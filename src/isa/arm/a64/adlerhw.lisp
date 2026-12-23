@@ -1,5 +1,6 @@
 ;;;; adlerhw.lisp - emit native AArch64 SIMD Adler-32 kernels from core:adler-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): Adler-32 on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Emits AAPCS64 kernels (callable through host-code-run-mem):
 ;;;;

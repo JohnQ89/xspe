@@ -1,6 +1,6 @@
 ;;;; rsxgrv.lisp - RSX fragment and vertex programs -> grv graphs: the operations covered by grv's node kinds at build time, the structure (γ, θ) at run time.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#4365): the RSX's programs lifted to grv. Wanted: grv from the guest's DEFINSN bodies, as grvxl.lisp does.
 ;;;; The RSX's programs (src/isa/rsx/fp.lisp, vp.lisp) as grv graphs (grv.lisp), for the back ends that
 ;;;; run a graph (the CPU's eight lanes, grvx64.lisp; later the raw GPUs). The structure mirrors the
 ;;;; SPIR-V pair (rsxspv.lisp, rsxspvt.lisp), with grv's node kinds as the host:

@@ -1,5 +1,6 @@
 ;;;; fwcfg.lisp - the Q35 machine's fw_cfg: its ports and the items it gives the firmware.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The device is src/dev/misc/fwcfg's, at QEMU's x86 ports ([QEMU-FWCFG]: the
 ;;;; selector 510h, the data 511h, the DMA address 514h-51Bh). The items,

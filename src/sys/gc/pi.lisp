@@ -1,5 +1,6 @@
 ;;;; pi.lisp - the processor interface: the interrupt cause and mask, the CPU's FIFO registers, the console's revision.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; From [DOLPHIN] Source/Core/Core/HW/ProcessorInterface.cpp and .h. The
 ;;;; registers at 0C003000h, 32 bits each:

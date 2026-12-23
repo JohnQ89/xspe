@@ -1,6 +1,6 @@
 ;;;; grvxl.lisp - unified host-neutral GPU shader translator front end: gpuxl/gpuxlf -> core:grv RVSDG graphs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; Replaces bespoke per-IR run-time translators (rdnaxl.lisp, dxilxl.lisp/dxilxlf.lisp, spvxl.lisp/spvxlf.lisp)
 ;;;; with one host-neutral front end over gpuxl.lisp and gpuxlf.lisp:
 ;;;;   1. Build time: DEFINE-GRV-TRANSLATOR searches the guest ISA's DEFINSN semantics against core:grv's own

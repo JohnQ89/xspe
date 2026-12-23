@@ -1,5 +1,6 @@
 ;;;; vkgfx.lisp - guest-agnostic core:gfx + core:grv Vulkan draw and compute replay layer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): draws, textures and copies for one API. Wanted: one replay for all.
 ;;;;
 ;;;; Shared Vulkan presenter execution engine over abstract core:gfx state, core:grv -> grvspv
 ;;;; shaders, and paircache/texup/frame subsystems. Parameterized by guest callbacks so any

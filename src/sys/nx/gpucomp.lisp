@@ -1,5 +1,6 @@
 ;;;; gpucomp.lisp - backend-agnostic compute runners (+mx-event-launch+) and shared GPU surface helpers for Switch 1/2.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4142): compute programs run by a switch over opcodes. Wanted: CORE:GRV from the shader's DEFINSNs.
 ;;;;
 ;;;; Shared between the Vulkan presenter's draws (gpudraw.lisp) and Direct3D 12's (gpupresent.lisp) on nx and ounce.
 

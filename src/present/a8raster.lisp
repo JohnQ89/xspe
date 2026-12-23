@@ -1,5 +1,6 @@
 ;;;; a8raster.lisp - the software rasterizer's assembled triangles drawn by the Adreno (XSPE_GPU=adreno): its surfaces mirrored in GPU memory, the machine's fragment programs as ir3.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): surface mirror and texture cache. Wanted: one, with BUFPLAN's facts.
 ;;;;
 ;;;; swraster.lisp shades the vertices and assembles the triangles (clip space, 16 varyings a vertex); here, where the
 ;;;; draw is one the Adreno takes, those triangles go to src/isa/adreno/draw.lisp in place of the CPU's tiles

@@ -1,6 +1,6 @@
 ;;;; c48.lisp - the CDC 1604 as an isel host: tiles of A, Q or a store, from direct-addressed (b = 0) forms.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/cdc48 (pair name c48), in the way of the
 ;;;; 12-bit host (c12.lisp): the line has two accumulators, A and Q (the
 ;;;; :gpr file, places 0 and 1), no register fields. A tile is an

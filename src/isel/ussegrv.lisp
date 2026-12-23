@@ -1,6 +1,6 @@
 ;;;; ussegrv.lisp - PS Vita USSE programs -> core:grv RVSDG graphs (lowered by grvspv or any grv back end).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#4365): USSE lifted to grv. Wanted: grv from the guest's DEFINSN bodies, as grvxl.lisp does.
 ;;;; Host-neutral front end for the PS Vita's USSE shaders (src/isa/usse):
 ;;;;   - Build time: covers 32 of 57 USSE operations (guest-usse.lisp's USSE-LANE-MAP-STATIC, including
 ;;;;     static choices on word fields and decoded types for VMOVC, I16MAD, VTST, VTSTMSK) onto core:grv's

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Apple II soft-switches (C000h-C0FFh), Language Card, and 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.apple2)
 

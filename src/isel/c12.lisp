@@ -1,6 +1,6 @@
 ;;;; c12.lisp - CDC's 12-bit line (the 160s, the PPs) as an isel host: its tiles, from the DEFC12 semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/cdc12 (docs/isa.md, "As a host"; its pair
 ;;;; name is c12, XSPE_PAIR_NAME_cdc12), as the 6502's (m65.lisp): the
 ;;;; accumulator A is a fixed register, the instruction's register file

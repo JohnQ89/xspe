@@ -1,5 +1,6 @@
 ;;;; obj.lisp - a DS 2D engine's objects on a line: normal, affine, 16 and 256 colours, bitmap, the object window.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3954): the sprites of the GBA and the DS. Wanted: the loops made from its rules, as the PS1 has.
 ;;;;
 ;;;; The 128 objects of the engine's OAM, in order; at each pixel the one
 ;;;; with the best priority and, of those, the first in OAM shows ([GBATEK]

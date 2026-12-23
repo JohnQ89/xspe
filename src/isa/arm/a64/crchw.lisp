@@ -1,5 +1,6 @@
 ;;;; crchw.lisp - emit native AArch64 CRC-32/CRC-32C and GHASH kernels from core:crc-plan / core:ghash-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): the CRCs on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Emits AAPCS64 kernels (callable through host-code-run-mem):
 ;;;;

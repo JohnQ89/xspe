@@ -1,6 +1,7 @@
 ;;;; ym.lisp - the Mega Drive's YM2612: status register, timers A and B, 6-channel 4-op FM synthesis,
 ;;;;           Channel 3 special mode, LFO (AM/PM), SSG-EG, DAC and 48 kHz stereo mixer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [GENSOFT] "Sound", [NEMESIS-YM2612], [SPRITESMIND] YM2612 hardware notes:
 ;;;; the YM2612 sits at A04000h-A04003h (Z80 4000h-4003h): address and data

@@ -1,5 +1,6 @@
 ;;;; gf1.lisp - the Gravis UltraSound (GF1): its ports, voice and global registers, DRAM, DMA, timers and IRQs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The classic GUS ([GUS-SDK] revision 2.22: ULTRAWRD.DOC, GF1HWARE.H; what
 ;;;; a program sees otherwise as [86BOX] snd_gus.c has it): a GF1 of 32 voices over up to

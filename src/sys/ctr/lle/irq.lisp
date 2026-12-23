@@ -1,5 +1,6 @@
 ;;;; irq.lisp - ARM9 IRQ/timers and ARM11 MPCore SCU, Private Timer, and GIC routing.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

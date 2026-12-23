@@ -1,5 +1,6 @@
 ;;;; shahw.lisp - emit native AArch64 SHA-256 and SHA-1 kernels from core:sha256-block-plan / sha1-block-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): the SHA hashes on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Given a plan returned by (core:sha256-block-plan 'isa.a64::a64 model) or
 ;;;; (core:sha1-block-plan 'isa.a64::a64 model), emits an AAPCS64 kernel callable via

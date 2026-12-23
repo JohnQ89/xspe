@@ -1,5 +1,6 @@
 ;;;; swframe.lisp - the presenter where the CPU is the GPU host (XSPE_GPU=sw): pictures to the platform's screen, shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The frames the rasterizer draws (swraster.lisp) and the pictures a machine makes itself go to the
 ;;;; platform's screen (vdhosts.lisp, tools/ctil/resolute/screen: a window, or offscreen for --shot,
@@ -72,6 +73,7 @@
   (host-scr-put-guest 0 ea (* *sw-pic-w* *sw-pic-h*))
   nil)
 
+;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
 (defmacro maybe-prof-present (now-ns)
   (let ((in (and (find-package :lib) (find-symbol "*PROF-INITED*" :lib)))
         (en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))

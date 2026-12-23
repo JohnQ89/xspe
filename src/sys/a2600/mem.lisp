@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the Atari 2600's memory map: the 6507's bus cycles, the 13-bit decode and the floating bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The functions of src/isa/m6502/bus.lisp (the XSPE_M6502_BUS switch) are
 ;;;; defined again here, as src/isa/mips/bus.lisp's are for the N64:

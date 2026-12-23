@@ -1,5 +1,6 @@
 ;;;; vu.lisp - host-neutral VU1 recompiler glue: blocks of micro pairs with timing worked out, local code by content, runs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "scoreboard.lisp"): VU1's pairs and their latencies. Wanted: a unit's model from DEFINSN.
 ;;;;
 ;;;; The PS2's second guest (the first, the R5900, is mips.lisp's and
 ;;;; ps2.lisp's): VU1's micro programs (src/isa/vu), paired with its derived

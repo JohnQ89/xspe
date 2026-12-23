@@ -1,5 +1,6 @@
 ;;;; main.lisp - CDC Cyber 180 Virtual State executable kit: segmented PVA MMU, console I/O and hex loader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): the machine's frame, a copy a machine. Wanted: one of the family.
 
 (defpackage :sys.cy180.main
   (:use :cl :core :lib :isa.cy180 :sys.cy180 :run))

@@ -1,6 +1,7 @@
 ;;;; main.lisp - the CDC 3300 as an executable kit: 262K 24-bit paged core, Page Index File,
 ;;;;             data channels, console typewriter, paper tape and card reader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): the machine's frame, a copy a machine. Wanted: one of the family.
 
 (defpackage :sys.cdc3300.main
   (:use :cl :core :lib :isa.cdc48 :sys.cdc3300 :run))

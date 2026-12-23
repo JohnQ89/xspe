@@ -1,5 +1,6 @@
 ;;;; se.lisp - Tegra's security engine (SE): AES with key slots (ECB, CBC, OFB, CTR), SHA-1/-224/-256/-384/-512, its random numbers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; As [HEKATE] bdk/sec/se.c and se_t210.h drive it (the T210 TRM "Security
 ;;;; Engine", not read here: *unverified* beyond that use). An operation

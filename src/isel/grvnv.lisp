@@ -1,6 +1,6 @@
 ;;;; grvnv.lisp - GRV RVSDG -> NVIDIA SASS lowering (static subset), for each SM an emitter describes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; One walk of the graph. The registers come from core's allocator (src/core/grvalloc.lisp), and the
 ;;;; instructions from the emitter of the build's nvsass model: src/isa/nvsass/sm89-emit.lisp (128-bit words, SM75
 ;;;; and later) or sm6x-emit.lisp (Pascal, 64-bit words in bundles). The entry points carry the emitter's

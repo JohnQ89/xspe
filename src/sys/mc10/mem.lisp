@@ -1,5 +1,6 @@
 ;;;; mem.lisp - TRS-80 MC-10 memory map, MC6803 internal ports/RAM/timer & bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; MC6803 64 KiB address space:
 ;;;;   0000h-001Fh  MC6803 internal I/O (Port 1/2 DDR & Data, TCSR 08h, FRC 09h-0Ah, OCR 0Bh-0Ch)

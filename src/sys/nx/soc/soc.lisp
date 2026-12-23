@@ -1,5 +1,6 @@
 ;;;; soc.lisp - the Switch's Tegra X1 (T210) as a bus: its physical memory map, its devices, the board around them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The machine's hardware in a build with the devices switch (the lle
 ;;;; mode): physical addresses ([HEKATE] bdk/soc/t210.h; the T210 TRM

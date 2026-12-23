@@ -1,5 +1,6 @@
 ;;;; a32.lisp - AArch32 host-neutral recompiler glue: emitters, conditions, IT blocks, step entries and run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The host-neutral glue of the AArch32 guest (src/isa/a32: A32, T32 and T16
 ;;;; on one state), paired with its derived register map (define-auto-regmap);
@@ -1007,6 +1008,7 @@
          (defparameter *rec-lines-dropped* 0 "lines of code a store reached, their blocks dropped")
          (defparameter *rec-code-resets* 0 "times a store to code dropped every block")
 
+         ;;; BY HAND (#1294): the drop of a written line's blocks. Wanted: DEFINE-REC-CODE-CHECK keyed by T and ITSTATE.
          (defun rec-code-drops ()
            "the blocks that may hold a line of code a store reached since the last block: those that start up to
             a block's length before it, through its end, as A32 or Thumb code; every block when more lines were

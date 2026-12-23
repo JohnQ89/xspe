@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the Q35 machine's physical memory: RAM, the BIOS at the top of 4 GiB and below 1 MiB, PAM, the A20 gate, code pages.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; RAM is the wide space at its physical address (params.lisp): from 0 to
 ;;;; *RAM-TOP* below 4 GiB and from 4 GiB to *RAM-HIGH*. QEMU 11.1.2's q35

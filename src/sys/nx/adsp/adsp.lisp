@@ -1,5 +1,6 @@
 ;;;; adsp.lisp - the APE's ADSP: a Cortex-A9 running audio's firmware from DRAM, its bus, its private timers, its interrupts.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The ADSP ([T210TRM] 23.1.1) is a single Cortex-A9 (src/isa/a32, the model a9sys: every mode, CP15's VMSA
 ;;;; registers, VFPv3-D32 and NEON), interpreted. It runs what the CCPLEX loads: audio maps its firmware for the

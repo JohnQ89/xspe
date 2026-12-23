@@ -1,6 +1,6 @@
 ;;;; grvcuda.lisp - grv's minimal CUDA/PTX back end: a straight-line compute graph lowered to a PTX module.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; grvdxbc.lisp's sibling for NVIDIA's PTX ISA, as much of it as the guest IRs' graphs ask (grvop.lisp's
 ;;;; GRV-OPS: loads, operations, one store), so that CUDA/PTX stays a host while no machine draws with it:
 ;;;;

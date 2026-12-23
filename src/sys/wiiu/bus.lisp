@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Wii U memory map behind Espresso's BATs (XSPE_PPC_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Address regions (big-endian):
 ;;;;   00000000-01FFFFFF  MEM1 physical mirror (32 MiB eDRAM -> backed at F4000000h)

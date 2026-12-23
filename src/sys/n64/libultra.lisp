@@ -1,5 +1,6 @@
 ;;;; libultra.lisp - libultra's functions found in a game's code by their words (:via :match), and their HLE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Functions found"): one platform's functions found by code. Wanted: the vias in DEFINE-HOOK.
 ;;;;
 ;;;; An N64 game links libultra (and IDO's libc routines) statically and
 ;;;; ships no symbols: an HLE of one of its functions finds it by its code.

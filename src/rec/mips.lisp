@@ -1,5 +1,6 @@
 ;;;; mips.lisp - a MIPS model's blocks on a host of the x86 family: emitters, branches, loads, the load delay.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The glue of a MIPS CPU (src/isa/mips) on every host of the x86 family,
 ;;;; whichever model the machine's CPU is (the build model's :cpu,
@@ -2012,6 +2013,7 @@
             (host-write-string " (native slots ") (host-write-udec ,(count-of "SLOTS-NATIVE")) (host-write-string ")")
             nil)))
 
+;;; BY HAND (#1299): a wait loop found by its shape. Wanted: DEFINE-WAIT-TURN, which proves one turn.
 ;; (define-rec-self-loop RAM-BYTES): REC-SELF-LOOP, whether the code at a pc is a branch to itself whose delay slot
 ;; is the canonical NOP (word 0, SLL r0, r0, 0) -> 0: none; 1: an unconditional one; 2: a conditional one. What
 ;; the branch is comes from the blocks' own reading of it (REC-BRANCH-KIND, REC-BRANCH-TARGET); the machine gives

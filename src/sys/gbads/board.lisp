@@ -361,6 +361,7 @@
   (declare (type u32 ln) (ignore ln))
   0)
 
+;;; BY HAND (#1294): the lines of code the recompiler read. Wanted: DEFINE-CODE-WATCH, 4-byte lines, a changed map.
 ;;; ---- the recompiler's lines of code ---------------------------------------------------------------------
 ;;; The recompiler marks the 4-byte lines (+CODE-LINE-SHIFT+) of the machine's writable memories it read a block's
 ;;; code from

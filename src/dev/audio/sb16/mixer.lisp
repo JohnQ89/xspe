@@ -1,5 +1,6 @@
 ;;;; mixer.lisp - the Sound Blaster's mixers: the Pro's CT1345 and the SB16's CT1745, their volumes on the output.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; 2x4h selects a register, 2x5h reads and writes it ([SB16HW]). Register
 ;;;; 00h resets the mixer to its defaults.

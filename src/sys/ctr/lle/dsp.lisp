@@ -1,5 +1,6 @@
 ;;;; dsp.lisp - 3DS Teak/CEVA XpertTeak DSP host interface (#x10103000 / #x10203000) & CSND.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

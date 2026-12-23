@@ -1,5 +1,6 @@
 ;;;; main.lisp - the CDC 1604 as an executable kit: octal core image, 6 buffered channels, typewriter and paper tape.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): the machine's frame, a copy a machine. Wanted: one of the family.
 
 (defpackage :sys.cdc1604.main
   (:use :cl :core :lib :isa.cdc48 :sys.cdc1604 :run))

@@ -1,5 +1,6 @@
 ;;;; place.lisp - the price of each guest instruction on the CPU host and on the GPU, for choosing where a program runs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "place.lisp"): the price of a place, asked for by no kit. Wanted: nothing but passplan.lisp.
 ;;;;
 ;;;; A guest that two hosts cover (the SPU: x86-64 through src/isel's :x86
 ;;;; table, SPIR-V through spugrv.lisp -> grvspv.lisp) runs each of its programs where it

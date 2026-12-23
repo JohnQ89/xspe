@@ -1,6 +1,7 @@
 ;;;; io.lisp - CDC 3300 262K 24-bit core storage, 16x2K Page Index File relocation & bank control,
 ;;;;           six concurrent 18-bit buffered data channels, console typewriter, paper tape & card reader.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): console and channels, a copy a machine. Wanted: one console and channel model of the family.
 ;;;;
 ;;;; Implements the four equipment hooks of src/isa/cdc48/io.lisp (XSPE_CDC48_IO OFF):
 ;;;;   - cdc48-exf-select (cpu code):

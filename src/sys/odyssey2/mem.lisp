@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Odyssey 2 Intel 8048 Harvard bus: BIOS/cart banking, VDC & 128 B XRAM, keyboard.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.odyssey2)
 

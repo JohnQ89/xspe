@@ -1,5 +1,6 @@
 ;;;; card.lisp - the Sound Blaster card: its ports from its base, its IRQ line, its time, its output.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The ports from the base 2x0h ([SB16HW]):
 ;;;;

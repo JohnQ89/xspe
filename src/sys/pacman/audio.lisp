@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Namco Z80 arcade board audio mixer: Namco WSG (96 kHz -> 48 kHz stereo f32).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.pacman)
 

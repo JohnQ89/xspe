@@ -1,5 +1,6 @@
 ;;;; rdpgrv.lisp - host-neutral N64 RDP adapter over core:grv fragment graphs and the shared rasterizer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4292): the RDP's drawing told a second time, for a card. Wanted: pixeldraws.lisp from its rules.
 ;;;;
 ;;;; Wires the N64 RDP's WITH-PAIR hooks (src/isa/rdp/state.lisp) onto the shared presenter
 ;;;; (src/present/swraster.lisp, src/present/swshade.lisp):
@@ -819,6 +820,7 @@
             (present:sw-fs-out w 0 3) oa))
     1))
 
+;;; BY HAND (#4247): who has a picture, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;; ---- surface tracking & RDRAM RGBA5551 sync ------------------------------------------------------
 
 (defun rg-surface-height (r addr w need-h)

@@ -387,6 +387,7 @@
                                   (ldb (byte 16 32) rect) (ldb (byte 16 48) rect)))))
     0))
 
+;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
 (defmacro maybe-prof-phase (phase-id &body body)
   (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE" :lib))))
     (if wp

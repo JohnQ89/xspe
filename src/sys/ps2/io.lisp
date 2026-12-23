@@ -1,5 +1,6 @@
 ;;;; io.lisp - the EE's registers at #x10000000: INTC, timers, GIF, VIF and DMAC registers, FIFOs, SIF, the debug console.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [EEUM] "Register Map", ps2tek [PS2TEK] "EE Registers". The registers
 ;;;; are words in *IO* (the 64 KiB from #x10000000), read and written as

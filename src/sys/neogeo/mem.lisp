@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the Neo Geo 68000's 24-bit memory map, I/O registers and bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 24-bit address space (big-endian):
 ;;;;   000000h-0FFFFFh  P-ROM bank 0 (000000h-00007Fh switchable with BIOS vectors)

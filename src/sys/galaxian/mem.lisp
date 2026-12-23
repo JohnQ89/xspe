@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Galaxian-class Z80 64 KiB memory map, latches, watchdog & AY-3-8910 PSG.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.galaxian)
 

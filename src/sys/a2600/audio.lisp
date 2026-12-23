@@ -1,5 +1,6 @@
 ;;;; audio.lisp - the TIA's two sound channels (src/dev/audio/tiasound) on the colour clock, and 48 kHz host output.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 ;;;;
 ;;;; The channels are clocked at colour clock / 114, twice a line (~31.4 kHz
 ;;;; NTSC, ~31.1 kHz PAL/SECAM). Their two 4-bit levels sum to 0..30 and are

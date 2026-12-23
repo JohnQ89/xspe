@@ -1,5 +1,6 @@
 ;;;; mem.lisp - MSX1 primary slot banking, keyboard/joystick I/O, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Primary slot register (i8255 Port A, port A8h):
 ;;;;   bits 1..0 -> Page 0 (0000h-3FFFh)

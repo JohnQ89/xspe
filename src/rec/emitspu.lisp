@@ -1,6 +1,7 @@
 ;;;; emitspu.lisp - writing a program of the Cell's SPU: the host layer of the recompiler on a machine that runs
 ;;;; code from its own memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3674): the SPU as a host. Wanted: DEFABI, as A64, PowerPC and RV64 have.
 ;;;;
 ;;;; A program is made as a list of instructions and ends as words, the local store address they belong at, and an
 ;;;; entry; how they get there and how a run starts is not this file's.

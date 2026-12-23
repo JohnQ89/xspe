@@ -1,6 +1,6 @@
 ;;;; alpha.lisp - the Alpha as an isel host: tiles from any model's DEFALPHA semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of instructions that also write flags. Wanted: INSN-HOST by the :codes of the flags.
 ;;;; The host layer of src/isa/alpha (docs/isa.md, "As a host"), written
 ;;;; once for every Alpha model: a model's tiles are made from its own
 ;;;; semantics by the builder every DEFINSN host shares (host.lisp:

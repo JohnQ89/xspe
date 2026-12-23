@@ -1,5 +1,6 @@
 ;;;; custom.lisp - Amiga 500 OCS custom chips at DFF000h: Agnus (Copper, Blitter), Denise (bitplanes, palette), Paula (DMACON, INTENA/INTREQ).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.amiga)
 

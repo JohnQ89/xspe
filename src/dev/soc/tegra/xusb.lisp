@@ -1,5 +1,6 @@
 ;;;; xusb.lisp - Tegra X1's XUSB complex: the pad controller, the host's and the device's IPFS, PCI config and controller windows.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [T210TRM] 22 (the USB complex) and its register chapters 22.16.7-22.16.15, whose reset values and writable
 ;;;; bits are generated (gen/xusb.lisp, tools/isagen/t210gen.lisp): a register reads its reset value until written, and a write

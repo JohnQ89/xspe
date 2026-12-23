@@ -1,5 +1,6 @@
 ;;;; acpipm.lisp - the ACPI fixed hardware of a PC's PM block: PM1 status, enable and control, the PM timer, GPE0, SMI_EN.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The registers are [ACPI] 6.5's fixed hardware (4.8.3: PM1 event and
 ;;;; control, the PM timer; 4.8.4.1: general-purpose events) at the offsets

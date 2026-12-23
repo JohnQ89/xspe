@@ -1,5 +1,6 @@
 ;;;; stream.lisp - live RSX FIFO command-stream bridge into core:stream-exec / core:streamplan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): a command queue into CORE:STREAM-EXEC. Wanted: DEFINE-GPU-STREAM-BRIDGE.
 ;;;;
 ;;;; Maps real RSX FIFO operations executed by RSX-RUN (NV4097 draws/clears/backend-syncs,
 ;;;; NV406E channel semaphores, NV0039 DMA transfers, NV3089/NV308A blits/swizzled texture

@@ -1,5 +1,6 @@
 ;;;; dma.lisp - the DMA controller: seven channels between RAM and the devices, at 1F801080h.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PSXSPX] "DMA Channels": channel n has MADR (1F801080h + 10h n), BCR and
 ;;;; CHCR; DPCR (1F8010F0h, a master enable bit per channel, bit 4n+3) and

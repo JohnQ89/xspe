@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the GameCube's memory map: the 750's BATs in front, MEM1, the locked cache, the devices' registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The Gekko's loads, stores and fetches come here (src/isa/ppc/bus.lisp,
 ;;;; the ppc-bus switch) with an effective address, which the 750's BATs
@@ -188,6 +189,7 @@
 (defconstant +code-queue+ 64)
 (defconstant +code-none+ #xFFFFFFFF)     ; CODE-DIRTY-NEXT: no line of code was stored to
 (defconstant +code-all+ #xFFFFFFFE)      ; more were than the queue holds: every block dropped
+;;; BY HAND (#1294): the lines of code the recompiler read. Wanted: DEFINE-CODE-WATCH that also stops the running block.
 (defmacro define-code-lines ()
   `(progn
      (declaim (type (simple-array u8 (,+code-lines+)) *code-lines*)

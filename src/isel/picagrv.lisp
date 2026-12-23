@@ -1,6 +1,6 @@
 ;;;; picagrv.lisp - PICA200 shader programs -> core:grv RVSDG graphs (lowered by grvspv or any grv back end).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#4365): PICA's shaders lifted to grv. Wanted: grv from the guest's DEFINSN bodies, as grvxl.lisp does.
 ;;;; Host-neutral front end for the 3DS's PICA200 shader units (src/isa/pica):
 ;;;;   - Build time: every lane-wise PICA operation (guest-pica.lisp's PICA-LANE-MAP, with PICA-MUL-LANE
 ;;;;     inlined: 0 * inf = +0) is covered by core:grv's :base/:lift kinds (grvop.lisp's GRV-OP-TILES and

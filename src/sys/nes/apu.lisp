@@ -1,5 +1,6 @@
 ;;;; apu.lisp - the 2A03's APU: the frame counter and its IRQ, the status register (the channels: milestone 3).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [NESDEV] "APU", "APU Frame Counter". The frame counter counts CPU cycles
 ;;;; from its last reset. In 4-step mode ($4017 bit 7 clear) its quarter frames

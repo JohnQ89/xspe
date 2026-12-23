@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Macintosh Quadra 800 32-bit memory map, cycle clock and MC68040 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 32-bit Quadra 800 physical address map:
 ;;;;   $00000000-$007FFFFF  8 MiB DRAM (overlaid by ROM while VIA1 PA4 = 1)

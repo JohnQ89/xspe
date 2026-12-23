@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the NES's memory map under the 2A03, its bus cycles, the data bus, the sprite DMA.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [NESDEV] "CPU memory map", "Open bus behavior", "DMA". The map:
 ;;;;

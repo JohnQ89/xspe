@@ -1,5 +1,6 @@
 ;;;; rspthr.lisp - the RSP on a host thread of its own: windows of time, one behind the CPU, and what it leaves the CPU.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4373): the N64's link to a host thread. Wanted: DEFUNIT with a thread as its target.
 ;;;;
 ;;;; In a run on host threads (a build with the threads-host switch, run
 ;;;; without --deterministic: src/core/sched's *SCHED-HOST*) the RSP runs on a

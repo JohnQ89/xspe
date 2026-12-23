@@ -1,5 +1,6 @@
 ;;;; irq.lisp - a PCI function's interrupts: MSI, MSI-X with its table and PBA, INTx when both are off, the messages.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Every PCI device of src/dev signals through one of these (a slot of its
 ;;;; struct, PCI-IRQ). The registers are [NVME14] 2.3's (MSI) and 2.4's

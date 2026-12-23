@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the PS1's memory map: RAM mirrors, the scratchpad, I/O ports, the BIOS ROM, bus errors.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [PSXSPX] "Memory Map": KUSEG (0000_0000h), KSEG0 (8000_0000h) and KSEG1
 ;;;; (A000_0000h) all see the same 512 MiB of physical addresses (the PS1's

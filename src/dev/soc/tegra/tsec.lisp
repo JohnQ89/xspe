@@ -1,5 +1,6 @@
 ;;;; tsec.lisp - Tegra's TSEC: a Falcon microcontroller's host interface, its DMA into IMEM and DMEM, its mailboxes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; As [HEKATE] bdk/sec/tsec.c and tsec_t210.h drive it (the T210 TRM "TSEC",
 ;;;; not read here: *unverified* beyond that use). Registers by byte:

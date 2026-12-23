@@ -1,6 +1,6 @@
 ;;;; beam.lisp - Erlang BEAM as an isel host: X/F register tiles derived from DEFBEAM semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-
+;;; BY HAND (#3427): tiles of instructions that also write flags. Wanted: INSN-HOST by the :codes of the flags.
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

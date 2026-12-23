@@ -1,6 +1,6 @@
 ;;;; grvdxil.lisp - DXIL back end of grv (SM 6.0 DXBC container).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 (in-package :isel)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *grvdxil-fenv* '(:denorm :preserve :nan :preserve)

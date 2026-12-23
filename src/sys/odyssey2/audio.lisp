@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Intel 8244/8245 VDC 24-bit shift-register audio synthesizer (48 kHz f32).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.odyssey2)
 

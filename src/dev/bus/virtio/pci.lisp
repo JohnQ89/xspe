@@ -1,5 +1,6 @@
 ;;;; pci.lisp - virtio over PCI: the legacy I/O BAR (0.9.5), the vendor capabilities (1.0+), MSI-X and INTx.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; A virtio device as a PCI function ([VIRTIO13] 4.1, [VIRTIO095] 2), over
 ;;;; src/dev/bus/pci's type 0 header (cfg.lisp) and interrupts (irq.lisp).

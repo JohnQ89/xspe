@@ -1,5 +1,6 @@
 ;;;; color.lisp - the Game Boy Color on the Game Boy's area: its speed switch, banks, palette registers, HDMA.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PANDOCS "CGB Registers", "Palettes", "VRAM Banks", "VRAM Tile Data", "LCDC.0", "Object Attributes",
 ;;;; "Drawing priority", "HDMA", "CPU speed switch"]. Loaded after src/sys/gb's files, this file defines again the

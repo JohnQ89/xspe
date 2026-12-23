@@ -1,5 +1,6 @@
 ;;;; psp.lisp - the PSP's Allegrex recompiled: its code and RAM in the map, the step entry, the run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4379): a machine's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The machine's part of the Allegrex's recompiler (the MIPS glue is
 ;;;; mips.lisp, loaded before this). The PSP's time is its instructions

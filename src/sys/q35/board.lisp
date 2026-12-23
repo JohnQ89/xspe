@@ -1,5 +1,6 @@
 ;;;; board.lisp - the Q35 board: the decode made from the declared devices, the PCI host, the interrupt routing, the timers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Loaded after every glue file (files.cmake): the macros at the end expand
 ;;;; the declarations of attach.lisp into the board's functions:

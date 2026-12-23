@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Taito F2 YM2610 OPNB 48 kHz stereo audio mixer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.taitof2)
 

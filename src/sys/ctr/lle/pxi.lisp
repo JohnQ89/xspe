@@ -1,5 +1,6 @@
 ;;;; pxi.lisp - Bidirectional PXI between ARM9 (#x10008000) and ARM11 (#x10163000).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

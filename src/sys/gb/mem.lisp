@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the Game Boy's memory map: the cartridge, VRAM, work RAM, OAM, the I/O registers, HRAM, IE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [PANDOCS "Memory Map", "Hardware Registers"]:
 ;;;;

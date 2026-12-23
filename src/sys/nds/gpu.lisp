@@ -1,5 +1,6 @@
 ;;;; gpu.lisp - the DS's display on the board: the 2D engines, the 3D engine, POWCNT1, the two screens' frame.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The glue between the nds board and the display areas: engine A and B
 ;;;; (src/isa/nds2d) and the 3D engine (src/isa/ndsgx). The board calls:

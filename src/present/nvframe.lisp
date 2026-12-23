@@ -1,5 +1,6 @@
 ;;;; nvframe.lisp - the presenter of a raw NVIDIA card, for every system (XSPE_GPU=nvrm, XSPE_GPU=d3dkmt_nv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The card, its memory, its channel and the end of its work come through src/core/gfx/gpucard.lisp alone. What a system
 ;;;; gives beside them is a page of constants, loaded before this: nvrmframe.lisp (Linux), d3dkmtframe.lisp (Windows).

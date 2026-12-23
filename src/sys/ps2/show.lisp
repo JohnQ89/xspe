@@ -87,6 +87,7 @@
 ;; this run's own image as they are
 (define-run-variables *gs-mode* *pic-cpu* *gs-image*)
 
+;;; BY HAND (#4247): which pages of the GS's memory are newer, and where. Wanted: src/core/gfx/gpuown.lisp.
 (defun gs-loaded ()
   "a save state was loaded: mark all GS pages newer on the CPU so they re-upload to the device"
   (unless (= *gs-mode* 0)

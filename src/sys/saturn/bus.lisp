@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Saturn dual SH-2 memory map and SH7604 on-chip peripherals (DIVU, FRT, INTC).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.saturn)
 

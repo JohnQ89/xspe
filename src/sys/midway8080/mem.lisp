@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Midway 8080 memory map, 16-bit barrel shifter, inputs, sound & watchdog I/O.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Memory map:
 ;;;;   0000h-1FFFh   8 KiB Program ROM (read-only)

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - 3DO 32-bit memory map, cycle clock and ARM60 (XSPE_A32_BUS) bus callbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 3DO physical address map:
 ;;;;   $00000000-$001FFFFF  2 MiB DRAM (boot ROM overlay when *ROM-OVERLAY* = 1)

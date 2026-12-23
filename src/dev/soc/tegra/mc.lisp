@@ -1,5 +1,6 @@
 ;;;; mc.lisp - Tegra's memory controller (MC) and external memory controller (EMC) with its DRAM's mode registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; MC: the arbiter between the SoC's clients and DRAM. [HEKATE] bdk/mem/mc.c
 ;;;; and mc_t210.h (the T210 TRM "MC", not read here: *unverified* beyond

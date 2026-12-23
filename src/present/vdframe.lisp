@@ -1,5 +1,6 @@
 ;;;; vdframe.lisp - the presenter on a 3dfx Voodoo: pictures through the LFB, shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; A build with XSPE_GPU=voodoo (src/present/README.md, "On a Voodoo"). The card is set up as
 ;;;; the display once (VD-DISPLAY-USE: the card through PCI, or the reference Voodoo of

@@ -1,5 +1,6 @@
 ;;;; pokey.lisp - Atari POKEY (C012294): 4-channel poly-counter audio, RNG, timers & keyboard.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Write registers (0h..Fh):
 ;;;;   0/2/4/6  AUDF1..AUDF4  Channel 1..4 frequency divider

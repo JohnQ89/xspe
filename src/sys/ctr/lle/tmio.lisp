@@ -1,5 +1,6 @@
 ;;;; tmio.lisp - Nintendo 3DS ARM9 TMIO SDMMC/eMMC NAND controller (#x10006000 / #x10007000).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

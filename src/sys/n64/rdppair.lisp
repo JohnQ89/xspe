@@ -1,5 +1,6 @@
 ;;;; rdppair.lisp - N64 RDP adapter over the guest-agnostic Voodoo2 presenter (src/present/vdgfx.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4292): the RDP's pairs of states for a card. Wanted: src/present/pixeldraws.lisp from its rules.
 ;;;;
 ;;;; Wires the N64 RDP's WITH-PAIR hooks (src/isa/rdp/state.lisp) onto src/present/vdgfx.lisp
 ;;;; (Voodoo2 LFB sync, combiner/blender matcher, TMU cache, state emission) and src/isa/rdp/geom.lisp

@@ -1,5 +1,6 @@
 ;;;; wifi.lisp - the DS's Wi-Fi hardware as the ARM7 sees it, with nobody in the air.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2016-2026 melonDS team
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;

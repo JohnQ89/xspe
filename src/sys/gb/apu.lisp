@@ -1,5 +1,6 @@
 ;;;; apu.lisp - the Game Boy's sound: its registers over the four channels, the DIV-APU sequencer, the mixer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PANDOCS "Audio Overview", "Audio Registers", "Audio Details"]. The four channels
 ;;;; are src/dev/audio/psg's, the ones the GBA's sound makes too: this file maps the

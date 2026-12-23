@@ -1,5 +1,6 @@
 ;;;; shahw.lisp - emit native x86-64 SHA-256 and SHA-1 kernels from core:sha256-block-plan / sha1-block-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): the SHA hashes on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Given a plan returned by (core:sha256-block-plan 'isa.x86::x86 model) or
 ;;;; (core:sha1-block-plan 'isa.x86::x86 model), emits a System V x86-64 ABI kernel

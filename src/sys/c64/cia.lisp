@@ -1,5 +1,6 @@
 ;;;; cia.lisp - MOS 6526 CIA1 ($DC00, IRQ) and CIA2 ($DD00, NMI and VIC-II bank select).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Each 6526 provides two 8-bit I/O ports (PRA/PRB + DDRA/DDRB), two
 ;;;; 16-bit count-down timers (Timer A and Timer B, supporting continuous,

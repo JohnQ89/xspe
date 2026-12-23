@@ -1,5 +1,6 @@
 ;;;; mem.lisp - BBC Micro SHEILA I/O, IC32 slow bus (SN76489), dual 6522 VIAs & 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Memory map:
 ;;;;   0000h-7FFFh  32 KiB Main RAM

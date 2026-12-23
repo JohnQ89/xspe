@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Dreamcast SH-4 (29-bit + P4) and AICA ARM7DI memory buses.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.dreamcast)
 

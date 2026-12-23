@@ -1,5 +1,6 @@
 ;;;; mem.lisp - CPS-1 68000 24-bit memory map, CPS-A/B registers, JAMMA inputs & bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 68000 24-bit address space (big-endian):
 ;;;;   000000h-3FFFFFh  Program ROM (up to 4 MiB)

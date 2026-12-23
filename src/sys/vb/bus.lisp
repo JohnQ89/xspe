@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Nintendo Virtual Boy 27-bit address bus and V810 memory/IO callbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.vb)
 

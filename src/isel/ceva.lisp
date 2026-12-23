@@ -1,6 +1,6 @@
 ;;;; src/isel/ceva.lisp - CEVA XpertTeak as an isel host: automatic tiles from DEFCEVA semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; Mirroring ip2k.lisp and f8.lisp: A0 is the primary accumulator (DEFREGS a0,
 ;;;; place (:rf isa.ceva::a0)), and ST0 bits are flag clobbers. Assuming reset
 ;;;; MOD0.SATA=1 (non-saturating accumulator writes), 1-word DEFCEVA instructions

@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Sega Master System memory map, Sega mapper, joypads and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.sms)
 

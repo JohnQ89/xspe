@@ -1,5 +1,6 @@
 ;;;; io7.lisp - the ARM7's registers at 04000000h, for an ARM7 that runs its program.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2016-2026 melonDS team
 ;;;;
 ;;;; The ARM7's own registers where it has them, the board's shared devices

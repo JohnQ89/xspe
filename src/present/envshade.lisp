@@ -1,5 +1,6 @@
 ;;;; envshade.lisp - the texture-environment stages of the abstract state as SPIR-V: a fragment shader per state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the 3DS's fixed functions in SPIR-V. Wanted: CORE:GRV graphs.
 ;;;;
 ;;;; A GPU whose fragments are coloured by fixed-function combiner stages
 ;;;; says them in the abstract state (src/core/gfx.lisp: ENV-STAGE and

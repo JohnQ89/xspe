@@ -1,5 +1,6 @@
 ;;;; line.lisp - a DS 2D engine's line: the backgrounds, windows, colour effects, display modes, master brightness.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3954): the 2D lines of the GBA and the DS. Wanted: the loops made from its rules, as the PS1 has.
 ;;;;
 ;;;; E2D-LINE makes the line LINE (0-191) of what the engine shows, in
 ;;;; e2d-out (6 bits a channel, #x00BBGGRR), with the registers as they are

@@ -1,5 +1,6 @@
 ;;;; n64.lisp - the N64's VR4300 recompiled: its code and RDRAM in the map, the step entry, the run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4379): a machine's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; The machine's part of the VR4300's recompiler (the MIPS glue is
 ;;;; mips.lisp, loaded before this). A block runs only from KSEG0 or KSEG1
@@ -300,6 +301,7 @@
                (if (= n 0) (rec-step-one cpu) n)))
             (t (rec-run-blocks cpu (sys.n64::n64-budget cpu cpi)))))))
 
+;;; BY HAND (#4373): the RSP's thread in the recompiler. Wanted: DEFUNIT with a thread as its target.
 ;; The RSP's thread (src/sys/n64/rspthr.lisp, a run on host threads)
 ;; translates and runs blocks of its own (n64x86.lisp) while this thread runs
 ;; the VR4300's, in the same code region. A translation of either takes the

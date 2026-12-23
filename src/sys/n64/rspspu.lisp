@@ -1,5 +1,6 @@
 ;;;; rspspu.lisp - the RSP's instructions run by one of the PS3's SPUs, for a kit on LV2.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4373): the N64's link to an SPU. Wanted: DEFUNIT.
 ;;;;
 ;;;; RSP-RUN-CYCLES (sp.lisp) asks *RSP-RUNNER* who runs the RSP; here that is an SPU's thread, which takes jobs. Its programs
 ;;;; are the recompiler's (the switch rec-spu, src/rec/rspspu.lisp, "a program"): one for each content of IMEM, which

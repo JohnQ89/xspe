@@ -1,6 +1,7 @@
 ;;;; hw.lisp - FM Towns Marty I/O ports: system ID, 1 us timer, PIC, PIT, CRTC, sprites, palette,
 ;;;;           joypads, YM2612/RF5C68 audio and CD-ROM registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.towns)
 

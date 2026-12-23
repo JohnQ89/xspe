@@ -1,6 +1,6 @@
 ;;;; x86carry.lisp - the carry-chain and double-shift tiles of the x86 family, derived from DEFX86, SAT-proved.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): x86's carries. Wanted: carrysh.lisp.
 ;;;; What carrysh.lisp derives from a DEFINSN host's semantics, from the two modes of DEFX86 (IA-32 and x86-64): ADC and
 ;;;; SBB behind what sets their carry, SHLD and SHRD. files.cmake loads it after host-x86.lisp, so a kit for another host
 ;;;; has none of it; carrysh.lisp finds it in the hosts' tables (:CARRY-CHAINS, :CARRY-TILES, :DSHIFT-TILES, :DSHIFT-PROOF).

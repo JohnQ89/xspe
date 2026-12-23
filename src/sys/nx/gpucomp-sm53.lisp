@@ -1,5 +1,6 @@
 ;;;; gpucomp-sm53.lisp - SM53 compute runner (+mx-event-launch+) for Switch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4142): compute programs run by a switch over opcodes. Wanted: CORE:GRV from the shader's DEFINSNs.
 ;;;;
 ;;;; Loaded after gpucomp.lisp when isa.nvsass sm53 is present.
 

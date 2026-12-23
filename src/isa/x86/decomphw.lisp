@@ -1,5 +1,6 @@
 ;;;; decomphw.lisp - emit native x86-64 SIMD decompression kernels from core:decomp-plan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4380): decompression on one host. Wanted: one body for every host, its blocks independent.
 ;;;;
 ;;;; Emits System V x86-64 ABI kernels (also callable via sysv_abi on Win64 through
 ;;;; host-code-run-spans):

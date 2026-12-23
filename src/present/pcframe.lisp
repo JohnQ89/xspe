@@ -1,5 +1,6 @@
 ;;;; pcframe.lisp - the presenter on a PICA200: pictures to the platform's screen, shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; A build with XSPE_GPU=pica. The PICA is opened once (host.lisp's HOST-PICA-OPEN: a 3DS's
 ;;;; GPU through the GSP, or none, and then the reference PICA200 of src/isa/pica/raster.lisp

@@ -1,5 +1,6 @@
 ;;;; amraster.lisp - compute rasterizer on the raw AMD GPU host (XSPE_GPU=amdgpu): VRAM local memory, gputrack N-in-flight submission ring, 4 KiB dirty-chunk upload tracking, grvrdna pipelines, PM4 2D dispatches with ACQUIRE_MEM, readback, picture output and pipelined FNV-1a RGB hashes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): one card's upload ring, chunks and shows. Wanted: one over gputrack.lisp.
 ;;;;
 ;;;; Sibling of raster.lisp (Vulkan) for XSPE_GPU=amdgpu. It opens its blocks, submits and waits through
 ;;;; src/core/gfx/gpucard.lisp on the card that amframe.lisp opened, and calls the driver itself only for guest memory used

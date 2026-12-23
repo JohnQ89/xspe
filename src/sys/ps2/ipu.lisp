@@ -1,5 +1,6 @@
 ;;;; ipu.lisp - the EE's IPU, the image processing unit at 10002000h: its registers, input FIFO and bit stream.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PS2TEK] "Image Processing Unit (IPU)" and [PCSX2] pcsx2/IPU (IPU.cpp,
 ;;;; IPU.h, IPU_Fifo.cpp, IPUdma.cpp). The IPU decodes MPEG-1 and MPEG-2

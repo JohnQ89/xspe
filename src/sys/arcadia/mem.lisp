@@ -1,5 +1,6 @@
 ;;;; mem.lisp - Arcadia 2001 15-bit memory map, UVI/RAM, keypad & Signetics 2650 hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.arcadia)
 

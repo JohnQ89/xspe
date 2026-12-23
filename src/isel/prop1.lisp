@@ -1,6 +1,6 @@
 ;;;; prop1.lisp - the Propeller 1 as an isel host: its tiles, from the DEFPROP1-OP semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of instructions that also write flags. Wanted: INSN-HOST by the :codes of the flags.
 ;;;; The host layer of src/isa/prop1 (docs/isa.md, "As a host"), made by the
 ;;;; builder that every DEFINSN host shares (host.lisp: INSN-TILE), with what
 ;;;; is the cog's own:

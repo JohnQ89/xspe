@@ -1,6 +1,6 @@
 ;;;; m65.lisp - the 6502 family as an isel host: its tiles, from the DEFOP semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/m6502 (docs/isa.md, "As a host"; its pair
 ;;;; name is m65, XSPE_PAIR_NAME_m6502). The generic DEFINSN host
 ;;;; (host.lisp) takes an instruction that writes one register field and

@@ -57,6 +57,7 @@
         (progn (setq *vk-raster* 1) (raster-upload 0 0 1024 512)))
     r))
 
+;;; BY HAND (#4247): who has a part of VRAM, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 (defun raster-upload (x y w h)
   "VRAM's rectangle (in VRAM) to the presenter's copy"
   (declare (type u32 x y w h))

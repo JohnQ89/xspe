@@ -1,5 +1,6 @@
 ;;;; dsp.lisp - the DSP's interface: the mailboxes, the control register, ARAM and its DMA, the audio DMA's registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; From [DOLPHIN] Source/Core/Core/HW/DSP.cpp and .h and
 ;;;; HW/DSPHLE/DSPHLE.cpp, UCodes/INIT.cpp. The registers at 0C005000h, 16

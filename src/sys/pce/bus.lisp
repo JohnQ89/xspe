@@ -1,5 +1,6 @@
 ;;;; bus.lisp - PC Engine 21-bit physical memory map, HuC6280 hardware I/O page (bank FFh) and m6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 21-bit physical address space (MPR bank = bits 20..13, offset = bits 12..0):
 ;;;;   000000h..0FFFFFh  HuCard ROM (banks 00h..7Fh, up to 1 MiB, mirrored for smaller ROMs)

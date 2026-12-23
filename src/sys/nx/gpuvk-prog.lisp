@@ -1,5 +1,6 @@
 ;;;; gpuvk-prog.lisp - the Switch's GPU programs on the Vulkan presenter: SM53's or SM86's translated to SPIR-V modules.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the bridge of one API to the presenter. Wanted: one for every presenter.
 ;;;; Copyright 2026 the ScarletNX contributors (render-target corner read in place, kept texture parts,
 ;;;;   and vertex-texture continuations, [SCARLETNX]).
 ;;;;

@@ -1,6 +1,6 @@
 ;;;; x86vec.lisp - the x86-64 host layer's lanes: the lane bodies of the :v128 tiles, a lane map covered through them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#905): x86's splat, bit gather and expand, nibble and widening covers. Wanted: permute.lisp and gf2.lisp.
 ;;;; A guest register held whole in an xmm register makes a guest lane map
 ;;;; (a VMAP: the SPU, VMX, the VUs) the same map of the xmm register's
 ;;;; lanes. The :v128 tiles (x86.lisp) carry their lane bodies (:lanes,

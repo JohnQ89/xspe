@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the CPU's memory map: the BIOS, the work RAMs, the registers, the palette, VRAM, the OAM, the cartridge; each access's cycles.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Every load, store and fetch of the CPU comes here (the a32-bus switch,
 ;;;; src/isa/a32/bus.lisp: ARM-BUS-READ8 .. ARM-BUS-WRITE64 defined again).

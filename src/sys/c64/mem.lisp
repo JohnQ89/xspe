@@ -1,5 +1,6 @@
 ;;;; mem.lisp - C64 PLA memory banking ($0000/$0001 port), SID stubs, Color RAM and 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Effective 6510 port bits 2..0 (CHAREN:HIRAM:LORAM) select ROM/I/O vs RAM:
 ;;;;   $A000-$BFFF  BASIC ROM when LORAM=1 & HIRAM=1 (and loaded), else RAM

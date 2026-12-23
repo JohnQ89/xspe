@@ -1,5 +1,6 @@
 ;;;; bus.lisp - FM Towns Marty physical memory map and IA-32 bus/paging hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Physical map:
 ;;;;   00000000h..003FFFFFh  4 MiB main RAM

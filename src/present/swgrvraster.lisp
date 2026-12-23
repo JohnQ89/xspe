@@ -1,5 +1,6 @@
 ;;;; swgrvraster.lisp - CPU compute rasterizer over sxgrv.lisp + grvrun.lisp + gputrack.lisp (XSPE_GPU=sw and adreno).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): one card's upload ring, chunks and shows. Wanted: one over gputrack.lisp.
 ;;;;
 ;;;; Implements the PRESENT-RASTER-* compute surface (and PRESENT-FRAME-END) on the CPU by
 ;;;; snapshotting each compiled grv graph into flat Data-Oriented pools, executing 8-lane

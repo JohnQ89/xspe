@@ -1,6 +1,6 @@
 ;;;; grvspv.lisp - the SPIR-V back end of grv: a graph of grv.lisp lowered to a GLCompute module, by the build's proved tables.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3988): words, registers and the walk of one grv back end. Wanted: all of it from its ISA.
 ;;;; grvadreno.lisp's sibling for a Vulkan device (read grvi915.lisp first: the passes are the same). What
 ;;;; the kit's build decides: grvrules.lisp proves each node kind's SPIR-V form and the two-node fusions on
 ;;;; the host table :spv-grv (below: spv.lisp's scalar tiles, floats as their bits; cmake/grvspv.lisp

@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Nintendo 3DS ARM9/ARM11 physical address decode and isa.a32 bus callbacks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.ctr.lle)
 

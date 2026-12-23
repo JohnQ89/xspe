@@ -1,5 +1,6 @@
 ;;;; ape.lisp - the T210's Audio Processing Engine as its two masters see it: AMISC, the AMC's EVP and ARAM, the AGIC, the ADSP's private peripherals.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The APE ([T210TRM] 23, its map 2.2 Table 2) holds the ADSP, a Cortex-A9 (sys/nx/adsp runs it), and the
 ;;;; blocks it shares with the CCPLEX at 702C_0000h-702F_FFFFh. Both masters reach that window: the CCPLEX

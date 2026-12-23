@@ -1,5 +1,6 @@
 ;;;; mem.lisp - the XPS H266's physical memory: the SIMM rows the 82441FX decodes, PAM, SMRAM, the holes, A20, the flash.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The DRAM ([440FX] 3.2.19, 4.3.3; the board [XPSHJMP] "DRAM CONFIGURATION").
 ;;;; The board has two banks of two 72-pin EDO SIMMs (x32, no parity), 64 bits

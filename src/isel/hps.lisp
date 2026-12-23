@@ -1,6 +1,6 @@
 ;;;; hps.lisp - the HP Saturn as an isel host: its tiles, from the Saturn's own semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/saturn (docs/isa.md, "As a host"; its pair
 ;;;; name is hps, XSPE_PAIR_NAME_saturn). As the 6502's (m65.lisp) and the
 ;;;; CDC 160's (c12.lisp): the working registers A B C D are fixed by the

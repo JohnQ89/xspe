@@ -1,6 +1,6 @@
 ;;;; amdgrv.lisp - AMD GCN (gfx7) and RDNA (gfx10) shader programs -> core:grv RVSDG graphs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#4365): GCN and RDNA lifted to grv. Wanted: grv from the guest's DEFINSN bodies, as grvxl.lisp does.
 ;;;; Host-neutral front end replacing amdspv.lisp and amdspvt.lisp:
 ;;;;   1. Build-time semantics compiler (DEFINE-AMDGRV-LANES): compiles each GCN/RDNA
 ;;;;      ALU opcode's generated semantics (src/isa/gcn/sem.lisp, src/isa/rdna/sem.lisp)

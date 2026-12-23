@@ -1,6 +1,6 @@
 ;;;; a64vec.lisp - A64 scalar FP and 128-bit NEON (Advanced SIMD) tiles derived from src/isa/a64 DEFINSNs, and lane cover.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#905): A64's own byte gather. Wanted: permute.lisp.
 ;;;; Every scalar FP (:f32, :f64, GPR <-> FP) and 128-bit NEON (:v128, :lane8..:lane64) tile is derived
 ;;;; automatically by walking (ISA-INSN-LIST 'ISA.A64::A64): ZERO hand-authored mnemonic tables.
 ;;;;

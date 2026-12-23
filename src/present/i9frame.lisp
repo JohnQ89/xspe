@@ -1,5 +1,6 @@
 ;;;; i9frame.lisp - the presenter where an Intel GPU is the GPU host (XSPE_GPU=i915): the GPU fills guest memory; pictures shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The GPU is reached through the freebsd-drm host (src/isa/i915/drm.lisp): its render node only, no
 ;;;; mode setting, no register of the device written. Two buffers: the batch (buffer 0) and the fill

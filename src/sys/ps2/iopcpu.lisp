@@ -1,5 +1,6 @@
 ;;;; iopcpu.lisp - the IOP's R3000A in the machine: its memory map, its interrupt controller, the kernel's call traps, its exceptions, its run loop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The IOP is the PS1's CPU family: the r3000a model of src/isa/mips (its
 ;;;; load delay, cop0r3k.lisp's coprocessor 0), which the PS1 machine runs

@@ -1,5 +1,6 @@
 ;;;; draw.lisp - the GS's drawing: vertex kicks, primitives, and a reference rasterizer into local memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#3954): the GS's drawing on the processor. Wanted: the loops made from its rules, as the PS1 has.
 ;;;;
 ;;;; [GSUM] "Drawing": a write to XYZ2/XYZF2 queues a vertex with the
 ;;;; current RGBAQ, ST, UV and FOG and kicks drawing when the primitive

@@ -1,5 +1,6 @@
 ;;;; bus.lisp - Zeebo 32-bit little-endian memory map and A32 bus hooks (XSPE_A32_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.zeebo)
 

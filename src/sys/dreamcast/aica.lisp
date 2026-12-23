@@ -1,5 +1,6 @@
 ;;;; aica.lisp - Sega Dreamcast AICA sound processor (64 channels PCM/ADPCM, timers, RTC, ARM7DI, core:audio out).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.dreamcast)
 

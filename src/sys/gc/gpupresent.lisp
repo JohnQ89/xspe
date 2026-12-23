@@ -201,6 +201,7 @@
   (unless (= (vgx-batch-count *vkgfx*) 0) (gv-draw g))
   nil)
 
+;;; BY HAND (#4247): who has a picture, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;; ---- coherence, raster-check & kept GPU copies --------------------------------------------------
 
 (defun gv-read-image (p image w h texel)

@@ -1,6 +1,7 @@
 ;;;; mem.lisp - NEC PC-FX 32-bit V810 memory map, separate I/O port space, 7-source priority ICU,
 ;;;;            programmable Timer, Joypad ports and XSPE_V810_BUS hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; V810 Memory space (LD.*/ST.*/fetch):
 ;;;;   00000000h..001FFFFFh  2 MiB Main Work RAM

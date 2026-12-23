@@ -1,6 +1,6 @@
 ;;;; agc.lisp - the AGC Block II as an isel host: its tiles, from the DEFAGC semantics, for any guest.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
+;;; BY HAND (#3427): tiles of an accumulator machine's fixed register. Wanted: an operand kind of INSN-HOST.
 ;;;; The host layer of src/isa/agc (docs/isa.md, "As a host"), as the F8's
 ;;;; (f8.lisp): A is a fixed register (DEFREGS a, the place (:rf a)), the
 ;;;; kind :a. GUEST-WRITES of each instruction gives what it writes:

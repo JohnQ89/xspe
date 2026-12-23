@@ -1,5 +1,6 @@
 ;;;; ata.lisp - an ATA channel: its task file, two devices, the PIO and DMA data phases, an ATA disk over an image file.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [ATA6] (T13/1410D revision 3a, ATA/ATAPI-6), the sections named below;
 ;;;; IDENTIFY DEVICE's words were checked against [FBSDATA] (sys/ata.h's

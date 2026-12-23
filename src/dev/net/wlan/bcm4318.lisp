@@ -1,5 +1,6 @@
 ;;;; bcm4318.lisp - a Broadcom BCM4318 wireless card behind an SD bus: its cores, with nobody in the air.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The chip is a Sonics backplane with four cores of 4 KiB each from 18000000h, which the SD card's IO function 1 reaches:
 ;;;;   10000h on   the card's own registers; 1000Ah to 1000Ch choose the 32 KiB of the backplane that are seen (bits 15-31)

@@ -1,5 +1,7 @@
 ;;;; am3d.lisp - RDNA 2/4 wave32 compute 3D triangle rasterizer for XSPE_GPU=amdgpu: clears, triangles, a machine's fragment programs via grv + grvrdna, depth/alpha/blending, textures.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): one card's 3D rasterizer in compute. Wanted: one over CORE:GRV for every card.
+;;; BY HAND (docs/plan.md, "Presenters"): surface mirror and texture cache. Wanted: one, with BUFPLAN's facts.
 ;;;;
 ;;;; Sibling of a8raster.lisp (Adreno) for XSPE_GPU=amdgpu: swraster.lisp takes the abstract state, shades the
 ;;;; vertices, clips and assembles the triangles; here, where the AMD GPU takes the draw, those triangles and

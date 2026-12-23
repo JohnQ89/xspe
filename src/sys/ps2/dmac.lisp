@@ -1,5 +1,6 @@
 ;;;; dmac.lisp - the EE's DMA controller: channels, source and destination chains, tags, interrupts; the GIF's paths.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [EEUM] ch. 6 "DMA Controller", ps2tek "EE DMAC" [PS2TEK]. Ten
 ;;;; channels: 0 VIF0, 1 VIF1, 2 GIF, 3 fromIPU, 4 toIPU, 5 SIF0, 6 SIF1,

@@ -1,6 +1,7 @@
 ;;;; io.lisp - HID, GPIO, MIC, I2C + MCU/RTC (:dev.bus.i2c / :dev.timer.rtc), SDMMC (:dev.storage.sdhci),
 ;;;;           NTRCARD/CTRCARD, NDMA, CDMA PL330, Y2R, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

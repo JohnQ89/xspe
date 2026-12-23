@@ -1,5 +1,6 @@
 ;;;; amframe.lisp - the presenter where an AMD GPU is the GPU host (XSPE_GPU=amdgpu): the GPU fills guest memory; pictures shown, shot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): picture, show and shot of one host. Wanted: one in vdhosts.lisp.
 ;;;;
 ;;;; The card, its memory, its channel and the end of its work come through src/core/gfx/gpucard.lisp alone, here by
 ;;;; src/hostisa/amdgpu/card.lisp: Linux's amdgpu driver, with no Mesa, libdrm or ROCm, and the render node of the

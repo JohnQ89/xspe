@@ -1,3 +1,4 @@
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; src/sys/ctr/lle/cfg.lisp
 
 (in-package :sys.ctr.lle)

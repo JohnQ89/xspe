@@ -1,5 +1,6 @@
 ;;;; mem.lisp - TRS-80 Color Computer memory map: dual MC6821 PIAs, MC6883 SAM, and 6809 bus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.coco)
 

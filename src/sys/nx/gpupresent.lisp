@@ -1,5 +1,6 @@
 ;;;; gpupresent.lisp - NVGPU 3D/compute machine glue over src/present/dx12gfx.lisp and DXIL.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): the bridge of one API to the presenter. Wanted: one for every presenter.
 ;;;;
 ;;;; Wires SM53/SM86 shader translation (ISEL::MXDXIL) and NVGPU engine/display callbacks onto
 ;;;; the guest-agnostic PRESENT:PRESENT-DX12GFX-* replay engine with zero ISA.DX12 or HOST-DX12P-* calls.

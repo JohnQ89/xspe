@@ -1,5 +1,6 @@
 ;;;; vga.lisp - a standard VGA: its registers, its memory window, the Bochs VBE (DISPI) registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The VGA of [QEMU-PC] (hw/display/vga.c, read for facts), its video
 ;;;; memory in the flat space at an address the machine gives (VGA-SET-VRAM; 16 MiB in QEMU's std VGA):

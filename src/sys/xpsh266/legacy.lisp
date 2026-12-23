@@ -1,5 +1,6 @@
 ;;;; legacy.lisp - the PIIX3's ISA-side devices: the 8259 pair and ELCR, the 8254 and port 61h, the RTC, the 8237 pair, APM, F0h, CF9h; port 92h; the i8042.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The PIIX3's own I/O registers ([PIIX3] Table 5, 2.4-2.9) over the models
 ;;;; of src/dev:

@@ -1,5 +1,6 @@
 ;;;; audio.lisp - Midway 8080 discrete sound trigger synthesizer (ports 3 and 5) to 48 kHz f32.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 ;;;;
 ;;;; Writes to output ports 3 (*SOUND1*) and 5 (*SOUND2*) gate discrete analogue
 ;;;; tone/noise channels on the sound board. Each active trigger bit drives an

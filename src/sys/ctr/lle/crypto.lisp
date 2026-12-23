@@ -1,5 +1,6 @@
 ;;;; crypto.lisp - 3DS SHA0/SHA1, AES, and RSA engines reusing :lib crypto primitives.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.ctr.lle)
 

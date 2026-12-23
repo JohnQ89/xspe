@@ -1,5 +1,6 @@
 ;;;; m6522.lisp - MOS 6522 Versatile Interface Adapter (VIA).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Multi-instance VIA chip used by BBC Micro (System VIA + User VIA),
 ;;;; Commodore VIC-20, Apple Macintosh, Acorn Electron/Atom, Vectrex, and

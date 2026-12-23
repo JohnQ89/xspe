@@ -1,5 +1,6 @@
 ;;;; ppc.lisp - the PowerPC's blocks on every host of the x86 family: what the GameCube's loop needs of them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
 ;;;; Loaded before the host's glue (ppcx86.lisp, ppci386.lisp: files.cmake); in a build without the GameCube's
 ;;;; machine (src/sys/gc) every macro here expands to what the PS3's blocks had, so they keep it.
@@ -523,6 +524,7 @@
                      ((/= ,(g "*CODE-STORED*") 0) t)
                      (t (,(g "CPU-LOOP-ACTS-P") cpu left)))))
 
+           ;;; BY HAND (#1294): the drop of a written line's blocks. Wanted: DEFINE-REC-CODE-CHECK.
            (defun rec-code-drops ()
              "the blocks that may hold a line of MEM1 a store reached since the last block: those that start up to
               a block's length before it, through its end, at 80000000h and C0000000h above it; every block when

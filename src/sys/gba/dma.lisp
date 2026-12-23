@@ -1,5 +1,6 @@
 ;;;; dma.lisp - the four DMA channels: 040000B0h-040000DFh.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
 ;;;; DMAxSAD, DMAxDAD, DMAxCNT_L (the units: 14 bits on DMA0-2, 16 on DMA3, 0

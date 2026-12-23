@@ -1,5 +1,6 @@
 ;;;; bus.lisp - the PSP's memory map under the Allegrex's loads, stores and fetches (XSPE_MIPS_BUS).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Every access drops the address's kernel and uncached bits (31 and 30,
 ;;;; and 29: the 0x2000_0000 mirror) and lands in the core's flat memory at

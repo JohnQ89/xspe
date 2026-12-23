@@ -1,5 +1,6 @@
 ;;;; stream.lisp - live Maxwell/Ampere GPFIFO command-stream bridge into core:stream-exec / core:streamplan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (docs/plan.md, "Presenters"): a command queue into CORE:STREAM-EXEC. Wanted: DEFINE-GPU-STREAM-BRIDGE.
 ;;;;
 ;;;; Connects real nvgpu (GM20B Maxwell & GA10F Ampere) GPFIFO execution (maxwell-run)
 ;;;; directly to the exact same arch-neutral zero-allocation command-stream resolver used

@@ -1,5 +1,6 @@
 ;;;; ahci.lisp - an AHCI SATA host bus adapter: its registers, ports, command lists, received FISes, PRDTs, interrupts.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [AHCI131] (Serial ATA AHCI 1.3.1), the sections named below; the FISes'
 ;;;; bytes as [FBSDAHCI] (FreeBSD's dev/storage/ahci/ahci.c, ahci_setup_fis and the

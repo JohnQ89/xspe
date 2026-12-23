@@ -201,6 +201,7 @@
 (defparameter *mx-res-end* (make-array +mx-res-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-res-n* 0)
 
+;;; BY HAND (#4247): the ranges that only the card sees. Wanted: a set of CORE:GFX by the pool's flags.
 (defun mx-gpu-resident-reset ()
   "clear all GPU-resident pool ranges"
   (setq *mx-res-n* 0)
