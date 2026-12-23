@@ -29,14 +29,16 @@
 ;; Bounded so a stalled thread cannot freeze vblank delivery or hold up more than one vblank.
 (defconstant +plat-vb-defer-max-us+ 2000)
 
-(declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time*))
-(defparameter *plat-vblanks* 0)       ; vblanks raised since the reset
-(defparameter *plat-rate-vblank* 0)   ; the vblank the mode's rate counts from
-(defparameter *plat-rate-time* 0)     ; ... and its time
+(declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time* *plat-vb-deferred-until*))
+(defparameter *plat-vblanks* 0)             ; vblanks raised since the reset
+(defparameter *plat-rate-vblank* 0)         ; the vblank the mode's rate counts from
+(defparameter *plat-rate-time* 0)           ; ... and its time
+(defparameter *plat-vb-deferred-until* 0)   ; cap deadline while a vblank waits on due sleepers (0: none)
 ;; *plat-handler*, the slot of the running handler thread, is thread.lisp's: the thread's end clears it
 
 (defun plat-reset ()
-  (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-handler* ppu-thread-max)
+  (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-vb-deferred-until* 0
+        *plat-handler* ppu-thread-max)
   (dotimes (i ppu-thread-max)
     (setf (aref *thr-woke-deadline* i) no-deadline)))
 
@@ -68,10 +70,12 @@
   nil)
 
 (defun plat-next-deadline ()
-  "the next moment the platform has something for the game, or NO-DEADLINE"
-  (if (not (gcm-vblank-needed-p))
-      no-deadline
-      (vblank-time (+ *plat-vblanks* 1))))
+  "the next moment the platform has something for the game, or NO-DEADLINE;
+   while a vblank is deferred for due sleepers, returns its cap deadline so the run loop
+   sleeps until signalled rather than waking every microsecond (#4201)"
+  (cond ((not (gcm-vblank-needed-p)) no-deadline)
+        ((/= *plat-vb-deferred-until* 0) *plat-vb-deferred-until*)
+        (t (vblank-time (+ *plat-vblanks* 1)))))
 
 (defun handler-start (opd arg)
   "start handler(ARG), the function of the OPD, as an interrupt thread would
@@ -146,16 +150,20 @@
 
 (defun plat-tick ()
   "everything the platform does by the time CLOCK-NOW says it is"
-  (let ((now (clock-now)))
+  (let ((now (clock-now)) (deferred nil))
     (gcm-service)
     (loop
       (let* ((next-n (+ *plat-vblanks* 1))
              (vb-at (vblank-time next-n)))
         (declare (type (unsigned-byte 64) next-n vb-at))
         (when (< now vb-at) (return))
-        (when (plat-vblank-defer-p now vb-at) (return))
+        (when (plat-vblank-defer-p now vb-at)
+          (setq deferred t *plat-vb-deferred-until* (+ vb-at +plat-vb-defer-max-us+))
+          (return))
         (setq *plat-vblanks* next-n)
         (gcm-vblank vb-at)))
+    (unless deferred
+      (setq *plat-vb-deferred-until* 0))
     (audio-update)
     (plat-handlers)
     nil))

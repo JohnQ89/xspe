@@ -338,7 +338,7 @@
    calls that need none run here too, each counted as an instruction; the
    run then also ends after a call that took the lock (sched-weak-held-p)"
   (declare (type (unsigned-byte 32) slot))
-  (let ((n 0) (q (sched-host-quantum)))
+  (let ((n 0) (q (os-host-quantum slot (sched-host-quantum))))
     (declare (type (unsigned-byte 64) n q))
     (loop
       (when (or (>= n q) (os-fault-p slot)) (return))
@@ -691,7 +691,8 @@
                        (sched-lock-enter +sched-lc-thread+)
                        (sched-host-relocked))
                      (setq *thr-current* slot *sched-switch* 0
-                           *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n))))
+                           *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n)))
+                     (os-host-post-turn slot))
                    (let ((wok (aref *thr-weak-ok* slot))
                          (wup (if (sched-weak-held-p slot) 1 0)))
                      (declare (type (unsigned-byte 32) wok wup))

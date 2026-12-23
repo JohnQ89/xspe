@@ -157,12 +157,32 @@
       (setq *sched-insn* insn))
     (or (>= (hle-trap-index insn) 0) (= (logand insn #xFC000002) #x44000002))))
 
+(defun os-host-quantum (slot default)
+  "cap SLOT's unlocked turn to its remaining deferral budget so the thread signals the run loop
+   as soon as its due-sleeper work completes (#4201)"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default))
+  (let ((w (aref *thr-woke-deadline* slot)))
+    (declare (type (unsigned-byte 64) w))
+    (if (= w no-deadline)
+        default
+        (min default (max 1 (ash w -56))))))
+
+(defun os-host-post-turn (slot)
+  "wake the run loop under host-sched-lock once a deferred sleeper finishes its turn (#4201)"
+  (declare (type (unsigned-byte 32) slot))
+  (when (and (/= *plat-vb-deferred-until* 0)
+             (= (aref *thr-woke-deadline* slot) no-deadline))
+    (sched-lock-signal thread-max))
+  nil)
+
 (defun os-call (slot)
   "run the HLE function or the syscall thread SLOT is at -> 0, or the
    SCHED-STOP- code that ends the run"
   (declare (type (unsigned-byte 32) slot))
   (when (/= (aref *thr-woke-deadline* slot) no-deadline)
-    (setf (aref *thr-woke-deadline* slot) no-deadline))
+    (setf (aref *thr-woke-deadline* slot) no-deadline)
+    (when (/= *plat-vb-deferred-until* 0)
+      (sched-lock-signal thread-max)))
   (let* ((cpu (thr-cpu slot)) (pc (ppu-pc cpu)) (insn (mem-read 32 pc)) (k (hle-trap-index insn))
          (stop 0))
     (declare (type (unsigned-byte 8) stop))

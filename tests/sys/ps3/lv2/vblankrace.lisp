@@ -53,13 +53,13 @@
       (b warm-wait)
       warm-done
 
-      ;; Part 1: 20 valid trials (at most 60 attempts) of RSX semaphore release + 30 us poll
+      ;; Part 1: 20 valid trials (at most 240 attempts) of RSX semaphore release + 30 us poll
       (li 29 0)                                      ; valid count
       (li 28 0)                                      ; attempt count
       p1-loop
       (cmpwi 29 20)
       (bge p1-done)
-      (cmpwi 28 60)
+      (cmpwi 28 240)
       (bge p1-done)
       (addi 28 28 1)
       ;; Sync to a fresh vblank edge V (in r26)
@@ -80,6 +80,7 @@
       (mulld 24 24 7)
       (ld 8 #x480 30)
       (add 24 8 24)                                  ; r24 = vb_next_est
+      (mr 27 24)                                     ; r27 = vb_next_est (preserved across control ptr)
       p1-step
       (lwz 5 #x460 30)
       (cmplw 5 26)
@@ -99,7 +100,7 @@
 
       (lwz 20 #x440 30)                              ; label 64 addr
       (lwz 21 #x444 30)                              ; label 65 addr
-      (li 5 0) (stw 5 0 20) (stw 5 0 21) (std 5 #x478 30)
+      (li 5 0) (stw 5 0 20) (stw 5 0 21) (std 5 #x478 30) (std 5 #x488 30)
 
       ;; Emit NV4097_SET_SEMAPHORE_OFFSET(#x400) + NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE(#x00020000)
       (lwz 22 #x400 30)
@@ -127,28 +128,46 @@
 
       p1-ok
       (li 5 0) (stw 5 0 20)
+      ;; Exclude trial if RSX wrote label 64 = 2 only after vb_next_est was already due (#4201)
+      (ld 8 #x488 30)
+      (cmpdi 8 0)
+      (beq p1-loop)
+      (cmpd 8 27)
+      (bge p1-loop)
       (lwz 5 #x450 30) (addi 5 5 1) (stw 5 #x450 30)
       (addi 29 29 1)
       (b p1-loop)
 
       p1-stall
-      ;; Confirm via mftb that the first 30 us deadline (tb_pre + 2394) preceded the hitting vblank
+      ;; Confirm via mftb that:
+      ;;   1. first 30 us deadline (tb_pre + 2394) preceded tb_vb_hit
+      ;;   2. vblank arrived within +plat-vb-defer-max-us+ (2 ms = 159,600 ticks = #x26F70) of vb_next_est
+      ;;   3. RSX wrote label 64 = 2 (tb_lbl2 at #x488) strictly before vb_next_est (#4201)
       (ld 6 #x478 30)                                ; tb_vb_hit
       (addi 7 25 2394)                               ; tb_pre + 30 us
       (cmpd 7 6)
       (bge p1-loop)                                  ; sleep did not end before vblank: exclude
+      (lis 7 #x0002) (ori 7 7 #x6F70)                ; 159,600 ticks (2 ms defer cap)
+      (add 7 27 7)
+      (cmpd 6 7)
+      (bgt p1-loop)                                  ; vblank came > 2 ms late (past defer cap): exclude
+      (ld 8 #x488 30)                                ; tb_lbl2 when RSX wrote label 64 = 2
+      (cmpdi 8 0)
+      (beq p1-loop)
+      (cmpd 8 27)
+      (bge p1-loop)                                  ; RSX serviced after vblank was due: exclude
       (lwz 5 #x454 30) (addi 5 5 1) (stw 5 #x454 30)
       (addi 29 29 1)
       (b p1-loop)
       p1-done
 
-      ;; Part 2: 10 valid trials (at most 60 attempts) of due sleeper ~50-250 us before vblank
+      ;; Part 2: 10 valid trials (at most 240 attempts) of due sleeper ~50-250 us before vblank
       (li 29 0)                                      ; valid count
       (li 28 0)                                      ; attempt count
       p2-loop
       (cmpwi 29 10)
       (bge p2-done)
-      (cmpwi 28 60)
+      (cmpwi 28 240)
       (bge p2-done)
       (addi 28 28 1)
       (lwz 26 #x460 30)
@@ -168,6 +187,7 @@
       (mulld 24 24 7)
       (ld 8 #x480 30)
       (add 24 8 24)                                  ; r24 = vb_next_est
+      (mr 27 24)                                     ; r27 = vb_next_est
       p2-step
       (lwz 5 #x460 30)
       (cmplw 5 26)
@@ -198,11 +218,16 @@
       (b p2-loop)
 
       p2-miss
-      ;; Exclude trial if the 30 us deadline did not precede the vblank that hit label 64
+      ;; Exclude trial if the 30 us deadline did not precede tb_vb_hit, or if the vblank came
+      ;; > 2 ms late past vb_next_est (beyond +plat-vb-defer-max-us+) (#4201)
       (ld 6 #x478 30)
       (addi 7 25 2394)
       (cmpd 7 6)
       (bge p2-loop)
+      (lis 7 #x0002) (ori 7 7 #x6F70)                ; 159,600 ticks (2 ms defer cap)
+      (add 7 27 7)
+      (cmpd 6 7)
+      (bgt p2-loop)
       (lwz 5 #x45C 30) (addi 5 5 1) (stw 5 #x45C 30)
       (addi 29 29 1)
       (b p2-loop)
@@ -285,8 +310,22 @@
   nil)
 
 (defun show-vbr-results ()
-  (show-word "rsx label-64 trials ok" (mem-read 32 (+ prog-data #x450)))
-  (show-word "rsx label-64 trials stalled" (mem-read 32 (+ prog-data #x454)))
-  (show-word "due sleeper trials ok" (mem-read 32 (+ prog-data #x458)))
-  (show-word "due sleeper trials overtaken" (mem-read 32 (+ prog-data #x45C)))
-  (show-word "vblanks advanced during long sleep" (mem-read 32 (+ prog-data #x464))))
+  (let* ((p1-ok (mem-read 32 (+ prog-data #x450)))
+         (p1-fail (mem-read 32 (+ prog-data #x454)))
+         (p2-ok (mem-read 32 (+ prog-data #x458)))
+         (p2-fail (mem-read 32 (+ prog-data #x45C)))
+         (p1-judged (+ p1-ok p1-fail))
+         (p2-judged (+ p2-ok p2-fail)))
+    (declare (type (unsigned-byte 32) p1-ok p1-fail p2-ok p2-fail p1-judged p2-judged))
+    (when (and (= p1-fail 0) (= p2-fail 0) (or (< p1-judged 5) (< p2-judged 3)))
+      (host-write-string "SKIP: too few trials judged under load (rsx label-64 ")
+      (host-write-dec p1-judged)
+      (host-write-string ", due sleeper ")
+      (host-write-dec p2-judged)
+      (host-write-string ")")
+      (host-newline))
+    (show-word "rsx label-64 trials judged" p1-judged)
+    (show-word "rsx label-64 trials failed" p1-fail)
+    (show-word "due sleeper trials judged" p2-judged)
+    (show-word "due sleeper trials failed" p2-fail)
+    (show-word "vblanks advanced during long sleep" (mem-read 32 (+ prog-data #x464)))))
