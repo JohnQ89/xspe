@@ -1,0 +1,7 @@
+ok r5900 alu
+ok r5900 br-taken
+ok r5900 br-nottaken
+ok r5900 loads
+ok r5900 spr
+ok r5900 ram-store-decode
+rec_r5900_ppc: 6 passed, 0 failed

@@ -329,22 +329,35 @@
   nil)
 
 (defun rec-ppc-mem-le (load width r addr)
-  "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [membase + ADDR] byte-reversed (LE)"
+  "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [membase + ADDR] byte-reversed (LE);
+   uses 32-bit lwbrx/stwbrx pairs for 64-bit so Cell PPU / PowerPC 970 (ISA 2.02, no ldbrx/stdbrx) runs it"
   (declare (type u8 load width r addr))
   (let ((mb (rec-reg :membase)))
     (declare (type u8 mb))
-    (rec-ppc
-     (if (= load 1)
-         (case width
-           (8  (ppcw lbzx  :rt r :ra mb :rb addr))
-           (16 (ppcw lhbrx :rt r :ra mb :rb addr))
-           (32 (ppcw lwbrx :rt r :ra mb :rb addr))
-           (t  (ppcw ldbrx :rt r :ra mb :rb addr)))
-         (case width
-           (8  (ppcw stbx   :rs r :ra mb :rb addr))
-           (16 (ppcw sthbrx :rs r :ra mb :rb addr))
-           (32 (ppcw stwbrx :rs r :ra mb :rb addr))
-           (t  (ppcw stdbrx :rs r :ra mb :rb addr))))))
+    (if (= width 64)
+        (if (= load 1)
+            (progn
+              (rec-ppc (ppcw add :rt +ppc-ip0+ :ra mb :rb addr))
+              (rec-ppc (ppcw lwbrx :rt r :ra 0 :rb +ppc-ip0+))
+              (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 4))
+              (rec-ppc (ppcw lwbrx :rt +ppc-ip1+ :ra 0 :rb +ppc-ip0+))
+              (rec-ppc (ppcw rldimi :rs +ppc-ip1+ :ra r :sh 0 :sh5 1 :mb 0 :rc 0)))
+            (progn
+              (rec-ppc (ppcw add :rt +ppc-ip0+ :ra mb :rb addr))
+              (rec-ppc (ppcw stwbrx :rs r :ra 0 :rb +ppc-ip0+))
+              (rec-ppc-srdi +ppc-ip1+ r 32)
+              (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 4))
+              (rec-ppc (ppcw stwbrx :rs +ppc-ip1+ :ra 0 :rb +ppc-ip0+))))
+        (rec-ppc
+         (if (= load 1)
+             (case width
+               (8  (ppcw lbzx  :rt r :ra mb :rb addr))
+               (16 (ppcw lhbrx :rt r :ra mb :rb addr))
+               (t  (ppcw lwbrx :rt r :ra mb :rb addr)))
+             (case width
+               (8  (ppcw stbx   :rs r :ra mb :rb addr))
+               (16 (ppcw sthbrx :rs r :ra mb :rb addr))
+               (t  (ppcw stwbrx :rs r :ra mb :rb addr)))))))
   nil)
 
 (defmacro define-rec-wide-space (state)
