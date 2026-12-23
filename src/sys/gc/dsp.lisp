@@ -506,20 +506,23 @@
       #x88881111))
 
 (defun dsp-identify-ucode ()
-  "classify the DSP ucode being booted from INIT loader parameters (CRC32 + size/signature fallback)"
+  "classify the DSP ucode being booted from INIT loader parameters (HashEctor + size/signature fallback);
+   table from [DOLPHIN] Source/Core/Core/HW/DSPHLE/UCodes/UCodes.cpp (UCodeFactory)"
   (if (= *dsp-iram-len* 0)
       0
       (let ((crc (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*)))
         (declare (type u32 crc))
         (cond
-          ((or (= crc #x97A779C2) (= crc #xBACC219A)) 3) ; CARD
-          ((or (= crc #x24B22038) (= crc #x3AD3B7AC) (= crc #x4BE6A5CB)
-               (= crc #xE2136399) (= crc #x347112BA)) 4) ; GBA
-          ((or (= crc #x6BA3B3EA) (= crc #x267FD05A) (= crc #x42F64AC4)
-               (= crc #x56D36052) (= crc #x2FCDF1EC) (= crc #x6CA33A6D)
-               (= crc #x6C3F6F94) (= crc #xD643001F) (= crc #x202D9F97)
-               (= crc #x2D540B52) (= crc #x86840740)) 2)  ; Zelda / JAudio
-          ((or (= crc #x07F88145) (= crc #x4E8A8B21) (= crc #x1D4136F3)) 1) ; AX / AXWii
+          ((= crc #x65D6CC6F) 3) ; CARD
+          ((= crc #xDD7E72D5) 4) ; GBA
+          ((or (= crc #x86840740) (= crc #x6CA33A6D) (= crc #xD643001F) (= crc #x6BA3B3EA)
+               (= crc #x24B22038) (= crc #x2FCDF1EC) (= crc #xDF059F68) (= crc #x4BE6A5CB)
+               (= crc #x267FD05A) (= crc #x42F64AC4) (= crc #x56D36052) (= crc #x6C3F6F94)
+               (= crc #xB7EB9A9C) (= crc #xEAEB38CC)) 2) ; Zelda / JAudio
+          ((or (= crc #x3AD3B7AC) (= crc #x3DAF59B9) (= crc #x4E8A8B21) (= crc #x07F88145)
+               (= crc #xE2136399) (= crc #x3389A79E)
+               (= crc #x2EA36CE6) (= crc #x5EF56DA3) (= crc #x347112BA) (= crc #xFA450138)
+               (= crc #xADBC06BD) (= crc #x4CC52064) (= crc #xD9C4BF34) (= crc #x7699AF32)) 1) ; AX / AXWii
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0140)) 3)
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0300)) 4)
           ((and (= *dsp-dram-len* 0) (>= *dsp-iram-len* #x1000)
