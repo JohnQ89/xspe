@@ -33,7 +33,8 @@
 
 (defun virtual-usec () (neogeo-clock-usec))
 (defun machine-size () (neogeo-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   "big-endian 32-bit peek at ADDRESS in 68000 space (P-ROM, Work RAM, Palette RAM, BIOS, Backup RAM)"

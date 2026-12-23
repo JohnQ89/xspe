@@ -17,12 +17,10 @@
 (define-rec-auto-guest :m68k :x86)
 
 (declaim (type u8 *rec-enabled*)
-         (type u32 *rec-blk-native* *rec-charged*)
-         (type u64 *rec-code-resets*))
+         (type u32 *rec-blk-native* *rec-charged*))
 (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec (--interp)")
 (defparameter *rec-blk-native* 0 "leading native instructions in the running block")
 (defparameter *rec-charged* 0 "native instructions already charged to *NOW* in the running block")
-(defparameter *rec-code-resets* 0 "code cache resets caused by a write to translated RAM or bank/vector switch")
 
 (defun rec-irq-pending-p (cpu)
   "true when an interrupt will be taken before the next instruction (exec.lisp)"
@@ -49,11 +47,13 @@
 
 (defmacro define-rec-m68k-machine (&key step step-block peek16 cycles bus-clocks
                                         now next-event insns insn-limit
-                                        code-dirty code-lines
-                                        rom-size rom-max
-                                        ram-base ram-end
-                                        extra-code-p)
-  "wire a 68000 machine with 64 KiB Work RAM and fixed bus-cycle cost to the shared recompiler"
+                                        machine rom-size rom-max extra-code-p
+                                   &aux (w (or (cdr (assoc (string machine) *code-watches* :test #'string=))
+                                               (error "define-rec-m68k-machine: ~S declares no code memory" machine)))
+                                        (ram-base (getf w :base))
+                                        (ram-end (+ ram-base (getf w :bytes))))
+  "wire a 68000 machine with fixed bus-cycle cost to the shared recompiler; its Work RAM is what the package MACHINE
+   declares with DEFINE-CODE-WATCH: code there runs recompiled at the views it names, interpreted at another mirror"
   `(progn
      (defun rec-code-p (pc)
        "true when PC is an even address in executable ROM or Work RAM with room for a full block"
@@ -65,9 +65,8 @@
               (or (let ((span ,(if rom-max `(min ,rom-size ,rom-max) rom-size)))
                     (declare (type u32 span))
                     (and (> span margin) (< a (- span margin))))
-                  (and (>= a ,ram-base)
-                       (< a ,ram-end)
-                       (< (logand a #xFFFF) (- #x10000 margin)))
+                  ,@(loop for v in (getf w :views)
+                          collect `(< (wrap 32 (- pc ,(logior v ram-base))) (- ,(getf w :bytes) margin)))
                   ,@(when extra-code-p (list extra-code-p))))))
 
      (defun rec-fetch (addr)
@@ -77,7 +76,7 @@
        (let ((a (logand addr #xFFFFFF)))
          (declare (type u32 a))
          (when (and (>= a ,ram-base) (< a ,ram-end))
-           (setf (aref ,code-lines (ash (logand a #xFFFF) -8)) 1))
+           (,(find-symbol "CODE-MARK" machine) a))
          (logior (ash (,peek16 a) 16)
                  (,peek16 (logand (+ a 2) #xFFFFFF)))))
 
@@ -103,14 +102,7 @@
 
      (define-rec-prefix-exit isa.m68k::m68k :cost ,bus-clocks)
 
-     (defun rec-code-check ()
-       "drop the code cache if a Work RAM write or mapping change invalidated translated code"
-       (when (/= ,code-dirty 0)
-         (rec-reset)
-         (dotimes (i 256) (setf (aref ,code-lines i) 0))
-         (setq ,code-dirty 0
-               *rec-code-resets* (+ *rec-code-resets* 1)))
-       nil)
+     (define-rec-code-check ,machine isa.m68k::m68k)
 
      (defun ,step-block (cpu)
        "run a recompiled block at CPU's pc when possible, else one interpreted step"
@@ -122,7 +114,7 @@
                  (/= (isa.m68k::m68k-stop cpu) 0)
                  (/= (ldb (byte 1 15) (isa.m68k::m68k-sr cpu)) 0)  ; SR.T1 trace
                  (rec-irq-pending-p cpu)
-                 (not (rec-code-p a))
+                 (not (rec-code-p pc))
                  ;; Only enter a block when a plan takes the first instruction
                  (not (rec-native-p (logior (ash (,peek16 a) 16)
                                             (,peek16 (logand (+ a 2) #xFFFFFF))))))
@@ -164,7 +156,7 @@
        (let ((ran (rec-ran)) (nat (rec-ran-native)))
          (declare (type u64 ran nat))
          (rec-say-blocks)
-         (host-write-string " (wram ") (host-write-udec *rec-code-resets*) (host-write-string ")")
+         (host-write-string ", code lines dropped ") (host-write-udec *rec-dropped*)
          (host-write-string "; ran ") (host-write-udec *rec-entered*) (host-write-string " blocks, ")
          (host-write-udec ran) (host-write-string " instructions (") (host-write-udec nat)
          (host-write-string " native), stepped ") (host-write-udec (- ,insns ran))

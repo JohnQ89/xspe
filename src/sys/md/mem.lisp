@@ -49,16 +49,16 @@
 
 (in-package :sys.md)
 
-(declaim (type u8 *z80-busreq* *z80-reset* *said-z80* *said-unmapped* *code-dirty*)
-         (type (simple-array (unsigned-byte 8) (256)) *code-lines*)
+(declaim (type u8 *z80-busreq* *z80-reset* *said-z80* *said-unmapped*)
          (type u32 *tmss*)
          (type u64 *unmapped*))
 (defparameter *z80-busreq* 0)           ; 1: the 68000 asked for the Z80's bus
 (defparameter *z80-reset* 1)            ; 1: the Z80 is held in reset
 (defparameter *said-z80* 0)
 (defparameter *said-unmapped* 0)
-(defparameter *code-dirty* 0)           ; 1: a Work RAM write touched a translated code line
-(defparameter *code-lines* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+;; work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+(define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
+(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 (defparameter *tmss* 0)                 ; A14000h's long
 (defparameter *unmapped* 0)             ; accesses where nothing answers
 
@@ -234,7 +234,7 @@
          (let ((off (logand a #xFFFF)))
            (declare (type u32 off))
            (mem-write 8 (+ +ram+ off) v)
-           (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+           (code-line-check (logior #xFF0000 off))))
         ((< a #xA00000) (unmapped a))
         ((< a #xA10000) (zspace-write8 a v))
         ((< a #xA10020) (io-write8 a v))
@@ -255,7 +255,7 @@
          (let ((off (logand a #xFFFF)))
            (declare (type u32 off))
            (mem-write 16 (+ +ram+ off) v :be)
-           (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+           (code-line-check (logior #xFF0000 off))))
         ((and (>= a #xC00000) (< a #xE00000)) (vdp-write16 a v))
         ((and (>= a #xA00000) (< a #xA10000)) (zspace-write8 a (ash v -8)))
         ((and (>= a #xA10000) (< a #xA10020)) (io-write8 (logior a 1) (logand v #xFF)))

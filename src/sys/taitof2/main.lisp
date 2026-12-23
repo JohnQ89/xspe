@@ -21,7 +21,8 @@
 
 (defun virtual-usec () (tf2-clock-usec))
 (defun machine-size () (tf2-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))

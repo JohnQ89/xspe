@@ -246,6 +246,10 @@
   (diff-save-ref)
   (diff-run-prog 1 999 400)
   (diff-compare 999)
+  ;; only the rewritten line's blocks went: the boot stub's, run once before the first write, is still there
+  (unless (= (aref *rec-tag* (rec-slot #x200)) #x201)
+    (setq *diff-fails* (+ *diff-fails* 1))
+    (host-write-string "FAIL: a write to one line dropped the block of another") (host-newline))
   nil)
 
 (define-entry main "main" ()
@@ -264,7 +268,7 @@
     (diff-test-selfmod)
     (host-write-string "m68kdiff: ") (host-write-udec (+ +md-diff-nprogs+ 1))
     (host-write-string " programs, ") (host-write-udec *diff-fails*)
-    (host-write-string " failures, wram resets ") (host-write-udec *rec-code-resets*)
+    (host-write-string " failures, code lines dropped ") (host-write-udec *rec-dropped*)
     (host-newline)
     ;; the register-mode programs: their instructions run native, the memory modes between them do not
     (let ((fails *diff-fails*) (ea-native 0))
@@ -288,7 +292,7 @@
       (when (< ea-native 153204)
         (host-write-string "FAIL: register-mode native regression vs legacy baseline") (host-newline)
         (return-from main 1)))
-    (when (or (/= *diff-fails* 0) (= total-native 0) (= total-blocks 0) (= *rec-code-resets* 0))
+    (when (or (/= *diff-fails* 0) (= total-native 0) (= total-blocks 0) (= *rec-dropped* 0))
       (host-write-string "FAIL") (host-newline)
       (return-from main 1))
     0))

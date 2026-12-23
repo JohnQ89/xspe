@@ -13,12 +13,9 @@
   :next-event sys.neogeo::*next-event*
   :insns sys.neogeo::*insns*
   :insn-limit sys.neogeo::*insn-limit*
-  :code-dirty sys.neogeo::*code-dirty*
-  :code-lines sys.neogeo::*code-lines*
+  :machine :sys.neogeo
   :rom-size sys.neogeo::*prom-size*
   :rom-max #x100000
-  :ram-base #x100000
-  :ram-end #x200000
   :extra-code-p (or (and (>= a #x200000) (< a #x300000)
                          (let ((base (+ #x100000 (* sys.neogeo::*prom-bank* #x100000))))
                            (declare (type u32 base))

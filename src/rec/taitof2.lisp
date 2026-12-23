@@ -13,9 +13,6 @@
   :next-event sys.taitof2::*next-event*
   :insns sys.taitof2::*insns*
   :insn-limit sys.taitof2::*insn-limit*
-  :code-dirty sys.taitof2::*code-dirty*
-  :code-lines sys.taitof2::*code-lines*
+  :machine :sys.taitof2
   :rom-size sys.taitof2::*prom-size*
-  :rom-max #x100000
-  :ram-base #x100000
-  :ram-end #x110000)
+  :rom-max #x100000)

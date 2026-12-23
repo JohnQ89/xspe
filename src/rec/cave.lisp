@@ -13,9 +13,6 @@
   :next-event sys.cave::*next-event*
   :insns sys.cave::*insns*
   :insn-limit sys.cave::*insn-limit*
-  :code-dirty sys.cave::*code-dirty*
-  :code-lines sys.cave::*code-lines*
+  :machine :sys.cave
   :rom-size sys.cave::*prom-size*
-  :rom-max #x100000
-  :ram-base #x100000
-  :ram-end #x110000)
+  :rom-max #x100000)

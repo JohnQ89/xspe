@@ -13,9 +13,6 @@
   :next-event sys.segas16::*next-event*
   :insns sys.segas16::*insns*
   :insn-limit sys.segas16::*insn-limit*
-  :code-dirty sys.segas16::*code-dirty*
-  :code-lines sys.segas16::*code-lines*
+  :machine :sys.segas16
   :rom-size sys.segas16::*prom-size*
-  :rom-max #x400000
-  :ram-base #xFF0000
-  :ram-end #x1000000)
+  :rom-max #x400000)

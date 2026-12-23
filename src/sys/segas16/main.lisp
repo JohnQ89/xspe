@@ -21,7 +21,8 @@
 
 (defun virtual-usec () (s16-clock-usec))
 (defun machine-size () (s16-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   "big-endian 32-bit peek at ADDRESS in 68000 24-bit space"

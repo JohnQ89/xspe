@@ -16,20 +16,17 @@
 
 (in-package :sys.cave)
 
-(declaim (type u16 *jamma-p1* *jamma-p2* *jamma-sys* *jamma-dip*)
-         (type u8 *code-dirty*)
-         (type (simple-array (unsigned-byte 8) (256)) *code-lines*))
+(declaim (type u16 *jamma-p1* *jamma-p2* *jamma-sys* *jamma-dip*))
 (defparameter *jamma-p1* #xFFFF)
 (defparameter *jamma-p2* #xFFFF)
 (defparameter *jamma-sys* #xFFFF)
 (defparameter *jamma-dip* #xFFFF)
-(defparameter *code-dirty* 0)           ; 1: a Work RAM write touched a translated code line
-(defparameter *code-lines* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+;; Work RAM; its lines are the recompiler's, in no state
+(define-code-watch :base #x100000 :bytes #x10000 :views (0))
+(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun cave-mem-power-on ()
-  (setq *jamma-p1* #xFFFF *jamma-p2* #xFFFF *jamma-sys* #xFFFF *jamma-dip* #xFFFF
-        *code-dirty* 0)
-  (dotimes (i 256) (setf (aref *code-lines* i) 0))
+  (setq *jamma-p1* #xFFFF *jamma-p2* #xFFFF *jamma-sys* #xFFFF *jamma-dip* #xFFFF)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
@@ -73,7 +70,7 @@
        (let ((off (- addr #x100000)))
          (declare (type u32 off))
          (mem-write 8 (+ +ram+ off) v)
-         (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+         (code-line-check addr)))
       ((and (>= addr #x200000) (< addr #x208000)) (mem-write 8 (+ +palram+ (- addr #x200000)) v))
       ((and (>= addr #x300000) (< addr #x30C000)) (mem-write 8 (+ +tmap+ (- addr #x300000)) v))
       ((and (>= addr #x380000) (< addr #x380020))

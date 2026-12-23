@@ -13,8 +13,5 @@
   :next-event sys.md::*next-event*
   :insns sys.md::*insns*
   :insn-limit sys.md::*insn-limit*
-  :code-dirty sys.md::*code-dirty*
-  :code-lines sys.md::*code-lines*
-  :rom-size sys.md::*rom-size*
-  :ram-base #xE00000
-  :ram-end #x1000000)
+  :machine :sys.md
+  :rom-size sys.md::*rom-size*)

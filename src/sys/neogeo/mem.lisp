@@ -19,8 +19,7 @@
 
 (in-package :sys.neogeo)
 
-(declaim (type u8 *bios-vectors* *sram-unlocked* *prom-bank* *dipsw* *p1-cnt* *p2-cnt* *status-b* *code-dirty*)
-         (type (simple-array (unsigned-byte 8) (256)) *code-lines*))
+(declaim (type u8 *bios-vectors* *sram-unlocked* *prom-bank* *dipsw* *p1-cnt* *p2-cnt* *status-b*))
 (defparameter *bios-vectors* 0)         ; 1: 000000h-00007Fh reads BIOS vectors
 (defparameter *sram-unlocked* 0)        ; 1: writes to D00000h Backup RAM enabled
 (defparameter *prom-bank* 0)            ; 1 MiB bank index for 200000h-2FFFFFh
@@ -28,8 +27,9 @@
 (defparameter *p1-cnt* #xFF)            ; Player 1 inputs (active-low)
 (defparameter *p2-cnt* #xFF)            ; Player 2 inputs (active-low)
 (defparameter *status-b* #x0F)          ; Start/Select active-low (low 4 bits = 1)
-(defparameter *code-dirty* 0)           ; 1: a WRAM write or bank/vector switch invalidated code
-(defparameter *code-lines* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+;; Work RAM; its lines are the recompiler's, in no state
+(define-code-watch :base #x100000 :bytes #x10000 :views (0))
+(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun mem-power-on ()
   (setq *bios-vectors* (if (> *bios-size* 0) 1 0)
@@ -38,9 +38,7 @@
         *dipsw* #xFF
         *p1-cnt* #xFF
         *p2-cnt* #xFF
-        *status-b* #x0F
-        *code-dirty* 0)
-  (dotimes (i 256) (setf (aref *code-lines* i) 0))
+        *status-b* #x0F)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   (dotimes (i #x10000) (mem-write 8 (+ +sram+ i) 0))
   (dotimes (i #x800) (mem-write 8 (+ +memcard+ i) 0))
@@ -88,9 +86,9 @@
     (#x01 (setq *shadow-mode* 0))       ; REG_NOSHADOW
     (#x11 (setq *shadow-mode* 1))       ; REG_SHADOW
     (#x03 (when (and (> *bios-size* 0) (/= *bios-vectors* 1))
-            (setq *bios-vectors* 1 *code-dirty* 1))) ; REG_SWPBIOS
+            (setq *bios-vectors* 1 *code-overflow* 1))) ; REG_SWPBIOS
     (#x13 (when (/= *bios-vectors* 0)
-            (setq *bios-vectors* 0 *code-dirty* 1))) ; REG_SWPROM
+            (setq *bios-vectors* 0 *code-overflow* 1))) ; REG_SWPROM
     (#x0B (setq *use-brd-fix* 1))       ; REG_BRDFIX
     (#x1B (setq *use-brd-fix* 0))       ; REG_CRTFIX
     (#x0D (setq *sram-unlocked* 0))     ; REG_SRAMLOCK
@@ -154,13 +152,13 @@
            (let ((off (logand addr #xFFFF)))
              (declare (type u16 off))
              (mem-write 8 (+ +ram+ off) v)
-             (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+             (code-line-check (logior #x100000 off))))
           ((< addr #x300000)
            (when (>= addr #x2FFFF0)
              (let ((nb (logand v 7)))
                (declare (type u8 nb))
                (when (/= nb *prom-bank*)
-                 (setq *prom-bank* nb *code-dirty* 1)))))
+                 (setq *prom-bank* nb *code-overflow* 1)))))
           ((< addr #x320000)
            ;; REG_WATCHDOG kick
            (setq *watchdog-frames* 0 *watchdog-kicks* (+ *watchdog-kicks* 1)))

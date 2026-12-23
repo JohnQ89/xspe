@@ -13,9 +13,6 @@
   :next-event sys.toaplan1::*next-event*
   :insns sys.toaplan1::*insns*
   :insn-limit sys.toaplan1::*insn-limit*
-  :code-dirty sys.toaplan1::*code-dirty*
-  :code-lines sys.toaplan1::*code-lines*
+  :machine :sys.toaplan1
   :rom-size sys.toaplan1::*prom-size*
-  :rom-max #x080000
-  :ram-base #x080000
-  :ram-end #x090000)
+  :rom-max #x080000)

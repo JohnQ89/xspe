@@ -1184,7 +1184,8 @@
 
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From
-;;; that declaration (the memory's base, its lines, its views) and from STATE's DEFCONTROL :insn-bytes: a block
+;;; that declaration (the memory's base, its lines, its views) and from STATE's DEFCONTROL :insn-bytes (:insn-align
+;;; where they vary): a block
 ;;; holds at most +REC-MAX-INSNS+ instructions, so the blocks that may hold a written line start up to that far
 ;;; before it, through its end, at each view of the memory; all of them when the queue overflowed (the other
 ;;; threads stopped, REC-STOP-WORLD, the translation lock held, as REC-ROOM drops them). A second CPU's code memory
@@ -1196,7 +1197,10 @@
   (let* ((pkg (or (find-package machine) (error "define-rec-code-check: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-code-check: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
-         (ib (getf (find-control state) :insn-bytes))
+         (c (find-control state))
+         ;; of a variable length: the unit a block goes on by (its native instructions are one unit each, and the one
+         ;; that ends it is the interpreter's: DEFINE-REC-BLOCK-GUEST)
+         (ib (if (eq (getf c :insn-bytes) :variable) (getf c :insn-align) (getf c :insn-bytes)))
          (shift (getf w :line-shift))
          (base (or at (getf w :base)))
          (lines (ash (getf w :bytes) (- shift)))
@@ -1206,7 +1210,8 @@
          (lines* (funcall sym "*CODE-LINES*")) (dirty (funcall sym "*CODE-DIRTY*"))
          (ndirty (funcall sym "*CODE-NDIRTY*")) (over (funcall sym "*CODE-OVERFLOW*")))
     (unless (integerp ib)
-      (error "define-rec-code-check: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" state ib))
+      (error "define-rec-code-check: ~S's instructions have no size or unit (DEFCONTROL :insn-bytes ~S, :insn-align ~S)"
+             state (getf c :insn-bytes) (getf c :insn-align)))
     `(progn
        (declaim (type u64 ,dropped))
        (defparameter ,dropped 0 "code lines whose blocks were dropped (P-CODE-CHECK)")

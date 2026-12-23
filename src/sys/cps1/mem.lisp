@@ -13,22 +13,19 @@
 
 (in-package :sys.cps1)
 
-(declaim (type u16 *jamma-p1p2* *jamma-sys* *dip-a* *dip-b* *dip-c*)
-         (type u8 *code-dirty*)
-         (type (simple-array (unsigned-byte 8) (256)) *code-lines*))
+(declaim (type u16 *jamma-p1p2* *jamma-sys* *dip-a* *dip-b* *dip-c*))
 (defparameter *jamma-p1p2* #xFFFF)      ; high byte = P2, low byte = P1 (active-low)
 (defparameter *jamma-sys* #xFFFF)       ; coins, start1/2, service (active-low)
 (defparameter *dip-a* #xFFFF)
 (defparameter *dip-b* #xFFFF)
 (defparameter *dip-c* #xFFFF)
-(defparameter *code-dirty* 0)           ; 1: a Work RAM write touched a translated code line
-(defparameter *code-lines* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+;; Work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+(define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
+(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun cps-mem-power-on ()
   (setq *jamma-p1p2* #xFFFF *jamma-sys* #xFFFF
-        *dip-a* #xFFFF *dip-b* #xFFFF *dip-c* #xFFFF
-        *code-dirty* 0)
-  (dotimes (i 256) (setf (aref *code-lines* i) 0))
+        *dip-a* #xFFFF *dip-b* #xFFFF *dip-c* #xFFFF)
   (dotimes (i #x10000) (mem-write 8 (+ +ram+ i) 0))
   nil)
 
@@ -151,7 +148,7 @@
        (let ((off (logand addr #xFFFF)))
          (declare (type u16 off))
          (mem-write 8 (+ +ram+ off) v)
-         (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+         (code-line-check addr)))
       (t nil)))
   nil)
 
@@ -172,7 +169,7 @@
          (declare (type u16 off))
          (mem-write 8 (+ +ram+ off) (ash v -8))
          (mem-write 8 (+ +ram+ (logand (+ off 1) #xFFFF)) (logand v #xFF))
-         (when (= (aref *code-lines* (ash off -8)) 1) (setq *code-dirty* 1))))
+         (code-line-check addr)))
       (t nil)))
   nil)
 

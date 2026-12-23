@@ -13,9 +13,6 @@
   :next-event sys.cps1::*next-event*
   :insns sys.cps1::*insns*
   :insn-limit sys.cps1::*insn-limit*
-  :code-dirty sys.cps1::*code-dirty*
-  :code-lines sys.cps1::*code-lines*
+  :machine :sys.cps1
   :rom-size sys.cps1::*prom-size*
-  :rom-max #x400000
-  :ram-base #xFF0000
-  :ram-end #x1000000)
+  :rom-max #x400000)
