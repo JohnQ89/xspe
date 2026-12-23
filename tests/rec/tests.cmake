@@ -472,7 +472,7 @@ endif()
 # AArch32 blocks that end in a conditional branch, taken and not, against the interpreter (a32cond.lisp): the
 # condition is outside the branch's plan, so what the plan says of its target holds only where it is taken
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    xspe_isa_with_models(rec_a32_cond_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
+    xspe_isa_with_models(rec_a32_cond_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32_FLAT})
     set(rec_a32_cond_lisp ${XSPE_CORE} ${rec_a32_cond_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_A32X86} ${CMAKE_CURRENT_LIST_DIR}/a32plans.lisp)
     foreach(f package regmap)
@@ -690,8 +690,7 @@ xspe_eval_test(rec_devirt ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${PROJE
 # aapcs32 model (a function pointer's bit 0 selecting T32): each instruction's condition, BX and BLX interworking,
 # the target's instruction set from the slot's word, the fold's refusals. The fold reads a load as a read of memory,
 # so the description comes without a machine's bus (the GBA's and the DS's builds have one), here and below
-xspe_isa_with_models(rec_devirt_a32_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
-list(REMOVE_ITEM rec_devirt_a32_isa ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/bus.lisp)
+xspe_isa_with_models(rec_devirt_a32_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32_FLAT})
 xspe_eval_test(rec_devirt_a32 ${XSPE_CORE} ${rec_devirt_a32_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/devirta32.lisp)
@@ -813,12 +812,14 @@ xspe_rec_auto_regmap(rec_ppcemit_regmap "${rec_auto_gen}" cbc ppc)
 xspe_eval_test(rec_ppcemit ${XSPE_CORE} ${XSPE_CBC} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
-    ${rec_core}/emitppc.lisp ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
+    ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
 # the same under ELFv2: a build with the switch ppc-elfv2 (ppcelfv2.lisp)
 xspe_eval_test(rec_ppcemit_elfv2 ${XSPE_CORE} ${rec_t}/ppcelfv2.lisp ${XSPE_CBC} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
-    ${rec_core}/emitppc.lisp ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
+    ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
 block(PROPAGATE rec_a64)

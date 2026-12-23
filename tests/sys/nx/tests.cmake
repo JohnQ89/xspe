@@ -291,8 +291,7 @@ include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)
 set(nx_nvn_kern ${XSPE_LISP})
 # 32-bit Horizon (AArch32, NPDM is64 = 0) execution, SVC ABI, Thumb interworking, and ELF32 MOD0/relocation
 # Always splice src/isa/arm/a32/wide.lisp before defa.lisp so nx_a32proc runs on every build (not only XSPE_A32_WIDE).
-set(nx_a32_wide ${XSPE_A32})
-list(REMOVE_ITEM nx_a32_wide "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/bus.lisp")
+set(nx_a32_wide ${XSPE_A32_FLAT})
 if(NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/wide.lisp" IN_LIST nx_a32_wide)
     list(FIND nx_a32_wide "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/defa.lisp" _nx_a32_defa_idx)
     if(_nx_a32_defa_idx GREATER_EQUAL 0)

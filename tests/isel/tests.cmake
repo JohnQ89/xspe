@@ -1162,7 +1162,7 @@ xspe_eval_test(isel_pica ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 # the PS1's blend modes matched onto the PICA's blend unit (PICA-BLEND-MATCH): searched, proved by SAT
 xspe_eval_test(isel_picabl ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/picabl.lisp)
 # AArch32 host tiles derived from src/isa/arm/a32 DEFINSNs (src/isel/a32.lisp): semantic soundness and encode/decode round-trip
-xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 "v7a;v5te" ${XSPE_A32})
+xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 "v7a;v5te" ${XSPE_A32_FLAT})
 # Form and compound tile lengths against the descriptions' encoders.
 xspe_m6502_files(isel_size_m65 "mos6502;w65c816" OFF)
 xspe_eval_test(isel_encoded_size ${XSPE_CORE} ${isel_size_m65} ${isel_a32_host} ${isel_m68kx86_files}
@@ -1174,7 +1174,7 @@ xspe_eval_test(isel_a32tiles ${XSPE_CORE} ${isel_a32_host} ${PROJECT_SOURCE_DIR}
 # a32names.lisp lists, checked on samples, the conditions' plans, and each
 # covering proved by SAT (a32x86p.lisp); on the Vita's model, a9, whatever the
 # build's XSPE_A32_MODELS
-xspe_isa_with_models(isel_a32_a9 a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
+xspe_isa_with_models(isel_a32_a9 a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32_FLAT})
 set(isel_a32x86_lisp ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A32X86}
     ${CMAKE_CURRENT_LIST_DIR}/a32h.lisp ${CMAKE_CURRENT_LIST_DIR}/a32names.lisp)
 xspe_eval_test(isel_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32.lisp)
