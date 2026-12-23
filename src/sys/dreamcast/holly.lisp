@@ -14,6 +14,7 @@
 (defconstant +ist-vblank-in+       #x00000008)
 (defconstant +ist-vblank-out+      #x00000010)
 (defconstant +ist-hblank-in+       #x00000020)
+(defconstant +ist-yuv-done+        #x00000040)
 (defconstant +ist-opaque+          #x00000080)
 (defconstant +ist-opaquemod+       #x00000100)
 (defconstant +ist-trans+           #x00000200)
@@ -31,9 +32,13 @@
 ;;; Forward notinline stubs for subsystem entry points
 ;;; ---------------------------------------------------------------------------
 
-(declaim (notinline ta-fifo-write32 maple-dma-start gdrom-dma-start))
+(declaim (notinline ta-fifo-write32 ta-yuv-write32 maple-dma-start gdrom-dma-start))
 
 (defun ta-fifo-write32 (pa v)
+  (declare (type u32 pa v) (ignore pa v))
+  nil)
+
+(defun ta-yuv-write32 (pa v)
   (declare (type u32 pa v) (ignore pa v))
   nil)
 
@@ -282,9 +287,20 @@
                    (da  (logand (+ dst (* 4 w)) #x1FFFFFFF))
                    (val (mem-read 32 (+ +ram+ sa) :le)))
               (declare (type u32 sa da val))
-              (if (and (>= da #x10000000) (< da #x11000000))
-                  (ta-fifo-write32 da val)
-                  (mem-write 32 (+ +vram+ (logand da #x007FFFFF)) val :le)))))
+              (cond
+                ((and (>= da #x10000000) (< da #x10800000))
+                 (ta-fifo-write32 da val))
+                ((and (>= da #x10800000) (< da #x11000000))
+                 (ta-yuv-write32 da val))
+                ((and (>= da #x11000000) (< da #x12000000))
+                 (let* ((lm (if (< da #x11800000) (logand *sb-lmmode0* 1) (logand *sb-lmmode1* 1)))
+                        (voff (if (= lm 1)
+                                  (logior (ash (logand da #x3FFFFC) 1) (ash (logand da #x400000) -20))
+                                  (logand da #x007FFFFF))))
+                   (declare (type u32 lm voff))
+                   (mem-write 32 (+ +vram+ voff) val :le)))
+                (t
+                 (mem-write 32 (+ +vram+ (logand da #x007FFFFF)) val :le))))))
         nil)
     (setq *sb-c2dstat* (wrap 32 (+ *sb-c2dstat* len)))
     (setq *dmac-sar2*  (wrap 32 (+ *dmac-sar2* len)))
@@ -300,7 +316,7 @@
 
 (defun holly-pvr-dma ()
   (let* ((src (logand *sb-pdstar* #x00FFFFE0))
-         (dst (logand *sb-pdstap* #x007FFFE0))
+         (dst (logand *sb-pdstap* #x1FFFFFE0))
          (len (logand *sb-pdlen* #x00FFFFE0))
          (dir *sb-pddir*))
     (declare (type u32 src dst len dir))
@@ -309,14 +325,23 @@
           (declare (type u32 words))
           (dotimes (w words)
             (let* ((sa  (logand (+ src (* 4 w)) #x00FFFFFF))
-                   (da  (logand (+ dst (* 4 w)) #x007FFFFF))
-                   (val (if (= dir 0)
-                            (mem-read 32 (+ +ram+ sa) :le)
-                            (mem-read 32 (+ +vram+ da) :le))))
-              (declare (type u32 sa da val))
-              (if (= dir 0)
-                  (mem-write 32 (+ +vram+ da) val :le)
-                  (mem-write 32 (+ +ram+ sa) val :le))))
+                   (da  (logand (+ dst (* 4 w)) #x1FFFFFFF))
+                   (voff (cond
+                           ((and (>= da #x11000000) (< da #x12000000))
+                            (vram-off-ta da))
+                           ((or (and (>= da #x04000000) (< da #x04800000))
+                                (and (>= da #x06000000) (< da #x06800000)))
+                            (logand da #x007FFFFF))
+                           (t (vram-off-32 (logand da #x007FFFFF))))))
+              (declare (type u32 sa da voff))
+              (cond
+                ((and (= dir 0) (>= da #x10000000) (< da #x10800000))
+                 (ta-fifo-write32 da (mem-read 32 (+ +ram+ sa) :le)))
+                ((= dir 0)
+                 (mem-write 32 (+ +vram+ voff) (mem-read 32 (+ +ram+ sa) :le) :le))
+                (t
+                 (mem-write 32 (+ +ram+ sa) (mem-read 32 (+ +vram+ voff) :le) :le)
+                 (dc-note-ram-write sa)))))
           nil)
         nil)
     (setq *sb-pdstar* (wrap 32 (+ *sb-pdstar* len)))
@@ -346,7 +371,9 @@
               (declare (type u32 sa da val))
               (if (= dir 0)
                   (mem-write 32 (+ +aica-ram+ da) val :le)
-                  (mem-write 32 (+ +ram+ sa) val :le))))
+                  (progn
+                    (mem-write 32 (+ +ram+ sa) val :le)
+                    (dc-note-ram-write sa)))))
           nil)
         nil)
     (setq *sb-adstar* (wrap 32 (+ *sb-adstar* len)))

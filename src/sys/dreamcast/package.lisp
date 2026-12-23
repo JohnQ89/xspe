@@ -54,6 +54,15 @@
    #:*audio-on*
    #:*maple-dma-count*
    #:*gd-sectors-read*
+   #:*dc-disc-open*
+   #:*bios-call-count*
+   #:*gdc-read-count*
+   #:dc-disc-open-arg
+   #:dc-disc-boot-image
+   #:dc-disc-arg-p
+   #:bios-reset
+   #:bios-install-hle
+   #:dc-bios-syscall
    #:image-load
    #:image-parse-bytes
    #:bios-load

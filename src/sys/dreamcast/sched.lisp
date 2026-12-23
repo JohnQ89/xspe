@@ -64,6 +64,27 @@
 (defparameter *frame-done* 0)
 (defparameter *aica-armed* 0)
 
+;; Watch 4-byte words across 16 MiB RAM (P0/P1/P2 views) for exact per-word code invalidation
+(define-code-watch :base #x0C000000 :bytes #x01000000 :line-shift 2 :views (0 #x80000000 #xA0000000))
+
+(defun dc-mark-code-line (off)
+  "Mark the 32-byte SH-4 icache line containing RAM offset OFF as translated code."
+  (declare (type u32 off))
+  (code-mark (+ #x0C000000 (logand off #x00FFFFFF)))
+  nil)
+
+(defun dc-note-ram-write (off)
+  "Queue the 32-byte SH-4 icache line containing RAM offset OFF if it holds translated code."
+  (declare (type u32 off))
+  (code-line-check (+ #x0C000000 (logand off #x00FFFFFF)))
+  nil)
+
+(defun dc-note-ram-range (off len)
+  "Check every 32-byte line in [OFF, OFF+LEN) for translated code invalidation."
+  (declare (type u32 off len))
+  (code-range-check (+ #x0C000000 (logand off #x00FFFFFF)) len)
+  nil)
+
 (defconstant +ev-spg+ 0)
 (defconstant +ev-aica+ 1)
 
