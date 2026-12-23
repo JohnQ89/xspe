@@ -1085,7 +1085,7 @@
                                   (:host-cached   (amr-block recs recs-total :reads))
                                   (:host-wc       (amr-block recs recs-total :writes))
                                   (:device-mapped (amr-block recs recs-total :mapped)))
-                                -1)
+                                0)
               *amr-bo-out*  (amr-block out out-total :reads)
               *amr-bo-rb*   (amr-block readback rb-bytes :reads))
         (when (or (= ib-ok 0) (= *amr-bo-ib* 0) (= *amr-bo-sh* 0) (= *amr-bo-ka* 0)
