@@ -88,6 +88,7 @@
 (defun mx-comp-gmmu-store-sub (st ea size v)
   "store subword (0/1 byte, 2/3 halfword) V to 40-bit GMMU address EA"
   (declare (type mx-comp-state st) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size v))
+  (mx-comp-before-access ea (if (< size 2) 1 2))
   (if (< size 2)
       (progn (mx-write8 ea (logand v #xFF)) (mx-comp-note-write st ea 1))
       (progn
@@ -695,7 +696,7 @@
 
        (defun mx-comp-launch (p ch)
          "execute a Maxwell compute dispatch (*MX-LAUNCH-*) on channel CH against 40-bit GMMU memory"
-         (declare (type present:present p) (type (unsigned-byte 32) ch))
+         (declare (type present:present p) (type (unsigned-byte 32) ch) (ignore p))
          (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
                 (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
                 (n-thr (* tx ty tz))
@@ -703,7 +704,8 @@
            (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr) (type (unsigned-byte 64) code))
            (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr +mx-comp-max-threads+) (= code 0))
              (return-from mx-comp-launch nil))
-           (when (= (present:pr-open p) 1) (mx-flush-all-targets))
+           (mx-i2m-flush-all)
+           (mx-comp-clean-reset)
            ;; copy bound constant buffers c[0..7] into *sm53-cb*
            (dotimes (b 8)
              (when (logbitp b *mx-launch-cb-on*)
@@ -712,6 +714,7 @@
                       (nw (ash sz -2))
                       (base (* b isa.nvsass::+cb-words+)))
                  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
+                 (when (> sz 0) (mx-comp-before-access addr sz))
                  (dotimes (k nw)
                    (setf (aref isa.nvsass::*sm53-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
            (isa.nvsass::sm53-launch-handles)
@@ -775,8 +778,7 @@
                            (setf (aref bar-arr ti) 0)
                            (setq any-bar 1)))
                        (when (= any-bar 0) (return)))))))
-             (when (< (mxc-wr-lo st) (mxc-wr-hi st))
-               (mx-wrote (mxc-wr-lo st) (- (mxc-wr-hi st) (mxc-wr-lo st))))))
+             (mx-comp-wrote (mxc-wr-lo st) (mxc-wr-hi st))))
          nil))))
 
 (mx-model-case

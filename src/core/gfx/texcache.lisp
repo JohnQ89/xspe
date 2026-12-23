@@ -56,7 +56,7 @@
 (defmacro +texcache-entries+ () 2048)
 (defmacro +texcache-ht-cap+ () 4096)
 (defmacro +texcache-ht-mask+ () 4095)
-(defmacro +texcache-buckets+ () 16384)
+(defmacro +texcache-buckets+ () 65536)
 
 (defmacro define-texcache-struct ()
   "Define texcache SoA struct with DRAM channel-decorrelating array padding (core:dram-decorrelated-length)."
@@ -64,8 +64,8 @@
          (e64 (if pad-fn (funcall pad-fn 2048 8) 2048))
          (e32 (if pad-fn (funcall pad-fn 2048 4) 2048))
          (e8  (if pad-fn (funcall pad-fn 2048 1) 2048))
-         (b64 (if pad-fn (funcall pad-fn 16384 8) 16384))
-         (b8  (if pad-fn (funcall pad-fn 16384 1) 16384)))
+         (b64 (if pad-fn (funcall pad-fn 65536 8) 65536))
+         (b8  (if pad-fn (funcall pad-fn 65536 1) 65536)))
     `(defstruct (texcache (:conc-name tcx-))
        (address (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
@@ -92,6 +92,8 @@
        (dirty-hi (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
        (used (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
+        :type (simple-array (unsigned-byte 8) (,e8)))
+       (clean (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,e8)))
        (pitch-slot (make-array 4 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
         :type (simple-array (unsigned-byte 32) (4)))
@@ -217,10 +219,12 @@
   "Expand the dirty guest byte range of texcache slot I to cover [LO, HI)."
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) lo hi))
   (let ((c *texcache*))
+    (setf (aref (tcx-clean c) i) 0)
     (when (< lo (aref (tcx-dirty-lo c) i))
       (setf (aref (tcx-dirty-lo c) i) lo))
     (when (> hi (aref (tcx-dirty-hi c) i))
       (setf (aref (tcx-dirty-hi c) i) hi)))
+  (present-tmemo-invalidate)
   nil)
 
 (defun texcache-dirty-row-band (dlo dhi level-gva level-bytes lrows bl lwb bh lpitch)
@@ -484,6 +488,7 @@
                (aref (tcx-serial c) i) 0
                (aref (tcx-hash c) i) 0
                (aref (tcx-check-serial c) i) 0
+               (aref (tcx-clean c) i) 0
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
                (aref (tcx-used c) i) 1
@@ -528,23 +533,85 @@
   (setf (aref (tcx-check-serial *texcache*) i) serial)
   nil)
 
+(declaim (type (unsigned-byte 8) *texcache-all-due*))
+(defparameter *texcache-all-due* 0 "1: other memory may lie behind the textures' addresses, so each is looked at when it is used next")
+
+(defun texcache-needs-recheck-p (i gen)
+  "1 when texcache entry I is due for a CPU-write hash recheck at the time GEN (TEXCACHE-LOOK-GEN), else 0."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (when (= *texcache-all-due* 1)
+    (setq *texcache-all-due* 0)
+    (dotimes (k (+texcache-entries+))
+      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0)))
+  (let ((next (aref (tcx-check-serial *texcache*) i)))
+    (declare (type (unsigned-byte 64) next))
+    (if (or (= next 0) (>= gen next)) 1 0)))
+
+;;; When a texture's memory is looked at again. A program's processor writes into it without a word to anybody, but only once the
+;;; card has said that it is done with it: after a signal, a job's end or a frame. So the time counts those (TEXCACHE-LOOK-GEN):
+;;; the frame above, the signals and jobs below. A texture that is new or was just written is looked at after each of them. One
+;;; that stayed the same is looked at every few frames.
+
+(declaim (type (unsigned-byte 64) *texcache-signals*))
+(defparameter *texcache-signals* 0 "how often the card has said that it is done with something")
+(defun texcache-signal () (setq *texcache-signals* (wrap 64 (+ *texcache-signals* 1))) nil)
+
+(defun texcache-look-gen (frames jobs)
+  "the time now: FRAMES so far, JOBS so far -> a number that only grows, never 0"
+  (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
+  (max 1 (logior (ash (the (unsigned-byte 64) frames) 32) (wrap 32 (+ jobs *texcache-signals*)))))
+
+(defun texcache-look-epoch (frames jobs)
+  "the same in 32 bits, for who only asks whether it is another time"
+  (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
+  (wrap 32 (+ frames jobs *texcache-signals*)))
+
+(defconstant +texcache-recheck-most+ 8
+  "the most frames between two looks at a texture whose memory did not change: as long can its old picture stay")
+
+(defun texcache-note-clean (i gen)
+  "entry I was looked at at the time GEN and is as it was. The next look: after the next signal, job or frame at first, then in 2, 4
+   and at most +TEXCACHE-RECHECK-MOST+ frames"
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (let* ((c *texcache*)
+         (n (min 64 (+ (aref (tcx-clean c) i) 1))))
+    (declare (type (unsigned-byte 8) n))
+    (setf (aref (tcx-clean c) i) n
+          (aref (tcx-check-serial c) i)
+          (if (< n 4)
+              (+ gen 1)
+              (ash (+ (ash gen -32) (min +texcache-recheck-most+ (ash 1 (min 8 (- n 3))))) 32))))
+  nil)
+
+(defun texcache-reset-clean (i gen)
+  "Reset clean-check streak for entry I after an upload or modification: looked at after the next signal, job or frame."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (let ((c *texcache*))
+    (setf (aref (tcx-clean c) i) 0
+          (aref (tcx-check-serial c) i) (+ gen 1)))
+  nil)
+
 (defun texcache-invalidate (i)
   "mark cached texture entry I stale so the caller re-uploads it"
-  (declare (type (unsigned-byte 32) i) (ignore i))
+  (declare (type (unsigned-byte 32) i))
   (let ((c *texcache*))
-    (setf *texcache-fresh* 1 (tcx-written c) (+ (tcx-written c) 1)))
+    (setf (aref (tcx-clean c) i) 0
+          *texcache-fresh* 1
+          (tcx-written c) (+ (tcx-written c) 1)))
   nil)
 
 (defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)))
-  "When cached texture SLOT is up to MAX-BYTES and hasn't been verified at SYNC-GEN, compare HASH-EXPR and invalidate on mismatch."
+  "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, compare HASH-EXPR with exponential backoff."
   `(when (and (= *texcache-fresh* 0) (<= ,size ,max-bytes)
-              (/= (texcache-check-serial ,slot) ,sync-gen))
+              (/= (texcache-needs-recheck-p ,slot ,sync-gen) 0))
      (let ((cur-hash ,hash-expr))
        (declare (type (unsigned-byte 64) cur-hash))
-       (when (/= cur-hash (texcache-hash ,slot))
-         (texcache-mark-dirty ,slot 0 #xFFFFFFFFFFFFFFFF)
-         (texcache-invalidate ,slot))
-       (texcache-set-check-serial ,slot ,sync-gen))))
+       (if (/= cur-hash (texcache-hash ,slot))
+           (progn
+             (texcache-mark-dirty ,slot 0 #xFFFFFFFFFFFFFFFF)
+             (texcache-invalidate ,slot)
+             (texcache-reset-clean ,slot ,sync-gen))
+           (texcache-note-clean ,slot ,sync-gen)))))
 
 (defun texcache-sync-gen (uploads jobs now)
   "Non-zero generation key used to revalidate CPU-writable texture cache entries."

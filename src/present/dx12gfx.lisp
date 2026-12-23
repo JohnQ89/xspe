@@ -21,7 +21,7 @@
   (gfx (make-gfx) :type gfx)
   (clear-serial 0 :type u32) (draw-serial 0 :type u32) (pso-dirty 1 :type u1)
   (color-img 0 :type u32) (depth-img 0 :type u32)
-  (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (sync-gen 1 :type u64) (last-image 0 :type u32)
+  (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (last-image 0 :type u32)
   (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
   ;; shared refusal record for texture format refusals and decoded formats
   (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
@@ -43,7 +43,7 @@
   (progs-disk-reset)
   (progs-async-reset)
   (setf (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
-        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-sync-gen s) 1 (dgx-last-image s) 0
+        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-last-image s) 0
         (dgx-made s) 0 (dgx-failed s) 0 (dgx-untranslated s) 0
         (dgx-tex-decoded s) 0
         (dgx-vp-up s) 0 (dgx-vp-off s) 0 (dgx-fp-up s) 0 (dgx-fp-off s) 0
@@ -56,7 +56,7 @@
   (declare (type present p) (type u32 cb-banks tex-units) (type dx12gfx s))
   (texcache-reset)
   (texrefusal-reset (dgx-refusal s))
-  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
+  (setf (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
   (multiple-value-bind (rs saved) (present-dx12-build-gfx-root-sig p cb-banks tex-units)
     (declare (type u64 rs saved))
     (setf (dgx-root-sig s) rs (dgx-saved-root-sig s) saved) rs))
@@ -74,7 +74,7 @@
               (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0 (aref (dgx-snap-fmt s) i) 0))))
   (setf (dgx-snap-next s) 0 (dgx-snap-used s) 0)
   (present-dx12-gpu-teardown p (dgx-root-sig s) (dgx-saved-root-sig s))
-  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0 (dgx-root-sig s) 0 (dgx-saved-root-sig s) 0) 0)
+  (setf (dgx-last-image s) 0 (dgx-root-sig s) 0 (dgx-saved-root-sig s) 0) 0)
 
 (defun present-dx12gfx-rt-snapshot (rt w h dxf &optional (s *dx12gfx*))
   "Copy attached render target RT (W x H, format DXF) into a reusable GPU snapshot image for shader reads -> image or 0."
@@ -121,8 +121,9 @@
     dst))
 
 (defun present-dx12gfx-bump-sync (&optional (s *dx12gfx*))
-  (declare (type dx12gfx s))
-  (setf (dgx-sync-gen s) (+ (dgx-sync-gen s) 1)))
+  "the card has said that it is done with something: the processor may write into textures now"
+  (declare (type dx12gfx s) (ignore s))
+  (texcache-signal))
 
 (defun present-dx12gfx-make-shader (words len)
   (declare (type (simple-array (unsigned-byte 8) (1048576)) words) (type u32 len))
@@ -414,7 +415,7 @@
   (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")))
     `(let* ((,sz ,size)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
-            (,sg (present:texcache-sync-gen (core:wrap 32 (present:pr-frames ,p)) (present:dgx-sync-gen ,s) ,job-gen)))
+            (,sg (present:texcache-look-gen (core:wrap 32 (present:pr-frames ,p)) ,job-gen)))
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
        (unless (= present:*texcache-evicted* 0)
          (present:present-srvs-drop present:*texcache-evicted*)
@@ -427,12 +428,12 @@
              (if (= ,hash-form (present:texcache-hash ,iv))
                  (progn
                    (present:texcache-uploaded ,iv)
-                   (present:texcache-set-check-serial ,iv ,sg)
+                   (present:texcache-note-clean ,iv ,sg)
                    (setq present:*texcache-fresh* 0))
                  (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
              (progn
                (present:texcache-uploaded ,iv)
-               (present:texcache-set-check-serial ,iv ,sg)
+               (present:texcache-note-clean ,iv ,sg)
                (setq present:*texcache-fresh* 0))))
        (if (= present:*texcache-fresh* 1)
            (progn
@@ -443,7 +444,7 @@
                (if (= ok 0)
                    (values (,on-refuse why) 0)
                    (progn (present:texcache-clear-dirty ,iv)
-                          (present:texcache-set-check-serial ,iv ,sg)
+                          (present:texcache-reset-clean ,iv ,sg)
                           (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
                           (values (present:texcache-image ,iv) 1)))))
            (values (present:texcache-image ,iv) 0)))))

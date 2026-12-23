@@ -89,6 +89,7 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 #define DX12P_IS_CC_UMA() CTIL_N(host_dx12_is_cc_uma)()
 #endif
 #define DX12P_SWAPCHAIN_BUFFERS 3u
+#define DX12P_TEX_UNITS 20u /* a draw's texture units: +PRESENT-TEX-UNITS+ in src/present/dx12hosts.lisp */
 #define DX12P_MAX_IMAGES 2048u
 #define DX12P_MAX_SRV_VIEWS 2048u
 #define DX12P_MAX_SAMPLER_DEFS 512u
@@ -166,14 +167,14 @@ static struct {
 	uint32_t srv_gen[DX12P_MAX_SRV_VIEWS];
 	uint8_t smp_def_used[DX12P_MAX_SAMPLER_DEFS];
 	uint32_t srv_tbl_used[DX12P_IN_FLIGHT];
-	uint64_t srv_last_keys[DX12P_IN_FLIGHT][20];
+	uint64_t srv_last_keys[DX12P_IN_FLIGHT][DX12P_TEX_UNITS];
 	uint64_t srv_last_gpu[DX12P_IN_FLIGHT];
 	int srv_last_valid[DX12P_IN_FLIGHT];
-	uint64_t srv_cache_keys[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SLOTS][20];
+	uint64_t srv_cache_keys[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SLOTS][DX12P_TEX_UNITS];
 	uint64_t srv_cache_gpu[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SLOTS];
 	uint8_t srv_cache_valid[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SLOTS];
 	uint32_t smp_tbl_count[DX12P_IN_FLIGHT];
-	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][20];
+	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][DX12P_TEX_UNITS];
 	uint32_t cbv_desc_used[DX12P_IN_FLIGHT];
 	uint32_t cbv_last_count[DX12P_IN_FLIGHT][2];
 	uint32_t cbv_last_off[DX12P_IN_FLIGHT][2][DX12P_MAX_CBV_EXTRA_BANKS];
@@ -696,14 +697,14 @@ static int make_default_root_signature(void)
 	Dx12RootSignatureDesc rs_desc;
 	memset(&srv_range, 0, sizeof srv_range);
 	srv_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_SRV;
-	srv_range.num_descriptors = 20;
+	srv_range.num_descriptors = DX12P_TEX_UNITS;
 	srv_range.base_shader_register = 0;
 	srv_range.register_space = 0;
 	srv_range.offset_from_table_start = 0;
 
 	memset(&smp_range, 0, sizeof smp_range);
 	smp_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
-	smp_range.num_descriptors = 20;
+	smp_range.num_descriptors = DX12P_TEX_UNITS;
 	smp_range.base_shader_register = 0;
 	smp_range.register_space = 0;
 	smp_range.offset_from_table_start = 0;
@@ -2426,7 +2427,7 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 {
 	struct dx12p_target *t;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-	uint32_t s;
+	uint32_t s, max_lv, lv;
 	DXGI_FORMAT fmt;
 	int is_stencil;
 	if (!P.open || !P.dev || !P.srv_cpu_heap || image == 0 || image > P.nimg || !P.img[image - 1u].res)
@@ -2438,6 +2439,8 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	if (s >= DX12P_MAX_SRV_VIEWS)
 		return 0;
 	t = &P.img[image - 1u];
+	max_lv = t->levels ? t->levels : 1u;
+	lv = (levels && levels <= max_lv) ? levels : max_lv;
 	fmt = format ? (is_stencil_srv_format((DXGI_FORMAT)format) ? (DXGI_FORMAT)format
 								   : srv_format_for_depth((DXGI_FORMAT)format))
 		     : srv_format_for_depth(t->fmt);
@@ -2449,17 +2452,17 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	srv.Shader4ComponentMapping = mapping ? mapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	if (view_type == 1u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
-		srv.Texture3D.MipLevels = levels ? levels : t->levels;
+		srv.Texture3D.MipLevels = lv;
 	} else if (view_type == 2u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-		srv.TextureCube.MipLevels = levels ? levels : t->levels;
+		srv.TextureCube.MipLevels = lv;
 	} else if (view_type == 3u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
-		srv.Texture1D.MipLevels = levels ? levels : t->levels;
+		srv.Texture1D.MipLevels = lv;
 	} else if (view_type == 4u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-		srv.Texture2DArray.MipLevels = levels ? levels : t->levels;
-		srv.Texture2DArray.ArraySize = t->layers;
+		srv.Texture2DArray.MipLevels = lv;
+		srv.Texture2DArray.ArraySize = t->layers ? t->layers : 1u;
 		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
 	} else if (view_type == 5u && t->layers >= 6u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
@@ -2467,7 +2470,7 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		srv.TextureCubeArray.NumCubes = t->layers / 6u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srv.Texture2D.MipLevels = levels ? levels : t->levels;
+		srv.Texture2D.MipLevels = lv;
 		srv.Texture2D.PlaneSlice = is_stencil ? 1u : 0u;
 	}
 	ID3D12Device_CreateShaderResourceView(
@@ -2592,8 +2595,8 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
 {
-	uint32_t eff_srv[20], eff_smp[20], u, s, tbl_idx;
-	uint64_t eff_srv_key[20];
+	uint32_t eff_srv[DX12P_TEX_UNITS], eff_smp[DX12P_TEX_UNITS], u, s, tbl_idx;
+	uint64_t eff_srv_key[DX12P_TEX_UNITS];
 	uint32_t srv_base, smp_base;
 	D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu, smp_gpu;
 	D3D12_CPU_DESCRIPTOR_HANDLE null_srv, null_smp;
@@ -2617,7 +2620,7 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	null_srv = heap_cpu_at(P.srv_cpu_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS);
 	null_smp = heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, DX12P_MAX_SAMPLER_DEFS);
 
-	for (u = 0; u < 20u; u++) {
+	for (u = 0; u < DX12P_TEX_UNITS; u++) {
 		uint32_t sv = ((mask & (1u << u)) && srv_ids) ? srv_ids[u] : 0u;
 		uint32_t sp = ((mask & (1u << u)) && smp_ids) ? smp_ids[u] : 0u;
 		eff_srv[u] = (sv >= 1u && sv <= DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS) ? sv : 0u;
@@ -2631,7 +2634,7 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 		uint32_t h = 2166136261u;
 		uint32_t base_slot, put_slot = UINT32_MAX, k;
 		int cache_hit = 0;
-		for (u = 0; u < 20u; u++) {
+		for (u = 0; u < DX12P_TEX_UNITS; u++) {
 			h ^= (uint32_t)eff_srv_key[u];
 			h *= 16777619u;
 			h ^= (uint32_t)(eff_srv_key[u] >> 32);
@@ -2658,16 +2661,16 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 				/* Overflow safety: wrap inside half-heap */
 				srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u));
 			} else {
-				D3D12_CPU_DESCRIPTOR_HANDLE src_hs[20];
+				D3D12_CPU_DESCRIPTOR_HANDLE src_hs[DX12P_TEX_UNITS];
 				D3D12_CPU_DESCRIPTOR_HANDLE dst_h;
-				UINT dst_n = 20u;
-				srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * 20u;
-				for (u = 0; u < 20u; u++) {
+				UINT dst_n = DX12P_TEX_UNITS;
+				srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * DX12P_TEX_UNITS;
+				for (u = 0; u < DX12P_TEX_UNITS; u++) {
 					src_hs[u] = eff_srv[u] ? heap_cpu_at(P.srv_cpu_heap, P.srv_inc, eff_srv[u] - 1u) : null_srv;
 				}
 				dst_h = heap_cpu_at(P.srv_heap, P.srv_inc, srv_base);
 				ID3D12Device_CopyDescriptors(
-					P.dev, 1, &dst_h, &dst_n, 20, src_hs, NULL, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+					P.dev, 1, &dst_h, &dst_n, DX12P_TEX_UNITS, src_hs, NULL, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 				P.srv_tbl_used[s]++;
 				srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, srv_base);
 				if (put_slot == UINT32_MAX)
@@ -2691,23 +2694,23 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	}
 	if (tbl_idx == UINT32_MAX) {
 		if (P.smp_tbl_count[s] < DX12P_SMP_TABLES_PER_SLOT) {
-			D3D12_CPU_DESCRIPTOR_HANDLE src_hs[20];
+			D3D12_CPU_DESCRIPTOR_HANDLE src_hs[DX12P_TEX_UNITS];
 			D3D12_CPU_DESCRIPTOR_HANDLE dst_h;
-			UINT dst_n = 20u;
+			UINT dst_n = DX12P_TEX_UNITS;
 			tbl_idx = P.smp_tbl_count[s]++;
-			smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * 20u;
+			smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * DX12P_TEX_UNITS;
 			memcpy(P.smp_tbl_keys[s][tbl_idx], eff_smp, sizeof eff_smp);
-			for (u = 0; u < 20u; u++) {
+			for (u = 0; u < DX12P_TEX_UNITS; u++) {
 				src_hs[u] = eff_smp[u] ? heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, eff_smp[u] - 1u) : null_smp;
 			}
 			dst_h = heap_cpu_at(P.sampler_heap, P.sampler_inc, smp_base);
 			ID3D12Device_CopyDescriptors(
-				P.dev, 1, &dst_h, &dst_n, 20, src_hs, NULL, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+				P.dev, 1, &dst_h, &dst_n, DX12P_TEX_UNITS, src_hs, NULL, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 		} else {
 			tbl_idx = 0;
 		}
 	}
-	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * 20u;
+	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * DX12P_TEX_UNITS;
 	smp_gpu = heap_gpu_at(P.sampler_heap, P.sampler_inc, smp_base);
 
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
