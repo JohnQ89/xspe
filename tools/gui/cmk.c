@@ -31,6 +31,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include "spawn.h"
@@ -2595,10 +2596,11 @@ static int cm_file(Cmk *m, Strs *a)
 		size_t most = (size_t)-1;
 		int utf8 = 0;
 		for (size_t i = 3; i < a->n; i += 2) {
-			const char *v = i + 1 < a->n ? a->v[i + 1] : "";
-			if (!strcmp(a->v[i], "REGEX"))
-				r = rx(m, v);
-			else if (!strcmp(a->v[i], "LIMIT_COUNT"))
+			const char *v = i + 1 < a->n ? a->v[i + 1] : "(without a value)";
+			if (!strcmp(a->v[i], "REGEX") && i + 1 < a->n) {
+				if (!(r = rx(m, v)))
+					return ST_FATAL;
+			} else if (!strcmp(a->v[i], "LIMIT_COUNT") && *v && strspn(v, "0123456789") == strlen(v))
 				most = strtoul(v, NULL, 10);
 			else if (!strcmp(a->v[i], "ENCODING") && !strcmp(v, "UTF-8"))
 				utf8 = 1;
@@ -3288,9 +3290,10 @@ static int cm_try_compile(Cmk *m, Strs *a)
 	char *src = path_join(cur_src(m), one[0]);
 	char *out = path_join(cur_bin(m), one[2] ? one[2] : "CMakeFiles/try_compile.out");
 	char *dir = xstrdup(out), *slash = strrchr(dir, '/');
-	if (slash)
+	if (slash && slash != dir) {
 		*slash = 0;
-	mkdir_p(dir);
+		mkdir_p(dir);
+	}
 	remove(out);
 	if (object)
 		strs_push(&argv, "-c");
@@ -3305,6 +3308,8 @@ static int cm_try_compile(Cmk *m, Strs *a)
 		setvar(m, one[3], lookup(m, "__gui_try_out"));
 	setvar(m, "__gui_try_rc", NULL);
 	setvar(m, "__gui_try_out", NULL);
+	if (!one[2])
+		remove(out);
 	strs_free(&argv);
 	free(src);
 	free(out);
@@ -4028,9 +4033,12 @@ static int cm_add_target(Cmk *m, Strs *a, int lib)
 	size_t i = 1;
 	int kind = lib ? TGT_OBJLIB : TGT_EXE;
 	if (lib && i < a->n) {
-		if (!strcmp(a->v[i], "INTERFACE") || !strcmp(a->v[i], "SHARED") || !strcmp(a->v[i], "MODULE"))
+		if (!strcmp(a->v[i], "INTERFACE") || !strcmp(a->v[i], "MODULE"))
 			return fail(m, "add_library(%s): only OBJECT and STATIC libraries are made here", a->v[i]);
-		if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC"))
+		/* (tools/cbcaot has one on macOS and on AArch64, which no kit of the menu waits for) */
+		if (!strcmp(a->v[i], "SHARED"))
+			kind = TGT_SHARED;
+		if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC") || kind == TGT_SHARED)
 			i++;
 	}
 	Target *t = new_target(m, a->v[0], kind);
@@ -4693,6 +4701,17 @@ static int run_file(Cmk *m, const char *path)
 	return rc == ST_FATAL ? ST_FATAL : ST_OK;
 }
 
+void cmk_host(Cmk *m, const char *sysname)
+{
+	int win = !strcmp(sysname, "Windows");
+	cmk_set(m, win ? "WIN32" : "UNIX", "1");
+	cmk_set(m, win ? "CMAKE_HOST_WIN32" : "CMAKE_HOST_UNIX", "1");
+	if (!strcmp(sysname, "Darwin")) {
+		cmk_set(m, "APPLE", "1");
+		cmk_set(m, "CMAKE_HOST_APPLE", "1");
+	}
+}
+
 /* FILE:LINE: COMMAND for each command that neither this reader nor a function or macro of the
    FILEs has: where a kit's configure would stop if it came there. 1 when a FILE cannot be read */
 int cmk_unknown(int n, char **paths)
@@ -4954,8 +4973,9 @@ int cmk_main(int argc, char **argv, const char *self)
 	cmk_set(m, "CMAKE_COMMAND", self);
 	cmk_set(m, "CMAKE_CURRENT_SOURCE_DIR", cwd);
 	cmk_set(m, "CMAKE_CURRENT_BINARY_DIR", cwd);
-	cmk_set(m, "CMAKE_HOST_UNIX", "1");
-	cmk_set(m, "UNIX", "1");
+	struct utsname u;
+	uname(&u);
+	cmk_host(m, u.sysname);
 	cmk_set(m, "CMAKE_SCRIPT_MODE_FILE", abs);
 	int rc = cmk_include(m, abs);
 	if (rc)

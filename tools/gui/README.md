@@ -578,7 +578,8 @@ files and does not copy any of them.
    (`CMAKE_C_COMPILER_LOADED`): `try_compile`, the `modules/`, and with them
    the headers of the system that the kit is for (`cmake/hostos.cmake`, the
    network). The size of a pointer (`CMAKE_SIZEOF_VOID_P`) is read out of that
-   first program.
+   first program. `WIN32`, or `UNIX` and on macOS `APPLE` too, are set for the
+   system that the builder runs on, and the kit is for that system.
 2. **Configure.** `cmk.c` reads the CMake language ([CMAKE]) and runs the
    top `CMakeLists.txt`. It starts with the cache that a first
    `cmake -S SRC -B OUT` would have, plus these settings:
@@ -647,7 +648,8 @@ of `cmake/`, `src/` and `tools/`: a command that no kit of the menu comes to
 stands there with the reason. `gui_builder_trycompile` configures one small
 project with CMake and with the reader and compares the answers. Only the
 target types the kit uses are built: executables, OBJECT and STATIC
-libraries, and custom commands and targets.
+libraries, and custom commands and targets. A SHARED library is known, and
+refused by name when something that is built waits for it.
 
 ## Files
 

@@ -18,7 +18,7 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
     # and what it answers for try_compile and file(STRINGS) is what CMake answers, the host's network by its headers too
     add_test(NAME gui_builder_trycompile
         COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DTREE=${CMAKE_CURRENT_LIST_DIR}/trycompile
-            -DGENERATOR=${CMAKE_GENERATOR} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-trycompile
+            -DCC=${CMAKE_C_COMPILER} -DGENERATOR=${CMAKE_GENERATOR} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-trycompile
             -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
     add_test(NAME gui_builder_commands
         COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DCOMMANDS=ON -DSRC=${PROJECT_SOURCE_DIR}

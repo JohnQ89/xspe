@@ -428,5 +428,3 @@ XSPE_XMB_RELEASE:STRING
 XSPE_XSTORMY16_MODEL:STRING
 // Xtensa configuration: src/isa/xtensa/model/<model>.lisp
 XSPE_XTENSA_MODEL:STRING
-// Path to a program.
-kit_report_clang:FILEPATH

@@ -6,7 +6,7 @@
 # answers.txt. With COMMANDS, no CMake file on the way to a kit has a command that the builder does not know, in the
 # branches of other machines too; those that it never comes to are below, each with its reason.
 # cmake -DBUILDER=<xmbtools> [-DSCRIPT=<file>] [-DMACHINE=<name> -DSRC=<tree> -DOUT=<dir>]
-#   [-DTREE=<folder> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>] -P builder.cmake
+#   [-DTREE=<folder> -DCC=<C compiler> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>] -P builder.cmake
 cmake_minimum_required(VERSION 3.28)
 if(SCRIPT)
     execute_process(COMMAND ${CMAKE_COMMAND} -P ${SCRIPT} RESULT_VARIABLE want_rc OUTPUT_VARIABLE want ERROR_VARIABLE want)
@@ -36,11 +36,11 @@ if(TREE)
     string(ASCII 13 cr)
     string(ASCII 195 169 e)
     file(WRITE ${OUT}/text "first;half\n\nlast${e}letter\ttab${b1}after 1${b1}${b1}\n${cr}line${cr}\n Space\nl2\nno end")
-    execute_process(COMMAND ${CMAKE_COMMAND} -G ${GENERATOR} -S ${OUT}/tree -B ${OUT}/want -DCMAKE_C_COMPILER=cc
+    execute_process(COMMAND ${CMAKE_COMMAND} -G ${GENERATOR} -S ${OUT}/tree -B ${OUT}/want -DCMAKE_C_COMPILER=${CC}
             -DXSPE_SRC=${SRC} -DTEXT=${OUT}/text
         RESULT_VARIABLE want_rc OUTPUT_VARIABLE want_text ERROR_VARIABLE want_text)
     execute_process(COMMAND ${BUILDER} --build tree --configure-only --src ${OUT}/tree --out ${OUT}/got
-            -D CMAKE_C_COMPILER=cc -D XSPE_SRC=${SRC} -D TEXT=${OUT}/text
+            -D CMAKE_C_COMPILER=${CC} -D XSPE_SRC=${SRC} -D TEXT=${OUT}/text
         RESULT_VARIABLE got_rc OUTPUT_VARIABLE got_text ERROR_VARIABLE got_text)
     if(NOT want_rc EQUAL 0 OR NOT got_rc EQUAL 0)
         message(FATAL_ERROR "${TREE}:\n--- CMake (${want_rc})\n${want_text}--- the builder (${got_rc})\n${got_text}")
@@ -50,6 +50,26 @@ if(TREE)
     if(NOT got STREQUAL want)
         message(FATAL_ERROR "${TREE}:\n--- CMake\n${want}--- the builder\n${got}")
     endif()
+    # the program to its end, and it runs
+    execute_process(COMMAND ${BUILDER} --build tree --src ${OUT}/tree --out ${OUT}/got -D CMAKE_C_COMPILER=${CC}
+            -D XSPE_SRC=${SRC} -D TEXT=${OUT}/text
+        RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    string(REGEX MATCH "== made ([^\n]+)" made "${text}")
+    if(NOT rc EQUAL 0 OR NOT made)
+        message(FATAL_ERROR "${TREE}: the builder's program: ${rc}\n${text}")
+    endif()
+    execute_process(COMMAND ${CMAKE_MATCH_1} RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    if(NOT rc EQUAL 0 OR NOT text STREQUAL "TRYCOMPILE:made\n")
+        message(FATAL_ERROR "${CMAKE_MATCH_1}: ${rc}\n${text}")
+    endif()
+    # an expression that is none, and an option without its value, stop the builder: nothing is read as if they were not there
+    foreach(words "REGEX [[(]]" "REGEX" "LIMIT_COUNT" "LIMIT_COUNT few" "LIMIT_COUNT -1")
+        file(WRITE ${OUT}/refused.cmake "file(STRINGS ${OUT}/text lines ${words})\nmessage(\"\${lines}\")\n")
+        execute_process(COMMAND ${BUILDER} -P ${OUT}/refused.cmake RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+        if(rc EQUAL 0 OR NOT text MATCHES "refused.cmake:1: file\\(\\): (file\\(STRINGS\\)|the regular expression)")
+            message(FATAL_ERROR "the builder takes file(STRINGS ... ${words}): ${rc}\n${text}")
+        endif()
+    endforeach()
 endif()
 if(COMMANDS)
     set(never
