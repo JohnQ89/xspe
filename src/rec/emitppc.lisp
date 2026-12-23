@@ -800,7 +800,7 @@
         (mem width k0)))
   nil)
 
-(defun rec-emit-ram-write (width v k1 high &optional (bswap 0))
+(defun rec-emit-ram-write (width v k1 high bswap)
   "store the low WIDTH bits of V in guest memory at the offset K1 (WIDTH 128: V's 64, then the state slot's at HIGH):
    as a little-endian guest has them, byte-reversed here, or (BSWAP 1) as a big-endian one"
   (declare (type u32 width high) (type u8 v k1 bswap))

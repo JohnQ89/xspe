@@ -479,18 +479,25 @@
        (rec-state-out high 64 k1)))
   nil)
 
-(defun rec-emit-ram-write (width v k1 high)
-  "write WIDTH bits of V (and HIGH state slot for 128-bit) to guest RAM offset K1"
-  (declare (type u32 width high) (type u8 v k1))
-  (case width
-    (8 (rec-a64-mem 0 8 v k1))
-    (16 (rec-a64-mem 0 16 v k1))
-    (32 (rec-a64-mem 0 32 v k1))
-    (64 (rec-a64-mem 0 64 v k1))
-    (t (rec-a64-mem 0 64 v k1)
-       (rec-a64-ctx 8 1 v high)
-       (rec-a64 (a64-add-word 32 k1 k1 8))
-       (rec-a64-mem 0 64 v k1)))
+(defun rec-emit-ram-write (width v k1 high bswap)
+  "write WIDTH bits of V (and HIGH state slot for 128-bit) to guest RAM offset K1, optional BSWAP"
+  (declare (type u32 width high) (type u8 v k1 bswap))
+  (let ((val v))
+    (declare (type u8 val))
+    (when (= bswap 1)
+      (case width
+        (16 (rec-a64-rev16 +a64-ip1+ v) (setq val +a64-ip1+))
+        (32 (rec-a64-rev32 +a64-ip1+ v) (setq val +a64-ip1+))
+        (64 (rec-a64-rev64 +a64-ip1+ v) (setq val +a64-ip1+))))
+    (case width
+      (8 (rec-a64-mem 0 8 val k1))
+      (16 (rec-a64-mem 0 16 val k1))
+      (32 (rec-a64-mem 0 32 val k1))
+      (64 (rec-a64-mem 0 64 val k1))
+      (t (rec-a64-mem 0 64 v k1)
+         (rec-a64-ctx 8 1 v high)
+         (rec-a64 (a64-add-word 32 k1 k1 8))
+         (rec-a64-mem 0 64 v k1))))
   nil)
 
 (defun rec-emit-window-access (store width r idx base bswap)

@@ -111,8 +111,17 @@
         (rec-patch-rel32 done))))
   nil)
 
-;; a store through the map: none (mips.lisp, DEFINE-REC-RAM-WRITE: RDRAM holds code)
-(define-rec-ram-write)
+;; A store to RDRAM through KSEG0/KSEG1: native on 64-bit hosts in HLE builds without Voodoo2
+;; (LLE needs RDP ninth-bit hidden-write; Voodoo2 needs RV-RDRAM-WRITTEN; MI repeat mode steps
+;; via the interpreter in cpu-steps). A marked code line exits to the interpreter.
+(defmacro define-n64-ram-write ()
+  (if (or (find-package :isa.voodoo) (rec-i386-p))
+      '(define-rec-ram-write)
+      '(build-case
+         (:hle (define-rec-ram-write :sext32 :align (:range #xDFFFFFFF #x80000000 sys.n64::*rdram-size*)
+                                     :bswap (:code :sys.n64)))
+         (t (define-rec-ram-write)))))
+(define-n64-ram-write)
 
 ;;; A load from RDRAM. The machine's host map (src/sys/n64/rdram.lisp): a
 ;;; KSEG0 or KSEG1 address whose physical one is in RDRAM is at guest
@@ -254,6 +263,12 @@
   (sys.n64::n64-exception cpu)
   1)
 
+(defmacro rec-repeat-armed-p ()
+  "true when MI repeat mode is armed in a full N64 machine build (bus.lisp), nil in standalone VR4300 stubs"
+  (if (macro-function 'sys.n64::repeat-armed-p)
+      '(sys.n64::repeat-armed-p)
+      nil))
+
 (defmacro rec-interp-steps (cpu cpi)
   (if (fboundp 'sys.n64::cpu-interp-steps)
       `(sys.n64::cpu-interp-steps ,cpu ,cpi)
@@ -275,7 +290,7 @@
              (setq *rec-step-next* 0)
              (rec-interp-steps cpu cpi))
             ((or (/= (isa.mips::mips-bd cpu) 0) (= (rec-phys pc) #xFFFFFFFF)
-                 (= *rec-step-next* 1))
+                 (= *rec-step-next* 1) (rec-repeat-armed-p))
              (setq *rec-step-next* 0)
              (rec-step-one cpu))
             ((/= (rec-self-loop pc) 0)
@@ -380,6 +395,7 @@
                                 (/= (rec-phys at) #xFFFFFFFF) (= (rec-self-loop at) 0)
                                 ;; a thunk site: the run loop's (CPU-STEPS)
                                 (= (aref sys.n64.libultra::*ultra-at* (ash (logand at #x7FFFFF) -2)) 0)
+                                (not (rec-repeat-armed-p))
                                 (not (isa.mips::vr4300-interrupt-p cpu))))))))))
     (if (= total 0)
         (progn (setq *rec-step-next* 0) (rec-step-one cpu))

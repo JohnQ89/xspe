@@ -2,7 +2,8 @@ ok vr4300 alu
 ok vr4300 br-taken
 ok vr4300 br-nottaken
 ok vr4300 loads
+ok vr4300 stores-decode
 ok rsp alu
 ok rsp dmem
 ok rsp br
-rec_n64_ppc: 7 passed, 0 failed
+rec_n64_ppc: 8 passed, 0 failed

@@ -232,33 +232,54 @@
      writes, H the high 64 bits of a 128-bit write (else nil); nil for
      another instruction"
     (when isa.mips::*mips-bus*
-      (multiple-value-bind (w traps) (mips-writes insn)
-        (let ((w (drop-place-reads w)))
-          (when (and (= (length w) 1) (consp (car (first w))) (eq (car (car (first w))) :effect)
-                     (not (member :unknown traps)))
-            (let* ((e (cdr (first w)))
-                   (p (format nil "~A-WRITE" (symbol-name isa.mips::*mips-bus*)))
-                   (name (and (consp e) (symbolp (car e)) (= (length e) 3) (symbol-name (car e))))
-                   (n (and name (> (length name) (length p)) (string= p (subseq name 0 (length p)))
-                           (parse-integer name :start (length p) :junk-allowed t)))
-                   (x (and (member n '(8 16 32 64 128)) (third e))))
-              (when (and x (< n 32))
-                ;; the data lines (wrap 32 (ash V S)): V
-                (setq x (and (consp x) (eq (car x) 'wrap) (eql (second x) 32) (consp (third x))
-                             (eq (car (third x)) 'ash) (= (length (third x)) 3)
-                             (second (third x)))))
-              (let ((high nil))
-                (when (and x (= n 128))
-                  ;; (wrap 128 (logior (ash H 64) L)): the value L, the high half H a register of a file
-                  ;; ((:rf FILE field)) a block reads from the state
-                  (let* ((y (and (consp x) (eq (car x) 'wrap) (eql (second x) 128) (third x)))
-                         (terms (and (consp y) (eq (car y) 'logior) (= (length y) 3) (cdr y)))
-                         (hi (find-if (lambda (u) (and (consp u) (eq (car u) 'ash) (eql (third u) 64))) terms))
-                         (h (and hi (second hi))))
-                    (setq high (and h (consp h) (eq (car h) :rf) (= (length h) 3) (symbolp (third h)) h)
-                          x (and high (find-if-not (lambda (u) (eq u hi)) terms)))))
-                (when x
-                  (list :n n :va (second e) :value x :high high :traps traps))))))))))
+      (let* ((p (format nil "~A-WRITE" (symbol-name isa.mips::*mips-bus*)))
+             (*guarded-effects*
+              (append (mapcar (lambda (n) (format nil "~A~D" p n)) '(8 16 32 64 128))
+                      *guarded-effects*)))
+        (multiple-value-bind (w traps) (mips-writes insn)
+          (let ((w (remove-if (lambda (x)
+                                (and (consp (car x)) (eq (car (car x)) :effect)
+                                     (member (symbol-name (second (car x)))
+                                             '("MIPS-EXC" "VR4300-TRANSLATE") :test #'string=)))
+                              (drop-place-reads w))))
+            (when (and (= (length w) 1) (consp (car (first w))) (eq (car (car (first w))) :effect)
+                       (not (member :unknown traps)))
+              (let* ((raw (cdr (first w)))
+                     ;; the VR4300 guards the write with (= (mips-exc cpu) 0) around VR4300-TRANSLATE
+                     (e (if (and (consp raw) (eq (car raw) 'if) (= (length raw) 4)
+                                 (equal (second raw) '(= (isa.mips:mips-exc core:cpu) 0))
+                                 (eq (fourth raw) :none))
+                            (third raw)
+                            raw))
+                     (name (and (consp e) (symbolp (car e)) (= (length e) 3) (symbol-name (car e))))
+                     (n (and name (> (length name) (length p)) (string= p (subseq name 0 (length p)))
+                             (parse-integer name :start (length p) :junk-allowed t)))
+                     (a (and (member n '(8 16 32 64 128)) (second e)))
+                     (va (cond
+                           ((and (consp a) (eq (car a) 'wrap) (eql (second a) 32) (consp (third a))
+                                 (symbolp (car (third a)))
+                                 (string= (symbol-name (car (third a))) "VR4300-TRANSLATE"))
+                            (destructuring-bind (va acc size fault) (cddr (third a))
+                              (and (eql acc 1) (eql (* 8 size) n) (equal va fault) va)))
+                           (t a)))
+                     (x (and va (third e))))
+                (when (and x (< n 32))
+                  ;; the data lines (wrap 32 (ash V S)): V
+                  (setq x (and (consp x) (eq (car x) 'wrap) (eql (second x) 32) (consp (third x))
+                               (eq (car (third x)) 'ash) (= (length (third x)) 3)
+                               (second (third x)))))
+                (let ((high nil))
+                  (when (and x (= n 128))
+                    ;; (wrap 128 (logior (ash H 64) L)): the value L, the high half H a register of a file
+                    ;; ((:rf FILE field)) a block reads from the state
+                    (let* ((y (and (consp x) (eq (car x) 'wrap) (eql (second x) 128) (third x)))
+                           (terms (and (consp y) (eq (car y) 'logior) (= (length y) 3) (cdr y)))
+                           (hi (find-if (lambda (u) (and (consp u) (eq (car u) 'ash) (eql (third u) 64))) terms))
+                           (h (and hi (second hi))))
+                      (setq high (and h (consp h) (eq (car h) :rf) (= (length h) 3) (symbolp (third h)) h)
+                            x (and high (find-if-not (lambda (u) (eq u hi)) terms)))))
+                  (when x
+                    (list :n n :va va :value x :high high :traps traps)))))))))))
 
 ;; Windows. The RSP's loads and stores reach its DMEM, 4 KiB of guest memory
 ;; at 0400_0000h, each byte's address cut to 12 bits (src/isa/mips/rsp.lisp,
