@@ -47,7 +47,9 @@
 #define CTIL_POOL_FN static
 #endif
 
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(__xspe_cc__)
+#define CTIL_POOL_PAUSE() ((void)0) /* xcc (tools/xcc) has no built-in for it */
+#elif defined(__x86_64__) || defined(__i386__)
 #define CTIL_POOL_PAUSE() __builtin_ia32_pause()
 #elif defined(__aarch64__)
 #define CTIL_POOL_PAUSE() __asm__ __volatile__("yield")
