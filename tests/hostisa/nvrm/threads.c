@@ -1,11 +1,14 @@
-/* threads.c - concurrent threads on the nvrm resolute's arg block, errno and map table (#4235).
+/* threads.c - concurrent threads on the nvrm resolute's arg block, errno and map table (#4235, #4245).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Four threads hammer host_nvrm_arg_*, host_nvrm_errno and host_nvrm_map/unmap at once:
+ * Six threads hammer host_nvrm_arg_*, host_nvrm_errno and host_nvrm_map/unmap at once:
  *   1. Each thread fills its 16 KiB argument block and sets a distinct last_errno; no other
  *      thread's writes or ioctl/open errors may overwrite them.
  *   2. Each thread repeatedly maps, writes, reads and unmaps its own private file in the shared
  *      maps[NVRM_MAPS] table; two threads must never take the same slot.
+ *   3. All six threads race for 8 maps each (48 > 32 slots) per round so the table fills,
+ *      verifying exact 32/16 split, unique slots, ENOMEM on refusal, and zero leaked VMAs in
+ *      /proc/self/maps (proving refused maps are munmap'd).
  */
 #if !defined(__FreeBSD__)
 #define _POSIX_C_SOURCE 200809L
@@ -33,13 +36,20 @@ void CTIL_N(trap)(const char *msg, const char *where)
 
 void CTIL_N(host_write_host_string)(const char *s) { (void)s; }
 
-#define NTHREADS 4u
+#define NTHREADS 6u
 #define ARG_ROUNDS 4000u
 #define MAP_ROUNDS 2000u
+#define FULL_ROUNDS 200u
+#define FULL_PER_THREAD 8u
+#define NVRM_TABLE_SLOTS 32u
 #define MAP_BYTES 4096u
+#define BACKING_PREFIX "/tmp/xspe-nvrm-thr-"
 
 static int failed;
 static pthread_barrier_t gate;
+static uint32_t round_ok;
+static uint32_t round_refused;
+static uint32_t round_mask;
 
 static void fail(const char *what, uint32_t tid, uint32_t round)
 {
@@ -49,7 +59,7 @@ static void fail(const char *what, uint32_t tid, uint32_t round)
 
 static int make_backing_fd(void)
 {
-    char tmpl[] = "/tmp/xspe-nvrm-thr-XXXXXX";
+    char tmpl[] = BACKING_PREFIX "XXXXXX";
     int fd = mkstemp(tmpl);
     if (fd < 0)
         return -1;
@@ -61,18 +71,36 @@ static int make_backing_fd(void)
     return fd;
 }
 
+static uint32_t count_leaked_maps(void)
+{
+    FILE *fp = fopen("/proc/self/maps", "r");
+    char line[512];
+    uint32_t n = 0;
+    if (!fp)
+        return 0;
+    while (fgets(line, sizeof line, fp)) {
+        if (strstr(line, BACKING_PREFIX))
+            n++;
+    }
+    fclose(fp);
+    return n;
+}
+
 static void *worker(void *arg_p)
 {
     uint32_t tid = (uint32_t)(uintptr_t)arg_p;
     int fd = make_backing_fd();
     char label[32];
-    if (fd < 0) {
+    if (fd < 0)
         fail("mkstemp", tid, 0);
-        pthread_barrier_wait(&gate);
+    snprintf(label, sizeof label, "thread-%u-tag", tid);
+    /* Every thread passes the setup barrier even on mkstemp failure so none hang (#4245). */
+    pthread_barrier_wait(&gate);
+    if (__atomic_load_n(&failed, __ATOMIC_ACQUIRE)) {
+        if (fd >= 0)
+            close(fd);
         return NULL;
     }
-    snprintf(label, sizeof label, "thread-%u-tag", tid);
-    pthread_barrier_wait(&gate);
 
     /* Phase 1: argument block and last_errno isolation across threads. */
     for (uint32_t r = 0; r < ARG_ROUNDS && !__atomic_load_n(&failed, __ATOMIC_ACQUIRE); r++) {
@@ -144,6 +172,54 @@ static void *worker(void *arg_p)
         CTIL_N(host_nvrm_unmap)(m2);
     }
 
+    pthread_barrier_wait(&gate);
+
+    /* Phase 3: fill all 32 map slots (6 threads x 8 maps = 48 attempts) and exercise the
+     * full-table refusal + munmap path under contention (#4245). */
+    for (uint32_t r = 0; r < FULL_ROUNDS; r++) {
+        uint32_t got[FULL_PER_THREAD];
+        uint32_t ok = 0, ref = 0;
+        if (__atomic_load_n(&failed, __ATOMIC_ACQUIRE))
+            break;
+        for (uint32_t k = 0; k < FULL_PER_THREAD; k++) {
+            uint32_t m = CTIL_N(host_nvrm_map)(fd, 0, MAP_BYTES);
+            got[k] = m;
+            if (m != 0) {
+                if (m > NVRM_TABLE_SLOTS) {
+                    fail("full_slot_range", tid, r);
+                } else {
+                    uint32_t bit = 1u << (m - 1u);
+                    if (__atomic_fetch_or(&round_mask, bit, __ATOMIC_ACQ_REL) & bit)
+                        fail("full_dup_slot", tid, r);
+                }
+                ok++;
+            } else {
+                if (CTIL_N(host_nvrm_errno)() != ENOMEM)
+                    fail("full_enomem", tid, r);
+                ref++;
+            }
+        }
+        __atomic_fetch_add(&round_ok, ok, __ATOMIC_ACQ_REL);
+        __atomic_fetch_add(&round_refused, ref, __ATOMIC_ACQ_REL);
+        pthread_barrier_wait(&gate);
+        if (tid == 0) {
+            uint32_t tot_ok = __atomic_exchange_n(&round_ok, 0, __ATOMIC_ACQ_REL);
+            uint32_t tot_ref = __atomic_exchange_n(&round_refused, 0, __ATOMIC_ACQ_REL);
+            uint32_t mask = __atomic_exchange_n(&round_mask, 0, __ATOMIC_ACQ_REL);
+            if (tot_ok != NVRM_TABLE_SLOTS ||
+                tot_ref != NTHREADS * FULL_PER_THREAD - NVRM_TABLE_SLOTS ||
+                mask != 0xFFFFFFFFu) {
+                fail("full_counts", tid, r);
+            }
+        }
+        pthread_barrier_wait(&gate);
+        for (uint32_t k = 0; k < FULL_PER_THREAD; k++) {
+            if (got[k] != 0)
+                CTIL_N(host_nvrm_unmap)(got[k]);
+        }
+        pthread_barrier_wait(&gate);
+    }
+
     close(fd);
     return NULL;
 }
@@ -151,6 +227,7 @@ static void *worker(void *arg_p)
 int main(void)
 {
     pthread_t th[NTHREADS];
+    uint32_t leaked;
     pthread_barrier_init(&gate, NULL, NTHREADS);
     for (uint32_t i = 0; i < NTHREADS; i++) {
         if (pthread_create(&th[i], NULL, worker, (void *)(uintptr_t)i) != 0) {
@@ -161,6 +238,11 @@ int main(void)
     for (uint32_t i = 0; i < NTHREADS; i++)
         pthread_join(th[i], NULL);
     pthread_barrier_destroy(&gate);
+    leaked = count_leaked_maps();
+    if (leaked != 0) {
+        fprintf(stderr, "nvrm_threads: FAIL leaked %u backing mapping(s) in /proc/self/maps\n", leaked);
+        return 1;
+    }
     if (failed || traps) {
         fprintf(stderr, "nvrm_threads: failed=%d traps=%d\n", failed, traps);
         return 1;
