@@ -137,6 +137,185 @@
                  (setq steps (+ steps 1))))))
   nil)
 
+;;; ---- Textures ---------------------------------------------------------------------------------------
+
+;; The programs name a texture and its sampler by a handle: the word TID of the bank that SET_BINDLESS_TEXTURE names.
+;; Before a stage runs, its text is read for the texture instructions; each handle found gives a unit (the pixel program's
+;; 0 to 15, the vertex program's 16 to 19) through the pools, as on the GPU hosts, and the shared sampler does the rest.
+;; A level's place in the 40-bit space is worked out once a draw.
+(defconstant +nxsw-text-limit+ 16384 "the most words of a program read for its texture instructions")
+(declaim (type (simple-array u32 (20)) *nxsw-tx-handle* *nxsw-tx-comps*)
+         (type (simple-array u8 (20)) *nxsw-tx-bh* *nxsw-tx-bd* *nxsw-tx-bl* *nxsw-tx-srgb*)
+         (type (simple-array u64 (320)) *nxsw-tx-level*) (type (simple-array u64 (20)) *nxsw-tx-face*)
+         (type (simple-array u32 (384)) *nxsw-memo*))
+(defvar *nxsw-tx-handle* (make-array 20 :element-type 'u32 :initial-element 0))
+(defvar *nxsw-tx-comps* (make-array 20 :element-type 'u32 :initial-element 0))
+(defvar *nxsw-tx-bh* (make-array 20 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-bd* (make-array 20 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-bl* (make-array 20 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-srgb* (make-array 20 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-level* (make-array 320 :element-type 'u64 :initial-element 0) "each unit's 16 levels' GPU addresses")
+(defvar *nxsw-tx-face* (make-array 20 :element-type 'u64 :initial-element 0) "the bytes from a face to the next")
+;; a worker's last sample: a program asks for its four components one by one. 7 words of what was asked, 1 when valid, 4 of
+;; the answer
+(defvar *nxsw-memo* (make-array 384 :element-type 'u32 :initial-element 0))
+
+(defmacro nxsw-tex-insn-p (w)
+  "true for an instruction whose bits 36 to 48 name a bound handle"
+  `(or ,@(loop for name in '("TEX" "TEXS" "TLD" "TLDS" "TLD4" "TLD4S" "TXD" "TXQ" "TMML")
+               for i = (find name (core::isa-insn-list 'isa.nvsass::sm53)
+                             :key (lambda (x) (symbol-name (core::insn-name x))) :test #'string=)
+               do (unless i (error "no SM53 instruction ~A" name))
+               collect `(= (logand ,w ,(core::insn-mask i)) ,(core::insn-match i)))))
+
+(defmacro define-nxsw-texel ()
+  "NXSW-TEXEL and NXSW-TEXEL-P over every plain format, as NXSW-ATTR-LOAD"
+  (let ((entries
+          (loop for f in core::*texfmts*
+                for form = (core::texfmt-load-form
+                             f
+                             (lambda (bits off)
+                               (let ((addr (if (= off 0) 'ea `(+ ea ,off))))
+                                 (ecase bits (8 `(mx-read8 ,addr)) (16 `(nxsw-read16 ,addr)) (32 `(mx-read32 ,addr)) (64 `(nxsw-read64 ,addr)))))
+                             (lambda (k val) `(setq ,(nth k '(c0 c1 c2 c3)) (ldb (byte 32 0) ,val))))
+                when form collect (list (core::tf-code f) form))))
+    `(progn
+       (defun nxsw-texel-p (code) (declare (type u32 code)) (case code (,(mapcar #'first entries) 1) (otherwise 0)))
+       (defun nxsw-texel (code ea)
+         "the canonical value of the texel of format CODE at GPU address EA"
+         (declare (type u32 code) (type u64 ea))
+         (let ((c0 0) (c1 0) (c2 0) (c3 #x3F800000))
+           (declare (type u32 c0 c1 c2 c3))
+           (case code ,@entries (otherwise nil))
+           (vec4-bits c0 c1 c2 c3))))))
+(define-nxsw-texel)
+
+(defun nxsw-unit-places (gfx u)
+  "where unit U's levels and faces lie, and what the shared sampler reads of it"
+  (declare (type gfx gfx) (type u32 u))
+  (let* ((fmt (gs texture u format)) (comps (logand (mx-texfmt-gpu fmt) #x7F))
+         (w (gs texture u width)) (h (gs texture u height)) (d (max 1 (gs texture u depth)))
+         (n (min 16 (max 1 (gs texture u levels)))) (base (min (gs texture u base-level) (- n 1)))
+         (bl (if (= (gs texture u layout) (gfx-code texture-layout block-linear)) 1 0))
+         (bh (logand (gs texture u tile-mode) 15)) (bd (ash (gs texture u tile-mode) -4))
+         (codec (aref present::*sw-tx-codec* u)) (at (gs texture u address)) (start at))
+    (declare (type u32 fmt comps w h d n base bh bd) (type u8 bl codec) (type u64 at start))
+    (setf (aref *nxsw-tx-comps* u) comps (aref *nxsw-tx-bh* u) bh (aref *nxsw-tx-bd* u) bd (aref *nxsw-tx-bl* u) bl
+          (aref *nxsw-tx-srgb* u) (gs texture u srgb))
+    (dotimes (l n)
+      (let* ((lh (max 1 (ash h (- l)))) (ld (max 1 (ash d (- l))))
+             (wb (mx-tex-row-bytes comps (max 1 (ash w (- l))))) (rows (mx-tex-block-rows comps lh)))
+        (declare (type u32 lh ld wb rows))
+        (setf (aref *nxsw-tx-level* (+ (* 16 u) l)) at)
+        (setq at (+ at (if (= bl 1)
+                           (mx-bl-size wb rows ld (mx-mip-bh bh rows l) (mx-mip-bd bd ld l))
+                           (* (gs texture u pitch) rows ld))))))
+    ;; with levels, a face starts at a whole block of the base level's height
+    (let ((bytes (- at start)))
+      (declare (type u64 bytes))
+      (when (and (= bl 1) (> n 1))
+        (let ((block (ash 512 bh)))
+          (declare (type u64 block))
+          (setq bytes (* (ceiling bytes block) block))))
+      (setf (aref *nxsw-tx-face* u) bytes))
+    (setf (aref present::*sw-tx-width* u) w (aref present::*sw-tx-height* u) h (aref present::*sw-tx-depth* u) d
+          (aref present::*sw-tx-levels* u) n
+          (aref present::*sw-tx-bytes* u) (if (or (/= codec 0) (= (nxsw-texel-p fmt) 1)) (max 1 (mx-tex-bytes comps)) 0))
+    (when (> base 0)
+      (setf (aref present::*sw-tx-on* u) 0)
+      (when (mx-say-once 62)
+        (host-write-string "nx: a texture view that starts below its base level: not sampled") (host-newline))))
+  nil)
+
+(defun nxsw-textures-take (gfx code group first count)
+  "the handles that the program at CODE names in bank GROUP's constant buffer, and their units from FIRST on, COUNT at most"
+  (declare (type gfx gfx) (type u64 code) (type u32 group first count))
+  (dotimes (k count) (setf (aref present::*sw-tx-on* (+ first k)) 0))
+  (dotimes (w 32) (setf (aref *nxsw-memo* (+ (* 12 w) 7)) 0))
+  (let* ((bank (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d *nxsw-ch* set-bindless-texture)))
+         (idx (+ (* group 18) bank)) (n 0))
+    (declare (type u32 bank idx n))
+    (when (or (>= bank 18) (= (gs constant-buffer idx address) 0)) (return-from nxsw-textures-take nil))
+    (dotimes (i +nxsw-text-limit+)
+      ;; every fourth word is the schedule of the three behind it
+      (unless (= (logand i 3) 0)
+        (let* ((ea (+ code +nxsw-sph-bytes+ (* 8 i))) (w (nxsw-read64 ea)))
+          (declare (type u64 ea w))
+          ;; the end: nothing, or the branch to itself that a program ends in
+          (when (or (= w 0) (= w #xE2400FFFFF87000F)) (return))
+          (when (nxsw-tex-insn-p w)
+            (let ((tid (ldb (byte 13 36) w)))
+              (declare (type u32 tid))
+              (when (<= (* 4 (+ tid 1)) (gs constant-buffer idx size))
+                (let ((handle (mx-read32 (+ (gs constant-buffer idx address) (* 4 tid)))) (seen 0))
+                  (declare (type u32 handle) (type u8 seen))
+                  (setf (aref isa.nvsass::*sm53-th* tid) handle)
+                  (dotimes (k n) (when (= (aref *nxsw-tx-handle* (+ first k)) handle) (setq seen 1)))
+                  (when (and (= seen 0) (< n count))
+                    (let ((u (+ first n)))
+                      (declare (type u32 u))
+                      (setf (aref *nxsw-tx-handle* u) handle)
+                      (setq n (+ n 1))
+                      (when (= (mx-derive-texture *nxsw-ch* u handle) 1)
+                        (present::sw-texture-take gfx u)
+                        (nxsw-unit-places gfx u))))))))))))
+  nil)
+
+(defun present::present-sw-layout-p (layout)
+  (declare (type u8 layout))
+  (if (or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout block-linear))) 1 0))
+
+(defun present::present-sw-levels-p (u cube)
+  (declare (type u8 u cube) (ignorable u cube))
+  1)
+
+(defun present::present-sw-texel-value (u level x y z face)
+  "unit U's texel in the GPU's address space, an sRGB one as linear light"
+  (declare (type u8 u level face) (type u32 x y z))
+  (let* ((codec (aref present::*sw-tx-codec* u)) (comps (aref *nxsw-tx-comps* u))
+         (bx (if (= codec 0) x (ash x -2))) (by (if (= codec 0) y (ash y -2)))
+         (lh (max 1 (ash (aref present::*sw-tx-height* u) (- level)))) (ld (max 1 (ash (aref present::*sw-tx-depth* u) (- level))))
+         (wb (mx-tex-row-bytes comps (max 1 (ash (aref present::*sw-tx-width* u) (- level))))) (rows (mx-tex-block-rows comps lh))
+         (bytes (mx-tex-bytes comps))
+         (ea (+ (aref *nxsw-tx-level* (+ (* 16 u) level)) (* face (aref *nxsw-tx-face* u))
+                (if (= (aref *nxsw-tx-bl* u) 1)
+                    (mx-bl-offset (* bx bytes) by z wb rows (mx-mip-bh (aref *nxsw-tx-bh* u) rows level)
+                                  (mx-mip-bd (aref *nxsw-tx-bd* u) ld level))
+                    (+ (* (+ (* z rows) by) (aref present::*sw-tx-pitch* u)) (* bx bytes)))))
+         (v 0))
+    (declare (type u8 codec) (type u32 comps bx by lh ld wb rows bytes) (type u64 ea) (type (unsigned-byte 128) v))
+    (setq v (cond ((= codec 0) (nxsw-texel (aref present::*sw-tx-format* u) ea))
+                  ((= codec 1) (present::sw-rgba8 (bc1-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
+                  ((= codec 2) (present::sw-rgba8 (bc2-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
+                                                                   (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))
+                  (t (present::sw-rgba8 (bc3-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
+                                                         (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))))
+    (if (= (aref *nxsw-tx-srgb* u) 0)
+        v
+        (vec4-bits (shade-srgb-decode (vec4-ref v 0)) (shade-srgb-decode (vec4-ref v 1)) (shade-srgb-decode (vec4-ref v 2))
+                   (vec4-ref v 3)))))
+
+(defun core::shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
+  "component K of the texture that HANDLE names; an array's and a depth compare's are not sampled yet (0)"
+  (declare (type u8 k dim lod-kind flags) (type u32 handle x y z ref lod) (ignorable ref))
+  (when (/= flags 0) (return-from core::shade-tex-sample 0))
+  (let ((m (* 12 (par-worker))) (u 20))
+    (declare (type u32 m u))
+    (unless (and (= (aref *nxsw-memo* (+ m 7)) 1) (= (aref *nxsw-memo* m) handle) (= (aref *nxsw-memo* (+ m 1)) x)
+                 (= (aref *nxsw-memo* (+ m 2)) y) (= (aref *nxsw-memo* (+ m 3)) z) (= (aref *nxsw-memo* (+ m 4)) lod)
+                 (= (aref *nxsw-memo* (+ m 5)) lod-kind) (= (aref *nxsw-memo* (+ m 6)) dim))
+      (dotimes (i 20)
+        (when (and (= (aref present::*sw-tx-on* i) 1) (= (aref *nxsw-tx-handle* i) handle)) (setq u i) (return)))
+      (when (= u 20) (return-from core::shade-tex-sample 0))
+      (let ((v (present:present-sw-sample-3d u (bits-f32 x) (if (= dim (gfx-code shade-dim dim-1d)) 0.0 (bits-f32 y)) (bits-f32 z)
+                                             lod-kind lod (vec4-bits 0 0 0 0) (vec4-bits 0 0 0 0))))
+        (declare (type (unsigned-byte 128) v))
+        (setf (aref *nxsw-memo* m) handle (aref *nxsw-memo* (+ m 1)) x (aref *nxsw-memo* (+ m 2)) y (aref *nxsw-memo* (+ m 3)) z
+              (aref *nxsw-memo* (+ m 4)) lod (aref *nxsw-memo* (+ m 5)) lod-kind (aref *nxsw-memo* (+ m 6)) dim
+              (aref *nxsw-memo* (+ m 7)) 1)
+        (dotimes (c 4) (setf (aref *nxsw-memo* (+ m 8 c)) (vec4-ref v c)))))
+    (aref *nxsw-memo* (+ m 8 k))))
+
 ;;; ---- swshade.lisp hooks ----------------------------------------------------------------------------
 
 (defun present:present-sw-program-begin (gfx)
@@ -163,10 +342,17 @@
             (declare (type u32 how))
             (setf (aref *nxsw-fs-imap* (+ (* 4 k) c)) how)
             (when (= how 1) (setf (aref present:*sw-varying-interp* k) (gfx-code shade-interp flat))))))))
-  (nxsw-load-stage-cbs gfx 4)
   (nxsw-load-stage-cbs gfx 0)
+  (nxsw-textures-take gfx *nxsw-vs-code* 0 16 4)
   (present::present-sw-programs-ready)
   1)
+
+(defun present::present-sw-pixels-begin (gfx)
+  "the pixel program's constants and textures in the place of the vertex program's: the lanes read one bank array"
+  (declare (type gfx gfx))
+  (nxsw-load-stage-cbs gfx 4)
+  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 16)
+  nil)
 
 (defun present:present-sw-vertex (gfx w v)
   "Run Maxwell VertexA (optional) + VertexB for vertex V on worker W."

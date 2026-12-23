@@ -141,12 +141,18 @@
 
 ;;; ---- the hooks: a machine's pair defines them again --------------------------------------------------
 
-(declaim (notinline present-sw-program-begin present-sw-vertex present-sw-fragment))
+(declaim (notinline present-sw-program-begin present-sw-pixels-begin present-sw-vertex present-sw-fragment))
 
 (defun present-sw-program-begin (gfx)
   "the draw's programs -> 1, or 0 (the draw skipped). Here: none"
   (declare (type gfx gfx) (ignorable gfx))
   0)
+
+(defun present-sw-pixels-begin (gfx)
+  "after the draw's vertices, before its pixels, on the main thread: what a pixel program finds in the place that the
+   vertex program's was in. Here: nothing"
+  (declare (type gfx gfx) (ignorable gfx))
+  nil)
 
 (defun present-sw-vertex (gfx w v)
   "vertex V through the vertex program on worker W's machine. Here: nothing"
@@ -404,10 +410,9 @@
         ((= s (gfx-code component-swizzle a)) 3)
         (t k)))
 
-(defun sw-textures-take (gfx)
-  "a snapshot of the state's texture units, for the workers"
-  (declare (type gfx gfx))
-  (dotimes (u 20)
+(defun sw-texture-take (gfx u)
+  "a snapshot of the state's texture unit U, for the workers"
+  (declare (type gfx gfx) (type u32 u))
     (let ((on (gs texture u enable)) (fmt (gs texture u format)))
       (declare (type u8 on) (type u32 fmt))
       (setf (aref *sw-tx-on* u) on (aref *sw-tx-kind* u) (gs texture u kind) (aref *sw-tx-format* u) fmt
@@ -429,7 +434,13 @@
                     (ash (sw-swizzle-code (gs texture u swizzle-b) 2) 6) (ash (sw-swizzle-code (gs texture u swizzle-a) 3) 9))
             (aref *sw-tx-border* u)
             (logior (sw-unorm8 (gs sampler u border-r)) (ash (sw-unorm8 (gs sampler u border-g)) 8)
-                    (ash (sw-unorm8 (gs sampler u border-b)) 16) (ash (sw-unorm8 (gs sampler u border-a)) 24)))))
+                    (ash (sw-unorm8 (gs sampler u border-b)) 16) (ash (sw-unorm8 (gs sampler u border-a)) 24))))
+  nil)
+
+(defun sw-textures-take (gfx)
+  "a snapshot of the state's texture units, for the workers"
+  (declare (type gfx gfx))
+  (dotimes (u 20) (sw-texture-take gfx u))
   nil)
 
 (defun sw-unorm8 (f)
@@ -514,6 +525,42 @@
   (vec4-bits (f32-bits (/ (float (ldb (byte 8 0) c) 1.0) 255.0)) (f32-bits (/ (float (ldb (byte 8 8) c) 1.0) 255.0))
              (f32-bits (/ (float (ldb (byte 8 16) c) 1.0) 255.0)) (f32-bits (/ (float (ldb (byte 8 24) c) 1.0) 255.0))))
 
+(declaim (notinline present-sw-layout-p present-sw-levels-p present-sw-texel-value))
+(defun present-sw-layout-p (layout)
+  "1 where PRESENT-SW-TEXEL-VALUE knows the place of a texel in LAYOUT. Here: linear and Morton order"
+  (declare (type u8 layout))
+  (if (or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout morton))) 1 0))
+
+(defun present-sw-levels-p (u cube)
+  "1 where the machine says the place of unit U's levels other than the base"
+  (declare (type u8 u cube))
+  (if (= (present-sw-texel-offset-3d (aref *sw-tx-format* u) (aref *sw-tx-layout* u)
+                                     (max 1 (aref *sw-tx-width* u)) (max 1 (aref *sw-tx-height* u)) (max 1 (aref *sw-tx-depth* u))
+                                     (aref *sw-tx-pitch* u) (aref *sw-tx-edge* u) 1 (max 1 (aref *sw-tx-levels* u)) cube 0 0 0 0)
+         +sw-no-offset+)
+      0 1))
+
+(defun present-sw-texel-value (u level x y z face)
+  "unit U's texel (X, Y, Z) on FACE of LEVEL, inside it: its canonical value, not swizzled. A machine whose textures lie
+   in an address space of its own defines it again"
+  (declare (type u8 u level face) (type u32 x y z))
+  (let* ((codec (aref *sw-tx-codec* u)) (fmt (aref *sw-tx-format* u))
+         (kind (aref *sw-tx-kind* u))
+         (cube (if (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))) 1 0))
+         (off (present-sw-texel-offset-3d fmt (aref *sw-tx-layout* u)
+                                          (aref *sw-tx-width* u) (aref *sw-tx-height* u) (aref *sw-tx-depth* u)
+                                          (aref *sw-tx-pitch* u) (aref *sw-tx-edge* u)
+                                          level (max 1 (aref *sw-tx-levels* u)) cube
+                                          (if (= codec 0) x (ash x -2)) (if (= codec 0) y (ash y -2)) z face))
+         (ea (wrap 32 (+ (aref *sw-tx-address* u) (if (= off +sw-no-offset+) 0 off)))))
+    (declare (type u8 codec kind cube) (type u32 fmt ea) (type u64 off))
+    (cond ((= codec 0) (texfmt-texel fmt ea))
+          ((= codec 1) (sw-rgba8 (bc1-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
+          ((= codec 2) (sw-rgba8 (bc2-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
+                                                  (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
+          (t (sw-rgba8 (bc3-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
+                                        (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3)))))))
+
 (defun sw-texel-3d (u level lw lh ld x y z face)
   "unit U's texel (X, Y, Z) on FACE of LEVEL, LW x LH x LD texels (wrapped already; >= limit for border):
    its canonical value, swizzled"
@@ -522,22 +569,7 @@
     (declare (type (unsigned-byte 128) v))
     (if (or (>= x lw) (>= y lh) (>= z ld))
         (setq v (sw-rgba8 (aref *sw-tx-border* u)))
-        (let* ((codec (aref *sw-tx-codec* u)) (fmt (aref *sw-tx-format* u))
-               (kind (aref *sw-tx-kind* u))
-               (cube (if (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))) 1 0))
-               (off (present-sw-texel-offset-3d fmt (aref *sw-tx-layout* u)
-                                                (aref *sw-tx-width* u) (aref *sw-tx-height* u) (aref *sw-tx-depth* u)
-                                                (aref *sw-tx-pitch* u) (aref *sw-tx-edge* u)
-                                                level (max 1 (aref *sw-tx-levels* u)) cube
-                                                (if (= codec 0) x (ash x -2)) (if (= codec 0) y (ash y -2)) z face))
-               (ea (wrap 32 (+ (aref *sw-tx-address* u) (if (= off +sw-no-offset+) 0 off)))))
-          (declare (type u8 codec kind cube) (type u32 fmt ea) (type u64 off))
-          (setq v (cond ((= codec 0) (texfmt-texel fmt ea))
-                        ((= codec 1) (sw-rgba8 (bc1-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
-                        ((= codec 2) (sw-rgba8 (bc2-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
-                                                                (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
-                        (t (sw-rgba8 (bc3-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
-                                                      (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))))))
+        (setq v (present-sw-texel-value u level x y z face)))
     (let ((s (aref *sw-tx-swizzle* u)) (r 0))
       (declare (type u16 s) (type (unsigned-byte 128) r))
       (dotimes (k 4)
@@ -653,7 +685,7 @@
   (let ((layout (aref *sw-tx-layout* u))
         (kind (aref *sw-tx-kind* u)))
     (declare (type u8 layout kind))
-    (unless (or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout morton)))
+    (when (= (present-sw-layout-p layout) 0)
       (sw-note (par-worker) +sw-r-layout+)
       (return-from present-sw-sample-3d (vec4-bits 0 0 0 #x3F800000)))
     (unless (or (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow))
@@ -671,9 +703,7 @@
       (unless (and (< s 1.0e9) (> s -1.0e9) (< tt 1.0e9) (> tt -1.0e9) (< r 1.0e9) (> r -1.0e9))
         (setq s 0.0 tt 0.0 r 0.0))
       ;; the levels whose place the machine says
-      (when (and (> q 0) (= (present-sw-texel-offset-3d (aref *sw-tx-format* u) layout w h d (aref *sw-tx-pitch* u)
-                                                        (aref *sw-tx-edge* u) 1 (max 1 (aref *sw-tx-levels* u)) cube 0 0 0 0)
-                            +sw-no-offset+))
+      (when (and (> q 0) (= (present-sw-levels-p u cube) 0))
         (sw-note (par-worker) +sw-r-mips+)
         (setq q 0))
       ;; [VKSPEC] "Level-of-Detail Operation": the base, the biases, the sampler's clamp

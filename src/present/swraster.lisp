@@ -1646,6 +1646,7 @@
       (setq *sw-draws* (wrap 32 (+ *sw-draws* 1)) *sw-card-draws* (wrap 32 (+ *sw-card-draws* 1))
             *sw-tris* (wrap 32 (+ *sw-tris* *sw-ntri*)))
       (return-from present-sw-draw 1))
+    (present-sw-pixels-begin gfx)
     (dotimes (u 20)
       (when (= (aref *sw-tx-on* u) 1)
         (present-sw-write-back (aref *sw-tx-address* u))))

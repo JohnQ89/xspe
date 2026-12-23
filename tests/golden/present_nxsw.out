@@ -1,5 +1,10 @@
 maxwell: a compare function 0x0000 is no value the class header names: using always
 clear FFFF0000
 draw FF4080FF
+block linear, nearest: 1024 of 1024, pixel 5 3 FF003050
+its level 1: 1024 of 1024, pixel 5 3 FF011020
+rows, linear: 1024 of 1024, pixel 5 3 FF023050
+maxwell: an access at GPU address 0x0000000000, which is not mapped
+past the pool: 0 of 1024, pixel 5 3 00000000
 flip 1, from the surface 1, a surface at a buffer not drawn 0
 [exit 0]
