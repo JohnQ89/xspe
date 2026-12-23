@@ -254,10 +254,19 @@
 ;; a batch before each of those, so the turns left of the batch run at once: the instructions counted (and retired,
 ;; which Random follows) and their time passed, as if each had run. Found by the loop's shape at any pc, no address
 ;; of a game's.
-(declaim (type u8 *idle-skip*) (type u64 *idle-skips* *idle-insns*))
+(declaim (type u8 *idle-skip* *rsp-idle-phase*) (type u32 *rsp-idle-pc*)
+         (type u64 *idle-skips* *idle-insns* *rsp-idle-skips* *rsp-idle-insns*))
 (defparameter *idle-skip* 1 "1: an idle loop's turns up to the budget run at once (--no-idle-skip: 0)")
 (defparameter *idle-skips* 0 "the batches an idle loop ended early")
 (defparameter *idle-insns* 0 "the instructions they counted without running")
+(defparameter *rsp-idle-pc* 1 "branch pc of a candidate/confirmed CPU idle loop while the RSP runs in step (1: none)")
+(defparameter *rsp-idle-phase* 0 "0 none, 1 first branch, 2 first turn done, 3 second branch, 4 confirmed idle")
+(defparameter *rsp-idle-skips* 0 "idle batches fast-forwarded while the RSP ran alone in step")
+(defparameter *rsp-idle-insns* 0 "CPU idle instructions counted without running while the RSP ran alone in step")
+
+(defun rsp-idle-reset ()
+  (setq *rsp-idle-pc* 1 *rsp-idle-phase* 0)
+  nil)
 
 (defun idle-delay-nop-p (cpu va)
   "1 when the word at the CPU's virtual address VA is the canonical nop (0), read from RDRAM without an
@@ -266,6 +275,26 @@
   (let ((p (vr4300-vtop cpu (wrap 64 (sext 32 va)))))
     (declare (type (unsigned-byte 64) p))
     (if (and (< p #x00800000) (= (mips-bus-read32 (wrap 32 p)) 0)) 1 0)))
+
+(defun rsp-idle-track (cpu pc0 jmp0)
+  "track two consecutive idle-loop turns across 1-step in-step RSP turns -> sets *RSP-IDLE-PHASE* to 4 once confirmed"
+  (declare (type mips cpu) (type u32 pc0) (type u8 jmp0))
+  (let ((pc1 (mips-pc cpu)) (jmp1 (mips-jmp cpu)) (next0 (wrap 32 (+ pc0 4))))
+    (declare (type u32 pc1 next0) (type u8 jmp1))
+    (cond
+      ((and (= *rsp-idle-phase* 0) (= jmp0 0) (= jmp1 1) (= pc1 next0) (= (mips-nnpc cpu) pc0)
+            (< (vr4300-vtop cpu (wrap 64 (sext 32 pc0))) #x00800000)
+            (= (idle-delay-nop-p cpu next0) 1))
+       (setq *rsp-idle-pc* pc0 *rsp-idle-phase* 1))
+      ((and (= *rsp-idle-phase* 1) (= pc0 (wrap 32 (+ *rsp-idle-pc* 4))) (= pc1 *rsp-idle-pc*) (= jmp1 0))
+       (setq *rsp-idle-phase* 2))
+      ((and (= *rsp-idle-phase* 2) (= pc0 *rsp-idle-pc*) (= jmp0 0) (= jmp1 1) (= pc1 next0)
+            (= (mips-nnpc cpu) pc0) (= (idle-delay-nop-p cpu next0) 1))
+       (setq *rsp-idle-phase* 3))
+      ((and (= *rsp-idle-phase* 3) (= pc0 (wrap 32 (+ *rsp-idle-pc* 4))) (= pc1 *rsp-idle-pc*) (= jmp1 0))
+       (setq *rsp-idle-phase* 4))
+      (t (rsp-idle-reset))))
+  nil)
 
 (defun cpu-interp-steps (cpu cpi)
   "batched interpreter: step up to (N64-BUDGET cpu CPI) instructions, keeping mips-cycles exact for
@@ -281,6 +310,8 @@
          (cur-cyc start-cyc)
          (ev *next-event*)
          (spst *sp-status*)
+         (rsp-step-mode (and (not (rsp-windowed-p)) (= (logand spst sp-halt) 0)
+                             (build-case (:n64-gfx (/= *rsp-hle* 1)) (t t))))
          (ran 0)
          ;; the pcs the last two steps began at (1: none, no pc is odd)
          (pc-before 1)
@@ -289,37 +320,46 @@
          (idle-pc 1)
          (idle-at 0))
     (declare (type u32 limit sr cause cmp spst ran pc-before pc-this idle-pc idle-at) (type u64 start-cyc cur-cyc ev))
-    ;; When the RSP runs in step on the CPU's thread and is active, keep 1-step granularity.
-    (when (and (not (rsp-windowed-p)) (= (logand spst sp-halt) 0))
-      (setq limit 1))
+    ;; When the RSP runs in step on the CPU's thread and is active, keep 1-step granularity
+    ;; until two consecutive idle turns confirm the CPU is in a branch-to-self + nop loop.
+    (if rsp-step-mode
+        (setq limit 1)
+        (rsp-idle-reset))
     (loop
-      (setq pc-before pc-this pc-this (mips-pc cpu))
-      (vr4300-step cpu)
-      (setq ran (+ ran 1))
-      (when (/= (mips-exc cpu) 0)
-        (n64-exception cpu)
-        (setf (mips-cycles cpu) start-cyc)
-        (return ran))
-      ;; MTC0 Count overwrote mips-cycles: apply this instruction's count advance directly
-      ;; so n64-run does not add the preceding batch's cycles onto the newly written Count.
-      (when (/= (mips-cycles cpu) cur-cyc)
-        (vr4300-count cpu cpi)
-        (setq *cpu-counted* 1)
-        (return ran))
-      (setq cur-cyc (wrap 64 (+ cur-cyc cpi)))
-      (setf (mips-cycles cpu) cur-cyc)
-      (when (or (>= ran limit)
-                (/= (aref cop0 12) sr)
-                (/= (aref cop0 13) cause)
-                (/= (aref cop0 11) cmp)
-                (/= *next-event* ev)
-                (/= *sp-status* spst)
-                (sys.n64.libultra:ultra-site-pending-p cpu))
-        (when (and (not (rsp-windowed-p)) (> ran 1) (/= *sp-status* spst)
-                   (= (logand *sp-status* sp-halt) 0))
-          (setq *cpu-rsp-one* 1))
-        (setf (mips-cycles cpu) start-cyc)
-        (return ran))
+      (let ((jmp0 (mips-jmp cpu)))
+        (declare (type u8 jmp0))
+        (setq pc-before pc-this pc-this (mips-pc cpu))
+        (vr4300-step cpu)
+        (setq ran (+ ran 1))
+        (when (/= (mips-exc cpu) 0)
+          (rsp-idle-reset)
+          (n64-exception cpu)
+          (setf (mips-cycles cpu) start-cyc)
+          (return ran))
+        ;; MTC0 Count overwrote mips-cycles: apply this instruction's count advance directly
+        ;; so n64-run does not add the preceding batch's cycles onto the newly written Count.
+        (when (/= (mips-cycles cpu) cur-cyc)
+          (rsp-idle-reset)
+          (vr4300-count cpu cpi)
+          (setq *cpu-counted* 1)
+          (return ran))
+        (setq cur-cyc (wrap 64 (+ cur-cyc cpi)))
+        (setf (mips-cycles cpu) cur-cyc)
+        (let ((changed (or (/= (aref cop0 12) sr)
+                           (/= (aref cop0 13) cause)
+                           (/= (aref cop0 11) cmp)
+                           (/= *next-event* ev)
+                           (/= *sp-status* spst)
+                           (sys.n64.libultra:ultra-site-pending-p cpu))))
+          (when (or (>= ran limit) changed)
+            (if (and rsp-step-mode (not changed) (= *idle-skip* 1) (= *trace-left* 0))
+                (rsp-idle-track cpu pc-this jmp0)
+                (rsp-idle-reset))
+            (when (and (not (rsp-windowed-p)) (> ran 1) (/= *sp-status* spst)
+                       (= (logand *sp-status* sp-halt) 0))
+              (setq *cpu-rsp-one* 1))
+            (setf (mips-cycles cpu) start-cyc)
+            (return ran))))
       ;; an idle loop's turn just ended: the branch began at PC-BEFORE, its delay slot at PC-THIS, and the pc is
       ;; back at the branch (no stop above came first). The second turn in a row at that pc: its whole turns left of
       ;; the batch counted at once, the batch ended; the first: noted
@@ -339,6 +379,81 @@
                 (return ran)))
             (setq idle-pc pc-before idle-at ran))))))
 
+(defun rsp-idle-advance (cpu cpi)
+  "when the CPU is confirmed in an idle loop while the RSP runs in step, advance the RSP alone up to
+   the current budget or its first CPU-observable event (halt, MI change, RDRAM DMA, HLE take) and
+   credit the exact matching CPU instructions -> 1 if handled, 0 to fall back to a normal step"
+  (declare (type mips cpu) (type u32 cpi))
+  (unless (and (= *rsp-idle-phase* 4) (= *idle-skip* 1) (= *trace-left* 0)
+               (not (rsp-windowed-p)) (= (logand *sp-status* sp-halt) 0)
+               (build-case (:n64-gfx (/= *rsp-hle* 1)) (t t))
+               (= (mips-pc cpu) *rsp-idle-pc*) (= (mips-jmp cpu) 0)
+               (not (sys.n64.libultra:ultra-site-pending-p cpu))
+               (= (idle-delay-nop-p cpu (wrap 32 (+ *rsp-idle-pc* 4))) 1))
+    (return-from rsp-idle-advance 0))
+  (let* ((p0 (vr4300-vtop cpu (wrap 64 (sext 32 *rsp-idle-pc*))))
+         (k (logand (n64-budget cpu cpi) (lognot 1))))
+    (declare (type u64 p0) (type u32 k))
+    (when (or (>= p0 #x00800000) (< k 2))
+      (return-from rsp-idle-advance 0))
+    ;; Keep (+ b0 (* 2 k cpi)) / 3 within u32 for large synthetic CPIs (e.g. cpi = 997).
+    (let* ((b0 *rsp-budget*)
+           (den (* (the u64 2) cpi))
+           (max-k (floor #x7FFFFFFE (max 1 den))))
+      (declare (type u64 b0 den max-k))
+      (when (> k max-k) (setq k (logand (wrap 32 max-k) (lognot 1))))
+      (when (< k 2) (return-from rsp-idle-advance 0))
+      (let* ((w0 (mips-bus-read32 (wrap 32 p0)))
+             (max-rcp (wrap 32 (floor (+ b0 (* den k)) 3)))
+             (r (rsp-run-until-obs max-rcp)))
+        (declare (type u32 w0 max-rcp r))
+        (if (= *rsp-idle-stopped* 0)
+            (progn
+              (setq *rsp-budget* (wrap 32 (- (+ b0 (* den k)) (* (the u64 3) r)))
+                    *idle-skips* (wrap 64 (+ *idle-skips* 1))
+                    *idle-insns* (wrap 64 (+ *idle-insns* k))
+                    *rsp-idle-skips* (wrap 64 (+ *rsp-idle-skips* 1))
+                    *rsp-idle-insns* (wrap 64 (+ *rsp-idle-insns* k)))
+              (setf (mips-retired cpu) (wrap 64 (+ (mips-retired cpu) k)))
+              (vr4300-count cpu (* k cpi))
+              (setq *now* (+ *now* (* (the u64 k) cpi))
+                    *insns* (+ *insns* k))
+              1)
+            (let* ((need (- (* (the u64 3) r) b0))
+                   (n (wrap 32 (floor (+ need (- den 1)) den)))
+                   (skip (logand n (lognot 1))))
+              (declare (type u64 need) (type u32 n skip))
+              (if (or (/= (logand *sp-status* sp-halt) 0)
+                      (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
+                  (setq *rsp-budget* 0)
+                  (let ((rem (- (+ b0 (* den n)) (* (the u64 3) r))))
+                    (declare (type u64 rem))
+                    (setq *rsp-budget* (wrap 32 rem))
+                    ;; When cpi >= 2 and the RSP did not halt, finish any remaining RCP cycles of CPU step n.
+                    (when (>= *rsp-budget* 3) (rsp-run-cycles 0))))
+              (when (> skip 0)
+                (setq *idle-skips* (wrap 64 (+ *idle-skips* 1))
+                      *idle-insns* (wrap 64 (+ *idle-insns* skip))
+                      *rsp-idle-skips* (wrap 64 (+ *rsp-idle-skips* 1))
+                      *rsp-idle-insns* (wrap 64 (+ *rsp-idle-insns* skip)))
+                (setf (mips-retired cpu) (wrap 64 (+ (mips-retired cpu) skip))))
+              (when (= (logand n 1) 1)
+                ;; Odd step n executed the idle branch right before rsp-advance triggered the observable event.
+                ;; Preserve w0 across that step in case an RSP DMA overwrote p0 during the same step's rsp-advance.
+                (let ((cyc-save (mips-cycles cpu)) (w-now (mips-bus-read32 (wrap 32 p0))))
+                  (declare (type u64 cyc-save) (type u32 w-now))
+                  (setf (mips-cycles cpu) (wrap 64 (+ cyc-save (* (the u64 skip) cpi))))
+                  (when (/= w-now w0) (mem-write 32 (wrap 32 p0) w0))
+                  (vr4300-step cpu)
+                  (when (/= (mips-exc cpu) 0) (n64-exception cpu))
+                  (when (/= w-now w0) (mem-write 32 (wrap 32 p0) w-now))
+                  (setf (mips-cycles cpu) cyc-save)))
+              (vr4300-count cpu (* n cpi))
+              (setq *now* (+ *now* (* (the u64 n) cpi))
+                    *insns* (+ *insns* n))
+              (rsp-idle-reset)
+              1))))))
+
 ;; The instructions at the pc: at most (N64-BUDGET cpu CPI) of them, each
 ;; exception taken -> how many ran. The interpreter batches via CPU-INTERP-STEPS;
 ;; the recompiler (src/rec/n64.lisp, loaded after this) redefines it to run blocks.
@@ -348,7 +463,9 @@
   ;; a libultra function's HLE at its site (src/sys/n64/libultra.lisp), else a batched run
   (let ((h (sys.n64.libultra:ultra-step cpu 0)))
     (declare (type u32 h))
-    (if (/= h 0) h (cpu-interp-steps cpu cpi))))
+    (if (/= h 0)
+        (progn (rsp-idle-reset) h)
+        (cpu-interp-steps cpu cpi))))
 
 (defun n64-budget (cpu cpi)
   "the instructions the CPU may run before something it would see happens:
@@ -379,20 +496,27 @@
   "run the machine until a limit (*FRAME-LIMIT*, *INSN-LIMIT*): *N64-STOP* then says why"
   (let ((cpu *cpu*) (cpi *cpi*))
     (declare (type u32 cpi))
+    (rsp-idle-reset)
     (loop
       (when (/= *n64-stop* 0) (return))
       (when (and (/= *trace-left* 0) (>= *insns* *trace-at*)) (trace-line cpu))
-      (let ((n 1))
-        (declare (type u32 n))
-        (setq *cpu-counted* 0 *cpu-rsp-one* 0)
-        (if (vr4300-interrupt-p cpu)
+      (if (vr4300-interrupt-p cpu)
+          (progn
+            (rsp-idle-reset)
             (vr4300-take-interrupt cpu)
-            (setq n (cpu-steps cpu cpi)))
-        ;; the time the N instructions took: Count, the RSP in step (or at the edges, in windows),
-        ;; the events
-        (when (= *cpu-counted* 0) (vr4300-count cpu (* n cpi)))
-        (unless (rsp-windowed-p) (rsp-advance (if (= *cpu-rsp-one* 1) cpi (* n cpi))))
-        (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))
+            (vr4300-count cpu cpi)
+            (unless (rsp-windowed-p) (rsp-advance cpi))
+            (setq *now* (+ *now* cpi) *insns* (+ *insns* 1)))
+          (when (= (rsp-idle-advance cpu cpi) 0)
+            (let ((n 1))
+              (declare (type u32 n))
+              (setq *cpu-counted* 0 *cpu-rsp-one* 0)
+              (setq n (cpu-steps cpu cpi))
+              ;; the time the N instructions took: Count, the RSP in step (or at the edges, in windows),
+              ;; the events
+              (when (= *cpu-counted* 0) (vr4300-count cpu (* n cpi)))
+              (unless (rsp-windowed-p) (rsp-advance (if (= *cpu-rsp-one* 1) cpi (* n cpi))))
+              (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))))
       (when (and (rsp-windowed-p) (>= *now* *rsp-edge*)
                  (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
         (if (rsp-threaded-p) (rsp-edge) (rsp-turn)))

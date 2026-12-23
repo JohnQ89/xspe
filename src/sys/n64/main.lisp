@@ -226,6 +226,9 @@
     (when (> *idle-insns* 0)
       (say 1 "run: idle loops ended " (udec *idle-skips*) " batches early, " (udec *idle-insns*)
            " instructions counted without running (--no-idle-skip: run)"))
+    (when (> *rsp-idle-insns* 0)
+      (say 1 "run: idle loops while the RSP ran in step: " (udec *rsp-idle-skips*) " batches, "
+           (udec *rsp-idle-insns*) " instructions counted without running"))
     (n64-rec-summary)
     (n64-gfx-summary)
     (n64-pair-summary)

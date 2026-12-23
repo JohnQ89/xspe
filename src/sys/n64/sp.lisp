@@ -69,7 +69,7 @@
 (defconstant sp-intr-break #x40)
 
 (declaim (type u32 *sp-mem-addr* *sp-dram-addr* *sp-rd-len* *sp-wr-len* *sp-status* *sp-semaphore*
-               *rsp-budget*)
+               *rsp-budget* *sp-rdram-writes*)
          (type u64 *rsp-insns*))
 (defparameter *sp-mem-addr* 0)
 (defparameter *sp-dram-addr* 0)
@@ -78,10 +78,13 @@
 (defparameter *sp-status* sp-halt)
 (defparameter *sp-semaphore* 0)
 (defparameter *rsp-budget* 0)          ; RCP cycles owed, in thirds of a PClock
+(defparameter *sp-rdram-writes* 0)     ; SP DMA writes into RDRAM (lets CPU idle skip notice RDRAM writes)
 (defparameter *rsp-insns* 0)
-(declaim (type u8 *rsp-hle*))
+(declaim (type u8 *rsp-hle* *rsp-yield-on-obs* *rsp-idle-stopped*))
 (defparameter *rsp-hle* 0)             ; 1: a task in HLE runs, the RSP's instructions wait;
                                        ; 2: rspboot runs on the RSP, RSP-HLE-BOOTED sees each step
+(defparameter *rsp-yield-on-obs* 0)    ; 1 while RSP runs ahead of an idling CPU (bus.lisp yields on MI/DMA/event)
+(defparameter *rsp-idle-stopped* 0)    ; 1 when RSP-RUN-UNTIL-OBS stopped early on an observable change
 
 (declaim (notinline rsp-hle-start rsp-hle-booted rsp-hle-finish))
 (defun rsp-hle-start () 0)             ; defined again by src/sys/n64/gfx: 2 when it watches the boot
@@ -103,7 +106,8 @@
 
 (defun sp-reset ()
   (setq *sp-mem-addr* 0 *sp-dram-addr* 0 *sp-rd-len* 0 *sp-wr-len* 0 *sp-status* sp-halt *sp-semaphore* 0
-        *rsp-budget* 0 *rsp-insns* 0 *rsp-hle* 0)
+        *rsp-budget* 0 *sp-rdram-writes* 0 *rsp-insns* 0 *rsp-hle* 0
+        *rsp-yield-on-obs* 0 *rsp-idle-stopped* 0)
   (guest-zero +dmem+ #x2000)
   (rsp-imem-written 0 #x1000)
   (rsp-set-pc *rsp* 0)
@@ -151,6 +155,45 @@
   `(when (= (logand *sp-status* sp-halt) 0)
      (rsp-run-cycles ,cycles)))
 
+(defun rsp-run-until-obs (max-rcp)
+  "run the RSP alone for up to MAX-RCP instructions while the CPU idles in step, stopping on the
+   first instruction that halts the RSP, changes *MI-INTR*, writes RDRAM by SP DMA, or changes
+   *NEXT-EVENT* / *RSP-HLE* -> RSP instructions executed (sets *RSP-IDLE-STOPPED* to 1 on early stop)"
+  (declare (type u32 max-rcp))
+  (setq *rsp-idle-stopped* 0)
+  (when (or (= max-rcp 0) (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
+    (return-from rsp-run-until-obs 0))
+  (let ((ran 0) (mi0 *mi-intr*) (ev0 *next-event*) (hle0 *rsp-hle*) (dma0 *sp-rdram-writes*))
+    (declare (type u32 ran dma0) (type u8 mi0 hle0) (type u64 ev0))
+    (setq *rsp-yield-on-obs* 1)
+    (loop while (< ran max-rcp) do
+      (let* ((pc (mips-pc *rsp*))
+             (n (if (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+                    0
+                    (rsp-block-steps *rsp* (- max-rcp ran)))))
+        (declare (type u32 pc n) (ignorable pc))
+        (if (= n 0)
+            (progn (setq ran (+ ran 1) *rsp-insns* (+ *rsp-insns* 1))
+                   (rsp-step *rsp*))
+            (setq ran (+ ran n) *rsp-insns* (+ *rsp-insns* n)))
+        (let ((e (mips-exc *rsp*)))
+          (when (/= e 0)
+            (setf (mips-exc *rsp*) 0)
+            (when (= e +exc-break+) (rsp-break))))
+        (build-case (:n64-gfx (when (and (= *rsp-hle* 2) (= (rsp-hle-booted pc) 1))
+                                (setq *rsp-idle-stopped* 1)))
+                    (t nil))
+        (when (or (= *rsp-idle-stopped* 1)
+                  (/= (logand *sp-status* sp-halt) 0)
+                  (/= *mi-intr* mi0)
+                  (/= *sp-rdram-writes* dma0)
+                  (/= *next-event* ev0)
+                  (/= *rsp-hle* hle0))
+          (setq *rsp-idle-stopped* 1)
+          (return))))
+    (setq *rsp-yield-on-obs* 0)
+    ran))
+
 ;;; ---- the memories, the registers, DMA ------------------------------------------------------------
 
 (defun sp-mem-read (p)
@@ -192,7 +235,8 @@
     (setq *sp-mem-addr* (logior (logand *sp-mem-addr* #x1000) mem)
           *sp-dram-addr* (logand dram #x00FFFFF8))
     (if (= to-rdram 1)
-        (setq *sp-wr-len* (logior (ash skip 20) #xFF8))
+        (setq *sp-wr-len* (logior (ash skip 20) #xFF8)
+              *sp-rdram-writes* (wrap 32 (+ *sp-rdram-writes* 1)))
         (setq *sp-rd-len* (logior (ash skip 20) #xFF8))))
   nil)
 
