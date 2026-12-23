@@ -137,6 +137,7 @@
           (setf (vgx-tex-decoded *vkgfx*) (wrap 32 (+ (vgx-tex-decoded *vkgfx*) 1))))
         ok)))
 
+;;; BY HAND (#4389): 8-slot guest-VRAM RTT lookup table for fixed-function GPU targets. Wanted: shared present RTT table.
 (defun dc-rtt-lookup (vram-addr tw th)
   "Return live Vulkan RTT image handle if VRAM-ADDR was rendered to by STARTRENDER, else 0."
   (declare (type u32 vram-addr tw th))
@@ -476,6 +477,7 @@
           (aref vb (+ at 20)) 0 (aref vb (+ at 21)) 0 (aref vb (+ at 22)) 0 (aref vb (+ at 23)) 0))
   nil)
 
+;;; BY HAND (#4389): Vulkan-only present-vkgfx state-batch draw bridge. Wanted: backend-neutral present-gfx + envshade across vk/dx12/mtl.
 (defun dc-vk-flush-batch (vcount w h list tex isp tsp tcw off-en off-col pt-ref clip0 clip1)
   "Submit one batched PowerVR2 draw call of VCOUNT vertices through present-vkgfx-draw-vb."
   (declare (type u32 vcount w h isp tsp tcw off-col pt-ref clip0 clip1) (type u8 list tex off-en))
@@ -533,6 +535,7 @@
        :on-drawn (setq *dc-vk-draws* (+ *dc-vk-draws* 1)))))
   nil)
 
+;;; BY HAND (#4389): back-to-front translucent triangle Shell sort. Wanted: shared present depth-sort helper.
 (defun dc-sort-trans-list (ntris)
   "Collect translucent (list=2) triangle indices and sort back-to-front (ascending 1/w) -> count."
   (declare (type u32 ntris))
