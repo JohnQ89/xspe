@@ -48,6 +48,11 @@ xspe_eval_test(isel_hostisa_nvrm ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/pac
 xspe_eval_test(nvrm_present ${XSPE_CORE} ${XSPE_NVSASS_SM61} ${XSPE_HOSTISA_NVRM} ${XSPE_HOSTISA_NVRM_SM61REF}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
     ${nvrm_t}/present.lisp)
+# a machine's draws are the CPU's, with the card and without it: present_sw_draw's pictures, pixel for pixel
+xspe_eval_test(nvrm_present_draw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_HOSTISA_NVRM} ${XSPE_PRESENT_NVRM}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp ${PROJECT_SOURCE_DIR}/tests/present/swdraw.lisp
+    ${nvrm_t}/present_draw.lisp)
 xspe_eval_test(nvrm_present_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${XSPE_HOSTISA_NVRM}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp

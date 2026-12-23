@@ -165,12 +165,18 @@ set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 # on direct Linux NVIDIA RM (XSPE_GPU=nvrm): /dev/nvidiactl + /dev/nvidia* via tools/ctil/resolute/nvrm
-# and src/hostisa/nvrm/, sharing nvcommon.lisp with d3dkmt_nv and showing pictures on vdhosts.lisp
+# and src/hostisa/nvrm/, sharing nvcommon.lisp with d3dkmt_nv and showing pictures on vdhosts.lisp. The machine's draws
+# are the software rasterizer's (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp), all on the CPU (nvrmsw.lisp); the card
+# runs the compute programs (nvrmgrv.lisp)
 set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/nvrmpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvrmframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvrmsw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvrmgrv.lisp)
 set(XSPE_PRESENT_NVRM_GRV ${CMAKE_CURRENT_LIST_DIR}/nvrmgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
@@ -214,7 +220,7 @@ else()
 endif()
 # What a machine's pair can take of the presenter: its files.cmake reads these, never XSPE_GPU (check-sys.py)
 #   XSPE_PRESENT_SWRASTER      the shared software rasterizer takes the machine's draws (swraster.lisp, swshade.lisp's
-#                              hooks): on the CPU, and where an AMD GPU or an Adreno draws its triangles
+#                              hooks): on the CPU (with nvrm too), and where an AMD GPU or an Adreno draws its triangles
 #   XSPE_PRESENT_GRV_FP        the GPU compiles the pair's fragment programs from its grv graphs (swshade.lisp's
 #                              PRESENT-GRV-FP-*: am3d.lisp, a8raster.lisp); the CPU's lanes are XSPE_GRVX64's (src/isel)
 #   XSPE_PRESENT_CLEARS_ONLY   the neutral interface's clears and pictures, no draw run (PRESENT-CLEAR, PRESENT-SKIP)
@@ -223,13 +229,13 @@ set(XSPE_PRESENT_SWRASTER OFF)
 set(XSPE_PRESENT_GRV_FP OFF)
 set(XSPE_PRESENT_CLEARS_ONLY OFF)
 set(XSPE_PRESENT_GUEST_MEMORY OFF)
-if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915)$")
+if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915|nvrm)$")
     set(XSPE_PRESENT_SWRASTER ON)
 endif()
 if(XSPE_GPU MATCHES "^(amdgpu|adreno)$" OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
     set(XSPE_PRESENT_GRV_FP ON)
 endif()
-if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv|nvrm)$")
+if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv)$")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
 if(XSPE_GPU STREQUAL "adreno")

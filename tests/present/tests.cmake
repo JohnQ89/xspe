@@ -1063,11 +1063,17 @@ xspe_eval_test(present_nxsw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_N
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_PRESENT_SW}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/swshow.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/raster.lisp ${present_t}/nxsw.lisp)
 # the Switch 2's neutral events (src/sys/nx/presentgen.lisp) on the hosts whose draws swraster takes: a clear in the
-# surface, a DRAW_TEXTURE counted; on the CPU, and on the i915 over its reference kernel (no GPU needed)
+# surface, a DRAW_TEXTURE counted; on the CPU, on the i915 over its reference kernel, and on nvrm without a device
+# (no GPU needed)
 set(present_mxgen_lisp ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B})
 xspe_eval_test(present_mxgen ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_lisp} ${XSPE_PRESENT_SW}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
 xspe_eval_test(present_mxgen_i9 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_lisp} ${XSPE_I915_CFL} ${XSPE_PRESENT_I9}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
+# (the host's 3D class tables name files of the guest's NVIDIA GPU too: each once)
+set(present_mxgen_nvrm_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_lisp} ${XSPE_HOSTISA_NVRM} ${XSPE_PRESENT_NVRM})
+list(REMOVE_DUPLICATES present_mxgen_nvrm_lisp)
+xspe_eval_test(present_mxgen_nvrm ${present_mxgen_nvrm_lisp}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
@@ -1075,6 +1081,9 @@ xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/p
 # an indexed draw's vertices: each one through the vertex program once, however often it is named (no GPU needed)
 xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swvertex.lisp)
+# a depth test, a blend and a texture, their pixels known beforehand (nvrm_present_draw: the same over nvrm; no GPU needed)
+xspe_eval_test(present_sw_draw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swdraw.lisp)
 # a value from 0 to 1 as an unorm: to nearest, 1.0 never past the format (no GPU needed)
 xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)

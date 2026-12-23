@@ -1,4 +1,4 @@
-;;;; presentgen.lisp - backend-neutral NVGPU events to the presenter (D3DKMT, SW, i915, amdgpu, adreno, Metal).
+;;;; presentgen.lisp - backend-neutral NVGPU events to the presenter (D3DKMT, SW, i915, amdgpu, adreno, nvrm, Metal).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :dev.gpu.nvgpu)

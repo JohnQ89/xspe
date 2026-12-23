@@ -1,0 +1,28 @@
+present: nvrm: /dev/nvidia* unavailable (errno 2: No such file or directory)
+ok    depth test, green near, red far, blue between: FF00FF00 FFFF0000 FF00FF00 FFFF0000
+ok    blending, red added to blue: FFFF00FF FFFF00FF FFFF00FF FFFF00FF
+ok    blending, white at a fifth over that: D6FF33FF D6FF33FF D6FF33FF D6FF33FF
+ok    textured triangles, 2 x 2 texels: FF0000FF FF00FF00 FFFF0000 FFFFFFFF
+ok    the picture is shown
+present: nvrm: gpu off, compute off, clears 0 (gpu 0, fallback 0), dispatches 0, draws skipped 0, frames 1
+present: nvrm: the machine's draws are the CPU's
+present: sw: draws 6, skipped 0, clears 3, triangles 12, fragments 288, flips 1, written back 0
+present: nvrm: device 10DE:2489 (sm86) compute C7C0 vram 8192 MiB ready
+ok    depth test, green near, red far, blue between: FF00FF00 FFFF0000 FF00FF00 FFFF0000
+ok    blending, red added to blue: FFFF00FF FFFF00FF FFFF00FF FFFF00FF
+ok    blending, white at a fifth over that: D6FF33FF D6FF33FF D6FF33FF D6FF33FF
+ok    textured triangles, 2 x 2 texels: FF0000FF FF00FF00 FFFF0000 FFFFFFFF
+ok    the picture is shown
+present: nvrm: gpu on, compute on, clears 0 (gpu 0, fallback 0), dispatches 0, draws skipped 0, frames 1
+present: nvrm: the machine's draws are the CPU's
+present: sw: draws 12, skipped 0, clears 6, triangles 24, fragments 576, flips 2, written back 0
+present: nvrm: /dev/nvidia* unavailable (errno 24: error)
+ok    depth test, green near, red far, blue between: FF00FF00 FFFF0000 FF00FF00 FFFF0000
+ok    blending, red added to blue: FFFF00FF FFFF00FF FFFF00FF FFFF00FF
+ok    blending, white at a fifth over that: D6FF33FF D6FF33FF D6FF33FF D6FF33FF
+ok    textured triangles, 2 x 2 texels: FF0000FF FF00FF00 FFFF0000 FFFFFFFF
+ok    the picture is shown
+present: nvrm: gpu off, compute off, clears 0 (gpu 0, fallback 0), dispatches 0, draws skipped 0, frames 2
+present: nvrm: the machine's draws are the CPU's
+present: sw: draws 18, skipped 0, clears 9, triangles 36, fragments 864, flips 3, written back 0
+[exit 0]

@@ -1,0 +1,6 @@
+ok    depth test, green near, red far, blue between: FF00FF00 FFFF0000 FF00FF00 FFFF0000
+ok    blending, red added to blue: FFFF00FF FFFF00FF FFFF00FF FFFF00FF
+ok    blending, white at a fifth over that: D6FF33FF D6FF33FF D6FF33FF D6FF33FF
+ok    textured triangles, 2 x 2 texels: FF0000FF FF00FF00 FFFF0000 FFFFFFFF
+ok    the picture is shown
+[exit 0]

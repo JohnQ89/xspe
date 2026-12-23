@@ -6,7 +6,7 @@ if(XSPE_MODE STREQUAL "lle")
     return()
 endif()
 if(XSPE_PRESENT_SWRASTER)
-    # the software rasterizer's state, vertices and triangles (raster.lisp): on the CPU, or drawn by an AMD GPU's
+    # the software rasterizer's state, vertices and triangles (raster.lisp): on the CPU (nvrm's too), or drawn by an AMD GPU's
     # RDNA wave32 compute (am3d.lisp), Adreno (a8raster.lisp) or Gen9 (i9fragment.lisp)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/raster.lisp)
     # its programs as grv graphs (rsxgrv.lisp, the hooks rastergrv.lisp) where the host compiles them: the GPU's

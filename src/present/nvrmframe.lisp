@@ -8,6 +8,8 @@
 ;;;; dispatches over a mapped sysmem workspace, with its own programs in a heap beside it, and shows
 ;;;; pictures on the platform's screen (vdhosts.lisp). Pascal (SM60/SM61) uses 64-bit SASS kernels with
 ;;;; scheduling control words (sm61k.lisp) and QMD v2.01 with SET_PROGRAM_REGION; SM75+ uses 128-bit SASS (kernels.lisp).
+;;;; A machine's 3D clears and draws are not run here: the CPU draws them (swraster.lisp; nvrmsw.lisp says why).
+;;;; PRESENT-NV-CLEAR and PRESENT-NV-DRAW stay for the tests and for the 3D class to come.
 
 (in-package :present)
 
@@ -585,7 +587,7 @@ upload the kernels -> 1 or 0."
   (setq *nvrm-gpu* (nvrm-gpu-open))
   0)
 
-(defun present-clear (p gfx)
+(defun present-nv-clear (p gfx)
   "Execute linear 32-bit/16-bit colour and/or depth/stencil clears from GFX on NVRM when supported, else count fallback."
   (declare (type present p) (type gfx gfx) (ignore p))
   (setq *nvrm-clears* (wrap 32 (+ *nvrm-clears* 1)))
@@ -603,7 +605,7 @@ upload the kernels -> 1 or 0."
     (declare (type u32 aspects want-col want-ds att wmask4 pass-w pass-h cw ch) (type s32 cx cy))
     (when (or (= (present-nv-gpu) 0) (= (logior want-col want-ds) 0))
       (setq *nvrm-fallback-clears* (wrap 32 (+ *nvrm-fallback-clears* 1)))
-      (return-from present-clear nil))
+      (return-from present-nv-clear nil))
     (let* ((x0 (if (< cx 0) 0 (wrap 32 cx)))
            (y0 (if (< cy 0) 0 (wrap 32 cy)))
            (x1 (if (> pass-w 0) (min pass-w (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))) (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))))
@@ -614,7 +616,7 @@ upload the kernels -> 1 or 0."
       (declare (type u32 x0 y0 x1 y1 rw rh all-gpu))
       (when (or (= rw 0) (= rh 0))
         (setq *nvrm-fallback-clears* (wrap 32 (+ *nvrm-fallback-clears* 1)))
-        (return-from present-clear nil))
+        (return-from present-nv-clear nil))
       (when (/= want-col 0)
         (if (or (= wmask4 0) (>= att 8))
             (setq all-gpu 0)
@@ -696,7 +698,7 @@ upload the kernels -> 1 or 0."
     (declare (type s32 x0 y0 x1 y1 x2 y2) (type u32 c0 c1 c2))
     (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw bh x0 y0 c0 x1 y1 c1 x2 y2 c2 wmask32 prmt-sel alpha-or 0)))
 
-(defun present-draw (p gfx)
+(defun present-nv-draw (p gfx)
   "Execute an immediate-mode triangle/quad/rect draw (row-band tiled) or textured quad blit from GFX on NVRM."
   (declare (type present p) (type gfx gfx))
   (setq *nvrm-draws* (wrap 32 (+ *nvrm-draws* 1)))
@@ -718,8 +720,8 @@ upload the kernels -> 1 or 0."
               (= pitch 0) (/= layout 0) (= wmask32 0) (= (logand from-info #x80000) 0)
               (/= (gfx-ref gfx depth test) 0) (/= (gfx-ref gfx blend 0 enable) 0))
       (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-      (present-skip p 0)
-      (return-from present-draw nil))
+      (present-nv-skip p 0)
+      (return-from present-nv-draw nil))
     (let* ((ea (wrap 32 addr))
            (xy-frac (gfx-ref gfx coordinates xy-fraction))
            (uv-frac (gfx-ref gfx coordinates uv-fraction))
@@ -738,7 +740,7 @@ upload the kernels -> 1 or 0."
                (type s32 sx0 sy0 lim-x0 lim-y0 lim-x1 lim-y1))
       (when (or (<= lim-x1 lim-x0) (<= lim-y1 lim-y0))
         (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-        (return-from present-draw nil))
+        (return-from present-nv-draw nil))
       (when (and (= topo (gfx-code topology rectangle-list)) (= tex-en 1) (>= imm-n 2)
                  (= (gfx-ref gfx texture 0 layout) 0))
         (let* ((vx0 (ash (nv-imm-coord-q4 (gfx-ref gfx immediate 0 x) xy-frac) -4))
@@ -775,8 +777,8 @@ upload the kernels -> 1 or 0."
               (setq *nvrm-gpu-draws* (wrap 32 (+ *nvrm-gpu-draws* 1)))
               (progn
                 (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-                (present-skip p 0)))
-          (return-from present-draw nil)))
+                (present-nv-skip p 0)))
+          (return-from present-nv-draw nil)))
       ;; the triangle kernel has no texture: drawn by it, a textured draw would show its vertex colours
       (when (= tex-en 1)
         (when (= *nvrm-tex-said* 0)
@@ -791,8 +793,8 @@ upload the kernels -> 1 or 0."
           (host-write-string ")")
           (host-newline))
         (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-        (present-skip p 0)
-        (return-from present-draw nil))
+        (present-nv-skip p 0)
+        (return-from present-nv-draw nil))
       (let ((min-x lim-x1) (min-y lim-y1) (max-x lim-x0) (max-y lim-y0) (vi 0))
         (declare (type s32 min-x min-y max-x max-y) (type u32 vi))
         (loop while (< vi imm-n) do
@@ -817,8 +819,8 @@ upload the kernels -> 1 or 0."
           (declare (type s32 bx0 by0 bx1 by1) (type u32 bw bh cap prmt-sel alpha-or) (type u64 row-bytes))
           (when (or (= bw 0) (= bh 0) (= cap 0) (> row-bytes (wrap 64 cap)) (/= (logand pitch 3) 0))
             (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-            (present-skip p 0)
-            (return-from present-draw nil))
+            (present-nv-skip p 0)
+            (return-from present-nv-draw nil))
           (let ((stg-off +nvrm-buf-off+)
                 (stg-gpu (present-nv-buf-gpu))
                 (band-max (wrap 32 (floor (wrap 64 cap) row-bytes)))
@@ -905,15 +907,15 @@ upload the kernels -> 1 or 0."
                   (t (setq ok 0)))
                 (unless (and (= ok 1) (> dispatched 0) (= (present-nv-sync) 1))
                   (setq *nvrm-fallback-draws* (wrap 32 (+ *nvrm-fallback-draws* 1)))
-                  (present-skip p 0)
-                  (return-from present-draw nil))
+                  (present-nv-skip p 0)
+                  (return-from present-nv-draw nil))
                 (nvrm-download-guest-rows gea-top pitch stg-off bw band-h)
                 (incf y-off band-h)))
             (setq *nvrm-gpu-draws* (wrap 32 (+ *nvrm-gpu-draws* 1)))
-            (return-from present-draw nil))))))
+            (return-from present-nv-draw nil))))))
   nil)
 
-(defun present-skip (p reason)
+(defun present-nv-skip (p reason)
   "Count an unlowered draw."
   (declare (type present p) (type u32 reason) (ignore reason))
   (setq *nvrm-skipped* (wrap 32 (+ *nvrm-skipped* 1)))
@@ -927,10 +929,13 @@ upload the kernels -> 1 or 0."
     (present-nv-sync))
   nil)
 
-(defun present-frame-end (p)
-  (declare (ignore p))
+(defun present-frame-end (p image)
+  "Flush pending GPU commands and show IMAGE: 0 is black, and no other handle is made here (pictures: PRESENT-SHOW)."
+  (declare (type present p) (type u32 image) (ignore p))
   (when (> *nvrm-pending* 0)
     (present-nv-sync))
+  (when (= image 0)
+    (present-show-black))
   nil)
 
 (defun present-flush (p)
@@ -956,8 +961,7 @@ upload the kernels -> 1 or 0."
   nil)
 
 (defun present-pair-summary ()
-  "Print counts when closing."
-  (present-nv-status)
+  "What a machine's pair says when the presenter closes: it defines this again."
   nil)
 
 (defun present-video-mode (width height aspect-w aspect-h)
@@ -1035,6 +1039,8 @@ upload the kernels -> 1 or 0."
   (when (= *nvrm-open* 1)
     (when (> *nvrm-pending* 0)
       (present-nv-sync))
+    (present-nv-status)
+    (present-nv-sw-status)
     (present-pair-summary)
     (when (= *nvrm-exec-open* 1)
       ;; a hung dispatch may still run from the heap: the channel goes first, the address space last
