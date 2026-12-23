@@ -117,4 +117,18 @@
 
   ;; 5. Round-trip encoder verification via src/isa/ppc for every distinct PPC tile op emitted
   (multiple-value-bind (ops words) (ppc-verify-plan-encoders all-plans 'isa.ppc::ppu)
-    (format t "ppc64 encoder check: ~D distinct tile ops, ~D instruction words encoded and decoded~%" ops words)))
+    (format t "ppc64 encoder check: ~D distinct tile ops, ~D instruction words encoded and decoded~%" ops words))
+
+  ;; 6. Derived scalar FP exact-FP host table and FP/select encoder round-trip
+  (with-isel-host ((isel-host :ppc))
+    (let* ((tab (host-exact-fp-table))
+           (keys (sort (loop for k being the hash-keys of tab collect k)
+                       #'string< :key #'prin1-to-string)))
+      (format t "ppc64 exact-fp table: ~D entries~%" (length keys))
+      (dolist (k keys)
+        (let ((e (gethash k tab)))
+          (format t "  ~S (~S)~%" k (or (getf e :nan-order) :fcvt))))))
+  (let ((fp-ops '(isa.ppc::fadd isa.ppc::fadds (:f32 isa.ppc::fctiwz) isa.ppc::fcfid
+                  (:fcc :f32 :le) (:xmm isa.ppc::fadds) (:cc isa.ppc::cmp 32 :lt :sel))))
+    (format t "ppc64 fp/sel encoder check: ~D ops, ~D words~%"
+            (length fp-ops) (loop for op in fp-ops sum (length (ppc-encode-tile-sample op 'isa.ppc::ppu))))))

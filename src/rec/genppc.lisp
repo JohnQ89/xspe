@@ -103,19 +103,41 @@
          `(progn
             (rec-ppc (ppcw rlwinm :rs ,(second vals) :ra +ppc-ip0+ :sh 0 :mb 27 :me 31))
             (rec-ppc (ppcw ,insn-name :rs ,(first vals) :ra ,rd :rb +ppc-ip0+))))
-        ;; CR0 comparison tiles: cmp/cmpl/cmpi/cmpli + mfcr + rlwinm [+ xori 1]
+        ;; CR0 comparison tiles: cmp/cmpl/cmpi/cmpli + mfcr + rlwinm [+ xori 1] [+ branchless select]
         ((and (consp op) (eq (car op) :cc))
-         (let ((fields nil))
+         (let* ((sel-p (getf tile :sel))
+                (ncmp (if sel-p (- (length params) 2) (length params)))
+                (fields nil))
            (dolist (fv fixed)
              (setq fields (append fields (list (rec-field-key (car fv)) (cdr fv)))))
-           (loop for p in params for v in vals
+           (loop for i below ncmp for p in params for v in vals
                  do (setq fields (append fields (list (rec-field-key p) v))))
-           `(progn
-              (rec-ppc (ppcw ,insn-name ,@fields))
-              (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
-              (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
-              ,@(when (getf tile :invert)
-                  `((rec-ppc (ppcw xori :rs ,rd :ra ,rd :ui 1)))))))
+           (if sel-p
+               (let ((vt (nth ncmp vals)) (vf (nth (1+ ncmp) vals)))
+                 `(progn
+                    (rec-ppc (ppcw ,insn-name ,@fields))
+                    (rec-ppc (ppcw mfocrf :rt +ppc-ip0+ :one 0 :fxm 0))
+                    (rec-ppc (ppcw rlwinm :rs +ppc-ip0+ :ra +ppc-ip0+ :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
+                    ,@(when (getf tile :invert)
+                        `((rec-ppc (ppcw xori :rs +ppc-ip0+ :ra +ppc-ip0+ :ui 1))))
+                    (rec-ppc (ppcw neg :rt +ppc-ip0+ :ra +ppc-ip0+))
+                    (rec-ppc (ppcw and :rs ,vt :ra +ppc-ip1+ :rb +ppc-ip0+))
+                    (rec-ppc (ppcw andc :rs ,vf :ra ,rd :rb +ppc-ip0+))
+                    (rec-ppc (ppcw or :rs ,rd :ra ,rd :rb +ppc-ip1+))))
+               `(progn
+                  (rec-ppc (ppcw ,insn-name ,@fields))
+                  (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
+                  (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
+                  ,@(when (getf tile :invert)
+                      `((rec-ppc (ppcw xori :rs ,rd :ra ,rd :ui 1))))))))
+        ;; CR0 floating-point comparison tiles: fcmpu [+ cror] + mfcr + rlwinm
+        ((and (consp op) (eq (car op) :fcc))
+         `(progn
+            (rec-ppc (ppcw fcmpu :bf 0 :fra ,(first vals) :frb ,(second vals)))
+            ,@(when (getf tile :cror-ba)
+                `((rec-ppc (ppcw cror :bt 2 :ba ,(getf tile :cror-ba) :bb 2))))
+            (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
+            (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))))
         ;; base DEFPPU, :clrlwi, and :ra0 memory tiles
         (t
          (let* ((mem-p (ppc-mem-tile-p tile insn-name))
@@ -163,6 +185,39 @@
              (funcall emit `(rec-v2g-word0 ,r ,(first args)))
              (free-all args r 255 255)
              r))
+          ;; GPR-hosted scalar FP tiles (:xmm inner-op) and GPR<->FPR conversion tiles (:widths / :rwidth)
+          ((and (consp op) (eq (car op) :xmm))
+           (let* ((tile (or (tile-of op) (error "genppc: unknown tile ~S" op)))
+                  (inner-tile (or (tile-of (second op)) (error "genppc: unknown inner tile ~S" (second op))))
+                  (widths (getf tile :widths))
+                  (rwidth (getf tile :rwidth))
+                  (args (funcall operands p))
+                  (ftemps nil)
+                  (fargs (loop for a in args for w in widths
+                               collect (if w
+                                           (let ((f (funcall new-var 'u8)))
+                                             (funcall emit `(setq ,f (rec-ftemp)))
+                                             (funcall emit `(rec-g2f ,w ,f ,a))
+                                             (push f ftemps)
+                                             f)
+                                           a)))
+                  (r (funcall new-var 'u8)))
+             (setq ftemps (nreverse ftemps))
+             (if rwidth
+                 (let ((fr (or (first ftemps)
+                               (let ((f (funcall new-var 'u8)))
+                                 (funcall emit `(setq ,f (rec-ftemp)))
+                                 (push f ftemps)
+                                 f))))
+                   (funcall emit (ppc-emit-insn-form inner-tile fr fargs))
+                   (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                   (funcall emit (if (eq rwidth :i32) `(rec-f2g-i32 ,r ,fr) `(rec-f2g ,rwidth ,r ,fr))))
+                 (progn
+                   (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                   (funcall emit (ppc-emit-insn-form inner-tile r fargs))))
+             (dolist (f ftemps) (funcall emit `(rec-ftemp-free ,f 255)))
+             (free-all args r 255 255)
+             r))
           ;; VMX (:v128) and scalar FP (:f32/:f64) forms (plus ops whose operands are :v128 or :f32/:f64)
           ((or (eq rkind :v128) (ppc-fp-kind-p rkind)
                (some (lambda (k) (or (eq k :v128) (ppc-fp-kind-p k))) okinds))
@@ -170,27 +225,50 @@
                   (args (funcall operands p))
                   (is-vec (eq rkind :v128))
                   (is-fp (ppc-fp-kind-p rkind))
+                  (rwidth (and (not is-vec) (not is-fp) (getf tile :rwidth)))
+                  (widths (and (not is-vec) (getf tile :widths)))
                   (tied-i (ppc-tied-index tile))
+                  (ftemps nil)
+                  (fargs (if widths
+                             (loop for a in args for w in widths for k in okinds
+                                   collect (if (and w (eq k :i64))
+                                               (let ((f (funcall new-var 'u8)))
+                                                 (funcall emit `(setq ,f (rec-ftemp)))
+                                                 (funcall emit `(rec-g2f ,w ,f ,a))
+                                                 (push f ftemps)
+                                                 f)
+                                               a))
+                             args))
                   (same-regs (loop for a in args for k in okinds
                                    when (cond (is-vec (eq k :v128))
                                               (is-fp (ppc-fp-kind-p k))
                                               (t (eq k :i64)))
                                      collect a))
                   (r (unless (eq rkind :effect) (funcall new-var 'u8))))
-             (when r
-               (funcall emit `(setq ,r ,(cond (is-vec
-                                               `(rec-vdest ,want ,(if tied-i (nth tied-i args) 255)
-                                                           ,(or (first same-regs) 255)
-                                                           ,(or (second same-regs) 255)))
-                                              (is-fp
-                                               `(rec-fdest ,want ,(if tied-i (nth tied-i args) 255)
-                                                           ,(or (first same-regs) 255)
-                                                           ,(or (second same-regs) 255)))
-                                              (t
-                                               `(rec-dest ,want ,(if tied-i (nth tied-i args) 255)
-                                                          ,(or (first same-regs) 255)
-                                                          ,(or (second same-regs) 255)))))))
-             (funcall emit (ppc-emit-insn-form tile r args (and tied-i t)))
+             (cond
+               (rwidth
+                (let ((fr (funcall new-var 'u8)))
+                  (funcall emit `(setq ,fr (rec-ftemp)))
+                  (funcall emit (ppc-emit-insn-form tile fr fargs))
+                  (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+                  (funcall emit (if (eq rwidth :i32) `(rec-f2g-i32 ,r ,fr) `(rec-f2g ,rwidth ,r ,fr)))
+                  (funcall emit `(rec-ftemp-free ,fr 255))))
+               (t
+                (when r
+                  (funcall emit `(setq ,r ,(cond (is-vec
+                                                  `(rec-vdest ,want ,(if tied-i (nth tied-i args) 255)
+                                                              ,(or (first same-regs) 255)
+                                                              ,(or (second same-regs) 255)))
+                                                 (is-fp
+                                                  `(rec-fdest ,want ,(if tied-i (nth tied-i args) 255)
+                                                              ,(or (first same-regs) 255)
+                                                              ,(or (second same-regs) 255)))
+                                                 (t
+                                                  `(rec-dest ,want ,(if tied-i (nth tied-i args) 255)
+                                                             ,(or (first same-regs) 255)
+                                                             ,(or (second same-regs) 255)))))))
+                (funcall emit (ppc-emit-insn-form tile r fargs (and tied-i t)))))
+             (dolist (f ftemps) (funcall emit `(rec-ftemp-free ,f 255)))
              (free-all args (if (and r (not is-vec) (not is-fp)) r 255)
                        (if is-vec r 255) (if is-fp r 255))
              r))

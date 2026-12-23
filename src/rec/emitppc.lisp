@@ -1445,6 +1445,13 @@
              (rec-ppc (ppcw ld :rt dst :ra +ppc-sp+ :ds (ash +ppc-vscratch-slot+ -2)))))
   nil)
 
+(defun rec-f2g-i32 (dst src)
+  "low 32 integer bits of FPR SRC (e.g. fctiwz) -> GPR DST zero-extended via big-endian stfd + lwz (+4)"
+  (declare (type u8 dst src))
+  (rec-ppc (ppcw stfd :frt src :ra +ppc-sp+ :d +ppc-vscratch-slot+))
+  (rec-ppc (ppcw lwz :rt dst :ra +ppc-sp+ :d (+ +ppc-vscratch-slot+ 4)))
+  nil)
+
 (defun rec-spill-gpr-load (r off)
   "load 64-bit GPR R from spill slot at [context + OFF]"
   (declare (type u8 r) (type u32 off))

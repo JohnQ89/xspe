@@ -298,8 +298,8 @@
       (mem-base #x40000)
       (ea-base #x30000)
       (rd 6)
-      (op-regs '(25 26 27))
-      (sample-i64 '(#x0123456789ABCDEF #xFEDCBA9876543210 #x0000000000000007)))
+      (op-regs '(25 26 27 28))
+      (sample-i64 '(#x0123456789ABCDEF #xFEDCBA9876543210 #x0000000000000007 #x1122334455667788)))
   ;; Verify tied-operand detection on rlwimi/rldimi vs non-tied add
   (unless (and (result-in-operand-p '(:op isa.ppc::rlwimi :i64))
                (result-in-operand-p '(:op isa.ppc::rldimi :i64))
@@ -337,6 +337,7 @@
              (mem-p (ppc-mem-tile-p tl insn-name))
              (ra0-p (and (consp op) (eq (car op) :ra0))))
         (when (and (member rkind '(:i64 :effect))
+                   (not (and (consp op) (eq (car op) :xmm)))
                    (every (lambda (k) (or (eq k :i64) (and (consp k) (eq (car k) :field)))) okinds))
           (seed-window ea-base)
           (seed-window (+ mem-base ea-base))

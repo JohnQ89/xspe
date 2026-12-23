@@ -310,15 +310,23 @@
                                (op (if zero-p
                                        (list :cc (first spec) w :zero rel)
                                        (list :cc (first spec) w rel))))
-                          (push (list :op op :rkind :i64
-                                      :params (append regs (mapcar #'first imms))
-                                      :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
-                                                      (mapcar (lambda (f) (list :field (third f))) imms))
-                                      :body (sublis vars body :test #'equal)
-                                      :raw-cr (sublis vars cr :test #'equal)
-                                      :traps nil :insn (first spec) :fixed fixed
-                                      :cr-bit cr-bit :invert neg-p :clobbers '(:cr0))
-                                out)))))))))))
+                          (let ((base-params (append regs (mapcar #'first imms)))
+                                (base-okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
+                                                     (mapcar (lambda (f) (list :field (third f))) imms))))
+                            (push (list :op op :rkind :i64 :params base-params :okinds base-okinds
+                                        :body (sublis vars body :test #'equal)
+                                        :raw-cr (sublis vars cr :test #'equal)
+                                        :traps nil :insn (first spec) :fixed fixed
+                                        :cr-bit cr-bit :invert neg-p :clobbers '(:cr0))
+                                  out)
+                            (push (list :op (append op '(:sel)) :rkind :i64
+                                        :params (append base-params '(sel-t sel-f))
+                                        :okinds (append base-okinds '(:i64 :i64))
+                                        :body (sublis vars (width-normal `(if ,pred sel-t sel-f) insn) :test #'equal)
+                                        :raw-cr (sublis vars cr :test #'equal)
+                                        :traps nil :insn (first spec) :fixed fixed
+                                        :cr-bit cr-bit :invert neg-p :sel t :clobbers '(:cr0))
+                                  out))))))))))))
       (nreverse out)))
 
   ;; ---- derived 5-bit variable shifts: clrlwi tmp, rb, 27 + slw / srw / srd / sraw -----------------------
@@ -347,6 +355,147 @@
                                         :traps nil :insn name :mask-insn 'isa.ppc::rlwinm)
                                   (and clobbers (list :clobbers clobbers))))))))
 
+  ;; ---- derived scalar FP tiles from src/isa/ppc/fpu.lisp (FPSCR[RN]=0, Rc=0) ---------------------------
+
+  (defun ppc-resolve-consts (x)
+    "substitute named integer constants (e.g. ISA.PPC::+F64-QNAN+) in X"
+    (cond ((and (symbolp x) (not (keywordp x)) (not (member x '(nil t)))
+                (constantp x) (integerp (symbol-value x)))
+           (symbol-value x))
+          ((or (atom x) (eq (car x) 'quote)) x)
+          (t (cons (car x) (mapcar #'ppc-resolve-consts (cdr x))))))
+
+  (defun ppc-fp-params (insn body)
+    (loop for f in (insn-fields insn)
+          for s = (first f)
+          when (and (not (eq s 'isa.ppc::frt)) (tree-has (list :rf 'isa.ppc::fpr s) body))
+            collect s))
+
+  (defun ppc-fp-tiles (isa)
+    "scalar FP tiles (:f64, :f32, conversions) derived from src/isa/ppc/fpu.lisp DEFPPU semantics at FPSCR[RN]=0"
+    (let ((*pure-fns* (cons 'isa.ppc::fprf-class (ppu-readers)))
+          (fixed '((isa.ppc::rc . 0) ((:rf isa.ppc::fpscr) . 0)))
+          (out nil))
+      (flet ((raw-fpr (insn)
+               (let* ((base (remove-if (lambda (a) (assoc (car a) fixed :test #'equal)) (guest-assumptions insn)))
+                      (ws (latest-writes (guest-writes insn (append fixed base))))
+                      (w (find '(:place (:rf isa.ppc::fpr isa.ppc::frt)) ws :key #'car :test #'equal)))
+                 (when w
+                   (fp-canon-rm (ppc-fold (ppc-resolve-consts (sublis fixed (cdr w) :test #'equal)))))))
+             (sub-fpr (expr params)
+               (sublis (mapcar (lambda (p) (cons (list :rf 'isa.ppc::fpr p) p)) params) expr :test #'equal)))
+        ;; double and single arithmetic (fadd..fnmsub and fadds..fnmsubs)
+        (dolist (spec '((isa.ppc::fadd :f64) (isa.ppc::fsub :f64) (isa.ppc::fmul :f64) (isa.ppc::fdiv :f64)
+                        (isa.ppc::fsqrt :f64) (isa.ppc::fmadd :f64) (isa.ppc::fmsub :f64)
+                        (isa.ppc::fnmadd :f64) (isa.ppc::fnmsub :f64)
+                        (isa.ppc::fadds :f32) (isa.ppc::fsubs :f32) (isa.ppc::fmuls :f32) (isa.ppc::fdivs :f32)
+                        (isa.ppc::fsqrts :f32) (isa.ppc::fmadds :f32) (isa.ppc::fmsubs :f32)
+                        (isa.ppc::fnmadds :f32) (isa.ppc::fnmsubs :f32)))
+          (let* ((name (first spec)) (fmt (second spec)) (insn (find-insn isa name)) (raw (and insn (raw-fpr insn))))
+            (when raw
+              (let* ((params (ppc-fp-params insn raw))
+                     (e0 (fp-unfold-first-nan (sub-fpr raw params)))
+                     (body (simp (if (eq fmt :f32) (fp-project-single-odd e0) e0))))
+                (push (list :op name :rkind fmt :params params
+                            :okinds (make-list (length params) :initial-element fmt)
+                            :body body :raw (sub-fpr raw params) :exact t :traps nil :insn name
+                            :fixed '((isa.ppc::rc . 0)) :clobbers '(:fpscr))
+                      out)))))
+        ;; sign/select ops on both :f64 and :f32 (lfs/stfs preserve sign and ordering)
+        (dolist (name '(isa.ppc::fabs isa.ppc::fneg isa.ppc::fnabs isa.ppc::fsel))
+          (let* ((insn (find-insn isa name)) (raw (and insn (raw-fpr insn))))
+            (when raw
+              (let* ((params (ppc-fp-params insn raw))
+                     (b64 (simp (fp-clean-wraps (sub-fpr raw params))))
+                     (b32 (simp (sublis '((:f64 . :f32) (#x8000000000000000 . #x80000000)) b64))))
+                (dolist (pair (list (cons name (cons :f64 b64)) (cons (list :f32 name) (cons :f32 b32))))
+                  (push (list :op (car pair) :rkind (cadr pair) :params params
+                              :okinds (make-list (length params) :initial-element (cadr pair))
+                              :body (cddr pair) :exact t :traps nil :insn name :fixed '((isa.ppc::rc . 0)))
+                        out))))))
+        ;; conversions: frsp (:f64->:f32), fmr (:f32->:f64 via lfs+stfd), fctiwz, fctidz, fcfid
+        (let* ((insn (find-insn isa 'isa.ppc::frsp)) (raw (and insn (raw-fpr insn))))
+          (when raw
+            (let ((p (first (ppc-fp-params insn raw))))
+              (push (list :op 'isa.ppc::frsp :rkind :f32 :params (list p) :okinds '(:f64)
+                          :body (simp `(if (fnan-p :f64 ,p)
+                                           (logior (ash (fsign :f64 ,p) 31) #x7FC00000 (bit-field ,p 29 22))
+                                           (fcvt :f32 :f64 :rne ,p)))
+                          :raw (sub-fpr raw (list p)) :exact t :traps nil :insn 'isa.ppc::frsp
+                          :fixed '((isa.ppc::rc . 0)) :clobbers '(:fpscr))
+                    out))))
+        (when (find-insn isa 'isa.ppc::fmr)
+          (push (list :op '(:f32->f64 isa.ppc::fmr) :rkind :f64 :params '(isa.ppc::frb) :okinds '(:f32)
+                      :body (simp '(if (fnan-p :f32 isa.ppc::frb)
+                                       (logior (ash (bit-at isa.ppc::frb 31) 63) #x7FF0000000000000
+                                               (ash (bit-field isa.ppc::frb 0 23) 29))
+                                       (fcvt :f64 :f32 :rne isa.ppc::frb)))
+                      :exact t :traps nil :insn 'isa.ppc::fmr :fixed '((isa.ppc::rc . 0)))
+                out))
+        (dolist (spec '((isa.ppc::fctiwz 32 :i32) (isa.ppc::fctidz 64 64)))
+          (let* ((name (first spec)) (iw (second spec)) (rw (third spec))
+                 (insn (find-insn isa name)) (raw (and insn (raw-fpr insn))))
+            (when raw
+              (let* ((p (first (ppc-fp-params insn raw)))
+                     (r0 (sub-fpr raw (list p)))
+                     (b64 (simp (ppc-fold (if (= iw 32) `(wrap 32 ,r0) r0))))
+                     (b32 (simp (subst :f32 :f64 b64))))
+                (dolist (pair (list (list name :f64 b64) (list (list :f32 name) :f32 b32)))
+                  (push (list :op (first pair) :rkind :i64 :params (list p) :okinds (list (second pair))
+                              :body (third pair) :raw r0 :rwidth rw :exact t :traps nil :insn name
+                              :fixed '((isa.ppc::rc . 0)) :clobbers '(:fpscr))
+                        out))))))
+        (let* ((insn (find-insn isa 'isa.ppc::fcfid)) (raw (and insn (raw-fpr insn))))
+          (when raw
+            (let ((p (first (ppc-fp-params insn raw))))
+              (push (list :op 'isa.ppc::fcfid :rkind :f64 :params (list p) :okinds '(:i64)
+                          :body (simp (sub-fpr raw (list p))) :widths '(64) :exact t :traps nil
+                          :insn 'isa.ppc::fcfid :fixed '((isa.ppc::rc . 0)) :clobbers '(:fpscr))
+                    out)))))
+      (nreverse out)))
+
+  (defun ppc-fcc-tiles (isa)
+    "scalar FP comparison tiles (:fcc FMT REL) derived from FCMPU's CR0 write (+ CROR for :le/:ge)"
+    (let* ((insn (find-insn isa 'isa.ppc::fcmpu))
+           (*pure-fns* (ppu-readers))
+           (fixed '((isa.ppc::bf . 0)))
+           (base (and insn (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn))))
+           (ws (and insn (latest-writes (guest-writes insn (append fixed base)))))
+           (cr (and ws (ppc-fold (sublis fixed (cdr (first ws)) :test #'equal))))
+           (out nil))
+      (when cr
+        (let ((raw-cr (sublis '(((:rf isa.ppc::fpr isa.ppc::fra) . isa.ppc::fra)
+                                ((:rf isa.ppc::fpr isa.ppc::frb) . isa.ppc::frb))
+                              cr :test #'equal)))
+          (dolist (fmt '(:f64 :f32))
+            (dolist (spec `((:eq 2 nil (feq ,fmt isa.ppc::fra isa.ppc::frb))
+                            (:lt 0 nil (flt ,fmt isa.ppc::fra isa.ppc::frb))
+                            (:gt 1 nil (flt ,fmt isa.ppc::frb isa.ppc::fra))
+                            (:un 3 nil (funord ,fmt isa.ppc::fra isa.ppc::frb))
+                            (:le 2 0   (fle ,fmt isa.ppc::fra isa.ppc::frb))
+                            (:ge 2 1   (fle ,fmt isa.ppc::frb isa.ppc::fra))))
+              (destructuring-bind (rel cr-bit cror-ba body) spec
+                (push (list :op (list :fcc fmt rel) :rkind :i64 :params '(isa.ppc::fra isa.ppc::frb)
+                            :okinds (list fmt fmt) :body (simp body) :raw-cr raw-cr
+                            :cr-bit cr-bit :cror-ba cror-ba :exact t :traps nil
+                            :insn 'isa.ppc::fcmpu :fixed fixed :clobbers '(:cr0 :fpscr))
+                      out))))))
+      (nreverse out)))
+
+  (defun ppc-scalar-gpr-fp-tiles (fp-tiles)
+    "GPR-hosted (:xmm OP) wrappers of PPC64 scalar FP and :fcc tiles for guests with :i64 FPR leaves"
+    (loop for tl in fp-tiles
+          for params = (getf tl :params)
+          for okinds = (getf tl :okinds)
+          for rkind = (getf tl :rkind)
+          for widths = (or (getf tl :widths) (mapcar (lambda (k) (case k (:f64 64) (:f32 32) (t nil))) okinds))
+          for sub = (loop for p in params for k in okinds when (eq k :f32) collect (cons p `(wrap 32 ,p)))
+          collect (list :op (list :xmm (getf tl :op)) :rkind :i64 :params params
+                        :okinds (make-list (length params) :initial-element :i64)
+                        :body (simp (sublis sub (getf tl :body)))
+                        :widths widths :rwidth (or (getf tl :rwidth) (case rkind (:f64 64) (:f32 32) (t nil)))
+                        :exact t :traps nil :insn (getf tl :insn) :clobbers (getf tl :clobbers))))
+
   ;; ---- assembled tile set, costs, leaves and host table -------------------------------------------------
 
   (defvar *ppc-tiles* (make-hash-table :test 'eq) "PowerPC model ISA -> its tiles")
@@ -354,15 +503,19 @@
 
   (defun ppc-tiles (&optional (isa 'isa.ppc::ppu))
     "every PowerPC tile of ISA: base DEFPPU tiles (with CR0/XER clobbers), derived rlwinm/rldicl/rldicr
-     masks and immediate shifts, 5-bit masked variable shifts, ra=0 loads/stores, and CR0 comparisons"
+     masks and immediate shifts, 5-bit masked variable shifts, ra=0 loads/stores, CR0 comparisons, and
+     derived scalar FP / :fcc / GPR-hosted (:xmm ...) tiles"
     (or (gethash isa *ppc-tiles*)
-        (let ((ts (append (ppc-base-tiles isa)
-                          (ppc-rlwinm-mask-tiles isa)
-                          (ppc-imm-shift-tiles isa)
-                          (ppc-shift5-tiles isa)
-                          (ppc-ra0-mem-tiles isa)
-                          (ppc-cc-tiles isa)))
-              (idx (make-hash-table :test #'equal)))
+        (let* ((fps (append (ppc-fp-tiles isa) (ppc-fcc-tiles isa)))
+               (ts (append (ppc-base-tiles isa)
+                           (ppc-rlwinm-mask-tiles isa)
+                           (ppc-imm-shift-tiles isa)
+                           (ppc-shift5-tiles isa)
+                           (ppc-ra0-mem-tiles isa)
+                           (ppc-cc-tiles isa)
+                           fps
+                           (ppc-scalar-gpr-fp-tiles fps)))
+               (idx (make-hash-table :test #'equal)))
           (dolist (tl ts) (setf (gethash (getf tl :op) idx) tl))
           (setf (gethash isa *ppc-tile-index*) idx
                 (gethash isa *ppc-tiles*) ts))))
@@ -372,36 +525,50 @@
     (gethash op (gethash isa *ppc-tile-index*)))
 
   (defun ppc-tile-cost (isa)
-    "price of a PowerPC tile: 1 instruction for ALU/rotate/memory (2 if trapping); 2 for clrlwi + shift;
-     3 for cmp + mfcr + rlwinm, 4 when xori 1 negates the extracted CR0 bit"
-    (lambda (op kind)
-      (declare (ignore kind))
-      (let ((tl (ppc-tile-of isa op)))
-        (cond ((and (consp op) (eq (car op) :cc)) (if (getf tl :invert) 4 3))
-              ((and (consp op) (member (car op) '(:shift5 :cf-chain))) 2)
-              ((and tl (getf tl :traps)) 2)
-              (t 1)))))
+    "price of a PowerPC tile: 1 instruction for ALU/FP/rotate/memory (2 if trapping); 2 for clrlwi + shift;
+     3-4 for cmp/fcmpu + mfcr + rlwinm; (:xmm ...) adds GPR<->FPR stack-bounce transfer cost"
+    (labels ((cost (op kind)
+               (let ((tl (ppc-tile-of isa op)))
+                 (cond ((and (consp op) (eq (car op) :xmm))
+                        (+ (cost (second op) kind)
+                           (* 2 (count-if #'identity (getf tl :widths)))
+                           (if (getf tl :rwidth) 2 0)))
+                       ((and (consp op) (eq (car op) :cc)) (+ (if (getf tl :invert) 4 3) (if (getf tl :sel) 4 0)))
+                       ((and (consp op) (eq (car op) :fcc)) (if (getf tl :cror-ba) 4 3))
+                       ((and (consp op) (member (car op) '(:shift5 :cf-chain))) 2)
+                       ((and tl (getf tl :traps)) 2)
+                       (t 1)))))
+      #'cost))
+
+  (defun ppc-operand-value (kind x)
+    (case kind (:f32 `(wrap 32 ,x)) (:f64 `(wrap 64 ,x)) (t (insn-operand-value kind x))))
 
   (defun ppc-leaf-p (expr kind fields)
-    "INSN-LEAF-P, plus <=64-bit guest :rf leaves and static expressions on :i64"
+    "INSN-LEAF-P, plus <=64-bit guest :rf leaves and static expressions on :i64, and scalar FP leaves on :f32/:f64"
     (or (insn-leaf-p expr kind fields)
+        (and (member kind '(:f32 :f64))
+             (let ((uw (uwidth expr)))
+               (and (or (and (consp expr) (member (car expr) '(:fpr :rf :slot))) (static-p expr))
+                    (or (null uw) (<= uw (if (eq kind :f32) 32 64))))))
         (and (eq kind :i64)
              (or (static-p expr)
-                 (and (consp expr) (eq (car expr) :rf)
-                      (let ((w (uwidth expr))) (and w (<= w 64))))))))
+                 (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf :call-result))
+                      (let ((w (uwidth expr))) (or (null w) (<= w 64))))))))
 
   (defun ppc-leaf-cost (expr kind)
     "cost of a leaf: registers and immediate fields are free; a static constant on :i64 pays 1 for signed
      16-bit (li), 2 for 32-bit (lis + ori / oris + ori), and 5 for a full 64-bit constant"
-    (if (or (not (eq kind :i64)) (insn-leaf-p expr kind nil)
-            (and (consp expr) (eq (car expr) :rf)))
-        0
-        (multiple-value-bind (lo hi) (expr-field-range expr *field-widths*)
-          (unless lo (multiple-value-setq (lo hi) (const-range expr)))
-          (cond ((and lo (<= (- (ash 1 15)) lo) (< hi (ash 1 15))) 1)
-                ((and lo (<= (- (ash 1 31)) lo) (< hi (ash 1 31))) 2)
-                ((and lo (<= 0 lo) (< hi (ash 1 32))) 2)
-                (t 5)))))
+    (cond ((member kind '(:f32 :f64))
+           (if (and (consp expr) (member (car expr) '(:fpr :rf))) 0 2))
+          ((or (not (eq kind :i64)) (insn-leaf-p expr kind nil)
+               (and (consp expr) (eq (car expr) :rf)))
+           0)
+          (t (multiple-value-bind (lo hi) (expr-field-range expr *field-widths*)
+               (unless lo (multiple-value-setq (lo hi) (const-range expr)))
+               (cond ((and lo (<= (- (ash 1 15)) lo) (< hi (ash 1 15))) 1)
+                     ((and lo (<= (- (ash 1 31)) lo) (< hi (ash 1 31))) 2)
+                     ((and lo (<= 0 lo) (< hi (ash 1 32))) 2)
+                     (t 5))))))
 
   (defun ppc-join-xfer-cost ()
     "store-to-load forwarding (LHS) stall cycles for a GPR<->VMX :join transfer on CELL-PPU"
@@ -463,6 +630,16 @@
                  (encode-insn name)))
           ((and (consp op) (eq (car op) :ra0))
            (list (encode-insn name '((isa.ppc::ra . 0)))))
+          ((and (consp op) (eq (car op) :xmm))
+           (ppc-encode-tile-sample (second op) isa))
+          ((and (consp op) (member (car op) '(:f32 :f32->f64)))
+           (list (encode-insn name (getf tl :fixed))))
+          ((and (consp op) (eq (car op) :fcc))
+           (let* ((cmp-w (encode-insn name (getf tl :fixed)))
+                  (cror-w (when (getf tl :cror-ba)
+                            (list (encode-insn 'isa.ppc::cror `((isa.ppc::bt . 2) (isa.ppc::ba . ,(getf tl :cror-ba)) (isa.ppc::bb . 2))))))
+                  (tail (isa.ppc::ppu-assemble (list '(mfcr 5) (list 'rlwinm 5 5 (1+ (getf tl :cr-bit)) 31 31)))))
+             (append (list cmp-w) cror-w (mapcar #'check-word tail '(isa.ppc::mfocrf isa.ppc::rlwinm)))))
           ((and (consp op) (eq (car op) :cc))
            (let* ((cmp-w (encode-insn name (getf tl :fixed)))
                   (cr-bit (getf tl :cr-bit))
@@ -511,8 +688,8 @@
                (reg-sub (loop for p in params for k in okinds
                               when (eq k :i64) collect (cons p (list :reg p)))))
           (cond
-            ;; base tiles whose body was normalised by ppc-clean
-            ((and (symbolp op) insn (eq (getf tl :rkind) :i64))
+            ;; base integer tiles whose body was normalised by ppc-clean
+            ((and (symbolp op) insn (eq (getf tl :rkind) :i64) (not (getf tl :exact)))
              (multiple-value-bind (key raw-e) (ppc-insn-result insn)
                (let ((norm (width-normal raw-e insn key))
                      (mine (sublis reg-sub (getf tl :body))))
@@ -551,15 +728,18 @@
                       (mine (sublis reg-sub (getf tl :body)))
                       (r (prove-same `(wrap 64 ,composed) `(wrap 64 ,mine) :fields fields :reg-width 64 :isa isa)))
                  (when (eq (car r) :proved) (incf proved)))))
-            ;; comparison tiles: verify body equals extracted CR0 bit (optionally inverted) of raw CR write
+            ;; comparison and branchless select tiles: verify body against extracted CR0 bit (and neg/and/andc/or mask)
             ((and (consp op) (eq (car op) :cc))
              (incf checked)
              (let* ((cr (sublis reg-sub (getf tl :raw-cr)))
-                    (bit-shift (- 3 (getf tl :cr-bit)))
-                    (extracted `(bit-at ,cr ,bit-shift))
-                    (expected (if (getf tl :invert) `(logxor ,extracted 1) extracted))
-                    (mine (sublis reg-sub (getf tl :body)))
-                    (r (prove-same `(wrap 64 ,expected) `(wrap 64 ,mine) :fields fields :reg-width 64 :isa isa)))
+                    (extracted `(bit-at ,cr ,(- 3 (getf tl :cr-bit))))
+                    (b (if (getf tl :invert) `(logxor ,extracted 1) extracted))
+                    (expected (if (getf tl :sel)
+                                  `(logior (logand (:reg sel-t) (wrap 64 (- ,b)))
+                                           (logand (:reg sel-f) (lognot (wrap 64 (- ,b)))))
+                                  b))
+                    (r (prove-same `(wrap 64 ,expected) `(wrap 64 ,(sublis reg-sub (getf tl :body)))
+                                   :fields fields :reg-width 64 :isa isa)))
                (when (eq (car r) :proved) (incf proved)))))))))
 
   (defun ppc-all-tiles (&optional (isa 'isa.ppc::ppu))
@@ -571,7 +751,12 @@
   (defun ppc-default-projections () (insn-projections 'isa.ppc::ppu))
   (defun ppc-default-cost (op kind) (funcall (ppc-tile-cost 'isa.ppc::ppu) op kind))
   (defun ppc-default-bind-target (tile var kind sub)
-    (funcall (width-bind-target 64) tile var kind sub))
+    (if (member kind '(:f32 :f64))
+        (let ((lim (if (eq kind :f32) 32 64)) (w (uwidth sub)))
+          (cond ((or (null w) (<= w lim)) sub)
+                ((modular-only-p var (getf tile :body) lim) (simp `(wrap ,lim ,sub)))
+                (t :reject)))
+        (funcall (width-bind-target 64) tile var kind sub)))
 
   ;; register :ppc as a built-in isel host table (isel-host :ppc, glue.lisp)
   (register-host-bytes :ppc 'isa.ppc::ppu)
@@ -584,5 +769,5 @@
     :leaf-cost ppc-leaf-cost
     :join-xfer-cost ppc-join-xfer-cost
     :bind-target ppc-default-bind-target :unify-hook insn-unify-hook-64
-    :operand insn-operand-value
+    :operand ppc-operand-value
     :memory (:order :be :read mem-read :write mem-write :address-width 64)))

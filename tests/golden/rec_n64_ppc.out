@@ -13,4 +13,5 @@ ok ppc scalar-fp
 ok ppc vmx-pool-far
 ok ppc vmx-vperm-pool
 ok ppc vmx-const-alias
-rec_n64_ppc: 15 passed, 0 failed
+ok ppc fp-plans
+rec_n64_ppc: 16 passed, 0 failed

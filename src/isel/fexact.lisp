@@ -1475,9 +1475,13 @@
           (let ((ops (fp-guest-operands tail)))
             (when (and ops (fp-guest-nan-arm-p test nan ops nil))
               (multiple-value-bind (x ind nan-order) (host-exact-fp-inst tail (third tail))
-                (when (and x (not (and (eql ind q) (eq nan-order :same))))
-                  (let ((value (fp-nan-rule-value (car tail) ops x ind nan-order q nil)))
-                    (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail)) (simp value) value)))))))))))
+                (when x
+                  (let* ((acb-same (and (eq nan-order :acb) (equal (cdddr tail) (list (first ops) (third ops) (second ops)))))
+                         (same (and (eql ind (fexact-constant q)) (or (eq nan-order :same) acb-same)))
+                         (eff-order (if (and (eq nan-order :acb) (not acb-same)) :abc nan-order))
+                         (value (if same x (fp-nan-rule-value (car tail) ops x ind eff-order q nil))))
+                    (unless (equal value expr)
+                      (list (if (every (lambda (a) (or (atom a) (keywordp (car a)))) (cdddr tail)) (simp value) value))))))))))))
 
   (defun fp-single-rule-alternatives (expr &optional steps)
     "a guest's single-precision OP of binary64 operands (rounded to odd in binary64 [BOLDO08], then
@@ -1495,7 +1499,10 @@
                    (ops (and z (or (null steps) (and (eq (car z) 'ffma) (eq mode :rne))) (fp-guest-operands z))))
               (when (and ops (fp-guest-nan-arm-p test nan ops +single-in-double-mask+))
                 (multiple-value-bind (zx ind nan-order) (host-exact-fp-inst z (if steps :rne :rtz))
-                  (flet ((value (sx) (fp-nan-rule-value (first z) ops sx ind nan-order q +single-in-double-mask+)))
+                  (let ((eff-order (if (and (eq nan-order :acb)
+                                            (not (equal (cdddr z) (list (first ops) (third ops) (second ops)))))
+                                       :abc nan-order)))
+                  (flet ((value (sx) (fp-nan-rule-value (first z) ops sx ind eff-order q +single-in-double-mask+)))
                     (if steps
                         (multiple-value-bind (single steps)
                             (apply #'fp-fused-single-steps
@@ -1516,7 +1523,7 @@
                                                    (logior ,zx 1))))
                                    (narrow (host-exact-fcvt-inst :f32 :f64 mode odd-x))
                                    (sx (and narrow (host-exact-fcvt-inst :f64 :f32 :rne narrow))))
-                              (when sx (list (value sx))))))))))))))))
+                              (when sx (list (value sx)))))))))))))))))
 
   (defparameter *fexact-fused-odd-case*
     "a fused result rounded to odd and narrowed to a single, from the result to nearest and its exact error")
